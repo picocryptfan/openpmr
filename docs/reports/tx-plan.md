@@ -51,6 +51,7 @@ Each row is one key-up or one reading, with the owner there and told first. 40 m
 19. SWR trip on a known mismatch: only if the owner allows it, and how to make the mismatch without a dummy load is their call. New (tx-meter row 4).
 20. The stock backup flashed (WoM 9 Dec 18:44, the stock sitting): FM and CW at its full power, 3 s each, the owner's meter; one key-up on 20 m with the band index read (tx-cal-3). Our image back after.
 21. The stock on 2 m FM, the V/UHF antenna, its settings 1 and 2, DAC1 and the drive values read keyed, a 0.3 W stop (drive-gate.md §4). New.
+22. No key-up possible (tx-protect row 1, §3 F, `protect-forced`): flash `firmware-pmr171-protect` (receive only, `PMR171_RX_ONLY`); 40 m, battery 5.52-17.99 V, the PA at least 6 degC under PA TEMP LIMIT (`diag` first). Before the first press and after each, to a file per press: SWD read of `pmr171_protect_forced` (7 bytes: case, seen[5], shown), `pmr171_tx_refusals` and `ts.txrx_mode`. Five presses, each released: the screen shows HIGH_TEMP, HIGH_TEMP, LOW_VOLTAGE, HIGH_VOLTAGE, NO TX: MODEL in turn; seen ends 3 3 4 5 6, case 0, shown 5; `ts.txrx_mode` stays RX and `pmr171_tx_refusals` rises each press. Our image back after. Whether the press needs the owner there is the owner's call. New.
 Optional: CAT 0x0C power off (WoM item 6). Not here: 10 m FM at step 1, which is `fm-10m`'s row (issue #15).
 
 ## 3. Jobs to run now, without the radio, best first

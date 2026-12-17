@@ -2159,7 +2159,15 @@ void RadioManagement_Request_TxOn()
         (void)Pmr171Music_End(MU_END_TX); // MUSIC ends on any TX request, taken or not
     }
     Pmr171TxPolicy_RxOnlyRefuse(); // PTT, CAT, the link, CW keying: no TX request is taken
+#ifdef PMR171_PROTECT_FORCED
+    // tx-plan 3 F (fix-73-1): no request reaches SwitchTxRx here, so the press asks the protection itself and its
+    // forced case refuses with its own text at the next tick. The links get that reason; the receive-only note,
+    // drawn after the protection text, would cover it. The protection's state is touched from the main loop only.
+    const int txpr = __get_IPSR() == 0 ? Pmr171TxProtect_KeyUp() : TXPR_OK;
+    Pmr171TxRefuse_Note(txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : TXR_RX_ONLY);
+#else
     Pmr171TxRefuse_Note(TXR_RX_ONLY);
+#endif
 #else
 #ifdef PMR171_BOARD
     // apps-review finding 2: closing MUSIC or FM writes the expander on the soft I2C bus, which has no lock against

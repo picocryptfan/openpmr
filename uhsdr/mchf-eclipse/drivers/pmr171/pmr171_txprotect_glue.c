@@ -16,6 +16,27 @@
 #include "txrefuse.h"
 #include "pmr171_txrefuse_glue.h"
 #include "cw_gen.h"
+#ifdef PMR171_PROTECT_FORCED
+#ifndef PMR171_RX_ONLY
+#error "PMR171_PROTECT_FORCED is for the receive-only test image firmware-pmr171-protect only"
+#endif
+#include "txpforce.h"
+/* tx-plan 3 F: the forced readings (firmware/txprotect/txpforce.h); the case now and what each case showed, for an SWD read */
+txpf_t pmr171_protect_forced;
+static _Bool forced_ready;
+static uint8_t Pmr171TxProtect_ForcedModel(void)
+{
+    if (!forced_ready)
+    {
+        txpf_init(&pmr171_protect_forced);
+        forced_ready = 1;
+    }
+    return txpf_model(&pmr171_protect_forced, pmr171_rfpath_model, PMR171_RFPATH_MODEL_UNSET);
+}
+#define PROT_MODEL Pmr171TxProtect_ForcedModel()
+#else
+#define PROT_MODEL pmr171_rfpath_model
+#endif
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_on = 1;
@@ -39,10 +60,10 @@ static txpr_step_t step;               /* the step-down while hot, held */
 
 static txpr_t *Pmr171TxProtect_State(void)
 {
-    if (!prot_ready || prot_model != pmr171_rfpath_model)
+    if (!prot_ready || prot_model != PROT_MODEL)
     {
-        txpr_init(&prot, pmr171_rfpath_model, TXPR_ANY_VARIANT);
-        prot_model = pmr171_rfpath_model;
+        txpr_init(&prot, PROT_MODEL, TXPR_ANY_VARIANT);
+        prot_model = PROT_MODEL;
         prot_ready = 1;
     }
     return &prot;
@@ -170,6 +191,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .watt_w = { pmr171_watt_w[0], pmr171_watt_w[1] },
         .temp_limit_c = pmr171_pa_temp_limit,
     };
+#ifdef PMR171_PROTECT_FORCED
+    txpf_apply(&pmr171_protect_forced, &in);   // the case's reading replaces the real one
+#endif
     swr_new = 0;
     req_seen = 0;
 
@@ -222,6 +246,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
             txpr_watt_text(p, watt_text, sizeof watt_text);   // two lines: the reading, the limit, what to do
             txt = watt_text;
         }
+#ifdef PMR171_PROTECT_FORCED
+        txpf_shown(&pmr171_protect_forced, pending);   // recorded for the case; the next press runs the next case
+#endif
         pending = TXPR_OK;
         shown = 1;
         return txt;
