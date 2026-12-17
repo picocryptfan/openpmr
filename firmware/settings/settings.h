@@ -94,7 +94,7 @@ enum st_row {
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
     ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
     ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD,
-    ST_R_FWUPDATE, ST_R_MODEL_ASK,
+    ST_R_FWUPDATE, ST_R_RESETSTORE, ST_R_MODEL_ASK,   /* store-v2-fix-4: Reset store shown only while the store is closed (ua_state_t store_closed); store-v3-fix: second, after Firmware update, as in the table */
     ST_R_CHAN_IMPORT, ST_R_CHAN_SETS, ST_R_INFO_FW, ST_R_INFO_BASED, ST_R_INFO_BUILD, ST_R_INFO_BL, ST_R_INFO_CPU,   /* settings-g11 */
     ST_R_INFO_FLASH, ST_R_INFO_RF, ST_R_INFO_RAM, ST_R_INFO_EEPROM, ST_R_INFO_CODEC, ST_R_INFO_RTC, ST_R_INFO_LICENCE,
     ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,

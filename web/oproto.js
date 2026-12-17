@@ -64,7 +64,7 @@
     'FT4', 'Olivia', 'NavTex', 'DSC', 'Feld Hell', 'APRS', 'SSTV', 'WeFax'];
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29, CHS2: 1 << 30 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -108,7 +108,7 @@
     'low-pass mismatch', 'DMR TX path not traced', 'receive-only image', 'unknown board: receive only'];
   // tx-indicator (firmware/txrefuse): the refusals past that list, by code: 16 the policy's no calibration,
   // the TX protection's from 33 (32 + its reason), the other refusals from 48
-  const TX_CHECKS_MORE = { 16: 'no calibration loaded' };
+  const TX_CHECKS_MORE = { 16: 'no calibration loaded', 17: 'no settings loaded (store): restart' };
   ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
     'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR, TX timer, watt or PA temperature limit setting out of range',
     'audio clock stopped', 'no SWR reading', 'TX values not known',

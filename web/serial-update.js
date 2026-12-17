@@ -47,6 +47,12 @@
 
   // Which path "Update the radio" takes: the radio's own writer when its HELLO_ACK has bit 28, else the ROM updater.
   function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
+  // store-v3-2: HELLO_ACK bit 30, the radio's store is CHS2 (an image past sector 9 is to go only to such a radio).
+  function storeWords(s) {
+    if (!s || !s.connected || !s.radio) return '';
+    return s.has(O.Cap.CHS2) ? 'Settings store: CHS2 (settings, key slots and channels in sectors 12 and 13).'
+      : 'Settings store: the older layout (the radio doesn\'t report CHS2).';
+  }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
   async function canRead(s) {
@@ -327,7 +333,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, storeWords, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

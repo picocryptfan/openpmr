@@ -1469,7 +1469,7 @@ static void link_ack(struct oproto_link *l, uint8_t seq)
     struct oproto_msg a = { .type = OP_HELLO_ACK };
     a.u.hello_ack.major = OPROTO_MAJOR; a.u.hello_ack.minor = OPROTO_MINOR;
     a.u.hello_ack.max_payload = OPROTO_PAYLOAD_MAX; a.u.hello_ack.model = l->model;
-    a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->caps; a.u.hello_ack.access = l->access;
+    a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->h->caps ? l->h->caps(l->ctx, l->caps) : l->caps; a.u.hello_ack.access = l->access;
     if (l->release) {
         size_t n = strlen(l->release);
         a.u.hello_ack.name_len = (uint8_t)(n > OPROTO_NAME_MAX ? OPROTO_NAME_MAX : n); a.u.hello_ack.name = (const uint8_t *)l->release;

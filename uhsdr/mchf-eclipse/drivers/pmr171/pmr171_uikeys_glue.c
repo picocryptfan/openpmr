@@ -1025,6 +1025,8 @@ void Pmr171UiKeys_Poll(void)
             pmr171_knobdiag.acted++;   /* enc-step: a screen has it from here */
         if (from_link && Pmr171Update_Up())
             continue;   /* a link's key queued before the update's question came up: dropped */
+        if (from_link && Pmr171UiApps_ResetStoreUp())
+            continue;   /* store-v2-fix-5 2: Reset store's question takes only the radio's own keys */
         if (Pmr171Update_Key(k, l, a))
             continue;   /* the firmware update's confirm takes every key: its own restarts, any other cancels */
 #if defined(PMR171_CAT)

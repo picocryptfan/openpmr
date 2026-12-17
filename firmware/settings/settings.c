@@ -478,6 +478,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The hop clock's hold, 5 to 300 s." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
+      "Shown while the store is closed: erases it, after a confirm, and restarts the radio." },   /* store-v3-fix: second in its group, after Firmware update, as panelsim's rs scenes press for it */
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,

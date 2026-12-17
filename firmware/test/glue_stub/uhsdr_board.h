@@ -10,4 +10,5 @@
 struct stub_ts { uint8_t txrx_mode; };
 extern struct stub_ts ts;
 uint32_t HAL_GetTick(void);
+void NVIC_SystemReset(void);   /* Pmr171Chan_Restart (store-v2-fix-4); test_chan_glue counts it */
 #endif

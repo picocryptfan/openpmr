@@ -55,7 +55,10 @@ static void app_drop(void *ctx, struct oproto_link *l, uint8_t reason)
     struct app *a = ctx;
     a->drops++; a->drop_reason = reason;
 }
-static const struct oproto_handlers H = { app_send, app_msg, app_drop, NULL };
+static const struct oproto_handlers H = { app_send, app_msg, app_drop, NULL, NULL };
+static int store_chs2;                   /* store-v3-fix-3: the radio's store state for HELLO_ACK bit 30 */
+static uint32_t app_caps(void *ctx, uint32_t caps) { (void)ctx; return store_chs2 ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2; }
+static const struct oproto_handlers HC = { app_send, app_msg, app_drop, NULL, app_caps };
 
 /* what the link sent, as frames */
 static void sent_frames(void)
@@ -261,6 +264,31 @@ static void t_decoder(void)
     oproto_dec_init(&d); memset(&G, 0, sizeof G);
     feed(&d, c, nc, 0, &G); feed(&d, a, na, 0, &G);
     CHECK(nc == 8 && G.n == 2 && G.len[0] == 0, "BYE and PING back to back");
+}
+
+/* store-v3-fix-3 (store-v3-review note 5): HELLO_ACK's caps come from the handler at each HELLO, so
+ * bit 30 follows the store (a migration a later save completes) without a restart */
+static void t_hello_caps(void)
+{
+    struct oproto_link l;
+    struct oproto_msg m;
+    static const uint8_t nm[] = "test";
+    memset(&A, 0, sizeof A);
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu | OPROTO_CAP_CHS2, &HC, &A);
+    for (int i = 0; i < 3; i++) {
+        store_chs2 = i == 1;
+        memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+        client(&l, &m, (uint8_t)(1 + i), 0);
+        sent_frames();
+        CHECK(S.n == 1 && S.type[0] == OP_HELLO_ACK && S.pay[0][6] == 0xFF && S.pay[0][7] == 0x01
+              && (S.pay[0][9] & 0x40) == (store_chs2 ? 0x40 : 0), "HELLO_ACK bit 30 follows the store at each HELLO");
+    }
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu | OPROTO_CAP_CHS2, &H, &A);   /* no handler: the link's caps */
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    client(&l, &m, 9, 0);
+    sent_frames();
+    CHECK(S.n == 1 && (S.pay[0][9] & 0x40) == 0x40, "HELLO_ACK: the link's caps with no handler");
+    store_chs2 = 0;
 }
 
 static void t_link(void)
@@ -1180,7 +1208,7 @@ static void pg_send(void *ctx, const uint8_t *f, size_t n)
 static size_t pg_room(void *ctx) { const struct pg_ring *r = ctx; return sizeof r->b - r->n; }
 static void pg_nomsg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m) { (void)ctx; (void)l; (void)seq; (void)m; }
 static void pg_nodrop(void *ctx, struct oproto_link *l, uint8_t reason) { (void)ctx; (void)l; (void)reason; }
-static const struct oproto_handlers PH = { pg_send, pg_nomsg, pg_nodrop, pg_room };
+static const struct oproto_handlers PH = { pg_send, pg_nomsg, pg_nodrop, pg_room, NULL };
 static bool pg_skip;                     /* every 7th index from 3 has no frame (an empty channel) */
 static bool pg_item(void *ctx, uint16_t i, struct oproto_msg *m)
 {
@@ -1295,6 +1323,7 @@ int main(void)
     t_ft8();
     t_decoder();
     t_link();
+    t_hello_caps();
     t_too_big();
     t_reduce();
     t_js8();

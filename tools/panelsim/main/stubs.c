@@ -269,7 +269,14 @@ unsigned char pmr171_watt_on = 1;
 unsigned char pmr171_watt_w[2];
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w) { (void)swr; (void)fwd_w; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_txprotect_txt; sim_txprotect_txt = NULL; return t; }
+/* store-v2-fix-4: the channel store's closed state and Reset store (pmr171_chan_glue.c is not built here) */
+int sim_store_closed, sim_store_resets, sim_restarts;
+int Pmr171Chan_Closed(void) { return sim_store_closed; }
+int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
+int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
+void Pmr171Chan_Restart(void) { sim_restarts++; }
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
@@ -477,6 +484,9 @@ void Pmr171Update_Poll(void)
  * autosave runs as it did before the check. */
 #include "uhsdr_flash.h"
 uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
+/* store-v2 fix 5: settings saves batched between these; the sim has no store */
+void Pmr171Flash_SaveBegin(void) { }
+uint16_t Pmr171Flash_SaveEnd(void) { return 0u; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
