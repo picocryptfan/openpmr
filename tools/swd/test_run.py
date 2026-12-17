@@ -3138,7 +3138,7 @@ TRLY_NM = ["24001000 0000001c B pmr171_expanders", "24001020 00000018 b rly",
            "24001042 00000001 B pend_start.lto_priv.0"]
 
 
-def trly_rig(rig, lines=TRLY_NM, e6=0x5AB4, want=0xFFFF4, on=0, tuning=0):
+def trly_rig(rig, lines=TRLY_NM, e6=0x5AB4, want=0x0000B, on=0, tuning=0):
     nm = rig.bindir / "arm-none-eabi-nm"
     nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\n" + "".join("echo %s\n" % shlex.quote(x) for x in lines))
     nm.chmod(0o755)
@@ -3157,14 +3157,14 @@ def test_tuner_relays_reads_and_passes(rig):
     rd = ["mdw 0x24001000 7", "mdw 0x24001020 6", "mdb 0x24001040 1", "mdb 0x24001041 1", "mdb 0x24001042 1"]
     assert [c for call in rig.calls() for c in call if c.startswith("md")][-10:] == rd * 2
     assert "exp 5 0x4400 (want 0x4400), exp 6 0x5ab4 (want 0x5ab4)" in p.stdout, p.stdout
-    assert "want 0xffff4 (bypass)" in p.stdout and "as expected" in p.stdout, p.stdout
+    assert "want 0x0000b (bypass, the start-up positions)" in p.stdout and "as expected" in p.stdout, p.stdout
 
 
 @pytest.mark.parametrize("kw,label,why", [
     ({"e6": 0x5AB5}, "off", "exp 5 or 6 not at rest"),
     ({"tuning": 1}, "off", "a tune started: this image must refuse it"),
     ({"on": 1, "want": 0x00F0F}, "off", "the tuner is on, not off"),
-    ({"want": 0x0000B}, "start", "not at bypass 0xffff4")])
+    ({"want": 0xFFFF4}, "start", "not at bypass 0x0000b")])
 def test_tuner_relays_fails_what_is_off(rig, kw, label, why):
     elf = trly_rig(rig, **kw)
     p = rig.run("tuner-relays", elf, "--label", label)

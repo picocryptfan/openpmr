@@ -1156,7 +1156,7 @@ TRLY_SYM, TRLY_WORDS = "rly", 6           # tun_rly_t (firmware/tuner/tuner.h): 
 TRLY_FLAGS = ("pmr171_tuner_on", "tuning", "pend_start")     # one byte each (pmr171_tuner_glue.c)
 TRLY_LABELS = ("start", "on", "off")
 TRLY_EXP5, TRLY_EXP6 = 0x4400, 0x5AB4     # at rest: expander_startup rows 5, 6, which tuner_startup_seq leaves as they are
-TRLY_ALL, TRLY_BYPASS = (1 << 20) - 1, 0xFFFF4   # TUN_RLY_N relays; the PMR-171 layout's bypass (firmware/tuner/tuner.c)
+TRLY_ALL, TRLY_BYPASS = (1 << 20) - 1, 0x0000B   # TUN_RLY_N relays; the PMR-171 layout's bypass, = TUN_RLY_START (firmware/tuner/tuner.c, tuner.h)
 
 
 def trly_symbol(elf, sym, size, align):
@@ -1203,7 +1203,7 @@ def decode_tuner_relays(reads, ctx, label, rec):
     e5, e6, started = e[1 + 5 // 2] >> 16 & 0xFFFF, e[1 + 6 // 2] & 0xFFFF, e[5] & 0xFF
     want, latched, known, hold, pulses, fails = r[0], r[1], r[2], r[3] & 0xFF, r[4], r[5]
     on, tuning, pending = f
-    at = ("bypass" if want == TRLY_BYPASS else "the start-up positions" if want == 0xB
+    at = ("bypass, the start-up positions" if want == TRLY_BYPASS
           else "a stored match" if on else "not bypass")
     out = ["tuner-relays %s: exp 5 0x%04x (want 0x%04x), exp 6 0x%04x (want 0x%04x), started 0x%02x"
            % (label, e5, TRLY_EXP5, e6, TRLY_EXP6, started),
