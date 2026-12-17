@@ -378,6 +378,32 @@ build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
+# cw-r-cat: CW has no side.  The FT-817 CAT mode set and read (cat_driver.c) and the CW offset, sideband
+# and alternate-mode code (radio_management.c), cut out of their text, built with and without -DPMR171_BOARD
+CAT817_SRC ?= ../uhsdr/mchf-eclipse/drivers/cat/cat_driver.c
+TXP_SRC ?= ../uhsdr/mchf-eclipse/drivers/audio/tx_processor.c
+CWS_T = $(if $(wildcard $(RM_SRC)),build/test_cwside build/test_cwside_other)
+test: run-cwside
+run-cwside: $(CWS_T)
+	$(if $(CWS_T),timeout 60 ./build/test_cwside && timeout 60 ./build/test_cwside_other,@echo "cwside: skipped, no $(RM_SRC)")
+build/cwside_rm.c: $(RM_SRC) | build
+	awk '/^(int32_t RadioManagement_GetCWDialOffset|bool RadioManagement_CalculateCWSidebandMode|uint32_t RadioManagement_NextAlternativeDemodMode|bool RadioManagement_LSBActive)\(/{p=1; sub(/\(\)$$/,"(void)")} p{print} p&&/^}/{p=0}' $< > $@
+	@test "$$(grep -c '^[a-z0-9_]* RadioManagement_' $@)" = 4 || { echo "cwside: the four functions not found in $(RM_SRC)"; exit 1; }
+build/cwside_set.c: $(CAT817_SRC) | build
+	awk '/case FT817_MODE_SET:/{p=1} p&&/case FT817_PTT_ON:/{exit} p{print}' $< > $@
+	@test "$$(grep -c 'new_cwlsb' $@)" -ge 3 || { echo "cwside: the FT-817 mode set not found in $(CAT817_SRC)"; exit 1; }
+build/cwside_read.c: $(CAT817_SRC) | build
+	awk '/case FT817_GET_FREQ:/{g=1} g&&/switch\(ts.dmod_mode\)/{p=1} p{print} p&&/bc = 5;/{exit}' $< > $@
+	@test "$$(grep -c 'resp.4. = 2' $@)" -ge 1 || { echo "cwside: the FT-817 mode read not found in $(CAT817_SRC)"; exit 1; }
+build/cwside_tx.c: $(TXP_SRC) | build
+	awk '/^static bool TxProcessor_CW\(/{p=1} p{print} p&&/^}/{exit}' $< > $@
+	@test "$$(grep -c 'RadioManagement_LSBActive(ts.dmod_mode)' $@)" = 1 || { echo "cwside: TxProcessor_CW not found in $(TXP_SRC)"; exit 1; }
+CWS_FRAGS = -DTX_FRAG='"$(abspath build/cwside_tx.c)"' -DRM_FRAG='"$(abspath build/cwside_rm.c)"' -DCAT_SET='"$(abspath build/cwside_set.c)"' -DCAT_READ='"$(abspath build/cwside_read.c)"'
+build/test_cwside: test/test_cwside.c build/cwside_rm.c build/cwside_set.c build/cwside_read.c build/cwside_tx.c | build
+	$(CC) $(CFLAGS) -DPMR171_BOARD $(CWS_FRAGS) test/test_cwside.c -lm -o $@
+build/test_cwside_other: test/test_cwside.c build/cwside_rm.c build/cwside_set.c build/cwside_read.c build/cwside_tx.c | build
+	$(CC) $(CFLAGS) $(CWS_FRAGS) test/test_cwside.c -lm -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 

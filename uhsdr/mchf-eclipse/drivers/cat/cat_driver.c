@@ -1111,7 +1111,11 @@ static void CatDriver_HandleCommands()
             resp[4] = 1;
             break;
         case DEMOD_CW:
+#ifdef PMR171_BOARD
+            resp[4] = 2;    // PMR-171: CW has no side, so CW always reads as CW (cw-r-cat)
+#else
             resp[4] = 2 + (ts.cw_lsb==true?1:0);
+#endif
             break;
             // return 3 if CW in LSB aka CW-R
         case DEMOD_SAM:
@@ -1147,7 +1151,11 @@ static void CatDriver_HandleCommands()
                 new_mode = DEMOD_CW;
                 break;
             case 3: // CW-R
+#ifdef PMR171_BOARD
+                new_cwlsb = false;  // PMR-171: CW has no side, CW-R is taken as CW (cw-r-cat)
+#else
                 new_cwlsb = true;
+#endif
                 new_mode = DEMOD_CW;
                 break;
             case 4: // AM
