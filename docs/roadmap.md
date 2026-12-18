@@ -1,6 +1,6 @@
 # Roadmap
 
-Current as of 29 Nov 2026 15:55 UTC. It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
+Current as of 29 Nov 2026 15:55 UTC; the release table, items 45 and 54, and the 1.0 section updated 16 Dec 2026 for the owner's answers on what 1.0 stable means (`docs/reports/stable-plan.md`, `docs/release-1-roadmap.md`). It wins over older plans, the handoff's six steps included. This is the project's one numbered to-do list; the status file points here. The owner sets the goals; the order is the coordinator's, and the owner can move anything.
 
 Goals, in the owner's words (27 Nov 2026):
 - "fully open-source firmware for this radio ... based on UHSDR, that runs 100% of the hardware and ships with TX unlocked by default".
@@ -20,10 +20,10 @@ Rules for the order: what a feature builds on comes first; every release is test
 | 0.3 transmits | TX inside the bound, SWR protection, tuner, VSWR scan, the lock and region settings | 20-30 | present for TX tests (no dummy load, the user, 29 Nov 2026: our filter relays are checked against the stock's over SWD first) |
 | 0.4 modern display | a new screen design that every later feature is built on | 31-35 | look and layout choices |
 | 0.5 stock apps | each stock app kept and improved | 36-50, 77 | |
-| 0.6 apps | the web app over USB and the network; Linux and Android apps for what a page can't do | 51-56, 75, 86 | an Android phone or tablet to test on |
+| 0.6 apps | the web app over USB and the network; the Linux and Windows apps for what a page can't do. The phone app and Bluetooth control move after 1.0 (the owner, 16 Dec 2026) | 51-56, 75, 86 | an Android phone or tablet to test on, for the phone app after 1.0 |
 | 0.7 digital modes | FreeDV, FT8 and FT4, JS8, APRS, data modes, on the radio and in the web app | 57-62, 76, 84 | |
 | 0.8 extras | proposals, picked by the owner | 63-69, 78-82 | your picks |
-| 1.0 public | a release others can use | 70 | your word (`LAUNCH.md`) |
+| 1.0 stable | a release any PMR-171 owner can use: the core list in `docs/release-1-roadmap.md` § 1.0 stable (TX with its protections, the tuner, the apps over USB, install and back to stock by stick, a manual); the rest of `docs/coverage.md` comes in 1.x | 70 | both maintainers agree (`CONTRIBUTING.md`), the co-maintainer's check of the finished TX work first; no tester gate (16 Dec 2026) |
 | later | | 71-74, 83 | |
 
 ## 0.1 boots
@@ -85,7 +85,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 42. Frequency hopping (stock HFSS, GPS-synced, up to 1000 hops/s). Improved: an open, documented hop pattern from a shared key, working between our radios. The stock hops through the stored memory channels in order, Hop Count hops per second (1-1000), once a GPS-ready and a sync flag are set; nothing secret enters the pattern, and each PB5 rising edge (likely the GPS pulse) restarts the pattern; TIM4 is the hop timer (`docs/reports/dmr-trace.md`). Design: `docs/hop-crypt-design.md` (ChaCha20-Poly1305, 1-50 hops a second; its § 5 lists the build jobs).
 43. Encryption (stock: key setting). Improved: an open, documented cipher with a shared key, working between our radios and apps. The stock's Encryption, Secret Key and OWN/Target ID settings are stored, and nothing but their screen reads them: they change nothing on air (`docs/reports/dmr-trace.md`). Design: `docs/hop-crypt-design.md` (ChaCha20-Poly1305, 1-50 hops a second; its § 5 lists the build jobs).
 44. Q-CHAT, LoRa, ALE and Doppler tracking are in the manual but not in the V3.7.6 image, and MESSAGE is an icon (index 5 of 12) that opens nothing: the app list's switch sends it straight to its exit (`docs/reports/radio-trace.md`). Nothing to port. Each is new work if wanted; LoRa needs a radio chip the board isn't known to carry. Q-CHAT and MESSAGE removed from the app screen, 3 Dec 2026 (13 apps left).
-45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with. A baud and throughput test of the module's UART first; SPP or BLE is chosen from it.
+45. Bluetooth module: audio, microphone, control, and the phone apps the stock works with. A baud and throughput test of the module's UART first; SPP or BLE is chosen from it. After 1.0 (the owner, 16 Dec 2026).
 46. Ethernet network remote over the LAN, with no cloud account (gap 6). It serves the web app and the protocol over HTTP and a WebSocket, so any browser can use it, iOS included.
 47. Scanning, which the stock lacks: memory, band and priority channel. Confirmed: the stock's only sweeps are the VSWR scan and the DMR stack's own (`docs/reports/apps-trace.md`). Repeater directory import from the Open Repeater list (CC0) in the web app, written to memories over the link. Scan engine, MEM mapping and the web app's Memories view: `docs/reports/scan-memories.md` (host tested; fork glue next; the directory import is still to do). Skip per channel travels in the 1.1 channel flags (`docs/reports/channels-proto.md`). The web app's Channels view, which replaces the Memories view and sets skip per channel or in bulk: `docs/reports/channels-web.md` (demo tested; on a radio once the fork glue lands). The fork glue: memory scan in channel mode, band scan in VFO mode, long UP or DOWN, the S-meter stop level a setting: `docs/reports/channels-ui.md` (host tested, built; a device run next).
 48. The rest of the stock settings with no UHSDR match (`docs/stock-firmware.md` §3); defaults and ranges from the image (gaps 1, 2, settled for the SET menu by settings-trace). Jobs `settings-fork` (lights, fan, sleep, key beep) and `settings-trace-2` (the dialogs and what's left).
@@ -98,7 +98,7 @@ Rules for the order: what a feature builds on comes first; every release is test
 52. App design: the web app first (75); native Linux and Android apps only for what a page can't do (QSL signing, telnet clusters, the internet tunnel, linked repeaters); iOS uses the LAN page. The native apps' toolkit is chosen in the design, with its reasons. Settings, keys and the front panel over the protocol, in the web app: `docs/reports/settings-proto.md`. Design and toolkit (Tauri 2 around `web/`): `docs/app-design.md`.
 75. The web app: one page on Web Serial over USB, and the same page served by the radio on the LAN (46); spectrum, waterfall, control and the digital modes' screens (`docs/link-plan.md`; filter set and spectrum scale: `docs/reports/oproto-fix.md`).
 53. Linux app: what a page can't do (52), touch and mouse. Settings, keys and the front panel over the protocol, in the web app: `docs/reports/settings-proto.md`.
-54. Android app: the same, over USB, Bluetooth and the network. Settings, keys and the front panel over the protocol, in the web app: `docs/reports/settings-proto.md`.
+54. Android app: the same, over USB, Bluetooth and the network. After 1.0 (the owner, 16 Dec 2026). Settings, keys and the front panel over the protocol, in the web app: `docs/reports/settings-proto.md`.
 55. Remote operation over the internet, self-hosted, no cloud. WireGuard inside our own app, so nothing else is installed. A pairing mode (the user, 29 Nov 2026): one OK on the radio pairs a device, a paired device reconnects from anywhere with no new OK, and the radio lists paired devices and revokes them. Tailscale can't run on the radio (its chip has no OS), but on an always-on home PC or Pi it reaches the radio's LAN page with nothing more from us. From POTACAT's remote station ([potacat](reports/potacat.md) § 4), later, after receive and the panels: carrier NAT (Starlink, cellular) stops an inbound link, so the home end needs an outbound one, either Tailscale on a Pi at home or the radio dialling out to a relay the owner runs; we run no paid relay. Compressed audio (Opus) for the internet, raw PCM staying on the LAN (`docs/link-plan.md`), made in our app or on the radio if its CPU allows (to check). Guest or limited control: a power cap and an expiry per session, always inside the TX range setting and every protection (`docs/protocol.md` § 2). A QR code on the radio's screen: its LAN address first, a pairing token and certificate pin later (`docs/link-plan.md`, `docs/protocol.md` § 2.4).
 56. Hamlib and flrig support, so other programs control the radio. Hamlib 4.7 already has drivers for the PMR-171 (model 40001) and the Q900 (40002): frequency, mode, VFO, PTT and split at 115200; `hamlib-check` tests our CAT against it on the host.
 86. Spots in the web app, later, after receive and the panels ([potacat](reports/potacat.md) § 4): POTA, SOTA and WWFF from their public APIs (whether the page can reach them directly is to check, and decides page, radio or our app); DX cluster and Reverse Beacon Network by telnet from the radio on the LAN or our app; filters, tap to tune, markers on the waterfall later. Tuning needs the operator's tap and never keys. Takes the spots part of 81.
@@ -130,9 +130,9 @@ Rules for the order: what a feature builds on comes first; every release is test
 
 ## 1.0 public
 
-The first public release is a beta before 1.0, proposed 3 Dec 2026: `docs/release-1-roadmap.md` (its scope, phases and jobs).
+The first public release is a beta before 1.0, proposed 3 Dec 2026: `docs/release-1-roadmap.md` (its scope, phases and jobs). What 1.0 stable means, with the owner's answers of 16 Dec 2026, is in the same file under "1.0 stable": the core list of `docs/reports/stable-plan.md`; the phone app and Bluetooth control, and the rest of `docs/coverage.md`, come after it, one finished feature per release; no 2-week tester gate; 1.0 is tagged when both maintainers agree (`CONTRIBUTING.md`), after the co-maintainer has checked the finished TX work.
 
-70. Release checklist (`RELEASE.md`), source with every binary (GPLv3), on the owner's word only.
+70. Release checklist (`RELEASE.md`), source with every binary (GPLv3), when both maintainers agree (`CONTRIBUTING.md`).
 
 ## Later
 

@@ -1,6 +1,6 @@
 # Installing by USB stick (draft)
 
-Not yet tried on a radio. Every step below comes from reading the stock bootloader's code (`docs/reports/usb-update.md`), and none has been run on a PMR-171 yet. Until one has, keep an SWD backup of your radio's flash and a way to restore it.
+Tried on a radio: installing our firmware by stick, and going back to stock V3.7.2 by stick, were done on 7 Dec 2026 and checked byte for byte against the radio's original backup (README, What works). The steps below come from reading the stock bootloader's code (`docs/reports/usb-update.md`) and from those runs. Each way twice on a release candidate's file, with sectors 0, 14 and 15 and the EEPROM read after each, is still to run (`docs/test-record.md`, Group A), so keep a copy of your stock `FW-NEW.bin` and, if you have a probe, an SWD backup of your radio's flash.
 
 The stock bootloader in sector 0 does the work. Neither our firmware nor the stock's own update file ever erases or writes that sector, so the stick stays a way back as long as the bootloader is intact.
 
