@@ -1197,7 +1197,7 @@ def do_row(row):
     if sp.get("need_sym"):
         if not a.elf or not has_symbol(a.elf, sp["need_sym"]):
             raise Refused("row %d needs an image with %s (the 80 m cap, #50): %s has none" % (sp["n"], sp["need_sym"], a.elf))
-        row.add("%s: in this image (its debug info)" % sp["need_sym"], show=True)
+        row.add("%s: in this image (its debug info)" % sp["need_sym"])     # the record only: row 55 fills 20 lines
     if sp.get("khz") and a.swd_khz != sp["khz"]:
         raise Refused("row %d reads at --swd-khz %d" % (sp["n"], sp["khz"]))
     if sp["keyup"] and not a.antenna:
