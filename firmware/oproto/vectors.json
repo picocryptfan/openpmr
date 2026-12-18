@@ -146,7 +146,7 @@
 {"name": "text_state_get_target", "expect": "bad_value", "type": 83, "seq": 30, "frame": "c35a0100531e051acc"},
 {"name": "ft8_ctl_mode", "expect": "bad_value", "type": 145, "seq": 30, "frame": "c35a0100911e034be4"},
 {"name": "ft8_ctl_mode_7", "expect": "bad_value", "type": 145, "seq": 30, "frame": "c35a0100911e07cfa4"},
-{"name": "ft8_ctl_mode_9", "expect": "bad_value", "type": 145, "seq": 30, "frame": "c35a0100911e090145"},
+{"name": "ft8_ctl_mode_10", "expect": "bad_value", "type": 145, "seq": 30, "frame": "c35a0100911e0a6275"},
 {"name": "ft8_clock_day", "expect": "bad_value", "type": 147, "seq": 30, "frame": "c35a0400931e005c2605af22"},
 {"name": "ft8_state_half_count", "expect": "bad_length", "type": 146, "seq": 30, "frame": "c35a0800921e0100c8af000007005b33"},
 {"name": "pong_counts_short", "expect": "bad_length", "type": 5, "seq": 30, "frame": "c35a0c00051e070000000200000001000000451e"},

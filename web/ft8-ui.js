@@ -64,7 +64,7 @@
   }
   $('ft8-mode').onchange = () => {
     const mode = +$('ft8-mode').value;
-    run(() => mode ? O.FT8_MODES[mode] + ' on: decodes show here at the end of each slot.' : 'Decoding off.', () => F.setMode(session, mode));
+    run(() => mode ? F.modeName(mode) + ' on: decodes show here at the end of each slot.' : 'Decoding off.', () => F.setMode(session, mode));
   };
   $('ft8-clock').onclick = () => run(() => "Slot clock set from this device's clock, " + F.timeOfDay(F.dayMs(Date.now())) + ' UTC. FT8 needs it within about a second.', () => F.setClock(session));
   $('ft8-clear').onclick = () => { decodes.clear(); draw(); };
