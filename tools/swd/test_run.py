@@ -3425,7 +3425,7 @@ def test_tx_row_keyed_off_the_row_says_unkey_now(rig):
     assert p.returncode == 3, p.stdout
     assert "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now" in p.stdout, p.stdout
     elf = tx_rig(rig)
-    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [20, 24]
+    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [20, 20, 24]
     p = tx_run(rig, "5", elf)
     assert p.returncode == 3, p.stdout
     assert "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now" in p.stdout, p.stdout
@@ -3718,18 +3718,62 @@ def test_tx_row_swr_skip_with_a_reading_keeps_the_gate(rig):
     assert "the SWR at step 1 into 'dummy load' was 3.00" in p.stdout and "skipped on" not in p.stdout, p.stdout
 
 
-@pytest.mark.parametrize("moved,why", [
-    (7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
-    (7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+@pytest.mark.parametrize("at,moved,why", [
+    # read 2 is the key-up poll, read 3 the keyed loop's first poll (review-70 L2: both checks, each on its own)
+    (2, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (2, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    (3, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (3, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    # review-70 L1: read 1 is a poll before the key-up
+    (1, 7100000, "the dial before the key-up: 7100000 Hz, the row's is 7165000 Hz: do not key up; if keyed, "
+                 "unkey now; the row stops here"),
 ])
-def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, moved, why):
+def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, at, moved, why):
     # review of PR #141: the dial was read once before the key-up; the keyed poll reads it too
     elf = tx_rig(rig)
     for i in range(4):
-        rig.mem["persist"]["0x%08x" % (TXF["df.tune_new"][0] + i)] = [7165000 >> 8 * i & 0xFF, moved >> 8 * i & 0xFF]
+        rig.mem["persist"]["0x%08x" % (TXF["df.tune_new"][0] + i)] = [7165000 >> 8 * i & 0xFF] * at + [moved >> 8 * i & 0xFF]
     p = tx_run(rig, "5", elf)
     assert p.returncode == 3 and why in p.stdout, p.stdout
     assert "unkeyed:" not in p.stdout and why in tx_file(p)[1], p.stdout
+
+
+@pytest.mark.parametrize("addr,seq,why", [
+    # review-70 M2: the step and the keyed frequency are checked in every keyed poll, and one off the row stops it
+    ("step", [20, 20, 24], "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now; the row stops here"),
+    ("step", [20, 20, 20, 15], "keyed at step 10 (ts.power_level = 15), the row's is 5: unkey now; the row stops here"),
+    ("freq", [7165000, 7165000, 7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now; "
+                                          "the row stops here"),
+    ("freq", [7165000, 7165000, 7165000, 7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: "
+                                                   "unkey now; the row stops here"),
+    # review-70 L1: the step in a poll before the key-up
+    ("step", [20, 15], "step 10 before the key-up (ts.power_level = 15), the row's is 5: do not key up; if keyed, "
+                       "unkey now; the row stops here"),
+])
+def test_tx_row_step_or_frequency_off_the_row_stops_it(rig, addr, seq, why):
+    elf = tx_rig(rig)
+    rig.mem["persist"]["0x%08x" % (TXF["ts.power_level"][0] if addr == "step" else TXL + 8)] = seq
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3 and why in p.stdout, p.stdout
+    assert "unkeyed:" not in p.stdout and why in tx_file(p)[1], p.stdout
+
+
+def test_tx_row_swr_skip_once_by_the_radios_count(rig):
+    # review-70 M1: a key-up since the step-1 row, with a row file or none, uses the skip up
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
+    step1_file(rig, elf, fwd=0.02, keyups=0)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the radio's key-up count is 1, the step-1 row ended with 0" in p.stdout \
+        and "keys now" not in p.stdout and "skip is used" in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_not_after_more_reflected(rig):
+    # review-70 L3: more reflected than forward at step 1 is a fault to check, not a reading too small to make
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=0.50, refl=0.60, swr=1.00)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "read more reflected than forward" in p.stdout and "keys now" not in p.stdout \
+        and "skipped on" not in p.stdout, p.stdout
 
 
 # Aram's review of PR #70 (16 Dec 2026): the step-1 row counts only if it measured an SWR, finished with a

@@ -534,6 +534,10 @@ def swr_skip(row):
         raise Refused("%s: the skip covers only the first row above step 1 after the step-1 row %s, and %s keyed "
                       "above step 1 since: this row keeps its SWR gate" % (head, p, used[-1]))
     swr_why, _ = confirm_reason(t, a.antenna, sha, now)
+    if swr_why is not None and swr_why.startswith("more reflected than forward"):
+        # review-70 L3: a fault to check, not a reading too small to make; the skip doesn't cover it
+        raise Refused("%s: the step-1 row %s read more reflected than forward: check the antenna and the tuner; "
+                      "the skip doesn't cover that, and this row keeps its SWR gate" % (head, p))
     if swr_why is None:
         row.add("%s not used: the step-1 row %s has an SWR reading, so the gate runs" % (head, p), show=True)
         return False
@@ -542,7 +546,7 @@ def swr_skip(row):
             show=True)
     row.add("step-1 row: %d min old (limit %d), passed, same ELF (SHA-256 %s); its key-up count %d, checked against "
             "the radio's before the key-up" % ((now - key[0]) // 60, CONFIRM_MAX_AGE_S // 60, sha[:16], ku), show=True)
-    row.swr_keyups = ku
+    row.swr_keyups, row.swr_skipped = ku, True
     return True
 
 
@@ -689,18 +693,27 @@ def keyup(row, f, txl, exps, c0, extra):
         line = "the owner keys now: %s; %s; this call waits %d s" % (sp["key"], what, a.wait)
     row.add(line, show=True)
 
-    def dial_moved(rd):
-        """The dial read while keyed (review of PR #141: read once before the key-up, it could move unseen)."""
-        if not f.get("dial"):
-            return False
-        d = field(rd, f["dial"])
-        if d is not None and d == sp["hz"] and any(b[0] <= d <= b[1] for b in TX_BANDS):
-            return False
-        row.fail("the dial while keyed: %s: unkey now; the row stops here" % (
-            "not read (%s)" % FIELDS["dial"] if d is None else
-            "%d Hz, outside the bands these rows use (%s)" % (d, ", ".join(b[2] for b in TX_BANDS))
-            if not any(b[0] <= d <= b[1] for b in TX_BANDS) else "%d Hz, the row's is %d Hz" % (d, sp["hz"])))
-        return True
+    def off_row(rd, w, keyed, dial=True):
+        """The dial (review of PR #141: read once before the key-up, it could move unseen), the power step and,
+        keyed, the keyed frequency, in every poll (review-70 M2, L1). One off the row fails the row and stops
+        it. True: stopped."""
+        when, act = ("while keyed", "unkey now") if keyed else ("before the key-up", "do not key up; if keyed, unkey now")
+        d = field(rd, f["dial"]) if dial and f.get("dial") else sp["hz"]
+        if d is None or d != sp["hz"] or not any(b[0] <= d <= b[1] for b in TX_BANDS):
+            row.fail("the dial %s: %s: %s; the row stops here" % (when, (
+                "not read (%s)" % FIELDS["dial"] if d is None else
+                "%d Hz, outside the bands these rows use (%s)" % (d, ", ".join(b[2] for b in TX_BANDS))
+                if not any(b[0] <= d <= b[1] for b in TX_BANDS) else "%d Hz, the row's is %d Hz" % (d, sp["hz"])), act))
+            return True
+        if keyed and w[2] != sp["hz"]:
+            row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now; the row stops here" % (w[2], sp["hz"]))
+            return True
+        ks, src, v = row_step(sp, rd, f)
+        if ks != sp["step"]:
+            row.fail("%s (%s = %d), the row's is %d: %s; the row stops here"
+                     % ("keyed at step %s" % ks if keyed else "step %s before the key-up" % ks, src, v, sp["step"], act))
+            return True
+        return False
 
     t0, keyed_at, w = time.monotonic(), None, None
     try:
@@ -710,18 +723,17 @@ def keyup(row, f, txl, exps, c0, extra):
             if w[1] > c0 or w[11] & 1:
                 keyed_at = time.monotonic()
                 break
+            if off_row(rd, w, False):
+                return None
             time.sleep(POLL_S)
         if keyed_at is None:
             row.add("no key-up within %d s: nothing keyed, the row is not settled" % a.wait, show=True)
             return None
         row.add("keyed: key-up %d since start, at %d Hz" % (w[1], w[2]), show=True)
-        if w[11] & 1 and dial_moved(rd):
+        # the dial only while still keyed: after a short key-up it may have moved since, and the keyed
+        # frequency is checked either way
+        if off_row(rd, w, True, dial=bool(w[11] & 1)):
             return None
-        if w[2] != sp["hz"]:
-            row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now" % (w[2], sp["hz"]))
-        ks, src, v = row_step(sp, rd, f)
-        if ks != sp["step"]:
-            row.fail("keyed at step %s (%s = %d), the row's is %d: unkey now" % (ks, src, v, sp["step"]))
         c, _ = row.sub("diag keyed", ["diag", a.elf])
         if c != 0:
             row.fail("check: the keyed diag read: no (exit %d)" % c)
@@ -739,7 +751,7 @@ def keyup(row, f, txl, exps, c0, extra):
             w = txl_state(rd, txl)
             if not w[11] & 1:
                 break
-            if dial_moved(rd):
+            if off_row(rd, w, True):
                 return None
             if not warned and time.monotonic() - keyed_at >= warn_at:
                 warned = True
@@ -860,6 +872,14 @@ def do_row(row):
             raise Refused("the radio's key-up count is %d, under the %d the step-1 row ended with: the radio restarted "
                           "or is another radio since; key up at step 1 again first" % (w0[1], ku))
         row.add("key-up count %d, not under the step-1 row's %d" % (w0[1], ku), show=True)
+        # review-70 M1: the skip is one-shot whatever the row files say: any key-up since the step-1 row, with
+        # a row file or none (a failed read, a stopped run, another --rows-dir, by hand), raises the count
+        if getattr(row, "swr_skipped", False):
+            if w0[1] != ku:
+                raise Refused("--swr-skip-owner: the radio's key-up count is %d, the step-1 row ended with %d: it "
+                              "keyed since, so the skip is used; this row keeps its SWR gate" % (w0[1], ku))
+            row.add("key-up count %d, equal to the step-1 row's: no key-up since it, so the skip is unused"
+                    % w0[1], show=True)
     guards(row, st, f)
     row.add(phone_guard(a))
     w = keyup(row, f, txl, exps, w0[1], a.extra or [])
