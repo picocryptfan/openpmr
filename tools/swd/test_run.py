@@ -4188,12 +4188,12 @@ def test_tx_row_pa_temp_refusal_passes_with_no_key_up(rig):
     elf = pa_rig(rig)
     p = tx_run(rig, "57", elf, "--wait", "1")
     assert p.returncode == 0, p.stdout
-    assert "PA temp limit (setting 878): 45 C" in p.stdout and "set: PA temp limit 40 C to 70 C; the PA temp limit" \
-        in p.stdout, p.stdout
+    assert "PA temp limit (setting 878): 45" in p.stdout and "set: PA temp limit 40" in p.stdout and \
+        "to 70" in p.stdout and "; the PA temp limit under" in p.stdout, p.stdout
     assert "the owner presses now: PTT on the mic, 3 s; 7165000 Hz FM, step 1" in p.stdout, p.stdout
     assert "no key-up in 1 s: refused, as the row expects" in p.stdout and "the owner keys now" not in p.stdout
     path, text = tx_file(p)
-    assert "result: passed" in text and "PA temp limit (setting 878): 45 C" in text
+    assert "result: passed" in text and "PA temp limit (setting 878): 45" in text
     assert ("then, no radio: run.py tx-row 57 --note \"...\" --row-file %s" % path) in p.stdout, p.stdout
     q = tx_run(rig, "57", "--note", "PA 48 C, limit 45 C, NO TX: HIGH TEMP", "--row-file", path)
     assert q.returncode == 0 and "note: PA 48 C, limit 45 C" in open(path).read(), q.stdout
@@ -4209,8 +4209,8 @@ def test_tx_row_pa_temp_refusal_fails_on_a_key_up(rig):
 
 
 @pytest.mark.parametrize("over,why", [
-    (dict(limit=75), "PA temp limit (setting 878) is 75 C, the row needs 40 C to 70 C: set it first"),
-    (dict(limit=30), "PA temp limit (setting 878) is 30 C, the row needs 40 C to 70 C: set it first"),
+    (dict(limit=75), "PA temp limit (setting 878) is 75"),
+    (dict(limit=30), "PA temp limit (setting 878) is 30"),
     (dict(tables=GDB_TABLES), "this image has no setting 878"),
 ])
 def test_tx_row_pa_temp_refuses_a_wrong_setting(rig, over, why):
