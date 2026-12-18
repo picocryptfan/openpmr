@@ -3368,7 +3368,7 @@ def test_tx_row_107_record_gives_forward_and_factor(rig):
     assert p.returncode == 0, p.stdout
     path, text = tx_file(p)
     assert "raw forward W: 1.770" in text and "peak forward W: 5.00" in text, text
-    assert "factor 14.120;" in text and "factor 115" not in text, text
+    assert "factor 14.120;" in text and "factor 116" not in text, text
     assert "SWR valid: yes" in text, text
     q = tx_run(rig, "5", "--owner-watts", "24.78", "--row-file", path)
     assert "ratio owner / raw forward: 14.000" in q.stdout, q.stdout
@@ -3588,7 +3588,7 @@ def test_tx_row_higher_step_needs_swr_at_step_1(rig):
                                   "over 2.0") in p.stdout, p.stdout
 
 
-@pytest.mark.parametrize("scale,want", [(200, "4600, at x1: save it as the meter scale (setting 876)"),
+@pytest.mark.parametrize("scale,want", [(200, "4600, at x1: save it as the meter scale (setting 988)"),
                                         (2300, "52900, at x1: outside the meter scale's 50-5000 %, not saved")])
 def test_tx_row_ratios_at_x1_with_a_saved_scale(rig, scale, want):
     # the peak forward in the key-up record is the meter's, times the scale saved then
@@ -3634,6 +3634,9 @@ def test_tx_row_10_reads_the_watt_setting_by_id(rig):
         p = tx_run(rig, "10", elf)
         assert p.returncode == 0 and all(n in p.stdout for n in names), p.stdout
         assert ("Watt limit (setting 672)" in p.stdout) == (tables is GDB_TABLES), p.stdout
+        # sitting-fix-1 (review-sitting-1, L5): a retired 672 is said, not skipped silently
+        assert ("setting 672 is not in this image, not checked: the watt limit on/off, retired" in p.stdout) == \
+            (tables is GDB_TABLES_61), p.stdout
 
 
 def test_tx_row_still_keyed_at_the_rows_key_time():
@@ -3704,6 +3707,88 @@ def test_tx_row_swr_the_worse_of_ours_and_the_owners(rig, swr, own, code, want):
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
     assert p.returncode == code and want in p.stdout, p.stdout
+
+
+def txrows_module(name):
+    spec = importlib.util.spec_from_file_location(name, str(HERE / "txrows.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    return t
+
+
+@pytest.mark.parametrize("swr,result,code,want", [
+    (2.80, "result: failed", 2, "the newest row above step 1 into 'dummy load' on 40 m, row 6 (row-06-"),
+    (2.80, "result: passed", 2, "step 10), read SWR 2.80: over 2.0; check the antenna and the tuner first"),
+    (1.30, "result: passed", 0, "SWR above step 1: 1.30 at step 10 into 'dummy load' (row 6, row-06-"),
+])
+def test_tx_row_swr_a_higher_rows_reading_gates_the_next(rig, swr, result, code, want):
+    # review-sitting-1, M1: a step-1 SWR of 1.10 let row 7 key after row 6 read 2.8
+    elf = tx_rig(rig, step=15)
+    step1_file(rig, elf, name="row-06-20991231T000001Z.txt", age_s=30, swr=swr, result=result)
+    p = tx_run(rig, "7", elf)
+    assert p.returncode == code and want in p.stdout and ("keys now" in p.stdout) == (code == 0), p.stdout
+
+
+def test_tx_row_swr_over_the_limit_fails_the_row_and_stops_the_next(rig):
+    # review-sitting-1, M1: checks() had no SWR limit; row 6 reading 2.80 passed
+    elf = tx_rig(rig, step=10)
+    rig.mem["words"]["0x%08x" % (TXL + 24)] = 280
+    rig.memf.write_text(json.dumps(rig.mem))
+    p = tx_run(rig, "6", elf)
+    assert p.returncode == 3 and "check: SWR 2.80, at most 2.0: no" in p.stdout, p.stdout
+    elf = tx_rig(rig, step=15, confirm=False)
+    p = tx_run(rig, "7", elf)
+    assert p.returncode == 2 and "read SWR 2.80: over 2.0" in p.stdout and "keys now" not in p.stdout, p.stdout
+
+
+def test_tx_row_swr_a_higher_rows_reading_not_skipped(rig):
+    # the owner's word skips a step-1 reading too small to make, never a high one above step 1
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=0.01, refl=0.00, swr=1.00)
+    step1_file(rig, elf, name="row-06-20991231T000001Z.txt", age_s=30, swr=2.8)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "read SWR 2.80: over 2.0" in p.stdout and "skipped on" not in p.stdout, p.stdout
+
+
+def test_tx_row_swr_above_step_1_only_on_this_band_and_antenna(tmp_path):
+    import types
+    t = txrows_module("pmr171_txrows_above")
+    elf = tmp_path / "x.elf"
+    elf.write_bytes(b"elf")
+    sha, now, rows = hashlib.sha256(b"elf").hexdigest(), time.time(), str(tmp_path / "rows")
+    r = types.SimpleNamespace(tmp=tmp_path)
+    step1_file(r, str(elf), name="row-06-20991231T000001Z.txt", age_s=30, swr=2.8)
+    b40, b20 = t.TX_BANDS[0], t.TX_BANDS[1]
+    assert t.above_swr(rows, b40, "dummy load", sha, now)[:2] == (2.8, 6)
+    assert t.above_swr(rows, b40, "a dipole", sha, now) is None
+    assert t.above_swr(rows, b40, "dummy load", "0" * 64, now) is None
+    assert t.above_swr(rows, b40, "dummy load", sha, now + t.CONFIRM_MAX_AGE_S) is None
+    t.ROWS[6] = dict(t.ROWS[6], hz=14200000)     # the same reading made on 20 m doesn't gate 40 m
+    assert t.above_swr(rows, b40, "dummy load", sha, now) is None
+    assert t.above_swr(rows, b20, "dummy load", sha, now)[:2] == (2.8, 6)
+
+
+def test_tx_row_swr_gate_floor_on_the_raw_forward(rig):
+    # review-sitting-1, L4: x1 5.00 W is over the floor, the raw forward 50 mW is under it
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, scale=100, extra="raw forward W: 0.050\n")
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("does not count: forward too low to measure SWR (peak forward 5.00 W, raw forward "
+                                  "0.050 W, under 0.08 W)") in p.stdout, p.stdout
+
+
+def test_tx_row_more_reflected_than_the_raw_forward(rig):
+    # review-sitting-1, L1: the reflected (no curve) is set against the raw forward, not the curve's 5 W
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=5.0, refl=0.15, scale=100, extra="raw forward W: 0.100\n")
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "does not count: more reflected than forward" in p.stdout, p.stdout
+    shutil.rmtree(str(rig.tmp / "rows"))
+    elf = tx_rig(rig, step=5, scale=100, raw_mw=100)
+    rig.mem["words"]["0x%08x" % (TXL + 20)] = 150
+    rig.memf.write_text(json.dumps(rig.mem))
+    path, text = tx_file(tx_run(rig, "5", elf))
+    assert "reflected W: 0.15" in text and "raw forward W: 0.100" in text and "SWR valid: no" in text, text
 
 
 def test_tx_row_swr_skip_on_the_owners_word(rig):

@@ -53,7 +53,7 @@ CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
 # review of PR #70, round 4: on 40 m the outside meter read 0 W at step 1 too). Where the owner's SWR is
 # added to a row that read, the worse of the two is used, as in row 23.
 # The floor is the firmware's, on its unscaled watts (meters.c: the floors first, the meter scale last), and
-# the row file's peak forward has the meter scale (setting 876) in it: the check divides it by the row's
+# the row file's peak forward has the meter scale (setting 988) in it: the check divides it by the row's
 # "meter scale %" line, and refuses a row without one (Aram's review of PR #70, 16 Dec 2026: at 1500 % a
 # step-1 row of 0.85 W forward confirmed an SWR the firmware never measured). With #107's curve, where the
 # record carries the raw forward (F, before the curve and the scale), the floor holds on it too (sitting-1).
@@ -69,7 +69,7 @@ CONFIRM_ROW = 23
 # the step-1 row ended with (the count is since the radio's start: a restart or another radio reads lower).
 # Aram's review of PR #70 (16 Dec 2026): nothing tied the step-1 result to now or to this radio.
 CONFIRM_MAX_AGE_S, CONFIRM_FUTURE_S = 30 * 60, 60
-METER_SCALE_RANGE = (50, 5000)               # setting 876, the meter scale in %: ui_configuration.c's bounds
+METER_SCALE_RANGE = (50, 5000)               # setting 988, the meter scale in %: ui_configuration.c's bounds
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WAIT_MAX_S = 600
 
@@ -179,6 +179,11 @@ def key_deadline(sp):
     if sp.get("trip") and sp["trip"][2] < 10 ** 9:
         t = max(t, sp["trip"][2] / 1000.0)
     return t + KEY_GRACE_S
+
+
+# sitting-fix-1 (review-sitting-1, L5): a needed setting an image may lack because it was retired, and why;
+# the row says so instead of skipping it, and any other needed id the image lacks refuses the row
+RETIRED_SETTINGS = {672: "the watt limit on/off, retired: the watt protection is always on (development/hidden-settings.md)"}
 
 
 def settings_by_id(elf, rows_dir, ids):
@@ -406,7 +411,7 @@ def ratio_lines(rows_dir):
 
 
 def scale_lines(rows_dir):
-    # PR #70: the meter scale (setting 876) from the owner's watts over the meter's forward at x1; kept beside
+    # PR #70: the meter scale (setting 988; sitting-fix-1, L2: 876 is retired and never read) from the owner's watts over the meter's forward at x1; kept beside
     # #107's limit_x100 above (sitting-1): the two work out different settings from the same rows
     rs = [newest(rows_dir, n, r"^ratio owner / forward at x1 \(meter scale \d+ %\): ([0-9.]+)$") for n in (5, 6, 7, 8)]
     if None in rs:
@@ -421,7 +426,7 @@ def scale_lines(rows_dir):
             "scale (the plan's mean x 100, to the nearest 10): %s"
             % ("none, the ratios disagree" if not agree else
                "%d, at x1: outside the meter scale's %d-%d %%, not saved" % (scale, lo, hi) if not lo <= scale <= hi else
-               "%d, at x1: save it as the meter scale (setting 876)" % scale)]
+               "%d, at x1: save it as the meter scale (setting 988)" % scale)]
 
 
 def against_lines(rows_dir, n, watts):
@@ -452,13 +457,13 @@ def unscaled_w(w, scale):
     return w * 100.0 / scale
 
 
-def base_reason(t, antenna, sha, now):
+def base_reason(t, antenna, sha, now, passed=True):
     """Why a row file can't stand behind a later key-up, apart from its SWR (None: it can), and its key-up
     count when it can: the antenna, a passed result, its start time and age, the ELF, the key-up count."""
     ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
     if not ant or ant[-1] != antenna:
         return "its antenna is %r" % (ant[-1] if ant else None), None
-    if not re.search(r"^result: passed$", t, flags=re.M):
+    if passed and not re.search(r"^result: passed$", t, flags=re.M):
         return "no passed result line (the row stopped before its end, or a check failed)", None
     at = started_at(t)
     if at is None:
@@ -509,7 +514,9 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
                    "this key-up didn't make)" % (CONFIRM_ROW, ROWS[CONFIRM_ROW]["step"])
                    if not confirming else "no SWR at this step either")), \
             (None, ku)
-    if float(rf[-1]) > float(fw[-1]):
+    # sitting-fix-1 (review-sitting-1, L1): the reflected has the meter scale in it but no curve, the peak
+    # forward has both; with the raw forward in the record, the reflected at x1 is set against it as well
+    if float(rf[-1]) > float(fw[-1]) or (raw is not None and float(rf[-1]) * 100.0 / scale > raw):
         return ("more reflected than forward: no SWR; check the antenna and the tuner (a typed --owner-swr can't "
                 "stand in for ours)"), None
     if not re.search(r"^SWR valid: yes$", t, flags=re.M):
@@ -521,6 +528,32 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
     # the worse of ours and the owner's wherever both are in the file (Aram's review of PR #70, round 4: a typed
     # 1.3 had replaced the radio's own valid 14.0)
     return None, (max(float(swr[-1]), float(own[-1])) if own else float(swr[-1]), ku)
+
+
+def above_swr(rows_dir, band, antenna, sha, now):
+    """sitting-fix-1 (review-sitting-1, M1): a step-1 SWR says nothing of a higher step's, so the newest row above
+    step 1 on this band into this antenna, made with this ELF and under CONFIRM_MAX_AGE_S old, that holds an SWR
+    reading (ours if valid, the owner's if typed; the worse of the two), passed or not (checks() fails a row over
+    SWR_CONFIRM_MAX), is (SWR, row, file); None when there is none. Reads the row files only."""
+    best = None
+    for p in os.listdir(rows_dir):
+        m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
+        if not m or int(m.group(1)) not in ROWS:
+            continue
+        n = int(m.group(1))
+        if ROWS[n]["step"] <= 1 or not band[0] <= ROWS[n]["hz"] <= band[1]:
+            continue
+        t = open(os.path.join(rows_dir, p)).read()
+        why, _ = base_reason(t, antenna, sha, now, passed=False)
+        if why is not None:
+            continue
+        swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
+        own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
+        vals = ([float(swr[-1])] if swr and re.search(r"^SWR valid: yes$", t, flags=re.M) else []) + \
+               ([float(own[-1])] if own else [])
+        if vals and (best is None or (started_at(t), p) > best[0]):
+            best = ((started_at(t), p), max(vals), n, p)
+    return best[1:] if best else None
 
 
 def swr_skip(row):
@@ -595,10 +628,20 @@ def swr_confirm(row):
     floor, or the owner's) at most SWR_CONFIRM_MAX; the newest such counts. Sets row.swr_keyups, which the
     state read checks later. Reads the row files only; nothing is sent."""
     sp, a = row.spec, row.args
-    if a.swr_skip_owner and swr_skip(row):
-        return
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
     sha, now = elf_sha(a.elf), time.time()
+    hi = above_swr(a.rows_dir, band, a.antenna, sha, now)
+    if hi is not None:
+        # before the skip as well: the owner's word covers a step-1 reading too small to make, not a high one above
+        if hi[0] > SWR_CONFIRM_MAX:
+            raise Refused("row %d keys at step %d: the newest row above step 1 into %r on %s, row %d (%s, step %d), "
+                          "read SWR %.2f: over %.1f; check the antenna and the tuner first (that row counts for %d "
+                          "min)" % (sp["n"], sp["step"], a.antenna, band[2], hi[1], hi[2], ROWS[hi[1]]["step"], hi[0],
+                                    SWR_CONFIRM_MAX, CONFIRM_MAX_AGE_S // 60))
+        row.add("SWR above step 1: %.2f at step %d into %r (row %d, %s), at most %.1f"
+                % (hi[0], ROWS[hi[1]]["step"], a.antenna, hi[1], hi[2], SWR_CONFIRM_MAX), show=True)
+    if a.swr_skip_owner and swr_skip(row):
+        return
     # the step-1 rows, and row 23's for the rows above it, on this band; the newest into this antenna, by
     # the start time inside it, decides, counted or not (Aram's review of PR #70: a newer failed row into
     # the same antenna was passed over for an older good one)
@@ -817,16 +860,24 @@ def checks(row, w, txl, exps):
     sp = row.spec
     # the floor on the firmware's unscaled watts; a scale outside its bounds is one the firmware ignores (x1)
     scale = w[10] >> 16 if METER_SCALE_RANGE[0] <= w[10] >> 16 <= METER_SCALE_RANGE[1] else 100
+    raw = w[9] >> 16    # fix-107-2: forward before the curve and the scale (fwd_x1_w), mW; 0 in an image before it
+    # sitting-fix-1 (review-sitting-1, L1): the reflected has the scale in it but no curve; at x1 it is set against
+    # the raw forward too, where the record has one
+    over_r = w[5] > w[4] or (raw and w[5] * 100.0 / scale > raw)
+    valid = not (w[11] & 8 or not w[6] or unscaled_w(w[4], scale) < FWD_FLOOR_MW or 0 < raw < FWD_FLOOR_MW or over_r)
     row.add("key-ups since start: %d" % w[1], "peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
-            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] or unscaled_w(w[4], scale) < FWD_FLOOR_MW
-                                                              or 0 < w[9] >> 16 < FWD_FLOOR_MW or w[5] > w[4] else "yes"),
+            "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("yes" if valid else "no"),
             "step at the peak: %d" % w[7], "meter scale %%: %d" % (w[10] >> 16))
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
-    raw = w[9] >> 16    # fix-107-2: forward before the curve and the scale (fwd_x1_w), mW; 0 in an image before it
     row.add("raw forward W: %.3f" % (raw / 1000.0) if raw else "raw forward W: not in this image's record")
     if w[7] != sp["step"]:
         row.fail("check: step at the peak %d, the row's %d: no" % (w[7], sp["step"]))
+    # sitting-fix-1 (review-sitting-1, M1): the gate's limit, SWR_CONFIRM_MAX, on every valid reading; row 19
+    # keys into a known mismatch for the SWR trip, and its own check is that trip
+    if valid and w[6] / 100.0 > SWR_CONFIRM_MAX and not (sp.get("trip") and sp["trip"][0] == 1):
+        row.fail("check: SWR %.2f, at most %.1f: no; check the antenna and the tuner before a higher step"
+                 % (w[6] / 100.0, SWR_CONFIRM_MAX))
     fl, reason = w[11], w[11] >> 8 & 0xFF
     if sp.get("flag_after"):
         b, name = sp["flag_after"]
@@ -874,8 +925,12 @@ def do_row(row):
     f = resolve(a.elf, a.rows_dir)
     if sp.get("need"):   # read by id, named as this image's settings table names them (before and after #61)
         row.settings = settings_by_id(a.elf, a.rows_dir, sorted(sp["need"]))
-        if max(sp["need"]) not in row.settings:
-            raise Refused("this image has no setting %d (in ConfigEntryInfo and st_table)" % max(sp["need"]))
+        for i in sorted(sp["need"]):
+            if i in row.settings:
+                continue
+            if i not in RETIRED_SETTINGS:
+                raise Refused("this image has no setting %d (in ConfigEntryInfo and st_table)" % i)
+            row.add("setting %d is not in this image, not checked: %s" % (i, RETIRED_SETTINGS[i]), show=True)
         if any(s[3] > 255 for s in row.settings.values()):
             raise Refused("internal: a setting wider than one byte")
         sp["set"] = ", ".join("%s %s" % (s[1], setting_text(s, sp["need"][i]))
