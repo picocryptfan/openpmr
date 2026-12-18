@@ -262,7 +262,7 @@ Receive DSP, read from the V3.7.6 image (`docs/reports/rx-dsp.md`): the stock's 
   and from the setup screen; no mode test in either writer (high for the formulas).
   Ours (tx-cal-import): read once by the calibration import and kept as settings 470-485 (unset when never
   imported), with a getter for the channel and value by band; nothing writes the DAC yet.
-  Ours (tx-meter): setting 876, the power meter scale, 50-5000 per cent of the stock's watts, default 100 (x1, out of range reads as x1), applied to forward and reflected before the floors (`ui_configuration.c:625`, `firmware/meters/meters.c:79`, `:204`). It has no stock counterpart; the stock's own reading rule is not yet settled.
+  Ours (tx-meter): setting 988 (876 until fix-107-1, which retired it so a test.11 value can't multiply the forward curve), the power meter scale, 50-5000 per cent of the stock's watts (of the curve's forward where the board has a curve), default 100 (x1, out of range reads as x1), applied to forward and reflected before the floors (`ui_configuration.c:625`, `firmware/meters/meters.c:79`, `:204`). It has no stock counterpart; the stock's own reading rule is not yet settled.
 - VHF/UHF power (traced statically, `docs/reports/vu-trace.md`): on this radio's board variant the power setting reaches
   neither DAC1 channel nor the BK4819 PA level on 2 m or 70 cm (both fixed per band; the PA level's scale is held at 100 %
   outside TUNE and the VSWR scan). It scales only the I/Q drive factor, as on HF: a per-band percentage for 2 m or 70 cm
