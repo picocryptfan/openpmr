@@ -1153,7 +1153,8 @@ def decode_symbol(reads, ctx, rec):
 # tuner-relays: the tuner relay test image (firmware-pmr171-tunerrelays: PMR171_TUNER_RELAYS on, the
 # tune refused by PMR171_TUNER_NO_TUNE). Our shadows of exp 5 and 6, the relay planner and the tuner's
 # flags, read twice 1 s apart; docs/reports/tuner-relay-image.md lists where each expected value comes from.
-TRLY_SYM, TRLY_WORDS = "rly", 6           # tun_rly_t (firmware/tuner/tuner.h): want, latched, known, hold g prev, pulses, fails
+TRLY_SYM, TRLY_WORDS = "rly", 9           # tun_rly_t (firmware/tuner/tuner.h, 36 bytes): want, latched, known, hold g (pad), pulses, fails,
+                                          # quiet_ms (pad), safe, tries failed (pad): the last word holds tries (byte 32) and failed (byte 33)
 TRLY_FLAGS = ("pmr171_tuner_on", "tuning", "pend_start")     # one byte each (pmr171_tuner_glue.c)
 TRLY_LABELS = ("start", "on", "off")
 # At rest after the first tick (#113's driver): the tuner off, last_on 0xFF (pmr171_tuner_glue.c:168) makes a recall due,
@@ -1221,6 +1222,7 @@ def decode_tuner_relays(reads, ctx, label, rec):
     e, r, f = got[1]
     e5, e6, started = e[1 + 5 // 2] >> 16 & 0xFFFF, e[1 + 6 // 2] & 0xFFFF, e[5] & 0xFF
     want, latched, known, hold, pulses, fails = r[0], r[1], r[2], r[3] & 0xFF, r[4], r[5]
+    tries, failed = r[8] & 0xFF, r[8] >> 8 & 0xFF     # rly.tries, rly.failed (TUN_RLY_OK 0, _FALLBACK 1, _DEAD 2)
     on, tuning, pending = f
     e6w = trly_exp6(want)
     at = ("bypass, the start-up positions" if want == TRLY_BYPASS
@@ -1228,7 +1230,7 @@ def decode_tuner_relays(reads, ctx, label, rec):
     out = ["tuner-relays %s: exp 5 0x%04x (want 0x%04x), exp 6 0x%04x (want 0x%04x), started 0x%02x"
            % (label, e5, TRLY_EXP5, e6, e6w, started),
            "relays: want 0x%05x (%s), latched 0x%05x, known 0x%05x, coil held %d, pulses since start %d, "
-           "failed %d" % (want, at, latched, known, hold, pulses, fails),
+           "failed %d, tries %d, rly.failed %d" % (want, at, latched, known, hold, pulses, fails, tries, failed),
            "tuner %s, tune running %d, tune pending %d" % ("on" if on else "off", tuning, pending)]
     bad = []
     if got[0] != got[1]:
@@ -1237,6 +1239,8 @@ def decode_tuner_relays(reads, ctx, label, rec):
         bad.append("exp 5 or 6 not started: the start-up sequence did not run, no relay position is known")
     if e5 != TRLY_EXP5 or e6 != e6w:
         bad.append("exp 5 or 6 not at rest: a strobe or a coil code left latched")
+    if failed:
+        bad.append("rly.failed is %d (%s): the planner gave up on a relay write" % (failed, "fell back to bypass" if failed == 1 else "stopped for good"))
     if hold or fails or known != TRLY_ALL or latched != want:
         bad.append("the planner is not done: a coil held, a failed write, a relay not known or not where wanted")
     if tuning or pending:
