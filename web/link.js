@@ -31,7 +31,7 @@
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
       this.timeAt = null; // when TIME_SET last went
-      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; // the latest CRYPT_STATE and HOP_STATE
+      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; this.tuner = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
@@ -124,7 +124,12 @@
         if (p && p.item === fr.type && fr.seq === p.seq) {
           p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, this.replyMs); continue;
         }
-        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
+        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) {
+          this.settle(true, f);
+          // a SETTING answering this client's own request goes out too (without the pushed flag), so every view
+          // that shows the item follows a change made in another
+          if (fr.type === T.SETTING) this.emit('setting', f);
+        }
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
           const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
           e.detail = f.detail;
@@ -164,6 +169,7 @@
         case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
         case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
+        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;

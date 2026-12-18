@@ -867,9 +867,23 @@
   function fromHex(s) { const out = new Uint8Array(s.length / 2); for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16); return out; }
 
   // A menu item's id on the link is the fork's menu number, which moves as entries are added, so a page finds an
-  // item by its label: one MENU_READ per session, shared; null when the radio has no such item or the read fails.
+  // item by its label. The radio sends MENU_ITEMs while its send buffer has room, then MENU_END with where to go on
+  // (the item count when all were read), so menuRead asks again from there until a page brings nothing new; it
+  // rejects as a request does. menuItems: one read per session, shared, [] when it fails.
+  async function menuRead(s) {
+    const all = [];
+    let first = 0;
+    for (let page = 0; page <= 0xFFFF; page++) {   // next rises every page and is a u16: the cap is never reached
+      const g = await s.request(0x80, { first, count: 0xFFFF - first || 1 }, [0x82], 0x81);
+      const items = (g && g.items) || [], next = g && g.end ? g.end.next : first;
+      all.push(...items);
+      if (!items.length || !(next > first)) break;
+      first = next;
+    }
+    return all;
+  }
   function menuItems(s) {
-    if (!s.menuRead) s.menuRead = s.request(0x80, { first: 0, count: 0xFFFF }, [0x82], 0x81).then(g => (g && g.items) || [], () => []);
+    if (!s.menuRead) s.menuRead = menuRead(s).catch(() => []);
     return s.menuRead;
   }
   async function menuItem(s, label) {
@@ -878,7 +892,7 @@
     return i ? i.item : null;
   }
 
-  const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  const api = { menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,

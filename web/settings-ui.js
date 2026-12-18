@@ -174,7 +174,7 @@
   window.pmrViews = {
     connected(s) {
       session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = '';
-      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
+      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); if (f.flags & O.SF.PUSHED) say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },
     closed() { if (panel) panel.releaseAll(); session = null; enable(); },
