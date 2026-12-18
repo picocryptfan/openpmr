@@ -3782,6 +3782,37 @@ def test_tx_row_swr_skip_not_after_more_reflected(rig):
         and "skipped on" not in p.stdout, p.stdout
 
 
+@pytest.mark.parametrize("kw,why", [
+    # review of #70 (17 Dec 2026), M2: only "forward too low" is skipped; an invalid SWR or no meter scale keeps the gate
+    (dict(fwd=0.50, refl=0.20, swr=4.50, valid="no"), "doesn't count for the skip: its SWR is not valid"),
+    (dict(fwd=0.02, refl=0.00, swr=1.00, scale=None), "doesn't count for the skip: no meter scale inside it"),
+])
+def test_tx_row_swr_skip_only_for_a_reading_too_small(rig, kw, why):
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, **kw)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and why in p.stdout and "keys now" not in p.stdout and "skipped on" not in p.stdout, \
+        p.stdout
+
+
+def test_tx_row_swr_skip_under_the_floor_with_the_reflected_offset(rig):
+    # under the forward floor, more reflected than forward is the reflected reading's fixed offset (22-25 mW into a
+    # good load, #15 on 18 Dec 2026), not a fault: the skip still goes on, its count checked
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=0.01, refl=0.02, swr=1.00, keyups=0)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 0 and "skipped on the owner's word (--swr-skip-owner)" in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_reaches_only_the_confirm_rows_step(rig):
+    # review of #70 (17 Dec 2026), M3: from a step-1 row that read no SWR, the skip can't jump past row 23's step 11
+    elf = tx_rig(rig, step=25, confirm=False)
+    step1_file(rig, elf, fwd=0.02, keyups=0)
+    p = tx_run(rig, "8", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the skip reaches only step 11 (row 23 confirms the SWR there)" in p.stdout \
+        and "keys now" not in p.stdout and rig.calls() == [], p.stdout
+
+
 # Aram's review of PR #70 (16 Dec 2026): the step-1 row counts only if it measured an SWR, finished with a
 # passed result, is under 30 min old and was made with this image, and the radio's key-up count hasn't gone back
 @pytest.mark.parametrize("kw,why", [

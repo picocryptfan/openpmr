@@ -509,6 +509,12 @@ def swr_skip(row):
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
     sha, now = elf_sha(a.elf), time.time()
     head = "--swr-skip-owner at row %d (step %d)" % (sp["n"], sp["step"])
+    top = ROWS[CONFIRM_ROW]["step"]
+    if sp["step"] > top:
+        # review of #70 (17 Dec 2026), M3: row 23 at step 11 exists to confirm the SWR when step 1 reads no forward;
+        # the skip never takes a row past it
+        raise Refused("%s: the skip reaches only step %d (row %d confirms the SWR there); this row keeps its SWR gate"
+                      % (head, top, CONFIRM_ROW))
     s1, above = [], []
     for p in os.listdir(a.rows_dir):
         m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
@@ -535,12 +541,19 @@ def swr_skip(row):
                       "above step 1 since: this row keeps its SWR gate" % (head, p, used[-1]))
     swr_why, _ = confirm_reason(t, a.antenna, sha, now)
     if swr_why is not None and swr_why.startswith("more reflected than forward"):
-        # review-70 L3: a fault to check, not a reading too small to make; the skip doesn't cover it
+        # review-70 L3: a fault to check, not a reading too small to make; the skip doesn't cover it. Under the
+        # forward floor more reflected than forward is expected: test.11's reflected reads a fixed 22-25 mW into a
+        # good load (#15, 18 Dec 2026) while forward sits at its 10 mW floor, so the floor's reason comes first
         raise Refused("%s: the step-1 row %s read more reflected than forward: check the antenna and the tuner; "
                       "the skip doesn't cover that, and this row keeps its SWR gate" % (head, p))
     if swr_why is None:
         row.add("%s not used: the step-1 row %s has an SWR reading, so the gate runs" % (head, p), show=True)
         return False
+    if not swr_why.startswith("forward too low"):
+        # review of #70 (17 Dec 2026), M2: the skip is for a reading too small to make, nothing else: an SWR that
+        # isn't valid, or no meter scale to set the forward against, keeps the gate
+        raise Refused("%s: the step-1 row %s doesn't count for the skip: %s; this row keeps its SWR gate"
+                      % (head, p, swr_why))
     row.add("antenna and SWR before step %d: not confirmed; skipped on the owner's word (--swr-skip-owner), the "
             "first row above step 1 after the step-1 row %s (row %d), which read no SWR: %s" % (sp["step"], p, n, swr_why),
             show=True)
