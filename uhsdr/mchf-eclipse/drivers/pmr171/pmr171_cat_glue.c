@@ -509,6 +509,7 @@ static void glue_ctl(uint8_t ctl, int32_t v)
     case CAT_CTL_NB:      Pmr171Menu_ModeSet(UK_MENU_NB_ON, v); break;    /* the NB key's on or off */
     case CAT_CTL_TONE_TX: Pmr171Menu_ModeSet(UK_MENU_TONE_TX, v); break;  /* the menu's tones: its TX check */
     case CAT_CTL_TONE_RX: Pmr171Menu_ModeSet(UK_MENU_TONE_RX, v); break;
+    case CAT_CTL_TONE_BURST: Pmr171UiApps_RowSet(ST_R_FM_BURST, v); break; /* Settings' row: 0-2, refused in TX */
     case CAT_CTL_SPEC_SPEED: Pmr171UiApps_RowSet(ST_R_SPEC_SPEED, v); break;   /* Settings' row, kept in 0-30 */
     case CAT_CTL_XIT:     Pmr171UiKeys_SetXit((int16_t)v); break;         /* R/X's XIT, read at the next key-up */
     case CAT_CTL_TUNE:    (void)Pmr171Tuner_Key((int)v); break;           /* the TUNE key, short or long: its own TX path */
@@ -608,7 +609,7 @@ static void glue_set_level(uint8_t cmd, int32_t v)
         pmr171_pwr_range = cat_power_range_step(pmr171_pwr_range, (uint8_t)v, PMR171_PWR_RANGES);
         break;
     default: {
-        struct cat_ctl_set m[2];
+        struct cat_ctl_set m[3];
         const uint8_t n = cat_ctl_map(cmd, v, m);
         for (uint8_t i = 0; i < n; i++)
             glue_ctl(m[i].ctl, m[i].v);

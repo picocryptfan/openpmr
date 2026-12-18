@@ -128,13 +128,15 @@ uint8_t cat_po_bar(uint8_t range, float w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
  * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);
- * 0x26 d0 the TX tone, d1 the RX tone (d2, the stock's +0x230, not known: kept); 0x2A the XIT steps;
+ * 0x26 d0 the TX tone, d1 the RX tone, d2 the FM tone burst, the stock's +0x230 (0 off, 1 1750 Hz,
+ * 2 2135 Hz: L-Voice, settings-trace-2); 0x2A the XIT steps;
  * 0x21 the TUNE key, short for d0 0-1, long (a tune that keys TX) for 2 (stock 0x0805d29c, 0x08057618).
  * Returns how many were written to out. */
 enum cat_ctl { CAT_CTL_COMP, CAT_CTL_FILTER, CAT_CTL_NR, CAT_CTL_NB, CAT_CTL_SPEC_SPEED,
-               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_COUNT };
+               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_TONE_BURST,
+               CAT_CTL_COUNT };
 struct cat_ctl_set { uint8_t ctl; int32_t v; };
-uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2]);
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[3]);
 /* 0x52's six bytes clamped as the stock (0x08058880): year 0-99, month 1-12, day 1-31, hour 0-23,
  * minute and second 0-59. */
 void    cat_clock_clamp(const uint8_t d[6], uint8_t t[6]);
