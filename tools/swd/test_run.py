@@ -3764,9 +3764,9 @@ LOOP, PRE = dict(flags=(0, 0, 1, 1, 1, 0, 0, 0)), dict(flags=(0, 0, 0, 1, 1, 0, 
 @pytest.mark.parametrize("at,kw,moved,why", [
     # review-70 L2: the key-up poll's check and the keyed loop's, each on its own
     (1, {}, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
-    (1, {}, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    (1, {}, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (80 m, 40 m, 20 m, 12 m, 10 m, 2 m): unkey now"),
     (2, LOOP, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
-    (2, LOOP, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    (2, LOOP, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (80 m, 40 m, 20 m, 12 m, 10 m, 2 m): unkey now"),
     # review-70 L1: a poll before the key-up
     (1, PRE, 7100000, "the dial before the key-up: 7100000 Hz, the row's is 7165000 Hz: do not key up; if keyed, "
                  "unkey now; the row stops here"),
