@@ -29,3 +29,40 @@ No code changes in this job.
 - Heavy builds only through `tools/build-uhsdr.sh` (one at a time on this machine; it waits its turn). Host tests through `tools/capped.sh`.
 - Stock means Guohetec's firmware. What we take from the stock is checked against measurement and guarded by our own protections.
 - Reply to the coordinator in at most 15 lines: result, branch, last commit, PR number, tests in one line, what needs the owner.
+
+
+## TX rows 30-61 (runner rows, 18 Dec 2026)
+`run.py tx-row N ELF --antenna ... --owner-watching`; details in `docs/reports/cw-rows-runner.md` (30-53) and `docs/reports/rows-runner-2.md` (54-61).
+
+- tx-row 30: #130 row 1: CW 7.030 MHz, offset mode 0, step 5, pitch 400 Hz
+- tx-row 31: #130 row 1: CW 7.030 MHz, offset mode 0, step 5, pitch 750 Hz
+- tx-row 32: #130 row 1: CW 7.030 MHz, offset mode 0, step 5, pitch 1500 Hz
+- tx-row 33: #130 row 1: CW 7.030 MHz, offset mode 0, step 25, pitch 400 Hz
+- tx-row 34: #130 row 1: CW 7.030 MHz, offset mode 0, step 25, pitch 750 Hz
+- tx-row 35: #130 row 1: CW 7.030 MHz, offset mode 0, step 25, pitch 1500 Hz
+- tx-row 36: #130 row 1: FM 7.030 MHz at step 5, beside the CW rows
+- tx-row 37: #130 row 1: FM 7.030 MHz at step 25, beside the CW rows
+- tx-row 38: #130 row 3: CW 7.030 MHz, step 25, pitch 750 Hz, offset mode 6
+- tx-row 39: #130 row 3: CW 7.030 MHz, step 25, pitch 750 Hz, offset mode 7
+- tx-row 40: #130 row 3: CW 7.030 MHz, step 25, pitch 750 Hz, offset mode 8
+- tx-row 41: #130 row 4: TUNE in CW at step 5, 7.030 MHz
+- tx-row 42: #130 row 5: CW, offset mode 0, zero-beat a known carrier, step 5
+- tx-row 43: #130 row 5: CW, offset mode 3, zero-beat a known carrier, step 5
+- tx-row 44: CW against FM on 40 m: CW at step 5, the owner's dial
+- tx-row 45: CW against FM on 40 m: FM at step 5 on row 44's dial
+- tx-row 46: CW against FM on 12 m: CW at step 5, the owner's dial
+- tx-row 47: CW against FM on 12 m: FM at step 5 on row 46's dial
+- tx-row 48: CW against FM on 80 m: CW at step 5, the owner's dial
+- tx-row 49: CW against FM on 80 m: FM at step 5 on row 48's dial
+- tx-row 50: fm-10m: FM 29.600 MHz at step 1, key-up 1 of 2
+- tx-row 51: fm-10m: FM 29.600 MHz at step 1, key-up 2 of 2
+- tx-row 52: step 1, FM on the owner's dial in 12 m: the antenna and SWR before rows 46-47
+- tx-row 53: step 1, FM on the owner's dial in 80 m: the antenna and SWR before rows 48-49
+- tx-row 54: cap-80m: FM at step 25 on the owner's 80 m dial: about 14 W expected (27 W before the cap)
+- tx-row 55: cap-80m: CW at step 25 on row 54's dial: about 12 W expected (22 W before the cap)
+- tx-row 56: cap-80m: FM on 40 m at step 25: as before the cap
+- tx-row 57: pa-temp-limit: PTT with the PA temp limit under the PA's temperature: the key-up refused
+- tx-row 58: tuner-plan 5: a long TUNE at the lowest step on the owner's 40 m dial
+- tx-row 59: tuner-plan 7: after a power off and on, a 3 s key-up at step 1 on row 58's dial
+- tx-row 60: tuner-plan 8: row 58's long TUNE at the lowest step on the owner's 20 m dial
+- tx-row 61: tuner-plan 8: row 58's long TUNE at the lowest step on the owner's 80 m dial
