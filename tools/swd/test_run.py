@@ -3136,7 +3136,8 @@ def test_swd_khz_sets_adapter_speed(rig):
 TXL, EXPS = 0x24000804, 0x24003000
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),
        "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2), "ts.vfo_mem_mode": (0x24009390, 1),
-       "ts.tune_power_level": (0x2400940D, 1), "'pmr171_uikeys_glue.c'::st.rx.sel": (0x2400A001, 1)}
+       "ts.tune_power_level": (0x2400940D, 1), "'pmr171_uikeys_glue.c'::st.rx.sel": (0x2400A001, 1),
+       "ts.cw_offset_mode": (0x240093A4, 1)}
 XITF = "'pmr171_uikeys_glue.c'::st.rx.sel"
 WATT_ON, WATT_W = 0x24003300, 0x24003301
 # gdb's print of the two tables, as the image before #61 has them (672 and 673) and after (673 renamed)
@@ -3176,7 +3177,7 @@ for i, x in enumerate(a[:-1]):
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
            flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25,
-           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10), raw_mw=400):
+           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10), raw_mw=400, offset=0):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
@@ -3197,6 +3198,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
               "0x%08x" % WATT_ON: watt[0], "0x%08x" % WATT_W: watt[1]})
     if XITF in TXF:
         b["0x%08x" % TXF[XITF][0]] = xit
+    b["0x%08x" % TXF["ts.cw_offset_mode"][0]] = offset
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
     w = [0x54584C32, 0, hz, ms, 5000, 100, 110, step, 1000, 1000 | raw_mw << 16, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
@@ -3963,3 +3965,136 @@ def test_tx_row_23_needs_a_step_1_row_that_counts_but_for_the_floor(rig, kw, why
     assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-02-20261216T000000Z.txt, does not count: "
                                   + why) in p.stdout, p.stdout
     assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+
+
+# The sitting's CW block (cw-rows-runner): #130's radio rows 1-5, CW against FM on 40, 12 and 80 m, fm-10m.
+# n: (rig settings, the set line, the asks on the row file, the row it pairs with or None, the step-1 file it needs)
+CW_DIAL = {"40 m": 7030000, "12 m": 24940000, "80 m": 3560000}
+CW_ROWS = {
+    30: (dict(mode=2, step=5, pitch=400), "CW, offset mode 0, pitch 400 Hz", ("watts", "rx", "tone"), None, None),
+    31: (dict(mode=2, step=5, pitch=750), "CW, offset mode 0, pitch 750 Hz", ("watts", "rx", "tone"), None, None),
+    32: (dict(mode=2, step=5, pitch=1500), "CW, offset mode 0, pitch 1500 Hz", ("watts", "rx", "tone"), None, None),
+    33: (dict(mode=2, step=25, pitch=400), "CW, offset mode 0, pitch 400 Hz", ("watts", "rx", "tone"), None, None),
+    34: (dict(mode=2, step=25, pitch=750), "CW, offset mode 0, pitch 750 Hz", ("watts", "rx", "tone"), None, None),
+    35: (dict(mode=2, step=25, pitch=1500), "CW, offset mode 0, pitch 1500 Hz", ("watts", "rx", "tone"), None, None),
+    36: (dict(mode=5, step=5), None, ("watts", "rx"), None, None),
+    37: (dict(mode=5, step=25), None, ("watts", "rx"), None, None),
+    38: (dict(mode=2, step=25, pitch=750, offset=6), "CW, offset mode 6, pitch 750 Hz", ("watts", "rx"), None, None),
+    39: (dict(mode=2, step=25, pitch=750, offset=7), "CW, offset mode 7, pitch 750 Hz", ("watts", "rx"), None, None),
+    40: (dict(mode=2, step=25, pitch=750, offset=8), "CW, offset mode 8, pitch 750 Hz", ("watts", "rx"), None, None),
+    41: (dict(mode=2, step=5, tune=25), "CW", ("watts", "rx"), None, None),
+    42: (dict(mode=2, step=5, hz=7012300), "CW, offset mode 0, the dial zero-beat", ("rx", "note"), None, None),
+    43: (dict(mode=2, step=5, hz=7012300, offset=3), "CW, offset mode 3, the dial zero-beat", ("rx", "note"), None, None),
+    44: (dict(mode=2, step=5, hz=CW_DIAL["40 m"]), "CW, a dial in 40 m", ("watts",), None, None),
+    45: (dict(mode=5, step=5, hz=CW_DIAL["40 m"]), "FM, the dial row 44 passed on", ("watts",), 44, None),
+    46: (dict(mode=2, step=5, hz=CW_DIAL["12 m"]), "CW, a dial in 12 m", ("watts",), None, "row-52-20261218T000000Z.txt"),
+    47: (dict(mode=5, step=5, hz=CW_DIAL["12 m"]), "FM, the dial row 46 passed on", ("watts",), 46, "row-52-20261218T000000Z.txt"),
+    48: (dict(mode=2, step=5, hz=CW_DIAL["80 m"]), "CW, a dial in 80 m", ("watts",), None, "row-53-20261218T000000Z.txt"),
+    49: (dict(mode=5, step=5, hz=CW_DIAL["80 m"]), "FM, the dial row 48 passed on", ("watts",), 48, "row-53-20261218T000000Z.txt"),
+    50: (dict(mode=5, step=1, hz=29600000), None, ("watts",), None, None),
+    51: (dict(mode=5, step=1, hz=29600000), None, ("watts",), None, None),
+    52: (dict(mode=5, step=1, hz=CW_DIAL["12 m"]), "FM, a dial in 12 m", (), None, None),
+    53: (dict(mode=5, step=1, hz=CW_DIAL["80 m"]), "FM, a dial in 80 m", (), None, None),
+}
+CW_ASK_ARGS = {"watts": ("--owner-watts", "4.2"), "rx": ("--rx-hz", "7030750"), "tone": ("--tone", "750"),
+               "note": ("--note", "known carrier 7012300 Hz, screen 7.012.300")}
+
+
+def cw_rig(rig, n, **over):
+    kw = dict(hz=7030000, pitch=600, offset=0)
+    kw.update(CW_ROWS[n][0])
+    kw.update(over)
+    pair, s1 = CW_ROWS[n][3], CW_ROWS[n][4]
+    elf = tx_rig(rig, **dict(kw, confirm=not s1 and kw["step"] > 1))
+    if s1:
+        step1_file(rig, elf, name=s1)
+    return elf, kw
+
+
+@pytest.mark.parametrize("n", sorted(CW_ROWS))
+def test_tx_row_cw_block_rows_prompt_check_and_record(rig, n):
+    set_line, asks, pair = CW_ROWS[n][1], CW_ROWS[n][2], CW_ROWS[n][3]
+    if pair:   # the FM row keys on the dial its CW row passed on: that row first, in the same rows dir
+        elf, kw = cw_rig(rig, pair)
+        assert tx_run(rig, str(pair), elf).returncode == 0
+    elf, kw = cw_rig(rig, n)
+    rig.mem["words"]["0x%08x" % (TXL + 28)] = kw["step"]
+    p = tx_run(rig, str(n), elf)
+    assert p.returncode == 0, p.stdout
+    assert "the owner keys now: " in p.stdout and "%d Hz %s, step %d" % (kw["hz"], "CW" if kw["mode"] == 2 else "FM",
+                                                                         kw["step"]) in p.stdout, p.stdout
+    if set_line:
+        assert "set first: " + set_line in p.stdout, p.stdout
+    if kw["mode"] == 2:
+        assert "CW pitch read back: %d Hz" % kw["pitch"] in p.stdout and \
+            "CW offset mode read back: %d" % kw["offset"] in p.stdout, p.stdout
+    path, text = tx_file(p)
+    assert os.path.basename(path).startswith("row-%02d-" % n) and "dial %d Hz" % kw["hz"] in text
+    assert "result: passed" in text
+    if not asks:
+        assert "then, no radio" not in p.stdout
+        return
+    want = "then, no radio: run.py tx-row %d %s --row-file %s" % (n, " ".join(
+        {"watts": "--owner-watts W", "rx": "--rx-hz HZ", "tone": "--tone none|HZ", "note": '--note "..."'}[k]
+        for k in asks), path)
+    assert want in p.stdout, p.stdout
+    q = tx_run(rig, str(n), *sum((CW_ASK_ARGS[k] for k in asks), ()), "--row-file", path)
+    assert q.returncode == 0, q.stdout
+    text = open(path).read()
+    for k, line in (("watts", "owner watts: 4.20"), ("rx", "second receiver Hz: 7030750"),
+                    ("rx", "second receiver from the dial Hz: %+d" % (7030750 - kw["hz"])),
+                    ("tone", "speaker tone: 750 Hz"), ("tone", "speaker tone from the pitch Hz: %+d" % (750 - kw["pitch"])),
+                    ("note", "note: known carrier 7012300 Hz")):
+        if k in asks:
+            assert line in text, (line, text)
+    if pair:
+        assert "against row %d: 4.20 W here" % pair in q.stdout or "against row %d: no owner's reading" % pair in q.stdout, q.stdout
+    no_writes(rig)
+
+
+@pytest.mark.parametrize("n,over,why", [
+    (30, dict(offset=3), "CW offset mode 3, the row needs 0: set it first"),
+    (38, dict(offset=0), "CW offset mode 0, the row needs 6: set it first"),
+    (33, dict(pitch=750), "CW pitch 750 Hz, the row needs 400 Hz"),
+    (31, dict(hz=7031000), "dial 7031000 Hz, the row needs 7030000 Hz"),
+    (36, dict(mode=2), "mode CW, the row needs FM"),
+    (41, dict(mode=5), "mode FM, the row needs CW"),
+    (46, dict(hz=7030000), "dial 7030000 Hz (40 m), the row needs a dial in 12 m"),
+    (48, dict(hz=3900000), "dial 3900000 Hz is outside the bands these rows use"),
+    (42, dict(hz=14030000), "dial 14030000 Hz (20 m), the row needs a dial in 40 m"),
+    (45, dict(), "row 45 keys on the dial row 44 passed on; no passed row 44"),
+    (50, dict(hz=29610000), "dial 29610000 Hz, the row needs 29600000 Hz"),
+])
+def test_tx_row_cw_block_refuses_a_wrong_setting(rig, n, over, why):
+    elf, _ = cw_rig(rig, n, **over)
+    p = tx_run(rig, str(n), elf)
+    assert p.returncode == 2 and "refused: " in p.stdout and why in p.stdout, p.stdout
+    assert "keys now" not in p.stdout
+    no_writes(rig)
+
+
+def test_tx_row_cw_block_pairs_and_band_confirm(rig):
+    elf, _ = cw_rig(rig, 46)
+    assert tx_run(rig, "46", elf).returncode == 0
+    elf, _ = cw_rig(rig, 47, hz=24950000)    # another 12 m dial than row 46's
+    p = tx_run(rig, "47", elf)
+    assert p.returncode == 2 and "dial 24950000 Hz, row 46 passed on 24940000 Hz" in p.stdout, p.stdout
+    for p in (rig.tmp / "rows").glob("row-5[23]-*"):
+        p.unlink()
+    elf = tx_rig(rig, mode=2, step=5, hz=CW_DIAL["80 m"], confirm=False)
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "first a step-1 key-up (row 53) into 'dummy load' on 80 m" in p.stdout, p.stdout
+    step1_file(rig, elf, name="row-02-20261218T000000Z.txt")    # a 40 m step-1 row does not count on 80 m
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "row 53" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("args,why", [(("--tone", "loud"), "--tone loud: none, or the tone's pitch in Hz"),
+                                      (("--rx-hz", "12"), "--rx-hz 12: the second receiver's reading in Hz")])
+def test_tx_row_cw_block_owner_notes_refuse(rig, args, why):
+    elf, _ = cw_rig(rig, 30)
+    path, _ = tx_file(tx_run(rig, "30", elf))
+    q = tx_run(rig, "30", *args, "--row-file", path)
+    assert q.returncode == 2 and why in q.stdout, q.stdout
+    q = tx_run(rig, "30", "--tone", "none", "--row-file", path)
+    assert q.returncode == 0 and "speaker tone: none" in open(path).read()

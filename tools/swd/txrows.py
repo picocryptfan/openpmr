@@ -32,21 +32,26 @@ FM, USB, CW = 5, 0, 2
 HZ_40M = 7165000
 STEPS = 25                                   # PMR171_POWER_STEPS: the step is 25 - ts.power_level
 # The bands the rows use, as allocated in all three IARU regions; a dial outside them is refused.
-TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
+TX_BANDS = ((3500000, 3800000, "80 m"), (7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"),
+            (24890000, 24990000, "12 m"), (28000000, 29700000, "10 m"), (144000000, 146000000, "2 m"))
 FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
           "txrx": "ts.txrx_mode", "pitch": "ts.cw_sidetone_freq", "split": "ts.vfo_mem_mode",
-          "tune": "ts.tune_power_level", "xit": "'pmr171_uikeys_glue.c'::st.rx.sel"}
+          "tune": "ts.tune_power_level", "offset": "ts.cw_offset_mode", "xit": "'pmr171_uikeys_glue.c'::st.rx.sel"}
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
 # R/X's pick (uikeys.h uk_rx_t.sel): XIT adds its offset to the TX frequency at the key-up, so a row refuses
 # while it is picked, as for split. RIT moves receive only (UHSDR's ts.rit_value), so it is no guard.
 UK_RX_XIT = 2
+# ts.cw_offset_mode: the index into radio_management.c's CW mode table (0-2 offset in TX, 3-5 in RX, 6-8 shift;
+# USB, LSB and auto in each), as the menu shows it.
+CW_OFFSET_MODES = 9
+HZ_CW = 7030000                              # #130's radio rows: 40 m, 7.030 MHz, CW
 # The row's key time is its hold, or the end of its trip window (row 18's TX timer may unkey up to 42 s);
 # "unkey now" prints this long after it, for the person's release and one poll.
 KEY_GRACE_S = 2
 TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
 # Before a key-up above step 1: a step-1 key-up (rows 2-4) into the same antenna on the same band, with
 # a valid SWR at most this (the review of PR #34: antenna and SWR confirmed before the higher steps).
-CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
+CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4, 52, 53), 2.0
 # Our SWR is no reading under the meter's forward floor (0.08 W, the stock's floor: PR #67), or with more
 # reflected than forward (16 Dec 2026: step 1 read 0.01 W forward, 0.02 W reflected, and the firmware's
 # flag called its SWR 1.00 valid). Then row 23 confirms; a typed --owner-swr never stands in for ours (Aram's
@@ -121,7 +126,74 @@ ROWS = {r["n"]: r for r in (
     R(21, "the stock on 2 m FM", serve="the stock firmware runs: the V/UHF drive reads need job G's addresses"),
     R(23, "step 11: the SWR where step 1 reads under the meter's floor, with the owner's SWR", step=11,
       confirm=True, settles="the antenna's SWR before the higher steps when step 1 reads no forward"),
+) + tuple(
+    # #130's radio row 1 (docs/reports/cw-fix.md on cw-fix): offset mode 0, steps 5 and 25, pitch 400, 750 and
+    # 1500 Hz; its row 2 (the speaker during each key-down) is asked at each of these key-ups
+    R(30 + i, "#130 row 1: CW 7.030 MHz, offset mode 0, step %d, pitch %d Hz" % (st, pi), mode=CW, step=st,
+      hz=HZ_CW, key="straight key down, 3 s", pitch=pi, offset=0, set="CW, offset mode 0, pitch %d Hz" % pi,
+      asks=("watts", "rx", "tone"), settles="the watts and the carrier's place at this pitch and step (#130 row 1); "
+      "the speaker during the key-down (#130 row 2)")
+    for i, (st, pi) in enumerate((s, p) for s in (5, 25) for p in (400, 750, 1500))
+) + (
+    R(36, "#130 row 1: FM 7.030 MHz at step 5, beside the CW rows", step=5, hz=HZ_CW, asks=("watts", "rx"),
+      settles="FM's watts beside CW's at step 5 (#130 row 1)"),
+    R(37, "#130 row 1: FM 7.030 MHz at step 25, beside the CW rows", step=25, hz=HZ_CW, asks=("watts", "rx"),
+      settles="FM's watts beside CW's at step 25 (#130 row 1)"),
+) + tuple(
+    R(38 + i, "#130 row 3: CW 7.030 MHz, step 25, pitch 750 Hz, offset mode %d" % o, mode=CW, step=25, hz=HZ_CW,
+      key="straight key down, 3 s", pitch=750, offset=o, set="CW, offset mode %d, pitch 750 Hz" % o,
+      asks=("watts", "rx"), settles="where a second receiver hears the carrier in offset mode %d (#130 row 3)" % o)
+    for i, o in enumerate((6, 7, 8))
+) + (
+    R(41, "#130 row 4: TUNE in CW at step 5, 7.030 MHz", mode=CW, step=5, hz=HZ_CW, tune=True,
+      key="press TUNE, 3 s", set="CW", asks=("watts", "rx"),
+      settles="where a second receiver hears TUNE's carrier in CW (#130 row 4)"),
+    R(42, "#130 row 5: CW, offset mode 0, zero-beat a known carrier, step 5", mode=CW, step=5, hz=None,
+      band="40 m", key="straight key down, 3 s", offset=0,
+      set="CW, offset mode 0, the dial zero-beat on a known 40 m carrier (heard at the pitch)",
+      asks=("rx", "note"), note="the known carrier's frequency and the frequency the screen shows",
+      settles="that our carrier lands on the known carrier and the screen shows it, offset mode 0 (#130 row 5)"),
+    R(43, "#130 row 5: CW, offset mode 3, zero-beat a known carrier, step 5", mode=CW, step=5, hz=None,
+      band="40 m", key="straight key down, 3 s", offset=3,
+      set="CW, offset mode 3, the dial zero-beat on a known 40 m carrier (heard at the pitch)",
+      asks=("rx", "note"), note="the known carrier's frequency and the frequency the screen shows",
+      settles="that our carrier lands on the known carrier and the screen shows it, offset mode 3 (#130 row 5)"),
+) + sum(((
+    # CW against FM on the same frequency at step 5 (sitting-prep; docs/briefs/cw-band.md row 3): the dial is
+    # the owner's, in the band; the FM row keys on the dial its CW row passed on
+    R(n, "CW against FM on %s: CW at step 5, the owner's dial" % b, mode=CW, step=5, hz=None, band=b,
+      key="straight key down, 3 s", set="CW, a dial in %s" % b, asks=("watts",),
+      settles="CW's watts at step 5 on %s, against FM's on the same dial (row %d)" % (b, n + 1)),
+    R(n + 1, "CW against FM on %s: FM at step 5 on row %d's dial" % (b, n), step=5, hz=None, band=b,
+      same_as=n, set="FM, the dial row %d passed on" % n, asks=("watts",), against=n,
+      settles="FM's watts at step 5 on %s, against CW's on the same dial (row %d)" % (b, n)),
+) for n, b in ((44, "40 m"), (46, "12 m"), (48, "80 m"))), ()) + tuple(
+    # fm-10m (issue #15): FM at 29.600 MHz, step 1, two key-ups
+    R(50 + i, "fm-10m: FM 29.600 MHz at step 1, key-up %d of 2" % (i + 1), hz=29600000, asks=("watts",),
+      settles="FM's watts on 10 m at step 1 (issue #15), key-up %d of 2" % (i + 1))
+    for i in range(2)
+) + tuple(
+    # the step-1 key-up the step-5 rows on 12 m and 80 m need first (as rows 2-4 on 40 m)
+    R(n, "step 1, FM on the owner's dial in %s: the antenna and SWR before rows %d-%d" % (b, r, r + 1), hz=None,
+      band=b, set="FM, a dial in %s" % b, settles="the antenna's SWR on %s before rows %d-%d" % (b, r, r + 1))
+    for n, b, r in ((52, "12 m", 46), (53, "80 m", 48))
 )}
+# What a row asks the owner after its key-up, as the options that add it to the row file.
+ASKS = {"watts": "--owner-watts W", "rx": "--rx-hz HZ", "tone": "--tone none|HZ", "note": '--note "..."'}
+ASK_TEXT = {"watts": "the watts on the owner's meter", "rx": "a second receiver's reading of the carrier, in Hz",
+            "tone": "whether the speaker played a tone during the key-down, and at what pitch (none, or its Hz)"}
+
+
+def band_of(sp):
+    """The band a row keys in: its own band (a row on the owner's dial), or its frequency's."""
+    if sp.get("band"):
+        return [b for b in TX_BANDS if b[2] == sp["band"]][0]
+    return [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
+
+
+def confirm_names(band):
+    n = [str(r) for r in CONFIRM_ROWS if band_of(ROWS[r]) == band]
+    return "row " + (", ".join(n[:-1]) + " or " + n[-1] if len(n) > 1 else n[0] if n else "none on this band")
 
 
 class Refused(Exception):
@@ -261,7 +333,7 @@ def phone_guard(args):
 
 class Row:
     def __init__(self, args):
-        self.args, self.spec = args, ROWS[args.n]
+        self.args, self.spec = args, dict(ROWS[args.n])    # a row on the owner's dial sets its hz
         os.makedirs(args.rows_dir, exist_ok=True)
         stamp = run.utc("%Y%m%dT%H%M%SZ")
         self.path = os.path.join(args.rows_dir, "row-%02d-%s.txt" % (args.n, stamp))
@@ -338,7 +410,7 @@ def owner_notes(args):
     """No radio: the owner's meter reading or a note added to a row file, and the row's check."""
     path = args.row_file
     if not path or not os.path.exists(path):
-        raise Refused("--owner-watts, --owner-swr and --note need --row-file, an existing row file")
+        raise Refused("--owner-watts, --owner-swr, --rx-hz, --tone and --note need --row-file, an existing row file")
     m = re.search(r"row-(\d\d)-", os.path.basename(path))
     if not m or int(m.group(1)) != args.n:
         raise Refused("%s is not a file of row %d" % (path, args.n))
@@ -347,6 +419,22 @@ def owner_notes(args):
     sc = re.findall(r"^meter scale %: (\d+)$", text, flags=re.M)
     if args.note:
         out.append("note: %s" % args.note)
+    dial = re.findall(r"^dial (\d+) Hz", text, flags=re.M)
+    if args.rx_hz is not None:
+        if not 100000 <= args.rx_hz <= 500000000:
+            raise Refused("--rx-hz %s: the second receiver's reading in Hz" % args.rx_hz)
+        out.append("second receiver Hz: %d" % args.rx_hz)
+        out.append("second receiver from the dial Hz: %+d" % (args.rx_hz - int(dial[-1])) if dial
+                   else "second receiver from the dial: no dial in the file")
+    if args.tone is not None:
+        t = args.tone.strip().lower()
+        if t != "none" and not (t.isdigit() and 1 <= int(t) <= 30000):
+            raise Refused("--tone %s: none, or the tone's pitch in Hz" % args.tone)
+        out.append("speaker tone: %s" % ("none" if t == "none" else "%d Hz" % int(t)))
+        pr = re.findall(r"^CW pitch read back: (\d+) Hz", text, flags=re.M)
+        if t != "none":
+            out.append("speaker tone from the pitch Hz: %+d" % (int(t) - int(pr[-1])) if pr
+                       else "speaker tone from the pitch: no pitch in the file")
     if args.owner_swr is not None:
         if not 1.0 <= args.owner_swr <= 99:
             raise Refused("--owner-swr %s: an SWR is 1.0 or more" % args.owner_swr)
@@ -532,7 +620,7 @@ def swr_skip(row):
     sp, a = row.spec, row.args
     if not a.owner_watching:
         raise Refused("--swr-skip-owner needs --owner-watching: only the owner at the radio says to go on")
-    band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
+    band = band_of(sp)
     sha, now = elf_sha(a.elf), time.time()
     head = "--swr-skip-owner at row %d (step %d)" % (sp["n"], sp["step"])
     top = ROWS[CONFIRM_ROW]["step"]
@@ -544,7 +632,7 @@ def swr_skip(row):
     s1, above = [], []
     for p in os.listdir(a.rows_dir):
         m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
-        if not m or int(m.group(1)) not in ROWS or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
+        if not m or int(m.group(1)) not in ROWS or band_of(ROWS[int(m.group(1))]) != band:
             continue
         n, t = int(m.group(1)), open(os.path.join(a.rows_dir, p)).read()
         at = started_at(t)
@@ -555,8 +643,8 @@ def swr_skip(row):
         elif ROWS[n]["step"] > 1 and re.search(r"^keyed: key-up", t, flags=re.M):
             above.append((at, p))
     if not s1:
-        raise Refused("%s: the skip is for a step-1 key-up (row 2, 3 or 4) into %r on %s that read no SWR; none in %s"
-                      % (head, a.antenna, band[2], a.rows_dir))
+        raise Refused("%s: the skip is for a step-1 key-up (%s) into %r on %s that read no SWR; none in %s"
+                      % (head, confirm_names(band), a.antenna, band[2], a.rows_dir))
     key, p, n, t = max(s1)
     why, ku = base_reason(t, a.antenna, sha, now)
     if why is not None:
@@ -597,7 +685,7 @@ def swr_confirm(row):
     sp, a = row.spec, row.args
     if a.swr_skip_owner and swr_skip(row):
         return
-    band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
+    band = band_of(sp)
     sha, now = elf_sha(a.elf), time.time()
     # the step-1 rows, and row 23's for the rows above it, on this band; the newest into this antenna, by
     # the start time inside it, decides, counted or not (Aram's review of PR #70: a newer failed row into
@@ -606,14 +694,14 @@ def swr_confirm(row):
     seen = []
     for p in os.listdir(a.rows_dir):
         m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
-        if not m or int(m.group(1)) not in use or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
+        if not m or int(m.group(1)) not in use or band_of(ROWS[int(m.group(1))]) != band:
             continue
         t = open(os.path.join(a.rows_dir, p)).read()
         n = int(m.group(1))
         why, got = confirm_reason(t, a.antenna, sha, now, n == CONFIRM_ROW)
         seen.append((why is None or not why.startswith("its antenna is"), (started_at(t) or 0, p), p, n, why, got))
-    head = ("row %d keys at step %d: first a step-1 key-up (row 2, 3 or 4) into %r on %s with a valid SWR read"
-            % (sp["n"], sp["step"], a.antenna, band[2]))
+    head = ("row %d keys at step %d: first a step-1 key-up (%s) into %r on %s with a valid SWR read"
+            % (sp["n"], sp["step"], confirm_names(band), a.antenna, band[2]))
     if not seen:
         raise Refused("%s; none in %s" % (head, a.rows_dir))
     _, key, p, n, why, got = max(seen)
@@ -690,6 +778,20 @@ def guards(row, st, f):
                           % (s[1], i, "not read" if v is None else setting_text(s, v), setting_text(s, sp["need"][i])))
     dial = field(st, f["dial"])
     band = [b for b in TX_BANDS if dial is not None and b[0] <= dial <= b[1]]
+    if sp["hz"] is None and band:     # the owner's dial, in the row's band (and its CW row's, for an FM row)
+        if band[0] != band_of(sp):
+            raise Refused("dial %d Hz (%s), the row needs a dial in %s" % (dial, band[0][2], sp["band"]))
+        if sp.get("same_as"):
+            n = sp["same_as"]
+            got = [p for p in sorted(os.listdir(a.rows_dir), reverse=True) if p.startswith("row-%02d-" % n)
+                   and re.search(r"^result: passed$", open(os.path.join(a.rows_dir, p)).read(), flags=re.M)]
+            d = re.findall(r"^dial (\d+) Hz", open(os.path.join(a.rows_dir, got[0])).read(), flags=re.M) if got else []
+            if not d:
+                raise Refused("row %d keys on the dial row %d passed on; no passed row %d with a dial in %s"
+                              % (sp["n"], n, n, a.rows_dir))
+            if dial != int(d[-1]):
+                raise Refused("dial %d Hz, row %d passed on %s Hz (%s): set the same dial" % (dial, n, d[-1], got[0]))
+        sp["hz"] = dial
     if not band:
         raise Refused("dial %s Hz is outside the bands these rows use (%s)"
                       % (dial, ", ".join(b[2] for b in TX_BANDS)))
@@ -701,6 +803,17 @@ def guards(row, st, f):
         mode = field(st, f["mode"])
         if mode != sp["mode"]:
             raise Refused("mode %s, the row needs %s" % (run.DEMOD_NAMES.get(mode, mode), run.DEMOD_NAMES[sp["mode"]]))
+    if sp["mode"] == CW:              # read back and kept in the row file, checked where the row names them
+        for k, name, unit in (("pitch", "CW pitch", " Hz"), ("offset", "CW offset mode", "")):
+            v = field(st, f.get(k))
+            row.add("%s read back: %s%s" % (name, "not read (%s)" % FIELDS[k] if v is None else v,
+                                             "" if v is None else unit), show=True)
+    if sp.get("offset") is not None:
+        o = field(st, f.get("offset"))
+        if o is None:
+            raise Refused("the CW offset mode could not be read (%s)" % FIELDS["offset"])
+        if o != sp["offset"]:
+            raise Refused("CW offset mode %d, the row needs %d: set it first" % (o, sp["offset"]))
     if sp.get("pitch"):
         p = field(st, f["pitch"])
         if p != sp["pitch"]:
@@ -846,8 +959,12 @@ def checks(row, w, txl, exps):
             time.sleep(POLL_S)
         row.check("check: no key-up again for %d s with PTT held: %s" % (sp["no_rekey_s"], "no" if again else "yes"),
                   not again)
-    if sp.get("watts"):
-        row.add("then, no radio: run.py tx-row %d --owner-watts W --row-file %s" % (sp["n"], row.path), show=True)
+    asks = sp.get("asks") or (("watts",) if sp.get("watts") else ())
+    if asks:
+        row.add("then, no radio: run.py tx-row %d %s --row-file %s" % (sp["n"], " ".join(ASKS[k] for k in asks), row.path),
+                show=True)
+        if sp.get("asks"):
+            row.add("ask the owner: " + "; ".join(sp["note"] if k == "note" else ASK_TEXT[k] for k in asks), show=True)
 
 
 def do_row(row):
@@ -964,6 +1081,8 @@ def main(argv):
     ap.add_argument("--note", help="no radio: a note added to --row-file")
     ap.add_argument("--owner-swr", type=float, help="no radio: the owner's own SWR reading, added to --row-file; it never stands in "
                     "for ours: the worse of the two is used, and under the meter's floor only row 23's file confirms")
+    ap.add_argument("--rx-hz", type=int, help="no radio: a second receiver's reading of the carrier in Hz, added to --row-file")
+    ap.add_argument("--tone", help="no radio: the speaker during the key-down, none or its pitch in Hz, added to --row-file")
     ap.add_argument("--row-file")
     ap.add_argument("--rows-dir", default=DEFAULT_ROWS_DIR)
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
@@ -981,7 +1100,7 @@ def main(argv):
         ap.error("--probe-serial: 1-40 letters and digits")
     run.set_probe(a.probe_type, a.probe_serial)
     try:
-        if a.owner_watts is not None or a.note or a.owner_swr is not None:
+        if a.owner_watts is not None or a.note or a.owner_swr is not None or a.rx_hz is not None or a.tone is not None:
             code, out = owner_notes(a)
             print("\n".join(out))
             return code
