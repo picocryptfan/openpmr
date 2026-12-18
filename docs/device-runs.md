@@ -149,7 +149,7 @@ The fields come from the ELF's debug info by `gdb` (about 100 s on the full imag
 | 4 | step 1, CW; PTT on the mic | `diag` keyed | the PTT source bits for the mic in CW |
 | 5 | step 5, FM | exp 2 after the unkey is `0x1848`; the owner's watts | exp 2 back after the unkey; the step 5 ratio |
 | 6, 7 | step 10, step 15, FM | peak forward; the owner's watts | the ratio at each step |
-| 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula at x1, from each row's meter scale in its key-up record; save it as setting 876 when it is inside 50-5000 % | whether the ratios agree within 10 % |
+| 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula at x1, from each row's meter scale in its key-up record; save it as setting 988 when it is inside 50-5000 % | whether the ratios agree within 10 % |
 | 9 | step 25, FM | ours within 10 % of the owner's watts | whether the meter shows the owner's watts |
 | 10 | step 25, FM; setting 673 at 10 W ("HF watt limit", or "Watt protection" after #61), and setting 672 on where the image has it | `pmr171_txlast` shows the watt limit acted | that the watt limit acts |
 | 11 | step 5, CW, 7.030 MHz | exp 0 bit 3 keyed, as the stock leaves it | exp 0 bit 3 in CW |
