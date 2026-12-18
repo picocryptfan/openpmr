@@ -307,7 +307,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 523, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 9, 1, "Digital decoding", "", "", o_ft8, NULL,
       "FT8, FT4, FT2, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
     { 524, 4, ST_NUM, ST_F_TX, A, 1, 1, 30, 1, "FT8 TX watchdog", " min", "", NULL, NULL,
-      "FT8 and FT4 sending from the link stops this long after your last command." },
+      "FT8, FT4 and FT2 sending from the link stops this long after your last command." },
     { 667, 4, ST_LIST, ST_F_TX, A, 1, 0, 15, 1, "Olivia pair", "", "", o_olivia, NULL,
       "Olivia or Contestia tones and bandwidth, for the Olivia mode and its sending." },
     { 668, 4, ST_NUM, ST_F_TX, A, 1, 500, 2500, 10, "Olivia centre", " Hz", "", NULL, NULL,

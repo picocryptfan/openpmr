@@ -283,6 +283,22 @@ static void test_clock(void)
             const int64_t epoch = d * 86400000LL + t;
             CHECK(ft2_ms_into(FT2_PERIOD_MS, t + ft2_day_phase_ms(d, FT2_PERIOD_MS)) == (int32_t)(epoch % 3800));
         }
+    /* the date for each clock across UTC midnight (ft2_days_near): the RTC latched its date d with a time of day
+     * that runs on past midnight, or latched again after it; the link's or GPS's time of day is 2.5 s ahead or behind
+     * and wrapped (or not) on its own. Each must give the epoch's true phase, d's or d+1's as its clock says. */
+    const int64_t D = 86400000, d0 = 20805;
+    for (int64_t true_ms = D - 9000; true_ms < D + 9000; true_ms += 500)        /* from d0's midnight */
+        for (int skew = -2500; skew <= 2500; skew += 2500)                     /* 0: the RTC itself */
+            for (int latch = 0; latch < 2; latch++)                          /* RTC date from before or after */
+                for (int wrap = 0; wrap < 2; wrap++) {                       /* the source wrapped at its midnight */
+                    const int64_t rd = latch && true_ms >= D ? d0 + 1 : d0, rtod = d0 * D + true_ms - rd * D;
+                    int64_t stod = true_ms + skew;
+                    if (wrap && stod >= D) stod -= D;
+                    const int64_t days = ft2_days_near(rd, rtod, stod), want = (d0 * D + true_ms + skew) % 3800;
+                    CHECK(ft2_ms_into(FT2_PERIOD_MS, stod + ft2_day_phase_ms(days, FT2_PERIOD_MS)) == (int32_t)want);
+                }
+    CHECK(ft2_days_near(d0, 1000, -500) == d0 && ft2_days_near(d0, D + 1000, 500) == d0 + 1
+          && ft2_days_near(d0 + 1, 1000, D - 1000) == d0);   /* the same day, the source past midnight, the RTC past it */
     CHECK(fx_period_ms(FX_FT2) == 3800u && fx_slot_of(FX_FT2, 7600) == 2 && fx_ms_into(FX_FT2, 7700) == 100);
     CHECK(fx_period_ms(FX_FT4) == 7500u && fx_period_ms(FX_FT8) == 15000u);
 }

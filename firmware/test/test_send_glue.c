@@ -126,6 +126,42 @@ static void test_ft8(void)
     pmr171_ft8_wd = FT8_WD_DEFAULT;
 }
 
+/* FT2 sends only with the RTC's date (ft2_send_allowed), the link's and the panel's; FT8 and FT4 don't need it */
+static int panel_cq(void);
+static void test_ft2_date(void)
+{
+    ts.rtc_present = 0;
+    const uint8_t modes[3] = { 1, 2, FT2_MODE };
+    for (int i = 0; i < 3; i++) {
+        pmr171_ft8_mode = modes[i];
+        pass(50);
+        const int link = ft8_cq();
+        Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        const int panel = panel_cq();
+        Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        pass(10);
+        if (modes[i] == FT2_MODE)
+            CHECK(link == OPE_NO_DATE && panel == OPE_NO_DATE && ft8_run() == FXR_IDLE, "FT2 without a date: refused, ERROR 16: link %d panel %d", link, panel);
+        else
+            CHECK(link == 0 && panel == 0, "mode %u: taken without a date: link %d panel %d", modes[i], link, panel);
+    }
+    ts.rtc_present = 1;
+    stub_reg.DR = 0x00261218u;   /* 2026-12-18 in BCD */
+    stub_reg.TR = 0x00120000u;   /* 12:00:00 */
+    pass(20);
+    stub_reg.TR = 0x00120001u;   /* the seconds edge latches the time and the date */
+    pass(20);
+    const int link = ft8_cq();
+    Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    const int panel = panel_cq();
+    Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    pass(10);
+    CHECK(link == 0 && panel == 0 && ts.txrx_mode == TRX_MODE_RX, "FT2 with a date: taken: link %d panel %d", link, panel);
+    ts.rtc_present = 0;
+    pmr171_ft8_mode = 1;
+    pass(50);
+}
+
 /* the panel's CQ (port -1): keys up through the same path, stops after 5 calls, a key stops it */
 static int panel_cq(void) { return Pmr171Ft8_Send(-1, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0); }
 static void test_panel_ft8(void)
@@ -333,6 +369,7 @@ int main(void)
     test_js8();
     test_crypt();
     test_lsb();
+    test_ft2_date();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

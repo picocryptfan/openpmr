@@ -155,8 +155,16 @@ static uint8_t clock_src(int64_t *off)
 
 static bool eng_on(void) { return E != NULL || E2 != NULL; }
 static enum fx_mode run_mode(void) { return open_mode == FT2_MODE ? FX_FT2 : open_mode == 2u ? FX_FT4 : FX_FT8; }
-/* FT2's cycles from the epoch: the date's phase added to the time of day; 0 without a date (not aligned) */
-static int64_t ft2_phase(void) { return E2 && rtc_days_ok ? (int64_t)ft2_day_phase_ms(rtc_days, FT2_PERIOD_MS) : 0; }
+/* FT2's cycles from the epoch: the date's phase added to the time of day off gives; 0 without a date (not aligned).
+ * The RTC's date goes with its own time of day (rtc_off, latched together); the date for off is the day that puts
+ * off's time nearest the RTC's instant, so across UTC midnight the date follows the clock clock_src picked, the
+ * link's or GPS's too, whichever of the two crossed midnight first (ft2_days_near) */
+static int64_t ft2_phase(int64_t off)
+{
+    if (!E2 || !rtc_days_ok) return 0;
+    const int64_t now = HAL_GetTick();
+    return ft2_day_phase_ms(ft2_days_near(rtc_days, rtc_off + now, off + now), FT2_PERIOD_MS);
+}
 static const struct fx_decode *eng_list(int *n) { return E2 ? ft2_list(E2, n) : fx_list(E, n); }
 static int64_t eng_slot(void) { return E2 ? ft2_list_slot(E2) : fx_list_slot(E); }
 void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= FT8_MODE_MAX ? mode : 0u; }
@@ -226,12 +234,24 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
     return 0;
 }
 
+/* The one gate for FT2 sends, the link's and the panel's (ft_send goes through Pmr171Ft8_Send): 0 to go on, else
+ * the ERROR the link answers and the panel shows. FT2 keys on POTACAT's epoch-counted 3.8 s cycles, which need the
+ * RTC's date (ft2_phase); without it, refused with OPE_NO_DATE. FT8 and FT4: always 0. */
+static int ft2_send_allowed(void)
+{
+    if (open_mode != FT2_MODE) return 0;
+    const bool ft2_sends = true;   /* false: FT2 receive only, every FT2 send refused (part 1 receive-only) */
+    if (!ft2_sends) return OPE_TX_REFUSED;
+    return rtc_days_ok ? 0 : OPE_NO_DATE;
+}
+
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
 {
     if (action == OPROTO_FT8_STOP) { fx_run_stop(&RUN, FXR_S_LINK); return 0; }
     if (action == OPROTO_FT8_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on */
     if (!eng_on() || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB) || ts.tx_audio_source != TX_AUDIO_DIG)
         return OPE_TX_REFUSED;   /* sideband-free: either sideband */
+    { const int e = ft2_send_allowed(); if (e) return e; }
     char text[FX_TEXT_LEN];
     if (n >= sizeof text) return OPE_BAD_VALUE;
     memcpy(text, t, n);
@@ -534,7 +554,7 @@ void Pmr171Ft8_Tick(void)
     clock_src(&off);
 #ifndef PMR171_RX_ONLY
     if (!eng_on()) dec_busy = false;
-    send_tick(now, (int64_t)now + off + ft2_phase());   /* FT2: fx_run's slots are the engine's */
+    send_tick(now, (int64_t)now + off + ft2_phase(off));   /* FT2: fx_run's slots are the engine's */
     Pmr171Js8_SendTick(now, off);                   /* JS8's send: ticked when closed too, so a mode change unkeys */
 #endif
     if (Pmr171Olivia_IsOpen())
@@ -584,7 +604,7 @@ void Pmr171Ft8_Tick(void)
         return;
     }
     if (!eng_on()) return;
-    if (E2) ft2_set_offset(E2, off + ft2_phase()); else fx_set_offset(E, off);
+    if (E2) ft2_set_offset(E2, off + ft2_phase(off)); else fx_set_offset(E, off);
     /* TX on, or a key-up on its way (PTT, CAT, tune, a stop not yet done): no feed and no decode slice, so the
      * pass stays short while the PTT handler and the TX protection wait in this loop; the slot is dropped */
     const bool tx = ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req || ts.tune || CatDriver_CatPttActive();

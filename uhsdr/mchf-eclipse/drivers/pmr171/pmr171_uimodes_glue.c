@@ -308,7 +308,8 @@ static void ft_send(uint8_t what)
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
     const int e = Pmr171Ft8_Send(-1, act, s.odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
-    s.msg = e ? "Send refused: FT8, FT4, FT2 in USB with DIG audio needed"
+    s.msg = e == OPE_NO_DATE ? "FT2 needs the date: GPS or CAT sets it"
+          : e ? "Send refused: FT8, FT4, FT2 in USB with DIG audio needed"
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
 }
 #endif

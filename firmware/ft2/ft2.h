@@ -59,6 +59,10 @@ void ft2_set_offset(struct ft2 *e, int64_t offset_ms);
  * so a clock of the time of day needs the date: add ft2_day_phase_ms(days) to it before ft2_slot_of */
 int64_t ft2_days_from_civil(int y, unsigned m, unsigned d);
 uint32_t ft2_day_phase_ms(int64_t days, uint32_t period_ms);
+/* the date that goes with a time of day tod_ms (ms from a midnight, may run past a day or below 0): ref_days and
+ * ref_tod_ms are a date and a time of day taken together (the RTC's); the day for tod_ms is the one that puts it
+ * nearest that instant, so a clock that has crossed UTC midnight before or after the reference gets its own date */
+int64_t ft2_days_near(int64_t ref_days, int64_t ref_tod_ms, int64_t tod_ms);
 
 /* the decode-time counter (the fork's pmr171_ft2_time, read by tools/swd/run.py diag): the first 8 words */
 #define FT2_TIME_MAGIC 0x54325446u                /* "FT2T" */

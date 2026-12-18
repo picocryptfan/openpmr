@@ -450,6 +450,12 @@ uint32_t ft2_day_phase_ms(int64_t days, uint32_t period_ms)
     return (uint32_t)(r < 0 ? r + p : r);
 }
 
+int64_t ft2_days_near(int64_t ref_days, int64_t ref_tod_ms, int64_t tod_ms)
+{
+    const int64_t day = 86400000, x = ref_tod_ms - tod_ms + day / 2;
+    return ref_days + (x >= 0 ? x / day : -((-x + day - 1) / day));   /* floor */
+}
+
 void ft2_time_reset(struct ft2_time *t) { memset(t, 0, sizeof *t); t->magic = FT2_TIME_MAGIC; }
 
 void ft2_time_slice(struct ft2_time *t, uint32_t cycles, uint32_t now_ms, int r)
