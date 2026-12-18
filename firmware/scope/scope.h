@@ -56,6 +56,10 @@ void scope_set_log10(float (*f)(float));
  * offset not finite starts again from 0; no level (SCOPE_NO_LEVEL, or one not finite) or a result
  * not finite keeps the offset (scope-blank: one bad frame never blanks the scope for good). */
 float scope_agc(float offset, float agc_rate, float min_level);
+/* Set the AGC floor target in rows (default SCOPE_FLOOR_ROWS): the row the lowest level is driven
+ * to, i.e. the spectrum/waterfall reference level (CAT 0x23 REF). Raising it shifts the whole
+ * trace up; a non-finite value restores the default. */
+void scope_set_floor(float rows);
 /* scope_columns' lowest level when no bin had a finite one */
 #define SCOPE_NO_LEVEL 100000.0f
 /* The FFT magnitudes' running average (UiSpectrum_RedrawSpectrum, state 3): each bin

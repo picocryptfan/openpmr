@@ -63,11 +63,15 @@ float scope_columns(const float *avg, uint16_t n, float offset, float db_scale, 
     return min_level;
 }
 
+static float s_floor = SCOPE_FLOOR_ROWS;   /* the AGC's floor target in rows; CAT 0x23 REF moves it */
+
+void scope_set_floor(float rows) { s_floor = isfinite(rows) ? rows : SCOPE_FLOOR_ROWS; }
+
 float scope_agc(float offset, float agc_rate, float min_level)
 {
     if (!isfinite(offset)) { offset = 0.0f; }   /* scope-blank: a NaN offset would stay NaN */
     if (!isfinite(min_level) || min_level >= SCOPE_NO_LEVEL) { return offset; }
-    const float next = offset - agc_rate * (min_level - SCOPE_FLOOR_ROWS) / 5.0f;   /* UiSpectrum_RedrawSpectrum, state 4 */
+    const float next = offset - agc_rate * (min_level - s_floor) / 5.0f;   /* UiSpectrum_RedrawSpectrum, state 4; s_floor is the REF level (scope_set_floor) */
     return isfinite(next) ? next : offset;
 }
 

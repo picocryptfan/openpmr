@@ -22,6 +22,7 @@
 #include "ui_driver.h"
 #include "ui_configuration.h"
 #include "ui_spectrum.h"
+#include "scope.h"                /* scope_set_floor: the spectrum/waterfall reference (CAT 0x23) */
 #include "audio_nr.h"
 #include "audio_agc.h"
 #include "pmr171_pll_glue.h"
@@ -563,6 +564,11 @@ static void glue_set_clock(const uint8_t t[6])
     Pmr171Crypt_RtcSet();
 }
 
+/* 0x23 REF: the spectrum/waterfall reference level (1..20), kept for the 0x2E echo. Maps to the
+ * AGC floor row (scope_set_floor), rows = value 1:1. Not checked on a radio: the scale and the
+ * direction the picture moves when REF changes — rescale or swap the sign here if it moves wrong. */
+static uint8_t pmr171_ref_level = 5;   /* 5 ~ SCOPE_FLOOR_ROWS default */
+
 static void glue_set_level(uint8_t cmd, int32_t v)
 {
     rxp_ctl_t c;
@@ -606,6 +612,12 @@ static void glue_set_level(uint8_t cmd, int32_t v)
         break;
     case CAT_HPOWER:        /* 0x2C: d0 equal to the range steps it, wrapping */
         pmr171_pwr_range = cat_power_range_step(pmr171_pwr_range, (uint8_t)v, PMR171_PWR_RANGES);
+        break;
+    case CAT_REF_LEVEL:     /* 0x23: the spectrum/waterfall reference. 1..20 -> the AGC floor row
+                             * (scope_set_floor); higher raises the trace/colours. Echoed in 0x2E
+                             * (CAT_P_REF). Stays set until changed; the AGC still tracks around it. */
+        pmr171_ref_level = (uint8_t)(v < 1 ? 1 : v > 20 ? 20 : v);
+        scope_set_floor((float)pmr171_ref_level);
         break;
     default: {
         struct cat_ctl_set m[2];
@@ -713,6 +725,7 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_HVOL]   = rxp_param_byte(r, RXP_HVOL, ab, pmr171_hvol);
     out[CAT_P_MIC]    = ts.tx_gain[TX_AUDIO_MIC];
     out[CAT_P_CMP]    = (uint8_t)(ts.tx_comp_level + 1);   /* cat-fill: as 0x10 sets it */
+    out[CAT_P_REF]    = (uint8_t)(0x15 - pmr171_ref_level);   /* 0x23 readback; wire = 0x15 - level */
     out[CAT_P_SPEC_SPEED] = ts.scope_speed >= 1 && ts.scope_speed <= 30 ? (uint8_t)(31 - ts.scope_speed) : 0;
     out[CAT_P_17]     = (uint8_t)ts.fm_subaudible_tone_gen_select;   /* 0x26's d0, d1 */
     out[CAT_P_18]     = (uint8_t)ts.fm_subaudible_tone_det_select;
