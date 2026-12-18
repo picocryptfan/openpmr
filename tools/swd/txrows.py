@@ -430,9 +430,9 @@ def unscaled_w(w, scale):
     return w * 100.0 / scale
 
 
-def confirm_reason(t, antenna, sha, now, confirming=False):
-    """Why a step-1 row file (confirming: a row-23 file) can't confirm the SWR (None: it can), and its
-    (SWR, key-up count) when it can; (None, key-up count) when it read under the meter's floor."""
+def base_reason(t, antenna, sha, now):
+    """Why a row file can't stand behind a later key-up, apart from its SWR (None: it can), and its key-up
+    count when it can: the antenna, a passed result, its start time and age, the ELF, the key-up count."""
     ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
     if not ant or ant[-1] != antenna:
         return "its antenna is %r" % (ant[-1] if ant else None), None
@@ -453,6 +453,15 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
     ku = re.findall(r"^key-ups since start: (\d+)$", t, flags=re.M)
     if not ku:
         return "no key-up count inside it", None
+    return None, int(ku[-1])
+
+
+def confirm_reason(t, antenna, sha, now, confirming=False):
+    """Why a step-1 row file (confirming: a row-23 file) can't confirm the SWR (None: it can), and its
+    (SWR, key-up count) when it can; (None, key-up count) when it read under the meter's floor."""
+    why, ku = base_reason(t, antenna, sha, now)
+    if why is not None:
+        return why, None
     own = re.findall(r"^owner SWR: ([0-9.]+)$", t, flags=re.M)
     swr = re.findall(r"^SWR: ([0-9.]+)$", t, flags=re.M)
     fw = re.findall(r"^peak forward W: ([0-9.]+)$", t, flags=re.M)
@@ -473,7 +482,7 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
                    "row %d at step %d must confirm instead (a typed --owner-swr can't stand in for a reading "
                    "this key-up didn't make)" % (CONFIRM_ROW, ROWS[CONFIRM_ROW]["step"])
                    if not confirming else "no SWR at this step either")), \
-            (None, int(ku[-1]))
+            (None, ku)
     if float(rf[-1]) > float(fw[-1]):
         return ("more reflected than forward: no SWR; check the antenna and the tuner (a typed --owner-swr can't "
                 "stand in for ours)"), None
@@ -485,7 +494,56 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
                     "(run.py tx-row %d --owner-swr S --row-file FILE)" % (ROWS[CONFIRM_ROW]["step"], CONFIRM_ROW)), None
     # the worse of ours and the owner's wherever both are in the file (Aram's review of PR #70, round 4: a typed
     # 1.3 had replaced the radio's own valid 14.0)
-    return None, (max(float(swr[-1]), float(own[-1])) if own else float(swr[-1]), int(ku[-1]))
+    return None, (max(float(swr[-1]), float(own[-1])) if own else float(swr[-1]), ku)
+
+
+def swr_skip(row):
+    """--swr-skip-owner (the owner, at the radio, said to go on with no SWR reading at step 1): skips only the
+    gate of the first row above step 1 keyed after the newest step-1 row (row 2, 3 or 4) into this antenna on
+    this band, and only when that step-1 row read no SWR. The step-1 row must count in every other way, and its
+    key-up count is still checked against the radio's. True: skipped; False: the step-1 row has an SWR reading,
+    so the gate runs. Reads the row files only; nothing is sent."""
+    sp, a = row.spec, row.args
+    if not a.owner_watching:
+        raise Refused("--swr-skip-owner needs --owner-watching: only the owner at the radio says to go on")
+    band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
+    sha, now = elf_sha(a.elf), time.time()
+    head = "--swr-skip-owner at row %d (step %d)" % (sp["n"], sp["step"])
+    s1, above = [], []
+    for p in os.listdir(a.rows_dir):
+        m = re.match(r"row-(\d\d)-(\d{8}T\d{6}Z)", p)
+        if not m or int(m.group(1)) not in ROWS or not band[0] <= ROWS[int(m.group(1))]["hz"] <= band[1]:
+            continue
+        n, t = int(m.group(1)), open(os.path.join(a.rows_dir, p)).read()
+        at = started_at(t)
+        if n in CONFIRM_ROWS:
+            ant = re.findall(r"^antenna: (.*)$", t, flags=re.M)
+            if ant and ant[-1] == a.antenna:
+                s1.append(((at or 0, p), p, n, t))
+        elif ROWS[n]["step"] > 1 and re.search(r"^keyed: key-up", t, flags=re.M):
+            above.append((at, p))
+    if not s1:
+        raise Refused("%s: the skip is for a step-1 key-up (row 2, 3 or 4) into %r on %s that read no SWR; none in %s"
+                      % (head, a.antenna, band[2], a.rows_dir))
+    key, p, n, t = max(s1)
+    why, ku = base_reason(t, a.antenna, sha, now)
+    if why is not None:
+        raise Refused("%s: the newest step-1 row on %s, %s, does not count: %s" % (head, band[2], p, why))
+    used = sorted(q for at, q in above if at is None or at >= key[0])
+    if used:
+        raise Refused("%s: the skip covers only the first row above step 1 after the step-1 row %s, and %s keyed "
+                      "above step 1 since: this row keeps its SWR gate" % (head, p, used[-1]))
+    swr_why, _ = confirm_reason(t, a.antenna, sha, now)
+    if swr_why is None:
+        row.add("%s not used: the step-1 row %s has an SWR reading, so the gate runs" % (head, p), show=True)
+        return False
+    row.add("antenna and SWR before step %d: not confirmed; skipped on the owner's word (--swr-skip-owner), the "
+            "first row above step 1 after the step-1 row %s (row %d), which read no SWR: %s" % (sp["step"], p, n, swr_why),
+            show=True)
+    row.add("step-1 row: %d min old (limit %d), passed, same ELF (SHA-256 %s); its key-up count %d, checked against "
+            "the radio's before the key-up" % ((now - key[0]) // 60, CONFIRM_MAX_AGE_S // 60, sha[:16], ku), show=True)
+    row.swr_keyups = ku
+    return True
 
 
 def swr_confirm(row):
@@ -494,9 +552,7 @@ def swr_confirm(row):
     floor, or the owner's) at most SWR_CONFIRM_MAX; the newest such counts. Sets row.swr_keyups, which the
     state read checks later. Reads the row files only; nothing is sent."""
     sp, a = row.spec, row.args
-    if a.swr_skip_owner:
-        row.add("antenna and SWR before step %d: not confirmed; skipped on the owner's word (--swr-skip-owner)"
-                % sp["step"], show=True)
+    if a.swr_skip_owner and swr_skip(row):
         return
     band = [b for b in TX_BANDS if b[0] <= sp["hz"] <= b[1]][0]
     sha, now = elf_sha(a.elf), time.time()
@@ -618,7 +674,7 @@ def keyup(row, f, txl, exps, c0, extra):
     """Wait for the key-up, read keyed, wait for the unkey; never keys. Returns the last txlast words.
     Every warning prints at once; a check that fails goes in row.fails."""
     sp, a = row.spec, row.args
-    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) if f.get(k)]
+    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) + ("dial",) if f.get(k)]
     poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS)]
             + (["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"])
     what = "%d Hz %s, step %d%s, keyed %d s at most, antenna: %s" % (
@@ -632,6 +688,20 @@ def keyup(row, f, txl, exps, c0, extra):
     else:
         line = "the owner keys now: %s; %s; this call waits %d s" % (sp["key"], what, a.wait)
     row.add(line, show=True)
+
+    def dial_moved(rd):
+        """The dial read while keyed (review of PR #141: read once before the key-up, it could move unseen)."""
+        if not f.get("dial"):
+            return False
+        d = field(rd, f["dial"])
+        if d is not None and d == sp["hz"] and any(b[0] <= d <= b[1] for b in TX_BANDS):
+            return False
+        row.fail("the dial while keyed: %s: unkey now; the row stops here" % (
+            "not read (%s)" % FIELDS["dial"] if d is None else
+            "%d Hz, outside the bands these rows use (%s)" % (d, ", ".join(b[2] for b in TX_BANDS))
+            if not any(b[0] <= d <= b[1] for b in TX_BANDS) else "%d Hz, the row's is %d Hz" % (d, sp["hz"])))
+        return True
+
     t0, keyed_at, w = time.monotonic(), None, None
     try:
         while time.monotonic() - t0 < a.wait:
@@ -645,6 +715,8 @@ def keyup(row, f, txl, exps, c0, extra):
             row.add("no key-up within %d s: nothing keyed, the row is not settled" % a.wait, show=True)
             return None
         row.add("keyed: key-up %d since start, at %d Hz" % (w[1], w[2]), show=True)
+        if w[11] & 1 and dial_moved(rd):
+            return None
         if w[2] != sp["hz"]:
             row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now" % (w[2], sp["hz"]))
         ks, src, v = row_step(sp, rd, f)
@@ -667,6 +739,8 @@ def keyup(row, f, txl, exps, c0, extra):
             w = txl_state(rd, txl)
             if not w[11] & 1:
                 break
+            if dial_moved(rd):
+                return None
             if not warned and time.monotonic() - keyed_at >= warn_at:
                 warned = True
                 row.add("still keyed %d s after the key-up, past the row's key time: unkey now"
@@ -810,7 +884,10 @@ def main(argv):
     ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
     ap.add_argument("--owner-ok", action="store_true", help="the owner said OK to the coordinator's key-up")
     ap.add_argument("--swr-skip-owner", action="store_true",
-                    help="the owner at the radio said to go on with no SWR reading at step 1 (recorded in the row file)")
+                    help="the owner at the radio said to go on with no SWR reading at step 1; needs --owner-watching. "
+                    "It skips only the SWR gate of the first row above step 1 keyed after the newest step-1 row into "
+                    "this antenna on this band, when that row read no SWR; every later row keeps its gate, and the "
+                    "key-up count check runs either way (recorded in the row file)")
     ap.add_argument("--owner-watching", action="store_true",
                     help="the owner is at the radio watching: the coordinator may key above step 1 (with --owner-ok)")
     ap.add_argument("--wait", type=int, default=120, help="seconds to wait for the key-up (at most %d)" % WAIT_MAX_S)
@@ -837,6 +914,8 @@ def main(argv):
         ap.error("--wait: 1-%d" % WAIT_MAX_S)
     if a.phone and not a.app:
         ap.error("--phone needs --app")
+    if a.swr_skip_owner and not a.owner_watching:
+        ap.error("--swr-skip-owner needs --owner-watching: only the owner at the radio says to go on")
     if a.probe_serial is not None and not run.SERIAL_FORM.fullmatch(a.probe_serial):
         ap.error("--probe-serial: 1-40 letters and digits")
     run.set_probe(a.probe_type, a.probe_serial)

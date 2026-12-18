@@ -3671,20 +3671,65 @@ def test_tx_row_swr_the_worse_of_ours_and_the_owners(rig, swr, own, code, want):
 
 
 def test_tx_row_swr_skip_on_the_owners_word(rig):
-    # 16 Dec 2026: the owner saw no SWR on the radio and said to go on; --swr-skip-owner records that in the row
+    # 16 Dec 2026: the owner saw no SWR on the radio and said to go on; --swr-skip-owner records that in the row.
+    # Review of PR #141: only with --owner-watching, only for the first row above step 1 after a step-1 row that
+    # read no SWR, and the key-up count check runs either way
     (rig.tmp / "rows").mkdir(parents=True, exist_ok=True)
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
     assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
-    elf = tx_rig(rig, step=5, confirm=False)
+    # refused without --owner-watching, before anything is read
     p = tx_run(rig, "5", elf, "--swr-skip-owner")
+    assert p.returncode == 2 and "--swr-skip-owner needs --owner-watching" in p.stdout + p.stderr, (p.stdout, p.stderr)
+    assert "row file: " not in p.stdout and rig.calls() == [], p.stdout
+    # no step-1 key-up at all: nothing to skip from
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the skip is for a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    # the step-1 row must count in every other way: an old, unfinished file of another image refuses
+    step1_file(rig, elf, age_s=3600, sha="0" * 64, result=None, fwd=0.02)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "does not count: no passed result line" in p.stdout, p.stdout
+    # and its key-up count is still checked against the radio's
+    step1_file(rig, elf, fwd=0.02, keyups=9)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the radio's key-up count is 0, under the 9" in p.stdout, p.stdout
+    # a step-1 row under the meter's floor: the first row above step 1 goes on, its count checked
+    step1_file(rig, elf, fwd=0.02, keyups=0)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
     assert p.returncode == 0 and "not confirmed; skipped on the owner's word (--swr-skip-owner)" in p.stdout, p.stdout
+    assert "key-up count 0, not under the step-1 row's 0" in p.stdout, p.stdout
     assert "skipped on the owner's word" in tx_file(p)[1]
-    # it skips every check of the step-1 row: an old, unfinished file of another image with a higher count
-    step1_file(rig, elf, age_s=3600, sha="0" * 64, result=None, fwd=0.02, keyups=9)
+    # used at a second gate: refused, that row keeps its gate
+    elf = tx_rig(rig, step=10, confirm=False)
+    p = tx_run(rig, "6", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the skip covers only the first row above step 1 after the step-1 row" in p.stdout \
+        and "this row keeps its SWR gate" in p.stdout and "keys now" not in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_with_a_reading_keeps_the_gate(rig):
+    # the step-1 row read an SWR: the skip doesn't apply, and a reading over the limit still refuses
     elf = tx_rig(rig, step=5, confirm=False)
-    p = tx_run(rig, "5", elf, "--swr-skip-owner")
-    assert p.returncode == 0 and "skipped on the owner's word" in p.stdout and "key-up count" not in p.stdout, p.stdout
+    step1_file(rig, elf, swr=3.0)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "has an SWR reading, so the gate runs" in p.stdout, p.stdout
+    assert "the SWR at step 1 into 'dummy load' was 3.00" in p.stdout and "skipped on" not in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("moved,why", [
+    (7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+])
+def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, moved, why):
+    # review of PR #141: the dial was read once before the key-up; the keyed poll reads it too
+    elf = tx_rig(rig)
+    for i in range(4):
+        rig.mem["persist"]["0x%08x" % (TXF["df.tune_new"][0] + i)] = [7165000 >> 8 * i & 0xFF, moved >> 8 * i & 0xFF]
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3 and why in p.stdout, p.stdout
+    assert "unkeyed:" not in p.stdout and why in tx_file(p)[1], p.stdout
 
 
 # Aram's review of PR #70 (16 Dec 2026): the step-1 row counts only if it measured an SWR, finished with a
