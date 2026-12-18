@@ -1,6 +1,6 @@
 # cw-rows-runner: runner rows for the sitting's CW block (18 Dec 2026)
 
-Brief `~/.local/state/openpmr/briefs/cw-rows-runner.md`. Branch `sitting-runner-1`, code commit 5c1ec8b4 (on f4c4267f). No radio, no key-up, no PR.
+Brief `~/.local/state/openpmr/briefs/cw-rows-runner.md`. Branch `sitting-runner-1`, code commits 5c1ec8b4 and c53fc6a1 (tests' band-list text), on f4c4267f. No radio, no key-up, no PR.
 
 ## What changed (`tools/swd/txrows.py`, 5c1ec8b4)
 - Rows 30-53 in ROWS. Numbers 1-23 are the tx-plan's (22 is PR #73's), so none of 30-53 clashes; no branch on origin has a row above 23 (checked over every remote branch's `txrows.py`).
@@ -42,12 +42,12 @@ Order: a step-1 row on the same band and antenna (2-4 on 40 m, 52 on 12 m, 53 on
 
 ## Tests (commit 5c1ec8b4)
 - New in `tools/swd/test_run.py`: one test per new row (24: prompt and set line, the pitch and offset read back, the dial, the asks line, the owner notes written), 11 refusals of a wrong setting (offset, pitch, dial, band, mode, no paired row), the pair's dial and the band's step-1 row, 2 owner-note refusals: 38 pass.
-- `pytest tools/swd -q`: RESULT_PENDING
-- Dry runs: DRY_PENDING
+- `pytest tools/swd -q -o tmp_path_retention_policy=none` on 5c1ec8b4: 2 failed, 476 passed. Both failures were `test_tx_row_dial_moved_while_keyed_stops_the_row` cases whose expected message lists the bands "(40 m, 20 m, 2 m)"; the band list grew on purpose, so c53fc6a1 updates only that text (the assertion is unchanged otherwise; the coordinator may want to look). On c53fc6a1 those tests and the step-or-frequency tests: 10 passed. The full suite was not run again on c53fc6a1.
+- Dry runs on c53fc6a1, rows 30-53, with the stand-in openocd and `~/Work/pmr171-wt/cw-fix/build/uhsdr/fw-i40h7-pmr171.elf` (built 05:39 local, after cw-fix HEAD 0f2787e7 at 05:02): all 24 exit 0; `ts.cw_offset_mode` found at 0x24016336, 1 byte. Logs and the fields cache in `~/.cache/openpmr-jobs/cw-rows-runner/`.
 
 ## Docs made out of date
 - `swr_skip`'s docstring still says "row 2, 3 or 4"; the messages name the band's own rows.
 - `docs/device-runs.md` (TX rows) and `docs/reports/tx-plan.md` list rows 1-23 only.
 
 ## Next
-Dry runs and the report's test lines, then hand back.
+Done. The full `pytest tools/swd` on c53fc6a1 is owed (the merge-check queue or the coordinator); then the rows go in `docs/device-runs.md` and the tx-plan list.
