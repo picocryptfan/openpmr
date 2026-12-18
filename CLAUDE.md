@@ -1,4 +1,4 @@
-# Working on pmr171-open-source
+# OpenPMR
 
 The project's rules, for every maintainer and agent. How work reaches `master` is in `CONTRIBUTING.md`, which wins where `docs/working.md` disagrees.
 
@@ -22,5 +22,5 @@ Read `docs/project-rules.md` before plans, briefs and feature ideas (the purpose
 
 - One repository, `picocryptfan/openpmr` (`master`), public since 6 Dec 2026 21:21 UTC (@picocryptfan: "Yes go ahead"); the UHSDR fork is folded in at `uhsdr/` (issue #2). Everything pushed is public: no personal details, keys or stock material. The fork is GPLv3: any binary given to anyone else comes with its source.
 - Never commit anything under `vendor/` or `swd/`: stock firmware, manuals and SWD dumps are proprietary, and the dumps hold this unit's calibration. Docs describe the stock firmware in our own words, with no copied passages or images. Our firmware never erases or writes flash sectors 0, 14 or 15, or the serial EEPROM (it holds the unit's calibration). Builds: started only through `tools/build-uhsdr.sh`.
-- Stock features such as encryption and frequency hopping are kept and improved. No legal commentary in docs, briefs or replies: using them is the operator's call (the user, 27 Nov 2026).
+- Stock features such as encryption and frequency hopping are kept and improved. No legal commentary in docs, briefs or replies: using them is the operator's call (@picocryptfan, 27 Nov 2026).
 - Docs: `docs/hardware-reference.md` (the hardware), `docs/stock-firmware.md` (what the stock firmware does), `development/hidden-settings.md` (every setting hidden or removed, and why; @picocryptfan, 8 Dec 2026), `docs/briefs/`, `docs/reports/`.

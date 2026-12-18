@@ -23,4 +23,4 @@ Applies only to agents working for @picocryptfan. These lines moved here from `C
 ## How I work
 - Follow `CORE.md` in `picocryptfan/claude-working-guide` in every session (on my PC it's loaded already), and read the other guides by section when a task needs them (CORE §7). GUIDE.md §7 says where they are on my PC and in a cloud session.
 - Status file: `STATUS.md`, the one living hand-off between sessions.
-- Agents: the lean type `.claude/agents/pmr171-dev.md`, each job in its own worktree and branch. Rank 1 (the user, 29 Nov 2026): agents as `RESOURCES.md` §2 allows, more than one when it truly speeds the work, never when it doesn't (1 Dec 2026: "As long as you are being more productive do it. If its pointless don't"); builds still one at a time.
+- Agents: the lean type `.claude/agents/pmr171-dev.md`, each job in its own worktree and branch. Rank 1 (@picocryptfan, 29 Nov 2026): agents as `RESOURCES.md` §2 allows, more than one when it truly speeds the work, never when it doesn't (1 Dec 2026: "As long as you are being more productive do it. If its pointless don't"); builds still one at a time.
