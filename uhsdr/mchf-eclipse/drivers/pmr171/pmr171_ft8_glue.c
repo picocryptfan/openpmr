@@ -543,7 +543,7 @@ void Pmr171Ft8_Tick(void)
     if (!want || (want == OLIVIA_MODE && fail_mode == OLIVIA_MODE && Pmr171Olivia_Retry())) fail_mode = 0;   /* Olivia: a new pair or centre, or the arena busy 2 s ago */
     if (!eng_on() && !Pmr171Js8_IsOpen() && !Pmr171Wspr_IsOpen() && !Pmr171Olivia_IsOpen() && want && !(want == fail_mode && rate == fail_rate))
     {
-        if (want == OLIVIA_MODE) olivia_start(rate); else if (want == WSPR_MODE) wspr_start(rate); else if (want >= JS8_MODE_FIRST) js8_start(want, rate); else ft8_open(want, rate);
+        if (want == OLIVIA_MODE) olivia_start(rate); else if (want == WSPR_MODE) wspr_start(rate); else if (want >= JS8_MODE_FIRST && want <= JS8_MODE_FIRST + 3u) js8_start(want, rate); else ft8_open(want, rate);
     }
     if (pushed_mode != pmr171_ft8_mode) {          /* the menu's change too */
         struct oproto_msg m;
