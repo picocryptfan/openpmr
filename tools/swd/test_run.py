@@ -3223,13 +3223,16 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
 
 
 def step1_file(rig, elf, name="row-02-20261216T000000Z.txt", age_s=60, sha=None, result="result: passed",
-               fwd=5.0, refl=0.10, swr=1.10, valid="yes", keyups=0, extra="", scale=100):
+               fwd=5.0, refl=0.10, swr=1.10, valid="yes", keyups=0, extra="", scale=100, dial="auto"):
     """A finished step-1 row file as do_row writes one: its start time age_s ago, the ELF's SHA-256, the
     key-up count it ended with, the SWR lines and the result line (result=None: a row stopped before it)."""
     rows = rig.tmp / "rows"
     rows.mkdir(parents=True, exist_ok=True)
     at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - age_s))
     sha = sha or hashlib.sha256(open(elf, "rb").read()).hexdigest()
+    if dial == "auto":   # fix-sitting-5: rows 2-4 and 23 key at 7.165 MHz only, and do_row writes the dial it read
+        dial = 7165000 if name[:6] in ("row-02", "row-03", "row-04", "row-23") and "dial " not in extra else None
+    extra += "dial %d Hz (as do_row writes it)\n" % dial if dial else ""
     t = ("tx-row 2: step 1\nstarted %s UTC\nELF SHA-256: %s\nantenna: dummy load\nkey-ups since start: %d\n"
          "peak forward W: %.2f\nreflected W: %.2f\nSWR: %.2f\nSWR valid: %s\n%s%s%s"
          % (at, sha, keyups, fwd, refl, swr, valid, "meter scale %%: %d\n" % scale if scale is not None else "",
@@ -3570,7 +3573,7 @@ def test_probe_type_jlink_verify_app(rig):
 def test_tx_row_higher_step_needs_swr_at_step_1(rig):
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 2 and ("refused: row 5 keys at step 5: first a step-1 key-up (row 2, 3 or 4) into "
+    assert p.returncode == 2 and ("refused: row 5 keys at step 5: first a step-1 key-up (row 2, 3, 4, 62 or 63) into "
                                   "'dummy load' on 40 m") in p.stdout, p.stdout
     assert rig.calls() == []
     elf = tx_rig(rig, step=1, confirm=False)
@@ -3684,7 +3687,7 @@ def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
     elf = tx_rig(rig, step=5, confirm=False)
     f = step1_file(rig, elf, name="row-02-20991231T000000Z.txt", fwd=0.01, refl=0.02, swr=1.00)
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3, 4, 62 or 63)" in p.stdout, p.stdout
     assert "does not count: forward too low to measure SWR (peak forward 0.01 W, under 0.08 W)" in p.stdout, p.stdout
     p = rig.run("tx-row", "2", "--owner-swr", "0.5", "--row-file", str(f), "--rows-dir", str(rows))
     assert p.returncode == 2 and "an SWR is 1.0 or more" in p.stdout, p.stdout
@@ -3813,7 +3816,7 @@ def test_tx_row_swr_skip_on_the_owners_word(rig):
     (rig.tmp / "rows").mkdir(parents=True, exist_ok=True)
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3, 4, 62 or 63)" in p.stdout, p.stdout
     # refused without --owner-watching, before anything is read
     p = tx_run(rig, "5", elf, "--swr-skip-owner")
     assert p.returncode == 2 and "--swr-skip-owner needs --owner-watching" in p.stdout + p.stderr, (p.stdout, p.stderr)
@@ -3821,7 +3824,7 @@ def test_tx_row_swr_skip_on_the_owners_word(rig):
     # no step-1 key-up at all: nothing to skip from
     elf = tx_rig(rig, step=5, confirm=False)
     p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
-    assert p.returncode == 2 and "the skip is for a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    assert p.returncode == 2 and "the skip is for a step-1 key-up (row 2, 3, 4, 62 or 63)" in p.stdout, p.stdout
     # the step-1 row must count in every other way: an old, unfinished file of another image refuses
     step1_file(rig, elf, age_s=3600, sha="0" * 64, result=None, fwd=0.02)
     p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
