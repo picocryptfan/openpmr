@@ -3199,7 +3199,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
         b["0x%08x" % TXF[XITF][0]] = xit
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
-    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    w = [0x54584C32, 0, hz, ms, 5000, 100, 110, step, 1000, 1000, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3425,7 +3425,7 @@ def test_tx_row_keyed_off_the_row_says_unkey_now(rig):
     assert p.returncode == 3, p.stdout
     assert "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now" in p.stdout, p.stdout
     elf = tx_rig(rig)
-    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [20, 20, 24]
+    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [20, 24]
     p = tx_run(rig, "5", elf)
     assert p.returncode == 3, p.stdout
     assert "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now" in p.stdout, p.stdout
@@ -3718,19 +3718,24 @@ def test_tx_row_swr_skip_with_a_reading_keeps_the_gate(rig):
     assert "the SWR at step 1 into 'dummy load' was 3.00" in p.stdout and "skipped on" not in p.stdout, p.stdout
 
 
-@pytest.mark.parametrize("at,moved,why", [
-    # read 2 is the key-up poll, read 3 the keyed loop's first poll (review-70 L2: both checks, each on its own)
-    (2, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
-    (2, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
-    (3, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
-    (3, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
-    # review-70 L1: read 1 is a poll before the key-up
-    (1, 7100000, "the dial before the key-up: 7100000 Hz, the row's is 7165000 Hz: do not key up; if keyed, "
+# The rig's byte reads: 0 the state read, 1 the key-up poll, 2 the keyed loop's first poll with LOOP's flags (the
+# default flags unkey by then); with PRE's flags, 1 is a poll before the key-up and 2 the key-up poll
+LOOP, PRE = dict(flags=(0, 0, 1, 1, 1, 0, 0, 0)), dict(flags=(0, 0, 0, 1, 1, 0, 0, 0), count=(0, 0, 0, 1, 1, 1, 1, 1))
+
+
+@pytest.mark.parametrize("at,kw,moved,why", [
+    # review-70 L2: the key-up poll's check and the keyed loop's, each on its own
+    (1, {}, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (1, {}, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    (2, LOOP, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (2, LOOP, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    # review-70 L1: a poll before the key-up
+    (1, PRE, 7100000, "the dial before the key-up: 7100000 Hz, the row's is 7165000 Hz: do not key up; if keyed, "
                  "unkey now; the row stops here"),
 ])
-def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, at, moved, why):
+def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, at, kw, moved, why):
     # review of PR #141: the dial was read once before the key-up; the keyed poll reads it too
-    elf = tx_rig(rig)
+    elf = tx_rig(rig, **kw)
     for i in range(4):
         rig.mem["persist"]["0x%08x" % (TXF["df.tune_new"][0] + i)] = [7165000 >> 8 * i & 0xFF] * at + [moved >> 8 * i & 0xFF]
     p = tx_run(rig, "5", elf)
@@ -3738,20 +3743,21 @@ def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, at, moved, why):
     assert "unkeyed:" not in p.stdout and why in tx_file(p)[1], p.stdout
 
 
-@pytest.mark.parametrize("addr,seq,why", [
-    # review-70 M2: the step and the keyed frequency are checked in every keyed poll, and one off the row stops it
-    ("step", [20, 20, 24], "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now; the row stops here"),
-    ("step", [20, 20, 20, 15], "keyed at step 10 (ts.power_level = 15), the row's is 5: unkey now; the row stops here"),
-    ("freq", [7165000, 7165000, 7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now; "
+@pytest.mark.parametrize("addr,kw,seq,why", [
+    # review-70 M2: the step and the keyed frequency are checked in every keyed poll, and one off the row stops it;
+    # the keyed frequency is a txlast word: read 2 the key-up poll, 4 the keyed loop's first (3 is diag keyed's)
+    ("step", {}, [20, 24], "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now; the row stops here"),
+    ("step", LOOP, [20, 20, 15], "keyed at step 10 (ts.power_level = 15), the row's is 5: unkey now; the row stops here"),
+    ("freq", {}, [7165000, 7165000, 7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now; "
                                           "the row stops here"),
-    ("freq", [7165000, 7165000, 7165000, 7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: "
+    ("freq", LOOP, [7165000] * 4 + [7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: "
                                                    "unkey now; the row stops here"),
     # review-70 L1: the step in a poll before the key-up
-    ("step", [20, 15], "step 10 before the key-up (ts.power_level = 15), the row's is 5: do not key up; if keyed, "
+    ("step", PRE, [20, 15], "step 10 before the key-up (ts.power_level = 15), the row's is 5: do not key up; if keyed, "
                        "unkey now; the row stops here"),
 ])
-def test_tx_row_step_or_frequency_off_the_row_stops_it(rig, addr, seq, why):
-    elf = tx_rig(rig)
+def test_tx_row_step_or_frequency_off_the_row_stops_it(rig, addr, kw, seq, why):
+    elf = tx_rig(rig, **kw)
     rig.mem["persist"]["0x%08x" % (TXF["ts.power_level"][0] if addr == "step" else TXL + 8)] = seq
     p = tx_run(rig, "5", elf)
     assert p.returncode == 3 and why in p.stdout, p.stdout
