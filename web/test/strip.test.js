@@ -244,3 +244,45 @@ test('the sheets on a stand-in page: open, Esc, outside taps, Hold to transmit, 
     assert.equal(w.open(), null);
   } finally { globalThis.MutationObserver = was; }
 });
+
+// ctl-rx: Volume, RF gain and Squelch, the settings rows tied to the radio's panels
+test('ctl-rx: the three rows are the table\'s, with its ranges', () => {
+  const S = require('../strip.js');
+  const tab = fs.readFileSync(path.join(__dirname, '../../firmware/settings/settings.c'), 'utf8');
+  const row = re => { const m = tab.match(re); assert.ok(m, String(re)); return m; };
+  const v = row(/ST_KEY_NONE \+ (\d+), 1, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "Volume"/);
+  const r = row(/ST_KEY_NONE \+ (\d+), 3, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "RF gain"/);
+  const q = row(/\{ (304), 4, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "FM squelch"/);
+  for (const [c, m, base] of [[S.rxCtl('vol'), v, 0x1000], [S.rxCtl('rfg'), r, 0x1000], [S.rxCtl('sql'), q, 0x4000]])
+    assert.deepEqual([c.item, c.min, c.max, c.step], [base + +m[1], +m[2], +m[3], +m[4]]);
+});
+test('ctl-rx: a change sends SET_VALUE on its row; answers and pushes show', () => {
+  const S = require('../strip.js');
+  assert.deepEqual(S.rxSet('rfg', 41.6), { type: O.T.SET_VALUE, fields: { item: 0x1000 + 59, value: 42 } });
+  assert.equal(S.rxSet('nope', 1), null);
+  assert.deepEqual(S.rxShown({ item: 0x1000 + 58, flags: 3, value: 0, min: 0, max: 30, text: 'muted' }),
+    { key: 'vol', value: 0, min: 0, max: 30, text: 'muted' });
+  assert.deepEqual(S.rxShown({ item: 0x1000 + 59, flags: 0, value: 20, min: 0, max: 0, text: '' }),
+    { key: 'rfg', value: 20, min: 0, max: 100, text: '20' });
+  assert.equal(S.rxShown({ item: O.MODE_ROW, flags: 1, value: 1 }), null);
+  assert.equal(S.rxShown(null), null);
+});
+test('ctl-rx: the Receive view has a labelled control for each', () => {
+  const S = require('../strip.js');
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  for (const c of S.RX_CTL) {
+    const m = html.match(new RegExp('<label class="lab">' + c.name + ' <input type="range" id="rx-' + c.key + '" min="(\\d+)" max="(\\d+)" step="(\\d+)"'));
+    assert.ok(m, c.name);
+    assert.deepEqual([+m[1], +m[2], +m[3]], [c.min, c.max, c.step]);
+    assert.ok(html.includes('<output id="rx-' + c.key + '-v" for="rx-' + c.key + '">'));
+  }
+});
+
+// fix-78: a push while the user drags a control doesn't move it
+test('fix-78: a held control ignores pushes; others show', () => {
+  const S = require('../strip.js');
+  const s = S.rxShown({ item: 0x1000 + 58, flags: 0, value: 9, min: 0, max: 0, text: '' });
+  assert.equal(S.rxHeld({ vol: true }, s), null);
+  assert.equal(S.rxHeld({ vol: false, rfg: true }, s), s);
+  assert.equal(S.rxHeld({}, null), null);
+});

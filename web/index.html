@@ -397,6 +397,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <nav id="nav-tabs" class="subtabs" aria-label="Views in this group"></nav>
 
 <div class="view" data-view="operate/receive" hidden>
+<section id="rxctl" aria-label="Volume, RF gain and squelch">
+  <h2>Receive</h2>
+  <label class="lab">Volume <input type="range" id="rx-vol" min="0" max="30" step="1" value="0" disabled> <output id="rx-vol-v" for="rx-vol">-</output></label>
+  <label class="lab">RF gain <input type="range" id="rx-rfg" min="0" max="100" step="2" value="0" disabled> <output id="rx-rfg-v" for="rx-rfg">-</output></label>
+  <label class="lab">Squelch <input type="range" id="rx-sql" min="0" max="20" step="1" value="0" disabled> <output id="rx-sql-v" for="rx-sql">-</output></label>
+</section>
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
   <p id="dsp-note"></p>

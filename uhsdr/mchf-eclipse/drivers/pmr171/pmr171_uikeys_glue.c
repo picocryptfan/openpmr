@@ -692,6 +692,26 @@ static void nb_count_poll(void)
     at = HAL_GetTick();
 }
 
+/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain and Squelch set elsewhere (the app, CAT). */
+static void rx_follow_poll(void)
+{
+    const uk_panel_t* p = uk_panel(st.panel);
+    if ((st.panel != UK_P_AF && st.panel != UK_P_RF) || p == NULL || list_drawn < 0 || ts.menu_mode)
+        return;
+    for (int i = 0; i < p->nrows; i++)
+    {
+        const uk_row_t* r = &p->row[i];
+        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL))
+            continue;
+        const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, Pmr171Cat_RxGet(r->ctl), 0);
+        if (v != st.val[st.panel][i])
+        {
+            st.val[st.panel][i] = v;
+            draw_panel(i);
+        }
+    }
+}
+
 /* pa-panel: the Power panel follows a step set elsewhere (the app, CAT) while it is open. */
 static void pwr_poll(void)
 {
@@ -1058,6 +1078,7 @@ void Pmr171UiKeys_Poll(void)
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();
+    rx_follow_poll();
     Pmr171UiApps_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
     Pmr171UiModes_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
     if (Pmr171UiModes_Up())
