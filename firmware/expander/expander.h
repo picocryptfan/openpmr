@@ -68,6 +68,7 @@ typedef struct {
     uint8_t started;                 /* bit n: expander n took its whole start-up */
     uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
     uint32_t fm_refused;             /* moves of the held FM bits refused to other callers */
+    uint8_t relays_set;              /* fix-26-7: 1 once expander_relay_startup ran a whole sequence, every write acked */
 } expander_t;
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
@@ -82,9 +83,38 @@ extern const uint16_t expander_fm_audio_bits[EXPANDER_COUNT];
  * table: the outputs hold their levels before any pin starts driving. Returns a
  * mask of the expanders that failed (0 when all eight answered). */
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
-/* The same, with the tuner relay sequence's waits in milliseconds (the target's start-up);
- * wait_ms 0: EXP_STROBE_WAIT bus delays per millisecond. */
+/* The same; wait_ms is kept for the callers and unused since fix-26-6: the tuner relay start-up is
+ * expander_relay_startup, once the board's model and variant are known. */
 uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms));
+/* fix-26-5 (#26 review, M3): the tuner relay groups' wiring, by model and board variant (variant 0: any), as the
+ * tuner's layouts[]: each group's 4 code bits on row 6 (shift), its strobe on row 5 (low to latch), its select on
+ * row 6; sel_drop: the select goes low after the strobe falls and the strobe is left low (the stock's group 1,
+ * ended by the next pulse); sel_end: the select high again after the strobe (group 0).  NULL: no relays driven. */
+#define EXP_PMR171          6u   /* the stock's model id (TUN_PMR171) */
+#define EXP_RELAY_GROUPS    3u
+typedef struct { uint8_t shift; uint16_t strobe, sel; uint8_t sel_drop, sel_end; } exp_relay_group_t;
+/* fix-26-6: startup, n_startup: the model's start-up sequence, one entry per step, group and code or EXP_SEQ_WAIT
+ * and ms; then rest_low's row 5 bits go low.  NULL or 0: nothing pulsed at start-up. */
+#define EXP_SEQ_WAIT        0xFFu
+typedef struct { uint8_t model, variant, n_groups; exp_relay_group_t g[EXP_RELAY_GROUPS];
+                 const uint8_t (*startup)[2]; uint8_t n_startup; uint16_t rest_low; } exp_relay_wiring_t;
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant);
+/* fix-104-2 (#104): one tuner relay pulse at run time, the stock's writer (docs/hardware-reference.md, Exp 6)
+ * with the start-up's own steps: group g's select high, code in its 4 bits, its strobe low (relays 0-3: exp 5
+ * bit 14; 4-11 and 12-19: exp 5 bit 10, and for 4-11 exp 6 bit 13 low after), 10 ms on wait_ms (0: bus
+ * delays), the strobe high again (group 0: and exp 6 bit 12).  No code is put back.  Group 1's strobe goes
+ * high at the end too, where the stock leaves it low until the next group-2 pulse: rows 5 and 6 end at
+ * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started. */
+/* fix-26-6: w's start-up sequence (the stock's, row 45, for the PMR-171), after expander_start and the board's
+ * identity; waits through wait_ms (0: EXP_STROBE_WAIT bus delays per ms).  w NULL or no sequence: EXP_OK, nothing
+ * written.  EXP_NOT_STARTED unless rows 5 and 6 started; EXP_IO on a failed write, and row 5 is marked not started. */
+expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_t *w, void (*wait_ms)(unsigned ms));
+/* fix-26-7: 1 only when expander_relay_startup ran a row's whole sequence with every write acknowledged since
+ * expander_start, and rows 5 and 6 are still started: the relays sit where the sequence left them.  0 for no
+ * row, a row with no sequence, a failed or refused sequence, or none run: every relay not known. */
+int expander_relays_set(const expander_t *ex);
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
+                                      void (*wait_ms)(unsigned ms));   /* w NULL or g past its groups: EXP_BADARG */
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

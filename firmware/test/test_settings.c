@@ -156,7 +156,7 @@ static void test_tx(void)
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
-                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE)   /* settings-g89 */
+                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
                        || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN

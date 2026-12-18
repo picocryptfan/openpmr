@@ -5,6 +5,7 @@
  */
 #include <stdbool.h>
 #include <stdio.h>
+#include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC
 
@@ -57,6 +58,18 @@ static void t_cw_carrier(void)
 
 int main(void)
 {
+#ifdef PMR171_TUNER_NO_TUNE
+    /* The tuner relay test image (PR #26 review): every key-up refused, with the settings that pass below. */
+    CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_REFUSED_RX_ONLY && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_KeyUp(14030000u, DEMOD_CW) == TXP_REFUSED_RX_ONLY && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_REFUSED_RX_ONLY && pmr171_tx_pa == TXP_PA_NONE);
+    CHECK(Pmr171TxPolicy_Check(435000000u, DEMOD_FM) == TXP_REFUSED_RX_ONLY && !Pmr171TxPolicy_FreqOk(14200000u, DEMOD_USB));
+    CHECK(Pmr171TxPolicy_DmrPtt(435000000u) == TXP_REFUSED_RX_ONLY);
+    CHECK(pmr171_tx_refusals == 6u && strcmp(pmr171_tx_refused_why, "tuner relay test image") == 0);
+    if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
+    printf("txp glue, tuner relay image: all passed\n");
+    return 0;
+#endif
     /* Filters, the default: the PA the row names. */
     CHECK(Pmr171TxPolicy_KeyUp(14200000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
     CHECK(Pmr171TxPolicy_KeyUp(53000000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);

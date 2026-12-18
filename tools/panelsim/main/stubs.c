@@ -408,13 +408,55 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_sta
 #include "softi2c.h"
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
+int sim_bus_free, sim_i2c_fail;   /* relays-on-2: the relay scenes free the codec's bus and fail every bus write */
 softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
-                               const uint8_t *data, size_t len) { sim_relay_writes++; return SOFTI2C_OK; }
-int Pmr171Codec_BusFree(void) { return 0; }
+                               const uint8_t *data, size_t len) { sim_relay_writes++; return sim_i2c_fail ? SOFTI2C_NACK : SOFTI2C_OK; }
+char sim_rly_log[32];             /* relays-on-2: each group 0 code put on exp 6 bits 0-3, as a digit */
+unsigned sim_rly_n;
+static uint16_t sim_exp_out[16];  /* the expanders' outputs as written, read back by expander_output */
+int Pmr171Codec_BusFree(void) { return sim_bus_free; }
 unsigned sim_relay_writes;   /* exp 5 and 6 writes and bus writes: the T scenes count them (sim_main.c) */
-expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) sim_relay_writes++; return EXP_OK; }
-uint16_t expander_output(const expander_t *ex, unsigned n) { return 0; }
-expander_t pmr171_expanders;
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+{
+    if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) sim_relay_writes++;
+    if (n == EXP_ROW_LATCH && mask == 0xFu && sim_rly_n < sizeof sim_rly_log - 1u) sim_rly_log[sim_rly_n++] = (char)('0' + (value & 0xFu));
+    if (n < 16u) sim_exp_out[n] = (uint16_t)((sim_exp_out[n] & ~mask) | (value & mask));
+    return EXP_OK;
+}
+#ifdef PMR171_TUNER_RELAYS
+/* update-113: the glue's relay pulse (expander_relay_pulse, fix-104-2) as the relay scenes see it: each pulse's
+ * group and code as two digits, and whether its 10 ms strobe waits on the cycle counter (Pmr171Expander_WaitMs).
+ * The pulse's own steps (exp 5 bit 10 for relays 4-19, no code put back) are test_expander's. */
+unsigned sim_pulse_n, sim_pulse_cc;
+char sim_pulse_log[64];
+void Pmr171Expander_WaitMs(unsigned ms) { }
+static const exp_relay_wiring_t sim_wiring = { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE, EXP_LATCH_SEL(0), 0u, 1u },
+    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u };   /* expander.c's row (no start-up here) */
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant) { (void)variant; return model == EXP_PMR171 ? &sim_wiring : NULL; }
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex || !w || g >= w->n_groups || code > 15u) return EXP_BADARG;
+    if ((ex->started & both) != both) return EXP_NOT_STARTED;
+    if (2u * sim_pulse_n + 2u < sizeof sim_pulse_log)
+    {
+        sim_pulse_log[2u * sim_pulse_n] = (char)('0' + g);
+        sim_pulse_log[2u * sim_pulse_n + 1u] = "0123456789ABCDEF"[code];
+        sim_pulse_log[2u * sim_pulse_n + 2u] = 0;
+    }
+    sim_pulse_n++; sim_pulse_cc += wait_ms == Pmr171Expander_WaitMs; sim_relay_writes++;
+    return sim_i2c_fail ? EXP_IO : EXP_OK;
+}
+#endif
+uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
+int expander_relays_set(const expander_t *ex)   /* fix-26-7: expander.c's, the start-up sequence's flag as a scene sets it */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && ex->relays_set && (ex->started & both) == both;
+}
+static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */
+static const softi2c_bus_t sim_i2c = { .delay = sim_i2c_delay };
+expander_t pmr171_expanders = { .bus = &sim_i2c };
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
 #pragma GCC diagnostic pop
 uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window: never in the panel */

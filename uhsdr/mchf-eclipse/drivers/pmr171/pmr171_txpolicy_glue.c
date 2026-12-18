@@ -41,7 +41,7 @@ void Pmr171TxPolicy_GetSettings(txp_settings_t *s)
     s->region = pmr171_region;
 }
 
-#ifdef PMR171_RX_ONLY
+#ifdef PMR171_TX_REFUSE_ALL
 volatile uint32_t pmr171_tx_refusals;
 const char *volatile pmr171_tx_refused_why;
 
@@ -60,7 +60,7 @@ int Pmr171EepromCal_Loaded(void);   /* pmr171_eepromcal_glue.c: 1 once the stock
 
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa)
 {
-#ifdef PMR171_RX_ONLY
+#ifdef PMR171_TX_REFUSE_ALL
     (void)dial_freq; (void)dmod_mode; (void)pa;
     Pmr171TxPolicy_RxOnlyRefuse();
     return TXP_REFUSED_RX_ONLY;
@@ -114,7 +114,7 @@ txp_result_t Pmr171TxPolicy_KeyUp(uint32_t dial_freq, uint8_t dmod_mode)
 
 txp_result_t Pmr171TxPolicy_DmrPtt(uint32_t hz)
 {
-#ifdef PMR171_RX_ONLY
+#ifdef PMR171_TX_REFUSE_ALL
     (void)hz;
     Pmr171TxPolicy_RxOnlyRefuse();
     return TXP_REFUSED_RX_ONLY;

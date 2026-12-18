@@ -56,11 +56,23 @@ void         Pmr171TxPolicy_Tick(void);                /* a TX setting changed w
 uint8_t      Pmr171TxPolicy_BandSet(uint8_t region);   /* UHSDR's band-edge set for our region (menu-out-fix-4) */
 void         Pmr171TxPolicy_BandFollow(void);          /* bandinfo_idx and bandInfo from pmr171_region */
 
-#ifdef PMR171_RX_ONLY
+/* The tuner relay test image (-DPMR171_TUNER_NO_TUNE, PR #26 review): every key-up refused too, while the relays
+ * move. Its requests reach the policy checks below (no early refusal as in the receive-only image), and every
+ * key-up path checks there first (Pmr171TxPolicy_CheckTx, DmrPtt), so PTT, CAT, VOX, TUNE, the link, CW and DMR
+ * all get TXP_REFUSED_RX_ONLY. */
+#if defined(PMR171_RX_ONLY) || defined(PMR171_TUNER_NO_TUNE)
+#define PMR171_TX_REFUSE_ALL 1
+#endif
+
+#ifdef PMR171_TX_REFUSE_ALL
 /* The receive-only image: every TX request (PTT, CAT, the link, tune, CW, DMR) is
  * refused before RadioManagement_SwitchTxRx, and every policy check gives
  * TXP_REFUSED_RX_ONLY. Each refusal counts here, with its reason, for SWD. */
+#ifdef PMR171_RX_ONLY
 #define PMR171_RX_ONLY_REASON "receive-only image"
+#else
+#define PMR171_RX_ONLY_REASON "tuner relay test image"
+#endif
 extern volatile uint32_t pmr171_tx_refusals;
 extern const char *volatile pmr171_tx_refused_why;
 void Pmr171TxPolicy_RxOnlyRefuse(void);

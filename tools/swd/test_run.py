@@ -3132,6 +3132,70 @@ def test_swd_khz_sets_adapter_speed(rig):
         assert argv.count("adapter speed 1000") == 1, argv
 
 
+# tuner-relays: the tuner relay test image's row
+TRLY_NM = ["24001000 0000001c B pmr171_expanders", "24001020 00000024 b rly",
+           "24001040 00000001 B pmr171_tuner_on", "24001041 00000001 B tuning.lto_priv.0",
+           "24001042 00000001 B pend_start.lto_priv.0"]
+
+
+def trly_rig(rig, lines=TRLY_NM, e6=0x5ABF, want=0x0000B, on=0, tuning=0, failed=0, tries=0):
+    nm = rig.bindir / "arm-none-eabi-nm"
+    nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\n" + "".join("echo %s\n" % shlex.quote(x) for x in lines))
+    nm.chmod(0o755)
+    exps = [0x24000100, 0, 0, 0x4400 << 16, 0x0803 << 16 | e6, 0xFF, 0]
+    rly = [want, want, 0xFFFFF, 0, 40, 0, 0xFFFF, 0x0000B, tries | failed << 8]   # tun_rly_t, 36 bytes
+    rig.mem["words"].update({"0x%08x" % (0x24001000 + 4 * i): v for i, v in enumerate(exps)})
+    rig.mem["words"].update({"0x%08x" % (0x24001020 + 4 * i): v for i, v in enumerate(rly)})
+    rig.mem["bytes"].update({"0x24001040": on, "0x24001041": tuning, "0x24001042": 0})
+    return str(make_elf(rig.tmp / "trly.elf", [(0x08020000, b"\x01" * 100)]))
+
+
+def test_tuner_relays_reads_and_passes(rig):
+    elf = trly_rig(rig)
+    p = rig.run("tuner-relays", elf, "--label", "off")
+    assert p.returncode == 0, p.stdout
+    rd = ["mdw 0x24001000 7", "mdw 0x24001020 9", "mdb 0x24001040 1", "mdb 0x24001041 1", "mdb 0x24001042 1"]
+    assert [c for call in rig.calls() for c in call if c.startswith("md")][-10:] == rd * 2
+    assert "exp 5 0x4400 (want 0x4400), exp 6 0x5abf (want 0x5abf)" in p.stdout, p.stdout
+    assert "want 0x0000b (bypass, the start-up positions)" in p.stdout and "as expected" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("kw,label,why", [
+    ({"e6": 0x5AB5}, "off", "exp 5 or 6 not at rest"),
+    ({"e6": 0x5AB4}, "start", "exp 5 or 6 not at rest"),
+    ({"e6": 0x5AB4}, "off", "exp 5 or 6 not at rest"),
+    ({"tuning": 1}, "off", "a tune started: this image must refuse it"),
+    ({"on": 1, "want": 0x00F0F}, "off", "the tuner is on, not off"),
+    ({"want": 0xFFFF4}, "start", "not at bypass 0x0000b"),
+    ({"failed": 1, "tries": 0}, "start", "rly.failed is 1 (fell back to bypass)"),
+    ({"failed": 2, "tries": 3}, "on", "rly.failed is 2 (stopped for good)"),
+    ({"failed": 2, "tries": 3}, "off", "rly.failed is 2 (stopped for good)")])
+def test_tuner_relays_fails_what_is_off(rig, kw, label, why):
+    elf = trly_rig(rig, **kw)
+    p = rig.run("tuner-relays", elf, "--label", label)
+    assert p.returncode == 3 and why in p.stdout, p.stdout
+
+
+def test_tuner_relays_on_with_a_stored_match(rig):
+    # relay 5 on (group 1, inverted: rly_base 2 + 0) and relay 13 on (group 2: 2 + 1); group 0 as bypass
+    elf = trly_rig(rig, e6=0x5A2F & ~0xF00 | 0x300, want=0x0000B | 1 << 5 | 1 << 13, on=1)
+    p = rig.run("tuner-relays", elf, "--label", "on")
+    assert p.returncode == 0 and "exp 6 0x532f (want 0x532f)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("lines,args,why", [
+    (TRLY_NM + ["24002000 00000024 b rly"], ("--label", "on"), "lists rly 2 times"),
+    ([TRLY_NM[0], "24001020 00000018 b rly"] + TRLY_NM[2:], ("--label", "on"), "24 bytes: not 36 aligned bytes"),
+    (TRLY_NM + ["24002000 00000001 b tuning"], ("--label", "on"), "lists tuning 2 times"),
+    (TRLY_NM, ("--label", "up"), "needs --label start, on or off"),
+    (TRLY_NM, (), "needs --label")])
+def test_tuner_relays_refused(rig, lines, args, why):
+    elf = trly_rig(rig, lines)
+    p = rig.run("tuner-relays", elf, *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 # tx-rows: run.py tx-row N, one call per TX radio row; the stand-in openocd, a stand-in gdb, never a key-up
 TXL, EXPS = 0x24000804, 0x24003000
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),

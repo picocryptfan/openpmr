@@ -12,8 +12,11 @@
 #include <string.h>
 #include "softi2c.h"
 #include "expander.h"
+#define PMRW (expander_relay_wiring(EXP_PMR171, 0u))   /* fix-26-5: the PMR-171 row */
 #include "rfpath.h"
 #include "rfp_exp4.h"
+#include "rfp_board.h"
+#include "rfp_relays.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -125,6 +128,15 @@ static void test_startup(void)
     CHECK(x5 == 0x4400 && x6 == 0x5AB4 && nxs == 3 * (6 * 5 + 8 * 4 + 8 * 4 + 1) + 2 + 20 + 6 + 8);
     sim_reset(1);
     CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+    /* fix-26-6: the start-up pulses nothing until the board's row is known; no row or a row with no
+     * sequence pulses nothing; the PMR-171's row gives the stock's sequence, bit for bit, as before */
+    CHECK(nlog == 8 * 9 && expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && nlog == 8 * 9);
+    { exp_relay_wiring_t none = *PMRW; none.startup = NULL;
+      CHECK(expander_relay_startup(&ex, &none, log_wait) == EXP_OK && nlog == 8 * 9);
+      none = *PMRW; none.n_startup = 0;
+      CHECK(expander_relay_startup(&ex, &none, log_wait) == EXP_OK && nlog == 8 * 9); }
+    CHECK(expander_relay_wiring(7u, 0u) == NULL && expander_relay_wiring(EXP_PMR171, 2u) == PMRW);
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK && ex.started == 0xFF);
     int k = 0, ok = nlog == 8 * 9 + nxs;
     if (nlog != 8 * 9 + nxs)
         printf("start-up: %d bus bytes and waits, the stock's sequence gives %d\n", nlog, 8 * 9 + nxs);
@@ -137,13 +149,13 @@ static void test_startup(void)
             ok &= wlog[k++] == (e->addr7 << 8 | (v[r] & 0xFF));
             ok &= wlog[k++] == (e->addr7 << 8 | v[r] >> 8);
         }
-        if (n == 6) /* after row 6: the tuner relay sequence */
-            for (int p = 0; p < nxs && ok; p++, k++)
-                if (wlog[k] != xs[p])
-                    ok = 0, printf("start-up: entry %d is %04x, the stock's sequence gives %04x\n", p, wlog[k], xs[p]);
         CHECK(r16(&devs[n], 2) == e->output && r16(&devs[n], 4) == e->polarity);
         CHECK(r16(&devs[n], 6) == e->config && expander_output(&ex, n) == e->output);
     }
+    /* after every row's start-up and the board's identity: the tuner relay sequence */
+    for (int p = 0; p < nxs && ok; p++, k++)
+        if (wlog[k] != xs[p])
+            ok = 0, printf("start-up: entry %d is %04x, the stock's sequence gives %04x\n", p, wlog[k], xs[p]);
     CHECK(ok);
     const long lows0 = strobe_lows; /* the sequence's strobe and select moves */
     CHECK(glitches == 0 && write_cycles == 0 && lows0 > 0);
@@ -189,6 +201,113 @@ static void test_startup(void)
     static const uint8_t stock_addr[EXPANDER_COUNT] = { 0x26, 0x25, 0x22, 0x23, 0x24, 0x20, 0x21, 0x27 };
     for (unsigned n = 0; n < EXPANDER_COUNT; n++)
         CHECK(expander_startup[n].addr7 == stock_addr[n]);
+    /* fix-26-6: a failed write in the relay start-up marks row 5 not started (no key-up through it) */
+    devs[5].absent = 1;
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_IO && !(ex.started & 0x20));
+    devs[5].absent = 0;
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_NOT_STARTED);
+}
+
+/* fix-26-7 (review-26-6 point 2): the relays count as known only after a start-up sequence that ran to its end
+ * with every write acked; rows 5 and 6 started is not enough.  A board made known later by the owner's
+ * answer (rfp_board_apply) runs no sequence, so its relays stay not known. */
+static void test_relays_known(void)
+{
+    expander_t ex;
+    const uint8_t both = 0x60;
+    /* the normal start-up: the PMR-171 (saved model 6, A 2, every expander), the sequence runs, relays known */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && !expander_relays_set(&ex) && !ex.relays_set);
+    { rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 6u }; rfp_board_t b;
+      CHECK(rfp_board_identify(&in, &b) && rfp_board_known(&b));
+      const int n0 = nlog;
+      CHECK(rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_OK && nlog > n0 && expander_relays_set(&ex)
+            && rfp_board_known(&b) && in.exp_failed == 0u); }
+    /* a start-up again (expander_start) forgets it; no row or an empty sequence never sets it, with both rows started */
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && !expander_relays_set(&ex) && (ex.started & both) == both);
+    CHECK(expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && !expander_relays_set(&ex));
+    { exp_relay_wiring_t none = *PMRW; none.n_startup = 0;
+      CHECK(expander_relay_startup(&ex, &none, log_wait) == EXP_OK && !expander_relays_set(&ex)); }
+    /* an unknown board (the saved model names another radio): nothing pulsed, not known; the owner's answer
+     * then makes the board known, and the relays stay not known, rows 5 and 6 started or not */
+    for (unsigned ans = RFP_ASK_IS171; ans <= RFP_ASK_OWNRISK; ans++) {
+        sim_reset(1);
+        CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+        rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 3u }; rfp_board_t b;
+        CHECK(!rfp_board_identify(&in, &b) && !rfp_board_known(&b));
+        const int n0 = nlog;
+        CHECK(rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_OK && nlog == n0 && !expander_relays_set(&ex));
+        CHECK(rfp_board_apply(&in, (uint8_t)ans, &b) && rfp_board_known(&b));
+        CHECK((ex.started & both) == both && !expander_relays_set(&ex) && nlog == n0);
+    }
+    /* a failed sequence: row 5 counts as failed, the board unknown, the relays not known; a later known board
+     * (the answer cannot give one: the PMR-171's row needs every expander) leaves them so */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+    { rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 6u }; rfp_board_t b;
+      CHECK(rfp_board_identify(&in, &b));
+      devs[5].absent = 1;
+      CHECK(rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_IO && !expander_relays_set(&ex) && !ex.relays_set
+            && (in.exp_failed & 0x20u) && !rfp_board_known(&b));
+      devs[5].absent = 0;
+      CHECK(!rfp_board_apply(&in, RFP_ASK_IS171, &b) && !expander_relays_set(&ex)); }
+    /* a sequence that ran, then a failed one: not known any more */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK
+          && expander_relays_set(&ex));
+    devs[6].absent = 1;
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_IO && !expander_relays_set(&ex));
+    devs[6].absent = 0;
+    CHECK(expander_relays_set(NULL) == 0 && rfp_relay_startup(NULL, NULL, NULL, log_wait) == EXP_BADARG);
+}
+
+/* fix-104-2 (#104): the relay writer's pulse at run time is the stock's (hardware-reference.md, Exp 6), the
+ * start-up's own steps: the code on the lines, the strobe low 10 ms (relays 4-11 and 12-19: exp 5 bit 10;
+ * 4-11 also exp 6 bit 13 low after), then the strobe high, with no code put back.  Ours ends group 1 with
+ * bit 10 high too (the stock leaves it low until the next group-2 pulse). */
+static void test_relay_pulse(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+    static const uint8_t cases[][2] = { { 0, 9 }, { 1, 10 }, { 1, 0xB }, { 2, 11 }, { 2, 0xA }, { 0, 0 } };
+    x5 = 0x4400, x6 = 0x5AB4;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const unsigned g = cases[i][0], code = cases[i][1];
+        nxs = 0, nlog = 0;
+        xpulse(g, code, 0);
+        if (g == 1) { xwait(10); xw(5, x5 | 0x0400); }
+        CHECK(expander_relay_pulse(&ex, PMRW, g, (uint8_t)code, log_wait) == EXP_OK);
+        int same = nlog == nxs;
+        for (int k = 0; same && k < nxs; k++) same = wlog[k] == xs[k];
+        if (!same) printf("relay pulse %u/%u: %d entries, the stock's steps give %d\n", g, code, nlog, nxs);
+        CHECK(same);
+        /* the strobe (exp 5 bit 14 for group 0, bit 10 for 1 and 2) goes low, 10 ms pass, it goes high */
+        const uint16_t sb = g == 0 ? 0x4000 : 0x0400;
+        int low = -1, waited = 0, high = 0, code_put = 0;
+        for (int k = 0; k + 2 < nlog; k++) {
+            if (wlog[k] == 0xFF0A && low >= 0) waited = 1;
+            if ((wlog[k] >> 8) == 0x21 && (wlog[k] & 0xFF) == 2 && low >= 0) {   /* a row-6 write after the low */
+                const uint16_t v = (uint16_t)((wlog[k + 1] & 0xFF) | (wlog[k + 2] & 0xFF) << 8);
+                code_put |= ((v >> (4 * g)) & 0xF) != code;
+                k += 2;
+                continue;
+            }
+            if (wlog[k] != (0x20 << 8 | 2)) continue;
+            const uint16_t v = (uint16_t)((wlog[k + 1] & 0xFF) | (wlog[k + 2] & 0xFF) << 8);
+            if (!(v & sb) && low < 0) low = k;
+            else if ((v & sb) && low >= 0 && waited) high = 1;
+            k += 2;
+        }
+        if (!(low >= 0 && waited && high && !code_put))
+            printf("relay pulse %u/%u: low %d, 10 ms %d, high %d, another code %d\n", g, code, low, waited, high, code_put);
+        CHECK(low >= 0 && waited && high && !code_put);
+        CHECK(expander_output(&ex, 5) == 0x4400 && ((expander_output(&ex, 6) >> (4 * g)) & 0xF) == code
+              && (expander_output(&ex, 6) & 0x7000) == 0x5000);
+    }
+    CHECK(expander_relay_pulse(&ex, PMRW, 3, 0, log_wait) == EXP_BADARG && expander_relay_pulse(&ex, PMRW, 0, 16, log_wait) == EXP_BADARG);
+    /* fix-26-5: a model with no wiring row drives no relay */
+    CHECK(expander_relay_wiring(7u, 0u) == NULL && expander_relay_pulse(&ex, NULL, 0, 0, log_wait) == EXP_BADARG);
 }
 
 static void test_tx_refused(void)
@@ -332,6 +451,8 @@ int main(void)
     test_refusal();
     test_eeprom_read();
     test_startup();
+    test_relay_pulse();
+    test_relays_known();
     test_tx_refused();
     test_exp2_band();
     test_fuzz();
