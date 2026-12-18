@@ -1156,8 +1156,26 @@ def decode_symbol(reads, ctx, rec):
 TRLY_SYM, TRLY_WORDS = "rly", 6           # tun_rly_t (firmware/tuner/tuner.h): want, latched, known, hold g prev, pulses, fails
 TRLY_FLAGS = ("pmr171_tuner_on", "tuning", "pend_start")     # one byte each (pmr171_tuner_glue.c)
 TRLY_LABELS = ("start", "on", "off")
-TRLY_EXP5, TRLY_EXP6 = 0x4400, 0x5AB4     # at rest: expander_startup rows 5, 6, which tuner_startup_seq leaves as they are
+# At rest after the first tick (#113's driver): the tuner off, last_on 0xFF (pmr171_tuner_glue.c:168) makes a recall due,
+# which forgets and pulses all 20 relays to bypass (:416), lowest first (tuner.c:844); each group's nibble of exp 6
+# is the last code pulsed (expander.c:133) and the release puts none back (tuner.c:852): relay 3 on 15, relay 11 off 11,
+# relay 19 off 10. Exp 5's strobes end high (expander.c seq_end).
+TRLY_EXP5, TRLY_EXP6 = 0x4400, 0x5ABF
+TRLY_BASE = (0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10)   # rly_base, tuner.c:762
 TRLY_ALL, TRLY_BYPASS = (1 << 20) - 1, 0x0000B   # TUN_RLY_N relays; the PMR-171 layout's bypass, = TUN_RLY_START (firmware/tuner/tuner.c, tuner.h)
+
+
+def trly_exp6(want):
+    """Exp 6 once the planner is done, from bypass: each group's nibble the code of its highest relay that
+    differs from bypass (a stored match switched in at "on"), else TRLY_EXP6's (tun_rly_code: group 1 inverted)."""
+    e6 = TRLY_EXP6
+    for g, (lo, hi) in enumerate(((0, 4), (4, 12), (12, 20))):
+        moved = [n for n in range(lo, hi) if (want ^ TRLY_BYPASS) >> n & 1]
+        if moved:
+            n = moved[-1]
+            up = (want >> n & 1) ^ (g == 1)
+            e6 = e6 & ~(0xF << 4 * g) | (TRLY_BASE[n] + up) << 4 * g
+    return e6
 
 
 def trly_symbol(elf, sym, size, align):
@@ -1204,10 +1222,11 @@ def decode_tuner_relays(reads, ctx, label, rec):
     e5, e6, started = e[1 + 5 // 2] >> 16 & 0xFFFF, e[1 + 6 // 2] & 0xFFFF, e[5] & 0xFF
     want, latched, known, hold, pulses, fails = r[0], r[1], r[2], r[3] & 0xFF, r[4], r[5]
     on, tuning, pending = f
+    e6w = trly_exp6(want)
     at = ("bypass, the start-up positions" if want == TRLY_BYPASS
           else "a stored match" if on else "not bypass")
     out = ["tuner-relays %s: exp 5 0x%04x (want 0x%04x), exp 6 0x%04x (want 0x%04x), started 0x%02x"
-           % (label, e5, TRLY_EXP5, e6, TRLY_EXP6, started),
+           % (label, e5, TRLY_EXP5, e6, e6w, started),
            "relays: want 0x%05x (%s), latched 0x%05x, known 0x%05x, coil held %d, pulses since start %d, "
            "failed %d" % (want, at, latched, known, hold, pulses, fails),
            "tuner %s, tune running %d, tune pending %d" % ("on" if on else "off", tuning, pending)]
@@ -1216,7 +1235,7 @@ def decode_tuner_relays(reads, ctx, label, rec):
         bad.append("the two reads differ: relays still moving or a key pressed; read again")
     if started & 0x60 != 0x60:
         bad.append("exp 5 or 6 not started: the start-up sequence did not run, no relay position is known")
-    if e5 != TRLY_EXP5 or e6 != TRLY_EXP6:
+    if e5 != TRLY_EXP5 or e6 != e6w:
         bad.append("exp 5 or 6 not at rest: a strobe or a coil code left latched")
     if hold or fails or known != TRLY_ALL or latched != want:
         bad.append("the planner is not done: a coil held, a failed write, a relay not known or not where wanted")

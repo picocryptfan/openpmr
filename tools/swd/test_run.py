@@ -3138,7 +3138,7 @@ TRLY_NM = ["24001000 0000001c B pmr171_expanders", "24001020 00000018 b rly",
            "24001042 00000001 B pend_start.lto_priv.0"]
 
 
-def trly_rig(rig, lines=TRLY_NM, e6=0x5AB4, want=0x0000B, on=0, tuning=0):
+def trly_rig(rig, lines=TRLY_NM, e6=0x5ABF, want=0x0000B, on=0, tuning=0):
     nm = rig.bindir / "arm-none-eabi-nm"
     nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\n" + "".join("echo %s\n" % shlex.quote(x) for x in lines))
     nm.chmod(0o755)
@@ -3156,12 +3156,14 @@ def test_tuner_relays_reads_and_passes(rig):
     assert p.returncode == 0, p.stdout
     rd = ["mdw 0x24001000 7", "mdw 0x24001020 6", "mdb 0x24001040 1", "mdb 0x24001041 1", "mdb 0x24001042 1"]
     assert [c for call in rig.calls() for c in call if c.startswith("md")][-10:] == rd * 2
-    assert "exp 5 0x4400 (want 0x4400), exp 6 0x5ab4 (want 0x5ab4)" in p.stdout, p.stdout
+    assert "exp 5 0x4400 (want 0x4400), exp 6 0x5abf (want 0x5abf)" in p.stdout, p.stdout
     assert "want 0x0000b (bypass, the start-up positions)" in p.stdout and "as expected" in p.stdout, p.stdout
 
 
 @pytest.mark.parametrize("kw,label,why", [
     ({"e6": 0x5AB5}, "off", "exp 5 or 6 not at rest"),
+    ({"e6": 0x5AB4}, "start", "exp 5 or 6 not at rest"),
+    ({"e6": 0x5AB4}, "off", "exp 5 or 6 not at rest"),
     ({"tuning": 1}, "off", "a tune started: this image must refuse it"),
     ({"on": 1, "want": 0x00F0F}, "off", "the tuner is on, not off"),
     ({"want": 0xFFFF4}, "start", "not at bypass 0x0000b")])
@@ -3169,6 +3171,13 @@ def test_tuner_relays_fails_what_is_off(rig, kw, label, why):
     elf = trly_rig(rig, **kw)
     p = rig.run("tuner-relays", elf, "--label", label)
     assert p.returncode == 3 and why in p.stdout, p.stdout
+
+
+def test_tuner_relays_on_with_a_stored_match(rig):
+    # relay 5 on (group 1, inverted: rly_base 2 + 0) and relay 13 on (group 2: 2 + 1); group 0 as bypass
+    elf = trly_rig(rig, e6=0x5A2F & ~0xF00 | 0x300, want=0x0000B | 1 << 5 | 1 << 13, on=1)
+    p = rig.run("tuner-relays", elf, "--label", "on")
+    assert p.returncode == 0 and "exp 6 0x532f (want 0x532f)" in p.stdout, p.stdout
 
 
 @pytest.mark.parametrize("lines,args,why", [
