@@ -113,7 +113,7 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
          * level (about 62 counts) past 0.08 W at factors from about 121 up and trip with no RF */
         p->swr_fault = rev_raw_w >= METERS_REV_FAULT_W;
         p->swr = p->swr_fault ? b->swr_max : 1.0f;
-    } else if (p->fwd_w < 0.08) {
+    } else if (p->fwd_w < METERS_SWR_FWD_MIN_W) {
         /* between the floors the last SWR is kept, as the stock does; fix-67-1 (review of #67, 2): never
          * one from the fault rule, which reads as #30 kept it there (1.0) */
         if (kept_fault)
@@ -243,6 +243,8 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;
     m->trip_swr = (s != s || so != so) ? NAN : (so > s ? so : s);
+    /* vu-uncal: the larger SWR is the one the trip takes; it is worked out at either trim's forward over the floor */
+    m->trip_swr_live = !(m->pwr.fwd_x1_w < METERS_SWR_FWD_MIN_W) || !(m->pwr_other.fwd_x1_w < METERS_SWR_FWD_MIN_W);
     /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
@@ -255,6 +257,11 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     m->rev_sum = 0;
     m->pwr_n = 0;
     return true;
+}
+
+bool meters_vu_uncal(const meters_board_t *b)
+{
+    return b && b->limit_x100[1] == 0;
 }
 
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)

@@ -34,6 +34,8 @@ static _Bool  drive_set;               /* drive_ms not yet taken by a keyed tick
 static _Bool  req_seen;                /* a refused key-up since the last tick */
 static txpr_reason_t pending;          /* to show at the next tick */
 static _Bool  shown;                   /* one text per PTT press */
+static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
+static uint32_t pass_ms;               /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
 
 static txpr_t *Pmr171TxProtect_State(void)
@@ -159,6 +161,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .bat_known = 1,                 // 0 until read: out of range, refused
         .bat_10mv = pwmt.voltage,
         .freq_hz = freq,
+        .lowest_step = txpr_lowest_step(ts.power_level, RadioManagement_PowerStepSet() != 0u),   // fix-134-1: step 1 of the steps only (tune's too)
+        .vu_uncal = Pmr171Meters_VuUncal() != 0,   // fix-134-1: the pass only while the V/UHF factor is not known
+        .tune = ts.tune != 0,           // fix-134-2: plain TUNE: no pass
         .swr_threshold = ts.vswr_protection_threshold,
         .tot_s = pmr171_tot_timer,
         .clock = ts.sysclock,           // must move while keyed
@@ -223,6 +228,18 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         pending = TXPR_OK;
         shown = 1;
         return txt;
+    }
+    // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: drawn
+    // again before the note's 1 s hold ends (the main loop clears the note after this call)
+    if (!out.watt_pass)
+    {
+        pass_shown = 0;
+    }
+    else if (!pass_shown || ms - pass_ms >= 900u)
+    {
+        pass_shown = 1;
+        pass_ms = ms;
+        return TXPR_WATT_PASS_TEXT;
     }
     return NULL;
 }

@@ -44,6 +44,12 @@
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
+#define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
+/* fix-134-2: how long an unknown V/UHF reading passes the watt protection, from the key-up; then it trips.
+ * Ours to settle with Aram and the owner (5 s: a first reading into a dummy load, never a minute's run) */
+#define TXPR_WATT_PASS_MS 5000u
+/* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
+#define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 
 typedef enum {
     TXPR_OK = 0,
@@ -96,6 +102,9 @@ typedef struct {
     _Bool    bat_known;
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
+    _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
+    _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
+    _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
@@ -112,6 +121,7 @@ typedef struct {
     _Bool unkey;             /* keyed: unkey now */
     _Bool pa_off;            /* keyed: PA bias 0 and the TX enables off now */
     _Bool power_min;         /* keyed: power at the lowest level for this TX */
+    _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
 } txpr_out_t;
 
@@ -128,9 +138,12 @@ typedef struct {
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
-    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W) */
+    _Bool    watt_timed;     /*   and 1 when the pass's TXPR_WATT_PASS_MS ran out (fix-134-2) */
+    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
     uint32_t tx_ms;
     txpr_reason_t keyup;
+    _Bool    watt_pass;      /* vu-uncal: out.watt_pass, held for the rest of the TX */
+    uint32_t pass_ms;        /* fix-134-2: keyed this long in this TX (all of dt), for the pass's end */
 } txpr_t;
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
@@ -190,6 +203,8 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 uint8_t       txpr_level_held(uint8_t level, int steps);
 /* The step a level is: 1-25 in steps, 0 not in steps. */
 uint8_t       txpr_step_set(uint8_t level, int steps);
+/* fix-134-1: the level is the step table's step 1; never outside the steps, whose V/UHF power is not known. */
+_Bool         txpr_lowest_step(uint8_t level, int steps);
 
 
 #endif

@@ -64,6 +64,16 @@ int Pmr171Meters_Tick(uint32_t ms)
     return changed;   /* the low-battery setting does not act yet */
 }
 
+int Pmr171Meters_SwrLive(void)
+{
+    return Pmr171Meters_State()->trip_swr_live;
+}
+
+int Pmr171Meters_VuUncal(void)
+{
+    return meters_vu_uncal(Pmr171Meters_State()->b);
+}
+
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     meters_t *m = Pmr171Meters_State();

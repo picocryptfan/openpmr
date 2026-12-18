@@ -275,6 +275,9 @@ static void test_followup(void)
     CHECK(done && trip, "no forward, high reflected: trip SWR %.2f, tripped %d", m.trip_swr, trip);
     /* item 3: the HF factor on HF; V/UHF's is not known, so the limit reads NaN (counted as over) */
     CHECK(b->limit_x100[0] == METERS_LIMIT_X100 && b->limit_x100[1] == 0, "factors %u %u", b->limit_x100[0], b->limit_x100[1]);
+    /* fix-134-1: the pass's "not calibrated" is that factor at 0; a known factor or no row is not */
+    meters_board_t kb = *b; kb.limit_x100[1] = 100;
+    CHECK(meters_vu_uncal(b) && !meters_vu_uncal(&kb) && !meters_vu_uncal(NULL), "V/UHF factor not known: row only");
     for (unsigned vu = 0; vu < 2; vu++) {
         meters_init(&m, METERS_PMR171, 0);
         m.vu = vu;
@@ -313,6 +316,20 @@ static void test_fix67(void)
             trips += meters_swr_trip(b, m.trip_swr, 2, &n);
         }
     CHECK(reads > 100 && trips == 0 && m.trip_swr == 1.0f, "62/62 gap: %u reads, %u trips, trip SWR %.2f", reads, trips, m.trip_swr);
+    /* vu-uncal: the SWR is live only from a forward over the floor; on V/UHF the watt limit is NaN either way */
+    CHECK(!m.trip_swr_live, "62/62: the SWR is not live");
+    meters_init(&m, METERS_PMR171, 0);
+    m.vu = true;
+    bool fed = false;
+    while (!fed)
+        fed = meters_feed_pwr_trip(&m, 400, 62, 100, 100, 100, 100);
+    CHECK(m.trip_swr_live && m.pwr.fwd_x1_w >= METERS_SWR_FWD_MIN_W && m.trip_swr >= 1.0f && m.trip_fwd_w != m.trip_fwd_w,
+          "V/UHF 400/62: live %d, x1 %.3f W, SWR %.2f, watt limit %.2f (want NaN)", m.trip_swr_live, m.pwr.fwd_x1_w,
+          m.trip_swr, m.trip_fwd_w);
+    fed = false;
+    while (!fed)
+        fed = meters_feed_pwr_trip(&m, 100, 62, 100, 100, 100, 100);
+    CHECK(!m.trip_swr_live && m.pwr.fwd_x1_w < METERS_SWR_FWD_MIN_W, "100/62: x1 %.3f W, not live", m.pwr.fwd_x1_w);
 
     /* 2: steady 80/20 counts (forward between the 0.05 and 0.08 W floors) after one fault read as #30 reads: 1.0 */
     meters_power_t p = { .swr = 1.0f };
