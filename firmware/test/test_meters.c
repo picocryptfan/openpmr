@@ -160,6 +160,15 @@ static void test_meter_scale(void)
         done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
     CHECK(done && m.trip_fwd_w > 22.9f && m.trip_fwd_w < 23.4f, "watt limit reads %.2f W at scale 2300, want the shown 23 W", m.trip_fwd_w);
     CHECK(m.pwr.fwd_w > 22.9f, "meter reads %.2f W, want 23", m.pwr.fwd_w);
+    /* watt-protect: K in the model row (14.12, not measured yet); a low meter scale can't lift the limit's reading
+     * under K x the stock's watts */
+    CHECK(m.b->limit_x100[0] == 1412u && m.b->limit_measured == 0, "PMR-171 row: K %u, measured %u", m.b->limit_x100[0], m.b->limit_measured);
+    m.meter_scale = METERS_SCALE_MIN;
+    done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
+    CHECK(done && m.trip_fwd_w >= 14.12f * m.pwr.fwd_x1_w * 0.999f && m.trip_fwd_w > 2.0f * m.pwr.fwd_w,
+          "scale 50: the limit reads %.2f W, K x %.3f, over the shown %.2f W", m.trip_fwd_w, m.pwr.fwd_x1_w, m.pwr.fwd_w);
     /* fm-10m: the FM loop's forward stays the stock's F (x1, with the forward trim) at any scale */
     meters_power_t x1;
     unsigned bad = 0;

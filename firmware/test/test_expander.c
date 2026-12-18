@@ -191,6 +191,53 @@ static void test_startup(void)
         CHECK(expander_startup[n].addr7 == stock_addr[n]);
 }
 
+/* fix-104-2 (#104): the relay writer's pulse at run time is the stock's (hardware-reference.md, Exp 6), the
+ * start-up's own steps: the code on the lines, the strobe low 10 ms (relays 4-11 and 12-19: exp 5 bit 10;
+ * 4-11 also exp 6 bit 13 low after), then the strobe high, with no code put back.  Ours ends group 1 with
+ * bit 10 high too (the stock leaves it low until the next group-2 pulse). */
+static void test_relay_pulse(void)
+{
+    expander_t ex;
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+    static const uint8_t cases[][2] = { { 0, 9 }, { 1, 10 }, { 1, 0xB }, { 2, 11 }, { 2, 0xA }, { 0, 0 } };
+    x5 = 0x4400, x6 = 0x5AB4;
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        const unsigned g = cases[i][0], code = cases[i][1];
+        nxs = 0, nlog = 0;
+        xpulse(g, code, 0);
+        if (g == 1) { xwait(10); xw(5, x5 | 0x0400); }
+        CHECK(expander_relay_pulse(&ex, g, (uint8_t)code, log_wait) == EXP_OK);
+        int same = nlog == nxs;
+        for (int k = 0; same && k < nxs; k++) same = wlog[k] == xs[k];
+        if (!same) printf("relay pulse %u/%u: %d entries, the stock's steps give %d\n", g, code, nlog, nxs);
+        CHECK(same);
+        /* the strobe (exp 5 bit 14 for group 0, bit 10 for 1 and 2) goes low, 10 ms pass, it goes high */
+        const uint16_t sb = g == 0 ? 0x4000 : 0x0400;
+        int low = -1, waited = 0, high = 0, code_put = 0;
+        for (int k = 0; k + 2 < nlog; k++) {
+            if (wlog[k] == 0xFF0A && low >= 0) waited = 1;
+            if ((wlog[k] >> 8) == 0x21 && (wlog[k] & 0xFF) == 2 && low >= 0) {   /* a row-6 write after the low */
+                const uint16_t v = (uint16_t)((wlog[k + 1] & 0xFF) | (wlog[k + 2] & 0xFF) << 8);
+                code_put |= ((v >> (4 * g)) & 0xF) != code;
+                k += 2;
+                continue;
+            }
+            if (wlog[k] != (0x20 << 8 | 2)) continue;
+            const uint16_t v = (uint16_t)((wlog[k + 1] & 0xFF) | (wlog[k + 2] & 0xFF) << 8);
+            if (!(v & sb) && low < 0) low = k;
+            else if ((v & sb) && low >= 0 && waited) high = 1;
+            k += 2;
+        }
+        if (!(low >= 0 && waited && high && !code_put))
+            printf("relay pulse %u/%u: low %d, 10 ms %d, high %d, another code %d\n", g, code, low, waited, high, code_put);
+        CHECK(low >= 0 && waited && high && !code_put);
+        CHECK(expander_output(&ex, 5) == 0x4400 && ((expander_output(&ex, 6) >> (4 * g)) & 0xF) == code
+              && (expander_output(&ex, 6) & 0x7000) == 0x5000);
+    }
+    CHECK(expander_relay_pulse(&ex, 3, 0, log_wait) == EXP_BADARG && expander_relay_pulse(&ex, 0, 16, log_wait) == EXP_BADARG);
+}
+
 static void test_tx_refused(void)
 {
     expander_t ex;
@@ -332,6 +379,7 @@ int main(void)
     test_refusal();
     test_eeprom_read();
     test_startup();
+    test_relay_pulse();
     test_tx_refused();
     test_exp2_band();
     test_fuzz();

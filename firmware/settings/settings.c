@@ -164,12 +164,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 426, 2, ST_NUM, ST_F_TX, A, 1, 2, 10, 1, "SWR trip", ":1", "", NULL, NULL,
       "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
     /* power-steps-3: the watt limit right after the SWR trip, a trip as it is (the owner, 9 Dec 2026) */
-    { 672, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Watt limit", "", "", o_offon, NULL,
-      "On by default. Transmit stops when the forward power goes over the band's limit below." },   /* power-limit */
-    { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "HF watt limit", " W", "", NULL, NULL,
-      "Below 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
-    { 674, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "VHF/UHF watt limit", " W", "", NULL, NULL,
-      "From 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
+    /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
+     * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
+    { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
+      "Always on: over this, TX stops. Set Power meter scale first, or it may act higher. VHF/UHF: 6 W at most." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
       "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
@@ -440,6 +438,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The most SWR readings a tune takes before it gives up." },
     { 571, 8, ST_INFO, ST_F_TX, A, 1, 0, 0, 1, "Tuner state", "", "none", NULL, NULL,
       "What the tuner is doing now: bypassed, a band's match, or no tuner." },
+    { ST_KEY_NONE + 61, 8, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Clear tuner memory", "", "", o_open, NULL,   /* tuner-memory */
+      "Clears every saved tuner match, after a second press. Not during TX or a tune." },
     { ST_KEY_NONE + 8, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Low voltage cutoff", "", "", o_offon, NULL,
       "Off by default. On: the radio turns itself off when the supply falls below the next row's voltage." },
     { 387, 8, ST_NUM, 0, A, 100, 30, 156, 1, "Low voltage at", " mV", "", NULL, NULL,

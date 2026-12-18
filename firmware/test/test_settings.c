@@ -147,7 +147,7 @@ static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
-                       || r == ST_R_WATT_ON || r == ST_R_WATT_HF || r == ST_R_WATT_VU   /* power-limit */
+                       || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
                        || r == ST_R_PA_TEMP   /* pa-temp-limit */
                        || (r >= ST_R_PT_SLOT && r <= ST_R_PT_WATTS)   /* pwr-table: the power table's rows */
@@ -156,7 +156,7 @@ static void test_tx(void)
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
                        || r == ST_R_FT8_WD || r == ST_R_OLIVIA_PAIR || r == ST_R_OLIVIA_CENTRE
                        || r == ST_R_FDV_MODE || r == ST_R_FT8_STATION || r == ST_R_ACL_MODE   /* acall */
-                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_STATE)   /* settings-g89 */
+                       || r == ST_R_PTT_RTS || (r >= ST_R_TUNER_ON && r <= ST_R_TUNER_CLEAR)   /* settings-g89; tuner-memory: the clear row */
                        || r == ST_R_MODEL_ASK
                        || r == ST_R_MIC_TYPE || r == ST_R_CW_OFFSET || (r >= ST_R_BEACON_ON && r <= ST_R_BEACON_DOT)   /* menu-out-fix */
                        || r == ST_R_FREQ_CAL || r == ST_R_IQ_MODE || r == ST_R_TX_MUTE || r == ST_R_ALC_REL || r == ST_R_ALC_GAIN
@@ -283,8 +283,8 @@ static void test_fork(void)
         { ST_R_EQ2K, "EEPROM_PMR171_EQ_RX_2K", -20, 20, 1, 0, "" }, { ST_R_BT_VOL, "EEPROM_PMR171_BT_VOL", 0, 15, 1, 0, "" },
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
-        { ST_R_WATT_ON, "EEPROM_PMR171_WATT_ON", 0, 1, 1, 0, "" }, { ST_R_WATT_HF, "EEPROM_PMR171_WATT_HF", 1, 50, 1, 0, "" },
-        { ST_R_WATT_VU, "EEPROM_PMR171_WATT_VU", 1, 50, 1, 0, "" }, { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
+        { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -578,7 +578,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 18, "TX rows: lock, range, region, SWR, timer, the watt limit and its two limits, the PA temp limit, the meter scale, the power table's four rows, tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 16, "TX rows: lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, the power table's four rows, tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
@@ -591,10 +591,16 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(!strcmp(t, "1"), "tune power: 24 is step 1: '%s'", t);
     CHECK(st_table[ST_R_TUNE_PWR].hi == 25, "tune power: 0-25");
     /* power-steps-3: the watt limit right after the SWR trip, in its group, ids kept */
-    CHECK(ST_R_WATT_ON == ST_R_SWR + 1 && ST_R_WATT_HF == ST_R_SWR + 2 && ST_R_WATT_VU == ST_R_SWR + 3
-          && st_table[ST_R_SWR + 1].key == 672 && st_table[ST_R_SWR + 2].key == 673 && st_table[ST_R_SWR + 3].key == 674
-          && st_table[ST_R_WATT_ON].group == st_table[ST_R_SWR].group && st_table[ST_R_WATT_VU].group == st_table[ST_R_SWR].group
-          && st_table[ST_R_SWR].key == 426 && st_table[ST_R_TOT].key == 437, "watt limit beside the SWR trip");
+    /* watt-protect: one row beside the SWR trip, on the old HF limit's id 673, so an old store loads with its
+     * HF value; no on/off (672, Q5) and no VHF/UHF row (674, Q6: a cap in the model table) */
+    CHECK(ST_R_WATT == ST_R_SWR + 1 && st_table[ST_R_WATT].key == 673 && st_table[ST_R_WATT].group == st_table[ST_R_SWR].group
+          && st_table[ST_R_WATT].lo == 1 && st_table[ST_R_WATT].hi == 50
+          && st_table[ST_R_SWR].key == 426 && st_table[ST_R_TOT].key == 437, "watt protection beside the SWR trip, id 673");
+    /* watt-protect fix round: the help says it needs the meter scale set (at scale 100 it acts above the setting) */
+    CHECK(strstr(st_table[ST_R_WATT].help, "Power meter scale") && strstr(st_table[ST_R_WATT].help, "Always on"),
+          "watt protection help names the Power meter scale: %s", st_table[ST_R_WATT].help);
+    for (unsigned r = 0; r < ST_ROWS; r++)
+        CHECK(st_table[r].key != 672 && st_table[r].key != 674, "row %u: 672 and 674 are no row's", r);
     st_text(ST_R_MIC_SRC, 3, t, sizeof t);
     CHECK(!strcmp(t, "USB audio"), "TX audio: 3 is USB: '%s'", t);
     CHECK(st_table[ST_R_TX_EQ1K].key == st_table[ST_R_TX_EQ500].key + 1 && st_table[ST_R_TX_EQ2K].key == st_table[ST_R_TX_EQ500].key + 2

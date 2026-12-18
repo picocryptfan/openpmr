@@ -85,6 +85,13 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
 /* The same, with the tuner relay sequence's waits in milliseconds (the target's start-up);
  * wait_ms 0: EXP_STROBE_WAIT bus delays per millisecond. */
 uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms));
+/* fix-104-2 (#104): one tuner relay pulse at run time, the stock's writer (docs/hardware-reference.md, Exp 6)
+ * with the start-up's own steps: group g's select high, code in its 4 bits, its strobe low (relays 0-3: exp 5
+ * bit 14; 4-11 and 12-19: exp 5 bit 10, and for 4-11 exp 6 bit 13 low after), 10 ms on wait_ms (0: bus
+ * delays), the strobe high again (group 0: and exp 6 bit 12).  No code is put back.  Group 1's strobe goes
+ * high at the end too, where the stock leaves it low until the next group-2 pulse: rows 5 and 6 end at
+ * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started. */
+expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms));
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

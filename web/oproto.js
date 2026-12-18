@@ -112,7 +112,7 @@
   ['SWR too high', 'TX timer ran out', 'PA too hot', 'battery low', 'supply too high', 'no limits for this model',
     'TX frequency unknown', 'PA temperature unknown', 'battery reading unknown', 'SWR, TX timer, watt or PA temperature limit setting out of range',
     'audio clock stopped', 'no SWR reading', 'TX values not known',
-    'TX path not known here', 'over the watt limit: lower the power or turn the watt limit off'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
+    'TX path not known here', 'over the watt limit: lower the power or raise the watt limit'].forEach((t, i) => { TX_CHECKS_MORE[33 + i] = t; });
   ['broadcast FM open', 'the frequency can\'t be tuned', 'TX disabled', 'busy, press again', 'no TX while hopping',
     'Crypt can\'t seal this mode', 'a TX switching step failed',
     'a write at the last unkey failed: restart the radio', 'TX IF not known'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
@@ -131,7 +131,7 @@
       ['SWR', f.swr_x100 ? (f.swr_x100 / 100).toFixed(2) : '–'],
       ['PA', f.pa_temp_x10 === -32768 ? 'unknown' : (f.pa_temp_x10 / 10).toFixed(1) + ' °C'],
       ['Supply', (f.supply_mv / 1000).toFixed(2) + ' V'],
-      ['Watt limit', f.watt_limit ? f.watt_limit + ' W' : 'off'],
+      ['Watt limit', f.watt_limit ? f.watt_limit + ' W' : 'not known'],
     ];
   }
   const ERRORS = ['', 'unknown type', 'bad length', 'bad value', 'listen-only', 'hello first', 'version',
