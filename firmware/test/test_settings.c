@@ -596,9 +596,11 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(ST_R_WATT == ST_R_SWR + 1 && st_table[ST_R_WATT].key == 673 && st_table[ST_R_WATT].group == st_table[ST_R_SWR].group
           && st_table[ST_R_WATT].lo == 1 && st_table[ST_R_WATT].hi == 50
           && st_table[ST_R_SWR].key == 426 && st_table[ST_R_TOT].key == 437, "watt protection beside the SWR trip, id 673");
-    /* watt-protect fix round: the help says it needs the meter scale set (at scale 100 it acts above the setting) */
-    CHECK(strstr(st_table[ST_R_WATT].help, "Power meter scale") && strstr(st_table[ST_R_WATT].help, "Always on"),
-          "watt protection help names the Power meter scale: %s", st_table[ST_R_WATT].help);
+    /* meter-curve: with the HF curve the shown watts follow the real ones at scale 100, so the help no longer
+       asks for a scale; it says the limit acts at the shown watts or sooner (the larger of the old and new figures) */
+    CHECK(strstr(st_table[ST_R_WATT].help, "shown watts") && strstr(st_table[ST_R_WATT].help, "Always on")
+          && !strstr(st_table[ST_R_WATT].help, "Power meter scale"),
+          "watt protection help says it acts at the shown watts: %s", st_table[ST_R_WATT].help);
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(st_table[r].key != 672 && st_table[r].key != 674, "row %u: 672 and 674 are no row's", r);
     st_text(ST_R_MIC_SRC, 3, t, sizeof t);
