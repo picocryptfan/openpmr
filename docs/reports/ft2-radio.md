@@ -25,3 +25,13 @@ Radio rows (receive only, muted; coordinator):
 - Bank 1: not built in this round. A merge check was running for the whole job (`pgrep -f tools/merge-check.sh`), and the call budget ran out before it ended, so the free bytes against the 65,536 floor are not known.
 - TX: the brief says FT2 never keys the transmitter in this part; the code disagrees. `pmr171_ft8_glue.c`: `run_mode()` maps FT2 to `FX_FT2` (:157), `Pmr171Ft8_Send` accepts a link send in FT2 (:233, :249), and `send_tick` keys on `FXR_KEY` through `RadioManagement_Request_TxOn()` (:357), with FT2's audio from `ft2_tx_prepare` (:361). The same gates as FT8 hold (USB or LSB, DIG audio, `RadioManagement_IsTxDisabled`, the TX check in `RadioManagement_SwitchTxRx`). Left as it is: whether part 1 may send is the owner's call.
 - Next: once no merge check runs, `tools/build-uhsdr.sh` for `firmware-pmr171` on c5bbaa94 (or later) and report bank 1's free bytes; if under the floor, list FT2's largest additions (`make -C firmware ft2-size`, the map file). Then a decision on the FT2 send path.
+
+## Fix round 2
+
+- FT2 is 9 in the firmware (`FT2_MODE` 9 and `FT8_MODE_MAX` 9 in `pmr171_ft8_glue.h`, `OPROTO_FT8_FT2` 9 in `oproto.h`), after every existing mode, so no number moved.
+- Already on the branch: the web's `MODE_NAMES` (9 'FT2'), `FT8_FT2` in `web/oproto.js` and `docs/protocol.md`'s FT8_CTL row (02bd2cd8). So the protocol doc needed no commit.
+- 4636a755: the Decode menu gets an FT2 option (value 9), its status line names the mode with `F.modeName` (`O.FT8_MODES[9]` was undefined), the log mode list gets FT2; `ft8.test.js` says 9 is FT2 and 10 is 'mode 10'; vector `ft8_ctl_mode_9` becomes `ft8_ctl_mode_10` (frame `c35a0100911e0a6275`).
+- The next commit: `pmr171/tests/test_oproto.py` line 185 (it generates `vectors.json`; `test_vectors_file_is_current` failed until it matched).
+- Tests: `node --test web/test/` 302 pass, 0 fail; `pytest tests/test_oproto.py` 22 passed; `build/test_oproto` 0 failed (124 good, 152 bad). No merge check was running.
+- Found, not changed: the C and Python codecs still refuse FT2 on the link: `firmware/oproto/oproto.c:734` (FT8_CTL takes 0, 1, 2 and 8) and `:704` (FT8_LIST up to FT4), and `pmr171/pmr171/oproto.py:521` (FT8_CTL). The web codec and the doc accept 9, so FT8_CTL 9 from the app would come back BAD_VALUE until those lines take `OPROTO_FT8_FT2`. Its own fix, with vectors for 9 good.
+- Next: the owner or coordinator decides on the codec fix above; bank 1 free bytes still owed (round 1).
