@@ -151,6 +151,7 @@ typedef struct {
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
+    float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;

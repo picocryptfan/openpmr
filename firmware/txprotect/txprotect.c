@@ -14,10 +14,16 @@
  * low side's 10 mV dead band).  The stock's band check is read as HF below 100 MHz
  * (between the 1.8-54 and 144-148 MHz rows of the hardware bound; medium).  Valid
  * readings: -40 to 125 degC (meters), 1.00 to 50.00 V (full scale 52.5 V).
- * TBR-119 and Q900: model ids and limits unknown, so no rows: key-up refused. */
+ * TBR-119 and Q900: model ids and limits unknown, so no rows: key-up refused.
+ * The SWR trip: the stock's 25 results in a row, or 1250 ms of weighted time over the
+ * threshold, the weight capped at 8 (SWR 8.5 and up at threshold 3: 4 results at 50 ms).
+ * The time's forward floor, 0.25 W in the stock's own watts: UHSDR's SWR_MIN_CALC_POWER
+ * (ui_driver.h, under it UHSDR's meter keeps the old SWR).  With the reflected detector at
+ * its rest level (62 counts) into a perfect load, the meter reads 1.96 at 0.244 W (330
+ * counts) at coupling 100, 2.86 at 121, 3.26 at 127: not measured while keyed (swr-trip-103 report). */
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
-      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 6 },
+      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250, 6 },
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -51,6 +57,23 @@ static _Bool swr_over(float swr, uint8_t threshold)
     return !(swr >= 1.0f && swr <= (float)threshold);
 }
 
+/* the SWR time's weight: (SWR / threshold)^2 from 1 to the cap; an unknown reading
+ * (NaN, under 1) weighs 1, so it trips no sooner than at the base time */
+static float swr_weight(float swr, uint8_t threshold, uint8_t cap)
+{
+    if (!(swr >= 1.0f))
+        return 1.0f;
+    const float r = swr / (float)threshold;
+    const float w = r * r;
+    return w < (float)cap ? (w > 1.0f ? w : 1.0f) : (float)cap;
+}
+
+static void swr_fade(txpr_t *p, uint32_t ms)
+{
+    const float f = (float)ms / (float)TXPR_SWR_FADE_DIV;
+    p->swr_dose_ms = p->swr_dose_ms > f ? p->swr_dose_ms - f : 0.0f;
+}
+
 uint32_t txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms)
 {
     const uint32_t dt = now_ms - last_ms;
@@ -72,6 +95,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const uint32_t pre = (keyed && !p->was_keyed) ? (in->pre_key_ms < in->dt_ms ? in->pre_key_ms : in->dt_ms) : 0u;
     *out = (txpr_out_t){ .keyup = TXPR_OK, .tripped = TXPR_OK };
 
+    if (!keyed)
+        swr_fade(p, in->dt_ms);      /* unkeyed: the SWR time fades, so short key-ups still add up */
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */
         p->tx_ms = 0;
         p->swr_count = 0;
@@ -134,21 +159,40 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         if (p->latch == TXPR_OK && (!temp_ok || p->hot))
             p->latch = temp_ok ? TXPR_HIGH_TEMP : TXPR_NO_TEMP;
         /* the SWR result watchdog, with the threshold on and outside the scan */
+        /* keyed time since the last result (or since the drive went on): the result's share */
+        const uint32_t gap = sat_add(p->swr_wait_ms, in->dt_ms - pre);
         if (in->swr_new || in->swr_scan || !swr_ok)
             p->swr_wait_ms = 0;
-        else if ((p->swr_wait_ms = sat_add(p->swr_wait_ms, in->dt_ms - pre)) >= TXPR_SWR_STALL_MS
+        else if ((p->swr_wait_ms = gap) >= TXPR_SWR_STALL_MS
                  && p->latch == TXPR_OK)
             p->latch = TXPR_NO_SWR;
         if (p->latch != TXPR_OK) {
             /* a watchdog tripped: no SWR count or timer this tick */
         } else if (in->swr_scan) {
-            p->swr_count = 0;        /* no trip during the VSWR scan */
+            p->swr_count = 0;        /* no trip during the VSWR scan and tune */
+            swr_fade(p, in->dt_ms);
         } else if (in->swr_new && swr_ok) {
-            if (!swr_over(in->swr, in->swr_threshold))
+            /* swr-trip-2 (review of #118, 1 and 2): under the floor the SWR is the detectors' rest
+             * level or the meter's kept one: it neither adds nor takes off time (the count takes it) */
+            const _Bool timed = !(in->swr_fwd_w < (float)b->swr_time_fwd_mw / 1000.0f);
+            if (!swr_over(in->swr, in->swr_threshold)) {
                 p->swr_count = 0;
-            else if (++p->swr_count >= b->swr_trip_count) {
-                p->swr_count = 0;
-                p->latch = TXPR_VSWR_HIGH;
+                if (timed)
+                    swr_fade(p, gap);
+            } else {
+                ++p->swr_count;
+                if (timed) {
+                    p->swr_dose_ms += (float)gap * swr_weight(in->swr, in->swr_threshold, b->swr_weight_max);
+                    if (p->swr_dose_ms > (float)b->swr_trip_ms)
+                        p->swr_dose_ms = (float)b->swr_trip_ms;   /* review 3: a ceiling, gone in 2.5 s unkeyed */
+                }
+                /* the stock's count in a row, or the weighted time: whichever comes first */
+                if (p->swr_count >= b->swr_trip_count ||
+                    (timed && p->swr_count >= TXPR_SWR_TRIP_MIN && p->swr_dose_ms >= (float)b->swr_trip_ms)) {
+                    p->swr_count = 0;
+                    p->swr_dose_ms = 0.0f;
+                    p->latch = TXPR_VSWR_HIGH;
+                }
             }
         }
         /* the watt protection (watt-protect): always on, as the SWR trip; the SWR trip's count of results

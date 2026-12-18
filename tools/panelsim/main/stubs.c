@@ -267,7 +267,7 @@ unsigned char pmr171_txsw_pins_up;
 volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
-void Pmr171TxProtect_SwrResult(float swr, float fwd_w) { (void)swr; (void)fwd_w; }
+void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
