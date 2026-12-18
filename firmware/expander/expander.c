@@ -33,7 +33,7 @@ const expander_init_t expander_startup[EXPANDER_COUNT] = {
     { 0x24, 0x1080, 0x0000, 0x0000, 0x8100 }, /* 4 U38: bits 8, 15 low in receive, high in TX;
                                                  * bits 7, 12 high from the band-code writer */
     { 0x20, 0x4400, 0x0000, 0x0000, 0x6600 }, /* 5 AT_U8: bits 10, 14 the tuner relay strobes, high
-                                                 * at rest, pulsed at start-up (expander_start);
+                                                 * at rest, pulsed at start-up (expander_relay_startup);
                                                  * bits 9, 13 the source code, 0 0 for the receiver */
     { 0x21, 0x5AB4, 0x0000, 0x0000, 0x7000 }, /* 6 AT_U3: the tuner relay codes, 4 in bits 0-3,
                                                  * 0xB in 4-7, 0xA in 8-11; bits 12-14 the group
@@ -187,6 +187,7 @@ expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_
     const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
     if (!ex || !ex->bus)
         return EXP_BADARG;
+    ex->relays_set = 0;                                   /* fix-26-7: set again only by a whole sequence */
     if (!w || !w->startup || !w->n_startup)
         return EXP_OK;                                    /* no row, or a row with no sequence: nothing pulsed */
     if ((ex->started & both) != both)
@@ -204,10 +205,19 @@ expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_
     seq_put(&q, EXP_ROW_STROBE, (uint16_t)(q.r5 & ~w->rest_low));
     ex->output[EXP_ROW_STROBE] = q.r5;
     ex->output[EXP_ROW_LATCH] = q.r6;
-    if (q.ok)
+    if (q.ok) {
+        ex->relays_set = 1;
         return EXP_OK;
+    }
     ex->started &= (uint8_t)~(1u << EXP_ROW_STROBE);
     return EXP_IO;
+}
+
+/* See expander.h. */
+int expander_relays_set(const expander_t *ex)
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && ex->relays_set && (ex->started & both) == both;
 }
 
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus)
@@ -223,6 +233,7 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
     ex->bus = bus;
     ex->started = 0;
     ex->fm_audio = 0;
+    ex->relays_set = 0;
     for (unsigned n = 0; n < EXPANDER_COUNT; n++) {
         const expander_init_t *e = &expander_startup[n];
         ex->output[n] = e->output;

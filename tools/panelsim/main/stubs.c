@@ -449,6 +449,11 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
 }
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
+int expander_relays_set(const expander_t *ex)   /* fix-26-7: expander.c's, the start-up sequence's flag as a scene sets it */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && ex->relays_set && (ex->started & both) == both;
+}
 static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */
 static const softi2c_bus_t sim_i2c = { .delay = sim_i2c_delay };
 expander_t pmr171_expanders = { .bus = &sim_i2c };

@@ -15,6 +15,8 @@
 #define PMRW (expander_relay_wiring(EXP_PMR171, 0u))   /* fix-26-5: the PMR-171 row */
 #include "rfpath.h"
 #include "rfp_exp4.h"
+#include "rfp_board.h"
+#include "rfp_relays.h"
 
 static int failures;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); failures++; } } while (0)
@@ -204,6 +206,59 @@ static void test_startup(void)
     CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_IO && !(ex.started & 0x20));
     devs[5].absent = 0;
     CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_NOT_STARTED);
+}
+
+/* fix-26-7 (review-26-6 point 2): the relays count as known only after a start-up sequence that ran to its end
+ * with every write acked; rows 5 and 6 started is not enough.  A board made known later by the owner's
+ * answer (rfp_board_apply) runs no sequence, so its relays stay not known. */
+static void test_relays_known(void)
+{
+    expander_t ex;
+    const uint8_t both = 0x60;
+    /* the normal start-up: the PMR-171 (saved model 6, A 2, every expander), the sequence runs, relays known */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && !expander_relays_set(&ex) && !ex.relays_set);
+    { rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 6u }; rfp_board_t b;
+      CHECK(rfp_board_identify(&in, &b) && rfp_board_known(&b));
+      const int n0 = nlog;
+      CHECK(rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_OK && nlog > n0 && expander_relays_set(&ex)
+            && rfp_board_known(&b) && in.exp_failed == 0u); }
+    /* a start-up again (expander_start) forgets it; no row or an empty sequence never sets it, with both rows started */
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && !expander_relays_set(&ex) && (ex.started & both) == both);
+    CHECK(expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && !expander_relays_set(&ex));
+    { exp_relay_wiring_t none = *PMRW; none.n_startup = 0;
+      CHECK(expander_relay_startup(&ex, &none, log_wait) == EXP_OK && !expander_relays_set(&ex)); }
+    /* an unknown board (the saved model names another radio): nothing pulsed, not known; the owner's answer
+     * then makes the board known, and the relays stay not known, rows 5 and 6 started or not */
+    for (unsigned ans = RFP_ASK_IS171; ans <= RFP_ASK_OWNRISK; ans++) {
+        sim_reset(1);
+        CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+        rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 3u }; rfp_board_t b;
+        CHECK(!rfp_board_identify(&in, &b) && !rfp_board_known(&b));
+        const int n0 = nlog;
+        CHECK(rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_OK && nlog == n0 && !expander_relays_set(&ex));
+        CHECK(rfp_board_apply(&in, (uint8_t)ans, &b) && rfp_board_known(&b));
+        CHECK((ex.started & both) == both && !expander_relays_set(&ex) && nlog == n0);
+    }
+    /* a failed sequence: row 5 counts as failed, the board unknown, the relays not known; a later known board
+     * (the answer cannot give one: the PMR-171's row needs every expander) leaves them so */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0);
+    { rfp_board_inputs_t in = { RFP_OK, 2u, 0u, 6u }; rfp_board_t b;
+      CHECK(rfp_board_identify(&in, &b));
+      devs[5].absent = 1;
+      CHECK(rfp_relay_startup(&ex, &in, &b, log_wait) == EXP_IO && !expander_relays_set(&ex) && !ex.relays_set
+            && (in.exp_failed & 0x20u) && !rfp_board_known(&b));
+      devs[5].absent = 0;
+      CHECK(!rfp_board_apply(&in, RFP_ASK_IS171, &b) && !expander_relays_set(&ex)); }
+    /* a sequence that ran, then a failed one: not known any more */
+    sim_reset(1);
+    CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK
+          && expander_relays_set(&ex));
+    devs[6].absent = 1;
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_IO && !expander_relays_set(&ex));
+    devs[6].absent = 0;
+    CHECK(expander_relays_set(NULL) == 0 && rfp_relay_startup(NULL, NULL, NULL, log_wait) == EXP_BADARG);
 }
 
 /* fix-104-2 (#104): the relay writer's pulse at run time is the stock's (hardware-reference.md, Exp 6), the
@@ -397,6 +452,7 @@ int main(void)
     test_eeprom_read();
     test_startup();
     test_relay_pulse();
+    test_relays_known();
     test_tx_refused();
     test_exp2_band();
     test_fuzz();

@@ -19,6 +19,7 @@
 #include "pmr171_expander_glue.h"
 #include "rfpath.h"
 #include "rfp_board.h"
+#include "rfp_relays.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_power_glue.h"
 
@@ -152,7 +153,7 @@ volatile uint8_t pmr171_saved_model = EEPROMCAL_MODEL_NONE;
 volatile uint8_t pmr171_saved_head[2];   /* bytes 0-1 (type, in-use) of the start-up read, for an SWD read */
 volatile uint8_t pmr171_i2c_slow;        /* 1: a quarter of the bus speed (unused since tx-enable-2: the slow reads served nothing) */
 
-/* The tuner relay start-up's waits (expander_start_ms), on the bus delay's cycle counter. */
+/* The tuner relay start-up's waits (expander_relay_startup), on the bus delay's cycle counter. */
 void Pmr171Expander_WaitMs(unsigned ms)
 {
     for (unsigned m = 0; m < ms; m++)
@@ -184,22 +185,19 @@ void Pmr171Expander_Init(void)
     for (int i = 0; i < 3 && in.a_status == RFP_IO; i++) { in.a_status = rfp_variant_a_read(&pmr171_expanders, &in.a); }
     pmr171_board_in = in;
     (void)rfp_board_identify(&in, &pmr171_board);
-    /* fix-26-6: the tuner relay start-up from the board's row (model, variant A); an unknown board, or a model
-     * with no row, pulses nothing.  A failed write counts as row 5 failed, and the board is identified again. */
-    if (rfp_board_known(&pmr171_board) &&
-        expander_relay_startup(&pmr171_expanders, expander_relay_wiring(pmr171_board.model, pmr171_board.a),
-                               Pmr171Expander_WaitMs) == EXP_IO) {
-        pmr171_expanders_failed |= (uint8_t)(1u << EXP_ROW_STROBE);
-        in.exp_failed = pmr171_expanders_failed;
-        pmr171_board_in = in;
-        (void)rfp_board_identify(&in, &pmr171_board);
-    }
+    /* fix-26-6/7: the tuner relay start-up from the board's row (rfp_relays.h); an unknown board, or a model
+     * with no row, pulses nothing and leaves the relays not known.  A failed write counts as row 5 failed. */
+    (void)rfp_relay_startup(&pmr171_expanders, &in, &pmr171_board, Pmr171Expander_WaitMs);
+    pmr171_expanders_failed = in.exp_failed;
+    pmr171_board_in = in;
 }
 
 /* owner-asks: the model question (rfp_board.h). The settings load after this start-up read, so
  * the answer (setting 671) is applied then (ui_driver.c) and again when it changes. */
 rfp_board_inputs_t pmr171_board_in = { RFP_IO, 0, 0xFFu, EEPROMCAL_MODEL_NONE };
 
+/* fix-26-7: a board made known here runs no relay start-up (only Pmr171Expander_Init does, before any TX or
+ * tune): its relays stay not known, so the tuner's first move pulses every one (expander_relays_set). */
 void Pmr171Expander_ApplyAnswer(void)
 {
     (void)rfp_board_apply(&pmr171_board_in, pmr171_model_ask, &pmr171_board);

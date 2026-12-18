@@ -1393,6 +1393,7 @@ int main(int argc, char** argv)
 #define RLY_WANT(c, name) do { if (!(c)) { fprintf(man, "# %s failed\n", name); area(name, 0, 0, 1, 1, 2); } } while (0)
         sim_bus_free = 1;   /* the codec's bus free, both relay expanders started */
         pmr171_expanders.started = (__typeof__(pmr171_expanders.started))(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+        pmr171_expanders.relays_set = 1;   /* fix-26-7: as after a start-up sequence that ran */
         if (rly == 1)   /* the key texts: short TUNE on, off; long TUNE with no stored match a tune, its relays first; a press stops it */
         {
             pmr171_tuner_on = 0; (void)RLY_TICK();

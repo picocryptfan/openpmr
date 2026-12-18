@@ -254,11 +254,11 @@ static int setup(void)
         const tun_port_t p = { check, NULL };
         tun_init(&tn, lay, &c, &p);
         Pmr171Tuner_LoadMatches();   /* the record, read once (the config is loaded by now) */
-        /* expander_start_ms keeps both rows only when the start-up sequence ran: the
-         * relays sit where it left them, so the first match moves only what differs */
+        /* fix-26-7: known only when the start-up sequence really ran and every write was acked: the relays
+         * sit where it left them, so the first match moves only what differs.  A board made known later by
+         * the owner's answer ran none: every relay stays not known, and the first move pulses each one. */
         rly.map = lay->rly;   /* fix-26-5: the row's relays, every one unknown until the start-up sequence ran */
-        if ((pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) ==
-            (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH))
+        if (expander_relays_set(&pmr171_expanders))
             tun_rly_startup(&rly, lay->rly);
         inited = 1;
     }

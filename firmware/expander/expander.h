@@ -68,6 +68,7 @@ typedef struct {
     uint8_t started;                 /* bit n: expander n took its whole start-up */
     uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
     uint32_t fm_refused;             /* moves of the held FM bits refused to other callers */
+    uint8_t relays_set;              /* fix-26-7: 1 once expander_relay_startup ran a whole sequence, every write acked */
 } expander_t;
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
@@ -108,6 +109,10 @@ const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant);
  * identity; waits through wait_ms (0: EXP_STROBE_WAIT bus delays per ms).  w NULL or no sequence: EXP_OK, nothing
  * written.  EXP_NOT_STARTED unless rows 5 and 6 started; EXP_IO on a failed write, and row 5 is marked not started. */
 expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_t *w, void (*wait_ms)(unsigned ms));
+/* fix-26-7: 1 only when expander_relay_startup ran a row's whole sequence with every write acknowledged since
+ * expander_start, and rows 5 and 6 are still started: the relays sit where the sequence left them.  0 for no
+ * row, a row with no sequence, a failed or refused sequence, or none run: every relay not known. */
+int expander_relays_set(const expander_t *ex);
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                       void (*wait_ms)(unsigned ms));   /* w NULL or g past its groups: EXP_BADARG */
 
