@@ -822,6 +822,11 @@ bool RadioManagement_Tune(bool tune)
  */
 int32_t RadioManagement_GetCWDialOffset()
 {
+#ifdef PMR171_BOARD
+    // fix-130-1 (Aram's review of #130, point 1): the receiver shifts in every offset mode, as UHSDR's SHIFT modes,
+    // so the station heard at the pitch is on the dial, where the carrier goes out (txc_cw_rx_offset)
+    return Pmr171TxCarrier_CwRxOffset();
+#endif
 
     int32_t retval = 0;
 
@@ -857,6 +862,14 @@ static void RadioManagement_Pmr171RxTune(void)
 
 bool RadioManagement_IsTxAtZeroIF(uint8_t dmod_mode, uint8_t digital_mode)
 {
+#ifdef PMR171_BOARD
+    // cw-fix (docs/reports/cw-pitch.md): a CW tone near DC is cut after the codec, so CW's power followed the pitch.
+    // CW goes out at the translate frequency instead, as FM (TxProcessor_CW, txc_si_offset).
+    if (dmod_mode == DEMOD_CW)
+    {
+        return false;
+    }
+#endif
     return  (
                 dmod_mode == DEMOD_CW ||
                 (dmod_mode == DEMOD_DIGI &&
@@ -1968,13 +1981,28 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
             AudioNr_Prepare(); // prepare AudioNr for use after FreeDV using the same buffer
     }
 
+#ifdef PMR171_BOARD
+    // fix-130-3: CW goes out translated (Pmr171TxCarrier_CwTx); with translation off its carrier would land a pitch
+    // off the dial, so picking CW turns translation on, at the firmware's default (-12 kHz, the mode the TX IF sweep used)
+    if (new_mode == DEMOD_CW && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF)
+    {
+        ts.iq_freq_mode = FREQ_IQ_CONV_MODE_DEFAULT;
+    }
+#endif
+
     if (new_mode == DEMOD_FM && ts.dmod_mode != DEMOD_FM)
     {
         // ads.fm_squelched = true;
         // ads.fm_sql_avg = 1;
     }
 
+#ifdef PMR171_BOARD
+    // fix-130-2: the receiver shifts in every CW offset mode (fix-130-1, GetCWDialOffset), so the switch keeps the
+    // signal in every mode, not only UHSDR's SHIFT modes 6-8
+    if (ts.cw_offset_shift_keep_signal == true)
+#else
     if (ts.cw_offset_shift_keep_signal == true && (ts.cw_offset_mode == CW_OFFSET_AUTO_SHIFT || ts.cw_offset_mode == CW_OFFSET_LSB_SHIFT || ts.cw_offset_mode == CW_OFFSET_USB_SHIFT))
+#endif
     {
         static  int16_t sidetone_mult = 0;
 

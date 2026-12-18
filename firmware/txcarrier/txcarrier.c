@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: the stock's TX frequency set and its undo (txcarrier.h). */
 #include "txcarrier.h"
+#include <math.h>
 #include "bk4819.h"
 
 static void op(txc_seq_t *s, uint8_t kind, uint8_t a, uint8_t b, uint8_t n, uint16_t v)
@@ -111,17 +112,32 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)
 
 int32_t txc_cw_offset(const txc_in_t *in)
 {
-    int32_t hz;
-    if (in->mode != TXC_CW || in->cw_offset_mode < 6u || in->cw_offset_mode > 8u)
+    /* cw-fix: 0 in every CW offset mode. The stock (0x080454a8) shifted the BK4819 by the sidetone in the shift
+     * modes 6-8; with CW's baseband at the translate frequency (txc_cw_envelope) the BK4819 alone places the
+     * carrier, and the owner's yes (17 Dec 2026) puts it on the dial in every mode: "CW is a carrier". */
+    (void)in;
+    return 0;
+}
+
+void txc_cw_envelope(float *i, float *q, unsigned n)
+{
+    for (unsigned k = 0; k < n; k++)
     {
-        return 0;               /* 0x080454aa-0x080454b2: ts+0x1f4 - 6 above 2, 0 */
+        i[k] = sqrtf(i[k] * i[k] + q[k] * q[k]);   /* the DDS's I and Q: sin and cos, one amplitude */
+        q[k] = 0.0f;
     }
-    hz = in->tune ? TXC_CW_TUNE_HZ : (int32_t)in->cw_sidetone_hz;   /* ts+0x142, else ts+0x120 */
-    if (in->cw_lsb)
-    {
-        hz = -hz;               /* TX (r0 1): ts+0x1f5 set, negated (0x080454d0-0x08045504) */
-    }
-    return in->iq_path == TXC_IQ_MIRROR ? -hz : hz;
+}
+
+int32_t txc_cw_rx_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz)
+{
+    (void)cw_offset_mode;   /* fix-130-1: every mode as UHSDR's SHIFT modes 6-8 */
+    return lsb ? (int32_t)pitch_hz : -(int32_t)pitch_hz;
+}
+
+int32_t txc_cw_shown_offset(uint8_t cw_offset_mode, int lsb, uint32_t pitch_hz)
+{
+    (void)cw_offset_mode; (void)lsb; (void)pitch_hz;
+    return 0;               /* fix-130-1: the dial, where the carrier goes out, in every mode */
 }
 
 int32_t txc_tone_word(uint16_t tone_dhz)
@@ -165,6 +181,13 @@ int txc_fm_hi_unknown(const txc_in_t *in)
 {
     const txc_refuse_t r = txc_refused(in);
     return txc_fm_hi(in) && (r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW);
+}
+
+/* fix-130-3: CW with no CLK2 offset (translation off) goes out untranslated, its carrier a pitch off the dial:
+ * the glue refuses that key-up (Pmr171TxCarrier_Refused). Kept out of txc_refused, whose plan tests key CW at 0. */
+int txc_cw_untranslated(const txc_in_t *in)
+{
+    return in->mode == TXC_CW && !txc_fm_hi(in) && in->si_offset_hz == 0;
 }
 
 txc_refuse_t txc_refused(const txc_in_t *in)
@@ -300,7 +323,8 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s)
 int32_t txc_si_offset(int32_t iq_mode, uint8_t mode, int zero_if, uint8_t iq_path)
 {
     static const int32_t hz[5] = { 0, 6000, -6000, 12000, -12000 };  /* FREQ_IQ_CONV_* 0-4 */
-    if (zero_if || mode == TXC_CW || iq_mode < 1 || iq_mode > 4)
+    (void)mode;   /* cw-fix: CW goes out translated, as FM (RadioManagement_IsTxAtZeroIF): CLK2 follows it */
+    if (zero_if || iq_mode < 1 || iq_mode > 4)
     {
         return 0;
     }

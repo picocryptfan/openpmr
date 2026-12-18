@@ -321,7 +321,7 @@ int main(void)
             const int64_t rf = (int64_t)bk_hz * 10 - (int64_t)out / 4 + tr[m];
             CHECK(rf == 14200000, "iq mode %d: RF %lld, not the dial", (int)m, (long long)rf);
         }
-        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
+        CHECK(txc_si_offset(4, TXC_CW, 0, TXC_IQ_PLAIN) == -12000 && txc_si_offset(3, TXC_SSB, 1, TXC_IQ_PLAIN) == 0
               && txc_si_offset(5, TXC_SSB, 0, TXC_IQ_PLAIN) == 0 && txc_si_offset(-1, TXC_AM, 0, TXC_IQ_PLAIN) == 0
               && txc_si_offset(1, TXC_AM, 0, TXC_IQ_PLAIN) == 6000 && txc_si_offset(2, TXC_FM, 0, TXC_IQ_PLAIN) == -6000,
               "no offset in CW, at zero IF or outside 1-4");
@@ -574,36 +574,164 @@ int main(void)
             in.cw_lsb ^= 1u;   /* sideband-free round 5: either side, the carrier stays at the dial */
             CHECK(txc_cw_offset(&in) == 0, "CW mode %u, other side: no offset", m);
         }
-        in.cw_offset_mode = 6; in.cw_lsb = 0;
-        CHECK(txc_cw_offset(&in) == 600, "CW-U shift: + sidetone (%d)", (int)txc_cw_offset(&in));
-        in.cw_offset_mode = 7; in.cw_lsb = 1;
-        CHECK(txc_cw_offset(&in) == -600, "CW-L shift: - sidetone (%d)", (int)txc_cw_offset(&in));
-        in.cw_offset_mode = 8; in.cw_lsb = 0; in.tune = 1;
-        CHECK(txc_cw_offset(&in) == 750, "CW-U shift, tune: + 750 (%d)", (int)txc_cw_offset(&in));
-        in.cw_lsb = 1;
-        CHECK(txc_cw_offset(&in) == -750, "CW-L shift, tune: - 750 (%d)", (int)txc_cw_offset(&in));
-        in.iq_path = TXC_IQ_MIRROR;
-        CHECK(txc_cw_offset(&in) == 750, "mirrored exciter: negated (%d)", (int)txc_cw_offset(&in));
-        in.iq_path = TXC_IQ_PLAIN; in.tune = 0; in.cw_offset_mode = 9;
-        CHECK(txc_cw_offset(&in) == 0, "CW mode 9: no offset");
+        /* cw-fix: the owner's yes (17 Dec 2026): the carrier on the dial in the shift modes 6-8 too, no BK4819 offset */
+        for (uint8_t m = 6; m <= 9; m++)
+        {
+            for (unsigned v = 0; v < 8; v++)
+            {
+                in.cw_offset_mode = m; in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                CHECK(txc_cw_offset(&in) == 0, "CW mode %u (%u): no offset (%d)", m, v, (int)txc_cw_offset(&in));
+            }
+        }
+        in.iq_path = TXC_IQ_PLAIN; in.tune = 0;
         in.cw_offset_mode = 6; in.mode = TXC_SSB;
         CHECK(txc_cw_offset(&in) == 0, "USB: no CW offset");
         /* key-ups: BK4819 at dial + IF + offset, Si5351 with no offset, the HF tail */
-        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200600u, 2), tl[] = HF_TAIL(59199400u, 2);
+        const want_t t0[] = HF_TAIL(59200000u, 2), tu[] = HF_TAIL(59200000u, 2), tl[] = HF_TAIL(59200000u, 2);
         in = base(14200000u, TXC_CW);
         in.cw_sidetone_hz = 600;
         key_if("CW 14.2 mode 0", &in, 59200000u, t0, sizeof t0 / sizeof t0[0]);
         in.cw_offset_mode = 6;
-        key_if("CW-U 14.2 shift", &in, 59200600u, tu, sizeof tu / sizeof tu[0]);
+        key_if("CW-U 14.2 shift", &in, 59200000u, tu, sizeof tu / sizeof tu[0]);
         in.cw_offset_mode = 7; in.cw_lsb = 1;
-        key_if("CW-L 14.2 shift", &in, 59199400u, tl, sizeof tl / sizeof tl[0]);
+        key_if("CW-L 14.2 shift", &in, 59200000u, tl, sizeof tl / sizeof tl[0]);
         in = base(7030000u, TXC_CW);
         in.cw_offset_mode = 8; in.cw_lsb = 1; in.tune = 1; in.cw_sidetone_hz = 600;
-        const want_t t7[] = HF_TAIL(52029250u, 2);
-        key_if("CW-L 7.03 shift, tune", &in, 52029250u, t7, sizeof t7 / sizeof t7[0]);
+        const want_t t7[] = HF_TAIL(52030000u, 2);
+        key_if("CW-L 7.03 shift, tune", &in, 52030000u, t7, sizeof t7 / sizeof t7[0]);
         txc_seq_t s;
         in.cw_lsb = 0;
-        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030750u), "CW retune: the offset kept");
+        CHECK(txc_retune(&in, &s) == TXC_MAY && s.op[s.n - 2u].v == LO(52030000u), "CW retune: on the dial");
+    }
+    /* cw-fix (docs/reports/cw-pitch.md, cw-fix.md): the carrier on the dial in every CW offset mode, 0-8 (the owner's
+     * yes, 17 Dec 2026), at pitches 400, 750 and 1500 Hz, either side, tune or not, plain or mirrored exciter, each
+     * translate mode: CW's baseband carrier at -translate (FM's place), CLK2's offset by txc_si_offset as FM's, and the
+     * exciter model of txcarrier.h (IF = CLK2/4 + q x baseband, RF = BK4819 - IF) */
+    {
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };   /* AudioDriver_GetTranslateFreq, iq modes 0-4 */
+        int off = 0, n = 0;
+        int keyed_wrong = 0;
+        for (int32_t m = 0; m <= 4; m++)
+            for (unsigned p = 0; p < 3; p++)
+                for (uint8_t om = 0; om <= 8; om++)
+                    for (unsigned v = 0; v < 8; v++, n++)
+                    {
+                        txc_in_t in = base(7030000u, TXC_CW);
+                        in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
+                        in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                        in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        /* fix-130-3: translation off (mode 0) never keys CW; modes 1-4 may */
+                        if ((txc_refused(&in) == TXC_MAY && !txc_cw_untranslated(&in)) != (m != 0)) { keyed_wrong++; continue; }
+                        if (m == 0) continue;
+                        const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1;
+                        const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
+                        if (rf != (int64_t)in.dial_hz && off++ < 3)
+                        {
+                            printf("  iq mode %d, pitch %u, offset mode %u, lsb %u tune %u %s: carrier %lld Hz from the dial\n",
+                                   (int)m, pitch[p], om, in.cw_lsb, in.tune, q < 0 ? "mirrored" : "plain",
+                                   (long long)(rf - (int64_t)in.dial_hz));
+                        }
+                    }
+        CHECK(off == 0, "CW: the carrier off the dial in %d of %d cases (offset modes 0-8)", off, n);
+        CHECK(keyed_wrong == 0, "CW: translation off keyed, or on refused, in %d of %d cases", keyed_wrong, n);
+        /* fix-130-3 (Aram's review r3): 200 Hz inside 40 m's lower edge, CW-L at a 1500 Hz pitch, the case where an
+         * untranslated carrier a pitch below the dial left the band: translation off refuses, every on mode puts it on the dial */
+        for (int32_t m = 0; m <= 4; m++)
+        {
+            txc_in_t in = base(7000200u, TXC_CW);
+            in.cw_sidetone_hz = 1500; in.cw_lsb = 1; in.iq_path = TXC_IQ_PLAIN;
+            in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+            const int64_t rf = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + in.si_offset_hz + -tr[m]);
+            CHECK(m == 0 ? txc_cw_untranslated(&in) : (!txc_cw_untranslated(&in) && txc_refused(&in) == TXC_MAY && rf == 7000200),
+                  "CW at 7.000200 MHz, iq mode %d: %s", (int)m, m == 0 ? "refused" : "the carrier on the dial, in the band");
+        }
+    }
+    /* fix-130-1 (Aram's review of #130, point 1): in every offset mode 0-8, either side, pitches 400, 750 and 1500 Hz,
+     * tune or not, plain or mirrored exciter, each translate mode, three frequencies agree: the station heard at the
+     * pitch (the receiver at the dial + txc_cw_rx_offset; UHSDR's CW-U hears the receiver + the pitch, CW-L the
+     * receiver - the pitch), the carrier (the exciter model above) and the frequency shown (dial + txc_cw_shown_offset).
+     * UHSDR's own rules (receiver shifted in modes 6-8 only, the pitch shown in modes 3-5) are checked as the bug. */
+    {
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        static const int32_t tr[5] = { 0, 6000, -6000, 12000, -12000 };
+        int bad = 0, n = 0, uhsdr_rx = 0, uhsdr_shown = 0;
+        int keyed_wrong = 0;
+        for (int32_t m = 0; m <= 4; m++)
+            for (unsigned p = 0; p < 3; p++)
+                for (uint8_t om = 0; om <= 8; om++)
+                    for (unsigned v = 0; v < 8; v++, n++)
+                    {
+                        txc_in_t in = base(7030000u, TXC_CW);
+                        in.cw_sidetone_hz = pitch[p]; in.cw_offset_mode = om;
+                        in.cw_lsb = v & 1u; in.tune = (v >> 1) & 1u;
+                        in.iq_path = (v & 4u) ? TXC_IQ_MIRROR : TXC_IQ_PLAIN;
+                        in.si_offset_hz = (int32_t)txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        /* fix-130-3: translation off (mode 0) never keys CW; modes 1-4 may */
+                        if ((txc_refused(&in) == TXC_MAY && !txc_cw_untranslated(&in)) != (m != 0)) { keyed_wrong++; continue; }
+                        if (m == 0) continue;
+                        const int64_t q = in.iq_path == TXC_IQ_MIRROR ? -1 : 1, d = in.dial_hz;
+                        const int64_t heard_side = in.cw_lsb ? -(int64_t)pitch[p] : (int64_t)pitch[p];
+                        const int64_t si = txc_si_offset(m, TXC_CW, 0, in.iq_path);
+                        const int64_t carrier = (int64_t)txc_bk_hz(&in) - ((int64_t)in.tx_if_hz + si + q * -tr[m]);
+                        const int64_t heard = d + txc_cw_rx_offset(om, in.cw_lsb, pitch[p]) + heard_side;
+                        const int64_t shown = d + txc_cw_shown_offset(om, in.cw_lsb, pitch[p]);
+                        if ((heard != carrier || shown != carrier) && bad++ < 3)
+                        {
+                            printf("  iq mode %d, pitch %u, offset mode %u, lsb %u tune %u: heard %lld, carrier %lld, shown %lld\n",
+                                   (int)m, pitch[p], om, in.cw_lsb, in.tune, (long long)heard, (long long)carrier, (long long)shown);
+                        }
+                        /* UHSDR's GetCWDialOffset and ui_driver.c's display offset, before this fix */
+                        const int64_t u_rx = om >= 6 ? -heard_side : 0, u_shown = om >= 3 && om <= 5 ? heard_side : 0;
+                        uhsdr_rx += d + u_rx + heard_side != carrier;
+                        uhsdr_shown += d + u_shown != carrier;
+                    }
+        CHECK(bad == 0, "CW: heard, carrier and shown apart in %d of %d cases (offset modes 0-8)", bad, n);
+        CHECK(keyed_wrong == 0, "CW: translation off keyed, or on refused, in %d of %d cases (agreement)", keyed_wrong, n);
+        n = n * 4 / 5;   /* the UHSDR counts below are over the translated modes 1-4 only */
+        CHECK(uhsdr_rx == n * 6 / 9 && uhsdr_shown == n * 3 / 9,
+              "CW: UHSDR's rules put the heard station off the carrier in %d (modes 0-5) and the screen in %d (modes 3-5)",
+              uhsdr_rx, uhsdr_shown);
+    }
+    /* cw-fix: the transmitted tone's level at pitches 400, 750 and 1500 Hz, CW-U and CW-L: the CW generator's I/Q
+     * (a 5 ms raised-cosine rise and fall on the sidetone DDS) through txc_cw_envelope, read at 0 Hz, the frequency
+     * FreqShift moves to the translate offset for every pitch: the same level each time, the generator's own */
+    {
+        enum { N = 4800, B = 32 };   /* 100 ms at 48 kHz, in the TX processor's 32-sample blocks */
+        static float bi[N], bq[N];
+        static const uint16_t pitch[3] = { 400, 750, 1500 };
+        const double a = 0.7, r = 240.0, M_PI = 3.14159265358979323846;
+        double want = 0;
+        for (unsigned k = 0; k < N; k++)
+        {
+            want += a * (k < r ? 0.5 - 0.5 * cos(M_PI * k / r) : k >= N - r ? 0.5 - 0.5 * cos(M_PI * (N - k) / r) : 1.0);
+        }
+        for (unsigned side = 0; side < 2; side++)
+            for (unsigned p = 0; p < 3; p++)
+            {
+                for (unsigned k = 0; k < N; k++)
+                {
+                    const double e = a * (k < r ? 0.5 - 0.5 * cos(M_PI * k / r) : k >= N - r ? 0.5 - 0.5 * cos(M_PI * (N - k) / r) : 1.0);
+                    const double ph = 2.0 * M_PI * pitch[p] * k / 48000.0;
+                    bi[k] = (float)(e * (side ? sin(ph) : cos(ph)));   /* CW-L: TxProcessor_CW swaps I and Q */
+                    bq[k] = (float)(e * (side ? cos(ph) : sin(ph)));
+                }
+                for (unsigned k = 0; k < N; k += B)
+                {
+                    txc_cw_envelope(&bi[k], &bq[k], B);
+                }
+                double si = 0, sq = 0;
+                for (unsigned k = 0; k < N; k++)
+                {
+                    si += bi[k]; sq += bq[k];
+                }
+                const double db = 10.0 * log10((si * si + sq * sq) / (want * want) + 1e-30);
+                CHECK(fabs(db) < 0.01, "CW-%c pitch %u Hz: level at the carrier %.3f dB from the generator's (within 0.01 dB)",
+                      side ? 'L' : 'U', pitch[p], db);
+            }
     }
     /* txc-cw-tone: the tone words, floor(t x 2.064888) in 0.1 Hz, for every tone of the stock's table */
     {

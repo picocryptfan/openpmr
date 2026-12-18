@@ -21,6 +21,7 @@
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_txcarrier_glue.h"
 #include "pmr171_modekey_glue.h"
 #include "pmr171_version.h"
 #endif
@@ -2849,6 +2850,13 @@ static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t 
 	}
 
 	// Handle frequency display offset in "CW RX" modes
+#ifdef PMR171_BOARD
+	// fix-130-1 (Aram's review of #130, point 1): the dial in every offset mode, where the carrier goes out
+	if(ts.dmod_mode == DEMOD_CW)
+	{
+		disp_freq += Pmr171TxCarrier_CwShownOffset();
+	}
+#else
 	if(ts.dmod_mode == DEMOD_CW)	 		// In CW mode?
 	{
 		switch(ts.cw_offset_mode)
@@ -2867,6 +2875,7 @@ static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t 
 			break;
 		}
 	}
+#endif
 
     uint16_t       pos_y_loc;
     uint16_t       pos_x_loc;

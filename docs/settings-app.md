@@ -79,7 +79,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | FT8: decoding, TX watchdog, station (call and grid, text) | PMR171_FT8, PMR171_FT8_WD, PMR171_FT8_STATION (8 words) | UHSDR's; text | store; empty |
 | | Olivia: pair, centre | "OLIVIA PAIR", "OLIVIA CENTRE" | 16 pairs; 500-2500 Hz | store |
 | | WeFax: lines a minute, IOC; text decoder | PMR171_WEFAX_LPM, _IOC (660-661); PMR171_DECODER | 60, 90, 120, 240; 576, 288; UHSDR's | 120; 576; store |
-| | CW offset (TX), menu-out-fix | CW_OFFSET_MODE (173) | TX, RX, shift | store |
+| | CW offset (TX), menu-out-fix: hidden since #130 (its choices no longer change anything; `development/hidden-settings.md`) | CW_OFFSET_MODE (173) | TX, RX, shift | store |
 | | CW beacon: on (TX; stopping it never refused), mode (TX), dot length (TX) | `Pmr171CwBeacon_Start`, not kept; PMR171_CW_BEACON_MODE (662), _DOT (663) | off, on; off, QRSS, DFCW; 1-120 s | off; store (off; 3 s) |
 | | Koch trainer: on, lesson, speed, overall speed (sidetone only) | `Pmr171Koch_Start`, not kept; PMR171_KOCH_LESSON (664), _WPM (665), _EFF (666) | off, on; 1-39; 5-60 wpm; none, 1-60 wpm | off; store (1; 20; none) |
 | | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |

@@ -40,7 +40,7 @@ static void ev(int e, unsigned a, unsigned v)
 }
 static uint8_t var_a = 1, var_b = 0;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = var_a; v->b = var_b; return 1; }
-bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)g; return d == DEMOD_CW || zero_if; }
+bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return zero_if; }   /* cw-fix: CW translated on the PMR-171 */
 void HAL_Delay(uint32_t ms) { delays++; busy_ms = busy_ms > ms ? busy_ms - ms : 0; }
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; if (si_fail) { si_fail--; return 1; } ev(EV_SI, reg, (unsigned)len); return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
@@ -82,8 +82,30 @@ static int plan_eq(const si5351_plan_t *a, const si5351_plan_t *b)
 }
 static void unkey(void) { Pmr171TxCarrier_Unkey(0); Pmr171TxCarrier_Unkey(1); }
 
+/* fix-130-2 (Aram's review of #130): TxProcessor_CW's PMR-171 block, now Pmr171TxCarrier_CwTx: off zero IF the
+ * CW envelope on 0 Hz, shifted to the translate frequency; at zero IF, with no signal or no translation, untouched */
+static int32_t tr_hz = 6000;
+static int32_t shift_hz; static unsigned nshift;
+int32_t AudioDriver_GetTranslateFreq(void) { return tr_hz; }
+void FreqShift(float *i, float *q, size_t n, int32_t s) { (void)i; (void)q; (void)n; shift_hz = s; nshift++; }
+static void t_cw_tx(void)
+{
+    float i[4] = { 0.3f, -0.3f, 0.0f, 0.6f }, q[4] = { 0.4f, 0.4f, -0.5f, 0.8f };
+    zero_if = 0; nshift = 0;
+    Pmr171TxCarrier_CwTx(i, q, 4, 1, 0, 0);
+    CHECK(nshift == 1u && shift_hz == 6000, "CW TX: shifted to the translate frequency (%u, %ld)", nshift, (long)shift_hz);
+    CHECK(i[0] > 0.499f && i[0] < 0.501f && i[1] > 0.499f && i[2] > 0.499f && i[3] > 0.999f && q[0] == 0.0f && q[3] == 0.0f,
+          "CW TX: the envelope on 0 Hz (%f %f)", (double)i[0], (double)q[0]);
+    float j[2] = { 0.3f, 0.1f }, r[2] = { 0.4f, 0.2f };
+    Pmr171TxCarrier_CwTx(j, r, 2, 0, 0, 0);                       /* no signal */
+    zero_if = 1; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); zero_if = 0;   /* zero IF */
+    tr_hz = 0; Pmr171TxCarrier_CwTx(j, r, 2, 1, 0, 0); tr_hz = 6000;    /* no translation */
+    CHECK(nshift == 1u && j[0] == 0.3f && r[1] == 0.2f, "CW TX: untouched without signal, at zero IF or 0 Hz translate (%u)", nshift);
+}
+
 int main(void)
 {
+    t_cw_tx();
     /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB
      * refused at every translation, AM and FM refused when translated, AM at zero translation keys
      * with CLK2 = 4 x IF and the BK4819 at dial + IF; the TX DSP's sideband is left as UHSDR's */
@@ -118,7 +140,17 @@ int main(void)
         CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == 0, "zero IF: no offset");
         zero_if = 0;
         ts.dmod_mode = DEMOD_CW;
-        CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == 0, "CW: no offset");
+        CHECK(txc_fill(&in, 14200000u) && in.si_offset_hz == (in.iq_path == TXC_IQ_MIRROR ? 12000 : -12000),
+              "cw-fix: CW: CLK2's offset as FM's (%ld)", (long)in.si_offset_hz);
+        {   /* fix-130-3: on the PMR-171 (A 2, model 6, plain) CW keys translated and is refused with translation off */
+            const uint8_t sa = var_a, sb = var_b;
+            var_a = 2; var_b = 6;
+            ts.iq_freq_mode = 0;
+            CHECK(Pmr171TxCarrier_Refused(14200000u) == (unsigned)TXC_NK_IQ, "fix-130-3: CW with translation off refused");
+            ts.iq_freq_mode = 4;
+            CHECK(Pmr171TxCarrier_Refused(14200000u) == 0u, "fix-130-3: CW translated may key (%u)", Pmr171TxCarrier_Refused(14200000u));
+            var_a = sa; var_b = sb;
+        }
         ts.dmod_mode = DEMOD_AM;
         ts.iq_freq_mode = 0;
     }
@@ -291,6 +323,15 @@ int main(void)
         (void)txc_fill(&in, 7030000u);
         CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 1 && in.tune == 1 && in.cw_sidetone_hz == 650,
               "CW inputs: %u %u %u %u", in.cw_offset_mode, in.cw_lsb, in.tune, (unsigned)in.cw_sidetone_hz);
+        /* fix-130-1: the receiver a pitch below the dial in CW-U and above it in CW-L, the screen on the dial, every mode */
+        for (uint8_t om = 0; om <= 8; om++)
+            for (uint8_t side = 0; side < 2; side++)
+            {
+                ts.cw_offset_mode = om; ts.cw_lsb = side; ts.tune = 0;
+                CHECK(Pmr171TxCarrier_CwRxOffset() == (side ? 650 : -650) && Pmr171TxCarrier_CwShownOffset() == 0,
+                      "CW mode %u side %u: receive %ld, shown %ld", om, side,
+                      (long)Pmr171TxCarrier_CwRxOffset(), (long)Pmr171TxCarrier_CwShownOffset());
+            }
         ts.cw_offset_mode = 0; ts.cw_lsb = 0; ts.tune = 0;
         ts.dmod_mode = DEMOD_FM;
         ts.fm_subaudible_tone_gen_select = 3;

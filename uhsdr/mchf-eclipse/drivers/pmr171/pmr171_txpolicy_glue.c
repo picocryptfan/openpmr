@@ -55,9 +55,6 @@ __attribute__((noinline, used)) void Pmr171TxPolicy_RxOnlyRefuse(void)
 
 int Pmr171EepromCal_Loaded(void);   /* pmr171_eepromcal_glue.c: 1 once the stock's calibration is in our store */
 
-/* txc-cw-tone-2: the CW offset in tune, TXC_CW_TUNE_HZ (firmware/txcarrier/txcarrier.h, 0x080454e8) */
-#define PMR171_CW_TUNE_HZ 750
-
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa)
 {
 #ifdef PMR171_RX_ONLY
@@ -76,19 +73,9 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8
     const int board = rfp_board_known(&pmr171_board), cal = Pmr171EepromCal_Loaded();
     const txp_mode_t m = Pmr171TxPolicy_Mode(dmod_mode);
     txp_result_t r = txp_check_tx_cal(board, cal, &s, dial_freq, m, known ? &sel : NULL, pa);
-    /* txc-cw-tone-2: in CW the carrier isn't at dial_freq (the dial, XIT included by the caller). The model of
-     * docs/reports/txc-cw-tone.md puts it a sidetone off in CW offset modes 0-5 and at the dial in 6-8, and 750 Hz
-     * off in tune; the side is an inference. Until that report's key-up plan, row 1, settles it (then one
-     * candidate each), every candidate must pass through the filter path the dial selects: the dial, the dial
-     * plus and minus the sidetone, and plus and minus 750 Hz (tune's offset, checked always: ts.tune is set
-     * only once the tune has keyed). Every key-up path and the recheck while keyed come through here. */
-    for (unsigned i = 0; dmod_mode == DEMOD_CW && i < 2u && r == TXP_OK; i++)
-    {
-        const int32_t o = i == 0u ? (int32_t)ts.cw_sidetone_freq : PMR171_CW_TUNE_HZ;
-        if (r == TXP_OK) r = txp_check_tx_cal(board, cal, &s, txp_tx_hz(dial_freq, o), m, &sel, NULL);    /* above */
-        if (r == TXP_OK) r = txp_check_tx_cal(board, cal, &s, txp_tx_hz(dial_freq, -o), m, &sel, NULL);   /* below */
-        if (r != TXP_OK && pa != NULL) *pa = TXP_PA_NONE;
-    }
+    /* fix-130-2: in CW the carrier goes out on the dial in every offset mode, tune included (txc_cw_offset 0,
+     * TxProcessor_CW's envelope at the translate frequency), so the dial is the one frequency checked, as in other
+     * modes; txc-cw-tone-2 also checked the dial plus and minus the sidetone and 750 Hz. */
     return r;
 #endif
 }

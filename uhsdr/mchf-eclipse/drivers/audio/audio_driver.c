@@ -1739,7 +1739,14 @@ void AudioDriver_IQPhaseAdjust(uint16_t txrx_mode, float32_t* i_buffer, float32_
     int16_t trans_idx;
 
     // right now only in TX used, may change in future
+#ifdef PMR171_BOARD
+    // fix-130-2 (Aram's review of #130): CW TX takes the gain's pair (TxProcessor_IqFinalProcessing), trans-on
+    // while CW goes out off zero IF (RadioManagement_IsTxAtZeroIF)
+    if ((txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW && RadioManagement_IsTxAtZeroIF(ts.dmod_mode, ts.digital_mode))
+        || ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF)
+#else
     if ((txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW) || ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF)
+#endif
     {
         trans_idx = IQ_TRANS_OFF;
     }

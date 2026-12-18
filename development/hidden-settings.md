@@ -93,3 +93,6 @@ UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/re
 - CW threshold (id 410): UHSDR's fixed level on its Goertzel's output (and, with 3 Goertzel on, the time constants of its averagers). Ours sets its threshold from the noise floor learned in the gaps and the signal's level, so a fixed level has nothing to act on. The link's CW threshold still stores the value; it acts on nothing.
 - CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
 The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2).
+
+## CW offset row hidden (fix-130-2, 18 Dec 2026)
+- CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.

@@ -13,6 +13,10 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz);
  * out of range (TXR_TX_IF_UNKNOWN); 0 otherwise. */
 int      Pmr171TxCarrier_IfRefused(uint32_t hz);
 int32_t  Pmr171TxCarrier_CwOffset(uint32_t hz);   /* bandpath-fix part 3: the CW carrier's offset from the dial */
+int32_t  Pmr171TxCarrier_CwRxOffset(void);      /* fix-130-1: the receiver's CW offset from the dial (txc_cw_rx_offset) */
+int32_t  Pmr171TxCarrier_CwShownOffset(void);   /* fix-130-1: the screen's CW offset from the dial, 0 (txc_cw_shown_offset) */
+void     Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n);
+void     Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode);   /* fix-130-2: TxProcessor_CW's block */   /* cw-fix: CW's envelope on 0 Hz (txc_cw_envelope) */
 int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from 28 MHz with a BK4819 direct value not known */
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
  * 1 refused or a write failed (the caller unkeys). */

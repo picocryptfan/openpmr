@@ -99,6 +99,23 @@ int32_t Pmr171TxCarrier_CwOffset(uint32_t hz)
     return txc_cw_offset(&in);
 }
 
+/* fix-130-1: CW's receive offset and the screen's, from the offset mode, the side and the pitch */
+int32_t Pmr171TxCarrier_CwRxOffset(void)
+{
+    return txc_cw_rx_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
+}
+
+int32_t Pmr171TxCarrier_CwShownOffset(void)
+{
+    return txc_cw_shown_offset(ts.cw_offset_mode, ts.cw_lsb ? 1 : 0, ts.cw_sidetone_freq);
+}
+
+/* cw-fix: CW's TX baseband to its envelope on 0 Hz (txc_cw_envelope); TxProcessor_CW then shifts it as SSB */
+void Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n)
+{
+    txc_cw_envelope(i, q, n);
+}
+
 int Pmr171TxCarrier_IfRefused(uint32_t hz)
 {
     txc_in_t in;
@@ -122,6 +139,10 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz)
     if (!txc_fill(&in, hz))
     {
         return 0x100u;
+    }
+    if (txc_cw_untranslated(&in))
+    {
+        return (unsigned)TXC_NK_IQ;   /* fix-130-3: CW with translation off: the carrier would be a pitch off the dial */
     }
     return (unsigned)txc_refused(&in);
 }
@@ -335,4 +356,19 @@ void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
     rx_tune();
     Pmr171TxCarrier_Unkey(1);
     (void)Pmr171TxSwitch_Run(ops, Pmr171TxSwitch_UnkeyOps(ops), 0);
+}
+
+/* fix-130-2 (Aram's review of #130): TxProcessor_CW's PMR-171 block, here so test_txc_glue compiles it. Off zero IF
+ * the CW envelope goes out on a carrier at the translate frequency, where FM and SSB's carrier go, whatever the
+ * pitch; CLK2 follows (txc_si_offset) and the carrier lands on the dial. The audio block keeps the tone at the pitch. */
+int32_t AudioDriver_GetTranslateFreq(void);                                      /* audio_driver.h */
+void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
+void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
+{
+    const int32_t translate_freq = AudioDriver_GetTranslateFreq();
+    if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(dmod_mode, digital_mode) == false)
+    {
+        txc_cw_envelope(i, q, n);
+        FreqShift(i, q, n, translate_freq);
+    }
 }

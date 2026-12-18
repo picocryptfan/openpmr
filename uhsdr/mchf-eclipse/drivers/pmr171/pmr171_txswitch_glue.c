@@ -58,7 +58,10 @@ static uint8_t spk_mode(void)
     switch (ts.dmod_mode)
     {
     case DEMOD_LSB:  return TXSW_MODE_LSB;
-    case DEMOD_CW:   return TXSW_MODE_CW;
+    /* fix-130-1 (Aram's review of #130, point 2): the amp off in CW TX, as in voice, until #110's open question 1 is
+     * read on the radio: with CW's baseband translated (cw-fix) the sidetone at the pitch goes to USB only, and the
+     * speaker could play the I channel, a tone at the translate frequency. The stock keeps it on in CW. */
+    case DEMOD_CW:   return TXSW_MODE_USB;
     case DEMOD_AM:   return TXSW_MODE_AM;
     case DEMOD_SAM:  return TXSW_MODE_SAM;
     case DEMOD_FM:   return TXSW_MODE_FM;

@@ -758,8 +758,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_DBM_CAL:   ts.dbm_constant = v; break;
     case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; break;
-    case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM and FM */
-        if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM)) v = FREQ_IQ_CONV_P6KHZ;
+    case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM, FM and CW (fix-130-3: CW's carrier needs the shift) */
+        if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM || ts.dmod_mode == DEMOD_CW)) v = FREQ_IQ_CONV_P6KHZ;
         ts.iq_freq_mode = v;
         UiDriver_FrequencyUpdateLOandDisplay(true);
         break;
