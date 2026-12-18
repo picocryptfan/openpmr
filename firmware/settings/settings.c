@@ -304,8 +304,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 7, 4, ST_NUM, 0, A, 1, -99, 99, 1, "FreeDV SNR squelch", " dB", "", NULL, NULL,
       "With the squelch on, FreeDV is heard only above this signal to noise ratio." },
     /* decoders-mode: 523 and 540 on no page, set by the mode picked (MODE key); settings-move-7: FT8 and the other link decoders, Olivia, the text decoder and WeFax, each the value alone as UHSDR's menu set it */
-    { 523, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 8, 1, "Digital decoding", "", "", o_ft8, NULL,
-      "FT8, FT4, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
+    { 523, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 9, 1, "Digital decoding", "", "", o_ft8, NULL,
+      "FT8, FT4, FT2, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
     { 524, 4, ST_NUM, ST_F_TX, A, 1, 1, 30, 1, "FT8 TX watchdog", " min", "", NULL, NULL,
       "FT8 and FT4 sending from the link stops this long after your last command." },
     { 667, 4, ST_LIST, ST_F_TX, A, 1, 0, 15, 1, "Olivia pair", "", "", o_olivia, NULL,
