@@ -4,7 +4,8 @@
 
 ### Transmit and protection
 
-- The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 21 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. It acts on real watts only once Power meter scale is set; until then it can act above the limit you set. Once the scale is set, power step 25 can go over 21 W on some HF bands, so the default can trip there. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
+- The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 21 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. Power step 25 can go over 21 W on some HF bands, so the default can trip there. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
+- The HF power reading is corrected by a curve fitted to an outside meter on 16 Dec 2026, so it reads close to real watts without setting anything. The watt protection takes the larger of the corrected reading and the old one, so it never acts later than before. SWR, the SWR sweep and the tuner still use the radio's own readings. The Power meter scale starts again at 100 %: a value set on test.11 is not kept, since it would now multiply the corrected reading. Leave it at 100 unless an outside meter shows your radio reads differently. The curve was measured on 160, 80, 40, 20 and 17 m only. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
 
 ## 1.0-beta1-test.11 - 2026-12-15
 
