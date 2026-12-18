@@ -27,14 +27,22 @@
     val.append(el('span', {}, ''));
     val.firstChild.dataset.k = 'text';
     const btn = (act, label, aria) => { const b = el('button', { type: 'button', title: aria }, label); b.dataset.act = act; b.setAttribute('aria-label', aria + ': ' + i.label); return b; };
-    if (i.kind >= 1 && i.kind <= 3) ctl.append(btn('down', '−', 'Step down'), ' ', btn('up', '+', 'Step up'));
-    if (i.kind === 2) {
-      const inp = el('input', { type: 'number', min: i.value ? i.value.min : 0, max: i.value ? i.value.max : 0, className: 'num' });
-      inp.dataset.act = 'value'; inp.setAttribute('aria-label', 'Value for ' + i.label);
-      ctl.append(' ', inp, ' ', btn('set', 'Set', 'Set'));
+    const c = settings.controlOf(i);   // A-9: which control, in settings.js
+    if (c.kind === 'select') {
+      const sel = el('select', { className: 'choice' });
+      sel.dataset.act = 'choice'; sel.setAttribute('aria-label', 'Choice for ' + i.label);
+      for (const o of c.options) sel.append(el('option', { value: String(o.value) }, o.text));
+      ctl.append(sel);
     }
-    if (i.kind === 5) ctl.append(btn('up', 'Run', 'Run'));
-    if (i.kind === 6) {   // a text row: the radio refuses what the row can't hold (ERROR 3)
+    if (c.kind === 'steps' || c.kind === 'number') ctl.append(btn('down', '−', 'Step down'), ' ', btn('up', '+', 'Step up'));
+    if (c.kind === 'number') {
+      const inp = el('input', { type: 'number', min: c.min, max: c.max, step: c.step, className: 'num' });   // as shown
+      inp.dataset.act = 'value'; inp.setAttribute('aria-label', 'Value for ' + i.label);
+      ctl.append(' ', inp);
+    }
+    if ((c.kind === 'select' || c.kind === 'number') && c.needsSet) ctl.append(' ', btn('set', 'Set', 'Set'));
+    if (c.kind === 'run') ctl.append(btn('up', 'Run', 'Run'));
+    if (c.kind === 'text') {   // a text row: the radio refuses what the row can't hold (ERROR 3)
       const inp = el('input', { type: 'text', maxLength: 32, className: 'txt' });
       inp.dataset.act = 'text'; inp.setAttribute('aria-label', 'Text for ' + i.label);
       ctl.append(inp, ' ', btn('settext', 'Set', 'Set'));
@@ -42,12 +50,24 @@
     tr.append(name, val, ctl);
     return tr;
   }
-  function showValue(i) {   // every row of it: a radio page's and the menu's
+  function showValue(i, force) {   // every row of it: a radio page's and the menu's; force: even the field with focus
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
-      const inp = tr.querySelector('[data-act=value], [data-act=text]');
-      if (inp && i.value && document.activeElement !== inp) inp.value = i.kind === 6 ? i.value.text : i.value.value;
+      const inp = tr.querySelector('[data-act=value], [data-act=text], [data-act=choice]');
+      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.kind === 2 ? settings.shownValue(i, i.value.value) : i.value.value);
     }
+  }
+  const field = tr => tr.querySelector('[data-act=value], [data-act=choice]');
+  // A select or typed value: sent on change, a TX row's by its Set button; a refusal puts the radio's value back.
+  async function commit(i, raw, how) {
+    if (!control()) { showValue(i, true); say('Ask for control first: changing a setting needs it.'); return; }
+    const r = await settings.change(session, i.item, raw, how, t => window.confirm(settings.path(i) + ': ' + raw + ' is not one of its steps. Send the nearest, ' + t + '?'));
+    if (r.wait) { say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
+    showValue(i, true);   // the radio's answer, also a clamped value
+    const now = i.value ? i.value.text : 'what it had';
+    if (r.ok) say(settings.path(i) + ': ' + now + (i.restart ? '. This one takes effect after a restart.' : '.'));
+    else if (!r.sent) say(settings.path(i) + ': ' + (r.error === 'not a whole number' ? 'type a whole number' : r.error) + '; it holds ' + now + '.');
+    else say(settings.path(i) + ': the radio refused it (' + r.error + '); it holds ' + now + '.');
   }
   function draw() {
     const tree = $('set-tree');
@@ -102,14 +122,18 @@
     const b = ev.target.closest('button[data-act]');
     if (!b || !settings) return;
     const id = Number(b.closest('tr').dataset.item), i = settings.byId.get(id);
+    if (b.dataset.act === 'set') { await commit(i, field(b.closest('tr')).value, 'set'); return; }
     if (!control()) { say('Ask for control first: changing a setting needs it.'); return; }
     try {
-      const v = b.dataset.act === 'set' ? Number(b.closest('tr').querySelector('[data-act=value]').value) : null;
       if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
-      else if (b.dataset.act === 'set') await settings.set(session, id, v);
       else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
         if (!(await settings.run(session, id, t => window.confirm(i.label + ': ' + t + '. Go ahead?')))) { showValue(i); say(i.label + ': not run.'); return; }
-      } else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
+      } else {   // a TX row's step waits for Set, or asks first when it has no field (#77 round 4)
+        const f = field(b.closest('tr'));
+        const r = await settings.stepButton(session, id, b.dataset.act === 'up' ? 1 : -1, f ? f.value : '', t => window.confirm(settings.path(i) + ' is ' + t + ', a TX setting. Change it?'));
+        if (r.wait) { f.value = String(r.shown); say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
+        if (r.declined) { say(settings.path(i) + ': not changed; it holds ' + i.value.text + '.'); return; }
+      }
       showValue(i);
       say(settings.path(i) + ': ' + i.value.text + (i.restart ? '. This one takes effect after a restart.' : '.'));
     } catch (e) {   // show what the radio holds now, read again
@@ -117,6 +141,11 @@
       showValue(i); say(settings.path(i) + ': the radio refused it (' + S.errorText(e) + '); it holds ' + (i.value ? i.value.text : 'what it had') + '.');
     }
   });
+  $('set-tree').addEventListener('change', ev => {
+    const f = ev.target.closest('[data-act=value], [data-act=choice]');
+    if (f && settings) commit(settings.byId.get(Number(f.closest('tr').dataset.item)), f.value, 'change');
+  });
+  $('set-tree').addEventListener('wheel', ev => S.wheelGuard(ev, document.activeElement), { passive: false });
   function save(name, text) {
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
