@@ -1369,7 +1369,7 @@ static void streams_poll(uint32_t now)
         P->sub[OPS_METERS].last_ms = now;
         m.u.meters.signal_dbm_x10 = (int16_t)(sm.dbm * 10.0f);
         if (ts.txrx_mode == TRX_MODE_TX) {
-            m.u.meters.fwd_dw = (uint16_t)(swrm.fwd_pwr * 10.0f);
+            m.u.meters.fwd_dw = oproto_x10(swrm.fwd_pwr);   /* clamped, as TX_STATE's: a scale of 5000 % passes 6553.5 W from about 131 W (review of #107, L4) */
             m.u.meters.swr_x100 = (uint16_t)(swrm.vswr * 100.0f);
         }
         m.u.meters.battery_mv = (uint16_t)(pwmt.voltage * 10u);   /* pwmt.voltage is in 10 mV */

@@ -114,6 +114,17 @@ static double stock_w(unsigned count)
                     : -0.0338205168744131 + 5.02584652062682 * u - 106.610490958242 * u * u + 853.156505329744 * u * u * u;
 }
 
+/* meter-curve: the PMR-171 row with no HF curve, so the tests of today's figure (the meter scale on the
+ * stock's watts, the 14.12 factor, the floors) keep reading it; test_curve covers the curve */
+static meters_board_t nocurve;
+static void today_init(meters_t *m)
+{
+    nocurve = *meters_board(METERS_PMR171, 0);
+    nocurve.curve_k[0] = 0.0f;
+    meters_init(m, METERS_PMR171, 0);
+    m->b = &nocurve;
+}
+
 static void test_meter_scale(void)
 {
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
@@ -152,12 +163,13 @@ static void test_meter_scale(void)
     /* meter-users (power-watts.md 2, review of #30): the watt limit takes the larger of the stock's 14.12 x its
      * own watts and the shown (scaled) watts; the meter shows the scaled watts */
     meters_t m;
-    meters_init(&m, METERS_PMR171, 0);
+    today_init(&m);
     CHECK(m.meter_scale == METERS_SCALE_DEFAULT, "init scale %u", m.meter_scale);
     m.meter_scale = 2300;
     bool done = false;
     for (unsigned i = 0; i < 10 && !done; i++)
         done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
+    /* meter-curve: the shown watts are the PMR-171's HF curve x 2300 % (test_curve); here today's figure, 23 W */
     CHECK(done && m.trip_fwd_w > 22.9f && m.trip_fwd_w < 23.4f, "watt limit reads %.2f W at scale 2300, want the shown 23 W", m.trip_fwd_w);
     CHECK(m.pwr.fwd_w > 22.9f, "meter reads %.2f W, want 23", m.pwr.fwd_w);
     /* watt-protect: K in the model row (14.12, not measured yet); a low meter scale can't lift the limit's reading
@@ -175,7 +187,7 @@ static void test_meter_scale(void)
     static const uint16_t sc[4] = { 50, 100, 2300, 5000 }, tr[2] = { 100, 150 };
     for (unsigned k = 0; k < 8u; k++)
     {
-        meters_init(&m, METERS_PMR171, 0);
+        today_init(&m);
         m.meter_scale = sc[k % 4u];
         done = false;
         for (unsigned i = 0; i < 10 && !done; i++)
@@ -214,7 +226,7 @@ static void test_meter_floors(void)
     CHECK(p.fwd_count == 20.0f && p.rev_count == 20.0f, "the counts the floors hide: %.1f %.1f", p.fwd_count, p.rev_count);
     /* the trips at x23: the SWR trip sees no mismatch on noise; the watt limit the shown watts, over 14.12 x */
     meters_t m;
-    meters_init(&m, METERS_PMR171, 0);
+    today_init(&m);
     m.meter_scale = 2300;
     bool done = false;
     for (unsigned i = 0; i < 10 && !done; i++)
@@ -235,7 +247,7 @@ static void test_meter_floors(void)
     CHECK(fabsf(m.trip_swr - q.swr) <= 0.001f * q.swr, "SWR trip at x23 %.3f, x1's %.3f", m.trip_swr, q.swr);
     const uint16_t lim[] = { 50, 100, 230, 1411, 1412, 1413, 2300, 5000 };
     for (unsigned k = 0; k < 8; k++) {   /* never looser than 14.12 x; above x14.12 the shown watts */
-        meters_init(&m, METERS_PMR171, 0);
+        today_init(&m);
         m.meter_scale = lim[k];
         done = false;
         for (unsigned i = 0; i < 10 && !done; i++)
@@ -264,7 +276,7 @@ static void test_followup(void)
         CHECK(p.swr == 1.0f, "scale %u: no carrier: SWR %.2f, want 1.0", scales[k], p.swr);
     }
     meters_t m;
-    meters_init(&m, METERS_PMR171, 0);
+    today_init(&m);
     bool done = false;
     for (unsigned i = 0; i < 10 && !done; i++)
         done = meters_feed_pwr_trip(&m, 0, 400, 100, 100, 100, 100);
@@ -276,7 +288,7 @@ static void test_followup(void)
     /* item 3: the HF factor on HF; V/UHF's is not known, so the limit reads NaN (counted as over) */
     CHECK(b->limit_x100[0] == METERS_LIMIT_X100 && b->limit_x100[1] == 0, "factors %u %u", b->limit_x100[0], b->limit_x100[1]);
     for (unsigned vu = 0; vu < 2; vu++) {
-        meters_init(&m, METERS_PMR171, 0);
+        today_init(&m);
         m.vu = vu;
         done = false;
         for (unsigned i = 0; i < 10 && !done; i++)
@@ -367,10 +379,11 @@ static void test_txlast(void)
     meters_txlast_key(&r, true, 1000, 7165000, 31);
     meters_txlast_reading(&r, &p, &d);
     d.step = 24; d.dac1 = 999;
-    p = (meters_power_t){ .fwd_w = 23.0f, .rev_w = 0.2f, .swr = 1.2f, .fwd_count = 1234.4f, .rev_count = 56.6f };
+    p = (meters_power_t){ .fwd_w = 23.0f, .rev_w = 0.2f, .swr = 1.2f, .fwd_count = 1234.4f, .rev_count = 56.6f,
+                          .fwd_x1_w = 1.6004f };
     meters_txlast_reading(&r, &p, &d);
     d.step = 3;
-    p = (meters_power_t){ .fwd_w = 20.0f, .rev_w = 0.1f, .swr = NAN, .fwd_count = 1100.0f, .rev_count = 900.0f };
+    p = (meters_power_t){ .fwd_w = 20.0f, .rev_w = 0.1f, .swr = NAN, .fwd_count = 1100.0f, .rev_count = 900.0f, .fwd_x1_w = 1.4f };
     meters_txlast_reading(&r, &p, &d);
     meters_txlast_trip(&r, 16, true, false, false);
     meters_txlast_key(&r, true, 2000, 7165000, METERS_TXL_TEMP_NONE);
@@ -380,7 +393,7 @@ static void test_txlast(void)
     CHECK(r.temp_kp == (31u | 45u << 16) && r.temp_un == 44u, "PA temperatures 0x%08x 0x%08x", r.temp_kp, r.temp_un);
     CHECK(r.keyups == 1 && r.tx_hz == 7165000 && r.keyed_ms == 3000, "key-up %u %u %u", r.keyups, r.tx_hz, r.keyed_ms);
     CHECK(r.fwd_mw == 23000 && r.rev_mw == 500 && r.swr_x100 == 190, "peaks %u %u %u", r.fwd_mw, r.rev_mw, r.swr_x100);
-    CHECK(r.step == 24 && r.dac == (999u | 2000u << 16) && r.factor_x1000 == 1500 && r.scales == (100u | 2300u << 16),
+    CHECK(r.step == 24 && r.dac == (999u | 2000u << 16) && r.factor_x1000 == (1500u | 1600u << 16) && r.scales == (100u | 2300u << 16),
           "drive at the peak: step %u dac 0x%08x", r.step, r.dac);
     CHECK(r.counts == (1234u | 57u << 16), "counts at the forward peak 0x%08x, want 1234 and 57", r.counts);
     CHECK(r.flags == (METERS_TXL_WATT | METERS_TXL_SWR_BAD | 16u << 8), "flags 0x%x", r.flags);
@@ -393,6 +406,120 @@ static void test_txlast(void)
     CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
 }
 
+/* meter-curve: the shown forward is the board's curve on F x the meter scale; the watt limit takes the larger
+ * of today's figure and the curve's, so a curve that reads low never makes it act later, one that reads high
+ * makes it act sooner; V/UHF (no curve) and no carrier stay today's; the FM loop keeps F */
+static bool feed_c(meters_t *m, const meters_board_t *b, uint16_t scale, bool vu, unsigned c)
+{
+    meters_init(m, METERS_PMR171, 0);
+    if (b)
+        m->b = b;
+    m->meter_scale = scale;
+    m->vu = vu;
+    bool d = false;
+    for (unsigned i = 0; i < 10 && !d; i++)
+        d = meters_feed_pwr_trip(m, (uint16_t)c, 0, 100, 100, 100, 100);
+    return d;
+}
+
+static void test_curve(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    CHECK(b->curve_k[0] == 17.6f && b->curve_e[0] == 1.14f && b->curve_k[1] == 0.0f && b->curve_e[1] == 0.0f,
+          "PMR-171 curve HF %.2f/%.2f, V/UHF %.2f/%.2f", b->curve_k[0], b->curve_e[0], b->curve_k[1], b->curve_e[1]);
+    meters_board_t none = *b, lo = *b, hi = *b;
+    none.curve_k[0] = 0.0f;
+    lo.curve_k[0] = 0.5f; lo.curve_e[0] = 1.0f;    /* reads half of F: lower than today at every scale */
+    hi.curve_k[0] = 100.0f; hi.curve_e[0] = 1.3f;
+    static const unsigned cs[] = { 300, 800, 1500, 2600, 4000 };
+    static const uint16_t sc[] = { 50, 83, 100, 2300, 5000, 5001 };
+    unsigned bad_shown = 0, bad_trip = 0, bad_lo = 0, bad_hi = 0, bad_vu = 0, bad_loop = 0;
+    for (unsigned i = 0; i < 5; i++)
+        for (unsigned j = 0; j < 6; j++) {
+            meters_t m, z, l, h, v;
+            const double f = stock_w(cs[i]), s = (sc[j] > 5000 ? 100 : sc[j]) / 100.0;
+            const double want = 17.6 * pow(f, 1.14) * s, today = fmax(14.12 * f, f * s);
+            bool ok = feed_c(&m, NULL, sc[j], false, cs[i]) && feed_c(&z, &none, sc[j], false, cs[i]) &&
+                      feed_c(&l, &lo, sc[j], false, cs[i]) && feed_c(&h, &hi, sc[j], false, cs[i]) &&
+                      feed_c(&v, NULL, sc[j], true, cs[i]);
+            bad_shown += !ok || !near(m.pwr.fwd_w, want, 0.004) || !near(m.pwr.fwd_dbm, 10.0 * log10(want * 1000.0), 0.002);
+            bad_trip += !near(m.trip_fwd_w, fmax(want, today), 0.004) || !near(z.trip_fwd_w, today, 0.004);
+            bad_lo += !(l.trip_fwd_w >= z.trip_fwd_w) || !near(l.trip_fwd_w, today, 0.004);
+            bad_hi += !(h.trip_fwd_w >= z.trip_fwd_w) || !near(h.trip_fwd_w, h.pwr.fwd_w, 0.0001);
+            bad_vu += !near(v.pwr.fwd_w, f * s, 0.004) || v.trip_fwd_w == v.trip_fwd_w;   /* V/UHF limit not known: NaN */
+            bad_loop += !near(m.loop_fwd_w, f, 0.004);
+        }
+    CHECK(bad_shown == 0, "shown forward not the curve x scale in %u of 30", bad_shown);
+    CHECK(bad_trip == 0, "watt limit not the larger of today's and the curve's in %u of 30", bad_trip);
+    CHECK(bad_lo == 0, "a curve reading low moved the watt limit off today's in %u of 30", bad_lo);
+    CHECK(bad_hi == 0, "a curve reading high not taken by the watt limit in %u of 30", bad_hi);
+    CHECK(bad_vu == 0, "V/UHF (no curve) not today's in %u of 30", bad_vu);
+    CHECK(bad_loop == 0, "FM loop forward not F in %u of 30", bad_loop);
+    meters_t m;
+    CHECK(feed_c(&m, NULL, 2300, false, 0) && m.pwr.fwd_w == 0.01f, "no carrier reads %.3f W, want 0.01", m.pwr.fwd_w);
+    CHECK(meters_curve_w(b, false, 0.04f) == 0.04f && meters_curve_w(b, true, 1.0f) == 1.0f &&
+          near(meters_curve_w(b, false, 1.0f), 17.6, 0.0001), "meters_curve_w");
+}
+
+/* fix-107-1 (review of #107, 1): the pair the SWR sweep and the tuner take (meters_ratio_pair) reads a mismatch's
+ * true SWR at a raw forward of 1 W with the curve on; the curved forward beside the stock's reflected read a true
+ * 3 as about 1.3 and 10 as about 1.5 */
+static double ratio_swr(double f, double r)
+{
+    if (!(r > 0.0) || !(f > r))
+        return NAN;
+    const double q = sqrt(r / f);
+    return (1.0 + q) / (1.0 - q);
+}
+
+static void test_pair(void)
+{
+    static const double want[] = { 3.0, 10.0 };
+    unsigned fc = 1;
+    for (unsigned c = 1; c < 4096; c++)     /* the forward count nearest 1 W on the stock's curve */
+        if (fabs(stock_w(c) - 1.0) < fabs(stock_w(fc) - 1.0))
+            fc = c;
+    const double f = stock_w(fc);
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned rc = 0;
+        double best = NAN;
+        for (unsigned c = 1; c < fc; c++) {  /* the reflected count whose true SWR (after the stock's 10 % share) is nearest */
+            const double s = ratio_swr(f, stock_w(c) - 0.1 * f);
+            if (s == s && (rc == 0 || fabs(s - want[i]) < fabs(best - want[i]))) {
+                rc = c;
+                best = s;
+            }
+        }
+        /* fix-107-2 (review of #107, untested 1): also at a meter scale of 2300, where the pair must not move */
+        static const uint16_t sc[] = { 100, 2300 };
+        float f100 = 0.0f, r100 = 0.0f;
+        for (unsigned j = 0; j < 2; j++) {
+            meters_t m;
+            meters_init(&m, METERS_PMR171, 0);
+            m.meter_scale = sc[j];
+            bool d = false;
+            for (unsigned k = 0; k < 10 && !d; k++)
+                d = meters_feed_pwr_trip(&m, (uint16_t)fc, (uint16_t)rc, 100, 100, 100, 100);
+            float pf = 0.0f, pr = 0.0f;
+            meters_ratio_pair(&m, &pf, &pr);
+            const double s = ratio_swr(pf, pr), curved = ratio_swr(m.pwr.fwd_w, m.pwr.rev_w);
+            CHECK(d && near(f, 1.0, 0.01) && near(best, want[i], 0.02), "case %u: forward %.3f W, true SWR %.2f", i, f, best);
+            CHECK(near(s, want[i], 0.03) && near(s, m.pwr.swr, 0.01) && near(s, m.trip_swr, 0.01),
+                  "scale %u: true SWR %.2f reads %.2f from the pair (meter %.2f, trip %.2f)", (unsigned)sc[j], best, s,
+                  m.pwr.swr, m.trip_swr);
+            CHECK(curved < 0.6 * want[i], "scale %u: the curved forward beside reflected reads %.2f: the case can't tell the pairs apart",
+                  (unsigned)sc[j], curved);
+            if (j == 0) {
+                f100 = pf;
+                r100 = pr;
+                CHECK(near(pf, f, 0.02), "the pair's forward %.3f W, the stock's %.3f W", pf, f);
+            } else
+                CHECK(pf == f100 && pr == r100, "scale %u: the pair %.4f and %.4f W moved from %.4f and %.4f W at 100",
+                      (unsigned)sc[j], pf, pr, f100, r100);
+        }
+    }
+}
+
 int main(void)
 {
     test_temp_row();
@@ -402,6 +529,8 @@ int main(void)
     test_followup();
     test_fix67();
     test_txlast();
+    test_curve();
+    test_pair();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {

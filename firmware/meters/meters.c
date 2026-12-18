@@ -10,7 +10,8 @@ static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
       2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 }, 0 },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+      { METERS_LIMIT_X100, 0 }, 0,   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+      { METERS_CURVE_K, 0.0f }, { METERS_CURVE_E, 0.0f } },   /* meter-curve: HF only; V/UHF not measured */
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
@@ -139,6 +140,7 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     else if (!(p->swr >= 1.0f))
         p->swr = NAN;     /* invalid: passed on, the trip counts it as over (the stock reads 1.0) */
     p->fwd_x1_w = p->fwd_w;
+    p->rev_x1_w = p->rev_w;
     /* the scale last: the shown watts and the links take it (the watt limit takes fwd_x1_w); the SWR,
      * a ratio, and the no-carrier figures stay the stock's */
     if (meter_scale != METERS_SCALE_DEFAULT) {
@@ -221,6 +223,28 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     return meters_feed_pwr_trip(m, fwd_count, rev_count, sensor_null, coupling, fwd_scale, fwd_scale);
 }
 
+float meters_curve_w(const meters_board_t *b, bool vu, float x1_w)
+{
+    const float k = b->curve_k[vu ? 1 : 0], e = b->curve_e[vu ? 1 : 0];
+    if (!(k > 0.0f && e > 0.0f && x1_w >= 0.05f))
+        return x1_w;
+    return k * powf(x1_w, e);
+}
+
+/* meter-curve: the shown forward from the curve, x the meter scale (x1 out of range, as meters_power_scaled);
+ * no curve for the band, or no carrier: the shown watts stay today's */
+static void curve_shown(const meters_t *m, meters_power_t *p)
+{
+    const float k = m->b->curve_k[m->vu ? 1 : 0], e = m->b->curve_e[m->vu ? 1 : 0];
+    if (!(k > 0.0f && e > 0.0f && p->fwd_x1_w >= 0.05f))
+        return;
+    uint16_t s = m->meter_scale;
+    if (s < METERS_SCALE_MIN || s > METERS_SCALE_MAX)
+        s = METERS_SCALE_DEFAULT;
+    p->fwd_w = meters_curve_w(m->b, m->vu, p->fwd_x1_w) * (s / 100.0f);
+    p->fwd_dbm = 10.0f * log10f(p->fwd_w * 1000.0f);
+}
+
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale)
 {
@@ -246,15 +270,25 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
      * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
     const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
+    const float today = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
+    curve_shown(m, &m->pwr);         /* meter-curve: the shown watts first; today's figure kept for the limit */
+    curve_shown(m, &m->pwr_other);
     const float shown = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
     const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
     const float k = f ? x1 * (f / 100.0f) : NAN;
-    m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
+    const float t = today > k ? today : k;
+    m->trip_fwd_w = (k != k || shown != shown || today != today) ? NAN : (shown > t ? shown : t);
     m->have_pwr = true;
     m->fwd_sum = 0;
     m->rev_sum = 0;
     m->pwr_n = 0;
     return true;
+}
+
+void meters_ratio_pair(const meters_t *m, float *fwd_w, float *rev_w)
+{
+    *fwd_w = m->pwr.fwd_x1_w;
+    *rev_w = m->pwr.rev_x1_w;
 }
 
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)
@@ -340,7 +374,7 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
             r->fwd_mw = f;
         r->step = d->step;
         r->dac = (uint32_t)d->dac1 | (uint32_t)d->dac2 << 16;
-        r->factor_x1000 = d->factor_x1000;
+        r->factor_x1000 = (uint32_t)d->factor_x1000 | txl_c16(p->fwd_x1_w * 1000.0f) << 16;   /* fix-107-2: tx rows 5-8 */
         r->scales = (uint32_t)d->fwd_trim | (uint32_t)d->meter_scale << 16;
         r->counts = txl_c16(p->fwd_count) | txl_c16(p->rev_count) << 16;
     }

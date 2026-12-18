@@ -3176,7 +3176,7 @@ for i, x in enumerate(a[:-1]):
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
            flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25,
-           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10)):
+           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10), raw_mw=400):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
@@ -3199,7 +3199,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
         b["0x%08x" % TXF[XITF][0]] = xit
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
-    w = [0x54584C32, 0, hz, ms, 5000, 100, 110, step, 1000, 1000, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    w = [0x54584C32, 0, hz, ms, 5000, 100, 110, step, 1000, 1000 | raw_mw << 16, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3343,6 +3343,41 @@ def test_tx_row_watt_limit_and_timer_checks(rig):
     assert p.returncode == 3 and "result: 1 check failed: exit 3" in p.stdout, p.stdout
 
 
+def test_tx_row_ratios_need_the_raw_forward(rig):
+    # fix-107-2 (review of #107, M2): an image whose record has no raw forward gives no factor, never one from the peak
+    for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
+        p = tx_run(rig, str(n), tx_rig(rig, step=step, raw_mw=0))
+        assert p.returncode == 0, p.stdout
+        path, text = tx_file(p)
+        assert "raw forward W: not in this image's record" in text, text
+        q = tx_run(rig, str(n), "--owner-watts", "5.6", "--row-file", path)
+        assert "ratio owner / raw forward: none, the row's record has no raw forward" in q.stdout, q.stdout
+    assert "ratios: rows 5, 6, 7, 8 have no owner's reading over a raw forward yet" in q.stdout, q.stdout
+    assert "limit_x100: not worked out" in q.stdout and "limit_x100 (" not in q.stdout, q.stdout
+    p = tx_run(rig, "5", tx_rig(rig, step=5, raw_mw=357))
+    assert "raw forward W: 0.357" in tx_file(p)[1], p.stdout
+
+
+def test_tx_row_107_record_gives_forward_and_factor(rig):
+    # sitting-1: #107's layout of word 9, the factor x1000 in the low 16 and the raw forward (F, mW) in the high 16,
+    # read through the merged runner: the row's raw forward and diag's factor each from their own half
+    elf = tx_rig(rig, step=5, raw_mw=1770)
+    rig.mem["words"]["0x%08x" % (TXL + 36)] = 14120 | 1770 << 16
+    rig.memf.write_text(json.dumps(rig.mem))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0, p.stdout
+    path, text = tx_file(p)
+    assert "raw forward W: 1.770" in text and "peak forward W: 5.00" in text, text
+    assert "factor 14.120;" in text and "factor 115" not in text, text
+    assert "SWR valid: yes" in text, text
+    q = tx_run(rig, "5", "--owner-watts", "24.78", "--row-file", path)
+    assert "ratio owner / raw forward: 14.000" in q.stdout, q.stdout
+    # a raw forward under the firmware's floor makes our SWR no reading, whatever the curve's peak says
+    elf = tx_rig(rig, step=5, raw_mw=50)
+    _, text = tx_file(tx_run(rig, "5", elf))
+    assert "raw forward W: 0.050" in text and "SWR valid: no" in text, text
+
+
 def test_tx_row_exp0_bit3_keyed(rig):
     elf = tx_rig(rig, step=25, mode=2, hz=7030000)
     rig.mem["words"]["0x%08x" % (EXPS + 4)] = 0x00080008
@@ -3357,10 +3392,11 @@ def test_tx_row_owner_watts_and_ratios(rig):
         p = tx_run(rig, str(n), elf)
         assert p.returncode == 0, p.stdout
         path, _ = tx_file(p)
-        q = tx_run(rig, str(n), "--owner-watts", "115", "--row-file", path)
-        assert q.returncode == 0 and "ratio owner / peak forward: 23.000" in q.stdout, q.stdout
-    assert "ratios rows 5-8: 23.000, 23.000, 23.000, 23.000, mean 23.000, all within 10 %" in q.stdout, q.stdout
-    assert "scale (the plan's mean x 100, to the nearest 10): 2300" in q.stdout, q.stdout
+        q = tx_run(rig, str(n), "--owner-watts", "5.6", "--row-file", path)
+        assert q.returncode == 0 and "ratio owner / peak forward: 1.120" in q.stdout, q.stdout
+        assert "ratio owner / raw forward: 14.000" in q.stdout, q.stdout   # fix-107-2: the stock's factor, not the curve's error
+    assert "ratios rows 5-8 (owner / raw forward): 14.000, 14.000, 14.000, 14.000, mean 14.000, all within 10 %" in q.stdout, q.stdout
+    assert "limit_x100 (the mean x 100, to the nearest 10): 1400" in q.stdout, q.stdout
     elf = tx_rig(rig, step=25)
     path, _ = tx_file(tx_run(rig, "9", elf))
     q = tx_run(rig, "9", "--owner-watts", "5.4", "--row-file", path)

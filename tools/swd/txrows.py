@@ -55,7 +55,8 @@ CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
 # The floor is the firmware's, on its unscaled watts (meters.c: the floors first, the meter scale last), and
 # the row file's peak forward has the meter scale (setting 876) in it: the check divides it by the row's
 # "meter scale %" line, and refuses a row without one (Aram's review of PR #70, 16 Dec 2026: at 1500 % a
-# step-1 row of 0.85 W forward confirmed an SWR the firmware never measured).
+# step-1 row of 0.85 W forward confirmed an SWR the firmware never measured). With #107's curve, where the
+# record carries the raw forward (F, before the curve and the scale), the floor holds on it too (sitting-1).
 FWD_FLOOR_MW = 80
 # Where step 1 reads under the floor, a key-up at the lowest step that reads confirms instead: row 23, at
 # the lowest 40 m step whose own forward reached the floor in docs/reports/power-steps-16dec.md (step 10
@@ -366,12 +367,16 @@ def owner_notes(args):
                            % (ours, ROWS[args.n]["within"] * 100, "yes" if d <= ROWS[args.n]["within"] else "no", d * 100))
         else:
             out.append("no peak forward in the file: the row did not reach its unkey")
+        rf = [float(v) for v in re.findall(r"^raw forward W: ([0-9.]+)$", text, flags=re.M)]
+        out.append("ratio owner / raw forward: %.3f" % (args.owner_watts / rf[-1]) if rf and rf[-1]
+                   else "ratio owner / raw forward: none, the row's record has no raw forward")
     with open(path, "a") as f:
         f.write("\n".join(out) + "\n")
     if ROWS[args.n].get("ratios"):
-        out += ratio_lines(args.rows_dir)
+        rl = ratio_lines(args.rows_dir) + scale_lines(args.rows_dir)
+        out += rl
         with open(path, "a") as f:
-            f.write("\n".join(out[-2:]) + "\n")
+            f.write("\n".join(rl) + "\n")
     if ROWS[args.n].get("against"):
         out += against_lines(args.rows_dir, ROWS[args.n]["against"], args.owner_watts)
     return 0, out
@@ -386,6 +391,23 @@ def newest(rows_dir, n, pattern):
 
 
 def ratio_lines(rows_dir):
+    # fix-107-2 (review of #107, M2): the owner's watts over forward before the curve and the scale, the factor
+    # limit_x100 is set from (meters.h); over the peak forward they would measure the curve's error
+    rs = [newest(rows_dir, n, r"^ratio owner / raw forward: ([0-9.]+)$") for n in (5, 6, 7, 8)]
+    if None in rs:
+        return ["ratios: rows %s have no owner's reading over a raw forward yet"
+                % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None), "limit_x100: not worked out"]
+    mean = sum(rs) / 4
+    agree = all(abs(r - mean) <= 0.10 * mean for r in rs)
+    return ["ratios rows 5-8 (owner / raw forward): %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
+                                                                 "all" if agree else "not all"),
+            "limit_x100 (the mean x 100, to the nearest 10): %s; set in the model's meters row, with limit_measured 1"
+            % (int(round(mean * 10)) * 10 if agree else "none, the ratios disagree")]
+
+
+def scale_lines(rows_dir):
+    # PR #70: the meter scale (setting 876) from the owner's watts over the meter's forward at x1; kept beside
+    # #107's limit_x100 above (sitting-1): the two work out different settings from the same rows
     rs = [newest(rows_dir, n, r"^ratio owner / forward at x1 \(meter scale \d+ %\): ([0-9.]+)$") for n in (5, 6, 7, 8)]
     if None in rs:
         return ["ratios: rows %s have no owner's reading with the meter scale yet" % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None),
@@ -475,10 +497,14 @@ def confirm_reason(t, antenna, sha, now, confirming=False):
     if not lo <= scale <= hi:
         return "its meter scale %d %% is outside %d-%d %%" % (scale, lo, hi), None
     x1 = unscaled_w(float(fw[-1]), scale)
-    if x1 * 1000 < FWD_FLOOR_MW:
-        return ("forward too low to measure SWR (peak forward %.2f W%s, under %.2f W); %s"
+    # sitting-1 (review of #107, M2): with #107's curve the peak forward is the curve's watts, not the
+    # firmware's F; where the record carries the raw forward (F), the floor holds on it as well as on x1
+    raw = re.findall(r"^raw forward W: ([0-9.]+)$", t, flags=re.M)
+    raw = float(raw[-1]) if raw else None
+    if x1 * 1000 < FWD_FLOOR_MW or (raw is not None and raw * 1000 < FWD_FLOOR_MW):
+        return ("forward too low to measure SWR (peak forward %.2f W%s%s, under %.2f W); %s"
                 % (float(fw[-1]), "" if scale == 100 else ", %.3f W at x1 by the meter scale %d %%" % (x1, scale),
-                   FWD_FLOOR_MW / 1000.0,
+                   "" if raw is None else ", raw forward %.3f W" % raw, FWD_FLOOR_MW / 1000.0,
                    "row %d at step %d must confirm instead (a typed --owner-swr can't stand in for a reading "
                    "this key-up didn't make)" % (CONFIRM_ROW, ROWS[CONFIRM_ROW]["step"])
                    if not confirming else "no SWR at this step either")), \
@@ -793,10 +819,12 @@ def checks(row, w, txl, exps):
     scale = w[10] >> 16 if METER_SCALE_RANGE[0] <= w[10] >> 16 <= METER_SCALE_RANGE[1] else 100
     row.add("key-ups since start: %d" % w[1], "peak forward W: %.2f" % (w[4] / 1000.0), "reflected W: %.2f" % (w[5] / 1000.0),
             "SWR: %.2f" % (w[6] / 100.0), "SWR valid: %s" % ("no" if w[11] & 8 or not w[6] or unscaled_w(w[4], scale) < FWD_FLOOR_MW
-                                                              or w[5] > w[4] else "yes"),
+                                                              or 0 < w[9] >> 16 < FWD_FLOOR_MW or w[5] > w[4] else "yes"),
             "step at the peak: %d" % w[7], "meter scale %%: %d" % (w[10] >> 16))
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
+    raw = w[9] >> 16    # fix-107-2: forward before the curve and the scale (fwd_x1_w), mW; 0 in an image before it
+    row.add("raw forward W: %.3f" % (raw / 1000.0) if raw else "raw forward W: not in this image's record")
     if w[7] != sp["step"]:
         row.fail("check: step at the peak %d, the row's %d: no" % (w[7], sp["step"]))
     fl, reason = w[11], w[11] >> 8 & 0xFF
