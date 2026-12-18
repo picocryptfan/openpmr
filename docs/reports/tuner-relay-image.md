@@ -11,7 +11,7 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 
 ## Expected values and where each comes from
 - exp 5 `0x4400`: `expander_startup` row 5 (`firmware/expander/expander.c`); the start-up sequence (`tuner_startup_seq`, `relay_startup`) ends with bits 14 and 10 high (group 2's pulse raises 10) and clears bits 9 and 13, already low. The glue's `latch()` puts the strobe back to rest after each pulse.
-- exp 6 `0x5ab4`: `expander_startup` row 6. The sequence's last codes per group are 4, 11 and 10 (`{0,4}`, `{1,11}`, `{2,10}`), the same nibbles; selects bits 12 and 14 stay high, 13 low. The planner's release (`tun_rly_step`, `prev`) latches each group's earlier code back, so the word is the same once the planner is done.
+- exp 6 `0x5abf` (fix round 3, #113's driver): `expander_startup` row 6 is `0x5ab4`, but the first tick, the tuner off, forgets and pulses all 20 relays to bypass, and each group's nibble keeps the last code pulsed (relay 3 on 15, relay 11 off 11, relay 19 off 10); at `on` with a stored match, the codes of each group's highest moved relay (`trly_exp6`). Selects bits 12 and 14 high, 13 low.
 - Only a key-up writes the source codes (`firmware/txswitch/txswitch.c` line 316: `keyed`); no key-up in these rows.
 - Relays known `0xfffff` (`TUN_RLY_N` 20); start-up positions `0x0000b` (`TUN_RLY_START`); bypass `0x0000b` too, the same value (the PMR-171 layout in `firmware/tuner/tuner.c` after #124, invert 0; the old `0xffff4` was built from the stock's latched copy, not its wanted positions: `docs/reports/tuner-bypass.md`).
 - With the tuner off the start-up sequence leaves the relays at `0x0000b`, which is bypass, so the planner has nothing to move after start-up: no relay clicks (the first tick sees `last_on` 0xFF, and `tun_bypass` wants `0x0000b`). `pmr171_tuner_on` is a saved setting (`ui_configuration.c`), so `start` accepts either state.
@@ -59,3 +59,13 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 ## Next
 - `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` on `38d7b87a` once no merge check runs; then the queue's merge check; then row 2 with the owner there.
 - Row 2's step 7 waits on #113's relay driver fixed (aramder's points 1-3) and an image built from it.
+
+## Fix round 3 (fix-26-3, 18 Dec 2026; aramder's review of #26 at 6e88c9cb)
+- `435f613e` merges `origin/relays-on` (#113 at 060d18a3: #104's driver b8ca1c58 and master). One conflict, `pmr171_tuner_glue.c`'s `Pmr171Tuner_Key`: kept #113's `tx_hz()` and this branch's `.allowed = TUN_TUNE_ON` (the image's tune refusal). The glue now differs from #113 only by `TUN_TUNE_ON` (its define, the key, the auto trigger). `tools/build-uhsdr.sh` merged clean; the image's checks are the full image's but the saicheck, as before.
+- Point 1 (image lacks #104): done by that merge.
+- Point 2 (`e9618249`): `TRLY_EXP6` 0x5AB4 to 0x5ABF, each from #113's code: the tuner off and `last_on` 0xFF (`pmr171_tuner_glue.c:168`) make a recall due at the first tick, which calls `rly_forget()` and bypass (`:416`); `tun_rly_step` pulses the lowest pending relay first (`tuner.c:844`); `seq_pulse` (`expander.c:133`) leaves the pulsed code in exp 6 and the release writes none back (`tuner.c:852`, `TUN_RLY_NO_CODE`). Relay codes from `rly_base` (`tuner.c:762`), group 1 inverted (`tun_rly_code`). Exp 5 stays `0x4400` (`seq_end` raises bits 14 and 10; `test_expander.c:235`). At `on` the want is computed from the stored match (`trly_exp6`); at start and off it is 0x5ABF.
+- Point 2, step 2 (`docs/device-runs.md`): now says all 20 relays click just after start-up, the first tick's forget, and on any band change with the tuner off.
+- Tests: `trly_rig` defaults to 0x5ABF; new cases fail 0x5AB4 at start and at off, and pass `on` with a stored match (exp 6 0x532F). Before the fix the 0x5AB4 cases are what the old check passed.
+- Step 7's must check (5cc37e24) unchanged.
+- Found, not changed (not in the review): step 5 on a band with a stored match switches the tuner on (`TUN_KEY_RECALL`), so its `--label off` would then fail "the tuner is on"; and the row does not read `rly.failed` (the struct is now 36 bytes; the row reads the first 6 words).
+
