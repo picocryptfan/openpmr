@@ -14,7 +14,7 @@ fix-sitting-4 ran `pytest tools/swd/test_run.py -k "tx_row or setting_text_units
   with blocked=RELAY_BLOCK replaced by None (3 places, asserted). The per-row refusal test already existed:
   test_tx_row_tuner_rows_refuse_without_the_relay_image[58-61], naming the relay image and tuner-plan row 2.
   Behind the block they also needed setting 569 (review-sitting-2 L6): r2_rig adds a stand-in entry (value
-  10), and the set-first line for 58, 60 and 61 now starts "Setting 569 2 W to 25 W; ".
+  10), and the set-first line for 58, 60 and 61 now starts "Setting 569 2 s to 25 s; " (seconds: the coordinator added 569 to the units table at the merge).
 - Dial gate (the test was wrong; the code refuses): the second run reused the rig after the first refused
   run, and refused on "the radio reads keyed before the row" before the dial check. The test now resets
   the rig (cw_rig again), then asserts exit 2, "row-53-... has no dial" and no "keys now"; it passes.

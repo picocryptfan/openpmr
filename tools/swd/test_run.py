@@ -4262,7 +4262,7 @@ def test_tx_row_rows2_prompt_check_and_record(rig, n):
     mode = "TUNE, any mode" if n in (58, 60, 61) else "CW" if kw["mode"] == 2 else "FM"
     assert "the owner keys now: " in p.stdout and "%d Hz %s, step %d" % (kw["hz"], mode, kw["step"]) in p.stdout, p.stdout
     if set_line:   # rows 58, 60 and 61 name setting 569's range first (review-sitting-2 L6)
-        pre = "Setting 569 2 W to 25 W; " if n in (58, 60, 61) else ""
+        pre = "Setting 569 2 s to 25 s; " if n in (58, 60, 61) else ""
         assert "set first: " + pre + set_line in p.stdout, p.stdout
     if n == 59:
         assert "key-up count 0: no key-up since the radio started" in p.stdout, p.stdout
@@ -4347,6 +4347,7 @@ def test_setting_text_units():
     assert t.setting_text((878, "PA TEMP LIMIT", 40, 70), 45, 878) == "45 °C"
     assert t.setting_text((673, "WATT LIMIT", 1, 25), 10, 673) == "10 W"
     assert t.setting_text((672, "WATT PROTECT", 0, 1), 1, 672) == "on"
+    assert t.setting_text((569, "Tuner time limit", 2, 40), 25, 569) == "25 s"
 
 
 # fix-sitting-2: review-sitting-2's findings

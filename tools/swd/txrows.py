@@ -370,7 +370,7 @@ def settings_by_id(elf, rows_dir, ids):
     return {int(k): tuple(v) for k, v in out.items() if v}
 
 
-SETTING_UNITS = {878: "\u00b0C"}   # the PA temperature limit; other numeric settings here are watts
+SETTING_UNITS = {878: "\u00b0C", 569: "s"}   # the PA temperature limit, the tuner time limit; other numeric settings here are watts
 
 
 def setting_text(s, v, i=None):
