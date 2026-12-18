@@ -6,6 +6,7 @@
 #include <string.h>
 #include "uikeys.h"
 #include "txpolicy.h"
+#include "txprotect.h"
 #include "rxpanel.h"
 #include "cwpanel.h"
 #include "keys.h"
@@ -42,7 +43,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
 static void test_keys_ind(void)
 {
     static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
-        {"Watt protection", UK_SET_WATT, 673, 1, 50, 21}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
+        {"Watt protection", UK_SET_WATT, 673, 1, 50, 25}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
         {"Tune power", UK_SET_TUNE_PWR, 313, 0, 25, 25} };   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
     CHECK(pp != NULL && pp->nrows == 4 && pp->row[0].src == UK_SRC_PWR);
@@ -51,6 +52,7 @@ static void test_keys_ind(void)
         CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
               && uk_set_key(r->ctl) == want[i].key && r->lo == want[i].lo && r->hi == want[i].hi && r->def == want[i].def);
     }
+    CHECK(pp != NULL && pp->row[1].def == 25 && pp->row[1].def == TXPR_WATT_HF_DEFAULT);
     char t[24];
     uk_row_text(&pp->row[1], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
     uk_row_text(&pp->row[2], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);

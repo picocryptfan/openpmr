@@ -723,7 +723,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_TZ                            669     // PMR-171 SET: time zone, quarter hours from UTC, -48 to 56, default 0 (UTC)
 #define EEPROM_PMR171_METER                         670     // PMR-171 main view: the meter choice, 0 S units (default), 1 dBm, 2 supply
 #define EEPROM_PMR171_MODEL_ASK                     671     // PMR-171 owner-asks: the model question's answer, rfp_board.h RFP_ASK_* 0-3, default 0 (not asked)
-#define EEPROM_PMR171_WATT                          673     // PMR-171 TX protection: the watt protection, every band, 1-50 W, default 21 (watt-protect: the old HF limit's id, its value kept; 672 and 674 retired, never reuse)
+#define EEPROM_PMR171_WATT                          673     // PMR-171 TX protection: the watt protection, every band, 1-50 W, default 25 (watt-protect: the old HF limit's id, its value kept; 672 and 674 retired, never reuse)
 #define EEPROM_PMR171_ACL_MODE                      675     // PMR-171 A-CALL: 0 CW (default), 1 RTTY, 2 PSK31
 #define EEPROM_PMR171_ACL_COUNT                     676     // PMR-171 A-CALL: sends per press, 1-99, default 1 (the stock's stored id 492)
 #define EEPROM_PMR171_ACL_DELAY                     677     // PMR-171 A-CALL: seconds between sends, 1-60, default 3 (the stock's stored id 493)

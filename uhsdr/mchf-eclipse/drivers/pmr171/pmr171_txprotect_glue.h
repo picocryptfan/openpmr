@@ -19,7 +19,7 @@
 /* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off; 60 by default */
 extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
-/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 21 W by default */
+/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 25 W by default */
 extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;

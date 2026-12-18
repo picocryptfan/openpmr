@@ -259,6 +259,7 @@ static void test_fork(void)
     CHECK(h && c, "the store's descriptor read");
     if (h == NULL || c == NULL)
         return;
+    CHECK(strstr(c, "EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT,") != NULL, "store 673 defaults to TXPR_WATT_HF_DEFAULT (25 W)");
     /* review finding 3: every row with a store id, its range, mul, reverse and zero text pinned, and its range
        inside the store descriptor's where that is a number */
     static const struct { unsigned row; const char *id; int lo, hi, mul, rev; const char *zero; } all[] = {

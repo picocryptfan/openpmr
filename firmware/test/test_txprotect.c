@@ -525,6 +525,7 @@ static void test_meters_fed(void)
 
 int main(void)
 {
+    CHECK(TXPR_WATT_HF_DEFAULT == 25 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 25 W by default (17 Dec 2026), V/UHF cap 6 W");
     test_meters_fed();
     test_temp();
     test_temp_setting();
