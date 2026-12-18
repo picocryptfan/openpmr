@@ -76,7 +76,7 @@ typedef struct {
 
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
- * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
+ * and the shown watts (the meter scale, setting 988; power-watts.md 2): a mis-set scale can make it act sooner,
  * never later. V/UHF's factor is not known (V/UHF drive is refused today). watt-protect: the row's limit_x100 and
  * limit_measured carry it, keyed by model id and board variant; not measured on the PMR-171 yet. */
 #define METERS_LIMIT_X100   1412u

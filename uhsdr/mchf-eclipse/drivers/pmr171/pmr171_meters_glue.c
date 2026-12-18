@@ -17,7 +17,7 @@
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
 
 static meters_t meters;
-uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 876 */
+uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (876 before fix-107-1) */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
 
