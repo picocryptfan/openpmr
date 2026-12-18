@@ -55,7 +55,11 @@ Code commit: see the branch log after b524cb95 ("FT2 sends need the RTC date; th
 
 Tests (host, gcc; run on the working tree just before code commit dc41a434, same content): test_ft2 566 checks 0 failed (433 new: the midnight sweep); test_settings 6,433,163 checks 0 failed; test_send_glue_rx 7 checks 0 failed; test_oproto 0 failed but its binary was not rebuilt after the oproto.h enum line (make saw no change). test_send_glue: 76 checks, 2 FAILED, both new: "FT2 without a date" and "FT2 with a date" get ERROR 9, not 16 and 0. Not known why: the earlier check in `Pmr171Ft8_Send` (engine open, USB/LSB, DIG audio) refuses, and FT8 and FT4 pass it in the same test, so the FT2 engine is likely not open in the test; a gdb break on `ft2_open` printed nothing (not checked whether gdb is installed or the break was hit). The new FT8 and FT4 rows pass.
 
-Not done (budget): item 5, `tools/job-checks.sh` with `firmware-pmr171` and `firmware-pmr171-rx` (no bank 1 figure yet); item 6, the PR description; the PR comment.
+Finished in fix-5-5 (code commit 66beafc9, "FT2 opens its own engine: mode 9 no longer goes to the JS8 start"):
+- test_send_glue's two FT2 rows were right; the code was wrong. gdb on a -O0 build showed `ft8_open` never called for mode 9: the open in `Pmr171Ft8_Tick` sent any mode from `JS8_MODE_FIRST` (3) up to `js8_start`, and FT2 is 9, so `Pmr171Js8_Open` refused it (modes 3 to 6 only), `fail_mode` became 9, and the FT2 engine never opened on the radio either. Now only modes 3 to 6 go to `js8_start`. Before: both rows ERROR 9; after: 16 and 0.
+- Tests at 66beafc9, each binary rebuilt with `make -B` (every test that includes `oproto.h`, and the send glue): test_send_glue 76 checks 0 failed, test_send_glue_rx 7/0, test_oproto 0 failed, test_cwtext_glue 322/0, test_cwtext_glue_rx 1/0, test_kissport 23/0; test_chanui, test_decrx, test_fxclock, test_kbdrx_glue, test_linkkeys_glue, test_opctl, test_opports, test_setstate_glue each 0 failed.
+- `tools/job-checks.sh` with `firmware-pmr171` and `firmware-pmr171-rx` on 66beafc9: still running at hand-back (pid 2485817, log ~/.cache/openpmr-fix-5-5/job-checks.log); bank 1 figures owed
+- PR description refreshed and a comment answering each review point posted on #5. The owner's answer on FT2 sending in part 1 is asked, not yet given.
 
-Next: find why FT2 doesn't open in test_send_glue (check `open_mode` and `fail_mode` after `pass(50)` in mode 9; `ft2_open` refuses rates other than 12, 24 or 48 kHz, or a busy arena), fix the test setup (not the gate), rerun test_send_glue and `make -B build/test_oproto`, then items 5 and 6 and the PR comment.
+Next: the coordinator queues the merge check; then the receive-only radio rows above.
 
