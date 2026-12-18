@@ -3845,9 +3845,9 @@ def on_stop(signum, frame):
 
 def main(argv=None):
     av = sys.argv[1:] if argv is None else argv
-    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+    if av[:1] in (["tx-row"], ["tune-compare"]):        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py; tune-compare: tunecompare.py
         spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
-            os.path.abspath(__file__)), "txrows.py"))
+            os.path.abspath(__file__)), "txrows.py" if av[0] == "tx-row" else "tunecompare.py"))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         return m.main(av[1:])
