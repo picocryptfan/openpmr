@@ -430,10 +430,13 @@ expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16
 unsigned sim_pulse_n, sim_pulse_cc;
 char sim_pulse_log[64];
 void Pmr171Expander_WaitMs(unsigned ms) { }
-expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+static const exp_relay_wiring_t sim_wiring = { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE, EXP_LATCH_SEL(0), 0u, 1u },
+    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } } };   /* expander.c's row */
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant) { (void)variant; return model == EXP_PMR171 ? &sim_wiring : NULL; }
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
 {
     const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
-    if (!ex || g > 2u || code > 15u) return EXP_BADARG;
+    if (!ex || !w || g >= w->n_groups || code > 15u) return EXP_BADARG;
     if ((ex->started & both) != both) return EXP_NOT_STARTED;
     if (2u * sim_pulse_n + 2u < sizeof sim_pulse_log)
     {

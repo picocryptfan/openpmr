@@ -8,7 +8,7 @@ enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK };
 
 /* PMR-171 (model 6, any variant): the stock's relay table (tuner job).  Relays
  * 0-3 configuration, 4-11 inductors, 12-19 capacitors.  Every value here is a
- * wanted position, as the planner pulses it (TUN_RLY_START); the stock's four
+ * wanted position, as the planner pulses it (the row's start, rly_pmr171); the stock's four
  * configuration patterns are its latched copy, and the wanted positions are
  * their inverse (docs/hardware-unknowns.md row 45).  Bypass: relays 0-3 at
  * 1 1 0 1 and every bank relay at 0, the positions the stock's start-up and
@@ -17,12 +17,23 @@ enum { ST_COARSE = 0, ST_FINE, ST_POLISH, ST_LINE, ST_STOCK };
  * third, 1 1 1 1 (wanted 0 0 0 0), is left out until traced.  Polarity 1 = in: a
  * guess (it fits bypass wanting every bank relay at 0 if bypass takes every
  * element out; not read). */
+/* fix-26-5 (#26 review, M3): the PMR-171's relay coils, the planner's old constants as a row: 20 relays in groups
+ * 0-3, 4-11 and 12-19, each relay's base code (+1 for position 1; in group 1, for position 0), and the start-up
+ * sequence's positions (relays 0, 1 and 3 at 1).  Another model's layout names its own, or none. */
+static const tun_rlymap_t rly_pmr171 = {
+    20u,
+    { 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2 },
+    { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 },
+    1u << 1,
+    0x0000Bu,
+};
+
 static const tun_layout_t layouts[] = {
     { TUN_PMR171, 0, 1, 1800000u, 74000000u, 8, 8,
       { 4, 5, 6, 7, 8, 9, 10, 11 }, { 12, 13, 14, 15, 16, 17, 18, 19 },
       { 160, 200, 260, 320, 620, 1100, 2100, 4000 },
       { 15, 25, 45, 88, 155, 330, 660, 1200 },
-      0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0, 5000u },   /* reach +-0.5 %: a default, not measured */
+      0x0000Bu, 2, { 0x8u, 0xCu, 0 }, 0xFu, 0, 5000u, &rly_pmr171 },   /* reach +-0.5 %: a default, not measured */
 };
 
 static const uint32_t band_edges[TUN_BANDS][2] = {
@@ -759,22 +770,26 @@ const char *tun_result_text(tun_result_t r)
 }
 
 /* ---- the relay planner ------------------------------------------------------ */
-static const uint8_t rly_base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
-
-unsigned tun_rly_group(unsigned relay) { return relay < 4u ? 0u : relay < 12u ? 1u : 2u; }
-
-uint8_t tun_rly_code(unsigned relay, unsigned on)
+uint32_t tun_rly_all(const tun_rlymap_t *m)
 {
-    if (relay >= TUN_RLY_N)
-        return 0u;
-    const unsigned up = tun_rly_group(relay) == 1u ? !on : !!on;
-    return (uint8_t)(rly_base[relay] + up);
+    return !m ? 0u : m->n >= 32u ? 0xFFFFFFFFu : (1u << m->n) - 1u;
 }
 
-void tun_rly_startup(tun_rly_t *r)
+unsigned tun_rly_group(const tun_rlymap_t *m, unsigned relay) { return m && relay < m->n ? m->group[relay] : 0u; }
+
+uint8_t tun_rly_code(const tun_rlymap_t *m, unsigned relay, unsigned on)
 {
-    r->want = r->latched = TUN_RLY_START;
-    r->known = (1u << TUN_RLY_N) - 1u;
+    if (!m || relay >= m->n)
+        return 0u;
+    const unsigned up = (m->up0_groups >> m->group[relay]) & 1u ? !on : !!on;
+    return (uint8_t)(m->base[relay] + up);
+}
+
+void tun_rly_startup(tun_rly_t *r, const tun_rlymap_t *m)
+{
+    r->map = m;   /* fix-26-5: NULL (no row): no relay is ever pulsed */
+    r->want = r->latched = m ? m->start : 0u;
+    r->known = tun_rly_all(m);
     r->hold = 0;
     r->quiet_ms = 0xFFFFu;   /* the start-up sequence ended long before */
 }
@@ -818,9 +833,9 @@ _Bool tun_recall_due(const tun_t *t, const tun_due_in_t *d)
     return d->on != d->last_on || tun_band(d->hz) != d->last_band || d->recall_req || moved;
 }
 
-uint32_t tun_key_wait_ms(uint16_t settle_ms)
+uint32_t tun_key_wait_ms(const tun_rlymap_t *m, uint16_t settle_ms)
 {
-    return 2u * TUN_RLY_N * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
+    return 2u * (m ? m->n : 0u) * TUN_RLY_HOLD_MS + settle_ms + TUN_KEY_SPARE_MS;
 }
 
 _Bool tun_rly_quiet(const tun_rly_t *r, uint16_t settle_ms)
@@ -836,7 +851,7 @@ uint32_t tun_tx_hz(uint32_t tx_dial_hz, _Bool keyed, int32_t xit_hz, int32_t cw_
 
 static uint32_t rly_todo(const tun_rly_t *r)
 {
-    return ((r->want ^ r->latched) | ~r->known) & ((1u << TUN_RLY_N) - 1u);
+    return ((r->want ^ r->latched) | ~r->known) & tun_rly_all(r->map);
 }
 
 _Bool tun_rly_busy(const tun_rly_t *r) { return r->failed != TUN_RLY_DEAD && (r->hold || rly_todo(r) != 0u); }
@@ -860,12 +875,12 @@ void tun_rly_step(tun_rly_t *r, _Bool allowed, tun_rly_act_t *act)
     unsigned n = 0;
     while (!(todo & (1u << n)))
         n++;
-    const unsigned g = tun_rly_group(n);
+    const unsigned g = tun_rly_group(r->map, n);
     act->kind = TUN_RLY_PULSE;
     act->group = (uint8_t)g;
     act->relay = (uint8_t)n;
     act->on = (uint8_t)((r->want >> n) & 1u);
-    act->code = tun_rly_code(n, act->on);
+    act->code = tun_rly_code(r->map, n, act->on);
     r->g = (uint8_t)g;
     r->hold = 1;   /* released on the next tick: held at least one 10 ms tick */
     r->quiet_ms = 0;

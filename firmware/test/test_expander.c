@@ -12,6 +12,7 @@
 #include <string.h>
 #include "softi2c.h"
 #include "expander.h"
+#define PMRW (expander_relay_wiring(EXP_PMR171, 0u))   /* fix-26-5: the PMR-171 row */
 #include "rfpath.h"
 #include "rfp_exp4.h"
 
@@ -207,7 +208,7 @@ static void test_relay_pulse(void)
         nxs = 0, nlog = 0;
         xpulse(g, code, 0);
         if (g == 1) { xwait(10); xw(5, x5 | 0x0400); }
-        CHECK(expander_relay_pulse(&ex, g, (uint8_t)code, log_wait) == EXP_OK);
+        CHECK(expander_relay_pulse(&ex, PMRW, g, (uint8_t)code, log_wait) == EXP_OK);
         int same = nlog == nxs;
         for (int k = 0; same && k < nxs; k++) same = wlog[k] == xs[k];
         if (!same) printf("relay pulse %u/%u: %d entries, the stock's steps give %d\n", g, code, nlog, nxs);
@@ -235,7 +236,9 @@ static void test_relay_pulse(void)
         CHECK(expander_output(&ex, 5) == 0x4400 && ((expander_output(&ex, 6) >> (4 * g)) & 0xF) == code
               && (expander_output(&ex, 6) & 0x7000) == 0x5000);
     }
-    CHECK(expander_relay_pulse(&ex, 3, 0, log_wait) == EXP_BADARG && expander_relay_pulse(&ex, 0, 16, log_wait) == EXP_BADARG);
+    CHECK(expander_relay_pulse(&ex, PMRW, 3, 0, log_wait) == EXP_BADARG && expander_relay_pulse(&ex, PMRW, 0, 16, log_wait) == EXP_BADARG);
+    /* fix-26-5: a model with no wiring row drives no relay */
+    CHECK(expander_relay_wiring(7u, 0u) == NULL && expander_relay_pulse(&ex, NULL, 0, 0, log_wait) == EXP_BADARG);
 }
 
 static void test_tx_refused(void)

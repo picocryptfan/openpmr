@@ -85,13 +85,23 @@ uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
 /* The same, with the tuner relay sequence's waits in milliseconds (the target's start-up);
  * wait_ms 0: EXP_STROBE_WAIT bus delays per millisecond. */
 uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms));
+/* fix-26-5 (#26 review, M3): the tuner relay groups' wiring, by model and board variant (variant 0: any), as the
+ * tuner's layouts[]: each group's 4 code bits on row 6 (shift), its strobe on row 5 (low to latch), its select on
+ * row 6; sel_drop: the select goes low after the strobe falls and the strobe is left low (the stock's group 1,
+ * ended by the next pulse); sel_end: the select high again after the strobe (group 0).  NULL: no relays driven. */
+#define EXP_PMR171          6u   /* the stock's model id (TUN_PMR171) */
+#define EXP_RELAY_GROUPS    3u
+typedef struct { uint8_t shift; uint16_t strobe, sel; uint8_t sel_drop, sel_end; } exp_relay_group_t;
+typedef struct { uint8_t model, variant, n_groups; exp_relay_group_t g[EXP_RELAY_GROUPS]; } exp_relay_wiring_t;
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant);
 /* fix-104-2 (#104): one tuner relay pulse at run time, the stock's writer (docs/hardware-reference.md, Exp 6)
  * with the start-up's own steps: group g's select high, code in its 4 bits, its strobe low (relays 0-3: exp 5
  * bit 14; 4-11 and 12-19: exp 5 bit 10, and for 4-11 exp 6 bit 13 low after), 10 ms on wait_ms (0: bus
  * delays), the strobe high again (group 0: and exp 6 bit 12).  No code is put back.  Group 1's strobe goes
  * high at the end too, where the stock leaves it low until the next group-2 pulse: rows 5 and 6 end at
  * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started. */
-expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms));
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
+                                      void (*wait_ms)(unsigned ms));   /* w NULL or g past its groups: EXP_BADARG */
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

@@ -95,6 +95,22 @@ static const uint8_t tuner_startup_seq[][2] = {
     { 0, 6 }, { 0, 4 },
 };
 
+/* fix-26-5: the PMR-171's groups, as the pulse had them as constants (row 45): relays 0-3 strobed by exp 5 bit 14,
+ * 4-11 and 12-19 by bit 10; group 1's select dropped with its strobe left low; group 0's select back high. */
+static const exp_relay_wiring_t relay_wirings[] = {
+    { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE,  EXP_LATCH_SEL(0), 0u, 1u },
+                            { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u },
+                            { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } } },
+};
+
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant)
+{
+    for (unsigned i = 0; i < sizeof relay_wirings / sizeof relay_wirings[0]; i++)
+        if (relay_wirings[i].model == model && (relay_wirings[i].variant == 0u || relay_wirings[i].variant == variant))
+            return &relay_wirings[i];
+    return NULL;
+}
+
 typedef struct {
     const softi2c_bus_t *bus;
     void (*wait_ms)(unsigned ms);
@@ -121,43 +137,43 @@ static void seq_put(relay_seq_t *q, unsigned row, uint16_t v)
 }
 
 /* The end of a pulse: the strobe back high, and group 0's select high again (0x0805cc5c). */
-static void seq_end(relay_seq_t *q, unsigned g)
+static void seq_end(relay_seq_t *q, const exp_relay_group_t *gw)
 {
-    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 | (g == 0 ? EXP_STROBE_LOW_NIBBLE : EXP_STROBE_HIGH_NIBBLE)));
-    if (g == 0)
-        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | EXP_LATCH_SEL(0)));
+    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 | gw->strobe));
+    if (gw->sel_end)
+        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | gw->sel));
 }
 
 /* One pulse as row 45 lists it, one bus write per step. Group 1 leaves row 5 bit 10 low
  * with no wait; group 2's pulse raises it. */
-static void seq_pulse(relay_seq_t *q, unsigned g, unsigned code)
+static void seq_pulse(relay_seq_t *q, const exp_relay_group_t *gw, unsigned code)
 {
-    const unsigned sh = 4u * g;
-    const uint16_t strobe = g == 0 ? EXP_STROBE_LOW_NIBBLE : EXP_STROBE_HIGH_NIBBLE;
-    seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | EXP_LATCH_SEL(g)));
+    const unsigned sh = gw->shift;
+    seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | gw->sel));
     seq_put(q, EXP_ROW_LATCH, (uint16_t)((q->r6 & ~(0xFu << sh)) | (code & 0xFu) << sh));
-    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 & ~strobe));
-    if (g == 1) {
-        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 & ~EXP_LATCH_SEL(1)));
+    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 & ~gw->strobe));
+    if (gw->sel_drop) {
+        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 & ~gw->sel));
         return;
     }
     seq_wait(q, 10);
-    seq_end(q, g);
+    seq_end(q, gw);
 }
 
 /* See expander.h.  Every step runs even after a failed write, so the strobe still ends at rest. */
-expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
+                                      void (*wait_ms)(unsigned ms))
 {
     const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
-    if (!ex || !ex->bus || g > 2u || code > 15u)
+    if (!ex || !ex->bus || !w || g >= w->n_groups || code > 15u)
         return EXP_BADARG;
     if ((ex->started & both) != both)
         return EXP_NOT_STARTED;
     relay_seq_t q = { ex->bus, wait_ms, ex->output[EXP_ROW_STROBE], ex->output[EXP_ROW_LATCH], 1 };
-    seq_pulse(&q, g, code);
-    if (g == 1u) {
+    seq_pulse(&q, &w->g[g], code);
+    if (w->g[g].sel_drop) {
         seq_wait(&q, 10);
-        seq_end(&q, 1u);
+        seq_end(&q, &w->g[g]);
     }
     ex->output[EXP_ROW_STROBE] = q.r5;
     ex->output[EXP_ROW_LATCH] = q.r6;
@@ -173,7 +189,7 @@ static int relay_startup(const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms))
         if (tuner_startup_seq[i][0] == EXP_SEQ_WAIT)
             seq_wait(&q, tuner_startup_seq[i][1]);
         else
-            seq_pulse(&q, tuner_startup_seq[i][0], tuner_startup_seq[i][1]);
+            seq_pulse(&q, &relay_wirings[0].g[tuner_startup_seq[i][0]], tuner_startup_seq[i][1]);   /* the PMR-171's own sequence */
     }
     seq_put(&q, EXP_ROW_STROBE, (uint16_t)(q.r5 & ~(1u << 9 | 1u << 13))); /* 0x0805ccc4(2): bits 9, 13 low */
     return q.ok;
