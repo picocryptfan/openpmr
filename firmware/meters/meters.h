@@ -102,9 +102,10 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p);
 
-/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 15 words. */
-#define METERS_TXLAST_MAGIC  0x54584C32u   /* "TXL2"; "TXL1" had 14 words, no counts */
-#define METERS_TXLAST_WORDS  15u
+/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 17 words. */
+#define METERS_TXLAST_MAGIC  0x54584C33u   /* "TXL3"; "TXL2" had 15 words, no supply; "TXL1" 14, no counts */
+#define METERS_TXLAST_WORDS  17u
+#define METERS_TXL_RX_READS  16u           /* pa-record: the receive supply's mean runs over about the last 16 reads */
 #define METERS_TXL_TEMP_NONE (-32768)   /* the PA temperature not known */
 #define METERS_TXL_KEYED     0x1u          /* keyed now */
 #define METERS_TXL_WATT      0x2u          /* the watt limit acted */
@@ -126,7 +127,11 @@ typedef struct {
     uint32_t temp_kp;         /* PA degC, int16 each: at the key-up (low 16), peak while keyed (high 16) */
     uint32_t temp_un;         /* PA degC at the unkey (low 16, int16); METERS_TXL_TEMP_NONE unknown */
     uint32_t counts;          /* meter-users: forward (low 16) and reflected (high 16) average ADC counts at the forward peak */
+    uint32_t supply;          /* pa-record: supply, 10 mV: receive just before the key-up (low 16), keyed mean (high 16); 0 not read */
+    uint32_t supply_lo;       /* pa-record: the lowest keyed supply read, 10 mV (low 16), keyed reads counted (high 16) */
     uint32_t start_ms;        /* not in the read words: the key-up's tick */
+    uint32_t rx_sum, rx_n;    /* not read: the receive reads' running sum and count (meters_txlast_supply) */
+    uint32_t tx_sum, tx_n;    /* not read: the keyed reads' sum and count */
 } meters_txlast_t;
 typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
 void meters_txlast_init(meters_txlast_t *r);
@@ -136,6 +141,9 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
 void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d);
 /* A trip while keyed: reason as txprotect's; watt and swr say which of the two it was. */
 void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat);
+/* pa-record: each battery read (one ADC count, not the 32-read average) in 10 mV, keyed or not:
+ * unkeyed it feeds the receive mean the next key-up records; keyed, the keyed mean and low. */
+void meters_txlast_supply(meters_txlast_t *r, uint32_t v_10mv);
 
 /* Running state: the glue feeds raw counts, the meters keep the averages. */
 typedef struct {
@@ -147,6 +155,8 @@ typedef struct {
     bool have_first;               /* the fan's early reading, from 4 reads */
     int16_t first_c;
     uint32_t battery_10mv;
+    uint16_t bat_last;             /* pa-record: the last single battery count */
+    uint32_t bat_reads;            /* pa-record: battery reads since start (wraps) */
     int16_t temp_c;
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */

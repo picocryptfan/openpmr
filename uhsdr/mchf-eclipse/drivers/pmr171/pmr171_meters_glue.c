@@ -57,7 +57,13 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
-    if (!meters_tick(m, ms, Pmr171Meters_Read, (uint16_t)ts.voltmeter_calibrate))
+    static uint32_t reads_seen;   /* pa-record: each new battery read to the last key-up's supply */
+    const bool avg = meters_tick(m, ms, Pmr171Meters_Read, (uint16_t)ts.voltmeter_calibrate);
+    if (m->bat_reads != reads_seen) {
+        reads_seen = m->bat_reads;
+        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, (uint16_t)ts.voltmeter_calibrate));
+    }
+    if (!avg)
         return false;
     bool changed = pwmt.voltage != m->battery_10mv;
     pwmt.voltage = m->battery_10mv;

@@ -1762,12 +1762,37 @@ def test_diag_txlast(rig):
     p = rig.run("diag", elf)
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
     assert "peak forward 23.00 W, reflected 2.15 W, SWR 1.90\n" in rec and "raw counts" not in rec, rec
+    assert "supply" not in rec, rec                          # pa-record: no supply line from an older record
     w[1] = 0
     rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
     p = rig.run("diag", elf)
     assert "last key-up: none since start" in p.stdout, p.stdout
     p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))   # an image before tx-meter
     assert p.returncode == 0 and "last key-up" not in p.stdout, p.stdout
+
+
+def test_diag_txlast_supply(rig):
+    """pa-record: a TXL3 record, 17 words: the supply before the key-up and while keyed, and the drop."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 22))
+    diag_mem(rig)
+    w = [0x54584C33, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 0, 31 | 45 << 16, 0x8000,
+         1234 | 57 << 16, 1380 | 1320 << 16, 1310 | 12 << 16]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 17" % txl in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    line = ("last key-up supply: receive before the key-up 13.80 V, keyed mean 13.20 V, keyed low 13.10 V (12 reads); "
+            "drop 0.60 V mean, 0.70 V at the low")
+    assert line in rec and "raw counts at the forward peak: forward 1234, reflected 57" in rec, (line, rec)
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 15): 1380, "0x%08x" % (txl + 4 * 16): 0})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "last key-up supply: receive before the key-up 13.80 V; no keyed read" in rec, rec
+    rig.mem["words"].update({"0x%08x" % txl: 0x54584C32})   # a TXL2 record in a 17-word symbol: not this layout
+    p = rig.run("diag", elf)
+    assert "last key-up: pmr171_txlast magic 0x54584c32, not 0x54584c33" in p.stdout + open(
+        p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read(), p.stdout
 
 
 KEYLOG = 0x24001230

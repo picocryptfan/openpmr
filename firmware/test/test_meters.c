@@ -359,7 +359,7 @@ static void test_txlast(void)
 {
     meters_txlast_t r;
     meters_txlast_init(&r);
-    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && sizeof r == (METERS_TXLAST_WORDS + 1u) * 4u, "init");
+    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && sizeof r == (METERS_TXLAST_WORDS + 5u) * 4u, "init");
     meters_drive_t d = { .step = 25, .dac1 = 1000, .dac2 = 2000, .factor_x1000 = 1500, .fwd_trim = 100, .meter_scale = 2300 };
     meters_power_t p = { .fwd_w = 5.0f, .rev_w = 0.5f, .swr = 1.9f };
     meters_txlast_reading(&r, &p, &d);
@@ -393,8 +393,48 @@ static void test_txlast(void)
     CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
 }
 
+/* pa-record: the supply before and while keyed, from single battery reads */
+static void test_txlast_supply(void)
+{
+    meters_txlast_t r;
+    meters_txlast_init(&r);
+    CHECK(METERS_TXLAST_MAGIC == 0x54584C33u && METERS_TXLAST_WORDS == 17u, "TXL3, 17 words");
+    const uint32_t rx[] = { 1380, 1384, 1376, 1380 };
+    for (unsigned i = 0; i < 4; i++)
+        meters_txlast_supply(&r, rx[i]);
+    CHECK(r.supply == 0 && r.supply_lo == 0, "a receive read recorded before the key-up: 0x%08x", r.supply);
+    meters_txlast_key(&r, true, 1000, 7165000, 31);
+    CHECK(r.supply == 1380u && r.supply_lo == 0, "receive before the key-up 0x%08x, want 1380", r.supply);
+    const uint32_t tx[] = { 1330, 1310, 1320 };
+    for (unsigned i = 0; i < 3; i++)
+        meters_txlast_supply(&r, tx[i]);
+    CHECK(r.supply == (1380u | 1320u << 16) && r.supply_lo == (1310u | 3u << 16),
+          "keyed 0x%08x 0x%08x, want mean 1320, low 1310, 3 reads", r.supply, r.supply_lo);
+    meters_txlast_key(&r, false, 1300, 7165000, 31);
+    for (unsigned i = 0; i < 20; i++)
+        meters_txlast_supply(&r, 1200);
+    for (unsigned i = 0; i < 100; i++)
+        meters_txlast_supply(&r, 1390);
+    CHECK(r.supply == (1380u | 1320u << 16) && r.supply_lo == (1310u | 3u << 16), "a receive read changed the record");
+    meters_txlast_key(&r, true, 9000, 14200000, 31);
+    const uint32_t m = r.supply & 0xFFFFu;
+    CHECK(m >= 1389u && m <= 1390u, "receive mean %u, want 1389-1390: the old reads did not fade", m);
+    CHECK(r.supply_lo == 0 && r.supply >> 16 == 0, "the next key-up not fresh 0x%08x", r.supply_lo);
+    meters_txlast_supply(&r, 1250);
+    CHECK(r.supply_lo == (1250u | 1u << 16) && r.supply >> 16 == 1250u, "one keyed read 0x%08x", r.supply_lo);
+    meters_txlast_supply(&r, 70000);   /* clamped to 16 bits, never wrapped */
+    CHECK(r.supply_lo == (1250u | 2u << 16) && r.supply >> 16 == (1250u + 65535u) / 2u, "a large read 0x%08x", r.supply);
+
+    meters_t mt;
+    meters_init(&mt, METERS_PMR171, METERS_ANY_VARIANT);
+    meters_feed_adc1(&mt, 1077, 2000, 100);
+    meters_feed_adc1(&mt, 1081, 2000, 100);
+    CHECK(mt.bat_last == 1081 && mt.bat_reads == 2, "the last battery read %u, reads %u", mt.bat_last, mt.bat_reads);
+}
+
 int main(void)
 {
+    test_txlast_supply();
     test_temp_row();
     test_tick();
     test_meter_scale();

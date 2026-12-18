@@ -182,6 +182,8 @@ void meters_init(meters_t *m, uint8_t model, uint8_t variant)
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal)
 {
     m->bat_sum += bat_count;
+    m->bat_last = bat_count;
+    m->bat_reads++;
     m->temp_sum += temp_count;
     if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
         /* the first reading early, so the fan rule starts within a second of start-up */
@@ -301,8 +303,10 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
     const bool was = (r->flags & METERS_TXL_KEYED) != 0;
     if (keyed && !was) {
         const uint32_t n = r->keyups + 1u;
+        const uint32_t rx = r->rx_n ? r->rx_sum / r->rx_n : 0u;   /* pa-record: before the wipe */
         meters_txlast_init(r);
         r->keyups = n;
+        r->supply = rx;
         r->tx_hz = tx_hz;
         r->start_ms = now_ms;
         r->flags = METERS_TXL_KEYED;
@@ -353,6 +357,25 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
         if (s > r->swr_x100)
             r->swr_x100 = s;
     }
+}
+
+void meters_txlast_supply(meters_txlast_t *r, uint32_t v)
+{
+    if (v > 0xFFFFu)
+        v = 0xFFFFu;
+    if (!(r->flags & METERS_TXL_KEYED)) {   /* receive: a mean of the reads, then a 1/16 running one */
+        if (r->rx_n < METERS_TXL_RX_READS) {
+            r->rx_sum += v;
+            r->rx_n++;
+        } else
+            r->rx_sum = r->rx_sum - r->rx_sum / METERS_TXL_RX_READS + v;
+        return;
+    }
+    const uint32_t lo = r->supply_lo & 0xFFFFu;
+    r->tx_sum += v;
+    r->tx_n++;
+    r->supply_lo = (r->tx_n == 1u || v < lo ? v : lo) | (r->tx_n < 0xFFFFu ? r->tx_n : 0xFFFFu) << 16;
+    r->supply = (r->supply & 0xFFFFu) | (r->tx_sum / r->tx_n) << 16;
 }
 
 void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat)

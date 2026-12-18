@@ -1364,7 +1364,8 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C32
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 17, 0x54584C33
+TXL_WORDS_OLD, TXL_MAGIC_15 = 15, 0x54584C32   # "TXL2": an image before pa-record's supply words, 15 words
 TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
              12: "no SWR result"}
@@ -1374,10 +1375,11 @@ def txlast_lines(reads, ctx):
     """The last key-up: peak forward, reflected and SWR, the drive at the forward peak, and the trips."""
     if ctx.get("txl") is None:
         return []
-    w = words_at(reads, ctx["txl"], TXL_WORDS, 0)
+    n = ctx.get("txl_n", TXL_WORDS)
+    w = words_at(reads, ctx["txl"], n, 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] not in (TXL_MAGIC, TXL_MAGIC_14):
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_15, TXL_MAGIC_14) or (w[0] == TXL_MAGIC) != (n == TXL_WORDS):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
     if w[1] == 0:
         return ["last key-up: none since start"]
@@ -1394,7 +1396,19 @@ def txlast_lines(reads, ctx):
             % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
                ", ".join(acted) if acted else "no trip"),
             "last key-up PA temperature: at key-up %s, peak while keyed %s, at unkey %s"
-            % tuple(txl_temp(v) for v in (w[12] & 0xFFFF, w[12] >> 16, w[13] & 0xFFFF))]
+            % tuple(txl_temp(v) for v in (w[12] & 0xFFFF, w[12] >> 16, w[13] & 0xFFFF))] + txl_supply(w)
+
+
+def txl_supply(w):
+    """pa-record: the supply before and while keyed, in volts, from a TXL3 record; none from an older one."""
+    if w[0] != TXL_MAGIC:
+        return []
+    rx, kd, lo, k = w[15] & 0xFFFF, w[15] >> 16, w[16] & 0xFFFF, w[16] >> 16
+    if not k:
+        return ["last key-up supply: receive before the key-up %s; no keyed read" % ("%.2f V" % (rx / 100.0) if rx else "not read")]
+    return ["last key-up supply: receive before the key-up %s, keyed mean %.2f V, keyed low %.2f V (%d reads)%s"
+            % ("%.2f V" % (rx / 100.0) if rx else "not read", kd / 100.0, lo / 100.0, k,
+               "; drop %.2f V mean, %.2f V at the low" % ((rx - kd) / 100.0, (rx - lo) / 100.0) if rx else "")]
 
 
 def txl_temp(v):
@@ -2023,10 +2037,17 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
-        ctx["txl"] = diag_symbol(args.elf, TXL_SYM, TXL_WORDS, need=False)   # tx-meter; None before it
+        ctx["txl"], ctx["txl_n"] = None, TXL_WORDS                      # tx-meter; None before it
+        for n in (TXL_WORDS, TXL_WORDS_OLD):                            # pa-record: 17 words, 15 before it
+            try:
+                ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == TXL_WORDS_OLD:
+                    raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":
