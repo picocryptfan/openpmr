@@ -460,6 +460,50 @@ static void test_curve(void)
           near(meters_curve_w(b, false, 1.0f), 17.6, 0.0001), "meters_curve_w");
 }
 
+/* fix-107-1 (review of #107, 1): the pair the SWR sweep and the tuner take (meters_ratio_pair) reads a mismatch's
+ * true SWR at a raw forward of 1 W with the curve on; the curved forward beside the stock's reflected read a true
+ * 3 as about 1.3 and 10 as about 1.5 */
+static double ratio_swr(double f, double r)
+{
+    if (!(r > 0.0) || !(f > r))
+        return NAN;
+    const double q = sqrt(r / f);
+    return (1.0 + q) / (1.0 - q);
+}
+
+static void test_pair(void)
+{
+    static const double want[] = { 3.0, 10.0 };
+    unsigned fc = 1;
+    for (unsigned c = 1; c < 4096; c++)     /* the forward count nearest 1 W on the stock's curve */
+        if (fabs(stock_w(c) - 1.0) < fabs(stock_w(fc) - 1.0))
+            fc = c;
+    const double f = stock_w(fc);
+    for (unsigned i = 0; i < 2; i++) {
+        unsigned rc = 0;
+        double best = NAN;
+        for (unsigned c = 1; c < fc; c++) {  /* the reflected count whose true SWR (after the stock's 10 % share) is nearest */
+            const double s = ratio_swr(f, stock_w(c) - 0.1 * f);
+            if (s == s && (rc == 0 || fabs(s - want[i]) < fabs(best - want[i]))) {
+                rc = c;
+                best = s;
+            }
+        }
+        meters_t m;
+        meters_init(&m, METERS_PMR171, 0);
+        bool d = false;
+        for (unsigned k = 0; k < 10 && !d; k++)
+            d = meters_feed_pwr_trip(&m, (uint16_t)fc, (uint16_t)rc, 100, 100, 100, 100);
+        float pf = 0.0f, pr = 0.0f;
+        meters_ratio_pair(&m, &pf, &pr);
+        const double s = ratio_swr(pf, pr), curved = ratio_swr(m.pwr.fwd_w, m.pwr.rev_w);
+        CHECK(d && near(f, 1.0, 0.01) && near(best, want[i], 0.02), "case %u: forward %.3f W, true SWR %.2f", i, f, best);
+        CHECK(near(s, want[i], 0.03) && near(s, m.pwr.swr, 0.01) && near(s, m.trip_swr, 0.01),
+              "true SWR %.2f reads %.2f from the pair (meter %.2f, trip %.2f)", best, s, m.pwr.swr, m.trip_swr);
+        CHECK(curved < 0.6 * want[i], "the curved forward beside reflected reads %.2f: the case can't tell the pairs apart", curved);
+    }
+}
+
 int main(void)
 {
     test_temp_row();
@@ -470,6 +514,7 @@ int main(void)
     test_fix67();
     test_txlast();
     test_curve();
+    test_pair();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {

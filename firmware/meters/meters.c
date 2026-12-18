@@ -140,6 +140,7 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     else if (!(p->swr >= 1.0f))
         p->swr = NAN;     /* invalid: passed on, the trip counts it as over (the stock reads 1.0) */
     p->fwd_x1_w = p->fwd_w;
+    p->rev_x1_w = p->rev_w;
     /* the scale last: the shown watts and the links take it (the watt limit takes fwd_x1_w); the SWR,
      * a ratio, and the no-carrier figures stay the stock's */
     if (meter_scale != METERS_SCALE_DEFAULT) {
@@ -282,6 +283,12 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     m->rev_sum = 0;
     m->pwr_n = 0;
     return true;
+}
+
+void meters_ratio_pair(const meters_t *m, float *fwd_w, float *rev_w)
+{
+    *fwd_w = m->pwr.fwd_x1_w;
+    *rev_w = m->pwr.rev_x1_w;
 }
 
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c)

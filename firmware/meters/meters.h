@@ -64,6 +64,8 @@ typedef struct {
     float fwd_dbm, rev_dbm;
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
+    float rev_x1_w;            /* fix-107-1: reflected in the stock's own watts, fwd_x1_w's pair (after its floors and share
+                                * of forward, no meter scale, no curve): sqrt(rev_x1_w / fwd_x1_w) is the ratio swr comes from */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
@@ -190,6 +192,10 @@ bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
  * figure (the scale on the stock's watts), so a curve reading low never makes the limit act later. */
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale);
+/* fix-107-1 (review of #107, 1): the forward and reflected pair for anything that forms its own SWR from the two
+ * (the SWR sweep, the tuner): the stock's own watts, m->pwr's fwd_x1_w and rev_x1_w, never the curved forward
+ * beside the stock's reflected, which reads a mismatch far too low */
+void meters_ratio_pair(const meters_t *m, float *fwd_w, float *rev_w);
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).
  * The fan rule takes this. */
 bool meters_pa_temp_c(const meters_t *m, int16_t *deg_c);

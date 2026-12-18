@@ -108,8 +108,10 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
                 ? eepromcal_swr_trimmed(m->pwr.swr, eepromcal_swr_trim(&pmr171_cal_bands, band), band) : m->pwr.swr;
     swrm.vswr = shown >= 1.0f ? shown : 1.0f;   /* clamped only for the bar and UHSDR's uses */
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w);  /* the SWR and watt trips count results; NaN counts as over */
-    Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
+    float pair_fwd, pair_rev;   /* fix-107-1: the stock's own pair, so their SWR is the meter's */
+    meters_ratio_pair(m, &pair_fwd, &pair_rev);
+    Pmr171SwrSweep_Reading(pair_fwd, pair_rev);
+    Pmr171Tuner_Reading(pair_fwd, pair_rev);
     Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
     return true;
 }
