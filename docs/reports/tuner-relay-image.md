@@ -69,5 +69,5 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - Step 7's must check (5cc37e24) unchanged.
 - Found, not changed (not in the review): step 5 on a band with a stored match switches the tuner on (`TUN_KEY_RECALL`), so its `--label off` would then fail "the tuner is on"; and the row does not read `rly.failed` (the struct is now 36 bytes; the row reads the first 6 words).
 - `test_run.py -k tuner_relays`: 12 passed on 63b621c0 (code as `e9618249`).
-- Not done: the image's build. A merge check started about 06:30 UTC and was still running, so `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` was not started.
+- Not done: the image's build. A merge check started about 06:08 UTC (ps showed 3.5 minutes elapsed) and was still running at 06:12 UTC, so `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` was not started.
 - Next: once `pgrep -f tools/merge-check.sh` is empty, `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` on this branch; then the queue's merge check; then row 2 with the owner there.
