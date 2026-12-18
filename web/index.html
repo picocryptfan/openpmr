@@ -188,11 +188,22 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
   width: 100%; box-sizing: border-box; text-transform: uppercase; margin-top: var(--s3); }
 .hint { color: var(--muted); font-size: 0.9rem; max-width: 70ch; }
 @media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
-#pn-keys { display: grid; grid-template-columns: repeat(6, minmax(3.5rem, 1fr)); gap: var(--s2); max-width: 32rem; margin-bottom: var(--s2); }
+#pn-keys { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-bottom: var(--s2); }
+#pn-keys .pn-group { display: grid; gap: var(--s2); align-content: start; }
+#pn-keys .pn-row { display: grid; grid-template-columns: repeat(3, minmax(3.5rem, 5rem)); gap: var(--s2); }
 #pn-keys button { min-height: 44px; }
+#pn-keys button.pn-none { border-style: dashed; color: var(--muted); cursor: help; }
 #set-tree td { padding: var(--s1) var(--s3) var(--s1) 0; vertical-align: middle; }
 #set-tree tr.dim { opacity: 0.65; }
 #set-tree input.num { width: 6rem; }
+#set-tree select.choice { max-width: 12rem; min-height: 40px; }
+@media (max-width: 30rem) {   /* A-9: on a phone a row's control goes under its name and value */
+  #set-tree table, #set-tree tbody { display: block; }
+  #set-tree tr:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
+  #set-tree td { padding: 0; }
+  #set-tree td:last-child { flex-basis: 100%; }
+  #set-tree select.choice { max-width: 100%; }
+}
 .tx-mark { font-weight: 700; }
 .ft8-list { max-height: 24rem; overflow-y: auto; }
 #ft8-table td.num, #ft8-table th.num { text-align: right; }
@@ -528,7 +539,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <h2>Front panel</h2>
   <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
   <div id="pn-keys"></div>
-  <div class="row"><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
+  <div class="row" id="pn-turn" hidden><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
 </section>
 </div>
 
@@ -1049,6 +1060,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="log.js"></script>
 <script src="contest.js"></script>
 <script src="strip.js"></script>
+<script src="settings-table.js"></script>
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>

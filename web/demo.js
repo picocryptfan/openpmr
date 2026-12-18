@@ -38,30 +38,26 @@
   // The demo's made-up menu: [id, parent, kind, flags, label, value, min or list, max, unit]. Kinds as docs/protocol.md:
   // 0 group, 1 list, 2 number, 3 on/off, 4 info, 5 action. Flags: 1 shown now, 2 TX-related, 4 needs a restart.
   const ON = 1, TXR = 3, RS = 5;
-  // First the settings table as the radio lists it (settings-link): groups 0xD000 + number, rows 0x4000 + store id,
-  // each with a help (the 10th field) for SET_DESC, at the radio's own group ids (A-CALL 0xD00C, Broadcast FM 0xD00D);
+  // First the settings table as the radio lists it (settings-link): every group and row of firmware/settings/settings.c,
+  // from web/settings-table.js (made by tools/settings-table.js, app-settings-rows), with the demo's own values below;
   // then UHSDR's tree under "UHSDR menu", as an older radio sent it after its table's groups (apps-fix-2).
   const U = 0xD00E, R = k => 0x4000 + k;
+  const TABLE = root.OprotoSettingsTable || require('./settings-table.js');
+  // The demo's values for some table rows; any other row starts at 0 inside its range, a text row empty.
+  const DEMO_VALUES = new Map([[R(497), 5], [R(309), 5], [R(426), 3], [O.MODE_ROW, 7], [R(4), 3], [R(525), 'X1DEMO FN00'],
+    [R(513), 9690], [R(514), 8], [R(686), 'CQ CQ DE {CALL} {CALL} K'], ...[0, 1, 2, 3].map(n => [R(678 + n), 1])]);
+  const tableMenu = () => TABLE.groups.map(([item, label]) => ({ item, parent: 0, kind: 0, flags: ON, label, help: '', value: 0, list: null, info: null, min: 0, max: 0, unit: '' }))
+    .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help, rev]) => {
+      const v = DEMO_VALUES.has(item) ? DEMO_VALUES.get(item) : kind === 6 ? '' : Math.max(lo, Math.min(hi, 0));
+      return { item, parent, kind, flags, label, help, value: v, list: kind === 1 ? choices : null, info: kind === 4 ? 'demo' : null,
+        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev };
+    }))
+    .sort((x, y) => (x.parent || x.item) - (y.parent || y.item) || (x.parent ? 1 : 0) - (y.parent ? 1 : 0));   // each group before its rows
   // app-strip: the Mode row (O.MODE_ROW) and STATE's mode follow each other; a stand-in, not measured on the radio:
   // each row's STATE mode (the digital modes on DIG-U, APRS on FM), and each STATE mode's row (DIG-L and DIG-U are DIGI)
   const DEMO_ROW_STATE = [0, 1, 2, 4, 5, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 7, 7];
   const DEMO_STATE_ROW = [0, 1, 2, 2, 3, 4, 11, 11];
   const DEMO_MENU = [
-    [0xD001, 0, 0, ON, 'Display'], [R(497), 0xD001, 2, ON, 'Brightness', 5, 0, 5, '', 'How bright the screen is.'],
-    [R(177), 0xD001, 2, ON, 'Screen sleep', 0, 0, 15, ' s', 'The screen goes dark after this long with no key; off keeps it on.'],
-    [0xD002, 0, 0, ON, 'Sound'], [R(309), 0xD002, 2, ON, 'Key beep', 5, 0, 20, '', 'How loud a key beeps; off for none.'],
-    [0xD003, 0, 0, ON, 'Transmit'], [R(169), 0xD003, 3, TXR, 'TX lock', 0, 0, 1, '', 'Off by default. When on, the radio does not transmit at all.'],
-    [R(490), 0xD003, 1, TXR, 'TX range', 0, ['Filters', 'Regional', 'Wide open'], 0, '', 'Filters by default: TX wherever the filters and PA cover.'],
-    [R(433), 0xD003, 1, TXR, 'Region', 0, ['not set', 'ITU 1', 'ITU 2', 'ITU 3', 'Canada', 'USA'], 0, '',
-      'The band plan Regional TX range uses, with its CB, marine, MURS and FRS services; not set refuses TX in Regional.'],
-    [R(426), 0xD003, 2, TXR, 'SWR trip', 3, 2, 10, ':1', 'The PA backs off at this SWR, in every TX range.'],
-    [0xD004, 0, 0, ON, 'Receive'], [O.MODE_ROW, 0xD004, 1, ON, 'Mode', 7, O.RADIO_MODES.concat(['other']), 0, '', 'The mode and its decoder, as the Mode key picks them. Other: a mode not in the list.'], [R(4), 0xD004, 1, ON, 'Tuning step', 2, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz'], 0, '', 'The knob\'s step.'],
-    [0xD005, 0, 0, ON, 'Modes'], [R(525), 0xD005, 6, TXR, 'FT8 station', 'X1DEMO FN00', 0, 16, '', 'Your call and 4-character grid, as FT8 sends them.'],   // a text row (kind 6), up to 16 characters
-    [0xD00B, 0, 0, ON, 'System'], [0x1002, 0xD00B, 5, ON, 'Firmware update', 0, 0, 0, '', 'Asks before it starts.'],
-    [0xD00C, 0, 0, ON, 'A-CALL'], ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap(n => [[R(678 + n), 0xD00C, 3, ON, 'Slot ' + (n + 1) + ' on', n < 4 ? 1 : 0, 0, 1, '', 'Keys 1-8 send only the slots that are on.'],
-      [R(686 + 16 * n), 0xD00C, 6, ON, 'Slot ' + (n + 1) + ' text', n === 0 ? 'CQ CQ DE {CALL} {CALL} K' : '', 0, 32, '', 'What the slot sends, up to 32 characters.']]),   // acall: the slots, as the radio's group 12
-    [0xD00D, 0, 0, ON, 'Broadcast FM'], [R(513), 0xD00D, 2, ON, 'FM station', 9690, 8750, 10800, ' kHz', 'The broadcast station RADIO plays.'],
-    [R(514), 0xD00D, 2, ON, 'FM volume', 8, 0, 15, '', 'How loud RADIO plays.'],
     [U, 0, 0, ON, 'UHSDR menu'],
     [1, U, 0, ON, 'Receive'], [2, U, 0, ON, 'Transmit'], [3, U, 0, ON, 'CW'], [4, U, 0, ON, 'Display'], [5, U, 0, ON, 'System'],
     [10, 1, 1, ON, 'AGC', 2, ['off', 'slow', 'medium', 'fast']], [11, 1, 2, ON, 'RF gain', 50, 0, 100, '%'],
@@ -94,7 +90,7 @@
     }
     constructor(opts) {
       opts = opts || {};
-      this.model = opts.model || 0;
+      this.model = opts.model === undefined ? 6 : opts.model;   // the PMR-171's link model id (pmr171_rfpath_glue.h)
       this.variant = opts.variant || 0;
       this.link = opts.link === undefined ? O.Link.USB : opts.link;
       this.caps = O.Cap.STATE | O.Cap.METERS | O.Cap.PTT | O.Cap.SPECTRUM | O.Cap.MEMORIES | O.Cap.TEXT | O.Cap.TEXT_SEND | O.Cap.CHANNELS
@@ -103,9 +99,9 @@
       this.rxOnly = !!opts.rxOnly; // a receive-only image: FT8_SEND gets ERROR 14
       this.station = { call: '', grid: '' }; this.txPlan = null; this.decAt = 0; this.decN = 0;
       this.ft8tx = { run: 0, step: 0, stop: 0, parity: 0, hz: 1500, wd_s: 0, text: '' }; this.txSent = '';
-      this.menu = DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
+      this.menu = tableMenu().concat(DEMO_MENU.map(([item, parent, kind, flags, label, value, a, b, unit, help]) => ({ item, parent, kind, flags, label, help: help || '',
         value: value === undefined ? 0 : value, list: Array.isArray(a) ? a : null, info: typeof value === 'string' ? value : null,
-        min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' }));
+        min: Array.isArray(a) ? 0 : kind === 3 ? 0 : a || 0, max: Array.isArray(a) ? a.length - 1 : kind === 3 ? 1 : b || 0, unit: unit || '' })));
       this.keysDone = []; this.tsAt = 0;
     this.cwWpm = 20; this.cwEff = 0; // the demo's keyer speed: the page sets it from its own settings
     this.mems = [];
@@ -323,7 +319,7 @@
             left -= 2 + u.length + h.length;
           }
           for (let i = f.from; i < list.length; i++) { const n = enc(list[i]); if (1 + n.length > left) break; out.push(n.length, ...n); left -= 1 + n.length; }
-          return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: 1, raw: new Uint8Array(out) });
+          return this.reply(T.SET_DESC_R, seq, { item: m.item, from: f.from, count: list.length, step: m.step || 1, raw: new Uint8Array(out) });
         }
         case T.SET_TEXT: {   // as the radio: ERROR 3 for an id that isn't a text row or a text longer than it holds (max)
           const m = this.menu.find(x => x.item === f.item);
@@ -340,7 +336,7 @@
             const table = m.parent > 0xD000 && m.parent < U, v = table ? Math.max(m.min, Math.min(m.max, f.value)) : f.value; // a table row clamps, as the radio
             if (!(m.kind >= 1 && m.kind <= 3) || v < m.min || v > m.max) return this.error(Err.BAD_VALUE, type, seq);
             m.value = v;
-          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + f.steps)); // stops at the end, as the encoder does
+          } else if (type === T.SET_STEP && m.kind !== 5) m.value = Math.max(m.min, Math.min(m.max, m.value + (m.rev ? -f.steps : f.steps)));   // a reversed row: up as shown // stops at the end, as the encoder does
           if (m.item === 30) this.cwWpm = m.value;
           if (m.item === O.MODE_ROW && type !== T.SET_GET && DEMO_ROW_STATE[m.value] !== undefined) {   // app-strip: STATE follows the row
             const want = DEMO_ROW_STATE[m.value], s = this.state;
@@ -572,7 +568,7 @@
     cwSending() { return this.cwq.length > 0; }
     textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
     setting(m, pushed) {
-      const text = m.kind === 6 && m.value === '' && /^Slot \d text$/.test(m.label) ? 'empty' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value] : m.value + m.unit;
+      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : (m.rev ? m.max - m.value : m.value) === 0 && m.zero ? m.zero : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
       const has = m.kind >= 1 && m.kind <= 3;
       return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
     }

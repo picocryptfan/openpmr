@@ -15,7 +15,7 @@
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
-    for (const b of document.querySelectorAll('#panel button')) b.disabled = !keys;
+    for (const b of document.querySelectorAll('#panel button:not([data-none])')) b.disabled = !keys;
   }
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
@@ -27,14 +27,22 @@
     val.append(el('span', {}, ''));
     val.firstChild.dataset.k = 'text';
     const btn = (act, label, aria) => { const b = el('button', { type: 'button', title: aria }, label); b.dataset.act = act; b.setAttribute('aria-label', aria + ': ' + i.label); return b; };
-    if (i.kind >= 1 && i.kind <= 3) ctl.append(btn('down', '−', 'Step down'), ' ', btn('up', '+', 'Step up'));
-    if (i.kind === 2) {
-      const inp = el('input', { type: 'number', min: i.value ? i.value.min : 0, max: i.value ? i.value.max : 0, className: 'num' });
-      inp.dataset.act = 'value'; inp.setAttribute('aria-label', 'Value for ' + i.label);
-      ctl.append(' ', inp, ' ', btn('set', 'Set', 'Set'));
+    const c = settings.controlOf(i);   // A-9: which control, in settings.js
+    if (c.kind === 'select') {
+      const sel = el('select', { className: 'choice' });
+      sel.dataset.act = 'choice'; sel.setAttribute('aria-label', 'Choice for ' + i.label);
+      for (const o of c.options) sel.append(el('option', { value: String(o.value) }, o.text));
+      ctl.append(sel);
     }
-    if (i.kind === 5) ctl.append(btn('up', 'Run', 'Run'));
-    if (i.kind === 6) {   // a text row: the radio refuses what the row can't hold (ERROR 3)
+    if (c.kind === 'steps' || c.kind === 'number') ctl.append(btn('down', '−', 'Step down'), ' ', btn('up', '+', 'Step up'));
+    if (c.kind === 'number') {
+      const inp = el('input', { type: 'number', min: c.min, max: c.max, step: c.step, className: 'num' });   // as shown
+      inp.dataset.act = 'value'; inp.setAttribute('aria-label', 'Value for ' + i.label);
+      ctl.append(' ', inp);
+    }
+    if ((c.kind === 'select' || c.kind === 'number') && c.needsSet) ctl.append(' ', btn('set', 'Set', 'Set'));
+    if (c.kind === 'run') ctl.append(btn('up', 'Run', 'Run'));
+    if (c.kind === 'text') {   // a text row: the radio refuses what the row can't hold (ERROR 3)
       const inp = el('input', { type: 'text', maxLength: 32, className: 'txt' });
       inp.dataset.act = 'text'; inp.setAttribute('aria-label', 'Text for ' + i.label);
       ctl.append(inp, ' ', btn('settext', 'Set', 'Set'));
@@ -42,12 +50,24 @@
     tr.append(name, val, ctl);
     return tr;
   }
-  function showValue(i) {   // every row of it: a radio page's and the menu's
+  function showValue(i, force) {   // every row of it: a radio page's and the menu's; force: even the field with focus
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
-      const inp = tr.querySelector('[data-act=value], [data-act=text]');
-      if (inp && i.value && document.activeElement !== inp) inp.value = i.kind === 6 ? i.value.text : i.value.value;
+      const inp = tr.querySelector('[data-act=value], [data-act=text], [data-act=choice]');
+      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.kind === 2 ? settings.shownValue(i, i.value.value) : i.value.value);
     }
+  }
+  const field = tr => tr.querySelector('[data-act=value], [data-act=choice]');
+  // A select or typed value: sent on change, a TX row's by its Set button; a refusal puts the radio's value back.
+  async function commit(i, raw, how) {
+    if (!control()) { showValue(i, true); say('Ask for control first: changing a setting needs it.'); return; }
+    const r = await settings.change(session, i.item, raw, how);
+    if (r.wait) { say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
+    showValue(i, true);   // the radio's answer, also a clamped value
+    const now = i.value ? i.value.text : 'what it had';
+    if (r.ok) say(settings.path(i) + ': ' + now + (i.restart ? '. This one takes effect after a restart.' : '.'));
+    else if (!r.sent) say(settings.path(i) + ': ' + (r.error === 'not a whole number' ? 'type a whole number' : r.error) + '; it holds ' + now + '.');
+    else say(settings.path(i) + ': the radio refused it (' + r.error + '); it holds ' + now + '.');
   }
   function draw() {
     const tree = $('set-tree');
@@ -102,11 +122,10 @@
     const b = ev.target.closest('button[data-act]');
     if (!b || !settings) return;
     const id = Number(b.closest('tr').dataset.item), i = settings.byId.get(id);
+    if (b.dataset.act === 'set') { await commit(i, field(b.closest('tr')).value, 'set'); return; }
     if (!control()) { say('Ask for control first: changing a setting needs it.'); return; }
     try {
-      const v = b.dataset.act === 'set' ? Number(b.closest('tr').querySelector('[data-act=value]').value) : null;
       if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
-      else if (b.dataset.act === 'set') await settings.set(session, id, v);
       else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
         if (!(await settings.run(session, id, t => window.confirm(i.label + ': ' + t + '. Go ahead?')))) { showValue(i); say(i.label + ': not run.'); return; }
       } else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
@@ -117,6 +136,11 @@
       showValue(i); say(settings.path(i) + ': the radio refused it (' + S.errorText(e) + '); it holds ' + (i.value ? i.value.text : 'what it had') + '.');
     }
   });
+  $('set-tree').addEventListener('change', ev => {
+    const f = ev.target.closest('[data-act=value], [data-act=choice]');
+    if (f && settings) commit(settings.byId.get(Number(f.closest('tr').dataset.item)), f.value, 'change');
+  });
+  $('set-tree').addEventListener('wheel', ev => S.wheelGuard(ev, document.activeElement), { passive: false });
   function save(name, text) {
     const a = el('a', { href: URL.createObjectURL(new Blob([text], { type: 'application/json' })), download: name });
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -144,36 +168,69 @@
       (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
   });
 
-  // The front panel. A click presses the key; holding the button half a second holds it until let go.
-  const ORDER = ['1', '2', '3', 'MODE', 'BAND', 'MENU', '4', '5', '6', 'RF', 'BW', 'AF', '7', '8', '9', 'PA', 'UP', 'DOWN', '0', 'LEFT', 'RIGHT'];
-  let holdTimer = null, held = null, wasHeld = false;
+  // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
+  // keeps its own timer and hold, so with two fingers on the panel each key's release is sent. A key whose long press
+  // can transmit or change TX (settings.js pressOnly) is never held: a click presses it.
+  const holds = new Map();   // key name -> its button's timer while pressed down
   async function key(what, name) {
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
+    const shown = S.keyLabel(name);
     try {
       await (what === 'hold' ? panel.hold(name) : what === 'release' ? panel.release(name) : panel.press(name));
-      pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + name + '.');
-    } catch (e) { pnSay('The radio refused ' + name + ' (' + S.errorText(e) + ').'); }
+      pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + shown + '.');
+    } catch (e) { pnSay('The radio refused ' + shown + ' (' + S.errorText(e) + ').'); }
   }
-  for (const name of ORDER) {
-    const b = el('button', { type: 'button', disabled: true }, name);
+  function keyButton(name, radio) {
+    if (!S.keyLinked(name)) {   // drawn as on the radio, but the link has no id for it: does nothing
+      const b = el('button', { type: 'button', className: 'pn-none', title: S.keyNote(name) }, S.keyLabel(name));
+      b.dataset.key = name; b.dataset.none = '1'; b.setAttribute('aria-disabled', 'true');
+      b.addEventListener('click', () => pnSay(S.keyNote(name)));
+      return b;
+    }
+    const b = el('button', { type: 'button', disabled: true }, S.keyLabel(name));
     b.dataset.key = name;
-    b.addEventListener('pointerdown', () => { wasHeld = false; clearTimeout(holdTimer); holdTimer = setTimeout(() => { held = name; wasHeld = true; key('hold', name); }, 500); });
-    const up = () => { clearTimeout(holdTimer); if (held === name) { held = null; key('release', name); } };
+    const canHold = S.keyHolds(radio, name), note = S.holdNote(radio, name);
+    if (note) b.title = note;
+    let wasHeld = false, isHeld = false;
+    b.addEventListener('pointerdown', () => {
+      wasHeld = false; clearTimeout(holds.get(name));
+      if (!canHold) return;
+      holds.set(name, setTimeout(() => { isHeld = wasHeld = true; key('hold', name); }, 500));
+    });
+    const up = () => { clearTimeout(holds.get(name)); holds.delete(name); if (isHeld) { isHeld = false; key('release', name); } };
     b.addEventListener('pointerup', up); b.addEventListener('pointerleave', up); b.addEventListener('pointercancel', up);
     b.addEventListener('click', () => { if (!wasHeld) key('press', name); wasHeld = false; });
-    $('pn-keys').append(b);
+    return b;
   }
+  // The keys for this radio's model and variant (settings.js PANELS), each block as on the radio; none, with a line
+  // saying so, for one with no table
+  function drawPanel(radio) {
+    const box = $('pn-keys'), p = S.panelFor(radio);
+    box.textContent = '';
+    $('pn-turn').hidden = !p;
+    if (!p) {
+      box.append(el('p', {}, radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.'));
+      return;
+    }
+    for (const g of p.blocks) {
+      const div = el('div', { className: 'pn-group' + (g.knob ? ' pn-knob' : '') });
+      div.setAttribute('role', 'group'); div.setAttribute('aria-label', g.label);
+      for (const r of g.rows) { const row = el('div', { className: 'pn-row' }); for (const name of r) row.append(keyButton(name, radio)); div.append(row); }
+      box.append(div);
+    }
+  }
+  drawPanel(null);
   const turn = async steps => {
     if (!control()) { pnSay('Ask for control first: tuning changes the radio.'); return; }
     try { await panel.turn(steps); pnSay('Turned the tuning knob ' + (steps > 0 ? 'up' : 'down') + ' a step.'); } catch (e) { pnSay('The radio refused the turn (' + S.errorText(e) + ').'); }
   };
   $('pn-ccw').addEventListener('click', () => turn(-1));
   $('pn-cw').addEventListener('click', () => turn(1));
-  window.addEventListener('blur', () => { clearTimeout(holdTimer); if (panel) panel.releaseAll(); held = null; });
+  window.addEventListener('blur', () => { for (const t of holds.values()) clearTimeout(t); holds.clear(); if (panel) panel.releaseAll(); });
 
   window.pmrViews = {
     connected(s) {
-      session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = '';
+      session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = ''; drawPanel(s.radio);
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },

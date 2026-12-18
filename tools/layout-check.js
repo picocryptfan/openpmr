@@ -7,7 +7,7 @@
 // above the strip and inside the screen, leaves Hold to transmit uncovered, and closes on Esc and on a tap outside, but
 // not on Esc while keyed; keyed (Hold to transmit's aria-pressed set by hand, nothing sent), the strip shows Forward and
 // SWR in place of Signal. The columns scroll inside the shell, so each is scrolled to its foot. A page without views
-// (before nav-shell) counts as one view. Failures in KNOWN are listed and allowed, each with the job that fixes it;
+// (before nav-shell) counts as one view. The demo radio's settings are read first, so their rows are in the Settings view. Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run.
 // Usage: timeout 240 node tools/layout-check.js [--page FILE] [--shots DIR] [--prefix NAME] [--list FILE] [chromium]
 // Prints one summary line (and each new failure); exit 0 only when every failure is a known one.
@@ -26,9 +26,7 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
 
 // Known failures: "size text theme view: what" as a pattern, and the job that fixes it (docs/app-nav-design.md §6).
-const KNOWN = [
-  [/^390x844 (16|24)px \S+ operate\/panel: view wider inside \(\d+ > \d+: button, button\)$/, 'the front panel keys on a phone: review job 5'],
-];
+const KNOWN = [];
 
 const SIZES = [[1366, 768, false], [390, 844, true]], TEXT = [16, 24], THEMES = ['light', 'dark'];
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
@@ -163,6 +161,10 @@ const SHEET = (n, step) => `(() => {
   }
   if (errs.length) return finish(1, 'layout: FAIL script error: ' + errs[0].slice(0, 160));
   if (!held) return finish(1, 'layout: FAIL control not held in 15 s (no body.held)');
+  await evaluate(`document.getElementById('set-read') && document.getElementById('set-read').click()`);   // A-9: the settings rows' controls
+  let rows = 0;
+  for (let i = 0; i < 80 && !rows; i++) { await wait(250); rows = (await evaluate(`document.querySelectorAll('#set-tree tr[data-item]').length`)).value; }
+  if (!rows) return finish(1, 'layout: FAIL the demo radio\'s settings not read in 20 s');
   const views = (await evaluate(`window.PmrNav ? PmrNav.VIEWS.map(v => v.addr) : ['']`)).value || [''];
   const fails = [];
   let cases = 0;
