@@ -126,6 +126,15 @@ static void test_startup(void)
     CHECK(x5 == 0x4400 && x6 == 0x5AB4 && nxs == 3 * (6 * 5 + 8 * 4 + 8 * 4 + 1) + 2 + 20 + 6 + 8);
     sim_reset(1);
     CHECK(expander_start_ms(&ex, &bus, log_wait) == 0 && ex.started == 0xFF);
+    /* fix-26-6: the start-up pulses nothing until the board's row is known; no row or a row with no
+     * sequence pulses nothing; the PMR-171's row gives the stock's sequence, bit for bit, as before */
+    CHECK(nlog == 8 * 9 && expander_relay_startup(&ex, NULL, log_wait) == EXP_OK && nlog == 8 * 9);
+    { exp_relay_wiring_t none = *PMRW; none.startup = NULL;
+      CHECK(expander_relay_startup(&ex, &none, log_wait) == EXP_OK && nlog == 8 * 9);
+      none = *PMRW; none.n_startup = 0;
+      CHECK(expander_relay_startup(&ex, &none, log_wait) == EXP_OK && nlog == 8 * 9); }
+    CHECK(expander_relay_wiring(7u, 0u) == NULL && expander_relay_wiring(EXP_PMR171, 2u) == PMRW);
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_OK && ex.started == 0xFF);
     int k = 0, ok = nlog == 8 * 9 + nxs;
     if (nlog != 8 * 9 + nxs)
         printf("start-up: %d bus bytes and waits, the stock's sequence gives %d\n", nlog, 8 * 9 + nxs);
@@ -138,13 +147,13 @@ static void test_startup(void)
             ok &= wlog[k++] == (e->addr7 << 8 | (v[r] & 0xFF));
             ok &= wlog[k++] == (e->addr7 << 8 | v[r] >> 8);
         }
-        if (n == 6) /* after row 6: the tuner relay sequence */
-            for (int p = 0; p < nxs && ok; p++, k++)
-                if (wlog[k] != xs[p])
-                    ok = 0, printf("start-up: entry %d is %04x, the stock's sequence gives %04x\n", p, wlog[k], xs[p]);
         CHECK(r16(&devs[n], 2) == e->output && r16(&devs[n], 4) == e->polarity);
         CHECK(r16(&devs[n], 6) == e->config && expander_output(&ex, n) == e->output);
     }
+    /* after every row's start-up and the board's identity: the tuner relay sequence */
+    for (int p = 0; p < nxs && ok; p++, k++)
+        if (wlog[k] != xs[p])
+            ok = 0, printf("start-up: entry %d is %04x, the stock's sequence gives %04x\n", p, wlog[k], xs[p]);
     CHECK(ok);
     const long lows0 = strobe_lows; /* the sequence's strobe and select moves */
     CHECK(glitches == 0 && write_cycles == 0 && lows0 > 0);
@@ -190,6 +199,11 @@ static void test_startup(void)
     static const uint8_t stock_addr[EXPANDER_COUNT] = { 0x26, 0x25, 0x22, 0x23, 0x24, 0x20, 0x21, 0x27 };
     for (unsigned n = 0; n < EXPANDER_COUNT; n++)
         CHECK(expander_startup[n].addr7 == stock_addr[n]);
+    /* fix-26-6: a failed write in the relay start-up marks row 5 not started (no key-up through it) */
+    devs[5].absent = 1;
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_IO && !(ex.started & 0x20));
+    devs[5].absent = 0;
+    CHECK(expander_relay_startup(&ex, PMRW, log_wait) == EXP_NOT_STARTED);
 }
 
 /* fix-104-2 (#104): the relay writer's pulse at run time is the stock's (hardware-reference.md, Exp 6), the

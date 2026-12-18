@@ -82,8 +82,8 @@ extern const uint16_t expander_fm_audio_bits[EXPANDER_COUNT];
  * table: the outputs hold their levels before any pin starts driving. Returns a
  * mask of the expanders that failed (0 when all eight answered). */
 uint8_t expander_start(expander_t *ex, const softi2c_bus_t *bus);
-/* The same, with the tuner relay sequence's waits in milliseconds (the target's start-up);
- * wait_ms 0: EXP_STROBE_WAIT bus delays per millisecond. */
+/* The same; wait_ms is kept for the callers and unused since fix-26-6: the tuner relay start-up is
+ * expander_relay_startup, once the board's model and variant are known. */
 uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_ms)(unsigned ms));
 /* fix-26-5 (#26 review, M3): the tuner relay groups' wiring, by model and board variant (variant 0: any), as the
  * tuner's layouts[]: each group's 4 code bits on row 6 (shift), its strobe on row 5 (low to latch), its select on
@@ -92,7 +92,11 @@ uint8_t expander_start_ms(expander_t *ex, const softi2c_bus_t *bus, void (*wait_
 #define EXP_PMR171          6u   /* the stock's model id (TUN_PMR171) */
 #define EXP_RELAY_GROUPS    3u
 typedef struct { uint8_t shift; uint16_t strobe, sel; uint8_t sel_drop, sel_end; } exp_relay_group_t;
-typedef struct { uint8_t model, variant, n_groups; exp_relay_group_t g[EXP_RELAY_GROUPS]; } exp_relay_wiring_t;
+/* fix-26-6: startup, n_startup: the model's start-up sequence, one entry per step, group and code or EXP_SEQ_WAIT
+ * and ms; then rest_low's row 5 bits go low.  NULL or 0: nothing pulsed at start-up. */
+#define EXP_SEQ_WAIT        0xFFu
+typedef struct { uint8_t model, variant, n_groups; exp_relay_group_t g[EXP_RELAY_GROUPS];
+                 const uint8_t (*startup)[2]; uint8_t n_startup; uint16_t rest_low; } exp_relay_wiring_t;
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant);
 /* fix-104-2 (#104): one tuner relay pulse at run time, the stock's writer (docs/hardware-reference.md, Exp 6)
  * with the start-up's own steps: group g's select high, code in its 4 bits, its strobe low (relays 0-3: exp 5
@@ -100,6 +104,10 @@ const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant);
  * delays), the strobe high again (group 0: and exp 6 bit 12).  No code is put back.  Group 1's strobe goes
  * high at the end too, where the stock leaves it low until the next group-2 pulse: rows 5 and 6 end at
  * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started. */
+/* fix-26-6: w's start-up sequence (the stock's, row 45, for the PMR-171), after expander_start and the board's
+ * identity; waits through wait_ms (0: EXP_STROBE_WAIT bus delays per ms).  w NULL or no sequence: EXP_OK, nothing
+ * written.  EXP_NOT_STARTED unless rows 5 and 6 started; EXP_IO on a failed write, and row 5 is marked not started. */
+expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_t *w, void (*wait_ms)(unsigned ms));
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                       void (*wait_ms)(unsigned ms));   /* w NULL or g past its groups: EXP_BADARG */
 

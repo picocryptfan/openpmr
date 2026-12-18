@@ -184,6 +184,16 @@ void Pmr171Expander_Init(void)
     for (int i = 0; i < 3 && in.a_status == RFP_IO; i++) { in.a_status = rfp_variant_a_read(&pmr171_expanders, &in.a); }
     pmr171_board_in = in;
     (void)rfp_board_identify(&in, &pmr171_board);
+    /* fix-26-6: the tuner relay start-up from the board's row (model, variant A); an unknown board, or a model
+     * with no row, pulses nothing.  A failed write counts as row 5 failed, and the board is identified again. */
+    if (rfp_board_known(&pmr171_board) &&
+        expander_relay_startup(&pmr171_expanders, expander_relay_wiring(pmr171_board.model, pmr171_board.a),
+                               Pmr171Expander_WaitMs) == EXP_IO) {
+        pmr171_expanders_failed |= (uint8_t)(1u << EXP_ROW_STROBE);
+        in.exp_failed = pmr171_expanders_failed;
+        pmr171_board_in = in;
+        (void)rfp_board_identify(&in, &pmr171_board);
+    }
 }
 
 /* owner-asks: the model question (rfp_board.h). The settings load after this start-up read, so
