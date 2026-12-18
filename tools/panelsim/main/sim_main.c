@@ -1245,7 +1245,7 @@ int main(int argc, char** argv)
     /* the strip's T (tuner-switch): off, on, a match, a failed tune */
     const int tun = !strcmp(scene, "tunoff") ? 1 : !strcmp(scene, "tunon") ? 2 : !strcmp(scene, "tunmatch") ? 3 : !strcmp(scene, "tunfail") ? 4 : 0;
     /* relays-on-2: the relay scenes, only in the build with PMR171_TUNER_RELAYS (mainbuild.py --relays) */
-    const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
+    const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : !strcmp(scene, "rlytx") ? 6 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
@@ -1461,6 +1461,25 @@ int main(int argc, char** argv)
             fprintf(man, "# wait: gate settled %d, moving %d waiting %d, go after %d ticks\n", g0, g1, waiting, go_at);
             RLY_WANT(g0 == PMR171_TUNER_GO && g1 == PMR171_TUNER_WAIT && waiting, "rlywaitmove");
             RLY_WANT(go_at > 0, "rlywaitgo");
+        }
+        else if (rly == 6)   /* fix-26-5 (#26 review, L4): no relay pulse in a normal TX (the glue's tick), and TUNE off
+                                asked in TX waits for receive: its relay moves start only after the unkey */
+        {
+            extern unsigned sim_pulse_n;
+            pmr171_tuner_on = 1;
+            for (int i = 0; i < 300; i++) (void)RLY_TICK();   /* settled in receive */
+            const int m0 = ts.txrx_mode;
+            ts.txrx_mode = TRX_MODE_TX; ts.tune = 0;   /* a normal TX, not the tune's own carrier */
+            const unsigned p0 = sim_pulse_n;
+            const char *k = Pmr171Tuner_Key(0);   /* short TUNE in TX */
+            for (int i = 0; i < 100; i++) (void)RLY_TICK();
+            const unsigned p_tx = sim_pulse_n - p0;
+            ts.txrx_mode = m0;
+            for (int i = 0; i < 300; i++) (void)RLY_TICK();
+            const unsigned p_rx = sim_pulse_n - p0 - p_tx;
+            fprintf(man, "# tx: key '%s', pulses in TX %u, after the unkey %u, tuner on %d\n", k, p_tx, p_rx, pmr171_tuner_on);
+            RLY_WANT(p_tx == 0u, "rlytxnopulse");
+            RLY_WANT(!strcmp(k, tun_key_text(TUN_KEY_OFF)) && !pmr171_tuner_on && p_rx > 0u, "rlytxwaitrx");
         }
         else if (rly == 5)   /* the HF key-up's and unkey's group 0 codes (txswitch.c), and the same codes through the glue's latch */
         {
