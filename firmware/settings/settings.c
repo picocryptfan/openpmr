@@ -167,13 +167,13 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
      * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
     { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
-      "Always on: over this, TX stops. Set Power meter scale first, or it may act higher. VHF/UHF: 6 W at most." },
+      "Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most." },
     /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
     { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
       "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
-    { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
-      "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },
+    { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
+      "The power readings x this, after the curve. 100: none. Test.11's value is not kept." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },

@@ -745,11 +745,38 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define PMR171_DIAL_KEEP_IDS                        48
 #define EEPROM_PMR171_DST                           874     // PMR-171 small-fixes: daylight time, 0 off (default), 1 on: the clock shown one hour more
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
-#define EEPROM_PMR171_METER_SCALE                   876     // PMR-171 tx-meter: the power meter's scale, % of the stock's watts, 50-5000, default 100 (the stock's)
+// 876: retired (fix-107-1): test.11's power meter scale, on the stock's watts; never read again, so a saved value can't multiply the curve
 #define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
-#define EEPROM_FIRST_UNUSED                         964		// change this if new value ids are introduced, must be correct at any time
+// 964-987: left for the tuner memory (open branches hold them)
+#define EEPROM_PMR171_METER_SCALE                   988     // PMR-171 fix-107-1: the power meter scale on the curve's forward, % , 50-5000, default 100 (none); 876 before
+#define EEPROM_FIRST_UNUSED                         989		// change this if new value ids are introduced, must be correct at any time
+/* fix-107-2 and fix-107-3 (reviews of #107, M1, L1, L2): these blocks stop the build when
+ * - the meter scale, PA temp limit, tuner search or the power table's last id is at or above EEPROM_FIRST_UNUSED
+ *   (MAX_VAR_ADDR is the one below it, and nothing else fails at build time for an id past it);
+ * - the meter scale shares an id with the tuner's settings (566-618), the tuner search (877), the PA temp limit (878),
+ *   879 (the tuner memory's, kept free here) or the power table (880-963);
+ * - a tuner branch defines EEPROM_PMR171_TUNER_MEM or _TUNER_SWR (24 ids) and either is at or above EEPROM_FIRST_UNUSED,
+ *   or the meter scale is one of their ids. */
+#if EEPROM_PMR171_METER_SCALE >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PWRTAB + 84 > EEPROM_FIRST_UNUSED
+#error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
+#endif
+#if EEPROM_PMR171_METER_SCALE == 879 || EEPROM_PMR171_METER_SCALE == EEPROM_PMR171_TUNER_SEARCH \
+    || EEPROM_PMR171_METER_SCALE == EEPROM_PMR171_PA_TEMP_LIMIT \
+    || (EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_ON && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_MATCH + 48) \
+    || (EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_PWRTAB && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_PWRTAB + 84)
+#error "EEPROM_PMR171_METER_SCALE shares an id with a tuner setting, the PA temp limit, 879 or the power table"
+#endif
+#if defined(EEPROM_PMR171_TUNER_MEM) && (EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_METER_SCALE == EEPROM_PMR171_TUNER_MEM)
+#error "tuner memory: EEPROM_PMR171_TUNER_MEM at or above EEPROM_FIRST_UNUSED, or the meter scale's id"
+#endif
+#if defined(EEPROM_PMR171_TUNER_SWR) && (EEPROM_PMR171_TUNER_SWR + 24 > EEPROM_FIRST_UNUSED \
+    || (EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24))
+#error "tuner memory: the 24 SWR ids must be below EEPROM_FIRST_UNUSED and apart from EEPROM_PMR171_METER_SCALE"
+#endif
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif
