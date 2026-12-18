@@ -2,19 +2,24 @@
 
 Branch sitting-fix-2 from sitting-runner-1 at 77f61a81. Code and tests: 34212116 (tools/swd/txrows.py, tools/swd/test_run.py).
 
-## Status: 13 tx-row tests fail on 64f35d17; full suite not run
-fix-sitting-3 ran `pytest tools/swd/test_run.py -k "tx_row or setting_text_units"` on 64f35d17 (M2's gdb
-check): 155 passed, 13 failed, 301 deselected (362 s, beside a merge check). The full tools/swd suite was not
-run: the job's call budget ran out. Failures:
-- rows2_prompt_check_and_record[54, 55] and rows2_refuses_a_wrong_setting[54, 55]: the test is wrong. r2_rig's
-  image has no drive_caps, so M2 refuses first, as meant. Fix: r2_rig sets STANDIN_GDB_INFO to
-  'Symbol "drive_caps" is optimized out.' for rows 54-55.
-- rows2_prompt_check_and_record[58-61] and rows2_refuses_a_wrong_setting[58 x2, 59, 60]: M3's RELAY_BLOCK
-  refuses these rows on every image, as meant, so tests that run them through can't pass. Not settled whether
-  they become refusal tests or the runner gets a marker check (the coordinator's call).
-- owner_dial_gate_counts_only_near_its_dial: its second step (a step-1 file with no dial line) did not refuse;
-  the gate passed with SWR 1.10 from row 53. Not known yet whether the test or guards is wrong: step1_file's
-  default content and which file the gate picks need reading.
+## Status: the 13 tx-row failures fixed on 0433f54c; the full tools/swd suite not run yet
+fix-sitting-4 ran `pytest tools/swd/test_run.py -k "tx_row or setting_text_units"` on the tree committed as
+0433f54c (run before the commit, no change after): 168 passed, 301 deselected (365 s). fix-sitting-3's run on
+64f35d17 had 13 failed. Changes (0433f54c):
+- Rows 54-55 (the test was wrong): r2_rig sets the stand-in gdb's drive_caps answer to "optimized out" for
+  them; test_tx_row_80m_cap_rows_need_the_cap_image keeps the refusal on an image without drive_caps.
+- Row 55 then printed 21 lines (the runner's limit is 20, docs/device-runs.md): M2's "drive_caps: in this
+  image" line now goes to the row file only (txrows.py), and its test reads it there.
+- Rows 58-61 (the coordinator: M3's block stays): unblocked(rig) runs them on a copy of run.py and txrows.py
+  with blocked=RELAY_BLOCK replaced by None (3 places, asserted). The per-row refusal test already existed:
+  test_tx_row_tuner_rows_refuse_without_the_relay_image[58-61], naming the relay image and tuner-plan row 2.
+  Behind the block they also needed setting 569 (review-sitting-2 L6): r2_rig adds a stand-in entry (value
+  10), and the set-first line for 58, 60 and 61 now starts "Setting 569 2 W to 25 W; ".
+- Dial gate (the test was wrong; the code refuses): the second run reused the rig after the first refused
+  run, and refused on "the radio reads keyed before the row" before the dial check. The test now resets
+  the rig (cw_rig again), then asserts exit 2, "row-53-... has no dial" and no "keys now"; it passes.
+- Open, not changed: setting_text prints setting 569 in W (SETTING_UNITS has no 569 entry, default W);
+  whether 569 is in watts is not known: its definition in the firmware settles it.
 
 ## Findings, changes, tests
 - M1: on the owner's dial, guards now refuses unless the SWR gate's row file (the one swr_confirm or swr_skip used)
@@ -49,7 +54,6 @@ run: the job's call budget ran out. Failures:
   Test: test_tx_row_long_tune_hold_bounds_setting_569.
 
 ## Next
-In the worktree: fix the three failure groups above (54-55 in r2_rig; 58-61 after the coordinator decides; read
-step1_file and guards for the dial gate), commit, then with no merge check running (`pgrep -f
-tools/merge-check.sh`): TMPDIR=$HOME/.cache/tmp python3 -m pytest tools/swd -q -o tmp_path_retention_policy=none,
-and record the counts here. Log of fix-sitting-3's run: ~/.cache/tmp/fix-sitting-3/k1.log.
+With no merge check running (`pgrep -f tools/merge-check.sh`), in the worktree on 0433f54c:
+TMPDIR=$HOME/.cache/tmp python3 -m pytest tools/swd -q -o tmp_path_retention_policy=none (owed: fix-sitting-4's
+call budget ran out), record the counts here, then the coordinator opens the PR. Logs: ~/.cache/tmp/fix-sitting-4/.
