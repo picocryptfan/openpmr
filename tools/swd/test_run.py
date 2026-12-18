@@ -86,7 +86,7 @@ class Rig:
         return p
 
     def argv(self, *args):
-        return [sys.executable, "-I", str(RUN), *args, "--runs-dir", str(self.runs), "--backup", str(self.backup)]
+        return [sys.executable, "-I", str(getattr(self, "run_py", RUN)), *args, "--runs-dir", str(self.runs), "--backup", str(self.backup)]
 
     def environ(self):
         self.memf.write_text(json.dumps(self.mem))
@@ -3152,6 +3152,7 @@ GDB_TABLES_61 = {"ConfigEntryInfo": "{{typeId = 1, id = 673, val_ptr = 0x%x <pmr
 FAKE_GDB = r'''import json, os, sys
 f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
 P = json.loads(os.environ.get("STANDIN_GDB_PRINT", "{}"))
+I = json.loads(os.environ.get("STANDIN_GDB_INFO", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:
     log.write("gdb\n")
 a, k = sys.argv[1:], 0
@@ -3169,6 +3170,8 @@ for i, x in enumerate(a[:-1]):
         k += 1
         v = f.get(e[13:-1])
         print("$%d = %d" % (k, v[1]) if v else 'No symbol "x" in current context.')
+    elif e.startswith("info address "):
+        print(I.get(e[13:], 'No symbol "%s" in current context.' % e[13:]))
     elif e.startswith("print ") and e[6:] in P:
         k += 1
         print("$%d = %s" % (k, P[e[6:]]))
@@ -3210,7 +3213,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     if p.exists():
         p.unlink()
     if confirm:   # a step-1 key-up's SWR into the antenna tx_run names, which rows above step 1 need first
-        step1_file(rig, elf)
+        step1_file(rig, elf, extra="dial %d Hz (as do_row writes it)\n" % hz)
     return elf
 
 
@@ -4097,7 +4100,7 @@ def cw_rig(rig, n, **over):
     pair, s1 = CW_ROWS[n][3], CW_ROWS[n][4]
     elf = tx_rig(rig, **dict(kw, confirm=not s1 and kw["step"] > 1))
     if s1:
-        step1_file(rig, elf, name=s1)
+        step1_file(rig, elf, name=s1, extra="dial %d Hz (as do_row writes it)\n" % kw["hz"])
     return elf, kw
 
 
@@ -4193,6 +4196,11 @@ def test_tx_row_cw_block_owner_notes_refuse(rig, args, why):
 # rows-runner-2: cap-80m (54-56), pa-temp-limit's refusal (57), tuner-plan rows 5, 7 and 8 (58-61).
 # n: (rig settings, the set line, the asks, the row it pairs with or None, the step-1 file it needs)
 PA_LIM = 0x24003302
+HOLD_569 = 0x24003304      # rows 58, 60 and 61 need setting 569 in 2 to 25 (review-sitting-2 L6); a stand-in entry
+GDB_TABLES_569 = {"ConfigEntryInfo": GDB_TABLES["ConfigEntryInfo"][:-1] + ", {typeId = 1, id = 569, val_ptr = 0x%x "
+                  "<stand_in_569>, val_default = 25}}" % HOLD_569,
+                  "st_table": GDB_TABLES["st_table"][:-1] + ", {key = 569, group = 2 '\\002', mul = 1 '\\001', lo = 0, "
+                  "hi = 255, step = 1, label = 0x8180 \"Setting 569\", unit = 0x8190 \"\"}}"}
 GDB_TABLES_878 = {"ConfigEntryInfo": "{{typeId = 1, id = 878, val_ptr = 0x%x <pmr171_pa_temp_limit>, "
                   "val_default = 70}}" % PA_LIM,
                   "st_table": "{{key = 878, group = 2 '\\002', mul = 1 '\\001', lo = 40, hi = 70, step = 1, "
@@ -4209,14 +4217,35 @@ R2_ROWS = {
 }
 
 
+def unblocked(rig):
+    """M3's block stays (the coordinator, 18 Dec 2026): rows 58-61 refuse on every image. Their row logic
+    runs here on a copy of the runner whose rows have blocked cleared, for the day the relay image carries a
+    marker the runner can check; test_tx_row_tuner_rows_refuse_without_the_relay_image keeps the refusal."""
+    d = rig.tmp / "unblocked" / "tools"
+    (d / "swd").mkdir(parents=True, exist_ok=True)
+    shutil.copy(HERE.parent / "stockaddrs.py", d / "stockaddrs.py")
+    shutil.copy(RUN, d / "swd" / "run.py")
+    t = (HERE / "txrows.py").read_text()
+    assert t.count("blocked=RELAY_BLOCK") == 3     # rows 58, 59 and 60-61
+    (d / "swd" / "txrows.py").write_text(t.replace("blocked=RELAY_BLOCK", "blocked=None"))
+    rig.run_py = d / "swd" / "run.py"
+
+
 def r2_rig(rig, n, **over):
+    if n in (54, 55):   # the 80 m cap image: LTO leaves drive_caps in the debug info only (fix-sitting-3)
+        rig.env["STANDIN_GDB_INFO"] = json.dumps({"drive_caps": 'Symbol "drive_caps" is optimized out.'})
+    if n in (58, 59, 60, 61):
+        unblocked(rig)
     kw = dict(hz=7030000, pitch=600, offset=0)
     kw.update(R2_ROWS[n][0])
     kw.update(over)
     s1 = R2_ROWS[n][4]
+    if n in (58, 59, 60, 61):
+        kw.setdefault("tables", GDB_TABLES_569)
     elf = tx_rig(rig, **dict(kw, confirm=not s1 and kw["step"] > 1))
     if s1:
-        step1_file(rig, elf, name=s1)
+        step1_file(rig, elf, name=s1, extra="dial %d Hz (as do_row writes it)\n" % kw["hz"])
+    rig.mem["bytes"]["0x%08x" % HOLD_569] = 10
     rig.mem["words"]["0x%08x" % (TXL + 28)] = kw["step"]
     return elf, kw
 
@@ -4232,8 +4261,9 @@ def test_tx_row_rows2_prompt_check_and_record(rig, n):
     assert p.returncode == 0, p.stdout
     mode = "TUNE, any mode" if n in (58, 60, 61) else "CW" if kw["mode"] == 2 else "FM"
     assert "the owner keys now: " in p.stdout and "%d Hz %s, step %d" % (kw["hz"], mode, kw["step"]) in p.stdout, p.stdout
-    if set_line:
-        assert "set first: " + set_line in p.stdout, p.stdout
+    if set_line:   # rows 58, 60 and 61 name setting 569's range first (review-sitting-2 L6)
+        pre = "Setting 569 2 W to 25 W; " if n in (58, 60, 61) else ""
+        assert "set first: " + pre + set_line in p.stdout, p.stdout
     if n == 59:
         assert "key-up count 0: no key-up since the radio started" in p.stdout, p.stdout
     path, text = tx_file(p)
@@ -4268,9 +4298,10 @@ def test_tx_row_rows2_refuses_a_wrong_setting(rig, n, over, why):
     no_writes(rig)
 
 
-def pa_rig(rig, limit=45, count=(0,) * 8, flags=(0,) * 8, tables=GDB_TABLES_878):
+def pa_rig(rig, limit=45, count=(0,) * 8, flags=(0,) * 8, tables=GDB_TABLES_878, temp=48):
     elf = tx_rig(rig, step=1, mode=5, count=count, flags=flags, tables=tables, confirm=False)
     rig.mem["bytes"]["0x%08x" % PA_LIM] = limit
+    rig.mem["words"]["0x%08x" % (TXL + 52)] = temp & 0xFFFF     # the last key-up's PA temperature at its unkey
     return elf
 
 
@@ -4316,3 +4347,109 @@ def test_setting_text_units():
     assert t.setting_text((878, "PA TEMP LIMIT", 40, 70), 45, 878) == "45 °C"
     assert t.setting_text((673, "WATT LIMIT", 1, 25), 10, 673) == "10 W"
     assert t.setting_text((672, "WATT PROTECT", 0, 1), 1, 672) == "on"
+
+
+# fix-sitting-2: review-sitting-2's findings
+S53 = "row-53-20261218T000000Z.txt"
+
+
+def test_tx_row_owner_dial_gate_counts_only_near_its_dial(rig):
+    elf, kw = cw_rig(rig, 48)
+    step1_file(rig, elf, name=S53, extra="dial 3790000 Hz (80 m)\n")     # M1: 230 kHz from row 48's dial
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "keyed on 3790000 Hz; its SWR counts within 17800 Hz" in p.stdout, p.stdout
+    assert "the owner keys now" not in p.stdout
+    elf, kw = cw_rig(rig, 48)          # a fresh rig: the refused run above used up the stand-in's unkeyed reads
+    step1_file(rig, elf, name=S53)                                         # no dial line: refused too
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "row-53-20261218T000000Z.txt has no dial" in p.stdout, p.stdout
+    assert "the owner keys now" not in p.stdout
+
+
+def test_tx_row_80m_cap_rows_need_the_cap_image(rig):
+    elf = tx_rig(rig, step=25, hz=CW_DIAL["80 m"], confirm=False)
+    step1_file(rig, elf, name=S53, extra="dial %d Hz\n" % CW_DIAL["80 m"])
+    for n in ("54", "55"):
+        p = tx_run(rig, n, elf)
+        assert p.returncode == 2 and "needs an image with drive_caps (the 80 m cap, #50)" in p.stdout, p.stdout
+
+
+def test_tx_row_80m_cap_rows_read_the_cap_from_debug_info(rig):
+    # fix-sitting-3: LTO leaves no nm symbol for drive_caps; gdb's "optimized out" is the cap image
+    elf = tx_rig(rig, step=25, hz=CW_DIAL["80 m"], confirm=False)
+    step1_file(rig, elf, name=S53, extra="dial %d Hz\n" % CW_DIAL["80 m"])
+    rig.env["STANDIN_GDB_INFO"] = json.dumps({"drive_caps": 'Symbol "drive_caps" is optimized out.'})
+    p = tx_run(rig, "54", elf)
+    assert "drive_caps: in this image (its debug info)" in tx_file(p)[1] and "needs an image with" not in p.stdout, p.stdout
+    rig.env["STANDIN_GDB_INFO"] = json.dumps({"drive_caps": 'No symbol table is loaded.  Use the "file" command.'})
+    p = tx_run(rig, "55", elf)
+    assert p.returncode == 2 and "gdb gave no answer on drive_caps" in p.stdout, p.stdout
+
+
+CAP80M_ELF = Path.home() / "Work/pmr171-wt/cap-80m/build/uhsdr/fw-i40h7-pmr171.elf"
+NOCAP_ELF = Path.home() / "Work/pmr171-wt/cw-fix/build/uhsdr/fw-i40h7-pmr171.elf"
+
+
+@pytest.mark.parametrize("elf,has", [(CAP80M_ELF, True), (NOCAP_ELF, False)])
+def test_tx_row_80m_cap_check_on_real_images(elf, has):
+    # fix-sitting-3: cap-80m's image (drive_caps optimized out, no nm symbol) and cw-fix's (no drive_caps)
+    if not elf.exists() or not shutil.which("gdb"):
+        pytest.skip("needs %s and gdb" % elf)
+    spec = importlib.util.spec_from_file_location("pmr171_txrows_cap", HERE / "txrows.py")
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    assert t.has_symbol(str(elf), "drive_caps") is has
+
+
+@pytest.mark.parametrize("n", ["58", "59", "60", "61"])
+def test_tx_row_tuner_rows_refuse_without_the_relay_image(rig, n):
+    elf = tx_rig(rig, step=1, hz=7100000, confirm=False)
+    p = tx_run(rig, n, elf)
+    assert p.returncode == 2 and "needs the tuner relay image" in p.stdout and "tuner-plan row 2" in p.stdout, p.stdout
+    assert "the owner keys now" not in p.stdout
+
+
+def test_tx_row_long_tune_hold_bounds_setting_569():
+    t = txrows_module("txrows_l6")
+    for n in (58, 60, 61):
+        assert t.ROWS[n]["need_in"] == {569: (2, 25)} and t.ROWS[n]["hold"] == 25
+
+
+def test_tx_row_pa_temp_refusal_key_up_followed_to_its_unkey(rig):
+    elf = pa_rig(rig, count=(0, 0, 1, 1, 1, 1, 1, 1), flags=(0, 0, 1, 1, 0, 0, 0, 0))
+    p = tx_run(rig, "57", elf, "--wait", "5")
+    assert p.returncode == 3 and "the refusal did not act; unkey now" in p.stdout, p.stdout
+    assert "unkeyed: 3010 ms keyed" in p.stdout, p.stdout       # L1: watched to the unkey
+
+
+@pytest.mark.parametrize("temp,shown", [(40, "40 degC"), (0x8000, "not known")])
+def test_tx_row_pa_temp_refusal_needs_the_pa_at_the_limit(rig, temp, shown):
+    p = tx_run(rig, "57", pa_rig(rig, temp=temp), "--wait", "1")
+    assert p.returncode == 2 and "the PA temperature the radio last read (%s) is not at or over the limit read " \
+        "back (45)" % shown in p.stdout, p.stdout
+    assert "presses now" not in p.stdout
+
+
+def test_tx_row_pa_temp_refusal_asks_for_the_limit_back(rig):
+    p = tx_run(rig, "57", pa_rig(rig), "--wait", "1")
+    assert p.returncode == 0 and "PA temperature at the last key-up's unkey: 48 degC" in p.stdout, p.stdout
+    assert "sets the PA temp limit (setting 878) back over the PA's temperature" in p.stdout, p.stdout
+
+
+def test_tx_row_under_the_floor_off_40m_names_no_row_23(rig):
+    elf, kw = cw_rig(rig, 48)
+    step1_file(rig, elf, name=S53, fwd=0.01, extra="dial %d Hz\n" % kw["hz"])
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "no row confirms at a higher step on 80 m (row 23 is 40 m only)" in p.stdout, p.stdout
+    assert "row 23 at step" not in p.stdout
+
+
+def test_tx_row_same_as_needs_a_row_that_counts(rig):
+    elf, kw = cw_rig(rig, 44)
+    rig.mem["words"]["0x%08x" % (TXL + 28)] = kw["step"]
+    path, text = tx_file(tx_run(rig, "44", elf))
+    assert "result: passed" in text
+    open(path, "w").write(text.replace("antenna: dummy load", "antenna: another"))     # L5
+    elf, kw = cw_rig(rig, 45)
+    p = tx_run(rig, "45", elf)
+    assert p.returncode == 2 and "no passed row 44 into 'dummy load', made with this ELF" in p.stdout, p.stdout
