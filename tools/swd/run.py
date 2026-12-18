@@ -1391,7 +1391,7 @@ def txlast_lines(reads, ctx):
             % (w[1], "keyed now" if fl & 1 else "ended", w[2], w[3], w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0,
                ", an invalid SWR read" if fl & 8 else "", counts),
             "last key-up drive at the forward peak: step %d, DAC1 %d and %d, factor %.3f; forward trim %d, meter scale %d %%; %s"
-            % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
+            % (w[7], w[8] & 0xFFFF, w[8] >> 16, (w[9] & 0xFFFF) / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
                ", ".join(acted) if acted else "no trip"),
             "last key-up PA temperature: at key-up %s, peak while keyed %s, at unkey %s"
             % tuple(txl_temp(v) for v in (w[12] & 0xFFFF, w[12] >> 16, w[13] & 0xFFFF))]

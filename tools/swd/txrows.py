@@ -271,6 +271,9 @@ def owner_notes(args):
                            % (ours, ROWS[args.n]["within"] * 100, "yes" if d <= ROWS[args.n]["within"] else "no", d * 100))
         else:
             out.append("no peak forward in the file: the row did not reach its unkey")
+        rf = [float(v) for v in re.findall(r"^raw forward W: ([0-9.]+)$", text, flags=re.M)]
+        out.append("ratio owner / raw forward: %.3f" % (args.owner_watts / rf[-1]) if rf and rf[-1]
+                   else "ratio owner / raw forward: none, the row's record has no raw forward")
     with open(path, "a") as f:
         f.write("\n".join(out) + "\n")
     if ROWS[args.n].get("ratios"):
@@ -291,15 +294,17 @@ def newest(rows_dir, n, pattern):
 
 
 def ratio_lines(rows_dir):
-    rs = [newest(rows_dir, n, r"^ratio owner / peak forward: ([0-9.]+)$") for n in (5, 6, 7, 8)]
+    # fix-107-2 (review of #107, M2): the owner's watts over forward before the curve and the scale, the factor
+    # limit_x100 is set from (meters.h); over the peak forward they would measure the curve's error
+    rs = [newest(rows_dir, n, r"^ratio owner / raw forward: ([0-9.]+)$") for n in (5, 6, 7, 8)]
     if None in rs:
-        return ["ratios: rows %s have no owner's reading yet" % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None),
-                "scale: not worked out"]
+        return ["ratios: rows %s have no owner's reading over a raw forward yet"
+                % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None), "limit_x100: not worked out"]
     mean = sum(rs) / 4
     agree = all(abs(r - mean) <= 0.10 * mean for r in rs)
-    return ["ratios rows 5-8: %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
+    return ["ratios rows 5-8 (owner / raw forward): %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
                                                                  "all" if agree else "not all"),
-            "scale (the plan's mean x 100, to the nearest 10): %s; saved only after job A (meter-users)"
+            "limit_x100 (the mean x 100, to the nearest 10): %s; set in the model's meters row, with limit_measured 1"
             % (int(round(mean * 10)) * 10 if agree else "none, the ratios disagree")]
 
 
@@ -438,6 +443,8 @@ def checks(row, w, txl, exps):
             "SWR: %.2f" % (w[6] / 100.0), "step at the peak: %d" % w[7])
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
+    raw = w[9] >> 16    # fix-107-2: forward before the curve and the scale (fwd_x1_w), mW; 0 in an image before it
+    row.add("raw forward W: %.3f" % (raw / 1000.0) if raw else "raw forward W: not in this image's record")
     if w[7] != sp["step"]:
         row.fail("check: step at the peak %d, the row's %d: no" % (w[7], sp["step"]))
     fl, reason = w[11], w[11] >> 8 & 0xFF

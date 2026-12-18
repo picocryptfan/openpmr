@@ -379,10 +379,11 @@ static void test_txlast(void)
     meters_txlast_key(&r, true, 1000, 7165000, 31);
     meters_txlast_reading(&r, &p, &d);
     d.step = 24; d.dac1 = 999;
-    p = (meters_power_t){ .fwd_w = 23.0f, .rev_w = 0.2f, .swr = 1.2f, .fwd_count = 1234.4f, .rev_count = 56.6f };
+    p = (meters_power_t){ .fwd_w = 23.0f, .rev_w = 0.2f, .swr = 1.2f, .fwd_count = 1234.4f, .rev_count = 56.6f,
+                          .fwd_x1_w = 1.6004f };
     meters_txlast_reading(&r, &p, &d);
     d.step = 3;
-    p = (meters_power_t){ .fwd_w = 20.0f, .rev_w = 0.1f, .swr = NAN, .fwd_count = 1100.0f, .rev_count = 900.0f };
+    p = (meters_power_t){ .fwd_w = 20.0f, .rev_w = 0.1f, .swr = NAN, .fwd_count = 1100.0f, .rev_count = 900.0f, .fwd_x1_w = 1.4f };
     meters_txlast_reading(&r, &p, &d);
     meters_txlast_trip(&r, 16, true, false, false);
     meters_txlast_key(&r, true, 2000, 7165000, METERS_TXL_TEMP_NONE);
@@ -392,7 +393,7 @@ static void test_txlast(void)
     CHECK(r.temp_kp == (31u | 45u << 16) && r.temp_un == 44u, "PA temperatures 0x%08x 0x%08x", r.temp_kp, r.temp_un);
     CHECK(r.keyups == 1 && r.tx_hz == 7165000 && r.keyed_ms == 3000, "key-up %u %u %u", r.keyups, r.tx_hz, r.keyed_ms);
     CHECK(r.fwd_mw == 23000 && r.rev_mw == 500 && r.swr_x100 == 190, "peaks %u %u %u", r.fwd_mw, r.rev_mw, r.swr_x100);
-    CHECK(r.step == 24 && r.dac == (999u | 2000u << 16) && r.factor_x1000 == 1500 && r.scales == (100u | 2300u << 16),
+    CHECK(r.step == 24 && r.dac == (999u | 2000u << 16) && r.factor_x1000 == (1500u | 1600u << 16) && r.scales == (100u | 2300u << 16),
           "drive at the peak: step %u dac 0x%08x", r.step, r.dac);
     CHECK(r.counts == (1234u | 57u << 16), "counts at the forward peak 0x%08x, want 1234 and 57", r.counts);
     CHECK(r.flags == (METERS_TXL_WATT | METERS_TXL_SWR_BAD | 16u << 8), "flags 0x%x", r.flags);
@@ -489,18 +490,33 @@ static void test_pair(void)
                 best = s;
             }
         }
-        meters_t m;
-        meters_init(&m, METERS_PMR171, 0);
-        bool d = false;
-        for (unsigned k = 0; k < 10 && !d; k++)
-            d = meters_feed_pwr_trip(&m, (uint16_t)fc, (uint16_t)rc, 100, 100, 100, 100);
-        float pf = 0.0f, pr = 0.0f;
-        meters_ratio_pair(&m, &pf, &pr);
-        const double s = ratio_swr(pf, pr), curved = ratio_swr(m.pwr.fwd_w, m.pwr.rev_w);
-        CHECK(d && near(f, 1.0, 0.01) && near(best, want[i], 0.02), "case %u: forward %.3f W, true SWR %.2f", i, f, best);
-        CHECK(near(s, want[i], 0.03) && near(s, m.pwr.swr, 0.01) && near(s, m.trip_swr, 0.01),
-              "true SWR %.2f reads %.2f from the pair (meter %.2f, trip %.2f)", best, s, m.pwr.swr, m.trip_swr);
-        CHECK(curved < 0.6 * want[i], "the curved forward beside reflected reads %.2f: the case can't tell the pairs apart", curved);
+        /* fix-107-2 (review of #107, untested 1): also at a meter scale of 2300, where the pair must not move */
+        static const uint16_t sc[] = { 100, 2300 };
+        float f100 = 0.0f, r100 = 0.0f;
+        for (unsigned j = 0; j < 2; j++) {
+            meters_t m;
+            meters_init(&m, METERS_PMR171, 0);
+            m.meter_scale = sc[j];
+            bool d = false;
+            for (unsigned k = 0; k < 10 && !d; k++)
+                d = meters_feed_pwr_trip(&m, (uint16_t)fc, (uint16_t)rc, 100, 100, 100, 100);
+            float pf = 0.0f, pr = 0.0f;
+            meters_ratio_pair(&m, &pf, &pr);
+            const double s = ratio_swr(pf, pr), curved = ratio_swr(m.pwr.fwd_w, m.pwr.rev_w);
+            CHECK(d && near(f, 1.0, 0.01) && near(best, want[i], 0.02), "case %u: forward %.3f W, true SWR %.2f", i, f, best);
+            CHECK(near(s, want[i], 0.03) && near(s, m.pwr.swr, 0.01) && near(s, m.trip_swr, 0.01),
+                  "scale %u: true SWR %.2f reads %.2f from the pair (meter %.2f, trip %.2f)", (unsigned)sc[j], best, s,
+                  m.pwr.swr, m.trip_swr);
+            CHECK(curved < 0.6 * want[i], "scale %u: the curved forward beside reflected reads %.2f: the case can't tell the pairs apart",
+                  (unsigned)sc[j], curved);
+            if (j == 0) {
+                f100 = pf;
+                r100 = pr;
+                CHECK(near(pf, f, 0.02), "the pair's forward %.3f W, the stock's %.3f W", pf, f);
+            } else
+                CHECK(pf == f100 && pr == r100, "scale %u: the pair %.4f and %.4f W moved from %.4f and %.4f W at 100",
+                      (unsigned)sc[j], pf, pr, f100, r100);
+        }
     }
 }
 

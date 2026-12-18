@@ -132,7 +132,8 @@ typedef struct {
     uint32_t swr_x100;        /* peak SWR x100 */
     uint32_t step;            /* power step at the forward peak */
     uint32_t dac;             /* DAC1 channel 1 (low 16) and 2 (high 16) at the forward peak */
-    uint32_t factor_x1000;    /* the I/Q power factor x1000 at the forward peak */
+    uint32_t factor_x1000;    /* the I/Q power factor x1000 (low 16) and, fix-107-2, forward before the curve and the
+                               * scale, fwd_x1_w, in mW to 65535 (high 16; 0 in an image before it), at the forward peak */
     uint32_t scales;          /* the forward trim (low 16) and the meter scale (high 16) */
     uint32_t flags;           /* METERS_TXL_*; bits 8-15: the last trip's reason (txprotect's), 0 none */
     uint32_t temp_kp;         /* PA degC, int16 each: at the key-up (low 16), peak while keyed (high 16) */

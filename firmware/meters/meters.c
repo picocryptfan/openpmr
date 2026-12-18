@@ -374,7 +374,7 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
             r->fwd_mw = f;
         r->step = d->step;
         r->dac = (uint32_t)d->dac1 | (uint32_t)d->dac2 << 16;
-        r->factor_x1000 = d->factor_x1000;
+        r->factor_x1000 = (uint32_t)d->factor_x1000 | txl_c16(p->fwd_x1_w * 1000.0f) << 16;   /* fix-107-2: tx rows 5-8 */
         r->scales = (uint32_t)d->fwd_trim | (uint32_t)d->meter_scale << 16;
         r->counts = txl_c16(p->fwd_count) | txl_c16(p->rev_count) << 16;
     }
