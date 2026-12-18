@@ -53,4 +53,6 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - `a589eb9d`: `run.py`'s comment says the 36 bytes read are the 9 words up to `tries`/`failed`, and the last 4 of 40 are `map`, not decoded. 36 stays: `trly_symbol` wants at least 36 bytes, and nothing in the row needs `map`.
 - Panelsim's stub row (`tools/panelsim/main/stubs.c`) names the new fields (no start-up there).
 - Device effect not checked: the relays now click after the EEPROM and variant reads, not between rows 6 and 7. Step 1 above covers it.
-- Next: `firmware-pmr171` build on `a589eb9d` (below once done), panelsim tuner scenes, then aramder's re-review of #26.
+- Checks on `de831942` (code as `a589eb9d`): the 19 host tests that link `expander.c`, and test_tuner (1062 checks, 0 failed), all pass. `firmware-pmr171` through `tools/build-uhsdr.sh` on `a589eb9d`: no error lines in its log, layout ok, eeprom ok, bool order 0 failing; its exit status was not captured.
+- Not run (call budget): the panelsim tuner scenes (`tools/panelsim`, relay elf), owed since `stubs.c` changed; the firmware path change has no device run.
+- Next: the panelsim relay scenes, then aramder's re-review of #26.
