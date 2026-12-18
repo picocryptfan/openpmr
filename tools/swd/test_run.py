@@ -4098,3 +4098,124 @@ def test_tx_row_cw_block_owner_notes_refuse(rig, args, why):
     assert q.returncode == 2 and why in q.stdout, q.stdout
     q = tx_run(rig, "30", "--tone", "none", "--row-file", path)
     assert q.returncode == 0 and "speaker tone: none" in open(path).read()
+
+
+# rows-runner-2: cap-80m (54-56), pa-temp-limit's refusal (57), tuner-plan rows 5, 7 and 8 (58-61).
+# n: (rig settings, the set line, the asks, the row it pairs with or None, the step-1 file it needs)
+PA_LIM = 0x24003302
+GDB_TABLES_878 = {"ConfigEntryInfo": "{{typeId = 1, id = 878, val_ptr = 0x%x <pmr171_pa_temp_limit>, "
+                  "val_default = 70}}" % PA_LIM,
+                  "st_table": "{{key = 878, group = 2 '\\002', mul = 1 '\\001', lo = 40, hi = 70, step = 1, "
+                  "label = 0x8160 \"PA temp limit\", unit = 0x8170 \" C\"}}"}
+R2_ROWS = {
+    54: (dict(mode=5, step=25, hz=CW_DIAL["80 m"]), "FM, a dial in 80 m", ("watts",), None, "row-53-20261218T000000Z.txt"),
+    55: (dict(mode=2, step=25, hz=CW_DIAL["80 m"]), "CW, the dial row 54 passed on", ("watts",), 54,
+         "row-53-20261218T000000Z.txt"),
+    56: (dict(mode=5, step=25, hz=7165000), None, ("watts",), None, None),
+    58: (dict(mode=5, step=1, hz=7100000), "a dial in 40 m, the power step", ("watts", "note"), None, None),
+    59: (dict(mode=5, step=1, hz=7100000), "power off and on, FM, the dial row 58 passed on", ("note",), 58, None),
+    60: (dict(mode=5, step=1, hz=14100000), "a dial in 20 m, the power step", ("watts", "note"), None, None),
+    61: (dict(mode=5, step=1, hz=CW_DIAL["80 m"]), "a dial in 80 m, the power step", ("watts", "note"), None, None),
+}
+
+
+def r2_rig(rig, n, **over):
+    kw = dict(hz=7030000, pitch=600, offset=0)
+    kw.update(R2_ROWS[n][0])
+    kw.update(over)
+    s1 = R2_ROWS[n][4]
+    elf = tx_rig(rig, **dict(kw, confirm=not s1 and kw["step"] > 1))
+    if s1:
+        step1_file(rig, elf, name=s1)
+    rig.mem["words"]["0x%08x" % (TXL + 28)] = kw["step"]
+    return elf, kw
+
+
+@pytest.mark.parametrize("n", sorted(R2_ROWS))
+def test_tx_row_rows2_prompt_check_and_record(rig, n):
+    set_line, asks, pair = R2_ROWS[n][1], R2_ROWS[n][2], R2_ROWS[n][3]
+    if pair:
+        elf, _ = r2_rig(rig, pair)
+        assert tx_run(rig, str(pair), elf).returncode == 0
+    elf, kw = r2_rig(rig, n)
+    p = tx_run(rig, str(n), elf)
+    assert p.returncode == 0, p.stdout
+    mode = "TUNE, any mode" if n in (58, 60, 61) else "CW" if kw["mode"] == 2 else "FM"
+    assert "the owner keys now: " in p.stdout and "%d Hz %s, step %d" % (kw["hz"], mode, kw["step"]) in p.stdout, p.stdout
+    if set_line:
+        assert "set first: " + set_line in p.stdout, p.stdout
+    if n == 59:
+        assert "key-up count 0: no key-up since the radio started" in p.stdout, p.stdout
+    path, text = tx_file(p)
+    assert os.path.basename(path).startswith("row-%02d-" % n) and "dial %d Hz" % kw["hz"] in text
+    assert "result: passed" in text
+    want = "then, no radio: run.py tx-row %d %s --row-file %s" % (n, " ".join(
+        {"watts": "--owner-watts W", "note": '--note "..."'}[k] for k in asks), path)
+    assert want in p.stdout, p.stdout
+    q = tx_run(rig, str(n), *sum((CW_ASK_ARGS[k] for k in asks), ()), "--row-file", path)
+    assert q.returncode == 0, q.stdout
+    text = open(path).read()
+    for k, line in (("watts", "owner watts: 4.20"), ("note", "note: known carrier 7012300 Hz")):
+        if k in asks:
+            assert line in text, (line, text)
+    no_writes(rig)
+
+
+@pytest.mark.parametrize("n,over,why", [
+    (54, dict(hz=7030000), "dial 7030000 Hz (40 m), the row needs a dial in 80 m"),
+    (55, dict(), "row 55 keys on the dial row 54 passed on; no passed row 54"),
+    (56, dict(step=5), "power step 5, the row needs step 25: set it first"),
+    (58, dict(step=5), "power step 5, the row needs step 1: set it first"),
+    (58, dict(tune=20), "power step 5, the row needs step 1: set it first"),
+    (60, dict(hz=7100000), "dial 7100000 Hz (40 m), the row needs a dial in 20 m"),
+    (59, dict(count=(2, 2, 3, 3, 3, 3, 3, 3)), "the radio's key-up count is 2: the row needs the radio powered off and on first"),
+])
+def test_tx_row_rows2_refuses_a_wrong_setting(rig, n, over, why):
+    elf, _ = r2_rig(rig, n, **over)
+    p = tx_run(rig, str(n), elf)
+    assert p.returncode == 2 and "refused: " in p.stdout and why in p.stdout, p.stdout
+    assert "keys now" not in p.stdout
+    no_writes(rig)
+
+
+def pa_rig(rig, limit=45, count=(0,) * 8, flags=(0,) * 8, tables=GDB_TABLES_878):
+    elf = tx_rig(rig, step=1, mode=5, count=count, flags=flags, tables=tables, confirm=False)
+    rig.mem["bytes"]["0x%08x" % PA_LIM] = limit
+    return elf
+
+
+def test_tx_row_pa_temp_refusal_passes_with_no_key_up(rig):
+    elf = pa_rig(rig)
+    p = tx_run(rig, "57", elf, "--wait", "1")
+    assert p.returncode == 0, p.stdout
+    assert "PA temp limit (setting 878): 45 C" in p.stdout and "set: PA temp limit 40 C to 70 C; the PA temp limit" \
+        in p.stdout, p.stdout
+    assert "the owner presses now: PTT on the mic, 3 s; 7165000 Hz FM, step 1" in p.stdout, p.stdout
+    assert "no key-up in 1 s: refused, as the row expects" in p.stdout and "the owner keys now" not in p.stdout
+    path, text = tx_file(p)
+    assert "result: passed" in text and "PA temp limit (setting 878): 45 C" in text
+    assert ("then, no radio: run.py tx-row 57 --note \"...\" --row-file %s" % path) in p.stdout, p.stdout
+    q = tx_run(rig, "57", "--note", "PA 48 C, limit 45 C, NO TX: HIGH TEMP", "--row-file", path)
+    assert q.returncode == 0 and "note: PA 48 C, limit 45 C" in open(path).read(), q.stdout
+    no_writes(rig)
+
+
+def test_tx_row_pa_temp_refusal_fails_on_a_key_up(rig):
+    elf = pa_rig(rig, count=(0, 0, 1, 1, 1, 1, 1, 1), flags=(0, 0, 1, 1, 0, 0, 0, 0))
+    p = tx_run(rig, "57", elf, "--wait", "5")
+    assert p.returncode == 3, p.stdout
+    assert "keyed: key-up 1 since start at 7165000 Hz: the refusal did not act; unkey now" in p.stdout, p.stdout
+    assert "result: passed" not in tx_file(p)[1]
+
+
+@pytest.mark.parametrize("over,why", [
+    (dict(limit=75), "PA temp limit (setting 878) is 75 C, the row needs 40 C to 70 C: set it first"),
+    (dict(limit=30), "PA temp limit (setting 878) is 30 C, the row needs 40 C to 70 C: set it first"),
+    (dict(tables=GDB_TABLES), "this image has no setting 878"),
+])
+def test_tx_row_pa_temp_refuses_a_wrong_setting(rig, over, why):
+    elf = pa_rig(rig, **over)
+    p = tx_run(rig, "57", elf, "--wait", "1")
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert "presses now" not in p.stdout
+    no_writes(rig)

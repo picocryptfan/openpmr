@@ -177,6 +177,42 @@ ROWS = {r["n"]: r for r in (
     R(n, "step 1, FM on the owner's dial in %s: the antenna and SWR before rows %d-%d" % (b, r, r + 1), hz=None,
       band=b, set="FM, a dial in %s" % b, settles="the antenna's SWR on %s before rows %d-%d" % (b, r, r + 1))
     for n, b, r in ((52, "12 m", 46), (53, "80 m", 48))
+) + (
+    # cap-80m (#50; docs/reports/cap-80m.md on cap-80m, radio rows 3-5): the 80 m drive cap at step 25 on the
+    # owner's 80 m dial (rows 48-49's way, row 53 first); CW keys on the FM row's dial; 40 m as before the cap
+    R(54, "cap-80m: FM at step 25 on the owner's 80 m dial: about 14 W expected (27 W before the cap)", step=25,
+      hz=None, band="80 m", set="FM, a dial in 80 m", asks=("watts",),
+      settles="the 80 m cap in FM at step 25 (cap-80m row 3)"),
+    R(55, "cap-80m: CW at step 25 on row 54's dial: about 12 W expected (22 W before the cap)", mode=CW, step=25,
+      hz=None, band="80 m", key="straight key down, 3 s", same_as=54, set="CW, the dial row 54 passed on",
+      asks=("watts",), against=54, settles="the 80 m cap in CW at step 25 (cap-80m row 4)"),
+    R(56, "cap-80m: FM on 40 m at step 25: as before the cap", step=25, asks=("watts",),
+      settles="that the cap leaves 40 m as it was (cap-80m row 5; power-run-16dec)"),
+    # pa-temp-limit (its report, Next): the owner sets the PA temp limit (setting 878, 40-70 C) under the PA's
+    # temperature and presses PTT; the firmware must refuse (HIGH_TEMP). A key-up that goes through fails the row.
+    R(57, "pa-temp-limit: PTT with the PA temp limit under the PA's temperature: the key-up refused",
+      need_in={878: (40, 70)}, refuse="HIGH_TEMP, the PA too hot", set="the PA temp limit under the PA's temperature now",
+      asks=("note",), note="the PA temperature the screen showed, the limit set, and the screen's refusal text",
+      settles="that a key-up at or over the PA temp limit is refused (pa-temp-limit)"),
+    # tuner-plan's radio rows 5, 7 and 8 (docs/reports/tuner-plan.md): ours, at the lowest step. Its row 3 is
+    # tx-row 3. Its row 6 (band change away and back, the match back with no carrier) has no runner row: nothing
+    # this branch reads shows the band change or the tuner's match (#117's reads are not on master).
+    R(58, "tuner-plan 5: a long TUNE at the lowest step on the owner's 40 m dial", mode=None, hz=None, band="40 m",
+      tune=True, hold=25, key="hold TUNE (a long press); the tune ends by itself",
+      set="a dial in 40 m, the power step (or TUNE's power) at the lowest", asks=("watts", "note"),
+      note="our SWR on the screen, the clicks, how long the tune ran, the T, the end text",
+      settles="our long TUNE at the lowest step on 40 m (tuner-plan row 5)"),
+    R(59, "tuner-plan 7: after a power off and on, a 3 s key-up at step 1 on row 58's dial", hz=None, band="40 m",
+      same_as=58, fresh=True, set="power off and on, FM, the dial row 58 passed on", asks=("note",),
+      note="the SWR on the screen, any clicks at the power-on or the key-up, the T",
+      settles="whether row 58's match is back after a power cycle (tuner-plan row 7)"),
+) + tuple(
+    R(n, "tuner-plan 8: row 58's long TUNE at the lowest step on the owner's %s dial" % b, mode=None, hz=None,
+      band=b, tune=True, hold=25, key="hold TUNE (a long press); the tune ends by itself",
+      set="a dial in %s, the power step (or TUNE's power) at the lowest" % b, asks=("watts", "note"),
+      note="our SWR on the screen, the clicks, how long the tune ran, the T, the end text",
+      settles="our long TUNE at the lowest step on %s (tuner-plan row 8)" % b)
+    for n, b in ((60, "20 m"), (61, "80 m"))
 )}
 # What a row asks the owner after its key-up, as the options that add it to the row file.
 ASKS = {"watts": "--owner-watts W", "rx": "--rx-hz HZ", "tone": "--tone none|HZ", "note": '--note "..."'}
@@ -773,9 +809,11 @@ def guards(row, st, f):
     for i, s in sorted(getattr(row, "settings", {}).items(), reverse=True):
         v = field(st, (s[0], 1))
         row.add("%s (setting %d): %s" % (s[1], i, "not read" if v is None else setting_text(s, v)), show=True)
-        if v != sp["need"][i]:
+        want, rng = (sp.get("need") or {}).get(i), (sp.get("need_in") or {}).get(i)
+        if (v != want) if rng is None else (v is None or not rng[0] <= v <= rng[1]):
             raise Refused("%s (setting %d) is %s, the row needs %s: set it first"
-                          % (s[1], i, "not read" if v is None else setting_text(s, v), setting_text(s, sp["need"][i])))
+                          % (s[1], i, "not read" if v is None else setting_text(s, v), setting_text(s, want)
+                             if rng is None else "%s to %s" % (setting_text(s, rng[0]), setting_text(s, rng[1]))))
     dial = field(st, f["dial"])
     band = [b for b in TX_BANDS if dial is not None and b[0] <= dial <= b[1]]
     if sp["hz"] is None and band:     # the owner's dial, in the row's band (and its CW row's, for an FM row)
@@ -926,6 +964,37 @@ def keyup(row, f, txl, exps, c0, extra):
     return w
 
 
+def refuse_watch(row, txl, c0):
+    """A row that expects the firmware to refuse the key-up (pa-temp-limit): the owner presses PTT within the
+    wait; a key-up seen in it (the count up or the keyed bit) fails the row. Never keys. The runner cannot see
+    the press itself or the refusal's reason: the owner's note records the screen's text."""
+    sp, a = row.spec, row.args
+    row.add("the owner presses now: %s; %d Hz %s, step %d, antenna: %s; the firmware should refuse it (%s); "
+            "this call watches %d s" % (sp["key"], sp["hz"], run.DEMOD_NAMES[sp["mode"]], sp["step"], a.antenna,
+                                         sp["refuse"], a.wait), show=True)
+    poll, t0 = ["init", "mdw 0x%08x %d" % (txl, run.TXL_WORDS), "shutdown"], time.monotonic()
+    try:
+        while time.monotonic() - t0 < a.wait:
+            w = txl_state(row.session("poll", poll), txl)
+            if w[1] > c0 or w[11] & 1:
+                row.fail("keyed: key-up %d since start at %d Hz: the refusal did not act; unkey now" % (w[1], w[2]))
+                break
+            time.sleep(POLL_S)
+    except (run.RunError, Refused, run.Refused) as x:
+        row.fail("the SWD read failed while watching: if keyed, unkey now (%s)" % x)
+        raise
+    row.sub("diag after", ["diag", a.elf])
+    if row.fails:
+        row.add("result: %d check%s failed: exit 3" % (len(row.fails), "" if len(row.fails) == 1 else "s"), show=True)
+        return 3
+    row.add("no key-up in %d s: refused, as the row expects" % a.wait, show=True)
+    row.add("then, no radio: run.py tx-row %d %s --row-file %s" % (sp["n"], " ".join(ASKS[k] for k in sp["asks"]),
+                                                                   row.path), show=True)
+    row.add("ask the owner: whether PTT was pressed in the watch; " + sp["note"], show=True)
+    row.add("result: passed", show=True)
+    return 0
+
+
 def checks(row, w, txl, exps):
     sp = row.spec
     # the floor on the firmware's unscaled watts; a scale outside its bounds is one the firmware ignores (x1)
@@ -989,14 +1058,18 @@ def do_row(row):
     if a.swd_khz:
         run.set_swd_khz(a.swd_khz)
     f = resolve(a.elf, a.rows_dir)
-    if sp.get("need"):   # read by id, named as this image's settings table names them (before and after #61)
-        row.settings = settings_by_id(a.elf, a.rows_dir, sorted(sp["need"]))
-        if max(sp["need"]) not in row.settings:
-            raise Refused("this image has no setting %d (in ConfigEntryInfo and st_table)" % max(sp["need"]))
+    need = dict(sp.get("need") or {})
+    need.update(sp.get("need_in") or {})     # need_in: a range the owner's own value must fall in
+    if need:   # read by id, named as this image's settings table names them (before and after #61)
+        row.settings = settings_by_id(a.elf, a.rows_dir, sorted(need))
+        if max(need) not in row.settings:
+            raise Refused("this image has no setting %d (in ConfigEntryInfo and st_table)" % max(need))
         if any(s[3] > 255 for s in row.settings.values()):
             raise Refused("internal: a setting wider than one byte")
-        sp["set"] = ", ".join("%s %s" % (s[1], setting_text(s, sp["need"][i]))
-                              for i, s in sorted(row.settings.items(), reverse=True))
+        sp["set"] = ", ".join("%s %s" % (s[1], setting_text(s, sp["need"][i]) if i in (sp.get("need") or {}) else
+                                         "%s to %s" % tuple(setting_text(s, x) for x in sp["need_in"][i]))
+                              for i, s in sorted(row.settings.items(), reverse=True)) + (
+                                  "; %s" % sp["set"] if sp.get("need_in") and sp.get("set") else "")
         row.add("set: %s" % sp["set"], show=True)
     row.add("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
     txl = run.diag_symbol(a.elf, run.TXL_SYM, run.TXL_WORDS, need=False)
@@ -1038,8 +1111,15 @@ def do_row(row):
                               "keyed since, so the skip is used; this row keeps its SWR gate" % (w0[1], ku))
             row.add("key-up count %d, equal to the step-1 row's: no key-up since it, so the skip is unused"
                     % w0[1], show=True)
+    if sp.get("fresh"):
+        if w0[1] != 0:
+            raise Refused("the radio's key-up count is %d: the row needs the radio powered off and on first, with no "
+                          "key-up since" % w0[1])
+        row.add("key-up count 0: no key-up since the radio started", show=True)
     guards(row, st, f)
     row.add(phone_guard(a))
+    if sp.get("refuse"):
+        return refuse_watch(row, txl, w0[1])
     w = keyup(row, f, txl, exps, w0[1], a.extra or [])
     row.sub("diag after", ["diag", a.elf])
     if w is not None:
