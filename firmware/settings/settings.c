@@ -173,7 +173,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
-      "The power readings x this, after the curve. 100: none. Test.11's value is not kept." },
+      "Forward power x this, after the curve, and reflected x this. 100: none. Test.11's value is not kept." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
