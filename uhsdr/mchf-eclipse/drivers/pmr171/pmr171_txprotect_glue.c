@@ -138,9 +138,11 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
     const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
     uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed
+    uint32_t pre_next = 0;              // a drive-on after ms: the time from ms to it, in the next tick's dt
     if (keyed && drive_set)
     {
         pre = txpr_pre_drive_ms(last_ms, ms, drive_ms);  // a drive-on after ms (the key-up later in this pass): all of dt
+        pre_next = txpr_post_drive_ms(ms, drive_ms);     // VOX, the key-up in the 10 ms block: the rest, left out next tick
         drive_set = 0;
     }
     last_ms = ms;
@@ -164,6 +166,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
         .pre_key_ms = pre,              // the first keyed tick: txpr counts only the keyed part for the SWR watchdog
+        .pre_next_ms = pre_next,        //   and of the second's, leaves out the time before the drive-on
         .fwd_w = fwd_last,
         .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,

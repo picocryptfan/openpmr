@@ -102,6 +102,9 @@ typedef struct {
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
     uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
                               * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
+    uint32_t pre_next_ms;    /* the first keyed tick only: a drive-on after this tick's time (the key-up ran
+                              * later in the pass, VOX): the time from it to the drive-on, which the second
+                              * keyed tick's dt_ms holds and the SWR watchdog doesn't count; 0: none */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
@@ -124,6 +127,7 @@ typedef struct {
     uint32_t swr_wait_ms;    /* keyed: since the last SWR result */
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
     _Bool    was_keyed, hot_keyed;
+    uint32_t pre_carry_ms;   /* pre_next_ms of the first keyed tick, for the second; 0 after it */
     uint8_t  swr_count;
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
@@ -139,6 +143,9 @@ void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
  * drive-on's. Inside [last_ms, now_ms]: the part before it. Later than now_ms (the key-up ran in the
  * same pass, after the tick's ms was taken): all of dt. Earlier than last_ms: 0 (all of dt counts). */
 uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms);
+/* pre_next_ms for the first keyed tick: a drive-on later than now_ms, the time from now_ms to it;
+ * otherwise (inside the span, or a stale stamp) 0 */
+uint32_t      txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:

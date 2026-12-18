@@ -57,10 +57,16 @@ uint32_t txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms)
     const uint32_t before = drive_ms - last_ms;
     if (before <= dt)
         return before;                  /* the drive went on inside this tick's span */
-    /* after now_ms: all of dt was before the drive; the time from now_ms to the drive-on is then
-     * counted as keyed by the next tick (the safe side, at most one main-loop pass).
+    /* after now_ms: all of dt was before the drive; the time from now_ms to the drive-on is left out
+     * of the next keyed tick (txpr_post_drive_ms, pre_next_ms).
      * Before last_ms (wrapped, a stale stamp): nothing is left out. */
     return (int32_t)before > 0 ? dt : 0u;
+}
+
+uint32_t txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms)
+{
+    const uint32_t after = drive_ms - now_ms;
+    return (int32_t)after > 0 ? after : 0u;
 }
 
 void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
@@ -68,8 +74,12 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const txpr_board_t *b = p->b;
     const _Bool keyed = in->keyed;
     /* the first keyed tick's dt_ms began before the key-up: the SWR watchdog counts only the part
-     * after the drive went on; every later keyed tick counts in full (a stall while keyed) */
-    const uint32_t pre = (keyed && !p->was_keyed) ? (in->pre_key_ms < in->dt_ms ? in->pre_key_ms : in->dt_ms) : 0u;
+     * after the drive went on; so does the second, when the drive went on after the first tick's time
+     * (pre_next_ms); every later keyed tick counts in full (a stall while keyed) */
+    const _Bool first = keyed && !p->was_keyed;
+    const uint32_t pre_want = first ? in->pre_key_ms : keyed ? p->pre_carry_ms : 0u;
+    const uint32_t pre = pre_want < in->dt_ms ? pre_want : in->dt_ms;
+    p->pre_carry_ms = first ? in->pre_next_ms : 0u;
     *out = (txpr_out_t){ .keyup = TXPR_OK, .tripped = TXPR_OK };
 
     if (!keyed || !p->was_keyed) {   /* each key-up starts the timer and the count afresh */

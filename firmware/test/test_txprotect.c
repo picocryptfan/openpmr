@@ -337,6 +337,59 @@ static void test_rekey(void)
     key(); ticks(10); CHECK(!out.unkey && out.tripped == TXPR_OK, "a request after 500 ms keys");
 }
 
+/* txprotect-vox (#86 review): VOX keys up inside the 10 ms block, after the tick took its ms; the switch
+ * takes sw ms, so the drive goes on at ms + sw and the next tick comes 10 ms after that. The glue's
+ * stamps (txpr_pre_drive_ms, txpr_post_drive_ms) through the real core; SWR results every 50 ms after
+ * the drive-on, or none (results 0). Returns the ms from the drive-on to a NO_SWR, or 0 for none in 2 s. */
+static uint32_t vox_keyup(uint32_t sw, _Bool results)
+{
+    fresh(); swr_auto = 0;
+    uint32_t last = 1000, ms = 1010;
+    tick();                                              /* unkeyed, at 1000 */
+    const uint32_t drive = ms + sw;
+    key(); in.dt_ms = ms - last;
+    in.pre_key_ms = txpr_pre_drive_ms(last, ms, drive);
+    in.pre_next_ms = txpr_post_drive_ms(ms, drive);
+    tick();
+    if (out.tripped == TXPR_NO_SWR)
+        return 1;
+    in.pre_key_ms = 0; in.pre_next_ms = 0;
+    uint32_t next_result = drive + 50;
+    for (last = ms, ms = drive + 10; ms - drive <= 2000; last = ms, ms += 10) {
+        in.dt_ms = ms - last;
+        in.swr_new = results && ms >= next_result; in.swr = 1.0f; in.fwd_w = 1.0f;
+        if (in.swr_new)
+            next_result += 50;
+        tick();
+        in.swr_new = 0;
+        if (out.tripped == TXPR_NO_SWR)
+            return ms - drive;
+    }
+    return 0;
+}
+static void test_vox(void)
+{
+    static const uint32_t sw[] = { 0, 50, 200, 400 };
+    for (unsigned i = 0; i < sizeof sw / sizeof sw[0]; i++) {
+        char what[96];
+        snprintf(what, sizeof what, "VOX, %u ms switch, results every 50 ms: no NO_SWR in 2 s", (unsigned)sw[i]);
+        CHECK(vox_keyup(sw[i], 1) == 0, "%s", what);
+        const uint32_t t = vox_keyup(sw[i], 0);
+        snprintf(what, sizeof what, "VOX, %u ms switch, no results: NO_SWR 250 ms after the drive-on (%u)",
+                 (unsigned)sw[i], (unsigned)t);
+        CHECK(t >= TXPR_SWR_STALL_MS && t <= TXPR_SWR_STALL_MS + 10, "%s", what);
+    }
+    CHECK(txpr_post_drive_ms(1245, 1250) == 5, "drive-on after ms: the rest");
+    CHECK(txpr_post_drive_ms(1245, 1245) == 0 && txpr_post_drive_ms(1245, 1100) == 0, "at or before ms: none");
+    CHECK(txpr_post_drive_ms(0xFFFFFFF0u, 0x10u) == 0x20u, "after ms across the SysTick wrap");
+    /* the carry is the second keyed tick's only: a stall after it counts in full */
+    fresh(); swr_auto = 0; tick(); key(); in.pre_key_ms = 10; in.pre_next_ms = 100; tick();
+    in.pre_key_ms = 0; in.pre_next_ms = 0; in.dt_ms = 110; tick();
+    CHECK(!out.unkey, "second keyed tick: 100 ms before the drive-on left out");
+    in.dt_ms = 260; tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "third keyed tick: a 260 ms stall trips");
+    fresh(); swr_auto = 0; tick(); key(); tick(); in.dt_ms = 260; in.pre_next_ms = 260; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "pre_next_ms on a later keyed tick: ignored, the stall counts");
+}
 static void test_watchdogs(void)
 {
     fresh(); tick(); key(); tick(); clock_stop = 1;
@@ -538,6 +591,7 @@ int main(void)
     test_unknown();
     test_rekey();
     test_watchdogs();
+    test_vox();
     test_step_held();
     test_swr_step();
     test_power_store_step();
