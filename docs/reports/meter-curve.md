@@ -62,3 +62,14 @@ Brief `meter-curve` (17 Dec 2026). Branch `meter-curve` from master `07961821`. 
 
 ### Next
 Coordinator: review #107 again with Aram's two items; the merge check.
+
+## Fix round 2 (review of #107 at e16cc110: M1, M2, L2, the pair's size)
+- M1 (`da871e06`): `ui_configuration.h`, right after `EEPROM_FIRST_UNUSED`, fails the build when the meter scale (988), PA temp limit, tuner search or the power table's last id is at or above `EEPROM_FIRST_UNUSED`; when `EEPROM_PMR171_TUNER_MEM` or `_TUNER_SWR` is defined, also when 879 or 964-987 is, or when the meter scale falls inside 964-987. Whoever merges a tuner branch after this keeps, in order: `TUNER_SEARCH 877`, `PA_TEMP_LIMIT 878`, `TUNER_MEM 879`, `PWRTAB 880`, `TUNER_SWR 964` (in place of the "964-987: left for the tuner memory" comment), `METER_SCALE 988`, `EEPROM_FIRST_UNUSED 989`, then the check block unchanged; test_fmapp expects 989.
+- M2 (`272af3b4`): the key-up record's factor word now carries, in its high 16 bits, forward before the curve and the scale (`fwd_x1_w`, mW, to 65535) at the forward peak; 0 in images before this. Same 15 words and magic. `run.py diag` masks the factor to its low 16. `txrows.py` writes "raw forward W" in each row file, adds "ratio owner / raw forward" to the owner's notes, and rows 5-8 now give `limit_x100` (the mean x 100, to the nearest 10) from those ratios, never from the peak forward. An image without the raw forward gives no factor. "ratio owner / peak forward" stays, as the curve's error. Lines #70 will meet in `txrows.py`: `owner_notes` 274-276, `ratio_lines` 296-308, `checks` 446-447.
+- Tests: test_txlast checks the high 16 bits (1.6004 W read as 1600). test_run: `test_tx_row_owner_watts_and_ratios` now feeds 5.6 W over a raw 0.4 W (14.000, `limit_x100` 1400); its old "scale ... 2300" line tested the behaviour M2 removes, so it changed with it. New `test_tx_row_ratios_need_the_raw_forward`.
+- Pair's size (in `272af3b4`): `test_pair` also runs at meter scale 2300 and checks the pair is the same as at 100, and at 100 equal to the stock's watts.
+- L2 (`004f8bc2`): Watt protection help: "Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most."
+- Not done (not in this round): L4 (oproto_glue.c:1372 cast), the retired id 876 in test_settings, the glue and the two-trim curve cases.
+
+### Next
+Build `firmware-pmr171` and run test_meters, test_settings, test_fmapp and the txrows tests once the merge check of e16cc110 ends.
