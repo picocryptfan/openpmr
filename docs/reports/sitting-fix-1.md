@@ -18,7 +18,7 @@ The new and changed tests were run against f4c4267f's `txrows.py` with the new t
 
 ## Tests
 - Selected tests on 5186aa6e: 17 passed.
-- `pytest tools/swd -q`: running (see Next).
+- `pytest tools/swd -q`: 448 passed on 5186aa6e (11 min 6 s; log `~/.cache/openpmr-jobs/sitting-fix-1/suite-1.log`).
 
 ## Next
 - Read the full suite's result and record it here.
