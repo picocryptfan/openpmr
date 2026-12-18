@@ -1153,8 +1153,9 @@ def decode_symbol(reads, ctx, rec):
 # tuner-relays: the tuner relay test image (firmware-pmr171-tunerrelays: PMR171_TUNER_RELAYS on, the
 # tune refused by PMR171_TUNER_NO_TUNE). Our shadows of exp 5 and 6, the relay planner and the tuner's
 # flags, read twice 1 s apart; docs/reports/tuner-relay-image.md lists where each expected value comes from.
-TRLY_SYM, TRLY_WORDS = "rly", 9           # tun_rly_t (firmware/tuner/tuner.h, 36 bytes): want, latched, known, hold g (pad), pulses, fails,
-                                          # quiet_ms (pad), safe, tries failed (pad): the last word holds tries (byte 32) and failed (byte 33)
+TRLY_SYM, TRLY_WORDS = "rly", 9           # tun_rly_t (firmware/tuner/tuner.h, 40 bytes): the 36 read are want, latched, known, hold g (pad),
+                                          # pulses, fails, quiet_ms (pad), safe, tries failed (pad), word 8 holding tries (byte 32) and
+                                          # failed (byte 33); the 4 left are the map pointer, not decoded (trly_symbol: at least 36 bytes)
 TRLY_FLAGS = ("pmr171_tuner_on", "tuning", "pend_start")     # one byte each (pmr171_tuner_glue.c)
 TRLY_LABELS = ("start", "on", "off")
 # At rest after the first tick (#113's driver): the tuner off, last_on 0xFF (pmr171_tuner_glue.c:168) makes a recall due,
