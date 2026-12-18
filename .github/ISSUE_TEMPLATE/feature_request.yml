@@ -1,0 +1,35 @@
+name: Feature request
+description: Something you'd like the radio or the app to do
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        docs/coverage.md lists what is already planned. If your idea is there, say so and add what you'd need from it.
+  - type: textarea
+    id: need
+    attributes:
+      label: What you want to do
+      description: The task or situation, in your own terms, before any solution
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How you'd like it to work
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      multiple: true
+      options:
+        - Radio firmware
+        - Desktop app
+        - Web app
+        - Phone
+        - Docs
+  - type: textarea
+    id: today
+    attributes:
+      label: How you do it today
+      description: Other software or workarounds you use now, if any

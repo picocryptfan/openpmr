@@ -216,7 +216,8 @@ int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
  * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
  * these (SAM reads as AM; a mode none of these is CAT_RM_COUNT, read back as USB). */
 enum cat_rmode { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_COUNT };
-struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: CW-L (CAT) or CW reverse (link) */
+struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: always 0, CW has no side (sideband-free round 5):
+                                                         * CAT's CW-L and the link's CW-R set CW, read back as CW */
 /* A wire mode into s, the sides it doesn't name kept: 1, or 0 for no radio mode (CAT's WFM, PKT, DMR,
  * anything past DMR; the link's past 7), s untouched.  CAT's DIGI keeps DIGI's side. */
 int     cat_rsel_from_cat(uint8_t cat_mode, struct cat_rsel *s);

@@ -101,8 +101,9 @@ class Rig:
         out = []
         for line in self.log.read_text().splitlines():
             argv = json.loads(line)
-            assert argv[:len(hd.OPENOCD_CFG)] == hd.OPENOCD_CFG
-            rest = argv[len(hd.OPENOCD_CFG):]
+            cfg = [c for c in map(hd.openocd_cfg, hd.PROBE_CFG) if argv[:len(c)] == c]
+            assert len(cfg) == 1, argv
+            rest = argv[len(cfg[0]):]
             assert all(rest[i] == "-c" for i in range(0, len(rest), 2))
             out.append(rest[1::2])
         return out
@@ -534,7 +535,7 @@ def test_shared_constants():
     for n in ("FLASH_BASE", "SECTOR", "CPUID", "IDCODE", "OPTSR_CUR", "DEV_IDS", "V_MIN", "V_MAX",
               "IWDG1_SW_BIT", "SWAP_BANK_BIT", "DHCSR", "FLASH_REGS", "FLASH_REG_WORDS",
               "EXP_CACHE", "EXP_WORDS", "EEPROM_CACHE", "EEPROM_CACHE_SIZE", "STORE_BYTE",
-              "BANK_CFG", "OPENOCD_CFG"):
+              "BANK_CFG", "OPENOCD_CFG", "PROBE_CFG"):
         assert getattr(hd, n) == getattr(run, n), n
 
 
@@ -612,3 +613,41 @@ def test_flash_read_size_from_guards(rig):
     flash = [d for d in rig.dumps() if "flash.bin" in d]
     assert len(flash) == 1 and flash[0].endswith(" 0x08000000 0x100000")
     assert os.path.getsize(os.path.join(rig.out, "flash.bin")) == MiB
+
+
+def test_jlink_full_run(rig, capsys):
+    # --probe-type jlink: openocd's J-Link interface and SWD, the whole flash read and kept
+    assert rig.run("--probe-type", "jlink") == 0
+    out = capsys.readouterr().out.splitlines()
+    assert out[0].startswith("guards ok: 3.21 V"), out
+    argvs = [json.loads(line) for line in rig.log.read_text().splitlines()]
+    assert len(argvs) == 4
+    for argv in argvs:
+        assert argv[:4] == ["-f", "interface/jlink.cfg", "-c", "transport select swd"], argv
+        assert argv[4:len(hd.OPENOCD_CFG) + 2] == hd.OPENOCD_CFG[2:], argv
+    with open(os.path.join(rig.out, "flash.bin"), "rb") as f:
+        assert f.read() == bytes(rig.flash)
+    _, f, names = rig.summary()
+    assert names == fields_list("stock") and f["complete"] == "yes"
+    assert f["probe"] == "J-Link EDU Mini V1" and f["voltage"] == "3.21 V"
+
+
+@pytest.mark.parametrize("env,why", [
+    (("STANDIN_MODE", "noprobe"), "the probe isn't answering (Error: No J-Link device found)"),
+    (("STANDIN_VOLTAGE", "0.000"), "target voltage 0.00 V is outside 3.0-3.4 V"),
+])
+def test_jlink_refusals(rig, capsys, env, why):
+    rig.mp.setenv(*env)
+    assert rig.run("--probe-type", "jlink") == 2
+    assert why in capsys.readouterr().out
+    assert rig.dumps() == [] and len(rig.sessions()) == 1
+
+
+def test_jlink_plan(rig, capsys):
+    assert rig.run("--plan", "--probe-type", "jlink", receive=False) == 0
+    assert not rig.log.exists()
+    out = capsys.readouterr().out
+    assert ("openocd arguments: -f interface/jlink.cfg -c transport select swd -c set DUAL_BANK 1 "
+            "-f target/stm32h7x.cfg") in out
+    assert rig.run("--plan", receive=False) == 0
+    assert "openocd arguments: -f interface/stlink.cfg -c set DUAL_BANK 1" in capsys.readouterr().out

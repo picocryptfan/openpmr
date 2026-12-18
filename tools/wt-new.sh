@@ -8,7 +8,7 @@ job=${1:?usage: tools/wt-new.sh <job> [base]}
 [ $# -le 2 ] || { echo "usage: tools/wt-new.sh <job> [base] (one repository since issue #2: no fork base)" >&2; exit 2; }
 mb=${2:-origin/master}
 main=$(dirname "$(git -C "$(dirname "$0")" rev-parse --path-format=absolute --git-common-dir)")
-W=$HOME/Work/pmr171-wt/$job
+W=${OPENPMR_WT_DIR:-$HOME/Work/pmr171-wt}/$job
 cd "$main"
 git fetch -q origin
 git worktree add -q "$W" --no-track -b "$job" "$mb"

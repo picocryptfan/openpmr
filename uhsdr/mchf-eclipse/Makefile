@@ -366,6 +366,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/usbid/usb_ident.c \
 	$(PMR171_FW)/meters/meters.c \
 	$(PMR171_FW)/txprotect/txprotect.c \
+	$(PMR171_FW)/pwrtab/pwrtab.c \
 	$(PMR171_FW)/pttpin/pttpin.c \
 	$(PMR171_FW)/txswitch/txswitch.c \
 	$(PMR171_FW)/txcarrier/txcarrier.c \
@@ -379,7 +380,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/txpolicy \
 	-I$(PMR171_FW)/softi2c -I$(PMR171_FW)/expander -I$(PMR171_FW)/rfpath \
 	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
-	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
+	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171.ld
 endif
 
@@ -503,6 +504,14 @@ $(patsubst %,build-fw/%.o,$(ROOM_B2)): build-fw/%.o: $(PMR171_FW)/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) $(EXTRA_CFLAGS) -fno-lto -MT $@ -MMD -MP -MF $(@:.o=.d) -std=gnu11 -c ${INC_DIRS} $< -o $@
 	$(OC) $$($(PREFIX)arm-none-eabi-objdump -h $@ | awk '$$2 ~ /^\.rodata/ { printf " --rename-section %s=.bank2_ro.ui%s", $$2, $$2 }') $@
+# flash-room-3: -Os for cold code only (screens, menus, settings, key UI, CAT and link parsing), all run from the
+# main loop. The DSP, audio, interrupt handlers, TX switching and TX protection stay -O2: ui_driver.c (it holds
+# the audio interrupt's callback), radio_management.c, the GPS and other UART glue (their IRQ handlers) are not here.
+# Under -flto GCC keeps each function's compile-time optimization level, so the setting holds at link time.
+PMR171_OS_FW := oproto/oproto uiapps/uiapps chanui/chanui uikeys/uikeys uimodes/uimodes cat/cat_dispatch aprsapp/aprsapp \
+	keyscreen/keyscreen chansets/chansets fmapp/fmapp musicapp/musicapp settings/settings
+PMR171_OS_DRV := uiapps_glue cat_glue uikeys_glue oproto_glue mainview_glue uimodes_glue chanui_glue menu_glue
+$(patsubst %,build-fw/%.o,$(PMR171_OS_FW)) $(patsubst %,drivers/pmr171/pmr171_%.o,$(PMR171_OS_DRV)): EXTRA_CFLAGS += -Os
 endif
 
 ifneq ($(FTL_SRC),)

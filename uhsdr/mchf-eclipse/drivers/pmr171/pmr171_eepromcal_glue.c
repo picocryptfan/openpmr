@@ -96,6 +96,16 @@ uint8_t Pmr171EepromCal_StepInEffect(uint8_t step)
     return s != 0u ? s : step;
 }
 
+uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    const int r = pwrtab_row(m, slot);
+    if (r < 0 || point >= PWRTAB_POINTS || m->store_first != EEPROM_PMR171_PWRTAB)
+        return NULL;                    /* the store's layout is the PMR-171's (ui_configuration.c) */
+    return &pmr171_pwrtab[r][point];
+}
+
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
 {
     /* hf-fix: a board not known on the PMR-171's TX row (the TX switch's row()) is refused, -1 */

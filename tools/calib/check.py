@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Check calib.py on synthetic stores, then on the local backup if there is one.
 
-  check.py [--backup PATH]   (default: ~/Work/pmr171-re/swd/dump-*/flash_2M.bin)
+  check.py [--backup PATH]   (default: $STOCK_RE_DIR/swd/dump-*/flash_2M.bin, STOCK_RE_DIR default ~/Work/pmr171-re)
 
 The synthetic stores are built here with made-up values.  On the backup only the
 magic, the size and the stock image's anchors are checked, and nothing read from the
@@ -106,7 +106,7 @@ def main():
     ap.add_argument("--backup")
     a = ap.parse_args()
     synthetic()
-    found = [a.backup] if a.backup else sorted(glob.glob(os.path.expanduser("~/Work/pmr171-re/swd/dump-*/flash_2M.bin")))
+    found = [a.backup] if a.backup else sorted(glob.glob(os.path.expanduser((os.environ.get("STOCK_RE_DIR") or "~/Work/pmr171-re") + "/swd/dump-*/flash_2M.bin")))
     note = backup(found[0]) if found and os.path.exists(found[0]) else "no backup here, synthetic only"
     print("calib check: %s, %s (%d failed)" % ("ok" if not fails else "FAIL", note, fails))
     sys.exit(1 if fails else 0)

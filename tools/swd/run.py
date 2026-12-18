@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""SWD test rows for the PMR-171 (STM32H743) through openocd and an ST-Link V2.
+"""SWD test rows for the PMR-171 (STM32H743) through openocd and an ST-Link V2
+(the default) or, with --probe-type jlink, a SEGGER J-Link.
 
 One row per call: python3 -I tools/swd/run.py <row> [options]. The guards run
 first, in their own openocd session; then the row runs in a second one. Read
@@ -7,7 +8,7 @@ rows never halt the core. Write rows need --write and touch only flash sectors
 1-13. Reset rows (dtcm-reset, iwdg-reset, fault-ignore, core-state) need --reset: they halt and
 restart the core and write only the RAM and core and peripheral registers that
 chanstore-reread's device checks 3-5 name, never flash, option bytes or the EEPROM. A summary of at most 20 lines goes to stdout, the full record to
-~/Work/pmr171-re/swd/runs/<UTC time>-<row>.txt. See docs/device-runs.md.
+$STOCK_RE_DIR/swd/runs/<UTC time>-<row>.txt (STOCK_RE_DIR default ~/Work/pmr171-re). See docs/device-runs.md.
 eeprom-cache saves the stock's RAM copy of its serial EEPROM next to its record
 (<UTC time>-eeprom-cache.bin) and prints only its size, its SHA-256, the store byte and
 the header's type.
@@ -268,6 +269,24 @@ BANK_CFG = "set DUAL_BANK 1"
 OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-c", BANK_CFG, "-f", "target/stm32h7x.cfg",
                "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                "-c", "telnet_port disabled"]
+# --probe: each probe's interface arguments (the first two of OPENOCD_CFG), the line that shows
+# it answered at init, its target voltage line and its open-failure text, as openocd 0.12's
+# drivers print them (hla for the ST-Link; jlink.c "VTarget = %u.%03u V", "No J-Link device
+# found"). The J-Link driver lists JTAG first, so it needs "transport select swd"; P6 is SWD only.
+PROBE_CFG = {"stlink": ["-f", "interface/stlink.cfg"],
+             "jlink": ["-f", "interface/jlink.cfg", "-c", "transport select swd"]}
+PROBE_LINES = {"stlink": (r"Target voltage|STLINK", r"Target voltage: ([0-9.]+)", "open failed"),
+               "jlink": (r"J-Link|VTarget", r"VTarget = ([0-9.]+) V", "No J-Link device found")}
+PROBE = "stlink"
+SERIAL_FORM = re.compile(r"[0-9A-Za-z]{1,40}")
+
+
+def set_probe(name, serial=None):
+    """Put the probe's interface arguments, and "adapter serial" if one is named, in place of the
+    ST-Link's at the front of OPENOCD_CFG. stlink with no serial leaves it exactly as it was."""
+    global PROBE
+    PROBE = name
+    OPENOCD_CFG[0:2] = PROBE_CFG[name] + (["-c", "adapter serial %s" % serial] if serial else [])
 
 
 def set_swd_khz(khz):
@@ -283,11 +302,12 @@ GUARD_CMDS = ["init", "mdw 0x%08x" % CPUID, "mdw 0x%08x" % IDCODE,
 WRITE_READS = ["init", "mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 4" % DTCM_REC,
                "mdw 0x%08x" % RCC_RSR, "shutdown"]
 SUMMARY_MAX = 20
-DEFAULT_RUNS = "~/Work/pmr171-re/swd/runs"
-DEFAULT_STORES = "~/Work/pmr171-re/swd"     # holds store-<UTC stamp>/sector14.bin
+STOCK_RE = os.environ.get("STOCK_RE_DIR") or "~/Work/pmr171-re"   # the local stock-material folder
+DEFAULT_RUNS = STOCK_RE + "/swd/runs"
+DEFAULT_STORES = STOCK_RE + "/swd"    # holds store-<UTC stamp>/sector14.bin
 S14_LO = 0x08000000 + 14 * 0x20000
 PROTECTED = (0, 14, 15)   # verify-protected: the sectors no row ever writes (bootloader, store, calibration)
-DEFAULT_BACKUP = "~/Work/pmr171-re/swd/dump-*/flash_2M.bin"
+DEFAULT_BACKUP = STOCK_RE + "/swd/dump-*/flash_2M.bin"
 
 
 def dtcm_cmds(bp=None):
@@ -359,7 +379,7 @@ FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a
 # header (magic, probe result, JEDEC ID, sizes, the request words) and a 4 KB buffer. The row writes
 # only the two request words (+24 the chip address, +28 the sequence); the firmware's main loop reads
 # that chunk with 03 reads into the buffer and raises done_seq (+32). Nothing goes to the NOR or to
-# flash. The dump goes under ~/Work/pmr171-re/swd/, never into a repository.
+# flash. The dump goes under $STOCK_RE_DIR/swd/, never into a repository.
 NOR_ROWS = ("nor-read",)
 NOR_SYM, NOR_MAGIC, NOR_HDR, NOR_BUF = "pmr171_nor", 0x314F524E, 48, 4096
 NOR_REQ_ADDR, NOR_REQ_SEQ, NOR_DONE, NOR_BUF_OFF = 24, 28, 32, 48
@@ -373,7 +393,7 @@ NOR_FAIL = {-21: "from an interrupt", -22: "hspi2 not ready", -23: "display sele
             -24: "HAL_SPI_Transmit failed", -25: "HAL_SPI_TransmitReceive failed"}
 NOR_PIN_MODE = ("input", "output", "alternate", "analog")
 NOR_BATCH, NOR_WAIT_MS, NOR_RETRY_WAIT_MS = 64, 30, 300
-DEFAULT_NOR = "~/Work/pmr171-re/swd"
+DEFAULT_NOR = STOCK_RE + "/swd"
 NOR_FROM = {0: "no size", 1: "SFDP", 2: "JEDEC capacity code"}
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 # screen (screen-read): the panel read back over SWD with the core halted, in screen.py; RDDID
@@ -926,9 +946,10 @@ def run_guards(rec):
     if pids:
         raise Refused("another openocd is running (pid %s)" % ", ".join(pids))
     rc, out = openocd(GUARD_CMDS, 60, rec, "guards")
-    if "open failed" in out or not re.search(r"Target voltage|STLINK", out):
+    alive, volt, failed = PROBE_LINES[PROBE]
+    if failed in out or not re.search(alive, out):
         raise Refused("probe not answering: %s" % first_error(out))
-    m = re.search(r"Target voltage: ([0-9.]+)", out)
+    m = re.search(volt, out)
     if not m:
         raise Refused("probe gave no target voltage")
     v = float(m.group(1))
@@ -1343,7 +1364,8 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 14, 0x54584C31
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C32
+TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
              12: "no SWR result"}
 
@@ -1355,7 +1377,7 @@ def txlast_lines(reads, ctx):
     w = words_at(reads, ctx["txl"], TXL_WORDS, 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] != TXL_MAGIC:
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
     if w[1] == 0:
         return ["last key-up: none since start"]
@@ -1363,9 +1385,11 @@ def txlast_lines(reads, ctx):
     acted = [n for b, n in ((2, "the watt limit acted"), (4, "the SWR trip acted"), (16, "the heat guard acted")) if fl & b]
     if reason and not acted:
         acted.append("tripped: %s (%d)" % (TXL_TRIPS.get(reason, "reason"), reason))
-    return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s"
+    counts = ("" if w[0] == TXL_MAGIC_14 else      # meter-users: the counts tell a dead forward path from a weak one
+              "; raw counts at the forward peak: forward %d, reflected %d" % (w[14] & 0xFFFF, w[14] >> 16))
+    return ["last key-up (%d since start, %s): %d Hz, %d ms; peak forward %.2f W, reflected %.2f W, SWR %.2f%s%s"
             % (w[1], "keyed now" if fl & 1 else "ended", w[2], w[3], w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0,
-               ", an invalid SWR read" if fl & 8 else ""),
+               ", an invalid SWR read" if fl & 8 else "", counts),
             "last key-up drive at the forward peak: step %d, DAC1 %d and %d, factor %.3f; forward trim %d, meter scale %d %%; %s"
             % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
                ", ".join(acted) if acted else "no trip"),
@@ -3845,6 +3869,13 @@ def on_stop(signum, frame):
 
 
 def main(argv=None):
+    av = sys.argv[1:] if argv is None else argv
+    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+        spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "txrows.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.main(av[1:])
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
@@ -3906,9 +3937,17 @@ def main(argv=None):
     ap.add_argument("--swd-khz", type=int,
                     help="the SWD clock in kHz (OpenOCD's adapter speed, set after the target "
                     "file), e.g. 1000 for keyed reads; default: the target file's")
+    ap.add_argument("--probe-type", dest="probe_type", choices=tuple(PROBE_CFG), default="stlink",
+                    help="the SWD probe: stlink (default, interface/stlink.cfg) or jlink "
+                    "(interface/jlink.cfg, transport select swd, its VTref on P6's 3V3)")
+    ap.add_argument("--probe-serial", help="the probe's serial number (openocd's adapter serial), "
+                    "when more than one is plugged in")
     ap.add_argument("--runs-dir", default=os.path.expanduser(DEFAULT_RUNS),
                     help="where records go (default %s)" % DEFAULT_RUNS)
     args = ap.parse_args(argv)
+    if args.probe_serial is not None and not SERIAL_FORM.fullmatch(args.probe_serial):
+        ap.error("--probe-serial: 1-40 letters and digits")
+    set_probe(args.probe_type, args.probe_serial)
     if args.swd_khz is not None:
         if args.swd_khz <= 0:
             ap.error("--swd-khz: a positive number of kHz")

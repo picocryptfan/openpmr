@@ -15,6 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
 static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
@@ -163,15 +164,25 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 426, 2, ST_NUM, ST_F_TX, A, 1, 2, 10, 1, "SWR trip", ":1", "", NULL, NULL,
       "Transmit stops when the SWR goes above this. 2 is the lowest: it is never off." },
     /* power-steps-3: the watt limit right after the SWR trip, a trip as it is (the owner, 9 Dec 2026) */
-    { 672, 2, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Watt limit", "", "", o_offon, NULL,
-      "On by default. Transmit stops when the forward power goes over the band's limit below." },   /* power-limit */
-    { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "HF watt limit", " W", "", NULL, NULL,
-      "Below 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
-    { 674, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "VHF/UHF watt limit", " W", "", NULL, NULL,
-      "From 100 MHz. Over this, transmit stops: lower the power or turn the watt limit off." },
+    /* watt-protect: one watt protection on every band, always on (the owner, 16 Dec 2026, Q5); 673, the old HF
+     * limit's id, so its value is kept; 672 (on/off) and 674 (VHF/UHF) are gone (development/hidden-settings.md) */
+    { 673, 2, ST_NUM, ST_F_TX, A, 1, 1, 50, 1, "Watt protection", " W", "", NULL, NULL,
+      "Always on: over this, TX stops. Set Power meter scale first, or it may act higher. VHF/UHF: 6 W at most." },
+    /* pa-temp-limit: beside the SWR trip and the watt limit (the owner, 16 Dec 2026) */
+    { 878, 2, ST_NUM, ST_F_TX, A, 1, 40, 70, 1, "PA temp limit", " C", "", NULL, NULL,
+      "At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it." },
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 876, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The power readings x this. 100 is the stock's. To set: watts on an outside meter / ours x 100." },
+    /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
+    { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
+      "Which band's measured points the rows below show: the drive's band index, 0-16." },
+    { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
+      "Which of the band's 6 measured points the rows below show." },
+    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
+      "The power step the point was measured at, 1-25. Empty: the point is not used." },
+    { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
+      "The forward power an outside meter read at that step on FM." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,
@@ -418,7 +429,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 567, 8, ST_LIST, ST_F_TX, A, 1, 14, 80, 1, "Auto tune at SWR", "", "", o_swr, NULL,
       "Off by default. Else the tuner tunes when the SWR goes above this, once tunes are allowed." },
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
-      "A tune stops once the SWR is this or lower." },
+      "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
+    { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
+      "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
       "The longest a tune runs before it gives up." },
     { 570, 8, ST_NUM, ST_F_TX, A, 10, 2, 100, 1, "Tuner readings", "", "", NULL, NULL,

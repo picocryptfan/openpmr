@@ -9,7 +9,8 @@
 static const meters_board_t rows[] = {
     /* PMR-171, every variant: traced in its stock image */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
-      2500, 210, 2000, 10000, 3435, -40, 125, 70, 64, 25, 14.0f },
+      2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
+      { METERS_LIMIT_X100, 0 }, 0 },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
 const meters_board_t *meters_board(uint8_t model, uint8_t variant)
@@ -82,20 +83,42 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
 {
     float null_v = (float)((sensor_null - 100.0) / 1000.0);
     float c = (float)((coupling - 100.0) / 10.0);
-    /* tx-meter: the unit's scale, a dB offset on both detectors (x1 out of range) */
+    p->fwd_count = fwd_avg;   /* meter-users: kept for the last key-up's record, the floors hide them */
+    p->rev_count = rev_avg;
+    /* tx-meter: the unit's scale, a factor on both detectors (x1 out of range) */
     if (meter_scale < METERS_SCALE_MIN || meter_scale > METERS_SCALE_MAX)
         meter_scale = METERS_SCALE_DEFAULT;
-    const float g = meter_scale == METERS_SCALE_DEFAULT ? 0.0f : 10.0f * log10f(meter_scale / 100.0f);
-    power_from_adc(b, fwd_avg, null_v, g, &p->fwd_w, &p->fwd_dbm);
-    power_from_adc(b, rev_avg, null_v, c + g, &p->rev_w, &p->rev_dbm);
+    power_from_adc(b, fwd_avg, null_v, 0.0f, &p->fwd_w, &p->fwd_dbm);
+    power_from_adc(b, rev_avg, null_v, c, &p->rev_w, &p->rev_dbm);
+    float rev_raw_w, rev_raw_dbm;   /* fix-67-1: reflected before the coupling factor, for the fault rule */
+    power_from_adc(b, rev_avg, null_v, 0.0f, &rev_raw_w, &rev_raw_dbm);
+    const bool kept_fault = p->swr_fault;
+    p->swr_fault = false;
     p->fwd_w *= 1.0f + ((int)fwd_scale - 100) / 100.0f;
 
+    /* meter-users: the stock's floors and its share of forward read the stock's own watts, before the
+     * scale: scaled first, at x23 the 0.05 W and 0.08 W floors fell from counts 63 and 118 to 15, the
+     * curve's zero, where a count of noise on reflected reads the SWR as the most */
+    bool fwd_none = false, rev_none = false;
     if (p->fwd_w < 0.05) {                 /* no carrier */
         p->fwd_w = 0.01f;
-        if (p->rev_w < 0.02)
+        fwd_none = true;
+        if (p->rev_w < 0.02) {
             p->rev_w = 0.001f;
-        p->swr = 1.0f;
-    } else if (p->fwd_w >= 0.08) {
+            rev_none = true;
+        }
+        /* meter-followup (review of #30, item 2): reflected at the 0.08 W forward floor or above with no
+         * forward is a fault (a detector or its null), not a match: the most, as reflected above forward.
+         * fix-67-1 (review of #67, 1): tested before the coupling factor, which can lift a detector's rest
+         * level (about 62 counts) past 0.08 W at factors from about 121 up and trip with no RF */
+        p->swr_fault = rev_raw_w >= METERS_REV_FAULT_W;
+        p->swr = p->swr_fault ? b->swr_max : 1.0f;
+    } else if (p->fwd_w < 0.08) {
+        /* between the floors the last SWR is kept, as the stock does; fix-67-1 (review of #67, 2): never
+         * one from the fault rule, which reads as #30 kept it there (1.0) */
+        if (kept_fault)
+            p->swr = 1.0f;
+    } else {
         if (p->fwd_w > p->rev_w) {
             /* the stock takes a share of forward off reflected (the bridge's directivity) */
             double r = p->rev_w - p->fwd_w * 0.1;
@@ -115,6 +138,20 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
         p->swr = b->swr_max;
     else if (!(p->swr >= 1.0f))
         p->swr = NAN;     /* invalid: passed on, the trip counts it as over (the stock reads 1.0) */
+    p->fwd_x1_w = p->fwd_w;
+    /* the scale last: the shown watts and the links take it (the watt limit takes fwd_x1_w); the SWR,
+     * a ratio, and the no-carrier figures stay the stock's */
+    if (meter_scale != METERS_SCALE_DEFAULT) {
+        const float k = meter_scale / 100.0f, g = 10.0f * log10f(k);
+        if (!fwd_none)
+            p->fwd_w *= k;
+        if (!rev_none)
+            p->rev_w *= k;
+        if (p->fwd_dbm != METERS_DBM_NONE)
+            p->fwd_dbm += g;
+        if (p->rev_dbm != METERS_DBM_NONE)
+            p->rev_dbm += g;
+    }
 }
 
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
@@ -122,15 +159,6 @@ bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)
     if (!(low_power_config & 0x80u))
         return false;
     return battery_10mv < ((low_power_config & 0x7fu) + 30u) * 10u;
-}
-
-bool meters_temp_high(const meters_board_t *b, bool was_high, int16_t deg_c)
-{
-    if (deg_c > b->temp_high_c)
-        return true;
-    if (was_high && deg_c <= b->temp_clear_c)
-        return false;
-    return was_high;
 }
 
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count)
@@ -202,13 +230,26 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         return false;
     const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
     meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
+    if (m->meter_scale == METERS_SCALE_DEFAULT)
+        m->loop_fwd_w = m->pwr.fwd_w;
+    else {
+        meters_power_t x1;         /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts */
+        meters_power_scaled(m->b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
+        m->loop_fwd_w = x1.fwd_w;
+    }
     if (other_scale != fwd_scale)
         meters_power_scaled(m->b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else
         m->pwr_other = m->pwr;
     const float s = m->pwr.swr, so = m->pwr_other.swr;
     m->trip_swr = (s != s || so != so) ? NAN : (so > s ? so : s);
-    m->trip_fwd_w = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
+    /* meter-users: the larger of a fixed factor on the stock's watts and the shown (scaled) watts, at either
+     * trim (power-watts.md 2): a mis-set meter scale can make the limit act sooner, never later; NaN stays NaN */
+    const float x1 = m->pwr_other.fwd_x1_w > m->pwr.fwd_x1_w ? m->pwr_other.fwd_x1_w : m->pwr.fwd_x1_w;
+    const float shown = m->pwr_other.fwd_w > m->pwr.fwd_w ? m->pwr_other.fwd_w : m->pwr.fwd_w;
+    const uint16_t f = m->b->limit_x100[m->vu ? 1 : 0];   /* meter-followup: 0, not known: NaN (over) */
+    const float k = f ? x1 * (f / 100.0f) : NAN;
+    m->trip_fwd_w = (k != k || shown != shown) ? NAN : (shown > k ? shown : k);
     m->have_pwr = true;
     m->fwd_sum = 0;
     m->rev_sum = 0;
@@ -279,6 +320,11 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
     }
 }
 
+static uint32_t txl_c16(float c)
+{
+    return c > 0.0f ? (c < 65535.0f ? (uint32_t)(c + 0.5f) : 65535u) : 0u;
+}
+
 static uint32_t txl_mw(float w)
 {
     return w > 0.0f ? (w < 4.0e6f ? (uint32_t)(w * 1000.0f + 0.5f) : 4000000000u) : 0u;
@@ -296,6 +342,7 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
         r->dac = (uint32_t)d->dac1 | (uint32_t)d->dac2 << 16;
         r->factor_x1000 = d->factor_x1000;
         r->scales = (uint32_t)d->fwd_trim | (uint32_t)d->meter_scale << 16;
+        r->counts = txl_c16(p->fwd_count) | txl_c16(p->rev_count) << 16;
     }
     if (rv > r->rev_mw)
         r->rev_mw = rv;

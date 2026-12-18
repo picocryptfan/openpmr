@@ -12,7 +12,7 @@ Branch `swr-sweep` here (from 3317bff) and in the fork (from 96ead058), both pus
 
 Checks (fork 665216e6, main 6383d37): `firmware-pmr171` rc=0, 37 warnings, none in changed files, layout ok; `firmware-pmr171-rx` rc=0, layout ok, bank 1 106468 B free; `node tools/mockup-shot.js` rc=0; `make -s -C firmware check test` rc=0, every suite 0 failed (`test_swrsweep` 65 checks).
 
-Device test for the owner (each key-up yours, you there): dummy load first, then the antenna on 20 m (14.000-14.350) and 40 m (7.000-7.300); MENU once, then DOT and MENU to stop. Watch: the power stays at the lowest step (wattmeter), the dial moves point by point, no relay clicks mid-sweep, the radio unkeys at the end, on MENU, on PTT and at TOT; the dial and power come back after. Measure: the real lowest power, settle and dwell that give steady readings, sweeps a second.
+Device test for the owner (each key-up yours, you there): the antenna on 20 m (14.000-14.350) and 40 m (7.000-7.300); MENU once, then DOT and MENU to stop. Watch: the power stays at the lowest step (wattmeter), the dial moves point by point, no relay clicks mid-sweep, the radio unkeys at the end, on MENU, on PTT and at TOT; the dial and power come back after. Measure: the real lowest power, settle and dwell that give steady readings, sweeps a second.
 
 Next:
 - Device: whether `df.tune_new` moves the carrier while tune is keyed (the main loop's frequency update in TX); whether tune in SSB modes offsets the carrier.

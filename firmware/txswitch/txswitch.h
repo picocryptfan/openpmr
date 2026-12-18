@@ -93,8 +93,11 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3
  * (0 the link, tune, the paddle, 1 the mic, 2 CAT: none written).  Exp 1 bits 2, 3, 7 are not written: the keyed reads left them. */
 #define TXSW_SRC_LINE 0x80u   /* the key-up came from a line on the radio: the mic's PTT or the paddle */
-#define TXSW_SRC_CW   0x40u   /* the mode is CW and no VSWR scan keyed it (the stock's ts+0xb3 2, ts+0x142 not 1):
-                                 the HF strobe stays low the whole key-up (0x0805cc2e-0x0805cc44) */
+#define TXSW_SRC_CW   0x40u   /* the mode is CW and the tune flag is not already 1 (the stock's ts+0xb3 2, ts+0x142 not 1;
+                                 ts+0x142 is UHSDR's ts.tune, set by the TUNE and the SWR sweep only after their key-up,
+                                 so their own key-ups hold it low too, tune-strobe): the HF strobe stays low the whole
+                                 key-up (0x0805cc2e-0x0805cc44). This is the stock; ours also clears it during an SWR
+                                 sweep's scan (pmr171_txswitch_glue.c, "cw") */
 #define TXSW_SRC_CAT  2u      /* source & 3: a CAT key-up, the stock's ts+0x1c 2 (0x08094ecc): exp 1 bits 8-10 not written */
 /* tx-review-3 finding 5: the key-up's source from its caller.  from_line: the key-up came from a line on
  * the radio (the mic's PTT or the paddle), never a CAT, link or tune key-up; dah: the mic's PTT line is

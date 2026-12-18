@@ -1,0 +1,59 @@
+name: Bug report
+description: Something doesn't work, or works differently from the docs
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. One problem per report, please. Leave out serial numbers and anything else personal, and never attach the .bin files or calibration data a tool writes out.
+  - type: input
+    id: version
+    attributes:
+      label: OpenPMR version
+      description: As shown on the ABOUT screen
+    validations:
+      required: true
+  - type: input
+    id: radio
+    attributes:
+      label: Radio
+      description: Model (PMR-171, Q900, TBR-119) and the board text near the MCU if you know it
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Receive
+        - Transmit
+        - Display or keys
+        - Settings
+        - Desktop app
+        - Web app
+        - Install or update
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, step by step, what you expected, and what happened instead
+    validations:
+      required: true
+  - type: textarea
+    id: conditions
+    attributes:
+      label: Band, mode and power
+      description: Frequency, mode (and USB or LSB), the power step, and for TX whether you were speaking or silent, or using the TUNE carrier
+  - type: textarea
+    id: meters
+    attributes:
+      label: Meter readings
+      description: What the radio's own TX meter showed, and if you have them, an outside wattmeter or a supply current meter
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Settings you changed from the defaults, screenshots, how often it happens

@@ -179,7 +179,7 @@ static void t_tx(void)   /* test 7, TX */
     /* an SWR trip from txprotect ends the over */
     txpr_init(&prot, TXPR_PMR171, TXPR_ANY_VARIANT);
     pin = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380, .freq_hz = 145000000u,
-                       .swr_threshold = 3, .tot_s = 60, .dt_ms = 10, .keyed = 1, .key_req = 1 };
+                       .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10, .keyed = 1, .key_req = 1 };
     unsigned n = 0;
     uint64_t s = 1000;
     hop_tx_t r = HOP_TX_SEND;

@@ -26,24 +26,25 @@ test('the shown mode is the row the radio reports, and the sideband comes from S
 });
 
 test('with no row from the radio, STATE\'s mode picks the row', () => {
-  const want = { 0: [0, 'LSB'], 1: [1, 'USB'], 2: [2, 'USB'], 3: [2, 'LSB'], 4: [3, ''], 5: [4, ''], 6: [11, 'LSB'], 7: [11, 'USB'] };
+  const want = { 0: [0, 'LSB'], 1: [1, 'USB'], 2: [2, ''], 3: [2, ''], 4: [3, ''], 5: [4, ''], 6: [11, 'LSB'], 7: [11, 'USB'] };
   for (const [mode, [row, sb]] of Object.entries(want)) {
     for (const reported of [null, undefined, -1, 21, 2.5]) assert.deepEqual(S.shown(reported, +mode), { row, fromRow: false, sideband: sb }, 'mode ' + mode);
     assert.equal(O.RADIO_MODES[row], ['LSB', 'USB', 'CW', 'CW', 'AM', 'FM', 'DIGI', 'DIGI'][mode]);
   }
 });
 
-test('the sideband choices send STATE modes that show that sideband; none for AM and FM', () => {
+test('the sideband choices send STATE modes that show that sideband; none for CW, AM and FM', () => {
+  assert.deepEqual(S.sidebands(2), []);   // round 5: CW has no sideband
+  assert.deepEqual(S.sidebands(3), []);
   assert.deepEqual(S.sidebands(4), []);
   assert.deepEqual(S.sidebands(5), []);
-  for (const mode of [0, 1, 2, 3, 6, 7]) {
+  for (const mode of [0, 1, 6, 7]) {
     const c = S.sidebands(mode);
     assert.deepEqual(c.map(x => x.name), ['LSB', 'USB']);
     assert.ok(c.some(x => x.mode === mode), 'mode ' + mode + ' is one of its own choices');
     for (const x of c) assert.equal(S.shown(null, x.mode).sideband, x.name);
-    if (mode > 1) for (const x of c) assert.equal(S.shown(null, x.mode).row, S.shown(null, mode).row);   // CW and DIG: the other side stays on its row
+    if (mode > 1) for (const x of c) assert.equal(S.shown(null, x.mode).row, S.shown(null, mode).row);   // DIG: the other side stays on its row
   }
-  assert.deepEqual(S.sidebands(2).map(x => O.MODES[x.mode]), ['CW-R', 'CW']);
   assert.deepEqual(S.sidebands(7).map(x => O.MODES[x.mode]), ['DIG-L', 'DIG-U']);
 });
 

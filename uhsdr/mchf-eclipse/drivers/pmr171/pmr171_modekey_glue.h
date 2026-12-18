@@ -8,6 +8,9 @@
 #include <stdint.h>
 #define PMR171_MODE_KEYS_DEF 0xFFFu   /* uikeys.h UK_MODE_KEYS_DEF: every mode */
 #define PMR171_MODE_KEYS_ALL 0xFFFu   /* DIGI bit 11, WSPR bit 10, FreeDV bit 9; RTTY to JS8 keep bits 5 to 8 */
+void Pmr171ModeKey_CwStart(void);   /* ts.cw_lsb cleared: CW's one side, the upper (sideband-free round 5) */
+int Pmr171ModeKey_CwLsb(void);       /* CW's side after a band change: the user's last pick, USB until one */
+void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: RTTY's or PSK's own pick, as ts.digital_mode (#72) */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;
                                         2 set, a digital mode with no usual frequency here: tuned as it was */

@@ -3,7 +3,7 @@
 Every SWD session on the radio goes through `tools/swd/run.py`, one test row per call, so nobody types `openocd` commands by hand near the radio. Run it as:
 
 ```
-python3 -I tools/swd/run.py <row> [elf] [--label NAME] [--write] [--dry-run] [--backup FILE] [--runs-dir DIR]
+python3 -I tools/swd/run.py <row> [elf] [--label NAME] [--write] [--dry-run] [--backup FILE] [--runs-dir DIR] [--probe-type stlink|jlink] [--probe-serial N]
 ```
 
 It prints a summary of at most 20 lines and writes the full record (every `openocd` command, its output and the decoded values) to `~/Work/pmr171-re/swd/runs/<UTC time>-<row>[-label].txt`, local only. `--dry-run` prints the `openocd` commands a row would send and sends nothing.
@@ -15,8 +15,26 @@ No run happens without the owner's OK in the thread and agreed device hours (`CL
 ## Before the first session (by hand)
 
 1. The radio on its own battery, powered on, running the stock firmware.
-2. ST-Link V2 on header `P6`: `SWDIO` pin 3, `SWCLK` pin 4, `GND` pin 5, `NRST` and `3V3` on pins 1/2. The probe's `3V3` wire goes to the board's `3V3` pin only as a sense line; the probe's own 3.3 V output stays unconnected, so the probe never powers the radio.
+2. ST-Link V2 (or a J-Link, see J-Link instead of the ST-Link below) on header `P6`: `SWDIO` pin 3, `SWCLK` pin 4, `GND` pin 5, `NRST` and `3V3` on pins 1/2. The probe's `3V3` wire goes to the board's `3V3` pin only as a sense line; the probe's own 3.3 V output stays unconnected, so the probe never powers the radio.
 3. Nothing else using the probe.
+
+## J-Link instead of the ST-Link
+
+`--probe-type jlink` drives a SEGGER J-Link through `openocd`'s own J-Link driver: `-f interface/jlink.cfg -c "transport select swd"` in place of `-f interface/stlink.cfg`. The driver offers JTAG first, and `P6` has only the SWD pins, so the transport is always set. The ST-Link stays the default: a call without `--probe-type`, or with `--probe-type stlink`, sends exactly what it sent before. `development/hw-dump/hw_dump.py` takes the same option.
+
+- `--probe-serial N` adds `adapter serial N` (openocd 0.12), for when more than one probe is plugged in. Letters and digits only. It works for either probe.
+- `--swd-khz` sets the clock for either probe. Without it the clock is the target file's (`adapter speed 1800` in openocd 0.12's `target/stm32h7x.cfg`).
+- Wiring: the probe's SWDIO to `P6` pin 3, SWCLK to pin 4, GND to pin 5, and its VTref to the board's `3V3` pin (pins 1/2, as in step 2). The probe's reset pin stays unconnected. Check the probe's own pinout in SEGGER's manual for the model you have.
+- VTref is how the J-Link senses the target's I/O voltage, and the guards read it as the target voltage (openocd prints `VTarget = 3.208 V`). With VTref not wired it reads about 0 V and the guard refuses.
+- Linux: openocd 0.12 built with its J-Link driver (libjaylink), and udev rules that give your user the SEGGER USB device (vendor ID `1366`; check that your openocd's `60-openocd.rules` lists it). Windows: through WSL2 (Ubuntu's openocd 0.12.0 package), with usbipd-win passing the J-Link to Linux (15 Dec 2026); the openocd package's rules already list SEGGER's IDs for the `plugdev` group. Native Windows and macOS: not tried.
+- The J-Link EDU Mini is sold for non-commercial use under SEGGER's terms. OpenPMR is a non-commercial open-source project, which looks like that use; each owner checks SEGGER's terms for their own case.
+
+The J-Link path first ran on a radio on 15 Dec 2026: aramder's PMR-171 (stock V3.7.2 with a boot-logo patch, board V4.2), a J-Link EDU Mini on `P6`, openocd 0.12.0 with its J-Link driver. The init lines the guards expect, taken from the driver source, matched the real log (`J-Link EDU Mini V1 compiled ...`, `VTarget = 3.160 V`). With a J-Link, a full debug adapter rather than ST's high-level one, `target/stm32h7x.cfg` also creates the APB access port target `stm32h7x.ap2` and sets the core's reset to SYSRESETREQ; the rows still talk to `stm32h7x.cpu0`, which the file selects last. One write row has run through a J-Link: `restore-app --write` with that radio's own backup, exit 0, then `verify-app` passed, and the radio stayed powered through the reset (the `verify-app` 53 s later read 3.18 V). The other reset and write rows haven't. A first J-Link session, before any write row:
+
+1. `run.py probe --probe-type jlink`: the guards pass. The voltage is the radio's 3V3 as the probe reads it: 3.19 to 3.21 V on the project's unit with its ST-Link on battery, 3.16 to 3.18 V on aramder's with a J-Link on a 12 V bench supply; both well inside the guards' 3.0 to 3.4 V.
+2. `hw_dump.py --probe-type jlink`, twice, into two folders (`development/hw-dump/README.md`): each `manifest.json` gives the same SHA-256 for `flash.bin`. That file is the full flash backup.
+3. `run.py verify-app --probe-type jlink --backup <the first flash.bin>`, then `verify-protected` and `verify-store` the same way: all pass.
+4. Only then a write row, with the rules above.
 
 ## Guards (every row, before anything else)
 
@@ -25,7 +43,7 @@ The guards run in their own `openocd` session (`init`, then reads of `CPUID`, `D
 | Guard | Passes when |
 |---|---|
 | No other `openocd` | no process named `openocd` is running (checked again before the row's own session) |
-| Probe answers | `openocd` opened the ST-Link and reported it |
+| Probe answers | `openocd` opened the probe and reported it (ST-Link: its `STLINK` line; J-Link: its firmware line or `VTarget`) |
 | Target voltage | 3.0 to 3.4 V |
 | Core | `CPUID` (`0xE000ED00`) is an Arm Cortex-M7 (part `0xC27`) |
 | Device | `DBGMCU_IDC` (`0x5C001000`) device ID `0x450`: STM32H742/743/753/750 |
@@ -106,6 +124,42 @@ All three need the owner at the radio. `iwdg-reset` can leave it restarting ever
 
 `key --write --key CODE [--long]` writes one RAM word, never flash, option bytes or the serial EEPROM: `0x4B59` in the top half, the kind (1 a press, 2 a long press) in bits 8-15 and the code (as `key-code` names them) in bits 0-7, at `0x38000020` (SRAM4, a cache line nothing else uses). Our firmware reads it once a key scan, clears it and presses the key as the panel's own, so it answers the update question as a hand on the radio would; SWD access already means the case is open. The row reads the word back after 500 ms (0: taken, exit 0; else exit 3) and always writes 0 last. Its only writes are a key word or 0 at that address (`test_key_writes_only_its_word`), with `rom-dfu`'s guards.
 
+## TX rows (tx-rows: one call per row of the tx-plan's testing list)
+
+`run.py tx-row N ELF` runs row N of `docs/reports/tx-plan.md` § 2 in one call (`tools/swd/txrows.py`). It never keys and never writes: every session is a read (`init`, `mdw`, `mdb`, `shutdown`). Everything goes to one file per row, `build/tx-rows/row-NN-<UTC stamp>.txt`: `diag` before, keyed and after (each with its record, the expander lines in it), the state read, the guards, the key-up and unkey, the checks. Lines print as they happen, so a warning such as `unkey now` reaches the person while keyed; the call ends with the row file's path.
+
+Order inside the call: the phone guard (with `--phone SERIAL --app PACKAGE` only: the app has the window focus and no call is active, read by `adb`); the ELF's fields; `diag` before; the probe guards; one state read (the power step, the dial, the mode, receive or TX, the CW pitch, split, TUNE's power level for row 16, `pmr171_txlast`); the guards below; the phone guard again; then the key-up. Any guard that fails refuses (exit 2) before any key-up is asked for.
+
+- Power step: read back from `ts.power_level` (step = 25 - level) and must be the row's step. Row 16 (TUNE) reads `ts.tune_power_level` instead, unless it is 25 (TUNE keeps the current level).
+- Receive: `ts.txrx_mode` must be 0 and `pmr171_txlast` not keyed.
+- Dial: `df.tune_new` must be the row's frequency, inside the bands the rows use (40 m, 20 m, 2 m, as allocated in all three IARU regions). Split (`ts.vfo_mem_mode` bit 0x80) must be off.
+- Mode: `ts.dmod_mode` must be the row's (FM, USB or CW; row 16 takes any). Rows 14 and 15: `ts.cw_sidetone_freq` must be the row's pitch.
+- Who keys: by default the owner (`the owner keys now: ...`). `--key-by coordinator --owner-ok` prints the exact key-up step for the coordinator instead, and only at step 1; at any other step only the owner keys. The key-up line names the frequency, mode, step, longest key time, the antenna (`--antenna TEXT`, needed by every key-up row) and the row's own setting, such as row 10's watt limit.
+- The call then waits `--wait` s (default 120, at most 600) for the key-up, reads `diag` keyed, waits for the unkey (the row's hold plus 60 s), and reads `diag` after. No key-up: exit 4, nothing keyed. Keyed, the TX frequency in `pmr171_txlast` and the step must be the row's, or the call prints `unkey now` at once; an SWD read that fails while keyed prints `unkey now` too. A failed check (these, the keyed `diag`, the step at the peak, the row's own checks) exits 3.
+
+The fields come from the ELF's debug info by `gdb` (about 100 s on the full image on this PC, 16 Dec 2026), cached by the ELF's hash in `build/tx-rows/fields-*.json`: run `run.py tx-row N ELF --dry-run` once per image before the owner is there. The owner's meter goes in afterwards, with no radio: `run.py tx-row N --owner-watts W --row-file FILE` (and `--note TEXT`, for row 12's second receiver or row 5's waterfall).
+
+| Row | Set first | Reads and checks | What it settles |
+|---|---|---|---|
+| 1 | nothing, no key-up | `pmr171_eepromcal_result`, `settings-read` ids 440-455 | whether the trims were imported or left at x1 |
+| 2 | step 1, FM, 7.165 MHz; `--swd-khz 1000` | `diag` keyed; the link's reads by `--extra SYM` once job E names them | whether a keyed read at 1000 kHz holds |
+| 3 | step 1, USB; PTT by CAT | `diag` keyed | the tuner latch timing and PTT source bits under CAT |
+| 4 | step 1, CW; PTT on the mic | `diag` keyed | the PTT source bits for the mic in CW |
+| 5 | step 5, FM | exp 2 after the unkey is `0x1848`; the owner's watts | exp 2 back after the unkey; the step 5 ratio |
+| 6, 7 | step 10, step 15, FM | peak forward; the owner's watts | the ratio at each step |
+| 8 | step 25, FM | as 6; with the owner's watts, the four ratios of rows 5-8 and the scale by the plan's formula, saved only after job A | whether the ratios agree within 10 % |
+| 9 | step 25, FM | ours within 10 % of the owner's watts | whether the meter shows the owner's watts |
+| 10 | step 25, FM; watt limit on, HF 10 W | `pmr171_txlast` shows the watt limit acted | that the watt limit acts |
+| 11 | step 5, CW, 7.030 MHz | exp 0 bit 3 keyed, as the stock leaves it | exp 0 bit 3 in CW |
+| 12 | step 25, CW, 7.030 MHz | watts; `--note` where a second receiver hears the carrier | the CW watts and the carrier's place |
+| 13 | as 12, exp 0 bit 3 cleared (job C) | exp 0 bit 3 keyed is 0 | the CW watts with bit 3 cleared |
+| 14, 15 | as 12, pitch 400 Hz, 1500 Hz | the pitch read back; watts | the CW watts at each pitch |
+| 16 | step 25, TUNE | watts against row 12's | TUNE's watts against CW's |
+| 17 | step 25, USB, the mic | watts | USB's watts from the mic |
+| 18 | step 1, FM; TX timer 40 s; PTT held | the TX timer trip at 38-42 s, then no key-up for 10 s | that the TX timer unkeys and holds off |
+| 19 | step 1, FM; the mismatch the owner chose | the SWR trip | that the SWR trip acts |
+| 20, 21 | the stock firmware | refused: our ELF's symbols don't apply, and the stock's power setting address is not known (job G) | nothing over SWD yet |
+
 ## ROM updater row (usb-cable's device test 1)
 
 `rom-dfu --write` writes one RAM word and resets; never flash, option bytes or the serial EEPROM. Every command must be one of its own: the only writes allowed are `0x99` or `0` at `0x38000000` (SRAM4), and any other address, value or write form is refused before `openocd` runs (`test_rom_dfu_writes_only_the_ram_mark`). Run `rom-check` first.
@@ -166,7 +220,7 @@ The unit's factory calibration (frequency, S-meter, voltmeter, PA bias, IQ, powe
 - The voltage window can't tell a probe-powered board from a battery-powered one; the wiring check does.
 - A read can fail part-way: on 30 Nov 2026 at 02:26-02:27 UTC `verify-store` twice ended with openocd exit 1 and no error line, then the probe couldn't reach the core for about 4 minutes with the radio on, then four read rows in a row passed at 02:40. Cause not known (a guess: the ST-Link or a wire). A failed read row is re-run. Before any write row, `verify-store` three times and `verify-app` once, all passing.
 - A session's resets can leave the receiver wrong until a power-off. After the first flash and restore (02:52-02:54 UTC 30 Nov 2026) the stock, on 3.725 MHz LSB, showed only a comb of evenly spaced spikes and no band (the owner, about 03:00). Unplugging the ST-Link changed nothing; turning the radio off for 10 s and on cleared it. A `probe` row at 03:03 didn't bring it back, as far as the owner saw, and neither did a plain reset (`dtcm-reset`, 03:09; the waterfall stayed fine). Cause not known; left (guesses): our boot image's 45 s leaving a chip outside the MCU in a state the stock doesn't set again, or the stock halted about 30 s by `restore-app` mid-transfer to such a chip. One reset is one sample. So: a session with a reset or a write ends with the owner turning the radio off for 10 s and on, and any receive check starts after a power-off. The second flash and restore (03:32-03:34 UTC) left the receiver fine (the owner, 03:36), so far only the first image, which hung about 2 min at SPI2 with PLL3 started, was followed by the spikes.
-- Tested only against the stand-in `openocd` in `tools/swd/test_run.py` (`python3 -I -m pytest -q tools/swd`); the output formats come from the 27 Nov 2026 probe log of `openocd` 0.12 with this ST-Link.
+- Tested against the stand-in `openocd` in `tools/swd/test_run.py` (`python3 -I -m pytest -q tools/swd`); the output formats come from the 27 Nov 2026 probe log of `openocd` 0.12 with this ST-Link. The J-Link's come from openocd 0.12's driver source and matched a real log on 15 Dec 2026 (J-Link instead of the ST-Link, above).
 
 ## Plan: the receive-only image's first run (rx-boot)
 

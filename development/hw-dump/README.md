@@ -7,6 +7,7 @@ The script, `development/hw-dump/hw_dump.py`, ran on a real radio for the first 
 ## What you need
 
 - An ST-Link V2. The genuine one from ST comes in a plastic case with a 20-pin ribbon connector, and its target voltage pin only senses the radio's voltage. The small clone dongles look like a USB stick with a 10-pin header, its pins named on the case. They have no sense pin: the pins named 3.3V and 5V are power outputs. On a clone, leave its 3.3V and 5V pins unconnected, or the probe powers the radio from USB.
+- Or a SEGGER J-Link, with `--probe-type jlink` added to the command. Its VTref pin goes to the radio's 3V3 as the sense wire; it reads the radio's voltage there and does not power the radio. The J-Link path has run against a stand-in for openocd only, not yet on a radio. On Linux, openocd needs its J-Link driver and udev rules for SEGGER's USB vendor ID `1366`. The J-Link EDU Mini is sold for non-commercial use under SEGGER's terms; check them for your own case.
 - The script reads the target voltage from the probe and refuses below 3.0 V. What a clone reports with nothing on its 3.3V pin isn't known yet. If the script refuses for the voltage, stop there and post a photo of the dongle in an issue; never connect the clone's 3.3V pin to get past it.
 - Python 3 and openocd:
   - Linux: openocd 0.12 from your distribution, with its ST-Link udev rules. This is the setup the project uses.
@@ -20,12 +21,12 @@ The script never writes to the radio, and the probe must not be able to reset or
 
 PMR-171, board V4.2: the header `P6`, next to the MCU, has 5 pins.
 
-| P6 pin | Connect to the ST-Link |
+| P6 pin | Connect to the probe |
 |---|---|
 | 3 | SWDIO |
 | 4 | SWCLK |
 | 5 | GND |
-| 1 or 2, whichever is 3V3 | a genuine V2's target voltage (sense) pin; on a clone, nothing |
+| 1 or 2, whichever is 3V3 | a genuine V2's target voltage (sense) pin; a J-Link's VTref; on a clone, nothing |
 | the other of 1 and 2, NRST | nothing |
 
 Pins 1 and 2 are 3V3 and NRST, and which is which isn't written down yet. To tell them apart, turn the radio off, set the multimeter to resistance and measure from each pin to a 3.3 V point on the board: the 3V3 pin reads close to 0 Ω. If you can't find a 3.3 V point, post a photo of the board around the MCU in your issue and we'll name one. Leave the probe's NRST and power pins unconnected.
@@ -36,7 +37,7 @@ TBR-119 and Q900: the header isn't known yet. Post a photo of the board around t
 
     python3 development/hw-dump/hw_dump.py --model TBR-119 --board "<the text printed on the board>"
 
-Without `--radio-on-receive` it prints a checklist and stops. Check each item on the radio: it runs on its own battery and is in receive, with VOX, beacons and every timed transmit off. Then run the same command with `--radio-on-receive` added. `--plan` prints every openocd command the script would send, without a probe.
+Without `--radio-on-receive` it prints a checklist and stops. Check each item on the radio: it runs on its own battery and is in receive, with VOX, beacons and every timed transmit off. Then run the same command with `--radio-on-receive` added. `--plan` prints every openocd command the script would send, without a probe. With a J-Link, add `--probe-type jlink` to every one of these commands.
 
 If the radio's flash is read-protected (RDP level 1), connecting the probe may stop the radio's own program until you turn it off and on. The script stops after its first checks on such a radio. If the TX light comes on or the screen freezes, turn the radio off at once.
 

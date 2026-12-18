@@ -21,7 +21,8 @@ static void pfresh(void)
 {
     txpr_init(&pr, TXPR_PMR171, TXPR_ANY_VARIANT);
     pin = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
-                       .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .dt_ms = 10 };
+                       .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10,
+                       .watt_w = TXPR_WATT_HF_DEFAULT };   /* watt-protect: always on, the store's default */
     ptick(1);
 }
 static int rts_keys(const txp_settings_t *s, bool rts)
@@ -46,7 +47,7 @@ static void test_rts_tx(void)
     CHECK(txp_set_tx_lock(&s, true) == TXP_OK && !rts_keys(&s, true), "RTS with TX lock on: keyed");
     txp_set_tx_lock(&s, false);
 
-    pfresh(); pin.watt_on = 1; pin.watt_w[0] = 21; pin.watt_w[1] = 6;
+    pfresh(); pin.watt_w = 21;
     CHECK(rts_keys(&s, true), "RTS, watt limit on, under it: no key-up");
     pin.keyed = 1; result(1.0f, 24.3f, 25);
     CHECK(pout.unkey && pout.pa_off && pout.tripped == TXPR_WATT_HIGH, "RTS keyed over the watt limit: no trip");

@@ -1,5 +1,11 @@
 # Changelog
 
+## Not released yet
+
+### Transmit and protection
+
+- The watt protection is always on now, with one limit for every band (Settings › Transmit, 1 to 50 W, default 21 W; VHF and UHF stop at 6 W at most). There is no off: if you had the watt limit off, it is on after this update. It acts on real watts only once Power meter scale is set; until then it can act above the limit you set. Once the scale is set, power step 25 can go over 21 W on some HF bands, so the default can trip there. Built and tested on a computer, not yet tried on the radio. <!-- TX -->
+
 ## 1.0-beta1-test.11 - 2026-12-15
 
 The eleventh build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. The news since test.10 is about the power meter more than the power: on 15 Dec 2026, on an earlier build of the same day, FM on 40 m at power step 25 put 23 to 25 W into my antenna by the tuner's meter, while the radio's own meter read about 1 W. The radio's meter reads far below the real output, and this build adds a setting to scale it. "Tried on the radio" names the check that ran it; everything else is built and tested on a computer only. Changes since test.10:

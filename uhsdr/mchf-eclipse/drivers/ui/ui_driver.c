@@ -21,6 +21,7 @@
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_modekey_glue.h"
 #include "pmr171_version.h"
 #endif
 #ifdef PMR171_BOARD
@@ -798,10 +799,14 @@ static void UiDriver_ToggleDigitalMode()
 				// this will switch to the corresponding sideband if we come from
 				// SSB, otherwise the automatically selected default (AUTO LSB/USB ON) or the previously used
 				// will be the selected one.
+#ifdef PMR171_BOARD
+				Pmr171ModeKey_DigiStart();   // sideband-free (#72): the digital mode's own pick, not the SSB side it came from
+#else
 				if (is_ssb(ts.dmod_mode))
 				{
 					ts.digi_lsb = RadioManagement_LSBActive(ts.dmod_mode);
 				}
+#endif
 				RadioManagement_SetDemodMode(DEMOD_DIGI);
 			}
 		}
@@ -1049,7 +1054,11 @@ void UiDriver_Init()
 	df.tune_new = vfo[get_active_vfo()].band[ts.band->band_mode].dial_value;		// init "tuning dial" frequency based on restored settings
 	df.tune_old = 0; // with this we force a frequency change once the main loop becomes active
 
+#ifdef PMR171_BOARD
+	Pmr171ModeKey_CwStart();   // sideband-free round 5: CW's one side, the upper, not one by frequency
+#else
 	ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();			// determine CW sideband mode from the restored frequency
+#endif
 
 
 	UiDriver_DspModeMaskInit();
@@ -1684,7 +1693,11 @@ void UiDriver_DisplayDemodMode()
 			break;
 		}
 	case DEMOD_CW:
+#ifdef PMR171_BOARD
+		txt = "CW";   // sideband-free round 5: CW is its own mode, no side shown
+#else
 		txt = ts.cw_lsb?"CW-L":"CW-U";
+#endif
 		break;
 	case DEMOD_DIGI:
 		switch(ts.digital_mode)
@@ -3589,7 +3602,11 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 		df.tune_new = Pmr171BandPull_Band(df.tune_new, RadioManagement_GetBandInfo(new_band_index)); // OUT-BAND-EN, off by default
 #endif
 
+#ifdef PMR171_BOARD
+		bool new_lsb = Pmr171ModeKey_CwLsb() != 0;   // sideband-free: the user's CW side, not one by frequency
+#else
 		bool new_lsb = RadioManagement_CalculateCWSidebandMode();
+#endif
 
 		uint16_t new_dmod_mode = vfo[vfo_sel].band[new_band_index].decod_mode;
 		uint16_t new_digital_mode = vfo[vfo_sel].band[new_band_index].digital_mode;
@@ -3606,6 +3623,12 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 		{
 			// Update mode
 			ts.cw_lsb = new_lsb;
+#ifdef PMR171_BOARD
+			if (new_dmod_mode == DEMOD_DIGI)
+			{
+				Pmr171ModeKey_DigiStart();   // sideband-free (#72): RTTY and PSK share ts.digi_lsb: the new one's own pick
+			}
+#endif
 			RadioManagement_SetDemodMode(new_dmod_mode);
 		}
 

@@ -4,15 +4,19 @@
 #   setsid -w nohup tools/job-checks.sh . >/dev/null 2>&1 & echo $!   (-w keeps that pid alive for the whole run; never find it with pgrep)
 #   timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt
 # The summary is build/job-checks.txt, the logs build/jc-*.log. Builds wait their turn (one at a time).
+# The build target "none" skips the builds (a job that changes no firmware). The venv is $OPENPMR_VENV (default ~/Work/.venv).
 cd "${1:-.}" || exit 2; [ $# -gt 0 ] && shift
 targets=${*:-firmware-pmr171 firmware-pmr171-rx}
+[ "$targets" = none ] && targets=
 mkdir -p build; out=build/job-checks.txt; : > $out
 say(){ echo "$*" | tee -a $out; }
-py=~/Work/.venv/bin/python
+py=${OPENPMR_VENV:-$HOME/Work/.venv}/bin/python
 say "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-60)"
+$py -I tools/txtick/check.py >build/jc-txtick.log 2>&1; say "txtick check rc=$? $(tail -1 build/jc-txtick.log | cut -c1-120)"
 make -s -C firmware check test >build/jc-make.log 2>&1; say "firmware check test rc=$?"
 $py -I tools/panelsim/check.py >build/jc-panelsim.log 2>&1; say "panelsim check rc=$?"
 timeout 900 $py -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/jc-swd.log 2>&1; say "swd tests rc=$? $(tail -1 build/jc-swd.log | cut -c1-80)"
+[ -n "$targets" ] || say "builds: none (skipped)"
 for t in $targets; do
   w0=$(date +%s)
   while p=$(pgrep -o -f '^[^ ]*bash [^ ]*build-uhsdr\.sh'); do

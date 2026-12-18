@@ -4,8 +4,8 @@
     python3 hw_dump.py --model TBR-119 --board "<silkscreen text>" --radio-on-receive
 
 It reads the radio's chip, flash, RAM and some register blocks through openocd and an
-ST-Link V2 while the radio runs. It never halts the core, never runs code on it and never
-writes to it: every command passes an allowlist of reads just before it is sent, and
+ST-Link V2 (or a SEGGER J-Link, with --probe-type jlink) while the radio runs. It never
+halts the core, never runs code on it and never writes to it: every command passes an allowlist of reads just before it is sent, and
 --plan prints them all without a probe. Two outputs, in ~/openpmr-hw-dump/<UTC stamp>/:
 - the private dump (flash.bin, ram-*.bin, regs.txt, manifest.json): the radio's firmware,
   calibration and owner's settings. Keep it as your backup; never post it.
@@ -46,6 +46,21 @@ BANK_CFG = "set DUAL_BANK 1"
 OPENOCD_CFG = ["-f", "interface/stlink.cfg", "-c", BANK_CFG, "-f", "target/stm32h7x.cfg",
                "-c", "gdb_port disabled", "-c", "tcl_port disabled",
                "-c", "telnet_port disabled"]
+PROBE_CFG = {"stlink": ["-f", "interface/stlink.cfg"],
+             "jlink": ["-f", "interface/jlink.cfg", "-c", "transport select swd"]}
+# This script's own: the probe's line for the summary (never a serial number), the text that
+# shows it answered, its target voltage field and its open failure, as openocd 0.12 prints them.
+# For a J-Link, the model from its firmware line only: letters, digits, spaces, dots, hyphens.
+PROBE_ID = {"stlink": (r"STLINK (V[0-9A-Za-z]+) \(API (v[0-9]+)\) VID:PID ([0-9A-Fa-f]{4}:[0-9A-Fa-f]{4})",
+                       "STLINK %s (API %s) VID:PID %s"),
+            "jlink": (r"(J-Link [0-9A-Za-z .-]{1,40}?) compiled", "%s")}
+PROBE_ANSWER = {"stlink": (r"Target voltage|STLINK", r"Target voltage: (\S*)", "open failed"),
+                "jlink": (r"J-Link|VTarget", r"VTarget = (\S*) V", "No J-Link device found")}
+
+
+def openocd_cfg(probe):
+    """OPENOCD_CFG with the probe's interface arguments in place of the ST-Link's."""
+    return PROBE_CFG[probe] + OPENOCD_CFG[2:]
 
 # RM0433 rev 9
 REV_IDS = {0x1001: "Z", 0x1003: "Y", 0x2001: "X", 0x2003: "V"}   # DBGMCU_IDC REV_ID
@@ -98,9 +113,10 @@ BUILDS = {
 CHECKLIST = """Before you connect the probe, check each of these with the radio in front of you:
   1. The radio runs on its own battery, switched on and in receive.
   2. VOX is off, beacons are off, and every timed or automatic transmit is off.
-  3. Only SWDIO, SWCLK and GND go from the ST-Link to the radio, plus a genuine ST-Link
-     V2's voltage sense wire on 3V3. The probe's NRST and power pins stay unconnected:
-     on a small clone dongle, its 3.3V and 5V pins too, as they power the radio.
+  3. Only SWDIO, SWCLK and GND go from the probe to the radio, plus a genuine ST-Link
+     V2's voltage sense wire, or a J-Link's VTref, on 3V3. The probe's NRST and power pins
+     stay unconnected: on a small clone dongle, its 3.3V and 5V pins too, as they power the
+     radio.
   4. If the radio's flash is read-protected (RDP level 1), connecting the probe may stop
      the radio's own program until you turn it off and on. If the TX light comes on or
      the screen freezes, turn the radio off at once.
@@ -183,7 +199,7 @@ def openocd(cmds, title, st):
     exe = shutil.which("openocd")
     if not exe:
         raise RunError("openocd isn't on PATH: install it as development/hw-dump/README.md says")
-    argv = [exe] + OPENOCD_CFG
+    argv = [exe] + openocd_cfg(st.args.probe_type)
     for c in cmds:
         argv += ["-c", c]
     t0 = time.monotonic()
@@ -309,12 +325,14 @@ def run_guards(st):
     rc, out = openocd(guard_cmds(), "guards", st)
     m = re.search(r"^.*(Open On-Chip Debugger [^\r\n]*)", out, re.M)
     st.g["openocd"] = clean(m.group(1), 70) if m else "no version line"
-    m = re.search(r"STLINK (V[0-9A-Za-z]+) \(API (v[0-9]+)\) VID:PID ([0-9A-Fa-f]{4}:[0-9A-Fa-f]{4})", out)
-    st.g["probe"] = "STLINK %s (API %s) VID:PID %s" % m.groups() if m else "no probe line"
-    if "open failed" in out or not re.search(r"Target voltage|STLINK", out):
+    probe = st.args.probe_type
+    m = re.search(PROBE_ID[probe][0], out)
+    st.g["probe"] = PROBE_ID[probe][1] % m.groups() if m else "no probe line"
+    alive, volt, failed = PROBE_ANSWER[probe]
+    if failed in out or not re.search(alive, out):
         raise Refused("the probe isn't answering (%s): check its USB cable and driver"
                       % first_error(out))
-    m = re.search(r"Target voltage: (\S*)", out)
+    m = re.search(volt, out)
     if not m:
         raise Refused("the probe gave no target voltage")
     if not re.fullmatch(r"[0-9]+\.[0-9]+", m.group(1)):
@@ -751,7 +769,7 @@ def print_plan(args):
             return True
     st = All(out_folder(args, datetime.datetime.now(datetime.timezone.utc)), args)
     st.g["flash_kib"] = max(FLASH_SIZES)      # the plan shows the largest known read
-    say("openocd arguments: %s" % " ".join(OPENOCD_CFG))
+    say("openocd arguments: %s" % " ".join(openocd_cfg(args.probe_type)))
     for name, fn in (("guards", lambda s: guard_cmds()),) + GROUPS:
         cmds = fn(st)
         bad = [c for c in cmds if not allowed(c)]
@@ -771,6 +789,8 @@ def parse(argv):
                     help="you have checked the list this script prints without it")
     ap.add_argument("--plan", action="store_true", help="print every openocd command; send nothing")
     ap.add_argument("--out", help="the output folder (default ~/openpmr-hw-dump/<UTC stamp>)")
+    ap.add_argument("--probe-type", dest="probe_type", choices=tuple(PROBE_CFG), default="stlink",
+                    help="the SWD probe: stlink (default) or jlink (a SEGGER J-Link, its VTref on 3V3)")
     return ap.parse_args(argv)
 
 

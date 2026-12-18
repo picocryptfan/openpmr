@@ -27,19 +27,38 @@ export TZ=UTC
 # One build at a time on this machine, from any worktree, held for the whole run (30 Nov 2026:
 # two builds in one tree deleted each other's objects mid-link). The busy check below only paces.
 exec 9>"${XDG_RUNTIME_DIR:-/tmp}/pmr171-build.lock"
-flock -w 1500 9 || { echo "gave up: another build held the lock for 25 min"; exit 3; }
+# The wait is capped (PMR171_BUILD_WAIT seconds, 25 min by default); merge checks wait longer, as their builds queue
+# behind other jobs' builds and host tests.
+w=${PMR171_BUILD_WAIT:-1500}
+# A merge check goes first (mcq-speed-4, 17 Dec 2026): tools/merge-check.sh holds this lock for its whole run, and a
+# build outside it waits for its end before taking the build lock, both waits within the one cap above. The
+# check's own builds have PMR171_MERGE_CHECK set and go straight to the build lock. A lock file that can't be
+# opened doesn't stop a build: it builds as before.
+mclock=${PMR171_MC_LOCK:-${XDG_RUNTIME_DIR:-/tmp}/pmr171-merge-check.lock}
+mc_wait() {  # $1: seconds at most; rc 1 when a merge check still ran at the end of them
+  [ -n "${PMR171_MERGE_CHECK:-}" ] && return 0
+  { exec 8>>"$mclock"; } 2>/dev/null || return 0
+  if ! flock -n -s 8; then
+    echo "waiting: a merge check is running (at most $(($1 / 60)) min)"
+    flock -w "$1" -s 8 || { exec 8>&-; echo "gave up: a merge check ran for $(($1 / 60)) min"; return 1; }
+  fi
+  exec 8>&-; return 0
+}
+t0=$SECONDS; mc_wait "$w" || exit 3; left=$((w - (SECONDS - t0))); [ "$left" -ge 1 ] || left=1
+flock -w "$left" 9 || { echo "gave up: another build held the lock for $((w / 60)) min"; exit 3; }
 # One heavy build at a time on this machine, which other projects share: wait while the
 # machine is busy (half the CPU time or more in use over 2 s, or under 4 GB available) or
 # another build of this project runs, capped at 20 minutes; then build at low priority.
 # CPU time, not the load average: the load counts tasks waiting on disk, so a backup or a
-# large copy reads as busy while the CPU is idle.
+# large copy reads as busy while the CPU is idle. PMR171_BUILD_CPU_WAIT=0 skips the CPU test only: tools/merge-check.sh
+# sets it for its own builds, whose CPU load is its own test lanes beside them; every other build waits as before.
 cpu_ticks() { awk '/^cpu / { print $2+$3+$4+$7+$8+$9, $5+$6 }' /proc/stat; }
 busy() {
   local avail b0 i0 b1 i1 pct
   read -r b0 i0 < <(cpu_ticks); sleep 2; read -r b1 i1 < <(cpu_ticks)
   pct=$(( (b1 - b0) * 100 / ((b1 - b0) + (i1 - i0) + 1) ))
   avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)
-  [ "$pct" -ge 50 ] && { why="CPU ${pct}% in use"; return 0; }
+  [ "${PMR171_BUILD_CPU_WAIT:-1}" != 0 ] && [ "$pct" -ge 50 ] && { why="CPU ${pct}% in use"; return 0; }
   [ "$avail" -lt 4 ] && { why="${avail} GB available"; return 0; }
   pgrep -f "[m]ake .*-C [^ ]*/(pmr171-open-source|pmr171-wt)/" >/dev/null && { why="another build of this project"; return 0; }
   return 1
@@ -54,7 +73,7 @@ renice -n 10 $$ >/dev/null 2>&1
 ionice -c2 -n7 -p $$ >/dev/null 2>&1
 common=(BUILDFOR=H7 TRX_ID=i40h7 TRX_NAME=OVI40H7)
 BOOTFLAGS="-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_BOARD -DPMR171_BOOT_TEST"
-PY=${PY:-$HOME/Work/.venv/bin/python}
+PY=${PY:-${OPENPMR_VENV:-$HOME/Work/.venv}/bin/python}
 
 one() {  # one <target> <configflags> [label]
   local target=$1 flags=$2 label=${3:-$1} t0 rc

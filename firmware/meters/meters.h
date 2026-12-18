@@ -38,10 +38,11 @@ typedef struct {
     uint16_t ntc_r25_ohm;      /* NTC at 25 degC */
     uint16_t ntc_beta;         /* NTC B constant, K */
     int16_t  temp_min_c, temp_max_c;   /* outside: unknown */
-    uint8_t  temp_high_c;      /* above: over-temperature */
-    uint8_t  temp_clear_c;     /* at or below: cleared */
     uint8_t  swr_trip_count;   /* reads in a row above the SWR limit */
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
+    uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
+                                * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
+    uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -60,7 +61,21 @@ typedef struct {
     float fwd_w, rev_w;        /* watts */
     float fwd_dbm, rev_dbm;
     float swr;                 /* kept from the last call when no rule sets it */
+    float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
+    float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
+    bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
+
+/* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
+ * (about 118 counts on the curve; the detectors rest at about 61 to 65 counts in receive, tx-power-a.md) */
+#define METERS_REV_FAULT_W  0.08f
+
+/* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
+ * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
+ * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
+ * never later. V/UHF's factor is not known (V/UHF drive is refused today). watt-protect: the row's limit_x100 and
+ * limit_measured carry it, keyed by model id and board variant; not measured on the PMR-171 yet. */
+#define METERS_LIMIT_X100   1412u
 
 /* Forward and reflected power and SWR from the average counts.
  * sensor_null: the bridge's zero (100 = none); coupling: reflected coupling for
@@ -72,14 +87,14 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
 
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
-bool meters_temp_high(const meters_board_t *b, bool was_high, int16_t deg_c);
+/* The PA temperature limit: firmware/txprotect, from the PA TEMP LIMIT setting (pa-temp-limit). */
 /* threshold: the SWR protection setting (off at 1 or below); *count counts reads in
  * a row above it. True once count passes the row's swr_trip_count. */
 bool meters_swr_trip(const meters_board_t *b, float swr, uint8_t threshold, uint8_t *count);
 
 /* tx-meter: the power meter's scale, a per-unit setting in percent of the stock's watts (100 = the
- * stock's formula, x1). Applied to forward and reflected alike, as a dB offset before the floors
- * (UHSDR's coupling rule), so the SWR is the stock's at any scale. Out of range: x1. */
+ * stock's formula, x1). Applied to forward and reflected alike, after the stock's floors and SWR
+ * (meter-users), so the SWR and the no-carrier figures are the stock's at any scale. Out of range: x1. */
 #define METERS_SCALE_DEFAULT 100u
 #define METERS_SCALE_MIN     50u
 #define METERS_SCALE_MAX     5000u
@@ -87,9 +102,9 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p);
 
-/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 14 words. */
-#define METERS_TXLAST_MAGIC  0x54584C31u   /* "TXL1" */
-#define METERS_TXLAST_WORDS  14u
+/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 15 words. */
+#define METERS_TXLAST_MAGIC  0x54584C32u   /* "TXL2"; "TXL1" had 14 words, no counts */
+#define METERS_TXLAST_WORDS  15u
 #define METERS_TXL_TEMP_NONE (-32768)   /* the PA temperature not known */
 #define METERS_TXL_KEYED     0x1u          /* keyed now */
 #define METERS_TXL_WATT      0x2u          /* the watt limit acted */
@@ -110,6 +125,7 @@ typedef struct {
     uint32_t flags;           /* METERS_TXL_*; bits 8-15: the last trip's reason (txprotect's), 0 none */
     uint32_t temp_kp;         /* PA degC, int16 each: at the key-up (low 16), peak while keyed (high 16) */
     uint32_t temp_un;         /* PA degC at the unkey (low 16, int16); METERS_TXL_TEMP_NONE unknown */
+    uint32_t counts;          /* meter-users: forward (low 16) and reflected (high 16) average ADC counts at the forward peak */
     uint32_t start_ms;        /* not in the read words: the key-up's tick */
 } meters_txlast_t;
 typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
@@ -135,9 +151,11 @@ typedef struct {
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
+    float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
+    bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
@@ -155,8 +173,9 @@ bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal);
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale);
 /* tx-vu-4: as meters_feed_pwr (m->pwr at fwd_scale, the drive's band), and the same averages at
- * other_scale too: trip_swr the larger SWR (NaN when either is, as over), trip_fwd_w the larger
- * forward watts, so neither trip reads looser than at either scale. Equal scales: m->pwr's own. */
+ * other_scale too: trip_swr the larger SWR (NaN when either is, as over), trip_fwd_w the larger of
+ * METERS_LIMIT_X100 x the stock's forward watts and the shown watts, each the larger at the two scales,
+ * so neither trip reads looser than at either scale. Equal scales: m->pwr's own. */
 bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                           uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale, uint16_t other_scale);
 /* The PA temperature in degC; false: unknown (no reading yet, or out of range).

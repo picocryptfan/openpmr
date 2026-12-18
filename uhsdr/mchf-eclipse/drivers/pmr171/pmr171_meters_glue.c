@@ -81,6 +81,10 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     uint16_t trim, trim_other;
     Pmr171EepromCal_FwdTrimsTx(tx_hz, &trim, &trim_other);
     m->meter_scale = pmr171_meter_scale;   /* tx-meter: forward and reflected x the unit's scale */
+    /* the watt limit's factor; fix-67-1 (review of #67): a model with no txprotect row (NULL, as
+     * Pmr171TxProtect_Band() guards) reads as V/UHF, whose factor is not known: the limit reads NaN, as over */
+    const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
+    m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     swrm.fwd_pwr = m->pwr.fwd_w;
@@ -106,7 +110,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w);  /* the SWR and watt trips count results; NaN counts as over */
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->pwr.fwd_w);   /* txc-fm-digi-2: the FM power loop */
+    Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
     return true;
 }
 

@@ -1,0 +1,97 @@
+# Safety-critical paths: a pull request touching any of these needs approval
+# from a maintainer other than its author (CONTRIBUTING.md, "Who may merge").
+# The UHSDR fork is folded in at uhsdr/ (issue #2), so the uhsdr/ paths match.
+#
+# Not listed, by choice (docs/reports/tx-paths.md, issue #3):
+# - The code that asks for TX (CAT, VOX, the operator protocol, Bluetooth, the keys, the CW keyer and text
+#   senders, the digital modes, uhsdr_main.c): every key-up it asks for goes through the gate below,
+#   RadioManagement_SwitchTxRx's TX policy and protections (radio_management.c and the tx*_glue files, listed).
+# - drivers/ui/ui_driver.c, too busy to list: tools/txtick/check.py (listed), run by tools/job-checks.sh and
+#   tools/merge-check.sh, fails when the main loop no longer calls the running SWR, watt-limit and TX-timer check.
+
+# TX switching, policy, protections, carrier, PTT, the RF path, meters and the tuner
+/firmware/txswitch/   @picocryptfan @aramder
+/firmware/txpolicy/   @picocryptfan @aramder
+/firmware/txprotect/  @picocryptfan @aramder
+/firmware/txrefuse/   @picocryptfan @aramder
+/firmware/txcarrier/  @picocryptfan @aramder
+/firmware/pttpin/     @picocryptfan @aramder
+/firmware/rfpath/     @picocryptfan @aramder
+/firmware/swrsweep/   @picocryptfan @aramder
+/firmware/meters/     @picocryptfan @aramder
+/firmware/tuner/      @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/ui/radio_management.c          @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tx*_glue.*       @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttpin_glue.*    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_rfpath_glue.*    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_swrsweep_glue.*  @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.*     @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.*    @picocryptfan @aramder
+
+# Guards below the gate: they could move a TX bit without it (BK4819 TX writes, the expander's TX bits,
+# the RTS rule, the full image's pin list)
+/firmware/bk4819/     @picocryptfan @aramder
+/firmware/expander/   @picocryptfan @aramder
+/firmware/rtsrule/    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.*    @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_full_pins.h      @picocryptfan @aramder
+
+# TX range and TX lock
+/firmware/settings/   @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h        @picocryptfan @aramder
+
+# Flash, EEPROM and NOR writes, calibration, firmware update, bootloader, linker layout
+/firmware/fwupdate/   @picocryptfan @aramder
+/firmware/fwwriter/   @picocryptfan @aramder
+/firmware/norflash/   @picocryptfan @aramder
+/firmware/eepromcal/  @picocryptfan @aramder
+/firmware/calib/      @picocryptfan @aramder
+/web/dfu.js           @picocryptfan @aramder
+/web/dfu-flow.js      @picocryptfan @aramder
+/web/serial-update.js @picocryptfan @aramder
+/web/fwimage.js       @picocryptfan @aramder
+/tools/make-update.py @picocryptfan @aramder
+/tools/swd/run.py     @picocryptfan @aramder
+/tools/calib/         @picocryptfan @aramder
+/uhsdr/mchf-eclipse/misc/v_eprom/                          @picocryptfan @aramder
+/uhsdr/mchf-eclipse/misc/serial_eeprom.c                   @picocryptfan @aramder
+/uhsdr/mchf-eclipse/misc/config_storage.c                  @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fwprog.c         @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/fwprog/                 @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fwupdate_glue.*  @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.* @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nor_glue.*       @picocryptfan @aramder
+/uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171*.ld      @picocryptfan @aramder
+/uhsdr/mchf-eclipse/src/bootloader/                        @picocryptfan @aramder
+
+# The checks that guard the hardware and the merges
+/tools/check-pmr171-layout.sh  @picocryptfan @aramder
+/tools/check-pmr171-eeprom.sh  @picocryptfan @aramder
+/tools/check-pmr171-nor.sh     @picocryptfan @aramder
+/tools/check-pmr171-pins.py    @picocryptfan @aramder
+/tools/eeprom-negtest/         @picocryptfan @aramder
+/tools/nor-negtest/            @picocryptfan @aramder
+/tools/layout-negtest/         @picocryptfan @aramder
+/tools/build-uhsdr.sh          @picocryptfan @aramder
+/tools/capped.sh               @picocryptfan @aramder
+/tools/warnings-baseline       @picocryptfan @aramder
+/firmware/Makefile             @picocryptfan @aramder
+/tools/merge-check.sh          @picocryptfan @aramder
+/tools/merge-push-guard.sh     @picocryptfan @aramder
+/tools/job-checks.sh           @picocryptfan @aramder
+/tools/public-tree-check.sh    @picocryptfan @aramder
+/tools/release-tag-check.sh    @picocryptfan @aramder
+/tools/txtick/                 @picocryptfan @aramder
+/tools/pr-merge.sh             @picocryptfan @aramder
+/tools/doc-pr.sh               @picocryptfan @aramder
+/tools/check-record.sh         @picocryptfan @aramder
+/tools/test-pr-merge.sh        @picocryptfan @aramder
+
+# The rules themselves
+/CLAUDE.md          @picocryptfan @aramder
+/CONTRIBUTING.md    @picocryptfan @aramder
+/.github/CODEOWNERS @picocryptfan @aramder
+/docs/working.md    @picocryptfan @aramder
+/docs/project-rules.md @picocryptfan @aramder
+/docs/maintainers/  @picocryptfan @aramder
+/.claude/agents/    @picocryptfan @aramder

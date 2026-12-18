@@ -2,8 +2,8 @@
 """Stand-in for openocd in the tools/swd tests: no probe, no device.
 
 The tests put a wrapper named openocd on PATH that runs this file. It answers
-the commands run.py sends, the way openocd 0.12 with an ST-Link prints them,
-from these settings:
+the commands run.py sends, the way openocd 0.12 with an ST-Link prints them
+(with -f interface/jlink.cfg, as its J-Link driver prints them), from these settings:
 
 STANDIN_LOG      file: each call's argv is appended as one JSON line
 STANDIN_MODE     ok (default), noprobe or notarget
@@ -192,7 +192,17 @@ def main():
     if os.environ.get("STANDIN_BANNER"):
         say(os.environ["STANDIN_BANNER"])
 
+    persist = {int(k, 16): v for k, v in mem.get("persist", {}).items()}   # lists read across sessions
+    pfile = (os.environ.get("STANDIN_MEM") or "mem") + ".persist"
+
     def word(a):
+        if a in persist:
+            n = json.load(open(pfile)) if os.path.exists(pfile) else {}
+            k = n.get("%x" % a, 0)
+            n["%x" % a] = k + 1
+            with open(pfile, "w") as f:
+                json.dump(n, f)
+            return persist[a][min(k, len(persist[a]) - 1)]
         v = words.get(a, 0)
         if isinstance(v, list):
             n = seen.get(a, 0)
@@ -203,6 +213,8 @@ def main():
     seenb = {}
 
     def byte(a):
+        if a in persist:
+            return word(a) & 0xFF
         v = bytes_.get(a, 0)
         if isinstance(v, list):
             n = seenb.get(a, 0)
@@ -220,6 +232,8 @@ def main():
             continue
         if parts[:2] == ["adapter", "speed"] and len(parts) == 3 and parts[2].isdigit():
             continue   # run.py --swd-khz; the real one only sets the clock
+        if c == "transport select swd" or (parts[:2] == ["adapter", "serial"] and len(parts) == 3):
+            continue   # run.py --probe-type jlink, --probe-serial: set-up only
         if (hang and c.startswith(hang)) or hang_next:
             time.sleep(3600)
         hang_next = bool(hang_after and c.startswith(hang_after))
@@ -227,11 +241,17 @@ def main():
             say("Error: stand-in failure at %s" % c)
             return 1
         if c == "init":
+            jlink = "interface/jlink.cfg" in argv
             if mode == "noprobe":
-                say("Error: open failed")
+                say("Error: No J-Link device found" if jlink else "Error: open failed")
                 return 1
-            say("Info : STLINK V2J37S7 (API v2) VID:PID 0483:3748")
-            say("Info : Target voltage: %s" % os.environ.get("STANDIN_VOLTAGE", "3.208471"))
+            if jlink:
+                say("Info : J-Link EDU Mini V1 compiled Jan  1 2026 00:00:00")
+                say("Info : Hardware version: 1.00")
+                say("Info : VTarget = %s V" % os.environ.get("STANDIN_VOLTAGE", "3.208"))
+            else:
+                say("Info : STLINK V2J37S7 (API v2) VID:PID 0483:3748")
+                say("Info : Target voltage: %s" % os.environ.get("STANDIN_VOLTAGE", "3.208471"))
             if mode == "notarget":
                 say("Error: init mode failed (unable to connect to the target)")
                 return 1
@@ -244,7 +264,8 @@ def main():
                     + "".join("%08x " % word(a + 4 * j) for j in range(i, min(n, i + 8))))
         elif parts[0] == "mdb":
             a = int(parts[1], 16)
-            say("0x%08x: %02x " % (a, byte(a)))
+            n = int(parts[2]) if len(parts) > 2 else 1
+            say("0x%08x: %s " % (a, " ".join("%02x" % byte(a + i) for i in range(n))))
         elif c.startswith("set w {"):
             if watch(c, mem):
                 return 1

@@ -50,7 +50,7 @@ static uint8_t mode_to_cat(uint8_t dmod)
 {
     switch (dmod) {
     case DEMOD_LSB:  return CAT_M_LSB;
-    case DEMOD_CW:   return ts.cw_lsb ? CAT_M_CWL : CAT_M_CWR;
+    case DEMOD_CW:   return CAT_M_CWR;   /* sideband-free round 5: CW has no side */
     case DEMOD_AM: case DEMOD_SAM: return CAT_M_AM;
     case DEMOD_FM:   return CAT_M_NFM;
     case DEMOD_DIGI: return CAT_M_DIGI;
@@ -60,7 +60,12 @@ static uint8_t mode_to_cat(uint8_t dmod)
 
 static void set_mode(uint8_t dmod, uint8_t cw_lsb)
 {
-    if (RadioManagement_IsApplicableDemodMode(dmod) && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
+    /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
+     * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
+    const uint8_t digi_lsb = ts.digi_lsb;
+    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
+    ts.digi_lsb = digi_lsb;
+    if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
         ts.cw_lsb = cw_lsb;
         RadioManagement_SetDemodMode(dmod);
     }
@@ -73,7 +78,7 @@ static void set_cat_mode(uint8_t m)
     case CAT_M_LSB:  set_mode(DEMOD_LSB, ts.cw_lsb); break;
     case CAT_M_USB:  set_mode(DEMOD_USB, ts.cw_lsb); break;
     case CAT_M_CWR:  set_mode(DEMOD_CW, 0); break;
-    case CAT_M_CWL:  set_mode(DEMOD_CW, 1); break;
+    case CAT_M_CWL:  set_mode(DEMOD_CW, 0); break;   /* a stock CW-L record: CW (round 5) */
     case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb); break;
     case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already */
         if (ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = DigitalMode_None;

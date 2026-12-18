@@ -93,3 +93,4 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
 }
 
 bool rttyrx_sideband_reverse(bool lsb) { return !lsb; }
+bool rttytx_high(bool mark, bool lsb) { return mark == rttyrx_sideband_reverse(lsb); }

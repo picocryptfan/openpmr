@@ -53,8 +53,16 @@ def fits(k, mode):
     return k is None or mode.startswith(k) if mode != "?" else False
 
 
+def _main_checkout():
+    """The clone's main checkout (the parent of the common git dir), where the reference builds live."""
+    import subprocess
+    r = subprocess.run(["git", "-C", ROOT, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                       capture_output=True, text=True)
+    return os.path.dirname(r.stdout.strip()) if r.returncode == 0 and r.stdout.strip() else ROOT
+
+
 def find_config():
-    for base in (ROOT, os.path.expanduser("~/Work/pmr171-open-source")):
+    for base in (ROOT, _main_checkout()):
         p = os.path.join(base, CFG_REL)
         if os.path.exists(p):
             return p
