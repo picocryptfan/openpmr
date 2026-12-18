@@ -73,3 +73,15 @@ Coordinator: review #107 again with Aram's two items; the merge check.
 
 ### Next
 Build `firmware-pmr171` and run test_meters, test_settings, test_fmapp and the txrows tests once the merge check of e16cc110 ends.
+
+## Fix round 3 (review of #107 at 3e83decc: L1, L2, L4; 876 in test_settings)
+- L1 (`f0a02578`): `ui_configuration.h` now also stops the build when `EEPROM_PMR171_METER_SCALE` is 879, inside the power table (880-963), on the tuner search (877), the PA temp limit (878) or the tuner's settings (566-618), or on `EEPROM_PMR171_TUNER_MEM` when a tuner branch defines it. Proof (throwaway, not committed): the header's PMR-171 id block run through `gcc -E -DPMR171_BOARD` with the scale moved: 879, 880, 900, 963, 877, 878, 566, 570, 571, 618 and 989 fail; 988 and 619 pass; with `-DEEPROM_PMR171_TUNER_SWR=964`, 970 fails. The guard checks the meter scale against these ids only, not against every id below 989.
+- L2 (`f0a02578`): the guard's comment lists, in plain words, what each block checks.
+- L4 (`f0a02578`): the METERS message's forward goes through `oproto_x10` (clamped, NaN and negatives 0), as TX_STATE's does, instead of a straight cast.
+- 876 (`f0a02578`): test_settings refuses a row on the retired id 876.
+- Tests at `f0a02578`: test_settings 6433141 checks, 0 failed; test_meters ok, 0 failures.
+- Not built: `tools/build-uhsdr.sh firmware-pmr171` at `f0a02578` waited on the build lock behind the merge check running in `cw-fix`, and was stopped (process group checked empty) so nothing waits on the lock.
+- Still open: the glue and the two-trim curve cases.
+
+### Next
+Build `firmware-pmr171` at `f0a02578` or later once no merge check runs (the guard's own pass on the real header is owed with it).
