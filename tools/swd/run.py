@@ -175,7 +175,8 @@ SET = {
             "1296; add -b with the A/B setting on B)",
     "tuner-relays": "the tuner relay test image (firmware-pmr171-tunerrelays) in receive; start: just "
                     "after start-up, no key pressed; on, off: just after a short TUNE that switched the "
-                    "tuner on, or off; the owner listens for relay clicks",
+                    "tuner on, or off; the owner listens for relay clicks; our own record only: the row "
+                    "passes only with its must check (docs/device-runs.md, tuner plan row 2, step 7)",
     "keys": "hold the key the label names (none: nothing held) through the read, 2 s",
     "encoder": "turn the encoder one detent the label's way (cw or ccw) as soon as this "
                "shows; sampling lasts about 2 s",
@@ -1225,7 +1226,8 @@ def decode_tuner_relays(reads, ctx, label, rec):
         bad.append("the tuner is %s, not %s: was TUNE pressed short once?" % ("on" if on else "off", label))
     if not on and want != TRLY_BYPASS:
         bad.append("the tuner is off but the relays are not at bypass 0x%05x" % TRLY_BYPASS)
-    return (3 if bad else 0), out + (bad or ["as expected"])
+    return (3 if bad else 0), out + (bad or ["as expected in our own record; the row passes only with its must "
+                                            "check (docs/device-runs.md, tuner plan row 2, step 7)"])
 
 
 KEYLOG_SYM, KEYLOG_WORDS, KEYLOG_MAGIC = "pmr171_keylog", 4, 0x4B455953   # pmr171_keys_glue.h
