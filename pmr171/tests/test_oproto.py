@@ -182,7 +182,7 @@ BAD_PAYLOAD = [
     ("text_state_get_target", "bad_value", T.TEXT_STATE_GET, bytes((5,))),   # 4 is Olivia's
     ("ft8_ctl_mode", "bad_value", T.FT8_CTL, bytes((3,))),
     ("ft8_ctl_mode_7", "bad_value", T.FT8_CTL, bytes((7,))),
-    ("ft8_ctl_mode_9", "bad_value", T.FT8_CTL, bytes((9,))),
+    ("ft8_ctl_mode_10", "bad_value", T.FT8_CTL, bytes((10,))),
     ("ft8_clock_day", "bad_value", T.FT8_CLOCK, struct.pack("<I", FT8_DAY_MS)),
     ("ft8_state_half_count", "bad_length", T.FT8_STATE, struct.pack("<BBIH", 1, 0, 45000, 7)),
     ("pong_counts_short", "bad_length", T.PONG, struct.pack("<III", 7, 2, 1)),
