@@ -64,7 +64,8 @@ RELAY_BLOCK = ("needs the tuner relay image (built with -DPMR171_TUNER_RELAYS), 
                "test, passed first; no read tells that image from one with long TUNE held off, so this row refuses "
                "until the image carries a marker the runner can check")
 # M2: rows 54-55 expect #50's 80 m cap; its drive_caps table (firmware/eepromcal/eepromcal.c on cap-80m) is in
-# no image before it
+# no image before it. LTO folds the table, so nm has no symbol for it in cap-80m's image: the check reads the
+# debug info through gdb instead (has_symbol; fix-sitting-3)
 CAP_80M_SYM = "drive_caps"
 # Our SWR is no reading under the meter's forward floor (0.08 W, the stock's floor: PR #67), or with more
 # reflected than forward (16 Dec 2026: step 1 read 0.01 W forward, 0.02 W reflected, and the firmware's
@@ -256,6 +257,29 @@ def gdb_exe():
         if p:
             return p
     return None
+
+
+def has_symbol(elf, sym):
+    """True when the ELF's debug info names sym, False when gdb says it has no such symbol; any other answer
+    refuses. gdb, not nm: with LTO the cap-80m image keeps no nm symbol for drive_caps, and gdb answers
+    "is optimized out" there, "No symbol" on an image without the table (fix-sitting-3)."""
+    exe = gdb_exe()
+    if not exe:
+        raise Refused("no gdb on PATH to look for %s" % sym)
+    argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off", "-ex", "echo @@0\\n",
+            "-ex", "info address %s" % sym, elf]
+    try:
+        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           text=True, timeout=300, env=dict(os.environ, DEBUGINFOD_URLS=""))
+    except subprocess.TimeoutExpired:
+        raise Refused("gdb took longer than 300 s on %s" % elf)
+    parts = re.split(r"^@@0$", p.stdout, flags=re.M)
+    out = parts[-1] if len(parts) > 1 else ""
+    if re.search(r'^Symbol "%s" is ' % re.escape(sym), out, flags=re.M):
+        return True
+    if re.search(r'^No symbol "%s" in current context\.' % re.escape(sym), out, flags=re.M):
+        return False
+    raise Refused("gdb gave no answer on %s in %s: %s" % (sym, elf, out.strip()[-200:] or "no output"))
 
 
 def resolve(elf, rows_dir):
@@ -1171,9 +1195,9 @@ def do_row(row):
     if sp.get("blocked"):
         raise Refused("row %d %s" % (sp["n"], sp["blocked"]))
     if sp.get("need_sym"):
-        if not a.elf or run.nm_symbol(a.elf, sp["need_sym"])[0] is None:
+        if not a.elf or not has_symbol(a.elf, sp["need_sym"]):
             raise Refused("row %d needs an image with %s (the 80 m cap, #50): %s has none" % (sp["n"], sp["need_sym"], a.elf))
-        row.add("%s: in this image" % sp["need_sym"], show=True)
+        row.add("%s: in this image (its debug info)" % sp["need_sym"], show=True)
     if sp.get("khz") and a.swd_khz != sp["khz"]:
         raise Refused("row %d reads at --swd-khz %d" % (sp["n"], sp["khz"]))
     if sp["keyup"] and not a.antenna:

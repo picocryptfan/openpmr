@@ -3152,6 +3152,7 @@ GDB_TABLES_61 = {"ConfigEntryInfo": "{{typeId = 1, id = 673, val_ptr = 0x%x <pmr
 FAKE_GDB = r'''import json, os, sys
 f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
 P = json.loads(os.environ.get("STANDIN_GDB_PRINT", "{}"))
+I = json.loads(os.environ.get("STANDIN_GDB_INFO", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:
     log.write("gdb\n")
 a, k = sys.argv[1:], 0
@@ -3169,6 +3170,8 @@ for i, x in enumerate(a[:-1]):
         k += 1
         v = f.get(e[13:-1])
         print("$%d = %d" % (k, v[1]) if v else 'No symbol "x" in current context.')
+    elif e.startswith("info address "):
+        print(I.get(e[13:], 'No symbol "%s" in current context.' % e[13:]))
     elif e.startswith("print ") and e[6:] in P:
         k += 1
         print("$%d = %s" % (k, P[e[6:]]))
@@ -4339,6 +4342,33 @@ def test_tx_row_80m_cap_rows_need_the_cap_image(rig):
     for n in ("54", "55"):
         p = tx_run(rig, n, elf)
         assert p.returncode == 2 and "needs an image with drive_caps (the 80 m cap, #50)" in p.stdout, p.stdout
+
+
+def test_tx_row_80m_cap_rows_read_the_cap_from_debug_info(rig):
+    # fix-sitting-3: LTO leaves no nm symbol for drive_caps; gdb's "optimized out" is the cap image
+    elf = tx_rig(rig, step=25, hz=CW_DIAL["80 m"], confirm=False)
+    step1_file(rig, elf, name=S53, extra="dial %d Hz\n" % CW_DIAL["80 m"])
+    rig.env["STANDIN_GDB_INFO"] = json.dumps({"drive_caps": 'Symbol "drive_caps" is optimized out.'})
+    p = tx_run(rig, "54", elf)
+    assert "drive_caps: in this image (its debug info)" in p.stdout and "needs an image with" not in p.stdout, p.stdout
+    rig.env["STANDIN_GDB_INFO"] = json.dumps({"drive_caps": 'No symbol table is loaded.  Use the "file" command.'})
+    p = tx_run(rig, "55", elf)
+    assert p.returncode == 2 and "gdb gave no answer on drive_caps" in p.stdout, p.stdout
+
+
+CAP80M_ELF = Path.home() / "Work/pmr171-wt/cap-80m/build/uhsdr/fw-i40h7-pmr171.elf"
+NOCAP_ELF = Path.home() / "Work/pmr171-wt/cw-fix/build/uhsdr/fw-i40h7-pmr171.elf"
+
+
+@pytest.mark.parametrize("elf,has", [(CAP80M_ELF, True), (NOCAP_ELF, False)])
+def test_tx_row_80m_cap_check_on_real_images(elf, has):
+    # fix-sitting-3: cap-80m's image (drive_caps optimized out, no nm symbol) and cw-fix's (no drive_caps)
+    if not elf.exists() or not shutil.which("gdb"):
+        pytest.skip("needs %s and gdb" % elf)
+    spec = importlib.util.spec_from_file_location("pmr171_txrows_cap", HERE / "txrows.py")
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    assert t.has_symbol(str(elf), "drive_caps") is has
 
 
 @pytest.mark.parametrize("n", ["58", "59", "60", "61"])
