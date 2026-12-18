@@ -48,5 +48,14 @@ The brief names `tools/run.py`; the row is in `tools/swd/run.py` (the file that 
 - Tests on `38d7b87a`: `test_txp_glue` all passed; `test_txp_glue_relays` all passed (6 refusals); `test_tuner` 934 checks, 0 failed; `tools/swd/test_run.py -k "tuner_relays or tx_row or symbol"` 53 passed.
 - Not run: `tools/build-uhsdr.sh firmware-pmr171-tunerrelays`. A merge check held its lock at 11:05 UTC, and a build left waiting on it breaks the job rules; the build is owed. Full host suite: the merge-check queue.
 
+## Must check (fix-26-2, 18 Dec 2026)
+- aramder (review of #26 and #113): the row reads only our record, so relays in the opposite state pass; the check belongs in the steps as a must. `5cc37e24` adds step 7 to Tuner plan row 2 in `docs/device-runs.md`, and the row is a fail unless it passes. `77320853`: the row's description and its pass line say the record is ours and the must check decides the row.
+- The check: the radio's SWR, and the owner's meter's watts and SWR, at the lowest power step on one ham-band frequency, through the owner's antenna and external ATU: the stock just after power-on (it comes up bypassed, `docs/stock-firmware.md` tuner (3), inferred there) as the reference, then our relay driver's bypass after start-up and after the tuner on then off. Why the radio's own SWR: the stock's search reads it after each relay move, so its bridge sees the relays; a meter at the jack sees the external ATU, not them, so its watts count more than its SWR.
+- This image refuses every key-up, and every image pulses all 20 relays at start-up, so the reading runs on the normal image with #113's relay driver, once aramder's points 1-3 there are fixed; until then row 2 stays open. Each key-up: the owner there and their OK.
+- Defaults I chose: the pass margins, SWR within 0.2 of the stock's, watts and the meter's SWR within 10 %. Not measured: how far the opposite state moves the SWR is not known.
+- Second choice: continuity across a relay's contacts, radio off (the relays latch). It needs the radio opened and an ohmmeter, and the contacts to probe are not in our notes: a trace first.
+- Tests on `5cc37e24`: `tools/swd/test_run.py -k tuner_relays` 9 passed. No build, no radio.
+
 ## Next
 - `tools/build-uhsdr.sh firmware-pmr171-tunerrelays` on `38d7b87a` once no merge check runs; then the queue's merge check; then row 2 with the owner there.
+- Row 2's step 7 waits on #113's relay driver fixed (aramder's points 1-3) and an image built from it.
