@@ -701,7 +701,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.ft8_list.slot = r16(&r); m->u.ft8_list.mode = r8(&r); m->u.ft8_list.flags = r8(&r); m->u.ft8_list.n = r8(&r);
         FIXED_OK();
         m->u.ft8_list.lines = rrest(&r, &m->u.ft8_list.len);
-        if (m->u.ft8_list.mode == OPROTO_FT8_OFF || m->u.ft8_list.mode > OPROTO_FT8_FT4) return OPE_BAD_VALUE;
+        if (m->u.ft8_list.mode == OPROTO_FT8_OFF || (m->u.ft8_list.mode > OPROTO_FT8_FT4 && m->u.ft8_list.mode != OPROTO_FT8_FT2)) return OPE_BAD_VALUE;
         size_t at = 0;
         struct oproto_ft8_line l;
         for (unsigned i = 0; i < m->u.ft8_list.n; i++) {
@@ -731,7 +731,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_FT8_CTL:
         m->u.ft8.mode = r8(&r);
         FIXED_OK();
-        if (m->u.ft8.mode > OPROTO_FT8_FT4 && m->u.ft8.mode != OPROTO_FT8_OLIVIA) return OPE_BAD_VALUE;
+        if (m->u.ft8.mode > OPROTO_FT8_FT4 && m->u.ft8.mode != OPROTO_FT8_OLIVIA && m->u.ft8.mode != OPROTO_FT8_FT2) return OPE_BAD_VALUE;
         break;
     case OP_FT8_STATE:
         m->u.ft8.mode = r8(&r); m->u.ft8.clock = r8(&r); m->u.ft8.utc_ms = r32(&r);
