@@ -623,9 +623,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_RFPATH_MODEL, &pmr171_rfpath_model, PMR171_RFPATH_MODEL_DEFAULT, 0, PMR171_RFPATH_MODEL_UNSET},
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_CALIB_IMPORTED, &pmr171_calib_imported, 0, 0, 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_TOT_TIMER, &pmr171_tot_timer, PMR171_TOT_DEFAULT, 40, 61},
-    { ConfigEntry_UInt8, EEPROM_PMR171_WATT_ON, &pmr171_watt_on, 1, 0, 1},
-    { ConfigEntry_UInt8, EEPROM_PMR171_WATT_HF, &pmr171_watt_w[0], TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
-    { ConfigEntry_UInt8, EEPROM_PMR171_WATT_VU, &pmr171_watt_w[1], TXPR_WATT_VU_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
+    { ConfigEntry_UInt8, EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_BEACON_MODE, &pmr171_cw_beacon_mode, 0, 0, 2},

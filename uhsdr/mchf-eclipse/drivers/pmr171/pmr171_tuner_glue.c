@@ -63,7 +63,8 @@ int Pmr171Tuner_Present(void) { return layout() != NULL; }
 
 #ifndef PMR171_RX_ONLY
 /* ---- the relay driver ------------------------------------------------------ */
-/* Held off unless built with -DPMR171_TUNER_RELAYS, until the SWD check of exp 5 and 6
+/* Held off unless built with -DPMR171_TUNER_RELAYS (tools/build-uhsdr.sh firmware-pmr171 sets it; panelsim
+ * and the other images keep the hold), until the SWD check of exp 5 and 6
  * (docs/hardware-reference.md, Tuner relays): the stock's receive/TX source state pulses
  * codes 4-7 in group 0 through the same strobe, and a strobe held low may itself drive the coil, so
  * the latch-back below could pulse a second coil.  Held off: no exp 5 or 6 write after
@@ -337,7 +338,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         if (stop_req || rly.failed != TUN_RLY_OK) {
             pend_start = stop_req = 0;
             rly.want = tn.lay->bypass;
-            say = "Tune stopped";
+            if (!say)   /* relays-on-3: a relay failure said this tick wins over "Tune stopped" */
+                say = "Tune stopped";
         } else if (!rly_busy()) {
             pend_start = 0;
             const tun_result_t r = tun_start(&tn, hz);

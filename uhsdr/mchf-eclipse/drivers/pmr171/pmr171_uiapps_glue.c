@@ -410,9 +410,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_REGION:    return pmr171_region;
     case ST_R_SWR:       return ts.vswr_protection_threshold;
     case ST_R_TOT:       return pmr171_tot_timer;
-    case ST_R_WATT_ON:   return pmr171_watt_on;
-    case ST_R_WATT_HF:   return pmr171_watt_w[0];
-    case ST_R_WATT_VU:   return pmr171_watt_w[1];
+    case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
@@ -884,9 +882,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_SWR:       ts.vswr_protection_threshold = (uint8_t)v; break;   /* 2-10, as UHSDR's menu sets it: never off */
     /* group 3, as UHSDR's menu set them (settings-move-2) */
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
-    case ST_R_WATT_ON:   pmr171_watt_on = (uint8_t)v; break;     /* power-limit: the TX protection reads these */
-    case ST_R_WATT_HF:   pmr171_watt_w[0] = (uint8_t)v; break;   /* 1-50 W */
-    case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
+    case ST_R_WATT:      pmr171_watt_w = (uint8_t)v; break;      /* watt-protect: the TX protection reads it, 1-50 W, every band */
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; break;   /* pwr-table */

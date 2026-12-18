@@ -17,7 +17,7 @@
  * TBR-119 and Q900: model ids and limits unknown, so no rows: key-up refused. */
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
-      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25 },
+      100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 6 },
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -98,9 +98,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
-    const _Bool watt_ok = !in->watt_on ||
-        (in->watt_w[0] >= TXPR_WATT_MIN && in->watt_w[0] <= TXPR_WATT_MAX &&
-         in->watt_w[1] >= TXPR_WATT_MIN && in->watt_w[1] <= TXPR_WATT_MAX);
+    const _Bool watt_ok = in->watt_w >= TXPR_WATT_MIN && in->watt_w <= TXPR_WATT_MAX;
     const _Bool temp_ok = b && in->temp_known &&
                           in->temp_c >= b->temp_min_c && in->temp_c <= b->temp_max_c;
     /* PA TEMP LIMIT: out of its range refuses key-up; the row's ceiling acts meanwhile */
@@ -153,11 +151,11 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 p->latch = TXPR_VSWR_HIGH;
             }
         }
-        /* the watt limit: the SWR trip's count of results in a row over it, during the
-         * scan and tune too; off, or no frequency to pick the band by: no watt trip */
-        if (p->latch == TXPR_OK && in->swr_new && in->watt_on && watt_ok && in->freq_hz != 0) {
-            const _Bool vu = in->freq_hz >= b->vu_from_hz;
-            const uint8_t lim = in->watt_w[vu];
+        /* the watt protection (watt-protect): always on, as the SWR trip; the SWR trip's count of results
+         * in a row over it, during the scan and tune too; its limit from txpr_watt_limit */
+        if (p->latch == TXPR_OK && in->swr_new) {
+            const uint8_t lim = txpr_watt_limit(b, in->watt_w, in->freq_hz);
+            const _Bool vu = watt_ok && lim < in->watt_w;   /* the V/UHF cap set it */
             if (in->fwd_w <= (float)lim)          /* NaN is not: counts as over (fail safe) */
                 p->watt_count = 0;
             else if (++p->watt_count >= b->swr_trip_count) {
@@ -222,7 +220,7 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_NO_SWR]       = "NO TX: NO SWR READING",
         [TXPR_TX_NOT_KNOWN] = "NO TX: TX VALUES NOT KNOWN",
         [TXPR_TX_PATH_UNKNOWN] = "NO TX: TX PATH NOT KNOWN HERE",
-        [TXPR_WATT_HIGH]    = "TX OFF: OVER THE WATT LIMIT",
+        [TXPR_WATT_HIGH]    = "TX OFF: WATT PROTECTION",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }
@@ -231,9 +229,18 @@ void txpr_watt_text(const txpr_t *p, char *buf, unsigned n)
 {
     if (n == 0)
         return;
-    snprintf(buf, n, "TX OFF: %u.%u W OVER %u W %s\nLOWER POWER OR WATT LIMIT OFF",
+    snprintf(buf, n, "WATT PROTECTION: %u.%u W > %u W\n%s",
              (unsigned)(p->watt_read_dw / 10u), (unsigned)(p->watt_read_dw % 10u),
-             (unsigned)p->watt_limit, p->watt_vu ? "V/UHF" : "HF");
+             (unsigned)p->watt_limit, p->watt_vu ? "TX OFF: V/UHF CAP, LOWER POWER" : "TX OFF: LOWER PWR OR RAISE LIMIT");
+}
+
+uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)
+{
+    if (b == NULL || watt_w < TXPR_WATT_MIN || watt_w > TXPR_WATT_MAX)
+        return TXPR_WATT_MIN;
+    if ((freq_hz == 0 || freq_hz >= b->vu_from_hz) && b->vu_watt_cap_w < watt_w)
+        return b->vu_watt_cap_w;
+    return watt_w;
 }
 
 uint8_t txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,

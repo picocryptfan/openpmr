@@ -1120,6 +1120,36 @@ int main(void)
         }
         CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 4) | (1u << 13)), "the first band match: only what differs (%d)", pulses);
     }
+    {   /* bypass is the stock's wanted positions, not its latched copy (row 45: start-up and bypass
+         * want relays 0-3 at 1 1 0 1 and 4-19 at 0, the latched copy 0 0 1 0 and 1): so the first
+         * tick after start-up, the tuner off (bypass) or on with no match (recall: bypass), moves no relay */
+        static const uint32_t stock_latched[2] = { 0x7u, 0x3u };   /* the stock's 1 1 1 0 and 1 1 0 0, latched copy */
+        tun_t B; tun_out_t o; tun_rly_t R; tun_rly_act_t a;
+        uint8_t sd, lm, cm;
+        tun_init(&B, L, NULL, NULL);
+        CHECK(B.relays == TUN_RLY_START, "init: bypass at the start-up positions (%05x)", (unsigned)B.relays);
+        CHECK(!tun_decode(L, TUN_RLY_START, &sd, &lm, &cm), "the start-up positions decode as bypass");
+        for (uint8_t s = 0; s < L->n_sides && s < 2; s++)
+            CHECK((tun_pattern(L, s, 0, 0) & L->config_mask) == (stock_latched[s] ^ L->config_mask),
+                  "side %u: the inverse of the stock's latched pattern (%x)", s, (unsigned)tun_pattern(L, s, 0, 0));
+        for (int on = 0; on < 2; on++) {
+            tun_init(&B, L, NULL, NULL);
+            if (on) (void)tun_recall(&B, 14200000u, &o); else tun_bypass(&B, &o);
+            CHECK(o.relays == TUN_RLY_START, "tuner %s: the stock's wanted bypass (%05x)", on ? "on, no match" : "off",
+                  (unsigned)o.relays);
+            memset(&R, 0xA5, sizeof R); R.pulses = R.fails = 0;
+            tun_rly_startup(&R);
+            R.want = o.relays;   /* the glue's apply() on its first tick */
+            int pulses = 0;
+            for (int tick = 0; tick < 50; tick++) {
+                tun_rly_step(&R, 1, &a);
+                if (a.kind == TUN_RLY_PULSE) pulses++;
+                tun_rly_done(&R, &a, 1);
+            }
+            CHECK(pulses == 0 && !tun_rly_busy(&R), "tuner %s: the first tick after start-up moves no relay (%d)",
+                  on ? "on" : "off", pulses);
+        }
+    }
 
     test_mem();
     printf("test_tuner: %d checks, %d failed\n", checks, fails);

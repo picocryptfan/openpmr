@@ -42,6 +42,7 @@ typedef struct {
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
     uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
                                 * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
+    uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -72,7 +73,8 @@ typedef struct {
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
  * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
- * never later. V/UHF's factor is not known (V/UHF drive is refused today). */
+ * never later. V/UHF's factor is not known (V/UHF drive is refused today). watt-protect: the row's limit_x100 and
+ * limit_measured carry it, keyed by model id and board variant; not measured on the PMR-171 yet. */
 #define METERS_LIMIT_X100   1412u
 
 /* Forward and reflected power and SWR from the average counts.

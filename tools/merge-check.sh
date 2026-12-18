@@ -35,6 +35,10 @@ git submodule update --init -q --depth 1 >/dev/null 2>&1; echo "submodules rc=$?
 L=build/mc-lanes; rm -rf "${L:?}"; mkdir -p "$L"; T=build/merge-check-times.txt; echo "$(date -u +%T) start" >"$T"
 tm() { echo "$(date -u +%T) $1" >>"$T"; }
 hostcheck() { local c=$1 l r; l=build/mc-$(basename $(dirname $c)).log; tools/capped.sh $py -I $c >$l 2>&1; r=$?; echo "$c rc=$r"; [ $r -eq 0 ] || grep -i -m3 -E "fail|error|cover" $l | cut -c1-200 | sed "s/^/  /"; tm $c; }
+# failing RC LOG: a step that sent its output to LOG (build/mc-<step>.log, written anew each run) and failed gets at most 5
+# of its failing lines (FAIL, error, not ok: the test names) under its rc line, cut to 200 characters; their " rc="
+# is written " rc:", so the verdict reads only the step's own rc line
+failing() { [ "$1" -eq 0 ] || grep -a -i -m5 -E "fail|error|not ok|panic" "$2" | sed "s/ rc=/ rc:/g" | cut -c1-200 | sed "s/^/  /"; }
 lane_builds() {
   for t in both firmware-pmr171 firmware-pmr171-boot firmware-pmr171-negtest firmware-pmr171-rx; do
     out=$(PMR171_BUILD_CPU_WAIT=0 tools/build-uhsdr.sh $t 2>&1); rc=$?; w=$(echo "$out" | grep -o 'warnings=[0-9]*' | tail -1 | cut -d= -f2); wb=$(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline); [ -n "$w" ] && [ -n "$wb" ] && [ "$w" -gt "$wb" ] && rc=9; echo "build $t rc=$rc $(echo "$out" | grep -o 'warnings=[0-9]* errors=[0-9]*' | tail -1) (want $(awk -v t=$t '$1==t{print $2}' tools/warnings-baseline)): $(echo "$out" | tail -2 | tr '\n' ' ' | cut -c1-160)"
@@ -43,9 +47,9 @@ lane_builds() {
 }
 lane_elf() {  # reads the builds' ELFs: runs after lane_builds
   elf=$(ls build/uhsdr/*pmr171-boot*.elf 2>/dev/null | head -1)
-  $py -I tools/check-pmr171-pins.py "$elf" >/dev/null 2>&1; echo "pin check on $elf rc=$? (want 0)"
-  $py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >/dev/null 2>&1; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$? (want 0)"
-  $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >/dev/null 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
+  $py -I tools/check-pmr171-pins.py "$elf" >build/mc-pins-boot.log 2>&1; r=$?; echo "pin check on $elf rc=$r (want 0)"; failing $r build/mc-pins-boot.log
+  $py -I tools/check-pmr171-pins.py --full --rx build/uhsdr/fw-i40h7-pmr171-rx.elf >build/mc-pins-rx.log 2>&1; r=$?; echo "pin check on fw-i40h7-pmr171-rx.elf rc=$r (want 0)"; failing $r build/mc-pins-rx.log
+  $py -I tools/check-pmr171-pins.py build/uhsdr/fw-i40h7.elf >build/mc-pins-neg.log 2>&1; echo "pin check on fw-i40h7.elf rc=$? (want non-zero)"
   ff=; fr=0; for e in fw-i40h7-pmr171 fw-i40h7-pmr171-rx; do  # rc=1 when the layout check or its awk fails or finds no bank 1 line
     o=$(tools/check-pmr171-layout.sh build/uhsdr/$e.elf 2>/dev/null) || fr=1
     s=$(printf '%s\n' "$o" | awk -v e=$e '/^layout: bank 1/ { b2 = 262144 - $12; printf "%s bank 1 %d, sectors 8-9 %d, total %d; ", e, $7, b2, $7 + b2 }') && [ -n "$s" ] || fr=1; ff=$ff$s
@@ -58,15 +62,15 @@ lane_panelsim() { hostcheck tools/panelsim/check.py; }  # the fork's sources int
 lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its sources)
   # -j: no two targets of check or test write one file (mcq-speed-4); at most 4 jobs, the machine is shared
   local mj; mj=$(nproc 2>/dev/null) || mj=1; [ "$mj" -gt 4 ] && mj=4
-  tools/capped.sh make -s -j"$mj" -O -C firmware check test >/dev/null 2>&1; echo "firmware check test rc=$?"; tm "firmware check test"
-  tools/capped.sh timeout 600 make -s -C firmware hamlib >/dev/null 2>&1; echo "firmware hamlib rc=$?"; tm "firmware hamlib"
+  tools/capped.sh make -s -j"$mj" -O -C firmware check test >build/mc-fw-test.log 2>&1; r=$?; echo "firmware check test rc=$r"; failing $r build/mc-fw-test.log; tm "firmware check test"
+  tools/capped.sh timeout 600 make -s -C firmware hamlib >build/mc-fw-hamlib.log 2>&1; r=$?; echo "firmware hamlib rc=$r"; failing $r build/mc-fw-hamlib.log; tm "firmware hamlib"
 }
 lane_host() {
   out=$($py -I tools/txtick/check.py 2>&1); echo "txtick check rc=$?: $(echo "$out" | tail -1 | cut -c1-200)"; tm "txtick check"
-  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >/dev/null 2>&1; echo "swd tests rc=$?"; tm "swd tests"
-  tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >/dev/null 2>&1; echo "txtick tests rc=$?"; tm "txtick tests"
-  (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed >/dev/null 2>&1); echo "pmr171 tests rc=$?"; tm "pmr171 tests"
-  tools/capped.sh timeout 300 node --test web/test/ >/dev/null 2>&1; echo "web tests rc=$?"; tm "web tests"
+  tools/capped.sh python3 -I -m pytest -q -o tmp_path_retention_policy=failed tools/swd >build/mc-swd-tests.log 2>&1; r=$?; echo "swd tests rc=$r"; failing $r build/mc-swd-tests.log; tm "swd tests"
+  tools/capped.sh $py -I -m pytest -q -p no:cacheprovider tools/txtick >build/mc-txtick-tests.log 2>&1; r=$?; echo "txtick tests rc=$r"; failing $r build/mc-txtick-tests.log; tm "txtick tests"
+  (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
+  tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
   out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
   out=$(tools/capped.sh timeout 240 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
   tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"; tm "mockup render"

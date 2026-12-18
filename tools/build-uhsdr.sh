@@ -3,7 +3,8 @@
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
 # Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
-# and -DPMR171_BOARD (the PMR-171 flash layout): first the flash guard's host test, then the build,
+# and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
+# pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
 # then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, and the EEPROM
 # check's negative tests (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one,
 # and on tools/eeprom-negtest/tail_writer.c, a writer named as the tail of a longer symbol).
@@ -198,7 +199,7 @@ case $what in
                      mkdir -p "$OUT"; legacylist="$OUT/legacy-symbols-scope-old.txt"
                      grep -vE '[[:space:]]D7s$' "$ROOT/tools/legacy-symbols.txt" > "$legacylist"
                    fi
-                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}" firmware-pmr171 &&
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}" firmware-pmr171 &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" "$legacylist" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
@@ -214,7 +215,7 @@ case $what in
                      else echo "pins check negative test ok: fails on the upstream fw-i40h7.elf"; fi
                    fi
                    eepromtail || rc=1; norneg || rc=1; legacyneg || rc=1; boolorder || rc=1
-                   boolscan "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD" || rc=1 ;;
+                   boolscan "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS" || rc=1 ;;
   firmware-pmr171-negtest)  # the full image with the OVI40 touch start-up put back and PD4 an output: the pin check must fail it
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_FULL_PINS_NEGTEST" firmware-pmr171-negtest || rc=1
                    layoutneg || rc=1
