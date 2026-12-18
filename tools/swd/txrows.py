@@ -51,7 +51,8 @@ KEY_GRACE_S = 2
 TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
 # Before a key-up above step 1: a step-1 key-up (rows 2-4) into the same antenna on the same band, with
 # a valid SWR at most this (the review of PR #34: antenna and SWR confirmed before the higher steps).
-CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4, 52, 53), 2.0
+# fix-sitting-5: row 62 on the owner's 40 m dial (review-sitting-3 M-a), row 63 at 7.030 MHz for the CW rows (L-a).
+CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4, 52, 53, 62, 63), 2.0
 # fix-sitting-2 (review-sitting-2, M1): on the owner's dial, the step-1 row's SWR counts only within this share of
 # the dial of the row it gates (0.5 %: 17.5 kHz on 80 m, 35 kHz on 40 m, 125 kHz on 12 m). An antenna's SWR moves
 # with the distance from its match in proportion to the frequency, so one share holds on every band; a step-1
@@ -228,6 +229,14 @@ ROWS = {r["n"]: r for r in (
       note="our SWR on the screen, the clicks, how long the tune ran, the T, the end text",
       settles="our long TUNE at the lowest step on %s (tuner-plan row 8)" % b)
     for n, b in ((60, "20 m"), (61, "80 m"))
+) + (
+    # fix-sitting-5 (review-sitting-3 M-a): rows 2-4 key at 7.165 MHz only, so the rows on the owner's 40 m dial
+    # (42-45) need a step-1 key-up on that dial first, as rows 52-53 on 12 and 80 m
+    R(62, "step 1, FM on the owner's dial in 40 m: the antenna and SWR before rows 42-45", hz=None, band="40 m",
+      set="FM, a dial in 40 m", settles="the antenna's SWR on the owner's 40 m dial before rows 42-45"),
+    # L-a: the rows at 7.030 MHz (11-15, 30-41) need a step-1 reading within SWR_DIAL_SHARE of it, not 7.165 MHz's
+    R(63, "step 1, FM at 7.030 MHz: the antenna and SWR before the CW rows there", hz=HZ_CW,
+      settles="the antenna's SWR at 7.030 MHz before rows 11-15 and 30-41"),
 )}
 # What a row asks the owner after its key-up, as the options that add it to the row file.
 ASKS = {"watts": "--owner-watts W", "rx": "--rx-hz HZ", "tone": "--tone none|HZ", "note": '--note "..."'}
@@ -259,10 +268,20 @@ def gdb_exe():
     return None
 
 
-def has_symbol(elf, sym):
+def has_symbol(elf, sym, rows_dir=None):
     """True when the ELF's debug info names sym, False when gdb says it has no such symbol; any other answer
     refuses. gdb, not nm: with LTO the cap-80m image keeps no nm symbol for drive_caps, and gdb answers
-    "is optimized out" there, "No symbol" on an image without the table (fix-sitting-3)."""
+    "is optimized out" there, "No symbol" on an image without the table (fix-sitting-3). With rows_dir, the
+    answer is cached there by the ELF's hash, as resolve's (review-sitting-3 L-d); a refusal is never cached."""
+    cache = None
+    if rows_dir:
+        h = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
+        cache = os.path.join(rows_dir, "sym-%s-%s.json" % (h, sym))
+        if os.path.exists(cache):
+            with open(cache) as f:
+                c = json.load(f)
+            if c.get(sym) in (True, False):
+                return c[sym]
     exe = gdb_exe()
     if not exe:
         raise Refused("no gdb on PATH to look for %s" % sym)
@@ -275,10 +294,14 @@ def has_symbol(elf, sym):
         raise Refused("gdb took longer than 300 s on %s" % elf)
     parts = re.split(r"^@@0$", p.stdout, flags=re.M)
     out = parts[-1] if len(parts) > 1 else ""
-    if re.search(r'^Symbol "%s" is ' % re.escape(sym), out, flags=re.M):
-        return True
-    if re.search(r'^No symbol "%s" in current context\.' % re.escape(sym), out, flags=re.M):
-        return False
+    has = True if re.search(r'^Symbol "%s" is ' % re.escape(sym), out, flags=re.M) else \
+        False if re.search(r'^No symbol "%s" in current context\.' % re.escape(sym), out, flags=re.M) else None
+    if has is not None:
+        if cache:
+            os.makedirs(rows_dir, exist_ok=True)
+            with open(cache, "w") as f:
+                json.dump({sym: has}, f)
+        return has
     raise Refused("gdb gave no answer on %s in %s: %s" % (sym, elf, out.strip()[-200:] or "no output"))
 
 
@@ -906,6 +929,7 @@ def guards(row, st, f):
                              if rng is None else "%s to %s" % (setting_text(s, rng[0], i), setting_text(s, rng[1], i))))
     dial = field(st, f["dial"])
     band = [b for b in TX_BANDS if dial is not None and b[0] <= dial <= b[1]]
+    row.own_dial = sp["hz"] is None
     if sp["hz"] is None and band:     # the owner's dial, in the row's band (and its CW row's, for an FM row)
         if band[0] != band_of(sp):
             raise Refused("dial %d Hz (%s), the row needs a dial in %s" % (dial, band[0][2], sp["band"]))
@@ -925,14 +949,6 @@ def guards(row, st, f):
                                                                      a.rows_dir))
             if dial != int(d[-1]):
                 raise Refused("dial %d Hz, row %d passed on %s Hz (%s): set the same dial" % (dial, n, d[-1], got[0][0]))
-        if getattr(row, "swr_file", None):
-            gd = re.findall(r"^dial (\d+) Hz", open(row.swr_file).read(), flags=re.M)
-            win = int(dial * SWR_DIAL_SHARE)
-            if not gd or abs(dial - int(gd[-1])) > win:
-                raise Refused("dial %d Hz: the SWR gate's row %s %s; its SWR counts within %d Hz of its dial (%.1f %%): "
-                              "key up at step 1 on this dial first" % (dial, os.path.basename(row.swr_file),
-                              "has no dial" if not gd else "keyed on %s Hz" % gd[-1], win, SWR_DIAL_SHARE * 100))
-            row.add("SWR gate's dial %s Hz, within %d Hz of this dial" % (gd[-1], win), show=True)
         sp["hz"] = dial
     if not band:
         raise Refused("dial %s Hz is outside the bands these rows use (%s)"
@@ -941,6 +957,19 @@ def guards(row, st, f):
                                    "; the row's frequency is %d Hz" % sp["hz"]), show=True)
     if dial != sp["hz"]:
         raise Refused("dial %d Hz, the row needs %d Hz" % (dial, sp["hz"]))
+    if getattr(row, "swr_file", None):
+        # review-sitting-2 M1, and fix-sitting-5 (review-sitting-3 L-a): the gate's SWR counts near its own dial,
+        # for a row at a fixed frequency as for one on the owner's dial
+        gd = re.findall(r"^dial (\d+) Hz", open(row.swr_file).read(), flags=re.M)
+        win = int(dial * SWR_DIAL_SHARE)
+        if not gd or abs(dial - int(gd[-1])) > win:
+            here = [r for r in CONFIRM_ROWS if band_of(ROWS[r]) == band[0] and (ROWS[r]["hz"] is None if row.own_dial
+                                                                                 else ROWS[r]["hz"] == dial)]
+            raise Refused("dial %d Hz: the SWR gate's row %s %s; its SWR counts within %d Hz of its dial (%.1f %%): %s"
+                          % (dial, os.path.basename(row.swr_file), "has no dial" if not gd else "keyed on %s Hz" % gd[-1],
+                             win, SWR_DIAL_SHARE * 100, "key up at step 1 on this dial first (row %s)"
+                             % " or ".join(map(str, here)) if here else "no step-1 row keys on %d Hz" % dial))
+        row.add("SWR gate's dial %s Hz, within %d Hz of this dial" % (gd[-1], win), show=True)
     if sp["mode"] is not None:
         mode = field(st, f["mode"])
         if mode != sp["mode"]:
@@ -968,27 +997,32 @@ def guards(row, st, f):
                       "step %d: only the owner keys this row, unless the owner is watching (--owner-watching)" % sp["step"])
 
 
-def off_row(row, f, rd, w, keyed, dial=True):
+def off_row(row, f, rd, w, keyed, dial=True, seen=None):
     """The dial (review of PR #141: read once before the key-up, it could move unseen), the power step and,
     keyed, the keyed frequency, in every poll (review-70 M2, L1). One off the row fails the row and stops
-    it. True: stopped."""
+    it. True: stopped. seen: the causes already failed, each failed once (review-sitting-3 L-c)."""
     sp = row.spec
+
+    def bad(cause, text):
+        if seen is None or cause not in seen:
+            row.fail(text)
+        if seen is not None:
+            seen.add(cause)
+        return True
     when, act = ("while keyed", "unkey now") if keyed else ("before the key-up", "do not key up; if keyed, unkey now")
     d = field(rd, f["dial"]) if dial and f.get("dial") else sp["hz"]
     if d is None or d != sp["hz"] or not any(b[0] <= d <= b[1] for b in TX_BANDS):
-        row.fail("the dial %s: %s: %s; the row stops here" % (when, (
+        return bad("dial", "the dial %s: %s: %s; the row stops here" % (when, (
             "not read (%s)" % FIELDS["dial"] if d is None else
             "%d Hz, outside the bands these rows use (%s)" % (d, ", ".join(b[2] for b in TX_BANDS))
             if not any(b[0] <= d <= b[1] for b in TX_BANDS) else "%d Hz, the row's is %d Hz" % (d, sp["hz"])), act))
-        return True
     if keyed and w[2] != sp["hz"]:
-        row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now; the row stops here" % (w[2], sp["hz"]))
-        return True
+        return bad("keyed", "the keyed frequency %d Hz is not the row's %d Hz: unkey now; the row stops here"
+                   % (w[2], sp["hz"]))
     ks, src, v = row_step(sp, rd, f)
     if ks != sp["step"]:
-        row.fail("%s (%s = %d), the row's is %d: %s; the row stops here"
-                 % ("keyed at step %s" % ks if keyed else "step %s before the key-up" % ks, src, v, sp["step"], act))
-        return True
+        return bad("step", "%s (%s = %d), the row's is %d: %s; the row stops here"
+                   % ("keyed at step %s" % ks if keyed else "step %s before the key-up" % ks, src, v, sp["step"], act))
     return False
 
 
@@ -1095,7 +1129,7 @@ def refuse_watch(row, f, st, txl, c0):
     # review-sitting-2 L1: the dial and the step in every poll (off_row), and a key-up followed to its unkey
     pf = [f[k] for k in ("step", "dial") if f.get(k)]
     poll = ["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS), "shutdown"]
-    t0, keyed_at = time.monotonic(), None
+    t0, keyed_at, seen = time.monotonic(), None, set()
     try:
         while time.monotonic() - t0 < a.wait:
             rd = row.session("poll", poll)
@@ -1115,7 +1149,7 @@ def refuse_watch(row, f, st, txl, c0):
             time.sleep(POLL_S)
             rd = row.session("poll", poll)
             w = txl_state(rd, txl)
-            off_row(row, f, rd, w, True, dial=bool(w[11] & 1))
+            off_row(row, f, rd, w, True, dial=bool(w[11] & 1), seen=seen)
         if keyed_at is not None and not w[11] & 1:
             row.add("unkeyed: %d ms keyed" % w[3], show=True)
     except (run.RunError, Refused, run.Refused) as x:
@@ -1195,7 +1229,7 @@ def do_row(row):
     if sp.get("blocked"):
         raise Refused("row %d %s" % (sp["n"], sp["blocked"]))
     if sp.get("need_sym"):
-        if not a.elf or not has_symbol(a.elf, sp["need_sym"]):
+        if not a.elf or not has_symbol(a.elf, sp["need_sym"], a.rows_dir):
             raise Refused("row %d needs an image with %s (the 80 m cap, #50): %s has none" % (sp["n"], sp["need_sym"], a.elf))
         row.add("%s: in this image (its debug info)" % sp["need_sym"])     # the record only: row 55 fills 20 lines
     if sp.get("khz") and a.swd_khz != sp["khz"]:
