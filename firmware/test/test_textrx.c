@@ -414,6 +414,16 @@ int main(void)
             printf("RTTY %s, %s: %.2f\n", lsb ? "LSB" : "USB", inv ? "sent reversed" : "sent right", score(RS));
             CHECK(inv ? score(RS) < 0.5 : score(RS) > 0.99, "RTTY %s %d", lsb ? "LSB" : "USB", inv);
         }
+        /* the send (round 4): mark goes out as the higher RF tone on both sides (USB dial + audio, LSB dial - audio),
+         * so the higher audio tone on USB, the lower on LSB; this radio's receive on the same side reads it */
+        for (int lsb = 0; lsb < 2; lsb++) {
+            CHECK(rttytx_high(true, lsb) == !lsb && rttytx_high(false, lsb) == (lsb != 0), "RTTY send %s: mark the higher RF tone", lsb ? "LSB" : "USB");
+            rs = 91u + (uint32_t)lsb; size_t n = gen_rtty(RS, 45.45, 170, rttytx_high(true, lsb), true); add_noise(n, 10);
+            struct rttyrx_cfg c = { 45.45f, 170, 915, rttyrx_sideband_reverse(lsb), true };
+            rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n);
+            printf("RTTY sent and read on %s: %.2f\n", lsb ? "LSB" : "USB", score(RS));
+            CHECK(score(RS) > 0.99, "RTTY sent and read on %s", lsb ? "LSB" : "USB");
+        }
     }
     printf("%s: %d failed\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

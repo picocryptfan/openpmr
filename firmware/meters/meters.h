@@ -42,6 +42,7 @@ typedef struct {
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
     uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
                                 * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
+    uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
     float    curve_k[2], curve_e[2]; /* meter-curve: shown forward W = k x F^e, F the stock's watts (fwd_x1_w), [0] HF,
                                 * [1] V/UHF (meters_t.vu); k or e 0: no curve, the shown watts are today's */
 } meters_board_t;
@@ -74,7 +75,8 @@ typedef struct {
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
  * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
- * never later. V/UHF's factor is not known (V/UHF drive is refused today). */
+ * never later. V/UHF's factor is not known (V/UHF drive is refused today). watt-protect: the row's limit_x100 and
+ * limit_measured carry it, keyed by model id and board variant; not measured on the PMR-171 yet. */
 #define METERS_LIMIT_X100   1412u
 /* meter-curve: the PMR-171's HF forward curve, fit to 80 readings of an outside meter against F on 16 Dec 2026
  * (FM, 160, 80, 40, 20 and 17 m; docs/reports/meter-curve.md): within -8..+7 % from 5 W, +1 % under 5 W */

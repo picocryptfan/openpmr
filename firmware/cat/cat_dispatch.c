@@ -103,7 +103,7 @@ int cat_rsel_from_cat(uint8_t m, struct cat_rsel *s)
     case CAT_M_USB:  s->mode = CAT_RM_USB;  return 1;
     case CAT_M_LSB:  s->mode = CAT_RM_LSB;  return 1;
     case CAT_M_CWR:  s->mode = CAT_RM_CW;   s->cw_lsb = 0; return 1;
-    case CAT_M_CWL:  s->mode = CAT_RM_CW;   s->cw_lsb = 1; return 1;
+    case CAT_M_CWL:  s->mode = CAT_RM_CW;   s->cw_lsb = 0; return 1;   /* CW has no side: CW-L is CW */
     case CAT_M_AM:   s->mode = CAT_RM_AM;   return 1;
     case CAT_M_NFM:  s->mode = CAT_RM_FM;   return 1;
     case CAT_M_DIGI: s->mode = CAT_RM_DIGI; return 1;
@@ -118,7 +118,7 @@ int cat_rsel_from_link(uint8_t m, struct cat_rsel *s)
     if (m > 7u)
         return 0;
     s->mode = rm[m];
-    if (m == 2u || m == 3u) s->cw_lsb = m == 3u;
+    if (m == 2u || m == 3u) s->cw_lsb = 0;   /* CW has no side: CW-R is CW */
     if (m == 6u || m == 7u) s->digi_lsb = m == 6u;
     return 1;
 }
@@ -126,16 +126,12 @@ int cat_rsel_from_link(uint8_t m, struct cat_rsel *s)
 uint8_t cat_rsel_to_cat(const struct cat_rsel *s)
 {
     static const uint8_t m[CAT_RM_COUNT] = { CAT_M_LSB, CAT_M_USB, CAT_M_CWR, CAT_M_AM, CAT_M_NFM, CAT_M_DIGI };
-    if (s->mode == CAT_RM_CW && s->cw_lsb)
-        return CAT_M_CWL;
     return s->mode < CAT_RM_COUNT ? m[s->mode] : CAT_M_USB;
 }
 
 uint8_t cat_rsel_to_link(const struct cat_rsel *s)
 {
     static const uint8_t m[CAT_RM_COUNT] = { 0, 1, 2, 4, 5, 7 };
-    if (s->mode == CAT_RM_CW && s->cw_lsb)
-        return 3;
     if (s->mode == CAT_RM_DIGI && s->digi_lsb)
         return 6;
     return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;

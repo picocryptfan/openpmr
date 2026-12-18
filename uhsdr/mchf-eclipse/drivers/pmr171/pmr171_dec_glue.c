@@ -390,7 +390,8 @@ static volatile uint8_t t_gone;            /* its session ended (the oproto glue
 static uint32_t t_arm_ms;                  /* HAL_GetTick at the arm */
 static struct { uint8_t state; uint16_t want, row, late; } t_pushed = { 0xFFu, 0, 0, 0 };
 
-static bool usb_dig(void) { return ts.dmod_mode == DEMOD_USB && ts.tx_audio_source == TX_AUDIO_DIG; }
+/* sideband-free round 3: SSTV sends on either sideband, its tones as they are (LSB SSTV uses the same audio tones) */
+static bool ssb_dig(void) { return (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG; }
 static bool t_live(uint8_t s) { return s == OPROTO_SSTV_ARMED || s == OPROTO_SSTV_SENDING; }
 
 static void sstv_send_close(void)
@@ -404,7 +405,7 @@ int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode)
 {
     if (!action) { if (t_live(t_state)) t_state = OPROTO_SSTV_STOPPED; return 0; }
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV)) return OPE_TX_REFUSED;   /* Crypt on: SSTV isn't sealed */
-    if (open_mode != DECRX_SSTV || !S || !usb_dig() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
+    if (open_mode != DECRX_SSTV || !S || !ssb_dig() || RadioManagement_IsTxDisabled()) return OPE_TX_REFUSED;
     if (t_state == OPROTO_SSTV_SENDING) return OPE_BUSY;
     const struct sstv_mode *md = sstv_mode_get(mode);
     if (!md) return OPE_BAD_VALUE;
@@ -467,7 +468,7 @@ void Pmr171Sstv_SessionEnd(int port) { if (port == t_port) t_gone = 1; }
 static void sstv_send_tick(void)
 {
     const bool on = ts.txrx_mode == TRX_MODE_TX;
-    const bool stop = t_gone || !usb_dig() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
+    const bool stop = t_gone || !ssb_dig() || !T || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_SSTV);
     const uint8_t s = sstv_send_step(t_state, t_keyed, t_done, on, stop, HAL_GetTick() - t_arm_ms);   /* firmware/sstv/sstv_send.h */
     t_state = s;
     if (!on) t_keyed = 0;
@@ -488,6 +489,22 @@ static void sstv_send_close(void) { }
 static void sstv_send_tick(void) { }
 #endif
 
+/* sideband-free part 3: on LSB the decoders hear the audio turned over (sbflip.h), so they decode as on USB;
+ * the mirror is set up again at each change of side or rate. false: LSB at a rate the mirror can't take, nothing fed */
+#include "sbflip.h"
+static struct sbflip DF;
+static bool df_lsb;
+/* sideband-free round 3: SSTV's picture is in its audio tones on either side, so it isn't mirrored (nor its send) */
+static bool dec_mirror(uint8_t mode) { return mode != DECRX_SSTV; }
+static bool dec_flip(float *x, uint32_t n, bool lsb)
+{
+    if (lsb != df_lsb || (lsb && DF.rate != open_rate)) { df_lsb = lsb; if (lsb && !sbflip_init(&DF, open_rate)) DF.rate = open_rate; }
+    if (!lsb) return true;
+    if (!DF.n) return false;
+    sbflip_run(&DF, x, n);
+    return true;
+}
+
 void Pmr171Dec_Tick(void)
 {
     sstv_send_tick();
@@ -503,13 +520,15 @@ void Pmr171Dec_Tick(void)
     const uint32_t now = HAL_GetTick();
     /* TX on, or a key-up on its way (PTT, CAT, tune, a stop not yet done): no copy, no feed, what waited dropped */
     const bool tx = ts.txrx_mode != TRX_MODE_RX || ts.ptt_req || ts.tx_stop_req || ts.tune || CatDriver_CatPttActive();
-    const bool demod = fm ? ts.dmod_mode == DEMOD_FM : ts.dmod_mode == DEMOD_USB;
+    const bool lsb = !fm && ts.dmod_mode == DEMOD_LSB;   /* sideband-free part 3: LSB too, mirrored (sbflip.h) */
+    const bool demod = fm ? ts.dmod_mode == DEMOD_FM : ts.dmod_mode == DEMOD_USB || lsb;
     tap_on = !tx && demod;
     static float blk[256];
     uint32_t total = 0, got;
     while (total < DEC_DRAIN && (got = decrx_ring_pop(&R, blk, 256u)) > 0) {
         total += got;
         if (!tap_on) continue;
+        if (!dec_flip(blk, got, lsb && dec_mirror(open_mode))) continue;
         decrx_feed(&D, blk, got);
     }
     if ((int32_t)(now - flush_at) >= 0) { decrx_flush(&D); flush_at = now + DEC_FLUSH_MS; }

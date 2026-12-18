@@ -36,9 +36,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
 | | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
-| | Watt limit (TX) | none: ours (power-limit) | off, on | store 672 (on) |
-| | HF watt limit (TX) | none: ours | 1-50 W | store 673 (21 W) |
-| | VHF/UHF watt limit (TX) | none: ours | 1-50 W, from 100 MHz | store 674 (6 W) |
+| | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (21 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |

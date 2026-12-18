@@ -571,6 +571,8 @@ int main(void)
             in.cw_offset_mode = m;
             in.cw_lsb = m & 1u;
             CHECK(txc_cw_offset(&in) == 0, "CW mode %u: no offset", m);
+            in.cw_lsb ^= 1u;   /* sideband-free round 5: either side, the carrier stays at the dial */
+            CHECK(txc_cw_offset(&in) == 0, "CW mode %u, other side: no offset", m);
         }
         in.cw_offset_mode = 6; in.cw_lsb = 0;
         CHECK(txc_cw_offset(&in) == 600, "CW-U shift: + sidetone (%d)", (int)txc_cw_offset(&in));

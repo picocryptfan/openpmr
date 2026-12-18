@@ -409,9 +409,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_REGION:    return pmr171_region;
     case ST_R_SWR:       return ts.vswr_protection_threshold;
     case ST_R_TOT:       return pmr171_tot_timer;
-    case ST_R_WATT_ON:   return pmr171_watt_on;
-    case ST_R_WATT_HF:   return pmr171_watt_w[0];
-    case ST_R_WATT_VU:   return pmr171_watt_w[1];
+    case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
@@ -727,14 +725,15 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_FM_FREQ:   Pmr171Fm_SetFreq((uint16_t)v); break;
     case ST_R_FM_VOL:    Pmr171Fm_SetVol((uint8_t)v); break;
     case ST_R_MIC_TYPE:  ts.tx_mic_boost = v ? MIC_BOOST_DYNAMIC : 0; break;   /* a TX row */
-    case ST_R_CW_OFFSET: /* a TX row: the dial part alone, the sideband kept */
+    case ST_R_CW_OFFSET: /* a TX row: the dial part alone, on CW's one side (sideband-free round 5) */
     {
         const cw_mode_map_entry_t *cur = RadioManagement_CWConfigValueToModeEntry(ts.cw_offset_mode);
         cw_mode_map_entry_t nm;
-        nm.sideband_mode = cur->sideband_mode;
+        (void)cur;
+        nm.sideband_mode = CW_SB_USB;
         nm.dial_mode = (uint8_t)v;
         ts.cw_offset_mode = RadioManagement_CWModeEntryToConfigValue(&nm);
-        ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();
+        Pmr171ModeKey_CwStart();   /* sideband-free round 5: CW's one side, not one by frequency */
         UiDriver_FrequencyUpdateLOandDisplay(true);
         UiDriver_DisplayDemodMode();   /* the mode label, as UHSDR's menu did (ui_menu.c:1626-1647) */
         break;
@@ -882,9 +881,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_SWR:       ts.vswr_protection_threshold = (uint8_t)v; break;   /* 2-10, as UHSDR's menu sets it: never off */
     /* group 3, as UHSDR's menu set them (settings-move-2) */
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
-    case ST_R_WATT_ON:   pmr171_watt_on = (uint8_t)v; break;     /* power-limit: the TX protection reads these */
-    case ST_R_WATT_HF:   pmr171_watt_w[0] = (uint8_t)v; break;   /* 1-50 W */
-    case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
+    case ST_R_WATT:      pmr171_watt_w = (uint8_t)v; break;      /* watt-protect: the TX protection reads it, 1-50 W, every band */
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; break;   /* pwr-table */
