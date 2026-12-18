@@ -3210,7 +3210,7 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     if p.exists():
         p.unlink()
     if confirm:   # a step-1 key-up's SWR into the antenna tx_run names, which rows above step 1 need first
-        step1_file(rig, elf)
+        step1_file(rig, elf, extra="dial %d Hz (as do_row writes it)\n" % hz)
     return elf
 
 
@@ -4097,7 +4097,7 @@ def cw_rig(rig, n, **over):
     pair, s1 = CW_ROWS[n][3], CW_ROWS[n][4]
     elf = tx_rig(rig, **dict(kw, confirm=not s1 and kw["step"] > 1))
     if s1:
-        step1_file(rig, elf, name=s1)
+        step1_file(rig, elf, name=s1, extra="dial %d Hz (as do_row writes it)\n" % kw["hz"])
     return elf, kw
 
 
@@ -4216,7 +4216,7 @@ def r2_rig(rig, n, **over):
     s1 = R2_ROWS[n][4]
     elf = tx_rig(rig, **dict(kw, confirm=not s1 and kw["step"] > 1))
     if s1:
-        step1_file(rig, elf, name=s1)
+        step1_file(rig, elf, name=s1, extra="dial %d Hz (as do_row writes it)\n" % kw["hz"])
     rig.mem["words"]["0x%08x" % (TXL + 28)] = kw["step"]
     return elf, kw
 
@@ -4268,9 +4268,10 @@ def test_tx_row_rows2_refuses_a_wrong_setting(rig, n, over, why):
     no_writes(rig)
 
 
-def pa_rig(rig, limit=45, count=(0,) * 8, flags=(0,) * 8, tables=GDB_TABLES_878):
+def pa_rig(rig, limit=45, count=(0,) * 8, flags=(0,) * 8, tables=GDB_TABLES_878, temp=48):
     elf = tx_rig(rig, step=1, mode=5, count=count, flags=flags, tables=tables, confirm=False)
     rig.mem["bytes"]["0x%08x" % PA_LIM] = limit
+    rig.mem["words"]["0x%08x" % (TXL + 52)] = temp & 0xFFFF     # the last key-up's PA temperature at its unkey
     return elf
 
 
@@ -4316,3 +4317,79 @@ def test_setting_text_units():
     assert t.setting_text((878, "PA TEMP LIMIT", 40, 70), 45, 878) == "45 °C"
     assert t.setting_text((673, "WATT LIMIT", 1, 25), 10, 673) == "10 W"
     assert t.setting_text((672, "WATT PROTECT", 0, 1), 1, 672) == "on"
+
+
+# fix-sitting-2: review-sitting-2's findings
+S53 = "row-53-20261218T000000Z.txt"
+
+
+def test_tx_row_owner_dial_gate_counts_only_near_its_dial(rig):
+    elf, kw = cw_rig(rig, 48)
+    step1_file(rig, elf, name=S53, extra="dial 3790000 Hz (80 m)\n")     # M1: 230 kHz from row 48's dial
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "keyed on 3790000 Hz; its SWR counts within 17800 Hz" in p.stdout, p.stdout
+    assert "the owner keys now" not in p.stdout
+    step1_file(rig, elf, name=S53)                                         # no dial line: refused too
+    assert "row-53-20261218T000000Z.txt has no dial" in tx_run(rig, "48", elf).stdout
+
+
+def test_tx_row_80m_cap_rows_need_the_cap_image(rig):
+    elf = tx_rig(rig, step=25, hz=CW_DIAL["80 m"], confirm=False)
+    step1_file(rig, elf, name=S53, extra="dial %d Hz\n" % CW_DIAL["80 m"])
+    for n in ("54", "55"):
+        p = tx_run(rig, n, elf)
+        assert p.returncode == 2 and "needs an image with drive_caps (the 80 m cap, #50)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("n", ["58", "59", "60", "61"])
+def test_tx_row_tuner_rows_refuse_without_the_relay_image(rig, n):
+    elf = tx_rig(rig, step=1, hz=7100000, confirm=False)
+    p = tx_run(rig, n, elf)
+    assert p.returncode == 2 and "needs the tuner relay image" in p.stdout and "tuner-plan row 2" in p.stdout, p.stdout
+    assert "the owner keys now" not in p.stdout
+
+
+def test_tx_row_long_tune_hold_bounds_setting_569():
+    t = txrows_module("txrows_l6")
+    for n in (58, 60, 61):
+        assert t.ROWS[n]["need_in"] == {569: (2, 25)} and t.ROWS[n]["hold"] == 25
+
+
+def test_tx_row_pa_temp_refusal_key_up_followed_to_its_unkey(rig):
+    elf = pa_rig(rig, count=(0, 0, 1, 1, 1, 1, 1, 1), flags=(0, 0, 1, 1, 0, 0, 0, 0))
+    p = tx_run(rig, "57", elf, "--wait", "5")
+    assert p.returncode == 3 and "the refusal did not act; unkey now" in p.stdout, p.stdout
+    assert "unkeyed: 3010 ms keyed" in p.stdout, p.stdout       # L1: watched to the unkey
+
+
+@pytest.mark.parametrize("temp,shown", [(40, "40 degC"), (0x8000, "not known")])
+def test_tx_row_pa_temp_refusal_needs_the_pa_at_the_limit(rig, temp, shown):
+    p = tx_run(rig, "57", pa_rig(rig, temp=temp), "--wait", "1")
+    assert p.returncode == 2 and "the PA temperature the radio last read (%s) is not at or over the limit read " \
+        "back (45)" % shown in p.stdout, p.stdout
+    assert "presses now" not in p.stdout
+
+
+def test_tx_row_pa_temp_refusal_asks_for_the_limit_back(rig):
+    p = tx_run(rig, "57", pa_rig(rig), "--wait", "1")
+    assert p.returncode == 0 and "PA temperature at the last key-up's unkey: 48 degC" in p.stdout, p.stdout
+    assert "sets the PA temp limit (setting 878) back over the PA's temperature" in p.stdout, p.stdout
+
+
+def test_tx_row_under_the_floor_off_40m_names_no_row_23(rig):
+    elf, kw = cw_rig(rig, 48)
+    step1_file(rig, elf, name=S53, fwd=0.01, extra="dial %d Hz\n" % kw["hz"])
+    p = tx_run(rig, "48", elf)
+    assert p.returncode == 2 and "no row confirms at a higher step on 80 m (row 23 is 40 m only)" in p.stdout, p.stdout
+    assert "row 23 at step" not in p.stdout
+
+
+def test_tx_row_same_as_needs_a_row_that_counts(rig):
+    elf, kw = cw_rig(rig, 44)
+    rig.mem["words"]["0x%08x" % (TXL + 28)] = kw["step"]
+    path, text = tx_file(tx_run(rig, "44", elf))
+    assert "result: passed" in text
+    open(path, "w").write(text.replace("antenna: dummy load", "antenna: another"))     # L5
+    elf, kw = cw_rig(rig, 45)
+    p = tx_run(rig, "45", elf)
+    assert p.returncode == 2 and "no passed row 44 into 'dummy load', made with this ELF" in p.stdout, p.stdout
