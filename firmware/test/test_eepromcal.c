@@ -751,6 +751,79 @@ static void test_trip_between(void)
     }
 }
 
+/* cap-80m: the 80 m drive cap. ref: the factor as it was before the cap (eepromcal_hfp_factor's rule). */
+static float cap_ref(const eepromcal_hfp_t *t, uint8_t variant, uint8_t bi, uint8_t range, uint8_t s)
+{
+    const uint8_t top = eepromcal_hfp_stepmax(range);
+    if (s > top)
+        s = top;
+    float v;
+    if (variant <= 2u) {
+        v = (float)t->row[bi] / 100.0f * EEPROMCAL_HFP_CAP;
+        if (variant == 2u)
+            v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;
+    } else {
+        const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);
+        v = (float)t->b[bi][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
+    }
+    return v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
+}
+
+static void test_drive_cap(void)
+{
+    const float cap = eepromcal_drive_cap(P6, 2, EEPROMCAL_BI_80M);
+    /* fix-cap-80m (review of PR #50, point 1): sized for the strongest mode. 27 W measured on 80 m FM at
+     * step 25 (peak 0.875); SSB, digital and TUNE peak at 1.037 at the ALC knee (tx-power-b), power as the
+     * square of the drive: those modes about 20 W, never above, and FM about 14 W */
+    const float ssb = 27.0f * (1.037f / 0.875f) * (1.037f / 0.875f) * cap * cap;
+    CHECK(cap > 0.0f && cap < 1.0f && ssb > 19.9f && ssb < 20.1f);
+    CHECK(27.0f * cap * cap > 14.1f && 27.0f * cap * cap < 14.4f);
+    /* the table: 80 m on the PMR-171, every variant; nothing else, never above 1 */
+    for (unsigned m = 0; m <= EEPROMCAL_MODEL_COUNT; m++)
+        for (unsigned va = 0; va < 8u; va++)
+            for (unsigned bi = 0; bi <= EEPROMCAL_NO_BAND; bi++) {
+                const uint8_t mo = m == EEPROMCAL_MODEL_COUNT ? EEPROMCAL_MODEL_NONE : (uint8_t)m;
+                const float c = eepromcal_drive_cap(mo, (uint8_t)va, (uint8_t)bi);
+                CHECK(c <= 1.0f && c >= 0.0f);
+                CHECK(mo == P6 && bi == EEPROMCAL_BI_80M ? c == cap : c == 1.0f);
+            }
+    eepromcal_hfp_t t;
+    memset(&t, 0, sizeof t);
+    t.row_ok = 1u; t.b_ok = 1u;
+    for (unsigned i = 0; i < EEPROMCAL_HFP_SLOTS; i++) {
+        t.row[i] = (uint16_t)(40u + 10u * i);
+        for (unsigned k = 0; k < EEPROMCAL_HFP_STEPS; k++)
+            t.b[i][k] = (uint8_t)((i * 7u + k * 3u) % 101u);
+    }
+    t.row[EEPROMCAL_BI_80M] = 90u; t.b[EEPROMCAL_BI_80M][19] = 100u;
+    float f = -1.0f;
+    for (uint8_t va = 0; va <= 3u; va++)
+        for (uint8_t range = 0; range <= 1u; range++)
+            for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++)
+                for (uint8_t bi = 0; bi < EEPROMCAL_HFP_SLOTS; bi++) {
+                    if (t.row[bi] == EEPROMCAL_HFP_UNSET || !eepromcal_hfp_row_ids[bi])
+                        continue;
+                    const float r = cap_ref(&t, va, bi, range, s);
+                    CHECK(eepromcal_hfp_factor(P6, va, &t, bi, range, s, &f));
+                    CHECK(f <= r);                                       /* the cap only lowers */
+                    if (bi == EEPROMCAL_BI_80M)
+                        CHECK(near(f, r * cap) && (r == 0.0f || f < r));  /* 80 m: the scaled value at each step */
+                    else
+                        CHECK(f == r);                                   /* every other band exactly as before */
+                }
+    /* the top step on 80 m: about 20 W of the 27 W it gave */
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.90f * 0.55f * cap));
+    CHECK(near(f * f / (0.90f * 0.55f * 0.90f * 0.55f) * 27.0f, 27.0f * cap * cap));
+    /* the cap applies after the 0.55 ceiling, so a row past it is still lowered */
+    t.row[EEPROMCAL_BI_80M] = 250u;
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f) && near(f, 0.55f * cap) && f < 0.55f);
+    CHECK(eepromcal_hfp_factor(P6, 1, &t, EEPROMCAL_BI_80M, 0, 1, &f) && near(f, 0.55f * cap));
+    /* refusals stay refusals: the cap never turns a not-known into a drive */
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 2, 10, &f) && !eepromcal_hfp_factor(0u, 2, &t, EEPROMCAL_BI_80M, 0, 10, &f));
+    t.row_ok = 0u;
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_BI_80M, 0, 25, &f));
+}
+
 static void test_hfp_move(void)
 {
     /* tx-review-8 finding 2: key-up at 14.200 (20 m's 0.50), moved to 15.500 (the lower of 20 m and 17 m: 0.40) */
@@ -859,6 +932,7 @@ int main(void)
     test_cpl_factor();
     test_trip_between();
     test_hfp_move();
+    test_drive_cap();
     test_import_boot();
     test_band_index();
     test_swr_trim();
