@@ -696,6 +696,49 @@ const char *tun_result_text(tun_result_t r)
     return (unsigned)r < TUN_RES_COUNT ? txt[r] : "?";
 }
 
+/* ---- the tune carrier's mode ------------------------------------------------ */
+void tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now)
+{
+    k->saved = *now;
+    k->held = 1;
+    k->cw = 0;
+}
+
+static int radio_same(const tun_radio_t *a, const tun_radio_t *b)
+{
+    return a->mode == b->mode && a->cw_lsb == b->cw_lsb && a->digi_lsb == b->digi_lsb && a->digital == b->digital
+        && a->filter == b->filter && a->dial_hz == b->dial_hz;
+}
+
+int tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set)
+{
+    if (k->held && k->cw)
+        return 0;
+    if (!k->held || !radio_same(now, &k->saved)) {   /* the user moved the dial, band or mode since the start */
+        k->held = k->cw = 0;
+        return -1;
+    }
+    k->cw = 1;
+    *set = *now;
+    set->mode = cw_mode;
+    set->filter = 0;
+    set->dial_hz = k->saved.dial_hz;   /* the dial stays where the user left it */
+    return 1;
+}
+
+int tun_mode_give(tun_modekeep_t *k, tun_radio_t *back)
+{
+    const int was_cw = k->held && k->cw;
+    if (was_cw)
+        *back = k->saved;
+    k->held = k->cw = 0;
+    return was_cw;
+}
+
+int tun_mode_cw_held(const tun_modekeep_t *k) { return k->held && k->cw; }
+
+int tun_end_drops_ptt(tun_result_t r) { return r == TUN_RES_PTT; }
+
 /* ---- the relay planner ------------------------------------------------------ */
 static const uint8_t rly_base[TUN_RLY_N] = { 0, 10, 8, 14, 0, 2, 4, 6, 12, 14, 8, 10, 0, 2, 4, 6, 12, 14, 8, 10 };
 
@@ -793,6 +836,11 @@ tun_icon_t tun_icon(const tun_t *t, int on)
     if (t->phase != P_IDLE) return TUN_ICON_ON;
     if (t->state == TUN_MATCHED) return TUN_ICON_MATCHED;
     return t->failed ? TUN_ICON_FAILED : TUN_ICON_ON;
+}
+
+tun_icon_t tun_icon_tx(const tun_t *t, int on, int keyed)
+{
+    return t->lay && keyed ? TUN_ICON_KEYED : tun_icon(t, on);
 }
 
 _Bool tun_swr_trip_held(const tun_t *t)

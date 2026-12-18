@@ -86,7 +86,8 @@ int main(void)
         CHECK(mv_step_col(146520001u, 10000000u) == -1 && mv_step_col(146520001u, 0) == -1);
         CHECK(mv_step_char(50) == 1 && strcmp(mv_fmt_step(50, f), "50 Hz") == 0);
     }
-    CHECK(mv_tuner_rgb(0) == 0 && mv_tuner_rgb(5) == 0 && mv_tuner_rgb(1) == MV_TUN_OFF && mv_tuner_rgb(2) == MV_FG
+    CHECK(mv_tuner_rgb(5) == MV_TUN_KEYED && mv_tuner_rgb(5) != MV_FG && mv_rgb565(MV_TUN_KEYED) != mv_rgb565(MV_FG));   /* keyed: the stock's value, never white */
+    CHECK(mv_tuner_rgb(0) == 0 && mv_tuner_rgb(6) == 0 && mv_tuner_rgb(1) == MV_TUN_OFF && mv_tuner_rgb(2) == MV_FG
           && mv_tuner_rgb(3) == MV_TUN_MATCHED && mv_tuner_rgb(4) == MV_DIM);   /* the T: off dim, on white, matched green, failed grey */
     CHECK(mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_DIM) && mv_rgb565(MV_TUN_OFF) != mv_rgb565(MV_STRIP));
     CHECK(strcmp(mv_fmt_pa(0, 5000, b), "PA L 5 W") == 0 && strcmp(mv_fmt_pa(1, 0, b), "PA H full") == 0);

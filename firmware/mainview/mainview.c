@@ -278,6 +278,7 @@ uint32_t mv_tuner_rgb(unsigned icon)
     case 2: return MV_FG;
     case 3: return MV_TUN_MATCHED;
     case 4: return MV_DIM;
+    case 5: return MV_TUN_KEYED;
     default: return 0;
     }
 }

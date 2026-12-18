@@ -84,6 +84,10 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out);
 /* The strip's T, as the stock's (tuner.h's tun_icon_t): 1 off, dim grey; 2 on, white; 3 matched,
  * green; 4 a failed tune, grey; 0 (no tuner) and anything else 0, not drawn. */
 enum { MV_TUN_OFF = 0x55524b, MV_TUN_MATCHED = 0x5fd35f };
+/* The T while a tune or sweep carrier is keyed: the stock's own value at 0x08050d00, 0x0000ff, word for
+ * word.  Its order in the stock's emWin build is not settled (tune-ui): read as ours' 0xRRGGBB it is blue;
+ * in emWin's default 0xBBGGRR it is red.  The one place to change once a photo or the conversion settles it. */
+enum { MV_TUN_KEYED = 0x0000ff };
 uint32_t mv_tuner_rgb(unsigned icon);
 
 /* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; 100 MHz up all 11 or 12

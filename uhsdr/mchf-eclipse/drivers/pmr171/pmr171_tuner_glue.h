@@ -27,7 +27,21 @@ const char *Pmr171Tuner_Key(int is_long);
  * (the end of a tune, in plain words), else NULL. */
 const char *Pmr171Tuner_Tick(uint32_t ms);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
-/* The main view's T: tuner.h's tun_icon_t (0 no tuner, 1 off, 2 on, 3 matched, 4 a failed tune). */
+/* 1 while the tune's carrier mode (CW) is set, from its key-up's tick to the user's mode back: PTT is
+ * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int         Pmr171Tuner_CwHeld(void);
+/* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
+ * CW, goes back, so the save and the next start-up have it. */
+void        Pmr171Tuner_PowerOff(void);
+#ifndef PMR171_RX_ONLY
+#include "tuner.h"
+/* The radio's mode, sides, filter and dial (tuner.h's tun_radio_t): read now, or set (the dial last, so
+ * UHSDR's CW offset shift can't move it); the tune's and the SWR sweep's carrier mode. */
+void        Pmr171Tuner_RadioNow(tun_radio_t *r);
+void        Pmr171Tuner_RadioSet(const tun_radio_t *r);
+#endif
+/* The main view's T: tuner.h's tun_icon_t (0 no tuner, 1 off, 2 on, 3 matched, 4 a failed tune,
+ * 5 a tune or sweep carrier keyed: the stock's ts+0x142 colour). */
 int         Pmr171Tuner_Icon(void);
 /* 1 while a tune runs: txprotect's SWR trip held for it, as the stock's (the TX timer still ends it). */
 int         Pmr171Tuner_SwrHeld(void);

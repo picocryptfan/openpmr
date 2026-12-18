@@ -234,11 +234,37 @@ tun_key_t    tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_
 const char  *tun_key_text(tun_key_t k);
 /* The main view's T, as the stock's: off dim grey, on white, matched (state 1) green, a failed
  * tune grey; none with no tuner. */
-typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED } tun_icon_t;
+typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED, TUN_ICON_KEYED } tun_icon_t;
 tun_icon_t   tun_icon(const tun_t *t, int on);
+/* As tun_icon, and keyed 1 while a tune or SWR sweep carrier is keyed (the stock's ts+0x142, UHSDR's
+ * ts.tune, in TX): TUN_ICON_KEYED whatever on is, as the stock's 0x08050d00 (tune-ui); none with no tuner. */
+tun_icon_t   tun_icon_tx(const tun_t *t, int on, int keyed);
 /* The stock skips its SWR trip for the whole tune (the scan's keyed flag): 1 while a tune runs.
  * The TX timer and every other protection still hold. */
 _Bool        tun_swr_trip_held(const tun_t *t);
+
+/* ---- the tune carrier's mode (the stock's key helper, docs/stock-firmware.md tuner bullet) ----
+ * The stock saves the mode, sets CW for the tune carrier and puts the mode back after it.  The glue
+ * takes the radio's mode here before the tune's TX check (so the check is CW's), sets what take
+ * returns, and gives it back at every end: done, failed, refused, stopped, a protection trip, and
+ * the power-off save (so the next start-up has the user's mode).  mode and digital are the glue's
+ * own numbers; filter 0 is the mode's own (last used) filter. */
+typedef struct { uint8_t mode, cw_lsb, digi_lsb, digital; uint16_t filter; uint32_t dial_hz; } tun_radio_t;
+typedef struct { tun_radio_t saved; uint8_t held, cw; } tun_modekeep_t;
+/* At the tune's start: saves *now; the mode is left as it is until the key-up (no gap in CW while in
+ * receive, for PTT or FT8's restore to act in). */
+void         tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now);
+/* In the key-up's own tick, the relays settled: 1, *set is cw_mode at the same dial, the sidebands and
+ * digital mode as they are, the CW mode's own filter (set it, then key).  0: CW is set already, *set
+ * untouched.  -1: not armed, or the dial, band, mode, sides or filter moved since the arm: no key-up,
+ * the keeper is empty and nothing needs putting back. */
+int          tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set);
+/* 1 once per take: *back is the saved radio.  0 when CW was never set.  The keeper is empty after. */
+int          tun_mode_give(tun_modekeep_t *k, tun_radio_t *back);
+/* 1 while the tune's CW is set: PTT is refused, FT8's restore waits. */
+int          tun_mode_cw_held(const tun_modekeep_t *k);
+/* 1 when a tune's end must drop the PTT request: the PTT or paddle press that stopped it keys nothing after. */
+int          tun_end_drops_ptt(tun_result_t r);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * 20 latching relays, two coil codes each in one of three 4-bit groups: relays
