@@ -56,7 +56,10 @@ struct cat_radio_ops {
     void (*power_off)(void);
     /* true while transmitting; NULL: the dispatcher's own CAT key state     */
     bool (*in_tx)(void);
-    /* the 32-bit value 0x66 reports (stock 0x0806d88c; guess: a tick)      */
+    /* the 32-bit value 0x66 reports. The stock appears to send the STM32 unique
+     * ID word 0 (0x1FF1E800, the chip serial; read in the code, stock 0x0806d88c,
+     * docs/reports/cat-0x66-uid.md). Ours deliberately sends a tick, never the
+     * raw ID: it identifies one radio and would end up in logs.               */
     uint32_t (*tick)(void);
     /* 0x55-0x59, 0x60-0x64: the stock's calibration value `id` (cat_cal_id) for
      * the current band. Get, and set in RAM only, clamped to the radio's own

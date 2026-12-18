@@ -12,7 +12,7 @@ Brief: `docs/briefs/cat-fix.md`. Image: the SWD backup from 0x20000, linked at 0
 - 0x00 (`0x08057c1e`): always keys (`0x08094308`), replies 07 00 (high). Ours replied and never keyed: now keys through `set_ptt`.
 - 0x07 d0 1 (`0x08057c5e`): unkeys (`0x08094370`), replies 07 01; echo instead when the session word `+0x64` is 1 (high). 0x06 (`0x08057ca2`): echo (high).
 - 0x1D (`0x08058054`): d0 <= 11 -> band d0-1 (0 wraps), d0 >= 12 -> band d0; when `+0x5d` is set, nothing set but still echoed (`0x08058b38`) (high).
-- 0x2D (`0x0805850e`): 2 bytes, the same as 0x0B d22, d23 (high). 0x53: the model identity `+0x5a2` (high). 0x66: identity, then the 32-bit value of `0x0806d88c` big-endian (high; the value's meaning a guess, a tick). 0x54: d0 0 -> 54 00 r, r = region `+0x5bd` (0 ALL, 1-3 ITU, 4 AIR); else sets it from d1, clamped (high), reply after a set medium.
+- 0x2D (`0x0805850e`): 2 bytes, the same as 0x0B d22, d23 (high). 0x53: the model identity `+0x5a2` (high). 0x66: identity, then the 32-bit value of `0x0806d88c` big-endian (high; the stock appears to send the chip's unique ID word 0, read in the code: cat-0x66-uid; ours sends a tick on purpose). 0x54: d0 0 -> 54 00 r, r = region `+0x5bd` (0 ALL, 1-3 ITU, 4 AIR); else sets it from d1, clamped (high), reply after a set medium.
 - 0x67 (`0x08058ae8`): identity = d0 clamped 0-7, echo (high). What the stock switches with it: the model identity ("variant B") picks its model tables and wirings, the brand-name menu entry, and with `+0x5bd` the PA gain of the BK4819 PA write (`docs/reports/bk4819.md`).
 - Not traced (budget): 0x2E, 0x39, 0x44, 0x55-0x64; in Next.
 
