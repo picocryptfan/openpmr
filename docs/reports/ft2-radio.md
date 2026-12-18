@@ -35,3 +35,12 @@ Radio rows (receive only, muted; coordinator):
 - Tests: `node --test web/test/` 302 pass, 0 fail; `pytest tests/test_oproto.py` 22 passed; `build/test_oproto` 0 failed (124 good, 152 bad). No merge check was running.
 - Found, not changed: the C and Python codecs still refuse FT2 on the link: `firmware/oproto/oproto.c:734` (FT8_CTL takes 0, 1, 2 and 8) and `:704` (FT8_LIST up to FT4), and `pmr171/pmr171/oproto.py:521` (FT8_CTL). The web codec and the doc accept 9, so FT8_CTL 9 from the app would come back BAD_VALUE until those lines take `OPROTO_FT8_FT2`. Its own fix, with vectors for 9 good.
 - Next: the owner or coordinator decides on the codec fix above; bank 1 free bytes still owed (round 1).
+
+## Fix round 3
+
+- 76355bfc: the C codec (`oproto.c`, FT8_CTL takes 0, 1, 2, 8 and `OPROTO_FT8_FT2`; FT8_LIST takes 1, 2 and `OPROTO_FT8_FT2`) and the Python one (`FT8_FT2` = 9 in `oproto.py`, used by FT8_CTL and FT8_LIST) now accept mode 9 and refuse 10, each from the one named constant. They match the web codec (modes 1, 2, 9 on the list; 0, 1, 2, 8, 9 on the control) and `docs/protocol.md`.
+- Vectors in `pmr171/tests/test_oproto.py`: good `ft8_ctl_ft2` and `ft8_list_ft2` (mode 9), bad `ft8_list_mode_10`; `vectors.json` regenerated (124 to 126 good, 152 to 153 bad). The existing bad `ft8_ctl_mode_10` stays.
+- `web/test/oproto.test.js` counts follow the vectors (126 good, 60 + 54 + 35 bad, 60 + 9 + 35 checked); the web codec took the new vectors unchanged.
+- Tests on 76355bfc: `build/test_oproto` 0 failed (126 good, 153 bad); `pytest pmr171/tests/test_oproto.py` 22 passed; `node --test web/test/` 302 pass, 0 fail. No merge check was running.
+- Bank 1 free bytes: measured on d72f139a, 104,124 B free (per the brief); no build here.
+- Next: none for the codecs.
