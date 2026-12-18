@@ -393,8 +393,8 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
 
-build/test_oproto: $(OPR) test/test_oproto.c oproto/vectors.json | build
-	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) test/test_oproto.c -o $@
+build/test_oproto: $(OPR) oproto/oprxaudio.c oproto/oprxaudio.h test/test_oproto.c oproto/vectors.json | build
+	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) oproto/oprxaudio.c test/test_oproto.c -o $@
 build/test_dmr: $(DMRP) test/test_dmr.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_btmod: $(BTM) $(KPT) test/test_btmod.c | build

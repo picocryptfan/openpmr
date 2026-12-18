@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "oproto.h"
+#include "oprxaudio.h"
 
 #ifndef VECTORS
 #define VECTORS "oproto/vectors.json"
@@ -1282,10 +1283,112 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
+/* app-rx-audio: AUDIO format 2 on stream 5 (oprxaudio.h) */
+struct ra_ring { uint8_t b[4096]; size_t n; };
+static struct ra_ring RA;
+static void ra_send(void *ctx, const uint8_t *f, size_t n)
+{
+    struct ra_ring *r = ctx;
+    if (r->n + n <= sizeof r->b) { memcpy(r->b + r->n, f, n); r->n += n; }
+}
+static size_t ra_room(void *ctx) { const struct ra_ring *r = ctx; return sizeof r->b - r->n; }
+static const struct oproto_handlers RAH = { ra_send, pg_nomsg, pg_nodrop, ra_room };
+struct ra_seen { int frames, bad; uint16_t first, last; int16_t s0, s1; };
+static void ra_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
+{
+    struct ra_seen *s = ctx;
+    struct oproto_msg m;
+    (void)seq;
+    if (type != OP_AUDIO || oproto_msg_decode(type, p, len, &m) != OPE_OK || m.u.audio.format != 2
+        || m.u.audio.len != OPRXA_FRAME_BYTES) { s->bad++; return; }
+    if (!s->frames) s->first = m.u.audio.counter;
+    s->last = m.u.audio.counter;
+    s->s0 = (int16_t)(m.u.audio.samples[0] | m.u.audio.samples[1] << 8);
+    s->s1 = (int16_t)(m.u.audio.samples[2] | m.u.audio.samples[3] << 8);
+    s->frames++;
+}
+static void ra_read(struct ra_seen *s)
+{
+    struct oproto_dec d;
+    oproto_dec_init(&d);
+    for (size_t i = 0; i < RA.n; i++) oproto_dec_feed(&d, RA.b[i], 0, ra_frame, s);
+    RA.n = 0;
+}
+static void t_rxaudio(void)
+{
+    static struct oprxa a;
+    struct oproto_link l;
+    struct ra_seen s;
+    float blk[32];                           /* one audio interrupt's block: 32 at 48 kHz */
+    memset(&a, 0, sizeof a); memset(&RA, 0, sizeof RA); memset(&s, 0, sizeof s);
+    oproto_link_init(&l, OPL_USB, 1, 0, 0, &RAH, &RA);
+    l.hello = 1;
+    CHECK(OPRXA_WIRE == 491u, "AUDIO frame: 491 bytes on the wire (%u)", (unsigned)OPRXA_WIRE);
+    /* off: the tap does nothing */
+    for (int i = 0; i < 32; i++) blk[i] = 1000.0f;
+    for (int k = 0; k < 100; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 0 && a.counter == 0 && a.fill == 0, "tap off: nothing kept");
+    /* on: four 48 kHz samples average into one; 30 blocks are one 20 ms frame */
+    oprxa_set(&a, true);
+    for (int i = 0; i < 32; i++) blk[i] = (i & 3) == 3 ? 4000.0f : 0.0f;   /* average 1000 */
+    for (int k = 0; k < 29; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 0 && a.fill == 232, "29 blocks: 232 samples, no frame yet (%u)", a.fill);
+    oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 1 && a.fill == 0 && a.counter == 1, "30 blocks: one whole frame");
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 4) == 1, "pump: the frame sent");
+    ra_read(&s);
+    CHECK(s.frames == 1 && s.bad == 0 && s.first == 0 && s.s0 == 1000 && s.s1 == 1000, "frame: format 2, counter 0, average 1000 (%d %d %d)", s.frames, s.bad, s.s0);
+    /* clipping to 16 bits, both ways, little-endian */
+    for (int i = 0; i < 32; i++) blk[i] = (i & 4) ? -40000.0f : 40000.0f;
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, ra_room(&RA), 256, 4); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 1 && s.s0 == 32767 && s.s1 == -32768, "clip: 32767 and -32768 (%d %d)", s.s0, s.s1);
+    /* the link busy: frames dropped, never queued, the counter still counts them */
+    for (int k = 0; k < 90; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 3, "three frames waiting");
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 255u, 256, 4) == 0 && a.busy == 3 && a.tail == a.head && RA.n == 0,
+          "busy: room short of a frame and the reserve, all three dropped (%u)", (unsigned)a.busy);
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, OPRXA_WIRE + 256u, 256, 4); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 5, "after the drop: counter 5, a gap of 3 the client sees (%u)", s.first);
+    /* room for one frame and the reserve: the older goes, the newer is dropped */
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 256u + 100u, 256, 4) == 1 && a.tail == a.head, "room for one: one sent, one dropped");
+    ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 6 && a.busy == 4, "the older frame went first");
+    /* the main loop late: the ring holds 7 frames, the rest are lost and counted */
+    for (int k = 0; k < 30 * 10; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == OPRXA_SLOTS - 1u && a.full == 3, "ring full: 7 kept, 3 lost (%u %u)", (unsigned)(uint8_t)(a.head - a.tail), (unsigned)a.full);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 7, "pump: the 7 kept");
+    ra_read(&s);
+    CHECK(s.frames == 7 && s.bad == 0 && s.first == 8 && s.last == 14, "kept frames 8 to 14 (%u %u)", s.first, s.last);
+    /* off again: a BYE or a closed port */
+    oprxa_set(&a, false);
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == a.tail && oprxa_pump(&a, &l, ra_room(&RA), 256, 4) == 0, "off: nothing made, nothing sent");
+    /* the cap bit and SUBSCRIBED's rate by link */
+    CHECK(oprxa_caps(OPL_USB) == (1u << 8) && oprxa_caps(OPL_LAN) == (1u << 8) && oprxa_caps(OPL_BT) == 0, "cap bit 8: USB and LAN, not Bluetooth");
+    CHECK(oprxa_sub_rate(OPL_USB, 1) == 50 && oprxa_sub_rate(OPL_USB, 0) == 0 && oprxa_sub_rate(OPL_BT, 30) == 0, "SUBSCRIBED: 50 frames a second on USB, 0 on Bluetooth");
+    /* the codec: format 2 framed and read back; an unknown format refused */
+    struct oproto_msg m, b;
+    uint8_t f[OPROTO_FRAME_MAX], pay[8] = { 1, 0, 3, 1, 2 };
+    memset(&m, 0, sizeof m);
+    m.type = OP_AUDIO; m.u.audio.counter = 0xFFFF; m.u.audio.format = 2; m.u.audio.len = OPRXA_FRAME_BYTES; m.u.audio.samples = a.buf[0];
+    CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == OPRXA_WIRE, "format 2 framed: 491 bytes");
+    CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_BAD_VALUE, "format 3 refused");
+    pay[2] = 2;
+    CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_OK && b.u.audio.counter == 1 && b.u.audio.len == 2, "format 2 read");
+}
+
 int main(void)
 {
     t_keydone();
     t_pager();
+    t_rxaudio();
     test_settab();
     t_sstv();
     t_wefax();

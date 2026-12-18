@@ -50,6 +50,7 @@
 #ifdef PMR171_BOARD
 void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize);
 void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize);
+void Pmr171Oproto_RxAudioTap(const float *x, unsigned n);   // app-rx-audio (pmr171_oproto_glue.h)
 #endif
 #include "freedv_uhsdr.h"
 #include "freq_shift.h"
@@ -2911,6 +2912,9 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
 #ifdef PMR171_BOARD
     Pmr171Koch_Mix(adb.a_buffer[0], adb.a_buffer[1], blockSize);   // the Koch sender: sidetone only, never TX
     Pmr171CwPrac_Mix(adb.a_buffer[0], adb.a_buffer[1], blockSize); // CW practice: sidetone only, never TX (dead-settings)
+#endif
+#if defined(PMR171_BOARD) && defined(PMR171_CAT) && !defined(PMR171_NO_RX_AUDIO)
+    Pmr171Oproto_RxAudioTap(adb.a_buffer[0], blockSize);   // app-rx-audio: the line-level copy, before the volume; a copy only
 #endif
 
     // Transfer processed audio to DMA buffer

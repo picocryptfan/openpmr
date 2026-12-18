@@ -575,6 +575,9 @@ SPECS_15 = [
     ("flash_data", T.FLASH_DATA, 46, {"offset": 0, "data": bytes(i & 0xFF for i in range(1020))}),
     ("update_get", T.UPDATE_GET, 48, {}),
     ("update_get_size", T.UPDATE_GET, 49, {"size": _IMG}),
+    # 1.6, app-rx-audio: the receive audio, format 2 (12 kHz), the counter at its wrap
+    ("audio_12k", T.AUDIO, 0, {"counter": 65535, "format": 2,
+                               "samples": struct.pack("<6h", 0, 1000, -1000, 32767, -32768, 1)}),
 ]
 
 
@@ -618,6 +621,7 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("audio_format_3", "bad_value", T.AUDIO, struct.pack("<HB", 1, 3) + bytes(4)),
 ]
 
 

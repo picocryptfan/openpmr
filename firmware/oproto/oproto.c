@@ -1055,7 +1055,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_AUDIO:
         m->u.audio.counter = r16(&r); m->u.audio.format = r8(&r);
         FIXED_OK();
-        if (m->u.audio.format != 1) return OPE_BAD_VALUE;
+        if (m->u.audio.format != 1 && m->u.audio.format != 2) return OPE_BAD_VALUE;   /* 1: 48 kHz, 2: 12 kHz */
         m->u.audio.samples = rrest(&r, &m->u.audio.len);
         break;
     default:

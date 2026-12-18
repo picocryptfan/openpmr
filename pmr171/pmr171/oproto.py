@@ -512,7 +512,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 4)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
            or (mtype == T.CHAN_READ and f["count"] == 0)
-           or (mtype == T.AUDIO and f["format"] != 1)
+           or (mtype == T.AUDIO and f["format"] not in (1, 2))
            or (mtype == T.MENU_READ and f["count"] == 0)
            or (mtype == T.MENU_ITEM and f["kind"] >= len(MENU_KINDS))
            or (mtype == T.SET_STEP and f["steps"] == 0)

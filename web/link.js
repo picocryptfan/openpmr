@@ -166,6 +166,7 @@
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
+        case T.AUDIO: this.emit('audio', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;

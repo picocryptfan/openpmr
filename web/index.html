@@ -282,6 +282,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 .view .controls label { flex-direction: row; font-size: inherit; color: inherit; }
 .view dl.gps-now { display: grid; grid-template-columns: min(11rem, 40%) minmax(0, 1fr); column-gap: var(--s3); row-gap: var(--s2); }
 .view dl.gps-now dd { margin: 0; }
+#rxa .rxa-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); }
+#rxa input[type="range"] { flex: 1 1 8rem; min-width: 0; max-width: 20rem; }
 #dsp-ctl { border: 0; padding: 0; margin: 0; min-width: 0; }
 #dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
 /* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
@@ -397,6 +399,19 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <nav id="nav-tabs" class="subtabs" aria-label="Views in this group"></nav>
 
 <div class="view" data-view="operate/receive" hidden>
+<section id="rxa" aria-label="Receive audio" hidden>
+  <h2>Audio</h2>
+  <p id="rxa-note" aria-live="polite"></p>
+  <div class="rxa-row">
+    <button type="button" id="rxa-play" aria-pressed="false" disabled>Play</button>
+    <label><input type="checkbox" id="rxa-mute"> Mute</label>
+  </div>
+  <div class="rxa-row">
+    <label for="rxa-vol">Volume</label>
+    <input type="range" id="rxa-vol" min="0" max="100" step="1" value="70" aria-describedby="rxa-vol-out">
+    <output id="rxa-vol-out" for="rxa-vol">70 %</output>
+  </div>
+</section>
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
   <p id="dsp-note"></p>
@@ -1059,6 +1074,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="gps-ui.js"></script>
 <script src="noise.js"></script>
 <script src="noise-ui.js"></script>
+<script src="rxaudio.js"></script>
+<script src="rxaudio-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="sat.js"></script>
