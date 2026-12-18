@@ -19,15 +19,15 @@
 /* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off; 60 by default */
 extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
-/* EEPROM_PMR171_WATT_ON, _HF, _VU: the watt limit (power-limit), on by default, 21 W HF, 6 W VHF/UHF */
-extern uint8_t pmr171_watt_on;
-extern uint8_t pmr171_watt_w[2];
+/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 21 W by default */
+extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
 
 /* 0: a key-up is allowed; else the refusal's reason (txpr_reason_t), its text shown
  * once by the next tick.  While keyed only a trip refuses. */
 int         Pmr171TxProtect_KeyUp(void);
+void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
 void        Pmr171TxProtect_SwrResult(float swr, float fwd_w);   /* and its forward power, W */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz

@@ -50,6 +50,7 @@
 #include "pmr171_menu_glue.h"
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_koch_glue.h"
+#include "pmr171_modekey_glue.h"
 #include "pmr171_lmsnr.h"
 #include "dspctl.h"
 #include "pmr171_notch.h"
@@ -1312,7 +1313,11 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             new_mode.sideband_mode = temp_var_u8;
             ts.cw_offset_mode = RadioManagement_CWModeEntryToConfigValue(&new_mode);
 
+#ifdef PMR171_BOARD
+            Pmr171ModeKey_CwStart();   // sideband-free round 5: CW's one side
+#else
             ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();
+#endif
             UiDriver_DisplayDemodMode();
             UiDriver_FrequencyUpdateLOandDisplay(true); // update frequency display and local oscillator
         }
@@ -1350,7 +1355,11 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
             new_mode.dial_mode = temp_var_u8;
             ts.cw_offset_mode = RadioManagement_CWModeEntryToConfigValue(&new_mode);
 
+#ifdef PMR171_BOARD
+            Pmr171ModeKey_CwStart();   // sideband-free round 5: CW's one side
+#else
             ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();
+#endif
             UiDriver_DisplayDemodMode();
             UiDriver_FrequencyUpdateLOandDisplay(true); // update frequency display and local oscillator
         }

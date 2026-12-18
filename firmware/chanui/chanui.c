@@ -665,7 +665,7 @@ static const char *mode_name(const chan_record_t *r)
     if (r->_pre[0x26]) return "DMR";
     switch (r->rx_mode) {
     case CAT_M_USB: return "USB";  case CAT_M_LSB: return "LSB";  case CAT_M_CWR: return "CW";
-    case CAT_M_CWL: return "CW-L"; case CAT_M_AM:  return "AM";   case CAT_M_WFM: return "WFM";
+    case CAT_M_CWL: return "CW";   case CAT_M_AM:  return "AM";   case CAT_M_WFM: return "WFM";
     case CAT_M_NFM: return "FM";   case CAT_M_DIGI: return "DIG"; case CAT_M_PKT: return "PKT";
     case CAT_M_DMR: return "DMR";  default: return "?";
     }

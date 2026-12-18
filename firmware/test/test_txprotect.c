@@ -24,7 +24,8 @@ static void fresh(void)
 {
     txpr_init(&p, TXPR_PMR171, TXPR_ANY_VARIANT);
     in = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380,
-                      .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10 };
+                      .freq_hz = 14200000u, .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10,
+                      .watt_w = TXPR_WATT_HF_DEFAULT };
     clock_stop = 0; swr_auto = 1; swr_n = 0;
 }
 /* each tick moves the audio clock and, every 5th, brings an SWR result of 1.0 (50 ms) */
@@ -189,7 +190,7 @@ static void watt(float w, unsigned n) { in.swr_new = 1; in.swr = 1.0f; in.fwd_w 
 static void test_watt(void)
 {
     char t[TXPR_WATT_TEXT_MAX];
-    fresh(); swr_auto = 0; in.watt_on = 1; in.watt_w[0] = 21; in.watt_w[1] = 6; tick(); key();
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     watt(24.3f, 24); CHECK(!out.unkey && out.tripped == TXPR_OK, "24 over: no watt trip");
     watt(21.0f, 1);  CHECK(!out.unkey, "at the limit is not over");
     watt(24.3f, 24); CHECK(!out.unkey, "one result under restarts the count");
@@ -197,38 +198,72 @@ static void test_watt(void)
     watt(24.3f, 1);
     CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "25 over in a row trips: PA off, unkey");
     txpr_watt_text(&p, t, sizeof t);
-    CHECK(!strcmp(t, "TX OFF: 24.3 W OVER 21 W HF\nLOWER POWER OR WATT LIMIT OFF"), "the message: %s", t);
+    CHECK(!strcmp(t, "WATT PROTECTION: 24.3 W > 21 W\nTX OFF: LOWER PWR OR RAISE LIMIT"), "the message: %s", t);
     in.keyed = 0; tick();
     CHECK(out.keyup == TXPR_WATT_HIGH, "unkeyed, PTT held: key-up refused with the watt reason");
     in.key_req = 0; ticks(50); CHECK(out.keyup == TXPR_OK, "500 ms quiet: latch cleared");
 
-    fresh(); swr_auto = 0; in.watt_on = 0; in.watt_w[0] = 21; in.watt_w[1] = 6; tick(); key();
-    watt(30.0f, 100); CHECK(!out.unkey, "watt limit off: no watt trip");
-    watt(30.0f, 0); in.swr_threshold = 3; swr(3.5f, 25);
-    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "watt limit off: the SWR trip holds");
-    fresh(); in.watt_on = 0; in.watt_w[0] = 0; tick(); CHECK(out.keyup == TXPR_OK, "off: the limit's value isn't checked");
-    fresh(); in.tot_s = 40; in.watt_on = 0; tick(); key(); ticks(4000);
-    CHECK(out.unkey && out.tripped == TXPR_TOT, "watt limit off: the TX timer holds");
+    /* watt-protect: one figure on every band (Q4), always on (Q5): no on/off to turn it off */
+    static const uint32_t band_hz[] = { 1900000u, 3600000u, 5360000u, 7100000u, 10120000u, 14200000u, 18100000u,
+                                        21200000u, 24940000u, 28500000u, 50100000u };
+    for (unsigned i = 0; i < sizeof band_hz / sizeof band_hz[0]; i++) {
+        fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = band_hz[i]; tick(); key();
+        watt(21.0f, 100); CHECK(!out.unkey, "%u Hz: at 21 W, no trip", (unsigned)band_hz[i]);
+        watt(21.5f, 25);  CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH && !out.power_min,
+                                "%u Hz: over 21 W, PA off and unkey, never a cut-back", (unsigned)band_hz[i]);
+        CHECK(txpr_watt_limit(p.b, 21, band_hz[i]) == 21, "%u Hz: the limit is the setting", (unsigned)band_hz[i]);
+    }
+    fresh(); in.tot_s = 40; tick(); key(); ticks(4000);
+    CHECK(out.unkey && out.tripped == TXPR_TOT, "the TX timer holds beside it");
+    fresh(); swr_auto = 0; tick(); key(); in.watt_w = 0;
+    watt(1.5f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "keyed, a setting out of range: acts at 1 W");
 
-    fresh(); swr_auto = 0; in.watt_on = 1; in.watt_w[0] = 21; in.watt_w[1] = 6; in.freq_hz = 145000000u; tick(); key();
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 145000000u; tick(); key();
     watt(5.9f, 100); CHECK(!out.unkey, "VHF/UHF: under 6 W, no trip");
     watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "VHF/UHF: 10 W, under the HF limit, trips at 6 W");
     txpr_watt_text(&p, t, sizeof t);
-    CHECK(!strcmp(t, "TX OFF: 10.0 W OVER 6 W V/UHF\nLOWER POWER OR WATT LIMIT OFF"), "the message: %s", t);
+    CHECK(!strcmp(t, "WATT PROTECTION: 10.0 W > 6 W\nTX OFF: V/UHF CAP, LOWER POWER"), "the message: %s", t);
+    /* Q6: V/UHF keeps its own 6 W cap in the model table, under the one setting */
+    CHECK(txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the PMR-171 row: V/UHF cap 6 W");
+    for (unsigned w = TXPR_WATT_MIN; w <= TXPR_WATT_MAX; w++)
+        CHECK(txpr_watt_limit(p.b, (uint8_t)w, 145000000u) <= 6 && txpr_watt_limit(p.b, (uint8_t)w, 430000000u) <= 6
+              && txpr_watt_limit(p.b, (uint8_t)w, 0) <= 6 && txpr_watt_limit(p.b, (uint8_t)w, 14200000u) == w,
+              "setting %u W: V/UHF and an unknown frequency at or under 6 W, HF the setting", w);
+    fresh(); swr_auto = 0; in.watt_w = 4; in.freq_hz = 145000000u; tick(); key();
+    watt(4.5f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "V/UHF: a setting under the cap acts");
+    txpr_watt_text(&p, t, sizeof t);
+    CHECK(!strcmp(t, "WATT PROTECTION: 4.5 W > 4 W\nTX OFF: LOWER PWR OR RAISE LIMIT"), "the message: %s", t);
 
-    fresh(); swr_auto = 0; in.watt_on = 1; in.watt_w[0] = 21; in.watt_w[1] = 6; tick(); key();
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     watt(NAN, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "unknown power counts as over");
-    fresh(); swr_auto = 0; in.watt_on = 1; in.watt_w[0] = 50; in.watt_w[1] = 50; in.freq_hz = 430000000u; tick(); key();
+    fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 430000000u; tick(); key();
     watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
     CHECK(out.tripped == TXPR_WATT_HIGH && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32,
           "the widest message fits two 32-character lines: %s", t);
-    fresh(); swr_auto = 0; in.watt_on = 1; in.watt_w[0] = 21; in.watt_w[1] = 6; tick(); key(); in.swr_scan = 1;
+    /* watt-protect fix round: the HF message says raise the limit, not lower it, and fits too */
+    fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 7100000u; tick(); key();
+    watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
+    CHECK(out.tripped == TXPR_WATT_HIGH && strstr(t, "RAISE LIMIT") && !strstr(t, "OR LIMIT")
+          && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32, "the HF message: raise the limit, two 32-character lines: %s", t);
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.swr_scan = 1;
     watt(30.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "the watt limit holds during the scan and tune");
 
-    fresh(); in.watt_on = 1; in.watt_w[0] = 0; in.watt_w[1] = 6; tick(); CHECK(out.keyup == TXPR_BAD_SETTING, "on, a limit of 0: refused");
-    in.watt_w[0] = 51; tick(); CHECK(out.keyup == TXPR_BAD_SETTING, "on, a limit of 51: refused");
-    in.watt_w[0] = 21; tick(); CHECK(out.keyup == TXPR_OK, "on, 21 and 6: allowed");
-    CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: OVER THE WATT LIMIT"), "the short text");
+    fresh(); in.watt_w = 0; tick(); CHECK(out.keyup == TXPR_BAD_SETTING, "a limit of 0: refused");
+    in.watt_w = 51; tick(); CHECK(out.keyup == TXPR_BAD_SETTING, "a limit of 51: refused");
+    in.watt_w = 21; tick(); CHECK(out.keyup == TXPR_OK, "21: allowed");
+    /* watt-61 follow-ups: keyed with no frequency known, the V/UHF cap (the cautious side); 100 MHz is V/UHF */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.freq_hz = 0;
+    watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_limit == 6, "keyed, frequency 0: trips at the V/UHF cap");
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 100000000u; tick(); key();
+    watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && p.watt_limit == 6, "keyed at exactly 100 MHz: the V/UHF cap");
+    fresh(); swr_auto = 0; in.watt_w = 21; in.freq_hz = 99999999u; tick(); key();
+    watt(10.0f, 100); CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed 1 Hz under 100 MHz: the HF limit, no trip at 10 W");
+    /* each key-up starts the over-limit count afresh: 24 over, unkey, key again, 24 over: no trip; the 25th trips */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    watt(24.3f, 24); unkey_release(); key();
+    watt(24.3f, 24); CHECK(!out.unkey && out.tripped == TXPR_OK, "the count restarts at each key-up");
+    watt(24.3f, 1);  CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "25 over in one key-up trips");
+    CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
 }
 
 static void test_step_down(void)
@@ -321,6 +356,35 @@ static void test_watchdogs(void)
     CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "threshold 2, the lowest: the SWR watchdog holds");
     fresh(); tick(); key(); in.swr_threshold = 2; swr(2.5f, 25);
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "threshold 2: 2.5 trips");
+    /* 17 m, 16 Dec: NO_SWR 25 ms after a key-up; the first keyed tick's dt held time from before it */
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 240; in.pre_key_ms = 235; tick();
+    in.dt_ms = 10; in.pre_key_ms = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "240 ms before the key-up, 15 ms keyed: no NO_SWR");
+    ticks(22); CHECK(!out.unkey, "235 ms keyed with no SWR result");
+    tick(); CHECK(!out.unkey, "245 ms keyed: still keyed");
+    tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "255 ms keyed: NO_SWR");
+    /* txprotect-stall case 1, 17 m step 17 (16 Dec 17:34:55Z): the TXL2 image tripped NO_SWR with 25 ms keyed */
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 240; in.pre_key_ms = 225; tick();
+    in.dt_ms = 10; in.pre_key_ms = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "225 ms before drive-on, 25 ms keyed (17 m step 17): no NO_SWR");
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 300; in.pre_key_ms = 50; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "a stall after the key-up counts in full (250 of 300 ms)");
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 300; in.pre_key_ms = 0; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "key-up time not known: all of dt counts");
+    fresh(); swr_auto = 0; tick(); key(); tick(); in.dt_ms = 260; in.pre_key_ms = 260; tick();
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "pre_key_ms on a later keyed tick: ignored, the stall counts");
+    /* #86 review: the key-up inside the 10 ms block (VOX, FT8, APRS) stamps the drive-on after the tick's ms */
+    CHECK(txpr_pre_drive_ms(1000, 1245, 1100) == 100, "drive-on inside the span: the part before it");
+    CHECK(txpr_pre_drive_ms(1000, 1245, 1245) == 245, "drive-on at ms: all of dt before it");
+    CHECK(txpr_pre_drive_ms(1000, 1245, 1250) == 245, "drive-on after ms (same pass): all of dt before it");
+    CHECK(txpr_pre_drive_ms(1000, 1245, 990) == 0, "a stale stamp before the last tick: all of dt counts");
+    CHECK(txpr_pre_drive_ms(0xFFFFFF00u, 0x10u, 0x14u) == 0x110u, "after ms across the SysTick wrap");
+    CHECK(txpr_pre_drive_ms(0xFFFFFF00u, 0x10u, 0x4u) == 0x104u, "inside the span across the wrap");
+    fresh(); swr_auto = 0; tick(); key(); in.dt_ms = 245; in.pre_key_ms = txpr_pre_drive_ms(1000, 1245, 1250); tick();
+    in.dt_ms = 10; in.pre_key_ms = 0; tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "245 ms pass, key-up after its ms, 10 ms keyed: no NO_SWR");
+    ticks(23); CHECK(!out.unkey, "240 ms keyed with no SWR result");
+    tick(); CHECK(out.unkey && out.tripped == TXPR_NO_SWR, "250 ms keyed: NO_SWR");
     fresh(); swr_auto = 0; in.swr_scan = 1; tick(); key(); ticks(100);
     CHECK(!out.unkey, "VSWR scan: no SWR watchdog");
 

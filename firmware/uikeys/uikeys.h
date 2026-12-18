@@ -152,7 +152,7 @@ enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 /* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
  * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
 enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
-    UK_SET_WATT_ON, UK_SET_WATT_HF, UK_SET_WATT_VU, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
+    UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
  * 0x2A and 0x2C), in Hz, multiples of 20 within +-1200. RIT moves receive only (UHSDR's ts.rit_value),
@@ -231,6 +231,12 @@ unsigned uk_mode_of(unsigned base, uint8_t v523);
  * such a mode on the other sideband flips the sideband and keeps the mode, and returns the new one
  * (1 LSB, 0 USB); picked on the sideband it already has, it leaves for plain SSB: -1, as every other pick. */
 int uk_sb_mode(unsigned m);
+/* sideband-free part 3: where mode m keeps its sideband. UK_SB_DMOD: the demod, LSB or USB (the codecs
+ * and the decoders on SSB audio: NavTex, DSC on HF, Feld Hell, SSTV, WeFax, mirrored on LSB); UK_SB_DIGI:
+ * UHSDR's ts.digi_lsb (RTTY, PSK); UK_SB_NONE: no sideband (AM, FM, APRS, and CW, its own mode with no
+ * sideband choice: sideband-free round 5). */
+enum { UK_SB_NONE = 0, UK_SB_DMOD, UK_SB_DIGI };
+int uk_sb_kind(unsigned m);
 int uk_sb_pick(const uint8_t *mem, unsigned m);
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);

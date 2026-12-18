@@ -38,3 +38,17 @@ docs_only() {
   esac
   return 1
 }
+# docs_delta A B: 0 when trees (or commits) A and B differ, and only in docs-only paths (docs_only) that are plain
+# files, mode 100644 or absent, on both sides; prints the paths that differ. A mode change, a symlink, a submodule or
+# any other path makes it 1. Submodules are compared whatever .gitmodules says (an "ignore" there would hide a move). tools/pr-merge.sh uses it to let a merge-check record of an earlier tree stand.
+docs_delta() {
+  local n=0 meta p om nm
+  while IFS= read -r -d '' meta && IFS= read -r -d '' p; do
+    om=${meta%% *}; om=${om#:}; nm=${meta#* }; nm=${nm%% *}
+    docs_only "$p" || return 1
+    case $om in 000000 | 100644) ;; *) return 1 ;; esac
+    case $nm in 000000 | 100644) ;; *) return 1 ;; esac
+    printf '%s\n' "$p"; n=$((n + 1))
+  done < <(git -c core.quotePath=false diff-tree -r -z --no-renames --ignore-submodules=none "$1" "$2")
+  [ $n -gt 0 ]
+}

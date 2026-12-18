@@ -219,16 +219,15 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     struct cat_rsel now, w = *want;
     Pmr171Cat_ModeNow(ts.dmod_mode, &now);
     const int en = RadioManagement_IsApplicableDemodMode(Pmr171Cat_ModeDemod(w.mode)); // CW, DIGI: UHSDR's enable; DIGI under the LSB/USB auto-select sets ts.digi_lsb by the frequency
-    if (digi_named)
-        ts.digi_lsb = now.digi_lsb;   /* the link names DIGI's side: no auto side */
-    else
-        w.digi_lsb = ts.digi_lsb;     /* CAT names none: the auto side, as before cat-modes */
+    ts.digi_lsb = now.digi_lsb;       /* sideband-free: never the auto side; a side CAT or the link names is the user's pick */
+    if (!digi_named)
+        w.digi_lsb = now.digi_lsb;    /* none named: the side stays the user's */
     if (!cat_rsel_set(&now, &w, en, ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF)) // tx-vu-2: FM needs the I/Q shift
         return 0;
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
     if (d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
         ts.digital_mode = DigitalMode_None;
-    ts.cw_lsb = now.cw_lsb;
+    ts.cw_lsb = false;   /* sideband-free round 5: CW's one side, whatever the wire said */
     ts.digi_lsb = now.digi_lsb;
     RadioManagement_SetDemodMode(d);
     return 1;

@@ -81,8 +81,8 @@ static double stock_run(const sim_t *s, double limit, int *reads)
             if (v < best) best = v;
             if (v <= limit) return best;
         }
-        for (uint8_t i = 0; i < L->n_c; i++) {
-            uint8_t c2 = (uint8_t)(cm | (1u << i));
+        for (int j = L->n_c - 1; j >= 0; j--) {   /* the largest first: c_pf rises with the index */
+            uint8_t i = (uint8_t)j, c2 = (uint8_t)(cm | (1u << i));
             double v = swr_of(zin(s->hz, s->z, side, bank_val(L->l_nh, L->n_l, lm), bank_val(L->c_pf, L->n_c, c2))); (*reads)++;
             if (v < sb) { sb = v; cm = c2; }
             if (v < best) best = v;
@@ -90,6 +90,42 @@ static double stock_run(const sim_t *s, double limit, int *reads)
         }
     }
     return best;
+}
+
+/* The stock's search as tuner.h has it, on the sim, read as the core reads:
+ * 1 when it stops at or under lim_x100, with the set it stopped on; *reads
+ * the readings it took. */
+static uint8_t cap_order[TUN_BANK_MAX];   /* the largest value first, equal values the higher index first */
+static int stock_model(const sim_t *s, unsigned lim_x100, int *reads, uint8_t *sd_o, uint8_t *lm_o, uint8_t *cm_o)
+{
+    *reads = 0;
+    {   /* bypass first: kept when within the limit (returns 2) */
+        float f, rv;
+        sim_read(s, L->bypass ^ L->invert, &f, &rv); (*reads)++;
+        if (tun_swr_x100(f, rv) <= lim_x100) return 2;
+    }
+    for (uint8_t side = 0; side < L->n_sides; side++) {
+        float sb = 3.0f; uint8_t lm = 1, cm = 0;
+        for (unsigned i = 0; i < (unsigned)(L->n_l + L->n_c); i++) {
+            uint8_t tl = i < L->n_l ? (uint8_t)(1u << i) : lm;
+            uint8_t tc = i < L->n_l ? 0 : (uint8_t)(cm | (1u << cap_order[i - L->n_l]));
+            float f, rv;
+            sim_read(s, tun_pattern(L, side, tl, tc), &f, &rv); (*reads)++;
+            if (tun_swr_x100(f, rv) <= lim_x100) { *sd_o = side; *lm_o = tl; *cm_o = tc; return 1; }
+            if (rv / f < sb) { sb = rv / f; if (i < L->n_l) lm = tl; else cm = tc; }
+        }
+    }
+    return 0;
+}
+
+/* Scripted readings: the k-th reading's SWR x100 is seq[k] (the last for the rest); NULL: the sim. */
+static const uint16_t *seq;
+static unsigned seq_n;
+static void seq_read(const tun_t *t, float *fwd, float *rev)
+{
+    unsigned k = t->reads < seq_n ? t->reads : seq_n - 1;
+    double sw = seq[k] / 100.0, g = (sw - 1.0) / (sw + 1.0);
+    *fwd = 1.0f; *rev = (float)(g * g);
 }
 
 typedef struct { int keyed_max, key_seen, ticks; uint32_t relays_at_key; int moved_keyed; } run_t;
@@ -107,7 +143,7 @@ static run_t run(tun_t *t, const sim_t *s, int ev_tick, int ev, txpr_reason_t tr
         in.keyed = out.key;
         in.power_is_lowest = out.power_lowest;
         in.reading = in.keyed;
-        if (in.keyed) sim_read(s, out.relays, &in.fwd_w, &in.rev_w);
+        if (in.keyed) { if (seq) seq_read(t, &in.fwd_w, &in.rev_w); else sim_read(s, out.relays, &in.fwd_w, &in.rev_w); }
         in.tripped = TXPR_OK; in.ptt = 0; in.stop_key = 0;
         if (in.keyed && ++keyed_ticks == ev_tick) {
             if (ev == 1) in.tripped = trip;
@@ -137,6 +173,16 @@ static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
 
 static tun_t T;   /* big: keep it off the stack */
 
+/* One 10 ms tick, keyed when the engine asked the tick before; rd: a reading of swr. */
+static void tk(tun_in_t *in, tun_out_t *out, int rd, double swr)
+{
+    double g = (swr - 1.0) / (swr + 1.0);
+    in->dt_ms = 10; in->keyed = out->key; in->power_is_lowest = 1; in->tot_s = 61;
+    in->tripped = TXPR_OK; in->ptt = 0; in->stop_key = 0;
+    in->reading = rd && in->keyed; in->fwd_w = 1.0f; in->rev_w = (float)(g * g);
+    tun_tick(&T, in, out);
+}
+
 int main(void)
 {
     pctx_t pc;
@@ -162,6 +208,12 @@ int main(void)
     c2 = cfg; c2.auto_x100 = 140; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "auto 1.4");
     c2 = cfg; c2.step_limit = 5; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "steps");
     c2 = cfg; c2.time_limit_ms = 60000; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "time");
+    c2 = cfg; c2.search = 2; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "search 2");
+    CHECK(cfg.search == TUN_SEARCH_STOCK && tun_accept_x100(&cfg) == 315, "the stock's search and its 5 %% margin by default");
+    c2 = cfg; c2.accept_x100 = 150; CHECK(tun_accept_x100(&c2) == 157, "1.5: up to 1.57");
+    c2.search = TUN_SEARCH_LONG; CHECK(tun_accept_x100(&c2) == 150, "ours: no margin");
+    const tun_cfg_t cstock = cfg;
+    cfg.search = TUN_SEARCH_LONG;   /* ours: every check below up to the stock's own block */
 
     setup(&T, &pc, &cfg);
     int sorted = 1;
@@ -222,6 +274,234 @@ int main(void)
            n_match ? rsum / n_match : 0, rmax, k15, n_match ? ks15 / n_match : 0, kx15, k_acc, cfg.accept_x100 / 100.0,
            cfg.accept_x100 / 100.0, n_match ? ks_acc / n_match : 0, kx_acc);
     CHECK(o15 >= k15 && o_acc >= k_acc, "ours reaches at least what the stock's order does");
+
+    /* the stock's search (the default): the same loads, reading by reading against the model */
+    for (uint8_t k = 0, used = 0; k < L->n_c; k++) {
+        int b = -1;
+        for (uint8_t i = 0; i < L->n_c; i++) if (!(used & (1u << i)) && (b < 0 || L->c_pf[i] >= L->c_pf[b])) b = i;
+        cap_order[k] = (uint8_t)b; used |= (uint8_t)(1u << b);
+    }
+    const int s_total = L->n_sides * (L->n_l + L->n_c), s_per = L->n_l + L->n_c;
+    {
+        int early = 0, on = 0;
+        for (size_t f = 0; f < sizeof freqs / sizeof freqs[0]; f++)
+            for (size_t k = 0; k < sizeof loads / sizeof loads[0]; k++) {
+                sim_t s = { freqs[f], loads[k][0] + I * loads[k][1], 1.0f };
+                setup(&T, &pc, &cstock);
+                CHECK(tun_start(&T, (uint32_t)s.hz) == TUN_RES_NONE, "stock start %g", s.hz);
+                run(&T, &s, 0, 0, TXPR_OK, &pc);
+                int mr; uint8_t msd = 0, mlm = 0, mcm = 0, band = tun_band((uint32_t)s.hz);
+                int stop = stock_model(&s, tun_accept_x100(&cstock), &mr, &msd, &mlm, &mcm);
+                CHECK(T.reads == mr, "stock %.1f MHz %g%+gj: %u readings, the model %d", s.hz / 1e6, loads[k][0], loads[k][1], T.reads, mr);
+                if (stop == 2) {
+                    early++;
+                    CHECK(T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED && !T.failed
+                          && !tun_decode(L, T.relays, &sd, &lm, &cm) && !T.match[band].stored,
+                          "stock %.1f MHz %g%+gj: bypass within the limit, kept, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
+                } else if (stop) {
+                    early++;
+                    CHECK(T.result == TUN_RES_MATCHED && T.state == TUN_MATCHED && T.best_swr <= 315 && !T.failed
+                          && T.relays == tun_pattern(L, msd, mlm, mcm) && T.match[band].stored && T.match[band].side == msd
+                          && T.match[band].l_mask == mlm && T.match[band].c_mask == mcm,
+                          "stock %.1f MHz %g%+gj: stops on the model's set, result %d swr %u", s.hz / 1e6, loads[k][0], loads[k][1], T.result, T.best_swr);
+                } else {
+                    on++;
+                    CHECK(mr == s_total + 1 && T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.failed
+                          && !tun_decode(L, T.relays, &sd, &lm, &cm) && !T.match[band].stored,
+                          "stock %.1f MHz %g%+gj: searched on, bypassed, result %d", s.hz / 1e6, loads[k][0], loads[k][1], T.result);
+                }
+            }
+        printf("the stock's search: %d loads stopped early, %d searched on to the end (%d readings)\n", early, on, s_total);
+        CHECK(early > 0 && on > 0, "the loads cover both");
+    }
+    {   /* every set it may pick: readings falling (each kept) or rising (none kept), 1.20 at reading k */
+        static uint16_t sq[3 * 2 * TUN_BANK_MAX + 1];
+        sim_t s0 = { 14.2e6, 50.0, 1.0f };
+        int bad = 0;
+        for (int fall = 0; fall < 2; fall++)
+            for (int k = 0; k < s_total; k++) {
+                sq[0] = 900;   /* bypass, read first, above the limit */
+                for (int i = 0; i < s_total; i++) sq[i + 1] = (uint16_t)(fall ? 700 - 10 * i : 400 + 10 * i);
+                sq[k + 1] = 120;
+                seq = sq; seq_n = (unsigned)s_total + 1u;
+                setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
+                seq = NULL;
+                int j = k % s_per; uint8_t wl, wc = 0, wsd = (uint8_t)(k / s_per), b = tun_band(14200000u);
+                if (j < L->n_l) wl = (uint8_t)(1u << j);
+                else {
+                    int m = j - L->n_l;
+                    wl = (uint8_t)(fall ? 1u << (L->n_l - 1) : 1u);
+                    if (fall) for (int q = 0; q <= m; q++) wc |= (uint8_t)(1u << cap_order[q]);
+                    else wc = (uint8_t)(1u << cap_order[m]);
+                }
+                int ok = T.result == TUN_RES_MATCHED && T.reads == k + 2 && T.best_swr == 120
+                         && T.relays == tun_pattern(L, wsd, wl, wc) && T.match[b].stored && T.match[b].side == wsd
+                         && T.match[b].l_mask == wl && T.match[b].c_mask == wc;
+                bad += !ok;
+                CHECK(ok, "stock, readings %s, 1.20 at %d: result %d, %u readings, relays %05x, want %05x",
+                      fall ? "falling" : "rising", k, T.result, T.reads, (unsigned)T.relays, (unsigned)tun_pattern(L, wsd, wl, wc));
+            }
+        printf("the stock's search: %d stop points x 2 orders, %d wrong set\n", s_total, bad);
+    }
+    {   /* the margin's edge, and ours without one */
+        static const struct { uint8_t search; uint16_t acc, at; int kept, reads; } e[] = {
+            { TUN_SEARCH_STOCK, 300, 315, 1, 2 }, { TUN_SEARCH_STOCK, 300, 316, 0, -1 },
+            { TUN_SEARCH_STOCK, 150, 157, 1, 2 }, { TUN_SEARCH_STOCK, 150, 158, 0, -1 },
+            { TUN_SEARCH_STOCK, 800, 840, 1, 2 }, { TUN_SEARCH_STOCK, 800, 841, 0, -1 },
+            { TUN_SEARCH_LONG, 300, 300, 1, 0 }, { TUN_SEARCH_LONG, 300, 301, 0, 0 }, { TUN_SEARCH_LONG, 300, 315, 0, 0 },
+        };
+        sim_t s0 = { 7.1e6, 50.0, 1.0f };
+        for (size_t i = 0; i < sizeof e / sizeof e[0]; i++) {
+            tun_cfg_t ce = cstock; ce.search = e[i].search; ce.accept_x100 = e[i].acc;
+            uint16_t two[2] = { 999, e[i].at };   /* bypass above every limit, then every set at .at */
+            seq = two; seq_n = 2;
+            setup(&T, &pc, &ce); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
+            seq = NULL;
+            int want_reads = e[i].reads < 0 ? s_total + 1 : e[i].reads;
+            CHECK((T.result == TUN_RES_MATCHED) == e[i].kept && (T.state == TUN_MATCHED) == e[i].kept
+                  && (e[i].kept || !tun_decode(L, T.relays, &sd, &lm, &cm)) && (want_reads == 0 || T.reads == want_reads),
+                  "%s, limit %u, every reading %u: result %d, %u readings", e[i].search ? "ours" : "stock", e[i].acc, e[i].at, T.result, T.reads);
+        }
+    }
+    {   /* review of PR #38, point 3: no match is kept over the SWR trip */
+        tun_cfg_t ct = cstock; ct.trip_x100 = 300;
+        CHECK(tun_cfg_check(&ct) == TUN_RES_NONE && tun_accept_x100(&ct) == 285, "stock, limit 3, trip 3: up to 2.85, 95 %% of it (%u)", tun_accept_x100(&ct));
+        tun_cfg_t cl = ct; cl.search = TUN_SEARCH_LONG; cl.accept_x100 = 500;
+        CHECK(tun_accept_x100(&cl) == 285, "ours, limit 5, trip 3: up to 2.85 (%u)", tun_accept_x100(&cl));
+        tun_cfg_t c2t = cl; c2t.accept_x100 = 200; c2t.trip_x100 = 200;
+        CHECK(tun_accept_x100(&c2t) == 190, "ours, limit 2, trip 2: up to 1.90 (%u)", tun_accept_x100(&c2t));
+        cl.trip_x100 = 199; CHECK(tun_cfg_check(&cl) == TUN_RES_BAD_CFG, "trip 1.99 refused");
+        sim_t s0 = { 7.1e6, 50.0, 1.0f };
+        static uint16_t two[2][2] = { { 999, 286 }, { 999, 285 } };   /* review of PR #68: 95 % of the trip */
+        for (int i = 0; i < 2; i++) {
+            seq = two[i]; seq_n = 2;
+            setup(&T, &pc, &ct); tun_start(&T, 7100000u); run(&T, &s0, 0, 0, TXPR_OK, &pc);
+            seq = NULL;
+            CHECK((T.result == TUN_RES_MATCHED) == (i == 1) && (T.state == TUN_MATCHED) == (i == 1),
+                  "stock, limit 3, trip 3, every set at %u: result %d", two[i][1], T.result);
+        }
+    }
+    {   /* point 5: the key-up is asked only after the tick that sends the first relay set */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        int bad = 0, moved = 0;
+        for (int sr = 0; sr < 2; sr++) {
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, sr ? &cl : &cstock); T.relays = ~0u; tun_start(&T, 7100000u);
+            int m = 0;
+            for (int i = 0; i < 5; i++) {
+                tk(&in, &out, 0, 1.0);
+                if (out.relays_changed) m++;
+                if (out.key && (out.relays_changed || !m)) bad++;
+            }
+            moved += m == 1;
+        }
+        CHECK(bad == 0 && moved == 2, "key-up after the relays: %d asked with or before them, %d searches moved once", bad, moved);
+    }
+    {   /* point 4: a meter slower than the dwell (one reading per 50 ms) */
+        tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u);
+        int k = 0;
+        for (int i = 0; i < 50 && k < 8; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) k++; }
+        unsigned r0 = T.reads;          /* key, settle 30 ms, dwell 40 ms with no reading */
+        tk(&in, &out, 1, 1.20);         /* the first reading may hold samples from before the settle's end */
+        unsigned r1 = T.reads;
+        tk(&in, &out, 1, 5.00);
+        CHECK(k == 8 && r0 == 0 && r1 == 0 && T.reads == 1 && T.byp_read && T.byp_swr >= 495 && T.byp_swr <= 505 && T.state == TUN_TUNING,
+              "slow meter: %u readings after the dwell, %u after the first, %u after the second (bypass %u)", r0, r1, T.reads, T.byp_swr);
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); memset(&out, 0, sizeof out);
+        for (int i = 0; i < 40; i++) tk(&in, &out, 0, 1.0);
+        CHECK(T.reads == 1 && T.byp_swr == TUN_SWR_INF && T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED,
+              "no reading at all: judged unread after the wait, and the tune ends (%u, result %d)", T.reads, T.result);
+    }
+    {   /* review of PR #68, point 1: the defaults set the trip, whatever the struct held */
+        tun_cfg_t cd; memset(&cd, 0xA5, sizeof cd); tun_cfg_default(&cd);
+        CHECK(cd.trip_x100 == 0 && tun_cfg_check(&cd) == TUN_RES_NONE, "defaults from a filled struct: trip %u, check %d", cd.trip_x100, tun_cfg_check(&cd));
+    }
+    {   /* review of PR #68, point 2: no meter readings at all: the first dwell ends the tune */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        for (int sr = 0; sr < 2; sr++) {
+            const tun_cfg_t *cc = sr ? &cl : &cstock;
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, cc); tun_start(&T, 7100000u);
+            int keyed = 0;
+            for (int i = 0; i < 3000 && T.state == TUN_TUNING; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) keyed++; }
+            unsigned most = cc->settle_ms + cc->dwell_ms + TUN_READ_WAIT_MS + 20u;
+            CHECK(T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED && T.reads == 1 && (unsigned)keyed * 10u <= most && !out.key,
+                  "%s, no meter: result %d after %u readings, keyed %d ms (at most %u)", sr ? "ours" : "stock", T.result, T.reads, keyed * 10, most);
+        }
+    }
+    {   /* review of PR #68, round 2: readings that stop mid-tune end it at that dwell */
+        tun_cfg_t cl = cstock; cl.search = TUN_SEARCH_LONG;
+        for (int sr = 0; sr < 2; sr++) {
+            const tun_cfg_t *cc = sr ? &cl : &cstock;
+            tun_in_t in; tun_out_t out; memset(&in, 0, sizeof in); memset(&out, 0, sizeof out);
+            setup(&T, &pc, cc); tun_start(&T, 7100000u);
+            for (int i = 0; i < 50 && T.state == TUN_TUNING; i++) tk(&in, &out, 1, 5.0);   /* 500 ms of a hard load */
+            int tuning = T.state == TUN_TUNING, keyed = 0;
+            for (int i = 0; i < 3000 && T.state == TUN_TUNING; i++) { tk(&in, &out, 0, 1.0); if (in.keyed) keyed++; }
+            unsigned most = cc->settle_ms + cc->dwell_ms + TUN_READ_WAIT_MS + 20u;
+            CHECK(tuning && T.result == TUN_RES_NO_READING && T.state == TUN_BYPASSED && (unsigned)keyed * 10u <= most && !out.key,
+                  "%s, readings stop at 500 ms: result %d, keyed %d ms more (at most %u)", sr ? "ours" : "stock", T.result, keyed * 10, most);
+        }
+    }
+    {   /* review of PR #68: a recalled match is held to the trip's cap too */
+        tun_cfg_t cn = cstock; cn.trip_x100 = 0;
+        static uint16_t two[2] = { 999, 290 };
+        seq = two; seq_n = 2;
+        setup(&T, &pc, &cn); tun_start(&T, 7100000u); run(&T, NULL, 0, 0, TXPR_OK, &pc);
+        seq = NULL;
+        int stored = T.result == TUN_RES_MATCHED && T.match[tun_band(7100000u)].swr_x100 >= 285;
+        T.cfg.trip_x100 = 300;   /* cap 2.85: the stored match is over it */
+        tun_result_t r1 = tun_recall(&T, 7100000u, &out);
+        int out1 = out.state == TUN_BYPASSED && !tun_decode(L, out.relays, &sd, &lm, &cm);
+        tun_key_in_t k = { .allowed = 1, .on = 1 };
+        tun_key_t k1 = tun_key(&T, &k, 1, 7100000u);   /* round 2: long TUNE tunes, never the match over the cap */
+        T.cfg.trip_x100 = 400;   /* cap 3.80 */
+        tun_key_t k2 = tun_key(&T, &k, 1, 7100000u);
+        tun_result_t r2 = tun_recall(&T, 7100000u, &out);
+        CHECK(stored && r1 == TUN_RES_NO_MATCH && out1 && r2 == TUN_RES_RECALLED && out.state == TUN_MATCHED,
+              "recall under the cap: stored %d, trip 3 gives %d, trip 4 gives %d", stored, r1, r2);
+        CHECK(k1 == TUN_KEY_START && k2 == TUN_KEY_RECALL,
+              "long TUNE under the cap: trip 3 gives %d (a tune), trip 4 gives %d (the match)", k1, k2);
+    }
+    {   /* bypass first (review of PR #38): a good antenna stays bypassed, never a worse set */
+        sim_t s50 = { 14.2e6, 50.0, 1.0f };
+        static const double fb[] = { 3.6e6, 14.2e6, 28.5e6, 50.2e6 };
+        for (size_t f = 0; f < sizeof fb / sizeof fb[0]; f++) {
+            sim_t sb = { fb[f], 50.0 + I * 0, 1.0f };
+            setup(&T, &pc, &cstock);
+            if (fb[f] > L->hi_hz) continue;
+            CHECK(tun_start(&T, (uint32_t)fb[f]) == TUN_RES_NONE, "bypass first: start %g", fb[f]);
+            run(&T, &sb, 0, 0, TXPR_OK, &pc);
+            CHECK(T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED && T.reads == 1 && !T.failed
+                  && T.relays == (L->bypass ^ L->invert) && !T.match[tun_band((uint32_t)fb[f])].stored,
+                  "50 ohm on %.1f MHz: bypass kept after 1 reading, result %d, %u readings, best %u", fb[f] / 1e6, T.result, T.reads, T.best_swr);
+        }
+        static const uint16_t sb2[] = { 200, 250 };   /* bypass 2.00, every set 2.50: both within 3.15 */
+        seq = sb2; seq_n = 2;
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s50, 0, 0, TXPR_OK, &pc);
+        seq = NULL;
+        CHECK(T.result == TUN_RES_BYPASS_OK && T.state == TUN_BYPASSED && T.reads == 1, "bypass 2.00 kept over sets at 2.50: result %d", T.result);
+        static const uint16_t sb3[] = { 400, 500 };   /* bypass 4.00, every set 5.00: no match, bypassed */
+        seq = sb3; seq_n = 2;
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &s50, 0, 0, TXPR_OK, &pc);
+        seq = NULL;
+        CHECK(T.result == TUN_RES_NO_MATCH && T.state == TUN_BYPASSED && T.failed && T.reads == s_total + 1,
+              "bypass 4.00, sets 5.00: bypassed, result %d, %u readings", T.result, T.reads);
+    }
+    static const double ch[][2] = { { 75, 75 } };   /* bypass 3.37; 150+75j: the stock's search ends at 3.85, no match */
+    for (size_t c = 0; c < sizeof ch / sizeof ch[0]; c++) {   /* the choice: the stock's search short, ours on towards 1.20, and back */
+        sim_t sc = { 14.2e6, ch[c][0] + I * ch[c][1], 1.0f };
+        setup(&T, &pc, &cstock); tun_start(&T, 14200000u); run(&T, &sc, 0, 0, TXPR_OK, &pc);
+        uint16_t rs = T.reads, ss = T.best_swr; tun_result_t es = T.result; uint32_t ks = T.relays;
+        T.cfg.search = TUN_SEARCH_LONG; tun_start(&T, 14200000u); run(&T, &sc, 0, 0, TXPR_OK, &pc);
+        uint16_t rl = T.reads, sl = T.best_swr; tun_result_t el = T.result;
+        T.cfg.search = TUN_SEARCH_STOCK; tun_start(&T, 14200000u); run(&T, &sc, 0, 0, TXPR_OK, &pc);
+        printf("the choice on %g%+gj: stock %u readings to %.2f (%d), ours %u to %.2f (%d)\n", ch[c][0], ch[c][1], rs, ss / 100.0, es, rl, sl / 100.0, el);
+        CHECK(es == TUN_RES_MATCHED && el == TUN_RES_MATCHED && rs < rl && sl < ss && ss <= 315,
+              "the choice: stock %u readings swr %u, ours %u swr %u", rs, ss, rl, sl);
+        CHECK(T.reads == rs && T.best_swr == ss && T.relays == ks, "back to the stock's: the same tune");
+    }
 
     /* recall without a search, the trim gate */
     sim_t s20 = { 14.2e6, 100.0 + I * 0, 1.0f };
@@ -420,6 +700,37 @@ int main(void)
             tun_rly_done(&R, &a, 1);
         }
         CHECK(pulses == 3 && seen == ((1u << 2) | (1u << 4) | (1u << 13)), "the first band match: only what differs (%d)", pulses);
+    }
+    {   /* bypass is the stock's wanted positions, not its latched copy (row 45: start-up and bypass
+         * want relays 0-3 at 1 1 0 1 and 4-19 at 0, the latched copy 0 0 1 0 and 1): so the first
+         * tick after start-up, the tuner off (bypass) or on with no match (recall: bypass), moves no relay */
+        static const uint32_t stock_latched[2] = { 0x7u, 0x3u };   /* the stock's 1 1 1 0 and 1 1 0 0, latched copy */
+        tun_t B; tun_out_t o; tun_rly_t R; tun_rly_act_t a;
+        uint8_t cur[3] = { 4, 0xB, 0xA };
+        uint8_t sd, lm, cm;
+        tun_init(&B, L, NULL, NULL);
+        CHECK(B.relays == TUN_RLY_START, "init: bypass at the start-up positions (%05x)", (unsigned)B.relays);
+        CHECK(!tun_decode(L, TUN_RLY_START, &sd, &lm, &cm), "the start-up positions decode as bypass");
+        for (uint8_t s = 0; s < L->n_sides && s < 2; s++)
+            CHECK((tun_pattern(L, s, 0, 0) & L->config_mask) == (stock_latched[s] ^ L->config_mask),
+                  "side %u: the inverse of the stock's latched pattern (%x)", s, (unsigned)tun_pattern(L, s, 0, 0));
+        for (int on = 0; on < 2; on++) {
+            tun_init(&B, L, NULL, NULL);
+            if (on) (void)tun_recall(&B, 14200000u, &o); else tun_bypass(&B, &o);
+            CHECK(o.relays == TUN_RLY_START, "tuner %s: the stock's wanted bypass (%05x)", on ? "on, no match" : "off",
+                  (unsigned)o.relays);
+            memset(&R, 0xA5, sizeof R); R.pulses = R.fails = 0;
+            tun_rly_startup(&R);
+            R.want = o.relays;   /* the glue's apply() on its first tick */
+            int pulses = 0;
+            for (int tick = 0; tick < 50; tick++) {
+                tun_rly_step(&R, 1, cur, &a);
+                if (a.kind == TUN_RLY_PULSE) pulses++;
+                tun_rly_done(&R, &a, 1);
+            }
+            CHECK(pulses == 0 && !tun_rly_busy(&R), "tuner %s: the first tick after start-up moves no relay (%d)",
+                  on ? "on" : "off", pulses);
+        }
     }
 
     printf("test_tuner: %d checks, %d failed\n", checks, fails);

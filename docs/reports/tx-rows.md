@@ -54,4 +54,6 @@ Merge: `origin/master` merged at ae5e480e (116 commits new to the branch, the me
 - With #30, 23 of the 30 tx-row tests failed: #30 makes `pmr171_txlast` 15 words with magic TXL2, and the tx-row fixture still wrote a 14-word TXL1 record, which `txrows.py`'s `txl_state` (through `run.TXL_MAGIC`, now TXL2) refused. `run.py diag` at c3afc6b3 already reads TXL2 and still accepts TXL1.
 - Fix af504509: the fixture writes TXL2 with a 15th word (raw counts 0), and the SWD-read-fails test uses TXL2. No change to `txrows.py`.
 - Tests on af504509: the 30 `test_tx_row_*` tests and `test_diag_txlast` in `tools/swd/test_run.py`, 31 passed. Full host suite not run (the merge-check queue does).
-- Next: the coordinator merges #30, then #34.
+- #30 merged to master as 95c774a2; merged `origin/master` into #34 (update-34, 17 Dec 2026), merge c3719f7c. One conflict, `tools/swd/test_run.py`: both sides only added tests at the same place (master the `--probe-type` J-Link tests); the resolution keeps both, no line of either side dropped. `pmr171_txlast` did not change between c3afc6b3 and master, so no further fix for #30.
+- Tests on c3719f7c: the 30 `test_tx_row_*`, `test_diag_txlast` and the 8 `test_probe_type_*` tests in `tools/swd/test_run.py`, 39 passed. Full host suite not run (the merge-check queue does).
+- Next: the coordinator's merge check on #34, then the merge.

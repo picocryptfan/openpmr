@@ -16,6 +16,7 @@
 #include <stdint.h>
 #include "eepromcal.h"
 #include "txswitch.h"
+#include "pwrtab.h"
 
 /* pmr171_eepromcal_result, for an SWD read */
 #define PMR171_EEPROMCAL_NOT_RUN      0x00
@@ -52,6 +53,11 @@ void Pmr171EepromCal_LoadTx(void);
  * board at hz and our level's mW (0: full); -1 on the PMR-171's HF path with the rule's inputs not
  * known (HF key-ups refused as not known); 0 not that path (another model, an unknown board,
  * VHF/UHF, no TX path): UHSDR's own factor. */
+/* pwr-table: the power table's points in RAM, saved with the settings (EEPROM_PMR171_PWRTAB + row x 6 + point) */
+extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
+/* The point (0-5) of drive slot slot (the band index 0-16) for this board's model, or NULL: a slot with
+ * no row, a model not in pwrtab's table. */
+uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);

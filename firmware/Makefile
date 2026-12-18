@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ipwrtab -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iswrsweep -Iuitime -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -26,6 +26,7 @@ BRD      = rfpath/rfp_board.c
 USBID    = usbid/usb_ident.c
 MTR      = meters/meters.c
 TXPR     = txprotect/txprotect.c
+PWRT     = pwrtab/pwrtab.c
 PTTP     = pttpin/pttpin.c
 TXSW     = txswitch/txswitch.c
 OPR      = oproto/oproto.c
@@ -128,12 +129,17 @@ KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
 KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
+# sideband-free part 3: the MODE key glue's side functions (sb_now, sb_start, sb_set), cut out of the fork's file
+MKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_modekey_glue.c
+CATG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c
+DECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_dec_glue.c
+MKG_T = $(if $(wildcard $(MKG_SRC)),build/test_modekey_glue build/test_modeset_glue)
 CATG_SRC ?= $(dir $(FT8G_SRC))pmr171_cat_glue.c
 CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
 SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(MKG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -156,6 +162,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	./build/test_codec
 	./build/test_spkvol
 	./build/test_txprotect
+	./build/test_pwrtab
 	./build/test_txrefuse
 	./build/test_pttpin
 	./build/test_txswitch
@@ -244,6 +251,8 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
 	$(if $(KBDG_T),timeout 60 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
+	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
+	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
 	$(if $(LKG_T),timeout 60 ./build/test_linkkeys_glue,@echo "link keys glue: skipped, no $(OPG_SRC)")
 	$(if $(CATFG_T),timeout 60 ./build/test_catfreq_glue,@echo "catfreq glue: skipped, no $(CATG_SRC)")
 
@@ -293,8 +302,8 @@ build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) test/test_txcarrier.c | build
-	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@
+build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(MTR) test/test_txcarrier.c | build
+	$(CC) $(CFLAGS) -Itxcarrier -Imeters $^ -o $@ -lm
 
 build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -329,6 +338,9 @@ build/test_txswitch_fill: $(TXSW) test/test_txswitch_fill.c | build
 
 build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 	$(CC) $(CFLAGS) $^ -o $@
+
+build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_txprotect: $(TXPR) $(MTR) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
@@ -509,7 +521,7 @@ test: run-busy
 check: check-busy
 .PHONY: run-busy check-busy
 run-busy: build/test_busy
-	timeout 120 ./build/test_busy
+	timeout 600 ./build/test_busy
 check-busy:
 	$(CC) $(CFLAGS) -Idatac -fsyntax-only datac/busy.c
 build/test_busy: datac/busy.c datac/busy.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_busy.c $(C2_LIB) | build
@@ -1138,3 +1150,21 @@ ft2-size: | build
 	$(M7) -std=c11 -Wall -Wextra -Werror -Iarena -Ift8 -Ift2 -I$(FTL_DIR) -c $(FT2) -o build/m7/ft2.o
 	arm-none-eabi-size build/m7/ft2.o | tail -1
 	@sort -k2 -n -r build/m7/ft2.su | head -3
+
+# sideband-free round 6: the real Pmr171ModeKey_Set with the real dial table, and the channel list's set_mode
+CHUIG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_chanui_glue.c
+# round 7: and UHSDR's own ways into DIGI, real: the DIGI enable and the MODE key's next mode (radio_management.c),
+# the A/B swap, a band change and the digital mode box (ui_driver.c)
+UID_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c
+build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UIM) $(UIK) | build
+	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_Set|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
+	awk '/^static void set_mode\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
+	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
+	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
+	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
+build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
+	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
+	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
+	awk '/^static bool (ssb_dig|dec_mirror)\(/; /^static bool dec_flip\(/{p=1} p{print} p&&/^}/{p=0}' $(DECG_SRC) > build/decg_fn.c
+	awk '/^static uint8_t mode_out\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/opg_fn.c
+	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' -DCATG_FN='"$(abspath build/catg_fn.c)"' -DDECG_FN='"$(abspath build/decg_fn.c)"' -DOPG_FN='"$(abspath build/opg_fn.c)"' test/test_modekey_glue.c sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@ -lm

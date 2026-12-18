@@ -8,6 +8,8 @@
 #include <stdint.h>
 #include "txcarrier.h"
 #include "bk4819.h"
+#include "meters.h"
+#include <math.h>
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -133,6 +135,53 @@ static void round_trip(const char *what, const txc_in_t *in)
     CHECK(!bk4819_write_is_tx(0x30, reg[0x30]) && reg[0x30] == 0xBFF1 && reg[0x37] == 0x1F0F,
           "%s: after unkey 0x30 %04x 0x37 %04x", what, reg[0x30], reg[0x37]);
     CHECK(si3 == SI5351_RX_REG3 || txc_fm_hi(in), "%s: Si5351 reg 3 %02x", what, si3);
+}
+
+/* fm-10m (issue #15): the FM loop from 28 MHz against the meter's real formula (meters_power_scaled, PMR-171,
+ * scale x1). The meter reads a carrier of real W as real / f (f: how far it reads low; 40 m measured about 23,
+ * 10 m not measured; 480 / 34 is the loop's own x 16 x 30 / 34, so the loop's measure is then the real W).
+ * Made-up plants: real W = 1.25 x (0x36's level bits + 1) for a band level 0-7, or 0.25 x P (fine-grained). */
+static float mtr_tab[4096];
+static void mtr_init(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p;
+    for (unsigned c = 0; c < 4096u; c++)
+    {
+        meters_power_scaled(b, (float)c, 0.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        mtr_tab[c] = p.fwd_w;
+    }
+}
+static float mtr_read_t(const float *tab, float real, float f)
+{
+    const float r = real / f;
+    for (unsigned c = 0; c < 4096u; c++)
+    {
+        if (tab[c] >= r && tab[c] >= 0.05f)
+        {
+            return r < 0.05f ? tab[0] : tab[c];   /* under the floor the meter shows its no-carrier value */
+        }
+    }
+    return tab[4095];
+}
+static float mtr_read(float real, float f) { return mtr_read_t(mtr_tab, real, f); }
+static float fmpl_real(uint16_t p, int level)
+{
+    return level < 0 ? 0.25f * p : 1.25f * (float)((txc_fm_pa36(level, p, 6, 0) & 7) + 1);
+}
+/* 200 readings from the key-up; the last P, the largest P and the last real W */
+static uint16_t fmpl_run(int guarded, uint8_t step, int level, float f, uint16_t *pmax, float *real)
+{
+    uint16_t p = TXC_FMPL_START, hi = p;
+    for (unsigned i = 0; i < 200u; i++)
+    {
+        const float fwd = mtr_read(fmpl_real(p, level), f);
+        p = guarded ? txc_fmpl_next(p, step, fwd, 1) : txc_fmpl_step(p, step, fwd, 1);
+        hi = p > hi ? p : hi;
+    }
+    *pmax = hi;
+    *real = fmpl_real(p, level);
+    return p;
 }
 
 int main(void)
@@ -373,6 +422,73 @@ int main(void)
         CHECK(txc_fmpl_step(40, 10, 0.3f, 1) == 41 && txc_fmpl_step(40, 25, 0.4f, 1) == 42 && txc_fmpl_step(40, 10, 0.6f, 1) == 40
               && txc_fmpl_step(100, 25, 0.4f, 1) == 100
               && txc_fmpl_step(40, 10, 0.5f, 1) == 40, "loop: raises under target by 1 or 2, holds inside 20 %%");
+        /* fm-10m: the cause, on the stock's copy. A carrier the meter can't see shows 0.01 W, measured 0.14 W:
+         * over the 0.1 hold, so under target, and P climbs to the band's full level at step 1. */
+        mtr_init();
+        uint16_t pm, pe;
+        float w;
+        CHECK(mtr_tab[0] == 0.01f && txc_fmpl_meas_w(mtr_tab[0]) > 0.1f, "fm-10m: no carrier %.3f W measures over 0.1", mtr_tab[0]);
+        pe = fmpl_run(0, 1, 7, 1e6f, &pm, &w);
+        CHECK(pe == 100u && w == 10.0f, "fm-10m: stock loop, meter blind, step 1: P %u, %.2f W (full level)", pe, w);
+        pe = fmpl_run(0, 1, 7, 100.0f, &pm, &w);
+        CHECK(w > 4.0f * txc_fmpl_target_w(1), "fm-10m: stock loop, meter 100x low, step 1: P %u, %.2f W past 0.8 W", pe, w);
+        pe = fmpl_run(0, 5, -1, 23.0f, &pm, &w);
+        CHECK(w > 1.2f * txc_fmpl_target_w(5), "fm-10m: stock loop, meter 23x low, step 5: %.2f W past 4 W", w);
+        /* the fix: txc_fmpl_next never passes the step's cap, whatever the meter reads, on every band level */
+        static const float fs[6] = { 1.0f, 480.0f / 34.0f, 23.0f, 100.0f, 1e3f, 1e6f };
+        unsigned bad = 0, badlow = 0, badblind = 0;   /* blind: climbs to the step's cap and no further */
+        for (int lv = -1; lv <= 7; lv++)
+        {
+            for (unsigned st = 0; st <= TXC_FMPL_STEPS + 1u; st++)
+            {
+                for (unsigned k = 0; k < 6u; k++)
+                {
+                    pe = fmpl_run(1, (uint8_t)st, lv, fs[k], &pm, &w);
+                    bad += pm > txc_fmpl_cap((uint8_t)st);
+                    badlow += lv >= 0 && st <= 2u && (txc_fm_pa36(lv, pm, 6, 0) & 7) != 0;
+                    badblind += k == 5u && pe != txc_fmpl_cap((uint8_t)st);
+                }
+            }
+        }
+        CHECK(bad == 0 && badlow == 0 && badblind == 0, "fm-10m: guarded loop: %u over the cap, %u steps 1-2 off level 0, %u blind not at the cap",
+              bad, badlow, badblind);
+        CHECK(txc_fmpl_cap(0) == TXC_FMPL_FLOOR && txc_fmpl_cap(1) == TXC_FMPL_FLOOR && txc_fmpl_cap(2) == TXC_FMPL_FLOOR
+              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(26) == TXC_FMPL_FLOOR,
+              "fm-10m: the cap, 100 x step / 25, at least the floor");
+        /* must move: where the loop's measure is the real W, every step under its cap settles within 20 %%,
+         * and on the very same readings as the stock's loop */
+        unsigned far = 0, differ = 0;
+        for (uint8_t st = 3; st <= TXC_FMPL_STEPS; st++)
+        {
+            uint16_t ps = TXC_FMPL_START, pg = TXC_FMPL_START;
+            for (unsigned i = 0; i < 200u; i++)
+            {
+                const float fs1 = mtr_read(fmpl_real(ps, -1), 480.0f / 34.0f), fg = mtr_read(fmpl_real(pg, -1), 480.0f / 34.0f);
+                ps = txc_fmpl_step(ps, st, fs1, 1);
+                pg = txc_fmpl_next(pg, st, fg, 1);
+                differ += ps != pg;
+            }
+            far += fabsf(fmpl_real(pg, -1) - txc_fmpl_target_w(st)) > 0.2f * txc_fmpl_target_w(st);
+        }
+        CHECK(far == 0 && differ == 0, "fm-10m: meter right: %u steps not within 20 %%, %u readings unlike the stock", far, differ);
+        /* 16 Dec (docs/reports/power-run-16dec.md): FM step 25 on 10 m gave 19 W on the owner's meter, scale x1.
+         * The model agrees when 10 m's meter reads as the loop's x 14.1 assumes: step 25 settles near 20 W */
+        pe = fmpl_run(1, 25, -1, 480.0f / 34.0f, &pm, &w);
+        CHECK(w >= 16.0f && w <= 24.0f, "fm-10m: step 25, 10 m, meter as today: %.2f W, within the loop's 20 %%", w);
+        pe = fmpl_run(1, 25, 7, 23.0f, &pm, &w);
+        CHECK(pe > 50u, "fm-10m: meter 23x low, step 25 still climbs: P %u", pe);
+        CHECK(txc_fmpl_next(100, 1, 1.0f, 1) == TXC_FMPL_FLOOR && txc_fmpl_next(100, 1, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_next(60, 25, 0.01f, 1) == 61u && txc_fmpl_next(10, 1, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_next(40, 10, 0.3f, 1) == 40u && txc_fmpl_next(39, 10, 0.3f, 1) == 40u
+              && txc_fmpl_next(30, 10, 0.3f, 1) == 31u && txc_fmpl_next(30, 10, 0.0f / 0.0f, 1) == 30u
+              && txc_fmpl_next(30, 10, 0.3f, 0) == 30u && txc_fmpl_next(30, 0, 0.3f, 1) == TXC_FMPL_FLOOR,
+              "fm-10m: step lowered while keyed drops to the cap; no carrier rises to the cap only; NaN or stale holds");
+        /* fm-10m fix round (PR #36 review, point 1): the cap is the step in effect's, the lower of the two */
+        CHECK(txc_fmpl_held(60, 25, 1, 0.01f, 1) == TXC_FMPL_FLOOR && txc_fmpl_held(60, 1, 25, 0.01f, 1) == TXC_FMPL_FLOOR
+              && txc_fmpl_held(30, 25, 10, 0.01f, 1) == 31u && txc_fmpl_held(40, 25, 10, 0.01f, 1) == 40u
+              && txc_fmpl_held(60, 25, 25, 0.01f, 1) == txc_fmpl_next(60, 25, 0.01f, 1)
+              && txc_fmpl_held(60, 25, 0, 0.01f, 1) == TXC_FMPL_FLOOR,
+              "fm-10m: held under the step in effect's cap");
     }
     printf("txcarrier: %s\n", fails ? "FAILED" : "ok");
     /* tx-carrier-3, tx-review-5 finding 1: the exciter modelled, plain (IF = LO + bb) and mirrored
@@ -455,6 +571,8 @@ int main(void)
             in.cw_offset_mode = m;
             in.cw_lsb = m & 1u;
             CHECK(txc_cw_offset(&in) == 0, "CW mode %u: no offset", m);
+            in.cw_lsb ^= 1u;   /* sideband-free round 5: either side, the carrier stays at the dial */
+            CHECK(txc_cw_offset(&in) == 0, "CW mode %u, other side: no offset", m);
         }
         in.cw_offset_mode = 6; in.cw_lsb = 0;
         CHECK(txc_cw_offset(&in) == 600, "CW-U shift: + sidetone (%d)", (int)txc_cw_offset(&in));

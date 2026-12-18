@@ -9,15 +9,26 @@
  * the capacitors on which side, and each relay's polarity, are guesses until
  * confirmed by SWD.
  *
- * Search: coarse then fine (the stock tries each inductor alone, then adds
- * capacitors one by one).  Coarse: a grid of TUN_COARSE_N inductance levels by
+ * Two searches, chosen by tun_cfg_t.search.  The stock's (TUN_SEARCH_STOCK,
+ * the default; docs/stock-firmware.md, tuner): on each side, each inductor
+ * alone, keeping the lowest; then each capacitor from the largest value down
+ * added in turn, kept when it lowers the SWR.  Bypass is read first, as the
+ * stock measures before it searches, and kept unless a set reads lower.
+ * It stops at the first reading
+ * at or under the accept limit plus the stock's 5 % margin, at most
+ * 1 + n_sides x (n_l + n_c) readings.  Which sides the stock tries and in which
+ * order it reads its capacitor table are not known: every side here, in the
+ * layout's order, capacitors by the layout's values.
+ *
+ * Ours (TUN_SEARCH_LONG): coarse then fine.  Coarse: a grid of TUN_COARSE_N inductance levels by
  * TUN_COARSE_N capacitance levels (none, then geometric) on each side.  Fine: a
  * pattern search (8 directions, diagonals included) from the best point over
  * the combinations sorted by value,
  * steps 32, 16, ... 1, then single relay flips from the best until none
  * helps.  It compares reflected over forward power, not the SWR, so a load far
  * off still has a slope.  It stops early at TUN_GOOD_X100.  Matched: the best
- * SWR at or under the accept limit (VSWR-TUNER).  Otherwise it bypasses.
+ * SWR at or under the accept limit (VSWR-TUNER), with no margin.  Otherwise
+ * either search bypasses; neither writes the stock's failed-tune trim.
  *
  * TX safety: the frequency goes through the TX policy (the port) at the start
  * and again just before the key-up; a refusal tunes nothing.  The carrier is the
@@ -53,9 +64,14 @@
 #define TUN_TIME_MAX_MS     40000u  /* under TOT-TIMER's lowest, 40 s */
 #define TUN_SETTLE_DEFAULT_MS 30u   /* the stock's wait after the relays move */
 #define TUN_DWELL_DEFAULT_MS  20u
+#define TUN_READ_WAIT_MS    250u    /* past the dwell: the longest wait for a reading (TXPR_SWR_STALL_MS) */
 #define TUN_PREP_MAX_MS     1000u   /* the lowest power step and the key-up must come by then */
 #define TUN_MIN_CALC_W      0.25f   /* UHSDR's SWR_MIN_CALC_POWER: under it, unread */
 #define TUN_SWR_INF         0xFFFFu /* reflected at or above forward, or unread */
+#define TUN_SEARCH_STOCK    0u      /* the stock's short search (the default) */
+#define TUN_SEARCH_LONG     1u      /* ours: grid, lines and polish, aiming at TUN_GOOD_X100 */
+#define TUN_STOCK_MARGIN_PCT 105u   /* the stock keeps a match up to 5 % over VSWR-TUNER */
+#define TUN_TRIP_CAP_PCT      95u   /* a match at most 95 % of the SWR trip: the trip takes the larger of two readings */
 
 enum { TUN_BYPASSED = 0, TUN_MATCHED = 1, TUN_TUNING = 2 };   /* the state byte */
 
@@ -81,6 +97,8 @@ typedef struct {
     uint16_t step_limit;
     uint16_t time_limit_ms;
     uint16_t settle_ms, dwell_ms;
+    uint8_t  search;                /* TUN_SEARCH_STOCK (default) or TUN_SEARCH_LONG */
+    uint16_t trip_x100;             /* the SWR trip (VSWR-THRESHOLD) x100: no match kept over it; 0 none */
 } tun_cfg_t;
 
 /* One band's stored match.  For the config store later: 8 bytes per band. */
@@ -110,6 +128,7 @@ typedef enum {
     TUN_RES_RANGE,        /* the frequency is outside the tuner's range */
     TUN_RES_BUSY,         /* a tune is running */
     TUN_RES_BAD_CFG,
+    TUN_RES_BYPASS_OK,    /* the stock's search: bypass read within the accept limit, no set better: bypassed */
     TUN_RES_COUNT
 } tun_result_t;
 
@@ -152,6 +171,7 @@ typedef struct {
     uint32_t      phase_ms, keyed_ms;
     float         fwd_sum, rev_sum;
     uint16_t      n_read, reads;
+    uint8_t       dropped;          /* this dwell's first reading came (and was dropped) */
     /* the search */
     uint8_t       stage, side, li, ci, grid, step, dir, got_reading;
     uint8_t       best_side, best_li, best_ci, base_li, base_ci;
@@ -165,6 +185,13 @@ typedef struct {
     uint8_t       line, g_bank, g_side, g_fixed, g_lo, g_hi, g_x1, g_x2, g_pend, lb_idx, l0;
     uint8_t       sc_ci[TUN_SIDES_MAX], sc_li, coarse_side;
     float         g_f1, g_f2, lb_rho, last_rho, sc_rho[TUN_SIDES_MAX], m_rho, coarse_rho;
+    /* the stock's search: pass 0 inductors, 1 capacitors; the side's kept set and its reading */
+    uint8_t       sk_pass, sk_i, sk_lm, sk_cm, sk_try;
+    float         sk_rho;
+    /* bypass, read first (sk_byp: the reading under way is bypass's) */
+    uint8_t       sk_byp, byp_read;
+    uint16_t      byp_swr;
+    float         byp_rho;
     tun_result_t  result;
     txp_result_t  refused;
     txpr_reason_t tripped;
@@ -175,6 +202,8 @@ typedef struct {
 const tun_layout_t *tun_layout(uint8_t model, uint8_t variant);
 void         tun_cfg_default(tun_cfg_t *c);
 tun_result_t tun_cfg_check(const tun_cfg_t *c);
+uint16_t     tun_trip_cap_x100(const tun_cfg_t *c);
+uint16_t     tun_accept_x100(const tun_cfg_t *c);   /* the highest SWR x100 kept as a match */
 /* lay NULL: no tuner. */
 void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, const tun_port_t *port);
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */

@@ -241,7 +241,8 @@ void Pmr171TxCarrier_Reading(float fwd_w)
     {
         return;
     }
-    const uint16_t p = txc_fmpl_step(txc_fmpl_p, RadioManagement_PowerStepSet(), fwd_w, 1);
+    /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1) */
+    const uint16_t p = txc_fmpl_held(txc_fmpl_p, RadioManagement_PowerStepSet(), RadioManagement_PowerStep(), fwd_w, 1);
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {

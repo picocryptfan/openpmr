@@ -18,8 +18,7 @@
 #include "cw_gen.h"
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
-uint8_t pmr171_watt_on = 1;
-uint8_t pmr171_watt_w[2] = { TXPR_WATT_HF_DEFAULT, TXPR_WATT_VU_DEFAULT };
+uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
 static float  fwd_last;                /* the last result's forward power, W */
 static char   watt_text[TXPR_WATT_TEXT_MAX];
@@ -30,6 +29,8 @@ static _Bool  prot_ready;
 static _Bool  swr_new;
 static float  swr_last = 1.0f;
 static uint32_t last_ms;               /* HAL_GetTick() at the last tick */
+static uint32_t drive_ms;              /* HAL_GetTick() when the key-up's drive went on */
+static _Bool  drive_set;               /* drive_ms not yet taken by a keyed tick */
 static _Bool  req_seen;                /* a refused key-up since the last tick */
 static txpr_reason_t pending;          /* to show at the next tick */
 static _Bool  shown;                   /* one text per PTT press */
@@ -91,8 +92,8 @@ uint8_t Pmr171TxProtect_Band(uint32_t hz)
 
 uint8_t Pmr171TxProtect_WattLimit(uint32_t hz)
 {
-    const uint8_t band = Pmr171TxProtect_Band(hz);
-    return (pmr171_watt_on && band <= 1u) ? pmr171_watt_w[band] : 0u;
+    const txpr_t *p = Pmr171TxProtect_State();
+    return p->b ? txpr_watt_limit(p->b, pmr171_watt_w, hz) : 0u;   // watt-protect: always on, the V/UHF cap under it
 }
 
 static void Pmr171TxProtect_PaOff(void)
@@ -125,16 +126,29 @@ static void Pmr171TxProtect_Unkey(void)
     // else: tried again at the next tick; the PA path is already off on an SWR trip
 }
 
+void Pmr171TxProtect_DriveOn(void)
+{
+    drive_ms = HAL_GetTick();
+    drive_set = 1;
+}
+
 const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
+    const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
+    uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed
+    if (keyed && drive_set)
+    {
+        pre = txpr_pre_drive_ms(last_ms, ms, drive_ms);  // a drive-on after ms (the key-up later in this pass): all of dt
+        drive_set = 0;
+    }
     last_ms = ms;
 
     int16_t temp_c = 0;
     const uint32_t freq = RadioManagement_GetTXDialFrequency();
     txpr_in_t in = {
-        .keyed = ts.txrx_mode == TRX_MODE_TX,
+        .keyed = keyed,
         .key_req = req_seen || ts.ptt_req || ts.tune || CatDriver_CatPttActive()
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
@@ -149,9 +163,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .tot_s = pmr171_tot_timer,
         .clock = ts.sysclock,           // must move while keyed
         .dt_ms = dt,
+        .pre_key_ms = pre,              // the first keyed tick: txpr counts only the keyed part for the SWR watchdog
         .fwd_w = fwd_last,
-        .watt_on = pmr171_watt_on != 0,
-        .watt_w = { pmr171_watt_w[0], pmr171_watt_w[1] },
+        .watt_w = pmr171_watt_w,
         .temp_limit_c = pmr171_pa_temp_limit,
     };
     swr_new = 0;

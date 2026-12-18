@@ -30,7 +30,7 @@ KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscree
         MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)
 CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 FWUPDATE = [ROOT / "firmware/fwupdate/fwupdate.c", ROOT / "firmware/codec/spkvol.c"]  # dead-settings-3: spkvol for the glue's spkvol_hvol_load;  # the SET row's reason texts; the glue's restart is stubbed (stubs.c)
-TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c"]  # the VSWR step at config load; the PTT release hold
+TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c", ROOT / "firmware/pwrtab/pwrtab.c", ROOT / "firmware/eepromcal/eepromcal.c"]  # pwr-table: the power table rows (pwrtab.c reads eepromcal.c's band ids); the VSWR step at config load; the PTT release hold
 DSP = FORK / "basesw/ovi40-h7/Drivers/CMSIS/DSP/Source"
 DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_radix8_f32.c",
            "TransformFunctions/arm_bitreversal2.S", "CommonTables/arm_common_tables.c",
@@ -57,6 +57,7 @@ WARN = ["-Wall", "-Wuninitialized", "-Wextra", "-Wno-unused-parameter", "-Wno-un
 # the fork's headers include uhsdr_mcu.h by a quoted name from their own folder, so
 # the stub (same include guard) goes in first and the fork's copy is then skipped
 PRE = ["-include", str(SIM / "stub" / "main" / "uhsdr_mcu.h")]
+NO_PRE = {"eepromcal.c"}  # pwr-table: portable cores with no HAL include, built as the firmware builds them: the header's PWR (the H7 power block) clashes with eepromcal.c's own
 
 
 def dirs(mak, var):
@@ -91,7 +92,7 @@ def build():
                # the encoder refresh counted (stubs.c)
                *(["-DUiDriver_RefreshEncoderDisplay=sim_encdisp", "-DUiDriver_FrequencyUpdateLOandDisplay=sim_lo",
                   "-DUiDriver_UpdateDemodSpecificDisplayAfterParamChange=sim_demoddisp", "-DRadioManagement_FmDevSet5khz=sim_fmdev"] if src.name == "pmr171_uiapps_glue.c" else []),
-               *inc, *(WARN + PRE if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
+               *inc, *(WARN + (PRE if src.name not in NO_PRE else []) if kind != "dsp" else ["-w"]), "-c", str(src), "-o", str(obj)]
         r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
         w = [l for l in r.stderr.splitlines() if "warning:" in l]
         (fork_w if kind == "fork" else own_w).extend(w)

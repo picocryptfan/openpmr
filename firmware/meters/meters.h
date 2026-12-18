@@ -40,6 +40,9 @@ typedef struct {
     int16_t  temp_min_c, temp_max_c;   /* outside: unknown */
     uint8_t  swr_trip_count;   /* reads in a row above the SWR limit */
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
+    uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
+                                * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
+    uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -60,12 +63,18 @@ typedef struct {
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
+    bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
+
+/* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
+ * (about 118 counts on the curve; the detectors rest at about 61 to 65 counts in receive, tx-power-a.md) */
+#define METERS_REV_FAULT_W  0.08f
 
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
  * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
- * never later. V/UHF's factor is not known (V/UHF drive is refused today). */
+ * never later. V/UHF's factor is not known (V/UHF drive is refused today). watt-protect: the row's limit_x100 and
+ * limit_measured carry it, keyed by model id and board variant; not measured on the PMR-171 yet. */
 #define METERS_LIMIT_X100   1412u
 
 /* Forward and reflected power and SWR from the average counts.
@@ -142,9 +151,11 @@ typedef struct {
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
+    float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
+    bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);

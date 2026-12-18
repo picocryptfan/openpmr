@@ -13,8 +13,9 @@
  * it trips as the SWR does, 5 degC under it the power drops to the lowest step for
  * the rest of the key-up, key-up is refused from it until 6 degC under it, and an
  * unknown reading refuses key-up and, while keyed, trips.
- * The watt limit (power-limit) is a setting: HF and VHF/UHF in whole watts, on or
- * off; over it for the SWR trip's count of results in a row trips as the SWR does.
+ * The watt protection (watt-protect) is always on, as the SWR trip: one setting in whole
+ * watts for every band, under the row's V/UHF cap (power-watts.md 2, Q4-Q6); over it for
+ * the SWR trip's count of results in a row trips as the SWR does, never a cut-back.
  *
  * Portable C11, no hardware dependencies, host-tested (test/test_txprotect.c).
  * _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`.
@@ -38,8 +39,7 @@
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
 #define TXPR_WATT_MIN     1u     /* the watt limit's settings, whole watts */
 #define TXPR_WATT_MAX     50u
-#define TXPR_WATT_HF_DEFAULT 21u /* the owner's figures, 8 Dec 2026 */
-#define TXPR_WATT_VU_DEFAULT 6u
+#define TXPR_WATT_HF_DEFAULT 21u /* the watt protection's default on every band (Q4, 16 Dec 2026) */
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
@@ -79,6 +79,7 @@ typedef struct {
     uint16_t bat_high_on_10mv[2];   /* [0] HF, [1] VHF/UHF: at or above: high */
     uint16_t bat_high_off_10mv[2];  /* at or below: no longer high */
     uint8_t  swr_trip_count;     /* results in a row over the threshold */
+    uint8_t  vu_watt_cap_w;      /* watt-protect (Q6): at or above vu_from_hz, the watt protection acts at the smaller of the setting and this */
 } txpr_board_t;
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
@@ -99,9 +100,10 @@ typedef struct {
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
+    uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
+                              * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
-    _Bool    watt_on;        /* the watt limit on (power-limit) */
-    uint8_t  watt_w[2];      /* the limit, [0] HF, [1] VHF/UHF (vu_from_hz), TXPR_WATT_MIN-MAX W */
+    uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
 } txpr_in_t;
 
@@ -125,7 +127,7 @@ typedef struct {
     uint8_t  swr_count;
     uint8_t  watt_count;     /* results in a row over the watt limit */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
-    _Bool    watt_vu;        /*   and the band, 1 VHF/UHF */
+    _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
     uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W) */
     uint32_t tx_ms;
     txpr_reason_t keyup;
@@ -133,11 +135,18 @@ typedef struct {
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
+/* pre_key_ms for the first keyed tick, from SysTick stamps: the last tick's, this tick's, and the
+ * drive-on's. Inside [last_ms, now_ms]: the part before it. Later than now_ms (the key-up ran in the
+ * same pass, after the tick's ms was taken): all of dt. Earlier than last_ms: 0 (all of dt counts). */
+uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:
- * "TX OFF: 24.3 W OVER 21 W HF" and "LOWER POWER OR WATT LIMIT OFF". */
+ * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */
 void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
+/* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
+ * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */
+uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz);
 
 /* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
  * power level now, the user's level (before tune, when tuning) and the lowest level.

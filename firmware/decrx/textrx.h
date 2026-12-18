@@ -89,6 +89,9 @@ char rttyrx_baudot(uint8_t code, bool figs);     /* the character, 0 for none (s
 /* reverse for the sideband: mark is the higher RF tone, so the higher audio tone in USB (UHSDR had no
  * reverse setting; a station sending reversed is read with reverse flipped) */
 bool rttyrx_sideband_reverse(bool lsb);
+/* the send (sideband-free round 4): whether a mark (or a space) goes out on the higher of the two audio tones;
+ * mark is the higher RF tone on both sides, so the receive's polarity above reads it */
+bool rttytx_high(bool mark, bool lsb);
 
 /* ---- PSK31, PSK63, PSK125: BPSK, varicode; AFC within 50 Hz of the set frequency ---- */
 #define PSKRX_DEC 48u                   /* PSK31: 250 Hz, 8 samples a symbol; PSK63 24, PSK125 12 */
