@@ -93,10 +93,13 @@ enum cat_param_pos {
     CAT_P_NR,         /* 11 NR strength (0x1E)                             */
     CAT_P_NB,         /* 12 NB (0x1F)                                      */
     CAT_P_PEAK,       /* 13 peak Hz / 50, / 100 with the 10 kHz flag (0x20)*/
-    CAT_P_14,         /* 14 untraced (the app reads it as the span)        */
+    CAT_P_14,         /* 14 spectrum span (0x22): 5 - span (inferred), 0-5  */
     CAT_P_REF,        /* 15 21 - reference level (0x23)                    */
     CAT_P_SPEC_SPEED, /* 16 31 - spectrum speed (0x24)                     */
-    CAT_P_17, CAT_P_18, CAT_P_19, CAT_P_20, /* 17-20 untraced setters      */
+    CAT_P_17,         /* 17 TX subaudible-tone index 0-56 (0x26 d0)        */
+    CAT_P_18,         /* 18 RX subaudible-tone index 0-56 (0x26 d1)        */
+    CAT_P_19,         /* 19 FM tone burst 0-2 (0x26 d2, stock +0x230, L-Voice) */
+    CAT_P_20,         /* 20 untraced u16, GET-only (no set opcode)          */
     CAT_P_KEY_MODE,   /* 21 AUTO-L 1, AUTO-R 2, KEY 0 (0x2F sets 0, 1, 2)  */
     CAT_P_DELAY,      /* 22 TX-to-RX delay (0x32)                          */
     CAT_P_TRAINING,   /* 23 practice (0x34)                                */
@@ -128,13 +131,15 @@ uint8_t cat_po_bar(uint8_t range, float w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
  * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);
- * 0x26 d0 the TX tone, d1 the RX tone (d2, the stock's +0x230, not known: kept); 0x2A the XIT steps;
+ * 0x26 d0 the TX tone, d1 the RX tone, d2 the FM tone burst, the stock's +0x230 (0 off, 1 1750 Hz,
+ * 2 2135 Hz: L-Voice, settings-trace-2); 0x2A the XIT steps;
  * 0x21 the TUNE key, short for d0 0-1, long (a tune that keys TX) for 2 (stock 0x0805d29c, 0x08057618).
  * Returns how many were written to out. */
 enum cat_ctl { CAT_CTL_COMP, CAT_CTL_FILTER, CAT_CTL_NR, CAT_CTL_NB, CAT_CTL_SPEC_SPEED,
-               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_COUNT };
+               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_TONE_BURST,
+               CAT_CTL_COUNT };
 struct cat_ctl_set { uint8_t ctl; int32_t v; };
-uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2]);
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[3]);
 /* 0x52's six bytes clamped as the stock (0x08058880): year 0-99, month 1-12, day 1-31, hour 0-23,
  * minute and second 0-59. */
 void    cat_clock_clamp(const uint8_t d[6], uint8_t t[6]);

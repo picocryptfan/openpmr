@@ -302,7 +302,7 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_CW_SPEED:  case CAT_DECODE:        case CAT_DECODE_THRESH:
         if (dl) level(c, h, d[0]);
         break;
-    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, leading tone          */
+    case CAT_CTCSS:          /* 0x26: tx idx, rx idx, tone burst            */
         if (dl >= 3) level(c, h, (d[0] & 0xFF) | (d[1] << 8) | (d[2] << 16));
         break;
 
@@ -554,7 +554,7 @@ void cat_push_status(struct cat_ctx *c)
         reply(c, CAT_STATUS, p, n);
 }
 
-uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[3])
 {
     switch (cmd) {
     case CAT_COMPRESSION: out[0] = (struct cat_ctl_set){ CAT_CTL_COMP, v - 1 };          return 1;
@@ -567,7 +567,8 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
     case CAT_CTCSS:
         out[0] = (struct cat_ctl_set){ CAT_CTL_TONE_TX, v & 0xFF };
         out[1] = (struct cat_ctl_set){ CAT_CTL_TONE_RX, (v >> 8) & 0xFF };
-        return 2;
+        out[2] = (struct cat_ctl_set){ CAT_CTL_TONE_BURST, (v >> 16) & 0xFF };
+        return 3;
     default: return 0;
     }
 }

@@ -20,7 +20,7 @@ Brief `docs/briefs/cat-parity.md`, 10 Dec 2026 UTC. Main `652a19b5`, fork `71379
 | 21 | tuner: d0 0-1 `0x0805d29c` (short TUNE: stored match or bypass), d0 2+ `0x08057618` (long TUNE, a tune that keys TX; tuner.md) | level(CAT_ATU), no glue case: missing |
 | 22 | span: stores 5 - d0 at `+0xbfd`, redraws | magnify d0 (glue:515; cat-spectrum kept the wire code) |
 | 25, 42, 43, 45, 49, 50, 51, 65 | 25: tests d0 3, calls `0x08050af4`, `0x0803e2e8`, `0x0803ed44`. 42: when d0 differs from `ts+0x22b`, the AF key's long-press handler `0x08055c68` (hold-trace). 43: `0x08055e70`. 45: d0 clamped 0-7 to a struct +0x23, then the RF path table reader `0x0806b7f8` (spi4-pll). 49: d0 to `0x080560f8`, d1-d2 (u16) clamped 1-1000, d3 a flag. 50, 51: data and length to `0x0804964c` (reply mode by its result), `0x08049404` (echo). 65: `ts+0x5a` = (d0 != 0). What each means: not known | 50 no reply, the rest echo only |
-| 26 | three clamped bytes to `ts+0x22c`, `+0x23c`, `+0x230` (0x2E bytes 17-19; CTCSS by cd:306's reading) | packed to level(CAT_CTCSS), no glue case: missing |
+| 26 | three clamped bytes to `ts+0x22c`, `+0x23c`, `+0x230` (0x2E bytes 17-19; CTCSS by cd:306's reading; `+0x230` is L-Voice, the FM tone burst: settings-trace-2) | packed to level(CAT_CTCSS), no glue case: missing |
 | 28, 2C | power by range, range step | different scale: onto UHSDR's levels, never past FULL (glue:504-526); range RAM only |
 | 2A | XIT `ts+6` | nothing (UHSDR has no XIT, glue:450): missing |
 | 2D | meters, 2 bytes | replies from 0x0B d22-23 (cd:320), so 0 but the TX bit; glue:685 still says "no reply" |

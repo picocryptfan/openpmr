@@ -850,7 +850,7 @@ static void t_cat_fill(void)
     cat_status_encode(&s, o);
     CHECK(o[22] == (0x80 | 0x15) && o[23] == ((2 << 6) | 0x3F) && o[14] == 120 && o[16] == 0);
 
-    struct cat_ctl_set m[2];
+    struct cat_ctl_set m[3];
     CHECK(cat_ctl_map(CAT_COMPRESSION, 0, m) == 1 && m[0].ctl == CAT_CTL_COMP && m[0].v == -1);
     CHECK(cat_ctl_map(CAT_COMPRESSION, 14, m) == 1 && m[0].v == 13);
     CHECK(cat_ctl_map(CAT_FILTER, 40, m) == 1 && m[0].ctl == CAT_CTL_FILTER && m[0].v == 40);
@@ -866,8 +866,9 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
-    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 2 && m[0].ctl == CAT_CTL_TONE_TX
-          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7);
+    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 3 && m[0].ctl == CAT_CTL_TONE_TX
+          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7
+          && m[2].ctl == CAT_CTL_TONE_BURST && m[2].v == 1);
     CHECK(cat_ctl_map(CAT_REF_LEVEL, 5, m) == 0);
 
     static struct cat_radio_ops fo;
