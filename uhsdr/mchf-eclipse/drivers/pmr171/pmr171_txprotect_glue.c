@@ -20,6 +20,8 @@
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
 uint8_t pmr171_pa_temp_limit = TXPR_TEMP_DEFAULT;   /* pa-temp-limit: setting 878 */
+volatile uint32_t pmr171_txpr_trip_count;
+volatile uint8_t  pmr171_txpr_trip_last;
 static float  fwd_last;                /* the last result's forward power, W */
 static char   watt_text[TXPR_WATT_TEXT_MAX];
 
@@ -202,6 +204,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                                out.tripped == TXPR_HIGH_TEMP || out.tripped == TXPR_NO_TEMP);
         pending = out.tripped;
         shown = 0;
+        pmr171_txpr_trip_last = (uint8_t)out.tripped;
+        pmr171_txpr_trip_count++;             // acall-trip: A-CALL's run ends on every trip, not only the watt one
         if (out.tripped == TXPR_WATT_HIGH)
         {
             Pmr171TxRefuse_Note(TXR_WATT_HIGH);   // power-limit: the links get PTT_STATE off, reason 1, 47
