@@ -194,9 +194,6 @@ int64_t Pmr171Ft8_SlotMs(void)
     return (int64_t)HAL_GetTick() + off + ft2_phase(off);
 }
 
-/* the parity of the slot the decode list was heard in: a panel answer goes in the other one */
-uint8_t Pmr171Ft8_ListOdd(void) { return eng_on() ? (uint8_t)fx_parity(eng_slot()) : 0u; }
-
 void Pmr171Ft8_StationText(char *out, size_t cap)
 {
     char st[17];

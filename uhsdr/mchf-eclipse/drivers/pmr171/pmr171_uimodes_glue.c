@@ -51,7 +51,7 @@ static um_state_t s;
 static um_text_t txt;
 static bool ready, up, bar_on;
 static uint32_t bar_ms, last_ms, shown_hz, ft_gen, tick_ms;
-static uint8_t ft_odd;   /* the parity of the slot ft_l was heard in: an answer takes the other */
+static uint8_t ft_odd[FT_MAX];   /* each line's slot parity, from its own decode: an answer takes the other */
 static uint8_t mode_was = 0xFFu, shown_s = 0xFFu, shown_sm = 0xFFu;
 static uint16_t shown_bar = 0xFFFFu;
 static char shown_stats[48], shown_strip[48];
@@ -308,7 +308,7 @@ static void ft_send(uint8_t what)
         const um_ft8_line_t *l = &ft_l[ft_idx[s.sel]];
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
-    const uint8_t odd = what == UM_SEND_ANSWER ? (uint8_t)(ft_odd ^ 1u) : s.odd;   /* an answer: the decode's other slot */
+    const uint8_t odd = what == UM_SEND_ANSWER ? (uint8_t)(ft_odd[ft_idx[s.sel]] ^ 1u) : s.odd;   /* an answer: the decode's other slot */
     const int e = Pmr171Ft8_Send(-1, act, odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
     s.msg = e == OPE_NO_DATE ? "FT2 needs the date: GPS or CAT sets it"
           : e ? "Send refused: FT8, FT4, FT2 in USB with DIG audio needed"
@@ -457,13 +457,13 @@ static void ft_load(void)
     uint32_t gen = 0;
     const struct fx_decode *d = Pmr171Ft8_Decodes(&n, &gen);
     ft_gen = gen;
-    ft_odd = Pmr171Ft8_ListOdd();
     ft_n = 0;
     for (int i = 0; d && i < n && ft_n < FT_MAX; i++, ft_n++)
     {
         memcpy(ft_text[ft_n], d[i].text, FX_TEXT_LEN);
         ft_text[ft_n][FX_TEXT_LEN - 1] = 0;
         ft_l[ft_n] = (um_ft8_line_t){ d[i].snr, d[i].hz, ft_text[ft_n] };
+        ft_odd[ft_n] = (uint8_t)fx_parity(d[i].slot);
     }
     um_ft8_order(ft_l, ft_n, s.sort, ft_idx);
     s.lines = ft_n;

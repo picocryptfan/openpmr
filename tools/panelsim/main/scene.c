@@ -48,8 +48,11 @@ int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_p
 int Pmr171Oproto_Asking(void) { return sim_prompt; }
 int Pmr171Bt_MicAsking(void) { return 0; }
 /* the TX image's panel sends and the PTT count (pmr171_ft8_glue.c, pmr171_cwtext_glue.c aren't built here) */
+int sim_ft8_sent, sim_ft8_sent_odd;   /* ft8ans: the panel's sends, and the last one's slot parity */
+int64_t sim_ft8_slot;                 /* the slot the decode list was heard in */
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
-{ (void)port; (void)action; (void)parity; (void)hz; (void)t; (void)n; return -1; }
+{ (void)port; (void)action; (void)hz; (void)t; (void)n; sim_ft8_sent++; sim_ft8_sent_odd = parity; return -1; }
+int64_t Pmr171Ft8_SlotMs(void) { return sim_utc_ms; }   /* the panel's slot clock: the scene's time */
 int Pmr171Ft8_PanelStop(void) { return 0; }
 const char *Pmr171Ft8_PanelEnded(void) { return NULL; }
 uint32_t Pmr171Ptt_Presses(void) { return 0; }
@@ -66,6 +69,7 @@ const struct fx_decode *Pmr171Ft8_Decodes(int *n, uint32_t *gen)
         strncpy(dec[i].text, made[i].t, FX_TEXT_LEN - 1);
         dec[i].snr = (int8_t)made[i].snr;
         dec[i].hz = (uint16_t)made[i].hz;
+        dec[i].slot = sim_ft8_slot;
     }
     *n = 6;
     *gen = 1;
