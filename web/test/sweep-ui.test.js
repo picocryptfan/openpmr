@@ -1,0 +1,61 @@
+'use strict';
+// The SWR sweep view in a stand-in page: the stand-in, return loss, save, compare, CSV out and a CSV file in.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const S = require('../sweep.js');
+
+function page() {
+  const byId = {}, texts = [], clicked = [];
+  const el = tag => ({ tagName: tag, children: [], on: {}, style: {}, value: '', checked: false, disabled: false, files: null,
+    _t: '', set textContent(t) { this._t = String(t); this.children = []; }, get textContent() { return this._t; },
+    addEventListener(k, f) { this.on[k] = f; }, appendChild(c) { this.children.push(c); return c; },
+    append(...c) { this.children.push(...c); }, click() { clicked.push(this); } });
+  const ctx = new Proxy({ fillText: t => texts.push(t) }, { get: (t, k) => (k in t ? t[k] : () => {}), set: (t, k, v) => { t[k] = v; return true; } });
+  const document = { getElementById: id => byId[id] || (byId[id] = Object.assign(el('x'), id === 'sweep-plot' ? { width: 720, height: 320, getContext: () => ctx } : {})),
+    createElement: el, documentElement: {} };
+  const store = {}, localStorage = { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } };
+  byId['sweep-kind'] = Object.assign(el('select'), { value: 'swr' });
+  const window = { Sweep: S, localStorage };
+  const ctxt = vm.createContext({ window, document, localStorage, getComputedStyle: () => ({ getPropertyValue: () => '#000' }),
+    URL: { createObjectURL: b => (clicked.blob = b, 'blob:x'), revokeObjectURL() {} }, Blob, setTimeout: () => 0, Date, Math, Object, Set, Promise });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'sweep-ui.js'), 'utf8'), ctxt);
+  return { $: id => document.getElementById(id), texts, clicked, store };
+}
+
+test('the stand-in shows its figures; save, compare, CSV and a file in work with no radio', async () => {
+  const { $, texts, clicked, store } = page();
+  assert.ok($('sweep-save').disabled && $('sweep-csv').disabled, 'nothing to save before a sweep');
+  assert.ok(texts.some(t => /No sweep shown yet/.test(t)));
+  $('sweep-demo').on.click();
+  assert.equal($('sweep-low').textContent, '1.15 at 7.175862 MHz');
+  assert.equal($('sweep-unread').textContent, '1 (gaps in the curve: not filled in)');
+  assert.match($('sweep-b21').textContent, /^\d+\.\d kHz, /);
+  assert.ok(!$('sweep-save').disabled && texts.some(t => t === 'Lowest 1.15'));
+  $('sweep-kind').value = 'rl'; $('sweep-kind').on.change();
+  assert.ok(texts.some(t => t === '40 dB'), 'return loss axis');
+  $('sweep-name').value = 'Dipole'; $('sweep-save').on.click();
+  assert.match($('sweep-note').textContent, /^Saved as Dipole\./);
+  assert.equal(JSON.parse(store[S.KEY])[0].name, 'Dipole');
+  const li = $('sweep-saved').children[0];
+  assert.deepEqual(li.children.slice(1).map(b => b.textContent), ['Show', 'Download CSV', 'Delete']);
+  const box = li.children[0].children[0]; box.checked = true; box.on.change();
+  $('sweep-csv').on.click();
+  const a = clicked[clicked.length - 1];
+  assert.match(a.download, /^swr-Dipole-\d{8}-\d{4}\.csv$/);
+  assert.match(await clicked.blob.text(), /^frequency_hz,swr,return_loss_db\r\n7000000,/);
+  const file = { name: 'yagi.csv', lastModified: 0, text: () => Promise.resolve('frequency_mhz,swr\n14.0,1.9\n14.1,1.3\n14.2,2.4\n') };
+  $('sweep-file').files = [file]; $('sweep-file').on.change({ target: $('sweep-file') });
+  await new Promise(r => setImmediate(r));
+  assert.equal($('sweep-low').textContent, '1.30 at 14.100 MHz');
+  assert.equal($('sweep-name').value, 'yagi');
+  $('sweep-file').files = [Object.assign({}, file, { text: () => Promise.resolve('frequency_hz,swr\n1,2\n') })];
+  $('sweep-file').on.change({ target: $('sweep-file') });
+  await new Promise(r => setImmediate(r));
+  assert.match($('sweep-note').textContent, /^yagi\.csv: .*at least 2 points/);
+  li.children[3].on.click();
+  assert.deepEqual(JSON.parse(store[S.KEY]), []);
+  assert.equal($('sweep-saved').children[0].textContent, 'No saved sweeps yet.');
+});

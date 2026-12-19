@@ -187,6 +187,9 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
 textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2);
   width: 100%; box-sizing: border-box; text-transform: uppercase; margin-top: var(--s3); }
 .hint { color: var(--muted); font-size: 0.9rem; max-width: 70ch; }
+#sweep .row, #sweep-saved li { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s2) 0; }
+#sweep-plot { width: 100%; max-width: 720px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+#sweep-saved { list-style: none; padding: 0; } .sweep-swatch { display: inline-block; width: 18px; border-top: 3px dashed; vertical-align: middle; }
 @media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
 #pn-keys { display: grid; grid-template-columns: repeat(6, minmax(3.5rem, 1fr)); gap: var(--s2); max-width: 32rem; margin-bottom: var(--s2); }
 #pn-keys button { min-height: 44px; }
@@ -1013,6 +1016,36 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 </section>
 </div>
 
+<div class="view" data-view="radio/sweep" hidden>
+<section id="sweep" aria-label="SWR sweep">
+  <h2>SWR sweep</h2>
+  <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Reading a sweep from the radio comes later, once the radio can send one to this app. For now, open a sweep saved as CSV, or show the stand-in sweep, which is made up. This page sends nothing to the radio.</p>
+  <div class="row">
+    <label class="button-like">Open a CSV file <input id="sweep-file" type="file" accept=".csv,text/csv"></label>
+    <button id="sweep-demo" type="button">Show the stand-in sweep</button>
+    <label>Show <select id="sweep-kind"><option value="swr">SWR</option><option value="rl">Return loss</option></select></label>
+  </div>
+  <canvas id="sweep-plot" width="720" height="320" aria-label="The sweep's curve; the shaded part is the 2:1 band, the dot the lowest point, the dotted lines SWR 1.5 and 2.0"></canvas>
+  <dl class="gps-now">
+    <dt>Sweep</dt><dd id="sweep-what">-</dd>
+    <dt>Lowest SWR</dt><dd id="sweep-low">-</dd>
+    <dt>Return loss there</dt><dd id="sweep-rl">-</dd>
+    <dt>2:1 band</dt><dd id="sweep-b21">-</dd>
+    <dt>1.5:1 band</dt><dd id="sweep-b15">-</dd>
+    <dt>Points not read</dt><dd id="sweep-unread">-</dd>
+  </dl>
+  <div class="row">
+    <label>Name <input id="sweep-name" size="24" autocomplete="off" placeholder="Dipole, 10 m up"></label>
+    <button id="sweep-save" type="button" disabled>Save</button>
+    <button id="sweep-csv" type="button" disabled>Download CSV</button>
+  </div>
+  <p id="sweep-note" role="status" aria-live="polite"></p>
+  <h3>Saved sweeps</h3>
+  <p class="hint">Saved sweeps stay in this browser. Tick one to draw it over the sweep shown, dashed.</p>
+  <ul id="sweep-saved"></ul>
+</section>
+</div>
+
 <div class="view" data-view="radio/keys" hidden>
 <section id="keys" aria-label="Keys" hidden>
   <h2>Keys</h2>
@@ -1080,6 +1113,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="sweep.js"></script>
+<script src="sweep-ui.js"></script>
 <script src="nav.js"></script>
 </body>
 </html>
