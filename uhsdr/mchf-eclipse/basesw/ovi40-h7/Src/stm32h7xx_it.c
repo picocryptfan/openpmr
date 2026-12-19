@@ -164,11 +164,20 @@ void DebugMon_Handler(void)
 * @brief This function handles Pendable request for system service.
 */
 extern void UiDriver_TaskHandler_HighPrioTasks();
+#ifdef PMR171_BOARD
+#include "pmr171_cpuload_glue.h"   /* cpu-idle: PendSV's cycles, less the audio nested in it */
+#endif
 
 void PendSV_Handler(void)
 {
   /* USER CODE BEGIN PendSV_IRQn 0 */
+#if defined(PMR171_BOARD) && PMR171_CPULOAD
+    const pmr171_cpuload_mark_t cpuload_m = Pmr171CpuLoad_PendSvIn();
+#endif
     UiDriver_TaskHandler_HighPrioTasks();
+#if defined(PMR171_BOARD) && PMR171_CPULOAD
+    Pmr171CpuLoad_PendSvOut(cpuload_m);
+#endif
   /* USER CODE END PendSV_IRQn 0 */
   /* USER CODE BEGIN PendSV_IRQn 1 */
 

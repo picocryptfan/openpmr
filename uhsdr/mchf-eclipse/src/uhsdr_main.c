@@ -24,6 +24,7 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_fault.h"
+#include "pmr171_cpuload_glue.h"   // cpu-idle: Pmr171CpuLoad_Pass
 #define PMR171_HB_STAGE(s) Pmr171Hb_Stage(s)
 #define PMR171_HB_LOOP() Pmr171Hb_Loop()
 #else
@@ -530,6 +531,9 @@ int mchfMain(void)
     for(;;)
     {
         PMR171_HB_LOOP();
+#ifdef PMR171_BOARD
+        Pmr171CpuLoad_Pass();   // cpu-idle: the pass count, the longest pass, the 1 s load window
+#endif
         // UI events processing
         UiDriver_TaskHandler_MainTasks();
     }

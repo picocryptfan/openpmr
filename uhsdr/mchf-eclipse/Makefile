@@ -345,6 +345,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_txcarrier_glue.c \
 	drivers/pmr171/pmr171_fault.c \
 	drivers/pmr171/pmr171_power_glue.c \
+	drivers/pmr171/pmr171_cpuload_glue.c \
 	$(PMR171_FW)/power/power_key.c \
 	drivers/ui/lcd/ui_lcd_st7789.c \
 	$(PMR171_FW)/txpolicy/txpolicy.c \
@@ -380,7 +381,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/txpolicy \
 	-I$(PMR171_FW)/softi2c -I$(PMR171_FW)/expander -I$(PMR171_FW)/rfpath \
 	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
-	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
+	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/cpuload -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171.ld
 endif
 

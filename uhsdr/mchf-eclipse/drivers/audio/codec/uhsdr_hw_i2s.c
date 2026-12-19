@@ -29,6 +29,7 @@
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_sai.h"
+#include "pmr171_cpuload_glue.h"   // cpu-idle: this handler's cycles
 // the stock's stream: SAI2 block B receives, block A transmits (pmr171_sai.c)
 #define UHSDR_SAI_IQ_RX hsai_BlockB2
 #else
@@ -75,6 +76,9 @@ void UhsdrHwI2s_Codec_ClearTxDmaBuffer()
 // #define PROFILE_APP
 static void MchfHw_Codec_HandleBlock(uint16_t which)
 {
+#if defined(PMR171_BOARD) && PMR171_CPULOAD
+    const uint32_t cpuload_c0 = Pmr171CpuLoad_AudioIn();
+#endif
 #ifdef PROFILE_EVENTS
     // we stop during interrupt
     // at the end we start again
@@ -128,6 +132,9 @@ static void MchfHw_Codec_HandleBlock(uint16_t which)
 #else
     profileTimedEventStop(ProfileAudioInterrupt);
 #endif
+#endif
+#if defined(PMR171_BOARD) && PMR171_CPULOAD
+    Pmr171CpuLoad_AudioOut(cpuload_c0);
 #endif
 }
 
