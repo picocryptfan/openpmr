@@ -102,6 +102,9 @@ TXPG_T = $(if $(wildcard $(TXPG_SRC)),build/test_txp_glue)
 # the fork's VOX glue (uhsdr/, gitignored), built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 VOXG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_vox_glue.c
 VOXG_T = $(if $(wildcard $(VOXG_SRC)),build/test_vox_glue build/test_vox_glue_rx)
+# the fork's tuner glue, built with its relay writes on (PMR171_TUNER_RELAYS): skipped when it isn't there
+TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c
+TUNG_T = $(if $(wildcard $(TUNG_SRC)),build/test_tuner_glue)
 # the fork's noise blanker (uhsdr/, gitignored): skipped when it isn't there
 NB_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_nb.c
 NB_T = $(if $(wildcard $(NB_SRC)),build/test_nb build/test_lmsnr build/test_notch)
@@ -139,7 +142,7 @@ CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
 SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(MKG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(TUNG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(MKG_T) $(LKG_T) $(CATFG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -240,6 +243,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(TXPG_T),timeout 60 ./build/test_txp_glue,@echo "txp glue: skipped, no $(TXPG_SRC)")
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue,@echo "vox glue: skipped, no $(VOXG_SRC)")
 	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
+	$(if $(TUNG_T),timeout 60 ./build/test_tuner_glue,@echo "tuner glue: skipped, no $(TUNG_SRC)")
 	$(if $(NB_T),timeout 60 ./build/test_nb,@echo "noise blanker: skipped, no $(NB_SRC)")
 	$(if $(NB_T),timeout 60 ./build/test_lmsnr,@echo "LMS NR: skipped, no $(NB_SRC)")
 	$(if $(NB_T),timeout 60 ./build/test_notch,@echo "manual notch: skipped, no $(NB_SRC)")
@@ -911,6 +915,10 @@ check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
+build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) | build
+	cp $(TUNG_SRC) build/tung_src.c
+	$(CC) $(CFLAGS) -DPMR171_TUNER_RELAYS -Ituner -Itest/tunerglue_stub -I$(dir $(TUNG_SRC)) -DGLUE_SRC='"$(abspath build/tung_src.c)"' test/test_tuner_glue.c $(ATU) $(TXP) $(BRD) -o $@ -lm
 
 # ldpc16 (datac-ldpc): our int16 layered min-sum LDPC decoder for the DATAC
 # modes, checked against codec2's; a block of its own like crypt's

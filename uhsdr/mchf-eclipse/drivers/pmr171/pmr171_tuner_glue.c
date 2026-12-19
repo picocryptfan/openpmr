@@ -229,7 +229,7 @@ const char *Pmr171Tuner_Key(int is_long)
         return tun_key_text(TUN_KEY_NO_TUNER);
     const tun_key_in_t k = { .busy = tuning || pend_start, .on = pmr171_tuner_on != 0, .tx = ts.txrx_mode == TRX_MODE_TX,
                              .sweep = sweep_running() != 0, .allowed = TUN_RELAYS_ON };
-    const tun_key_t a = tun_key(&tn, &k, is_long, df.tune_new);
+    const tun_key_t a = tun_key(&tn, &k, is_long, RadioManagement_GetTXDialFrequency());   /* tune-split: the TX VFO's band in split */
     switch (a) {
     case TUN_KEY_STOP:   stop_req = 1; break;
     case TUN_KEY_ON:     pmr171_tuner_on = 1; break;
@@ -279,7 +279,9 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     const int tx = ts.txrx_mode == TRX_MODE_TX;
     const int keyed = tx && ts.tune;
     rly_step(!tx || (tuning && keyed && ts.power_level == RadioManagement_PowerLevelMin()));
-    const uint32_t hz = df.tune_new;
+    /* tune-split: the frequency the carrier keys on, the TX VFO's in split, as the TX checks at a key-up:
+       a tune's TX check, its band, the match it saves and the match recalled in RX */
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
     tun_out_t o = { 0 };
     if (!tx)
         tun_auto_restart(&tn);   /* autotune-run: each key-up starts the auto trigger's run again */
