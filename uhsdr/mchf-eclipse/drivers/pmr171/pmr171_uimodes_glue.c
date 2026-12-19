@@ -311,7 +311,7 @@ static void ft_send(uint8_t what)
     const uint8_t odd = what == UM_SEND_ANSWER ? (uint8_t)(ft_odd[ft_idx[s.sel]] ^ 1u) : s.odd;   /* an answer: the decode's other slot */
     const int e = Pmr171Ft8_Send(-1, act, odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
     s.msg = e == OPE_NO_DATE ? "FT2 needs the date: GPS or CAT sets it"
-          : e ? "Send refused: FT8, FT4, FT2 in USB with DIG audio needed"
+          : e ? "Send refused: needs SSB, DIG audio"   /* 285 px of the 312 (fix-5-r8); USB or LSB, as the glue takes */
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
 }
 #endif
