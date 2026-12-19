@@ -15,13 +15,14 @@
 #define APRS_SYM_DEFAULT    0u      /* 0 car, 1 house, 2 walker, 3 bicycle, 4 truck, 5 boat */
 #define APRS_SYM_MAX        5u
 #define KISS_TNC_DEFAULT    0u      /* KISS TNC: frames from a KISS program sent on the air; off */
+#define FX25_TX_DEFAULT     0u      /* FX.25 ON SEND: 0 off (plain AX.25), 1 to 3: 16, 32 or 64 check bytes */
 
 /* why the last send ended */
 enum { APRS_S_NONE = 0, APRS_S_STOP, APRS_S_REFUSED, APRS_S_ENDED, APRS_S_OTHER, APRS_S_LINK, APRS_S_MODE,
        APRS_S_OFF, APRS_S_DONE, APRS_S_TIME, APRS_S_FREQ, APRS_S_PATH,
        APRS_S_CLOSED, APRS_S_HOLD };
 
-extern uint8_t pmr171_aprs_int, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, pmr171_kiss_tnc;
+extern uint8_t pmr171_aprs_int, pmr171_aprs_ssid, pmr171_aprs_path, pmr171_aprs_sym, pmr171_kiss_tnc, pmr171_fx25_tx;
 
 void Pmr171Aprs_Tick(void);                     /* the main loop, each pass */
 int  Pmr171Aprs_Holding(void);                  /* a send keyed, from its key-up to its unkey */

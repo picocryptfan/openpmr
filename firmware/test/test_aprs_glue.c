@@ -110,8 +110,49 @@ static void fresh(void)
     heard_n = 0;
 }
 
+#ifndef PMR171_RX_ONLY
+/* fx25-tx: FX.25 ON SEND off leaves the bits as before; on, the send is FX.25 and its time counts
+ * the longer bits; a frame no block holds goes as plain AX.25 */
+static bool same_bits(const uint8_t *a, const uint8_t *b, size_t n)
+{
+    for (size_t i = 0; i < n; i++)
+        if (((a[i >> 3] ^ b[i >> 3]) >> (i & 7u)) & 1u) return false;
+    return true;
+}
+
+static void test_fx25_send(void)
+{
+    static uint8_t f[300], ref[sizeof lv];
+    for (size_t i = 0; i < sizeof f; i++) f[i] = (uint8_t)(i * 37u + 5u);
+    const size_t lens[2] = { 100, 300 };
+    for (unsigned j = 0; j < 2; j++) {
+        const size_t n0 = hdlc_tx_build(f, lens[j], APRS_PRE, APRS_TAIL, ref, sizeof ref * 8u);
+        pmr171_fx25_tx = 0;
+        size_t nb = tx_levels(f, lens[j], APRS_PRE, APRS_TAIL);
+        CHECK(nb == n0 && same_bits(lv, ref, nb), "FX.25 off: the bits as before (%u)", (unsigned)lens[j]);
+        for (uint8_t v = 1; v <= 3u; v++) {
+            pmr171_fx25_tx = v;
+            nb = tx_levels(f, lens[j], APRS_PRE, APRS_TAIL);
+            if (lens[j] > FX25_FRAME_MAX) {
+                CHECK(nb == n0 && same_bits(lv, ref, nb), "FX.25 %u, too long: plain AX.25", 8u << v);
+                continue;
+            }
+            const size_t n1 = fx25_tx_build(f, lens[j], 8u << v, APRS_PRE, APRS_TAIL, ref, sizeof ref * 8u);
+            CHECK(n1 != 0 && nb == n1 && same_bits(lv, ref, nb), "FX.25 %u: the FX.25 bits", 8u << v);
+            CHECK(aprs_send_ms(nb) == (nb * 1000u + APRS_BAUD - 1u) / APRS_BAUD + APRS_END_MS
+                  && aprs_send_ms(nb) > aprs_send_ms(n0), "FX.25 %u: the send's time counts its bits", 8u << v);
+            hdlc_tx_build(f, lens[j], APRS_PRE, APRS_TAIL, ref, sizeof ref * 8u);
+        }
+    }
+    pmr171_fx25_tx = 0;
+}
+#endif
+
 int main(void)
 {
+#ifndef PMR171_RX_ONLY
+    test_fx25_send();
+#endif
     (void)refused;
     ts.dmod_mode = DEMOD_FM;
     uint8_t want[OPROTO_PACKET_MAX];

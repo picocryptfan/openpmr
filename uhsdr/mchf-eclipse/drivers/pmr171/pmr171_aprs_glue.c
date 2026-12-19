@@ -31,6 +31,7 @@
 #include "beacon.h"
 #include "pmr171_aprs_glue.h"
 #include "kissport.h"
+#include "fx25.h"
 #ifndef APRS_GLUE_HOST
 #include "gps.h"
 #include "pmr171_oproto_glue.h"
@@ -72,6 +73,7 @@ uint8_t pmr171_aprs_ssid = APRS_SSID_DEFAULT;
 uint8_t pmr171_aprs_path = APRS_PATH_DEFAULT;
 uint8_t pmr171_aprs_sym = APRS_SYM_DEFAULT;
 uint8_t pmr171_kiss_tnc = KISS_TNC_DEFAULT;
+uint8_t pmr171_fx25_tx = FX25_TX_DEFAULT;
 
 #ifndef PMR171_RX_ONLY
 /* the longest a send may hold TX once it is on: the bits at 1200 baud, rounded up, and the margin */
@@ -212,6 +214,19 @@ static void end(uint8_t why_stop)
 static unsigned pre_of(uint8_t w)  { return w == W_KISS ? acc_pre : APRS_PRE; }
 static unsigned tail_of(uint8_t w) { return w == W_KISS ? acc_tail : APRS_TAIL; }
 
+_Static_assert(sizeof lv * 8u >= FX25_TX_BITS(APRS_PRE_MAX, APRS_TAIL_MAX), "lv holds an FX.25 send");
+
+/* the frame to line levels in lv: FX.25 with the check bytes FX.25 ON SEND asks for, or plain
+ * AX.25 with it off or when no block holds the frame (Dire Wolf 1.8.1 src/hdlc_send.c 98-108).
+ * Beacons, link and KISS sends all come here; the send's time (aprs_send_ms) counts these bits. */
+static size_t tx_levels(const uint8_t *f, size_t n, unsigned pre, unsigned tail)
+{
+    size_t nb = 0;
+    if (pmr171_fx25_tx >= 1u && pmr171_fx25_tx <= 3u)
+        nb = fx25_tx_build(f, n, 8u << pmr171_fx25_tx, pre, tail, lv, sizeof lv * 8u);
+    return nb ? nb : hdlc_tx_build(f, n, pre, tail, lv, sizeof lv * 8u);
+}
+
 static int start(uint8_t w, int port, uint32_t now)
 {
     uint8_t err = 0;
@@ -219,7 +234,7 @@ static int start(uint8_t w, int port, uint32_t now)
     clen = flen;
     flen = Pmr171Crypt_Seal(clr, clen, frame, sizeof frame, &err);   /* Crypt on: sealed, or refused here */
     if (flen == 0u) return err;
-    const size_t nb = hdlc_tx_build(frame, flen, pre_of(w), tail_of(w), lv, sizeof lv * 8u);
+    const size_t nb = tx_levels(frame, flen, pre_of(w), tail_of(w));
     struct afsk_cfg c;
     afsk_cfg_bell202(&c, (float)AUDIO_SAMPLE_RATE);
     if (nb == 0u || !afsk_mod_init(&M, &c, 1.0f)) return OPE_BAD_VALUE;
