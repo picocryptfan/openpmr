@@ -237,7 +237,7 @@ class Row:
 
 def txl_state(reads, txl):
     w = run.words_at(reads, txl, run.TXL_WORDS, 0)
-    if w is None or w[0] != run.TXL_MAGIC:
+    if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_15):   # txlast-raw: TXL3 keeps TXL2's 15 words
         raise run.RunError("the read of %s missing or without its magic" % run.TXL_SYM)
     return w
 

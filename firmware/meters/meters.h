@@ -102,9 +102,10 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p);
 
-/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 15 words. */
-#define METERS_TXLAST_MAGIC  0x54584C32u   /* "TXL2"; "TXL1" had 14 words, no counts */
-#define METERS_TXLAST_WORDS  15u
+/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 20 words. */
+#define METERS_TXLAST_MAGIC  0x54584C33u   /* "TXL3"; "TXL2" had 15 words, "TXL1" 14 and no counts */
+#define METERS_TXLAST_WORDS  20u
+#define METERS_TXL_STEADY    8u            /* txlast-raw: the steady counts average the key-up's last 8 results */
 #define METERS_TXL_TEMP_NONE (-32768)   /* the PA temperature not known */
 #define METERS_TXL_KEYED     0x1u          /* keyed now */
 #define METERS_TXL_WATT      0x2u          /* the watt limit acted */
@@ -126,7 +127,16 @@ typedef struct {
     uint32_t temp_kp;         /* PA degC, int16 each: at the key-up (low 16), peak while keyed (high 16) */
     uint32_t temp_un;         /* PA degC at the unkey (low 16, int16); METERS_TXL_TEMP_NONE unknown */
     uint32_t counts;          /* meter-users: forward (low 16) and reflected (high 16) average ADC counts at the forward peak */
+    /* txlast-raw (issue #15): the detectors' average ADC counts (each result 5 reads), forward low 16, reflected high 16 */
+    uint32_t rest;            /* the last result unkeyed before this key-up; 0 when none came */
+    uint32_t first;           /* the key-up's first result */
+    uint32_t steady;          /* the mean of the key-up's last METERS_TXL_STEADY results (fewer in a short key-up) */
+    uint32_t info;            /* the power step at the first result (bits 0-7), results in steady (8-15), results keyed (16-31, at most 65535) */
+    uint32_t now;             /* the latest result, keyed or not: the live rest level between key-ups */
     uint32_t start_ms;        /* not in the read words: the key-up's tick */
+    uint32_t rest_next;       /* not in the read words: the latest unkeyed result, rest at the next key-up */
+    uint32_t results;         /* not in the read words: results keyed */
+    float ring_fwd[METERS_TXL_STEADY], ring_rev[METERS_TXL_STEADY];   /* not in the read words: the last results' counts */
 } meters_txlast_t;
 typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
 void meters_txlast_init(meters_txlast_t *r);
@@ -134,6 +144,8 @@ void meters_txlast_init(meters_txlast_t *r);
 void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz, int16_t temp_c);
 /* Each new reading while keyed: the peaks, and the drive at the forward peak. */
 void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d);
+/* txlast-raw: each new reading while not transmitting: the now word, and rest for the next key-up. */
+void meters_txlast_idle(meters_txlast_t *r, const meters_power_t *p);
 /* A trip while keyed: reason as txprotect's; watt and swr say which of the two it was. */
 void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat);
 

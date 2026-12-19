@@ -300,9 +300,12 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
 {
     const bool was = (r->flags & METERS_TXL_KEYED) != 0;
     if (keyed && !was) {
-        const uint32_t n = r->keyups + 1u;
+        const uint32_t n = r->keyups + 1u, rest = r->rest_next, now = r->now;
         meters_txlast_init(r);
         r->keyups = n;
+        r->rest = rest;       /* txlast-raw: the rest level just before the key-up */
+        r->rest_next = rest;
+        r->now = now;
         r->tx_hz = tx_hz;
         r->start_ms = now_ms;
         r->flags = METERS_TXL_KEYED;
@@ -330,10 +333,45 @@ static uint32_t txl_mw(float w)
     return w > 0.0f ? (w < 4.0e6f ? (uint32_t)(w * 1000.0f + 0.5f) : 4000000000u) : 0u;
 }
 
+static uint32_t txl_pair(float fwd, float rev)
+{
+    return txl_c16(fwd) | txl_c16(rev) << 16;
+}
+
+void meters_txlast_idle(meters_txlast_t *r, const meters_power_t *p)
+{
+    r->now = txl_pair(p->fwd_count, p->rev_count);
+    if (!(r->flags & METERS_TXL_KEYED))
+        r->rest_next = r->now;
+}
+
+/* txlast-raw: the first, steady and now counts, and the step at the first result */
+static void txl_raw(meters_txlast_t *r, const meters_power_t *p, uint8_t step)
+{
+    const uint32_t i = r->results % METERS_TXL_STEADY;
+    if (r->results == 0u)
+        r->first = r->now;
+    r->ring_fwd[i] = p->fwd_count;
+    r->ring_rev[i] = p->rev_count;
+    if (r->results < UINT32_MAX)
+        r->results++;
+    const uint32_t n = r->results < METERS_TXL_STEADY ? r->results : METERS_TXL_STEADY;
+    float f = 0.0f, rv = 0.0f;
+    for (uint32_t k = 0; k < n; k++) {
+        f += r->ring_fwd[k];
+        rv += r->ring_rev[k];
+    }
+    r->steady = txl_pair(f / (float)n, rv / (float)n);
+    const uint32_t step_first = r->results == 1u ? step : (r->info & 0xFFu);
+    r->info = step_first | n << 8 | (r->results < 65535u ? r->results : 65535u) << 16;
+}
+
 void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d)
 {
+    r->now = txl_pair(p->fwd_count, p->rev_count);
     if (!(r->flags & METERS_TXL_KEYED))
         return;
+    txl_raw(r, p, d->step);
     const uint32_t f = txl_mw(p->fwd_w), rv = txl_mw(p->rev_w);
     if (f > r->fwd_mw || r->step == 0u) {
         if (f > r->fwd_mw)
