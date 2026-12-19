@@ -87,6 +87,7 @@ review-5-r5's findings on #5, from 3e3d7bea, 19 Dec 2026. No radio.
 - M4, L2, faa2645b: the web page's Answer sends `F.answerParity(slot)`, the parity opposite the decode's slot, not the even/odd pick. `slotTime` takes FT2's date phase off (now's date, or the day before for a slot more than half a day ahead). web/test/ft8.test.js: 8 pass; with the old web/ft8.js, 1 fails.
 - `cut_slot` left as it is (#158).
 
+Panelsim at e20f96ad: 131/131 scenes pass; ft8ans: ft8ans: 19720 commands, 3 boxes, ok -> build/panelsim/ft8ans.png   areas lit/wanted: scree.
 Tests on e20f96ad: test_fxrun 145/0, test_ft2 571/0, test_ft8 all pass, test_send_glue 85/0, test_send_glue_rx 7/0, test_uimodes 511/0; web ft8.test.js 8/0. Firmware builds (firmware-pmr171, firmware-pmr171-rx): not run.
 
 Next: trace why test_send_glue's fed FT2 engine never finishes a decode (start from the patch above), then fix M1; build both firmware images.
