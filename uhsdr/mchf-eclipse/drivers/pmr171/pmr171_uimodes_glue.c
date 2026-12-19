@@ -51,6 +51,7 @@ static um_state_t s;
 static um_text_t txt;
 static bool ready, up, bar_on;
 static uint32_t bar_ms, last_ms, shown_hz, ft_gen, tick_ms;
+static uint8_t ft_odd;   /* the parity of the slot ft_l was heard in: an answer takes the other */
 static uint8_t mode_was = 0xFFu, shown_s = 0xFFu, shown_sm = 0xFFu;
 static uint16_t shown_bar = 0xFFFFu;
 static char shown_stats[48], shown_strip[48];
@@ -307,7 +308,8 @@ static void ft_send(uint8_t what)
         const um_ft8_line_t *l = &ft_l[ft_idx[s.sel]];
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
-    const int e = Pmr171Ft8_Send(-1, act, s.odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
+    const uint8_t odd = what == UM_SEND_ANSWER ? (uint8_t)(ft_odd ^ 1u) : s.odd;   /* an answer: the decode's other slot */
+    const int e = Pmr171Ft8_Send(-1, act, odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
     s.msg = e == OPE_NO_DATE ? "FT2 needs the date: GPS or CAT sets it"
           : e ? "Send refused: FT8, FT4, FT2 in USB with DIG audio needed"
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
@@ -421,10 +423,7 @@ static void draw_fdv(void)
 static uint32_t period(void) { return pmr171_ft8_mode == FT2_MODE ? 3800u : pmr171_ft8_mode == 2u ? 7500u : 15000u; }
 static um_slot_t slot_now(void)
 {
-    uint8_t clk;
-    uint32_t utc, cyc;
-    (void)Pmr171Ft8_State(&clk, &utc, &cyc);
-    return um_ft8_slot((int64_t)utc, period());
+    return um_ft8_slot(Pmr171Ft8_SlotMs(), period());   /* the sender's clock: FT2's date phase in */
 }
 static void ft_strip(const um_slot_t *sl)
 {
@@ -458,6 +457,7 @@ static void ft_load(void)
     uint32_t gen = 0;
     const struct fx_decode *d = Pmr171Ft8_Decodes(&n, &gen);
     ft_gen = gen;
+    ft_odd = Pmr171Ft8_ListOdd();
     ft_n = 0;
     for (int i = 0; d && i < n && ft_n < FT_MAX; i++, ft_n++)
     {

@@ -11,6 +11,7 @@
 #include CAPS
 #ifndef PMR171_RX_ONLY
 #include "fx_run.h"
+#include "ft2.h"
 #endif
 
 struct stub_ts ts;
@@ -158,6 +159,35 @@ static void test_ft2_date(void)
     pass(10);
     CHECK(link == 0 && panel == 0 && ts.txrx_mode == TRX_MODE_RX, "FT2 with a date: taken: link %d panel %d", link, panel);
     ts.rtc_present = 0;
+    pmr171_ft8_mode = 1;
+    pass(50);
+}
+
+/* FT2 keys up through the glue on 19 Dec 2026, whose date phase is 3,200 ms: in the run's parity on the slot
+ * clock the panel shows (Pmr171Ft8_SlotMs), not later than the late limit; its tones go out and end in their slot */
+static void ft2_rtc_set(uint32_t dr, uint32_t tr) { stub_reg.DR = dr; stub_reg.TR = tr; pass(20); stub_reg.TR = tr + 1u; pass(20); }
+static void test_ft2_keys(void)
+{
+    ts.rtc_present = 1;
+    ft2_rtc_set(0x00261219u, 0x00130000u);   /* 2026-12-19 13:00:00 */
+    pmr171_ft8_mode = FT2_MODE;
+    pass(50);
+    CHECK(ft2_day_phase_ms(ft2_days_from_civil(2026, 12, 19), FT2_PERIOD_MS) == 3200u, "19 Dec: phase 3200 ms");
+    for (uint8_t p = 0; p < 2; p++) {
+        const int r0 = requests;
+        CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_CQ, p, 1500, (const uint8_t *)"", 0) == 0, "FT2 CQ, parity %u", p);
+        const bool keyed = until_keyed(8000);
+        const int64_t c = Pmr171Ft8_SlotMs(), s0 = fx_slot_of(FX_FT2, c);
+        const int32_t into = fx_ms_into(FX_FT2, c);
+        CHECK(keyed && requests == r0 + 1 && fx_parity(s0) == p && into <= (int32_t)fx_run_late_ms(FX_FT2),
+              "FT2 keys in parity %u on the panel's clock: keyed %d, slot parity %d, %d ms in", p, keyed, fx_parity(s0), into);
+        peak = 0;
+        while (ts.txrx_mode == TRX_MODE_TX && fx_slot_of(FX_FT2, Pmr171Ft8_SlotMs()) == s0) pass(10);
+        CHECK(peak > 1000 && ts.txrx_mode == TRX_MODE_RX && ft8_run() != FXR_IDLE, "FT2's tones go out and end in their slot: peak %d run %d stop %d", peak, ft8_run(), ft8_stop());
+        Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        pass(10);
+    }
+    ts.rtc_present = 0;   /* FT2 keys: done */
     pmr171_ft8_mode = 1;
     pass(50);
 }
@@ -370,6 +400,7 @@ int main(void)
     test_crypt();
     test_lsb();
     test_ft2_date();
+    test_ft2_keys();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

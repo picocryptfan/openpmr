@@ -185,6 +185,18 @@ uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice
     return pmr171_ft8_mode;
 }
 
+/* the slot clock the engine and the sender use (ms, the time of day plus FT2's date phase, ft2_phase): the panel's
+ * even/odd and countdown read it, so they show the slots the sends key in */
+int64_t Pmr171Ft8_SlotMs(void)
+{
+    int64_t off;
+    (void)clock_src(&off);
+    return (int64_t)HAL_GetTick() + off + ft2_phase(off);
+}
+
+/* the parity of the slot the decode list was heard in: a panel answer goes in the other one */
+uint8_t Pmr171Ft8_ListOdd(void) { return eng_on() ? (uint8_t)fx_parity(eng_slot()) : 0u; }
+
 void Pmr171Ft8_StationText(char *out, size_t cap)
 {
     char st[17];

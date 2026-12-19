@@ -27,6 +27,8 @@ void Pmr171Ft8_StateMsg(struct oproto_msg *m);                      /* FT8_STATE
 void Pmr171Ft8_Tick(void);
 struct arena *Pmr171Ft8_Arena(void);                               /* the mode arena once it is up, else NULL (SSTV claims it too) */
 struct fx_decode;
+int64_t Pmr171Ft8_SlotMs(void);     /* the slot clock the engine and sends use: FT2's date phase in */
+uint8_t Pmr171Ft8_ListOdd(void);    /* the decode list's slot parity: an answer takes the other */
 const struct fx_decode *Pmr171Ft8_Decodes(int *n, uint32_t *gen);  /* the last slot's decodes (NULL, 0 none); gen counts the lists */
 #ifdef PMR171_RX_ONLY
 #define Pmr171Ft8_Holding() ((_Bool)0)
