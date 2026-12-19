@@ -69,11 +69,11 @@ typedef struct {
 typedef struct {
     uint16_t marker;    /* +0x00: 0x59 in the work copy; else unknown */
     uint8_t  dmr;       /* +0x02: 1 for a DMR channel                 */
-    uint32_t freq_a;    /* +0x18: frequency, Hz (guess: RX)           */
-    uint32_t freq_b;    /* +0x1C: frequency, Hz (guess: TX)           */
+    uint32_t freq_a;    /* +0x18: RX frequency, Hz (CAT 0x40 VFO A)   */
+    uint32_t freq_b;    /* +0x1C: TX frequency, Hz (CAT 0x40 VFO B)   */
     uint8_t  mode;      /* +0x20: demodulator mode, 8 = DMR           */
-    uint32_t tone_tx;   /* +0x34: FM sub-tone sent (guess)            */
-    uint32_t tone_rx;   /* +0x38: FM sub-tone detected (guess)        */
+    uint32_t tone_tx;   /* +0x34: TX FM sub-tone index 0-56 (0x40 d14)*/
+    uint32_t tone_rx;   /* +0x38: RX FM sub-tone index 0-56 (0x40 d15)*/
     uint8_t  squelch;   /* +0x42: FM squelch (guess)                  */
 } calib_channel_rec;
 
