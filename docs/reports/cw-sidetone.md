@@ -26,7 +26,7 @@ So: adding a tone at the pitch to I or Q puts energy at the carrier frequency pl
 
 ## Radio row for the owner's sitting (a key-up, the owner there)
 
-It needs a test build with CW's case back in `spk_mode` (`pmr171_txswitch_glue.c:63`, `TXSW_MODE_CW`), so the amp stays on in CW TX; that build is not made. Radio audio stays muted outside this row.
+It needs a test build with CW's case back in `spk_mode` (`pmr171_txswitch_glue.c:64`, `TXSW_MODE_CW`), so the amp stays on in CW TX; that build is not made. Radio audio stays muted outside this row.
 
 1. CW, step 1 (lowest power), 40 m, into the antenna through the ATU; the CW pitch at 600 Hz; speaker volume low.
 2. Sidetone level 0: key 2 s. Listen at the speaker and the handset jack.
