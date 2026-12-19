@@ -91,3 +91,18 @@ Panelsim at e20f96ad: 131/131 scenes pass; ft8ans: ft8ans: 19720 commands, 3 box
 Tests on e20f96ad: test_fxrun 145/0, test_ft2 571/0, test_ft8 all pass, test_send_glue 85/0, test_send_glue_rx 7/0, test_uimodes 511/0; web ft8.test.js 8/0. Firmware builds (firmware-pmr171, firmware-pmr171-rx): not run.
 
 Next: trace why test_send_glue's fed FT2 engine never finishes a decode (start from the patch above), then fix M1; build both firmware images.
+
+## fix-5-r7
+
+M1 on #5, 19 Dec 2026. No radio.
+
+- Why the fed FT2 engine never finished a decode in test_send_glue (fix-5-r6's question): it did finish, too late. The test ticks the glue once a 10 ms pass and the glue runs one decode slice a pass; FT2's search alone is 74 slices (296 rows, 4 a slice; with silence it finds no candidates), so each decode ended about 740 ms in, past FT2's 600 ms wait, and by e20f96ad's rule FT2 skipped every slot. Traced with prints in a throwaway copy of ft2.c: slots filled every 3.8 s, each decode started at the edge and the next slot's fill began 732 ms in. Not the feed, the engine's slot or phase, or the patch.
+- Fix in the test: with the RX tap fed (the FT2 tests), the glue ticks twice a 10 ms pass, so a decode ends about 370 ms in, inside the 216-466 ms the radio's decodes took on noise (fix-5-r5 above). The FX_RATE feed line moved inside the TX build's block (the RX-only build didn't compile with the patch).
+- M1, 6f9eacae: fix-5-r6's patch as it was, with that test change. `.decoding` for FT2 comes from the engine (`ft2_slot_decoded`: the other side's last slot filled and its decode done, or too late to decode), not the poll flag. test_ft2_edge: CQ 30 ms before an even slot, a 40 ms pass with no glue tick across the edge, then: no key 10 ms in, the key-up after the decode in the same slot by the wait. With the old glue line put back: 2 fails (keyed 30 ms in with the old message, gen 0 to 0).
+- Not changed, for the next review: if the tap gets no audio (`tap_on` false: not USB or LSB), `done_slot` never moves and FT2 never keys; the send refusal already needs USB with DIG audio.
+- "Send refused" message (point 3): not checked. It is "Send refused: FT8, FT4, FT2 in USB with DIG audio needed" (56 characters), drawn in P171_FONT_14 clipped at W - 8 = 312 px (pmr171_uimodes_glue.c msg_draw). A host width check through Pmr171Font_Width didn't build (pmr171_font.c needs uhsdr_board.h's include path); out of calls, so not shortened.
+
+Tests on 6f9eacae: test_fxrun 145/0, test_ft2 571/0, test_ft8 all pass, test_send_glue 89/0, test_send_glue_rx 7/0, test_uimodes 511/0, test_uimodes_rxonly 511/0.
+Firmware on 6f9eacae: firmware-pmr171 rc 0, 0 warning lines, bank 1: layout: bank 1 815132 B used, 102372 B free; sectors 8-9 259607 B; firmware-pmr171-rx rc 0, 0 warning lines, bank 1: layout: bank 1 742840 B used, 174664 B free; sectors 8-9 238043 B.
+
+Next: measure the refusal text with Pmr171Font_Width (or panelsim's ft8ans scene with the stub refusing) and shorten it if it passes 312 px.
