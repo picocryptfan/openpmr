@@ -12,7 +12,8 @@ void fx_run_init(struct fx_run *r)
     r->slot_seen = -1;
 }
 
-uint32_t fx_run_late_ms(uint8_t mode) { return fx_period_ms((enum fx_mode)mode) / 10u; }
+uint32_t fx_run_late_ms(uint8_t mode) { return mode == FX_FT2 ? FXR_FT2_LATE_MS : fx_period_ms((enum fx_mode)mode) / 10u; }
+uint32_t fx_run_wait_ms(uint8_t mode) { return mode == FX_FT2 ? FXR_FT2_WAIT_MS : fx_run_late_ms(mode) / 2u; }
 
 bool fx_run_call_ok(const char *c)
 {
@@ -112,7 +113,7 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
         if (in->tx_on || in->pending) return halt(r, FXR_S_OTHER);
         if (slot == r->slot_seen || fx_parity(slot) != r->parity) return FXR_NONE;
         if (into > late) { r->slot_seen = slot; return FXR_NONE; }      /* too late in this one: the next */
-        if (r->how != FXR_TEXT && in->decoding && into < late / 2u) return FXR_NONE;   /* the reply first */
+        if (r->how != FXR_TEXT && in->decoding && into < fx_run_wait_ms(r->mode)) return FXR_NONE;   /* the reply first */
         r->slot_seen = slot;
         if (r->how != FXR_TEXT && !fx_seq_tx(&r->seq, slot, r->text)) {
             if (r->seq.state < FXS_CQ || r->seq.state > FXS_73) return halt(r, FXR_S_DONE);

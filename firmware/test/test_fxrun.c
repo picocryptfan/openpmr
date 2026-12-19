@@ -54,7 +54,8 @@ static void t_values(void)
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 199, NULL, 6, 0) == FXR_E_VALUE, "hz 199");
     CHECK(fx_run_start(&r, &cfg, FX_FT2 + 1, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_VALUE, "mode past FT2");
     CHECK(fx_run_start(&r, &cfg, FX_FT2, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK && r.mode == FX_FT2, "FT2 starts");
-    CHECK(fx_run_late_ms(FX_FT2) == 380u, "FT2: a tenth of its 3.8 s cycle");
+    CHECK(fx_run_late_ms(FX_FT2) == 1000u && fx_run_wait_ms(FX_FT2) == 600u && fx_run_wait_ms(FX_FT8) == 750u
+          && fx_run_wait_ms(FX_FT4) == 375u, "FT2: a late limit and a decode wait of its own; FT8 and FT4 as before");
     fx_run_stop(&r, FXR_S_LINK);
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 2901, NULL, 6, 0) == FXR_E_VALUE, "hz 2901");
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 2, 1500, NULL, 6, 0) == FXR_E_VALUE, "parity 2");
@@ -247,9 +248,32 @@ static void t_hold(void)
     CHECK(tk(&r, HT + 30100, 0, 0, 0, 0) == FXR_KEY && fx_run_keyed(&r), "done: the next CQ keys");
 }
 
+/* FT2 waits for the last slot's decode past half a tenth of its cycle: the reply goes out once the decode is done */
+static int ft2_key_at(int done_ms, int start_ms)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    if (fx_run_start(&r, &cfg, FX_FT2, FXR_CQ, 0, 1500, NULL, 6, 0) != FXR_OK) return -2;
+    struct fx_run_in in = { .ms = 1, .link_up = 1 };
+    uint32_t lead = 0;
+    for (int t = start_ms; t < 3800; t += 10) {
+        in.utc_ms = 10 * 3800 + t;                /* slot 10: even */
+        in.decoding = t < done_ms;
+        if (fx_run_tick(&r, &in, &lead) == FXR_KEY) return t;
+    }
+    return -1;
+}
+static void t_ft2_wait(void)
+{
+    CHECK(ft2_key_at(460, 0) == 460, "FT2: a decode done 460 ms in, then the key-up: at %d", ft2_key_at(460, 0));
+    CHECK(ft2_key_at(4000, 0) == 600, "FT2: a decode not done keys at the wait's end: at %d", ft2_key_at(4000, 0));
+    CHECK(ft2_key_at(0, 990) == 990 && ft2_key_at(0, 1010) == -1, "FT2: keys up to 1000 ms in, not after");
+}
+
 int main(void)
 {
     t_values();
+    t_ft2_wait();
     t_cq();
     t_stops();
     t_watchdog();

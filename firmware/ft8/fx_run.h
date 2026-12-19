@@ -47,8 +47,15 @@ struct fx_run_in {
 };
 
 void fx_run_init(struct fx_run *r);
-/* the late limit: no key-up and no audio start later than this into the slot (FT8 1500 ms, FT4 750 ms) */
+/* the late limit: no key-up and no audio start later than this into the slot (FT8 1500 ms, FT4 750 ms, FT2 1000 ms) */
 uint32_t fx_run_late_ms(uint8_t mode);
+/* how long into the slot a reply waits for the last slot's decode (FT8 750 ms, FT4 375 ms: half the late limit) */
+uint32_t fx_run_wait_ms(uint8_t mode);
+/* FT2's own: its decodes took 216-466 ms on the radio (median 345, starting about 8 ms before the slot edge), longer
+ * than a tenth of its 3.8 s cycle. The wait covers them; the late limit leaves 400 ms for the key-up after it. A
+ * 2,520 ms frame keyed by 1,000 ms ends by 3,520 ms, inside the slot (docs/reports/ft2-radio.md, fix-5-r5). */
+#define FXR_FT2_WAIT_MS 600u
+#define FXR_FT2_LATE_MS 1000u
 /* a callsign as the sequencer takes it (3-11 of A-Z 0-9 /, a digit in it), a grid ("" or AA00) */
 bool fx_run_call_ok(const char *call);
 bool fx_run_grid_ok(const char *grid);
