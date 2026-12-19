@@ -734,6 +734,9 @@ static void test_mode_key(void)
         CHECK(o.act == UK_A_PANEL && o.panel == UK_P_M_WSPR && w.panel == UK_P_M_WSPR);
     }
     CHECK(uk_mode_of(UK_MD_USB, 2) == UK_MD_FT4 && uk_mode_of(UK_MD_USB, 1) == UK_MD_FT8 && uk_mode_of(UK_MD_USB, 8) == UK_MD_OLIVIA && uk_mode_of(UK_MD_USB, 6) == UK_MD_JS8);
+    /* FT2 (v523 9) shows as its sideband: the other sideband's pick flips it and keeps FT2 on, as FT8 */
+    CHECK(uk_sb_flip(uk_sb_keeper(UK_MD_USB, 9), 0, UK_MD_LSB) == 1 && uk_sb_flip(uk_sb_keeper(UK_MD_LSB, 9), 1, UK_MD_USB) == 0
+          && uk_sb_keeper(UK_MD_USB, 0) == UK_MD_USB && uk_sb_keeper(UK_MD_CW, 9) == UK_MD_CW && uk_sb_keeper(UK_MD_FT8, 1) == UK_MD_FT8);
     CHECK(uk_mode_of(UK_MD_USB, 0) == UK_MD_USB && uk_mode_of(UK_MD_LSB, 1) == UK_MD_FT8);
     CHECK(uk_mode_of(UK_MD_RTTY, 0) == UK_MD_RTTY && uk_mode_of(UK_MODES, 0) == UK_MODES);
     {   /* the menu's FreeDV Squelch (CONFIG_PMR171_FDV_SQL): 0 off, 1 on, as this panel row */

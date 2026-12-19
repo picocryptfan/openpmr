@@ -25,11 +25,12 @@
   const sayTx = t => { $('ft8-tx').textContent = t; };
   function showTx(f) { tx = f; sayTx(F.txLine(f)); $('ft8-stop').classList.toggle('on', f.run !== 0); }
   const parity = () => +$('ft8-parity').value, hz = () => +$('ft8-hz').value;
-  async function sendNow(what, action, text) {
+  async function sendNow(what, action, text, odd) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
-    try { showTx(await F.send(session, action, parity(), hz(), text)); say(what); } catch (e) { sayTx(e.message); }
+    try { showTx(await F.send(session, action, odd === undefined ? parity() : odd, hz(), text)); say(what); } catch (e) { sayTx(e.message); }
   }
-  function answer(l) { sendNow('Answering ' + (F.caller(l.text) || l.text) + '.', O.Ft8Send.ANSWER, l.text); }
+  // an answer goes in the slot opposite the decode's, not the even/odd pick (as the panel)
+  function answer(l, slot) { sendNow('Answering ' + (F.caller(l.text) || l.text) + '.', O.Ft8Send.ANSWER, l.text, F.answerParity(slot)); }
   function showState(f) {
     ft8 = f;
     $('ft8-mode').value = String(f.mode);
@@ -51,7 +52,7 @@
       s.lines.forEach((l, i) => {
         const [snr, dt, hz, text] = F.cells(l), tr = el('tr', l.kind === 1 ? 'cq' : '');
         const ans = el('td', 'ans');
-        if (l.kind === 1 || l.kind === 2) { const b = el('button', '', 'Answer'); b.onclick = () => answer(l); b.title = 'Answer ' + text; ans.append(b); }
+        if (l.kind === 1 || l.kind === 2) { const b = el('button', '', 'Answer'); b.onclick = () => answer(l, s.slot); b.title = 'Answer ' + text; ans.append(b); }
         tr.append(el('td', 'utc', i ? '' : when), el('td', 'num', snr), el('td', 'num dt', dt), el('td', 'num', hz), el('td', 'msg', text), ans);
         body.append(tr);
       });
@@ -64,7 +65,7 @@
   }
   $('ft8-mode').onchange = () => {
     const mode = +$('ft8-mode').value;
-    run(() => mode ? O.FT8_MODES[mode] + ' on: decodes show here at the end of each slot.' : 'Decoding off.', () => F.setMode(session, mode));
+    run(() => mode ? F.modeName(mode) + ' on: decodes show here at the end of each slot.' : 'Decoding off.', () => F.setMode(session, mode));
   };
   $('ft8-clock').onclick = () => run(() => "Slot clock set from this device's clock, " + F.timeOfDay(F.dayMs(Date.now())) + ' UTC. FT8 needs it within about a second.', () => F.setClock(session));
   $('ft8-clear').onclick = () => { decodes.clear(); draw(); };

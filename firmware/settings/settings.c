@@ -20,7 +20,7 @@ static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };  
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
 static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
-static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
+static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "FT2", "" };   /* pmr171_ft8_glue.h */
 static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "" };   /* acall.h acl_mode */
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
@@ -304,10 +304,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 7, 4, ST_NUM, 0, A, 1, -99, 99, 1, "FreeDV SNR squelch", " dB", "", NULL, NULL,
       "With the squelch on, FreeDV is heard only above this signal to noise ratio." },
     /* decoders-mode: 523 and 540 on no page, set by the mode picked (MODE key); settings-move-7: FT8 and the other link decoders, Olivia, the text decoder and WeFax, each the value alone as UHSDR's menu set it */
-    { 523, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 8, 1, "Digital decoding", "", "", o_ft8, NULL,
-      "FT8, FT4, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
+    { 523, 4, ST_LIST, 0, ST_M_NONE, 1, 0, 9, 1, "Digital decoding", "", "", o_ft8, NULL,
+      "FT8, FT4, FT2, JS8, WSPR or Olivia decoding, shown on the link. Also the mode the link sends in." },
     { 524, 4, ST_NUM, ST_F_TX, A, 1, 1, 30, 1, "FT8 TX watchdog", " min", "", NULL, NULL,
-      "FT8 and FT4 sending from the link stops this long after your last command." },
+      "FT8, FT4 and FT2 sending from the link stops this long after your last command." },
     { 667, 4, ST_LIST, ST_F_TX, A, 1, 0, 15, 1, "Olivia pair", "", "", o_olivia, NULL,
       "Olivia or Contestia tones and bandwidth, for the Olivia mode and its sending." },
     { 668, 4, ST_NUM, ST_F_TX, A, 1, 500, 2500, 10, "Olivia centre", " Hz", "", NULL, NULL,

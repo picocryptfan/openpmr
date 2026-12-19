@@ -240,6 +240,9 @@ int uk_sb_kind(unsigned m);
 int uk_sb_pick(const uint8_t *mem, unsigned m);
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
+/* the mode whose sideband rule a pick follows: FT2 (v523 9) has no row of its own and shows as its sideband, so
+ * it follows FT8's: the other sideband's pick flips the sideband and FT2 stays on; any other mode as it is */
+unsigned uk_sb_keeper(unsigned was, uint8_t v523);
 /* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
  * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,
  * DSC 2 on HF or 3 from 30 MHz up, Feld Hell 4, APRS 5, SSTV 6, WeFax 7), 0 for every other mode.

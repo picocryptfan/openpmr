@@ -307,6 +307,11 @@ static void test_cut(void)
     fx_stats(e, &st);
     CHECK(st.cut_slots == 1 && st.decoded_slots == 2);
     printf("tx cut: %u slot cut, %u decoded\n", st.cut_slots, st.decoded_slots);
+    /* a TX in the day's last slot, then midnight: the clock's slots start again near 0 and receive goes on */
+    fx_cut(e, 5759LL * 15000 + 5000);
+    feed_part(e, 0, len, 1 * 15000);
+    CHECK(fx_poll(e, 15000 + 14999, NULL) & FX_EV_DECODE);
+    CHECK(fx_decode(e) >= 1 && fx_list_slot(e) == 1);
     CHECK(fx_close(e) == ARENA_OK);
 }
 

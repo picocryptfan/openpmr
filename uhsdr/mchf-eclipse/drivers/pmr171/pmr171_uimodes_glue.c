@@ -51,6 +51,7 @@ static um_state_t s;
 static um_text_t txt;
 static bool ready, up, bar_on;
 static uint32_t bar_ms, last_ms, shown_hz, ft_gen, tick_ms;
+static uint8_t ft_odd[FT_MAX];   /* each line's slot parity, from its own decode: an answer takes the other */
 static uint8_t mode_was = 0xFFu, shown_s = 0xFFu, shown_sm = 0xFFu;
 static uint16_t shown_bar = 0xFFFFu;
 static char shown_stats[48], shown_strip[48];
@@ -115,7 +116,7 @@ static const char *mode_name(void)
     case UM_M_RTTY: return "RTTY";
     case UM_M_PSK:                  /* UHSDR's table: 31.25, 62.5 or 125 baud, RX and TX alike */
         return psk_ctrl_config.speed_idx == PSK_SPEED_63 ? "PSK63" : psk_ctrl_config.speed_idx == PSK_SPEED_125 ? "PSK125" : "PSK31";
-    default: return Pmr171Js8Ui_On() ? "JS8" : pmr171_ft8_mode == 2u ? "FT4" : "FT8";
+    default: return Pmr171Js8Ui_On() ? "JS8" : pmr171_ft8_mode == FT2_MODE ? "FT2" : pmr171_ft8_mode == 2u ? "FT4" : "FT8";
     }
 }
 static void fmt_hz(char *b, size_t n, uint32_t hz)
@@ -293,9 +294,9 @@ static void draw_dec(void)
 #define FT_CQ_HZ 1500u   /* the audio offset of a panel CQ */
 static void ft_send(uint8_t what)
 {
-    if ((pmr171_ft8_mode != 1u && pmr171_ft8_mode != 2u) || Pmr171Js8Ui_On() || Pmr171WsprUi_On())
+    if ((pmr171_ft8_mode != 1u && pmr171_ft8_mode != 2u && pmr171_ft8_mode != FT2_MODE) || Pmr171Js8Ui_On() || Pmr171WsprUi_On())
     {
-        s.msg = "Sends from here: FT8 and FT4 only";
+        s.msg = "Sends from here: FT8, FT4, FT2 only";
         return;
     }
     uint8_t act = OPROTO_FT8_CQ;
@@ -307,8 +308,10 @@ static void ft_send(uint8_t what)
         const um_ft8_line_t *l = &ft_l[ft_idx[s.sel]];
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
-    const int e = Pmr171Ft8_Send(-1, act, s.odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
-    s.msg = e ? "Send refused: FT8 or FT4 in USB with DIG audio needed"
+    const uint8_t odd = what == UM_SEND_ANSWER ? (uint8_t)(ft_odd[ft_idx[s.sel]] ^ 1u) : s.odd;   /* an answer: the decode's other slot */
+    const int e = Pmr171Ft8_Send(-1, act, odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
+    s.msg = e == OPE_NO_DATE ? "FT2 needs the date: GPS or CAT sets it"
+          : e ? "Send refused: needs SSB, DIG audio"   /* 285 px of the 312 (fix-5-r8); USB or LSB, as the glue takes */
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
 }
 #endif
@@ -417,13 +420,10 @@ static void draw_fdv(void)
     fdv_list();
     fdv_msg();
 }
-static uint32_t period(void) { return pmr171_ft8_mode == 2u ? 7500u : 15000u; }
+static uint32_t period(void) { return pmr171_ft8_mode == FT2_MODE ? 3800u : pmr171_ft8_mode == 2u ? 7500u : 15000u; }
 static um_slot_t slot_now(void)
 {
-    uint8_t clk;
-    uint32_t utc, cyc;
-    (void)Pmr171Ft8_State(&clk, &utc, &cyc);
-    return um_ft8_slot((int64_t)utc, period());
+    return um_ft8_slot(Pmr171Ft8_SlotMs(), period());   /* the sender's clock: FT2's date phase in */
 }
 static void ft_strip(const um_slot_t *sl)
 {
@@ -463,6 +463,7 @@ static void ft_load(void)
         memcpy(ft_text[ft_n], d[i].text, FX_TEXT_LEN);
         ft_text[ft_n][FX_TEXT_LEN - 1] = 0;
         ft_l[ft_n] = (um_ft8_line_t){ d[i].snr, d[i].hz, ft_text[ft_n] };
+        ft_odd[ft_n] = (uint8_t)fx_parity(d[i].slot);
     }
     um_ft8_order(ft_l, ft_n, s.sort, ft_idx);
     s.lines = ft_n;

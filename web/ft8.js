@@ -4,16 +4,28 @@
   'use strict';
   const O = root.Oproto || require('./oproto.js');
   const T = O.T;
-  const SLOT_MS = [0, 15000, 7500]; // by mode: off, FT8, FT4
+  const SLOT_MS = [0, 15000, 7500, , , , , , , 3800]; // by mode: off, FT8, FT4; 9 FT2
   const KEEP_SLOTS = 40, KEEP_LINES = 300;
 
   // ms of the UTC day for a time in ms since 1970 (Date.now()) or a Date
   function dayMs(t) { const ms = typeof t === 'number' ? t : t.getTime(); return ((Math.floor(ms) % O.FT8_DAY_MS) + O.FT8_DAY_MS) % O.FT8_DAY_MS; }
-  // a slot's start, UTC: 12:00:15, or 12:00:07.5 for FT4's half seconds
-  function slotTime(slot, mode) {
-    const ms = (slot * (SLOT_MS[mode] || SLOT_MS[1])) % O.FT8_DAY_MS, s = Math.floor(ms / 1000), p = n => String(n).padStart(2, '0');
+  // FT2's date phase: its slots run on from 1 Jan 1970, so its slot numbers count from (days * 86,400,000) mod 7,600 ms
+  // before the day's start (firmware ft2_date_phase_ms)
+  function ft2Phase(days) { const p = 2 * SLOT_MS[9], r = ((days % p) * (O.FT8_DAY_MS % p)) % p; return r < 0 ? r + p : r; }
+  // a slot's start, UTC: 12:00:15, or 12:00:07.5 for FT4's half seconds. FT2's slot numbers carry the date phase: taken
+  // off with now's date, or the day before's for a slot more than half a day ahead of now
+  function slotTime(slot, mode, now = Date.now()) {
+    let ms = (slot * (SLOT_MS[mode] || SLOT_MS[1])) % O.FT8_DAY_MS;
+    if (mode === 9) {
+      const days = Math.floor(now / O.FT8_DAY_MS), raw = ms, at = d => (((raw - ft2Phase(d)) % O.FT8_DAY_MS) + O.FT8_DAY_MS) % O.FT8_DAY_MS;
+      ms = at(days);
+      if (ms - dayMs(now) > O.FT8_DAY_MS / 2) ms = at(days - 1);
+    }
+    const s = Math.floor(ms / 1000), p = n => String(n).padStart(2, '0');
     return p(Math.floor(s / 3600)) + ':' + p(Math.floor(s / 60) % 60) + ':' + p(s % 60) + (ms % 1000 ? '.' + Math.floor((ms % 1000) / 100) : '');
   }
+  // an answer to a decode goes in the other slot parity from the one it was heard in
+  function answerParity(slot) { return (((slot % 2) + 2) % 2) ^ 1; }
   // UTC ms of the day as HH:MM:SS
   function timeOfDay(ms) { const s = Math.floor(ms / 1000), p = n => String(n).padStart(2, '0'); return p(Math.floor(s / 3600) % 24) + ':' + p(Math.floor(s / 60) % 60) + ':' + p(s % 60); }
   // one decode line as the panel shows it: [SNR dB, dt s, offset Hz, message]
@@ -116,9 +128,9 @@
   }
 
   // FT8_STATE's mode by name: FT8_CTL's, JS8's submodes while JS8 runs, WSPR (7) and Olivia (8)
-  const MODE_NAMES = ['off', 'FT8', 'FT4', 'JS8 Normal', 'JS8 Fast', 'JS8 Turbo', 'JS8 Slow', 'WSPR', 'Olivia or Contestia'];
+  const MODE_NAMES = ['off', 'FT8', 'FT4', 'JS8 Normal', 'JS8 Fast', 'JS8 Turbo', 'JS8 Slow', 'WSPR', 'Olivia or Contestia', 'FT2'];
   const modeName = m => MODE_NAMES[m] || 'mode ' + m;
-  const api = { MODE_NAMES, modeName, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, timeOfDay, cells, Decodes, SLOT_MS,
+  const api = { MODE_NAMES, modeName, STATION_LABEL, stationFromSetting, readStation, setMode, setClock, dayMs, slotTime, answerParity, timeOfDay, cells, Decodes, SLOT_MS,
     HZ_MIN, HZ_MAX, checkCall, checkGrid, parseStation, setStation, send, stop, txLine, caller };
   root.OprotoFt8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

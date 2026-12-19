@@ -54,7 +54,7 @@
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
   const Err = { UNKNOWN_TYPE: 1, BAD_LENGTH: 2, BAD_VALUE: 3, LISTEN_ONLY: 4, HELLO_FIRST: 5,
-    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14, NOT_ON_LINK: 15 };
+    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14, NOT_ON_LINK: 15, NO_DATE: 16 };
   const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5, GPS: 6 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };
@@ -69,6 +69,7 @@
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
   const FT8_OLIVIA = 8;   // FT8_CTL mode: Olivia or Contestia (FT8_CTL takes 0, 1, 2 and 8)
+  const FT8_FT2 = 9; // FT2 (ft2-radio): FT8_CTL and FT8_LIST's mode 9
   const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop', 'GPS'];
   const FT8_KINDS = ['other', 'CQ', 'call', 'grid', 'report', 'R report', 'RRR', 'RR73', '73'];
   // FT8 and FT4 sending (cap bit 14): FT8_SEND's actions, FT8_TX's run, step and stop (firmware/ft8/fx_run.h), by number
@@ -478,7 +479,7 @@
     const most = js8 ? JS8_FRAME_MAX : FT8_TEXT_MAX, name = js8 ? 'JS8_LIST' : 'FT8_LIST';
     if (p.length < 5) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes, needs 5');
     const out = js8 ? { slot: dv.getUint16(0, true), sub: p[2], flags: p[3], lines: [] } : { slot: dv.getUint16(0, true), mode: p[2], flags: p[3], lines: [] }, n = p[4];
-    if (js8 ? out.sub >= JS8_SUBS.length : out.mode === 0 || out.mode >= FT8_MODES.length) throw new OprotoError(Err.BAD_VALUE, name + ' mode ' + p[2]);
+    if (js8 ? out.sub >= JS8_SUBS.length : out.mode === 0 || (out.mode >= FT8_MODES.length && out.mode !== FT8_FT2)) throw new OprotoError(Err.BAD_VALUE, name + ' mode ' + p[2]);
     let at = 5;
     for (let i = 0; i < n; i++) {
       const m = at + FT8_LINE_HEAD <= p.length ? p[at + 6] : -1;
@@ -661,7 +662,7 @@
       || (type === T.MEM_SET && f.mode > MODE_MAX) || (type === T.CHAN_READ && f.count === 0) || (type === T.AUDIO && f.format !== 1)
       || (type === T.MENU_READ && f.count === 0) || (type === T.MENU_ITEM && f.kind >= MENU_KINDS.length)
       || (type === T.SET_STEP && f.steps === 0) || (type === T.TEXT_STATE_GET && !(f.target >= 1 && f.target <= 4))
-      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length && f.mode !== FT8_OLIVIA) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
+      || (type === T.FT8_CTL && f.mode >= FT8_MODES.length && f.mode !== FT8_OLIVIA && f.mode !== FT8_FT2) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
       || (type === T.JS8_SEND && (f.action > 4 || (f.action === 4 && f.value > 0x7F)))
       || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));

@@ -5,9 +5,10 @@
 #include <stddef.h>
 struct oproto_msg;
 
-extern uint8_t pmr171_ft8_mode;         /* EEPROM_PMR171_FT8: 0 off (default), 1 FT8, 2 FT4, 3-6 JS8 Normal, Fast, Turbo, Slow, 7 WSPR, 8 Olivia */
+extern uint8_t pmr171_ft8_mode;         /* EEPROM_PMR171_FT8: 0 off (default), 1 FT8, 2 FT4, 3-6 JS8 Normal, Fast, Turbo, Slow, 7 WSPR, 8 Olivia, 9 FT2 */
 #define FT8_MODE_DEFAULT 0u
-#define FT8_MODE_MAX     8u
+#define FT8_MODE_MAX     9u
+#define FT2_MODE         9u             /* FT2 (firmware/ft2): FT4's frame at twice the rate, 3.8 s cycles */
 #define WSPR_MODE        7u             /* pmr171_wspr_glue.c */
 #define OLIVIA_MODE      8u             /* pmr171_olivia_glue.c: Olivia or Contestia, the pair its own setting */
 
@@ -26,6 +27,7 @@ void Pmr171Ft8_StateMsg(struct oproto_msg *m);                      /* FT8_STATE
 void Pmr171Ft8_Tick(void);
 struct arena *Pmr171Ft8_Arena(void);                               /* the mode arena once it is up, else NULL (SSTV claims it too) */
 struct fx_decode;
+int64_t Pmr171Ft8_SlotMs(void);     /* the slot clock the engine and sends use: FT2's date phase in */
 const struct fx_decode *Pmr171Ft8_Decodes(int *n, uint32_t *gen);  /* the last slot's decodes (NULL, 0 none); gen counts the lists */
 #ifdef PMR171_RX_ONLY
 #define Pmr171Ft8_Holding() ((_Bool)0)

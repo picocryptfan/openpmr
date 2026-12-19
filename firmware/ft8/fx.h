@@ -12,7 +12,7 @@
 #include <stdint.h>
 #include "arena.h"
 
-enum fx_mode { FX_FT8 = 0, FX_FT4 = 1 };
+enum fx_mode { FX_FT8 = 0, FX_FT4 = 1, FX_FT2 = 2 };   /* FX_FT2: fx_run and the period only; its engine is firmware/ft2 */
 
 #define FX_RATE        12000u  /* the decoder's rate */
 #define FX_MAX_DECODES 50

@@ -12,7 +12,8 @@ void fx_run_init(struct fx_run *r)
     r->slot_seen = -1;
 }
 
-uint32_t fx_run_late_ms(uint8_t mode) { return fx_period_ms((enum fx_mode)mode) / 10u; }
+uint32_t fx_run_late_ms(uint8_t mode) { return mode == FX_FT2 ? FXR_FT2_LATE_MS : fx_period_ms((enum fx_mode)mode) / 10u; }
+uint32_t fx_run_wait_ms(uint8_t mode) { return mode == FX_FT2 ? FXR_FT2_WAIT_MS : fx_run_late_ms(mode) / 2u; }
 
 bool fx_run_call_ok(const char *c)
 {
@@ -37,7 +38,7 @@ int fx_run_start(struct fx_run *r, const struct fx_seq_cfg *c, uint8_t mode, uin
                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms)
 {
     if (!fx_run_call_ok(c->mycall) || !fx_run_grid_ok(c->mygrid)) return FXR_E_CALL;
-    if (mode > FX_FT4 || how < FXR_CQ || how > FXR_TEXT || parity > 1 || hz < FXR_HZ_MIN || hz > FXR_HZ_MAX
+    if (mode > FX_FT2 || how < FXR_CQ || how > FXR_TEXT || parity > 1 || hz < FXR_HZ_MIN || hz > FXR_HZ_MAX
         || wd_min < FXR_WD_MIN || wd_min > FXR_WD_MAX) return FXR_E_VALUE;
     struct fx_decode d;
     if (how != FXR_CQ && (!text || !text[0] || strlen(text) >= FX_TEXT_LEN)) return FXR_E_VALUE;
@@ -111,8 +112,11 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
         }
         if (in->tx_on || in->pending) return halt(r, FXR_S_OTHER);
         if (slot == r->slot_seen || fx_parity(slot) != r->parity) return FXR_NONE;
-        if (into > late) { r->slot_seen = slot; return FXR_NONE; }      /* too late in this one: the next */
-        if (r->how != FXR_TEXT && in->decoding && into < late / 2u) return FXR_NONE;   /* the reply first */
+        if (into > (r->mode == FX_FT2 ? fx_run_wait_ms(r->mode) : late)) { r->slot_seen = slot; return FXR_NONE; }   /* too late in this one: the next */
+        if (r->how != FXR_TEXT && in->decoding) {
+            if (into < fx_run_wait_ms(r->mode)) return FXR_NONE;           /* the reply first */
+            if (r->mode == FX_FT2) { r->slot_seen = slot; return FXR_NONE; }   /* FT2: not the old message over a reply: the next round */
+        }
         r->slot_seen = slot;
         if (r->how != FXR_TEXT && !fx_seq_tx(&r->seq, slot, r->text)) {
             if (r->seq.state < FXS_CQ || r->seq.state > FXS_73) return halt(r, FXR_S_DONE);

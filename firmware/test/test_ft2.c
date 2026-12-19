@@ -6,6 +6,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stddef.h>
 #include <string.h>
 #include "arena.h"
 #include "ft2.h"
@@ -61,6 +62,16 @@ static int run_slot(struct ft2 *e, uint32_t rate)
     for (uint32_t i = 0; i < n; i += step) ft2_feed(e, slot_buf + i, step, t0 + i * 1000LL / rate);
     if (!(ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE)) return -1;
     return ft2_decode(e);
+}
+
+/* slot_buf fed as a new slot, as run_slot, without its decode: true once it waits for one */
+static bool feed_slot(struct ft2 *e, uint32_t rate)
+{
+    const uint32_t n = SLOT_N * (rate / 12000u), step = rate / 100u;
+    static int64_t next = 5000;
+    const int64_t t0 = next++ * FT2_PERIOD_MS;
+    for (uint32_t i = 0; i < n; i += step) ft2_feed(e, slot_buf + i, step, t0 + i * 1000LL / rate);
+    return (ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE) != 0;
 }
 
 static struct ft2 *open12(uint32_t rate)
@@ -225,6 +236,114 @@ static void test_snr(bool table)
     ft2_close(e);
 }
 
+/* the radio's slices (ft2-radio): the same list as the whole decode; the search FT2_SEARCH_ROWS rows a call */
+static void test_sliced(void)
+{
+    struct ft2 *e = open12(12000);
+    CHECK(make_slot("CQ K1ABC FN42", 1000.0f, 0.2f, -6.0f, 12000) == 0);
+    CHECK(feed_slot(e, 12000));
+    const int whole = ft2_decode(e);
+    int nw;
+    const struct fx_decode *lw = ft2_list(e, &nw);
+    static struct fx_decode keep[FX_MAX_DECODES];
+    memcpy(keep, lw, sizeof keep[0] * (size_t)nw);
+    CHECK(whole >= 1 && find(e, "CQ K1ABC FN42") != NULL);
+    int r, calls = 0;
+    CHECK(feed_slot(e, 12000));
+    while ((r = ft2_decode_step(e, 1 << 30)) == FX_DECODE_MORE) calls++;
+    printf("test_sliced: %d search slices\n", calls);
+    CHECK(calls >= 60 && calls <= 80);       /* 2 x 2 subs x 74 time offsets (3.8 s of 24 ms blocks), 4 a call */
+    CHECK(r == whole);
+    const int search = calls;
+    calls = 0;
+    CHECK(feed_slot(e, 12000));
+    while ((r = ft2_decode_step(e, 1)) == FX_DECODE_MORE) calls++;
+    CHECK(r == whole);
+    CHECK(calls > search + 1);               /* the candidates one a call after the search */
+    int n1;
+    const struct fx_decode *l1 = ft2_list(e, &n1);
+    CHECK(n1 == nw);
+    for (int i = 0; i < n1 && i < nw; i++)
+        CHECK(strcmp(l1[i].text, keep[i].text) == 0 && l1[i].hz == keep[i].hz && l1[i].dt_cs == keep[i].dt_cs);
+    CHECK(ft2_decode_step(e, 1) == -1);      /* nothing waits */
+    ft2_close(e);
+}
+
+/* the cycle clock: POTACAT's 3.8 s cycles from the epoch, from the time of day and the date */
+static void test_clock(void)
+{
+    CHECK(ft2_days_from_civil(1970, 1, 1) == 0);
+    CHECK(ft2_days_from_civil(2000, 1, 1) == 10957);
+    CHECK(ft2_days_from_civil(2000, 3, 1) == 11017);
+    CHECK(ft2_days_from_civil(2026, 12, 15) == 20802);
+    CHECK(ft2_day_phase_ms(0, FT2_PERIOD_MS) == 0 && ft2_day_phase_ms(1, FT2_PERIOD_MS) == 3200u);
+    CHECK(ft2_day_phase_ms(19, FT2_PERIOD_MS) == 0);   /* 19 days: a whole number of cycles */
+    for (int64_t d = 20802; d < 20802 + 3; d++)
+        for (int64_t t = 0; t < 86400000; t += 7777777) {
+            const int64_t epoch = d * 86400000LL + t;
+            CHECK(ft2_ms_into(FT2_PERIOD_MS, t + ft2_day_phase_ms(d, FT2_PERIOD_MS)) == (int32_t)(epoch % 3800));
+        }
+    /* the date for each clock across UTC midnight (ft2_days_near): the RTC latched its date d with a time of day
+     * that runs on past midnight, or latched again after it; the link's or GPS's time of day is 2.5 s ahead or behind
+     * and wrapped (or not) on its own. Each must give the epoch's true phase, d's or d+1's as its clock says. */
+    const int64_t D = 86400000, d0 = 20805;
+    for (int64_t true_ms = D - 9000; true_ms < D + 9000; true_ms += 500)        /* from d0's midnight */
+        for (int skew = -2500; skew <= 2500; skew += 2500)                     /* 0: the RTC itself */
+            for (int latch = 0; latch < 2; latch++)                          /* RTC date from before or after */
+                for (int wrap = 0; wrap < 2; wrap++) {                       /* the source wrapped at its midnight */
+                    const int64_t rd = latch && true_ms >= D ? d0 + 1 : d0, rtod = d0 * D + true_ms - rd * D;
+                    int64_t stod = true_ms + skew;
+                    if (wrap && stod >= D) stod -= D;
+                    const int64_t days = ft2_days_near(rd, rtod, stod), want = (d0 * D + true_ms + skew) % 3800;
+                    CHECK(ft2_ms_into(FT2_PERIOD_MS, stod + ft2_day_phase_ms(days, FT2_PERIOD_MS)) == (int32_t)want);
+                }
+    /* even and odd at each midnight, 2025 to 2034: each side's slot has the epoch slot's parity (no flip in a run) */
+    int flips = 0;
+    for (int64_t d = 20089; d < 20089 + 3653; d++)
+        for (int side = 0; side < 2; side++) {
+            const int64_t day = d + side, tod = side ? 0 : D - 1, epoch = day * D + tod;
+            if (((tod + ft2_date_phase_ms(day)) / 3800 - epoch / 3800) & 1) flips++;
+            if (ft2_ms_into(FT2_PERIOD_MS, tod + ft2_date_phase_ms(day)) != (int32_t)(epoch % 3800)) flips++;
+        }
+    CHECK(flips == 0);
+    CHECK(ft2_days_near(d0, 1000, -500) == d0 && ft2_days_near(d0, D + 1000, 500) == d0 + 1
+          && ft2_days_near(d0 + 1, 1000, D - 1000) == d0);   /* the same day, the source past midnight, the RTC past it */
+    CHECK(fx_period_ms(FX_FT2) == 3800u && fx_slot_of(FX_FT2, 7600) == 2 && fx_ms_into(FX_FT2, 7700) == 100);
+    CHECK(fx_period_ms(FX_FT4) == 7500u && fx_period_ms(FX_FT8) == 15000u);
+}
+
+/* the decode-time counter run.py diag reads */
+static void test_time(void)
+{
+    struct ft2_time t;
+    ft2_time_reset(&t);
+    CHECK(t.magic == FT2_TIME_MAGIC && t.decodes == 0);
+    CHECK(sizeof t >= 4u * FT2_TIME_WORDS && offsetof(struct ft2_time, last_n) == 4u * (FT2_TIME_WORDS - 1u));
+    ft2_time_slice(&t, 100, 900, -1);
+    CHECK(t.running == 0 && t.slice_worst == 0);
+    ft2_time_slice(&t, 500, 1000, FX_DECODE_MORE);
+    ft2_time_slice(&t, 700, 1010, FX_DECODE_MORE);
+    ft2_time_slice(&t, 300, 1040, 3);
+    CHECK(t.decodes == 1 && t.last_cyc == 1500u && t.last_ms == 40u && t.last_n == 3u && t.slice_worst == 700u);
+    ft2_time_slice(&t, 200, 5000, 0);
+    CHECK(t.decodes == 2 && t.last_cyc == 200u && t.worst_cyc == 1500u && t.last_ms == 0u && t.worst_ms == 40u);
+}
+
+/* a TX in the day's last slot, then midnight: the slots start again near 0 and receive goes on (not deaf) */
+static void test_cut_midnight(void)
+{
+    struct ft2 *e = open12(12000);
+    CHECK(e != NULL);
+    if (!e) return;
+    CHECK(make_slot("CQ K1ABC FN42", 1000.0f, 0.5f, -6.0f, 12000) == 0);
+    const int64_t end = 22735LL * FT2_PERIOD_MS, t0 = 2LL * FT2_PERIOD_MS;
+    for (uint32_t i = 0; i < SLOT_N / 3; i += 120) ft2_feed(e, slot_buf + i, 120, end + i / 12);
+    ft2_cut(e, end + 1300);
+    for (uint32_t i = 0; i < SLOT_N; i += 120) ft2_feed(e, slot_buf + i, 120, t0 + i / 12);
+    CHECK((ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE) && ft2_decode(e) >= 1 && find(e, "CQ K1ABC FN42") != NULL);
+    ft2_close(e);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -234,6 +353,10 @@ int main(int argc, char **argv)
     test_cross();
     test_messages();
     test_rate_and_late();
+    test_sliced();
+    test_clock();
+    test_time();
+    test_cut_midnight();
     test_snr(table);
     printf("test_ft2: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

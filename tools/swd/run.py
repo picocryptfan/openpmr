@@ -368,10 +368,10 @@ RAM_ROWS = ("rom-dfu", "key", "ft8-mode")   # need --write: a RAM word (rom-dfu 
 KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
 KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_ADDR))
 # ft8-mode (rx-trials-2): pmr171_ft8_mode alone (fork pmr171_ft8_glue.h: 0 off, 1 FT8, 2 FT4, 3-6 JS8, 7 WSPR,
-# 8 Olivia), one byte of RAM at the ELF's address, the core running: read; with --value and --write, write,
+# 8 Olivia, 9 FT2), one byte of RAM at the ELF's address, the core running: read; with --value and --write, write,
 # 500 ms, read. Without --value it only reads.
-FT8_SYM, FT8_MODE_MAX, FT8_WAIT_MS = "pmr171_ft8_mode", 8, 500
-FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a-f]{8}) 0x0([0-8])" % FT8_WAIT_MS)
+FT8_SYM, FT8_MODE_MAX, FT8_WAIT_MS = "pmr171_ft8_mode", 9, 500
+FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a-f]{8}) 0x0([0-9])" % FT8_WAIT_MS)
 
 
 # nor-read (nor-flash): the SPI NOR's probe result and a dump of the whole chip, the chip read only.
@@ -1264,7 +1264,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx) + ft2_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1400,6 +1400,30 @@ def txlast_lines(reads, ctx):
 def txl_temp(v):
     """One int16 of pmr171_txlast's temperature words, in degC; 0x8000 is not known."""
     return "not known" if v == 0x8000 else "%d degC" % (v - 0x10000 if v & 0x8000 else v)
+
+
+FT2_SYM, FT2_WORDS, FT2_MAGIC = "pmr171_ft2_time", 8, 0x54325446   # firmware/ft2/ft2.h struct ft2_time, "FT2T"
+CYCLES_PER_MS = 480000                                              # the M7 at 480 MHz (FT8_STATE's slice_cycles)
+FT2_LATE_MS = 500                                                   # ft2.h: a cycle whose audio starts later isn't decoded
+
+
+def ft2_lines(reads, ctx):
+    """FT2's decode time (the fork's pmr171_ft2_time: all slices of a cycle's decode), when the image has it."""
+    if ctx.get("ft2") is None:
+        return []
+    w = words_at(reads, ctx["ft2"], FT2_WORDS, 0)
+    if w is None:
+        return ["ft2 decode time: the read of %s missing" % FT2_SYM]
+    if w[0] != FT2_MAGIC:
+        return ["ft2 decode time: not recorded, FT2 has not been on since start"]
+    out = ["ft2 decode time: %d decodes; last %d cycles (%.1f ms CPU), %d ms wall, %d decoded; worst %d cycles "
+           "(%.1f ms CPU), %d ms wall; longest slice %d cycles (%.2f ms)"
+           % (w[1], w[2], w[2] / CYCLES_PER_MS, w[4], w[7], w[3], w[3] / CYCLES_PER_MS, w[5], w[6],
+              w[6] / CYCLES_PER_MS)]
+    if w[5] > FT2_LATE_MS:
+        out.append("ft2 worst wall over %d ms: a cycle after it may have gone undecoded (ft2.c subblock_done)"
+                   % FT2_LATE_MS)
+    return out
 
 
 def mpu_lines(reads, ctx):
@@ -2024,9 +2048,10 @@ def prepare(args, tmp, dry_run):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
         ctx["txl"] = diag_symbol(args.elf, TXL_SYM, TXL_WORDS, need=False)   # tx-meter; None before it
+        ctx["ft2"] = diag_symbol(args.elf, FT2_SYM, FT2_WORDS, need=False)   # ft2-radio; None before it
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS), (ctx["ft2"], FT2_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":

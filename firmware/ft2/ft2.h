@@ -49,7 +49,41 @@ void ft2_cut(struct ft2 *e, int64_t t_ms);
 /* decodes the waiting slot: the count, or -1 with nothing waiting.
  * dt_cs in the list is from the slot's start (FT2 has no 0.5 s nominal) */
 int ft2_decode(struct ft2 *e);
+/* one slice of it, as fx_decode_step: the search FT2_SEARCH_ROWS rows a call (a row: one time offset across
+ * the band), then max_cand candidates a call; FX_DECODE_MORE until done, then as ft2_decode */
+#define FT2_SEARCH_ROWS 4
+int ft2_decode_step(struct ft2 *e, int max_cand);
+void ft2_set_offset(struct ft2 *e, int64_t offset_ms);
+
+/* POTACAT counts 3.8 s cycles from 1970-01-01 00:00 UTC; a UTC day isn't a whole number of them (22736.8),
+ * so a clock of the time of day needs the date: add ft2_day_phase_ms(days) to it before ft2_slot_of */
+int64_t ft2_days_from_civil(int y, unsigned m, unsigned d);
+uint32_t ft2_day_phase_ms(int64_t days, uint32_t period_ms);
+/* the date's phase modulo two cycles (7,600 ms): a day isn't a whole number of pairs of cycles, so modulo one
+ * cycle even and odd would flip at most midnights; modulo two they are the epoch's on either side */
+uint32_t ft2_date_phase_ms(int64_t days);
+/* the date that goes with a time of day tod_ms (ms from a midnight, may run past a day or below 0): ref_days and
+ * ref_tod_ms are a date and a time of day taken together (the RTC's); the day for tod_ms is the one that puts it
+ * nearest that instant, so a clock that has crossed UTC midnight before or after the reference gets its own date */
+int64_t ft2_days_near(int64_t ref_days, int64_t ref_tod_ms, int64_t tod_ms);
+
+/* the decode-time counter (the fork's pmr171_ft2_time, read by tools/swd/run.py diag): the first 8 words */
+#define FT2_TIME_MAGIC 0x54325446u                /* "FT2T" */
+#define FT2_TIME_WORDS 8u
+struct ft2_time {
+    uint32_t magic, decodes;
+    uint32_t last_cyc, worst_cyc;                 /* CPU cycles a slot's decode took, all its slices */
+    uint32_t last_ms, worst_ms;                   /* ms from its first slice to its end */
+    uint32_t slice_worst, last_n;                 /* the longest slice, cycles; the last decode's count */
+    uint32_t run_cyc, run_t0, running;            /* the decode under way */
+};
+void ft2_time_reset(struct ft2_time *t);
+/* a slice took cycles, ended at now_ms and ft2_decode_step gave r */
+void ft2_time_slice(struct ft2_time *t, uint32_t cycles, uint32_t now_ms, int r);
 const struct fx_decode *ft2_list(const struct ft2 *e, int *n);
+int64_t ft2_list_slot(const struct ft2 *e);
+/* the slot's waterfall is filled and its decode done (or it had none to do: its audio started too late) */
+bool ft2_slot_decoded(const struct ft2 *e, int64_t slot);
 struct fx_tx *ft2_txbuf(struct ft2 *e);
 size_t ft2_arena_used(const struct ft2 *e);
 #endif

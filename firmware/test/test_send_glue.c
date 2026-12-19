@@ -11,12 +11,15 @@
 #include CAPS
 #ifndef PMR171_RX_ONLY
 #include "fx_run.h"
+#include "ft2.h"
 #endif
 
 struct stub_ts ts;
 struct stub_reg stub_reg;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, offs, keys, in_ctl[2] = { 1, 1 }, err, replied;
+static int rx_feed, skip_tick;   /* FT2 tests: the RX tap fed with silence each pass; passes whose glue tick doesn't run */
+void Pmr171Ft8_AudioTap(const float *x, uint16_t n, uint32_t rate);
 static int peak __attribute__((unused));   /* the TX audio's peak while TX is on */
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
@@ -64,8 +67,13 @@ static void pass(int ms)
 {
     for (int k = 0; k < ms; k += 10) {
         if (ts.ptt_req && !ts.tx_disable) { ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = false; }
-        Pmr171Ft8_Tick();
+        /* FT2 tests: two glue passes each 10 ms. FT2's search alone is 74 slices (296 rows, 4 a slice), one a pass,
+         * so at one pass a 10 ms the decode would end 740 ms in, past the 600 ms wait, and FT2 would never key; two
+         * put it at 370 ms, inside the 216-466 ms the radio's decodes took on noise (docs/reports/ft2-radio.md) */
+        for (int j = 0; j < (rx_feed ? 2 : 1); j++)
+            if (!skip_tick) Pmr171Ft8_Tick();
 #ifndef PMR171_RX_ONLY
+        if (rx_feed) { static const float z[FX_RATE / 100]; Pmr171Ft8_AudioTap(z, FX_RATE / 100, FX_RATE); }
         AudioSample_t a[480];
         for (int i = 0; i < 480; i++) a[i].l = a[i].r = 7;     /* the PC's audio */
         Pmr171Ft8_TxAudio(a, 480);
@@ -124,6 +132,111 @@ static void test_ft8(void)
     pass(31000);
     CHECK(requests == r0, "FT8: nothing after the watchdog");
     pmr171_ft8_wd = FT8_WD_DEFAULT;
+}
+
+/* FT2 sends only with the RTC's date (ft2_send_allowed), the link's and the panel's; FT8 and FT4 don't need it */
+static int panel_cq(void);
+static void test_ft2_date(void)
+{
+    ts.rtc_present = 0;
+    const uint8_t modes[3] = { 1, 2, FT2_MODE };
+    for (int i = 0; i < 3; i++) {
+        pmr171_ft8_mode = modes[i];
+        pass(50);
+        const int link = ft8_cq();
+        Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        const int panel = panel_cq();
+        Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        pass(10);
+        if (modes[i] == FT2_MODE)
+            CHECK(link == OPE_NO_DATE && panel == OPE_NO_DATE && ft8_run() == FXR_IDLE, "FT2 without a date: refused, ERROR 16: link %d panel %d", link, panel);
+        else
+            CHECK(link == 0 && panel == 0, "mode %u: taken without a date: link %d panel %d", modes[i], link, panel);
+    }
+    ts.rtc_present = 1;
+    stub_reg.DR = 0x00261218u;   /* 2026-12-18 in BCD */
+    stub_reg.TR = 0x00120000u;   /* 12:00:00 */
+    pass(20);
+    stub_reg.TR = 0x00120001u;   /* the seconds edge latches the time and the date */
+    pass(20);
+    const int link = ft8_cq();
+    Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    const int panel = panel_cq();
+    Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    pass(10);
+    CHECK(link == 0 && panel == 0 && ts.txrx_mode == TRX_MODE_RX, "FT2 with a date: taken: link %d panel %d", link, panel);
+    ts.rtc_present = 0;
+    pmr171_ft8_mode = 1;
+    pass(50);
+}
+
+/* FT2 keys up through the glue on 19 Dec 2026, whose date phase is 3,200 ms: in the run's parity on the slot
+ * clock the panel shows (Pmr171Ft8_SlotMs), not later than the late limit; its tones go out and end in their slot */
+static void ft2_rtc_set(uint32_t dr, uint32_t tr) { stub_reg.DR = dr; stub_reg.TR = tr; pass(20); stub_reg.TR = tr + 1u; pass(20); }
+/* M1: FT2's decode of the other side's slot starts 8 ms before our slot's edge, and the glue's send tick runs
+ * before its feed and poll. A long main-loop pass across the edge (the RX tap goes on, the glue doesn't run) must not
+ * key the old message: the key-up comes only after that slot's decode, in the same slot */
+static void test_ft2_edge(void)
+{
+    ts.rtc_present = 1;
+    ft2_rtc_set(0x00261219u, 0x00130000u);
+    pmr171_ft8_mode = FT2_MODE;
+    rx_feed = 1;
+    pass(3900);                              /* a whole slot decoded first */
+    while (!(fx_parity(fx_slot_of(FX_FT2, Pmr171Ft8_SlotMs())) == 1 && fx_ms_into(FX_FT2, Pmr171Ft8_SlotMs()) >= 3770)) pass(10);
+    const int r0 = requests;
+    int n;
+    uint32_t g0, g1;
+    CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0) == 0, "FT2 CQ 30 ms before an even slot");
+    (void)Pmr171Ft8_Decodes(&n, &g0);
+    skip_tick = 1;
+    pass(40);                                /* the pass across the edge */
+    skip_tick = 0;
+    const int64_t s = fx_slot_of(FX_FT2, Pmr171Ft8_SlotMs());
+    pass(10);
+    CHECK(requests == r0 && fx_parity(s) == 0, "FT2: no key before the decode of the slot just ended: %d", requests - r0);
+    const bool keyed = until_keyed(600);
+    (void)Pmr171Ft8_Decodes(&n, &g1);
+    CHECK(keyed && requests == r0 + 1 && g1 != g0 && fx_slot_of(FX_FT2, Pmr171Ft8_SlotMs()) == s
+          && fx_ms_into(FX_FT2, Pmr171Ft8_SlotMs()) <= (int32_t)fx_run_wait_ms(FX_FT2) + 20,
+          "FT2: the key-up after the decode, in the slot: keyed %d gen %u->%u, %d ms in", keyed, g0, g1, fx_ms_into(FX_FT2, Pmr171Ft8_SlotMs()));
+    Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    pass(50);
+    CHECK(ts.txrx_mode == TRX_MODE_RX && ft8_run() == FXR_IDLE, "FT2 edge: stopped");
+    rx_feed = 0;
+}
+
+static void test_ft2_keys(void)
+{
+    ts.rtc_present = 1;
+    ft2_rtc_set(0x00261219u, 0x00130000u);   /* 2026-12-19 13:00:00 */
+    pmr171_ft8_mode = FT2_MODE;
+    rx_feed = 1;                             /* the other side's slots filled and decoded: FT2 keys only after */
+    pass(50);
+    CHECK(ft2_day_phase_ms(ft2_days_from_civil(2026, 12, 19), FT2_PERIOD_MS) == 3200u, "19 Dec: phase 3200 ms");
+    for (uint8_t p = 0; p < 2; p++) {
+        const int r0 = requests;
+        CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_CQ, p, 1500, (const uint8_t *)"", 0) == 0, "FT2 CQ, parity %u", p);
+        const bool keyed = until_keyed(12000);   /* a round skipped after our own TX slot, never decoded */
+        const int64_t c = Pmr171Ft8_SlotMs(), s0 = fx_slot_of(FX_FT2, c);
+        const int32_t into = fx_ms_into(FX_FT2, c);
+        CHECK(keyed && requests == r0 + 1 && fx_parity(s0) == p && into <= (int32_t)fx_run_late_ms(FX_FT2),
+              "FT2 keys in parity %u on the panel's clock: keyed %d, slot parity %d, %d ms in", p, keyed, fx_parity(s0), into);
+        peak = 0;
+        while (ts.txrx_mode == TRX_MODE_TX && fx_slot_of(FX_FT2, Pmr171Ft8_SlotMs()) == s0) pass(10);
+        CHECK(peak > 1000 && ts.txrx_mode == TRX_MODE_RX && ft8_run() != FXR_IDLE, "FT2's tones go out and end in their slot: peak %d run %d stop %d", peak, ft8_run(), ft8_stop());
+        Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+        pass(10);
+    }
+    /* the date goes bad during a run (the RTC reset to 2000): the run stops and unkeys, not only the next send */
+    CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0) == 0 && until_keyed(12000), "FT2 CQ keyed again");
+    ft2_rtc_set(0x00000101u, 0x00140000u);
+    pass(10);
+    CHECK(ft8_run() == FXR_IDLE && ft8_stop() == FXR_S_MODE && ts.txrx_mode == TRX_MODE_RX, "a bad date stops the FT2 run: run %d stop %d", ft8_run(), ft8_stop());
+    ts.rtc_present = 0;   /* FT2 keys: done */
+    rx_feed = 0;
+    pmr171_ft8_mode = 1;
+    pass(50);
 }
 
 /* the panel's CQ (port -1): keys up through the same path, stops after 5 calls, a key stops it */
@@ -333,6 +446,9 @@ int main(void)
     test_js8();
     test_crypt();
     test_lsb();
+    test_ft2_date();
+    test_ft2_edge();
+    test_ft2_keys();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

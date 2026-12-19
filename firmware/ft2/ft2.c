@@ -51,6 +51,9 @@ struct ft2 {
     int hash_next;
     int64_t poll_slot;
     bool poll_started;
+    int sts, sfs, sto, sn;      /* the sliced search: where it is, candidates held */
+    bool s_on, dec_found;
+    int dec_nc, dec_i;
     struct fx_tx *tx;
 };
 
@@ -218,7 +221,7 @@ static void spectro_step(struct ft2 *e, bool fft)
 static void subblock_done(struct ft2 *e, int k)
 {
     if (e->done_slot == e->cur_slot) return;
-    if (e->cut && e->cur_slot <= e->cut_slot) return;
+    if (e->cut && e->cur_slot <= e->cut_slot && e->cut_slot - e->cur_slot <= 1) return;   /* as fx: past midnight, not cut */
     if (e->ready) return;                                 /* the last slot still waits for its decode */
     if (!e->filling || e->fill_slot != e->cur_slot) {
         e->filling = true; e->fill_slot = e->cur_slot;
@@ -267,7 +270,7 @@ void ft2_cut(struct ft2 *e, int64_t t_ms)
 {
     const int64_t s = ft2_slot_of(e->cfg.period_ms, t_ms + e->cfg.offset_ms);
     if (e->filling) e->filling = false;
-    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
+    if (!e->cut || s > e->cut_slot || e->cut_slot - s > 1) { e->cut = true; e->cut_slot = s; }   /* or a new day */
 }
 
 int ft2_poll(struct ft2 *e, int64_t t_ms, int64_t *slot)
@@ -322,28 +325,33 @@ static void heap_up(ftx_candidate_t h[], int n)
     }
 }
 
-/* the best max_candidates over every start in the slot, best first */
-static int find_candidates(struct ft2 *e)
+/* the best max_candidates over every start in the slot, best first: ft8_lib's order (time offset inside
+ * frequency sub inside time sub), rows rows a call (a row: one time offset across the band); -1 while rows
+ * are left, else the count */
+static int search_step(struct ft2 *e, int rows)
 {
     const ftx_waterfall_t *wf = &e->wf;
     ftx_candidate_t *h = e->cand, c;
     const int max = e->cfg.max_candidates, t_hi = wf->num_blocks - FT4_NN + 10;
-    int n = 0;
     memset(&c, 0, sizeof c);
-    for (int ts = 0; ts < OSR; ts++)
-        for (int fs = 0; fs < OSR; fs++)
-            for (int to = -10; to <= t_hi; to++)
-                for (int fo = 0; fo + 3 < wf->num_bins; fo++) {
-                    c.time_sub = (uint8_t)ts; c.freq_sub = (uint8_t)fs;
-                    c.time_offset = (int16_t)to; c.freq_offset = (int16_t)fo;
-                    const int s = sync_score(wf, &c);
-                    if (s < e->cfg.min_score) continue;
-                    c.score = (int16_t)s;
-                    if (n < max) { h[n++] = c; heap_up(h, n); }
-                    else if (s > h[0].score) { h[0] = c; heap_down(h, n); }
-                }
-    for (int left = n; left > 1; ) { swap_c(&h[0], &h[left - 1]); heap_down(h, --left); }
-    return n;
+    for (; rows > 0 && e->sts < OSR; rows--) {
+        c.time_sub = (uint8_t)e->sts; c.freq_sub = (uint8_t)e->sfs; c.time_offset = (int16_t)e->sto;
+        for (int fo = 0; e->sto <= t_hi && fo + 3 < wf->num_bins; fo++) {
+            c.freq_offset = (int16_t)fo;
+            const int sc = sync_score(wf, &c);
+            if (sc < e->cfg.min_score) continue;
+            c.score = (int16_t)sc;
+            if (e->sn < max) { h[e->sn++] = c; heap_up(h, e->sn); }
+            else if (sc > h[0].score) { h[0] = c; heap_down(h, e->sn); }
+        }
+        if (++e->sto <= t_hi) continue;
+        e->sto = -10;
+        if (++e->sfs < OSR) continue;
+        e->sfs = 0; e->sts++;
+    }
+    if (e->sts < OSR) return -1;
+    for (int left = e->sn; left > 1; ) { swap_c(&h[0], &h[left - 1]); heap_down(h, --left); }
+    return e->sn;
 }
 
 static int8_t estimate_snr(const struct ft2 *e, const ftx_candidate_t *c, const ftx_message_t *m)
@@ -373,14 +381,23 @@ static int8_t estimate_snr(const struct ft2 *e, const ftx_candidate_t *c, const 
     return (int8_t)(db < -30.0f ? -30 : db > 49.0f ? 49 : lrintf(db));
 }
 
-int ft2_decode(struct ft2 *e)
+int ft2_decode_step(struct ft2 *e, int max_cand)
 {
     if (!e->ready) return -1;
     g2 = e;
-    const int nc = find_candidates(e);
-    e->nlist = 0;
-    for (int i = 0; i < nc && e->nlist < FX_MAX_DECODES; i++) {
-        const ftx_candidate_t *c = &e->cand[i];
+    if (!e->dec_found) {                     /* the first slices: the candidate search alone */
+        if (!e->s_on) { e->sts = 0; e->sfs = 0; e->sto = -10; e->sn = 0; e->s_on = true; }
+        const int nc = search_step(e, FT2_SEARCH_ROWS);
+        if (nc < 0) return FX_DECODE_MORE;
+        e->s_on = false;
+        e->dec_nc = nc;
+        e->dec_i = 0;
+        e->nlist = 0;
+        e->dec_found = true;
+        return FX_DECODE_MORE;
+    }
+    for (int k = 0; k < max_cand && e->dec_i < e->dec_nc && e->nlist < FX_MAX_DECODES; k++, e->dec_i++) {
+        const ftx_candidate_t *c = &e->cand[e->dec_i];
         ftx_message_t m;
         ftx_decode_status_t st;
         if (!ftx_decode_candidate(&e->wf, c, e->cfg.ldpc_iters, &m, &st)) continue;
@@ -401,10 +418,66 @@ int ft2_decode(struct ft2 *e)
         d->slot = e->done_slot;
         e->seen[e->nlist++] = m;
     }
+    if (e->dec_i < e->dec_nc && e->nlist < FX_MAX_DECODES) return FX_DECODE_MORE;
+    e->dec_found = false;
     e->ready = false;
     return e->nlist;
 }
 
+int ft2_decode(struct ft2 *e)
+{
+    int r;
+    while ((r = ft2_decode_step(e, 1 << 30)) == FX_DECODE_MORE) {}
+    return r;
+}
+
+void ft2_set_offset(struct ft2 *e, int64_t offset_ms) { e->cfg.offset_ms = offset_ms; }
+
+/* days since 1970-01-01 of a proleptic Gregorian date (H. Hinnant's days_from_civil) */
+int64_t ft2_days_from_civil(int y, unsigned m, unsigned d)
+{
+    y -= m <= 2u;
+    const int64_t era = (y >= 0 ? y : y - 399) / 400;
+    const unsigned yoe = (unsigned)(y - era * 400);
+    const unsigned doy = (153u * (m > 2u ? m - 3u : m + 9u) + 2u) / 5u + d - 1u;
+    const unsigned doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
+    return era * 146097 + (int64_t)doe - 719468;
+}
+
+uint32_t ft2_day_phase_ms(int64_t days, uint32_t period_ms)
+{
+    const int64_t p = period_ms, r = (days % p) * (86400000 % p) % p;
+    return (uint32_t)(r < 0 ? r + p : r);
+}
+
+uint32_t ft2_date_phase_ms(int64_t days) { return ft2_day_phase_ms(days, 2u * FT2_PERIOD_MS); }
+
+int64_t ft2_days_near(int64_t ref_days, int64_t ref_tod_ms, int64_t tod_ms)
+{
+    const int64_t day = 86400000, x = ref_tod_ms - tod_ms + day / 2;
+    return ref_days + (x >= 0 ? x / day : -((-x + day - 1) / day));   /* floor */
+}
+
+void ft2_time_reset(struct ft2_time *t) { memset(t, 0, sizeof *t); t->magic = FT2_TIME_MAGIC; }
+
+void ft2_time_slice(struct ft2_time *t, uint32_t cycles, uint32_t now_ms, int r)
+{
+    if (r == -1) return;                     /* nothing was waiting */
+    if (!t->running) { t->running = 1; t->run_cyc = 0; t->run_t0 = now_ms; }
+    t->run_cyc += cycles;
+    if (cycles > t->slice_worst) t->slice_worst = cycles;
+    if (r < 0) return;                       /* FX_DECODE_MORE */
+    t->running = 0;
+    t->decodes++;
+    t->last_cyc = t->run_cyc;
+    t->last_ms = now_ms - t->run_t0;
+    t->last_n = (uint32_t)r;
+    if (t->last_cyc > t->worst_cyc) t->worst_cyc = t->last_cyc;
+    if (t->last_ms > t->worst_ms) t->worst_ms = t->last_ms;
+}
+
 const struct fx_decode *ft2_list(const struct ft2 *e, int *n) { *n = e->nlist; return e->list; }
+int64_t ft2_list_slot(const struct ft2 *e) { return e->done_slot; }
+bool ft2_slot_decoded(const struct ft2 *e, int64_t slot) { return e->done_slot == slot && !e->ready; }
 struct fx_tx *ft2_txbuf(struct ft2 *e) { return e->tx; }
 size_t ft2_arena_used(const struct ft2 *e) { return e->a->used; }

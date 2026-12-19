@@ -69,6 +69,16 @@ test('FT8 types are on their sides, and the cap is bit 13', () => {
 test('slot times, the day clock and the decode list', () => {
   assert.equal(F.slotTime(5759, 1), '23:59:45');
   assert.equal(F.slotTime(1, 2), '00:00:07.5');
+  // FT2 (mode 9): the slot numbers carry the date phase (19 Dec 2026: 3,200 ms); the UTC start is a multiple of 3,800 ms
+  // from 1 Jan 1970, and an answer takes the other parity of that count
+  for (const now of [Date.UTC(2026, 11, 19, 13, 0, 1), Date.UTC(2026, 11, 20, 0, 0, 2)]) {
+    const day = 86400000, abs = Math.floor(now / 3800) * 3800 - 3800, tod = abs % day, slot = (tod + (abs - tod) % 7600) / 3800;
+    const iso = new Date(abs).toISOString(), want = iso.slice(11, 19) + (abs % 1000 ? '.' + iso[20] : '');
+    assert.equal(F.slotTime(slot, 9, now), want);
+    assert.equal(F.answerParity(slot), 1 - (abs / 3800) % 2);
+  }
+  assert.equal(F.answerParity(6), 1);
+  assert.equal(F.answerParity(7), 0);
   assert.equal(F.dayMs(Date.UTC(2026, 10, 30, 12, 0, 1, 250)), 43201250);
   assert.equal(F.timeOfDay(43201250), '12:00:01');
   assert.deepEqual(F.cells({ snr: 5, dt_cs: -37, hz: 1234, text: 'CQ X1DEMO FN74' }), ['+5', '-0.4', '1234', 'CQ X1DEMO FN74']);
@@ -144,10 +154,11 @@ test('the station at connect: found by label, the page field only when the read 
   assert.equal(asked, 5);
 });
 
-test('FT8_STATE modes by name: WSPR is 7, Olivia 8, none undefined', () => {
+test('FT8_STATE modes by name: WSPR is 7, Olivia 8, FT2 9, none undefined', () => {
   const F8 = require('../ft8.js');
   assert.equal(F8.modeName(7), 'WSPR');
   assert.equal(F8.modeName(8), 'Olivia or Contestia');
-  for (let m = 0; m <= 8; m++) assert.equal(typeof F8.modeName(m), 'string');
-  assert.equal(F8.modeName(9), 'mode 9');
+  assert.equal(F8.modeName(9), 'FT2');
+  for (let m = 0; m <= 9; m++) assert.equal(typeof F8.modeName(m), 'string');
+  assert.equal(F8.modeName(10), 'mode 10');
 });
