@@ -83,6 +83,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         .reading = rd_new,
         .fwd_w = rd_fwd,
         .rev_w = rd_rev,
+        /* on the point only once STATE_UPDATE_FREQUENCY has retuned (radio_management.c sets tune_old) */
+        .tuned_hz = df.tune_old == df.tune_new ? (uint32_t)df.tune_old : 0u,
     };
     last_ms = ms;
     stop_req = false;
