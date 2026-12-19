@@ -278,15 +278,19 @@ PROBE_CFG = {"stlink": ["-f", "interface/stlink.cfg"],
 PROBE_LINES = {"stlink": (r"Target voltage|STLINK", r"Target voltage: ([0-9.]+)", "open failed"),
                "jlink": (r"J-Link|VTarget", r"VTarget = ([0-9.]+) V", "No J-Link device found")}
 PROBE = "stlink"
+PROBE_N = 2                                  # how many of OPENOCD_CFG's first words are the probe's
 SERIAL_FORM = re.compile(r"[0-9A-Za-z]{1,40}")
 
 
 def set_probe(name, serial=None):
     """Put the probe's interface arguments, and "adapter serial" if one is named, in place of the
-    ST-Link's at the front of OPENOCD_CFG. stlink with no serial leaves it exactly as it was."""
-    global PROBE
+    ST-Link's at the front of OPENOCD_CFG. stlink with no serial leaves it exactly as it was.
+    A second call replaces the first one's words, as tx-row's nested rows call it again."""
+    global PROBE, PROBE_N
     PROBE = name
-    OPENOCD_CFG[0:2] = PROBE_CFG[name] + (["-c", "adapter serial %s" % serial] if serial else [])
+    words = PROBE_CFG[name] + (["-c", "adapter serial %s" % serial] if serial else [])
+    OPENOCD_CFG[0:PROBE_N] = words
+    PROBE_N = len(words)
 
 
 def set_swd_khz(khz):
