@@ -82,6 +82,8 @@ void ft2_time_reset(struct ft2_time *t);
 void ft2_time_slice(struct ft2_time *t, uint32_t cycles, uint32_t now_ms, int r);
 const struct fx_decode *ft2_list(const struct ft2 *e, int *n);
 int64_t ft2_list_slot(const struct ft2 *e);
+/* the slot's waterfall is filled and its decode done (or it had none to do: its audio started too late) */
+bool ft2_slot_decoded(const struct ft2 *e, int64_t slot);
 struct fx_tx *ft2_txbuf(struct ft2 *e);
 size_t ft2_arena_used(const struct ft2 *e);
 #endif

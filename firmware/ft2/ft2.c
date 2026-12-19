@@ -478,5 +478,6 @@ void ft2_time_slice(struct ft2_time *t, uint32_t cycles, uint32_t now_ms, int r)
 
 const struct fx_decode *ft2_list(const struct ft2 *e, int *n) { *n = e->nlist; return e->list; }
 int64_t ft2_list_slot(const struct ft2 *e) { return e->done_slot; }
+bool ft2_slot_decoded(const struct ft2 *e, int64_t slot) { return e->done_slot == slot && !e->ready; }
 struct fx_tx *ft2_txbuf(struct ft2 *e) { return e->tx; }
 size_t ft2_arena_used(const struct ft2 *e) { return e->a->used; }

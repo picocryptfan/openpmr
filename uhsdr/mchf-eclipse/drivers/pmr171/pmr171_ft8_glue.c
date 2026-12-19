@@ -373,7 +373,10 @@ static void send_tick(uint32_t now, int64_t utc)
         fx_run_stop(&RUN, FXR_S_MODE);
     const struct fx_run_in in = {
         .utc_ms = utc, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req, .audio_done = tx_done,
-        .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
+        .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)),
+        /* FT2: from the engine, the other side's last slot filled and decoded: its decode starts 8 ms before our
+         * slot's edge, so a pass across the edge (this tick runs before the feed and poll) can't miss it */
+        .decoding = E2 ? !ft2_slot_decoded(E2, fx_slot_of(FX_FT2, utc) - 1) : dec_busy,
         .other_tx = other_holds(),
     };
     uint32_t lead = 0;
