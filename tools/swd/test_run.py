@@ -1716,6 +1716,25 @@ def test_diag_dial(rig):
     assert p.returncode == 0 and "dial:" not in p.stdout, p.stdout
 
 
+def test_diag_packet(rig):
+    """fx25-diag: pk_count's packet counters, read after the diag block; an older image has none."""
+    pc = 0x24003800
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pk_count" % (pc, 4 * 7))
+    diag_mem(rig)
+    w = [0x504B4331, 12, 5, 2, 7, 3, 4]
+    rig.mem["words"].update({"0x%08x" % (pc + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert any("mdw 0x%08x 7" % pc in c for c in rig.calls()), rig.calls()
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+    line = ("packet: 12 AX.25 frames from the deframer; FX.25: 5 frames decoded, 2 of them only by FX.25,"
+            " 7 bytes fixed, 3 blocks refused; 4 frames sent as FX.25")
+    assert line in rec, rec
+    old = diag_rig(rig, "2400219c 00000040 B pmr171_diag")
+    p = rig.run("diag", old)                                 # an image before fx25-diag: no packet line, no refusal
+    assert p.returncode == 0 and "packet:" not in p.stdout, p.stdout
+
+
 def test_diag_knob(rig):
     """enc-step: pmr171_knobdiag's counts, read after the diag block; an older image has none."""
     kn = 0x24003400

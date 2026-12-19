@@ -1264,7 +1264,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx) + packet_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1361,6 +1361,23 @@ def dial_lines(reads, ctx):
     d = n - 5                                                  # the dial's 5 words end the struct
     return ["dial: %d detents read, %d timed to their LO write: last %d ms, longest %d ms" % tuple(w[d:d + 4]),
             "main loop: longest pass %d ms since boot, %d ms since the link's last clear" % (w[d + 4], w[25])]
+
+
+# fx25-diag: the packet path's counters since boot, the fork's firmware/packet/fx25.h struct pk_count
+PKC_SYM, PKC_WORDS, PKC_MAGIC = "pk_count", 7, 0x504B4331
+
+
+def packet_lines(reads, ctx):
+    """fx25-diag: AX.25 and FX.25 frames heard, the bytes FX.25 fixed and the blocks it refused, FX.25 sends."""
+    if ctx.get("pkc") is None:
+        return []
+    w = words_at(reads, ctx["pkc"], PKC_WORDS, 0)
+    if w is None:
+        return ["packet: the read of %s missing" % PKC_SYM]
+    if w[0] != PKC_MAGIC:
+        return ["packet: %s magic 0x%08x, not 0x%08x" % (PKC_SYM, w[0], PKC_MAGIC)]
+    return ["packet: %d AX.25 frames from the deframer; FX.25: %d frames decoded, %d of them only by FX.25,"
+            " %d bytes fixed, %d blocks refused; %d frames sent as FX.25" % tuple(w[1:7])]
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
@@ -2024,9 +2041,10 @@ def prepare(args, tmp, dry_run):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
         ctx["txl"] = diag_symbol(args.elf, TXL_SYM, TXL_WORDS, need=False)   # tx-meter; None before it
+        ctx["pkc"] = diag_symbol(args.elf, PKC_SYM, PKC_WORDS, need=False)   # fx25-diag; None before it
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS), (ctx["pkc"], PKC_WORDS))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "key-code":

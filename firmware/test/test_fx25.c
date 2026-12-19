@@ -371,6 +371,57 @@ static void test_send(void)
     }
 }
 
+/* fx25-diag: pk_count moves for a clean FX.25 frame, one with fixed bytes, a refused block and a plain frame */
+static void test_counts(void)
+{
+    static uint8_t f[60], buf[200], blk[FX25_BLOCK];
+    static struct pk_rx r;
+    struct pk_count c;
+    CHECK(pk_count.magic == PK_COUNT_MAGIC);
+    mkframe(f, 40);
+    CHECK(enc_block(2, f, 40, blk));
+    const struct fx25_tag *t = fx25_tag(2);
+    const unsigned tc = ((unsigned)t->n - t->k) / 2u;
+    CHECK(tc >= 3u);
+    /* clean: the deframer and FX.25 both have it; FX.25's copy is not passed on */
+    c = pk_count;
+    pk_rx_init(&r);
+    struct got g = { f, 40, 0, 0, 0 };
+    feed(stream(0, 2, blk, 0, FX25_BLOCK, 0), &r, &g);
+    CHECK(g.n == 1 && g.good == 1);
+    CHECK(pk_count.ax25_frames == c.ax25_frames + 1u && pk_count.fx25_frames == c.fx25_frames + 1u);
+    CHECK(pk_count.fx25_only == c.fx25_only && pk_count.fx25_fixed == c.fx25_fixed);
+    CHECK(pk_count.fx25_refused == c.fx25_refused && pk_count.fx25_sent == c.fx25_sent);
+    /* 3 bad bytes, byte 2 inside the frame: FX.25 alone has it, 3 bytes fixed */
+    c = pk_count;
+    pk_rx_init(&r);
+    struct got g2 = { f, 40, 0, 0, 0 };
+    feed(stream(0, 2, blk, 3, 2, 0), &r, &g2);
+    CHECK(g2.n == 1 && g2.good == 1);
+    CHECK(pk_count.ax25_frames == c.ax25_frames && pk_count.fx25_frames == c.fx25_frames + 1u);
+    CHECK(pk_count.fx25_only == c.fx25_only + 1u && pk_count.fx25_fixed == c.fx25_fixed + 3u);
+    CHECK(pk_count.fx25_refused == c.fx25_refused);
+    /* one bad byte past what the tag corrects: the block refused, nothing passed */
+    c = pk_count;
+    pk_rx_init(&r);
+    struct got g3 = { f, 40, 0, 0, 0 };
+    feed(stream(0, 2, blk, tc + 1u, 2, 0), &r, &g3);
+    CHECK(g3.n == 0 && pk_count.fx25_refused == c.fx25_refused + 1u);
+    CHECK(pk_count.ax25_frames == c.ax25_frames && pk_count.fx25_frames == c.fx25_frames);
+    CHECK(pk_count.fx25_only == c.fx25_only && pk_count.fx25_fixed == c.fx25_fixed);
+    /* plain AX.25: the deframer's count only */
+    CHECK(stuff(f, 40, buf, sizeof buf));
+    size_t at = 0;
+    for (size_t i = 0; i < sizeof buf; i++) at = put_byte(at, buf[i]);
+    c = pk_count;
+    pk_rx_init(&r);
+    struct got g4 = { f, 40, 0, 0, 0 };
+    feed(at, &r, &g4);
+    CHECK(g4.n == 1 && g4.good == 1 && pk_count.ax25_frames == c.ax25_frames + 1u);
+    CHECK(pk_count.fx25_frames == c.fx25_frames && pk_count.fx25_only == c.fx25_only);
+    CHECK(pk_count.fx25_fixed == c.fx25_fixed && pk_count.fx25_refused == c.fx25_refused);
+}
+
 int main(void)
 {
     test_tags();
@@ -379,6 +430,7 @@ int main(void)
     test_tag_far();
     test_noise();
     test_plain_and_repeat();
+    test_counts();
     test_send();
     printf("test_fx25: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

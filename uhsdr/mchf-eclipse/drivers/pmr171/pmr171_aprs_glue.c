@@ -224,6 +224,7 @@ static size_t tx_levels(const uint8_t *f, size_t n, unsigned pre, unsigned tail)
     size_t nb = 0;
     if (pmr171_fx25_tx >= 1u && pmr171_fx25_tx <= 3u)
         nb = fx25_tx_build(f, n, 8u << pmr171_fx25_tx, pre, tail, lv, sizeof lv * 8u);
+    if (nb) pk_count.fx25_sent++;   /* fx25-diag: read by run.py diag */
     return nb ? nb : hdlc_tx_build(f, n, pre, tail, lv, sizeof lv * 8u);
 }
 

@@ -73,6 +73,20 @@ struct fx25_rx {
     uint32_t tags, frames, fixed, bad_rs, no_frame, bad_fcs;   /* counters */
 };
 
+/* fx25-diag: the packet path's counters since boot, read over SWD (symbol pk_count, run.py diag).
+ * Word order is fixed. Kept in fx25.c: it is linked wherever a packet receive or send is. */
+#define PK_COUNT_MAGIC 0x504B4331u   /* "PKC1" */
+struct pk_count {
+    uint32_t magic;          /* PK_COUNT_MAGIC */
+    uint32_t ax25_frames;    /* frames the AX.25 deframer gave (a clean FX.25 frame's too) */
+    uint32_t fx25_frames;    /* FX.25 blocks decoded to a frame, whether the deframer had it or not */
+    uint32_t fx25_only;      /* of those, frames only FX.25 gave (passed on, not a duplicate) */
+    uint32_t fx25_fixed;     /* bytes the RS decoder fixed in those blocks */
+    uint32_t fx25_refused;   /* FX.25 blocks refused: RS failed, no frame in it, or FCS bad after correction */
+    uint32_t fx25_sent;      /* frames built to send as FX.25 (the APRS glue's tx_levels) */
+};
+extern struct pk_count pk_count;
+
 void fx25_rx_init(struct fx25_rx *r);
 void fx25_rx_bit(struct fx25_rx *r, int bit, hdlc_frame_cb cb, void *ctx);
 static inline bool fx25_rx_busy(const struct fx25_rx *r) { return r->busy != 0; }
