@@ -221,7 +221,7 @@ static void spectro_step(struct ft2 *e, bool fft)
 static void subblock_done(struct ft2 *e, int k)
 {
     if (e->done_slot == e->cur_slot) return;
-    if (e->cut && e->cur_slot <= e->cut_slot) return;
+    if (e->cut && e->cur_slot <= e->cut_slot && e->cut_slot - e->cur_slot <= 1) return;   /* as fx: past midnight, not cut */
     if (e->ready) return;                                 /* the last slot still waits for its decode */
     if (!e->filling || e->fill_slot != e->cur_slot) {
         e->filling = true; e->fill_slot = e->cur_slot;
@@ -270,7 +270,7 @@ void ft2_cut(struct ft2 *e, int64_t t_ms)
 {
     const int64_t s = ft2_slot_of(e->cfg.period_ms, t_ms + e->cfg.offset_ms);
     if (e->filling) e->filling = false;
-    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
+    if (!e->cut || s > e->cut_slot || e->cut_slot - s > 1) { e->cut = true; e->cut_slot = s; }   /* or a new day */
 }
 
 int ft2_poll(struct ft2 *e, int64_t t_ms, int64_t *slot)

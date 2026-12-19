@@ -329,6 +329,21 @@ static void test_time(void)
     CHECK(t.decodes == 2 && t.last_cyc == 200u && t.worst_cyc == 1500u && t.last_ms == 0u && t.worst_ms == 40u);
 }
 
+/* a TX in the day's last slot, then midnight: the slots start again near 0 and receive goes on (not deaf) */
+static void test_cut_midnight(void)
+{
+    struct ft2 *e = open12(12000);
+    CHECK(e != NULL);
+    if (!e) return;
+    CHECK(make_slot("CQ K1ABC FN42", 1000.0f, 0.5f, -6.0f, 12000) == 0);
+    const int64_t end = 22735LL * FT2_PERIOD_MS, t0 = 2LL * FT2_PERIOD_MS;
+    for (uint32_t i = 0; i < SLOT_N / 3; i += 120) ft2_feed(e, slot_buf + i, 120, end + i / 12);
+    ft2_cut(e, end + 1300);
+    for (uint32_t i = 0; i < SLOT_N; i += 120) ft2_feed(e, slot_buf + i, 120, t0 + i / 12);
+    CHECK((ft2_poll(e, t0 + FT2_PERIOD_MS, NULL) & FX_EV_DECODE) && ft2_decode(e) >= 1 && find(e, "CQ K1ABC FN42") != NULL);
+    ft2_close(e);
+}
+
 int main(int argc, char **argv)
 {
     setvbuf(stdout, NULL, _IOLBF, 0);
@@ -341,6 +356,7 @@ int main(int argc, char **argv)
     test_sliced();
     test_clock();
     test_time();
+    test_cut_midnight();
     test_snr(table);
     printf("test_ft2: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

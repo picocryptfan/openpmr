@@ -235,7 +235,8 @@ static void spectro_step(struct fx *e, bool fft)
 static void subblock_done(struct fx *e, int k)
 {
     if (e->done_slot == e->cur_slot) return;
-    if (e->cut && e->cur_slot <= e->cut_slot) return;           /* TX cut this slot: not decoded late */
+    if (e->cut && e->cur_slot <= e->cut_slot && e->cut_slot - e->cur_slot <= 1) return;   /* TX cut this slot (or the one
+                                                     * before it, fed late): not decoded late; far below, the clock wrapped */
     if (e->ready) { e->st.lost_subblocks++; return; }        /* the last slot still waits for its decode */
     if (!e->filling || e->fill_slot != e->cur_slot) {
         e->filling = true; e->fill_slot = e->cur_slot;
@@ -288,7 +289,7 @@ void fx_cut(struct fx *e, int64_t t_ms)
 {
     const int64_t s = fx_slot_of(e->cfg.mode, t_ms + e->cfg.offset_ms);
     if (e->filling) { e->filling = false; e->st.cut_slots++; }
-    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
+    if (!e->cut || s > e->cut_slot || e->cut_slot - s > 1) { e->cut = true; e->cut_slot = s; }   /* or a new day: midnight */
 }
 
 int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot)
