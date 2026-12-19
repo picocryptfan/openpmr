@@ -378,6 +378,18 @@ build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
+# fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
+# keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs
+PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)
+test: run-pttwait
+run-pttwait: $(PTTW_T)
+	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
+build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
+	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
+	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c
+	@test "$$(grep -c Pmr171Tuner_KeyWaiting build/pttwait_req.c)" = 1 || { echo "pttwait: the request's text not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -DGATE='"$(abspath build/pttwait_gate.c)"' -DREQ='"$(abspath build/pttwait_req.c)"' test/test_pttwait.c txrefuse/txrefuse.c -o $@
+
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -911,6 +923,25 @@ check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
+# fix-133-3: the tuner glue's start_tune and the txprotect glue's inputs, cut from the fork's text: skipped when it isn't there
+TUNG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c
+TXPRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c
+MTRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.c
+TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
+test: run-tune-glue
+run-tune-glue: $(TUNG_T)
+	$(if $(TUNG_T),timeout 60 ./build/test_tune_glue,@echo "tune glue: skipped, no $(TUNG_SRC)")
+build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC) $(ATU) $(TXP) | build
+	awk '/^static const char \*start_tune\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/tuneglue_start.c
+	awk '/^    txpr_in_t in = \{/{p=1} p{print} p&&/^    \};/{exit}' $(TXPRG_SRC) > build/tuneglue_in.c
+	awk '/^static uint8_t auto_no_band/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
+	@test "$$(grep -c 'auto_start(uint32_t' build/tuneglue_start.c)" = 1 || { echo "tune glue: auto_start not found in $(TUNG_SRC)"; exit 1; }
+	@test "$$(grep -c rly_forget build/tuneglue_start.c)" = 1 || { echo "tune glue: start_tune not found in $(TUNG_SRC)"; exit 1; }
+	@test "$$(grep -c Pmr171Tuner_SwrHeld build/tuneglue_in.c)" = 1 || { echo "tune glue: swr_tune's line not found in $(TXPRG_SRC)"; exit 1; }
+	grep '^ *Pmr171TxProtect_SwrResult(m->' $(MTRG_SRC) > build/tuneglue_meters.c || true
+	@test "$$(grep -c 'Pmr171TxProtect_SwrResult(.*);$$' build/tuneglue_meters.c)" = 1 || { echo "tune glue: the tune floor's line not found in $(MTRG_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -Ituner -DSTART='"$(abspath build/tuneglue_start.c)"' -DIN='"$(abspath build/tuneglue_in.c)"' -DMETERS='"$(abspath build/tuneglue_meters.c)"' test/test_tune_glue.c $(ATU) $(TXP) -o $@ -lm
 
 # ldpc16 (datac-ldpc): our int16 layered min-sum LDPC decoder for the DATAC
 # modes, checked against codec2's; a block of its own like crypt's

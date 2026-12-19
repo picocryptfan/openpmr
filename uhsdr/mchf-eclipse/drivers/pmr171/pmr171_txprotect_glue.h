@@ -29,7 +29,7 @@ extern uint8_t pmr171_pa_temp_limit;
 int         Pmr171TxProtect_KeyUp(void);
 void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
-void        Pmr171TxProtect_SwrResult(float swr, float fwd_w);   /* and its forward power, W */
+void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float shown_w);   /* its trip's and shown forward W */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz
  * (0: off) and its band (0 HF, 1 VHF/UHF, by the protection's split; 0xff: no row for the model). */
 float       Pmr171TxProtect_SwrLast(void);

@@ -120,6 +120,14 @@ static void seq_put(relay_seq_t *q, unsigned row, uint16_t v)
     q->ok &= write_reg(q->bus, expander_startup[row].addr7, EXP_REG_OUTPUT, v) == SOFTI2C_OK;
 }
 
+/* The end of a pulse: the strobe back high, and group 0's select high again (0x0805cc5c). */
+static void seq_end(relay_seq_t *q, unsigned g)
+{
+    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 | (g == 0 ? EXP_STROBE_LOW_NIBBLE : EXP_STROBE_HIGH_NIBBLE)));
+    if (g == 0)
+        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | EXP_LATCH_SEL(0)));
+}
+
 /* One pulse as row 45 lists it, one bus write per step. Group 1 leaves row 5 bit 10 low
  * with no wait; group 2's pulse raises it. */
 static void seq_pulse(relay_seq_t *q, unsigned g, unsigned code)
@@ -134,9 +142,26 @@ static void seq_pulse(relay_seq_t *q, unsigned g, unsigned code)
         return;
     }
     seq_wait(q, 10);
-    seq_put(q, EXP_ROW_STROBE, (uint16_t)(q->r5 | strobe));
-    if (g == 0)
-        seq_put(q, EXP_ROW_LATCH, (uint16_t)(q->r6 | EXP_LATCH_SEL(0)));
+    seq_end(q, g);
+}
+
+/* See expander.h.  Every step runs even after a failed write, so the strobe still ends at rest. */
+expander_status_t expander_relay_pulse(expander_t *ex, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex || !ex->bus || g > 2u || code > 15u)
+        return EXP_BADARG;
+    if ((ex->started & both) != both)
+        return EXP_NOT_STARTED;
+    relay_seq_t q = { ex->bus, wait_ms, ex->output[EXP_ROW_STROBE], ex->output[EXP_ROW_LATCH], 1 };
+    seq_pulse(&q, g, code);
+    if (g == 1u) {
+        seq_wait(&q, 10);
+        seq_end(&q, 1u);
+    }
+    ex->output[EXP_ROW_STROBE] = q.r5;
+    ex->output[EXP_ROW_LATCH] = q.r6;
+    return q.ok ? EXP_OK : EXP_IO;
 }
 
 /* Every step runs even after a failed write, so the last write leaves row 5 at rest. */

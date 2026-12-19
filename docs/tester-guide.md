@@ -34,7 +34,7 @@ If your radio has no TX Lock setting saved, a fresh install turns it on. A radio
 
 Treat it as the test. Use an antenna matched for the band, a clear frequency, and be ready to stop.
 
-1. In Settings › Transmit, set TX power and tune power to their lowest step (not "keep current"), and switch the TX timer on, at 40 to 60 s. Then turn TX lock off.
+1. In Settings › Transmit, set TX power and tune power to their lowest step (not "keep current"), and switch the TX timer on, at 40 to 60 s. Then turn TX lock off. Tune power sets the carrier you send by holding `.`. The radio's own tuner doesn't use it: it tunes at a step measured for each band, about 4 to 6 W, and refuses on a band with no measured step yet. When the radio uses UHSDR's power levels instead of the power steps, it tunes at the lowest level. <!-- TX -->
 2. Key up with PTT first, on a band your antenna matches, and watch the red power bar and your SWR meter. <!-- TX -->
 3. To send a carrier for tuning, hold `.`. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
 4. Step the power up slowly. The bar reads 0 to 25 W.

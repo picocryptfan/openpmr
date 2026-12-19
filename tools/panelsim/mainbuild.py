@@ -11,6 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SIM = ROOT / "tools" / "panelsim"
 FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim" / "main"
+RELAY_OUT = ROOT / "build" / "panelsim" / "main-relays"   # relays-on-2: the build with PMR171_TUNER_RELAYS
+RELAY_SRC = {"pmr171_tuner_glue.c", "sim_main.c", "stubs.c"}   # the files that read the flag; the rest reused from OUT
 
 # fork code that runs for real
 FORK_COMMIT = subprocess.run(["git", "-C", str(FORK), "rev-parse", "--short=8", "HEAD"], capture_output=True, text=True,
@@ -23,7 +25,8 @@ FORK_SRC = [
 ] + sorted(str(p.relative_to(FORK)) for p in (FORK / "drivers/audio/filters").glob("*.c"))
 TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txpolicy_plans.c"]
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
-TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c"]  # the receive tuning limits
+TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c",  # the receive tuning limits
+        ROOT / "firmware/rfpath/rfpath.c"]  # fix-133-8: the relay scenes' filter selection (stubs.c)
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
@@ -78,17 +81,21 @@ def includes():
     return inc
 
 
-def build():
-    """Returns (ok, fork warnings, stub warnings, message)."""
-    OUT.mkdir(parents=True, exist_ok=True)
+def build(relays=False):
+    """Returns (ok, fork warnings, stub warnings, message).  relays: after build(), the tuner's relays driven."""
+    out = RELAY_OUT if relays else OUT
+    out.mkdir(parents=True, exist_ok=True)
     inc = includes()
     objs, fork_w, own_w = [], [], []
     srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + KEYS] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
-        obj = OUT / (src.name + ".o")
+        if relays and src.name not in RELAY_SRC:
+            objs.append(str(OUT / (src.name + ".o")))
+            continue
+        obj = out / (src.name + ".o")
         cmd = ["arm-none-eabi-gcc", *MACH, "-std=gnu11", "-O2", "-g", "-ffunction-sections", "-fdata-sections",
-               *DEFS, *(["-DPMR171_CAT"] if src.name in CAT_FILES else []),
+               *DEFS, *(["-DPMR171_TUNER_RELAYS"] if relays else []), *(["-DPMR171_CAT"] if src.name in CAT_FILES else []),
                # the encoder refresh counted (stubs.c)
                *(["-DUiDriver_RefreshEncoderDisplay=sim_encdisp", "-DUiDriver_FrequencyUpdateLOandDisplay=sim_lo",
                   "-DUiDriver_UpdateDemodSpecificDisplayAfterParamChange=sim_demoddisp", "-DRadioManagement_FmDevSet5khz=sim_fmdev"] if src.name == "pmr171_uiapps_glue.c" else []),
@@ -99,7 +106,7 @@ def build():
         if r.returncode != 0:
             return False, fork_w, own_w, "compile %s:\n%s" % (src.name, "\n".join(r.stderr.splitlines()[:12]))
         objs.append(str(obj))
-    elf = OUT / "sim_main.elf"
+    elf = out / "sim_main.elf"
     cmd = ["arm-none-eabi-gcc", *MACH, "-nostartfiles", "-Wl,--gc-sections", "-Wl,-Ttext-segment=0x10000",
            *objs, "-o", str(elf), "-lm"]
     r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
@@ -111,6 +118,8 @@ def build():
 
 if __name__ == "__main__":
     ok, fw, ow, msg = build()
+    if ok and "--relays" in sys.argv:
+        ok, fw, ow, msg = build(relays=True)
     print("fork warnings %d, own %d" % (len(fw), len(ow)))
     for l in (fw + ow)[:12]:
         print(" ", l.split("mchf-eclipse/")[-1][:200])

@@ -741,7 +741,14 @@ static void t_tuner_state(void)
     b[0] = 3; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner state 3");
     b[0] = 2; b[1] = 12; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner band 12");
     b[1] = 0xFF; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_OK && d.u.tuner_state.band == 0xFF, "tuner no band");
-    b[6] = 18; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner end 18");
+    b[6] = 19; CHECK(oproto_msg_decode(OP_TUNER_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "tuner end 19");
+    {   /* fix-133-3 (review-133-2, M1): 18, tune power not measured, is the top end reason: sent and read back */
+        struct oproto_msg m18 = m; uint8_t b18[OPROTO_TUNER_STATE_LEN];
+        m18.u.tuner_state.end = 18;
+        const int k18 = oproto_msg_encode(&m18, b18, sizeof b18);
+        CHECK(k18 == (int)OPROTO_TUNER_STATE_LEN && b18[6] == 18
+              && oproto_msg_decode(OP_TUNER_STATE, b18, (size_t)k18, &d) == OPE_OK && d.u.tuner_state.end == 18, "tuner end 18");
+    }
     CHECK(oproto_msg_encode(&m, b, OPROTO_TUNER_STATE_LEN - 1u) < 0, "tuner state: no room");
     CHECK(OPROTO_CAP_TUNER == (1u << 23), "tuner cap bit 23");
 }

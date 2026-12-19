@@ -49,6 +49,8 @@
 #include "rfp_board.h"
 #include "expander.h"
 #include "pmr171_expander_glue.h"   /* the T scenes' relay-write count (stubs.c) */
+#include "tuner.h"
+#include "txswitch.h"   /* relays-on-2: the HF key-up's and unkey's group 0 codes */
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -1242,10 +1244,12 @@ int main(int argc, char** argv)
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     /* the strip's T (tuner-switch): off, on, a match, a failed tune */
     const int tun = !strcmp(scene, "tunoff") ? 1 : !strcmp(scene, "tunon") ? 2 : !strcmp(scene, "tunmatch") ? 3 : !strcmp(scene, "tunfail") ? 4 : 0;
+    /* relays-on-2: the relay scenes, only in the build with PMR171_TUNER_RELAYS (mainbuild.py --relays) */
+    const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !rly && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -1323,7 +1327,10 @@ int main(int argc, char** argv)
     /* the T scenes: the board as the radio's expanders identify it at start-up (the sim has no
      * expanders, so pmr171_board stays unknown and the tuner glue has no layout: no T);
      * tunoff starts with the tuner row on, as a start-up with the row set */
-    if (tun) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    if (tun || rly) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    /* fix-133-8: the TX check asks the filter selection before any relay moves (fix-133-3): these scenes start a
+     * tune, so their selection answers from rfpath's tables for that board (stubs.c); tunfail keeps it unknown */
+    if (rly == 1 || rly == 2 || rly == 4) { extern int sim_rfp_tables; sim_rfp_tables = 1; }
     if (tun == 1) { pmr171_tuner_on = 1; }
     enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)
@@ -1373,6 +1380,134 @@ int main(int argc, char** argv)
         }
     }
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+#ifdef PMR171_TUNER_RELAYS
+    if (rly)   /* relays-on-2: the real glue with its relays driven; each check fails the scene when its behaviour is undone */
+    {
+        extern unsigned sim_relay_writes, sim_rly_n;
+        extern int sim_bus_free, sim_i2c_fail;
+        extern char sim_rly_log[32];
+        extern unsigned sim_pulse_n, sim_pulse_cc;   /* update-113: the glue's whole pulses (stubs.c), fix-104-2 */
+        extern char sim_pulse_log[64];
+        const unsigned rw0 = sim_relay_writes;
+        sim_pulse_n = sim_pulse_cc = 0; sim_pulse_log[0] = 0;
+        uint32_t ms = 200000u;
+        const char *t = NULL;
+#define RLY_TICK() (t = Pmr171Tuner_Tick(ms += 10u))
+#define RLY_WANT(c, name) do { if (!(c)) { fprintf(man, "# %s failed\n", name); area(name, 0, 0, 1, 1, 2); } } while (0)
+        sim_bus_free = 1;   /* the codec's bus free, both relay expanders started */
+        pmr171_expanders.started = (__typeof__(pmr171_expanders.started))(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+        /* fix-133-9: a tester build's TX Lock starts on (PMR171_TX_LOCK_DEFAULT, pmr171_release.h), and the TX check
+         * refuses every tune with it (TXP_REFUSED_TX_LOCK): the scenes that start a tune turn it off, as the user does */
+        if (rly == 1 || rly == 2 || rly == 4) { ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; }
+        if (rly == 1)   /* the key texts: short TUNE on, off; long TUNE with no stored match a tune, its relays first; a press stops it */
+        {
+            pmr171_tuner_on = 0; (void)RLY_TICK();
+            const char *k1 = Pmr171Tuner_Key(0); (void)RLY_TICK();
+            const char *k2 = Pmr171Tuner_Key(0); (void)RLY_TICK();
+            const unsigned w0 = sim_relay_writes;
+            const char *k3 = Pmr171Tuner_Key(1); (void)RLY_TICK();
+            const int busy = Pmr171Tuner_Busy();
+            const char *st = Pmr171Tuner_StatusText();
+            const char *k4 = Pmr171Tuner_Key(0);
+            for (int i = 0; i < 100; i++) (void)RLY_TICK();
+            fprintf(man, "# keys '%s' '%s' '%s' busy %d status '%s' writes %u, stop '%s' busy after %d\n", k1, k2, k3, busy, st, sim_relay_writes - w0, k4, Pmr171Tuner_Busy());
+            RLY_WANT(!strcmp(k1, tun_key_text(TUN_KEY_ON)) && !strcmp(k2, tun_key_text(TUN_KEY_OFF)), "rlykeyonoff");
+            RLY_WANT(!strcmp(k3, tun_key_text(TUN_KEY_START)) && busy && !strcmp(st, "Setting relays") && sim_relay_writes > w0, "rlykeystart");
+            RLY_WANT(!strcmp(k4, tun_key_text(TUN_KEY_STOP)) && !Pmr171Tuner_Busy(), "rlykeystop");
+        }
+        else if (rly == 2)   /* Auto tune at SWR 2.0: a TX reading over it, then back in receive, a tune starts (glue 430-436) */
+        {
+            pmr171_tuner_on = 1; pmr171_tuner_auto = 20u;
+            for (int i = 0; i < 300; i++) (void)RLY_TICK();   /* the setting taken in receive; the relays moved and settled */
+            ts.txrx_mode = TRX_MODE_TX; ts.tune = 0;
+            Pmr171Tuner_Reading(10.0f, 3.0f);   /* SWR about 3.4 */
+            (void)RLY_TICK();
+            const int busy_tx = Pmr171Tuner_Busy();
+            ts.txrx_mode = TRX_MODE_RX;
+            (void)RLY_TICK();
+            fprintf(man, "# auto: busy in TX %d, said '%s', busy %d\n", busy_tx, t ? t : "", Pmr171Tuner_Busy());
+            RLY_WANT(!busy_tx && t && !strcmp(t, "Auto tune, lowest power: TUNE stops") && Pmr171Tuner_Busy(), "rlyautotune");
+            (void)Pmr171Tuner_Key(0);
+            for (int i = 0; i < 100; i++) (void)RLY_TICK();
+        }
+        else if (rly == 3)   /* every bus write fails: the planner gives up to bypass, then stops for good */
+        {
+            pmr171_tuner_on = 1; (void)RLY_TICK();
+            sim_i2c_fail = 1;
+            (void)Pmr171Tuner_Key(1);
+            int at_bypass = -1, at_off = -1;
+            unsigned w_off = 0;
+            char said[160] = "";
+            for (int i = 0; i < 300; i++)
+            {
+                (void)RLY_TICK();
+                if (t && strlen(said) + strlen(t) + 3u < sizeof said) { strcat(said, t); strcat(said, "; "); }
+                const char *st = Pmr171Tuner_StatusText();
+                if (at_bypass < 0 && !strcmp(st, "Relay fault: bypass")) at_bypass = i;
+                if (at_off < 0 && !strcmp(st, "Relay fault: off")) { at_off = i; w_off = sim_relay_writes; }
+            }
+            const unsigned w_end = sim_relay_writes;
+            (void)Pmr171Tuner_Key(1); (void)RLY_TICK();
+            fprintf(man, "# fail: bypass at tick %d, off at %d, writes after off %u, said '%s', long TUNE after '%s'\n", at_bypass, at_off, w_end - w_off, said, t ? t : "");
+            RLY_WANT(at_bypass >= 0 && at_off > at_bypass && strstr(said, "Tuner relay failed: bypass"), "rlyfailbypass");
+            RLY_WANT(at_off >= 0 && w_end == w_off && strstr(said, "Tuner relays failed: off"), "rlyfailstop");
+            RLY_WANT(t && !strcmp(t, "Tune: tuner relays failed") && sim_relay_writes == w_end, "rlyfailrefuse");
+            sim_i2c_fail = 0;
+        }
+        else if (rly == 4)   /* #104's rule: a key-up waits while a relay moves or settles */
+        {
+            pmr171_tuner_on = 1;
+            for (int i = 0; i < 300; i++) (void)RLY_TICK();
+            const int g0 = Pmr171Tuner_KeyGate();
+            (void)Pmr171Tuner_Key(1); (void)RLY_TICK();   /* a tune: every relay to bypass first */
+            const int g1 = Pmr171Tuner_KeyGate(), waiting = Pmr171Tuner_KeyWaiting();
+            (void)Pmr171Tuner_Key(0);   /* stopped: the relays end at bypass, then settle */
+            int go_at = -1;
+            for (int i = 0; i < 300 && go_at < 0; i++) { (void)RLY_TICK(); if (Pmr171Tuner_KeyGate() == PMR171_TUNER_GO) go_at = i; }
+            fprintf(man, "# wait: gate settled %d, moving %d waiting %d, go after %d ticks\n", g0, g1, waiting, go_at);
+            RLY_WANT(g0 == PMR171_TUNER_GO && g1 == PMR171_TUNER_WAIT && waiting, "rlywaitmove");
+            RLY_WANT(go_at > 0, "rlywaitgo");
+        }
+        else if (rly == 5)   /* the HF key-up's and unkey's group 0 codes (txswitch.c), and the same codes through the glue's latch */
+        {
+            const txsw_row_t *r = txsw_row(rfp_board_rows[0].model, rfp_board_rows[0].a);
+            txsw_op_t ops[64];
+            char got[2][16] = { "", "" };
+            for (int pass = 0; pass < 2 && r; pass++)
+            {
+                const unsigned n = pass ? txsw_unkey(r, 1, ops) : txsw_key_path(r, 14200000u, 0u, ops);
+                int code = -1;
+                size_t k = 0;
+                for (unsigned i = 0; i < n && i < 64u; i++)
+                {
+                    if (ops[i].kind == TXSW_OP_EXP && ops[i].a == r->src_exp && ops[i].b == r->src_first && ops[i].n == 4u) code = ops[i].v;
+                    if (ops[i].kind == TXSW_OP_EXP && ops[i].a == r->strobe_exp && ops[i].b == r->strobe_bit && ops[i].v == 1u && code >= 0 && k < 15u)
+                    { got[pass][k++] = (char)('0' + code); code = -1; }
+                }
+            }
+            sim_rly_n = 0;
+            const int l6 = Pmr171Tuner_SourceCode(6u), l4 = Pmr171Tuner_SourceCode(4u);
+            sim_rly_log[sim_rly_n] = 0;
+            fprintf(man, "# strobe: key-up codes '%s', unkey codes '%s', glue latch %d %d log '%s'\n", got[0], got[1], l6, l4, sim_rly_log);
+            RLY_WANT(r && !strcmp(got[0], "5") && !strcmp(got[1], "64"), "rlystrobetx");
+            RLY_WANT(l6 && l4 && !strcmp(sim_rly_log, "64"), "rlystrobeglue");
+            RLY_WANT(sim_pulse_n == 0u, "rlystrobenopulse");   /* the TX source codes are latched, never a relay pulse */
+        }
+        /* update-113 (fix-104-2): relays move only by the stock's whole pulse, its 10 ms strobe on the cycle counter,
+         * and nothing else is written: no code put back at a pulse's end */
+        const unsigned other = sim_relay_writes - rw0 - sim_pulse_n;
+        fprintf(man, "# relay writes: pulses %u (cycle-counter waits %u) '%s', other writes %u\n", sim_pulse_n, sim_pulse_cc, sim_pulse_log, other);
+        if (rly == 1 || rly == 2 || rly == 4)
+        {
+            RLY_WANT(sim_pulse_n > 0u && sim_pulse_cc == sim_pulse_n, "rlypulsewhole");
+            RLY_WANT(other == 0u, "rlynoputback");
+        }
+        if (rly == 3)   /* every pulse failed: each still a whole pulse, and none put back after it */
+            RLY_WANT(sim_pulse_n > 0u && sim_pulse_cc == sim_pulse_n && other == 0u, "rlyfailpulse");
+#undef RLY_TICK
+#undef RLY_WANT
+    }
+#endif
     if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
     {
         if (tun == 1)   /* the relays held (no PMR171_TUNER_RELAYS): short TUNE, a band's stored match recalled

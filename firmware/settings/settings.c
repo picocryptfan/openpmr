@@ -438,6 +438,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The most SWR readings a tune takes before it gives up." },
     { 571, 8, ST_INFO, ST_F_TX, A, 1, 0, 0, 1, "Tuner state", "", "none", NULL, NULL,
       "What the tuner is doing now: bypassed, a band's match, or no tuner." },
+    { ST_KEY_NONE + 61, 8, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Clear tuner memory", "", "", o_open, NULL,   /* tuner-memory */
+      "Clears every saved tuner match, after a second press. Not during TX or a tune." },
     { ST_KEY_NONE + 8, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Low voltage cutoff", "", "", o_offon, NULL,
       "Off by default. On: the radio turns itself off when the supply falls below the next row's voltage." },
     { 387, 8, ST_NUM, 0, A, 100, 30, 156, 1, "Low voltage at", " mV", "", NULL, NULL,
