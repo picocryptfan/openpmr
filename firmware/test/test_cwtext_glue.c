@@ -20,6 +20,7 @@ void Pmr171Olivia_TextState(struct oproto_msg *a) { memset(a, 0, sizeof *a); a->
 static int olv_push = -1;   /* the port of one Olivia push the next Poll returns */
 int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a) { (void)now; const int p = olv_push; olv_push = -1; if (p >= 0) Pmr171Olivia_TextState(a); return p; }
 void Pmr171Olivia_PttPress(void) { olv_presses++; }
+void Pmr171Keyer_PttPress(void) {}   /* the voice keyer: its own test (test_keyer_glue) */
 #endif
 
 struct stub_ts ts;

@@ -38,6 +38,7 @@
 #include "pmr171_gps_glue.h"
 #include "pmr171_keys_glue.h"
 #include "pmr171_vox_glue.h"
+#include "pmr171_keyer_glue.h"
 #ifndef APRS_GLUE_HOST
 #include "txprotect.h"
 #include "pmr171_txprotect_glue.h"
@@ -94,11 +95,11 @@ void env_refused(int port, uint8_t seq);
 uint32_t env_tot_ms(void);
 uint16_t Pmr171Crypt_Seal(const uint8_t *f, uint16_t n, uint8_t *out, uint16_t max, uint8_t *err);
 #else
-/* a panel key, or another source holds or asks for TX (CAT, the link's PTT, VOX, tune, FT8) */
+/* a panel key, or another source holds or asks for TX (CAT, the link's PTT, VOX, tune, FT8, a voice keyer clip) */
 static bool env_other(void)
 {
     return Pmr171Keys_Physical() != 0u || CatDriver_CatPttActive() || Pmr171Oproto_PttActive()
-           || Pmr171Vox_Holding() || ts.tune || Pmr171Ft8_Holding();
+           || Pmr171Vox_Holding() || ts.tune || Pmr171Ft8_Holding() || Pmr171Keyer_Holding();
 }
 /* a signal on the channel: the FM squelch open (with the squelch off, nothing counts as busy) */
 static bool env_busy(void) { return ts.fm_sql_threshold != 0u && !ads.fm_conf.squelched; }

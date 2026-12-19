@@ -1,4 +1,6 @@
-/* keyer: the voice keyer's portable core. See keyer.h. */
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * keyer: the voice keyer's portable core. See keyer.h. */
+#include <stdatomic.h>
 #include <string.h>
 #include "keyer.h"
 
@@ -184,6 +186,11 @@ void keyer_max_set(struct keyer *k, uint32_t max_ms)
     k->max_ms = max_ms;
 }
 
+void keyer_tail_set(struct keyer *k, uint32_t samples)
+{
+    k->tail = samples;
+}
+
 static void stop_at(struct keyer *k, enum keyer_why why)
 {
     k->state = KEYER_STOPPED;
@@ -193,6 +200,10 @@ static void stop_at(struct keyer *k, enum keyer_why why)
 /* One key-up request; the clip plays from its start once granted. */
 static int begin(struct keyer *k)
 {
+    if (k->max_ms && keyer_ms(k, k->cur) > k->max_ms) {   /* every send of a loop: the TX timer may have changed */
+        stop_at(k, KEYER_WHY_TX_TIMER);
+        return KEYER_ELONG;
+    }
     if (k->io.key(k->io.ctx) != 0) {
         stop_at(k, KEYER_WHY_REFUSED);
         return KEYER_EREFUSED;
@@ -201,6 +212,8 @@ static int begin(struct keyer *k)
     k->pos = 0;
     keyer_adpcm_reset(&k->play_st);
     k->done = 0;
+    k->t_set = 0;
+    atomic_signal_fence(memory_order_seq_cst);   /* the resets above land before the audio path sees PLAYING */
     k->state = KEYER_PLAYING;
     return KEYER_OK;
 }
@@ -226,16 +239,24 @@ uint32_t keyer_read(struct keyer *k, int16_t *out, uint32_t n)
         const uint8_t *b = k->buf + sl->off;
         for (; i < n && k->pos < sl->n; i++, k->pos++)
             out[i] = keyer_adpcm_dec1(&k->play_st, (uint8_t)(b[k->pos >> 1] >> ((k->pos & 1u) * 4u)));
-        if (k->pos >= sl->n) k->done = 1;
+        const uint32_t got = i;
+        for (; i < n && k->pos < sl->n + k->tail; i++, k->pos++) out[i] = 0;   /* the tail */
+        if (k->pos >= sl->n + k->tail) k->done = 1;
+        for (; i < n; i++) out[i] = 0;
+        return got;
     }
-    uint32_t got = i;
     for (; i < n; i++) out[i] = 0;
-    return got;
+    return 0;
 }
 
 void keyer_poll(struct keyer *k, uint32_t now_ms)
 {
-    if (k->state == KEYER_PLAYING && k->done) {
+    if (k->state == KEYER_PLAYING && !k->t_set) { k->t_key = now_ms; k->t_set = 1; }
+    if (k->state == KEYER_PLAYING && !k->done
+        && (uint32_t)(now_ms - k->t_key) >= keyer_ms(k, k->cur) + KEYER_KEY_SLACK_MS) {
+        k->io.unkey(k->io.ctx);                 /* the audio stopped reading: never held past this */
+        stop_at(k, KEYER_WHY_LIMIT);
+    } else if (k->state == KEYER_PLAYING && k->done) {
         k->io.unkey(k->io.ctx);
         if (!k->loop) {
             stop_at(k, KEYER_WHY_DONE);

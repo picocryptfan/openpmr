@@ -32,6 +32,7 @@ int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
+int Pmr171Keyer_Holding(void) { return 0; }
 static int crypt_on, crypt_refused;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
 

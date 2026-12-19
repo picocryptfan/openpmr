@@ -38,6 +38,7 @@
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
 void Pmr171Aprs_TxAudio(AudioSample_t *a, uint16_t n);  // pmr171_aprs_glue.c
+int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
 #include "fm_subaudible_tone_table.h"
 
@@ -465,6 +466,13 @@ static void TxProcessor_FilterAudio(bool do_bandpass, bool do_bass_treble, float
 static void TxProcessor_PrepareVoice(audio_block_t a_buffer, AudioSample_t* src, size_t blockSize, float32_t gain, bool runFilter)
 {
     TxProcessor_AudioBufferFill(a_buffer, src,blockSize);
+#if defined(PMR171_BOARD) && defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
+    // a voice keyer clip replaces the mic here, so the TX EQ, the compressor and the ALC run on it as on the mic
+    if (!ts.tune && Pmr171Keyer_TxAudio(a_buffer, (uint16_t)blockSize))
+    {
+        ads.peak_audio = Math_absmax(a_buffer, blockSize);
+    }
+#endif
 
     if (!ts.tune)
     {

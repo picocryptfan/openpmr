@@ -309,6 +309,8 @@ $(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py
     SRC := $(filter-out drivers/audio/cw/cw_decoder.c,$(SRC)) drivers/pmr171/pmr171_textrx_glue.c $(PMR171_FW)/decrx/cwrx.c $(PMR171_FW)/decrx/rttyrx.c $(PMR171_FW)/decrx/pskrx.c
     INC_DIRS += -iquote $(PMR171_FW)/fsk   # our fsk.h ahead of FreeDV's (drivers/freedv/fsk.h, found there first by its own files)
     SRC += drivers/pmr171/pmr171_aprs_glue.c $(PMR171_FW)/packet/beacon.c $(PMR171_FW)/packet/aprs.c $(PMR171_FW)/aprsapp/aprsapp.c $(PMR171_FW)/aprsapp/aprsapp_rx.c   # APRS sending: beacons and link frames on FM; the APRS app's lists (receive)
+    SRC += drivers/pmr171/pmr171_keyer_glue.c $(PMR171_FW)/keyer/keyer.c $(PMR171_FW)/keyer/keyer_up.c   # the voice keyer: a clip keyed through the TX check (keyer-tx)
+    INC_DIRS += -I$(PMR171_FW)/keyer
     INC_DIRS += -I$(PMR171_FW)/decrx -I$(PMR171_FW)/fsk -I$(PMR171_FW)/navtex -I$(PMR171_FW)/dsc -I$(PMR171_FW)/hell -I$(PMR171_FW)/packet -I$(PMR171_FW)/sstv -I$(PMR171_FW)/wefax
     INC_DIRS += -I$(PMR171_FW)/menuwalk -I$(PMR171_FW)/oproto -I$(PMR171_FW)/rtsrule -I$(PMR171_FW)/opctl -I$(PMR171_FW)/chanstore -I$(PMR171_FW)/calib -I$(PMR171_FW)/memmap -I$(PMR171_FW)/chanui -I$(PMR171_FW)/chansets -I$(PMR171_FW)/scan
   endif

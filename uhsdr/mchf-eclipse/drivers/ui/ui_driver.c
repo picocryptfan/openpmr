@@ -73,6 +73,7 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_keyer_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_gps_glue.h"
@@ -8248,6 +8249,7 @@ void UiDriver_TaskHandler_MainTasks()
 #endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171Aprs_Tick();  // APRS: the beacon's turn, a send's key-up, its end
+	Pmr171Keyer_Tick(); // the voice keyer: its stops, its key-up's outcome, a clip's end, a loop's gap
 	Pmr171Ft8_Tick();   // FT8/FT4: the audio ring into the decoder, one bounded slice of a decode a pass
 	Pmr171Gps_Tick();   // GPS: the receive ring into the NMEA parser, the clock from GPS UTC
 	Pmr171Dec_Tick();   // NavTex, DSC, Feld Hell: a bounded slice of the audio ring into the decoder, one DECODE out

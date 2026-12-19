@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Host test of keyer: the ADPCM round trip on test tones, the slots in a small
  * buffer (bounds, a full buffer, a clear that moves the clips above it), each
  * stop reason, a refusal mid-loop, the cap and the gap timing, and a stop
@@ -336,12 +337,92 @@ static void loops(void)
     CHECK(g.asks == 1 && g.unkeys == 1 && keyer_why(&k) == KEYER_WHY_KEY, "stop at the clip's end: one unkey, no more key-ups");
 }
 
+/* 3: the audio path reads state, so it is volatile (begin writes it last, after a compiler barrier) */
+_Static_assert(_Generic(&((struct keyer *)0)->state, volatile uint8_t *: 1, default: 0), "state is volatile");
+
+/* keyer-tx: the points of the #164 review */
+static void review(void)
+{
+    struct glue g;
+    struct keyer k;
+    static uint8_t buf[4000];
+    int16_t blk[160], ref[160];
+    uint32_t got = 0;
+
+    /* 1: played out only once the tail after the clip is read */
+    setup(&k, &g, buf, sizeof buf, 800);
+    keyer_tail_set(&k, 160);
+    keyer_send(&k, 0, 0);
+    for (int i = 0; i < 5; i++) got += keyer_read(&k, blk, 160);
+    keyer_poll(&k, 0);
+    CHECK(got == 800 && keyer_holding(&k) && g.unkeys == 0, "1: the clip read, its tail not: still keyed");
+    CHECK(keyer_read(&k, blk, 159) == 0 && blk[0] == 0 && blk[158] == 0, "1: the tail is silence");
+    keyer_poll(&k, 1);
+    CHECK(keyer_holding(&k) && g.unkeys == 0, "1: one tail sample short: keyed");
+    CHECK(keyer_read(&k, blk, 1) == 0, "1: the last tail sample");
+    keyer_poll(&k, 2);
+    CHECK(!keyer_holding(&k) && g.unkeys == 1 && keyer_why(&k) == KEYER_WHY_DONE, "1: played out: one unkey");
+    setup(&k, &g, buf, sizeof buf, 800);
+    keyer_send(&k, 0, 0);
+    got = 0;
+    for (int i = 0; i < 5; i++) got += keyer_read(&k, blk, 160);
+    keyer_poll(&k, 0);
+    CHECK(got == 800 && g.unkeys == 1, "1: no tail set: unkeyed at the clip's end, as before");
+
+    /* 2: nothing is read until the audio path asks: the clip starts at its first sample however late */
+    setup(&k, &g, buf, sizeof buf, 800);
+    struct keyer_adpcm st;
+    keyer_adpcm_reset(&st);
+    keyer_adpcm_decode(&st, buf + k.slot[0].off, 160, ref);
+    keyer_send(&k, 0, 0);
+    for (uint32_t t = 0; t < 1000; t += 10) keyer_poll(&k, t);
+    CHECK(keyer_holding(&k) && k.pos == 0, "2: keyed 1 s with no read: still at the start");
+    CHECK(keyer_read(&k, blk, 160) == 160 && memcmp(blk, ref, sizeof ref) == 0, "2: the first read is the clip's start");
+
+    /* 3: a send after a stop mid-clip plays from the start again (pos and the decoder reset before PLAYING) */
+    keyer_read(&k, blk, 160);
+    keyer_stop(&k, KEYER_WHY_KEY);
+    keyer_send(&k, 0, 0);
+    CHECK(k.state == KEYER_PLAYING && k.pos == 0 && keyer_read(&k, blk, 160) == 160 && memcmp(blk, ref, sizeof ref) == 0,
+          "3: a fresh send starts from the clip's first sample");
+
+    /* 4: the key-up's own limit, the TX timer off: the clip's length plus KEYER_KEY_SLACK_MS */
+    setup(&k, &g, buf, sizeof buf, 800);                   /* 100 ms */
+    keyer_max_set(&k, 0);
+    keyer_loop_set(&k, 5, 1000);
+    keyer_send(&k, 0, 1);
+    const uint32_t t0 = 0xFFFFFF00u;                       /* across the clock's wrap */
+    keyer_poll(&k, t0);
+    keyer_read(&k, blk, 100);                              /* the audio path reads a little, then stops */
+    keyer_poll(&k, t0 + 100u + KEYER_KEY_SLACK_MS - 1u);
+    CHECK(keyer_holding(&k) && g.unkeys == 0, "4: keyed to 1 ms short of the limit");
+    keyer_poll(&k, t0 + 100u + KEYER_KEY_SLACK_MS);
+    CHECK(!keyer_holding(&k) && g.unkeys == 1 && keyer_why(&k) == KEYER_WHY_LIMIT, "4: unkeyed at the limit, why %u", keyer_why(&k));
+    for (uint32_t t = 0; t < 60000u; t += 100u) keyer_poll(&k, t0 + 2200u + t);
+    CHECK(g.keys == 1 && g.bad == 0, "4: the loop ends there: no key-up after");
+
+    /* 5: the length checked before every send of a loop */
+    setup(&k, &g, buf, sizeof buf, 800);
+    keyer_max_set(&k, 100);
+    keyer_loop_set(&k, 5, 1000);
+    CHECK(keyer_send(&k, 0, 1) == KEYER_OK && g.keys == 1, "5: 100 ms fits a 100 ms limit");
+    while (keyer_read(&k, blk, 160) == 160) { }
+    keyer_poll(&k, 0);
+    CHECK(keyer_state(&k) == KEYER_GAP && g.unkeys == 1, "5: in the gap");
+    keyer_max_set(&k, 99);                                 /* the TX timer shortened in the gap */
+    keyer_poll(&k, 1000);
+    CHECK(g.asks == 1 && keyer_state(&k) == KEYER_STOPPED && keyer_why(&k) == KEYER_WHY_TX_TIMER, "5: the repeat refused before its key-up");
+    for (uint32_t t = 1000; t < 60000u; t += 100u) keyer_poll(&k, t);
+    CHECK(g.asks == 1 && g.bad == 0, "5: and never asked again");
+}
+
 int main(void)
 {
     codec();
     slots();
     sends();
     loops();
+    review();
     printf("test_keyer: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

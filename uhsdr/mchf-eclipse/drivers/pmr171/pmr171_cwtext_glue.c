@@ -23,6 +23,7 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_keyer_glue.h"
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
 #define CT_WAIT_MS  1500u   /* no TX this long after asking: the TX check refused it, the queue goes */
@@ -553,6 +554,7 @@ void Pmr171Ptt_Press(void)
         dt_cancel(false);
     }
     Pmr171Olivia_PttPress();         /* Olivia's send too */
+    Pmr171Keyer_PttPress();          /* and a voice keyer clip, at its next tick */
 #endif
 }
 

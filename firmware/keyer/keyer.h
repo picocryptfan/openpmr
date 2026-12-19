@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* keyer: the voice keyer's portable core (roadmap 40, design job 1,
  * keyer-core). Clips are 8 kHz 4-bit IMA ADPCM, kept in up to KEYER_SLOTS
  * slots of a RAM buffer the caller gives, packed one after another. A clip is
@@ -32,6 +33,7 @@
 #define KEYER_LOOP_GAP_MS_DEF   10000u
 #define KEYER_LOOP_GAP_MS_MIN   1000u
 #define KEYER_LOOP_GAP_MS_MAX   120000u
+#define KEYER_KEY_SLACK_MS      2000u   /* a key-up's own limit: the clip's length plus this, the TX timer on or off */
 
 /* IMA ADPCM, one channel. A clip starts from a reset state. */
 struct keyer_adpcm {
@@ -56,7 +58,8 @@ enum keyer_why {
     KEYER_WHY_REFUSED,    /* a key-up refused, or TX dropped by a protection mid-clip */
     KEYER_WHY_TX_TIMER,   /* the TX timer unkeyed */
     KEYER_WHY_CAP,        /* a loop sent its cap */
-    KEYER_WHY_OTHER       /* another TX source started */
+    KEYER_WHY_OTHER,      /* another TX source started */
+    KEYER_WHY_LIMIT       /* keyed KEYER_KEY_SLACK_MS past the clip's length: the audio stopped reading it */
 };
 
 enum {
@@ -90,12 +93,16 @@ struct keyer {
     uint8_t rec_on, rec_slot;
     struct keyer_adpcm rec_st;
     /* sending */
-    uint8_t state, why, loop, cur;
+    uint8_t why, loop, cur;
+    volatile uint8_t state;   /* the audio path reads it: written last in begin */
     uint8_t sends, sends_cap;
     uint32_t gap_ms, gap_t0, max_ms;
     uint32_t pos;
     struct keyer_adpcm play_st;
-    volatile uint8_t done;
+    volatile uint8_t done;    /* the clip and its tail read: played out */
+    uint32_t tail;            /* silent samples read after the clip before it counts as played out */
+    uint32_t t_key;           /* the main loop's clock at the key-up's first poll */
+    uint8_t t_set;
 };
 
 /* All slots empty, idle, the loop at its defaults, no length limit. */
@@ -118,6 +125,9 @@ uint32_t keyer_rec_stop(struct keyer *k);   /* the clip's samples */
  * 0 off: a clip longer than it is refused before any key-up. */
 void keyer_loop_set(struct keyer *k, unsigned sends, uint32_t gap_ms);
 void keyer_max_set(struct keyer *k, uint32_t max_ms);
+/* Silent samples the audio path must read after the clip's last one before keyer_poll unkeys
+ * (0 by default): what the interpolator and the audio blocks still hold goes out first. */
+void keyer_tail_set(struct keyer *k, uint32_t samples);
 
 /* Sends a slot once (loop 0) or as a loop (1): asks for the first key-up now.
  * KEYER_EREFUSED leaves the keyer stopped with KEYER_WHY_REFUSED. */
