@@ -674,9 +674,10 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
     return t->lay && keyed && t->state == TUN_MATCHED;
 }
 
-_Bool tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100)
+_Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
 {
     if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
+    if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;
     uint8_t b = tun_band(hz);
     if (b == TUN_NO_BAND || b == t->auto_band) return 0;

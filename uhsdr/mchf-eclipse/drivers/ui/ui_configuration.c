@@ -634,7 +634,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_OLIVIA_PAIR, &pmr171_olivia_pair, OLIVIA_PAIR_DEFAULT, 0, OLIVIA_PAIR_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_OLIVIA_CENTRE, &pmr171_olivia_centre, OLIVIA_CENTRE_DEFAULT, OLIVIA_CENTRE_MIN, OLIVIA_CENTRE_MAX},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_ON, &pmr171_tuner_on, 0, 0, 1},
-    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_AUTO, &pmr171_tuner_auto, PMR171_TUNER_AUTO_OFF, PMR171_TUNER_AUTO_OFF, 80},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_AUTO, &pmr171_tuner_auto, PMR171_TUNER_AUTO_DEFAULT, PMR171_TUNER_AUTO_OFF, 80},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_ACCEPT, &pmr171_tuner_accept, 30, 15, 80},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_TIME, &pmr171_tuner_time, 20, 2, 40},
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNER_STEPS, &pmr171_tuner_steps, 16, 2, 100},

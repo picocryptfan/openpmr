@@ -215,8 +215,9 @@ void         tun_bypass(tun_t *t, tun_out_t *out);
 /* The meter's trim gate: the band's trim applies only matched, in TX. */
 _Bool        tun_trim_applies(const tun_t *t, _Bool keyed);
 /* The auto trigger: true once per band when it is on, no tune is running and a
- * normal TX's SWR went over it.  The glue starts the tune after the unkey. */
-_Bool        tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100);
+ * normal TX's SWR went over it, read with at least TUN_MIN_CALC_W forward; a
+ * reading under that counts as none.  The glue starts the tune after the unkey. */
+_Bool        tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100);
 uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, uint8_t c_mask);
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */

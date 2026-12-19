@@ -44,7 +44,7 @@
 #include <string.h>
 
 uint8_t pmr171_tuner_on = 0;
-uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
+uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
@@ -369,7 +369,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             tn.cfg = c;
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
-            if (tun_auto_want(&tn, hz, tun_swr_x100(rd_fwd, rd_rev)))
+            if (tun_auto_want(&tn, hz, rd_fwd, tun_swr_x100(rd_fwd, rd_rev)))
                 auto_pend = TUN_RELAYS_ON;
         }
         rd_new = 0;

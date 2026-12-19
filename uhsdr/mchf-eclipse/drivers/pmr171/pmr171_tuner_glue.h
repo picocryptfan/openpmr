@@ -17,6 +17,7 @@ extern uint8_t pmr171_tuner_time;    /* s: 2-40, 20 */
 extern uint8_t pmr171_tuner_steps;   /* readings / 10: 2-100, 16 */
 extern uint8_t pmr171_tuner_search;  /* 0 the stock's search (default), 1 ours */
 #define PMR171_TUNER_AUTO_OFF 14u
+#define PMR171_TUNER_AUTO_DEFAULT PMR171_TUNER_AUTO_OFF   /* off by default (review of #135, 18 Dec 2026) */
 
 /* 1 when the board found at start-up has a row in the tuner's layout table. */
 int         Pmr171Tuner_Present(void);
