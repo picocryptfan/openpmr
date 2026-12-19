@@ -20,8 +20,8 @@ test_decrx ok (0 failures), with new `t_fx25`: the APRS frame in an FX.25 block 
 test_fx25 255 checks 0 failed; test_il2p 1081 checks 0 failed; test_packet 0 failed.
 
 ## Owed
-- Both firmware images through `tools/build-uhsdr.sh`, and the decoder's RAM and stack change from the linker's map: not run, a merge check held the machine (3 `tools/merge-check.sh` processes at 23:12 UTC).
-- RAM: not measured yet. `struct decrx` is a static in the glue (`static struct decrx D`); the union grows only if `pk_rx` (afsk_demod plus #181's receiver, with IL2P's buffers still in it though unused) is larger than NavTex, DSC and Hell's members. `pk_rx_bit` adds a small context struct on the stack; the 352-byte AX.25 frame stays static.
+- Both images were started through `tools/build-uhsdr.sh` at 23:14 UTC, once the merge check had ended; their result is in the hand-back, not here.
+- RAM, sizes compiled for the M7 (`arm-none-eabi-gcc -mcpu=cortex-m7`): afsk_demod 160, hdlc_rx 344, pk_rx 1624 (il2p_rx 736 of it, unused here), NavTex 248, DSC 320, Hell 144. The packet member was already the union's largest, so `struct decrx` (`static struct decrx D` in the glue, .bss) grows by 1280 B, to 4992 B. Stack: `pk_rx_bit` adds a 12-byte context struct (three 32-bit pointers); the 352-byte AX.25 frame stays static. Leaving `il2p_rx` out of the decoder's receiver would save 736 B, at the cost of a second receive struct.
 
 ## Feeding IL2P later (the owner's Q80)
 One line: `decrx_open` stops setting `il2p_off`. Its RAM is already in `struct pk_rx`. Open questions for it: what the record's flags byte says for an IL2P frame at the lower FEC level (#180's `PK_RX_LOW_FEC`), and whether that is a protocol change for the app link and KISS.
