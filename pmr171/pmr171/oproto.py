@@ -212,6 +212,7 @@ class Err(enum.IntEnum):
     WRONG_SIDE = 8
     TX_REFUSED = 9
     RX_ONLY = 14
+    NO_DATE = 16
 
 
 class Link(enum.IntEnum):

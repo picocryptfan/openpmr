@@ -372,7 +372,7 @@ static void send_tick(uint32_t now, int64_t utc)
 {
     if (RUN.run != FXR_IDLE && (!eng_on() || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB)
                                 || (ts.dmod_mode == DEMOD_LSB) != run_lsb || ts.tx_audio_source != TX_AUDIO_DIG
-                                || RUN.mode != run_mode()))
+                                || RUN.mode != run_mode() || ft2_send_allowed() != 0))   /* FT2: the date checked each pass */
         fx_run_stop(&RUN, FXR_S_MODE);
     const struct fx_run_in in = {
         .utc_ms = utc, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req, .audio_done = tx_done,

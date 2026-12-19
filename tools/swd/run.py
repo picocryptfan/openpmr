@@ -368,10 +368,10 @@ RAM_ROWS = ("rom-dfu", "key", "ft8-mode")   # need --write: a RAM word (rom-dfu 
 KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
 KEY_OPS = re.compile(r"init|shutdown|sleep %d|mdw 0x%08x" % (KEY_WAIT_MS, KEY_ADDR))
 # ft8-mode (rx-trials-2): pmr171_ft8_mode alone (fork pmr171_ft8_glue.h: 0 off, 1 FT8, 2 FT4, 3-6 JS8, 7 WSPR,
-# 8 Olivia), one byte of RAM at the ELF's address, the core running: read; with --value and --write, write,
+# 8 Olivia, 9 FT2), one byte of RAM at the ELF's address, the core running: read; with --value and --write, write,
 # 500 ms, read. Without --value it only reads.
-FT8_SYM, FT8_MODE_MAX, FT8_WAIT_MS = "pmr171_ft8_mode", 8, 500
-FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a-f]{8}) 0x0([0-8])" % FT8_WAIT_MS)
+FT8_SYM, FT8_MODE_MAX, FT8_WAIT_MS = "pmr171_ft8_mode", 9, 500
+FT8_OPS = re.compile(r"init|shutdown|sleep %d|mdb 0x([0-9a-f]{8}) 1|mwb 0x([0-9a-f]{8}) 0x0([0-9])" % FT8_WAIT_MS)
 
 
 # nor-read (nor-flash): the SPI NOR's probe result and a dump of the whole chip, the chip read only.

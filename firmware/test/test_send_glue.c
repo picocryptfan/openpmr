@@ -187,6 +187,11 @@ static void test_ft2_keys(void)
         Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
         pass(10);
     }
+    /* the date goes bad during a run (the RTC reset to 2000): the run stops and unkeys, not only the next send */
+    CHECK(Pmr171Ft8_Send(0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0) == 0 && until_keyed(8000), "FT2 CQ keyed again");
+    ft2_rtc_set(0x00000101u, 0x00140000u);
+    pass(10);
+    CHECK(ft8_run() == FXR_IDLE && ft8_stop() == FXR_S_MODE && ts.txrx_mode == TRX_MODE_RX, "a bad date stops the FT2 run: run %d stop %d", ft8_run(), ft8_stop());
     ts.rtc_present = 0;   /* FT2 keys: done */
     pmr171_ft8_mode = 1;
     pass(50);

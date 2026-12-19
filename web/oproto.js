@@ -54,7 +54,7 @@
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
   const Err = { UNKNOWN_TYPE: 1, BAD_LENGTH: 2, BAD_VALUE: 3, LISTEN_ONLY: 4, HELLO_FIRST: 5,
-    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14, NOT_ON_LINK: 15 };
+    VERSION: 6, BUSY: 7, WRONG_SIDE: 8, TX_REFUSED: 9, NOT_STORED: 10, RX_ONLY: 14, NOT_ON_LINK: 15, NO_DATE: 16 };
   const Stream = { STATE: 1, METERS: 2, SPECTRUM: 3, TEXT: 4, AUDIO: 5, GPS: 6 };
   const Link = { USB: 0, BT: 1, LAN: 2 };
   const Access = { LISTEN: 0, WAITING: 1, CONTROL: 2 };

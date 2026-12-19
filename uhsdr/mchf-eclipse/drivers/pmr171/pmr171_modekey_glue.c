@@ -151,13 +151,14 @@ int Pmr171ModeKey_Set(unsigned m)
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)
         return 0;
     const unsigned was = Pmr171ModeKey_Now();   /* note()s too */
-    const int now = sb_now(was);
-    const int flip = now < 0 ? -1 : uk_sb_flip(was, now, m);
+    const unsigned keep = uk_sb_keeper(was, pmr171_ft8_mode);   /* FT2: FT8's rule, its decoder stays on */
+    const int now = sb_now(keep);
+    const int flip = now < 0 ? -1 : uk_sb_flip(keep, now, m);
     if (flip >= 0)
     {   /* sideband-free: LSB or USB picked in a mode that keeps itself: the sideband flips, mode and dial stay */
-        uk_sb_note(sb_mem, was, flip);
+        if (keep == was) uk_sb_note(sb_mem, was, flip);   /* FT2's flip isn't FT8's pick */
         sb_auto = UK_MODES;
-        UiDriver_SetDemodMode(sb_set(was, flip));
+        UiDriver_SetDemodMode(sb_set(keep, flip));
         return 1;
     }
     const uint32_t hz = df.tune_new;

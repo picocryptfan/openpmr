@@ -466,6 +466,11 @@ int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
     return lsb == !!lsb_now ? -1 : lsb;
 }
 
+unsigned uk_sb_keeper(unsigned was, uint8_t v523)
+{
+    return (was == UK_MD_USB || was == UK_MD_LSB) && v523 == 9u ? UK_MD_FT8 : was;   /* FT2: FT8's sideband-free rule */
+}
+
 uint8_t uk_mode_dec(unsigned mode, uint32_t hz)
 {
     switch (mode) {
