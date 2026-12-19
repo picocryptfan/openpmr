@@ -163,7 +163,7 @@ static int64_t ft2_phase(int64_t off)
 {
     if (!E2 || !rtc_days_ok) return 0;
     const int64_t now = HAL_GetTick();
-    return ft2_day_phase_ms(ft2_days_near(rtc_days, rtc_off + now, off + now), FT2_PERIOD_MS);
+    return ft2_date_phase_ms(ft2_days_near(rtc_days, rtc_off + now, off + now));   /* modulo 7,600 ms: even/odd hold at midnight */
 }
 static const struct fx_decode *eng_list(int *n) { return E2 ? ft2_list(E2, n) : fx_list(E, n); }
 static int64_t eng_slot(void) { return E2 ? ft2_list_slot(E2) : fx_list_slot(E); }

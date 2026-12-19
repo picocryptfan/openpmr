@@ -450,6 +450,8 @@ uint32_t ft2_day_phase_ms(int64_t days, uint32_t period_ms)
     return (uint32_t)(r < 0 ? r + p : r);
 }
 
+uint32_t ft2_date_phase_ms(int64_t days) { return ft2_day_phase_ms(days, 2u * FT2_PERIOD_MS); }
+
 int64_t ft2_days_near(int64_t ref_days, int64_t ref_tod_ms, int64_t tod_ms)
 {
     const int64_t day = 86400000, x = ref_tod_ms - tod_ms + day / 2;

@@ -297,6 +297,15 @@ static void test_clock(void)
                     const int64_t days = ft2_days_near(rd, rtod, stod), want = (d0 * D + true_ms + skew) % 3800;
                     CHECK(ft2_ms_into(FT2_PERIOD_MS, stod + ft2_day_phase_ms(days, FT2_PERIOD_MS)) == (int32_t)want);
                 }
+    /* even and odd at each midnight, 2025 to 2034: each side's slot has the epoch slot's parity (no flip in a run) */
+    int flips = 0;
+    for (int64_t d = 20089; d < 20089 + 3653; d++)
+        for (int side = 0; side < 2; side++) {
+            const int64_t day = d + side, tod = side ? 0 : D - 1, epoch = day * D + tod;
+            if (((tod + ft2_date_phase_ms(day)) / 3800 - epoch / 3800) & 1) flips++;
+            if (ft2_ms_into(FT2_PERIOD_MS, tod + ft2_date_phase_ms(day)) != (int32_t)(epoch % 3800)) flips++;
+        }
+    CHECK(flips == 0);
     CHECK(ft2_days_near(d0, 1000, -500) == d0 && ft2_days_near(d0, D + 1000, 500) == d0 + 1
           && ft2_days_near(d0 + 1, 1000, D - 1000) == d0);   /* the same day, the source past midnight, the RTC past it */
     CHECK(fx_period_ms(FX_FT2) == 3800u && fx_slot_of(FX_FT2, 7600) == 2 && fx_ms_into(FX_FT2, 7700) == 100);
