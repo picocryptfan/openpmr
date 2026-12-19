@@ -206,10 +206,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         shown = 0;
         pmr171_txpr_trip_last = (uint8_t)out.tripped;
         pmr171_txpr_trip_count++;             // acall-trip: A-CALL's run ends on every trip, not only the watt one
-        if (out.tripped == TXPR_WATT_HIGH)
-        {
-            Pmr171TxRefuse_Note(TXR_WATT_HIGH);   // power-limit: the links get PTT_STATE off, reason 1, 47
-        }
+        Pmr171TxRefuse_Trip((uint8_t)out.tripped);   // trip-push: the links get PTT_STATE off, reason 1, 32 + the trip's reason
     }
     if (!in.keyed && !in.key_req && pending == TXPR_OK)
     {
