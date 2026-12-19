@@ -15,6 +15,7 @@ static const st_opt_t o_lsbusb[] ST_BANK2 = { "off", "on", "on, USB on 60m", "" 
 static const st_opt_t o_iqmode[] ST_BANK2 = { "off", "+6 kHz", "-6 kHz", "+12 kHz", "-12 kHz", "" };   /* UHSDR's RX/TX freq xlate */
 static const st_opt_t o_apps[] ST_BANK2 = { "all", "used ones first", "" };
 static const st_opt_t o_offon[] ST_BANK2 = { "off", "on", "" };
+static const st_opt_t o_fx25tx[] ST_BANK2 = { "off", "16", "32", "64", "" };
 static const st_opt_t o_tsearch[] ST_BANK2 = { "stock", "long", "" };   /* tuner-stock-search: TUN_SEARCH_STOCK, _LONG */
 static const st_opt_t o_calib[] ST_BANK2 = { "not imported", "imported", "" };   /* settings-g11: PMR171_CALIB_IMPORTED */
 static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: sends at once, back after the TX to RX delay */
@@ -409,6 +410,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The symbol the beacon shows on a map." },
     { 548, 6, ST_ONOFF, 0, A, 1, 0, 1, 1, "KISS TNC", "", "", o_offon, NULL,
       "Sends frames from a KISS program on the link on the air." },
+    { ST_KEY_NONE + 58, 6, ST_LIST, 0, A, 1, 0, 3, 1, "FX.25 on send", "", "", o_fx25tx, NULL,
+      "Sends APRS and KISS frames as FX.25 with this many check bytes. AX.25 stations still read them." },
     { 436, 7, ST_LIST, 0, A, 1, 0, 1, 1, "USB to the PC", "", "", o_usbsdr, NULL,
       "What the radio sends the PC over USB: the receive audio, or I/Q for SDR programs." },
     { 438, 7, ST_LIST, 0, A, 1, 0, 7, 1, "RS-232 CAT", "", "", o_rs232, NULL,

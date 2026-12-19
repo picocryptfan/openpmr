@@ -301,6 +301,76 @@ static void test_plain_and_repeat(void)
     CHECK(g3.n == 2 && g3.good == 2 && r.fx25_dups == 2);
 }
 
+/* ---- send (fx25_tx_build) ---- */
+
+/* line levels to data bits (NRZI: a change is a 0; the builders start at 0) */
+static void unlevel(const uint8_t *lv, size_t nb, uint8_t *out)
+{
+    unsigned prev = 0;
+    for (size_t i = 0; i < nb; i++) {
+        unsigned l = (lv[i >> 3] >> (i & 7u)) & 1u;
+        out[i] = (uint8_t)(l == prev);
+        prev = l;
+    }
+}
+
+/* each setting: the block Dire Wolf picks, the bits on air as the receiver's
+ * test stream has them, decoded clean and with the correctable bad bytes,
+ * the frame inside read by a plain AX.25 deframer, the length the bits */
+static void test_send(void)
+{
+    /* Dire Wolf 1.8.1 src/fx25_init.c's own checks of the 16, 32, 64 choice */
+    CHECK(fx25_pick(16, 32) == 4 && fx25_pick(16, 33) == 3 && fx25_pick(16, 64) == 3 && fx25_pick(16, 65) == 2);
+    CHECK(fx25_pick(16, 128) == 2 && fx25_pick(16, 129) == 1 && fx25_pick(16, 239) == 1 && fx25_pick(16, 240) == 0);
+    CHECK(fx25_pick(32, 32) == 8 && fx25_pick(32, 33) == 7 && fx25_pick(32, 129) == 5 && fx25_pick(32, 224) == 0);
+    CHECK(fx25_pick(64, 64) == 11 && fx25_pick(64, 65) == 10 && fx25_pick(64, 129) == 9 && fx25_pick(64, 192) == 0);
+    CHECK(fx25_pick(8, 10) == 0 && fx25_pick(0, 10) == 0);
+
+    static uint8_t f[FX25_FRAME_MAX + 1], blk[FX25_BLOCK], lv[(FX25_TX_BITS(40, 3) + 7u) / 8u];
+    static uint8_t got[FX25_TX_BITS(40, 3)];
+    static const size_t lens[] = { AX25_FRAME_MIN, 30, 60, 100, 150, 200, FX25_FRAME_MAX, FX25_FRAME_MAX + 1u };
+    for (unsigned s = 0; s < 3; s++) {
+        const unsigned nroots = 16u << s;
+        for (unsigned j = 0; j < sizeof lens / sizeof lens[0]; j++) {
+            const size_t len = lens[j];
+            mkframe(f, len);
+            const size_t nb = fx25_tx_build(f, len, nroots, 40, 3, lv, sizeof lv * 8u);
+            const unsigned tag = fx25_encode(f, len, nroots, blk);
+            CHECK(nb != 0 || len > 150u);                     /* 150 bytes fit every setting */
+            if (nb == 0) { CHECK(tag == 0); continue; }      /* plain AX.25 then */
+            const struct fx25_tag *t = fx25_tag(tag);
+            CHECK(t && (unsigned)t->n - t->k == nroots);
+            CHECK(nb == (40u + 3u) * 8u + 64u + t->n * 8u);  /* the send's length is these bits */
+            CHECK(fx25_tx_build(f, len, nroots, 40, 3, lv, nb - 1u) == 0);
+            /* the bits: 40 flags, the tag, the block's bytes, 3 flags */
+            size_t at = 0;
+            for (unsigned i = 0; i < 40u; i++) at = put_byte(at, 0x7E);
+            for (unsigned i = 0; i < 8u; i++) at = put_byte(at, (uint8_t)(t->value >> (8u * i)));
+            for (size_t i = 0; i < t->n; i++) at = put_byte(at, i < t->k ? blk[i] : blk[FX25_BLOCK - t->n + i]);
+            for (unsigned i = 0; i < 3u; i++) at = put_byte(at, 0x7E);
+            unlevel(lv, nb, got);
+            CHECK(at == nb && memcmp(got, bits, nb) == 0);
+            /* the shared receiver, clean */
+            static struct pk_rx r;
+            pk_rx_init(&r);
+            struct got g = { f, len, 0, 0, 0 };
+            feed(nb, &r, &g);
+            CHECK(g.n == 1 && g.good == 1 && r.fx25.frames == 1 && r.fx25.fixed == 0);
+            /* a plain AX.25 deframer reads the frame inside */
+            static struct hdlc_rx h;
+            hdlc_rx_init(&h);
+            struct got gp = { f, len, 0, 0, 0 };
+            for (size_t i = 0; i < nb; i++) hdlc_rx_bit(&h, got[i], on_frame, &gp);
+            CHECK(gp.n == 1 && gp.good == 1);
+            /* the correctable number of bad bytes: fixed, one right frame */
+            pk_rx_init(&r);
+            struct got ge = { f, len, 0, 0, 0 };
+            feed(stream(0, tag, blk, nroots / 2u, FX25_BLOCK, 0), &r, &ge);
+            CHECK(ge.n == 1 && ge.good == 1 && r.fx25.frames == 1 && r.fx25.fixed == nroots / 2u);
+        }
+    }
+}
+
 int main(void)
 {
     test_tags();
@@ -309,6 +379,7 @@ int main(void)
     test_tag_far();
     test_noise();
     test_plain_and_repeat();
+    test_send();
     printf("test_fx25: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

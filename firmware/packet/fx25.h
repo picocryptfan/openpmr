@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * PMR-171 open firmware: FX.25 receive. FX.25 sends an unchanged AX.25 frame
+ * PMR-171 open firmware: FX.25 receive and send. FX.25 sends an unchanged AX.25 frame
  * (flags, bit stuffing, FCS) inside a Reed-Solomon block, behind a 64-bit
  * correlation tag, so a plain AX.25 receiver still reads the frame and an
  * FX.25 receiver can fix bad bytes first. The Stensat specification could
@@ -76,5 +76,29 @@ struct fx25_rx {
 void fx25_rx_init(struct fx25_rx *r);
 void fx25_rx_bit(struct fx25_rx *r, int bit, hdlc_frame_cb cb, void *ctx);
 static inline bool fx25_rx_busy(const struct fx25_rx *r) { return r->busy != 0; }
+
+/* send, from the same source:
+ *   src/fx25_init.c 343-350: for 16, 32 or 64 check bytes, the shortest
+ *     block with that many check bytes whose data bytes hold the data part;
+ *   src/fx25_send.c 296-333: the data part is a flag, the stuffed frame and
+ *     FCS, a flag; its length the bytes those take, a part byte counted; the
+ *     rest of the data bytes flag bits;
+ *   src/fx25_send.c 149-166 and 217-222: the unsent data bytes zero for the
+ *     parity; on air the tag's low byte first, the data bytes, the parity;
+ *   src/hdlc_send.c 98-108: a frame no block holds goes as plain AX.25. */
+/* line levels an FX.25 send needs: flags, the tag and the largest block */
+#define FX25_TX_BITS(pre, tail) (((pre) + (tail)) * 8u + 64u + FX25_BLOCK * 8u)
+/* the tag for nroots (16, 32 or 64) check bytes and a data part of dlen
+ * bytes, or 0 when none holds it */
+unsigned fx25_pick(unsigned nroots, size_t dlen);
+/* frame (no FCS) to its block (data at 0, zeros, parity at FX25_BLOCK -
+ * nroots): the tag, or 0 when no block with nroots check bytes holds it */
+unsigned fx25_encode(const uint8_t *frame, size_t len, unsigned nroots, uint8_t *blk);
+/* frame (no FCS) to NRZI line levels, packed LSB first, as hdlc_tx_build:
+ * pre flags, the tag, the block's bytes sent, tail flags. The bit count, or 0
+ * when no block holds the frame (send it as plain AX.25) or max_bits is too
+ * small. pre and tail are flag counts (at least 1). */
+size_t fx25_tx_build(const uint8_t *frame, size_t len, unsigned nroots, unsigned pre, unsigned tail,
+                     uint8_t *levels, size_t max_bits);
 
 #endif

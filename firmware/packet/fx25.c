@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * PMR-171 open firmware: FX.25 receive. See fx25.h for the sources.
+ * PMR-171 open firmware: FX.25 receive and send. See fx25.h for the sources.
  */
 #include "fx25.h"
 
@@ -157,4 +157,87 @@ void fx25_rx_bit(struct fx25_rx *r, int bit, hdlc_frame_cb cb, void *ctx)
     r->frames++;
     if (fixed > 0) r->fixed += (uint32_t)fixed;
     cb(ctx, r->blk, len);
+}
+
+/* ---- send ---- */
+
+unsigned fx25_pick(unsigned nroots, size_t dlen)
+{
+    for (unsigned t = FX25_TAG_MAX; t >= FX25_TAG_MIN; t--)
+        if ((unsigned)tags[t - 1u].n - tags[t - 1u].k == nroots && dlen <= tags[t - 1u].k) return t;
+    return 0;
+}
+
+struct dbits { uint8_t *p; size_t n, max; bool ok; };
+
+static void dput(struct dbits *w, unsigned b)
+{
+    if (w->n >= w->max) { w->ok = false; return; }
+    if (b) w->p[w->n >> 3] |= (uint8_t)(1u << (w->n & 7u));
+    w->n++;
+}
+
+/* n bytes, least significant bit first, a 0 after five 1s; the 1s run on */
+static unsigned dstuff(struct dbits *w, const uint8_t *p, size_t n, unsigned ones)
+{
+    for (size_t i = 0; i < n * 8u; i++) {
+        unsigned b = (p[i >> 3] >> (i & 7u)) & 1u;
+        dput(w, b);
+        if (!b) { ones = 0; continue; }
+        if (++ones == 5u) { dput(w, 0); ones = 0; }
+    }
+    return ones;
+}
+
+unsigned fx25_encode(const uint8_t *frame, size_t len, unsigned nroots, uint8_t *blk)
+{
+    memset(blk, 0, FX25_BLOCK);
+    if (len > FX25_FRAME_MAX) return 0;
+    const uint16_t fcs = ax25_crc(frame, len);
+    const uint8_t fb[2] = { (uint8_t)fcs, (uint8_t)(fcs >> 8) };
+    struct dbits w = { blk, 0, FX25_DATA_MAX * 8u, true };
+    for (unsigned i = 0; i < 8u; i++) dput(&w, (0x7Eu >> i) & 1u);
+    dstuff(&w, fb, 2, dstuff(&w, frame, len, 0));
+    for (unsigned i = 0; i < 8u; i++) dput(&w, (0x7Eu >> i) & 1u);
+    if (!w.ok) { memset(blk, 0, FX25_BLOCK); return 0; }
+    const unsigned tag = fx25_pick(nroots, (w.n + 7u) / 8u);
+    if (!tag) { memset(blk, 0, FX25_BLOCK); return 0; }
+    w.max = (size_t)tags[tag - 1u].k * 8u;
+    for (unsigned j = 0; w.n < w.max; j++) dput(&w, (0x7Eu >> (j & 7u)) & 1u);
+    rs_encode(fx25_code(tag), blk, FX25_BLOCK - nroots, blk + FX25_BLOCK - nroots);
+    return tag;
+}
+
+struct lbits { uint8_t *p; size_t max, n; uint8_t level; bool ok; };
+
+/* NRZI as hdlc_tx_build (packet/ax25.c): from level 0, a 0 is a change */
+static void lput(struct lbits *w, unsigned bit)
+{
+    if (!bit) w->level ^= 1u;
+    if (w->n >= w->max) { w->ok = false; return; }
+    const uint8_t m = (uint8_t)(1u << (w->n & 7u));
+    if (w->level) w->p[w->n >> 3] |= m; else w->p[w->n >> 3] &= (uint8_t)~m;
+    w->n++;
+}
+
+static void lbyte(struct lbits *w, uint8_t b)
+{
+    for (unsigned i = 0; i < 8u; i++) lput(w, (b >> i) & 1u);
+}
+
+size_t fx25_tx_build(const uint8_t *frame, size_t len, unsigned nroots, unsigned pre, unsigned tail,
+                     uint8_t *levels, size_t max_bits)
+{
+    uint8_t blk[FX25_BLOCK];
+    const unsigned tag = fx25_encode(frame, len, nroots, blk);
+    if (!tag) return 0;
+    const struct fx25_tag *t = &tags[tag - 1u];
+    struct lbits w = { levels, max_bits, 0, 0, true };
+    if (pre < 1u) pre = 1u;
+    if (tail < 1u) tail = 1u;
+    for (unsigned i = 0; i < pre; i++) lbyte(&w, 0x7Eu);
+    for (unsigned i = 0; i < 8u; i++) lbyte(&w, (uint8_t)(t->value >> (8u * i)));
+    for (size_t i = 0; i < t->n; i++) lbyte(&w, i < t->k ? blk[i] : blk[FX25_BLOCK - t->n + i]);
+    for (unsigned i = 0; i < tail; i++) lbyte(&w, 0x7Eu);
+    return w.ok ? w.n : 0;
 }

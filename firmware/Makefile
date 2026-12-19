@@ -110,7 +110,7 @@ LMSNR_SRC ?= $(dir $(NB_SRC))pmr171_lmsnr.c
 # the fork's APRS send glue, built as is and with -DPMR171_RX_ONLY: skipped when it isn't there
 APRSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_aprs_glue.c
 APRSG_T = $(if $(wildcard $(APRSG_SRC)),build/test_aprs_glue build/test_aprs_glue_rx)
-APRSG_LIB = $(BCN) packet/afsk.c $(KPT)
+APRSG_LIB = $(BCN) packet/afsk.c $(KPT) packet/rs.c packet/fx25.c
 # the fork's FT8 and JS8 send glue, with the link's JS8_SEND case and caps cut from its oproto glue,
 # built as is and with -DPMR171_RX_ONLY (no sign-compare: the radio's flags don't have it): skipped when they aren't there
 FT8G_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_ft8_glue.c
@@ -565,6 +565,11 @@ run-fx25: build/test_fx25
 	timeout 300 ./build/test_fx25
 build/test_fx25: $(IL2P) packet/rs.h packet/il2p.h packet/fx25.h packet/pktrx.h test/test_fx25.c | build
 	$(CC) $(CFLAGS) $(IL2P) test/test_fx25.c -o $@ -lm
+# WAV files of our FX.25 sends at each setting, for Dire Wolf's atest: make fx25-wav OUT=<folder>
+build/fx25_wav: $(IL2P) packet/fx25.h packet/afsk.h test/fx25_wav.c | build
+	$(CC) $(CFLAGS) $(IL2P) test/fx25_wav.c -o $@ -lm
+fx25-wav: build/fx25_wav
+	./build/fx25_wav $(OUT)
 # NavTex characters and DSC calls right against SNR (a minute or two)
 decoders-table: build/test_navtex build/test_dsc
 	timeout 900 ./build/test_navtex --table
