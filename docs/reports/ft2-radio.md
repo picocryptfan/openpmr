@@ -106,3 +106,18 @@ Tests on 6f9eacae: test_fxrun 145/0, test_ft2 571/0, test_ft8 all pass, test_sen
 Firmware on 6f9eacae: firmware-pmr171 rc 0, 0 warning lines, bank 1: layout: bank 1 815132 B used, 102372 B free; sectors 8-9 259607 B; firmware-pmr171-rx rc 0, 0 warning lines, bank 1: layout: bank 1 742840 B used, 174664 B free; sectors 8-9 238043 B.
 
 Next: measure the refusal text with Pmr171Font_Width (or panelsim's ft8ans scene with the stub refusing) and shorten it if it passes 312 px.
+
+## fix-5-r8
+
+Aram's fix on his approval of d429a960, and the refusal text. 19 Dec 2026. No radio.
+
+- Skipped slot (Aram's point 1). c0392052 adds `t_ft2_skip` to test_fxrun, his steps: answer a CQ, the grid sent in slot 10, their R-05 from slot 11 decoded 650 ms into slot 12 (skipped), slot 13 decodes nothing. It failed on c0392052: no key in slot 14 (the run had stopped done with RR73 never sent), and five rounds of late decodes gave up with 4 misses and the grid never sent.
+- Fix, 2573381e: `fx_seq` keeps `sent`, true once the current message has gone out (`fx_seq_tx`), cleared by each new message. Until then a slot with nothing for us counts no miss, and the RR73 state ends on nothing (silence, or their 73) until RR73 has gone out. A reply still moves the sequence on, so a reply decoded late is answered in the next slot we can key. With the fix, RR73 goes out in slot 14 and the run ends done in slot 16, on slot 15's decode. Their 73 heard before our RR73 went out: RR73 is still sent once, then done (by reading the code; no test has that case).
+- This is in the sequencer, so it holds for FT8 and FT4 too: there, a slot of ours skipped by a late start no longer counts a miss before the first send. test_ft8 and the FT8/FT4 checks in test_fxrun pass unchanged.
+- Refusal text, 441c3877: "Send refused: FT8, FT4, FT2 in USB with DIG audio needed" measured 469 px in P171_FONT_14 (the message line's font) against 312 px. Now "Send refused: needs SSB, DIG audio", 285 px. The old text said USB; the glue takes USB or LSB (`pmr171_ft8_glue.c`, the refusal check), so the new one says SSB. Measured with `Pmr171Font_Width` from `pmr171_font.c` and `pmr171_font_tables.c`, built on the host with panelsim's stub headers (a throwaway tool, not committed).
+- Not changed, for the next review: "FT2 needs the date: GPS or CAT sets it" measures 318 px, 6 px past the same line. Aram's follow-ups 2 to 5 are not touched.
+
+Tests on 441c3877: test_fxrun 154/0, test_ft2 571/0, test_ft8 all pass, test_send_glue 89/0, test_send_glue_rx 7/0, test_uimodes 511/0.
+Firmware: not built. A merge check for another branch was running at the end (`pgrep -f tools/merge-check.sh`), so firmware-pmr171 and firmware-pmr171-rx are owed on 441c3877.
+
+Next: build firmware-pmr171 and firmware-pmr171-rx on 441c3877 through `tools/build-uhsdr.sh` once no merge check runs; then the master merge with #158 (the coordinator).
