@@ -304,7 +304,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
 $(JS8_TAB): $(PMR171_FW)/../tools/js8/gen_tables.py
 	mkdir -p $(dir $@)
 	python3 -I $< $(PMR171_FW)/third_party/js8call $@ --words 10800
-    SRC += drivers/pmr171/pmr171_dec_glue.c $(PMR171_FW)/decrx/decrx.c $(PMR171_FW)/fsk/fsk.c $(PMR171_FW)/navtex/navtex.c $(PMR171_FW)/dsc/dsc.c $(PMR171_FW)/hell/hell.c $(PMR171_FW)/sstv/sstv.c $(PMR171_FW)/sstv/sstv_rx.c $(PMR171_FW)/wefax/wefax_rx.c $(PMR171_FW)/packet/afsk.c $(PMR171_FW)/packet/ax25.c   # NavTex, DSC, Feld Hell, APRS receive
+    SRC += drivers/pmr171/pmr171_dec_glue.c $(PMR171_FW)/decrx/decrx.c $(PMR171_FW)/fsk/fsk.c $(PMR171_FW)/navtex/navtex.c $(PMR171_FW)/dsc/dsc.c $(PMR171_FW)/hell/hell.c $(PMR171_FW)/sstv/sstv.c $(PMR171_FW)/sstv/sstv_rx.c $(PMR171_FW)/wefax/wefax_rx.c $(PMR171_FW)/packet/afsk.c $(PMR171_FW)/packet/ax25.c $(PMR171_FW)/packet/rs.c $(PMR171_FW)/packet/il2p.c $(PMR171_FW)/packet/fx25.c $(PMR171_FW)/packet/pktrx.c   # NavTex, DSC, Feld Hell, APRS receive (plain AX.25 and FX.25)
     # CW, RTTY and PSK31 receive of our own (decoders-own); the TX encoders stay in rtty.c, psk.c and cw_gen.c
     SRC := $(filter-out drivers/audio/cw/cw_decoder.c,$(SRC)) drivers/pmr171/pmr171_textrx_glue.c $(PMR171_FW)/decrx/cwrx.c $(PMR171_FW)/decrx/rttyrx.c $(PMR171_FW)/decrx/pskrx.c
     INC_DIRS += -iquote $(PMR171_FW)/fsk   # our fsk.h ahead of FreeDV's (drivers/freedv/fsk.h, found there first by its own files)

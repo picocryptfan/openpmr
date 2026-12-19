@@ -39,7 +39,7 @@ void pk_rx_bit(struct pk_rx *r, int bit, hdlc_frame_cb cb, void *ctx)
     fx25_rx_bit(&r->fx25, bit, from_fx25, &o);
     if (!fx25_rx_busy(&r->fx25)) r->seen_len = 0;
     if (!bit) r->level ^= 1u;                   /* NRZI: a 0 was a change */
-    il2p_rx_level(&r->il2p, r->level, cb, ctx);
+    if (!r->il2p_off) il2p_rx_level(&r->il2p, r->level, cb, ctx);
 }
 
 size_t pk_tx_build(enum pk_tx_fmt fmt, const uint8_t *frame, size_t len, unsigned pre,

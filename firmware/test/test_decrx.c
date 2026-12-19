@@ -186,6 +186,121 @@ static void t_aprs(void)
     CHECK(oproto_packet_check(0, 0, 14) == OPE_BAD_LENGTH && oproto_packet_check(0, 0, 329) == OPE_BAD_LENGTH, "packet length");
 }
 
+/* FX.25 through decrx: the APRS frame in an FX.25 block (tag 1: 16 parity bytes) as AFSK audio. Clean, it comes
+ * once (the deframer's copy; the FX.25 one is dropped); with 6 bytes wrong, once (FX.25 fixed what the deframer
+ * couldn't); the record and screen line as plain AX.25's. IL2P audio gives nothing: IL2P is off in this path. */
+struct lvw { uint8_t *p; size_t n, max; uint8_t level; };
+static void lv_bit(struct lvw *w, unsigned bit)
+{
+    if (!bit) w->level ^= 1u;                           /* NRZI */
+    if (w->n >= w->max) return;
+    const uint8_t m = (uint8_t)(1u << (w->n & 7u));
+    if (w->level) w->p[w->n >> 3] |= m; else w->p[w->n >> 3] &= (uint8_t)~m;
+    w->n++;
+}
+static void lv_byte(struct lvw *w, uint8_t b) { for (unsigned i = 0; i < 8u; i++) lv_bit(w, (b >> i) & 1u); }
+struct dbw { uint8_t *p; size_t n, max; };
+static void db_bit(struct dbw *w, unsigned b) { if (w->n < w->max) { if (b) w->p[w->n >> 3] |= (uint8_t)(1u << (w->n & 7u)); w->n++; } }
+/* the levels of 40 flags, tag 1, its block with nerr bytes wrong (from byte 8), 4 flags; the bit count */
+static size_t fx25_audio_levels(const uint8_t *f, size_t len, unsigned nerr, uint8_t *lv, size_t max_bits)
+{
+    const struct fx25_tag *t = fx25_tag(1);
+    uint8_t blk[FX25_BLOCK], fb[AX25_FRAME_MAX + 2u];
+    memset(blk, 0, sizeof blk);
+    memcpy(fb, f, len);
+    const uint16_t fcs = ax25_crc(f, len);
+    fb[len] = (uint8_t)fcs; fb[len + 1u] = (uint8_t)(fcs >> 8);
+    struct dbw d = { blk, 0, (size_t)t->k * 8u };
+    for (unsigned i = 0; i < 8u; i++) db_bit(&d, (0x7Eu >> i) & 1u);
+    unsigned ones = 0;
+    for (size_t i = 0; i < (len + 2u) * 8u; i++) {
+        const unsigned b = (fb[i >> 3] >> (i & 7u)) & 1u;
+        db_bit(&d, b);
+        if (!b) { ones = 0; continue; }
+        if (++ones == 5u) { db_bit(&d, 0); ones = 0; }
+    }
+    for (unsigned j = 0; d.n < d.max; j++) db_bit(&d, (0x7Eu >> (j & 7u)) & 1u);
+    const size_t np = (size_t)t->n - t->k;
+    rs_encode(fx25_code(1), blk, FX25_BLOCK - np, blk + FX25_BLOCK - np);
+    struct lvw w = { lv, 0, max_bits, 0 };
+    for (unsigned i = 0; i < 40u; i++) lv_byte(&w, 0x7Eu);
+    for (unsigned i = 0; i < 8u; i++) lv_byte(&w, (uint8_t)(t->value >> (8u * i)));
+    for (size_t i = 0; i < t->n; i++) {
+        uint8_t b = i < t->k ? blk[i] : blk[FX25_BLOCK - t->n + i];
+        if (i >= 8u && i < 8u + nerr) b ^= 0x5Au;
+        lv_byte(&w, b);
+    }
+    for (unsigned i = 0; i < 4u; i++) lv_byte(&w, 0x7Eu);
+    return w.n <= max_bits ? w.n : 0;
+}
+static void fx25_play(struct decrx *d, const uint8_t *lv, size_t nb)
+{
+    static struct decrx_ring ring;
+    static struct afsk_mod m;
+    static float blk[480], out[256];
+    struct afsk_cfg c;
+    afsk_cfg_bell202(&c, 48000.0f);
+    afsk_mod_init(&m, &c, 0.5f);
+    afsk_mod_twist(&m, 1.0f, 0.5f);
+    decrx_ring_init(&ring);
+    afsk_mod_start(&m, lv, nb);
+    size_t k;
+    int quiet = 0;
+    while ((k = afsk_mod_render(&m, blk, 480)) > 0 || quiet++ < 20) {
+        if (!k) { memset(blk, 0, sizeof blk); k = 480; }
+        CHECK(decrx_ring_push(&ring, blk, (uint32_t)k), "fx25 ring room");
+        uint32_t got;
+        while ((got = decrx_ring_pop(&ring, out, 256u)) > 0) decrx_feed(d, out, got);
+    }
+}
+/* records that match the frame, and records that don't */
+static void fx25_take(struct decrx *d, const uint8_t *fb, size_t n, int *good, int *bad)
+{
+    *good = *bad = 0;
+    for (const struct decrx_rec *r; (r = decrx_peek(d)) != NULL; decrx_pop(d)) {
+        if (r->decoder == DECRX_DEC_PACKET && r->kind == 0 && r->len == 2u + n && r->b[0] == 0 && r->b[1] == 0
+            && memcmp(r->b + 2, fb, n) == 0) (*good)++;
+        else (*bad)++;
+    }
+}
+static void t_fx25(void)
+{
+    static struct decrx d;
+    static struct ax25_frame f;
+    static uint8_t lv[512];
+    uint8_t fb[AX25_FRAME_MAX];
+    const char *info = "!4903.50N/07201.75W-Test 001234";
+    CHECK(ax25_ui(&f, "APZ171", "N0CALL-9", "WIDE1-1,WIDE2-1", (const uint8_t *)info, strlen(info)), "fx25 ui");
+    const size_t n = ax25_encode(&f, fb, sizeof fb);
+    const char *want = "N0CALL-9>APZ171,WIDE1-1,WIDE2-1:!4903.50N/07201.75W-Test 001234\n";
+    int good, bad;
+    for (unsigned nerr = 0; nerr <= 6u; nerr += 6u) {
+        CHECK(decrx_open(&d, DECRX_APRS, 48000, aprs_text, NULL), "fx25 open");
+        CHECK(d.u.pkt.r.il2p_off == 1u, "fx25: IL2P off in the decoder");
+        aprs_n = 0;
+        const size_t nb = fx25_audio_levels(fb, n, nerr, lv, sizeof lv * 8u);
+        CHECK(nb > 0, "fx25 levels fit");
+        fx25_play(&d, lv, nb);
+        fx25_take(&d, fb, n, &good, &bad);
+        CHECK(good == 1 && bad == 0, "fx25 %u bytes wrong: %d frames (want 1), %d wrong", nerr, good, bad);
+        CHECK(aprs_n == strlen(want) && memcmp(aprs_scr, want, aprs_n) == 0, "fx25 %u screen: %.*s", nerr, (int)aprs_n, aprs_scr);
+        const struct pk_rx *r = &d.u.pkt.r;
+        if (nerr) CHECK(r->fx25.frames == 1u && r->fx25.fixed >= 1u && r->fx25_dups == 0u, "fx25 fixed: frames %u fixed %u dups %u", (unsigned)r->fx25.frames, (unsigned)r->fx25.fixed, (unsigned)r->fx25_dups);
+        else CHECK(r->fx25.frames == 1u && r->fx25_dups == 1u, "fx25 clean: frames %u dups %u", (unsigned)r->fx25.frames, (unsigned)r->fx25_dups);
+    }
+    /* IL2P: nothing with it off; the same audio decodes with it on, so the check above means something */
+    for (unsigned on = 0; on <= 1u; on++) {
+        CHECK(decrx_open(&d, DECRX_APRS, 48000, NULL, NULL), "il2p open");
+        d.u.pkt.r.il2p_off = (uint8_t)!on;
+        memset(lv, 0, sizeof lv);
+        const size_t nb = pk_tx_build(PK_TX_IL2P, fb, n, 40, 4, lv, sizeof lv * 8u);
+        CHECK(nb > 0, "il2p levels fit");
+        fx25_play(&d, lv, nb);
+        fx25_take(&d, fb, n, &good, &bad);
+        CHECK(good == (int)on && bad == 0, "il2p %s: %d frames (want %u), %d wrong", on ? "on" : "off", good, on, bad);
+    }
+}
+
 /* SSTV through decrx: Robot 36 sent at 48 kHz, two half-band stages to 12 kHz, every row back */
 static uint16_t sst_pic(uint16_t row, uint16_t x) { return sstv_565((uint8_t)(x * 255u / 319u), (uint8_t)(row * 255u / 239u), 128u); }
 static void sst_src(void *user, uint16_t row, uint16_t *px, uint16_t w) { (void)user; for (uint16_t x = 0; x < w; x++) px[x] = sst_pic(row, x); }
@@ -244,6 +359,7 @@ static void test_sstv_e2e(void)
 int main(void)
 {
     t_aprs();
+    t_fx25();
     test_ring();
     test_half();
     test_records();
