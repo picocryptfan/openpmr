@@ -22,6 +22,7 @@ static void from_hdlc(void *c, const uint8_t *f, size_t n)
         memcpy(o->r->seen, f, n);
         o->r->seen_len = (uint16_t)n;
     }
+    pk_count.ax25_frames++;
     o->cb(o->ctx, f, n);
 }
 
@@ -29,6 +30,7 @@ static void from_fx25(void *c, const uint8_t *f, size_t n)
 {
     struct pk_out *o = c;
     if (o->r->seen_len == n && memcmp(o->r->seen, f, n) == 0) { o->r->fx25_dups++; return; }
+    pk_count.fx25_only++;
     o->cb(o->ctx, f, n);
 }
 

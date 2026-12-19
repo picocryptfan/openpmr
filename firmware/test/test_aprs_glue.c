@@ -146,12 +146,28 @@ static void test_fx25_send(void)
     }
     pmr171_fx25_tx = 0;
 }
+
+/* fx25-diag: pk_count.fx25_sent counts each send built as FX.25, never a plain one */
+static void test_fx25_sent_count(void)
+{
+    static uint8_t f[60];
+    for (size_t i = 0; i < sizeof f; i++) f[i] = (uint8_t)(i * 7u + 1u);
+    pmr171_fx25_tx = 0;
+    const uint32_t s0 = pk_count.fx25_sent;
+    CHECK(tx_levels(f, sizeof f, APRS_PRE, APRS_TAIL) != 0 && pk_count.fx25_sent == s0,
+          "FX.25 off: no FX.25 send counted (%u)", (unsigned)(pk_count.fx25_sent - s0));
+    pmr171_fx25_tx = 1;
+    CHECK(tx_levels(f, sizeof f, APRS_PRE, APRS_TAIL) != 0 && pk_count.fx25_sent == s0 + 1u,
+          "FX.25 16: one FX.25 send counted (%u)", (unsigned)(pk_count.fx25_sent - s0));
+    pmr171_fx25_tx = 0;
+}
 #endif
 
 int main(void)
 {
 #ifndef PMR171_RX_ONLY
     test_fx25_send();
+    test_fx25_sent_count();
 #endif
     (void)refused;
     ts.dmod_mode = DEMOD_FM;

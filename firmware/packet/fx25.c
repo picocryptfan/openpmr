@@ -151,13 +151,17 @@ void fx25_rx_bit(struct fx25_rx *r, int bit, hdlc_frame_cb cb, void *ctx)
     int fixed;
     enum fx25_why why;
     size_t len = fx25_block_decode(r->tag, r->blk, &fixed, &why);
+    if (why != FX25_OK) pk_count.fx25_refused++;
     if (why == FX25_BAD_RS) { r->bad_rs++; return; }
     if (why == FX25_NO_FRAME) { r->no_frame++; return; }
     if (why == FX25_BAD_FCS) { r->bad_fcs++; return; }
     r->frames++;
-    if (fixed > 0) r->fixed += (uint32_t)fixed;
+    pk_count.fx25_frames++;
+    if (fixed > 0) { r->fixed += (uint32_t)fixed; pk_count.fx25_fixed += (uint32_t)fixed; }
     cb(ctx, r->blk, len);
 }
+
+struct pk_count pk_count __attribute__((used)) = { .magic = PK_COUNT_MAGIC };
 
 /* ---- send ---- */
 
