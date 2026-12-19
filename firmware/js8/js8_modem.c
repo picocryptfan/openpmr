@@ -212,12 +212,20 @@ struct js8 *js8_open(struct arena *a, const struct js8_cfg *c, enum arena_rc *rc
 enum arena_rc js8_close(struct js8 *e) { return arena_release(e->a, ARENA_JS8); }
 void js8_set_offset(struct js8 *e, int64_t offset_ms) { e->cfg.offset_ms = offset_ms; }
 
+/* As fx_engine.c's: a cut drops the slot TX keyed in and the one before it, no further back, so the slots that start
+ * again near 0 at midnight (the UTC offset drops by a day) decode after a cut from before it. */
+#define CUT_BACK 2
+static bool cut_covers(const struct js8 *e, int64_t slot)
+{
+    return e->cut && slot <= e->cut_slot && e->cut_slot - slot < CUT_BACK;
+}
+
 static void begin_slot(struct js8 *e, int64_t slot, int64_t into_ms)
 {
     e->cur_slot = slot;
     e->st.slots++;
     if (e->state == ST_READY) { e->st.dropped_slots++; return; }   /* the last one still waits */
-    if (e->cut && slot <= e->cut_slot) { e->state = ST_SKIP; e->st.cut_slots++; return; }
+    if (cut_covers(e, slot)) { e->state = ST_SKIP; e->st.cut_slots++; return; }
     memset(e->hist, 0, e->nfft * sizeof(float));
     e->fill = 0;
     e->row = (uint32_t)(into_ms * 12 / e->step);
@@ -279,7 +287,7 @@ void js8_cut(struct js8 *e, int64_t t_ms)
 {
     const int64_t s = js8_slot_of(e->cfg.sub, t_ms + e->cfg.offset_ms);
     if (e->state == ST_FILL && e->cur_slot <= s) { e->state = ST_SKIP; e->st.cut_slots++; }
-    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
+    if (!cut_covers(e, s)) { e->cut = true; e->cut_slot = s; }
 }
 
 static void bp_start(struct js8 *e) { memset(e->tov, 0, 174 * 3 * sizeof(float)); e->bp_it = 0; e->bp_best = 87; }

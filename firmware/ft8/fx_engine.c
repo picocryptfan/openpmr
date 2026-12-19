@@ -231,11 +231,20 @@ static void spectro_step(struct fx *e, bool fft)
     if (ts == OSR - 1) e->wf.num_blocks = blk + 1;
 }
 
+/* A cut drops the slot TX keyed in, and the one before it when the audio is still a little behind the clock. It
+ * doesn't reach further back: at midnight the UTC offset drops by a day and the slots start again near 0, far below
+ * a cut from before it, and those must decode. */
+#define CUT_BACK 2
+static bool cut_covers(const struct fx *e, int64_t slot)
+{
+    return e->cut && slot <= e->cut_slot && e->cut_slot - slot < CUT_BACK;
+}
+
 /* subblock k of cur_slot (k counted from the slot's start) is in subbuf */
 static void subblock_done(struct fx *e, int k)
 {
     if (e->done_slot == e->cur_slot) return;
-    if (e->cut && e->cur_slot <= e->cut_slot) return;           /* TX cut this slot: not decoded late */
+    if (cut_covers(e, e->cur_slot)) return;                  /* TX cut this slot: not decoded late */
     if (e->ready) { e->st.lost_subblocks++; return; }        /* the last slot still waits for its decode */
     if (!e->filling || e->fill_slot != e->cur_slot) {
         e->filling = true; e->fill_slot = e->cur_slot;
@@ -288,7 +297,7 @@ void fx_cut(struct fx *e, int64_t t_ms)
 {
     const int64_t s = fx_slot_of(e->cfg.mode, t_ms + e->cfg.offset_ms);
     if (e->filling) { e->filling = false; e->st.cut_slots++; }
-    if (!e->cut || s > e->cut_slot) { e->cut = true; e->cut_slot = s; }
+    if (!cut_covers(e, s)) { e->cut = true; e->cut_slot = s; }
 }
 
 int fx_poll(struct fx *e, int64_t t_ms, int64_t *slot)

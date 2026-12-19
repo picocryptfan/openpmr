@@ -406,6 +406,40 @@ static void test_cut(void)
     }
 }
 
+/* a TX in the day's last slot, then midnight: the UTC offset drops by a day, the slots start again at 0, and they
+ * decode (before the fix every slot up to the cut one was dropped, for most of a day) */
+static void test_cut_midnight(void)
+{
+    const struct js8_sub_info *si = js8_sub(JS8_NORMAL);
+    const uint32_t N = si->period_ms * 12u, P = si->period_ms;
+    const int64_t day = 86400000, t0 = day - P;
+    for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+    struct arena a;
+    arena_init(&a, mem, sizeof mem);
+    struct js8_cfg c;
+    js8_cfg_default(&c, JS8_NORMAL);
+    enum arena_rc rc;
+    struct js8 *e = js8_open(&a, &c, &rc);
+    CHECK(e != NULL, "midnight: open");
+    if (!e) return;
+    int ev[2] = { 0, 0 };
+    for (int sl = 0; sl < 2; sl++) {                 /* the last slot with a TX in it, then slot 0 of the new day */
+        if (sl == 1) js8_set_offset(e, -day);        /* the RTC's time of day wrapped; the local count goes on */
+        for (uint32_t i = 0; i < N; i += 1200) {
+            const int64_t t = t0 + sl * (int64_t)P + i / 12;
+            if (sl == 0 && i >= N / 3 && i < N / 3 + 1200) { js8_cut(e, t); continue; }
+            js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t);
+            ev[sl] |= js8_poll(e, t, NULL);
+        }
+    }
+    ev[1] |= js8_poll(e, t0 + 2 * (int64_t)P, NULL);
+    struct js8_stats st;
+    js8_stats(e, &st);
+    CHECK(!(ev[0] & JS8_EV_DECODE) && (ev[1] & JS8_EV_DECODE) && st.cut_slots == 1,
+          "midnight: ev %d then %d, cut %u", ev[0], ev[1], st.cut_slots);
+    js8_close(e);
+}
+
 /* the first word of a line is a directed frame's "to" only when JS8Call would make it one: packDirectedMessage in
  * varicode.cpp takes it only when Varicode::isValidCallsign() does (a base call, a compound call or a group) and a
  * command follows. The corpus pin is what test/js8_directed.py prints, JS8Call's own patterns run in Python. */
@@ -588,6 +622,7 @@ int main(int argc, char **argv)
     test_modem();
     test_sliced();
     test_cut();
+    test_cut_midnight();
     test_frames();
     test_codes();
     test_messages();
