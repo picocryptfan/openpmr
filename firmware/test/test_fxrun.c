@@ -54,7 +54,7 @@ static void t_values(void)
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 199, NULL, 6, 0) == FXR_E_VALUE, "hz 199");
     CHECK(fx_run_start(&r, &cfg, FX_FT2 + 1, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_E_VALUE, "mode past FT2");
     CHECK(fx_run_start(&r, &cfg, FX_FT2, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK && r.mode == FX_FT2, "FT2 starts");
-    CHECK(fx_run_late_ms(FX_FT2) == 1000u && fx_run_wait_ms(FX_FT2) == 600u && fx_run_wait_ms(FX_FT8) == 750u
+    CHECK(fx_run_late_ms(FX_FT2) == 900u && fx_run_wait_ms(FX_FT2) == 600u && fx_run_wait_ms(FX_FT8) == 750u
           && fx_run_wait_ms(FX_FT4) == 375u, "FT2: a late limit and a decode wait of its own; FT8 and FT4 as before");
     fx_run_stop(&r, FXR_S_LINK);
     CHECK(fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 2901, NULL, 6, 0) == FXR_E_VALUE, "hz 2901");
@@ -266,14 +266,59 @@ static int ft2_key_at(int done_ms, int start_ms)
 static void t_ft2_wait(void)
 {
     CHECK(ft2_key_at(460, 0) == 460, "FT2: a decode done 460 ms in, then the key-up: at %d", ft2_key_at(460, 0));
-    CHECK(ft2_key_at(4000, 0) == 600, "FT2: a decode not done keys at the wait's end: at %d", ft2_key_at(4000, 0));
-    CHECK(ft2_key_at(0, 990) == 990 && ft2_key_at(0, 1010) == -1, "FT2: keys up to 1000 ms in, not after");
+    CHECK(ft2_key_at(4000, 0) == -1, "FT2: a decode past the wait skips the slot, no old message: at %d", ft2_key_at(4000, 0));
+    CHECK(ft2_key_at(590, 0) == 590 && ft2_key_at(610, 0) == -1, "FT2: a decode done by the wait keys, one after it skips");
+    CHECK(ft2_key_at(0, 600) == 600 && ft2_key_at(0, 610) == -1, "FT2: keys up to the wait, not after: %d %d", ft2_key_at(0, 600), ft2_key_at(0, 610));
+}
+
+/* M3: a decode still running at the wait skips the slot and keeps the run; the next round keys */
+static void t_ft2_round(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    CHECK(fx_run_start(&r, &cfg, FX_FT2, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK, "FT2 run");
+    struct fx_run_in in = { .ms = 1, .link_up = 1, .decoding = 1 };
+    uint32_t lead = 0;
+    int keys = 0;
+    for (int t = 0; t < 3800; t += 10) {
+        in.utc_ms = 10 * 3800 + t;
+        in.decoding = t < 700;                    /* done 700 ms in, past the wait */
+        keys += fx_run_tick(&r, &in, &lead) == FXR_KEY;
+    }
+    CHECK(keys == 0 && r.run == FXR_WAIT && r.stop == FXR_S_NONE, "FT2: slot 10 skipped, the run on: keys %d run %d stop %d", keys, r.run, r.stop);
+    in.utc_ms = 12 * 3800 + 100;
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && r.slot == 12, "FT2: the next round keys");
+}
+
+/* M2: keyed at the wait, TX on at the late limit, the whole frame out: the unkey leaves the margin before the next slot */
+static void t_ft2_frame(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    struct fx_run_in in = { .ms = 1, .link_up = 1 };
+    uint32_t lead = 1;
+    const int64_t s0 = 10 * 3800;
+    CHECK(fx_run_start(&r, &cfg, FX_FT2, FXR_CQ, 0, 1500, NULL, 6, 0) == FXR_OK, "FT2 run");
+    in.utc_ms = s0 + fx_run_wait_ms(FX_FT2);
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY, "FT2 keys at the wait");
+    in.pending = 1, in.utc_ms = s0 + fx_run_late_ms(FX_FT2) - 10;
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_NONE, "the key-up on its way");
+    in.pending = 0, in.tx_on = 1, in.utc_ms = s0 + fx_run_late_ms(FX_FT2);
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_AUDIO && lead == 0, "TX on at the late limit: the audio at once, lead %u", lead);
+    in.utc_ms = s0 + fx_run_late_ms(FX_FT2) + 2520 - 10;
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_NONE, "sending");
+    in.audio_done = 1, in.utc_ms += 10;
+    const int end = (int)(in.utc_ms - s0);
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_UNKEY && end + 380 <= 3800, "FT2's frame ends %d ms in: 380 ms or more before the next slot", end);
+    CHECK(FXR_FT2_FRAME_MS == 2520u && FXR_FT2_MARGIN_MS == 380u, "FT2: the frame and margin as stated");
 }
 
 int main(void)
 {
     t_values();
     t_ft2_wait();
+    t_ft2_round();
+    t_ft2_frame();
     t_cq();
     t_stops();
     t_watchdog();

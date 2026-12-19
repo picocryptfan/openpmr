@@ -112,8 +112,11 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
         }
         if (in->tx_on || in->pending) return halt(r, FXR_S_OTHER);
         if (slot == r->slot_seen || fx_parity(slot) != r->parity) return FXR_NONE;
-        if (into > late) { r->slot_seen = slot; return FXR_NONE; }      /* too late in this one: the next */
-        if (r->how != FXR_TEXT && in->decoding && into < fx_run_wait_ms(r->mode)) return FXR_NONE;   /* the reply first */
+        if (into > (r->mode == FX_FT2 ? fx_run_wait_ms(r->mode) : late)) { r->slot_seen = slot; return FXR_NONE; }   /* too late in this one: the next */
+        if (r->how != FXR_TEXT && in->decoding) {
+            if (into < fx_run_wait_ms(r->mode)) return FXR_NONE;           /* the reply first */
+            if (r->mode == FX_FT2) { r->slot_seen = slot; return FXR_NONE; }   /* FT2: not the old message over a reply: the next round */
+        }
         r->slot_seen = slot;
         if (r->how != FXR_TEXT && !fx_seq_tx(&r->seq, slot, r->text)) {
             if (r->seq.state < FXS_CQ || r->seq.state > FXS_73) return halt(r, FXR_S_DONE);
