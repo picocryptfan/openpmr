@@ -742,6 +742,17 @@ check-keyslot:
 	$(CC) $(CFLAGS) -Ikeyslot -Icrypt -fsyntax-only $(KSL)
 build/test_keyslot: $(KSL) keyslot/keyslot.h $(CRY) crypt/crypt.h test/test_keyslot.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ikeyslot -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
+# keyer (voice keyer job 1): clips in a RAM buffer, 8 kHz IMA ADPCM, the send and loop states
+KYR      = keyer/keyer.c
+test: run-keyer
+check: check-keyer
+.PHONY: run-keyer check-keyer
+run-keyer: build/test_keyer
+	./build/test_keyer
+check-keyer:
+	$(CC) $(CFLAGS) -Ikeyer -fsyntax-only $(KYR)
+build/test_keyer: $(KYR) keyer/keyer.h test/test_keyer.c | build
+	$(CC) $(CFLAGS) -Ikeyer $(filter %.c,$^) -o $@ -lm
 # keymsg (keys-screen): KEY_LIST, KEY_SET, KEY_CLEAR answered over keyslot
 KMS      = keyslot/keymsg.c
 test: run-keymsg
