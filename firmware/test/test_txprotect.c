@@ -546,9 +546,142 @@ static void test_meters_fed(void)
     CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
 }
 
+/* meter-reads: the glue's order each 10 ms tick (pmr171_meters_glue.c, pmr171_txprotect_glue.c): meters_key,
+ * one forward and reflected read, a result into the protection, and the scan's hold (a sweep keyed, or a
+ * tune: both reach txpr_tick as swr_scan) lifted while the reads keep failing */
+static meters_t rd_m;
+static _Bool rd_fail, rd_scan;
+static unsigned rd_lift;          /* 0 the hold kept, 1 the meters' rule, 2 the old rule: 5 failures in a row */
+static unsigned rd_period, rd_nfail, rd_i, rd_row;   /* a pattern: rd_nfail of each rd_period reads fail */
+static txpr_reason_t rd_tick(void)
+{
+    meters_key(&rd_m, in.keyed);
+    const _Bool bad = rd_fail && rd_i++ % rd_period < rd_nfail;
+    rd_row = bad ? rd_row + 1u : 0u;
+    const uint16_t f = bad ? METERS_READ_FAILED : 300, r = bad ? METERS_READ_FAILED : 30;
+    in.swr_new = meters_feed_pwr_trip(&rd_m, f, r, 100, 100, 100, 100);
+    if (in.swr_new) {
+        in.swr = rd_m.trip_swr;
+        in.fwd_w = rd_m.trip_fwd_w;
+    }
+    const _Bool lifted = rd_lift == 1u ? meters_pwr_failing(&rd_m) : rd_lift == 2u && rd_row >= METERS_PWR_FAIL_RUN;
+    in.swr_scan = rd_scan && !lifted;
+    return tick();
+}
+/* ticks of failing reads to the unkey (cap 1000) */
+static unsigned rd_run(_Bool scan, unsigned lift, unsigned period, unsigned nfail)
+{
+    fresh(); swr_auto = 0;
+    meters_init(&rd_m, METERS_PMR171, METERS_ANY_VARIANT);
+    rd_fail = 0; rd_scan = scan; rd_lift = lift; rd_period = period; rd_nfail = nfail; rd_i = rd_row = 0;
+    rd_tick(); key();
+    for (unsigned i = 0; i < 100u; i++)
+        rd_tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "scan %d: good reads 1 s keyed: no trip (%d)", scan, out.tripped);
+    rd_fail = 1;
+    unsigned n = 0;
+    while (!out.unkey && n < 1000u) {
+        rd_tick();
+        n++;
+    }
+    return n;
+}
+static void test_reads_fail(void)
+{
+    const unsigned stall = TXPR_SWR_STALL_MS / 10u;
+    unsigned n = rd_run(0, 1, 1, 1);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_SWR && n <= stall + METERS_PWR_SAMPLES,
+          "TX: failing reads trip NO_SWR, %u ticks (%d)", n, out.tripped);
+    n = rd_run(1, 1, 1, 1);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_SWR && n <= stall + METERS_PWR_FAIL_RUN + 1u,
+          "sweep or tune: failing reads lift the hold and trip NO_SWR, %u ticks (%d)", n, out.tripped);
+    n = rd_run(1, 0, 1, 1);
+    CHECK(!out.unkey && n == 1000u, "the hold unlifted (as before): no trip in 10 s of failing reads");
+    /* review-163 1: good reads in between; a tune or a sweep (scan) and normal TX trip, the old rule doesn't */
+    static const unsigned pat[][2] = { { 6, 5 }, { 5, 4 } };
+    for (unsigned k = 0; k < 2u; k++) {
+        for (unsigned scan = 0; scan < 2u; scan++) {
+            n = rd_run(scan, 1, pat[k][0], pat[k][1]);
+            CHECK(out.unkey && out.tripped == TXPR_NO_SWR && n <= stall + 2u * METERS_PWR_FAIL_RUN + pat[k][0],
+                  "%u of %u failing, scan %u: NO_SWR, %u ticks (%d)", pat[k][1], pat[k][0], scan, n, out.tripped);
+        }
+        n = rd_run(1, 2, pat[k][0], pat[k][1]);
+        CHECK(!out.unkey && n == 1000u, "control, %u of %u failing, the old in-a-row rule: no trip in 10 s", pat[k][1], pat[k][0]);
+    }
+}
+/* meter-reads: failing battery and NTC reads end unknown: keyed, the PA temperature trip unkeys; then refused */
+static uint16_t rd_adc1_fail(uint8_t adc, uint8_t ch)
+{
+    (void)adc; (void)ch;
+    return METERS_READ_FAILED;
+}
+static _Bool rd_adc1_bad;
+static uint16_t rd_adc1_share(uint8_t adc, uint8_t ch)
+{
+    return rd_adc1_bad ? METERS_READ_FAILED : fed_read(adc, ch);
+}
+/* review-163 2: 3 of 4 battery and NTC pairs failing, keyed: NO_TEMP */
+static void test_reads_adc1_share(void)
+{
+    fresh();
+    meters_init(&fed_m, METERS_PMR171, METERS_ANY_VARIANT);
+    fed_ms = 0;
+    fed_ntc = fed_count(30);
+    unsigned n, other;
+    CHECK(fed_to_average(&n, &other) == TXPR_OK && in.temp_known && in.temp_c == 30, "a good average first");
+    tick(); key(); tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed on good reads");
+    n = 0;
+    while (!out.unkey && n < 1000u) {
+        fed_ms += 10;
+        rd_adc1_bad = fed_ms / METERS_READ_MS % 4u < 3u;
+        if (meters_tick(&fed_m, fed_ms, rd_adc1_share, 100))
+            in.bat_10mv = fed_m.battery_10mv;
+        int16_t t = 0;
+        in.temp_known = meters_pa_temp_c(&fed_m, &t);
+        in.temp_c = t;
+        tick();
+        n++;
+    }
+    CHECK(out.unkey && out.tripped == TXPR_NO_TEMP && n <= 8u * (METERS_READ_MS / 10u) + 1u,
+          "keyed, 3 of 4 pairs failing: NO_TEMP, %u ticks (%d)", n, out.tripped);
+    rd_adc1_bad = 0;
+}
+static void test_reads_adc1_fail(void)
+{
+    fresh();
+    meters_init(&fed_m, METERS_PMR171, METERS_ANY_VARIANT);
+    fed_ms = 0;
+    fed_ntc = fed_count(30);
+    unsigned n, other;
+    CHECK(fed_to_average(&n, &other) == TXPR_OK && in.temp_known && in.temp_c == 30, "a good average first");
+    tick(); key(); tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed on good reads");
+    n = 0;
+    while (!out.unkey && n < 1000u) {
+        fed_ms += 10;
+        if (meters_tick(&fed_m, fed_ms, rd_adc1_fail, 100))
+            in.bat_10mv = fed_m.battery_10mv;   /* the glue: pwmt.voltage */
+        int16_t t = 0;
+        in.temp_known = meters_pa_temp_c(&fed_m, &t);
+        in.temp_c = t;
+        tick();
+        n++;
+    }
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_TEMP && n <= METERS_ADC1_FAIL_RUN * (METERS_READ_MS / 10u) + 1u,
+          "keyed: failing reads trip NO_TEMP, %u ticks (%d)", n, out.tripped);
+    unkey_release(); ticks(60);
+    CHECK(txpr_keyup(&p) == TXPR_NO_TEMP, "then key-up refused: %d", txpr_keyup(&p));
+    in.temp_known = 1; in.temp_c = 30; tick();
+    CHECK(in.bat_10mv == 0 && txpr_keyup(&p) == TXPR_NO_VOLTAGE, "the battery unknown too: %d", txpr_keyup(&p));
+}
+
 int main(void)
 {
     test_meters_fed();
+    test_reads_fail();
+    test_reads_adc1_fail();
+    test_reads_adc1_share();
     test_temp();
     test_temp_setting();
     test_temp_keyed();

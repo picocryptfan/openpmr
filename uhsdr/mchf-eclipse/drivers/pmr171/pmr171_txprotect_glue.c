@@ -153,7 +153,9 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
         .swr = swr_last,
-        .swr_scan = Pmr171SwrSweep_Scan() != 0 || Pmr171Tuner_SwrHeld(), // only while the sweep is keyed, or a tune runs (the stock's)
+        // only while the sweep is keyed, or a tune runs (the stock's); meter-reads: reads failing in a row
+        // lift that hold, so the no-SWR-result watchdog trips in the scan and the tune too
+        .swr_scan = (Pmr171SwrSweep_Scan() != 0 || Pmr171Tuner_SwrHeld()) && !Pmr171Meters_PwrFailing(),
         .temp_known = Pmr171Meters_PaTempC(&temp_c) != 0,
         .temp_c = temp_c,
         .bat_known = 1,                 // 0 until read: out of range, refused
