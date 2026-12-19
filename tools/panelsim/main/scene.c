@@ -51,7 +51,7 @@ int Pmr171Bt_MicAsking(void) { return 0; }
 int sim_ft8_sent, sim_ft8_sent_odd;   /* ft8ans: the panel's sends, and the last one's slot parity */
 int64_t sim_ft8_slot;                 /* the slot the decode list was heard in */
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
-{ (void)port; (void)action; (void)hz; (void)t; (void)n; sim_ft8_sent++; sim_ft8_sent_odd = parity; return -1; }
+{ (void)port; (void)action; (void)hz; (void)t; (void)n; sim_ft8_sent++; sim_ft8_sent_odd = parity; return 0; }
 int64_t Pmr171Ft8_SlotMs(void) { return sim_utc_ms; }   /* the panel's slot clock: the scene's time */
 int Pmr171Ft8_PanelStop(void) { return 0; }
 const char *Pmr171Ft8_PanelEnded(void) { return NULL; }
