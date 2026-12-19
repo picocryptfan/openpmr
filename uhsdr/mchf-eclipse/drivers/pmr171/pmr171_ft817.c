@@ -25,7 +25,33 @@
 #include "pmr171_oproto_glue.h"
 #define cdcvcp_ctrllines                 (*Pmr171Oproto_RtsLines())
 #endif
+/* cat-ptt-unplug: the driver's key-up goes through this name, so the link of the command
+ * that made it is noted (Ft817Cat_TxOnCat below). */
+void Ft817Cat_TxOnCat(void);
+#define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
 #include "../cat/cat_driver.c"
+#undef RadioManagement_Request_TxOnCat
+void RadioManagement_Request_TxOnCat(void);
+
+/* cat-ptt-unplug: each byte in cat_buffer keeps the link it came on, and a key-up takes the
+ * link of the last byte the driver took, the end of the command that keyed. A byte from
+ * another link queued after that command doesn't move it, however late the driver's pass. */
+static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint8_t ft817_key_port;
+int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
+{
+    ft817_tag[cat_head] = port;              /* before the byte goes in: read after it */
+    return Ft817Cat_InterfaceBufferAddData(c);
+}
+void Ft817Cat_TxOnCat(void)
+{
+    ft817_key_port = ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
+    RadioManagement_Request_TxOnCat();
+}
+uint8_t Ft817Cat_KeyPort(void)
+{
+    return ft817_key_port;
+}
 #ifdef PMR171_BOARD
 /* clone mode takes raw bytes: the USB split leaves them all to this driver */
 bool Ft817Cat_Cloning(void)

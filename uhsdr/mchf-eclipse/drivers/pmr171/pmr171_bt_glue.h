@@ -41,5 +41,6 @@ int     Pmr171Bt_MicAnswer(int allow, uint32_t press_ms, int hold, uint32_t now)
 void    Pmr171Bt_MicDrop(void);
 /* firmware/cat's A5 parser on CAT_IF_BT (pmr171_cat_glue.c): 1 while in a frame. */
 int     Pmr171Cat_BtFeed(uint8_t b);
+void    Pmr171Cat_BtGone(void);   /* the module's DISCONNECT: a CAT key-up on Bluetooth ends */
 
 #endif /* PMR171_BT_GLUE_H */

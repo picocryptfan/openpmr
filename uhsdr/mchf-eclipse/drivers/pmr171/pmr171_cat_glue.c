@@ -49,6 +49,8 @@ typedef bool uhsdr_bool;
 
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
+int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
+uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
 uhsdr_bool Ft817Cat_CloneInStart(void);
@@ -74,6 +76,8 @@ static volatile uint32_t rx_head, rx_tail;
 
 static struct cat_ctx ctx;
 static bool inited, was_connected, cat_ptt_active;
+static enum cat_iface cat_ptt_iface;   /* the link CAT's key-up came on (cat-ptt-unplug) */
+static enum cat_iface ft817_ptt_iface; /* the link the FT-817 driver's key-up came on */
 
 /* A PMR-171 frame is open: set by the USB interrupt on an A5 A5 packet, cleared by
  * the main loop once the ring is drained and the parser holds no partial frame
@@ -89,7 +93,7 @@ struct pmr171_ft817_link pmr171_ft817_link;
 static int ft817_put(enum cat_iface port, uint8_t c)
 {
     ft817_port = (uint8_t)port;
-    return Ft817Cat_InterfaceBufferAddData(c);
+    return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
 #define PMR171_FRAME_IDLE_MS 500u      /* a partial frame idle this long is dropped */
@@ -282,6 +286,7 @@ static void glue_set_ptt(bool tx)
         if (RadioManagement_IsTxDisabled() == false) {
             RadioManagement_Request_TxOnCat();   /* the stock's PTT source 2 (keyup-exp-2) */
             cat_ptt_active = true;
+            cat_ptt_iface = ctx.active;
         }
     } else {
         cat_ptt_active = false;
@@ -987,6 +992,13 @@ int Pmr171Cat_BtFeed(uint8_t b)
     cat_rx(&ctx, CAT_IF_BT, &b, 1);
     return ctx.parser[CAT_IF_BT].len != 0;
 }
+
+static void cat_link_gone(enum cat_iface i);
+/* the module's DISCONNECT (pmr171_bt_glue.c): a CAT key-up that came on Bluetooth ends */
+void Pmr171Cat_BtGone(void)
+{
+    cat_link_gone(CAT_IF_BT);
+}
 #endif
 
 uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
@@ -1000,6 +1012,17 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len)
 
 /* Main loop (ui_driver.c), never the USB interrupt. */
 static void cat_usb_service(void);
+
+/* The FT-817 driver's loop. A key-up it makes notes the link of the command that made it,
+ * tagged when its bytes were queued, so a byte on another link, before the pass or after,
+ * doesn't move it (cat-ptt-unplug). */
+static void ft817_service(void)
+{
+    const bool was = Ft817Cat_CatPttActive();
+    Ft817Cat_HandleProtocol();
+    if (!was && Ft817Cat_CatPttActive())
+        ft817_ptt_iface = (enum cat_iface)Ft817Cat_KeyPort();
+}
 
 void CatDriver_HandleProtocol(void)
 {
@@ -1027,12 +1050,27 @@ void CatDriver_HandleProtocol(void)
 #endif
     pmr171_ft817_link.dev_state = ft817_port == CAT_IF_RS232 ? USBD_STATE_CONFIGURED
                                                              : hUsbDeviceFS.dev_state;
-    Ft817Cat_HandleProtocol();
+    ft817_service();
 }
 
 /* parity-fix-2: the USB bytes parsed and answered (the stock frames, the open protocol) at more
  * points of the main loop's pass than its start, so a reply doesn't wait behind the panel draws
  * or a retune's relay waits. Main loop context only, as at the pass's start. */
+/* cat-ptt-unplug: link i went: USB unplugged or suspended by the host (dev_state leaves
+ * CONFIGURED), at the point the open protocol's link drops its own (Pmr171Oproto_Poll), or
+ * the Bluetooth module's DISCONNECT. A CAT key-up that came on it, ours or the FT-817
+ * driver's, ends as that driver's own unkey does; the release then runs as usual. A key-up
+ * from another link stays; the serial port has no line state to watch. */
+static void cat_link_gone(enum cat_iface i)
+{
+    if (cat_ptt_active && cat_ptt_iface == i)
+        glue_set_ptt(false);
+    if (Ft817Cat_CatPttActive() && ft817_ptt_iface == i) {
+        Ft817Cat_DropPtt();                     /* CatDriver_CatEnableTX(false) in cat_driver.c */
+        RadioManagement_Request_TxOff();
+    }
+}
+
 static void cat_usb_service(void)
 {
     static bool in;
@@ -1045,6 +1083,7 @@ static void cat_usb_service(void)
             cat_parser_init(&ctx.parser[CAT_IF_USB]);
             pmr_open = false;
             was_connected = false;
+            cat_link_gone(CAT_IF_USB);
         }
     } else {
         uint8_t chunk[64];
