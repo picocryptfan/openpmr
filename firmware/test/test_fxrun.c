@@ -290,6 +290,55 @@ static void t_ft2_round(void)
     CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && r.slot == 12, "FT2: the next round keys");
 }
 
+/* one FT2 slot k: the last slot's decode runs until dec_ms in (0: done), rx (when given) lands then;
+ * a key is sent whole (TX on 300 ms after, the frame out). The keys made */
+static int ft2_slot(struct fx_run *r, int64_t k, int dec_ms, int64_t rx_slot, const char *rx)
+{
+    struct fx_run_in in = { .ms = 1, .link_up = 1 };
+    uint32_t ld = 0;
+    int keys = 0, on_at = -1;
+    for (int t = 0; t < 3800; t += 10) {
+        in.utc_ms = k * 3800 + t;
+        in.decoding = t < dec_ms;
+        if (rx && t == dec_ms) {
+            struct fx_decode d;
+            if (rx[0] && fx_parse(rx, &d) == 0) fx_run_rx(r, rx_slot, &d, 1);
+            else fx_run_rx(r, rx_slot, NULL, 0);
+        }
+        in.tx_on = on_at >= 0 && t >= on_at;
+        in.pending = on_at >= 0 && t < on_at;
+        in.audio_done = on_at >= 0 && t >= on_at + 2520;
+        const enum fxr_act a = fx_run_tick(r, &in, &ld);
+        if (a == FXR_KEY) keys++, on_at = t + 300;
+        if (a == FXR_UNKEY) on_at = -1;
+    }
+    return keys;
+}
+
+/* Aram's review of d429a960: R-05 decoded 650 ms into our slot 12 skips it; RR73 still goes out in 14, and only then done */
+static void t_ft2_skip(void)
+{
+    struct fx_run r;
+    fx_run_init(&r);
+    CHECK(fx_run_start(&r, &cfg, FX_FT2, FXR_ANSWER, 0, 1500, "CQ W9XYZ EN37", 6, 0) == FXR_OK, "FT2 answer");
+    CHECK(ft2_slot(&r, 10, 0, 9, NULL) == 1 && strcmp(r.text, "W9XYZ K1ABC FN42") == 0, "the grid in slot 10: %s", r.text);
+    CHECK(ft2_slot(&r, 11, 0, 10, NULL) == 0, "their slot 11");
+    CHECK(ft2_slot(&r, 12, 650, 11, "K1ABC W9XYZ R-05") == 0 && r.seq.state == FXS_RR73, "slot 12 skipped, RR73 next: state %d", r.seq.state);
+    CHECK(ft2_slot(&r, 13, 100, 12, "") == 0 && r.run == FXR_WAIT && r.stop == FXR_S_NONE && r.seq.state == FXS_RR73,
+          "slot 13 empty: RR73 not sent yet, the run on: run %d stop %d state %d", r.run, r.stop, r.seq.state);
+    CHECK(ft2_slot(&r, 14, 100, 13, "") == 1 && strcmp(r.text, "W9XYZ K1ABC RR73") == 0 && r.seq.sends == 2, "RR73 in slot 14: %s", r.text);
+    ft2_slot(&r, 15, 100, 14, "");
+    CHECK(ft2_slot(&r, 16, 100, 15, "") == 0 && r.run == FXR_IDLE && r.stop == FXR_S_DONE && r.seq.state == FXS_DONE,
+          "done once RR73 went out: run %d stop %d", r.run, r.stop);
+    /* skipped slots don't count toward the give-up limit (3 retries): the grid is never sent in 5 rounds of late decodes */
+    fx_run_init(&r);
+    fx_run_start(&r, &cfg, FX_FT2, FXR_ANSWER, 0, 1500, "CQ W9XYZ EN37", 6, 0);
+    int keys = 0;
+    for (int64_t k = 10; k < 20; k += 2) keys += ft2_slot(&r, k, 700, k - 1, "") + ft2_slot(&r, k + 1, 100, k, "");
+    CHECK(keys == 0 && r.seq.misses == 0 && r.seq.state == FXS_GRID && r.run == FXR_WAIT, "no misses for slots skipped: misses %d state %d", r.seq.misses, r.seq.state);
+    CHECK(ft2_slot(&r, 20, 100, 19, "") == 1 && strcmp(r.text, "W9XYZ K1ABC FN42") == 0, "the grid once a decode is on time");
+}
+
 /* M2: keyed at the wait, TX on at the late limit, the whole frame out: the unkey leaves the margin before the next slot */
 static void t_ft2_frame(void)
 {
@@ -318,6 +367,7 @@ int main(void)
     t_values();
     t_ft2_wait();
     t_ft2_round();
+    t_ft2_skip();
     t_ft2_frame();
     t_cq();
     t_stops();
