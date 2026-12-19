@@ -941,6 +941,17 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 </div>
 
 <div class="view" data-view="radio/update" hidden>
+<section id="stock-backup" aria-label="Back up the stock radio">
+  <h2>Back up the stock radio</h2>
+  <p class="hint">Before the first install, save what the stock firmware lets this page read: the model, region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). The page only reads. It sends no command that changes the radio. Most menu settings, and the rest of each channel, can't be read this way, so the file doesn't hold them.</p>
+  <p class="hint">Connect the radio by its USB-C port and close any other program that uses it. Writing a backup back to a stock radio is planned, not built yet.</p>
+  <p class="notice">First turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT. Opening a serial port can raise RTS for a moment, and on some stock radios that keys the transmitter. The page sets RTS low as soon as the port opens. TX-EN can turn itself back on after the radio loses power, so check it after the radio's last power-up. The box clears after each read.</p>
+  <p><label><input id="sb-txoff" type="checkbox"> TX-EN is off, checked since the radio's last power-up</label></p>
+  <p><label>Stock version, as the About page shows it (optional) <input id="sb-version" type="text" size="10" placeholder="V3.7.2"></label></p>
+  <div class="row"><button id="sb-start" type="button">Back up the stock radio</button> <span class="hint">Only for a radio still on the stock firmware.</span> <progress id="sb-progress" max="1" value="0" hidden></progress> <button id="sb-open" type="button">Open a backup</button> <input id="sb-file" type="file" accept=".json,application/json" hidden></div>
+  <p id="sb-say" role="status" aria-live="polite"></p>
+  <pre id="sb-holds" hidden></pre>
+</section>
 <section id="dfu" aria-label="Update the radio">
   <h2>Update the radio</h2>
   <p class="hint">Puts new firmware on the radio, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
@@ -1080,6 +1091,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="stockbackup.js"></script>
+<script src="stockbackup-ui.js"></script>
 <script src="nav.js"></script>
 </body>
 </html>
