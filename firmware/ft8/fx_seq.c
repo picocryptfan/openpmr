@@ -14,6 +14,7 @@ static void say(struct fx_seq *s, uint8_t state, const char *extra)
 {
     s->state = state;
     s->misses = 0;
+    s->sent = false;
     if (state == FXS_CQ) snprintf(s->tx, sizeof s->tx, "CQ %s %s", s->cfg.mycall, s->cfg.mygrid);
     else snprintf(s->tx, sizeof s->tx, "%s %s %s", s->their, s->cfg.mycall, extra);
 }
@@ -52,6 +53,7 @@ bool fx_seq_answer(struct fx_seq *s, const struct fx_decode *d)
 
 static void missed(struct fx_seq *s)
 {
+    if (!s->sent) return;                              /* ours not out yet (a skipped slot): nothing was missed */
     if (++s->misses > s->cfg.retries) s->state = FXS_GAVE_UP;
 }
 
@@ -93,9 +95,9 @@ void fx_seq_rx(struct fx_seq *s, const struct fx_decode *list, int n)
         else missed(s);
         break;
     case FXS_RR73:
-        if (k == FX_K_73) { s->confirmed = true; s->state = FXS_DONE; }
+        if (k == FX_K_73) { s->confirmed = true; if (s->sent) s->state = FXS_DONE; }
         else if (k == FX_K_RREPORT) missed(s);         /* they missed our RR73: once more */
-        else s->state = FXS_DONE;                      /* RR73 sent with both reports in: logged */
+        else if (s->sent) s->state = FXS_DONE;         /* RR73 sent with both reports in: logged */
         break;
     }
 }
@@ -109,6 +111,7 @@ bool fx_seq_tx(struct fx_seq *s, int64_t slot, char text[FX_TEXT_LEN])
     }
     memcpy(text, s->tx, FX_TEXT_LEN);
     s->sends++;
+    s->sent = true;
     if (s->state == FXS_73) { s->state = FXS_DONE; s->confirmed = true; }
     return true;
 }
