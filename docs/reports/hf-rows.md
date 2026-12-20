@@ -47,3 +47,17 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-2.md`. No code changed: this report
 1. Run gdb from inside `run.py tx-row hf 40m cw ELF --dry-run --rows-dir NEW` again, printing its full argv (ELF path included), cwd and environment. Diff them against the direct run's and find the difference that makes `'pmr171_meters_glue.c'::meters` "not located in memory".
 2. Fix it in `resolve()`, and stop caching None (a failed field is looked up again next time). Add a rig test where the stand-in gdb first answers "not located in memory" and then an address. It fails before the fix.
 3. Then the review's points 1-5, each with a host test, then brief items 2-5.
+
+## hf-rows-3 (20 Dec 2026): the PA read found, and the review's points 1-5
+Brief `~/.local/state/openpmr/briefs/hf-rows-3.md`. Code in 72f69769. No radio.
+- Cause (item 1): not run.py. The argv run.py builds for gdb, run bare from a script with no run.py, fails the same way: both PA fields "Attempt to take address of value not located in memory." It depends on what gdb read first: the PA fields asked alone, first, or straight after the uikeys field are found (0x24024730/2 on the ELF below). Unqualified `meters` and `('pmr171_meters_glue.c'::meters)` fail even in a fresh gdb. The image is an LTO build (nm has `txc_tune_keyup.lto_priv.0`). Which debug entry gdb picks after reading the ts and df fields, and why the hf-rows-2 hand run found them (its argv wasn't kept), are not known.
+- Fix: `resolve()` asks every field answered "not located in memory" again, in a gdb run of its own (`gdb_fields()`), and caches only found fields: a miss is looked up again next time.
+- Review 1 (2a): a record line "keyed, no result read" goes on disk before the key-up and stops the band until the row replaces it; a row that ends before its key-up (count unchanged, no "keyed:" line) removes it.
+- Review 2 and 3 (2b, 2c): `word_stops()`: count not c0 + 1 (fell, unchanged, or two key-ups), still keyed (flags bit 0), not TXL2/TXL3, another step or frequency: each a stop.
+- Review 4 (2d): `fnum()` gives None for empty, unparsable, NaN or infinite; `answer_stops()` stops on any reading that isn't a number; `answer()` refuses readings outside 0-100 W, SWR 1-10, 0-20 V.
+- Review 5 (2e): the 1 W rule tested `block == "Bn.1"`, and 10 m FM's block is "10 m FM row": it now covers both. Before every hf call but the owner's readings, the ELF must hold `txc_fmpl_held` (#36) and `txc_tune_keyup` or `txc_tune_keyup.lto_priv.N` (#191), in the symbols or debug names; else one line refuses.
+- Defaults chosen: the reading ranges above; the image check by name in the ELF's bytes (LTO inlines `txc_fmpl_held`, so nm lacks it).
+- Test change: `test_dial_guard_takes_only_the_test_frequencies` ran on SHIFT's counts, so its stand-in radio "keyed" though the row refused; it now uses counts that stay 0. Its assertions are unchanged. With SHIFT the new code stops the band (a count rose after a refused row), which I think is right.
+- Tests: the 14 new or changed tests failed on the old code (13 s run). test_hfrows.py 54 passed on 72f69769. `test_run.py -k tx_row` 84 passed, on the uncommitted tree whose test_run, txrows and hfrows match 72f69769.
+- Dry run: no firmware ELF is built in this worktree, so it ran on a copy of check-193's `fw-i40h7-pmr171.elf` (SHA-256 starts 2e82a728cad1d021), `tx-row hf 40m cw --dry-run`, exit 0: pa_c 0x24024730/2, pa_ok 0x24024725/1.
+- Not done (not in this brief): the review's 6-9, the 2 s FM key time, Aram's 60 m and 30 m question.
