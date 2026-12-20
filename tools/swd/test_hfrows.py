@@ -121,7 +121,6 @@ def rec(**kw):
     (dict(pa_peak_c=""), None, "PA peak not known"),
     (dict(pa_key_c="30", pa_peak_c="35"), rec(pa_key_c="30", pa_peak_c="32"), "over twice the step before's 2 C"),
     (dict(pa_key_c="30", pa_peak_c="33"), rec(pa_key_c="30", pa_peak_c="30"), "over twice the step before's 1 C"),
-    (dict(swr="1.50", swr_valid="yes"), None, "up 0.3 or more on 1.20"),
     (dict(result="failed"), None, "a check of the row failed"),
 ])
 def test_keyup_stop_rules(kw, prev, why):
@@ -131,6 +130,7 @@ def test_keyup_stop_rules(kw, prev, why):
 def test_keyup_without_a_stop():
     assert hf.keyup_stops(rec(flags="9", pa_peak_c="34"), rec(pa_key_c="30", pa_peak_c="32"), 1.20) == []
     assert hf.keyup_stops(rec(swr="1.49", swr_valid="yes"), None, 1.20) == []
+    assert hf.keyup_stops(rec(swr="2.02", swr_valid="yes"), None, 1.71) == []   # the radio's SWR rise: not a stop (OUR_SWR_RISE off, 20 Dec sitting)
 
 
 @pytest.mark.parametrize("kw,block,why", [

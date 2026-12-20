@@ -48,6 +48,7 @@ KEY_S, REST_S = 5, 35
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
 NOT_READABLE = "not readable"     # --owner-swr not-readable: step 1 only, where the owner's meter shows no SWR
+OUR_SWR_RISE = False   # the SWR rise rule on the owner's meter only: the radio's SWR reads high at low power (#150); the owner, sitting of 20 Dec 2026
 NR_W = 5.0   # not-readable also under 5 W on the owner's meter: their tuner's meter shows no SWR there (the owner, sitting of 20 Dec 2026)
 
 
@@ -202,7 +203,7 @@ def keyup_stops(rec, prev, first_valid_swr):
         before = max(fnum(prev, "pa_peak_c") - fnum(prev, "pa_key_c"), 1)
         if pk - k0 > 2 * before:
             out.append("PA rise %d C, over twice the step before's %d C" % (pk - k0, before))
-    if rec["swr_valid"] == "yes" and first_valid_swr is not None and float(rec["swr"]) >= first_valid_swr + SWR_RISE - 1e-9:
+    if OUR_SWR_RISE and rec["swr_valid"] == "yes" and first_valid_swr is not None and float(rec["swr"]) >= first_valid_swr + SWR_RISE - 1e-9:
         out.append("our SWR %.2f, up 0.3 or more on %.2f" % (float(rec["swr"]), first_valid_swr))
     fwd = fnum(rec, "fwd_w")
     if fwd is not None and fwd > WATT_PEAK:       # the record's peak: the owner's meter averages (review point 7)
