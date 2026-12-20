@@ -23,7 +23,7 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-5.md`. Branch `hf-rows-hz` from `hf
 - On the committed head e5d36e6f: not run. A merge check was running (5 `tools/merge-check.sh` processes in `~/Work/pmr171-wt/check-172`, seen at 07:55 UTC) when I started `test_run.py -k tx_row`; I stopped it (its group checked empty) without a result. Counts on the head are owed.
 
 ## Not done: stopped at the call budget (29 of 35 used)
-- Item 3: `tools/build-uhsdr.sh firmware-pmr171` started 07:52 UTC and was still in the guard's wait ("waiting: CPU 55% in use (at most 20 min)") at 07:59; I stopped it (group checked empty) so nothing waits on the lock. No ELF was built, so no dry runs: the one-line-per-band table is owed.
+- Item 3: `tools/build-uhsdr.sh firmware-pmr171` started 07:52 UTC and was still in the guard's wait ("waiting: CPU 55% in use (at most 20 min)") at 07:59. My first stop took only the setsid wrapper: the script (its own group, pid 463374) went on waiting until about 08:00, when I stopped it too, its group and session checked empty; nothing waits on the lock. No ELF was built, so no dry runs: the one-line-per-band table is owed.
 - Item 4's last part: test_hfrows.py and `test_run.py -k tx_row` on the committed head.
 
 ## Next
