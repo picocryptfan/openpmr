@@ -39,5 +39,23 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-7.md`. No radio, no build.
 - Finding: on one ELF, which fields gdb finds changes from run to run. `txrows.resolve()` caches only the fields it found and does every field again when any is missing. Its retry asks again only the fields gdb answered "not located in memory" for, all in one gdb, and lookups in the LTO image depend on the order gdb reads files (resolve's own docstring). The dry run still exits 0 with fields missing. Proposed, not done (budget): keep the fields already cached, and ask each missing field in a gdb of its own.
 - Not run: 80 m to 10 m in both modes, 60 m and 30 m CW, 40 m CW `--hz 7012345` and `--hz 7300000`, and every row on check-172's ELF.
 
+## hf-rows-8 (20 Dec 2026): the field lookup
+Brief `~/.local/state/openpmr/briefs/hf-rows-8.md`. No radio.
+- Item 1, cause: hf-rows-7's lookup (11 fields in one gdb, GNU gdb 18.1) run 3 times on the tune-power ELF from 08:54 UTC, load 4 to 8, no merge check: 33.9 s, 31.2 s, 37.6 s, exit 0, every field answered on stdout, nothing on stderr. The misses did not come back.
+  - Timeout: not the cause in these runs (gdb's limit was 300 s). dry.sh's own `timeout 120` around each run.py can cut off a run of two gdb lookups at load 9, as with hf-rows-7's 80m CW.
+  - Partial output: not seen; the answers come on stdout in the order asked. Why hf-rows-7's runs missed fields is not known. This gdb indexes the debug info with 8 worker threads (`maint show worker-threads`), which was not tested as a cause. A miss now prints gdb's own answer, so the next one shows why.
+- Item 2, code (8f67f11c): resolve() keeps every field found in a cache named by the ELF's full SHA-256 and asks gdb only for the fields not in it, so a dry run after one complete lookup runs no gdb. A miss is never cached, and the cache is written by rename.
+  - One gdb asks each field's address and size. For `var.member` fields it also asks sizeof(var) and `ptype /o` at each level. The address then also comes from the one symbol-table variable (`var` or `var.lto_priv.N`) whose size equals sizeof(var), plus the member offsets; if both answers exist and differ, the field is a miss.
+  - On the tune-power ELF: sizeof st is 544, which picks `st.lto_priv.0` (0x220) of three; sizeof meters is 140, which picks `meters.lto_priv.0`. `ptype /o` gives rx at 532, temp_c at 40 and have_temp at 29.
+  - The gdb limit is now 900 s (`PMR171_GDB_TIMEOUT_S`). Past it, the run refuses with "gdb took longer", never "not found".
+- Dry runs (`tx-row hf` and `tx-row N`) print every line, then refuse (exit 2) with one line that names each missing field and gdb's answer.
+- Real rows not changed (the brief vs the code): tx-row N's rows already refuse each missing field by name (test_run.py, "the power step could not be read" and others). The hf tests also encode the missing-PA refusal "the PA temperature is not read live". A missing tick still lets a real row run. Left to the coordinator.
+- Tests: 3 new in test_hfrows.py: a missing field fails the dry run; the second dry run runs no gdb; a 1.5 s gdb against a 0.5 s limit refuses as a timeout and writes no cache, then passes with a 30 s limit.
+  - Changed tests: one asserted a dry run exits 0 with pa_c not found; it now asserts exit 2, as the brief asks. Five dry runs that need every field now get the stand-in's full field set (`FULL`), and the stand-in gdb can sleep (`STANDIN_GDB_SLEEP`).
+  - The nm and `ptype /o` path has no stand-in test (the stand-in nm lacks these symbols). It was checked only by its parser on the real ptype print.
+- Test runs on the uncommitted tree: test_hfrows.py 76 passed, 5 failed (dry runs short of fields). After the `FULL` change the 6 tests selected passed; the whole file was not run again. A merge check was running by the end of the first run. On the committed head: not run.
+
 ## Next
-- Fix the field lookup above (code; each extra gdb run adds to every dry run). Then, with no merge check running: test_hfrows.py and `test_run.py -k tx_row` on the head, then `bash ~/.cache/tmp/hf-rows-7/dry.sh` detached (44 rows, each one or more gdb runs; one file per row in `~/.cache/tmp/hf-rows-7/dry/`).
+- Item 3, with no merge check running, on 8f67f11c or later: test_hfrows.py and `test_run.py -k tx_row`.
+- Item 4: in a copy of `~/.cache/tmp/hf-rows-7/dry.sh`, raise `timeout 120` to 900 and send dry/, runs/ and rows/ to the job's own folder. Run it detached on both ELFs; the first run per ELF does the one gdb lookup and the rest read the cache. Then add one line per band.
+- Item 5: #197's body (not done).
