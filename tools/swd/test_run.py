@@ -3728,7 +3728,7 @@ def test_tx_row_still_keyed_at_the_rows_key_time():
     def session(title, cmds):
         clk[0] += 1.0
         return [clk[0]]
-    def state(rd, txl):   # keyed from the first poll until 9 s, then released
+    def state(rd, txl, n=None):   # keyed from the first poll until 9 s, then released (n: row.txl_n)
         return [t.run.TXL_MAGIC, 1, 7165000, 9000, 0, 0, 0, 5, 0, 0, 0, 1 if rd[0] < 9 else 0, 0, 0, 0]
     t.time = types.SimpleNamespace(monotonic=lambda: clk[0], sleep=lambda s: None)
     t.txl_state, t.exp_rows = state, lambda rd, e: None
