@@ -24,6 +24,13 @@ HZ = {"160m": (1825000, 1910000), "80m": (3550000, 3750000), "60m": (5358500, 53
       "40m": (7030000, 7165000), "30m": (10120000, 10120000), "20m": (14050000, 14250000),
       "17m": (18085000, 18140000), "15m": (21050000, 21350000), "12m": (24905000, 24960000),
       "10m": (28050000, 29600000)}
+# The band edges (Hz) a row's --hz must fall inside, ends left out (60 m: its one listed channel): the firmware's
+# Region 2 band table, uhsdr/mchf-eclipse/drivers/ui/radio_management.c lines 127-139 (tune to tune + size), as
+# bandInfo_region2 (line 203) lists them. 60 m takes only the 5358.5 kHz channel for now (hf-rows-5).
+EDGES = {"160m": (1810000, 2000000), "80m": (3500000, 4000000), "60m": (5358500, 5358500), "40m": (7000000, 7300000),
+         "30m": (10100000, 10150000), "20m": (14000000, 14350000), "17m": (18068000, 18168000),
+         "15m": (21000000, 21450000), "12m": (24890000, 24990000), "10m": (28000000, 29700000)}
+CW_ONLY = ("60m", "30m")       # an FM carrier row there waits on the owner's word (hf-rows-5)
 # The owner's watts per step, FM, 16 Dec 2026 (docs/reports/power-steps-16dec.md); None: not measured.
 P16 = {"160m": [0, None, 0.4, None, 1.3, 2.1, 3.6, 5.2, 6.7, 8.3, 11, 12, 13, 14, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18],
        "80m": [0, None, 0.1, None, 0.5, 0.8, 1.7, 3.3, 5, 7.1, 9.2, 11, 13, 15, 17, 19, 20, 22, 23, 23, 24, 24, 25, 25, 25],
@@ -325,7 +332,8 @@ def answer(a, path, recs, band, mode):
                % (band, mode.upper(), r["step"], vals[0], vals[1] if vals[1] == NOT_READABLE else "%.2f" % vals[1],
                   vals[2], vals[3]))
     if r["stop"]:
-        out.append("%s: stopped: %s; no step of it is keyed again" % (band, r["stop"]))
+        out.append("%s: stopped: %s; no step of it is keyed again (step %s at %s Hz)"
+                   % (band, r["stop"], r["step"], r["hz"]))
         return 3, out
     gate = int(r["gate"]) if r["gate"] else None
     n = next_step(band, mode, mine, gate) if gate else None
@@ -451,6 +459,8 @@ def main(argv, T):
     ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
     ap.add_argument("--owner-ok", action="store_true")
     ap.add_argument("--owner-watching", action="store_true")
+    ap.add_argument("--hz", type=int, help="the clear frequency the person picked, inside the band's edges; "
+                    "default the band's test frequency (HZ)")
     ap.add_argument("--gate-step", type=int, help="the SWR gate's second step, on a band P16 did not measure")
     ap.add_argument("--wait", type=int, default=120)
     ap.add_argument("--antenna")
@@ -486,10 +496,11 @@ def main(argv, T):
         ap.error("--probe-serial: 1-40 letters and digits")
     run.set_probe(a.probe_type, a.probe_serial)
     band, mode = a.band, a.mode
-    hz = HZ[band][1 if mode == "fm" else 0]
+    hz = HZ[band][1 if mode == "fm" else 0] if a.hz is None else a.hz
     saved = {k: T[k] for k in ("FIELDS", "TX_BANDS")}
     T["FIELDS"] = dict(T["FIELDS"], **PA_FIELDS, **TICK_FIELD)
-    T["TX_BANDS"] = tuple((h, h, b.replace("m", " m")) for b, hs in HZ.items() for h in sorted(set(hs)))
+    T["TX_BANDS"] = tuple((h, h, b.replace("m", " m")) for b, hs in HZ.items()
+                         for h in sorted(set(hs) | ({hz} if b == band else set())))
     try:
         return _main(a, T, run, band, mode, hz)
     finally:
@@ -498,6 +509,13 @@ def main(argv, T):
 
 def _main(a, T, run, band, mode, hz):
     try:
+        if band in CW_ONLY and mode == "fm":
+            raise Refused("%s FM: CW rows only on 60 m and 30 m; an FM carrier row there waits on the owner's word"
+                          % band)
+        lo, hi = EDGES[band]
+        if a.hz is not None and not (a.hz == lo == hi or lo < a.hz < hi):
+            raise Refused("--hz %d: %s rows take %s" % (a.hz, band, "only %d Hz for now" % lo if lo == hi else
+                                                         "above %d and below %d Hz (the band's edges)" % (lo, hi)))
         if not os.path.exists(a.elf):
             raise Refused("no ELF at %s" % a.elf)
         sha = T["elf_sha"](a.elf)
@@ -521,8 +539,9 @@ def _main(a, T, run, band, mode, hz):
             (p, rs, r) for p, rs in others for r in rs if r["stop"] == UNFINISHED]     # checked live in rest()
         stops = [r for r in stops if r["mode"] == mode or not all(x.startswith(GAIN_STOP) for x in r["stop"].split("; "))]
         if stops:
-            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s"
+            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again%s; %s"
                           % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"],
+                             " (that row at %s Hz)" % stops[0]["hz"] if stops[0].get("hz") else "",
                              CLEAR % (band, stops[0]["mode"])))
         if mine and not all(mine[-1][k] for k in ANSWERS):
             raise Refused("%s %s step %s: the owner's readings first: run.py tx-row hf %s %s ELF --owner-watts W "
@@ -625,8 +644,8 @@ def _main(a, T, run, band, mode, hz):
             rec["stop"] = "; ".join(st)
             recs.append(rec)
             save(path, recs)
-            row.add("record: %s step %d in %s%s" % (mode.upper(), step, path, "; band stopped: " + rec["stop"]
-                                                    if st else ""), show=True)
+            row.add("record: %s step %d in %s%s" % (mode.upper(), step, path, "; band stopped: %s (at %d Hz)"
+                                                    % (rec["stop"], hz) if st else ""), show=True)
             if not st:
                 row.add("then, no radio: run.py tx-row hf %s %s ELF --owner-watts W --owner-swr S --volts-before V "
                         "--volts-keyed V" % (band, mode), show=True)
