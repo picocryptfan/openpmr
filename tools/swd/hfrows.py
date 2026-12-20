@@ -78,6 +78,12 @@ NO_TICK_ROW = ("the radio's uptime was not read after the row and the count was 
 NEW_LADDER = "a new ladder at"   # --clear-stop --hz: the mode's lines at other frequencies end (#197, Aram at 0be719b2)
 NEW_LADDER_RE = re.compile(r"(?:^|; )\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC by the \w+, the owner watching: "
                            + NEW_LADDER + r" \d+ Hz")
+def line_hz(r):
+    """A line's frequency. A line from before --hz has none, and no column records its dial: it was keyed at the
+    runner's default for its band and mode (HZ)."""
+    return r.get("hz") or str(HZ[r["band"]][1 if r["mode"] == "fm" else 0])
+
+
 CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --owner-watching --reason TEXT"
 ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
 
@@ -433,10 +439,10 @@ def owner_fix(a, path, band, mode):
                     r["cleared"] = "; ".join(x for x in (r.get("cleared"), "%s: was: %s; why: %s"
                                                          % (who, r["stop"], a.reason)) if x)
                     r["stop"] = ""
-                if a.hz is not None and r["mode"] == mode and r["hz"] != str(a.hz) and \
+                if a.hz is not None and r["mode"] == mode and line_hz(r) != str(a.hz) and \
                         not NEW_LADDER_RE.search(r.get("cleared") or ""):      # #197: a new frequency, a new ladder
                     out.append("new ladder: %s %s step %s in %s, at %s Hz, ends; %d Hz starts from step 1"
-                               % (band, mode.upper(), r["step"] or "-", p, r["hz"] or "unknown", a.hz))
+                               % (band, mode.upper(), r["step"] or "-", p, line_hz(r), a.hz))
                     r["cleared"] = "; ".join(x for x in (r.get("cleared"), "%s: %s %d Hz; why: %s"
                                                          % (who, NEW_LADDER, a.hz, a.reason)) if x)
             if len(out) > n:
@@ -590,12 +596,12 @@ def _main(a, T, run, band, mode, hz):
                           % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"],
                              " (that row at %s Hz)" % stops[0]["hz"] if stops[0].get("hz") else "",
                              CLEAR % (band, stops[0]["mode"])))
-        off = sorted({r["hz"] for r in mine if r["hz"] != str(hz)})     # #197, Aram at 0be719b2: --hz is locked in a ladder
+        off = sorted({line_hz(r) for r in mine if line_hz(r) != str(hz)})     # #197, Aram at 0be719b2: --hz is locked in a ladder
         if off:
             raise Refused("%s %s: the ladder's rows are at %s Hz, this row at %d Hz; the 7 %% and SWR rules compare one "
                           "frequency, so a new frequency is a new ladder from step 1, which the owner starts: run.py "
                           "tx-row hf %s %s ELF --hz %d --clear-stop --owner-watching --reason TEXT"
-                          % (band, mode.upper(), ", ".join(x or "unknown" for x in off), hz, band, mode, hz))
+                          % (band, mode.upper(), ", ".join(off), hz, band, mode, hz))
         if mine and not all(mine[-1][k] for k in ANSWERS):
             raise Refused("%s %s step %s: the owner's readings first: run.py tx-row hf %s %s ELF --owner-watts W "
                           "--owner-swr S --volts-before V --volts-keyed V" % (band, mode.upper(), mine[-1]["step"], band, mode))

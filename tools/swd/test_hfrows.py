@@ -236,6 +236,7 @@ def test_keyed_step_1_record_answers_and_stops(rig):
     q = hf_run(rig, "160m", "cw", elf, "--owner-watts", "0", "--owner-swr", "1.2", "--volts-before", "13.2",
                "--volts-keyed", "13.0")
     assert q.returncode == 0 and "next: Bn.3 gate step 1" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246ad"] = 0     # the PA's read flag off: the PA is not read live
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")      # the rest rule's live PA read
     assert q.returncode == 2 and "the PA temperature is not read live" in q.stdout, q.stdout
     q = hf_run(rig, "160m", "fm", elf, "--owner-stop")
@@ -259,7 +260,7 @@ def test_image_without_36_and_191_is_refused(rig):
 
 def test_pa_fields_not_in_memory_are_asked_again_and_a_miss_is_not_cached(rig):
     pa = {hf.PA_FIELDS["pa_c"]: [0x240246B8, 2], hf.PA_FIELDS["pa_ok"]: [0x240246AD, 1]}
-    elf = hf_rig(rig, step=1, hz=7030000, mode=2)
+    elf = hf_rig(rig, step=1, hz=7030000, mode=2, fields=dict(TXF, uwTick=FULL["uwTick"]))
     p = hf_run(rig, "40m", "cw", elf, "--dry-run")
     assert p.returncode == 2 and "pa_c not found, pa_ok not found" in p.stdout, p.stdout
     rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, uwTick=[0x24012178, 4], **pa)),
@@ -460,7 +461,7 @@ def test_reset_seen_by_the_uptime():
 
 def test_a_key_prompt_with_the_count_still_0_stops_the_band(rig):
     """Point 1: a reset at the key-up leaves the count 0 before and after; with no uptime to rule it out, a stop."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9, fields=dict(TXF, **PA))
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert p.returncode == 3 and "band stopped: the key prompt was shown and the count is still 0" in p.stdout, p.stdout
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
@@ -715,3 +716,12 @@ def test_an_unread_uptime_after_a_row_from_count_0_stops_the_band(rig):
     elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, **PA), **SHIFT)
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert p.returncode == 3 and "band stopped: " + hf.NO_TICK_ROW in p.stdout, p.stdout
+
+
+def test_a_line_from_before_hz_counts_at_the_band_default():
+    """A line with no hz (from before --hz; no column records its dial) is at the runner's default for its band and
+    mode, never an unknown frequency."""
+    r = rec(band="40m", mode="cw", hz="")
+    assert hf.line_hz(r) == str(hf.HZ["40m"][0])
+    assert hf.line_hz(dict(r, mode="fm")) == str(hf.HZ["40m"][1])
+    assert hf.line_hz(dict(r, hz="7012345")) == "7012345"
