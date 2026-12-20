@@ -43,5 +43,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms);
 void Pmr171TxProtect_FaultOff(void);
 
 void Pmr171TxProtect_Refused(int reason);   /* a txpr_reason_t from another check */
+/* The PA temperature trip's latch (txprotect's hot): 1 from the limit until it falls to the limit less
+ * temp_clear_k, while key-ups are refused.  Only reads. */
+int         Pmr171TxProtect_Hot(void);
 
 #endif

@@ -226,3 +226,6 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     }
     return NULL;
 }
+
+/* the trip latch, read only (topbar-temp study: the strip's red after a trip) */
+int Pmr171TxProtect_Hot(void) { return prot.hot ? 1 : 0; }

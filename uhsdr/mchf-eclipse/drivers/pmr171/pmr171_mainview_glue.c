@@ -229,19 +229,20 @@ static uint16_t strip_right(const mv_layout_t* m, uint16_t y, uint16_t fh)
     const uint16_t w = wd > wn ? wd : wn;   /* digits, or "--.- V" with no reading */
     rx -= w;
     box_text(rx, w, y, fh, t, vc, sb, &volts_lw);   /* green, yellow or red (battery-colour) */
-    if (pmr171_strip_temp_on)   /* topbar-temp study: green below limit - 10, yellow from it, red from limit - 5, "--" grey unknown */
+    if (pmr171_strip_temp_on)   /* topbar-temp study: green below limit - 5; yellow from it (a key-up runs at the lowest step);
+                                  red at the limit and while the trip stays latched; "not known" grey with no reading */
     {
         int16_t tc = 0;
         const int lim = pmr171_pa_temp_limit;
-        char tt[8];
+        char tt[12];
         uint16_t tcol = C(dim);
         if (Pmr171Meters_PaTempC(&tc))
         {
             snprintf(tt, sizeof tt, "%dC", (int)(tc > 99 ? 99 : tc < -9 ? -9 : tc));   /* two places: the box's width */
-            tcol = mv_rgb565(mv_bat_rgb(tc >= lim - 5 ? MV_BAT_RED : tc >= lim - 10 ? MV_BAT_YELLOW : MV_BAT_GREEN));
+            tcol = mv_rgb565(mv_bat_rgb(tc >= lim || Pmr171TxProtect_Hot() ? MV_BAT_RED : tc >= lim - 5 ? MV_BAT_YELLOW : MV_BAT_GREEN));
         }
-        else { snprintf(tt, sizeof tt, "--"); }
-        const uint16_t wd2 = 2 * dw + Pmr171Font_Width("C", MV_F_TOPS), wn2 = Pmr171Font_Width("--", MV_F_TOPS);
+        else { snprintf(tt, sizeof tt, "not known"); }
+        const uint16_t wd2 = 2 * dw + Pmr171Font_Width("C", MV_F_TOPS), wn2 = Pmr171Font_Width("not known", MV_F_TOPS);
         const uint16_t tw2 = wd2 > wn2 ? wd2 : wn2;
         rx -= 7;
         UiLcdHy28_DrawFullRect(rx, y, fh, 7, sb);

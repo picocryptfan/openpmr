@@ -243,6 +243,8 @@ const char *Pmr171TxRefuse_Tick(void) { return NULL; }
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
+int sim_pa_hot = 0;   /* topbar-temp study: the trip latch in a scene */
+int Pmr171TxProtect_Hot(void) { return sim_pa_hot; }
 /* the TX switching (tx-path): no scene keys up, so no step runs */
 int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: VHF/UHF taken as confirmed */
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
