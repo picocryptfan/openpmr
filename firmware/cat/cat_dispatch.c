@@ -511,6 +511,11 @@ uint8_t cat_po_bar(uint8_t range, float w)
     return v >= 127.0f ? 127 : (uint8_t)v;   /* truncated, as the stock's vcvt.u32 */
 }
 
+uint8_t cat_po_bar_w(uint8_t range, float shown_w)
+{
+    return cat_po_bar(range, shown_w / (range == 1 ? 10.29f : 14.12f));   /* full at about 112 W or 18.7 W shown */
+}
+
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
 {
     if (!count || d0 != range)

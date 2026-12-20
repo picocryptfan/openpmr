@@ -125,6 +125,9 @@ uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
  * power range 0, x 70 in range 1 (the literal at 0x0804f378), truncated. The stock keeps the
  * low byte, so it wraps past 255 W-units and runs into d22's TX bit past 127; ours stops at 127. */
 uint8_t cat_po_bar(uint8_t range, float w);
+/* meter-fit-2: the bar from the shown watts (the counts curve): as the stock's for the same shown watts, W x 16 / 14.12
+ * in range 0, W x 70 / 10.29 in range 1 (the stock shows 14.12 x F and 10.29 x F; docs/stock-firmware.md:193) */
+uint8_t cat_po_bar_w(uint8_t range, float shown_w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
  * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);

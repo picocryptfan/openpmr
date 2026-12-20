@@ -5,6 +5,7 @@ guards, then waits for the owner's key-up (or prints the coordinator's key-up st
 keyed, waits for the unkey and reads again. Every line goes to one file per row under build/tx-rows/.
 """
 
+import struct
 import argparse
 import contextlib
 import hashlib
@@ -34,7 +35,13 @@ STEPS = 25                                   # PMR171_POWER_STEPS: the step is 2
 TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
 FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
           "txrx": "ts.txrx_mode", "pitch": "ts.cw_sidetone_freq", "split": "ts.vfo_mem_mode",
-          "tune": "ts.tune_power_level"}
+          "tune": "ts.tune_power_level",
+          # meter-fit-4: the live counts curve (meters.h), absent on images before it, and the meter scale
+          "curve_rest": "pmr171_meter_curve_live[0]", "curve_a": "pmr171_meter_curve_live[1]",
+          "curve_b": "pmr171_meter_curve_live[2]", "meter_scale": "pmr171_meter_scale"}
+CURVE_FIELDS = ("curve_rest", "curve_a", "curve_b")
+# meter-fit-4: the curve is an HF fit (aramder's 78 key-ups, 1.8 to 28.5 MHz); the firmware leaves it off at V/UHF
+HF_TOP_HZ = 30000000
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
 TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
@@ -235,11 +242,34 @@ class Row:
         return run.parse_reads(out)
 
 
-def txl_state(reads, txl):
-    w = run.words_at(reads, txl, run.TXL_WORDS, 0)
+def txl_state(reads, txl, n=run.TXL_WORDS):
+    w = run.words_at(reads, txl, n, 0)
     if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_15):   # txlast-raw: TXL3 keeps TXL2's 15 words
         raise run.RunError("the read of %s missing or without its magic" % run.TXL_SYM)
     return w
+
+
+def as_float(v):
+    return None if v is None else struct.unpack("<f", struct.pack("<I", v))[0]
+
+
+def curve_of(row, reads, f):
+    """meter-fit-4: the image's live counts curve ((rest, a, b), meter scale), or None with a line saying why."""
+    c = [as_float(field(reads, f.get(k))) for k in CURVE_FIELDS]
+    if None in c:
+        row.add("curve: no pmr171_meter_curve_live in this image (one before meter-fit-4): the scale advice is "
+                "against the stock's watts (TXL fwd_mw), as before", show=True)
+        return None
+    if not c[1] > 0:
+        row.add("curve: the meter row has none: the scale advice is against the stock's watts", show=True)
+        return None
+    if row.spec["hz"] >= HF_TOP_HZ:
+        row.add("curve: not used at V/UHF: the scale advice is against the stock's watts", show=True)
+        return None
+    s = field(reads, f.get("meter_scale"))
+    row.add("curve: rest %d, a %.4g, b %.4g; meter scale %s" % (c[0], c[1], c[2], "not read" if s is None else s),
+            show=True)
+    return c, s
 
 
 def exp_rows(reads, exps):
@@ -262,9 +292,17 @@ def owner_notes(args):
     if args.owner_watts is not None:
         out.append("owner watts: %.2f" % args.owner_watts)
         pf = re.findall(r"^peak forward W: ([0-9.]+)$", text, flags=re.M)
-        if pf:
-            ours = float(pf[-1])
-            out.append("ratio owner / peak forward: %s" % ("%.3f" % (args.owner_watts / ours) if ours else "no forward"))
+        cf = re.findall(r"^curve forward W: ([0-9.]+)$", text, flags=re.M)   # meter-fit-4
+        sf = re.findall(r"^shown forward W: ([0-9.]+)$", text, flags=re.M)
+        if cf or pf:
+            if cf:
+                c = float(cf[-1])
+                out.append("ratio owner / curve forward: %s" % ("%.3f" % (args.owner_watts / c) if c else "no forward"))
+                ours = float(sf[-1]) if sf else c
+            else:
+                ours = float(pf[-1])
+                out.append("no curve figure in the row: the ratio is against the stock's watts (TXL fwd_mw)")
+                out.append("ratio owner / peak forward: %s" % ("%.3f" % (args.owner_watts / ours) if ours else "no forward"))
             if ROWS[args.n].get("within") and args.owner_watts:
                 d = abs(ours - args.owner_watts) / args.owner_watts
                 out.append("check: ours %.2f W within %d %% of the owner's: %s (%.1f %%)"
@@ -290,11 +328,33 @@ def newest(rows_dir, n, pattern):
     return None
 
 
+def newest_ratio(rows_dir, n):
+    """meter-fit-4: row n's newest ratio and what it is against: (\"curve\" or \"peak\", ratio), or None."""
+    for p in sorted((f for f in os.listdir(rows_dir) if f.startswith("row-%02d-" % n)), reverse=True):
+        v = re.findall(r"^ratio owner / (peak|curve) forward: ([0-9.]+)$", open(os.path.join(rows_dir, p)).read(),
+                       flags=re.M)
+        if v:
+            return v[-1][0], float(v[-1][1])
+    return None
+
+
 def ratio_lines(rows_dir):
-    rs = [newest(rows_dir, n, r"^ratio owner / peak forward: ([0-9.]+)$") for n in (5, 6, 7, 8)]
-    if None in rs:
-        return ["ratios: rows %s have no owner's reading yet" % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), rs) if r is None),
+    got = [newest_ratio(rows_dir, n) for n in (5, 6, 7, 8)]
+    if None in got:
+        return ["ratios: rows %s have no owner's reading yet" % ", ".join(str(n) for n, r in zip((5, 6, 7, 8), got) if r is None),
                 "scale: not worked out"]
+    kinds = {k for k, _ in got}
+    if len(kinds) > 1:
+        return ["ratios: rows 5-8 mix the curve's watts and the stock's: run them again on one image",
+                "scale: not worked out"]
+    rs = [r for _, r in got]
+    if kinds == {"curve"}:        # meter-fit-4: the scale trims the curve's watts (meters.c, shown_w)
+        mean = sum(rs) / 4
+        agree = all(abs(r - mean) <= 0.10 * mean for r in rs)
+        return ["ratios owner / curve rows 5-8: %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
+                                                                            "all" if agree else "not all"),
+                "scale (the curve's trim: the mean x 100, to the nearest 10): %s"
+                % (int(round(mean * 10)) * 10 if agree else "none, the ratios disagree")]
     mean = sum(rs) / 4
     agree = all(abs(r - mean) <= 0.10 * mean for r in rs)
     return ["ratios rows 5-8: %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
@@ -367,7 +427,7 @@ def keyup(row, f, txl, exps, c0, extra):
     Every warning prints at once; a check that fails goes in row.fails."""
     sp, a = row.spec, row.args
     pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) if f.get(k)]
-    poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS)]
+    poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, row.txl_n)]
             + (["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"])
     what = "%d Hz %s, step %d%s, keyed %d s at most, antenna: %s" % (
         sp["hz"], "TUNE, any mode" if sp["mode"] is None else run.DEMOD_NAMES[sp["mode"]], sp["step"],
@@ -384,7 +444,7 @@ def keyup(row, f, txl, exps, c0, extra):
     try:
         while time.monotonic() - t0 < a.wait:
             rd = row.session("poll", poll)
-            w = txl_state(rd, txl)
+            w = txl_state(rd, txl, row.txl_n)
             if w[1] > c0 or w[11] & 1:
                 keyed_at = time.monotonic()
                 break
@@ -412,7 +472,7 @@ def keyup(row, f, txl, exps, c0, extra):
         cap = sp["hold"] + 60
         while time.monotonic() - keyed_at < cap:
             rd = row.session("poll", poll)
-            w = txl_state(rd, txl)
+            w = txl_state(rd, txl, row.txl_n)
             if not w[11] & 1:
                 break
             time.sleep(POLL_S)
@@ -438,6 +498,19 @@ def checks(row, w, txl, exps):
             "SWR: %.2f" % (w[6] / 100.0), "step at the peak: %d" % w[7])
     row.add("peak forward %.2f W, reflected %.2f W, SWR %.2f, step %d at the peak"
             % (w[4] / 1000.0, w[5] / 1000.0, w[6] / 100.0, w[7]), show=True)
+    cv = getattr(row, "curve", None)
+    if cv:                 # meter-fit-4: the curve's watts from the steady count, as the firmware shows them
+        (rest, ca, cb), s = cv
+        n = w[17] & 0xFFFF if len(w) >= run.TXL_WORDS_RAW and w[0] == run.TXL_MAGIC else 0
+        if n:
+            cw = (ca + cb * max(n - rest, 0.0)) ** 2
+            row.add("steady forward count: %d" % n, "curve forward W: %.3f" % cw)
+            if s is not None:
+                row.add("shown forward W: %.3f" % (cw * s / 100.0))
+            row.add("curve forward %.2f W from the steady count %d%s" % (
+                cw, n, "" if s is None else ", shown %.2f W at meter scale %d" % (cw * s / 100.0, s)), show=True)
+        else:
+            row.add("curve: no steady count in the record: the scale advice is against the stock's watts", show=True)
     if w[7] != sp["step"]:
         row.fail("check: step at the peak %d, the row's %d: no" % (w[7], sp["step"]))
     fl, reason = w[11], w[11] >> 8 & 0xFF
@@ -452,7 +525,7 @@ def checks(row, w, txl, exps):
         c, t0 = w[1], time.monotonic()
         again = False
         while time.monotonic() - t0 < sp["no_rekey_s"]:
-            x = txl_state(row.session("poll", ["init", "mdw 0x%08x %d" % (txl, run.TXL_WORDS), "shutdown"]), txl)
+            x = txl_state(row.session("poll", ["init", "mdw 0x%08x %d" % (txl, row.txl_n), "shutdown"]), txl, row.txl_n)
             if x[1] != c or x[11] & 1:
                 again = True
                 break
@@ -480,7 +553,14 @@ def do_row(row):
         run.set_swd_khz(a.swd_khz)
     f = resolve(a.elf, a.rows_dir)
     row.add("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
-    txl = run.diag_symbol(a.elf, run.TXL_SYM, run.TXL_WORDS, need=False)
+    txl, row.txl_n = None, run.TXL_WORDS
+    for n in (run.TXL_WORDS_RAW, run.TXL_WORDS):     # meter-fit-4: TXL3's 20 words (the steady count), else 15
+        try:
+            txl, row.txl_n = run.diag_symbol(a.elf, run.TXL_SYM, n, need=False), n
+            break
+        except run.Refused as ex:
+            if " bytes in " not in str(ex):
+                raise
     if txl is None and sp["keyup"]:
         raise Refused("%s has no %s: an image before tx-meter" % (a.elf, run.TXL_SYM))
     exps = run.diag_symbol(a.elf, run.EXPS_SYM, run.EXPS_WORDS, need=False)
@@ -499,12 +579,13 @@ def do_row(row):
         return 0
     g, gl = run.run_guards(row.rec)
     row.add(gl, show=True)
-    cmds = ["init"] + ["mdb 0x%08x %d" % v for v in f.values() if v] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS), "shutdown"]
+    cmds = ["init"] + ["mdb 0x%08x %d" % v for v in f.values() if v] + ["mdw 0x%08x %d" % (txl, row.txl_n), "shutdown"]
     st = row.session("state", cmds)
-    w0 = txl_state(st, txl)
+    w0 = txl_state(st, txl, row.txl_n)
     if w0[11] & 1:
         raise Refused("the radio reads keyed before the row: unkey first")
     guards(row, st, f)
+    row.curve = curve_of(row, st, f)
     row.add(phone_guard(a))
     w = keyup(row, f, txl, exps, w0[1], a.extra or [])
     row.sub("diag after", ["diag", a.elf])

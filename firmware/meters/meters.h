@@ -43,6 +43,11 @@ typedef struct {
     uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
                                 * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
     uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
+    /* meter-fit: the shown forward watts, (fwd_curve_a + fwd_curve_b x (count - fwd_rest_count))^2, from the average
+     * ADC count; fwd_curve_a 0: no curve, the shown watts are the stock's (fwd_w). The watt limit's fixed factor never
+     * multiplies these: it stays on fwd_x1_w, the stock's curve */
+    uint16_t fwd_rest_count;   /* the forward detector's resting count */
+    float    fwd_curve_a, fwd_curve_b;
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
@@ -50,6 +55,15 @@ typedef struct {
 const meters_board_t *meters_board(uint8_t model, uint8_t variant);
 /* fix-134-1: the row's V/UHF watt factor (limit_x100[1]) is not known; no row: false (a NaN stays a fault) */
 bool meters_vu_uncal(const meters_board_t *b);
+
+/* meter-fit-4: the active meter row's forward curve, { fwd_rest_count, fwd_curve_a, fwd_curve_b }, all 0 when the
+ * row has none. Set where the row is chosen (meters_init); tools/swd/txrows.py reads it over SWD for its scale
+ * advice, and an image without it is one before the marker. */
+extern float pmr171_meter_curve_live[3];
+void meters_curve_live(const meters_board_t *b);
+
+/* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate (SWR_MIN_CALC_POWER) compares: the
+ * stock's (fwd_w, x1 on a curve row), never the curve's shown watts, which pass 0.25 W near 0.3 W real */
 
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */
@@ -64,6 +78,7 @@ typedef struct {
     float fwd_dbm, rev_dbm;
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
+    float shown_w;             /* meter-fit: the shown forward watts: the row's counts curve x the meter scale (fwd_w with no curve) */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
@@ -172,12 +187,13 @@ typedef struct {
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
-    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
+    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */
     bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
     bool trip_swr_live;            /* vu-uncal: trip_swr came from a forward at or over METERS_SWR_FWD_MIN_W */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
+float meters_swr_gate_w(const meters_power_t *p);
 /* One battery and one NTC read; true when a new average is ready. */
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal);
 /* The ADC read the glue gives meters_tick: (ADC, input) to a count, 0 on a failed conversion. */

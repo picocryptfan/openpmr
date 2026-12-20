@@ -23,6 +23,7 @@
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_modekey_glue.h"
 #include "pmr171_version.h"
+#include "pmr171_meters_glue.h"   /* meter-fit-4: Pmr171Meters_SwrGateW */
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_expander_glue.h"
@@ -5272,7 +5273,11 @@ static void UiDriver_HandleTXMeters()
 
 		if(ts.tx_meter_mode == METER_SWR)
 		{
+#ifdef PMR171_BOARD
+			if(Pmr171Meters_SwrGateW() >= SWR_MIN_CALC_POWER)	// meter-fit-4: the stock's watts, not the curve's shown watts
+#else
 			if(swrm.fwd_pwr >= SWR_MIN_CALC_POWER)	 		// is the forward power high enough for valid VSWR calculation?
+#endif
 			{
 				// (Do nothing/freeze old data if below this power level)
 				if(swrm.vswr_dampened < 1)	// initialize averaging if this is the first time (e.g. VSWR <1 = just returned from RX)

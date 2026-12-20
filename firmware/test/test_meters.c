@@ -115,9 +115,18 @@ static double stock_w(unsigned count)
                     : -0.0338205168744131 + 5.02584652062682 * u - 106.610490958242 * u * u + 853.156505329744 * u * u * u;
 }
 
+/* meter-fit: the PMR-171 row with no counts curve: the shown watts are the stock's x the scale, as before */
+static const meters_board_t *nocurve(void)
+{
+    static meters_board_t r;
+    r = *meters_board(METERS_PMR171, 0);
+    r.fwd_curve_a = 0.0f;
+    return &r;
+}
+
 static void test_meter_scale(void)
 {
-    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    const meters_board_t *b = nocurve();   /* meter-fit-2: the stock x scale path, which a curve row no longer takes */
     const unsigned fwd[] = { 300, 800, 1500, 2600, 4000 };
     const uint16_t scales[] = { 100, 230, 2300, 4000 };
     for (unsigned i = 0; i < 5; i++)
@@ -154,6 +163,7 @@ static void test_meter_scale(void)
      * own watts and the shown (scaled) watts; the meter shows the scaled watts */
     meters_t m;
     meters_init(&m, METERS_PMR171, 0);
+    m.b = nocurve();   /* meter-fit: this test is of the stock's watts x the scale */
     CHECK(m.meter_scale == METERS_SCALE_DEFAULT, "init scale %u", m.meter_scale);
     m.meter_scale = 2300;
     bool done = false;
@@ -216,6 +226,7 @@ static void test_meter_floors(void)
     /* the trips at x23: the SWR trip sees no mismatch on noise; the watt limit the shown watts, over 14.12 x */
     meters_t m;
     meters_init(&m, METERS_PMR171, 0);
+    m.b = nocurve();   /* meter-fit */
     m.meter_scale = 2300;
     bool done = false;
     for (unsigned i = 0; i < 10 && !done; i++)
@@ -237,6 +248,7 @@ static void test_meter_floors(void)
     const uint16_t lim[] = { 50, 100, 230, 1411, 1412, 1413, 2300, 5000 };
     for (unsigned k = 0; k < 8; k++) {   /* never looser than 14.12 x; above x14.12 the shown watts */
         meters_init(&m, METERS_PMR171, 0);
+        m.b = nocurve();   /* meter-fit */
         m.meter_scale = lim[k];
         done = false;
         for (unsigned i = 0; i < 10 && !done; i++)
@@ -248,6 +260,112 @@ static void test_meter_floors(void)
 }
 
 /* meter-followup (review of #30, items 2 and 3) */
+/* meter-fit: aramder's bench (issue #15, comments 7883473566 and 7883593145). His counts per key-up were not
+ * posted, so the counts here are his formula's inverse at his 14 measured watts above 0.65 W (steps 10-25 on
+ * 80, 40, 20 and 15 m; 40 m step 10 missed, 15 m step 10 0.46 W below his fit's range) */
+static float fit_count(float w) { return 62.0f + (sqrtf(w) - 0.343f) / 0.002125f; }
+
+static void test_meter_fit(void)
+{
+    static const float real[14] = { 2.06f, 8.56f, 13.6f, 15.8f, 3.82f, 11.2f, 16.2f,
+                                    0.65f, 7.97f, 13.2f, 14.4f, 6.31f, 13.7f, 15.9f };
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p = { .swr = 1.0f };
+    unsigned bad = 0;
+    for (unsigned k = 0; k < 14; k++) {   /* within his stated fit error, -2 % to +4 % */
+        meters_power_scaled(b, fit_count(real[k]), 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        bad += !(p.shown_w >= 0.98f * real[k] && p.shown_w <= 1.04f * real[k]);
+    }
+    CHECK(bad == 0, "the curve misses %u of his 14 pairs", bad);
+    /* his recorded F (scale 100) at his trims: the stock's curve at a trim of 43 % gives his six recorded figures
+     * within 5 % from the same counts, so the counts and the recorded watts agree */
+    static const float rw[6] = { 16.2f, 15.8f, 14.4f, 15.9f, 2.06f, 0.65f }, rf[6] = { 1.22f, 1.20f, 1.09f, 1.16f, 0.223f, 0.086f };
+    bad = 0;
+    for (unsigned k = 0; k < 6; k++) {
+        meters_power_scaled(b, fit_count(rw[k]), 62.0f, 100, 100, 43, METERS_SCALE_DEFAULT, &p);
+        bad += !(fabsf(p.fwd_w - rf[k]) <= 0.05f * rf[k]);
+    }
+    CHECK(bad == 0, "the stock's F at trim 43 misses %u of his 6 recorded figures", bad);
+    /* scale 100 is the curve itself; 200 doubles it; no carrier stays 0.01 W */
+    meters_power_scaled(b, fit_count(9.0f), 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    const float v = 0.343f + 0.002125f * (fit_count(9.0f) - 62.0f);
+    CHECK(p.shown_w == v * v, "scale 100: %.4f W, the curve %.4f W", p.shown_w, v * v);
+    meters_power_scaled(b, fit_count(9.0f), 62.0f, 100, 100, 100, 200, &p);
+    CHECK(fabsf(p.shown_w - 2.0f * v * v) <= 1e-4f, "scale 200: %.4f W, want %.4f", p.shown_w, 2.0f * v * v);
+    meters_power_scaled(b, 62.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(p.shown_w == 0.01f, "rest counts show %.3f W, want the 0.01 floor", p.shown_w);
+    /* the watt limit (21 W, its default) on his trims: acts at 21 W real, not from 1.5 to 20 W; the 14.12 factor
+     * stays on the stock's watts, never on the curve's */
+    static const float lw[8] = { 1.5f, 2.0f, 5.0f, 10.0f, 15.0f, 16.2f, 18.5f, 20.0f };
+    meters_t m;
+    bad = 0;
+    for (unsigned k = 0; k < 9; k++) {
+        const float w = k < 8 ? lw[k] : 21.0f;
+        meters_init(&m, METERS_PMR171, 0);
+        bool done = false;
+        for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)lroundf(fit_count(w)), 62, 100, 100, 43, 43);
+        const float k1412 = 14.12f * m.pwr.fwd_x1_w;
+        bad += !done || (k < 8 ? !(m.trip_fwd_w < 21.0f) : !(m.trip_fwd_w >= 21.0f))
+             || fabsf(m.trip_fwd_w - (k1412 > m.pwr.shown_w ? k1412 : m.pwr.shown_w)) > 1e-4f * w;
+        if (k == 5)
+            CHECK(m.pwr.shown_w > 0.98f * w && m.pwr.shown_w < 1.04f * w && m.trip_fwd_w < 1.2f * w,
+                  "16.2 W real: shown %.2f W, the limit reads %.2f W", m.pwr.shown_w, m.trip_fwd_w);
+    }
+    CHECK(bad == 0, "the watt limit wrong in %u of 9 (1.5-20 W under 21, 21 W at or over)", bad);
+}
+
+/* meter-fit-2: aramder's 78 key-ups on nine bands (test/data/meter-fit-78.txt, his numbers as posted in his review of
+ * #198, 20 Dec 2026). The curve on the steady forward counts is within his stated fit error, -5 to +6 % from 1 W up
+ * and -3 to +3 % at step 25 (whole per cent, as he states them: his worst are -5.2 % and -3.1 %). With the curve in
+ * use the watt limit (21 W) reads under 21 W on all 78 (0.11 to 19.23 W real) at his trims (43 %), the scale at its
+ * default: the setting moved to store id 988 (test_settings, test_fmapp), so a scale stored at 876 for the old low
+ * meter (1300 %, say) is not read. On this row a scale leaves the stock's watts (SWR, sweep, tuner) as they are */
+static void test_meter_fit78(void)
+{
+    FILE *f = fopen("test/data/meter-fit-78.txt", "r");
+    CHECK(f != NULL, "test/data/meter-fit-78.txt: not found (run from firmware/)");
+    if (!f)
+        return;
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    char line[200];
+    unsigned n = 0, bad = 0, bad25 = 0, trip = 0, x1 = 0;
+    while (fgets(line, sizeof line, f)) {
+        char mode[8];
+        double mhz, real;
+        unsigned step, rf, rr, sf, sr, mw;
+        if (line[0] == '#' || sscanf(line, "%lf %7s %u %lf %u %u %u %u %u", &mhz, mode, &step, &real, &rf, &rr, &sf, &sr, &mw) != 9)
+            continue;
+        n++;
+        meters_power_t p = { .swr = 1.0f }, q = { .swr = 1.0f };
+        meters_power_scaled(b, (float)sf, (float)sr, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        const long e = lround(100.0 * (p.shown_w / real - 1.0));
+        if (real >= 1.0 && (e < -5 || e > 6)) {
+            bad++;
+            printf("  %.3f MHz %s step %u: %.2f W real, shown %.2f W (%+ld %%)\n", mhz, mode, step, real, p.shown_w, e);
+        }
+        if (step == 25 && (e < -3 || e > 3))
+            bad25++;
+        meters_power_scaled(b, (float)sf, (float)sr, 100, 100, 100, 1300, &q);
+        x1 += q.fwd_w != p.fwd_w || q.rev_w != p.rev_w || q.fwd_x1_w != p.fwd_x1_w;
+        meters_t m;
+        meters_init(&m, METERS_PMR171, 0);
+        bool done = false;
+        for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)sf, (uint16_t)sr, 100, 100, 43, 43);
+        if (!done || !(m.trip_fwd_w < 21.0f)) {
+            trip++;
+            printf("  %.3f MHz step %u: %.2f W real, the limit reads %.2f W\n", mhz, step, real, m.trip_fwd_w);
+        }
+    }
+    fclose(f);
+    CHECK(n == 78, "%u key-ups read, want 78", n);
+    CHECK(bad == 0, "the curve outside -5..+6 %% on %u of his key-ups from 1 W", bad);
+    CHECK(bad25 == 0, "the curve outside -3..+3 %% on %u of his step-25 key-ups", bad25);
+    CHECK(trip == 0, "the watt limit at 21 W or over on %u of his 78 (all under 21 W real)", trip);
+    CHECK(x1 == 0, "a scale of 1300 %% moved the stock's watts on %u of 78 (it trims the curve only)", x1);
+}
+
 static void test_followup(void)
 {
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
@@ -456,12 +574,54 @@ static void test_txlast_raw(void)
           "the next key-up: rest 0x%08x info 0x%08x", r.rest, r.info);
 }
 
+/* meter-fit-4: the live curve marker, the SWR display's gate and the V/UHF gate */
+static void test_meter_fit4(void)
+{
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    const float *c = pmr171_meter_curve_live;
+    CHECK(c[0] == 62.0f && c[1] == 0.343f && c[2] == 0.002125f, "marker %g %g %g, want the row's 62 0.343 0.002125",
+          c[0], c[1], c[2]);
+    meters_curve_live(nocurve());
+    CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker on a row with no curve: %g %g %g", c[0], c[1], c[2]);
+    meters_curve_live(NULL);
+    CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker with no row: %g %g %g", c[0], c[1], c[2]);
+    meters_init(&m, METERS_PMR171, 0);
+    CHECK(c[1] == 0.343f, "marker after a second init: %g", c[1]);
+    /* 4: at 300 counts the curve shows about 0.72 W, the stock's watts stay under the 0.25 W gate */
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p = { .swr = 1.0f };
+    meters_power_scaled(b, 300.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(p.shown_w >= 0.25f && meters_swr_gate_w(&p) == p.fwd_w && meters_swr_gate_w(&p) < 0.25f,
+          "300 counts: shown %.3f W, gate %.3f W (want the stock's, under 0.25)", p.shown_w, meters_swr_gate_w(&p));
+    meters_power_scaled(b, 1933.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(meters_swr_gate_w(&p) >= 0.25f, "1933 counts: gate %.3f W, want 0.25 or more", meters_swr_gate_w(&p));
+    /* 6: the same counts at V/UHF show the stock's watts, at HF the curve */
+    for (int vu = 0; vu <= 1; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        bool done = false;
+        for (unsigned i = 0; i < 64 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1933, 62, 100, 100, 100, 100);
+        const float v = 0.343f + 0.002125f * (1933.0f - 62.0f);
+        CHECK(done, "vu %d: no result in 64 feeds", vu);
+        if (vu)
+            CHECK(m.pwr.shown_w == m.pwr.fwd_w && fabsf(m.pwr.shown_w - v * v) > 1.0f,
+                  "V/UHF: shown %.3f W, want the stock's %.3f W", m.pwr.shown_w, m.pwr.fwd_w);
+        else
+            CHECK(fabsf(m.pwr.shown_w - v * v) <= 1e-3f, "HF: shown %.3f W, want the curve's %.3f W", m.pwr.shown_w, v * v);
+    }
+}
+
 int main(void)
 {
     test_temp_row();
     test_tick();
     test_meter_scale();
     test_meter_floors();
+    test_meter_fit();
+    test_meter_fit78();
+    test_meter_fit4();
     test_followup();
     test_fix67();
     test_txlast();

@@ -3189,17 +3189,20 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
-        nm += "\n%08x 0000003c D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
-              "pmr171_eepromcal_result" % (TXL, EXPS)
+        nm += "\n%08x %08x D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
+              "pmr171_eepromcal_result" % (TXL, 0x50 if txl3 else 0x3c, EXPS)
     elf = diag_rig(rig, nm)
     diag_mem(rig)
     g = rig.bindir / "arm-none-eabi-gdb"
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
     g.chmod(0o755)
+    if curve is not None:          # meter-fit-4: the live curve and the meter scale
+        fields = dict(fields, **{"pmr171_meter_curve_live[%d]" % i: (CURVE_AT + 4 * i, 4) for i in range(3)})
+        fields["pmr171_meter_scale"] = (CURVE_AT + 12, 2)
     rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in fields.items()}),
                    STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
     b = rig.mem["bytes"]
@@ -3209,6 +3212,11 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
     w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    if txl3:
+        w = [0x54584C33] + w[1:] + list(txl3)                                                    # TXL3, 20 words
+    if curve is not None:
+        raw = struct.pack("<3fH", *curve, scale)
+        b.update({"0x%08x" % (CURVE_AT + i): raw[i] for i in range(len(raw))})
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3217,6 +3225,36 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     if p.exists():
         p.unlink()
     return elf
+
+
+CURVE_AT = 0x24010000
+# meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
+TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
+
+
+def test_tx_row_curve_scale_advice(rig):
+    """meter-fit-4: with the live curve the advice is the curve's trim from the steady count (about 100 %, not
+    1300 %); an image without it keeps the advice against the stock's watts, with a line saying so."""
+    for curve, want in (((62.0, 0.343, 0.002125), "ratio owner / curve forward: 0.990"),
+                        (None, "ratio owner / peak forward: 3.692")):
+        shutil.rmtree(rig.tmp / "rows", ignore_errors=True)
+        for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
+            elf = tx_rig(rig, step=step, txl3=TXL3_RAW, curve=curve)
+            p = tx_run(rig, str(n), elf)
+            assert p.returncode == 0, p.stdout
+            if curve:
+                assert "curve forward 18.65 W from the steady count 1933, shown 18.65 W at meter scale 100" in p.stdout, p.stdout
+            else:
+                assert "no pmr171_meter_curve_live in this image" in p.stdout, p.stdout
+            path, _ = tx_file(p)
+            q = tx_run(rig, str(n), "--owner-watts", "18.46", "--row-file", path)
+            assert q.returncode == 0 and want in q.stdout, q.stdout
+        if curve:
+            assert "ratios owner / curve rows 5-8: 0.990, 0.990, 0.990, 0.990, mean 0.990" in q.stdout, q.stdout
+            assert "scale (the curve's trim: the mean x 100, to the nearest 10): 100" in q.stdout, q.stdout
+        else:
+            assert "no curve figure in the row: the ratio is against the stock's watts" in q.stdout, q.stdout
+            assert "scale (the plan's mean x 100, to the nearest 10): 370" in q.stdout, q.stdout
 
 
 def tx_run(rig, *a):

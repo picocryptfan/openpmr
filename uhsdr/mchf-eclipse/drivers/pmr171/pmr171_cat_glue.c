@@ -658,7 +658,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
                            .xit = (int16_t)(Pmr171UiKeys_XitHz() / UK_RX_STEP_HZ),
                            .filter_path = ts.filter_path, .span_code = sd.magnify, .volt_10mv = pwmt.voltage,
                            .h = t.Hours, .m = t.Minutes, .s = t.Seconds,
-                           .top = s.tx ? cat_po_bar(pmr171_pwr_range, swrm.fwd_pwr) : pmr171_meter_top, .btm = pmr171_meter_btm, .meter_kind = ts.tx_meter_mode };
+                           .top = s.tx ? cat_po_bar_w(pmr171_pwr_range, swrm.fwd_pwr) : pmr171_meter_top, .btm = pmr171_meter_btm, .meter_kind = ts.tx_meter_mode };
     cat_status_live(&s, &l);
     return cat_status_encode(&s, out);
 }

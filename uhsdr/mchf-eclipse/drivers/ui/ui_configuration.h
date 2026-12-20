@@ -745,13 +745,13 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define PMR171_DIAL_KEEP_IDS                        48
 #define EEPROM_PMR171_DST                           874     // PMR-171 small-fixes: daylight time, 0 off (default), 1 on: the clock shown one hour more
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
-#define EEPROM_PMR171_METER_SCALE                   876     // PMR-171 tx-meter: the power meter's scale, % of the stock's watts, 50-5000, default 100 (the stock's)
 #define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
 #define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
-#define EEPROM_FIRST_UNUSED                         988		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_METER_SCALE                   988     // PMR-171 meter-fit-2: the power meter scale, % of the shown watts (on a row with a counts curve, the curve's trim only), 50-5000, default 100; it was 876, where a scale set for the old low meter multiplied the curve
+#define EEPROM_FIRST_UNUSED                         989		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif

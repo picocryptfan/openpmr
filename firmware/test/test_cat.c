@@ -866,6 +866,9 @@ static void t_cat_fill(void)
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
     CHECK(cat_po_bar(1, 1.0f) == 70 && cat_po_bar(1, 0.5f) == 35 && cat_po_bar(1, 2.0f) == 127);
     CHECK(cat_po_bar(0, -1.0f) == 0 && cat_po_bar(1, 0.0f) == 0);
+    /* meter-fit-2: from the shown watts (curve watts): 8 W and 20 W far from full, full only from about 112 W */
+    CHECK(cat_po_bar_w(0, 8.0f) == 9 && cat_po_bar_w(0, 20.0f) == 22 && cat_po_bar_w(0, 0.01f) == 0);
+    CHECK(cat_po_bar_w(0, 111.0f) == 125 && cat_po_bar_w(0, 113.0f) == 127 && cat_po_bar_w(1, 5.0f) == 34);
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
