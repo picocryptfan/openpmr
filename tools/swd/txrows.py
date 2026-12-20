@@ -503,6 +503,8 @@ def owner_notes(args):
                 c = float(cf[-1])
                 out.append("ratio owner / curve forward: %s" % ("%.3f" % (args.owner_watts / c) if c else "no forward"))
                 ours = float(sf[-1]) if sf else c
+                if sf:
+                    out.append("ratio owner / shown forward: %s" % ("%.3f" % (args.owner_watts / ours) if ours else "no forward"))
             else:
                 ours = float(pf[-1])
                 out.append("no curve figure in the row: the ratio is against the stock's watts (TXL fwd_mw)")
@@ -556,13 +558,15 @@ def ratio_lines(rows_dir):
         return ["ratios: rows 5-8 mix the curve's watts and the stock's: run them again on one image",
                 "scale: not worked out"]
     rs = [r for _, r in got]
-    if kinds == {"curve"}:        # meter-fit-4: the scale trims the curve's watts (meters.c, shown_w)
-        mean = sum(rs) / 4
-        agree = all(abs(r - mean) <= 0.10 * mean for r in rs)
-        return ["ratios owner / curve rows 5-8: %s, mean %.3f, %s within 10 %%" % (", ".join("%.3f" % r for r in rs), mean,
-                                                                            "all" if agree else "not all"),
-                "scale (the curve's trim: the mean x 100, to the nearest 10): %s"
-                % (int(round(mean * 10)) * 10 if agree else "none, the ratios disagree")]
+    if kinds == {"curve"}:        # runner-21dec (aramder on #199): with the curve no scale is advised or saved
+        sh = [newest(rows_dir, n, r"^ratio owner / shown forward: ([0-9.]+)$") for n in (5, 6, 7, 8)]
+        ms = [newest(rows_dir, n, r"^curve: rest .*; meter scale (\d+)$") for n in (5, 6, 7, 8)]
+        good = None not in sh and ms == [100.0] * 4 and all(abs(r - 1) <= 0.10 for r in sh)
+        return ["ratios owner / shown rows 5-8: %s, at meter scale %s: the shown watts within 10 %% of the owner's "
+                "meter at 100 %%: %s" % (", ".join("-" if r is None else "%.3f" % r for r in sh),
+                                         ", ".join("-" if s is None else "%d" % s for s in ms), "yes" if good else "no"),
+                "scale: none to save on an image with the curve: a good result is the shown watts agreeing with the "
+                "owner's meter at 100 %"]
     # hf-rows-hz: the stock's watts carry the meter scale saved at the key-up: the ratio at x1 is what a scale needs
     rs = [newest(rows_dir, n, r"^ratio owner / forward at x1 \(meter scale \d+ %\): ([0-9.]+)$") for n in (5, 6, 7, 8)]
     if None in rs:

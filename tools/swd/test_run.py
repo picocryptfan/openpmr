@@ -3300,8 +3300,10 @@ def test_tx_row_curve_scale_advice(rig):
             q = tx_run(rig, str(n), "--owner-watts", "18.46", "--row-file", path)
             assert q.returncode == 0 and want in q.stdout, q.stdout
         if curve:
-            assert "ratios owner / curve rows 5-8: 0.990, 0.990, 0.990, 0.990, mean 0.990" in q.stdout, q.stdout
-            assert "scale (the curve's trim: the mean x 100, to the nearest 10): 100" in q.stdout, q.stdout
+            assert ("ratios owner / shown rows 5-8: 0.990, 0.990, 0.990, 0.990, at meter scale 100, 100, 100, 100: the "
+                    "shown watts within 10 % of the owner's meter at 100 %: yes") in q.stdout, q.stdout
+            assert "scale: none to save on an image with the curve" in q.stdout, q.stdout
+            assert "save it as the meter scale" not in q.stdout and "trim" not in q.stdout, q.stdout
         else:
             assert "no curve figure in the row: the ratio is against the stock's watts" in q.stdout, q.stdout
             assert "scale (the plan's mean x 100, to the nearest 10): 370" in q.stdout, q.stdout
