@@ -3281,7 +3281,8 @@ def test_tx_row_curve_marker_needed_only_for_the_curve_advice(rig):
     shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)   # each case its own rows folder (one stand-in ELF hash)
     elf = tx_rig(rig, step=5, tables=GDB_TABLES_988, txl3=TXL3_RAW, curve=(62.0, 0.343, 0.002125))
     p = tx_run(rig, "5", elf)
-    assert p.returncode == 0 and "marker" not in p.stdout, p.stdout
+    # the rows folder's path holds the test's name ("..._curve_marker_neede0"): only the runner's own text counts
+    assert p.returncode == 0 and "marker" not in p.stdout.replace(str(rig.tmp), ""), p.stdout
 # meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
 TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
 
