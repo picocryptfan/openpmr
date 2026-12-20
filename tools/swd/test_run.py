@@ -3177,7 +3177,8 @@ GDB_TABLES = {"ConfigEntryInfo": "{{typeId = 1, id = 672, val_ptr = 0x%x <pmr171
 GDB_TABLES_61 = {"ConfigEntryInfo": "{{typeId = 1, id = 673, val_ptr = 0x%x <pmr171_watt_w>, val_default = 21}}" % WATT_W,
                  "st_table": "{{key = 673, group = 2 '\\002', mul = 1 '\\001', lo = 1, hi = 50, step = 1, "
                  "label = 0x8140 \"Watt protection\", unit = 0x8150 \" W\"}}"}
-FAKE_GDB = r'''import json, os, sys
+FAKE_GDB = r'''import json, os, sys, time
+time.sleep(float(os.environ.get("STANDIN_GDB_SLEEP", "0")))
 f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
 P = json.loads(os.environ.get("STANDIN_GDB_PRINT", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:

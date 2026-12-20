@@ -182,6 +182,10 @@ def hf_rig(rig, **kw):
     return elf
 
 
+PA = {hf.PA_FIELDS["pa_c"]: (0x240246B8, 2), hf.PA_FIELDS["pa_ok"]: (0x240246AD, 1)}
+FULL = dict(TXF, uwTick=(0x24012178, 4), **PA)       # every field an HF dry run needs (hf-rows-8)
+
+
 # the rest rule reads the record once before tx-row's own reads: the stand-in's key-up comes one session later
 SHIFT = dict(count=(0, 0, 0, 1, 1, 1, 1, 1, 1), flags=(0, 0, 0, 1, 1, 0, 0, 0, 0))
 
@@ -191,12 +195,12 @@ def hf_run(rig, *a):
 
 
 def test_dry_run_one_band_end_to_end(rig):
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=FULL)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     assert p.returncode == 0, p.stdout
     for part in ("dry run, nothing sent: 160m CW at 1825000 Hz; sequence: Bn.1 step 1; Bn.3 gate steps 1 and 5; "
                  "Bn.4 ladder 1, 5, 10, 11", "next: Bn.1 step 1; the coordinator alone: step 1 only",
-                 "fields: step 0x2400940c/1", "pa_c not found", "who keys: allowed for Bn.1 step 1"):
+                 "fields: step 0x2400940c/1", "pa_c 0x240246b8/2, pa_ok 0x240246ad/1, tick 0x24012178/4", "who keys: allowed for Bn.1 step 1"):
         assert part in p.stdout, (part, p.stdout)
     assert rig.calls() == []
 
@@ -247,8 +251,8 @@ def test_pa_fields_not_in_memory_are_asked_again_and_a_miss_is_not_cached(rig):
     pa = {hf.PA_FIELDS["pa_c"]: [0x240246B8, 2], hf.PA_FIELDS["pa_ok"]: [0x240246AD, 1]}
     elf = hf_rig(rig, step=1, hz=7030000, mode=2)
     p = hf_run(rig, "40m", "cw", elf, "--dry-run")
-    assert p.returncode == 0 and "pa_c not found, pa_ok not found" in p.stdout, p.stdout
-    rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, **pa)),
+    assert p.returncode == 2 and "pa_c not found, pa_ok not found" in p.stdout, p.stdout
+    rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, uwTick=[0x24012178, 4], **pa)),
                    STANDIN_GDB_NOTMEM=json.dumps(list(pa)))
     p = hf_run(rig, "40m", "cw", elf, "--dry-run")
     assert p.returncode == 0 and "pa_c 0x240246b8/2, pa_ok 0x240246ad/1" in p.stdout, p.stdout
@@ -381,7 +385,7 @@ def test_edges_are_the_firmwares_region_2_table_and_the_defaults_stay():
 
 
 def test_hz_inside_the_edges_keys_there_and_the_record_carries_it(rig):
-    elf = hf_rig(rig, step=1, hz=7012345, mode=2, **SHIFT)
+    elf = hf_rig(rig, fields=FULL, step=1, hz=7012345, mode=2, **SHIFT)
     d = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--dry-run")
     assert d.returncode == 0 and "dry run, nothing sent: 40m CW at 7012345 Hz" in d.stdout, d.stdout
     p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
@@ -423,7 +427,7 @@ def test_hz_only_inside_the_band_edges(rig, band, mode, hz, why):
 
 @pytest.mark.parametrize("band", ["60m", "30m"])
 def test_60m_and_30m_take_cw_rows_only(rig, band):
-    elf = hf_rig(rig, step=1, hz=hf.HZ[band][0], mode=5)
+    elf = hf_rig(rig, fields=FULL, step=1, hz=hf.HZ[band][0], mode=5)
     why = "refused: %s FM: CW rows only on 60 m and 30 m; an FM carrier row there waits on the owner's word" % band
     for extra in (["--dry-run"], ["--key-by", "owner", "--owner-watching"]):
         p = hf_run(rig, band, "fm", elf, *extra)
@@ -477,7 +481,7 @@ def test_an_unfinished_line_from_before_the_key_prompt_goes(rig):
 
 def test_the_owner_clears_a_stop_and_corrects_a_reading(rig):
     """Point 2: both only with the owner watching and a reason; each logged, the old value kept."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, fields=FULL, step=1, hz=1825000, mode=2)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     path = re.search(r"records: (\S+)", p.stdout).group(1)
     hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", keyups="1", fwd_w="0.100", owner_w="21",
@@ -538,7 +542,7 @@ def test_a_heat_guard_trip_is_a_pa_stop():
 
 def test_the_7_percent_rule_ends_that_modes_ladder_only(rig):
     """Point 4, its second half: FM's ladder ending under 7 % leaves CW; any other stop still ends the band."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, fields=FULL, step=1, hz=1825000, mode=2)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     path = re.search(r"records: (\S+)", p.stdout).group(1)
     gain = rec(band="160m", mode="fm", block="Bn.4 ladder", step="11",
@@ -558,3 +562,31 @@ def test_a_60_s_key_up_stops_the_band(rig):
     elf = hf_rig(rig, step=1, hz=1825000, mode=2, ms=60000, **SHIFT)
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert p.returncode == 3 and "band stopped: keyed 60.0 s, past the row's 5 s and its 2 s grace" in p.stdout, p.stdout
+
+
+def test_dry_run_refuses_a_missing_field_and_names_it(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields={k: v for k, v in FULL.items() if k != "uwTick"})
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 2, p.stdout
+    line = [x for x in p.stdout.splitlines() if "fields not found" in x]
+    assert len(line) == 1 and "tick (uwTick)" in line[0] and "pa_c" not in line[0], p.stdout
+    assert "who keys: allowed for Bn.1 step 1" in p.stdout, p.stdout
+
+
+def test_second_dry_run_uses_the_cache(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=FULL)
+    for _ in range(2):
+        p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+        assert p.returncode == 0, p.stdout
+    assert (rig.tmp / "gdb.log").read_text() == "gdb\n"
+
+
+def test_a_slow_gdb_is_waited_for_and_its_timeout_is_no_miss(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=FULL)
+    rig.env.update(STANDIN_GDB_SLEEP="1.5", PMR171_GDB_TIMEOUT_S="0.5")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 2 and "gdb took longer than 0.5 s" in p.stdout and "not found" not in p.stdout, p.stdout
+    assert not list((rig.tmp / "rows").glob("fields-*.json"))
+    rig.env.update(PMR171_GDB_TIMEOUT_S="30")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 0 and "tick 0x24012178/4" in p.stdout, p.stdout

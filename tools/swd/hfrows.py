@@ -564,6 +564,10 @@ def _main(a, T, run, band, mode, hz):
             if nx:
                 who_keys(band, mode, nx[1], a)
                 print("who keys: allowed for %s step %d" % nx)
+            try:                                 # hf-rows-8: every line above printed, then the refusal
+                T["need_fields"](f, a.elf)
+            except T["Refused"] as e:
+                raise Refused(str(e))
             return 0
         if nx is None:
             raise Refused("%s %s: the sequence is done" % (band, mode.upper()))
