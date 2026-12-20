@@ -41,7 +41,7 @@ KEY_S, REST_S = 5, 35
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
 NOT_READABLE = "not readable"     # --owner-swr not-readable: step 1 only, where the owner's meter shows no SWR
-PA_STOP = re.compile(r"\bPA (peak|at the key-up|rise)")   # keyup_stops' PA stops: they hold every band (rest())
+PA_STOP = re.compile(r"\bPA (peak|at the key-up|rise|heat guard)")   # keyup_stops' PA stops: they hold every band (rest())
 REST_MAX_S = float(os.environ.get("PMR171_HF_REST_MAX_S", "300"))
 REST_POLL_S = float(os.environ.get("PMR171_HF_REST_POLL_S", "5"))
 PA_FIELDS = {"pa_c": "'pmr171_meters_glue.c'::meters.temp_c", "pa_ok": "'pmr171_meters_glue.c'::meters.have_temp"}
@@ -64,6 +64,7 @@ RESET_WHY = {True: "and the radio's uptime went back, so it reset: a reset at th
              None: "and its uptime can't rule out a reset at the key-up, which leaves the same count"}
 READINGS = {"owner-watts": "owner_w", "owner-swr": "owner_swr", "volts-before": "volts_before",
             "volts-keyed": "volts_keyed"}
+GAIN_STOP = "under 7 % more watts"   # ends that mode's ladder only (review of #196 at 18735df9, point 4)
 CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --owner-watching --reason TEXT"
 ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
 
@@ -166,7 +167,7 @@ def keyup_stops(rec, prev, first_valid_swr):
     out = []
     fl, reason = int(rec["flags"]), int(rec["reason"])
     if fl & TRIP_FLAGS or reason:
-        out.append("trip (flags 0x%x, reason %d)" % (fl, reason))
+        out.append("trip (flags 0x%x, reason %d%s)" % (fl, reason, ", PA heat guard" if fl & 16 else ""))
     pk, k0 = fnum(rec, "pa_peak_c"), fnum(rec, "pa_key_c")
     if pk is None or pk >= PA_MAX_C:
         out.append("PA peak %s" % ("not known" if pk is None else "%d C, 60 C or more" % pk))
@@ -248,7 +249,7 @@ def answer_stops(rec, first, block, earlier=None):
     if block == "Bn.4 ladder":
         lad = [fnum(x, "owner_w") for x in earlier if x.get("block") == "Bn.4 ladder"][-2:] + [w]
         if len(lad) == 3 and None not in lad and all(b < a * (1 + GAIN_MIN) - 1e-9 for a, b in zip(lad, lad[1:])):
-            out.append("under 7 %% more watts on two steps in a row (%s W)" % ", ".join("%g" % x for x in lad))
+            out.append(GAIN_STOP + " on two steps in a row (%s W)" % ", ".join("%g" % x for x in lad))
     return out
 
 
@@ -518,6 +519,7 @@ def _main(a, T, run, band, mode, hz):
         stops += [r for p, rs in others for r in rs if r["stop"] and r["stop"] != UNFINISHED]  # another image's holds
         pend = [(path, recs, r) for r in recs if r["stop"] == UNFINISHED] + [
             (p, rs, r) for p, rs in others for r in rs if r["stop"] == UNFINISHED]     # checked live in rest()
+        stops = [r for r in stops if r["mode"] == mode or not all(x.startswith(GAIN_STOP) for x in r["stop"].split("; "))]
         if stops:
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s"
                           % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"],
@@ -618,6 +620,8 @@ def _main(a, T, run, band, mode, hz):
             prev = mine[-1] if mine else None
             fv = next((float(r["swr"]) for r in mine if r["swr_valid"] == "yes"), None)
             st = [why] if why else word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if w else [])
+            if not why and w and w[3] > (key_s + T["KEY_GRACE_S"]) * 1000:     # review of #196 at 18735df9, point 7
+                st.append("keyed %.1f s, past the row's %d s and its %d s grace" % (w[3] / 1000.0, key_s, T["KEY_GRACE_S"]))
             rec["stop"] = "; ".join(st)
             recs.append(rec)
             save(path, recs)

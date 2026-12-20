@@ -444,3 +444,34 @@ def test_a_pa_stop_holds_every_band_until_the_pa_is_back_once(rig):
     rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert "40m's PA stop" not in q.stdout, q.stdout
+
+
+def test_a_heat_guard_trip_is_a_pa_stop():
+    """Point 5, its second half: a heat-guard trip set under 60 C holds every band as a PA stop does."""
+    st = hf.keyup_stops(rec(flags="16", pa_peak_c="45"), None, None)
+    assert any("PA heat guard" in x for x in st) and hf.PA_STOP.search("; ".join(st)), st
+    assert not hf.PA_STOP.search("; ".join(hf.keyup_stops(rec(flags="4"), None, None)))
+
+
+def test_the_7_percent_rule_ends_that_modes_ladder_only(rig):
+    """Point 4, its second half: FM's ladder ending under 7 % leaves CW; any other stop still ends the band."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    gain = rec(band="160m", mode="fm", block="Bn.4 ladder", step="11",
+               stop="under 7 % more watts on two steps in a row (9, 9.5, 10 W)")
+    hf.save(path, [gain])
+    q = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "fm", elf, "--dry-run")
+    assert q.returncode == 2 and "160m stopped at FM step 11: under 7 %" in q.stdout, q.stdout
+    hf.save(path, [dict(gain, stop=gain["stop"] + "; trip (flags 0x4, reason 0)")])
+    q = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert q.returncode == 2 and "160m stopped at FM step 11" in q.stdout, q.stdout
+
+
+def test_a_60_s_key_up_stops_the_band(rig):
+    """Point 7: a key-up past the row's key time and the 2 s grace stops the band."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, ms=60000, **SHIFT)
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: keyed 60.0 s, past the row's 5 s and its 2 s grace" in p.stdout, p.stdout
