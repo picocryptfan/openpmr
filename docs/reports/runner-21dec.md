@@ -50,7 +50,23 @@ the machine again. Failure lines are in pytest's `--tb=line` form.
 5. The 10 failures the coordinator saw included `test_tx_row_dry_run_caches_the_fields`; on this run it passed only
    with the trial change in the tree.
 
+### fix-runner-1, second part (coordinator's decisions)
+6. e019ed32 (item 4): `resolve` caches an OPTIONAL field gdb answers "No symbol" for, as null in
+   `fields-<sha256>.json` (keyed by the ELF's hash like the found ones); a "not located in memory" answer or a gdb
+   disagreement is still never cached. `test_tx_row_curve_marker_needed_only_for_the_curve_advice` gives its two
+   setting-988 cases a fresh rows folder each, so the cases are independent; what each case checks is unchanged.
+7. 14d2d482 (item 1, cause 612672a7): `run.py` runs under `python3 -I`, which leaves `tools/swd` off `sys.path`, so
+   row 10's `import hfrows` raised before the row's first line. It now loads `hfrows.py` by path, as `main()` loads it
+   for `hf`. Every row-10 refusal is unchanged (no `--step`, a step over 22, no setting 673, 673 not at 10 W).
+   Found by reading: `python3 -I` drops the script's folder; not yet confirmed by a test run.
+8. Test run on 14d2d482 (15:12-15:17 UTC): not valid. pytest stopped on `OSError(28, 'No space left on device')`
+   (INTERNALERROR) after 4 failed, 54 passed, 1 error; `/home` had 200 MB free (100 %) at 15:17 UTC. test_hfrows.py
+   did not run; the waiting run was stopped. Neither file has a valid result on this branch's code.
+
 ## Next
-fix-runner-1 stopped at its call budget. Next: show the stderr of `run.py tx-row 10 --step 20 --dry-run` on a
+Needs space on `/home` first (the owner or coordinator). Then, on 94308f07's successor (this report's commit) or
+14d2d482: `tools/capped.sh python3 -m pytest tools/swd/test_run.py -k "tx_row or scale"` and
+`tools/swd/test_hfrows.py`, with no merge check running; fix what still fails, one commit per cause.
+Earlier: fix-runner-1 stopped at its call budget. Next: show the stderr of `run.py tx-row 10 --step 20 --dry-run` on a
 stand-in (one row-10 guard test, `-x`), fix that cause; run the still-keyed test; then decide item 4.
 Run the two test files on this branch's last code commit; fix what fails, one commit per fix.
