@@ -484,7 +484,7 @@ def test_an_unfinished_line_from_before_the_key_prompt_goes(rig):
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert q.returncode == 0 and "an unfinished line goes" in q.stdout and "record: CW step 1" in q.stdout, q.stdout
     assert [x["stop"] for x in csv.DictReader(open(path))] == [""]
-    rf.write_text("the owner keys now: straight key down, 5 s\n", encoding="utf-8")
+    rf.write_text("the owner keys now: straight key down, 8 s\n", encoding="utf-8")
     hf.save(path, [dict(line)])
     rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
@@ -574,7 +574,7 @@ def test_a_60_s_key_up_stops_the_band(rig):
     """Point 7: a key-up past the row's key time and the 2 s grace stops the band."""
     elf = hf_rig(rig, step=1, hz=1825000, mode=2, ms=60000, **SHIFT)
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
-    assert p.returncode == 3 and "band stopped: keyed 60.0 s, past the row's 5 s and its 2 s grace" in p.stdout, p.stdout
+    assert p.returncode == 3 and "band stopped: keyed 60.0 s, past the row's 8 s and its 2 s grace" in p.stdout, p.stdout
 
 
 def test_dry_run_refuses_a_missing_field_and_names_it(rig):
