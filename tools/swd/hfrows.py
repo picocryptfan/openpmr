@@ -64,6 +64,7 @@ RESET_WHY = {True: "and the radio's uptime went back, so it reset: a reset at th
              None: "and its uptime can't rule out a reset at the key-up, which leaves the same count"}
 READINGS = {"owner-watts": "owner_w", "owner-swr": "owner_swr", "volts-before": "volts_before",
             "volts-keyed": "volts_keyed"}
+RESET_ROW = "the radio's uptime went back during the row, so it reset"     # review of #196 at fc2f43f4, point 1
 GAIN_STOP = "under 7 % more watts"   # ends that mode's ladder only (review of #196 at 18735df9, point 4)
 CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --owner-watching --reason TEXT"
 ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
@@ -280,10 +281,39 @@ def save(path, recs):
     os.replace(tmp, path)
 
 
+def swap(path, row_file, new=None):
+    """Read the file again and put new (None: nothing) where row_file's unfinished line is: a stop or a line another
+    call wrote while this one waited stands (review of #196 at fc2f43f4, point 3)."""
+    cur = load(path)
+    i = next((i for i, r in enumerate(cur) if r["row_file"] == row_file and r["stop"] == UNFINISHED), None)
+    if i is not None:
+        del cur[i]
+    if new is not None:
+        cur.insert(len(cur) if i is None else i, new)
+    if cur:
+        save(path, cur)
+    elif os.path.exists(path):
+        os.remove(path)
+
+
+def holding(stops, mode):
+    """The stops that hold this mode: all but another mode's 7 % rule (review of #196 at 18735df9, point 4)."""
+    return [r for r in stops if r["mode"] == mode or not all(x.startswith(GAIN_STOP) for x in r["stop"].split("; "))]
+
+
+def done(r):
+    """A cleared line is a step done only with a key-up the record shows, and one that didn't trip: else the step is
+    keyed again (review of #196 at fc2f43f4, point 2)."""
+    try:
+        return bool(r["fwd_w"]) and not (int(r["flags"] or 0) & TRIP_FLAGS or int(r["reason"] or 0))
+    except ValueError:
+        return False
+
+
 def state(band, mode, recs):
     """This mode's records and the band's stop line (any mode's: a stop ends the band), or refuses."""
     mine = [r for r in recs if r["mode"] == mode and r["stop"] != UNFINISHED
-            and not (r.get("cleared") and not r["fwd_w"])]       # a cleared line with no key-up read: not a step done
+            and not (r.get("cleared") and not done(r))]       # a cleared line with no key-up, or a trip: not done
     stops = [r for r in recs if r["stop"] and r["stop"] != UNFINISHED]     # an unfinished line: checked live, rest()
     return mine, stops
 
@@ -292,7 +322,7 @@ def answer(a, path, recs, band, mode):
     mine, stops = state(band, mode, recs)
     out = []
     if a.owner_stop:
-        if recs:
+        if recs and recs[-1]["stop"] != UNFINISHED:
             recs[-1]["stop"] = "; ".join(x for x in (recs[-1]["stop"], "the owner said stop") if x)
         else:
             recs.append(dict({k: "" for k in COLS}, utc=time.strftime("%Y-%m-%d %H:%M:%S"), band=band, mode=mode,
@@ -400,7 +430,11 @@ def owner_fix(a, path, band, mode):
         raise Refused("--correct: one of %s" % ", ".join(READINGS))
     recs = load(path)
     mine = state(band, mode, recs)[0]
-    done = [r for r in mine if r[k] and (a.step is None or r["step"] == str(a.step))]
+    blk = getattr(a, "block", None)
+    done = [r for r in mine if r[k] and (a.step is None or r["step"] == str(a.step)) and blk in (None, r["block"])]
+    if a.step is not None and blk is None and len({r["block"] for r in done}) > 1:     # review at fc2f43f4, point 4
+        raise Refused("--correct --step %d: that step has the %s in %s: name one with --block"
+                      % (a.step, name, " and ".join(sorted({r["block"] for r in done}))))
     if not done:
         raise Refused("%s %s%s: no %s recorded to correct (%s)" % (band, mode.upper(), "" if a.step is None else
                                                                   " step %d" % a.step, name, path))
@@ -472,6 +506,7 @@ def main(argv, T):
                     % ", ".join(READINGS))
     ap.add_argument("--reason", help="--clear-stop, --correct: why, logged in the record")
     ap.add_argument("--step", type=int, help="--correct: the step (default: the last one with that reading)")
+    ap.add_argument("--block", help="--correct: the block (Bn.1, Bn.3, Bn.4), when the step is in more than one")
     ap.add_argument("--rows-dir", default=T["DEFAULT_ROWS_DIR"])
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
     ap.add_argument("--backup", help=argparse.SUPPRESS)
@@ -519,7 +554,7 @@ def _main(a, T, run, band, mode, hz):
         stops += [r for p, rs in others for r in rs if r["stop"] and r["stop"] != UNFINISHED]  # another image's holds
         pend = [(path, recs, r) for r in recs if r["stop"] == UNFINISHED] + [
             (p, rs, r) for p, rs in others for r in rs if r["stop"] == UNFINISHED]     # checked live in rest()
-        stops = [r for r in stops if r["mode"] == mode or not all(x.startswith(GAIN_STOP) for x in r["stop"].split("; "))]
+        stops = holding(stops, mode)
         if stops:
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s"
                           % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"],
@@ -581,10 +616,16 @@ def _main(a, T, run, band, mode, hz):
             raise Refused("%s has no %s" % (a.elf, run.TXL_SYM))
         f = T["resolve"](a.elf, a.rows_dir)
         c0, tick0 = rest(row, a, f, txl, words, recs, mine, T, run, pend)
+        late = holding([r for p in band_files(a.runs_dir, band) for r in load(p) if r["stop"] and r["stop"] != UNFINISHED],
+                       mode)             # a stop given while the row waited stands (review at fc2f43f4, point 3)
+        if late:
+            c0 = None
+            raise Refused("%s stopped at %s step %s while the row waited: %s; nothing keyed; %s" % (
+                band, late[0]["mode"].upper(), late[0]["step"] or "-", late[0]["stop"], CLEAR % (band, late[0]["mode"])))
         pending = record([], a, band, mode, block, step, hz, gate, 0, row.path)
         pending.update(keyups=c0, stop=UNFINISHED, rest_tick="" if tick0[0] is None else
                        "%d %.3f %.3f" % (tick0[0], tick0[1] + tick0[2], tick0[2]))       # on disk before the key-up: a reset leaves it, a stop
-        save(path, recs + [pending])
+        save(path, load(path) + [pending])
         code = T["do_row"](row)
     except (Refused, T["Refused"], run.Refused) as e:
         row.add("refused: %s" % e, show=True)
@@ -603,28 +644,30 @@ def _main(a, T, run, band, mode, hz):
             w = None
             row.add("error: the record's read after the row: %s" % e, show=True)
         keyed = any(l.startswith("keyed:") for l in row.lines)
+        reset = reset_seen(pending["rest_tick"], tick1)     # after every row (review at fc2f43f4, point 1)
         why = None                 # None: the stop rules; "": nothing keyed, so the pending line goes (#196, points 1, 2)
         if not keyed and (w is None or w[1] == c0):
             if not PROMPT.search("\n".join(row.lines)):
-                why = ""           # never asked to key, and the count didn't move or wasn't read
+                why = RESET_ROW if reset is True else ""     # never asked to key, the count the same or not read
             elif w is not None:    # asked, the count the same: only the uptime tells no key-up from a reset at it
-                rs = reset_seen(pending["rest_tick"], tick1)
-                why = "" if rs is False else "the key prompt was shown and the count is still %d, %s" % (c0, RESET_WHY[rs])
+                why = "" if reset is False else "the key prompt was shown and the count is still %d, %s" % (
+                    c0, RESET_WHY[reset])
         if why == "":
-            if recs:
-                save(path, recs)
-            elif os.path.exists(path):
-                os.remove(path)
+            swap(path, row.path)
         else:
-            rec = record(w or [], a, band, mode, block, step, hz, gate, code, row.path)
+            rose = w if w and w[1] > c0 else None    # only a key-up the count shows fills the record (fc2f43f4, point 2)
+            rec = record(rose or [], a, band, mode, block, step, hz, gate, code, row.path)
+            if w:
+                rec["keyups"] = w[1]
             prev = mine[-1] if mine else None
             fv = next((float(r["swr"]) for r in mine if r["swr_valid"] == "yes"), None)
-            st = [why] if why else word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if w else [])
-            if not why and w and w[3] > (key_s + T["KEY_GRACE_S"]) * 1000:     # review of #196 at 18735df9, point 7
+            st = [why] if why else word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if rose else [])
+            if not why and reset is True:
+                st.insert(0, RESET_ROW)
+            if not why and rose and w[3] > (key_s + T["KEY_GRACE_S"]) * 1000:     # review of #196 at 18735df9, point 7
                 st.append("keyed %.1f s, past the row's %d s and its %d s grace" % (w[3] / 1000.0, key_s, T["KEY_GRACE_S"]))
             rec["stop"] = "; ".join(st)
-            recs.append(rec)
-            save(path, recs)
+            swap(path, row.path, rec)
             row.add("record: %s step %d in %s%s" % (mode.upper(), step, path, "; band stopped: " + rec["stop"]
                                                     if st else ""), show=True)
             if not st:
@@ -669,16 +712,13 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
         for p, rs, r in pend:            # review of #196 at 18735df9, points 1 and 2
             why = unfinished(r, w[1], tick)
             if why is None:
-                rs.remove(r)
+                swap(p, r["row_file"])
                 row.add("an unfinished line goes (%s %s step %s, %s): nothing keyed" % (r["band"], r["mode"].upper(),
                                                                                        r["step"], p), show=True)
             else:
                 r["stop"] = "%s (%s)" % (UNFINISHED, why)
+                swap(p, r["row_file"], r)
                 stopped.append(r)
-            if rs:
-                save(p, rs)
-            elif os.path.exists(p):
-                os.remove(p)
         pend = ()
         if stopped:
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s" % (

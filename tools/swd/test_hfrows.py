@@ -3,6 +3,7 @@ dry run through run.py with the stand-in openocd and gdb of test_run.py. Never a
 
 import argparse
 import csv
+import hashlib
 import importlib.util
 import json
 import os
@@ -475,3 +476,85 @@ def test_a_60_s_key_up_stops_the_band(rig):
     elf = hf_rig(rig, step=1, hz=1825000, mode=2, ms=60000, **SHIFT)
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert p.returncode == 3 and "band stopped: keyed 60.0 s, past the row's 5 s and its 2 s grace" in p.stdout, p.stdout
+
+
+def test_a_reset_with_a_new_keyup_after_it_stops_the_band(rig):
+    """Review at fc2f43f4, point 1: a brown-out at the key-up with PTT held, the radio boots and keys again. The count
+    rises by 1 as the row expects, but the uptime went from 600 s to 3 s: the band stops."""
+    tick = 0x30000F00
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, uwTick=(tick, 4)), **SHIFT)
+    for i, (a, b) in enumerate(zip((600000).to_bytes(4, "little"), (3000).to_bytes(4, "little"))):
+        rig.mem["persist"]["0x%08x" % (tick + i)] = [a, b]
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: the radio's uptime went back during the row, so it reset" in p.stdout, \
+        p.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "160m stopped at CW step 1: the radio's uptime went back" in q.stdout, q.stdout
+
+
+def test_a_cleared_stop_with_nothing_keyed_is_not_a_step_done(rig):
+    """Review at fc2f43f4, point 2: nobody keyed and the uptime can't be read, so the band stops; the record holds no
+    readings of the key-up before, so once the stop is cleared the same step is keyed again."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9)
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
+    assert p.returncode == 3 and "band stopped: the key prompt was shown and the count is still 0" in p.stdout, p.stdout
+    csvs = [os.path.join(d, f) for d, _, fs in os.walk(rig.runs) for f in fs if f == "hf-160m.csv"]
+    r = list(csv.DictReader(open(csvs[0])))
+    assert len(r) == 1 and (r[0]["fwd_w"], r[0]["swr"], r[0]["keyups"]) == ("", "", "0"), r
+    q = hf_run(rig, "160m", "cw", elf, "--clear-stop", "--owner-watching", "--reason", "nothing was keyed")
+    assert q.returncode == 0, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+
+
+def test_a_cleared_trip_keys_its_step_again():
+    """Review at fc2f43f4, point 2: a key-up that tripped is not a step done once its stop is cleared."""
+    r = rec(band="160m", mode="cw", block="Bn.1", step="1", keyups="1", fwd_w="5.000", flags="4", cleared="x")
+    assert hf.state("160m", "cw", [r])[0] == []
+    assert hf.state("160m", "cw", [dict(r, flags="0", reason="3")])[0] == []
+    assert hf.state("160m", "cw", [dict(r, flags="0")])[0] != []
+
+
+def test_an_owner_stop_while_the_row_waits_stands(rig):
+    """Review at fc2f43f4, point 3: --owner-stop given while a row waits (here: written during the row's field look-up,
+    after the row read the record) is not overwritten; the row keys nothing."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    dst = hf.csv_path(str(rig.runs), hashlib.sha256(open(elf, "rb").read()).hexdigest(), "160m")
+    src, mark = rig.tmp / "stop.csv", rig.tmp / "stop.done"
+    hf.save(str(src), [rec(band="160m", mode="cw", pa_key_c="", pa_peak_c="", stop="the owner said stop")])
+    g = rig.bindir / "arm-none-eabi-gdb"
+    lines = g.read_text().split("\n", 1)
+    g.write_text("%s\n[ -e '%s' ] || { touch '%s'; mkdir -p '%s'; cp '%s' '%s'; }\n%s" % (
+        lines[0], mark, mark, os.path.dirname(dst), src, dst, lines[1]))
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert mark.exists()
+    assert p.returncode == 2 and "160m stopped at CW step -" in p.stdout and "while the row waited" in p.stdout, p.stdout
+    assert "key-up step for the coordinator" not in p.stdout, p.stdout
+    assert [x["stop"] for x in csv.DictReader(open(dst))] == ["the owner said stop"]
+
+
+def test_an_owner_stop_on_a_waiting_rows_line_is_a_line_of_its_own(tmp_path):
+    """Review at fc2f43f4, point 3: a stop given while keyed is not put on the row's unfinished line, which the row
+    replaces with its record."""
+    path = str(tmp_path / "hf-160m.csv")
+    hf.save(path, [rec(band="160m", mode="cw", step="1", row_file="r.txt", stop=hf.UNFINISHED)])
+    a = argparse.Namespace(owner_stop=True)
+    assert hf.answer(a, path, hf.load(path), "160m", "cw")[0] == 0
+    hf.swap(path, "r.txt", rec(band="160m", mode="cw", step="1", row_file="r.txt", fwd_w="5.000"))
+    assert [(x["row_file"], x["stop"]) for x in hf.load(path)] == [("r.txt", ""), ("", "the owner said stop")]
+
+
+def test_correct_asks_which_block_when_the_step_is_in_two(rig):
+    """Review at fc2f43f4, point 4: --correct --step 1 with Bn.1 and Bn.3's step 1 both read names the block."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="0.100", keyups="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", **ans),
+                   rec(band="160m", mode="cw", block="Bn.3", step="1", gate="5", **ans)])
+    fix = ("--correct", "owner-swr", "1.1", "--step", "1", "--owner-watching", "--reason", "typed 1.2")
+    q = hf_run(rig, "160m", "cw", elf, *fix)
+    assert q.returncode == 2 and "name one with --block" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, *fix, "--block", "Bn.1")
+    assert q.returncode == 0, q.stdout
+    assert [x["owner_swr"] for x in csv.DictReader(open(path))] == ["1.1", "1.2"]
