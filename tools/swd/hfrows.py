@@ -48,6 +48,12 @@ KEY_S, REST_S = 5, 35
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
 NOT_READABLE = "not readable"     # --owner-swr not-readable: step 1 only, where the owner's meter shows no SWR
+NR_W = 5.0   # not-readable also under 5 W on the owner's meter: their tuner's meter shows no SWR there (the owner, sitting of 20 Dec 2026)
+
+
+def nr_ok(step, owner_w):
+    """--owner-swr not-readable is allowed at step 1, or where the owner's meter read under NR_W."""
+    return str(step) == "1" or (owner_w is not None and owner_w < NR_W)
 PA_STOP = re.compile(r"\bPA (peak|at the key-up|rise|heat guard)")   # keyup_stops' PA stops: they hold every band (rest())
 REST_MAX_S = float(os.environ.get("PMR171_HF_REST_MAX_S", "300"))
 REST_POLL_S = float(os.environ.get("PMR171_HF_REST_POLL_S", "5"))
@@ -243,7 +249,7 @@ def answer_stops(rec, first, block, earlier=None):
     not readable is never the base. The ladder's gain rule compares Bn.4 records only."""
     earlier = [x for x in ([first] if earlier is None else earlier) if x is not rec]
     out = []
-    nr = rec.get("owner_swr") == NOT_READABLE and str(rec.get("step")) == "1"
+    nr = rec.get("owner_swr") == NOT_READABLE and nr_ok(rec.get("step"), fnum(rec, "owner_w"))
     bad = [k for k in ANSWERS if fnum(rec, k) is None and not (k == "owner_swr" and nr)]
     if bad:
         return ["the owner's readings not numbers: %s" % ", ".join(bad)]
@@ -371,8 +377,8 @@ def answer(a, path, recs, band, mode):
     for k, v, opt in zip(ANSWERS, vals, ("owner-watts", "owner-swr", "volts-before", "volts-keyed")):
         lo, hi = RANGE[k]
         if v == NOT_READABLE:
-            if str(r["step"]) != "1":
-                raise Refused("--owner-swr not-readable: only at step 1; step %s needs the owner's SWR" % r["step"])
+            if not nr_ok(r["step"], a.owner_watts):
+                raise Refused("--owner-swr not-readable: only at step 1 or under %g W on the owner's meter; step %s needs the owner's SWR" % (NR_W, r["step"]))
             continue
         if not (math.isfinite(v) and lo <= v <= hi):
             raise Refused("--%s %s: a number from %g to %g" % (opt, v, lo, hi))
@@ -486,8 +492,8 @@ def owner_fix(a, path, band, mode):
     except ValueError:
         raise Refused("--correct %s %s: a number" % (name, v))
     if v == NOT_READABLE:
-        if str(r["step"]) != "1":
-            raise Refused("--owner-swr not-readable: only at step 1; step %s needs the owner's SWR" % r["step"])
+        if not nr_ok(r["step"], fnum(r, "owner_w")):
+            raise Refused("--owner-swr not-readable: only at step 1 or under %g W on the owner's meter; step %s needs the owner's SWR" % (NR_W, r["step"]))
     elif not (math.isfinite(v) and RANGE[k][0] <= v <= RANGE[k][1]):
         raise Refused("--correct %s %s: a number from %g to %g" % (name, v, RANGE[k][0], RANGE[k][1]))
     old, r[k] = r[k], v if v == NOT_READABLE else "%g" % v

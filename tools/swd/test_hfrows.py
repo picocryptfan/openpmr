@@ -353,8 +353,10 @@ def test_swr_not_readable_at_step_1_and_never_the_base(rig):
     assert q.returncode == 0 and "SWR not readable" in q.stdout and "next: Bn.3 gate step 1" in q.stdout, q.stdout
     assert hf.load(path)[0]["owner_swr"] == "not readable"
     hf.save(path, hf.load(path) + [rec(band="160m", mode="cw", block="Bn.3 gate", step="5", gate="5")])
-    q = hf_run(rig, "160m", "cw", elf, "--owner-swr", "not-readable", *ans)
-    assert q.returncode == 2 and "only at step 1" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--owner-swr", "not-readable", "--owner-watts", "6", *ans[2:])
+    assert q.returncode == 2 and "only at step 1 or under 5 W" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--owner-swr", "not-readable", *ans)   # under 5 W on the owner's meter: allowed (20 Dec sitting)
+    assert q.returncode == 0 and "SWR not readable" in q.stdout, q.stdout
     first = hf.load(path)[0]
     g = rec(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13.0", step="1")
     r = rec(owner_w="5", owner_swr="1.5", volts_before="13.2", volts_keyed="12.9", step="10")
