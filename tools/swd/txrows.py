@@ -707,7 +707,8 @@ def keyup(row, f, txl, exps, c0, extra):
     """Wait for the key-up, read keyed, wait for the unkey; never keys. Returns the last txlast words.
     Every warning prints at once; a check that fails goes in row.fails."""
     sp, a = row.spec, row.args
-    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) + ("dial",) if f.get(k)]
+    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) + ("dial",)
+          + (("mode",) if sp["mode"] is not None else ()) if f.get(k)]
     poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS)]
             + (["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"])
     what = "%d Hz %s, step %d%s, keyed %d s at most, antenna: %s" % (
@@ -734,6 +735,13 @@ def keyup(row, f, txl, exps, c0, extra):
                 "%d Hz, outside the bands these rows use (%s)" % (d, ", ".join(b[2] for b in TX_BANDS))
                 if not any(b[0] <= d <= b[1] for b in TX_BANDS) else "%d Hz, the row's is %d Hz" % (d, sp["hz"])), act))
             return True
+        if sp["mode"] is not None and f.get("mode"):    # review of #196, point 6: the mode in every poll
+            m = field(rd, f["mode"])
+            if m != sp["mode"]:
+                row.fail("the mode %s: %s, the row's is %s: %s; the row stops here" % (
+                    when, "not read (%s)" % FIELDS["mode"] if m is None else run.DEMOD_NAMES.get(m, m),
+                    run.DEMOD_NAMES[sp["mode"]], act))
+                return True
         if keyed and w[2] != sp["hz"]:
             row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now; the row stops here" % (w[2], sp["hz"]))
             return True

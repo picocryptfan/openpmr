@@ -38,6 +38,10 @@ WATT_STOP, LIMIT_10W, BN1_MAX_W, ONE_W = 21.0, 10.0, 1.0, 1.0
 SWR_MAX, SWR_RISE, V_MIN, V_DROP = 2.0, 0.3, 9.0, 1.0
 PA_MAX_C, PA_REST_C, TEMP_NONE = 60, 2, 0x8000
 KEY_S, REST_S = 5, 35
+FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
+WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
+NOT_READABLE = "not readable"     # --owner-swr not-readable: step 1 only, where the owner's meter shows no SWR
+PA_STOP = re.compile(r"\bPA (peak|at the key-up|rise)")   # keyup_stops' PA stops: they hold every band (rest())
 REST_MAX_S = float(os.environ.get("PMR171_HF_REST_MAX_S", "300"))
 REST_POLL_S = float(os.environ.get("PMR171_HF_REST_POLL_S", "5"))
 PA_FIELDS = {"pa_c": "'pmr171_meters_glue.c'::meters.temp_c", "pa_ok": "'pmr171_meters_glue.c'::meters.have_temp"}
@@ -138,6 +142,11 @@ def fnum(r, k):
     return v if math.isfinite(v) else None
 
 
+def swr_arg(s):
+    """--owner-swr: a number, or not-readable (step 1 only; review of #196, point 9)."""
+    return NOT_READABLE if s.strip().lower().replace("-", " ") == NOT_READABLE else float(s)
+
+
 def t16(v):
     return None if v == TEMP_NONE else (v - 0x10000 if v & 0x8000 else v)
 
@@ -161,6 +170,9 @@ def keyup_stops(rec, prev, first_valid_swr):
             out.append("PA rise %d C, over twice the step before's %d C" % (pk - k0, before))
     if rec["swr_valid"] == "yes" and first_valid_swr is not None and float(rec["swr"]) >= first_valid_swr + SWR_RISE - 1e-9:
         out.append("our SWR %.2f, up 0.3 or more on %.2f" % (float(rec["swr"]), first_valid_swr))
+    fwd = fnum(rec, "fwd_w")
+    if fwd is not None and fwd > WATT_PEAK:       # the record's peak: the owner's meter averages (review point 7)
+        out.append("our peak forward %.1f W, past 25 W" % fwd)
     if rec.get("result") == "failed":
         out.append("a check of the row failed")
     return out
@@ -197,32 +209,49 @@ def image_lacks(elf):
     return [(pr, n) for pr, n in IMAGE_NEEDS if not re.search(re.escape(n.encode()) + rb"(\.lto_priv\.\d+)?\0", data)]
 
 
-def answer_stops(rec, first, block):
-    """The stop rules the owner's readings break; first: the sequence's first record (step 1)."""
+def answer_stops(rec, first, block, earlier=None):
+    """The stop rules the owner's readings break; first: the sequence's first record (step 1); earlier: this mode's
+    records before rec, in order (default [first]). The SWR base is the first readable owner's SWR: a step 1 marked
+    not readable is never the base. The ladder's gain rule compares Bn.4 records only."""
+    earlier = [x for x in ([first] if earlier is None else earlier) if x is not rec]
     out = []
-    bad = [k for k in ANSWERS if fnum(rec, k) is None]
+    nr = rec.get("owner_swr") == NOT_READABLE and str(rec.get("step")) == "1"
+    bad = [k for k in ANSWERS if fnum(rec, k) is None and not (k == "owner_swr" and nr)]
     if bad:
         return ["the owner's readings not numbers: %s" % ", ".join(bad)]
     w, s, vk = fnum(rec, "owner_w"), fnum(rec, "owner_swr"), fnum(rec, "volts_keyed")
     if w >= WATT_STOP:
         out.append("the owner's meter %.1f W, 21 W or more" % w)
+    if w > WATT_PEAK:
+        out.append("the owner's meter %.1f W, past 25 W" % w)
     if block in ("Bn.1", "10 m FM row") and w > BN1_MAX_W:        # 10 m FM's row is step 1 too
         out.append("step 1 gave %.1f W, over 1 W (plan Bn.1)" % w)
-    if s > SWR_MAX:
+    if s is not None and s > SWR_MAX:
         out.append("the owner's SWR %.2f, over 2.0" % s)
-    s1 = fnum(first, "owner_swr")
-    if s1 is not None and rec is not first and s >= s1 + SWR_RISE - 1e-9:
-        out.append("the owner's SWR %.2f, up 0.3 or more on step 1's %.2f" % (s, s1))
+    base = next((x for x in earlier if fnum(x, "owner_swr") is not None), None)
+    if s is not None and base is not None and s >= fnum(base, "owner_swr") + SWR_RISE - 1e-9:
+        out.append("the owner's SWR %.2f, up 0.3 or more on step %s's %.2f"
+                   % (s, "1" if base is first else base["step"], fnum(base, "owner_swr")))
     if vk < V_MIN:
         out.append("keyed volts %.1f, under 9 V" % vk)
     v1 = fnum(first, "volts_keyed")
     if v1 is not None and rec is not first and vk <= v1 - V_DROP + 1e-9:
         out.append("keyed volts %.1f, 1 V or more under step 1's %.1f" % (vk, v1))
+    if block == "Bn.4 ladder":
+        lad = [fnum(x, "owner_w") for x in earlier if x.get("block") == "Bn.4 ladder"][-2:] + [w]
+        if len(lad) == 3 and None not in lad and all(b < a * (1 + GAIN_MIN) - 1e-9 for a, b in zip(lad, lad[1:])):
+            out.append("under 7 %% more watts on two steps in a row (%s W)" % ", ".join("%g" % x for x in lad))
     return out
 
 
 def csv_path(runs_dir, sha, band):
     return os.path.join(runs_dir, "hf-rows", sha[:16], "hf-%s.csv" % band)
+
+
+def band_files(runs_dir, band="*"):
+    """Every image's record file for the band (every band with "*"): a stop holds across rebuilt images."""
+    import glob
+    return sorted(glob.glob(os.path.join(runs_dir, "hf-rows", "*", "hf-%s.csv" % band)))
 
 
 def load(path):
@@ -270,16 +299,21 @@ def answer(a, path, recs, band, mode):
         raise Refused("the readings go in together: --owner-watts, --owner-swr, --volts-before and --volts-keyed")
     for k, v, opt in zip(ANSWERS, vals, ("owner-watts", "owner-swr", "volts-before", "volts-keyed")):
         lo, hi = RANGE[k]
+        if v == NOT_READABLE:
+            if str(r["step"]) != "1":
+                raise Refused("--owner-swr not-readable: only at step 1; step %s needs the owner's SWR" % r["step"])
+            continue
         if not (math.isfinite(v) and lo <= v <= hi):
             raise Refused("--%s %s: a number from %g to %g" % (opt, v, lo, hi))
     for k, v in zip(ANSWERS, vals):
-        r[k] = "%g" % v
-    st = answer_stops(r, mine[0], r["block"])
+        r[k] = v if v == NOT_READABLE else "%g" % v
+    st = answer_stops(r, mine[0], r["block"], mine[:-1])
     if st:
         r["stop"] = "; ".join(x for x in (r["stop"], *st) if x)
     save(path, recs)
-    out.append("%s %s step %s: the owner's %.1f W, SWR %.2f, %.1f V before, %.1f V keyed"
-               % (band, mode.upper(), r["step"], *vals))
+    out.append("%s %s step %s: the owner's %.1f W, SWR %s, %.1f V before, %.1f V keyed"
+               % (band, mode.upper(), r["step"], vals[0], vals[1] if vals[1] == NOT_READABLE else "%.2f" % vals[1],
+                  vals[2], vals[3]))
     if r["stop"]:
         out.append("%s: stopped: %s; no step of it is keyed again" % (band, r["stop"]))
         return 3, out
@@ -318,7 +352,7 @@ def main(argv, T):
     ap.add_argument("--probe-type", choices=tuple(run.PROBE_CFG), default="stlink")
     ap.add_argument("--probe-serial")
     ap.add_argument("--owner-watts", type=float)
-    ap.add_argument("--owner-swr", type=float)
+    ap.add_argument("--owner-swr", type=swr_arg, help="the owner's SWR; at step 1, not-readable if none shows")
     ap.add_argument("--volts-before", type=float)
     ap.add_argument("--volts-keyed", type=float)
     ap.add_argument("--owner-stop", action="store_true", help="no radio: the owner said stop; the band ends")
@@ -361,6 +395,8 @@ def _main(a, T, run, band, mode, hz):
         if missing:
             raise Refused("%s lacks %s: every HF row needs them" % (a.elf, ", ".join("%s (%s)" % m for m in missing)))
         mine, stops = state(band, mode, recs)
+        stops += [r for p in band_files(a.runs_dir, band) if os.path.abspath(p) != os.path.abspath(path)
+                  for r in load(p) if r["stop"]]           # another image's stop on this band holds (review point 8)
         if stops:
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again"
                           % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"]))
@@ -391,9 +427,10 @@ def _main(a, T, run, band, mode, hz):
     except (Refused, T["Refused"], run.Refused) as e:
         print("refused: %s" % e)
         return 2
+    key_s = FM10_KEY_S if band == "10m" and mode == "fm" else KEY_S
     spec = T["R"]("hf %s %s" % (band, mode), "HF %s %s, %s step %d" % (band.replace("m", " m"), mode.upper(), block, step),
-                  mode=MODES[mode], step=step, hz=hz, hold=KEY_S, hf=True,
-                  key=("straight key down, %d s" if mode == "cw" else "PTT on the mic, carrier, %d s") % KEY_S,
+                  mode=MODES[mode], step=step, hz=hz, hold=key_s, hf=True,
+                  key=("straight key down, %d s" if mode == "cw" else "PTT on the mic, carrier, %d s") % key_s,
                   settles="docs/reports/hf-tx-plan.md §3 %s on %s" % (block, band))
     a.n = spec["n"]
 
@@ -465,6 +502,16 @@ def rest(row, a, f, txl, words, recs, mine, T, run):
     band's first reading (polled live, at most REST_MAX_S). Refuses a PA not read live."""
     first = next((r for r in recs if r["pa_key_c"] not in ("", None)), None)
     last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
+    holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA is within
+    for p in band_files(a.runs_dir):     # 2 C of that band's first reading (the plan's rest rule, §3 Bn.4)
+        rs = load(p)
+        if any(PA_STOP.search(r["stop"] or "") for r in rs):
+            b0 = next((r for r in rs if r["pa_key_c"] not in ("", None)), None)
+            if b0 is None:
+                raise Refused("a PA stop on %s, which has no first PA reading: the plan's rest temperature (within 2 C"
+                              " of the band's first reading) is not known" % rs[0]["band"])
+            holds.append((float(b0["pa_key_c"]), rs[0]["band"]))
+    hold = min(holds) if holds else None
     cmds = ["init"] + ["mdb 0x%08x %d" % f[k] for k in PA_FIELDS if f.get(k)] + ["mdw 0x%08x %d" % (txl, words), "shutdown"]
     t0 = time.monotonic()
     while True:
@@ -472,7 +519,7 @@ def rest(row, a, f, txl, words, recs, mine, T, run):
         w = run.words_at(rd, txl, words, 0) or run.words_at(rd, txl, run.TXL_WORDS, 0)
         if w is None:
             raise run.RunError("the read of %s missing" % run.TXL_SYM)
-        if first is None and last is None:
+        if first is None and last is None and hold is None:
             return w[1]
         ok, c = T["field"](rd, f.get("pa_ok")), T["field"](rd, f.get("pa_c"))
         if not ok or c is None:
@@ -481,12 +528,13 @@ def rest(row, a, f, txl, words, recs, mine, T, run):
         c = c - 0x10000 if c & 0x8000 else c
         gap = time.time() - last if last is not None else REST_S
         base = float(first["pa_key_c"]) if first else c
-        if gap >= REST_S and c <= base + PA_REST_C:
+        if gap >= REST_S and c <= base + PA_REST_C and (hold is None or c <= hold[0] + PA_REST_C):
             row.add("rest: %d s since the last unkey, PA %d C, the band's first reading %d C" % (gap, c, base), show=True)
             return w[1]
         if time.monotonic() - t0 >= REST_MAX_S:
             raise Refused("rest: PA %d C, the band's first reading %d C, %d s since the unkey: still resting after %d s;"
-                          " call again" % (c, base, gap, REST_MAX_S))
+                          " call again%s" % (c, base, gap, REST_MAX_S, "" if hold is None else "; %s's PA stop holds every band"
+                                              " until the PA is within 2 C of its first reading %d C" % (hold[1], hold[0])))
         time.sleep(REST_POLL_S)
 
 

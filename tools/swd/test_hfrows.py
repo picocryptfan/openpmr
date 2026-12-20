@@ -270,3 +270,79 @@ def test_two_keyups_in_one_row_stop_the_band(rig):
     csvs = [os.path.join(d, f) for d, _, fs in os.walk(rig.runs) for f in fs if f == "hf-160m.csv"]
     r = list(csv.DictReader(open(csvs[0])))
     assert len(r) == 1 and r[0]["stop"].startswith("2 key-ups in one row") and hf.UNFINISHED not in r[0]["stop"], r
+
+
+def test_10m_fm_keys_2_s_as_the_fm_10m_report_says(rig):
+    elf = hf_rig(rig, step=1, hz=29600000, mode=hf.MODES["fm"], **SHIFT)
+    p = hf_run(rig, "10m", "cw", elf, "--dry-run", "--gate-step", "5")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    hf.save(path, [rec(band="10m", mode="cw", block="Bn.1", step="1", pa_key_c="", owner_w="0", owner_swr="1.2",
+                       volts_before="13.2", volts_keyed="13.0")])
+    q = hf_run(rig, "10m", "fm", elf, "--owner-watching")
+    assert "PTT on the mic, carrier, 2 s" in q.stdout and "keyed 2 s at most" in q.stdout, q.stdout
+
+
+def test_a_mode_change_while_keyed_stops_the_band(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    rig.mem["persist"]["0x%08x" % TXF["ts.dmod_mode"][0]] = [2, 2] + [hf.MODES["fm"]] * 10
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "the mode while keyed: FM, the row's is CW" in p.stdout, p.stdout
+    assert "band stopped: " in p.stdout, p.stdout
+
+
+def test_a_peak_past_25_w_and_two_steps_under_7_percent_stop():
+    assert any("past 25 W" in s for s in hf.keyup_stops(rec(fwd_w="25.100"), None, None))
+    assert hf.keyup_stops(rec(fwd_w="25.000"), None, None) == []
+    first = rec(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13.0")
+
+    def lad(w):
+        return rec(block="Bn.4 ladder", owner_w=str(w), owner_swr="1.2", volts_before="13.2", volts_keyed="12.8")
+    assert any("past 25 W" in s for s in hf.answer_stops(lad(25.5), first, "Bn.4 ladder", [first]))
+    st = hf.answer_stops(lad(11), first, "Bn.4 ladder", [first, lad(10), lad(10.6)])
+    assert any("under 7 % more watts on two steps in a row (10, 10.6, 11 W)" in s for s in st), st
+    assert hf.answer_stops(lad(11.4), first, "Bn.4 ladder", [first, lad(10), lad(10.6)]) == []
+    assert hf.answer_stops(lad(11), first, "Bn.4 ladder", [first, lad(10), lad(10.7)]) == []   # 7 % exactly
+    assert hf.answer_stops(lad(0), first, "Bn.4 ladder", [first, lad(0), lad(0)]) == []        # 0 to 0 is not under
+
+
+def test_stops_hold_across_images_and_a_pa_stop_holds_every_band(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    other = os.path.join(os.path.dirname(os.path.dirname(path)), "0" * 16)
+    hf.save(os.path.join(other, "hf-160m.csv"), [rec(band="160m", mode="fm", block="Bn.1", step="1", stop="trip (x)")])
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "160m stopped at FM step 1: trip (x)" in q.stdout, q.stdout
+    os.remove(os.path.join(other, "hf-160m.csv"))
+    hf.save(os.path.join(other, "hf-40m.csv"), [rec(band="40m", mode="cw", block="Bn.4 ladder", step="15",
+                                                    pa_key_c="30", pa_peak_c="62", stop="PA peak 62 C, 60 C or more")])
+    pa = {hf.PA_FIELDS["pa_c"]: [0x240246B8, 2], hf.PA_FIELDS["pa_ok"]: [0x240246AD, 1]}
+    rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, **pa)), PMR171_HF_REST_MAX_S="0")
+    rig.mem["bytes"].update({"0x240246b8": 59, "0x240246b9": 0, "0x240246ad": 1})
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "PA 59 C" in q.stdout and "40m's PA stop holds every band" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246b8"] = 32
+    rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 0 and "rest: " in q.stdout and "record: CW step 1" in q.stdout, q.stdout
+
+
+def test_swr_not_readable_at_step_1_and_never_the_base(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", gate="5")])
+    ans = ("--owner-watts", "0", "--volts-before", "13.2", "--volts-keyed", "13.0")
+    q = hf_run(rig, "160m", "cw", elf, "--owner-swr", "not-readable", *ans)
+    assert q.returncode == 0 and "SWR not readable" in q.stdout and "next: Bn.3 gate step 1" in q.stdout, q.stdout
+    assert hf.load(path)[0]["owner_swr"] == "not readable"
+    hf.save(path, hf.load(path) + [rec(band="160m", mode="cw", block="Bn.3 gate", step="5", gate="5")])
+    q = hf_run(rig, "160m", "cw", elf, "--owner-swr", "not-readable", *ans)
+    assert q.returncode == 2 and "only at step 1" in q.stdout, q.stdout
+    first = hf.load(path)[0]
+    g = rec(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13.0", step="1")
+    r = rec(owner_w="5", owner_swr="1.5", volts_before="13.2", volts_keyed="12.9", step="10")
+    assert hf.answer_stops(first, first, "Bn.1") == []
+    assert not any("up 0.3" in s for s in hf.answer_stops(r, first, "Bn.4 ladder", [first]))
+    st = hf.answer_stops(r, first, "Bn.4 ladder", [first, g])
+    assert any("up 0.3 or more on step 1's 1.20" in s for s in st), st
