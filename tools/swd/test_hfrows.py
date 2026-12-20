@@ -466,7 +466,7 @@ def test_a_key_prompt_with_the_count_still_0_stops_the_band(rig):
     assert p.returncode == 3 and "band stopped: the key prompt was shown and the count is still 0" in p.stdout, p.stdout
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert q.returncode == 2 and "160m stopped at CW step 1: the key prompt was shown" in q.stdout, q.stdout
-    assert "--clear-stop --owner-watching --reason" in q.stdout, q.stdout
+    assert "--clear-stop --key-by owner --owner-watching --reason" in q.stdout, q.stdout
 
 
 def test_an_unfinished_line_from_before_the_key_prompt_goes(rig):
