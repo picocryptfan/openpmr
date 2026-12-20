@@ -28,21 +28,7 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-5.md`. Branch `hf-rows-hz` from `hf
 
 ## hf-rows-7 (20 Dec 2026): trimmed by hf-rows-10; read it in this file at 0be719b2
 
-## hf-rows-8 (20 Dec 2026): the field lookup
-Brief `~/.local/state/openpmr/briefs/hf-rows-8.md`. No radio.
-- Item 1, cause: hf-rows-7's lookup (11 fields in one gdb, GNU gdb 18.1) run 3 times on the tune-power ELF from 08:54 UTC, load 4 to 8, no merge check: 33.9 s, 31.2 s, 37.6 s, exit 0, every field answered on stdout, nothing on stderr. The misses did not come back.
-  - Timeout: not the cause in these runs (gdb's limit was 300 s). dry.sh's own `timeout 120` around each run.py can cut off a run of two gdb lookups at load 9, as with hf-rows-7's 80m CW.
-  - Partial output: not seen; the answers come on stdout in the order asked. Why hf-rows-7's runs missed fields is not known. This gdb indexes the debug info with 8 worker threads (`maint show worker-threads`), which was not tested as a cause. A miss now prints gdb's own answer, so the next one shows why.
-- Item 2, code (8f67f11c): resolve() keeps every field found in a cache named by the ELF's full SHA-256 and asks gdb only for the fields not in it, so a dry run after one complete lookup runs no gdb. A miss is never cached, and the cache is written by rename.
-  - One gdb asks each field's address and size. For `var.member` fields it also asks sizeof(var) and `ptype /o` at each level. The address then also comes from the one symbol-table variable (`var` or `var.lto_priv.N`) whose size equals sizeof(var), plus the member offsets; if both answers exist and differ, the field is a miss.
-  - On the tune-power ELF: sizeof st is 544, which picks `st.lto_priv.0` (0x220) of three; sizeof meters is 140, which picks `meters.lto_priv.0`. `ptype /o` gives rx at 532, temp_c at 40 and have_temp at 29.
-  - The gdb limit is now 900 s (`PMR171_GDB_TIMEOUT_S`). Past it, the run refuses with "gdb took longer", never "not found".
-- Dry runs (`tx-row hf` and `tx-row N`) print every line, then refuse (exit 2) with one line that names each missing field and gdb's answer.
-- Real rows not changed (the brief vs the code): tx-row N's rows already refuse each missing field by name (test_run.py, "the power step could not be read" and others). The hf tests also encode the missing-PA refusal "the PA temperature is not read live". A missing tick still lets a real row run. Left to the coordinator.
-- Tests: 3 new in test_hfrows.py: a missing field fails the dry run; the second dry run runs no gdb; a 1.5 s gdb against a 0.5 s limit refuses as a timeout and writes no cache, then passes with a 30 s limit.
-  - Changed tests: one asserted a dry run exits 0 with pa_c not found; it now asserts exit 2, as the brief asks. Five dry runs that need every field now get the stand-in's full field set (`FULL`), and the stand-in gdb can sleep (`STANDIN_GDB_SLEEP`).
-  - The nm and `ptype /o` path has no stand-in test (the stand-in nm lacks these symbols). It was checked only by its parser on the real ptype print.
-- Test runs on the uncommitted tree: test_hfrows.py 76 passed, 5 failed (dry runs short of fields). After the `FULL` change the 6 tests selected passed; the whole file was not run again. A merge check was running by the end of the first run. On the committed head: not run.
+## hf-rows-8 (20 Dec 2026): trimmed by hf-rows-11; read it in this file at c027582d
 
 ## Coordinator's run on 12f4363d (20 Dec 09:23-09:30 UTC, no merge check running)
 - test_hfrows.py 81 passed; `test_run.py -k tx_row` 84 passed, 302 deselected.
@@ -58,3 +44,15 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-8.md`. No radio.
 - b4d51c9e, point 4, waits on the owner's word: one 45 C PA rest, read live before every row (a band's first too), and a PA stop holds every band until then; `--clear-stop` and `--correct` refuse without `--key-by owner` on the command (no default; a row's default stays owner). Tests `test_clear_stop_and_correct_need_key_by_owner_typed` and `test_no_band_starts_until_the_pa_reads_45_c_or_less`; the 8 `--clear-stop`/`--correct` calls in older tests gained `--key-by owner`, and the hold test's text is the new rule's.
 - Tests: test_hfrows on ca19d54e 90 passed; on b4d51c9e 92 passed; `test_run.py -k tx_row` on b4d51c9e: 84 passed, 302 deselected in 179.40s (0:02:59). dry.sh: not run (out of calls).
 - Default: `--hz` left out is the band's default and is refused when the ladder is elsewhere (Aram's suggestion, the ladder's own frequency, not done). Refused by the safety check: a detached test run whose `bash -c` removed its own basetemp; the runs went in the foreground instead. Next: `bash ~/.cache/tmp/coord-dry/dry.sh > ~/.cache/tmp/coord-dry/dry-summary-10.txt 2>&1`.
+
+## hf-rows-11 (20 Dec 2026): Aram's review of #197 at ed5227ef
+- dad2385e, point 1 (must fix; belongs with b4d51c9e and ed5227ef, the rules waiting on the owner's word): `pa_holds()` keeps a PA stop's hold after `--clear-stop` (read from the line's cleared column, "was: PA ...") until a live read of 45 C or less sets `hold_end`. Test `test_a_cleared_pa_stop_keeps_its_45_c_rest`.
+- dad2385e, point 2: a band's first row (the 45 C rest) is now the first with a key-up (`fwd_w`) on the band in this image, lines ended by a new ladder left out, so a cleared `--owner-stop` line or a new ladder's first row rests. Default chosen: a new ladder in one mode, with the other mode's keyed lines on the band standing, is not a first row.
+- dad2385e, point 4: `CLEAR` and the new-ladder text carry `--key-by owner`. Test `test_the_printed_clear_and_new_ladder_commands_run_as_printed` runs each printed command (ELF and TEXT filled in) and checks a new ladder's first row rests at 50 C (point 2).
+- 4dbb1fed, point 7: `--dry-run` with `--clear-stop` or `--correct` prints "dry run: nothing written" and saves nothing; 3e5be5e7 fixed that test's own data (its 5 W step 1 stopped the band). Test `test_dry_run_clear_stop_and_correct_write_nothing`.
+- 4dbb1fed, point 5: an unread uptime after the row stops the band from any count before it, not only 0 (`NO_TICK_ROW` reworded). Test `test_an_unread_uptime_after_a_row_from_count_1_stops_the_band`. An uptime read but too short to tell (`reset_seen` None) now stops from any count too.
+- Left: point 3 (`--hz` limits of FM's own, with a margin for its width): the figures are a choice for the owner or Aram, none picked. Point 6 (no PA limit between a ladder's rows) belongs in the owner's open question Q116, which is not in this repository: for the coordinator.
+- Finding, test left for the coordinator: `test_a_key_prompt_with_the_count_still_0_stops_the_band` (line 469) asserts the old, refused text `--clear-stop --owner-watching --reason`; point 4 made it `--clear-stop --key-by owner --owner-watching --reason`, so its expected text needs that change.
+- Tests on 3e5be5e7 (test_hfrows.py, then `test_run.py -k tx_row`; a merge check was running, single files only): FAILED test_hfrows.py::test_a_key_prompt_with_the_count_still_0_stops_the_band; 1 failed, 96 passed in 138.76s (0:02:18); 84 passed, 302 deselected in 368.53s (0:06:08).
+- The four new tests on ed5227ef's `tools/` (a copy, this test file): E         result: passed; FAILED test_hfrows.py::test_a_cleared_pa_stop_keeps_its_45_c_rest - Attribute...; FAILED test_hfrows.py::test_the_printed_clear_and_new_ladder_commands_run_as_printed; FAILED test_hfrows.py::test_dry_run_clear_stop_and_correct_write_nothing - As...; FAILED test_hfrows.py::test_an_unread_uptime_after_a_row_from_count_1_stops_the_band; 4 failed, 93 deselected in 23.61s.
+- Next: line 469's expected text (coordinator); point 3's limits wait on a choice; Q116 gets point 6.
