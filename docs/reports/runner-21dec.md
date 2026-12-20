@@ -20,35 +20,19 @@ Brief `runner-21dec` (coordinator's state folder). Branch `runner-21dec` from `o
 Runner path, Aram's points, supply voltage with every row, PA row warm or skipped, the curve settled by one outside reading at 10 W or more, the exact `run.py symbol` command. Two images stay: `pmr171_tuner_on` starts at 0 (`pmr171_tuner_glue.c:48`) and a tune's start sets bypass (`:359`), but the path when the tuner is switched off was not traced.
 
 ## Tests
-Not run yet: a merge check held the machine through the job (`pgrep -f '[t]ools/merge-check.sh'` printed 4-5 processes at every look). Owed on 95b1a67b: `tools/capped.sh python3 -m pytest tools/swd/test_run.py -k "tx_row or scale"` and `tools/swd/test_hfrows.py`; `test_txrows*.py` does not exist. Each file compiles (`py_compile`).
+On 5018149a (16:01-16:06 UTC 20 Dec, through `tools/capped.sh`, no merge check running): `test_run.py -k "tx_row or
+scale"` 89 passed, 302 deselected; `test_hfrows.py` 97 passed. `test_txrows*.py` does not exist.
 
 ## fix-runner-1: the failing tests (20 Dec, brief `fix-runner-1`)
-Run on c21cab9f's code with the 672 edit and a trial cache change below in the tree (14:39-14:45 UTC):
-`test_run.py -k "tx_row or scale"`: 9 failed, 79 passed. The test_hfrows.py run did not start: a merge check held
-the machine again. Failure lines are in pytest's `--tb=line` form.
-1. Six row-10 tests (the four row-10 cases of `test_tx_row_guards_refuse_before_any_key_up`,
-   `test_tx_row_watt_limit_and_timer_checks`, `test_tx_row_failed_checks_exit_3`,
-   `test_tx_row_10_reads_the_watt_setting_by_id`): `run.py tx-row 10` prints nothing on stdout (each assertion
-   shows an empty `p.stdout`), so the row dies before its first line. Cause not found yet. The row-10 code is from
-   612672a7, the `import hfrows` in `do_row` among it; that this import is the cause is not checked.
-2. `test_tx_row_10_reads_the_watt_setting_by_id` also asserted that "Watt limit (setting 672)" is printed on the
-   image before #61, beside "672" not printed: the old behaviour 612672a7 removed. The line is dropped (commit below).
-3. `test_tx_row_still_keyed_at_the_rows_key_time`: `AttributeError: 'types.SimpleNamespace' object has no attribute
-   'txl_n'` (txrows.py:885). The merge cfd86e6a added #198's `row.txl_n` to the key-up poll; the test's stand-in row
-   lacked it. The stand-in now has `txl_n=15` (TXL2's 15 words, as its `state` returns). Not run yet.
-4. `test_tx_row_dry_run_caches_the_fields` and test_hfrows.py's `test_second_dry_run_uses_the_cache`: cause 077446b8.
-   The curve's fields are optional now, but `resolve` never caches a miss, so on an image without the curve every
-   dry run asks gdb again for them. A trial change (cache an OPTIONAL field gdb answers "No symbol" for as null in
-   `fields-<sha>.json`, never ask it again for that hash) made the tx-row test pass, but broke
-   `test_tx_row_curve_marker_needed_only_for_the_curve_advice` (its third case: "antenna and SWR before step 5" ...,
-   no refusal expected, run failed). Its three `tx_rig` calls share one rows folder, and its stand-in ELF seems to
-   keep one hash while the stand-in gdb's symbols change (not checked), so the cached absence stays. Not committed:
-   the code is as 077446b8 left it. Settle: check the stand-in ELF's hash across the three calls; if it is the same,
-   the test's cases need a fresh rows folder each (as the row-10 test already does with `shutil.rmtree`), which is a
-   test change for the coordinator to decide. With the change, a row-5 dry run also runs gdb a second time on a new
-   image (the setting-988 lookup that 077446b8 added); whether `== "gdb\n"` then still holds was not seen in isolation.
-5. The 10 failures the coordinator saw included `test_tx_row_dry_run_caches_the_fields`; on this run it passed only
-   with the trial change in the tree.
+Run on c21cab9f's code (14:39-14:45 UTC): `test_run.py -k "tx_row or scale"` 9 failed, 79 passed. Causes:
+1. Six row-10 tests: `run.py tx-row 10` printed nothing (the row died before its first line); the cause is item 7.
+2. `test_tx_row_10_reads_the_watt_setting_by_id` asserted "Watt limit (setting 672)", the old behaviour 612672a7
+   removed: that line is dropped.
+3. `test_tx_row_still_keyed_at_the_rows_key_time`: its stand-in row lacked the merge cfd86e6a's `row.txl_n`; it now
+   has `txl_n=15`. Its second fault is item 12.
+4. `test_tx_row_dry_run_caches_the_fields` and test_hfrows.py's `test_second_dry_run_uses_the_cache`: cause 077446b8
+   (optional fields never cached), fixed in item 6. The curve-marker test's third-case failure seen with the trial
+   change has the same output as item 11's; whether the cache also played a part then was not checked.
 
 ### fix-runner-1, second part (coordinator's decisions)
 6. e019ed32 (item 4): `resolve` caches an OPTIONAL field gdb answers "No symbol" for, as null in
@@ -75,7 +59,17 @@ the machine again. Failure lines are in pytest's `--tb=line` form.
 10. The two failing tests (curve marker, still keyed): not traced; no test or dry run ran in this job: a merge check
    held the machine from before 15:34 UTC to at least 15:50 UTC, with another queued, and the budget ran out.
 
+## fix-runner-3 (20 Dec, brief `fix-runner-3`)
+Both remaining failures are test faults; no runner code changed, no refusal or assertion weakened. Both are test-only
+changes outside fix-runner-1's rule (neither expects behaviour a fix changed): the coordinator to confirm them.
+11. 272764f7, `test_tx_row_curve_marker_needed_only_for_the_curve_advice`: the third case asserts "marker" is not in
+   stdout, and the runner prints the row file's path, under pytest's folder `test_tx_row_curve_marker_neede0` (the
+   test's own name). The step-1 record in the output is the one `tx_rig` writes into that rows folder
+   (`confirm=True`), not one from outside it. The check now strips `rig.tmp` from stdout first, so any "marker" the
+   runner writes still fails it. Run alone (`-x -q`): failed on that line before, passed after.
+12. 5018149a, `test_tx_row_still_keyed_at_the_rows_key_time`: `keyup` calls `txl_state(rd, txl, row.txl_n)` (the
+   three-argument call came with 6d4c9b8a, meter-fit-4); the stand-in `state(rd, txl)` took two, so a TypeError at
+   txrows.py:1019. The stand-in now takes `n=None`; its assertions are unchanged. Before: failed; after: passed.
+
 ## Next
-With no merge check running, on 1532194c: the new test; `tx-row hf 40m cw imageS-81b4d3d2.elf --dry-run` with fresh
-`--runs-dir` and `--rows-dir` (expect exit 0, every field found; xit at 0x2400c2b8 plus rx.sel's offset); then
-`test_run.py -k "tx_row or scale"` and `test_hfrows.py` through `tools/capped.sh`; trace the two failures with `-x`.
+Nothing owed by this branch's tests (Tests above, on 5018149a). The coordinator: confirm items 11-12's test changes.
