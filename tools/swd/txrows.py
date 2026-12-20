@@ -47,6 +47,9 @@ HF_TOP_HZ = 30000000
 # HF rows copy need_fields); a watts row refuses only on an image with the curve (setting 988) but not its marker
 OPTIONAL = CURVE_FIELDS + ("meter_scale",)
 CURVE_SETTING = 988
+# runner-21dec (aramder on #199): the SWR trip counts only results with 0.25 W or more forward in the stock's watts
+# (txprotect's swr_time_fwd_mw, 250); step 14 is the lowest 40 m step that reads that, by aramder's tune table
+SWR_TIME_FWD_MW, SWR_TRIP_STEP = 250, 14
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
 # R/X's pick (uikeys.h uk_rx_t.sel): XIT adds its offset to the TX frequency at the key-up, so a row refuses
 # while it is picked, as for split. RIT moves receive only (UHSDR's ts.rit_value), so it is no guard.
@@ -124,7 +127,8 @@ ROWS = {r["n"]: r for r in (
       watts=True, settles="USB's watts from the mic"),
     R(18, "TX timer at 40 s, step 1, PTT held", hold=40, key="PTT held past 40 s, then released",
       trip=(2, 38000, 42000), no_rekey_s=10, set="TX timer 40 s", settles="that the TX timer unkeys and holds off"),
-    R(19, "SWR trip on a known mismatch (only if the owner allows it)", trip=(1, 0, 10 ** 9),
+    R(19, "SWR trip on a known mismatch at step %d (only if the owner allows it)" % SWR_TRIP_STEP, step=SWR_TRIP_STEP,
+      trip=(1, 0, 10 ** 9), fwd_floor_mw=SWR_TIME_FWD_MW,
       set="the mismatch the owner chose", settles="that the SWR trip acts"),
     R(20, "the stock backup: FM and CW at full power", serve="the stock firmware runs: our ELF's symbols do "
       "not apply and the stock's power setting address is not known (job G); use stock-ram and the owner's meter"),
@@ -998,7 +1002,14 @@ def checks(row, w, txl, exps):
     if sp.get("flag_after"):
         b, name = sp["flag_after"]
         row.check("check: %s: %s" % (name, "yes" if fl & b else "no"), fl & b)
-    if sp.get("trip"):
+    fm = sp.get("fwd_floor_mw")
+    if sp.get("trip") and fm and unscaled_w(w[4], scale) < fm:     # checked before the result counts
+        row.fail("check: forward %.3f W in the stock's watts, under the SWR trip's %.2f W floor (swr_time_fwd_mw): "
+                 "the trip can't count this result, not counted" % (unscaled_w(w[4], scale) / 1000.0, fm / 1000.0))
+    elif sp.get("trip"):
+        if fm:
+            row.add("forward %.3f W in the stock's watts, at or over the SWR trip's %.2f W floor: counted"
+                    % (unscaled_w(w[4], scale) / 1000.0, fm / 1000.0), show=True)
         r, lo, hi = sp["trip"]
         ok = reason == r and lo <= w[3] <= hi
         row.check("check: %s after %d ms: %s (reason %d)" % (run.TXL_TRIPS[r], w[3], "yes" if ok else "no", reason), ok)

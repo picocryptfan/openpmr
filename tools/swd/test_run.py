@@ -3327,6 +3327,19 @@ def tx_run(rig, *a):
     return rig.run("tx-row", *a, "--rows-dir", str(rig.tmp / "rows"), "--antenna", "dummy load")
 
 
+def test_tx_row_19_counts_the_trip_only_over_the_forward_floor(rig):
+    """runner-21dec (aramder on #199): row 19 keys at step 14 and counts the SWR trip only when the forward reads
+    0.25 W or more in the stock's watts (swr_time_fwd_mw 250); under it, it says so and counts nothing."""
+    for scale, want in ((2300, "under the SWR trip's 0.25 W floor (swr_time_fwd_mw): the trip can't count this "
+                               "result, not counted"), (100, "at or over the SWR trip's 0.25 W floor: counted")):
+        shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)
+        elf = tx_rig(rig, step=14, scale=scale)
+        p = tx_run(rig, "19", elf)
+        path, t = tx_file(p)
+        assert want in t and "step at the peak 14, the row's 14" not in t, t
+        assert ("check: SWR trip after 3010 ms: no (reason 0)" in t) == (scale == 100), t
+
+
 def tx_file(p):
     path = [l for l in p.stdout.splitlines() if l.startswith("row file: ")][-1][10:]
     return path, open(path).read()
