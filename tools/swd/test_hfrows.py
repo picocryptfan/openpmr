@@ -284,7 +284,8 @@ def test_10m_fm_keys_2_s_as_the_fm_10m_report_says(rig):
 
 def test_a_mode_change_while_keyed_stops_the_band(rig):
     elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
-    rig.mem["persist"]["0x%08x" % TXF["ts.dmod_mode"][0]] = [2, 2] + [hf.MODES["fm"]] * 10
+    # the mode's reads: the state read (CW), then the poll that sees the key-up (FM)
+    rig.mem["persist"]["0x%08x" % TXF["ts.dmod_mode"][0]] = [2] + [hf.MODES["fm"]] * 10
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert p.returncode == 3 and "the mode while keyed: FM, the row's is CW" in p.stdout, p.stdout
     assert "band stopped: " in p.stdout, p.stdout
