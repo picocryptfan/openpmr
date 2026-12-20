@@ -176,10 +176,19 @@ def test_record_word_stops(ch, why):
 
 
 def hf_rig(rig, **kw):
-    """tx_rig's image with the names #36 and #191 add (hfrows.IMAGE_NEEDS)."""
+    """tx_rig's image with the names #36 and #191 add (hfrows.IMAGE_NEEDS); by default every field a row reads (FULL),
+    the uptime rising an hour per read, as on the radio, and the PA at 30 C, read."""
+    kw.setdefault("fields", FULL)
     elf = tx_rig(rig, **kw)
     with open(elf, "ab") as f:
         f.write(b"\0txc_fmpl_held\0txc_tune_keyup.lto_priv.0\0")
+    fl = kw["fields"]
+    if "uwTick" in fl:
+        t = fl["uwTick"][0]
+        for i in range(4):
+            rig.mem["persist"]["0x%08x" % (t + i)] = [(600000 + 3600000 * k) >> 8 * i & 0xFF for k in range(40)]
+    if hf.PA_FIELDS["pa_c"] in fl:
+        rig.mem["bytes"].update({"0x240246b8": 30, "0x240246b9": 0, "0x240246ad": 1})
     return elf
 
 
@@ -610,7 +619,7 @@ def test_a_reset_with_a_new_keyup_after_it_stops_the_band(rig):
 def test_a_cleared_stop_with_nothing_keyed_is_not_a_step_done(rig):
     """Review at fc2f43f4, point 2: nobody keyed and the uptime can't be read, so the band stops; the record holds no
     readings of the key-up before, so once the stop is cleared the same step is keyed again."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9, fields=dict(TXF, **PA))
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert p.returncode == 3 and "band stopped: the key prompt was shown and the count is still 0" in p.stdout, p.stdout
     csvs = [os.path.join(d, f) for d, _, fs in os.walk(rig.runs) for f in fs if f == "hf-160m.csv"]
@@ -618,8 +627,8 @@ def test_a_cleared_stop_with_nothing_keyed_is_not_a_step_done(rig):
     assert len(r) == 1 and (r[0]["fwd_w"], r[0]["swr"], r[0]["keyups"]) == ("", "", "0"), r
     q = hf_run(rig, "160m", "cw", elf, "--clear-stop", "--owner-watching", "--reason", "nothing was keyed")
     assert q.returncode == 0, q.stdout
-    q = hf_run(rig, "160m", "cw", elf, "--dry-run")
-    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+    assert hf.state("160m", "cw", hf.load(csvs[0]))[0] == []      # no step done: Bn.1 step 1 is next (a dry run
+    # refuses this image, which lacks the uptime, since hf-rows-8)
 
 
 def test_a_cleared_trip_keys_its_step_again():
@@ -673,3 +682,36 @@ def test_correct_asks_which_block_when_the_step_is_in_two(rig):
     q = hf_run(rig, "160m", "cw", elf, *fix, "--block", "Bn.1")
     assert q.returncode == 0, q.stdout
     assert [x["owner_swr"] for x in csv.DictReader(open(path))] == ["1.1", "1.2"]
+
+
+def test_a_new_hz_inside_a_ladder_is_refused_until_the_owner_starts_a_new_one(rig):
+    """#197, Aram's comment at 0be719b2: the 7 % and SWR rules compare one frequency, so a row at another --hz (or the
+    band's default, --hz left out) is refused; --clear-stop --hz ends the old ladder and the new one starts at step 1."""
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2)
+    p = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1")
+    hf.save(path, [rec(band="40m", mode="cw", block="Bn.1", step="1", hz="7012345", **ans)])
+    q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    assert q.returncode == 0 and "next: Bn.1 step 1" not in q.stdout, q.stdout
+    for hz in (("--hz", "7030000"), ()):
+        q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--owner-watching", *hz)
+        line = [x for x in q.stdout.splitlines() if "the ladder's rows are at" in x]
+        assert q.returncode == 2 and len(line) == 1 and "rows are at 7012345 Hz, this row at 7030000 Hz" in line[0] \
+            and "a new ladder from step 1" in line[0], q.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--hz", "7030000", "--clear-stop", "--owner-watching", "--reason", "a clear one")
+    assert q.returncode == 0 and "new ladder: 40m CW step 1" in q.stdout, q.stdout
+    r = hf.load(path)
+    assert len(r) == 1 and r[0]["fwd_w"] == "5.000" and "a new ladder at 7030000 Hz; why: a clear one" in r[0]["cleared"]
+    q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--owner-watching")
+    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+
+
+def test_an_unread_uptime_after_a_row_from_count_0_stops_the_band(rig):
+    """Review of #196 at 8e157f2d, follow-up 1: the count rose from 0 to 1 as the row expects, but with no uptime read a
+    reset and a new key-up after it give the same count: the band stops."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, **PA), **SHIFT)
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: " + hf.NO_TICK_ROW in p.stdout, p.stdout
