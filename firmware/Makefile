@@ -80,7 +80,7 @@ BCN      = packet/beacon.c packet/aprs.c packet/ax25.c
 NTX      = fsk/fsk.c navtex/navtex.c
 DSCM     = fsk/fsk.c packet/afsk.c dsc/dsc.c
 HELL     = hell/hell.c
-DECRX    = decrx/decrx.c fsk/fsk.c packet/afsk.c packet/ax25.c navtex/navtex.c dsc/dsc.c hell/hell.c sstv/sstv.c sstv/sstv_rx.c wefax/wefax_rx.c
+DECRX    = decrx/decrx.c fsk/fsk.c packet/afsk.c packet/ax25.c packet/rs.c packet/il2p.c packet/fx25.c packet/pktrx.c navtex/navtex.c dsc/dsc.c hell/hell.c sstv/sstv.c sstv/sstv_rx.c wefax/wefax_rx.c
 COD      = codec/wm8731.c codec/codec_bus.c codec/spkvol.c
 # UHSDR's Si5351 driver from the fork (uhsdr/, gitignored): skipped when it isn't there
 SI5351   ?= ../uhsdr/mchf-eclipse/drivers/ui/oscillator/osc_si5351a.c

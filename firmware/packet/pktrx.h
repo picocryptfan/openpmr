@@ -24,6 +24,7 @@ struct pk_rx {
     struct il2p_rx il2p;
     struct fx25_rx fx25;
     uint8_t level;
+    uint8_t il2p_off;                /* 1: no IL2P search (the decoder, while the owner's Q80 is open); pk_rx_init leaves it 0 */
     uint16_t seen_len;               /* the frame the deframer passed in this FX.25 block */
     uint8_t seen[FX25_FRAME_MAX];
     uint32_t fx25_dups;              /* FX.25 frames not passed: the deframer had them */
