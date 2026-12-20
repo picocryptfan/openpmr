@@ -39,7 +39,7 @@ Before the HF rows: the tuner and Auto tune off on the radio (both are saved set
 1. B1 40 m: cw, then fm. Bn.1 by the coordinator (`--key-by coordinator --owner-ok`), the rest by the owner.
 2. B2 20 m, B3 17 m, B4 12 m, B5 160 m, B6 80 m: the same; step 1 alone only on 160, 80, 20, 17 m (`COORD_ALONE`); 12 m with the owner watching. Before B3 and B6 the owner says how their meter shows a short peak.
 3. B7 15 m, then B8 60 m and 30 m (cw only) once the antenna matches there; first gate step by `--gate-step N` (2-10).
-4. B11 10 m last: cw first; fm only as its own row (step 1, 2 s) after 10 m cw's step 1 readings.
+4. B11 10 m last: cw first. 10 m FM skipped: on Aram's radio 10 m FM gave about 14.5 W at step 5 with the FM power loop at its lowest level, and steps 1 and 2 use that same level, so a step-1 FM key-up there may be about 14 W (Aram, 20 Dec, #199 and #15). Only on the owner's word, as a 15 W key-up after 10 m's SWR is known, never by the coordinator alone. Write the supply voltage with every row: at 14.8 V his radio reached 25 W on 12 m at step 25, so the 25 W limit can trip there.
 Bn.2, the tune, is not in the runner: the owner tunes their tuner by hand at a 15 s carrier at the lowest step giving it 5 W (160 m 8, 80 m 9, 40 m 15, 20 m 14, 17 m 13; elsewhere not known), not on 10 m FM.
 CW rows (B9, 40 m 7.030 MHz, the owner keys): `python3 run.py tx-row N "$M" --antenna "$ANT"` for N = 11 (step 5), 12-15 (step 25: CW gave 10 W on 16 Dec), 16 (TUNE at step 25), 17 (USB at step 25: its watts are not known; stop at 21 W).
 Tuner rows (image S, the tuner switched on, the owner watching):
