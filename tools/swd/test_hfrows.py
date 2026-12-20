@@ -825,7 +825,7 @@ def test_dry_run_clear_stop_and_correct_write_nothing(rig):
     elf = hf_rig(rig, step=1, hz=1825000, mode=2)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     path = re.search(r"records: (\S+)", p.stdout).group(1)
-    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1")
+    ans = dict(owner_w="1", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="1.000", keyups="1")
     hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", stop="the owner said stop", **ans)])
     before = open(path).read()
     for fix in (("--clear-stop",), ("--correct", "owner-swr", "1.1")):
