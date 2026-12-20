@@ -20,5 +20,12 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-5.md`. Branch `hf-rows-hz` from `hf
 - New, in `tools/swd/test_hfrows.py`: the edges against the C table (parsed from the file) and the defaults; a keyed 40 m row at `--hz 7012345` and its record; the dial guard and a stop line with the `--hz` used; six refusals (40 m both edges and below, 60 m off-channel, 30 m upper edge, 10 m FM upper edge), dry run and keyed; 60 m and 30 m FM refused, CW still dry-runs. On 18735df9's `hfrows.py` (put in place, then `git checkout --`): 11 failed, 59 deselected. txrows.py is unchanged.
 - On the uncommitted tree that became 37bb9d05: test_hfrows.py 70 passed.
 
+- On the committed head e5d36e6f: not run. A merge check was running (5 `tools/merge-check.sh` processes in `~/Work/pmr171-wt/check-172`, seen at 07:55 UTC) when I started `test_run.py -k tx_row`; I stopped it (its group checked empty) without a result. Counts on the head are owed.
+
+## Not done: stopped at the call budget (29 of 35 used)
+- Item 3: `tools/build-uhsdr.sh firmware-pmr171` started 07:52 UTC and was still in the guard's wait ("waiting: CPU 55% in use (at most 20 min)") at 07:59; I stopped it (group checked empty) so nothing waits on the lock. No ELF was built, so no dry runs: the one-line-per-band table is owed.
+- Item 4's last part: test_hfrows.py and `test_run.py -k tx_row` on the committed head.
+
 ## Next
-- Build firmware-pmr171 (running), the dry runs, the counts on the committed head, the draft PR.
+- Once no merge check runs: in this worktree (submodules are in place), `tools/build-uhsdr.sh firmware-pmr171`; then `run.py tx-row hf BAND MODE ELF --dry-run` for 160, 80, 40, 20, 17, 15, 12 and 10 m in CW and FM (60 m and 30 m CW only; bands outside COORD_ALONE and the unmeasured ones need `--owner-watching`, and the unmeasured ones `--gate-step`), plus 40 m CW `--hz 7012345` and `--hz 7300000`; one line per band here. Then the two pytest runs on the head, with their counts and commit.
+
