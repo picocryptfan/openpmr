@@ -347,3 +347,87 @@ def test_swr_not_readable_at_step_1_and_never_the_base(rig):
     assert not any("up 0.3" in s for s in hf.answer_stops(r, first, "Bn.4 ladder", [first]))
     st = hf.answer_stops(r, first, "Bn.4 ladder", [first, g])
     assert any("up 0.3 or more on step 1's 1.20" in s for s in st), st
+
+
+# hf-rows-5: --hz, the band edges from the firmware, and 60 m and 30 m CW only
+FW_BANDS = os.path.join(os.path.dirname(__file__), "..", "..", "uhsdr", "mchf-eclipse", "drivers", "ui",
+                        "radio_management.c")
+DEFAULT_HZ = {"160m": (1825000, 1910000), "80m": (3550000, 3750000), "60m": (5358500, 5358500),
+              "40m": (7030000, 7165000), "30m": (10120000, 10120000), "20m": (14050000, 14250000),
+              "17m": (18085000, 18140000), "15m": (21050000, 21350000), "12m": (24905000, 24960000),
+              "10m": (28050000, 29600000)}
+
+
+def lines(p):
+    return [x for x in p.stdout.splitlines() if x.strip()]
+
+
+def test_edges_are_the_firmwares_region_2_table_and_the_defaults_stay():
+    src = open(FW_BANDS).read()
+    bi = {m[0]: (int(m[1]), int(m[1]) + int(m[2]), m[3]) for m in re.findall(
+        r"BandInfo (bi_\w+) *= *\{ *\.tune *= *(\d+), *\.size *= *(\d+), *\.name *= *\"(\w+)\"", src)}
+    r2 = re.search(r"bandInfo_region2\[MAX_BAND_NUM\] *=\s*\{(.*?)\};", src, re.S).group(1)
+    table = {bi[n][2]: bi[n][:2] for n in re.findall(r"&(bi_\w+)", r2)}
+    assert set(hf.EDGES) == set(HAM)
+    for b, e in hf.EDGES.items():
+        if b == "60m":           # only the listed channel for now
+            assert e == (5358500, 5358500) and table[b][0] < e[0] < table[b][1]
+        else:
+            assert e == table[b], (b, e, table[b])
+    assert hf.HZ == DEFAULT_HZ
+    for b, hs in hf.HZ.items():
+        lo, hi = hf.EDGES[b]
+        assert all(h == lo == hi or lo < h < hi for h in hs), b
+
+
+def test_hz_inside_the_edges_keys_there_and_the_record_carries_it(rig):
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2, **SHIFT)
+    d = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--dry-run")
+    assert d.returncode == 0 and "dry run, nothing sent: 40m CW at 7012345 Hz" in d.stdout, d.stdout
+    p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 0, p.stdout
+    assert "dial 7012345 Hz (40 m)" in p.stdout and "record: CW step 1 in " in p.stdout, p.stdout
+    csvs = [os.path.join(dp, f) for dp, _, fs in os.walk(rig.runs) for f in fs if f == "hf-40m.csv"]
+    assert len(csvs) == 1
+    assert [(x["step"], x["hz"], x["stop"]) for x in csv.DictReader(open(csvs[0]))] == [("1", "7012345", "")]
+
+
+def test_the_dial_guard_and_the_stops_take_the_hz_used(rig):
+    elf = hf_rig(rig, step=1, hz=7030000, mode=2, count=(0,) * 9, flags=(0,) * 9)   # the radio at the default
+    p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 2 and "refused: dial 7030000 Hz, the row needs 7012345 Hz" in p.stdout, p.stdout
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2, **SHIFT)
+    p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 0, p.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--owner-stop")
+    assert q.returncode == 0, q.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "40m stopped at CW step 1: the owner said stop; no step of it is keyed again " \
+        "(that row at 7012345 Hz)" in q.stdout, q.stdout
+
+
+@pytest.mark.parametrize("band,mode,hz,why", [
+    ("40m", "cw", 7000000, "40m rows take above 7000000 and below 7300000 Hz (the band's edges)"),
+    ("40m", "fm", 7300000, "40m rows take above 7000000 and below 7300000 Hz (the band's edges)"),
+    ("40m", "cw", 6995000, "40m rows take above 7000000 and below 7300000 Hz (the band's edges)"),
+    ("60m", "cw", 5357000, "60m rows take only 5358500 Hz for now"),
+    ("30m", "cw", 10150000, "30m rows take above 10100000 and below 10150000 Hz (the band's edges)"),
+    ("10m", "fm", 29700000, "10m rows take above 28000000 and below 29700000 Hz (the band's edges)")])
+def test_hz_only_inside_the_band_edges(rig, band, mode, hz, why):
+    elf = hf_rig(rig, step=1, hz=hz, mode=2)
+    for extra in (["--dry-run"], ["--key-by", "coordinator", "--owner-ok"]):
+        p = hf_run(rig, band, mode, elf, "--hz", str(hz), *extra)
+        assert p.returncode == 2 and lines(p) == ["refused: --hz %d: %s" % (hz, why)], p.stdout
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("band", ["60m", "30m"])
+def test_60m_and_30m_take_cw_rows_only(rig, band):
+    elf = hf_rig(rig, step=1, hz=hf.HZ[band][0], mode=5)
+    why = "refused: %s FM: CW rows only on 60 m and 30 m; an FM carrier row there waits on the owner's word" % band
+    for extra in (["--dry-run"], ["--key-by", "owner", "--owner-watching"]):
+        p = hf_run(rig, band, "fm", elf, *extra)
+        assert p.returncode == 2 and lines(p) == [why], p.stdout
+    assert rig.calls() == []
+    c = hf_run(rig, band, "cw", elf, "--gate-step", "5", "--owner-watching", "--dry-run")
+    assert c.returncode == 0 and "dry run, nothing sent: %s CW at %d Hz" % (band, hf.HZ[band][0]) in c.stdout, c.stdout
