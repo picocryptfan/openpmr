@@ -35,3 +35,15 @@ Brief `~/.local/state/openpmr/briefs/hf-rows.md`; plan `docs/reports/hf-tx-plan.
 
 ## Next
 Find why `resolve()` drops the two PA fields (run it on that ELF, print gdb's parts 8 and 9), fix, add a rig test with the PA fields; then `tx-row hf BAND MODE ELF --dry-run` on the sitting's image for every band.
+
+## hf-rows-2 (20 Dec 2026): the PA fields, stopped at the call budget
+Brief `~/.local/state/openpmr/briefs/hf-rows-2.md`. No code changed: this report is the only commit. Same ELF as above (SHA-256 starts 34ba5947309a312d).
+- Cached failure: `<rows-dir>/fields-34ba5947309a312d.json` from the 02:44 UTC dry run (`~/.cache/tmp/hf-rows/dry/`) holds `"pa_c": null, "pa_ok": null`. `resolve()` checks only the names in a cache (`set(FIELDS) <= set(c)`), so a stored None stays for good, as Aram's review suggested. But the cache doesn't explain it on its own: a dry run with a new, empty `--rows-dir` printed `pa_c not found, pa_ok not found` again, twice.
+- What gdb answers inside the dry run (subprocess.run wrapped to print gdb's output; same 10 fields, same order): fields 0-7 give addresses; for both PA fields, `print/x &(...)` gives `Attempt to take address of value not located in memory.`, and `print sizeof(...)` gives 2 and 1.
+- The same gdb (`/usr/bin/gdb`, the only one on PATH), with the same `-batch -nx -iex 'set debuginfod enabled off'` and the same `-ex` pairs, built from `txrows.FIELDS` plus `hfrows.PA_FIELDS` by a script outside run.py, on the same ELF, gives `$17 = 0x240246b8`, `$18 = 2`, `$19 = 0x240246ad`, `$20 = 1`. That happened on both runs, back to back. Neither run sets a cwd for gdb, and both pass PATH. Why the two gdb runs differ is not known yet: the wrapper printed only argv[:6], not the ELF argument at the end or the full environment.
+- Not started (budget): brief items 1-5 (the fix and its rig test, `--hz` with a table of band edges, 60 m and 30 m CW only, the firmware build, the dry runs on every band) and the review's points 1-5 the coordinator forwarded (no record after a key-up stops the band; judge every key-up, requiring count c0+1; judge only a record taken after the unkey; refuse NaN and out-of-range readings; 10 m FM's step-1 "over 1 W" stop, and an image check for #36 and #191).
+
+## Next (hf-rows-2)
+1. Run gdb from inside `run.py tx-row hf 40m cw ELF --dry-run --rows-dir NEW` again, printing its full argv (ELF path included), cwd and environment. Diff them against the direct run's and find the difference that makes `'pmr171_meters_glue.c'::meters` "not located in memory".
+2. Fix it in `resolve()`, and stop caching None (a failed field is looked up again next time). Add a rig test where the stand-in gdb first answers "not located in memory" and then an address. It fails before the fix.
+3. Then the review's points 1-5, each with a host test, then brief items 2-5.
