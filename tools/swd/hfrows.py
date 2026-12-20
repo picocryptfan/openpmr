@@ -73,8 +73,8 @@ READINGS = {"owner-watts": "owner_w", "owner-swr": "owner_swr", "volts-before": 
             "volts-keyed": "volts_keyed"}
 RESET_ROW = "the radio's uptime went back during the row, so it reset"     # review of #196 at fc2f43f4, point 1
 GAIN_STOP = "under 7 % more watts"   # ends that mode's ladder only (review of #196 at 18735df9, point 4)
-NO_TICK_ROW = ("the radio's uptime was not read after the row and the count was 0 before it: a reset and a new "
-               "key-up after it give the same count")     # review of #196 at 8e157f2d, follow-up 1
+NO_TICK_ROW = ("the radio's uptime was not read after the row: a reset and new key-ups after it can give the "
+               "count the row expects")     # review of #196 at 8e157f2d, follow-up 1
 NEW_LADDER = "a new ladder at"   # --clear-stop --hz: the mode's lines at other frequencies end (#197, Aram at 0be719b2)
 NEW_LADDER_RE = re.compile(r"(?:^|; )\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC by the \w+, the owner watching: "
                            + NEW_LADDER + r" \d+ Hz")
@@ -459,10 +459,12 @@ def owner_fix(a, path, band, mode):
                                % (band, mode.upper(), r["step"] or "-", p, line_hz(r), a.hz))
                     r["cleared"] = "; ".join(x for x in (r.get("cleared"), "%s: %s %d Hz; why: %s"
                                                          % (who, NEW_LADDER, a.hz, a.reason)) if x)
-            if len(out) > n:
+            if len(out) > n and not getattr(a, "dry_run", False):
                 save(p, rs)
         if not out:
             raise Refused("%s %s: no stop to clear" % (band, mode.upper()))
+        if getattr(a, "dry_run", False):
+            return 0, out + ["dry run: nothing written"]
         return 0, out + ["logged in each line's cleared column: %s; why: %s" % (who, a.reason)]
     name, v = a.correct
     k = READINGS.get(name)
@@ -495,7 +497,10 @@ def owner_fix(a, path, band, mode):
     new = [x for x in st if x not in (r["stop"] or "")]
     if new:
         r["stop"] = "; ".join(x for x in (r["stop"], *new) if x)
-    save(path, recs)
+    if getattr(a, "dry_run", False):
+        out.append("dry run: nothing written")
+    else:
+        save(path, recs)
     out.append("corrected: %s %s step %s: %s %s -> %s; the old value stays in the record's corrected column"
                % (band, mode.upper(), r["step"], name, old, r[k]))
     if new:
@@ -727,7 +732,7 @@ def _main(a, T, run, band, mode, hz):
             st = [why] if why else word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if rose else [])
             if not why and reset is True:
                 st.insert(0, RESET_ROW)
-            elif not why and reset is None and c0 == 0:     # review of #196 at 8e157f2d, follow-up 1
+            elif not why and reset is None:     # review of #196 at 8e157f2d, follow-up 1; #197 at ed5227ef, 5
                 st.insert(0, NO_TICK_ROW)
             if not why and rose and w[3] > (key_s + T["KEY_GRACE_S"]) * 1000:     # review of #196 at 18735df9, point 7
                 st.append("keyed %.1f s, past the row's %d s and its %d s grace" % (w[3] / 1000.0, key_s, T["KEY_GRACE_S"]))

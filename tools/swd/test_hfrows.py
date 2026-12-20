@@ -818,3 +818,26 @@ def test_the_printed_clear_and_new_ladder_commands_run_as_printed(rig):
     cmd = printed(rig, elf, hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7030000", "--owner-watching"))
     q = hf_run(rig, *cmd)
     assert q.returncode == 0 and "cleared: 40m CW step 1" in q.stdout, q.stdout
+
+
+def test_dry_run_clear_stop_and_correct_write_nothing(rig):
+    """Review of #197 at ed5227ef, point 7: --dry-run with --clear-stop or --correct says what it would do, writes nothing."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", stop="the owner said stop", **ans)])
+    before = open(path).read()
+    for fix in (("--clear-stop",), ("--correct", "owner-swr", "1.1")):
+        q = hf_run(rig, "160m", "cw", elf, *fix, "--dry-run", "--key-by", "owner", "--owner-watching", "--reason", "x")
+        assert q.returncode == 0 and "dry run: nothing written" in q.stdout, q.stdout
+        assert open(path).read() == before
+
+
+def test_an_unread_uptime_after_a_row_from_count_1_stops_the_band(rig):
+    """Review of #197 at ed5227ef, point 5: with no uptime read, a reset and new key-ups after it can give the count the
+    row expects from any count before it, not only 0: the band stops."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, **PA), count=(1, 1, 1, 2, 2, 2, 2, 2, 2),
+                 flags=SHIFT["flags"])
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: " + hf.NO_TICK_ROW in p.stdout, p.stdout
