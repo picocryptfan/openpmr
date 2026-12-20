@@ -763,3 +763,58 @@ def test_a_mid_ladder_row_at_50_c_with_no_pa_stop_goes_on(rig):
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert "PA 50 C, mid-ladder, no PA stop" in q.stdout and "still resting" not in q.stdout, q.stdout
     assert "keyed: key-up 1" in q.stdout, q.stdout
+
+
+def test_a_cleared_pa_stop_keeps_its_45_c_rest(rig):
+    """Review of #197 at ed5227ef, point 1: --clear-stop ends a PA stop's band stop, never its rest: the next row waits
+    until the PA reads 45 C or less, live, and that read ends the hold."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1",
+               pa_key_c="30", unkey_t="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", **ans)])
+    held = os.path.join(os.path.dirname(os.path.dirname(path)), "0" * 16, "hf-40m.csv")
+    hf.save(held, [rec(band="40m", mode="cw", block="Bn.4 ladder", step="16", pa_key_c="30", pa_peak_c="62",
+                       stop="PA peak 62 C, 60 C or more")])
+    q = hf_run(rig, "40m", "cw", elf, "--clear-stop", "--key-by", "owner", "--owner-watching", "--reason", "read")
+    assert q.returncode == 0 and "cleared: 40m CW step 16" in q.stdout, q.stdout
+    assert hf.load(held)[0]["stop"] == "" and hf.pa_holds(hf.load(held)[0])
+    rig.mem["bytes"]["0x240246b8"] = 50
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "40m's PA stop holds every band until the PA reads 45 C or less" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246b8"] = 45
+    rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 0 and "40m's PA stop no longer holds every band: PA 45 C" in q.stdout, q.stdout
+    assert "PA 45 C, at or under the 45 C rest" in hf.load(held)[0]["hold_end"]
+
+
+def printed(rig, elf, q):
+    """The one command a refusal prints, with ELF and TEXT filled in."""
+    m = re.findall(r"run\.py tx-row hf (\S+ \S+ ELF [^;\n]*?--reason TEXT)", q.stdout)
+    assert q.returncode == 2 and len(m) == 1, q.stdout
+    return [elf if x == "ELF" else "x" if x == "TEXT" else x for x in m[0].split()]
+
+
+def test_the_printed_clear_and_new_ladder_commands_run_as_printed(rig):
+    """Review of #197 at ed5227ef, points 4 and 2: the new-ladder text and the CLEAR text carry --key-by owner, so they
+    run as printed; a new ladder's first row takes the 45 C rest, as a band's first row does."""
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    p = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1",
+               unkey_t="1")
+    hf.save(path, [rec(band="40m", mode="cw", block="Bn.1", step="1", hz="7012345", **ans)])
+    cmd = printed(rig, elf, hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7030000", "--owner-watching"))
+    q = hf_run(rig, *cmd)
+    assert q.returncode == 0 and "new ladder: 40m CW step 1" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246b8"] = 50
+    q = hf_run(rig, "40m", "cw", elf, "--hz", "7030000", "--owner-watching")
+    assert q.returncode == 2 and "rest: PA 50 C, the rest is 45 C or less" in q.stdout, q.stdout
+    hf.save(path, [rec(band="40m", mode="cw", block="Bn.1", step="1", hz="7030000", stop="the owner said stop", **ans)])
+    cmd = printed(rig, elf, hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7030000", "--owner-watching"))
+    q = hf_run(rig, *cmd)
+    assert q.returncode == 0 and "cleared: 40m CW step 1" in q.stdout, q.stdout

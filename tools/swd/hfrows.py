@@ -84,7 +84,7 @@ def line_hz(r):
     return r.get("hz") or str(HZ[r["band"]][1 if r["mode"] == "fm" else 0])
 
 
-CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --owner-watching --reason TEXT"
+CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --key-by owner --owner-watching --reason TEXT"
 ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
 
 
@@ -312,6 +312,18 @@ def swap(path, row_file, new=None):
         save(path, cur)
     elif os.path.exists(path):
         os.remove(path)
+
+
+CLEARED_WAS = re.compile(r"the owner watching: was: (.*?); why: ")     # owner_fix's cleared column
+
+
+def pa_holds(r):
+    """A PA stop holds every band until the PA reads 45 C or less live (hold_end), cleared or not: --clear-stop ends
+    the band's stop, never its rest (review of #197 at ed5227ef, point 1)."""
+    if r.get("hold_end"):
+        return False
+    return bool(PA_STOP.search(r["stop"] or "") or
+                any(PA_STOP.search(x) for x in CLEARED_WAS.findall(r.get("cleared") or "")))
 
 
 def holding(stops, mode):
@@ -604,7 +616,7 @@ def _main(a, T, run, band, mode, hz):
         if off:
             raise Refused("%s %s: the ladder's rows are at %s Hz, this row at %d Hz; the 7 %% and SWR rules compare one "
                           "frequency, so a new frequency is a new ladder from step 1, which the owner starts: run.py "
-                          "tx-row hf %s %s ELF --hz %d --clear-stop --owner-watching --reason TEXT"
+                          "tx-row hf %s %s ELF --hz %d --clear-stop --key-by owner --owner-watching --reason TEXT"
                           % (band, mode.upper(), ", ".join(off), hz, band, mode, hz))
         if mine and not all(mine[-1][k] for k in ANSWERS):
             raise Refused("%s %s step %s: the owner's readings first: run.py tx-row hf %s %s ELF --owner-watts W "
@@ -738,11 +750,12 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
     (PA_REST_AT_C; the owner's question Q116). Refuses a PA not read live. pend: (file, its lines, line)
     of each unfinished line, read against the first poll. Returns the count and the uptime read (reset_seen)."""
     last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
-    start = not [r for r in recs if r["stop"] != UNFINISHED]      # this image's first row on the band (Q116)
+    start = not [r for r in recs if r["stop"] != UNFINISHED and r["fwd_w"]      # this image's first keyed row on the
+                 and not NEW_LADDER_RE.search(r.get("cleared") or "")]  # band, a new ladder's too (Q116; #197 point 2)
     holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA reads
     for p in band_files(a.runs_dir):     # 45 C or less (PA_REST_AT_C, not the band's first reading + 2 C), read
         rs = load(p)                     # live once: then the hold ends (review of #196 at 18735df9, point 3)
-        pa = [r for r in rs if PA_STOP.search(r["stop"] or "") and not r.get("hold_end")]
+        pa = [r for r in rs if pa_holds(r)]
         if pa:
             holds.append((rs[0]["band"], p))
     hold = holds[0][0] if holds else None
@@ -783,7 +796,7 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
             for hb, p in holds:      # at the rest, read live: each hold ends, and the record says when
                 rs = load(p)
                 for r in rs:
-                    if PA_STOP.search(r["stop"] or "") and not r.get("hold_end"):
+                    if pa_holds(r):
                         r["hold_end"] = "%s: PA %d C, at or under the %d C rest" % (
                             time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_AT_C)
                 save(p, rs)
