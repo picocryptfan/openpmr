@@ -43,7 +43,7 @@ COORD_ALONE = ("40m", "160m", "80m", "20m", "17m")             # step 1 only, wi
 FIFTHS = (1, 5, 10, 15, 20, 25)
 WATT_STOP, LIMIT_10W, BN1_MAX_W, ONE_W = 21.0, 10.0, 1.0, 1.0
 SWR_MAX, SWR_RISE, V_MIN, V_DROP = 2.0, 0.3, 9.0, 1.0
-PA_MAX_C, PA_REST_C, TEMP_NONE = 60, 2, 0x8000
+PA_MAX_C, PA_REST_AT_C, TEMP_NONE = 60, 45, 0x8000   # the PA rest: 45 C or less, 15 C under the stop; # waits on the owner's word
 KEY_S, REST_S = 5, 35
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
@@ -422,6 +422,8 @@ def unfinished(r, count, tick):
 def owner_fix(a, path, band, mode):
     """--clear-stop and --correct: the owner's, with the owner watching; each logs who, when and why in the record,
     and the old value stays (review of #196 at 18735df9, points 2 and 3)."""
+    if getattr(a, "key_by", None) != "owner":  # waits on the owner's word
+        raise Refused("--clear-stop and --correct: only with --key-by owner typed on the command (no default)")
     if not a.owner_watching:
         raise Refused("--clear-stop and --correct: only with the owner watching (--owner-watching)")
     if not (a.reason or "").strip():
@@ -508,7 +510,7 @@ def main(argv, T):
     ap.add_argument("band", choices=sorted(HZ, key=lambda b: -int(b[:-1])))
     ap.add_argument("mode", choices=sorted(MODES))
     ap.add_argument("elf")
-    ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
+    ap.add_argument("--key-by", choices=("owner", "coordinator"))
     ap.add_argument("--owner-ok", action="store_true")
     ap.add_argument("--owner-watching", action="store_true")
     ap.add_argument("--hz", type=int, help="the clear frequency the person picked, inside the band's edges; "
@@ -541,6 +543,8 @@ def main(argv, T):
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     a.argv, a.runs_dir, a.n = argv, os.path.expanduser(a.runs_dir), None
+    if a.key_by is None and not (a.clear_stop or a.correct):
+        a.key_by = "owner"     # a row's default; --clear-stop and --correct take it typed, no default # waits on the owner's word
     if not 1 <= a.wait <= T["WAIT_MAX_S"]:
         ap.error("--wait: 1-%d" % T["WAIT_MAX_S"])
     if a.phone and not a.app:
@@ -729,23 +733,17 @@ def _main(a, T, run, band, mode, hz):
 
 
 def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
-    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA within 2 C of the
-    band's first reading (polled live, at most REST_MAX_S). Refuses a PA not read live. pend: (file, its lines, line)
+    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA at 45 C or
+    less (PA_REST_AT_C), read live before every row, a band's first too (polled, at most REST_MAX_S). Refuses a PA not read live. pend: (file, its lines, line)
     of each unfinished line, read against the first poll. Returns the count and the uptime read (reset_seen)."""
-    first = next((r for r in recs if r["pa_key_c"] not in ("", None)), None)
     last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
-    holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA is within
-    for p in band_files(a.runs_dir):     # 2 C of that band's first reading (the plan's rest rule, §3 Bn.4), read
+    holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA reads
+    for p in band_files(a.runs_dir):     # 45 C or less (PA_REST_AT_C, not the band's first reading + 2 C), read
         rs = load(p)                     # live once: then the hold ends (review of #196 at 18735df9, point 3)
         pa = [r for r in rs if PA_STOP.search(r["stop"] or "") and not r.get("hold_end")]
         if pa:
-            b0 = next((r for r in rs if r["pa_key_c"] not in ("", None)), None)
-            if b0 is None:
-                raise Refused("a PA stop on %s, which has no first PA reading: the plan's rest temperature (within 2 C"
-                              " of the band's first reading) is not known; %s"
-                              % (rs[0]["band"], CLEAR % (rs[0]["band"], pa[0]["mode"])))
-            holds.append((float(b0["pa_key_c"]), rs[0]["band"], p))
-    hold = min(holds) if holds else None
+            holds.append((rs[0]["band"], p))
+    hold = holds[0][0] if holds else None
     cmds = ["init"] + ["mdb 0x%08x %d" % f[k] for k in PA_FIELDS if f.get(k)] + ["mdw 0x%08x %d" % (txl, words), "shutdown"]
     t0 = time.monotonic()
     if f.get("tick"):
@@ -773,30 +771,28 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s" % (
                 stopped[0]["band"], stopped[0]["mode"].upper(), stopped[0]["step"], stopped[0]["stop"],
                 CLEAR % (stopped[0]["band"], stopped[0]["mode"])))
-        if first is None and last is None and hold is None:
-            return w[1], tick
         ok, c = T["field"](rd, f.get("pa_ok")), T["field"](rd, f.get("pa_c"))
         if not ok or c is None:
             raise Refused("the PA temperature is not read live (%s): the rest rule can't be checked"
                           % PA_FIELDS["pa_c"])
         c = c - 0x10000 if c & 0x8000 else c
         gap = time.time() - last if last is not None else REST_S
-        base = float(first["pa_key_c"]) if first else c
-        if gap >= REST_S and c <= base + PA_REST_C and (hold is None or c <= hold[0] + PA_REST_C):
-            for hc, hb, p in holds:      # within 2 C, read live: each hold ends, and the record says when
+        if gap >= REST_S and c <= PA_REST_AT_C:  # waits on the owner's word
+            for hb, p in holds:      # at the rest, read live: each hold ends, and the record says when
                 rs = load(p)
                 for r in rs:
                     if PA_STOP.search(r["stop"] or "") and not r.get("hold_end"):
-                        r["hold_end"] = "%s: PA %d C, within %d C of %s's first reading %d C" % (
-                            time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_C, hb, hc)
+                        r["hold_end"] = "%s: PA %d C, at or under the %d C rest" % (
+                            time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_AT_C)
                 save(p, rs)
                 row.add("rest: %s's PA stop no longer holds every band: PA %d C" % (hb, c), show=True)
-            row.add("rest: %d s since the last unkey, PA %d C, the band's first reading %d C" % (gap, c, base), show=True)
+            row.add("rest: %d s since the last unkey, PA %d C, at or under %d C" % (gap, c, PA_REST_AT_C), show=True)
             return w[1], tick
         if time.monotonic() - t0 >= REST_MAX_S:
-            raise Refused("rest: PA %d C, the band's first reading %d C, %d s since the unkey: still resting after %d s;"
-                          " call again%s" % (c, base, gap, REST_MAX_S, "" if hold is None else "; %s's PA stop holds every band"
-                                              " until the PA is within 2 C of its first reading %d C" % (hold[1], hold[0])))
+            raise Refused("rest: PA %d C, the rest is %d C or less, %d s since the unkey: still resting after %d s;"
+                          " call again%s" % (c, PA_REST_AT_C, gap, REST_MAX_S, "" if hold is None else
+                                             "; %s's PA stop holds every band until the PA reads %d C or less"
+                                             % (hold, PA_REST_AT_C)))
         time.sleep(REST_POLL_S)
 
 
