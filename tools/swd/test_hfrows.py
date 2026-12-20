@@ -748,3 +748,18 @@ def test_no_band_starts_until_the_pa_reads_45_c_or_less(rig):
     rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert q.returncode == 0 and "PA 45 C, at or under 45 C" in q.stdout, q.stdout
+
+
+def test_a_mid_ladder_row_at_50_c_with_no_pa_stop_goes_on(rig):
+    """Q116: the 45 C rest is for a band's first row and the first row after a PA stop; a later row at 50 C goes on."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1",
+               pa_key_c="30", unkey_t="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", **ans)])
+    rig.mem["bytes"]["0x240246b8"] = 50
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert "PA 50 C, mid-ladder, no PA stop" in q.stdout and "still resting" not in q.stdout, q.stdout
+    assert "keyed: key-up 1" in q.stdout, q.stdout

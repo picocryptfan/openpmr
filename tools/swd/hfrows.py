@@ -733,10 +733,12 @@ def _main(a, T, run, band, mode, hz):
 
 
 def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
-    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA at 45 C or
-    less (PA_REST_AT_C), read live before every row, a band's first too (polled, at most REST_MAX_S). Refuses a PA not read live. pend: (file, its lines, line)
+    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA read live
+    (polled, at most REST_MAX_S); before a band's first row and the first row after a PA stop, the PA at 45 C or less
+    (PA_REST_AT_C; the owner's question Q116). Refuses a PA not read live. pend: (file, its lines, line)
     of each unfinished line, read against the first poll. Returns the count and the uptime read (reset_seen)."""
     last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
+    start = not [r for r in recs if r["stop"] != UNFINISHED]      # this image's first row on the band (Q116)
     holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA reads
     for p in band_files(a.runs_dir):     # 45 C or less (PA_REST_AT_C, not the band's first reading + 2 C), read
         rs = load(p)                     # live once: then the hold ends (review of #196 at 18735df9, point 3)
@@ -777,7 +779,7 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
                           % PA_FIELDS["pa_c"])
         c = c - 0x10000 if c & 0x8000 else c
         gap = time.time() - last if last is not None else REST_S
-        if gap >= REST_S and c <= PA_REST_AT_C:  # waits on the owner's word
+        if gap >= REST_S and (c <= PA_REST_AT_C or not (start or holds)):  # waits on the owner's word (Q116)
             for hb, p in holds:      # at the rest, read live: each hold ends, and the record says when
                 rs = load(p)
                 for r in rs:
@@ -786,7 +788,9 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
                             time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_AT_C)
                 save(p, rs)
                 row.add("rest: %s's PA stop no longer holds every band: PA %d C" % (hb, c), show=True)
-            row.add("rest: %d s since the last unkey, PA %d C, at or under %d C" % (gap, c, PA_REST_AT_C), show=True)
+            row.add("rest: %d s since the last unkey, PA %d C, %s" % (gap, c, "at or under %d C" % PA_REST_AT_C
+                                                                       if start or holds else "mid-ladder, no PA stop"),
+                    show=True)
             return w[1], tick
         if time.monotonic() - t0 >= REST_MAX_S:
             raise Refused("rest: PA %d C, the rest is %d C or less, %d s since the unkey: still resting after %d s;"
