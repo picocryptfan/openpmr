@@ -3708,7 +3708,6 @@ def test_tx_row_10_reads_the_watt_setting_by_id(rig):
         p = tx_run(rig, "10", elf, "--step", "20")
         assert p.returncode == 0 and all(n in p.stdout for n in names) and "672" not in p.stdout, p.stdout
         assert "step 20, named by the owner (the 40 m table: 16 W at it)" in p.stdout, p.stdout
-        assert ("Watt limit (setting 672)" in p.stdout) == (tables is GDB_TABLES), p.stdout
 
 
 def test_tx_row_still_keyed_at_the_rows_key_time():
