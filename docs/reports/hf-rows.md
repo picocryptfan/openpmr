@@ -1,0 +1,37 @@
+# hf-rows (job H): tx-row keys on every HF band, with a CW ladder (20 Dec 2026)
+
+Brief `~/.local/state/openpmr/briefs/hf-rows.md`; plan `docs/reports/hf-tx-plan.md` (#189). Branch `hf-rows` from `txrows-followup` (#70, 6aa28663). No radio: host tests and `--dry-run` only.
+
+## Commits
+- 1826faca: master (942ad43f) merged in, 80 commits, no conflicts. Needed: #70's head reads only "TXL2", and today's images write "TXL3" (#159, the raw counts the brief's record asks for). The draft PR's base is `txrows-followup`, so its diff shows master's commits until #70 is brought level with master.
+- 2c6eb456: `tools/swd/hfrows.py` (new), `tools/swd/test_hfrows.py` (new), `tools/swd/txrows.py` (a `hf` hook in `main`; `do_row` skips #70's row-2/23 SWR confirm for `hf` rows; four `%d` to `%s` for a row name). steptable.py was not copied: built on tx-row's own guards and key-up wait.
+
+## What it does
+`run.py tx-row hf BAND MODE ELF [--key-by coordinator --owner-ok] [--owner-watching] [--gate-step N]`: one key-up per call, the band's next step; it never keys and never writes. Then, no radio: `run.py tx-row hf BAND MODE ELF --owner-watts W --owner-swr S --volts-before V --volts-keyed V`; `--owner-stop` records the owner's stop. One CSV per band: `<runs>/hf-rows/<ELF SHA-256, 16>/hf-<band>.csv` (a new image starts each band again).
+- Frequencies (choices; the dial guard takes exactly these, `TX_BANDS` replaced in the `hf` path only): CW / FM carrier: 160 m 1.825 / 1.910; 80 m 3.550 / 3.750; 60 m 5.3585 both (the channel's centre); 40 m 7.030 / 7.165 (tx-row's own); 30 m 10.120 both; 20 m 14.050 / 14.250; 17 m 18.085 / 18.140; 15 m 21.050 / 21.350; 12 m 24.905 / 24.960; 10 m 28.050 / 29.600 MHz.
+- Sequence per band and mode: Bn.1 step 1; Bn.3 gate step 1 and the readable step (P16: 160 m 5, 80 m 6, 40 m 9, 20 and 17 m 10; other bands need `--gate-step 2-10`, kept in the CSV); Bn.4 ladder steps above the gate. Bn.2 (tune) is not in the runner.
+- Ladder (measured bands): 1, 5, 10, 15, 20, 25, and every step from the lower of the plan's start and the brief's "last step under 10 W": 160 m 10-25; 80 m 10-17; 40 and 20 m 10, 15-22; 17 m 10-20. Never a step P16 puts at 21 W or more. Unmeasured bands: 5, 10, 15, 20, 25 after the gate, every step once the owner's meter read 1 W (the plan's choice), to 25. 10 m FM: one row, step 1, refused until 10 m CW's step 1 has the owner's readings.
+- Key-ups 5 s; rest before each key-up after a band's first: 35 s from the last record (written after the unkey) and the PA, read live (`meters.temp_c`, `have_temp`), within 2 C of the band's first reading; polled up to 300 s, then refused.
+- Who keys: the coordinator alone only at step 1 on 40, 160, 80, 20, 17 m, with `--owner-ok`; every other row needs `--owner-watching`, whoever keys; refused otherwise with one line. `--swr-skip-owner` is not taken by the `hf` rows: their gate is the owner's SWR meter.
+- Stop rules (each ends the band, every mode; nothing of it keys again on this image): a trip flag (watt 2, SWR 4, heat 16) or reason; PA peak 60 C or more, or not known; PA rise more than twice the step before's; our valid SWR up 0.3 on the sequence's first valid one; a failed row check; a keyed row whose record could not be read; the owner's watts 21 W or more; the owner's SWR over 2.0, or up 0.3 on step 1's; keyed volts under 9 V or 1 V under step 1's; `--owner-stop`. Added from the plan: Bn.1 over 1 W.
+- Record per step: UTC, unkey time, band, mode, block, step, Hz, who keyed, watching, gate, key-up count, ms keyed, our forward, reflected, SWR and its validity, flags, reason, PA at key-up / peak / unkey, raw counts at the peak, at rest, first, steady and now (TXL3), the owner's watts and SWR, volts before and keyed, the stop line, the row file.
+
+## Defaults chosen (not in the brief)
+- A PA rise under 1 C counts as 1 C for the "twice the step before's" rule (the reading is whole degrees); without it every 0 C step would stop the next.
+- "Up 0.3" and "1 V under" stop at equality. Bn.3's step-1 key-up stands for the ladder's step 1.
+- Left out from the plan's list: "under 7 % more watts on two steps" (P16 reads 0 W for steps 1-8 on 20 and 17 m, so it would stop every ladder there) and "a peak past 25 W" (the 21 W stop acts first).
+
+## Tests (on the tree committed as 2c6eb456)
+- `test_hfrows.py`: 41 passed (frequencies, ladders and the 21 W ceiling, sequences, gate step, who keys, each stop rule, the dry run, a keyed step 1 to its record, the readings, the stop, the dial guard). The first run failed one test of mine (it looked for a field name the dry run doesn't print), fixed in the test.
+- `test_run.py -k tx_row`: 84 passed.
+- Dry run after the commit, `tx-row hf 40m cw` on `pmr171-wt/ab-copy-keyed/build/uhsdr/fw-i40h7-pmr171.elf` (not built by this job; it has no "TXL3" string): sequence, who keys and fields printed, exit 0.
+
+## Open: blocks the ladder at the sitting
+- That dry run printed `pa_c not found, pa_ok not found`, while gdb asked directly, the same way, finds both (0x240246b8/2, 0x240246ad/1). Cause not known. Until it's found, the rest rule refuses every key-up after a band's first ("the PA temperature is not read live"): it fails safe, but only Bn.1 can run. The stand-in rig has no PA fields, so no host test covers the live read.
+
+## Questions for the owner
+1. An FM carrier on the 60 m channel (5.3585 MHz) and on 30 m: key them, or CW only there?
+2. The frequencies above: keep them?
+
+## Next
+Find why `resolve()` drops the two PA fields (run it on that ELF, print gdb's parts 8 and 9), fix, add a rig test with the PA fields; then `tx-row hf BAND MODE ELF --dry-run` on the sitting's image for every band.
