@@ -3165,9 +3165,21 @@ def test_swd_khz_sets_adapter_speed(rig):
 TXL, EXPS = 0x24000804, 0x24003000
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),
        "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2), "ts.vfo_mem_mode": (0x24009390, 1),
-       "ts.tune_power_level": (0x2400940D, 1)}
+       "ts.tune_power_level": (0x2400940D, 1), "'pmr171_uikeys_glue.c'::st.rx.sel": (0x2400A001, 1)}
+XITF = "'pmr171_uikeys_glue.c'::st.rx.sel"
+WATT_ON, WATT_W = 0x24003300, 0x24003301
+# gdb's print of the two tables, as the image before #61 has them (672 and 673) and after (673 renamed)
+GDB_TABLES = {"ConfigEntryInfo": "{{typeId = 1, id = 672, val_ptr = 0x%x <pmr171_watt_on>, val_default = 1}, "
+              "{typeId = 1, id = 673, val_ptr = 0x%x <pmr171_watt_w>, val_default = 21}}" % (WATT_ON, WATT_W),
+              "st_table": "{{key = 672, group = 2 '\\002', kind = 1 '\\001', mul = 1 '\\001', lo = 0, hi = 1, step = 1, "
+              "label = 0x8123 \"Watt limit\", unit = 0x8130 \"\"}, {key = 673, group = 2 '\\002', mul = 1 '\\001', "
+              "lo = 1, hi = 50, step = 1, label = 0x8140 \"HF watt limit\", unit = 0x8150 \" W\"}}"}
+GDB_TABLES_61 = {"ConfigEntryInfo": "{{typeId = 1, id = 673, val_ptr = 0x%x <pmr171_watt_w>, val_default = 21}}" % WATT_W,
+                 "st_table": "{{key = 673, group = 2 '\\002', mul = 1 '\\001', lo = 1, hi = 50, step = 1, "
+                 "label = 0x8140 \"Watt protection\", unit = 0x8150 \" W\"}}"}
 FAKE_GDB = r'''import json, os, sys
 f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
+P = json.loads(os.environ.get("STANDIN_GDB_PRINT", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:
     log.write("gdb\n")
 a, k = sys.argv[1:], 0
@@ -3185,11 +3197,15 @@ for i, x in enumerate(a[:-1]):
         k += 1
         v = f.get(e[13:-1])
         print("$%d = %d" % (k, v[1]) if v else 'No symbol "x" in current context.')
+    elif e.startswith("print ") and e[6:] in P:
+        k += 1
+        print("$%d = %s" % (k, P[e[6:]]))
 '''
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25,
+           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10)):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
@@ -3201,14 +3217,18 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
     g.chmod(0o755)
     rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in fields.items()}),
-                   STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
+                   STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0",
+                   STANDIN_GDB_PRINT=json.dumps(tables))
     b = rig.mem["bytes"]
     b.update({"0x%08x" % TXF["ts.power_level"][0]: 25 - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
               "0x%08x" % TXF["ts.dmod_mode"][0]: mode, "0x240030be": 1,
-              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune})
+              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune,
+              "0x%08x" % WATT_ON: watt[0], "0x%08x" % WATT_W: watt[1]})
+    if XITF in TXF:
+        b["0x%08x" % TXF[XITF][0]] = xit
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
-    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    w = [0x54584C32, 0, hz, ms, 5000, 100, 110, step, 1000, 1000, 100 | scale << 16, 0, 31, 0, 0]   # TXL2, 15 words
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
     rig.mem["persist"] = {"0x%08x" % (TXL + 4): list(count), "0x%08x" % (TXL + 44): list(flags)}
     e = [1, 0x00080000, exp2, 0, 0, 0x0101, 0]
@@ -3216,7 +3236,25 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     p = rig.memf.with_name(rig.memf.name + ".persist")
     if p.exists():
         p.unlink()
+    if confirm:   # a step-1 key-up's SWR into the antenna tx_run names, which rows above step 1 need first
+        step1_file(rig, elf)
     return elf
+
+
+def step1_file(rig, elf, name="row-02-20261216T000000Z.txt", age_s=60, sha=None, result="result: passed",
+               fwd=5.0, refl=0.10, swr=1.10, valid="yes", keyups=0, extra="", scale=100):
+    """A finished step-1 row file as do_row writes one: its start time age_s ago, the ELF's SHA-256, the
+    key-up count it ended with, the SWR lines and the result line (result=None: a row stopped before it)."""
+    rows = rig.tmp / "rows"
+    rows.mkdir(parents=True, exist_ok=True)
+    at = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - age_s))
+    sha = sha or hashlib.sha256(open(elf, "rb").read()).hexdigest()
+    t = ("tx-row 2: step 1\nstarted %s UTC\nELF SHA-256: %s\nantenna: dummy load\nkey-ups since start: %d\n"
+         "peak forward W: %.2f\nreflected W: %.2f\nSWR: %.2f\nSWR valid: %s\n%s%s%s"
+         % (at, sha, keyups, fwd, refl, swr, valid, "meter scale %%: %d\n" % scale if scale is not None else "",
+            result + "\n" if result else "", extra))
+    (rows / name).write_text(t)
+    return rows / name
 
 
 def tx_run(rig, *a):
@@ -3261,6 +3299,7 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("14", dict(step=25, mode=2, hz=7030000, pitch=600), (), "CW pitch 600 Hz, the row needs 400 Hz"),
     ("5", dict(flags=(1,)), (), "the radio reads keyed before the row: unkey first"),
     ("5", dict(), ("--key-by", "coordinator", "--owner-ok"), "step 5: only the owner keys this row"),
+    ("5", dict(), ("--key-by", "coordinator", "--owner-watching"), "the coordinator keys only at step 1 and with the owner's OK"),
     ("18", dict(step=1), ("--key-by", "coordinator"), "the coordinator keys only at step 1 and with the owner's OK"),
     ("2", dict(step=1), (), "row 2 reads at --swd-khz 1000"),
     ("20", dict(), (), "row 20 is not served over SWD"),
@@ -3269,6 +3308,11 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("5", dict(split=0x80), (), "split is on (ts.vfo_mem_mode = 0x80): the row keys on the dial"),
     ("5", dict(fields={k: v for k, v in TXF.items() if k != "ts.vfo_mem_mode"}), (), "split could not be read"),
     ("16", dict(step=25, tune=24), (), "power step 1, the row needs step 25"),
+    ("5", dict(xit=2), (), "XIT is on ('pmr171_uikeys_glue.c'::st.rx.sel = 2): the key-up would move off the dial"),
+    ("5", dict(fields={k: v for k, v in TXF.items() if k != XITF}), (), "XIT could not be read"),
+    ("10", dict(step=25, watt=(1, 21)), (), "HF watt limit (setting 673) is 21 W, the row needs 10 W: set it first"),
+    ("10", dict(step=25, watt=(0, 10)), (), "Watt limit (setting 672) is off, the row needs on: set it first"),
+    ("10", dict(step=25, tables={}), (), "this image has no setting 673"),
 ])
 def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
     if n == "2" and kw.get("step") == 1 and "--swd-khz" in extra:
@@ -3338,7 +3382,7 @@ def test_tx_row_exp0_bit3_keyed(rig):
 def test_tx_row_owner_watts_and_ratios(rig):
     rows = rig.tmp / "rows"
     for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
-        elf = tx_rig(rig, step=step)
+        elf = tx_rig(rig, step=step, scale=100)   # no scale saved: the ratio at x1 is the meter's
         p = tx_run(rig, str(n), elf)
         assert p.returncode == 0, p.stdout
         path, _ = tx_file(p)
@@ -3352,7 +3396,7 @@ def test_tx_row_owner_watts_and_ratios(rig):
     assert "check: ours 5.00 W within 10 % of the owner's: yes (7.4 %)" in q.stdout, q.stdout
     q = tx_run(rig, "8", "--owner-watts", "5", "--row-file", path)
     assert q.returncode == 2 and "is not a file of row 8" in q.stdout, q.stdout
-    assert len(list(rows.glob("row-*.txt"))) == 5
+    assert len(list(rows.glob("row-*.txt"))) == 6   # 5 and tx_rig's step-1 file
 
 
 def test_tx_row_one_reads_without_a_key_up(rig):
@@ -3503,3 +3547,412 @@ def test_probe_type_jlink_verify_app(rig):
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
     assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+
+
+# txrows-followup: the follow-ups from PR #34's review
+def test_tx_row_higher_step_needs_swr_at_step_1(rig):
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("refused: row 5 keys at step 5: first a step-1 key-up (row 2, 3 or 4) into "
+                                  "'dummy load' on 40 m") in p.stdout, p.stdout
+    assert rig.calls() == []
+    elf = tx_rig(rig, step=1, confirm=False)
+    p = tx_run(rig, "2", elf, "--swd-khz", "1000")
+    assert p.returncode == 0, p.stdout
+    _, t = tx_file(p)
+    sha = hashlib.sha256(open(elf, "rb").read()).hexdigest()
+    assert "antenna: dummy load\n" in t and "SWR: 1.10\nSWR valid: yes\n" in t, t
+    # what the gate reads later: the ELF's SHA-256, the key-up count it ended with, a passed result line
+    assert "ELF SHA-256: %s\n" % sha in t and "key-ups since start: 1\n" in t and t.endswith("result: passed\n"), t
+    # the radio's count goes on from the step-1 row's 1
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
+    p = rig.run("tx-row", "5", elf, "--rows-dir", str(rig.tmp / "rows"), "--antenna", "the dipole")
+    assert p.returncode == 2 and "into 'the dipole' on 40 m" in p.stdout, p.stdout
+    assert "does not count: its antenna is 'dummy load'" in p.stdout, p.stdout
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and ("antenna and SWR before step 5: SWR 1.10 at step 1 into 'dummy load' (row 2, row-02-"
+                                  in p.stdout), p.stdout
+    assert "step-1 row: 0 min old (limit 30), passed, same ELF (SHA-256 %s)" % sha[:16] in p.stdout, p.stdout
+    assert "key-up count 1, not under the step-1 row's 1" in p.stdout, p.stdout
+    step1_file(rig, elf, name="row-02-20991231T000000Z.txt", age_s=0, swr=2.50, keyups=1)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the SWR at step 1 into 'dummy load' was 2.50 (row 2, row-02-20991231T000000Z.txt): "
+                                  "over 2.0") in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("scale,want", [(200, "4600, at x1: save it as the meter scale (setting 876)"),
+                                        (2300, "52900, at x1: outside the meter scale's 50-5000 %, not saved")])
+def test_tx_row_ratios_at_x1_with_a_saved_scale(rig, scale, want):
+    # the peak forward in the key-up record is the meter's, times the scale saved then
+    for n, step in ((5, 5), (6, 10), (7, 15), (8, 25)):
+        elf = tx_rig(rig, step=step, scale=scale)
+        path, t = tx_file(tx_run(rig, str(n), elf))
+        assert "meter scale %%: %d\n" % scale in t, t
+        q = tx_run(rig, str(n), "--owner-watts", "115", "--row-file", path)
+        assert "ratio owner / forward at x1 (meter scale %d %%): %.3f" % (scale, 23 * scale / 100.0) in q.stdout, q.stdout
+    assert "scale (the plan's mean x 100, to the nearest 10): " + want in q.stdout, q.stdout
+
+
+def test_tx_row_probe_type_reaches_the_nested_rows(rig):
+    elf = tx_rig(rig, step=5)
+    p = tx_run(rig, "5", elf, "--probe-type", "jlink", "--probe-serial", "801234567")
+    assert p.returncode == 0, p.stdout
+    _, t = tx_file(p)
+    assert "run.py diag %s --probe-type jlink --probe-serial 801234567" % elf in t, t
+    argvs = [json.loads(line) for line in rig.log.read_text().splitlines()]
+    assert len(argvs) > 3
+    for argv in argvs:   # the row's own sessions and the nested rows' alike, the probe's words once
+        assert argv[:6] == ["-f", "interface/jlink.cfg", "-c", "transport select swd", "-c",
+                            "adapter serial 801234567"], argv
+        assert argv.count("transport select swd") == 1 and "interface/stlink.cfg" not in argv, argv
+    assert tx_run(rig, "5", elf, "--probe-serial", "80 12").returncode != 0
+
+
+def test_tx_row_rit_is_no_guard(rig):
+    """R/X on RIT (1) moves receive only: the row keys as usual. XIT (2) refuses (the guards' table)."""
+    elf = tx_rig(rig, xit=1)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "the owner keys now" in p.stdout, p.stdout
+
+
+def test_tx_row_10_reads_the_watt_setting_by_id(rig):
+    """Row 10 reads setting 673 (and 672 where the image has it) by id, named as the image's settings table
+    names it: "HF watt limit" before #61, "Watt protection" after."""
+    for tables, names in ((GDB_TABLES, ("HF watt limit (setting 673): 10 W", "Watt limit (setting 672): on",
+                                        "set first: HF watt limit 10 W, Watt limit on")),
+                          (GDB_TABLES_61, ("Watt protection (setting 673): 10 W", "set first: Watt protection 10 W"))):
+        shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)
+        elf = tx_rig(rig, step=25, tables=tables, flags=(0, 0, 1, 3, 2, 2, 2, 2))
+        p = tx_run(rig, "10", elf)
+        assert p.returncode == 0 and all(n in p.stdout for n in names), p.stdout
+        assert ("Watt limit (setting 672)" in p.stdout) == (tables is GDB_TABLES), p.stdout
+
+
+def test_tx_row_still_keyed_at_the_rows_key_time():
+    """"still keyed: unkey now" comes at the row's key time plus KEY_GRACE_S, not 60 s later; row 18's key
+    time runs to the end of its TX timer window (42 s)."""
+    import types
+    spec = importlib.util.spec_from_file_location("pmr171_txrows_k", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "txrows.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    assert t.key_deadline(t.ROWS[5]) == 3 + t.KEY_GRACE_S and t.key_deadline(t.ROWS[18]) == 42 + t.KEY_GRACE_S
+    clk, lines, fails = [0.0], [], []
+    def session(title, cmds):
+        clk[0] += 1.0
+        return [clk[0]]
+    def state(rd, txl):   # keyed from the first poll until 9 s, then released
+        return [t.run.TXL_MAGIC, 1, 7165000, 9000, 0, 0, 0, 5, 0, 0, 0, 1 if rd[0] < 9 else 0, 0, 0, 0]
+    t.time = types.SimpleNamespace(monotonic=lambda: clk[0], sleep=lambda s: None)
+    t.txl_state, t.exp_rows = state, lambda rd, e: None
+    t.row_step = lambda sp, rd, f: (5, "ts.power_level", 20)
+    row = types.SimpleNamespace(spec=t.ROWS[5], args=types.SimpleNamespace(wait=30, antenna="x", key_by="owner", elf="x.elf"),
+                                session=session, sub=lambda *a: (0, []), check=lambda l, ok: None,
+                                add=lambda *l, show=False: lines.extend((clk[0], x) for x in l),
+                                fail=fails.append)
+    w = t.keyup(row, {"step": (1, 1)}, 0, None, 0, [])
+    warn = [c for c, l in lines if l.startswith("still keyed")]
+    assert w is not None and not fails and len(warn) == 1 and warn[0] <= 3 + t.KEY_GRACE_S + 1, (warn, lines)
+
+
+def test_tx_row_swr_under_the_floor_and_the_owners_swr(rig):
+    # 16 Dec 2026: step 1 read 0.01 W forward and 0.02 W reflected, flagged valid; under the meter's floor
+    # it is no SWR; a typed --owner-swr on that file does not confirm it (Aram's review of PR #70, round 4: on
+    # 40 m the outside meter reads 0 W at step 1 too); row 23 must
+    rows = rig.tmp / "rows"
+    elf = tx_rig(rig, step=5, confirm=False)
+    f = step1_file(rig, elf, name="row-02-20991231T000000Z.txt", fwd=0.01, refl=0.02, swr=1.00)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    assert "does not count: forward too low to measure SWR (peak forward 0.01 W, under 0.08 W)" in p.stdout, p.stdout
+    p = rig.run("tx-row", "2", "--owner-swr", "0.5", "--row-file", str(f), "--rows-dir", str(rows))
+    assert p.returncode == 2 and "an SWR is 1.0 or more" in p.stdout, p.stdout
+    p = rig.run("tx-row", "2", "--owner-swr", "1.4", "--row-file", str(f), "--rows-dir", str(rows))
+    assert p.returncode == 0 and "owner SWR: 1.40" in f.read_text(), p.stdout
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("does not count: forward too low to measure SWR (peak forward 0.01 W, under 0.08 W); "
+                                  "row 23 at step 11 must confirm instead") in p.stdout, p.stdout
+    assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+    # row 23 still keys on that file: the step-1 row passed every check but the floor
+    elf = tx_rig(rig, step=11, confirm=False)
+    p = tx_run(rig, "23", elf)
+    assert p.returncode == 0 and "read under the meter's floor (row 2, row-02-20991231T000000Z.txt)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("swr,own,code,want", [
+    (14.0, "1.3", 2, "the SWR at step 1 into 'dummy load' was 14.00 (row 2,"),
+    (1.10, "1.6", 0, "SWR 1.60 at step 1 into 'dummy load' (row 2,"),
+    (1.60, "1.1", 0, "SWR 1.60 at step 1 into 'dummy load' (row 2,"),
+])
+def test_tx_row_swr_the_worse_of_ours_and_the_owners(rig, swr, own, code, want):
+    # Aram's review of PR #70, round 4: a typed 1.3 replaced the radio's own valid 14.0 without a word; the
+    # worse of the two is used wherever both are in a step-1 row's file
+    rows = rig.tmp / "rows"
+    elf = tx_rig(rig, step=5, confirm=False)
+    f = step1_file(rig, elf, name="row-02-20991231T000000Z.txt", swr=swr)
+    p = rig.run("tx-row", "2", "--owner-swr", own, "--row-file", str(f), "--rows-dir", str(rows))
+    assert p.returncode == 0 and ("owner SWR: %.2f" % float(own)) in f.read_text(), p.stdout
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == code and want in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_on_the_owners_word(rig):
+    # 16 Dec 2026: the owner saw no SWR on the radio and said to go on; --swr-skip-owner records that in the row.
+    # Review of PR #141: only with --owner-watching, only for the first row above step 1 after a step-1 row that
+    # read no SWR, and the key-up count check runs either way
+    (rig.tmp / "rows").mkdir(parents=True, exist_ok=True)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "first a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    # refused without --owner-watching, before anything is read
+    p = tx_run(rig, "5", elf, "--swr-skip-owner")
+    assert p.returncode == 2 and "--swr-skip-owner needs --owner-watching" in p.stdout + p.stderr, (p.stdout, p.stderr)
+    assert "row file: " not in p.stdout and rig.calls() == [], p.stdout
+    # no step-1 key-up at all: nothing to skip from
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the skip is for a step-1 key-up (row 2, 3 or 4)" in p.stdout, p.stdout
+    # the step-1 row must count in every other way: an old, unfinished file of another image refuses
+    step1_file(rig, elf, age_s=3600, sha="0" * 64, result=None, fwd=0.02)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "does not count: no passed result line" in p.stdout, p.stdout
+    # and its key-up count is still checked against the radio's
+    step1_file(rig, elf, fwd=0.02, keyups=9)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the radio's key-up count is 0, under the 9" in p.stdout, p.stdout
+    # a step-1 row under the meter's floor: the first row above step 1 goes on, its count checked
+    step1_file(rig, elf, fwd=0.02, keyups=0)
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 0 and "not confirmed; skipped on the owner's word (--swr-skip-owner)" in p.stdout, p.stdout
+    assert "key-up count 0, not under the step-1 row's 0" in p.stdout, p.stdout
+    assert "skipped on the owner's word" in tx_file(p)[1]
+    # used at a second gate: refused, that row keeps its gate
+    elf = tx_rig(rig, step=10, confirm=False)
+    p = tx_run(rig, "6", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the skip covers only the first row above step 1 after the step-1 row" in p.stdout \
+        and "this row keeps its SWR gate" in p.stdout and "keys now" not in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_with_a_reading_keeps_the_gate(rig):
+    # the step-1 row read an SWR: the skip doesn't apply, and a reading over the limit still refuses
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, swr=3.0)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "has an SWR reading, so the gate runs" in p.stdout, p.stdout
+    assert "the SWR at step 1 into 'dummy load' was 3.00" in p.stdout and "skipped on" not in p.stdout, p.stdout
+
+
+# The rig's byte reads: 0 the state read, 1 the key-up poll, 2 the keyed loop's first poll with LOOP's flags (the
+# default flags unkey by then); with PRE's flags, 1 is a poll before the key-up and 2 the key-up poll
+LOOP, PRE = dict(flags=(0, 0, 1, 1, 1, 0, 0, 0)), dict(flags=(0, 0, 0, 1, 1, 0, 0, 0), count=(0, 0, 0, 1, 1, 1, 1, 1))
+
+
+@pytest.mark.parametrize("at,kw,moved,why", [
+    # review-70 L2: the key-up poll's check and the keyed loop's, each on its own
+    (1, {}, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (1, {}, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    (2, LOOP, 7100000, "the dial while keyed: 7100000 Hz, the row's is 7165000 Hz: unkey now; the row stops here"),
+    (2, LOOP, 7300000, "the dial while keyed: 7300000 Hz, outside the bands these rows use (40 m, 20 m, 2 m): unkey now"),
+    # review-70 L1: a poll before the key-up
+    (1, PRE, 7100000, "the dial before the key-up: 7100000 Hz, the row's is 7165000 Hz: do not key up; if keyed, "
+                 "unkey now; the row stops here"),
+])
+def test_tx_row_dial_moved_while_keyed_stops_the_row(rig, at, kw, moved, why):
+    # review of PR #141: the dial was read once before the key-up; the keyed poll reads it too
+    elf = tx_rig(rig, **kw)
+    for i in range(4):
+        rig.mem["persist"]["0x%08x" % (TXF["df.tune_new"][0] + i)] = [7165000 >> 8 * i & 0xFF] * at + [moved >> 8 * i & 0xFF]
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3 and why in p.stdout, p.stdout
+    assert "unkeyed:" not in p.stdout and why in tx_file(p)[1], p.stdout
+
+
+@pytest.mark.parametrize("addr,kw,seq,why", [
+    # review-70 M2: the step and the keyed frequency are checked in every keyed poll, and one off the row stops it;
+    # the keyed frequency is a txlast word: read 2 the key-up poll, 4 the keyed loop's first (3 is diag keyed's)
+    ("step", {}, [20, 24], "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now; the row stops here"),
+    ("step", LOOP, [20, 20, 15], "keyed at step 10 (ts.power_level = 15), the row's is 5: unkey now; the row stops here"),
+    ("freq", {}, [7165000, 7165000, 7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now; "
+                                          "the row stops here"),
+    ("freq", LOOP, [7165000] * 4 + [7100000], "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: "
+                                                   "unkey now; the row stops here"),
+    # review-70 L1: the step in a poll before the key-up
+    ("step", PRE, [20, 15], "step 10 before the key-up (ts.power_level = 15), the row's is 5: do not key up; if keyed, "
+                       "unkey now; the row stops here"),
+])
+def test_tx_row_step_or_frequency_off_the_row_stops_it(rig, addr, kw, seq, why):
+    elf = tx_rig(rig, **kw)
+    rig.mem["persist"]["0x%08x" % (TXF["ts.power_level"][0] if addr == "step" else TXL + 8)] = seq
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 3 and why in p.stdout, p.stdout
+    assert "unkeyed:" not in p.stdout and why in tx_file(p)[1], p.stdout
+
+
+def test_tx_row_swr_skip_once_by_the_radios_count(rig):
+    # review-70 M1: a key-up since the step-1 row, with a row file or none, uses the skip up
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
+    step1_file(rig, elf, fwd=0.02, keyups=0)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the radio's key-up count is 1, the step-1 row ended with 0" in p.stdout \
+        and "keys now" not in p.stdout and "skip is used" in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_not_after_more_reflected(rig):
+    # review-70 L3: more reflected than forward at step 1 is a fault to check, not a reading too small to make
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=0.50, refl=0.60, swr=1.00)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "read more reflected than forward" in p.stdout and "keys now" not in p.stdout \
+        and "skipped on" not in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("kw,why", [
+    # review of #70 (17 Dec 2026), M2: only "forward too low" is skipped; an invalid SWR or no meter scale keeps the gate
+    (dict(fwd=0.50, refl=0.20, swr=4.50, valid="no"), "doesn't count for the skip: its SWR is not valid"),
+    (dict(fwd=0.02, refl=0.00, swr=1.00, scale=None), "doesn't count for the skip: no meter scale inside it"),
+])
+def test_tx_row_swr_skip_only_for_a_reading_too_small(rig, kw, why):
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, **kw)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and why in p.stdout and "keys now" not in p.stdout and "skipped on" not in p.stdout, \
+        p.stdout
+
+
+def test_tx_row_swr_skip_under_the_floor_with_the_reflected_offset(rig):
+    # under the forward floor, more reflected than forward is the reflected reading's fixed offset (22-25 mW into a
+    # good load, #15 on 18 Dec 2026), not a fault: the skip still goes on, its count checked
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=0.01, refl=0.02, swr=1.00, keyups=0)
+    p = tx_run(rig, "5", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 0 and "skipped on the owner's word (--swr-skip-owner)" in p.stdout, p.stdout
+
+
+def test_tx_row_swr_skip_reaches_only_the_confirm_rows_step(rig):
+    # review of #70 (17 Dec 2026), M3: from a step-1 row that read no SWR, the skip can't jump past row 23's step 11
+    elf = tx_rig(rig, step=25, confirm=False)
+    step1_file(rig, elf, fwd=0.02, keyups=0)
+    p = tx_run(rig, "8", elf, "--swr-skip-owner", "--owner-watching")
+    assert p.returncode == 2 and "the skip reaches only step 11 (row 23 confirms the SWR there)" in p.stdout \
+        and "keys now" not in p.stdout and rig.calls() == [], p.stdout
+
+
+# Aram's review of PR #70 (16 Dec 2026): the step-1 row counts only if it measured an SWR, finished with a
+# passed result, is under 30 min old and was made with this image, and the radio's key-up count hasn't gone back
+@pytest.mark.parametrize("kw,why", [
+    (dict(fwd=0.06, refl=0.00, swr=1.00), "forward too low to measure SWR (peak forward 0.06 W, under 0.08 W)"),
+    (dict(fwd=0.02, refl=0.00, swr=1.00), "forward too low to measure SWR (peak forward 0.02 W, under 0.08 W)"),
+    (dict(fwd=0.50, refl=0.60, swr=1.00), "more reflected than forward: no SWR"),
+    # Aram's review of PR #70, round 3: the row's peak forward has the meter scale in it, the floor doesn't
+    (dict(fwd=0.85, refl=0.80, swr=1.00, scale=1500), "forward too low to measure SWR (peak forward 0.85 W, "
+                                                      "0.057 W at x1 by the meter scale 1500 %, under 0.08 W)"),
+    (dict(scale=None), "no meter scale inside it"),
+    (dict(scale=20), "its meter scale 20 % is outside 50-5000 %"),
+    (dict(age_s=31 * 60), "31 min old, over the 30 min limit"),
+    (dict(age_s=-3600), "its start time is in the future"),
+    (dict(sha="ab" * 32), "made with another image (ELF SHA-256 abababababababab, this one "),
+    (dict(result=None), "no passed result line (the row stopped before its end, or a check failed)"),
+    (dict(result="result: 1 check failed: exit 3"), "no passed result line"),
+])
+def test_tx_row_step_1_row_that_does_not_count(rig, kw, why):
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, **kw)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-02-20261216T000000Z.txt, does not count: "
+                                  + why) in p.stdout, p.stdout
+    assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+
+
+def test_tx_row_step_1_row_newest_by_its_own_time(rig):
+    # the newest by the start time inside the file, not by its name: a newer file name with an old start
+    # time doesn't count, and an older name made 1 min ago does
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, name="row-02-20991231T000000Z.txt", age_s=40 * 60, swr=1.90)
+    step1_file(rig, elf, name="row-03-20200101T000000Z.txt", age_s=60, swr=1.30)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "SWR 1.30 at step 1 into 'dummy load' (row 3, row-03-20200101T000000Z.txt)" \
+        in p.stdout, p.stdout
+
+
+def test_tx_row_key_up_count_gone_back_refuses(rig):
+    # the radio's count (0 in the state read) under the 3 the step-1 row ended with: restarted or another radio
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, keyups=3)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the radio's key-up count is 0, under the 3 the step-1 row ended with: the radio "
+                                  "restarted or is another radio since") in p.stdout, p.stdout
+    assert "keys now" not in p.stdout and no_writes(rig) is None, p.stdout
+
+
+def test_tx_row_newest_step_1_row_into_the_antenna_decides(rig):
+    # Aram's review of PR #70, round 3: a newer failed step-1 row into the same antenna is not passed over
+    # for an older good one; a newer row into another antenna doesn't count against it
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, name="row-02-20261216T000000Z.txt", age_s=20 * 60, swr=1.20)
+    step1_file(rig, elf, name="row-03-20261216T000100Z.txt", age_s=60, swr=9.90,
+               result="result: 1 check failed: exit 3")
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-03-20261216T000100Z.txt, does not count: "
+                                  "no passed result line") in p.stdout, p.stdout
+    assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+    (rig.tmp / "rows" / "row-03-20261216T000100Z.txt").unlink()
+    f = step1_file(rig, elf, name="row-04-20261216T000200Z.txt", age_s=30)
+    f.write_text(f.read_text().replace("antenna: dummy load", "antenna: the dipole"))
+    elf = tx_rig(rig, step=5, confirm=False)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "SWR 1.20 at step 1 into 'dummy load' (row 2, row-02-20261216T000000Z.txt)" \
+        in p.stdout, p.stdout
+
+
+def test_tx_row_23_confirms_where_step_1_reads_nothing(rig):
+    # Aram's review of PR #70, round 3: on 40 m steps 1-6 read 0.01 W; row 23 keys at step 11, the lowest
+    # step that read, and counts with the owner's outside SWR beside ours, the worse of the two
+    rows = rig.tmp / "rows"
+    elf = tx_rig(rig, step=5, confirm=False)
+    step1_file(rig, elf, fwd=0.01, refl=0.02, swr=1.00, age_s=120)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "row 23 at step 11 must confirm instead" in p.stdout, p.stdout
+    assert "(--owner-swr) or row" not in p.stdout, p.stdout
+    elf = tx_rig(rig, step=11, confirm=False)
+    p = tx_run(rig, "23", elf)
+    assert p.returncode == 0 and ("antenna and SWR before step 11: step 1 into 'dummy load' read under the meter's "
+                                  "floor (row 2, row-02-20261216T000000Z.txt)") in p.stdout, p.stdout
+    f, t = tx_file(p)
+    assert "SWR: 1.10\nSWR valid: yes\n" in t and t.endswith("result: passed\n"), t
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and ("the newest row 23 on 40 m, %s, does not count: no owner's SWR inside it"
+                                  % os.path.basename(f)) in p.stdout, p.stdout
+    p = rig.run("tx-row", "23", "--owner-swr", "1.30", "--row-file", f, "--rows-dir", str(rows))
+    assert p.returncode == 0, p.stdout
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and ("antenna and SWR before step 5: SWR 1.30 at step 11 into 'dummy load' (row 23, %s)"
+                                  % os.path.basename(f)) in p.stdout, p.stdout
+    assert "row 23: 0 min old (limit 30), passed, same ELF" in p.stdout, p.stdout
+    # the worse of the two: ours 1.10 against the owner's 1.05
+    p = rig.run("tx-row", "23", "--owner-swr", "1.05", "--row-file", f, "--rows-dir", str(rows))
+    elf = tx_rig(rig, step=5, confirm=False, count=(1, 1, 2, 2, 2, 2, 2, 2))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "SWR 1.10 at step 11" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("kw,why", [
+    (dict(fwd=0.01, refl=0.02, swr=1.00, age_s=31 * 60), "31 min old, over the 30 min limit"),
+    (dict(fwd=0.01, refl=0.02, swr=1.00, result=None), "no passed result line"),
+    (dict(fwd=0.01, refl=0.02, swr=1.00, sha="ab" * 32), "made with another image"),
+    (dict(fwd=0.50, refl=0.60, swr=1.00), "more reflected than forward"),
+])
+def test_tx_row_23_needs_a_step_1_row_that_counts_but_for_the_floor(rig, kw, why):
+    # row 23 keys at step 11 only after a step-1 row that passed every other check
+    elf = tx_rig(rig, step=11, confirm=False)
+    step1_file(rig, elf, **kw)
+    p = tx_run(rig, "23", elf)
+    assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-02-20261216T000000Z.txt, does not count: "
+                                  + why) in p.stdout, p.stdout
+    assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout

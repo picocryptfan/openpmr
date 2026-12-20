@@ -51,6 +51,7 @@ Each row is one key-up or one reading, with the owner there and told first. 40 m
 19. SWR trip on a known mismatch: only if the owner allows it, and how to make the mismatch without a dummy load is their call. New (tx-meter row 4).
 20. The stock backup flashed (WoM 9 Dec 18:44, the stock sitting): FM and CW at its full power, 3 s each, the owner's meter; one key-up on 20 m with the band index read (tx-cal-3). Our image back after.
 21. The stock on 2 m FM, the V/UHF antenna, its settings 1 and 2, DAC1 and the drive values read keyed, a 0.3 W stop (drive-gate.md §4). New.
+23. Step 11, FM, 7.165 MHz, 3 s, only where step 1 read under the meter's 0.08 W floor (on 40 m steps 1 to 6 read 0.01 W in `docs/reports/power-steps-16dec.md`): our SWR and the owner's outside SWR, added with `run.py tx-row 23 --owner-swr S --row-file FILE`; the worse of the two confirms the antenna before the higher steps. Runner row 23 (PR #70); number 22 is PR #73's.
 Optional: CAT 0x0C power off (WoM item 6). Not here: 10 m FM at step 1, which is `fm-10m`'s row (issue #15).
 
 ## 3. Jobs to run now, without the radio, best first
