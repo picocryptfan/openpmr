@@ -160,13 +160,17 @@ def resolve(elf, rows_dir):
     LTO image a file-static's lookup depends on the files gdb read before it (hf-rows-3: the meters glue's
     'pmr171_meters_glue.c'::meters fields fail after the ts and df fields, and are found when asked first)."""
     # hf-rows-8: the cache is keyed by the whole SHA-256 and keeps every field found; only the fields not in it
-    # are asked, so a dry run after the first complete lookup runs no gdb. A miss is never cached.
+    # are asked, so a dry run after the first complete lookup runs no gdb. A required field's miss is never cached.
+    # runner-21dec: an OPTIONAL field gdb answers "No symbol" for is cached as absent (null): this image (by its
+    # hash) has no such symbol, and asking again would run gdb on every dry run of an image before the curve.
     cache = os.path.join(rows_dir, "fields-%s.json" % elf_sha(elf))
-    known = {}
+    known, absent = {}, set()
     if os.path.exists(cache):
         with open(cache) as f:
-            known = {k: tuple(v) for k, v in json.load(f).items() if k in FIELDS and v}
-    ask = [(k, e) for k, e in FIELDS.items() if k not in known]
+            c = json.load(f)
+        known = {k: tuple(v) for k, v in c.items() if k in FIELDS and v}
+        absent = {k for k, v in c.items() if k in OPTIONAL and v is None}
+    ask = [(k, e) for k, e in FIELDS.items() if k not in known and k not in absent]
     MISSED.clear()
     if ask:
         exe = gdb_exe()
@@ -176,11 +180,14 @@ def resolve(elf, rows_dir):
         if again:
             out.update(gdb_fields(exe, elf, [(k, FIELDS[k]) for k in again])[0])
         found = {k: v for k, v in out.items() if v}
-        if found:
+        gone = {k for k, v in out.items() if not v and k in OPTIONAL
+                and MISSED.get(k, "").startswith("gdb: No symbol ")}
+        if found or gone:
             known.update(found)
+            absent |= gone
             os.makedirs(rows_dir, exist_ok=True)
             with open(cache + ".tmp", "w") as f:
-                json.dump(known, f)
+                json.dump(dict(known, **{k: None for k in absent}), f)
             os.replace(cache + ".tmp", cache)
         for k in found:
             MISSED.pop(k, None)

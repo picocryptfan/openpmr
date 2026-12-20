@@ -3271,10 +3271,12 @@ def test_tx_row_curve_marker_needed_only_for_the_curve_advice(rig):
     p = tx_run(rig, "5", elf, "--dry-run")
     assert p.returncode == 0 and "curve_rest (pmr171_meter_curve_live[0]) not found" not in p.stdout, p.stdout
     assert "curve_rest not found" in p.stdout, p.stdout
+    shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)   # each case its own rows folder (one stand-in ELF hash)
     elf = tx_rig(rig, step=5, tables=GDB_TABLES_988)
     p = tx_run(rig, "5", elf)
     assert p.returncode == 2 and "has the meter curve (setting 988) but no pmr171_meter_curve_live marker" in p.stdout, p.stdout
     assert "keys now" not in p.stdout
+    shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)   # each case its own rows folder (one stand-in ELF hash)
     elf = tx_rig(rig, step=5, tables=GDB_TABLES_988, txl3=TXL3_RAW, curve=(62.0, 0.343, 0.002125))
     p = tx_run(rig, "5", elf)
     assert p.returncode == 0 and "marker" not in p.stdout, p.stdout
