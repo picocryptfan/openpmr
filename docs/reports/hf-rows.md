@@ -39,5 +39,5 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-9.md`. Code and tests in 6e4738d6 (
 - Point 4: `--correct --step N` refuses when step N has that reading in more than one block and asks for the new `--block Bn.1|Bn.3|Bn.4`.
 - Not done: point 5 (the PA hold's base: the band's first reading, at both ends) and point 6 (who may clear or correct rests on `--owner-watching`; `--key-by` defaults to owner). Both change who decides or what the rest rule is, so they are the owner's call. Proposed for 6: `--clear-stop`/`--correct` refuse unless `--key-by owner` is typed, with no default.
 - Not covered by a test: an `--owner-stop` given while the row is keyed, end to end (the unit test covers `answer()` and `swap()`). Not checked (Aram's note): whether gdb finds `uwTick` in a real image.
-- Tests: the 6 new tests fail on fc2f43f4 (its hfrows.py in place; txrows.py unchanged) and pass on 6e4738d6. Full runs: TESTS.
+- Tests: the 6 new tests fail on fc2f43f4 (its hfrows.py in place; txrows.py unchanged) and pass on 6e4738d6. On 947e35ca (code as 6e4738d6): the 6 new tests, 6 passed, 67 deselected (exit 0). Owed: the full `test_hfrows.py` and `test_run.py -k tx_row` runs, held while the merge check of check-119 ran (from 08:56 UTC, one more queued).
 - Next: the owner's calls on points 5 and 6; then `tx-row hf BAND MODE ELF --dry-run` on the sitting's image.
