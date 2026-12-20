@@ -109,8 +109,8 @@ ROWS = {r["n"]: r for r in (
       settles="the scale ratio at step 25, and whether rows 5-8 agree within 10 %"),
     R(9, "step 25 again: ours within 10 % of the owner's meter", step=25, watts=True, within=0.10,
       settles="whether the meter scale shows the owner's watts"),
-    R(10, "the watt limit at 10 W (setting 673), step 25: it unkeys", step=25, flag_after=(2, "the watt limit acted"),
-      need={673: 10, 672: 1}, settles="that the watt limit acts"),
+    R(10, "the watt limit at 10 W (setting 673), at the step the owner names (--step): it unkeys", step=None,
+      owner_step=True, flag_after=(2, "the watt limit acted"), need={673: 10}, settles="that the watt limit acts"),
     R(11, "CW 7.030 MHz, straight key-down, step 5, exp 0 bit 3 as the stock leaves it", mode=CW, step=5,
       hz=7030000, key="straight key down, 3 s", exp0_bit3=None, settles="exp 0 bit 3 keyed in CW"),
     R(12, "CW step 25: watts, and where a second receiver hears the carrier", mode=CW, step=25, hz=7030000,
@@ -1036,6 +1036,18 @@ def do_row(row):
         row.add("ELF SHA-256: %s" % elf_sha(a.elf))
     if sp.get("serve"):
         raise Refused("row %s is not served over SWD: %s" % (sp["n"], sp["serve"]))
+    if sp.get("owner_step"):   # runner-21dec (aramder on #199): 672 is gone; a step the 40 m ladder put at 12-18 W
+        import hfrows
+        top = hfrows.max_step("40m")
+        if a.step is None:
+            raise Refused("row %d keys at a step the 40 m ladder measured at 12-18 W on the owner's meter: the owner "
+                          "names it with --step" % sp["n"])
+        if not 1 <= a.step <= top:
+            raise Refused("--step %d: row %d keys at steps 1-%d, under the 40 m ladder's 21 W stop"
+                          % (a.step, sp["n"], top))
+        sp["step"] = a.step
+        row.add("step %d, named by the owner (the 40 m table: %s W at it)" % (a.step, hfrows.P16["40m"][a.step - 1]),
+                show=True)
     if sp.get("khz") and a.swd_khz != sp["khz"]:
         raise Refused("row %s reads at --swd-khz %d" % (sp["n"], sp["khz"]))
     if sp["keyup"] and not a.antenna:
@@ -1163,6 +1175,8 @@ def main(argv):
     ap.add_argument("--rows-dir", default=DEFAULT_ROWS_DIR)
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
     ap.add_argument("--backup", help=argparse.SUPPRESS)
+    ap.add_argument("--step", type=int, help="row 10 only: the step the owner names, one the 40 m ladder measured "
+                    "at 12-18 W on the owner's meter")
     ap.add_argument("--dry-run", action="store_true", help="resolve and cache the ELF's fields, nothing sent")
     a = ap.parse_args(argv)
     a.argv, a.runs_dir = argv, os.path.expanduser(a.runs_dir)

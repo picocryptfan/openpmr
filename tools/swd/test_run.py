@@ -3389,9 +3389,10 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("16", dict(step=25, tune=24), (), "power step 1, the row needs step 25"),
     ("5", dict(xit=2), (), "XIT is on ('pmr171_uikeys_glue.c'::st.rx.sel = 2): the key-up would move off the dial"),
     ("5", dict(fields={k: v for k, v in TXF.items() if k != XITF}), (), "XIT could not be read"),
-    ("10", dict(step=25, watt=(1, 21)), (), "HF watt limit (setting 673) is 21 W, the row needs 10 W: set it first"),
-    ("10", dict(step=25, watt=(0, 10)), (), "Watt limit (setting 672) is off, the row needs on: set it first"),
-    ("10", dict(step=25, tables={}), (), "this image has no setting 673"),
+    ("10", dict(step=20, watt=(1, 21)), ("--step", "20"), "HF watt limit (setting 673) is 21 W, the row needs 10 W: set it first"),
+    ("10", dict(step=20), (), "the owner names it with --step"),
+    ("10", dict(step=23), ("--step", "23"), "--step 23: row 10 keys at steps 1-22, under the 40 m ladder's 21 W stop"),
+    ("10", dict(step=20, tables={}), ("--step", "20"), "this image has no setting 673"),
 ])
 def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
     if n == "2" and kw.get("step") == 1 and "--swd-khz" in extra:
@@ -3438,8 +3439,8 @@ def test_tx_row_coordinator_step_and_no_key_up(rig):
 
 
 def test_tx_row_watt_limit_and_timer_checks(rig):
-    elf = tx_rig(rig, step=25, flags=(0, 0, 1, 1, 2, 2, 2, 2))
-    p = tx_run(rig, "10", elf)
+    elf = tx_rig(rig, step=20, flags=(0, 0, 1, 1, 2, 2, 2, 2))
+    p = tx_run(rig, "10", elf, "--step", "20")
     assert p.returncode == 0 and "check: the watt limit acted: yes" in p.stdout, p.stdout
     elf = tx_rig(rig, step=1, ms=40100, flags=(0, 0, 1, 1, 2 << 8, 2 << 8, 2 << 8, 2 << 8))
     p = tx_run(rig, "18", elf)
@@ -3510,8 +3511,8 @@ def test_tx_row_shown_lines_print_at_once(capsys):
 
 
 def test_tx_row_failed_checks_exit_3(rig):
-    elf = tx_rig(rig, step=25)
-    p = tx_run(rig, "10", elf)
+    elf = tx_rig(rig, step=20)
+    p = tx_run(rig, "10", elf, "--step", "20")
     assert p.returncode == 3 and "check: the watt limit acted: no" in p.stdout, p.stdout
     elf = tx_rig(rig, step=1)
     p = tx_run(rig, "18", elf)
@@ -3696,15 +3697,15 @@ def test_tx_row_rit_is_no_guard(rig):
 
 
 def test_tx_row_10_reads_the_watt_setting_by_id(rig):
-    """Row 10 reads setting 673 (and 672 where the image has it) by id, named as the image's settings table
-    names it: "HF watt limit" before #61, "Watt protection" after."""
-    for tables, names in ((GDB_TABLES, ("HF watt limit (setting 673): 10 W", "Watt limit (setting 672): on",
-                                        "set first: HF watt limit 10 W, Watt limit on")),
+    """Row 10 reads setting 673 by id, named as the image's settings table names it: "HF watt limit" before #61,
+    "Watt protection" after; 672, gone with watt-protect, is never read (runner-21dec)."""
+    for tables, names in ((GDB_TABLES, ("HF watt limit (setting 673): 10 W", "set first: HF watt limit 10 W")),
                           (GDB_TABLES_61, ("Watt protection (setting 673): 10 W", "set first: Watt protection 10 W"))):
         shutil.rmtree(str(rig.tmp / "rows"), ignore_errors=True)
-        elf = tx_rig(rig, step=25, tables=tables, flags=(0, 0, 1, 3, 2, 2, 2, 2))
-        p = tx_run(rig, "10", elf)
-        assert p.returncode == 0 and all(n in p.stdout for n in names), p.stdout
+        elf = tx_rig(rig, step=20, tables=tables, flags=(0, 0, 1, 3, 2, 2, 2, 2))
+        p = tx_run(rig, "10", elf, "--step", "20")
+        assert p.returncode == 0 and all(n in p.stdout for n in names) and "672" not in p.stdout, p.stdout
+        assert "step 20, named by the owner (the 40 m table: 16 W at it)" in p.stdout, p.stdout
         assert ("Watt limit (setting 672)" in p.stdout) == (tables is GDB_TABLES), p.stdout
 
 
