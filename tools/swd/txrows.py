@@ -824,19 +824,19 @@ def checks(row, w, txl, exps):
 
 def do_row(row):
     sp, a = row.spec, row.args
-    row.add("tx-row %d: %s" % (sp["n"], sp["what"]), "settles: %s" % sp["settles"],
+    row.add("tx-row %s: %s" % (sp["n"], sp["what"]), "settles: %s" % sp["settles"],
             "args: %r" % (a.argv,), "started %s" % run.utc("%Y-%m-%d %H:%M:%S UTC"))
     if a.elf:
         row.add("ELF SHA-256: %s" % elf_sha(a.elf))
     if sp.get("serve"):
-        raise Refused("row %d is not served over SWD: %s" % (sp["n"], sp["serve"]))
+        raise Refused("row %s is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("khz") and a.swd_khz != sp["khz"]:
-        raise Refused("row %d reads at --swd-khz %d" % (sp["n"], sp["khz"]))
+        raise Refused("row %s reads at --swd-khz %d" % (sp["n"], sp["khz"]))
     if sp["keyup"] and not a.antenna:
-        raise Refused("row %d keys up: name what it keys into with --antenna" % sp["n"])
+        raise Refused("row %s keys up: name what it keys into with --antenna" % sp["n"])
     if sp["keyup"]:
         row.add("antenna: %s" % a.antenna)
-        if sp["step"] > 1:
+        if sp["step"] > 1 and not sp.get("hf"):     # the HF rows (hfrows.py) gate on the owner's SWR meter
             swr_confirm(row)
     if sp.get("set"):
         row.add("set: %s" % sp["set"], show=True)
@@ -910,6 +910,11 @@ def do_row(row):
 
 
 def main(argv):
+    if argv[:1] == ["hf"]:          # the HF rows, every ham band 160-10 m: tools/swd/hfrows.py (job H)
+        spec = importlib.util.spec_from_file_location("pmr171_hfrows", os.path.join(HERE, "hfrows.py"))
+        hf = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hf)
+        return hf.main(argv[1:], globals())
     ap = argparse.ArgumentParser(prog="run.py tx-row", description="One TX row of docs/device-runs.md per call; "
                                  "never keys, never writes")
     ap.add_argument("n", type=int, choices=sorted(ROWS))

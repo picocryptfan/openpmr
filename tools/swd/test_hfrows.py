@@ -1,0 +1,197 @@
+"""tx-row hf (tools/swd/hfrows.py): the HF rows' sequence, dial guard, who keys and stop rules; the keyed path and the
+dry run through run.py with the stand-in openocd and gdb of test_run.py. Never a radio."""
+
+import argparse
+import csv
+import importlib.util
+import os
+
+import pytest
+
+from test_run import TXF, rig, tx_file, tx_rig  # noqa: F401 (rig: the fixture)
+
+_spec = importlib.util.spec_from_file_location("pmr171_hfrows_test", os.path.join(os.path.dirname(__file__), "hfrows.py"))
+hf = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(hf)
+
+# Region 2's ham bands (tools/rx-trial.py, steptable.py's HAM_HZ), the HF part
+HAM = {"160m": (1800000, 2000000), "80m": (3500000, 4000000), "60m": (5330500, 5406500), "40m": (7000000, 7300000),
+       "30m": (10100000, 10150000), "20m": (14000000, 14350000), "17m": (18068000, 18168000),
+       "15m": (21000000, 21450000), "12m": (24890000, 24990000), "10m": (28000000, 29700000)}
+
+
+def test_every_frequency_is_inside_its_ham_band():
+    assert set(hf.HZ) == set(HAM)
+    for b, hs in hf.HZ.items():
+        for h in hs:
+            assert HAM[b][0] <= h <= HAM[b][1], (b, h)
+
+
+@pytest.mark.parametrize("band,top,ladder", [
+    ("160m", 25, [1, 5] + list(range(10, 26))),
+    ("80m", 17, [1, 5] + list(range(10, 18))),
+    ("40m", 22, [1, 5, 10] + list(range(15, 23))),
+    ("20m", 22, [1, 5, 10] + list(range(15, 23))),
+    ("17m", 20, [1, 5] + list(range(10, 21))),
+])
+def test_ladder_steps_and_the_21_w_ceiling(band, top, ladder):
+    assert hf.max_step(band) == top
+    assert hf.ladder(band) == ladder
+    w = hf.P16[band]
+    assert all(w[s - 1] is None or w[s - 1] < 21 for s in ladder)
+    under = max(i + 1 for i, x in enumerate(w) if x is not None and x < 10)    # the brief's rule is covered
+    assert set(range(under, top + 1)) <= set(ladder)
+
+
+def recs(*steps, w="0"):
+    return [dict({k: "" for k in hf.COLS}, step=str(s), owner_w=w) for s in steps]
+
+
+def test_sequence_measured_band():
+    seq, done = [], []
+    while True:
+        n = hf.next_step("40m", "cw", recs(*done), 9)
+        if n is None:
+            break
+        seq.append(n)
+        done.append(n[1])
+    assert seq[:3] == [("Bn.1", 1), ("Bn.3 gate", 1), ("Bn.3 gate", 9)]
+    assert [s for _, s in seq[3:]] == [10] + list(range(15, 23))
+
+
+def test_sequence_unmeasured_band_goes_every_step_from_1_w():
+    assert hf.next_step("15m", "fm", recs(1, 1, 8), 8) == ("Bn.4 ladder", 10)
+    assert hf.next_step("15m", "fm", recs(1, 1, 8, 10), 8) == ("Bn.4 ladder", 15)
+    assert hf.next_step("15m", "fm", recs(1, 1, 8, 10, w="1.2"), 8) == ("Bn.4 ladder", 11)
+    assert hf.next_step("15m", "fm", recs(1, 1, 8, 25), 8) is None
+
+
+def test_10m_fm_is_one_row():
+    assert hf.next_step("10m", "fm", [], 1) == ("10 m FM row", 1)
+    assert hf.next_step("10m", "fm", recs(1), 1) is None
+
+
+def test_gate_step_needed_where_p16_has_none():
+    with pytest.raises(hf.Refused, match="--gate-step 2-10"):
+        hf.gate_of("30m", [], None)
+    with pytest.raises(hf.Refused, match="--gate-step 12: 2-10"):
+        hf.gate_of("30m", [], 12)
+    assert hf.gate_of("30m", [], 7) == 7 and hf.gate_of("40m", [], None) == 9
+
+
+def ns(**kw):
+    d = dict(key_by="owner", owner_ok=False, owner_watching=False)
+    d.update(kw)
+    return argparse.Namespace(**d)
+
+
+@pytest.mark.parametrize("band", hf.COORD_ALONE)
+def test_coordinator_alone_only_step_1_on_five_bands(band):
+    hf.who_keys(band, "cw", 1, ns(key_by="coordinator", owner_ok=True))
+    with pytest.raises(hf.Refused, match="needs the owner watching"):
+        hf.who_keys(band, "cw", 5, ns(key_by="coordinator", owner_ok=True))
+    hf.who_keys(band, "cw", 5, ns(key_by="coordinator", owner_ok=True, owner_watching=True))
+
+
+@pytest.mark.parametrize("band", ["60m", "30m", "15m", "12m", "10m"])
+def test_every_other_band_needs_the_owner_watching_at_step_1(band):
+    with pytest.raises(hf.Refused, match="alone, the coordinator keys only step 1 on 40, 160, 80, 20 and 17 m"):
+        hf.who_keys(band, "fm", 1, ns(key_by="coordinator", owner_ok=True))
+    with pytest.raises(hf.Refused, match="needs the owner watching"):
+        hf.who_keys(band, "fm", 1, ns())
+
+
+def test_coordinator_needs_the_owners_ok():
+    with pytest.raises(hf.Refused, match="--owner-ok"):
+        hf.who_keys("40m", "fm", 1, ns(key_by="coordinator", owner_watching=True))
+
+
+def rec(**kw):
+    r = dict({k: "" for k in hf.COLS}, flags="0", reason="0", pa_key_c="30", pa_peak_c="31", swr="1.20", swr_valid="no")
+    r.update(kw)
+    return r
+
+
+@pytest.mark.parametrize("kw,prev,why", [
+    (dict(flags="4"), None, "trip"), (dict(flags="2"), None, "trip"), (dict(flags="16"), None, "trip"),
+    (dict(reason="12"), None, "trip"), (dict(pa_peak_c="60"), None, "60 C or more"),
+    (dict(pa_peak_c=""), None, "PA peak not known"),
+    (dict(pa_key_c="30", pa_peak_c="35"), rec(pa_key_c="30", pa_peak_c="32"), "over twice the step before's 2 C"),
+    (dict(pa_key_c="30", pa_peak_c="33"), rec(pa_key_c="30", pa_peak_c="30"), "over twice the step before's 1 C"),
+    (dict(swr="1.50", swr_valid="yes"), None, "up 0.3 or more on 1.20"),
+    (dict(result="failed"), None, "a check of the row failed"),
+])
+def test_keyup_stop_rules(kw, prev, why):
+    assert any(why in s for s in hf.keyup_stops(rec(**kw), prev, 1.20)), hf.keyup_stops(rec(**kw), prev, 1.20)
+
+
+def test_keyup_without_a_stop():
+    assert hf.keyup_stops(rec(flags="9", pa_peak_c="34"), rec(pa_key_c="30", pa_peak_c="32"), 1.20) == []
+    assert hf.keyup_stops(rec(swr="1.49", swr_valid="yes"), None, 1.20) == []
+
+
+@pytest.mark.parametrize("kw,block,why", [
+    (dict(owner_w="21"), "Bn.4 ladder", "21 W or more"), (dict(owner_swr="2.1"), "Bn.4 ladder", "over 2.0"),
+    (dict(owner_swr="1.5"), "Bn.4 ladder", "up 0.3 or more on step 1's 1.20"),
+    (dict(volts_keyed="8.9"), "Bn.4 ladder", "under 9 V"),
+    (dict(volts_keyed="12.0"), "Bn.4 ladder", "1 V or more under step 1's 13.0"),
+    (dict(owner_w="1.5"), "Bn.1", "over 1 W"),
+])
+def test_answer_stop_rules(kw, block, why):
+    first = rec(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13.0")
+    r = rec(owner_w="5", owner_swr="1.3", volts_before="13.2", volts_keyed="12.5")
+    r.update(kw)
+    assert any(why in s for s in hf.answer_stops(r, first, block)), hf.answer_stops(r, first, block)
+    ok = rec(owner_w="20.9", owner_swr="1.49", volts_before="13.2", volts_keyed="12.01")
+    assert hf.answer_stops(ok, first, "Bn.4 ladder") == []
+
+
+# the rest rule reads the record once before tx-row's own reads: the stand-in's key-up comes one session later
+SHIFT = dict(count=(0, 0, 0, 1, 1, 1, 1, 1, 1), flags=(0, 0, 0, 1, 1, 0, 0, 0, 0))
+
+
+def hf_run(rig, *a):
+    return rig.run("tx-row", "hf", *a, "--rows-dir", str(rig.tmp / "rows"), "--antenna", "the owner's antenna")
+
+
+def test_dry_run_one_band_end_to_end(rig):
+    elf = tx_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 0, p.stdout
+    for part in ("dry run, nothing sent: 160m CW at 1825000 Hz; sequence: Bn.1 step 1; Bn.3 gate steps 1 and 5; "
+                 "Bn.4 ladder 1, 5, 10, 11", "next: Bn.1 step 1; the coordinator alone: step 1 only",
+                 "fields: step 0x2400940c/1", "pa_c not found", "who keys: allowed for Bn.1 step 1"):
+        assert part in p.stdout, (part, p.stdout)
+    assert rig.calls() == []
+
+
+def test_keyed_step_1_record_answers_and_stops(rig):
+    elf = tx_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 0, p.stdout
+    assert "the owner keys now" not in p.stdout and "key-up step for the coordinator" in p.stdout, p.stdout
+    assert "dial 1825000 Hz (160 m)" in p.stdout and "record: CW step 1 in " in p.stdout, p.stdout
+    path, _ = tx_file(p)
+    assert os.path.basename(path).startswith("hf-160m-cw-01-")
+    csvs = [os.path.join(d, f) for d, _, fs in os.walk(rig.runs) for f in fs if f == "hf-160m.csv"]
+    assert len(csvs) == 1
+    r = list(csv.DictReader(open(csvs[0])))
+    assert [(x["block"], x["step"], x["hz"], x["stop"], x["raw_peak"]) for x in r] == [("Bn.1", "1", "1825000", "", "0/0")]
+    q = hf_run(rig, "160m", "cw", elf)
+    assert q.returncode == 2 and "the owner's readings first" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--owner-watts", "0", "--owner-swr", "1.2", "--volts-before", "13.2",
+               "--volts-keyed", "13.0")
+    assert q.returncode == 0 and "next: Bn.3 gate step 1" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")      # the rest rule's live PA read
+    assert q.returncode == 2 and "the PA temperature is not read live" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "fm", elf, "--owner-stop")
+    assert q.returncode == 0 and "160m: stopped, the owner said stop" in q.stdout, q.stdout
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "160m stopped at CW step 1: the owner said stop" in q.stdout, q.stdout
+
+
+def test_dial_guard_takes_only_the_test_frequencies(rig):
+    elf = tx_rig(rig, step=1, hz=1830000, mode=2, **SHIFT)
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 2 and "dial 1830000 Hz is outside the bands these rows use" in p.stdout, p.stdout
+    assert "csv" not in " ".join(f for _, _, fs in os.walk(rig.runs) for f in fs)

@@ -1,0 +1,449 @@
+"""tx-row hf: the HF rows, every ham band 160 m to 10 m, one key-up per call (job H, docs/reports/hf-rows.md).
+
+`run.py tx-row hf BAND MODE ELF`: the band's next step in its sequence (docs/reports/hf-tx-plan.md §3: Bn.1 step 1,
+Bn.3 the SWR gate at step 1 and the band's readable step, Bn.4 the ladder), through tx-row's own guards and key-up
+wait. It never keys and never writes. Each key-up goes in one CSV per band under the runs folder; then
+`run.py tx-row hf BAND MODE ELF --owner-watts W --owner-swr S --volts-before V --volts-keyed V` (no radio) adds the
+owner's readings, and the stop rules decide whether the band goes on. A stop ends the band for this image: no step
+of it is keyed again. `--owner-stop` (no radio) records that the owner said stop.
+"""
+
+import argparse
+import csv
+import os
+import time
+
+FM, CW = 5, 2
+MODES = {"fm": FM, "cw": CW}
+# Test frequencies (Hz): CW in the band's CW segment, the FM carrier in its phone segment (40 m: tx-row's own
+# 7.030 and 7.165 MHz; 10 m FM: 29.600 MHz; 60 m: the 5358.5 kHz channel's centre, 30 m: one spot for both).
+# The dial guard accepts exactly these.
+HZ = {"160m": (1825000, 1910000), "80m": (3550000, 3750000), "60m": (5358500, 5358500),
+      "40m": (7030000, 7165000), "30m": (10120000, 10120000), "20m": (14050000, 14250000),
+      "17m": (18085000, 18140000), "15m": (21050000, 21350000), "12m": (24905000, 24960000),
+      "10m": (28050000, 29600000)}
+# The owner's watts per step, FM, 16 Dec 2026 (docs/reports/power-steps-16dec.md); None: not measured.
+P16 = {"160m": [0, None, 0.4, None, 1.3, 2.1, 3.6, 5.2, 6.7, 8.3, 11, 12, 13, 14, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18],
+       "80m": [0, None, 0.1, None, 0.5, 0.8, 1.7, 3.3, 5, 7.1, 9.2, 11, 13, 15, 17, 19, 20, 22, 23, 23, 24, 24, 25, 25, 25],
+       "40m": [0, 0, 0, 0, 0, 0, 0.1, 0.3, 0.5, 0.7, 1.2, 1.8, 3.3, 4.3, 5.5, 6.8, 8.8, 11, 13, 16, 17, 20, 21, 22, 23],
+       "20m": [0, None, 0, None, 0, 0, 0, 0, 0.2, 0.5, 1.1, 2, 3.6, 5.4, 9.1, 12, 14, 16, 18, 19, 20, 20, 21, 21, 22],
+       "17m": [0, None, 0, None, 0, 0, 0, 0, 0.3, 0.7, 1.8, 3.6, 6.3, 9.4, 12, 15, 16, 18, 19, 20, 33, 22, 23, 23, 23]}
+GATE = {"160m": 5, "80m": 6, "40m": 9, "20m": 10, "17m": 10}   # the readable step (plan §3 Bn.3, from P16)
+GATE_RANGE = (2, 10)          # --gate-step on a band P16 did not measure
+COORD_ALONE = ("40m", "160m", "80m", "20m", "17m")             # step 1 only, with --owner-ok
+FIFTHS = (1, 5, 10, 15, 20, 25)
+WATT_STOP, LIMIT_10W, BN1_MAX_W, ONE_W = 21.0, 10.0, 1.0, 1.0
+SWR_MAX, SWR_RISE, V_MIN, V_DROP = 2.0, 0.3, 9.0, 1.0
+PA_MAX_C, PA_REST_C, TEMP_NONE = 60, 2, 0x8000
+KEY_S, REST_S = 5, 35
+REST_MAX_S = float(os.environ.get("PMR171_HF_REST_MAX_S", "300"))
+REST_POLL_S = float(os.environ.get("PMR171_HF_REST_POLL_S", "5"))
+PA_FIELDS = {"pa_c": "'pmr171_meters_glue.c'::meters.temp_c", "pa_ok": "'pmr171_meters_glue.c'::meters.have_temp"}
+TRIP_FLAGS = 0x16             # meters.h: the watt limit (2), the SWR trip (4), the heat guard (16); 8 (no SWR) is no trip
+COLS = ("utc", "unkey_t", "band", "mode", "block", "step", "hz", "key_by", "owner_watching", "gate", "keyups",
+        "keyed_ms", "fwd_w", "refl_w", "swr", "swr_valid", "flags", "reason", "pa_key_c", "pa_peak_c", "pa_unkey_c",
+        "raw_peak", "raw_rest", "raw_first", "raw_steady", "raw_now", "owner_w", "owner_swr", "volts_before",
+        "volts_keyed", "stop", "row_file")
+ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
+
+
+class Refused(Exception):
+    pass
+
+
+def max_step(band):
+    """The last step under the first one P16 puts at 21 W or more; 25 on a band it did not measure."""
+    w = P16.get(band)
+    hot = [i + 1 for i, x in enumerate(w or []) if x is not None and x >= WATT_STOP]
+    return hot[0] - 1 if hot else 25
+
+
+def every_from(band):
+    """The step from which the ladder keys every step: the plan's (the last fifth step whose next fifth P16 puts at
+    10 W or more) and the brief's (the last step P16 puts under 10 W), whichever is lower; None: not measured."""
+    w = P16.get(band)
+    if not w:
+        return None
+    plan = next((k for k, k2 in zip(FIFTHS, FIFTHS[1:]) if w[k2 - 1] >= LIMIT_10W or k2 > max_step(band)), 25)
+    brief = max(i + 1 for i, x in enumerate(w) if x is not None and x < LIMIT_10W)
+    return min(plan, brief)
+
+
+def ladder(band):
+    """A measured band's ladder steps: 1, 5, 10, 15, 20, 25 and every step from every_from(), to max_step()."""
+    top, k = max_step(band), every_from(band)
+    return sorted(s for s in set(FIFTHS) | set(range(k, 26)) if s <= top)
+
+
+def gate_of(band, recs, arg):
+    g = GATE.get(band) or (int(recs[0]["gate"]) if recs and recs[0]["gate"] else arg)
+    if band not in GATE:
+        if g is None:
+            raise Refused("%s: P16 has no readable step here: name the SWR gate's second step with --gate-step %d-%d"
+                          % (band, GATE_RANGE[0], GATE_RANGE[1]))
+        if arg is not None and arg != g:
+            raise Refused("--gate-step %d, the band's records use %d" % (arg, g))
+        if not GATE_RANGE[0] <= g <= GATE_RANGE[1]:
+            raise Refused("--gate-step %d: %d-%d" % (g, GATE_RANGE[0], GATE_RANGE[1]))
+    return g
+
+
+def next_step(band, mode, recs, gate):
+    """(block, step) of the sequence's next key-up after recs (this band and mode's records, in order); None: done.
+    10 m FM is its own row: step 1 only. A band P16 did not measure goes 5, 10, 15, 20, 25 after the gate, and every
+    step once the owner's meter read 1 W at a step (the plan's choice)."""
+    if band == "10m" and mode == "fm":
+        seq = [("10 m FM row", 1)]
+    else:
+        seq = [("Bn.1", 1), ("Bn.3 gate", 1), ("Bn.3 gate", gate)]
+    if len(recs) < len(seq):
+        return seq[len(recs)]
+    if len(seq) == 1:
+        return None
+    last = int(recs[-1]["step"])
+    if band in P16:
+        rest = [s for s in ladder(band) if s > last]
+    else:
+        one = any(r["owner_w"] and float(r["owner_w"]) >= ONE_W for r in recs)
+        rest = [s for s in range(last + 1, 26) if one or s in FIFTHS]
+    return ("Bn.4 ladder", rest[0]) if rest else None
+
+
+def who_keys(band, mode, step, a):
+    """The coordinator alone keys only step 1 on 40, 160, 80, 20 and 17 m, with --owner-ok; every other row needs
+    --owner-watching."""
+    if a.key_by == "coordinator" and not a.owner_ok:
+        raise Refused("the coordinator keys only with the owner's OK (--owner-ok)")
+    alone = step == 1 and band in COORD_ALONE
+    if not alone and not a.owner_watching:
+        raise Refused("%s %s step %d needs the owner watching (--owner-watching): alone, the coordinator keys only "
+                      "step 1 on 40, 160, 80, 20 and 17 m" % (band, mode.upper(), step))
+
+
+def fnum(r, k):
+    return float(r[k]) if r.get(k) not in (None, "") else None
+
+
+def t16(v):
+    return None if v == TEMP_NONE else (v - 0x10000 if v & 0x8000 else v)
+
+
+def keyup_stops(rec, prev, first_valid_swr):
+    """The stop rules a key-up's own record breaks: any trip flag or reason, PA peak 60 C or not known, a PA rise
+    more than twice the step before's (a rise under 1 C counts as 1 C: the reading is whole degrees), our valid SWR
+    up 0.3 on the sequence's first valid one, a failed check."""
+    out = []
+    fl, reason = int(rec["flags"]), int(rec["reason"])
+    if fl & TRIP_FLAGS or reason:
+        out.append("trip (flags 0x%x, reason %d)" % (fl, reason))
+    pk, k0 = fnum(rec, "pa_peak_c"), fnum(rec, "pa_key_c")
+    if pk is None or pk >= PA_MAX_C:
+        out.append("PA peak %s" % ("not known" if pk is None else "%d C, 60 C or more" % pk))
+    elif k0 is None:
+        out.append("PA at the key-up not known")
+    elif prev is not None and fnum(prev, "pa_peak_c") is not None and fnum(prev, "pa_key_c") is not None:
+        before = max(fnum(prev, "pa_peak_c") - fnum(prev, "pa_key_c"), 1)
+        if pk - k0 > 2 * before:
+            out.append("PA rise %d C, over twice the step before's %d C" % (pk - k0, before))
+    if rec["swr_valid"] == "yes" and first_valid_swr is not None and float(rec["swr"]) >= first_valid_swr + SWR_RISE - 1e-9:
+        out.append("our SWR %.2f, up 0.3 or more on %.2f" % (float(rec["swr"]), first_valid_swr))
+    if rec.get("result") == "failed":
+        out.append("a check of the row failed")
+    return out
+
+
+def answer_stops(rec, first, block):
+    """The stop rules the owner's readings break; first: the sequence's first record (step 1)."""
+    out = []
+    w, s, vk = fnum(rec, "owner_w"), fnum(rec, "owner_swr"), fnum(rec, "volts_keyed")
+    if w >= WATT_STOP:
+        out.append("the owner's meter %.1f W, 21 W or more" % w)
+    if block == "Bn.1" and w > BN1_MAX_W:
+        out.append("step 1 gave %.1f W, over 1 W (plan Bn.1)" % w)
+    if s > SWR_MAX:
+        out.append("the owner's SWR %.2f, over 2.0" % s)
+    s1 = fnum(first, "owner_swr")
+    if s1 is not None and rec is not first and s >= s1 + SWR_RISE - 1e-9:
+        out.append("the owner's SWR %.2f, up 0.3 or more on step 1's %.2f" % (s, s1))
+    if vk < V_MIN:
+        out.append("keyed volts %.1f, under 9 V" % vk)
+    v1 = fnum(first, "volts_keyed")
+    if v1 is not None and rec is not first and vk <= v1 - V_DROP + 1e-9:
+        out.append("keyed volts %.1f, 1 V or more under step 1's %.1f" % (vk, v1))
+    return out
+
+
+def csv_path(runs_dir, sha, band):
+    return os.path.join(runs_dir, "hf-rows", sha[:16], "hf-%s.csv" % band)
+
+
+def load(path):
+    if not os.path.exists(path):
+        return []
+    with open(path, newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def save(path, recs):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".new"
+    with open(tmp, "w", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=COLS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(recs)
+    os.replace(tmp, path)
+
+
+def state(band, mode, recs):
+    """This mode's records and the band's stop line (any mode's: a stop ends the band), or refuses."""
+    mine = [r for r in recs if r["mode"] == mode]
+    stops = [r for r in recs if r["stop"]]
+    return mine, stops
+
+
+def answer(a, path, recs, band, mode):
+    mine, stops = state(band, mode, recs)
+    out = []
+    if a.owner_stop:
+        if recs:
+            recs[-1]["stop"] = "; ".join(x for x in (recs[-1]["stop"], "the owner said stop") if x)
+        else:
+            recs.append(dict({k: "" for k in COLS}, utc=time.strftime("%Y-%m-%d %H:%M:%S"), band=band, mode=mode,
+                             stop="the owner said stop"))
+        save(path, recs)
+        return 0, ["%s: stopped, the owner said stop; no step of it is keyed again (%s)" % (band, path)]
+    if not mine:
+        raise Refused("%s %s has no key-up to add readings to (%s)" % (band, mode.upper(), path))
+    r = mine[-1]
+    if all(r[k] for k in ANSWERS):
+        raise Refused("%s %s step %s already has the owner's readings" % (band, mode.upper(), r["step"]))
+    vals = (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)
+    if any(v is None for v in vals):
+        raise Refused("the readings go in together: --owner-watts, --owner-swr, --volts-before and --volts-keyed")
+    for k, v in zip(ANSWERS, vals):
+        r[k] = "%g" % v
+    st = answer_stops(r, mine[0], r["block"])
+    if st:
+        r["stop"] = "; ".join(x for x in (r["stop"], *st) if x)
+    save(path, recs)
+    out.append("%s %s step %s: the owner's %.1f W, SWR %.2f, %.1f V before, %.1f V keyed"
+               % (band, mode.upper(), r["step"], *vals))
+    if r["stop"]:
+        out.append("%s: stopped: %s; no step of it is keyed again" % (band, r["stop"]))
+        return 3, out
+    gate = int(r["gate"]) if r["gate"] else None
+    n = next_step(band, mode, mine, gate) if gate else None
+    out.append("next: %s" % ("%s step %d" % n if n else "none: the %s sequence is done" % mode.upper()))
+    return 0, out
+
+
+def plan_line(band, mode, gate):
+    if band == "10m" and mode == "fm":
+        return "10 m FM: its own row, step 1 only, after 10 m CW's step 1"
+    lad = ("%s" % ", ".join(map(str, ladder(band))) if band in P16 else
+           "5, 10, 15, 20, 25, every step once one reads 1 W")
+    return "sequence: Bn.1 step 1; Bn.3 gate steps 1 and %s; Bn.4 ladder %s (above the gate), to step %d" % (
+        gate if gate else "--gate-step", lad, max_step(band))
+
+
+def main(argv, T):
+    """T: tx-row's module globals (txrows.py), whose Row, guards and key-up wait the HF rows use."""
+    run = T["run"]
+    ap = argparse.ArgumentParser(prog="run.py tx-row hf", description="the HF rows: one key-up per call, never keys")
+    ap.add_argument("band", choices=sorted(HZ, key=lambda b: -int(b[:-1])))
+    ap.add_argument("mode", choices=sorted(MODES))
+    ap.add_argument("elf")
+    ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
+    ap.add_argument("--owner-ok", action="store_true")
+    ap.add_argument("--owner-watching", action="store_true")
+    ap.add_argument("--gate-step", type=int, help="the SWR gate's second step, on a band P16 did not measure")
+    ap.add_argument("--wait", type=int, default=120)
+    ap.add_argument("--antenna")
+    ap.add_argument("--phone")
+    ap.add_argument("--app")
+    ap.add_argument("--extra", action="append")
+    ap.add_argument("--swd-khz", type=int)
+    ap.add_argument("--probe-type", choices=tuple(run.PROBE_CFG), default="stlink")
+    ap.add_argument("--probe-serial")
+    ap.add_argument("--owner-watts", type=float)
+    ap.add_argument("--owner-swr", type=float)
+    ap.add_argument("--volts-before", type=float)
+    ap.add_argument("--volts-keyed", type=float)
+    ap.add_argument("--owner-stop", action="store_true", help="no radio: the owner said stop; the band ends")
+    ap.add_argument("--rows-dir", default=T["DEFAULT_ROWS_DIR"])
+    ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
+    ap.add_argument("--backup", help=argparse.SUPPRESS)
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args(argv)
+    a.argv, a.runs_dir, a.n = argv, os.path.expanduser(a.runs_dir), None
+    if not 1 <= a.wait <= T["WAIT_MAX_S"]:
+        ap.error("--wait: 1-%d" % T["WAIT_MAX_S"])
+    if a.phone and not a.app:
+        ap.error("--phone needs --app")
+    if a.probe_serial is not None and not run.SERIAL_FORM.fullmatch(a.probe_serial):
+        ap.error("--probe-serial: 1-40 letters and digits")
+    run.set_probe(a.probe_type, a.probe_serial)
+    band, mode = a.band, a.mode
+    hz = HZ[band][1 if mode == "fm" else 0]
+    saved = {k: T[k] for k in ("FIELDS", "TX_BANDS")}
+    T["FIELDS"] = dict(T["FIELDS"], **PA_FIELDS)
+    T["TX_BANDS"] = tuple((h, h, b.replace("m", " m")) for b, hs in HZ.items() for h in sorted(set(hs)))
+    try:
+        return _main(a, T, run, band, mode, hz)
+    finally:
+        T.update(saved)
+
+
+def _main(a, T, run, band, mode, hz):
+    try:
+        if not os.path.exists(a.elf):
+            raise Refused("no ELF at %s" % a.elf)
+        sha = T["elf_sha"](a.elf)
+        path = csv_path(a.runs_dir, sha, band)
+        recs = load(path)
+        if a.owner_stop or any(v is not None for v in (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)):
+            code, out = answer(a, path, recs, band, mode)
+            print("\n".join(out))
+            return code
+        mine, stops = state(band, mode, recs)
+        if stops:
+            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again"
+                          % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"]))
+        if mine and not all(mine[-1][k] for k in ANSWERS):
+            raise Refused("%s %s step %s: the owner's readings first: run.py tx-row hf %s %s ELF --owner-watts W "
+                          "--owner-swr S --volts-before V --volts-keyed V" % (band, mode.upper(), mine[-1]["step"], band, mode))
+        if band == "10m" and mode == "fm":
+            cw = [r for r in recs if r["mode"] == "cw" and all(r[k] for k in ANSWERS)]
+            if not cw:
+                raise Refused("10 m CW first: 10 m FM keys only after 10 m CW's step 1 has the owner's readings")
+        gate = 1 if band == "10m" and mode == "fm" else gate_of(band, mine, a.gate_step)
+        nx = next_step(band, mode, mine, gate)
+        if a.dry_run:
+            f = T["resolve"](a.elf, a.rows_dir)
+            print("dry run, nothing sent: %s %s at %d Hz; %s" % (band, mode.upper(), hz, plan_line(band, mode, gate)))
+            print("next: %s; the coordinator alone: %s; records: %s" % (
+                "%s step %d" % nx if nx else "none", "step 1 only, with --owner-ok" if band in COORD_ALONE and
+                not (band == "10m") else "never: --owner-watching on every row", path))
+            print("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
+            if nx:
+                who_keys(band, mode, nx[1], a)
+                print("who keys: allowed for %s step %d" % nx)
+            return 0
+        if nx is None:
+            raise Refused("%s %s: the sequence is done" % (band, mode.upper()))
+        block, step = nx
+        who_keys(band, mode, step, a)
+    except (Refused, T["Refused"], run.Refused) as e:
+        print("refused: %s" % e)
+        return 2
+    spec = T["R"]("hf %s %s" % (band, mode), "HF %s %s, %s step %d" % (band.replace("m", " m"), mode.upper(), block, step),
+                  mode=MODES[mode], step=step, hz=hz, hold=KEY_S, hf=True,
+                  key=("straight key down, %d s" if mode == "cw" else "PTT on the mic, carrier, %d s") % KEY_S,
+                  settles="docs/reports/hf-tx-plan.md §3 %s on %s" % (block, band))
+    a.n = spec["n"]
+
+    class HFRow(T["Row"]):
+        def __init__(self, args):
+            self.args, self.spec = args, spec
+            os.makedirs(args.rows_dir, exist_ok=True)
+            stamp = run.utc("%Y%m%dT%H%M%SZ")
+            base = os.path.join(args.rows_dir, "hf-%s-%s-%02d-%s" % (band, mode, step, stamp))
+            self.path, k = base + ".txt", 2
+            while os.path.exists(self.path):
+                self.path, k = "%s.%d.txt" % (base, k), k + 1
+            self.lines, self.summary, self.fails = [], [], []
+            self.rec = run.Record(args.runs_dir, "tx-row-hf-%s" % band)
+
+    row = HFRow(a)
+    txl = run.diag_symbol(a.elf, run.TXL_SYM, run.TXL_WORDS, need=False)
+    words = run.TXL_WORDS_RAW
+    try:
+        if txl is None:
+            raise Refused("%s has no %s" % (a.elf, run.TXL_SYM))
+        f = T["resolve"](a.elf, a.rows_dir)
+        c0 = rest(row, a, f, txl, words, recs, mine, T, run)
+        code = T["do_row"](row)
+    except (Refused, T["Refused"], run.Refused) as e:
+        row.add("refused: %s" % e, show=True)
+        code, c0 = 2, None
+    except run.RunError as e:
+        row.add("error: %s" % e, show=True)
+        code = 1
+    if c0 is not None:
+        try:
+            rd = row.session("after", ["init", "mdw 0x%08x %d" % (txl, words), "shutdown"])
+            w = run.words_at(rd, txl, words, 0) or run.words_at(rd, txl, run.TXL_WORDS, 0)
+        except (run.RunError, Refused, T["Refused"], run.Refused) as e:
+            w = None
+            row.add("error: the record's read after the row: %s" % e, show=True)
+        if w is None and any(l.startswith("keyed:") for l in row.lines):
+            w = []
+        if w is not None and (w == [] or w[1] > c0):
+            rec = record(w, a, band, mode, block, step, hz, gate_of(band, mine, a.gate_step) if not
+                         (band == "10m" and mode == "fm") else 1, code, row.path)
+            prev = mine[-1] if mine else None
+            fv = next((float(r["swr"]) for r in mine if r["swr_valid"] == "yes"), None)
+            st = keyup_stops(rec, prev, fv) if w else ["the record of a keyed row was not read"]
+            rec["stop"] = "; ".join(st)
+            recs.append(rec)
+            save(path, recs)
+            row.add("record: %s step %d in %s%s" % (mode.upper(), step, path, "; band stopped: " + rec["stop"]
+                                                    if st else ""), show=True)
+            if not st:
+                row.add("then, no radio: run.py tx-row hf %s %s ELF --owner-watts W --owner-swr S --volts-before V "
+                        "--volts-keyed V" % (band, mode), show=True)
+            code = 3 if st else code
+    row.rec.write(row.summary)
+    print("row file: %s" % row.path)
+    return code
+
+
+def rest(row, a, f, txl, words, recs, mine, T, run):
+    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA within 2 C of the
+    band's first reading (polled live, at most REST_MAX_S). Refuses a PA not read live."""
+    first = next((r for r in recs if r["pa_key_c"] not in ("", None)), None)
+    last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
+    cmds = ["init"] + ["mdb 0x%08x %d" % f[k] for k in PA_FIELDS if f.get(k)] + ["mdw 0x%08x %d" % (txl, words), "shutdown"]
+    t0 = time.monotonic()
+    while True:
+        rd = row.session("rest", cmds)
+        w = run.words_at(rd, txl, words, 0) or run.words_at(rd, txl, run.TXL_WORDS, 0)
+        if w is None:
+            raise run.RunError("the read of %s missing" % run.TXL_SYM)
+        if first is None and last is None:
+            return w[1]
+        ok, c = T["field"](rd, f.get("pa_ok")), T["field"](rd, f.get("pa_c"))
+        if not ok or c is None:
+            raise Refused("the PA temperature is not read live (%s): the rest rule can't be checked"
+                          % PA_FIELDS["pa_c"])
+        c = c - 0x10000 if c & 0x8000 else c
+        gap = time.time() - last if last is not None else REST_S
+        base = float(first["pa_key_c"]) if first else c
+        if gap >= REST_S and c <= base + PA_REST_C:
+            row.add("rest: %d s since the last unkey, PA %d C, the band's first reading %d C" % (gap, c, base), show=True)
+            return w[1]
+        if time.monotonic() - t0 >= REST_MAX_S:
+            raise Refused("rest: PA %d C, the band's first reading %d C, %d s since the unkey: still resting after %d s;"
+                          " call again" % (c, base, gap, REST_MAX_S))
+        time.sleep(REST_POLL_S)
+
+
+def record(w, a, band, mode, block, step, hz, gate, code, row_file):
+    r = {k: "" for k in COLS}
+    r.update(utc=time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), unkey_t="%.0f" % time.time(), band=band,
+             mode=mode, block=block, step=step, hz=hz, key_by=a.key_by, owner_watching="yes" if a.owner_watching
+             else "no", gate=gate, row_file=row_file, result="failed" if code == 3 else "")
+    if not w:
+        return r
+    scale = w[10] >> 16 if 50 <= w[10] >> 16 <= 5000 else 100
+    valid = not (w[11] & 8) and w[6] and w[4] * 100.0 / scale >= 80 and w[5] <= w[4]
+    pk, pu = t16(w[12] >> 16), t16(w[13] & 0xFFFF)
+    k0 = t16(w[12] & 0xFFFF)
+    r.update(keyups=w[1], keyed_ms=w[3], fwd_w="%.3f" % (w[4] / 1000.0), refl_w="%.3f" % (w[5] / 1000.0),
+             swr="%.2f" % (w[6] / 100.0), swr_valid="yes" if valid else "no", flags=w[11] & 0xFF,
+             reason=w[11] >> 8 & 0xFF, pa_key_c="" if k0 is None else k0, pa_peak_c="" if pk is None else pk,
+             pa_unkey_c="" if pu is None else pu, raw_peak="%d/%d" % (w[14] & 0xFFFF, w[14] >> 16))
+    if len(w) >= 20 and w[0] == 0x54584C33:      # TXL3 (txlast-raw): at rest, first, steady, now
+        for k, i in (("raw_rest", 15), ("raw_first", 16), ("raw_steady", 17), ("raw_now", 19)):
+            r[k] = "%d/%d" % (w[i] & 0xFFFF, w[i] >> 16)
+    return r
