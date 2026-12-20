@@ -135,21 +135,38 @@ def gdb_exe():
     return None
 
 
+NOT_IN_MEMORY = "not located in memory"
+
+
 def resolve(elf, rows_dir):
     """FIELDS' (address, size) from the ELF's debug info by gdb, cached by the ELF's hash (gdb takes
-    about 100 s on the full image). A field gdb can't find is None."""
+    about 100 s on the full image). A field gdb can't find is None and is looked up again next time: only found
+    fields are cached. A field gdb answers "not located in memory" for is asked again in a gdb of its own: in the
+    LTO image a file-static's lookup depends on the files gdb read before it (hf-rows-3: the meters glue's
+    'pmr171_meters_glue.c'::meters fields fail after the ts and df fields, and are found when asked first)."""
     h = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
     cache = os.path.join(rows_dir, "fields-%s.json" % h)
     if os.path.exists(cache):
         with open(cache) as f:
             c = json.load(f)
-        if set(FIELDS) <= set(c):                # a cache from before a field was added is made again
-            return {k: tuple(v) if v else None for k, v in c.items()}
+        if all(c.get(k) for k in FIELDS):        # a cache without every field found is made again
+            return {k: tuple(c[k]) for k in FIELDS}
     exe = gdb_exe()
     if not exe:
         raise Refused("no gdb on PATH to find the fields %s" % ", ".join(FIELDS.values()))
+    out, again = gdb_fields(exe, elf, list(FIELDS.items()))
+    if again:
+        out.update(gdb_fields(exe, elf, [(k, FIELDS[k]) for k in again])[0])
+    os.makedirs(rows_dir, exist_ok=True)
+    with open(cache, "w") as f:
+        json.dump({k: v for k, v in out.items() if v}, f)
+    return out
+
+
+def gdb_fields(exe, elf, items):
+    """One gdb run: ({key: (address, size) or None}, [the keys gdb answered "not located in memory" for])."""
     argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off"]
-    for i, (k, e) in enumerate(FIELDS.items()):
+    for i, (k, e) in enumerate(items):
         argv += ["-ex", "echo @@%d\\n" % i, "-ex", "print/x &(%s)" % e, "-ex", "print sizeof(%s)" % e]
     try:
         p = subprocess.run(argv + [elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -159,17 +176,16 @@ def resolve(elf, rows_dir):
         raise Refused("gdb took longer than 300 s on %s" % elf)
     parts = re.split(r"^@@(\d+)$", p.stdout, flags=re.M)
     got = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
-    out = {}
-    for i, k in enumerate(FIELDS):
+    out, again = {}, []
+    for i, (k, _) in enumerate(items):
         a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", got.get(i, ""))
         s = re.search(r"= ([0-9]+)\s*$", got.get(i, ""), flags=re.M)
         ok = a and s and 1 <= int(s.group(1)) <= 4 and any(lo <= int(a.group(1), 16) < hi
                                                            for lo, hi in run.RAM_SPANS)
         out[k] = (int(a.group(1), 16), int(s.group(1))) if ok else None
-    os.makedirs(rows_dir, exist_ok=True)
-    with open(cache, "w") as f:
-        json.dump(out, f)
-    return out
+        if not ok and NOT_IN_MEMORY in got.get(i, ""):
+            again.append(k)
+    return out, again
 
 
 def key_deadline(sp):
@@ -323,7 +339,7 @@ class Row:
 
 def txl_state(reads, txl):
     w = run.words_at(reads, txl, run.TXL_WORDS, 0)
-    if w is None or w[0] != run.TXL_MAGIC:
+    if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_15):   # txlast-raw: TXL3 keeps TXL2's 15 words
         raise run.RunError("the read of %s missing or without its magic" % run.TXL_SYM)
     return w
 
@@ -691,7 +707,8 @@ def keyup(row, f, txl, exps, c0, extra):
     """Wait for the key-up, read keyed, wait for the unkey; never keys. Returns the last txlast words.
     Every warning prints at once; a check that fails goes in row.fails."""
     sp, a = row.spec, row.args
-    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) + ("dial",) if f.get(k)]
+    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) + ("dial",)
+          + (("mode",) if sp["mode"] is not None else ()) if f.get(k)]
     poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, run.TXL_WORDS)]
             + (["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"])
     what = "%d Hz %s, step %d%s, keyed %d s at most, antenna: %s" % (
@@ -718,6 +735,13 @@ def keyup(row, f, txl, exps, c0, extra):
                 "%d Hz, outside the bands these rows use (%s)" % (d, ", ".join(b[2] for b in TX_BANDS))
                 if not any(b[0] <= d <= b[1] for b in TX_BANDS) else "%d Hz, the row's is %d Hz" % (d, sp["hz"])), act))
             return True
+        if sp["mode"] is not None and f.get("mode"):    # review of #196, point 6: the mode in every poll
+            m = field(rd, f["mode"])
+            if m != sp["mode"]:
+                row.fail("the mode %s: %s, the row's is %s: %s; the row stops here" % (
+                    when, "not read (%s)" % FIELDS["mode"] if m is None else run.DEMOD_NAMES.get(m, m),
+                    run.DEMOD_NAMES[sp["mode"]], act))
+                return True
         if keyed and w[2] != sp["hz"]:
             row.fail("the keyed frequency %d Hz is not the row's %d Hz: unkey now; the row stops here" % (w[2], sp["hz"]))
             return True
@@ -824,19 +848,19 @@ def checks(row, w, txl, exps):
 
 def do_row(row):
     sp, a = row.spec, row.args
-    row.add("tx-row %d: %s" % (sp["n"], sp["what"]), "settles: %s" % sp["settles"],
+    row.add("tx-row %s: %s" % (sp["n"], sp["what"]), "settles: %s" % sp["settles"],
             "args: %r" % (a.argv,), "started %s" % run.utc("%Y-%m-%d %H:%M:%S UTC"))
     if a.elf:
         row.add("ELF SHA-256: %s" % elf_sha(a.elf))
     if sp.get("serve"):
-        raise Refused("row %d is not served over SWD: %s" % (sp["n"], sp["serve"]))
+        raise Refused("row %s is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("khz") and a.swd_khz != sp["khz"]:
-        raise Refused("row %d reads at --swd-khz %d" % (sp["n"], sp["khz"]))
+        raise Refused("row %s reads at --swd-khz %d" % (sp["n"], sp["khz"]))
     if sp["keyup"] and not a.antenna:
-        raise Refused("row %d keys up: name what it keys into with --antenna" % sp["n"])
+        raise Refused("row %s keys up: name what it keys into with --antenna" % sp["n"])
     if sp["keyup"]:
         row.add("antenna: %s" % a.antenna)
-        if sp["step"] > 1:
+        if sp["step"] > 1 and not sp.get("hf"):     # the HF rows (hfrows.py) gate on the owner's SWR meter
             swr_confirm(row)
     if sp.get("set"):
         row.add("set: %s" % sp["set"], show=True)
@@ -910,6 +934,11 @@ def do_row(row):
 
 
 def main(argv):
+    if argv[:1] == ["hf"]:          # the HF rows, every ham band 160-10 m: tools/swd/hfrows.py (job H)
+        spec = importlib.util.spec_from_file_location("pmr171_hfrows", os.path.join(HERE, "hfrows.py"))
+        hf = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hf)
+        return hf.main(argv[1:], globals())
     ap = argparse.ArgumentParser(prog="run.py tx-row", description="One TX row of docs/device-runs.md per call; "
                                  "never keys, never writes")
     ap.add_argument("n", type=int, choices=sorted(ROWS))

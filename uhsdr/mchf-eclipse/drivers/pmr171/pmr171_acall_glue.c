@@ -5,6 +5,7 @@
 #include "pmr171_acall_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_txprotect_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_cwtext_glue.h"
@@ -28,7 +29,7 @@ static struct cwt_fields fl;
 static char f_call[17], f_grid[9];
 static uint16_t serial = 1;              /* {NR}: RAM only, from 1 at each start */
 static const char *note;                 /* shown instead of the run's end text */
-static uint32_t txr_at, drawn_ms;
+static uint32_t txr_at, trip_at, drawn_ms;
 static uint8_t at_mode, at_dig;
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
@@ -175,6 +176,7 @@ static void send(void)
     (void)acl_sent(&run, 0, &fl);
     serial = fl.serial;
     txr_at = pmr171_txr_count;
+    trip_at = pmr171_txpr_trip_count;
     (void)Pmr171CwText_TakeDrop();
 #endif
 }
@@ -277,9 +279,11 @@ int Pmr171Acall_Poll(int on_screen)
 #endif
         const int tx = ts.txrx_mode == TRX_MODE_TX || ts.ptt_req;
         if (!on_screen) stop(ACL_E_LEAVE);
-        else if (pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down */
-            stop(pmr171_txr_last == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
-            note = txr_text((txr_reason_t)pmr171_txr_last);
+        else if (pmr171_txpr_trip_count != trip_at || pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down, or a key-up was refused */
+            const txr_reason_t why = pmr171_txpr_trip_count != trip_at ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last)
+                                                                       : (txr_reason_t)pmr171_txr_last;
+            stop(why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
+            note = txr_text(why);
         }
         else if (dropped) stop(ACL_E_DROP);
         else if (Board_PttDahLinePressed() || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);

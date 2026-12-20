@@ -31,6 +31,7 @@ static int txc_fmpl_lvl, txc_fill_lvl = -1;
 static uint8_t txc_fmpl_b, txc_fill_b;
 static int txc_fmpl_itu, txc_fill_itu;
 static int32_t txc_fmpl_36;
+static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under way (Pmr171TxCarrier_TuneKeyUp) */
 
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
@@ -57,7 +58,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         ? (uint16_t)(fm_subaudible_tone_table[ts.fm_subaudible_tone_gen_select] * 10.0f + 0.5f) : 0xFFFFu;
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
     in->cw_lsb = ts.cw_lsb ? 1u : 0u;
-    in->tune = ts.tune ? 1u : 0u;
+    in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
     /* txif-import: the unit's TX IF (stock ids 74 and 73), 0 when not loaded or out of range: a key-up that
@@ -88,6 +89,13 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     in->si_offset_hz = txc_si_offset(ts.iq_freq_mode, in->mode, RadioManagement_IsTxAtZeroIF(ts.dmod_mode, ts.digital_mode), in->iq_path);
     /* tx-review-4 finding 4: the BK4819's calibration c, ts+0x5dc = stock id 546 */
     return Pmr171EepromCal_BkCal(&in->bk_cal) == 0;
+}
+
+/* tune-fm28 (#133 review): set over RadioManagement_Tune's key-up, before ts.tune is set from its return: the
+ * key-up checks then know it's a tune, so FM from 28 MHz is refused as one and every tune-only rule holds */
+void Pmr171TxCarrier_TuneKeyUp(int on)
+{
+    txc_tune_keyup = on != 0;
 }
 
 _Static_assert(EEPROMCAL_TX_IF_MIN == TXC_TX_IF_MIN && EEPROMCAL_TX_IF_MAX == TXC_TX_IF_MAX, "the TX IF's range");

@@ -82,6 +82,51 @@ static int plan_eq(const si5351_plan_t *a, const si5351_plan_t *b)
 }
 static void unkey(void) { Pmr171TxCarrier_Unkey(0); Pmr171TxCarrier_Unkey(1); }
 
+/* tune-fm28 (#133 review): UHSDR's RadioManagement_Tune, cut out of radio_management.c, over this glue. Every tune
+ * keys through it: the "." hold (pmr171_uikeys_glue.c), the SWR sweep (pmr171_swrsweep_glue.c), the tuner
+ * (pmr171_tuner_glue.c) and UHSDR's own (ui_driver.c), each as ts.tune = RadioManagement_Tune(true). The TX switch's
+ * stub runs the key-up checks radio_management.c runs in it: FM from 28 MHz's refusal, then the key-up. */
+#define TRX_MODE_RX 0
+#define TRX_MODE_TX 1
+#define DEMOD_SAM 6
+#define PA_LEVEL_TUNE_KEEP_CURRENT 25
+typedef struct BandInfo BandInfo;
+static struct { uint32_t tune_new; } df = { 28400000u };
+static int tx_disabled, sw_tune_seen = -1;
+static bool RadioManagement_FmRefuse(void) { return false; }
+static bool RadioManagement_IsTxDisabled(void) { return tx_disabled != 0; }
+static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
+static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; ts.power_level = lvl; return true; }
+static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
+{
+    (void)tune_mode;
+    if (mode == TRX_MODE_TX)
+    {
+        txc_in_t in;
+        (void)txc_fill(&in, df.tune_new);
+        sw_tune_seen = in.tune;                 /* what the key-up check sees */
+        if (Pmr171TxCarrier_FmHiRefused(df.tune_new) || Pmr171TxCarrier_Key(df.tune_new) != 0)
+        {
+            Pmr171TxCarrier_Abort(rx_tune);     /* refused: nothing keyed */
+            return;
+        }
+        ts.txrx_mode = TRX_MODE_TX;
+    }
+    else
+    {
+        unkey();
+        ts.txrx_mode = TRX_MODE_RX;
+    }
+}
+#ifndef PMR171_BOARD
+#define PMR171_BOARD
+#define TUNEFM28_BOARD
+#endif
+#include RMTUNE
+#ifdef TUNEFM28_BOARD
+#undef PMR171_BOARD
+#endif
+
 int main(void)
 {
     /* tx-review-5 finding 1: the exciter's mirror not known on any board (the model table): SSB
@@ -238,7 +283,6 @@ int main(void)
         exp_fail = 0;
         CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails == 1u, "exp 7 code never out: latched");
     }
-    printf("txc glue: %s\n", fails ? "FAILED" : "ok");
     {   /* txif-import: the TX IF not loaded, or out of range: a key-up that uses it refused, nothing written */
         static const struct { int ok; uint32_t hz; } c[] = { { 0, 58500000u }, { 1, 44999999u }, { 1, 200000001u } };
         ts.iq_freq_mode = 0;
@@ -364,5 +408,63 @@ int main(void)
         var_a = 1;
         var_b = 0;
     }
+    {   /* tune-fm28 (#133 review): a tune in FM at 28.4 MHz is refused as a tune (the stock's rule, txc_fill), not
+         * keyed as plain FM at the BK4819's level; in USB it still tunes; ts.tune and the glue's tune state are off
+         * after every exit: the refusal, a TX lock, the unkey (a trip's unkey is the same call, txprotect) */
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+        var_a = 2;
+        var_b = 6;
+        pwr_step = 5;
+        pwr_now = 0;
+        ts.tune = 0;
+        ts.txrx_mode = TRX_MODE_RX;
+        ts.power_level = 9;
+        ts.tune_power_level = 1;
+        df.tune_new = 28400000u;
+        ts.dmod_mode = DEMOD_FM;
+        const int ptt = Pmr171TxCarrier_Key(df.tune_new);
+        CHECK(ptt == 0, "FM 28.4 MHz, a key-up that isn't a tune: keyed as before (%d)", ptt);
+        Pmr171TxCarrier_Abort(rx_tune);
+        static const struct { uint8_t mode; int lock; const char *name; } c[3] = {
+            { DEMOD_FM, 0, "FM" }, { DEMOD_USB, 0, "USB" }, { DEMOD_USB, 1, "USB, TX lock" } };
+        for (unsigned k = 0; k < 3u; k++)
+        {
+            txc_in_t in;
+            ts.dmod_mode = c[k].mode;
+            tx_disabled = c[k].lock;
+            sw_tune_seen = -1;
+            ts.tune = RadioManagement_Tune(true);
+            (void)txc_fill(&in, df.tune_new);
+            if (c[k].lock)
+            {
+                CHECK(sw_tune_seen == -1 && !ts.tune && ts.txrx_mode == TRX_MODE_RX && !in.tune && ts.power_level == 9,
+                      "%s 28.4 MHz tune: not keyed, tune off (seen %d, tune %d, glue %u, level %u)", c[k].name, sw_tune_seen, ts.tune, in.tune, ts.power_level);
+                continue;
+            }
+            CHECK(sw_tune_seen == 1, "%s 28.4 MHz tune: the key-up check knows it's a tune (%d)", c[k].name, sw_tune_seen);
+            if (c[k].mode == DEMOD_FM)
+            {
+                CHECK(!ts.tune && ts.txrx_mode == TRX_MODE_RX && !in.tune && ts.power_level == 9,
+                      "FM 28.4 MHz tune: refused, tune off, the user's level back (tune %d, mode %u, glue %u, level %u)", ts.tune, ts.txrx_mode, in.tune, ts.power_level);
+            }
+            else
+            {
+                CHECK(ts.tune && ts.txrx_mode == TRX_MODE_TX && ts.power_level == 1,
+                      "%s 28.4 MHz tune: keyed at the tune level (tune %d, mode %u, level %u)", c[k].name, ts.tune, ts.txrx_mode, ts.power_level);
+            }
+            if (ts.tune)
+            {
+                ts.tune = RadioManagement_Tune(false);
+            }
+            (void)txc_fill(&in, df.tune_new);
+            CHECK(!ts.tune && ts.txrx_mode == TRX_MODE_RX && !in.tune && ts.power_level == 9,
+                  "%s 28.4 MHz tune ended: tune off (tune %d, mode %u, glue %u, level %u)", c[k].name, ts.tune, ts.txrx_mode, in.tune, ts.power_level);
+        }
+        tx_disabled = 0;
+        ts.dmod_mode = DEMOD_USB;
+        var_a = 1;
+        var_b = 0;
+    }
+    printf("txc glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

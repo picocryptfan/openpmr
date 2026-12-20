@@ -20,6 +20,9 @@ so this check, which is on a CODEOWNERS path, guards the chain instead. For the 
   - the header of every block that encloses the Pmr171TxProtect_Tick call inside UiDriver_TaskHandler_MainTasks
     (an else header with the if chain before it), and the call's own statement, to read as PINNED below: an if, a
     loop or an else put around the call, or a changed enclosing condition, fails (comments and spacing don't count).
+  - Pmr171TxProtect_Tick defined once, and in it each statement of TRIP_PINNED once (the trip count and last
+    reason A-CALL's run reads, pmr171_acall_glue.c), inside the blocks that list names, under settled conditions,
+    with no return at the function's top level before them. No host test builds this glue, so this pins them.
 It still can't see a break, continue or goto before the call, or a change to what an enclosing condition reads:
 review reads those.
 Run: "$OPENPMR_VENV"/bin/python -I tools/txtick/check.py [ROOT]   exit 0 pass, 1 fail
@@ -37,6 +40,12 @@ GLUE = "uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c"
 # first, then the call's statement, as _fold leaves them. Change them only together with that code, in a pull
 # request a code owner approves (this file is on a CODEOWNERS path; ui_driver.c is not).
 PINNED = ('', 'if(ms-prot_ms>=10u)', 'const char*txt=Pmr171TxProtect_Tick(ms);')
+# acall-trip: the stores in Pmr171TxProtect_Tick that count each trip and keep its reason, as _fold leaves them
+# with the headers of their blocks, outermost first (the same rule as PINNED for changing them).
+TRIP_PINNED = (
+    (r"\bpmr171_txpr_trip_last\s*=", ('if(out.tripped!=TXPR_OK)', 'pmr171_txpr_trip_last=(uint8_t)out.tripped;')),
+    (r"\bpmr171_txpr_trip_count\s*\+\+", ('if(out.tripped!=TXPR_OK)', 'pmr171_txpr_trip_count++;')),
+)
 
 
 def _spaces(s):
@@ -263,7 +272,7 @@ def check(root):
         return False, "can't read %s" % e.filename
     mp, mf = preprocess(m_txt)
     up, uf = preprocess(u_txt)
-    gp, _ = preprocess(g_txt)
+    gp, gf = preprocess(g_txt)
     ep, ef = preprocess(e_txt)
     ent = list(re.finditer(r"\bint\s+main\s*\(\s*(?:void)?\s*\)\s*\{", ep))
     if len(ent) != 1:
@@ -276,6 +285,24 @@ def check(root):
         return False, "the H7 main() no longer calls mchfMain(); at its top level, under settled conditions (%s)" % ENTRY
     if not re.search(r"\bPmr171TxProtect_Tick\s*\([^;{}()]*\)\s*\{", gp):
         return False, "Pmr171TxProtect_Tick is not defined in the full image's %s" % GLUE
+    gdefs = list(re.finditer(r"\bPmr171TxProtect_Tick\s*\([^;{}()]*\)\s*\{", gp))
+    if len(gdefs) != 1:
+        return False, "%d definitions of Pmr171TxProtect_Tick in the full image's %s, want 1" % (len(gdefs), GLUE)
+    g0 = gdefs[0].end() - 1
+    g1 = _close(gp, g0)
+    for pat, want in TRIP_PINNED:
+        hits = [g0 + m.start() for m in re.finditer(pat, gp[g0:g1])]
+        if len(hits) != 1:
+            return False, "%d stores %r in Pmr171TxProtect_Tick (%s), want 1: A-CALL's run ends on a trip by them" % (len(hits), want[-1], GLUE)
+        s = hits[0]
+        got = around(gp, g0, s)
+        if got != want:
+            return False, "%s:%d: the trip store changed or moved: %r, want %r" % (GLUE, _line(gp, s), got, want)
+        if not gf[_line(gp, s) - 1]:
+            return False, "%s:%d: the trip store sits under a condition this check can't settle" % (GLUE, _line(gp, s))
+        for r in re.finditer(r"\breturn\b", gp[g0:s]):
+            if _depth(gp, g0, g0 + r.start()) == 1:
+                return False, "%s:%d: a return at Pmr171TxProtect_Tick's top level comes before the trip store" % (GLUE, _line(gp, g0 + r.start()))
     mains = list(re.finditer(r"\bint\s+mchfMain\s*\(\s*(?:void)?\s*\)\s*\{", mp))
     if len(mains) != 1:
         return False, "%d definitions of mchfMain() in the full image's %s, want 1" % (len(mains), MAIN)

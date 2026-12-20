@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Check records, one file per checked tree and kind, sourced by tools/merge-check.sh, tools/pr-merge.sh and
 # tools/merge-push-guard.sh. A record is <dir>/<tree>.<kind> (kind merge-check or docs-check) holding the lines
-# "kind K", "commit C", "tree T", "result pass" (or "result FAIL: ..."), "time ..." and "where <checkout>".
+# "kind K", "commit C", "tree T", "result pass" (or "result FAIL: ..."), "time ..." and "where <checkout>". A check
+# of a two-parent commit (tools/pr-check-prep.sh's merge of master and a pull request's head) also has "base B" and
+# "head H" lines, its first and second parents, between the tree and result lines: tools/pr-merge.sh finds it by H.
 # <dir> is $OPENPMR_CHECKS, or openpmr-checks/ in the repository's common git dir, so every worktree of a clone
 # shares it. A later run on the same tree replaces the record: the last verdict counts.
 rec_dir() {
@@ -9,11 +11,24 @@ rec_dir() {
   local g; g=$(git rev-parse --path-format=absolute --git-common-dir) || return 1
   echo "$g/openpmr-checks"
 }
-rec_write() { # kind commit tree result...
-  local d k=$1 c=$2 t=$3; shift 3
+rec_write() { # kind commit tree result...; with REC_BASE and REC_HEAD set (both or neither), their lines as well
+  local d k=$1 c=$2 t=$3 bh=; shift 3
+  if [ -n "${REC_BASE:-}${REC_HEAD:-}" ]; then
+    [[ ${REC_BASE:-} =~ ^[0-9a-f]{40}$ && ${REC_HEAD:-} =~ ^[0-9a-f]{40}$ ]] || return 1
+    bh="base $REC_BASE"$'\n'"head $REC_HEAD"$'\n'
+  fi
   d=$(rec_dir) && mkdir -p "$d" || return 1
-  printf 'kind %s\ncommit %s\ntree %s\nresult %s\ntime %s\nwhere %s\n' "$k" "$c" "$t" "$*" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(pwd -P)" >"$d/$t.$k.tmp" &&
+  printf 'kind %s\ncommit %s\ntree %s\n%sresult %s\ntime %s\nwhere %s\n' "$k" "$c" "$t" "$bh" "$*" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(pwd -P)" >"$d/$t.$k.tmp" &&
     mv -f "$d/$t.$k.tmp" "$d/$t.$k"
+}
+rec_by_head() { # kind commit...: the record files of that kind whose head line names one of the commits
+  local d f h; d=$(rec_dir) || return 1
+  for f in "$d"/*."$1"; do
+    [ -f "$f" ] || continue
+    h=$(awk '$1 == "head" { print $2; exit }' "$f")
+    [ -n "$h" ] && case " ${*:2} " in *" $h "*) echo "$f" ;; esac
+  done
+  return 0
 }
 rec_pass() { # kind tree: 0 when a passing record of that kind is there for that tree
   local f; f="$(rec_dir)/$2.$1"

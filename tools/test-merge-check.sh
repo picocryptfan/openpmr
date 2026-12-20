@@ -71,6 +71,18 @@ case_ "a failed join that loses a failing line" "FAIL: *" "" STUB_FAIL=tools/swd
 case_ "a failed verdict awk" "FAIL: *" "" STUB_AWK=1
 case_ "a failed layout check under flash free" "FAIL: *flash free*" "" STUB_FAIL=check-pmr171-layout
 case_ "a failed git status under uhsdr dirty" "FAIL: *uhsdr dirty*" "" STUB_GIT=1
+# the record of a one-parent HEAD has no base or head line; a two-parent HEAD (tools/pr-check-prep.sh's merge of master
+# and a pull request's head) records its parents as base and head, between the tree and result lines
+grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a one-parent HEAD writes no base or head line" || ck ok "a one-parent HEAD writes no base or head line"
+c1=$(git -C "$R" rev-parse HEAD); tt=$(git -C "$R" rev-parse 'HEAD^{tree}'); gi() { git -C "$R" -c user.name=t -c user.email=t@example.invalid "$@"; }
+s1=$(gi commit-tree "$tt" -p "$c1" -m side) && mg=$(gi commit-tree "$tt" -p "$c1" -p "$s1" -m merge) && git -C "$R" checkout -q --detach "$mg"
+case_ "a two-parent HEAD no check ref names" "pass" ""
+grep -q '^base \|^head ' "$T"/checks/*.merge-check && ck no "a merge no check ref names writes no base or head line" || ck ok "a merge no check ref names writes no base or head line"
+git -C "$R" update-ref refs/openpmr/check/7 "$mg"
+case_ "a check commit named by refs/openpmr/check/7" "pass" ""
+bh=$(sed -n '/^tree /,/^result /{/^base \|^head /p}' "$T"/checks/*.merge-check | tr '\n' ' ')
+[ "$bh" = "base $c1 head $s1 " ] && ck ok "a check commit records base and head" || ck no "a check commit records base and head" "got \"$bh\""
+git -C "$R" checkout -q --detach "$c1"
 # busy(): at 99 % CPU a build waits, unless PMR171_BUILD_CPU_WAIT=0 (the merge check's builds); low memory still waits
 b=$(src tools/build-uhsdr.sh | sed -n '/^busy() {/,/^}/p')
 bz() { ( eval "$b"; cpu_ticks() { local t; t=$(( $(cat "$T/ticks") + 100 )); echo $t >"$T/ticks"; echo "$t 0"; }

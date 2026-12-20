@@ -500,7 +500,7 @@ uint8_t cat_power_step(uint8_t range, uint8_t d0)
 {
     const uint8_t v = cat_power_scale(range, d0);
     const unsigned w = range ? v * 25u / 10u : v * 25u / 20u;   /* power-steps-3: the step of the same drive, rounded down */
-    const uint8_t s = (uint8_t)(range && w > 12u ? 12u : w > 25u ? 25u : w);
+    const uint8_t s = (uint8_t)(w > 25u ? 25u : w);   /* range-1-hold: range 1 to 25 too (issue #15) */
     return s < 1u ? 1u : s;
 }
 

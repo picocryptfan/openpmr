@@ -100,7 +100,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .fwd_trim = trim, .meter_scale = m->meter_scale,
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
-    }
+    } else
+        meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
     /* the meter shows the trimmed SWR (the stock's rule, which only lowers it; its
      * gate flag ts+0x143 is not traced); the trip keeps the untrimmed one, the larger */
     /* with a tuner, the band trim applies only matched, in TX (tun_trim_applies) */
