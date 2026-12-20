@@ -1101,9 +1101,14 @@ test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 60 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+	$(if $(TXCG_T),$(MAKE) build/test_txc_glue_hold && timeout 60 ./build/test_txc_glue_hold)
 build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) txcarrier/txcarrier.c $(BK) $(SIP) | build
 	cp $(TXCG_SRC) build/txcg_src.c
 	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' test/test_txc_glue.c txcarrier/txcarrier.c $(BK) $(SIP) -o $@
+# fm-level: the same test on the test-only image's glue (-DPMR171_FM_LEVEL_HOLD, txcarrier/fmhold.h)
+build/test_txc_glue_hold: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) txcarrier/txcarrier.c txcarrier/fmhold.h $(BK) $(SIP) | build
+	cp $(TXCG_SRC) build/txcg_src_hold.c
+	$(CC) $(CFLAGS) -DPMR171_FM_LEVEL_HOLD -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src_hold.c)"' test/test_txc_glue.c txcarrier/txcarrier.c $(BK) $(SIP) -o $@
 
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)

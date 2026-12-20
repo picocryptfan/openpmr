@@ -10,6 +10,7 @@
 #include "pmr171_txcarrier_glue.h"
 #include "rfpath.h"
 #include "txswitch.h"
+#include "fmhold.h"
 #include "fm_subaudible_tone_table.h"
 #include "txcarrier.h"
 
@@ -31,6 +32,15 @@ static int txc_fmpl_lvl, txc_fill_lvl = -1;
 static uint8_t txc_fmpl_b, txc_fill_b;
 static int txc_fmpl_itu, txc_fill_itu;
 static int32_t txc_fmpl_36;
+#if TXC_FMHOLD_ON
+/* fm-level: the test-only image's held level (0-7) at the last key-up or reading, 0xFF none; read over SWD */
+volatile uint8_t pmr171_fm_level_hold = 0xFFu;
+#endif
+static uint8_t txc_fmhold_step(void)
+{
+    const uint8_t set = RadioManagement_PowerStepSet(), now = RadioManagement_PowerStep();
+    return now < set ? now : set;
+}
 
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
@@ -80,7 +90,12 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         txc_fill_lvl = Pmr171EepromCal_FmPaLevel(Pmr171EepromCal_BandIndex(hz));
         txc_fill_b = v.b;
         txc_fill_itu = plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
-        in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);
+        /* fm-level: the test-only image holds the step's level instead (fmhold.h); the normal image, the loop's */
+        in->pa36_fm_hi = txc_fmhold_pa36(txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu),
+                                         txc_fmhold_step(), txc_fill_b, txc_fill_itu);
+#if TXC_FMHOLD_ON
+        pmr171_fm_level_hold = in->pa36_fm_hi < 0 ? 0xFFu : (uint8_t)(in->pa36_fm_hi & 7);
+#endif
     }
     /* tx-review-5 finding 1: the exciter's mirror from the model table, and CLK2's offset by it
      * (tx-review-4 finding 1: CLK2 follows our own TX DSP's translation, by the stock's rule) */
@@ -242,8 +257,11 @@ void Pmr171TxCarrier_Reading(float fwd_w)
         return;
     }
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1) */
-    const uint16_t p = txc_fmpl_held(txc_fmpl_p, RadioManagement_PowerStepSet(), RadioManagement_PowerStep(), fwd_w, 1);
-    const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
+    /* fm-level: the test-only image keeps P and holds the step's level (fmhold.h) */
+    const uint16_t p = TXC_FMHOLD_ON ? txc_fmpl_p
+                     : txc_fmpl_held(txc_fmpl_p, RadioManagement_PowerStepSet(), RadioManagement_PowerStep(), fwd_w, 1);
+    const int32_t v = txc_fmhold_pa36(txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu), txc_fmhold_step(),
+                                      txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {
         return;
@@ -256,6 +274,9 @@ void Pmr171TxCarrier_Reading(float fwd_w)
         }
         txc_fmpl_36 = v;
     }
+#if TXC_FMHOLD_ON
+    pmr171_fm_level_hold = (uint8_t)(v & 7);
+#endif
     txc_fmpl_p = p;
 }
 
