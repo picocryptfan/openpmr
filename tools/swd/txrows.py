@@ -1048,7 +1048,10 @@ def do_row(row):
     if sp.get("serve"):
         raise Refused("row %s is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("owner_step"):   # runner-21dec (aramder on #199): 672 is gone; a step the 40 m ladder put at 12-18 W
-        import hfrows
+        # loaded by path, as main() loads it for "hf": run.py runs under python3 -I, which leaves tools/swd off sys.path
+        spec = importlib.util.spec_from_file_location("pmr171_hfrows", os.path.join(HERE, "hfrows.py"))
+        hfrows = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(hfrows)
         top = hfrows.max_step("40m")
         if a.step is None:
             raise Refused("row %d keys at a step the 40 m ladder measured at 12-18 W on the owner's meter: the owner "
