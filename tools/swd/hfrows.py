@@ -10,7 +10,9 @@ of it is keyed again. `--owner-stop` (no radio) records that the owner said stop
 
 import argparse
 import csv
+import math
 import os
+import re
 import time
 
 FM, CW = 5, 2
@@ -40,6 +42,13 @@ REST_MAX_S = float(os.environ.get("PMR171_HF_REST_MAX_S", "300"))
 REST_POLL_S = float(os.environ.get("PMR171_HF_REST_POLL_S", "5"))
 PA_FIELDS = {"pa_c": "'pmr171_meters_glue.c'::meters.temp_c", "pa_ok": "'pmr171_meters_glue.c'::meters.have_temp"}
 TRIP_FLAGS = 0x16             # meters.h: the watt limit (2), the SWR trip (4), the heat guard (16); 8 (no SWR) is no trip
+TXL_MAGIC = (0x54584C32, 0x54584C33)    # TXL2, TXL3 (meters.h)
+# The PRs every HF row needs in the image, each by a name it adds, looked for in the symbols and the debug info (the
+# LTO build inlines txc_fmpl_held and renames txc_tune_keyup to txc_tune_keyup.lto_priv.0)
+IMAGE_NEEDS = (("#36", "txc_fmpl_held"), ("#191", "txc_tune_keyup"))
+# The owner's readings the rows take; anything else, NaN and infinity included, is refused
+RANGE = {"owner_w": (0.0, 100.0), "owner_swr": (1.0, 10.0), "volts_before": (0.0, 20.0), "volts_keyed": (0.0, 20.0)}
+UNFINISHED = "keyed, no result read: a reset or a lost SWD link while keyed leaves this line, and it stops the band"
 COLS = ("utc", "unkey_t", "band", "mode", "block", "step", "hz", "key_by", "owner_watching", "gate", "keyups",
         "keyed_ms", "fwd_w", "refl_w", "swr", "swr_valid", "flags", "reason", "pa_key_c", "pa_peak_c", "pa_unkey_c",
         "raw_peak", "raw_rest", "raw_first", "raw_steady", "raw_now", "owner_w", "owner_swr", "volts_before",
@@ -121,7 +130,12 @@ def who_keys(band, mode, step, a):
 
 
 def fnum(r, k):
-    return float(r[k]) if r.get(k) not in (None, "") else None
+    """r[k] as a number; None when empty, not a number, NaN or infinite: every stop rule takes None as a stop."""
+    try:
+        v = float(r.get(k))
+    except (TypeError, ValueError):
+        return None
+    return v if math.isfinite(v) else None
 
 
 def t16(v):
@@ -152,13 +166,47 @@ def keyup_stops(rec, prev, first_valid_swr):
     return out
 
 
+def word_stops(w, c0, step, hz):
+    """The stops the record's words break before they are judged: not read, not a TXL record, still keyed, another
+    step or frequency, and a key-up count other than c0 + 1 (fell: a reset or a lost record; the same: no key-up
+    counted; more: two key-ups in one row, of which only the last one's record can be read)."""
+    if not w:
+        return ["the record of a keyed row was not read"]
+    out = []
+    if w[0] not in TXL_MAGIC:
+        out.append("the record's magic 0x%08x is not TXL2 or TXL3" % w[0])
+    if w[1] < c0:
+        out.append("the key-up count fell from %d to %d" % (c0, w[1]))
+    elif w[1] == c0:
+        out.append("no key-up counted (%d before and after)" % c0)
+    elif w[1] > c0 + 1:
+        out.append("%d key-ups in one row: only the last one's record can be read" % (w[1] - c0))
+    if w[11] & 1:
+        out.append("the record was read while still keyed")
+    if w[7] != step:
+        out.append("the record's step %d, not %d" % (w[7], step))
+    if w[2] != hz:
+        out.append("the record's frequency %d Hz, not %d Hz" % (w[2], hz))
+    return out
+
+
+def image_lacks(elf):
+    """[(PR, name)] of IMAGE_NEEDS the image lacks."""
+    with open(elf, "rb") as f:
+        data = f.read()
+    return [(pr, n) for pr, n in IMAGE_NEEDS if not re.search(re.escape(n.encode()) + rb"(\.lto_priv\.\d+)?\0", data)]
+
+
 def answer_stops(rec, first, block):
     """The stop rules the owner's readings break; first: the sequence's first record (step 1)."""
     out = []
+    bad = [k for k in ANSWERS if fnum(rec, k) is None]
+    if bad:
+        return ["the owner's readings not numbers: %s" % ", ".join(bad)]
     w, s, vk = fnum(rec, "owner_w"), fnum(rec, "owner_swr"), fnum(rec, "volts_keyed")
     if w >= WATT_STOP:
         out.append("the owner's meter %.1f W, 21 W or more" % w)
-    if block == "Bn.1" and w > BN1_MAX_W:
+    if block in ("Bn.1", "10 m FM row") and w > BN1_MAX_W:        # 10 m FM's row is step 1 too
         out.append("step 1 gave %.1f W, over 1 W (plan Bn.1)" % w)
     if s > SWR_MAX:
         out.append("the owner's SWR %.2f, over 2.0" % s)
@@ -220,6 +268,10 @@ def answer(a, path, recs, band, mode):
     vals = (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)
     if any(v is None for v in vals):
         raise Refused("the readings go in together: --owner-watts, --owner-swr, --volts-before and --volts-keyed")
+    for k, v, opt in zip(ANSWERS, vals, ("owner-watts", "owner-swr", "volts-before", "volts-keyed")):
+        lo, hi = RANGE[k]
+        if not (math.isfinite(v) and lo <= v <= hi):
+            raise Refused("--%s %s: a number from %g to %g" % (opt, v, lo, hi))
     for k, v in zip(ANSWERS, vals):
         r[k] = "%g" % v
     st = answer_stops(r, mine[0], r["block"])
@@ -305,6 +357,9 @@ def _main(a, T, run, band, mode, hz):
             code, out = answer(a, path, recs, band, mode)
             print("\n".join(out))
             return code
+        missing = image_lacks(a.elf)
+        if missing:
+            raise Refused("%s lacks %s: every HF row needs them" % (a.elf, ", ".join("%s (%s)" % m for m in missing)))
         mine, stops = state(band, mode, recs)
         if stops:
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again"
@@ -357,15 +412,19 @@ def _main(a, T, run, band, mode, hz):
     row = HFRow(a)
     txl = run.diag_symbol(a.elf, run.TXL_SYM, run.TXL_WORDS, need=False)
     words = run.TXL_WORDS_RAW
+    c0 = None
     try:
         if txl is None:
             raise Refused("%s has no %s" % (a.elf, run.TXL_SYM))
         f = T["resolve"](a.elf, a.rows_dir)
         c0 = rest(row, a, f, txl, words, recs, mine, T, run)
+        pending = record([], a, band, mode, block, step, hz, gate, 0, row.path)
+        pending.update(keyups=c0, stop=UNFINISHED)       # on disk before the key-up: a reset leaves it, a stop
+        save(path, recs + [pending])
         code = T["do_row"](row)
     except (Refused, T["Refused"], run.Refused) as e:
         row.add("refused: %s" % e, show=True)
-        code, c0 = 2, None
+        code = 2
     except run.RunError as e:
         row.add("error: %s" % e, show=True)
         code = 1
@@ -376,14 +435,17 @@ def _main(a, T, run, band, mode, hz):
         except (run.RunError, Refused, T["Refused"], run.Refused) as e:
             w = None
             row.add("error: the record's read after the row: %s" % e, show=True)
-        if w is None and any(l.startswith("keyed:") for l in row.lines):
-            w = []
-        if w is not None and (w == [] or w[1] > c0):
-            rec = record(w, a, band, mode, block, step, hz, gate_of(band, mine, a.gate_step) if not
-                         (band == "10m" and mode == "fm") else 1, code, row.path)
+        keyed = any(l.startswith("keyed:") for l in row.lines)
+        if w and w[1] == c0 and not keyed:              # the row ended before its key-up: the pending line goes
+            if recs:
+                save(path, recs)
+            elif os.path.exists(path):
+                os.remove(path)
+        else:
+            rec = record(w or [], a, band, mode, block, step, hz, gate, code, row.path)
             prev = mine[-1] if mine else None
             fv = next((float(r["swr"]) for r in mine if r["swr_valid"] == "yes"), None)
-            st = keyup_stops(rec, prev, fv) if w else ["the record of a keyed row was not read"]
+            st = word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if w else [])
             rec["stop"] = "; ".join(st)
             recs.append(rec)
             save(path, recs)

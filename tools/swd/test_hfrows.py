@@ -4,7 +4,9 @@ dry run through run.py with the stand-in openocd and gdb of test_run.py. Never a
 import argparse
 import csv
 import importlib.util
+import json
 import os
+import re
 
 import pytest
 
@@ -135,7 +137,7 @@ def test_keyup_without_a_stop():
     (dict(owner_swr="1.5"), "Bn.4 ladder", "up 0.3 or more on step 1's 1.20"),
     (dict(volts_keyed="8.9"), "Bn.4 ladder", "under 9 V"),
     (dict(volts_keyed="12.0"), "Bn.4 ladder", "1 V or more under step 1's 13.0"),
-    (dict(owner_w="1.5"), "Bn.1", "over 1 W"),
+    (dict(owner_w="1.5"), "Bn.1", "over 1 W"), (dict(owner_w="15"), "10 m FM row", "over 1 W"),
 ])
 def test_answer_stop_rules(kw, block, why):
     first = rec(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13.0")
@@ -144,6 +146,40 @@ def test_answer_stop_rules(kw, block, why):
     assert any(why in s for s in hf.answer_stops(r, first, block)), hf.answer_stops(r, first, block)
     ok = rec(owner_w="20.9", owner_swr="1.49", volts_before="13.2", volts_keyed="12.01")
     assert hf.answer_stops(ok, first, "Bn.4 ladder") == []
+
+
+def test_nan_or_missing_readings_always_stop():
+    first = rec(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13.0")
+    for k in hf.ANSWERS:
+        for v in ("nan", "", "inf", "x"):
+            r = dict(first, **{k: v})
+            assert any("not numbers: " + k in x for x in hf.answer_stops(r, first, "Bn.4 ladder")), (k, v)
+    assert hf.keyup_stops(rec(pa_peak_c="nan"), None, None) == ["PA peak not known"]
+
+
+W = [0x54584C32, 6, 7030000, 3010, 5000, 100, 110, 1, 1000, 1000, 100, 0, 31, 0, 0]
+
+
+@pytest.mark.parametrize("ch,why", [
+    ({1: 4}, "fell from 5 to 4"), ({1: 5}, "no key-up counted"), ({1: 7}, "2 key-ups in one row"),
+    ({11: 1}, "read while still keyed"), ({0: 0x1234}, "not TXL2 or TXL3"), ({7: 2}, "step 2, not 1"),
+    ({2: 7031000}, "7031000 Hz, not 7030000 Hz"),
+])
+def test_record_word_stops(ch, why):
+    w = list(W)
+    for i, v in ch.items():
+        w[i] = v
+    assert any(why in x for x in hf.word_stops(w, 5, 1, 7030000)), hf.word_stops(w, 5, 1, 7030000)
+    assert hf.word_stops(W, 5, 1, 7030000) == []
+    assert hf.word_stops(None, 5, 1, 7030000) == ["the record of a keyed row was not read"]
+
+
+def hf_rig(rig, **kw):
+    """tx_rig's image with the names #36 and #191 add (hfrows.IMAGE_NEEDS)."""
+    elf = tx_rig(rig, **kw)
+    with open(elf, "ab") as f:
+        f.write(b"\0txc_fmpl_held\0txc_tune_keyup.lto_priv.0\0")
+    return elf
 
 
 # the rest rule reads the record once before tx-row's own reads: the stand-in's key-up comes one session later
@@ -155,7 +191,7 @@ def hf_run(rig, *a):
 
 
 def test_dry_run_one_band_end_to_end(rig):
-    elf = tx_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     assert p.returncode == 0, p.stdout
     for part in ("dry run, nothing sent: 160m CW at 1825000 Hz; sequence: Bn.1 step 1; Bn.3 gate steps 1 and 5; "
@@ -166,7 +202,7 @@ def test_dry_run_one_band_end_to_end(rig):
 
 
 def test_keyed_step_1_record_answers_and_stops(rig):
-    elf = tx_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert p.returncode == 0, p.stdout
     assert "the owner keys now" not in p.stdout and "key-up step for the coordinator" in p.stdout, p.stdout
@@ -179,6 +215,10 @@ def test_keyed_step_1_record_answers_and_stops(rig):
     assert [(x["block"], x["step"], x["hz"], x["stop"], x["raw_peak"]) for x in r] == [("Bn.1", "1", "1825000", "", "0/0")]
     q = hf_run(rig, "160m", "cw", elf)
     assert q.returncode == 2 and "the owner's readings first" in q.stdout, q.stdout
+    for bad in (("nan", "1.2"), ("0", "0")):
+        q = hf_run(rig, "160m", "cw", elf, "--owner-watts", bad[0], "--owner-swr", bad[1], "--volts-before", "13.2",
+                   "--volts-keyed", "13.0")
+        assert q.returncode == 2 and "a number from" in q.stdout, q.stdout
     q = hf_run(rig, "160m", "cw", elf, "--owner-watts", "0", "--owner-swr", "1.2", "--volts-before", "13.2",
                "--volts-keyed", "13.0")
     assert q.returncode == 0 and "next: Bn.3 gate step 1" in q.stdout, q.stdout
@@ -191,7 +231,42 @@ def test_keyed_step_1_record_answers_and_stops(rig):
 
 
 def test_dial_guard_takes_only_the_test_frequencies(rig):
-    elf = tx_rig(rig, step=1, hz=1830000, mode=2, **SHIFT)
+    elf = hf_rig(rig, step=1, hz=1830000, mode=2, count=(0,) * 9, flags=(0,) * 9)   # refused: the radio never keys
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert p.returncode == 2 and "dial 1830000 Hz is outside the bands these rows use" in p.stdout, p.stdout
     assert "csv" not in " ".join(f for _, _, fs in os.walk(rig.runs) for f in fs)
+
+
+def test_image_without_36_and_191_is_refused(rig):
+    elf = tx_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 2 and "lacks #36 (txc_fmpl_held), #191 (txc_tune_keyup): every HF row needs them" in p.stdout, p.stdout
+
+
+def test_pa_fields_not_in_memory_are_asked_again_and_a_miss_is_not_cached(rig):
+    pa = {hf.PA_FIELDS["pa_c"]: [0x240246B8, 2], hf.PA_FIELDS["pa_ok"]: [0x240246AD, 1]}
+    elf = hf_rig(rig, step=1, hz=7030000, mode=2)
+    p = hf_run(rig, "40m", "cw", elf, "--dry-run")
+    assert p.returncode == 0 and "pa_c not found, pa_ok not found" in p.stdout, p.stdout
+    rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, **pa)),
+                   STANDIN_GDB_NOTMEM=json.dumps(list(pa)))
+    p = hf_run(rig, "40m", "cw", elf, "--dry-run")
+    assert p.returncode == 0 and "pa_c 0x240246b8/2, pa_ok 0x240246ad/1" in p.stdout, p.stdout
+
+
+def test_an_unfinished_record_stops_the_band(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    hf.save(path, [dict(rec(), band="160m", mode="cw", block="Bn.1", step="1", stop=hf.UNFINISHED)])
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "160m stopped at CW step 1: keyed, no result read" in q.stdout, q.stdout
+
+
+def test_two_keyups_in_one_row_stop_the_band(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0, 0, 0, 2, 2, 2, 2, 2, 2), flags=SHIFT["flags"])
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: 2 key-ups in one row" in p.stdout, p.stdout
+    csvs = [os.path.join(d, f) for d, _, fs in os.walk(rig.runs) for f in fs if f == "hf-160m.csv"]
+    r = list(csv.DictReader(open(csvs[0])))
+    assert len(r) == 1 and r[0]["stop"].startswith("2 key-ups in one row") and hf.UNFINISHED not in r[0]["stop"], r

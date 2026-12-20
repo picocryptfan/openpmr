@@ -135,21 +135,38 @@ def gdb_exe():
     return None
 
 
+NOT_IN_MEMORY = "not located in memory"
+
+
 def resolve(elf, rows_dir):
     """FIELDS' (address, size) from the ELF's debug info by gdb, cached by the ELF's hash (gdb takes
-    about 100 s on the full image). A field gdb can't find is None."""
+    about 100 s on the full image). A field gdb can't find is None and is looked up again next time: only found
+    fields are cached. A field gdb answers "not located in memory" for is asked again in a gdb of its own: in the
+    LTO image a file-static's lookup depends on the files gdb read before it (hf-rows-3: the meters glue's
+    'pmr171_meters_glue.c'::meters fields fail after the ts and df fields, and are found when asked first)."""
     h = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
     cache = os.path.join(rows_dir, "fields-%s.json" % h)
     if os.path.exists(cache):
         with open(cache) as f:
             c = json.load(f)
-        if set(FIELDS) <= set(c):                # a cache from before a field was added is made again
-            return {k: tuple(v) if v else None for k, v in c.items()}
+        if all(c.get(k) for k in FIELDS):        # a cache without every field found is made again
+            return {k: tuple(c[k]) for k in FIELDS}
     exe = gdb_exe()
     if not exe:
         raise Refused("no gdb on PATH to find the fields %s" % ", ".join(FIELDS.values()))
+    out, again = gdb_fields(exe, elf, list(FIELDS.items()))
+    if again:
+        out.update(gdb_fields(exe, elf, [(k, FIELDS[k]) for k in again])[0])
+    os.makedirs(rows_dir, exist_ok=True)
+    with open(cache, "w") as f:
+        json.dump({k: v for k, v in out.items() if v}, f)
+    return out
+
+
+def gdb_fields(exe, elf, items):
+    """One gdb run: ({key: (address, size) or None}, [the keys gdb answered "not located in memory" for])."""
     argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off"]
-    for i, (k, e) in enumerate(FIELDS.items()):
+    for i, (k, e) in enumerate(items):
         argv += ["-ex", "echo @@%d\\n" % i, "-ex", "print/x &(%s)" % e, "-ex", "print sizeof(%s)" % e]
     try:
         p = subprocess.run(argv + [elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
@@ -159,17 +176,16 @@ def resolve(elf, rows_dir):
         raise Refused("gdb took longer than 300 s on %s" % elf)
     parts = re.split(r"^@@(\d+)$", p.stdout, flags=re.M)
     got = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
-    out = {}
-    for i, k in enumerate(FIELDS):
+    out, again = {}, []
+    for i, (k, _) in enumerate(items):
         a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", got.get(i, ""))
         s = re.search(r"= ([0-9]+)\s*$", got.get(i, ""), flags=re.M)
         ok = a and s and 1 <= int(s.group(1)) <= 4 and any(lo <= int(a.group(1), 16) < hi
                                                            for lo, hi in run.RAM_SPANS)
         out[k] = (int(a.group(1), 16), int(s.group(1))) if ok else None
-    os.makedirs(rows_dir, exist_ok=True)
-    with open(cache, "w") as f:
-        json.dump(out, f)
-    return out
+        if not ok and NOT_IN_MEMORY in got.get(i, ""):
+            again.append(k)
+    return out, again
 
 
 def key_deadline(sp):

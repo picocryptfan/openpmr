@@ -3182,7 +3182,8 @@ f = json.loads(os.environ.get("STANDIN_GDB", "{}"))
 P = json.loads(os.environ.get("STANDIN_GDB_PRINT", "{}"))
 with open(os.environ["STANDIN_GDB_LOG"], "a") as log:
     log.write("gdb\n")
-a, k = sys.argv[1:], 0
+N = json.loads(os.environ.get("STANDIN_GDB_NOTMEM", "[]"))
+a, k, other = sys.argv[1:], 0, False
 for i, x in enumerate(a[:-1]):
     if a[i] != "-ex":
         continue
@@ -3192,7 +3193,11 @@ for i, x in enumerate(a[:-1]):
     elif e.startswith("print/x &("):
         k += 1
         v = f.get(e[10:-1])
-        print("$%d = (unsigned char *) 0x%x" % (k, v[0]) if v else 'No symbol "x" in current context.')
+        if e[10:-1] in N and other:        # hf-rows-3: an LTO file-static asked after another file's fields
+            print("Attempt to take address of value not located in memory.")
+        else:
+            print("$%d = (unsigned char *) 0x%x" % (k, v[0]) if v else 'No symbol "x" in current context.')
+        other = other or e[10:-1] not in N
     elif e.startswith("print sizeof("):
         k += 1
         v = f.get(e[13:-1])
