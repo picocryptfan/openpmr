@@ -3256,6 +3256,28 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
 
 
 CURVE_AT = 0x24010000
+# runner-21dec: the tables of an image with the curve (setting 988, the meter scale)
+GDB_TABLES_988 = {
+    "ConfigEntryInfo": GDB_TABLES["ConfigEntryInfo"][:-1]
+    + ", {typeId = 1, id = 988, val_ptr = 0x%x <pmr171_meter_scale>, val_default = 100}}" % (CURVE_AT + 12),
+    "st_table": GDB_TABLES["st_table"][:-1] + ", {key = 988, group = 2 '\\002', mul = 1 '\\001', lo = 50, hi = 200, "
+    "step = 1, label = 0x8160 \"Meter scale\", unit = 0x8170 \" %\"}}"}
+
+
+def test_tx_row_curve_marker_needed_only_for_the_curve_advice(rig):
+    """runner-21dec (aramder's review of #198): an image without the curve's marker passes the dry run, which the HF
+    rows share; a watts row refuses only where the image has the curve (setting 988) but not its marker."""
+    elf = tx_rig(rig, step=5)
+    p = tx_run(rig, "5", elf, "--dry-run")
+    assert p.returncode == 0 and "curve_rest (pmr171_meter_curve_live[0]) not found" not in p.stdout, p.stdout
+    assert "curve_rest not found" in p.stdout, p.stdout
+    elf = tx_rig(rig, step=5, tables=GDB_TABLES_988)
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 2 and "has the meter curve (setting 988) but no pmr171_meter_curve_live marker" in p.stdout, p.stdout
+    assert "keys now" not in p.stdout
+    elf = tx_rig(rig, step=5, tables=GDB_TABLES_988, txl3=TXL3_RAW, curve=(62.0, 0.343, 0.002125))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0 and "marker" not in p.stdout, p.stdout
 # meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
 TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
 

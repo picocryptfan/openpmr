@@ -43,6 +43,10 @@ FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode
 CURVE_FIELDS = ("curve_rest", "curve_a", "curve_b")
 # meter-fit-4: the curve is an HF fit (aramder's 78 key-ups, 1.8 to 28.5 MHz); the firmware leaves it off at V/UHF
 HF_TOP_HZ = 30000000
+# runner-21dec (aramder's review of #198): the curve's fields are not required (images before it lack them, and the
+# HF rows copy need_fields); a watts row refuses only on an image with the curve (setting 988) but not its marker
+OPTIONAL = CURVE_FIELDS + ("meter_scale",)
+CURVE_SETTING = 988
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
 # R/X's pick (uikeys.h uk_rx_t.sel): XIT adds its offset to the TX frequency at the key-up, so a row refuses
 # while it is picked, as for split. RIT moves receive only (UHSDR's ts.rit_value), so it is no guard.
@@ -184,7 +188,7 @@ MISSED = {}     # the last resolve()'s misses: {key: gdb's own answer}, for need
 
 def need_fields(f, elf):
     """Refuse, in one line naming each, when any field was not found: a row never runs on a guessed address."""
-    miss = [k for k in f if not f[k]]
+    miss = [k for k in f if not f[k] and k not in OPTIONAL]
     if miss:
         raise Refused("fields not found in %s: %s; nothing runs without every field" % (elf, "; ".join(
             "%s (%s)%s" % (k, FIELDS.get(k, "?"), ": " + MISSED[k] if MISSED.get(k) else "") for k in miss)))
@@ -1035,6 +1039,10 @@ def do_row(row):
     if a.swd_khz:
         run.set_swd_khz(a.swd_khz)
     f = resolve(a.elf, a.rows_dir)
+    if (sp.get("watts") and not sp.get("hf") and sp["hz"] < HF_TOP_HZ and not all(f.get(k) for k in CURVE_FIELDS)
+            and CURVE_SETTING in settings_by_id(a.elf, a.rows_dir, [CURVE_SETTING])):
+        raise Refused("this image has the meter curve (setting %d) but no pmr171_meter_curve_live marker: the curve's "
+                      "advice needs it, and the stock's would be wrong here; rebuild with the marker kept" % CURVE_SETTING)
     if sp.get("need"):   # read by id, named as this image's settings table names them (before and after #61)
         row.settings = settings_by_id(a.elf, a.rows_dir, sorted(sp["need"]))
         if max(sp["need"]) not in row.settings:
