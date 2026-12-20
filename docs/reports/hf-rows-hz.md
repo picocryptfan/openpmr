@@ -26,6 +26,18 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-5.md`. Branch `hf-rows-hz` from `hf
 - Item 3: `tools/build-uhsdr.sh firmware-pmr171` started 07:52 UTC and was still in the guard's wait ("waiting: CPU 55% in use (at most 20 min)") at 07:59. My first stop took only the setsid wrapper: the script (its own group, pid 463374) went on waiting until about 08:00, when I stopped it too, its group and session checked empty; nothing waits on the lock. No ELF was built, so no dry runs: the one-line-per-band table is owed.
 - Item 4's last part: test_hfrows.py and `test_run.py -k tx_row` on the committed head.
 
-## Next
-- Once no merge check runs: in this worktree (submodules are in place), `tools/build-uhsdr.sh firmware-pmr171`; then `run.py tx-row hf BAND MODE ELF --dry-run` for 160, 80, 40, 20, 17, 15, 12 and 10 m in CW and FM (60 m and 30 m CW only; bands outside COORD_ALONE and the unmeasured ones need `--owner-watching`, and the unmeasured ones `--gate-step`), plus 40 m CW `--hz 7012345` and `--hz 7300000`; one line per band here. Then the two pytest runs on the head, with their counts and commit.
+## hf-rows-7 (20 Dec 2026): after the merge of hf-rows (hf-rows-6) at 90dfa356
+Brief `~/.local/state/openpmr/briefs/hf-rows-7.md`. No radio, no build.
+- Item 1, why the 11 failed: not the merge. 37bb9d05 holds only the tests: hf-rows-5's code change to `tools/swd/hfrows.py` (its `edit1.py`) was never committed. That job put 18735df9's hfrows.py in place to show the tests fail, then ran `git checkout --`, which put back the committed file, without `--hz`. No `--hz` is in hfrows.py on 37bb9d05, 7f0f35ca or 90dfa356, and no unreachable blob holds it (`git fsck`). So the tests failed on #197's own head too (by its hfrows.py; not run there).
+- Fix, code (14da8a72): `edit1.py`, still in the session's scratchpad, run again on the merged file. One anchor had moved: hf-rows-6's stopped-band refusal now ends in the `--clear-stop` command, so "(that row at N Hz)" goes before it. All 11 failed for that one reason (no `--hz`, no `EDGES`, no CW-only check): the stand-in radio needed no change, and no hf-rows-6 check was touched.
+- Item 2: test_hfrows.py 78 passed (exit 0) on the uncommitted tree that became 14da8a72. On the committed head: owed, with `test_run.py -k tx_row`. A merge check was running in `~/Work/pmr171-wt/check-173` (seen at 08:45 UTC, 23 minutes in) and the brief has these wait for it.
+- Item 3, dry runs: the tune-power ELF (`build/uhsdr/fw-i40h7-pmr171.elf`, mtime 08:24:37 UTC) and check-172's (08:06:34 UTC) copied to my job folder. Each dry run runs gdb over the image (twice when a field is missed): three runs and part of a fourth took the script's 280 s limit, at a load near 9, so only these ran:
+  - 40m CW (no flags): every step line and the who-keys line printed; pa_c and pa_ok not found; tick (uwTick) found.
+  - 160m CW: printed only on the second try, with `--owner-watching`. The first try's output was overwritten, so why it failed is not known; tick not found, pa_c and pa_ok found.
+  - 160m FM (no flags): every line printed; pa_c and pa_ok not found; tick found.
+  - 80m CW: stopped part-way (the script's own time limit), no result.
+- Finding: on one ELF, which fields gdb finds changes from run to run. `txrows.resolve()` caches only the fields it found and does every field again when any is missing. Its retry asks again only the fields gdb answered "not located in memory" for, all in one gdb, and lookups in the LTO image depend on the order gdb reads files (resolve's own docstring). The dry run still exits 0 with fields missing. Proposed, not done (budget): keep the fields already cached, and ask each missing field in a gdb of its own.
+- Not run: 80 m to 10 m in both modes, 60 m and 30 m CW, 40 m CW `--hz 7012345` and `--hz 7300000`, and every row on check-172's ELF.
 
+## Next
+- Fix the field lookup above (code; each extra gdb run adds to every dry run). Then, with no merge check running: test_hfrows.py and `test_run.py -k tx_row` on the head, then `bash ~/.cache/tmp/hf-rows-7/dry.sh` detached (44 rows, each one or more gdb runs; one file per row in `~/.cache/tmp/hf-rows-7/dry/`).
