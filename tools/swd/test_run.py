@@ -3728,7 +3728,8 @@ def test_tx_row_still_keyed_at_the_rows_key_time():
     t.time = types.SimpleNamespace(monotonic=lambda: clk[0], sleep=lambda s: None)
     t.txl_state, t.exp_rows = state, lambda rd, e: None
     t.row_step = lambda sp, rd, f: (5, "ts.power_level", 20)
-    row = types.SimpleNamespace(spec=t.ROWS[5], args=types.SimpleNamespace(wait=30, antenna="x", key_by="owner", elf="x.elf"),
+    row = types.SimpleNamespace(spec=t.ROWS[5], txl_n=15,
+                                args=types.SimpleNamespace(wait=30, antenna="x", key_by="owner", elf="x.elf"),
                                 session=session, sub=lambda *a: (0, []), check=lambda l, ok: None,
                                 add=lambda *l, show=False: lines.extend((clk[0], x) for x in l),
                                 fail=fails.append)
