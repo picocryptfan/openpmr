@@ -17,6 +17,7 @@ int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from 28 
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
  * 1 refused or a write failed (the caller unkeys). */
 int      Pmr171TxCarrier_Key(uint32_t hz);
+void     Pmr171TxCarrier_TuneKeyUp(int on);   /* tune-fm28: 1 over RadioManagement_Tune's key-up, then 0 */
 /* The undo, only after a key-up: part 0 before the receive tune (the Si5351's receive
  * state), part 1 after it (the BK4819 receive-on, the exp 7 code). */
 void     Pmr171TxCarrier_Unkey(int part);

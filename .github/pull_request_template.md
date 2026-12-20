@@ -7,7 +7,7 @@ Fixes #
 
 ## Checks
 
-<!-- Paste the summary from build/job-checks.txt. Before merging, a pull request that isn't docs-only also needs tools/merge-check.sh's result, run once in the branch's worktree after master is merged in (job agents never run it; tools/pr-merge.sh checks docs-only pull requests itself). For app or web changes, say what you ran and on which system. -->
+<!-- Paste the summary from build/job-checks.txt. Before merging, a pull request that isn't docs-only also needs tools/merge-check.sh's result, run once on the merge of master and the head, in the worktree tools/pr-check-prep.sh makes (job agents never run it; tools/pr-merge.sh checks docs-only pull requests itself). For app or web changes, say what you ran and on which system. -->
 
 ```
 ```
@@ -26,5 +26,5 @@ Fixes #
 
 ## Before merging
 
-- [ ] Up to date with `master` by merging it in (never a rebase), and the checks above were run once on that result
+- [ ] The checks above were run once on the merge of `master` and the head (`tools/pr-check-prep.sh`). Merging `master` into the branch is needed only when `tools/pr-merge.sh` refuses (a conflict, or a code-owned path both changed), and then as a merge, never a rebase
 - [ ] Merging as a merge commit (never squash or rebase)

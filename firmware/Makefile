@@ -302,7 +302,7 @@ build/test_eepromcal: $(EXP) $(EEC) $(MTR) test/test_eepromcal.c | build
 build/test_bk4819: $(BK) test/test_bk4819.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(MTR) test/test_txcarrier.c | build
+build/test_txcarrier: txcarrier/txcarrier.c $(BK) $(SIP) $(EXP) $(EEC) $(MTR) test/test_txcarrier.c | build
 	$(CC) $(CFLAGS) -Itxcarrier -Imeters $^ -o $@ -lm
 
 build/test_exp4: $(EXP) $(RFP) $(RX4) test/test_exp4.c | build
@@ -342,7 +342,7 @@ build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
-build/test_txprotect: $(TXPR) $(MTR) test/test_txprotect.c | build
+build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build
@@ -1092,6 +1092,21 @@ check-norflash:
 build/test_norflash: $(NORF) norflash/norflash.h test/test_norflash.c | build
 	$(CC) $(CFLAGS) -Inorflash $(filter %.c,$^) -o $@
 
+# trip-push: the fork's refusal glue and the protection glue's trip branch (uhsdr/, gitignored): skipped when they aren't there
+TXRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txrefuse_glue.c
+TXPRG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c
+TXRG_T = $(if $(and $(wildcard $(TXRG_SRC)),$(wildcard $(TXPRG_SRC))),build/test_txrefuse_glue)
+test: run-txrglue
+.PHONY: run-txrglue
+run-txrglue: $(TXRG_T)
+	$(if $(TXRG_T),timeout 60 ./build/test_txrefuse_glue,@echo "txrefuse glue: skipped, no $(TXRG_SRC)")
+build/txtrip_frag.c: $(TXPRG_SRC) | build
+	awk '/^    if \(out\.tripped != TXPR_OK\)$$/{p=1} p{print} p&&/^    }$$/{exit}' $< > $@
+build/test_txrefuse_glue: test/test_txrefuse_glue.c $(wildcard test/txrglue_stub/*.h) $(TXRG_SRC) build/txtrip_frag.c txrefuse/txrefuse.c | build
+	@test "$$(grep -c 'pmr171_txpr_trip_count++' build/txtrip_frag.c)" = 1 || { echo "txrefuse glue: the trip branch not found in $(TXPRG_SRC)"; exit 1; }
+	cp $(TXRG_SRC) build/txrg_src.c
+	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/txrglue_stub -I$(dir $(TXRG_SRC)) -DGLUE_SRC='"$(abspath build/txrg_src.c)"' -DTRIP_FRAG='"$(abspath build/txtrip_frag.c)"' test/test_txrefuse_glue.c txrefuse/txrefuse.c -o $@
+
 # nor-flash-3: the fork's BK4819 glue (uhsdr/, gitignored) over the bk4819 core: skipped when it isn't there
 # the fork's tx-carrier glue (uhsdr/, gitignored), its hardware calls stubbed: skipped when it isn't there (tx-carrier-2)
 TXCG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
@@ -1101,9 +1116,11 @@ test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 60 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
-build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) txcarrier/txcarrier.c $(BK) $(SIP) | build
+build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
 	cp $(TXCG_SRC) build/txcg_src.c
-	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' test/test_txc_glue.c txcarrier/txcarrier.c $(BK) $(SIP) -o $@
+	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune.c
+	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
+	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) -o $@
 
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)

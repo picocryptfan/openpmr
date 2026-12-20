@@ -10,6 +10,7 @@
 #include <string.h>
 #include "txprotect.h"
 #include "meters.h"
+#include "eepromcal.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -264,6 +265,28 @@ static void test_watt(void)
     watt(24.3f, 24); CHECK(!out.unkey && out.tripped == TXPR_OK, "the count restarts at each key-up");
     watt(24.3f, 1);  CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "25 over in one key-up trips");
     CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
+}
+
+/* range-1-hold (issue #15): on a range-1 radio the drive now rises past step 12 (a row of 40: the issue's
+ * 40 m, 0.1056 at step 12). txprotect takes no step (txpr_in_t): the watt and SWR trips act on the
+ * reading alone, so one check of each covers every step 13-25 (PR #105 review) */
+static void test_range1_above12(void)
+{
+    eepromcal_hfp_t t;
+    memset(&t, 0, sizeof t);
+    t.row_ok = 1u; t.row[3] = 40u;
+    float f12 = 0.0f;
+    CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &t, 3, 1, 12, &f12), "range 1, step 12: a drive");
+    for (uint8_t s = 13; s <= 25; s++) {
+        float f = 0.0f;
+        CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, 2, &t, 3, 1, eepromcal_hfp_step(s, 1), &f) && f > f12,
+              "range 1, step %u: drive %.4f above step 12's %.4f", s, f, f12);
+    }
+    fresh(); swr_auto = 0; in.freq_hz = 7200000u; tick(); key();
+    watt(21.0f, 25); CHECK(!out.unkey, "range 1: at the 21 W limit, still keyed");
+    watt(21.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "range 1: watt trip");
+    fresh(); in.freq_hz = 7200000u; tick(); key();
+    swr(3.5f, 25); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "range 1: SWR trip");
 }
 
 static void test_step_down(void)
@@ -533,6 +556,7 @@ int main(void)
     test_battery();
     test_swr();
     test_watt();
+    test_range1_above12();
     test_step_down();
     test_timer();
     test_unknown();

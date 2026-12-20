@@ -254,6 +254,7 @@ int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandpath-fix part 3: no CW carrier offset */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
+void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
@@ -611,6 +612,8 @@ bool Rtc_SetPpm(int16_t ppm) { (void)ppm; return true; }
 #include "pmr171_txrefuse_glue.h"
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t pmr171_txr_last;
+volatile uint32_t pmr171_txpr_trip_count;   /* acall-trip: the protection glue's trip count, not built in either */
+volatile uint8_t pmr171_txpr_trip_last;
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }

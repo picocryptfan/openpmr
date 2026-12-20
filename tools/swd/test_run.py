@@ -1770,6 +1770,35 @@ def test_diag_txlast(rig):
     assert p.returncode == 0 and "last key-up" not in p.stdout, p.stdout
 
 
+def test_diag_txlast_raw(rig):
+    """txlast-raw (issue #15): a TXL3 image's 20 words, the detectors' counts at rest, first, steady and now."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 39))
+    diag_mem(rig)
+    w = [0x54584C33, 2, 7100000, 900, 12000, 25, 104, 6, 1000 | 2000 << 16, 1500, 100 | 100 << 16, 0, 31 | 31 << 16, 31,
+         1002 | 122 << 16, 64 | 62 << 16, 200 | 30 << 16, 1001 | 121 << 16, 5 | 8 << 8 | 12 << 16, 65 | 63 << 16]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 20" % txl in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    for line in ("raw counts at the forward peak: forward 1002, reflected 122",
+                 "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up 64/62, "
+                 "first 200/30, steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
+        assert line in rec, (line, rec)
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 15): 0})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "rest before the key-up not read, first 200/30" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (txl + 4): 0})
+    p = rig.run("diag", elf)
+    assert "last key-up: none since start; detector counts now: forward 65, reflected 63" in p.stdout, p.stdout
+    rig.mem["words"].update({"0x%08x" % txl: 0x54584C32, "0x%08x" % (txl + 4): 2})   # "TXL2" read as 20 words: no raw line
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "raw counts at the forward peak" in rec and "detector counts" not in rec, rec
+
+
 KEYLOG = 0x24001230
 
 

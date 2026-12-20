@@ -590,7 +590,7 @@ uint8_t eepromcal_hfp_sdiv(uint8_t range)
 
 uint8_t eepromcal_hfp_stepmax(uint8_t range)
 {
-    return range == 0u ? EEPROMCAL_POWER_STEPS : range == 1u ? 12u : 0u;   /* 12 / 25 < 10 / 20 */
+    return range <= 1u ? EEPROMCAL_POWER_STEPS : 0u;   /* range-1-hold: range 1 to 25 too, the stock's S1 to 10 of /10 */
 }
 
 int eepromcal_power_steps(uint8_t model)
@@ -615,7 +615,7 @@ int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
             || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
     if (s > top)
-        s = top;                        /* power-steps: range 1 holds the step at 12 */
+        s = top;                        /* power-steps: never past the range's top */
     float v;
     if (variant <= 2u) {
         const uint16_t r = t->row[band_index];

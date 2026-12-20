@@ -8,6 +8,7 @@
 #include <stdint.h>
 #include "txcarrier.h"
 #include "bk4819.h"
+#include "eepromcal.h"
 #include "meters.h"
 #include <math.h>
 
@@ -186,6 +187,24 @@ static uint16_t fmpl_run(int guarded, uint8_t step, int level, float f, uint16_t
 
 int main(void)
 {
+    {   /* range1-hold, PR #105 review point 2: 10 m FM on a range-1 radio. The glue gives the loop the step set
+         * and the step in effect (Pmr171EepromCal_StepInEffect: eepromcal_hfp_step(step, range)); the loop's P
+         * (percent of the band's 0x36 level) stays under txc_fmpl_cap of the lower. The hold kept range 1 at 12,
+         * 48 %; now each step has its own share, 100 % at 25. */
+        static const uint8_t want[26] = { 0, 10, 10, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52,
+                                          56, 60, 64, 68, 72, 76, 80, 84, 88, 92, 96, 100 };
+        for (uint8_t step = 1u; step <= 25u; step++)
+        {
+            const uint8_t now = eepromcal_hfp_step(step, 1u);
+            CHECK(now == step, "10 m FM range 1, step %u: step in effect %u", step, now);
+            CHECK(txc_fmpl_cap(now) == want[step], "10 m FM range 1, step %u: share %u %%, want %u %%", step,
+                  txc_fmpl_cap(now), want[step]);
+            uint16_t p = TXC_FMPL_START;
+            for (int i = 0; i < 200; i++)
+                p = txc_fmpl_held(p, step, now, 0.01f, 1);   /* the meter's 0.01 W floor, under every target: P climbs */
+            CHECK(p == want[step], "10 m FM range 1, step %u: the loop settles at %u %%, want %u %%", step, p, want[step]);
+        }
+    }
     {   /* tx-vu: FM from 28 MHz with a BK4819 direct value not known is its own refusal (TXR_FM_HI_UNKNOWN) */
         txc_in_t in = base(146520000u, TXC_FM);
         CHECK(txc_fm_hi_unknown(&in) == 1, "146.52 FM: 0x36 not read");

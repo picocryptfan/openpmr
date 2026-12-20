@@ -4,6 +4,7 @@
  * edges, reflected above forward and no forward.
  */
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "meters.h"
@@ -359,7 +360,8 @@ static void test_txlast(void)
 {
     meters_txlast_t r;
     meters_txlast_init(&r);
-    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && sizeof r == (METERS_TXLAST_WORDS + 1u) * 4u, "init");
+    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && offsetof(meters_txlast_t, start_ms) == METERS_TXLAST_WORDS * 4u,
+          "init");
     meters_drive_t d = { .step = 25, .dac1 = 1000, .dac2 = 2000, .factor_x1000 = 1500, .fwd_trim = 100, .meter_scale = 2300 };
     meters_power_t p = { .fwd_w = 5.0f, .rev_w = 0.5f, .swr = 1.9f };
     meters_txlast_reading(&r, &p, &d);
@@ -393,6 +395,50 @@ static void test_txlast(void)
     CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
 }
 
+/* txlast-raw (issue #15): the detectors' counts at rest, first, steady and now, and the step keyed */
+static void test_txlast_raw(void)
+{
+    meters_txlast_t r;
+    meters_txlast_init(&r);
+    CHECK(r.magic == 0x54584C33u && METERS_TXLAST_WORDS == 20u && offsetof(meters_txlast_t, rest) == 15u * 4u
+          && offsetof(meters_txlast_t, now) == 19u * 4u, "layout: TXL3, rest at word 15, now at word 19");
+    meters_drive_t d = { .step = 5 };
+    meters_power_t p = { .fwd_count = 63.0f, .rev_count = 61.6f };
+    meters_txlast_idle(&r, &p);
+    p.fwd_count = 64.0f; p.rev_count = 62.2f;
+    meters_txlast_idle(&r, &p);
+    CHECK(r.now == (64u | 62u << 16) && r.rest == 0u && r.keyups == 0u, "unkeyed: now 0x%08x rest 0x%08x", r.now, r.rest);
+    meters_txlast_key(&r, true, 100, 7100000, 30);
+    CHECK(r.rest == (64u | 62u << 16) && r.info == 0u && r.first == 0u, "key-up: rest 0x%08x info 0x%08x", r.rest, r.info);
+    /* 12 results: a rise of four, then eight settled, alternating 1000/1002 forward and 120/122 reflected */
+    static const float fw[12] = { 200, 400, 700, 900, 1000, 1002, 1000, 1002, 1000, 1002, 1000, 1002 };
+    static const float rv[12] = { 30, 60, 90, 110, 120, 122, 120, 122, 120, 122, 120, 122 };
+    for (unsigned k = 0; k < 12; k++) {
+        p = (meters_power_t){ .fwd_w = 1.0f + (float)k, .swr = 1.1f, .fwd_count = fw[k], .rev_count = rv[k] };
+        d.step = k == 0 ? 5 : 6;
+        meters_txlast_reading(&r, &p, &d);
+        if (k == 2)
+            CHECK(r.steady == (433u | 60u << 16) && r.info == (5u | 3u << 8 | 3u << 16),
+                  "after 3 results: steady 0x%08x info 0x%08x", r.steady, r.info);
+        if (k == 5) {
+            p.fwd_count = 9.0f; p.rev_count = 9.0f;   /* the record is keyed: rest for the next key-up stays */
+            meters_txlast_idle(&r, &p);
+        }
+    }
+    CHECK(r.first == (200u | 30u << 16), "first 0x%08x, want 200 and 30", r.first);
+    CHECK(r.steady == (1001u | 121u << 16), "steady 0x%08x, want 1001 and 121", r.steady);
+    CHECK(r.info == (5u | 8u << 8 | 12u << 16), "info 0x%08x: step 5 at the first, 8 in steady, 12 results", r.info);
+    CHECK(r.now == (1002u | 122u << 16) && r.step == 6u, "now 0x%08x step at the peak %u", r.now, r.step);
+    meters_txlast_key(&r, false, 900, 7100000, 31);
+    p = (meters_power_t){ .fwd_count = 65.0f, .rev_count = 63.0f };
+    meters_txlast_idle(&r, &p);
+    CHECK(r.now == (65u | 63u << 16) && r.rest == (64u | 62u << 16) && r.steady == (1001u | 121u << 16)
+          && r.first == (200u | 30u << 16), "after the unkey: now 0x%08x rest 0x%08x", r.now, r.rest);
+    meters_txlast_key(&r, true, 2000, 7100000, 31);
+    CHECK(r.rest == (65u | 63u << 16) && r.keyups == 2u && r.info == 0u && r.steady == 0u,
+          "the next key-up: rest 0x%08x info 0x%08x", r.rest, r.info);
+}
+
 int main(void)
 {
     test_temp_row();
@@ -402,6 +448,7 @@ int main(void)
     test_followup();
     test_fix67();
     test_txlast();
+    test_txlast_raw();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {

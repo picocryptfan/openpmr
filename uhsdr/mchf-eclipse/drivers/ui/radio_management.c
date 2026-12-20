@@ -700,7 +700,8 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 
 #ifdef PMR171_BOARD
         /* power-steps: the step in effect: AM keeps UHSDR's AM limit as the step it gave (max_am_power / 1000, step 2),
-         * and the stock's power range holds it at its top (12 on range 1); either marks the power modified */
+         * and the stock's power range holds it at its top (eepromcal_hfp_stepmax: 25 on ranges 0 and 1 since range-1-hold);
+         * either marks the power modified */
         pmr171_step_now = 0;
         if (lv != &mchf_power_levelsInfo)
         {
@@ -788,7 +789,13 @@ bool RadioManagement_Tune(bool tune)
                 ts.power_level = ts.tune_power_level;
             }
 
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(1); // tune-fm28: the key-up checks know it's a tune (ts.tune is set from our return)
+#endif
             RadioManagement_SwitchTxRx(TRX_MODE_TX,true);
+#ifdef PMR171_BOARD
+            Pmr171TxCarrier_TuneKeyUp(0);
+#endif
             // tune ON, this will also update the power to use our
             // to our temporarily changed level
 

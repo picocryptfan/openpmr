@@ -288,8 +288,11 @@ uint8_t eepromcal_hfp_sdiv(uint8_t range);
 /* power-steps-3: on the PMR-171 family the power setting is a step 1-25 (25 the most, the stock's
  * top drive), never watts (the owner, 9 Dec 2026: "Do one to 25"). */
 #define EEPROMCAL_POWER_STEPS 25u
-/* The highest step the range takes: 25 for 0, 12 for 1 (12 / 25 under the stock's top S1 5 of /10,
- * never more), 0 for any other. */
+/* The highest step the range takes: 25 for 0 and 1, 0 for any other. range-1-hold (issue #15): the
+ * stock's range 1 runs S1 to 10 of /10 (CAT 0x28 at 0x08058416 clamps d0 / 10 to 0-10), so S1 10 gives
+ * row x 0.55, as S0 20 on range 0: on variants 0-2 step 25 is that top on both ranges. On variant 3
+ * and up the drive is B's column S (eepromcal_hfp_factor), so step 25 gives B[i][9] on range 1
+ * (S1 10) and B[i][19] on range 0 (S0 20), each range's own top, not the same drive. */
 uint8_t eepromcal_hfp_stepmax(uint8_t range);
 /* power-steps-3: 1 when the model's power is a step 1-25, 0 for UHSDR's five watt levels; by the
  * model id 0-7, EEPROMCAL_MODEL_NONE (not read) as the family's. Every model this firmware is built
