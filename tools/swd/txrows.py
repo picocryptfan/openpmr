@@ -254,6 +254,8 @@ def gdb_fields(exe, elf, items):
         cmds = [("a", "print/x &(%s)" % e), ("s", "print sizeof(%s)" % e)]
         if mem:
             cmds.append(("v", "print sizeof(%s)" % var))
+            if e.startswith("'"):     # fix-runner-2: the static's declared type in each file, for lto_fields
+                cmds.append(("i", "info variables -q ^%s$" % split_expr(e)[1]))
             cmds += [("p%d" % j, "ptype /o %s" % ".".join([var] + mem[:j])) for j in range(len(mem))]
         for tag, c in cmds:
             argv += ["-ex", "echo @@%d:%s\\n" % (i, tag), "-ex", c]
@@ -296,7 +298,92 @@ def gdb_fields(exe, elf, items):
             MISSED[k] = why or ("gdb: %s" % (seg.strip().splitlines() or ["no answer"])[0][:120])
             if NOT_IN_MEMORY in seg:
                 again.append(k)
+    late = [(i, k, e) for i, (k, e) in enumerate(items) if out[k] is None and e.startswith("'")]
+    if late:
+        for k, v in lto_fields(exe, elf, late, got, nm_sized(elf) if syms is None else syms).items():
+            out[k] = v
+            MISSED.pop(k, None)
+            if k in again:
+                again.remove(k)
     return out, again
+
+
+def gdb_batch(argv, elf):
+    """gdb's answers to argv's `echo @@n:tag` commands: {(n, tag): text}; a slow gdb is refused, never a miss."""
+    t = gdb_timeout_s()
+    try:
+        p = subprocess.run(argv + [elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=t,
+                           env=dict(os.environ, DEBUGINFOD_URLS=""))
+    except subprocess.TimeoutExpired:
+        raise Refused("gdb took longer than %g s on %s: no field is read as missing for that; run it again "
+                      "when the machine is less busy" % (t, elf))
+    parts = re.split(r"^@@(\d+):(\w+)$", p.stdout, flags=re.M)
+    return {(int(parts[i]), parts[i + 1]): parts[i + 2] for i in range(1, len(parts) - 2, 3)}
+
+
+def static_type(text, path, base):
+    """The type the file `path` declares its static `base` with, from gdb's `info variables -q ^base$`, or None."""
+    cur, out = None, []
+    for ln in text.splitlines():
+        m = re.fullmatch(r"File (.+):", ln.strip())
+        if m:
+            cur = os.path.basename(m.group(1))
+            continue
+        m = re.fullmatch(r"\d+:\s+(?:static\s+)?(.+?)\s*\b%s;" % re.escape(base), ln.strip())
+        if m and cur == os.path.basename(path):
+            out.append(m.group(1))
+    return out[0] if len(out) == 1 else None
+
+
+def lto_fields(exe, elf, late, got, syms):
+    """fix-runner-2: a file-static's field gdb can't read by its file-scoped name. With LTO each file's static NAME
+    is a NAME.lto_priv.N in the symbol table, which gdb gives no type, and gdb may read 'file.c'::NAME as another
+    file's (the sitting image: 'pmr171_uikeys_glue.c'::st as the APRS glue's 1-byte st). The file's declared type
+    comes from `info variables`; the field is the member path, read by a cast, on the one NAME or NAME.lto_priv.N
+    whose symbol-table size is that type's. None or more than one such static: the field is not found."""
+    plan = []
+    for i, k, e in late:
+        _, base, mem = split_expr(e)
+        path = e[1:e.index("'", 1)]
+        ty = static_type(got.get((i, "i"), ""), path, base) if base and mem else None
+        names = sorted(n for n in syms if n == base or re.fullmatch(re.escape(base) + r"\.lto_priv\.\d+", n))
+        if ty and names:
+            plan.append((k, ty, base, mem, names))
+        elif mem:
+            MISSED[k] = MISSED.get(k, "") + ("; no %s in the symbol table" % base if ty else
+                                             "; no one declared type for %s in %s" % (base, path))
+    if not plan:
+        return {}
+    argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off"]
+    for j, (k, ty, base, mem, names) in enumerate(plan):
+        argv += ["-ex", "echo @@%d:t\\n" % j, "-ex", "print sizeof(%s)" % ty]
+        for c, n in enumerate(names):
+            x = "(*(%s *)&'%s').%s" % (ty, n, ".".join(mem))
+            argv += ["-ex", "echo @@%d:a%d\\n" % (j, c), "-ex", "print/x &(%s)" % x,
+                     "-ex", "echo @@%d:s%d\\n" % (j, c), "-ex", "print sizeof(%s)" % x]
+    got2 = gdb_batch(argv, elf)
+    out = {}
+    for j, (k, ty, base, mem, names) in enumerate(plan):
+        t = re.search(r"= ([0-9]+)\s*$", got2.get((j, "t"), ""), flags=re.M)
+        hits = []
+        for c, n in enumerate(names):
+            a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", got2.get((j, "a%d" % c), ""))
+            s = re.search(r"= ([0-9]+)\s*$", got2.get((j, "s%d" % c), ""), flags=re.M)
+            if t and a and s and any(sz == int(t.group(1)) and at <= int(a.group(1), 16) < at + sz
+                                     for at, sz in syms[n]):
+                hits.append((int(a.group(1), 16), int(s.group(1))))
+        if len(hits) == 1 and 1 <= hits[0][1] <= 4 and any(lo <= hits[0][0] < hi for lo, hi in run.RAM_SPANS):
+            out[k] = hits[0]
+        elif not t:
+            MISSED[k] = MISSED.get(k, "") + "; gdb gives no size for %s" % ty
+        elif len(hits) > 1:
+            MISSED[k] = MISSED.get(k, "") + "; %d statics named %s have %s's size, %s bytes: not told apart" % (
+                len(hits), base, ty, t.group(1))
+        else:
+            MISSED[k] = MISSED.get(k, "") + "; none of the %d statics named %s has %s's size, %s bytes%s" % (
+                len(names), base, ty, t.group(1), ", or its member is no 1 to 4 bytes in RAM" if hits else "")
+    return out
 
 
 def key_deadline(sp):

@@ -3206,6 +3206,8 @@ for i, x in enumerate(a[:-1]):
     elif e.startswith("print ") and e[6:] in P:
         k += 1
         print("$%d = %s" % (k, P[e[6:]]))
+    elif e in P:                           # fix-runner-2: info variables
+        print(P[e])
 '''
 
 
@@ -4040,3 +4042,37 @@ def test_tx_row_23_needs_a_step_1_row_that_counts_but_for_the_floor(rig, kw, why
     assert p.returncode == 2 and ("the newest step-1 row on 40 m, row-02-20261216T000000Z.txt, does not count: "
                                   + why) in p.stdout, p.stdout
     assert rig.calls() == [] and "keys now" not in p.stdout, p.stdout
+
+
+def test_tx_row_file_static_found_among_its_lto_statics(tmp_path, monkeypatch):
+    """fix-runner-2: on the sitting image gdb reads 'pmr171_uikeys_glue.c'::st as the APRS glue's 1-byte st, and
+    the image holds three st.lto_priv.N; xit is found on the one whose size is uk_state_t's, first or last, and
+    not found when none or two have that size."""
+    spec = importlib.util.spec_from_file_location("pmr171_txrows_lto", os.path.join(os.path.dirname(
+        os.path.abspath(__file__)), "txrows.py"))
+    t = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(t)
+    g = tmp_path / "gdb"
+    g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
+    g.chmod(0o755)
+    info = ("File drivers/pmr171/pmr171_aprs_glue.c:\n158:\tstatic uint8_t st;\n\nFile drivers/pmr171/"
+            "pmr171_js8_glue.c:\n38:\tstatic struct js8_station st;\n\nFile drivers/pmr171/pmr171_uikeys_glue.c:\n"
+            "45:\tstatic uk_state_t st;\n")
+    cast = "(*(uk_state_t *)&'st.lto_priv.%d').rx.sel"
+
+    def ask(sizes):
+        syms = {"st.lto_priv.%d" % n: [(0x24010000 + 0x1000 * n, s)] for n, s in enumerate(sizes)}
+        f = dict({cast % n: [0x24010214 + 0x1000 * n, 1] for n in range(len(sizes))}, uk_state_t=[0, 544])
+        monkeypatch.setenv("STANDIN_GDB", json.dumps(f))
+        monkeypatch.setenv("STANDIN_GDB_PRINT", json.dumps({"info variables -q ^st$": info}))
+        monkeypatch.setenv("STANDIN_GDB_LOG", str(tmp_path / "gdb.log"))
+        monkeypatch.setattr(t, "nm_sized", lambda elf: syms)
+        t.MISSED.clear()
+        return t.gdb_fields(str(g), str(tmp_path / "x.elf"), [("xit", t.FIELDS["xit"])])[0]["xit"], \
+            t.MISSED.get("xit", "")
+    assert ask((544, 1, 0x1410)) == ((0x24010214, 1), "")
+    assert ask((1, 0x1410, 544)) == ((0x24012214, 1), "")
+    v, why = ask((1, 0x1410))
+    assert v is None and "none of the 2 statics named st has uk_state_t's size, 544 bytes" in why, why
+    v, why = ask((544, 1, 544))
+    assert v is None and "2 statics named st have uk_state_t's size" in why, why
