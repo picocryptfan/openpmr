@@ -70,8 +70,8 @@ the machine again. Failure lines are in pytest's `--tb=line` form.
    resolves as the brief has it. Code differs from the brief: a file-static field that misses gets its file's declared
    type from `info variables` (asked in the same gdb run), then its member path by a cast on each NAME or
    NAME.lto_priv.N; it is found only on the one whose symbol-table size is that type's (544: `st.lto_priv.0`, 0x220,
-   not the 0x1410 one); none or two: not found, with the reason. Found fields cache by SHA-256 as before.
-   Test: `test_tx_row_file_static_found_among_its_lto_statics` (right first, last, none, two). Not run yet.
+   not the 0x1410 one); none or two: not found, with the reason; cached by SHA-256 as before. Test (not run yet):
+   `test_tx_row_file_static_found_among_its_lto_statics` (right first, last, none, two).
 10. The two failing tests (curve marker, still keyed): not traced; no test or dry run ran in this job: a merge check
    held the machine from before 15:34 UTC to at least 15:50 UTC, with another queued, and the budget ran out.
 
