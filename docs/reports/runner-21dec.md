@@ -63,10 +63,19 @@ the machine again. Failure lines are in pytest's `--tb=line` form.
    (INTERNALERROR) after 4 failed, 54 passed, 1 error; `/home` had 200 MB free (100 %) at 15:17 UTC. test_hfrows.py
    did not run; the waiting run was stopped. Neither file has a valid result on this branch's code.
 
+## fix-runner-2 (20 Dec, brief `fix-runner-2`)
+9. 1532194c (the field lookup): checked with gdb on image S (15:38-15:42 UTC): `'pmr171_uikeys_glue.c'::st` is
+   `uint8_t` (`info variables ^st$`: the APRS glue's 1-byte st, the JS8 glue's `struct js8_station st`, the uikeys
+   glue's `uk_state_t st`); gdb gives `'st.lto_priv.N'` no type ("has unknown type"), so a member path on it never
+   resolves as the brief has it. Code differs from the brief: a file-static field that misses gets its file's declared
+   type from `info variables` (asked in the same gdb run), then its member path by a cast on each NAME or
+   NAME.lto_priv.N; it is found only on the one whose symbol-table size is that type's (544: `st.lto_priv.0`, 0x220,
+   not the 0x1410 one); none or two: not found, with the reason. Found fields cache by SHA-256 as before.
+   Test: `test_tx_row_file_static_found_among_its_lto_statics` (right first, last, none, two). Not run yet.
+10. The two failing tests (curve marker, still keyed): not traced; no test or dry run ran in this job: a merge check
+   held the machine from before 15:34 UTC to at least 15:50 UTC, with another queued, and the budget ran out.
+
 ## Next
-Needs space on `/home` first (the owner or coordinator). Then, on 94308f07's successor (this report's commit) or
-14d2d482: `tools/capped.sh python3 -m pytest tools/swd/test_run.py -k "tx_row or scale"` and
-`tools/swd/test_hfrows.py`, with no merge check running; fix what still fails, one commit per cause.
-Earlier: fix-runner-1 stopped at its call budget. Next: show the stderr of `run.py tx-row 10 --step 20 --dry-run` on a
-stand-in (one row-10 guard test, `-x`), fix that cause; run the still-keyed test; then decide item 4.
-Run the two test files on this branch's last code commit; fix what fails, one commit per fix.
+With no merge check running, on 1532194c: the new test; `tx-row hf 40m cw imageS-81b4d3d2.elf --dry-run` with fresh
+`--runs-dir` and `--rows-dir` (expect exit 0, every field found; xit at 0x2400c2b8 plus rx.sel's offset); then
+`test_run.py -k "tx_row or scale"` and `test_hfrows.py` through `tools/capped.sh`; trace the two failures with `-x`.
