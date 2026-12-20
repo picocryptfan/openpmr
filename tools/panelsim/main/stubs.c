@@ -234,6 +234,8 @@ int Pmr171Meters_Tick(uint32_t ms)
 }
 int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
+int sim_pa_temp = -1000;   /* topbar-temp study: the scene's PA temperature, -1000 unknown */
+int Pmr171Meters_PaTempC(int16_t *deg_c) { if (sim_pa_temp <= -1000) { return 0; } *deg_c = (int16_t)sim_pa_temp; return 1; }
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */

@@ -54,6 +54,10 @@ void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
 
 /* ---- the recorder, as sim.c's ---- */
+#include "pmr171_font.h"   /* topbar-temp study: the strip's text widths */
+extern uint8_t pmr171_strip_temp_on;
+extern int sim_pa_temp;
+void Pmr171MainView_StripStudy(FILE* f);
 enum { REC_BYTE = 0x10, REC_CS_RISE = 0x30, REC_DELAY = 0x40, REC_BACKLIGHT = 0x50, REC_TEXT = 0x60, REC_TEXT_END = 0x61, REC_SCENE = 0x62, REC_BAND = 0x63 };
 enum { F_DC = 1, F_CS_HIGH = 2, F_OTHER_SEL_LOW = 4, F_NOT_MODE0 = 8 };
 
@@ -1231,6 +1235,7 @@ int main(int argc, char** argv)
     const int lsbtr = strcmp(scene, "lsbtr") == 0;   /* LSB 7.108 with the -12 kHz translate: the spectrum edge labels count from the LO */
     const int lsb = strcmp(scene, "lsb") == 0 || lsbtr, battery = strcmp(scene, "battery") == 0;
     const int batgreen = strcmp(scene, "batgreen") == 0, batyellow = strcmp(scene, "batyellow") == 0;   /* battery-colour */
+    const int temp = !strcmp(scene, "tempgreen") ? 1 : !strcmp(scene, "tempyellow") ? 2 : !strcmp(scene, "tempred") ? 3 : !strcmp(scene, "tempnone") ? 4 : 0;   /* topbar-temp study */
     const int fm = strcmp(scene, "fm") == 0, split = strcmp(scene, "split") == 0;
     strong = strcmp(scene, "strong") == 0;
     const int prompt = !strcmp(scene, "promptup") ? 1 : !strcmp(scene, "promptgone") ? 2 : 0;
@@ -1245,7 +1250,7 @@ int main(int argc, char** argv)
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !batgreen && !batyellow && !temp && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -1258,6 +1263,7 @@ int main(int argc, char** argv)
     hspi2.Instance = &spi2_regs;
     hspi2.Init.CLKPolarity = SPI_POLARITY_HIGH;
     hspi2.Init.CLKPhase = SPI_PHASE_2EDGE;
+    if (temp) { pmr171_strip_temp_on = 1; sim_pa_temp = temp == 1 ? 50 : temp == 2 ? 62 : temp == 3 ? 66 : -1000; }   /* limit 70: green, yellow, red, unknown */
     sim_adc_volts = battery ? 9.0f : batgreen ? 15.6f : batyellow ? 13.6f : 13.8f;   /* red, green, yellow; main 13.8 V is yellow */
 
     /* mchfMain's UI start-up, in its order, without the hardware steps */
@@ -1373,6 +1379,15 @@ int main(int argc, char** argv)
         }
     }
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+    if (temp)   /* topbar-temp study: a running clock, as the radio shows it, then the strip's widths */
+    {
+        ts.rtc_present = 1;
+        Pmr171MainView_Clock(14, 32, 5);
+        Pmr171MainView_Refresh();
+        Pmr171MainView_StripStudy(man);
+        static const char* const ws[] = { "TX", "VFO A", "USB", "DIGI", "USB CTL", "AGC-M", "AGC off", "NR+NB", "T", "50C", "--", "13.8 V", "14:32:05", "0", "C" };
+        for (unsigned i = 0; i < sizeof ws / sizeof *ws; i++) { fprintf(man, "# width '%s' %u\n", ws[i], (unsigned)Pmr171Font_Width(ws[i], P171_FONT_16)); }
+    }
     if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
     {
         if (tun == 1)   /* the relays held (no PMR171_TUNER_RELAYS): short TUNE, a band's stored match recalled

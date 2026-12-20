@@ -13,6 +13,8 @@
 #include "pmr171_mainview_glue.h"
 #include "settings.h"             /* st_clock_text (small-fixes) */
 #include "pmr171_uiapps_glue.h"   /* the zone, daylight and seconds rows */
+#include "pmr171_meters_glue.h"   /* topbar-temp study: the PA temperature */
+#include "pmr171_txprotect_glue.h"   /* topbar-temp study: PA TEMP LIMIT */
 #include "pmr171_font.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_tuner_glue.h"   /* the strip's T */
@@ -191,6 +193,8 @@ static uint16_t digit_w(uint8_t f)
 /* a value right-aligned in a box of fixed width, drawn over in place: the gap left of it filled, never a clear
    (redrawn once a second with no flash) */
 static uint16_t clock_lw = 0xFFFFu, volts_lw = 0xFFFFu;
+uint8_t pmr171_strip_temp_on = 0;     /* topbar-temp study: the PA temperature in the strip (off: as master) */
+static uint16_t temp_lw = 0xFFFFu;
 static int tun_drawn = -1;      /* the T's icon as last drawn */
 static mv_box_t tun_box;        /* and its box (w 0: never drawn) */   /* each box's text width as last drawn */
 static void box_text(uint16_t x0, uint16_t w, uint16_t y, uint16_t fh, const char* s, uint16_t fg, uint16_t bg, uint16_t* lw)
@@ -225,6 +229,25 @@ static uint16_t strip_right(const mv_layout_t* m, uint16_t y, uint16_t fh)
     const uint16_t w = wd > wn ? wd : wn;   /* digits, or "--.- V" with no reading */
     rx -= w;
     box_text(rx, w, y, fh, t, vc, sb, &volts_lw);   /* green, yellow or red (battery-colour) */
+    if (pmr171_strip_temp_on)   /* topbar-temp study: green below limit - 10, yellow from it, red from limit - 5, "--" grey unknown */
+    {
+        int16_t tc = 0;
+        const int lim = pmr171_pa_temp_limit;
+        char tt[8];
+        uint16_t tcol = C(dim);
+        if (Pmr171Meters_PaTempC(&tc))
+        {
+            snprintf(tt, sizeof tt, "%dC", (int)(tc > 99 ? 99 : tc < -9 ? -9 : tc));   /* two places: the box's width */
+            tcol = mv_rgb565(mv_bat_rgb(tc >= lim - 5 ? MV_BAT_RED : tc >= lim - 10 ? MV_BAT_YELLOW : MV_BAT_GREEN));
+        }
+        else { snprintf(tt, sizeof tt, "--"); }
+        const uint16_t wd2 = 2 * dw + Pmr171Font_Width("C", MV_F_TOPS), wn2 = Pmr171Font_Width("--", MV_F_TOPS);
+        const uint16_t tw2 = wd2 > wn2 ? wd2 : wn2;
+        rx -= 7;
+        UiLcdHy28_DrawFullRect(rx, y, fh, 7, sb);
+        rx -= tw2;
+        box_text(rx, tw2, y, fh, tt, tcol, sb, &temp_lw);
+    }
     const int ti = Pmr171Tuner_Icon();   /* the stock's T: off dim grey, on white, matched green, a failed tune grey */
     tun_drawn = ti;
     if (ti != 0)
@@ -815,3 +838,10 @@ bool Pmr171MainView_ClockText(char* out, size_t n)
 
 uint8_t Pmr171MainView_SCount(void) { return s_count; }
 const char* Pmr171MainView_ModeName(void) { return mode_name(); }
+
+/* topbar-temp study: the strip's end and each item's place and width as last drawn (the panelsim manifest) */
+void Pmr171MainView_StripStudy(FILE* f)
+{
+    fprintf(f, "# strip end %u items end %u\n", (unsigned)strip_end, (unsigned)strip_last.at);
+    for (unsigned i = 0; i < strip_last.n; i++) { fprintf(f, "# item %u x %u w %u\n", i, (unsigned)strip_last.x[i], (unsigned)strip_last.w[i]); }
+}
