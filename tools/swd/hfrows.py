@@ -41,7 +41,7 @@ KEY_S, REST_S = 5, 35
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
 NOT_READABLE = "not readable"     # --owner-swr not-readable: step 1 only, where the owner's meter shows no SWR
-PA_STOP = re.compile(r"\bPA (peak|at the key-up|rise)")   # keyup_stops' PA stops: they hold every band (rest())
+PA_STOP = re.compile(r"\bPA (peak|at the key-up|rise|heat guard)")   # keyup_stops' PA stops: they hold every band (rest())
 REST_MAX_S = float(os.environ.get("PMR171_HF_REST_MAX_S", "300"))
 REST_POLL_S = float(os.environ.get("PMR171_HF_REST_POLL_S", "5"))
 PA_FIELDS = {"pa_c": "'pmr171_meters_glue.c'::meters.temp_c", "pa_ok": "'pmr171_meters_glue.c'::meters.have_temp"}
@@ -56,7 +56,16 @@ UNFINISHED = "keyed, no result read: a reset or a lost SWD link while keyed leav
 COLS = ("utc", "unkey_t", "band", "mode", "block", "step", "hz", "key_by", "owner_watching", "gate", "keyups",
         "keyed_ms", "fwd_w", "refl_w", "swr", "swr_valid", "flags", "reason", "pa_key_c", "pa_peak_c", "pa_unkey_c",
         "raw_peak", "raw_rest", "raw_first", "raw_steady", "raw_now", "owner_w", "owner_swr", "volts_before",
-        "volts_keyed", "stop", "row_file")
+        "volts_keyed", "stop", "row_file", "rest_tick", "cleared", "corrected", "hold_end")
+PROMPT = re.compile(r"^(the owner keys now|key-up step for the coordinator)", re.M)   # keyup()'s key prompt
+TICK_FIELD = {"tick": "uwTick"}    # the HAL's millisecond uptime: a reset sets it back (review of #196 at 18735df9, 1)
+TICK_TOL = 0.02                    # the radio's clock and the host's, at most 2 % apart
+RESET_WHY = {True: "and the radio's uptime went back, so it reset: a reset at the key-up leaves the same count",
+             None: "and its uptime can't rule out a reset at the key-up, which leaves the same count"}
+READINGS = {"owner-watts": "owner_w", "owner-swr": "owner_swr", "volts-before": "volts_before",
+            "volts-keyed": "volts_keyed"}
+GAIN_STOP = "under 7 % more watts"   # ends that mode's ladder only (review of #196 at 18735df9, point 4)
+CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --owner-watching --reason TEXT"
 ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
 
 
@@ -158,7 +167,7 @@ def keyup_stops(rec, prev, first_valid_swr):
     out = []
     fl, reason = int(rec["flags"]), int(rec["reason"])
     if fl & TRIP_FLAGS or reason:
-        out.append("trip (flags 0x%x, reason %d)" % (fl, reason))
+        out.append("trip (flags 0x%x, reason %d%s)" % (fl, reason, ", PA heat guard" if fl & 16 else ""))
     pk, k0 = fnum(rec, "pa_peak_c"), fnum(rec, "pa_key_c")
     if pk is None or pk >= PA_MAX_C:
         out.append("PA peak %s" % ("not known" if pk is None else "%d C, 60 C or more" % pk))
@@ -240,7 +249,7 @@ def answer_stops(rec, first, block, earlier=None):
     if block == "Bn.4 ladder":
         lad = [fnum(x, "owner_w") for x in earlier if x.get("block") == "Bn.4 ladder"][-2:] + [w]
         if len(lad) == 3 and None not in lad and all(b < a * (1 + GAIN_MIN) - 1e-9 for a, b in zip(lad, lad[1:])):
-            out.append("under 7 %% more watts on two steps in a row (%s W)" % ", ".join("%g" % x for x in lad))
+            out.append(GAIN_STOP + " on two steps in a row (%s W)" % ", ".join("%g" % x for x in lad))
     return out
 
 
@@ -273,8 +282,9 @@ def save(path, recs):
 
 def state(band, mode, recs):
     """This mode's records and the band's stop line (any mode's: a stop ends the band), or refuses."""
-    mine = [r for r in recs if r["mode"] == mode]
-    stops = [r for r in recs if r["stop"]]
+    mine = [r for r in recs if r["mode"] == mode and r["stop"] != UNFINISHED
+            and not (r.get("cleared") and not r["fwd_w"])]       # a cleared line with no key-up read: not a step done
+    stops = [r for r in recs if r["stop"] and r["stop"] != UNFINISHED]     # an unfinished line: checked live, rest()
     return mine, stops
 
 
@@ -323,6 +333,105 @@ def answer(a, path, recs, band, mode):
     return 0, out
 
 
+def reset_seen(rest_tick, now):
+    """rest_tick: "uptime ms, host time at the read's end, its seconds" from rest(); now: (uptime ms, host time at the
+    read's start, its seconds). True: the uptime went back, so the radio reset; False: it rose too far for a reset
+    since; None: not known (an uptime not read, or too short to tell)."""
+    try:
+        t0, h0, d0 = (float(x) for x in rest_tick.split())
+        t1, h1, d1 = float(now[0]), now[1], now[2]
+    except (AttributeError, TypeError, ValueError, IndexError):
+        return None
+    gap = (h1 - h0) * 1000.0               # the least time between the two reads
+    if t1 < t0 or (gap >= 0 and t1 - t0 < gap * (1 - TICK_TOL)):
+        return True
+    if gap >= 0 and t1 - t0 > gap + (d0 + d1) * 1000.0 - t0:     # a reset since leaves at most the whole span less t0
+        return False
+    return None
+
+
+def unfinished(r, count, tick):
+    """An unfinished line on disk (a killed wait, a lost SWD link or a reset): None when nothing keyed, so the line
+    goes, or why the band stops (review of #196 at 18735df9, points 1 and 2)."""
+    try:
+        with open(r["row_file"], encoding="utf-8", errors="replace") as f:
+            txt = f.read()
+    except (OSError, TypeError, ValueError):
+        return "its row file %s can't be read: whether it keyed is not known" % (r["row_file"] or "(none)")
+    c0 = int(r["keyups"]) if (r["keyups"] or "").isdigit() else None
+    if re.search(r"^keyed:", txt, re.M):
+        return "the row file says keyed"
+    if c0 is None or count != c0:
+        return "the key-up count is %s, %s before the row" % (count, r["keyups"] or "not known")
+    if not PROMPT.search(txt):
+        return None
+    rs = reset_seen(r.get("rest_tick", ""), tick)
+    return None if rs is False else "the key prompt was shown and the count is still %d, %s" % (c0, RESET_WHY[rs])
+
+
+def owner_fix(a, path, band, mode):
+    """--clear-stop and --correct: the owner's, with the owner watching; each logs who, when and why in the record,
+    and the old value stays (review of #196 at 18735df9, points 2 and 3)."""
+    if not a.owner_watching:
+        raise Refused("--clear-stop and --correct: only with the owner watching (--owner-watching)")
+    if not (a.reason or "").strip():
+        raise Refused("--clear-stop and --correct need --reason: why, in a few words")
+    if a.clear_stop and a.correct:
+        raise Refused("one at a time: --clear-stop or --correct")
+    who = "%s by the %s, the owner watching" % (time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), a.key_by)
+    out = []
+    if a.clear_stop:
+        for p in band_files(a.runs_dir, band):
+            rs, n = load(p), len(out)
+            for r in rs:
+                if r["mode"] == mode and r["stop"]:
+                    out.append("cleared: %s %s step %s in %s: %s" % (band, mode.upper(), r["step"] or "-", p, r["stop"]))
+                    r["cleared"] = "; ".join(x for x in (r.get("cleared"), "%s: was: %s; why: %s"
+                                                         % (who, r["stop"], a.reason)) if x)
+                    r["stop"] = ""
+            if len(out) > n:
+                save(p, rs)
+        if not out:
+            raise Refused("%s %s: no stop to clear" % (band, mode.upper()))
+        return 0, out + ["logged in each line's cleared column: %s; why: %s" % (who, a.reason)]
+    name, v = a.correct
+    k = READINGS.get(name)
+    if k is None:
+        raise Refused("--correct: one of %s" % ", ".join(READINGS))
+    recs = load(path)
+    mine = state(band, mode, recs)[0]
+    done = [r for r in mine if r[k] and (a.step is None or r["step"] == str(a.step))]
+    if not done:
+        raise Refused("%s %s%s: no %s recorded to correct (%s)" % (band, mode.upper(), "" if a.step is None else
+                                                                  " step %d" % a.step, name, path))
+    r = done[-1]
+    try:
+        v = swr_arg(v) if k == "owner_swr" else float(v)
+    except ValueError:
+        raise Refused("--correct %s %s: a number" % (name, v))
+    if v == NOT_READABLE:
+        if str(r["step"]) != "1":
+            raise Refused("--owner-swr not-readable: only at step 1; step %s needs the owner's SWR" % r["step"])
+    elif not (math.isfinite(v) and RANGE[k][0] <= v <= RANGE[k][1]):
+        raise Refused("--correct %s %s: a number from %g to %g" % (name, v, RANGE[k][0], RANGE[k][1]))
+    old, r[k] = r[k], v if v == NOT_READABLE else "%g" % v
+    r["corrected"] = "; ".join(x for x in (r.get("corrected"), "%s: %s %s -> %s; why: %s"
+                                           % (who, name, old, r[k], a.reason)) if x)
+    st = answer_stops(r, mine[0], r["block"], mine[:mine.index(r)]) if all(r[x] for x in ANSWERS) else []
+    new = [x for x in st if x not in (r["stop"] or "")]
+    if new:
+        r["stop"] = "; ".join(x for x in (r["stop"], *new) if x)
+    save(path, recs)
+    out.append("corrected: %s %s step %s: %s %s -> %s; the old value stays in the record's corrected column"
+               % (band, mode.upper(), r["step"], name, old, r[k]))
+    if new:
+        out.append("%s: stopped: %s; no step of it is keyed again" % (band, "; ".join(new)))
+        return 3, out
+    if r["stop"]:
+        out.append("%s still stopped: %s; %s, if the correction settles it" % (band, r["stop"], CLEAR % (band, mode)))
+    return 0, out
+
+
 def plan_line(band, mode, gate):
     if band == "10m" and mode == "fm":
         return "10 m FM: its own row, step 1 only, after 10 m CW's step 1"
@@ -356,6 +465,13 @@ def main(argv, T):
     ap.add_argument("--volts-before", type=float)
     ap.add_argument("--volts-keyed", type=float)
     ap.add_argument("--owner-stop", action="store_true", help="no radio: the owner said stop; the band ends")
+    ap.add_argument("--clear-stop", action="store_true",
+                    help="no radio: the owner clears the band's stops in this mode, any image (--owner-watching, --reason)")
+    ap.add_argument("--correct", nargs=2, metavar=("READING", "VALUE"),
+                    help="no radio: the owner corrects a reading (%s; --owner-watching, --reason); the old value stays"
+                    % ", ".join(READINGS))
+    ap.add_argument("--reason", help="--clear-stop, --correct: why, logged in the record")
+    ap.add_argument("--step", type=int, help="--correct: the step (default: the last one with that reading)")
     ap.add_argument("--rows-dir", default=T["DEFAULT_ROWS_DIR"])
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
     ap.add_argument("--backup", help=argparse.SUPPRESS)
@@ -372,7 +488,7 @@ def main(argv, T):
     band, mode = a.band, a.mode
     hz = HZ[band][1 if mode == "fm" else 0]
     saved = {k: T[k] for k in ("FIELDS", "TX_BANDS")}
-    T["FIELDS"] = dict(T["FIELDS"], **PA_FIELDS)
+    T["FIELDS"] = dict(T["FIELDS"], **PA_FIELDS, **TICK_FIELD)
     T["TX_BANDS"] = tuple((h, h, b.replace("m", " m")) for b, hs in HZ.items() for h in sorted(set(hs)))
     try:
         return _main(a, T, run, band, mode, hz)
@@ -387,6 +503,10 @@ def _main(a, T, run, band, mode, hz):
         sha = T["elf_sha"](a.elf)
         path = csv_path(a.runs_dir, sha, band)
         recs = load(path)
+        if a.clear_stop or a.correct:
+            code, out = owner_fix(a, path, band, mode)
+            print("\n".join(out))
+            return code
         if a.owner_stop or any(v is not None for v in (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)):
             code, out = answer(a, path, recs, band, mode)
             print("\n".join(out))
@@ -395,11 +515,15 @@ def _main(a, T, run, band, mode, hz):
         if missing:
             raise Refused("%s lacks %s: every HF row needs them" % (a.elf, ", ".join("%s (%s)" % m for m in missing)))
         mine, stops = state(band, mode, recs)
-        stops += [r for p in band_files(a.runs_dir, band) if os.path.abspath(p) != os.path.abspath(path)
-                  for r in load(p) if r["stop"]]           # another image's stop on this band holds (review point 8)
+        others = [(p, load(p)) for p in band_files(a.runs_dir, band) if os.path.abspath(p) != os.path.abspath(path)]
+        stops += [r for p, rs in others for r in rs if r["stop"] and r["stop"] != UNFINISHED]  # another image's holds
+        pend = [(path, recs, r) for r in recs if r["stop"] == UNFINISHED] + [
+            (p, rs, r) for p, rs in others for r in rs if r["stop"] == UNFINISHED]     # checked live in rest()
+        stops = [r for r in stops if r["mode"] == mode or not all(x.startswith(GAIN_STOP) for x in r["stop"].split("; "))]
         if stops:
-            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again"
-                          % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"]))
+            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s"
+                          % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"],
+                             CLEAR % (band, stops[0]["mode"])))
         if mine and not all(mine[-1][k] for k in ANSWERS):
             raise Refused("%s %s step %s: the owner's readings first: run.py tx-row hf %s %s ELF --owner-watts W "
                           "--owner-swr S --volts-before V --volts-keyed V" % (band, mode.upper(), mine[-1]["step"], band, mode))
@@ -415,6 +539,8 @@ def _main(a, T, run, band, mode, hz):
             print("next: %s; the coordinator alone: %s; records: %s" % (
                 "%s step %d" % nx if nx else "none", "step 1 only, with --owner-ok" if band in COORD_ALONE and
                 not (band == "10m") else "never: --owner-watching on every row", path))
+            if pend:
+                print("unfinished: %d line(s) of an earlier row, read against the radio before the next key-up" % len(pend))
             print("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
             if nx:
                 who_keys(band, mode, nx[1], a)
@@ -449,14 +575,15 @@ def _main(a, T, run, band, mode, hz):
     row = HFRow(a)
     txl = run.diag_symbol(a.elf, run.TXL_SYM, run.TXL_WORDS, need=False)
     words = run.TXL_WORDS_RAW
-    c0 = None
+    c0 = tick1 = None
     try:
         if txl is None:
             raise Refused("%s has no %s" % (a.elf, run.TXL_SYM))
         f = T["resolve"](a.elf, a.rows_dir)
-        c0 = rest(row, a, f, txl, words, recs, mine, T, run)
+        c0, tick0 = rest(row, a, f, txl, words, recs, mine, T, run, pend)
         pending = record([], a, band, mode, block, step, hz, gate, 0, row.path)
-        pending.update(keyups=c0, stop=UNFINISHED)       # on disk before the key-up: a reset leaves it, a stop
+        pending.update(keyups=c0, stop=UNFINISHED, rest_tick="" if tick0[0] is None else
+                       "%d %.3f %.3f" % (tick0[0], tick0[1] + tick0[2], tick0[2]))       # on disk before the key-up: a reset leaves it, a stop
         save(path, recs + [pending])
         code = T["do_row"](row)
     except (Refused, T["Refused"], run.Refused) as e:
@@ -467,13 +594,23 @@ def _main(a, T, run, band, mode, hz):
         code = 1
     if c0 is not None:
         try:
-            rd = row.session("after", ["init", "mdw 0x%08x %d" % (txl, words), "shutdown"])
+            h = time.time()
+            rd = row.session("after", ["init"] + (["mdb 0x%08x %d" % f["tick"]] if f.get("tick") else [])
+                             + ["mdw 0x%08x %d" % (txl, words), "shutdown"])
+            tick1 = (T["field"](rd, f.get("tick")), h, time.time() - h)
             w = run.words_at(rd, txl, words, 0) or run.words_at(rd, txl, run.TXL_WORDS, 0)
         except (run.RunError, Refused, T["Refused"], run.Refused) as e:
             w = None
             row.add("error: the record's read after the row: %s" % e, show=True)
         keyed = any(l.startswith("keyed:") for l in row.lines)
-        if w and w[1] == c0 and not keyed:              # the row ended before its key-up: the pending line goes
+        why = None                 # None: the stop rules; "": nothing keyed, so the pending line goes (#196, points 1, 2)
+        if not keyed and (w is None or w[1] == c0):
+            if not PROMPT.search("\n".join(row.lines)):
+                why = ""           # never asked to key, and the count didn't move or wasn't read
+            elif w is not None:    # asked, the count the same: only the uptime tells no key-up from a reset at it
+                rs = reset_seen(pending["rest_tick"], tick1)
+                why = "" if rs is False else "the key prompt was shown and the count is still %d, %s" % (c0, RESET_WHY[rs])
+        if why == "":
             if recs:
                 save(path, recs)
             elif os.path.exists(path):
@@ -482,7 +619,9 @@ def _main(a, T, run, band, mode, hz):
             rec = record(w or [], a, band, mode, block, step, hz, gate, code, row.path)
             prev = mine[-1] if mine else None
             fv = next((float(r["swr"]) for r in mine if r["swr_valid"] == "yes"), None)
-            st = word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if w else [])
+            st = [why] if why else word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if w else [])
+            if not why and w and w[3] > (key_s + T["KEY_GRACE_S"]) * 1000:     # review of #196 at 18735df9, point 7
+                st.append("keyed %.1f s, past the row's %d s and its %d s grace" % (w[3] / 1000.0, key_s, T["KEY_GRACE_S"]))
             rec["stop"] = "; ".join(st)
             recs.append(rec)
             save(path, recs)
@@ -497,30 +636,56 @@ def _main(a, T, run, band, mode, hz):
     return code
 
 
-def rest(row, a, f, txl, words, recs, mine, T, run):
+def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
     """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA within 2 C of the
-    band's first reading (polled live, at most REST_MAX_S). Refuses a PA not read live."""
+    band's first reading (polled live, at most REST_MAX_S). Refuses a PA not read live. pend: (file, its lines, line)
+    of each unfinished line, read against the first poll. Returns the count and the uptime read (reset_seen)."""
     first = next((r for r in recs if r["pa_key_c"] not in ("", None)), None)
     last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
     holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA is within
-    for p in band_files(a.runs_dir):     # 2 C of that band's first reading (the plan's rest rule, §3 Bn.4)
-        rs = load(p)
-        if any(PA_STOP.search(r["stop"] or "") for r in rs):
+    for p in band_files(a.runs_dir):     # 2 C of that band's first reading (the plan's rest rule, §3 Bn.4), read
+        rs = load(p)                     # live once: then the hold ends (review of #196 at 18735df9, point 3)
+        pa = [r for r in rs if PA_STOP.search(r["stop"] or "") and not r.get("hold_end")]
+        if pa:
             b0 = next((r for r in rs if r["pa_key_c"] not in ("", None)), None)
             if b0 is None:
                 raise Refused("a PA stop on %s, which has no first PA reading: the plan's rest temperature (within 2 C"
-                              " of the band's first reading) is not known" % rs[0]["band"])
-            holds.append((float(b0["pa_key_c"]), rs[0]["band"]))
+                              " of the band's first reading) is not known; %s"
+                              % (rs[0]["band"], CLEAR % (rs[0]["band"], pa[0]["mode"])))
+            holds.append((float(b0["pa_key_c"]), rs[0]["band"], p))
     hold = min(holds) if holds else None
     cmds = ["init"] + ["mdb 0x%08x %d" % f[k] for k in PA_FIELDS if f.get(k)] + ["mdw 0x%08x %d" % (txl, words), "shutdown"]
     t0 = time.monotonic()
+    if f.get("tick"):
+        cmds.insert(1, "mdb 0x%08x %d" % f["tick"])
     while True:
+        h = time.time()
         rd = row.session("rest", cmds)
+        tick = (T["field"](rd, f.get("tick")), h, time.time() - h)
         w = run.words_at(rd, txl, words, 0) or run.words_at(rd, txl, run.TXL_WORDS, 0)
         if w is None:
             raise run.RunError("the read of %s missing" % run.TXL_SYM)
+        stopped = []
+        for p, rs, r in pend:            # review of #196 at 18735df9, points 1 and 2
+            why = unfinished(r, w[1], tick)
+            if why is None:
+                rs.remove(r)
+                row.add("an unfinished line goes (%s %s step %s, %s): nothing keyed" % (r["band"], r["mode"].upper(),
+                                                                                       r["step"], p), show=True)
+            else:
+                r["stop"] = "%s (%s)" % (UNFINISHED, why)
+                stopped.append(r)
+            if rs:
+                save(p, rs)
+            elif os.path.exists(p):
+                os.remove(p)
+        pend = ()
+        if stopped:
+            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s" % (
+                stopped[0]["band"], stopped[0]["mode"].upper(), stopped[0]["step"], stopped[0]["stop"],
+                CLEAR % (stopped[0]["band"], stopped[0]["mode"])))
         if first is None and last is None and hold is None:
-            return w[1]
+            return w[1], tick
         ok, c = T["field"](rd, f.get("pa_ok")), T["field"](rd, f.get("pa_c"))
         if not ok or c is None:
             raise Refused("the PA temperature is not read live (%s): the rest rule can't be checked"
@@ -529,8 +694,16 @@ def rest(row, a, f, txl, words, recs, mine, T, run):
         gap = time.time() - last if last is not None else REST_S
         base = float(first["pa_key_c"]) if first else c
         if gap >= REST_S and c <= base + PA_REST_C and (hold is None or c <= hold[0] + PA_REST_C):
+            for hc, hb, p in holds:      # within 2 C, read live: each hold ends, and the record says when
+                rs = load(p)
+                for r in rs:
+                    if PA_STOP.search(r["stop"] or "") and not r.get("hold_end"):
+                        r["hold_end"] = "%s: PA %d C, within %d C of %s's first reading %d C" % (
+                            time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_C, hb, hc)
+                save(p, rs)
+                row.add("rest: %s's PA stop no longer holds every band: PA %d C" % (hb, c), show=True)
             row.add("rest: %d s since the last unkey, PA %d C, the band's first reading %d C" % (gap, c, base), show=True)
-            return w[1]
+            return w[1], tick
         if time.monotonic() - t0 >= REST_MAX_S:
             raise Refused("rest: PA %d C, the band's first reading %d C, %d s since the unkey: still resting after %d s;"
                           " call again%s" % (c, base, gap, REST_MAX_S, "" if hold is None else "; %s's PA stop holds every band"
