@@ -176,11 +176,24 @@ def test_record_word_stops(ch, why):
 
 
 def hf_rig(rig, **kw):
-    """tx_rig's image with the names #36 and #191 add (hfrows.IMAGE_NEEDS)."""
+    """tx_rig's image with the names #36 and #191 add (hfrows.IMAGE_NEEDS); by default every field a row reads (FULL),
+    the uptime rising an hour per read, as on the radio, and the PA at 30 C, read."""
+    kw.setdefault("fields", FULL)
     elf = tx_rig(rig, **kw)
     with open(elf, "ab") as f:
         f.write(b"\0txc_fmpl_held\0txc_tune_keyup.lto_priv.0\0")
+    fl = kw["fields"]
+    if "uwTick" in fl:
+        t = fl["uwTick"][0]
+        for i in range(4):
+            rig.mem["persist"]["0x%08x" % (t + i)] = [(600000 + 3600000 * k) >> 8 * i & 0xFF for k in range(40)]
+    if hf.PA_FIELDS["pa_c"] in fl:
+        rig.mem["bytes"].update({"0x240246b8": 30, "0x240246b9": 0, "0x240246ad": 1})
     return elf
+
+
+PA = {hf.PA_FIELDS["pa_c"]: (0x240246B8, 2), hf.PA_FIELDS["pa_ok"]: (0x240246AD, 1)}
+FULL = dict(TXF, uwTick=(0x24012178, 4), **PA)       # every field an HF dry run needs (hf-rows-8)
 
 
 # the rest rule reads the record once before tx-row's own reads: the stand-in's key-up comes one session later
@@ -192,12 +205,12 @@ def hf_run(rig, *a):
 
 
 def test_dry_run_one_band_end_to_end(rig):
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=FULL)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     assert p.returncode == 0, p.stdout
     for part in ("dry run, nothing sent: 160m CW at 1825000 Hz; sequence: Bn.1 step 1; Bn.3 gate steps 1 and 5; "
                  "Bn.4 ladder 1, 5, 10, 11", "next: Bn.1 step 1; the coordinator alone: step 1 only",
-                 "fields: step 0x2400940c/1", "pa_c not found", "who keys: allowed for Bn.1 step 1"):
+                 "fields: step 0x2400940c/1", "pa_c 0x240246b8/2, pa_ok 0x240246ad/1, tick 0x24012178/4", "who keys: allowed for Bn.1 step 1"):
         assert part in p.stdout, (part, p.stdout)
     assert rig.calls() == []
 
@@ -223,6 +236,7 @@ def test_keyed_step_1_record_answers_and_stops(rig):
     q = hf_run(rig, "160m", "cw", elf, "--owner-watts", "0", "--owner-swr", "1.2", "--volts-before", "13.2",
                "--volts-keyed", "13.0")
     assert q.returncode == 0 and "next: Bn.3 gate step 1" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246ad"] = 0     # the PA's read flag off: the PA is not read live
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")      # the rest rule's live PA read
     assert q.returncode == 2 and "the PA temperature is not read live" in q.stdout, q.stdout
     q = hf_run(rig, "160m", "fm", elf, "--owner-stop")
@@ -246,10 +260,10 @@ def test_image_without_36_and_191_is_refused(rig):
 
 def test_pa_fields_not_in_memory_are_asked_again_and_a_miss_is_not_cached(rig):
     pa = {hf.PA_FIELDS["pa_c"]: [0x240246B8, 2], hf.PA_FIELDS["pa_ok"]: [0x240246AD, 1]}
-    elf = hf_rig(rig, step=1, hz=7030000, mode=2)
+    elf = hf_rig(rig, step=1, hz=7030000, mode=2, fields=dict(TXF, uwTick=FULL["uwTick"]))
     p = hf_run(rig, "40m", "cw", elf, "--dry-run")
-    assert p.returncode == 0 and "pa_c not found, pa_ok not found" in p.stdout, p.stdout
-    rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, **pa)),
+    assert p.returncode == 2 and "pa_c not found, pa_ok not found" in p.stdout, p.stdout
+    rig.env.update(STANDIN_GDB=json.dumps(dict({k: list(v) for k, v in TXF.items()}, uwTick=[0x24012178, 4], **pa)),
                    STANDIN_GDB_NOTMEM=json.dumps(list(pa)))
     p = hf_run(rig, "40m", "cw", elf, "--dry-run")
     assert p.returncode == 0 and "pa_c 0x240246b8/2, pa_ok 0x240246ad/1" in p.stdout, p.stdout
@@ -350,6 +364,89 @@ def test_swr_not_readable_at_step_1_and_never_the_base(rig):
     assert any("up 0.3 or more on step 1's 1.20" in s for s in st), st
 
 
+# hf-rows-5: --hz, the band edges from the firmware, and 60 m and 30 m CW only
+FW_BANDS = os.path.join(os.path.dirname(__file__), "..", "..", "uhsdr", "mchf-eclipse", "drivers", "ui",
+                        "radio_management.c")
+DEFAULT_HZ = {"160m": (1825000, 1910000), "80m": (3550000, 3750000), "60m": (5358500, 5358500),
+              "40m": (7030000, 7165000), "30m": (10120000, 10120000), "20m": (14050000, 14250000),
+              "17m": (18085000, 18140000), "15m": (21050000, 21350000), "12m": (24905000, 24960000),
+              "10m": (28050000, 29600000)}
+
+
+def lines(p):
+    return [x for x in p.stdout.splitlines() if x.strip()]
+
+
+def test_edges_are_the_firmwares_region_2_table_and_the_defaults_stay():
+    src = open(FW_BANDS).read()
+    bi = {m[0]: (int(m[1]), int(m[1]) + int(m[2]), m[3]) for m in re.findall(
+        r"BandInfo (bi_\w+) *= *\{ *\.tune *= *(\d+), *\.size *= *(\d+), *\.name *= *\"(\w+)\"", src)}
+    r2 = re.search(r"bandInfo_region2\[MAX_BAND_NUM\] *=\s*\{(.*?)\};", src, re.S).group(1)
+    table = {bi[n][2]: bi[n][:2] for n in re.findall(r"&(bi_\w+)", r2)}
+    assert set(hf.EDGES) == set(HAM)
+    for b, e in hf.EDGES.items():
+        if b == "60m":           # only the listed channel for now
+            assert e == (5358500, 5358500) and table[b][0] < e[0] < table[b][1]
+        else:
+            assert e == table[b], (b, e, table[b])
+    assert hf.HZ == DEFAULT_HZ
+    for b, hs in hf.HZ.items():
+        lo, hi = hf.EDGES[b]
+        assert all(h == lo == hi or lo < h < hi for h in hs), b
+
+
+def test_hz_inside_the_edges_keys_there_and_the_record_carries_it(rig):
+    elf = hf_rig(rig, fields=FULL, step=1, hz=7012345, mode=2, **SHIFT)
+    d = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--dry-run")
+    assert d.returncode == 0 and "dry run, nothing sent: 40m CW at 7012345 Hz" in d.stdout, d.stdout
+    p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 0, p.stdout
+    assert "dial 7012345 Hz (40 m)" in p.stdout and "record: CW step 1 in " in p.stdout, p.stdout
+    csvs = [os.path.join(dp, f) for dp, _, fs in os.walk(rig.runs) for f in fs if f == "hf-40m.csv"]
+    assert len(csvs) == 1
+    assert [(x["step"], x["hz"], x["stop"]) for x in csv.DictReader(open(csvs[0]))] == [("1", "7012345", "")]
+
+
+def test_the_dial_guard_and_the_stops_take_the_hz_used(rig):
+    elf = hf_rig(rig, step=1, hz=7030000, mode=2, count=(0,) * 9, flags=(0,) * 9)   # the radio at the default
+    p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 2 and "refused: dial 7030000 Hz, the row needs 7012345 Hz" in p.stdout, p.stdout
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2, **SHIFT)
+    p = hf_run(rig, "40m", "cw", elf, "--hz", "7012345", "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 0, p.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--owner-stop")
+    assert q.returncode == 0, q.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "40m stopped at CW step 1: the owner said stop; no step of it is keyed again " \
+        "(that row at 7012345 Hz)" in q.stdout, q.stdout
+
+
+@pytest.mark.parametrize("band,mode,hz,why", [
+    ("40m", "cw", 7000000, "40m rows take above 7000000 and below 7300000 Hz (the band's edges)"),
+    ("40m", "fm", 7300000, "40m rows take above 7000000 and below 7300000 Hz (the band's edges)"),
+    ("40m", "cw", 6995000, "40m rows take above 7000000 and below 7300000 Hz (the band's edges)"),
+    ("60m", "cw", 5357000, "60m rows take only 5358500 Hz for now"),
+    ("30m", "cw", 10150000, "30m rows take above 10100000 and below 10150000 Hz (the band's edges)"),
+    ("10m", "fm", 29700000, "10m rows take above 28000000 and below 29700000 Hz (the band's edges)")])
+def test_hz_only_inside_the_band_edges(rig, band, mode, hz, why):
+    elf = hf_rig(rig, step=1, hz=hz, mode=2)
+    for extra in (["--dry-run"], ["--key-by", "coordinator", "--owner-ok"]):
+        p = hf_run(rig, band, mode, elf, "--hz", str(hz), *extra)
+        assert p.returncode == 2 and lines(p) == ["refused: --hz %d: %s" % (hz, why)], p.stdout
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("band", ["60m", "30m"])
+def test_60m_and_30m_take_cw_rows_only(rig, band):
+    elf = hf_rig(rig, fields=FULL, step=1, hz=hf.HZ[band][0], mode=5)
+    why = "refused: %s FM: CW rows only on 60 m and 30 m; an FM carrier row there waits on the owner's word" % band
+    for extra in (["--dry-run"], ["--key-by", "owner", "--owner-watching"]):
+        p = hf_run(rig, band, "fm", elf, *extra)
+        assert p.returncode == 2 and lines(p) == [why], p.stdout
+    assert rig.calls() == []
+    c = hf_run(rig, band, "cw", elf, "--gate-step", "5", "--owner-watching", "--dry-run")
+    assert c.returncode == 0 and "dry run, nothing sent: %s CW at %d Hz" % (band, hf.HZ[band][0]) in c.stdout, c.stdout
+
 # Aram's review of #196 at 18735df9
 
 
@@ -364,12 +461,12 @@ def test_reset_seen_by_the_uptime():
 
 def test_a_key_prompt_with_the_count_still_0_stops_the_band(rig):
     """Point 1: a reset at the key-up leaves the count 0 before and after; with no uptime to rule it out, a stop."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9, fields=dict(TXF, **PA))
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert p.returncode == 3 and "band stopped: the key prompt was shown and the count is still 0" in p.stdout, p.stdout
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert q.returncode == 2 and "160m stopped at CW step 1: the key prompt was shown" in q.stdout, q.stdout
-    assert "--clear-stop --owner-watching --reason" in q.stdout, q.stdout
+    assert "--clear-stop --key-by owner --owner-watching --reason" in q.stdout, q.stdout
 
 
 def test_an_unfinished_line_from_before_the_key_prompt_goes(rig):
@@ -395,27 +492,27 @@ def test_an_unfinished_line_from_before_the_key_prompt_goes(rig):
 
 def test_the_owner_clears_a_stop_and_corrects_a_reading(rig):
     """Point 2: both only with the owner watching and a reason; each logged, the old value kept."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, fields=FULL, step=1, hz=1825000, mode=2)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     path = re.search(r"records: (\S+)", p.stdout).group(1)
     hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", keyups="1", fwd_w="0.100", owner_w="21",
                        owner_swr="1.2", volts_before="13.2", volts_keyed="13", stop="the owner's 21 W at step 1")])
     for extra in ((), ("--owner-watching",), ("--reason", "typed 21")):
-        q = hf_run(rig, "160m", "cw", elf, "--correct", "owner-watts", "0", *extra)
+        q = hf_run(rig, "160m", "cw", elf, "--key-by", "owner", "--correct", "owner-watts", "0", *extra)
         assert q.returncode == 2 and "refused: --clear-stop and --correct" in q.stdout, q.stdout
-    q = hf_run(rig, "160m", "cw", elf, "--correct", "owner-watts", "0", "--owner-watching", "--reason", "typed 21 for 0")
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "owner", "--correct", "owner-watts", "0", "--owner-watching", "--reason", "typed 21 for 0")
     assert q.returncode == 0 and "owner-watts 21 -> 0" in q.stdout and "160m still stopped" in q.stdout, q.stdout
     r = list(csv.DictReader(open(path)))[0]
     assert r["owner_w"] == "0" and "owner-watts 21 -> 0; why: typed 21 for 0" in r["corrected"], r
-    q = hf_run(rig, "160m", "cw", elf, "--clear-stop", "--owner-watching")
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "owner", "--clear-stop", "--owner-watching")
     assert q.returncode == 2 and "--reason" in q.stdout, q.stdout
-    q = hf_run(rig, "160m", "cw", elf, "--clear-stop", "--owner-watching", "--reason", "the slip is corrected")
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "owner", "--clear-stop", "--owner-watching", "--reason", "the slip is corrected")
     assert q.returncode == 0 and "cleared: 160m CW step 1 in " in q.stdout, q.stdout
     r = list(csv.DictReader(open(path)))[0]
     assert r["stop"] == "" and "by the owner, the owner watching: was: the owner's 21 W at step 1" in r["cleared"], r
     q = hf_run(rig, "160m", "cw", elf, "--dry-run")
     assert q.returncode == 0 and "next: Bn.3 gate step 1" in q.stdout, q.stdout
-    q = hf_run(rig, "160m", "cw", elf, "--clear-stop", "--owner-watching", "--reason", "again")
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "owner", "--clear-stop", "--owner-watching", "--reason", "again")
     assert q.returncode == 2 and "no stop to clear" in q.stdout, q.stdout
 
 
@@ -437,7 +534,7 @@ def test_a_pa_stop_holds_every_band_until_the_pa_is_back_once(rig):
     q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
     assert q.returncode == 0 and "40m's PA stop no longer holds every band: PA 31 C" in q.stdout, q.stdout
     r = list(csv.DictReader(open(held)))[0]
-    assert r["stop"].startswith("PA peak") and "PA 31 C, within 2 C of 40m's first reading 30 C" in r["hold_end"], r
+    assert r["stop"].startswith("PA peak") and "PA 31 C, at or under the 45 C rest" in r["hold_end"], r
     q = hf_run(rig, "160m", "cw", elf, "--owner-watts", "0", "--owner-swr", "1.2", "--volts-before", "13.2",
                "--volts-keyed", "13.0")
     assert q.returncode == 0, q.stdout
@@ -456,7 +553,7 @@ def test_a_heat_guard_trip_is_a_pa_stop():
 
 def test_the_7_percent_rule_ends_that_modes_ladder_only(rig):
     """Point 4, its second half: FM's ladder ending under 7 % leaves CW; any other stop still ends the band."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    elf = hf_rig(rig, fields=FULL, step=1, hz=1825000, mode=2)
     p = hf_run(rig, "160m", "cw", elf, "--dry-run")
     path = re.search(r"records: (\S+)", p.stdout).group(1)
     gain = rec(band="160m", mode="fm", block="Bn.4 ladder", step="11",
@@ -478,11 +575,39 @@ def test_a_60_s_key_up_stops_the_band(rig):
     assert p.returncode == 3 and "band stopped: keyed 60.0 s, past the row's 5 s and its 2 s grace" in p.stdout, p.stdout
 
 
+def test_dry_run_refuses_a_missing_field_and_names_it(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields={k: v for k, v in FULL.items() if k != "uwTick"})
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 2, p.stdout
+    line = [x for x in p.stdout.splitlines() if "fields not found" in x]
+    assert len(line) == 1 and "tick (uwTick)" in line[0] and "pa_c" not in line[0], p.stdout
+    assert "who keys: allowed for Bn.1 step 1" in p.stdout, p.stdout
+
+
+def test_second_dry_run_uses_the_cache(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=FULL)
+    for _ in range(2):
+        p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+        assert p.returncode == 0, p.stdout
+    assert (rig.tmp / "gdb.log").read_text() == "gdb\n"
+
+
+def test_a_slow_gdb_is_waited_for_and_its_timeout_is_no_miss(rig):
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=FULL)
+    rig.env.update(STANDIN_GDB_SLEEP="1.5", PMR171_GDB_TIMEOUT_S="0.5")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 2 and "gdb took longer than 0.5 s" in p.stdout and "not found" not in p.stdout, p.stdout
+    assert not list((rig.tmp / "rows").glob("fields-*.json"))
+    rig.env.update(PMR171_GDB_TIMEOUT_S="30")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    assert p.returncode == 0 and "tick 0x24012178/4" in p.stdout, p.stdout
+
+
 def test_a_reset_with_a_new_keyup_after_it_stops_the_band(rig):
     """Review at fc2f43f4, point 1: a brown-out at the key-up with PTT held, the radio boots and keys again. The count
     rises by 1 as the row expects, but the uptime went from 600 s to 3 s: the band stops."""
     tick = 0x30000F00
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, uwTick=(tick, 4)), **SHIFT)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, uwTick=(tick, 4), **PA), **SHIFT)
     for i, (a, b) in enumerate(zip((600000).to_bytes(4, "little"), (3000).to_bytes(4, "little"))):
         rig.mem["persist"]["0x%08x" % (tick + i)] = [a, b]
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
@@ -495,16 +620,16 @@ def test_a_reset_with_a_new_keyup_after_it_stops_the_band(rig):
 def test_a_cleared_stop_with_nothing_keyed_is_not_a_step_done(rig):
     """Review at fc2f43f4, point 2: nobody keyed and the uptime can't be read, so the band stops; the record holds no
     readings of the key-up before, so once the stop is cleared the same step is keyed again."""
-    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9)
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, count=(0,) * 9, flags=(0,) * 9, fields=dict(TXF, **PA))
     p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok", "--wait", "1")
     assert p.returncode == 3 and "band stopped: the key prompt was shown and the count is still 0" in p.stdout, p.stdout
     csvs = [os.path.join(d, f) for d, _, fs in os.walk(rig.runs) for f in fs if f == "hf-160m.csv"]
     r = list(csv.DictReader(open(csvs[0])))
     assert len(r) == 1 and (r[0]["fwd_w"], r[0]["swr"], r[0]["keyups"]) == ("", "", "0"), r
-    q = hf_run(rig, "160m", "cw", elf, "--clear-stop", "--owner-watching", "--reason", "nothing was keyed")
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "owner", "--clear-stop", "--owner-watching", "--reason", "nothing was keyed")
     assert q.returncode == 0, q.stdout
-    q = hf_run(rig, "160m", "cw", elf, "--dry-run")
-    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+    assert hf.state("160m", "cw", hf.load(csvs[0]))[0] == []      # no step done: Bn.1 step 1 is next (a dry run
+    # refuses this image, which lacks the uptime, since hf-rows-8)
 
 
 def test_a_cleared_trip_keys_its_step_again():
@@ -552,9 +677,167 @@ def test_correct_asks_which_block_when_the_step_is_in_two(rig):
     ans = dict(owner_w="0", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="0.100", keyups="1")
     hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", **ans),
                    rec(band="160m", mode="cw", block="Bn.3", step="1", gate="5", **ans)])
-    fix = ("--correct", "owner-swr", "1.1", "--step", "1", "--owner-watching", "--reason", "typed 1.2")
+    fix = ("--key-by", "owner", "--correct", "owner-swr", "1.1", "--step", "1", "--owner-watching", "--reason", "typed 1.2")
     q = hf_run(rig, "160m", "cw", elf, *fix)
     assert q.returncode == 2 and "name one with --block" in q.stdout, q.stdout
     q = hf_run(rig, "160m", "cw", elf, *fix, "--block", "Bn.1")
     assert q.returncode == 0, q.stdout
     assert [x["owner_swr"] for x in csv.DictReader(open(path))] == ["1.1", "1.2"]
+
+
+def test_a_new_hz_inside_a_ladder_is_refused_until_the_owner_starts_a_new_one(rig):
+    """#197, Aram's comment at 0be719b2: the 7 % and SWR rules compare one frequency, so a row at another --hz (or the
+    band's default, --hz left out) is refused; --clear-stop --hz ends the old ladder and the new one starts at step 1."""
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2)
+    p = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1")
+    hf.save(path, [rec(band="40m", mode="cw", block="Bn.1", step="1", hz="7012345", **ans)])
+    q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    assert q.returncode == 0 and "next: Bn.1 step 1" not in q.stdout, q.stdout
+    for hz in (("--hz", "7030000"), ()):
+        q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--owner-watching", *hz)
+        line = [x for x in q.stdout.splitlines() if "the ladder's rows are at" in x]
+        assert q.returncode == 2 and len(line) == 1 and "rows are at 7012345 Hz, this row at 7030000 Hz" in line[0] \
+            and "a new ladder from step 1" in line[0], q.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--hz", "7030000", "--key-by", "owner", "--clear-stop", "--owner-watching", "--reason", "a clear one")
+    assert q.returncode == 0 and "new ladder: 40m CW step 1" in q.stdout, q.stdout
+    r = hf.load(path)
+    assert len(r) == 1 and r[0]["fwd_w"] == "5.000" and "a new ladder at 7030000 Hz; why: a clear one" in r[0]["cleared"]
+    q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--owner-watching")
+    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+    q = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    assert q.returncode == 0 and "next: Bn.1 step 1" in q.stdout, q.stdout
+
+
+def test_an_unread_uptime_after_a_row_from_count_0_stops_the_band(rig):
+    """Review of #196 at 8e157f2d, follow-up 1: the count rose from 0 to 1 as the row expects, but with no uptime read a
+    reset and a new key-up after it give the same count: the band stops."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, **PA), **SHIFT)
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: " + hf.NO_TICK_ROW in p.stdout, p.stdout
+
+
+def test_a_line_from_before_hz_counts_at_the_band_default():
+    """A line with no hz (from before --hz; no column records its dial) is at the runner's default for its band and
+    mode, never an unknown frequency."""
+    r = rec(band="40m", mode="cw", hz="")
+    assert hf.line_hz(r) == str(hf.HZ["40m"][0])
+    assert hf.line_hz(dict(r, mode="fm")) == str(hf.HZ["40m"][1])
+    assert hf.line_hz(dict(r, hz="7012345")) == "7012345"
+
+
+def test_clear_stop_and_correct_need_key_by_owner_typed(rig):
+    """Waits on the owner's word: --clear-stop and --correct refuse unless --key-by owner is on that command."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    for fix in (("--clear-stop",), ("--correct", "owner-swr", "1.1")):
+        for by in ((), ("--key-by", "coordinator")):
+            q = hf_run(rig, "160m", "cw", elf, *fix, *by, "--owner-watching", "--reason", "x")
+            assert q.returncode == 2 and "only with --key-by owner typed" in q.stdout, q.stdout
+
+
+def test_no_band_starts_until_the_pa_reads_45_c_or_less(rig):
+    """Waits on the owner's word: one fixed PA rest, 45 C or less (15 C under the 60 C stop), before a band's first row
+    too: 46 C rests, 45 C keys."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    rig.mem["bytes"]["0x240246b8"] = 46
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "rest: PA 46 C, the rest is 45 C or less" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246b8"] = 45
+    rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 0 and "PA 45 C, at or under 45 C" in q.stdout, q.stdout
+
+
+def test_a_mid_ladder_row_at_50_c_with_no_pa_stop_goes_on(rig):
+    """Q116: the 45 C rest is for a band's first row and the first row after a PA stop; a later row at 50 C goes on."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1",
+               pa_key_c="30", unkey_t="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", **ans)])
+    rig.mem["bytes"]["0x240246b8"] = 50
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert "PA 50 C, mid-ladder, no PA stop" in q.stdout and "still resting" not in q.stdout, q.stdout
+    assert "keyed: key-up 1" in q.stdout, q.stdout
+
+
+def test_a_cleared_pa_stop_keeps_its_45_c_rest(rig):
+    """Review of #197 at ed5227ef, point 1: --clear-stop ends a PA stop's band stop, never its rest: the next row waits
+    until the PA reads 45 C or less, live, and that read ends the hold."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, **SHIFT)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1",
+               pa_key_c="30", unkey_t="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", **ans)])
+    held = os.path.join(os.path.dirname(os.path.dirname(path)), "0" * 16, "hf-40m.csv")
+    hf.save(held, [rec(band="40m", mode="cw", block="Bn.4 ladder", step="16", pa_key_c="30", pa_peak_c="62",
+                       stop="PA peak 62 C, 60 C or more")])
+    q = hf_run(rig, "40m", "cw", elf, "--clear-stop", "--key-by", "owner", "--owner-watching", "--reason", "read")
+    assert q.returncode == 0 and "cleared: 40m CW step 16" in q.stdout, q.stdout
+    assert hf.load(held)[0]["stop"] == "" and hf.pa_holds(hf.load(held)[0])
+    rig.mem["bytes"]["0x240246b8"] = 50
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 2 and "40m's PA stop holds every band until the PA reads 45 C or less" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246b8"] = 45
+    rig.memf.with_name(rig.memf.name + ".persist").unlink(missing_ok=True)
+    q = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert q.returncode == 0 and "40m's PA stop no longer holds every band: PA 45 C" in q.stdout, q.stdout
+    assert "PA 45 C, at or under the 45 C rest" in hf.load(held)[0]["hold_end"]
+
+
+def printed(rig, elf, q):
+    """The one command a refusal prints, with ELF and TEXT filled in."""
+    m = re.findall(r"run\.py tx-row hf (\S+ \S+ ELF [^;\n]*?--reason TEXT)", q.stdout)
+    assert q.returncode == 2 and len(m) == 1, q.stdout
+    return [elf if x == "ELF" else "x" if x == "TEXT" else x for x in m[0].split()]
+
+
+def test_the_printed_clear_and_new_ladder_commands_run_as_printed(rig):
+    """Review of #197 at ed5227ef, points 4 and 2: the new-ladder text and the CLEAR text carry --key-by owner, so they
+    run as printed; a new ladder's first row takes the 45 C rest, as a band's first row does."""
+    elf = hf_rig(rig, step=1, hz=7012345, mode=2)
+    rig.env.update(PMR171_HF_REST_MAX_S="0")
+    p = hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7012345", "--owner-watching")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="5", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="5.000", keyups="1",
+               unkey_t="1")
+    hf.save(path, [rec(band="40m", mode="cw", block="Bn.1", step="1", hz="7012345", **ans)])
+    cmd = printed(rig, elf, hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7030000", "--owner-watching"))
+    q = hf_run(rig, *cmd)
+    assert q.returncode == 0 and "new ladder: 40m CW step 1" in q.stdout, q.stdout
+    rig.mem["bytes"]["0x240246b8"] = 50
+    q = hf_run(rig, "40m", "cw", elf, "--hz", "7030000", "--owner-watching")
+    assert q.returncode == 2 and "rest: PA 50 C, the rest is 45 C or less" in q.stdout, q.stdout
+    hf.save(path, [rec(band="40m", mode="cw", block="Bn.1", step="1", hz="7030000", stop="the owner said stop", **ans)])
+    cmd = printed(rig, elf, hf_run(rig, "40m", "cw", elf, "--dry-run", "--hz", "7030000", "--owner-watching"))
+    q = hf_run(rig, *cmd)
+    assert q.returncode == 0 and "cleared: 40m CW step 1" in q.stdout, q.stdout
+
+
+def test_dry_run_clear_stop_and_correct_write_nothing(rig):
+    """Review of #197 at ed5227ef, point 7: --dry-run with --clear-stop or --correct says what it would do, writes nothing."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2)
+    p = hf_run(rig, "160m", "cw", elf, "--dry-run")
+    path = re.search(r"records: (\S+)", p.stdout).group(1)
+    ans = dict(owner_w="1", owner_swr="1.2", volts_before="13.2", volts_keyed="13", fwd_w="1.000", keyups="1")
+    hf.save(path, [rec(band="160m", mode="cw", block="Bn.1", step="1", hz="1825000", stop="the owner said stop", **ans)])
+    before = open(path).read()
+    for fix in (("--clear-stop",), ("--correct", "owner-swr", "1.1")):
+        q = hf_run(rig, "160m", "cw", elf, *fix, "--dry-run", "--key-by", "owner", "--owner-watching", "--reason", "x")
+        assert q.returncode == 0 and "dry run: nothing written" in q.stdout, q.stdout
+        assert open(path).read() == before
+
+
+def test_an_unread_uptime_after_a_row_from_count_1_stops_the_band(rig):
+    """Review of #197 at ed5227ef, point 5: with no uptime read, a reset and new key-ups after it can give the count the
+    row expects from any count before it, not only 0: the band stops."""
+    elf = hf_rig(rig, step=1, hz=1825000, mode=2, fields=dict(TXF, **PA), count=(1, 1, 1, 2, 2, 2, 2, 2, 2),
+                 flags=SHIFT["flags"])
+    p = hf_run(rig, "160m", "cw", elf, "--key-by", "coordinator", "--owner-ok")
+    assert p.returncode == 3 and "band stopped: " + hf.NO_TICK_ROW in p.stdout, p.stdout

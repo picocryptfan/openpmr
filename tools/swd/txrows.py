@@ -144,47 +144,136 @@ def resolve(elf, rows_dir):
     fields are cached. A field gdb answers "not located in memory" for is asked again in a gdb of its own: in the
     LTO image a file-static's lookup depends on the files gdb read before it (hf-rows-3: the meters glue's
     'pmr171_meters_glue.c'::meters fields fail after the ts and df fields, and are found when asked first)."""
-    h = hashlib.sha256(open(elf, "rb").read()).hexdigest()[:16]
-    cache = os.path.join(rows_dir, "fields-%s.json" % h)
+    # hf-rows-8: the cache is keyed by the whole SHA-256 and keeps every field found; only the fields not in it
+    # are asked, so a dry run after the first complete lookup runs no gdb. A miss is never cached.
+    cache = os.path.join(rows_dir, "fields-%s.json" % elf_sha(elf))
+    known = {}
     if os.path.exists(cache):
         with open(cache) as f:
-            c = json.load(f)
-        if all(c.get(k) for k in FIELDS):        # a cache without every field found is made again
-            return {k: tuple(c[k]) for k in FIELDS}
-    exe = gdb_exe()
-    if not exe:
-        raise Refused("no gdb on PATH to find the fields %s" % ", ".join(FIELDS.values()))
-    out, again = gdb_fields(exe, elf, list(FIELDS.items()))
-    if again:
-        out.update(gdb_fields(exe, elf, [(k, FIELDS[k]) for k in again])[0])
-    os.makedirs(rows_dir, exist_ok=True)
-    with open(cache, "w") as f:
-        json.dump({k: v for k, v in out.items() if v}, f)
+            known = {k: tuple(v) for k, v in json.load(f).items() if k in FIELDS and v}
+    ask = [(k, e) for k, e in FIELDS.items() if k not in known]
+    MISSED.clear()
+    if ask:
+        exe = gdb_exe()
+        if not exe:
+            raise Refused("no gdb on PATH to find the fields %s" % ", ".join(e for _, e in ask))
+        out, again = gdb_fields(exe, elf, ask)
+        if again:
+            out.update(gdb_fields(exe, elf, [(k, FIELDS[k]) for k in again])[0])
+        found = {k: v for k, v in out.items() if v}
+        if found:
+            known.update(found)
+            os.makedirs(rows_dir, exist_ok=True)
+            with open(cache + ".tmp", "w") as f:
+                json.dump(known, f)
+            os.replace(cache + ".tmp", cache)
+        for k in found:
+            MISSED.pop(k, None)
+    return {k: known.get(k) for k in FIELDS}
+
+
+MISSED = {}     # the last resolve()'s misses: {key: gdb's own answer}, for need_fields' one line
+
+
+def need_fields(f, elf):
+    """Refuse, in one line naming each, when any field was not found: a row never runs on a guessed address."""
+    miss = [k for k in f if not f[k]]
+    if miss:
+        raise Refused("fields not found in %s: %s; nothing runs without every field" % (elf, "; ".join(
+            "%s (%s)%s" % (k, FIELDS.get(k, "?"), ": " + MISSED[k] if MISSED.get(k) else "") for k in miss)))
+
+
+def gdb_timeout_s():
+    return float(os.environ.get("PMR171_GDB_TIMEOUT_S", "900"))
+
+
+def nm_sized(elf):
+    """{name: [(address, size)]} from the symbol table, or {} with no nm on PATH."""
+    nm = shutil.which("arm-none-eabi-nm")
+    if not nm:
+        return {}
+    p = subprocess.run([nm, "-S", elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.DEVNULL, text=True, timeout=120)
+    out = {}
+    for ln in p.stdout.splitlines():
+        w = ln.split()
+        if len(w) == 4 and re.fullmatch(r"[0-9a-fA-F]+", w[0] + w[1]):
+            out.setdefault(w[3], []).append((int(w[0], 16), int(w[1], 16)))
     return out
 
 
+def split_expr(e):
+    """'file.c'::var.a.b -> ("'file.c'::var", "var", ["a", "b"])."""
+    m = re.fullmatch(r"((?:'[^']+'::)?)(\w+)((?:\.\w+)*)", e)
+    if not m:
+        return e, None, []
+    return m.group(1) + m.group(2), m.group(2), [x for x in m.group(3).split(".") if x]
+
+
+def ptype_offset(text, member):
+    """The offset of a top-level member in gdb's `ptype /o` print, or None."""
+    for ln in text.splitlines():
+        m = re.match(r"/\*\s*(\d+)\s*\|\s*\d+\s*\*/ {4}\S.*?\b(\w+)(?:\[[^\]]*\])*;\s*$", ln)
+        if m and m.group(2) == member:
+            return int(m.group(1))
+    return None
+
+
 def gdb_fields(exe, elf, items):
-    """One gdb run: ({key: (address, size) or None}, [the keys gdb answered "not located in memory" for])."""
+    """One gdb run for every field asked: ({key: (address, size) or None}, [the keys gdb answered "not located
+    in memory" for]). Each field is asked as gdb's address of the expression, and, for an LTO file-static gdb
+    can't place (hf-rows-3), as the symbol table's address of the one variable of that name whose size is
+    gdb's sizeof (never the first `.lto_priv` that matches) plus the members' offsets by `ptype /o`. When
+    both answer they must agree. Answers are on stdout in the order asked; a slow gdb is waited for up to
+    gdb_timeout_s() and then refused, never read as a miss."""
     argv = [exe, "-batch", "-nx", "-iex", "set debuginfod enabled off"]
     for i, (k, e) in enumerate(items):
-        argv += ["-ex", "echo @@%d\\n" % i, "-ex", "print/x &(%s)" % e, "-ex", "print sizeof(%s)" % e]
+        var, _, mem = split_expr(e)
+        cmds = [("a", "print/x &(%s)" % e), ("s", "print sizeof(%s)" % e)]
+        if mem:
+            cmds.append(("v", "print sizeof(%s)" % var))
+            cmds += [("p%d" % j, "ptype /o %s" % ".".join([var] + mem[:j])) for j in range(len(mem))]
+        for tag, c in cmds:
+            argv += ["-ex", "echo @@%d:%s\\n" % (i, tag), "-ex", c]
+    t = gdb_timeout_s()
     try:
         p = subprocess.run(argv + [elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=300,
+                           stderr=subprocess.STDOUT, text=True, timeout=t,
                            env=dict(os.environ, DEBUGINFOD_URLS=""))
     except subprocess.TimeoutExpired:
-        raise Refused("gdb took longer than 300 s on %s" % elf)
-    parts = re.split(r"^@@(\d+)$", p.stdout, flags=re.M)
-    got = {int(parts[i]): parts[i + 1] for i in range(1, len(parts) - 1, 2)}
+        raise Refused("gdb took longer than %g s on %s: no field is read as missing for that; run it again "
+                      "when the machine is less busy" % (t, elf))
+    parts = re.split(r"^@@(\d+):(\w+)$", p.stdout, flags=re.M)
+    got = {(int(parts[i]), parts[i + 1]): parts[i + 2] for i in range(1, len(parts) - 2, 3)}
+    syms = None
     out, again = {}, []
-    for i, (k, _) in enumerate(items):
-        a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", got.get(i, ""))
-        s = re.search(r"= ([0-9]+)\s*$", got.get(i, ""), flags=re.M)
-        ok = a and s and 1 <= int(s.group(1)) <= 4 and any(lo <= int(a.group(1), 16) < hi
-                                                           for lo, hi in run.RAM_SPANS)
-        out[k] = (int(a.group(1), 16), int(s.group(1))) if ok else None
-        if not ok and NOT_IN_MEMORY in got.get(i, ""):
-            again.append(k)
+    for i, (k, e) in enumerate(items):
+        seg = got.get((i, "a"), "")
+        a = re.search(r"= (?:\([^)]*\) )?0x([0-9a-f]+)", seg)
+        s = re.search(r"= ([0-9]+)\s*$", got.get((i, "s"), ""), flags=re.M)
+        direct = int(a.group(1), 16) if a else None
+        size = int(s.group(1)) if s else None
+        var, base, mem = split_expr(e)
+        v = re.search(r"= ([0-9]+)\s*$", got.get((i, "v"), ""), flags=re.M) if mem else s
+        offs = [ptype_offset(got.get((i, "p%d" % j), ""), m) for j, m in enumerate(mem)]
+        by_nm = None
+        if base and v and None not in offs:
+            syms = nm_sized(elf) if syms is None else syms
+            c = [x for n, xs in syms.items() if n == base or re.fullmatch(re.escape(base) + r"\.lto_priv\.\d+", n)
+                 for x in xs if x[1] == int(v.group(1))]
+            if len(c) == 1:
+                by_nm = c[0][0] + sum(offs)
+        why = ""
+        if direct is not None and by_nm is not None and direct != by_nm:
+            addr, why = None, "gdb gives 0x%08x and the symbol table 0x%08x" % (direct, by_nm)
+        else:
+            addr = direct if direct is not None else by_nm
+        ok = addr is not None and size and 1 <= size <= 4 and any(lo <= addr < hi for lo, hi in run.RAM_SPANS)
+        out[k] = (addr, size) if ok else None
+        if not ok:
+            MISSED[k] = why or ("gdb: %s" % (seg.strip().splitlines() or ["no answer"])[0][:120])
+            if NOT_IN_MEMORY in seg:
+                again.append(k)
     return out, again
 
 
@@ -992,6 +1081,7 @@ def main(argv):
             f = resolve(a.elf, a.rows_dir)
             print("dry run, nothing sent; fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found")
                                                                 for k, v in f.items()))
+            need_fields(f, a.elf)
             return 0
     except (Refused, run.Refused) as e:
         print("refused: %s" % e)

@@ -24,6 +24,13 @@ HZ = {"160m": (1825000, 1910000), "80m": (3550000, 3750000), "60m": (5358500, 53
       "40m": (7030000, 7165000), "30m": (10120000, 10120000), "20m": (14050000, 14250000),
       "17m": (18085000, 18140000), "15m": (21050000, 21350000), "12m": (24905000, 24960000),
       "10m": (28050000, 29600000)}
+# The band edges (Hz) a row's --hz must fall inside, ends left out (60 m: its one listed channel): the firmware's
+# Region 2 band table, uhsdr/mchf-eclipse/drivers/ui/radio_management.c lines 127-139 (tune to tune + size), as
+# bandInfo_region2 (line 203) lists them. 60 m takes only the 5358.5 kHz channel for now (hf-rows-5).
+EDGES = {"160m": (1810000, 2000000), "80m": (3500000, 4000000), "60m": (5358500, 5358500), "40m": (7000000, 7300000),
+         "30m": (10100000, 10150000), "20m": (14000000, 14350000), "17m": (18068000, 18168000),
+         "15m": (21000000, 21450000), "12m": (24890000, 24990000), "10m": (28000000, 29700000)}
+CW_ONLY = ("60m", "30m")       # an FM carrier row there waits on the owner's word (hf-rows-5)
 # The owner's watts per step, FM, 16 Dec 2026 (docs/reports/power-steps-16dec.md); None: not measured.
 P16 = {"160m": [0, None, 0.4, None, 1.3, 2.1, 3.6, 5.2, 6.7, 8.3, 11, 12, 13, 14, 15, 15, 16, 16, 16, 16, 17, 17, 17, 18, 18],
        "80m": [0, None, 0.1, None, 0.5, 0.8, 1.7, 3.3, 5, 7.1, 9.2, 11, 13, 15, 17, 19, 20, 22, 23, 23, 24, 24, 25, 25, 25],
@@ -36,7 +43,7 @@ COORD_ALONE = ("40m", "160m", "80m", "20m", "17m")             # step 1 only, wi
 FIFTHS = (1, 5, 10, 15, 20, 25)
 WATT_STOP, LIMIT_10W, BN1_MAX_W, ONE_W = 21.0, 10.0, 1.0, 1.0
 SWR_MAX, SWR_RISE, V_MIN, V_DROP = 2.0, 0.3, 9.0, 1.0
-PA_MAX_C, PA_REST_C, TEMP_NONE = 60, 2, 0x8000
+PA_MAX_C, PA_REST_AT_C, TEMP_NONE = 60, 45, 0x8000   # the PA rest: 45 C or less, 15 C under the stop; # waits on the owner's word
 KEY_S, REST_S = 5, 35
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
@@ -66,7 +73,18 @@ READINGS = {"owner-watts": "owner_w", "owner-swr": "owner_swr", "volts-before": 
             "volts-keyed": "volts_keyed"}
 RESET_ROW = "the radio's uptime went back during the row, so it reset"     # review of #196 at fc2f43f4, point 1
 GAIN_STOP = "under 7 % more watts"   # ends that mode's ladder only (review of #196 at 18735df9, point 4)
-CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --owner-watching --reason TEXT"
+NO_TICK_ROW = ("the radio's uptime was not read after the row: a reset and new key-ups after it can give the "
+               "count the row expects")     # review of #196 at 8e157f2d, follow-up 1
+NEW_LADDER = "a new ladder at"   # --clear-stop --hz: the mode's lines at other frequencies end (#197, Aram at 0be719b2)
+NEW_LADDER_RE = re.compile(r"(?:^|; )\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC by the \w+, the owner watching: "
+                           + NEW_LADDER + r" \d+ Hz")
+def line_hz(r):
+    """A line's frequency. A line from before --hz has none, and no column records its dial: it was keyed at the
+    runner's default for its band and mode (HZ)."""
+    return r.get("hz") or str(HZ[r["band"]][1 if r["mode"] == "fm" else 0])
+
+
+CLEAR = "the owner clears it: run.py tx-row hf %s %s ELF --clear-stop --key-by owner --owner-watching --reason TEXT"
 ANSWERS = ("owner_w", "owner_swr", "volts_before", "volts_keyed")
 
 
@@ -296,6 +314,18 @@ def swap(path, row_file, new=None):
         os.remove(path)
 
 
+CLEARED_WAS = re.compile(r"the owner watching: was: (.*?); why: ")     # owner_fix's cleared column
+
+
+def pa_holds(r):
+    """A PA stop holds every band until the PA reads 45 C or less live (hold_end), cleared or not: --clear-stop ends
+    the band's stop, never its rest (review of #197 at ed5227ef, point 1)."""
+    if r.get("hold_end"):
+        return False
+    return bool(PA_STOP.search(r["stop"] or "") or
+                any(PA_STOP.search(x) for x in CLEARED_WAS.findall(r.get("cleared") or "")))
+
+
 def holding(stops, mode):
     """The stops that hold this mode: all but another mode's 7 % rule (review of #196 at 18735df9, point 4)."""
     return [r for r in stops if r["mode"] == mode or not all(x.startswith(GAIN_STOP) for x in r["stop"].split("; "))]
@@ -313,7 +343,8 @@ def done(r):
 def state(band, mode, recs):
     """This mode's records and the band's stop line (any mode's: a stop ends the band), or refuses."""
     mine = [r for r in recs if r["mode"] == mode and r["stop"] != UNFINISHED
-            and not (r.get("cleared") and not done(r))]       # a cleared line with no key-up, or a trip: not done
+            and not (r.get("cleared") and not done(r))       # a cleared line with no key-up, or a trip: not done
+            and not NEW_LADDER_RE.search(r.get("cleared") or "")]     # a line of a ladder ended by a new one
     stops = [r for r in recs if r["stop"] and r["stop"] != UNFINISHED]     # an unfinished line: checked live, rest()
     return mine, stops
 
@@ -355,7 +386,8 @@ def answer(a, path, recs, band, mode):
                % (band, mode.upper(), r["step"], vals[0], vals[1] if vals[1] == NOT_READABLE else "%.2f" % vals[1],
                   vals[2], vals[3]))
     if r["stop"]:
-        out.append("%s: stopped: %s; no step of it is keyed again" % (band, r["stop"]))
+        out.append("%s: stopped: %s; no step of it is keyed again (step %s at %s Hz)"
+                   % (band, r["stop"], r["step"], r["hz"]))
         return 3, out
     gate = int(r["gate"]) if r["gate"] else None
     n = next_step(band, mode, mine, gate) if gate else None
@@ -402,6 +434,8 @@ def unfinished(r, count, tick):
 def owner_fix(a, path, band, mode):
     """--clear-stop and --correct: the owner's, with the owner watching; each logs who, when and why in the record,
     and the old value stays (review of #196 at 18735df9, points 2 and 3)."""
+    if getattr(a, "key_by", None) != "owner":  # waits on the owner's word
+        raise Refused("--clear-stop and --correct: only with --key-by owner typed on the command (no default)")
     if not a.owner_watching:
         raise Refused("--clear-stop and --correct: only with the owner watching (--owner-watching)")
     if not (a.reason or "").strip():
@@ -419,10 +453,18 @@ def owner_fix(a, path, band, mode):
                     r["cleared"] = "; ".join(x for x in (r.get("cleared"), "%s: was: %s; why: %s"
                                                          % (who, r["stop"], a.reason)) if x)
                     r["stop"] = ""
-            if len(out) > n:
+                if a.hz is not None and r["mode"] == mode and line_hz(r) != str(a.hz) and \
+                        not NEW_LADDER_RE.search(r.get("cleared") or ""):      # #197: a new frequency, a new ladder
+                    out.append("new ladder: %s %s step %s in %s, at %s Hz, ends; %d Hz starts from step 1"
+                               % (band, mode.upper(), r["step"] or "-", p, line_hz(r), a.hz))
+                    r["cleared"] = "; ".join(x for x in (r.get("cleared"), "%s: %s %d Hz; why: %s"
+                                                         % (who, NEW_LADDER, a.hz, a.reason)) if x)
+            if len(out) > n and not getattr(a, "dry_run", False):
                 save(p, rs)
         if not out:
             raise Refused("%s %s: no stop to clear" % (band, mode.upper()))
+        if getattr(a, "dry_run", False):
+            return 0, out + ["dry run: nothing written"]
         return 0, out + ["logged in each line's cleared column: %s; why: %s" % (who, a.reason)]
     name, v = a.correct
     k = READINGS.get(name)
@@ -455,7 +497,10 @@ def owner_fix(a, path, band, mode):
     new = [x for x in st if x not in (r["stop"] or "")]
     if new:
         r["stop"] = "; ".join(x for x in (r["stop"], *new) if x)
-    save(path, recs)
+    if getattr(a, "dry_run", False):
+        out.append("dry run: nothing written")
+    else:
+        save(path, recs)
     out.append("corrected: %s %s step %s: %s %s -> %s; the old value stays in the record's corrected column"
                % (band, mode.upper(), r["step"], name, old, r[k]))
     if new:
@@ -482,9 +527,11 @@ def main(argv, T):
     ap.add_argument("band", choices=sorted(HZ, key=lambda b: -int(b[:-1])))
     ap.add_argument("mode", choices=sorted(MODES))
     ap.add_argument("elf")
-    ap.add_argument("--key-by", choices=("owner", "coordinator"), default="owner")
+    ap.add_argument("--key-by", choices=("owner", "coordinator"))
     ap.add_argument("--owner-ok", action="store_true")
     ap.add_argument("--owner-watching", action="store_true")
+    ap.add_argument("--hz", type=int, help="the clear frequency the person picked, inside the band's edges; "
+                    "default the band's test frequency (HZ)")
     ap.add_argument("--gate-step", type=int, help="the SWR gate's second step, on a band P16 did not measure")
     ap.add_argument("--wait", type=int, default=120)
     ap.add_argument("--antenna")
@@ -513,6 +560,8 @@ def main(argv, T):
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args(argv)
     a.argv, a.runs_dir, a.n = argv, os.path.expanduser(a.runs_dir), None
+    if a.key_by is None and not (a.clear_stop or a.correct):
+        a.key_by = "owner"     # a row's default; --clear-stop and --correct take it typed, no default # waits on the owner's word
     if not 1 <= a.wait <= T["WAIT_MAX_S"]:
         ap.error("--wait: 1-%d" % T["WAIT_MAX_S"])
     if a.phone and not a.app:
@@ -521,10 +570,11 @@ def main(argv, T):
         ap.error("--probe-serial: 1-40 letters and digits")
     run.set_probe(a.probe_type, a.probe_serial)
     band, mode = a.band, a.mode
-    hz = HZ[band][1 if mode == "fm" else 0]
+    hz = HZ[band][1 if mode == "fm" else 0] if a.hz is None else a.hz
     saved = {k: T[k] for k in ("FIELDS", "TX_BANDS")}
     T["FIELDS"] = dict(T["FIELDS"], **PA_FIELDS, **TICK_FIELD)
-    T["TX_BANDS"] = tuple((h, h, b.replace("m", " m")) for b, hs in HZ.items() for h in sorted(set(hs)))
+    T["TX_BANDS"] = tuple((h, h, b.replace("m", " m")) for b, hs in HZ.items()
+                         for h in sorted(set(hs) | ({hz} if b == band else set())))
     try:
         return _main(a, T, run, band, mode, hz)
     finally:
@@ -533,6 +583,13 @@ def main(argv, T):
 
 def _main(a, T, run, band, mode, hz):
     try:
+        if band in CW_ONLY and mode == "fm":
+            raise Refused("%s FM: CW rows only on 60 m and 30 m; an FM carrier row there waits on the owner's word"
+                          % band)
+        lo, hi = EDGES[band]
+        if a.hz is not None and not (a.hz == lo == hi or lo < a.hz < hi):
+            raise Refused("--hz %d: %s rows take %s" % (a.hz, band, "only %d Hz for now" % lo if lo == hi else
+                                                         "above %d and below %d Hz (the band's edges)" % (lo, hi)))
         if not os.path.exists(a.elf):
             raise Refused("no ELF at %s" % a.elf)
         sha = T["elf_sha"](a.elf)
@@ -556,9 +613,16 @@ def _main(a, T, run, band, mode, hz):
             (p, rs, r) for p, rs in others for r in rs if r["stop"] == UNFINISHED]     # checked live in rest()
         stops = holding(stops, mode)
         if stops:
-            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s"
+            raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again%s; %s"
                           % (band, stops[0]["mode"].upper(), stops[0]["step"] or "-", stops[0]["stop"],
+                             " (that row at %s Hz)" % stops[0]["hz"] if stops[0].get("hz") else "",
                              CLEAR % (band, stops[0]["mode"])))
+        off = sorted({line_hz(r) for r in mine if line_hz(r) != str(hz)})     # #197, Aram at 0be719b2: --hz is locked in a ladder
+        if off:
+            raise Refused("%s %s: the ladder's rows are at %s Hz, this row at %d Hz; the 7 %% and SWR rules compare one "
+                          "frequency, so a new frequency is a new ladder from step 1, which the owner starts: run.py "
+                          "tx-row hf %s %s ELF --hz %d --clear-stop --key-by owner --owner-watching --reason TEXT"
+                          % (band, mode.upper(), ", ".join(off), hz, band, mode, hz))
         if mine and not all(mine[-1][k] for k in ANSWERS):
             raise Refused("%s %s step %s: the owner's readings first: run.py tx-row hf %s %s ELF --owner-watts W "
                           "--owner-swr S --volts-before V --volts-keyed V" % (band, mode.upper(), mine[-1]["step"], band, mode))
@@ -580,6 +644,10 @@ def _main(a, T, run, band, mode, hz):
             if nx:
                 who_keys(band, mode, nx[1], a)
                 print("who keys: allowed for %s step %d" % nx)
+            try:                                 # hf-rows-8: every line above printed, then the refusal
+                T["need_fields"](f, a.elf)
+            except T["Refused"] as e:
+                raise Refused(str(e))
             return 0
         if nx is None:
             raise Refused("%s %s: the sequence is done" % (band, mode.upper()))
@@ -664,12 +732,14 @@ def _main(a, T, run, band, mode, hz):
             st = [why] if why else word_stops(w, c0, step, hz) + (keyup_stops(rec, prev, fv) if rose else [])
             if not why and reset is True:
                 st.insert(0, RESET_ROW)
+            elif not why and reset is None:     # review of #196 at 8e157f2d, follow-up 1; #197 at ed5227ef, 5
+                st.insert(0, NO_TICK_ROW)
             if not why and rose and w[3] > (key_s + T["KEY_GRACE_S"]) * 1000:     # review of #196 at 18735df9, point 7
                 st.append("keyed %.1f s, past the row's %d s and its %d s grace" % (w[3] / 1000.0, key_s, T["KEY_GRACE_S"]))
             rec["stop"] = "; ".join(st)
             swap(path, row.path, rec)
-            row.add("record: %s step %d in %s%s" % (mode.upper(), step, path, "; band stopped: " + rec["stop"]
-                                                    if st else ""), show=True)
+            row.add("record: %s step %d in %s%s" % (mode.upper(), step, path, "; band stopped: %s (at %d Hz)"
+                                                    % (rec["stop"], hz) if st else ""), show=True)
             if not st:
                 row.add("then, no radio: run.py tx-row hf %s %s ELF --owner-watts W --owner-swr S --volts-before V "
                         "--volts-keyed V" % (band, mode), show=True)
@@ -680,23 +750,20 @@ def _main(a, T, run, band, mode, hz):
 
 
 def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
-    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA within 2 C of the
-    band's first reading (polled live, at most REST_MAX_S). Refuses a PA not read live. pend: (file, its lines, line)
+    """The key-up count before the row, after the rest: 35 s from the band's last unkey, and the PA read live
+    (polled, at most REST_MAX_S); before a band's first row and the first row after a PA stop, the PA at 45 C or less
+    (PA_REST_AT_C; the owner's question Q116). Refuses a PA not read live. pend: (file, its lines, line)
     of each unfinished line, read against the first poll. Returns the count and the uptime read (reset_seen)."""
-    first = next((r for r in recs if r["pa_key_c"] not in ("", None)), None)
     last = max((float(r["unkey_t"]) for r in recs if r["unkey_t"]), default=None)
-    holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA is within
-    for p in band_files(a.runs_dir):     # 2 C of that band's first reading (the plan's rest rule, §3 Bn.4), read
+    start = not [r for r in recs if r["stop"] != UNFINISHED and r["fwd_w"]      # this image's first keyed row on the
+                 and not NEW_LADDER_RE.search(r.get("cleared") or "")]  # band, a new ladder's too (Q116; #197 point 2)
+    holds = []           # review point 8: a PA stop on any band, any image, holds every band until the PA reads
+    for p in band_files(a.runs_dir):     # 45 C or less (PA_REST_AT_C, not the band's first reading + 2 C), read
         rs = load(p)                     # live once: then the hold ends (review of #196 at 18735df9, point 3)
-        pa = [r for r in rs if PA_STOP.search(r["stop"] or "") and not r.get("hold_end")]
+        pa = [r for r in rs if pa_holds(r)]
         if pa:
-            b0 = next((r for r in rs if r["pa_key_c"] not in ("", None)), None)
-            if b0 is None:
-                raise Refused("a PA stop on %s, which has no first PA reading: the plan's rest temperature (within 2 C"
-                              " of the band's first reading) is not known; %s"
-                              % (rs[0]["band"], CLEAR % (rs[0]["band"], pa[0]["mode"])))
-            holds.append((float(b0["pa_key_c"]), rs[0]["band"], p))
-    hold = min(holds) if holds else None
+            holds.append((rs[0]["band"], p))
+    hold = holds[0][0] if holds else None
     cmds = ["init"] + ["mdb 0x%08x %d" % f[k] for k in PA_FIELDS if f.get(k)] + ["mdw 0x%08x %d" % (txl, words), "shutdown"]
     t0 = time.monotonic()
     if f.get("tick"):
@@ -724,30 +791,30 @@ def rest(row, a, f, txl, words, recs, mine, T, run, pend=()):
             raise Refused("%s stopped at %s step %s: %s; no step of it is keyed again; %s" % (
                 stopped[0]["band"], stopped[0]["mode"].upper(), stopped[0]["step"], stopped[0]["stop"],
                 CLEAR % (stopped[0]["band"], stopped[0]["mode"])))
-        if first is None and last is None and hold is None:
-            return w[1], tick
         ok, c = T["field"](rd, f.get("pa_ok")), T["field"](rd, f.get("pa_c"))
         if not ok or c is None:
             raise Refused("the PA temperature is not read live (%s): the rest rule can't be checked"
                           % PA_FIELDS["pa_c"])
         c = c - 0x10000 if c & 0x8000 else c
         gap = time.time() - last if last is not None else REST_S
-        base = float(first["pa_key_c"]) if first else c
-        if gap >= REST_S and c <= base + PA_REST_C and (hold is None or c <= hold[0] + PA_REST_C):
-            for hc, hb, p in holds:      # within 2 C, read live: each hold ends, and the record says when
+        if gap >= REST_S and (c <= PA_REST_AT_C or not (start or holds)):  # waits on the owner's word (Q116)
+            for hb, p in holds:      # at the rest, read live: each hold ends, and the record says when
                 rs = load(p)
                 for r in rs:
-                    if PA_STOP.search(r["stop"] or "") and not r.get("hold_end"):
-                        r["hold_end"] = "%s: PA %d C, within %d C of %s's first reading %d C" % (
-                            time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_C, hb, hc)
+                    if pa_holds(r):
+                        r["hold_end"] = "%s: PA %d C, at or under the %d C rest" % (
+                            time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()), c, PA_REST_AT_C)
                 save(p, rs)
                 row.add("rest: %s's PA stop no longer holds every band: PA %d C" % (hb, c), show=True)
-            row.add("rest: %d s since the last unkey, PA %d C, the band's first reading %d C" % (gap, c, base), show=True)
+            row.add("rest: %d s since the last unkey, PA %d C, %s" % (gap, c, "at or under %d C" % PA_REST_AT_C
+                                                                       if start or holds else "mid-ladder, no PA stop"),
+                    show=True)
             return w[1], tick
         if time.monotonic() - t0 >= REST_MAX_S:
-            raise Refused("rest: PA %d C, the band's first reading %d C, %d s since the unkey: still resting after %d s;"
-                          " call again%s" % (c, base, gap, REST_MAX_S, "" if hold is None else "; %s's PA stop holds every band"
-                                              " until the PA is within 2 C of its first reading %d C" % (hold[1], hold[0])))
+            raise Refused("rest: PA %d C, the rest is %d C or less, %d s since the unkey: still resting after %d s;"
+                          " call again%s" % (c, PA_REST_AT_C, gap, REST_MAX_S, "" if hold is None else
+                                             "; %s's PA stop holds every band until the PA reads %d C or less"
+                                             % (hold, PA_REST_AT_C)))
         time.sleep(REST_POLL_S)
 
 
