@@ -55,7 +55,7 @@ Brief `~/.local/state/openpmr/briefs/hf-rows-8.md`. No radio.
   - The nm and `ptype /o` path has no stand-in test (the stand-in nm lacks these symbols). It was checked only by its parser on the real ptype print.
 - Test runs on the uncommitted tree: test_hfrows.py 76 passed, 5 failed (dry runs short of fields). After the `FULL` change the 6 tests selected passed; the whole file was not run again. A merge check was running by the end of the first run. On the committed head: not run.
 
-## Next
-- Item 3, with no merge check running, on 8f67f11c or later: test_hfrows.py and `test_run.py -k tx_row`.
-- Item 4: in a copy of `~/.cache/tmp/hf-rows-7/dry.sh`, raise `timeout 120` to 900 and send dry/, runs/ and rows/ to the job's own folder. Run it detached on both ELFs; the first run per ELF does the one gdb lookup and the rest read the cache. Then add one line per band.
-- Item 5: #197's body (not done).
+## Coordinator's run on 12f4363d (20 Dec 09:23-09:30 UTC, no merge check running)
+- test_hfrows.py 81 passed; `test_run.py -k tx_row` 84 passed, 302 deselected.
+- Dry runs on the tune-power ELF and check-172's (master plus #172), 44 runs: 36 exit 0 with every field found (`pa_c`, `pa_ok` and `tick` (`uwTick`) included): 160, 80, 40, 20, 17, 15 and 12 m in CW and FM; 60, 30 and 10 m in CW; 40 m CW at `--hz 7012345`. The 8 others refuse as they should: 60 m and 30 m FM (CW only), 10 m FM before 10 m CW's step 1 readings, and `--hz 7300000` (on the band's edge).
+- Left: Aram's review of #196 and then #197; hf-rows (#196) at 8e157f2d is not merged in here yet.
