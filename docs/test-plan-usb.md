@@ -38,7 +38,7 @@ Class: **R** receive-only rows may send it; **O** only with someone at the radio
 | TX settings | none | none | SET_VALUE rows: TX lock 169, TX range 490, Region 433, SWR trip 426 (2-10), Watt protection 673 (1-50 W), PA temp limit 878 (40-70 C), TX timer 437 (40-60 s, 61 off), Tune power 313, Auto tune at SWR 567 | SET_GET; `pmr171_txlast` flags after a key-up | R in receive (the link refuses them while keyed: ERROR 7) |
 | Key TX | `T 1` | 0x07 d0 0; 0x00 (also keys) | PTT on, repeated every 250 ms | `t`; 0x0B d0; PTT_STATE, TX_STATE; probe `ts.txrx_mode`, `pmr171_txlast` | O: a key-up |
 | Unkey | `T 0` | 0x07 d0 1 | PTT off; BYE | as above | R: always allowed |
-| Tune | none | 0x21 2 runs the TUNE key, which keys TX | KEY (TUNE key) | TUNER_STATE | O: a key-up |
+| Tune | none | 0x21 2 runs the TUNE key, which keys TX | KEY (TUNE key) | TUNER_STATE; 0x0B d21 bit 6 (the tuner setting on, ours: the stock leaves it 0) | O: a key-up |
 | ATU on, off | none | 0x21 0/1 | SET_VALUE | 0x2E | R |
 | VOX | none | none | SET_VALUE 506 on | SET_GET | O: USB audio over its level keys TX |
 | Text, FT8, JS8, SSTV, packet send | none | none | TEXT_SEND, FT8_CTL, FT8_SEND (others answer RX_ONLY in this image) | TEXT_STATE, FT8_STATE | O: they key TX |
