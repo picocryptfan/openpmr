@@ -421,6 +421,18 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   </fieldset>
   <dl class="gps-now"><dt>DSP key</dt><dd id="dsp-mode">-</dd><dt>NB pulses</dt><dd id="dsp-pulses">-</dd></dl>
 </section>
+<section id="scan" aria-label="Scan" hidden>
+  <h2>Scan</h2>
+  <p id="scan-note"></p>
+  <fieldset id="scan-ctl">
+    <label>Scan <select id="scan-kind" disabled><option value="0">as the radio's keys</option><option value="1">the band</option><option value="2">the channels</option></select></label>
+    <label><input type="checkbox" id="scan-down" disabled> Down</label>
+    <button type="button" id="scan-start" disabled>Scan</button>
+    <button type="button" id="scan-skip" disabled>Skip</button>
+    <button type="button" id="scan-stop" disabled>Stop</button>
+  </fieldset>
+  <dl class="gps-now"><dt>Scan</dt><dd id="scan-now">-</dd></dl>
+</section>
 </div>
 
 <div class="view" data-view="operate/cw" hidden>
@@ -1103,6 +1115,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="gps-ui.js"></script>
 <script src="noise.js"></script>
 <script src="noise-ui.js"></script>
+<script src="scan.js"></script>
+<script src="scan-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="sat.js"></script>
