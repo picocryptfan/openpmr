@@ -5,7 +5,7 @@ Brief: `bye-handoff` (local). Branch `bye-handoff` from `origin/master` at 81c55
 ## Cause (master at 81c55f29)
 Each USB OUT packet goes first to `Pmr171Oproto_UsbReceive` (`pmr171_cat_glue.c:129`); a packet it takes never reaches the CAT parser.
 - The gate is per packet, in the interrupt (`pmr171_oproto_glue.c:150`): ours when `op_open`, or `rts.hello`, or the link decoder is inside a frame or the packet starts C3 5A, or KISS wants it. Taking one sets `op_open` (`:153`).
-- `op_open` is cleared only by the main loop (`:1584-1590`), once the ring is drained and the decoder and KISS are idle. A packet that lands before that pass goes to the ring and then to the link decoder (`:1574`), which skips bytes that aren't C3 (`oproto.c` `oproto_dec_feed`): the CAT frame is lost, not late.
+- `op_open` is cleared only by the main loop (`:1584-1590`), once the ring is drained and the decoder and KISS are idle. A packet that lands before that pass goes to the ring and then to the link decoder (`:1573`), which skips bytes that aren't C3 (`oproto.c` `oproto_dec_feed`): the CAT frame is lost, not late.
 - `rts.hello` is set by a HELLO (`:922`) and cleared only by DTR changing, the 5 s idle close (`:1576-1582`) or USB going away (`rtsrule.c` `rtsrule_lines`, `rtsrule_close`). The BYE case (`:938-942`) touches neither flag. So with DTR left high after a BYE, every packet stays ours until the 5 s idle close; with DTR dropped, the window is until the next main-loop pass.
 - Which of the two the 21 Dec run hit is not known: the runner closes the port after BYE (`usb-run-2`'s `tools/usbctl/usbctl.py:555`), and whether that close lowered DTR (HUPCL) isn't in the frames log. A reply 1 s later fits either; this change fixes both.
 
