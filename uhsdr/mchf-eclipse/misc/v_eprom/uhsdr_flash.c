@@ -990,6 +990,10 @@ static uint16_t pmr171_write_to_page(uint8_t page, uint16_t virtAddress, uint16_
 #define PMR171_KEY_TAG   0x4B590000u   /* "KY" */
 #define PMR171_KEY_SLOTS 4u
 #define PMR171_KEY_REC   48u
+/* pair-prompt-2: the paired devices (firmware/opctl/oppair.h), the same 48-byte records under their own tag;
+ * 0x5250 is below 0xAA01 too, so no variable reads it */
+#define PMR171_PAIR_TAG   0x52500000u   /* "PR" */
+#define PMR171_PAIR_SLOTS 8u
 
 static void pmr171_wipe(void* p, uint32_t n)
 {
@@ -1008,20 +1012,20 @@ static uint32_t pmr171_key_check(const uint32_t* w)
     return h;
 }
 
-static bool pmr171_key_word(const uint32_t* w, uint8_t slot, uint8_t part)
+static bool pmr171_key_word(const uint32_t* w, uint32_t tag, uint8_t slot, uint8_t part)
 {
-    return w[0] == (PMR171_KEY_TAG | ((uint32_t)slot << 8) | part) && w[1] == pmr171_key_check(w);
+    return w[0] == (tag | ((uint32_t)slot << 8) | part) && w[1] == pmr171_key_check(w);
 }
 
 /* the newest whole record of a slot in a page: 1 present (rec filled), 0 cleared, -1 none */
-static int pmr171_key_find(uint8_t page, uint8_t slot, uint8_t rec[PMR171_KEY_REC])
+static int pmr171_key_find(uint8_t page, uint32_t tag, uint8_t slot, uint8_t rec[PMR171_KEY_REC])
 {
     uint32_t w[PMR171_FW_WORDS], w1[PMR171_FW_WORDS];
     int found = -1;
     memset(rec, 0, PMR171_KEY_REC);
     for (uint32_t s = pmr171_next_free_slot(page); found < 0 && s > PMR171_SLOT_FIRST; s--)
     {
-        if (!pmr171_fw_read(pmr171_slot_addr(page, s - 1), w, PMR171_FW_WORDS) || !pmr171_key_word(w, slot, 0))
+        if (!pmr171_fw_read(pmr171_slot_addr(page, s - 1), w, PMR171_FW_WORDS) || !pmr171_key_word(w, tag, slot, 0))
         {
             continue;
         }
@@ -1030,7 +1034,7 @@ static int pmr171_key_find(uint8_t page, uint8_t slot, uint8_t rec[PMR171_KEY_RE
             found = 0;
         }
         else if (s < PMR171_SLOTS && pmr171_fw_read(pmr171_slot_addr(page, s), w1, PMR171_FW_WORDS)
-                 && pmr171_key_word(w1, slot, 1))
+                 && pmr171_key_word(w1, tag, slot, 1))
         {
             memcpy(rec, &w[2], 24);
             memcpy(rec + 24, &w1[2], 24);
@@ -1042,7 +1046,7 @@ static int pmr171_key_find(uint8_t page, uint8_t slot, uint8_t rec[PMR171_KEY_RE
     return found;
 }
 
-static uint16_t pmr171_key_to_page(uint8_t page, uint8_t slot, const uint8_t* rec)
+static uint16_t pmr171_key_to_page(uint8_t page, uint32_t tag, uint8_t slot, const uint8_t* rec)
 {
     const uint32_t parts = rec[0] != 0 ? 2u : 1u;
     const uint32_t s = pmr171_next_free_slot(page);
@@ -1053,7 +1057,7 @@ static uint16_t pmr171_key_to_page(uint8_t page, uint8_t slot, const uint8_t* re
         retval = HAL_OK;
         for (uint8_t part = 0; retval == HAL_OK && part < parts; part++)
         {
-            w[0] = PMR171_KEY_TAG | ((uint32_t)slot << 8) | part;
+            w[0] = tag | ((uint32_t)slot << 8) | part;
             memcpy(&w[2], rec + part * 24u, 24);
             w[1] = pmr171_key_check(w);
             retval = Flash_Program(pmr171_slot_addr(page, s + part), w);
@@ -1076,12 +1080,14 @@ static uint16_t pmr171_finish_transfer(uint8_t fromPage, uint8_t toPage)
             retval = pmr171_write_to_page(toPage, virtAddress, value);
         }
     }
-    for (uint8_t k = 0; retval == HAL_OK && k < PMR171_KEY_SLOTS; k++)
+    for (uint8_t k = 0; retval == HAL_OK && k < PMR171_KEY_SLOTS + PMR171_PAIR_SLOTS; k++)
     {
-        uint8_t rec[PMR171_KEY_REC];   /* a key the new page lacks; a cleared one stays out */
-        if (pmr171_key_find(toPage, k, rec) < 0 && pmr171_key_find(fromPage, k, rec) == 1)
+        const uint32_t tag = k < PMR171_KEY_SLOTS ? PMR171_KEY_TAG : PMR171_PAIR_TAG;
+        const uint8_t slot = k < PMR171_KEY_SLOTS ? k : (uint8_t)(k - PMR171_KEY_SLOTS);
+        uint8_t rec[PMR171_KEY_REC];   /* a key or paired device the new page lacks; a cleared one stays out */
+        if (pmr171_key_find(toPage, tag, slot, rec) < 0 && pmr171_key_find(fromPage, tag, slot, rec) == 1)
         {
-            retval = pmr171_key_to_page(toPage, k, rec);
+            retval = pmr171_key_to_page(toPage, tag, slot, rec);
         }
         pmr171_wipe(rec, sizeof rec);
     }
@@ -1244,23 +1250,23 @@ uint16_t Flash_WriteVariable(uint16_t addr, uint16_t value)
     return retval;
 }
 
-int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48])
+static int pmr171_rec_get(uint32_t tag, uint8_t slots, uint8_t slot, uint8_t rec[48])
 {
     const uint16_t page = pmr171_valid_page();
     memset(rec, 0, PMR171_KEY_REC);
-    if (slot >= PMR171_KEY_SLOTS || page == NO_VALID_PAGE)
+    if (slot >= slots || page == NO_VALID_PAGE)
     {
         return -1;
     }
-    return pmr171_key_find((uint8_t)page, slot, rec) == 1 ? 1 : 0;
+    return pmr171_key_find((uint8_t)page, tag, slot, rec) == 1 ? 1 : 0;
 }
 
-int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
+static int pmr171_rec_put(uint32_t tag, uint8_t slots, uint8_t slot, const uint8_t rec[48])
 {
     static const uint8_t cleared[PMR171_KEY_REC];
     const uint16_t page = pmr171_valid_page();
     uint16_t retval = NO_VALID_PAGE;
-    if (slot >= PMR171_KEY_SLOTS)
+    if (slot >= slots)
     {
         return -1;
     }
@@ -1271,7 +1277,7 @@ int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
     pmr171_flash_unlock();
     if (page != NO_VALID_PAGE)
     {
-        retval = pmr171_key_to_page((uint8_t)page, slot, rec);
+        retval = pmr171_key_to_page((uint8_t)page, tag, slot, rec);
         if (retval == PAGE_FULL)
         {
             /* as Flash_WriteVariable: the record first into the new page, then the rest */
@@ -1283,7 +1289,7 @@ int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
             }
             if (retval == HAL_OK)
             {
-                retval = pmr171_key_to_page(other, slot, rec);
+                retval = pmr171_key_to_page(other, tag, slot, rec);
             }
             if (retval == HAL_OK)
             {
@@ -1294,6 +1300,11 @@ int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
     HAL_FLASH_Lock();
     return retval == HAL_OK ? 0 : -1;
 }
+
+int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48]) { return pmr171_rec_get(PMR171_KEY_TAG, PMR171_KEY_SLOTS, slot, rec); }
+int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48]) { return pmr171_rec_put(PMR171_KEY_TAG, PMR171_KEY_SLOTS, slot, rec); }
+int Pmr171Flash_PairGet(uint8_t slot, uint8_t rec[48]) { return pmr171_rec_get(PMR171_PAIR_TAG, PMR171_PAIR_SLOTS, slot, rec); }
+int Pmr171Flash_PairPut(uint8_t slot, const uint8_t rec[48]) { return pmr171_rec_put(PMR171_PAIR_TAG, PMR171_PAIR_SLOTS, slot, rec); }
 
 #else /* upstream: every board but the PMR-171 */
 
