@@ -1,47 +1,31 @@
-From 41e56c5779712e81588648cf222795deaff34053 Mon Sep 17 00:00:00 2001
+From 6e2775a4429aaa5e923c48525445f545df78db90 Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
-Date: Mon, 21 Dec 2026 03:22:08 -0400
-Subject: [PATCH] guohetec/pmr171: RFPOWER, S-meter, power meter, SWR, tuner
- and split on 0x1C
+Date: Mon, 21 Dec 2026 08:58:03 -0400
+Subject: [PATCH 1/3] fix(guohetec): set PMR-171 split with command 0x1C
 
+The PMR-171 sets split with command 0x1C, data 1 for on and 0 for off,
+and answers with the same command. pmr171_set_split_vfo() sent command
+0x07, the PTT command, with 0x1C as its data byte, and the on/off value
+went to pmr171_send_cmd2()'s response flag, so it never reached the
+radio.
+
+Send 0x1C with the value through a new pmr171_transact(), which writes
+one command, reads the reply and checks that it carries the same command
+and a good CRC. A missing or wrong reply now fails the call; before, the
+result was ignored. The radio transmits on the VFO it is not receiving
+on, so tx_vfo is not sent.
 ---
- rigs/guohetec/pmr171.c | 317 +++++++++++++++++++++++++++++++++++++++--
- 1 file changed, 306 insertions(+), 11 deletions(-)
+ rigs/guohetec/pmr171.c | 85 +++++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 76 insertions(+), 9 deletions(-)
 
 diff --git a/rigs/guohetec/pmr171.c b/rigs/guohetec/pmr171.c
-index 02c8a7e0b..542bd84a8 100644
+index 02c8a7e0b..8f935897e 100644
 --- a/rigs/guohetec/pmr171.c
 +++ b/rigs/guohetec/pmr171.c
-@@ -34,6 +34,8 @@
- #include "cache.h"
- #include "tones.h"
- #include "bandplan.h"
-+#include "cal.h"
-+#include "idx_builtin.h"
- 
- typedef struct pmr171_data_s
- {
-@@ -55,6 +57,12 @@ typedef struct pmr171_data_s
-     char stateline; 
-     char S_PO;
-     char SWR;
-+    /* The radio reads back neither its TX power nor its tuner state: the
-+     * driver keeps what it last set, and *_known says whether it set one. */
-+    int rfpower_known;
-+    float rfpower;
-+    int tuner_known;
-+    int tuner;
- } pmr171_data_t;
- 
- static rmode_t pmr171_modes[GUOHE_MODE_TABLE_MAX] = 
-@@ -87,6 +95,14 @@ static int pmr171_get_split_vfo(RIG *rig, vfo_t vfo, split_t *split,
+@@ -87,6 +87,10 @@ static int pmr171_get_split_vfo(RIG *rig, vfo_t vfo, split_t *split,
  static int pmr171_set_split_vfo(RIG *rig, vfo_t vfo, split_t split,
                                   vfo_t tx_vfo);
  static int pmr171_set_powerstat(RIG *rig, powerstat_t status);
-+static int pmr171_set_level(RIG *rig, vfo_t vfo, setting_t level, value_t val);
-+static int pmr171_get_level(RIG *rig, vfo_t vfo, setting_t level, value_t *val);
-+static int pmr171_set_func(RIG *rig, vfo_t vfo, setting_t func, int status);
-+static int pmr171_get_func(RIG *rig, vfo_t vfo, setting_t func, int *status);
 +static int pmr171_transact(RIG *rig, unsigned char cmd,
 +                           const unsigned char *data, int data_len,
 +                           unsigned char *reply, size_t reply_size,
@@ -49,7 +33,7 @@ index 02c8a7e0b..542bd84a8 100644
  #if 0
  
  #endif
-@@ -163,7 +179,7 @@ struct rig_caps pmr171_caps =
+@@ -163,7 +167,7 @@ struct rig_caps pmr171_caps =
      RIG_MODEL(RIG_MODEL_PMR171),
      .model_name =          "PMR-171",
      .mfg_name =            "GUOHETEC",
@@ -58,46 +42,7 @@ index 02c8a7e0b..542bd84a8 100644
      .copyright =           "LGPL",
      .status =              RIG_STATUS_STABLE,
      .rig_type =            RIG_TYPE_TRANSCEIVER,
-@@ -180,7 +196,17 @@ struct rig_caps pmr171_caps =
-     .post_write_delay =    0,
-     .timeout =             200,
-     .retry =               2,
--    .has_get_func =        RIG_FUNC_NONE,
-+    .has_get_func =        RIG_FUNC_TUNER,
-+    .has_set_func =        RIG_FUNC_TUNER,
-+    .has_get_level =       RIG_LEVEL_RFPOWER | RIG_LEVEL_RAWSTR |
-+                           RIG_LEVEL_STRENGTH | RIG_LEVEL_RFPOWER_METER |
-+                           RIG_LEVEL_SWR,
-+    .has_set_level =       RIG_LEVEL_RFPOWER,
-+    .level_gran =
-+    {
-+        [LVL_RFPOWER] = { .min = { .f = 0 }, .max = { .f = 1.0f }, .step = { .f = 1.0f / 100 } },
-+        [LVL_RAWSTR]  = { .min = { .i = 0 }, .max = { .i = 15 }, .step = { .i = 1 } },
-+    },
- 
-     .has_get_parm =        RIG_PARM_NONE,
-     .has_set_parm =        RIG_PARM_NONE,
-@@ -284,6 +310,10 @@ struct rig_caps pmr171_caps =
-     .set_split_vfo =    pmr171_set_split_vfo,
-     .get_split_vfo =    pmr171_get_split_vfo, // TBD
-     .set_powerstat =    pmr171_set_powerstat,
-+    .set_level =        pmr171_set_level,
-+    .get_level =        pmr171_get_level,
-+    .set_func =         pmr171_set_func,
-+    .get_func =         pmr171_get_func,
-     .hamlib_check_rig_caps = HAMLIB_CHECK_RIG_CAPS
- };
-  
-@@ -294,7 +324,7 @@ static int pmr171_init(RIG *rig)
-     rig_debug(RIG_DEBUG_VERBOSE, "%s: called, version %s\n", __func__,
-         rig->caps->version);
- 
--    pmr171_data_t *data = (pmr171_data_t *)malloc(sizeof(pmr171_data_t));
-+    pmr171_data_t *data = (pmr171_data_t *)calloc(1, sizeof(pmr171_data_t));
-     if (data == NULL)
-     {
-         return -RIG_ENOMEM;
-@@ -690,15 +720,15 @@ static int pmr171_set_ptt(RIG *rig, vfo_t vfo, ptt_t ptt)
+@@ -690,15 +694,15 @@ static int pmr171_set_ptt(RIG *rig, vfo_t vfo, ptt_t ptt)
   {
       rig_debug(RIG_DEBUG_VERBOSE, "%s: called\n", __func__);
   
@@ -121,12 +66,11 @@ index 02c8a7e0b..542bd84a8 100644
       }
   
       rig_set_cache_split(rig, split, tx_vfo);
-@@ -708,3 +738,268 @@ static int pmr171_set_ptt(RIG *rig, vfo_t vfo, ptt_t ptt)
+@@ -708,3 +712,66 @@ static int pmr171_set_ptt(RIG *rig, vfo_t vfo, ptt_t ptt)
   }
   
   /* ---------------------------------------------------------------------- */
 +
-+/* ---------------------------------------------------------------------- */
 +/* One command and its reply: A5 A5 A5 A5, LEN (command + data + CRC), the
 + * command, the data, CRC16 over LEN to the last data byte.  The reply must
 + * carry the same command and a good CRC.  Returns the reply's length. */
@@ -189,6 +133,108 @@ index 02c8a7e0b..542bd84a8 100644
 +
 +    return ret;
 +}
+-- 
+2.56.0
+
+
+From 5a6e2db67c0d5572c952fbff26d33046a9bbb6e1 Mon Sep 17 00:00:00 2001
+From: trashphyer <trashphyer@pm.me>
+Date: Mon, 21 Dec 2026 08:58:05 -0400
+Subject: [PATCH 2/3] feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and
+ SWR levels
+
+Set RFPOWER with command 0x28, data 0-100 (the level times 100,
+rounded); the radio maps it to a power step in its current power range.
+No command reads the setting back, so get_level RFPOWER returns the
+value this driver last set, or -RIG_ENAVAIL before it has set one.
+
+Read RAWSTR, STRENGTH, RFPOWER_METER and SWR from the meter command
+0x2D. Its first data byte is the S-meter, 0 to 15, in receive, and the
+power bar, 0 to 127 with bit 7 set, in transmit. STRENGTH uses the
+rig's str_cal table and reads S0 in transmit. RFPOWER_METER is the
+bar's share of its full scale (0 in receive): the power range needed
+to turn it into watts is not in the reply. The second data byte holds
+the lower meter's last TX reading: bits 6-7 its kind (0 SWR, 1 audio,
+2 ALC), bits 0-5 the value, SWR times 4. SWR returns -RIG_ENAVAIL when
+the radio's lower meter shows audio or ALC.
+
+The private data is now zeroed at init (calloc), so the flag for a set
+RFPOWER starts clear.
+---
+ rigs/guohetec/pmr171.c | 165 ++++++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 164 insertions(+), 1 deletion(-)
+
+diff --git a/rigs/guohetec/pmr171.c b/rigs/guohetec/pmr171.c
+index 8f935897e..d51b89596 100644
+--- a/rigs/guohetec/pmr171.c
++++ b/rigs/guohetec/pmr171.c
+@@ -34,6 +34,8 @@
+ #include "cache.h"
+ #include "tones.h"
+ #include "bandplan.h"
++#include "cal.h"
++#include "idx_builtin.h"
+ 
+ typedef struct pmr171_data_s
+ {
+@@ -55,6 +57,10 @@ typedef struct pmr171_data_s
+     char stateline; 
+     char S_PO;
+     char SWR;
++    /* The radio does not read back its TX power setting: the driver keeps
++     * what it last set, and rfpower_known says whether it set one. */
++    int rfpower_known;
++    float rfpower;
+ } pmr171_data_t;
+ 
+ static rmode_t pmr171_modes[GUOHE_MODE_TABLE_MAX] = 
+@@ -87,6 +93,8 @@ static int pmr171_get_split_vfo(RIG *rig, vfo_t vfo, split_t *split,
+ static int pmr171_set_split_vfo(RIG *rig, vfo_t vfo, split_t split,
+                                  vfo_t tx_vfo);
+ static int pmr171_set_powerstat(RIG *rig, powerstat_t status);
++static int pmr171_set_level(RIG *rig, vfo_t vfo, setting_t level, value_t val);
++static int pmr171_get_level(RIG *rig, vfo_t vfo, setting_t level, value_t *val);
+ static int pmr171_transact(RIG *rig, unsigned char cmd,
+                            const unsigned char *data, int data_len,
+                            unsigned char *reply, size_t reply_size,
+@@ -185,6 +193,15 @@ struct rig_caps pmr171_caps =
+     .timeout =             200,
+     .retry =               2,
+     .has_get_func =        RIG_FUNC_NONE,
++    .has_get_level =       RIG_LEVEL_RFPOWER | RIG_LEVEL_RAWSTR |
++                           RIG_LEVEL_STRENGTH | RIG_LEVEL_RFPOWER_METER |
++                           RIG_LEVEL_SWR,
++    .has_set_level =       RIG_LEVEL_RFPOWER,
++    .level_gran =
++    {
++        [LVL_RFPOWER] = { .min = { .f = 0 }, .max = { .f = 1.0f }, .step = { .f = 1.0f / 100 } },
++        [LVL_RAWSTR]  = { .min = { .i = 0 }, .max = { .i = 15 }, .step = { .i = 1 } },
++    },
+ 
+     .has_get_parm =        RIG_PARM_NONE,
+     .has_set_parm =        RIG_PARM_NONE,
+@@ -288,6 +305,8 @@ struct rig_caps pmr171_caps =
+     .set_split_vfo =    pmr171_set_split_vfo,
+     .get_split_vfo =    pmr171_get_split_vfo, // TBD
+     .set_powerstat =    pmr171_set_powerstat,
++    .set_level =        pmr171_set_level,
++    .get_level =        pmr171_get_level,
+     .hamlib_check_rig_caps = HAMLIB_CHECK_RIG_CAPS
+ };
+  
+@@ -298,7 +317,7 @@ static int pmr171_init(RIG *rig)
+     rig_debug(RIG_DEBUG_VERBOSE, "%s: called, version %s\n", __func__,
+         rig->caps->version);
+ 
+-    pmr171_data_t *data = (pmr171_data_t *)malloc(sizeof(pmr171_data_t));
++    pmr171_data_t *data = (pmr171_data_t *)calloc(1, sizeof(pmr171_data_t));
+     if (data == NULL)
+     {
+         return -RIG_ENOMEM;
+@@ -775,3 +794,147 @@ static int pmr171_transact(RIG *rig, unsigned char cmd,
+ 
+     return ret;
+ }
 +
 +/* The meter command 0x2D: d0 the upper meter (bit 7 set in TX: the power bar,
 + * else the S-meter, 0-15), d1 the lower meter's last TX value (bits 6-7 its
@@ -333,6 +379,80 @@ index 02c8a7e0b..542bd84a8 100644
 +
 +    return -RIG_EINVAL;
 +}
+-- 
+2.56.0
+
+
+From c62b57a9980db141f603b4808e93d56dffd6052d Mon Sep 17 00:00:00 2001
+From: trashphyer <trashphyer@pm.me>
+Date: Mon, 21 Dec 2026 08:58:07 -0400
+Subject: [PATCH 3/3] feat(guohetec): PMR-171 TUNER function
+
+Command 0x21 with data 0 or 1 acts as a short press of the radio's TUNE
+key, which turns the tuner on or off, and no reply reports the tuner's
+state. set_func TUNER sends a press only when the state asked for
+differs from the one this driver last set, or when it has set none;
+get_func TUNER returns that state, or -RIG_ENAVAIL before the driver has
+set one. The long press (data 2), which starts a tune, is never sent.
+
+Since the radio's own state can't be read, the first set after the rig
+is opened, or a change made on the radio's panel, can leave the driver's
+record and the radio out of step.
+---
+ rigs/guohetec/pmr171.c | 70 ++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 67 insertions(+), 3 deletions(-)
+
+diff --git a/rigs/guohetec/pmr171.c b/rigs/guohetec/pmr171.c
+index d51b89596..ddb8026da 100644
+--- a/rigs/guohetec/pmr171.c
++++ b/rigs/guohetec/pmr171.c
+@@ -57,10 +57,12 @@ typedef struct pmr171_data_s
+     char stateline; 
+     char S_PO;
+     char SWR;
+-    /* The radio does not read back its TX power setting: the driver keeps
+-     * what it last set, and rfpower_known says whether it set one. */
++    /* The radio reads back neither its TX power nor its tuner state: the
++     * driver keeps what it last set, and *_known says whether it set one. */
+     int rfpower_known;
+     float rfpower;
++    int tuner_known;
++    int tuner;
+ } pmr171_data_t;
+ 
+ static rmode_t pmr171_modes[GUOHE_MODE_TABLE_MAX] = 
+@@ -95,6 +97,8 @@ static int pmr171_set_split_vfo(RIG *rig, vfo_t vfo, split_t split,
+ static int pmr171_set_powerstat(RIG *rig, powerstat_t status);
+ static int pmr171_set_level(RIG *rig, vfo_t vfo, setting_t level, value_t val);
+ static int pmr171_get_level(RIG *rig, vfo_t vfo, setting_t level, value_t *val);
++static int pmr171_set_func(RIG *rig, vfo_t vfo, setting_t func, int status);
++static int pmr171_get_func(RIG *rig, vfo_t vfo, setting_t func, int *status);
+ static int pmr171_transact(RIG *rig, unsigned char cmd,
+                            const unsigned char *data, int data_len,
+                            unsigned char *reply, size_t reply_size,
+@@ -192,7 +196,8 @@ struct rig_caps pmr171_caps =
+     .post_write_delay =    0,
+     .timeout =             200,
+     .retry =               2,
+-    .has_get_func =        RIG_FUNC_NONE,
++    .has_get_func =        RIG_FUNC_TUNER,
++    .has_set_func =        RIG_FUNC_TUNER,
+     .has_get_level =       RIG_LEVEL_RFPOWER | RIG_LEVEL_RAWSTR |
+                            RIG_LEVEL_STRENGTH | RIG_LEVEL_RFPOWER_METER |
+                            RIG_LEVEL_SWR,
+@@ -307,6 +312,8 @@ struct rig_caps pmr171_caps =
+     .set_powerstat =    pmr171_set_powerstat,
+     .set_level =        pmr171_set_level,
+     .get_level =        pmr171_get_level,
++    .set_func =         pmr171_set_func,
++    .get_func =         pmr171_get_func,
+     .hamlib_check_rig_caps = HAMLIB_CHECK_RIG_CAPS
+ };
+  
+@@ -938,3 +945,60 @@ static int pmr171_get_level(RIG *rig, vfo_t vfo, setting_t level, value_t *val)
+ 
+     return -RIG_EINVAL;
+ }
 +
 +/* TUNER: 0x21 data 0 or 1.  The radio takes either as a short press of its
 + * TUNE key, which turns the tuner on or off, and reads the state back
@@ -390,3 +510,6 @@ index 02c8a7e0b..542bd84a8 100644
 +    *status = p->tuner;
 +    return RIG_OK;
 +}
+-- 
+2.56.0
+
