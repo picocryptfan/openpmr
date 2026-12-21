@@ -7,7 +7,10 @@ use std::sync::atomic::{AtomicU64, AtomicU8};
 /// The radio behind the hub: answers what the tests need and keeps every frame it got, with when.
 struct Rig {
     hub: Arc<Hub>,
+    /// What the radio ran, a RELAY's inner message in its place.
     seen: Arc<Mutex<Vec<(Instant, Frame)>>>,
+    /// Every frame as it came, RELAY as it is.
+    raw: Arc<Mutex<Vec<Frame>>>,
     pair_answer: Arc<AtomicU8>,
     /// The radio answers no PTT while set (the tests answer for it).
     quiet: Arc<AtomicBool>,
@@ -31,10 +34,11 @@ impl Rig {
             Box::new(crate::hub::allow_all),
         );
         let seen = Arc::new(Mutex::new(Vec::new()));
+        let raw = Arc::new(Mutex::new(Vec::new()));
         let pair_answer = Arc::new(AtomicU8::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let quiet = Arc::new(AtomicBool::new(false));
-        let (h, s, st, pa, qu) = (hub.clone(), seen.clone(), stop.clone(), pair_answer.clone(), quiet.clone());
+        let (h, s, st, pa, qu, rw) = (hub.clone(), seen.clone(), stop.clone(), pair_answer.clone(), quiet.clone(), raw.clone());
         let th = std::thread::spawn(move || {
             let mut dec = Decoder::default();
             let mut keyed = false;
@@ -43,6 +47,19 @@ impl Rig {
                 h.tick();
                 let bytes = std::mem::take(&mut *lock(&q));
                 for f in dec.feed(&bytes, Instant::now()) {
+                    lock(&rw).push(f.clone());
+                    // RELAY, as the radio: runs the inner message when the slot holds that device id, else ERROR 16.
+                    let f = if f.ty == t::RELAY && f.payload.len() >= 10 {
+                        let p = &f.payload;
+                        let u = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+                        if pairs.get(p[0] as usize).copied().flatten() != Some((u(1), u(5))) {
+                            h.from_radio(&frame(t::ERROR, f.seq, &[ERR_ROLE, p[9], f.seq, 0]));
+                            continue;
+                        }
+                        Frame { ty: p[9], seq: f.seq, payload: p[10..].to_vec() }
+                    } else {
+                        f
+                    };
                     lock(&s).push((Instant::now(), f.clone()));
                     let p = &f.payload;
                     let out: Option<(u8, Vec<u8>)> = match f.ty {
@@ -98,7 +115,7 @@ impl Rig {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(hub.session_open());
-        Rig { hub, seen, pair_answer, quiet, stop, th: Some(th), page, page_rx, wall: Arc::new(AtomicU64::new(1_800_000_000)) }
+        Rig { hub, seen, raw, pair_answer, quiet, stop, th: Some(th), page, page_rx, wall: Arc::new(AtomicU64::new(1_800_000_000)) }
     }
     fn cfg(&self, yes: bool) -> Config {
         let mut c = Config::new(None, "127.0.0.1:0".parse().unwrap());
@@ -339,7 +356,7 @@ fn a_replayed_frame_never_keys() {
 fn a_remote_that_falls_behind_is_dropped_and_unkeyed() {
     let rig = Rig::new();
     let (tx, _rx) = sync_channel(4);
-    let id = rig.hub.attach_remote(Grant { level: Level::Full, until: None }, queue_sink(tx));
+    let id = rig.hub.attach_remote(Grant { level: Level::Full, until: None, slot: Some(0), device: (1, 2) }, queue_sink(tx));
     rig.hub.from_client(id, &frame(t::CONTROL, 1, &[1]));
     rig.hub.from_client(id, &frame(t::PTT, 2, &[1]));
     let t0 = Instant::now();
@@ -480,7 +497,7 @@ fn a_pairing_the_hub_refuses_ends_at_once() {
     let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
     f.control();
     let t0 = Instant::now();
-    assert!(!radio_pair(&rig.hub, Level::Guest, &[7; 32], 0, "x", Duration::from_secs(2)));
+    assert!(radio_pair(&rig.hub, Level::Guest, &[7; 32], 0, "x", Duration::from_secs(2)).is_none());
     assert!(t0.elapsed() < Duration::from_millis(500), "{:?}", t0.elapsed());
 }
 
@@ -700,4 +717,82 @@ fn a_late_unkey_answer_never_latches_the_next_key_up() {
     rig.hub.from_radio(&frame(t::PTT_STATE, 0, &[0, 1, 50]));
     assert_eq!(f.refused(t::PTT, &[1]), (ERR_TX_REFUSED, why::STALE));
     assert_eq!(rig.count(t::PTT, Some(1)), 4);
+}
+
+/// RELAY (protocol 0xCE): a paired remote's frame reaches the radio inside RELAY with the slot the radio paired it in
+/// and its device id, its answer comes back to it on its own sequence, and the page's frames go as they are.
+#[test]
+fn a_remotes_frames_go_in_relay_with_its_slot_and_id_and_the_pages_go_bare() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let _first = Dev::pair(&s, &new_device_key(), Level::Guest);
+    let key = new_device_key();
+    let mut f = Dev::pair(&s, &key, Level::Full);
+    f.control();
+    let seq = f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
+    let a = f.r.until(t::SETTING, W).expect("SETTING");
+    assert_eq!((a.seq, &a.payload[..2]), (seq, &[0xA9, 0x40][..]));
+    let (lo, hi) = device_id(&sha256(&key));
+    let r = lock(&rig.raw).iter().find(|r| r.ty == t::RELAY && r.payload.get(9) == Some(&t::SET_VALUE)).cloned();
+    let p = r.expect("a RELAY").payload;
+    let mut want = vec![1u8];
+    want.extend_from_slice(&lo.to_le_bytes());
+    want.extend_from_slice(&hi.to_le_bytes());
+    want.extend_from_slice(&[t::SET_VALUE, 0xA9, 0x40, 2, 0, 0, 0]);
+    assert_eq!(p, want, "slot 1 (the second pairing), the device id, the inner type and payload");
+    assert!(lock(&rig.raw).iter().all(|r| r.ty != t::SET_VALUE), "no remote frame goes bare");
+    // A remote's own RELAY is refused by the hub.
+    assert_eq!(f.refused(t::RELAY, &p).0, ERR_ROLE);
+    rig.hub.from_client(rig.page, &frame(t::SET_VALUE, 9, &[0xAA, 0x40, 3, 0, 0, 0]));
+    let t0 = Instant::now();
+    while t0.elapsed() < W && !lock(&rig.raw).iter().any(|r| r.ty == t::SET_VALUE && r.payload[0] == 0xAA) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let raw = lock(&rig.raw);
+    assert!(raw.iter().any(|r| r.ty == t::SET_VALUE && r.payload == [0xAA, 0x40, 3, 0, 0, 0]), "the page's frame unwrapped");
+    assert_eq!(raw.iter().filter(|r| r.ty == t::RELAY).count(), 1);
+}
+
+/// An inner payload RELAY can't hold (over 1014 bytes) is refused with ERROR 2, and never reaches the radio; 1014 goes.
+#[test]
+fn a_remotes_frame_too_long_for_relay_is_refused() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    let big = vec![0u8; crate::hub::RELAY_INNER_MAX + 1];
+    assert_eq!(f.refused(t::TEXT_SEND, &big), (crate::hub::ERR_BAD_LENGTH, 0));
+    f.tx(t::TEXT_SEND, &big[1..]);
+    let t0 = Instant::now();
+    while t0.elapsed() < W && rig.count(t::TEXT_SEND, None) == 0 {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let raw = lock(&rig.raw);
+    let sizes: Vec<usize> = raw.iter().filter(|r| r.ty == t::RELAY).map(|r| r.payload.len()).collect();
+    assert_eq!(sizes, vec![crate::hub::PAYLOAD_MAX]);
+}
+
+/// A remote whose record holds no radio slot (paired before RELAY, or the pairing lost) is refused, never sent bare,
+/// and the refused key-up leaves nothing keyed.
+#[test]
+fn a_remote_with_no_radio_slot_is_refused_not_sent_bare() {
+    let rig = Rig::new();
+    let (tx, rx) = sync_channel(64);
+    let id = rig.hub.attach_remote(Grant { level: Level::Full, until: None, slot: None, device: (1, 2) }, queue_sink(tx));
+    rig.hub.from_client(id, &frame(t::CONTROL, 1, &[1]));
+    rig.hub.from_client(id, &frame(t::PTT, 2, &[1]));
+    rig.hub.from_client(id, &frame(t::STATE_GET, 3, &[]));
+    let mut dec = Decoder::default();
+    let mut errors = Vec::new();
+    let t0 = Instant::now();
+    while errors.len() < 2 && t0.elapsed() < W {
+        if let Ok(Delivery::Bytes(b)) = rx.recv_timeout(Duration::from_millis(20)) {
+            for e in dec.feed(&b, Instant::now()).into_iter().filter(|e| e.ty == t::ERROR) {
+                errors.push((e.payload[0], e.payload[1], e.payload[3]));
+            }
+        }
+    }
+    assert_eq!(errors, vec![(ERR_ROLE, t::PTT, why::NO_SLOT), (ERR_ROLE, t::STATE_GET, why::NO_SLOT)]);
+    let raw = lock(&rig.raw);
+    assert!(raw.iter().all(|r| r.ty != t::RELAY && !(r.ty == t::PTT && r.payload.first() == Some(&1))), "nothing sent bare or keyed");
 }

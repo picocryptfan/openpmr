@@ -116,6 +116,10 @@ pub struct Paired {
     pub role: Level,
     /// Unix s; 0 never.
     pub expiry_s: u64,
+    /// The device's slot on the radio's paired list, from PAIR_RESULT; None in a record made before RELAY, whose
+    /// frames are refused until it pairs again.
+    #[serde(default)]
+    pub radio_slot: Option<u8>,
 }
 
 /// The pairing records. Written whole to a temporary file and renamed, owner-only on Unix.
@@ -169,7 +173,8 @@ impl PairStore {
     }
 }
 
-/// How a new device is let in: the radio's pair prompt (PAIR, protocol §2 5), or a confirm at the computer.
+/// How a new device is let in: the radio's pair prompt (PAIR, protocol §2 5), or a confirm at the computer that picks
+/// the role, then the radio's prompt (the radio's own list holds every remote: RELAY names it by its slot).
 pub enum PairBy {
     Radio,
     Computer(Box<dyn Fn(&str, Level) -> bool + Send + Sync>),
@@ -459,8 +464,9 @@ fn read(ws: &mut WebSocket<Tls>) -> Result<Option<Message>, ()> {
     }
 }
 
-/// Asks the radio's pair prompt through the hub, as a client of the person at the computer; true when paired.
-pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, name: &str, wait: Duration) -> bool {
+/// Asks the radio's pair prompt through the hub, as a client of the person at the computer; the device's slot on
+/// the radio's paired list when paired.
+pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, name: &str, wait: Duration) -> Option<u8> {
     let (tx, rx) = sync_channel::<Delivery>(64);
     let me = hub.attach(crate::hub::Role::Local, queue_sink(tx));
     let (lo, hi) = device_id(key_hash);
@@ -477,7 +483,7 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
     hub.from_client(me, &frame(crate::hub::t::PAIR, 1, &p));
     let t0 = Instant::now();
     let mut dec = Decoder::default();
-    let mut ok = false;
+    let mut slot = None;
     while t0.elapsed() < wait {
         match rx.recv_timeout(POLL) {
             Ok(Delivery::Bytes(b)) => {
@@ -486,7 +492,9 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
                 let fs = dec.feed(&b, Instant::now());
                 let mine = |f: &&Frame| f.seq == 1 && (f.ty == t::PAIR_RESULT || (f.ty == t::ERROR && f.payload.get(1) == Some(&t::PAIR)));
                 if let Some(f) = fs.iter().find(mine) {
-                    ok = f.ty == t::PAIR_RESULT && f.payload.first() == Some(&0);
+                    if f.ty == t::PAIR_RESULT && f.payload.first() == Some(&0) {
+                        slot = f.payload.get(1).copied();
+                    }
                     break;
                 }
             }
@@ -495,7 +503,7 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
         }
     }
     hub.detach(me);
-    ok
+    slot
 }
 
 /// Takes a revoked device off the radio's own paired list: PAIR_LIST finds its slots by device id, PAIR_REVOKE removes
@@ -618,20 +626,22 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
         };
         let name: String = ask.name.chars().filter(|c| !c.is_control()).take(16).collect();
         let expiry_s = if level == Level::Guest { now_s + sh.cfg.guest_record.as_secs() } else { 0 };
-        let yes = match &sh.cfg.pair_by {
-            PairBy::Computer(f) => f(&name, level),
-            PairBy::Radio => radio_pair(&hub, level, &kh, expiry_s, &name, PAIR_WAIT),
+        // The radio's paired list must hold the device too, with its role, as RELAY names it by its slot there: a yes
+        // at the computer goes on to the radio's prompt.
+        let slot = match &sh.cfg.pair_by {
+            PairBy::Computer(f) if !f(&name, level) => None,
+            _ => radio_pair(&hub, level, &kh, expiry_s, &name, PAIR_WAIT),
         };
-        if !yes {
+        let Some(slot) = slot else {
             sh.fail(ip);
             return refuse(&mut ws, "refused");
-        }
+        };
         let mut st = lock(&sh.store);
         // A server stopped while the prompt was up writes nothing: the store may belong to its next start by now.
         if sh.stop.load(Ordering::Relaxed) {
             return refuse(&mut ws, "stopped");
         }
-        if st.add(Paired { key_hash: khs.clone(), name, role: level, expiry_s }).is_err() {
+        if st.add(Paired { key_hash: khs.clone(), name, role: level, expiry_s, radio_slot: Some(slot) }).is_err() {
             return refuse(&mut ws, "not saved");
         }
     } else if ask.op != "hello" && ask.op != "pair" {
@@ -664,7 +674,7 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
         if until.map_or(false, |u| u <= now) {
             return refuse(&mut ws, "expired");
         }
-        let id = hub.attach_remote(Grant { level: rec.role, until }, queue_sink(tx));
+        let id = hub.attach_remote(Grant { level: rec.role, until, slot: rec.radio_slot, device: device_id(&kh) }, queue_sink(tx));
         let n = {
             let mut g = lock(&sh.next);
             *g += 1;

@@ -67,6 +67,7 @@ pub mod t {
     pub const PAIR_ENTRY: u8 = 0xCB;
     pub const PAIR_REVOKE: u8 = 0xCC;
     pub const REMOTE: u8 = 0xCD;
+    pub const RELAY: u8 = 0xCE;
     pub const TEXT_SEND: u8 = 0x51;
     pub const LOG_ADD: u8 = 0x6B;
     pub const AUDIO: u8 = 0x70;
@@ -96,6 +97,7 @@ pub const REASON_GIVEN_BACK: u8 = 5;
 pub const REASON_TAKEN_BACK: u8 = 6;
 /// ERROR's listen-only code.
 pub const ERR_LISTEN_ONLY: u8 = 4;
+pub const ERR_BAD_LENGTH: u8 = 2;
 pub const ERR_BAD_VALUE: u8 = 3;
 pub const ERR_TX_REFUSED: u8 = 9;
 pub const ERR_LINK: u8 = 15;
@@ -113,6 +115,9 @@ pub mod why {
     pub const GUEST: u8 = 7;
     /// A type a full session's allow-list (`READS`, `GUEST_MAY` and `FULL_MAY`) doesn't name.
     pub const UNNAMED: u8 = 8;
+    /// A paired remote whose record holds no slot on the radio's paired list (paired before RELAY, or that pairing
+    /// was lost): its frames are refused, never sent bare.
+    pub const NO_SLOT: u8 = 9;
     /// ERROR 3: a sequence at or behind the last one this connection sent.
     pub const REPLAYED: u8 = 0xE1;
     /// ERROR 9: PTT on after the hub ended this client's key-up for stopped repeats; PTT off first.
@@ -254,6 +259,28 @@ pub enum Level {
 pub struct Grant {
     pub level: Level,
     pub until: Option<Instant>,
+    /// The device's slot on the radio's paired list (PAIR_RESULT byte 1); None: its frames are refused (`why::NO_SLOT`).
+    pub slot: Option<u8>,
+    /// The radio's id for the device (`remote::device_id`), sent with the slot in RELAY.
+    pub device: (u32, u32),
+}
+
+/// RELAY's inner payload at most (protocol 0xCE): its 10-byte header and the inner payload fit one frame.
+pub const RELAY_INNER_MAX: usize = PAYLOAD_MAX - 10;
+
+/// A paired remote's frames the hub's own session answers or sends as its own (a remote's CONTROL asks for the
+/// hub's control): never wrapped in RELAY, which the radio refuses them in.
+const NOT_RELAYED: &[u8] = &[t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL];
+
+/// RELAY's payload: the slot, the device id, the inner type and payload.
+fn relay_payload(slot: u8, (lo, hi): (u32, u32), ty: u8, p: &[u8]) -> Vec<u8> {
+    let mut b = Vec::with_capacity(10 + p.len());
+    b.push(slot);
+    b.extend_from_slice(&lo.to_le_bytes());
+    b.extend_from_slice(&hi.to_le_bytes());
+    b.push(ty);
+    b.extend_from_slice(p);
+    b
 }
 
 /// KEY (the radio's own keys, which reach every menu) from a full remote session: refused for now, as a guest's is.
@@ -277,6 +304,18 @@ const FULL_MAY: &[u8] = &[
     t::KEY, t::SET_VALUE, t::SET_STEP, t::SET_TEXT, t::MEM_SET, t::CHAN_SET, t::KEY_CLEAR, t::TIME_SET, t::LOG_ADD,
     t::FT8_CLOCK, t::FT8_STATION, t::SAT_SET, t::SAT_CLEAR, t::PAIR_LIST, t::PAIR_REVOKE,
 ];
+
+/// Why a paired remote's frame can't go in RELAY: no slot on the radio's list (ERROR 16), or a payload RELAY can't
+/// hold (ERROR 2, bad length).
+fn relay_refusal(g: &Grant, f: &Frame) -> Option<(u8, u8)> {
+    if g.slot.is_none() {
+        Some((ERR_ROLE, why::NO_SLOT))
+    } else if f.payload.len() > RELAY_INNER_MAX {
+        Some((ERR_BAD_LENGTH, 0))
+    } else {
+        None
+    }
+}
 
 /// The hub's own role check of a paired remote's frame: Some((ERROR code, detail)) refuses it. Every remote: no
 /// REMOTE or PAIR of its own (the app says who it is and pairs through the radio's prompt), no crypt key over the LAN
@@ -467,11 +506,28 @@ impl Inner {
             self.detach(id);
         }
     }
+    /// Sends a client's frame on the hub's session, on a sequence of its own whose answer goes back to that client.
+    /// A paired remote's frame goes inside RELAY with its slot and device id, so the radio runs it as that device,
+    /// with its own record's role; the page's and rigctld's frames go as they are.
     fn forward(&mut self, id: u32, f: &Frame, now: Instant) {
+        let grant = self.clients.get(&id).and_then(|c| c.grant).filter(|_| !NOT_RELAYED.contains(&f.ty));
+        let relayed = match grant {
+            None => None,
+            Some(g) => match relay_refusal(&g, f) {
+                Some((code, detail)) => {
+                    self.reply(id, t::ERROR, f.seq, &[code, f.ty, f.seq, detail]);
+                    return;
+                }
+                None => Some(relay_payload(g.slot.unwrap_or(0), g.device, f.ty, &f.payload)),
+            },
+        };
         let s = self.next_seq();
         let pair = f.ty == t::PAIR;
         self.routes.insert(s, (id, f.seq, now + if pair { PAIR_ROUTE_AGE } else { ROUTE_AGE }, pair));
-        self.to_radio(f.ty, s, &f.payload);
+        match relayed {
+            Some(b) => self.to_radio(t::RELAY, s, &b),
+            None => self.to_radio(f.ty, s, &f.payload),
+        }
     }
 
     /// A paired remote's frame before anything else: its session's end, a replayed sequence, its role, a stale
@@ -492,6 +548,12 @@ impl Inner {
         c.last_seq = Some(f.seq);
         if let Some(r) = remote_rule(g.level, f.ty, &f.payload) {
             return Some(Some(r));
+        }
+        // Checked before anything else is done with it (a key-up, a send), so a frame that can't go is never half done.
+        if !NOT_RELAYED.contains(&f.ty) {
+            if let Some(r) = relay_refusal(&g, f) {
+                return Some(Some(r));
+            }
         }
         if f.ty == t::PTT {
             if f.payload.first().copied().unwrap_or(0) == 0 {
