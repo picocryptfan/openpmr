@@ -64,6 +64,7 @@ pub mod t {
     pub const PAIR: u8 = 0xC8;
     pub const PAIR_RESULT: u8 = 0xC9;
     pub const PAIR_LIST: u8 = 0xCA;
+    pub const PAIR_ENTRY: u8 = 0xCB;
     pub const PAIR_REVOKE: u8 = 0xCC;
     pub const REMOTE: u8 = 0xCD;
     pub const TEXT_SEND: u8 = 0x51;
@@ -362,6 +363,9 @@ struct Inner {
     access: u8,
     holder: Option<Holder>,
     keyed_by: Option<u32>,
+    /// The radio said PTT_STATE on since `keyed_by`'s key-up began. The radio answers in order, so a PTT_STATE off
+    /// as asked (reason 0) before that answers an earlier unkey, not this key-up.
+    key_on: bool,
     ptt_at: Instant,
     on_air: bool,
     ping_at: Option<Instant>,
@@ -567,6 +571,9 @@ impl Inner {
                 }
                 if ty == t::PTT {
                     if f.payload.first().copied().unwrap_or(0) != 0 {
+                        if self.keyed_by != Some(id) {
+                            self.key_on = false;
+                        }
                         self.keyed_by = Some(id);
                         self.ptt_at = now;
                     } else {
@@ -600,7 +607,13 @@ impl Inner {
             }
             t::PTT_STATE => {
                 self.on_air = f.payload.first().copied().unwrap_or(0) != 0;
-                if !self.on_air {
+                let asked = f.payload.get(1).copied().unwrap_or(0) == 0;
+                if self.on_air {
+                    self.key_on = self.keyed_by.is_some();
+                } else if self.keyed_by.is_some() && !self.key_on && asked {
+                    // The answer to an earlier unkey, late: this key-up stays held, nobody is latched, and the hub's
+                    // 1 s lapse still covers it. A refusal of this key-up (reason 1) or a trip latches as below.
+                } else {
                     // The radio ended the key-up (a trip, the TX timer, its operator): a remote that held it is latched,
                     // so its next PTT on repeat can't key again until it sends PTT off.
                     if let Some(k) = self.keyed_by.take() {
@@ -653,6 +666,7 @@ impl Hub {
                 access: LISTEN,
                 holder: None,
                 keyed_by: None,
+                key_on: false,
                 ptt_at: now,
                 on_air: false,
                 ping_at: None,

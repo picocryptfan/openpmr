@@ -9,6 +9,8 @@ struct Rig {
     hub: Arc<Hub>,
     seen: Arc<Mutex<Vec<(Instant, Frame)>>>,
     pair_answer: Arc<AtomicU8>,
+    /// The radio answers no PTT while set (the tests answer for it).
+    quiet: Arc<AtomicBool>,
     stop: Arc<AtomicBool>,
     th: Option<JoinHandle<()>>,
     page: u32,
@@ -31,10 +33,12 @@ impl Rig {
         let seen = Arc::new(Mutex::new(Vec::new()));
         let pair_answer = Arc::new(AtomicU8::new(0));
         let stop = Arc::new(AtomicBool::new(false));
-        let (h, s, st, pa) = (hub.clone(), seen.clone(), stop.clone(), pair_answer.clone());
+        let quiet = Arc::new(AtomicBool::new(false));
+        let (h, s, st, pa, qu) = (hub.clone(), seen.clone(), stop.clone(), pair_answer.clone(), quiet.clone());
         let th = std::thread::spawn(move || {
             let mut dec = Decoder::default();
             let mut keyed = false;
+            let mut pairs: [Option<(u32, u32)>; 8] = [None; 8];
             while !st.load(Ordering::Relaxed) {
                 h.tick();
                 let bytes = std::mem::take(&mut *lock(&q));
@@ -45,6 +49,7 @@ impl Rig {
                         t::HELLO => Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, CONTROL])),
                         t::CONTROL if p[0] != 0 => Some((t::ACCESS, vec![CONTROL, 1])),
                         t::STATE_GET => Some((t::STATE, vec![0; 14])),
+                        t::PTT if qu.load(Ordering::Relaxed) => None,
                         t::PTT if p[0] != 0 && !keyed => {
                             keyed = true;
                             Some((t::PTT_STATE, vec![1, 0, 0]))
@@ -54,7 +59,27 @@ impl Rig {
                             Some((t::PTT_STATE, vec![0, 0, 0]))
                         }
                         t::SET_VALUE => Some((t::SETTING, vec![p[0], p[1], 0, p[2], p[3], p[4], p[5]])),
-                        t::PAIR => Some((t::PAIR_RESULT, vec![pa.load(Ordering::Relaxed), 0, p[0]])),
+                        t::PAIR => {
+                            let a = pa.load(Ordering::Relaxed);
+                            let free = pairs.iter().position(|x| x.is_none()).unwrap_or(0);
+                            if a == 0 {
+                                let u = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+                                pairs[free] = Some((u(1), u(5)));
+                            }
+                            Some((t::PAIR_RESULT, vec![a, free as u8, p[0]]))
+                        }
+                        t::PAIR_LIST => {
+                            let (lo, hi) = pairs[p[0] as usize].unwrap_or((0, 0));
+                            let mut e = vec![p[0], 8, pairs[p[0] as usize].is_some() as u8, 0];
+                            e.extend_from_slice(&lo.to_le_bytes());
+                            e.extend_from_slice(&hi.to_le_bytes());
+                            e.extend_from_slice(&[0, 0, 0, 0, 0]);
+                            Some((t::PAIR_ENTRY, e))
+                        }
+                        t::PAIR_REVOKE => {
+                            pairs[p[0] as usize] = None;
+                            Some((t::PAIR_RESULT, vec![5, p[0], 255]))
+                        }
                         t::PING => Some((t::PONG, p.clone())),
                         _ => None,
                     };
@@ -73,13 +98,14 @@ impl Rig {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(hub.session_open());
-        Rig { hub, seen, pair_answer, stop, th: Some(th), page, page_rx, wall: Arc::new(AtomicU64::new(1_800_000_000)) }
+        Rig { hub, seen, pair_answer, quiet, stop, th: Some(th), page, page_rx, wall: Arc::new(AtomicU64::new(1_800_000_000)) }
     }
     fn cfg(&self, yes: bool) -> Config {
         let mut c = Config::new(None, "127.0.0.1:0".parse().unwrap());
         c.pair_by = PairBy::Computer(Box::new(move |_, _| yes));
         let w = self.wall.clone();
         c.wall = Arc::new(move || w.load(Ordering::Relaxed));
+        c.backoff = Duration::ZERO;
         c
     }
     fn server(&self, c: Config) -> Server { Server::start(Arc::new(Mutex::new(Some(self.hub.clone()))), c).unwrap() }
@@ -563,4 +589,100 @@ fn only_lan_peers_are_served() {
     for a in ["8.8.8.8", "100.64.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
         assert!(!lan(a.parse().unwrap()), "{a}");
     }
+}
+
+/// Point 10: one deadline for the whole handshake: a client trickling a TLS record a byte at a time is closed at FIRST,
+/// though no single read waits that long.
+#[test]
+fn a_client_trickling_its_handshake_is_closed_at_the_deadline() {
+    use std::io::{Read, Write};
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut c = TcpStream::connect(s.addr()).unwrap();
+    c.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+    // A TLS handshake record's header claiming 16000 bytes, then its body a byte at a time.
+    c.write_all(&[0x16, 0x03, 0x01, 0x3E, 0x80]).unwrap();
+    let t0 = Instant::now();
+    let mut buf = [0u8; 64];
+    let closed = loop {
+        if t0.elapsed() > FIRST + Duration::from_secs(3) {
+            break None;
+        }
+        let _ = c.write_all(&[0]);
+        match c.read(&mut buf) {
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            _ => break Some(t0.elapsed()),
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    let d = closed.expect("still open past the deadline");
+    assert!(d < FIRST + Duration::from_secs(1), "{d:?}");
+}
+
+/// Point 11: after a failed pairing or a key that isn't paired, that address is told "wait", longer after each failure.
+#[test]
+fn failed_pairings_and_unknown_keys_back_off_per_address() {
+    let rig = Rig::new();
+    let mut c = rig.cfg(false);
+    c.backoff = Duration::from_millis(400);
+    let s = rig.server(c);
+    let key = new_device_key();
+    let hello = |k: &[u8; 32]| Remote::connect(s.addr(), &s.pin()).unwrap().hello(k).unwrap().why;
+    let pair = |k: &[u8; 32]| Remote::connect(s.addr(), &s.pin()).unwrap().pair(k, "x", Level::Guest).unwrap().why;
+    assert_eq!(pair(&key), "refused");
+    assert_eq!(hello(&key), "wait");
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(hello(&key), "not paired");
+    // The second failure doubles the wait to 800 ms.
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(hello(&key), "wait");
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(hello(&key), "not paired");
+}
+
+/// Point 14: a revoked device is taken off the radio's own paired list too, and only that device.
+#[test]
+fn a_revoke_takes_the_device_off_the_radios_list() {
+    let rig = Rig::new();
+    let mut c = rig.cfg(true);
+    c.pair_by = PairBy::Radio;
+    let s = rig.server(c);
+    let (a, b) = (new_device_key(), new_device_key());
+    drop(Dev::pair(&s, &a, Level::Guest));
+    drop(Dev::pair(&s, &b, Level::Guest));
+    let ka = hex(&sha256(&a));
+    assert_eq!(s.revoke_keys(&ka).unwrap(), vec![ka.clone()]);
+    assert_eq!(radio_revoke(&rig.hub, &ka, W), Ok(1));
+    let slots: Vec<u8> = lock(&rig.seen).iter().filter(|(_, f)| f.ty == t::PAIR_REVOKE).map(|(_, f)| f.payload[0]).collect();
+    assert_eq!(slots, vec![0]);
+    assert_eq!(radio_revoke(&rig.hub, &ka, W), Ok(0));
+    assert_eq!(radio_revoke(&rig.hub, &hex(&sha256(&b)), W), Ok(1));
+}
+
+/// The latch found fixing point 3: the radio's late answer to an earlier unkey, after the next key-up began, latches
+/// nothing; a refusal of that key-up before its PTT_STATE on still does.
+#[test]
+fn a_late_unkey_answer_never_latches_the_next_key_up() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    f.key_up();
+    rig.quiet.store(true, Ordering::Relaxed);
+    f.tx(t::PTT, &[0]);
+    f.tx(t::PTT, &[1]);
+    std::thread::sleep(Duration::from_millis(100));
+    // The radio's answer to the unkey, late, then its answer to the new key-up.
+    rig.hub.from_radio(&frame(t::PTT_STATE, 0, &[0, 0, 0]));
+    rig.hub.from_radio(&frame(t::PTT_STATE, 0, &[1, 0, 0]));
+    f.tx(t::PTT, &[1]);
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(rig.count(t::PTT, Some(1)), 3, "the repeat was refused");
+    // The radio refuses the next key-up (reason 1, TX disabled) before any PTT_STATE on: latched.
+    f.tx(t::PTT, &[0]);
+    f.tx(t::PTT, &[1]);
+    std::thread::sleep(Duration::from_millis(100));
+    rig.hub.from_radio(&frame(t::PTT_STATE, 0, &[0, 1, 50]));
+    assert_eq!(f.refused(t::PTT, &[1]), (ERR_TX_REFUSED, why::STALE));
+    assert_eq!(rig.count(t::PTT, Some(1)), 4);
 }

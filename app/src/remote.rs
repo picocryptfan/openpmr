@@ -13,8 +13,9 @@ use rustls::crypto::CryptoProvider;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, ServerName, UnixTime};
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, ServerConfig, ServerConnection, SignatureScheme, StreamOwned};
 use serde::{Deserialize, Serialize};
+use std::cell::Cell;
 use std::collections::HashMap;
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -30,8 +31,13 @@ pub const PORT: u16 = 7171;
 pub const QUEUE: usize = 256;
 /// No message from a remote for this long: the connection is dropped (its app PINGs every 2 s).
 pub const IDLE: Duration = Duration::from_secs(10);
-/// The hello or pair message must come within this.
+/// TLS, the WebSocket upgrade and the hello or pair message must all be done within this: one deadline.
 const FIRST: Duration = Duration::from_secs(5);
+/// After a failed pairing or a key that isn't paired, that address is answered "wait" for `Config::backoff`, doubled
+/// for each further failure up to this; its count is forgotten this long after its last wait ends.
+const BACKOFF_MAX: Duration = Duration::from_secs(300);
+/// The wait for each of the radio's answers when a revoke takes a device off its own list.
+pub const REVOKE_WAIT: Duration = Duration::from_secs(2);
 /// A write the remote doesn't take within this drops it.
 const WRITE_WAIT: Duration = Duration::from_millis(1000);
 const POLL: Duration = Duration::from_millis(20);
@@ -181,6 +187,8 @@ pub struct Config {
     pub wall: Arc<dyn Fn() -> u64 + Send + Sync>,
     /// The pairing records, one store for every start of the server (the app's `Remotes`); None: loaded from `dir`.
     pub store: Option<Arc<Mutex<PairStore>>>,
+    /// The first back-off of an address after a failure (zero: none); see `BACKOFF_MAX`.
+    pub backoff: Duration,
 }
 
 impl Config {
@@ -193,6 +201,7 @@ impl Config {
             guest_record: Duration::from_secs(24 * 3600),
             wall: Arc::new(|| SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)),
             store: None,
+            backoff: Duration::from_secs(5),
         }
     }
 }
@@ -252,6 +261,8 @@ struct Shared {
     /// Held while a pairing waits for its answer: one at a time.
     pairing: Mutex<()>,
     conns: AtomicUsize,
+    /// Per address: failures since its last success, and when its back-off ends.
+    failed: Mutex<HashMap<IpAddr, (u32, Instant)>>,
     cfg: Config,
     live: Mutex<HashMap<u64, (String, Live)>>,
     next: Mutex<u64>,
@@ -266,7 +277,69 @@ pub struct Server {
     th: Option<JoinHandle<()>>,
 }
 
-type Tls = StreamOwned<ServerConnection, TcpStream>;
+type Tls = StreamOwned<ServerConnection, Timed>;
+
+/// The TCP stream under a connection's TLS. Until `done`, each read and write waits at most what is left of one
+/// deadline for the whole handshake (TLS, the WebSocket upgrade and the hello), and fails after it.
+struct Timed {
+    tcp: TcpStream,
+    until: Cell<Option<Instant>>,
+}
+
+impl Timed {
+    fn left(&self) -> io::Result<Option<Duration>> {
+        let Some(u) = self.until.get() else { return Ok(None) };
+        let l = u.saturating_duration_since(Instant::now());
+        if l.is_zero() {
+            return Err(io::Error::new(ErrorKind::TimedOut, "handshake deadline"));
+        }
+        Ok(Some(l))
+    }
+    /// The handshake is over: reads and writes take their own timeouts again.
+    fn done(&self) {
+        self.until.set(None);
+        let _ = self.tcp.set_write_timeout(Some(WRITE_WAIT));
+    }
+    fn set_read_timeout(&self, d: Option<Duration>) -> io::Result<()> { self.tcp.set_read_timeout(d) }
+}
+
+impl Read for Timed {
+    fn read(&mut self, b: &mut [u8]) -> io::Result<usize> {
+        if let Some(l) = self.left()? {
+            self.tcp.set_read_timeout(Some(l))?;
+        }
+        self.tcp.read(b)
+    }
+}
+
+impl Write for Timed {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        if let Some(l) = self.left()? {
+            self.tcp.set_write_timeout(Some(l.min(WRITE_WAIT)))?;
+        }
+        self.tcp.write(b)
+    }
+    fn flush(&mut self) -> io::Result<()> { self.tcp.flush() }
+}
+
+impl Shared {
+    /// Whether `ip` is still waiting out its back-off.
+    fn backed_off(&self, ip: IpAddr) -> bool { lock(&self.failed).get(&ip).map_or(false, |f| Instant::now() < f.1) }
+    /// A failed pairing or a key that isn't paired, from `ip`: it waits `backoff`, doubled for each failure since its
+    /// last success, at most `BACKOFF_MAX`.
+    fn fail(&self, ip: IpAddr) {
+        if self.cfg.backoff.is_zero() {
+            return;
+        }
+        let now = Instant::now();
+        let mut g = lock(&self.failed);
+        g.retain(|_, f| now < f.1 + BACKOFF_MAX);
+        let n = g.get(&ip).map_or(0, |f| f.0) + 1;
+        let wait = self.cfg.backoff.saturating_mul(1u32 << (n - 1).min(16)).min(BACKOFF_MAX);
+        g.insert(ip, (n, now + wait));
+    }
+    fn passed(&self, ip: IpAddr) { lock(&self.failed).remove(&ip); }
+}
 
 impl Server {
     pub fn start(slot: Slot, cfg: Config) -> io::Result<Server> {
@@ -291,6 +364,7 @@ impl Server {
             store,
             pairing: Mutex::new(()),
             conns: AtomicUsize::new(0),
+            failed: Mutex::new(HashMap::new()),
             cfg,
             live: Mutex::new(HashMap::new()),
             next: Mutex::new(0),
@@ -308,7 +382,7 @@ impl Server {
                         s2.conns.fetch_add(1, Ordering::Relaxed);
                         let (s3, t3) = (s2.clone(), tls.clone());
                         let r = std::thread::Builder::new().name("remote-conn".into()).spawn(move || {
-                            serve(s3.clone(), t3, tcp);
+                            serve(s3.clone(), t3, tcp, peer.ip());
                             s3.conns.fetch_sub(1, Ordering::Relaxed);
                         });
                         if r.is_err() {
@@ -328,7 +402,9 @@ impl Server {
     pub fn list(&self) -> Vec<Paired> { lock(&self.sh.store).list() }
     /// Revokes by key hash or name: drops that device's live sessions at once (the hub unkeys them and stops their
     /// sends), then writes the records. All under the store's lock, which a hello holds from its find to going live.
-    pub fn revoke(&self, who: &str) -> io::Result<usize> {
+    pub fn revoke(&self, who: &str) -> io::Result<usize> { self.revoke_keys(who).map(|g| g.len()) }
+    /// As `revoke`, returning the key hashes removed (for the radio's own list: `radio_revoke`).
+    pub fn revoke_keys(&self, who: &str) -> io::Result<Vec<String>> {
         let mut st = lock(&self.sh.store);
         let gone = st.remove(who);
         for l in lock(&self.sh.live).values().filter(|(h, _)| gone.contains(h)) {
@@ -336,7 +412,7 @@ impl Server {
             l.1.hub.detach(l.1.id);
         }
         st.save()?;
-        Ok(gone.len())
+        Ok(gone)
     }
     /// Remote sessions open now.
     pub fn sessions(&self) -> usize { lock(&self.sh.live).len() }
@@ -422,6 +498,70 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
     ok
 }
 
+/// Takes a revoked device off the radio's own paired list: PAIR_LIST finds its slots by device id, PAIR_REVOKE removes
+/// each, through the hub as a client of the person at the computer (PAIR_REVOKE needs the app to hold control).
+/// Ok(slots removed); Err when the radio refused or didn't answer within `wait`.
+pub fn radio_revoke(hub: &Hub, key_hash: &str, wait: Duration) -> Result<usize, String> {
+    use crate::hub::t;
+    let kh: [u8; 32] = unhex(key_hash).and_then(|k| k.try_into().ok()).ok_or_else(|| "bad key hash".to_string())?;
+    let (lo, hi) = device_id(&kh);
+    let (tx, rx) = sync_channel::<Delivery>(64);
+    let me = hub.attach(crate::hub::Role::Local, queue_sink(tx));
+    let mut dec = Decoder::default();
+    // Sends one frame and waits for its answer of type `want`, or an ERROR.
+    let mut ask = |ty: u8, seq: u8, p: &[u8], want: u8| -> Result<Vec<u8>, String> {
+        hub.from_client(me, &frame(ty, seq, p));
+        let t0 = Instant::now();
+        while t0.elapsed() < wait {
+            match rx.recv_timeout(POLL) {
+                Ok(Delivery::Bytes(b)) => {
+                    for f in dec.feed(&b, Instant::now()) {
+                        if f.seq == seq && f.ty == want {
+                            return Ok(f.payload);
+                        }
+                        if f.seq == seq && f.ty == t::ERROR {
+                            return Err(format!("radio error {}", f.payload.first().copied().unwrap_or(0)));
+                        }
+                    }
+                }
+                Ok(Delivery::Lost(_)) => return Err("radio lost".into()),
+                Err(_) => {}
+            }
+        }
+        Err("no answer".into())
+    };
+    let mut n = 0;
+    let mut out = Ok(());
+    for slot in 0..8u8 {
+        let e = match ask(t::PAIR_LIST, 1 + slot, &[slot], t::PAIR_ENTRY) {
+            Ok(e) => e,
+            Err(x) => {
+                out = Err(x);
+                break;
+            }
+        };
+        let id = |i: usize| e.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        if e.get(2) == Some(&1) && id(4) == Some(lo) && id(8) == Some(hi) {
+            match ask(t::PAIR_REVOKE, 16 + slot, &[slot], t::PAIR_RESULT) {
+                Ok(r) if r.first() == Some(&5) => n += 1,
+                Ok(r) => {
+                    out = Err(format!("PAIR_RESULT {}", r.first().copied().unwrap_or(255)));
+                    break;
+                }
+                Err(x) => {
+                    out = Err(x);
+                    break;
+                }
+            }
+        }
+        if e.get(1).map_or(false, |&s| slot + 1 >= s) {
+            break;
+        }
+    }
+    hub.detach(me);
+    out.map(|_| n)
+}
+
 /// Whether the message is exactly one whole protocol frame.
 fn one_frame(b: &[u8]) -> Option<Frame> {
     let mut f = Decoder::default().feed(b, Instant::now());
@@ -433,11 +573,12 @@ fn one_frame(b: &[u8]) -> Option<Frame> {
     }
 }
 
-fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream) {
+fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
     let _ = tcp.set_nonblocking(false);
     let _ = tcp.set_nodelay(true);
-    let _ = tcp.set_read_timeout(Some(FIRST));
     let _ = tcp.set_write_timeout(Some(WRITE_WAIT));
+    // One deadline for TLS, the WebSocket upgrade and the hello: a client trickling bytes can't hold the thread.
+    let tcp = Timed { tcp, until: Cell::new(Some(Instant::now() + FIRST)) };
     let Ok(conn) = ServerConnection::new(tls) else { return };
     let mut wc = tungstenite::protocol::WebSocketConfig::default();
     wc.max_message_size = Some(MAX_MESSAGE);
@@ -447,8 +588,18 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream) {
         Ok(Some(Message::Text(t))) => serde_json::from_str(&t).ok(),
         _ => None,
     };
-    let Some(ask) = ask else { return refuse(&mut ws, "hello first") };
-    let Some(key) = unhex(&ask.key).filter(|k| k.len() == 32) else { return refuse(&mut ws, "bad key") };
+    ws.get_ref().get_ref().done();
+    if sh.backed_off(ip) {
+        return refuse(&mut ws, "wait");
+    }
+    let Some(ask) = ask else {
+        sh.fail(ip);
+        return refuse(&mut ws, "hello first");
+    };
+    let Some(key) = unhex(&ask.key).filter(|k| k.len() == 32) else {
+        sh.fail(ip);
+        return refuse(&mut ws, "bad key");
+    };
     let kh = sha256(&key);
     let khs = hex(&kh);
     let Some(hub) = lock(&sh.slot).clone().filter(|h| h.session_open()) else { return refuse(&mut ws, "no radio") };
@@ -472,6 +623,7 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream) {
             PairBy::Radio => radio_pair(&hub, level, &kh, expiry_s, &name, PAIR_WAIT),
         };
         if !yes {
+            sh.fail(ip);
             return refuse(&mut ws, "refused");
         }
         let mut st = lock(&sh.store);
@@ -492,8 +644,12 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream) {
         let mut st = lock(&sh.store);
         let rec = match st.find(&khs, now_s) {
             Ok(r) => r,
-            Err(why) => return refuse(&mut ws, why),
+            Err(why) => {
+                sh.fail(ip);
+                return refuse(&mut ws, why);
+            }
         };
+        sh.passed(ip);
         let now = Instant::now();
         // A guest's cap counts from its record's first session, not from each reconnect.
         let mut until = if rec.role == Level::Guest {
@@ -753,15 +909,50 @@ pub async fn remote_list(app: tauri::AppHandle, remotes: tauri::State<'_, Remote
 }
 
 #[tauri::command]
-pub async fn remote_revoke(app: tauri::AppHandle, remotes: tauri::State<'_, Remotes>, who: String) -> Result<usize, String> {
-    if let Some(s) = lock(&remotes.server).as_ref() {
-        return s.revoke(&who).map_err(|e| e.to_string());
+pub async fn remote_revoke(
+    app: tauri::AppHandle,
+    hubs: tauri::State<'_, crate::hub::Hubs>,
+    remotes: tauri::State<'_, Remotes>,
+    who: String,
+) -> Result<Revoked, String> {
+    let server = lock(&remotes.server).as_ref().map(|s| s.revoke_keys(&who));
+    let gone = match server {
+        Some(r) => r.map_err(|e| e.to_string())?,
+        None => {
+            let st = remotes.store(&app)?;
+            let mut g = lock(&st);
+            let gone = g.remove(&who);
+            g.save().map_err(|e| e.to_string())?;
+            gone
+        }
+    };
+    let mut out = Revoked { removed: gone.len(), radio: 0, radio_error: String::new() };
+    match lock(&hubs.slot).clone().filter(|h| h.session_open()) {
+        None if !gone.is_empty() => out.radio_error = "no radio".into(),
+        None => {}
+        Some(h) => {
+            let r = tauri::async_runtime::spawn_blocking(move || {
+                gone.iter().try_fold(0, |n, k| radio_revoke(&h, k, REVOKE_WAIT).map(|m| n + m))
+            })
+            .await
+            .map_err(|e| e.to_string())?;
+            match r {
+                Ok(n) => out.radio = n,
+                Err(e) => out.radio_error = e,
+            }
+        }
     }
-    let st = remotes.store(&app)?;
-    let mut g = lock(&st);
-    let n = g.remove(&who).len();
-    g.save().map_err(|e| e.to_string())?;
-    Ok(n)
+    Ok(out)
+}
+
+#[derive(Serialize)]
+pub struct Revoked {
+    /// Records removed from the app's file.
+    pub removed: usize,
+    /// Slots removed from the radio's own paired list.
+    pub radio: usize,
+    /// Why the radio's list wasn't changed ("no radio", its refusal, no answer); empty when it was or had none.
+    pub radio_error: String,
 }
 
 #[cfg(test)]
