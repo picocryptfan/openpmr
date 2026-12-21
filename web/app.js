@@ -267,11 +267,12 @@
     list.sort((a, b) => a - b);
     ui.filter.replaceChildren(...list.map(hz => new Option(hz >= 1000 ? (hz / 1000) + ' kHz' : hz + ' Hz', hz)));
     ui.filter.value = state.filter_hz;
-    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-25, never watts
+    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-30, never watts
     const pl = document.getElementById('power-label');
-    if (pl) pl.textContent = powerSteps ? 'Power step, 1-25' : 'Power, W';
-    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? 25 : 20; ui.power.step = powerSteps ? 1 : 0.5;
+    if (pl) pl.textContent = powerSteps ? 'Power step, 1-' + O.POWER_STEP_MAX : 'Power, W';
+    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? O.POWER_STEP_MAX : 20; ui.power.step = powerSteps ? 1 : 0.5;
     if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
+    ui.power.style.color = powerSteps && O.powerStepRed(state.power_step) ? 'var(--tx)' : ''; // steps-30: red above 25, as the radio draws it
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
@@ -310,7 +311,7 @@
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.POWER_STEP_MAX) setState({ power_step: n }); return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT

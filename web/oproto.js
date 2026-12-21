@@ -11,6 +11,9 @@
   const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
   const CHAN_STEP_MAX = 25; // chan-steps: POWER_STEP (0x0D), 0 as the VFO, 1-25
+  const POWER_STEP_MAX = 30; // steps-30: STATE and STATE_SET's step, 1-30 on the PMR-171; the radio holds a step to its own top
+  const POWER_STEP_STOCK = 25; // the stock's top drive: a step above it is drawn red, as on the radio
+  const powerStepRed = n => n > POWER_STEP_STOCK;
   // the eight modes, then the channel-only ones
   const CHAN_MODES = ['LSB', 'USB', 'CW', 'CW-R', 'AM', 'FM', 'DIG-L', 'DIG-U', 'WFM', 'DMR', 'PKT'];
   // CHAN_INFO's tone and DCS bitmaps index these (docs/protocol.md 1.1)
@@ -243,7 +246,7 @@
   };
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
-    [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-25
+    [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-30 (1-25 before steps-30)
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
@@ -719,7 +722,7 @@
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
-    if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-25, only from a radio in steps
+    if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-30 (1-25 before steps-30), only from a radio in steps
     if (type === T.PONG && p.length > size) { // 1.2: the link's drop counts, all four or none
       if (p.length < size + 16) throw new OprotoError(Err.BAD_LENGTH, 'PONG: ' + p.length + ' bytes, ' + size + ' or ' + (size + 16));
       PONG_COUNTS.forEach((k, i) => { out[k] = dv.getUint32(size + 4 * i, true); });
@@ -884,7 +887,7 @@
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
-    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
+    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
     UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;

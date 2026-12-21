@@ -15,7 +15,7 @@ Brief: `steps-30.md` (21 Dec 2026). Branch `steps-30`, from master `55747a5f`. N
 ## Choices (defaults I picked)
 
 - CAT 0x28 (`cat_power_step`) stays 1-25, unchanged: it maps the stock's drive scale, whose top is step 25. Hamlib's driver sets no power.
-- The link (oproto STATE_SET) stays 1-25 as well: the app shows no red, so a step above 25 is set only on the radio. The STATE it sends can report 26-30.
+- The link (oproto STATE_SET) stayed 1-25 here; steps-usb (`docs/reports/steps-usb.md`) changed it to 1-30, with the app's value drawn red above 25.
 - Channels keep steps 1-25 (`OPROTO_CHAN_STEP_MAX`, `chanui`): a channel's step is a link protocol value.
 - Tune power goes to 30 too (its list is indexed by level, so it had to change), drawn red above 25.
 - The watts table (`pwrtab`, "Point step") stays 1-25: its points and the watts mode end at the stock's top, so the watts mode never picks a step above 25. The meter's watts reading does not depend on the step.

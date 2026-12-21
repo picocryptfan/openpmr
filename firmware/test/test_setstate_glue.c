@@ -40,7 +40,8 @@ static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (v
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 static void set_filter(uint32_t hz) { (void)hz; }
 static const lvls_t *RadioManagement_PowerLevels(void) { return &mchf_power_levelsInfo; }
-static int RadioManagement_SetPowerStep(uint8_t st) { (void)st; return 0; }
+static int set_step = -1;                               /* steps-usb: the step the link passed the setter */
+static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
 
@@ -72,6 +73,13 @@ int main(void)
     tune_calls = 0;                                         /* no RX in the mask: no band move */
     m.u.state_set.mask = OPROTO_SET_TX;
     CHECK(set_state(&m, 4) && tune_calls == 0);
+
+    m.u.state_set.mask = OPROTO_SET_STEP;                   /* steps-usb: 26-30 reach the setter, which holds */
+    for (unsigned s = 1; s <= 30; s++) {                    /* a step to the model's own 1-PMR171_POWER_STEPS */
+        set_step = -1;                                      /* (radio-rx-3 R4: 26-30 read back 25) */
+        m.u.state_set.v.power_step = (uint8_t)s;
+        CHECK(set_state(&m, (uint8_t)(4 + s)) && set_step == (int)s);
+    }
 
     printf("setstate glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
