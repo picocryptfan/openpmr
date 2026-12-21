@@ -533,6 +533,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
+           or (mtype == T.TUNER_CTL and f["action"] > 1)
            or (mtype == T.SAT_CTL and (f["action"] > 1 or f["pos"] > 1
                                        or (f["action"] == 1 and (f["slot"] >= SAT_SLOTS or f["down_hz"] == 0))
                                        or (f["pos"] and (abs(f["lat_e7"]) > 900000000 or abs(f["lon_e7"]) > 1800000000))))
@@ -676,7 +677,7 @@ def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
-    if mtype in (T.SAT_CTL, T.SSTV_SEND):               # a stop needs no control
+    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.TUNER_CTL):  # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 

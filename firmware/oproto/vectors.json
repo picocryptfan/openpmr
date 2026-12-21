@@ -276,5 +276,7 @@
 {"name": "update_get_2", "expect": "bad_length", "type": 191, "seq": 30, "frame": "c35a0200bf1e00000df8"},
 {"name": "update_get_5", "expect": "bad_length", "type": 191, "seq": 30, "frame": "c35a0500bf1e0000000000048d"},
 {"name": "update_get_zero", "expect": "bad_value", "type": 191, "seq": 30, "frame": "c35a0400bf1e000000000ecb"},
-{"name": "update_get_past_9", "expect": "bad_value", "type": 191, "seq": 30, "frame": "c35a0400bf1e01001200abd8"}
+{"name": "update_get_past_9", "expect": "bad_value", "type": 191, "seq": 30, "frame": "c35a0400bf1e01001200abd8"},
+{"name": "tuner_ctl_action", "expect": "bad_value", "type": 167, "seq": 30, "frame": "c35a0100a71e026f83"},
+{"name": "tuner_ctl_short", "expect": "bad_length", "type": 167, "seq": 30, "frame": "c35a0000a71ed6f3"}
 ]}

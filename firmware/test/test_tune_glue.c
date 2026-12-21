@@ -82,8 +82,31 @@ static void fresh(void)
 
 static int fm_hi_at(void *ctx, uint32_t hz) { (void)ctx; return hz >= 28000000u; }
 
+/* ---- ctl-tune-2 (review-241 1 and 2): Pmr171Tuner_Stop, cut from the glue with its two sources ---- */
+static uint8_t tuning, start_req, stop_req;
+static int8_t tune_src;
+#include STOP
+static void t_stop(void)
+{
+    tuning = pend_start = stop_req = 0; start_req = 1; tune_src = 0;   /* port 0's start, not yet taken up */
+    CHECK(Pmr171Tuner_Stop(1) == 0 && start_req == 1, "port 1 lost control: port 0's start stays");
+    CHECK(Pmr171Tuner_Stop(0) == 1 && start_req == 0 && stop_req == 0, "port 0 lost control: its start goes before the tick takes it up");
+    start_req = 1; tune_src = PMR171_TUNE_RADIO;
+    CHECK(Pmr171Tuner_Stop(0) == 0 && start_req == 1, "a start from the radio's key: a link's loss leaves it");
+    CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 1 && start_req == 0, "an app's stop before the tick: the start goes (review-241 2)");
+    tuning = 1; tune_src = 0;
+    CHECK(Pmr171Tuner_Stop(1) == 0 && stop_req == 0, "port 0's tune: port 1's loss leaves it");
+    CHECK(Pmr171Tuner_Stop(0) == 1 && stop_req == 1, "port 0's tune running: stopped with its control");
+    tuning = 0; stop_req = 0; pend_start = 1; tune_src = 1;
+    CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 1 && stop_req == 1, "a tune setting its relays: stopped");
+    tuning = pend_start = stop_req = 0; tune_src = 0;
+    CHECK(Pmr171Tuner_Stop(PMR171_TUNE_ANY) == 0 && !stop_req && !start_req, "nothing running: nothing done, no press");
+    CHECK(Pmr171Tuner_Stop(0) == 0 && !stop_req, "a port whose tune ended: nothing done");
+}
+
 int main(void)
 {
+    t_stop();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
     static const struct { uint32_t hz; txp_result_t policy; tun_result_t r; } refused[] = {

@@ -665,7 +665,8 @@
       || (type === T.FT8_CTL && f.mode >= FT8_MODES.length && f.mode !== FT8_OLIVIA) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
       || (type === T.JS8_SEND && (f.action > 4 || (f.action === 4 && f.value > 0x7F)))
       || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
-      || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
+      || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)))
+      || (type === T.TUNER_CTL && f.action > 1);
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
 
@@ -781,7 +782,10 @@
     return out;
   }
   function encode(type, seq, fields) { return frame(type, seq, encodePayload(type, fields)); }
-  function needsControl(type, fields) { return CONTROL_TYPES.has(type) || (type === T.PTT && !!(fields && fields.on)); }
+  function needsControl(type, fields) {   // a stop needs no control (review-241 3: as C and Python)
+    if (type === T.SAT_CTL || type === T.SSTV_SEND || type === T.TUNER_CTL) return !!(fields && fields.action);
+    return CONTROL_TYPES.has(type) || (type === T.PTT && !!(fields && fields.on));
+  }
 
   // Bytes in, {type, seq, payload} out, one byte at a time, as the radio's decoder.
   class Decoder {

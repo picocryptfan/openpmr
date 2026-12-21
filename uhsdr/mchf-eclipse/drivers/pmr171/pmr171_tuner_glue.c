@@ -159,6 +159,8 @@ static void rly_step(int allowed)
 /* ---- the tune ---------------------------------------------------------------- */
 static tun_t tn;
 static uint8_t inited, tuning, start_req, stop_req, pend_start, auto_pend, last_on = 0xFF, last_band = TUN_NO_BAND;
+static int8_t tune_src = PMR171_TUNE_RADIO;   /* ctl-tune-2 (review-241 1): who asked for the tune start_req holds or that runs */
+static uint8_t push_again;   /* ctl-tune-2 (review-241 4): a start taken up: pushed even when nothing changed */
 static uint8_t saved_level, tune_level, rec_dirty, recall_req;
 static volatile uint8_t rd_new;
 static volatile float rd_fwd, rd_rev;
@@ -286,24 +288,48 @@ static uint8_t level_for(uint32_t hz);
 
 /* As the stock's handlers (tun_key): short, the tuner on or off; long, the band's stored match, else a tune
    (held off until the relays are tested: TUN_RELAYS_ON); any press stops a tune. */
-const char *Pmr171Tuner_Key(int is_long)
+static const char *key_from(int is_long, int src, tun_key_t *got)
 {
     if (!setup())
         return tun_key_text(TUN_KEY_NO_TUNER);
     const tun_key_in_t k = { .busy = tuning || pend_start, .on = pmr171_tuner_on != 0, .tx = ts.txrx_mode == TRX_MODE_TX,
                              .sweep = sweep_running() != 0, .allowed = TUN_RELAYS_ON };
     const tun_key_t a = tun_key(&tn, &k, is_long, tx_hz());
+    if (got)
+        *got = a;
     switch (a) {
     case TUN_KEY_STOP:   stop_req = 1; break;
     case TUN_KEY_ON:     pmr171_tuner_on = 1; break;
     case TUN_KEY_OFF:    pmr171_tuner_on = 0; break;
     case TUN_KEY_RECALL: pmr171_tuner_on = 1; recall_req = 1; break;   /* switched in on the next tick, outside TX */
-    case TUN_KEY_START:  start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
+    case TUN_KEY_START:  start_req = 1; tune_src = (int8_t)src;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
         return level_for(tx_hz()) == RadioManagement_PowerLevelMin() ? "Tuning, lowest power: TUNE stops"
                                                                        : "Tuning at tune step: TUNE stops";
     default: break;
     }
     return tun_key_text(a);
+}
+const char *Pmr171Tuner_Key(int is_long) { return key_from(is_long, PMR171_TUNE_RADIO, NULL); }
+
+/* ctl-tune-2 (review-241 4): a link's start, the long press; a refusal said at once is the link's to answer */
+int Pmr171Tuner_LinkStart(int src)
+{
+    tun_key_t a = TUN_KEY_NO_TUNER;
+    (void)key_from(1, src, &a);
+    return a == TUN_KEY_SENDING || a == TUN_KEY_SWEEP ? PMR171_TUNE_BUSY : a == TUN_KEY_HELD ? PMR171_TUNE_HELD : 0;
+}
+
+/* ctl-tune-2 (review-241 1 and 2): stops src's tune (PMR171_TUNE_ANY: any), a start not yet taken up included, so a
+   stop sent before the next tick still counts. Never a press: with nothing to stop, nothing is done. */
+int Pmr171Tuner_Stop(int src)
+{
+    if (src != PMR171_TUNE_ANY && src != tune_src)
+        return 0;
+    const int was = start_req || tuning || pend_start;
+    start_req = 0;
+    if (tuning || pend_start)
+        stop_req = 1;
+    return was;
 }
 
 void Pmr171Tuner_Reading(float fwd_w, float rev_w)
@@ -410,6 +436,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             pend_start = 0;
             const tun_result_t r = tun_start(&tn, hz);
             if (r != TUN_RES_NONE) {
+                push_again = 1;   /* review-241 4: refused, though the end may be the last one's */
                 end_res = r;
                 say = tun_result_text(r);
                 change_n++;
@@ -459,9 +486,11 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         stop_req = 0;
         if (!tx && start_req && rly.failed != TUN_RLY_OK) {
             start_req = 0;
+            push_again = 1;
             say = "Tune: tuner relays failed";
         } else if (!tx && start_req) {
             start_req = 0;
+            push_again = 1;   /* review-241 4: a refusal is pushed, even one equal to the last end */
             const char *no = start_tune(hz);
             if (no)
                 say = no;
@@ -501,13 +530,16 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         }
         rd_new = 0;
     }
+    if (!start_req && !pend_start && !tuning)
+        tune_src = PMR171_TUNE_RADIO;   /* ctl-tune-2: a later tune (an automatic one too) is no link's */
 #ifdef PMR171_CAT
     {   /* TUNER_STATE on a change; the readings at most every 250 ms */
         uint8_t s, b, e;
         uint16_t w, r;
         if (Pmr171Tuner_State(&s, &b, &w, &r, &e) &&
-            (s != push_state || b != push_band || e != push_end || (r != push_reads && ms - push_ms >= 250u)) &&
+            (push_again || s != push_state || b != push_band || e != push_end || (r != push_reads && ms - push_ms >= 250u)) &&
             Pmr171Oproto_PushTuner() != 0) {
+            push_again = 0;
             push_state = s; push_band = b; push_end = e; push_reads = r; push_ms = ms;
         }
     }

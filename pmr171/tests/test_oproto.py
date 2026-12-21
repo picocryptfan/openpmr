@@ -413,6 +413,9 @@ def test_sat_sstv_round_trip():
 def test_sat_sstv_control_and_values():
     assert needs_control(T.SAT_SET, {}) and needs_control(T.SAT_CLEAR, {}) and needs_control(T.SSTV_PUT, {})
     assert needs_control(T.SAT_CTL, {"action": 1}) and not needs_control(T.SAT_CTL, {"action": 0})
+    assert needs_control(T.TUNER_CTL, {"action": 1}) and not needs_control(T.TUNER_CTL, {"action": 0})   # review-241 3
+    with pytest.raises(OprotoError):
+        decode_payload(T.TUNER_CTL, b"\x02")   # review-241 5: the client checks values as it decodes, for every type
     assert needs_control(T.SSTV_SEND, {"action": 1}) and not needs_control(T.SSTV_SEND, {"action": 0})
     bad = [(T.SAT_CLEAR, b"\x10"), (T.SSTV_SEND, b"\x02\x00"), (T.SSTV_TX, bytes((5, 0)) + bytes(6)),
            (T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))), (T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
@@ -620,6 +623,8 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("tuner_ctl_action", "bad_value", T.TUNER_CTL, bytes((2,))),   # review-241 5
+    ("tuner_ctl_short", "bad_length", T.TUNER_CTL, b""),
 ]
 
 

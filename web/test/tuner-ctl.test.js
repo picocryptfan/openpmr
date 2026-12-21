@@ -11,6 +11,11 @@ test('TUNER_CTL: 0xA7, one byte, a client message', () => {
   assert.deepEqual([...O.encodePayload(O.T.TUNER_CTL, { action: 1 })], [1]);
   assert.deepEqual([...O.encodePayload(O.T.TUNER_CTL, { action: 0 })], [0]);
   assert.ok(!O.RADIO_TYPES.has(O.T.TUNER_CTL));
+  assert.ok(O.needsControl(O.T.TUNER_CTL, { action: 1 }) && !O.needsControl(O.T.TUNER_CTL, { action: 0 }));   // review-241 3
+  assert.ok(O.needsControl(O.T.SAT_CTL, { action: 1 }) && !O.needsControl(O.T.SAT_CTL, { action: 0 }));
+  assert.ok(O.needsControl(O.T.SSTV_SEND, { action: 1 }) && !O.needsControl(O.T.SSTV_SEND, { action: 0 }));
+  assert.throws(() => O.decodePayload(O.T.TUNER_CTL, Uint8Array.of(2)), e => e.code === O.Err.BAD_VALUE);   // review-241 5
+  assert.throws(() => O.decodePayload(O.T.TUNER_CTL, new Uint8Array(0)), e => e.code === O.Err.BAD_LENGTH);
 });
 
 test('the tuner line in plain words', () => {

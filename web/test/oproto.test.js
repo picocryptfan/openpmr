@@ -83,9 +83,9 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const all = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(all.length, 60 + 53 + 35);   // 1.5: 35 serial update vectors
+  assert.equal(all.length, 60 + 53 + 35 + 2);   // 1.5: 35 serial update vectors; 1.7: 2 TUNER_CTL (review-241 5)
   const bad = all.filter(v => !RAW_TYPES.has(v.type) && !(NO_VALUE_CHECK.has(v.type) && v.expect === 'bad_value'));
-  assert.equal(bad.length, 60 + 8 + 35);
+  assert.equal(bad.length, 60 + 8 + 35 + 2);
   for (const v of bad) {
     const got = new O.Decoder().feed(O.fromHex(v.frame));
     assert.equal(got.length, 1, v.name);
