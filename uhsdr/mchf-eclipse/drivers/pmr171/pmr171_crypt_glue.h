@@ -26,6 +26,8 @@ uint16_t Pmr171Crypt_Seal(const uint8_t *f, uint16_t n, uint8_t *out, uint16_t m
 /* A received frame: 1 and *outn bytes to hand on (opened, or as heard), 0 dropped. */
 /* TIME_SET (0xA6): the app's UTC ms and its round trip, into the time base. */
 void Pmr171Crypt_TimeSet(uint64_t utc_ms, uint16_t rtt_ms);
+/* pair-prompt-3: the clock as Unix s (TIME_SET, the RTC, GPS), 0 while no source has set it */
+uint32_t Pmr171Crypt_UtcS(void);
 /* The RTC was set (GPS): its reading into the time base. */
 void Pmr171Crypt_RtcSet(void);
 /* Each main-loop pass: the clock into the sealed frames' times; CRYPT_STATE and HOP_STATE pushed

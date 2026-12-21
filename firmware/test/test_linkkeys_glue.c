@@ -22,6 +22,9 @@ static struct op_port *P = &ports[0];
 static uint8_t lk_code = KEYS_NONE;
 static uint32_t lk_until;
 static int32_t lk_turn;
+static bool lk_remote;                  /* pair-prompt-3 */
+static bool s_remote;
+static bool keys_remote(const struct op_port *pt) { (void)pt; return s_remote; }
 
 /* stand-ins */
 static uint8_t s_scan, s_update;
@@ -137,6 +140,17 @@ int main(void)
     s_scan = 0;
     link_keys_poll(40u, true);
     CHECK(nsent == 3 && done(2, 14), "release of the held key: once the scan is past it");
+    /* pair-prompt-3: a remote session's keys: the page refuses the rows that switch off, until control ends */
+    s_remote = true;
+    key(0, OPKEY_UP, OPKA_PRESS, 0, 15, 50u);
+    CHECK(lk_remote, "remote keys: the rows that switch off refused");
+    s_remote = false;
+    key(0, OPKEY_UP, OPKA_PRESS, 0, 16, 60u);
+    CHECK(!lk_remote, "a local session's keys: as today");
+    s_remote = true;
+    key(0, OPKEY_UP, OPKA_PRESS, 0, 17, 70u);
+    link_keys_poll(80u, false);
+    CHECK(!lk_remote, "control ended: the page back to the radio's user");
     printf("%s: %s\n", __FILE__, fails ? "FAILED" : "ok");
     return fails != 0;
 }

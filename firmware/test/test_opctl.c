@@ -19,6 +19,7 @@ static uint32_t policy_hz;
 /* what the radio sent: the last ACCESS and PTT_STATE, and HELLO_ACK's access */
 static struct { int access, access_reason, ptt_on, ptt_reason, txcheck, ack_access, error; int n_ptt; } S;
 static struct oproto_dec D;
+static struct { int n, answer, slot, role, entries, present, name_len; uint32_t id_low; } PR;   /* PAIR_RESULT, PAIR_ENTRY */
 
 static void apply(uint8_t tx)
 {
@@ -34,6 +35,8 @@ static void got(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t
     if (type == OP_PTT_STATE) { S.ptt_on = m.u.ptt_state.on; S.ptt_reason = m.u.ptt_state.reason; S.txcheck = m.u.ptt_state.txcheck; S.n_ptt++; }
     if (type == OP_HELLO_ACK) S.ack_access = m.u.hello_ack.access;
     if (type == OP_ERROR) S.error = m.u.error.code;
+    if (type == OP_PAIR_RESULT) { PR.n++; PR.answer = m.u.pair_result.answer; PR.slot = m.u.pair_result.slot; PR.role = m.u.pair_result.role; }
+    if (type == OP_PAIR_ENTRY) { PR.entries++; PR.present = m.u.pair_entry.present; PR.id_low = m.u.pair_entry.id_low; PR.name_len = m.u.pair_entry.name_len; }
 }
 static void h_send(void *ctx, const uint8_t *f, size_t n)
 {
@@ -353,12 +356,204 @@ static void usb_control(uint32_t b)
     CHECK(C.access == OPA_CONTROL, "Allow: granted again after the hold-off");
 }
 
+/* ---- pair-prompt: pairing, remote sessions, roles, the store record ---- */
+static struct oppair PAIRS;
+static void pair_msg(uint8_t type, uint8_t role, uint32_t id, const char *name, uint8_t slot, uint32_t t)
+{
+    struct oproto_msg m;
+    uint8_t f[OPROTO_FRAME_MAX];
+    memset(&m, 0, sizeof m);
+    m.type = type;
+    if (type == OP_PAIR) {
+        m.u.pair.role = role; m.u.pair.id_low = id; m.u.pair.id_high = ~id;
+        m.u.pair.name_len = (uint8_t)strlen(name); m.u.pair.name = (const uint8_t *)name;
+    }
+    if (type == OP_REMOTE) { m.u.remote.id_low = id; m.u.remote.id_high = ~id; }
+    if (type == OP_PAIR_LIST) m.u.pair_list.slot = slot;
+    if (type == OP_PAIR_REVOKE) m.u.pair_revoke.slot = slot;
+    T = t;
+    S.error = 0;
+    const size_t n = oproto_frame_msg(&m, 1, f, sizeof f);
+    CHECK(n > 0, "pair: type 0x%02X framed", type);
+    oproto_link_rx(&L, f, n, t);
+}
+
+static void pair_start(uint32_t t, bool usb_allow)
+{
+    start(t);
+    opctl_pairs(&C, &PAIRS);
+    opctl_usb_control(&C, usb_allow, OPCTL_USB_ALLOW);
+    memset(&PR, 0, sizeof PR);
+}
+
+static void store_record(void)
+{
+    struct oppair p;
+    struct oppair_rec g = { .present = 1, .role = OPPAIR_GUEST, .name_len = 3, .id_low = 0x5555, .id_high = ~0x5555u,
+                            .expiry_s = 2000, .name = "tab" }, u;
+    uint8_t rec[OPPAIR_REC];
+    oppair_pack(&g, rec);
+    CHECK(rec[0] == 1 && rec[1] == 0 && rec[2] == 3 && rec[3] == 0 && rec[4] == 0x55 && rec[5] == 0x55 && rec[6] == 0
+          && rec[12] == 0xD0 && rec[13] == 0x07 && rec[16] == 't' && rec[18] == 'b' && rec[19] == 0 && rec[47] == 0,
+          "store: the record's 48 bytes");
+    CHECK(oppair_unpack(rec, &u) == 0 && u.present && u.role == OPPAIR_GUEST && u.id_low == 0x5555 && u.id_high == ~0x5555u
+          && u.expiry_s == 2000 && u.name_len == 3 && memcmp(u.name, "tab", 3) == 0, "store: the record round trip");
+    rec[1] = 2;
+    CHECK(oppair_unpack(rec, &u) == -1 && !u.present, "store: a bad record reads empty");
+    oppair_pack(&(struct oppair_rec){ .present = 0 }, rec);
+    CHECK(rec[0] == 0 && oppair_unpack(rec, &u) == 0 && !u.present, "store: an empty slot");
+    oppair_init(&p);
+    for (uint32_t i = 0; i < OPPAIR_SLOTS; i++) {
+        g.id_low = 100 + i;
+        CHECK(oppair_add(&p, &g) == i, "store: slot %u", (unsigned)i);
+    }
+    g.id_low = 999;
+    CHECK(oppair_add(&p, &g) == OPPAIR_NONE, "store: a full list refuses");
+    g.id_low = 103; g.role = OPPAIR_FULL; g.name[1] = 0x07;
+    CHECK(oppair_add(&p, &g) == 3 && p.rec[3].role == OPPAIR_FULL && p.rec[3].name[1] == '?', "store: the same device replaces its record");
+    CHECK(oppair_find(&p, 103, ~0x5555u, 1999) == 3 && oppair_find(&p, 103, ~0x5555u, 2000) == OPPAIR_NONE
+          && oppair_find(&p, 103, ~0x5555u, 0) == 3, "store: expiry, and a clock not known");
+    CHECK(oppair_revoke(&p, 8) == -1 && oppair_revoke(&p, 3) == 0 && !p.rec[3].present
+          && oppair_revoke(&p, OPPAIR_ALL) == 0 && !p.rec[0].present, "store: revoke");
+}
+
+/* pair-prompt-2: the role check of a link message (opctl_gate) */
+static uint8_t gate(uint8_t type, uint16_t item)
+{
+    struct oproto_msg m = { .type = type };
+    if (type == OP_SET_VALUE) m.u.set_value.item = item;
+    else if (type == OP_SET_STEP) m.u.set_step.item = item;
+    else if (type == OP_SET_TEXT) m.u.set_text.item = item;
+    return opctl_gate(&C, &m);
+}
+
+static void pairing(uint32_t b)
+{
+    oppair_init(&PAIRS);
+    /* 1. "USB control" on Allow skips the control prompt, never the pair prompt; the control prompt's guards */
+    pair_start(b, true);
+    pair_msg(OP_PAIR, OPPAIR_FULL, 0x1234, "phone", 0, b + 10);
+    CHECK(C.prompt == OPCTL_PROMPT_ASKED && C.ask == OPCTL_ASK_PAIR && PR.n == 0, "pair: the prompt asks on USB Allow too");
+    pair_msg(OP_PAIR, OPPAIR_GUEST, 0x9999, "tab", 0, b + 20);
+    CHECK(PR.n == 1 && PR.answer == OPCTL_PA_BUSY, "pair: a second PAIR while it asks is busy");
+    send(OP_CONTROL, 1, b + 25);
+    CHECK(S.error == OPE_BUSY && C.access == OPA_LISTEN && C.ask == OPCTL_ASK_PAIR, "pair: CONTROL while it asks is busy");
+    opctl_shown(&C, b + 30);
+    CHECK(key(OPCTL_KEY_ALLOW, b + 100, false, b + 110) && C.prompt == OPCTL_PROMPT_SHOWN && PR.n == 1, "pair: a press inside 300 ms is spent");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 400, true, b + 900) && C.prompt == OPCTL_PROMPT_SHOWN, "pair: a held key is spent");
+    CHECK(key(OPCTL_KEY_ALLOW, b + 400, false, b + 410) && C.prompt == OPCTL_PROMPT_NONE, "pair: RIGHT answers");
+    CHECK(PR.n == 2 && PR.answer == OPCTL_PA_PAIRED && PR.slot == 0 && PR.role == OPPAIR_FULL && C.dirty == 1u
+          && C.access == OPA_LISTEN && PAIRS.rec[0].present, "pair: paired in slot 0, full; access as it was");
+    pair_msg(OP_PAIR_LIST, 0, 0, "", 0, b + 500);
+    CHECK(PR.entries == 1 && PR.present == 1 && PR.id_low == 0x1234 && PR.name_len == 5, "pair: PAIR_LIST to a local session");
+    /* 2. LEFT refuses, then the 10 s hold-off; 60 s with no answer refuses */
+    pair_msg(OP_PAIR, OPPAIR_GUEST, 0x2222, "laptop", 0, b + 1000);
+    opctl_shown(&C, b + 1000);
+    CHECK(key(OPCTL_KEY_REFUSE, b + 1400, false, b + 1400) && PR.answer == OPCTL_PA_REFUSED && C.prompt == OPCTL_PROMPT_NONE
+          && oppair_find(&PAIRS, 0x2222, ~0x2222u, 0) == OPPAIR_NONE && C.access == OPA_LISTEN, "pair: LEFT refuses");
+    PR.answer = -1;
+    pair_msg(OP_PAIR, OPPAIR_GUEST, 0x2222, "laptop", 0, b + 5000);
+    CHECK(PR.answer == OPCTL_PA_REFUSED && C.prompt == OPCTL_PROMPT_NONE, "pair: refused at once inside 10 s");
+    pair_msg(OP_PAIR, OPPAIR_GUEST, 0x2222, "laptop", 0, b + 12000);
+    CHECK(C.prompt == OPCTL_PROMPT_ASKED, "pair: asks again after 10 s");
+    pair_msg(OP_PAIR_LIST, 0, 0, "", 0, b + 12000 + OPCTL_PROMPT_MS - 2000);   /* the client stays alive */
+    poll(b + 12000 + OPCTL_PROMPT_MS);
+    CHECK(PR.answer == OPCTL_PA_NO_ANSWER && C.prompt == OPCTL_PROMPT_NONE, "pair: 60 s with no answer refuses");
+    /* 3. A session marked remote: control by its pairing, never by USB Allow or the prompt */
+    pair_start(b + 100000, true);
+    pair_msg(OP_REMOTE, 0, 0x7777, "", 0, b + 100010);
+    CHECK(PR.answer == OPCTL_PA_NOT_PAIRED && C.remote && C.role == OPPAIR_NONE, "remote: not paired");
+    send(OP_CONTROL, 1, b + 100020);
+    CHECK(S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_NOT_PAIRED && C.prompt == OPCTL_PROMPT_NONE, "remote: not paired, CONTROL refused, no prompt");
+    pair_msg(OP_PAIR_LIST, 0, 0, "", 0, b + 100030);
+    CHECK(PR.entries == 0 && PR.answer == OPCTL_PA_NOT_ALLOWED, "remote: not paired, no list");
+    pair_start(b + 110000, false);
+    pair_msg(OP_REMOTE, 0, 0x1234, "", 0, b + 110010);
+    CHECK(PR.answer == OPCTL_PA_PAIRED && PR.slot == 0 && C.role == OPPAIR_FULL, "remote: the paired device's role");
+    send(OP_CONTROL, 1, b + 110020);
+    CHECK(S.access == OPA_CONTROL && S.access_reason == OPCTL_AR_PAIRED && C.prompt == OPCTL_PROMPT_NONE, "remote: paired, control with no prompt");
+    CHECK(opctl_allows(&C, OPPAIR_DO_TXPROT) == OPPAIR_YES_SHOW && opctl_allows(&C, OPPAIR_DO_SETTING) == OPPAIR_YES
+          && opctl_allows(&C, OPPAIR_DO_FLASH) == OPPAIR_YES && opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO,
+          "remote full: settings and flashing, TX protection shown, never off");
+    pair_msg(OP_PAIR_LIST, 0, 0, "", 0, b + 110025);
+    CHECK(PR.entries == 1 && PR.present == 1 && PR.id_low == 0, "remote: the list without the ids");
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 490) == OPPAIR_YES_SHOW && gate(OP_SET_STEP, 0x4000 + 426) == OPPAIR_YES_SHOW
+          && gate(OP_SET_TEXT, 0x4000 + 437) == OPPAIR_YES_SHOW && gate(OP_SET_VALUE, 0x4000 + 673) == OPPAIR_YES_SHOW,
+          "full: TX-protection rows, shown");
+    {
+        struct oproto_msg m = { .type = OP_SET_VALUE };
+        m.u.set_value.item = 0x4000 + 169;
+        CHECK(opctl_txprot_row(&m) && strcmp(opctl_txprot_row(&m), "TX lock") == 0, "full: the row's name for the screen");
+    }
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 817) == OPPAIR_YES && gate(OP_FW_UPDATE, 0) == OPPAIR_YES
+          && gate(OP_MEM_SET, 0) == OPPAIR_YES, "full: settings and flashing");
+    CHECK(gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO && gate(OP_SET_STEP, 0x4000 + 387) == OPPAIR_NO
+          && gate(OP_KEY, 0) == OPPAIR_YES, "full: no low-voltage cutoff (switches off); the panel keys (pair-prompt-3)");
+    {
+        const bool keys_remote = opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO;
+        CHECK(keys_remote && opctl_page_refuses(keys_remote, 0x1000 + 8) && opctl_page_refuses(keys_remote, 0x4000 + 387)
+              && !opctl_page_refuses(keys_remote, 0x4000 + 817) && !opctl_page_refuses(keys_remote, 0x4000 + 426),
+              "full: its keys reach every row but the ones that switch off");
+    }
+    pair_msg(OP_REMOTE, 0, 0x2222, "", 0, b + 110030);
+    CHECK(PR.answer == OPCTL_PA_NOT_ALLOWED && C.role == OPPAIR_FULL, "remote: marked once a session");
+    oppair_revoke(&PAIRS, 0);                   /* revoked in the radio's menu */
+    poll(b + 110040);
+    CHECK(S.access == OPA_LISTEN && S.access_reason == OPCTL_AR_NOT_PAIRED && C.role == OPPAIR_NONE, "remote: revoked, control ends");
+    /* 4. A guest, with an expiry */
+    struct oppair_rec g = { .present = 1, .role = OPPAIR_GUEST, .name_len = 3, .id_low = 0x5555, .id_high = ~0x5555u,
+                            .expiry_s = 2000, .name = "tab" };
+    CHECK(oppair_add(&PAIRS, &g) == 0, "guest: added");
+    pair_start(b + 120000, false);
+    opctl_clock(&C, 1000);
+    pair_msg(OP_REMOTE, 0, 0x5555, "", 0, b + 120010);
+    send(OP_CONTROL, 1, b + 120020);
+    CHECK(C.role == OPPAIR_GUEST && S.access == OPA_CONTROL, "guest: control");
+    CHECK(opctl_allows(&C, OPPAIR_DO_FLASH) == OPPAIR_NO && opctl_allows(&C, OPPAIR_DO_SETTING) == OPPAIR_NO
+          && opctl_allows(&C, OPPAIR_DO_TXPROT) == OPPAIR_NO && opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO,
+          "guest: no flashing, settings, TX protection or off");
+    CHECK(gate(OP_FW_UPDATE, 0) == OPPAIR_NO && gate(OP_UPDATE_BEGIN, 0) == OPPAIR_NO && gate(OP_UPDATE_CHUNK, 0) == OPPAIR_NO,
+          "guest: flashing refused");
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 817) == OPPAIR_NO && gate(OP_SET_STEP, 0x4000 + 817) == OPPAIR_NO
+          && gate(OP_MEM_SET, 0) == OPPAIR_NO && gate(OP_CHAN_SET, 0) == OPPAIR_NO && gate(OP_KEY_SET, 0) == OPPAIR_NO
+          && gate(OP_TIME_SET, 0) == OPPAIR_NO, "guest: settings writes refused, the clock too");
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 169) == OPPAIR_NO && gate(OP_SET_TEXT, 0x4000 + 673) == OPPAIR_NO,
+          "guest: TX-protection rows refused");
+    CHECK(gate(OP_KEY, 0) == OPPAIR_NO && gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO, "guest: no keys, no off");
+    CHECK(gate(OP_PTT, 0) == OPPAIR_YES && gate(OP_STATE_SET, 0) == OPPAIR_YES && gate(OP_SET_GET, 0) == OPPAIR_YES,
+          "guest: operating and reading as any");
+    pair_msg(OP_PAIR_REVOKE, 0, 0, "", OPPAIR_ALL, b + 120030);
+    CHECK(PR.answer == OPCTL_PA_NOT_ALLOWED && PAIRS.rec[0].present, "guest: revoke refused");
+    opctl_clock(&C, 2000);
+    poll(b + 120040);
+    CHECK(S.access == OPA_LISTEN && C.role == OPPAIR_NONE, "guest: expired, control ends");
+    /* 5. A local session revokes over the link; it may do all, as today */
+    pair_start(b + 130000, false);
+    accept(b + 130000);
+    pair_msg(OP_PAIR_REVOKE, 0, 0, "", 0, b + 131000);
+    CHECK(PR.answer == OPCTL_PA_REVOKED && !PAIRS.rec[0].present && (C.dirty & 1u), "local: revoke over the link");
+    CHECK(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_YES && opctl_allows(&C, OPPAIR_DO_TXPROT) == OPPAIR_YES, "local: as today");
+    CHECK(gate(OP_KEY, 0) == OPPAIR_YES && gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_YES && gate(OP_FW_UPDATE, 0) == OPPAIR_YES
+          && gate(OP_SET_VALUE, 0x4000 + 169) == OPPAIR_YES, "local: every message as today, no notice");
+    CHECK(!opctl_page_refuses(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO, 0x1000 + 8)
+          && !opctl_page_refuses(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO, 0x4000 + 387), "local: its keys reach the cutoff, as today");
+    /* 6. A full list */
+    for (uint32_t i = 0; i < OPPAIR_SLOTS; i++) { g.id_low = 300 + i; oppair_add(&PAIRS, &g); }
+    pair_msg(OP_PAIR, OPPAIR_GUEST, 0x4444, "spare", 0, b + 140000);
+    opctl_shown(&C, b + 140000);
+    key(OPCTL_KEY_ALLOW, b + 140400, false, b + 140400);
+    CHECK(PR.answer == OPCTL_PA_FULL && C.access == OPA_CONTROL, "pair: a full list answers so, control kept");
+}
+
 int main(void)
 {
     usb_control(1000);
     usb_control(0xFFFFFFFFu - 100u);
     run(1000);
     run(0xFFFFFFFFu - 1500u);           /* the tick wraps inside every case */
+    store_record();
+    pairing(1000);
+    pairing(0xFFFFFFFFu - 100000u);
     printf("opctl: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

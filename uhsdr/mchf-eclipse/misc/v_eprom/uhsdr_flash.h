@@ -86,6 +86,9 @@ int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word 
  * -1 bad slot or no store; Put (rec NULL or rec[0] 0: clear) 0 or -1. */
 int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48]);
 int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48]);
+/* pair-prompt-2: a paired device's record (slot 0-7, oppair_pack), as a key slot's: 1 present, 0 cleared, -1 */
+int Pmr171Flash_PairGet(uint8_t slot, uint8_t rec[48]);
+int Pmr171Flash_PairPut(uint8_t slot, const uint8_t rec[48]);
 uint32_t Pmr171Flash_EccCount(void);           /* bank-2 ECC flags found and cleared */
 #endif
 

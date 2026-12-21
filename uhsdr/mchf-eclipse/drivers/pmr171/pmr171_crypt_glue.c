@@ -101,6 +101,11 @@ static struct cryptlink *cl_get(void)
 
 hs_clock_t *Pmr171Crypt_Clock(void) { (void)cl_get(); return &clk; }
 uint64_t Pmr171Crypt_TickUs(void) { return tick_us(); }
+uint32_t Pmr171Crypt_UtcS(void)                 /* pair-prompt-3: Unix s for the paired records' expiry, 0 while no source set it */
+{
+    (void)cl_get();
+    return hs_utc_valid(&clk) ? (uint32_t)(hs_utc_ms(&clk, tick_us()) / 1000u) : 0u;
+}
 
 void Pmr171Crypt_KeysChanged(void)
 {

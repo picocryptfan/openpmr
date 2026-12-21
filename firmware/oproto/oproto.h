@@ -66,6 +66,8 @@ enum oproto_type {
     OP_FW_UPDATE = 0xB6, OP_FW_UPDATE_STATE = 0xB7,
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
+    OP_PAIR = 0xC8, OP_PAIR_RESULT = 0xC9, OP_PAIR_LIST = 0xCA, OP_PAIR_ENTRY = 0xCB,   /* 1.10, cap bit 30 */
+    OP_PAIR_REVOKE = 0xCC, OP_REMOTE = 0xCD,
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -101,6 +103,15 @@ enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVIN
 /* Serial update (cap bit 28, 1.5; docs/serial-update.md §4, docs/protocol.md §3). Offsets count from 0x08020000
    (sector 1); sectors 1-9 end at OPROTO_UPD_END. Each payload has an exact length: a short or long one is ERROR 2.
    oproto_link decodes them and checks control; the app's glue answers them (pmr171_oproto_glue.c). */
+/* Pairing (1.10, cap bit 30): PAIR (0xC8) u8 role, u32 id_low, u32 id_high, u32 expiry_s, u8 n, name (1-16);
+   PAIR_RESULT (0xC9) u8 answer (0-7), u8 slot, u8 role; PAIR_LIST (0xCA) u8 slot (0-7); PAIR_ENTRY (0xCB) u8 slot,
+   u8 slots, u8 present, u8 role, u32 id_low, u32 id_high, u32 expiry_s, u8 n, name (0-16); PAIR_REVOKE (0xCC,
+   control) u8 slot (0-7, 255 all); REMOTE (0xCD) u32 id_low, u32 id_high. */
+#define OPROTO_CAP_PAIR         (1u << 30)
+#define OPROTO_PAIR_NAME_MAX    16u
+#define OPROTO_PAIR_SLOTS       8u
+#define OPROTO_PAIR_ALL         0xFFu
+#define OPROTO_PAIR_ANSWER_MAX  7u
 #define OPROTO_CAP_UPDATE       (1u << 28)
 #define OPROTO_UPD_BASE         0x08020000u
 #define OPROTO_UPD_END          0x00120000u   /* 1,179,648 bytes: the end of sector 9 */
@@ -132,6 +143,7 @@ enum oproto_err {
     OPE_HELLO_FIRST = 5, OPE_VERSION = 6, OPE_BUSY = 7, OPE_WRONG_SIDE = 8, OPE_TX_REFUSED = 9, OPE_NOT_STORED = 10,
     OPE_RX_ONLY = 14,
     OPE_LINK_REFUSED = 15,
+    OPE_NOT_ALLOWED = 16,               /* 1.10: a remote session's role (docs/protocol.md 2 6) */
 };
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
@@ -293,6 +305,12 @@ struct oproto_msg {
         struct { uint8_t run, frame, frames, stop, flags; uint16_t hz, wd_s, len; const uint8_t *text; } js8_tx;   /* JS8_TX */
         struct { uint8_t on, rate; uint16_t n; uint8_t time, synced; uint64_t slot; uint32_t refused; } hop_state;   /* HOP_STATE */
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
+        struct { uint8_t role, name_len; uint32_t id_low, id_high, expiry_s; const uint8_t *name; } pair;   /* PAIR */
+        struct { uint8_t answer, slot, role; } pair_result;   /* PAIR_RESULT */
+        struct { uint8_t slot; } pair_list;   /* PAIR_LIST */
+        struct { uint8_t slot, slots, present, role, name_len; uint32_t id_low, id_high, expiry_s; const uint8_t *name; } pair_entry;   /* PAIR_ENTRY */
+        struct { uint8_t slot; } pair_revoke;   /* PAIR_REVOKE */
+        struct { uint32_t id_low, id_high; } remote;   /* REMOTE */
         struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */

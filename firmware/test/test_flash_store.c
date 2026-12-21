@@ -453,6 +453,34 @@ static void case_every_variable(void)
 /* key records among the variables: every setting back unchanged, keys back,
  * a clear, an update, and transfers both ways keep both */
 static void key_rec(uint8_t* rec, uint8_t v) { memset(rec, v, 48); rec[0] = 1; }
+/* pair-prompt-2: the paired devices' records beside the key slots, both kept through transfers */
+static void case_pairs(void)
+{
+    uint8_t rec[48], got[48];
+    flash_blank();
+    CHECK(Flash_Init() == HAL_OK);
+    for (uint16_t id = 0; id < NB_OF_VAR; id++) put(id, (uint16_t)(id * 7u + 3u));
+    key_rec(rec, 0x11);
+    CHECK(Pmr171Flash_KeyPut(0, rec) == 0);
+    for (uint8_t s = 0; s < 8; s++) { key_rec(rec, (uint8_t)(0x20 + s)); CHECK(Pmr171Flash_PairPut(s, rec) == 0); }
+    CHECK(Pmr171Flash_PairPut(3, NULL) == 0 && Pmr171Flash_PairGet(3, got) == 0);
+    CHECK(Pmr171Flash_PairGet(8, got) == -1 && Pmr171Flash_PairPut(8, rec) == -1);
+    CHECK(Pmr171Flash_KeyGet(0, got) == 1 && got[47] == 0x11 && Pmr171Flash_KeyGet(1, got) == 0);
+    for (int round = 0; round < 2; round++)     /* page 0 to 1, then back */
+    {
+        long before = erases[10] + erases[11];
+        for (uint32_t n = 0; erases[10] + erases[11] == before && n < 10000 && !fails; n++) put((uint16_t)(n % 5), (uint16_t)n);
+        CHECK(erases[10] + erases[11] == before + 1);
+        read_all();
+        CHECK(Flash_Init() == HAL_OK);
+        read_all();
+        for (uint8_t s = 0; s < 8; s++)
+            CHECK(s == 3 ? Pmr171Flash_PairGet(s, got) == 0 : (Pmr171Flash_PairGet(s, got) == 1 && got[47] == 0x20 + s));
+        CHECK(Pmr171Flash_KeyGet(0, got) == 1 && got[47] == 0x11 && Pmr171Flash_KeyGet(1, got) == 0);
+    }
+    CHECK(refused == 0);
+}
+
 static void case_keys(void)
 {
     uint8_t rec[48], got[48];
@@ -1158,6 +1186,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "ids above 511 survive transfers both ways", case_high_ids },
     { "a store with ids 1-494 boots unchanged", case_old_store },
     { "key records: settings unchanged, keys kept through transfers", case_keys },
+    { "paired-device records beside the keys, kept through transfers", case_pairs },
     { "a full transfer of 1023 ids fits", case_full_transfer },
     { "power loss before each step of a transfer", case_power_loss_before },
     { "power loss in the middle of each step", case_power_loss_torn },

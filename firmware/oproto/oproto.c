@@ -373,6 +373,29 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.sat_set.slot); w8(&w, m->u.sat_set.name_len); wbytes(&w, m->u.sat_set.name, m->u.sat_set.name_len);
         wbytes(&w, m->u.sat_set.l1, OPROTO_SAT_LINE); wbytes(&w, m->u.sat_set.l2, OPROTO_SAT_LINE);
         break;
+    case OP_PAIR:
+        if (m->u.pair.role > 1u || m->u.pair.name_len == 0 || m->u.pair.name_len > OPROTO_PAIR_NAME_MAX) return -1;
+        w8(&w, m->u.pair.role); w32(&w, m->u.pair.id_low); w32(&w, m->u.pair.id_high); w32(&w, m->u.pair.expiry_s);
+        w8(&w, m->u.pair.name_len); wbytes(&w, m->u.pair.name, m->u.pair.name_len);
+        break;
+    case OP_PAIR_RESULT:
+        w8(&w, m->u.pair_result.answer); w8(&w, m->u.pair_result.slot); w8(&w, m->u.pair_result.role);
+        break;
+    case OP_PAIR_LIST:
+        w8(&w, m->u.pair_list.slot);
+        break;
+    case OP_PAIR_REVOKE:
+        w8(&w, m->u.pair_revoke.slot);
+        break;
+    case OP_PAIR_ENTRY:
+        if (m->u.pair_entry.name_len > OPROTO_PAIR_NAME_MAX) return -1;
+        w8(&w, m->u.pair_entry.slot); w8(&w, m->u.pair_entry.slots); w8(&w, m->u.pair_entry.present); w8(&w, m->u.pair_entry.role);
+        w32(&w, m->u.pair_entry.id_low); w32(&w, m->u.pair_entry.id_high); w32(&w, m->u.pair_entry.expiry_s);
+        w8(&w, m->u.pair_entry.name_len); wbytes(&w, m->u.pair_entry.name, m->u.pair_entry.name_len);
+        break;
+    case OP_REMOTE:
+        w32(&w, m->u.remote.id_low); w32(&w, m->u.remote.id_high);
+        break;
     case OP_FW_UPDATE_STATE:
         w8(&w, m->u.fw_update.answer); w8(&w, m->u.fw_update.why);
         break;
@@ -913,6 +936,40 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.sat_set.name = rbytes(&r, m->u.sat_set.name_len);
         m->u.sat_set.l1 = rbytes(&r, OPROTO_SAT_LINE); m->u.sat_set.l2 = rbytes(&r, OPROTO_SAT_LINE);
         break;
+    case OP_PAIR:
+        m->u.pair.role = r8(&r); m->u.pair.id_low = r32(&r); m->u.pair.id_high = r32(&r); m->u.pair.expiry_s = r32(&r);
+        m->u.pair.name_len = r8(&r);
+        if (r.bad || n < 14u + m->u.pair.name_len) return OPE_BAD_LENGTH;
+        if (m->u.pair.role > 1u || m->u.pair.name_len == 0 || m->u.pair.name_len > OPROTO_PAIR_NAME_MAX) return OPE_BAD_VALUE;
+        m->u.pair.name = rbytes(&r, m->u.pair.name_len);
+        break;
+    case OP_PAIR_RESULT:
+        m->u.pair_result.answer = r8(&r); m->u.pair_result.slot = r8(&r); m->u.pair_result.role = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.pair_result.answer > OPROTO_PAIR_ANSWER_MAX) return OPE_BAD_VALUE;
+        break;
+    case OP_PAIR_LIST:
+        m->u.pair_list.slot = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.pair_list.slot >= OPROTO_PAIR_SLOTS) return OPE_BAD_VALUE;
+        break;
+    case OP_PAIR_REVOKE:
+        m->u.pair_revoke.slot = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.pair_revoke.slot >= OPROTO_PAIR_SLOTS && m->u.pair_revoke.slot != OPROTO_PAIR_ALL) return OPE_BAD_VALUE;
+        break;
+    case OP_PAIR_ENTRY:
+        m->u.pair_entry.slot = r8(&r); m->u.pair_entry.slots = r8(&r); m->u.pair_entry.present = r8(&r); m->u.pair_entry.role = r8(&r);
+        m->u.pair_entry.id_low = r32(&r); m->u.pair_entry.id_high = r32(&r); m->u.pair_entry.expiry_s = r32(&r);
+        m->u.pair_entry.name_len = r8(&r);
+        if (r.bad || n < 17u + m->u.pair_entry.name_len) return OPE_BAD_LENGTH;
+        if (m->u.pair_entry.present > 1u || m->u.pair_entry.role > 1u || m->u.pair_entry.name_len > OPROTO_PAIR_NAME_MAX) return OPE_BAD_VALUE;
+        m->u.pair_entry.name = rbytes(&r, m->u.pair_entry.name_len);
+        break;
+    case OP_REMOTE:
+        m->u.remote.id_low = r32(&r); m->u.remote.id_high = r32(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        break;
     case OP_FW_UPDATE_STATE:
         m->u.fw_update.answer = r8(&r); m->u.fw_update.why = r8(&r);
         if (r.bad) return OPE_BAD_LENGTH;
@@ -1197,6 +1254,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
+    case OP_PAIR: case OP_PAIR_LIST: case OP_PAIR_REVOKE: case OP_REMOTE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
@@ -1206,7 +1264,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
     case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
-    case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
+    case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE: case OP_PAIR_RESULT: case OP_PAIR_ENTRY:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
     case OP_CRYPT_STATE:
         return 2;
@@ -1223,6 +1281,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     switch (m->type) {
     case OP_STATE_SET: case OP_MEM_SET: case OP_CHAN_SET: case OP_LOG_ADD: case OP_AUDIO:
     case OP_SET_STEP: case OP_SET_VALUE: case OP_SET_TEXT: case OP_KEY: case OP_FT8_CTL: case OP_FT8_CLOCK:
+    case OP_PAIR_REVOKE:
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:

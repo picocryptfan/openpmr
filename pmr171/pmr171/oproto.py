@@ -198,6 +198,12 @@ class T(enum.IntEnum):
     FLASH_READ = 0xBD
     FLASH_DATA = 0xBE
     UPDATE_GET = 0xBF
+    PAIR = 0xC8           # 1.10, cap bit 30
+    PAIR_RESULT = 0xC9
+    PAIR_LIST = 0xCA
+    PAIR_ENTRY = 0xCB
+    PAIR_REVOKE = 0xCC
+    REMOTE = 0xCD
 
 
 class Err(enum.IntEnum):
@@ -234,6 +240,7 @@ class OprotoError(ValueError):
         self.code = code
 
 
+CAP_PAIR, PAIR_NAME_MAX, PAIR_SLOTS = 1 << 30, 16, 8   # PAIR to REMOTE (1.10)
 # fixed fields (struct format, names), then an optional tail: (name, kind, most, as text)
 # kind "n8" / "n16": a count of that size, then that many bytes; "rest": the remainder
 _LAYOUT = {
@@ -244,6 +251,13 @@ _LAYOUT = {
     T.PONG: ("I", ("token",), None),
     T.ERROR: ("BBBB", ("code", "about_type", "about_seq", "detail"), None),
     T.CONTROL: ("B", ("want",), None),
+    T.PAIR: ("BIIIB", ("role", "id_low", "id_high", "expiry_s", "_n"), ("name", "n8", PAIR_NAME_MAX, True)),
+    T.PAIR_RESULT: ("BBB", ("answer", "slot", "role"), None),
+    T.PAIR_LIST: ("B", ("slot",), None),
+    T.PAIR_ENTRY: ("BBBBIIIB", ("slot", "slots", "present", "role", "id_low", "id_high", "expiry_s", "_n"),
+                   ("name", "n8", PAIR_NAME_MAX, True)),
+    T.PAIR_REVOKE: ("B", ("slot",), None),
+    T.REMOTE: ("II", ("id_low", "id_high"), None),
     T.ACCESS: ("BB", ("access", "reason"), None),
     T.STATE_GET: ("", (), None),
     T.STATE: ("IIBBHH", ("rx_hz", "tx_hz", "mode", "flags", "filter_hz", "power_dw"), None),
@@ -313,7 +327,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
                (0x08, "filter_hz", "H"), (0x10, "power_dw", "H"),
                (0x20, "power_step", "B"))   # 1.6: the power step, the radio holds it to 1-25
 
-CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
+CONTROL_TYPES = {T.PAIR_REVOKE, T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT,
                  T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,

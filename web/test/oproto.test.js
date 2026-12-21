@@ -57,9 +57,9 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(all.length, 125);   // 1.5: 15 serial update vectors; tuner_state_end_top
+  assert.equal(all.length, 131);   // 1.5: 15 serial update vectors; tuner_state_end_top; 1.10: 6 pairing vectors
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
-  assert.equal(ok.length, 125 - 10);
+  assert.equal(ok.length, 131 - 10);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -276,4 +276,18 @@ test('RADIO_MODES: every decoder a client can pick, at its uk_mode number', () =
   assert.deepEqual(names.slice(0, O.RADIO_MODES.length), O.RADIO_MODES);
   for (const d of ['CW', 'RTTY', 'PSK31', 'Feld Hell', 'NavTex', 'DSC', 'APRS', 'FT8', 'FT4', 'JS8', 'Olivia', 'SSTV', 'WeFax']) assert.ok(O.RADIO_MODES.includes(d), d);
   assert.ok(c.includes('{ ST_KEY_NONE + 49, 4, ST_LIST, 0, A, 1, 0, 20, 1, "Mode"'), 'the Mode row at 0x1000 + 49');
+});
+
+test('pair-prompt: PAIR to REMOTE (1.10, 0xC8-0xCD), the bytes of the C and Python codecs', () => {
+  assert.equal(O.T.PAIR, 0xC8); assert.equal(O.T.REMOTE, 0xCD);
+  const f = { role: 1, id_low: 0x11223344, id_high: 0x55667788, expiry_s: 0x01020304, name: 'phone' };
+  const p = O.encodePayload(O.T.PAIR, f);
+  assert.equal(Buffer.from(p).toString('hex'), '01443322118877665504030201' + '05' + Buffer.from('phone').toString('hex'));
+  assert.deepEqual(O.decodePayload(O.T.PAIR, p), f);
+  const e = { slot: 2, slots: 8, present: 1, role: 0, id_low: 7, id_high: 8, expiry_s: 0, name: 'tab' };
+  assert.deepEqual(O.decodePayload(O.T.PAIR_ENTRY, O.encodePayload(O.T.PAIR_ENTRY, e)), e);
+  for (const [t, g] of [[O.T.PAIR_RESULT, { answer: 0, slot: 2, role: 1 }], [O.T.PAIR_LIST, { slot: 3 }],
+    [O.T.PAIR_REVOKE, { slot: 255 }], [O.T.REMOTE, { id_low: 1, id_high: 2 }]])
+    assert.deepEqual(O.decodePayload(t, O.encodePayload(t, g)), g);
+  assert.ok(O.needsControl(O.T.PAIR_REVOKE, {}) && !O.needsControl(O.T.PAIR, {}) && O.RADIO_TYPES.has(O.T.PAIR_ENTRY) && O.RADIO_TYPES.has(O.T.PAIR_RESULT));
 });

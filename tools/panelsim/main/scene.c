@@ -46,6 +46,10 @@ int Pmr171Oproto_LinkState(int port, const char **client) { if (client) *client 
 int sim_prompt, sim_pk_calls;   /* prompt-any: a link's prompt asking, and the panel keys the link code was given */
 int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_prompt; }
 int Pmr171Oproto_Asking(void) { return sim_prompt; }
+void Pmr171Oproto_PairText(int slot, char *buf, size_t n) { (void)slot; if (n) snprintf(buf, n, "empty"); }   /* pair-prompt-3 */
+int Pmr171Oproto_PairRevoke(int slot) { (void)slot; return -1; }
+int Pmr171Oproto_PageRefuses(unsigned item) { (void)item; return 0; }
+void Pmr171Oproto_PanelPressed(void) { }
 int Pmr171Bt_MicAsking(void) { return 0; }
 /* the TX image's panel sends and the PTT count (pmr171_ft8_glue.c, pmr171_cwtext_glue.c aren't built here) */
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
