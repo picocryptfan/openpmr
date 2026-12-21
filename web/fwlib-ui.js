@@ -1,8 +1,8 @@
 /* The firmware to write, chosen in the update's first step: built into this app, testing or stable from our GitHub
  * repository (public: no token needed), a kept backup, or another file; and the "GitHub access" setting. The logic and
- * the checks are in fwlib.js; dfu-ui.js keeps the chosen image (window.pmrFirmware) and its steps after the choice. */
+ * the checks are in fwlib.js; update-ui.js keeps the chosen image (window.pmrFirmware) and its steps after the choice. */
 (function () {
-  const L = window.PmrFwLib, F = window.PmrFlow, D = window.PmrDfu;
+  const L = window.PmrFwLib, I = window.PmrImage;
   const $ = id => document.getElementById(id);
   const tokens = L.tokenStore((() => { try { return window.localStorage; } catch (e) { return null; } })());
   const fx = L.pickFetch(window);
@@ -39,12 +39,12 @@
     if (c.kind === 'builtin') h.use(c.ready ? h.builtIn() : null, c.why);
     else if (c.kind === 'github') h.use(c.ready ? got[c.channel] : null, c.why);
     else if (c.kind === 'kept') {
-      const rec = h.kept().find(r => r.id === c.id), k = rec ? D.checkImage(rec.bytes) : null;
+      const rec = h.kept().find(r => r.id === c.id), k = rec ? I.checkImage(rec.bytes) : null;
       h.use(k && k.ok ? { ok: true, label: rec.name, img: k.padded } : null, k ? rec.name + ' can\'t be written: ' + k.errs.join(' ') : 'That backup is gone.');
     }
   }
   async function choose(c) {
-    if (c.kind === 'file') { $('dfu-file').click(); draw(); return; }   // chosen once a file is picked (dfu-ui.js)
+    if (c.kind === 'file') { $('dfu-file').click(); draw(); return; }   // chosen once a file is picked (update-ui.js)
     userPicked = true; picked = c.key; fwSay('');
     if (c.kind === 'github' && !c.ready) await fetchChannel(c.channel);
     const now = list().find(x => x.key === c.key);
@@ -55,7 +55,7 @@
     const rel = gh && gh[channel];
     if (!rel) return;
     busy = true; draw(); fwSay('Downloading the ' + channel + ' firmware ' + rel.tag + ' from GitHub and checking it...');
-    try { got[channel] = await L.download(fx, tokens.get(), rel, D, F.sha256); fwSay(got[channel].ok ? got[channel].label + ' is downloaded and checked.' : ''); }
+    try { got[channel] = await L.download(fx, tokens.get(), rel, I, I.sha256); fwSay(got[channel].ok ? got[channel].label + ' is downloaded and checked.' : ''); }
     catch (e) { got[channel] = { ok: false, errs: [e.message] }; fwSay(e.message, e.link); }
     busy = false; draw();
   }

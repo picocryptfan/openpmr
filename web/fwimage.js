@@ -1,7 +1,7 @@
-/* The firmware image and the backups, shared by both update paths: the ROM updater over WebUSB (dfu.js) and the
- * radio's own writer over the app's link (serial-update.js). tools/make-update.py's image checks, the backups'
+/* The firmware image and the backups for the serial update (serial-update.js, update-ui.js) and the firmware choice
+ * (fwlib-ui.js): tools/make-update.py's image checks, the check of the firmware that ships with the app, the backups'
  * verdicts, which backups the page offers and keeps, and the store (IndexedDB) with the "write started" mark. Pure:
- * no device, no USB. Moved here unchanged from dfu.js (docs/serial-update.md §5). */
+ * no device, no USB. */
 (function (root) {
   'use strict';
   const FLASH = 0x08000000, SECTOR = 0x20000;
@@ -126,8 +126,38 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
+  function subtle() {
+    if (root.crypto && root.crypto.subtle) return root.crypto.subtle;
+    return require('node:crypto').webcrypto.subtle;          // node without a global crypto (the tests)
+  }
+  async function sha256(bytes) {
+    const h = new Uint8Array(await subtle().digest('SHA-256', bytes));
+    return Array.from(h, b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  // The firmware in the app's own folder (firmware/manifest.json and the file it names): the manifest's size and
+  // SHA-256 first, then checkImage. ok only when all pass; img is the padded image to write.
+  const FILE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]*\.bin$/;
+  function manifestFile(m) { return m && typeof m.file === 'string' && FILE_NAME.test(m.file) ? m.file : null; }
+  async function checkBuiltIn(D, m, bytes) {
+    if (!m || typeof m.version !== 'string' || !m.version || !Number.isInteger(m.size) || m.size <= 0 ||
+        typeof m.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(m.sha256) || !manifestFile(m))
+      return { ok: false, errs: ['The description of the firmware that came with this app is incomplete.'], label: null, img: null };
+    const label = (typeof m.name === 'string' && m.name ? m.name : 'OpenPMR') + ' ' + m.version;
+    const errs = [];
+    if (!bytes || bytes.length !== m.size) errs.push('The firmware file that came with this app is ' + (bytes ? bytes.length : 0) +
+      ' bytes, not the ' + m.size + ' its description gives.');
+    else if (await sha256(bytes) !== m.sha256) errs.push('The firmware file that came with this app is damaged: its checksum doesn\'t match.');
+    let c = null;
+    if (!errs.length) { c = D.checkImage(bytes); errs.push(...c.errs); }
+    const ok = !errs.length && !!c && c.ok;
+    return { ok, errs, label, img: ok ? c.padded : null, info: c ? c.info : null,
+      release: typeof m.release === 'string' ? m.release : undefined, model: m.model, variant: m.variant };
+  }
+
   const api = { FLASH, SECTOR, APP_BASE, APP_END, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage,
-    heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
+    heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName,
+    sha256, manifestFile, checkBuiltIn };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
