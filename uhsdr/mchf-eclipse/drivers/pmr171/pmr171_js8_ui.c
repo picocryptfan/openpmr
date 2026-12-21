@@ -9,6 +9,7 @@
 #include "pmr171_ft8_glue.h"
 #include "pmr171_js8_glue.h"
 #include "pmr171_js8_ui.h"
+#include "pmr171_uimodes_glue.h"
 #include "pmr171_font.h"
 #include "mainview.h"
 #include "js8_station.h"
@@ -103,6 +104,7 @@ static um_slot_t slot_now(void)
     (void)Pmr171Ft8_State(&clk, &utc, &cyc);
     return um_ft8_slot((int64_t)utc, SUB[sub()].ms);
 }
+static char shown_sig[24];   /* screens-fix: the volts, T and keyed state last drawn */
 static void strip(const um_slot_t *sl, uint8_t sort)
 {
     const mv_colours_t *c = C();
@@ -117,6 +119,8 @@ static void strip(const um_slot_t *sl, uint8_t sort)
         (void)text(W - 4, 14, ck, col(c->dim), bg, F11, 2, W);
         end = W - 4 - Pmr171Font_Width(ck, F11) - 7;
     }
+    end = Pmr171UiModes_StripRight(end, bg);   /* screens-fix: the volts and the T, as the main view's strip */
+    Pmr171UiModes_StripSig(shown_sig, sizeof shown_sig);
     int x = text(4, 14, "JS8", col(c->amb), bg, F11, 0, W) + 7;
     x = text(x, 14, SUB[sub()].name, col(c->amb), bg, F11, 0, W) + 7;
     const uint32_t hz = (uint32_t)df.tune_new;
@@ -310,7 +314,9 @@ unsigned Pmr171Js8Ui_Tick(uint8_t sel, uint8_t sort)
         return n_l;
     const um_slot_t sl = slot_now();
     const uint32_t k = tx_key();
-    if (sl.left_s != shown_s || sort != shown_sort || k != shown_tx) strip(&sl, sort);
+    char st[sizeof shown_sig];
+    Pmr171UiModes_StripSig(st, sizeof st);
+    if (sl.left_s != shown_s || sort != shown_sort || k != shown_tx || strcmp(st, shown_sig) != 0) strip(&sl, sort);
     if (k != shown_tx) { shown_tx = k; Pmr171Js8Ui_Line(); }
     if ((uint16_t)(W * sl.permille / 1000) != shown_bar) progress(&sl);
     int n;

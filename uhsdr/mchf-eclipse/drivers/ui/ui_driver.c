@@ -575,7 +575,16 @@ static void UiDriver_DisplayMessageStop()
     else
 #endif
     {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        // screens-fix: the note lay over what held the spectrum's place; that drawn again, not the spectrum over it
+        if (Pmr171UiApps_Up()) { Pmr171UiApps_Redraw(); return; }
+        if (Pmr171UiModes_Up()) { Pmr171UiModes_Redraw(); return; }
+#endif
         UiSpectrum_Init();          // not in menu mode, redraw spectrum scope
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        extern void Pmr171UiKeys_Redraw(void);   // pmr171_uikeys_glue.h, included further down
+        Pmr171UiKeys_Redraw();      // screens-fix: a panel open over the spectrum, drawn again on it
+#endif
     }
 }
 

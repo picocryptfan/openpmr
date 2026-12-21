@@ -31,6 +31,7 @@ int Pmr171UiApps_TextSetLink(unsigned row, const char *t);
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */
+void Pmr171UiApps_Redraw(void);  /* screens-fix: the apps screen again whole (after a note over it); not the update or model question */
 void Pmr171UiApps_Open(void);    /* hold MENU on the main screen */
 /* A key while Up(): true when the linked view closed and the key does its main-screen job too. */
 bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg);

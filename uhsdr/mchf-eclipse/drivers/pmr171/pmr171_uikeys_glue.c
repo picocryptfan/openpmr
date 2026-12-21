@@ -815,6 +815,7 @@ static void uncover_flush(void)
 }
 
 void Pmr171UiKeys_Uncover(void) { uncover(); }
+void Pmr171UiKeys_Redraw(void) { if (ready && st.panel != UK_P_NONE && !Pmr171UiApps_Up()) { list_drawn = -1; draw_panel(-1); } }   /* screens-fix: after a note over it */
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w) { uncover_from(1, x, w); }
 int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui_spectrum.c declares it so */
 

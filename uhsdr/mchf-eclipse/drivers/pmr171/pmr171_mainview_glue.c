@@ -265,6 +265,11 @@ void Pmr171MainView_VoltsText(char* out, size_t n, bool* warn, uint16_t* colour)
     *warn = volts[0] && volts_level == MV_BAT_RED;
     *colour = volts_level == MV_BAT_NONE && M != NULL ? C(dim) : volts_col;   /* the level's colour, dim with no reading */
 }
+void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour)
+{
+    bool warn = false;
+    Pmr171MainView_VoltsText(out, n, &warn, colour);
+}
 
 /* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, as the strip last showed them */
 static uint8_t ctl_bits;

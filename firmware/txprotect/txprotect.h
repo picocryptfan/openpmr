@@ -68,6 +68,7 @@
  * Ours to settle with Aram and the owner (5 s: a first reading into a dummy load, never a minute's run) */
 #define TXPR_WATT_PASS_MS 5000u
 /* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
+#define TXPR_HOT_MIN_TEXT "PA HOT: POWER TO LOWEST"   /* screens-fix: while the heat guard holds the lowest step */
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 
 typedef enum {

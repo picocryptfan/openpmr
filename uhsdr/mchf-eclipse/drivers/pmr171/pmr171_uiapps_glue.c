@@ -2685,6 +2685,7 @@ static void ft8_back(bool apps)
     }
 }
 bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q; }
+void Pmr171UiApps_Redraw(void) { if (up && !fu_up && !ma_q) draw(); }   /* screens-fix: after a note over it */
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
 
 void Pmr171UiApps_Open(void)

@@ -40,6 +40,8 @@ static txpr_reason_t pending;          /* to show at the next tick */
 static _Bool  shown;                   /* one text per PTT press */
 static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
 static uint32_t pass_ms;               /*   and when it was last drawn */
+static _Bool  hot_shown;               /* screens-fix: the heat guard's note is up in this TX */
+static uint32_t hot_ms;                /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
 
 static txpr_t *Pmr171TxProtect_State(void)
@@ -247,6 +249,22 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     }
     // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: drawn
     // again before the note's 1 s hold ends (the main loop clears the note after this call)
+    // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, drawn again before its
+    // 1 s hold ends, as the watt pass's; one note at a time, this one first
+    if (!out.power_min)
+    {
+        hot_shown = 0;
+    }
+    else if (!hot_shown || ms - hot_ms >= 900u)
+    {
+        hot_shown = 1;
+        hot_ms = ms;
+        return TXPR_HOT_MIN_TEXT;
+    }
+    else
+    {
+        return NULL;
+    }
     if (!out.watt_pass)
     {
         pass_shown = 0;
