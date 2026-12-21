@@ -43,7 +43,7 @@ Job of 21 Dec 2026, branch `hamlib-drv`. Brief: `hamlib-drv` (coordinator's brie
 
 ## Dependencies, permissions
 
-None added to the repository. Hamlib is cloned at `~/Work/hamlib` (master `814b01163`, local branch `openpmr-pmr171`, one local commit, 41e56c577, nothing pushed anywhere), built and installed to `~/.local/hamlib-openpmr` by the coordinator (`builds-7.sh`).
+None added to the repository. Hamlib is cloned at `~/Work/hamlib` (master `814b01163`, local branches `openpmr-pmr171` (one commit, 41e56c577) and `pmr171-levels` (three commits, 6e2775a44, 5a6e2db67, c62b57a99, the ones to send; see `hamlib-upstream.md`), nothing pushed anywhere), built and installed to `~/.local/hamlib-openpmr` by the coordinator (`builds-7.sh`).
 
 ## Next
 
