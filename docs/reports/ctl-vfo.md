@@ -23,7 +23,7 @@ Brief `~/.local/state/openpmr/briefs/ctl-vfo.md` (job 5b of the USB control plan
 - Build `tools/build-uhsdr.sh firmware-pmr171`: see Build below.
 
 ## 4. Findings
-- The link's pre-check before a key-up (`opctl.c:151`) asks the TX check about the split VFO's frequency but without XIT; the key-up's own check adds XIT, so nothing keys outside the TX range, but a refusal shows as the key-up's reason rather than the pre-check's. Not changed (outside the brief).
+- The link's pre-check before a key-up (`opctl.c:151`) left XIT out: fixed in 1fc401b3 (§6, finding 2).
 - Merging after #241: both set the version; whichever merges second keeps 1.8 and both rows.
 
 ## 5. Receive-only radio rows (the coordinator's)
@@ -31,8 +31,17 @@ Brief `~/.local/state/openpmr/briefs/ctl-vfo.md` (job 5b of the USB control plan
 2. VFO_CTL 3 (A=B), then VFO_CTL 0: STATE rx_hz unchanged, VFO B shown.
 3. VFO_CTL 4 value 1: STATE flags bit 1 and tx_hz the other VFO's; the screen shows split. Value 0: bit 1 clear.
 4. VFO_CTL 5 value 345: STATE rit_hz 340, the strip shows RIT +340, the receive pitch moves. Value 0: off.
-5. VFO_CTL 6 value -200: STATE xit_hz -200, rx_hz unchanged. Value 0: off. No key-up.
+5. VFO_CTL 6 value -200: STATE xit_hz -200, rx_hz unchanged, tx_hz rx_hz - 200 (ctl-vfo-2). Value 0: off. No key-up.
 6. Listen-only VFO_CTL: ERROR 4. VFO_CTL 7: ERROR 3.
+
+## 6. Review fixes (ctl-vfo-2, review of #243: 0 high, 0 medium)
+1. Low, A=B answered as done when the radio's own A=B refused: fixed in 1fc401b3. `vfo_ctl` now also asks `UiDriver_AbCopyKeyed` (`ui_driver.c`, made non-static: the same test, not a copy) and answers ERROR 7, nothing copied.
+2. Low, XIT left out of the link's pre-key-up check and STATE's `tx_hz`: fixed in 1fc401b3. `keyup_hz` in the glue adds XIT by `txp_tx_hz` and clamps by `Pmr171Tune_Clamp`, the two steps `RadioManagement_SwitchTxRx` takes before its TX checks; `radio()` fills `rx_hz` and `tx_hz` with it, STATE's `tx_hz` too (plus `freq_delta()` off split, as before).
+3. Low, version 1.8 skips 1.7 (#241 not on master): no change; whichever of #241 and #243 merges second sets the version lines and `test_oproto.c` t_update again.
+4. Note, RIT and XIT exclude each other: said in `docs/protocol.md`'s VFO_CTL row and in the app's RIT and XIT labels (title), in 1fc401b3 and the docs commit after it.
+- Test: `firmware/test/test_vfoctl_glue.c` (new, in `make test`) lifts `keyup_hz`, `fill_state`, `radio`, `vfo_steps` and `vfo_ctl` from the glue by awk; on the glue before 1fc401b3 it fails 8 checks, on 1fc401b3 it passes.
+- Tests on 1fc401b3: `test_vfoctl_glue` ok; `test_oproto` 0 failed; `pytest -q pmr171/tests/test_oproto.py` 23 passed; `node --test web/test/` 336 passed, 0 failed.
+- Not known: whether the firmware compiles with `UiDriver_AbCopyKeyed` and `keyup_hz` (no firmware build run here; a merge check was running in another worktree).
 
 ## Build
 Not run: a merge check was running (`pgrep -f` found it at 15:01 UTC) and the brief caps the wait past this job's budget, so the `firmware-pmr171` build, its text, data and bss, and so the glue's compile are the coordinator's. No build was left waiting on the lock.
