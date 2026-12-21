@@ -333,8 +333,8 @@ function appRig(o) {
   const radio = new FakeRadio(Object.assign({ busy: true, goneMs: 1500, eraseMs: 2500, newRelease: 'OpenPMR 1.1' }, o)), store = I.memoryStore();
   const me = { path: '/dev/ttyACM0', vid: 0x5680, pid: 0x5740, serial: 'A2A' };
   const other = { path: '/dev/ttyACM1', vid: 0x5680, pid: 0x5740, serial: 'B07' };
-  let s = null;
-  const startUps = [], opened = [];
+  let s = null, why = '';
+  const startUps = [], opened = [], whys = [];
   const connect = async port => {                           // app.js connect(): its session, closed when start-up fails
     opened.push(port.path);
     s = new L.Session(radio.transport(), { replyMs: 2000 });
@@ -344,13 +344,14 @@ function appRig(o) {
         startUps.push(ack.release);
         await s.getState().catch(e => { if (e.code !== O.Err.UNKNOWN_TYPE) throw e; });
       });
-    } catch (e) { await s.close().catch(() => {}); }
+    } catch (e) { why = e.message; whys.push(why); await s.close().catch(() => {}); }   // quiet: kept for why()
   };
-  const win = { pmrApp: { session: () => s,
+  const win = { pmrApp: { session: () => s, why: () => why,
     reconnect: () => R.reconnect({ last: me, session: () => s, connect, ports: async () => (radio.down ? [other] : [other, me]) }) } };
   const upd = new S.SerialUpdate({ store, session: () => R.updateSession(win, null), reconnect: R.updateReconnect(win),
-    bluetooth: () => false, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 50))), ackMs: 100, confirmMs: 2000, doneMs: 10000 });
-  return { radio, store, upd, win, startUps, opened };
+    why: () => win.pmrApp.why(), bluetooth: () => false, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 50))), ackMs: 100,
+    confirmMs: 2000, doneMs: (o && o.doneMs) || 10000 });
+  return { radio, store, upd, win, startUps, opened, whys };
 }
 
 test('the cable hand-over in the app: the port gone 1.5 s, back as the writer (bit 28 only, busy to the rest) mid-erase; Done with no press', async () => {
@@ -379,4 +380,33 @@ test('the update reconnects through the page with no navigator.serial (the app\'
   assert.ok(!R.same(a, { vid: 0x5680, pid: 0x5740, serial: 'B07' }));
   assert.ok(R.same({ usbVendorId: 0x5680, usbProductId: 0x5740 }, { getInfo: () => ({ usbVendorId: 0x5680, usbProductId: 0x5740 }) }));
   assert.ok(R.isWriter({ release: 'updater' }) && !R.isWriter({ release: 'OpenPMR 1.0' }));
+});
+
+// the new firmware after the restart, as the hook sees it
+const isNew = (radio, fr) => fr.type === T.HELLO && radio.mode === 'app' && radio.release === 'OpenPMR 1.1';
+
+test('the new firmware ignores its first HELLO after the restart (seen on the radio, 6 Dec): a quiet retry, then Done', async () => {
+  let ignored = 0;
+  const r = appRig({ hook: (radio, fr) => !(isNew(radio, fr) && !ignored++) });
+  assert.equal(await r.win.pmrApp.reconnect(), true);
+  await r.upd.backup();
+  const out = await r.upd.write(NEW, () => {}, { release: 'OpenPMR 1.1' });
+  assert.deepEqual(written(r), NEW);
+  assert.equal(out.release, 'OpenPMR 1.1'); assert.ok(out.matches); assert.equal(out.checked, 'page');
+  assert.ok(ignored >= 2, 'the first HELLO ignored, a later one answered');
+  assert.ok(r.whys.some(w => /did not answer HELLO/.test(w)), 'the failed try kept quietly: ' + r.whys);
+  assert.equal(await r.store.getMark(), null);
+});
+
+test('the new firmware never answers after the restart: the quiet tries run to the cap, then one message with the last try', async () => {
+  const r = appRig({ doneMs: 3000, hook: (radio, fr) => !isNew(radio, fr) });
+  assert.equal(await r.win.pmrApp.reconnect(), true);
+  await r.upd.backup();
+  await assert.rejects(r.upd.write(NEW, () => {}, { release: 'OpenPMR 1.1' }), e => {
+    assert.equal(e.kind, 'check');
+    assert.match(e.message, /hasn't come back after the update/);
+    assert.match(e.message, /The last try: The radio did not answer HELLO/);
+    return true;
+  });
+  assert.deepEqual(written(r), NEW);
 });

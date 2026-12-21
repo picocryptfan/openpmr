@@ -91,6 +91,25 @@ test('a failed write is the port going; a close asked for is not', async () => {
   assert.equal(b2.calls.filter(c => c.cmd === 'serial_close').length, 1);
 });
 
+test('writes reach the bridge one at a time, in the order sent: the app runs each command as a task of its own', async () => {
+  const b = fakeBridge([RADIO]), t = await NativeTransport.pick(noChooser, b), got = [];
+  await t.open();
+  let busy = 0, most = 0;
+  const inv = b.invoke;
+  b.invoke = async (cmd, args, opts) => {
+    if (cmd !== 'serial_write') return inv(cmd, args, opts);
+    busy++; most = Math.max(most, busy);
+    await new Promise(r => setTimeout(r, 16 - args.data[0]));   // run at once, the later writes would finish first
+    got.push(args.data[0]); busy--;
+    return null;
+  };
+  const sent = [];
+  for (let i = 0; i < 16; i++) sent.push(t.write(new Uint8Array([i])));   // the update's window of 16 chunks
+  await Promise.all(sent);
+  assert.equal(most, 1, 'one write in flight at a time');
+  assert.deepEqual(got, [...Array(16).keys()]);
+});
+
 test('outside the app there is no bridge, so the page keeps Web Serial', () => {
   assert.equal(NativeTransport.supported(), false);
 });

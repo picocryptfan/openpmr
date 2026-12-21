@@ -336,9 +336,16 @@
       if (this.onClose) this.onClose('lost');
       this.close().catch(() => {}); // frees the port, so Connect works again
     }
+    // One write at a time, in the order sent: the app runs each command as a task of its own (tauri 2.13
+    // ipc/mod.rs respond_async spawns it), so two writes in flight could reach the port in either order, and the
+    // update's window sends 16 chunks at once.
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('serial_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+      const data = Array.from(bytes);
+      this.writes = (this.writes || Promise.resolve())
+        .then(() => (this.closing ? null : this.bridge.invoke('serial_write', { port: this.id, data })))
+        .catch(() => this.lost());
+      return this.writes;
     }
     async close() {
       const first = !this.closing;

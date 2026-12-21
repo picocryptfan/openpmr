@@ -34,6 +34,8 @@
   const WAITING = 'The link to the radio was lost. The radio is waiting with what it has: connect again (Connect, at the ' +
     'top of the page), then press "Continue the update".';
 
+  const BACK = 'The radio hasn\'t come back after the update. Turn it off and on, then press Connect.';
+
   // kind: 'refused' (nothing on the radio changed), 'waiting' (the radio waits: "Continue the update"), 'stopped'
   // (the radio's writer failed and says why), 'check' (written, but the check after the restart didn't pass)
   class UpdateError extends Error { constructor(msg, kind) { super(msg); this.kind = kind || 'stopped'; } }
@@ -64,7 +66,7 @@
   }
 
   // o: session() (the page's link or null), reconnect() (opens it again, no picker; resolves true when up),
-  // bluetooth(session), store (fwimage.js's), save(rec), now(), sleep(ms), and for the tests ackMs, linkCapMs,
+  // why() (the last quiet reconnect's failure, or ''), bluetooth(session), store (fwimage.js's), save(rec), now(), sleep(ms), and for the tests ackMs, linkCapMs,
   // confirmMs, doneMs.
   class SerialUpdate {
     constructor(o) {
@@ -212,10 +214,16 @@
     async drive(progress) {
       const say = p => { if (progress) progress(p); };
       for (;;) {
-        const s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0);
+        let s;
+        try {
+          s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0);
+        } catch (e) {   // the quiet tries after the restart ran out: say so once, with the last try's failure
+          if (!this.ended || e.kind !== 'waiting') throw e;
+          const why = this.o.why ? this.o.why() : '';
+          throw new UpdateError(BACK + (why ? ' The last try: ' + why : ''), 'check');
+        }
         if (this.ended && this.fresh.has(s) && s.radio && s.radio.release !== UPDATER) return this.verify(s, say);
-        if (this.ended && this.now() > this.doneEnd)
-          throw new UpdateError('The radio hasn\'t come back after the update. Turn it off and on, then press Connect.', 'check');
+        if (this.ended && this.now() > this.doneEnd) throw new UpdateError(BACK, 'check');
         if (this.needState) { this.needState = false; await this.ask(s); }
         const st = this.st || { state: ST.IDLE };
         if (WRITER.has(st.state) && s.radio && s.radio.release !== UPDATER && !this.ended) { await this.rehello(s); continue; }

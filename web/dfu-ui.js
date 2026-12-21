@@ -385,7 +385,7 @@
     store = s;
     flow = new F.Flow(D, { usb: navigator.usb, store: s, save: rec => link(rec).click() });
     upd = new S.SerialUpdate({ store: s, session: () => window.PmrRelink.updateSession(window, session), bluetooth, save: rec => link(rec).click(),
-      reconnect: window.PmrRelink.updateReconnect(window) });
+      reconnect: window.PmrRelink.updateReconnect(window), why: () => (window.pmrApp && window.pmrApp.why ? window.pmrApp.why() : '') });
     await upd.load();
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {
