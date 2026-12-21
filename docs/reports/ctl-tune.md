@@ -39,3 +39,14 @@ Auto tune (#233, `tune-arms-auto`): its trigger runs only on a normal TX, `!ts.t
 ## Next
 
 Fix `test_keys_hop_noise_wefax_round_trip` (read its assertion: `cd pmr171 && python3 -m pytest -q tests/test_oproto.py -k wefax`), then build firmware-pmr171 through `tools/build-uhsdr.sh` once no merge check runs.
+
+## Review of fd15a101 (review-241), fixed in 6773561c
+
+1. Medium, fixed: a tune a link started now ends when that link has no control (port closed, taken back, LEFT, timed out), as its PTT does. The tuner glue keeps the tune's source (`tune_src`: the link's port, or the radio's own key); `Pmr171Tuner_Stop(port)` stops only that port's tune; the oproto glue calls it in `port_closed` and, each poll, for every port not in control (`tune_owner_check`). A tune from the radio's key, CAT's `CAT_CTL_TUNE` included, runs on. Tests: `test_tune_glue` (t_stop) and `test_linkkeys_glue` (tune_owner_check); both cut the new functions from the glue, so they don't build without the fix. Not done: CAT's own tune still outlives a CAT session (CAT has no session).
+2. Low-medium, fixed: an app's stop goes to `Pmr171Tuner_Stop(PMR171_TUNE_ANY)`, which also cancels a start not yet taken up (`start_req`), and with nothing running does nothing (no press, so never the tuner on or off). Test: t_stop. Not host-tested: the `OP_TUNER_CTL` case in the oproto glue itself.
+3. Low, fixed: Python `needs_control` and JS `needsControl` say a TUNER_CTL start needs control and a stop doesn't; JS now has the SAT_CTL and SSTV_SEND stop rule too, as Python had. Tests: `test_oproto.py`, `tuner-ctl.test.js`.
+4. Low, fixed: a start refused at once answers ERROR 7 (the radio sending, an SWR sweep running) or 9 (the relays not yet tested) instead of TUNER_STATE; a start the tick takes up and refuses forces a TUNER_STATE push even when nothing changed (`push_again`). `docs/protocol.md`'s 0xA7 row says so (in the same commit as the code, not a docs commit of its own). Not host-tested.
+5. Low, fixed: Python and JS refuse action above 1 with BAD_VALUE when decoding; two shared vectors (`tuner_ctl_action`, `tuner_ctl_short`) run in C, Python and JS. Python's encode checks no type's values (it checks as it decodes), so it still sends action 2: left as for every other type.
+6. Info, fixed: the Tune button's tooltip names the band's stored match.
+
+Tests on the tree committed as 6773561c: test_tune_glue 0 failed; test_linkkeys_glue ok; test_oproto 0 failed (126 good, 154 bad vectors); pytest test_oproto.py 22 passed; node --test web/test/ 333 of 334, the one failure (stockbackup.test.js, "reads all 1000 channels", untouched here) passed on its rerun alone. Firmware build (`tools/build-uhsdr.sh firmware-pmr171`): not run in this job (call budget); text, data and bss not known until the coordinator's queued build of this branch.
