@@ -1393,12 +1393,119 @@ static void test_usb_bye(void)
     CHECK(oproto_usb_take(&u, pk, bn + sizeof cat, true, false, 70) == bn + sizeof cat && !u.bye, "usb: bad BYE");
 }
 
+/* #258 review: the USB interrupt's rule (oproto_usb_route) and the glue's BYE rule, point by point.
+ * rt() queues what the rule takes, as the glue does. */
+static size_t rt(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss, uint32_t t)
+{
+    const uint32_t byes = u->byes;
+    const size_t k = oproto_usb_route(u, p, n, open, hello, busy, kiss, t);
+    u->in += (uint32_t)k;
+    if (u->byes != byes) u->bye_at = u->in;
+    return k;
+}
+
+static void test_usb_route(void)
+{
+    static const uint8_t cat[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x03, 0x2E, 0x12, 0x34 };
+    static const uint8_t ptt_on[] = { 0, 0, 0, 0, 0x08 }, ptt_off[] = { 0, 0, 0, 0, 0x88 };
+    static const uint8_t k2[] = { 0xC0, 0x00, 0xC3, 0x5A, 0x10, 0x00, 0x01, 0x02, 0xC0 };
+    static const uint8_t junk[] = { 0xC3, 0x5A, 0x08, 0x00, 0x03, 0x07 };
+    static const uint8_t name[] = "app";
+    uint8_t bye[16], hello[64], pk[128], kd[64];
+    struct oproto_msg bm = { .type = OP_BYE };
+    const size_t bn = oproto_frame_msg(&bm, 9, bye, sizeof bye);
+    const size_t hn = raw(OP_HELLO, 1, name, 3, hello);
+    struct oproto_usb u;
+    size_t k;
+
+    oproto_usb_init(&u);                    /* the fix: a CAT frame after a BYE is the CAT's */
+    CHECK(rt(&u, hello, hn, false, false, false, false, 0) == hn, "route: HELLO");
+    CHECK(rt(&u, cat, sizeof cat, true, true, false, false, 1) == sizeof cat, "route: claimed CAT packet taken, as master");
+    memcpy(pk, bye, bn); memcpy(pk + bn, cat, sizeof cat);
+    k = rt(&u, pk, bn + sizeof cat, true, true, false, false, 2);
+    CHECK(k == bn && u.bye, "route: BYE+CAT: took %zu", k);
+    CHECK(rt(&u, pk + k, sizeof cat, true, true, false, false, 2) == 0, "route: BYE+CAT: the CAT's");
+    CHECK(rt(&u, ptt_off, 5, true, true, false, false, 3) == 0, "route: FT-817 PTT off after a BYE: the CAT's");
+
+    for (int i = 0; i < 20; i++) kd[i] = (uint8_t)(0x40 + i);
+    kd[0] = 0xC0; kd[1] = 0x00;
+    oproto_usb_init(&u);                    /* 1: KISS over two packets after a BYE, the second before the first drains */
+    (void)rt(&u, bye, bn, false, true, false, false, 10);
+    CHECK(rt(&u, kd, 20, false, true, false, true, 11) == 20, "1: KISS first packet");
+    CHECK(rt(&u, ptt_on, 5, true, true, false, false, 12) == 5, "1: KISS second packet stays ours, not an FT-817 PTT on");
+    oproto_usb_init(&u);                    /* 1: KISS starting while the BYE is still queued */
+    (void)rt(&u, bye, bn, false, true, false, false, 20);
+    CHECK(rt(&u, kd, 20, true, true, false, false, 21) == 20, "1: KISS behind a queued BYE: first packet");
+    CHECK(rt(&u, ptt_on, 5, true, true, false, false, 22) == 5, "1: KISS behind a queued BYE: second packet");
+
+    oproto_usb_init(&u);                    /* 2: KISS data holding C3 5A 10 00, then an FT-817 packet */
+    CHECK(rt(&u, k2, sizeof k2, false, false, false, true, 30) == sizeof k2, "2: KISS packet");
+    CHECK(rt(&u, ptt_off, 5, false, false, false, false, 31) == 0, "2: FT-817 PTT off after it is the CAT's");
+    oproto_usb_init(&u);
+    CHECK(oproto_usb_take(&u, k2, sizeof k2, false, true, 32) == sizeof k2, "2: take: KISS packet");
+    CHECK(oproto_usb_take(&u, ptt_off, 5, false, false, 33) == 0, "2: take: the tracker doesn't follow KISS");
+
+    oproto_usb_init(&u);                    /* 3: KISS data holding a valid BYE */
+    kd[0] = 0xC0; kd[1] = 0x00; memcpy(kd + 2, bye, bn); kd[2 + bn] = 0xC0;
+    k = rt(&u, kd, bn + 3, false, false, false, true, 40);
+    CHECK(k == bn + 3 && !u.bye, "3: a BYE inside KISS data ends nothing: took %zu", k);
+
+    oproto_usb_init(&u);                    /* 4: after a BYE, a link frame's tail more than 500 ms late */
+    (void)rt(&u, bye, bn, false, true, false, false, 50);
+    CHECK(rt(&u, hello, hn - 5, true, true, false, false, 51) == hn - 5, "4: frame start");
+    CHECK(rt(&u, hello + hn - 5, 5, false, true, false, false, 51 + OPROTO_IDLE_MS) == 5, "4: its 5-byte tail isn't FT-817's");
+
+    oproto_usb_init(&u);                    /* 5: the CAT waits while the BYE is queued */
+    memcpy(pk, bye, bn); memcpy(pk + bn, cat, sizeof cat);
+    k = rt(&u, pk, bn + sizeof cat, false, true, false, false, 60);
+    CHECK(k == bn && oproto_usb_cat_wait(&u), "5: the CAT waits for the queued BYE");
+    u.out += (uint32_t)bn; oproto_usb_byed(&u);
+    CHECK(!oproto_usb_cat_wait(&u), "5: the BYE drained: the CAT goes");
+
+    oproto_usb_init(&u);                    /* the glue's rule: BYE then HELLO */
+    memcpy(pk, bye, bn); memcpy(pk + bn, hello, hn);
+    k = rt(&u, pk, bn + hn, false, true, false, false, 70);
+    CHECK(k == bn && rt(&u, pk + k, hn, true, true, false, false, 70) == hn, "BYE then HELLO: both the link's");
+    u.out += (uint32_t)bn; oproto_usb_byed(&u); u.out += (uint32_t)hn; oproto_usb_hello(&u);
+    CHECK(!u.bye && rt(&u, cat, sizeof cat, true, true, false, false, 71) == sizeof cat, "BYE then HELLO: the new claim holds");
+    oproto_usb_init(&u);                    /* a HELLO decoded before a queued BYE doesn't reopen the claim */
+    (void)rt(&u, hello, hn, false, false, false, false, 80);
+    (void)rt(&u, bye, bn, true, true, false, false, 81);
+    u.out += (uint32_t)hn; oproto_usb_hello(&u);
+    CHECK(u.bye, "HELLO before a queued BYE: still ended");
+
+    oproto_usb_init(&u);                    /* 7: a frame failing its CRC hides a BYE the decoder finds by rescanning */
+    memcpy(pk, junk, 6); memcpy(pk + 6, bye, bn); pk[6 + bn] = 0x11; pk[7 + bn] = 0x22;
+    CHECK(rt(&u, pk, bn + 8, false, true, false, false, 90) == bn + 8 && !u.bye, "7: the tracker misses the BYE");
+    CHECK(rt(&u, cat, sizeof cat, true, true, false, false, 91) == sizeof cat, "7: claimed until the main loop decodes it");
+    u.out = u.in; oproto_usb_byed(&u);
+    CHECK(rt(&u, ptt_off, 5, false, true, false, false, 92) == 0, "7: the BYE the main loop decoded ends the session");
+    oproto_usb_init(&u);                    /* 7: after a bad frame, no CAT exception until drained with the decoder idle */
+    (void)rt(&u, bye, bn, false, true, false, false, 100);
+    memcpy(pk, junk, 6); memset(pk + 6, 0, 10);
+    (void)rt(&u, pk, 16, true, true, false, false, 101);
+    CHECK(rt(&u, ptt_off, 5, true, true, false, false, 102) == 5, "7: lost: as master");
+    CHECK(rt(&u, ptt_off, 5, false, true, true, false, 103) == 5, "7: decoder in a frame: as master");
+    CHECK(rt(&u, ptt_off, 5, false, true, false, false, 104) == 0, "7: drained, decoder idle: the CAT's again");
+
+    oproto_usb_init(&u);                    /* 10: BYE + A5 ending a packet: the lone A5 is the CAT's */
+    memcpy(pk, bye, bn); pk[bn] = 0xA5;
+    k = rt(&u, pk, bn + 1, false, true, false, false, 110);
+    CHECK(k == bn && rt(&u, pk + k, 1, true, true, false, false, 110) == 0, "10: lone A5 after a BYE");
+
+    oproto_usb_init(&u);                    /* no BYE: as master */
+    (void)rt(&u, hello, hn, false, false, false, false, 120);
+    CHECK(rt(&u, ptt_on, 5, false, true, false, false, 121) == 5, "no BYE: the claim holds");
+    CHECK(rt(&u, ptt_on, 5, false, false, false, false, 122) == 0, "no claim, nothing open: the CAT's");
+}
+
 int main(void)
 {
     t_keydone();
     t_pager();
     test_settab();
     test_usb_bye();
+    test_usb_route();
     t_sstv();
     t_wefax();
     t_update();

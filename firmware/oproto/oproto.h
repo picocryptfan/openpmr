@@ -517,8 +517,15 @@ struct oproto_usb {
     uint8_t h;                          /* the open frame's header bytes so far */
     uint16_t left;                      /* its payload and CRC bytes still to come */
     uint32_t last_ms;                   /* its last byte */
+    uint16_t crc_run;                   /* the open frame's CRC so far */
     bool bye;                           /* a BYE ended the session: its HELLO's claim no longer holds the port */
+    bool lost;                          /* a frame failed its CRC, or the decoder is in one not followed here:
+                                         * the decoder rescans where this can't, so no CAT exception until
+                                         * the ring drains with the decoder idle */
+    bool other;                         /* a packet not followed here went to the ring since it last drained */
     uint32_t byes;                      /* BYEs seen: the caller tells which call ended at one */
+    uint32_t in, out, bye_at;           /* bytes queued (interrupt), taken by the main loop, and the count at the
+                                         * last BYE's last byte (interrupt) */
 };
 void oproto_usb_init(struct oproto_usb *u);
 /* How many bytes from the start of p (n) are the link's: 0 when the packet isn't (it goes to the CAT),
@@ -528,6 +535,20 @@ void oproto_usb_init(struct oproto_usb *u);
  * main loop sees it): claimed counts only while no BYE has ended the session.  The caller clears bye
  * when the main loop has decoded a HELLO that came after the BYE. */
 size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool claimed, bool other, uint32_t now_ms);
+/* The USB interrupt's rule, per packet (the glue asks again for the rest after a BYE): how many bytes from
+ * the start of p go to the ring (0: the packet is the CAT's).  open: bytes are queued (op_open); hello: a
+ * HELLO's claim (rts.hello); busy: the main loop's decoder is inside a frame; kiss: KISS wants the packet.
+ * The caller reads busy and kiss only while !open, when the main loop leaves the decoder and the KISS port
+ * alone, and passes false otherwise.  A packet goes to the ring exactly when master's gate takes it (open,
+ * hello, busy, a C3 5A start, kiss), except one that starts a CAT frame (A5 A5, or a 5-byte FT-817
+ * command) after a BYE while nothing else is open: that one is the CAT's. */
+size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss,
+                        uint32_t now_ms);
+/* Main loop, the USB interrupt masked: a HELLO, or a BYE, was decoded on the USB port. */
+void oproto_usb_hello(struct oproto_usb *u);
+void oproto_usb_byed(struct oproto_usb *u);
+/* Main loop: the CAT's bytes wait while a BYE the interrupt saw is still queued ahead of them. */
+bool oproto_usb_cat_wait(const struct oproto_usb *u);
 /* Drops the link's PTT when its keep-alive lapsed. */
 void oproto_link_tick(struct oproto_link *l, uint32_t now_ms);
 /* Sends m: as the reply to seq, or as a push (seq < 0) with the link's own count. */

@@ -1655,6 +1655,25 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
     return n;
 }
 
+/* The rule as e1818b6c's glue had it, behind the seam the #258 review asked for. */
+size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss,
+                        uint32_t now_ms)
+{
+    if (n == 0) return 0;
+    const bool start = p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1);
+    const bool claimed = !u->bye && (open || hello || busy || start);
+    return oproto_usb_take(u, p, n, claimed, !claimed && kiss, now_ms);
+}
+
+void oproto_usb_hello(struct oproto_usb *u)
+{
+    if ((int32_t)(u->bye_at - u->out) <= 0) u->bye = false;
+}
+
+void oproto_usb_byed(struct oproto_usb *u) { (void)u; }
+
+bool oproto_usb_cat_wait(const struct oproto_usb *u) { (void)u; return false; }
+
 void oproto_link_tick(struct oproto_link *l, uint32_t now_ms)
 {
     l->now_ms = now_ms;
