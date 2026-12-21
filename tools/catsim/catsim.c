@@ -28,6 +28,7 @@ static struct {
     uint8_t  ma, mb;
     bool     vfo_b, split, tx;
     uint8_t  s_meter;
+    uint8_t  po_bar, swr4;      /* 0x0B d22 in TX, d23: the stub's meters */
     txp_settings_t txp;
 } r;
 static int master = -1;
@@ -80,13 +81,16 @@ static void op_ptt(bool tx)
 }
 static bool op_in_tx(void) { return r.tx; }
 static void op_power_off(void) { ev("POWER_OFF"); }
+/* level commands (0x28 power, 0x21 the TUNE key, ...): the value the dispatcher passes */
+static void op_level(uint8_t cmd, int32_t v) { ev("LEVEL %02X %d", cmd, (int)v); }
 static uint8_t op_status(uint8_t out[27])
 {
     cat_status_t s;
     memset(&s, 0, sizeof s);
     s.tx = r.tx; s.mode_a = r.ma; s.mode_b = r.mb; s.freq_a = r.fa; s.freq_b = r.fb;
     s.vfo_b = r.vfo_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
-    s.voltage_mv = 12000; s.s_or_po = r.s_meter; s.meter_is_po = r.tx;
+    s.voltage_mv = 12000; s.s_or_po = r.tx ? r.po_bar : r.s_meter; s.meter_is_po = r.tx;
+    s.saa_type = 0; s.saa = r.swr4;     /* d23: SWR x 4, the last TX value */
     return cat_status_encode(&s, out);
 }
 
@@ -117,13 +121,14 @@ int main(int argc, char **argv)
     signal(SIGTERM, on_term); signal(SIGINT, on_term); signal(SIGPIPE, SIG_IGN);
 
     r.fa = r.fb = 14074000u; r.ma = r.mb = CAT_M_USB; r.s_meter = 5;
+    r.po_bar = 32; r.swr4 = 6;          /* 2 W in power range 0 (W x 16), SWR 1.5 */
     txp_settings_default(&r.txp);
     r.txp.tx_lock = false; r.txp.tx_range = TXP_RANGE_FILTERS;   /* the shipped default */
 
     static struct cat_radio_ops ops;
     ops.set_freq = op_freq; ops.set_mode = op_mode; ops.set_ptt = op_ptt;
     ops.select_vfo = op_vfo; ops.set_split = op_split; ops.fill_status = op_status;
-    ops.in_tx = op_in_tx; ops.power_off = op_power_off;
+    ops.in_tx = op_in_tx; ops.power_off = op_power_off; ops.set_level = op_level;
     static struct cat_ctx c;
     cat_ctx_init(&c, &ops, op_send);
 
