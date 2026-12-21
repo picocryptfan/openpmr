@@ -260,6 +260,7 @@
     if (!state) return;
     if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
     ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
+    showVfo();
     if (state.mode !== rowAt) readRow();
     showMode();
     const list = (FILTERS[state.mode] || []).slice();
@@ -309,6 +310,31 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  // ctl-vfo (1.8): A/B, A=B, split, RIT and XIT by VFO_CTL (cap bit 21), as the radio's own keys; STATE answers
+  function vfoEl(id) { return document.getElementById(id); }
+  function showVfo() {
+    const row = vfoEl('vfo-row');
+    const V = window.OprotoVfo;
+    if (!row || !V) return;
+    row.hidden = !(session && session.has(O.Cap.VFO));
+    const v = V.view(state);
+    vfoEl('vfo-now').textContent = V.summary(state);
+    vfoEl('vfo-split').checked = v.split;
+    for (const [id, hz] of [['vfo-rit', v.rit], ['vfo-xit', v.xit]]) if (document.activeElement !== vfoEl(id)) vfoEl(id).value = String(hz);
+    for (const el of row.querySelectorAll('button, input')) el.disabled = !control();
+  }
+  async function vfo(what, value) {
+    const V = window.OprotoVfo;
+    if (!V || !session || !control()) return;
+    try { state = await session.vfo(V.request(what, value)); showState(); } catch (e) { say(e.message); }
+  }
+  if (vfoEl('vfo-row')) {
+    vfoEl('vfo-swap').onclick = () => vfo('swap');
+    vfoEl('vfo-copy').onclick = () => vfo('copy');
+    vfoEl('vfo-split').onchange = e => vfo('split', e.target.checked);
+    vfoEl('vfo-rit').onchange = e => vfo('rit', e.target.value);
+    vfoEl('vfo-xit').onchange = e => vfo('xit', e.target.value);
+  }
   ui.power.onchange = () => {
     if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });

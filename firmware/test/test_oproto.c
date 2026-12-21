@@ -991,7 +991,7 @@ static void t_update(void)
 {
     struct oproto_msg m, d;
     static uint8_t b[OPROTO_PAYLOAD_MAX], data[OPROTO_UPD_CHUNK_MAX];
-    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 6u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.6, power-steps)");
+    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 8u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.8, ctl-vfo; power-steps)");
     CHECK(oproto_type_from(OP_UPDATE_BEGIN) == 1 && oproto_type_from(OP_UPDATE_CHUNK) == 1 && oproto_type_from(OP_UPDATE_END) == 1
           && oproto_type_from(OP_FLASH_READ) == 1 && oproto_type_from(OP_UPDATE_GET) == 1 && oproto_type_from(OP_UPDATE_STATE) == 2
           && oproto_type_from(OP_UPDATE_ACK) == 2 && oproto_type_from(OP_FLASH_DATA) == 2, "update: directions");
@@ -1289,6 +1289,26 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
+/* ctl-vfo (1.8): VFO_CTL, u8 action and s16 value, control, checked as the radio checks it */
+static void t_vfo_ctl(void)
+{
+    struct oproto_msg m, d;
+    uint8_t b[16];
+    CHECK(OP_VFO_CTL == 0xA3 && OPROTO_CAP_VFO == (1u << 21) && oproto_type_from(OP_VFO_CTL) == 1 && OPROTO_MINOR == 8u, "vfo ctl: 0xA3, bit 21, client to radio, 1.8");
+    memset(&m, 0, sizeof m); m.type = OP_VFO_CTL; m.u.vfo_ctl.action = OPROTO_VFO_RIT; m.u.vfo_ctl.value = -340;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_VFO_CTL_LEN && b[0] == 5 && b[1] == 0xAC && b[2] == 0xFE, "vfo ctl layout");
+    CHECK(oproto_msg_decode(OP_VFO_CTL, b, (size_t)k, &d) == OPE_OK && d.u.vfo_ctl.action == OPROTO_VFO_RIT && d.u.vfo_ctl.value == -340, "vfo ctl decode");
+    CHECK(oproto_needs_control(&d), "vfo ctl needs control");
+    CHECK(oproto_msg_decode(OP_VFO_CTL, b, 2u, &d) == OPE_BAD_LENGTH, "vfo ctl short");
+    b[0] = 7; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_BAD_VALUE, "vfo ctl action 7");
+    b[0] = OPROTO_VFO_SPLIT; b[1] = 2; b[2] = 0; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_BAD_VALUE, "vfo split 2");
+    b[1] = 1; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_OK && d.u.vfo_ctl.value == 1, "vfo split on");
+    b[0] = OPROTO_VFO_XIT; b[1] = 0xC4; b[2] = 0x04; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_BAD_VALUE, "vfo xit 1220");
+    b[1] = 0x50; b[2] = 0xFB; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_OK && d.u.vfo_ctl.value == -1200, "vfo xit -1200");
+    b[0] = OPROTO_VFO_COPY; b[1] = 0xFF; b[2] = 0x7F; CHECK(oproto_msg_decode(OP_VFO_CTL, b, 3u, &d) == OPE_OK, "vfo copy: its value not read");
+}
+
 int main(void)
 {
     t_keydone();
@@ -1297,6 +1317,7 @@ int main(void)
     t_sstv();
     t_wefax();
     t_update();
+    t_vfo_ctl();
     t_keys();
     t_messages();
     t_ft8();

@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            6u
+#define OPROTO_MINOR            8u   /* 1.8 ctl-vfo, after 1.7 (ctl-tune, #241) */
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -55,6 +55,7 @@ enum oproto_type {
     OP_GPS = 0x99,
     OP_JS8_LIST = 0x9A, OP_JS8_MSG = 0x9B, OP_JS8_TABLE = 0x9C, OP_JS8_CTL = 0x9D, OP_JS8_SEND = 0x9E, OP_JS8_TX = 0x9F,
     OP_KEY_LIST = 0xA0, OP_KEY_SET = 0xA1, OP_KEY_CLEAR = 0xA2,
+    OP_VFO_CTL = 0xA3,   /* ctl-vfo (1.8) */
     OP_CRYPT_STATE = 0xA5,
     OP_HOP_STATE = 0xA4,
     OP_TIME_SET = 0xA6,
@@ -300,6 +301,7 @@ struct oproto_msg {
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
         struct { uint8_t slot; } sat_clear;   /* SAT_CLEAR */
         struct { uint8_t action, slot, pos; uint32_t down_hz, up_hz; int32_t lat_e7, lon_e7, alt_dm; } sat_ctl;   /* SAT_CTL */
+        struct { uint8_t action; int16_t value; } vfo_ctl;   /* VFO_CTL (ctl-vfo, 1.8) */
         struct { uint8_t state, slot, time_src, pos_src; uint16_t az_x10; int16_t el_x10; int32_t rate_mms, rx_hz, tx_hz;
                  uint32_t down_hz, up_hz, rise_s, peak_s, set_s; uint8_t peak_el; } sat_state;   /* SAT_STATE */
         struct { uint8_t pic, mode; uint16_t row, x0, n; const uint8_t *px; } sstv_row;   /* SSTV_ROW, SSTV_PUT: n pixels, 2n bytes */
@@ -398,6 +400,17 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */
 #define OPROTO_CAP_NOISE        (1u << 24)
 #define OPROTO_NOISE_STATE_LEN  10u
+/* ctl-vfo (1.8, cap bit 21): VFO_CTL (0xA3, control) u8 action, s16 value: the radio's own VFO keys over the link.
+   0 A/B (the A/B key: the other VFO active), 1 VFO A, 2 VFO B (the A/B key when the other is active), 3 A=B (A/B held:
+   the active VFO's frequency and mode into the other), 4 split (value 0 off, 1 on: the SPLIT key's setter), 5 RIT and
+   6 XIT (value Hz, -1200 to 1200, to the nearest 20, 0 off: R/X's offsets, as CAT sets them). Answered by STATE as set;
+   ERROR 7 while TX is on or asked for, as STATE_SET's frequencies; the value of actions 0-3 is not read */
+#define OPROTO_CAP_VFO          (1u << 21)
+#define OPROTO_VFO_CTL_LEN      3u
+enum { OPROTO_VFO_SWAP = 0, OPROTO_VFO_A = 1, OPROTO_VFO_B = 2, OPROTO_VFO_COPY = 3, OPROTO_VFO_SPLIT = 4,
+       OPROTO_VFO_RIT = 5, OPROTO_VFO_XIT = 6, OPROTO_VFO_ACTION_MAX = 6 };
+#define OPROTO_VFO_OFFSET_MAX   1200   /* RIT and XIT, Hz: uikeys.h UK_RX_MAX_HZ */
+int oproto_vfo_ctl_check(uint8_t action, int16_t value);   /* 0: VFO_CTL's action and value hold */
 #define OPROTO_NOISE_NR         0x01u
 #define OPROTO_NOISE_NB         0x02u
 #define OPROTO_NOISE_AUTO_NOTCH 0x04u

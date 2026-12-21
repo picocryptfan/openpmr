@@ -22,6 +22,7 @@
 #include "pmr171_font.h"
 #include "uhsdr_keypad.h"
 #include "pmr171_cat_glue.h"
+#include "pmr171_mainview_glue.h"   /* ctl-vfo: the strip shows split, RIT and XIT */
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -427,6 +428,38 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
             if (d < best_d) { best_d = d; best = i; }
         }
         RadioManagement_SetPowerLevel(ts.band, (power_level_t)best);
+    }
+    return true;
+}
+
+/* ctl-vfo (1.8): VFO_CTL through the code the radio's own keys run: A/B (UK_A_SWAP_AB), A=B (A/B held,
+   UK_A_COPY_AB), SPLIT (UK_A_SPLIT: CAT's setter) and R/X's RIT and XIT (CAT's setters, 20 Hz steps). Each moves
+   the RX or TX frequency, so none while keyed or a key-up is asked (ERROR 7), as STATE_SET's frequencies. A key-up
+   in split or with XIT is checked later by RadioManagement_SwitchTxRx on the frequency it keys, as any key-up.
+   false: refused with an ERROR, nothing changed */
+static int16_t vfo_steps(int16_t hz)   /* to UHSDR's 20 Hz steps, the nearest, as uikeys.c uk_rx_hz */
+{
+    return (int16_t)(hz >= 0 ? (hz + 10) / 20 : -((-hz + 10) / 20));
+}
+
+static bool vfo_ctl(const struct oproto_msg *m, uint8_t seq)
+{
+    struct opctl_radio r;
+    radio(&r);
+    if (!opctl_may_retune(&P->ctl, &r)) {
+        send_error(OPE_BUSY, m->type, seq);
+        return false;
+    }
+    const int16_t v = m->u.vfo_ctl.value;
+    switch (m->u.vfo_ctl.action) {
+    case OPROTO_VFO_SWAP:  UiDriver_Pmr171Action(P171_UA_SWAP); break;
+    case OPROTO_VFO_A:     if (is_vfo_b()) UiDriver_Pmr171Action(P171_UA_SWAP); break;
+    case OPROTO_VFO_B:     if (!is_vfo_b()) UiDriver_Pmr171Action(P171_UA_SWAP); break;
+    case OPROTO_VFO_COPY:  UiDriver_Pmr171Action(P171_UA_COPY); break;
+    case OPROTO_VFO_SPLIT: if ((v != 0) != (is_splitmode() != 0)) Pmr171Cat_SetSplit(v != 0); Pmr171MainView_Refresh(); break;
+    case OPROTO_VFO_RIT:   Pmr171UiKeys_SetRit(vfo_steps(v)); Pmr171MainView_Refresh(); break;
+    case OPROTO_VFO_XIT:   Pmr171UiKeys_SetXit(vfo_steps(v)); Pmr171MainView_Refresh(); break;
+    default:               send_error(OPE_BAD_VALUE, m->type, seq); return false;   /* the decoder refuses it first */
     }
     return true;
 }
@@ -954,6 +987,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     case OP_STATE_SET:
         if (set_state(m, seq))
+            send_state(seq);
+        break;
+    case OP_VFO_CTL:   /* ctl-vfo (1.8) */
+        if (vfo_ctl(m, seq))
             send_state(seq);
         break;
     case OP_SUBSCRIBE: {
@@ -1584,7 +1621,7 @@ void Pmr171Oproto_Poll(int connected)
     const uint32_t now = HAL_GetTick();
     if (!inited) {
         for (int i = 0; i < OP_PORTS; i++) {
-            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
+            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | OPROTO_CAP_VFO | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             opctl_init(&ports[i].ctl);
