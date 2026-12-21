@@ -2,7 +2,7 @@
 
 ## Open and use
 
-1. Hold the knob or MENU for the Apps grid, then press 8, or turn to the Settings tile and press.
+1. Press MENU or hold the knob for the Apps grid, then press 8, or turn to the Settings tile and press.
 2. The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM (13 groups). Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
 3. Inside a group, turn the knob to pick a setting. Its help text shows under the list.
 4. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.

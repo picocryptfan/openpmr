@@ -48,12 +48,14 @@ enum uk_act {
     UK_A_TONE_BURST,    /* channel mode's BW held: the FM tone burst (in FM), else the next RX filter */
     UK_A_SPLIT,         /* SPLIT pressed: split on or off (the glue's glue_set_split, the other VFO for TX) */
     UK_A_TX_LOCK,       /* PA held (keys-ind): arg 1 TX off (the TX lock setting on), 0 TX on; the glue sets the row */
+    UK_A_PANEL_EDIT,    /* menus-fix: a panel's row entered or left (uk_state_t.edit), arg the row */
     UK_ACTS
 };
 enum uk_panel {
     UK_P_NONE = 0, UK_P_BAND, UK_P_CW, UK_P_SPLIT, UK_P_CTCSS, UK_P_AF, UK_P_RF, UK_P_USBA,
     UK_P_RIT, UK_P_SPAN, UK_P_DSP, UK_P_PA, UK_P_MODES,
     UK_P_M_SSB, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI,   /* each mode's settings: right on its Modes row */
+    UK_P_KEYDIR,   /* menus-fix: MENU held on the main screen, what every key does (uk_keydir); no rows of its own */
     UK_PANELS
 };
 
@@ -70,7 +72,7 @@ const uk_entry_t *uk_map(unsigned screen, unsigned key);
 /* Stock key code (firmware/keys) to key, UK_KEYS for none; *arg gets the digit, or the
  * way for the arrows (+1 up and right, -1 down and left). MENU (code 10) is UK_MENU and the
  * knob press (KEY_KNOB, PG9) UK_ENC: in the lists and the typed frequency the two do the
- * same, and on the main screen MENU short has no job. */
+ * same, and on the main screen MENU short opens the Apps grid (menus-fix). */
 unsigned uk_key_of_code(uint8_t code, int *arg);
 
 /* Who has the keys: the main screen (our map), channel mode, UHSDR's menu while the key
@@ -152,7 +154,9 @@ enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 /* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
  * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
 enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
-    UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
+    UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR,   /* keys-ind: the PA panel's */
+    UK_SET_SWR_TRIP, UK_SET_TX_TIMER, UK_SET_PA_TEMP, UK_SET_ATU, UK_SET_ATU_AUTO, UK_SET_ATU_ACCEPT,   /* menus-fix: the PA panel's too */
+    UK_SETS };
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
  * 0x2A and 0x2C), in Hz, multiples of 20 within +-1200. RIT moves receive only (UHSDR's ts.rit_value),
@@ -267,6 +271,10 @@ uint32_t uk_ft8_dial(uint32_t hz);
 uint32_t uk_band_hz(unsigned band, unsigned mode);
 
 typedef struct { const char *key, *what; } uk_pair_t;
+/* menus-fix (the owner, 21 Dec 2026): MENU held on the main screen lists what every key does,
+ * short press and hold (docs/keys-plan.md, the manual's key chapter): a row per key, UK_P_KEYDIR. */
+extern const uk_pair_t uk_keydir[];
+extern const unsigned uk_keydir_count;
 
 #define UK_BAR_MS     5000u   /* the key line stays this long after a key */
 #define UK_BW_MS      UK_BAR_MS   /* the width open with no turn closes after this (the key line's time) */
@@ -290,6 +298,8 @@ typedef struct {
     uk_rx_t rx;                     /* R/X: RIT, XIT or off, and the offsets (dead-keys) */
     uint8_t bw_open;                /* bw-cycle part 2: BW opened the width, the knob turns it */
     uint32_t bw_ms;                 /* its time left with no turn */
+    uint8_t edit;                   /* menus-fix: the panel's row entered: the knob steps its value, a press leaves it */
+    uint8_t back, back_row;         /* menus-fix: the page a panel's hold goes back to (UK_P_MODES, else the main screen) and its row */
 } uk_state_t;
 
 typedef struct {

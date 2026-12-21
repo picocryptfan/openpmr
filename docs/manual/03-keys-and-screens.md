@@ -10,7 +10,7 @@ This is the main screen's key table. Other screens use the same keys differently
 |---|---|---|
 | Knob, turn | Tunes. | |
 | Knob, press | Next tuning step. | The Apps grid. |
-| MENU | Nothing on the main screen. | The Apps grid. |
+| MENU | The Apps grid. | A list of what every key does, press and hold. Turn to read it, press MENU to close it. |
 | Up, down | Tunes. | Ten steps at each repeat while held. |
 | Left, right | One tuning step. | Scan. |
 | 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. The other keys do nothing on a hold. <!-- TX --> |
@@ -23,7 +23,7 @@ This is the main screen's key table. Other screens use the same keys differently
 | RF | The RF and IF panel. | The USB audio panel. |
 | R/X | Steps off, RIT, XIT, off. | The RIT and XIT panel. |
 | NR | Noise reduction. | The display choice. |
-| DSP | The DSP panel. | Noise reduction off. |
+| DSP | The DSP panel. | Noise reduction and the notches off. Hold again to turn them back on as they were. |
 | PA | The Power panel. | TX lock on or off. <!-- TX --> |
 | TUNE | The radio's own tuner on or off. | Tune carrier. Held off for now: see [chapter 5](05-transmitting.md). <!-- TX --> |
 | `.` | The DMR screen. DMR is groundwork only. | A carrier for tuning. Any key, PTT or 30 s ends it. <!-- TX --> |
@@ -43,15 +43,15 @@ Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
 
 ## The panels
 
-A panel is a short list of settings a key opens. Turn the knob to pick a row, press to change it, press again to keep it.
+A panel is a short list of settings a key opens. Turn the knob to pick a row. Press the knob or MENU to change it: the value shows between < and >, and turning changes it. Press again to go back to picking rows. ▲ ▼ also pick a row and ◀ ▶ also change the value. Hold the knob or MENU to go back a page: to the Modes list for a panel opened from there, else to the main screen. The panel's own key also closes it.
 
 | Panel | Opened by | Rows |
 |---|---|---|
 | Audio | AF | Volume (0-30), Line out, Treble, Bass |
 | RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
-| Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed |
+| Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed. A change of Span or Range redraws the spectrum, then the panel over it. |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
-| Power | PA | Power step (1-25, new setting starts at 5), Watt protection (1-50 W, default 25), TX range, Tune power |
+| Power | PA | Power step (1-25, new setting starts at 5), Watt protection (1-50 W, default 25), TX range, Tune power, SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR. The last six are the same settings as in Settings, not copies. |
 | CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), USB/line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
@@ -87,7 +87,7 @@ State: the screen, the spectrum and the waterfall work (seen on a radio, 1 Dec 2
 
 ## The Apps grid
 
-Hold the knob or MENU on the main screen. A grid of tiles, four across, opens. Turn the knob to pick, press to open, press 1 to 9 to open that tile, hold MENU to go back. A second page follows the last tile.
+Press MENU or hold the knob on the main screen. A grid of tiles, four across, opens. Turn the knob to pick, press to open, press 1 to 9 to open that tile, hold MENU to go back. A second page follows the last tile.
 
 The tiles named in this project's notes: Settings (press 8), APRS, HFSS, TEXT, A-CALL, RADIO, MUSIC, ABOUT, GPS and FT8.
 

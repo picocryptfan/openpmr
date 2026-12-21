@@ -420,6 +420,7 @@ static void mode_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
 static void list_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
 {
     if (st.panel == UK_P_MODES) { mode_row(c, i, x, y, w, rh); return; }
+    if (st.panel == UK_P_KEYDIR) { pop_row(c, i, x, y, w, rh, uk_keydir[i].key, uk_keydir[i].what); return; }   /* menus-fix */
     const uk_band_t* b = &uk_bands[st.band[i]];
     char t[24];
     const bool now = df.tune_new >= b->lo && df.tune_new <= b->hi;
@@ -459,6 +460,8 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     char t[36];
     if (p->row[i].src == UK_SRC_MENU)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
+    else if (p->row[i].src == UK_SRC_SET && st_find(uk_set_key(p->row[i].ctl)) >= 0)   /* menus-fix: the Settings row's own words ("off", 1.5) */
+        st_text((unsigned)st_find(uk_set_key(p->row[i].ctl)), st.val[st.panel][i], t, sizeof t - 2);
     else
         uk_row_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
     if (st.panel == UK_P_DSP && p->row[i].src == UK_SRC_RX && p->row[i].ctl == RXP_NB)
@@ -468,6 +471,12 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     }
     if (p->row[i].src == UK_SRC_NONE)
         strcat(t, " *");
+    if (i == st.row && st.edit)
+    {   /* menus-fix: the row entered: the knob steps this value */
+        char e[40];
+        snprintf(e, sizeof e, "< %s >", t);
+        snprintf(t, sizeof t, "%s", e);
+    }
     pop_row(c, i, 24, y, 272, PANEL_RH, p->row[i].label, t);
 }
 
@@ -492,7 +501,7 @@ static void draw_panel(int only)
         list_drawn = st.row;
         return;
     }
-    pop_frame(m->col, p->nrows, PANEL_RH, p->title, "MENU closes");
+    pop_frame(m->col, p->nrows, PANEL_RH, p->title, "hold: back");
     for (int i = 0; i < p->nrows; i++)
         panel_row(m->col, p, i, y);
     list_drawn = st.row;
@@ -589,7 +598,10 @@ static bool panel_set(unsigned i)
     else if (r->src == UK_SRC_CW)
         Pmr171Cat_CwSet(r->ctl, st.val[st.panel][i]);
     else if (r->src == UK_SRC_SPEC)
+    {   /* menus-fix: Span and Range re-init the spectrum (UiSpectrum_Init clears its window), under the panel */
         spec_set(r->ctl, st.val[st.panel][i]);
+        return r->ctl != UK_SPEC_WFSPEED;
+    }
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
         (void)RadioManagement_SetPowerStep((uint8_t)st.val[st.panel][i]);
@@ -644,8 +656,8 @@ static void draw_list(void)
     if (m == NULL)
         return;
     const mv_colours_t* c = m->col;
-    const bool modes = st.panel == UK_P_MODES;
-    const int n = modes ? (int)UK_MODES : st.nb;
+    const bool modes = st.panel == UK_P_MODES, keydir = st.panel == UK_P_KEYDIR;
+    const int n = modes ? (int)UK_MODES : keydir ? (int)uk_keydir_count : st.nb;
     const int v = n < LIST_VIS ? n : LIST_VIS;
     const int rh = LIST_RH, x = 24, w = 272, y = pop_y(v, rh);
     const int top0 = list_drawn >= 0 && list_drawn < n ? list_top : 0;
@@ -675,6 +687,7 @@ static void draw_list(void)
         UiLcdHy28_DrawFullRect(x + 2, y + 18, v * rh + 3, w - 4, col(c->panel));
     }
     else if (modes) pop_frame(c, v, rh, "Modes", "");
+    else if (keydir) pop_frame(c, v, rh, "Keys: press ; hold", "MENU closes");
     else pop_frame(c, v, rh, "Band", "MENU tunes there");
     for (int i = top; i < top + v; i++)
         list_row(c, i, x, yb, w, rh);
@@ -875,17 +888,26 @@ static void apply(unsigned key, uint8_t kind, int arg)
         break;
     case UK_A_LIST_ROW: draw_list(); break;
     case UK_A_PANEL_ROW: draw_panel(-1); break;
-    case UK_A_PANEL_SET: draw_panel(panel_set((unsigned)o.arg) ? -1 : (int)o.arg); break;
+    case UK_A_PANEL_SET:   /* menus-fix: a change that moved other rows, or redrew the spectrum under the panel (Span, Range), draws it whole */
+        if (panel_set((unsigned)o.arg)) list_drawn = -1;
+        draw_panel((int)o.arg);
+        break;
+    case UK_A_PANEL_EDIT: draw_panel((int)o.arg); break;   /* menus-fix: the row entered or left */
     case UK_A_NR:          /* NR key: NR on or off, the auto notch kept (none in FM) */
         Pmr171Menu_ModeSet(UK_MENU_NR, !Pmr171Menu_ModeGet(UK_MENU_NR));
         st.msg = Pmr171Menu_ModeGet(UK_MENU_NR) ? "NR on" : "NR off";
         break;
-    case UK_A_NR_OFF:      /* long DSP: NR and the notches off */
-        Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, 0);   /* DSP_SWITCH_OFF */
-        st.msg = "DSP off";
+    case UK_A_NR_OFF:      /* long DSP: NR and the notches off; held again (menus-fix), back to the state it turned off */
+    {
+        static int32_t dsp_was = DSP_SWITCH_NR;   /* never on since the start: NR */
+        const int32_t now = Pmr171Menu_ModeGet(UK_MENU_DSP_MODE);
+        if (now != DSP_SWITCH_OFF) { dsp_was = now; Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, DSP_SWITCH_OFF); }
+        else Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, dsp_was);
+        st.msg = Pmr171Menu_ModeGet(UK_MENU_DSP_MODE) != DSP_SWITCH_OFF ? "DSP on" : "DSP off";
         break;
+    }
     case UK_A_PANEL:
-        if (st.panel == UK_P_BAND || st.panel == UK_P_MODES) { list_drawn = -1; draw_list(); }   /* opened: the whole list */
+        if (st.panel == UK_P_BAND || st.panel == UK_P_MODES || st.panel == UK_P_KEYDIR) { list_drawn = -1; draw_list(); }   /* opened: the whole list */
         else if (uk_panel(st.panel)) { list_drawn = -1; panel_load(); draw_panel(-1); }
         else st.msg = "That panel comes in a later image";
         break;
