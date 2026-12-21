@@ -30,7 +30,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_DSP]   = E(PANEL,       DSP,   NR_OFF,      NONE,  0, 1),
     [UK_PA]    = E(PANEL,       PA,    TX_LOCK,     NONE,  0, 1),  /* hold: TX off or on, the TX lock setting (keys-ind, the owner 15 Dec 2026) */
     [UK_TUNE]  = E(TUNER,       NONE,  TUNE_TX,     NONE,  1, 1),
-    [UK_DOT]   = E(DMR,         NONE,  CARRIER,     NONE,  1, 1),
+    [UK_DOT]   = E(DMR,         NONE,  NONE,        NONE,  0, 1),  /* hold: nothing; no carrier (the owner, 21 Dec 2026: TUNE gives one) */
     [UK_PWR]   = E(METER,       NONE,  POWER_OFF,   NONE,  0, 1),
 };
 

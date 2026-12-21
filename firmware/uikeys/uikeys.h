@@ -351,7 +351,8 @@ uint32_t uk_entry_hz(const char *e);
 #define UK_MSG_NODIAL "No usual frequency here: not retuned"   /* decoders-mode; owner-asks-3: fits a 320 px line in F11 */
 #define UK_MSG_STORED "* Stored only: nothing uses it in this image yet"
 
-/* The DOT hold's carrier (tx-review finding 1): any key or a PTT press ends it, and it has its
+/* The DOT hold's carrier (tx-review finding 1), unused since dot-carrier (21 Dec 2026: a held DOT
+ * no longer sends one; no firmware caller): any key or a PTT press ends it, and it has its
  * own limit whatever the TX timer says. uk_carrier_tick: dt_ms since the last call, the PTT
  * press count, a key taken, the tune flag now; returns why it ended, once, else UK_CAR_KEEP. */
 #define UK_CARRIER_MAX_MS 30000u

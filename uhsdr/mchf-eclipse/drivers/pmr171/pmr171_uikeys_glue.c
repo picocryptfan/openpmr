@@ -807,53 +807,11 @@ int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui
 
 
 #ifndef PMR171_RX_ONLY
-/* DOT held: UHSDR's tune carrier at the tune power, keyed through RadioManagement_Tune and
- * the TX switch, so the TX policy (TX range, TX lock, the calibration) and every protection
- * apply as for PTT. Any key or a PTT press ends it, and its own 30 s limit (carrier_watch). */
-static uk_carrier_t car;   /* the carrier the DOT hold started */
-static const char *carrier(void)
-{
-    if (Pmr171Tuner_Busy())
-        return "No carrier while the tuner tunes";
-    const sws_t *w = Pmr171SwrSweep_State();
-    if (w && sws_running(w))
-        return "No carrier during an SWR sweep";
-    if (ts.tune)
-    {
-        ts.tune = RadioManagement_Tune(false);
-        return "Carrier off";
-    }
-    if (ts.txrx_mode == TRX_MODE_TX)
-        return "No carrier while sending";
-    const txp_result_t r = Pmr171TxPolicy_Check(txp_tx_hz(df.tune_new, uk_rx_xit_hz(&st.rx)), ts.dmod_mode);   /* dead-keys: with XIT */
-    if (r == TXP_REFUSED_NO_CALIB)
-        return UK_MSG_NO_CAL;
-    if (r != TXP_OK)
-        return txp_reason(r);
-    ts.tune = RadioManagement_Tune(true);
-    if (ts.tune && ts.txrx_mode != TRX_MODE_TX)
-    {
-        ts.tune = RadioManagement_Tune(false);   /* the TX switch refused: nothing left half on */
-        return "Carrier refused";
-    }
-    if (ts.tune)
-        uk_carrier_start(&car, Pmr171Ptt_Presses());
-    return ts.tune ? "Carrier on: any key or PTT stops it" : "Carrier refused";
-}
-
-/* The DOT hold's carrier ends at any key (taken as the stop), a PTT press or 30 s; the panel's
- * FT8 run at any key. True when it ended one. */
+/* The panel's FT8 run ends at any key. True when it ended one. (dot-carrier, 21 Dec 2026: the
+ * DOT hold's carrier and its stops are gone; a held DOT never keys TX.) */
 static bool tx_watch(uint32_t dt, bool key)
 {
-    const int why = uk_carrier_tick(&car, dt, Pmr171Ptt_Presses(), key, ts.tune != 0);
-    if (why != UK_CAR_KEEP && why != UK_CAR_GONE)
-    {
-        ts.tune = RadioManagement_Tune(false);
-        if (why == UK_CAR_PTT)
-            ts.ptt_req = false;   /* the press was the stop: no key-up after it */
-        st.msg = why == UK_CAR_TIME ? "Carrier off: 30 s limit" : "Carrier off";
-        return true;
-    }
+    (void)dt;
     if (key && Pmr171Ft8_PanelStop())
     {
         st.msg = "FT8 send stopped";
@@ -948,10 +906,10 @@ static void apply(unsigned key, uint8_t kind, int arg)
     case UK_A_VFO_MEM:     UiDriver_Pmr171Action(P171_UA_VFOMEM); break;
     case UK_A_DISPLAY:     UiDriver_Pmr171Action(P171_UA_DISPLAY); break;
     case UK_A_METER:       Pmr171MainView_NextMeter(); break;
+    case UK_A_POWER_OFF:   break;   /* keys-fix: the power glue switches off at 3 s; nothing before */
     case UK_A_TUNER:       st.msg = Pmr171Tuner_Key(0); break;   /* TUNE: the tuner on or off, or stops a tune */
     case UK_A_TUNE_TX:     st.msg = Pmr171Tuner_Key(1); break;   /* long TUNE: a tune (the stock's), or stops one */
 #ifndef PMR171_RX_ONLY
-    case UK_A_CARRIER:     st.msg = carrier(); break;   /* long DOT: the carrier on, or off */
     case UK_A_AUTOCALL:    /* long 1-4 (the stock's): A-CALL's slot through A-CALL's own start, its TX check and its reasons */
         if (o.arg >= 1 && o.arg <= 4)
             Pmr171UiApps_AcallSlot((unsigned)(o.arg - 1));

@@ -52,4 +52,25 @@ unsigned pttpin_edge(pttpin_line_t line, _Bool pressed, const pttpin_mode_t *m);
  * straight-key line low).  True when TX ends; a new press cancels the deadline. */
 _Bool pttpin_release(int64_t *deadline, _Bool held, int64_t now);
 
+/* The front panel's PTT key: key code 30, the matrix pair PD13 driven, PH6 read
+ * (docs/reports/keys-fix.md, item 2).  The stock's code 30 raises the same TX request as
+ * the mic PTT; ours keys while held and unkeys on release, as the mic PTT does.  It is
+ * read by the main loop's key scan, not a pin of its own, so its level is held only while
+ * scans keep seeing it: if the scans stop for PTTPIN_PANEL_STALE_MS it reads released and
+ * TX ends by the release path; a key still down when the scans come back gives no new press. */
+#define PTTPIN_PANEL_DEBOUNCE_MS 20u    /* as keys_default_timing's */
+#define PTTPIN_PANEL_STALE_MS    300u
+typedef struct {
+    uint16_t same_ms;            /* how long raw has read the same */
+    uint8_t raw;                 /* the last scan's raw level */
+    volatile uint8_t down;       /* the debounced level, read by the release poll (SysTick) */
+    volatile uint32_t until;     /* down counts as held until this ms clock */
+} pttpin_panel_t;
+void pttpin_panel_init(pttpin_panel_t *p);
+/* One key scan: raw the key's bit, dt_ms since the last scan, now the ms clock.  True once
+ * on the debounced press: the caller does pttpin_edge(PTTPIN_LINE_PTT, ...)'s actions. */
+_Bool pttpin_panel_step(pttpin_panel_t *p, _Bool raw, uint16_t dt_ms, uint32_t now);
+/* Down and seen by a scan in the last PTTPIN_PANEL_STALE_MS: ORed into the PTT line's held. */
+_Bool pttpin_panel_held(const pttpin_panel_t *p, uint32_t now);
+
 #endif

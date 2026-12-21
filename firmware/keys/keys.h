@@ -23,6 +23,7 @@ enum {
     KEY_RF = 0, KEY_PA = 1, KEY_BAND = 3, KEY_BW = 4, KEY_RIGHT = 6, KEY_LEFT = 7,
     KEY_AF = 8, KEY_MENU = 10, KEY_AB = 12, KEY_MODE = 15, KEY_UP = 17, KEY_DOWN = 18,
     KEY_DIGIT0 = 19, /* digits 0-9 are codes 19-28 */
+    KEY_PTT = 30,     /* the front panel's PTT, PD13-PH6: keys TX as the mic PTT (pttpin), no key map action */
     KEY_KNOB = 31     /* the knob press, PG9: the stock gives it MENU's 10, ours its own code */
 };
 

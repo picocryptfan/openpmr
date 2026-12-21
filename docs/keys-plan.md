@@ -35,7 +35,7 @@ Dial lock on the knob hold, the apps on the knob's double press, scan settings o
 | DSP | DSP panel | all noise processing off: NR, NB, notch (as now, plus notch) | - |
 | PA | power panel | H or L range | - |
 | TUNE | tuner on or off | tune carrier, sends | - |
-| `.` | DMR settings | 5 W carrier, sends | - |
+| `.` | DMR settings | nothing: no carrier, never sends (the owner, 21 Dec 2026; TUNE gives a carrier) | - |
 | Power | next meter | off after 3 s | - |
 
 Hand mic: its keys repeat panel keys, so the same table holds: A is BAND, B MODE, C AF, D RF, `*` TUNE, `#` NR, P1 BW, P2 MENU, P3 ◀, P4 ▶, UP and DWN ▲ ▼. P3 and P4 scan from the mic; PTT stops a scan. (The mic's names are likely, read from the stock, not yet tapped on the radio.)

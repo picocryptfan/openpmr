@@ -9,6 +9,7 @@
 void Pmr171PttPin_Init(void);                 /* once the model is loaded; again on a model change */
 _Bool Pmr171PttPin_Held(pttpin_line_t line);   /* false for a line this model doesn't have, or before Init */
 void Pmr171PttPin_Exti(uint16_t gpio_pin);    /* from HAL_GPIO_EXTI_Callback */
+void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms);   /* each key scan: the panel's PTT key (code 30) */
 void Pmr171PttPin_Irq(unsigned first, unsigned last);   /* an EXTI IRQ handler's lines */
 
 #endif

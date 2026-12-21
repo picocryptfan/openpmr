@@ -1,8 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Host tests for pttpin: the model table, which line an EXTI pin is, what a
- * press does per line and mode, and the release hold.
+ * press does per line and mode, the release hold, and the front panel's PTT key.
  */
 #include <stdbool.h>
+#include <stdint.h>
 #include <stdio.h>
 #include "pttpin.h"
 
@@ -47,6 +48,65 @@ int main(void)
     CHECK(!pttpin_release(&d, true, 202) && d == PTTPIN_IDLE, "a new press cancels");
     CHECK(!pttpin_release(&d, false, 204) && !pttpin_release(&d, false, 207), "the hold starts again");
     CHECK(pttpin_release(&d, false, 208), "then ends");
+
+    /* The front panel's PTT key (code 30): pressed keys as the mic PTT, released unkeys */
+    {
+        pttpin_panel_t p;
+        pttpin_panel_init(&p);
+        CHECK(!pttpin_panel_held(&p, 0) && !pttpin_panel_held(&p, 5000), "up at start");
+        CHECK(!pttpin_panel_step(&p, true, 10, 1000), "down: the debounce starts");
+        CHECK(!pttpin_panel_step(&p, true, 10, 1010) && !pttpin_panel_held(&p, 1010), "10 ms: not yet");
+        CHECK(pttpin_panel_step(&p, true, 10, 1020), "20 ms: the press");
+        CHECK(pttpin_panel_held(&p, 1020), "held from the press");
+        /* the press asks for TX through the mic PTT's own line, so every mode and the
+           RX-only refusal follow the mic's rows above: the glue calls pttpin_edge(PTTPIN_LINE_PTT) */
+        CHECK(pttpin_edge(PTTPIN_LINE_PTT, true, &ssb) == (PTTPIN_DO_PRESS | PTTPIN_DO_TX), "panel PTT in SSB: the TX request");
+        CHECK(pttpin_edge(PTTPIN_LINE_PTT, true, &rxo) == PTTPIN_DO_PRESS, "panel PTT, RX-only mode: no TX request");
+        int64_t dl = PTTPIN_IDLE;
+        uint32_t t = 1020;
+        for (int i = 0; i < 300; i++) {             /* 3 s held, scanned every 10 ms */
+            t += 10;
+            CHECK(!pttpin_panel_step(&p, true, 10, t), "held: one press only (scan %d)", i);
+            CHECK(!pttpin_release(&dl, pttpin_panel_held(&p, t), t / 10), "held: TX stays (scan %d)", i);
+        }
+        /* released: the debounce, then the mic's release hold, then TX ends */
+        t += 10;
+        CHECK(!pttpin_panel_step(&p, false, 10, t) && pttpin_panel_held(&p, t), "up: debounce");
+        t += 10;
+        (void)pttpin_panel_step(&p, false, 10, t);
+        t += 10;
+        (void)pttpin_panel_step(&p, false, 10, t);
+        CHECK(!pttpin_panel_held(&p, t), "up after the debounce: released");
+        int ended = 0;
+        for (int i = 0; i < 6 && !ended; i++, t += 10)
+            ended = pttpin_release(&dl, pttpin_panel_held(&p, t), t / 10);
+        CHECK(ended, "release: TX ends within the hold");
+
+        /* a 10 ms bounce: no press */
+        pttpin_panel_init(&p);
+        (void)pttpin_panel_step(&p, true, 10, 100);
+        CHECK(!pttpin_panel_step(&p, false, 10, 110) && !pttpin_panel_step(&p, false, 10, 120), "bounce: nothing");
+        CHECK(!pttpin_panel_held(&p, 120), "bounce: not held");
+
+        /* the scans stop while held: released after PTTPIN_PANEL_STALE_MS, and no new press after */
+        pttpin_panel_init(&p);
+        (void)pttpin_panel_step(&p, true, 10, 2000);
+        (void)pttpin_panel_step(&p, true, 10, 2010);
+        CHECK(pttpin_panel_step(&p, true, 10, 2020), "press");
+        CHECK(pttpin_panel_held(&p, 2020 + PTTPIN_PANEL_STALE_MS - 1), "held just inside the stale time");
+        CHECK(!pttpin_panel_held(&p, 2020 + PTTPIN_PANEL_STALE_MS), "no scan for the stale time: released");
+        CHECK(!pttpin_panel_held(&p, 2020 + 100000), "long after: released");
+        CHECK(!pttpin_panel_step(&p, true, 1000, 3020), "scans back, key still down: no new press");
+        CHECK(pttpin_panel_held(&p, 3020), "but held again, as the mic PTT's level is");
+
+        /* the ms clock wraps while held */
+        pttpin_panel_init(&p);
+        const uint32_t w = 0xffffffffu - 15u;
+        (void)pttpin_panel_step(&p, true, 10, w);
+        (void)pttpin_panel_step(&p, true, 10, w + 10u);
+        CHECK(pttpin_panel_step(&p, true, 10, w + 20u) && pttpin_panel_held(&p, w + 20u), "press across the wrap");
+        CHECK(pttpin_panel_held(&p, w + 20u + 100u), "held across the wrap");
+    }
 
     if (fails) { printf("test_pttpin: %d failed\n", fails); return 1; }
     printf("test_pttpin: all passed\n");

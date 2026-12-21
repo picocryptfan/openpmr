@@ -63,7 +63,9 @@ __attribute__((noinline)) void Pmr171PttPin_Init(void)   /* the pin check looks 
     row = r;
 }
 
-_Bool Pmr171PttPin_Held(pttpin_line_t line)
+static pttpin_panel_t panel;       /* the front panel's PTT key (code 30), from the key scan */
+
+static _Bool pin_held(pttpin_line_t line)
 {
     if (row == NULL || line > PTTPIN_LINE_DIT || !(up & (1u << line)))
         return false;                        /* an unset pin reads 0, which would be "held" */
@@ -75,15 +77,25 @@ _Bool Pmr171PttPin_Held(pttpin_line_t line)
     return port != NULL && p.pin < 16u && (port->IDR & (1u << p.pin)) == 0u;   /* active low */
 }
 
-void Pmr171PttPin_Exti(uint16_t gpio_pin)
+_Bool Pmr171PttPin_Held(pttpin_line_t line)
 {
-    const pttpin_line_t line = pttpin_line(row, gpio_pin);
+    if (pin_held(line))
+        return true;
+    /* the panel's PTT key is the mic PTT's: "PTT held" for the release poll and every reader */
+    return line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_held(&panel, HAL_GetTick());
+}
+
+/* A press's actions, the same for the mic's edge and the panel key's press: the TX request
+ * goes to RadioManagement_Request_TxOn*, whose switch runs the TX checks (TX lock, TX range,
+ * every protection) before anything keys. */
+static void press(pttpin_line_t line, _Bool held)
+{
     const pttpin_mode_t m = {
         .cw_type = ts.dmod_mode == DEMOD_CW || is_demod_rtty() || is_demod_psk() || ts.cw_text_entry,
         .straight = ts.cw_keyer_mode == CW_KEYER_MODE_STRAIGHT,
         .rx_only = RadioManagement_IsTxDisabledBy(TX_DISABLE_RXMODE),
     };
-    const unsigned act = pttpin_edge(line, Pmr171PttPin_Held(line), &m);
+    const unsigned act = pttpin_edge(line, held, &m);
     if (act & PTTPIN_DO_PRESS)
         Pmr171Ptt_Press();                   /* stops any automatic send first */
     if (act & PTTPIN_DO_TX)
@@ -93,6 +105,20 @@ void Pmr171PttPin_Exti(uint16_t gpio_pin)
         CwGen_DahIRQ();
     if (act & PTTPIN_DO_DIT)
         CwGen_DitIRQ();
+}
+
+void Pmr171PttPin_Exti(uint16_t gpio_pin)
+{
+    const pttpin_line_t line = pttpin_line(row, gpio_pin);
+    press(line, pin_held(line));
+}
+
+void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
+{
+    if (row == NULL)
+        return;                          /* before Init: the mic's lines aren't set up either */
+    if (pttpin_panel_step(&panel, down, dt_ms, HAL_GetTick()))
+        press(PTTPIN_LINE_PTT, true);    /* the mic PTT's press, through the same TX request */
 }
 
 void Pmr171PttPin_Irq(unsigned first, unsigned last)

@@ -34,7 +34,7 @@ static const struct { unsigned key; uint8_t s, sp, l, lp, ltx; } want[] = {
     {UK_DSP,   UK_A_PANEL,       UK_P_DSP,   UK_A_NR_OFF,    UK_P_NONE,  0},
     {UK_PA,    UK_A_PANEL,       UK_P_PA,    UK_A_TX_LOCK,   UK_P_NONE,  0},   /* keys-ind: hold, TX off or on */
     {UK_TUNE,  UK_A_TUNER,       UK_P_NONE,  UK_A_TUNE_TX,   UK_P_NONE,  1},
-    {UK_DOT,   UK_A_DMR,         UK_P_NONE,  UK_A_CARRIER,   UK_P_NONE,  1},
+    {UK_DOT,   UK_A_DMR,         UK_P_NONE,  UK_A_NONE,      UK_P_NONE,  0},   /* dot-carrier: hold sends nothing */
     {UK_PWR,   UK_A_METER,       UK_P_NONE,  UK_A_POWER_OFF, UK_P_NONE,  0},
 };
 
@@ -373,12 +373,28 @@ static void test_entry(void)
     uk_press(&s, UK_NUM, 0, 5);
     o = uk_press(&s, UK_BW, 0, 0);     /* another key cancels and does its job */
     CHECK(o.act == UK_A_BW_OPEN && o.closed == 2 && !s.entry_on);   /* bw-cycle part 2: BW opens the width */
-    o = uk_press(&s, UK_DOT, 1, 0);    /* the carrier */
-#ifdef PMR171_RX_ONLY
-    CHECK(o.tx && strcmp(s.msg, UK_MSG_TX) == 0);   /* nothing, said on the key line */
-#else
-    CHECK(o.tx && o.act == UK_A_CARRIER && s.msg == NULL);   /* the glue keys it */
-#endif
+    o = uk_press(&s, UK_DOT, 1, 0);    /* dot-carrier: a held DOT (closing the width BW opened) sends nothing */
+    CHECK(!o.tx && o.act == UK_A_NONE);
+}
+
+/* dot-carrier (the owner, 21 Dec 2026): a held DOT never asks for TX, in every mode, on every
+ * screen, with a panel, the Modes list or an entry open first. */
+static void test_dot_hold_no_tx(void)
+{
+    for (unsigned scr = 0; scr < UK_SCREENS; scr++)
+        for (unsigned m = 0; m < UK_MODES; m++)
+            for (int pre = 0; pre < 4; pre++)
+            {
+                uk_state_t s;
+                uk_init(&s, 1800000u, 54000000u);
+                s.screen = (uint8_t)scr;
+                s.mode_now = (uint8_t)m;
+                if (pre == 1) uk_press(&s, UK_MODE, 0, 0);        /* the Modes list open */
+                if (pre == 2) uk_press(&s, UK_AF, 0, 0);          /* a panel open */
+                if (pre == 3) uk_press(&s, UK_NUM, 0, 7);         /* an entry under way */
+                const uk_out_t o = uk_press(&s, UK_DOT, 1, 0);
+                CHECK(!o.tx && o.act != UK_A_CARRIER && o.act != UK_A_TUNE_TX && o.act != UK_A_AUTOCALL);
+            }
 }
 
 static void test_step_bar_sleep(void)
@@ -489,9 +505,9 @@ static void test_route(void)
     uk_init(&s, 1800000u, 54000000u);
     CHECK(uk_press(&s, UK_AF, 1, 0).arg == 1 && s.muted && uk_press(&s, UK_AF, 1, 0).arg == 0 && !s.muted);
     CHECK(uk_press(&s, UK_LR, 1, -1).arg == -1 && uk_press(&s, UK_LR, 0, 1).act == UK_A_TUNE);
-    for (unsigned k = 0; k < UK_KEYS; k++) {   /* only the three holds that always did send */
+    for (unsigned k = 0; k < UK_KEYS; k++) {   /* only the two holds that send (dot-carrier: no longer DOT) */
         uk_init(&s, 1800000u, 54000000u);
-        CHECK(uk_press(&s, k, 0, 2).tx == 0 && uk_press(&s, k, 1, 2).tx == (k == UK_NUM || k == UK_TUNE || k == UK_DOT));
+        CHECK(uk_press(&s, k, 0, 2).tx == 0 && uk_press(&s, k, 1, 2).tx == (k == UK_NUM || k == UK_TUNE));
     }
     /* up and down held: our fast step, not channel mode's band scan as well */
     CHECK(uk_route(UK_S_MAIN, KEY_UP, 1) == UK_R_OURS);
@@ -1278,6 +1294,7 @@ int main(void)
     test_band_file();
     test_dead_keys();
     test_carrier();
+    test_dot_hold_no_tx();
     test_mode_key();
     test_dsp_key();
     test_power_key();
