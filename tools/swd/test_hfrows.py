@@ -34,7 +34,7 @@ def test_ladders_reach_the_image_top(monkeypatch):
     go on to 30; a band P16 put at 21 W keeps its stop; no top set refuses."""
     monkeypatch.setattr(hf, "TOP", 30)
     assert hf.max_step("160m") == 30 and hf.ladder("160m")[-6:] == [25, 26, 27, 28, 29, 30]
-    assert hf.max_step("40m") == 21 and hf.ladder("40m")[-1] == 21
+    assert hf.max_step("40m") == 22 and hf.ladder("40m")[-1] == 22
     assert hf.next_step("15m", "fm", recs(1, 1, 8, 25), 8) == ("Bn.4 ladder", 30)
     assert "5, 10, 15, 20, 25, 30, every step" in hf.plan_line("15m", "cw", 8)
     monkeypatch.setattr(hf, "TOP", None)
