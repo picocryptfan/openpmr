@@ -261,14 +261,28 @@ fn a_full_device_is_refused_power_off_keys_and_flashing() {
     assert_eq!(f.refused(t::REMOTE, &[0; 8]), (ERR_ROLE, why::PAIRING));
     f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
     assert!(f.r.until(t::SETTING, W).is_some());
-    // The review of #259, point 6: flashing is refused from every remote session. KEY from a full one goes to the
-    // radio (the owner, 21 Dec 2026), which refuses its edits of the low-voltage cutoff rows itself.
+    // The review of #259, point 6: flashing is refused from every remote session. KEY too, from a full one as from
+    // a guest, until the radio can tell a remote's relayed frames apart (review of #269, point 1): the radio refuses
+    // a key's edit of the low-voltage cutoff rows only on a session marked remote, and the hub's is not.
     assert_eq!(f.refused(t::UPDATE_BEGIN, &[0; 72]), (ERR_ROLE, why::FLASHING));
     assert_eq!(f.refused(t::FW_UPDATE, &[]), (ERR_ROLE, why::FLASHING));
-    f.tx(t::KEY, &[1, 0, 0]);
-    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(f.refused(t::KEY, &[1, 0, 0]), (ERR_ROLE, why::KEYS));
     let n = |ty| rig.count(ty, None);
-    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 1, 0, 0));
+    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 0, 0, 0));
+}
+
+#[test]
+fn a_full_device_is_refused_a_type_its_allow_list_does_not_name() {
+    // The review of #269, point 3: deny by default. FLASH_READ is a real type the list leaves out; 0x7E is no type.
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    assert_eq!(f.refused(t::FLASH_READ, &[0, 0, 2, 8, 16, 0]), (ERR_ROLE, why::UNNAMED));
+    assert_eq!(f.refused(0x7E, &[]), (ERR_ROLE, why::UNNAMED));
+    f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
+    assert!(f.r.until(t::SETTING, W).is_some());
+    assert_eq!((rig.count(t::FLASH_READ, None), rig.count(0x7E, None)), (0, 0));
 }
 
 #[test]

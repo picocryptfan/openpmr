@@ -111,6 +111,8 @@ pub mod why {
     pub const EXPIRED: u8 = 6;
     /// A type the guest's allow-list (`GUEST_MAY`) doesn't name.
     pub const GUEST: u8 = 7;
+    /// A type a full session's allow-list (`READS`, `GUEST_MAY` and `FULL_MAY`) doesn't name.
+    pub const UNNAMED: u8 = 8;
     /// ERROR 3: a sequence at or behind the last one this connection sent.
     pub const REPLAYED: u8 = 0xE1;
     /// ERROR 9: PTT on after the hub ended this client's key-up for stopped repeats; PTT off first.
@@ -254,10 +256,12 @@ pub struct Grant {
     pub until: Option<Instant>,
 }
 
-/// KEY (the radio's own keys, which reach every menu) from a full remote session: allowed (the owner, 21 Dec 2026).
-/// A guest's is refused here. The radio checks again, and answers ERROR 16 to a full session's key that edits a
-/// low-voltage cutoff row (protocol §2 6); no KEY id is the power key. The one place to change to refuse it again.
-pub const REMOTE_KEY_FOR_FULL: bool = true;
+/// KEY (the radio's own keys, which reach every menu) from a full remote session: refused for now, as a guest's is.
+/// The owner's yes (21 Dec 2026) was on the condition that every remote is refused the low-voltage cutoff rows and
+/// switching off. The radio refuses a key's edit of those rows only on a session marked remote, and the hub relays a
+/// remote's frames over its own session, which is not (review of #269, point 1). True once the radio can tell a
+/// remote's relayed frames apart (docs/reports/remote-lan.md, Design); this is the one place to open it.
+pub const REMOTE_KEY_FOR_FULL: bool = false;
 
 /// What a guest may send besides `READS`: operating, never storing (protocol §2 6). An allow-list, so a type added
 /// later is refused until it is named here. JS8_SEND action 4 (automatic replies, held until restart) is refused apart.
@@ -266,11 +270,20 @@ const GUEST_MAY: &[u8] = &[
     t::JS8_SEND, t::KEY_LIST, t::SAT_LIST, t::SAT_CTL, t::SSTV_SEND, t::SSTV_PUT,
 ];
 
+/// What a full session may send besides `READS` and `GUEST_MAY`: an allow-list too, so a type added later is refused
+/// until it is named here (review of #269, point 3). KEY still waits on `REMOTE_KEY_FOR_FULL`, and the rows that
+/// switch the radio off are refused apart. FLASH_READ is left out: it is the backup before a flash, which no remote does.
+const FULL_MAY: &[u8] = &[
+    t::KEY, t::SET_VALUE, t::SET_STEP, t::SET_TEXT, t::MEM_SET, t::CHAN_SET, t::KEY_CLEAR, t::TIME_SET, t::LOG_ADD,
+    t::FT8_CLOCK, t::FT8_STATION, t::SAT_SET, t::SAT_CLEAR, t::PAIR_LIST, t::PAIR_REVOKE,
+];
+
 /// The hub's own role check of a paired remote's frame: Some((ERROR code, detail)) refuses it. Every remote: no
 /// REMOTE or PAIR of its own (the app says who it is and pairs through the radio's prompt), no crypt key over the LAN
 /// (ERROR 15, as the radio answers any link but USB and Bluetooth), no flashing (until the update job), KEY from a
 /// full session only (`REMOTE_KEY_FOR_FULL`), and no row that switches the radio off. A guest also: no settings (TIME_SET too), no paired
-/// list or revoke, no JS8 automatic replies, and nothing outside `READS` and `GUEST_MAY`.
+/// list or revoke, no JS8 automatic replies, and nothing outside `READS` and `GUEST_MAY`. A full session: nothing
+/// outside `READS`, `GUEST_MAY` and `FULL_MAY` (ERROR 16, `why::UNNAMED`).
 pub fn remote_rule(level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
     let item = if p.len() >= 2 { Some(u16::from_le_bytes([p[0], p[1]])) } else { None };
     match ty {
@@ -284,7 +297,11 @@ pub fn remote_rule(level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
         _ => {}
     }
     if level == Level::Full {
-        return None;
+        return if READS.contains(&ty) || GUEST_MAY.contains(&ty) || FULL_MAY.contains(&ty) {
+            None
+        } else {
+            Some((ERR_ROLE, why::UNNAMED))
+        };
     }
     match ty {
         t::SET_VALUE | t::SET_STEP | t::SET_TEXT | t::MEM_SET | t::CHAN_SET | t::KEY_CLEAR | t::TIME_SET => {
