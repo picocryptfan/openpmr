@@ -147,6 +147,9 @@ void Pmr171TxProtect_DriveOn(void)
 const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
+    // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
+    // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall
+    ms = HAL_GetTick();
     const uint32_t dt = ms - last_ms;   // SysTick, not the audio clock; a stall counts in full
     const _Bool keyed = ts.txrx_mode == TRX_MODE_TX;
     uint32_t pre = 0;                   // of dt, the time before the drive went on: not keyed

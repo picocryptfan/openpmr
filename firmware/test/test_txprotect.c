@@ -983,6 +983,48 @@ static void test_vu_uncal(void)
     CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "stepped up while keyed: the 25th unknown result trips");
 }
 
+/* tune-fix (21 Dec 2026, the owner's yes): plain TUNE at the lowest step, for an external tuner. For
+ * TXPR_TUNE_HOLD_MS of the key-up the SWR trip acts only over the board's tune limit (10), as in our own
+ * tuner's tune; after the hold, the normal trip. A normal key-up, or TUNE above the lowest step, never waits. */
+static void test_tune_hold(void)
+{
+    const unsigned hold = TXPR_TUNE_HOLD_MS / 10u;   /* ticks of 10 ms */
+    CHECK(TXPR_TUNE_HOLD_MS == 2000u, "the hold is 2 s: %u", (unsigned)TXPR_TUNE_HOLD_MS);
+    /* the normal trip's speed at SWR 8, threshold 3: the dose (1250 ms over (8/3)^2 = 7.1) in 18 ticks */
+    fresh(); swr_auto = 0; tick(); key(); in.lowest_step = 1;
+    unsigned n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n == 18, "a normal key-up at the lowest step: SWR 8 trips in 18 ticks: %u", n);
+    fresh(); swr_auto = 0; tick(); in.tune = 1; key(); n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n == 18, "TUNE above the lowest step: no hold, 18 ticks: %u", n);
+    /* the hold: SWR 8 (over 3, under the tune limit 10) for the hold's length, then the normal trip */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(8.0f, hold);
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "low-power TUNE: SWR 8 for the hold: no trip");
+    n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n <= 18, "after the hold the normal trip acts: %u ticks", n);
+    /* the tune limit holds during the hold: 25 readings over 10 in a row trip */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(14.0f, 24); CHECK(!out.unkey, "hold: 24 over the tune limit: no trip");
+    swr(14.0f, 1);  CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "hold: the 25th over the tune limit trips");
+    /* each key-up starts its own hold: a re-key does not give a second hold over a trip's latch */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(8.0f, hold); in.keyed = 0; tick(); in.keyed = 1; swr(8.0f, 18);
+    CHECK(!out.unkey, "a new key-up of the tune carrier: its own hold");
+    /* every other protection holds during the hold: the PA temperature, the audio clock */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key(); swr(8.0f, 10);
+    in.temp_c = 70; swr(8.0f, 1);
+    CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "hold: the PA temperature still trips");
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key(); swr(8.0f, 10);
+    clock_stop = 1; swr(8.0f, 10);
+    CHECK(out.unkey && out.tripped == TXPR_NO_CLOCK, "hold: the audio clock watchdog still trips");
+    /* our own tuner's tune (swr_tune) keeps its own limit and counts: no hold on top */
+    fresh(); swr_auto = 0; in.fwd_w = in.shown_w = 5.0f; tick(); in.tune = 1; in.lowest_step = 1; in.swr_tune = 1; key();
+    swr(14.0f, 25); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "the tuner's tune: 25 over its limit trip, as before");
+}
+
 int main(void)
 {
     CHECK(TXPR_WATT_HF_DEFAULT == 25 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 25 W by default (17 Dec 2026), V/UHF cap 6 W");
@@ -1010,6 +1052,7 @@ int main(void)
     test_watchdogs();
     test_step_held();
     test_swr_step();
+    test_tune_hold();
     test_power_store_step();
     /* tx-carrier-3, tx-review-5 finding 5: in steps, by the levels table; never a UHSDR level */
     CHECK(txpr_level_held(25, 1) == 24 && txpr_step_set(25, 1) == 1, "stored level 25 in steps: step 1");

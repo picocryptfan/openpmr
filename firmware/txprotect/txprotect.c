@@ -129,6 +129,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     /* fix-133-4 (review-133-2, L1): the tune's limits only for its own key-ups; another key-up while a
      * tune runs gets the normal ones, and the tune's counts wait for its next key-up */
     const _Bool tune_key = in->swr_tune && !in->tune_other;
+    /* tune-fix: plain TUNE at the lowest step, our tuner not tuning: the first TXPR_TUNE_HOLD_MS of each key-up */
+    const _Bool tune_hold = in->tune && in->lowest_step && !in->swr_tune && p->tx_ms < TXPR_TUNE_HOLD_MS;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
     const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
@@ -195,6 +197,20 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     p->tune_count = 0;
                 else if (++p->tune_count >= b->swr_trip_count) {
                     p->tune_count = 0;
+                    p->latch = TXPR_VSWR_HIGH;
+                }
+            }
+        } else if (tune_hold) {
+            /* tune-fix (the owner's yes, 21 Dec 2026): an external tuner finds its match on the tune carrier;
+             * only readings over the tune's limit count (25 in a row trip), the SWR time fades; after the
+             * hold the normal trip below.  The watchdogs, watts, PA heat, timer and supply act as always */
+            const uint8_t lim = b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
+            swr_fade(p, in->dt_ms);
+            if (in->swr_new && swr_ok) {
+                if (!swr_over(in->swr, lim))
+                    p->swr_count = 0;
+                else if (++p->swr_count >= b->swr_trip_count) {
+                    p->swr_count = 0;
                     p->latch = TXPR_VSWR_HIGH;
                 }
             }

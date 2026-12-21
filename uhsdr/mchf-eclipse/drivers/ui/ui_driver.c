@@ -8384,7 +8384,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
 	        if (!ts.powering_down
-	            && uitime_stall(&audio_stall, ms, ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))
+	            && uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
 	        {
 	            pmr171_audio_stall_restarts++;
 	            Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy

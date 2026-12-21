@@ -46,6 +46,9 @@
 #define TXPR_RELEASE_MS     500u /* a trip's latch drops after this long with no key request */
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
 #define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
+#define TXPR_TUNE_HOLD_MS  2000u /* tune-fix: plain TUNE at the lowest step (an external tuner's search): for this
+                                 * long of each key-up the SWR trip acts only over the board's tune limit, as in our
+                                 * own tuner's tune; the tuner's shortest tune time (TUN_TIME_MIN_MS) */
 #define TXPR_SWR_TRIP_MIN   2u   /* results in a row over the threshold before the SWR time can trip */
 #define TXPR_SWR_FADE_DIV   2u   /* the SWR time fades at the time passed over this */
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
