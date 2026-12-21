@@ -297,6 +297,32 @@ test('a lost link mid-write: the radio waits; Continue resumes at its next offse
   assert.equal(await r.store.getMark(), null);
 });
 
+test('the cable out right after UPDATE_END and never back: the writer may still hold the power, so "Continue", not "turn it off"', async () => {
+  const r = await backedUp({ hook: (radio, fr) => { if (fr.type !== T.UPDATE_END) return true; radio.down = true; radio.drop(); return false; } });
+  await assert.rejects(r.upd.write(NEW), e => {
+    assert.equal(e.kind, 'waiting');
+    assert.doesNotMatch(e.message, /Turn it off and on/);
+    assert.match(e.message, /Continue the update/);
+    return true;
+  });
+  assert.ok((await r.store.getMark()).image, 'the image kept for Continue');
+});
+
+test('one slow window (the ACKs held past the time-out once): sent again, not taken for a noisy link', async () => {
+  let n = 0, held = null;
+  const r = await backedUp({ hook: (radio, fr, f) => {
+    if (held) { held.push([fr, f]); return false; }
+    if (fr.type === T.UPDATE_CHUNK && ++n === 20) {
+      held = [[fr, f]];
+      setTimeout(() => { const q = held; held = null; for (const [g, h] of q) radio.handle(radio.t, g, h); }, 150);   // ackMs is 100
+      return false;
+    }
+    return true;
+  } });
+  await r.upd.write(NEW);
+  assert.deepEqual(written(r), NEW);
+});
+
 test('refusals in plain words, nothing changed, the mark gone', async () => {
   for (const [why, words] of [[1, /transmitting/], [3, /battery is under the low-battery warning level/], [4, /too low/], [5, /another model/]]) {
     const r = await backedUp({ refuse: why });
@@ -347,7 +373,7 @@ function appRig(o) {
     } catch (e) { why = e.message; whys.push(why); await s.close().catch(() => {}); }   // quiet: kept for why()
   };
   const win = { pmrApp: { session: () => s, why: () => why,
-    reconnect: () => R.reconnect({ last: me, session: () => s, connect, ports: async () => (radio.down ? [other] : [other, me]) }) } };
+    reconnect: R.single(() => R.reconnect({ last: me, session: () => s, connect, ports: async () => (radio.down ? [other] : [other, me]) })) } };
   const upd = new S.SerialUpdate({ store, session: () => R.updateSession(win, null), reconnect: R.updateReconnect(win),
     why: () => win.pmrApp.why(), bluetooth: () => false, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 50))), ackMs: 100,
     confirmMs: 2000, doneMs: (o && o.doneMs) || 10000 });

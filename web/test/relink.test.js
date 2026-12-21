@@ -19,6 +19,19 @@ function page(answerAt) {
   return { said, reconnect, open: () => up, now: () => t, sleep: async ms => { t += ms; }, at: () => t };
 }
 
+test('one reconnect at a time: a second caller while one runs shares it, so two loops never open the port at once', async () => {
+  let opens = 0, release;
+  const one = R.single(() => { opens++; return new Promise(r => { release = r; }); });
+  const a = one(), b = one();
+  assert.equal(opens, 1);
+  release(true);
+  assert.deepEqual(await Promise.all([a, b]), [true, true]);
+  const c = one();
+  assert.equal(opens, 2, 'a new try once the last one ended');
+  release(false);
+  assert.equal(await c, false);
+});
+
 test('a radio that answers HELLO 2.5 s after its restart: connected, nothing said before', async () => {
   const p = page(2500);
   assert.equal(await R.comeBack({ reconnect: p.reconnect, open: p.open, now: p.now, sleep: p.sleep }), true);

@@ -118,7 +118,7 @@
       return;
     }
     cwSender.radio(null);
-    session = new Session(transport, { name: browserName() });
+    const own = session = new Session(transport, { name: browserName() });
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
@@ -157,7 +157,7 @@
       ui.disconnect.hidden = false;
       chLink(ack);
     } catch (e) {
-      if (session) await session.close().catch(() => {});
+      await own.close().catch(() => {});   // its own session, even if another connect has replaced the page's since
       const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
       if (opts.quiet) quietWhy = msg; else say(msg);
     }
@@ -184,11 +184,13 @@
   // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
   // permission). Resolves true once connected.
-  function reconnect() {
+  // One at a time (R.single): the usb-control rejoin and the update's link loop can both be trying.
+  const oneReconnect = R.single(() => {
     quietWhy = '';
     return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o),
       ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
-  }
+  });
+  function reconnect() { return oneReconnect(); }
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
@@ -207,7 +209,9 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
-    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
+    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.'
+      : why === 'stuck' ? 'Disconnected, but the port didn\'t take the last frames within 2 s, so the radio may not have heard ' +
+        'transmit off. Check that it isn\'t transmitting.' : 'Disconnected.');
     if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
       R.rejoin({ had, why, reconnect, session: () => session, open: () => !!(session && session.connected), capMs: 60000 })
         .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });

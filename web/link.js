@@ -250,7 +250,8 @@
       this.send(T.BYE, {});
       this.connected = false;
       if (this.pending) this.settle(false, new Error('Closed.'));
-      try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
+      let drained = true;
+      try { drained = (await this.t.close()) !== false; } finally { this.emit('close', { why: drained ? 'closed' : 'stuck' }); }
     }
     lost(why) {
       if (!this.connected) return;
@@ -328,10 +329,11 @@
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
       events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
-      this.closing = false;
+      this.closing = false; this.dead = false;
       this.id = await b.invoke('serial_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost() {
+      this.dead = true;                                         // the port is gone: what is still queued goes nowhere
       if (this.closing) return;
       if (this.onClose) this.onClose('lost');
       this.close().catch(() => {}); // frees the port, so Connect works again
@@ -343,14 +345,23 @@
       if (this.id === undefined || this.closing) return Promise.resolve();
       const data = Array.from(bytes);
       this.writes = (this.writes || Promise.resolve())
-        .then(() => (this.closing ? null : this.bridge.invoke('serial_write', { port: this.id, data })))
+        .then(() => (this.dead ? null : this.bridge.invoke('serial_write', { port: this.id, data })))
         .catch(() => this.lost());
       return this.writes;
     }
+    // Frames queued before the close still go out first (Disconnect queues PTT off and BYE just before it), for
+    // drainMs at most. Resolves false when that cap was hit, so the page can say the radio may not have heard them.
     async close() {
       const first = !this.closing;
-      this.closing = true;
-      if (first && this.id !== undefined) { try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ } }
+      this.closing = true;                                      // no new frames from here
+      if (!first || this.id === undefined) return true;
+      let timer;
+      const drained = this.dead || await Promise.race([(this.writes || Promise.resolve()).then(() => true),
+        new Promise(r => { timer = setTimeout(() => r(false), this.drainMs || 2000); })]);
+      clearTimeout(timer);
+      this.dead = true;
+      try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ }
+      return drained;
     }
   }
 

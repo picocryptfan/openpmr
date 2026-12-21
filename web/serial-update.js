@@ -218,7 +218,9 @@
         try {
           s = await this.link(this.ended ? Math.max(1000, this.doneEnd - this.now()) : 0);
         } catch (e) {   // the quiet tries after the restart ran out: say so once, with the last try's failure
-          if (!this.ended || e.kind !== 'waiting') throw e;
+          // only once the writer said vectors or done: before that it may still hold the power, waiting for Continue
+          const restarting = this.st && (this.st.state === ST.VECTORS || this.st.state === ST.DONE);
+          if (!this.ended || e.kind !== 'waiting' || !restarting) throw e;
           const why = this.o.why ? this.o.why() : '';
           throw new UpdateError(BACK + (why ? ' The last try: ' + why : ''), 'check');
         }

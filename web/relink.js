@@ -58,6 +58,12 @@
     if (s && s.connected && s.access !== 2) await s.askControl();   // 2: Access.CONTROL (oproto.js)
     return 'asked';
   }
+  // One call at a time: a caller while one runs gets the same promise. The app's rejoin and the update's link loop
+  // both call reconnect(); two connects at once could leave a session nobody holds keeping the port (review of #240).
+  function single(fn) {
+    let run = null;
+    return (...a) => run || (run = (async () => fn(...a))().finally(() => { run = null; }));
+  }
   // After HELLO: the page's start-up requests, unless the radio runs the update's writer. Resolves whether they ran.
   async function startUp(ack, steps) {
     if (isWriter(ack)) return false;
@@ -69,7 +75,7 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, startUp, updateSession, updateReconnect };
+  const api = { UPDATER, isWriter, ids, same, reconnect, single, RESTART_MS, comeBack, rejoin, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);
