@@ -1245,7 +1245,7 @@ def decode_diag(reads, ctx, rec):
     d = (w2[2] - w1[2]) & 0xFFFFFFFF
     code = disp >> 16
     return 0, [
-        "diag: magic ok at 0x%08x" % a,
+        "diag: magic ok at 0x%08x%s" % (a, stack_text(reads, ctx, rec)),   # issue #153: the summary's 20 lines are full
         "reset cause RCC_RSR 0x%08x at main: %s" % (rsr, rsr_names(rsr)),
         # 1500 a second: 48 kHz SAI2 frames, a DMA interrupt at each half of a 2 x 32-frame buffer
         "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "went down: the image restarted between the reads"
@@ -1442,6 +1442,98 @@ def store_lines(reads, ctx):
             " bank 2 %s after; last save %s, saves since start %d"
             % (i, s, init, lock(0), lock(1), lock(2), save, s >> 16)] + (
         [store_fail_line(w[2], w[3])] if len(w) >= 4 else [])
+
+
+# issue #153: the stack's high-water mark. Reset_Handler (basesw/ovi40-h7/Src/startup_stm32h743xx.S) fills
+# _end to _estack with the pattern that pmr171_stackfill holds (an absolute symbol, absent from an image built
+# without the fill). The heap (newlib's malloc over libnosys _sbrk, from _end up, its break in the static
+# heap_end) and the stack (from _estack down) share that gap, so the first word above the break that is not
+# the pattern is the deepest the stack has reached since the reset.
+STACK_FILL_SYM = "pmr171_stackfill"
+STACK_BRK = re.compile(r"heap_end(\.\d+)?$")
+STACK_RAM = (0x24000000, 0x24080000)                   # AXI SRAM, the linker's ram
+
+
+def stack_span(elf):
+    """From one nm pass: fill (the pattern, None in an image without the fill), end and estack, brk (the
+    address of _sbrk's break, None when the C library's static isn't found), and why, when the gap can't
+    be read."""
+    nm = shutil.which("arm-none-eabi-nm")
+    if not nm:
+        raise Refused("arm-none-eabi-nm not found on PATH")
+    elf_symbols(elf)                                        # refuses a file that is no ARM ELF
+    try:
+        p = subprocess.run([nm, "--defined-only", elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, text=True, timeout=60)
+    except subprocess.TimeoutExpired:
+        raise Refused("arm-none-eabi-nm took longer than 60 s")
+    got = {}
+    for line in p.stdout.splitlines():
+        f = line.split()
+        if len(f) == 3 and re.fullmatch(r"[0-9a-fA-F]{8}", f[0]):
+            got.setdefault("brk" if STACK_BRK.match(f[2]) and f[1] in "bBdD" else f[2], int(f[0], 16))
+    s = {"fill": got.get(STACK_FILL_SYM), "end": got.get("_end"), "estack": got.get("_estack"),
+         "brk": got.get("brk"), "why": None}
+    e, t, b = s["end"], s["estack"], s["brk"]
+    if s["fill"] is None:
+        return s
+    if e is None or t is None:
+        s["why"] = "_end or _estack not in the ELF"
+    elif e % 4 or t % 4 or not STACK_RAM[0] <= e < t <= STACK_RAM[1]:
+        s["why"] = "_end 0x%08x to _estack 0x%08x is not a word-aligned span of AXI SRAM" % (e, t)
+    if b is not None and (b % 4 or not any(lo <= b < hi for lo, hi in RAM_SPANS)):
+        s["brk"] = None
+    return s
+
+
+def stack_scan(data, end, estack, fill, brk, brk_known=True):
+    """The stack figure from the gap's bytes (end to estack) and the heap's break as read (None: not read).
+    The scan starts at the break, so a block the heap has handed out, written or not, never counts as stack."""
+    import struct
+    words = struct.unpack("<%dI" % (len(data) // 4), data)
+    gap = estack - end
+    if not brk_known:
+        top, heap = end, "heap's top not known (no heap_end in the ELF): scanned from _end, so heap use reads as stack"
+    elif brk is None:
+        top, heap = end, "heap break not read: scanned from _end, so heap use reads as stack"
+    elif brk == 0:
+        top, heap = end, "heap unused"
+    elif end <= brk <= estack:
+        top, heap = (brk + 3) & ~3, "heap %d B" % (brk - end)
+    else:
+        top, heap = end, "heap break 0x%08x outside the gap: scanned from _end" % brk
+    k0 = (top - end) // 4
+    if fill not in words[k0:]:
+        return ("stack: no fill pattern 0x%08x above 0x%08x in the %d B from _end to _estack: the image running "
+                "is not this ELF, or the stack and heap used all of it (%s)" % (fill, top, gap, heap))
+    k = k0
+    while k < len(words) and words[k] == fill:
+        k += 1
+    deep = end + 4 * k
+    return ("stack: %s%d B used at most (deepest word 0x%08x), %d B left above the heap's top 0x%08x (%s); "
+            "%d B from _end 0x%08x to _estack 0x%08x"
+            % ("no margin left, the first word above the heap's top is not the pattern: " if k == k0 else "",
+               estack - deep, deep, deep - top, top, heap, gap, end, estack))
+
+
+def stack_text(reads, ctx, rec):
+    """diag's stack figure (issue #153), on its first line: empty when prepare didn't look."""
+    s = ctx.get("stk")
+    if s is None:
+        return ""
+    if s["fill"] is None:
+        return "; stack: no stack fill in this image"
+    if s["why"]:
+        return "; stack: not read (%s)" % s["why"]
+    data = read_file(ctx["stk_dump"])
+    if data is None or len(data) != s["estack"] - s["end"]:
+        return "; stack: the read of the gap from _end to _estack missing or short"
+    w = words_at(reads, s["brk"], 1) if s["brk"] is not None else None
+    brk = w[0] if w else None
+    rec.add("stack gap: _end 0x%08x, _estack 0x%08x, pattern 0x%08x, heap break %s, sha256 %s"
+            % (s["end"], s["estack"], s["fill"], "0x%08x" % brk if brk is not None else "not read",
+               hashlib.sha256(data).hexdigest()))
+    return "; " + stack_scan(data, s["end"], s["estack"], s["fill"], brk, s["brk"] is not None)
 
 
 def stamp_epoch(path):
@@ -1676,6 +1768,9 @@ PROBLEM_FIELDS = (
     ("last save failed", r"^store state .*last save failed, code (0x[0-9a-f]+)", lambda m: None),
     ("store failure", r"^store failure (0x\w+ 0x\w+: .*)$", lambda m: None),
     ("store read missing", r"^(store state: the read of .* missing)$", lambda m: None),
+    ("stack no margin", r"; stack: (no margin left)", lambda m: None),
+    ("stack fill not found", r"; stack: (no fill pattern 0x[0-9a-f]+ above 0x[0-9a-f]+)", lambda m: None),
+    ("stack read missing", r"; stack: (the read of the gap .* missing or short)", lambda m: None),
     ("no magic", r"^diag: (no magic in read .*?) \(", lambda m: None),
     ("a read failed", r"^error: (.*)$", lambda m: None),
     ("refused", r"^refused: (.*)$", lambda m: None),
@@ -2006,6 +2101,11 @@ def prepare(args, tmp, dry_run):
         ctx["lcdlog"] = g = diag_symbol(args.elf, LCDLOG_SYM, LCDLOG_WORDS, need=False)
         rd = "mdw 0x%08x %d" % (a, ctx["diag_n"])
         log = ["mdw 0x%08x %d" % (g, LCDLOG_WORDS)] if g is not None else []
+        ctx["stk"] = stk = stack_span(args.elf)                  # issue #153: the stack fill's gap, read whole
+        if stk["fill"] is not None and not stk["why"]:
+            ctx["stk_dump"] = os.path.join(tmp, "stack-gap.bin")
+            log += (["mdw 0x%08x" % stk["brk"]] if stk["brk"] is not None else []) + [
+                "dump_image %s 0x%08x 0x%x" % (tcl_path(ctx["stk_dump"]), stk["end"], stk["estack"] - stk["end"])]
         ctx["exps"] = e = diag_symbol(args.elf, EXPS_SYM, EXPS_WORDS, need=False)
         for n in (RFPD_WORDS, RFPD_WORDS_LO, RFPD_WORDS_VARIANT, RFPD_WORDS_OLD):   # an older image's 7, 5 or 4 words
             ctx["rfpd_n"] = n
