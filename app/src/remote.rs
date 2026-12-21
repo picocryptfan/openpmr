@@ -927,7 +927,9 @@ pub async fn remote_revoke(
         }
     };
     let mut out = Revoked { removed: gone.len(), radio: 0, radio_error: String::new() };
-    match lock(&hubs.slot).clone().filter(|h| h.session_open()) {
+    // Bound first, so the slot's guard drops here and isn't held across the `.await` below.
+    let hub = lock(&hubs.slot).clone().filter(|h| h.session_open());
+    match hub {
         None if !gone.is_empty() => out.radio_error = "no radio".into(),
         None => {}
         Some(h) => {
