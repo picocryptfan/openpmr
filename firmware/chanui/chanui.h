@@ -94,6 +94,8 @@ struct chanui {
 void chanui_init(struct chanui *u, uint16_t count);
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
+/* chan-fix: a panel key code (keys.h) to the key chanui_key takes, 0xFF none: the glue's map */
+uint8_t chanui_key_of(uint8_t code, bool is_long);
 enum chanui_act chanui_turn(struct chanui *u, int delta);
 /* CAT 0x42 (link-fix): 1 channel mode on the channel in use, without the list; 0 VFO mode. CUI_A_NONE and
  * nothing changed while scanning, with the channel menu, the pick, the name entry or a confirm up, or for 2

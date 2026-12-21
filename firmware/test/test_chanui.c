@@ -8,6 +8,7 @@
 #include "chanui.h"
 #include "memmap.h"
 #include "oproto.h"
+#include "keys.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
@@ -143,9 +144,9 @@ static void t_mode(void)
     CHECK(chanui_key(&u, CUI_K_LEFT_LONG) == CUI_A_SCAN_BAND && u.scan_dir == -1);
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     CHECK(chanui_owns_keys(&u));
-    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down") == 0 && !lab[0]);
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down L:down R:up") == 0 && !lab[0]);
     chanui_scan_hz(&u, 14074000u);                  /* labels-over: the scan's frequency after its direction */
-    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down 14.074.000") == 0);
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_SCAN && strcmp(line, "SCAN band down 14.074.000 L:down R:up") == 0);
     chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     CHECK(u.scan_hz == 0 && strcmp((chanui_text(&u, lab, line, &cur), line), "Scan stopped: key") == 0);
 }
@@ -423,10 +424,10 @@ static void t_scanrange(void)
     CHECK(chanui_key(&u, CUI_K_LEFT_LONG) == CUI_A_SCAN_MEM && u.scan_chan && u.scan_dir == -1 && chanui_scan_ctx(&u) == NULL);
     chanui_scan_state(&u, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     chanui_text(&u, lab, line, &cur);
-    CHECK(strcmp(line, "SCAN channels down") == 0);
+    CHECK(strcmp(line, "SCAN chans down L:down R:up") == 0);
     chanui_scan_hz(&u, 7074000u);
     chanui_text(&u, lab, line, &cur);
-    CHECK(strcmp(line, "SCAN channels down 7.074.000") == 0);
+    CHECK(strcmp(line, "SCAN chans down 7.074.000 L:down R:up") == 0);
     chanui_scan_state(&u, false, SCAN_STOP_KEY, SCAN_NO_MEM);
     chanui_set_scan(&u, 1, 901, 7);                 /* two channels, either order */
     const struct chanui_range *g = chanui_scan_ctx(&u);
@@ -568,8 +569,68 @@ static void t_cat(void)   /* CAT 0x42 (link-fix): 1 channel mode without the lis
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_NONE && u.state == CUI_MENU && u.list);
 }
 
+/* chan-fix: A/B leaves channel mode from every state, the list too; the key map; the line's number and hints */
+static void t_chanfix(void)
+{
+    struct chanui u;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 0, 0 };
+    static const uint8_t to[] = { CUI_CHAN, CUI_PICK, CUI_NAME, CUI_MENU, CUI_EDIT, CUI_CONFIRM };
+    for (unsigned i = 0; i < sizeof to; i++) {
+        three();
+        chanui_init(&u, CHAN_COUNT);
+        chanui_set_vfo(&u, &v);
+        CHECK(enter(&u, 5) == CUI_A_ENTER && u.state == CUI_CHAN);
+        switch (to[i]) {
+        case CUI_PICK: chanui_key(&u, CUI_K_RIGHT); break;
+        case CUI_NAME: chanui_key(&u, CUI_K_RIGHT); chanui_key(&u, CUI_K_MENU); break;
+        case CUI_MENU: chanui_key(&u, CUI_K_MENU); break;
+        case CUI_EDIT: chanui_key(&u, CUI_K_MENU); chanui_key(&u, CUI_K_MENU); break;
+        case CUI_CONFIRM: chanui_key(&u, CUI_K_MENU); chanui_turn(&u, CUI_I_CLEAR - CUI_I_TXTONE); chanui_key(&u, CUI_K_MENU); break;
+        default: break;
+        }
+        CHECK(u.state == to[i] && !u.list);
+        CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && !chanui_owns_keys(&u));
+        CHECK(chanui_in_use(5) && stores == 0);   /* nothing stored or cleared on the way out */
+        CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_NONE);   /* VFO mode: A/B is the VFO's own again */
+    }
+    three();                                          /* the list from the VFO, the name entry open: back to the VFO */
+    chanui_init(&u, CHAN_COUNT);
+    chanui_set_vfo(&u, &v);
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && u.state == CUI_LIST && !chanui_in_use(u.cur));
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_NORMAL && strcmp(line, "MENU save the VFO  LEFT close  A/B VFO") == 0);
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_NAME && u.list);
+    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_DRAW && u.state == CUI_VFO && !u.list && stores == 0);
+    chanui_set_vfo(&u, &v);                           /* and the save itself: list, empty line, MENU, MENU */
+    CHECK(chanui_key(&u, CUI_K_AF_LONG) == CUI_A_DRAW && chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW);
+    const uint16_t at = u.pick;
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_DRAW && u.state == CUI_LIST && chanui_in_use(at) && chan_get(at)->rx_hz == 145500000);
+    CHECK(chanui_key(&u, CUI_K_MENU) == CUI_A_ENTER && u.state == CUI_CHAN && u.cur == at);   /* go to it */
+    chanui_text(&u, lab, line, &cur);
+    CHECK(strcmp(lab, "CH001") == 0 && strncmp(line, "CH001 ", 6) == 0 && strstr(line, "A/B: VFO  MENU: menu"));
+    u.cur = 5;
+    chanui_text(&u, lab, line, &cur);
+    CHECK(strcmp(line, "CH006 SIMPLEX  A/B: VFO  MENU: menu") == 0);
+    CHECK(chanui_key(&u, CUI_K_RIGHT) == CUI_A_DRAW && u.state == CUI_PICK);
+    CHECK(chanui_text(&u, lab, line, &cur) == CUI_C_PICK && strcmp(line, "Store in CH006? SIMPLEX  MENU: yes") == 0);
+    u.state = CUI_CHAN;
+    u.cur = 9;                                        /* a long line: the hint is left out whole, never cut */
+    chanui_scan_state(&u, false, SCAN_STOP_SIGNAL, SCAN_NO_MEM);
+    chanui_text(&u, lab, line, &cur);
+    CHECK(strstr(line, "stop: signal") && !strstr(line, "A/B") && !strstr(line, "MENU"));
+    /* the glue's key map (chanui_key_of): A/B pressed, BAND held, MENU and the knob, the rest stop a scan */
+    CHECK(chanui_key_of(KEY_AB, false) == CUI_K_AB && chanui_key_of(KEY_AB, true) == 0xFF);
+    CHECK(chanui_key_of(KEY_BAND, true) == CUI_K_AF_LONG && chanui_key_of(KEY_BAND, false) == 0xFF);
+    CHECK(chanui_key_of(KEY_MENU, false) == CUI_K_MENU && chanui_key_of(KEY_KNOB, false) == CUI_K_MENU);
+    CHECK(chanui_key_of(KEY_MENU, true) == CUI_K_MENU_LONG && chanui_key_of(KEY_UP, true) == CUI_K_UP_LONG);
+    CHECK(chanui_key_of(KEY_LEFT, false) == CUI_K_LEFT && chanui_key_of(KEY_RIGHT, true) == CUI_K_RIGHT_LONG);
+    CHECK(chanui_key_of(KEY_DOWN, false) == CUI_K_DOWN && chanui_key_of(KEY_MODE, false) == CUI_K_OTHER);
+}
+
 int main(void)
 {
+    t_chanfix();
     t_steps();
     t_next();
     t_name();
