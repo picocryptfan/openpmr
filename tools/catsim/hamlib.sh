@@ -122,11 +122,15 @@ if [ $levels = 1 ]; then
     # split off first: split-freq and split-mode leave it on, and with split on
     # the radio keys on VFO B (14080000)
     row meters-tx "0.251969|-54|1.500000" "PTT 1 keyed 14074000" S 0 VFOA F 14074000 M USB 0 T 1 l RFPOWER_METER l STRENGTH l SWR T 0
-    # TUNER: 0x21 data 1 or 0, a short TUNE press on the radio; a second set to
-    # the same state sends nothing
-    row tuner-on "1" "LEVEL 21 1" U TUNER 1 u TUNER
-    row tuner-off "0" "LEVEL 21 0" U TUNER 0 u TUNER
-    row tuner-once "1" "LEVEL 21 1" U TUNER 1 U TUNER 1 u TUNER
+    # TUNER: 0x21 data 1 or 0, a short TUNE press on the radio that toggles the
+    # tuner; the radio reports no state, so a set is refused until the config
+    # "tuner" gives it, and a set to the state the radio has sends nothing
+    row tuner-unknown "" "!LEVEL 21" U TUNER 1
+    row tuner-on "1" "LEVEL 21 1" -C tuner=off U TUNER 1 u TUNER
+    row tuner-off "0" "LEVEL 21 0" -C tuner=on U TUNER 0 u TUNER
+    row tuner-same "1" "!LEVEL 21" -C tuner=on U TUNER 1 u TUNER
+    row tuner-once "1" "LEVEL 21 1" -C tuner=off U TUNER 1 U TUNER 1 u TUNER
+    row tuner-conf "on" "!LEVEL 21" -C tuner=on "\\get_conf" tuner
 fi
 # set_powerstat has no letter; rigctl takes its command byte 0x87
 row power-on "" "TX cmd 0C" $'\x87' 1
