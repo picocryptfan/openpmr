@@ -1,40 +1,47 @@
 # bye-handoff: the first CAT frame after a link BYE (21 Dec 2026)
 
-Brief: `bye-handoff` (local). Branch `bye-handoff` from `origin/master` at 81c55f29. No radio, no firmware build.
+Briefs: `bye-handoff`, then `bye-handoff-2` (the #258 review's 12 points). Branch `bye-handoff` from `origin/master` at 81c55f29. No radio, no firmware build.
 
 ## Cause (master at 81c55f29)
-Each USB OUT packet goes first to `Pmr171Oproto_UsbReceive` (`pmr171_cat_glue.c:129`); a packet it takes never reaches the CAT parser.
-- The gate is per packet, in the interrupt (`pmr171_oproto_glue.c:150`): ours when `op_open`, or `rts.hello`, or the link decoder is inside a frame or the packet starts C3 5A, or KISS wants it. Taking one sets `op_open` (`:153`).
-- `op_open` is cleared only by the main loop (`:1584-1590`), once the ring is drained and the decoder and KISS are idle. A packet that lands before that pass goes to the ring and then to the link decoder (`:1573`), which skips bytes that aren't C3 (`oproto.c` `oproto_dec_feed`): the CAT frame is lost, not late.
-- `rts.hello` is set by a HELLO (`:922`) and cleared only by DTR changing, the 5 s idle close (`:1576-1582`) or USB going away (`rtsrule.c` `rtsrule_lines`, `rtsrule_close`). The BYE case (`:938-942`) touches neither flag. So with DTR left high after a BYE, every packet stays ours until the 5 s idle close; with DTR dropped, the window is until the next main-loop pass.
-- Which of the two the 21 Dec run hit is not known: the runner closes the port after BYE (`usb-run-2`'s `tools/usbctl/usbctl.py:555`), and whether that close lowered DTR (HUPCL) isn't in the frames log. A reply 1 s later fits either; this change fixes both.
+- Each USB OUT packet goes first to `Pmr171Oproto_UsbReceive`; a packet it takes never reaches the CAT parser. It takes a packet when `op_open` (bytes queued), `rts.hello` (a HELLO's claim, until DTR falls or the 5 s idle close), the decoder is inside a frame, the packet starts C3 5A, or KISS wants it.
+- The BYE touches neither flag, so the CAT frame after a BYE goes to the ring, and the decoder skips it: lost, not late (19 times in the 21 Dec USB rows).
 
-## Fix (e1818b6c)
-- `firmware/oproto`: `struct oproto_usb` and `oproto_usb_take`, a pure tracker of where link frames begin and end in the bytes as the interrupt takes them (header, length, then payload and CRC). It returns how many bytes from the start of a packet are the link's: 0, all, or up to the last byte of a BYE (type 3, empty payload, CRC checked), and sets `bye`. After a BYE, the HELLO's claim and `op_open` no longer hold the port: a packet is ours only if it starts C3 5A, continues a frame the tracker has open, or KISS wants it.
-- `pmr171_oproto_glue.c`: `Pmr171Oproto_UsbReceive` loops over the packet with it and returns the bytes it took (was 0 or 1); the CAT glue passes the rest of the packet on to the A5 or FT-817 path. `bye` clears when the main loop decodes a HELLO that came after the BYE (byte counts `op_in`, `op_out`, `op_bye_at`, so a BYE queued after that HELLO keeps it), and at USB disconnect.
-- Kept as they were: `rts.hello` (RTS keys nothing until DTR falls, the CW key check, the 5 s idle close), the decoder, the drain, `op_open`'s main-loop clear, Bluetooth.
-- A link frame after a BYE (a client re-opening at once, same packet or next) starts C3 5A and is still ours.
+## Fix (e1818b6c, then 260c3c58 after the review)
+- `firmware/oproto`: `oproto_usb_take`, a tracker of where link frames end in the bytes as the interrupt takes them, with each frame's CRC checked; `oproto_usb_route`, the interrupt's rule: a packet goes to the ring exactly when master's gate takes it, except one that starts a CAT frame (A5 A5; a lone A5 left by a BYE split; a 5-byte FT-817 command not starting C0) after a BYE, while nothing else is open (no frame followed, no KISS or other packet queued, the tracker not lost, no frame gone idle at that packet). A BYE inside a packet splits it at the BYE's last byte.
+- The glue: reads the decoder and the KISS port only while nothing is queued, as master; counts bytes queued and taken, so a HELLO decoded after the BYE reopens the claim and one decoded before it doesn't; a BYE the main loop decodes ends the session too; the CAT's USB bytes wait while a BYE is still queued ahead of them (`Pmr171Oproto_UsbCatWait`).
+- Kept: `rts.hello` and the RTS rule, the decoder, the drain, `op_open`'s clear, Bluetooth.
 
-## Tests (on e1818b6c, host)
-- `test_oproto` 0 failed, with the new `test_usb_bye` (19 checks): HELLO then a claimed packet taken; BYE and a CAT frame in one packet (8 bytes taken, the rest the CAT's); BYE then the CAT frame in the next packet (the CAT's); KISS still ours after BYE; BYE then HELLO in the next packet and in the same one; a BYE split over two packets; a frame split over packets with no claim; an idle partial frame dropped; a BYE with a bad CRC ends nothing.
-- `test_cat` passed, `test_rtsrule` 0 failed, `test_opports` 0 failed, `test_kissport` 23 checks, 0 failed.
-- Before the fix: the new tests call a new function, so they don't build on master; the old gate's answer for the same packets is "ours" by `:150` (`rts.hello` true, or `op_open` still set), which is what these tests check against.
-- Not run: the full host suite (the merge-check queue runs it); the firmware build (`tools/build-uhsdr.sh`, the coordinator's). The glue isn't compiled by any host test.
-- The five test binaries were built while a merge check was running (pgrep found it after the edits started); they were small host builds, a few seconds, not a firmware build.
+## Review points (#258, at 085d2ecd)
+1. Fixed, 260c3c58: packets the tracker doesn't follow go by master's gate, and `other` keeps a KISS frame's later packets ours until the ring drains.
+2. Fixed, 260c3c58: KISS packets aren't tracked, and the tracker never takes a packet master's gate wouldn't.
+3. Fixed, 260c3c58: as 2.
+4. Fixed, 260c3c58: only a CAT frame's start leaves the gate, and not when a followed frame went idle at that packet.
+5. Fixed, 260c3c58: the CAT glue holds its FT-817 ring and A5 frames while `out` is short of `bye_at`.
+6. Fixed, 260c3c58: the decoder and `kp[0]` are read only while `!op_open`; a race, not host-tested.
+7. Fixed in part, 260c3c58: a frame failing its CRC (or the decoder in a frame not followed) sets `lost`: no CAT exception until the ring drains with the decoder idle; the main loop's BYE sets `bye` too. A BYE the tracker lost takes effect when decoded, so CAT bytes queued before that are lost as on master.
+8. Answered: after a BYE the 5 s idle close comes 5 s after the last link byte; then DTR reads as the CW key with CAT PTT on, as for a CAT client that never sent a HELLO on master. Not changed.
+9. Answered: safe side; a HELLO decoded early clears `bye` and master's claim is back.
+10. Fixed, 260c3c58: the lone A5 is the CAT's, and the CAT glue sends it the A5 way after a split.
+11. Answered: `bye` left set with no session lets only a CAT frame's start out of the gate. Which HELLOs reach `on_msg` is not checked.
+12. Fixed, 260c3c58: the interrupt's comment, and the limits below.
+
+## Tests (host)
+- 1ee4b34f: `oproto_usb_route` with e1818b6c's rule (the glue's, moved) and `test_usb_route`, 30 checks from the review's Missing list and points 1-5, 7, 10: test_oproto 11 failed (points 1, 2, 3, 4, 5, 7).
+- RESULTS
+- No `usb_bye` binary exists: `test_usb_bye` is a function in test_oproto.
+- Not host-tested: the CAT glue's hold and its lone-A5 path, and the race in 6 (no host test compiles the glue's interrupt).
+- The 1ee4b34f run was built while a merge check ran in another worktree (`check-226`); the 260c3c58 run waited for it.
+- Not run: the full host suite (the merge-check queue), the firmware build (the coordinator's).
 
 ## Defaults and limits
-- A BYE with a payload (none is sent: `oproto_frame_msg` makes it 8 bytes) doesn't end the session early; it falls back to the old behaviour.
-- KISS bytes are fed through the tracker too: a C3 5A inside a KISS frame could make it think a link frame is open, so a CAT packet right after a later BYE would still go to the link. Not seen; not tested.
-- `test_kissport.c:27` models the old gate by hand ("as Pmr171Oproto_UsbReceive"); it still passes, but no longer matches the glue after a BYE.
+- The FT-817 exception is a whole 5-byte packet: a client writing a byte at a time, or two commands in one packet, after a BYE gets master's behaviour.
+- A BYE with a payload doesn't end the session early (none is sent: `oproto_frame_msg` makes it 8 bytes).
+- `test_kissport.c:27` models master's gate by hand; the glue now matches it but for the CAT frame after a BYE.
 
-## Radio re-run (R1, R2, R6 on an image with e1818b6c)
+## Radio re-run (R1, R2, R6 on an image with 260c3c58)
 1. Run R1, R2 and R6 with the `usb-run-2` runner (frames log on).
-2. Expected: every "0x2E after a link session" settle read answered on its first ask, 2 to 9 ms after the BYE as before; no "answered on try 2" after a BYE; the frames log shows one CAT reply per ask.
+2. Expected: every "0x2E after a link session" settle read answered on its first ask; no "answered on try 2" after a BYE.
 3. If a first ask is still lost, note whether DTR fell at the port close, and whether the BYE frame in the log is 8 bytes.
 
 ## Next
 Coordinator: firmware build, then the merge check and the radio re-run above.
-
-## Review fix round (in progress)
-- 1ee4b34f: seam `oproto_usb_route` with the old rule, and the review's tests: test_oproto 11 failed.
-- Next: the new rule in oproto.c, the glue on the seam, then this report.
