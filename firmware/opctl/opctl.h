@@ -103,4 +103,16 @@ void    opctl_pairs(struct opctl *c, struct oppair *pairs);
 void    opctl_clock(struct opctl *c, uint32_t utc_s);
 /* Whether this session may do what (OPPAIR_DO_*): OPPAIR_NO, _YES or _YES_SHOW (oppair_allows). */
 uint8_t opctl_allows(const struct opctl *c, uint8_t what);
+/* The settings rows the roles name, as the link's item ids (menuwalk.h: 0x4000 + store id, 0x1000 + key):
+ * the TX-protection rows (TX lock, TX range, watt protection, SWR trip, TX timer, settings.c), and the rows
+ * that can switch the radio off (low voltage cutoff and its voltage). */
+#define OPCTL_TXPROT_ITEMS { 0x4000u + 169u, 0x4000u + 490u, 0x4000u + 673u, 0x4000u + 426u, 0x4000u + 437u }
+#define OPCTL_OFF_ITEMS    { 0x1000u + 8u, 0x4000u + 387u }
+/* What a link message would do, for the role check: OPPAIR_DO_*, or 0 for nothing the roles limit. */
+uint8_t opctl_does(const struct oproto_msg *m);
+/* The role check of a link message before it acts: OPPAIR_NO (the glue answers ERROR 16 and does nothing),
+ * OPPAIR_YES, or OPPAIR_YES_SHOW (the radio's screen shows the change). */
+uint8_t opctl_gate(const struct opctl *c, const struct oproto_msg *m);
+/* The TX-protection row a SET_* message changes, by its name in the menu, or NULL. */
+const char *opctl_txprot_row(const struct oproto_msg *m);
 #endif

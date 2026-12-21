@@ -417,6 +417,16 @@ static void store_record(void)
           && oppair_revoke(&p, OPPAIR_ALL) == 0 && !p.rec[0].present, "store: revoke");
 }
 
+/* pair-prompt-2: the role check of a link message (opctl_gate) */
+static uint8_t gate(uint8_t type, uint16_t item)
+{
+    struct oproto_msg m = { .type = type };
+    if (type == OP_SET_VALUE) m.u.set_value.item = item;
+    else if (type == OP_SET_STEP) m.u.set_step.item = item;
+    else if (type == OP_SET_TEXT) m.u.set_text.item = item;
+    return opctl_gate(&C, &m);
+}
+
 static void pairing(uint32_t b)
 {
     oppair_init(&PAIRS);
@@ -467,6 +477,18 @@ static void pairing(uint32_t b)
           "remote full: settings and flashing, TX protection shown, never off");
     pair_msg(OP_PAIR_LIST, 0, 0, "", 0, b + 110025);
     CHECK(PR.entries == 1 && PR.present == 1 && PR.id_low == 0, "remote: the list without the ids");
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 490) == OPPAIR_YES_SHOW && gate(OP_SET_STEP, 0x4000 + 426) == OPPAIR_YES_SHOW
+          && gate(OP_SET_TEXT, 0x4000 + 437) == OPPAIR_YES_SHOW && gate(OP_SET_VALUE, 0x4000 + 673) == OPPAIR_YES_SHOW,
+          "full: TX-protection rows, shown");
+    {
+        struct oproto_msg m = { .type = OP_SET_VALUE };
+        m.u.set_value.item = 0x4000 + 169;
+        CHECK(opctl_txprot_row(&m) && strcmp(opctl_txprot_row(&m), "TX lock") == 0, "full: the row's name for the screen");
+    }
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 817) == OPPAIR_YES && gate(OP_FW_UPDATE, 0) == OPPAIR_YES
+          && gate(OP_MEM_SET, 0) == OPPAIR_YES, "full: settings and flashing");
+    CHECK(gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO && gate(OP_SET_STEP, 0x4000 + 387) == OPPAIR_NO
+          && gate(OP_KEY, 0) == OPPAIR_NO, "full: no low-voltage cutoff (switches off), no panel keys");
     pair_msg(OP_REMOTE, 0, 0x2222, "", 0, b + 110030);
     CHECK(PR.answer == OPCTL_PA_NOT_ALLOWED && C.role == OPPAIR_FULL, "remote: marked once a session");
     oppair_revoke(&PAIRS, 0);                   /* revoked in the radio's menu */
@@ -484,6 +506,16 @@ static void pairing(uint32_t b)
     CHECK(opctl_allows(&C, OPPAIR_DO_FLASH) == OPPAIR_NO && opctl_allows(&C, OPPAIR_DO_SETTING) == OPPAIR_NO
           && opctl_allows(&C, OPPAIR_DO_TXPROT) == OPPAIR_NO && opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO,
           "guest: no flashing, settings, TX protection or off");
+    CHECK(gate(OP_FW_UPDATE, 0) == OPPAIR_NO && gate(OP_UPDATE_BEGIN, 0) == OPPAIR_NO && gate(OP_UPDATE_CHUNK, 0) == OPPAIR_NO,
+          "guest: flashing refused");
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 817) == OPPAIR_NO && gate(OP_SET_STEP, 0x4000 + 817) == OPPAIR_NO
+          && gate(OP_MEM_SET, 0) == OPPAIR_NO && gate(OP_CHAN_SET, 0) == OPPAIR_NO && gate(OP_KEY_SET, 0) == OPPAIR_NO
+          && gate(OP_TIME_SET, 0) == OPPAIR_NO, "guest: settings writes refused, the clock too");
+    CHECK(gate(OP_SET_VALUE, 0x4000 + 169) == OPPAIR_NO && gate(OP_SET_TEXT, 0x4000 + 673) == OPPAIR_NO,
+          "guest: TX-protection rows refused");
+    CHECK(gate(OP_KEY, 0) == OPPAIR_NO && gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO, "guest: no keys, no off");
+    CHECK(gate(OP_PTT, 0) == OPPAIR_YES && gate(OP_STATE_SET, 0) == OPPAIR_YES && gate(OP_SET_GET, 0) == OPPAIR_YES,
+          "guest: operating and reading as any");
     pair_msg(OP_PAIR_REVOKE, 0, 0, "", OPPAIR_ALL, b + 120030);
     CHECK(PR.answer == OPCTL_PA_NOT_ALLOWED && PAIRS.rec[0].present, "guest: revoke refused");
     opctl_clock(&C, 2000);
@@ -495,6 +527,8 @@ static void pairing(uint32_t b)
     pair_msg(OP_PAIR_REVOKE, 0, 0, "", 0, b + 131000);
     CHECK(PR.answer == OPCTL_PA_REVOKED && !PAIRS.rec[0].present && (C.dirty & 1u), "local: revoke over the link");
     CHECK(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_YES && opctl_allows(&C, OPPAIR_DO_TXPROT) == OPPAIR_YES, "local: as today");
+    CHECK(gate(OP_KEY, 0) == OPPAIR_YES && gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_YES && gate(OP_FW_UPDATE, 0) == OPPAIR_YES
+          && gate(OP_SET_VALUE, 0x4000 + 169) == OPPAIR_YES, "local: every message as today, no notice");
     /* 6. A full list */
     for (uint32_t i = 0; i < OPPAIR_SLOTS; i++) { g.id_low = 300 + i; oppair_add(&PAIRS, &g); }
     pair_msg(OP_PAIR, OPPAIR_GUEST, 0x4444, "spare", 0, b + 140000);

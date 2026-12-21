@@ -427,3 +427,57 @@ bool opctl_may_retune(const struct opctl *c, const struct opctl_radio *r)
 {
     return !c->ptt && !r->tx && !r->tx_req;
 }
+
+static const uint16_t txprot_items[] = OPCTL_TXPROT_ITEMS, off_items[] = OPCTL_OFF_ITEMS;
+static const char *const txprot_names[] = { "TX lock", "TX range", "Watt protection", "SWR trip", "TX timer" };
+
+static bool set_item(const struct oproto_msg *m, uint16_t *item)
+{
+    switch (m->type) {
+    case OP_SET_VALUE: *item = m->u.set_value.item; return true;
+    case OP_SET_STEP:  *item = m->u.set_step.item;  return true;
+    case OP_SET_TEXT:  *item = m->u.set_text.item;  return true;
+    default: return false;
+    }
+}
+
+uint8_t opctl_does(const struct oproto_msg *m)
+{
+    uint16_t item;
+    switch (m->type) {
+    case OP_FW_UPDATE: case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END:
+        return OPPAIR_DO_FLASH;
+    case OP_MEM_SET: case OP_CHAN_SET: case OP_KEY_SET: case OP_KEY_CLEAR:
+    case OP_TIME_SET:                           /* the clock the records' expiry reads */
+        return OPPAIR_DO_SETTING;
+    case OP_KEY:
+        return OPPAIR_DO_PANEL;
+    default:
+        break;
+    }
+    if (!set_item(m, &item))
+        return 0;
+    for (unsigned i = 0; i < sizeof txprot_items / sizeof txprot_items[0]; i++)
+        if (item == txprot_items[i])
+            return OPPAIR_DO_TXPROT;
+    for (unsigned i = 0; i < sizeof off_items / sizeof off_items[0]; i++)
+        if (item == off_items[i])
+            return OPPAIR_DO_POWER_OFF;
+    return OPPAIR_DO_SETTING;
+}
+
+uint8_t opctl_gate(const struct opctl *c, const struct oproto_msg *m)
+{
+    const uint8_t what = opctl_does(m);
+    return what ? opctl_allows(c, what) : OPPAIR_YES;
+}
+
+const char *opctl_txprot_row(const struct oproto_msg *m)
+{
+    uint16_t item;
+    if (set_item(m, &item))
+        for (unsigned i = 0; i < sizeof txprot_items / sizeof txprot_items[0]; i++)
+            if (item == txprot_items[i])
+                return txprot_names[i];
+    return NULL;
+}
