@@ -28,7 +28,4 @@ test_txrefuse_glue 47, test_keyscreen 33; test_cat, test_catfreq_glue, test_catp
 test_mainview, test_memmap, test_menuwalk, test_meters, test_oproto, test_pttpin, test_pwrtab, test_rtsrule,
 test_setstate_glue, test_tune_glue, test_txcarrier, test_txc_glue, test_txprotect, test_vupower, test_eepromcal,
 test_modeset_glue, test_modekey_glue pass (they print no count). `tools/settings-rows-check.py`: 0 failing.
-Not run: the full host suite, panelsim and the firmware build (the brief).
-
-## Next
-The coordinator builds the image from `sitting-22dec` (`tools/build-uhsdr.sh`); the glue change above is checked only there.
+Not run: the full host suite, panelsim and the firmware build (the brief). Next: the coordinator builds the image.
