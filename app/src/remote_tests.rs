@@ -381,7 +381,7 @@ fn the_key_and_records_survive_a_restart_and_hold_no_device_key() {
             assert_eq!(std::fs::metadata(dir.join(f)).unwrap().permissions().mode() & 0o777, 0o600, "{f}");
         }
     }
-    drop(r);
+    r.close();
     drop(s);
     std::fs::remove_dir_all(&dir).unwrap();
 }

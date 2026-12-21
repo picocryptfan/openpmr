@@ -162,6 +162,9 @@ impl Config {
     }
 }
 
+/// ring, not aws-lc-rs: aws-lc-rs needs CMake and a C toolchain to build. rustls marks ring's provider deprecated
+/// because it has no post-quantum key exchange (docs/reports/remote-lan.md says so).
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> { Arc::new(rustls::crypto::ring::default_provider()) }
 
 /// The server's key and certificate: read from `dir`, or made and written there on the first start.
