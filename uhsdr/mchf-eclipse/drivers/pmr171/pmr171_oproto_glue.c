@@ -96,6 +96,7 @@ static bool     key_down, ptt_line;         /* a key held and the radio's PTT, a
 static uint32_t key_down_ms;                /* when the last key press began */
 static uint8_t  lk_code = KEYS_NONE;        /* the stock key code the link holds down */
 static uint32_t lk_until;                   /* when it is let go: a press's length or a hold's 5 s */
+static bool     lk_remote;                  /* pair-prompt-3: the link's keys come from a session that may not switch off */
 static int32_t  lk_turn;                    /* encoder steps from the link, not yet taken */
 
 static uint8_t  spec_src[OPROTO_SRC_POINTS], spec_out[OPROTO_SRC_POINTS];
@@ -695,8 +696,10 @@ static void link_keys_poll(uint32_t now, bool held)
         lk_code = KEYS_NONE;                /* a press's end, or a hold's 5 s */
     if (Pmr171Update_Up())
         link_keys_off();                    /* the update's question: a held link key is let go */
-    if (!held)
+    if (!held) {
         link_keys_off();                    /* control ended: let go now */
+        lk_remote = false;
+    }
     for (int i = 0; i < OP_PORTS; i++)
         if (keydone_due_now(&ports[i]))
             keydone_flush(&ports[i]);
@@ -705,6 +708,10 @@ static void link_keys_poll(uint32_t now, bool held)
 /* For the key scan (pmr171_keys_glue.c): the link's key as a pressed code, and its turns. */
 uint32_t Pmr171Oproto_LinkKeys(void) { return lk_code == KEYS_NONE ? 0 : 1ul << lk_code; }
 int32_t  Pmr171Oproto_LinkTurn(void) { const int32_t t = lk_turn; lk_turn = 0; return t; }
+/* pair-prompt-3: for the page, whether it refuses a change of item (a link item id) while the link's keys come from a
+ * remote session; the radio's own keys and the end of control hand the page back to the radio's user */
+int  Pmr171Oproto_PageRefuses(unsigned item) { return opctl_page_refuses(lk_remote, (uint16_t)item); }
+void Pmr171Oproto_PanelPressed(void) { lk_remote = false; }
 
 /* MENU_ITEMs and pushes go only with room left for replies; one reply always goes. */
 static int menu_send(const struct oproto_msg *m, int seq)
@@ -795,6 +802,7 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         send_error(7u, m->type, seq);
         return;
     }
+    lk_remote = opctl_allows(&P->ctl, OPPAIR_DO_POWER_OFF) == OPPAIR_NO;   /* pair-prompt-3: a remote session's keys */
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
@@ -1630,7 +1638,7 @@ static void pairs_load(void)
 }
 
 /* The slots a port or the menu changed, saved: not while transmitting (a flash write holds the CPU), and a
- * failed save tried again once a second.  The radio's clock is not read here yet (opctl_clock: expiry unchecked). */
+ * failed save tried again once a second.  The radio's clock goes to opctl each pass (Pmr171Crypt_UtcS, 0 unset). */
 static void pairs_poll(uint32_t now)
 {
     uint8_t dirty = pairs_dirty;
@@ -1731,10 +1739,12 @@ void Pmr171Oproto_Poll(int connected)
     key_down = ks.button_pressed;
 
     bool held = false;
+    const uint32_t utc_s = Pmr171Crypt_UtcS();   /* pair-prompt-3: the records' expiry; 0 while no source set the clock */
     for (int i = 0; i < OP_PORTS; i++) {
         struct opctl_radio r;
         P = &ports[i];
         radio(&r);
+        opctl_clock(&P->ctl, utc_s);
         run(opctl_poll(&P->ctl, &P->link, &r, now));  /* the keep-alive, a refused or ended key-up, the prompt's timeout */
         held = held || P->ctl.access == OPA_CONTROL;
         streams_poll(now);

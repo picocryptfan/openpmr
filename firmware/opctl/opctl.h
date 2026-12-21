@@ -113,6 +113,11 @@ uint8_t opctl_does(const struct oproto_msg *m);
 /* The role check of a link message before it acts: OPPAIR_NO (the glue answers ERROR 16 and does nothing),
  * OPPAIR_YES, or OPPAIR_YES_SHOW (the radio's screen shows the change). */
 uint8_t opctl_gate(const struct opctl *c, const struct oproto_msg *m);
+/* pair-prompt-3: whether item (a link item id) is a row that can switch the radio off (OPCTL_OFF_ITEMS). */
+bool    opctl_off_item(uint16_t item);
+/* pair-prompt-3: whether the radio's page refuses a change of item made while the link's keys come from a session
+ * that may not switch the radio off (keys_remote: opctl_allows(c, OPPAIR_DO_POWER_OFF) == OPPAIR_NO when it sent them). */
+bool    opctl_page_refuses(bool keys_remote, uint16_t item);
 /* The TX-protection row a SET_* message changes, by its name in the menu, or NULL. */
 const char *opctl_txprot_row(const struct oproto_msg *m);
 #endif

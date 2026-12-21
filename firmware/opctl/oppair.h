@@ -18,7 +18,7 @@
 enum oppair_role { OPPAIR_GUEST = 0, OPPAIR_FULL = 1 };
 /* What a session asks to do (the glue says which; a local session may do all of it, as today). */
 enum oppair_do { OPPAIR_DO_FLASH = 1, OPPAIR_DO_SETTING = 2, OPPAIR_DO_TXPROT = 3, OPPAIR_DO_POWER_OFF = 4,
-                 OPPAIR_DO_PANEL = 5 };   /* the radio's own keys over the link (KEY): they reach every menu */
+                 OPPAIR_DO_PANEL = 5 };   /* the radio's own keys over the link (KEY): a full session's, never the rows that switch off */
 /* oppair_allows: no; yes; yes, and the radio's screen shows the change */
 enum { OPPAIR_NO = 0, OPPAIR_YES = 1, OPPAIR_YES_SHOW = 2 };
 

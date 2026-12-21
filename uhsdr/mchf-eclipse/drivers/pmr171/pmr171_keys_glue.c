@@ -15,6 +15,7 @@
 #if defined(PMR171_CAT)
 #include "pmr171_uikeys_glue.h"
 #include "uikeys.h"
+void Pmr171Oproto_PanelPressed(void);   /* pmr171_oproto_glue.c (pair-prompt-3) */
 #endif
 #include "ui_rotary.h"
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
@@ -187,6 +188,10 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     bits |= Pmr171UiKeys_MicRaw();     /* the hand mic's keys repeat panel keys (its PTT stays out) */
 #endif
     km_phys = bits;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (bits)
+        Pmr171Oproto_PanelPressed();   /* pair-prompt-3: the radio's own user is at the keys */
+#endif
     int knob_fed = 0;
     if (km_enc_ready)   /* enc-step: the knob from the 1 kHz poll, held down until this scan has it */
     {

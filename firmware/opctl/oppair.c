@@ -90,9 +90,10 @@ uint8_t oppair_allows(bool remote, uint8_t role, uint8_t what)
 {
     if (!remote)
         return OPPAIR_YES;                      /* at the radio or on its own cable: as today */
-    if (what == OPPAIR_DO_POWER_OFF || what == OPPAIR_DO_PANEL || role > OPPAIR_FULL)
-        return OPPAIR_NO;                       /* nobody remote switches it off, nor walks the menus by key; not paired: nothing */
-    if (role == OPPAIR_GUEST)
-        return what == OPPAIR_DO_FLASH || what == OPPAIR_DO_SETTING || what == OPPAIR_DO_TXPROT ? OPPAIR_NO : OPPAIR_YES;
+    if (what == OPPAIR_DO_POWER_OFF || role > OPPAIR_FULL)
+        return OPPAIR_NO;                       /* nobody remote switches it off; not paired: nothing */
+    if (role == OPPAIR_GUEST)                   /* no keys either: they reach every menu */
+        return what == OPPAIR_DO_FLASH || what == OPPAIR_DO_SETTING || what == OPPAIR_DO_TXPROT || what == OPPAIR_DO_PANEL
+               ? OPPAIR_NO : OPPAIR_YES;
     return what == OPPAIR_DO_TXPROT ? OPPAIR_YES_SHOW : OPPAIR_YES;
 }

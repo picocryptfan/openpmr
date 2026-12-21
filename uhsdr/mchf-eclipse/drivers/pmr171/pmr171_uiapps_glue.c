@@ -133,6 +133,7 @@ static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_worki
 static const char no_build[] ST_BANK2 = "Not in this build", bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
     bad_range[] ST_BANK2 = "The TX policy refused that range", bad_region[] ST_BANK2 = "The TX policy refused that region";   /* the link's ERROR 7 rule */
+static const char m_remote_off[] ST_BANK2 = "Not from a remote session", m_prevoke[] ST_BANK2 = "Revokes this device: press again";   /* pair-prompt-3 */
 static char clock_shown[32];   /* the strip's volts and clock as drawn, "" when none */
 static uint8_t linked_s, linked_af;
 static ks_state_t kscr;        /* the Keys screen (firmware/keyscreen) */
@@ -1071,6 +1072,11 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
     if (n)
         buf[0] = 0;
 #ifdef PMR171_CAT
+    if (row >= ST_R_PAIR_1 && row <= ST_R_PAIR_8)   /* pair-prompt-3: a paired device's name and role, or "empty" */
+    {
+        Pmr171Oproto_PairText((int)(row - ST_R_PAIR_1), buf, n);
+        return;
+    }
     if (row == ST_R_SAT_LIST && n)
         Pmr171Sat_RowText((uint8_t)v, buf, (uint8_t)(n > 255 ? 255 : n));
 #endif
@@ -1113,7 +1119,21 @@ static int text_set(void *ctx, unsigned row, const char *t)
 int32_t st_clock_src(void) { return pmr171_clock_src; }   /* settings-time: settings.c's weak one replaced; the Time rows shown by hand alone */
 int32_t st_hop_step_khz(void) { return pmr171_hop_step ? pmr171_hop_step : 25; }   /* settings-g7-10: settings.c's weak one replaced */
 
-static const ua_io_t io = { row_get, row_set, NULL, text_set };
+/* pair-prompt-3: the page's own changes; a row that can switch the radio off is refused while the link's keys come
+ * from a remote session (Pmr171Oproto_PageRefuses), with the page's message as its other refusals */
+static int page_set(void *ctx, unsigned row, int32_t v)
+{
+#ifdef PMR171_CAT
+    if (row < ST_ROWS
+        && Pmr171Oproto_PageRefuses(st_table[row].key >= ST_KEY_NONE ? st_table[row].key : 0x4000u + st_table[row].key))
+    {
+        refused = m_remote_off;
+        return 1;
+    }
+#endif
+    return row_set(ctx, row, v);
+}
+static const ua_io_t io = { row_get, page_set, NULL, text_set };
 
 /* SET's rows for the menu items (ui_menu.c): the same value and the same set as the SET page. */
 int32_t Pmr171UiApps_RowGet(unsigned row) { return row_get(NULL, row); }
@@ -2751,6 +2771,11 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
             else { act_armed = 0xFFFFu; s.msg = Pmr171Tuner_ClearMemory(-1) ? m_done : m_tbusy; }
         }
 #ifdef PMR171_CAT
+        else if (r >= ST_R_PAIR_1 && r <= ST_R_PAIR_8)   /* pair-prompt-3: a paired device revoked, after a second press */
+        {
+            if (act_armed != r) { act_armed = (uint16_t)r; s.msg = m_prevoke; }
+            else { act_armed = 0xFFFFu; s.msg = Pmr171Oproto_PairRevoke((int)(r - ST_R_PAIR_1)) == 0 ? m_done : m_failed; }
+        }
         else if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */
         {
             if (Pmr171Sat_Count()) { Pmr171Sat_Pick(sat_row); s.msg = m_track; } else s.msg = m_nosat;

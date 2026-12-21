@@ -488,7 +488,13 @@ static void pairing(uint32_t b)
     CHECK(gate(OP_SET_VALUE, 0x4000 + 817) == OPPAIR_YES && gate(OP_FW_UPDATE, 0) == OPPAIR_YES
           && gate(OP_MEM_SET, 0) == OPPAIR_YES, "full: settings and flashing");
     CHECK(gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO && gate(OP_SET_STEP, 0x4000 + 387) == OPPAIR_NO
-          && gate(OP_KEY, 0) == OPPAIR_NO, "full: no low-voltage cutoff (switches off), no panel keys");
+          && gate(OP_KEY, 0) == OPPAIR_YES, "full: no low-voltage cutoff (switches off); the panel keys (pair-prompt-3)");
+    {
+        const bool keys_remote = opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO;
+        CHECK(keys_remote && opctl_page_refuses(keys_remote, 0x1000 + 8) && opctl_page_refuses(keys_remote, 0x4000 + 387)
+              && !opctl_page_refuses(keys_remote, 0x4000 + 817) && !opctl_page_refuses(keys_remote, 0x4000 + 426),
+              "full: its keys reach every row but the ones that switch off");
+    }
     pair_msg(OP_REMOTE, 0, 0x2222, "", 0, b + 110030);
     CHECK(PR.answer == OPCTL_PA_NOT_ALLOWED && C.role == OPPAIR_FULL, "remote: marked once a session");
     oppair_revoke(&PAIRS, 0);                   /* revoked in the radio's menu */
@@ -529,6 +535,8 @@ static void pairing(uint32_t b)
     CHECK(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_YES && opctl_allows(&C, OPPAIR_DO_TXPROT) == OPPAIR_YES, "local: as today");
     CHECK(gate(OP_KEY, 0) == OPPAIR_YES && gate(OP_SET_VALUE, 0x1000 + 8) == OPPAIR_YES && gate(OP_FW_UPDATE, 0) == OPPAIR_YES
           && gate(OP_SET_VALUE, 0x4000 + 169) == OPPAIR_YES, "local: every message as today, no notice");
+    CHECK(!opctl_page_refuses(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO, 0x1000 + 8)
+          && !opctl_page_refuses(opctl_allows(&C, OPPAIR_DO_POWER_OFF) == OPPAIR_NO, 0x4000 + 387), "local: its keys reach the cutoff, as today");
     /* 6. A full list */
     for (uint32_t i = 0; i < OPPAIR_SLOTS; i++) { g.id_low = 300 + i; oppair_add(&PAIRS, &g); }
     pair_msg(OP_PAIR, OPPAIR_GUEST, 0x4444, "spare", 0, b + 140000);

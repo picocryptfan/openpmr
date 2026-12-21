@@ -460,10 +460,22 @@ uint8_t opctl_does(const struct oproto_msg *m)
     for (unsigned i = 0; i < sizeof txprot_items / sizeof txprot_items[0]; i++)
         if (item == txprot_items[i])
             return OPPAIR_DO_TXPROT;
+    if (opctl_off_item(item))
+        return OPPAIR_DO_POWER_OFF;
+    return OPPAIR_DO_SETTING;
+}
+
+bool opctl_off_item(uint16_t item)
+{
     for (unsigned i = 0; i < sizeof off_items / sizeof off_items[0]; i++)
         if (item == off_items[i])
-            return OPPAIR_DO_POWER_OFF;
-    return OPPAIR_DO_SETTING;
+            return true;
+    return false;
+}
+
+bool opctl_page_refuses(bool keys_remote, uint16_t item)
+{
+    return keys_remote && opctl_off_item(item);
 }
 
 uint8_t opctl_gate(const struct opctl *c, const struct oproto_msg *m)
