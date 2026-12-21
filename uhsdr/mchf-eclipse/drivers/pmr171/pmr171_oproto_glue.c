@@ -97,6 +97,7 @@ static uint32_t key_down_ms;                /* when the last key press began */
 static uint8_t  lk_code = KEYS_NONE;        /* the stock key code the link holds down */
 static uint32_t lk_until;                   /* when it is let go: a press's length or a hold's 5 s */
 static bool     lk_remote;                  /* pair-prompt-3: the link's keys come from a session that may not switch off */
+static bool     lk_refused;                 /* remote-key: the page refused the link's key: its KEY gets ERROR 16 */
 static int32_t  lk_turn;                    /* encoder steps from the link, not yet taken */
 
 static uint8_t  spec_src[OPROTO_SRC_POINTS], spec_out[OPROTO_SRC_POINTS];
@@ -647,8 +648,13 @@ static void keydone_flush(struct op_port *pt)
 {
     struct oproto_msg m;
     uint8_t seq;
-    if (oproto_keydone_take(&pt->kd, &m, &seq))
-        oproto_link_send(&pt->link, &m, seq);
+    if (oproto_keydone_take(&pt->kd, &m, &seq)) {
+        if (lk_refused)                     /* remote-key: the page refused it: ERROR 16, as a SET_* of the row gets */
+            Pmr171Oproto_SendError((int)(pt - ports), OPE_NOT_ALLOWED, OP_KEY, seq);
+        else
+            oproto_link_send(&pt->link, &m, seq);
+        lk_refused = false;
+    }
 }
 
 /* link-keys: the port's held KEY_DONE has its key's effect behind it: the scan has given the
@@ -699,6 +705,7 @@ static void link_keys_poll(uint32_t now, bool held)
     if (!held) {
         link_keys_off();                    /* control ended: let go now */
         lk_remote = false;
+        lk_refused = false;
     }
     for (int i = 0; i < OP_PORTS; i++)
         if (keydone_due_now(&ports[i]))
@@ -710,7 +717,14 @@ uint32_t Pmr171Oproto_LinkKeys(void) { return lk_code == KEYS_NONE ? 0 : 1ul << 
 int32_t  Pmr171Oproto_LinkTurn(void) { const int32_t t = lk_turn; lk_turn = 0; return t; }
 /* pair-prompt-3: for the page, whether it refuses a change of item (a link item id) while the link's keys come from a
  * remote session; the radio's own keys and the end of control hand the page back to the radio's user */
-int  Pmr171Oproto_PageRefuses(unsigned item) { return opctl_page_refuses(lk_remote, (uint16_t)item); }
+static bool page_refuses(unsigned item)     /* remote-key: a refusal also answers the link's KEY with ERROR 16 */
+{
+    const bool no = opctl_page_refuses(lk_remote, (uint16_t)item);
+    if (no)
+        lk_refused = true;
+    return no;
+}
+int  Pmr171Oproto_PageRefuses(unsigned item) { return page_refuses(item); }
 void Pmr171Oproto_PanelPressed(void) { lk_remote = false; }
 
 /* MENU_ITEMs and pushes go only with room left for replies; one reply always goes. */
@@ -817,6 +831,7 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         lk_code = KEYS_NONE;
     struct op_port *const pt = l == &ports[1].link ? &ports[1] : &ports[0];
     keydone_flush(pt);                      /* link-keys: an earlier KEY's answer goes first, as it stands */
+    lk_refused = false;                     /* remote-key: a refusal belongs to the KEY it came after */
     oproto_keydone_hold(&pt->kd, m->u.key.key, act, seq, now);   /* answered once applied (Pmr171Oproto_Poll) */
     if (act == OPKA_RELEASE && lk_code != KEYS_NONE && lk_code != (uint8_t)code)
         keydone_flush(pt);                  /* not the key the link holds: nothing to wait for (review-fixes-2) */

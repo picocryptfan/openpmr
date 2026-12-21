@@ -23,6 +23,9 @@ static uint8_t lk_code = KEYS_NONE;
 static uint32_t lk_until;
 static int32_t lk_turn;
 static bool lk_remote;                  /* pair-prompt-3 */
+static bool lk_refused;                 /* remote-key */
+/* opctl's rule (test_opctl checks it): the low-voltage cutoff rows, refused to a remote session's keys */
+static bool opctl_page_refuses(bool r, uint16_t item) { return r && (item == 0x1008u || item == 0x4000u + 387u); }
 static bool s_remote;
 static bool keys_remote(const struct op_port *pt) { (void)pt; return s_remote; }
 
@@ -56,7 +59,7 @@ static void reset(void)
 {
     memset(ports, 0, sizeof ports);
     lk_code = KEYS_NONE; lk_until = 0; lk_turn = 0;
-    s_scan = 0; s_update = 0; s_left = 0; s_queued = false; nsent = 0;
+    s_scan = 0; s_update = 0; s_left = 0; s_queued = false; nsent = 0; lk_refused = false;
 }
 static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uint32_t now)
 {
@@ -151,6 +154,28 @@ int main(void)
     key(0, OPKEY_UP, OPKA_PRESS, 0, 17, 70u);
     link_keys_poll(80u, false);
     CHECK(!lk_remote, "control ended: the page back to the radio's user");
+    /* remote-key: a remote session's key the page refuses (a low-voltage cutoff row) answers ERROR 16, no KEY_DONE */
+    reset();
+    s_remote = true;
+    key(0, OPKEY_RIGHT, OPKA_PRESS, 0, 20, 0);
+    CHECK(page_refuses(0x1008u) && page_refuses(0x4000u + 387u), "remote keys: both cutoff rows refused on the page");
+    link_keys_poll(press, true);
+    CHECK(nsent == 1 && sent[0].type == OP_ERROR && sent[0].code == 16 && sent[0].seq == 20 && sent[0].about == OP_KEY,
+          "remote keys: the refused press answered ERROR 16");
+    key(0, OPKEY_DOWN, OPKA_PRESS, 0, 21, press + 10u);
+    CHECK(!page_refuses(0x4000u + 169u), "remote keys: another row as today");
+    link_keys_poll(2u * press + 20u, true);
+    CHECK(nsent == 2 && done(1, 21), "remote keys: an ordinary press answered KEY_DONE, the refusal not carried over");
+    key(0, OPKEY_ENCODER, OPKA_TURN, 2, 22, 2u * press + 30u);
+    CHECK(page_refuses(0x1008u), "remote keys: a turn on the cutoff row refused");
+    lk_turn = 0;
+    link_keys_poll(2u * press + 40u, true);
+    CHECK(nsent == 3 && sent[2].type == OP_ERROR && sent[2].code == 16 && sent[2].seq == 22, "remote keys: the refused turn answered ERROR 16");
+    s_remote = false;
+    key(0, OPKEY_RIGHT, OPKA_PRESS, 0, 23, 3u * press);
+    CHECK(!page_refuses(0x1008u), "local keys: the cutoff row as today");
+    link_keys_poll(4u * press, true);
+    CHECK(nsent == 4 && done(3, 23), "local keys: KEY_DONE");
     printf("%s: %s\n", __FILE__, fails ? "FAILED" : "ok");
     return fails != 0;
 }
