@@ -9,7 +9,7 @@
 
 ## Tests
 - New, each failing on the base (31/33 pass in the three files before the fix, 33/33 after):
-  - `native-transport.test.js`: "writes reach the bridge one at a time, in the order sent" (before: 16 in flight, finished in reverse order).
+  - `native-transport.test.js`: "writes reach the bridge one at a time, in the order sent" (before: 16 writes in flight at once).
   - `serial-update.test.js`: "the new firmware never answers after the restart: the quiet tries run to the cap, then one message with the last try" (before: the `waiting` text).
 - New, passing before and after (a guard): "the new firmware ignores its first HELLO after the restart: a quiet retry, then Done" (the fake radio drops the new firmware's first HELLO, as seen on 6 Dec).
 - `node --test web/test/` on ab38d03c: 335/335 pass. No `cargo test`: no Rust change. No full host suite (the merge-check queue runs it).
