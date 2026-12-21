@@ -34,3 +34,7 @@ Each USB OUT packet goes first to `Pmr171Oproto_UsbReceive` (`pmr171_cat_glue.c:
 
 ## Next
 Coordinator: firmware build, then the merge check and the radio re-run above.
+
+## Review fix round (in progress)
+- 1ee4b34f: seam `oproto_usb_route` with the old rule, and the review's tests: test_oproto 11 failed.
+- Next: the new rule in oproto.c, the glue on the seam, then this report.
