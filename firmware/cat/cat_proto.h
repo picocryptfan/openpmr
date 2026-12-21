@@ -80,6 +80,7 @@ enum cat_cmd {
     CAT_MODEL_INFO     = 0x53,  CAT_REGION        = 0x54,
     CAT_MODEL_TICK     = 0x66,  CAT_SET_MODEL     = 0x67,
     CAT_CMD_MAX        = 0x67,  /* stock table ends here; above it echoes      */
+    CAT_IDENTIFY       = 0xF0,  /* ours only, read only: "OPMR" + layout ver  */
     CAT_CMD_NONE       = 0x69   /* stock's "nothing queued"; no reply          */
 };
 

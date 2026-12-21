@@ -623,8 +623,11 @@ void tun_tick(tun_t *t, const tun_in_t *in, tun_out_t *out)
     tun_result_t rb = t->result;
     if (t->phase == P_IDLE || !t->lay) { emit(t, out); return; }
     t->phase_ms += in->dt_ms;
-    t->run_ms += in->dt_ms;
-    if (in->keyed) { t->keyed_ms += in->dt_ms; t->was_keyed = 1; }
+    /* tune-timestop: the tune's time and keyed time count relay busy time too (the phase's doesn't), so the
+     * time limit ends the tune by the clock the glue's wall stop counts, before that stop can lose the best set */
+    const uint32_t all_ms = in->dt_ms + in->busy_ms;
+    t->run_ms += all_ms;
+    if (in->keyed) { t->keyed_ms += all_ms; t->was_keyed = 1; }
     uint32_t cap = (in->tot_s >= 40u && in->tot_s <= TXPR_TOT_MAX ? in->tot_s : TXPR_TOT_MAX) * 1000u;
     if (t->cfg.time_limit_ms < cap) cap = t->cfg.time_limit_ms;
 
@@ -1133,6 +1136,24 @@ _Bool tun_mem_clear(tun_t *t, int slot)
     memset(&t->mem[slot], 0, sizeof t->mem[0]);
     if (t->slot == slot) t->slot = -1;
     return 1;
+}
+
+_Bool tun_mem_row(const tun_t *t, unsigned k, tun_mem_row_t *r)
+{
+    memset(r, 0, sizeof *r);
+    if (!t->lay || k >= TUN_MEM_N || !t->mem[k].stored) return 0;
+    const tun_match_t *m = &t->mem[k];
+    r->flags = (uint8_t)(TUN_ROW_STORED | (m->pos == TUN_POS_ANY ? TUN_ROW_CARRIED : 0u));
+    r->band = m->band; r->side = m->side; r->l_mask = m->l_mask; r->c_mask = m->c_mask;
+    r->hz = tun_mem_hz(m); r->swr_x100 = m->swr_x100;
+    return 1;
+}
+
+int tun_mem_clear_why(tun_t *t, int slot, _Bool keyed, _Bool tuning)
+{
+    if (keyed) return TUN_CLR_TX;
+    if (tuning || t->phase != P_IDLE) return TUN_CLR_TUNING;
+    return tun_mem_clear(t, slot) ? TUN_CLR_OK : TUN_CLR_NO_TUNER;
 }
 
 void tun_mem_encode(const tun_match_t *m, uint16_t v[3])

@@ -113,6 +113,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .dac2 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_2),
             .factor_x1000 = (uint16_t)(ts.tx_power_factor > 65.0f ? 65535u : ts.tx_power_factor * 1000.0f + 0.5f),
             .fwd_trim = trim, .meter_scale = m->meter_scale,
+            .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
     } else

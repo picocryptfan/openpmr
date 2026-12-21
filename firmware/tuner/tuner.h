@@ -37,8 +37,8 @@
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
  * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
- * a reading, the step limit, the time limit (the tune's whole time) or TOT (its
- * keyed time) ends the tune; it then bypasses unless the best so far is within
+ * a reading, the step limit, the time limit (the tune's whole time, relay busy
+ * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
 #ifndef TUNER_H
 #define TUNER_H
@@ -168,6 +168,7 @@ typedef struct {
 
 typedef struct {
     uint32_t      dt_ms;
+    uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
@@ -275,6 +276,16 @@ uint32_t     tun_reach_hz(const tun_t *t, uint32_t hz);
 int          tun_mem_store(tun_t *t, uint32_t hz, uint8_t side, uint8_t l_mask, uint8_t c_mask, uint16_t swr_x100);
 /* Clear one slot, or every one (slot -1).  0: refused (a tune is running, or no tuner). */
 _Bool        tun_mem_clear(tun_t *t, int slot);
+/* The link's list and clear (tuner-link-mem).  A slot's row: 0 empty (the row zeroed); hz 0 and
+ * TUN_ROW_CARRIED for a carried-over match (anywhere on its band). */
+#define TUN_ROW_STORED      0x01u
+#define TUN_ROW_CARRIED     0x02u
+typedef struct { uint8_t flags, band, side, l_mask, c_mask; uint32_t hz; uint16_t swr_x100; } tun_mem_row_t;
+_Bool        tun_mem_row(const tun_t *t, unsigned k, tun_mem_row_t *r);
+/* A clear of one slot or all (-1), with the reason when refused: keyed (TX on) first, then a tune
+ * running (tuning: the glue's tune running or about to start, or the core's), then no tuner. */
+enum { TUN_CLR_OK = 0, TUN_CLR_TX = 1, TUN_CLR_TUNING = 2, TUN_CLR_NO_TUNER = 3 };
+int          tun_mem_clear_why(tun_t *t, int slot, _Bool keyed, _Bool tuning);
 /* The store: 3 ids a slot, slot k's A and B at 2k, 2k+1 and its C at 2 x TUN_MEM_N + k.  A: bits
  * 15-12 the band + 1 (0 empty), 11-10 the side, 9-0 the position; B: inductor bits 7-0, capacitor
  * bits 15-8; C: bits 9-0 the SWR x100, 15-10 the check.  The check: 6 bits of a CRC-16 (CCITT) over

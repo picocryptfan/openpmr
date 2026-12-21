@@ -115,7 +115,7 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 |---|---|
 | FM and USB on 40 m | works, by the radio's own meter in test.9 (9 Dec 2026), and FM at step 25 on 15 Dec 2026 |
 | CW | about 10 W at step 25 on an earlier build on 15 Dec 2026; test.11 no longer refuses CW key-ups and puts the carrier where the stock firmware does, not yet seen <!-- TX --> |
-| SSB at full power | not measured; whether it goes out on the right sideband isn't checked on a receiver <!-- TX --> |
+| SSB at full power | measured on a second test radio on 20 Dec 2026: 11.5 to 19.1 W at step 25 on nine HF bands at 12.0 V, USB with a tone; whether it goes out on the right sideband isn't checked on a receiver <!-- TX --> |
 | FM and CW at step 25, 160 m to 10 m | works on a build after test.11 (16 Dec 2026), by an outside meter through an outside tuner: FM 14 to 27 W, CW 4 to 22 W. On 30 m and 15 m the tuner couldn't tune for CW, so those two CW readings may not be the radio's output <!-- TX --> |
 | The sub-tone on 10 m from 28 MHz, DIGI | built, not checked <!-- TX --> |
 | 2 m and 70 cm | refused with a reason; VHF and UHF TX come after the power meter work <!-- TX --> |
@@ -131,11 +131,11 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 |---|---|
 | TX lock, TX range, Region | built; whether they were seen on a radio is not known |
 | Custom regions | later |
-| Power as steps 1 to 25 | works in part: seen on 40 m FM; steps aren't watts, other bands and SSB not measured |
+| Power as steps 1 to 25 | works in part: seen on 40 m FM, and SSB by step on nine HF bands on a second test radio; steps aren't watts |
 | Power in watts | coming (#66) |
 | Power meter scale | built; the radio's own meter still reads far low until you set it |
 | FM and CW on every HF ham band, 160 m to 10 m | works in part, 16 Dec 2026, by an outside meter; CW on 30 m and 15 m unclear |
-| SSB, AM, DIGI at full power | built, not measured |
+| AM, DIGI at full power | built, not measured |
 | VHF and UHF TX | not yet: refused with a reason, after the power meter work |
 | The radio's own tuner | not yet: relays untested, tunes held off |
 | The tune carrier | built |

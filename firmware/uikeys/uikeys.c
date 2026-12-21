@@ -445,7 +445,7 @@ int uk_sb_kind(unsigned m)
     switch (m) {
     case UK_MD_FT8: case UK_MD_FT4: case UK_MD_JS8: case UK_MD_WSPR: case UK_MD_OLIVIA:
     case UK_MD_NAVTEX: case UK_MD_DSC: case UK_MD_HELL: case UK_MD_SSTV: case UK_MD_WEFAX: return UK_SB_DMOD;
-    case UK_MD_RTTY: case UK_MD_PSK: return UK_SB_DIGI;
+    case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: case UK_MD_FDV: return UK_SB_DIGI;   /* sb-digi: plain DIGI, FreeDV */
     default: return UK_SB_NONE;
     }
 }

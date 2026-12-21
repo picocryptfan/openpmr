@@ -20,7 +20,8 @@ One problem per issue. Leave out anything personal: serial numbers, call signs y
 
 - Everything pushed here is public. Never commit keys, passwords, personal details, build outputs or large binaries.
 - Nothing from the stock firmware goes in: no binaries, dumps, manuals, images, copied passages or disassembly listings. Describe what the stock does in your own words. This applies to research done anywhere else, too.
-- Nothing from `vendor/` or `swd/`, and no unit's calibration (EEPROM contents, TX IF, DAC values), in any commit, issue or discussion.
+- Nothing from `vendor/` or `swd/`, and no EEPROM or flash dump, in any commit, issue or discussion.
+- Calibration and measurement figures from a radio are fine to share: TX IF, DAC values, trims, raw meter counts. They describe the radio, not its owner, and comparing radios needs the numbers. Share your own radio's, or ask the owner first. Leave out the serial number and the chip's unique ID.
 - The firmware is GPLv3, and so is the UHSDR code under `uhsdr/`. Any binary given to anyone comes with its source.
 - Our firmware never erases or writes flash sectors 0, 14 or 15, or the serial EEPROM. The build checks this on every image (`tools/check-pmr171-layout.sh`, `tools/check-pmr171-eeprom.sh`, `tools/check-pmr171-nor.sh`). Never weaken those checks to get a build through.
 - The TX protections (SWR trip, watt limit, PA temperature, supply and TX timer) stay on in every TX range.

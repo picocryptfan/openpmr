@@ -142,7 +142,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - JS8 has never decoded a real signal on the radio.
 - A key-up in SSB may go out on the other sideband: it hasn't been checked on a receiver. <!-- TX -->
 - A knob turn from the app failed in one case in radio-check-11, and its first turn failed on timing in radio-check-12. Control can end during a key press sent from the app.
-- Plain DIGI keeps no sideband pick of its own, so its side can be lost at power-off; the other digital modes keep theirs. While muted, the app shows the volume as 0.
+- While muted, the app shows the volume as 0.
 - A channel's power step can come back stale after an older build changes that channel's power to the same level or saves over it.
 - The power, SWR and S-meter trims from your radio's calibration are shown read only, so a wrong imported trim can't be corrected from OpenPMR. Whether any trim on a tester's radio is wrong is not known. <!-- TX -->
 - The Handset volume default changed from 73 to 64; a store that held 73 loads 64 once.

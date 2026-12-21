@@ -8,6 +8,7 @@
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_cat_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_fm_glue.h"
 #include "pmr171_compass_glue.h"
@@ -230,10 +231,13 @@ int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named)
     if (!cat_rsel_set(&now, &w, en, ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF)) // tx-vu-2: FM needs the I/Q shift
         return 0;
     const uint8_t d = Pmr171Cat_ModeDemod(now.mode);
-    if (d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
+    const int into_digi = d == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI;
+    if (into_digi)
         ts.digital_mode = DigitalMode_None;
     ts.cw_lsb = false;   /* sideband-free round 5: CW's one side, whatever the wire said */
     ts.digi_lsb = now.digi_lsb;
+    if (into_digi && !digi_named)
+        Pmr171ModeKey_DigiStart();   /* sb-digi: plain DIGI's own pick, USB until one, never a side another mode left */
     RadioManagement_SetDemodMode(d);
     return 1;
 }
@@ -662,6 +666,9 @@ static uint8_t glue_fill_status(uint8_t out[27])
                       : ts.rit_value > MAX_RIT_VALUE ? MAX_RIT_VALUE : ts.rit_value);
     s.vfo_b  = on_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
     s.high_power = ts.power_level == PA_LEVEL_FULL;
+    /* d21 bit6, ours: the tuner setting, on every band (a short TUNE press toggles it on V/UHF
+     * too, where tun_band finds no band and nothing is recalled); 0 in an image with no tuner. */
+    s.tuner_on = Pmr171Tuner_Present() && pmr171_tuner_on != 0;
     /* bt, gps, lora, ecompass: no such hardware support in UHSDR, reported off.
      * cat-fill: XIT, filter, span, volts, the RTC's time and the meters as the stock's builder reads them */
     RTC_TimeTypeDef t;

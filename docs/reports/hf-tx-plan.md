@@ -34,7 +34,7 @@ P16 ran on the TXL2 image of 16 Dec. Whether today's image gives the same step-1
 | U10 | SWR trip seen only on 60 m; watt limit, TX timer, supply and PA temperature trips never seen | pa-safety §1 | B0.5, B10, tx-plan rows 10, 18, 19 |
 | U11 | HF band index at 14.2 MHz, 3 against 5 | tx-plan §1 | B0.2 on 20 m |
 | U12 | Which TX filter each band selects (HU 4, 5) | the stock's table: edges 2.7, 4, 6, 9, 16, 24, 45 MHz | B0.2 |
-| U13 | Real watts past 21 W: 80 m gave 27 W, past one RD06HHF1's ratings (arithmetic, pa-safety §2); this unit's PA parts and drain feed (HU 49, 51) | R16 | photos first; not keyed in this plan |
+| U13 | Real watts past 21 W: 80 m gave 27 W, past one RD06HHF1's ratings (arithmetic, pa-safety §2; a collaborator's unit has it as the driver of a push-pull RD15HVF1 pair, 16 Dec 2026); the drain feed (HU 51); the PA parts are known from the photos we have (HU 49) | R16 | not keyed in this plan |
 
 ## 3. Order
 B0, no RF, the coordinator alone, the radio in receive: 1. `tx-row N ELF --dry-run` once per image (about 100 s, gdb). 2. Per HF band, one `run.py diag` at the band's test frequency: band index, TX filter and low-pass bits (exp 3, exp 7) (U11, U12). 3. `pmr171_txcal_check.hf_pf` and the step-1 factor over SWD (hf-power § Next). 4. tx-plan row 1 (trims imported or x1). 5. Refusals without RF need `protect-forced` (not merged); until then each refusal is seen only keyed.

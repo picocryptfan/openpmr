@@ -18,6 +18,7 @@
 #include "fm_subaudible_tone_table.h"
 #include "pmr171_tune_glue.h"
 #include "pmr171_chanui_glue.h"
+#include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_eepromcal_glue.h"   /* Pmr171EepromCal_PowerSteps (power-steps-2) */
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
@@ -81,7 +82,10 @@ static void set_cat_mode(uint8_t m)
     case CAT_M_CWL:  set_mode(DEMOD_CW, 0); break;   /* a stock CW-L record: CW (round 5) */
     case CAT_M_AM:   set_mode(DEMOD_AM, ts.cw_lsb); break;
     case CAT_M_DIGI:   /* plain DIGI, no codec, unless a DIGI mode is on already */
-        if (ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = DigitalMode_None;
+        if (ts.dmod_mode != DEMOD_DIGI) {
+            ts.digital_mode = DigitalMode_None;
+            Pmr171ModeKey_DigiStart();   /* sb-digi (#206 review): plain DIGI's own pick, not a side RTTY or PSK left */
+        }
         set_mode(DEMOD_DIGI, ts.cw_lsb); break;
     default:         set_mode(DEMOD_FM, ts.cw_lsb); break;
     }

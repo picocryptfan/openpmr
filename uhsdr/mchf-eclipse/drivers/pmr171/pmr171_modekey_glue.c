@@ -115,20 +115,24 @@ static int sb_now(unsigned h)
 static void sb_start(unsigned m)
 {
     const int k = uk_sb_kind(m);
-    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK (RTTY's polarity follows it) */
+    if (k == UK_SB_DIGI) ts.digi_lsb = (uint8_t)uk_sb_pick(sb_mem, m);   /* RTTY, PSK, plain DIGI, FreeDV (RTTY's polarity follows it) */
     if (m == UK_MD_CW) ts.cw_lsb = false;   /* sideband-free round 5: CW has one side, the upper */
 }
 
-/* sideband-free (#72, round 7): RTTY and PSK share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
+/* sideband-free (#72, round 7): RTTY and PSK (sb-digi: plain DIGI and FreeDV too) share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
  * (the A/B swap, a band change, UHSDR's digital mode box) sets the side to the new mode's own pick, USB until one */
 void Pmr171ModeKey_DigiStart(void)
 {
     if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY);
     else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK);
+    else if (ts.digital_mode == DigitalMode_None) sb_start(UK_MD_DIGI);   /* sb-digi: plain DIGI's own pick */
+#ifdef USE_FREEDV
+    else if (ts.digital_mode == DigitalMode_FreeDV) sb_start(UK_MD_FDV);
+#endif
 }
 
 /* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
- * sb_mem, and a start in RTTY or PSK on its own pick: USB when none is saved (a new store, a settings reset) */
+ * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick: USB when none is saved (a new store, a settings reset) */
 void Pmr171ModeKey_SbLoad(void)
 {
     uk_sb_restore(sb_mem, pmr171_sb_keep);
@@ -217,7 +221,7 @@ int Pmr171ModeKey_Set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    sb_start(m);   /* RTTY, PSK: the user's last side, USB until the first pick; CW: its one side */
+    sb_start(m);   /* RTTY, PSK, plain DIGI, FreeDV: the user's last side, USB until the first pick; CW: its one side */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)

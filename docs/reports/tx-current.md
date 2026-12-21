@@ -21,7 +21,7 @@ C. **Stock key-up steps ours lacks, decoded here**: `0x08034cd4(mode,1)` has the
 It can't appear on ours: on the PMR-171 `no_bias` is fixed false in `UiDriver_ShowTxErrorMessages` (fork `drivers/ui/ui_driver.c:3029-3030`), so that check shows only the no-TX-power text (factor 0.0); the start-up "PA Bias is 0, TX not possible" (`:6713`) sits in the non-PMR-171 branch (`#ifdef PMR171_BOARD` `:6663`, `#else` `:6682`, `#endif` `:6727`). UHSDR's bias setting still loads (`ui_configuration.c:190`) and drives nothing here (the legacy-startup T2 comment before step 10 in `radio_management.c`; CHANGELOG.md:24). Its absence tells nothing.
 
 ## Heat
-About 2.6 A at 13.8 V is about 36 W. The RD06HHF1 datasheet allows 27.8 W at a 25 °C case (pa-study §3); whether that part takes it: not known. Recommend: the tester keys ours for 2-3 s at most and stops when the current passes the stock's.
+About 2.6 A at 13.8 V is about 36 W. The RD06HHF1 datasheet allows 27.8 W at a 25 °C case (pa-study §3); on a collaborator's unit it is the driver of a push-pull RD15HVF1 pair (16 Dec 2026), so what the HF stages take in total on this unit: not known. Recommend: the tester keys ours for 2-3 s at most and stops when the current passes the stock's.
 
 ## Tests (not run)
 Coordinator, owner's radio, SWD reads only, ours in USB, step 1, silent (no RF expected; the ST-Link rule's 0.3 W cap holds):

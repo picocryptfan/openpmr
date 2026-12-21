@@ -12,7 +12,7 @@ One list of what works in part, what is coming and what is for a later version, 
 | FM on 10 m from 28 MHz | A key-up can put out several watts at any step. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows added since test.11 are built, not seen. ([4](04-settings.md)) |
-| Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. JS8 has never decoded a real signal. No real FT8 signal decoded on the radio is recorded. The JS8 word list stops at 10,800 words. ([7](07-modes-and-apps.md)) |
+| Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026, receive only; sending them on the radio has not been tried. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 10,800 words. ([7](07-modes-and-apps.md)) |
 | The USB audio panel | Its rows drive nothing yet. ([3](03-keys-and-screens.md)) |
 | Sideband choice for digital modes | It works, but the choice is lost at power-off. ([7](07-modes-and-apps.md)) |
 | Channels | A channel's power step can come back stale after an older build changes it. ([9](09-troubleshooting.md)) |
@@ -21,7 +21,7 @@ One list of what works in part, what is coming and what is for a later version, 
 
 ## Built, not yet seen on a radio
 
-Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, channel sets by region, FT8, FT4, JS8, WSPR, Olivia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
+Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, channel sets by region, FT8, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
 
 ## Coming: open pull requests
 
@@ -54,7 +54,7 @@ Not in any build. The pull request's number is the source.
 | Bluetooth and phone control, the LAN page, an Android app | Planned, after the Linux app. |
 | The Windows and Mac desktop apps | Not scheduled; Mac is last priority. |
 | Writing a stock backup back to a stock radio | Planned. |
-| More data modes: Olivia and its relatives on the radio itself, FreeDATA | The web app has Olivia and Contestia; the radio's own would follow if flash and RAM allow. |
+| More data modes: MFSK, THOR and DominoEX, FreeDATA | Not built. Olivia and Contestia are built (chapter 7). |
 | JS8 sending from the web page, ATAK output, a mesh dashboard, the JS8Call API bridge | Left out for now. |
 | Subspace decoding and JTTY | Left out for now. |
 | RDS on the broadcast FM screen | The chip's part isn't confirmed. |

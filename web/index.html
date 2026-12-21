@@ -905,6 +905,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     <p id="gh-say" role="status" aria-live="polite"></p>
   </details>
 </section>
+<section id="tmem" aria-label="Tuner memory" hidden>
+  <h2>Tuner memory</h2>
+  <p id="tmem-why" class="hint" role="status" aria-live="polite">The matches the radio's tuner has saved.</p>
+  <table class="mems"><thead><tr><th>Slot</th><th>Band</th><th>Frequency</th><th>Side</th><th>L bits</th><th>C bits</th><th>SWR</th><th></th></tr></thead><tbody id="tmem-rows"></tbody></table>
+  <p><button type="button" id="tmem-read">Read again</button> <button type="button" id="tmem-clear-all">Clear all</button> <button type="button" id="tmem-clear-cancel" hidden>Cancel</button></p>
+</section>
 </div>
 
 <div class="view" data-view="settings/app" hidden>
@@ -1096,6 +1102,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
+<script src="tuner-mem-ui.js"></script>
 <script src="ft8-ui.js"></script>
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>

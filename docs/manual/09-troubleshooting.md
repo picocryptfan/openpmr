@@ -21,7 +21,7 @@ Everything else:
 - The radio's own tuner can't tune yet.
 - In test.10, the web app and the desktop app didn't start: a script error at load left every button doing nothing. Fixed in test.11.
 - The Settings app has drawing faults on some screens. The Apps grid's help line was cut off in test.6, and later builds haven't been looked at on a radio.
-- PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8 and the other digital decoders have no recorded real signal decoded on the radio.
+- PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026 (receive only); the other digital decoders have no recorded real signal decoded on the radio.
 - The USB audio panel drives nothing yet.
 - The S-meter uses your radio's own calibration and isn't checked against a known signal. Noise reduction hasn't been listened to.
 - Some frequencies show birdies, and the waterfall shows marks while you tune.
@@ -30,7 +30,6 @@ Everything else:
 - The sideband you pick for each digital mode is lost at power-off.
 - The first start after installing over the stock firmware can fail to set up the settings store. Turn the radio off and on again.
 - Whether your radio has a GPS or compass module is not known; without one the GPS app says "No GPS data".
-- JS8 has never decoded a real signal on the radio.
 
 <!-- source: README.md, docs/public/release-notes-test11.md, docs/tester-guide.md, CHANGELOG.md -->
 
