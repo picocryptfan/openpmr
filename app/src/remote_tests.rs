@@ -60,6 +60,9 @@ impl Rig {
                             Some([3, t::RELAY, f.seq, 0])
                         } else if [t::HELLO, t::BYE, t::PING, t::CONTROL, t::PAIR, t::REMOTE, t::RELAY].contains(&p[9]) {
                             Some([ERR_ROLE, t::RELAY, f.seq, p[9]])
+                        } else if p[9] == t::LOG_ADD {
+                            // The tests' stand-in for the radio's role check refusing a held slot: ERROR 16, detail 0.
+                            Some([ERR_ROLE, p[9], f.seq, 0])
                         } else if pairs[p[0] as usize] != Some((u(1), u(5))) {
                             Some([ERR_ROLE, p[9], f.seq, 0])
                         } else {
@@ -861,4 +864,72 @@ fn a_device_the_radio_lost_pairs_again() {
     drop(f);
     let _g = Dev::pair(&s, &key, Level::Full);
     assert_eq!(rig.count(t::PAIR, None), before + 1, "its slot held: not paired again");
+}
+
+/// Re-review rank 3 item 1: a full device the radio lost, paired again at the radio's prompt, becomes a guest and is
+/// told so in its answer; the paired list says so too.
+#[test]
+fn a_full_device_paired_again_at_the_radio_is_told_it_is_now_a_guest() {
+    let rig = Rig::new();
+    let store = Arc::new(Mutex::new(PairStore::load(None).unwrap()));
+    let mut c = rig.cfg(true);
+    c.store = Some(store.clone());
+    let s = rig.server(c);
+    let key = new_device_key();
+    drop(Dev::pair(&s, &key, Level::Full));
+    // The radio loses the slot (a settings reset or a revoke at the radio): here the page takes it off the list.
+    rig.hub.from_client(rig.page, &frame(t::PAIR_REVOKE, 2, &[0]));
+    let t0 = Instant::now();
+    while rig.count(t::PAIR_REVOKE, None) == 0 && t0.elapsed() < W {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(rig.count(t::PAIR_REVOKE, None), 1);
+    let mut c = rig.cfg(false);
+    c.pair_by = PairBy::Radio;
+    c.store = Some(store);
+    let s2 = rig.server(c);
+    let a = Remote::connect(s2.addr(), &s2.pin()).unwrap().pair(&key, "test device", Level::Full).unwrap();
+    assert_eq!((a.ok, a.role), (true, Some(Level::Guest)));
+    assert!(a.why.contains("guest"), "{a:?}");
+    let l = s2.list();
+    assert_eq!(l.len(), 1);
+    assert_eq!((l[0].role, l[0].radio_slot), (Level::Guest, Some(0)));
+    assert!(l[0].note.contains("was full"), "{:?}", l[0]);
+}
+
+/// Re-review rank 3 items 2 and 3: after the radio's ERROR 16 to a remote's RELAY the hub asks the radio's list. A slot
+/// it still holds (the role check refused the frame) changes nothing; a slot it dropped ends the remote's control and
+/// clears its grant's slot and its record's.
+#[test]
+fn a_remote_whose_slot_the_radio_dropped_loses_control_and_its_slot() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    assert_eq!(f.control()[0], CONTROL);
+    assert_eq!(f.refused(t::LOG_ADD, &[]), (ERR_ROLE, 0));
+    let t0 = Instant::now();
+    while rig.count(t::PAIR_LIST, None) == 0 && t0.elapsed() < W {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(rig.count(t::PAIR_LIST, None), 1);
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(rig.hub.holder().is_some());
+    f.tx(t::STATE_GET, &[]);
+    assert!(f.r.until(t::STATE, W).is_some());
+    assert_eq!(s.list()[0].radio_slot, Some(0));
+    // Given back, dropped at the radio (here by the page), taken again: the hub doesn't know yet.
+    f.tx(t::CONTROL, &[0]);
+    assert_eq!(f.r.until(t::ACCESS, W).expect("ACCESS").payload[0], LISTEN);
+    rig.hub.from_client(rig.page, &frame(t::PAIR_REVOKE, 2, &[0]));
+    assert_eq!(f.control()[0], CONTROL);
+    // Its next frame draws ERROR 16, the list shows the slot empty: control ends, and the slot with it.
+    assert_eq!(f.refused(t::STATE_GET, &[]), (ERR_ROLE, 0));
+    assert_eq!(f.r.until(t::ACCESS, W).expect("ACCESS").payload, vec![LISTEN, REASON_OTHER]);
+    assert!(rig.hub.holder().is_none());
+    assert_eq!(f.refused(t::CONTROL, &[1]), (ERR_ROLE, why::NO_SLOT));
+    let t0 = Instant::now();
+    while s.list()[0].radio_slot.is_some() && t0.elapsed() < W {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(s.list()[0].radio_slot, None);
 }

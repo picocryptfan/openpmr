@@ -300,8 +300,9 @@ const GUEST_MAY: &[u8] = &[
 /// What a full session may send besides `READS` and `GUEST_MAY`: an allow-list too, so a type added later is refused
 /// until it is named here (review of #269, point 3). KEY still waits on `REMOTE_KEY_FOR_FULL`, and the rows that
 /// switch the radio off are refused apart. FLASH_READ is left out: it is the backup before a flash, which no remote does.
+/// TIME_SET is left out too: the radio refuses it to every remote (oppair.c:93), so the hub refuses it itself.
 const FULL_MAY: &[u8] = &[
-    t::KEY, t::SET_VALUE, t::SET_STEP, t::SET_TEXT, t::MEM_SET, t::CHAN_SET, t::KEY_CLEAR, t::TIME_SET, t::LOG_ADD,
+    t::KEY, t::SET_VALUE, t::SET_STEP, t::SET_TEXT, t::MEM_SET, t::CHAN_SET, t::KEY_CLEAR, t::LOG_ADD,
     t::FT8_CLOCK, t::FT8_STATION, t::SAT_SET, t::SAT_CLEAR, t::PAIR_LIST, t::PAIR_REVOKE,
 ];
 
@@ -405,6 +406,8 @@ struct Client {
     last_seq: Option<u8>,
     /// The hub ended this client's key-up for stopped repeats: PTT on is refused until it sends PTT off.
     latched: bool,
+    /// The radio's list no longer holds this remote's slot (`slot_answer`): remote.rs clears its record's slot.
+    dropped: bool,
 }
 
 struct Inner {
@@ -415,6 +418,8 @@ struct Inner {
     routes: HashMap<u8, (u32, u8, Instant, bool)>,
     /// The sends (`send_kind`) a paired remote started and nobody has stopped or replaced since: stopped when it goes.
     sends: Vec<(u16, u32)>,
+    /// The hub's own PAIR_LIST (`check_slot`) by its sequence: the remote it checks, and when the check is given up.
+    slot_checks: HashMap<u8, (u32, Instant)>,
     dec: Decoder,
     ack: Option<Vec<u8>>,
     access: u8,
@@ -440,7 +445,7 @@ impl Inner {
     fn next_seq(&mut self) -> u8 {
         for _ in 0..256 {
             self.seq = self.seq.wrapping_add(1);
-            if !self.routes.get(&self.seq).map_or(false, |r| r.3) {
+            if !self.routes.get(&self.seq).map_or(false, |r| r.3) && !self.slot_checks.contains_key(&self.seq) {
                 break;
             }
         }
@@ -453,6 +458,48 @@ impl Inner {
         for k in mine {
             let (ty, p) = send_stop(k);
             self.hub_send(ty, &p);
+        }
+    }
+    /// Asks the radio's list whether it still holds remote `id`'s slot (PAIR_LIST on the hub's own session, which gets
+    /// the ids); `slot_answer` reads the answer. One check per remote at a time.
+    fn check_slot(&mut self, id: u32, now: Instant) {
+        self.slot_checks.retain(|_, c| c.1 > now);
+        let Some(slot) = self.clients.get(&id).and_then(|c| c.grant).and_then(|g| g.slot) else { return };
+        if self.slot_checks.values().any(|c| c.0 == id) {
+            return;
+        }
+        let s = self.next_seq();
+        self.slot_checks.insert(s, (id, now + ROUTE_AGE));
+        self.to_radio(t::PAIR_LIST, s, &[slot]);
+    }
+    /// PAIR_ENTRY for `check_slot`. When the slot is empty, holds another device or is past its expiry (bytes 12-15,
+    /// by this computer's clock), the remote's grant loses the slot (its frames are refused here from now on,
+    /// `why::NO_SLOT`), remote.rs clears its record's, and its hold of control ends. A slot still held changes nothing:
+    /// the ERROR 16 was the radio's role check.
+    fn slot_answer(&mut self, id: u32, p: &[u8]) {
+        let Some(c) = self.clients.get_mut(&id) else { return };
+        let Some(mut g) = c.grant else { return };
+        let Some(slot) = g.slot else { return };
+        let u = |i: usize| p.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+        let now_s = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+        let held = p.first() == Some(&slot)
+            && p.get(2) == Some(&1)
+            && u(4) == Some(g.device.0)
+            && u(8) == Some(g.device.1)
+            && u(12).map_or(true, |e| e == 0 || now_s < u64::from(e));
+        if held {
+            return;
+        }
+        g.slot = None;
+        c.grant = Some(g);
+        c.dropped = true;
+        if self.holder == Some(Holder::Remote(id)) {
+            if self.keyed_by == Some(id) {
+                self.unkey();
+            }
+            self.end_sends(id);
+            self.holder = None;
+            self.reply(id, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
         }
     }
     fn to_radio(&mut self, ty: u8, seq: u8, payload: &[u8]) {
@@ -727,6 +774,15 @@ impl Inner {
             t::METERS => self.meters = Some((f.payload.clone(), now)),
             _ => {}
         }
+        // The answer to the hub's own PAIR_LIST (`check_slot`) goes to nobody.
+        if matches!(f.ty, t::PAIR_ENTRY | t::PAIR_RESULT | t::ERROR) {
+            if let Some((id, _)) = self.slot_checks.remove(&f.seq) {
+                if f.ty == t::PAIR_ENTRY {
+                    self.slot_answer(id, &f.payload);
+                }
+                return;
+            }
+        }
         let routed = if TO_ALL.contains(&f.ty) {
             None
         } else if f.ty == t::PAIR_RESULT {
@@ -736,6 +792,11 @@ impl Inner {
         };
         match routed {
             Some((id, seq, _, _)) if self.clients.contains_key(&id) => {
+                // ERROR 16 to a remote's RELAY: its slot may be gone (a revoke or a reset at the radio), or the radio's
+                // role check refused the frame (detail 0 too). Only the radio's list tells which: never cleared here.
+                if f.ty == t::ERROR && f.payload.first() == Some(&ERR_ROLE) {
+                    self.check_slot(id, now);
+                }
                 // An ERROR names the sequence it answers in byte 2: the client's own, not the hub's.
                 let mut p = f.payload.clone();
                 if f.ty == t::ERROR && p.len() >= 3 {
@@ -769,6 +830,7 @@ impl Hub {
                 seq: 0,
                 routes: HashMap::new(),
                 sends: Vec::new(),
+                slot_checks: HashMap::new(),
                 dec: Decoder::default(),
                 ack: None,
                 access: LISTEN,
@@ -798,7 +860,7 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.next += 1;
         let id = g.next;
-        g.clients.insert(id, Client { role, sink, dec: Decoder::default(), grant: None, last_seq: None, latched: false });
+        g.clients.insert(id, Client { role, sink, dec: Decoder::default(), grant: None, last_seq: None, latched: false, dropped: false });
         id
     }
 
@@ -807,7 +869,7 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.next += 1;
         let id = g.next;
-        let c = Client { role: Role::Remote, sink, dec: Decoder::default(), grant: Some(grant), last_seq: None, latched: false };
+        let c = Client { role: Role::Remote, sink, dec: Decoder::default(), grant: Some(grant), last_seq: None, latched: false, dropped: false };
         g.clients.insert(id, c);
         id
     }
@@ -820,6 +882,11 @@ impl Hub {
     }
 
     pub fn has_client(&self, id: u32) -> bool { lock(&self.inner).clients.contains_key(&id) }
+
+    /// Whether the radio dropped remote `id`'s slot since the last call (`slot_answer`): remote.rs clears its record's.
+    pub fn take_dropped(&self, id: u32) -> bool {
+        lock(&self.inner).clients.get_mut(&id).map_or(false, |c| std::mem::take(&mut c.dropped))
+    }
 
     /// A client's bytes. False: no such client.
     pub fn from_client(&self, id: u32, bytes: &[u8]) -> bool {

@@ -120,6 +120,10 @@ pub struct Paired {
     /// frames are refused until it pairs again.
     #[serde(default)]
     pub radio_slot: Option<u8>,
+    /// Set when a full record was paired again at the radio's prompt, which pairs a guest; empty otherwise. In the
+    /// paired list (`remote_list`), so the person at the computer sees the change.
+    #[serde(default)]
+    pub note: String,
 }
 
 /// The pairing records. Written whole to a temporary file and renamed, owner-only on Unix.
@@ -511,9 +515,10 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
 const LIST_WAIT: Duration = Duration::from_secs(2);
 
 /// Whether the radio's paired list still holds the device in `slot` (PAIR_LIST): false when that slot is empty,
-/// holds another device, or is past the list, so a "pair" pairs again. True when the radio didn't answer or refused
+/// holds another device, is past the list, or is past its expiry (bytes 12-15, by `now_s`; the radio refuses it then
+/// too, oppair_find), so a "pair" pairs again. True when the radio didn't answer or refused
 /// the read (another remote holds control): a pairing couldn't go then either.
-fn radio_holds(hub: &Hub, slot: u8, key_hash: &[u8; 32], wait: Duration) -> bool {
+fn radio_holds(hub: &Hub, slot: u8, key_hash: &[u8; 32], now_s: u64, wait: Duration) -> bool {
     use crate::hub::t;
     if slot >= 8 {
         return false;
@@ -531,7 +536,10 @@ fn radio_holds(hub: &Hub, slot: u8, key_hash: &[u8; 32], wait: Duration) -> bool
                 for f in dec.feed(&b, Instant::now()) {
                     if f.seq == 1 && f.ty == t::PAIR_ENTRY {
                         let id = |i: usize| f.payload.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-                        held = f.payload.get(2) == Some(&1) && id(4) == Some(lo) && id(8) == Some(hi);
+                        held = f.payload.get(2) == Some(&1)
+                            && id(4) == Some(lo)
+                            && id(8) == Some(hi)
+                            && id(12).map_or(true, |e| e == 0 || now_s < u64::from(e));
                         break 'wait;
                     }
                     if f.seq == 1 && f.ty == t::ERROR {
@@ -655,13 +663,11 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
     let now_s = (sh.cfg.wall)();
     // A "pair" pairs when there is no record, or its record has no slot on the radio's list (paired before RELAY) or a
     // slot the radio no longer holds for it (a settings reset, a revoke at the radio): what the radio's ERROR 16 says.
-    let pair_again = ask.op == "pair" && {
-        let rec = lock(&sh.store).find(&khs, now_s);
-        match rec {
-            Err(_) => true,
-            Ok(r) => r.radio_slot.map_or(true, |s| !radio_holds(&hub, s, &kh, LIST_WAIT)),
-        }
-    };
+    let known = if ask.op == "pair" { lock(&sh.store).find(&khs, now_s).ok() } else { None };
+    let pair_again = ask.op == "pair"
+        && known.as_ref().map_or(true, |r| r.radio_slot.map_or(true, |s| !radio_holds(&hub, s, &kh, now_s, LIST_WAIT)));
+    // A role never changes silently: said in the answer to the remote, and kept on the record for the paired list.
+    let mut note = String::new();
     if pair_again {
         // One pairing at a time: another is told "busy" at once.
         let _one = match sh.pairing.try_lock() {
@@ -674,6 +680,9 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
             PairBy::Radio => Level::Guest,
             PairBy::Computer(_) => ask.role.unwrap_or(Level::Guest),
         };
+        if matches!(sh.cfg.pair_by, PairBy::Radio) && level == Level::Guest && known.as_ref().map_or(false, |r| r.role == Level::Full) {
+            note = "was full: paired again at the radio as a guest; full again only by a choice at the computer".into();
+        }
         let name: String = ask.name.chars().filter(|c| !c.is_control()).take(16).collect();
         let expiry_s = if level == Level::Guest { now_s + sh.cfg.guest_record.as_secs() } else { 0 };
         // The radio's paired list must hold the device too, with its role, as RELAY names it by its slot there: a yes
@@ -691,7 +700,7 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
         if sh.stop.load(Ordering::Relaxed) {
             return refuse(&mut ws, "stopped");
         }
-        if st.add(Paired { key_hash: khs.clone(), name, role: level, expiry_s, radio_slot: Some(slot) }).is_err() {
+        if st.add(Paired { key_hash: khs.clone(), name, role: level, expiry_s, radio_slot: Some(slot), note: note.clone() }).is_err() {
             return refuse(&mut ws, "not saved");
         }
     } else if ask.op != "hello" && ask.op != "pair" {
@@ -700,7 +709,7 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
     let (tx, rx) = sync_channel::<Delivery>(QUEUE);
     let stop = Arc::new(AtomicBool::new(false));
     // Found and made live under the store's lock, which revoke takes too: no revoke falls between the two.
-    let (id, n, role) = {
+    let (id, n, role, slot0) = {
         let mut st = lock(&sh.store);
         let rec = match st.find(&khs, now_s) {
             Ok(r) => r,
@@ -730,12 +739,20 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
             *g += 1;
             *g
         };
-        lock(&sh.live).insert(n, (khs, Live { hub: hub.clone(), id, stop: stop.clone() }));
-        (id, n, rec.role)
+        lock(&sh.live).insert(n, (khs.clone(), Live { hub: hub.clone(), id, stop: stop.clone() }));
+        (id, n, rec.role, rec.radio_slot)
     };
-    if say(&mut ws, &Answer { ok: true, role: Some(role), why: String::new() }) {
+    // The radio dropped this session's slot (the hub's `slot_answer`): the record loses it too, so a "pair" pairs again.
+    let dropped = || {
+        let mut st = lock(&sh.store);
+        let hit = st.list.iter_mut().find(|p| p.key_hash == khs && p.radio_slot == slot0).map(|p| p.radio_slot = None).is_some();
+        if hit {
+            let _ = st.save();
+        }
+    };
+    if say(&mut ws, &Answer { ok: true, role: Some(role), why: note }) {
         let _ = ws.get_ref().get_ref().set_read_timeout(Some(POLL));
-        pump(&mut ws, &hub, id, &rx, &stop, &sh.stop);
+        pump(&mut ws, &hub, id, &rx, &stop, &sh.stop, &dropped);
     }
     hub.detach(id);
     lock(&sh.live).remove(&n);
@@ -744,11 +761,14 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
 }
 
 /// Frames both ways until the remote goes, stalls for `IDLE`, falls behind, or is revoked.
-fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, rx: &Receiver<Delivery>, stop: &AtomicBool, all: &AtomicBool) {
+fn pump(ws: &mut WebSocket<Tls>, hub: &Hub, id: u32, rx: &Receiver<Delivery>, stop: &AtomicBool, all: &AtomicBool, dropped: &dyn Fn()) {
     let mut heard = Instant::now();
     loop {
         if stop.load(Ordering::Relaxed) || all.load(Ordering::Relaxed) || !hub.has_client(id) {
             return;
+        }
+        if hub.take_dropped(id) {
+            dropped();
         }
         match read(ws) {
             Ok(Some(Message::Binary(b))) => {
