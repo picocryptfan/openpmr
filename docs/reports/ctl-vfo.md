@@ -17,7 +17,7 @@ Brief `~/.local/state/openpmr/briefs/ctl-vfo.md` (job 5b of the USB control plan
 ## 3. Tests (on 06c1ef2d)
 - `firmware` `build/test_oproto`: 0 failed, vectors 127 good, 156 bad; `t_vfo_ctl` new.
 - `python3 -m pytest -q pmr171/tests/test_oproto.py`: 23 passed (`test_vfo_ctl` new).
-- `node --test web/test/`: 335 passed, 1 failed: `channels` "reads all 1000 channels" (a 1.1 s timing test; this job changed nothing it loads). `web/test/vfo.test.js` new, 4 tests.
+- `node --test web/test/`: 335 passed, 1 failed: `channels` "reads all 1000 channels" (a 1.1 s timing test; this job changed nothing it loads); it passed on a rerun, 7 of 7. `web/test/vfo.test.js` new, 4 tests.
 - Each new test fails without the change: they name 0xA3, cap bit 21 and 1.8, which master lacks. Version-naming tests moved to 8 (`test_oproto.c` t_update, `power-step.test.js`); JS vector counts 125 to 127, bad 148 to 152.
 - `tools/layout-check.js` did not finish in 60 s here: not known whether it passes.
 - Build `tools/build-uhsdr.sh firmware-pmr171`: see Build below.
@@ -35,7 +35,7 @@ Brief `~/.local/state/openpmr/briefs/ctl-vfo.md` (job 5b of the USB control plan
 6. Listen-only VFO_CTL: ERROR 4. VFO_CTL 7: ERROR 3.
 
 ## Build
-Pending.
+Not run: a merge check was running (`pgrep -f` found it at 15:01 UTC) and the brief caps the wait past this job's budget, so the `firmware-pmr171` build, its text, data and bss, and so the glue's compile are the coordinator's. No build was left waiting on the lock.
 
 ## Next
-Build result into this report; draft pull request.
+Build `tools/build-uhsdr.sh firmware-pmr171` on this branch (the glue is not compiled yet); run the radio rows in §5.
