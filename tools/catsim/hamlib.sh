@@ -113,7 +113,9 @@ if [ $levels = 1 ]; then
     row strength "-24" "TX cmd 2D" l STRENGTH
     row rfpower-meter-rx "0.000000" "TX cmd 2D" l RFPOWER_METER
     row swr "1.500000" "TX cmd 2D" l SWR
-    row meters-tx "0.251969|-54|1.500000" "PTT 1 keyed 14074000" F 14074000 M USB 0 T 1 l RFPOWER_METER l STRENGTH l SWR T 0
+    # split off first: split-freq and split-mode leave it on, and with split on
+    # the radio keys on VFO B (14080000)
+    row meters-tx "0.251969|-54|1.500000" "PTT 1 keyed 14074000" S 0 VFOA F 14074000 M USB 0 T 1 l RFPOWER_METER l STRENGTH l SWR T 0
     # TUNER: 0x21 data 1 or 0, a short TUNE press on the radio; a second set to
     # the same state sends nothing
     row tuner-on "1" "LEVEL 21 1" U TUNER 1 u TUNER

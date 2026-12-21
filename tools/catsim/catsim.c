@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -138,6 +139,11 @@ int main(int argc, char **argv)
     time_t end = time(NULL) + secs;
     uint8_t buf[512];
     while (!stop && time(NULL) < end) {
+        /* Hamlib since 4b39d3cd6 (master, Sep 2026) sets TIOCEXCL on the port;
+           the flag outlives rigctl while this slave stays open, so the next
+           rigctl's open fails with EBUSY. Clear it every pass (100 ms at most;
+           Hamlib retries its open every 500 ms). */
+        ioctl(slave, TIOCNXCL);
         struct pollfd p = { .fd = master, .events = POLLIN };
         int k = poll(&p, 1, 100);
         if (k <= 0) continue;
