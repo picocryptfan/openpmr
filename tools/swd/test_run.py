@@ -3163,6 +3163,7 @@ def test_swd_khz_sets_adapter_speed(rig):
 
 # tx-rows: run.py tx-row N, one call per TX radio row; the stand-in openocd, a stand-in gdb, never a key-up
 TXL, EXPS = 0x24000804, 0x24003000
+STEPS_INFO, STEPS_LEVELS = 0x080C5680, 0x080C1FCC   # runner-30: as in the sitting-22dec image
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),
        "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2), "ts.vfo_mem_mode": (0x24009390, 1),
        "ts.tune_power_level": (0x2400940D, 1), "'pmr171_uikeys_glue.c'::st.rx.sel": (0x2400A001, 1)}
@@ -3212,14 +3213,20 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25,
-           scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10), txl3=None, curve=None, curve_scale=100):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=None,
+           top=25, scale=2300, confirm=True, xit=0, tables=GDB_TABLES, watt=(1, 10), txl3=None, curve=None, curve_scale=100):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
         nm += "\n%08x %08x D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
               "pmr171_eepromcal_result" % (TXL, 0x50 if txl3 else 0x3c, EXPS)
+    if top is not None:   # runner-30: the image's top step, pmr171_step_levelsInfo's count; None: an image without it
+        nm += "\n%08x 00000008 T pmr171_step_levelsInfo.lto_priv.0\n%08x %08x T pmr171_step_levels.lto_priv.0" % (
+            STEPS_INFO, STEPS_LEVELS, 8 * top)
     elf = diag_rig(rig, nm)
+    if top is not None:
+        make_elf(rig.tmp / "rx.elf", [(0x08020000, b"\x01" * 100), (STEPS_INFO, struct.pack("<II", STEPS_LEVELS, top))])
+    kt = top or 25
     diag_mem(rig)
     g = rig.bindir / "arm-none-eabi-gdb"
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
@@ -3231,9 +3238,9 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
                    STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0",
                    STANDIN_GDB_PRINT=json.dumps(tables))
     b = rig.mem["bytes"]
-    b.update({"0x%08x" % TXF["ts.power_level"][0]: 25 - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
+    b.update({"0x%08x" % TXF["ts.power_level"][0]: kt - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
               "0x%08x" % TXF["ts.dmod_mode"][0]: mode, "0x240030be": 1,
-              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune,
+              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: kt if tune is None else tune,
               "0x%08x" % WATT_ON: watt[0], "0x%08x" % WATT_W: watt[1]})
     if XITF in TXF:
         b["0x%08x" % TXF[XITF][0]] = xit
@@ -3394,6 +3401,10 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("5", dict(split=0x80), (), "split is on (ts.vfo_mem_mode = 0x80): the row keys on the dial"),
     ("5", dict(fields={k: v for k, v in TXF.items() if k != "ts.vfo_mem_mode"}), (), "split could not be read"),
     ("16", dict(step=25, tune=24), (), "power step 1, the row needs step 25"),
+    ("5", dict(step=4, top=30), (), "power step 4, the row needs step 5: set it first"),
+    ("16", dict(step=25, top=30, tune=29), (), "power step 1, the row needs step 25"),
+    ("5", dict(top=None), (), "the image's top power step could not be read (no single pmr171_step_levelsInfo"),
+    ("5", dict(top=30), ("--steps-top", "25"), "--steps-top 25, but the image gives 30"),
     ("5", dict(xit=2), (), "XIT is on ('pmr171_uikeys_glue.c'::st.rx.sel = 2): the key-up would move off the dial"),
     ("5", dict(fields={k: v for k, v in TXF.items() if k != XITF}), (), "XIT could not be read"),
     ("10", dict(step=20, watt=(1, 21)), ("--step", "20"), "HF watt limit (setting 673) is 21 W, the row needs 10 W: set it first"),
@@ -3500,6 +3511,26 @@ def test_tx_row_dry_run_caches_the_fields(rig):
         p = tx_run(rig, "5", elf, "--dry-run")
         assert p.returncode == 0 and "step 0x2400940c/1" in p.stdout and "pitch 0x240093a0/2" in p.stdout, p.stdout
     assert (rig.tmp / "gdb.log").read_text() == "gdb\n"
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("top,extra,why", [
+    (25, (), "power steps 1-25, level 25 - step: pmr171_step_levelsInfo.count in the ELF, pmr171_step_levels 200 bytes"),
+    (30, (), "power steps 1-30, level 30 - step: pmr171_step_levelsInfo.count in the ELF, pmr171_step_levels 240 bytes"),
+    (30, ("--steps-top", "30"), "power steps 1-30, level 30 - step: --steps-top, and the image agrees"),
+    (None, ("--steps-top", "30"), "power steps 1-30, level 30 - step: --steps-top; the image's could not be read"),
+])
+def test_tx_row_dry_run_reads_the_top_step_from_the_image(rig, top, extra, why):
+    """runner-30: the top step is the image's (25 on master, 30 from steps-30), or --steps-top where the image has none."""
+    p = tx_run(rig, "5", tx_rig(rig, top=top), "--dry-run", *extra)
+    assert p.returncode == 0 and "dry run, nothing sent; " + why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+def test_tx_row_dry_run_refuses_an_image_without_its_top_step(rig):
+    p = tx_run(rig, "5", tx_rig(rig, top=None), "--dry-run")
+    assert p.returncode == 2 and "refused: the image's top power step could not be read" in p.stdout, p.stdout
+    assert "name it with --steps-top N; it is never assumed" in p.stdout and "fields:" not in p.stdout
     assert rig.calls() == []
 
 

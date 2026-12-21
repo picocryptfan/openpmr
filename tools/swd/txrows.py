@@ -31,7 +31,9 @@ if run is None:
 DEFAULT_ROWS_DIR = os.path.join(run.REPO_ROOT, "build", "tx-rows")
 FM, USB, CW = 5, 0, 2
 HZ_40M = 7165000
-STEPS = 25                                   # PMR171_POWER_STEPS: the step is 25 - ts.power_level
+STEPS = None    # PMR171_POWER_STEPS, the image's top step: the step is STEPS - ts.power_level. Read from the ELF by
+                # set_steps_top() (25 on master, 30 from steps-30, #214) or named by --steps-top; never assumed (runner-30)
+STEPS_SYM, STEPS_LEVELS_SYM, STEPS_DESC_BYTES = "pmr171_step_levelsInfo", "pmr171_step_levels", 8
 # The bands the rows use, as allocated in all three IARU regions; a dial outside them is refused.
 TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
 FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
@@ -57,7 +59,7 @@ UK_RX_XIT = 2
 # The row's key time is its hold, or the end of its trip window (row 18's TX timer may unkey up to 42 s);
 # "unkey now" prints this long after it, for the person's release and one poll.
 KEY_GRACE_S = 2
-TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
+TUNE_KEEP = None   # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level; "past the PMR-171's N steps" (radio_management.h), so STEPS, set with it
 # Before a key-up above step 1: a step-1 key-up (rows 2-4) into the same antenna on the same band, with
 # a valid SWR at most this (the review of PR #34: antenna and SWR confirmed before the higher steps).
 CONFIRM_ROWS, SWR_CONFIRM_MAX = (2, 3, 4), 2.0
@@ -222,6 +224,68 @@ def nm_sized(elf):
         if len(w) == 4 and re.fullmatch(r"[0-9a-fA-F]+", w[0] + w[1]):
             out.setdefault(w[3], []).append((int(w[0], 16), int(w[1], 16)))
     return out
+
+
+def elf_bytes_at(elf, addr, n):
+    """The n bytes an ELF32 (little-endian) loads at addr, from a PT_LOAD's file bytes; None when none holds them."""
+    with open(elf, "rb") as fh:
+        d = fh.read()
+    if len(d) < 52 or d[:4] != b"\x7fELF" or d[4] != 1 or d[5] != 1:
+        return None
+    phoff, = struct.unpack_from("<I", d, 28)
+    phentsize, phnum = struct.unpack_from("<HH", d, 42)
+    for i in range(phnum):
+        if phoff + (i + 1) * phentsize > len(d):
+            return None
+        t, off, va, _, fsz = struct.unpack_from("<5I", d, phoff + i * phentsize)
+        if t == 1 and va <= addr and addr + n <= va + fsz and off + fsz <= len(d):
+            return d[off + addr - va:off + addr - va + n]
+    return None
+
+
+def one_sym(syms, base):
+    """(address, size) of base, or of its one LTO copy base.lto_priv.N; None when there is none or more than one."""
+    hits = [v for k, vs in syms.items() if k == base or re.fullmatch(re.escape(base) + r"\.lto_priv\.\d+", k)
+            for v in vs]
+    return hits[0] if len(hits) == 1 else None
+
+
+def read_steps_top(elf):
+    """(top, how) from the image: pmr171_step_levelsInfo's count (radio_management.c: .count = PMR171_POWER_STEPS),
+    checked against pmr171_step_levels' address and size; (None, why) when it can't be read (runner-30)."""
+    syms = nm_sized(elf)
+    if not syms:
+        return None, "no symbol table read from it (arm-none-eabi-nm)"
+    info, lev = one_sym(syms, STEPS_SYM), one_sym(syms, STEPS_LEVELS_SYM)
+    if info is None or lev is None:
+        return None, "no single %s and %s in its symbol table" % (STEPS_SYM, STEPS_LEVELS_SYM)
+    b = elf_bytes_at(elf, info[0], 8) if info[1] == 8 else None
+    if b is None:
+        return None, "%s at 0x%08x, %d bytes: not 8 bytes the image loads" % (STEPS_SYM, info[0], info[1])
+    ptr, n = struct.unpack("<II", b)
+    if ptr != lev[0] or lev[1] != n * STEPS_DESC_BYTES or not 2 <= n <= 255:
+        return None, "%s gives %d steps at 0x%08x, but %s is %d bytes at 0x%08x" % (
+            STEPS_SYM, n, ptr, STEPS_LEVELS_SYM, lev[1], lev[0])
+    return n, "%s.count in the ELF, %s %d bytes" % (STEPS_SYM, STEPS_LEVELS_SYM, lev[1])
+
+
+def set_steps_top(elf, flag=None):
+    """Sets STEPS and TUNE_KEEP to the image's top step, or to --steps-top N (flag) when the image's can't be read;
+    refused when neither gives it, or when the two differ. Its line for the row file (runner-30)."""
+    global STEPS, TUNE_KEEP
+    n, how = read_steps_top(elf)
+    if flag is not None:
+        if not 2 <= flag <= 255:
+            raise Refused("--steps-top %d: 2-255" % flag)
+        if n is not None and n != flag:
+            raise Refused("--steps-top %d, but the image gives %d (%s)" % (flag, n, how))
+        n, how = flag, ("--steps-top, and the image agrees (%s)" % how if n is not None else
+                        "--steps-top; the image's could not be read (%s)" % how)
+    if n is None:
+        raise Refused("the image's top power step could not be read (%s): name it with --steps-top N; it is never "
+                      "assumed" % how)
+    STEPS = TUNE_KEEP = n
+    return "power steps 1-%d, level %d - step: %s" % (n, n, how)
 
 
 def split_expr(e):
@@ -899,6 +963,8 @@ def swr_confirm(row):
 def row_step(sp, reads, f):
     """The step the row keys at: ts.power_level; TUNE's (row 16) ts.tune_power_level unless that keeps the
     current level. (step or None, the field read, its value); a field not read refuses."""
+    if STEPS is None:
+        raise Refused("the image's top power step is not set: set_steps_top() first (runner-30)")
     v, src = field(reads, f["step"]), FIELDS["step"]
     if v is None:
         raise Refused("the power step could not be read (%s)" % src)
@@ -1132,6 +1198,7 @@ def do_row(row):
             "args: %r" % (a.argv,), "started %s" % run.utc("%Y-%m-%d %H:%M:%S UTC"))
     if a.elf:
         row.add("ELF SHA-256: %s" % elf_sha(a.elf))
+        row.add(set_steps_top(a.elf, a.steps_top), show=True)
     if sp.get("serve"):
         raise Refused("row %s is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("owner_step"):   # runner-21dec (aramder on #199): 672 is gone; a step the 40 m ladder put at 12-18 W
@@ -1279,6 +1346,8 @@ def main(argv):
     ap.add_argument("--step", type=int, help="row 10 only: the step the owner names, one the 40 m ladder measured "
                     "at 12-18 W on the owner's meter")
     ap.add_argument("--dry-run", action="store_true", help="resolve and cache the ELF's fields, nothing sent")
+    ap.add_argument("--steps-top", type=int, help="the image's top power step, only when the runner can't read it "
+                    "from the ELF (pmr171_step_levelsInfo); one that differs from the image's is refused")
     a = ap.parse_args(argv)
     a.argv, a.runs_dir = argv, os.path.expanduser(a.runs_dir)
     if not 1 <= a.wait <= WAIT_MAX_S:
@@ -1298,6 +1367,7 @@ def main(argv):
         if not a.elf:
             raise Refused("tx-row %d needs the running image's ELF" % a.n)
         if a.dry_run:
+            print("dry run, nothing sent; " + set_steps_top(a.elf, a.steps_top))
             f = resolve(a.elf, a.rows_dir)
             print("dry run, nothing sent; fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found")
                                                                 for k, v in f.items()))
