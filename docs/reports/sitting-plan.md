@@ -2,8 +2,8 @@
 
 Brief `sitting-plan-3`. Docs only: no build, radio or SWD. The 21 Dec plan: this file at dd80e913. Sources: `docs/reports/sitting-22dec.md` on branch `sitting-22dec`, the ten pull requests' bodies and reports, `tools/swd` on `runner-21dec` (8a0e0e97). Ham bands only. The owner keys every TX row with `--owner-watching`; the coordinator keys only where section 3 says (nowhere). No dummy load: the owner's antenna, HF through their tuner. Nothing waits on PA photos.
 
-## 1. The owner's question that changes a row
-- Rows A6 and B with the watt protection at 25 W, this image's default, so the readings at steps 25-30 aren't cut at the new 20 W default (the owner, 21 Dec 2026 about 14:05 UTC; it comes with `watt-20`, not in this image)? Yes: as written. No: the owner sets 20 W, and A6 and each band of B end at the first watt-limit trip. With no answer: 20 W.
+## 1. The owner's answers that change a row
+- Rows A6 and B with the watt protection at 25 W, this image's default, so the readings at steps 25-30 aren't cut at the new 20 W default (the owner, 21 Dec 2026 about 14:05 UTC; it comes with `watt-20`, not in this image): yes (the owner, 21 Dec 2026 about 14:17 UTC), as written.
 - Answered 21 Dec about 14:05 UTC: the default sideband is the recommended one for each band and mode (`sideband-auto`, not in this image). Row A1 records the sideband shown on 40 m SSB (this image gives LSB below 10 MHz); the owner may pick USB by hand.
 
 ## 2. The image
