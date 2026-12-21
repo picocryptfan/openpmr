@@ -27,10 +27,10 @@ Briefs: `bye-handoff`, then `bye-handoff-2` (the #258 review's 12 points). Branc
 
 ## Tests (host)
 - 1ee4b34f: `oproto_usb_route` with e1818b6c's rule (the glue's, moved) and `test_usb_route`, 30 checks from the review's Missing list and points 1-5, 7, 10: test_oproto 11 failed (points 1, 2, 3, 4, 5, 7).
-- RESULTS
+- 260c3c58: not run by this job. Its runner (pid 395340, in the job's scratch folder) waits for the merge check running in `check-226` (55 min old at 20:08 UTC), gives up at 20:22 UTC, then builds and runs test_oproto, test_cat, test_rtsrule, test_opports, test_kissport, test_catptt_glue and test_catfreq_glue. Whether 260c3c58 compiles is not known.
 - No `usb_bye` binary exists: `test_usb_bye` is a function in test_oproto.
 - Not host-tested: the CAT glue's hold and its lone-A5 path, and the race in 6 (no host test compiles the glue's interrupt).
-- The 1ee4b34f run was built while a merge check ran in another worktree (`check-226`); the 260c3c58 run waited for it.
+- The 1ee4b34f run was built while a merge check ran in another worktree (`check-226`).
 - Not run: the full host suite (the merge-check queue), the firmware build (the coordinator's).
 
 ## Defaults and limits
@@ -44,4 +44,4 @@ Briefs: `bye-handoff`, then `bye-handoff-2` (the #258 review's 12 points). Branc
 3. If a first ask is still lost, note whether DTR fell at the port close, and whether the BYE frame in the log is 8 bytes.
 
 ## Next
-Coordinator: firmware build, then the merge check and the radio re-run above.
+Coordinator: the host tests on 260c3c58 (the list above), the firmware build, the merge check, the radio re-run. The pull request's Safety box is unticked, but the routing now decides which USB bytes reach the FT-817 parser, which can key PTT: whether to tick it is the coordinator's call.
