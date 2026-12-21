@@ -47,6 +47,7 @@ PA_MAX_C, PA_REST_AT_C, TEMP_NONE = 60, 45, 0x8000   # the PA rest: 45 C or less
 KEY_S, REST_S = 8, 35           # 8 s (was 5): the owner's yes in the 20 Dec sitting, so their meter settles
 FM10_KEY_S = 2                # 10 m FM: docs/reports/fm-10m.md row 1 (line 33): "This branch's build, step 1, PTT 2 s"
 WATT_PEAK, GAIN_MIN = 25.0, 0.07  # plan §3 stop rules: "A peak past 25 W", "Under 7 % more watts on two steps in a row"
+NOT_READ = "not read"          # --not-read: a cleared stop's key-up nobody read (the owner, 20 Dec sitting)
 NOT_READABLE = "not readable"     # --owner-swr not-readable: step 1 only, where the owner's meter shows no SWR
 OUR_SWR_RISE = False   # the SWR rise rule on the owner's meter only: the radio's SWR reads high at low power (#150); the owner, sitting of 20 Dec 2026
 NR_W = 5.0   # not-readable also under 5 W on the owner's meter: their tuner's meter shows no SWR there (the owner, sitting of 20 Dec 2026)
@@ -177,6 +178,11 @@ def fnum(r, k):
     return v if math.isfinite(v) else None
 
 
+def volts_arg(s):
+    """--volts-before, --volts-keyed: a number, or not-read (the owner's yes, 20 Dec sitting: the CW screen shows no volts)."""
+    return NOT_READ if s.strip().lower().replace("-", " ") == NOT_READ else float(s)
+
+
 def swr_arg(s):
     """--owner-swr: a number, or not-readable (step 1 only; review of #196, point 9)."""
     return NOT_READABLE if s.strip().lower().replace("-", " ") == NOT_READABLE else float(s)
@@ -251,7 +257,8 @@ def answer_stops(rec, first, block, earlier=None):
     earlier = [x for x in ([first] if earlier is None else earlier) if x is not rec]
     out = []
     nr = rec.get("owner_swr") == NOT_READABLE and nr_ok(rec.get("step"), fnum(rec, "owner_w"))
-    bad = [k for k in ANSWERS if fnum(rec, k) is None and not (k == "owner_swr" and nr)]
+    bad = [k for k in ANSWERS if fnum(rec, k) is None and not (k == "owner_swr" and nr)
+           and not (k in ("volts_before", "volts_keyed") and rec.get(k) == NOT_READ)]
     if bad:
         return ["the owner's readings not numbers: %s" % ", ".join(bad)]
     w, s, vk = fnum(rec, "owner_w"), fnum(rec, "owner_swr"), fnum(rec, "volts_keyed")
@@ -267,10 +274,10 @@ def answer_stops(rec, first, block, earlier=None):
     if s is not None and base is not None and s >= fnum(base, "owner_swr") + SWR_RISE - 1e-9:
         out.append("the owner's SWR %.2f, up 0.3 or more on step %s's %.2f"
                    % (s, "1" if base is first else base["step"], fnum(base, "owner_swr")))
-    if vk < V_MIN:
+    if vk is not None and vk < V_MIN:
         out.append("keyed volts %.1f, under 9 V" % vk)
     v1 = fnum(first, "volts_keyed")
-    if v1 is not None and rec is not first and vk <= v1 - V_DROP + 1e-9:
+    if v1 is not None and vk is not None and rec is not first and vk <= v1 - V_DROP + 1e-9:
         out.append("keyed volts %.1f, 1 V or more under step 1's %.1f" % (vk, v1))
     if block == "Bn.4 ladder":
         lad = [fnum(x, "owner_w") for x in earlier if x.get("block") == "Bn.4 ladder"][-2:] + [w]
@@ -350,7 +357,7 @@ def done(r):
 def state(band, mode, recs):
     """This mode's records and the band's stop line (any mode's: a stop ends the band), or refuses."""
     mine = [r for r in recs if r["mode"] == mode and r["stop"] != UNFINISHED
-            and not (r.get("cleared") and not done(r))       # a cleared line with no key-up, or a trip: not done
+            and not (r.get("cleared") and (not done(r) or r.get("owner_w") == NOT_READ))   # no key-up, a trip, or not read: not done
             and not NEW_LADDER_RE.search(r.get("cleared") or "")]     # a line of a ladder ended by a new one
     stops = [r for r in recs if r["stop"] and r["stop"] != UNFINISHED]     # an unfinished line: checked live, rest()
     return mine, stops
@@ -370,6 +377,15 @@ def answer(a, path, recs, band, mode):
     if not mine:
         raise Refused("%s %s has no key-up to add readings to (%s)" % (band, mode.upper(), path))
     r = mine[-1]
+    if getattr(a, "not_read", False):    # the owner, 20 Dec sitting: "Mark as not read"
+        if not r.get("cleared"):         # a clear moves the stop into "cleared" ("was: ...")
+            raise Refused("--not-read: only on a key-up whose stop the owner cleared (%s %s step %s)"
+                          % (band, mode.upper(), r["step"]))
+        for k in ANSWERS:
+            r[k] = r[k] or NOT_READ
+        save(path, recs)
+        return 0, ["%s %s step %s: the owner's readings marked not read (a cleared stop's key-up)"
+                   % (band, mode.upper(), r["step"])]
     if all(r[k] for k in ANSWERS):
         raise Refused("%s %s step %s already has the owner's readings" % (band, mode.upper(), r["step"]))
     vals = (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)
@@ -377,6 +393,8 @@ def answer(a, path, recs, band, mode):
         raise Refused("the readings go in together: --owner-watts, --owner-swr, --volts-before and --volts-keyed")
     for k, v, opt in zip(ANSWERS, vals, ("owner-watts", "owner-swr", "volts-before", "volts-keyed")):
         lo, hi = RANGE[k]
+        if v == NOT_READ and k in ("volts_before", "volts_keyed"):
+            continue
         if v == NOT_READABLE:
             if not nr_ok(r["step"], a.owner_watts):
                 raise Refused("--owner-swr not-readable: only at step 1 or under %g W on the owner's meter; step %s needs the owner's SWR" % (NR_W, r["step"]))
@@ -384,14 +402,14 @@ def answer(a, path, recs, band, mode):
         if not (math.isfinite(v) and lo <= v <= hi):
             raise Refused("--%s %s: a number from %g to %g" % (opt, v, lo, hi))
     for k, v in zip(ANSWERS, vals):
-        r[k] = v if v == NOT_READABLE else "%g" % v
+        r[k] = v if isinstance(v, str) else "%g" % v
     st = answer_stops(r, mine[0], r["block"], mine[:-1])
     if st:
         r["stop"] = "; ".join(x for x in (r["stop"], *st) if x)
     save(path, recs)
-    out.append("%s %s step %s: the owner's %.1f W, SWR %s, %.1f V before, %.1f V keyed"
+    out.append("%s %s step %s: the owner's %.1f W, SWR %s, %s V before, %s V keyed"
                % (band, mode.upper(), r["step"], vals[0], vals[1] if vals[1] == NOT_READABLE else "%.2f" % vals[1],
-                  vals[2], vals[3]))
+                  *(v if isinstance(v, str) else "%.1f" % v for v in vals[2:])))
     if r["stop"]:
         out.append("%s: stopped: %s; no step of it is keyed again (step %s at %s Hz)"
                    % (band, r["stop"], r["step"], r["hz"]))
@@ -550,8 +568,9 @@ def main(argv, T):
     ap.add_argument("--probe-serial")
     ap.add_argument("--owner-watts", type=float)
     ap.add_argument("--owner-swr", type=swr_arg, help="the owner's SWR; at step 1, not-readable if none shows")
-    ap.add_argument("--volts-before", type=float)
-    ap.add_argument("--volts-keyed", type=float)
+    ap.add_argument("--volts-before", type=volts_arg)
+    ap.add_argument("--volts-keyed", type=volts_arg)
+    ap.add_argument("--not-read", action="store_true", help="a cleared stop's key-up: its readings marked not read")
     ap.add_argument("--owner-stop", action="store_true", help="no radio: the owner said stop; the band ends")
     ap.add_argument("--clear-stop", action="store_true",
                     help="no radio: the owner clears the band's stops in this mode, any image (--owner-watching, --reason)")
@@ -606,7 +625,7 @@ def _main(a, T, run, band, mode, hz):
             code, out = owner_fix(a, path, band, mode)
             print("\n".join(out))
             return code
-        if a.owner_stop or any(v is not None for v in (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)):
+        if a.owner_stop or a.not_read or any(v is not None for v in (a.owner_watts, a.owner_swr, a.volts_before, a.volts_keyed)):
             code, out = answer(a, path, recs, band, mode)
             print("\n".join(out))
             return code
