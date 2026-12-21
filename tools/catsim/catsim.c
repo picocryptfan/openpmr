@@ -5,6 +5,8 @@
  *
  *   catsim SECONDS     prints "PTY /dev/pts/N" on stdout, logs each event
  *                      on stderr, and exits after SECONDS (or on SIGTERM).
+ *   catsim SECONDS stock   acts as a stock radio where ours differs: 0xF0
+ *                      is echoed, and 0x0B d21 bit 6 (the tuner) stays 0.
  */
 #define _DEFAULT_SOURCE
 #include <errno.h>
@@ -27,7 +29,7 @@
 static struct {
     uint32_t fa, fb;
     uint8_t  ma, mb;
-    bool     vfo_b, split, tx;
+    bool     vfo_b, split, tx, tuner;
     uint8_t  s_meter;
     uint8_t  po_bar, swr4;      /* 0x0B d22 in TX, d23: the stub's meters */
     txp_settings_t txp;
@@ -87,7 +89,13 @@ static void op_ptt(bool tx)
 static bool op_in_tx(void) { return r.tx; }
 static void op_power_off(void) { ev("POWER_OFF"); }
 /* level commands (0x28 power, 0x21 the TUNE key, ...): the value the dispatcher passes */
-static void op_level(uint8_t cmd, int32_t v) { ev("LEVEL %02X %d", cmd, (int)v); }
+static bool stock;
+static void op_level(uint8_t cmd, int32_t v)
+{
+    if (cmd == CAT_ATU)                 /* a short TUNE press: toggles, either value */
+        r.tuner = !r.tuner;
+    ev("LEVEL %02X %d", cmd, (int)v);
+}
 static uint8_t op_status(uint8_t out[27])
 {
     cat_status_t s;
@@ -96,12 +104,18 @@ static uint8_t op_status(uint8_t out[27])
     s.vfo_b = r.vfo_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
     s.voltage_mv = 12000; s.s_or_po = r.tx ? r.po_bar : s_high ? 18 : r.s_meter; s.meter_is_po = r.tx;
     s.saa_type = 0; s.saa = r.swr4;     /* d23: SWR x 4, the last TX value */
+    s.tuner_on = r.tuner && !stock;     /* d21 bit 6: ours; the stock leaves it 0 */
     return cat_status_encode(&s, out);
 }
 
 static void op_send(enum cat_iface i, const uint8_t *f, size_t n)
 {
     (void)i;
+    uint8_t e[CAT_MIN_FRAME];
+    if (stock && n > 5 && f[0] == CAT_SYNC0 && f[5] == CAT_IDENTIFY) {
+        n = cat_frame_build(e, CAT_IDENTIFY, NULL, 0);   /* the stock: no 0xF0, */
+        f = e;                                           /* the frame echoed    */
+    }
     if (n > 5) ev("TX cmd %02X, %u bytes", f[5], (unsigned)n);
     while (n) {
         ssize_t w = write(master, f, n);
@@ -113,7 +127,8 @@ static void op_send(enum cat_iface i, const uint8_t *f, size_t n)
 int main(int argc, char **argv)
 {
     int secs = argc > 1 ? atoi(argv[1]) : 60;
-    if (secs <= 0 || secs > 3600) { fprintf(stderr, "usage: catsim SECONDS (1-3600)\n"); return 2; }
+    if (secs <= 0 || secs > 3600) { fprintf(stderr, "usage: catsim SECONDS (1-3600) [stock]\n"); return 2; }
+    stock = argc > 2 && !strcmp(argv[2], "stock");
     int slave;
     char name[128];
     struct termios t;
@@ -140,7 +155,7 @@ int main(int argc, char **argv)
 
     printf("PTY %s\n", name);
     fflush(stdout);
-    ev("START");
+    ev(stock ? "START stock" : "START");
     time_t end = time(NULL) + secs;
     uint8_t buf[512];
     while (!stop && time(NULL) < end) {

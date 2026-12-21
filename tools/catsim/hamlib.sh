@@ -16,12 +16,19 @@ if ! "$RIGCTL" -l < /dev/null 2> /dev/null | awk '{print $1}' | grep -qx "$MODEL
 fi
 OUT=${OUT:-$(mktemp -d "${TMPDIR:-/tmp}/catsim-hamlib-$MODEL.XXXXXX")}
 mkdir -p "$OUT"
-"$SIM" 500 > "$OUT/sim.out" 2> "$OUT/sim.log" < /dev/null &
-SIMPID=$!
+# start_sim [stock]: the harness as our firmware, or as a stock radio (0xF0
+# echoed, 0x0B d21 bit 6 left 0); its events append to sim.log
+start_sim() {
+    rm -f "$OUT/sim.out"
+    "$SIM" 500 "$@" > "$OUT/sim.out" 2>> "$OUT/sim.log" < /dev/null &
+    SIMPID=$!
+    for _ in $(seq 50); do grep -q '^PTY ' "$OUT/sim.out" 2> /dev/null && break; sleep 0.1; done
+    PTY=$(awk '/^PTY /{print $2}' "$OUT/sim.out")
+    if [ -z "$PTY" ]; then echo "hamlib: FAIL, the harness printed no pty in 5 s"; exit 1; fi
+}
+: > "$OUT/sim.log"
 trap 'kill "$SIMPID" 2> /dev/null; wait "$SIMPID" 2> /dev/null' EXIT
-for _ in $(seq 50); do grep -q '^PTY ' "$OUT/sim.out" 2> /dev/null && break; sleep 0.1; done
-PTY=$(awk '/^PTY /{print $2}' "$OUT/sim.out")
-if [ -z "$PTY" ]; then echo "hamlib: FAIL, the harness printed no pty in 5 s"; exit 1; fi
+start_sim
 
 pass=0; fail=0; n=0
 printf 'row\tcommand\tframes sent (cmd data)\tresult\n' > "$OUT/table.tsv"
@@ -122,9 +129,21 @@ if [ $levels = 1 ]; then
     # split off first: split-freq and split-mode leave it on, and with split on
     # the radio keys on VFO B (14080000)
     row meters-tx "0.251969|-54|1.500000" "PTT 1 keyed 14074000" S 0 VFOA F 14074000 M USB 0 T 1 l RFPOWER_METER l STRENGTH l SWR T 0
-    # TUNER: 0x21 data 1 or 0, a short TUNE press on the radio that toggles the
+    # TUNER on our firmware: the driver sends 0xF0 at open and reads the tuner
+    # from 0x0B d21 bit 6 (off at the harness's start), so no config is needed,
+    # a set presses only when the state differs, and a stale config gives way
+    # to what the radio reports
+    row tuner-ours-get "0" "!LEVEL 21" u TUNER
+    row tuner-ours-on "1" "LEVEL 21 1" U TUNER 1 u TUNER
+    row tuner-ours-same "1" "!LEVEL 21" U TUNER 1 u TUNER
+    row tuner-ours-conf "1" "!LEVEL 21" -C tuner=off U TUNER 1 u TUNER
+    row tuner-ours-off "0" "LEVEL 21 0" U TUNER 0 u TUNER
+    # TUNER on a stock radio (the harness restarted as one): 0x21 data 1 or 0,
+    # a short TUNE press on the radio that toggles the
     # tuner; the radio reports no state, so a set is refused until the config
     # "tuner" gives it, and a set to the state the radio has sends nothing
+    kill "$SIMPID" 2> /dev/null; wait "$SIMPID" 2> /dev/null
+    start_sim stock
     row tuner-unknown "" "!LEVEL 21" U TUNER 1
     row tuner-on "1" "LEVEL 21 1" -C tuner=off U TUNER 1 u TUNER
     row tuner-off "0" "LEVEL 21 0" -C tuner=on U TUNER 0 u TUNER
