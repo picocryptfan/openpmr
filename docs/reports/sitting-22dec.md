@@ -6,9 +6,7 @@ Branch `sitting-22dec`, from master `1e030df4`. No pull request (the brief). No 
 All ten branches, merged in the brief's order, each a merge commit:
 tune-fix (#208) `b6781adb`, keys-fix (#213) `830b158f`, menus-fix (#209) `ebf96a3c`, chan-fix (#210) `ca6b679f`,
 screens-fix (#211) `212f658c`, steps-30 (#214) `ca196351`, fix-cw-meter (#222) `9ff86064`, cat-idle (#219) `990360ee`,
-cat-unkey (#216) `fe9309d7`, meter-reads (#163) `84ad85f8`.
-
-Left out: none.
+cat-unkey (#216) `fe9309d7`, meter-reads (#163) `84ad85f8`. Left out: none.
 
 ## Conflicts (steps-30 only, three files, both sides kept)
 - `firmware/uikeys/uikeys.c`, the Power panel: menus-fix's ten rows (protections and tuner), with steps-30's Power step bound 30 and Tune power default 30.
