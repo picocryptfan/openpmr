@@ -24,6 +24,8 @@ static uint32_t lk_until;
 static int32_t lk_turn;
 static bool lk_remote;                  /* pair-prompt-3 */
 static bool lk_refused;                 /* remote-key */
+static uint8_t lk_refused_seq, lk_port;  /* remote-key-2 */
+static bool lk_early, lk_panel;
 /* opctl's rule (test_opctl checks it): the low-voltage cutoff rows, refused to a remote session's keys */
 static bool opctl_page_refuses(bool r, uint16_t item) { return r && (item == 0x1008u || item == 0x4000u + 387u); }
 static bool s_remote;
@@ -60,6 +62,7 @@ static void reset(void)
     memset(ports, 0, sizeof ports);
     lk_code = KEYS_NONE; lk_until = 0; lk_turn = 0;
     s_scan = 0; s_update = 0; s_left = 0; s_queued = false; nsent = 0; lk_refused = false;
+    lk_early = false; lk_panel = false; lk_port = 0;
 }
 static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uint32_t now)
 {
@@ -176,6 +179,40 @@ int main(void)
     CHECK(!page_refuses(0x1008u), "local keys: the cutoff row as today");
     link_keys_poll(4u * press, true);
     CHECK(nsent == 4 && done(3, 23), "local keys: KEY_DONE");
+    /* remote-key-2: a KEY answered as it stands before its key acted: a refusal after that is pinned on neither KEY */
+    reset();
+    s_remote = true;
+    key(0, OPKEY_ENCODER, OPKA_TURN, 1, 30, 0);
+    key(0, OPKEY_ENCODER, OPKA_TURN, 1, 31, 5u);
+    CHECK(nsent == 1 && done(0, 30), "remote keys: the earlier KEY answered as it stands");
+    CHECK(page_refuses(0x1008u), "remote keys: the earlier turn refused on the page");
+    lk_turn = 0;
+    link_keys_poll(10u, true);
+    CHECK(nsent == 2 && done(1, 31), "remote keys: the later KEY not answered ERROR 16 for the earlier one's refusal");
+    /* a refusal before the next KEY stays with its own KEY, answered early */
+    key(0, OPKEY_ENCODER, OPKA_TURN, 1, 32, 20u);
+    CHECK(page_refuses(0x1008u), "remote keys: a turn refused before the next KEY");
+    key(0, OPKEY_ENCODER, OPKA_TURN, 1, 33, 25u);
+    CHECK(nsent == 3 && sent[2].type == OP_ERROR && sent[2].code == 16 && sent[2].seq == 32,
+          "remote keys: the refused KEY answered ERROR 16 when answered early");
+    lk_turn = 0;
+    link_keys_poll(30u, true);
+    CHECK(nsent == 4 && done(3, 33), "remote keys: the next KEY answered KEY_DONE");
+    /* remote-key-2: a key pressed on the radio while a remote's hold is down: the page refuses until the hold is spent */
+    reset();
+    s_remote = true;
+    key(0, OPKEY_RIGHT, OPKA_HOLD, 0, 40, 0);
+    panel_pressed();
+    CHECK(lk_remote && page_refuses(0x1008u), "radio key during a remote's hold: the cutoff row still refused");
+    link_keys_poll(LK_HOLD_MS + 1u, true);
+    CHECK(!lk_remote, "radio key: the hold spent, the page back to the radio's user");
+    reset();
+    s_remote = true;
+    key(0, OPKEY_RIGHT, OPKA_PRESS, 0, 41, 0);
+    link_keys_poll(press, true);
+    CHECK(nsent == 1 && done(0, 41), "remote press answered");
+    panel_pressed();
+    CHECK(!lk_remote, "radio key with nothing of the remote's left to act: the page back at once");
     printf("%s: %s\n", __FILE__, fails ? "FAILED" : "ok");
     return fails != 0;
 }
