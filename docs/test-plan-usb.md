@@ -67,7 +67,7 @@ Before each session: the radio in receive, `ts.txrx_mode` 0 by the probe, TX loc
 | R6 | RIT, XIT, spectrum, CW panel, CTCSS, clock | full range or 20 sampled | read back where a read exists; echo where none |
 | R7 | TX settings by SET_VALUE | each row's ends and 3 inside | SET_GET equals the value; out of range refused (ERROR 3); restored |
 | R8 | Reads | 0x0B, 0x2D, 0x41 x 10 channels, 0x44, 0x55-0x64 queries, KEY_LIST, LOG_GET | every reply passes its CRC and length |
-| R9 | Link streams | SUBSCRIBE state, meters, spectrum for 10 min | no gap over 2 s; S-meter moves with a known signal |
+| R9 | Link streams | SUBSCRIBE state, meters, spectrum for 10 min, with a PING each second as an app must (the radio closes a session with no frame for 5 s, its streams with it: `firmware/rtsrule/rtsrule.h:18`) | no gap over 2 s; S-meter moves with a known signal |
 
 ## 3. Reliability
 
