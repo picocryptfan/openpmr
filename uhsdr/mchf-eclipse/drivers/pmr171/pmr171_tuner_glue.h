@@ -23,6 +23,12 @@ int         Pmr171Tuner_Present(void);
 /* The TUNE key: long starts a tune (the stock's long TUNE), short switches the
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
+#define PMR171_TUNE_RADIO (-1)   /* ctl-tune-2: a tune's source: the radio's own key (CAT too); 0 and up, a link's port */
+#define PMR171_TUNE_ANY   (-2)
+#define PMR171_TUNE_BUSY  1      /* Pmr171Tuner_LinkStart: refused, the radio sending or a sweep running */
+#define PMR171_TUNE_HELD  2      /* refused, the relays not yet tested */
+int         Pmr171Tuner_LinkStart(int src);   /* the long press for link port src: 0 taken (or no tuner) */
+int         Pmr171Tuner_Stop(int src);        /* src's tune (or any), a start not yet taken up too: 1 stopped */
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */
 const char *Pmr171Tuner_Tick(uint32_t ms);

@@ -1083,6 +1083,25 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_KEY:
         key_msg(l, seq, m, now);
         break;
+    case OP_TUNER_CTL: {                    /* ctl-tune: the radio's own TUNE press, so every check its tune has */
+        if (m->u.tuner_ctl.action == 0u)
+            (void)Pmr171Tuner_Stop(PMR171_TUNE_ANY);   /* ctl-tune-2 (review-241 2): a start not yet taken up too */
+        else if (oproto_tuner_ctl_key(m->u.tuner_ctl.action, Pmr171Tuner_Busy()) == 1) {
+            const int no = Pmr171Tuner_LinkStart((int)(P - ports));   /* long: a tune, this port's (review-241 1), or the stored match */
+            if (no) {                       /* review-241 4: refused at once, so said at once */
+                send_error(no == PMR171_TUNE_HELD ? OPE_TX_REFUSED : OPE_BUSY, m->type, seq);
+                break;
+            }
+        }
+        struct oproto_msg a = { .type = OP_TUNER_STATE };
+        if (!Pmr171Tuner_State(&a.u.tuner_state.state, &a.u.tuner_state.band, &a.u.tuner_state.swr_x100,
+                               &a.u.tuner_state.readings, &a.u.tuner_state.end)) {
+            send_error(1u, m->type, seq);   /* no tuner: as a type this radio doesn't have */
+            break;
+        }
+        reply_send(&a, seq);                /* as it stands; the start or its refusal follows as a push */
+        break;
+    }
     case OP_FT8_CTL:                        /* the link lets these through only in control */
     case OP_FT8_CLOCK: {
         if (m->type == OP_FT8_CTL) Pmr171Ft8_SetMode(m->u.ft8.mode);
@@ -1444,7 +1463,16 @@ static void port_closed(struct op_port *p, uint32_t count)
         set_port = NULL;
         Pmr171Menu_SetCancel();
     }
+    (void)Pmr171Tuner_Stop((int)(p - ports));   /* ctl-tune-2 (review-241 1): its tune goes, as its PTT */
     run(opctl_lines(&p->ctl, &p->link, count));   /* drops a keyed PTT, closes the link */
+}
+/* ctl-tune-2 (review-241 1): a tune a link started ends when that link has no control (closed, taken back, LEFT,
+   timed out), as its PTT does; a tune from the radio's own key is no link's and runs on. */
+static void tune_owner_check(void)
+{
+    for (int i = 0; i < OP_PORTS; i++)
+        if (ports[i].ctl.access != OPA_CONTROL)
+            (void)Pmr171Tuner_Stop(i);
 }
 static void link_closed(void) { port_closed(&ports[0], op_lines); }
 
@@ -1579,6 +1607,7 @@ void Pmr171Oproto_PassStart(void) { pass_due = true; }
 
 void Pmr171Oproto_Poll(int connected)
 {
+    tune_owner_check();
     noise_poll();
     upd_hash_poll();
     const uint32_t now = HAL_GetTick();

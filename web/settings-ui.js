@@ -13,6 +13,8 @@
   function enable() {
     const on = !!(session && session.connected), keys = on && session.has(O.Cap.KEYS);
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
+    const tun = on && session.has(O.Cap.TUNER);   // ctl-tune
+    $('tun-row').hidden = !tun; $('tun-go').disabled = !tun; $('tun-stop').disabled = !tun;
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
     for (const b of document.querySelectorAll('#panel button')) b.disabled = !keys;
@@ -171,10 +173,20 @@
   $('pn-cw').addEventListener('click', () => turn(1));
   window.addEventListener('blur', () => { clearTimeout(holdTimer); if (panel) panel.releaseAll(); held = null; });
 
+  async function tune(start) {   // ctl-tune: the radio's long TUNE press, or a press that stops its tune
+    if (start && !control()) { say('Ask for control first: a tune transmits.'); return; }
+    try { await session.tune(start); say(start ? 'Asked the radio to tune; the tuner line shows what it did.' : 'Asked the radio to stop the tune.'); }
+    catch (e) { say('The radio refused the ' + (start ? 'tune' : 'stop') + ' (' + S.errorText(e) + ').'); }
+  }
+  $('tun-go').addEventListener('click', () => tune(true));
+  $('tun-stop').addEventListener('click', () => tune(false));
+
   window.pmrViews = {
     connected(s) {
       session = s; settings = null; panel = new S.Panel(s); $('set-tree').textContent = '';
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
+      s.on('tuner', f => { $('tun-state').textContent = S.tunerText(f); });
+      $('tun-state').textContent = S.tunerText(s.tuner);
       enable();
     },
     closed() { if (panel) panel.releaseAll(); session = null; enable(); },

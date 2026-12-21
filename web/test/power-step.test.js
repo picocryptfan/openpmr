@@ -20,5 +20,5 @@ test('STATE_SET bit 5 sends the step as one byte', () => {
   const p = O.encodePayload(O.T.STATE_SET, { mask: 0x20, power_step: 12 });
   assert.deepEqual(Array.from(p), [0x20, 12]);
   assert.equal(O.decodePayload(O.T.STATE_SET, p).power_step, 12);
-  assert.equal(O.VERSION.minor, 6);
+  assert.equal(O.VERSION.minor, 7);   // 1.7: ctl-tune
 });

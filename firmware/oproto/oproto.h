@@ -14,7 +14,7 @@
 #include <stdint.h>
 
 #define OPROTO_MAJOR            1u
-#define OPROTO_MINOR            6u
+#define OPROTO_MINOR            7u
 #define OPROTO_SYNC0            0xC3u
 #define OPROTO_SYNC1            0x5Au
 #define OPROTO_HEADER           6u      /* sync, length, type, sequence */
@@ -58,6 +58,7 @@ enum oproto_type {
     OP_CRYPT_STATE = 0xA5,
     OP_HOP_STATE = 0xA4,
     OP_TIME_SET = 0xA6,
+    OP_TUNER_CTL = 0xA7,   /* ctl-tune (1.7) */
     OP_TUNER_STATE = 0xA8,
     OP_NOISE_STATE = 0xA9,
     OP_SAT_LIST = 0xAA, OP_SAT_SET = 0xAB, OP_SAT_CLEAR = 0xAC, OP_SAT_CTL = 0xAD, OP_SAT_STATE = 0xAE,
@@ -295,6 +296,7 @@ struct oproto_msg {
         struct { uint64_t utc_ms; uint16_t rtt_ms; } time_set;   /* TIME_SET */
         struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
+        struct { uint8_t action; } tuner_ctl;   /* TUNER_CTL */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
         struct { bool ask; uint8_t n; struct { uint8_t present, name_len; uint32_t cat, epoch_s; const uint8_t *name; } slot[OPROTO_SAT_SLOTS]; } sat_list;   /* SAT_LIST (ask: a client's) */
         struct { uint8_t slot, name_len; const uint8_t *name, *l1, *l2; } sat_set;   /* SAT_SET: l1, l2 69 bytes each */
@@ -393,6 +395,12 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 #define OPROTO_TUNER_BANDS      12u
 #define OPROTO_TUNER_BAND_NONE  0xFFu
 #define OPROTO_TUNER_END_MAX    20u
+/* ctl-tune (1.7, cap bit 23): TUNER_CTL (0xA7) u8 action, 0 stop (needs no control), 1 start (control). The radio
+   acts as its own TUNE press (oproto_tuner_ctl_key) and answers with TUNER_STATE as it stands. */
+#define OPROTO_TUNER_CTL_LEN    1u
+/* ctl-tune: the TUNE press a TUNER_CTL stands for, given whether a tune runs: 1 the long press (start), 0 the short
+   press (stops a running tune), -1 none (a start while tuning, a stop with none running) */
+int oproto_tuner_ctl_key(uint8_t action, int busy);
 /* Noise tools (1.3, cap bit 24): NOISE_STATE (0xA9) pushed when it changes (the pulse count at most once
    a second), after HELLO and on taking control. u8 flags (OPROTO_NOISE_*), u8 NR type (0 spectral, 1 LMS),
    u32 NB pulses since start-up, u16 manual notch Hz, u16 its -3 dB width Hz */

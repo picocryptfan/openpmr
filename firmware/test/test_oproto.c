@@ -723,6 +723,29 @@ static void t_ft8(void)
           && oproto_type_from(OP_FT8_CLOCK) == 1, "ft8 sides");
 }
 
+static void t_tuner_ctl(void)
+{
+    uint8_t b[8];
+    int k;
+    struct oproto_msg m = { .type = OP_TUNER_CTL }, d;
+    CHECK(OP_TUNER_CTL == 0xA7 && OPROTO_MINOR == 7u && oproto_type_from(OP_TUNER_CTL) == 1, "tuner ctl: 0xA7, 1.7, client to radio");
+    m.u.tuner_ctl.action = 1;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_TUNER_CTL_LEN && b[0] == 1, "tuner ctl layout");
+    CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_OK && d.u.tuner_ctl.action == 1 && oproto_needs_control(&d), "tune start: control");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_OK && d.u.tuner_ctl.action == 0 && !oproto_needs_control(&d), "tune stop: no control");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 1, &d) == OPE_BAD_VALUE, "tuner ctl action 2");
+    b[0] = 1; CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 0, &d) == OPE_BAD_LENGTH, "tuner ctl short");
+    CHECK(oproto_msg_decode(OP_TUNER_CTL, b, 2, &d) == OPE_OK, "tuner ctl: a later field is ignored");
+    CHECK(oproto_msg_encode(&m, b, 0) < 0, "tuner ctl: no room");
+    /* the radio's TUNE press it stands for (pmr171_oproto_glue.c, OP_TUNER_CTL) */
+    CHECK(oproto_tuner_ctl_key(1, 0) == 1, "start, none running: the long TUNE press");
+    CHECK(oproto_tuner_ctl_key(1, 1) == -1, "start while tuning: no press (a press would stop it)");
+    CHECK(oproto_tuner_ctl_key(0, 1) == 0, "stop while tuning: the short press, which stops it");
+    CHECK(oproto_tuner_ctl_key(0, 0) == -1, "stop, none running: no press (it would switch the tuner off)");
+    CHECK(oproto_tuner_ctl_key(2, 0) == -1 && oproto_tuner_ctl_key(2, 1) == -1, "other actions: no press");
+}
+
 static void t_tuner_state(void)
 {
     uint8_t b[32];
@@ -991,7 +1014,7 @@ static void t_update(void)
 {
     struct oproto_msg m, d;
     static uint8_t b[OPROTO_PAYLOAD_MAX], data[OPROTO_UPD_CHUNK_MAX];
-    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 6u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.6, power-steps)");
+    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 7u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.7, ctl-tune)");
     CHECK(oproto_type_from(OP_UPDATE_BEGIN) == 1 && oproto_type_from(OP_UPDATE_CHUNK) == 1 && oproto_type_from(OP_UPDATE_END) == 1
           && oproto_type_from(OP_FLASH_READ) == 1 && oproto_type_from(OP_UPDATE_GET) == 1 && oproto_type_from(OP_UPDATE_STATE) == 2
           && oproto_type_from(OP_UPDATE_ACK) == 2 && oproto_type_from(OP_FLASH_DATA) == 2, "update: directions");
@@ -1310,6 +1333,7 @@ int main(void)
     t_crypt_state();
     t_time_set();
     t_tuner_state();
+    t_tuner_ctl();
     t_noise_state();
     t_sat();
     t_vectors();

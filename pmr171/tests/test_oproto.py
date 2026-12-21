@@ -413,6 +413,9 @@ def test_sat_sstv_round_trip():
 def test_sat_sstv_control_and_values():
     assert needs_control(T.SAT_SET, {}) and needs_control(T.SAT_CLEAR, {}) and needs_control(T.SSTV_PUT, {})
     assert needs_control(T.SAT_CTL, {"action": 1}) and not needs_control(T.SAT_CTL, {"action": 0})
+    assert needs_control(T.TUNER_CTL, {"action": 1}) and not needs_control(T.TUNER_CTL, {"action": 0})   # review-241 3
+    with pytest.raises(OprotoError):
+        decode_payload(T.TUNER_CTL, b"\x02")   # review-241 5: the client checks values as it decodes, for every type
     assert needs_control(T.SSTV_SEND, {"action": 1}) and not needs_control(T.SSTV_SEND, {"action": 0})
     bad = [(T.SAT_CLEAR, b"\x10"), (T.SSTV_SEND, b"\x02\x00"), (T.SSTV_TX, bytes((5, 0)) + bytes(6)),
            (T.SSTV_PUT, bytes((0, 4, 0, 0, 0, 0, 0, 0))), (T.SSTV_ROW, bytes((0, 0, 0xF0, 1, 0, 0, 0, 0))),
@@ -437,6 +440,7 @@ SPECS_A = [
     ('hop_state', T.HOP_STATE, 0, 'c35a1200a400010ae8030201bc8a67452301000007000000690d', {'on': 1, 'rate': 10, 'n': 1000, 'time': 2, 'synced': 1, 'slot': 1250999896764, 'refused': 7}),
     ('crypt_state', T.CRYPT_STATE, 0, 'c35a1000a5000103efbe02efbe090400000002000000cc0e', {'on': 1, 'slot': 3, 'id': 48879, 'last': 2, 'last_id': 48879, 'last_own': 9, 'bad_tags': 4, 'replays': 2}),
     ('time_set', T.TIME_SET, 64, 'c35a0a00a6407b5e56eea10100005000de05', {'utc_ms': 1795000000123, 'rtt_ms': 80}),
+    ('tuner_ctl', T.TUNER_CTL, 65, 'c35a0100a741018dad', {'action': 1}),   # ctl-tune (1.7)
     ('tuner_state', T.TUNER_STATE, 0, 'c35a0700a80001047d00260001786a', {'state': 1, 'band': 4, 'swr_x100': 125, 'readings': 38, 'end': 1}),
     ('tuner_state_none', T.TUNER_STATE, 0, 'c35a0700a80000ff0000000000bc98', {'state': 0, 'band': 255, 'swr_x100': 0, 'readings': 0, 'end': 0}),
     ('tuner_state_end_top', T.TUNER_STATE, 0, 'c35a0700a800000600000000145713', {'state': 0, 'band': 6, 'swr_x100': 0, 'readings': 0, 'end': 20}),
@@ -454,7 +458,7 @@ def test_keys_hop_noise_wefax_round_trip():
         assert len(got) == 1 and got[0][:2] == (int(t), s), n
         assert decode_payload(t, got[0][2]) == f, n
     assert {t for _, t, *_ in SPECS_A} == {T.KEY_LIST, T.KEY_SET, T.KEY_CLEAR, T.HOP_STATE, T.CRYPT_STATE, T.TIME_SET,
-                                          T.TUNER_STATE, T.NOISE_STATE, T.WEFAX_LINE, T.WEFAX_STATE}
+                                          T.TUNER_STATE, T.TUNER_CTL, T.NOISE_STATE, T.WEFAX_LINE, T.WEFAX_STATE}
 
 
 def test_keys_hop_noise_wefax_control_and_values():
@@ -619,6 +623,8 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("tuner_ctl_action", "bad_value", T.TUNER_CTL, bytes((2,))),   # review-241 5
+    ("tuner_ctl_short", "bad_length", T.TUNER_CTL, b""),
 ]
 
 

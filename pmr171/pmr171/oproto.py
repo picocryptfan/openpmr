@@ -15,7 +15,7 @@ import zlib
 from .protocol import crc16_ccitt
 
 SYNC = b"\xC3\x5A"
-MAJOR, MINOR = 1, 6
+MAJOR, MINOR = 1, 7
 # PONG's 1.2 tail, radio to a 1.2 client: the link's drop counts (docs/protocol.md §3)
 PONG_COUNTS = ("too_big", "bad_crc", "bad_len", "idle_drops")
 HEADER = 6
@@ -177,6 +177,7 @@ class T(enum.IntEnum):
     HOP_STATE = 0xA4
     CRYPT_STATE = 0xA5
     TIME_SET = 0xA6
+    TUNER_CTL = 0xA7                             # ctl-tune (1.7)
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
     SAT_LIST = 0xAA
@@ -294,6 +295,7 @@ _LAYOUT = {
     T.HOP_STATE: ("BBHBBQI", ("on", "rate", "n", "time", "synced", "slot", "refused"), None),
     T.CRYPT_STATE: ("BBHBHBII", ("on", "slot", "id", "last", "last_id", "last_own", "bad_tags", "replays"), None),
     T.TIME_SET: ("QH", ("utc_ms", "rtt_ms"), None),
+    T.TUNER_CTL: ("B", ("action",), None),   # 0 stop, 1 start
     T.TUNER_STATE: ("BBHHB", ("state", "band", "swr_x100", "readings", "end"), None),
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
     T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
@@ -531,6 +533,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
+           or (mtype == T.TUNER_CTL and f["action"] > 1)
            or (mtype == T.SAT_CTL and (f["action"] > 1 or f["pos"] > 1
                                        or (f["action"] == 1 and (f["slot"] >= SAT_SLOTS or f["down_hz"] == 0))
                                        or (f["pos"] and (abs(f["lat_e7"]) > 900000000 or abs(f["lon_e7"]) > 1800000000))))
@@ -674,7 +677,7 @@ def encode(mtype: int, seq: int, fields: dict | None = None) -> bytes:
 
 
 def needs_control(mtype: int, fields: dict) -> bool:
-    if mtype in (T.SAT_CTL, T.SSTV_SEND):               # a stop needs no control
+    if mtype in (T.SAT_CTL, T.SSTV_SEND, T.TUNER_CTL):  # a stop needs no control
         return fields.get("action", 0) != 0
     return mtype in CONTROL_TYPES or (mtype == T.PTT and fields.get("on", 0) != 0)
 

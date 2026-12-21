@@ -16,7 +16,7 @@ static int fails;
 
 #define OP_PORTS 2
 #define LK_HOLD_MS 5000u
-struct op_port { struct oproto_link link; struct oproto_keydone kd; };
+struct op_port { struct oproto_link link; struct oproto_keydone kd; struct { uint8_t access; } ctl; };
 static struct op_port ports[OP_PORTS];
 static struct op_port *P = &ports[0];
 static uint8_t lk_code = KEYS_NONE;
@@ -47,6 +47,8 @@ static void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t
 static void send_error(uint8_t code, uint8_t type, uint8_t seq) { rec((int)(P - ports), OP_ERROR, seq, code, type); }
 static int key_code(uint8_t k) { return k >= OPKEY_MODE && k <= OPKEY_RIGHT ? k - OPKEY_MODE : -1; }
 #define oproto_link_send t_link_send
+static int stop_calls[OP_PORTS], stop_n;   /* ctl-tune-2: tune_owner_check's calls */
+static int Pmr171Tuner_Stop(int src) { if (src >= 0 && src < OP_PORTS) stop_calls[src]++; stop_n++; return 0; }
 #include GLUE_FNS
 
 static void reset(void)
@@ -67,6 +69,13 @@ static bool done(int i, int seq) { return i < nsent && sent[i].type == OP_KEY_DO
 
 int main(void)
 {
+    ports[0].ctl.access = OPA_CONTROL; ports[1].ctl.access = OPA_LISTEN;   /* ctl-tune-2 (review-241 1) */
+    tune_owner_check();
+    CHECK(stop_n == 1 && stop_calls[1] == 1 && stop_calls[0] == 0, "a port without control: its tune stopped; one in control: kept");
+    ports[0].ctl.access = OPA_WAITING; stop_n = 0;
+    tune_owner_check();
+    CHECK(stop_n == 2 && stop_calls[0] == 1, "control lost (asking again): its tune stopped");
+    ports[0].ctl.access = OPA_LISTEN;
     const uint32_t press = keys_default_timing.debounce_ms + 100u;
     /* finding 2: a short press's KEY_DONE waits for the scan's release and the key queue */
     reset();

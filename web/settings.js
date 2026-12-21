@@ -197,7 +197,20 @@
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, backup, readBackup, errorText, descParse };
+  // ctl-tune: TUNER_STATE in plain words (firmware/tuner/tuner.h: TUN_BANDS, tun_result_t; docs/protocol.md 0xA8)
+  const TUN_BANDS = ['160 m', '80 m', '60 m', '40 m', '30 m', '20 m', '17 m', '15 m', '12 m', '10 m', '6 m', '4 m'];
+  const TUN_ENDS = ['', 'matched', 'stored match recalled', 'no match', 'step limit', 'time limit', 'TX policy', 'protection trip',
+    'stopped', 'PTT', 'power', 'unkeyed', 'no reading', 'no tuner', 'out of range', 'busy', 'bad config', 'bypass within limit',
+    'not sent', 'too little power', 'FM from 28 MHz'];
+  function tunerText(f) {
+    if (!f) return 'Tuner: not known yet.';
+    const st = ['bypassed', 'matched', 'tuning'][f.state] || 'state ' + f.state;
+    const band = f.band < TUN_BANDS.length ? ' on ' + TUN_BANDS[f.band] : '';
+    const swr = f.swr_x100 ? ', SWR ' + (f.swr_x100 / 100).toFixed(2) : '';
+    const end = f.state !== 2 && f.end ? '; last tune: ' + (TUN_ENDS[f.end] || 'reason ' + f.end) : '';
+    return 'Tuner ' + st + band + swr + end + '.';
+  }
+  const api = { Settings, Panel, backup, readBackup, errorText, descParse, tunerText };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);
