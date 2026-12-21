@@ -455,7 +455,7 @@ def test_keys_hop_noise_wefax_round_trip():
         assert len(got) == 1 and got[0][:2] == (int(t), s), n
         assert decode_payload(t, got[0][2]) == f, n
     assert {t for _, t, *_ in SPECS_A} == {T.KEY_LIST, T.KEY_SET, T.KEY_CLEAR, T.HOP_STATE, T.CRYPT_STATE, T.TIME_SET,
-                                          T.TUNER_STATE, T.NOISE_STATE, T.WEFAX_LINE, T.WEFAX_STATE}
+                                          T.TUNER_STATE, T.TUNER_CTL, T.NOISE_STATE, T.WEFAX_LINE, T.WEFAX_STATE}
 
 
 def test_keys_hop_noise_wefax_control_and_values():
