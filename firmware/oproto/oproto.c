@@ -1672,10 +1672,12 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
 }
 
 /* A stock CAT frame's start (A5 A5; a lone A5 ends a packet split at a BYE), or a 5-byte FT-817 command
- * (not a KISS FEND first). */
+ * (not a KISS FEND first, but for the EEPROM read and write the KISS port leaves to the CAT, kissport.c's
+ * cat_shaped: #258 review 2, N4). */
 static bool usb_cat_start(const uint8_t *p, size_t n)
 {
-    return (p[0] == 0xA5u && (n == 1 || p[1] == 0xA5u)) || (n == 5 && p[0] != 0xC0u);
+    return (p[0] == 0xA5u && (n == 1 || p[1] == 0xA5u))
+        || (n == 5 && (p[0] != 0xC0u || p[4] == 0xBBu || p[4] == 0xBCu));
 }
 
 size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss,
@@ -1702,10 +1704,13 @@ size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool o
     const bool start = p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1);
     if (!(open || hello || busy || start || kiss))
         return 0;                           /* master's gate: the CAT's */
-    const bool claim = hello && !u->bye;
-    if (!kiss && !u->lost && (start || u->h || claim))
-        return oproto_usb_take(u, p, n, claim, false, now_ms);   /* the link's: followed, to a BYE's end */
-    /* Not followed: KISS's, a frame lost here, or bytes master's gate queues anyway (#258 review 1, 4).
+    /* The link's: followed, to a BYE's end.  A claimed packet is followed only when it starts C3 5A or
+     * continues a frame followed here: a KISS frame's packet, claimed while bytes are queued, may hold a
+     * BYE's bytes in its data (#258 review 2, N1). */
+    if (!kiss && !u->lost && (start || u->h))
+        return oproto_usb_take(u, p, n, false, false, now_ms);
+    /* Not followed: KISS's, a frame lost here, a claimed packet no followed frame accounts for, or bytes
+     * master's gate queues anyway (#258 review 1, 4; review 2, N1).
      * Only a CAT frame's start after a BYE, with nothing else open, is the CAT's. */
     if (u->bye && !kiss && !u->lost && !u->other && !stale && usb_cat_start(p, n))
         return 0;

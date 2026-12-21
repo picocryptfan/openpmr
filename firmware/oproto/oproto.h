@@ -531,7 +531,7 @@ void oproto_usb_init(struct oproto_usb *u);
 /* How many bytes from the start of p (n) are the link's: 0 when the packet isn't (it goes to the CAT),
  * n, or fewer when a BYE ends inside p (its last byte the last one counted; bye is then set, and the
  * caller asks again for the rest).  A packet is the link's when it starts C3 5A, continues a frame
- * open here, or claimed says so; other (KISS's) is taken whole, not followed (#258 review 2, 3); a frame failing its
+ * open here, or claimed says so; other (a packet not followed) is taken whole; oproto_usb_route passes false (#258 review 2, 12); a frame failing its
  * CRC sets lost.  Claimed says so (a HELLO's claim, a frame of ours open as the
  * main loop sees it): claimed counts only while no BYE has ended the session.  The caller clears bye
  * when the main loop has decoded a HELLO that came after the BYE. */
@@ -542,7 +542,8 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
  * The caller reads busy and kiss only while !open, when the main loop leaves the decoder and the KISS port
  * alone, and passes false otherwise.  A packet goes to the ring exactly when master's gate takes it (open,
  * hello, busy, a C3 5A start, kiss), except one that starts a CAT frame (A5 A5, or a 5-byte FT-817
- * command) after a BYE while nothing else is open: that one is the CAT's. */
+ * command) after a BYE while nothing else is open: that one is the CAT's.  A claimed packet is followed
+ * only when it starts C3 5A or continues a followed frame (#258 review 2, N1). */
 size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss,
                         uint32_t now_ms);
 /* Main loop, the USB interrupt masked: a HELLO, or a BYE, was decoded on the USB port. */

@@ -1462,6 +1462,23 @@ static void test_usb_route(void)
     u.out += (uint32_t)bn; oproto_usb_byed(&u);
     CHECK(!oproto_usb_cat_wait(&u), "5: the BYE drained: the CAT goes");
 
+    oproto_usb_init(&u);                    /* N1 (#258 review 2): HELLO queued, then a KISS frame claimed */
+    CHECK(rt(&u, hello, hn, false, false, false, false, 80) == hn, "N1: HELLO");
+    pk[0] = 0xC0; pk[1] = 0x00; memcpy(pk + 2, bye, bn);
+    memcpy(pk + 2 + bn, (const uint8_t[]){ 0x01, 0x02, 0x03, 0x04, 0x08 }, 5);
+    k = rt(&u, pk, 2 + bn + 5, true, true, false, false, 81);
+    CHECK(k == 2 + bn + 5 && !u.bye, "N1: a BYE in a claimed KISS packet's data ends nothing: took %zu", k);
+    CHECK(rt(&u, ptt_on, sizeof ptt_on, true, true, false, false, 82) == sizeof ptt_on, "N1: the claim holds");
+    CHECK(rt(&u, pk + 2, bn, true, true, false, false, 83) == bn && u.bye, "N1: a claimed BYE frame still ends it");
+
+    oproto_usb_init(&u);                    /* N4: after a BYE, an FT-817 EEPROM read at 0xC0xx is the CAT's */
+    (void)rt(&u, bye, bn, false, true, false, false, 90);
+    u.out += (uint32_t)bn; oproto_usb_byed(&u);
+    CHECK(rt(&u, (const uint8_t[]){ 0xC0, 0x55, 0x00, 0x00, 0xBB }, 5, false, true, false, false, 91) == 0,
+          "N4: EEPROM read at 0xC055 goes to the CAT");
+    CHECK(rt(&u, (const uint8_t[]){ 0xC0, 0x00, 0x01, 0x02, 0xC0 }, 5, false, true, false, false, 92) == 5,
+          "N4: a 5-byte KISS frame still doesn't");
+
     oproto_usb_init(&u);                    /* the glue's rule: BYE then HELLO */
     memcpy(pk, bye, bn); memcpy(pk + bn, hello, hn);
     k = rt(&u, pk, bn + hn, false, true, false, false, 70);
