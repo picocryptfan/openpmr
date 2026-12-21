@@ -568,6 +568,42 @@ static void t_cat(void)   /* CAT 0x42 (link-fix): 1 channel mode without the lis
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_NONE && u.state == CUI_MENU && u.list);
 }
 
+static void t_linkscan(void)   /* ctl-scan: the link's SCAN_CTL gives what the scan keys give */
+{
+    CHECK(CUI_LS_STOP == OPROTO_SCAN_STOP && CUI_LS_START == OPROTO_SCAN_START && CUI_LS_SKIP == OPROTO_SCAN_SKIP);
+    CHECK(CUI_LS_KEYS == OPROTO_SCAN_KEYS && CUI_LS_BAND == OPROTO_SCAN_BAND && CUI_LS_CHANNELS == OPROTO_SCAN_CHANNELS);
+    struct chanui u, v;
+    for (uint8_t range = 0; range < 3; range++)
+        for (uint8_t st = 0; st < 2; st++)
+            for (uint8_t down = 0; down < 2; down++) {
+                chanui_init(&u, 100);
+                u.state = st ? CUI_CHAN : CUI_VFO; u.scan_range = range;
+                v = u;
+                const enum chanui_act k = chanui_key(&v, down ? CUI_K_LEFT_LONG : CUI_K_RIGHT_LONG);
+                const enum chanui_act a = chanui_link_scan(&u, CUI_LS_START, CUI_LS_KEYS, down);
+                CHECK(a == k && (a == CUI_A_SCAN_MEM || a == CUI_A_SCAN_BAND));
+                CHECK(u.scan_dir == v.scan_dir && u.scan_chan == v.scan_chan);
+                CHECK(a == (st || range ? CUI_A_SCAN_MEM : CUI_A_SCAN_BAND));
+            }
+    chanui_init(&u, 100);
+    u.state = CUI_VFO; u.scan_range = 2;
+    CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_BAND, 0) == CUI_A_SCAN_BAND && u.scan_chan == 0);
+    u.scan_range = 0;
+    CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_CHANNELS, 1) == CUI_A_SCAN_MEM && u.scan_chan == 1 && u.scan_dir == -1);
+    CHECK(chanui_link_scan(&u, CUI_LS_START, 3, 0) == CUI_A_NONE);
+    CHECK(chanui_link_scan(&u, CUI_LS_STOP, 0, 0) == CUI_A_NONE);   /* nothing to stop */
+    CHECK(chanui_link_scan(&u, CUI_LS_SKIP, 0, 0) == CUI_A_NONE);
+    u.state = CUI_CHAN;
+    CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_BAND, 0) == CUI_A_NONE);   /* the keys scan only channels here */
+    u.state = CUI_MENU;
+    CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_KEYS, 0) == CUI_A_NONE);
+    u.state = CUI_VFO; u.scanning = 1; v = u;
+    CHECK(chanui_link_scan(&u, CUI_LS_START, CUI_LS_KEYS, 0) == CUI_A_NONE);   /* one runs */
+    CHECK(chanui_link_scan(&u, CUI_LS_STOP, 0, 0) == CUI_A_SCAN_STOP && chanui_key(&v, CUI_K_OTHER) == CUI_A_SCAN_STOP);
+    CHECK(chanui_link_scan(&u, CUI_LS_SKIP, 0, 1) == chanui_key(&v, CUI_K_LEFT) && u.scan_dir == -1 && v.scan_dir == -1);
+    CHECK(chanui_link_scan(&u, CUI_LS_SKIP, 0, 0) == CUI_A_SCAN_UP && u.scan_dir == 1);
+}
+
 int main(void)
 {
     t_steps();
@@ -580,6 +616,7 @@ int main(void)
     t_filter();
     t_scanrange();
     t_cat();
+    t_linkscan();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }

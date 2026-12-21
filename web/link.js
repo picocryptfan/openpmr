@@ -31,7 +31,7 @@
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
       this.timeAt = null; // when TIME_SET last went
-      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; // the latest CRYPT_STATE and HOP_STATE
+      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; this.scan = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
@@ -164,6 +164,7 @@
         case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
         case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
+        case T.SCAN_STATE: this.scan = f; this.emit('scan', f); break;   // ctl-scan
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
@@ -207,6 +208,8 @@
     }
 
     getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
+    // ctl-scan: action 0 stop, 1 start, 2 skip; kind 0 as the radio's keys, 1 band, 2 channels; down for down
+    scanCtl(action, kind = 0, down = false) { return this.request(T.SCAN_CTL, { action, kind, dir: down ? 1 : 0 }, [T.SCAN_STATE]); }
     setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
     subscribe(stream, rate, points) {
       if (stream === O.Stream.SPECTRUM) this.lastFrame = null;

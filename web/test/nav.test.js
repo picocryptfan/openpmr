@@ -6,7 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path');
 const N = require('../nav.js');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
-const CAP = ['ft8', 'js8', 'sstv', 'wefax', 'gps', 'keys', 'dec', 'sats', 'olivia', 'dsp'];   // design §1: shown by capability
+const CAP = ['ft8', 'js8', 'sstv', 'wefax', 'gps', 'keys', 'dec', 'sats', 'olivia', 'dsp', 'scan'];   // design §1: shown by capability
 
 test('an address names its view; anything else opens Connection, or Receive once a radio is connected', () => {
   assert.equal(N.parse('#digital/ft8'), 'digital/ft8');

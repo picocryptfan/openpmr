@@ -842,6 +842,36 @@ static void t_sat(void)
     b[4] = 0; b[40] = 91; CHECK(oproto_msg_decode(OP_SAT_STATE, b, (size_t)k, &d) == OPE_BAD_VALUE, "sat peak el 91");
 }
 
+static void t_scan_ctl(void)   /* ctl-scan (1.9, cap bit 22) */
+{
+    uint8_t b[16];
+    struct oproto_msg m, d;
+    memset(&m, 0, sizeof m);
+    CHECK(OP_SCAN_CTL == 0xAF && OP_SCAN_STATE == 0xC0 && OPROTO_CAP_SCAN == (1u << 22) && OPROTO_MINOR == 9u, "scan: 0xAF, 0xC0, bit 22, 1.9");
+    CHECK(oproto_type_from(OP_SCAN_CTL) == 1 && oproto_type_from(OP_SCAN_STATE) == 2, "scan: client to radio, radio to client");
+    m.type = OP_SCAN_CTL; m.u.scan_ctl.action = OPROTO_SCAN_START; m.u.scan_ctl.kind = OPROTO_SCAN_BAND; m.u.scan_ctl.dir = 1;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_SCAN_CTL_LEN && b[0] == 1 && b[1] == 1 && b[2] == 1, "scan ctl layout");
+    CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_OK && d.u.scan_ctl.kind == 1 && d.u.scan_ctl.dir == 1 && oproto_needs_control(&d), "scan start: control");
+    b[0] = 2; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_OK && oproto_needs_control(&d), "scan skip: control");
+    b[0] = 0; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_OK && !oproto_needs_control(&d), "scan stop: no control");
+    b[0] = 3; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_BAD_VALUE, "scan ctl: action 3");
+    b[0] = 1; b[1] = 3; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_BAD_VALUE, "scan ctl: kind 3");
+    b[1] = 0; b[2] = 2; CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 3, &d) == OPE_BAD_VALUE, "scan ctl: dir 2");
+    CHECK(oproto_msg_decode(OP_SCAN_CTL, b, 2, &d) == OPE_BAD_LENGTH, "scan ctl: short");
+    memset(&m, 0, sizeof m);
+    m.type = OP_SCAN_STATE; m.u.scan_state.state = 2; m.u.scan_state.kind = 1; m.u.scan_state.flags = 1;
+    m.u.scan_state.mem = 12; m.u.scan_state.hz = 145500000u;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_SCAN_STATE_LEN && b[0] == 2 && b[1] == 1 && b[2] == 0 && b[3] == 1 && b[4] == 12 && b[5] == 0
+          && b[6] == 0x60 && b[7] == 0x27 && b[8] == 0xAC && b[9] == 0x08, "scan state layout");
+    CHECK(oproto_msg_decode(OP_SCAN_STATE, b, (uint16_t)k, &d) == OPE_OK && d.u.scan_state.hz == 145500000u && d.u.scan_state.mem == 12
+          && !oproto_needs_control(&d), "scan state round trip");
+    b[2] = 5; CHECK(oproto_msg_decode(OP_SCAN_STATE, b, (uint16_t)k, &d) == OPE_BAD_VALUE, "scan state: stop 5");
+    b[2] = 0; b[3] = 2; CHECK(oproto_msg_decode(OP_SCAN_STATE, b, (uint16_t)k, &d) == OPE_BAD_VALUE, "scan state: flag bit 1");
+    CHECK(oproto_msg_encode(&m, b, OPROTO_SCAN_STATE_LEN - 1u) < 0, "scan state: no room");
+}
+
 static void t_noise_state(void)
 {
     uint8_t b[32];
@@ -991,7 +1021,7 @@ static void t_update(void)
 {
     struct oproto_msg m, d;
     static uint8_t b[OPROTO_PAYLOAD_MAX], data[OPROTO_UPD_CHUNK_MAX];
-    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 6u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.6, power-steps)");
+    CHECK(OP_UPDATE_BEGIN == 0xB8 && OP_UPDATE_GET == 0xBF && OPROTO_CAP_UPDATE == (1u << 28) && OPROTO_MINOR == 9u, "update: 0xB8-0xBF, bit 28, 1.5 (now 1.9, ctl-scan)");
     CHECK(oproto_type_from(OP_UPDATE_BEGIN) == 1 && oproto_type_from(OP_UPDATE_CHUNK) == 1 && oproto_type_from(OP_UPDATE_END) == 1
           && oproto_type_from(OP_FLASH_READ) == 1 && oproto_type_from(OP_UPDATE_GET) == 1 && oproto_type_from(OP_UPDATE_STATE) == 2
           && oproto_type_from(OP_UPDATE_ACK) == 2 && oproto_type_from(OP_FLASH_DATA) == 2, "update: directions");
@@ -1311,6 +1341,7 @@ int main(void)
     t_time_set();
     t_tuner_state();
     t_noise_state();
+    t_scan_ctl();
     t_sat();
     t_vectors();
     printf("oproto: %d failed\n", fails);

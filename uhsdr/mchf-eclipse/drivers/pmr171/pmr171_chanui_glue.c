@@ -42,6 +42,9 @@ static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power
 static struct scan cui_scan;
 static uint8_t sc_key, sc_mem;
 static uint16_t sc_last = SCAN_NO_MEM;
+static uint8_t sc_stop, sc_phase, sc_prio;   /* ctl-scan: SCAN_STATE's view of the scan */
+static uint16_t sc_at = SCAN_NO_MEM;
+static uint32_t sc_hz;
 
 #define QN 8u
 static volatile uint8_t q_key[QN], q_head, q_tail;
@@ -203,13 +206,14 @@ static void scan_begin(bool mem)
         e = scan_start_band(&cui_scan, &c, lo, hi, df.tuning_step ? df.tuning_step : 1000u, mode_to_cat(ts.dmod_mode),
                             df.tune_new, now);
     }
-    if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; cui_dirty = 1; return; }
+    if (e) { cui_note = mem ? "No channels to scan" : "No band to scan"; sc_stop = SCAN_STOP_EMPTY; cui_dirty = 1; return; }
     struct scan_target pt;
     if (chanui_prio(pmr171_scan_prio, &pt))         /* SET's priority channel */
         scan_set_priority(&cui_scan, &pt);
     sc_mem = mem;
     sc_key = cui.scan_dir < 0 ? SCAN_KEY_DOWN : SCAN_KEY_NONE;
     sc_last = SCAN_NO_MEM;
+    sc_stop = SCAN_STOP_NONE; sc_phase = SCAN_SETTLE; sc_prio = 0; sc_at = SCAN_NO_MEM; sc_hz = df.tune_new;
     chanui_scan_state(&cui, true, SCAN_STOP_NONE, SCAN_NO_MEM);
     cui_dirty = 1;
 }
@@ -261,6 +265,28 @@ void Pmr171ChanUi_Turn(int32_t detents) { q_turn += detents; }
 int Pmr171ChanUi_OwnsKeys(void) { return cui_ready && chanui_owns_keys(&cui); }
 
 int Pmr171ChanUi_Scanning(void) { return cui_ready && cui.scanning; }
+
+/* ctl-scan: SCAN_CTL through the acts the radio's own scan keys give (chanui_link_scan). 0 done, or nothing to stop
+ * or skip; -1 a start the keys would not make here. Runs in the main loop, as the tick does. */
+int Pmr171ChanUi_LinkScan(uint8_t action, uint8_t kind, uint8_t down)
+{
+    if (!cui_ready) return action == CUI_LS_START ? -1 : 0;
+    const enum chanui_act a = chanui_link_scan(&cui, action, kind, down);
+    if (a == CUI_A_NONE) return action == CUI_LS_START ? -1 : 0;
+    act(a);
+    return 0;
+}
+
+void Pmr171ChanUi_ScanInfo(uint8_t *state, uint8_t *kind, uint8_t *stop, uint8_t *flags, uint16_t *mem, uint32_t *hz)
+{
+    const bool on = cui_ready && cui.scanning;
+    *state = !on ? 0u : (sc_phase == SCAN_HOLD || sc_phase == SCAN_HANG) ? 2u : 1u;
+    *kind = sc_mem ? 1u : 0u;
+    *stop = on ? (uint8_t)SCAN_STOP_NONE : sc_stop;
+    *flags = on && sc_prio ? 1u : 0u;
+    *mem = sc_mem ? sc_at : SCAN_NO_MEM;
+    *hz = sc_hz;
+}
 
 int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 
@@ -365,6 +391,9 @@ static void scan_tick(void)
                                 ts.ptt_req || ts.txrx_mode == TRX_MODE_TX, sc_key };
     sc_key = SCAN_KEY_NONE;
     const struct scan_out o = scan_step(&cui_scan, &in);
+    sc_phase = o.phase; sc_prio = o.on_prio; sc_at = o.mem;
+    if (o.retune) sc_hz = o.hz;
+    if (!o.active) sc_stop = o.stop;
     if (o.retune) {
         if (sc_mem) set_cat_mode(o.mode);
         df.tune_new = o.hz;
