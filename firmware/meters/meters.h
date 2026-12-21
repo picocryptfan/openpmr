@@ -150,15 +150,18 @@ typedef struct {
     /* txlast-raw (issue #15): the detectors' average ADC counts (each result 5 reads), forward low 16, reflected high 16 */
     uint32_t rest;            /* the last result unkeyed before this key-up; 0 when none came */
     uint32_t first;           /* the key-up's first result */
-    uint32_t steady;          /* the mean of the key-up's last METERS_TXL_STEADY results (fewer in a short key-up) */
+    uint32_t steady;          /* the mean of the key-up's last METERS_TXL_STEADY results with the carrier on (fewer in a short key-up) */
     uint32_t info;            /* the power step at the first result (bits 0-7), results in steady (8-15), results keyed (16-31, at most 65535) */
     uint32_t now;             /* the latest result, keyed or not: the live rest level between key-ups */
     uint32_t start_ms;        /* not in the read words: the key-up's tick */
     uint32_t rest_next;       /* not in the read words: the latest unkeyed result, rest at the next key-up */
     uint32_t results;         /* not in the read words: results keyed */
+    uint32_t ring_n;          /* not in the read words: results in the steady ring (cw-meter: carrier on only) */
     float ring_fwd[METERS_TXL_STEADY], ring_rev[METERS_TXL_STEADY];   /* not in the read words: the last results' counts */
 } meters_txlast_t;
-typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
+/* cw-meter: carrier_off is set by the glue for a result keyed with no carrier (CW's break-in time after the last
+ * element, still TX): it stays out of the steady counts, which an ended CW key-up otherwise averages with rest */
+typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; bool carrier_off; } meters_drive_t;
 void meters_txlast_init(meters_txlast_t *r);
 /* Once per tick, keyed or not: a key-up starts a new record. */
 void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz, int16_t temp_c);

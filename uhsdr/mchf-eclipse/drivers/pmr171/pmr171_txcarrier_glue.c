@@ -379,8 +379,16 @@ void Pmr171TxCarrier_Abort(void (*rx_tune)(void))
  * pitch; CLK2 follows (txc_si_offset) and the carrier lands on the dial. The audio block keeps the tone at the pitch. */
 int32_t AudioDriver_GetTranslateFreq(void);                                      /* audio_driver.h */
 void FreqShift(float *i_buffer, float *q_buffer, size_t blockSize, int32_t shift);   /* freq_shift.h */
+static volatile int txc_cw_signal;   /* cw-meter: the CW generator's last block had the carrier on */
+
+int Pmr171TxCarrier_CwSignal(void)
+{
+    return txc_cw_signal;
+}
+
 void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode)
 {
+    txc_cw_signal = signal_active != 0;
     const int32_t translate_freq = AudioDriver_GetTranslateFreq();
     if (signal_active && translate_freq != 0 && RadioManagement_IsTxAtZeroIF(dmod_mode, digital_mode) == false)
     {

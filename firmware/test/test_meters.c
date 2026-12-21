@@ -613,6 +613,42 @@ static void test_meter_fit4(void)
     }
 }
 
+/* cw-meter: the same carrier counts in CW and FM. A CW key-up stays in TX for the break-in time after its last
+ * element, with the carrier off: those results read rest. Fed as carrier on (master's glue), they pull the steady
+ * count down; marked carrier_off, they stay out, and CW's steady equals FM's. */
+static void test_txlast_cw_hang(void)
+{
+    uint32_t steady[3], info[3];
+    for (int c = 0; c < 3; c++) {   /* 0 FM, 1 CW with the hang marked carrier_off, 2 CW with the hang unmarked */
+        meters_txlast_t r;
+        meters_txlast_init(&r);
+        meters_drive_t d = { .step = 18 };
+        meters_power_t p = { .fwd_count = 62.0f, .rev_count = 60.0f };
+        meters_txlast_idle(&r, &p);
+        meters_txlast_key(&r, true, 100, 7030000, 28);
+        for (unsigned k = 0; k < 40; k++) {
+            p = (meters_power_t){ .fwd_w = 0.8f, .swr = 1.5f, .fwd_count = 1400.0f, .rev_count = 120.0f };
+            meters_txlast_reading(&r, &p, &d);
+        }
+        if (c) {
+            d.carrier_off = c == 1;
+            for (unsigned k = 0; k < 5; k++) {
+                p = (meters_power_t){ .fwd_w = 0.0f, .swr = 1.0f, .fwd_count = 62.0f, .rev_count = 60.0f };
+                meters_txlast_reading(&r, &p, &d);
+            }
+        }
+        meters_txlast_key(&r, false, 2100, 7030000, 28);
+        steady[c] = r.steady;
+        info[c] = r.info;
+        CHECK(r.counts == (1400u | 120u << 16), "case %d: counts at the peak 0x%08x", c, r.counts);
+    }
+    CHECK(steady[0] == (1400u | 120u << 16), "FM: steady 0x%08x, want 1400/120", steady[0]);
+    CHECK(steady[1] == steady[0], "CW, hang marked: steady 0x%08x, FM's 0x%08x", steady[1], steady[0]);
+    CHECK(info[1] == (18u | 8u << 8 | 45u << 16), "CW, hang marked: info 0x%08x (8 in steady, 45 keyed)", info[1]);
+    CHECK((steady[2] & 0xFFFFu) == 564u, "CW, hang unmarked: steady forward %u, want (3 x 1400 + 5 x 62) / 8, 564",
+          steady[2] & 0xFFFFu);
+}
+
 int main(void)
 {
     test_temp_row();
@@ -626,6 +662,7 @@ int main(void)
     test_fix67();
     test_txlast();
     test_txlast_raw();
+    test_txlast_cw_hang();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {
