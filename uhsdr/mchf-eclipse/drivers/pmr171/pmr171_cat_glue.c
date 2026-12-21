@@ -125,9 +125,17 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
         return;
 #ifdef PMR171_BOARD
     /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A */
-    if (!pmr_open && !Ft817Cat_Cloning() && Pmr171Oproto_UsbReceive(buf, len))
-        return;
+     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A;
+     * after a BYE, the bytes past it come here (bye-handoff) */
+    if (!pmr_open && !Ft817Cat_Cloning()) {
+        const int took = Pmr171Oproto_UsbReceive(buf, len);
+        if (took > 0 && (uint32_t)took >= len)
+            return;
+        if (took > 0) {                     /* a BYE ended the session inside the packet: the rest is the CAT's */
+            buf += took;
+            len -= (uint32_t)took;
+        }
+    }
 #endif
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;

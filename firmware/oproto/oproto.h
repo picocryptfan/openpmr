@@ -507,6 +507,27 @@ void oproto_link_init(struct oproto_link *l, uint8_t kind, uint8_t model, uint8_
 void oproto_link_rx(struct oproto_link *l, const uint8_t *p, size_t n, uint32_t now_ms);
 /* USB: whether this packet is ours (the decoder is inside a frame, or it starts C3 5A). */
 bool oproto_link_wants(const struct oproto_link *l, const uint8_t *p, size_t n, uint32_t now_ms);
+
+/* USB interrupt side (bye-handoff): where the link's frames end in the bytes as they arrive, so a
+ * session ends at its BYE's last byte and the next byte can go to the CAT before the main loop has
+ * decoded the BYE.  Pure: the glue keeps one for the USB port, touched by its interrupt, and by the
+ * main loop only with interrupts off. */
+struct oproto_usb {
+    uint8_t hdr[OPROTO_HEADER], crc[2];
+    uint8_t h;                          /* the open frame's header bytes so far */
+    uint16_t left;                      /* its payload and CRC bytes still to come */
+    uint32_t last_ms;                   /* its last byte */
+    bool bye;                           /* a BYE ended the session: its HELLO's claim no longer holds the port */
+    uint32_t byes;                      /* BYEs seen: the caller tells which call ended at one */
+};
+void oproto_usb_init(struct oproto_usb *u);
+/* How many bytes from the start of p (n) are the link's: 0 when the packet isn't (it goes to the CAT),
+ * n, or fewer when a BYE ends inside p (its last byte the last one counted; bye is then set, and the
+ * caller asks again for the rest).  A packet is the link's when it starts C3 5A, continues a frame
+ * open here, other says so (KISS), or claimed says so (a HELLO's claim, a frame of ours open as the
+ * main loop sees it): claimed counts only while no BYE has ended the session.  The caller clears bye
+ * when the main loop has decoded a HELLO that came after the BYE. */
+size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool claimed, bool other, uint32_t now_ms);
 /* Drops the link's PTT when its keep-alive lapsed. */
 void oproto_link_tick(struct oproto_link *l, uint32_t now_ms);
 /* Sends m: as the reply to seq, or as a push (seq < 0) with the link's own count. */

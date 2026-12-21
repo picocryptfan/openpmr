@@ -1327,11 +1327,78 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
+/* bye-handoff: a session ends at its BYE's last byte, as the USB interrupt sees it. claimed true
+ * stands for a HELLO's claim (rts.hello), which on master held every packet until DTR fell. */
+static size_t raw(uint8_t type, uint8_t seq, const uint8_t *pl, uint16_t n, uint8_t *f)
+{
+    f[0] = OPROTO_SYNC0; f[1] = OPROTO_SYNC1; f[2] = (uint8_t)n; f[3] = (uint8_t)(n >> 8); f[4] = type; f[5] = seq;
+    if (n) memcpy(f + 6, pl, n);
+    const uint16_t c = oproto_crc16(f + 2, (size_t)n + 4u);
+    f[6 + n] = (uint8_t)c; f[7 + n] = (uint8_t)(c >> 8);
+    return (size_t)n + 8u;
+}
+
+static void test_usb_bye(void)
+{
+    static const uint8_t cat[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0x03, 0x2E, 0x12, 0x34 };   /* a stock CAT 0x2E read */
+    static const uint8_t name[] = "app";
+    uint8_t bye[16], hello[64], pk[128];
+    struct oproto_msg bm = { .type = OP_BYE };
+    const size_t bn = oproto_frame_msg(&bm, 9, bye, sizeof bye);
+    CHECK(bn == 8, "usb: BYE is %zu bytes", bn);
+    const size_t hn = raw(OP_HELLO, 1, name, 3, hello);
+    struct oproto_usb u;
+
+    oproto_usb_init(&u);                    /* HELLO, then every packet ours by the claim */
+    CHECK(oproto_usb_take(&u, hello, hn, false, false, 0) == hn, "usb: HELLO taken");
+    CHECK(oproto_usb_take(&u, cat, sizeof cat, true, false, 1) == sizeof cat, "usb: claimed packet taken");
+
+    oproto_usb_init(&u);                    /* BYE and a CAT frame in one packet */
+    memcpy(pk, bye, bn); memcpy(pk + bn, cat, sizeof cat);
+    size_t k = oproto_usb_take(&u, pk, bn + sizeof cat, true, false, 10);
+    CHECK(k == bn && u.bye && u.byes == 1, "usb: BYE+CAT: took %zu, bye %d", k, u.bye);
+    CHECK(oproto_usb_take(&u, pk + k, sizeof cat, true, false, 10) == 0, "usb: BYE+CAT: the CAT frame is the CAT's");
+
+    oproto_usb_init(&u);                    /* BYE, then the CAT frame 3 ms later in its own packet */
+    CHECK(oproto_usb_take(&u, bye, bn, true, false, 20) == bn && u.bye, "usb: BYE taken");
+    CHECK(oproto_usb_take(&u, cat, sizeof cat, true, false, 23) == 0, "usb: CAT packet after BYE is the CAT's");
+    CHECK(oproto_usb_take(&u, cat, sizeof cat, true, true, 24) == sizeof cat, "usb: KISS's packet still ours");
+
+    oproto_usb_init(&u);                    /* BYE then HELLO, next packet and same packet */
+    (void)oproto_usb_take(&u, bye, bn, true, false, 30);
+    CHECK(oproto_usb_take(&u, hello, hn, true, false, 31) == hn, "usb: HELLO after BYE taken");
+    u.bye = false;                          /* the glue, once that HELLO is decoded */
+    CHECK(oproto_usb_take(&u, cat, sizeof cat, true, false, 32) == sizeof cat, "usb: claim holds after the new HELLO");
+    oproto_usb_init(&u);
+    memcpy(pk, bye, bn); memcpy(pk + bn, hello, hn);
+    k = oproto_usb_take(&u, pk, bn + hn, true, false, 40);
+    CHECK(k == bn, "usb: BYE+HELLO: took %zu", k);
+    CHECK(oproto_usb_take(&u, pk + k, hn, true, false, 40) == hn, "usb: BYE+HELLO: HELLO taken");
+
+    oproto_usb_init(&u);                    /* a BYE split over two packets ends at its last byte */
+    memcpy(pk, bye, bn); memcpy(pk + bn, cat, sizeof cat);
+    CHECK(oproto_usb_take(&u, pk, 5, true, false, 50) == 5 && !u.bye, "usb: split BYE: first part");
+    k = oproto_usb_take(&u, pk + 5, bn - 5 + sizeof cat, true, false, 51);
+    CHECK(k == bn - 5 && u.bye, "usb: split BYE: took %zu", k);
+
+    oproto_usb_init(&u);                    /* a frame split over packets, no claim: its rest is ours */
+    k = oproto_usb_take(&u, hello, 4, false, false, 60);
+    CHECK(k == 4 && oproto_usb_take(&u, hello + 4, hn - 4, false, false, 61) == hn - 4, "usb: split frame taken");
+    CHECK(oproto_usb_take(&u, cat, sizeof cat, false, false, 62) == 0, "usb: no claim: CAT's");
+    CHECK(oproto_usb_take(&u, hello, 3, false, false, 63) == 3, "usb: partial frame");
+    CHECK(oproto_usb_take(&u, cat, sizeof cat, false, false, 63 + OPROTO_IDLE_MS) == 0, "usb: idle partial dropped");
+
+    oproto_usb_init(&u);                    /* a BYE with a bad CRC ends nothing */
+    memcpy(pk, bye, bn); pk[7] ^= 0xFF; memcpy(pk + bn, cat, sizeof cat);
+    CHECK(oproto_usb_take(&u, pk, bn + sizeof cat, true, false, 70) == bn + sizeof cat && !u.bye, "usb: bad BYE");
+}
+
 int main(void)
 {
     t_keydone();
     t_pager();
     test_settab();
+    test_usb_bye();
     t_sstv();
     t_wefax();
     t_update();

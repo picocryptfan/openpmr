@@ -1603,6 +1603,58 @@ bool oproto_link_wants(const struct oproto_link *l, const uint8_t *p, size_t n, 
     return n == 1 || p[1] == OPROTO_SYNC1;
 }
 
+void oproto_usb_init(struct oproto_usb *u) { memset(u, 0, sizeof *u); }
+
+static bool usb_is_bye(const struct oproto_usb *u)
+{
+    return u->hdr[4] == OP_BYE && u->hdr[2] == 0 && u->hdr[3] == 0
+        && oproto_crc16(u->hdr + 2, 4) == (uint16_t)(u->crc[0] | (u->crc[1] << 8));
+}
+
+size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool claimed, bool other, uint32_t now_ms)
+{
+    if (n == 0) return 0;
+    if ((u->h || u->left) && (int32_t)(now_ms - u->last_ms) >= (int32_t)OPROTO_IDLE_MS) {
+        u->h = 0;                           /* idle: dropped, as the decoder drops it */
+        u->left = 0;
+    }
+    const bool start = p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1);
+    if (!start && !other && !u->h && !(claimed && !u->bye)) return 0;
+    for (size_t i = 0; i < n; i++) {
+        const uint8_t b = p[i];
+        u->last_ms = now_ms;
+        if (u->left) {                      /* payload, then the CRC's two bytes */
+            u->left--;
+            if (u->left < 2) u->crc[1 - u->left] = b;
+            if (u->left == 0) {
+                u->h = 0;
+                if (usb_is_bye(u)) {
+                    u->bye = true;
+                    u->byes++;
+                    return i + 1;
+                }
+            }
+            continue;
+        }
+        if (u->h == 0) {                    /* hunting for C3 5A, as the decoder does */
+            if (b == OPROTO_SYNC0) u->hdr[u->h++] = b;
+            continue;
+        }
+        if (u->h == 1) {
+            if (b == OPROTO_SYNC1) u->hdr[u->h++] = b;
+            else if (b != OPROTO_SYNC0) u->h = 0;
+            continue;
+        }
+        u->hdr[u->h++] = b;
+        if (u->h == OPROTO_HEADER) {
+            const uint16_t len = (uint16_t)(u->hdr[2] | (u->hdr[3] << 8));
+            if (len > OPROTO_PAYLOAD_MAX) u->h = 0;
+            else u->left = (uint16_t)(len + 2u);
+        }
+    }
+    return n;
+}
+
 void oproto_link_tick(struct oproto_link *l, uint32_t now_ms)
 {
     l->now_ms = now_ms;
