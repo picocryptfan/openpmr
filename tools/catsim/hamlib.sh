@@ -107,10 +107,16 @@ if [ $levels = 1 ]; then
         p=${pv%:*}
         row "rfpower-$p" "$(printf '%.6f' "$p")" "LEVEL 28 ${pv#*:} " L RFPOWER "$p" l RFPOWER
     done
-    # the meters from 0x2D (0x0B's d22, d23): the stub's S5, SWR 1.5 (d23 6), and
+    # the meters from 0x2D (0x0B's d22, d23): the stub's S-meter count 5 (S2.5 on
+    # UHSDR's table, -39 dB), SWR 1.5 (d23 6), and
     # in TX a power bar of 32 of 127
     row rawstr "5" "TX cmd 2D" l RAWSTR
-    row strength "-24" "TX cmd 2D" l STRENGTH
+    row strength "-39" "TX cmd 2D" l STRENGTH
+    # a count above 15: the radio sent 18 (S9) on 21 Dec; the scale runs to 33
+    kill -USR1 "$SIMPID"
+    row rawstr-18 "18" "TX cmd 2D" l RAWSTR
+    row strength-18 "0" "TX cmd 2D" l STRENGTH
+    kill -USR2 "$SIMPID"
     row rfpower-meter-rx "0.000000" "TX cmd 2D" l RFPOWER_METER
     row swr "1.500000" "TX cmd 2D" l SWR
     # split off first: split-freq and split-mode leave it on, and with split on

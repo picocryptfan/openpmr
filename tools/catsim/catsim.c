@@ -36,6 +36,10 @@ static int master = -1;
 static volatile sig_atomic_t stop;
 
 static void on_term(int sig) { (void)sig; stop = 1; }
+/* SIGUSR1: the stub's S-meter to count 18, what the radio sent on 7.130 MHz on
+   21 Dec (S9 on UHSDR's table); SIGUSR2: back to its count of 5 */
+static volatile sig_atomic_t s_high;
+static void on_usr(int sig) { s_high = sig == SIGUSR1; }
 
 static void ev(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 static void ev(const char *fmt, ...)
@@ -90,7 +94,7 @@ static uint8_t op_status(uint8_t out[27])
     memset(&s, 0, sizeof s);
     s.tx = r.tx; s.mode_a = r.ma; s.mode_b = r.mb; s.freq_a = r.fa; s.freq_b = r.fb;
     s.vfo_b = r.vfo_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
-    s.voltage_mv = 12000; s.s_or_po = r.tx ? r.po_bar : r.s_meter; s.meter_is_po = r.tx;
+    s.voltage_mv = 12000; s.s_or_po = r.tx ? r.po_bar : s_high ? 18 : r.s_meter; s.meter_is_po = r.tx;
     s.saa_type = 0; s.saa = r.swr4;     /* d23: SWR x 4, the last TX value */
     return cat_status_encode(&s, out);
 }
@@ -120,6 +124,7 @@ int main(int argc, char **argv)
     tcsetattr(slave, TCSANOW, &t);          /* the slave stays open: no hangup
                                                between rigctl runs */
     signal(SIGTERM, on_term); signal(SIGINT, on_term); signal(SIGPIPE, SIG_IGN);
+    signal(SIGUSR1, on_usr); signal(SIGUSR2, on_usr);
 
     r.fa = r.fb = 14074000u; r.ma = r.mb = CAT_M_USB; r.s_meter = 5;
     r.po_bar = 32; r.swr4 = 6;          /* 2 W in power range 0 (W x 16), SWR 1.5 */
