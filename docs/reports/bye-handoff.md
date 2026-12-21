@@ -6,9 +6,10 @@ Briefs: `bye-handoff`, `bye-handoff-2` (review 1's 12 points), `bye-handoff-3` (
 - Each USB OUT packet goes first to `Pmr171Oproto_UsbReceive`; a packet it takes never reaches the CAT parser. It takes a packet when bytes are queued (`op_open`), a HELLO's claim holds (`rts.hello`, until DTR falls), the decoder is inside a frame, it starts C3 5A, or KISS wants it.
 - The BYE touches neither flag, so the CAT frame after a BYE goes to the ring and the decoder skips it: lost, not late (19 times in the 21 Dec USB rows).
 
-## Fix (e1818b6c, 260c3c58, 29ce081a)
+## Fix (e1818b6c, 260c3c58, 29ce081a, 9a754d0c)
 - `firmware/oproto`: `oproto_usb_take` follows where link frames end as the interrupt takes them, CRC checked; `oproto_usb_route` is the interrupt's rule: master's gate, except a CAT frame's start (A5 A5, or a 5-byte FT-817 command) after a BYE with nothing else open.
 - 29ce081a: a claimed packet is followed only when it starts C3 5A or continues a followed frame; any other claimed packet is taken whole, unfollowed, and sets `other` (N1). USB FT-817 bytes that come while a BYE the interrupt saw is still queued wait in the CAT glue (`ft817_usb_put`, 64 bytes, dropped at a USB disconnect) and go to the FT-817 driver, in order, once the main loop has taken the BYE (`ft817_usb_release`, before `ft817_service`) (N2). After a BYE, a 5-byte packet starting C0 and ending BB or BC (FT-817 EEPROM read or write, which `kiss_port_wants` leaves to the CAT) is the CAT's (N4).
+- 9a754d0c: a claimed packet starting a stock CAT frame (A5 A5, or a lone A5), outside a KISS frame, no longer sets `other`, so it doesn't hold back the CAT frame after a BYE; any other packet not followed still does. `oproto_usb` mirrors the KISS port's framing over the bytes it queues (`kin`, `kdata`: kissport.c's FEND rules), cleared when the ring drains (`op_open` holds while the KISS port is inside a frame). While a KISS frame is open, a packet is KISS's and never followed; bytes past a followed frame's end in its packet are framed the same way.
 - Kept: `rts.hello` and the RTS rule, the decoder, the drain, `op_open`'s clear, Bluetooth.
 
 ## Review 1 (#258, at 085d2ecd), as review 2 found them
@@ -22,14 +23,16 @@ Briefs: `bye-handoff`, `bye-handoff-2` (review 1's 12 points), `bye-handoff-3` (
 - N5, N6 not changed (a HELLO while the hold is on, or before its decode, goes to the stock parser or the CAT): for the next review.
 - N7 not changed. New in 29ce081a: the interrupt now reads `out` (through `Pmr171Oproto_UsbCatWait`); a single aligned word, and a stale value only holds the bytes longer.
 
-## Finding: two route checks fail after the N1 fix
-- test_oproto 1427-1428 ("route: BYE+CAT: the CAT's", "FT-817 PTT off after a BYE"): a stock A5 packet claimed during the session, still queued, now sets `other` as the review's fix says, so the CAT frame after the BYE waits for the ring to drain and is lost, as on master. Whether the main loop drains between packets in practice is not known.
-- Proposed for the next review, not done (beyond the named fix): on the claimed path, set `other` only for a packet that isn't a CAT frame's start (a KISS frame's first packet starts C0). Tests not changed.
-- Residue not in review 2: a packet starting C3 5A is still followed while `other` is set, so a crafted KISS continuation packet starting C3 5A with a BYE in it sets `bye` (the rest stays in the ring until the drain; the claim is then gone while the main loop's session is open).
+## bye-handoff-4 (9a754d0c)
+- Item 1: test_oproto 1427-1428 failed before, pass after.
+- Item 2: new checks test_oproto 1490, 1496, 1501 (`K:`) failed before, pass after; 1492 (a BYE after the KISS frame closes is followed again) passes on both.
+- Finding: test_oproto 1472 ("N1: a claimed BYE frame still ends it") fails after item 2. Its KISS frame (C0 00 ...) is never closed before the BYE, so the main loop's KISS port takes the BYE's bytes (`kiss_port_take`, the decoder not in a frame) and the session isn't ended there; following it in the interrupt would set `bye` while the main loop's session is open. The check looks wrong, not the code: a closing C0 before the BYE would keep its intent. Not changed: the coordinator's call.
+- Limits: the mirror doesn't see a full ring's cut (`kiss_port_cut`) or the KISS port's 500 ms idle cut while bytes are still queued; then it keeps open a frame the KISS port dropped, and packets go unfollowed (master's behaviour: the CAT frame after a BYE waits for the drain), never the other way. A C0 in a lost frame's or a claimed A5 frame's data opens a frame, as it does in the main loop.
 
 ## Tests (host)
 - Before: 260c3c58's oproto.c and glues with 29ce081a's tests (test_byeusb_glue built with `-DOLD_GLUE`, which stubs the missing release): test_oproto 3 failed (N1 x2, N4), test_byeusb_glue 6 failed.
-- After, on 29ce081a: test_oproto 2 failed (1427-1428, above); test_byeusb_glue 0 failed; test_cat passed; test_rtsrule 0 failed; test_opports 0 failed; test_kissport 23 checks, 0 failed; test_catptt_glue 0 failed; test_catfreq_glue ok.
+- bye-handoff-4, before: 573fac07's code with 9a754d0c's tests: test_oproto 5 failed (1427, 1428, 1490, 1496, 1501).
+- After, on 9a754d0c: test_oproto 1 failed (1472, above); test_byeusb_glue 0 failed; test_cat passed; test_rtsrule 0 failed; test_opports 0 failed; test_kissport 23 checks, 0 failed; test_catptt_glue 0 failed; test_catfreq_glue ok.
 - New: `firmware/test/test_byeusb_glue.c` (Makefile `BYEG_T`): the interrupt's loop over a packet, the split at a BYE, the FT-817 hold and its order, clone mode, cut from both glues with awk.
 - Not host-tested: the hold's drop at a disconnect, the one-byte path, the races in 6 and N7.
 - Not run: the full host suite (the merge-check queue), the firmware build (the coordinator's).
@@ -44,4 +47,4 @@ Briefs: `bye-handoff`, `bye-handoff-2` (review 1's 12 points), `bye-handoff-3` (
 3. If a first ask is still lost, note whether DTR fell at the port close, and whether the BYE frame in the log is 8 bytes.
 
 ## Next
-Coordinator: decide the two failing route checks (keep the named fix, or the proposed refinement), then the firmware build, the merge check, the radio re-run. Safety box ticked: the routing decides which USB bytes reach the FT-817 PTT command, so it needs the other maintainer's approval.
+Coordinator: decide test_oproto 1472 (its KISS frame left open before the BYE), then the firmware build, the merge check, the radio re-run. Safety box ticked: the routing decides which USB bytes reach the FT-817 PTT command, so it needs the other maintainer's approval.
