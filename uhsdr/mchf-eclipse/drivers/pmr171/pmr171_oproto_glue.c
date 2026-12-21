@@ -1083,6 +1083,19 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_KEY:
         key_msg(l, seq, m, now);
         break;
+    case OP_TUNER_CTL: {                    /* ctl-tune: the radio's own TUNE press, so every check its tune has */
+        const int k = oproto_tuner_ctl_key(m->u.tuner_ctl.action, Pmr171Tuner_Busy());
+        if (k >= 0)
+            (void)Pmr171Tuner_Key(k);       /* long: a tune or the band's stored match; short: stops the tune */
+        struct oproto_msg a = { .type = OP_TUNER_STATE };
+        if (!Pmr171Tuner_State(&a.u.tuner_state.state, &a.u.tuner_state.band, &a.u.tuner_state.swr_x100,
+                               &a.u.tuner_state.readings, &a.u.tuner_state.end)) {
+            send_error(1u, m->type, seq);   /* no tuner: as a type this radio doesn't have */
+            break;
+        }
+        reply_send(&a, seq);                /* as it stands; the start or its refusal follows as a push */
+        break;
+    }
     case OP_FT8_CTL:                        /* the link lets these through only in control */
     case OP_FT8_CLOCK: {
         if (m->type == OP_FT8_CTL) Pmr171Ft8_SetMode(m->u.ft8.mode);

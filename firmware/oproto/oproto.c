@@ -353,6 +353,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w32(&w, (uint32_t)m->u.time_set.utc_ms); w32(&w, (uint32_t)(m->u.time_set.utc_ms >> 32));
         w16(&w, m->u.time_set.rtt_ms);
         break;
+    case OP_TUNER_CTL:
+        w8(&w, m->u.tuner_ctl.action);
+        break;
     case OP_TUNER_STATE:
         w8(&w, m->u.tuner_state.state); w8(&w, m->u.tuner_state.band);
         w16(&w, m->u.tuner_state.swr_x100); w16(&w, m->u.tuner_state.readings); w8(&w, m->u.tuner_state.end);
@@ -884,6 +887,11 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.time_set.rtt_ms = r16(&r);
         if (r.bad) return OPE_BAD_LENGTH;
         break;
+    case OP_TUNER_CTL:
+        m->u.tuner_ctl.action = r8(&r);
+        FIXED_OK();
+        if (m->u.tuner_ctl.action > 1u) return OPE_BAD_VALUE;
+        break;
     case OP_TUNER_STATE:
         m->u.tuner_state.state = r8(&r); m->u.tuner_state.band = r8(&r);
         m->u.tuner_state.swr_x100 = r16(&r); m->u.tuner_state.readings = r16(&r); m->u.tuner_state.end = r8(&r);
@@ -1195,7 +1203,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_TUNER_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
@@ -1231,6 +1239,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;
+    case OP_TUNER_CTL:   /* ctl-tune: as SAT_CTL, a stop needs no control */
+        return m->u.tuner_ctl.action != 0;
     case OP_SSTV_PUT:
         return true;
     case OP_SSTV_SEND:   /* a stop needs no control */
@@ -1686,4 +1696,15 @@ uint16_t oproto_x10(float v)
     if (!(v > 0.0f))
         return 0;                           /* NaN and negatives: casting them is undefined */
     return v >= 6553.5f ? 65535u : (uint16_t)(v * 10.0f);
+}
+
+/* ctl-tune: a start is the long TUNE press only while no tune runs (any press stops one); a stop is the short
+ * press only while one runs (else the short press switches the tuner on or off). */
+int oproto_tuner_ctl_key(uint8_t action, int busy)
+{
+    if (action == 1u)
+        return busy ? -1 : 1;
+    if (action == 0u)
+        return busy ? 0 : -1;
+    return -1;
 }

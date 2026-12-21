@@ -15,7 +15,7 @@ import zlib
 from .protocol import crc16_ccitt
 
 SYNC = b"\xC3\x5A"
-MAJOR, MINOR = 1, 6
+MAJOR, MINOR = 1, 7
 # PONG's 1.2 tail, radio to a 1.2 client: the link's drop counts (docs/protocol.md §3)
 PONG_COUNTS = ("too_big", "bad_crc", "bad_len", "idle_drops")
 HEADER = 6
@@ -177,6 +177,7 @@ class T(enum.IntEnum):
     HOP_STATE = 0xA4
     CRYPT_STATE = 0xA5
     TIME_SET = 0xA6
+    TUNER_CTL = 0xA7                             # ctl-tune (1.7)
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
     SAT_LIST = 0xAA
@@ -294,6 +295,7 @@ _LAYOUT = {
     T.HOP_STATE: ("BBHBBQI", ("on", "rate", "n", "time", "synced", "slot", "refused"), None),
     T.CRYPT_STATE: ("BBHBHBII", ("on", "slot", "id", "last", "last_id", "last_own", "bad_tags", "replays"), None),
     T.TIME_SET: ("QH", ("utc_ms", "rtt_ms"), None),
+    T.TUNER_CTL: ("B", ("action",), None),   # 0 stop, 1 start
     T.TUNER_STATE: ("BBHHB", ("state", "band", "swr_x100", "readings", "end"), None),
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
     T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
