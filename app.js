@@ -1,0 +1,883 @@
+/* The page: wires the session (link.js) to the controls, the meters and the scope. */
+(function () {
+  'use strict';
+  let powerSteps = false; // power-steps: the radio's STATE carries a step (1.6)
+  const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
+  const $ = id => document.getElementById(id);
+  const ui = {};
+  for (const id of ['connect', 'demo', 'disconnect', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
+    'giveback', 'operator', 'operator-text', 'op-accept', 'op-refuse', 'op-takeback', 'status', 'drops', 'secure', 'freq', 'txfreq', 'mode',
+    'filter', 'power', 'step', 'down', 'up', 'm-sig', 'm-fwd', 'm-swr', 'm-bat', 'm-pa', 'm-bar', 'spectrum', 'waterfall',
+    'lo', 'span', 'hi', 'ptt', 'ptt-why', 'tx-state', 'sideband', 'strip', 'ctl']) {
+    ui[id] = $(id); // a missing element stops here, by name, not later as an undefined call (test.10: radio-mode)
+    if (!ui[id]) throw new Error('app.js: no element with id "' + id + '" in index.html');
+  }
+
+  const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
+    4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
+  const STEPS = [10, 100, 1000, 5000, 12500, 25000];
+  let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null, colours = null;
+
+  const say = text => { ui.status.textContent = text; };
+  const control = () => session && session.connected && session.access === O.Access.CONTROL;
+  const fmtHz = hz => { const s = String(Math.round(hz)).padStart(7, '0'); return (s.slice(0, -6) + '.' + s.slice(-6, -3) + '.' + s.slice(-3)); };
+  const kHz = hz => (hz / 1000).toLocaleString('en-CA', { maximumFractionDigits: 1 }) + ' kHz';
+
+  // --- browser support -------------------------------------------------------------------------------
+  const native = NativeTransport.supported(); // in the OpenPMR app: its own serial bridge, no browser needed
+  const R = window.PmrRelink; // the radio found again after it changes program (relink.js)
+  if (!native && !SerialTransport.supported()) {
+    ui['no-serial'].hidden = false;
+    ui.connect.disabled = true;
+    if (!window.isSecureContext) ui['no-secure'].hidden = false;
+  }
+  // app-strip: one mode list, the radio's own (the settings row MODE_ROW, the Mode key's modes), the sideband beside it
+  const S = window.PmrStrip;
+  let modeRow = null, rowAt = -1;   // the Mode row as the radio last reported it, and STATE's mode when it was read
+  for (const c of S.choices()) ui.mode.add(new Option(c.name, c.value));
+  ui.mode.options[S.OTHER].disabled = true;   // "other": the radio reports it, nobody picks it
+  const rowSaid = f => { modeRow = f && f.value; showMode(); };
+  // nav-merge: the sideband the user picked on each USB-first row (FT8, FT4, JS8, WSPR, Olivia), kept like the CW settings
+  const SIDE_KEY = 'sideband-kept';
+  let sideKept = {};
+  try { sideKept = JSON.parse(localStorage.getItem(SIDE_KEY) || '{}') || {}; } catch (e) { sideKept = {}; }
+  ui.mode.onchange = () => {
+    if (!control()) return;
+    const row = +ui.mode.value, p = S.pick(row);
+    session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
+      rowSaid(f);
+      const side = S.sideFor(row, sideKept);   // USB the first time, the user's own pick after that
+      if (side && state && S.SIDE_OF_STATE[state.mode] !== side) setState({ mode: S.sideMode(state.mode, side) });
+    }).catch(e => { say('Mode: ' + (e.message || e)); showMode(); });
+  };
+  ui.sideband.onchange = () => {   // STATE_SET's mode, as the old Mode list sent; never locked
+    const m = +ui.sideband.value;
+    sideKept = S.keep(sideKept, +ui.mode.value, S.SIDE_OF_STATE[m]);
+    try { localStorage.setItem(SIDE_KEY, JSON.stringify(sideKept)); } catch (e) { /* storage off: kept for this visit */ }
+    setState({ mode: m });
+  };
+  function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
+    rowAt = state.mode;
+    if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
+    session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
+  }
+  function showMode() {
+    if (!state) return;
+    const shown = S.shown(modeRow, state.mode);
+    ui.mode.value = shown.row;
+    const sb = S.sidebands(state.mode);   // nav-merge: both sides on every row that has a sideband
+    ui.sideband.replaceChildren(...(sb.length ? sb.map(c => new Option(c.name, c.mode)) : [new Option('none', '')]));
+    if (sb.length) ui.sideband.value = state.mode;
+    enableControls();
+  }
+
+  // --- theme --------------------------------------------------------------------------------------------
+  const themes = ['auto', 'light', 'dark'];
+  function setTheme(t) {
+    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+    ui.theme.textContent = 'Theme: ' + t;
+    try { localStorage.setItem('theme', t); } catch (e) { /* storage off */ }
+    colours = null;
+  }
+  ui.theme.onclick = () => setTheme(themes[(themes.indexOf(ui.theme.textContent.slice(7)) + 1) % 3]);
+  try { setTheme(localStorage.getItem('theme') || 'auto'); } catch (e) { setTheme('auto'); }
+
+  // --- connecting ---------------------------------------------------------------------------------------
+  function browserName() {
+    if (native) return 'OpenPMR app';
+    const ua = navigator.userAgent;
+    return 'OpenPMR, ' + (/Edg\//.test(ua) ? 'Edge' : /Firefox\//.test(ua) ? 'Firefox' : /Chrome\//.test(ua) ? 'Chrome' : 'browser');
+  }
+  // Two radios on USB in the app: ask which, by port and serial number.
+  function choosePort(ports) {
+    const list = ports.map((p, i) => (i + 1) + ': ' + p.path + (p.serial ? ', serial ' + p.serial : '')).join('\n');
+    const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
+    return ports[n - 1];
+  }
+  let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
+  // opts.quiet (a reconnect after a restart): no "Connecting" and no failure line; the failure is kept for why()
+  async function connect(useDemo, port, opts = {}) {
+    let transport;
+    try {
+      if (useDemo) {
+        transport = new DemoTransport();
+        demo = transport.radio;
+        demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
+      } else if (native) {
+        transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort);
+        lastPort = transport.port;
+        demo = null;
+      } else {
+        transport = port ? new SerialTransport(port) : await SerialTransport.pick();
+        lastPort = transport.port.getInfo ? transport.port.getInfo() : null;
+        demo = null;
+      }
+    } catch (e) {
+      say(e.name !== 'NotFoundError' ? 'Could not pick a port: ' + e.message
+        : native ? e.message + '. Plug in the radio by USB-C and try again.' : 'No port picked. Plug in the radio and try again.');
+      return;
+    }
+    cwSender.radio(null);
+    session = new Session(transport, { name: browserName() });
+    const faults = new Set(); // each failing handler is reported once a session
+    startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
+    session.on('state', s => { state = s; showState(); })
+      .on('meters', showMeters)
+      .on('txstate', showTxState)
+      .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
+      .on('access', showAccess)
+      .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); })
+      .on('ptt', showPtt)
+      .on('text', cwText)
+      .on('drops', showDrops)
+      .on('crypt', showSecure)
+      .on('hop', showSecure)
+      .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
+      .on('close', ({ why }) => closed(why));
+    hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
+    if (!opts.quiet) say('Connecting to the ' + transport.label + '...');
+    try {
+      const ack = await session.open();
+      hush = false;
+      // the update's writer answers only HELLO, PING, BYE and the update messages (anything else: ERROR 7, busy)
+      const app = await R.startUp(ack, async () => {
+        state = await session.getState();
+        showState();
+        if (session.has(O.Cap.STATE)) await session.subscribe(O.Stream.STATE, 10, 0);
+        if (session.has(O.Cap.METERS)) await session.subscribe(O.Stream.METERS, 5, 0);
+        if (session.has(O.Cap.SPECTRUM)) await subscribeSpectrum();
+        if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
+        cwSpeed();
+        if (window.pmrViews) window.pmrViews.connected(session);
+      });
+      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
+        : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
+      ui.connect.hidden = ui.demo.hidden = true;
+      ui.disconnect.hidden = false;
+      chLink(ack);
+    } catch (e) {
+      if (session) await session.close().catch(() => {});
+      const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
+      if (opts.quiet) quietWhy = msg; else say(msg);
+    }
+  }
+  async function subscribeSpectrum() {
+    const n = Math.max(O.POINTS_MIN, Math.min(O.SRC_POINTS, Math.round(ui.spectrum.clientWidth)));
+    const sub = await session.subscribe(O.Stream.SPECTRUM, 20, n);
+    if (sub.rate === 0) say('The radio sends no spectrum on this link.');
+  }
+  // The link's drop counts: one small line while any is above 0, and a word in the status once per growth.
+  function showDrops({ counts, grew }) {
+    const line = dropsLine(counts);
+    ui.drops.textContent = line;
+    ui.drops.hidden = !line;
+    const news = dropsNews(grew);
+    if (news) say(news);
+  }
+  // CRYPT_STATE and HOP_STATE: one small line under the status while the radio sends either.
+  function showSecure() {
+    const line = session ? [cryptLine(session.crypt), hopLine(session.hop)].filter(Boolean).join('. ') : '';
+    ui.secure.textContent = line;
+    ui.secure.hidden = !line;
+  }
+  // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
+  // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
+  // permission). Resolves true once connected.
+  function reconnect() {
+    quietWhy = '';
+    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o),
+      ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
+  }
+  let hush = false;
+  let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
+  window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
+  function closed(why) {
+    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
+    stopTicker();
+    ui.drops.textContent = ''; ui.drops.hidden = true;
+    ui.secure.textContent = ''; ui.secure.hidden = true;
+    if (window.pmrViews) window.pmrViews.closed();
+    showPttButton(false);
+    ui['ptt-why'].textContent = '';
+    ui.connect.hidden = ui.demo.hidden = false;
+    ui.disconnect.hidden = true;
+    chLink(null);
+    ui.access.hidden = ui.operator.hidden = true;
+    cwStop();
+    session = null; demo = null; modeRow = null; rowAt = -1;
+    enableControls();
+    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
+    if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
+      R.rejoin({ had, why, reconnect, session: () => session, open: () => !!(session && session.connected), capMs: 60000 })
+        .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
+    }
+  }
+  ui.connect.onclick = () => connect(false);
+  ui.demo.onclick = () => connect(true);
+  ui.disconnect.onclick = () => session && session.close();
+  window.addEventListener('pagehide', () => { if (session) session.close(); });
+
+  // --- access ------------------------------------------------------------------------------------------
+  function showAccess({ access, reason }) {
+    ui.access.hidden = access === O.Access.CONTROL;
+    ui.ask.hidden = access !== O.Access.LISTEN;
+    ui.giveback.hidden = access !== O.Access.CONTROL;
+    const why = reason ? ' (' + O.ACCESS_REASONS[reason] + ')' : '';
+    if (access === O.Access.LISTEN) ui['access-text'].textContent = 'Listen only' + why + '. You can watch and listen, but not tune or transmit until the radio allows it.';
+    if (access === O.Access.WAITING) ui['access-text'].textContent = demo
+      ? 'Waiting for the radio to accept. Answer on the demo radio’s screen below.'
+      : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
+    if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
+    if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
+    showOperator();
+    enableControls();
+  }
+  function showOperator() {
+    if (!demo) { ui.operator.hidden = true; return; }
+    ui.operator.hidden = demo.access === O.Access.LISTEN;
+    ui['op-accept'].hidden = ui['op-refuse'].hidden = demo.access !== O.Access.WAITING;
+    ui['op-takeback'].hidden = demo.access !== O.Access.CONTROL;
+    if (demo.access === O.Access.CONTROL) ui['operator-text'].textContent = 'This page has control.';
+  }
+  ui.ask.onclick = () => session && session.askControl();
+  ui.giveback.onclick = () => session && session.giveControl();
+  ui['op-accept'].onclick = () => demo && demo.operatorAccept();
+  ui['op-refuse'].onclick = () => demo && demo.operatorRefuse();
+  ui['op-takeback'].onclick = () => demo && demo.operatorTakeBack();
+
+  // --- state and settings ------------------------------------------------------------------------------
+  function enableControls() {
+    const on = control();
+    for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
+    if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
+    S.dock(document.body, on);   // app-strip: the notices folded while control is held
+    S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
+    ui.ptt.disabled = !(on && session.has(O.Cap.PTT));
+    cwEnable();
+  }
+  function showState() {
+    if (!state) return;
+    if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
+    ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
+    if (state.mode !== rowAt) readRow();
+    showMode();
+    const list = (FILTERS[state.mode] || []).slice();
+    if (!list.includes(state.filter_hz)) list.push(state.filter_hz);
+    list.sort((a, b) => a - b);
+    ui.filter.replaceChildren(...list.map(hz => new Option(hz >= 1000 ? (hz / 1000) + ' kHz' : hz + ' Hz', hz)));
+    ui.filter.value = state.filter_hz;
+    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-25, never watts
+    const pl = document.getElementById('power-label');
+    if (pl) pl.textContent = powerSteps ? 'Power step, 1-25' : 'Power, W';
+    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? 25 : 20; ui.power.step = powerSteps ? 1 : 0.5;
+    if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
+    enableControls();
+  }
+  // Settings go one request at a time; a newer wish replaces an older one still waiting.
+  function setState(fields) {
+    if (!control()) return;
+    wanted = Object.assign(wanted || {}, fields);
+    if (busy) return;
+    busy = true;
+    const go = async () => {
+      while (wanted && session) {
+        const f = wanted; wanted = null;
+        try { state = await session.setState(f); showState(); } catch (e) { say(e.message); }
+      }
+      busy = false;
+    };
+    go();
+  }
+  function tune(dir) {
+    if (!state || !control()) return;
+    const step = +ui.step.value, base = wanted && wanted.rx_hz !== undefined ? wanted.rx_hz : state.rx_hz;
+    const hz = Math.round(base / step) * step + dir * step;
+    ui.freq.value = fmtHz(hz);
+    setState({ rx_hz: hz });
+  }
+  function parseFreq(text) {
+    const n = parseFloat(text.replace(/[^\d.]/g, (c, i, all) => (c === '.' && all.indexOf('.') === i ? '.' : '')));
+    if (!(n > 0)) return null;
+    return Math.round(n < 1000 ? n * 1e6 : n < 1e6 ? n * 1e3 : n);
+  }
+  ui.freq.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { const hz = parseFreq(ui.freq.value); if (hz) setState({ rx_hz: hz }); else say('Type a frequency in MHz (7.074) or kHz (7074).'); ui.freq.blur(); }
+    if (e.key === 'Escape') { ui.freq.blur(); }
+    e.stopPropagation();
+  });
+  ui.freq.addEventListener('focus', () => ui.freq.select());
+  ui.freq.addEventListener('blur', showState);
+  ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  ui.power.onchange = () => {
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
+    const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
+  };
+  window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
+  ui.up.onclick = () => tune(1);
+  ui.down.onclick = () => tune(-1);
+
+  // --- meters -------------------------------------------------------------------------------------------
+  function showMeters(m) {
+    const dbm = m.signal_dbm_x10 / 10;
+    ui['m-sig'].textContent = dbm.toFixed(1) + ' dBm';
+    ui['m-bar'].value = Math.max(0, Math.min(100, (dbm + 130) * 100 / 90));
+    ui['m-fwd'].textContent = (m.fwd_dw / 10).toFixed(1) + ' W';
+    ui['m-swr'].textContent = m.swr_x100 ? (m.swr_x100 / 100).toFixed(2) : '–';
+    ui['m-bat'].textContent = (m.battery_mv / 1000).toFixed(2) + ' V';
+    ui['m-pa'].textContent = (m.pa_temp_x10 / 10).toFixed(1) + ' °C';
+  }
+
+  // power-limit: the TX panel, filled from TX_STATE while keyed; hidden 1 s after the last one
+  let txStateTimer = 0;
+  function showTxState(f) {
+    const t = ui['tx-state'];
+    t.replaceChildren(...O.txStateRows(f).map(([k, v]) => {
+      const tr = document.createElement('tr'), th = document.createElement('th'), td = document.createElement('td');
+      th.textContent = k; td.textContent = v; tr.append(th, td); return tr;
+    }));
+    t.hidden = false;
+    clearTimeout(txStateTimer);
+    txStateTimer = setTimeout(() => { t.hidden = true; }, 1000);
+  }
+
+  // --- spectrum and waterfall ----------------------------------------------------------------------------
+  const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  function fit(canvas) {
+    const r = window.devicePixelRatio || 1, w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
+    return false;
+  }
+  // Waterfall colours: from near black through the dial-lamp amber to a pale filament white.
+  const PALETTE = (() => {
+    const stops = [[0, 18, 15, 12], [0.35, 70, 34, 10], [0.65, 214, 128, 30], [0.85, 248, 196, 104], [1, 255, 246, 226]];
+    const out = new Uint8ClampedArray(256 * 3);
+    for (let i = 0; i < 256; i++) {
+      const x = i / 255; let k = 0;
+      while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
+      const [a, b] = [stops[k], stops[k + 1]], t = (x - a[0]) / (b[0] - a[0]);
+      for (let c = 1; c <= 3; c++) out[i * 3 + c - 1] = a[c] + (b[c] - a[c]) * t;
+    }
+    return out;
+  })();
+  // Display ranges in steps above the frame's floor value: the trace shows the noise, the waterfall darkens it.
+  const LOW = 0, HIGH = 150, WF_LOW = 30, WF_HIGH = 150;
+  function drawSpectrum(f) {
+    const cv = ui.spectrum, ctx = cv.getContext('2d');
+    fit(cv);
+    if (!colours) colours = { trace: css('--trace'), fill: css('--trace-fill'), grid: css('--grid'), pass: css('--pass'), tune: css('--tune'), muted: css('--muted') };
+    const w = cv.width, h = cv.height, n = f.points.length, r = window.devicePixelRatio || 1;
+    ctx.clearRect(0, 0, w, h);
+    const y = v => h - (Math.max(LOW, Math.min(HIGH, v)) - LOW) / (HIGH - LOW) * h;
+    // 10 dB lines, labelled in dBm when the radio says its scale is calibrated, else dB relative to full scale
+    ctx.strokeStyle = colours.grid; ctx.fillStyle = colours.muted; ctx.lineWidth = 1; ctx.font = (11 * r) + 'px ui-monospace, monospace';
+    const stepDb = f.step_x10 / 10 || 1;
+    for (let db = -130; db <= -40; db += 10) {
+      const v = (db * 10 - f.floor_dbm_x10) / 10 / stepDb, yy = Math.round(y(v)) + 0.5;
+      if (yy < 0 || yy > h) continue;
+      ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(w, yy); ctx.stroke();
+      ctx.fillText(db + (f.scale & O.SCALE_DBM ? ' dBm' : ' dBFS'), 4 * r, yy - 3 * r);
+    }
+    // the receive passband
+    if (state) {
+      const hzPx = w / f.span_hz, centre = w / 2 + (state.rx_hz - f.centre_hz) * hzPx, bw = state.filter_hz * hzPx;
+      const lo = state.mode === 1 || state.mode === 7 ? centre : state.mode === 0 || state.mode === 6 ? centre - bw : centre - bw / 2;
+      ctx.fillStyle = colours.pass; ctx.fillRect(lo, 0, Math.max(bw, r), h);
+      ctx.fillStyle = colours.tune; ctx.fillRect(Math.round(centre), 0, Math.max(1, r), h);   // the tuning line: the trace at 60 %, as on the radio; none in the waterfall
+    }
+    ctx.beginPath(); ctx.moveTo(0, h);
+    for (let i = 0; i < n; i++) ctx.lineTo((i + 0.5) * w / n, y(f.points[i]));
+    ctx.lineTo(w, h); ctx.closePath();
+    ctx.fillStyle = colours.fill; ctx.fill();
+    ctx.strokeStyle = colours.trace; ctx.lineWidth = 1.25 * r; ctx.stroke();
+    ui.lo.textContent = fmtHz(f.centre_hz - f.span_hz / 2);
+    ui.span.textContent = kHz(f.span_hz) + ' wide';
+    ui.hi.textContent = fmtHz(f.centre_hz + f.span_hz / 2);
+  }
+  function addWaterfallRow(f) {
+    const cv = ui.waterfall, ctx = cv.getContext('2d');
+    if (fit(cv)) { ctx.fillStyle = 'rgb(18,15,12)'; ctx.fillRect(0, 0, cv.width, cv.height); }
+    const w = cv.width, h = cv.height, n = f.points.length;
+    if (!w || h < 2) return; // a hidden section: a canvas of 0 size draws nothing
+    ctx.drawImage(cv, 0, 0, w, h - 1, 0, 1, w, h - 1);
+    const row = ctx.createImageData(w, 1);
+    for (let x = 0; x < w; x++) {
+      const v = f.points[Math.min(n - 1, Math.floor(x * n / w))];
+      const c = Math.round(Math.max(0, Math.min(1, (v - WF_LOW) / (WF_HIGH - WF_LOW))) * 255) * 3;
+      row.data[x * 4] = PALETTE[c]; row.data[x * 4 + 1] = PALETTE[c + 1]; row.data[x * 4 + 2] = PALETTE[c + 2]; row.data[x * 4 + 3] = 255;
+    }
+    ctx.putImageData(row, 0, 0);
+  }
+  function tuneTo(e) {
+    if (!spectrum || !control()) return;
+    const box = e.currentTarget.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
+    const step = Math.min(+ui.step.value, 1000);
+    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step });
+  }
+  ui.spectrum.addEventListener('click', tuneTo);
+  ui.waterfall.addEventListener('click', tuneTo);
+  let resizeTimer = 0;
+  window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (session && session.connected && session.has(O.Cap.SPECTRUM)) subscribeSpectrum().catch(() => {}); }, 400); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { colours = null; });
+
+  // --- PTT ------------------------------------------------------------------------------------------------
+  // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).
+  function startTicker() {
+    if (ticker) return;
+    try {
+      const src = 'let t = setInterval(() => postMessage(0), 50); onmessage = () => clearInterval(t);';
+      const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
+      const wk = new Worker(url);
+      URL.revokeObjectURL(url);
+      wk.onmessage = () => session && session.pttTick();
+      ticker = { stop: () => wk.terminate() };
+    } catch (e) {
+      const t = setInterval(() => session && session.pttTick(), 50);
+      ticker = { stop: () => clearInterval(t) };
+    }
+  }
+  function stopTicker() { if (ticker) { ticker.stop(); ticker = null; } }
+  function showPttButton(on) {
+    ui.ptt.classList.toggle('on', on);
+    ui.ptt.setAttribute('aria-pressed', String(on));
+    ui.ptt.textContent = on ? 'Transmitting. Release to stop' : 'Hold to transmit';
+  }
+  function pressPtt() {
+    if (!control() || !session.pttOn()) return;
+    startTicker();
+    ui['ptt-why'].textContent = 'Asking the radio to transmit...';
+  }
+  function releasePtt() {
+    if (session) session.pttOff();
+    showPttButton(false);
+  }
+  function showPtt(p) {
+    showPttButton(!!p.on);
+    if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
+    else {
+      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
+    }
+  }
+  ui.ptt.addEventListener('pointerdown', e => { if (e.button !== 0) return; ui.ptt.setPointerCapture(e.pointerId); pressPtt(); e.preventDefault(); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
+  ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
+  ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  window.addEventListener('blur', releasePtt);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
+
+  // --- keys -----------------------------------------------------------------------------------------------
+  document.addEventListener('keydown', e => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target.tagName;
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+    const k = e.key;
+    if (k === ' ') { e.preventDefault(); if (!e.repeat) pressPtt(); return; }
+    if (k === 'Escape') { releasePtt(); return; }
+    if (k === 'ArrowUp' || k === 'ArrowDown') { e.preventDefault(); tune(k === 'ArrowUp' ? 1 : -1); return; }
+    if (k === 'ArrowLeft' || k === 'ArrowRight') {
+      e.preventDefault();
+      const i = STEPS.indexOf(+ui.step.value) + (k === 'ArrowRight' ? 1 : -1);
+      ui.step.value = STEPS[Math.max(0, Math.min(STEPS.length - 1, i))];
+      return;
+    }
+    if (!control() && k.toLowerCase() !== 'c') return;
+    switch (k.toLowerCase()) {
+      case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length }); break;
+      case 'f': { const l = FILTERS[state.mode] || []; if (l.length) setState({ filter_hz: l[(l.indexOf(state.filter_hz) + 1) % l.length] }); break; }
+      case 'g': e.preventDefault(); ui.freq.focus(); break;
+      case 'c': if (session && session.access === O.Access.LISTEN) session.askControl(); break;
+      default: break;
+    }
+  });
+  document.addEventListener('keyup', e => { if (e.key === ' ') { e.preventDefault(); releasePtt(); } });
+
+  // --- channels: protocol 1.1 (CHAN_*), or MEM on a 1.0 radio for a CSV export ------------------------------
+  const M = window.OprotoMem, C = window.OprotoChan;
+  const ch = {};
+  for (const id of ['read', 'write', 'export', 'chirp', 'import', 'backup', 'restore', 'tools', 'show', 'band', 'fmode', 'sort',
+    'bulk-k', 'bulk-v', 'bulk', 'up', 'down', 'insert', 'copy', 'to', 'clear', 'why', 'errors', 'plan', 'plan-text', 'plan-list',
+    'plan-go', 'plan-cancel', 'table', 'tones']) ch[id] = $('ch-' + id);
+  let chStored = [], chWork = [], chProto = null, chInfo = null, chRadio = null, chPending = null;
+  const chSel = new Set();
+  const HEAD = { name: 'Name', rx_hz: 'RX MHz', tx_hz: 'TX MHz', mode: 'Mode', tx_tone: 'TX tone', rx_tone: 'RX tone', tx_dcs: 'TX DCS',
+    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip' };
+  const chSay = t => { ch.why.textContent = t; };
+  const full = () => chProto === '1.1';
+  const clone = c => Object.assign({}, c);
+  const toneText = t => t ? (t / 10).toFixed(1) : '';
+  function toneIn(t) { t = String(t).trim(); if (!t || t === '0') return 0; const v = Math.round(Number(t) * 10); return O.TONES.includes(v) ? v : NaN; }
+  const label = c => C.inUse(c) ? (c.name ? c.name + ', ' : '') + M.mhz(c.rx_hz) + ' MHz ' + O.CHAN_MODES[c.mode || 0] : 'empty';
+  for (const t of O.TONES) ch.tones.append(new Option((t / 10).toFixed(1)));
+  ch.fmode.add(new Option('any', ''));
+  O.CHAN_MODES.forEach((m, i) => ch.fmode.add(new Option(m, i)));
+  function chErrors(lines) {
+    ch.errors.textContent = '';
+    for (const t of lines) { const li = document.createElement('li'); li.textContent = t; ch.errors.append(li); }
+  }
+  function shown(c, k) {
+    const used = C.inUse(c);
+    if (k === 'name') return c.name || '';
+    if (k === 'rx_hz') return used ? M.mhz(c.rx_hz) : '';
+    if (k === 'tx_hz') return used && c.tx_hz && c.tx_hz !== c.rx_hz ? M.mhz(c.tx_hz) : '';
+    if (k === 'tx_tone' || k === 'rx_tone') return toneText(c[k]);
+    return C.dcs(c[k]);
+  }
+  function field(el, k, i) { el.dataset.k = k; el.disabled = !full(); el.setAttribute('aria-label', HEAD[k] + ' of channel ' + i); return el; }
+  function rowOf(c, changed) {
+    const tr = document.createElement('tr'), i = c.index;
+    tr.dataset.i = i;
+    tr.className = (C.inUse(c) ? 'used' : 'free') + (changed ? ' changed' : '');
+    const sel = document.createElement('input');
+    sel.type = 'checkbox'; sel.dataset.k = 'sel'; sel.checked = chSel.has(i); sel.setAttribute('aria-label', 'Select channel ' + i);
+    tr.insertCell().append(sel);
+    tr.insertCell().textContent = i;
+    for (const [k, size, list] of [['name', 10], ['rx_hz', 10], ['tx_hz', 10], ['mode'], ['tx_tone', 5, 'ch-tones'], ['rx_tone', 5, 'ch-tones'],
+      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip']]) {
+      let el;
+      if (k === 'mode' || k === 'power') {
+        el = document.createElement('select');
+        if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
+        else C.powerOptions(chInfo).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
+        el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
+          : c.power === undefined ? '' : c.power;
+      } else if (k === 'skip') {
+        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & O.CF_SKIP);
+      } else {
+        el = document.createElement('input'); el.value = shown(c, k); el.size = size;
+        if (list) el.setAttribute('list', list);
+        if (k === 'name' && chInfo) el.maxLength = chInfo.name_len;
+        if (k.endsWith('hz') || k.endsWith('tone')) el.inputMode = 'decimal';
+      }
+      const td = tr.insertCell(); td.append(field(el, k, i));
+      if (k.endsWith('hz')) td.className = 'hz';
+    }
+    return tr;
+  }
+  function chState() {
+    const n = C.changed(chStored, chWork).length, edit = full() && chWork.length > 0, used = chWork.some(C.inUse);
+    ch.write.disabled = !full() || !n;
+    ch.write.textContent = n ? 'Write ' + n + ' change' + (n === 1 ? '' : 's') : 'Write changes';
+    for (const b of [ch.bulk, ch.up, ch.down, ch.insert, ch.copy, ch.clear]) b.disabled = !edit || !chSel.size;
+    ch.export.disabled = !used;
+    ch.chirp.disabled = ch.backup.disabled = !edit || !used;
+    ch.import.disabled = ch.restore.disabled = !edit;
+  }
+  function chShow() {
+    const body = ch.table.tBodies[0], diff = new Set(C.changed(chStored, chWork).map(c => c.index));
+    const by = { inUse: ch.show.value === 'used', band: ch.band.value, mode: ch.fmode.value };
+    body.textContent = '';
+    for (const c of C.sortBy(C.filter(chWork, by), ch.sort.value)) body.append(rowOf(c, diff.has(c.index)));
+    ch.table.hidden = ch.tools.hidden = false;
+    chState();
+  }
+  function chLink(ack) {
+    if (!ack) { ch.read.disabled = true; return; }
+    chRadio = { model: ack.model, variant: ack.variant };
+    const chans = session.has(O.Cap.CHANNELS), mems = session.has(O.Cap.MEMORIES);
+    ch.read.disabled = !chans && !mems;
+    chSay(chans ? 'Read the channels to see and edit them here. Writing to the radio needs control.'
+      : mems ? 'This radio’s firmware has no channel messages (protocol 1.1, capability bit 9): you can read its memories and export them as CSV, nothing more.'
+        : 'This radio’s firmware has neither channel nor memory messages, so there is nothing to read.');
+  }
+  ch.read.addEventListener('click', async () => {
+    ch.read.disabled = true;
+    chSay('Reading the channels...');
+    try {
+      const r = await C.readAll(session, i => { if (i % 50 === 0) chSay('Reading memory ' + i + '...'); });
+      chProto = r.proto; chInfo = r.info; chStored = r.chans; chWork = r.chans.map(clone); chSel.clear(); chErrors([]);
+      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo);
+      chShow();
+      const used = chWork.filter(C.inUse).length;
+      chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
+        : 'Read ' + chWork.length + ' memories, ' + used + ' in use. This radio’s firmware has no channel messages (protocol 1.1, capability bit 9), so this page can only export them as CSV.');
+    } catch (e) { chSay('Could not read the channels: ' + e.message); }
+    ch.read.disabled = !(session && session.connected);
+  });
+  ch.table.tBodies[0].addEventListener('change', e => {
+    const el = e.target, tr = el.closest('tr'), i = +tr.dataset.i, k = el.dataset.k;
+    if (k === 'sel') { if (el.checked) chSel.add(i); else chSel.delete(i); chState(); return; }
+    const c = clone(chWork[i]), v = el.value.trim();
+    let bad = '';
+    if (k === 'name') {
+      if (/[^\x20-\x7e]/.test(el.value)) bad = 'the name takes plain ASCII characters only.'; else c.name = el.value;
+    } else if (k === 'rx_hz') {
+      const hz = v === '' ? 0 : M.hzOf(v);
+      if (v !== '' && !(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.';
+      else if (!hz) { c.rx_hz = 0; } else {
+        if (!C.inUse(c) || !c.tx_hz || c.tx_hz === c.rx_hz) c.tx_hz = hz;
+        if (c.mode === undefined) c.mode = +tr.querySelector('[data-k=mode]').value;
+        c.rx_hz = hz;
+      }
+    } else if (k === 'tx_hz') {
+      const hz = v === '' ? c.rx_hz : M.hzOf(v);
+      if (!(hz > 0)) bad = 'type the frequency in MHz, such as 146.52.'; else c.tx_hz = hz;
+    } else if (k === 'mode') c.mode = +el.value;
+    else if (k === 'power' && C.steps(chInfo)) c.power_step = +el.value; // chan-steps
+    else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
+    else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
+    else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
+    else { const d = C.dcsOf(v); if (Number.isNaN(d)) bad = 'that is not one of the 104 standard DCS codes, such as D023N.'; else c[k] = d; }
+    if (bad) { chSay('Channel ' + i + ': ' + bad); if (el.type !== 'checkbox' && el.tagName === 'INPUT') el.value = shown(chWork[i], k); return; }
+    chWork[i] = c;
+    const changed = C.changed(chStored, chWork).some(x => x.index === i);
+    tr.className = (C.inUse(c) ? 'used' : 'free') + (changed ? ' changed' : '');
+    chState();
+    chSay(changed ? 'Channel ' + i + ' changed. Write changes sends it to the radio.' : 'Channel ' + i + ' is back to what the radio holds.');
+  });
+  for (const id of ['show', 'band', 'fmode', 'sort']) ch[id].addEventListener('change', () => { if (chWork.length) chShow(); });
+  const picked = () => [...chSel].sort((a, b) => a - b);
+  function one() { if (chSel.size === 1) return picked()[0]; chSay('Select one channel for this.'); return -1; }
+  for (const [b, d] of [[ch.up, -1], [ch.down, 1]]) b.addEventListener('click', () => {
+    const i = one(), to = i + d;
+    if (i < 0 || to < 0 || to >= chWork.length) return;
+    C.move(chWork, i, to); chSel.clear(); chSel.add(to); chShow();
+    chSay('Channel ' + i + ' moved to ' + to + '.');
+  });
+  ch.insert.addEventListener('click', () => {
+    const at = picked()[0];
+    try { C.insert(chWork, at); } catch (e) { chSay(e.message); return; }
+    chSel.clear(); chShow(); chSay('An empty channel is in at ' + at + '; the ones after it moved down one.');
+  });
+  ch.copy.addEventListener('click', () => {
+    const from = one(), to = Number(ch.to.value);
+    if (from < 0) return;
+    if (!Number.isInteger(to) || to < 0 || to >= chWork.length || ch.to.value.trim() === '') { chSay('Type the number to copy to, 0 to ' + (chWork.length - 1) + '.'); return; }
+    C.copy(chWork, from, to); chShow(); chSay('Channel ' + from + ' copied to ' + to + '.');
+  });
+  ch.clear.addEventListener('click', () => {
+    const list = picked();
+    for (const i of list) C.clear(chWork, i);
+    chSel.clear(); chShow(); chSay('Cleared ' + list.length + ' channel' + (list.length === 1 ? '' : 's') + ' in the table.');
+  });
+  ch.bulk.addEventListener('click', () => {
+    const k = ch['bulk-k'].value, v = ch['bulk-v'].value.trim(), list = picked().filter(i => C.inUse(chWork[i]));
+    let f = null;
+    if (k === 'skip' || k === 'txoff') {
+      const bit = k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF, on = /^(yes|y|on|1)$/i.test(v);
+      if (!on && !/^(no|n|off|0)$/i.test(v)) { chSay('Type yes or no.'); return; }
+      for (const i of list) chWork[i] = Object.assign(clone(chWork[i]), { flags: ((chWork[i].flags || 0) & ~bit) | (on ? bit : 0) });
+    } else if (k.endsWith('tone')) {
+      const t = toneIn(v);
+      if (Number.isNaN(t)) { chSay('That tone is not in the radio’s 55-tone table; type it in Hz, such as 100.0, or 0 for none.'); return; }
+      f = { [k]: t };
+    } else if (k === 'mode') {
+      const m = O.CHAN_MODES.findIndex(x => x.toLowerCase() === v.toLowerCase());
+      if (m < 0) { chSay('Type one of the modes: ' + O.CHAN_MODES.join(', ') + '.'); return; }
+      f = { mode: m };
+    } else if (k === 'step') {
+      const s = Math.round(Number(v) * 1000);
+      if (!(s > 0)) { chSay('Type the step in kHz, such as 12.5.'); return; }
+      f = { step_hz: s };
+    } else {
+      f = C.bulkPower(v, chInfo); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
+      if (f.error) { chSay(f.error); return; }
+    }
+    if (f) for (const i of list) chWork[i] = clone(chWork[i]);
+    if (f) C.bulkSet(chWork, list, f);
+    chShow(); chSay('Set on ' + list.length + ' channel' + (list.length === 1 ? '' : 's') + ' in use; empty ones were left alone.');
+  });
+  function showPlan(text, lines, go) {
+    ch['plan-text'].textContent = text;
+    ch['plan-list'].textContent = '';
+    for (const t of lines) { const li = document.createElement('li'); li.textContent = t; ch['plan-list'].append(li); }
+    chPending = go; ch.plan.hidden = false;
+  }
+  async function chWrite() {
+    chSay('Writing...');
+    const out = await C.writeChanged(session, chStored, chWork, chProto);
+    for (const b of out.stored) chWork[b.index] = clone(b);
+    chErrors(out.errors.map(x => 'Channel ' + x.index + ': ' + x.error));
+    chShow();
+    chSay('Wrote ' + out.stored.length + ' channel' + (out.stored.length === 1 ? '' : 's')
+      + (out.errors.length ? '; the radio refused ' + out.errors.length + ', listed below with the reason.' : '.'));
+  }
+  ch.write.addEventListener('click', () => {
+    const list = C.changed(chStored, chWork);
+    showPlan('Writing sends these ' + list.length + ' channels to the radio:',
+      list.map(c => 'Channel ' + c.index + ': ' + label(chStored[c.index]) + ' becomes ' + label(c)), chWrite);
+  });
+  ch['plan-go'].addEventListener('click', async () => {
+    if (!control()) { chSay('Ask for control first: writing channels changes the radio.'); return; }
+    const go = chPending;
+    ch.plan.hidden = true; chPending = null;
+    if (go) await go();
+  });
+  ch['plan-cancel'].addEventListener('click', () => { ch.plan.hidden = true; chPending = null; chSay('Nothing was written.'); });
+  function save(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  ch.export.addEventListener('click', () => save('channels.csv', C.exportCsv(chWork), 'text/csv'));
+  ch.chirp.addEventListener('click', () => {
+    const r = C.exportChirp(chWork, chInfo);
+    save('channels-chirp.csv', r.text, 'text/csv'); chErrors(r.lost);
+    chSay(r.lost.length ? 'Exported for CHIRP. Its CSV can’t hold everything: what was left out is listed below.' : 'Exported for CHIRP.');
+  });
+  ch.backup.addEventListener('click', () => {
+    save('channels-backup.json', window.pmrViews ? window.pmrViews.withSettings(C.backup(chStored, chRadio)) : C.backup(chStored, chRadio), 'application/json'); // settings beside the channels, once read
+    chSay('Saved a backup of the channels the radio holds' + (C.changed(chStored, chWork).length ? '; edits not yet written are not in it.' : '.'));
+  });
+  // for the repeater list import (repeaters-ui.js): the table, the radio's limits, the confirm step and the write
+  window.pmrChannels = { work: () => chWork, info: () => chInfo, showPlan, write: chWrite, say: chSay, errors: chErrors };
+  ch.import.addEventListener('change', async () => {
+    const file = ch.import.files[0];
+    ch.import.value = '';
+    if (!file) return;
+    const rows = C.parseCsv(await file.text(), chInfo), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
+    for (const r of good) chWork[r.chan.index] = r.chan;
+    chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
+    chShow();
+    chSay('Put ' + good.length + ' of ' + rows.length + ' rows in the table' + (bad.length ? '; the rows that failed are listed with the reason' : '')
+      + '. Nothing goes to the radio until you write the changes.');
+  });
+  ch.restore.addEventListener('change', async () => {
+    const file = ch.restore.files[0];
+    ch.restore.value = '';
+    if (!file) return;
+    let plan;
+    try { plan = C.restorePlan(await file.text(), chStored, chRadio); } catch (e) { chSay(e.message); return; }
+    if (!plan.length) { chSay('The radio already holds what this backup holds: nothing to write.'); return; }
+    showPlan('Restoring this backup writes these ' + plan.length + ' channels; edits in the table not yet written are dropped:',
+      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + label(p.before) + ' becomes ' + label(p.after)), async () => {
+        chWork = chStored.map(clone);
+        for (const p of plan) chWork[p.index] = Object.assign(clone(p.after), { index: p.index });
+        await chWrite();
+      });
+    chSay('Check the list, then write it or cancel.');
+  });
+  // --- CW and the Koch trainer --------------------------------------------------------------------------
+  const Cw = window.OprotoCw, CW_KEY = 'pmr171-cw';
+  const cwDefaults = { call: '', grid: '', nr: 1, wpm: 20, eff: 0, tone: 600, koch: { lesson: 1, history: [] } };
+  const cwLoad = () => { try { return Object.assign({}, cwDefaults, JSON.parse(localStorage.getItem(CW_KEY) || '{}')); } catch (e) { return Object.assign({}, cwDefaults); } };
+  const cwSave = () => { try { localStorage.setItem(CW_KEY, JSON.stringify(cwSet)); } catch (e) { /* storage off: kept for this visit */ } };
+  const cwSay = t => { $('cw-why').textContent = t; };
+  const cwSet = cwLoad(), cwSender = new Cw.Sender(w => (session ? session.textSend(w, 1) : false));
+  let cwTimer = null, cwAudio = null, kochSent = '', kochPlaying = null;
+  function cwSpeed() { cwSender.setSpeed(cwSet.wpm, cwSet.eff); if (demo) { demo.cwWpm = cwSet.wpm; demo.cwEff = cwSet.eff; } }
+  function cwEnable() {
+    const on = control() && session.has(O.Cap.TEXT_SEND);
+    $('cw-send').disabled = !on;
+    for (const b of $('cw-presets').children) b.disabled = !on || !b.dataset.text;
+    $('cw-slot-save').disabled = !(session && session.has(O.Cap.TEXT_SEND));
+    if (session && !cwSlotsRead) { cwSlotsRead = true; cwSlotsShow(); }
+  }
+  function cwShowQueue() {
+    const now = performance.now();
+    $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
+    $('cw-clear').disabled = !cwSender.queued;
+  }
+  function cwStop() { cwSender.clear(); cwShowQueue(); }
+  window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
+  function cwText(f) {
+    if (f.source !== 1) return;
+    const el = $('cw-rx');
+    el.textContent = (el.textContent + f.text + (f.flags & 1 ? '\n' : '')).slice(-2000);
+    el.scrollTop = el.scrollHeight;
+  }
+  function cwQueue(text) {
+    if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
+    if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
+    if (!cwSender.add(text)) return false;
+    cwSender.tick(performance.now());
+    if (!cwTimer) cwTimer = setInterval(() => {
+      const now = performance.now();
+      cwSender.tick(now); cwShowQueue();
+      if (!cwSender.sending(now)) { clearInterval(cwTimer); cwTimer = null; }
+    }, 50);
+    cwShowQueue();
+    return true;
+  }
+  for (const [k, id] of [['call', 'cw-call'], ['grid', 'cw-grid'], ['nr', 'cw-nr'], ['wpm', 'cw-wpm'], ['eff', 'cw-eff'], ['tone', 'cw-tone']]) {
+    const el = $(id);
+    el.value = cwSet[k];
+    el.addEventListener('change', () => {
+      cwSet[k] = el.type === 'number' ? Math.max(+el.min, Math.min(+el.max, Math.round(+el.value) || +el.min))
+        : (k === 'call' ? el.value.trim().toUpperCase() : el.value.trim());
+      el.value = cwSet[k];
+      cwSpeed(); cwSave();
+    });
+  }
+  $('cw-form').addEventListener('submit', e => {
+    e.preventDefault();
+    const t = $('cw-text').value;
+    if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
+  });
+  $('cw-clear').addEventListener('click', () => {
+    const n = cwSender.clear(), cancel = control() && session.has(O.Cap.TEXT_STATE);
+    if (cancel) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); // the radio drops what it holds too
+    cwShowQueue();
+    cwSay(cancel ? 'Cleared, and the radio stopped sending.' : n ? 'Cleared. The radio finishes the word it has.' : 'Nothing was queued.');
+  });
+  // The presets are A-CALL's eight slots on the radio (Cw.readSlots): read when the link opens and again at each press
+  let cwSlotsRead = false;
+  async function cwSlotsShow() {
+    const slots = session ? await Cw.readSlots(session, O.T).catch(() => null) : null;
+    for (const b of $('cw-presets').children) {
+      const s = slots && slots[+b.dataset.n];
+      b.dataset.text = s ? s.text : '';
+      b.textContent = (+b.dataset.n + 1) + (s && s.text ? ': ' + s.text : ': empty');
+      b.title = s && s.text ? s.text : 'Empty: set it below or on the radio’s A-CALL screen.';
+    }
+    if (!slots && session) cwSay('This radio has no A-CALL slots, so there are no presets.');
+    cwEnable();
+  }
+  $('cw-slot-save').addEventListener('click', async () => {
+    const n = +$('cw-slot').value;
+    try { const t = await Cw.writeSlot(session, O.T, n, $('cw-slot-text').value); cwSay('Slot ' + (n + 1) + ' saved on the radio: ' + (t || 'empty') + '.'); }
+    catch (e) { cwSay('The radio refused it: ' + (e.message || 'letters, digits and signs only, 32 at most') + '.'); }
+    cwSlotsShow();
+  });
+  for (let n = 0; n < Cw.SLOTS; n++) {
+    $('cw-slot').add(new Option('Slot ' + (n + 1), n));
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.n = n; b.dataset.text = ''; b.textContent = (n + 1) + ': empty'; b.disabled = true;
+    b.addEventListener('click', async () => {
+      let p;
+      try { p = await Cw.readSlot(session, O.T, n); } catch (e) { cwSay('The radio did not answer for slot ' + (n + 1) + '.'); return; }
+      if (!p.text) { cwSay('Slot ' + (n + 1) + ' is empty.'); cwSlotsShow(); return; }
+      const r = Cw.expand(p.text, { call: cwSet.call, grid: cwSet.grid, utcMin: Cw.utcMin(new Date()), serial: cwSet.nr });
+      if (r.missing.length) { cwSay('Set your ' + r.missing.join(' and ') + ' in CW settings first.'); return; }
+      if (!cwQueue(r.text)) return;
+      if (r.usedNr) { cwSet.nr = Math.min(9999, cwSet.nr + 1); $('cw-nr').value = cwSet.nr; cwSave(); }
+      cwSay('Queued: ' + r.text);
+    });
+    $('cw-presets').append(b);
+  }
+  const kl = $('koch-lesson');
+  for (let n = 1; n <= Cw.LESSONS; n++) kl.add(new Option(n === 1 ? '1: K M' : n + ': adds ' + Cw.KOCH[n], n));
+  kl.value = cwSet.koch.lesson;
+  function kochShow() {
+    const last = cwSet.koch.history.filter(x => x.lesson === +kl.value).slice(-3).map(x => x.pct + '%');
+    $('koch-progress').textContent = 'You are on lesson ' + cwSet.koch.lesson + '. '
+      + (last.length ? 'Last grades on lesson ' + kl.value + ': ' + last.join(', ') + '.' : 'No grades on lesson ' + kl.value + ' yet.');
+  }
+  kl.addEventListener('change', () => { cwSet.koch.lesson = +kl.value; cwSave(); kochShow(); });
+  $('koch-play').addEventListener('click', () => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) { $('koch-result').textContent = 'This browser has no Web Audio, so the trainer can’t play.'; return; }
+    kochSent = Cw.lesson(+kl.value, (Math.random() * 4294967296) >>> 0, 5, 10);
+    $('koch-copy').value = '';
+    cwAudio = cwAudio || new AC();
+    if (kochPlaying) kochPlaying.stop();
+    kochPlaying = Cw.play(cwAudio, kochSent, Cw.times(cwSet.wpm, cwSet.eff), cwSet.tone);
+    $('koch-result').textContent = 'Playing 10 groups of 5 at ' + cwSet.wpm + ' wpm' + (cwSet.eff && cwSet.eff < cwSet.wpm ? ', spaced to ' + cwSet.eff : '')
+      + ', about ' + Math.round(kochPlaying.ms / 1000) + ' s. Type what you hear.';
+    $('koch-grade').disabled = false;
+    $('koch-copy').focus();
+  });
+  $('koch-grade').addEventListener('click', () => {
+    if (kochPlaying) kochPlaying.stop();
+    const g = Cw.grade(kochSent, $('koch-copy').value), n = +kl.value, was = cwSet.koch.lesson;
+    const per = Object.entries(g.per).sort((a, b) => Cw.KOCH.indexOf(a[0]) - Cw.KOCH.indexOf(b[0]))
+      .map(([c, [k, ok]]) => c + ' ' + Math.round(ok * 100 / k) + '%').join(', ');
+    cwSet.koch = Cw.record(cwSet.koch, n, g.pct, Date.now()); cwSave();
+    let msg = g.pct + '%: ' + g.right + ' right of ' + g.sent + (g.extra ? ', ' + g.extra + ' extra' : '') + '. ' + per + '. Sent: ' + kochSent + '.';
+    if (cwSet.koch.lesson > was) { msg += ' Lesson ' + cwSet.koch.lesson + ' next: it adds ' + Cw.KOCH[cwSet.koch.lesson] + '.'; kl.value = cwSet.koch.lesson; }
+    $('koch-result').textContent = msg;
+    $('koch-grade').disabled = true;
+    kochShow();
+  });
+  kochShow();
+  cwEnable();
+})();

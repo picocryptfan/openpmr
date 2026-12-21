@@ -1,0 +1,401 @@
+/* The link to the radio: a session over any transport (Web Serial, the app's bridge, the demo radio in demo.js).
+ * A transport has open(), write(bytes), close(), and calls onData(bytes) and onClose(why). */
+(function (root) {
+  'use strict';
+  const O = root.Oproto || require('./oproto.js');
+  const T = O.T;
+  const clockNow = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  class Emitter {
+    constructor() { this.handlers = {}; }
+    on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
+    // A page's handler that throws is reported as 'fault' and the rest still run: a display bug must not
+    // end the read loop, which would drop the link and leave the port open.
+    emit(ev, arg) {
+      for (const fn of this.handlers[ev] || []) {
+        try { fn(arg); } catch (e) {
+          if (typeof console !== 'undefined') console.error('OpenPMR: the ' + ev + ' handler failed', e);
+          if (ev !== 'fault') this.emit('fault', { ev, error: e });
+        }
+      }
+    }
+  }
+
+  class Session extends Emitter {
+    constructor(transport, opts) {
+      super();
+      opts = opts || {};
+      this.t = transport;
+      this.name = opts.name || 'OpenPMR';
+      this.now = opts.now || clockNow;
+      this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
+      this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
+      this.timeAt = null; // when TIME_SET last went
+      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; // the latest CRYPT_STATE and HOP_STATE
+      this.replyMs = opts.replyMs || 1000;
+      this.dec = new O.Decoder();
+      this.seq = 0;
+      this.pending = null;
+      this.queue = Promise.resolve();
+      this.connected = false;
+      this.radio = null;
+      this.access = O.Access.LISTEN;
+      this.state = null;
+      this.ptt = { on: 0, reason: 0, txcheck: 0 };
+      this.lastFrame = null;
+      this.gaps = 0;
+      this.drops = null; // the link's drop counts from the latest 1.2 PONG; null from a 1.1 radio or before the first
+      this.dropsGrew = null; // how much each grew since the PONG before (the first PONG counts from 0)
+      this.keep = new O.PttKeepAlive(on => this.send(T.PTT, { on }));
+    }
+
+    async open() {
+      this.t.onData = b => this.feed(b);
+      this.t.onClose = why => this.lost(why);
+      await this.t.open();
+      this.connected = true;
+      const helloAt = this.now();
+      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      if (ack.major !== O.VERSION.major) {
+        const which = ack.major > O.VERSION.major ? 'this page' : "the radio's firmware";
+        await this.close();
+        throw new Error('The radio speaks protocol ' + ack.major + '.' + ack.minor + ' and this page speaks '
+          + O.VERSION.major + '.' + O.VERSION.minor + '. Update ' + which + '.');
+      }
+      this.radio = ack;
+      this.access = ack.access;
+      this.rtt = Math.round(this.now() - helloAt);
+      this.emit('access', { access: ack.access, reason: 0 });
+      this.timeTick(true);
+      return ack;
+    }
+
+    // HELLO again on a link that stayed up while the radio changed program (Bluetooth: the update's writer, then the
+    // new firmware after its restart): the new HELLO_ACK replaces the old one.
+    async rehello() {
+      const ack = await this.request(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor,
+        max_payload: O.PAYLOAD_MAX, name: this.name }, [T.HELLO_ACK]);
+      this.radio = ack;
+      this.access = ack.access;
+      this.emit('access', { access: ack.access, reason: 0 });
+      return ack;
+    }
+
+    has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
+    nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
+    send(type, fields) {
+      if (!this.connected) return -1;
+      const seq = this.nextSeq();
+      this.t.write(O.encode(type, seq, fields));
+      return seq;
+    }
+
+    // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
+    // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
+    request(type, fields, replies, item) {
+      const run = () => new Promise((resolve, reject) => {
+        if (!this.connected) { reject(new Error('Not connected.')); return; }
+        const seq = this.nextSeq();
+        const late = () => {
+          this.pending = null;
+          reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.'));
+        };
+        const timer = setTimeout(late, this.replyMs);
+        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [] };
+        this.t.write(O.encode(type, seq, fields));
+      });
+      const p = this.queue.then(run, run);
+      this.queue = p.catch(() => {});
+      return p;
+    }
+    settle(ok, value) {
+      const p = this.pending;
+      this.pending = null;
+      clearTimeout(p.timer);
+      if (ok) p.resolve(p.item ? { items: p.items, end: value } : value); else p.reject(value);
+    }
+
+    feed(bytes) {
+      for (const fr of this.dec.feed(bytes, this.now())) {
+        let f;
+        try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
+        const p = this.pending;
+        if (p && p.item === fr.type && fr.seq === p.seq) {
+          p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, this.replyMs); continue;
+        }
+        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
+        else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
+          const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
+          e.detail = f.detail;
+          this.settle(false, e);
+          continue;
+        }
+        this.dispatch(fr, f);
+      }
+    }
+
+    dispatch(fr, f) {
+      switch (fr.type) {
+        case T.STATE: this.state = f; this.emit('state', f); break;
+        case T.METERS: this.emit('meters', f); break;
+        case T.TX_STATE: this.emit('txstate', f); break;   // power-limit
+        case T.SPECTRUM:
+          if (this.lastFrame !== null && ((this.lastFrame + 1) & 0xFFFF) !== f.frame) this.gaps++;
+          this.lastFrame = f.frame;
+          this.emit('spectrum', f);
+          break;
+        case T.ACCESS:
+          this.access = f.access;
+          if (f.access !== O.Access.CONTROL) this.keep.drop();
+          this.emit('access', f);
+          this.timeTick(true);
+          break;
+        case T.PTT_STATE:
+          this.ptt = f;
+          if (!f.on) this.keep.drop();
+          this.emit('ptt', f);
+          break;
+        case T.PING: if (this.connected) this.t.write(O.encode(T.PONG, fr.seq, { token: f.token })); break;
+        case T.PONG:
+          if (this.pingAt !== undefined && f.token === (this.pingAt >>> 0)) this.rtt = Math.round(this.now() - this.pingAt);
+          this.noteDrops(f);
+          break;
+        case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
+        case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
+        case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
+        case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
+        case T.TEXT: this.emit('text', f); break;
+        case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.GPS: this.emit('gps', f); break;
+        case T.FT8_LIST: this.emit('ft8list', f); break;
+        case T.FT8_STATE: this.emit('ft8state', f); break;
+        case T.FT8_TX: this.emit('ft8tx', f); break;
+        case T.JS8_TX: this.emit('js8tx', f); break;
+        case T.SSTV_ROW: this.emit('sstvrow', f); break;
+        case T.SSTV_TX: this.emit('sstvtx', f); break;
+        case T.WEFAX_LINE: this.emit('wefaxline', f); break;
+        case T.WEFAX_STATE: this.emit('wefaxstate', f); break;
+        case T.FT8_STATION: this.emit('ft8station', f); break;
+        case T.JS8_LIST: this.emit('js8list', f); break;
+        case T.JS8_MSG: this.emit('js8msg', f); break;
+        case T.JS8_TABLE: this.emit('js8table', f); break;
+        case T.JS8_CTL: this.emit('js8ctl', f); break;
+        case T.DECODE: this.emit('decode', f); break;
+        case T.PACKET: this.emit('packet', f); break;
+        case T.SETTING: if (f.flags & O.SF.PUSHED) this.emit('setting', f); break;
+        case T.ERROR: this.emit('error', f); break;
+        case T.UPDATE_STATE: this.emit('updstate', f); break;   // the serial update (serial-update.js)
+        case T.UPDATE_ACK: this.emit('updack', f); break;
+        default: break;
+      }
+    }
+
+    // Keeps a 1.2 PONG's drop counts and their growth, and tells the page when any grew. A 1.1 PONG has none.
+    noteDrops(f) {
+      if (f.too_big === undefined) return null;
+      const counts = {}, grew = {};
+      let any = false;
+      for (const k of O.PONG_COUNTS) {
+        counts[k] = f[k];
+        grew[k] = this.drops ? (f[k] - this.drops[k]) >>> 0 : f[k]; // u32 counters: a wrap still gives the growth
+        if (grew[k]) any = true;
+      }
+      this.drops = counts; this.dropsGrew = grew;
+      if (any) this.emit('drops', { counts, grew });
+      return grew;
+    }
+
+    getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
+    setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
+    subscribe(stream, rate, points) {
+      if (stream === O.Stream.SPECTRUM) this.lastFrame = null;
+      return this.request(T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);
+    }
+    askControl() { return this.send(T.CONTROL, { want: 1 }); }
+    giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
+    pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
+    pttOff() { return this.keep.release(); }
+    // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
+    pttTick() {
+      const now = this.now();
+      if (this.connected && this.radio && now - (this.pingAt || 0) >= 2000) {
+        this.pingAt = now;
+        this.send(T.PING, { token: now >>> 0 });
+      }
+      this.timeTick(false);
+      return this.keep.tick(now);
+    }
+    // The app's clock for hopping's time base (TIME_SET, hop cap bit 20, needs control): after HELLO, on taking
+    // control and every 30 s. It carries the last PING round trip; the radio adds half of it to the time.
+    timeTick(now) {
+      if (!this.connected || !this.has(O.Cap.HOP) || this.access !== O.Access.CONTROL) { this.timeAt = null; return false; }
+      const t = this.now();
+      if (!now && this.timeAt !== null && t - this.timeAt < 30000) return false;
+      if (now && this.timeAt !== null && t - this.timeAt < 1000) return false; // a second ACCESS right after HELLO
+      this.timeAt = t;
+      this.send(T.TIME_SET, { utc_ms: Math.floor(this.utc()), rtt_ms: Math.max(0, Math.min(0xFFFF, this.rtt)) });
+      return true;
+    }
+    // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
+    textSend(text, target) {
+      if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;
+      this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });
+      return true;
+    }
+
+    async close() {
+      if (!this.connected) return;
+      this.keep.release();
+      this.send(T.BYE, {});
+      this.connected = false;
+      if (this.pending) this.settle(false, new Error('Closed.'));
+      try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
+    }
+    lost(why) {
+      if (!this.connected) return;
+      this.connected = false;
+      this.keep.drop();
+      if (this.pending) this.settle(false, new Error('The link dropped.'));
+      this.emit('close', { why: why || 'lost' });
+    }
+  }
+
+  // Web Serial: USB (CDC-ACM) or Bluetooth SPP. Line signals per the RTS rule (docs/protocol.md §6.5):
+  // opening raises DTR and RTS, so RTS goes low at once and stays low; frames key, RTS never does. The call is made
+  // twice: on Windows (Chrome 159, a stock V3.7.2 radio watched over SWD, #161) one call left RTS high until the port
+  // closed, with no error, and the same call twice brought it low. Harmless on OpenPMR (§6.5), but a stock radio with
+  // PTT by RTS on would key.
+  class SerialTransport {
+    static supported() { return typeof navigator !== 'undefined' && 'serial' in navigator; }
+    static async pick() { return new SerialTransport(await navigator.serial.requestPort()); }
+    constructor(port, baudRate) { this.port = port; this.baudRate = baudRate || 115200; this.label = 'USB or Bluetooth serial'; }
+    async open() {
+      await this.port.open({ baudRate: this.baudRate });
+      await this.port.setSignals({ dataTerminalReady: true, requestToSend: false });
+      await this.port.setSignals({ dataTerminalReady: true, requestToSend: false });
+      this.closing = false;
+      this.writer = this.port.writable.getWriter();
+      this.reading = this.readLoop();
+    }
+    async readLoop() {
+      this.reader = this.port.readable.getReader();
+      try {
+        for (;;) {
+          const { value, done } = await this.reader.read();
+          if (done) break;
+          if (value && this.onData) this.onData(value);
+        }
+      } catch (e) { /* unplugged or out of range */ }
+      try { this.reader.releaseLock(); } catch (e) { /* already released */ }
+      if (!this.closing && this.onClose) this.onClose('lost');
+      if (!this.closing) this.close().catch(() => {}); // frees the port, so Connect works again without a reload
+    }
+    write(bytes) { return this.writer.write(bytes).catch(() => { if (!this.closing && this.onClose) this.onClose('lost'); }); }
+    async close() {
+      this.closing = true;
+      try { await this.writer.ready; this.writer.releaseLock(); } catch (e) { /* port gone */ }
+      try { await this.reader.cancel(); } catch (e) { /* port gone */ }
+      await this.reading;
+      try { await this.port.setSignals({ dataTerminalReady: false, requestToSend: false }); } catch (e) { /* port gone */ }
+      try { await this.port.close(); } catch (e) { /* port gone */ }
+    }
+  }
+
+  // The OpenPMR app's own serial bridge (app/src/serial.rs), used in place of Web Serial when the page runs in the app.
+  // The bridge finds the radio by its USB ids (no chooser unless there are two) and opens the port with DTR on and RTS
+  // off before it answers, so before the first write. `bridge` is Tauri's core (invoke, Channel), or a fake in tests.
+  const radioError = msg => Object.assign(new Error(msg), { name: 'NotFoundError' });
+  class NativeTransport {
+    static bridge() { return root.__TAURI__ && root.__TAURI__.core ? root.__TAURI__.core : null; }
+    static supported() { return !!NativeTransport.bridge(); }
+    static find(bridge) { return (bridge || NativeTransport.bridge()).invoke('serial_find'); }
+    // choose(ports) picks one of two or more, or returns nothing to cancel.
+    static async pick(choose, bridge) {
+      const b = bridge || NativeTransport.bridge();
+      const ports = await b.invoke('serial_find');
+      if (!ports.length) throw radioError('No radio found on USB');
+      const port = ports.length === 1 ? ports[0] : await choose(ports);
+      if (!port) throw radioError('No radio picked');
+      return new NativeTransport(port, 115200, b);
+    }
+    constructor(port, baudRate, bridge) {
+      this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
+      this.info = { usbVendorId: port.vid, usbProductId: port.pid };
+      this.label = 'USB serial, ' + port.path;
+    }
+    async open() {
+      const b = this.bridge, data = new b.Channel(), events = new b.Channel();
+      data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
+      events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
+      this.closing = false;
+      this.id = await b.invoke('serial_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+    }
+    lost() {
+      if (this.closing) return;
+      if (this.onClose) this.onClose('lost');
+      this.close().catch(() => {}); // frees the port, so Connect works again
+    }
+    write(bytes) {
+      if (this.id === undefined || this.closing) return Promise.resolve();
+      return this.bridge.invoke('serial_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+    }
+    async close() {
+      const first = !this.closing;
+      this.closing = true;
+      if (first && this.id !== undefined) { try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ } }
+    }
+  }
+
+  const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+  // The drop counts as one short line, or '' while all are 0 (or the radio sends none).
+  function dropsLine(c) {
+    if (!c) return '';
+    const parts = [];
+    if (c.too_big) parts.push(c.too_big + ' too big');
+    if (c.bad_crc + c.bad_len) parts.push((c.bad_crc + c.bad_len) + ' damaged');
+    if (c.idle_drops) parts.push(c.idle_drops + ' timed out');
+    return parts.length ? 'Link drops: ' + parts.join(', ') + '.' : '';
+  }
+  // What the growth since the last PONG means, in plain words; '' when nothing grew.
+  function dropsNews(g) {
+    if (!g) return '';
+    const out = [], bad = g.bad_crc + g.bad_len;
+    if (g.too_big) out.push('The radio held back ' + plural(g.too_big, 'message', 'messages') + ' too big for this page.');
+    if (bad) out.push(plural(bad, 'frame', 'frames') + ' arrived damaged: the cable or Bluetooth link is noisy.');
+    if (g.idle_drops) out.push(plural(g.idle_drops, 'part frame', 'part frames') + ' timed out.');
+    return out.join(' ');
+  }
+
+  // CRYPT_STATE and HOP_STATE in plain words for the status line ('' when there is nothing to say).
+  const keyHex = id => (id & 0xFFFF).toString(16).toUpperCase().padStart(4, '0');
+  function cryptLine(c) {
+    if (!c) return '';
+    const parts = [c.on ? 'Crypt on, key ' + keyHex(c.id) : 'Crypt off'];
+    switch (c.last) {
+      case 2: parts.push('heard sealed ' + keyHex(c.last_id) + ', OWN ' + c.last_own); break;
+      case 3: parts.push('heard key ' + keyHex(c.last_id) + ', not held'); break;
+      case 4: parts.push('heard a failed tag'); break;
+      case 5: parts.push('heard a replay, dropped'); break;
+      case 6: parts.push('heard clear, dropped (sealed only)'); break;
+      case 1: parts.push('heard clear'); break;
+      default: break;
+    }
+    if (c.bad_tags) parts.push(c.bad_tags + (c.bad_tags === 1 ? ' failed tag' : ' failed tags'));
+    if (c.replays) parts.push(c.replays + (c.replays === 1 ? ' replay' : ' replays') + ' dropped');
+    return parts.join(', ');
+  }
+  const HOP_TIME = ['no time', 'GPS', "the app's time", 'a sync burst', 'its own clock'];
+  function hopLine(h) {
+    if (!h) return '';
+    if (!h.on) return 'Hop off';
+    const parts = ['Hop: ' + (h.synced ? 'synced' : 'no sync'), HOP_TIME[h.time] || 'time source ' + h.time,
+      h.rate + ' a second, ' + h.n + ' channels'];
+    if (h.refused) parts.push(h.refused + (h.refused === 1 ? ' TX dwell refused' : ' TX dwells refused'));
+    return parts.join(', ');
+  }
+
+  const api = { Emitter, Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine };
+  root.OprotoLink = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

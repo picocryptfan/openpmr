@@ -1,0 +1,203 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware web app: the Settings and Panel views' logic (docs/protocol.md §3, 1.1). The radio's own
+ * menu read over the link, each value as the radio shows it, steps and sets, changes pushed from the radio,
+ * search, settings in the backup file beside the channels, and the front panel's keys. No page code here. */
+(function (root) {
+  const O = root.Oproto || require('./oproto.js');
+  const T = O.T;
+  const valued = i => i.kind >= 1 && i.kind <= 3;   // list, number, on/off: these go in a backup
+
+  // The settings table (docs/settings-app.md §3, capability bit 29): MENU_READ starts with its groups, 0xD000 + the
+  // group's number, and their rows, each id 0x4000 + its store id (stable across builds); an older radio's UHSDR tree
+  // follows under a group labelled "UHSDR menu" in the same range (0xD00C then; this radio's A-CALL is 0xD00C and
+  // Broadcast FM 0xD00D), so that group is found by its label and the table has no fixed count of groups (apps-fix-2).
+  // SET_DESC gives a row's choices, step, unit and help.
+  const SGROUP = 0xD000, UHSDR_LABEL = 'UHSDR menu';
+  const sgroupId = id => id > SGROUP && id < SGROUP + 0x1000;   // 0xD000 + a group's number
+  // A backup from before the table (version 1) names UHSDR's menu items, and these went with the table (6 Dec 2026):
+  // the old label's last part, the row's store id, and the old value turned into the row's (BACKLIGHT counted 5 as
+  // the brightest, the row's store value 0).
+  const V1 = new Map([
+    ['backlight', [497, v => 5 - v]], ['lcd auto blank', [177]], ['key beep volume', [309]],
+    ['vswr-threshold', [426]], ['vswr protect.threshold', [426]], ['scan on a signal', [557]], ['scan wait after', [558]],
+    ['scan time on signal', [559]], ['scan stop level', [491]], ['scan priority channel', [560]], ['clock source', [552]],
+    ['key-led', [495]], ['led_brightness', [496, v => 5 - v]], ['dbm display', [359]], ['scope 1/speed', [81]],
+    ['wfall 1/speed', [291]], ['wfall colours', [179]],
+    ['key beep frequency', [308]], ['max volume', [10]], ['lineout gain', [372]], ['rx eq bass', [360]],
+    ['rx eq treble', [361]], ['rx eq 500hz', [649]], ['rx eq 1khz', [650]], ['rx eq 2khz', [651]], ['bt volume', [492]],
+    ['bt mic level', [493]], ['bt music volume', [494]],
+    ['tot-timer', [437]], ['tune power level', [313]], ['mic/line select', [5]], ['mic input gain', [78]],
+    ['line input gain', [79]], ['tx compressor', [655]], ['tx eq bass', [364]], ['tx eq treble', [365]],
+    ['tx eq 500hz', [652]], ['tx eq 1khz', [653]], ['tx eq 2khz', [654]], ['vox_en', [506]], ['vox_threshold', [507]],
+    ['agc wdsp mode', [375]], ['agc wdsp threshold', [376]], ['rx nb setting', [76]], ['dsp nb time', [565]], ['dsp nr strength', [161]], ['dsp nr type', [563]], ['dsp lms gain', [564]], ['dsp notch width', [648]],
+    ['rx edge low', [656]], ['rx edge high', [657]], ['cw edge low', [658]], ['cw edge high', [659]], ['band-pull', [505]],
+    ['cw keyer speed', [13]], ['cw keyer mode', [14]], ['cw keyer weight', [388]], ['cw side/offset freq', [80]],
+    ['cw sidetone gain', [15]], ['cw paddle reverse', [88]], ['cw tx->rx delay', [89]],
+    ['cw decoder enable', [404]], ['fm squelch', [304]], ['fm deviation', [0x1004]], ['fm sub tone gen', [302]],
+    ['fm sub tone det', [307]], ['fm tone burst', [303]],
+    ['signal threshold', [410]], ['ft8', [523]], ['ft8 tx wd', [524]], ['olivia pair', [667]], ['olivia centre', [668]],   // settings-move-7
+    ['decoder', [540]], ['wefax lpm', [660]], ['wefax ioc', [661]],
+    ['gps', [541]], ['gps clock', [542]], ['gps grid', [543]], ['aprs beacon', [544]], ['aprs ssid', [545]],   // settings-g7-10
+    ['aprs path', [546]], ['aprs symbol', [547]], ['kiss tnc', [548]],
+    ['crypt', [619]], ['crypt key', [620]], ['crypt receive', [621]], ['own id', [622]], ['target id', [623]], ['hop', [624]], ['hop set', [625]],
+    ['hop start', [626, v => Math.round(v / 1000)]], ['hop end', [628, v => Math.round(v / 1000)]], ['hop step', [630]],   // Hz to the row's kHz
+    ['hop mem first', [631]], ['hop mem last', [632]], ['hop rate', [633]], ['hop pattern', [634]], ['hop time', [635]], ['hop hold', [636]],
+    ['usb/sdr', [436]], ['rs-232 cat', [438]], ['ptt via virtual rts', [409]],   // settings-g89
+    ['fan-en-temp', [498]], ['fan-auto', [499]], ['tuner', [566]], ['tuner auto', [567]], ['vswr-tuner', [568]],
+    ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
+    ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
+  ]);
+  // SET_DESC_R's rest: from choice 0 the unit and the help, then choice names, each a length byte and its text.
+  function descParse(f) {
+    const b = f.raw instanceof Uint8Array ? f.raw : new Uint8Array(f.raw || []), dec = new TextDecoder();
+    let i = 0;
+    const str = () => { const n = b[i]; const t = dec.decode(b.subarray(i + 1, i + 1 + n)); i += 1 + n; return t; };
+    const unit = f.from === 0 ? str() : '', help = f.from === 0 ? str() : '', names = [];
+    while (i < b.length) names.push(str());
+    return { item: f.item, from: f.from, count: f.count, step: f.step, unit, help, names };
+  }
+  class Settings {
+    constructor() { this.items = []; this.byId = new Map(); }
+    // The id of the "UHSDR menu" group, 0 when the radio sends none (kept for the items list it was found in)
+    uhsdr() {
+      if (this.uhsdrOf !== this.items) {
+        const u = this.items.find(i => i.kind === 0 && i.parent === 0 && sgroupId(i.item) && i.label === UHSDR_LABEL);
+        this.uhsdrOf = this.items; this.uhsdrId = u ? u.item : 0;
+      }
+      return this.uhsdrId;
+    }
+    inTable(i) { return sgroupId(i.parent) && i.parent !== this.uhsdr(); }
+    tableGroup(i) { return i.kind === 0 && sgroupId(i.item) && i.item !== this.uhsdr(); }
+    // The radio's Settings groups and their rows, as its own table lists them: [{ title, item, rows: [{ label, item,
+    // note, help }] }]. None from a radio without the table: its whole menu is all there is.
+    pages() {
+      return this.items.filter(g => this.tableGroup(g)).map(g => ({ title: g.label, item: g, rows: this.items.filter(i => i.parent === g.item && i.kind !== 0)
+        .map(i => ({ label: i.label, item: i, note: '', help: i.desc ? i.desc.help : '' })) }));
+    }
+    // A row's choices, step, unit and help, by SET_DESC from choice 0 on until all have come.
+    async desc(session, i) {
+      let from = 0, d = null;
+      for (let n = 0; n < 256; n++) {
+        const p = descParse(await session.request(T.SET_DESC, { item: i.item, from }, [T.SET_DESC_R]));
+        if (!d) d = { count: p.count, step: p.step, unit: p.unit, help: p.help, choices: [] };
+        d.choices.push(...p.names);
+        from += p.names.length;
+        if (from >= p.count || !p.names.length) break;
+      }
+      i.desc = d;
+      return d;
+    }
+    // Reads one item again, so a refused change shows what the radio holds.
+    refresh(session, item) { return session.request(T.SET_GET, { item }, [T.SETTING]).then(s => this.apply(s)); }
+    // The whole tree, then each item's value; onEach(item) after each value.
+    async read(session, onEach) {
+      const got = await session.request(T.MENU_READ, { first: 0, count: 0xFFFF }, [T.MENU_END], T.MENU_ITEM);
+      this.items = got.items.map(i => Object.assign(i, { on: !!(i.flags & O.MF.ON), tx: !!(i.flags & O.MF.TX),
+        restart: !!(i.flags & O.MF.RESTART), value: null }));
+      this.byId = new Map(this.items.map(i => [i.item, i]));
+      for (const i of this.items) {
+        if (i.kind === 0) continue;
+        this.apply(await session.request(T.SET_GET, { item: i.item }, [T.SETTING]));
+        if (this.inTable(i)) await this.desc(session, i);
+        if (onEach) onEach(i);
+      }
+      return this.items;
+    }
+    apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
+    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s)); }
+    // An action row (kind 5, link-fix): a step runs it, or the radio asks first (SETTING flag ASK, its text
+    // what the action does, such as Import channels replacing every channel); confirm(text) decides, and
+    // a second step within 15 s runs it. Null when not confirmed.
+    async run(session, item, confirm) {
+      const i = await this.step(session, item, 1);
+      if (!i || !i.value || !(i.value.flags & O.SF.ASK)) return i;
+      if (!(await confirm(i.value.text))) return null;
+      return this.step(session, item, 1);
+    }
+    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
+    setText(session, item, text) { return session.request(T.SET_TEXT, { item, text }, [T.SETTING]).then(s => this.apply(s)); }   // a text row (kind 6)
+    // UHSDR's own groups: under "UHSDR menu", or at the top from a radio without the table
+    groups() { const u = this.uhsdr(); return this.items.filter(i => i.kind === 0 && (i.parent === 0 || (u && i.parent === u)) && i.item !== u && !this.tableGroup(i)); }
+    children(parent) { return this.items.filter(i => i.parent === parent && i.kind !== 0); }
+    path(i) { const p = this.byId.get(i.parent); return p ? p.label + ' / ' + i.label : i.label; }
+    // Items whose label, group or value text holds every word of the query.
+    search(q) {
+      const words = String(q || '').toLowerCase().split(/\s+/).filter(Boolean);
+      return this.items.filter(i => i.kind !== 0 && words.every(w => (this.path(i) + ' ' + (i.value ? i.value.text : '')).toLowerCase().includes(w)));
+    }
+    backup() {
+      return this.items.filter(i => valued(i) && i.value).map(i => ({ item: i.item, label: this.path(i), value: i.value.value, text: i.value.text }));
+    }
+    // A backup's setting on this radio: by id (a table row's id is stable; another's when its label matches too),
+    // else by label, so a file from before the table finds its rows.
+    match(s) {
+      const low = x => String(x).toLowerCase(), i = this.byId.get(s.item);
+      if (i && valued(i) && (this.inTable(i) || low(this.path(i)) === low(s.label))) return i;
+      const last = low(String(s.label).split(' / ').pop());
+      return this.items.find(x => valued(x) && low(this.path(x)) === low(s.label))
+        || this.items.find(x => valued(x) && this.inTable(x) && low(x.label) === last) || null;
+    }
+    // What a restore would change: [{ item, label, before, after, tx, restart }]; items this radio lacks in missing.
+    // A version 1 setting whose UHSDR item went with the table, as the table's row (V1); else as it came.
+    alias(s) {
+      if (this.match(s)) return s;
+      const a = V1.get(String(s.label).split(' / ').pop().toLowerCase());
+      return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
+    }
+    plan(list) {
+      const out = [], missing = [];
+      for (const s0 of list) {
+        const s = this.alias(s0), i = this.match(s);
+        if (!i || !valued(i) || !i.value || !(s.value >= i.value.min && s.value <= i.value.max)) { missing.push(s); continue; }
+        if (i.value.value !== s.value) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: s.text, value: s.value, tx: i.tx, restart: i.restart });
+      }
+      return { changes: out, missing };
+    }
+    // Sets each change; TX-related ones only when withTx. Returns { done, skipped, errors: [{ label, error }] }.
+    async restore(session, plan, withTx) {
+      const r = { done: 0, skipped: 0, errors: [] };
+      for (const c of plan.changes) {
+        if (c.tx && !withTx) { r.skipped++; continue; }
+        try { await this.set(session, c.item, c.value); r.done++; } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
+      }
+      return r;
+    }
+  }
+  function errorText(e) { return e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
+
+  const C = root.OprotoChan || require('./channels.js');
+  // A settings backup, or the channel backup with the settings beside its channels.
+  function backup(settings, radio, channelFile) {
+    const list = settings.backup(), sum = C.crc32(JSON.stringify(list));
+    if (channelFile) return JSON.stringify(Object.assign(JSON.parse(channelFile), { settings: list, settings_checksum: sum }), null, 1);
+    return JSON.stringify({ format: 'pmr171-settings', version: 2, model: radio.model, variant: radio.variant, settings: list, settings_checksum: sum }, null, 1);
+  }
+  // Reads either file; throws with a plain reason.
+  function readBackup(text, radio) {
+    let b;
+    try { b = JSON.parse(text); } catch (e) { throw new Error('This file is not a backup: it is not JSON.'); }
+    if (!b || !['pmr171-settings', 'pmr171-channels'].includes(b.format)) throw new Error('This file is not a backup.');
+    if (!Array.isArray(b.settings)) throw new Error('This backup holds no settings.');
+    if (C.crc32(JSON.stringify(b.settings)) !== b.settings_checksum) throw new Error('The backup\'s checksum does not match: the file was changed or cut short.');
+    if (b.model !== radio.model) throw new Error('This backup is from model ' + b.model + ' and this radio is model ' + radio.model + '.');
+    return b.settings;
+  }
+
+  // The front panel: press, hold and release by the key map's names, and the tuning encoder.
+  class Panel {
+    constructor(session) { this.session = session; this.held = new Set(); }
+    send(name, action, steps) {
+      if (!(name in O.KEYS)) return Promise.reject(new Error('No key ' + name));
+      return this.session.request(T.KEY, { key: O.KEYS[name], action, steps: steps || 0 }, [T.KEY_DONE]);
+    }
+    press(name) { return this.send(name, O.KeyAction.PRESS); }
+    hold(name) { return this.send(name, O.KeyAction.HOLD).then(r => { this.held.add(name); return r; }); }
+    release(name) { this.held.delete(name); return this.send(name, O.KeyAction.RELEASE); }
+    turn(steps) { return this.send('ENCODER', O.KeyAction.TURN, steps); }
+    releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
+  }
+
+  const api = { Settings, Panel, backup, readBackup, errorText, descParse };
+  root.OprotoSettings = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this);
