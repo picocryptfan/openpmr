@@ -35,11 +35,12 @@ static const uint32_t adc_channel[] = {
     ADC_CHANNEL_6, ADC_CHANNEL_7, ADC_CHANNEL_8, ADC_CHANNEL_9, ADC_CHANNEL_10,
 };
 
-uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
+/* meter-reads: METERS_READ_FAILED on a failed conversion, which the meters drop (a 0 was averaged in as a count) */
+static uint16_t Pmr171Meters_ReadCount(uint8_t adc, uint8_t ch)
 {
     ADC_HandleTypeDef *h = adc == 1 ? &hadc1 : adc == 3 ? &hadc3 : NULL;
     if (h == NULL || ch >= sizeof adc_channel / sizeof adc_channel[0])
-        return 0;
+        return METERS_READ_FAILED;
     ADC_ChannelConfTypeDef c = {
         .Channel = adc_channel[ch],
         .Rank = ADC_REGULAR_RANK_1,
@@ -50,14 +51,21 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
     };
     if (HAL_ADC_ConfigChannel(h, &c) != HAL_OK || HAL_ADC_Start(h) != HAL_OK
         || HAL_ADC_PollForConversion(h, 10) != HAL_OK)
-        return 0;
-    return (uint16_t)HAL_ADC_GetValue(h);
+        return METERS_READ_FAILED;
+    const uint32_t v = HAL_ADC_GetValue(h);
+    return v < METERS_READ_FAILED ? (uint16_t)v : (uint16_t)(METERS_READ_FAILED - 1u);   /* a count is never the flag */
+}
+
+uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
+{
+    const uint16_t v = Pmr171Meters_ReadCount(adc, ch);
+    return v == METERS_READ_FAILED ? 0u : v;   /* 0 on a failed conversion, as before (the keys' reads) */
 }
 
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
-    if (!meters_tick(m, ms, Pmr171Meters_Read, (uint16_t)ts.voltmeter_calibrate))
+    if (!meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate))
         return false;
     bool changed = pwmt.voltage != m->battery_10mv;
     pwmt.voltage = m->battery_10mv;
@@ -82,8 +90,9 @@ float Pmr171Meters_SwrGateW(void)
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     meters_t *m = Pmr171Meters_State();
-    uint16_t fwd = Pmr171Meters_Read(m->b->in.fwd_adc, m->b->in.fwd_ch);
-    uint16_t rev = Pmr171Meters_Read(m->b->in.rev_adc, m->b->in.rev_ch);
+    meters_key(m, ts.txrx_mode == TRX_MODE_TX);   /* meter-reads: the first TX result holds TX reads only */
+    uint16_t fwd = Pmr171Meters_ReadCount(m->b->in.fwd_adc, m->b->in.fwd_ch);
+    uint16_t rev = Pmr171Meters_ReadCount(m->b->in.rev_adc, m->b->in.rev_ch);
     /* the shown SWR's trim for the stock's band index (x1 when never imported or in no band, the cautious side) */
     const uint32_t tx_hz = RadioManagement_GetTXDialFrequency();
     uint8_t band = Pmr171EepromCal_BandIndex(tx_hz);
@@ -158,11 +167,21 @@ const char *Pmr171Meters_StartupTempRow(void)
     meters_t s;   /* a state of its own: the running meters and the fan rule's timing stay as they are */
     meters_init(&s, pmr171_rfpath_model, METERS_ANY_VARIANT);
     for (unsigned i = 0; i < METERS_TEMP_FIRST; i++) {
-        uint16_t bat = Pmr171Meters_Read(s.b->in.battery_adc, s.b->in.battery_ch);
-        uint16_t ntc = Pmr171Meters_Read(s.b->in.temp_adc, s.b->in.temp_ch);
+        uint16_t bat = Pmr171Meters_ReadCount(s.b->in.battery_adc, s.b->in.battery_ch);   /* meter-reads: a failed */
+        uint16_t ntc = Pmr171Meters_ReadCount(s.b->in.temp_adc, s.b->in.temp_ch);         /* read dropped, not 0 */
         meters_feed_adc1(&s, bat, ntc, (uint16_t)ts.voltmeter_calibrate);
     }
     return meters_temp_row(&s);
+}
+
+void Pmr171Meters_PwrRestart(void)
+{
+    meters_pwr_restart(Pmr171Meters_State());
+}
+
+int Pmr171Meters_PwrFailing(void)
+{
+    return meters_pwr_failing(Pmr171Meters_State());
 }
 
 int Pmr171Meters_PaTempFailed(void)

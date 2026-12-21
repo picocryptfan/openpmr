@@ -400,7 +400,7 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_swrsweep: $(SWS) $(TXP) test/test_swrsweep.c | build
+build/test_swrsweep: $(SWS) $(TXP) $(MTR) test/test_swrsweep.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_menuwalk: menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c test/test_menuwalk.c | build

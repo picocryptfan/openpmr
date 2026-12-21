@@ -166,7 +166,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         return;
     case PH_SETTLE:
         s->phase_ms += in->dt_ms;
-        if (s->phase_ms >= s->cfg.settle_ms) { s->phase = PH_DWELL; s->phase_ms = 0; }
+        if (s->phase_ms >= s->cfg.settle_ms) { s->phase = PH_DWELL; s->phase_ms = 0; o->restart = 1; }
         return;
     case PH_DWELL:
         if (in->reading)
@@ -177,6 +177,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
         }
         s->phase_ms += in->dt_ms;
         if (s->phase_ms < s->cfg.dwell_ms) return;
+        /* meter-reads: a point lasts until a fresh result comes (one every 5 reads), at most the wait more */
+        if (!s->n_read && s->phase_ms < (uint32_t)s->cfg.dwell_ms + SWS_READ_WAIT_MS) return;
         s->swr[s->idx] = s->n_read ? sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read)
                                    : SWS_UNREAD;
         o->changed = 1;
