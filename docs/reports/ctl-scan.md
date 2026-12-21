@@ -38,3 +38,9 @@ Branch `ctl-scan` from master 642cfbdf. Host only, no radio, no firmware build. 
 
 ## Next
 Write the Receive view's Scan (up, down) and Stop buttons and the scan line from the `scan` event (`web/index.html` line 402, beside the DSP section; cap bit 22), a `web/test/` test for them, then build firmware-pmr171 through `tools/build-uhsdr.sh` once no merge check runs, and give text, data and bss.
+
+## ctl-scan-2 (21 Dec 2026)
+- App (22ffcc24): a Scan section on the Receive view (`web/scan.js`, `web/scan-ui.js`, `index.html`, `nav.js`): Scan (as the radio's keys, the band or the channels, up or down), Skip and Stop, enabled from cap bit 22 and SCAN_STATE, the state shown in words. `web/test/scan.test.js` (4 tests; `web/scan.js` is not in c0817c0a, so they fail there); `nav.test.js`'s capability list gains `scan`.
+- The two glues: no target links `pmr171_oproto_glue.c` without `pmr171_chanui_glue.c`. Both are in the one `ifneq PMR171_BOARD` block of `uhsdr/mchf-eclipse/Makefile` (:239, lines :255 and :257). The host tests in `firmware/Makefile` take awk extracts of the oproto glue only (:898, :911, :915, :932, :1264), none holding `scan_state` (glue :858) or the SCAN_CTL case (glue :1297); panelsim includes only the header. No stub needed, no change made.
+- Tests on 22ffcc24: `node --test web/test/` 336 tests, 334 pass, 2 fail (serial-update.test.js:284, a lost link mid-write; the channels read of all 1000), neither touched by this change; rerun once, alone (serial-update.test.js and stockbackup.test.js): 31 pass, 0 fail.
+- Firmware build: not run (the job's call budget); left to the merge-check queue, which gives the size line.
