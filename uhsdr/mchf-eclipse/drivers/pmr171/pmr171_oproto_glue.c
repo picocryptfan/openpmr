@@ -787,6 +787,11 @@ static bool tx_busy(void)
     return ts.txrx_mode == TRX_MODE_TX || Pmr171Oproto_PttActive();
 }
 
+static bool keys_remote(const struct op_port *pt)   /* pair-prompt-3: its session may not switch the radio off */
+{
+    return opctl_allows(&pt->ctl, OPPAIR_DO_POWER_OFF) == OPPAIR_NO;
+}
+
 static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m, uint32_t now)
 {
     const uint8_t act = m->u.key.action;
@@ -802,7 +807,7 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         send_error(7u, m->type, seq);
         return;
     }
-    lk_remote = opctl_allows(&P->ctl, OPPAIR_DO_POWER_OFF) == OPPAIR_NO;   /* pair-prompt-3: a remote session's keys */
+    lk_remote = keys_remote(P);             /* pair-prompt-3: a remote session's keys */
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
