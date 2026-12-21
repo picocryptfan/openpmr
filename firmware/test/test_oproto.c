@@ -1465,11 +1465,17 @@ static void test_usb_route(void)
     oproto_usb_init(&u);                    /* N1 (#258 review 2): HELLO queued, then a KISS frame claimed */
     CHECK(rt(&u, hello, hn, false, false, false, false, 80) == hn, "N1: HELLO");
     pk[0] = 0xC0; pk[1] = 0x00; memcpy(pk + 2, bye, bn);
-    memcpy(pk + 2 + bn, (const uint8_t[]){ 0x01, 0x02, 0x03, 0x04, 0x08 }, 5);
-    k = rt(&u, pk, 2 + bn + 5, true, true, false, false, 81);
-    CHECK(k == 2 + bn + 5 && !u.bye, "N1: a BYE in a claimed KISS packet's data ends nothing: took %zu", k);
+    memcpy(pk + 2 + bn, (const uint8_t[]){ 0x01, 0x02, 0x03, 0x04, 0x08, 0xC0 }, 6);   /* the KISS frame closes */
+    k = rt(&u, pk, 2 + bn + 6, true, true, false, false, 81);
+    CHECK(k == 2 + bn + 6 && !u.bye, "N1: a BYE in a claimed KISS packet's data ends nothing: took %zu", k);
     CHECK(rt(&u, ptt_on, sizeof ptt_on, true, true, false, false, 82) == sizeof ptt_on, "N1: the claim holds");
-    CHECK(rt(&u, pk + 2, bn, true, true, false, false, 83) == bn && u.bye, "N1: a claimed BYE frame still ends it");
+    CHECK(rt(&u, pk + 2, bn, true, true, false, false, 83) == bn && u.bye, "N1: a claimed BYE frame after the closed KISS frame still ends it");
+
+    oproto_usb_init(&u);                    /* item 2 (#258 job 4): a BYE while a KISS frame is still open is KISS data */
+    CHECK(rt(&u, hello, hn, false, false, false, false, 84) == hn, "item 2: HELLO");
+    pk[0] = 0xC0; pk[1] = 0x00; memcpy(pk + 2, (const uint8_t[]){ 0x01, 0x02 }, 2);
+    CHECK(rt(&u, pk, 4, true, true, false, false, 85) == 4 && !u.bye, "item 2: an open KISS frame queued");
+    CHECK(rt(&u, bye, bn, true, true, false, false, 86) == bn && !u.bye, "item 2: a BYE inside the open KISS frame ends nothing");
 
     oproto_usb_init(&u);                    /* N4: after a BYE, an FT-817 EEPROM read at 0xC0xx is the CAT's */
     (void)rt(&u, bye, bn, false, true, false, false, 90);
