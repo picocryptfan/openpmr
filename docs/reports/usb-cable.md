@@ -34,4 +34,6 @@ Brief `docs/briefs/usb-cable.md`, branch `usb-cable` from `a85c919`. Design only
 5. Fallback if test 1 fails (SP, PA9, clock) or for Windows/iPhone: our own updater over the CDC link, with its writer in RAM while it writes sectors 1-9. Large.
 6. Later, optional: WRP on sector 0 by SWD, owner's OK.
 
+Dropped (21 Dec 2026, part of #237): the web app's update route through the ROM updater over WebUSB (`dfu.js`, `dfu-flow.js`, `dfu-ui.js`) is gone, by the owner's 8 Dec answer; the packaged app's WebKit has no WebUSB anyway. Updates go by the serial update (`docs/serial-update.md`) or the USB stick (`docs/install.md`). FW_UPDATE stays in the firmware for now.
+
 Next: coordinator review; then device test 1 with the owner.
