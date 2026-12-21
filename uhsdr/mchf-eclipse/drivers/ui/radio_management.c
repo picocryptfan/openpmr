@@ -325,14 +325,14 @@ const pa_power_levels_info_t mchf_power_levelsInfo =
 };
 
 #ifdef PMR171_BOARD
-/* power-steps-3: on the PMR-171 family (Pmr171EepromCal_PowerSteps) the level is 25 - step: 0 step 25 (the most), 24 step 1.
+/* power-steps-3: on the PMR-171 family (Pmr171EepromCal_PowerSteps) the level is 30 - step (steps-30): 0 step 30 (the most), 29 step 1.
  * No watts: mW 0 for all; the drive is the stock's rule (Pmr171EepromCal_HfFactor) at the step. */
 #define PS_(i) { .id = (power_level_t)(i), .mW = 0 }
 static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 {
         PS_(0), PS_(1), PS_(2), PS_(3), PS_(4), PS_(5), PS_(6), PS_(7), PS_(8), PS_(9),
         PS_(10), PS_(11), PS_(12), PS_(13), PS_(14), PS_(15), PS_(16), PS_(17), PS_(18), PS_(19),
-        PS_(20), PS_(21), PS_(22), PS_(23), PS_(24),
+        PS_(20), PS_(21), PS_(22), PS_(23), PS_(24), PS_(25), PS_(26), PS_(27), PS_(28), PS_(29),
 };
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
@@ -365,7 +365,7 @@ uint8_t RadioManagement_PowerStepSet(void)
 #endif
 }
 
-/* pa-panel: the power step 1-25 on the PMR-171 family (held to 1-25), as the link's STATE_SET set it; the
+/* pa-panel: the power step 1-30 on the PMR-171 family (held to 1-30), as the link's STATE_SET set it; the
  * one setter for the link and the PA panel. False, nothing changed, when the board is not in steps. */
 bool RadioManagement_SetPowerStep(uint8_t step)
 {

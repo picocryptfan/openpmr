@@ -43,6 +43,7 @@
 #define TXC_FMPL_FLOOR     10u        /* txc-fm-digi-2: the loop's lowest when it lowers P (0x08048b40-0x08048b48) */
 #define TXC_FMPL_START     TXC_FMPL_FLOOR /* ours: P at key-up (the stock's is 100); level x 10 / 100 is 0 for every level 0-7 */
 #define TXC_FMPL_STEPS     25u        /* our power steps; the stock's HF setting +0x2df is 0-20 W, one setting 1.25 of our steps */
+#define TXC_FMPL_TOP       30u        /* steps-30: steps 26-30 take step 25's target and cap (the stock's 0-20 W setting ends there) */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_DIGI, TXC_OTHER } txc_mode_t;

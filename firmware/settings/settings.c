@@ -45,8 +45,8 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
-static const st_opt_t o_tunepwr[] ST_BANK2 = { "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
-    "5", "4", "3", "2", "1", "as TX power", "" };   /* power-steps-3: the level index is 25 - step, 25 keep the TX step */
+static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
+    "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -185,8 +185,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The forward power an outside meter read at that step on FM." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
-    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,
-      "The power step a tune uses, 1-25 (25 the most). Steps are not watts: none is measured yet." },
+    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
+      "The power step a tune uses, 1-30 (30 the most, red above 25). Steps are not watts: none is measured yet." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },

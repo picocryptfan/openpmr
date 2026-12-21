@@ -44,7 +44,7 @@ static void test_keys_ind(void)
 {
     static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
         {"Watt protection", UK_SET_WATT, 673, 1, 50, 25}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
-        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 25, 25} };   /* settings.c's Transmit rows */
+        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 30, 30} };   /* steps-30 */   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
     CHECK(pp != NULL && pp->nrows == 10 && pp->row[0].src == UK_SRC_PWR);
     for (unsigned i = 0; pp != NULL && i < 3; i++) {
@@ -69,8 +69,10 @@ static void test_keys_ind(void)
     char t[24];
     uk_row_text(&pp->row[1], 21, t, sizeof t); CHECK(strcmp(t, "21 W") == 0);
     uk_row_text(&pp->row[2], 2, t, sizeof t); CHECK(strcmp(t, "wide open") == 0);
-    uk_row_text(&pp->row[3], 0, t, sizeof t); CHECK(strcmp(t, "25") == 0);
-    uk_row_text(&pp->row[3], 25, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
+    uk_row_text(&pp->row[3], 0, t, sizeof t); CHECK(strcmp(t, "30") == 0);   /* steps-30 */
+    uk_row_text(&pp->row[3], 5, t, sizeof t); CHECK(strcmp(t, "25") == 0);
+    uk_row_text(&pp->row[3], 29, t, sizeof t); CHECK(strcmp(t, "1") == 0);
+    uk_row_text(&pp->row[3], 30, t, sizeof t); CHECK(strcmp(t, "as TX power") == 0);
     CHECK(strlen(UK_NOTE_TX) <= 36 && strlen(UK_NOTE_MUTE) <= 36 && strlen(UK_NOTE_BOTH) <= 36);   /* the line's longest message: 36 */
 
     uk_state_t s;
@@ -711,7 +713,7 @@ static void test_panels(void)
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
         CHECK(pp != NULL && pp->nrows == 10 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
-              && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 25 && pp->row[0].step == 1 && !pp->row[0].wrap);
+              && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 30 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);
         CHECK(strcmp(t, "17") == 0);
@@ -721,16 +723,16 @@ static void test_panels(void)
     o = uk_press(&s, UK_ENC, 0, 0);   /* menus-fix: the row entered */
     CHECK(o.act == UK_A_PANEL_EDIT && s.edit == 1 && o.arg == 0);
     o = uk_press(&s, UK_TURN, 0, 100);
-    CHECK(o.act == UK_A_PANEL_SET && o.arg == 0 && s.val[UK_P_PA][0] == 25 && s.msg == NULL);
+    CHECK(o.act == UK_A_PANEL_SET && o.arg == 0 && s.val[UK_P_PA][0] == 30 && s.msg == NULL);   /* steps-30 */
     o = uk_press(&s, UK_TURN, 0, 1);
-    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 25);   /* held at 25, no wrap to 1 */
+    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 30);   /* held at 30, no wrap to 1 */
     o = uk_press(&s, UK_TURN, 0, -100);
     CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 1 && s.msg == NULL);
     o = uk_press(&s, UK_TURN, 0, 9);
     CHECK(s.val[UK_P_PA][0] == 10);
     o = uk_press(&s, UK_UD, 0, -1);   /* keys-ind: six rows now, the arrows move off the step and keep it */
     CHECK(s.row != 0 && s.val[UK_P_PA][0] == 10);
-    CHECK(uk_row_step(&s, UK_P_PA, 0, 0, 0) == 1 && uk_row_step(&s, UK_P_PA, 0, 40, 0) == 25);   /* the radio's 0 (not in steps) shows as 1 */
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 0, 0) == 1 && uk_row_step(&s, UK_P_PA, 0, 40, 0) == 30);   /* the radio's 0 (not in steps) shows as 1 */
     uk_press(&s, UK_MENU, 1, 0);   /* menus-fix: held, back to the main screen */
     o = uk_press(&s, UK_PA, 1, 0);   /* the hold: TX off asked for (keys-ind) */
     CHECK(o.act == UK_A_TX_LOCK && o.arg == 1 && s.panel == UK_P_NONE);

@@ -92,7 +92,7 @@ int Pmr171EepromCal_PowerSteps(void)
 
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step)
 {
-    const uint8_t s = pmr171_txcal.ok ? eepromcal_hfp_step(step, pmr171_txcal.range) : 0u;
+    const uint8_t s = pmr171_txcal.ok ? eepromcal_hfp_step_v(step, pmr171_txcal.range, pmr171_board.a) : 0u;   /* steps-30 */
     return s != 0u ? s : step;
 }
 
@@ -118,7 +118,7 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
     float f = 0, fo = 0;
     uint8_t other;   /* tx-vu-3: between bands, the nearest band's row, never above the other neighbour's */
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
-    const uint8_t s = eepromcal_hfp_step(step, pmr171_txcal.range);
+    const uint8_t s = eepromcal_hfp_step_v(step, pmr171_txcal.range, pmr171_board.a);   /* steps-30 */
     if (!pmr171_txcal.ok || !eepromcal_hfp_factor(pmr171_board.model, pmr171_board.a, &pmr171_hfp,
                                                   bi, pmr171_txcal.range, s, &f))
         return -1;

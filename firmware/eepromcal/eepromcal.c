@@ -607,11 +607,27 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
     return step < 1u ? 1u : step > top ? top : step;
 }
 
+uint8_t eepromcal_hfp_top(uint8_t range, uint8_t variant)
+{
+    static const uint8_t top[] = { EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS, EEPROMCAL_STEPS_TOP };   /* by A 0-2 */
+    if (eepromcal_hfp_stepmax(range) == 0u)
+        return 0u;
+    return variant < sizeof top / sizeof top[0] ? top[variant] : (uint8_t)EEPROMCAL_POWER_STEPS;
+}
+
+uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t range, uint8_t variant)
+{
+    const uint8_t top = eepromcal_hfp_top(range, variant);
+    if (top == 0u)
+        return 0u;
+    return step < 1u ? 1u : step > top ? top : step;
+}
+
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
-    const uint8_t top = eepromcal_hfp_stepmax(range);
-    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_POWER_STEPS
+    const uint8_t top = eepromcal_hfp_top(range, variant);   /* steps-30: 30 on A 2, 25 on the others */
+    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_STEPS_TOP
             || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
     if (s > top)

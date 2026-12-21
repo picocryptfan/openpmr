@@ -47,9 +47,9 @@ static const char *const o_usbfmt[] = {"receive audio", "I/Q for SDR"};   /* Set
 static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
 static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};
-/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 25 - step) */
+/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 30 - step, steps-30) */
 static const char *const o_txrange[] = {"filters", "regional", "wide open"};
-static const char *const o_tunepwr[] = {"25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
+static const char *const o_tunepwr[] = {"30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
     "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "as TX power"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
@@ -81,10 +81,10 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
     [UK_P_PA] = { "Power", UK_PA, 10, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
-        NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP),
+        NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 25, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
-        OPT("Tune power", o_tunepwr, 25, SET, UK_SET_TUNE_PWR),
+        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR),
         /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows themselves (one config id each,
          * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
          * before the panel first reads the rows: the Settings value replaces it at each open. */

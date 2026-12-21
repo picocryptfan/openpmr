@@ -738,32 +738,62 @@ static void test_power_store_step(void)
 {
     static const uint8_t old_store[3] = { 4, 5, 0 };   /* power level, tune level, marker */
     uint8_t l = old_store[0], t = old_store[1], d = old_store[2];
-    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24 && t == TXPR_TUNE_AS_TX && d == TXPR_MARK_STEPS,
-          "old store: 0.5 W is step 1 (level 24), tune as TX power stays, marked");
+    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == TXPR_POWER_STEPS - 1u && t == TXPR_TUNE_AS_TX && d == TXPR_MARK_STEPS,
+          "old store: 0.5 W is step 1 (level 29), tune as TX power stays, marked");
     l = 2; CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 2, "marked: a new store's level stays");
     static const uint8_t tune_step[TXPR_OLD_LEVELS] = { 25, 6, 2, 1, 1 };
     for (uint8_t o = 0; o <= TXPR_OLD_LEVELS; o++) {
         l = 0; t = o; d = 0;   /* FULL: the old highest */
-        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24, "old store, any level: step 1");
-        CHECK(o == TXPR_OLD_LEVELS ? t == TXPR_TUNE_AS_TX : t == 25 - tune_step[o], "old tune: the same drive's step");
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == TXPR_POWER_STEPS - 1u, "old store, any level: step 1");
+        CHECK(o == TXPR_OLD_LEVELS ? t == TXPR_TUNE_AS_TX : t == TXPR_POWER_STEPS - tune_step[o], "old tune: the same drive's step");
         CHECK(txpr_drive_step(o) == (o < TXPR_OLD_LEVELS ? tune_step[o] : 1), "drive step");
     }
     l = 4; t = 5; d = 0;
     CHECK(txpr_power_store_step(&l, &t, &d, 0) == 0 && l == 4 && t == 5 && d == 0, "not in steps: UHSDR's levels, not marked");
     /* power-steps-3: a store from power-steps-2's 1-20 builds (marker 1): TX step 1, tune the same drive's step */
-    static const uint8_t old20[][2] = { { 0, 0 }, { 10, 13 }, { 19, 24 }, { 20, 25 }, { 5, 7 } };   /* old tune level, new */
+    static const uint8_t old20[][2] = { { 0, 5 }, { 10, 18 }, { 19, 29 }, { 20, 30 }, { 5, 12 } };   /* old tune level, new (steps-30: level 30 - step) */
     for (unsigned i = 0; i < sizeof old20 / sizeof old20[0]; i++) {
         l = 3; t = old20[i][0]; d = 1;
-        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24 && t == old20[i][1] && d == TXPR_MARK_STEPS,
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == TXPR_POWER_STEPS - 1u && t == old20[i][1] && d == TXPR_MARK_STEPS,
               "1-20 store: TX step 1, tune %u to %u (got %u)", old20[i][0], old20[i][1], t);
     }
     l = 3; t = 7; d = TXPR_MARK_STEPS;
-    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 3 && t == 7, "1-25 store: kept");
+    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 3 && t == 7, "1-30 store: kept");
+    /* steps-30: a store from the 1-25 builds (marker 2) loads with the same steps: each level 5 up, its 25s 30 */
+    static const uint8_t old25[][4] = { { 0, 0, 5, 5 }, { 20, 24, 25, 29 }, { 24, 25, 29, 30 }, { 25, 10, 29, 15 }, { 12, 3, 17, 8 } };
+    for (unsigned i = 0; i < sizeof old25 / sizeof old25[0]; i++) {
+        l = old25[i][0]; t = old25[i][1]; d = 2;
+        const unsigned was = old25[i][0] >= 25u ? 1u : 25u - old25[i][0];
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == old25[i][2] && t == old25[i][3] && d == TXPR_MARK_STEPS
+              && txpr_step_set(l, 1) == was, "1-25 store: level %u tune %u to %u %u (got %u %u)", old25[i][0], old25[i][1],
+              old25[i][2], old25[i][3], l, t);
+    }
+    l = 0; t = 0; d = 2;
+    CHECK(txpr_power_store_step(&l, &t, &d, 0) == 0 && l == 0 && d == 2, "1-25 store, not in steps: kept");
     /* power-steps-3: a fresh store is step 5 (level 20) in steps, marked; else UHSDR's level 2 stays */
     l = 2; d = 0;
-    CHECK(txpr_power_fresh(&l, &d, 1) == 1 && l == 20 && TXPR_POWER_STEPS - l == 5 && d == TXPR_MARK_STEPS, "fresh store: step 5 (got level %u)", l);
+    CHECK(txpr_power_fresh(&l, &d, 1) == 1 && l == 25 && TXPR_POWER_STEPS - l == 5 && d == TXPR_MARK_STEPS, "fresh store: step 5 (got level %u)", l);
     l = 2; d = 0;
     CHECK(txpr_power_fresh(&l, &d, 0) == 0 && l == 2 && d == 0, "fresh store not in steps: UHSDR's default");
+}
+
+/* steps-30: at step 30 (level 0) the heat guard folds back to step 1 and returns, and the SWR trip and the
+ * watt protection still act: none of them reads the step */
+static void test_step30(void)
+{
+    const uint8_t l30 = (uint8_t)(TXPR_POWER_STEPS - 30u), l1 = (uint8_t)(TXPR_POWER_STEPS - 1u);
+    CHECK(TXPR_POWER_STEPS == 30u && l30 == 0 && txpr_step_set(l30, 1) == 30 && txpr_level_held(l30, 1) == l30
+          && txpr_lowest_step(l1, 1) && !txpr_lowest_step(l30, 1), "step 30 is level 0, step 1 level 29");
+    txpr_step_t s = { 0 };
+    CHECK(txpr_step(&s, 1, 1, l30, l30, l1) == l1, "step 30 hot: step 1");
+    CHECK(txpr_step(&s, 1, 1, l1, l1, l1) == TXPR_LEVEL_KEEP, "held at step 1");
+    CHECK(txpr_step(&s, 0, 0, l1, l1, l1) == l30, "unkeyed: step 30 back");
+    fresh(); swr_auto = 0; in.lowest_step = 0; tick(); key();
+    swr(3.5f, 25);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "step 30: 25 over in a row trips the SWR");
+    fresh(); swr_auto = 0; in.lowest_step = 0; in.watt_w = 21; tick(); key();
+    watt(24.3f, 25);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "step 30: the watt protection trips");
 }
 
 /* legacy-temp: the meters' output fed through, as the glue does each 10 ms tick:
@@ -1054,10 +1084,11 @@ int main(void)
     test_swr_step();
     test_tune_hold();
     test_power_store_step();
+    test_step30();
     /* tx-carrier-3, tx-review-5 finding 5: in steps, by the levels table; never a UHSDR level */
-    CHECK(txpr_level_held(25, 1) == 24 && txpr_step_set(25, 1) == 1, "stored level 25 in steps: step 1");
-    for (uint8_t l = 0; l < 25; l++)
-        CHECK(txpr_step_set(l, 1) == 25 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 25u - l);
+    CHECK(txpr_level_held(30, 1) == 29 && txpr_step_set(30, 1) == 1, "stored level 30 in steps: step 1");
+    for (uint8_t l = 0; l < 30; l++)
+        CHECK(txpr_step_set(l, 1) == 30 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 30u - l);
     CHECK(txpr_step_set(25, 0) == 0 && txpr_step_set(4, 0) == 0 && txpr_level_held(25, 0) == 25, "not in steps: 0, level kept");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

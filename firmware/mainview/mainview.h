@@ -80,6 +80,9 @@ const char *mv_fmt_pa(int high, uint32_t mw, char *out);
 /* power-steps: the PMR-171's power step, "PA H 20"; the step in effect, then the step set in brackets
  * when the range holds it lower ("PA L 10 (15)"). Never watts. */
 const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out);
+/* steps-30 (the owner, 21 Dec 2026): a power step above the stock's top drive, 25, is drawn red wherever it shows */
+#define MV_PSTEP_STOCK_TOP 25u
+int mv_pstep_red(unsigned step);
 
 /* The strip's T, as the stock's (tuner.h's tun_icon_t): 1 off, dim grey; 2 on, white; 3 matched,
  * green; 4 a failed tune, grey; 0 (no tuner) and anything else 0, not drawn. */

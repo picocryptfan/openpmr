@@ -102,7 +102,7 @@ typedef enum
     PA_LEVEL_LOW,
     PA_LEVEL_MINIMAL,
 #ifdef PMR171_BOARD
-    PA_LEVEL_TUNE_KEEP_CURRENT = 25   /* power-steps-3: past the PMR-171's 25 steps, levels 0-24 */
+    PA_LEVEL_TUNE_KEEP_CURRENT = 30   /* steps-30: past the PMR-171's 30 steps, levels 0-29 */
 #else
     PA_LEVEL_TUNE_KEEP_CURRENT
 #endif
@@ -121,7 +121,7 @@ typedef struct {
 
 extern const pa_power_levels_info_t mchf_power_levelsInfo;
 #ifdef PMR171_BOARD
-#define PMR171_POWER_STEPS 25u   /* power-steps-3: the PMR-171 family's power is a step 1-25, level 25 - step */
+#define PMR171_POWER_STEPS 30u   /* steps-30: the PMR-171 family's power is a step 1-30, level 30 - step; above 25 drawn red */
 #endif
 /* power-steps: the levels in use (the PMR-171's 20 steps, or UHSDR's five), the lowest level (the fold-back's),
  * the step set and the step in effect (0 when the levels are UHSDR's) */

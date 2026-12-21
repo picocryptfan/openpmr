@@ -554,6 +554,22 @@ static void test_hfp(void)
     }
     CHECK(eepromcal_hfp_step(0, 0) == 1 && eepromcal_hfp_step(0, 1) == 1 && eepromcal_hfp_step(30, 0) == 25 && eepromcal_hfp_step(5, 2) == 0);
     CHECK(eepromcal_hfp_stepmax(0) == 25 && eepromcal_hfp_stepmax(1) == 25 && eepromcal_hfp_stepmax(2) == 0);   /* range-1-hold: was 12 */
+    /* steps-30: A 2's rule goes on past 25 (more drive than 25, never past the 0.55 cap); A 0, 1 and 3 hold 25;
+     * a step past 30 has none */
+    for (uint8_t s = 26; s <= 30; s++) {
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f)
+              && f > 0.70f * 0.55f && f < EEPROMCAL_HFP_CAP);
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f));
+        CHECK(eepromcal_hfp_step_v(s, 0, 2) == s && eepromcal_hfp_step_v(s, 1, 2) == s && eepromcal_hfp_step_v(s, 0, 3) == 25
+              && eepromcal_hfp_step_v(s, 0, 0) == 25 && eepromcal_hfp_step_v(s, 1, 1) == 25 && eepromcal_hfp_step_v(s, 2, 2) == 0);
+        CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, s, &f) && near(f, (float)t.b[2][19] / 100.0f * 0.55f));   /* B ends at 25's */
+        CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f));
+    }
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f) && !eepromcal_hfp_factor(P6, 3, &t, 2, 0, 31, &f));
+    CHECK(eepromcal_hfp_top(0, 2) == 30 && eepromcal_hfp_top(1, 2) == 30 && eepromcal_hfp_top(2, 2) == 0 && eepromcal_hfp_top(0, 3) == 25
+          && eepromcal_hfp_top(0, 0) == 25 && eepromcal_hfp_top(0, 255) == 25);
+    for (uint8_t s = 1; s <= 25; s++)
+        CHECK(eepromcal_hfp_step_v(s, 0, 2) == s && eepromcal_hfp_step_v(s, 1, 3) == s);
     /* range-1-hold (issue #15): a range-1 radio's drive rises at every step past 12, to row x 0.55 at 25;
      * a row of 40 gives the issue's 40 m figures (0.0968 at step 11, 0.1056 at 12, flat to 25 before) */
     {
@@ -583,9 +599,9 @@ static void test_hfp(void)
      * another model, nothing loaded */
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 12, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 16, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_NO_BAND, 0, 10, &f));
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 26, &f)
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 31, &f)
           && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 0, &f) && !eepromcal_hfp_factor(P6, 3, &t, 4, 1, 0, &f)
-          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 26, &f));
+          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f)   /* steps-30: past 30 */);
     CHECK(!eepromcal_hfp_factor(0u, 2, &t, 3, 0, 10, &f) && !eepromcal_hfp_factor(7u, 3, &t, 2, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, NULL, 3, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, NULL));
     put(513, 251);                       /* band 3's row out of range: that band alone refused */
