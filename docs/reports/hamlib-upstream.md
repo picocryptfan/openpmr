@@ -1,6 +1,6 @@
 # Hamlib pull request: PMR-171 split, levels and tuner (21 Dec 2026, not sent)
 
-Local branch `pmr171-levels` in `~/Work/hamlib`, from Hamlib master `814b01163`, not pushed anywhere: `6e2775a44` split, `5a6e2db67` levels, `c62b57a99` tuner. `tools/hamlib/pmr171-levels.patch` is `git format-patch --stdout master..pmr171-levels`, and `git apply --check` takes it on master. The code is the one in `41e56c577` (the catsim run's) less one doubled separator line.
+Local branch `pmr171-levels` in `~/Work/hamlib`, from Hamlib master `814b01163`, not pushed anywhere: `6e2775a44` split, `5a6e2db67` levels, `c62b57a99` tuner, `c2b2de2e3` the S-meter scale, `ac831395f` the tuner config. `tools/hamlib/pmr171-levels.patch` is `git format-patch --stdout master..pmr171-levels`, and `git apply --check` takes it on master. The code is the one in `41e56c577` (the catsim run's) less one doubled separator line.
 
 ## Pull request text
 
@@ -9,8 +9,10 @@ Title: guohetec: PMR-171 split on 0x1C, RFPOWER and meter levels, TUNER
 Three commits for the PMR-171 driver in `rigs/guohetec/pmr171.c`:
 
 1. `fix(guohetec): set PMR-171 split with command 0x1C`. The radio sets split with command 0x1C (data 1 on, 0 off) and echoes it. The driver sent command 0x07, the PTT command, with 0x1C as its data byte, and the on/off value went to `pmr171_send_cmd2()`'s response flag, so it never reached the radio. Split now goes out as 0x1C through a new `pmr171_transact()`, which checks that the reply carries the same command and a good CRC; a missing or wrong reply fails the call.
-2. `feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and SWR levels`. Set RFPOWER with 0x28 (0-100); get RFPOWER returns the value the driver last set, since no command reads it back. RAWSTR, STRENGTH, RFPOWER_METER and SWR come from the meter command 0x2D: the S-meter (0-15) in receive, the power bar (0-127) in transmit, and the last TX reading of the lower meter for SWR (value x 4). RFPOWER_METER is the bar's share of full scale, because the reply doesn't say which power range the radio is in.
-3. `feat(guohetec): PMR-171 TUNER function`. 0x21 with data 0 or 1 is a short press of the TUNE key, a toggle, and nothing reports the tuner's state, so the driver presses only when the state asked for differs from the one it last set, and get_func returns that state. The long press, which starts a tune, is never sent.
+2. `feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and SWR levels`. Set RFPOWER with 0x28 (0-100); get RFPOWER returns the value the driver last set, since no command reads it back. RAWSTR, STRENGTH, RFPOWER_METER and SWR come from the meter command 0x2D: the S-meter (0-33) in receive, the power bar (0-127) in transmit, and the last TX reading of the lower meter for SWR (value x 4). RFPOWER_METER is the bar's share of full scale, because the reply doesn't say which power range the radio is in.
+3. `feat(guohetec): PMR-171 TUNER function`. 0x21 with data 0 or 1 is a short press of the TUNE key, a toggle, and nothing reports the tuner's state, so the driver presses only when the state asked for differs from its record.
+4. `fix(guohetec): PMR-171 S-meter count runs 1-33 on UHSDR's table, not 0-15`. The radio sent count 18 on a receive signal, which the driver clamped to 15. The firmware takes the count from UHSDR's S_Meter_Cal_dbm table: 1 below S1, a count per half S-unit to 18 at S9, then 5 dB a count to 33 at S9+75. RAWSTR now runs 0-33 and `str_cal` follows that table.
+5. `fix(guohetec): refuse a PMR-171 TUNER set until the tuner state is known`. A press from an unknown state inverted an on tuner. A new config, `tuner` (unknown, off or on, `-C tuner=on`), gives the state the radio shows; until it is given, a TUNER set is refused with "Feature not available" and nothing is sent.
 
 Testing: each commit builds with no warnings in `pmr171.c`, and `make -C tests check TESTS=testguohetec` passes on the last one. The driver was tested against the radio's CAT protocol: split on and off, RFPOWER set and read, the S-meter in receive, the power meter and SWR in transmit, and the tuner on and off, all through `rigctl`.
 
