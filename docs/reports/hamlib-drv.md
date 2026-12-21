@@ -26,8 +26,14 @@ Job of 21 Dec 2026, branch `hamlib-drv`. Brief: `hamlib-drv` (coordinator's brie
 
 ## Tests
 
-- `make -C firmware hamlib`, system rigctl 4.7.2, on b540fbfa: 33 passed, 0 failed, of 33.
+- `make -C firmware hamlib`, system rigctl 4.7.2, on b540fbfa: 33 passed, 0 failed, of 33 (6 answers differ from the radio, the 5 modes sent as 0xFF and ptt-outside, as before).
+- The patched `pmr171.c` compiled alone (`make rigs/guohetec/libhamlib_guohetec_la-pmr171.lo` in `~/Work/hamlib`, configured with `--prefix=$HOME/.local/hamlib-openpmr`): no errors, no warnings. A first try failed on `LVL_RFPOWER` undeclared; the patch includes `idx_builtin.h` for it.
+- Not run: the full Hamlib build and install, and `hamlib.sh` with the patched rigctl (the new rows). Merge check `check-205` was running, with 3 more queued (`mcq-status.txt`, 07:22 UTC), and the brief holds a Hamlib build while one runs. So the new rows' expected answers are written from the code, not from a run.
+
+## Dependencies, permissions
+
+None added to the repository. Hamlib is cloned at `~/Work/hamlib` (master `814b01163`, local branch `openpmr-pmr171`, one local commit, nothing pushed anywhere) and configured, not built.
 
 ## Next
 
-Build Hamlib under `~/.local/hamlib-openpmr` once no merge check runs, run `hamlib.sh` with `RIGCTL` set, save the patch, open the draft PR.
+When no merge check runs: `cd ~/Work/hamlib && make -j4 && make install` (installs to `~/.local/hamlib-openpmr` only), then `cd <worktree> && RIGCTL=$HOME/.local/hamlib-openpmr/bin/rigctl make -C firmware hamlib`, fix any row whose answer or event differs, and add the counts here.

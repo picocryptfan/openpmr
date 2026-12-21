@@ -50,4 +50,4 @@ RIGCTL=$HOME/.local/hamlib-openpmr/bin/rigctl make -C firmware hamlib
 
 It runs the 33 rows that pass with 4.7.2, with split checked on 0x1C, and adds rows for each level and the tuner. With a `rigctl` that lacks the patch, it runs the 33 rows as before.
 
-The patch has been tested on the host only, not on the radio.
+State on 21 Dec 2026: the patched driver compiles without warnings; the new rows have not run yet, and nothing in the patch has run on the radio.
