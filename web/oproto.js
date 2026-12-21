@@ -7,7 +7,11 @@
   const CLIENT_MIN = 64, NAME_MAX = 32, MEM_NAME_MAX = 16, IDLE_MS = 500;
   const PTT_REPEAT_MS = 250, PTT_TIMEOUT_MS = 1000;
   const SRC_POINTS = 512, POINTS_MIN = 32, RATE_MAX = 30, BT_STREAM_BPS = 8000, SPECTRUM_HEAD = 15;
-  const MODE_MAX = 7, VERSION = { major: 1, minor: 6 };
+  const MODE_MAX = 7, VERSION = { major: 1, minor: 8 };   // 1.8 ctl-vfo, after 1.7 (ctl-tune, #241)
+  // VFO_CTL (0xA3, 1.8): 0 A/B, 1 VFO A, 2 VFO B, 3 A=B, 4 split (0 off, 1 on), 5 RIT and 6 XIT (Hz, +-1200, 0 off)
+  const Vfo = { SWAP: 0, A: 1, B: 2, COPY: 3, SPLIT: 4, RIT: 5, XIT: 6 }, VFO_OFFSET_MAX = 1200;
+  const vfoBad = (a, v) => a > Vfo.XIT || (a === Vfo.SPLIT && v !== 0 && v !== 1)
+    || ((a === Vfo.RIT || a === Vfo.XIT) && Math.abs(v) > VFO_OFFSET_MAX);
   const PONG_COUNTS = ['too_big', 'bad_crc', 'bad_len', 'idle_drops']; // PONG's 1.2 tail, radio to a 1.2 client
   const CHAN_MODE_MAX = 10, CHAN_NAME_MAX = 32, CHAN_RANGES = 4, CHAN_POWERS = 8, CF_SKIP = 1, CF_TX_OFF = 2, DCS_INVERT = 0x8000;
   const CHAN_STEP_MAX = 25; // chan-steps: POWER_STEP (0x0D), 0 as the VFO, 1-25
@@ -43,7 +47,7 @@
     JS8_LIST: 0x9A, JS8_MSG: 0x9B, JS8_TABLE: 0x9C, JS8_CTL: 0x9D, JS8_SEND: 0x9E, JS8_TX: 0x9F,
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
     HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
-    TIME_SET: 0xA6,
+    TIME_SET: 0xA6, VFO_CTL: 0xA3,
     TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
@@ -64,7 +68,7 @@
     'FT4', 'Olivia', 'NavTex', 'DSC', 'Feld Hell', 'APRS', 'SSTV', 'WeFax'];
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
-    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29 };
+    CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, VFO: 1 << 21, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29 };
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -228,6 +232,7 @@
     [T.SSTV_ROW]: ['BBHH', ['pic', 'mode', 'row', 'x0'], ['px', 'rest', 320, false]],
     [T.SSTV_PUT]: ['BBHH', ['pic', 'mode', 'row', 'x0'], ['px', 'rest', 320, false]],
     [T.SSTV_SEND]: ['BB', ['action', 'mode']],
+    [T.VFO_CTL]: ['Bh', ['action', 'value']],   // ctl-vfo (1.8)
     [T.WEFAX_LINE]: ['BHHH', ['pic', 'line', 'width', 'x0'], ['px', 'rest', 320, false]],
     [T.WEFAX_STATE]: ['BHHhH', ['state', 'lpm', 'ioc', 'offset_dhz', 'lines']],
     [T.FW_UPDATE]: ['', []],
@@ -577,6 +582,7 @@
     return { utc_ms: Number(dv.getBigUint64(0, true)), rtt_ms: dv.getUint16(8, true) };
   }
   CONTROL_TYPES.add(T.TIME_SET);
+  CONTROL_TYPES.add(T.VFO_CTL);   // ctl-vfo (1.8)
 
   // HOP_STATE (0xA4, radio, hop cap bit 20): u8 on, u8 rate, u16 channels, u8 time source, u8 synced,
   // u64 slot (a safe-integer Number), u32 refused TX dwells
@@ -664,6 +670,7 @@
       || (type === T.FT8_CTL && f.mode >= FT8_MODES.length && f.mode !== FT8_OLIVIA) || (type === T.FT8_SEND && (f.action > Ft8Send.TEXT || f.parity > 1)) || (type === T.FT8_CLOCK && f.utc_ms >= FT8_DAY_MS)
       || (type === T.JS8_SEND && (f.action > 4 || (f.action === 4 && f.value > 0x7F)))
       || (type === T.JS8_CTL && (f.mode >= JS8_MODES.length || f.offset_ms < -JS8_OFFSET_MAX || f.offset_ms > JS8_OFFSET_MAX))
+      || (type === T.VFO_CTL && vfoBad(f.action, f.value))
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
@@ -883,7 +890,7 @@
     ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
-    encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
+    Vfo, VFO_OFFSET_MAX, encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
     UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };

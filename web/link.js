@@ -208,6 +208,7 @@
 
     getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
     setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
+    vfo(fields) { return this.request(T.VFO_CTL, fields, [T.STATE]); }   // ctl-vfo (1.8): A/B, A=B, split, RIT, XIT
     subscribe(stream, rate, points) {
       if (stream === O.Stream.SPECTRUM) this.lastFrame = null;
       return this.request(T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);

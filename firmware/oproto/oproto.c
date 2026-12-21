@@ -391,6 +391,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_SSTV_SEND:
         w8(&w, m->u.sstv_send.action); w8(&w, m->u.sstv_send.mode);
         break;
+    case OP_VFO_CTL:   /* ctl-vfo (1.8) */
+        w8(&w, m->u.vfo_ctl.action); w16(&w, (uint16_t)m->u.vfo_ctl.value);
+        break;
     case OP_WEFAX_LINE:
         w8(&w, m->u.wefax_line.pic); w16(&w, m->u.wefax_line.line); w16(&w, m->u.wefax_line.width); w16(&w, m->u.wefax_line.x0);
         wbytes(&w, m->u.wefax_line.px, ((size_t)m->u.wefax_line.n + 1u) / 2u);
@@ -949,6 +952,11 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         FIXED_OK();
         if (m->u.sstv_send.action > 1u || (m->u.sstv_send.action && m->u.sstv_send.mode >= OPROTO_SSTV_MODES)) return OPE_BAD_VALUE;
         break;
+    case OP_VFO_CTL:   /* ctl-vfo (1.8) */
+        m->u.vfo_ctl.action = r8(&r); m->u.vfo_ctl.value = (int16_t)r16(&r);
+        FIXED_OK();
+        if (oproto_vfo_ctl_check(m->u.vfo_ctl.action, m->u.vfo_ctl.value)) return OPE_BAD_VALUE;
+        break;
     case OP_WEFAX_LINE: {
         uint16_t len;
         m->u.wefax_line.pic = r8(&r); m->u.wefax_line.line = r16(&r); m->u.wefax_line.width = r16(&r); m->u.wefax_line.x0 = r16(&r);
@@ -1184,6 +1192,14 @@ size_t oproto_frame_msg(const struct oproto_msg *m, uint8_t seq, uint8_t *out, s
     return (size_t)n + OPROTO_HEADER + 2u;
 }
 
+int oproto_vfo_ctl_check(uint8_t action, int16_t value)
+{
+    if (action > OPROTO_VFO_ACTION_MAX) return -1;
+    if (action == OPROTO_VFO_SPLIT && value != 0 && value != 1) return -1;
+    if ((action == OPROTO_VFO_RIT || action == OPROTO_VFO_XIT) && (value > OPROTO_VFO_OFFSET_MAX || value < -OPROTO_VFO_OFFSET_MAX)) return -1;
+    return 0;
+}
+
 uint8_t oproto_type_from(uint8_t type)
 {
     switch (type) {
@@ -1195,7 +1211,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_VFO_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
@@ -1226,7 +1242,7 @@ bool oproto_needs_control(const struct oproto_msg *m)
     case OP_FT8_STATION: case OP_PACKET:   /* PACKET from a client asks to send it */
     case OP_JS8_CTL: case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_FW_UPDATE: case OP_VFO_CTL:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ:   /* UPDATE_GET reads only */
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */

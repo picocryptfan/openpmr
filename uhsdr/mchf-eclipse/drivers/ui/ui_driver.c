@@ -1342,7 +1342,8 @@ void UiAction_CopyVfoABQuiet(void)
 static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s
 /* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
  * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
-static bool UiDriver_AbCopyKeyed(void)
+bool UiDriver_AbCopyKeyed(void);   /* ctl-vfo-2: also the link's A=B (pmr171_oproto_glue.c, vfo_ctl) */
+bool UiDriver_AbCopyKeyed(void)
 {
 	if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune)
 	{

@@ -319,6 +319,14 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
       <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
       <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>
     <p class="sheet-hint">Type MHz or kHz in the dial and press Enter.</p>
+    <div id="vfo-row" role="group" aria-label="VFO, split, RIT and XIT" hidden>
+      <p class="sheet-hint" id="vfo-now"></p>
+      <button type="button" id="vfo-swap" aria-label="Switch to the other VFO, as the radio's A/B key" disabled>A/B</button>
+      <button type="button" id="vfo-copy" aria-label="Copy this VFO into the other, as A/B held" disabled>A=B</button>
+      <label class="lab"><input type="checkbox" id="vfo-split" disabled> Split</label>
+      <label class="lab" title="RIT and XIT are one choice: setting one turns the other off">RIT, Hz <input type="number" id="vfo-rit" min="-1200" max="1200" step="20" value="0" disabled></label>
+      <label class="lab" title="RIT and XIT are one choice: setting one turns the other off">XIT, Hz <input type="number" id="vfo-xit" min="-1200" max="1200" step="20" value="0" disabled></label>
+    </div>
   </div>
   <div class="sheet-btns">
     <button type="button" class="sheet-btn" id="sb-mode" aria-controls="sheet-mode" aria-expanded="false">Mode</button>
@@ -1094,6 +1102,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="contest.js"></script>
 <script src="strip.js"></script>
 <script src="demo.js"></script>
+<script src="vfo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
 <script src="ft8-ui.js"></script>

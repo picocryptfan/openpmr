@@ -559,6 +559,8 @@ _C992 = bytes((i * 7 + 3) & 0xFF for i in range(992))
 _LAST = bytes(range(40)) + b"\xff" * 24            # the last chunk, padded with 0xFF to 32
 _FF32 = b"\xff" * 32
 SPECS_15 = [
+    ("vfo_ctl_rit", T.VFO_CTL, 42, {"action": 5, "value": -340}),   # ctl-vfo (1.8)
+    ("vfo_ctl_split", T.VFO_CTL, 43, {"action": 4, "value": 1}),
     ("update_begin", T.UPDATE_BEGIN, 40, {"size": _IMG, "sha256": _SHA, "model": 6, "variant": 0, "chunk": 992, "first": _FIRST}),
     ("update_begin_unstated", T.UPDATE_BEGIN, 41, {"size": 32, "sha256": _SHA, "model": 255, "variant": 255, "chunk": 32, "first": _FIRST}),
     ("update_state", T.UPDATE_STATE, 0, {"state": 4, "reason": 0, "next": 1984, "size": _IMG, "sha256": _SHA,
@@ -584,6 +586,10 @@ def _ub(size=_IMG, chunk=992):
 
 
 BAD_PAYLOAD_15 = [
+    ("vfo_ctl_action", "bad_value", T.VFO_CTL, b"\x07\x00\x00"),   # ctl-vfo (1.8)
+    ("vfo_ctl_split_2", "bad_value", T.VFO_CTL, b"\x04\x02\x00"),
+    ("vfo_ctl_rit_past", "bad_value", T.VFO_CTL, struct.pack("<Bh", 5, 1220)),
+    ("vfo_ctl_short", "bad_length", T.VFO_CTL, b"\x00\x00"),
     ("update_begin_short", "bad_length", T.UPDATE_BEGIN, _ub()[:-1]),
     ("update_begin_long", "bad_length", T.UPDATE_BEGIN, _ub() + b"\x00"),
     ("update_begin_chunk_0", "bad_value", T.UPDATE_BEGIN, _ub(chunk=0)),
@@ -682,3 +688,15 @@ def test_state_rit_xit():
     assert d["rit_hz"] == -340 and d["xit_hz"] == 1200 and d["power_step"] == 0
     assert "rit_hz" not in decode_payload(T.STATE, p[:15])
     assert len(encode_payload(T.STATE, dict(f, rit_hz=0, xit_hz=0))) == 14
+
+
+def test_vfo_ctl():
+    """ctl-vfo (1.8): VFO_CTL 0xA3, cap bit 21, control; u8 action, s16 value"""
+    from pmr171.oproto import CAP_VFO, MINOR, VFO_XIT, vfo_ctl_bad
+    assert T.VFO_CTL == 0xA3 and CAP_VFO == 1 << 21 and MINOR == 8 and VFO_XIT == 6
+    assert needs_control(T.VFO_CTL, {"action": 0, "value": 0})
+    assert encode_payload(T.VFO_CTL, {"action": 6, "value": -1200}) == bytes((6, 0x50, 0xFB))
+    assert decode_payload(T.VFO_CTL, bytes((3, 0xFF, 0x7F))) == {"action": 3, "value": 32767}   # A=B: value not read
+    assert [vfo_ctl_bad(*a) for a in ((4, 1), (4, -1), (5, 1200), (5, -1201), (7, 0), (0, 999))] == [False, True, False, True, True, False]
+    with pytest.raises(OprotoError):
+        decode_payload(T.VFO_CTL, bytes((4, 2, 0)))
