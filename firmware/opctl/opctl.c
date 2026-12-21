@@ -423,6 +423,23 @@ void opctl_clock(struct opctl *c, uint32_t utc_s) { c->utc_s = utc_s; }
 
 uint8_t opctl_allows(const struct opctl *c, uint8_t what) { return oppair_allows(c->remote, c->role, what); }
 
+bool opctl_relay_begin(struct opctl *c, uint8_t slot, uint32_t id_low, uint32_t id_high, struct opctl_relay *was)
+{
+    if (c->remote || c->pairs == NULL || slot >= OPPAIR_SLOTS
+        || oppair_find(c->pairs, id_low, id_high, c->utc_s) != slot)
+        return false;
+    was->remote = c->remote; was->role = c->role; was->slot = c->slot;
+    c->remote = true;
+    c->slot = slot;
+    c->role = c->pairs->rec[slot].role;
+    return true;
+}
+
+void opctl_relay_end(struct opctl *c, const struct opctl_relay *was)
+{
+    c->remote = was->remote; c->role = was->role; c->slot = was->slot;
+}
+
 bool opctl_may_retune(const struct opctl *c, const struct opctl_radio *r)
 {
     return !c->ptt && !r->tx && !r->tx_req;

@@ -396,6 +396,11 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_REMOTE:
         w32(&w, m->u.remote.id_low); w32(&w, m->u.remote.id_high);
         break;
+    case OP_RELAY:
+        if (m->u.relay_frame.len > OPROTO_RELAY_INNER_MAX || (m->u.relay_frame.len && !m->u.relay_frame.p)) return -1;
+        w8(&w, m->u.relay_frame.slot); w32(&w, m->u.relay_frame.id_low); w32(&w, m->u.relay_frame.id_high);
+        w8(&w, m->u.relay_frame.type); wbytes(&w, m->u.relay_frame.p, m->u.relay_frame.len);
+        break;
     case OP_FW_UPDATE_STATE:
         w8(&w, m->u.fw_update.answer); w8(&w, m->u.fw_update.why);
         break;
@@ -970,6 +975,16 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.remote.id_low = r32(&r); m->u.remote.id_high = r32(&r);
         if (r.bad) return OPE_BAD_LENGTH;
         break;
+    case OP_RELAY: {
+        m->u.relay_frame.slot = r8(&r); m->u.relay_frame.id_low = r32(&r); m->u.relay_frame.id_high = r32(&r);
+        m->u.relay_frame.type = r8(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        if (m->u.relay_frame.slot >= OPROTO_PAIR_SLOTS) return OPE_BAD_VALUE;
+        uint16_t len;
+        m->u.relay_frame.p = rrest(&r, &len);
+        m->u.relay_frame.len = len;
+        break;
+    }
     case OP_FW_UPDATE_STATE:
         m->u.fw_update.answer = r8(&r); m->u.fw_update.why = r8(&r);
         if (r.bad) return OPE_BAD_LENGTH;
@@ -1254,7 +1269,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
-    case OP_PAIR: case OP_PAIR_LIST: case OP_PAIR_REVOKE: case OP_REMOTE:
+    case OP_PAIR: case OP_PAIR_LIST: case OP_PAIR_REVOKE: case OP_REMOTE: case OP_RELAY:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
@@ -1552,6 +1567,54 @@ static void link_drop_ptt(struct oproto_link *l, uint8_t reason, bool tell)
     if (tell) link_ptt_state(l, -1, 0, reason, 0);
 }
 
+/* The checks every message passes after its decode and the session's own handling: a relayed one's too (RELAY) */
+static void link_deliver(struct oproto_link *l, uint8_t seq, struct oproto_msg *m)
+{
+    const uint8_t type = m->type;
+    if (oproto_needs_control(m) && l->access != OPA_CONTROL) {
+        if (type == OP_PTT) link_ptt_state(l, seq, 0, OPP_LISTEN_ONLY, 0);
+        else { key_set_wipe(m); link_error(l, OPE_LISTEN_ONLY, type, seq, 0); }
+        return;
+    }
+    if (type == OP_KEY_SET && ((l->kind != OPL_USB && l->kind != OPL_BT) || m->relay.on)) {   /* never over an open LAN
+                                                                                              link, nor relayed from one */
+        key_set_wipe(m);
+        link_error(l, OPE_LINK_REFUSED, type, seq, 0);
+        return;
+    }
+    if (type == OP_PTT) {
+        if (m->u.ptt.on && l->ka.keyed) { oproto_ka_set(&l->ka, true, l->now_ms); return; }  /* the keep-alive */
+        if (!m->u.ptt.on) oproto_ka_set(&l->ka, false, l->now_ms);
+    }
+    if (l->h->on_msg) l->h->on_msg(l->ctx, l, seq, m);
+    key_set_wipe(m);
+}
+
+/* RELAY (1.10): the app's frame for a paired LAN remote, run as that remote's: the link marks the inner message with
+   the slot and id, and the glue checks them against the radio's own paired list (opctl_relay_begin). It answers by
+   RELAY's sequence. Never inside RELAY: the session's own messages (HELLO, BYE, PING, CONTROL), PAIR, REMOTE, RELAY. */
+static void link_relay(struct oproto_link *l, uint8_t seq, const struct oproto_msg *r)
+{
+    const uint8_t type = r->u.relay_frame.type, from = oproto_type_from(type);
+    if (!from) { link_error(l, OPE_UNKNOWN_TYPE, type, seq, 0); return; }
+    if (!(from & 1)) { link_error(l, OPE_WRONG_SIDE, type, seq, 0); return; }
+    switch (type) {
+    case OP_HELLO: case OP_BYE: case OP_PING: case OP_CONTROL: case OP_PAIR: case OP_REMOTE: case OP_RELAY:
+        link_error(l, OPE_NOT_ALLOWED, OP_RELAY, seq, type);
+        return;
+    default:
+        break;
+    }
+    struct oproto_msg m;
+    const int e = oproto_msg_decode(type, r->u.relay_frame.p, r->u.relay_frame.len, &m);
+    if (e != OPE_OK) { link_error(l, (uint8_t)e, type, seq, 0); return; }
+    m.relay.on = 1;
+    m.relay.slot = r->u.relay_frame.slot;
+    m.relay.id_low = r->u.relay_frame.id_low;
+    m.relay.id_high = r->u.relay_frame.id_high;
+    link_deliver(l, seq, &m);
+}
+
 static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t n)
 {
     struct oproto_link *l = ctx;
@@ -1595,25 +1658,13 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         l->access = OPA_LISTEN;
         l->hello = 0;
         break;
+    case OP_RELAY:
+        link_relay(l, seq, &m);
+        return;
     default:
         break;
     }
-    if (oproto_needs_control(&m) && l->access != OPA_CONTROL) {
-        if (type == OP_PTT) link_ptt_state(l, seq, 0, OPP_LISTEN_ONLY, 0);
-        else { key_set_wipe(&m); link_error(l, OPE_LISTEN_ONLY, type, seq, 0); }
-        return;
-    }
-    if (type == OP_KEY_SET && l->kind != OPL_USB && l->kind != OPL_BT) {   /* never over an open LAN link */
-        key_set_wipe(&m);
-        link_error(l, OPE_LINK_REFUSED, type, seq, 0);
-        return;
-    }
-    if (type == OP_PTT) {
-        if (m.u.ptt.on && l->ka.keyed) { oproto_ka_set(&l->ka, true, l->now_ms); return; }  /* the keep-alive */
-        if (!m.u.ptt.on) oproto_ka_set(&l->ka, false, l->now_ms);
-    }
-    if (l->h->on_msg) l->h->on_msg(l->ctx, l, seq, &m);
-    key_set_wipe(&m);
+    link_deliver(l, seq, &m);
 }
 
 void oproto_link_rx(struct oproto_link *l, const uint8_t *p, size_t n, uint32_t now_ms)

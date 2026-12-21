@@ -1002,6 +1002,8 @@ static void streams_off(void)
     P->gps_once = false;
 }
 
+static void run_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m);
+
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     P = ctx;
@@ -1012,6 +1014,18 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    struct opctl_relay was;                 /* remote-relay: a LAN remote's message the app relayed, run as that */
+    if (m->relay.on && !opctl_relay_begin(&P->ctl, m->relay.slot, m->relay.id_low, m->relay.id_high, &was)) {
+        send_error(OPE_NOT_ALLOWED, m->type, seq);   /* not a device the radio's own list has paired in that slot */
+        return;
+    }
+    run_msg(l, seq, m);                     /* its role checks and lk_remote see the remote's role, for this message only */
+    if (m->relay.on)
+        opctl_relay_end(&P->ctl, &was);
+}
+
+static void run_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
     const uint32_t now = l->now_ms;
     const uint8_t role_ok = opctl_gate(&P->ctl, m);   /* pair-prompt-2: a remote session's role (docs/protocol.md 2 6) */
     if (role_ok == OPPAIR_NO) {
