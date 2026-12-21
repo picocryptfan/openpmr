@@ -41,6 +41,7 @@ class FakeRadio:
         self.out, self.cat_buf, self.link_mode, self.dec = bytearray(), b"", False, U.rx.Decoder()
         self.sent, self.cw_side, self.refuse = [], False, set()
         self.subs, self.gap, self.next_push = {}, None, {}
+        self.caps, self.no_log, self.link_rx = 0xFFFFFFFF, False, 0.0
         self.settings.update({488: [73, 50, 80], 375: [2, 0, 5], 376: [20, -20, 120], 76: [0, 0, 15], 161: [160, 1, 200],
                               304: [12, 0, 20], 302: [0, 0, 56], 307: [0, 0, 56]})
         self.params = bytearray(30)
@@ -75,6 +76,8 @@ class FakeRadio:
         if self.tx and self.meters and self.link_mode and now >= self.next_ts:
             self.next_ts = now + 0.2
             self.push(U.TX_STATE, struct.pack("<BBHHHHHHhHIBB", 0, 3, 0, 0, 0, 5, 0, 110, 300, 13000, self.fa, 5, 0))
+        if self.subs and now - self.link_rx >= 5.0:
+            self.subs = {}                   # no frame for 5 s: the session and its streams close (rtsrule.h:18)
         for st, mt in ((U.Stream.METERS, T.METERS), (U.Stream.SPECTRUM, T.SPECTRUM)):   # R9's streams
             quiet = self.gap and self.gap[0] <= now < self.gap[1]
             if self.subs.get(U.Stream.SPECTRUM) and self.subs.get(st) and now >= self.next_push.get(st, 0) and not quiet:
@@ -100,6 +103,7 @@ class FakeRadio:
     def write(self, data):
         self.clock.now += 0.002
         if self.link_mode or data[:2] == U.rx.SYNC:
+            self.link_rx = self.clock()
             for m, seq, p in self.dec.feed(data, int(self.clock() * 1000)):
                 self.sent.append(("link", m, p))
                 self.on_link(m, seq, p)
@@ -174,7 +178,7 @@ class FakeRadio:
         r = lambda mt, pl: self.push(mt, pl, seq)   # noqa: E731
         if m == T.HELLO:
             self.link_mode = True
-            r(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, 0xFFFFFFFF, 0))
+            r(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, self.caps, 0))
         elif m == T.CONTROL:
             r(T.ACCESS, bytes([2, 0]))
         elif m == T.STATE_GET:
@@ -223,6 +227,8 @@ class FakeRadio:
                 r(T.PTT_STATE, bytes([0, 0, 0]))
         elif m == U.KEY_LIST:
             r(U.KEY_LIST, bytes([0]))
+        elif m == U.LOG_GET and self.no_log:
+            r(T.ERROR, bytes([1, m, seq, 0]))   # no log on the image: unknown type (oproto glue :1290-1291)
         elif m == U.LOG_GET:
             for i in range(2):
                 r(U.LOG_REC, struct.pack("<I", i))
@@ -906,3 +912,26 @@ def test_x_parse_gdb_lines():
     pa = list(U.X_FIELDS).index("pa")
     assert U.x_parse("\n".join(lines) + "\n", {"pa": 0x10})[0]["pa"] == (0x24001010 + 4 * pa, 4)
     assert plans[1] == [(7000000, 7200000, "40 m"), (14000000, 14350000, "20 m")] and plans[2] == [] and plans[5] == []
+
+
+# --- usb-run-4: R6's 0x23 and 0x24 read-backs, R8's LOG_GET without a log, R9's session kept by PING
+def test_usb_run_4_ref_and_speed():
+    assert [U.level_read(0x23, d) for d in (0, 1, 5, 20, 21)] == [20, 20, 16, 1, 1]   # 0x15 - level
+    assert [U.level_read(0x24, d) for d in (0, 1, 30, 31, 32)] == [1, 1, 30, 0, 0]    # 31 off reads 0
+    assert all(U.level_read(c, U.level_wire(c, b)) == b for c, b in ((0x23, 1), (0x23, 16), (0x23, 20),
+                                                                  (0x24, 0), (0x24, 1), (0x24, 30)))
+
+
+@pytest.mark.parametrize("caps,code", [(0xFFFFFF7F, 0), (0xFFFFFFFF, 1)])
+def test_r8_log_get_unknown_type(rig, caps, code):
+    radio, run = rig
+    radio.caps, radio.no_log = caps, True
+    got, out = run("R8", "--paths", "cat,link")
+    assert got == code, out
+
+
+def test_r9_pings_keep_the_session(rig):
+    radio, run = rig
+    got, out = run("R9", "--secs", "20", "--paths", "link")
+    assert got == 0, out
+    assert sum(k == "link" and m == T.PING for k, m, _ in radio.sent) >= 19

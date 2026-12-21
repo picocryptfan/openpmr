@@ -278,7 +278,7 @@ class Link(rx.Link):
 
     def __init__(self, port, log, tx=False, clock=time.monotonic):
         super().__init__(port, log, clock)
-        self.tx = tx
+        self.tx, self.caps = tx, None
 
     def send(self, mtype, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
@@ -287,6 +287,12 @@ class Link(rx.Link):
         self._note("out", mtype, self.seq, payload)
         self.port.write(data)
         return self.seq
+
+    def request(self, mtype, payload, replies, timeout=2.0):
+        p = super().request(mtype, payload, replies, timeout)
+        if mtype == T.HELLO and len(p) >= 10:   # HELLO_ACK: u8 major, minor, u16 payload, u8 model, variant, u32 caps
+            self.caps = struct.unpack_from("<I", p, 6)[0]
+        return p
 
     def state(self):
         p = self.request(T.STATE_GET, b"", {T.STATE})
@@ -707,7 +713,11 @@ def row_R8(ctx):
                         recs = k.take(LOG_REC)
                         got, good = f"{len(recs)} records", len(recs) <= 5
                 except (RadioRefused, LinkLost) as e:
-                    got, good = str(e), False
+                    # usb-run-4: an image whose HELLO_ACK lists no log (cap bit 7) answers LOG_GET as an unknown
+                    # type, ERROR 1 (pmr171_oproto_glue.c:1290-1291; docs/protocol.md:27, :140): the documented answer
+                    nolog = mtype == LOG_GET and k.caps is not None and not k.caps & 0x80
+                    got = str(e)
+                    good = nolog and isinstance(e, RadioRefused) and got.startswith(f"ERROR code 1 to 0x{LOG_GET:02X} ")
                 ok, n = ok + bool(ctx.rec("link", name, payload.hex(), got, good)), n + 1
     return ok == n and bad == 0, f"{ok}/{n} replies, {bad} bad frames"
 
@@ -725,7 +735,11 @@ def row_R9(ctx):
                 k.request(T.SUBSCRIBE, struct.pack("<BBH", st, rate, pts), {T.SUBSCRIBED})
             t0 = ctx.clock()
             end = t0 + secs
+            ping = 0
             while ctx.clock() < end:
+                if ctx.clock() - t0 >= ping:     # usb-run-4: the radio closes a session with no frame for 5 s, and its
+                    k.send(T.PING, struct.pack("<I", ping))   # streams (rtsrule.h:18, oproto glue :1558-1564)
+                    ping += 1
                 k.pump(0.25)
                 for m in seen:
                     seen[m] += [ctx.clock()] * len(k.take(m))
@@ -780,6 +794,10 @@ def level_read(cmd, d, ab=0):
         return v // 50                       # peak: Hz / 50
     if cmd == 0x2F:
         return (v + 1) % 3                   # key mode 0, 1, 2 reads back 1, 2, 0
+    if cmd == 0x23:
+        return 0x15 - v                      # REF reads 0x15 - level (pmr171_cat_glue.c:737, 2cb7c1ea)
+    if cmd == 0x24 and v == 31:
+        return 0                             # 31 is off, speed 0, read as 0 (cat_dispatch.c:288, glue :738)
     return (v - off) // mul
 
 
@@ -791,6 +809,10 @@ def level_wire(cmd, b):
         return b * 50 // 250
     if cmd == 0x2F:
         return (b + 2) % 3
+    if cmd == 0x23 and 1 <= b <= 20:
+        return 0x15 - b
+    if cmd == 0x24 and b == 0:
+        return 31
     return b
 
 
