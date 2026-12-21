@@ -128,6 +128,7 @@ AGL_T = $(if $(wildcard $(AGL_SRC)),build/test_acall_glue)
 KBDG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_kbdrx_glue.c
 KBDG_T = $(if $(wildcard $(KBDG_SRC)),build/test_kbdrx_glue)
 SETSG_T = $(if $(wildcard $(OPG_SRC)),build/test_setstate_glue)
+VFOG_T = $(if $(wildcard $(OPG_SRC)),build/test_vfoctl_glue)
 LKG_T = $(if $(wildcard $(OPG_SRC)),build/test_linkkeys_glue)
 # sideband-free part 3: the MODE key glue's side functions (sb_now, sb_start, sb_set), cut out of the fork's file
 MKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_modekey_glue.c
@@ -142,7 +143,7 @@ CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
 SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(MKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(MKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -255,6 +256,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
 	$(if $(KBDG_T),timeout 60 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
 	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
+	$(if $(VFOG_T),timeout 60 ./build/test_vfoctl_glue,@echo "vfoctl glue: skipped, no $(OPG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
 	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
 	$(if $(LKG_T),timeout 60 ./build/test_linkkeys_glue,@echo "link keys glue: skipped, no $(OPG_SRC)")
@@ -910,6 +912,9 @@ build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*
 build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
 	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
+build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) | build
+	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
+	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
 build/test_linkkeys_glue: test/test_linkkeys_glue.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_keys_glue.h $(OPR) keys/keys.c | build
 	awk '/^static (void|bool) (keydone_flush|keydone_due_now|link_keys_off|link_keys_hello|link_keys_poll|key_msg)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/linkkeys_fns.c

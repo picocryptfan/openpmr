@@ -313,11 +313,18 @@ static uint8_t mode_out(void)
 }
 
 int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
+/* ctl-vfo-2: the frequency a key-up checks and keys from this dial value: RadioManagement_SwitchTxRx adds R/X's
+   XIT (txp_tx_hz) and then clamps to the tuning range (radio_management.c, dead-keys and tx-fix), before every TX check */
+static uint32_t keyup_hz(uint32_t dial)
+{
+    return Pmr171Tune_Clamp(txp_tx_hz(dial, Pmr171UiKeys_XitHz()));
+}
+
 static void fill_state(struct oproto_state *s)
 {
     memset(s, 0, sizeof *s);
     s->rx_hz = df.tune_new + freq_delta();
-    s->tx_hz = is_splitmode() ? other_vfo()->dial_value : s->rx_hz;
+    s->tx_hz = is_splitmode() ? keyup_hz(other_vfo()->dial_value) : keyup_hz(df.tune_new) + freq_delta();   /* ctl-vfo-2: what a key-up keys */
     s->mode = mode_out();
     s->flags = (ts.txrx_mode == TRX_MODE_TX ? 1u : 0u) | (is_splitmode() ? 2u : 0u)
              | (is_vfo_b() ? 4u : 0u) | (RadioManagement_IsTxDisabled() ? 8u : 0u)
@@ -357,8 +364,8 @@ static void radio(struct opctl_radio *r)
     r->tx_req = ts.ptt_req;
     r->tx_disabled = RadioManagement_IsTxDisabled();
     r->split = is_splitmode();
-    r->rx_hz = df.tune_new;
-    r->tx_hz = other_vfo()->dial_value;
+    r->rx_hz = keyup_hz(df.tune_new);              /* ctl-vfo-2: with XIT, as the key-up checks it */
+    r->tx_hz = keyup_hz(other_vfo()->dial_value);
     r->policy = tx_policy;
     r->protect = tx_protect;
     r->ctx = NULL;
@@ -436,7 +443,9 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
    UK_A_COPY_AB), SPLIT (UK_A_SPLIT: CAT's setter) and R/X's RIT and XIT (CAT's setters, 20 Hz steps). Each moves
    the RX or TX frequency, so none while keyed or a key-up is asked (ERROR 7), as STATE_SET's frequencies. A key-up
    in split or with XIT is checked later by RadioManagement_SwitchTxRx on the frequency it keys, as any key-up.
-   false: refused with an ERROR, nothing changed */
+   false: refused with an ERROR, nothing changed.  ctl-vfo-2: A=B is also refused whenever the A=B key's own test
+   refuses it (a tune, CAT, Bluetooth or another port's PTT, VOX holding), so the app never hears done for no copy */
+bool UiDriver_AbCopyKeyed(void);   /* ui_driver.c */
 static int16_t vfo_steps(int16_t hz)   /* to UHSDR's 20 Hz steps, the nearest, as uikeys.c uk_rx_hz */
 {
     return (int16_t)(hz >= 0 ? (hz + 10) / 20 : -((-hz + 10) / 20));
@@ -447,6 +456,10 @@ static bool vfo_ctl(const struct oproto_msg *m, uint8_t seq)
     struct opctl_radio r;
     radio(&r);
     if (!opctl_may_retune(&P->ctl, &r)) {
+        send_error(OPE_BUSY, m->type, seq);
+        return false;
+    }
+    if (m->u.vfo_ctl.action == OPROTO_VFO_COPY && UiDriver_AbCopyKeyed()) {
         send_error(OPE_BUSY, m->type, seq);
         return false;
     }

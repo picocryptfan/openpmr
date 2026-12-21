@@ -324,8 +324,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
       <button type="button" id="vfo-swap" aria-label="Switch to the other VFO, as the radio's A/B key" disabled>A/B</button>
       <button type="button" id="vfo-copy" aria-label="Copy this VFO into the other, as A/B held" disabled>A=B</button>
       <label class="lab"><input type="checkbox" id="vfo-split" disabled> Split</label>
-      <label class="lab">RIT, Hz <input type="number" id="vfo-rit" min="-1200" max="1200" step="20" value="0" disabled></label>
-      <label class="lab">XIT, Hz <input type="number" id="vfo-xit" min="-1200" max="1200" step="20" value="0" disabled></label>
+      <label class="lab" title="RIT and XIT are one choice: setting one turns the other off">RIT, Hz <input type="number" id="vfo-rit" min="-1200" max="1200" step="20" value="0" disabled></label>
+      <label class="lab" title="RIT and XIT are one choice: setting one turns the other off">XIT, Hz <input type="number" id="vfo-xit" min="-1200" max="1200" step="20" value="0" disabled></label>
     </div>
   </div>
   <div class="sheet-btns">
