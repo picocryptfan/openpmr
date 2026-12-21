@@ -38,6 +38,7 @@ static bool inited = true;
 #define PMR171_RX_SIZE 512u
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;
+static volatile uint32_t rx_in;                 /* cat-unkey's count of bytes put in rx_buf */
 static volatile bool     pmr_open;
 static volatile uint8_t  ft817_port = CAT_IF_RS232;
 static uint8_t ft817_got[64];
