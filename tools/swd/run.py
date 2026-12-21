@@ -1245,7 +1245,7 @@ def decode_diag(reads, ctx, rec):
     d = (w2[2] - w1[2]) & 0xFFFFFFFF
     code = disp >> 16
     return 0, [
-        "diag: magic ok at 0x%08x%s" % (a, stack_text(reads, ctx, rec)),   # issue #153: the summary's 20 lines are full
+        "diag: magic ok at 0x%08x" % a,
         "reset cause RCC_RSR 0x%08x at main: %s" % (rsr, rsr_names(rsr)),
         # 1500 a second: 48 kHz SAI2 frames, a DMA interrupt at each half of a 2 x 32-frame buffer
         "dim_ticks %d -> %d: %s" % (w1[2], w2[2], "went down: the image restarted between the reads"
@@ -1534,6 +1534,14 @@ def stack_text(reads, ctx, rec):
             % (s["end"], s["estack"], s["fill"], "0x%08x" % brk if brk is not None else "not read",
                hashlib.sha256(data).hexdigest()))
     return "; " + stack_scan(data, s["end"], s["estack"], s["fill"], brk, s["brk"] is not None)
+
+
+def diag_with_stack(reads, ctx, rec):
+    """decode_diag, with the stack figure (issue #153) on its first line: the summary's 20 lines are full."""
+    code, s = decode_diag(reads, ctx, rec)
+    if code == 0:
+        s[0] += stack_text(reads, ctx, rec)
+    return code, s
 
 
 def stamp_epoch(path):
@@ -4147,7 +4155,7 @@ def main(argv=None):
                 elif args.row == "flash-state":
                     code, s = decode_flash_state(parse_reads(out), rec)
                 elif args.row == "diag":
-                    code, s = decode_diag(parse_reads(out), ctx, rec)
+                    code, s = diag_with_stack(parse_reads(out), ctx, rec)
                 elif args.row == "key-code":
                     code, s = decode_keylog(parse_reads(out), ctx, rec)
                 elif args.row == "rom-check":
