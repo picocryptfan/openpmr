@@ -1,7 +1,7 @@
 // remote.rs over real TLS on loopback, with the hub on a fake radio: the pin, pairing (the radio's prompt and a
 // confirm at the computer), the roles, revoke and expiry, and the link rules (dropped, slow, replayed, behind).
 use super::*;
-use crate::hub::{t, why, Role, CONTROL, ERR_LINK, ERR_LISTEN_ONLY, ERR_ROLE, LISTEN, REASON_OTHER};
+use crate::hub::{t, why, Role, CONTROL, ERR_LINK, ERR_LISTEN_ONLY, ERR_ROLE, ERR_TX_REFUSED, LISTEN, REASON_OTHER};
 use std::sync::atomic::{AtomicU64, AtomicU8};
 
 /// The radio behind the hub: answers what the tests need and keeps every frame it got, with when.
@@ -210,6 +210,11 @@ fn a_guest_is_refused_flashing_settings_keys_and_power_off_with_a_reason() {
     assert_eq!(g.refused(t::SET_VALUE, &[0x08, 0x10, 1, 0, 0, 0]), (ERR_ROLE, why::POWER_OFF));
     assert_eq!(g.refused(t::KEY_SET, &[0; 34]), (ERR_LINK, 0));
     assert_eq!(g.refused(t::PAIR_REVOKE, &[255]), (ERR_ROLE, why::PAIRING));
+    // The review of #259, point 8: a guest's rule is an allow-list; JS8's automatic replies are held until restart.
+    assert_eq!(g.refused(t::JS8_SEND, &[4, 1, 0]), (ERR_ROLE, why::SETTINGS));
+    for ty in [0xAB, 0xAC, 0x6B, 0x93, 0xBD, 0x95, 0xEE] {
+        assert_eq!(g.refused(ty, &[0; 6]), (ERR_ROLE, 7), "type {ty:#x}");
+    }
     g.tx(t::STATE_GET, &[]);
     assert!(g.r.until(t::STATE, W).is_some());
     g.key_up();
@@ -219,7 +224,7 @@ fn a_guest_is_refused_flashing_settings_keys_and_power_off_with_a_reason() {
 }
 
 #[test]
-fn a_full_device_is_refused_power_off_only() {
+fn a_full_device_is_refused_power_off_keys_and_flashing() {
     let rig = Rig::new();
     let s = rig.server(rig.cfg(true));
     let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
@@ -230,10 +235,13 @@ fn a_full_device_is_refused_power_off_only() {
     assert_eq!(f.refused(t::REMOTE, &[0; 8]), (ERR_ROLE, why::PAIRING));
     f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
     assert!(f.r.until(t::SETTING, W).is_some());
-    f.tx(t::UPDATE_BEGIN, &[0; 72]);
-    f.tx(t::KEY, &[1, 0, 0]);
+    // The review of #259, points 5 and 6: KEY and flashing are refused from every remote session.
+    assert_eq!(f.refused(t::KEY, &[1, 0, 0]), (ERR_ROLE, why::KEYS));
+    assert_eq!(f.refused(t::UPDATE_BEGIN, &[0; 72]), (ERR_ROLE, why::FLASHING));
+    assert_eq!(f.refused(t::FW_UPDATE, &[]), (ERR_ROLE, why::FLASHING));
     std::thread::sleep(Duration::from_millis(100));
-    assert_eq!((rig.count(t::UPDATE_BEGIN, None), rig.count(t::KEY, None), rig.count(t::SET_STEP, None)), (1, 1, 0));
+    let n = |ty| rig.count(ty, None);
+    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 0, 0, 0));
 }
 
 #[test]
@@ -383,5 +391,165 @@ fn the_key_and_records_survive_a_restart_and_hold_no_device_key() {
     }
     r.close();
     drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// The review of #259 (docs/reports/remote-lan.md): one test for each point, each failing before its fix.
+
+/// Point 1: a PAIR_RESULT answered after 5 s goes to the client that asked, never to every client.
+#[test]
+fn a_pair_result_goes_only_to_the_client_that_asked_even_after_5_s() {
+    let off = Arc::new(AtomicU64::new(0));
+    let (t0, o2) = (Instant::now(), off.clone());
+    let out: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::new()));
+    let o3 = out.clone();
+    let hub = Hub::new(
+        Box::new(move |b: &[u8]| {
+            lock(&o3).extend_from_slice(b);
+            true
+        }),
+        Arc::new(move || t0 + Duration::from_millis(o2.load(Ordering::Relaxed))),
+        Box::new(crate::hub::allow_all),
+    );
+    let (ta, ra) = sync_channel(64);
+    let (tb, rb) = sync_channel(64);
+    let a = hub.attach(Role::Local, queue_sink(ta));
+    let _b = hub.attach(Role::Local, queue_sink(tb));
+    hub.from_client(a, &frame(t::PAIR, 7, &[0; 14]));
+    let seq = Decoder::default().feed(&lock(&out), Instant::now()).iter().find(|f| f.ty == t::PAIR).expect("PAIR").seq;
+    off.store(6000, Ordering::Relaxed);
+    hub.tick();
+    hub.from_radio(&frame(t::PAIR_RESULT, seq, &[0, 0, 0]));
+    let got = |rx: &Receiver<Delivery>| {
+        let (mut d, mut v) = (Decoder::default(), Vec::new());
+        while let Ok(Delivery::Bytes(x)) = rx.try_recv() {
+            v.extend(d.feed(&x, Instant::now()));
+        }
+        v.into_iter().filter(|f| f.ty == t::PAIR_RESULT).map(|f| f.seq).collect::<Vec<u8>>()
+    };
+    assert_eq!(got(&rb), Vec::<u8>::new(), "another client got the answer");
+    assert_eq!(got(&ra), vec![7]);
+}
+
+/// Point 1: an ERROR answering the PAIR (here the hub's, a remote holding control) ends the wait as a no.
+#[test]
+fn a_pairing_the_hub_refuses_ends_at_once() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    let t0 = Instant::now();
+    assert!(!radio_pair(&rig.hub, Level::Guest, &[7; 32], 0, "x", Duration::from_secs(2)));
+    assert!(t0.elapsed() < Duration::from_millis(500), "{:?}", t0.elapsed());
+}
+
+/// Points 1 and 11: one pairing at a time; point 7: a yes at the radio pairs a guest, whatever the device asked.
+#[test]
+fn one_pairing_at_a_time_and_the_radio_pairs_a_guest() {
+    let rig = Rig::new();
+    let mut c = rig.cfg(true);
+    c.pair_by = PairBy::Computer(Box::new(|_, _| {
+        std::thread::sleep(Duration::from_millis(600));
+        true
+    }));
+    let s = rig.server(c);
+    let (addr, pin) = (s.addr(), s.pin());
+    let th = std::thread::spawn(move || Remote::connect(addr, &pin).unwrap().pair(&new_device_key(), "a", Level::Guest).unwrap());
+    std::thread::sleep(Duration::from_millis(200));
+    let b = Remote::connect(s.addr(), &s.pin()).unwrap().pair(&new_device_key(), "b", Level::Guest).unwrap();
+    assert_eq!((b.ok, b.why.as_str()), (false, "busy"));
+    assert!(th.join().unwrap().ok);
+    let mut c = rig.cfg(false);
+    c.pair_by = PairBy::Radio;
+    let s2 = rig.server(c);
+    let a = Remote::connect(s2.addr(), &s2.pin()).unwrap().pair(&new_device_key(), "c", Level::Full).unwrap();
+    assert_eq!((a.ok, a.role), (true, Some(Level::Guest)));
+}
+
+/// Point 2: FT8, JS8 and text sends a remote started are stopped when it goes.
+#[test]
+fn a_remotes_ft8_js8_and_text_sends_stop_when_it_goes() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    f.tx(0x96, &[1, 0, 0xDC, 0x05]);
+    f.tx(0x9E, &[4, 1, 0]);
+    f.tx(0x51, &[1, 1, b'C', b'Q']);
+    std::thread::sleep(Duration::from_millis(200));
+    f.r.cut();
+    let seen = |ty: u8, p: &[u8]| lock(&rig.seen).iter().any(|(_, x)| x.ty == ty && x.payload == p);
+    let t0 = Instant::now();
+    while !(seen(0x96, &[0, 0, 0, 0]) && seen(0x9E, &[4, 0, 0]) && seen(0x51, &[1, 2]))
+        && t0.elapsed() < Duration::from_secs(3)
+    {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(seen(0x96, &[0, 0, 0, 0]), "FT8 not stopped");
+    assert!(seen(0x9E, &[4, 0, 0]), "JS8 replies not off");
+    assert!(seen(0x51, &[1, 2]), "text not cleared");
+}
+
+/// Point 3: after the radio unkeys (a trip, the TX timer, its operator), the remote's next PTT on is refused.
+#[test]
+fn a_remote_never_re_keys_after_the_radio_unkeys() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    f.key_up();
+    rig.hub.from_radio(&frame(t::PTT_STATE, 0, &[0, 6, 0]));
+    assert_eq!(f.refused(t::PTT, &[1]), (ERR_TX_REFUSED, why::STALE));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(rig.count(t::PTT, Some(1)), 1);
+}
+
+/// Point 4a: a revoke drops the live session even when the records can't be written.
+#[cfg(unix)]
+#[test]
+fn a_revoke_drops_the_session_even_when_the_records_cant_be_saved() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = std::env::temp_dir().join(format!("openpmr-remote-ro-{}", std::process::id()));
+    let rig = Rig::new();
+    let mut c = rig.cfg(true);
+    c.dir = Some(dir.clone());
+    let s = rig.server(c);
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    f.key_up();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let t0 = Instant::now();
+    let r = s.revoke("test device");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert!(r.is_err());
+    assert!(rig.wait_off(t0).is_some(), "the session went on");
+    drop(s);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Point 15: a guest's session cap counts from its first session, not from each reconnect.
+#[test]
+fn a_guests_cap_counts_from_its_first_session() {
+    let rig = Rig::new();
+    let mut c = rig.cfg(true);
+    c.guest_session = Duration::from_millis(300);
+    let s = rig.server(c);
+    let key = new_device_key();
+    Dev::pair(&s, &key, Level::Guest).r.close();
+    std::thread::sleep(Duration::from_millis(400));
+    let a = Remote::connect(s.addr(), &s.pin()).unwrap().hello(&key).unwrap();
+    assert!(!a.ok, "{a:?}");
+}
+
+/// Point 15: a records file that doesn't parse stops the start, rather than being overwritten by the next pairing.
+#[test]
+fn a_records_file_that_doesnt_parse_stops_the_start() {
+    let dir = std::env::temp_dir().join(format!("openpmr-remote-bad-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join(PAIRS), b"not json").unwrap();
+    let rig = Rig::new();
+    let mut c = rig.cfg(true);
+    c.dir = Some(dir.clone());
+    assert!(Server::start(Arc::new(Mutex::new(Some(rig.hub.clone()))), c).is_err());
     std::fs::remove_dir_all(&dir).unwrap();
 }
