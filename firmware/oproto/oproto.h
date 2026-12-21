@@ -531,7 +531,8 @@ void oproto_usb_init(struct oproto_usb *u);
 /* How many bytes from the start of p (n) are the link's: 0 when the packet isn't (it goes to the CAT),
  * n, or fewer when a BYE ends inside p (its last byte the last one counted; bye is then set, and the
  * caller asks again for the rest).  A packet is the link's when it starts C3 5A, continues a frame
- * open here, other says so (KISS), or claimed says so (a HELLO's claim, a frame of ours open as the
+ * open here, or claimed says so; other (KISS's) is taken whole, not followed (#258 review 2, 3); a frame failing its
+ * CRC sets lost.  Claimed says so (a HELLO's claim, a frame of ours open as the
  * main loop sees it): claimed counts only while no BYE has ended the session.  The caller clears bye
  * when the main loop has decoded a HELLO that came after the BYE. */
 size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool claimed, bool other, uint32_t now_ms);

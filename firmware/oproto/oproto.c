@@ -1607,8 +1607,15 @@ void oproto_usb_init(struct oproto_usb *u) { memset(u, 0, sizeof *u); }
 
 static bool usb_is_bye(const struct oproto_usb *u)
 {
-    return u->hdr[4] == OP_BYE && u->hdr[2] == 0 && u->hdr[3] == 0
-        && oproto_crc16(u->hdr + 2, 4) == (uint16_t)(u->crc[0] | (u->crc[1] << 8));
+    return u->hdr[4] == OP_BYE && u->hdr[2] == 0 && u->hdr[3] == 0;
+}
+
+static uint16_t usb_crc_step(uint16_t crc, uint8_t b)
+{
+    crc ^= (uint16_t)(b << 8);
+    for (int i = 0; i < 8; i++)
+        crc = (uint16_t)((crc & 0x8000u) ? (((unsigned)crc << 1) ^ 0x1021u) : ((unsigned)crc << 1));
+    return crc;
 }
 
 size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool claimed, bool other, uint32_t now_ms)
@@ -1619,16 +1626,20 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
         u->left = 0;
     }
     const bool start = p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1);
+    if (other && !u->h) return n;           /* KISS's: not followed (#258 review 2, 3) */
     if (!start && !other && !u->h && !(claimed && !u->bye)) return 0;
     for (size_t i = 0; i < n; i++) {
         const uint8_t b = p[i];
         u->last_ms = now_ms;
         if (u->left) {                      /* payload, then the CRC's two bytes */
             u->left--;
-            if (u->left < 2) u->crc[1 - u->left] = b;
+            if (u->left >= 2) u->crc_run = usb_crc_step(u->crc_run, b);
+            else u->crc[1 - u->left] = b;
             if (u->left == 0) {
                 u->h = 0;
-                if (usb_is_bye(u)) {
+                if (u->crc_run != (uint16_t)(u->crc[0] | (u->crc[1] << 8)))
+                    u->lost = true;         /* the decoder rescans from the frame's second byte; this can't */
+                else if (usb_is_bye(u)) {
                     u->bye = true;
                     u->byes++;
                     return i + 1;
@@ -1648,21 +1659,58 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
         u->hdr[u->h++] = b;
         if (u->h == OPROTO_HEADER) {
             const uint16_t len = (uint16_t)(u->hdr[2] | (u->hdr[3] << 8));
-            if (len > OPROTO_PAYLOAD_MAX) u->h = 0;
-            else u->left = (uint16_t)(len + 2u);
+            if (len > OPROTO_PAYLOAD_MAX) {
+                u->h = 0;
+                u->lost = true;             /* the decoder rescans here too */
+            } else {
+                u->left = (uint16_t)(len + 2u);
+                u->crc_run = oproto_crc16(u->hdr + 2, 4);
+            }
         }
     }
     return n;
 }
 
-/* The rule as e1818b6c's glue had it, behind the seam the #258 review asked for. */
+/* A stock CAT frame's start (A5 A5; a lone A5 ends a packet split at a BYE), or a 5-byte FT-817 command
+ * (not a KISS FEND first). */
+static bool usb_cat_start(const uint8_t *p, size_t n)
+{
+    return (p[0] == 0xA5u && (n == 1 || p[1] == 0xA5u)) || (n == 5 && p[0] != 0xC0u);
+}
+
 size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss,
                         uint32_t now_ms)
 {
     if (n == 0) return 0;
+    bool stale = false;                     /* a frame followed here went idle at this packet */
+    if ((u->h || u->left) && (int32_t)(now_ms - u->last_ms) >= (int32_t)OPROTO_IDLE_MS) {
+        u->h = 0;
+        u->left = 0;
+        stale = true;
+    }
+    if (!open) {                            /* drained: the decoder's own state is the truth (#258 review 7) */
+        u->other = false;
+        if (!busy) {
+            if (u->h) stale = true;
+            u->h = 0;
+            u->left = 0;
+            u->lost = false;
+        } else if (!u->h) {
+            u->lost = true;                 /* inside a frame this didn't follow */
+        }
+    }
     const bool start = p[0] == OPROTO_SYNC0 && (n == 1 || p[1] == OPROTO_SYNC1);
-    const bool claimed = !u->bye && (open || hello || busy || start);
-    return oproto_usb_take(u, p, n, claimed, !claimed && kiss, now_ms);
+    if (!(open || hello || busy || start || kiss))
+        return 0;                           /* master's gate: the CAT's */
+    const bool claim = hello && !u->bye;
+    if (!kiss && !u->lost && (start || u->h || claim))
+        return oproto_usb_take(u, p, n, claim, false, now_ms);   /* the link's: followed, to a BYE's end */
+    /* Not followed: KISS's, a frame lost here, or bytes master's gate queues anyway (#258 review 1, 4).
+     * Only a CAT frame's start after a BYE, with nothing else open, is the CAT's. */
+    if (u->bye && !kiss && !u->lost && !u->other && !stale && usb_cat_start(p, n))
+        return 0;
+    u->other = true;                        /* until the ring drains: a later packet may continue it */
+    return n;
 }
 
 void oproto_usb_hello(struct oproto_usb *u)
@@ -1670,9 +1718,9 @@ void oproto_usb_hello(struct oproto_usb *u)
     if ((int32_t)(u->bye_at - u->out) <= 0) u->bye = false;
 }
 
-void oproto_usb_byed(struct oproto_usb *u) { (void)u; }
+void oproto_usb_byed(struct oproto_usb *u) { u->bye = true; }
 
-bool oproto_usb_cat_wait(const struct oproto_usb *u) { (void)u; return false; }
+bool oproto_usb_cat_wait(const struct oproto_usb *u) { return (int32_t)(u->bye_at - u->out) > 0; }
 
 void oproto_link_tick(struct oproto_link *l, uint32_t now_ms)
 {

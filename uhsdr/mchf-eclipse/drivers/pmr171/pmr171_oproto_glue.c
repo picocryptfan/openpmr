@@ -74,9 +74,9 @@ static volatile uint8_t  op_gap[OP_RING / 8u];
 static volatile uint32_t op_overflows;      /* USB packets cut at a full ring */
 static volatile uint32_t op_head, op_tail;
 static volatile bool     op_open;          /* one of our frames is open: every packet is ours */
-static struct oproto_usb  op_usb;           /* bye-handoff: the frames' ends as they arrive; a BYE ends the session there */
-static volatile uint32_t op_in, op_bye_at;  /* bytes queued, and the count at the last BYE's last byte (interrupt) */
-static uint32_t          op_out;            /* bytes the main loop has taken from the ring */
+static struct oproto_usb  op_usb;           /* bye-handoff: the frames' ends as they arrive, and the byte counts
+                                             * (in, bye_at: interrupt; out, and bye at a decoded HELLO or BYE:
+                                             * main loop, bye with the interrupt masked) */
 static struct rtsrule     rts;              /* fed by the USB interrupt; HELLO and close with it masked */
 static CdcVcp_CtrlLines_t rts_view;
 static bool inited, was_connected;
@@ -149,14 +149,14 @@ int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
     while (took < len) {
         const uint8_t *const p = buf + took;
         const uint32_t n = len - took;
-        /* Once a HELLO claimed the port, every packet is ours until DTR falls or its BYE ends
-         * (protocol.md 1).  While no frame of ours is open the main loop doesn't touch the decoder,
-         * so its idle state is safe to read here; KISS likewise (kp[0] changes only while op_open).
-         * After a BYE, op_usb's own frame ends decide, not the main loop's backlog (bye-handoff). */
-        const bool claimed = !op_usb.bye && (op_open || rts.hello || oproto_link_wants(&ports[0].link, p, n, now));
-        const bool kiss = !claimed && kiss_port_wants(&kp[0], p, n, now);
+        /* Master's gate (a HELLO's claim holds every packet until DTR falls, protocol.md 1), but for the
+         * CAT frame after a BYE: oproto_usb_route.  The main loop touches the decoder and kp[0] only while
+         * bytes are queued (op_open), so they are read here only while it is clear (#258 review 6). */
+        const bool idle = !op_open;
+        const bool busy = idle && oproto_dec_busy(&ports[0].link.dec, now);
+        const bool kiss = idle && !busy && kiss_port_wants(&kp[0], p, n, now);
         const uint32_t byes = op_usb.byes;
-        const uint32_t k = (uint32_t)oproto_usb_take(&op_usb, p, n, claimed, kiss, now);
+        const uint32_t k = (uint32_t)oproto_usb_route(&op_usb, p, n, !idle, rts.hello, busy, kiss, now);
         if (k == 0)
             break;                          /* the rest is the CAT's */
         op_open = true;
@@ -169,15 +169,26 @@ int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
             }
             op_buf[op_head] = p[i];
             op_head = next;
-            op_in++;
+            op_usb.in++;
         }
         if (op_usb.byes != byes)
-            op_bye_at = op_in;              /* the session ends here: a HELLO decoded before it doesn't reopen it */
+            op_usb.bye_at = op_usb.in;             /* the session ends here: a HELLO decoded before it doesn't reopen it */
         took += k;
     }
     if (took)
         op_rx_ms = now;                     /* the keep-alive and the idle timeout count from here */
     return (int)took;
+}
+
+int Pmr171Oproto_UsbCatWait(void)
+{
+    if (!inited)
+        return 0;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const bool w = oproto_usb_cat_wait(&op_usb);
+    __set_PRIMASK(primask);
+    return w ? 1 : 0;
 }
 
 void Pmr171Oproto_UsbLines(uint16_t wValue)
@@ -935,8 +946,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         __disable_irq();
         if (P == &ports[0]) {
             rtsrule_hello(&rts);                /* RTS keys nothing now, until DTR falls */
-            if ((int32_t)(op_bye_at - op_out) <= 0)
-                op_usb.bye = false;             /* bye-handoff: every packet ours again; a BYE queued after this HELLO keeps it ended */
+            oproto_usb_hello(&op_usb);          /* bye-handoff: claimed again, unless a BYE is queued after this HELLO */
         }
         __set_PRIMASK(primask);
         uint8_t n = 0;
@@ -954,6 +964,12 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     }
     case OP_BYE:
+        if (P == &ports[0]) {               /* the tracker may have lost this BYE (a bad frame before it): it ends */
+            const uint32_t pm = __get_PRIMASK();   /* the session here too (#258 review 7) */
+            __disable_irq();
+            oproto_usb_byed(&op_usb);
+            __set_PRIMASK(pm);
+        }
         Pmr171Sstv_SessionEnd((int)(P - ports));
         streams_off();
         ctl_msg(l, seq, m, now);
@@ -1587,7 +1603,7 @@ static void usb_pass(uint32_t now)
         }
         const uint8_t b = op_buf[op_tail];
         op_tail = (op_tail + 1u) % OP_RING;
-        op_out++;
+        op_usb.out++;
         if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
             oproto_link_rx(&P->link, &b, 1, rx_ms);
     }
@@ -1646,7 +1662,6 @@ void Pmr171Oproto_Poll(int connected)
             memset((void *)op_gap, 0, sizeof op_gap);   /* the bytes are gone, and their gaps */
             op_open = false;
             oproto_usb_init(&op_usb);
-            op_out = op_in;
             rtsrule_close(&rts);
             op_dtr = false;
             op_lines++;                     /* gone: as DTR falling */

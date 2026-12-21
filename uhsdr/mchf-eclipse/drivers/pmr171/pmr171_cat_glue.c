@@ -127,6 +127,7 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
     /* the open protocol first (C3 5A, or one of its frames open); never during
      * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A;
      * after a BYE, the bytes past it come here (bye-handoff) */
+    bool split = false;                     /* a BYE ended the link's bytes inside this packet */
     if (!pmr_open && !Ft817Cat_Cloning()) {
         const int took = Pmr171Oproto_UsbReceive(buf, len);
         if (took > 0 && (uint32_t)took >= len)
@@ -134,10 +135,14 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
         if (took > 0) {                     /* a BYE ended the session inside the packet: the rest is the CAT's */
             buf += took;
             len -= (uint32_t)took;
+            split = true;
         }
     }
+#else
+    const bool split = false;
 #endif
-    if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
+    /* after a split, a lone A5 is a stock frame's first byte (#258 review 10) */
+    if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5) || (split && len == 1 && buf[0] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
             (void)pmr_ring_put(buf[i]);
@@ -1117,7 +1122,12 @@ static void cat_usb_service(void)
         size_t n = 0;
         const bool grew = rx_tail != rx_head;
         was_connected = true;
-        while (rx_tail != rx_head) {
+#ifdef PMR171_BOARD
+        const bool hold = Pmr171Oproto_UsbCatWait() != 0;   /* a link BYE queued ahead goes first (#258 review 5) */
+#else
+        const bool hold = false;
+#endif
+        while (!hold && rx_tail != rx_head) {
             chunk[n++] = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
             if (n == sizeof(chunk)) {
@@ -1127,7 +1137,8 @@ static void cat_usb_service(void)
         }
         if (n)
             cat_rx(&ctx, CAT_IF_USB, chunk, n);
-        pmr_frame_poll(grew);
+        if (!hold)
+            pmr_frame_poll(grew);
     }
 #ifdef PMR171_BOARD
     Pmr171Oproto_Poll(CatDriver_GetInterfaceState() == CAT_CONNECTED);
