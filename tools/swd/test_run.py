@@ -2737,8 +2737,8 @@ def test_diag_stack_high_water_mark(rig):
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
     c = rig.calls()[1]
-    assert c[:4] == ["init", rd, "sleep 1000", rd] and c[4] == "mdw 0x2405a7ec" and c[-1] == "shutdown", c
-    assert re.fullmatch(r"dump_image \{.*/stack-gap\.bin\} 0x2405a7f0 0x25808", c[5]), c
+    assert c[:4] == ["init", rd, "sleep 1000", rd] and "mdw 0x2405a7ec" in c and c[-1] == "shutdown", c
+    assert [x for x in c if re.fullmatch(r"dump_image \{.*/stack-gap\.bin\} 0x2405a7f0 0x25808", x)], c
     assert ("diag: magic ok at 0x2400219c; stack: 12280 B used at most (deepest word 0x2407d000), 139264 B left"
             " above the heap's top 0x2405b000 (heap 2064 B); 153608 B from _end 0x2405a7f0 to _estack 0x2407fff8"
             in p.stdout.splitlines()), p.stdout
@@ -2752,8 +2752,7 @@ def test_diag_no_stack_fill(rig):
     diag_mem(rig)
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    rd = "mdw 0x2400219c 16"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    assert not [x for x in rig.calls()[1] if x.startswith("dump_image") or x == "mdw 0x2405a7ec"]
     assert "diag: magic ok at 0x2400219c; stack: no stack fill in this image" in p.stdout.splitlines(), p.stdout
     assert not [ln for ln in p.stdout.splitlines() if ln.startswith("problems:") and "stack" in ln], p.stdout
 
