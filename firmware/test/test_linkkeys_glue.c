@@ -183,6 +183,26 @@ int main(void)
     CHECK(!page_refuses(0x1008u), "local keys: the cutoff row as today");
     link_keys_poll(4u * press, true);
     CHECK(nsent == 4 && done(3, 23), "local keys: KEY_DONE");
+    /* remote-key-4: a remote's KEY still to act on one port, the local app's KEY on the other: a refusal is
+     * pinned on neither, so the local KEY never gets the remote's ERROR 16 */
+    reset();
+    s_remote = true;
+    key(0, OPKEY_RIGHT, OPKA_PRESS, 0, 24, 0);
+    s_remote = false;
+    key(1, OPKEY_RIGHT, OPKA_PRESS, 0, 25, 5u);
+    CHECK(page_refuses(0x1008u), "remote-key-4: the cutoff row refused while the remote's press is to act");
+    link_keys_poll(press, true);
+    link_keys_poll(2u * press, true);
+    link_keys_poll(3u * press, true);
+    {
+        unsigned e16 = 0, d25 = 0;
+        for (int i = 0; i < nsent; i++) {
+            if (sent[i].type == OP_ERROR && sent[i].code == 16 && sent[i].seq == 25) e16++;
+            if (done(i, 25)) d25++;
+        }
+        CHECK(e16 == 0, "remote-key-4: the local app's KEY not answered ERROR 16 for the remote's refusal");
+        CHECK(d25 == 1, "remote-key-4: the local app's KEY answered KEY_DONE once");
+    }
     /* remote-key-2: a KEY answered as it stands before its key acted: a refusal after that is pinned on neither KEY */
     reset();
     s_remote = true;

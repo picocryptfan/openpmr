@@ -872,6 +872,8 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
     struct op_port *const pt = l == &ports[1].link ? &ports[1] : &ports[0];
     if (pt->kd.held && !keydone_due_now(pt))
         lk_early = true;                    /* remote-key-2: the earlier KEY is answered below as it stands, its key still to act */
+    if (ports[lk_port].kd.held && !keydone_due_now(&ports[lk_port]))
+        lk_early = true;                    /* remote-key-4: the other port's KEY still to act: a refusal is pinned on neither */
     lk_port = (uint8_t)(pt - ports);
     lk_panel = false;
     lk_remote = keys_remote(P) || (lk_remote && !link_idle());   /* pair-prompt-3: a remote session's keys;

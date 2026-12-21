@@ -379,7 +379,7 @@ uint8_t opctl_poll(struct opctl *c, struct oproto_link *l, const struct opctl_ra
     if (c->ptt && c->key_slot != OPPAIR_NONE && !keyer_paired(c)) {   /* remote-key-3: the remote that keyed was
                                                     revoked, re-paired or expired, relayed or not: its key-up ends */
         tx = tx_or(tx, release(c));
-        oproto_link_ptt_result(l, -1, false, OPP_LISTEN_ONLY, 0, now);
+        oproto_link_ptt_result(l, -1, false, OPP_NOT_PAIRED, 0, now);   /* remote-key-4: its own reason */
     }
     return tx;
 }

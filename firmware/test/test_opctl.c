@@ -643,7 +643,7 @@ static void relay_keyup_case(uint32_t b)
         poll(b + 1030);
         R.tx = txreq;
         if (k < 2)
-            CHECK(!txreq && S.ptt_on == 0 && S.ptt_reason == OPP_LISTEN_ONLY, "relay key-up %d: revoked or expired, unkeyed", k);
+            CHECK(!txreq && S.ptt_on == 0 && S.ptt_reason == OPP_NOT_PAIRED, "relay key-up %d: revoked or expired, unkeyed", k);
         else
             CHECK(txreq, "relay key-up: the app's own key-up stays when a remote is revoked");
         opctl_pairs(&C, NULL);
