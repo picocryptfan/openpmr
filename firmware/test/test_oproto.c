@@ -1479,6 +1479,28 @@ static void test_usb_route(void)
     CHECK(rt(&u, (const uint8_t[]){ 0xC0, 0x00, 0x01, 0x02, 0xC0 }, 5, false, true, false, false, 92) == 5,
           "N4: a 5-byte KISS frame still doesn't");
 
+    {                                       /* bye-handoff-4, 2: a packet inside an open KISS frame is KISS's, not followed */
+        uint8_t kf[24], kb[24];
+        kf[0] = 0xC0; kf[1] = 0x00;
+        for (int i = 2; i < 20; i++) kf[i] = (uint8_t)(0x40 + i);
+        memcpy(kb, bye, bn); kb[bn] = 0x41; kb[bn + 1] = 0xC0;   /* a C3 5A packet with a BYE, then the frame's FEND */
+        oproto_usb_init(&u);
+        CHECK(rt(&u, kf, 20, false, false, false, true, 100) == 20, "K: a KISS frame opens");
+        k = rt(&u, kb, bn + 2, true, false, false, false, 101);
+        CHECK(k == bn + 2 && !u.bye, "K: a C3 5A packet inside it isn't followed, its BYE ends nothing: took %zu", k);
+        CHECK(rt(&u, bye, bn, true, false, false, false, 102) == bn && u.bye, "K: the frame closed: a BYE is followed again");
+        oproto_usb_init(&u);
+        CHECK(rt(&u, hello, hn, false, false, false, false, 110) == hn, "K: HELLO");
+        CHECK(rt(&u, kf, 20, true, true, false, false, 111) == 20, "K: a claimed KISS frame opens");
+        k = rt(&u, kb, bn + 2, true, true, false, false, 112);
+        CHECK(k == bn + 2 && !u.bye, "K: claimed: a C3 5A packet inside it isn't followed: took %zu", k);
+        oproto_usb_init(&u);
+        memcpy(kb, hello, hn); kb[hn] = 0xC0; kb[hn + 1] = 0x00; kb[hn + 2] = 0x41;
+        CHECK(rt(&u, kb, hn + 3, false, false, false, false, 120) == hn + 3, "K: a HELLO, then a KISS frame's start, in one packet");
+        k = rt(&u, bye, bn, true, true, false, false, 121);
+        CHECK(k == bn && !u.bye, "K: a BYE inside that KISS frame ends nothing: took %zu", k);
+    }
+
     oproto_usb_init(&u);                    /* the glue's rule: BYE then HELLO */
     memcpy(pk, bye, bn); memcpy(pk + bn, hello, hn);
     k = rt(&u, pk, bn + hn, false, true, false, false, 70);

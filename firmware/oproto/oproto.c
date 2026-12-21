@@ -1618,6 +1618,20 @@ static uint16_t usb_crc_step(uint16_t crc, uint8_t b)
     return crc;
 }
 
+/* A queued byte the main loop gives the KISS port (its decoder not in a frame), as kiss_port_take frames it:
+ * a FEND opens a frame, FENDs back to back keep it open, a FEND after data closes it. */
+static void usb_kiss_byte(struct oproto_usb *u, uint8_t b)
+{
+    if (b != 0xC0u) {
+        if (u->kin) u->kdata = true;
+    } else if (!u->kin) {
+        u->kin = true;
+        u->kdata = false;
+    } else if (u->kdata) {
+        u->kin = false;
+    }
+}
+
 size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool claimed, bool other, uint32_t now_ms)
 {
     if (n == 0) return 0;
@@ -1648,6 +1662,10 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
             continue;
         }
         if (u->h == 0) {                    /* hunting for C3 5A, as the decoder does */
+            if (u->kin || b == 0xC0u) {     /* past our frame's end: the KISS port's, as in the main loop */
+                usb_kiss_byte(u, b);
+                continue;
+            }
             if (b == OPROTO_SYNC0) u->hdr[u->h++] = b;
             continue;
         }
@@ -1692,6 +1710,8 @@ size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool o
     }
     if (!open) {                            /* drained: the decoder's own state is the truth (#258 review 7) */
         u->other = false;
+        u->kin = false;                     /* op_open holds while the KISS port is inside a frame */
+        u->kdata = false;
         if (!busy) {
             if (u->h) stale = true;
             u->h = 0;
@@ -1707,14 +1727,20 @@ size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool o
     /* The link's: followed, to a BYE's end.  A claimed packet is followed only when it starts C3 5A or
      * continues a frame followed here: a KISS frame's packet, claimed while bytes are queued, may hold a
      * BYE's bytes in its data (#258 review 2, N1). */
-    if (!kiss && !u->lost && (start || u->h))
+    if (!kiss && !u->lost && !u->kin && (start || u->h))
         return oproto_usb_take(u, p, n, false, false, now_ms);
     /* Not followed: KISS's, a frame lost here, a claimed packet no followed frame accounts for, or bytes
      * master's gate queues anyway (#258 review 1, 4; review 2, N1).
      * Only a CAT frame's start after a BYE, with nothing else open, is the CAT's. */
-    if (u->bye && !kiss && !u->lost && !u->other && !stale && usb_cat_start(p, n))
+    if (u->bye && !kiss && !u->lost && !u->other && !u->kin && !stale && usb_cat_start(p, n))
         return 0;
-    u->other = true;                        /* until the ring drains: a later packet may continue it */
+    /* A packet inside an open KISS frame is KISS's (bye-handoff-4, 2).  A claimed stock CAT frame's start, outside
+     * one, doesn't hold back the CAT frame after a BYE (bye-handoff-4, 1); any other packet does. */
+    const bool cat_claimed = u->h == 0 && hello && !u->bye && !u->kin && p[0] == 0xA5u && (n == 1 || p[1] == 0xA5u);
+    for (size_t i = 0; i < n; i++)
+        usb_kiss_byte(u, p[i]);
+    if (!cat_claimed)
+        u->other = true;                    /* until the ring drains: a later packet may continue it */
     return n;
 }
 

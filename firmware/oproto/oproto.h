@@ -523,6 +523,8 @@ struct oproto_usb {
                                          * the decoder rescans where this can't, so no CAT exception until
                                          * the ring drains with the decoder idle */
     bool other;                         /* a packet not followed here went to the ring since it last drained */
+    bool kin, kdata;                    /* the KISS port will be inside a frame (and it holds data) once it has
+                                         * taken the bytes queued so far: kissport.c's framing, mirrored */
     uint32_t byes;                      /* BYEs seen: the caller tells which call ended at one */
     uint32_t in, out, bye_at;           /* bytes queued (interrupt), taken by the main loop, and the count at the
                                          * last BYE's last byte (interrupt) */
@@ -543,7 +545,10 @@ size_t oproto_usb_take(struct oproto_usb *u, const uint8_t *p, size_t n, bool cl
  * alone, and passes false otherwise.  A packet goes to the ring exactly when master's gate takes it (open,
  * hello, busy, a C3 5A start, kiss), except one that starts a CAT frame (A5 A5, or a 5-byte FT-817
  * command) after a BYE while nothing else is open: that one is the CAT's.  A claimed packet is followed
- * only when it starts C3 5A or continues a followed frame (#258 review 2, N1). */
+ * only when it starts C3 5A or continues a followed frame (#258 review 2, N1), and never while the queued
+ * bytes leave the KISS port inside a frame (its opening C0 queued, its closing one not): that packet is
+ * KISS's.  A claimed packet that starts a stock CAT frame (A5 A5, or a lone A5) doesn't hold back the
+ * CAT frame after a BYE; any other packet not followed does, until the ring drains. */
 size_t oproto_usb_route(struct oproto_usb *u, const uint8_t *p, size_t n, bool open, bool hello, bool busy, bool kiss,
                         uint32_t now_ms);
 /* Main loop, the USB interrupt masked: a HELLO, or a BYE, was decoded on the USB port. */
