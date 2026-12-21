@@ -413,6 +413,13 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.noise_state.flags); w8(&w, m->u.noise_state.nr_type); w32(&w, m->u.noise_state.nb_pulses);
         w16(&w, m->u.noise_state.notch_hz); w16(&w, m->u.noise_state.notch_bw_hz);
         break;
+    case OP_SCAN_CTL:
+        w8(&w, m->u.scan_ctl.action); w8(&w, m->u.scan_ctl.kind); w8(&w, m->u.scan_ctl.dir);
+        break;
+    case OP_SCAN_STATE:
+        w8(&w, m->u.scan_state.state); w8(&w, m->u.scan_state.kind); w8(&w, m->u.scan_state.stop); w8(&w, m->u.scan_state.flags);
+        w16(&w, m->u.scan_state.mem); w32(&w, m->u.scan_state.hz);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
@@ -989,6 +996,19 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (r.bad) return OPE_BAD_LENGTH;
         if ((m->u.noise_state.flags & ~OPROTO_NOISE_FLAGS) || m->u.noise_state.nr_type > OPROTO_NOISE_NR_MAX) return OPE_BAD_VALUE;
         break;
+    case OP_SCAN_CTL:
+        m->u.scan_ctl.action = r8(&r); m->u.scan_ctl.kind = r8(&r); m->u.scan_ctl.dir = r8(&r);
+        FIXED_OK();
+        if (m->u.scan_ctl.action > OPROTO_SCAN_SKIP || m->u.scan_ctl.kind > OPROTO_SCAN_CHANNELS || m->u.scan_ctl.dir > 1u)
+            return OPE_BAD_VALUE;
+        break;
+    case OP_SCAN_STATE:
+        m->u.scan_state.state = r8(&r); m->u.scan_state.kind = r8(&r); m->u.scan_state.stop = r8(&r);
+        m->u.scan_state.flags = r8(&r); m->u.scan_state.mem = r16(&r); m->u.scan_state.hz = r32(&r);
+        FIXED_OK();
+        if (m->u.scan_state.state > 2u || m->u.scan_state.kind > 1u || m->u.scan_state.stop > OPROTO_SCAN_STOP_MAX
+            || (m->u.scan_state.flags & ~1u)) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -1195,7 +1215,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_FT8_CTL: case OP_FT8_CLOCK: case OP_FT8_STATION: case OP_FT8_SEND: case OP_JS8_SEND:
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
-    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL:
+    case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_SCAN_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
         return 1;
@@ -1204,7 +1224,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE: case OP_SET_DESC_R:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
-    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE:
+    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE: case OP_SCAN_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
@@ -1231,6 +1251,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return true;
     case OP_SAT_CTL:   /* a stop needs no control */
         return m->u.sat_ctl.action != 0;
+    case OP_SCAN_CTL:  /* ctl-scan: a stop needs no control */
+        return m->u.scan_ctl.action != OPROTO_SCAN_STOP;
     case OP_SSTV_PUT:
         return true;
     case OP_SSTV_SEND:   /* a stop needs no control */

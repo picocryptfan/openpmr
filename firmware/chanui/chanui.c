@@ -690,3 +690,24 @@ void chanui_list_row(uint16_t idx, struct chanui_row *w)
     if (r->tx_hz && r->tx_hz != r->rx_hz) w->marks[2] = 'S';
     if (r->flags & CHAN_FLAG_SKIP) w->marks[4] = 'K';
 }
+
+enum chanui_act chanui_link_scan(struct chanui *u, uint8_t action, uint8_t kind, uint8_t down)
+{
+    const int8_t dir = down ? -1 : 1;
+    if (action == CUI_LS_STOP) return u->scanning ? CUI_A_SCAN_STOP : CUI_A_NONE;   /* any other key stops it */
+    if (action == CUI_LS_SKIP) {                                                     /* LEFT or RIGHT while scanning */
+        if (!u->scanning) return CUI_A_NONE;
+        u->scan_dir = dir;
+        return down ? CUI_A_SCAN_DOWN : CUI_A_SCAN_UP;
+    }
+    if (action != CUI_LS_START || kind > CUI_LS_CHANNELS || u->scanning || chanui_in_list(u)) return CUI_A_NONE;
+    if (u->state == CUI_VFO)
+        u->scan_chan = kind == CUI_LS_KEYS ? u->scan_range != 0 : kind == CUI_LS_CHANNELS;
+    else if (u->state == CUI_CHAN && kind != CUI_LS_BAND)
+        u->scan_chan = 1;
+    else
+        return CUI_A_NONE;
+    u->scan_dir = dir;
+    u->last_stop = SCAN_STOP_NONE;
+    return u->scan_chan ? CUI_A_SCAN_MEM : CUI_A_SCAN_BAND;
+}

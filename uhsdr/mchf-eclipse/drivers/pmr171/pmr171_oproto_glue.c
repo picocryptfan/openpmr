@@ -4,6 +4,7 @@
 #include "pmr171_ft8_glue.h"
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
+#include "pmr171_chanui_glue.h"   /* ctl-scan */
 #include "pmr171_aprs_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
@@ -853,6 +854,36 @@ int Pmr171Oproto_PushSat(void)
     return open ? sent : -1;
 }
 
+/* SCAN_STATE (cap bit 22, ctl-scan): the scan the radio's keys or SCAN_CTL started */
+static void scan_state(struct oproto_msg *a)
+{
+    memset(a, 0, sizeof *a);
+    a->type = OP_SCAN_STATE;
+    Pmr171ChanUi_ScanInfo(&a->u.scan_state.state, &a->u.scan_state.kind, &a->u.scan_state.stop, &a->u.scan_state.flags,
+                          &a->u.scan_state.mem, &a->u.scan_state.hz);
+}
+static void scan_push_here(void)
+{
+    struct oproto_msg a;
+    scan_state(&a);
+    oproto_link_send(&P->link, &a, -1);
+}
+/* on a change to every session; a frequency change alone at most every 250 ms (a band scan steps about every 70) */
+static void scan_poll(void)
+{
+    static struct oproto_msg was;
+    static uint32_t sent_ms;
+    if (!inited) return;
+    struct oproto_msg a;
+    scan_state(&a);
+    const uint32_t now = HAL_GetTick();
+    const bool same = a.u.scan_state.state == was.u.scan_state.state && a.u.scan_state.kind == was.u.scan_state.kind
+        && a.u.scan_state.stop == was.u.scan_state.stop && a.u.scan_state.flags == was.u.scan_state.flags
+        && a.u.scan_state.mem == was.u.scan_state.mem;
+    if (same && (a.u.scan_state.hz == was.u.scan_state.hz || now - sent_ms < 250u)) return;
+    if (Pmr171Oproto_PushAll(&a) != 0) { was = a; sent_ms = now; }
+}
+
 /* NOISE_STATE (cap bit 24): the noise tools as the DSP box shows them */
 static void noise_state(struct oproto_msg *a)
 {
@@ -933,6 +964,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         tuner_push_here();
         sat_push_here();
         noise_push_here();
+        scan_push_here();
         break;
     }
     case OP_BYE:
@@ -947,6 +979,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             tuner_push_here();
         sat_push_here();
             noise_push_here();
+            scan_push_here();
         }
         break;
     case OP_STATE_GET:
@@ -1259,6 +1292,15 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             Pmr171Sat_List(&a);
             oproto_link_send(l, &a, seq);
         }
+        break;
+    }
+    case OP_SCAN_CTL: {                     /* ctl-scan: the radio's own scan keys; a stop from any link */
+        const uint8_t sa = m->u.scan_ctl.action;
+        if (sa != OPROTO_SCAN_STOP && (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req)) { send_error(OPE_BUSY, m->type, seq); break; }
+        if (Pmr171ChanUi_LinkScan(sa, m->u.scan_ctl.kind, m->u.scan_ctl.dir) != 0) { send_error(OPE_BUSY, m->type, seq); break; }
+        struct oproto_msg a;
+        scan_state(&a);                     /* as it stands: the start and stop follow as pushes */
+        oproto_link_send(l, &a, seq);
         break;
     }
     case OP_SAT_CTL: {                      /* the link takes a track in control only, a stop from any */
@@ -1580,11 +1622,12 @@ void Pmr171Oproto_PassStart(void) { pass_due = true; }
 void Pmr171Oproto_Poll(int connected)
 {
     noise_poll();
+    scan_poll();
     upd_hash_poll();
     const uint32_t now = HAL_GetTick();
     if (!inited) {
         for (int i = 0; i < OP_PORTS; i++) {
-            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
+            oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | OPROTO_CAP_SCAN | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             opctl_init(&ports[i].ctl);

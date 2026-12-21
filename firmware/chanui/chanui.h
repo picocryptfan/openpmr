@@ -101,6 +101,14 @@ enum chanui_act chanui_turn(struct chanui *u, int delta);
 enum chanui_act chanui_cat_mode(struct chanui *u, uint8_t want);
 /* The glue's scan ended (signal, PTT, empty list) or started. */
 void chanui_scan_state(struct chanui *u, bool scanning, uint8_t stop, uint16_t mem);
+/* ctl-scan: the link's SCAN_CTL as the radio's own scan keys. action CUI_LS_*, kind CUI_LS_KEYS (VFO mode: SET's
+ * Scan range picks the band or the channels, as long LEFT or RIGHT; channel mode: the channels), CUI_LS_BAND (VFO
+ * mode only) or CUI_LS_CHANNELS; down 0 up, 1 down. Returns the act the keys give (sets scan_dir and scan_chan as
+ * they do), or CUI_A_NONE: a stop or skip with no scan running, or a start the keys would not make here (a scan
+ * running, the list, a menu, the pick or a name entry up, a band scan in channel mode). Values as oproto.h's. */
+enum { CUI_LS_STOP = 0, CUI_LS_START = 1, CUI_LS_SKIP = 2 };
+enum { CUI_LS_KEYS = 0, CUI_LS_BAND = 1, CUI_LS_CHANNELS = 2 };
+enum chanui_act chanui_link_scan(struct chanui *u, uint8_t action, uint8_t kind, uint8_t down);
 /* Whether the keys (MENU, LEFT, RIGHT) and the encoder are ours rather than UHSDR's. */
 bool chanui_owns_keys(const struct chanui *u);
 /* The scan's current frequency, for the VFO-mode scan line (labels-over); a stop clears it. */
