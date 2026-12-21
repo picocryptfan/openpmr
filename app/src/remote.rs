@@ -492,8 +492,9 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
                 let fs = dec.feed(&b, Instant::now());
                 let mine = |f: &&Frame| f.seq == 1 && (f.ty == t::PAIR_RESULT || (f.ty == t::ERROR && f.payload.get(1) == Some(&t::PAIR)));
                 if let Some(f) = fs.iter().find(mine) {
-                    if f.ty == t::PAIR_RESULT && f.payload.first() == Some(&0) {
-                        slot = f.payload.get(1).copied();
+                    // A slot on the list (255 is none), and the role the radio recorded is the one asked.
+                    if f.ty == t::PAIR_RESULT && f.payload.first() == Some(&0) && f.payload.get(2) == Some(&p[0]) {
+                        slot = f.payload.get(1).copied().filter(|&s| s < 8);
                     }
                     break;
                 }
@@ -504,6 +505,46 @@ pub fn radio_pair(hub: &Hub, level: Level, key_hash: &[u8; 32], expiry_s: u64, n
     }
     hub.detach(me);
     slot
+}
+
+/// How long a "pair" from a known device waits for the radio's PAIR_ENTRY.
+const LIST_WAIT: Duration = Duration::from_secs(2);
+
+/// Whether the radio's paired list still holds the device in `slot` (PAIR_LIST): false when that slot is empty,
+/// holds another device, or is past the list, so a "pair" pairs again. True when the radio didn't answer or refused
+/// the read (another remote holds control): a pairing couldn't go then either.
+fn radio_holds(hub: &Hub, slot: u8, key_hash: &[u8; 32], wait: Duration) -> bool {
+    use crate::hub::t;
+    if slot >= 8 {
+        return false;
+    }
+    let (lo, hi) = device_id(key_hash);
+    let (tx, rx) = sync_channel::<Delivery>(64);
+    let me = hub.attach(crate::hub::Role::Local, queue_sink(tx));
+    hub.from_client(me, &frame(t::PAIR_LIST, 1, &[slot]));
+    let mut dec = Decoder::default();
+    let mut held = true;
+    let t0 = Instant::now();
+    'wait: while t0.elapsed() < wait {
+        match rx.recv_timeout(POLL) {
+            Ok(Delivery::Bytes(b)) => {
+                for f in dec.feed(&b, Instant::now()) {
+                    if f.seq == 1 && f.ty == t::PAIR_ENTRY {
+                        let id = |i: usize| f.payload.get(i..i + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
+                        held = f.payload.get(2) == Some(&1) && id(4) == Some(lo) && id(8) == Some(hi);
+                        break 'wait;
+                    }
+                    if f.seq == 1 && f.ty == t::ERROR {
+                        break 'wait;
+                    }
+                }
+            }
+            Ok(Delivery::Lost(_)) => break,
+            Err(_) => {}
+        }
+    }
+    hub.detach(me);
+    held
 }
 
 /// Takes a revoked device off the radio's own paired list: PAIR_LIST finds its slots by device id, PAIR_REVOKE removes
@@ -612,7 +653,16 @@ fn serve(sh: Arc<Shared>, tls: Arc<ServerConfig>, tcp: TcpStream, ip: IpAddr) {
     let khs = hex(&kh);
     let Some(hub) = lock(&sh.slot).clone().filter(|h| h.session_open()) else { return refuse(&mut ws, "no radio") };
     let now_s = (sh.cfg.wall)();
-    if ask.op == "pair" && lock(&sh.store).find(&khs, now_s).is_err() {
+    // A "pair" pairs when there is no record, or its record has no slot on the radio's list (paired before RELAY) or a
+    // slot the radio no longer holds for it (a settings reset, a revoke at the radio): what the radio's ERROR 16 says.
+    let pair_again = ask.op == "pair" && {
+        let rec = lock(&sh.store).find(&khs, now_s);
+        match rec {
+            Err(_) => true,
+            Ok(r) => r.radio_slot.map_or(true, |s| !radio_holds(&hub, s, &kh, LIST_WAIT)),
+        }
+    };
+    if pair_again {
         // One pairing at a time: another is told "busy" at once.
         let _one = match sh.pairing.try_lock() {
             Ok(g) => g,

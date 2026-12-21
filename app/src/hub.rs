@@ -283,12 +283,12 @@ fn relay_payload(slot: u8, (lo, hi): (u32, u32), ty: u8, p: &[u8]) -> Vec<u8> {
     b
 }
 
-/// KEY (the radio's own keys, which reach every menu) from a full remote session: refused for now, as a guest's is.
-/// The owner's yes (21 Dec 2026) was on the condition that every remote is refused the low-voltage cutoff rows and
-/// switching off. The radio refuses a key's edit of those rows only on a session marked remote, and the hub relays a
-/// remote's frames over its own session, which is not (review of #269, point 1). True once the radio can tell a
-/// remote's relayed frames apart (docs/reports/remote-lan.md, Design); this is the one place to open it.
-pub const REMOTE_KEY_FOR_FULL: bool = false;
+/// KEY (the radio's own keys, which reach every menu) from a full remote session: allowed (the owner's yes, 21 Dec
+/// 2026); a guest's is refused. The radio runs each relayed message as a remote session (opctl_relay_begin), so a
+/// relayed KEY's page refuses the low-voltage cutoff rows and nothing remote switches the radio off; no KEY id
+/// reaches the power key, whose own pin the radio reads (docs/protocol.md 2 6; firmware at remote-key e5e4fb4f).
+/// This is the one place to close it again.
+pub const REMOTE_KEY_FOR_FULL: bool = true;
 
 /// What a guest may send besides `READS`: operating, never storing (protocol §2 6). An allow-list, so a type added
 /// later is refused until it is named here. JS8_SEND action 4 (automatic replies, held until restart) is refused apart.
@@ -420,6 +420,8 @@ struct Inner {
     access: u8,
     holder: Option<Holder>,
     keyed_by: Option<u32>,
+    /// `keyed_by`'s own PTT off went to the radio bare: `keyed_by` clears at the radio's PTT_STATE off, latching nobody.
+    releasing: bool,
     /// The radio said PTT_STATE on since `keyed_by`'s key-up began. The radio answers in order, so a PTT_STATE off
     /// as asked (reason 0) before that answers an earlier unkey, not this key-up.
     key_on: bool,
@@ -485,6 +487,7 @@ impl Inner {
         }
     }
     fn unkey(&mut self) {
+        self.releasing = false;
         if self.keyed_by.take().is_some() {
             self.hub_send(t::PTT, &[0]);
         }
@@ -555,6 +558,10 @@ impl Inner {
                 return Some(Some(r));
             }
         }
+        // A remote with no slot can't take control either: the hub would ask the radio for it on its behalf.
+        if f.ty == t::CONTROL && f.payload.first().copied().unwrap_or(0) != 0 && g.slot.is_none() {
+            return Some(Some((ERR_ROLE, why::NO_SLOT)));
+        }
         if f.ty == t::PTT {
             if f.payload.first().copied().unwrap_or(0) == 0 {
                 c.latched = false;
@@ -595,11 +602,12 @@ impl Inner {
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_OTHER]);
                     return;
                 }
+                // Whoever keyed (another remote, the page, rigctld) loses the key-up with control.
+                if self.keyed_by.map_or(false, |k| k != id) {
+                    self.unkey();
+                }
                 if let Some(Holder::Remote(r)) = self.holder {
                     if r != id {
-                        if self.keyed_by == Some(r) {
-                            self.unkey();
-                        }
                         self.end_sends(r);
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
                     }
@@ -651,13 +659,21 @@ impl Inner {
                 }
                 if ty == t::PTT {
                     if f.payload.first().copied().unwrap_or(0) != 0 {
-                        if self.keyed_by != Some(id) {
+                        if self.keyed_by != Some(id) || self.releasing {
                             self.key_on = false;
                         }
                         self.keyed_by = Some(id);
+                        self.releasing = false;
                         self.ptt_at = now;
-                    } else {
-                        self.keyed_by = None;
+                    } else if self.keyed_by == Some(id) {
+                        // The keyer's PTT off goes bare on the hub's session, which holds control, so the radio runs
+                        // it even when it refuses that remote's slot (revoked or expired at the radio). Another
+                        // client's PTT off goes as it came and leaves `keyed_by` alone.
+                        self.releasing = true;
+                        let s = self.next_seq();
+                        self.routes.insert(s, (id, f.seq, now + ROUTE_AGE, false));
+                        self.to_radio(t::PTT, s, &[0]);
+                        return;
                     }
                 }
                 self.forward(id, &f, now);
@@ -681,6 +697,7 @@ impl Inner {
                     // The radio ended the app's control (reason 6: its operator took it back): every client's ends.
                     self.holder = None;
                     self.keyed_by = None;
+                    self.releasing = false;
                     self.to_all(&frame(f.ty, f.seq, &f.payload));
                     return;
                 }
@@ -690,6 +707,10 @@ impl Inner {
                 let asked = f.payload.get(1).copied().unwrap_or(0) == 0;
                 if self.on_air {
                     self.key_on = self.keyed_by.is_some();
+                } else if self.releasing {
+                    // The keyer's own unkey has run: nobody is latched.
+                    self.keyed_by = None;
+                    self.releasing = false;
                 } else if self.keyed_by.is_some() && !self.key_on && asked {
                     // The answer to an earlier unkey, late: this key-up stays held, nobody is latched, and the hub's
                     // 1 s lapse still covers it. A refusal of this key-up (reason 1) or a trip latches as below.
@@ -714,7 +735,14 @@ impl Inner {
             self.routes.get(&f.seq).copied()
         };
         match routed {
-            Some((id, seq, _, _)) if self.clients.contains_key(&id) => self.reply(id, f.ty, seq, &f.payload),
+            Some((id, seq, _, _)) if self.clients.contains_key(&id) => {
+                // An ERROR names the sequence it answers in byte 2: the client's own, not the hub's.
+                let mut p = f.payload.clone();
+                if f.ty == t::ERROR && p.len() >= 3 {
+                    p[2] = seq;
+                }
+                self.reply(id, f.ty, seq, &p)
+            }
             Some(_) => {}
             // A pairing's answer goes only to the client that asked: its device id isn't in it.
             None if f.ty == t::PAIR_RESULT => {}
@@ -746,6 +774,7 @@ impl Hub {
                 access: LISTEN,
                 holder: None,
                 keyed_by: None,
+                releasing: false,
                 key_on: false,
                 ptt_at: now,
                 on_air: false,
@@ -824,7 +853,7 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.routes.retain(|_, r| now < r.2);
         if g.keyed_by.is_some() && now.saturating_duration_since(g.ptt_at) >= PTT_LAPSE {
-            let k = g.keyed_by;
+            let k = g.keyed_by.filter(|_| !g.releasing);
             g.unkey();
             if let Some(c) = k.and_then(|k| g.clients.get_mut(&k)) {
                 c.latched = c.grant.is_some();

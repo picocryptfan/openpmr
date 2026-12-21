@@ -49,11 +49,24 @@ impl Rig {
                 for f in dec.feed(&bytes, Instant::now()) {
                     lock(&rw).push(f.clone());
                     // RELAY, as the radio: runs the inner message when the slot holds that device id, else ERROR 16.
-                    let f = if f.ty == t::RELAY && f.payload.len() >= 10 {
+                    let f = if f.ty == t::RELAY {
                         let p = &f.payload;
                         let u = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
-                        if pairs.get(p[0] as usize).copied().flatten() != Some((u(1), u(5))) {
-                            h.from_radio(&frame(t::ERROR, f.seq, &[ERR_ROLE, p[9], f.seq, 0]));
+                        // As the radio: ERROR 2 short, 3 a slot past the list, 16 a session type inside (link_relay,
+                        // the type as detail), 16 a slot that doesn't hold that device id (the glue).
+                        let no = if p.len() < 10 {
+                            Some([2, t::RELAY, f.seq, 0])
+                        } else if p[0] >= 8 {
+                            Some([3, t::RELAY, f.seq, 0])
+                        } else if [t::HELLO, t::BYE, t::PING, t::CONTROL, t::PAIR, t::REMOTE, t::RELAY].contains(&p[9]) {
+                            Some([ERR_ROLE, t::RELAY, f.seq, p[9]])
+                        } else if pairs[p[0] as usize] != Some((u(1), u(5))) {
+                            Some([ERR_ROLE, p[9], f.seq, 0])
+                        } else {
+                            None
+                        };
+                        if let Some(e) = no {
+                            h.from_radio(&frame(t::ERROR, f.seq, &e));
                             continue;
                         }
                         Frame { ty: p[9], seq: f.seq, payload: p[10..].to_vec() }
@@ -77,13 +90,19 @@ impl Rig {
                         }
                         t::SET_VALUE => Some((t::SETTING, vec![p[0], p[1], 0, p[2], p[3], p[4], p[5]])),
                         t::PAIR => {
+                            // As oppair: a known device keeps its slot; a full list answers 4.
                             let a = pa.load(Ordering::Relaxed);
-                            let free = pairs.iter().position(|x| x.is_none()).unwrap_or(0);
-                            if a == 0 {
-                                let u = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
-                                pairs[free] = Some((u(1), u(5)));
+                            let u = |i: usize| u32::from_le_bytes([p[i], p[i + 1], p[i + 2], p[i + 3]]);
+                            let me = Some((u(1), u(5)));
+                            let at = pairs.iter().position(|x| *x == me).or_else(|| pairs.iter().position(|x| x.is_none()));
+                            match at {
+                                Some(s) if a == 0 => {
+                                    pairs[s] = me;
+                                    Some((t::PAIR_RESULT, vec![0, s as u8, p[0]]))
+                                }
+                                None if a == 0 => Some((t::PAIR_RESULT, vec![4, 255, p[0]])),
+                                _ => Some((t::PAIR_RESULT, vec![a, 255, p[0]])),
                             }
-                            Some((t::PAIR_RESULT, vec![a, free as u8, p[0]]))
                         }
                         t::PAIR_LIST => {
                             let (lo, hi) = pairs[p[0] as usize].unwrap_or((0, 0));
@@ -267,7 +286,7 @@ fn a_guest_is_refused_flashing_settings_keys_and_power_off_with_a_reason() {
 }
 
 #[test]
-fn a_full_device_is_refused_power_off_keys_and_flashing() {
+fn a_full_device_is_refused_power_off_and_flashing_and_its_keys_go_in_relay() {
     let rig = Rig::new();
     let s = rig.server(rig.cfg(true));
     let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
@@ -276,16 +295,17 @@ fn a_full_device_is_refused_power_off_keys_and_flashing() {
     let i = (0x4000u16 + 387).to_le_bytes();
     assert_eq!(f.refused(t::SET_STEP, &[i[0], i[1], 1]), (ERR_ROLE, why::POWER_OFF));
     assert_eq!(f.refused(t::REMOTE, &[0; 8]), (ERR_ROLE, why::PAIRING));
+    // KEY from a full session goes, in RELAY (the owner's yes, 21 Dec 2026): the radio runs it as a remote session,
+    // which refuses switching off and the low-voltage cutoff rows, and no KEY id reaches the power key.
+    f.tx(t::KEY, &[1, 0, 0]);
     f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
     assert!(f.r.until(t::SETTING, W).is_some());
-    // The review of #259, point 6: flashing is refused from every remote session. KEY too, from a full one as from
-    // a guest, until the radio can tell a remote's relayed frames apart (review of #269, point 1): the radio refuses
-    // a key's edit of the low-voltage cutoff rows only on a session marked remote, and the hub's is not.
+    assert!(lock(&rig.raw).iter().any(|r| r.ty == t::RELAY && r.payload.get(9) == Some(&t::KEY)), "KEY in RELAY");
+    // The review of #259, point 6: flashing is refused from every remote session.
     assert_eq!(f.refused(t::UPDATE_BEGIN, &[0; 72]), (ERR_ROLE, why::FLASHING));
     assert_eq!(f.refused(t::FW_UPDATE, &[]), (ERR_ROLE, why::FLASHING));
-    assert_eq!(f.refused(t::KEY, &[1, 0, 0]), (ERR_ROLE, why::KEYS));
     let n = |ty| rig.count(ty, None);
-    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 0, 0, 0));
+    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 1, 0, 0));
 }
 
 #[test]
@@ -773,7 +793,7 @@ fn a_remotes_frame_too_long_for_relay_is_refused() {
 }
 
 /// A remote whose record holds no radio slot (paired before RELAY, or the pairing lost) is refused, never sent bare,
-/// and the refused key-up leaves nothing keyed.
+/// and the refused key-up leaves nothing keyed. It can't take control either (review of the RELAY wrap, point 4).
 #[test]
 fn a_remote_with_no_radio_slot_is_refused_not_sent_bare() {
     let rig = Rig::new();
@@ -785,14 +805,60 @@ fn a_remote_with_no_radio_slot_is_refused_not_sent_bare() {
     let mut dec = Decoder::default();
     let mut errors = Vec::new();
     let t0 = Instant::now();
-    while errors.len() < 2 && t0.elapsed() < W {
+    while errors.len() < 3 && t0.elapsed() < W {
         if let Ok(Delivery::Bytes(b)) = rx.recv_timeout(Duration::from_millis(20)) {
             for e in dec.feed(&b, Instant::now()).into_iter().filter(|e| e.ty == t::ERROR) {
                 errors.push((e.payload[0], e.payload[1], e.payload[3]));
             }
         }
     }
-    assert_eq!(errors, vec![(ERR_ROLE, t::PTT, why::NO_SLOT), (ERR_ROLE, t::STATE_GET, why::NO_SLOT)]);
+    let want = vec![(ERR_ROLE, t::CONTROL, why::NO_SLOT), (ERR_ROLE, t::PTT, why::NO_SLOT), (ERR_ROLE, t::STATE_GET, why::NO_SLOT)];
+    assert_eq!(errors, want);
     let raw = lock(&rig.raw);
     assert!(raw.iter().all(|r| r.ty != t::RELAY && !(r.ty == t::PTT && r.payload.first() == Some(&1))), "nothing sent bare or keyed");
+}
+
+/// The keyer's PTT off unkeys even when the radio no longer holds its slot (a revoke at the radio): the hub sends it
+/// bare on its own session at once, not at its 1 s lapse (review of the RELAY wrap, rank 2 point 1).
+#[test]
+fn a_remotes_unkey_runs_after_the_radio_drops_its_slot() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
+    f.control();
+    f.key_up();
+    f.tx(t::PAIR_REVOKE, &[0]);
+    assert_eq!(f.r.until(t::PAIR_RESULT, W).expect("PAIR_RESULT").payload[0], 5);
+    let t0 = Instant::now();
+    f.tx(t::PTT, &[0]);
+    let d = rig.wait_off(t0).expect("the radio ran PTT off");
+    assert!(d < Duration::from_millis(500), "the hub's own unkey, not its lapse: {d:?}");
+    assert!(lock(&rig.raw).iter().any(|r| r.ty == t::PTT && r.payload == [0]), "sent bare");
+    assert_eq!(f.r.until(t::PTT_STATE, W).expect("PTT_STATE").payload[0], 0);
+}
+
+/// A device whose slot the radio lost pairs again on its next "pair"; one whose slot the radio holds doesn't (review
+/// of the RELAY wrap, rank 2 point 2).
+#[test]
+fn a_device_the_radio_lost_pairs_again() {
+    let rig = Rig::new();
+    let s = rig.server(rig.cfg(true));
+    let key = new_device_key();
+    {
+        let mut f = Dev::pair(&s, &key, Level::Full);
+        f.control();
+        f.tx(t::PAIR_REVOKE, &[0]);
+        assert_eq!(f.r.until(t::PAIR_RESULT, W).expect("PAIR_RESULT").payload[0], 5);
+        assert_eq!(f.refused(t::STATE_GET, &[]).0, ERR_ROLE, "the radio no longer holds its slot");
+        f.tx(t::CONTROL, &[0]);
+        assert!(f.r.until(t::ACCESS, W).is_some());
+    }
+    let before = rig.count(t::PAIR, None);
+    let mut f = Dev::pair(&s, &key, Level::Full);
+    assert_eq!(rig.count(t::PAIR, None), before + 1, "paired again on the radio");
+    f.tx(t::STATE_GET, &[]);
+    assert!(f.r.until(t::STATE, W).is_some(), "run as the device again");
+    drop(f);
+    let _g = Dev::pair(&s, &key, Level::Full);
+    assert_eq!(rig.count(t::PAIR, None), before + 1, "its slot held: not paired again");
 }
