@@ -1,7 +1,7 @@
 From 6e2775a4429aaa5e923c48525445f545df78db90 Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 08:58:03 -0400
-Subject: [PATCH 1/3] fix(guohetec): set PMR-171 split with command 0x1C
+Subject: [PATCH 1/5] fix(guohetec): set PMR-171 split with command 0x1C
 
 The PMR-171 sets split with command 0x1C, data 1 for on and 0 for off,
 and answers with the same command. pmr171_set_split_vfo() sent command
@@ -140,7 +140,7 @@ index 02c8a7e0b..8f935897e 100644
 From 5a6e2db67c0d5572c952fbff26d33046a9bbb6e1 Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 08:58:05 -0400
-Subject: [PATCH 2/3] feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and
+Subject: [PATCH 2/5] feat(guohetec): PMR-171 RFPOWER, S-meter, power meter and
  SWR levels
 
 Set RFPOWER with command 0x28, data 0-100 (the level times 100,
@@ -386,7 +386,7 @@ index 8f935897e..d51b89596 100644
 From c62b57a9980db141f603b4808e93d56dffd6052d Mon Sep 17 00:00:00 2001
 From: trashphyer <trashphyer@pm.me>
 Date: Mon, 21 Dec 2026 08:58:07 -0400
-Subject: [PATCH 3/3] feat(guohetec): PMR-171 TUNER function
+Subject: [PATCH 3/5] feat(guohetec): PMR-171 TUNER function
 
 Command 0x21 with data 0 or 1 acts as a short press of the radio's TUNE
 key, which turns the tuner on or off, and no reply reports the tuner's
@@ -510,6 +510,254 @@ index d51b89596..ddb8026da 100644
 +    *status = p->tuner;
 +    return RIG_OK;
 +}
+-- 
+2.56.0
+
+
+From c2b2de2e3ebf9a4968e339bf6a2628af502148fe Mon Sep 17 00:00:00 2001
+From: trashphyer <trashphyer@pm.me>
+Date: Mon, 21 Dec 2026 15:31:13 -0400
+Subject: [PATCH 4/5] fix(guohetec): PMR-171 S-meter count runs 1-33 on UHSDR's
+ table, not 0-15
+
+---
+ rigs/guohetec/pmr171.c | 34 +++++++++++++---------------------
+ 1 file changed, 13 insertions(+), 21 deletions(-)
+
+diff --git a/rigs/guohetec/pmr171.c b/rigs/guohetec/pmr171.c
+index ddb8026da..818dbd169 100644
+--- a/rigs/guohetec/pmr171.c
++++ b/rigs/guohetec/pmr171.c
+@@ -122,24 +122,16 @@ static int pmr171_transact(RIG *rig, unsigned char cmd,
+ #define PMR171_ANT_REAR          (RIG_ANT_2)
+ #define PMR171_ANTS              (PMR171_ANT_FRONT | PMR171_ANT_REAR)
+  
+-#define PMR171_STR_CAL { 16, \
++/* The S-meter count in 0x2D d0 (and 0x0B d22): UHSDR's table (the radio's
++ * S_Meter_Cal_dbm), 1 below S1, then a count per half S-unit to 18 at S9,
++ * then 5 dB a count to 33 at S9+75.  Each count reads the bottom of its step. */
++#define PMR171_STR_CAL { 5, \
+                  { \
+-                     { 0x00, -54 }, /* S0 */ \
+-                     { 0x01, -48 }, \
+-                     { 0x02, -42 }, \
+-                     { 0x03, -36 }, \
+-                     { 0x04, -30 }, \
+-                     { 0x05, -24 }, \
+-                     { 0x06, -18 }, \
+-                     { 0x07, -12 }, \
+-                     { 0x08, -6 }, \
+-                     { 0x09,  0 },  /* S9 */ \
+-                     { 0x0A,  10 }, /* +10 */ \
+-                     { 0x0B,  20 }, /* +20 */ \
+-                     { 0x0C,  30 }, /* +30 */ \
+-                     { 0x0D,  40 }, /* +40 */ \
+-                     { 0x0E,  50 }, /* +50 */ \
+-                     { 0x0F,  60 }  /* +60 */ \
++                     {  0, -54 }, /* S0 */ \
++                     {  1, -54 }, /* below S1 */ \
++                     {  2, -48 }, /* S1 */ \
++                     { 18,   0 }, /* S9 */ \
++                     { 33,  75 }  /* S9+75 */ \
+                  } }
+  
+ // Thanks to Olivier Schmitt sc.olivier@gmail.com for these tables
+@@ -205,7 +197,7 @@ struct rig_caps pmr171_caps =
+     .level_gran =
+     {
+         [LVL_RFPOWER] = { .min = { .f = 0 }, .max = { .f = 1.0f }, .step = { .f = 1.0f / 100 } },
+-        [LVL_RAWSTR]  = { .min = { .i = 0 }, .max = { .i = 15 }, .step = { .i = 1 } },
++        [LVL_RAWSTR]  = { .min = { .i = 0 }, .max = { .i = 33 }, .step = { .i = 1 } },
+     },
+ 
+     .has_get_parm =        RIG_PARM_NONE,
+@@ -803,7 +795,7 @@ static int pmr171_transact(RIG *rig, unsigned char cmd,
+ }
+ 
+ /* The meter command 0x2D: d0 the upper meter (bit 7 set in TX: the power bar,
+- * else the S-meter, 0-15), d1 the lower meter's last TX value (bits 6-7 its
++ * else the S-meter count, 1-33: PMR171_STR_CAL), d1 the lower meter's last TX value (bits 6-7 its
+  * kind: 0 SWR, 1 audio, 2 ALC; bits 0-5 the value, SWR x 4). */
+ static int pmr171_get_meter(RIG *rig, unsigned char m[2])
+ {
+@@ -907,9 +899,9 @@ static int pmr171_get_level(RIG *rig, vfo_t vfo, setting_t level, value_t *val)
+         /* in TX d0 carries the power bar: no S-meter, read as S0 */
+         raw = (m[0] & 0x80) ? 0 : (m[0] & 0x7f);
+ 
+-        if (raw > 15)
++        if (raw > 33)
+         {
+-            raw = 15;
++            raw = 33;
+         }
+ 
+         if (level == RIG_LEVEL_RAWSTR)
+-- 
+2.56.0
+
+
+From ac831395faa14a0ebefee1552771f113956e07b7 Mon Sep 17 00:00:00 2001
+From: trashphyer <trashphyer@pm.me>
+Date: Mon, 21 Dec 2026 15:31:14 -0400
+Subject: [PATCH 5/5] fix(guohetec): refuse a PMR-171 TUNER set until the tuner
+ state is known
+
+---
+ rigs/guohetec/pmr171.c | 92 +++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 86 insertions(+), 6 deletions(-)
+
+diff --git a/rigs/guohetec/pmr171.c b/rigs/guohetec/pmr171.c
+index 818dbd169..6c99b17ca 100644
+--- a/rigs/guohetec/pmr171.c
++++ b/rigs/guohetec/pmr171.c
+@@ -20,6 +20,8 @@
+  */
+ 
+ #include <stdint.h>
++#include <string.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ 
+ #ifdef HAVE_SYS_TIME_H
+@@ -36,6 +38,7 @@
+ #include "bandplan.h"
+ #include "cal.h"
+ #include "idx_builtin.h"
++#include "token.h"
+ 
+ typedef struct pmr171_data_s
+ {
+@@ -58,7 +61,8 @@ typedef struct pmr171_data_s
+     char S_PO;
+     char SWR;
+     /* The radio reads back neither its TX power nor its tuner state: the
+-     * driver keeps what it last set, and *_known says whether it set one. */
++     * driver keeps what it last set (the tuner's also from the config
++     * "tuner"), and *_known says whether it has one. */
+     int rfpower_known;
+     float rfpower;
+     int tuner_known;
+@@ -80,6 +84,23 @@ static rmode_t pmr171_modes[GUOHE_MODE_TABLE_MAX] =
+  
+ static int pmr171_init(RIG *rig);
+ static int pmr171_open(RIG *rig);
++static int pmr171_set_conf(RIG *rig, hamlib_token_t token, const char *val);
++static int pmr171_get_conf2(RIG *rig, hamlib_token_t token, char *val,
++                            int val_len);
++
++#define TOK_PMR171_TUNER TOKEN_BACKEND(1)
++
++/* The radio reports no tuner state and 0x21 toggles it, so the user tells
++ * the driver the state the radio shows before TUNER can be set. */
++static const struct confparams pmr171_cfg_params[] =
++{
++    {
++        TOK_PMR171_TUNER, "tuner", "Tuner state",
++        "The tuner state the radio shows (it reports none, and a TUNER set toggles it)",
++        "unknown", RIG_CONF_COMBO, { .c = {{ "unknown", "off", "on", NULL }} }
++    },
++    { RIG_CONF_END, NULL, }
++};
+ static int pmr171_cleanup(RIG *rig);
+ static int pmr171_close(RIG *rig);
+ static int pmr171_set_vfo(RIG *rig, vfo_t vfo);
+@@ -306,6 +327,9 @@ struct rig_caps pmr171_caps =
+     .get_level =        pmr171_get_level,
+     .set_func =         pmr171_set_func,
+     .get_func =         pmr171_get_func,
++    .cfgparams =        pmr171_cfg_params,
++    .set_conf =         pmr171_set_conf,
++    .get_conf2 =        pmr171_get_conf2,
+     .hamlib_check_rig_caps = HAMLIB_CHECK_RIG_CAPS
+ };
+  
+@@ -939,9 +963,57 @@ static int pmr171_get_level(RIG *rig, vfo_t vfo, setting_t level, value_t *val)
+ }
+ 
+ /* TUNER: 0x21 data 0 or 1.  The radio takes either as a short press of its
+- * TUNE key, which turns the tuner on or off, and reads the state back
+- * nowhere: the driver sends a press only when the state asked for differs
+- * from the one it last set (or it set none), and reads back that state. */
++ * TUNE key, which turns the tuner on or off, and reports the state in no
++ * reply.  A press from an unknown state could invert it, so the driver
++ * refuses a set until it knows the state (the config "tuner", or a set),
++ * then presses only when the state asked for differs, and reads back its
++ * own record.  A press on the radio itself makes that record stale. */
++static int pmr171_set_conf(RIG *rig, hamlib_token_t token, const char *val)
++{
++    pmr171_data_t *p = (pmr171_data_t *)STATE(rig)->priv;
++
++    if (token != TOK_PMR171_TUNER)
++    {
++        return -RIG_EINVAL;
++    }
++
++    if (!strcmp(val, "on") || !strcmp(val, "1"))
++    {
++        p->tuner = 1;
++        p->tuner_known = 1;
++    }
++    else if (!strcmp(val, "off") || !strcmp(val, "0"))
++    {
++        p->tuner = 0;
++        p->tuner_known = 1;
++    }
++    else if (!strcmp(val, "unknown"))
++    {
++        p->tuner_known = 0;
++    }
++    else
++    {
++        return -RIG_EINVAL;
++    }
++
++    return RIG_OK;
++}
++
++static int pmr171_get_conf2(RIG *rig, hamlib_token_t token, char *val,
++                            int val_len)
++{
++    const pmr171_data_t *p = (const pmr171_data_t *)STATE(rig)->priv;
++
++    if (token != TOK_PMR171_TUNER)
++    {
++        return -RIG_EINVAL;
++    }
++
++    snprintf(val, val_len, "%s",
++             !p->tuner_known ? "unknown" : p->tuner ? "on" : "off");
++    return RIG_OK;
++}
++
+ static int pmr171_set_func(RIG *rig, vfo_t vfo, setting_t func, int status)
+ {
+     pmr171_data_t *p = (pmr171_data_t *)STATE(rig)->priv;
+@@ -956,7 +1028,15 @@ static int pmr171_set_func(RIG *rig, vfo_t vfo, setting_t func, int status)
+         return -RIG_EINVAL;
+     }
+ 
+-    if (p->tuner_known && p->tuner == d0)
++    if (!p->tuner_known)
++    {
++        rig_debug(RIG_DEBUG_ERR, "%s: the radio reports no tuner state and "
++                  "TUNER toggles it: set the config tuner=on or tuner=off "
++                  "to the state the radio shows first\n", __func__);
++        return -RIG_ENAVAIL;
++    }
++
++    if (p->tuner == d0)
+     {
+         return RIG_OK;
+     }
+@@ -986,7 +1066,7 @@ static int pmr171_get_func(RIG *rig, vfo_t vfo, setting_t func, int *status)
+ 
+     if (!p->tuner_known)
+     {
+-        rig_debug(RIG_DEBUG_WARN, "%s: TUNER not set through this driver yet\n",
++        rig_debug(RIG_DEBUG_WARN, "%s: tuner state not known: set the config tuner\n",
+                   __func__);
+         return -RIG_ENAVAIL;
+     }
 -- 
 2.56.0
 
