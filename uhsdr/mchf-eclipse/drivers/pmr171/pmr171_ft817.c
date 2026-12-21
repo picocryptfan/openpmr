@@ -38,6 +38,11 @@ void RadioManagement_Request_TxOnCat(void);
  * another link queued after that command doesn't move it, however late the driver's pass. */
 static uint8_t ft817_tag[CAT_BUFFER_SIZE];
 static uint8_t ft817_key_port;
+/* cat-unkey: bytes put in cat_buffer (every link), and that count up to the command that keyed,
+ * so the glue can tell a key-up made before DTR fell from one made after */
+static volatile uint32_t ft817_put_n;
+static uint32_t ft817_key_at;
+static bool ft817_key_rts;           /* the key-up came with the virtual RTS PTT pressed */
 int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
 {
     /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
@@ -46,6 +51,8 @@ int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
     __disable_irq();
     ft817_tag[cat_head] = port;
     const int r = Ft817Cat_InterfaceBufferAddData(c);
+    if (r)
+        ft817_put_n++;
     __set_PRIMASK(primask);
     return r;
 }
@@ -53,13 +60,34 @@ void Ft817Cat_TxOnCat(void)
 {
     /* the link of the command that keyed: a PTT-on while keyed doesn't move it, and a PTT-off
      * then a PTT-on in one pass of the driver's loop takes the PTT-on's (review-162) */
-    if (!cat_driver.cat_ptt_active)
-        ft817_key_port = ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const uint32_t at = ft817_put_n - (uint32_t)((cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE);
+    __set_PRIMASK(primask);
+    const uint8_t port = ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
+    if (!cat_driver.cat_ptt_active) {
+        ft817_key_port = port;
+        ft817_key_rts = CatDriver_PTTKeyPressed();
+        ft817_key_at = at;
+    } else if (port == ft817_key_port)
+        ft817_key_at = at;           /* cat-unkey: the same link asks again, after its newer bytes */
     RadioManagement_Request_TxOnCat();
 }
 uint8_t Ft817Cat_KeyPort(void)
 {
     return ft817_key_port;
+}
+uint32_t Ft817Cat_PutCount(void)
+{
+    return ft817_put_n;
+}
+uint32_t Ft817Cat_KeyAt(void)
+{
+    return ft817_key_at;
+}
+bool Ft817Cat_KeyRts(void)
+{
+    return ft817_key_rts;
 }
 #ifdef PMR171_BOARD
 /* clone mode takes raw bytes: the USB split leaves them all to this driver */
