@@ -56,6 +56,7 @@ void cat_parser_set_spectrum_len(cat_parser_t *p, uint8_t n)
 void cat_parser_init(cat_parser_t *p)
 {
     p->len = 0;
+    p->last_ms = 0;
 }
 
 static bool starts_with(const uint8_t *b, uint8_t v)
@@ -104,7 +105,7 @@ bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out)
         return false;
     uint8_t LEN = p->buf[4];
     uint16_t total = (uint16_t)(5 + LEN);
-    if (LEN < 3 || total > sizeof(p->buf)) {           /* impossible LEN */
+    if (LEN < 3 || LEN > CAT_MAX_LEN || total > sizeof(p->buf)) {   /* no real command's LEN */
         memmove(p->buf, p->buf + 1, --p->len);
         return false;
     }
@@ -125,4 +126,13 @@ bool cat_parser_feed(cat_parser_t *p, uint8_t byte, cat_frame_t *out)
     memmove(p->buf, p->buf + total, p->len - total);
     p->len -= total;
     return true;
+}
+
+bool cat_parser_feed_at(cat_parser_t *p, uint8_t byte, uint32_t now_ms,
+                        cat_frame_t *out)
+{
+    if (p->len != 0 && (uint32_t)(now_ms - p->last_ms) >= CAT_IDLE_MS)
+        p->len = 0;                          /* a partial frame left idle */
+    p->last_ms = now_ms;
+    return cat_parser_feed(p, byte, out);
 }

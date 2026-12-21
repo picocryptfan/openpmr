@@ -58,6 +58,8 @@ struct cat_radio_ops {
     bool (*in_tx)(void);
     /* the 32-bit value 0x66 reports (stock 0x0806d88c; guess: a tick)      */
     uint32_t (*tick)(void);
+    /* a millisecond clock for the parsers' idle drop (CAT_IDLE_MS); NULL: none */
+    uint32_t (*now_ms)(void);
     /* 0x55-0x59, 0x60-0x64: the stock's calibration value `id` (cat_cal_id) for
      * the current band. Get, and set in RAM only, clamped to the radio's own
      * range: never a flash or EEPROM write. NULL cal_get: no reply.          */

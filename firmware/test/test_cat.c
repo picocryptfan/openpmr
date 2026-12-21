@@ -934,6 +934,108 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, 0x49, D(1)) == 1 && is_echo() && cf_hop_n == 4);   /* no hook: echo only */
 }
 
+/* -- cat-idle: the parser's idle drop and LEN cap (cat_parser_feed_at) -- */
+/* feeds b at *t, *t + step, ...; counts good status polls, and other frames in *bad */
+static int idle_feed(cat_parser_t *p, const uint8_t *b, size_t n, uint32_t *t, uint32_t step, int *bad)
+{
+    int good = 0;
+    cat_frame_t fr;
+    for (size_t i = 0; i < n; i++, *t += step)
+        if (cat_parser_feed_at(p, b[i], *t, &fr)) {
+            if (fr.crc_ok && fr.cmd == CAT_STATUS && fr.data_len == 0) good++;
+            else (*bad)++;
+        }
+    return good;
+}
+static uint32_t idle_clock;
+static uint32_t idle_now(void) { return idle_clock; }
+
+static void t_idle(void)
+{
+    uint8_t poll[CAT_MAX_FRAME];
+    const size_t np = cat_frame_build(poll, CAT_STATUS, NULL, 0);
+    static const uint8_t h255[] = { 0xA5, 0xA5, 0xA5, 0xA5, 0xFF, 0x0B };   /* usbctl L6 */
+    static const uint8_t h60[]  = { 0xA5, 0xA5, 0xA5, 0xA5, 0x60, 0x0B };   /* a LEN in range */
+    cat_parser_t p;
+    uint32_t t = 1000;
+    int bad = 0;
+
+    /* LEN 255: no real command's, dropped at once; the next poll is answered with no gap */
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, h255, sizeof h255, &t, 1, &bad) == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
+
+    /* LEN 0x60 with nothing behind it: a poll inside the gap is held, the first after it answered */
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, h60, sizeof h60, &t, 1, &bad) == 0);
+    t += 100;
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 0);
+    t += CAT_IDLE_MS;
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
+
+    /* a poll split across a pause just under the gap, bytes 1 ms apart (RS-232 at 9600 8N1),
+     * across the clock's wrap: still parsed */
+    cat_parser_init(&p);
+    t = 0xFFFFFF00u;
+    CHECK(idle_feed(&p, poll, 5, &t, 1, &bad) == 0);
+    t += CAT_IDLE_MS - 2;                        /* the next byte comes 499 ms after the last */
+    CHECK(idle_feed(&p, poll + 5, np - 5, &t, 1, &bad) == 1 && bad == 0 && p.len == 0);
+    /* the same split at the gap: the first part dropped, nothing parsed */
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, poll, 5, &t, 1, &bad) == 0);
+    t += CAT_IDLE_MS - 1;                        /* 500 ms */
+    CHECK(idle_feed(&p, poll + 5, np - 5, &t, 1, &bad) == 0 && bad == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0);
+
+    /* a bad CRC still drops: handed on as crc_ok false, and the next poll parses */
+    uint8_t bc[CAT_MAX_FRAME];
+    memcpy(bc, poll, np);
+    bc[np - 1] ^= 0xFF;
+    cat_parser_init(&p);
+    CHECK(idle_feed(&p, bc, np, &t, 1, &bad) == 0 && bad == 1);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 1 && p.len == 0);
+
+    /* a run of six A5: the frame syncs on the last four */
+    static const uint8_t a5[] = { 0xA5, 0xA5 };
+    cat_parser_init(&p);
+    bad = 0;
+    CHECK(idle_feed(&p, a5, sizeof a5, &t, 1, &bad) == 0);
+    CHECK(idle_feed(&p, poll, np, &t, 1, &bad) == 1 && bad == 0);
+
+    /* LEN CAT_MAX_LEN still waits and parses; one more is dropped */
+    static uint8_t big[CAT_MAX_FRAME], d[CAT_MAX_LEN - 2];
+    for (size_t i = 0; i < sizeof d; i++) d[i] = (uint8_t)i;
+    size_t nb = cat_frame_build(big, 0x40, d, CAT_MAX_LEN - 3);
+    cat_frame_t fr;
+    bool got = false;
+    cat_parser_init(&p);
+    for (size_t i = 0; i < nb; i++, t++) got = cat_parser_feed_at(&p, big[i], t, &fr);
+    CHECK(got && fr.crc_ok && fr.cmd == 0x40 && fr.data_len == CAT_MAX_LEN - 3 && p.len == 0);
+    nb = cat_frame_build(big, 0x40, d, CAT_MAX_LEN - 2);
+    int frames = 0;
+    for (size_t i = 0; i < nb; i++, t++) frames += cat_parser_feed_at(&p, big[i], t, &fr);
+    CHECK(frames == 0);
+
+    /* cat_rx stamps the bytes with ops->now_ms; without one, no idle drop (as before) */
+    struct cat_radio_ops ops = {0};
+    ops.fill_status = op_status; ops.now_ms = idle_now;
+    struct cat_ctx c;
+    cat_ctx_init(&c, &ops, my_send);
+    int before = sent_count;
+    idle_clock = 100; cat_rx(&c, CAT_IF_BT, h60, sizeof h60);
+    idle_clock = 300; cat_rx(&c, CAT_IF_BT, poll, np);
+    CHECK(sent_count == before);
+    idle_clock = 800; cat_rx(&c, CAT_IF_BT, poll, np);
+    CHECK(sent_count == before + 1 && sent_cmd == CAT_STATUS && sent_if == CAT_IF_BT);
+    ops.now_ms = NULL;
+    cat_ctx_init(&c, &ops, my_send);
+    before = sent_count;
+    cat_rx(&c, CAT_IF_USB, h60, sizeof h60);
+    cat_rx(&c, CAT_IF_USB, poll, np);
+    cat_rx(&c, CAT_IF_USB, poll, np);
+    CHECK(sent_count == before);
+}
+
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
@@ -941,7 +1043,7 @@ int main(void)
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
-    t_cat_fill();
+    t_cat_fill(); t_idle();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/cat + channel_manager self-tests passed\n");
     return 0;

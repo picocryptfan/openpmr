@@ -816,6 +816,7 @@ static const struct cat_radio_ops glue_ops = {
     .power_off   = glue_power_off,
     .in_tx       = glue_in_tx,
     .tick        = glue_tick,
+    .now_ms      = HAL_GetTick,          /* the parsers' idle drop */
     .cal_get     = glue_cal_get,
     .cal_set     = glue_cal_set,
 };
