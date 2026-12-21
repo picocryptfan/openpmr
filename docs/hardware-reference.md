@@ -743,9 +743,9 @@ the page disagree (both stated, neither picked); **new** = we had no entry. Rows
 | TC8002D x2 | audio output amplifiers | new: no entry. Enable lines not known (UR 66) |
 | SN74CBT3251 and SN74LV4066A | analog switches southwest of the codec, routing signals to its ADCs and DACs (page: "presumably") | new: candidates for exp 1 bits 8-10, exp 5/6 source codes and PB9/PB12 (below; UR 63) |
 | HMC482ST89 | gain block: one after the TX path select (diagram), and one ahead of each PA chain (text) | differs inside the page: one or several. `docs/reports/pa-study.md` §3 has one on the main board. Its supply or enable: not known (UR 62) |
-| RD06HHF1 | HF final, "30 MHz / 6 W" | not checked on this unit (UR 49); see pa-study §3 against the 21 W. A collaborator's later reading of the photo by its coordinates (their unit, teardown, 15 Dec 2026, `docs/reports/fw-re-intake.md` #4) puts it and both RD15HVF1 in the HF section |
-| RD15HVF1 x2 | VHF/UHF finals, "15 W each", on a daughterboard | not checked on this unit (UR 49). The collaborator's photo mapping puts both on HF beside the RD06HHF1, not on the daughterboard; this unit's photos settle it |
-| "BK 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
+| RD06HHF1 | HF driver, one part ahead of the HF final pair; the teardown page, as corrected 15 Dec 2026, calls it the "HF PA driver stage", "30 MHz / 6 W" | known from the photos we have (UR 49): a collaborator's unit, their microscope photos of 16 Dec 2026 (earlier coordinate reading, 15 Dec: `docs/reports/fw-re-intake.md` #4), and the corrected teardown: it drives the RD15HVF1 pair. See pa-study §3 against the 21 W |
+| RD15HVF1 x2 | HF final, a push-pull pair ("15 W each"); the teardown page, as corrected 15 Dec 2026, calls each "one of the HF PA output pair", a push-pull output stage around the output transformer | known from the photos we have (UR 49): a collaborator's unit, 16 Dec 2026, and the corrected teardown: both sit in the HF chain as a push-pull pair behind the RD06HHF1. The VHF/UHF finals (whether the VHF/UHF section holds other parts) and whether every board variant matches: not known |
+| "KB 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
 | MPU-6050 | motion sensor, used as a compass | partly: the stock probes MPU-9250 class, LSM303DLHC class, then MPU-6050 class at 0x68 (UR 21); which one this unit has is not known |
 | SCT3258-side link "HPI" to the DMR module, module self-contained | DMR module on a host port; its TX RF goes to the TX path select | consistent: the stock bit-bangs the SCT3258's host port (UR 28) and a u.FL "DMR TX" runs to P3 (DMR module bullet) |
 | LNA ("TAt"), protection diode, splitter and combiner, SP8T | RX front end; the LNA's bias switched by a GPIO | new: no entry. Which expander bit or pin switches it: not known (UR 65) |
@@ -778,4 +778,4 @@ The questions the brief asked, each with both sides:
 
 ## Photos still wanted
 
-From the owner's photos so far (four on 28 Nov 2026, six on 30 Nov 2026; findings above). Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge, the back of the board and the RF/PA board.
+From the owner's photos so far (four on 28 Nov 2026, six on 30 Nov 2026; findings above). Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge and the back of the board. No PA photos are wanted: the PA parts are known from the photos we have (UR 49; the owner, 21 Dec 2026: no more PA photos).

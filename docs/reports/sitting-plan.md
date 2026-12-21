@@ -73,6 +73,6 @@ Then `restore-all --write` to put ours back, and `verify-protected`.
 1. Whether the co-maintainer has a meter or supply that shows current above 5 A: one reading at step 25 on 80 m and 40 m lifts the 20 W hold (power-watts §4). Their 3 A supply can't key the radio; whether they have another: not known.
 2. A known mismatch or dummy load for tx-plan 19 (SWR trip), and a repeat of their stock RAM forward/SWR reading (0.01/1.0 keyed, STATUS) with it: whether they have them for that: not known. We have no dummy load and never will.
 ## Not in this sitting
-Heat run (pa-safety §3 B, after #71), V/UHF TX in 1.0, the candidate's must-pass set (test-record Groups A-C), PA photos (the owner, STATUS rows 49 and 52).
+Heat run (pa-safety §3 B, after #71), V/UHF TX in 1.0, the candidate's must-pass set (test-record Groups A-C).
 ## Counts
 Rows: A 20, B 4, C 15, D 1, E 1, F 10, G 5 = 56 lettered rows; 7 images (A on the radio now, so 6 installs, plus the restore after G). Installs saved if F is one build with C: 1.

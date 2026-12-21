@@ -5,8 +5,8 @@ Brief `docs/briefs/thermal-review.md`. Static only: reports, docs and code read 
 ## 1. Parts in the TX path that heat can harm
 | Part | What is known | Thermal limit, source | Seen by the NTC? |
 |---|---|---|---|
-| HF final(s) | not confirmed on this unit. Another unit's teardown: one RD06HHF1; a collaborator's photo mapping puts two RD15HVF1 on HF beside it, drive order and push-pull or parallel not known (UR 49, `pa-study.md` §3) | RD06HHF1: channel 150 °C, 4.5 °C/W junction to case, 27.8 W at a 25 °C case, drain 3 A. RD15HVF1: 150 °C, 2.6 °C/W, 48 W, 4 A. Datasheets p.1-2 (fetched by the coordinator, not kept: `pa-study.md` §2, §5) | not known: the NTC's place against the finals (UR 52) |
-| HF driver | not known. The teardown names an HMC482ST89 ahead of each chain; "H482" read at HF_IN on another unit (UR 49). With two RD15HVF1 as finals, the RD06HHF1 may be their driver (not known) | HMC482ST89: no figure in our docs, not known. RD06HHF1: as above | not known |
+| HF final(s) | an RD06HHF1 driving a push-pull RD15HVF1 pair, known from the photos we have: the teardown page as corrected 15 Dec 2026, and a collaborator's unit (their microscope photos, 16 Dec 2026; UR 49, `pa-study.md` §3) | RD06HHF1: channel 150 °C, 4.5 °C/W junction to case, 27.8 W at a 25 °C case, drain 3 A. RD15HVF1: 150 °C, 2.6 °C/W, 48 W, 4 A. Datasheets p.1-2 (fetched by the coordinator, not kept: `pa-study.md` §2, §5) | not known: the NTC's place against the finals (UR 52) |
+| HF driver | the RD06HHF1 drives the RD15HVF1 pair (a collaborator's unit, 16 Dec 2026; the photos we have). The teardown names an HMC482ST89 ahead of each chain; "H482" read at HF_IN on another unit (UR 49) | HMC482ST89: no figure in our docs, not known. RD06HHF1: as above | not known |
 | Bias | DAC1 PA4/PA5 set gate voltages by a path not traced (UR 50). The stock's DAC rule has no temperature input (`pa-study.md` §1); ours copies it | how the standing current moves with heat is in the datasheet curves, not read (`pa-study.md` §4): not known | no: nothing feeds the temperature to the bias |
 | Output transformer | the HF finals sit under it on a photo whose unit is not known (UR 49) | core and wire not known: not known | not known |
 | Low-pass filters and relays | the 13-filter TX_FILTER bank (owner's photos; the teardown puts it before the PA, `pa-study.md` §3) and the expander 3 low-pass, latching relays, eight settings (HWR "Low-pass filters") | relay part, contact rating, toroid cores: not known (`pa-study.md` §3, §5) | no other sensor: the stock reads six ADC inputs, one a temperature (`adc-meters.md`, high) |
@@ -28,10 +28,10 @@ Brief `docs/briefs/thermal-review.md`. Static only: reports, docs and code read 
 | A second copy of 70/64 | `meters.c:12` (`meters_temp_high`, `meters.c:127`; `test_meters.c:305-307`) | none |
 
 ## 3. Each limit: safe, too tight, or not known
-- 71 °C refuse, 64 clear: not known. It hangs on which finals this unit has (UR 49) and the NTC-to-case gap (UR 52). Arithmetic from the datasheets, 13.8 V, 55 % (the RD06HHF1's minimum at its rated point, not at these watts; the RD15HVF1 gives none at HF), the NTC read as the case:
+- 71 °C refuse, 64 clear: not known. It hangs on the NTC-to-case gap (UR 52); the finals are the RD15HVF1 pair (UR 49, from the photos we have). Arithmetic from the datasheets, 13.8 V, 55 % (the RD06HHF1's minimum at its rated point, not at these watts; the RD15HVF1 gives none at HF), the NTC read as the case:
   - one RD06HHF1 at 21 W (40 m): 17.2 W lost, case under 72.7 °C: 2 °C over our limit, no margin to count on.
   - one RD06HHF1 at 27 W (80 m FM, `power-run-16dec.md`): 22.1 W lost, case under 50.6 °C, and 3.6 A against its 3 A (as `pa-safety.md` §2). Our limit would then be unsafe, and no temperature limit makes 27 W safe.
-  - two RD15HVF1 sharing 27 W: 11.0 W each, case under 121 °C: wide headroom, if confirmed.
+  - two RD15HVF1 sharing 27 W: 11.0 W each, case under 121 °C: wide headroom (push-pull pair, from the photos we have: a collaborator's unit, 16 Dec 2026).
 - Too tight: nothing shown. No confirmed figure for this unit's parts, efficiency or NTC place, so no headroom can be counted. The stock's 70 °C has no stated basis, and the stock may itself be broken.
 - Step to 1 while keyed: not known. Safer than the stock, which runs on, but it never stops TX, and how much step 1 cools the PA is not measured. With the timer OFF nothing else ends the key-down.
 - Unknown reading while keyed: not safe (a gap, from the code). A sensor that opens or shorts mid-transmission reads outside -40 to 125 and is ignored until unkey: up to 60 s, or with no end with the timer OFF. The SWR trip counts NaN as over (`tx-protect.md` § Limits as built); the temperature does not.
@@ -43,7 +43,7 @@ Brief `docs/briefs/thermal-review.md`. Static only: reports, docs and code read 
 ## 4. Recommended limits and defaults for the new temperature setting
 | Item | Recommendation | Backed by |
 |---|---|---|
-| Setting | PA TEMP LIMIT in °C, 40-70, default 70 (trips from 71 in whole degrees, as today); its ceiling in the table keyed by model id and variant | cautious choice: the stock's figure, not confirmed for this unit. No value above 70 until UR 49, UR 52 and `pa-safety.md` § 3 B |
+| Setting | PA TEMP LIMIT in °C, 40-70, default 70 (trips from 71 in whole degrees, as today); its ceiling in the table keyed by model id and variant | cautious choice: the stock's figure, not confirmed for this unit. No value above 70 until UR 52 and `pa-safety.md` § 3 B |
 | At the limit, keyed | trip like the SWR one: the one stop (`tpg.c:97-106`), unkey, held until PTT is released, HIGH_TEMP shown | the owner's ask; choice |
 | Clear | key-up refused until at or below the limit less 6 (64 at 70) | the stock's hysteresis (SF, medium); choice |
 | Before the trip | keep the step to 1 at the limit less 5 (65 at 70) | choice; whether step 1 cools is not measured |
@@ -54,12 +54,12 @@ Brief `docs/briefs/thermal-review.md`. Static only: reports, docs and code read 
 | Derating curve, duty budget | none until the heat run (`pa-safety.md` job 8) | not known |
 
 ## 5. Measurements and photos that would let the limits move, best first
-1. Photo of this unit's HF finals, one part per shot (UR 49): it alone moves the case limit at 27 W between about 51 and 121 °C (arithmetic, §3).
-2. Photo of the PA area showing the NTC, the heatsink and its contact (UR 52).
+1. Done: the HF finals are known from the photos we have, the RD15HVF1 pair (UR 49; the owner, 21 Dec 2026: no more PA photos), so the case limit at 27 W is the pair's figure in §3.
+2. Dropped (the owner, 21 Dec 2026: no more PA photos); the NTC-to-case gap comes from item 4's thermocouple (UR 52).
 3. Keyed supply current at step 25 on 80 m and 40 m from the owner's supply meter, if it shows current, with the keyed voltage (`pa-safety.md` job 3): real loss = V x I less P out, in place of the 55 % figure.
 4. A thermocouple on the final's tab beside the NTC through the heat run (`pa-safety.md` § 3 B): the NTC-to-case gap and lag, the figure a higher limit needs.
 5. The heat run's rise and fall rates, and one key-down at step 1 when hot: does step 1 cool the PA.
-6. Photos and markings of the output transformer, the low-pass relays and toroids, the tuner relay (UR 78), the coupler and the supply input (any fuse): their datasheets.
+6. Photos and markings of the low-pass relays and toroids, the tuner relay (UR 78), the coupler and the supply input (any fuse): their datasheets.
 7. The same heat run with the fan forced full against FAN-AUTO: the fan's worth.
 
 ## Our docs against each other

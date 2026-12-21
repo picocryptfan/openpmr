@@ -861,6 +861,20 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_NB, 0, m) == 1 && m[0].ctl == CAT_CTL_NB && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 1, m) == 1 && m[0].ctl == CAT_CTL_SPEC_SPEED && m[0].v == 30);
     CHECK(cat_ctl_map(CAT_SPEC_RATE, 31, m) == 1 && m[0].v == 0);   /* cat-fill-2: off */
+    /* rx-fixes: 0x23 and 0x24 read back in 0x2E as the stock does. The stock's 0x23 (0x08058258) stores
+     * 21 - clamp(d0, 1, 20) and its 0x24 (0x0805829c) 31 - clamp(d0, 1, 30); 0x2E reports 21 - and 31 -
+     * the stored byte (bw-cat-trace.md:32), so both read back the clamped d0. Ours: 0x24 d0 31 is off. */
+    for (int d = 0; d <= 22; d++) {
+        uint8_t want = (uint8_t)(d < 1 ? 1 : d > 20 ? 20 : d);
+        CHECK(cat_ref_level(d) == want && cat_p_ref(cat_ref_level(d)) == want);
+    }
+    for (int d = 0; d <= 33; d++) {
+        uint8_t want = (uint8_t)(d == 31 ? 31 : d < 1 ? 1 : d > 30 ? 30 : d);
+        CHECK(cat_ctl_map(CAT_SPEC_RATE, d, m) == 1 && m[0].v >= 0 && m[0].v <= 30
+              && cat_p_spec_speed((uint8_t)m[0].v) == want);
+    }
+    CHECK(cat_spec_speed(31) == 0 && cat_p_spec_speed(0) == 31);    /* off reads 31, as set */
+    CHECK(cat_spec_speed(32) == 1 && cat_p_spec_speed(1) == 30);    /* the stock's clamp to 30 */
     /* cat-fill-2: the stock's power bar, W x 16 (range 0) or x 70 (range 1), truncated, at most 127 */
     CHECK(cat_po_bar(0, 1.0f) == 16 && cat_po_bar(0, 2.5f) == 40 && cat_po_bar(0, 7.9f) == 126);
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);

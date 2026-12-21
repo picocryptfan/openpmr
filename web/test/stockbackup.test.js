@@ -8,6 +8,17 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const B = require('../stockbackup.js');
 
+// The link's reply wait runs on a fake clock (node:test's mock timers), which moves only when the stand-in radio
+// says time has passed: it didn't answer, its answer was dropped, or it answered late. On the real clock a loaded
+// host could let the 20 ms wait run out before the stand-in's answer, so a channel was read twice (a merge check,
+// 21 Dec 2026, channel 38).
+let current = null, clockOn = null;
+test.beforeEach(t => { current = t; });
+function fakeClock() {
+  if (clockOn !== current) { current.mock.timers.enable({ apis: ['setTimeout'] }); clockOn = current; }
+  return current.mock.timers;
+}
+
 const hexOf = s => Uint8Array.from(s.split(' ').map(x => parseInt(x, 16)));
 // The stand-in's own encoder, from the frame layout: A5 x4, LEN = data + 3, CMD, data, CRC high, CRC low.
 function enc(cmd, data) {
@@ -18,7 +29,8 @@ const be32 = v => [v >>> 24, (v >>> 16) & 0xFF, (v >>> 8) & 0xFF, v & 0xFF];
 
 class FakeStock {
   constructor(o) {
-    Object.assign(this, { model: 6, region: 3, mode: 'ok', got: [], chans: {} }, o || {});
+    Object.assign(this, { model: 6, region: 3, mode: 'ok', late: null, got: [], chans: {} }, o || {});
+    this.clock = fakeClock();
     this.params = Array.from({ length: 30 }, (_, i) => i + 1);
     this.chans[0] = { rx: 145500000, tx: 145500000, m: [5, 5], t: [0, 12], name: 'CALL 2M' };
     this.chans[3] = { rx: 446006250, tx: 446006250, m: [5, 5], t: [7, 7], name: 'PMR1' };
@@ -46,13 +58,19 @@ class FakeStock {
   write(bytes) {
     for (const f of this.frames.push(bytes)) {
       this.got.push(f);
-      if (this.mode === 'silent') continue;
+      if (this.mode === 'silent') { setImmediate(() => this.clock.tick(this.link.timeout)); continue; }   // no answer: the wait runs out
       let out = this.reply(f.cmd, f.data);
       out = out ? enc(f.cmd, out) : enc(f.cmd, Array.from(f.data));         // no handler: echo
       if (this.mode === 'short' && f.cmd === 0x41) out = enc(0x41, Array.from(f.data));
       if (this.mode === 'badcrc' || (this.mode === 'badonce' && !this.spoilt)) { out[out.length - 1] ^= 0xFF; this.spoilt = true; }
       const link = this.link, parts = [out.slice(0, 5), out.slice(5)];   // in two packets, to test reassembly
-      setImmediate(() => { link.feed(parts[0]); link.feed(parts[1]); });
+      const late = this.mode === 'late' && f.cmd === 0x41 && ((f.data[0] << 8) | f.data[1]) === this.late && !this.spoilt;
+      if (late) this.spoilt = true;
+      setImmediate(() => {
+        if (late) this.clock.tick(link.timeout);                         // the wait runs out before this answer
+        link.feed(parts[0]); link.feed(parts[1]);
+        if (link.waiting && link.waiting.cmd === f.cmd) this.clock.tick(link.timeout);   // not taken (bad checksum)
+      });
     }
     return Promise.resolve();
   }
@@ -156,6 +174,15 @@ test('by default it reads all 1000 channels, 0 to 999, each once when the radio 
   assert.equal(doc.channels.length, 1000);
   const ns = radio.got.filter(f => f.cmd === 0x41).map(f => (f.data[0] << 8) | f.data[1]);
   assert.deepEqual(ns, Array.from({ length: 1000 }, (_, i) => i));
+  onlyReads(radio);
+});
+
+test('an answer that comes after the wait: that channel is asked again, once, and the late answer is dropped', async () => {
+  const { radio, link } = linked({ mode: 'late', late: 38 });
+  const doc = await B.backup(link, { count: 40 });
+  assert.equal(doc.channels.length, 40);
+  const ns = radio.got.filter(f => f.cmd === 0x41).map(f => (f.data[0] << 8) | f.data[1]);
+  assert.deepEqual(ns, [...Array.from({ length: 39 }, (_, i) => i), 38, 39]);
   onlyReads(radio);
 });
 

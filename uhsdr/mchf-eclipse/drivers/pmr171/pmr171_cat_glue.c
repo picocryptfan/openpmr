@@ -641,7 +641,7 @@ static void glue_set_level(uint8_t cmd, int32_t v)
     case CAT_REF_LEVEL:     /* 0x23: the spectrum/waterfall reference. 1..20 -> the AGC floor row
                              * (scope_set_floor); higher raises the trace/colours. Echoed in 0x2E
                              * (CAT_P_REF). Stays set until changed; the AGC still tracks around it. */
-        pmr171_ref_level = (uint8_t)(v < 1 ? 1 : v > 20 ? 20 : v);
+        pmr171_ref_level = cat_ref_level(v);
         scope_set_floor((float)pmr171_ref_level);
         break;
     default: {
@@ -750,8 +750,8 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_HVOL]   = rxp_param_byte(r, RXP_HVOL, ab, pmr171_hvol);
     out[CAT_P_MIC]    = ts.tx_gain[TX_AUDIO_MIC];
     out[CAT_P_CMP]    = (uint8_t)(ts.tx_comp_level + 1);   /* cat-fill: as 0x10 sets it */
-    out[CAT_P_REF]    = (uint8_t)(0x15 - pmr171_ref_level);   /* 0x23 readback; wire = 0x15 - level */
-    out[CAT_P_SPEC_SPEED] = ts.scope_speed >= 1 && ts.scope_speed <= 30 ? (uint8_t)(31 - ts.scope_speed) : 0;
+    out[CAT_P_REF]    = cat_p_ref(pmr171_ref_level);   /* 0x23 read back (cat_dispatch.h) */
+    out[CAT_P_SPEC_SPEED] = cat_p_spec_speed(ts.scope_speed);   /* 0x24 read back */
     out[CAT_P_17]     = (uint8_t)ts.fm_subaudible_tone_gen_select;   /* 0x26's d0, d1 */
     out[CAT_P_18]     = (uint8_t)ts.fm_subaudible_tone_det_select;
     out[CAT_P_BASS]   = rxp_param_byte(r, RXP_BAS, ab, ts.dsp.bass_gain);
