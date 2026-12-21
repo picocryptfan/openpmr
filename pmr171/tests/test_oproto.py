@@ -437,6 +437,7 @@ SPECS_A = [
     ('hop_state', T.HOP_STATE, 0, 'c35a1200a400010ae8030201bc8a67452301000007000000690d', {'on': 1, 'rate': 10, 'n': 1000, 'time': 2, 'synced': 1, 'slot': 1250999896764, 'refused': 7}),
     ('crypt_state', T.CRYPT_STATE, 0, 'c35a1000a5000103efbe02efbe090400000002000000cc0e', {'on': 1, 'slot': 3, 'id': 48879, 'last': 2, 'last_id': 48879, 'last_own': 9, 'bad_tags': 4, 'replays': 2}),
     ('time_set', T.TIME_SET, 64, 'c35a0a00a6407b5e56eea10100005000de05', {'utc_ms': 1795000000123, 'rtt_ms': 80}),
+    ('tuner_ctl', T.TUNER_CTL, 65, 'c35a0100a741018dad', {'action': 1}),   # ctl-tune (1.7)
     ('tuner_state', T.TUNER_STATE, 0, 'c35a0700a80001047d00260001786a', {'state': 1, 'band': 4, 'swr_x100': 125, 'readings': 38, 'end': 1}),
     ('tuner_state_none', T.TUNER_STATE, 0, 'c35a0700a80000ff0000000000bc98', {'state': 0, 'band': 255, 'swr_x100': 0, 'readings': 0, 'end': 0}),
     ('tuner_state_end_top', T.TUNER_STATE, 0, 'c35a0700a800000600000000145713', {'state': 0, 'band': 6, 'swr_x100': 0, 'readings': 0, 'end': 20}),
