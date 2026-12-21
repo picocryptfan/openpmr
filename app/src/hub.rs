@@ -49,6 +49,23 @@ pub mod t {
     pub const SET_VALUE: u8 = 0x86;
     pub const SET_DESC: u8 = 0x87;
     pub const UPDATE_GET: u8 = 0xBF;
+    pub const KEY: u8 = 0x32;
+    pub const MEM_SET: u8 = 0x62;
+    pub const CHAN_SET: u8 = 0x6C;
+    pub const SET_STEP: u8 = 0x85;
+    pub const SET_TEXT: u8 = 0x89;
+    pub const KEY_SET: u8 = 0xA1;
+    pub const KEY_CLEAR: u8 = 0xA2;
+    pub const TIME_SET: u8 = 0xA6;
+    pub const FW_UPDATE: u8 = 0xB6;
+    pub const UPDATE_BEGIN: u8 = 0xB8;
+    pub const UPDATE_CHUNK: u8 = 0xBA;
+    pub const UPDATE_END: u8 = 0xBC;
+    pub const PAIR: u8 = 0xC8;
+    pub const PAIR_RESULT: u8 = 0xC9;
+    pub const PAIR_LIST: u8 = 0xCA;
+    pub const PAIR_REVOKE: u8 = 0xCC;
+    pub const REMOTE: u8 = 0xCD;
 }
 
 pub const LISTEN: u8 = 0;
@@ -59,6 +76,27 @@ pub const REASON_GIVEN_BACK: u8 = 5;
 pub const REASON_TAKEN_BACK: u8 = 6;
 /// ERROR's listen-only code.
 pub const ERR_LISTEN_ONLY: u8 = 4;
+pub const ERR_BAD_VALUE: u8 = 3;
+pub const ERR_TX_REFUSED: u8 = 9;
+pub const ERR_LINK: u8 = 15;
+pub const ERR_ROLE: u8 = 16;
+
+/// The detail byte of the hub's own refusals of a paired remote (protocol §2 6; the radio checks the same again).
+pub mod why {
+    pub const FLASHING: u8 = 1;
+    pub const SETTINGS: u8 = 2;
+    pub const POWER_OFF: u8 = 3;
+    pub const KEYS: u8 = 4;
+    pub const PAIRING: u8 = 5;
+    pub const EXPIRED: u8 = 6;
+    /// ERROR 3: a sequence at or behind the last one this connection sent.
+    pub const REPLAYED: u8 = 0xE1;
+    /// ERROR 9: PTT on after the hub ended this client's key-up for stopped repeats; PTT off first.
+    pub const STALE: u8 = 0xE2;
+}
+
+/// The rows that can switch the radio off: the low-voltage cutoff (item 0x1008) and its level (0x4000 + 387).
+pub const POWER_OFF_ITEMS: [u16; 2] = [0x1008, 0x4000 + 387];
 
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
@@ -176,6 +214,50 @@ pub enum Holder {
     Remote(u32),
 }
 
+/// A paired remote device's role (protocol §2 6): full does all the computer's app does but switch the radio off;
+/// a guest operates within the owner's TX range and protections, with no flashing, settings or keys.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Full,
+    Guest,
+}
+
+/// What a remote client was let in with: its role and when its session ends (a guest's cap, the record's expiry).
+#[derive(Clone, Copy, Debug)]
+pub struct Grant {
+    pub level: Level,
+    pub until: Option<Instant>,
+}
+
+/// The hub's own role check of a paired remote's frame: Some((ERROR code, detail)) refuses it. Every remote: no
+/// REMOTE or PAIR of its own (the app says who it is and pairs through the radio's prompt), no crypt key over the LAN
+/// (ERROR 15, as the radio answers any link but USB and Bluetooth), and no row that switches the radio off. A guest
+/// also: no flashing, no settings (TIME_SET too), no KEY (the radio's keys reach every menu), no paired list or revoke.
+pub fn remote_rule(level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
+    let item = if p.len() >= 2 { Some(u16::from_le_bytes([p[0], p[1]])) } else { None };
+    match ty {
+        t::REMOTE | t::PAIR => return Some((ERR_ROLE, why::PAIRING)),
+        t::KEY_SET => return Some((ERR_LINK, 0)),
+        t::SET_VALUE | t::SET_STEP | t::SET_TEXT if item.map_or(false, |i| POWER_OFF_ITEMS.contains(&i)) => {
+            return Some((ERR_ROLE, why::POWER_OFF))
+        }
+        _ => {}
+    }
+    if level == Level::Full {
+        return None;
+    }
+    match ty {
+        t::FW_UPDATE | t::UPDATE_BEGIN | t::UPDATE_CHUNK | t::UPDATE_END => Some((ERR_ROLE, why::FLASHING)),
+        t::SET_VALUE | t::SET_STEP | t::SET_TEXT | t::MEM_SET | t::CHAN_SET | t::KEY_CLEAR | t::TIME_SET => {
+            Some((ERR_ROLE, why::SETTINGS))
+        }
+        t::KEY => Some((ERR_ROLE, why::KEYS)),
+        t::PAIR_LIST | t::PAIR_REVOKE => Some((ERR_ROLE, why::PAIRING)),
+        _ => None,
+    }
+}
+
 /// What the hub hands a client: a frame's bytes, or the link's end.
 #[derive(Debug)]
 pub enum Delivery {
@@ -198,6 +280,11 @@ struct Client {
     role: Role,
     sink: Sink,
     dec: Decoder,
+    /// A paired remote's role and session end; None for the page, rigctld and the tests' bare remotes.
+    grant: Option<Grant>,
+    last_seq: Option<u8>,
+    /// The hub ended this client's key-up for stopped repeats: PTT on is refused until it sends PTT off.
+    latched: bool,
 }
 
 struct Inner {
@@ -283,11 +370,46 @@ impl Inner {
         self.to_radio(f.ty, s, &f.payload);
     }
 
+    /// A paired remote's frame before anything else: its session's end, a replayed sequence, its role, a stale
+    /// key-up. Some(None): dropped without an answer (the session ended).
+    fn remote_check(&mut self, id: u32, f: &Frame, now: Instant) -> Option<Option<(u8, u8)>> {
+        let c = self.clients.get_mut(&id)?;
+        let g = c.grant?;
+        if g.until.map_or(false, |u| now >= u) {
+            self.gone.push(id);
+            return Some(Some((ERR_ROLE, why::EXPIRED)));
+        }
+        if let Some(last) = c.last_seq {
+            let d = f.seq.wrapping_sub(last);
+            if d == 0 || d > 127 {
+                return Some(Some((ERR_BAD_VALUE, why::REPLAYED)));
+            }
+        }
+        c.last_seq = Some(f.seq);
+        if let Some(r) = remote_rule(g.level, f.ty, &f.payload) {
+            return Some(Some(r));
+        }
+        if f.ty == t::PTT {
+            if f.payload.first().copied().unwrap_or(0) == 0 {
+                c.latched = false;
+            } else if c.latched {
+                return Some(Some((ERR_TX_REFUSED, why::STALE)));
+            }
+        }
+        None
+    }
+
     fn client_frame(&mut self, id: u32, f: Frame, now: Instant, policy: &Policy) {
         let role = match self.clients.get(&id) {
             Some(c) => c.role,
             None => return,
         };
+        if let Some(refusal) = self.remote_check(id, &f, now) {
+            if let Some((code, detail)) = refusal {
+                self.reply(id, t::ERROR, f.seq, &[code, f.ty, f.seq, detail]);
+            }
+            return;
+        }
         match f.ty {
             t::PING => self.reply(id, t::PONG, f.seq, &f.payload),
             t::BYE | t::PONG => {}
@@ -448,7 +570,17 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.next += 1;
         let id = g.next;
-        g.clients.insert(id, Client { role, sink, dec: Decoder::default() });
+        g.clients.insert(id, Client { role, sink, dec: Decoder::default(), grant: None, last_seq: None, latched: false });
+        id
+    }
+
+    /// A paired remote (remote.rs): checked by `remote_rule`, its sequence and its session's end before the rest.
+    pub fn attach_remote(&self, grant: Grant, sink: Sink) -> u32 {
+        let mut g = lock(&self.inner);
+        g.next += 1;
+        let id = g.next;
+        let c = Client { role: Role::Remote, sink, dec: Decoder::default(), grant: Some(grant), last_seq: None, latched: false };
+        g.clients.insert(id, c);
         id
     }
 
@@ -493,7 +625,21 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.routes.retain(|_, r| now.saturating_duration_since(r.2) < ROUTE_AGE);
         if g.keyed_by.is_some() && now.saturating_duration_since(g.ptt_at) >= PTT_LAPSE {
+            let k = g.keyed_by;
             g.unkey();
+            if let Some(c) = k.and_then(|k| g.clients.get_mut(&k)) {
+                c.latched = c.grant.is_some();
+            }
+        }
+        let ended: Vec<u32> = g
+            .clients
+            .iter()
+            .filter(|(_, c)| c.grant.and_then(|x| x.until).map_or(false, |u| now >= u))
+            .map(|(id, _)| *id)
+            .collect();
+        for id in ended {
+            g.deliver(id, Delivery::Lost("session ended".into()));
+            g.gone.push(id);
         }
         if g.ack.is_some() && !g.closed && g.ping_at.map_or(true, |p| now.saturating_duration_since(p) >= PING_EVERY) {
             g.ping_at = Some(now);
