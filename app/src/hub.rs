@@ -254,9 +254,10 @@ pub struct Grant {
     pub until: Option<Instant>,
 }
 
-/// KEY (the radio's own keys, which reach every menu) from a remote session. False: refused from every remote, as
-/// protocol §2 6 says. The one place to change if a full remote is to have it.
-pub const REMOTE_KEY_FOR_FULL: bool = false;
+/// KEY (the radio's own keys, which reach every menu) from a full remote session: allowed (the owner, 21 Dec 2026).
+/// A guest's is refused here. The radio checks again, and answers ERROR 16 to a full session's key that edits a
+/// low-voltage cutoff row (protocol §2 6); no KEY id is the power key. The one place to change to refuse it again.
+pub const REMOTE_KEY_FOR_FULL: bool = true;
 
 /// What a guest may send besides `READS`: operating, never storing (protocol §2 6). An allow-list, so a type added
 /// later is refused until it is named here. JS8_SEND action 4 (automatic replies, held until restart) is refused apart.
@@ -267,8 +268,8 @@ const GUEST_MAY: &[u8] = &[
 
 /// The hub's own role check of a paired remote's frame: Some((ERROR code, detail)) refuses it. Every remote: no
 /// REMOTE or PAIR of its own (the app says who it is and pairs through the radio's prompt), no crypt key over the LAN
-/// (ERROR 15, as the radio answers any link but USB and Bluetooth), no flashing (until the update job), no KEY
-/// (`REMOTE_KEY_FOR_FULL`), and no row that switches the radio off. A guest also: no settings (TIME_SET too), no paired
+/// (ERROR 15, as the radio answers any link but USB and Bluetooth), no flashing (until the update job), KEY from a
+/// full session only (`REMOTE_KEY_FOR_FULL`), and no row that switches the radio off. A guest also: no settings (TIME_SET too), no paired
 /// list or revoke, no JS8 automatic replies, and nothing outside `READS` and `GUEST_MAY`.
 pub fn remote_rule(level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
     let item = if p.len() >= 2 { Some(u16::from_le_bytes([p[0], p[1]])) } else { None };

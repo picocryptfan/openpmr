@@ -261,13 +261,14 @@ fn a_full_device_is_refused_power_off_keys_and_flashing() {
     assert_eq!(f.refused(t::REMOTE, &[0; 8]), (ERR_ROLE, why::PAIRING));
     f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
     assert!(f.r.until(t::SETTING, W).is_some());
-    // The review of #259, points 5 and 6: KEY and flashing are refused from every remote session.
-    assert_eq!(f.refused(t::KEY, &[1, 0, 0]), (ERR_ROLE, why::KEYS));
+    // The review of #259, point 6: flashing is refused from every remote session. KEY from a full one goes to the
+    // radio (the owner, 21 Dec 2026), which refuses its edits of the low-voltage cutoff rows itself.
     assert_eq!(f.refused(t::UPDATE_BEGIN, &[0; 72]), (ERR_ROLE, why::FLASHING));
     assert_eq!(f.refused(t::FW_UPDATE, &[]), (ERR_ROLE, why::FLASHING));
+    f.tx(t::KEY, &[1, 0, 0]);
     std::thread::sleep(Duration::from_millis(100));
     let n = |ty| rig.count(ty, None);
-    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 0, 0, 0));
+    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 1, 0, 0));
 }
 
 #[test]
