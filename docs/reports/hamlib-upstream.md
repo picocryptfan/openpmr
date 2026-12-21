@@ -19,7 +19,8 @@ Still to test on a radio:
 - RFPOWER steps across the radio's power ranges;
 - STRENGTH against the `str_cal` table on real signals;
 - RFPOWER_METER and SWR while transmitting into an antenna;
-- TUNER on and off, and the first set after open, when the driver doesn't know the tuner's state.
+- TUNER: a set with no `tuner` config is refused and sends nothing; with `-C tuner=` set to the state the radio shows, one press when the state asked for differs and none when it matches (the 21 Dec run found the old first set inverted an on tuner).
+- RAWSTR and STRENGTH against the radio's S-meter bar, on a quiet band and on a known signal (the 21 Dec run read count 18 on 7.130 MHz). The 1-33 scale is from the source of the UHSDR-based firmware; the stock firmware's range is not known.
 
 ## For the coordinator (not part of the pull request)
 

@@ -8,7 +8,7 @@ Programs such as WSJT-X, JS8Call, fldigi and most loggers control radios through
 |---|---|---|
 | `L RFPOWER` (set) | 0x28 | Sends 0-1 as 0-100. The radio turns that into its power step for the power range it is in (below). |
 | `l RFPOWER` (get) | none | No command reads the setting back, so the driver returns what it last set, and an error before the first set. |
-| `l RAWSTR`, `l STRENGTH` | 0x2D | The S-meter, 0-15, and the same in dB over S9 (S0 is -54, S9 is 0, +60 at 15). In TX the radio sends the power bar instead, so both read S0 then. |
+| `l RAWSTR`, `l STRENGTH` | 0x2D | The S-meter count, 1-33 on UHSDR's table (1 below S1, half S-units to 18 at S9, then 5 dB a count to 33 at S9+75), and the same in dB over S9 (S0 is -54). In TX the radio sends the power bar instead, so both read S0 then. |
 | `l RFPOWER_METER` | 0x2D | In TX, the power bar as a share of its full scale (127); 0 in receive. |
 | `l SWR` | 0x2D | The SWR of the last transmission, held through receive. An error when the radio's TX meter is set to ALC or audio. |
 | `U TUNER`, `u TUNER` | 0x21 | Turns the tuner on or off. |
@@ -21,8 +21,8 @@ Patched against Hamlib master at `814b01163` (21 Dec 2026). Master already has t
 - Power: Hamlib's value x 100 goes out as 0-100. In power range 0 the radio takes that / 5 (0-20), in range 1 / 10 (0-10), and maps it to its step 1-25 rounded down (`cat_power_step`). So 0.5 is step 12 in range 0 and step 12 in range 1, 1 is step 25 in both, and anything under 0.10 is step 1.
 - Watts: the power bar is forward watts x 16 in power range 0 and x 70 in range 1, stopping at 127. The range is not in any reply, so the driver gives a share of the bar, not watts.
 - SWR: the radio sends SWR x 4 in 6 bits, so 15.75 is the most it can show.
-- Tuner: the radio takes 0x21 with 0 or 1 as a short press of its TUNE key, which switches the tuner on if it is off and off if it is on, and no reply carries the tuner's state. The driver sends a press only when the state asked for differs from the one it last set, and `u TUNER` returns that state. If you press TUNE on the radio, the driver's record is wrong until you set it again from Hamlib. The patch never sends 2, the long press that starts a tune.
-- RFPOWER and TUNER are remembered per Hamlib session: each `rigctl` run starts with neither known. Run `rigctld` to keep them across programs.
+- Tuner: the radio takes 0x21 with 0 or 1 as a short press of its TUNE key, which switches the tuner on if it is off and off if it is on, and no reply carries the tuner's state. A press from an unknown state could do the opposite of what was asked (the radio run of 21 Dec 2026 found it: the tuner was on at open, so `U TUNER 1` turned it off). So the driver refuses a set ("Feature not available") until it knows the state: give the state the radio shows with the config `tuner` (`rigctl -C tuner=on`, or `off`). After that it presses only when the state asked for differs, and `u TUNER` returns its own record. If you press TUNE on the radio, the record is wrong until you give the state again.
+- RFPOWER and TUNER are remembered per Hamlib session: each `rigctl` run starts with neither known, unless `-C tuner=` gives the tuner's. Run `rigctld` to keep them across programs.
 
 ## Build
 
