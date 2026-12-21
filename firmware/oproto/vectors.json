@@ -106,6 +106,7 @@
 {"name": "hop_state", "expect": "ok", "type": 164, "seq": 0, "frame": "c35a1200a400010ae8030201bc8a67452301000007000000690d", "fields": {"on": 1, "rate": 10, "n": 1000, "time": 2, "synced": 1, "slot": 1250999896764, "refused": 7}},
 {"name": "crypt_state", "expect": "ok", "type": 165, "seq": 0, "frame": "c35a1000a5000103efbe02efbe090400000002000000cc0e", "fields": {"on": 1, "slot": 3, "id": 48879, "last": 2, "last_id": 48879, "last_own": 9, "bad_tags": 4, "replays": 2}},
 {"name": "time_set", "expect": "ok", "type": 166, "seq": 64, "frame": "c35a0a00a6407b5e56eea10100005000de05", "fields": {"utc_ms": 1795000000123, "rtt_ms": 80}},
+{"name": "tuner_ctl", "expect": "ok", "type": 167, "seq": 65, "frame": "c35a0100a741018dad", "fields": {"action": 1}},
 {"name": "tuner_state", "expect": "ok", "type": 168, "seq": 0, "frame": "c35a0700a80001047d00260001786a", "fields": {"state": 1, "band": 4, "swr_x100": 125, "readings": 38, "end": 1}},
 {"name": "tuner_state_none", "expect": "ok", "type": 168, "seq": 0, "frame": "c35a0700a80000ff0000000000bc98", "fields": {"state": 0, "band": 255, "swr_x100": 0, "readings": 0, "end": 0}},
 {"name": "tuner_state_end_top", "expect": "ok", "type": 168, "seq": 0, "frame": "c35a0700a800000600000000145713", "fields": {"state": 0, "band": 6, "swr_x100": 0, "readings": 0, "end": 20}},
