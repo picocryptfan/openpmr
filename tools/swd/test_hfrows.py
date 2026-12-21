@@ -23,6 +23,25 @@ HAM = {"160m": (1800000, 2000000), "80m": (3500000, 4000000), "60m": (5330500, 5
        "15m": (21000000, 21450000), "12m": (24890000, 24990000), "10m": (28000000, 29700000)}
 
 
+@pytest.fixture(autouse=True)
+def top_25(monkeypatch):
+    """runner-30: the unit tests' image has 25 steps, as master's; main sets TOP from the ELF."""
+    monkeypatch.setattr(hf, "TOP", 25)
+
+
+def test_ladders_reach_the_image_top(monkeypatch):
+    """runner-30: on a 30-step image (steps-30, #214) a band P16 never put at 21 W, and a band it did not measure,
+    go on to 30; a band P16 put at 21 W keeps its stop; no top set refuses."""
+    monkeypatch.setattr(hf, "TOP", 30)
+    assert hf.max_step("160m") == 30 and hf.ladder("160m")[-6:] == [25, 26, 27, 28, 29, 30]
+    assert hf.max_step("40m") == 21 and hf.ladder("40m")[-1] == 21
+    assert hf.next_step("15m", "fm", recs(1, 1, 8, 25), 8) == ("Bn.4 ladder", 30)
+    assert "5, 10, 15, 20, 25, 30, every step" in hf.plan_line("15m", "cw", 8)
+    monkeypatch.setattr(hf, "TOP", None)
+    with pytest.raises(hf.Refused, match="--steps-top N"):
+        hf.ladder("160m")
+
+
 def test_every_frequency_is_inside_its_ham_band():
     assert set(hf.HZ) == set(HAM)
     for b, hs in hf.HZ.items():

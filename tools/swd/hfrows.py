@@ -40,7 +40,8 @@ P16 = {"160m": [0, None, 0.4, None, 1.3, 2.1, 3.6, 5.2, 6.7, 8.3, 11, 12, 13, 14
 GATE = {"160m": 5, "80m": 6, "40m": 9, "20m": 10, "17m": 10}   # the readable step (plan §3 Bn.3, from P16)
 GATE_RANGE = (2, 10)          # --gate-step on a band P16 did not measure
 COORD_ALONE = ("40m", "160m", "80m", "20m", "17m")             # step 1 only, with --owner-ok
-FIFTHS = (1, 5, 10, 15, 20, 25)
+FIFTHS = (1, 5, 10, 15, 20, 25)          # P16's fifths (its 25 steps); a ladder's are fifths(), to the image's top
+TOP = None    # the image's top step, from tx-row's set_steps_top() in main (runner-30); None refuses a ladder past P16
 WATT_STOP, LIMIT_10W, BN1_MAX_W, ONE_W = 21.0, 10.0, 1.0, 1.0
 SWR_MAX, SWR_RISE, V_MIN, V_DROP = 2.0, 0.3, 9.0, 1.0
 PA_MAX_C, PA_REST_AT_C, TEMP_NONE = 60, 45, 0x8000   # the PA rest: 45 C or less, 15 C under the stop; # waits on the owner's word
@@ -100,11 +101,23 @@ class Refused(Exception):
     pass
 
 
+def top_step():
+    """The image's top power step (TOP), set by main from the ELF or --steps-top; refused when not set (runner-30)."""
+    if TOP is None:
+        raise Refused("the image's top power step is not set: name it with --steps-top N; it is never assumed")
+    return TOP
+
+
+def fifths():
+    """1 and every fifth step to the image's top: 1, 5, ... 25 on master, to 30 from steps-30 (#214)."""
+    return (1,) + tuple(range(5, top_step() + 1, 5))
+
+
 def max_step(band):
-    """The last step under the first one P16 puts at 21 W or more; 25 on a band it did not measure."""
+    """The last step under the first one P16 puts at 21 W or more; the image's top on a band where none does."""
     w = P16.get(band)
     hot = [i + 1 for i, x in enumerate(w or []) if x is not None and x >= WATT_STOP]
-    return hot[0] - 1 if hot else 25
+    return hot[0] - 1 if hot else top_step()
 
 
 def every_from(band):
@@ -119,9 +132,9 @@ def every_from(band):
 
 
 def ladder(band):
-    """A measured band's ladder steps: 1, 5, 10, 15, 20, 25 and every step from every_from(), to max_step()."""
+    """A measured band's ladder steps: fifths() and every step from every_from(), to max_step()."""
     top, k = max_step(band), every_from(band)
-    return sorted(s for s in set(FIFTHS) | set(range(k, 26)) if s <= top)
+    return sorted(s for s in set(fifths()) | set(range(k, top_step() + 1)) if s <= top)
 
 
 def gate_of(band, recs, arg):
@@ -154,7 +167,7 @@ def next_step(band, mode, recs, gate):
         rest = [s for s in ladder(band) if s > last]
     else:
         one = any(r["owner_w"] and float(r["owner_w"]) >= ONE_W for r in recs)
-        rest = [s for s in range(last + 1, 26) if one or s in FIFTHS]
+        rest = [s for s in range(last + 1, top_step() + 1) if one or s in fifths()]
     return ("Bn.4 ladder", rest[0]) if rest else None
 
 
@@ -540,7 +553,7 @@ def plan_line(band, mode, gate):
     if band == "10m" and mode == "fm":
         return "10 m FM: its own row, step 1 only, after 10 m CW's step 1"
     lad = ("%s" % ", ".join(map(str, ladder(band))) if band in P16 else
-           "5, 10, 15, 20, 25, every step once one reads 1 W")
+           "%s, every step once one reads 1 W" % ", ".join(map(str, fifths()[1:])))
     return "sequence: Bn.1 step 1; Bn.3 gate steps 1 and %s; Bn.4 ladder %s (above the gate), to step %d" % (
         gate if gate else "--gate-step", lad, max_step(band))
 
@@ -584,6 +597,7 @@ def main(argv, T):
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
     ap.add_argument("--backup", help=argparse.SUPPRESS)
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--steps-top", type=int, help="the image's top power step, only when it can't be read from the ELF")
     a = ap.parse_args(argv)
     a.argv, a.runs_dir, a.n = argv, os.path.expanduser(a.runs_dir), None
     if a.key_by is None and not (a.clear_stop or a.correct):
@@ -608,6 +622,7 @@ def main(argv, T):
 
 
 def _main(a, T, run, band, mode, hz):
+    global TOP
     try:
         if band in CW_ONLY and mode == "fm":
             raise Refused("%s FM: CW rows only on 60 m and 30 m; an FM carrier row there waits on the owner's word"
@@ -618,6 +633,8 @@ def _main(a, T, run, band, mode, hz):
                                                          "above %d and below %d Hz (the band's edges)" % (lo, hi)))
         if not os.path.exists(a.elf):
             raise Refused("no ELF at %s" % a.elf)
+        steps = T["set_steps_top"](a.elf, a.steps_top)     # runner-30: before any ladder or key-up
+        TOP = T["STEPS"]
         sha = T["elf_sha"](a.elf)
         path = csv_path(a.runs_dir, sha, band)
         recs = load(path)
@@ -660,6 +677,7 @@ def _main(a, T, run, band, mode, hz):
         nx = next_step(band, mode, mine, gate)
         if a.dry_run:
             f = T["resolve"](a.elf, a.rows_dir)
+            print("dry run, nothing sent; " + steps)
             print("dry run, nothing sent: %s %s at %d Hz; %s" % (band, mode.upper(), hz, plan_line(band, mode, gate)))
             print("next: %s; the coordinator alone: %s; records: %s" % (
                 "%s step %d" % nx if nx else "none", "step 1 only, with --owner-ok" if band in COORD_ALONE and
