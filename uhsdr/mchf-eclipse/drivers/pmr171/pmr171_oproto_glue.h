@@ -64,4 +64,8 @@ int  Pmr171Oproto_PushSat(void);    /* SAT_STATE to every session: -1 none, else
 
 /* usb-control: the "USB control" setting (Links), OPCTL_USB_*: Allow grants the USB cable control without the prompt */
 extern uint8_t pmr171_usb_control;
+/* pair-prompt-2: the paired devices for the Links menu: a slot's text ("name, full", "empty"), and its revoke
+ * (0 done, -1 no device there) */
+void Pmr171Oproto_PairText(int slot, char *buf, size_t n);
+int  Pmr171Oproto_PairRevoke(int slot);
 #endif

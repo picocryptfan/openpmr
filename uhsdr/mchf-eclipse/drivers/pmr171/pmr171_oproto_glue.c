@@ -42,6 +42,7 @@
 #include "rtsrule.h"
 #include "opctl.h"
 #include "kissport.h"
+#include "uhsdr_flash.h"     /* pair-prompt-2: the paired devices' records */
 #include "memmap.h"
 #include "pmr171_tune_glue.h"
 #include "menuwalk.h"
@@ -81,8 +82,15 @@ static bool pass_due = true;               /* review-pf2b: pass_begin once a mai
 static volatile uint32_t op_lines;          /* DTR changes, counted where the line state arrives */
 static volatile uint32_t op_rx_ms;          /* when the last packet of ours arrived */
 static bool     op_dtr;                     /* the last request's DTR (interrupt) */
-static uint8_t  shown_what;                 /* on the panel: 0 nothing, 1 the prompt, 2 the notice */
+static uint8_t  shown_what;                 /* on the panel: 0 nothing, 1 the prompt, 2 the notice, 3 the mic, 4 a remote change, 5 the pair prompt */
 static bool     notice;
+static struct oppair pairs;                 /* pair-prompt-2: the paired devices, every port's (opctl_pairs) */
+static uint8_t  pairs_dirty;                /* slots the menu revoked, not yet saved */
+static uint32_t pairs_try_ms;
+static bool     chg;                        /* a remote full session changed a TX-protection row: on the screen */
+static uint32_t chg_ms;
+static const char *chg_row;
+static struct op_port *chg_port;
 static uint32_t panel_ms, notice_ms;
 static bool     key_down, ptt_line;         /* a key held and the radio's PTT, as the last pass saw them */
 static uint32_t key_down_ms;                /* when the last key press began */
@@ -444,6 +452,23 @@ static void panel_draw(uint8_t what, bool show, const struct op_port *p)
         PANEL_LINE(0, "Allow the Bluetooth mic", fg);
         PANEL_LINE(14, "to transmit?", fg);
         PANEL_LINE(28, "RIGHT: allow   LEFT: refuse", show ? White : Black);
+    } else if (what == 5) {                 /* pair-prompt-2: the pair prompt */
+        const struct oppair_rec *w = &p->ctl.want;
+        const uint8_t n = w->name_len <= OPPAIR_NAME_MAX ? w->name_len : OPPAIR_NAME_MAX;
+        strcpy(line, "Pair ");
+        memcpy(line + 5, w->name, n);
+        line[5 + n] = 0;
+        PANEL_LINE(0, line, fg);
+        PANEL_LINE(14, "through the app?", fg);
+        PANEL_LINE(28, "RIGHT: pair   LEFT: refuse", show ? White : Black);
+    } else if (what == 4) {                 /* pair-prompt-2: a remote full session changed a TX-protection row */
+        strcpy(line, chg_row ? chg_row : "TX protection");
+        strcat(line, " changed");
+        PANEL_LINE(0, line, fg);
+        strcpy(line, "by ");
+        strcat(line, p->client[0] ? p->client : "a client");
+        strcat(line, ", remote");
+        PANEL_LINE(14, line, show ? White : Black);
     } else if (what == 1) {
         strcpy(line, "Allow ");
         strcat(line, p->client[0] ? p->client : "a client");
@@ -462,13 +487,15 @@ static void panel_poll(uint32_t now)
 {
     if (notice && now - notice_ms >= OP_NOTICE_MS)
         notice = false;
+    if (chg && now - chg_ms >= OP_NOTICE_MS)
+        chg = false;
     struct op_port *asking = NULL;
     for (int i = 0; i < OP_PORTS; i++)
         if (ports[i].ctl.prompt != OPCTL_PROMPT_NONE)
             asking = &ports[i];             /* one at a time (opctl_share) */
     const bool mic = !asking && Pmr171Bt_MicAsking();   /* a port's prompt first */
-    const uint8_t want = asking ? 1 : mic ? 3 : notice ? 2 : 0;
-    struct op_port *const who = asking ? asking : mic ? &ports[1] : notice_port;
+    const uint8_t want = asking ? (asking->ctl.ask == OPCTL_ASK_PAIR ? 5 : 1) : mic ? 3 : chg ? 4 : notice ? 2 : 0;
+    struct op_port *const who = asking ? asking : mic ? &ports[1] : chg ? chg_port : notice_port;
     if (shown_what && (shown_what != want || shown_port != who)) {
         panel_draw(shown_what, false, shown_port);
         shown_what = 0;
@@ -480,9 +507,9 @@ static void panel_poll(uint32_t now)
         shown_what = want;
         shown_port = who;
         panel_ms = now;
-        if (want == 1 || want == 3)
+        if (want == 1 || want == 3 || want == 5)
             UiDriver_LcdBlankingStartTimer();   /* a dark screen lights when a prompt shows, and stays lit while it asks */
-        if (want == 1)
+        if (want == 1 || want == 5)
             opctl_shown(&asking->ctl, now);  /* a key press must begin after this (opctl.h) */
         else if (want == 3)
             Pmr171Bt_MicShown(now);          /* the same guard (btmod.h) */
@@ -559,7 +586,7 @@ int Pmr171Oproto_PanelKey(int allow)
  * short RIGHT and LEFT before the menu, a mode's screen or the apps screens. */
 int Pmr171Oproto_Asking(void)
 {
-    return inited && (shown_what == 1 || shown_what == 3);
+    return inited && (shown_what == 1 || shown_what == 3 || shown_what == 5);
 }
 
 void Pmr171Oproto_TxRefused(uint8_t txcheck)
@@ -907,6 +934,17 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
     P->work++;
     const uint32_t now = l->now_ms;
+    const uint8_t role_ok = opctl_gate(&P->ctl, m);   /* pair-prompt-2: a remote session's role (docs/protocol.md 2 6) */
+    if (role_ok == OPPAIR_NO) {
+        send_error(OPE_NOT_ALLOWED, m->type, seq);
+        return;
+    }
+    if (role_ok == OPPAIR_YES_SHOW) {       /* a full session's TX-protection change: the radio's screen says so */
+        chg = true;
+        chg_ms = now;
+        chg_port = P;
+        chg_row = opctl_txprot_row(m);
+    }
     switch (m->type) {
     case OP_HELLO: {
         P->settings_on = false;                /* a new session asks again */
@@ -1285,6 +1323,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     }
 #endif
+    case OP_PAIR: case OP_PAIR_LIST: case OP_PAIR_REVOKE: case OP_REMOTE:   /* pair-prompt-2: opctl answers (docs/protocol.md 2 5-6) */
+        ctl_msg(l, seq, m, now);
+        break;
     case OP_PING: case OP_PONG: case OP_ERROR:
         break;
     default:                                /* log, audio; text in the receive-only image: not listed in the caps */
@@ -1577,6 +1618,62 @@ static void usb_pass(uint32_t now)
  * MW_PASS_STEPS_TX in TX) reset here, once a pass, not at each call. */
 void Pmr171Oproto_PassStart(void) { pass_due = true; }
 
+/* pair-prompt-2: the paired list from the store, once (a record that isn't one reads empty) */
+static void pairs_load(void)
+{
+    oppair_init(&pairs);
+    for (uint8_t s = 0; s < OPPAIR_SLOTS; s++) {
+        uint8_t rec[OPPAIR_REC];
+        if (Pmr171Flash_PairGet(s, rec) != 1 || oppair_unpack(rec, &pairs.rec[s]) != 0)
+            memset(&pairs.rec[s], 0, sizeof pairs.rec[s]);
+    }
+}
+
+/* The slots a port or the menu changed, saved: not while transmitting (a flash write holds the CPU), and a
+ * failed save tried again once a second.  The radio's clock is not read here yet (opctl_clock: expiry unchecked). */
+static void pairs_poll(uint32_t now)
+{
+    uint8_t dirty = pairs_dirty;
+    for (int i = 0; i < OP_PORTS; i++)
+        dirty |= ports[i].ctl.dirty;
+    if (!dirty || ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || now - pairs_try_ms < 1000u)
+        return;
+    pairs_try_ms = now;
+    for (uint8_t s = 0; s < OPPAIR_SLOTS; s++) {
+        const uint8_t bit = (uint8_t)(1u << s);
+        uint8_t rec[OPPAIR_REC];
+        if (!(dirty & bit))
+            continue;
+        oppair_pack(&pairs.rec[s], rec);
+        if (Pmr171Flash_PairPut(s, rec) != 0)
+            continue;
+        pairs_dirty &= (uint8_t)~bit;
+        for (int i = 0; i < OP_PORTS; i++)
+            ports[i].ctl.dirty &= (uint8_t)~bit;
+    }
+}
+
+void Pmr171Oproto_PairText(int slot, char *buf, size_t n)
+{
+    if (n == 0)
+        return;
+    const struct oppair_rec *r = slot >= 0 && slot < (int)OPPAIR_SLOTS ? &pairs.rec[slot] : NULL;
+    if (!r || !r->present) {
+        snprintf(buf, n, "empty");
+        return;
+    }
+    snprintf(buf, n, "%.*s, %s", (int)(r->name_len <= OPPAIR_NAME_MAX ? r->name_len : OPPAIR_NAME_MAX),
+             (const char *)r->name, r->role == OPPAIR_FULL ? "full" : "guest");
+}
+
+int Pmr171Oproto_PairRevoke(int slot)
+{
+    if (slot < 0 || slot >= (int)OPPAIR_SLOTS || !pairs.rec[slot].present || oppair_revoke(&pairs, (uint8_t)slot) != 0)
+        return -1;
+    pairs_dirty |= (uint8_t)(1u << slot);   /* saved next pass; its session's control ends at opctl_poll */
+    return 0;
+}
+
 void Pmr171Oproto_Poll(int connected)
 {
     noise_poll();
@@ -1589,10 +1686,12 @@ void Pmr171Oproto_Poll(int connected)
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
+            opctl_pairs(&ports[i].ctl, &pairs);   /* pair-prompt-2: one list, every port */
             kiss_port_init(&kp[i]);
             ports[i].chan_pg = (struct oproto_pager){ chan_item, chan_last, &ports[i], 0, 0, 0, 0 };
         }
         rtsrule_init(&rts);
+        pairs_load();
         inited = true;
     }
     if (pass_due) {
@@ -1601,6 +1700,7 @@ void Pmr171Oproto_Poll(int connected)
     }
     for (int i = 0; i < OP_PORTS; i++)      /* usb-control: Allow on the cable alone (port 0); Bluetooth keeps the prompt */
         opctl_usb_control(&ports[i].ctl, i == 0, pmr171_usb_control);
+    pairs_poll(now);
     if (!connected) {
         if (was_connected) {
             const uint32_t primask = __get_PRIMASK();
