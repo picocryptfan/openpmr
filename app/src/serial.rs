@@ -28,17 +28,16 @@ pub fn find_radios(ports: &[SerialPortInfo]) -> Vec<Found> {
     let mut out: Vec<Found> = ports
         .iter()
         .filter_map(|p| match &p.port_type {
-            SerialPortType::UsbPort(u) => RADIO_IDS
-                .iter()
-                .find(|(_, vid, pid)| *vid == u.vid && *pid == u.pid)
-                .map(|(model, _, _)| Found {
+            SerialPortType::UsbPort(u) => RADIO_IDS.iter().find(|(_, vid, pid)| *vid == u.vid && *pid == u.pid).map(
+                |(model, _, _)| Found {
                     path: p.port_name.clone(),
                     model: model.to_string(),
                     vid: u.vid,
                     pid: u.pid,
                     serial: u.serial_number.clone(),
                     product: u.product.clone(),
-                }),
+                },
+            ),
             _ => None,
         })
         .collect();
@@ -48,9 +47,7 @@ pub fn find_radios(ports: &[SerialPortInfo]) -> Vec<Found> {
 }
 
 pub fn list_radios() -> Result<Vec<Found>, String> {
-    serialport::available_ports()
-        .map(|p| find_radios(&p))
-        .map_err(|e| e.to_string())
+    serialport::available_ports().map(|p| find_radios(&p)).map_err(|e| e.to_string())
 }
 
 /// How a read loop ended: asked to stop, or the port went.
@@ -72,11 +69,7 @@ pub fn pump<R: Read>(mut r: R, stop: &AtomicBool, mut sink: impl FnMut(Vec<u8>) 
                     return Ending::Lost("page gone".into());
                 }
             }
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    ErrorKind::TimedOut | ErrorKind::Interrupted | ErrorKind::WouldBlock
-                ) => {}
+            Err(e) if matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::Interrupted | ErrorKind::WouldBlock) => {}
             Err(e) => return Ending::Lost(e.to_string()),
         }
     }
@@ -117,15 +110,9 @@ mod tests {
     fn finds_the_radio_among_other_ports() {
         let ports = vec![
             usb("/dev/ttyUSB0", 0x1a86, 0x7523, "A1"),
-            SerialPortInfo {
-                port_name: "/dev/ttyS0".into(),
-                port_type: SerialPortType::PciPort,
-            },
+            SerialPortInfo { port_name: "/dev/ttyS0".into(), port_type: SerialPortType::PciPort },
             usb("/dev/ttyACM1", 0x5680, 0x5740, "R1"),
-            SerialPortInfo {
-                port_name: "/dev/rfcomm0".into(),
-                port_type: SerialPortType::BluetoothPort,
-            },
+            SerialPortInfo { port_name: "/dev/rfcomm0".into(), port_type: SerialPortType::BluetoothPort },
             usb("/dev/ttyACM0", 0x0483, 0x5740, "ST"),
         ];
         let found = find_radios(&ports);
@@ -216,10 +203,7 @@ mod tests {
         let secs = t0.elapsed().as_secs_f64();
         drop(far);
         let (n, end) = reader.join().unwrap();
-        eprintln!(
-            "pty: {n} bytes in {secs:.3} s with a 300 ms settle, {:.0} KB/s or better",
-            n as f64 / 1024.0 / secs
-        );
+        eprintln!("pty: {n} bytes in {secs:.3} s with a 300 ms settle, {:.0} KB/s or better", n as f64 / 1024.0 / secs);
         assert_eq!(n, total);
         assert!(matches!(end, Ending::Lost(_)), "{end:?}");
         stop.store(true, Ordering::Relaxed);

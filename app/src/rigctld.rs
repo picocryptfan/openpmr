@@ -39,15 +39,8 @@ const L_RFPOWER_METER_WATTS: u64 = 1 << 39;
 const F_TUNER: u64 = 1 << 30;
 
 /// The link's modes (docs/protocol.md, Modes) by number, with Hamlib's names. 3 (CW reverse) is taken as CW.
-const LINK_MODES: [(u8, &str); 7] = [
-    (0, "LSB"),
-    (1, "USB"),
-    (2, "CW"),
-    (4, "AM"),
-    (5, "FM"),
-    (6, "PKTLSB"),
-    (7, "PKTUSB"),
-];
+const LINK_MODES: [(u8, &str); 7] =
+    [(0, "LSB"), (1, "USB"), (2, "CW"), (4, "AM"), (5, "FM"), (6, "PKTLSB"), (7, "PKTUSB")];
 /// The settings row "Antenna tuner" (firmware/settings, store id 566, on/off) as a settings-link item (0x4000 + id).
 pub const TUNER_ITEM: u16 = 0x4000 + 566;
 /// The radio's power steps (STATE's power step, 1.6): RFPOWER 1.0 is step 25.
@@ -73,9 +66,7 @@ pub fn quiet_setting(secs: Option<u64>) -> Option<Duration> {
 const MAX_CLIENTS: usize = 16;
 
 /// A lock that a panicked client thread can't poison for the others.
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
 
 /// What the server asks of the link. web/rigctl.js answers each through the page's Session.
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -176,37 +167,16 @@ struct State {
 impl State {
     fn of(a: Answer) -> Result<State, i32> {
         match (a.rx_hz, a.tx_hz, a.mode, a.flags, a.filter_hz) {
-            (Some(rx_hz), Some(tx_hz), Some(mode), Some(flags), Some(filter_hz)) => Ok(State {
-                rx_hz,
-                tx_hz,
-                mode,
-                flags,
-                filter_hz,
-                power_step: a.power_step,
-            }),
+            (Some(rx_hz), Some(tx_hz), Some(mode), Some(flags), Some(filter_hz)) => {
+                Ok(State { rx_hz, tx_hz, mode, flags, filter_hz, power_step: a.power_step })
+            }
             _ => Err(EPROTO),
         }
     }
-    fn transmitting(&self) -> bool {
-        self.flags & 1 != 0
-    }
-    fn split(&self) -> bool {
-        self.flags & 2 != 0
-    }
-    fn vfo(&self) -> &'static str {
-        if self.flags & 4 != 0 {
-            "VFOB"
-        } else {
-            "VFOA"
-        }
-    }
-    fn other_vfo(&self) -> &'static str {
-        if self.flags & 4 != 0 {
-            "VFOA"
-        } else {
-            "VFOB"
-        }
-    }
+    fn transmitting(&self) -> bool { self.flags & 1 != 0 }
+    fn split(&self) -> bool { self.flags & 2 != 0 }
+    fn vfo(&self) -> &'static str { if self.flags & 4 != 0 { "VFOB" } else { "VFOA" } }
+    fn other_vfo(&self) -> &'static str { if self.flags & 4 != 0 { "VFOA" } else { "VFOB" } }
 }
 
 /// What a command gives back: labelled values (none for a set), or text sent as it is.
@@ -215,36 +185,15 @@ enum Out {
     Raw(String),
 }
 
-fn set() -> Result<Out, i32> {
-    Ok(Out::Values(Vec::new()))
-}
-fn one(label: &'static str, v: impl ToString) -> Result<Out, i32> {
-    Ok(Out::Values(vec![(label, v.to_string())]))
-}
+fn set() -> Result<Out, i32> { Ok(Out::Values(Vec::new())) }
+fn one(label: &'static str, v: impl ToString) -> Result<Out, i32> { Ok(Out::Values(vec![(label, v.to_string())])) }
 
 /// rigctl's one-letter commands by their long names.
 const SHORT: &[(char, &str)] = &[
-    ('f', "get_freq"),
-    ('F', "set_freq"),
-    ('m', "get_mode"),
-    ('M', "set_mode"),
-    ('v', "get_vfo"),
-    ('V', "set_vfo"),
-    ('t', "get_ptt"),
-    ('T', "set_ptt"),
-    ('s', "get_split_vfo"),
-    ('S', "set_split_vfo"),
-    ('i', "get_split_freq"),
-    ('I', "set_split_freq"),
-    ('x', "get_split_mode"),
-    ('X', "set_split_mode"),
-    ('l', "get_level"),
-    ('L', "set_level"),
-    ('u', "get_func"),
-    ('U', "set_func"),
-    ('_', "get_info"),
-    ('q', "quit"),
-    ('Q', "quit"),
+    ('f', "get_freq"), ('F', "set_freq"), ('m', "get_mode"), ('M', "set_mode"), ('v', "get_vfo"), ('V', "set_vfo"),
+    ('t', "get_ptt"), ('T', "set_ptt"), ('s', "get_split_vfo"), ('S', "set_split_vfo"), ('i', "get_split_freq"),
+    ('I', "set_split_freq"), ('x', "get_split_mode"), ('X', "set_split_mode"), ('l', "get_level"), ('L', "set_level"),
+    ('u', "get_func"), ('U', "set_func"), ('_', "get_info"), ('q', "quit"), ('Q', "quit"),
 ];
 
 /// \dump_state as rigctld's protocol 1 gives it (tests/rigctl_parse.c, read by rigs/dummy/netrigctl.c).
@@ -265,10 +214,7 @@ pub fn dump_state() -> String {
     s += "vfo_ops=0x0\nptt_type=0x1\ntargetable_vfo=0x0\nhas_set_vfo=1\nhas_get_vfo=1\nhas_set_freq=1\n";
     s += "has_get_freq=1\nhas_set_conf=0\nhas_get_conf=0\nhas_power2mW=0\nhas_mW2power=0\nhas_get_ant=0\n";
     s += "has_set_ant=0\ntimeout=1500\nrig_model=2\n";
-    s += &format!(
-        "rigctld_version=OpenPMR {}\ndone\n",
-        env!("CARGO_PKG_VERSION")
-    );
+    s += &format!("rigctld_version=OpenPMR {}\ndone\n", env!("CARGO_PKG_VERSION"));
     s
 }
 
@@ -292,15 +238,9 @@ struct Shared {
 }
 
 impl Shared {
-    fn new(link: Arc<dyn Link>, quiet: Option<Duration>) -> Shared {
-        Shared::with_clock(link, quiet, Box::new(Instant::now))
-    }
+    fn new(link: Arc<dyn Link>, quiet: Option<Duration>) -> Shared { Shared::with_clock(link, quiet, Box::new(Instant::now)) }
 
-    fn with_clock(
-        link: Arc<dyn Link>,
-        quiet: Option<Duration>,
-        now: Box<dyn Fn() -> Instant + Send + Sync>,
-    ) -> Shared {
+    fn with_clock(link: Arc<dyn Link>, quiet: Option<Duration>, now: Box<dyn Fn() -> Instant + Send + Sync>) -> Shared {
         Shared {
             link,
             ptt: Mutex::new(None),
@@ -364,16 +304,10 @@ impl Shared {
         lock(&self.until).map(|(u, _)| u.saturating_duration_since((self.now)()))
     }
 
-    fn state(&self) -> Result<State, i32> {
-        State::of(self.link.call(Op::State).map_err(|e| e.code())?)
-    }
+    fn state(&self) -> Result<State, i32> { State::of(self.link.call(Op::State).map_err(|e| e.code())?) }
 
     fn set_state(&self, fields: SetFields) -> Result<State, i32> {
-        State::of(
-            self.link
-                .call(Op::SetState { fields })
-                .map_err(|e| e.code())?,
-        )
+        State::of(self.link.call(Op::SetState { fields }).map_err(|e| e.code())?)
     }
 
     /// Unkeys the radio if this client keyed it.
@@ -404,11 +338,7 @@ impl Shared {
         } else {
             let mut cs = body.chars();
             let c = cs.next();
-            (
-                c.and_then(|c| SHORT.iter().find(|s| s.0 == c))
-                    .map_or("", |s| s.1),
-                cs.as_str(),
-            )
+            (c.and_then(|c| SHORT.iter().find(|s| s.0 == c)).map_or("", |s| s.1), cs.as_str())
         };
         if name == "quit" {
             return (String::new(), true);
@@ -428,48 +358,28 @@ impl Shared {
             "get_info" => one("Info", "OpenPMR"),
             "get_freq" => one("Frequency", self.state()?.rx_hz),
             "set_freq" => {
-                self.set_state(SetFields {
-                    rx_hz: Some(hz(args.last().copied().ok_or(EINVAL)?)?),
-                    ..Default::default()
-                })?;
+                self.set_state(SetFields { rx_hz: Some(hz(args.last().copied().ok_or(EINVAL)?)?), ..Default::default() })?;
                 set()
             }
             "get_mode" => {
                 let s = self.state()?;
-                let m = if s.mode == 3 {
-                    "CW"
-                } else {
-                    LINK_MODES.iter().find(|m| m.0 == s.mode).ok_or(EPROTO)?.1
-                };
-                Ok(Out::Values(vec![
-                    ("Mode", m.into()),
-                    ("Passband", s.filter_hz.to_string()),
-                ]))
+                let m = if s.mode == 3 { "CW" } else { LINK_MODES.iter().find(|m| m.0 == s.mode).ok_or(EPROTO)?.1 };
+                Ok(Out::Values(vec![("Mode", m.into()), ("Passband", s.filter_hz.to_string())]))
             }
             "set_mode" => {
                 if arg(0)? == "?" {
                     return one("", LINK_MODES.map(|m| m.1).join(" "));
                 }
                 let want = arg(0)?;
-                let mode = LINK_MODES
-                    .iter()
-                    .find(|m| m.1.eq_ignore_ascii_case(want))
-                    .ok_or(ENAVAIL)?
-                    .0;
+                let mode = LINK_MODES.iter().find(|m| m.1.eq_ignore_ascii_case(want)).ok_or(ENAVAIL)?.0;
                 // A width of 0 (RIG_PASSBAND_NORMAL) or -1 (RIG_PASSBAND_NOCHANGE) leaves the filter as it is.
-                let width: i64 = args
-                    .get(1)
-                    .map_or(Ok(0), |w| w.parse().map_err(|_| EINVAL))?;
+                let width: i64 = args.get(1).map_or(Ok(0), |w| w.parse().map_err(|_| EINVAL))?;
                 let filter_hz = match width {
                     -1 | 0 => None,
                     w if (1..=u16::MAX as i64).contains(&w) => Some(w as u16),
                     _ => return Err(EINVAL),
                 };
-                self.set_state(SetFields {
-                    mode: Some(mode),
-                    filter_hz,
-                    ..Default::default()
-                })?;
+                self.set_state(SetFields { mode: Some(mode), filter_hz, ..Default::default() })?;
                 set()
             }
             "get_vfo" => one("VFO", self.state()?.vfo()),
@@ -480,24 +390,14 @@ impl Shared {
                 }
                 // The link reads which VFO is in use but can't change it: only that one is accepted.
                 let s = self.state()?;
-                if v == s.vfo() || v == "currVFO" || v == "VFO" || v == "RX" {
-                    set()
-                } else {
-                    Err(ENAVAIL)
-                }
+                if v == s.vfo() || v == "currVFO" || v == "VFO" || v == "RX" { set() } else { Err(ENAVAIL) }
             }
             "get_ptt" => one("PTT", self.state()?.transmitting() as u8),
             "set_ptt" => {
-                let on = match arg(0)? {
-                    "0" => false,
-                    "1" | "2" | "3" => true,
-                    _ => return Err(EINVAL),
-                };
+                let on = match arg(0)? { "0" => false, "1" | "2" | "3" => true, _ => return Err(EINVAL) };
                 if !on {
                     // Any client's unkey is carried out, whoever keyed.
-                    self.link
-                        .call(Op::Ptt { on: false })
-                        .map_err(|e| e.code())?;
+                    self.link.call(Op::Ptt { on: false }).map_err(|e| e.code())?;
                     self.hold(None);
                     return set();
                 }
@@ -533,23 +433,12 @@ impl Shared {
             "get_split_vfo" => {
                 let s = self.state()?;
                 let tx = if s.split() { s.other_vfo() } else { "None" };
-                Ok(Out::Values(vec![
-                    ("Split", (s.split() as u8).to_string()),
-                    ("TX VFO", tx.into()),
-                ]))
+                Ok(Out::Values(vec![("Split", (s.split() as u8).to_string()), ("TX VFO", tx.into())]))
             }
             "set_split_vfo" => {
                 // The link reads split but can't turn it on or off: asking for what it is already is fine.
-                let want = match arg(0)? {
-                    "0" => false,
-                    "1" => true,
-                    _ => return Err(EINVAL),
-                };
-                if self.state()?.split() == want {
-                    set()
-                } else {
-                    Err(ENAVAIL)
-                }
+                let want = match arg(0)? { "0" => false, "1" => true, _ => return Err(EINVAL) };
+                if self.state()?.split() == want { set() } else { Err(ENAVAIL) }
             }
             "get_split_freq" => one("TX Frequency", self.state()?.tx_hz),
             "set_split_freq" => {
@@ -558,10 +447,7 @@ impl Shared {
                 if !self.state()?.split() {
                     return Err(ENAVAIL);
                 }
-                self.set_state(SetFields {
-                    tx_hz: Some(tx),
-                    ..Default::default()
-                })?;
+                self.set_state(SetFields { tx_hz: Some(tx), ..Default::default() })?;
                 set()
             }
             "get_level" => self.get_level(arg(0)?),
@@ -577,10 +463,7 @@ impl Shared {
                     return Err(ENAVAIL);
                 }
                 let step = ((v * POWER_STEPS as f64).round() as u8).clamp(1, POWER_STEPS);
-                self.set_state(SetFields {
-                    power_step: Some(step),
-                    ..Default::default()
-                })?;
+                self.set_state(SetFields { power_step: Some(step), ..Default::default() })?;
                 set()
             }
             "get_func" | "set_func" => {
@@ -594,15 +477,8 @@ impl Shared {
                 let op = if name == "get_func" {
                     Op::GetSetting { item: TUNER_ITEM }
                 } else {
-                    let on = match arg(1)? {
-                        "0" => 0,
-                        "1" => 1,
-                        _ => return Err(EINVAL),
-                    };
-                    Op::SetSetting {
-                        item: TUNER_ITEM,
-                        value: on,
-                    }
+                    let on = match arg(1)? { "0" => 0, "1" => 1, _ => return Err(EINVAL) };
+                    Op::SetSetting { item: TUNER_ITEM, value: on }
                 };
                 let a = self.link.call(op).map_err(|e| e.code())?;
                 if name == "set_func" {
@@ -634,11 +510,7 @@ impl Shared {
             "STRENGTH" => {
                 // Hamlib's STRENGTH is dB over S9: S9 is -73 dBm below 30 MHz and -93 dBm above (IARU R.1).
                 let dbm = m.signal_dbm_x10.ok_or(ENAVAIL)? as f64 / 10.0;
-                let s9 = if self.state()?.rx_hz < 30_000_000 {
-                    -73.0
-                } else {
-                    -93.0
-                };
+                let s9 = if self.state()?.rx_hz < 30_000_000 { -73.0 } else { -93.0 };
                 one("", (dbm - s9).round() as i32)
             }
             "SWR" => match m.swr_x100 {
@@ -659,9 +531,7 @@ fn hz(text: &str) -> Result<u32, i32> {
     Ok(f.round() as u32)
 }
 
-fn fmt_f(v: f64) -> String {
-    format!("{:.6}", v)
-}
+fn fmt_f(v: f64) -> String { format!("{:.6}", v) }
 
 /// The reply in rigctld's plain form (values one a line, or RPRT for a set or an error), or its extended form ("+").
 fn reply(ext: bool, name: &str, args: &[&str], r: Result<Out, i32>) -> String {
@@ -714,64 +584,44 @@ fn start_error(port: u16, e: &std::io::Error) -> String {
 
 impl Server {
     /// Listens on 127.0.0.1:`port` (0: any free port, for tests).
-    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> {
-        Server::start_limited(port, link, Some(KEY_QUIET))
-    }
+    pub fn start(port: u16, link: Arc<dyn Link>) -> std::io::Result<Server> { Server::start_limited(port, link, Some(KEY_QUIET)) }
 
     /// As `start`, with a client's key-up ending once the client has sent nothing for `quiet` (None: Off).
-    pub fn start_limited(
-        port: u16,
-        link: Arc<dyn Link>,
-        quiet: Option<Duration>,
-    ) -> std::io::Result<Server> {
+    pub fn start_limited(port: u16, link: Arc<dyn Link>, quiet: Option<Duration>) -> std::io::Result<Server> {
         let listener = TcpListener::bind(("127.0.0.1", port))?;
         let addr = listener.local_addr()?;
         let shared = Arc::new(Shared::new(link, quiet));
         let sh = shared.clone();
-        let accept = std::thread::Builder::new()
-            .name("rigctld".into())
-            .spawn(move || {
-                for conn in listener.incoming() {
-                    if sh.stop.load(Ordering::SeqCst) {
-                        break;
-                    }
-                    let Ok(stream) = conn else { continue };
-                    if lock(&sh.clients).len() >= MAX_CLIENTS {
-                        continue; // closed: too many at once
-                    }
-                    let id = sh.next.fetch_add(1, Ordering::Relaxed) + 1;
-                    let Ok(keep) = stream.try_clone() else {
-                        continue;
-                    };
-                    lock(&sh.clients).insert(id, keep);
-                    let c = sh.clone();
-                    let _ = std::thread::Builder::new()
-                        .name(format!("rigctld-{id}"))
-                        .spawn(move || serve(c, id, stream));
+        let accept = std::thread::Builder::new().name("rigctld".into()).spawn(move || {
+            for conn in listener.incoming() {
+                if sh.stop.load(Ordering::SeqCst) {
+                    break;
                 }
-            })?;
-        Ok(Server {
-            addr,
-            shared,
-            accept: Some(accept),
-        })
+                let Ok(stream) = conn else { continue };
+                if lock(&sh.clients).len() >= MAX_CLIENTS {
+                    continue; // closed: too many at once
+                }
+                let id = sh.next.fetch_add(1, Ordering::Relaxed) + 1;
+                let Ok(keep) = stream.try_clone() else { continue };
+                lock(&sh.clients).insert(id, keep);
+                let c = sh.clone();
+                let _ = std::thread::Builder::new()
+                    .name(format!("rigctld-{id}"))
+                    .spawn(move || serve(c, id, stream));
+            }
+        })?;
+        Ok(Server { addr, shared, accept: Some(accept) })
     }
 
-    pub fn port(&self) -> u16 {
-        self.addr.port()
-    }
+    pub fn port(&self) -> u16 { self.addr.port() }
 
     /// The quiet time for key-ups from now on (None: Off); a key-up already held keeps the one it started with, so a
     /// program on the air isn't cut short, or kept on, by a change it didn't know of.
-    pub fn set_quiet(&self, quiet: Option<Duration>) {
-        *lock(&self.shared.quiet) = quiet;
-    }
+    pub fn set_quiet(&self, quiet: Option<Duration>) { *lock(&self.shared.quiet) = quiet; }
 
     /// Stops taking connections, closes every client and unkeys the radio if a client had keyed it.
     pub fn stop(&mut self) {
-        let Some(accept) = self.accept.take() else {
-            return;
-        };
+        let Some(accept) = self.accept.take() else { return };
         self.shared.stop.store(true, Ordering::SeqCst);
         let _ = TcpStream::connect(self.addr); // wakes the accept loop
         let _ = accept.join();
@@ -790,9 +640,7 @@ impl Server {
 }
 
 impl Drop for Server {
-    fn drop(&mut self) {
-        self.stop();
-    }
+    fn drop(&mut self) { self.stop(); }
 }
 
 /// Ends a client however its thread ends (quit, error, panic): closes its connection and unkeys what it keyed.
@@ -814,20 +662,13 @@ impl Drop for ClientGuard {
 fn looks_http(line: &str) -> bool {
     let l = line.trim();
     l.contains(" HTTP/")
-        || l.split_once(':').is_some_and(|(name, _)| {
-            name.len() > 1 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
-        })
+        || l.split_once(':').is_some_and(|(name, _)| name.len() > 1 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
 /// One client: a command a line until it quits or goes. A key-up it holds ends once it has sent nothing for the quiet time.
 fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
-    let _guard = ClientGuard {
-        shared: shared.clone(),
-        id,
-    };
-    let Ok(mut out) = stream.try_clone() else {
-        return;
-    };
+    let _guard = ClientGuard { shared: shared.clone(), id };
+    let Ok(mut out) = stream.try_clone() else { return };
     let mut rd = BufReader::new(stream);
     let mut line = Vec::new();
     loop {
@@ -840,9 +681,7 @@ fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
             break;
         }
         let before = line.len();
-        let got = (&mut rd)
-            .take(4096 - line.len() as u64)
-            .read_until(b'\n', &mut line);
+        let got = (&mut rd).take(4096 - line.len() as u64).read_until(b'\n', &mut line);
         if line.len() > before {
             shared.heard(id); // any byte from the client, a part line too, starts its quiet time again
         }
@@ -850,16 +689,7 @@ fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
             Ok(0) => break,
             Ok(_) => {}
             // The quiet time's wake-up; a part line read so far stays in `line`.
-            Err(e)
-                if matches!(
-                    e.kind(),
-                    std::io::ErrorKind::WouldBlock
-                        | std::io::ErrorKind::TimedOut
-                        | std::io::ErrorKind::Interrupted
-                ) =>
-            {
-                continue
-            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => continue,
             Err(_) => break,
         }
         if line.last() != Some(&b'\n') && line.len() >= 4096 {
@@ -888,8 +718,7 @@ pub struct Request {
 /// Request ids, unique across every server the app runs, so an answer can't reach a later server's call.
 static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 /// The calls waiting on the page, by id, whichever server made them: an answer reaches its call while its server stops.
-static WAITING: Mutex<BTreeMap<u64, mpsc::Sender<Result<Answer, LinkErr>>>> =
-    Mutex::new(BTreeMap::new());
+static WAITING: Mutex<BTreeMap<u64, mpsc::Sender<Result<Answer, LinkErr>>>> = Mutex::new(BTreeMap::new());
 
 /// The link through the page: each call goes out as a `Request` and waits for `page_reply` with its id.
 pub struct PageLink {
@@ -898,14 +727,10 @@ pub struct PageLink {
 }
 
 impl PageLink {
-    pub fn new(send: Box<dyn Fn(Request) -> bool + Send + Sync>, wait: Duration) -> PageLink {
-        PageLink { send, wait }
-    }
+    pub fn new(send: Box<dyn Fn(Request) -> bool + Send + Sync>, wait: Duration) -> PageLink { PageLink { send, wait } }
 
     /// As `page_reply`.
-    pub fn reply(&self, id: u64, r: Result<Answer, LinkErr>) -> bool {
-        page_reply(id, r)
-    }
+    pub fn reply(&self, id: u64, r: Result<Answer, LinkErr>) -> bool { page_reply(id, r) }
 }
 
 /// Hands the page's answer to the call waiting on `id`. True when it is a key-up nobody waits for any more (answered
@@ -957,10 +782,9 @@ pub async fn rigctld_start(
 ) -> Result<u16, String> {
     let old = state.run.lock().unwrap().take(); // stopped outside the lock: it may unkey through the page
     let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await; // off the async threads: it joins threads
-                                                                           // A client of the hub, no longer of the page (docs/reports/app-hub.md); the page's requests channel is ignored.
+    // A client of the hub, no longer of the page (docs/reports/app-hub.md); the page's requests channel is ignored.
     let link: Arc<dyn Link> = Arc::new(crate::hub::HubLink::with_slot(hubs.slot.clone()));
-    let server = Server::start_limited(port, link.clone(), quiet_setting(quiet))
-        .map_err(|e| start_error(port, &e))?;
+    let server = Server::start_limited(port, link.clone(), quiet_setting(quiet)).map_err(|e| start_error(port, &e))?;
     let p = server.port();
     *state.run.lock().unwrap() = Some((server, link));
     Ok(p)
@@ -987,19 +811,12 @@ pub async fn rigctld_quiet(state: tauri::State<'_, Rigctld>, quiet: u64) -> Resu
 /// The page's answer to request `id`: `answer`, or `error` saying why not. True asks the page to unkey: a key-up
 /// answered after its call gave up, or after its server stopped.
 #[tauri::command]
-pub async fn rigctld_reply(
-    id: u64,
-    answer: Option<Answer>,
-    error: Option<LinkErr>,
-) -> Result<bool, String> {
-    Ok(page_reply(
-        id,
-        match (answer, error) {
-            (_, Some(e)) => Err(e),
-            (Some(a), None) => Ok(a),
-            (None, None) => Err(LinkErr::Page),
-        },
-    ))
+pub async fn rigctld_reply(id: u64, answer: Option<Answer>, error: Option<LinkErr>) -> Result<bool, String> {
+    Ok(page_reply(id, match (answer, error) {
+        (_, Some(e)) => Err(e),
+        (Some(a), None) => Ok(a),
+        (None, None) => Err(LinkErr::Page),
+    }))
 }
 
 #[cfg(test)]

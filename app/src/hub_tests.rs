@@ -13,15 +13,8 @@ struct Fake {
     ms: AtomicU64,
 }
 impl Fake {
-    fn new() -> Arc<Fake> {
-        Arc::new(Fake {
-            base: Instant::now(),
-            ms: AtomicU64::new(0),
-        })
-    }
-    fn add(&self, ms: u64) {
-        self.ms.fetch_add(ms, Ordering::Relaxed);
-    }
+    fn new() -> Arc<Fake> { Arc::new(Fake { base: Instant::now(), ms: AtomicU64::new(0) }) }
+    fn add(&self, ms: u64) { self.ms.fetch_add(ms, Ordering::Relaxed); }
     fn clock(self: &Arc<Fake>) -> Clock {
         let f = self.clone();
         Arc::new(move || f.base + Duration::from_millis(f.ms.load(Ordering::Relaxed)))
@@ -72,11 +65,7 @@ impl Radio {
             true
         })
     }
-    fn ms(&self) -> u64 {
-        (self.clock)()
-            .saturating_duration_since(self.base)
-            .as_millis() as u64
-    }
+    fn ms(&self) -> u64 { (self.clock)().saturating_duration_since(self.base).as_millis() as u64 }
     fn state(&self) -> Vec<u8> {
         let mut p = self.rx_hz.to_le_bytes().to_vec();
         p.extend_from_slice(&self.rx_hz.to_le_bytes());
@@ -96,10 +85,7 @@ impl Radio {
             self.last_rx = now;
             let p = &f.payload;
             let out: Option<(u8, Vec<u8>)> = match f.ty {
-                t::HELLO => Some((
-                    t::HELLO_ACK,
-                    vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, self.access_on_hello],
-                )),
+                t::HELLO => Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, self.access_on_hello])),
                 t::CONTROL if p[0] != 0 => Some((t::ACCESS, vec![CONTROL, 1])),
                 t::CONTROL => Some((t::ACCESS, vec![LISTEN, REASON_GIVEN_BACK])),
                 t::STATE_GET => Some((t::STATE, self.state())),
@@ -153,10 +139,7 @@ impl Radio {
         }
     }
     fn count(&self, ty: u8, first: Option<u8>) -> usize {
-        self.seen
-            .iter()
-            .filter(|(_, f)| f.ty == ty && first.map_or(true, |b| f.payload.first() == Some(&b)))
-            .count()
+        self.seen.iter().filter(|(_, f)| f.ty == ty && first.map_or(true, |b| f.payload.first() == Some(&b))).count()
     }
 }
 
@@ -182,19 +165,9 @@ impl Got {
         );
         Got { frames, alive, id }
     }
-    fn send(&self, hub: &Hub, ty: u8, seq: u8, payload: &[u8]) {
-        assert!(hub.from_client(self.id, &frame(ty, seq, payload)));
-    }
-    fn last(&self, ty: u8) -> Option<Frame> {
-        lock(&self.frames)
-            .iter()
-            .rev()
-            .find(|f| f.ty == ty)
-            .cloned()
-    }
-    fn count(&self, ty: u8) -> usize {
-        lock(&self.frames).iter().filter(|f| f.ty == ty).count()
-    }
+    fn send(&self, hub: &Hub, ty: u8, seq: u8, payload: &[u8]) { assert!(hub.from_client(self.id, &frame(ty, seq, payload))); }
+    fn last(&self, ty: u8) -> Option<Frame> { lock(&self.frames).iter().rev().find(|f| f.ty == ty).cloned() }
+    fn count(&self, ty: u8) -> usize { lock(&self.frames).iter().filter(|f| f.ty == ty).count() }
 }
 
 /// A hub on a fake radio and clock, with the page attached and its HELLO answered.
@@ -223,14 +196,7 @@ fn codec_round_trip_resync_and_bad_crc() {
     let (x, y) = bytes.split_at(7);
     let mut got = d.feed(x, now);
     got.extend(d.feed(y, now));
-    assert_eq!(
-        got,
-        vec![Frame {
-            ty: t::STATE_SET,
-            seq: 9,
-            payload: vec![1, 2, 3, 4, 5]
-        }]
-    );
+    assert_eq!(got, vec![Frame { ty: t::STATE_SET, seq: 9, payload: vec![1, 2, 3, 4, 5] }]);
     // A partial frame left 500 ms is dropped, as the radio's decoder does.
     let mut d = Decoder::default();
     assert!(d.feed(&a[..4], now).is_empty());
@@ -243,26 +209,17 @@ fn hand_off_remote_then_the_person_at_the_computer_takes_it_back() {
     let remote = Got::attach(&hub, Role::Remote);
     remote.send(&hub, t::CONTROL, 4, &[1]);
     radio.serve(&hub);
-    assert_eq!(
-        remote.last(t::ACCESS).map(|f| f.payload),
-        Some(vec![CONTROL, 0])
-    );
+    assert_eq!(remote.last(t::ACCESS).map(|f| f.payload), Some(vec![CONTROL, 0]));
     assert_eq!(hub.holder(), Some(Holder::Remote(remote.id)));
     // The page can't send what needs control while the remote holds it; the radio never sees it.
     page.send(&hub, t::STATE_SET, 7, &[1, 0, 0, 0, 0]);
     radio.serve(&hub);
-    assert_eq!(
-        page.last(t::ERROR).map(|f| f.payload),
-        Some(vec![ERR_LISTEN_ONLY, t::STATE_SET, 7, 0])
-    );
+    assert_eq!(page.last(t::ERROR).map(|f| f.payload), Some(vec![ERR_LISTEN_ONLY, t::STATE_SET, 7, 0]));
     assert_eq!(radio.count(t::STATE_SET, None), 0);
     // A second remote can't take it from the first.
     let other = Got::attach(&hub, Role::Remote);
     other.send(&hub, t::CONTROL, 1, &[1]);
-    assert_eq!(
-        other.last(t::ACCESS).map(|f| f.payload),
-        Some(vec![LISTEN, REASON_OTHER])
-    );
+    assert_eq!(other.last(t::ACCESS).map(|f| f.payload), Some(vec![LISTEN, REASON_OTHER]));
     // The remote keys; one click at the computer takes control back and unkeys it at once.
     remote.send(&hub, t::PTT, 5, &[1]);
     radio.serve(&hub);
@@ -271,19 +228,13 @@ fn hand_off_remote_then_the_person_at_the_computer_takes_it_back() {
     radio.serve(&hub);
     assert!(!radio.keyed);
     assert_eq!(radio.count(t::PTT, Some(0)), 1);
-    assert_eq!(
-        remote.last(t::ACCESS).map(|f| f.payload),
-        Some(vec![LISTEN, REASON_OTHER])
-    );
+    assert_eq!(remote.last(t::ACCESS).map(|f| f.payload), Some(vec![LISTEN, REASON_OTHER]));
     assert_eq!(hub.holder(), Some(Holder::Local));
     assert!(hub.has_control(page.id) && !hub.has_control(remote.id));
     remote.send(&hub, t::PTT, 6, &[1]);
     radio.serve(&hub);
     assert!(!radio.keyed);
-    assert_eq!(
-        remote.last(t::ERROR).map(|f| f.payload[0]),
-        Some(ERR_LISTEN_ONLY)
-    );
+    assert_eq!(remote.last(t::ERROR).map(|f| f.payload[0]), Some(ERR_LISTEN_ONLY));
 }
 
 #[test]
@@ -350,20 +301,14 @@ fn the_radios_take_back_reason_6_ends_every_clients_control() {
     radio.keyed = false; // the radio unkeys as its operator takes control back
     hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK]));
     for c in [&page, &remote] {
-        assert_eq!(
-            c.last(t::ACCESS).map(|f| f.payload),
-            Some(vec![LISTEN, REASON_TAKEN_BACK])
-        );
+        assert_eq!(c.last(t::ACCESS).map(|f| f.payload), Some(vec![LISTEN, REASON_TAKEN_BACK]));
         assert!(!hub.has_control(c.id));
     }
     assert_eq!(hub.holder(), None);
     remote.send(&hub, t::PTT, 3, &[1]);
     radio.serve(&hub);
     assert_eq!(radio.count(t::PTT, Some(1)), 1);
-    assert_eq!(
-        remote.last(t::ERROR).map(|f| f.payload[0]),
-        Some(ERR_LISTEN_ONLY)
-    );
+    assert_eq!(remote.last(t::ERROR).map(|f| f.payload[0]), Some(ERR_LISTEN_ONLY));
 }
 
 #[test]
@@ -375,25 +320,13 @@ fn the_hubs_ping_keeps_the_session_open_past_the_radios_5_s_idle_close() {
         radio.serve(&hub);
     }
     assert!(!radio.closed, "the radio closed the session");
-    let pings: Vec<u64> = radio
-        .seen
-        .iter()
-        .filter(|(_, f)| f.ty == t::PING)
-        .map(|(ms, _)| *ms)
-        .collect();
+    let pings: Vec<u64> = radio.seen.iter().filter(|(_, f)| f.ty == t::PING).map(|(ms, _)| *ms).collect();
     assert!(pings.len() >= 6, "{pings:?}");
     assert!(pings.windows(2).all(|w| w[1] - w[0] <= 2000), "{pings:?}");
     // The radio's PONGs reach the page (its drop counts); the page's own PING is answered by the hub.
     assert!(page.count(t::PONG) >= 6);
     page.send(&hub, t::PING, 40, &[9, 9, 9, 9]);
-    assert_eq!(
-        page.last(t::PONG),
-        Some(Frame {
-            ty: t::PONG,
-            seq: 40,
-            payload: vec![9, 9, 9, 9]
-        })
-    );
+    assert_eq!(page.last(t::PONG), Some(Frame { ty: t::PONG, seq: 40, payload: vec![9, 9, 9, 9] }));
     // With no hub PING the radio closes at 5 s: the fake's rule is real.
     let mut quiet = Radio::new(clock.clock(), LISTEN);
     quiet.serve(&hub);
@@ -415,29 +348,20 @@ fn replies_go_to_their_own_client_with_its_own_sequence() {
     assert_eq!(page.count(t::SETTING), 0);
     assert_eq!(other.last(t::SETTING).map(|f| f.seq), Some(6));
     assert_eq!(page.last(t::STATE).map(|f| f.seq), Some(5));
-    let seqs: Vec<u8> = radio
-        .seen
-        .iter()
-        .filter(|(_, f)| f.ty == t::STATE_GET)
-        .map(|(_, f)| f.seq)
-        .collect();
+    let seqs: Vec<u8> = radio.seen.iter().filter(|(_, f)| f.ty == t::STATE_GET).map(|(_, f)| f.seq).collect();
     assert_eq!(seqs.len(), 2);
     assert_ne!(seqs[0], seqs[1]);
 }
 
 #[test]
 fn the_role_hook_refuses_before_the_radio_sees_it() {
-    let policy: Policy =
-        Box::new(|role, ty, _| (role == Role::Remote && ty == t::STATE_SET).then_some(3));
+    let policy: Policy = Box::new(|role, ty, _| (role == Role::Remote && ty == t::STATE_SET).then_some(3));
     let (_c, hub, mut radio, page) = setup(CONTROL, policy);
     let remote = Got::attach(&hub, Role::Remote);
     remote.send(&hub, t::CONTROL, 1, &[1]);
     remote.send(&hub, t::STATE_SET, 2, &[1, 1, 0, 0, 0]);
     radio.serve(&hub);
-    assert_eq!(
-        remote.last(t::ERROR).map(|f| f.payload),
-        Some(vec![3, t::STATE_SET, 2, 0])
-    );
+    assert_eq!(remote.last(t::ERROR).map(|f| f.payload), Some(vec![3, t::STATE_SET, 2, 0]));
     assert_eq!(radio.count(t::STATE_SET, None), 0);
     page.send(&hub, t::CONTROL, 3, &[1]);
     page.send(&hub, t::STATE_SET, 4, &[1, 1, 0, 0, 0]);
@@ -455,11 +379,7 @@ fn line(r: &mut BufReader<TcpStream>) -> String {
 #[test]
 fn rigctld_through_the_hub_keys_with_repeats_and_unkeys() {
     let radio = Arc::new(Mutex::new(Radio::new(Arc::new(Instant::now), CONTROL)));
-    let hub = Hub::new(
-        lock(&radio).writer(),
-        Arc::new(Instant::now),
-        Box::new(allow_all),
-    );
+    let hub = Hub::new(lock(&radio).writer(), Arc::new(Instant::now), Box::new(allow_all));
     let page = Got::attach(&hub, Role::Local);
     let slot: Slot = Arc::new(Mutex::new(Some(hub.clone())));
     let link = Arc::new(HubLink::with_slot(slot.clone()));
@@ -490,10 +410,7 @@ fn rigctld_through_the_hub_keys_with_repeats_and_unkeys() {
     c.write_all(b"T 1\n").unwrap();
     assert_eq!(line(&mut r).trim(), "RPRT 0");
     std::thread::sleep(Duration::from_millis(1600));
-    assert!(
-        lock(&radio).keyed,
-        "the radio's 1 s keep-alive lapsed: no repeats"
-    );
+    assert!(lock(&radio).keyed, "the radio's 1 s keep-alive lapsed: no repeats");
     assert!(lock(&radio).count(t::PTT, Some(1)) >= 5);
     c.write_all(b"T 0\n").unwrap();
     assert_eq!(line(&mut r).trim(), "RPRT 0");
@@ -501,11 +418,7 @@ fn rigctld_through_the_hub_keys_with_repeats_and_unkeys() {
     assert!(!lock(&radio).keyed);
     let ons = lock(&radio).count(t::PTT, Some(1));
     std::thread::sleep(Duration::from_millis(600));
-    assert_eq!(
-        lock(&radio).count(t::PTT, Some(1)),
-        ons,
-        "repeats went on after the unkey"
-    );
+    assert_eq!(lock(&radio).count(t::PTT, Some(1)), ons, "repeats went on after the unkey");
     drop(c);
     srv.stop();
     stop.store(true, Ordering::Relaxed);
@@ -525,11 +438,7 @@ struct Live {
 impl Live {
     fn new() -> Live {
         let radio = Arc::new(Mutex::new(Radio::new(Arc::new(Instant::now), CONTROL)));
-        let hub = Hub::new(
-            lock(&radio).writer(),
-            Arc::new(Instant::now),
-            Box::new(allow_all),
-        );
+        let hub = Hub::new(lock(&radio).writer(), Arc::new(Instant::now), Box::new(allow_all));
         let page = Got::attach(&hub, Role::Local);
         let link = Arc::new(HubLink::with_slot(Arc::new(Mutex::new(Some(hub.clone())))));
         page.send(&hub, t::HELLO, 1, &[1, 6, 0, 4, 0]);
@@ -547,14 +456,7 @@ impl Live {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(hub.session_open());
-        Live {
-            radio,
-            hub,
-            page,
-            link,
-            stop,
-            th: Some(th),
-        }
+        Live { radio, hub, page, link, stop, th: Some(th) }
     }
     /// The radio ends TX by itself (a trip, the TX timer) and stays latched.
     fn trip(&self) {
@@ -563,9 +465,7 @@ impl Live {
         r.latched = true;
         self.hub.from_radio(&frame(t::PTT_STATE, 0, &[0, 4, 0]));
     }
-    fn ons(&self) -> usize {
-        lock(&self.radio).count(t::PTT, Some(1))
-    }
+    fn ons(&self) -> usize { lock(&self.radio).count(t::PTT, Some(1)) }
     /// No PTT on reaches the radio from 300 ms on, for 600 ms: no repeat is left running.
     fn no_repeats(&self) -> bool {
         std::thread::sleep(Duration::from_millis(300));
@@ -602,10 +502,7 @@ fn the_radios_ptt_state_off_stops_the_repeat() {
     let l = Live::new();
     assert!(l.link.call(Op::Ptt { on: true }).is_ok());
     l.trip();
-    assert!(
-        l.no_repeats(),
-        "repeats went on after the radio's PTT_STATE off, holding its latch"
-    );
+    assert!(l.no_repeats(), "repeats went on after the radio's PTT_STATE off, holding its latch");
 }
 
 #[test]
@@ -621,12 +518,8 @@ fn the_page_unkeys_a_rigctld_key_up() {
 fn losing_control_stops_the_repeat() {
     let l = Live::new();
     assert!(l.link.call(Op::Ptt { on: true }).is_ok());
-    l.hub
-        .from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK])); // the radio's operator took it back
-    assert!(
-        l.no_repeats(),
-        "repeats went on with the app's control gone"
-    );
+    l.hub.from_radio(&frame(t::ACCESS, 0, &[LISTEN, REASON_TAKEN_BACK])); // the radio's operator took it back
+    assert!(l.no_repeats(), "repeats went on with the app's control gone");
 }
 
 #[test]
@@ -634,10 +527,7 @@ fn the_page_taking_control_back_stops_the_repeat() {
     let l = Live::new();
     assert!(l.link.call(Op::Ptt { on: true }).is_ok());
     l.page.send(&l.hub, t::CONTROL, 9, &[0]); // the page gives the radio's control back: every key-up ends
-    assert!(
-        l.no_repeats(),
-        "repeats went on after the page gave control back"
-    );
+    assert!(l.no_repeats(), "repeats went on after the page gave control back");
 }
 
 #[test]
@@ -656,8 +546,5 @@ fn an_idle_rigctld_link_queues_no_meters() {
     for _ in 0..500 {
         l.hub.from_radio(&frame(t::METERS, 0, &[0; 12]));
     }
-    assert_eq!(
-        lock(&l.link.mine).as_ref().unwrap().rx.try_iter().count(),
-        0
-    );
+    assert_eq!(lock(&l.link.mine).as_ref().unwrap().rx.try_iter().count(), 0);
 }

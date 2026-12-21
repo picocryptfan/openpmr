@@ -1,10 +1,7 @@
 // remote.rs over real TLS on loopback, with the hub on a fake radio: the pin, pairing (the radio's prompt and a
 // confirm at the computer), the roles, revoke and expiry, and the link rules (dropped, slow, replayed, behind).
 use super::*;
-use crate::hub::{
-    t, why, Role, CONTROL, ERR_LINK, ERR_LISTEN_ONLY, ERR_ROLE, ERR_TX_REFUSED, LISTEN,
-    REASON_OTHER,
-};
+use crate::hub::{t, why, Role, CONTROL, ERR_LINK, ERR_LISTEN_ONLY, ERR_ROLE, ERR_TX_REFUSED, LISTEN, REASON_OTHER};
 use std::sync::atomic::{AtomicU64, AtomicU8};
 
 /// The radio behind the hub: answers what the tests need and keeps every frame it got, with when.
@@ -45,9 +42,7 @@ impl Rig {
                     lock(&s).push((Instant::now(), f.clone()));
                     let p = &f.payload;
                     let out: Option<(u8, Vec<u8>)> = match f.ty {
-                        t::HELLO => {
-                            Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, CONTROL]))
-                        }
+                        t::HELLO => Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, CONTROL])),
                         t::CONTROL if p[0] != 0 => Some((t::ACCESS, vec![CONTROL, 1])),
                         t::STATE_GET => Some((t::STATE, vec![0; 14])),
                         t::PTT if p[0] != 0 && !keyed => {
@@ -58,12 +53,8 @@ impl Rig {
                             keyed = false;
                             Some((t::PTT_STATE, vec![0, 0, 0]))
                         }
-                        t::SET_VALUE => {
-                            Some((t::SETTING, vec![p[0], p[1], 0, p[2], p[3], p[4], p[5]]))
-                        }
-                        t::PAIR => {
-                            Some((t::PAIR_RESULT, vec![pa.load(Ordering::Relaxed), 0, p[0]]))
-                        }
+                        t::SET_VALUE => Some((t::SETTING, vec![p[0], p[1], 0, p[2], p[3], p[4], p[5]])),
+                        t::PAIR => Some((t::PAIR_RESULT, vec![pa.load(Ordering::Relaxed), 0, p[0]])),
                         t::PING => Some((t::PONG, p.clone())),
                         _ => None,
                     };
@@ -82,16 +73,7 @@ impl Rig {
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(hub.session_open());
-        Rig {
-            hub,
-            seen,
-            pair_answer,
-            stop,
-            th: Some(th),
-            page,
-            page_rx,
-            wall: Arc::new(AtomicU64::new(1_800_000_000)),
-        }
+        Rig { hub, seen, pair_answer, stop, th: Some(th), page, page_rx, wall: Arc::new(AtomicU64::new(1_800_000_000)) }
     }
     fn cfg(&self, yes: bool) -> Config {
         let mut c = Config::new(None, "127.0.0.1:0".parse().unwrap());
@@ -100,21 +82,13 @@ impl Rig {
         c.wall = Arc::new(move || w.load(Ordering::Relaxed));
         c
     }
-    fn server(&self, c: Config) -> Server {
-        Server::start(Arc::new(Mutex::new(Some(self.hub.clone()))), c).unwrap()
-    }
+    fn server(&self, c: Config) -> Server { Server::start(Arc::new(Mutex::new(Some(self.hub.clone()))), c).unwrap() }
     fn count(&self, ty: u8, first: Option<u8>) -> usize {
-        lock(&self.seen)
-            .iter()
-            .filter(|(_, f)| f.ty == ty && first.map_or(true, |b| f.payload.first() == Some(&b)))
-            .count()
+        lock(&self.seen).iter().filter(|(_, f)| f.ty == ty && first.map_or(true, |b| f.payload.first() == Some(&b))).count()
     }
     /// When the radio first got PTT off at or after `t0`.
     fn ptt_off_after(&self, t0: Instant) -> Option<Duration> {
-        lock(&self.seen)
-            .iter()
-            .find(|(at, f)| *at >= t0 && f.ty == t::PTT && f.payload.first() == Some(&0))
-            .map(|(at, _)| *at - t0)
+        lock(&self.seen).iter().find(|(at, f)| *at >= t0 && f.ty == t::PTT && f.payload.first() == Some(&0)).map(|(at, _)| *at - t0)
     }
     fn wait_off(&self, t0: Instant) -> Option<Duration> {
         while t0.elapsed() < Duration::from_millis(2000) {
@@ -169,10 +143,7 @@ impl Dev {
     }
     fn key_up(&mut self) {
         self.tx(t::PTT, &[1]);
-        assert_eq!(
-            self.r.until(t::PTT_STATE, W).expect("PTT_STATE").payload[0],
-            1
-        );
+        assert_eq!(self.r.until(t::PTT_STATE, W).expect("PTT_STATE").payload[0], 1);
     }
 }
 
@@ -210,30 +181,17 @@ fn pairing_through_the_radios_prompt_sends_pair_and_keeps_only_the_hash() {
     let s = rig.server(c);
     let key = new_device_key();
     let _d = Dev::pair(&s, &key, Level::Guest);
-    let p = lock(&rig.seen)
-        .iter()
-        .find(|(_, f)| f.ty == t::PAIR)
-        .map(|(_, f)| f.payload.clone())
-        .expect("PAIR");
+    let p = lock(&rig.seen).iter().find(|(_, f)| f.ty == t::PAIR).map(|(_, f)| f.payload.clone()).expect("PAIR");
     let (lo, hi) = device_id(&sha256(&key));
     assert_eq!(p[0], 0);
     assert_eq!(&p[1..9], &[lo.to_le_bytes(), hi.to_le_bytes()].concat()[..]);
-    assert_eq!(
-        u32::from_le_bytes([p[9], p[10], p[11], p[12]]) as u64,
-        rig.wall.load(Ordering::Relaxed) + 24 * 3600
-    );
+    assert_eq!(u32::from_le_bytes([p[9], p[10], p[11], p[12]]) as u64, rig.wall.load(Ordering::Relaxed) + 24 * 3600);
     assert_eq!(&p[14..], b"test device");
     let l = s.list();
-    assert_eq!(
-        (l.len(), l[0].key_hash.clone(), l[0].role),
-        (1, hex(&sha256(&key)), Level::Guest)
-    );
+    assert_eq!((l.len(), l[0].key_hash.clone(), l[0].role), (1, hex(&sha256(&key)), Level::Guest));
     rig.pair_answer.store(1, Ordering::Relaxed);
     let mut r = Remote::connect(s.addr(), &s.pin()).unwrap();
-    assert_eq!(
-        r.pair(&new_device_key(), "y", Level::Full).unwrap().why,
-        "refused"
-    );
+    assert_eq!(r.pair(&new_device_key(), "y", Level::Full).unwrap().why, "refused");
     assert_eq!(s.list().len(), 1);
 }
 
@@ -243,48 +201,24 @@ fn a_guest_is_refused_flashing_settings_keys_and_power_off_with_a_reason() {
     let s = rig.server(rig.cfg(true));
     let mut g = Dev::pair(&s, &new_device_key(), Level::Guest);
     assert_eq!(g.control(), vec![CONTROL, 0]);
-    assert_eq!(
-        g.refused(t::UPDATE_BEGIN, &[0; 72]),
-        (ERR_ROLE, why::FLASHING)
-    );
-    assert_eq!(
-        g.refused(t::UPDATE_CHUNK, &[0; 40]),
-        (ERR_ROLE, why::FLASHING)
-    );
+    assert_eq!(g.refused(t::UPDATE_BEGIN, &[0; 72]), (ERR_ROLE, why::FLASHING));
+    assert_eq!(g.refused(t::UPDATE_CHUNK, &[0; 40]), (ERR_ROLE, why::FLASHING));
     assert_eq!(g.refused(t::FW_UPDATE, &[]), (ERR_ROLE, why::FLASHING));
-    assert_eq!(
-        g.refused(t::SET_VALUE, &[5, 0, 1, 0, 0, 0]),
-        (ERR_ROLE, why::SETTINGS)
-    );
+    assert_eq!(g.refused(t::SET_VALUE, &[5, 0, 1, 0, 0, 0]), (ERR_ROLE, why::SETTINGS));
     assert_eq!(g.refused(t::TIME_SET, &[0; 10]), (ERR_ROLE, why::SETTINGS));
     assert_eq!(g.refused(t::KEY, &[1, 0, 0]), (ERR_ROLE, why::KEYS));
-    assert_eq!(
-        g.refused(t::SET_VALUE, &[0x08, 0x10, 1, 0, 0, 0]),
-        (ERR_ROLE, why::POWER_OFF)
-    );
+    assert_eq!(g.refused(t::SET_VALUE, &[0x08, 0x10, 1, 0, 0, 0]), (ERR_ROLE, why::POWER_OFF));
     assert_eq!(g.refused(t::KEY_SET, &[0; 34]), (ERR_LINK, 0));
     assert_eq!(g.refused(t::PAIR_REVOKE, &[255]), (ERR_ROLE, why::PAIRING));
     // The review of #259, point 8: a guest's rule is an allow-list; JS8's automatic replies are held until restart.
-    assert_eq!(
-        g.refused(t::JS8_SEND, &[4, 1, 0]),
-        (ERR_ROLE, why::SETTINGS)
-    );
+    assert_eq!(g.refused(t::JS8_SEND, &[4, 1, 0]), (ERR_ROLE, why::SETTINGS));
     for ty in [0xAB, 0xAC, 0x6B, 0x93, 0xBD, 0x95, 0xEE] {
         assert_eq!(g.refused(ty, &[0; 6]), (ERR_ROLE, 7), "type {ty:#x}");
     }
     g.tx(t::STATE_GET, &[]);
     assert!(g.r.until(t::STATE, W).is_some());
     g.key_up();
-    for ty in [
-        t::UPDATE_BEGIN,
-        t::UPDATE_CHUNK,
-        t::FW_UPDATE,
-        t::SET_VALUE,
-        t::TIME_SET,
-        t::KEY,
-        t::KEY_SET,
-        t::PAIR_REVOKE,
-    ] {
+    for ty in [t::UPDATE_BEGIN, t::UPDATE_CHUNK, t::FW_UPDATE, t::SET_VALUE, t::TIME_SET, t::KEY, t::KEY_SET, t::PAIR_REVOKE] {
         assert_eq!(rig.count(ty, None), 0, "type {ty:#x} reached the radio");
     }
 }
@@ -295,36 +229,19 @@ fn a_full_device_is_refused_power_off_keys_and_flashing() {
     let s = rig.server(rig.cfg(true));
     let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
     f.control();
-    assert_eq!(
-        f.refused(t::SET_VALUE, &[0x08, 0x10, 1, 0, 0, 0]),
-        (ERR_ROLE, why::POWER_OFF)
-    );
+    assert_eq!(f.refused(t::SET_VALUE, &[0x08, 0x10, 1, 0, 0, 0]), (ERR_ROLE, why::POWER_OFF));
     let i = (0x4000u16 + 387).to_le_bytes();
-    assert_eq!(
-        f.refused(t::SET_STEP, &[i[0], i[1], 1]),
-        (ERR_ROLE, why::POWER_OFF)
-    );
+    assert_eq!(f.refused(t::SET_STEP, &[i[0], i[1], 1]), (ERR_ROLE, why::POWER_OFF));
     assert_eq!(f.refused(t::REMOTE, &[0; 8]), (ERR_ROLE, why::PAIRING));
     f.tx(t::SET_VALUE, &[0xA9, 0x40, 2, 0, 0, 0]);
     assert!(f.r.until(t::SETTING, W).is_some());
     // The review of #259, points 5 and 6: KEY and flashing are refused from every remote session.
     assert_eq!(f.refused(t::KEY, &[1, 0, 0]), (ERR_ROLE, why::KEYS));
-    assert_eq!(
-        f.refused(t::UPDATE_BEGIN, &[0; 72]),
-        (ERR_ROLE, why::FLASHING)
-    );
+    assert_eq!(f.refused(t::UPDATE_BEGIN, &[0; 72]), (ERR_ROLE, why::FLASHING));
     assert_eq!(f.refused(t::FW_UPDATE, &[]), (ERR_ROLE, why::FLASHING));
     std::thread::sleep(Duration::from_millis(100));
     let n = |ty| rig.count(ty, None);
-    assert_eq!(
-        (
-            n(t::UPDATE_BEGIN),
-            n(t::KEY),
-            n(t::SET_STEP),
-            n(t::FW_UPDATE)
-        ),
-        (0, 0, 0, 0)
-    );
+    assert_eq!((n(t::UPDATE_BEGIN), n(t::KEY), n(t::SET_STEP), n(t::FW_UPDATE)), (0, 0, 0, 0));
 }
 
 #[test]
@@ -349,19 +266,10 @@ fn a_slow_connection_unkeys_within_1_s_and_its_late_frames_never_key() {
     f.key_up();
     let t0 = Instant::now();
     let d = rig.wait_off(t0).expect("PTT off");
-    assert!(
-        d >= Duration::from_millis(900) && d < Duration::from_millis(1100),
-        "{d:?}"
-    );
+    assert!(d >= Duration::from_millis(900) && d < Duration::from_millis(1100), "{d:?}");
     let ons = rig.count(t::PTT, Some(1));
-    assert_eq!(
-        f.refused(t::PTT, &[1]),
-        (crate::hub::ERR_TX_REFUSED, why::STALE)
-    );
-    assert_eq!(
-        f.refused(t::PTT, &[1]),
-        (crate::hub::ERR_TX_REFUSED, why::STALE)
-    );
+    assert_eq!(f.refused(t::PTT, &[1]), (crate::hub::ERR_TX_REFUSED, why::STALE));
+    assert_eq!(f.refused(t::PTT, &[1]), (crate::hub::ERR_TX_REFUSED, why::STALE));
     assert_eq!(rig.count(t::PTT, Some(1)), ons);
     f.tx(t::PTT, &[0]);
     f.key_up();
@@ -381,10 +289,7 @@ fn a_replayed_frame_never_keys() {
     for seq in [on, on.wrapping_sub(1), f.seq] {
         f.r.send(t::PTT, seq, &[1]).unwrap();
         let e = f.r.until(t::ERROR, W).expect("ERROR");
-        assert_eq!(
-            (e.payload[0], e.payload[3]),
-            (crate::hub::ERR_BAD_VALUE, why::REPLAYED)
-        );
+        assert_eq!((e.payload[0], e.payload[3]), (crate::hub::ERR_BAD_VALUE, why::REPLAYED));
     }
     assert_eq!(rig.count(t::PTT, Some(1)), 1);
 }
@@ -393,13 +298,7 @@ fn a_replayed_frame_never_keys() {
 fn a_remote_that_falls_behind_is_dropped_and_unkeyed() {
     let rig = Rig::new();
     let (tx, _rx) = sync_channel(4);
-    let id = rig.hub.attach_remote(
-        Grant {
-            level: Level::Full,
-            until: None,
-        },
-        queue_sink(tx),
-    );
+    let id = rig.hub.attach_remote(Grant { level: Level::Full, until: None }, queue_sink(tx));
     rig.hub.from_client(id, &frame(t::CONTROL, 1, &[1]));
     rig.hub.from_client(id, &frame(t::PTT, 2, &[1]));
     let t0 = Instant::now();
@@ -421,10 +320,7 @@ fn a_revoked_device_is_dropped_unkeyed_and_refused() {
     let t0 = Instant::now();
     assert_eq!(s.revoke("test device").unwrap(), 1);
     assert!(rig.wait_off(t0).expect("PTT off") < Duration::from_millis(100));
-    assert!(f
-        .r
-        .until(t::PTT_STATE, Duration::from_millis(300))
-        .map_or(true, |p| p.payload[0] == 0));
+    assert!(f.r.until(t::PTT_STATE, Duration::from_millis(300)).map_or(true, |p| p.payload[0] == 0));
     let mut r = Remote::connect(s.addr(), &s.pin()).unwrap();
     assert_eq!(r.hello(&key).unwrap().why, "not paired");
 }
@@ -442,10 +338,7 @@ fn an_expired_guest_is_refused_and_a_guests_session_ends_at_its_cap() {
     let t0 = Instant::now();
     let d = rig.wait_off(t0).expect("PTT off at the cap");
     assert!(d < Duration::from_millis(500), "{d:?}");
-    assert!(
-        g.r.until(t::ACCESS, Duration::from_millis(500)).is_none(),
-        "the session is closed"
-    );
+    assert!(g.r.until(t::ACCESS, Duration::from_millis(500)).is_none(), "the session is closed");
     rig.wall.fetch_add(24 * 3600, Ordering::Relaxed);
     let mut r = Remote::connect(s.addr(), &s.pin()).unwrap();
     assert_eq!(r.hello(&key).unwrap().why, "expired");
@@ -464,10 +357,7 @@ fn two_remotes_and_the_page_compete_for_control() {
     let t0 = Instant::now();
     rig.hub.from_client(rig.page, &frame(t::CONTROL, 2, &[1]));
     assert!(rig.wait_off(t0).expect("PTT off") < Duration::from_millis(100));
-    assert_eq!(
-        a.r.until(t::ACCESS, W).unwrap().payload,
-        vec![LISTEN, REASON_OTHER]
-    );
+    assert_eq!(a.r.until(t::ACCESS, W).unwrap().payload, vec![LISTEN, REASON_OTHER]);
     assert_eq!(a.refused(t::PTT, &[1]), (ERR_LISTEN_ONLY, 0));
     assert_eq!(b.control(), vec![LISTEN, REASON_OTHER]);
     while rig.page_rx.try_recv().is_ok() {}
@@ -496,11 +386,7 @@ fn the_key_and_records_survive_a_restart_and_hold_no_device_key() {
     {
         use std::os::unix::fs::PermissionsExt;
         for f in [PAIRS, KEY] {
-            assert_eq!(
-                std::fs::metadata(dir.join(f)).unwrap().permissions().mode() & 0o777,
-                0o600,
-                "{f}"
-            );
+            assert_eq!(std::fs::metadata(dir.join(f)).unwrap().permissions().mode() & 0o777, 0o600, "{f}");
         }
     }
     r.close();
@@ -530,12 +416,7 @@ fn a_pair_result_goes_only_to_the_client_that_asked_even_after_5_s() {
     let a = hub.attach(Role::Local, queue_sink(ta));
     let _b = hub.attach(Role::Local, queue_sink(tb));
     hub.from_client(a, &frame(t::PAIR, 7, &[0; 14]));
-    let seq = Decoder::default()
-        .feed(&lock(&out), Instant::now())
-        .iter()
-        .find(|f| f.ty == t::PAIR)
-        .expect("PAIR")
-        .seq;
+    let seq = Decoder::default().feed(&lock(&out), Instant::now()).iter().find(|f| f.ty == t::PAIR).expect("PAIR").seq;
     off.store(6000, Ordering::Relaxed);
     hub.tick();
     hub.from_radio(&frame(t::PAIR_RESULT, seq, &[0, 0, 0]));
@@ -544,10 +425,7 @@ fn a_pair_result_goes_only_to_the_client_that_asked_even_after_5_s() {
         while let Ok(Delivery::Bytes(x)) = rx.try_recv() {
             v.extend(d.feed(&x, Instant::now()));
         }
-        v.into_iter()
-            .filter(|f| f.ty == t::PAIR_RESULT)
-            .map(|f| f.seq)
-            .collect::<Vec<u8>>()
+        v.into_iter().filter(|f| f.ty == t::PAIR_RESULT).map(|f| f.seq).collect::<Vec<u8>>()
     };
     assert_eq!(got(&rb), Vec::<u8>::new(), "another client got the answer");
     assert_eq!(got(&ra), vec![7]);
@@ -561,19 +439,8 @@ fn a_pairing_the_hub_refuses_ends_at_once() {
     let mut f = Dev::pair(&s, &new_device_key(), Level::Full);
     f.control();
     let t0 = Instant::now();
-    assert!(!radio_pair(
-        &rig.hub,
-        Level::Guest,
-        &[7; 32],
-        0,
-        "x",
-        Duration::from_secs(2)
-    ));
-    assert!(
-        t0.elapsed() < Duration::from_millis(500),
-        "{:?}",
-        t0.elapsed()
-    );
+    assert!(!radio_pair(&rig.hub, Level::Guest, &[7; 32], 0, "x", Duration::from_secs(2)));
+    assert!(t0.elapsed() < Duration::from_millis(500), "{:?}", t0.elapsed());
 }
 
 /// Points 1 and 11: one pairing at a time; point 7: a yes at the radio pairs a guest, whatever the device asked.
@@ -587,26 +454,15 @@ fn one_pairing_at_a_time_and_the_radio_pairs_a_guest() {
     }));
     let s = rig.server(c);
     let (addr, pin) = (s.addr(), s.pin());
-    let th = std::thread::spawn(move || {
-        Remote::connect(addr, &pin)
-            .unwrap()
-            .pair(&new_device_key(), "a", Level::Guest)
-            .unwrap()
-    });
+    let th = std::thread::spawn(move || Remote::connect(addr, &pin).unwrap().pair(&new_device_key(), "a", Level::Guest).unwrap());
     std::thread::sleep(Duration::from_millis(200));
-    let b = Remote::connect(s.addr(), &s.pin())
-        .unwrap()
-        .pair(&new_device_key(), "b", Level::Guest)
-        .unwrap();
+    let b = Remote::connect(s.addr(), &s.pin()).unwrap().pair(&new_device_key(), "b", Level::Guest).unwrap();
     assert_eq!((b.ok, b.why.as_str()), (false, "busy"));
     assert!(th.join().unwrap().ok);
     let mut c = rig.cfg(false);
     c.pair_by = PairBy::Radio;
     let s2 = rig.server(c);
-    let a = Remote::connect(s2.addr(), &s2.pin())
-        .unwrap()
-        .pair(&new_device_key(), "c", Level::Full)
-        .unwrap();
+    let a = Remote::connect(s2.addr(), &s2.pin()).unwrap().pair(&new_device_key(), "c", Level::Full).unwrap();
     assert_eq!((a.ok, a.role), (true, Some(Level::Guest)));
 }
 
@@ -622,11 +478,7 @@ fn a_remotes_ft8_js8_and_text_sends_stop_when_it_goes() {
     f.tx(0x51, &[1, 1, b'C', b'Q']);
     std::thread::sleep(Duration::from_millis(200));
     f.r.cut();
-    let seen = |ty: u8, p: &[u8]| {
-        lock(&rig.seen)
-            .iter()
-            .any(|(_, x)| x.ty == ty && x.payload == p)
-    };
+    let seen = |ty: u8, p: &[u8]| lock(&rig.seen).iter().any(|(_, x)| x.ty == ty && x.payload == p);
     let t0 = Instant::now();
     while !(seen(0x96, &[0, 0, 0, 0]) && seen(0x9E, &[4, 0, 0]) && seen(0x51, &[1, 2]))
         && t0.elapsed() < Duration::from_secs(3)
@@ -685,10 +537,7 @@ fn a_guests_cap_counts_from_its_first_session() {
     let key = new_device_key();
     Dev::pair(&s, &key, Level::Guest).r.close();
     std::thread::sleep(Duration::from_millis(400));
-    let a = Remote::connect(s.addr(), &s.pin())
-        .unwrap()
-        .hello(&key)
-        .unwrap();
+    let a = Remote::connect(s.addr(), &s.pin()).unwrap().hello(&key).unwrap();
     assert!(!a.ok, "{a:?}");
 }
 
@@ -708,17 +557,7 @@ fn a_records_file_that_doesnt_parse_stops_the_start() {
 /// Point 9: only LAN peers are served.
 #[test]
 fn only_lan_peers_are_served() {
-    for a in [
-        "192.168.1.5",
-        "10.0.0.2",
-        "172.16.4.1",
-        "169.254.3.3",
-        "127.0.0.1",
-        "fd12::1",
-        "fe80::1",
-        "::1",
-        "::ffff:192.168.0.9",
-    ] {
+    for a in ["192.168.1.5", "10.0.0.2", "172.16.4.1", "169.254.3.3", "127.0.0.1", "fd12::1", "fe80::1", "::1", "::ffff:192.168.0.9"] {
         assert!(lan(a.parse().unwrap()), "{a}");
     }
     for a in ["8.8.8.8", "100.64.0.1", "2001:db8::1", "::ffff:8.8.8.8"] {
