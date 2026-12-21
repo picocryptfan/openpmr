@@ -151,6 +151,10 @@ int main(void)
     key(0, OPKEY_UP, OPKA_PRESS, 0, 15, 50u);
     CHECK(lk_remote, "remote keys: the rows that switch off refused");
     s_remote = false;
+    key(1, OPKEY_UP, OPKA_PRESS, 0, 18, 55u);   /* remote-key-3: the local app's KEY while the remote's press is to act */
+    CHECK(lk_remote && page_refuses(0x1008u), "remote-key-3: a local KEY before the remote's keys acted: the mark stays");
+    s_scan = 0; s_left = 0; s_queued = false;
+    link_keys_poll(55u + LK_HOLD_MS, true);     /* both presses spent */
     key(0, OPKEY_UP, OPKA_PRESS, 0, 16, 60u);
     CHECK(!lk_remote, "a local session's keys: as today");
     s_remote = true;

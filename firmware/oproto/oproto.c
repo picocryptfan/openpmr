@@ -1567,6 +1567,14 @@ static void link_drop_ptt(struct oproto_link *l, uint8_t reason, bool tell)
     if (tell) link_ptt_state(l, -1, 0, reason, 0);
 }
 
+bool oproto_link_keepalive(struct oproto_link *l, const struct oproto_msg *m)
+{
+    if (m->type != OP_PTT || !m->u.ptt.on || !l->ka.keyed)
+        return false;
+    oproto_ka_set(&l->ka, true, l->now_ms);
+    return true;
+}
+
 /* The checks every message passes after its decode and the session's own handling: a relayed one's too (RELAY) */
 static void link_deliver(struct oproto_link *l, uint8_t seq, struct oproto_msg *m)
 {
@@ -1582,8 +1590,9 @@ static void link_deliver(struct oproto_link *l, uint8_t seq, struct oproto_msg *
         link_error(l, OPE_LINK_REFUSED, type, seq, 0);
         return;
     }
-    if (type == OP_PTT) {
-        if (m->u.ptt.on && l->ka.keyed) { oproto_ka_set(&l->ka, true, l->now_ms); return; }  /* the keep-alive */
+    if (type == OP_PTT && !m->relay.on) {   /* remote-key-3: a relayed PTT touches the keep-alive only once the glue
+                                               has checked its slot and id (oproto_link_keepalive, its answer) */
+        if (oproto_link_keepalive(l, m)) return;   /* the keep-alive */
         if (!m->u.ptt.on) oproto_ka_set(&l->ka, false, l->now_ms);
     }
     if (l->h->on_msg) l->h->on_msg(l->ctx, l, seq, m);

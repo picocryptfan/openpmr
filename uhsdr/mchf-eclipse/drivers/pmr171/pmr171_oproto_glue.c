@@ -874,7 +874,8 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         lk_early = true;                    /* remote-key-2: the earlier KEY is answered below as it stands, its key still to act */
     lk_port = (uint8_t)(pt - ports);
     lk_panel = false;
-    lk_remote = keys_remote(P);             /* pair-prompt-3: a remote session's keys */
+    lk_remote = keys_remote(P) || (lk_remote && !link_idle());   /* pair-prompt-3: a remote session's keys;
+                                            remote-key-3: kept while a remote's keys are still to act, whoever sends */
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
@@ -1017,6 +1018,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     struct opctl_relay was;                 /* remote-relay: a LAN remote's message the app relayed, run as that */
     if (m->relay.on && !opctl_relay_begin(&P->ctl, m->relay.slot, m->relay.id_low, m->relay.id_high, &was)) {
         send_error(OPE_NOT_ALLOWED, m->type, seq);   /* not a device the radio's own list has paired in that slot */
+        return;
+    }
+    if (m->relay.on && oproto_link_keepalive(l, m)) {   /* remote-key-3: a relayed keep-alive, its slot and id passed */
+        opctl_relay_end(&P->ctl, &was);
         return;
     }
     run_msg(l, seq, m);                     /* its role checks and lk_remote see the remote's role, for this message only */

@@ -18,8 +18,9 @@
 enum oppair_role { OPPAIR_GUEST = 0, OPPAIR_FULL = 1 };
 /* What a session asks to do (the glue says which; a local session may do all of it, as today). */
 enum oppair_do { OPPAIR_DO_FLASH = 1, OPPAIR_DO_SETTING = 2, OPPAIR_DO_TXPROT = 3, OPPAIR_DO_POWER_OFF = 4,
-                 OPPAIR_DO_PANEL = 5 };   /* the radio's own keys over the link (KEY): a full session's, never the rows that switch off */
+                 OPPAIR_DO_PANEL = 5, OPPAIR_DO_CLOCK = 6 };   /* the radio's own keys over the link (KEY): a full session's, never the rows that switch off */
 /* oppair_allows: no; yes; yes, and the radio's screen shows the change */
+/* OPPAIR_DO_CLOCK: TIME_SET, the clock the records' expiry reads: no remote session sets it (remote-key-3) */
 enum { OPPAIR_NO = 0, OPPAIR_YES = 1, OPPAIR_YES_SHOW = 2 };
 
 struct oppair_rec {
@@ -34,7 +35,8 @@ void    oppair_init(struct oppair *p);
 void    oppair_pack(const struct oppair_rec *r, uint8_t out[OPPAIR_REC]);
 /* 0 a record (present 0: an empty slot), -1 bytes that are not one (the slot reads empty). */
 int     oppair_unpack(const uint8_t in[OPPAIR_REC], struct oppair_rec *r);
-/* The slot holding id, or OPPAIR_NONE.  A record past its expiry is not found while now_s is known (not 0). */
+/* The slot holding id, or OPPAIR_NONE.  A record with an expiry is not found past it, nor while now_s is not
+   known (0: after a restart, until a source sets the clock); one without an expiry always is (remote-key-3). */
 uint8_t oppair_find(const struct oppair *p, uint32_t id_low, uint32_t id_high, uint32_t now_s);
 /* Adds r, or replaces the record of the same id: its slot, or OPPAIR_NONE when all slots hold others.
  * A name byte the screen can't show (outside 0x20-0x7E) is kept as '?'. */

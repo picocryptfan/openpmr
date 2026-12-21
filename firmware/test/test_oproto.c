@@ -1385,6 +1385,32 @@ static void t_relay(void)
     A.sn = 0;
     oproto_link_rx(&l, f, OPROTO_HEADER + big + 2u, 0);
     CHECK(A.msgs == 3, "relay: a 1025-byte RELAY payload never reaches the app");
+    /* remote-key-3: a relayed PTT on while keyed reaches the glue, which counts it as the keep-alive only once its
+       slot and id pass; a relayed PTT off leaves the keep-alive to its answer; a plain one as today */
+    {
+        const int m0 = A.msgs;
+        oproto_link_ptt_result(&l, -1, true, OPP_OK, 0, 100);
+        memset(&in, 0, sizeof in);
+        in.type = OP_PTT; in.u.ptt.on = 1;
+        n = oproto_msg_encode(&in, inner, sizeof inner);
+        k = relay_frame(1, 5, OP_PTT, inner, (uint16_t)n, 20, f);
+        oproto_link_rx(&l, f, k, 200);
+        CHECK(A.msgs == m0 + 1 && A.last_type == OP_PTT && A.relay_on && l.ka.keyed && l.ka.last_ms == 100,
+              "relay: a PTT on while keyed reaches the glue, the keep-alive untouched");
+        k = oproto_frame_msg(&in, 21, f, OPROTO_FRAME_MAX);
+        oproto_link_rx(&l, f, k, 300);
+        CHECK(A.msgs == m0 + 1 && l.ka.keyed && l.ka.last_ms == 300, "relay: a plain PTT on while keyed, the keep-alive as today");
+        in.u.ptt.on = 0;
+        n = oproto_msg_encode(&in, inner, sizeof inner);
+        k = relay_frame(1, 5, OP_PTT, inner, (uint16_t)n, 22, f);
+        oproto_link_rx(&l, f, k, 400);
+        CHECK(A.msgs == m0 + 2 && A.relay_on && l.ka.keyed && l.ka.last_ms == 300,
+              "relay: a PTT off reaches the glue, the keep-alive left to its checks");
+        in.u.ptt.on = 1; in.relay.on = 1;
+        CHECK(oproto_link_keepalive(&l, &in) && l.ka.last_ms == 400, "relay: the glue counts the keep-alive once checked");
+        in.u.ptt.on = 0;
+        CHECK(!oproto_link_keepalive(&l, &in), "relay: a PTT off is no keep-alive");
+    }
 }
 
 int main(void)

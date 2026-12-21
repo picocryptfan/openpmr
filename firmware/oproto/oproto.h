@@ -479,6 +479,10 @@ bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms);
 struct oproto_ka { bool keyed; uint32_t last_ms; };
 void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms);
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms);
+/* A PTT on while the link is keyed: the keep-alive, true when counted (nothing more to run). The link counts its
+   own; a relayed one only the glue, once its slot and id passed (remote-key-3). */
+struct oproto_link;
+bool oproto_link_keepalive(struct oproto_link *l, const struct oproto_msg *m);
 
 /* Spectrum: the largest of each run of source points. Returns n_out, or 0 when n_out is out of range. */
 size_t oproto_reduce(const uint8_t *in, size_t n_in, uint8_t *out, size_t n_out);
