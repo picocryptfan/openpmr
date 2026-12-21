@@ -10,6 +10,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "oproto.h"
+#include "oppair.h"     /* the paired devices and their roles */
 #include "opctl_usb.h"   /* the "USB control" setting's values and default */
 
 #define OPCTL_TX_WAIT_MS   500u    /* a key-up not seen in TX by then was refused by the TX check */
@@ -21,7 +22,13 @@ enum opctl_tx { OPCTL_TX_KEEP = 0, OPCTL_TX_ON = 1, OPCTL_TX_OFF = 2 };
 enum opctl_key { OPCTL_KEY_ALLOW = 1, OPCTL_KEY_REFUSE = 2, OPCTL_KEY_PTT = 3 };   /* RIGHT, LEFT, the radio's PTT */
 enum opctl_prompt { OPCTL_PROMPT_NONE = 0, OPCTL_PROMPT_ASKED = 1, OPCTL_PROMPT_SHOWN = 2 };
 /* ACCESS reasons (docs/protocol.md 3) */
-enum { OPCTL_AR_ACCEPTED = 1, OPCTL_AR_REFUSED = 2, OPCTL_AR_GIVEN_BACK = 5, OPCTL_AR_TAKEN_BACK = 6 };
+enum { OPCTL_AR_ACCEPTED = 1, OPCTL_AR_REFUSED = 2, OPCTL_AR_GIVEN_BACK = 5, OPCTL_AR_TAKEN_BACK = 6,
+       OPCTL_AR_NOT_PAIRED = 7, OPCTL_AR_PAIRED = 8 };
+
+enum opctl_ask { OPCTL_ASK_CONTROL = 0, OPCTL_ASK_PAIR = 1 };   /* what the prompt asks */
+/* PAIR_RESULT answers (docs/protocol.md 3) */
+enum { OPCTL_PA_PAIRED = 0, OPCTL_PA_REFUSED = 1, OPCTL_PA_NO_ANSWER = 2, OPCTL_PA_BUSY = 3, OPCTL_PA_FULL = 4,
+       OPCTL_PA_REVOKED = 5, OPCTL_PA_NOT_PAIRED = 6, OPCTL_PA_NOT_ALLOWED = 7 };
 
 struct opctl {
     uint8_t  access;          /* OPA_*, as the link's own */
@@ -36,6 +43,15 @@ struct opctl {
     uint8_t  n_ports;
     bool     usb;             /* this port is the USB cable (opctl_usb_control) */
     uint8_t  usb_ctl;         /* the "USB control" setting, OPCTL_USB_* */
+    uint8_t  ask;             /* OPCTL_ASK_*: what the prompt asks */
+    uint8_t  pair_seq;        /* the PAIR the pair prompt answers */
+    struct oppair_rec want;   /* the device the pair prompt would pair */
+    struct oppair *pairs;     /* the paired list (opctl_pairs); NULL: pairing refused */
+    uint8_t  dirty;           /* the slots changed here since the glue saved them, a bit each; the glue clears it */
+    bool     remote;          /* the session is marked remote (REMOTE) */
+    uint8_t  role, slot;      /* its device's role and slot, OPPAIR_NONE while not paired */
+    uint32_t id_low, id_high; /* its device's id */
+    uint32_t utc_s;           /* the radio's clock, Unix s, 0 not known (opctl_clock) */
 };
 
 /* The radio as the glue reads it at the call. */
@@ -81,4 +97,10 @@ uint8_t opctl_key(struct opctl *c, struct oproto_link *l, uint8_t key, uint32_t 
 uint8_t opctl_refused(struct opctl *c, struct oproto_link *l, uint8_t txcheck, uint32_t now);
 /* Whether the RX and TX frequencies may change now: not while keyed or asked to key. */
 bool    opctl_may_retune(const struct opctl *c, const struct opctl_radio *r);
+/* The paired list every port's PAIR, PAIR_LIST, PAIR_REVOKE and REMOTE use (one list, shared). */
+void    opctl_pairs(struct opctl *c, struct oppair *pairs);
+/* The radio's clock for the records' expiry: Unix s, 0 while not known.  Call it each pass. */
+void    opctl_clock(struct opctl *c, uint32_t utc_s);
+/* Whether this session may do what (OPPAIR_DO_*): OPPAIR_NO, _YES or _YES_SHOW (oppair_allows). */
+uint8_t opctl_allows(const struct opctl *c, uint8_t what);
 #endif

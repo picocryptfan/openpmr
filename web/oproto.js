@@ -50,6 +50,7 @@
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
     UPDATE_BEGIN: 0xB8, UPDATE_STATE: 0xB9, UPDATE_CHUNK: 0xBA, UPDATE_ACK: 0xBB, UPDATE_END: 0xBC, FLASH_READ: 0xBD,
     FLASH_DATA: 0xBE, UPDATE_GET: 0xBF,
+    PAIR: 0xC8, PAIR_RESULT: 0xC9, PAIR_LIST: 0xCA, PAIR_ENTRY: 0xCB, PAIR_REVOKE: 0xCC, REMOTE: 0xCD,   // 1.10, cap bit 30
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -166,6 +167,12 @@
     [T.PONG]: ['I', ['token']],
     [T.ERROR]: ['BBBB', ['code', 'about_type', 'about_seq', 'detail']],
     [T.CONTROL]: ['B', ['want']],
+    [T.PAIR]: ['BIIIB', ['role', 'id_low', 'id_high', 'expiry_s', '_n'], ['name', 'n8', 16, true]],
+    [T.PAIR_RESULT]: ['BBB', ['answer', 'slot', 'role']],
+    [T.PAIR_LIST]: ['B', ['slot']],
+    [T.PAIR_ENTRY]: ['BBBBIIIB', ['slot', 'slots', 'present', 'role', 'id_low', 'id_high', 'expiry_s', '_n'], ['name', 'n8', 16, true]],
+    [T.PAIR_REVOKE]: ['B', ['slot']],
+    [T.REMOTE]: ['II', ['id_low', 'id_high']],
     [T.ACCESS]: ['BB', ['access', 'reason']],
     [T.STATE_GET]: ['', []],
     [T.STATE]: ['IIBBHH', ['rx_hz', 'tx_hz', 'mode', 'flags', 'filter_hz', 'power_dw']],
@@ -244,7 +251,7 @@
   // STATE_SET: mask bit, field, format
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-25
-  const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
+  const CONTROL_TYPES = new Set([T.PAIR_REVOKE, T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE, T.TX_STATE,
@@ -252,7 +259,7 @@
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
     T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
-    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA, T.PAIR_RESULT, T.PAIR_ENTRY]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
 
   // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.

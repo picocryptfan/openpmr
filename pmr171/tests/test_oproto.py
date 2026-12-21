@@ -559,6 +559,13 @@ _C992 = bytes((i * 7 + 3) & 0xFF for i in range(992))
 _LAST = bytes(range(40)) + b"\xff" * 24            # the last chunk, padded with 0xFF to 32
 _FF32 = b"\xff" * 32
 SPECS_15 = [
+    ("pair", T.PAIR, 50, {"role": 1, "id_low": 0x11223344, "id_high": 0x55667788, "expiry_s": 0, "name": "phone"}),
+    ("pair_result", T.PAIR_RESULT, 50, {"answer": 0, "slot": 0, "role": 1}),
+    ("pair_list", T.PAIR_LIST, 51, {"slot": 0}),
+    ("pair_entry", T.PAIR_ENTRY, 51, {"slot": 0, "slots": 8, "present": 1, "role": 1, "id_low": 0x11223344,
+                                      "id_high": 0x55667788, "expiry_s": 1798761600, "name": "phone"}),
+    ("pair_revoke", T.PAIR_REVOKE, 52, {"slot": 255}),
+    ("remote", T.REMOTE, 53, {"id_low": 0x11223344, "id_high": 0x55667788}),
     ("update_begin", T.UPDATE_BEGIN, 40, {"size": _IMG, "sha256": _SHA, "model": 6, "variant": 0, "chunk": 992, "first": _FIRST}),
     ("update_begin_unstated", T.UPDATE_BEGIN, 41, {"size": 32, "sha256": _SHA, "model": 255, "variant": 255, "chunk": 32, "first": _FIRST}),
     ("update_state", T.UPDATE_STATE, 0, {"state": 4, "reason": 0, "next": 1984, "size": _IMG, "sha256": _SHA,
@@ -682,3 +689,18 @@ def test_state_rit_xit():
     assert d["rit_hz"] == -340 and d["xit_hz"] == 1200 and d["power_step"] == 0
     assert "rit_hz" not in decode_payload(T.STATE, p[:15])
     assert len(encode_payload(T.STATE, dict(f, rit_hz=0, xit_hz=0))) == 14
+
+
+def test_pair_messages_round_trip():
+    """pair-prompt: PAIR to REMOTE (1.10, 0xC8-0xCD), the bytes firmware/oproto and web/oproto.js use."""
+    import pmr171.oproto as o
+    f = {"role": 1, "id_low": 0x11223344, "id_high": 0x55667788, "expiry_s": 0x01020304, "name": "phone"}
+    p = o.encode_payload(o.T.PAIR, f)
+    assert p.hex() == "01443322118877665504030201" + "05" + b"phone".hex()
+    assert o.decode_payload(o.T.PAIR, p) == f
+    e = {"slot": 2, "slots": 8, "present": 1, "role": 0, "id_low": 7, "id_high": 8, "expiry_s": 0, "name": "tab"}
+    assert o.decode_payload(o.T.PAIR_ENTRY, o.encode_payload(o.T.PAIR_ENTRY, e)) == e
+    for t, g in ((o.T.PAIR_RESULT, {"answer": 0, "slot": 2, "role": 1}), (o.T.PAIR_LIST, {"slot": 3}),
+                 (o.T.PAIR_REVOKE, {"slot": 255}), (o.T.REMOTE, {"id_low": 1, "id_high": 2})):
+        assert o.decode_payload(t, o.encode_payload(t, g)) == g
+    assert o.needs_control(o.T.PAIR_REVOKE, {}) and not o.needs_control(o.T.PAIR, {}) and not o.needs_control(o.T.REMOTE, {})
