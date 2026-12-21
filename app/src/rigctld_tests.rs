@@ -77,27 +77,50 @@ impl Link for Fake {
                         return Err(LinkErr::Refused { reason });
                     }
                 }
-                st.flags = Some(if on { st.flags.unwrap() | 1 } else { st.flags.unwrap() & !1 });
-                Ok(Answer { on: Some(on), ..Default::default() })
+                st.flags = Some(if on {
+                    st.flags.unwrap() | 1
+                } else {
+                    st.flags.unwrap() & !1
+                });
+                Ok(Answer {
+                    on: Some(on),
+                    ..Default::default()
+                })
             }
-            Op::GetSetting { .. } => Ok(Answer { value: Some(*self.tuner.lock().unwrap()), ..Default::default() }),
+            Op::GetSetting { .. } => Ok(Answer {
+                value: Some(*self.tuner.lock().unwrap()),
+                ..Default::default()
+            }),
             Op::SetSetting { value, .. } => {
                 *self.tuner.lock().unwrap() = value;
-                Ok(Answer { value: Some(value), ..Default::default() })
+                Ok(Answer {
+                    value: Some(value),
+                    ..Default::default()
+                })
             }
         }
     }
 }
 
 impl Fake {
-    fn flags(&self, f: u8) { self.st.lock().unwrap().flags = Some(f); }
-    fn last(&self) -> Op { self.ops.lock().unwrap().last().unwrap().clone() }
-    fn count(&self, op: &Op) -> usize { self.ops.lock().unwrap().iter().filter(|o| *o == op).count() }
+    fn flags(&self, f: u8) {
+        self.st.lock().unwrap().flags = Some(f);
+    }
+    fn last(&self) -> Op {
+        self.ops.lock().unwrap().last().unwrap().clone()
+    }
+    fn count(&self, op: &Op) -> usize {
+        self.ops.lock().unwrap().iter().filter(|o| *o == op).count()
+    }
 }
 
-fn shared(link: Arc<Fake>) -> Shared { Shared::new(link, Some(KEY_QUIET)) }
+fn shared(link: Arc<Fake>) -> Shared {
+    Shared::new(link, Some(KEY_QUIET))
+}
 
-fn ask(sh: &Shared, line: &str) -> String { sh.handle(1, line).0 }
+fn ask(sh: &Shared, line: &str) -> String {
+    sh.handle(1, line).0
+}
 
 #[test]
 fn chk_vfo_and_dump_state_in_netrigctls_order() {
@@ -111,7 +134,17 @@ fn chk_vfo_and_dump_state_in_netrigctls_order() {
     assert_eq!(&lines[7..11], ["0xc2f 1", "0 0", "0xc2f 0", "0 0"]);
     assert_eq!(&lines[11..17], ["0", "0", "0", "0", "", ""]);
     // has_get_func, has_set_func: TUNER; get_level: RFPOWER, SWR, STRENGTH, RFPOWER_METER_WATTS; set_level: RFPOWER
-    assert_eq!(&lines[17..23], ["0x40000000", "0x40000000", "0x8050001000", "0x1000", "0x0", "0x0"]);
+    assert_eq!(
+        &lines[17..23],
+        [
+            "0x40000000",
+            "0x40000000",
+            "0x8050001000",
+            "0x1000",
+            "0x0",
+            "0x0"
+        ]
+    );
     assert!(lines.contains(&"ptt_type=0x1"));
     assert_eq!(*lines.last().unwrap(), "done");
 }
@@ -122,7 +155,15 @@ fn frequency_reads_and_sets_rx() {
     let sh = shared(f.clone());
     assert_eq!(ask(&sh, "f\n"), "14074000\n");
     assert_eq!(ask(&sh, "F 7074000.000000\n"), "RPRT 0\n");
-    assert_eq!(f.last(), Op::SetState { fields: SetFields { rx_hz: Some(7_074_000), ..Default::default() } });
+    assert_eq!(
+        f.last(),
+        Op::SetState {
+            fields: SetFields {
+                rx_hz: Some(7_074_000),
+                ..Default::default()
+            }
+        }
+    );
     assert_eq!(ask(&sh, "\\get_freq\n"), "7074000\n");
     assert_eq!(ask(&sh, "F banana\n"), "RPRT -1\n");
     assert_eq!(ask(&sh, "F -5\n"), "RPRT -1\n");
@@ -135,9 +176,26 @@ fn mode_and_passband() {
     let sh = shared(f.clone());
     assert_eq!(ask(&sh, "m\n"), "PKTUSB\n3000\n");
     assert_eq!(ask(&sh, "M USB 2400\n"), "RPRT 0\n");
-    assert_eq!(f.last(), Op::SetState { fields: SetFields { mode: Some(1), filter_hz: Some(2400), ..Default::default() } });
+    assert_eq!(
+        f.last(),
+        Op::SetState {
+            fields: SetFields {
+                mode: Some(1),
+                filter_hz: Some(2400),
+                ..Default::default()
+            }
+        }
+    );
     assert_eq!(ask(&sh, "M LSB 0\n"), "RPRT 0\n"); // RIG_PASSBAND_NORMAL: the filter stays
-    assert_eq!(f.last(), Op::SetState { fields: SetFields { mode: Some(0), ..Default::default() } });
+    assert_eq!(
+        f.last(),
+        Op::SetState {
+            fields: SetFields {
+                mode: Some(0),
+                ..Default::default()
+            }
+        }
+    );
     assert_eq!(ask(&sh, "M PKTLSB -1\n"), "RPRT 0\n");
     assert_eq!(ask(&sh, "m\n"), "PKTLSB\n2400\n");
     for (name, code) in [("CW", 2), ("AM", 4), ("FM", 5)] {
@@ -150,7 +208,11 @@ fn mode_and_passband() {
     assert_eq!(ask(&sh, "M CWR 0\n"), "RPRT -11\n"); // no CW sideband: CW is its own mode
     assert_eq!(ask(&sh, "M RTTY 0\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "M USB 70000\n"), "RPRT -1\n");
-    assert_eq!(f.ops.lock().unwrap().len(), n, "a refused mode asks nothing of the link");
+    assert_eq!(
+        f.ops.lock().unwrap().len(),
+        n,
+        "a refused mode asks nothing of the link"
+    );
     assert_eq!(ask(&sh, "M ?\n"), "LSB USB CW AM FM PKTLSB PKTUSB\n");
     f.st.lock().unwrap().mode = Some(9);
     assert_eq!(ask(&sh, "m\n"), "RPRT -8\n");
@@ -183,7 +245,15 @@ fn split_reads_and_sets_tx_only_in_split() {
     assert_eq!(ask(&sh, "S 1 VFOB\n"), "RPRT 0\n");
     assert_eq!(ask(&sh, "S 0 VFOA\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "I 14080000\n"), "RPRT 0\n");
-    assert_eq!(f.last(), Op::SetState { fields: SetFields { tx_hz: Some(14_080_000), ..Default::default() } });
+    assert_eq!(
+        f.last(),
+        Op::SetState {
+            fields: SetFields {
+                tx_hz: Some(14_080_000),
+                ..Default::default()
+            }
+        }
+    );
     assert_eq!(ask(&sh, "i\n"), "14080000\n");
     assert_eq!(ask(&sh, "x\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "X USB 0\n"), "RPRT -11\n");
@@ -195,7 +265,15 @@ fn levels_from_state_and_meters() {
     let sh = shared(f.clone());
     assert_eq!(ask(&sh, "l RFPOWER\n"), "0.400000\n"); // step 10 of 25
     assert_eq!(ask(&sh, "L RFPOWER 1\n"), "RPRT 0\n");
-    assert_eq!(f.last(), Op::SetState { fields: SetFields { power_step: Some(25), ..Default::default() } });
+    assert_eq!(
+        f.last(),
+        Op::SetState {
+            fields: SetFields {
+                power_step: Some(25),
+                ..Default::default()
+            }
+        }
+    );
     assert_eq!(ask(&sh, "L RFPOWER 0\n"), "RPRT 0\n"); // held to step 1
     assert_eq!(f.st.lock().unwrap().power_step, Some(1));
     assert_eq!(ask(&sh, "L RFPOWER 1.5\n"), "RPRT -1\n");
@@ -204,7 +282,13 @@ fn levels_from_state_and_meters() {
     assert_eq!(ask(&sh, "l STRENGTH\n"), "0\n"); // S9 is -93 dBm above 30 MHz
     assert_eq!(ask(&sh, "l SWR\n"), "RPRT -11\n"); // no reading while receiving
     assert_eq!(ask(&sh, "l RFPOWER_METER_WATTS\n"), "0.000000\n");
-    *f.meters.lock().unwrap() = Answer { signal_dbm_x10: Some(-500), fwd_dw: Some(48), swr_x100: Some(150), age_ms: Some(100), ..Default::default() };
+    *f.meters.lock().unwrap() = Answer {
+        signal_dbm_x10: Some(-500),
+        fwd_dw: Some(48),
+        swr_x100: Some(150),
+        age_ms: Some(100),
+        ..Default::default()
+    };
     assert_eq!(ask(&sh, "l SWR\n"), "1.500000\n");
     assert_eq!(ask(&sh, "l RFPOWER_METER_WATTS\n"), "4.800000\n");
     assert_eq!(ask(&sh, "l RFPOWER_METER\n"), "RPRT -11\n"); // no full-scale watts on the link
@@ -226,7 +310,13 @@ fn tuner_function_is_the_antenna_tuner_row() {
     assert_eq!(ask(&sh, "u TUNER\n"), "1\n");
     assert_eq!(f.last(), Op::GetSetting { item: 0x4236 });
     assert_eq!(ask(&sh, "U TUNER 0\n"), "RPRT 0\n");
-    assert_eq!(f.last(), Op::SetSetting { item: 0x4236, value: 0 });
+    assert_eq!(
+        f.last(),
+        Op::SetSetting {
+            item: 0x4236,
+            value: 0
+        }
+    );
     assert_eq!(ask(&sh, "u TUNER\n"), "0\n");
     assert_eq!(ask(&sh, "U TUNER 2\n"), "RPRT -1\n");
     assert_eq!(ask(&sh, "u NB\n"), "RPRT -11\n");
@@ -276,15 +366,24 @@ fn link_errors_become_hamlib_codes() {
 fn extended_replies_and_unmapped_commands() {
     let sh = shared(fake());
     assert_eq!(ask(&sh, "+f\n"), "get_freq:\nFrequency: 14074000\nRPRT 0\n");
-    assert_eq!(ask(&sh, "+\\get_mode\n"), "get_mode:\nMode: PKTUSB\nPassband: 3000\nRPRT 0\n");
-    assert_eq!(ask(&sh, "+s\n"), "get_split_vfo:\nSplit: 0\nTX VFO: None\nRPRT 0\n");
+    assert_eq!(
+        ask(&sh, "+\\get_mode\n"),
+        "get_mode:\nMode: PKTUSB\nPassband: 3000\nRPRT 0\n"
+    );
+    assert_eq!(
+        ask(&sh, "+s\n"),
+        "get_split_vfo:\nSplit: 0\nTX VFO: None\nRPRT 0\n"
+    );
     assert_eq!(ask(&sh, "+F 7074000\n"), "set_freq: 7074000\nRPRT 0\n");
     assert_eq!(ask(&sh, "+l SWR\n"), "get_level: SWR\nRPRT -11\n");
     assert_eq!(ask(&sh, "\\get_powerstat\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "+\\stream_caps\n"), "stream_caps:\nRPRT -11\n");
     assert_eq!(ask(&sh, "Z\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "\\get_lock_mode\n"), "0\nRPRT 0\n"); // as rigctld 4.7.2: netrigctl reads both lines
-    assert_eq!(ask(&sh, "+\\get_lock_mode\n"), "get_lock_mode:\nLocked: 0\nRPRT 0\n");
+    assert_eq!(
+        ask(&sh, "+\\get_lock_mode\n"),
+        "get_lock_mode:\nLocked: 0\nRPRT 0\n"
+    );
     assert_eq!(ask(&sh, "\n"), "");
     assert_eq!(ask(&sh, "f\r\n"), "7074000\n"); // the fake kept "+F 7074000" above
     assert!(sh.handle(1, "q\n").1);
@@ -334,10 +433,16 @@ fn server_unkeys_when_the_keying_client_drops() {
     assert_eq!(talk(&mut a, "t\n", 1), ["1"]);
     assert_eq!(f.count(&Op::Ptt { on: false }), 0);
     drop(a); // the keying client goes without T 0
-    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the radio was not unkeyed");
+    assert!(
+        within_2s(|| f.count(&Op::Ptt { on: false }) == 1),
+        "the radio was not unkeyed"
+    );
     assert_eq!(f.st.lock().unwrap().flags, Some(0));
     srv.stop();
-    assert!(TcpStream::connect(("127.0.0.1", srv.port())).is_err(), "still listening after stop");
+    assert!(
+        TcpStream::connect(("127.0.0.1", srv.port())).is_err(),
+        "still listening after stop"
+    );
 }
 
 #[test]
@@ -349,16 +454,24 @@ fn stopping_the_server_unkeys_and_closes_clients() {
     srv.stop();
     assert!(f.count(&Op::Ptt { on: false }) >= 1);
     let mut s = String::new();
-    assert_eq!(a.read_line(&mut s).unwrap_or(0), 0, "the client was not closed");
+    assert_eq!(
+        a.read_line(&mut s).unwrap_or(0),
+        0,
+        "the client was not closed"
+    );
 }
 
 #[test]
 fn a_port_in_use_is_named_plainly() {
     let taken = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = taken.local_addr().unwrap().port();
-    let e = Server::start(port, fake()).err().expect("started on a port in use");
+    let e = Server::start(port, fake())
+        .err()
+        .expect("started on a port in use");
     assert_eq!(e.kind(), std::io::ErrorKind::AddrInUse);
-    assert!(start_error(port, &e).starts_with(&format!("Port {port} on 127.0.0.1 is already in use")));
+    assert!(
+        start_error(port, &e).starts_with(&format!("Port {port} on 127.0.0.1 is already in use"))
+    );
 }
 
 #[test]
@@ -375,15 +488,33 @@ fn a_line_with_no_end_closes_the_client() {
 fn page_link_waits_for_the_reply_with_its_id() {
     let sent: Arc<Mutex<Vec<Request>>> = Arc::default();
     let s2 = sent.clone();
-    let link = Arc::new(PageLink::new(Box::new(move |r| { s2.lock().unwrap().push(r); true }), Duration::from_millis(300)));
+    let link = Arc::new(PageLink::new(
+        Box::new(move |r| {
+            s2.lock().unwrap().push(r);
+            true
+        }),
+        Duration::from_millis(300),
+    ));
     let l2 = link.clone();
     let t = std::thread::spawn(move || l2.call(Op::Ptt { on: true }));
     assert!(within_2s(|| !sent.lock().unwrap().is_empty()));
     let req = sent.lock().unwrap()[0].clone();
     assert_eq!(req.op, Op::Ptt { on: true });
     link.reply(req.id + 100, Ok(Answer::default())); // another id: ignored
-    link.reply(req.id, Ok(Answer { on: Some(true), ..Default::default() }));
-    assert_eq!(t.join().unwrap(), Ok(Answer { on: Some(true), ..Default::default() }));
+    link.reply(
+        req.id,
+        Ok(Answer {
+            on: Some(true),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        t.join().unwrap(),
+        Ok(Answer {
+            on: Some(true),
+            ..Default::default()
+        })
+    );
     assert_eq!(link.call(Op::State), Err(LinkErr::Timeout)); // no reply
     let gone = PageLink::new(Box::new(|_| false), Duration::from_millis(300));
     assert_eq!(gone.call(Op::State), Err(LinkErr::Page));
@@ -391,12 +522,35 @@ fn page_link_waits_for_the_reply_with_its_id() {
 
 #[test]
 fn requests_and_answers_in_the_pages_json() {
-    let r = Request { id: 3, op: Op::SetState { fields: SetFields { rx_hz: Some(7_074_000), ..Default::default() } } };
-    assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"id":3,"op":"set_state","fields":{"rx_hz":7074000}}"#);
-    let r = Request { id: 4, op: Op::SetSetting { item: TUNER_ITEM, value: 1 } };
-    assert_eq!(serde_json::to_string(&r).unwrap(), r#"{"id":4,"op":"set_setting","item":16950,"value":1}"#);
+    let r = Request {
+        id: 3,
+        op: Op::SetState {
+            fields: SetFields {
+                rx_hz: Some(7_074_000),
+                ..Default::default()
+            },
+        },
+    };
+    assert_eq!(
+        serde_json::to_string(&r).unwrap(),
+        r#"{"id":3,"op":"set_state","fields":{"rx_hz":7074000}}"#
+    );
+    let r = Request {
+        id: 4,
+        op: Op::SetSetting {
+            item: TUNER_ITEM,
+            value: 1,
+        },
+    };
+    assert_eq!(
+        serde_json::to_string(&r).unwrap(),
+        r#"{"id":4,"op":"set_setting","item":16950,"value":1}"#
+    );
     let a: Answer = serde_json::from_str(r#"{"rx_hz":7074000,"flags":2,"age_ms":40}"#).unwrap();
-    assert_eq!((a.rx_hz, a.flags, a.age_ms, a.mode), (Some(7_074_000), Some(2), Some(40), None));
+    assert_eq!(
+        (a.rx_hz, a.flags, a.age_ms, a.mode),
+        (Some(7_074_000), Some(2), Some(40), None)
+    );
     let e: LinkErr = serde_json::from_str(r#"{"why":"radio","code":7}"#).unwrap();
     assert_eq!(e, LinkErr::Radio { code: 7 });
     let e: LinkErr = serde_json::from_str(r#"{"why":"refused","reason":1}"#).unwrap();
@@ -406,7 +560,10 @@ fn requests_and_answers_in_the_pages_json() {
 /// Hamlib's rigctl with the NET rigctl model against the server, when rigctl is installed.
 #[test]
 fn hamlib_rigctl_model_2_against_the_server() {
-    let have = std::process::Command::new("rigctl").arg("--version").output().is_ok();
+    let have = std::process::Command::new("rigctl")
+        .arg("--version")
+        .output()
+        .is_ok();
     if !have {
         eprintln!("rigctl not installed: skipped");
         return;
@@ -414,8 +571,11 @@ fn hamlib_rigctl_model_2_against_the_server() {
     let f = fake();
     let mut srv = Server::start(0, f.clone()).unwrap();
     let addr = format!("127.0.0.1:{}", srv.port());
-    let cmds = ["f", "m", "v", "t", "s", "i", "l", "RFPOWER", "l", "STRENGTH", "u", "TUNER", "F", "7074000", "f",
-        "M", "PKTUSB", "0", "m", "L", "RFPOWER", "0.2", "T", "1", "t", "T", "0", "t"];
+    let cmds = [
+        "f", "m", "v", "t", "s", "i", "l", "RFPOWER", "l", "STRENGTH", "u", "TUNER", "F",
+        "7074000", "f", "M", "PKTUSB", "0", "m", "L", "RFPOWER", "0.2", "T", "1", "t", "T", "0",
+        "t",
+    ];
     let out = std::process::Command::new("timeout")
         .args(["20", "rigctl", "-m", "2", "-r", &addr])
         .args(cmds)
@@ -423,13 +583,21 @@ fn hamlib_rigctl_model_2_against_the_server() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout);
-    assert!(out.status.success(), "rigctl failed: {:?}\n{}\n{}", out.status, text, String::from_utf8_lossy(&out.stderr));
+    assert!(
+        out.status.success(),
+        "rigctl failed: {:?}\n{}\n{}",
+        out.status,
+        text,
+        String::from_utf8_lossy(&out.stderr)
+    );
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines,
         // `i` is answered by Hamlib itself, 0 while split is off (rig.c rig_get_split_freq); levels print as %g.
-        ["14074000", "PKTUSB", "3000", "VFOA", "0", "0", "None", "0", "0.4", "-20", "1", "7074000",
-            "PKTUSB", "3000", "1", "0"],
+        [
+            "14074000", "PKTUSB", "3000", "VFOA", "0", "0", "None", "0", "0.4", "-20", "1",
+            "7074000", "PKTUSB", "3000", "1", "0"
+        ],
         "{text}"
     );
     assert_eq!(f.st.lock().unwrap().power_step, Some(5));
@@ -441,7 +609,16 @@ fn hamlib_rigctl_model_2_against_the_server() {
 fn lines_that_panicked_the_parser_are_answered() {
     let f = fake();
     let sh = shared(f.clone());
-    for l in ["+\n", "+ \n", "\\ éé\n", "\\ \u{fffd}x 1\n", "+\\\n", "\\\n", "é\n", "\\ \u{fffd}\u{fffd}\n"] {
+    for l in [
+        "+\n",
+        "+ \n",
+        "\\ éé\n",
+        "\\ \u{fffd}x 1\n",
+        "+\\\n",
+        "\\\n",
+        "é\n",
+        "\\ \u{fffd}\u{fffd}\n",
+    ] {
         assert!(ask(&sh, l).contains("RPRT -"), "{l:?}");
     }
     assert_eq!(ask(&sh, "\\ set_freq 7074000\n"), "RPRT 0\n");
@@ -456,9 +633,16 @@ fn a_client_thread_that_panics_unkeys_and_closes() {
     assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
     *f.boom.lock().unwrap() = true;
     a.get_mut().write_all(b"f\n").unwrap();
-    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "a panicked client left the radio keyed");
+    assert!(
+        within_2s(|| f.count(&Op::Ptt { on: false }) == 1),
+        "a panicked client left the radio keyed"
+    );
     let mut s = String::new();
-    assert_eq!(a.read_line(&mut s).unwrap_or(0), 0, "the client was not closed");
+    assert_eq!(
+        a.read_line(&mut s).unwrap_or(0),
+        0,
+        "the client was not closed"
+    );
     *f.boom.lock().unwrap() = false;
     srv.stop();
 }
@@ -469,7 +653,11 @@ fn a_key_up_with_no_answer_is_unkeyed() {
     let sh = shared(f.clone());
     *f.fail.lock().unwrap() = Some(LinkErr::Timeout);
     assert_eq!(ask(&sh, "T 1\n"), "RPRT -5\n");
-    assert_eq!(f.count(&Op::Ptt { on: false }), 1, "a key-up that may still land was not unkeyed");
+    assert_eq!(
+        f.count(&Op::Ptt { on: false }),
+        1,
+        "a key-up that may still land was not unkeyed"
+    );
     assert_eq!(*sh.ptt.lock().unwrap(), None);
 }
 
@@ -477,16 +665,46 @@ fn a_key_up_with_no_answer_is_unkeyed() {
 fn a_late_key_up_answer_asks_the_page_to_unkey_and_ids_never_repeat() {
     let sent: Arc<Mutex<Vec<Request>>> = Arc::default();
     let s2 = sent.clone();
-    let link = PageLink::new(Box::new(move |r| { s2.lock().unwrap().push(r); true }), Duration::from_millis(100));
+    let link = PageLink::new(
+        Box::new(move |r| {
+            s2.lock().unwrap().push(r);
+            true
+        }),
+        Duration::from_millis(100),
+    );
     assert_eq!(link.call(Op::Ptt { on: true }), Err(LinkErr::Timeout));
     let late = sent.lock().unwrap()[0].id;
-    assert!(link.reply(late, Ok(Answer { on: Some(true), ..Default::default() })), "a late key-up was left keyed");
-    assert!(!link.reply(late, Ok(Answer { on: Some(false), ..Default::default() })));
+    assert!(
+        link.reply(
+            late,
+            Ok(Answer {
+                on: Some(true),
+                ..Default::default()
+            })
+        ),
+        "a late key-up was left keyed"
+    );
+    assert!(!link.reply(
+        late,
+        Ok(Answer {
+            on: Some(false),
+            ..Default::default()
+        })
+    ));
     // A new server's link (a restart) goes on from the old ids, so the late answer can't reach its calls.
     let s3 = sent.clone();
-    let next = PageLink::new(Box::new(move |r| { s3.lock().unwrap().push(r); true }), Duration::from_millis(10));
+    let next = PageLink::new(
+        Box::new(move |r| {
+            s3.lock().unwrap().push(r);
+            true
+        }),
+        Duration::from_millis(10),
+    );
     let _ = next.call(Op::State);
-    assert!(sent.lock().unwrap()[1].id > late, "a restarted server reused an id");
+    assert!(
+        sent.lock().unwrap()[1].id > late,
+        "a restarted server reused an id"
+    );
 }
 
 #[test]
@@ -515,7 +733,10 @@ fn a_quiet_program_is_unkeyed() {
     let mut srv = Server::start_limited(0, f.clone(), Some(Duration::from_millis(300))).unwrap();
     let mut a = connect(srv.port());
     assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
-    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the key-up outlived its quiet time");
+    assert!(
+        within_2s(|| f.count(&Op::Ptt { on: false }) == 1),
+        "the key-up outlived its quiet time"
+    );
     assert_eq!(talk(&mut a, "t\n", 1), ["0"]);
     srv.stop();
 }
@@ -530,11 +751,18 @@ fn a_key_up_lasts_while_the_program_keeps_talking() {
     let start = Instant::now();
     while start.elapsed() < Duration::from_millis(1100) {
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(talk(&mut a, "t\n", 1), ["1"], "the key-up ended while the program still talked");
+        assert_eq!(
+            talk(&mut a, "t\n", 1),
+            ["1"],
+            "the key-up ended while the program still talked"
+        );
     }
     assert_eq!(f.count(&Op::Ptt { on: false }), 0);
     // Then it goes quiet: unkeyed after the quiet time.
-    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "a quiet program kept the radio keyed");
+    assert!(
+        within_2s(|| f.count(&Op::Ptt { on: false }) == 1),
+        "a quiet program kept the radio keyed"
+    );
     srv.stop();
 }
 
@@ -554,10 +782,15 @@ fn clocked(link: Arc<Fake>, quiet: Option<Duration>) -> (Shared, Arc<Mutex<Durat
     let base = Instant::now();
     let t = Arc::new(Mutex::new(Duration::ZERO));
     let t2 = t.clone();
-    (Shared::with_clock(link, quiet, Box::new(move || base + *t2.lock().unwrap())), t)
+    (
+        Shared::with_clock(link, quiet, Box::new(move || base + *t2.lock().unwrap())),
+        t,
+    )
 }
 
-fn wait(t: &Mutex<Duration>, d: Duration) { *t.lock().unwrap() += d; }
+fn wait(t: &Mutex<Duration>, d: Duration) {
+    *t.lock().unwrap() += d;
+}
 
 const MIN: Duration = Duration::from_secs(60);
 
@@ -571,21 +804,42 @@ fn the_quiet_time_is_2_min_by_default() {
     wait(&t, 2 * MIN - Duration::from_secs(1));
     assert_eq!(sh.key_left(1), Some(Duration::from_secs(1)));
     wait(&t, Duration::from_secs(1));
-    assert_eq!(sh.key_left(1), Some(Duration::ZERO), "still keyed after 2 min of quiet");
+    assert_eq!(
+        sh.key_left(1),
+        Some(Duration::ZERO),
+        "still keyed after 2 min of quiet"
+    );
 }
 
 #[test]
 fn each_quiet_time_is_honoured() {
-    for (secs, want) in [(120, 2 * MIN), (300, 5 * MIN), (600, 10 * MIN), (1800, 30 * MIN)] {
+    for (secs, want) in [
+        (120, 2 * MIN),
+        (300, 5 * MIN),
+        (600, 10 * MIN),
+        (1800, 30 * MIN),
+    ] {
         let (sh, t) = clocked(fake(), quiet_setting(Some(secs)));
         assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
         wait(&t, want - Duration::from_secs(1));
-        assert_eq!(sh.key_left(1), Some(Duration::from_secs(1)), "{secs} s: ended early");
+        assert_eq!(
+            sh.key_left(1),
+            Some(Duration::from_secs(1)),
+            "{secs} s: ended early"
+        );
         sh.heard(1); // the program polls: its quiet time starts again
         wait(&t, want - Duration::from_secs(1));
-        assert_eq!(sh.key_left(1), Some(Duration::from_secs(1)), "{secs} s: a poll didn't start it again");
+        assert_eq!(
+            sh.key_left(1),
+            Some(Duration::from_secs(1)),
+            "{secs} s: a poll didn't start it again"
+        );
         wait(&t, Duration::from_secs(1));
-        assert_eq!(sh.key_left(1), Some(Duration::ZERO), "{secs} s: still keyed after its quiet time");
+        assert_eq!(
+            sh.key_left(1),
+            Some(Duration::ZERO),
+            "{secs} s: still keyed after its quiet time"
+        );
     }
 }
 
@@ -609,7 +863,10 @@ fn a_disconnect_still_unkeys_with_the_quiet_time_off() {
     assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
     assert_eq!(talk(&mut a, "t\n", 1), ["1"]);
     drop(a);
-    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "a program that went kept the radio keyed");
+    assert!(
+        within_2s(|| f.count(&Op::Ptt { on: false }) == 1),
+        "a program that went kept the radio keyed"
+    );
     srv.stop();
 }
 
@@ -620,11 +877,19 @@ fn a_new_quiet_time_applies_from_the_next_key_up() {
     assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
     *sh.quiet.lock().unwrap() = Some(10 * MIN); // as Server::set_quiet
     wait(&t, 2 * MIN);
-    assert_eq!(sh.key_left(1), Some(Duration::ZERO), "the running key-up took the new quiet time");
+    assert_eq!(
+        sh.key_left(1),
+        Some(Duration::ZERO),
+        "the running key-up took the new quiet time"
+    );
     sh.release(1);
     assert_eq!(sh.handle(1, "T 1\n").0, "RPRT 0\n");
     wait(&t, 2 * MIN);
-    assert_eq!(sh.key_left(1), Some(8 * MIN), "the next key-up kept the old quiet time");
+    assert_eq!(
+        sh.key_left(1),
+        Some(8 * MIN),
+        "the next key-up kept the old quiet time"
+    );
     let srv = Server::start(0, f).unwrap();
     srv.set_quiet(None);
     assert_eq!(*srv.shared.quiet.lock().unwrap(), None);
@@ -651,7 +916,11 @@ fn gated() -> (Arc<Shared>, Arc<Fake>, mpsc::Receiver<()>, mpsc::Sender<()>) {
     let f = fake();
     let (entered, entered_rx) = mpsc::channel();
     let (go, go_rx) = mpsc::channel();
-    let g = Arc::new(Gate { inner: f.clone(), entered: Mutex::new(entered), go: Mutex::new(go_rx) });
+    let g = Arc::new(Gate {
+        inner: f.clone(),
+        entered: Mutex::new(entered),
+        go: Mutex::new(go_rx),
+    });
     (Arc::new(Shared::new(g, Some(KEY_QUIET))), f, entered_rx, go)
 }
 

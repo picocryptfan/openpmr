@@ -66,6 +66,25 @@ pub mod t {
     pub const PAIR_LIST: u8 = 0xCA;
     pub const PAIR_REVOKE: u8 = 0xCC;
     pub const REMOTE: u8 = 0xCD;
+    pub const TEXT_SEND: u8 = 0x51;
+    pub const LOG_ADD: u8 = 0x6B;
+    pub const AUDIO: u8 = 0x70;
+    pub const FT8_CTL: u8 = 0x91;
+    pub const FT8_CLOCK: u8 = 0x93;
+    pub const FT8_STATION: u8 = 0x95;
+    pub const FT8_SEND: u8 = 0x96;
+    pub const PACKET: u8 = 0x98;
+    pub const JS8_TABLE: u8 = 0x9C;
+    pub const JS8_CTL: u8 = 0x9D;
+    pub const JS8_SEND: u8 = 0x9E;
+    pub const KEY_LIST: u8 = 0xA0;
+    pub const SAT_LIST: u8 = 0xAA;
+    pub const SAT_SET: u8 = 0xAB;
+    pub const SAT_CLEAR: u8 = 0xAC;
+    pub const SAT_CTL: u8 = 0xAD;
+    pub const SSTV_SEND: u8 = 0xB1;
+    pub const SSTV_PUT: u8 = 0xB2;
+    pub const FLASH_READ: u8 = 0xBD;
 }
 
 pub const LISTEN: u8 = 0;
@@ -89,6 +108,8 @@ pub mod why {
     pub const KEYS: u8 = 4;
     pub const PAIRING: u8 = 5;
     pub const EXPIRED: u8 = 6;
+    /// A type the guest's allow-list (`GUEST_MAY`) doesn't name.
+    pub const GUEST: u8 = 7;
     /// ERROR 3: a sequence at or behind the last one this connection sent.
     pub const REPLAYED: u8 = 0xE1;
     /// ERROR 9: PTT on after the hub ended this client's key-up for stopped repeats; PTT off first.
@@ -102,6 +123,8 @@ pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
 pub const PTT_REPEAT: Duration = Duration::from_millis(250);
 const ROUTE_AGE: Duration = Duration::from_secs(5);
+/// PAIR's route lasts as long as the radio's prompt can (60 s), so its PAIR_RESULT never goes to every client.
+const PAIR_ROUTE_AGE: Duration = Duration::from_secs(65);
 const REPLY_WAIT: Duration = Duration::from_millis(1000);
 /// What HubLink waits for; the rest (METERS, SPECTRUM, PONG) never reaches its queue.
 const LINK_READS: &[u8] = &[t::STATE, t::SETTING, t::PTT_STATE, t::ERROR];
@@ -110,13 +133,29 @@ const LINK_QUEUE: usize = 64;
 
 /// What a client without the lend may send: reads, and the session's own frames. PTT off too (`may_send`).
 const READS: &[u8] = &[
-    t::HELLO, t::BYE, t::PING, t::PONG, t::CONTROL, t::STATE_GET, t::SUBSCRIBE, t::SET_GET, t::MENU_READ, t::MEM_GET,
-    t::CHAN_INFO_GET, t::CHAN_READ, t::LOG_GET, t::TEXT_STATE_GET, t::SET_DESC, t::UPDATE_GET,
+    t::HELLO,
+    t::BYE,
+    t::PING,
+    t::PONG,
+    t::CONTROL,
+    t::STATE_GET,
+    t::SUBSCRIBE,
+    t::SET_GET,
+    t::MENU_READ,
+    t::MEM_GET,
+    t::CHAN_INFO_GET,
+    t::CHAN_READ,
+    t::LOG_GET,
+    t::TEXT_STATE_GET,
+    t::SET_DESC,
+    t::UPDATE_GET,
 ];
 /// Radio frames every client gets whatever their sequence number.
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> { m.lock().unwrap_or_else(|e| e.into_inner()) }
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
 /// CRC-16/CCITT-FALSE over the length, type, sequence and payload (oproto.js crc16).
 pub fn crc16(b: &[u8]) -> u16 {
@@ -124,7 +163,11 @@ pub fn crc16(b: &[u8]) -> u16 {
     for &x in b {
         crc ^= (x as u16) << 8;
         for _ in 0..8 {
-            crc = if crc & 0x8000 != 0 { (crc << 1) ^ 0x1021 } else { crc << 1 };
+            crc = if crc & 0x8000 != 0 {
+                (crc << 1) ^ 0x1021
+            } else {
+                crc << 1
+            };
         }
     }
     crc
@@ -159,7 +202,11 @@ impl Decoder {
     pub fn feed(&mut self, data: &[u8], now: Instant) -> Vec<Frame> {
         let mut out = Vec::new();
         for &byte in data {
-            if !self.buf.is_empty() && self.last.map_or(false, |l| now.saturating_duration_since(l) >= IDLE) {
+            if !self.buf.is_empty()
+                && self
+                    .last
+                    .map_or(false, |l| now.saturating_duration_since(l) >= IDLE)
+            {
                 self.buf.clear();
             }
             self.last = Some(now);
@@ -182,16 +229,25 @@ impl Decoder {
                         true
                     } else if b.len() < n + HEADER + 2 {
                         break;
-                    } else if crc16(&b[2..HEADER + n]) != (b[HEADER + n] as u16 | (b[HEADER + n + 1] as u16) << 8) {
+                    } else if crc16(&b[2..HEADER + n])
+                        != (b[HEADER + n] as u16 | (b[HEADER + n + 1] as u16) << 8)
+                    {
                         true
                     } else {
-                        out.push(Frame { ty: b[4], seq: b[5], payload: b[HEADER..HEADER + n].to_vec() });
+                        out.push(Frame {
+                            ty: b[4],
+                            seq: b[5],
+                            payload: b[HEADER..HEADER + n].to_vec(),
+                        });
                         self.buf.drain(..n + HEADER + 2);
                         continue;
                     }
                 };
                 if bad {
-                    let i = self.buf[1..].iter().position(|&x| x == SYNC0).map_or(self.buf.len(), |p| p + 1);
+                    let i = self.buf[1..]
+                        .iter()
+                        .position(|&x| x == SYNC0)
+                        .map_or(self.buf.len(), |p| p + 1);
                     self.buf.drain(..i);
                 }
             }
@@ -230,16 +286,53 @@ pub struct Grant {
     pub until: Option<Instant>,
 }
 
+/// KEY (the radio's own keys, which reach every menu) from a remote session. False: refused from every remote, as
+/// protocol §2 6 says. The one place to change if a full remote is to have it.
+pub const REMOTE_KEY_FOR_FULL: bool = false;
+
+/// What a guest may send besides `READS`: operating, never storing (protocol §2 6). An allow-list, so a type added
+/// later is refused until it is named here. JS8_SEND action 4 (automatic replies, held until restart) is refused apart.
+const GUEST_MAY: &[u8] = &[
+    t::PTT,
+    t::STATE_SET,
+    t::TEXT_SEND,
+    t::AUDIO,
+    t::FT8_CTL,
+    t::FT8_SEND,
+    t::PACKET,
+    t::JS8_TABLE,
+    t::JS8_CTL,
+    t::JS8_SEND,
+    t::KEY_LIST,
+    t::SAT_LIST,
+    t::SAT_CTL,
+    t::SSTV_SEND,
+    t::SSTV_PUT,
+];
+
 /// The hub's own role check of a paired remote's frame: Some((ERROR code, detail)) refuses it. Every remote: no
 /// REMOTE or PAIR of its own (the app says who it is and pairs through the radio's prompt), no crypt key over the LAN
-/// (ERROR 15, as the radio answers any link but USB and Bluetooth), and no row that switches the radio off. A guest
-/// also: no flashing, no settings (TIME_SET too), no KEY (the radio's keys reach every menu), no paired list or revoke.
+/// (ERROR 15, as the radio answers any link but USB and Bluetooth), no flashing (until the update job), no KEY
+/// (`REMOTE_KEY_FOR_FULL`), and no row that switches the radio off. A guest also: no settings (TIME_SET too), no paired
+/// list or revoke, no JS8 automatic replies, and nothing outside `READS` and `GUEST_MAY`.
 pub fn remote_rule(level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
-    let item = if p.len() >= 2 { Some(u16::from_le_bytes([p[0], p[1]])) } else { None };
+    let item = if p.len() >= 2 {
+        Some(u16::from_le_bytes([p[0], p[1]]))
+    } else {
+        None
+    };
     match ty {
         t::REMOTE | t::PAIR => return Some((ERR_ROLE, why::PAIRING)),
         t::KEY_SET => return Some((ERR_LINK, 0)),
-        t::SET_VALUE | t::SET_STEP | t::SET_TEXT if item.map_or(false, |i| POWER_OFF_ITEMS.contains(&i)) => {
+        t::FW_UPDATE | t::UPDATE_BEGIN | t::UPDATE_CHUNK | t::UPDATE_END => {
+            return Some((ERR_ROLE, why::FLASHING))
+        }
+        t::KEY if level == Level::Guest || !REMOTE_KEY_FOR_FULL => {
+            return Some((ERR_ROLE, why::KEYS))
+        }
+        t::SET_VALUE | t::SET_STEP | t::SET_TEXT
+            if item.map_or(false, |i| POWER_OFF_ITEMS.contains(&i)) =>
+        {
             return Some((ERR_ROLE, why::POWER_OFF))
         }
         _ => {}
@@ -248,13 +341,42 @@ pub fn remote_rule(level: Level, ty: u8, p: &[u8]) -> Option<(u8, u8)> {
         return None;
     }
     match ty {
-        t::FW_UPDATE | t::UPDATE_BEGIN | t::UPDATE_CHUNK | t::UPDATE_END => Some((ERR_ROLE, why::FLASHING)),
-        t::SET_VALUE | t::SET_STEP | t::SET_TEXT | t::MEM_SET | t::CHAN_SET | t::KEY_CLEAR | t::TIME_SET => {
-            Some((ERR_ROLE, why::SETTINGS))
-        }
-        t::KEY => Some((ERR_ROLE, why::KEYS)),
+        t::SET_VALUE
+        | t::SET_STEP
+        | t::SET_TEXT
+        | t::MEM_SET
+        | t::CHAN_SET
+        | t::KEY_CLEAR
+        | t::TIME_SET => Some((ERR_ROLE, why::SETTINGS)),
+        t::JS8_SEND if p.first() == Some(&4) => Some((ERR_ROLE, why::SETTINGS)),
         t::PAIR_LIST | t::PAIR_REVOKE => Some((ERR_ROLE, why::PAIRING)),
+        _ if READS.contains(&ty) || GUEST_MAY.contains(&ty) => None,
+        _ => Some((ERR_ROLE, why::GUEST)),
+    }
+}
+
+/// A frame that starts TX with no PTT frame, or stops it: (kind, true for a start). The kinds: 1 FT8 and FT4, 2 JS8's
+/// sends, 3 JS8's automatic replies, 4 PACKET, 0x100 + target each TEXT_SEND target.
+fn send_kind(ty: u8, p: &[u8]) -> Option<(u16, bool)> {
+    let a = p.first().copied().unwrap_or(0);
+    match ty {
+        t::FT8_SEND => Some((1, a != 0)),
+        t::JS8_SEND if a == 4 => Some((3, p.get(1..3).map_or(false, |v| v != [0, 0]))),
+        t::JS8_SEND => Some((2, a != 0)),
+        t::PACKET => Some((4, true)),
+        t::TEXT_SEND => Some((0x100 | a as u16, p.len() > 2)),
         _ => None,
+    }
+}
+
+/// The frame that stops a kind of `send_kind` (protocol §3: each needs no control).
+fn send_stop(kind: u16) -> (u8, Vec<u8>) {
+    match kind {
+        1 => (t::FT8_SEND, vec![0, 0, 0, 0]),
+        2 => (t::JS8_SEND, vec![0, 0, 0]),
+        3 => (t::JS8_SEND, vec![4, 0, 0]),
+        4 => (t::PTT, vec![0]),
+        k => (t::TEXT_SEND, vec![(k & 0xFF) as u8, 2]),
     }
 }
 
@@ -274,7 +396,9 @@ pub type Writer = Box<dyn FnMut(&[u8]) -> bool + Send>;
 pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 
 /// Today's policy: nothing is refused by role.
-pub fn allow_all(_: Role, _: u8, _: &[u8]) -> Option<u8> { None }
+pub fn allow_all(_: Role, _: u8, _: &[u8]) -> Option<u8> {
+    None
+}
 
 struct Client {
     role: Role,
@@ -291,7 +415,10 @@ struct Inner {
     clients: BTreeMap<u32, Client>,
     next: u32,
     seq: u8,
-    routes: HashMap<u8, (u32, u8, Instant)>,
+    /// The radio's sequence: the client, its own sequence, when the route ends, and whether it is a PAIR's.
+    routes: HashMap<u8, (u32, u8, Instant, bool)>,
+    /// The sends (`send_kind`) a paired remote started and nobody has stopped or replaced since: stopped when it goes.
+    sends: Vec<(u16, u32)>,
     dec: Decoder,
     ack: Option<Vec<u8>>,
     access: u8,
@@ -308,9 +435,29 @@ struct Inner {
 }
 
 impl Inner {
+    /// The next sequence, never one a waiting PAIR holds.
     fn next_seq(&mut self) -> u8 {
-        self.seq = self.seq.wrapping_add(1);
+        for _ in 0..256 {
+            self.seq = self.seq.wrapping_add(1);
+            if !self.routes.get(&self.seq).map_or(false, |r| r.3) {
+                break;
+            }
+        }
         self.seq
+    }
+    /// A paired remote's sends stop: its own detach, or its hold of control ended.
+    fn end_sends(&mut self, id: u32) {
+        let mine: Vec<u16> = self
+            .sends
+            .iter()
+            .filter(|s| s.1 == id)
+            .map(|s| s.0)
+            .collect();
+        self.sends.retain(|s| s.1 != id);
+        for k in mine {
+            let (ty, p) = send_stop(k);
+            self.hub_send(ty, &p);
+        }
     }
     fn to_radio(&mut self, ty: u8, seq: u8, payload: &[u8]) {
         if !self.closed {
@@ -329,7 +476,9 @@ impl Inner {
             }
         }
     }
-    fn reply(&mut self, id: u32, ty: u8, seq: u8, payload: &[u8]) { self.deliver(id, Delivery::Bytes(frame(ty, seq, payload))) }
+    fn reply(&mut self, id: u32, ty: u8, seq: u8, payload: &[u8]) {
+        self.deliver(id, Delivery::Bytes(frame(ty, seq, payload)))
+    }
     fn to_all(&mut self, bytes: &[u8]) {
         let ids: Vec<u32> = self.clients.keys().copied().collect();
         for id in ids {
@@ -355,6 +504,7 @@ impl Inner {
         if self.keyed_by == Some(id) {
             self.unkey();
         }
+        self.end_sends(id);
         if self.holder == Some(Holder::Remote(id)) {
             self.holder = None;
         }
@@ -366,7 +516,16 @@ impl Inner {
     }
     fn forward(&mut self, id: u32, f: &Frame, now: Instant) {
         let s = self.next_seq();
-        self.routes.insert(s, (id, f.seq, now));
+        let pair = f.ty == t::PAIR;
+        self.routes.insert(
+            s,
+            (
+                id,
+                f.seq,
+                now + if pair { PAIR_ROUTE_AGE } else { ROUTE_AGE },
+                pair,
+            ),
+        );
         self.to_radio(f.ty, s, &f.payload);
     }
 
@@ -416,14 +575,20 @@ impl Inner {
             t::HELLO if role == Role::Remote && self.ack.is_some() => {
                 let mut ack = self.ack.clone().unwrap_or_default();
                 if ack.len() > 10 {
-                    ack[10] = if self.lend(id) && self.access == CONTROL { CONTROL } else { LISTEN };
+                    ack[10] = if self.lend(id) && self.access == CONTROL {
+                        CONTROL
+                    } else {
+                        LISTEN
+                    };
                 }
                 self.reply(id, t::HELLO_ACK, f.seq, &ack);
             }
             t::CONTROL if f.payload.first().copied().unwrap_or(0) != 0 => {
                 let free = match role {
                     Role::Local => true,
-                    Role::Remote => self.holder.is_none() || self.holder == Some(Holder::Remote(id)),
+                    Role::Remote => {
+                        self.holder.is_none() || self.holder == Some(Holder::Remote(id))
+                    }
                 };
                 if !free {
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_OTHER]);
@@ -434,6 +599,7 @@ impl Inner {
                         if self.keyed_by == Some(r) {
                             self.unkey();
                         }
+                        self.end_sends(r);
                         self.reply(r, t::ACCESS, 0, &[LISTEN, REASON_OTHER]);
                     }
                 }
@@ -458,13 +624,15 @@ impl Inner {
                         if self.keyed_by == Some(id) {
                             self.unkey();
                         }
+                        self.end_sends(id);
                         self.holder = None;
                     }
                     self.reply(id, t::ACCESS, f.seq, &[LISTEN, REASON_GIVEN_BACK]);
                 }
             },
             ty => {
-                let read = READS.contains(&ty) || (ty == t::PTT && f.payload.first().copied().unwrap_or(0) == 0);
+                let read = READS.contains(&ty)
+                    || (ty == t::PTT && f.payload.first().copied().unwrap_or(0) == 0);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {
                         self.reply(id, t::ERROR, f.seq, &[code, ty, f.seq, 0]);
@@ -473,6 +641,12 @@ impl Inner {
                     if !self.lend(id) {
                         self.reply(id, t::ERROR, f.seq, &[ERR_LISTEN_ONLY, ty, f.seq, 0]);
                         return;
+                    }
+                }
+                if let Some((kind, start)) = send_kind(ty, &f.payload) {
+                    self.sends.retain(|s| s.0 != kind);
+                    if start && self.clients.get(&id).map_or(false, |c| c.grant.is_some()) {
+                        self.sends.push((kind, id));
                     }
                 }
                 if ty == t::PTT {
@@ -511,16 +685,32 @@ impl Inner {
             t::PTT_STATE => {
                 self.on_air = f.payload.first().copied().unwrap_or(0) != 0;
                 if !self.on_air {
-                    self.keyed_by = None;
+                    // The radio ended the key-up (a trip, the TX timer, its operator): a remote that held it is latched,
+                    // so its next PTT on repeat can't key again until it sends PTT off.
+                    if let Some(k) = self.keyed_by.take() {
+                        if let Some(c) = self.clients.get_mut(&k) {
+                            c.latched = c.grant.is_some();
+                        }
+                    }
                 }
             }
             t::METERS => self.meters = Some((f.payload.clone(), now)),
             _ => {}
         }
-        let routed = if TO_ALL.contains(&f.ty) { None } else { self.routes.get(&f.seq).copied() };
+        let routed = if TO_ALL.contains(&f.ty) {
+            None
+        } else if f.ty == t::PAIR_RESULT {
+            self.routes.remove(&f.seq)
+        } else {
+            self.routes.get(&f.seq).copied()
+        };
         match routed {
-            Some((id, seq, _)) if self.clients.contains_key(&id) => self.reply(id, f.ty, seq, &f.payload),
+            Some((id, seq, _, _)) if self.clients.contains_key(&id) => {
+                self.reply(id, f.ty, seq, &f.payload)
+            }
             Some(_) => {}
+            // A pairing's answer goes only to the client that asked: its device id isn't in it.
+            None if f.ty == t::PAIR_RESULT => {}
             None => self.to_all(&frame(f.ty, f.seq, &f.payload)),
         }
     }
@@ -543,6 +733,7 @@ impl Hub {
                 next: 0,
                 seq: 0,
                 routes: HashMap::new(),
+                sends: Vec::new(),
                 dec: Decoder::default(),
                 ack: None,
                 access: LISTEN,
@@ -564,13 +755,25 @@ impl Hub {
     }
 
     /// What `close` runs after its BYE: stop the reader, drop DTR and RTS.
-    pub fn set_closer(&self, f: Box<dyn FnOnce() + Send>) { *lock(&self.closer) = Some(f); }
+    pub fn set_closer(&self, f: Box<dyn FnOnce() + Send>) {
+        *lock(&self.closer) = Some(f);
+    }
 
     pub fn attach(&self, role: Role, sink: Sink) -> u32 {
         let mut g = lock(&self.inner);
         g.next += 1;
         let id = g.next;
-        g.clients.insert(id, Client { role, sink, dec: Decoder::default(), grant: None, last_seq: None, latched: false });
+        g.clients.insert(
+            id,
+            Client {
+                role,
+                sink,
+                dec: Decoder::default(),
+                grant: None,
+                last_seq: None,
+                latched: false,
+            },
+        );
         id
     }
 
@@ -579,7 +782,14 @@ impl Hub {
         let mut g = lock(&self.inner);
         g.next += 1;
         let id = g.next;
-        let c = Client { role: Role::Remote, sink, dec: Decoder::default(), grant: Some(grant), last_seq: None, latched: false };
+        let c = Client {
+            role: Role::Remote,
+            sink,
+            dec: Decoder::default(),
+            grant: Some(grant),
+            last_seq: None,
+            latched: false,
+        };
         g.clients.insert(id, c);
         id
     }
@@ -591,7 +801,9 @@ impl Hub {
         g.drop_gone();
     }
 
-    pub fn has_client(&self, id: u32) -> bool { lock(&self.inner).clients.contains_key(&id) }
+    pub fn has_client(&self, id: u32) -> bool {
+        lock(&self.inner).clients.contains_key(&id)
+    }
 
     /// A client's bytes. False: no such client.
     pub fn from_client(&self, id: u32, bytes: &[u8]) -> bool {
@@ -623,7 +835,7 @@ impl Hub {
     pub fn tick(&self) {
         let now = (self.clock)();
         let mut g = lock(&self.inner);
-        g.routes.retain(|_, r| now.saturating_duration_since(r.2) < ROUTE_AGE);
+        g.routes.retain(|_, r| now < r.2);
         if g.keyed_by.is_some() && now.saturating_duration_since(g.ptt_at) >= PTT_LAPSE {
             let k = g.keyed_by;
             g.unkey();
@@ -641,7 +853,11 @@ impl Hub {
             g.deliver(id, Delivery::Lost("session ended".into()));
             g.gone.push(id);
         }
-        if g.ack.is_some() && !g.closed && g.ping_at.map_or(true, |p| now.saturating_duration_since(p) >= PING_EVERY) {
+        if g.ack.is_some()
+            && !g.closed
+            && g.ping_at
+                .map_or(true, |p| now.saturating_duration_since(p) >= PING_EVERY)
+        {
             g.ping_at = Some(now);
             let token = (now.saturating_duration_since(g.born).as_millis() as u32).to_le_bytes();
             g.hub_send(t::PING, &token);
@@ -699,16 +915,32 @@ impl Hub {
         if g.closed || g.keyed_by != Some(id) || g.access != CONTROL || !g.lend(id) {
             return false;
         }
-        g.client_frame(id, Frame { ty: t::PTT, seq: 0, payload: vec![1] }, now, &self.policy);
+        g.client_frame(
+            id,
+            Frame {
+                ty: t::PTT,
+                seq: 0,
+                payload: vec![1],
+            },
+            now,
+            &self.policy,
+        );
         g.drop_gone();
         g.keyed_by == Some(id)
     }
-    pub fn holder(&self) -> Option<Holder> { lock(&self.inner).holder }
-    pub fn on_air(&self) -> bool { lock(&self.inner).on_air }
+    pub fn holder(&self) -> Option<Holder> {
+        lock(&self.inner).holder
+    }
+    pub fn on_air(&self) -> bool {
+        lock(&self.inner).on_air
+    }
     /// The latest METERS payload and its age.
     pub fn meters(&self) -> Option<(Vec<u8>, Duration)> {
         let now = (self.clock)();
-        lock(&self.inner).meters.as_ref().map(|(m, at)| (m.clone(), now.saturating_duration_since(*at)))
+        lock(&self.inner)
+            .meters
+            .as_ref()
+            .map(|(m, at)| (m.clone(), now.saturating_duration_since(*at)))
     }
 }
 
@@ -743,14 +975,25 @@ impl Mine {
         self.seq
     }
     /// One request and its reply, or the radio's ERROR about it, or a timeout.
-    fn request(&mut self, ty: u8, payload: &[u8], reply: u8, wait: Duration) -> Result<Vec<u8>, LinkErr> {
+    fn request(
+        &mut self,
+        ty: u8,
+        payload: &[u8],
+        reply: u8,
+        wait: Duration,
+    ) -> Result<Vec<u8>, LinkErr> {
         let seq = self.send(ty, payload);
         let end = Instant::now() + wait;
         loop {
             let left = end.saturating_duration_since(Instant::now());
             match self.rx.recv_timeout(left) {
                 Ok(f) if f.ty == reply && f.seq == seq => return Ok(f.payload),
-                Ok(f) if f.ty == t::ERROR && f.payload.len() >= 3 && f.payload[1] == ty && f.payload[2] == seq => {
+                Ok(f)
+                    if f.ty == t::ERROR
+                        && f.payload.len() >= 3
+                        && f.payload[1] == ty
+                        && f.payload[2] == seq =>
+                {
                     return Err(LinkErr::Radio { code: f.payload[0] })
                 }
                 Ok(_) => {}
@@ -815,25 +1058,44 @@ fn setting_value(p: &[u8]) -> Result<Answer, LinkErr> {
     if p.len() < 7 {
         return Err(LinkErr::Radio { code: 2 });
     }
-    Ok(Answer { value: Some(i32::from_le_bytes([p[3], p[4], p[5], p[6]])), ..Answer::default() })
+    Ok(Answer {
+        value: Some(i32::from_le_bytes([p[3], p[4], p[5], p[6]])),
+        ..Answer::default()
+    })
 }
 
 impl HubLink {
-    pub fn new(slot: Slot, wait: Duration) -> HubLink { HubLink { slot, mine: Mutex::new(None), wait } }
+    pub fn new(slot: Slot, wait: Duration) -> HubLink {
+        HubLink {
+            slot,
+            mine: Mutex::new(None),
+            wait,
+        }
+    }
 
-    pub fn with_slot(slot: Slot) -> HubLink { HubLink::new(slot, REPLY_WAIT) }
+    pub fn with_slot(slot: Slot) -> HubLink {
+        HubLink::new(slot, REPLY_WAIT)
+    }
 
     fn ptt_on(&self, m: &mut Mine) -> Result<Answer, LinkErr> {
         if m.hub.on_air() {
-            return Ok(Answer { on: Some(true), ..Answer::default() }); // on the air already, from the page or the radio
+            return Ok(Answer {
+                on: Some(true),
+                ..Answer::default()
+            }); // on the air already, from the page or the radio
         }
         m.send(t::PTT, &[1]);
         let end = Instant::now() + self.wait;
         loop {
-            match m.rx.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            match m
+                .rx
+                .recv_timeout(end.saturating_duration_since(Instant::now()))
+            {
                 Ok(f) if f.ty == t::PTT_STATE && f.payload.first() == Some(&1) => break,
                 Ok(f) if f.ty == t::PTT_STATE => {
-                    return Err(LinkErr::Refused { reason: f.payload.get(1).copied().unwrap_or(0) })
+                    return Err(LinkErr::Refused {
+                        reason: f.payload.get(1).copied().unwrap_or(0),
+                    })
                 }
                 Ok(f) if f.ty == t::ERROR && f.payload.get(1) == Some(&t::PTT) => {
                     return Err(LinkErr::Radio { code: f.payload[0] })
@@ -851,14 +1113,19 @@ impl HubLink {
         let flag = Arc::new(Mutex::new(true));
         m.keep = Some(flag.clone());
         let (hub, id) = (m.hub.clone(), m.id);
-        let _ = std::thread::Builder::new().name("hub-ptt".into()).spawn(move || loop {
-            std::thread::sleep(PTT_REPEAT);
-            let on = lock(&flag);
-            if !*on || !hub.repeat_ptt(id) {
-                break;
-            }
-        });
-        Ok(Answer { on: Some(true), ..Answer::default() })
+        let _ = std::thread::Builder::new()
+            .name("hub-ptt".into())
+            .spawn(move || loop {
+                std::thread::sleep(PTT_REPEAT);
+                let on = lock(&flag);
+                if !*on || !hub.repeat_ptt(id) {
+                    break;
+                }
+            });
+        Ok(Answer {
+            on: Some(true),
+            ..Answer::default()
+        })
     }
 }
 
@@ -874,25 +1141,38 @@ impl Link for HubLink {
                     dec.feed(&b, Instant::now())
                         .into_iter()
                         .filter(|f| LINK_READS.contains(&f.ty))
-                        .all(|f| !matches!(tx.try_send(f), Err(mpsc::TrySendError::Disconnected(_))))
+                        .all(|f| {
+                            !matches!(tx.try_send(f), Err(mpsc::TrySendError::Disconnected(_)))
+                        })
                 }
                 Delivery::Lost(_) => true,
             });
             let id = hub.attach(Role::Local, sink);
-            *g = Some(Mine { hub: hub.clone(), id, rx, seq: 0, keep: None });
+            *g = Some(Mine {
+                hub: hub.clone(),
+                id,
+                rx,
+                seq: 0,
+                keep: None,
+            });
         }
         let m = g.as_mut().ok_or(LinkErr::Link)?;
         if !hub.session_open() {
             m.stop_keep();
             return Err(LinkErr::Link);
         }
-        let needs = matches!(op, Op::SetState { .. } | Op::SetSetting { .. } | Op::Ptt { on: true });
+        let needs = matches!(
+            op,
+            Op::SetState { .. } | Op::SetSetting { .. } | Op::Ptt { on: true }
+        );
         if needs && !hub.has_control(m.id) {
             return Err(LinkErr::Control);
         }
         match op {
             Op::State => state_answer(&m.request(t::STATE_GET, &[], t::STATE, self.wait)?),
-            Op::SetState { fields } => state_answer(&m.request(t::STATE_SET, &state_set(&fields), t::STATE, self.wait)?),
+            Op::SetState { fields } => {
+                state_answer(&m.request(t::STATE_SET, &state_set(&fields), t::STATE, self.wait)?)
+            }
             Op::Meters => Ok(match hub.meters() {
                 Some((p, age)) if p.len() >= 6 => Answer {
                     signal_dbm_x10: Some(i16::from_le_bytes([p[0], p[1]])),
@@ -906,10 +1186,15 @@ impl Link for HubLink {
             Op::Ptt { on: false } => {
                 m.stop_keep();
                 m.send(t::PTT, &[0]);
-                Ok(Answer { on: Some(false), ..Answer::default() })
+                Ok(Answer {
+                    on: Some(false),
+                    ..Answer::default()
+                })
             }
             Op::Ptt { on: true } => self.ptt_on(m),
-            Op::GetSetting { item } => setting_value(&m.request(t::SET_GET, &item.to_le_bytes(), t::SETTING, self.wait)?),
+            Op::GetSetting { item } => {
+                setting_value(&m.request(t::SET_GET, &item.to_le_bytes(), t::SETTING, self.wait)?)
+            }
             Op::SetSetting { item, value } => {
                 let mut p = item.to_le_bytes().to_vec();
                 p.extend_from_slice(&value.to_le_bytes());
@@ -945,8 +1230,10 @@ pub async fn hub_open(
         .timeout(Duration::from_millis(100))
         .open()
         .map_err(|e| format!("{path}: {e}"))?;
-    port.write_request_to_send(rts).map_err(|e| format!("{path}: RTS: {e}"))?;
-    port.write_data_terminal_ready(dtr).map_err(|e| format!("{path}: DTR: {e}"))?;
+    port.write_request_to_send(rts)
+        .map_err(|e| format!("{path}: RTS: {e}"))?;
+    port.write_data_terminal_ready(dtr)
+        .map_err(|e| format!("{path}: DTR: {e}"))?;
     let reader = port.try_clone().map_err(|e| format!("{path}: {e}"))?;
     let port = Arc::new(Mutex::new(port));
     let w = port.clone();
@@ -1006,7 +1293,11 @@ pub async fn hub_open(
 
 /// The page's bytes for the radio. Plain JSON arguments, as `serial_write` had (Linux's postMessage IPC).
 #[tauri::command]
-pub async fn hub_write(state: tauri::State<'_, Hubs>, port: u32, data: Vec<u8>) -> Result<(), String> {
+pub async fn hub_write(
+    state: tauri::State<'_, Hubs>,
+    port: u32,
+    data: Vec<u8>,
+) -> Result<(), String> {
     let hub = lock(&state.slot).clone().ok_or("port closed")?;
     if hub.from_client(port, &data) {
         Ok(())

@@ -16,7 +16,10 @@ fn builtin_firmware(app: tauri::AppHandle, name: String) -> Result<Vec<u8>, Stri
     if name != "manifest.json" && name != "FW-NEW.bin" {
         return Err("not a file of the built-in firmware".into());
     }
-    app.asset_resolver().get(format!("firmware/{name}")).map(|a| a.bytes).ok_or_else(|| "none".into())
+    app.asset_resolver()
+        .get(format!("firmware/{name}"))
+        .map(|a| a.bytes)
+        .ok_or_else(|| "none".into())
 }
 
 fn main() {
@@ -29,7 +32,9 @@ fn main() {
     if args.iter().any(|a| a == "--list-radios") {
         match serial::list_radios() {
             Ok(found) if found.is_empty() => println!("No radio found on USB."),
-            Ok(found) => found.iter().for_each(|f| println!("{} {} {:04x}:{:04x}", f.path, f.model, f.vid, f.pid)),
+            Ok(found) => found
+                .iter()
+                .for_each(|f| println!("{} {} {:04x}:{:04x}", f.path, f.model, f.vid, f.pid)),
             Err(e) => println!("Could not list serial ports: {e}"),
         }
         return;
