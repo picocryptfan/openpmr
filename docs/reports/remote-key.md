@@ -19,8 +19,15 @@ The app sends REMOTE with the device's id for a client it relays (protocol §2 6
 - 42c60bf2: `docs/protocol.md` §2 6 and the KEY row.
 
 ## Tests
-- Not run yet: a merge check was running (`pgrep -f '[t]ools/merge-check.sh'`); the job waits for it.
+- None run. A merge check ran from before 22:31 UTC to at least 22:35 UTC (`pgrep -f '[t]ools/merge-check.sh'`), and the job's call budget ran out while it waited. The new checks have never been compiled: whether they pass is not known.
+- The firmware build was not run (the coordinator builds); the glue change compiles only there and in the cut test.
+
+## App part (remote-lan): not done
+`cargo-259` was running in `remote-lan` the whole time (`pgrep -f cargo-259`), so nothing there was edited. The exact change is the script `edit2.py` in the job's scratchpad folder (`remote-key/`), in words:
+- `app/src/hub.rs:256-259`: `REMOTE_KEY_FOR_FULL = true`, its comment saying a full session's KEY goes to the radio, which refuses its edits of the cutoff rows with ERROR 16; `:270-271` comment "KEY from a full session only".
+- `app/src/remote_tests.rs:264-265`: drop the full session's KEY refusal assert; send `f.tx(t::KEY, &[1, 0, 0])` after the FW_UPDATE refusal; `:270` expects `n(t::KEY)` = 1. The guest's KEY refusal (`:235`, `:247`) stays.
+- `docs/protocol.md` KEY row: the same text as this branch's KEY row, so the two merge cleanly.
 
 ## Next
-- Run `make build/test_linkkeys_glue build/test_opctl` in `firmware/` and both binaries, once no merge check runs.
-- App (`remote-lan`): `REMOTE_KEY_FOR_FULL = true` in `app/src/hub.rs:259`, its comments, and the same KEY-row text in its `docs/protocol.md`, once `pgrep -f cargo-259` shows none.
+1. In `firmware/`, once no merge check runs: `make build/test_linkkeys_glue build/test_opctl && ./build/test_linkkeys_glue && ./build/test_opctl`.
+2. Once `cargo-259` has ended: the app part above, then `cargo test` of `remote_tests` in `remote-lan`.
