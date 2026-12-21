@@ -15,8 +15,11 @@
 #define PMR171_OPROTO_GLUE_H
 #include <stdint.h>
 #include "usbd_cdc_if.h"
-/* USB interrupt: 1 when the packet is ours (and taken). */
+/* USB interrupt: how many bytes from the start of the packet are ours (and taken): 0 none, len all,
+ * fewer when a BYE ended the session inside it (the rest is the CAT's: bye-handoff). */
 int  Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
+/* Main loop: 1 while a link BYE the interrupt saw is still queued: the CAT's USB bytes wait behind it. */
+int  Pmr171Oproto_UsbCatWait(void);
 /* USB interrupt: a SET_CONTROL_LINE_STATE request's wValue. */
 void Pmr171Oproto_UsbLines(uint16_t wValue);
 /* The lines as UHSDR's FT-817 driver sees them: DTR as sent, RTS as the rule keys. */

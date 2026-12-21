@@ -39,6 +39,7 @@
 #include "rfp_board.h"
 #include "softi2c.h"
 #include "tuner.h"
+#include "oproto.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
 #endif
@@ -642,22 +643,29 @@ void Pmr171Tuner_LoadMatches(void)
     }
 }
 
-int Pmr171Tuner_ClearMemory(int slot)
+int Pmr171Tuner_ClearWhy(int slot)
 {
-    if (!setup() || ts.txrx_mode == TRX_MODE_TX || tuning || pend_start || !tun_mem_clear(&tn, slot))
-        return 0;   /* refused during TX and during a tune */
+    if (!setup())
+        return TUN_CLR_NO_TUNER;
+    const int why = tun_mem_clear_why(&tn, slot, ts.txrx_mode == TRX_MODE_TX, tuning || pend_start);
+    if (why)
+        return why;   /* refused during TX and during a tune */
     rec_dirty = 1;
     recall_req = 1;   /* the cleared match out on the next tick */
     change_n++;
-    return 1;
+    return TUN_CLR_OK;
 }
 
-int Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask)
+int Pmr171Tuner_ClearMemory(int slot) { return Pmr171Tuner_ClearWhy(slot) == TUN_CLR_OK; }
+
+int Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s)
 {
-    if (!setup() || k >= TUN_MEM_N || !tn.mem[k].stored)
+    tun_mem_row_t r;
+    memset(s, 0, sizeof *s);
+    if (!setup() || !tun_mem_row(&tn, k, &r))
         return 0;
-    *band = tn.mem[k].band; *hz = tun_mem_hz(&tn.mem[k]);   /* 0: carried over, anywhere on the band */
-    *side = tn.mem[k].side; *l_mask = tn.mem[k].l_mask; *c_mask = tn.mem[k].c_mask;
+    s->flags = r.flags; s->band = r.band; s->side = r.side; s->l_mask = r.l_mask; s->c_mask = r.c_mask;
+    s->hz = r.hz; s->swr_x100 = r.swr_x100;
     return 1;
 }
 
@@ -677,7 +685,7 @@ int         Pmr171Tuner_State(uint8_t *state, uint8_t *band, uint16_t *swr_x100,
 { (void)state; (void)band; (void)swr_x100; (void)readings; (void)end; return 0; }
 void        Pmr171Tuner_LoadMatches(void) { }
 int         Pmr171Tuner_ClearMemory(int slot) { (void)slot; return 0; }
-int         Pmr171Tuner_MemEntry(unsigned k, uint8_t *band, uint32_t *hz, uint8_t *side, uint8_t *l_mask, uint8_t *c_mask)
-{ (void)k; (void)band; (void)hz; (void)side; (void)l_mask; (void)c_mask; return 0; }
+int         Pmr171Tuner_ClearWhy(int slot) { (void)slot; return TUN_CLR_NO_TUNER; }
+int         Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s) { (void)k; memset(s, 0, sizeof *s); return 0; }
 
 #endif

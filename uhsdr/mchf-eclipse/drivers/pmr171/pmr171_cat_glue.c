@@ -111,6 +111,48 @@ static int ft817_put(enum cat_iface port, uint8_t c)
     ft817_port = (uint8_t)port;
     return Ft817Cat_AddDataOn(c, (uint8_t)port);
 }
+
+#ifdef PMR171_BOARD
+/* USB FT-817 bytes that came while a link BYE the interrupt saw was still queued ahead of them: they
+ * wait here, in order, until the main loop has taken the BYE, as the stock frames wait in rx_buf
+ * (#258 review 2, N2).  The interrupt moves the head, the main loop the tail. */
+#define FT817_HELD_SIZE 64u
+static volatile uint8_t  ft817_held[FT817_HELD_SIZE];
+static volatile uint32_t ft817_held_head, ft817_held_tail;
+#endif
+
+/* USB interrupt (or a one-byte packet): a USB byte for the FT-817 driver.  No room returns 0. */
+static int ft817_usb_put(uint8_t c)
+{
+#ifdef PMR171_BOARD
+    if (ft817_held_head != ft817_held_tail || Pmr171Oproto_UsbCatWait()) {
+        const uint32_t next = (ft817_held_head + 1u) % FT817_HELD_SIZE;
+        if (next == ft817_held_tail)
+            return 0;
+        ft817_held[ft817_held_head] = c;
+        ft817_held_head = next;
+        return 1;
+    }
+#endif
+    return ft817_put(CAT_IF_USB, c);
+}
+
+/* Main loop, before the FT-817 driver's pass: the held bytes go to it once the BYE ahead is taken,
+ * the interrupt masked so a packet arriving now queues behind them. */
+static void ft817_usb_release(void)
+{
+#ifdef PMR171_BOARD
+    if (ft817_held_head == ft817_held_tail || Pmr171Oproto_UsbCatWait())
+        return;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    while (ft817_held_tail != ft817_held_head) {
+        (void)ft817_put(CAT_IF_USB, ft817_held[ft817_held_tail]);
+        ft817_held_tail = (ft817_held_tail + 1u) % FT817_HELD_SIZE;
+    }
+    __set_PRIMASK(primask);
+#endif
+}
 static uint32_t pmr_last_ms;           /* main loop: when the open frame last grew */
 #define PMR171_FRAME_IDLE_MS 500u      /* a partial frame idle this long is dropped */
 
@@ -140,17 +182,30 @@ void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
         return;
 #ifdef PMR171_BOARD
     /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A */
-    if (!pmr_open && !Ft817Cat_Cloning() && Pmr171Oproto_UsbReceive(buf, len))
-        return;
+     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A;
+     * after a BYE, the bytes past it come here (bye-handoff) */
+    bool split = false;                     /* a BYE ended the link's bytes inside this packet */
+    if (!pmr_open && !Ft817Cat_Cloning()) {
+        const int took = Pmr171Oproto_UsbReceive(buf, len);
+        if (took > 0 && (uint32_t)took >= len)
+            return;
+        if (took > 0) {                     /* a BYE ended the session inside the packet: the rest is the CAT's */
+            buf += took;
+            len -= (uint32_t)took;
+            split = true;
+        }
+    }
+#else
+    const bool split = false;
 #endif
-    if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
+    /* after a split, a lone A5 is a stock frame's first byte (#258 review 10) */
+    if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5) || (split && len == 1 && buf[0] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
             (void)pmr_ring_put(buf[i]);
     } else {
         for (uint32_t i = 0; i < len; i++)
-            (void)ft817_put(CAT_IF_USB, buf[i]);
+            (void)ft817_usb_put(buf[i]);
     }
 }
 
@@ -159,7 +214,7 @@ int CatDriver_InterfaceBufferAddData(uint8_t c)
 {
     if (pmr_open)
         return pmr_ring_put(c);
-    return ft817_put(CAT_IF_USB, c);
+    return ft817_usb_put(c);
 }
 
 static void glue_send(enum cat_iface iface, const uint8_t *frame, size_t len)
@@ -1086,6 +1141,7 @@ void CatDriver_HandleProtocol(void)
 #endif
     pmr171_ft817_link.dev_state = ft817_port == CAT_IF_RS232 ? USBD_STATE_CONFIGURED
                                                              : hUsbDeviceFS.dev_state;
+    ft817_usb_release();   /* USB FT-817 bytes held behind a queued BYE (#258 review 2, N2) */
     ft817_service();
 }
 
@@ -1149,6 +1205,9 @@ static void cat_usb_service(void)
             rx_out = rx_in;
             cat_parser_init(&ctx.parser[CAT_IF_USB]);
             pmr_open = false;
+#ifdef PMR171_BOARD
+            ft817_held_tail = ft817_held_head;   /* held FT-817 bytes go with the link (#258 review 2, N2) */
+#endif
             was_connected = false;
         }
         /* every pass, not the edge only: a USB PTT-on still queued can key after the edge,
@@ -1161,7 +1220,12 @@ static void cat_usb_service(void)
         /* cat-unkey: the bytes up to here, and the last fall: a later fall comes after them all */
         const uint32_t head = rx_head, fall = cat_fall_at;
         was_connected = true;
-        while (rx_tail != head) {
+#ifdef PMR171_BOARD
+        const bool hold = Pmr171Oproto_UsbCatWait() != 0;   /* a link BYE queued ahead goes first (#258 review 5) */
+#else
+        const bool hold = false;
+#endif
+        while (!hold && rx_tail != head) {
             chunk[n++] = rx_buf[rx_tail];
             rx_tail = (rx_tail + 1) % PMR171_RX_SIZE;
             rx_out++;
@@ -1173,7 +1237,8 @@ static void cat_usb_service(void)
         if (n)
             cat_rx(&ctx, CAT_IF_USB, chunk, n);
         cat_dtr_gone(false);
-        pmr_frame_poll(grew);
+        if (!hold)
+            pmr_frame_poll(grew);
     }
 #ifdef PMR171_BOARD
     Pmr171Oproto_Poll(CatDriver_GetInterfaceState() == CAT_CONNECTED);

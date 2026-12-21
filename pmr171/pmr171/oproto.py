@@ -72,6 +72,9 @@ KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
 HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX
 TUNER_BANDS, TUNER_BAND_NONE, TUNER_END_MAX, TUNER_STATE_MAX = 12, 255, 20, 2
+TUNER_MEM_SLOTS, TUNER_MEM_ALL, TUNER_MEM_ROW = 24, 255, 11   # TUNER_MEM (tuner-link-mem): 24 slots of 11 bytes; TUNER_MEM_CLEAR's 255 is all
+TUNER_MEM_STORED, TUNER_MEM_CARRIED = 0x01, 0x02
+TUNER_CLEAR_WHY = {1: "the radio is transmitting", 2: "a tune is running or starting", 3: "no tuner"}   # ERROR 7's detail for a refused TUNER_MEM_CLEAR
 NOISE_FLAGS, NOISE_NR_MAX = 0x1F, 1
 WEFAX_W, WEFAX_PART, WEFAX_STATE_MAX = 1809, 640, 3
 SAT_SLOTS, SAT_ALL, SAT_NAME_MAX, SAT_LINE = 16, 255, 24, 69
@@ -177,6 +180,7 @@ class T(enum.IntEnum):
     HOP_STATE = 0xA4
     CRYPT_STATE = 0xA5
     TIME_SET = 0xA6
+    TUNER_MEM = 0xA7
     TUNER_STATE = 0xA8
     NOISE_STATE = 0xA9
     SAT_LIST = 0xAA
@@ -184,6 +188,7 @@ class T(enum.IntEnum):
     SAT_CLEAR = 0xAC
     SAT_CTL = 0xAD
     SAT_STATE = 0xAE
+    TUNER_MEM_CLEAR = 0xAF
     SSTV_ROW = 0xB0
     SSTV_SEND = 0xB1
     SSTV_PUT = 0xB2
@@ -298,6 +303,7 @@ _LAYOUT = {
     T.NOISE_STATE: ("BBIHH", ("flags", "nr_type", "nb_pulses", "notch_hz", "notch_bw_hz"), None),
     T.WEFAX_STATE: ("BHHhH", ("state", "lpm", "ioc", "offset_dhz", "lines"), None),
     T.SAT_CLEAR: ("B", ("slot",), None),
+    T.TUNER_MEM_CLEAR: ("B", ("slot",), None),
     T.SAT_CTL: ("BBIIBiii", ("action", "slot", "down_hz", "up_hz", "pos", "lat_e7", "lon_e7", "alt_dm"), None),
     T.SAT_STATE: ("BBBBHhiiiIIIIIB", ("state", "slot", "time_src", "pos_src", "az_x10", "el_x10", "rate_mms", "rx_hz",
                                       "tx_hz", "down_hz", "up_hz", "rise_s", "peak_s", "set_s", "peak_el"), None),
@@ -315,7 +321,7 @@ _SET_FIELDS = ((0x01, "rx_hz", "I"), (0x02, "tx_hz", "I"), (0x04, "mode", "B"),
 
 CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
-                 T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.SSTV_PUT,
+                 T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.SSTV_PUT,
                  T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
                  T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ}   # and PTT on; PACKET from a client sends it
 
@@ -531,6 +537,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.NOISE_STATE and (f["flags"] & ~NOISE_FLAGS or f["nr_type"] > NOISE_NR_MAX))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)
+           or (mtype == T.TUNER_MEM_CLEAR and f["slot"] >= TUNER_MEM_SLOTS and f["slot"] != TUNER_MEM_ALL)
            or (mtype == T.SAT_CTL and (f["action"] > 1 or f["pos"] > 1
                                        or (f["action"] == 1 and (f["slot"] >= SAT_SLOTS or f["down_hz"] == 0))
                                        or (f["pos"] and (abs(f["lat_e7"]) > 900000000 or abs(f["lon_e7"]) > 1800000000))))
@@ -952,6 +959,47 @@ def _sat_set_decode(p: bytes) -> dict:
             "line1": p[2 + n:2 + n + SAT_LINE].decode("latin-1"), "line2": p[2 + n + SAT_LINE:].decode("latin-1")}
 
 
+def _tuner_mem_check(s: dict, at: int) -> None:
+    if s["flags"] & ~(TUNER_MEM_STORED | TUNER_MEM_CARRIED) or (s["flags"] & TUNER_MEM_STORED and s["band"] >= TUNER_BANDS):
+        _bad(Err.BAD_VALUE, f"TUNER_MEM: slot {at}")
+
+
+def _tuner_mem_encode(f: dict) -> bytes:
+    if f.get("ask"):
+        return b""
+    slots = f.get("slots", [])
+    if len(slots) > TUNER_MEM_SLOTS:
+        _bad(Err.BAD_VALUE, f"TUNER_MEM: {len(slots)} slots")
+    out = bytes((len(slots),))
+    for i, s in enumerate(slots):
+        _tuner_mem_check(s, i)
+        out += struct.pack("<BBBBBIH", s["flags"], s["band"], s["side"], s["l_mask"], s["c_mask"], s["hz"], s["swr_x100"])
+    return out
+
+
+def _tuner_mem_decode(p: bytes) -> dict:
+    """An ask is empty; the radio's list is u8 n then n rows of 11 bytes: flags, band, side, l_mask, c_mask, u32 Hz, u16 SWR x100."""
+    if not p:
+        return {"ask": True}
+    if p[0] > TUNER_MEM_SLOTS:
+        _bad(Err.BAD_VALUE, f"TUNER_MEM: {p[0]} slots")
+    if len(p) != 1 + p[0] * TUNER_MEM_ROW:
+        _bad(Err.BAD_LENGTH, f"TUNER_MEM: {len(p)} bytes for {p[0]} slots")
+    slots = []
+    for i in range(p[0]):
+        s = dict(zip(("flags", "band", "side", "l_mask", "c_mask", "hz", "swr_x100"),
+                     struct.unpack_from("<BBBBBIH", p, 1 + i * TUNER_MEM_ROW)))
+        _tuner_mem_check(s, i)
+        slots.append(s)
+    return {"ask": False, "slots": slots}
+
+
+def tuner_clear_why(detail: int) -> str:
+    """The reason in ERROR 7's detail when TUNER_MEM_CLEAR was refused (0 or an unknown one: busy, no reason given)."""
+    return TUNER_CLEAR_WHY.get(detail, "busy")
+
+
+_JS8_CODEC[T.TUNER_MEM] = (_tuner_mem_encode, _tuner_mem_decode)
 _JS8_CODEC[T.SAT_LIST] = (_sat_list_encode, _sat_list_decode)
 _JS8_CODEC[T.SAT_SET] = (_sat_set_encode, _sat_set_decode)
 

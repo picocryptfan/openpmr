@@ -74,6 +74,9 @@ static volatile uint8_t  op_gap[OP_RING / 8u];
 static volatile uint32_t op_overflows;      /* USB packets cut at a full ring */
 static volatile uint32_t op_head, op_tail;
 static volatile bool     op_open;          /* one of our frames is open: every packet is ours */
+static struct oproto_usb  op_usb;           /* bye-handoff: the frames' ends as they arrive, and the byte counts
+                                             * (in, bye_at: interrupt; out, and bye at a decoded HELLO or BYE:
+                                             * main loop, bye with the interrupt masked) */
 static struct rtsrule     rts;              /* fed by the USB interrupt; HELLO and close with it masked */
 static CdcVcp_CtrlLines_t rts_view;
 static bool inited, was_connected;
@@ -141,28 +144,51 @@ static void kiss_access(struct kiss_port *k)
 /* ---- USB interrupt ---------------------------------------------------- */
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
-    if (len == 0)
-        return 0;
-    /* While no frame of ours is open the main loop doesn't touch the decoder,
-     * so its idle state is safe to read here. */
-    /* Once a HELLO claimed the port, every packet is ours until DTR falls (protocol.md 1). */
-    /* KISS likewise: kp[0] is only changed by the main loop while op_open. */
-    if (!op_open && !rts.hello && !oproto_link_wants(&ports[0].link, buf, len, HAL_GetTick())
-        && !kiss_port_wants(&kp[0], buf, len, HAL_GetTick()))
-        return 0;
-    op_open = true;
-    for (uint32_t i = 0; i < len; i++) {
-        const uint32_t next = (op_head + 1u) % OP_RING;
-        if (next == op_tail) {              /* full: our decoder's CRC drops its frame; KISS has none, */
-            op_gap[op_head >> 3] |= (uint8_t)(1u << (op_head & 7u));   /* so its frame is cut at the gap */
-            op_overflows++;
-            break;
+    const uint32_t now = HAL_GetTick();
+    uint32_t took = 0;
+    while (took < len) {
+        const uint8_t *const p = buf + took;
+        const uint32_t n = len - took;
+        /* Master's gate (a HELLO's claim holds every packet until DTR falls, protocol.md 1), but for the
+         * CAT frame after a BYE: oproto_usb_route.  The main loop touches the decoder and kp[0] only while
+         * bytes are queued (op_open), so they are read here only while it is clear (#258 review 6). */
+        const bool idle = !op_open;
+        const bool busy = idle && oproto_dec_busy(&ports[0].link.dec, now);
+        const bool kiss = idle && !busy && kiss_port_wants(&kp[0], p, n, now);
+        const uint32_t byes = op_usb.byes;
+        const uint32_t k = (uint32_t)oproto_usb_route(&op_usb, p, n, !idle, rts.hello, busy, kiss, now);
+        if (k == 0)
+            break;                          /* the rest is the CAT's */
+        op_open = true;
+        for (uint32_t i = 0; i < k; i++) {
+            const uint32_t next = (op_head + 1u) % OP_RING;
+            if (next == op_tail) {          /* full: our decoder's CRC drops its frame; KISS has none, */
+                op_gap[op_head >> 3] |= (uint8_t)(1u << (op_head & 7u));   /* so its frame is cut at the gap */
+                op_overflows++;
+                break;
+            }
+            op_buf[op_head] = p[i];
+            op_head = next;
+            op_usb.in++;
         }
-        op_buf[op_head] = buf[i];
-        op_head = next;
+        if (op_usb.byes != byes)
+            op_usb.bye_at = op_usb.in;             /* the session ends here: a HELLO decoded before it doesn't reopen it */
+        took += k;
     }
-    op_rx_ms = HAL_GetTick();               /* the keep-alive and the idle timeout count from here */
-    return 1;
+    if (took)
+        op_rx_ms = now;                     /* the keep-alive and the idle timeout count from here */
+    return (int)took;
+}
+
+int Pmr171Oproto_UsbCatWait(void)
+{
+    if (!inited)
+        return 0;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const bool w = oproto_usb_cat_wait(&op_usb);
+    __set_PRIMASK(primask);
+    return w ? 1 : 0;
 }
 
 void Pmr171Oproto_UsbLines(uint16_t wValue)
@@ -918,8 +944,10 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         Pmr171Menu_PushReset();
         const uint32_t primask = __get_PRIMASK();
         __disable_irq();
-        if (P == &ports[0])
+        if (P == &ports[0]) {
             rtsrule_hello(&rts);                /* RTS keys nothing now, until DTR falls */
+            oproto_usb_hello(&op_usb);          /* bye-handoff: claimed again, unless a BYE is queued after this HELLO */
+        }
         __set_PRIMASK(primask);
         uint8_t n = 0;
         for (uint8_t i = 0; i < m->u.hello.name_len && n < OPROTO_NAME_MAX; i++) {
@@ -936,6 +964,12 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         break;
     }
     case OP_BYE:
+        if (P == &ports[0]) {               /* the tracker may have lost this BYE (a bad frame before it): it ends */
+            const uint32_t pm = __get_PRIMASK();   /* the session here too (#258 review 7) */
+            __disable_irq();
+            oproto_usb_byed(&op_usb);
+            __set_PRIMASK(pm);
+        }
         Pmr171Sstv_SessionEnd((int)(P - ports));
         streams_off();
         ctl_msg(l, seq, m, now);
@@ -1261,6 +1295,24 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         }
         break;
     }
+    case OP_TUNER_MEM:                      /* tuner-link-mem: the saved matches; the link takes CLEAR in control only */
+    case OP_TUNER_MEM_CLEAR: {
+        static struct oproto_msg a;
+        const int why = m->type != OP_TUNER_MEM_CLEAR ? 0
+            : Pmr171Tuner_ClearWhy(m->u.tuner_mem_clear.slot == OPROTO_TUNER_MEM_ALL ? -1 : (int)m->u.tuner_mem_clear.slot);
+        if (why) {                          /* ERROR 7, the reason as detail: 1 TX, 2 a tune, 3 no tuner */
+            struct oproto_msg e = { .type = OP_ERROR };
+            e.u.error.code = OPE_BUSY; e.u.error.about_type = m->type; e.u.error.about_seq = seq; e.u.error.detail = (uint8_t)why;
+            oproto_link_send(l, &e, seq);
+            break;
+        }
+        memset(&a, 0, sizeof a);
+        a.type = OP_TUNER_MEM; a.u.tuner_mem.n = OPROTO_TUNER_MEM_SLOTS;
+        for (unsigned k = 0; k < OPROTO_TUNER_MEM_SLOTS; k++)
+            (void)Pmr171Tuner_MemEntry(k, &a.u.tuner_mem.slot[k]);
+        oproto_link_send(l, &a, seq);
+        break;
+    }
     case OP_SAT_CTL: {                      /* the link takes a track in control only, a stop from any */
         static struct oproto_msg a;
         Pmr171Sat_Ctl(m->u.sat_ctl.action, m->u.sat_ctl.slot, m->u.sat_ctl.down_hz, m->u.sat_ctl.up_hz,
@@ -1551,6 +1603,7 @@ static void usb_pass(uint32_t now)
         }
         const uint8_t b = op_buf[op_tail];
         op_tail = (op_tail + 1u) % OP_RING;
+        op_usb.out++;
         if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
             oproto_link_rx(&P->link, &b, 1, rx_ms);
     }
@@ -1608,6 +1661,7 @@ void Pmr171Oproto_Poll(int connected)
             op_tail = op_head;
             memset((void *)op_gap, 0, sizeof op_gap);   /* the bytes are gone, and their gaps */
             op_open = false;
+            oproto_usb_init(&op_usb);
             rtsrule_close(&rts);
             op_dtr = false;
             op_lines++;                     /* gone: as DTR falling */

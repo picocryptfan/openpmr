@@ -47,7 +47,7 @@
     KEY_LIST: 0xA0, KEY_SET: 0xA1, KEY_CLEAR: 0xA2,
     HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
     TIME_SET: 0xA6,
-    TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
+    TUNER_MEM: 0xA7, TUNER_MEM_CLEAR: 0xAF, TUNER_STATE: 0xA8, NOISE_STATE: 0xA9,
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
@@ -227,6 +227,8 @@
     [T.SAT_LIST]: ['', [], ['raw', 'rest', null, false]], // sat.js listParse reads the radio's list
     [T.SAT_SET]: ['', [], ['raw', 'rest', null, false]],  // sat.js setPayload
     [T.SAT_CLEAR]: ['B', ['slot']],
+    [T.TUNER_MEM]: ['', [], ['raw', 'rest', null, false]], // tuner-mem-ui.js listParse reads the radio's list
+    [T.TUNER_MEM_CLEAR]: ['B', ['slot']],
     [T.SAT_CTL]: ['BBIIBiii', ['action', 'slot', 'down_hz', 'up_hz', 'pos', 'lat_e7', 'lon_e7', 'alt_dm']],
     [T.SSTV_ROW]: ['BBHH', ['pic', 'mode', 'row', 'x0'], ['px', 'rest', 320, false]],
     [T.SSTV_PUT]: ['BBHH', ['pic', 'mode', 'row', 'x0'], ['px', 'rest', 320, false]],
@@ -248,7 +250,7 @@
   const SET_FIELDS = [[0x01, 'rx_hz', 'I'], [0x02, 'tx_hz', 'I'], [0x04, 'mode', 'B'],
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-30 (1-25 before steps-30)
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
-    T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
+    T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
     T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE, T.TX_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
