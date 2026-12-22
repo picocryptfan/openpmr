@@ -220,8 +220,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 .js8 td.msg { font-family: var(--mono); width: 100%; overflow-wrap: anywhere; } .js8 tr.cq td.msg { font-weight: 700; }
 @media (max-width: 30rem) { .js8 .dt { display: none; } }
 @media (max-width: 30rem) { #ft8-table .dt { display: none; } #ft8-table th, #ft8-table td { padding: var(--s1); } }
-#dfu-steps li.done { color: var(--muted, #666); }
-#dfu-steps li.now { font-weight: bold; }
+#upd-steps li.done { color: var(--muted, #666); }
+#upd-steps li.now { font-weight: bold; }
 /* nav-shell: the side list, the views, the scope beside them, and the phone's bottom bar (docs/app-nav-design.md §3).
    A laptop: the strip across the top, then the side list, the view with the notices, then the scope; on Operate ›
    Receive, whose view is short, the scope takes the wider share. Under 64rem the scope goes above the view; under 40rem
@@ -966,28 +966,6 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <p class="hint">Puts new firmware on the radio, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
   <p id="dfu-fw">Looking for the firmware that came with this app...</p>
   <div class="row"><button id="dfu-start" type="button" class="main">Update the radio</button> <span id="dfu-start-why" class="hint"></span></div>
-  <div id="dfu-flow" hidden>
-    <ol id="dfu-steps">
-      <li data-step="restart">Restart the radio into its updater</li>
-      <li data-step="connect">Connect to the updater</li>
-      <li data-step="backup">Back up the radio</li>
-      <li data-step="write">Write and check</li>
-    </ol>
-    <p id="dfu-say" class="notice"></p>
-    <div class="row">
-      <button id="dfu-ask" type="button" class="main">Restart the radio into its updater</button>
-      <button id="dfu-skip" type="button">It's in the updater already</button>
-      <button id="dfu-connect" type="button" class="main" hidden>Connect to the updater</button>
-      <button id="dfu-backup" type="button" class="main" hidden>Back up again</button>
-      <button id="dfu-write" type="button" class="main" hidden>Write and check</button>
-      <progress id="dfu-progress" max="1" value="0" hidden></progress>
-    </div>
-    <p id="dfu-off" class="hint"></p>
-    <p id="dfu-why" role="status" aria-live="polite"></p>
-    <p id="dfu-recover" class="notice tx" hidden></p>
-    <p><span id="dfu-saved"></span></p>
-    <p><button id="dfu-leave" type="button">Leave without writing</button> <span id="dfu-leave-why" class="hint"></span></p>
-  </div>
   <div id="upd-flow" hidden>
     <ol id="upd-steps">
       <li data-step="backup">Back up the radio</li>
@@ -1015,7 +993,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <details id="dfu-details"><summary>Details</summary>
     <ul id="dfu-checks"></ul>
     <ul id="dfu-kept" aria-label="Backups kept in this browser"></ul>
-    <p class="hint">The page writes only the app's flash sectors (1 to 9) through the chip's own ROM updater (DFU), writes the vector table last and reads everything back before the radio restarts. Sector 0 (the bootloader), sectors 10 to 15 and the option bytes are never touched. The updater shows up as "DFU in FS Mode", USB id 0483:df11: on Linux it needs the udev rule the start script offers to install, on Windows the WinUSB driver. A radio whose firmware can't restart into the updater gets there with the SWD steps in <code>docs/device-runs.md</code>; if the updater is gone, the stock file on a USB stick brings the radio back (<code>docs/install.md</code>).</p>
+    <p class="hint">The radio's own writer puts the image in the app's flash sectors (1 to 9) and checks it before the radio restarts. Sector 0 (the bootloader) and the radio's calibration are never touched. A radio whose firmware can't update itself over the cable takes the USB stick update (<code>docs/install.md</code>).</p>
   </details>
 </section>
 </div>
@@ -1126,9 +1104,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="repeaters-ui.js"></script>
 <script src="fwimage.js"></script>
 <script src="serial-update.js"></script>
-<script src="dfu.js"></script>
-<script src="dfu-flow.js"></script>
-<script src="dfu-ui.js"></script>
+<script src="update-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
 <script src="sweep.js"></script>

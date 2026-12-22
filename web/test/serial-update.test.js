@@ -12,8 +12,6 @@ const L = require('../link.js');
 const I = require('../fwimage.js');
 const S = require('../serial-update.js');
 const R = require('../relink.js');
-const F = require('../dfu-flow.js');
-const D = require('../dfu.js');
 
 const T = O.T, SECTOR = I.SECTOR, SIZE = I.APP_END - I.APP_BASE;
 const hash = b => new Uint8Array(crypto.createHash('sha256').update(b).digest());
@@ -185,13 +183,12 @@ const NEW = image(2 * SECTOR + 5000, 7);
 async function backedUp(o) { const r = rig(o); await r.open(); await r.upd.backup(); return r; }
 const written = r => r.radio.flash.subarray(0, NEW.length);
 
-test('the path: the radio\'s writer with bit 28, else the ROM updater; dfu.js still gives the moved functions', async () => {
+test('the path: the radio\'s writer with bit 28, else the ROM updater', async () => {
   const a = rig(), b = rig({ caps: 0 });
   await a.open(); await b.open();
   assert.equal(S.pathFor(a.session()), 'serial');
   assert.equal(S.pathFor(b.session()), 'rom');
   assert.equal(S.pathFor(null), 'rom');
-  for (const k of ['checkImage', 'backupVerdict', 'planBackups', 'pruneBackups', 'memoryStore', 'openStore', 'backupName']) assert.equal(D[k], I[k], k);
 });
 
 test('backup: FLASH_READ sector by sector, the blank sectors skipped, a startable verdict, kept and pruned', async () => {
@@ -228,19 +225,6 @@ test('backup without bit 28: FLASH_READ answered, so no ROM updater; all 9 secto
   const old = rig({ caps: 0, noRead: true });
   await old.open();
   assert.equal(await S.canRead(old.session()), false);
-});
-
-test('the ROM flow uses the backup taken over the link, with no backup through the updater', async () => {
-  const r = rig({ caps: 0 });
-  await r.open();
-  const rec = await r.upd.backup();
-  class Dfu { async open() { return this; } useKeptBackup(b) { this.backup = b; } markUnfinished() {} }
-  const flow = new F.Flow(Object.assign({}, D, { Dfu }), { store: r.store });
-  flow.linkBackup = rec;
-  const c = await flow.connect({});
-  assert.equal(c.linked, rec);
-  assert.equal(flow.dfu.backup, rec.bytes);
-  assert.equal(F.stepOf({ dfu: { backup: flow.dfu.backup } }), 'write');
 });
 
 test('write over USB: the confirm, a window of 16, chunks in order, vectors last, the restart checked, the mark cleared', async () => {
@@ -339,7 +323,7 @@ test('a new firmware without UPDATE_GET: the writer\'s own check stands', async 
   assert.equal(await r.store.getMark(), null);
 });
 
-// The page as app.js and dfu-ui.js run it in the app, over its own bridge (no navigator.serial): the radio found again
+// The page as app.js and update-ui.js run it in the app, over its own bridge (no navigator.serial): the radio found again
 // by its USB ids and serial number (another radio of the same model on the bus), HELLO, then app.js's start-up requests.
 function appRig(o) {
   const radio = new FakeRadio(Object.assign({ busy: true, goneMs: 1500, eraseMs: 2500, newRelease: 'OpenPMR 1.1' }, o)), store = I.memoryStore();

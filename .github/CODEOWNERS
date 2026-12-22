@@ -46,8 +46,7 @@
 /firmware/norflash/   @picocryptfan @aramder
 /firmware/eepromcal/  @picocryptfan @aramder
 /firmware/calib/      @picocryptfan @aramder
-/web/dfu.js           @picocryptfan @aramder
-/web/dfu-flow.js      @picocryptfan @aramder
+/web/update-ui.js     @picocryptfan @aramder
 /web/serial-update.js @picocryptfan @aramder
 /web/fwimage.js       @picocryptfan @aramder
 /tools/make-update.py @picocryptfan @aramder

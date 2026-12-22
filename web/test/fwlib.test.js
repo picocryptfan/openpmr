@@ -6,8 +6,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs'), path = require('node:path'), os = require('node:os'), cp = require('node:child_process');
 const crypto = require('node:crypto');
 const L = require('../fwlib.js');
-const D = require('../dfu.js');
-const F = require('../dfu-flow.js');
+const I = require('../fwimage.js');
 
 function image(len) {
   const img = new Uint8Array(len);
@@ -66,11 +65,11 @@ test('channels: newest pre-release is testing, newest release is stable; drafts 
 test('download: the manifest and image by the octet-stream way, size, SHA-256 and checkImage before it is offered', async () => {
   const g = fakeGitHub();
   const ch = await L.listReleases(g.fx, TOKEN);
-  const c = await L.download(g.fx, TOKEN, ch.stable, D, F.sha256);
+  const c = await L.download(g.fx, TOKEN, ch.stable, I, I.sha256);
   assert.equal(c.ok, true, c.errs.join(';')); assert.equal(c.label, 'OpenPMR 0.4.0 (stable)');
   assert.equal(c.img.length % 32, 0); assert.equal(c.model, undefined); assert.equal(c.variant, undefined);   // names: not stated
   const g2 = fakeGitHub({ man: { model: 6, variant: 0 } });
-  const c2 = await L.download(g2.fx, TOKEN, (await L.listReleases(g2.fx, TOKEN)).stable, D, F.sha256);
+  const c2 = await L.download(g2.fx, TOKEN, (await L.listReleases(g2.fx, TOKEN)).stable, I, I.sha256);
   assert.equal(c2.model, 6); assert.equal(c2.variant, 0);   // integer ids go through
   for (const k of g.calls) assert.ok(k.url.startsWith('https://api.github.com/repos/picocryptfan/openpmr/'));
 });
@@ -81,7 +80,7 @@ test('download: a bad checksum, a short file and a bad image are refused, each s
     [{ bin: (() => { const b = image(4096); new DataView(b.buffer).setUint32(0, 0x20000000, true); return b; })() }, /can't be written: stack pointer/],
     [{ man: { sha256: 'xyz' } }, /incomplete description/]]) {
     const g = fakeGitHub(o), ch = await L.listReleases(g.fx, TOKEN);
-    const c = await L.download(g.fx, TOKEN, ch.testing, D, F.sha256);
+    const c = await L.download(g.fx, TOKEN, ch.testing, I, I.sha256);
     assert.equal(c.ok, false); assert.equal(c.img || null, null); assert.match(c.errs.join(' '), why);
   }
 });
@@ -91,17 +90,17 @@ test('a 401, a blocked fetch in a browser, and the same in the native app', asyn
   await assert.rejects(L.listReleases(g.fx, 'github_pat_wrongwrongwrongwrong0000'), e => e.status === 401 && /refused the token/.test(e.message) &&
     !/wrongwrong/.test(e.message));
   const b = fakeGitHub({ blocked: true }), ch = await L.listReleases(b.fx, TOKEN);
-  await assert.rejects(L.download(b.fx, TOKEN, ch.stable, D, F.sha256), e => e.blocked && /Use another file/.test(e.message) &&
+  await assert.rejects(L.download(b.fx, TOKEN, ch.stable, I, I.sha256), e => e.blocked && /Use another file/.test(e.message) &&
     e.link === 'https://github.com/picocryptfan/openpmr/releases/tag/v0.3.0');
   const n = fakeGitHub({ blocked: true, native: true });
-  await assert.rejects(L.download(n.fx, TOKEN, ch.stable, D, F.sha256), e => !e.blocked && /internet connection/.test(e.message));
+  await assert.rejects(L.download(n.fx, TOKEN, ch.stable, I, I.sha256), e => !e.blocked && /internet connection/.test(e.message));
 });
 
 test('public repository: the list and both files with no token and no Authorization header', async () => {
   const g = fakeGitHub(), ch = await L.listReleases(g.fx, '');
   assert.equal(ch.stable.tag, 'v0.3.0');
   assert.equal(ch.testing.tag, 'v0.4.0-rc1');
-  const got = await L.download(g.fx, '', ch.stable, D, F.sha256);
+  const got = await L.download(g.fx, '', ch.stable, I, I.sha256);
   assert.ok(got.ok, got.errs.join(' '));
   assert.equal(g.calls.length, 3);
   assert.ok(g.calls.every(c => !('Authorization' in c.opts.headers)));
@@ -148,7 +147,7 @@ test('the list: built in, GitHub newest first, kept backups newest first, anothe
   let list = L.choices({ builtIn, gh, got: {}, kept });
   assert.deepEqual(list.map(c => c.key), ['builtin', 'testing', 'stable', 'kept:2', 'kept:1', 'file']);
   assert.equal(L.defaultChoice(list), 'builtin');                          // stable not downloaded yet
-  const stable = await L.download(g.fx, TOKEN, gh.stable, D, F.sha256), testing = await L.download(g.fx, TOKEN, gh.testing, D, F.sha256);
+  const stable = await L.download(g.fx, TOKEN, gh.stable, I, I.sha256), testing = await L.download(g.fx, TOKEN, gh.testing, I, I.sha256);
   list = L.choices({ builtIn, gh, got: { stable, testing }, kept });
   assert.equal(L.defaultChoice(list), 'stable');                           // testing only when the user picks it
   assert.equal(list.find(c => c.key === 'testing').ready, true);
