@@ -5,7 +5,8 @@
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
 # pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
-# then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, and the EEPROM
+# then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, nm -u on the FT-817 driver's
+# object (it must not call ConfigStorage_WriteVariable: the CAT write guard, also in -rx), and the EEPROM
 # check's negative tests (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one,
 # and on tools/eeprom-negtest/tail_writer.c, a writer named as the tail of a longer symbol).
 # firmware-pmr171-rx: the same with -DPMR171_RX_ONLY (every TX request refused), the same
@@ -155,6 +156,21 @@ boolorder() {  # uhsdr_types.h must stop a PMR-171 file that brings <stdbool.h> 
   echo "bool order negative test ok: <stdbool.h> before uhsdr_types.h stops the build"
 }
 
+ft817guard() {  # ft817guard [object]: the FT-817 CAT driver must not reach the store write (cat-ee-guard)
+  # pmr171_ft817.c sends the driver's one ConfigStorage_WriteVariable call to its own refusing writer under
+  # PMR171_BOARD. nm -u on the object (an LTO object: nm lists its references, checked 22 Dec 2026) must name
+  # the store's read, so nm sees the driver's store calls, and must not name the write. Runs before the clean.
+  local o=${1:-$SRC/drivers/pmr171/pmr171_ft817.o} u
+  u=$(arm-none-eabi-nm -u "$o" 2>&1) || { echo "ft817 write guard check FAIL: nm failed on $o"; return 1; }
+  if ! grep -qw ConfigStorage_ReadVariable <<<"$u"; then
+    echo "ft817 write guard check FAIL: nm -u on $(basename "$o") doesn't name ConfigStorage_ReadVariable"; return 1
+  fi
+  if grep -qw ConfigStorage_WriteVariable <<<"$u"; then
+    echo "ft817 write guard check FAIL: $(basename "$o") calls ConfigStorage_WriteVariable (the CAT store write is unguarded)"; return 1
+  fi
+  echo "ft817 write guard check ok: $(basename "$o") reads the store and never calls ConfigStorage_WriteVariable"
+}
+
 boolscan() {  # boolscan <configflags>: no PMR-171 file reads a UHSDR header after <stdbool.h> (gcc -H), and its negative case
   "$PY" -I "$ROOT/tools/check-boolorder.py" "$SRC" "$OUT" -- "${common[@]}" CONFIGFLAGS="$1" firmware
 }
@@ -204,6 +220,7 @@ case $what in
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" "$legacylist" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171.elf" &&
+                     ft817guard &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
                      "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
                    if [ -r "$OUT/fw-i40h7.elf" ]; then
@@ -240,6 +257,7 @@ case $what in
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
+                     ft817guard &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-rx.elf" || rc=1 ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
