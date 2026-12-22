@@ -1,7 +1,7 @@
 #!/bin/bash
 # Publishes a firmware release on our repository (public since 6 Dec 2026), for the app's update flow (web/fwlib.js):
 # a "testing" release is a GitHub pre-release, a "stable" one a release. Each carries FW-NEW.bin and manifest.json, and,
-# when R has them, the source archives and SHA256SUMS (out/), the app's packages (app/*.deb, app/*.AppImage) and the
+# when R has them, the source archives and SHA256SUMS (out/), the app's packages (app/*.deb, app/*.AppImage, and the Windows installers app/*-setup.exe and app/*.msi, each only when the file is there) and the
 # tester zip (OpenPMR-*.zip). The tag goes on the main commit the source archive names (out/pmr171-open-source-<hash>).
 # Usage: tools/publish-firmware.sh R testing|stable [--dry-run]
 #   R: a release folder with out/FW-NEW.bin and out/manifest.json (name, version, file, size, sha256, model, variant).
@@ -49,6 +49,6 @@ if [ -n "$src" ]; then
   args+=(--target "$full")
 fi
 args+=("$bin" "$man")
-for f in "$R"/out/*.tar.gz "$R"/out/SHA256SUMS "$R"/app/*.deb "$R"/app/*.AppImage "$R"/OpenPMR-*.zip; do [ -f "$f" ] && args+=("$f"); done
+for f in "$R"/out/*.tar.gz "$R"/out/SHA256SUMS "$R"/app/*.deb "$R"/app/*.AppImage "$R"/app/*-setup.exe "$R"/app/*.msi "$R"/OpenPMR-*.zip; do [ -f "$f" ] && args+=("$f"); done
 if [ $dry = 1 ]; then printf 'dry run, would run:'; printf ' %q' "$GH" "${args[@]}"; echo; exit 0; fi
 exec "$GH" "${args[@]}" < /dev/null
