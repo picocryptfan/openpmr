@@ -61,6 +61,14 @@ int fwp_start(fwp_t *p, uint8_t link, const fw_begin_t *b)
     return fw_begin(&p->fw, link, b, p->battery_mv);
 }
 
+int fwp_start_stock(fwp_t *p, uint8_t link, const fw_begin_t *b)
+{
+    p->stock_ok = 1;
+    p->stock_size = b->size;
+    memcpy(p->stock_sha, b->sha256, 32);
+    return fw_begin_stock(&p->fw, link, b, p->battery_mv);
+}
+
 void fwp_link_lost(fwp_t *p, uint8_t link)
 {
     if (link > 1) return;
@@ -127,7 +135,11 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         b.variant = m.u.upd_begin.variant;
         b.chunk = m.u.upd_begin.chunk;
         memcpy(b.first, m.u.upd_begin.first, 32);
-        rc = fw_begin(&p->fw, link, &b, p->battery_mv);
+        b.stock = (m.u.upd_begin.flags & OPROTO_UPD_FLAG_STOCK) ? 1u : 0u;
+        if (!b.stock) rc = fw_begin(&p->fw, link, &b, p->battery_mv);
+        else if (p->stock_ok && b.size == p->stock_size && !memcmp(b.sha256, p->stock_sha, 32))
+            rc = fw_begin_stock(&p->fw, link, &b, p->battery_mv);   /* the checked file again: a cut write taken again */
+        else rc = FW_R_IMAGE;   /* a stock file the running firmware didn't check: its store wasn't erased for it */
         if (rc == FW_BUSY) break;
         state_msg(p, &r);
         if (rc > 0) { r.u.upd_state.state = FW_S_REFUSED; r.u.upd_state.reason = (uint8_t)rc; }

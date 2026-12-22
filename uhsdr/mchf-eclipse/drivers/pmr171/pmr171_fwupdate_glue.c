@@ -32,6 +32,9 @@ static fw_begin_t su_img;
 
 static uint32_t battery_mv(void) { return (uint32_t)pwmt.voltage * 10u; }
 
+HAL_StatusTypeDef Flash_Erase(uint32_t sector);   /* uhsdr_flash.c: through pmr171_flash_guard.h, sectors 10-13 only */
+static int store_erase(void *ctx, uint32_t sector) { (void)ctx; return Flash_Erase(sector) == HAL_OK ? 0 : -1; }
+
 /* UPDATE_STATE pushed to the link that asked: the confirm closed, or refused on Yes */
 static void su_tell(uint8_t state, uint8_t why)
 {
@@ -47,6 +50,12 @@ static void su_tell(uint8_t state, uint8_t why)
 uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
+    const fw_begin_t *img = b;
+    if (img->stock)          /* the maker's firmware: OpenPMR's store (10-13) goes first, the file checked again */
+    {
+        const uint8_t r = su_stock_erase(img, pmr171_rfpath_model, 0, store_erase, NULL);
+        if (r != FW_R_NONE) return r;
+    }
     su_handoff_fill(&h, b, port == 1 ? FW_LINK_BT : FW_LINK_USB, pmr171_rfpath_model, 0, battery_mv());
     Pmr171Update_Handoff(&h);
     return FW_R_NONE;

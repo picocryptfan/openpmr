@@ -462,3 +462,36 @@ int fw_hash(fw_t *w, uint32_t size, uint8_t out[32])
     fw_sha256_final(&s, out);
     return 0;
 }
+
+/* ---- stock mode: the known files, and the writer program's own sector check ---- */
+static const fw_known_t known[] = {
+    { FW_MODEL_PMR171, 1134400u, { 0x6e, 0xc1, 0x0f, 0x71, 0xd1, 0x3e, 0x7a, 0xca, 0x1e, 0x2c, 0xf4, 0xc2, 0x43, 0x73, 0x63, 0x71,
+          0xbb, 0x24, 0x47, 0xae, 0xe7, 0x10, 0x13, 0x44, 0x5a, 0xc9, 0xa5, 0x15, 0x6e, 0xaf, 0x92, 0x09 }, "PMR-171 V3.7.6" },   /* 1,134,380 bytes */
+    { FW_MODEL_PMR171, 1127552u, { 0x28, 0xe8, 0xd6, 0x8c, 0xec, 0xb8, 0x57, 0x1a, 0xa7, 0x82, 0x43, 0xdf, 0xa5, 0x15, 0x54, 0xa9,
+          0xa0, 0xe9, 0x58, 0xce, 0x9b, 0xe3, 0x0c, 0xe5, 0x0e, 0x19, 0x26, 0x9c, 0xb7, 0x40, 0xc1, 0x50 }, "PMR-171 V3.7.2" },
+    { FW_MODEL_PMR171, 1369216u, { 0xe6, 0xe4, 0x85, 0x4f, 0x59, 0x39, 0x47, 0x39, 0x63, 0x22, 0x0f, 0xf7, 0x81, 0xbc, 0x40, 0x8e,
+          0x25, 0x0f, 0x4a, 0xcd, 0x41, 0x8c, 0xa4, 0xf1, 0xf8, 0xda, 0x00, 0x9e, 0xb4, 0x43, 0x9b, 0x8a }, "PMR-171 V3.7.7" },   /* 1,369,200 bytes, to sector 11 */
+};
+
+const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model)
+{
+    if (!b || b->size == 0u || b->size > 0xFFFFFFE0u || b->model != model) return NULL;
+    const uint32_t padded = (b->size + 31u) & ~31u;
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (known[i].model == model && known[i].size == padded && !memcmp(known[i].sha256, b->sha256, 32))
+            return &known[i];
+    return NULL;
+}
+
+#define HW_TOP (FW_FLASH_BASE + 12u * FW_SECTOR_SIZE)   /* sector 12: the channel store, then the unit's own 14-15 */
+int fw_hw_sector_ok(const fw_t *w, uint32_t sector)
+{
+    if (sector == 0u || sector >= 12u) return 0;
+    return (w && w->stock) ? fw_stock_sector(w->stock, sector) : fw_guard_sector(sector);
+}
+
+int fw_hw_range_ok(const fw_t *w, uint32_t addr, uint32_t len)
+{
+    if (len == 0u || addr < FW_APP_BASE || addr >= HW_TOP || len > HW_TOP - addr) return 0;
+    return (w && w->stock) ? fw_stock_range(w->stock, addr, len) : fw_guard_range(addr, len);
+}

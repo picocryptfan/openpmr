@@ -72,6 +72,14 @@ static const uint8_t *rrest(struct rd *r, uint16_t *len)
 static bool upd_size_ok(uint32_t size) { return size >= 1u && size <= OPROTO_UPD_END; }
 static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= OPROTO_UPD_CHUNK_MAX && c % OPROTO_UPD_ALIGN == 0u; }
 static bool upd_span_ok(uint32_t off, uint32_t len) { return off <= OPROTO_UPD_END && len <= OPROTO_UPD_END - off; }
+/* a chunk may reach the end of sector 11 (stock mode); the writer holds it to its own image and guard */
+static bool upd_chunk_span_ok(uint32_t off, uint32_t len) { return off <= OPROTO_UPD_STOCK_END && len <= OPROTO_UPD_STOCK_END - off; }
+/* BEGIN's flags: none, or the stock flag alone; a stock image may reach sector 11 */
+static bool upd_begin_ok(uint32_t size, uint8_t flags)
+{
+    if (flags != 0u && flags != OPROTO_UPD_FLAG_STOCK) return false;
+    return size >= 1u && size <= (flags ? OPROTO_UPD_STOCK_END : OPROTO_UPD_END);
+}
 
 int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
 {
@@ -437,9 +445,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.text_state.target);
         break;
     case OP_UPDATE_BEGIN:
-        if (!upd_size_ok(m->u.upd_begin.size) || !upd_chunk_ok(m->u.upd_begin.chunk)) return -1;
+        if (!upd_begin_ok(m->u.upd_begin.size, m->u.upd_begin.flags) || !upd_chunk_ok(m->u.upd_begin.chunk)) return -1;
         w32(&w, m->u.upd_begin.size); wbytes(&w, m->u.upd_begin.sha256, 32u); w8(&w, m->u.upd_begin.model);
         w8(&w, m->u.upd_begin.variant); w16(&w, m->u.upd_begin.chunk); wbytes(&w, m->u.upd_begin.first, 32u);
+        if (m->u.upd_begin.flags) w8(&w, m->u.upd_begin.flags);   /* the flags byte only when a flag is set */
         break;
     case OP_UPDATE_STATE:
         w8(&w, m->u.upd_state.state); w8(&w, m->u.upd_state.reason); w32(&w, m->u.upd_state.next); w32(&w, m->u.upd_state.size);
@@ -447,7 +456,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         break;
     case OP_UPDATE_CHUNK:
         if (!m->u.upd_chunk.data || !upd_chunk_ok(m->u.upd_chunk.len) || m->u.upd_chunk.offset % OPROTO_UPD_ALIGN
-            || !upd_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return -1;
+            || !upd_chunk_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return -1;
         w32(&w, m->u.upd_chunk.offset); w32(&w, m->u.upd_chunk.crc); wbytes(&w, m->u.upd_chunk.data, m->u.upd_chunk.len);
         break;
     case OP_UPDATE_ACK:
@@ -1038,11 +1047,13 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     /* the serial update: exact lengths, so a short or long payload is refused */
     case OP_UPDATE_BEGIN:
-        if (n != OPROTO_UPD_BEGIN_LEN) return OPE_BAD_LENGTH;
+        if (n != OPROTO_UPD_BEGIN_LEN && n != OPROTO_UPD_BEGIN_STOCK_LEN) return OPE_BAD_LENGTH;
         m->u.upd_begin.size = r32(&r); memcpy(m->u.upd_begin.sha256, rbytes(&r, 32u), 32u);
         m->u.upd_begin.model = r8(&r); m->u.upd_begin.variant = r8(&r); m->u.upd_begin.chunk = r16(&r);
         memcpy(m->u.upd_begin.first, rbytes(&r, 32u), 32u);
-        if (!upd_size_ok(m->u.upd_begin.size) || !upd_chunk_ok(m->u.upd_begin.chunk)) return OPE_BAD_VALUE;
+        m->u.upd_begin.flags = n == OPROTO_UPD_BEGIN_STOCK_LEN ? r8(&r) : 0u;
+        if (n == OPROTO_UPD_BEGIN_STOCK_LEN && m->u.upd_begin.flags == 0u) return OPE_BAD_LENGTH;   /* no flag: 72 bytes */
+        if (!upd_begin_ok(m->u.upd_begin.size, m->u.upd_begin.flags) || !upd_chunk_ok(m->u.upd_begin.chunk)) return OPE_BAD_VALUE;
         break;
     case OP_UPDATE_STATE:
         if (n != OPROTO_UPD_STATE_LEN) return OPE_BAD_LENGTH;
@@ -1055,7 +1066,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (n < 8u || !upd_chunk_ok((uint32_t)(n - 8u))) return OPE_BAD_LENGTH;
         m->u.upd_chunk.offset = r32(&r); m->u.upd_chunk.crc = r32(&r);
         m->u.upd_chunk.len = (uint16_t)(n - 8u); m->u.upd_chunk.data = rbytes(&r, m->u.upd_chunk.len);
-        if (m->u.upd_chunk.offset % OPROTO_UPD_ALIGN || !upd_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return OPE_BAD_VALUE;
+        if (m->u.upd_chunk.offset % OPROTO_UPD_ALIGN || !upd_chunk_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return OPE_BAD_VALUE;
         break;
     case OP_UPDATE_ACK:
         if (n != 5u) return OPE_BAD_LENGTH;

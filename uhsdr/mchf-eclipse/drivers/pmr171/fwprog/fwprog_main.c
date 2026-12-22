@@ -110,8 +110,7 @@ static int fw_flash_hw_unlock(uint32_t bank)
 static int fw_flash_hw_erase(void *ctx, uint32_t sector)
 {
     uint32_t bank = sector >= 8u, r;
-    (void)ctx;
-    if (!fw_guard_sector(sector)) return -1;
+    if (!fw_hw_sector_ok((const fw_t *)ctx, sector)) return -1;   /* never 0 or 12-15; 1-9, or stock mode's reach */
     if (fw_flash_hw_wait(bank, 100u) || fw_flash_hw_unlock(bank)) return -1;
     FL_CCR(bank) = CCR_ALL;
     FL_CR(bank) = (FL_CR(bank) & ~(CR_SNB | CR_PSIZE | CR_PG)) | CR_PSIZE32 | CR_SER | ((sector & 7u) << 8);
@@ -127,8 +126,7 @@ static int fw_flash_hw_program(void *ctx, uint32_t addr, const uint8_t *word)
 {
     uint32_t bank = addr >= 0x08100000u, w[8], r;
     volatile uint32_t *dst = (volatile uint32_t *)addr;
-    (void)ctx;
-    if (!fw_guard_range(addr, FW_WORD) || (addr & 31u)) return -1;
+    if (!fw_hw_range_ok((const fw_t *)ctx, addr, FW_WORD) || (addr & 31u)) return -1;
     memcpy(w, word, sizeof w);
     if (fw_flash_hw_wait(bank, 100u) || fw_flash_hw_unlock(bank)) return -1;
     FL_CCR(bank) = CCR_ALL;
@@ -267,6 +265,7 @@ int main(void)
     ops.now_ms = op_now;
     ops.kick = op_kick;
     ops.changed = op_changed;
+    ops.ctx = &P.fw;           /* the flash driver's check follows the core's mode */
     fw_config_default(&cfg, h->model, h->variant);
     cfg.floor_mv = h->floor_mv;
     cfg.takeover_links = h->takeover_links;
@@ -277,7 +276,8 @@ int main(void)
     b.variant = h->image_variant;
     b.chunk = h->chunk;
     memcpy(b.first, h->first, 32);
-    (void)fwp_start(&P, h->link, &b);
+    b.stock = h->stock ? 1u : 0u;
+    (void)(b.stock ? fwp_start_stock(&P, h->link, &b) : fwp_start(&P, h->link, &b));
 
     for (;;) {
         size_t n;

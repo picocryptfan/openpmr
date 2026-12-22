@@ -84,6 +84,7 @@ typedef struct {                   /* UPDATE_BEGIN */
     uint8_t model, variant;        /* FW_NOT_STATED: not stated */
     uint16_t chunk;                /* data bytes a chunk: a multiple of 32, 32 to 992 */
     uint8_t first[32];             /* the image's first 32 bytes */
+    uint8_t stock;                 /* the flags byte's stock bit: the maker's firmware (su_begin_why, fwp_start_stock) */
 } fw_begin_t;
 
 typedef struct {                   /* UPDATE_STATE */
@@ -107,6 +108,11 @@ uint32_t fw_crc32(uint32_t crc, const void *p, size_t n);     /* IEEE (zlib's); 
 uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant);
 /* Stock mode's: the model stated, this radio's and in the layout table, the image up to the row's stock_last. */
 uint8_t fw_check_stock(const fw_begin_t *b, uint8_t model, uint8_t variant);
+/* The maker's files the running firmware takes in stock mode, by model: the padded image's size (a multiple of 32)
+   and SHA-256, as UPDATE_BEGIN states them. web/stockimage.js lists the same files by their own size and hash. */
+typedef struct { uint8_t model; uint32_t size; uint8_t sha256[32]; const char *name; } fw_known_t;
+/* The entry a BEGIN names (its size rounded up to 32, its SHA-256, its model this radio's); NULL: not a known file. */
+const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model);
 
 typedef struct {
     fw_ops_t ops;
@@ -143,4 +149,8 @@ int fw_hash(fw_t *w, uint32_t size, uint8_t out[32]);
 /* The only way to the flash's erase and program: guarded, -1 when refused. */
 int fw_flash_erase(fw_t *w, uint32_t sector);
 int fw_flash_program(fw_t *w, uint32_t addr, const uint8_t *word);
+/* The writer program's own check (fwprog_main.c), under the core's guard: never sector 0 and never 12-15,
+ * whatever the mode; inside that, the mode's reach (stock: 1 to the row's stock_last; an OpenPMR image: 1-9). */
+int fw_hw_sector_ok(const fw_t *w, uint32_t sector);
+int fw_hw_range_ok(const fw_t *w, uint32_t addr, uint32_t len);
 #endif

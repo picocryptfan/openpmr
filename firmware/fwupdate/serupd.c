@@ -4,7 +4,8 @@
 
 uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t battery_mv)
 {
-    uint8_t r = fw_check_image(b, model, variant);
+    uint8_t r = b->stock ? fw_check_stock(b, model, variant) : fw_check_image(b, model, variant);
+    if (r == FW_R_NONE && b->stock && !fw_stock_known(b, model)) r = FW_R_IMAGE;   /* only a file the list knows */
     if (r != FW_R_NONE) return r;
     r = fu_why(e);
     if (r != FU_W_NONE) return r;
@@ -51,6 +52,18 @@ void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t
     h->chunk = b->chunk;
     h->battery_mv = battery_mv > 0xFFFFu ? 0xFFFFu : (uint16_t)battery_mv;
     h->floor_mv = (uint16_t)SU_FLOOR_MV;
+    h->stock = b->stock ? 1u : 0u;
+}
+
+uint8_t su_stock_erase(const fw_begin_t *b, uint8_t model, uint8_t variant,
+                       int (*erase)(void *ctx, uint32_t sector), void *ctx)
+{
+    const fw_layout_t *l = fw_layout(model);
+    if (!b->stock || fw_check_stock(b, model, variant) != FW_R_NONE || !fw_stock_known(b, model) || !l
+        || l->store_first < 10u || l->store_last > 13u || l->store_first > l->store_last) return FW_R_IMAGE;
+    for (uint32_t s = l->store_first; s <= l->store_last; s++)
+        if (erase(ctx, s) != 0) return FW_R_FLASH;
+    return FW_R_NONE;
 }
 
 uint16_t su_held(const uint8_t *sector1, uint32_t sector_size)

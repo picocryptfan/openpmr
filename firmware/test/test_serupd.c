@@ -16,6 +16,7 @@ static void t_handoff(void)
 {
     static fw_handoff_t h;
     fw_begin_t b;
+    memset(&b, 0, sizeof b);
     for (unsigned i = 0; i < 32; i++) { b.sha256[i] = (uint8_t)(0x40 + i); b.first[i] = (uint8_t)(0x80 + i); }
     b.size = 1000003u; b.model = 6; b.variant = FW_NOT_STATED; b.chunk = 992;
     memset(&h, 0xEE, sizeof h);
@@ -32,9 +33,64 @@ static void t_handoff(void)
     CHECK(h.link == FW_LINK_USB && h.battery_mv == 0xFFFFu, "handoff: USB, the battery capped");
 }
 
+/* stock mode in the running firmware: the flag, the known list, the handoff field, the store's erase */
+static int er_list[16], er_n, er_fail_at = -1;
+static int er(void *ctx, uint32_t s) { (void)ctx; if (er_n < 16) er_list[er_n++] = (int)s; return (int)s == er_fail_at ? -1 : 0; }
+static void t_stock(void)
+{
+    static const uint8_t v377[32] = { 0xe6, 0xe4, 0x85, 0x4f, 0x59, 0x39, 0x47, 0x39, 0x63, 0x22, 0x0f, 0xf7, 0x81, 0xbc, 0x40, 0x8e, 0x25, 0x0f, 0x4a, 0xcd, 0x41, 0x8c, 0xa4, 0xf1, 0xf8, 0xda, 0x00, 0x9e, 0xb4, 0x43, 0x9b, 0x8a };
+    static const uint8_t v376[32] = { 0x6e, 0xc1, 0x0f, 0x71, 0xd1, 0x3e, 0x7a, 0xca, 0x1e, 0x2c, 0xf4, 0xc2, 0x43, 0x73, 0x63, 0x71, 0xbb, 0x24, 0x47, 0xae, 0xe7, 0x10, 0x13, 0x44, 0x5a, 0xc9, 0xa5, 0x15, 0x6e, 0xaf, 0x92, 0x09 };
+    static fw_handoff_t h;
+    const fu_env_t ok = { 0 }, txing = { 1, 0, 0 };
+    const uint32_t sp = FW_SP_LOW + 0x1000u, pc = FW_APP_BASE + 0x201u;
+    fw_begin_t b, x;
+    memset(&b, 0, sizeof b);
+    memcpy(b.first, &sp, 4); memcpy(b.first + 4, &pc, 4);
+    b.size = 1369200u; b.model = 6; b.variant = FW_NOT_STATED; b.chunk = 992; b.stock = 1; memcpy(b.sha256, v377, 32);
+    CHECK(su_begin_why(&ok, &b, 6, 0, 15000) == 0, "stock: V3.7.7 by its size and SHA-256 passes");
+    x = b; x.size = 1369216u;
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == 0, "stock: V3.7.7 by its padded size too");
+    x = b; x.sha256[31] ^= 1u;
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_IMAGE, "stock: one bit off the SHA-256 is refused (6)");
+    x = b; x.size = 1369248u;
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_IMAGE, "stock: another size is refused (6)");
+    x = b; x.stock = 0;
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_IMAGE, "the V3.7.7 BEGIN without the stock flag: past sector 9 (6)");
+    x = b; x.model = FW_NOT_STATED;
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == FW_R_MODEL, "stock: the model not stated is refused (5)");
+    CHECK(su_begin_why(&ok, &b, 7, 0, 15000) == FW_R_MODEL, "stock: a radio with no layout row is refused (5)");
+    x = b; x.size = 1134380u; memcpy(x.sha256, v376, 32);
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == 0, "stock: V3.7.6");
+    CHECK(fw_stock_known(&x, 6) && fw_stock_known(&x, 6)->size == 1134400u, "known: V3.7.6's padded size");
+    x.stock = 0;
+    CHECK(su_begin_why(&ok, &x, 6, 0, 15000) == 0, "V3.7.6 without the flag: the OpenPMR checks, as before");
+    CHECK(su_begin_why(&ok, &b, 6, 0, SU_FLOOR_MV - 1) == FW_R_FLOOR, "stock: the floor holds (4)");
+    CHECK(su_begin_why(&txing, &b, 6, 0, 15000) == FW_R_TX, "stock: TX refuses (1)");
+    su_handoff_fill(&h, &b, FW_LINK_USB, 6, 0, 15000);
+    CHECK(h.version == 2u && h.stock == 1u, "handoff: version 2, the stock flag set");
+    x = b; x.stock = 0;
+    su_handoff_fill(&h, &x, FW_LINK_USB, 6, 0, 15000);
+    CHECK(h.stock == 0u, "handoff: no stock flag for an OpenPMR BEGIN");
+    er_n = 0; er_fail_at = -1;
+    CHECK(su_stock_erase(&b, 6, 0, er, NULL) == 0 && er_n == 4 && er_list[0] == 10 && er_list[1] == 11
+          && er_list[2] == 12 && er_list[3] == 13, "store erase: 10, 11, 12, 13, in order");
+    er_n = 0; x = b; x.sha256[0] ^= 1u;
+    CHECK(su_stock_erase(&x, 6, 0, er, NULL) == FW_R_IMAGE && er_n == 0, "store erase: an unknown file erases nothing");
+    er_n = 0; x = b; x.stock = 0;
+    CHECK(su_stock_erase(&x, 6, 0, er, NULL) == FW_R_IMAGE && er_n == 0, "store erase: not stock mode, nothing");
+    er_n = 0;
+    CHECK(su_stock_erase(&b, 7, 0, er, NULL) == FW_R_IMAGE && er_n == 0, "store erase: a model with no row, nothing");
+    er_n = 0; x = b; x.first[3] = 0x30;
+    CHECK(su_stock_erase(&x, 6, 0, er, NULL) == FW_R_IMAGE && er_n == 0, "store erase: a bad stack pointer, nothing");
+    er_n = 0; er_fail_at = 12;
+    CHECK(su_stock_erase(&b, 6, 0, er, NULL) == FW_R_FLASH && er_n == 3, "store erase: a failed erase stops there (7)");
+    er_fail_at = -1;
+}
+
 int main(void)
 {
     t_handoff();
+    t_stock();
     for (unsigned i = 0; i < sizeof img; i++) img[i] = (uint8_t)(i * 7u + 3u);
     /* a good image: SP inside the bootloader's window, the reset vector inside sector 1-9's span */
     static uint8_t first[32];

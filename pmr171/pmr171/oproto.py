@@ -1096,6 +1096,8 @@ UPD_END = 0x120000                               # 1,179,648 bytes: the end of s
 UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX = 32, 32, 992
 UPD_READ_MAX = PAYLOAD_MAX - 4
 UPD_BEGIN_LEN, UPD_STATE_LEN = 72, 46
+UPD_STOCK_END = 0x160000                         # 1,441,792 bytes: the end of sector 11, stock mode's ceiling
+UPD_FLAG_STOCK = 0x01                            # UPDATE_BEGIN's flags byte (sent only when set): the maker's firmware
 UPD_STATES = ("idle", "confirm up", "refused", "erasing", "receiving", "checking", "vectors", "done", "failed", "waiting")
 UPD_REASONS = ("none", "transmitting", "a TX request waits", "battery under the warning level",
                "battery under the floor", "model", "image checks", "flash error", "SHA-256")
@@ -1120,15 +1122,20 @@ def _upd_decode(mtype: T, p: bytes) -> dict:
         if not ok:
             raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: {what}")
 
-    def span(off: int, n: int) -> None:
-        value(off <= UPD_END and n <= UPD_END - off, f"{n} bytes at 0x{off:x} leave sectors 1-9")
+    def span(off: int, n: int, end: int = UPD_END) -> None:
+        value(off <= end and n <= end - off, f"{n} bytes at 0x{off:x} leave sectors 1-{9 if end == UPD_END else 11}")
 
     if mtype == T.UPDATE_BEGIN:
-        length(len(p) == UPD_BEGIN_LEN)
-        size, sha, model, variant, chunk, first = struct.unpack(_UPD_BEGIN, p)
-        value(1 <= size <= UPD_END, f"size {size}")
+        flags = p[UPD_BEGIN_LEN] if len(p) == UPD_BEGIN_LEN + 1 else 0
+        length(len(p) == UPD_BEGIN_LEN or (len(p) == UPD_BEGIN_LEN + 1 and flags != 0))   # no flag: 72 bytes
+        value(flags in (0, UPD_FLAG_STOCK), f"flags {flags}")
+        size, sha, model, variant, chunk, first = struct.unpack(_UPD_BEGIN, p[:UPD_BEGIN_LEN])
+        value(1 <= size <= (UPD_STOCK_END if flags else UPD_END), f"size {size}")
         value(_upd_chunk_ok(chunk), f"chunk {chunk}")
-        return {"size": size, "sha256": sha, "model": model, "variant": variant, "chunk": chunk, "first": first}
+        f = {"size": size, "sha256": sha, "model": model, "variant": variant, "chunk": chunk, "first": first}
+        if flags:
+            f["flags"] = flags
+        return f
     if mtype == T.UPDATE_STATE:
         length(len(p) == UPD_STATE_LEN)
         f = dict(zip(_UPD_STATE_NAMES, struct.unpack(_UPD_STATE, p)))
@@ -1138,7 +1145,7 @@ def _upd_decode(mtype: T, p: bytes) -> dict:
         length(len(p) >= 8 and _upd_chunk_ok(len(p) - 8))
         offset, crc = struct.unpack_from("<II", p)
         value(offset % UPD_ALIGN == 0, f"offset 0x{offset:x}")
-        span(offset, len(p) - 8)
+        span(offset, len(p) - 8, UPD_STOCK_END)
         return {"offset": offset, "crc": crc, "data": p[8:]}
     if mtype == T.UPDATE_ACK:
         length(len(p) == 5)
@@ -1174,6 +1181,8 @@ def _upd_encode(mtype: T, f: dict) -> bytes:
     if mtype == T.UPDATE_BEGIN:
         p = struct.pack(_UPD_BEGIN, f["size"], bytes(f["sha256"]), f.get("model", 0xFF), f.get("variant", 0xFF),
                         f["chunk"], bytes(f["first"]))
+        if f.get("flags"):
+            p += bytes([f["flags"]])                  # the flags byte only when a flag is set
     elif mtype == T.UPDATE_STATE:
         p = struct.pack(_UPD_STATE, *(bytes(f.get(n, bytes(32))) if n == "sha256" else f.get(n, 0) for n in _UPD_STATE_NAMES))
     elif mtype == T.UPDATE_CHUNK:

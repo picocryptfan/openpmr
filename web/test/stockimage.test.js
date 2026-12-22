@@ -71,10 +71,11 @@ test('refused: another model\'s file, an unknown or changed file, a cut file, a 
   await no(bad, /fails the image checks/, radio, [{ model: MINE, name: 'a bad entry', size: bad.length, sha256: hex(bad) }]);
 });
 
-test('the shipped list: frozen, the PMR-171\'s V3.7.6 and V3.7.2 by size and hash only; a made-up file of that size refused', async () => {
+test('the shipped list: frozen, the PMR-171\'s V3.7.6, V3.7.2 and V3.7.7 by size and hash only; a made-up file of that size refused', async () => {
   assert.ok(Object.isFrozen(K.KNOWN)); assert.deepEqual(K.checkKnown(K.KNOWN), []);
-  assert.deepEqual(K.KNOWN.map(k => [k.model, k.name, k.size]), [[6, 'PMR-171 V3.7.6', 1134380], [6, 'PMR-171 V3.7.2', 1127552]]);
-  for (const k of K.KNOWN) assert.ok(Object.isFrozen(k) && k.size <= K.AREA);
+  assert.deepEqual(K.KNOWN.map(k => [k.model, k.name, k.size]), [[6, 'PMR-171 V3.7.6', 1134380], [6, 'PMR-171 V3.7.2', 1127552],
+    [6, 'PMR-171 V3.7.7', 1369200]]);
+  for (const k of K.KNOWN) assert.ok(Object.isFrozen(k) && k.size <= K.stockEnd(k.model) - 0x08020000);
   const D = image(1134380, 9);                     // well formed, V3.7.6's size, not its bytes
   const r = await K.recognise(D, { model: 6 });
   assert.equal(r.ok, false); assert.match(r.why, /doesn't know this file/);
@@ -120,4 +121,17 @@ test('match: a listed release in its file, padded, a copy of sectors 1-9 or a wh
 test('a file past sector 9 (the size of the V3.7.7 file) is refused with the stick named', async () => {
   const r = await K.recognise(image(1369200, 5), radio, { known });
   assert.equal(r.ok, false); assert.match(r.why, /V3\.7\.7/); assert.match(r.why, /USB stick/);
+});
+
+test('stock mode reaches sector 11 for the PMR-171 only: checkImage by stockEnd, the list checked by its model\'s row', () => {
+  const I = require('../fwimage.js');
+  const D = image(1369200, 3);                     // V3.7.7's size, made up: to sector 11
+  assert.equal(I.checkImage(D).ok, false);         // the OpenPMR path still stops at sector 9
+  assert.equal(I.checkImage(D, K.stockEnd(6)).ok, true);
+  assert.equal(K.stockEnd(6), 0x08180000); assert.equal(K.stockEnd(7), I.APP_END);
+  assert.equal(I.checkImage(image(0x160000 + 32, 3), K.stockEnd(6)).ok, false);   // past sector 11
+  const big = { model: 6, name: 'x', size: 0x160000 + 1, sha256: 'a'.repeat(64) };
+  assert.deepEqual(K.checkKnown([big]), ['entry 0: size']);
+  assert.deepEqual(K.checkKnown([Object.assign({}, big, { size: 1369200 })]), []);
+  assert.deepEqual(K.checkKnown([Object.assign({}, big, { model: 7, size: 1369200 })]), ['entry 0: size']);   // no row: 1-9
 });

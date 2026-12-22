@@ -52,6 +52,98 @@ static void send_c(uint8_t link, const struct oproto_msg *m)
 #define IMG 70000u
 static uint8_t img[IMG + 32];
 
+/* stock mode in the writer program: a stock handoff, the hardware check, a link's stock BEGIN, a cut write taken again */
+#define STK 1369216u                                                     /* V3.7.7's padded size: to sector 11 */
+static uint8_t stk[STK];
+static void stk_chunks(uint32_t from, uint32_t to)
+{
+    struct oproto_msg m;
+    for (uint32_t off = from; off < to; off += 992u) {
+        uint32_t n = STK - off < 992u ? STK - off : 992u;
+        memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = off; m.u.upd_chunk.len = (uint16_t)n;
+        m.u.upd_chunk.data = stk + off; m.u.upd_chunk.crc = fw_crc32(0, stk + off, n);
+        send_c(FW_LINK_USB, &m);
+    }
+}
+static int all(uint32_t from, uint32_t len, uint8_t v)
+{
+    for (uint32_t i = 0; i < len; i++) if (flash[from + i] != v) return 0;
+    return 1;
+}
+static void t_stock(const fw_ops_t *ops)
+{
+    fw_config_t cfg;
+    fw_begin_t b;
+    fw_sha256_t s;
+    struct oproto_msg m;
+    for (uint32_t i = 0; i < STK; i++) stk[i] = (uint8_t)(i * 13u + 5u);
+    stk[0] = 0x00; stk[1] = 0x00; stk[2] = 0x08; stk[3] = 0x24;           /* SP 0x24080000 */
+    stk[4] = 0x01; stk[5] = 0x02; stk[6] = 0x02; stk[7] = 0x08;           /* reset 0x08020201 */
+    memset(flash, 0x5A, sizeof flash);                                    /* 0 and 12-15 must keep this */
+    memset(got, 0, sizeof got);
+    fw_config_default(&cfg, FW_MODEL_PMR171, 0);
+    cfg.floor_mv = 3300;
+    fwp_init(&P, ops, &cfg, 3900, f_send, NULL);
+    memset(&b, 0, sizeof b);
+    b.size = STK; b.model = FW_MODEL_PMR171; b.variant = FW_NOT_STATED; b.chunk = 992; b.stock = 1;
+    fw_sha256_init(&s); fw_sha256_update(&s, stk, STK); fw_sha256_final(&s, b.sha256);
+    memcpy(b.first, stk, 32);
+
+    /* before any start: the OpenPMR reach, 1-9 */
+    for (uint32_t n = 0; n < 16; n++) CHECK(fw_hw_sector_ok(&P.fw, n) == (n >= 1 && n <= 9));
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
+    send_c(FW_LINK_USB, &m);
+    /* a link's stock BEGIN with no stock handoff: refused (6), nothing erased */
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN; m.u.upd_begin.size = STK; memcpy(m.u.upd_begin.sha256, b.sha256, 32);
+    m.u.upd_begin.model = b.model; m.u.upd_begin.variant = b.variant; m.u.upd_begin.chunk = 992;
+    memcpy(m.u.upd_begin.first, b.first, 32); m.u.upd_begin.flags = OPROTO_UPD_FLAG_STOCK;
+    send_c(FW_LINK_USB, &m);
+    CHECK(got[0][OP_UPDATE_STATE].m.u.upd_state.state == FW_S_REFUSED && got[0][OP_UPDATE_STATE].m.u.upd_state.reason == FW_R_IMAGE);
+    CHECK(P.fw.state == FW_S_IDLE && all(FW_SECTOR_SIZE, FW_SECTOR_SIZE, 0x5A));
+
+    /* the stock handoff: the reach is 1-11, never 0 or 12-15 */
+    CHECK(fwp_start_stock(&P, FW_LINK_USB, &b) == 0);
+    for (uint32_t n = 0; n < 16; n++) CHECK(fw_hw_sector_ok(&P.fw, n) == (n >= 1 && n <= 11));
+    CHECK(fw_hw_range_ok(&P.fw, FW_FLASH_BASE + 12u * FW_SECTOR_SIZE - FW_WORD, FW_WORD));
+    CHECK(!fw_hw_range_ok(&P.fw, FW_FLASH_BASE + 12u * FW_SECTOR_SIZE, FW_WORD));
+    CHECK(!fw_hw_range_ok(&P.fw, FW_APP_BASE - FW_WORD, FW_WORD));
+    CHECK(!fw_hw_range_ok(&P.fw, FW_FLASH_BASE + 12u * FW_SECTOR_SIZE - FW_WORD, 2u * FW_WORD));
+    CHECK(!fw_hw_range_ok(&P.fw, 0xFFFFFFE0u, FW_WORD));
+    for (int i = 0; i < 100 && P.fw.state == FW_S_ERASING; i++) fw_poll(&P.fw);
+    CHECK(P.fw.state == FW_S_RECEIVING);
+    CHECK(all(10u * FW_SECTOR_SIZE, 2u * FW_SECTOR_SIZE, 0xFF));          /* 10-11 erased before data */
+
+    /* another stock file from the link during the write: refused (6), the write goes on */
+    m.u.upd_begin.sha256[0] ^= 1u;
+    send_c(FW_LINK_USB, &m);
+    CHECK(got[0][OP_UPDATE_STATE].m.u.upd_state.reason == FW_R_IMAGE && P.fw.state == FW_S_RECEIVING);
+    m.u.upd_begin.sha256[0] ^= 1u;
+
+    /* half the image, then the link is cut */
+    const uint32_t half = 690u * 992u;
+    stk_chunks(0, half);
+    CHECK(P.fw.next == half);
+    fwp_link_lost(&P, FW_LINK_USB);
+    /* the app comes back: HELLO, the same stock BEGIN; the writer takes it and the write runs to its end */
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.minor = 5; m.u.hello.max_payload = 1024;
+    send_c(FW_LINK_USB, &m);
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN; m.u.upd_begin.size = STK; memcpy(m.u.upd_begin.sha256, b.sha256, 32);
+    m.u.upd_begin.model = b.model; m.u.upd_begin.variant = b.variant; m.u.upd_begin.chunk = 992;
+    memcpy(m.u.upd_begin.first, b.first, 32); m.u.upd_begin.flags = OPROTO_UPD_FLAG_STOCK;
+    send_c(FW_LINK_USB, &m);
+    CHECK(got[0][OP_UPDATE_STATE].m.u.upd_state.state != FW_S_REFUSED);
+    CHECK(P.fw.stock != NULL);
+    for (int i = 0; i < 100 && P.fw.state == FW_S_ERASING; i++) fw_poll(&P.fw);
+    CHECK(P.fw.state == FW_S_RECEIVING);
+    stk_chunks(P.fw.next, STK);
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_END;
+    send_c(FW_LINK_USB, &m);
+    CHECK(P.fw.state == FW_S_DONE);
+    CHECK(!memcmp(flash + FW_SECTOR_SIZE, stk, STK));
+    CHECK(all(FW_SECTOR_SIZE + STK, 12u * FW_SECTOR_SIZE - FW_SECTOR_SIZE - STK, 0xFF));
+    CHECK(all(0, FW_SECTOR_SIZE, 0x5A) && all(12u * FW_SECTOR_SIZE, 4u * FW_SECTOR_SIZE, 0x5A));   /* 0 and 12-15 untouched */
+}
+
 int main(void)
 {
     fw_ops_t ops = { f_erase, f_prog, f_read, f_now, NULL, f_changed, NULL };
@@ -156,6 +248,7 @@ int main(void)
     fwp_push_state(&P);
     CHECK(got[1][OP_UPDATE_STATE].n == before);
 
+    t_stock(&ops);
     printf("test_fwprog: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

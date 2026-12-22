@@ -18,6 +18,12 @@
 /* BEGIN's refusal, as UPDATE_STATE's reason (fw_reason's codes): the image checks (model 5, image 6),
  * then fu_why (TX 1, a send waiting 2, the low-battery warning 3), then the floor (4); 0 when the confirm may go up. */
 uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t battery_mv);
+/* With b->stock the image checks are fw_check_stock's and the file must be a known one (fw_stock_known): else 6. */
+/* Stock mode's store erase, on the notice's end before the handoff: the BEGIN's checks again (the stock flag,
+ * fw_check_stock, a known file), then the model's store sectors from its layout row, in order, each only if it lies
+ * in 10-13. 0 when all are erased; FW_R_IMAGE (nothing erased) or FW_R_FLASH (an erase failed: the rest not tried). */
+uint8_t su_stock_erase(const fw_begin_t *b, uint8_t model, uint8_t variant,
+                       int (*erase)(void *ctx, uint32_t sector), void *ctx);
 
 /* The writer's handoff block from the confirmed BEGIN (docs/serial-update.md §1): magic, version and
  * size; the link BEGIN came on (enum fw_link); this radio's model and variant; the image's size,
