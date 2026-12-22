@@ -473,7 +473,7 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c
 	@test "$$(grep -c Pmr171Tuner_KeyWaiting build/pttwait_req.c)" = 1 || { echo "pttwait: the request's text not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -DGATE='"$(abspath build/pttwait_gate.c)"' -DREQ='"$(abspath build/pttwait_req.c)"' test/test_pttwait.c txrefuse/txrefuse.c -o $@
+	$(CC) $(CFLAGS) -Ituner -DGATE='"$(abspath build/pttwait_gate.c)"' -DREQ='"$(abspath build/pttwait_req.c)"' test/test_pttwait.c txrefuse/txrefuse.c -o $@
 
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
