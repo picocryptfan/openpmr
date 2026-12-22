@@ -52,6 +52,8 @@ typedef bool uhsdr_bool;
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
 int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
+uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
+void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
@@ -119,16 +121,73 @@ static int pmr_ring_put(uint8_t c)
 /* USB interrupt: one CDC OUT packet, sorted by its first two bytes as the stock
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
+static void cat_take(const uint8_t *buf, uint32_t len);
+#ifdef PMR171_BOARD
+void Ft817Cat_DropPtt(void);
+/* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
+ * there, opq.drops). An FT-817 PTT off in it is acted on as the driver would (FT817_PTT_OFF:
+ * CatDriver_CatEnableTX(false), glue_set_ptt(false)), flags only; TX off is the safe side. */
+static void usb_dropped(const uint8_t *buf, uint32_t len)
+{
+    if (len % 5u != 0 || (len >= 2 && ((buf[0] == 0xC3 && buf[1] == 0x5A) || (buf[0] == 0xA5 && buf[1] == 0xA5))))
+        return;
+    for (uint32_t i = 4; i < len; i += 5)
+        if (buf[i] == 0x88) {
+            cat_ptt_active = false;
+            Ft817Cat_DropPtt();
+            RadioManagement_Request_TxOff();
+            return;
+        }
+}
+#endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
     /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A */
-    if (!pmr_open && !Ft817Cat_Cloning() && Pmr171Oproto_UsbReceive(buf, len))
-        return;
+     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A.
+     * bye-simple: while its ring holds packets (a BYE's drain hands them over in
+     * the main loop), every packet queues behind them, so none overtakes. */
+    if (Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) {
+        const int r = Pmr171Oproto_UsbReceive(buf, len);
+        if (r < 0)                          /* review-264d M2: the ring full: never silent */
+            usb_dropped(buf, len);
+        if (r != 0)
+            return;
+    }
 #endif
+    cat_take(buf, len);
+}
+
+#ifdef PMR171_BOARD
+/* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
+int Pmr171Cat_UsbLinkMay(void) { return !pmr_open && !Ft817Cat_Cloning(); }
+/* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
+int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
+{
+    if (len == 0)
+        return 1;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0); the stock
+     * ring the same (review-264b N4) */
+    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
+                   ? PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE >= len
+                   : Ft817Cat_Room() >= len;
+    if (room)
+        cat_take(buf, len);
+    __set_PRIMASK(primask);
+    return room;
+}
+/* main loop: USB bytes behind a BYE were lost: the FT-817 driver drops the USB command they cut,
+ * whole commands kept (review-264 R3b, review-264b N1) */
+void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
+#endif
+
+/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
+static void cat_take(const uint8_t *buf, uint32_t len)
+{
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)

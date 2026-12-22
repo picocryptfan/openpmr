@@ -32,6 +32,7 @@
 #define SWS_DWELL_DEFAULT_MS  20u
 #define SWS_DWELL_MIN_MS      5u
 #define SWS_DWELL_MAX_MS      500u
+#define SWS_READ_WAIT_MS      200u   /* meter-reads: past the dwell, a point with no fresh result waits this long, then unread */
 #define SWS_MIN_CALC_W        0.25f  /* UHSDR's SWR_MIN_CALC_POWER (ui_driver.h) */
 #define SWS_KEY_CAP_S         TXPR_TOT_MAX  /* TOT off: the sweep still unkeys after this long keyed */
 #define SWS_UNREAD            0u     /* swr[] value: forward power under SWS_MIN_CALC_W, or no reading */
@@ -95,6 +96,8 @@ typedef struct {
     _Bool    power_lowest;  /* hold the lowest power step */
     uint32_t freq_hz;       /* tune here now; 0: no change */
     _Bool    changed;       /* a point, the best match or the state changed: redraw */
+    _Bool    restart;       /* meter-reads: a point's dwell starts: restart the meters' average now, so each
+                             * reading in the dwell is a full result of this point's reads only */
 } sws_out_t;
 
 typedef struct {

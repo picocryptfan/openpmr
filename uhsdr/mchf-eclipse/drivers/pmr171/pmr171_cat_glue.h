@@ -30,6 +30,9 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len);
 
 /* The USB CDC receive interrupt (usbd_cdc_if.c): one OUT packet. */
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
+int  Pmr171Cat_UsbLinkMay(void);                              /* bye-simple: main loop, behind a BYE */
+int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len);   /* a packet behind a BYE that isn't ours; 0: no room */
+void Pmr171Cat_UsbLost(void);                                  /* USB bytes behind a BYE were lost */
 void Pmr171Cat_ServiceMid(void);   /* parity-fix-2: USB CAT bytes answered mid-pass (main loop only) */
 /* The current display spectrum, `points` (1-512) bytes picked from UHSDR's
  * 512, low frequency first, the full span centred; any rate, never waits.
