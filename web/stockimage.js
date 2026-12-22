@@ -14,8 +14,17 @@
   const AREA = I.APP_END - I.APP_BASE;                       // sectors 1-9
   const NOT_STATED = 0xFF;
   // { model: HELLO_ACK's model id, name: what the page shows, size: bytes, sha256: hex of those bytes }.
-  // Empty until the maker's files may be listed by their hashes (the report's question 1): until then every file is refused.
-  const KNOWN = Object.freeze([]);
+  // The maker's files for this radio, measured from local copies (docs/reports/stock-answers.md): sizes and hashes only,
+  // never the files. Model 6 is the PMR-171 (pmr171_rfpath_glue.h). The TBR-119's and Q900's files are measured, but
+  // their model ids are not known yet, so they aren't listed. V3.7.7 (1,369,200 bytes, to sector 11) waits until the
+  // writer's stock mode is wired to the app. A file not listed is refused: there is no option or confirm around it.
+  const PMR171 = 6;
+  const KNOWN = Object.freeze([
+    Object.freeze({ model: PMR171, name: 'PMR-171 V3.7.6', size: 1134380,
+      sha256: '1102424f5b4dcb31049f7e72ed5aacda4331c37da9636c32ef0174c015341cd6' }),
+    Object.freeze({ model: PMR171, name: 'PMR-171 V3.7.2', size: 1127552,
+      sha256: '28e8d68cecb8571aa78243dfa51554a9a0e958ce9be30ce50e19269cb740c150' }),
+  ]);
 
   const hexOf = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
   function subtle() {

@@ -71,10 +71,27 @@ test('refused: another model\'s file, an unknown or changed file, a cut file, a 
   await no(bad, /fails the image checks/, radio, [{ model: MINE, name: 'a bad entry', size: bad.length, sha256: hex(bad) }]);
 });
 
-test('the shipped list is empty and frozen: every file refused until it is filled', async () => {
-  assert.equal(K.KNOWN.length, 0); assert.ok(Object.isFrozen(K.KNOWN));
-  const r = await K.recognise(A, radio);
-  assert.equal(r.ok, false); assert.match(r.why, /doesn't list any stock firmware files yet/);
+test('the shipped list: frozen, the PMR-171\'s V3.7.6 and V3.7.2 by size and hash only; a made-up file of that size refused', async () => {
+  assert.ok(Object.isFrozen(K.KNOWN)); assert.deepEqual(K.checkKnown(K.KNOWN), []);
+  assert.deepEqual(K.KNOWN.map(k => [k.model, k.name, k.size]), [[6, 'PMR-171 V3.7.6', 1134380], [6, 'PMR-171 V3.7.2', 1127552]]);
+  for (const k of K.KNOWN) assert.ok(Object.isFrozen(k) && k.size <= K.AREA);
+  const D = image(1134380, 9);                     // well formed, V3.7.6's size, not its bytes
+  const r = await K.recognise(D, { model: 6 });
+  assert.equal(r.ok, false); assert.match(r.why, /doesn't know this file/);
+  assert.equal(await K.match(D), null);
+  const e = await K.recognise(A, radio, { known: [] });   // an empty list still refuses everything
+  assert.equal(e.ok, false); assert.match(e.why, /doesn't list any stock firmware files yet/);
+});
+
+test('an unknown file is refused with no way around it: no option, no second confirm; a known one is taken', async () => {
+  const D = image(SIZE, 4);                        // well formed, not listed
+  for (const o of [{}, { force: true }, { override: true }, { confirm: true }, { allowUnknown: true, second: true }]) {
+    const r = await K.recognise(D, radio, Object.assign({ known }, o));
+    assert.equal(r.ok, false); assert.match(r.why, /doesn't know this file/); assert.equal(r.image, undefined);
+  }
+  assert.deepEqual(Object.keys(K).filter(n => /force|override|confirm|unknown|allow/i.test(n)), []);
+  const ok = await K.recognise(A, radio, { known });
+  assert.equal(ok.ok, true); assert.equal(ok.name, 'the test stock 1.0');
 });
 
 test('the list\'s own check: KNOWN passes; a bad size, hash, model, name or a hash twice is named', () => {
