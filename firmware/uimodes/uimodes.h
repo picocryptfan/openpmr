@@ -53,6 +53,9 @@ extern const char *const um_sort_name[UM_SORTS];
 /* idx gets the order of the n lines (n up to 255): time keeps the decoder's order, SNR
  * strongest first, CQ first the CQs then the rest, each kept in the decoder's order */
 void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *idx);
+/* ft8-stall-5: a staged list redraw's row at step (0 to rows - 1): the selected row (sel_row, its place on
+ * screen) first, then the rest top down; a sel_row off the rows, top down */
+unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows);
 void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l);   /* " -8  512 CQ Q1ABC IO91" */
 /* Free text onto rows no wider than maxw: breaks at spaces (dropped), a word wider than a row
  * breaks at the row's edge, never inside a UTF-8 character. w gives the width of n bytes.

@@ -12,6 +12,7 @@
 #include "radio_management.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_modekey_glue.h"
+#include "pmr171_keys_glue.h"   /* ft8-stall-2: pmr171_linkdiag */
 #include "uikeys.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_txpolicy_glue.h"
@@ -163,7 +164,7 @@ void Pmr171ModeKey_CwStart(void)
     ts.cw_lsb = false;
 }
 
-int Pmr171ModeKey_Set(unsigned m)
+static int mk_set(unsigned m)
 {
     if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)
         return 0;
@@ -229,14 +230,22 @@ int Pmr171ModeKey_Set(unsigned m)
             UiDriver_SetDemodMode(DEMOD_USB);   /* the old codec off first */
         ts.digital_mode = dig;
     }
-    UiDriver_SetDemodMode(dm);
+    { const uint32_t t0 = HAL_GetTick(); UiDriver_SetDemodMode(dm); Pmr171LinkDiag_Span(&pmr171_linkdiag.demod_ms, &pmr171_linkdiag.demod_n, t0); }
     if (d.hz)
     {
         Pmr171ChanUi_FreqMoved(df.tune_new, d.hz);   /* review-251b R2: the mode's dial */
         df.tune_new = d.hz;
-        UiDriver_FrequencyUpdateLOandDisplay(true);
+        { const uint32_t t0 = HAL_GetTick(); UiDriver_FrequencyUpdateLOandDisplay(true); Pmr171LinkDiag_Span(&pmr171_linkdiag.freq_set_ms, &pmr171_linkdiag.freq_set_n, t0); }
         if (d.width)
             set_filter(d.width);
     }
     return um_dial_digital(m) && !d.hz ? 2 : 1;
+}
+
+int Pmr171ModeKey_Set(unsigned m)
+{   /* ft8-stall-2: timed for the next radio run (pmr171_linkdiag.mode_set_ms) */
+    const uint32_t t0 = HAL_GetTick();
+    const int r = mk_set(m);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.mode_set_ms, &pmr171_linkdiag.mode_set_n, t0);
+    return r;
 }

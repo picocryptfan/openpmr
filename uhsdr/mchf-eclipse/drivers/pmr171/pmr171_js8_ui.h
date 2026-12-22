@@ -10,6 +10,7 @@
 bool Pmr171Js8Ui_On(void);                            /* the mode setting is JS8 */
 void Pmr171Js8Ui_Draw(uint8_t sel, uint8_t sort);     /* the whole view but the two key lines */
 unsigned Pmr171Js8Ui_Tick(uint8_t sel, uint8_t sort); /* each 100 ms: what changed; the decode count */
+void Pmr171Js8Ui_Step(bool on);                       /* ft8-stall-5: each pass, a row of a staged list redraw (keyed), then the side column; on false drops it */
 void Pmr171Js8Ui_List(uint8_t sel, uint8_t sort);     /* the knob or a new sort */
 void Pmr171Js8Ui_Line(void);                          /* the receive line, 206 to 228 */
 uint16_t Pmr171Js8Ui_LineN(void);                     /* times the receive line was drawn: a key's message over it needs drawing again */

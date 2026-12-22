@@ -58,4 +58,18 @@ uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for
  * reason and the screen isn't told twice. */
 int          txr_screen(txr_reason_t r);
 #define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+/* ft8-stall-3: "keyed or tuning", the one test of every "not while sending" refusal or deferral.
+ * Once switched every TX source is tx (mic PTT, CAT, the keyer, FT8's send, the beacon); before the
+ * switch a key-up is asked by ptt_req or held by CAT's, the link's or Bluetooth's PTT or by VOX. */
+typedef struct {
+    uint8_t tx;        /* ts.txrx_mode == TRX_MODE_TX */
+    uint8_t ptt_req;   /* a key-up asked, not yet switched */
+    uint8_t cat_ptt, link_ptt, bt_ptt, vox;   /* PTT held by CAT, the link, Bluetooth; VOX holding */
+    uint8_t tune;      /* ts.tune */
+} txr_keyed_t;
+int txr_keyed(const txr_keyed_t *k);
+/* a decoder or mode screen start (want: not 0 and not the mode open) while keyed: 1, refused; 0, a stop, goes through */
+int txr_mode_busy(int keyed, unsigned want, unsigned now);
+/* a key's move to another band while keyed: 1, refused; inside the band it goes on */
+int txr_band_busy(int keyed, int same_band);
 #endif

@@ -91,3 +91,18 @@ int txr_screen(txr_reason_t r)
 {
     return ((unsigned)r < TXR_COUNT) ? tab[r].screen : 0;
 }
+
+int txr_keyed(const txr_keyed_t *k)
+{
+    return k->tx || k->ptt_req || k->cat_ptt || k->link_ptt || k->bt_ptt || k->vox || k->tune;
+}
+
+int txr_mode_busy(int keyed, unsigned want, unsigned now)
+{
+    return keyed && want != 0u && want != now;
+}
+
+int txr_band_busy(int keyed, int same_band)
+{
+    return keyed && !same_band;
+}

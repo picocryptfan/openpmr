@@ -16,6 +16,7 @@
 #include "pmr171_uikeys_glue.h"
 #if defined(PMR171_CAT)
 #include "pmr171_keys_glue.h"   /* linked-off: pmr171_linkdiag */
+#include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #endif
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_expander_glue.h"   /* owner-asks: Pmr171Expander_ApplyAnswer */
@@ -846,7 +847,10 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_FDV_LVL:       Pmr171Fdv_PanelSet(PMR171_FDV_LVL, v); break;
 #endif
     /* settings-move-7: as UHSDR's menu set them, the value alone; each runner reads it in the main loop */
-    case ST_R_FT8:           pmr171_ft8_mode = (uint8_t)v; break;
+    case ST_R_FT8:   /* ft8-stall-2: no new decoder while keyed or tuning (its screen's open is one long pass); off, a stop, goes through */
+        if (txr_mode_busy(Pmr171TxRefuse_Keyed(), (uint8_t)v, pmr171_ft8_mode)) { refused = busy; return 1; }
+        pmr171_ft8_mode = (uint8_t)v;
+        break;
     case ST_R_FT8_WD:        pmr171_ft8_wd = (uint8_t)v; break;          /* a TX row */
     case ST_R_OLIVIA_PAIR:   pmr171_olivia_pair = (uint8_t)v; break;     /* a TX row */
     case ST_R_OLIVIA_CENTRE: pmr171_olivia_centre = (uint16_t)v; break;  /* a TX row */

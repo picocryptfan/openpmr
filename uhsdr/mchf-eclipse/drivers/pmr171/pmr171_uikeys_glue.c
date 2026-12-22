@@ -30,6 +30,7 @@
 #include "settings.h"
 #include "txpolicy.h"
 #include "pmr171_txpolicy_glue.h"
+#include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #include "pmr171_fdv.h"
 _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int)PMR171_FDV_SQL && (int)UK_FDV_LVL == (int)PMR171_FDV_LVL, "FreeDV's panel rows");
 #include "rxpanel.h"
@@ -264,7 +265,7 @@ static void band_modes(uk_modes_t want, bool jump, bool lsb)
     }
 }
 
-static void band_to(uint64_t hz, bool jump)
+static void band_go(uint64_t hz, bool jump)
 {
     if (hz < st.lo) hz = st.lo;
     if (hz > st.hi) hz = st.hi;
@@ -300,6 +301,15 @@ static void band_to(uint64_t hz, bool jump)
     tune_to(hz);
 }
 
+/* ft8-stall-4: every band or typed frequency move timed here, the keys' band_to and band_pick too, not
+ * only CAT's and the link's Pmr171UiKeys_TuneBand (Aram: a 0 in freq_set_ms missed the keys' path) */
+static void band_to(uint64_t hz, bool jump)
+{
+    const uint32_t t0 = HAL_GetTick();
+    band_go(hz, jump);
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.freq_set_ms, &pmr171_linkdiag.freq_set_n, t0);
+}
+
 /* dial-fix-3: the band list's pick: the band's memory (dial and mode) when its dial files
  * under the band (inside it, or general coverage nearest to it, uk_band_pick), else the
  * list's frequency with the memory's mode, as before. The band in use has its memory in the
@@ -332,7 +342,7 @@ static void tune_by(int64_t delta)
 void Pmr171UiKeys_TuneBand(uint32_t hz)
 {
     if (!ready) { df.tune_new = hz; return; }   /* before the key line's start: as before */
-    band_to(hz, true);
+    band_to(hz, true);   /* ft8-stall-4: timed inside */
 }
 
 static void set_step(void)
@@ -918,6 +928,17 @@ bool Pmr171UiKeys_TxStop(void)
 #endif
 }
 
+#define KP_SPAN(w, call) do { const uint32_t t0_ = HAL_GetTick(); call; \
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.w##_ms, &pmr171_linkdiag.w##_n, t0_); } while (0)   /* ft8-stall-4 */
+
+/* ft8-stall-4: a key that opened or closed a list, panel or the apps grid, all of it */
+static void kp_time(bool was, uint32_t t0)
+{
+    const bool now = Pmr171UiKeys_Covers();
+    if (now && !was) Pmr171LinkDiag_Span(&pmr171_linkdiag.kp_open_ms, &pmr171_linkdiag.kp_open_n, t0);
+    else if (was && !now) Pmr171LinkDiag_Span(&pmr171_linkdiag.kp_close_ms, &pmr171_linkdiag.kp_close_n, t0);
+}
+
 static void apply(unsigned key, uint8_t kind, int arg)
 {
     st.asleep = ts.lcd_blanking_flag;
@@ -931,9 +952,9 @@ static void apply(unsigned key, uint8_t kind, int arg)
     last_act = (uint8_t)o.act;
     UiDriver_LcdBlankingStartTimer();
     if (uk_covered(&st) && Pmr171UiModes_Up())
-        Pmr171UiModes_Cover();   /* a mode's screen closes (and uncovers) before the list or panel draws, not after: nothing of the list under its clear */
+        KP_SPAN(kp_cover, Pmr171UiModes_Cover());   /* a mode's screen closes (and uncovers) before the list or panel draws, not after: nothing of the list under its clear */
     else if (o.closed == 1 || o.closed == 3)
-        uncover();
+        KP_SPAN(kp_uncover, uncover());
     else if (o.closed == 2)
         UiDriver_FrequencyUpdateLOandDisplay(true);
 #ifdef PMR171_RX_ONLY
@@ -952,8 +973,13 @@ static void apply(unsigned key, uint8_t kind, int arg)
     case UK_A_TUNE100:  tune_by((int64_t)o.arg * 100 * (int64_t)uk_steps[st.step]); break;
     case UK_A_NEXT_STEP: set_step(); break;
     case UK_A_ENTRY: case UK_A_ENTRY_EDIT: draw_entry(); break;
-    case UK_A_SET_FREQ: band_to(o.hz, true); break;
+    case UK_A_SET_FREQ:   /* ft8-stall-3: keyed or tuning, no move to another band (as MODE and CAT's band set); ft8-stall-4:
+                           * the band of the frequency the radio is on, which the dial and the memories move without ts.band */
+        if (txr_band_busy(Pmr171TxRefuse_Keyed(), RadioManagement_GetBand(o.hz) == RadioManagement_GetBand(df.tune_new))) { st.msg = "No band change while sending"; break; }
+        band_to(o.hz, true);
+        break;
     case UK_A_SET_BAND:   /* in FT8 o.hz is the band's FT8 dial, and FT8 stays over the new band's memory */
+        if (txr_band_busy(Pmr171TxRefuse_Keyed(), RadioManagement_GetBand(o.hz) == RadioManagement_GetBand(df.tune_new))) { st.msg = "No band change while sending"; break; }
         band_pick(o.hz);
         if (st.mode_now == UK_MD_FT8 && Pmr171ModeKey_Now() != UK_MD_FT8)
             (void)Pmr171ModeKey_Set(UK_MD_FT8);
@@ -970,12 +996,12 @@ static void apply(unsigned key, uint8_t kind, int arg)
         st.msg = "DSP off";
         break;
     case UK_A_PANEL:
-        if (st.panel == UK_P_BAND || st.panel == UK_P_MODES) { list_drawn = -1; draw_list(); }   /* opened: the whole list */
-        else if (uk_panel(st.panel)) { list_drawn = -1; panel_load(); draw_panel(-1); }
+        if (st.panel == UK_P_BAND || st.panel == UK_P_MODES) { list_drawn = -1; KP_SPAN(kp_list, draw_list()); }   /* opened: the whole list */
+        else if (uk_panel(st.panel)) { list_drawn = -1; KP_SPAN(kp_panel, panel_load(); draw_panel(-1)); }
         else st.msg = "That panel comes in a later image";
         break;
-    case UK_A_APPS:        Pmr171UiApps_Open(); break;   /* the apps grid (pmr171_uiapps_glue.c) */
-    case UK_A_MODE_LIST:   list_drawn = -1; draw_list(); break;   /* MODE: the Modes list */
+    case UK_A_APPS:        KP_SPAN(kp_apps, Pmr171UiApps_Open()); break;   /* the apps grid (pmr171_uiapps_glue.c) */
+    case UK_A_MODE_LIST:   list_drawn = -1; KP_SPAN(kp_list, draw_list()); break;   /* MODE: the Modes list */
     case UK_A_SET_MODE:    /* the mode list's pick, set up as a press's */
     {
         const int r = Pmr171ModeKey_Set((unsigned)o.arg);
@@ -1084,10 +1110,15 @@ void Pmr171UiKeys_Poll(void)
 #endif
         if (Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st) && !Pmr171UiModes_Key(k, l, a))
             continue;   /* the text or FT8 screen's own key (pmr171_uimodes_glue.c); else its main-screen job */
+        const bool kp_was = Pmr171UiKeys_Covers();   /* ft8-stall-4 */
+        const uint32_t kp_t0 = HAL_GetTick();
         if (Pmr171UiApps_Up())
         {
             if (!Pmr171UiApps_Key(k, l, a))
-                continue;   /* the apps screens' own key; else the linked view closed and the key goes on */
+            {
+                kp_time(kp_was, kp_t0);
+                continue;
+            }   /* the apps screens' own key; else the linked view closed and the key goes on */
         }
 #if defined(PMR171_CAT)
         else if (k == UK_LR && !l && Pmr171Oproto_PanelKey(a > 0))
@@ -1095,6 +1126,7 @@ void Pmr171UiKeys_Poll(void)
 #endif
         last_act = 0xffu;
         apply(k, kind, a);
+        kp_time(kp_was, kp_t0);
         if (k == UK_ENC && !from_link)   /* enc-step part 2: what the press did and the step it left */
         {
             pmr171_knobdiag.stepped += last_act == (uint8_t)UK_A_NEXT_STEP;

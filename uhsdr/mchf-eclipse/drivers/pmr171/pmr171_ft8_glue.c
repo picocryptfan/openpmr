@@ -24,9 +24,9 @@
 #ifndef PMR171_RX_ONLY
 #include "audio_driver.h"
 #include "fx_run.h"
-#include "pmr171_keys_glue.h"
 #include "pmr171_vox_glue.h"
 #endif
+#include "pmr171_keys_glue.h"   /* ft8-stall-3: pmr171_linkdiag, the RX-only build's too */
 #include "pmr171_js8_glue.h"
 #include "pmr171_crypt_clear.h"
 #include "pmr171_dec_glue.h"
@@ -486,6 +486,7 @@ void Pmr171Ft8_Tick(void)
         if (!a_ok) return;
     }
     clock_tick(now);
+    const uint32_t t_sw = HAL_GetTick();   /* ft8-stall-3: the decoder's close and open below */
     const uint8_t want = pmr171_ft8_mode <= FT8_MODE_MAX ? pmr171_ft8_mode : 0u;
     const uint32_t rate = tap_seen ? tap_seen : FX_RATE;
     if (E && (want != open_mode || rate != open_rate)) ft8_close();
@@ -497,6 +498,7 @@ void Pmr171Ft8_Tick(void)
     {
         if (want == OLIVIA_MODE) olivia_start(rate); else if (want == WSPR_MODE) wspr_start(rate); else if (want >= JS8_MODE_FIRST) js8_start(want, rate); else ft8_open(want, rate);
     }
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.fx_switch_ms, &pmr171_linkdiag.fx_switch_n, t_sw);
     if (pushed_mode != pmr171_ft8_mode) {          /* the menu's change too */
         struct oproto_msg m;
         Pmr171Ft8_StateMsg(&m);

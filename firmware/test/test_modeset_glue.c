@@ -66,6 +66,10 @@ void Pmr171ModeKey_DigiStart(void);
 int Pmr171ModeKey_CwLsb(void);
 bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
 
+static uint32_t HAL_GetTick(void) { return 0; }   /* ft8-stall-4: Pmr171ModeKey_Set's timing (mk_set is the body) */
+static struct { uint32_t mode_set_ms, demod_ms, freq_set_ms, mode_set_n, demod_n, freq_set_n; } pmr171_linkdiag;
+static void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *n, uint32_t t0) { (void)max; (void)t0; (*n)++; }
+
 #include RM_FN
 #include MKG_FN
 #include CHUIG_FN
