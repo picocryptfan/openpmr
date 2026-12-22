@@ -19,7 +19,20 @@ static uint8_t vu_dmod;
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return policy; }
-static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return policy; }
+static uint32_t pol_hz, pol_lo, pol_hi = 0xFFFFFFFFu;   /* fix-333-12: where the key-up policy was asked; the TX range */
+static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
+{
+    (void)m;
+    pol_hz = hz;
+    return policy != TXP_OK ? policy : hz >= pol_lo && hz <= pol_hi ? TXP_OK : TXP_REFUSED_REGION_BAND;
+}
+static int32_t xit;
+__attribute__((unused)) static int32_t Pmr171UiKeys_XitHz(void) { return xit; }
+uint32_t txp_tx_hz(uint32_t dial_hz, int32_t xit_hz)   /* txpolicy.c's, saturating */
+{
+    const int64_t f = (int64_t)dial_hz + xit_hz;
+    return f < 0 ? 0u : f > (int64_t)UINT32_MAX ? UINT32_MAX : (uint32_t)f;
+}
 static bool RadioManagement_IsTxDisabled(void) { return disabled; }
 static uint32_t vu_from;   /* fix-333-9: the rule holds from here up */
 static uint32_t vu_to = 0xFFFFFFFFu, tx_hz;   /* fix-333-11: the rule holds up to here; the TX dial */
@@ -65,6 +78,17 @@ int main(void)
     vu_to = 0xFFFFFFFFu;
     vu_mode = 0; vu_from = 0; noted = 0;
     CHECK(vu_mode_no(14000000u, 14350000u) == NULL && noted == 0);
+    /* fix-333-12: split, Bluetooth's TX policy pre-check where the key-up asks it (the TX VFO, then XIT), not the
+     * RX dial: TX lock and the TX range judged at the TX frequency */
+    disabled = 0; vu_mode = 0; policy = TXP_OK;
+    pol_lo = 14000000u; pol_hi = 14350000u;        /* the TX range: 20 m */
+    df.tune_new = 14200000u; tx_hz = 7100000u;     /* RX inside, TX outside: refused, as the key-up */
+    CHECK(tx_check(NULL) != 0 && pol_hz == 7100000u);
+    df.tune_new = 7100000u; tx_hz = 14200000u;     /* RX outside, TX inside: allowed, as the key-up */
+    CHECK(tx_check(NULL) == 0 && pol_hz == 14200000u);
+    xit = 200000;                                  /* XIT takes TX past the top (14.4 MHz): refused */
+    CHECK(tx_check(NULL) != 0 && pol_hz == 14400000u && vu_hz == 14400000u);
+    xit = 0; pol_lo = 0; pol_hi = 0xFFFFFFFFu;
     CHECK(SWEEP_FIRST == 1);   /* Pmr171SwrSweep_Start asks it before anything starts */
     printf(fails ? "test_vumode_pre: %d failed\n" : "test_vumode_pre: all passed\n", fails);
     return fails != 0;

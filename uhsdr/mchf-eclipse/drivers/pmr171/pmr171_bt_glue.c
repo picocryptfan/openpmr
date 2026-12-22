@@ -15,6 +15,7 @@
 #include "btmod.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_uikeys_glue.h"
 
 #ifndef USART_CR1_RXNEIE
 #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
@@ -162,10 +163,13 @@ static int tx_check(void *u)
     (void)u;
     if (RadioManagement_IsTxDisabled())
         return -1;
-    if (Pmr171TxSwitch_VuModeRefused(RadioManagement_GetTXDialFrequency(), ts.dmod_mode))
+    /* fix-333-12: both checks at the frequency the key-up asks (RadioManagement_SwitchTxRx: split's TX VFO, then
+     * XIT), as the call and key pre-checks do (pmr171_acall_glue.c), not the RX dial: TX lock and the TX range */
+    const uint32_t hz = txp_tx_hz(RadioManagement_GetTXDialFrequency(), Pmr171UiKeys_XitHz());
+    if (Pmr171TxSwitch_VuModeRefused(hz, ts.dmod_mode))
         return -1;   /* fix-333-7 (review 4 L4): the key-up chain's 70 (V/UHF off FM), before PTT is taken; fix-333-11: at
                       * the TX frequency, as the chain asks it (split: the RX dial may be on HF) */
-    return Pmr171TxPolicy_KeyUp(df.tune_new, ts.dmod_mode) == TXP_OK ? 0 : -1;
+    return Pmr171TxPolicy_KeyUp(hz, ts.dmod_mode) == TXP_OK ? 0 : -1;
 }
 
 static void ptt(void *u, int on)
