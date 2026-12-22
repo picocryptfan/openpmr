@@ -65,6 +65,17 @@ int rfp_board_apply(const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *o
     return 1;
 }
 
+int rfp_board_saved_match(const rfp_board_inputs_t *in, rfp_board_t *out)
+{
+    if (out == NULL) return 0;
+    if (in == NULL || in->saved_model > 7u) {   /* the saved model not read: nothing to match */
+        out->model = RFP_BOARD_UNKNOWN;
+        out->a = RFP_BOARD_UNKNOWN;
+        return 0;
+    }
+    return rfp_board_identify(in, out);   /* refuses a saved model naming another radio */
+}
+
 int rfp_board_known(const rfp_board_t *b)
 {
     return row_for(b) != NULL;

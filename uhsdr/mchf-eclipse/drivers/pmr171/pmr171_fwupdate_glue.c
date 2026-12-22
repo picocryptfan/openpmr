@@ -9,6 +9,7 @@
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"
 #include "rfp_board.h"
+#include "pmr171_expander_glue.h"   /* pmr171_board_in: start-up's board inputs */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
@@ -46,10 +47,13 @@ static void su_tell(uint8_t state, uint8_t why)
 #endif
 }
 
-/* The model a BEGIN is checked against: the setting for an OpenPMR image, the board's own in stock mode */
+/* The model a BEGIN is checked against: the setting for an OpenPMR image; in stock mode the board's own, only
+ * from a saved model read and matching (rfp_board_saved_match), never from the start-up question's answer */
 static uint8_t su_model_for(const fw_begin_t *b)
 {
-    return su_model(b, pmr171_rfpath_model, rfp_board_known(&pmr171_board), pmr171_board.model);
+    rfp_board_t m;
+    const int read = rfp_board_saved_match(&pmr171_board_in, &m);
+    return su_model(b, pmr171_rfpath_model, read, m.model);
 }
 
 /* The confirm's Yes: su_go's checks (a writer in this image, the floor on one battery reading), then in stock mode

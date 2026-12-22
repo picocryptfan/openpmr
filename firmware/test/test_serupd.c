@@ -3,6 +3,8 @@
 #include <stdio.h>
 #include <string.h>
 #include "serupd.h"
+#include "rfpath.h"
+#include "rfp_board.h"
 
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s\n", what); fails++; } } while (0)
@@ -36,6 +38,14 @@ static void t_handoff(void)
 /* stock mode in the running firmware: the flag, the known list, the handoff field, the store's erase */
 static int er_list[16], er_n, er_fail_at = -1;
 static int er(void *ctx, uint32_t s) { (void)ctx; if (er_n < 16) er_list[er_n++] = (int)s; return (int)s == er_fail_at ? -1 : 0; }
+/* the glue's su_model_for in stock mode: the saved match first, then su_model */
+static uint8_t stock_model(const fw_begin_t *b, uint8_t setting, const rfp_board_inputs_t *in)
+{
+    rfp_board_t m;
+    const int read = rfp_board_saved_match(in, &m);
+    return su_model(b, setting, read, m.model);
+}
+
 static void t_stock(void)
 {
     static const uint8_t v377[32] = { 0xe6, 0xe4, 0x85, 0x4f, 0x59, 0x39, 0x47, 0x39, 0x63, 0x22, 0x0f, 0xf7, 0x81, 0xbc, 0x40, 0x8e, 0x25, 0x0f, 0x4a, 0xcd, 0x41, 0x8c, 0xa4, 0xf1, 0xf8, 0xda, 0x00, 0x9e, 0xb4, 0x43, 0x9b, 0x8a };
@@ -104,6 +114,30 @@ static void t_stock(void)
     er_n = 0;
     CHECK(su_go(&h, &b, FW_LINK_USB, su_model(&b, 6, 1, 7), 0, 15000, 1, er, NULL) == FW_R_IMAGE && er_n == 0,
           "go: the board's model 7, nothing erased");
+
+    /* stock mode's model as the glue takes it (su_model_for): only a saved model read and matching */
+    {
+        const rfp_board_inputs_t other = { RFP_OK, 2u, 0u, 3u }, unread = { RFP_OK, 2u, 0u, RFP_BOARD_UNKNOWN },
+                                 same = { RFP_OK, 2u, 0u, 6u };
+        rfp_board_t board, m;
+        CHECK(rfp_board_apply(&other, RFP_ASK_OWNRISK, &board) && board.model == 6,
+              "board: the own-risk answer makes the board model 6 (TX), as before");
+        CHECK(stock_model(&b, 6, &other) == FW_NOT_STATED,
+              "model: stock, a saved model naming another radio, answered own risk: not stated");
+        CHECK(rfp_board_apply(&other, RFP_ASK_IS171, &board) && board.model == 6 && !rfp_board_saved_match(&other, &m)
+              && m.model == RFP_BOARD_UNKNOWN, "model: stock, answered a PMR-171 over a saved model naming another: not stated either");
+        CHECK(rfp_board_identify(&unread, &board) && board.model == 6, "board: an unread saved model gives model 6, as before");
+        CHECK(stock_model(&b, 6, &unread) == FW_NOT_STATED,
+              "model: stock, the saved model not read: not stated");
+        CHECK(su_begin_why(&ok, &b, stock_model(&b, 6, &unread), 0, 15000) == FW_R_MODEL,
+              "stock: the saved model not read is refused (5)");
+        er_n = 0;
+        CHECK(su_go(&h, &b, FW_LINK_USB, stock_model(&b, 6, &other), 0, 15000, 1, er, NULL)
+              != FW_R_NONE && er_n == 0, "go: the own-risk board, nothing erased");
+        CHECK(stock_model(&b, 7, &same) == 6, "model: stock, the saved model read and matching");
+        CHECK(rfp_board_saved_match(NULL, &m) == 0 && m.model == RFP_BOARD_UNKNOWN && rfp_board_saved_match(&same, NULL) == 0,
+              "board: saved match, NULL inputs");
+    }
 
     /* go: every refusal before the erase; the store erased only when the handoff follows */
     er_n = 0;
