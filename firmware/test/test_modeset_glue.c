@@ -67,6 +67,7 @@ bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
 
 #include RM_FN
 #include MKG_FN
+#include CATD_FN   /* chan-mode: CAT's mode rule, which the channel list's set_mode takes */
 #include CHUIG_FN
 #include UID_FN
 #include UKG_FN
@@ -259,6 +260,23 @@ int main(void)
     set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
     ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;                                         /* in RTTY already: kept */
     set_cat_mode(CAT_M_DIGI); CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 0);
+    /* chan-mode (22 Dec 2026, radio-260-2 and chan-mode-debug on the radio): a channel's mode applies as CAT 0x0A's
+     * does (cat_mode_applies), not by UHSDR's Mode-key list. The radio read AM off in that list (demod_mode_disable
+     * 1), "FM on Mode" off (flags2 bit 0 clear) and the LSB/USB auto-select on; the mode is set before the
+     * channel's frequency, so the auto-select judged the frequency being left */
+    reset(UM_RG_ITU2, 100000u);
+    ts.demod_mode_disable = DEMOD_AM_DISABLE; ts.flags2 = 0; ts.lsb_usb_auto_select = 2; ts.iq_freq_mode = 4;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_FM);    /* channel 999, FM, after a USB channel at 100 kHz */
+    set_cat_mode(CAT_M_AM);  CHECK(ts.dmod_mode == DEMOD_AM);    /* channel 998, AM */
+    df.tune_new = 145500000u;
+    set_cat_mode(CAT_M_LSB); CHECK(ts.dmod_mode == DEMOD_LSB);   /* LSB left from 145.5 MHz (the auto side USB) */
+    df.tune_new = 7130000u;
+    set_cat_mode(CAT_M_USB); CHECK(ts.dmod_mode == DEMOD_USB);   /* USB left from 7.13 MHz (the auto side LSB) */
+    set_mode(DEMOD_FM, false); CHECK(ts.dmod_mode == DEMOD_FM);  /* the VFO's own FM back (own_mode, A=B) */
+    ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_USB);   /* no I/Q shift, no FM: as CAT */
+    ts.iq_freq_mode = 4; ts.demod_mode_disable = DEMOD_CW_DISABLE;
+    set_cat_mode(CAT_M_CWR); CHECK(ts.dmod_mode == DEMOD_USB);   /* CW keeps the radio's own enable: as CAT */
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }
