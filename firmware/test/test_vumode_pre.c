@@ -22,7 +22,13 @@ static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (vo
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return policy; }
 static bool RadioManagement_IsTxDisabled(void) { return disabled; }
 static uint32_t vu_from;   /* fix-333-9: the rule holds from here up */
-static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode && hz >= vu_from; }
+static uint32_t vu_to = 0xFFFFFFFFu, tx_hz;   /* fix-333-11: the rule holds up to here; the TX dial */
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode && hz >= vu_from && hz <= vu_to; }
+__attribute__((unused)) static int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
+{
+    vu_hz = lo; vu_dmod = dmod; return vu_mode && hi >= vu_from && lo <= vu_to;
+}
+__attribute__((unused)) static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 #include LINK
@@ -30,11 +36,12 @@ static void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 #include SWEEP
 int main(void)
 {
-    df.tune_new = 145500000u;
+    df.tune_new = 14200000u;   /* fix-333-11: split, the RX dial on HF, the TX dial on 2 m */
+    tx_hz = 145500000u;
     ts.dmod_mode = DEMOD_USB;
     vu_mode = 1;   /* 2 m in USB: the chain refuses with 70 */
     CHECK(tx_policy(NULL, 145500000u) == 70u && vu_hz == 145500000u && vu_dmod == DEMOD_USB);   /* the link: 70, no PTT OK */
-    CHECK(tx_check(NULL) != 0 && vu_hz == df.tune_new);                                         /* Bluetooth: refused */
+    CHECK(tx_check(NULL) != 0 && vu_hz == tx_hz);                                         /* Bluetooth: refused */
     policy = TXP_REFUSED_TX_LOCK;   /* the policy's own reason still comes first */
     CHECK(tx_policy(NULL, 145500000u) == (uint8_t)TXP_REFUSED_TX_LOCK);
     CHECK(tx_check(NULL) != 0);
@@ -51,6 +58,11 @@ int main(void)
     CHECK(no != NULL && strcmp(no, txr_text(TXR_VU_MODE)) == 0 && noted == (uint8_t)TXR_VU_MODE && vu_dmod == DEMOD_CW);
     vu_from = 148000000u; noted = 0;   /* the top end alone */
     CHECK(vu_mode_no(144000000u, 148000000u) != NULL && noted == (uint8_t)TXR_VU_MODE);
+    vu_from = 144000000u; vu_to = 148000000u; noted = 0;   /* fix-333-11: both ends off 2 m, the span across it */
+    CHECK(vu_mode_no(100000000u, 200000000u) != NULL && noted == (uint8_t)TXR_VU_MODE);
+    noted = 0;
+    CHECK(vu_mode_no(14000000u, 14350000u) == NULL && noted == 0);   /* HF only */
+    vu_to = 0xFFFFFFFFu;
     vu_mode = 0; vu_from = 0; noted = 0;
     CHECK(vu_mode_no(14000000u, 14350000u) == NULL && noted == 0);
     CHECK(SWEEP_FIRST == 1);   /* Pmr171SwrSweep_Start asks it before anything starts */

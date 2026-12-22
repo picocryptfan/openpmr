@@ -415,6 +415,15 @@ run-vupower: $(VUPW_T)
 build/test_vupower: test/test_vupower.c $(RM_SRC) | build
 	awk '/^static bool RadioManagement_SetBandPowerFactor\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/vupower_fn.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DVUPOWER='"$(abspath build/vupower_fn.c)"' test/test_vupower.c -o $@
+# fix-333-11 (review-333-4 M1): Pmr171EepromCal_VuFactor cut from its glue, with the real TX and V/UHF rows
+VUF_SRC = $(dir $(OPG_SRC))pmr171_eepromcal_glue.c
+VUF_T = $(if $(wildcard $(VUF_SRC)),build/test_vufactor)
+test: run-vufactor
+run-vufactor: $(VUF_T)
+	$(if $(VUF_T),timeout 60 ./build/test_vufactor,@echo "vufactor: skipped, no $(VUF_SRC)")
+build/test_vufactor: test/test_vufactor.c $(VUF_SRC) $(TXSW) $(EXP) $(EEC) $(MTR) | build
+	awk '/^int Pmr171EepromCal_VuFactor\(/{p=1} p{print} p&&/^}/{exit}' $(VUF_SRC) > build/vufactor_fn.c
+	$(CC) $(CFLAGS) -DVUFACTOR='"$(abspath build/vufactor_fn.c)"' test/test_vufactor.c $(TXSW) $(EXP) $(EEC) $(MTR) -o $@ -lm
 test: run-txchain
 run-txchain: $(TXCH_T)
 	$(if $(TXCH_T),timeout 60 ./build/test_txchain,@echo "txchain: skipped, no $(RM_SRC)")

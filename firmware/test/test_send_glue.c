@@ -318,6 +318,23 @@ static void test_vu_mode(void)
     pass(10);
 }
 
+/* fix-333-11 (review-333-4 L2): JS8's send on V/UHF off FM: the chain's 70 before a run starts, as FT8's */
+static void test_vu_mode_js8(void)
+{
+    pmr171_ft8_mode = 3;
+    ts.dmod_mode = DEMOD_USB;
+    pass(50);
+    vu_mode = 1; noted = 0; vu_hz = 0;
+    const int r0 = requests;
+    CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED, "V/UHF off FM: JS8 send refused");
+    CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == RadioManagement_GetTXDialFrequency() && vu_dmod == DEMOD_USB,
+          "JS8: the rule at the TX dial, code 70 noted (%u)", noted);
+    CHECK(RUN.run == JS8R_IDLE, "V/UHF off FM: no JS8 run started");
+    pass(16000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: JS8 keys nothing");
+    vu_mode = 0; noted = 0;
+}
+
 static void test_crypt(void)
 {
     pmr171_ft8_mode = 3;
@@ -389,6 +406,7 @@ int main(void)
     test_crypt();
     test_lsb();
     test_vu_mode();
+    test_vu_mode_js8();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

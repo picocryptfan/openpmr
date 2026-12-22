@@ -69,10 +69,11 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
 }
 
 /* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused) for the carrier's CW, at either
- * end, asked before anything starts: a sweep on 2 m or 70 cm keys CW, which the chain refuses there with 70. */
+ * end, asked before anything starts: a sweep on 2 m or 70 cm keys CW, which the chain refuses there with 70.
+ * fix-333-11 (review-333-4 L2): over the whole span, so one whose ends are off V/UHF but crosses it is refused too. */
 static const char *vu_mode_no(uint32_t lo, uint32_t hi)
 {
-    if (!Pmr171TxSwitch_VuModeRefused(lo, DEMOD_CW) && !Pmr171TxSwitch_VuModeRefused(hi, DEMOD_CW)) return NULL;
+    if (!Pmr171TxSwitch_VuModeSpanRefused(lo, hi, DEMOD_CW)) return NULL;
     Pmr171TxRefuse_Note(TXR_VU_MODE);
     return txr_text(TXR_VU_MODE);
 }

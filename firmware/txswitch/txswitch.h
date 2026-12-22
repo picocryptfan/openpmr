@@ -93,6 +93,8 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
  * (RadioManagement_SetDemodMode, #311), so the radio stays keyed in FM.
  * 0 on HF, off the paths, or with no row. */
 unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, int fm);
+/* fix-333-11: 1 when a V/UHF path of r meets lo-hi (either order) and the mode isn't FM: txsw_vu_mode_refused over a span */
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, int fm);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
  * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3

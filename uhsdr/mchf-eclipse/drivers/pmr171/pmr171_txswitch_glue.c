@@ -94,6 +94,11 @@ int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
     return txsw_vu_mode_refused(row(), hz, dmod == DEMOD_FM) != 0u;
 }
 
+int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
+{
+    return txsw_vu_mode_refused_span(row(), lo, hi, dmod == DEMOD_FM) != 0u;
+}
+
 int Pmr171TxSwitch_VuPath(uint32_t hz)
 {
     return txsw_band(row(), hz) == TXSW_VU;

@@ -26,6 +26,8 @@
 #include "pmr171_crypt_clear.h"
 #ifndef PMR171_RX_ONLY
 #include "js8_run.h"
+#include "pmr171_txswitch_glue.h"   // fix-333-11: the V/UHF rule (70) before a run, as FT8's
+#include "pmr171_txrefuse_glue.h"
 #endif
 
 #define JS8_ROWS 4u     /* search rows a slice (test_js8 test_sliced) */
@@ -331,6 +333,10 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
     if (!usb_dig()) return OPE_TX_REFUSED;
+    if (Pmr171TxSwitch_VuModeRefused(RadioManagement_GetTXDialFrequency(), ts.dmod_mode)) {
+        Pmr171TxRefuse_Note(TXR_VU_MODE);   /* fix-333-11 (review-333-4 L2): the chain's 70 before a run starts, as FT8 */
+        return OPE_TX_REFUSED;
+    }
     char text[JS8_TEXT_LEN], call[12], grid[5];
     if (n >= sizeof text) return OPE_BAD_VALUE;
     memcpy(text, t, n);

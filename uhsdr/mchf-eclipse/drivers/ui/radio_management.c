@@ -599,8 +599,9 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
         if (vu != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;
-            ts.tx_power_factor = vu > 0 ? vu_pf : 0;
-            ts.power_modified |= (ts.tx_power_factor == 0);
+            const float32_t pf = vu > 0 ? vu_pf : 0;
+            ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* fix-333-11: HF's keyed cap */
+            ts.power_modified |= (pf == 0);
             return ts.tx_power_factor != old_pf;
         }
     }

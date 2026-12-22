@@ -92,6 +92,10 @@ int main(void)
     vu_ret = -1; ts.power_modified = false;
     RadioManagement_SetBandPowerFactor(&b2m, 500);
     CHECK(ts.tx_power_factor == 0 && ts.power_modified);
+    vu_ret = 1; vu_f = 0.02f; pmr171_pf_cap = 0.01f; ts.power_modified = false;   /* fix-333-11 (L1): HF's keyed cap holds */
+    RadioManagement_SetBandPowerFactor(&b2m, 500);
+    CHECK(ts.tx_power_factor == 0.01f && !ts.power_modified);
+    pmr171_pf_cap = -1.0f;
     vu_ret = 0;
     printf("vupower: %s\n", fails ? "FAILED" : "ok");   /* fix-333: after every check */
     return fails != 0;
