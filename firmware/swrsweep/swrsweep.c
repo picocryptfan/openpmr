@@ -6,7 +6,7 @@
 #include <math.h>
 #include <string.h>
 
-enum { PH_IDLE = 0, PH_TUNE, PH_KEY, PH_SETTLE, PH_DWELL };
+enum { PH_IDLE = 0, PH_TUNE, PH_KEY, PH_LAND, PH_SETTLE, PH_DWELL };
 
 void sws_cfg_default(sws_cfg_t *c, uint32_t lo_hz, uint32_t hi_hz)
 {
@@ -123,6 +123,25 @@ static int tune(sws_t *s, sws_out_t *o)
     s->phase_ms = 0;
     s->fwd_sum = s->rev_sum = 0.0f;
     s->n_read = 0;
+    s->off_ticks = 0;
+    s->dwell_ticks = 0;
+    return 1;
+}
+
+/* The radio is on point idx now (sws_in_t.tuned_hz). */
+static _Bool on_point(const sws_t *s, const sws_in_t *in)
+{
+    return in->tuned_hz != 0 && in->tuned_hz == point_hz(&s->cfg, s->idx);
+}
+
+/* Off the point: count the tick; past the cap, end the sweep.  0: stopped. */
+static int wait_land(sws_t *s, sws_out_t *o)
+{
+    if (++s->off_ticks > SWS_TUNE_TICKS_MAX)
+    {
+        stop(s, SWS_STOP_RETUNE, o);
+        return 0;
+    }
     return 1;
 }
 
@@ -130,7 +149,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
 {
     memset(o, 0, sizeof *o);
     if (!sws_running(s)) return;
-    const _Bool keyed_phase = s->phase == PH_SETTLE || s->phase == PH_DWELL;
+    const _Bool keyed_phase = s->phase == PH_LAND || s->phase == PH_SETTLE || s->phase == PH_DWELL;
     if (keyed_phase) s->keyed_ms += in->dt_ms;
     o->key = keyed_phase;
     o->swr_scan = keyed_phase;
@@ -158,17 +177,32 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
         if (tune(s, o)) { s->phase = PH_KEY; o->changed = 1; }
         return;
-    case PH_KEY:    /* key only at the lowest power */
+    case PH_KEY:    /* key only at the lowest power, and only once the radio is on point 0 */
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+        if (!on_point(s, in)) { (void)wait_land(s, o); return; }
         s->phase = PH_SETTLE;
         s->phase_ms = 0;
         o->key = o->swr_scan = 1;
         return;
+    case PH_LAND:   /* keyed: the settle starts only once the radio has retuned to the point */
+        if (!on_point(s, in)) { (void)wait_land(s, o); return; }
+        s->phase = PH_SETTLE;
+        s->phase_ms = 0;   /* the settle counts from the landing: this tick's time passed before it */
+        return;
     case PH_SETTLE:
+        if (!on_point(s, in)) { s->phase = PH_LAND; (void)wait_land(s, o); return; }
         s->phase_ms += in->dt_ms;
-        if (s->phase_ms >= s->cfg.settle_ms) { s->phase = PH_DWELL; s->phase_ms = 0; o->restart = 1; }
+        if (s->phase_ms >= s->cfg.settle_ms) { s->phase = PH_DWELL; s->phase_ms = 0; s->dwell_ticks = 0; o->restart = 1; }
         return;
     case PH_DWELL:
+        if (!on_point(s, in))   /* moved off: drop the dwell, settle and restart again once back */
+        {
+            s->fwd_sum = s->rev_sum = 0.0f;
+            s->n_read = 0;
+            s->phase = PH_LAND;
+            (void)wait_land(s, o);
+            return;
+        }
         if (in->reading)
         {
             s->fwd_sum += in->fwd_w;
@@ -176,11 +210,15 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             s->n_read++;
         }
         s->phase_ms += in->dt_ms;
+        s->dwell_ticks++;
+        /* a point waits for a count of fresh results, not a time: slow passes still read it */
+        if (s->n_read < SWS_POINT_RESULTS)
+        {
+            if (s->dwell_ticks >= SWS_READ_TICKS_MAX) stop(s, SWS_STOP_NO_READ, o);
+            return;
+        }
         if (s->phase_ms < s->cfg.dwell_ms) return;
-        /* meter-reads: a point lasts until a fresh result comes (one every 5 reads), at most the wait more */
-        if (!s->n_read && s->phase_ms < (uint32_t)s->cfg.dwell_ms + SWS_READ_WAIT_MS) return;
-        s->swr[s->idx] = s->n_read ? sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read)
-                                   : SWS_UNREAD;
+        s->swr[s->idx] = sws_swr_x100(s->fwd_sum / s->n_read, s->rev_sum / s->n_read);
         o->changed = 1;
         if (++s->idx >= s->cfg.points)
         {
@@ -189,7 +227,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
             if (!s->cfg.live) { stop(s, SWS_STOP_DONE, o); return; }
             s->idx = 0;
         }
-        if (tune(s, o)) s->phase = PH_SETTLE;
+        if (tune(s, o)) s->phase = PH_LAND;
         return;
     default:
         return;
@@ -224,6 +262,7 @@ const char *sws_stop_text(sws_stop_t r)
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power not lowest", "TX dropped",
+        "Retune failed", "No meter reading",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }
