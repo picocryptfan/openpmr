@@ -47,5 +47,12 @@ Tests on f00d4f9c: test_chs2 112677 checks, 0 failed; test_chanstore ok; test_se
 Firmware build (`tools/build-uhsdr.sh firmware-pmr171`, layout, EEPROM and NOR checks) on f00d4f9c: not run. It waited on the build guard's CPU check (79 % in use; the guard waits up to 20 min) and was stopped at hand-back after about 11 min, before any step started. Owed: `tools/build-uhsdr.sh firmware-pmr171` on f00d4f9c (the report commit after it changes no code).
 Room: not known: it comes from that build.
 
+## Carry-up onto 3155ab50 and the chain (carry-f, 22 Dec 2026)
+- No conflict with base 3155ab50. Merged the approved heads of #169 (d506f17f), #215 (105c2522; Aram's approval at that head was dismissed with "The merge-base changed after approval", which counts), #264 (dbee61a9), #73 (db85d7dc), #116 (dc2d59f5), #260 (3e5d3c11) and #214 (6b2521f6), as merge commits. After them no other chain member conflicts with this head.
+- Makefiles (#169, #264, #73, #260, #214): the `test:` and `SRC +=` lines keep every target and source of both sides (`test_chs2`, `chs2.c` beside `$(MTRG_T)`, `usbq.c` and the rest).
+- #215, tools/swd/run.py: `RESET_ROWS` holds both `store-fault` and `reset-run`; `RESET_RUN_CMDS` sits before `RESET_ALLOWED`, which holds both rows; the row dispatch keeps both branches. test_run.py's two `--reset` messages list the rows in that order.
+- #116, standin_openocd.py: both `elif` branches kept (the store-fault restart and `wait_halt`; `mwb`).
+- Tests on 5a1ca820: test_fault 13/13, test_chanstore 0 failed, test_chan_glue 12/12, test_oproto 0 failed, tools/swd test_run.py 393 passed; test_chs2 printed nothing within its 300 s limit, so its result is not known. No firmware build here: queued on #123, which holds this head.
+
 ## Next
 Owed (the coordinator runs them) on this round's last commit: `python3 -m pytest -q tools/swd/test_run.py`, `python3 tools/panelsim/check.py`, then the full suite in the merge-check queue. Then the owner is asked whether to merge #6. Master's 17 commits past batch-1 come in with the merge check's update.
