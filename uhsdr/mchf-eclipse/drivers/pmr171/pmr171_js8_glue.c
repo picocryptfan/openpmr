@@ -12,6 +12,7 @@
 #include "uhsdr_board.h"
 #ifndef PMR171_RX_ONLY
 #include "radio_management.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT */
 #include "audio_driver.h"
 #endif
 #include "arena.h"
@@ -333,7 +334,7 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
     if (!usb_dig()) return OPE_TX_REFUSED;
-    if (Pmr171TxSwitch_VuModeRefused(RadioManagement_GetTXDialFrequency(), ts.dmod_mode)) {
+    if (Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) {   /* fix-333-13: with XIT */
         Pmr171TxRefuse_Note(TXR_VU_MODE);   /* fix-333-11 (review-333-4 L2): the chain's 70 before a run starts, as FT8 */
         return OPE_TX_REFUSED;
     }

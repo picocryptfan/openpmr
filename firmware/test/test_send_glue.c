@@ -43,6 +43,7 @@ static uint8_t vu_dmod, noted;
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode; }
 void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 uint32_t RadioManagement_GetTXDialFrequency(void) { return 145174000u; }
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return 145175000u; }   /* fix-333-13: the TX dial plus XIT 1 kHz */
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
 
 /* the link's JS8_SEND, as pmr171_oproto_glue.c handles it */
@@ -308,7 +309,7 @@ static void test_vu_mode(void)
     vu_mode = 1; noted = 0; vu_hz = 0;
     const int r0 = requests;
     CHECK(ft8_cq() == OPE_TX_REFUSED, "V/UHF off FM: FT8 CQ refused");
-    CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == 145174000u && vu_dmod == DEMOD_USB, "the rule at the TX dial, code 70 noted (%u)", noted);
+    CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == 145175000u && vu_dmod == DEMOD_USB, "the rule at the TX dial plus XIT, code 70 noted (%u)", noted);
     CHECK(ft8_run() == 0, "V/UHF off FM: no run started");
     pass(31000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: nothing keys");
@@ -327,8 +328,8 @@ static void test_vu_mode_js8(void)
     vu_mode = 1; noted = 0; vu_hz = 0;
     const int r0 = requests;
     CHECK(js8_send(0, OPROTO_JS8_MSG, 1500, "@ALLCALL GRID?") == OPE_TX_REFUSED, "V/UHF off FM: JS8 send refused");
-    CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == RadioManagement_GetTXDialFrequency() && vu_dmod == DEMOD_USB,
-          "JS8: the rule at the TX dial, code 70 noted (%u)", noted);
+    CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == Pmr171UiKeys_KeyUpHz() && vu_dmod == DEMOD_USB,
+          "JS8: the rule at the TX dial plus XIT, code 70 noted (%u)", noted);
     CHECK(RUN.run == JS8R_IDLE, "V/UHF off FM: no JS8 run started");
     pass(16000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: JS8 keys nothing");

@@ -10,7 +10,8 @@
 #include <string.h>
 #include "txrefuse.h"
 enum { DEMOD_USB, DEMOD_FM, DEMOD_CW };
-static struct { uint8_t dmod_mode; } ts;
+enum { TRX_MODE_RX, TRX_MODE_TX };
+static struct { uint8_t dmod_mode, txrx_mode; } ts;
 static struct { uint32_t tune_new; } df;
 static txp_result_t policy;
 static int vu_mode, disabled;
@@ -44,6 +45,7 @@ __attribute__((unused)) static int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo,
 __attribute__((unused)) static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
+#include KEYUP
 #include LINK
 #include BT
 #include SWEEP
@@ -89,6 +91,19 @@ int main(void)
     xit = 200000;                                  /* XIT takes TX past the top (14.4 MHz): refused */
     CHECK(tx_check(NULL) != 0 && pol_hz == 14400000u && vu_hz == 14400000u);
     xit = 0; pol_lo = 0; pol_hi = 0xFFFFFFFFu;
+    /* fix-333-13 (review-333-5 L1): the link asks with XIT: TX dial 117.9995 MHz, XIT +1 kHz is 118.0005 MHz, on the
+     * V/UHF path in USB: 70, as the key-up chain */
+    vu_mode = 1; vu_from = 118000000u; vu_to = 0xFFFFFFFFu; xit = 1000; tx_hz = 117999500u;
+    CHECK(Pmr171UiKeys_KeyUpHz() == 118000500u);
+    CHECK(tx_policy(NULL, 117999500u) == 70u && vu_hz == 118000500u);
+    CHECK(tx_check(NULL) != 0 && vu_hz == 118000500u);
+    /* point B: btmod asks with the radio keyed by another source; the dial holds XIT already: not added twice */
+    ts.txrx_mode = TRX_MODE_TX; tx_hz = 118000500u;
+    CHECK(Pmr171UiKeys_KeyUpHz() == 118000500u);
+    CHECK(tx_check(NULL) != 0 && vu_hz == 118000500u);
+    vu_from = 118001000u;                          /* the path from 118.001 MHz: XIT twice would put it on there */
+    CHECK(tx_check(NULL) == 0 && vu_hz == 118000500u);
+    ts.txrx_mode = TRX_MODE_RX; xit = 0; vu_mode = 0; vu_from = 0;
     CHECK(SWEEP_FIRST == 1);   /* Pmr171SwrSweep_Start asks it before anything starts */
     printf(fails ? "test_vumode_pre: %d failed\n" : "test_vumode_pre: all passed\n", fails);
     return fails != 0;

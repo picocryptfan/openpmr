@@ -474,11 +474,12 @@ run-pttwait: $(PTTW_T)
 	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
 	$(if $(PTTW_T),timeout 60 ./build/test_vumode_pre,@echo "vumode pre: skipped, no $(RM_SRC)")
 # fix-333-7 (review 4 L4): the link's and Bluetooth's TX pre-checks, cut from their glue, refuse V/UHF off FM as the chain does
-build/test_vumode_pre: test/test_vumode_pre.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_bt_glue.c $(dir $(OPG_SRC))pmr171_swrsweep_glue.c txrefuse/txrefuse.c | build
+build/test_vumode_pre: test/test_vumode_pre.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_uikeys_glue.c $(dir $(OPG_SRC))pmr171_bt_glue.c $(dir $(OPG_SRC))pmr171_swrsweep_glue.c txrefuse/txrefuse.c | build
 	awk '/^static uint8_t tx_policy\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/vmp_link.c
 	awk '/^static int tx_check\(/{p=1} p{print} p&&/^}/{exit}' $(dir $(OPG_SRC))pmr171_bt_glue.c > build/vmp_bt.c
+	awk '/^uint32_t Pmr171UiKeys_KeyUpHz\(/{p=1} p{print} p&&/^}/{exit}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/vmp_keyup.c
 	awk '/^static const char \*vu_mode_no\(/{p=1} p{print} p&&/^}/{exit}' $(dir $(OPG_SRC))pmr171_swrsweep_glue.c > build/vmp_sweep.c
-	$(CC) $(CFLAGS) -DLINK='"$(abspath build/vmp_link.c)"' -DBT='"$(abspath build/vmp_bt.c)"' -DSWEEP='"$(abspath build/vmp_sweep.c)"' -DSWEEP_FIRST=$$(awk '/^const char \*Pmr171SwrSweep_Start\(/{p=1} p&&/vu_mode_no\(/&&!v{v=NR} p&&/sws_may_start\(/&&!m{m=NR} p&&/^}/{exit} END{print (v&&m&&v<m)?1:0}' $(dir $(OPG_SRC))pmr171_swrsweep_glue.c) test/test_vumode_pre.c txrefuse/txrefuse.c -o $@
+	$(CC) $(CFLAGS) -DKEYUP='"$(abspath build/vmp_keyup.c)"' -DLINK='"$(abspath build/vmp_link.c)"' -DBT='"$(abspath build/vmp_bt.c)"' -DSWEEP='"$(abspath build/vmp_sweep.c)"' -DSWEEP_FIRST=$$(awk '/^const char \*Pmr171SwrSweep_Start\(/{p=1} p&&/vu_mode_no\(/&&!v{v=NR} p&&/sws_may_start\(/&&!m{m=NR} p&&/^}/{exit} END{print (v&&m&&v<m)?1:0}' $(dir $(OPG_SRC))pmr171_swrsweep_glue.c) test/test_vumode_pre.c txrefuse/txrefuse.c -o $@
 build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c
