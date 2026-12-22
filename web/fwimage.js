@@ -14,7 +14,9 @@
 
 
   // ---- the image: tools/make-update.py's checks, ported ----
-  function checkImage(bytes) {
+  // end: the image's limit, sectors 1-9 (APP_END) unless given; stock mode gives its model's (stockimage.js stockEnd)
+  function checkImage(bytes, end) {
+    const top = end || APP_END;
     const img = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
     const errs = [], info = { size: img.length };
     if (img.length < 8) return { ok: false, padded: img, errs: ['image too short for a vector table (' + img.length + ' bytes)'], info };
@@ -34,8 +36,9 @@
     if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
     else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + Math.min(img.length, keep)))
       errs.push('reset vector ' + hex(reset) + ' outside the image (' + hex(APP_BASE) + '-' + hex(APP_BASE + Math.min(img.length, keep)) + ')');
-    if (APP_BASE + padded.length > APP_END || padded.length > BOOT_MAX)
-      errs.push('image of ' + padded.length + ' bytes ends at ' + hex(APP_BASE + padded.length) + ', past sector 9 (' + hex(APP_END) + ')');
+    if (APP_BASE + padded.length > top || padded.length > BOOT_MAX)
+      errs.push('image of ' + padded.length + ' bytes ends at ' + hex(APP_BASE + padded.length) + ', past sector ' +
+        (top === APP_END ? 9 : sectorOf(top - 1)) + ' (' + hex(top) + ')');
     info.lastSector = sectorOf(APP_BASE + Math.max(keep, 1) - 1);
     return { ok: errs.length === 0, padded: padded.subarray(0, keep), errs, info };
   }

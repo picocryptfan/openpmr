@@ -33,6 +33,12 @@ static void add(uint8_t type, uint8_t index, const uint8_t *p, uint16_t len)
     blk.n_desc++;
 }
 
+int Pmr171Update_HasWriter(void)
+{
+    const uint32_t n = (uint32_t)(pmr171_fwprog_blob_end - pmr171_fwprog_blob);
+    return n != 0u && n <= 0x10000u;   /* Pmr171Update_Handoff's own test */
+}
+
 void Pmr171Update_Handoff(const fw_handoff_t *h)
 {
     USBD_HandleTypeDef *u = &hUsbDeviceFS;
@@ -59,7 +65,7 @@ void Pmr171Update_Handoff(const fw_handoff_t *h)
     if (u->pClass && u->pClass->GetFSConfigDescriptor)
         add(2, 0, u->pClass->GetFSConfigDescriptor(&len), len);
     blk.crc = crc32(&blk, offsetof(fw_handoff_t, crc));
-    if (n == 0 || n > 0x10000u) return;            /* no writer in this image */
+    if (!Pmr171Update_HasWriter()) return;         /* no writer in this image */
 
     /* interrupts off, every line disabled and its pending bit cleared, SysTick off */
     __disable_irq();

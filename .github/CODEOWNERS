@@ -54,6 +54,10 @@
 /web/dfu.js           @picocryptfan @aramder
 /web/dfu-flow.js      @picocryptfan @aramder
 /web/serial-update.js @picocryptfan @aramder
+/web/stockimage.js    @picocryptfan @aramder
+/web/stockbackup.js   @picocryptfan @aramder
+/web/stockrestore.js  @picocryptfan @aramder
+/web/stockrestore-ui.js @picocryptfan @aramder
 /web/fwimage.js       @picocryptfan @aramder
 /tools/make-update.py @picocryptfan @aramder
 /tools/swd/run.py     @picocryptfan @aramder

@@ -77,6 +77,8 @@ void fp_delay_ms(uint32_t ms) { uint32_t t = fp_now_ms(); while (fp_now_ms() - t
 #define FL_CR(b)   (*(volatile uint32_t *)(FL_BASE + 0x00Cu + (b) * 0x100u))
 #define FL_SR(b)   (*(volatile uint32_t *)(FL_BASE + 0x010u + (b) * 0x100u))
 #define FL_CCR(b)  (*(volatile uint32_t *)(FL_BASE + 0x014u + (b) * 0x100u))
+#define FL_OPTCR   (*(volatile uint32_t *)(FL_BASE + 0x018u))
+#define OPTCR_SWAP_BANK 0x80000000u   /* the banks swapped: sector numbers no longer name these addresses (Flash_Erase refuses too) */
 #define CR_LOCK 0x1u
 #define CR_PG 0x2u
 #define CR_SER 0x4u
@@ -110,8 +112,8 @@ static int fw_flash_hw_unlock(uint32_t bank)
 static int fw_flash_hw_erase(void *ctx, uint32_t sector)
 {
     uint32_t bank = sector >= 8u, r;
-    (void)ctx;
-    if (!fw_guard_sector(sector)) return -1;
+    if (!fw_hw_sector_ok((const fw_t *)ctx, sector)) return -1;   /* never 0 or 12-15; 1-9, or stock mode's reach */
+    if (FL_OPTCR & OPTCR_SWAP_BANK) return -1;
     if (fw_flash_hw_wait(bank, 100u) || fw_flash_hw_unlock(bank)) return -1;
     FL_CCR(bank) = CCR_ALL;
     FL_CR(bank) = (FL_CR(bank) & ~(CR_SNB | CR_PSIZE | CR_PG)) | CR_PSIZE32 | CR_SER | ((sector & 7u) << 8);
@@ -127,8 +129,7 @@ static int fw_flash_hw_program(void *ctx, uint32_t addr, const uint8_t *word)
 {
     uint32_t bank = addr >= 0x08100000u, w[8], r;
     volatile uint32_t *dst = (volatile uint32_t *)addr;
-    (void)ctx;
-    if (!fw_guard_range(addr, FW_WORD) || (addr & 31u)) return -1;
+    if (!fw_hw_range_ok((const fw_t *)ctx, addr, FW_WORD) || (addr & 31u) || (FL_OPTCR & OPTCR_SWAP_BANK)) return -1;
     memcpy(w, word, sizeof w);
     if (fw_flash_hw_wait(bank, 100u) || fw_flash_hw_unlock(bank)) return -1;
     FL_CCR(bank) = CCR_ALL;
@@ -267,6 +268,7 @@ int main(void)
     ops.now_ms = op_now;
     ops.kick = op_kick;
     ops.changed = op_changed;
+    ops.ctx = &P.fw;           /* the flash driver's check follows the core's mode */
     fw_config_default(&cfg, h->model, h->variant);
     cfg.floor_mv = h->floor_mv;
     cfg.takeover_links = h->takeover_links;
@@ -277,7 +279,9 @@ int main(void)
     b.variant = h->image_variant;
     b.chunk = h->chunk;
     memcpy(b.first, h->first, 32);
-    (void)fwp_start(&P, h->link, &b);
+    b.stock = h->stock ? 1u : 0u;
+    /* a stock handoff only for a file the list knows (the app checked it too): else nothing starts */
+    (void)(!b.stock ? fwp_start(&P, h->link, &b) : fw_stock_known(&b, h->model) ? fwp_start_stock(&P, h->link, &b) : FW_R_IMAGE);
 
     for (;;) {
         size_t n;

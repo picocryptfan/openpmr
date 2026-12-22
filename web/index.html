@@ -373,6 +373,10 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <section id="tune-link" class="notice" hidden aria-label="Tune link">
   <p><span id="tune-link-text"></span> <button id="tune-link-go" type="button" hidden>Tune</button></p>
 </section>
+<section id="fw-notice" class="notice" hidden aria-label="New firmware">
+  <p id="fw-notice-text"></p>
+  <div class="row"><a id="fw-notice-go" href="#radio/update">Open the update</a> <a id="fw-notice-notes" href="#" target="_blank" rel="noopener">The release on GitHub</a> <button id="fw-notice-hide" type="button">Hide for this release</button></div>
+</section>
 <div id="ctl">
 <section id="access" class="notice" hidden>
   <p id="access-text"></p>
@@ -953,13 +957,22 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <section id="stock-backup" aria-label="Back up the stock radio">
   <h2>Back up the stock radio</h2>
   <p class="hint">Before the first install, save what the stock firmware lets this page read: the model, region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). The page only reads. It sends no command that changes the radio. Most menu settings, and the rest of each channel, can't be read this way, so the file doesn't hold them.</p>
-  <p class="hint">Connect the radio by its USB-C port and close any other program that uses it. Writing a backup back to a stock radio is planned, not built yet.</p>
+  <p class="hint">Connect the radio by its USB-C port and close any other program that uses it.</p>
   <p class="notice">First turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT. Opening a serial port can raise RTS for a moment, and on some stock radios that keys the transmitter. The page sets RTS low as soon as the port opens. TX-EN can turn itself back on after the radio loses power, so check it after the radio's last power-up. The box clears after each read.</p>
   <p><label><input id="sb-txoff" type="checkbox"> TX-EN is off, checked since the radio's last power-up</label></p>
   <p><label>Stock version, as the About page shows it (optional) <input id="sb-version" type="text" size="10" placeholder="V3.7.2"></label></p>
   <div class="row"><button id="sb-start" type="button">Back up the stock radio</button> <span class="hint">Only for a radio still on the stock firmware.</span> <progress id="sb-progress" max="1" value="0" hidden></progress> <button id="sb-open" type="button">Open a backup</button> <input id="sb-file" type="file" accept=".json,application/json" hidden></div>
   <p id="sb-say" role="status" aria-live="polite"></p>
   <pre id="sb-holds" hidden></pre>
+  <div id="sr-section" hidden>
+  <h3>Put a backup back</h3>
+  <p class="notice">For testing only: not yet proven on a stock radio. How the stock takes a channel write past its first 16 bytes, which tone is RX and which TX, and names over 12 letters are still to be checked.</p>
+  <p class="hint">Only to a radio on the stock firmware, of the backup's model. This page can't tell a stock radio from one on OpenPMR, or read the stock version: check the radio's About page first. Tick the TX-EN box above first. The page reads the radio as it is now (a partial file: channels up to the backup's highest), then writes only the channels that differ and reads each one back. It writes no settings and not the region, and it skips a channel that is empty in the backup. Channels above 255 keep their DMR fields: the stock firmware can't take them there.</p>
+  <div class="row"><button id="sr-open" type="button">Open the backup to put back</button> <input id="sr-file" type="file" accept=".json,application/json" hidden> <button id="sr-start" type="button" disabled>Put it back</button> <button id="sr-save" type="button" hidden>Save the before file</button> <button id="sr-write" type="button" class="main" hidden disabled>Write the backup</button> <button id="sr-cancel" type="button" hidden>Cancel</button> <progress id="sr-progress" max="1" value="0" hidden></progress></div>
+  <p id="sr-goon-row" hidden><label><input id="sr-goon" type="checkbox"> I have the before file, or I go on without it</label></p>
+  <p id="sr-say" role="status" aria-live="polite"></p>
+  <pre id="sr-done" hidden></pre>
+  </div>
 </section>
 <section id="dfu" aria-label="Update the radio">
   <h2>Update the radio</h2>
@@ -998,9 +1011,17 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     <div class="row">
       <button id="upd-write" type="button" class="main" hidden>Write the update</button>
       <button id="upd-continue" type="button" class="main" hidden>Continue the update</button>
+      <button id="upd-stock-seen" type="button" hidden>The stock firmware started</button>
       <button id="upd-backup" type="button" hidden>Back up again</button>
       <progress id="upd-progress" max="1" value="0" hidden></progress>
     </div>
+    <details id="upd-stock">
+      <summary>Go back to the stock firmware</summary>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p><input id="upd-stock-file" type="file" accept=".bin"></p>
+      <p id="upd-stock-why" role="status" aria-live="polite"></p>
+      <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
+    </details>
     <p id="upd-off" class="hint"></p>
     <p id="upd-why" role="status" aria-live="polite"></p>
     <p><span id="upd-saved"></span></p>
@@ -1009,6 +1030,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
   <fieldset id="fw-choice"><legend>Firmware to write</legend>
     <div id="fw-list"></div>
     <p><button id="fw-github" type="button">Look on GitHub again</button></p>
+    <p><label><input id="fwn-on" type="checkbox"> When the app connects, tell me (once a day at most) when newer</label> <select id="fwn-channel" aria-label="Which firmware to watch"><option value="stable">stable</option><option value="testing">testing</option></select> firmware is out on GitHub</p>
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
@@ -1139,17 +1161,22 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="repeaters-ui.js"></script>
 <script src="fwimage.js"></script>
 <script src="serial-update.js"></script>
+<script src="stockimage.js"></script>
 <script src="dfu.js"></script>
 <script src="dfu-flow.js"></script>
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="fwnotice.js"></script>
+<script src="fwnotice-ui.js"></script>
 <script src="stick.js"></script>
 <script src="stick-ui.js"></script>
 <script src="sweep.js"></script>
 <script src="sweep-ui.js"></script>
 <script src="stockbackup.js"></script>
 <script src="stockbackup-ui.js"></script>
+<script src="stockrestore.js"></script>
+<script src="stockrestore-ui.js"></script>
 <script src="nav.js"></script>
 </body>
 </html>

@@ -11,6 +11,38 @@ int fw_guard_range(uint32_t addr, uint32_t len)
     return len != 0 && addr >= FW_APP_BASE && addr < FW_APP_END && len <= FW_APP_END - addr;
 }
 
+/* ---- stock mode: the layout table, keyed by model id ---- */
+/* PMR-171: its V3.7.7 file ends in sector 11 (docs/reports/stock-answers.md); OpenPMR's settings are in 10-11,
+   its channel store in 12-13. The TBR-119's and Q900's model ids are not known yet (pmr171_rfpath_glue.h), so
+   they have no row and stock mode refuses them. */
+static const fw_layout_t layouts[] = {
+    { FW_MODEL_PMR171, 11u, 10u, 13u },
+};
+
+const fw_layout_t *fw_layout(uint8_t model)
+{
+    for (size_t i = 0; i < sizeof layouts / sizeof layouts[0]; i++)
+        if (layouts[i].model == model) return &layouts[i];
+    return NULL;
+}
+
+static uint32_t stock_last(const fw_layout_t *l)   /* 0: no row, or one outside 9 to FW_STOCK_CEIL: no reach */
+{
+    return l && l->stock_last >= 9u && l->stock_last <= FW_STOCK_CEIL ? l->stock_last : 0;
+}
+
+int fw_stock_sector(const fw_layout_t *l, uint32_t sector)
+{
+    uint32_t top = stock_last(l);
+    return top && sector >= 1 && sector <= top;
+}
+
+int fw_stock_range(const fw_layout_t *l, uint32_t addr, uint32_t len)
+{
+    uint32_t top = stock_last(l), end = FW_FLASH_BASE + (top + 1u) * FW_SECTOR_SIZE;
+    return top && len != 0 && addr >= FW_APP_BASE && addr < end && len <= end - addr;
+}
+
 /* ---- CRC-32 (IEEE, reflected, as zlib), a nibble at a time ---- */
 uint32_t fw_crc32(uint32_t crc, const void *p, size_t n)
 {
@@ -97,11 +129,11 @@ void fw_sha256_final(fw_sha256_t *s, uint8_t out[32])
 /* ---- BEGIN's checks, as dfu.js checkImage ---- */
 static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
+static uint8_t check(const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t max)
 {
     if ((b->model != FW_NOT_STATED && b->model != model) || (b->variant != FW_NOT_STATED && b->variant != variant))
         return FW_R_MODEL;
-    if (b->size < 8 || b->size > FW_IMAGE_MAX) return FW_R_IMAGE;        /* past sector 9 */
+    if (b->size < 8 || b->size > max) return FW_R_IMAGE;                 /* past sector 9 (stock: the row's last) */
     if (b->chunk < FW_WORD || b->chunk > FW_CHUNK_MAX || b->chunk % FW_WORD) return FW_R_IMAGE;
     uint32_t sp = le32(b->first), rv = le32(b->first + 4);
     if (!(sp > FW_SP_LOW && sp < FW_SP_HIGH)) return FW_R_IMAGE;
@@ -111,6 +143,18 @@ uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
     for (uint32_t i = b->size; i < FW_WORD; i++)
         if (b->first[i] != 0xFF) return FW_R_IMAGE;                        /* padding is 0xFF */
     return 0;
+}
+
+uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
+{
+    return check(b, model, variant, FW_IMAGE_MAX);
+}
+
+uint8_t fw_check_stock(const fw_begin_t *b, uint8_t model, uint8_t variant)
+{
+    uint32_t top = stock_last(fw_layout(model));
+    if (!top || b->model != model) return FW_R_MODEL;                     /* stated, this radio's, in the table */
+    return check(b, model, variant, FW_FLASH_BASE + (top + 1u) * FW_SECTOR_SIZE - FW_APP_BASE);
 }
 
 /* ---- the flash, only through the guard ---- */
@@ -123,7 +167,7 @@ static int rd(fw_t *w, uint32_t a, uint8_t *d, uint32_t n) { return w->ops.read(
 
 int fw_flash_erase(fw_t *w, uint32_t sector)
 {
-    if (!fw_guard_sector(sector)) { w->guard_refused++; return -1; }
+    if (w->stock ? !fw_stock_sector(w->stock, sector) : !fw_guard_sector(sector)) { w->guard_refused++; return -1; }
     kick(w);
     int rc = w->ops.erase(w->ops.ctx, sector);
     kick(w);
@@ -132,7 +176,10 @@ int fw_flash_erase(fw_t *w, uint32_t sector)
 
 int fw_flash_program(fw_t *w, uint32_t addr, const uint8_t *word)
 {
-    if ((addr & (FW_WORD - 1)) || !fw_guard_range(addr, FW_WORD)) { w->guard_refused++; return -1; }
+    if ((addr & (FW_WORD - 1)) || !(w->stock ? fw_stock_range(w->stock, addr, FW_WORD) : fw_guard_range(addr, FW_WORD))) {
+        w->guard_refused++;
+        return -1;
+    }
     return w->ops.program(w->ops.ctx, addr, word) ? -1 : 0;
 }
 
@@ -175,16 +222,18 @@ static int erase_checked(fw_t *w, uint32_t s)
     return 0;
 }
 
-/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank */
+/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank; in stock
+   mode up to the row's stock_last. The store's sectors in that reach go on the list too, though su_stock_erase
+   left them blank before the handoff: erasing them again changes nothing in flash */
 static void plan_erase(fw_t *w)
 {
-    uint32_t last = sector_of(FW_APP_BASE + w->padded - 1);
+    uint32_t last = sector_of(FW_APP_BASE + w->padded - 1), top = w->stock ? stock_last(w->stock) : 9u;
     w->n_erase = w->n_erased = 0;
     w->held = 0;
-    for (uint32_t s = 1; s <= 9; s++) {
-        int b = blank(w, s);
+    for (uint32_t s = 1; s <= top; s++) {
+        int b = blank(w, s), store = w->stock && s >= w->stock->store_first && s <= w->stock->store_last;
         if (!b) w->held |= (uint16_t)(1u << s);
-        if (s <= last || !b) w->erase_list[w->n_erase++] = (uint8_t)s;
+        if (s <= last || !b || store) w->erase_list[w->n_erase++] = (uint8_t)s;
     }
 }
 
@@ -257,12 +306,13 @@ void fw_init(fw_t *w, const fw_ops_t *ops, const fw_config_t *cfg)
     w->owner = 0xFF;
 }
 
-int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
+static int begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv, int stock)
 {
     if (!may_drive(w, link)) return FW_BUSY;
     if (!w->cfg.floor_mv || battery_mv < w->cfg.floor_mv) return FW_R_FLOOR;
-    uint8_t r = fw_check_image(b, w->cfg.model, w->cfg.variant);
+    uint8_t r = stock ? fw_check_stock(b, w->cfg.model, w->cfg.variant) : fw_check_image(b, w->cfg.model, w->cfg.variant);
     if (r) return r;
+    w->stock = stock ? fw_layout(w->cfg.model) : NULL;
     w->img = *b;
     w->padded = (b->size + FW_WORD - 1) & ~(FW_WORD - 1);
     w->owner = link;
@@ -276,13 +326,16 @@ int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
     return 0;
 }
 
+int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv) { return begin(w, link, b, battery_mv, 0); }
+int fw_begin_stock(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv) { return begin(w, link, b, battery_mv, 1); }
+
 int fw_chunk(fw_t *w, uint8_t link, uint32_t offset, uint32_t crc, const uint8_t *data, uint32_t len,
              fw_ack_t *ack)
 {
     if (!active(w) || link != w->owner || w->link_up == 0) return FW_BUSY;
     w->last_ms = now(w);
     if (w->link_up == 2) { w->link_up = 1; changed(w); }
-    for (int cap = 0; w->state == FW_S_ERASING && cap < 9 * FW_FLASH_TRIES; cap++) erase_step(w);
+    for (int cap = 0; w->state == FW_S_ERASING && cap < (int)FW_ERASE_MAX * FW_FLASH_TRIES; cap++) erase_step(w);
     ack->next = w->next;
     if (w->state != FW_S_RECEIVING) { ack->status = FW_A_FLASH; return 0; }
     if (offset != w->next) { ack->status = FW_A_OFFSET; return 0; }
@@ -409,4 +462,37 @@ int fw_hash(fw_t *w, uint32_t size, uint8_t out[32])
     }
     fw_sha256_final(&s, out);
     return 0;
+}
+
+/* ---- stock mode: the known files, and the writer program's own sector check ---- */
+static const fw_known_t known[] = {
+    { FW_MODEL_PMR171, 1134400u, { 0x6e, 0xc1, 0x0f, 0x71, 0xd1, 0x3e, 0x7a, 0xca, 0x1e, 0x2c, 0xf4, 0xc2, 0x43, 0x73, 0x63, 0x71,
+          0xbb, 0x24, 0x47, 0xae, 0xe7, 0x10, 0x13, 0x44, 0x5a, 0xc9, 0xa5, 0x15, 0x6e, 0xaf, 0x92, 0x09 }, "PMR-171 V3.7.6" },   /* 1,134,380 bytes */
+    { FW_MODEL_PMR171, 1127552u, { 0x28, 0xe8, 0xd6, 0x8c, 0xec, 0xb8, 0x57, 0x1a, 0xa7, 0x82, 0x43, 0xdf, 0xa5, 0x15, 0x54, 0xa9,
+          0xa0, 0xe9, 0x58, 0xce, 0x9b, 0xe3, 0x0c, 0xe5, 0x0e, 0x19, 0x26, 0x9c, 0xb7, 0x40, 0xc1, 0x50 }, "PMR-171 V3.7.2" },
+    { FW_MODEL_PMR171, 1369216u, { 0xe6, 0xe4, 0x85, 0x4f, 0x59, 0x39, 0x47, 0x39, 0x63, 0x22, 0x0f, 0xf7, 0x81, 0xbc, 0x40, 0x8e,
+          0x25, 0x0f, 0x4a, 0xcd, 0x41, 0x8c, 0xa4, 0xf1, 0xf8, 0xda, 0x00, 0x9e, 0xb4, 0x43, 0x9b, 0x8a }, "PMR-171 V3.7.7" },   /* 1,369,200 bytes, to sector 11 */
+};
+
+const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model)
+{
+    if (!b || b->size == 0u || b->size > 0xFFFFFFE0u || b->model != model) return NULL;
+    const uint32_t padded = (b->size + 31u) & ~31u;
+    for (size_t i = 0; i < sizeof known / sizeof known[0]; i++)
+        if (known[i].model == model && known[i].size == padded && !memcmp(known[i].sha256, b->sha256, 32))
+            return &known[i];
+    return NULL;
+}
+
+#define HW_TOP (FW_FLASH_BASE + 12u * FW_SECTOR_SIZE)   /* sector 12: the channel store, then the unit's own 14-15 */
+int fw_hw_sector_ok(const fw_t *w, uint32_t sector)
+{
+    if (sector == 0u || sector >= 12u) return 0;
+    return (w && w->stock) ? fw_stock_sector(w->stock, sector) : fw_guard_sector(sector);
+}
+
+int fw_hw_range_ok(const fw_t *w, uint32_t addr, uint32_t len)
+{
+    if (len == 0u || addr < FW_APP_BASE || addr >= HW_TOP || len > HW_TOP - addr) return 0;
+    return (w && w->stock) ? fw_stock_range(w->stock, addr, len) : fw_guard_range(addr, len);
 }

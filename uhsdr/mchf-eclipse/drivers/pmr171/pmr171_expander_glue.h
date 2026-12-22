@@ -43,6 +43,8 @@ size_t Pmr171I2c_EepromRead(uint8_t *img, size_t len);
 size_t Pmr171I2c_EepromReadAt(uint16_t addr, uint8_t *buf, size_t len);
 /* The stock's saved model (setting 63) as read at start-up: 0-7, or 0xFF not readable. */
 extern volatile uint8_t pmr171_saved_model;
+/* The same by the import's blank-type rule (eepromcal_saved_model_board), for stock mode's model check only. */
+extern volatile uint8_t pmr171_stock_saved_model;
 extern rfp_board_inputs_t pmr171_board_in;   /* owner-asks: start-up's board inputs */
 extern uint8_t pmr171_model_ask;             /* setting 671, rfp_board.h RFP_ASK_* */
 void Pmr171Expander_ApplyAnswer(void);       /* the board identity again with the answer */

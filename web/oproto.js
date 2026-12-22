@@ -260,9 +260,12 @@
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
   const UPD_BASE = 0x08020000, UPD_END = 0x120000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
+  // UPDATE_BEGIN's flags byte, sent only when set: the maker's firmware, which may reach the end of sector 11
+  const UPD_FLAG_STOCK = 0x01, UPD_STOCK_END = 0x160000;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
-    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256'];
+    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256',
+    'settings not saved'];
   const UPD_ACKS = ['OK', 'bad CRC', 'not the next offset', 'flash error'];
   const UPD_TYPES = new Set([T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ,
     T.FLASH_DATA, T.UPDATE_GET]);
@@ -277,13 +280,17 @@
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength), name = NAMES[type], u32 = at => dv.getUint32(at, true);
     const length = ok => { if (!ok) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes'); };
     const value = (ok, what) => { if (!ok) throw new OprotoError(Err.BAD_VALUE, name + ': ' + what); };
-    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-9');
+    const span = (off, n, end = UPD_END) => value(off <= end && n <= end - off, n + ' bytes at 0x' + off.toString(16) +
+      ' leave sectors 1-' + (end === UPD_END ? 9 : 11));
     switch (type) {
       case T.UPDATE_BEGIN: {
-        length(p.length === UPD_BEGIN_LEN);
+        const flags = p.length === UPD_BEGIN_LEN + 1 ? p[UPD_BEGIN_LEN] : 0;
+        length(p.length === UPD_BEGIN_LEN || (p.length === UPD_BEGIN_LEN + 1 && flags !== 0));   // no flag: 72 bytes
+        value(flags === 0 || flags === UPD_FLAG_STOCK, 'flags ' + flags);
         const f = { size: u32(0), sha256: p.slice(4, 36), model: p[36], variant: p[37], chunk: dv.getUint16(38, true), first: p.slice(40, 72) };
-        value(f.size >= 1 && f.size <= UPD_END, 'size ' + f.size);
+        value(f.size >= 1 && f.size <= (flags ? UPD_STOCK_END : UPD_END), 'size ' + f.size);
         value(updChunkOk(f.chunk), 'chunk ' + f.chunk);
+        if (flags) f.flags = flags;
         return f;
       }
       case T.UPDATE_STATE: {
@@ -297,7 +304,7 @@
         length(p.length >= 8 && updChunkOk(p.length - 8));
         const f = { offset: u32(0), crc: u32(4), data: p.slice(8) };
         value(f.offset % UPD_ALIGN === 0, 'offset ' + f.offset);
-        span(f.offset, f.data.length);
+        span(f.offset, f.data.length, UPD_STOCK_END);
         return f;
       }
       case T.UPDATE_ACK: {
@@ -339,12 +346,13 @@
     const make = n => { p = new Uint8Array(n); return new DataView(p.buffer); };
     switch (type) {
       case T.UPDATE_BEGIN: {
-        const dv = make(UPD_BEGIN_LEN);
+        const dv = make(f.flags ? UPD_BEGIN_LEN + 1 : UPD_BEGIN_LEN);   // the flags byte only when set
         // model and variant are u8 ids; anything else (a manifest's name such as "PMR-171") goes as not stated (0xFF): a
         // name written as is became 0, which the radio refused as another model's firmware (6 Dec 2026)
         const id = v => (Number.isInteger(v) && v >= 0 && v <= 0xFF ? v : 0xFF);
         dv.setUint32(0, f.size, true); p.set(f.sha256, 4); p[36] = id(f.model);
         p[37] = id(f.variant); dv.setUint16(38, f.chunk, true); p.set(f.first, 40);
+        if (f.flags) p[UPD_BEGIN_LEN] = f.flags;
         break;
       }
       case T.UPDATE_STATE: {
@@ -888,7 +896,7 @@
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
     CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
-    UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
+    UPD_BASE, UPD_END, UPD_FLAG_STOCK, UPD_STOCK_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

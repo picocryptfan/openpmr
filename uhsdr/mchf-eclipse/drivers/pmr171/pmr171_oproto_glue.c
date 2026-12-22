@@ -1215,6 +1215,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         b.size = m->u.upd_begin.size; memcpy(b.sha256, m->u.upd_begin.sha256, 32);
         b.model = m->u.upd_begin.model; b.variant = m->u.upd_begin.variant; b.chunk = m->u.upd_begin.chunk;
         memcpy(b.first, m->u.upd_begin.first, 32);
+        b.stock = (m->u.upd_begin.flags & OPROTO_UPD_FLAG_STOCK) ? 1u : 0u;
         uint8_t why = 0;
         const uint8_t st = Pmr171Update_SerialBegin(&b, (int)(P - ports), &why);
         upd_state_to((int)(P - ports), seq, st, why, 0, NULL);

@@ -20,6 +20,7 @@ static int checks, fails;
 #define VARIANT 2
 
 static uint8_t fl[FSIZE], wr[NW], ecc[NW];
+static uint32_t reach = 9;   /* the fake flash's last sector: 11 only in the stock mode test */
 static struct {
     long ops_left, ops, violations, word0_op;
     int dead, erase_fail_n, prog_fail_n, wrong_n, rot_after_word0, kicks, changes;
@@ -31,7 +32,7 @@ static struct {
 static int f_erase(void *c, uint32_t s)
 {
     (void)c;
-    if (s < 1 || s > 9) { F.violations++; return -1; }
+    if (s < 1 || s > reach) { F.violations++; return -1; }
     if (F.dead) return -1;
     F.ops++;
     if (F.ops_left == 0) { F.dead = 1; memset(fl + s * SEC, 0xFF, SEC / 2); memset(wr + s * SEC / 32, 0, SEC / 64); return -1; }
@@ -48,7 +49,7 @@ static int f_program(void *c, uint32_t a, const uint8_t *w)
 {
     (void)c;
     uint32_t s = (a - FW_FLASH_BASE) / SEC;
-    if (a < FW_FLASH_BASE || a >= FW_FLASH_BASE + FSIZE || s < 1 || s > 9) { F.violations++; return -1; }
+    if (a < FW_FLASH_BASE || a >= FW_FLASH_BASE + FSIZE || s < 1 || s > reach) { F.violations++; return -1; }
     if (F.dead || (a & 31)) return -1;
     uint32_t i = a - FW_FLASH_BASE, n = i / 32;
     F.ops++;
@@ -102,7 +103,7 @@ static int protected_intact(void)
     return !memcmp(fl, ref, SEC) && !memcmp(fl + 10 * SEC, ref + 10 * SEC, 6 * SEC);
 }
 
-static uint8_t img[FW_IMAGE_MAX];
+static uint8_t img[FW_ERASE_MAX * SEC];   /* sectors 1-11: stock mode's most */
 static uint32_t pad32(uint32_t n) { return (n + 31) & ~31u; }
 
 static void make_image(uint32_t size, uint32_t seed)
@@ -511,12 +512,121 @@ static void test_sha_mismatch(void)
           "the check after word 0 fails: sector 1 erased (%d)", r);
 }
 
+/* a stock-sized image (the largest maker's file measured: 1,134,380 bytes, its last byte in sector 9), the model
+ * stated: only sectors of 1-9 erased, sector 1 first; 0 and 10-15 (OpenPMR's store, the unit's own) untouched */
+static void test_stock_size(void)
+{
+    const uint32_t size = 1134380u;
+    fw_begin_t b;
+    setup(); reset_flash(1); make_image(size, 91);
+    begin_for(&b, size, 992);
+    b.model = MODEL;
+    CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == 0, "stock-sized BEGIN with the model stated");
+    CHECK(run(size, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && image_ok(size), "stock-sized image written, 0 and 10-15 untouched");
+    int inside = F.nseq > 0 && F.seq[0] == 1;
+    for (int i = 0; i < F.nseq; i++) if (F.seq[i] < 1 || F.seq[i] > 9) inside = 0;
+    CHECK(inside, "erased sector 1 first and nothing outside 1-9 (%d erases)", F.nseq);
+    b.model = (uint8_t)(MODEL ^ 1);
+    setup(); reset_flash(1);
+    CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == FW_R_MODEL && F.nseq == 0 && protected_intact(),
+          "another model's image refused, nothing erased");
+}
+
+/* The writer's stock mode (docs/reports/stock-answers.md): the PMR-171's layout row, the stock guard (1-11 only,
+ * never 0 or 12-15, nothing for a row past 11), OpenPMR mode unchanged, the store's 10-11 erased before any chunk,
+ * and a V3.7.7-sized image (1,369,200 bytes, to sector 11) written with 0 and 12-15 untouched. */
+static int intact(uint32_t s) { return !memcmp(fl + s * SEC, ref + s * SEC, SEC); }
+static int all_ff(uint32_t from, uint32_t to) { for (uint32_t i = from; i < to; i++) if (fl[i] != 0xFF) return 0; return 1; }
+static void setup_pmr171(void) { setup(); CFG.model = FW_MODEL_PMR171; fw_init(&W, &OPS, &CFG); }
+static void test_stock_mode(void)
+{
+    const uint32_t big = 1369200u, small = 1134380u, base = FW_APP_BASE - FW_FLASH_BASE;
+    const fw_layout_t *l = fw_layout(FW_MODEL_PMR171);
+    const fw_layout_t past = { FW_MODEL_PMR171, 12u, 10u, 13u }, low = { FW_MODEL_PMR171, 8u, 10u, 13u };
+    fw_begin_t b, x;
+
+    CHECK(l && l->stock_last == 11 && l->store_first == 10 && l->store_last == 13, "PMR-171 row: stock to 11, store 10-13");
+    CHECK(!fw_layout(MODEL) && !fw_layout(FW_NOT_STATED), "a model with no row: none");
+    for (uint32_t s = 0; s < 16; s++) CHECK(fw_stock_sector(l, s) == (s >= 1 && s <= 11), "stock guard, sector %u", s);
+    CHECK(!fw_stock_sector(l, 0xFFFFFFFFu), "stock guard, sector -1");
+    CHECK(fw_stock_range(l, 0x08020000u, 32) && fw_stock_range(l, 0x0817FFE0u, 32) && fw_stock_range(l, 0x08020000u, 11 * SEC),
+          "stock guard: 1-11 in");
+    CHECK(!fw_stock_range(l, 0x08000000u, 32) && !fw_stock_range(l, 0x0801FFE0u, 64), "stock guard: sector 0 out");
+    CHECK(!fw_stock_range(l, 0x0817FFE0u, 64) && !fw_stock_range(l, 0x08180000u, 32) && !fw_stock_range(l, 0x081C0000u, 32) &&
+          !fw_stock_range(l, 0x081E0000u, 32), "stock guard: 12-15 out");
+    CHECK(!fw_stock_range(l, 0xFFFFFFE0u, 64) && !fw_stock_range(l, 0x08020000u, 0) && !fw_stock_range(l, 0x08020000u, 0xFFFFFFFFu),
+          "stock guard: wrap, empty");
+    int none = 1;
+    for (uint32_t s = 0; s < 16; s++) if (fw_stock_sector(&past, s) || fw_stock_sector(&low, s) || fw_stock_sector(NULL, s)) none = 0;
+    CHECK(none && !fw_stock_range(&past, 0x08020000u, 32) && !fw_stock_range(&low, 0x08020000u, 32) &&
+          !fw_stock_range(NULL, 0x08020000u, 32), "a row past sector 11, below 9, or none: reaches nothing");
+
+    /* OpenPMR mode unchanged: the update guard stops at 9 and a V3.7.7-sized image is refused */
+    make_image(big, 93);
+    begin_for(&b, big, 992); b.model = FW_MODEL_PMR171;
+    setup_pmr171(); reset_flash(1);
+    CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == FW_R_IMAGE && F.nseq == 0 && protected_intact(),
+          "OpenPMR mode: past sector 9 refused, nothing erased");
+    CHECK(!fw_guard_sector(10) && !fw_guard_sector(11) && !fw_guard_range(0x08140000u, 32), "the update guard still ends at 9");
+
+    /* stock mode's refusals, nothing erased */
+    x = b; x.model = FW_NOT_STATED;
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &x, 3700) == FW_R_MODEL && F.nseq == 0, "stock: model not stated refused");
+    x = b; x.model = MODEL;
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &x, 3700) == FW_R_MODEL && F.nseq == 0, "stock: another model refused");
+    x = b; x.size = 11 * SEC + 32;
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE && F.nseq == 0, "stock: past sector 11 refused");
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3299) == FW_R_FLOOR && F.nseq == 0, "stock: under the floor refused");
+    setup(); reset_flash(1);                              /* a radio whose model has no row */
+    x = b; x.model = MODEL;
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &x, 3700) == FW_R_MODEL && F.nseq == 0 && protected_intact(),
+          "stock: a radio with no layout row refused");
+
+    reach = 11;
+    /* a stock file that ends in 9: the store's 10-11 erased before any chunk is taken, 12-15 untouched */
+    make_image(small, 94);
+    begin_for(&b, small, 992); b.model = FW_MODEL_PMR171;
+    setup_pmr171(); reset_flash(1);
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0, "stock BEGIN, a file to sector 9");
+    for (int i = 0; i < 100 && W.state == FW_S_ERASING; i++) fw_poll(&W);
+    CHECK(W.state == FW_S_RECEIVING && st_next() == 0 && all_ff(10 * SEC, 12 * SEC) && F.word0_op == -1,
+          "the store's 10-11 blank before the first chunk");
+    CHECK(run(small, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + base, img, pad32(small)) &&
+          all_ff(base + pad32(small), 12 * SEC), "written; 0xFF after it to the end of 11");
+    CHECK(intact(0) && intact(12) && intact(13) && intact(14) && intact(15) && F.violations == 0 && W.guard_refused == 0,
+          "0 and 12-15 untouched, nothing refused");
+
+    /* V3.7.7's size: to sector 11 */
+    make_image(big, 95);
+    begin_for(&b, big, 992); b.model = FW_MODEL_PMR171;
+    setup_pmr171(); reset_flash(1);
+    CHECK(fw_begin_stock(&W, FW_LINK_USB, &b, 3700) == 0, "stock BEGIN, a V3.7.7-sized file");
+    CHECK(run(big, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && !memcmp(fl + base, img, pad32(big)) &&
+          all_ff(base + pad32(big), 12 * SEC), "V3.7.7-sized image written to sector 11");
+    int order = F.nseq > 0 && F.seq[0] == 1, e10 = 0, e11 = 0;
+    for (int i = 0; i < F.nseq; i++) { if (F.seq[i] < 1 || F.seq[i] > 11) order = 0; e10 |= F.seq[i] == 10; e11 |= F.seq[i] == 11; }
+    CHECK(order && e10 && e11, "sector 1 erased first, 10 and 11 erased, nothing outside 1-11 (%d erases)", F.nseq);
+    CHECK(intact(0) && intact(12) && intact(13) && intact(14) && intact(15) && F.violations == 0 && W.guard_refused == 0,
+          "0 and 12-15 untouched");
+    CHECK(fw_flash_erase(&W, 12) == -1 && fw_flash_erase(&W, 0) == -1 && W.guard_refused == 2 && intact(0) && intact(12),
+          "stock mode: the writer's own erase of 0 or 12 refused");
+
+    /* a new OpenPMR BEGIN on the same writer drops stock mode */
+    make_image(small, 96);
+    begin_for(&b, small, 992);
+    CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == 0 && W.stock == NULL && fw_flash_erase(&W, 10) == -1,
+          "OpenPMR BEGIN after a stock one: back to 1-9");
+    reach = 9;
+}
+
 int main(void)
 {
     test_hashes();
     test_guard();
     test_refusals();
     test_whole();
+    test_stock_size();
+    test_stock_mode();
     test_end_kicks();
     long cuts = test_power_cuts();
     long drops = test_drops();

@@ -110,12 +110,16 @@ enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVIN
 #define OPROTO_UPD_CHUNK_MAX    992u          /* a 1008-byte frame */
 #define OPROTO_UPD_READ_MAX     (OPROTO_PAYLOAD_MAX - 4u)
 #define OPROTO_UPD_BEGIN_LEN    72u
+#define OPROTO_UPD_BEGIN_STOCK_LEN 73u        /* with the flags byte, sent only when a flag is set */
+#define OPROTO_UPD_FLAG_STOCK   0x01u         /* UPDATE_BEGIN's flags: the maker's firmware, a known file */
+#define OPROTO_UPD_STOCK_END    0x00160000u   /* 1,441,792 bytes: the end of sector 11, stock mode's ceiling */
 #define OPROTO_UPD_STATE_LEN    46u
 enum { OPROTO_UPD_IDLE = 0, OPROTO_UPD_CONFIRM = 1, OPROTO_UPD_REFUSED = 2, OPROTO_UPD_ERASING = 3, OPROTO_UPD_RECEIVING = 4,
        OPROTO_UPD_CHECKING = 5, OPROTO_UPD_VECTORS = 6, OPROTO_UPD_DONE = 7, OPROTO_UPD_FAILED = 8, OPROTO_UPD_WAITING = 9 };
 /* reasons: fu_why's codes (0-3), then the update's own */
 enum { OPROTO_UPD_WHY_NONE = 0, OPROTO_UPD_WHY_TX = 1, OPROTO_UPD_WHY_TX_REQ = 2, OPROTO_UPD_WHY_BATTERY = 3,
-       OPROTO_UPD_WHY_FLOOR = 4, OPROTO_UPD_WHY_MODEL = 5, OPROTO_UPD_WHY_IMAGE = 6, OPROTO_UPD_WHY_FLASH = 7, OPROTO_UPD_WHY_SHA = 8 };
+       OPROTO_UPD_WHY_FLOOR = 4, OPROTO_UPD_WHY_MODEL = 5, OPROTO_UPD_WHY_IMAGE = 6, OPROTO_UPD_WHY_FLASH = 7, OPROTO_UPD_WHY_SHA = 8,
+       OPROTO_UPD_WHY_NOT_SAVED = 9 };
 enum { OPROTO_UPD_ACK_OK = 0, OPROTO_UPD_ACK_CRC = 1, OPROTO_UPD_ACK_ORDER = 2, OPROTO_UPD_ACK_FLASH = 3 };
 #define OPROTO_SAT_SLOTS        16u
 #define OPROTO_SAT_ALL          0xFFu
@@ -324,7 +328,7 @@ struct oproto_msg {
         struct { uint8_t state, mode; uint16_t want, row, late; } sstv_tx;                /* SSTV_TX */
         struct { uint8_t pic; uint16_t line, width, x0, n; const uint8_t *px; } wefax_line;   /* WEFAX_LINE: n pixels, (n + 1) / 2 bytes */
         struct { uint8_t state; uint16_t lpm, ioc; int16_t offset_dhz; uint16_t lines; } wefax_state;   /* WEFAX_STATE */
-        struct { uint32_t size; uint8_t sha256[32], model, variant; uint16_t chunk; uint8_t first[32]; } upd_begin;   /* UPDATE_BEGIN */
+        struct { uint32_t size; uint8_t sha256[32], model, variant; uint16_t chunk; uint8_t first[32], flags; } upd_begin;   /* UPDATE_BEGIN */
         struct { uint8_t state, reason; uint32_t next, size; uint8_t sha256[32], erased, to_erase; uint16_t held; } upd_state;   /* UPDATE_STATE */
         struct { uint32_t offset, crc; uint16_t len; const uint8_t *data; } upd_chunk;   /* UPDATE_CHUNK: len bytes */
         struct { uint32_t next; uint8_t status; } upd_ack;                              /* UPDATE_ACK */

@@ -156,6 +156,7 @@
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
       chLink(ack);
+      if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
       if (session) await session.close().catch(() => {});
       const msg = ((e && e.message) || String(e)) + (useDemo ? '' : ' Check that the radio runs our firmware with the open protocol.');
@@ -195,6 +196,7 @@
   function closed(why) {
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
     stopTicker();
+    if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
     ui.secure.textContent = ''; ui.secure.hidden = true;
     if (window.pmrViews) window.pmrViews.closed();
@@ -213,7 +215,7 @@
         .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
     }
   }
-  ui.connect.onclick = () => connect(false);
+  ui.connect.onclick = () => { R.free(); connect(false); };   // by hand: the only way back to a port after a stock write
   ui.demo.onclick = () => connect(true);
   ui.disconnect.onclick = () => session && session.close();
   window.addEventListener('pagehide', () => { if (session) session.close(); });

@@ -1,6 +1,6 @@
 # The web app
 
-One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). There is no build step and it loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
+One page that runs the radio from a laptop or phone: frequency, mode, filter and power, the meters, the spectrum and waterfall, and transmit while you hold a button. It talks to the radio over USB or Bluetooth with Web Serial, using the open protocol in [docs/protocol.md](../docs/protocol.md). Only a daily firmware check goes online, and it is on by default: when the app connects to a radio, at most once a day, it asks GitHub (api.github.com) for our newest release and shows one line when it's newer than what the radio runs. Turn it off under Radio › Update, in the Firmware to write box. Otherwise there is no build step and the page loads nothing from the internet, so it runs straight from disk, and later from the radio's own LAN page.
 
 ## Open it from disk
 1. Get the `web` folder onto your computer: `index.html` and every `.js` file in it (Files, below), kept together.

@@ -23,6 +23,7 @@ CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
 IDLE, CONFIRM, REFUSED, ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING = range(10)
 WRITER = {ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING}
 
+NOT_SAVED = 9   # UPDATE_STATE's reason with the confirm's state: the save before the writer failed
 REASON = {
     1: "it is transmitting. Stop transmitting, then try again",
     2: "a TX request is waiting. Let it go, then try again",
@@ -32,6 +33,7 @@ REASON = {
     6: "the firmware file didn't pass the radio's checks. Use another file",
     7: "the radio's flash gave an error. Write again; if it happens again, use the USB stick",
     8: "the firmware didn't arrive whole. Write again, or write your backup",
+    9: "its settings weren't saved; the update goes on, and changes since the last save are lost",
 }
 ERR_WORDS = {
     Err.UNKNOWN_TYPE: "its firmware doesn't know this message",
@@ -367,7 +369,10 @@ class Updater:
             if left <= 0:
                 raise UpdateError("The radio didn't go ahead with the update, so nothing changed. Run the same "
                                   "command again.", "refused")
-            self.show("the radio shows the update notice: it goes ahead in 5 s (a key on the radio stops it)")
+            if st["reason"] == NOT_SAVED:
+                self.show("The radio says " + reason_words(NOT_SAVED) + ".")
+            else:
+                self.show("the radio shows the update notice: it goes ahead in 5 s (a key on the radio stops it)")
         elif s in (IDLE, REFUSED):
             if not self.ended:                               # after the end: the new firmware, before its HELLO
                 raise UpdateError(state_words(st), "refused")

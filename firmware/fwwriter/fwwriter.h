@@ -9,7 +9,10 @@
  * chunk held in RAM, SHA-256 over the image, the held chunk's other words,
  * word 0 (stack pointer and reset vector) last, and the whole image hashed
  * again from flash. Every erase and program goes through the update guard
- * (sectors 1-9, 0x08020000-0x0813FFFF) inside this module. */
+ * (sectors 1-9, 0x08020000-0x0813FFFF) inside this module. Stock mode
+ * (fw_begin_stock, docs/reports/stock-answers.md) writes the maker's firmware
+ * back: the stock guard then reaches up to the model's last stock sector from
+ * its layout row (10-11 at most), never sector 0 and never 12-15. */
 #ifndef FWWRITER_H
 #define FWWRITER_H
 #include <stddef.h>
@@ -28,13 +31,27 @@
 #define FW_BAD_TRIES    5                    /* bad chunks at one offset before the writer waits */
 #define FW_FLASH_TRIES  3                    /* a sector's flash errors: the first and two more tries */
 #define FW_BUSY         (-1)                 /* not this link's update: answer ERROR 7 (busy) */
+#define FW_STOCK_CEIL   11u                  /* stock mode's ceiling: no layout row reaches past sector 11 */
+#define FW_ERASE_MAX    FW_STOCK_CEIL        /* sectors 1-11 */
+#define FW_MODEL_PMR171 6u                   /* HELLO_ACK's model id (pmr171_rfpath_glue.h) */
+
+/* A model's flash, keyed by its model id as the receive filters are. stock_last: the last sector the
+   maker's firmware for the model may reach (9 to FW_STOCK_CEIL; a row outside that reaches nothing).
+   store_first-store_last: OpenPMR's settings and channel store; stock mode erases the part of it inside
+   its reach before the write. */
+typedef struct { uint8_t model, stock_last, store_first, store_last; } fw_layout_t;
+const fw_layout_t *fw_layout(uint8_t model);      /* NULL: a model with no row */
+/* The stock guard: nonzero only for sectors 1 to the row's stock_last, and for [addr, addr + len) wholly inside. */
+int fw_stock_sector(const fw_layout_t *l, uint32_t sector);
+int fw_stock_range(const fw_layout_t *l, uint32_t addr, uint32_t len);
 
 enum fw_link { FW_LINK_USB = 0, FW_LINK_BT = 1 };
 /* UPDATE_STATE's state and reason (§4) */
 enum fw_state { FW_S_IDLE = 0, FW_S_CONFIRM = 1, FW_S_REFUSED = 2, FW_S_ERASING = 3, FW_S_RECEIVING = 4,
                 FW_S_CHECKING = 5, FW_S_VECTORS = 6, FW_S_DONE = 7, FW_S_FAILED = 8, FW_S_WAITING = 9 };
 enum fw_reason { FW_R_NONE = 0, FW_R_TX = 1, FW_R_TX_PENDING = 2, FW_R_BATTERY = 3, FW_R_FLOOR = 4,
-                 FW_R_MODEL = 5, FW_R_IMAGE = 6, FW_R_FLASH = 7, FW_R_SHA = 8 };
+                 FW_R_MODEL = 5, FW_R_IMAGE = 6, FW_R_FLASH = 7, FW_R_SHA = 8,
+                 FW_R_NOT_SAVED = 9 /* the app's, with the confirm's state: the update goes on */ };
 /* UPDATE_ACK's status */
 enum fw_ack_status { FW_A_OK = 0, FW_A_CRC = 1, FW_A_OFFSET = 2, FW_A_FLASH = 3 };
 
@@ -68,6 +85,7 @@ typedef struct {                   /* UPDATE_BEGIN */
     uint8_t model, variant;        /* FW_NOT_STATED: not stated */
     uint16_t chunk;                /* data bytes a chunk: a multiple of 32, 32 to 992 */
     uint8_t first[32];             /* the image's first 32 bytes */
+    uint8_t stock;                 /* the flags byte's stock bit: the maker's firmware (su_begin_why, fwp_start_stock) */
 } fw_begin_t;
 
 typedef struct {                   /* UPDATE_STATE */
@@ -75,7 +93,7 @@ typedef struct {                   /* UPDATE_STATE */
     uint32_t next, size;
     uint8_t sha256[32];
     uint8_t erased, to_erase;
-    uint16_t held;                 /* bit n: sector n of 1-9 isn't blank */
+    uint16_t held;                 /* bit n: sector n of the reach (1-9; stock mode 1-11) isn't blank */
     uint8_t flash_sector;          /* with FW_R_FLASH: the sector for "Flash error in sector N" */
 } fw_status_t;
 
@@ -89,16 +107,24 @@ uint32_t fw_crc32(uint32_t crc, const void *p, size_t n);     /* IEEE (zlib's); 
 
 /* BEGIN's image checks, as dfu.js checkImage: 0, FW_R_MODEL or FW_R_IMAGE. For the app's BEGIN too. */
 uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant);
+/* Stock mode's: the model stated, this radio's and in the layout table, the image up to the row's stock_last. */
+uint8_t fw_check_stock(const fw_begin_t *b, uint8_t model, uint8_t variant);
+/* The maker's files the running firmware takes in stock mode, by model: the padded image's size (a multiple of 32)
+   and SHA-256, as UPDATE_BEGIN states them. web/stockimage.js lists the same files by their own size and hash. */
+typedef struct { uint8_t model; uint32_t size; uint8_t sha256[32]; const char *name; } fw_known_t;
+/* The entry a BEGIN names (its size rounded up to 32, its SHA-256, its model this radio's); NULL: not a known file. */
+const fw_known_t *fw_stock_known(const fw_begin_t *b, uint8_t model);
 
 typedef struct {
     fw_ops_t ops;
     fw_config_t cfg;
     fw_begin_t img;
     uint32_t padded, next, last_ms, bad_at, chunk0_len, guard_refused;
+    const fw_layout_t *stock;      /* stock mode's row; NULL: an OpenPMR image, sectors 1-9 */
     uint16_t held;
     uint8_t state, reason, owner, link_up, flash_sector, have0;
-    uint8_t erase_list[9], n_erase, n_erased, bad_tries, sha_tries;
-    uint8_t flash_errs[10];
+    uint8_t erase_list[FW_ERASE_MAX], n_erase, n_erased, bad_tries, sha_tries;
+    uint8_t flash_errs[FW_ERASE_MAX + 1];
     uint8_t chunk0[FW_CHUNK_MAX];  /* the first chunk, held until the vectors */
 } fw_t;
 
@@ -106,6 +132,8 @@ void fw_init(fw_t *w, const fw_ops_t *ops, const fw_config_t *cfg);
 /* UPDATE_BEGIN: 0 (erasing begins), a reason (refused; nothing changed), or FW_BUSY. A new BEGIN
  * on the update's link starts again. battery_mv: the reading the app handed over (0: none). */
 int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv);
+/* The same in stock mode: fw_check_stock's checks, the stock guard, and the store's sectors in reach erased. */
+int fw_begin_stock(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv);
 /* UPDATE_CHUNK: 0 with *ack filled, or FW_BUSY. */
 int fw_chunk(fw_t *w, uint8_t link, uint32_t offset, uint32_t crc, const uint8_t *data, uint32_t len,
              fw_ack_t *ack);
@@ -122,4 +150,8 @@ int fw_hash(fw_t *w, uint32_t size, uint8_t out[32]);
 /* The only way to the flash's erase and program: guarded, -1 when refused. */
 int fw_flash_erase(fw_t *w, uint32_t sector);
 int fw_flash_program(fw_t *w, uint32_t addr, const uint8_t *word);
+/* The writer program's own check (fwprog_main.c), under the core's guard: never sector 0 and never 12-15,
+ * whatever the mode; inside that, the mode's reach (stock: 1 to the row's stock_last; an OpenPMR image: 1-9). */
+int fw_hw_sector_ok(const fw_t *w, uint32_t sector);
+int fw_hw_range_ok(const fw_t *w, uint32_t addr, uint32_t len);
 #endif

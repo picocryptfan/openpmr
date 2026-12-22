@@ -551,7 +551,7 @@ BAD_PAYLOAD_14 = [
 ]
 
 # the serial update (1.5, docs/serial-update.md section 4): one of each message and the edges
-from pmr171.oproto import CAP_UPDATE, UPD_END, needs_control, encode_payload  # noqa: E402
+from pmr171.oproto import CAP_UPDATE, UPD_END, UPD_STOCK_END, needs_control, encode_payload  # noqa: E402
 import zlib  # noqa: E402
 
 _IMG = 996352                                     # 973 KiB, the 3 Dec image
@@ -578,6 +578,9 @@ SPECS_15 = [
     ("flash_data", T.FLASH_DATA, 46, {"offset": 0, "data": bytes(i & 0xFF for i in range(1020))}),
     ("update_get", T.UPDATE_GET, 48, {}),
     ("update_get_size", T.UPDATE_GET, 49, {"size": _IMG}),
+    ("update_begin_stock", T.UPDATE_BEGIN, 50, {"size": 1369216, "sha256": _SHA, "model": 6, "variant": 255, "chunk": 992,
+                                               "first": _FIRST, "flags": 1}),
+    ("update_chunk_end_of_11", T.UPDATE_CHUNK, 51, {"offset": UPD_STOCK_END - 32, "crc": zlib.crc32(_FF32), "data": _FF32}),
 ]
 
 
@@ -596,13 +599,16 @@ BAD_PAYLOAD_15 = [
     ("update_state_short", "bad_length", T.UPDATE_STATE, bytes(45)),
     ("update_state_long", "bad_length", T.UPDATE_STATE, bytes(47)),
     ("update_state_state", "bad_value", T.UPDATE_STATE, b"\x0a" + bytes(45)),
-    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x09" + bytes(44)),
+    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x0a" + bytes(44)),
     ("update_chunk_no_data", "bad_length", T.UPDATE_CHUNK, bytes(8)),
     ("update_chunk_31", "bad_length", T.UPDATE_CHUNK, bytes(8 + 31)),
     ("update_chunk_48", "bad_length", T.UPDATE_CHUNK, bytes(8 + 48)),
     ("update_chunk_1000", "bad_length", T.UPDATE_CHUNK, bytes(8 + 1000)),
     ("update_chunk_offset_16", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", 16, 0) + bytes(32)),
-    ("update_chunk_past_9", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", UPD_END - 32, 0) + bytes(64)),
+    ("update_chunk_past_11", "bad_value", T.UPDATE_CHUNK, struct.pack("<II", UPD_STOCK_END - 32, 0) + bytes(64)),
+    ("update_begin_stock_past_11", "bad_value", T.UPDATE_BEGIN, _ub(size=UPD_STOCK_END + 1) + b"\x01"),
+    ("update_begin_flags_2", "bad_value", T.UPDATE_BEGIN, _ub() + b"\x02"),
+    ("update_begin_flag_byte_0", "bad_length", T.UPDATE_BEGIN, _ub() + b"\x00"),
     ("update_ack_short", "bad_length", T.UPDATE_ACK, bytes(4)),
     ("update_ack_long", "bad_length", T.UPDATE_ACK, bytes(6)),
     ("update_ack_status", "bad_value", T.UPDATE_ACK, bytes(4) + b"\x04"),

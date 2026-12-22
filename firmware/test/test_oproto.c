@@ -1046,7 +1046,17 @@ static void t_update(void)
     memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = OPROTO_UPD_END - 992u; m.u.upd_chunk.len = 992; m.u.upd_chunk.data = data;
     int k = oproto_msg_encode(&m, b, sizeof b);
     CHECK(k == 1000 && oproto_msg_decode(OP_UPDATE_CHUNK, b, (size_t)k, &d) == OPE_OK && d.u.upd_chunk.len == 992, "UPDATE_CHUNK: 992 bytes at the end of sector 9");
-    m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_CHUNK: past sector 9");
+    m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) > 0, "UPDATE_CHUNK: into sector 10, for stock mode");
+    m.u.upd_chunk.offset = OPROTO_UPD_STOCK_END - 992u; CHECK(oproto_msg_encode(&m, b, sizeof b) > 0, "UPDATE_CHUNK: 992 bytes at the end of sector 11");
+    m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_CHUNK: past sector 11");
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN; m.u.upd_begin.size = OPROTO_UPD_STOCK_END; m.u.upd_begin.chunk = 992;
+    m.u.upd_begin.flags = OPROTO_UPD_FLAG_STOCK; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 73 && oproto_msg_decode(OP_UPDATE_BEGIN, b, (size_t)k, &d) == OPE_OK && d.u.upd_begin.flags == OPROTO_UPD_FLAG_STOCK
+          && d.u.upd_begin.size == OPROTO_UPD_STOCK_END, "UPDATE_BEGIN: the stock flag, 73 bytes, to the end of sector 11");
+    m.u.upd_begin.size = OPROTO_UPD_STOCK_END + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: stock, past sector 11");
+    m.u.upd_begin.size = 4096; m.u.upd_begin.flags = 2; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: an unknown flag");
+    m.u.upd_begin.flags = 0; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 72 && oproto_msg_decode(OP_UPDATE_BEGIN, b, (size_t)k, &d) == OPE_OK && d.u.upd_begin.flags == 0, "UPDATE_BEGIN: no flag, 72 bytes");
     memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.len = (uint16_t)OPROTO_UPD_READ_MAX;
     CHECK(oproto_msg_encode(&m, b, sizeof b) == 6, "FLASH_READ: 1020 bytes");
     m.u.flash_read.len++; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: 1021 refused");

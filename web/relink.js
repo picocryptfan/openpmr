@@ -8,6 +8,11 @@
   'use strict';
   const UPDATER = 'updater';
   const isWriter = ack => !!ack && ack.release === UPDATER;
+  // After a stock write's UPDATE_END the radio may run the stock firmware: same USB ids, no open protocol, its PTT on
+  // RTS (setting 409) and its CAT parser on the port. An open raises RTS and HELLO reaches that parser, so the page
+  // leaves the port alone: reconnect, comeBack and rejoin do nothing until the person presses Connect (free()).
+  let held = false;
+  const hold = () => { held = true; }, free = () => { held = false; }, isHeld = () => held;
   // a port's USB ids: the app's bridge gives { vid, pid, serial }, Web Serial's getInfo() the ids only
   function ids(p) {
     if (!p) return null;
@@ -22,6 +27,7 @@
   // o: last (the port last used), ports() (the radios on USB now), connect(port) (opens the page's session),
   // session() (the page's session or null). Resolves true once connected.
   async function reconnect(o) {
+    if (held) return false;
     const s = o.session();
     if (s && s.connected) return true;
     if (!o.last || !o.ports) return false;
@@ -41,6 +47,7 @@
     const now = o.now || (() => Date.now()), sleep = o.sleep || (ms => new Promise(r => setTimeout(r, ms)));
     const end = now() + Math.max(RESTART_MS, o.capMs || 90000);
     for (;;) {
+      if (held) return false;
       if (o.open && o.open()) return true;
       if (await o.reconnect().catch(() => false)) return true;
       if (now() >= end) return false;
@@ -52,8 +59,8 @@
   // the person at the radio). o: comeBack's, had (the page held control when the link dropped), why ('lost': not the
   // page's own close), session(). Resolves 'none' (nothing to do), 'gone' (the radio never came back) or 'asked'.
   async function rejoin(o) {
-    if (!o.had || o.why !== 'lost') return 'none';
-    if (!await comeBack(o)) return 'gone';
+    if (!o.had || o.why !== 'lost' || held) return 'none';
+    if (!await comeBack(o)) return held ? 'none' : 'gone';
     const s = o.session();
     if (s && s.connected && s.access !== 2) await s.askControl();   // 2: Access.CONTROL (oproto.js)
     return 'asked';
@@ -69,7 +76,7 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, ids, same, reconnect, RESTART_MS, comeBack, rejoin, startUp, updateSession, updateReconnect };
+  const api = { UPDATER, isWriter, hold, free, isHeld, ids, same, reconnect, RESTART_MS, comeBack, rejoin, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

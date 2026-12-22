@@ -244,10 +244,11 @@
       return true;
     }
 
-    async close() {
+    // o.bye false: no BYE (the radio may run the stock firmware now, and the frame would reach its CAT parser)
+    async close(o) {
       if (!this.connected) return;
       this.keep.release();
-      this.send(T.BYE, {});
+      if (!(o && o.bye === false)) this.send(T.BYE, {});
       this.connected = false;
       if (this.pending) this.settle(false, new Error('Closed.'));
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }

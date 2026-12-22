@@ -5398,13 +5398,14 @@ static bool UiDriver_SaveConfiguration()
  * @brief displays the visual information that power down is being executed and saves EEPROM if requested
  */
 /* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
-void UiDriver_SaveForRestart(void)
+bool UiDriver_SaveForRestart(void)
 {
-	UiDriver_SaveConfiguration();
-	UiConfiguration_SaveEepromValues();
+	bool ok = UiDriver_SaveConfiguration();
+	ok = UiConfiguration_SaveEepromValues() == 0 && ok;
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
 #endif
+	return ok;
 }
 
 static void UiDriver_PowerDownCleanup(bool saveConfiguration)

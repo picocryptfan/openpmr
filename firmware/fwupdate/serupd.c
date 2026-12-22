@@ -4,11 +4,31 @@
 
 uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t battery_mv)
 {
-    uint8_t r = fw_check_image(b, model, variant);
+    uint8_t r = b->stock ? fw_check_stock(b, model, variant) : fw_check_image(b, model, variant);
+    if (r == FW_R_NONE && b->stock && !fw_stock_known(b, model)) r = FW_R_IMAGE;   /* only a file the list knows */
     if (r != FW_R_NONE) return r;
     r = fu_why(e);
     if (r != FU_W_NONE) return r;
     if (battery_mv < SU_FLOOR_MV) return FW_R_FLOOR;
+    return FW_R_NONE;
+}
+
+uint8_t su_model(const fw_begin_t *b, uint8_t setting, int board_known, uint8_t board_model)
+{
+    if (!b->stock) return setting;
+    return board_known ? board_model : FW_NOT_STATED;
+}
+
+uint8_t su_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+              uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sector), void *ctx)
+{
+    if (!writer) return SU_R_NO_WRITER;
+    if (battery_mv < SU_FLOOR_MV) return FW_R_FLOOR;
+    if (b->stock) {
+        const uint8_t r = su_stock_erase(b, model, variant, erase, ctx);
+        if (r != FW_R_NONE) return r;
+    }
+    su_handoff_fill(h, b, link, model, variant, battery_mv);
     return FW_R_NONE;
 }
 
@@ -32,6 +52,23 @@ int su_hash_step(su_hash_t *h, su_at_fn at, void *ctx, uint32_t budget, uint8_t 
     return 1;
 }
 
+void su_yes(int stock, const su_yes_hooks_t *k)
+{
+    if (!k->ready(k->ctx)) return;                       /* no writer: no save, no handoff */
+    if (!stock) k->saved(k->ctx, k->save(k->ctx) == 0);   /* before the writer's first erase; a failed one goes on */
+    k->handoff(k->ctx);
+}
+
+uint8_t su_serial_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+                     uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sector), void *ctx,
+                     const su_yes_hooks_t *k)
+{
+    const uint8_t r = su_go(h, b, link, model, variant, battery_mv, writer, erase, ctx);
+    if (r != FW_R_NONE) return r;
+    su_yes(b->stock, k);   /* the BEGIN's own stock flag: stock mode never saves after su_go's erase */
+    return FW_R_NONE;
+}
+
 void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
                      uint32_t battery_mv)
 {
@@ -51,6 +88,18 @@ void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t
     h->chunk = b->chunk;
     h->battery_mv = battery_mv > 0xFFFFu ? 0xFFFFu : (uint16_t)battery_mv;
     h->floor_mv = (uint16_t)SU_FLOOR_MV;
+    h->stock = b->stock ? 1u : 0u;
+}
+
+uint8_t su_stock_erase(const fw_begin_t *b, uint8_t model, uint8_t variant,
+                       int (*erase)(void *ctx, uint32_t sector), void *ctx)
+{
+    const fw_layout_t *l = fw_layout(model);
+    if (!b->stock || fw_check_stock(b, model, variant) != FW_R_NONE || !fw_stock_known(b, model) || !l
+        || l->store_first < 10u || l->store_last > 13u || l->store_first > l->store_last) return FW_R_IMAGE;
+    for (uint32_t s = l->store_first; s <= l->store_last; s++)
+        if (erase(ctx, s) != 0) return FW_R_FLASH;
+    return FW_R_NONE;
 }
 
 uint16_t su_held(const uint8_t *sector1, uint32_t sector_size)
