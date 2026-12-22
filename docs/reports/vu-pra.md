@@ -25,5 +25,14 @@ On the stock, 2 m FM put out 11.31-11.34 W at every setting, and 70 cm high 20 p
 ## Tests
 On `830c480ec`: test_txswitch, test_txswitch_fill, test_tuner, test_eepromcal, test_txchain, test_pwrtab and test_vupower each exit 0 with no FAIL line; test_vupower again on `94da7fc39`. The new checks are new functions, so none failed before. Not run: the firmware build (queued with the coordinator's build queue), panelsim, the full suite.
 
+## fix-333: review-333's findings (22 Dec 2026), all in `d340ec507`
+- 1 (medium): `txsw_vu_ref_t` gains `range`, the stock range its setting implies (inferred, not read: low 1, high 0; 2 m `TXSW_VU_RANGE_ANY`). `txsw_vu_ref_match` returns 0 when the check block's range differs. test_txswitch: low's values at range 0 now give 0 (the old code gave 1), high's at range 1 give 0, 2 m matches at either range. If the inference is wrong, the confirm step gets 0, never a false 1 at the other range.
+- 2 (medium): `vup_rows` carry the mode read in (`EEPROMCAL_VUP_FM`); `eepromcal_vup_factor` takes the mode and gives no row for any other. `Pmr171EepromCal_VuFactor` passes `ts.dmod_mode == DEMOD_FM`, so USB, CW and digital on V/UHF get -1 (no drive), and `Pmr171TxSwitch_KeyUpRefused` now also refuses when `VuFactor` is -1: the existing reason, `TXPR_TX_NOT_KNOWN`. No new refusal code.
+- 3 (low): `VuFactor` follows `HfFactor`: `eepromcal_hfp_path` (board not known on the PMR-171's row: -1), `pmr171_txcal.ok`, the board's own model and variant, and the range (not 0 or 1: no row).
+- 4 (low): rows use `EEPROMCAL_ANY_VARIANT` (0); `VUP_ANY` removed. test_eepromcal: variants 0 and 7 both match.
+- 5 (low): each step is now held at or under the stock rule this report infers: the highest read x S / sdiv, with S = step x sdiv / 25 rounded down (1 at least) and never under the lowest read. On 70 cm, range 0: step 2 gives 0.020 (was 0.036), step 13 gives 0.20 on both ranges (was 0.21). Steps 1 and 25 are unchanged. Range 1, step 1: 0.020, under the stock's inferred 0.040. 2 m: 0.0005 at every step, as before.
+- 6 (low): test_vupower prints its line after every check. 7 (comment): radio_management.c names the bands with no path (74-118 MHz, 225-300 MHz, above 520 MHz), where UHSDR's factor applies and the key-up is refused.
+- Tests: on `d340ec507`, test_txswitch, test_txswitch_fill, test_tuner, test_eepromcal, test_txchain, test_pwrtab and test_vupower each exit 0 with no FAIL line. Not run before the fix: the new checks went in with it. No host test builds the glue (review-333), so `VuFactor` and `KeyUpRefused` changes get only the firmware build. The coordinator's queued `fw vu-pra` line had not started when `d340ec507` was pushed. The runner logs the head it builds.
+
 ## Docs out of date
 The plan's gate g row (no V/UHF rule) is out of date on this branch.
