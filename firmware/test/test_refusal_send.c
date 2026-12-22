@@ -75,8 +75,10 @@ static bool is_splitmode(void) { return false; }
 static bool radioManagement_SwitchTxRx_running;
 static int (*pmr171_rfpath_would_switch)(uint32_t hz);
 static uint32_t RadioManagement_Pmr171SignalHz(uint32_t hz, uint8_t m) { (void)m; return hz; }
-static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float f) { (void)hz; (void)step; return f; }
-static uint8_t pmr171_step_now;
+static int Pmr171ChanUi_TxOff(void) { return 0; }
+static void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t taken, uint8_t back) { (void)hz; (void)taken; (void)back; }
+static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float f) { (void)hz; (void)step; (void)cap; return f; }
+static uint8_t pmr171_step_now, pmr171_cap_now;
 static bool keyed_move(uint32_t dial_freq, uint8_t txrx_mode)
 {
 #include MOVE_FRAG

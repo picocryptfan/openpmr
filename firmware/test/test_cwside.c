@@ -24,11 +24,13 @@ enum { FT817_MODE_SET = 0x07 };
 #define BAND_MODE_60 5
 #define BAND_MODE_40 6
 #define FLAGS1_CAT_IN_SANDBOX 0x01u
+#define TRX_MODE_RX 0
+#define TRX_MODE_TX 1
 
 typedef struct { uint8_t dial_mode, sideband_mode; } cw_mode_entry_t;
 typedef struct { uint16_t band_mode; } band_info_t;
 static struct {
-    uint8_t dmod_mode, digi_lsb, cw_offset_mode, stereo_enable;
+    uint8_t dmod_mode, digi_lsb, cw_offset_mode, stereo_enable, txrx_mode;
     bool cw_lsb, tune;
     uint32_t cw_sidetone_freq, flags1;
     uint16_t cat_band_index;
