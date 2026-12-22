@@ -722,8 +722,43 @@ static void t_gone(void)
     CHECK(chanui_gone(&u) == 9 && u.state == CUI_CHAN && u.cur == 9);
 }
 
+static void t_stepmark(void)   /* chan-step-mark: the programmer row marks a stored step above the mode's top */
+{
+    struct chanui u;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    const char name[CHAN_NAME_LEN] = "M";
+    static const struct { uint8_t top, fm_top, mode, step; const char *want; } rows[] = {
+        { 30, 25, CAT_M_NFM, 28, "step 25 (28)" },   /* FM on every board: step 25's power, as the main view marks */
+        { 25, 25, CAT_M_USB, 28, "step 25 (28)" },   /* an A 0/1 board in USB */
+        { 25, 25, CAT_M_NFM, 30, "step 25 (30)" },
+        { 30, 25, CAT_M_USB, 28, "step 28" },        /* at or under the mode's top: as before */
+        { 30, 25, CAT_M_NFM, 25, "step 25" },
+        { 25, 25, CAT_M_USB, 12, "step 12" },
+    };
+    three();
+    chanui_power_steps(true);
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        const struct chanui_vfo v = { 14200000, 14200000, rows[i].mode, 0, 0, 0, 0, rows[i].step };
+        chanui_step_tops(rows[i].top, rows[i].fm_top);
+        CHECK(chanui_store_vfo(5, &v, name) == 0 && chanui_ext_step(5) == rows[i].step);
+        chanui_init(&u, CHAN_COUNT);
+        enter(&u, 5);
+        chanui_key(&u, CUI_K_MENU);
+        chanui_turn(&u, CUI_I_POWER - CUI_I_TXTONE);
+        CHECK(u.state == CUI_MENU && u.item == CUI_I_POWER);
+        chanui_text(&u, lab, line, &cur);
+        const char *p = strstr(line, rows[i].want);
+        CHECK(p != NULL && strlen(p) == strlen(rows[i].want));   /* the line ends there: no mark where none is due */
+        if (!p || strlen(p) != strlen(rows[i].want)) printf("  stepmark row %u: \"%s\"\n", (unsigned)i, line);
+    }
+    chanui_step_tops(25, 25);
+    chanui_power_steps(false);
+}
+
 int main(void)
 {
+    t_stepmark();
     t_steps();
     t_next();
     t_name();

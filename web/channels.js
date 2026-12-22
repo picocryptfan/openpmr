@@ -10,7 +10,7 @@
   const DMR_KEYS = ['dmr_own', 'dmr_call', 'dmr_type', 'dmr_cc', 'dmr_slot'];
   const FIELDS = ['rx_hz', 'tx_hz', 'mode', 'rx_tone', 'tx_tone', 'rx_dcs', 'tx_dcs', 'name', 'power', 'power_step', 'step_hz', 'flags', ...DMR_KEYS];
   const inUse = c => !!(c && c.rx_hz);
-  // chan-steps: a radio whose CHAN_INFO lists POWER_STEP keeps a power step per channel (0 as the VFO, 1-25);
+  // chan-steps: a radio whose CHAN_INFO lists POWER_STEP keeps a power step per channel (0 as the VFO, 1-30);
   // other models keep their power levels in watts, by the model's own table.
   const steps = info => !!(info && (info.fields & (1 << O.TAG_OF.power_step)));
   // steps-30-fix: top, the radio's highest step for the channel's mode (O.stepTop); 25 when not given (an older radio)
@@ -131,7 +131,12 @@
     }
     return lines.join('\r\n') + '\r\n';
   }
-  function check(c, info) {
+  // chan-step-mark: the step range as the app knows the board (STATE's step tops); 1 to 30 when it doesn't
+  function stepRange(state) {
+    const top = state && state.step_top ? Math.min(state.step_top, O.CHAN_STEP_MAX) : O.CHAN_STEP_MAX, fm = O.stepStock(state);
+    return '1 to ' + top + (top > fm ? ' (FM transmits at step ' + fm + ' at most)' : '');
+  }
+  function check(c, info, state) {
     const max = info ? info.count : 1000, nameMax = info ? info.name_len : 16;
     if (!Number.isInteger(c.index) || c.index < 0 || c.index >= max) throw new Error('The channel number must be 0 to ' + (max - 1) + '.');
     if (!(c.rx_hz > 0) || !(c.tx_hz > 0)) throw new Error('A frequency is missing or not a number in MHz.');
@@ -139,7 +144,7 @@
     for (const t of [c.rx_tone, c.tx_tone]) if (Number.isNaN(t) || (t && !O.TONES.includes(t))) throw new Error('A tone is not in the radio\'s 55-tone table.');
     if (Number.isNaN(c.rx_dcs) || Number.isNaN(c.tx_dcs)) throw new Error('A DCS code is not one of the 104 standard codes.');
     if (c.power_step !== undefined && !(Number.isInteger(c.power_step) && c.power_step >= 0 && c.power_step <= O.CHAN_STEP_MAX))
-      throw new Error('The power step must be 0 (as the VFO) or 1 to 25.');
+      throw new Error('The power step must be 0 (as the VFO) or ' + stepRange(state) + '.');
     if ((c.name || '').length > nameMax || /[^\x20-\x7e]/.test(c.name || '')) throw new Error('The name must be up to ' + nameMax + ' plain ASCII characters.');
     for (const k of Object.keys(c)) if (c[k] === undefined || Number.isNaN(c[k])) delete c[k];
     return c;
@@ -166,7 +171,7 @@
   }
   const CHIRP_MODES = { FM: 5, NFM: 5, WFM: 8, AM: 4, NAM: 4, USB: 1, LSB: 0, CW: 2, CWR: 3, DIG: 7, RTTY: 7, DMR: 9 };
   // Each row: { line, chan } or { line, error }. Ours or CHIRP's generic columns, told apart by the header.
-  function parseCsv(text, info) {
+  function parseCsv(text, info, state) {
     const rows = rowsOf(text);
     if (!rows.length) return [];
     const head = rows[0].cells.map(h => h.trim().toLowerCase());
@@ -177,7 +182,7 @@
     }
     const get = (r, n) => { const i = col(n); return i >= 0 && i < r.cells.length ? r.cells[i].trim() : ''; };
     return rows.slice(1).map(r => {
-      try { return { line: r.line, chan: check(chirp ? fromChirp(r, get, info) : fromOurs(r, get), info) }; }
+      try { return { line: r.line, chan: check(chirp ? fromChirp(r, get, info) : fromOurs(r, get), info, state) }; }
       catch (e) { return { line: r.line, error: e.message }; }
     });
   }
@@ -289,7 +294,7 @@
   }
   const api = { readAll, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
     parseCsv, exportChirp, backup, restorePlan, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
-    steps, powerOptions, bulkPower, bulkPowerLabel };
+    steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

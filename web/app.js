@@ -814,7 +814,7 @@
     const file = ch.import.files[0];
     ch.import.value = '';
     if (!file) return;
-    const rows = C.parseCsv(await file.text(), chInfo), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
+    const rows = C.parseCsv(await file.text(), chInfo, state), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
     for (const r of good) chWork[r.chan.index] = r.chan;
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
