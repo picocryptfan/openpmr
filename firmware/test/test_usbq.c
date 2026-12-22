@@ -110,7 +110,7 @@ static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct opr
     }
 }
 static void send_stub(void *c, const uint8_t *f, size_t n) { (void)c; (void)f; (void)n; }
-static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL };
+static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL, NULL };
 
 /* the FT-817 driver's pass (whole 5-byte commands, as CatDriver_HandleCommands) and the stock parser */
 static void cat_seen(void)
