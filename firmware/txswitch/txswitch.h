@@ -89,7 +89,8 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
 /* fix-333-2: 1 when hz is on the VHF/UHF path and the mode is not FM (fm 0): only FM's keyed drive was read there
- * (eepromcal_vup_factor), so the key-up is refused (txrefuse's TXR_VU_MODE) and a mode set while keyed unkeys.
+ * (eepromcal_vup_factor), so the key-up is refused (txrefuse's TXR_VU_MODE); a mode set while keyed is refused
+ * (RadioManagement_SetDemodMode, #311), so the radio stays keyed in FM.
  * 0 on HF, off the paths, or with no row. */
 unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, int fm);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
