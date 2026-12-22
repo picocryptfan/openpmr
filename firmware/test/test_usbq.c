@@ -26,7 +26,8 @@ static void __disable_irq(void) { primask = 1; }
 static void __set_PRIMASK(uint32_t v) { primask = v; }
 enum cat_iface { CAT_IF_USB, CAT_IF_RS232 };
 static struct { uint32_t lastbufferadd_time; bool cat_ptt_active; } cat_driver;
-static struct { uint32_t sysclock; } ts;
+static struct { uint32_t sysclock; uint8_t dmod_mode; } ts;
+#define DEMOD_CW 3
 #define Ft817Cat_InterfaceBufferAddData CatDriver_InterfaceBufferAddData
 #define PMR171_RX_SIZE 512u
 static volatile uint8_t  rx_buf[PMR171_RX_SIZE];
@@ -70,11 +71,19 @@ static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) {
 /* usb_pass, link_closed and Pmr171Oproto_UsbLines (review-264d M1); the RTS rule's claim as rts.hello */
 static bool op_dtr, was_connected, cat_ptt_active;
 static uint32_t op_lines;
-static int tx_offs;
-static void RadioManagement_Request_TxOff(void) { tx_offs++; }
+static int tx_offs, tx_ons;
+static bool ptt_req;                        /* ts.ptt_req: a TX request the main loop's PTT handler would take */
+static void RadioManagement_Request_TxOff(void) { tx_offs++; ptt_req = false; }
+static void RadioManagement_Request_TxOnCat(void) { tx_ons++; ptt_req = true; }
+static bool CatDriver_PTTKeyPressed(void) { return false; }
+static bool drv;                            /* usbq-fall: the FT-817 bytes left for ft817_service */
+static void Ft817Cat_HandleProtocol(void);
 static bool rtsrule_lines(void *r, bool dtr, bool rtsl, uint32_t now) { (void)r; (void)rtsl; (void)now; if (!dtr) rts.hello = false; return false; }
 static bool rtsrule_idle(void *r, uint32_t rx, uint32_t now) { (void)r; return rts.hello && now - rx >= 5000u; }
 static void rtsrule_close(void *r) { (void)r; rts.hello = false; }
+/* usbq-fall: what cat_dtr_gone calls: our CAT's unkey, the FT-817 driver's key state */
+static void glue_set_ptt(bool on) { if (!on && cat_ptt_active) { cat_ptt_active = false; RadioManagement_Request_TxOff(); } }
+static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 #define Pmr171Aprs_KissAccess(s) ((void)(s))
 #define run(x) ((void)(x))
 #include USBQ_GLUE
@@ -115,7 +124,7 @@ static const struct oproto_handlers H = { send_stub, on_msg, NULL, NULL };
 /* the FT-817 driver's pass (whole 5-byte commands, as CatDriver_HandleCommands) and the stock parser */
 static void cat_seen(void)
 {
-    while (CatDriver_InterfaceBufferHasData() >= 5)
+    while (!drv && CatDriver_InterfaceBufferHasData() >= 5)
         for (int k = 0; k < 5; k++) {
             const uint8_t tag = ft817_tag[cat_tail];
             uint8_t b = 0;
@@ -128,6 +137,24 @@ static void cat_seen(void)
     while (rx_tail != rx_head) {
         if (stock_n < sizeof stock) stock[stock_n++] = rx_buf[rx_tail];
         rx_tail = (rx_tail + 1u) % PMR171_RX_SIZE;
+    }
+}
+/* usbq-fall: the FT-817 driver's command loop, as test_catptt_glue models it: whole 5-byte
+ * commands, PTT on (08) and off (88) as cat_driver.c's CatDriver_CatEnableTX */
+static void Ft817Cat_HandleProtocol(void)
+{
+    uint8_t cmd[5];
+    while (CatDriver_InterfaceBufferHasData() >= 5) {
+        for (int k = 0; k < 5; k++)
+            (void)cat_buffer_remove(&cmd[k]);
+        if (ft_op_n < sizeof ft_ops) ft_ops[ft_op_n++] = cmd[4];
+        if (cmd[4] == 0x08) {
+            Ft817Cat_TxOnCat();
+            cat_driver.cat_ptt_active = true;
+        } else if (cmd[4] == 0x88) {
+            cat_driver.cat_ptt_active = false;
+            RadioManagement_Request_TxOff();
+        }
     }
 }
 /* another link's FT-817 bytes (the serial port), taking room in the driver's buffer */
@@ -164,7 +191,8 @@ static void fresh(void)
     cap_on = hold_on = false;
     rts.hello = false;
     pmr_open = false;
-    byes = hellos = kiss_n = closes = tx_offs = 0;
+    byes = hellos = kiss_n = closes = tx_offs = tx_ons = 0;
+    drv = ptt_req = false;
     op_lines = ports[0].ctl.lines = 0;
     op_dtr = true;
     cat_ptt_active = cat_driver.cat_ptt_active = false;
@@ -462,6 +490,96 @@ static void m1_closed(uint32_t t0, const char *at)
     CHECK(!Q.open && Q.tail == Q.head, "%s M1: the queue empties and the interrupt routes again", at);
 }
 
+/* usbq-fall (cat-unkey-2 note 5b): a PTT-on queued behind a BYE before DTR falls, handed to the
+ * CAT by a drain after the fall, came before it. The drain notes the fall at the hand-over, before
+ * the CAT parses the bytes, so the pass that parses the PTT-on withdraws its TX request in the same
+ * call, before the main loop's PTT handler (RadioManagement_HandlePttOnOff) reads ts.ptt_req: the
+ * radio never keys, as case 10c of test_catptt_glue (tx_on 1, tx_off 1). One queued after the fall
+ * keys and stays, as a program that runs with DTR low. Through the glue's real Pmr171Oproto_UsbLines
+ * and Pmr171Cat_UsbLines (the USB interrupt calls both, in that order), usb_pass, the hand-off,
+ * ft817_service, Ft817Cat_TxOnCat, Ft817Cat_TakeFall, cat_fall_take and cat_dtr_gone. */
+static void fall_open(uint32_t t)
+{
+    session(t);
+    cat_fell = ft817_fell = false;
+    drv = true;                             /* the FT-817 driver's loop parses the USB commands */
+    Pmr171Cat_UsbLines(3);                  /* the port open: DTR and RTS up */
+}
+static void fall_now(void)
+{
+    Pmr171Oproto_UsbLines(2);               /* DTR falls */
+    Pmr171Cat_UsbLines(2);
+}
+/* no TX request left for the PTT handler, and no CAT path holding a key-up */
+static bool never_keyed(void) { return !ptt_req && !cat_driver.cat_ptt_active && !cat_ptt_active; }
+static void fall_5b(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    fall_open(t);                           /* 1. the FT-817 driver's PTT-on, queued before the fall */
+    (void)usb(bye, bn, t += 1);
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s 5b: the PTT on queues behind the BYE", at);
+    fall_now();
+    usb_pass(t += 1);                       /* the hand-over */
+    CHECK(ft_op_n == 0 && CatDriver_InterfaceBufferHasData() == 5, "%s 5b: handed to the FT-817 driver after the fall, not yet parsed", at);
+    ft817_service();                        /* the driver's pass: it parses the PTT on, then the fall check */
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08 && tx_ons == 1, "%s 5b: the driver's pass parsed the PTT on (%zu, %d)", at, ft_op_n, tx_ons);
+    CHECK(never_keyed(), "new: %s 5b: an FT-817 PTT on queued before the fall never keys: its request withdrawn in the pass that made it", at);
+
+    fall_open(t += 10);                     /* 2. our CAT's stock frame, queued before the fall */
+    (void)usb(bye, bn, t += 1);
+    CHECK(usb(cat_get, sizeof cat_get, t += 1) == 1, "%s 5b: the stock frame queues behind the BYE", at);
+    fall_now();
+    usb_pass(t += 1);
+    cat_seen();
+    CHECK(stock_n == sizeof cat_get, "%s 5b: the stock frame reaches our CAT after the fall (%zu)", at, stock_n);
+    rx_out = rx_in;                         /* cat_usb_service: it takes the bytes, the frame keys (cat_rx), */
+    cat_ptt_active = ptt_req = true;        /* then cat_dtr_gone, in the same call */
+    cat_ptt_iface = CAT_IF_USB;
+    cat_ptt_at = rx_out;
+    cat_dtr_gone(false);
+    CHECK(never_keyed(), "new: %s 5b: our CAT's PTT on queued before the fall never keys", at);
+
+    fall_open(t += 10);                     /* 3. a PTT-on queued after the fall keys and stays */
+    (void)usb(bye, bn, t += 1);
+    fall_now();
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s 5b: the PTT on after the fall queues behind it", at);
+    usb_pass(t += 1);
+    ft817_service();
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08 && ptt_req && cat_driver.cat_ptt_active, "%s 5b: a PTT on queued after the fall keys (%zu)", at, ft_op_n);
+    ft817_service();
+    CHECK(ptt_req && cat_driver.cat_ptt_active, "%s 5b: and stays on the driver's next pass", at);
+}
+
+/* usbq-fall: the settle path. DTR falls after the pass's last look at the queue (an interrupt
+ * between usbq_pass and usbq_settle): the PTT-on queued before it is already handed, not parsed,
+ * so it never keys; the settle takes the mark at the head, so it can't fire later, after bytes the
+ * interrupt routes straight to the CAT once the queue is closed (a new program's PTT-on). */
+static void fall_settle(uint32_t t0, const char *at)
+{
+    uint32_t t = t0;
+    fall_open(t);
+    (void)usb(bye, bn, t += 1);
+    CHECK(usb(ptt_on, 5, t += 1) == 1, "%s settle: the PTT on queues behind the BYE", at);
+    tick = t += 1;
+    (void)usbq_pass(&opq, &opq_io, &op_rx_ms);
+    CHECK(Q.open && Q.tail == Q.head, "%s settle: the pass drained it all, the queue still open", at);
+    fall_now();                             /* the interrupt, after the pass, before the settle */
+    usbq_settle(&opq, &opq_io, oproto_dec_busy(&D, t) || kiss_port_busy(&K, t));
+    CHECK(!Q.open, "%s settle: the queue closes", at);
+    ft817_service();
+    CHECK(ft_op_n == 1 && ft_ops[0] == 0x08 && tx_ons == 1, "%s settle: the driver's pass parsed the PTT on (%zu, %d)", at, ft_op_n, tx_ons);
+    CHECK(never_keyed(), "new: %s settle: a PTT on handed before the fall never keys", at);
+    Pmr171Oproto_UsbLines(3);               /* a new program opens the port */
+    Pmr171Cat_UsbLines(3);
+    CHECK(usb(ptt_on, 5, t += 1) == 0, "%s settle: its PTT on goes straight to the CAT", at);
+    ft817_service();
+    CHECK(ft_op_n == 2 && ptt_req && cat_driver.cat_ptt_active, "%s settle: and keys (%zu)", at, ft_op_n);
+    CHECK(usb(hello, hn, t += 1) == 1, "%s settle: its HELLO opens the queue at the old head", at);
+    usb_pass(t += 1);
+    ft817_service();
+    CHECK(cat_driver.cat_ptt_active, "new: %s settle: no fall left at the old head: the new key-up stays", at);
+}
+
 /* bye-simple-3: a packet that comes in the instant between the pass's read of the head and the
  * idle close (an interrupt during the drain) is after the close, as one a moment later */
 static uint32_t late_t;
@@ -546,6 +664,10 @@ int main(void)
     m1_closed(1000u, "t=1000");
     m1_closed(0xFFFFFFF0u, "t~2^32");
     m2_full(1000u, "t=1000");
+    fall_5b(1000u, "t=1000");
+    fall_5b(0xFFFFFFF0u, "t~2^32");
+    fall_settle(1000u, "t=1000");
+    fall_settle(0xFFFFFFF0u, "t~2^32");
     idle_gap(1000u, "t=1000");
     idle_gap(0xFFFFFFF0u, "t~2^32");
     drop_port("t=1000");

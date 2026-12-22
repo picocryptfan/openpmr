@@ -91,6 +91,22 @@ int main(void)
                     }
                 }
             }
+    /* cap-80m: through the glue's lookup (band_index_tx, then the factor at step 25), 80 m in every plan
+     * is the capped slot and 40 m is not */
+    for (uint8_t plan = 0; plan < EEPROMCAL_PLAN_COUNT; plan++)
+        for (uint8_t variant = 1; variant <= 3; variant++) {
+            uint8_t o80, o40;
+            float f80 = -1, f40 = -1;
+            const uint8_t b80 = eepromcal_band_index_tx(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, plan, 3600000u, &o80);
+            const uint8_t b40 = eepromcal_band_index_tx(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, plan, 7100000u, &o40);
+            const uint8_t st = eepromcal_hfp_step(25u, c.range);
+            CHECK(b80 == EEPROMCAL_BI_80M && b40 != EEPROMCAL_BI_80M, "80 m slot (plan %u): %u, 40 m %u", plan, b80, b40);
+            CHECK(eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, variant, &h, b80, c.range, st, &f80)
+                  && eepromcal_hfp_factor(EEPROMCAL_MODEL_PMR171, variant, &h, b40, c.range, st, &f40)
+                  && f80 - f40 * EEPROMCAL_CAP_80M < 1e-5f && f40 * EEPROMCAL_CAP_80M - f80 < 1e-5f
+                  && f40 == (variant <= 2u ? 0.55f : 0.80f * 0.55f),
+                  "80 m capped, 40 m not (plan %u, A %u): %f %f", plan, variant, (double)f80, (double)f40);
+        }
     /* the neighbour: nearest by its edge, the other side's index too */
     uint8_t other;
     CHECK(eepromcal_band_index_tx(EEPROMCAL_MODEL_PMR171, 0, EEPROMCAL_PLAN_ITU2, 12000000u, &other) == 4 && other == 5,

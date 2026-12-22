@@ -31,6 +31,9 @@ struct usbq {
     /* review-264d M1: the port closed (DTR moved, the idle close) just before this slot: the drain
      * takes it as a BYE there, so a CAT packet after the close goes through the gate as fresh */
     volatile uint8_t  closed[USBQ_RING / 8u];
+    /* usbq-fall (cat-unkey-2 note 5b): DTR fell just before this slot (a fall only, not a rise or the
+     * idle close): the drain tells the CAT there, so the bytes it handed before count as before the fall */
+    volatile uint8_t  fell[USBQ_RING / 8u];
     volatile uint32_t overflows;             /* packets cut at a full ring */
     volatile uint32_t drops;                 /* review-264d M2: packets dropped whole at a full ring (put returned -1) */
     /* review-264b N2: each packet's arrival (the tick's low 16 bits) at its first slot, so every
@@ -62,6 +65,7 @@ struct usbq_io {
     bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
     void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command, only that */
     void (*cut)(void *ctx);                  /* bytes lost before a packet behind a BYE: the open KISS frame and our decoder's frame end */
+    void (*fall)(void *ctx);                 /* usbq-fall: the drain reached a DTR fall: the CAT's bytes handed so far came before it */
 };
 
 void usbq_init(struct usbq *q);
@@ -80,6 +84,9 @@ void usbq_hello(struct usbq *q, const struct usbq_io *io);
 /* USB interrupt (DTR moved) or main loop masked (the idle close): the port closed without a BYE;
  * the packets after this point are drained as after a BYE (review-264d M1). */
 void usbq_close(struct usbq *q, const struct usbq_io *io);
+/* USB interrupt, DTR fell (after usbq_close): the CAT is told when the drain reaches this point,
+ * so a packet queued before the fall and handed to the CAT after it counts as before it (usbq-fall) */
+void usbq_fall(struct usbq *q, const struct usbq_io *io);
 /* Main loop masked, after usbq_pass in the same pass: the idle close, at the head that pass read
  * with rx_ms, so a packet that came after that read (an interrupt during the pass) is judged
  * fresh, as one a moment later (bye-simple-3) */

@@ -3940,7 +3940,9 @@ static bool UiDriver_CheckFrequencyEncoder()
 		// Finally convert to frequency incr/decr
 
 #ifdef PMR171_BOARD
+#if defined(PMR171_CAT)
 		const uint32_t chan_from = df.tune_new; // review-251b R2: the knob's move, checked below
+#endif
 		// stops at the receive limits instead of wrapping below 0
 		// dial-own: every detent of the read (UiDriverEncoderRead gives USE_DETENTED_VALUE
 		// counts a detent), not one step a read: a long pass held several

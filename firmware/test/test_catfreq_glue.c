@@ -21,6 +21,7 @@ static uint32_t freq_delta(void) { return 0; }
 static void sandbox_note(void) { notes++; }
 static VfoReg *other_vfo(void) { oth_after_tune = tune_calls > 0; return &other; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
+static void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }   /* chan-txoff (#251); not under test here */
 
 #include CATFREQ
 

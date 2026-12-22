@@ -65,7 +65,8 @@ The 116-byte (0x74) record, from the V3.7.6 image (`docs/reports/chan-trace.md`)
 | 0x02 | u8 | DMR channel | 1 when the mode is DMR, else 0 | high |
 | 0x03 | 12 B | name, ASCII, NUL padded (0x41 sends it) | | high |
 | 0x03-0x16 | 20 B | on a DMR channel set by 0x40 with more than 16 data bytes: cleared, then the DMR fields from the payload (order not traced) | | medium |
-| 0x0F-0x17 | 9 B | unknown | | unknown |
+| 0x0F-0x16 | 8 B | on an analog channel, the tail of the 20-byte name field (record 0x03-0x16): CAT 0x40 (`0x08036574`) clears 0x03-0x16 then writes up to 20 name bytes; 0x41 reads back only the first 12 (`docs/reports/chan-analog-fields.md`) | ASCII, NUL-padded | static, V3.7.6 |
+| 0x17 | 1 B | unknown | | unknown |
 | 0x18 | u32 | RX frequency | Hz | high |
 | 0x1C | u32 | TX frequency | Hz | high |
 | 0x20 | u8 | demodulator mode (the live mode byte) | 2 CW, 8 DMR | high |

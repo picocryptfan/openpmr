@@ -511,12 +511,33 @@ static void test_sha_mismatch(void)
           "the check after word 0 fails: sector 1 erased (%d)", r);
 }
 
+/* a stock-sized image (the largest maker's file measured: 1,134,380 bytes, its last byte in sector 9), the model
+ * stated: only sectors of 1-9 erased, sector 1 first; 0 and 10-15 (OpenPMR's store, the unit's own) untouched */
+static void test_stock_size(void)
+{
+    const uint32_t size = 1134380u;
+    fw_begin_t b;
+    setup(); reset_flash(1); make_image(size, 91);
+    begin_for(&b, size, 992);
+    b.model = MODEL;
+    CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == 0, "stock-sized BEGIN with the model stated");
+    CHECK(run(size, 992, FW_LINK_USB, -1, 1) == FW_S_DONE && image_ok(size), "stock-sized image written, 0 and 10-15 untouched");
+    int inside = F.nseq > 0 && F.seq[0] == 1;
+    for (int i = 0; i < F.nseq; i++) if (F.seq[i] < 1 || F.seq[i] > 9) inside = 0;
+    CHECK(inside, "erased sector 1 first and nothing outside 1-9 (%d erases)", F.nseq);
+    b.model = (uint8_t)(MODEL ^ 1);
+    setup(); reset_flash(1);
+    CHECK(fw_begin(&W, FW_LINK_USB, &b, 3700) == FW_R_MODEL && F.nseq == 0 && protected_intact(),
+          "another model's image refused, nothing erased");
+}
+
 int main(void)
 {
     test_hashes();
     test_guard();
     test_refusals();
     test_whole();
+    test_stock_size();
     test_end_kicks();
     long cuts = test_power_cuts();
     long drops = test_drops();

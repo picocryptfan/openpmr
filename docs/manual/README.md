@@ -1,6 +1,6 @@
 # OpenPMR user's manual (draft)
 
-This is the manual for OpenPMR, open-source firmware for the Guohetec PMR-171, and its companion app. It is written from what is merged on `master` on 20 Dec 2026, the code the next test build (test.12) is made from. The last build out is 1.0-beta1-test.11. Nothing in it has been checked on a radio unless a section says so.
+This is the manual for OpenPMR, open-source firmware for the Guohetec PMR-171, and its companion app. It is written from what is merged on `master` on 20 Dec 2026, the code the next firmware build (test.13, the 1.0 candidate) is made from. The last firmware build out is 1.0-beta1-test.11; test.12 (21 Dec 2026) was an app-only build. A pull request that isn't merged is marked "coming" and numbered, and this manual is refreshed again once the candidate's pull requests have merged. Nothing in it has been checked on a radio unless a section says so.
 
 OpenPMR is a test build today. It has run on two radios. Read [Before you start](01-before-you-start.md) first, and keep a way back to stock.
 

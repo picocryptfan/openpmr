@@ -32,6 +32,8 @@ import subprocess
 import time
 import zlib
 
+PASS_FDS = ()      # run.py sets the radio lock's descriptor here, so openocd holds it too
+
 M32 = 0xFFFFFFFF
 DHCSR, S_HALT = 0xE000EDF0, 1 << 17
 GPIOB, GPIOD, GPIOG, GPIOI = 0x58020400, 0x58020C00, 0x58021800, 0x58022000
@@ -522,7 +524,7 @@ class OcdTcl:
         self.log_path, self.sock = log_path, None
         with open(log_path, "w") as log:
             self.p = subprocess.Popen(self.argv, stdin=subprocess.DEVNULL, stdout=log,
-                                      stderr=subprocess.STDOUT)
+                                      stderr=subprocess.STDOUT, pass_fds=PASS_FDS)
         end = time.monotonic() + connect_s
         while self.sock is None:
             try:

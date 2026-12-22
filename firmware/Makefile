@@ -149,13 +149,23 @@ CKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_chanui_glue.c
 CKG_T = $(if $(wildcard $(CKG_SRC)),build/test_chanui_keyed)
 CATG_SRC ?= $(dir $(FT8G_SRC))pmr171_cat_glue.c
 CATFG_T = $(if $(wildcard $(CATG_SRC)),build/test_catfreq_glue)
+CHUIG_SRC ?= $(dir $(FT8G_SRC))pmr171_chanui_glue.c
+RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
+CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
 SENDG_LIB = $(sort $(ARN) sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR))
 
+# A test binary or object is rebuilt when a header or source it read changes: its compile
+# also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
+# keeps only the last source of a compile-and-link command), and those are read back here.
+override CC_DEP := sh $(CURDIR)/../tools/ccdep.sh $(CC)
+build/test_% build/ftl/%.o build/mono/%.o build/ft2ref/%.o: override CC := $(CC_DEP)
+-include $(wildcard build/*.d build/*/*.d build/*/*/*.d)
+
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(RMG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow
+test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(RMG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_uitime build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow $(CHRG_T)
 	./build/test_cat
 	./build/test_txpolicy
 	./build/test_txpath
@@ -279,6 +289,7 @@ test: build/test_cat build/test_txpolicy build/test_txpath build/test_calib buil
 	$(if $(CKG_T),timeout 60 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
 	$(if $(LKG_T),timeout 60 ./build/test_linkkeys_glue,@echo "link keys glue: skipped, no $(OPG_SRC)")
 	$(if $(CATFG_T),timeout 60 ./build/test_catfreq_glue,@echo "catfreq glue: skipped, no $(CATG_SRC)")
+	$(if $(CHRG_T),timeout 60 ./build/test_chanrecall_glue,@echo "chanrecall glue: skipped, no $(CHUIG_SRC)")
 	$(if $(CATPG_T),timeout 60 ./build/test_catptt_glue,@echo "catptt glue: skipped, no $(CATG_SRC)")
 	$(if $(CATPG_T),timeout 60 ./build/test_ft817mode,@echo "ft817mode: skipped, no $(CATG_SRC)")
 
@@ -370,7 +381,7 @@ build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
-build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txprotect.c | build
+build/test_txprotect: $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) test/test_txprotect.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 RM_SRC ?= ../uhsdr/mchf-eclipse/drivers/ui/radio_management.c   # as below: set here, before the rule reads it
@@ -413,6 +424,27 @@ build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c
 	@test "$$(grep -c 'Pmr171TxRefuse_Note(why)' build/txchain_frag.c)" = 1 || { echo "txchain: the chain's text not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/txchain_frag.c)"' test/test_txchain.c txrefuse/txrefuse.c -o $@
 
+# cw-r-cat: CW has no side.  The FT-817 CAT mode set and read (cat_driver.c) and the CW sideband
+# and alternate-mode code (radio_management.c), cut out of their text, built with and without -DPMR171_BOARD
+CAT817_SRC ?= ../uhsdr/mchf-eclipse/drivers/cat/cat_driver.c
+CWS_T = $(if $(wildcard $(RM_SRC)),build/test_cwside build/test_cwside_other)
+test: run-cwside
+run-cwside: $(CWS_T)
+	$(if $(CWS_T),timeout 60 ./build/test_cwside && timeout 60 ./build/test_cwside_other,@echo "cwside: skipped, no $(RM_SRC)")
+build/cwside_rm.c: $(RM_SRC) | build
+	awk '/^(bool RadioManagement_CalculateCWSidebandMode|uint32_t RadioManagement_NextAlternativeDemodMode)\(/{p=1; sub(/\(\)$$/,"(void)")} p{print} p&&/^}/{p=0}' $< > $@
+	@test "$$(grep -c '^[a-z0-9_]* RadioManagement_' $@)" = 2 || { echo "cwside: the two functions not found in $(RM_SRC)"; exit 1; }
+build/cwside_set.c: $(CAT817_SRC) | build
+	awk '/case FT817_MODE_SET:/{p=1} p&&/case FT817_PTT_ON:/{exit} p{print}' $< > $@
+	@test "$$(grep -c 'new_cwlsb' $@)" -ge 3 || { echo "cwside: the FT-817 mode set not found in $(CAT817_SRC)"; exit 1; }
+build/cwside_read.c: $(CAT817_SRC) | build
+	awk '/case FT817_GET_FREQ:/{g=1} g&&/switch\(ts.dmod_mode\)/{p=1} p{print} p&&/bc = 5;/{exit}' $< > $@
+	@test "$$(grep -c 'resp.4. = 2' $@)" -ge 1 || { echo "cwside: the FT-817 mode read not found in $(CAT817_SRC)"; exit 1; }
+CWS_FRAGS = -DRM_FRAG='"$(abspath build/cwside_rm.c)"' -DCAT_SET='"$(abspath build/cwside_set.c)"' -DCAT_READ='"$(abspath build/cwside_read.c)"'
+build/test_cwside: test/test_cwside.c build/cwside_rm.c build/cwside_set.c build/cwside_read.c | build
+	$(CC) $(CFLAGS) -DPMR171_BOARD $(CWS_FRAGS) test/test_cwside.c -lm -o $@
+build/test_cwside_other: test/test_cwside.c build/cwside_rm.c build/cwside_set.c build/cwside_read.c | build
+	$(CC) $(CFLAGS) $(CWS_FRAGS) test/test_cwside.c -lm -o $@
 # chan-txoff-2 (review-251 F1): ChangeFrequency's keyed move, cut out of the fork's radio_management.c
 TXMV_T = $(if $(wildcard $(RM_SRC)),build/test_txmove)
 test: run-txmove
@@ -446,7 +478,7 @@ build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_swrsweep: $(SWS) $(TXP) $(MTR) test/test_swrsweep.c | build
+build/test_swrsweep: $(SWS) $(TXP) $(MTR) $(UIK) $(KEY) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c test/test_swrsweep.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
 build/test_sweepcalc: $(SWC) test/test_sweepcalc.c | build
@@ -621,12 +653,26 @@ build/test_kissport: $(KPT) $(OPR) test/test_kissport.c | build
 # port_closed, cut out by test/glue_cut.awk (review-264b N5); -DUSBQ_AS_MASTER: no BYE ends the claim
 build/test_usbq: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) test/test_usbq.c test/glue_cut.awk $(OPG_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) | build
 	awk -f test/glue_cut.awk -v re='^(#define CAT_BUFFER_SIZE|__IO (uint8_t|int32_t) cat_|static uint8_t CatDriver_InterfaceBufferHasData[(]|static int cat_buffer_remove[(]|int CatDriver_InterfaceBufferAddData[(])' $(CATDRV_SRC) > build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_tag[[]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static int (pmr_ring_put|ft817_put)[(]|static void (cat_take|usb_dropped)[(]|void Pmr171Cat_UsbReceive[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
-	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(]|void Pmr171Oproto_UsbLines[(])' $(OPG_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static uint8_t ft817_(tag[[]|key_port;)|static volatile uint32_t ft817_(put|fall)_n;|static volatile bool ft817_fell;|static uint32_t ft817_key_at;|static bool ft817_key_rts;|void Ft817Cat_(NoteFall|TxOnCat)[(]|bool Ft817Cat_(TakeFall|KeyRts)[(]|uint32_t Ft817Cat_KeyAt[(]|uint8_t Ft817Cat_KeyPort[(]|int Ft817Cat_AddDataOn[(]|uint32_t Ft817Cat_Room[(]|void Ft817Cat_DropPort[(]|void Ft817Cat_DropPtt[(])' $(FT817_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static volatile uint32_t (rx_in|cat_fall_at);|static volatile bool (cat_fell|usb_dtr);|static uint32_t (rx_out|cat_ptt_at);|static enum cat_iface (cat|ft817)_ptt_iface;|static int (pmr_ring_put|ft817_put|cat_fall_take)[(]|static void (cat_take|usb_dropped|cat_dtr_gone|ft817_service)[(]|void Pmr171Cat_Usb(Receive|Lines|Fall)[(]|int Pmr171Cat_Usb(LinkMay|HandOff)[(]|void Pmr171Cat_UsbLost[(])' $(CATG_SRC) >> build/usbq_glue.c
+	awk -f test/glue_cut.awk -v re='^(static (uint32_t|void|bool) (opq_lock|opq_unlock|opq_wants|opq_link|opq_cat|opq_cat_lost|opq_hold|opq_cut|opq_fall|kiss_rx|kiss_access|port_closed|link_closed|usb_pass)[(]|static const struct usbq_io opq_io|int Pmr171Oproto_Usb(Receive|Queued)[(]|void Pmr171Oproto_UsbLines[(])' $(OPG_SRC) >> build/usbq_glue.c
 	$(CC) $(CFLAGS) -DUSBQ_GLUE='"$(abspath build/usbq_glue.c)"' oproto/usbq.c $(KPT) $(OPR) test/test_usbq.c -o $@
 build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
 	$(CC) $(CFLAGS) $(BCN) test/test_beacon.c -o $@
+# il2p: IL2P framing, its Reed-Solomon and the shared receive path (host)
+IL2P     = packet/rs.c packet/il2p.c packet/fx25.c packet/pktrx.c packet/ax25.c packet/afsk.c
+test: run-il2p
+run-il2p: build/test_il2p
+	timeout 300 ./build/test_il2p
+build/test_il2p: $(IL2P) packet/rs.h packet/il2p.h packet/fx25.h packet/pktrx.h test/test_il2p.c | build
+	$(CC) $(CFLAGS) $(IL2P) test/test_il2p.c -o $@ -lm
+
+# fx25: FX.25 receive in the shared receive path (host)
+test: run-fx25
+run-fx25: build/test_fx25
+	timeout 300 ./build/test_fx25
+build/test_fx25: $(IL2P) packet/rs.h packet/il2p.h packet/fx25.h packet/pktrx.h test/test_fx25.c | build
+	$(CC) $(CFLAGS) $(IL2P) test/test_fx25.c -o $@ -lm
 # NavTex characters and DSC calls right against SNR (a minute or two)
 decoders-table: build/test_navtex build/test_dsc
 	timeout 900 ./build/test_navtex --table
@@ -672,6 +718,11 @@ run-oscown: $(OSCG_T)
 	$(if $(OSCG_T),./build/test_osc_own,@echo "osc-own: skipped, no $(OSCG_SRC)")
 	sh test/test_osc_guard.sh ../tools/check-legacy-symbols.sh ../tools/legacy-symbols.txt build/oscguard
 test: run-oscown
+
+# store-id-check: no two PMR-171 settings share a store id, and none reaches EEPROM_FIRST_UNUSED
+run-storeids:
+	sh test/test_store_ids.sh ../tools/check-store-ids.py ../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.h build/storeids
+test: run-storeids
 
 build/test_flash_store: test/test_flash_store.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(dir $(FLASH_SRC))../config_storage.h | build
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -I$(dir $(FLASH_SRC)) \
@@ -927,10 +978,10 @@ cwtext-size: | build
 	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Icwtext -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
 	arm-none-eabi-size -t build/cwtext.arm.o build/ita2.arm.o build/cw_ram.arm.o
 
-build/test_meters_glue: test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) $(MTRG_SRC) $(TXPRG_SRC) $(MTR) $(TXPR) | build
+build/test_meters_glue: test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) $(MTRG_SRC) $(TXPRG_SRC) $(MTR) $(TXPR) tuner/tuner.h | build
 	cp $(MTRG_SRC) build/mtrg_src.c
 	cp $(TXPRG_SRC) build/txprg_src.c
-	$(CC) $(CFLAGS) -Itest/mtrglue_stub -I$(dir $(MTRG_SRC)) -DMTRG_SRC='"$(abspath build/mtrg_src.c)"' -DTXPRG_SRC='"$(abspath build/txprg_src.c)"' test/test_meters_glue.c $(MTR) $(TXPR) -o $@ -lm
+	$(CC) $(CFLAGS) -Itest/mtrglue_stub -I$(dir $(MTRG_SRC)) -Ituner -DMTRG_SRC='"$(abspath build/mtrg_src.c)"' -DTXPRG_SRC='"$(abspath build/txprg_src.c)"' test/test_meters_glue.c $(MTR) $(TXPR) -o $@ -lm
 build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(EXP) $(RFP) $(BRD) | build
 	cp $(TXPG_SRC) build/txpg_src.c
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
@@ -984,14 +1035,19 @@ build/test_catfreq_glue: test/test_catfreq_glue.c $(CATG_SRC) | build
 	$(CC) $(CFLAGS) -DCATFREQ='"$(abspath build/catfreq_fn.c)"' test/test_catfreq_glue.c -o $@
 build/test_catptt_glue: test/test_catptt_glue.c $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) | build
 	awk '/^(static )?(void|int|bool|uint8_t) (CatDriver_CatEnableTX|CatDriver_InterfaceBufferHasData|cat_buffer_remove|CatDriver_InterfaceBufferAddData|CatDriver_CatPttActive)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > build/catptt_drv.c
-	awk '/^(int|void|uint8_t) (Ft817Cat_AddDataOn|Ft817Cat_TxOnCat|Ft817Cat_KeyPort|Ft817Cat_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > build/catptt_ft817.c
-	awk '/^(static )?(void|int) (glue_set_ptt|cat_link_gone|cat_usb_service|ft817_service|Pmr171Cat_BtGone|ft817_put)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catptt_fns.c
+	awk '/^(int|void|uint8_t|uint32_t|bool) (Ft817Cat_AddDataOn|Ft817Cat_TxOnCat|Ft817Cat_KeyPort|Ft817Cat_DropPtt|Ft817Cat_PutCount|Ft817Cat_KeyAt|Ft817Cat_KeyRts|Ft817Cat_DropPort|Ft817Cat_NoteFall|Ft817Cat_TakeFall)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > build/catptt_ft817.c
+	awk '/^(static )?(void|int) (glue_set_ptt|cat_link_gone|cat_usb_service|ft817_service|Pmr171Cat_BtGone|ft817_put|pmr_ring_put|Pmr171Cat_UsbLines|cat_fall_take|cat_dtr_gone)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catptt_fns.c
 	$(CC) $(CFLAGS) -DCATPTT='"$(abspath build/catptt_fns.c)"' -DFT817DRV='"$(abspath build/catptt_drv.c)"' -DFT817TAG='"$(abspath build/catptt_ft817.c)"' test/test_catptt_glue.c -o $@
 # cat-mode-keyed: the FT-817 mode set (07) and RadioManagement_SetDemodMode, cut out as written, refuse while keyed
 build/test_ft817mode: test/test_ft817mode.c $(CATDRV_SRC) $(RM_SRC) | build
 	awk '/case FT817_MODE_SET:/{p=1} /case FT817_PTT_ON:/{p=0} p{print}' $(CATDRV_SRC) > build/ft817mode_case.c
 	awk '/^void RadioManagement_SetDemodMode\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ft817mode_rm.c
 	$(CC) $(CFLAGS) -DFT817MODE='"$(abspath build/ft817mode_case.c)"' -DRMMODE='"$(abspath build/ft817mode_rm.c)"' test/test_ft817mode.c -o $@
+
+build/test_chanrecall_glue: test/test_chanrecall_glue.c $(CHUIG_SRC) $(RMG_SRC) chanui/chanui.h scan/scan.h | build
+	awk '/^static (void (set_mode|set_mode_sides|set_mode_dig|set_cat_mode|recall_body|own_mode|scan_retune|scan_own_save)|bool (fm_refused|scan_mem|scan_prio))\(/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chanrecall_fns.c
+	awk '/^(uint32_t RadioManagement_SSB_AutoSideBand|bool RadioManagement_IsApplicableDemodMode)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/chanrecall_rm.c
+	$(CC) $(CFLAGS) -DCHUI_FNS='"$(abspath build/chanrecall_fns.c)"' -DRM_FNS='"$(abspath build/chanrecall_rm.c)"' test/test_chanrecall_glue.c -o $@
 
 build/test_kbdrx_glue: test/test_kbdrx_glue.c $(KBDG_SRC) $(dir $(KBDG_SRC))pmr171_kbdrx_glue.h | build
 	$(CC) $(CFLAGS) -I$(dir $(KBDG_SRC)) -DKBDG_SRC='"$(abspath $(KBDG_SRC))"' test/test_kbdrx_glue.c -o $@
@@ -1281,6 +1337,24 @@ build/test_txrefuse_glue: test/test_txrefuse_glue.c $(wildcard test/txrglue_stub
 	cp $(TXRG_SRC) build/txrg_src.c
 	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/txrglue_stub -I$(dir $(TXRG_SRC)) -DGLUE_SRC='"$(abspath build/txrg_src.c)"' -DTRIP_FRAG='"$(abspath build/txtrip_frag.c)"' test/test_txrefuse_glue.c txrefuse/txrefuse.c -o $@
 
+# refusal-ends-send: a refused key request ends the CW text, keyer macro or RTTY/PSK send that asked (the refusal
+# glue's Note, and the keyed move's unkey), so it can't key by itself once the condition clears: cw_gen.c's buffer
+# reader and abort and ChangeFrequency's keyed block cut out of the fork's text, the refusal glue as it is
+RSND_CW ?= ../uhsdr/mchf-eclipse/drivers/audio/cw/cw_gen.c
+RSND_T = $(if $(and $(wildcard $(TXRG_SRC)),$(wildcard $(RSND_CW)),$(wildcard $(RM_SRC))),build/test_refusal_send)
+test: run-refusal-send
+.PHONY: run-refusal-send
+run-refusal-send: $(RSND_T)
+	$(if $(RSND_T),timeout 60 ./build/test_refusal_send,@echo "refusal-send: skipped, no $(RSND_CW)")
+build/test_refusal_send: test/test_refusal_send.c $(wildcard test/txrglue_stub/*.h) $(TXRG_SRC) $(RSND_CW) $(RM_SRC) txrefuse/txrefuse.c | build
+	awk '/^static void CwGen_CheckDigiBufferState\(void\)$$/{p=1} p{print} p&&/^}$$/{exit}' $(RSND_CW) > build/rsnd_cw.c
+	awk '/^void CwGen_AbortSending\(void\)$$/{p=1} p{print} p&&/^}$$/{exit}' $(RSND_CW) >> build/rsnd_cw.c
+	awk '/^bool RadioManagement_ChangeFrequency\(/{f=1} f&&/^    if \(txrx_mode == TRX_MODE_TX\)$$/{p=1} p{print} p&&/^    }$$/{exit}' $(RM_SRC) > build/rsnd_move.c
+	@test "$$(grep -c RadioManagement_Request_TxOn build/rsnd_cw.c)" = 1 && test "$$(grep -c DigiModes_TxBufferReset build/rsnd_cw.c)" = 1 || { echo "refusal-send: cw_gen's text not found in $(RSND_CW)"; exit 1; }
+	@test "$$(grep -c Pmr171TxCarrier_MoveRefused build/rsnd_move.c)" = 1 || { echo "refusal-send: the keyed move's text not found in $(RM_SRC)"; exit 1; }
+	cp $(TXRG_SRC) build/rsnd_glue.c
+	$(CC) $(CFLAGS) -DPMR171_CAT -Itest/txrglue_stub -I$(dir $(TXRG_SRC)) -DGLUE_SRC='"$(abspath build/rsnd_glue.c)"' -DCW_FRAG='"$(abspath build/rsnd_cw.c)"' -DMOVE_FRAG='"$(abspath build/rsnd_move.c)"' test/test_refusal_send.c txrefuse/txrefuse.c -o $@
+
 # nor-flash-3: the fork's BK4819 glue (uhsdr/, gitignored) over the bk4819 core: skipped when it isn't there
 # the fork's tx-carrier glue (uhsdr/, gitignored), its hardware calls stubbed: skipped when it isn't there (tx-carrier-2)
 TXCG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
@@ -1352,7 +1426,7 @@ UKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uikeys_glue.c
 build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_SRC) $(UID_SRC) $(UKG_SRC) $(UIM) $(UIK) | build
 	awk '/^static void band_modes\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UKG_SRC) > build/mset_ukg.c
 	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note)|int Pmr171ModeKey_Set|unsigned Pmr171ModeKey_Now|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_DigiStart)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mset_fn.c
-	awk '/^static void (set_mode|set_cat_mode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
+	awk '/^static void (set_mode|set_mode_sides|set_cat_mode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CHUIG_SRC) > build/chuig_fn.c
 	awk '/^(bool RadioManagement_IsApplicableDemodMode|uint32_t RadioManagement_NextNormalDemodMode|void RadioManagement_ToggleVfoAB)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/mset_rm.c
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory|void UiAction_ChangeDigitalMode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
 	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@

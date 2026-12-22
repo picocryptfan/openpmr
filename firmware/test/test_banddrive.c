@@ -12,6 +12,7 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 #define NEAR(a, b) ((a) > (b) - 0.0005f && (a) < (b) + 0.0005f)
+#define BDRV_LEVEL_CAP 1   /* pa-derate-carry: #66 and #299 merged, case 22 runs */
 
 typedef float float32_t;
 typedef unsigned power_level_t;
@@ -31,6 +32,7 @@ typedef unsigned power_level_t;
 #define DEMOD_FM 4
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
+#define PA_LEVEL_TUNE_KEEP_CURRENT 0xffu
 
 typedef struct { uint32_t tune; uint8_t band_mode; } BandInfo;
 typedef struct { int32_t mW; } lvl_t;
@@ -48,12 +50,12 @@ static struct
     float32_t tx_power_factor;
     bool power_modified;
     uint8_t pwr_adj[2][4];
-    uint8_t dmod_mode, power_level, txrx_mode;
+    uint8_t dmod_mode, power_level, txrx_mode, tune_power_level;
     int32_t power;
     const BandInfo *band_effective, *band;
 } ts;
 static struct { uint32_t tune_old; } df;
-static uint8_t pmr171_step_now;
+static uint8_t pmr171_step_now, pmr171_cap_now;   /* pwr-watts: radio_management.c's */
 static __IO bool radioManagement_SwitchTxRx_running;
 static float32_t pmr171_pf_cap = -1.0f;   /* radio_management.c's (recall-follow-3's cap) */
 static uint32_t tx_hz;
@@ -64,15 +66,27 @@ static void pf_wrote(void) { pf_writes++; if (ts.tx_power_factor > seen_max) see
 
 /* the stock's HF rule as the stubs' rows: 20 m 0.40 at step 25, the strip above it to the next stock band the lower
  * neighbour's 0.30 (between bands, eepromcal's min), scaled by the step; VHF/UHF not the HF path */
-static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
+/* pwr-watts: Pmr171EepromCal_TxFactor; with watts_pf set (power in watts, 0 or more) the watts figure, unless a
+ * lower step is asked for (cap, 0 none), whose factor it then gives; last_cap the cap of the last call */
+static float watts_pf = -1.0f;
+static uint8_t last_cap;
+static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
 {
+    last_cap = cap;
     if (hz >= 30000000u)
     {
         return 0;
     }
-    *pf = (hz >= 14000000u && hz < 14350000u ? 0.40f : 0.30f) * step / 25.0f;
+    if (watts_pf >= 0 && cap == 0)
+    {
+        *pf = watts_pf;
+        return 1;
+    }
+    *pf = (hz >= 14000000u && hz < 14350000u ? 0.40f : 0.30f) * (cap != 0 ? cap : step) / 25.0f;
     return 1;
 }
+static bool RadioManagement_Tuning(void) { return false; }
+static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { (void)am; return 0; }
 static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
 /* steps-30-fix-5: the glue's two (pmr171_eepromcal_glue.c) over the real eepromcal, a PMR-171 on board variant
  * bd_variant with its cal read, range 0 */
@@ -100,11 +114,20 @@ static void UiDriver_DisplayPowerLevel(void) { if (ts.tx_power_factor > seen_max
 static void UiDriver_DisplayBand(const BandInfo *b) { (void)b; band_draws++; }
 /* band-drive-2: txprotect's hold on the lowest level for a hot PA (the last tick's power_min) */
 static bool txpr_held;
-static int Pmr171TxProtect_LevelHeld(void) { return txpr_held; }
 static int hold_starts;          /* band-drive-3: held calls that handed txprotect the user's level */
 static uint8_t hold_from;        /*   and that level */
-static void Pmr171TxProtect_HoldStart(void) { hold_starts++; hold_from = ts.power_level; }
+static uint8_t hold_asked;       /*   and the level the call asked for (review on #299, point 3) */
+static int txpr_stepped;          /* pwr-watts: txprotect's step.stepped, set by HoldStart or a tick's step-down */
+static int Pmr171TxProtect_Stepped(void) { return txpr_stepped; }
+static void Pmr171TxProtect_HoldStart(uint8_t asked) { hold_starts++; hold_from = ts.power_level; hold_asked = asked; txpr_stepped = 1; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
+/* pa-derate: the held value is a level (the glue's level_cap: the lowest level allowed, 0 none), not a flag; a hold for
+ * a hot PA is the lowest level, a step cap the cap's level (step s is level 25 - s) */
+static uint8_t txpr_cap_level;   /* a step cap's level, 0 none; txpr_held wins */
+static int Pmr171TxProtect_LevelHeld(void)
+{
+    return txpr_held ? (int)RadioManagement_PowerLevelMin() : (int)txpr_cap_level;
+}
 /* ui_driver.c's, by change_and_wrap_uint: past max back to min */
 static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
 bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_level);   /* SetPowerStep comes first */
@@ -242,6 +265,13 @@ int main(void)
     txpr_held = false;
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 12));
     CHECK(ts.power_level == PMR171_POWER_STEPS - 12 && NEAR(ts.tx_power_factor, 0.192f));
+    /* 17b. pa-derate: a step cap of 10 (level 15) held keyed: a raise to step 20 gets step 10, a lowering to 5 stands */
+    txpr_cap_level = (uint8_t)(PMR171_POWER_STEPS - 10);
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 20));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 10 && hold_asked == PMR171_POWER_STEPS - 20);   /* the step asked goes to txprotect */
+    RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 5));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 5);
+    txpr_cap_level = 0;
 
     /* 18. band-drive-3 (review-281b): unkeyed the hold never applies, flag up or not (up while a key-up would be
      * held, or still the last keyed tick's until the next tick): a level set in RX is the one asked */
@@ -257,6 +287,54 @@ int main(void)
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f));
     CHECK(hold_starts == 1 && hold_from == PMR171_POWER_STEPS - 20);
     txpr_held = false;
+    /* 20. pwr-watts (power-path-review H2b): power in watts (here 0.30), the hidden step already 1, a key-up while the
+     * hold is up: no HoldStart (nothing to lower), yet its own call gives step 1's 0.016 with the cap passed, never
+     * the watts figure until the first keyed tick */
+    ts.txrx_mode = TRX_MODE_RX;
+    txpr_stepped = 0;
+    txpr_held = true;
+    hold_starts = 0;
+    watts_pf = 0.30f;
+    key_up(14300000u, 1);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && hold_starts == 0);
+    CHECK(last_cap == 1 && NEAR(ts.tx_power_factor, 0.016f));
+    /* 21. the same key-up with the PA cool: the watts figure */
+    ts.txrx_mode = TRX_MODE_RX;
+    txpr_held = false;
+    key_up(14300000u, 1);
+    CHECK(last_cap == 0 && NEAR(ts.tx_power_factor, 0.30f));
+    watts_pf = -1.0f;
+
+#ifdef BDRV_LEVEL_CAP
+    /* 22. pwr-watts-2 (power-path-review H2 and L2), for the merge of #66 and #299: define BDRV_LEVEL_CAP there, with
+     * #299's stubs (txpr_cap_level, its step cap's level; HoldStart(asked)). Power in watts (0.30 at 20 m), a level
+     * cap passed to the tick (#299's derate, step c), every hidden step: the key-up's own call, the tick's set-again
+     * (txpr_step_w on the first stepped tick) and a keyed raise to 25 each give the cap's factor (the stub's,
+     * 0.016 * c): never the watts figure over it (H2), never the hidden step's under it (L2) */
+    watts_pf = 0.30f;
+    txpr_held = false;
+    for (uint8_t c = 1; c < PMR171_POWER_STEPS; c++)
+    {
+        for (uint8_t st = 1; st <= PMR171_POWER_STEPS; st++)
+        {
+            const float cap_pf = 0.016f * c;
+            ts.txrx_mode = TRX_MODE_RX;
+            txpr_stepped = 0;
+            txpr_cap_level = (uint8_t)(PMR171_POWER_STEPS - c);
+            key_up(14300000u, st);
+            CHECK(ts.tx_power_factor <= cap_pf + 1e-6f && NEAR(ts.tx_power_factor, cap_pf));
+            txpr_stepped = 1;
+            RadioManagement_SetPowerLevel(RadioManagement_GetBand(14300000u), (power_level_t)ts.power_level);
+            CHECK(seen_max <= cap_pf + 1e-6f && NEAR(ts.tx_power_factor, cap_pf));
+            RadioManagement_SetPowerLevel(RadioManagement_GetBand(14300000u), (power_level_t)0);
+            CHECK(seen_max <= cap_pf + 1e-6f && NEAR(ts.tx_power_factor, cap_pf));
+        }
+    }
+    txpr_cap_level = 0;
+    txpr_stepped = 0;
+    ts.txrx_mode = TRX_MODE_RX;
+    watts_pf = -1.0f;
+#endif
 
     /* 20. steps-30-fix-5 (Aram's review of 1dd5995b): FM at a kept step of 28 on A 2 drives at FM's top, step 25
      * (0.40 at 20 m), never step 28's 0.448; the kept step stays 28, the power marked modified. USB on A 2 keeps 28;

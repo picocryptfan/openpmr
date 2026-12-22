@@ -1483,14 +1483,17 @@ int main(int argc, char** argv)
             RLY_WANT(!strcmp(k3, "Tuning, lowest power: TUNE stops") && busy && !strcmp(st, "Setting relays") && sim_relay_writes > w0, "rlykeystart");
             RLY_WANT(!strcmp(k4, tun_key_text(TUN_KEY_STOP)) && !Pmr171Tuner_Busy(), "rlykeystop");
         }
-        else if (rly == 2)   /* Auto tune at SWR 2.0: a TX reading over it, then back in receive, a tune starts (glue 430-436) */
+        else if (rly == 2)   /* Auto tune at SWR 2.0: a run of TX readings over it, then back in receive, a tune starts */
         {
             pmr171_tuner_on = 1; pmr171_tuner_auto = 20u;
             for (int i = 0; i < 300; i++) (void)RLY_TICK();   /* the setting taken in receive; the relays moved and settled */
             ts.txrx_mode = TRX_MODE_TX; ts.tune = 0;
-            Pmr171Tuner_Reading(10.0f, 3.0f);   /* SWR about 3.4 */
-            (void)RLY_TICK();
-            const int busy_tx = Pmr171Tuner_Busy();
+            int busy_tx = 0;
+            for (unsigned i = 0; i < TUN_AUTO_RUN; i++) {   /* autotune-run (#168): TUN_AUTO_RUN results in a row fire it */
+                Pmr171Tuner_Reading(10.0f, 3.0f);   /* SWR about 3.4 */
+                (void)RLY_TICK();
+                busy_tx |= Pmr171Tuner_Busy();
+            }
             ts.txrx_mode = TRX_MODE_RX;
             (void)RLY_TICK();
             fprintf(man, "# auto: busy in TX %d, said '%s', busy %d\n", busy_tx, t ? t : "", Pmr171Tuner_Busy());

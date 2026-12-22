@@ -16,13 +16,14 @@ async function connected(caps) {
 }
 async function control(radio, s) { s.askControl(); await flush(); radio.operatorAccept(); await flush(); assert.equal(s.access, O.Access.CONTROL); }
 const S = require('../settings.js');
+const Table = require('../settings-table.js');
 const { Sender } = require('../cw.js');
 
 test('the menu read, a step and a set, a refused value', async () => {
   const { radio, s } = await connected();
   const st = new S.Settings();
   await st.read(s);
-  assert.equal(st.items.length, 84); // app-strip: the Mode row (0x1031) in its group // apps-fix-2: Broadcast FM's group and its 2 rows // acall-2: A-CALL's group, its 8 slot on and 8 slot text rows // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
+  assert.equal(st.items.length, 47 + Table.groups.length + Table.rows.length);   // app-settings-rows: UHSDR's 47 under "UHSDR menu", then every group and row of settings.c // app-strip: the Mode row (0x1031) in its group // apps-fix-2: Broadcast FM's group and its 2 rows // acall-2: A-CALL's group, its 8 slot on and 8 slot text rows // settings-move-9: Modes and its text row, the FT8 station // and the settings table's 5 groups, 9 rows and "UHSDR menu" (settings-link) // with DECODER (send-web), the DSP group's 7 items (noise-tools-4) and the Crypt and hop group's 5 (demo-caps)
   assert.equal(st.groups().length, 7);
   assert.deepEqual([...new Set(st.items.map(i => i.kind))].sort(), [0, 1, 2, 3, 4, 5, 6]);
   assert.ok(st.items.some(i => i.tx) && st.items.some(i => i.restart) && st.items.some(i => !i.on));
@@ -37,7 +38,16 @@ test('the menu read, a step and a set, a refused value', async () => {
   await assert.rejects(st.step(s, 50, 1), e => e.code === O.Err.BAD_VALUE, 'info is read only');
   await assert.rejects(st.set(s, 999, 1), e => e.code === O.Err.BAD_VALUE);
   assert.equal(radio.menu.find(m => m.item === 11).value, 100, 'the refused set changed nothing');
-  assert.deepEqual(st.search('tx gain').map(i => i.item), [20]);
+  const gain = st.search('tx gain');   // app-settings-rows: the table's TX gain rows too
+  assert.ok(gain.some(i => i.item === 20) && gain.every(i => /tx/i.test(st.path(i) + ' ' + i.value.text) && /gain/i.test(st.path(i) + ' ' + i.value.text)));
+});
+
+test('a power row refused with a reason shows the reason (fix-66-4, Q10)', async () => {
+  const st = new S.Settings();
+  const refuse = detail => ({ request: () => Promise.reject(Object.assign(new O.OprotoError(3, 'The radio refused SET_VALUE.'), { detail })) });
+  await assert.rejects(st.set(refuse(1), 0x1010, 300), e => S.errorText(e) === 'the power in watts is over the watt protection');
+  await assert.rejects(st.step(refuse(2), 0x1011, -1), e => S.errorText(e) === 'the watt protection is under the power in watts');
+  await assert.rejects(st.set(refuse(0), 0x1010, 5), e => S.errorText(e) === 'bad value', 'no reason: the code\'s text');
 });
 
 test('a text row: set by SET_TEXT, refused past its length or on a row that isn\'t text (settings-move-9)', async () => {

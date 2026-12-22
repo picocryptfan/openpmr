@@ -270,7 +270,7 @@ void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }   /* tune-fm28: the tune fl
 void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
-void Pmr171TxCarrier_Reading(float fwd_w) { (void)fwd_w; }        /* txc-fm-digi-2: the FM power loop */
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }                  /* cw-meter: the steady counts take every result */
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }
@@ -284,7 +284,7 @@ unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
-void Pmr171TxProtect_HoldStart(void) {}               /* band-drive-3 */
+void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
@@ -376,7 +376,10 @@ volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive 
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
 int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* vu-pra: no board here, UHSDR's factor */
-float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed) { (void)hz; (void)step; return keyed; }   /* tx-vu-4: as the HF rule's 0 above */
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; (void)pf; return 0; }   /* pwr-watts: as the HF rule's above */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return 0; }   /* fix-66-4: no board here, the step as before */
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed) { (void)hz; (void)step; (void)cap; return keyed; }
+int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }   /* pwr-table: no store here; the rows show 0 */
@@ -409,6 +412,8 @@ uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
 void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
 void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
+int Pmr171ChanUi_TxOff(void) { return 0; }
+void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
@@ -471,7 +476,7 @@ unsigned sim_pulse_n, sim_pulse_cc;
 char sim_pulse_log[64];
 void Pmr171Expander_WaitMs(unsigned ms) { }
 static const exp_relay_wiring_t sim_wiring = { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE, EXP_LATCH_SEL(0), 0u, 1u },
-    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u };   /* expander.c's row (no start-up here) */
+    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u, EXP_STROBE_LOW_NIBBLE };   /* expander.c's row (no start-up here) */
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant) { (void)variant; return model == EXP_PMR171 ? &sim_wiring : NULL; }
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
 {
@@ -494,6 +499,13 @@ expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the 
     if (!ex) return EXP_BADARG;
     if (!sim_i2c_fail) ex->started |= both;
     return (ex->started & both) == both ? EXP_OK : EXP_IO;
+}
+expander_status_t expander_relay_check(expander_t *ex) { return ex && !sim_i2c_fail ? EXP_OK : EXP_IO; }   /* relay-follow */
+int expander_relay_mismatch(const expander_t *ex) { (void)ex; return 0; }   /* relay-follow-2: the sim's rows read back */
+int expander_relay_rows(const expander_t *ex)   /* relay-follow: expander.c's */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && (ex->started & both) == both;
 }
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }

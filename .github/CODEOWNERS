@@ -54,6 +54,10 @@
 /web/dfu.js           @picocryptfan @aramder
 /web/dfu-flow.js      @picocryptfan @aramder
 /web/serial-update.js @picocryptfan @aramder
+/web/stockimage.js    @picocryptfan @aramder
+/web/stockbackup.js   @picocryptfan @aramder
+/web/stockrestore.js  @picocryptfan @aramder
+/web/stockrestore-ui.js @picocryptfan @aramder
 /web/fwimage.js       @picocryptfan @aramder
 /tools/make-update.py @picocryptfan @aramder
 /tools/swd/run.py     @picocryptfan @aramder
@@ -96,6 +100,7 @@
 /CLAUDE.md          @picocryptfan @aramder
 /CONTRIBUTING.md    @picocryptfan @aramder
 /.github/CODEOWNERS @picocryptfan @aramder
+/.github/workflows/ @picocryptfan @aramder
 /docs/working.md    @picocryptfan @aramder
 /docs/project-rules.md @picocryptfan @aramder
 /docs/maintainers/  @picocryptfan @aramder

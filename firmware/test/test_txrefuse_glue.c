@@ -20,6 +20,8 @@ void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners)
     sent.n++; sent.code = txcheck; sent.listeners = listeners;
 }
 
+void CwGen_AbortSending(void) {}   /* refusal-ends-send: the glue's call, tested in test_refusal_send */
+
 /* what the trip branch touches besides the refusal glue */
 volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t  pmr171_txpr_trip_last;

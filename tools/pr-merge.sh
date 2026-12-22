@@ -87,7 +87,7 @@ while :; do
   fi
   [ -n "$lacks" ] || break
   [ $i -lt "$tries" ] ||
-    die "#$n's head ${sha:0:8} lacks master ${master:0:8}, and GitHub's test merge ${gm:-(none)} is still not of them after $i reads: run it again later, or merge master into the branch and push"
+    die "#$n's head ${sha:0:8} lacks master ${master:0:8}, and GitHub's test merge ${gm:-(none)} is still not of them after $i reads. GitHub often leaves an open pull request's test merge on an older master: close and reopen the pull request (a person does it, not a script), check that its head is still ${sha:0:8} and its approvals still stand, then run this again; or merge master into the branch and push"
   sleep "$step"
   mg=$(gh pr view "$n" --json mergeable --jq '.mergeable // "UNKNOWN"') || die "gh pr view $n failed"
   [ "$mg" != CONFLICTING ] || die "#$n conflicts with master (GitHub's mergeable): merge master into the branch and push"

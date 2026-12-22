@@ -92,6 +92,11 @@ int main(void)
     rxp_show(r, RXP_AMP, 0, b, sizeof b);   CHECK(!strcmp(b, "A"), "AMP 0 shows %s", b);
     rxp_show(r, RXP_HVOL, 73, b, sizeof b); CHECK(!strcmp(b, "73"), "HVOL shows %s", b);
 
+    /* fix-78: a volume set stops at the user's limit, not the panel's 30 */
+    CHECK(rxp_svol_limit(30, 20) == 20 && rxp_svol_limit(rxp_clamp(r, RXP_SVOL, RXP_AB_A, 99), 12) == 12, "volume over the limit");
+    CHECK(rxp_svol_limit(7, 20) == 7 && rxp_svol_limit(30, 30) == 30, "volume under the limit kept");
+    CHECK(rxp_svol_limit(-3, 20) == 0 && rxp_svol_limit(5, -1) == 0, "volume floor");
+
     printf("rxpanel: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

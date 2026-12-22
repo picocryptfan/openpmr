@@ -14,10 +14,17 @@ function link(opts) {
   r.connect(b => { for (const fr of dec.feed(b, 0)) got.push({ type: fr.type, f: O.decodePayload(fr.type, fr.payload) }); });
   const send = (type, fields) => r.receive(O.encode(type, ++seq, fields), 0);
   const take = type => got.filter(g => g.type === type).map(g => g.f);
-  const tick = async () => { await new Promise(res => setTimeout(res, 20)); };
+  // Poll every 5 ms, at most 5 s, until pred() holds; the failure names what never came.
+  const until = async (pred, what) => {
+    const end = Date.now() + 5000;
+    while (!pred()) {
+      if (Date.now() > end) assert.fail('timed out after 5 s waiting for ' + what);
+      await new Promise(res => setTimeout(res, 5));
+    }
+  };
   send(T.HELLO, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, name: 'test' });
   send(T.CONTROL, { want: 1 }); r.operatorAccept();
-  return { r, got, send, take, tick };
+  return { r, got, send, take, until };
 }
 
 test('the demo claims the crypt and hop caps', () => {
@@ -26,11 +33,11 @@ test('the demo claims the crypt and hop caps', () => {
 });
 
 test('a key set, a list, Crypt on and off, a clear: the Keys page works on the demo', async () => {
-  const { r, take, send, tick } = link();
+  const { r, take, send, until } = link();
   // Crypt is a Settings row: item 140, Crypt key 141, Hop 142
   const master = new Uint8Array(32).fill(7), id = await K.keyId(master);
   send(T.KEY_SET, { raw: K.keySetPayload(2, 'NET X', master) });
-  for (let i = 0; i < 500 && take(T.KEY_LIST).length === 0; i++) await tick();   // the key id comes from the thread pool: wait for the list, not a fixed 20 ms
+  await until(() => take(T.KEY_LIST).length >= 1, 'the KEY_LIST answer after KEY_SET');
   const lists = take(T.KEY_LIST);
   assert.equal(lists.length, 1);
   const parsed = K.keyListParse(lists[0].raw);
@@ -68,10 +75,10 @@ test('KEY_SET is refused on a LAN link, a short payload and a listen-only link',
 });
 
 test('KeysPage on the demo: set a key, see its id in the list', async () => {
-  const { r, send, take, tick } = link();
+  const { r, send, take, until } = link();
   const page = new KeysPage({ has: c => !!(r.caps & c), request: async (type, fields) => {
     const n = take(T.KEY_LIST).length; send(type, fields);
-    for (let i = 0; i < 50 && take(T.KEY_LIST).length === n; i++) await tick();
+    await until(() => take(T.KEY_LIST).length > n, 'the KEY_LIST answer to the request');
     return take(T.KEY_LIST).pop();
   } }, { iterations: 1000 });
   assert.ok(page.available());

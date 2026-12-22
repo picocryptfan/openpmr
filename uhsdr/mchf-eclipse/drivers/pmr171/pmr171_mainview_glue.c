@@ -13,6 +13,7 @@
 #include "pmr171_mainview_glue.h"
 #include "settings.h"             /* st_clock_text (small-fixes) */
 #include "pmr171_uiapps_glue.h"   /* the zone, daylight and seconds rows */
+#include "pmr171_eepromcal_glue.h"   /* fix-66-4: Q2's step on a band not measured */
 #include "pmr171_font.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_tuner_glue.h"   /* the strip's T */
@@ -332,10 +333,12 @@ void Pmr171MainView_Refresh(void)
     pmr171_diag.rx_store = (pmr171_diag.rx_store & 0xFFFF0000u)
             | (ts.filters_p ? (FilterInfo[ts.filters_p->id].width & 0xFFFFu) : 0);
     char pw[24];
-    strip_add(&it, RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
+    const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
+    strip_add(&it, unm ? mv_fmt_unmeasured(unm, pw)
+        : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
         ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw),
-        mv_pstep_red(RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25 */   /* FULL as the H range, as the CAT's high power */
+        mv_pstep_red(unm ? unm : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     strip_add(&it, lock[0] ? crx : "", C(dim));    /* the last receive, last: it drops first when the strip is full */
     bool moved = it.n != strip_last.n;
     for (unsigned i = 0; !moved && i < it.n; i++) { moved = it.x[i] != strip_last.x[i] || (it.x[i] != STRIP_NONE && it.w[i] < strip_last.w[i]); }

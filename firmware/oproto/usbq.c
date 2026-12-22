@@ -71,7 +71,11 @@ uint32_t usbq_pass(struct usbq *q, const struct usbq_io *io, const volatile uint
     const uint32_t head = q->head, rx_ms = *rx_at;
     io->unlock(pm);
     q->pass_head = head;                    /* bye-simple-3: the idle close judged on rx_ms closes here */
-    while (q->tail != head && !io->hold(io->ctx)) {
+    for (;;) {
+        if (take_mark(io, q->fell, q->tail))   /* usbq-fall: DTR fell here, after every byte drained so */
+            io->fall(io->ctx);                 /* far: the CAT counts what it was handed as before the fall */
+        if (q->tail == head || io->hold(io->ctx))
+            break;
         const uint32_t t = q->tail;
         if (take_mark(io, q->closed, t)) {  /* review-264d M1: the port closed here, as a BYE: the old */
             q->byed = true;                 /* session's frame ends, what follows is judged fresh */
@@ -129,7 +133,7 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
 {
     if (!q->open || busy)
         return;
-    bool lost = false;
+    bool lost = false, fell = false;
     const uint32_t pm = io->lock();
     if (q->tail == q->head) {
         q->open = false;                    /* and the drain with it: the interrupt routes again */
@@ -141,10 +145,14 @@ void usbq_settle(struct usbq *q, const struct usbq_io *io, bool busy)
             q->byed = true;
             q->cut = true;
         }
+        fell = HAS(q->fell, q->head);      /* usbq-fall: DTR fell after the last packet: told now, the */
+        q->fell[q->head >> 3] &= (uint8_t)~BIT(q->head);  /* slot reused by later packets */
     }
     io->unlock(pm);
     if (lost && q->cat_last)
         io->cat_lost(io->ctx);
+    if (fell)
+        io->fall(io->ctx);
 }
 
 void usbq_bye(struct usbq *q, const struct usbq_io *io)
@@ -160,6 +168,14 @@ void usbq_close(struct usbq *q, const struct usbq_io *io)
     const uint32_t pm = io->lock();
     if (q->open)                            /* nothing queued or open: the interrupt routes directly */
         q->closed[q->head >> 3] |= BIT(q->head);
+    io->unlock(pm);
+}
+
+void usbq_fall(struct usbq *q, const struct usbq_io *io)
+{
+    const uint32_t pm = io->lock();
+    if (q->open)                            /* nothing queued: the CAT's own note at the fall is exact */
+        q->fell[q->head >> 3] |= BIT(q->head);
     io->unlock(pm);
 }
 
@@ -187,6 +203,7 @@ void usbq_reset(struct usbq *q, const struct usbq_io *io)
     q->tail = q->head;
     memset((void *)q->gap, 0, sizeof q->gap);
     memset((void *)q->closed, 0, sizeof q->closed);
+    memset((void *)q->fell, 0, sizeof q->fell);
     q->cat_last = false;
     q->cat_wait = false;
     q->open = false;

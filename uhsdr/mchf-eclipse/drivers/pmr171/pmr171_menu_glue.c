@@ -315,7 +315,8 @@ int Pmr171Menu_Get(uint16_t id, int seq, Pmr171MenuSend send)
 }
 
 /* link-fix: Import channels and Load channel sets from a link, asked as the radio's page asks (a second
- * press): the first SET_STEP +1 answers SETTING with OPROTO_SF_ASK and the question, a second runs it. */
+ * press): the first SET_STEP +1 answers SETTING with OPROTO_SF_ASK and the question, a second runs it.
+ * #66 round 7: Save point runs on the first, as on the page. */
 static struct mw_arm arm;
 static int action_step(const struct mw_entry *e, int8_t steps, int tx_busy, int seq, Pmr171MenuSend send)
 {
@@ -326,7 +327,13 @@ static int action_step(const struct mw_entry *e, int8_t steps, int tx_busy, int 
     struct look o;
     look_row(e, &o);
     const char *t = mw_action_text(r);
-    if (x == MW_ACT_RUN)
+    if (x == MW_ACT_RUN && r == ST_R_PT_SAVE)   /* #66 round 7: Save point, the page's own run and TX check */
+    {
+        const int e2 = Pmr171UiApps_PointSaveLink(&t);
+        if (e2)
+            return e2;
+    }
+    else if (x == MW_ACT_RUN)
         t = (r == ST_R_CHAN_IMPORT ? Pmr171Chan_ImportStock() : Pmr171Chan_LoadSets()) ? "Done" : "Failed";
     strncpy(o.text, t, sizeof o.text - 1);
     o.text[sizeof o.text - 1] = 0;

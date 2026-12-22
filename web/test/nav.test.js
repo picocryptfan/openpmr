@@ -39,7 +39,7 @@ test('every section of the page is in exactly one view, inside that view\'s wrap
     assert.equal(html.split('id="' + s + '"').length - 1, 1, s + ' once in the page');
     assert.ok(pane(i).includes('id="' + s + '"'), s + ' inside ' + v.addr);
   }
-  const SHELL = ['tune-link', 'access', 'operator', 'strip'];   // atop every view: the link, control and the strip
+  const SHELL = ['tune-link', 'access', 'operator', 'strip', 'fw-notice'];   // atop every view: the link, control, the strip and the new-firmware notice
   const ids = [...html.matchAll(/<(?:section|details) id="([^"]+)"/g)].map(m => m[1]).filter(id => !SHELL.includes(id));
   assert.ok(ids.length >= 30, 'sections found: ' + ids.length);
   for (const id of ids) assert.equal(N.VIEWS.filter((v, i) => pane(i).includes('id="' + id + '"')).length, 1, id + ' in exactly one view');
@@ -79,4 +79,11 @@ test('capability hiding kept: those sections start hidden, and showing views nev
   assert.equal(win.location.hash, '#radio/connection');
   assert.deepEqual(shown(), ['radio/connection']);
   assert.deepEqual(flags(), before, 'no section\'s own hidden flag changed');
+});
+
+test('dash-frame: the bar\'s dashboards, Radio first as the way back, each an existing view', () => {
+  assert.deepEqual(N.DASH_TABS.map(t => t.name), ['Radio', 'FT8', 'JS8', 'Text', 'CW', 'Pictures']);
+  assert.equal(N.DASH_TABS[0].addr, N.HOME);
+  for (const t of N.DASH_TABS) assert.equal(N.parse(t.addr), t.addr, t.name);
+  assert.match(html, /<nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"><\/nav>/);
 });

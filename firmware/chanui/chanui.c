@@ -168,6 +168,13 @@ static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 6, 25 };  
 void chanui_power_steps(bool on) { power_steps = on; }
 static uint8_t step_top = 25u, step_fm_top = 25u;   /* steps-30-fix: the stock's top until the glue sets the board's */
 void chanui_step_tops(uint8_t top, uint8_t fm_top) { step_top = top; step_fm_top = fm_top; }
+/* The top for a channel's mode, as the glue set it from the drive path's (eepromcal_step_top) */
+static uint8_t mode_top(const chan_record_t *r)
+{
+    const bool fm = r->rx_mode == CAT_M_NFM || r->rx_mode == CAT_M_WFM;
+    const uint8_t top = fm ? step_fm_top : step_top;
+    return top == 0u || top > CHANUI_STEPS ? CHANUI_STEPS : top;
+}
 bool chanui_power_steps_on(void) { return power_steps; }
 
 uint8_t chanui_power_step(uint8_t p) { return p <= CHANUI_POWERS ? power_step_of[p] : 0; }
@@ -270,9 +277,7 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
     }
     case CUI_I_POWER:
         if (power_steps) {   /* chan-steps: a step to the radio's top for the channel's mode (steps-30-fix), 0 as the VFO */
-            const bool fm = r.rx_mode == CAT_M_NFM || r.rx_mode == CAT_M_WFM;
-            uint8_t top = fm ? step_fm_top : step_top;
-            if (top == 0u || top > CHANUI_STEPS) top = CHANUI_STEPS;
+            const uint8_t top = mode_top(&r);
             const uint8_t s = e[CHANUI_EXT_STEP] > top ? top : e[CHANUI_EXT_STEP];   /* a step above it goes on from the top */
             e[CHANUI_EXT_STEP] = (uint8_t)wrap(s + delta, top + 1);
             e[CHANUI_EXT_POWER] = e[CHANUI_EXT_STEP] ? chanui_power_from_step(e[CHANUI_EXT_STEP]) : 0;
@@ -573,7 +578,10 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
         break;
     case CUI_I_POWER: {
         const uint8_t p = e[CHANUI_EXT_POWER];
-        if (power_steps && e[CHANUI_EXT_STEP]) snprintf(b, n, "step %u", (unsigned)e[CHANUI_EXT_STEP]);
+        const unsigned s = e[CHANUI_EXT_STEP], top = mode_top(r);
+        /* chan-step-mark: a kept step above the mode's top drives at the top; shown as the main view does */
+        if (power_steps && s > top) snprintf(b, n, "step %u (%u)", top, s);
+        else if (power_steps && s) snprintf(b, n, "step %u", s);
         else snprintf(b, n, "%s", power_names[power_steps ? 0 : p]);
         break;
     }

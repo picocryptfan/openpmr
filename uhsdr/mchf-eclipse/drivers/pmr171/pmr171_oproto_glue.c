@@ -17,6 +17,7 @@
 #include "audio_driver.h"
 #include "audio_filter.h"
 #include "radio_management.h"
+#include "pmr171_uiapps_glue.h"   /* fix-66-4: Pmr171UiApps_LinkWhy, ERROR 3's detail */
 #include "ui_driver.h"
 #include "ui_spectrum.h"
 #include "ui_lcd_hy28.h"
@@ -160,7 +161,8 @@ static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return P
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); ports[0].link.dec.n = 0; }   /* the frames opq_wants reads */
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut };
+static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall };
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
@@ -180,6 +182,8 @@ void Pmr171Oproto_UsbLines(uint16_t wValue)
         op_dtr = dtr;
         op_lines++;
         usbq_close(&opq, &opq_io);          /* review-264d M1: the packets after it are judged fresh */
+        if (!dtr)                           /* usbq-fall: the CAT told where the drain reaches it */
+            usbq_fall(&opq, &opq_io);
     }
     (void)rtsrule_lines(&rts, dtr, (wValue & 2u) != 0, HAL_GetTick());
 }
@@ -285,12 +289,15 @@ static struct memmap_chan_limits chan_limits(void)
     return lim;
 }
 
-static void send_error(uint8_t code, uint8_t type, uint8_t seq)
+static void send_error_why(uint8_t code, uint8_t type, uint8_t seq, uint8_t detail)
 {
     struct oproto_msg e = { .type = OP_ERROR };
-    e.u.error.code = code; e.u.error.about_type = type; e.u.error.about_seq = seq;
+    e.u.error.code = code; e.u.error.about_type = type; e.u.error.about_seq = seq; e.u.error.detail = detail;
     oproto_link_send(&P->link, &e, seq);
 }
+static void send_error(uint8_t code, uint8_t type, uint8_t seq) { send_error_why(code, type, seq, 0); }
+/* fix-66-4 (Q10): a table row's ERROR 3 says why (protocol.md, ERROR codes); taken before each set too */
+static uint8_t set_why(int e) { const uint8_t w = Pmr171UiApps_LinkWhy(NULL); return e == 3 ? w : 0u; }
 
 void Pmr171Oproto_SendError(int port, uint8_t code, uint8_t type, uint8_t seq)
 {
@@ -1088,18 +1095,20 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
     case OP_SET_STEP: {                     /* the link lets these through only in control */
         menu_port = (int)(P - ports);
+        (void)set_why(0);
         const int e = Pmr171Menu_Step(m->u.set_step.item, m->u.set_step.steps, tx_busy(), seq, reply_send);
         menu_port = -1;
         if (e == MW_PENDING) { set_port = P; set_seq = seq; set_type = m->type; }   /* the pass's cap: on next pass */
-        else if (e) send_error((uint8_t)e, m->type, seq);
+        else if (e) send_error_why((uint8_t)e, m->type, seq, set_why(e));
         break;
     }
     case OP_SET_VALUE: {
         menu_port = (int)(P - ports);
+        (void)set_why(0);
         const int e = Pmr171Menu_Set(m->u.set_value.item, m->u.set_value.value, tx_busy(), seq, reply_send);
         menu_port = -1;
         if (e == MW_PENDING) { set_port = P; set_seq = seq; set_type = m->type; }   /* its steps go on next pass */
-        else if (e) send_error((uint8_t)e, m->type, seq);
+        else if (e) send_error_why((uint8_t)e, m->type, seq, set_why(e));
         break;
     }
     case OP_KEY:
@@ -1545,13 +1554,14 @@ static void pass_begin(void)
         }
         if (set_port == P) {
             menu_port = i;
+            (void)set_why(0);
             const int e = Pmr171Menu_SetMore(tx_busy(), reply_send);
             menu_port = -1;
             if (e == MW_PENDING)
                 continue;
             set_port = NULL;
             if (e)
-                send_error((uint8_t)e, set_type, set_seq);
+                send_error_why((uint8_t)e, set_type, set_seq, set_why(e));
         }
         if (P->held_on) {
             P->held_on = false;

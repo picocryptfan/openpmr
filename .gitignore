@@ -20,3 +20,4 @@ __pycache__/
 # The app (Tauri): build outputs and generated schemas
 /app/target/
 /app/gen/
+steptable.log

@@ -34,12 +34,12 @@ static bool radioManagement_SwitchTxRx_running, would;
 static bool would_sw(uint32_t hz) { (void)hz; return would; }
 static bool (*pmr171_rfpath_would_switch)(uint32_t) = would_sw;
 static uint32_t RadioManagement_Pmr171SignalHz(uint32_t hz, uint8_t m) { (void)m; return hz; }
-static uint8_t pmr171_step_now = 3;
+static uint8_t pmr171_step_now = 3, pmr171_cap_now;   /* pwr-watts: radio_management.c's cap, passed to MoveFactor */
 static int seq, taken_n, taken_at, factor_at;
 static uint32_t taken_hz;
 static bool taken_ok, taken_back;
 static __attribute__((unused)) void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t t, uint8_t b) { taken_n++; taken_hz = hz; taken_ok = t; taken_back = b; taken_at = ++seq; }
-static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t s, float k) { (void)hz; (void)s; factor_at = ++seq; return k / 2; }
+static float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t s, uint8_t cap, float k) { (void)hz; (void)s; (void)cap; factor_at = ++seq; return k / 2; }
 
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 

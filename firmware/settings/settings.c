@@ -141,6 +141,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "On by default: on TX and back, the on-screen knob items switch between their RX and TX ones." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
+    { ST_KEY_NONE + 58, 1, ST_NUM, 0, A, 1, 0, 30, 1, "Volume", "", "muted", NULL, NULL,   /* ctl-rx: the Audio panel's Volume (RXP_SVOL) */
+      "The speaker and headphone volume, as the Audio panel and the mute key set it." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
       "The highest the volume knob goes, for the speaker and headphones." },
     { 488, 1, ST_NUM, 0, A, 1, 50, 80, 2, "Handset volume", "", "", NULL, NULL,
@@ -174,15 +176,21 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* tx-meter: the forward and reflected readings x this, so the watt limit acts on real watts */
     { 988, 2, ST_NUM, ST_F_TX, A, 1, 50, 5000, 10, "Power meter scale", " %", "", NULL, NULL,
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
+    /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
+    { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
+      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
     { ST_KEY_NONE + 55, 2, ST_NUM, ST_F_TX, A, 1, 1, 6, 1, "Power table point", "", "", NULL, NULL,
       "Which of the band's 6 measured points the rows below show." },
-    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 25, 1, "Point step", "", "empty", NULL, NULL,
-      "The power step the point was measured at, 1-25. Empty: the point is not used." },
+    { ST_KEY_NONE + 56, 2, ST_NUM, ST_F_TX, A, 1, 0, 30, 1, "Point step", "", "empty", NULL, NULL,
+      "The power step the point was measured at, up to the radio's top step. Stored by Save point." },
     { ST_KEY_NONE + 57, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 2047, 1, "Point watts", "", "", NULL, NULL,
-      "The forward power an outside meter read at that step on FM." },
+      "In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM. Stored by Save point." },
+    /* #66 blocking 2: the point is stored only here, as the two rows above show it */
+    { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
+      "Stores the point's step and watts as shown above. Nothing is stored before this." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
     { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
@@ -217,6 +225,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 7, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
+    { ST_KEY_NONE + 59, 3, ST_NUM, 0, A, 1, 0, 100, 2, "RF gain", "", "", NULL, NULL,   /* ctl-rx: the RF and IF panel's RF gain (RXP_RFG) */
+      "The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
@@ -518,8 +528,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The satellites from the app, each with its next pass: rise time UTC and peak elevation, or now." },
     { ST_KEY_NONE + 21, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Track satellite", "", "", o_open, NULL,
       "Tracks the satellite shown above, on the dial's frequency." },
-    { 75, 10, ST_NUM, ST_F_TX, A, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
-      "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix */
+    { 75, 10, ST_NUM, ST_F_TX, ST_M_NONE, 1, -1499, 1499, 1, "Freq. calibration", "", "", NULL, NULL,
+      "The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match." },   /* menu-out-fix; freqcal-hide: hidden, nothing applies it yet (development/hidden-settings.md) */
     { 379, 10, ST_NUM, 0, A, 1, -100, 100, 1, "dBm calibration", " dB", "", NULL, NULL,
       "An offset in dB added to the dBm and dBm/Hz readings." },   /* menu-out-fix */
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
@@ -655,6 +665,7 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
 };
 
 __attribute__((weak)) int32_t st_step_top(void) { return 0; }
+__attribute__((weak)) int32_t st_point_step_top(void) { return 0; }
 
 /* steps-30-fix-4 (#214 review point 6): Tune power's lowest level is 30 - the board's top step, so the steps
  * above the top are not offered; its 30 stays "as TX power" */
@@ -670,7 +681,9 @@ int32_t st_clamp(unsigned row, int32_t v)
         return 0;
     const st_entry_t *r = &st_table[row];
     const int32_t lo = row_lo(row, r);
-    return v < lo ? lo : v > r->hi ? r->hi : v;
+    const int32_t t = row == ST_R_PT_STEP ? st_point_step_top() : 0;   /* pwr-watts-top30: the board's top step */
+    const int32_t hi = t > 0 && t < r->hi ? t : r->hi;
+    return v < lo ? lo : v > hi ? hi : v;
 }
 
 __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */

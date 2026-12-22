@@ -328,7 +328,7 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 5u && groups == 13);   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 6u && groups == 13);   /* freqcal-hide: 75 hidden too, 6 with fix-130-2's 173 */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */
@@ -394,6 +394,14 @@ static void t_action(void)   /* link-fix: Import channels and Load channel sets 
     CHECK(mw_action_step(&a, ST_R_SWR, 0, 1, false, 50006) == MW_ERR_BAD && !a.on);   /* not an action a link runs */
     CHECK(mw_action_step(&a, I, 0, 1, false, 50007) == MW_ACT_ASK && a.row == I && a.port == 0 && a.at_ms == 50007);
     CHECK(strlen(mw_action_text(I)) <= 32 && strstr(mw_action_text(I), "every channel") && strlen(mw_action_text(S)) <= 32 && !*mw_action_text(ST_R_SWR));
+    /* #66 round 7 (Aram's review of 8008eb39, point 2): Save point runs from a link on the first +1, refused in TX */
+    const unsigned P = ST_R_PT_SAVE;
+    CHECK(mw_action_step(&a, P, 0, 1, false, 60000) == MW_ACT_RUN && !a.on);
+    CHECK(mw_action_step(&a, P, 0, 1, true, 60001) == MW_ERR_BUSY && !a.on);
+    CHECK(mw_action_step(&a, P, 0, -1, false, 60002) == MW_ERR_BAD);
+    CHECK(mw_action_step(&a, I, 0, 1, false, 60003) == MW_ACT_ASK && mw_action_step(&a, P, 0, 1, false, 60004) == MW_ACT_RUN
+          && !a.on && mw_action_step(&a, I, 0, 1, false, 60005) == MW_ACT_ASK);   /* takes the question back */
+    CHECK(!*mw_action_text(P));
 }
 
 /* mode-row-push part 2: two links, A (port 0) and B (port 1), both reading settings; the glue's after() and scan as

@@ -1193,9 +1193,12 @@ int main(void)
         k.tx = 1; CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_SENDING, "no tune while sending"); k.tx = 0;
         k.sweep = 1; CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_SWEEP, "no tune in the SWR sweep"); k.sweep = 0;
         CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&T) && tun_icon(&T, 1) == TUN_ICON_ON, "the SWR trip held for the tune");
+        CHECK(tun_icon_tx(&T, 1, 1) == TUN_ICON_KEYED && tun_icon_tx(&T, 1, 0) == TUN_ICON_ON, "T: tuning keyed, the stock's keyed colour; unkeyed, on");
         CHECK(tun_key(&T, &k, 0, 14200000u) == TUN_KEY_STOP && tun_key(&T, &k, 1, 14200000u) == TUN_KEY_STOP, "any press stops a tune");
         run(&T, &s20, 0, 0, TXPR_OK, &pc);
         CHECK(!tun_swr_trip_held(&T) && tun_icon(&T, 1) == TUN_ICON_MATCHED && tun_icon(&T, 0) == TUN_ICON_OFF, "T green on a match, held no more");
+        CHECK(tun_icon_tx(&T, 1, 0) == TUN_ICON_MATCHED && tun_icon_tx(&T, 0, 0) == TUN_ICON_OFF && tun_icon_tx(&T, 0, 1) == TUN_ICON_KEYED,
+              "T idle: as tun_icon; keyed (a sweep's carrier): keyed, on or off");
         CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_START, "long with the band's match in use: a new tune");
         tun_bypass(&T, &out);
         CHECK(tun_key(&T, &k, 1, 14100000u) == TUN_KEY_RECALL, "long: the band's stored match, no carrier");
@@ -1208,6 +1211,7 @@ int main(void)
         tun_recall(&T, 3600000u, &out);
         CHECK(tun_icon(&T, 1) == TUN_ICON_ON, "another band, none stored: white");
         tun_init(&T, NULL, NULL, NULL);
+        CHECK(tun_icon_tx(&T, 1, 1) == TUN_ICON_NONE, "no tuner: no T, keyed or not");
         CHECK(tun_icon(&T, 1) == TUN_ICON_NONE && tun_key(&T, &k, 0, 14200000u) == TUN_KEY_NO_TUNER, "no tuner: no T");
     }
 

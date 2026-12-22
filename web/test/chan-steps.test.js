@@ -46,6 +46,14 @@ test('CSV: the power step column out and back; 31 refused', () => {
   assert.equal(rows[0].chan.power_step, 17);
   const bad = C.parseCsv(csv.replace(',17,', ',31,'), STEPS);
   assert.ok(bad[0].error && /power step/.test(bad[0].error));
+  // chan-step-mark: the range follows the board's top as the app knows it; 1 to 30 with FM's note when it doesn't
+  assert.match(bad[0].error, /or 1 to 30 \(FM transmits at step 25 at most\)\.$/);
+  const a2 = C.parseCsv(csv.replace(',17,', ',31,'), STEPS, { step_top: 30, step_fm_top: 25 });
+  assert.match(a2[0].error, /or 1 to 30 \(FM transmits at step 25 at most\)\.$/);
+  const a01 = C.parseCsv(csv.replace(',17,', ',31,'), STEPS, { step_top: 25, step_fm_top: 25 });
+  assert.match(a01[0].error, /or 1 to 25\.$/);
+  assert.equal(C.stepRange({ step_top: 0 }), '1 to 30 (FM transmits at step 25 at most)');
+  assert.equal(C.parseCsv(csv.replace(',17,', ',28,'), STEPS, { step_top: 25, step_fm_top: 25 })[0].chan.power_step, 28); // kept, as the radio keeps it
 });
 
 test('steps-30-fix: the pickers stop at the radio\'s top for the mode; an older radio is offered 1-25', () => {

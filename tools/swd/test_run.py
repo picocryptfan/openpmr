@@ -915,7 +915,7 @@ def test_verify_store_refusals_and_read_error(rig):
     assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
     del rig.env["STANDIN_FAIL_AT"]
     p = rig.run("verify-store", "--reset")
-    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state take --reset" in p.stdout
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state, reset-run take --reset" in p.stdout
     rig.mem["words"][OPTSR] = 0x0BC6BBF0
     rig.log.unlink()
     p = rig.run("verify-store")
@@ -1786,8 +1786,9 @@ def test_diag_txlast_raw(rig):
     rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    assert "mdw 0x%08x 20" % txl in rig.calls()[1]
+    assert "mdw 0x%08x 22" % txl in rig.calls()[1]    # pa-record-2: the symbol holds TXL4's 22 words; the magic says TXL3
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "key-up supply" not in rec, rec           # pa-record-2: no supply line from a TXL3 record
     for line in ("raw counts at the forward peak: forward 1002, reflected 122",
                  "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up 64/62, "
                  "first 200/30, steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
@@ -1803,6 +1804,37 @@ def test_diag_txlast_raw(rig):
     p = rig.run("diag", elf)
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
     assert "raw counts at the forward peak" in rec and "detector counts" not in rec, rec
+
+
+def test_diag_txlast_supply(rig):
+    """pa-record-2: a TXL4 record, 22 words: TXL3's, then the supply before the key-up and while keyed, and the drop."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 46))
+    diag_mem(rig)
+    w = [0x54584C34, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 0, 31 | 45 << 16, 0x8000,
+         1234 | 57 << 16, 64 | 62 << 16, 200 | 30 << 16, 1001 | 121 << 16, 5 | 8 << 8 | 12 << 16, 65 | 63 << 16,
+         1380 | 1320 << 16, 1310 | 12 << 16]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 22" % txl in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    line = ("last key-up supply: receive before the key-up 13.80 V, keyed mean 13.20 V, keyed low 13.10 V (12 reads); "
+            "drop 0.60 V mean, 0.70 V at the low")
+    for want in (line, "raw counts at the forward peak: forward 1234, reflected 57",
+                 "steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
+        assert want in rec, (want, rec)
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 20): 1380, "0x%08x" % (txl + 4 * 21): 0})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "last key-up supply: receive before the key-up 13.80 V; no keyed read" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 20): 1320 << 16, "0x%08x" % (txl + 4 * 21): 1310 | 12 << 16})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert ("last key-up supply: receive before the key-up not read, keyed mean 13.20 V, keyed low 13.10 V (12 reads)\n"
+            in rec + "\n" and "drop" not in rec), rec
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 20))
+    p = rig.run("diag", elf)                         # a TXL4 record in a 20-word symbol: the ELF is not the image's
+    rec = p.stdout + open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "pmr171_txlast magic 0x54584c34 in a 20-word symbol, not 22" in rec and "key-up supply" not in rec, rec
 
 
 KEYLOG = 0x24001230
@@ -2348,7 +2380,7 @@ def test_pa9_fields(regs, high, text):
 def test_rom_dfu_needs_write(rig):
     for args, why in ((["rom-dfu"], "it needs --write"),
                       (["rom-dfu", "--write", "--reset"], "only dtcm-reset, iwdg-reset, fault-ignore, "
-                                               "core-state take --reset")):
+                                               "core-state, reset-run take --reset")):
         p = rig.run(*args)
         assert p.returncode == 2 and why in p.stdout, p.stdout
     assert rig.calls() == []
@@ -2926,6 +2958,37 @@ def test_symbol_default_stays_64_words(rig):
     assert symbol_reads(rig) == ["mdw 0x24001000 64"] * 2
 
 
+def test_symbol_reads_a_byte_symbol(rig):
+    # r6-speed: a 1-byte flag at an odd half-word reads as the word around it, little-endian
+    elf = symbol_rig(rig, "2400b352 00000001 B pmr171_tuner_on")
+    rig.mem["words"]["0x2400b350"] = [0x00010000, 0xAB00CDEF]
+    p = rig.run("symbol", elf, "--sym", "pmr171_tuner_on")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x2400b350 1"] * 2
+    assert "symbol: pmr171_tuner_on at 0x2400b352, 1 byte (in 1 word from 0x2400b350)" in p.stdout
+    assert "first read: 01 (1)" in p.stdout and "1 s later: 00 (0)" in p.stdout, p.stdout
+
+
+def test_symbol_reads_a_half_word_across_two_words(rig):
+    elf = symbol_rig(rig, "24001003 00000002 B two")
+    rig.mem["words"].update({"0x24001000": 0xAB000000, "0x24001004": 0x000000CD})
+    p = rig.run("symbol", elf, "--sym", "two")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001000 2"] * 2
+    assert "first read: ab cd (52651)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("line,args,why", [
+    ("2400b352 00000001 B b", ("--offset", "4"), "no --offset or --words"),
+    ("2400b352 00000001 B b", ("--words", "1"), "no --offset or --words"),
+    ("08020001 00000001 B b", (), "not RAM")])
+def test_symbol_refuses_a_bad_byte_symbol(rig, line, args, why):
+    elf = symbol_rig(rig, line)
+    p = rig.run("symbol", elf, "--sym", "b", *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 @pytest.mark.parametrize("size,args,why", [
     (0x400, ("--offset", "2"), "a multiple of 4"),
     (0x400, ("--offset", "0x400"), "a multiple of 4 inside ts's 256 words"),
@@ -3195,12 +3258,12 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100, txl4=None):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
         nm += "\n%08x %08x D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
-              "pmr171_eepromcal_result" % (TXL, 0x50 if txl3 else 0x3c, EXPS)
+              "pmr171_eepromcal_result" % (TXL, 0x58 if txl4 else 0x50 if txl3 else 0x3c, EXPS)
     elf = diag_rig(rig, nm)
     diag_mem(rig)
     g = rig.bindir / "arm-none-eabi-gdb"
@@ -3220,6 +3283,8 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
     if txl3:
         w = [0x54584C33] + w[1:] + list(txl3)                                                    # TXL3, 20 words
+    if txl4:
+        w = [0x54584C34] + w[1:] + list(txl4)                                    # pa-record-2: TXL4, 22 words (txl3 too)
     if curve is not None:
         raw = struct.pack("<3fH", *curve, scale)
         b.update({"0x%08x" % (CURVE_AT + i): raw[i] for i in range(len(raw))})
@@ -3236,6 +3301,14 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
 CURVE_AT = 0x24010000
 # meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
 TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
+
+
+def test_tx_row_curve_txl4(rig):
+    """pa-record-2: a TXL4 image's record reads as TXL3's: the curve's watts from the steady count."""
+    elf = tx_rig(rig, step=5, txl3=TXL3_RAW, txl4=[1380 | 1320 << 16, 1310 | 12 << 16], curve=(62.0, 0.343, 0.002125))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0, p.stdout
+    assert "curve forward 18.65 W from the steady count 1933, shown 18.65 W at meter scale 100" in p.stdout, p.stdout
 
 
 def test_tx_row_curve_scale_advice(rig):
@@ -3547,6 +3620,93 @@ def test_probe_type_jlink_verify_app(rig):
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
     assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+
+
+# tune-compare (tuner-gap J2): run.py tune-compare, the stock's search against ours; stand-in openocd and gdb
+TCF = {"pmr171_tuner_search": (0x24000100, 1), "tn.state": (0x24000104, 1), "tn.reads": (0x24000108, 2),
+       "tn.result": (0x2400010C, 1), "tn.relays": (0x24000110, 4), "last_swr": (0x24000114, 2),
+       "ts.txrx_mode": (0x24000118, 1), "df.tune_new": (0x2400011C, 4), "ts.power_level": (0x24000120, 1),
+       "tn.best_swr": (0x24000124, 2), "tn.byp_swr": (0x24000128, 2), "tn.cfg.search": (0x2400012C, 1),
+       "pmr171_autosave[0]": (0x24000130, 4)}
+TC_NM = "24000100 00000001 D pmr171_tuner_search\n24056680 00000018 r grp.lto_priv.0"
+
+
+def tc_rig(rig, nm=TC_NM, state=(0, 0, 2, 1, 1, 2, 1), search=(0, 0, 0, 0, 1, 1, 0), txrx=0, hz=7100000, result=1,
+           cfg=(0, 1, 0)):
+    elf = diag_rig(rig, nm)
+    g = rig.bindir / "arm-none-eabi-gdb"
+    g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
+    g.chmod(0o755)
+    rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in TCF.items()}),
+                   STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
+    b = rig.mem["bytes"]
+    for k, v in (("tn.reads", 44), ("tn.result", result), ("tn.relays", 0x0F05), ("last_swr", 135),
+                 ("ts.txrx_mode", txrx), ("df.tune_new", hz), ("ts.power_level", 24),
+                 ("tn.best_swr", 130), ("tn.byp_swr", 300), ("pmr171_autosave[0]", 7)):
+        b.update({"0x%08x" % (TCF[k][0] + i): v >> 8 * i & 0xFF for i in range(TCF[k][1])})
+    rig.mem["persist"] = {"0x%08x" % TCF["tn.state"][0]: list(state), "0x%08x" % TCF["pmr171_tuner_search"][0]: list(search),
+                          "0x%08x" % TCF["tn.cfg.search"][0]: list(cfg)}
+    p = rig.memf.with_name(rig.memf.name + ".persist")
+    if p.exists():
+        p.unlink()
+    return elf
+
+
+def tc_run(rig, elf, *a, ok=True):
+    args = list(a) + (["--owner-watching", "--write", "--antenna", "40 m ATU"] if ok else [])
+    return rig.run("tune-compare", elf, *args, "--rows-dir", str(rig.tmp / "rows"), "--wait", "5")
+
+
+def tc_writes(rig):
+    return [c for call in rig.calls() for c in call if c.startswith(("mw", "halt", "reset", "flash", "load"))]
+
+
+def test_tune_compare_runs_both_searches_and_puts_the_byte_back(rig):
+    p = tc_run(rig, tc_rig(rig))
+    assert p.returncode == 0, p.stdout
+    for part in ("search byte 0 (stock)", "search: stock", "search: long", "readings 44", "match SWR 1.30 (tn.best_swr)",
+                 "bypass SWR 3.00 (tn.byp_swr)", "last reading 1.35 (last_swr)", "no save during the row",
+                 "result matched (1)", "relay bits 0x00000f05", "the search byte put back to 0 (it read 1 before)",
+                 "tune-compare --owner-swr-stock X", "tune-compare --owner-swr-long X"):
+        assert part in p.stdout, (part, p.stdout)
+    assert tc_writes(rig) == ["mwb 0x24000100 0x00", "mwb 0x24000100 0x01", "mwb 0x24000100 0x00"]
+    path = [l for l in p.stdout.splitlines() if l.startswith("row file: ")][-1][10:]
+    q = rig.run("tune-compare", "--owner-swr-stock", "1.4", "--owner-swr-long", "1.3", "--row-file", path)
+    assert q.returncode == 0, q.stdout
+    assert "stock: the owner's meter SWR 1.40" in open(path).read()
+
+
+@pytest.mark.parametrize("kw,extra,why", [
+    (dict(), dict(ok=False), "every key-up needs the owner there"),
+    (dict(nm="24000100 00000001 D pmr171_tuner_search"), {}, "does not drive the tuner relays"),
+    (dict(nm="24000100 00000001 D pmr171_tuner_search\n24056680 00000010 r grp"), {}, "does not drive the tuner relays"),
+    (dict(txrx=1), {}, "the radio is not in receive"),
+    (dict(hz=10125000), {}, "dial 10125000 Hz is outside the bands"),
+    (dict(state=(2,)), {}, "a tune is running"),
+    (dict(search=(5,)), {}, "reads 5: is the running image the ELF's?"),
+])
+def test_tune_compare_refuses_before_any_write(rig, kw, extra, why):
+    p = tc_run(rig, tc_rig(rig, **kw), *(["--owner-watching", "--antenna", "x"] if extra.get("ok") is False else []),
+               **{k: v for k, v in extra.items() if k != "ok"}) if extra.get("ok") is not False else \
+        rig.run("tune-compare", tc_rig(rig, **kw), "--write", "--antenna", "x", "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert tc_writes(rig) == []
+
+
+def test_tune_compare_needs_write_and_dry_run_writes_nothing(rig):
+    elf = tc_rig(rig)
+    p = rig.run("tune-compare", elf, "--owner-watching", "--antenna", "x", "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 2 and "it needs --write" in p.stdout, p.stdout
+    p = rig.run("tune-compare", elf, "--owner-watching", "--dry-run", "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 0 and "relays on" in p.stdout and "search 0x24000100/1" in p.stdout, p.stdout
+    assert rig.calls() == [] and tc_writes(rig) == []
+
+
+def test_tune_compare_no_tune_started_still_puts_the_byte_back(rig):
+    p = tc_run(rig, tc_rig(rig, state=(0,), search=(0, 0, 0, 0, 0, 0, 0), cfg=(0,)))
+    assert p.returncode == 3, p.stdout
+    assert "stock: no tune started in 5 s" in p.stdout and "put back to 0" in p.stdout, p.stdout
+    assert tc_writes(rig) == ["mwb 0x24000100 0x00", "mwb 0x24000100 0x00"]
 
 
 # relay-start: the normal image's tuner relay start-up and rly.failed, read only

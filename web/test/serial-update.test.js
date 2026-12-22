@@ -64,9 +64,11 @@ class FakeRadio {
     return f;
   }
   rx(t, bytes) {
-    if (!t.up) return;
+    if (t.up && this.mode === 'stock') this.toStock = (this.toStock || 0) + 1;   // bytes the stock firmware's CAT parser would see
+    if (!t.up || this.mode === 'stock') return;            // the stock firmware: no open protocol, so no answer
     for (const fr of t.dec.feed(bytes, Date.now())) {
       const f = O.decodePayload(fr.type, fr.payload);         // the page's frames all decode, or the test fails
+      if (fr.type === T.BYE) this.byes = (this.byes || 0) + 1;
       if (fr.type === T.UPDATE_CHUNK) { this.inflight++; this.maxInflight = Math.max(this.maxInflight, this.inflight); }
       if (this.o.hook && this.o.hook(this, fr, f) === false) { if (fr.type === T.UPDATE_CHUNK) this.inflight--; continue; }
       this.handle(t, fr, f);
@@ -150,9 +152,9 @@ class FakeRadio {
     if (this.o.damage) all[w.size - 1] ^= 1;
     if (!hash(all).every((x, i) => x === w.sha[i])) { w.state = 8; w.reason = 8; this.push(); return; }
     this.flash.set(w.held0, 0); this.order.push('vectors');
-    w.state = 7; this.push();
+    w.state = 7; if (!this.o.missDone) this.push();         // missDone: the restart beats DONE to the page
     setTimeout(() => {                                      // the reboot into the new firmware
-      this.mode = 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
+      this.mode = this.o.stock ? 'stock' : 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
       if (this.o.oldApp) this.caps = 0;
       if (!this.o.bluetooth) { this.drop(); this.gone(); }
     }, 5);
@@ -178,7 +180,7 @@ function rig(o = {}) {
   const open = async () => { s = new L.Session(radio.transport(), { replyMs: 2000 }); await s.open(); return true; };
   const opts = { store, session: () => s, reconnect: () => (s && s.connected ? Promise.resolve(true) : open().catch(() => false)),
     bluetooth: () => !!o.bluetooth, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), ackMs: o.ackMs || ACK_MS, linkCapMs: 300,
-    confirmMs: o.confirmMs || CONFIRM_MS, doneMs: DONE_MS };
+    confirmMs: o.confirmMs || CONFIRM_MS, doneMs: o.doneMs || DONE_MS, known: o.known, hold: o.hold };
   return { radio, store, opts, open, upd: new S.SerialUpdate(opts), session: () => s };
 }
 const NEW = image(2 * SECTOR + 5000, 7);
@@ -391,4 +393,124 @@ test('the update reconnects through the page with no navigator.serial (the app\'
   assert.ok(!R.same(a, { vid: 0x5680, pid: 0x5740, serial: 'B07' }));
   assert.ok(R.same({ usbVendorId: 0x5680, usbProductId: 0x5740 }, { getInfo: () => ({ usbVendorId: 0x5680, usbProductId: 0x5740 }) }));
   assert.ok(R.isWriter({ release: 'updater' }) && !R.isWriter({ release: 'OpenPMR 1.0' }));
+});
+
+test('back to the stock firmware: the writer\'s done ends it; the stock firmware answers nothing after the restart', async () => {
+  const r = await backedUp({ stock: true, known: STOCK_KNOWN });
+  const steps = new Set();
+  const out = await r.upd.write(NEW, p => steps.add(p.step), { model: 0xFF, variant: 0xFF, release: 'the test stock', stock: true });
+  assert.deepEqual(written(r), NEW);
+  assert.equal(out.stock, true); assert.equal(out.checked, 'radio'); assert.equal(out.release, 'the test stock');
+  assert.ok(steps.has('write') && !steps.has('restart'));
+  assert.equal(await r.store.getMark(), null);
+  assert.ok(r.radio.flash.subarray(NEW.length, 4 * SECTOR).every(x => x === 0xFF), 'the old tail erased');
+});
+
+test('back to the stock firmware: a job whose end the page didn\'t see is cleared once the stock is seen; an update\'s is kept', async () => {
+  const r = rig({ stock: true });
+  await r.open();
+  await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: true });
+  await r.upd.load();
+  assert.ok(r.upd.waiting() && !r.upd.stockWaiting(), 'a stock write cut off part-way keeps Continue only');
+  await assert.rejects(r.upd.stockStarted(), /No write of the stock firmware is waiting/);
+  await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: true, ended: true });
+  await r.upd.load();
+  assert.ok(r.upd.waiting() && r.upd.stockWaiting());
+  await r.upd.stockStarted();
+  assert.equal(await r.store.getMark(), null);
+  assert.ok(!r.upd.waiting());
+  await r.store.setMark({ time: 1, backup: 'b', path: 'serial', image: NEW, stock: false });
+  await r.upd.load();
+  assert.ok(r.upd.waiting() && !r.upd.stockWaiting());
+  await assert.rejects(r.upd.stockStarted(), /No write of the stock firmware is waiting/);
+  assert.ok((await r.store.getMark()).image, 'an update\'s mark stays for Continue');
+});
+
+test('back to the stock firmware: the writer\'s guards still hold (no backup, a refusal keeps nothing)', async () => {
+  const r = rig({ stock: true });
+  await r.open();
+  await assert.rejects(r.upd.write(NEW, null, { stock: true }), /Back up the radio first/);
+  assert.equal(await r.store.getMark(), null);
+});
+
+// ---- Aram's review of #290: after a stock write the page leaves the port alone; a stale stock mark; one gate for every path ----
+const hexOf = b => crypto.createHash('sha256').update(b).digest('hex');
+const free = () => { if (R.free) R.free(); };                  // Connect by hand (and no throw on a page without the hold)
+const STOCK_KNOWN = [{ model: 1, name: 'the test stock', size: NEW.length, sha256: hexOf(NEW) }];   // the fake radio is model 1
+function counted(r) {                                       // the page's reopen tries, counted
+  const re = r.upd.o.reconnect, n = { opens: 0 };
+  r.upd.o.reconnect = () => { n.opens++; return re(); };
+  const h = r.upd.o.hold;
+  r.upd.o.hold = () => { n.atHold = n.opens; if (h) h(); };  // the stock job's UPDATE_END
+  return n;
+}
+
+test('a stock write: from UPDATE_END on no reopen and no HELLO; the link closed with no BYE; rejoin waits for Connect by hand', async () => {
+  free();
+  const r = await backedUp({ stock: true, bluetooth: true, known: STOCK_KNOWN, hold: R.hold || (() => {}) });
+  const n = counted(r);
+  const out = await r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 });
+  assert.equal(out.stock, true); assert.deepEqual(written(r), NEW);
+  assert.ok((R.isHeld && R.isHeld()), 'the port is held from the stock job\'s UPDATE_END');
+  assert.equal(r.session().connected, false, 'the link that stayed up (Bluetooth) is closed');
+  assert.equal(r.radio.byes || 0, 0, 'no BYE: it would reach the stock firmware');
+  const opens = n.opens;
+  await new Promise(res => setTimeout(res, 300));
+  assert.equal(r.radio.toStock || 0, 0, 'nothing sent to the stock firmware');
+  let tries = 0;
+  const o = { had: true, why: 'lost', session: () => null, open: () => false, capMs: 50, stepMs: 5, reconnect: async () => { tries++; return false; } };
+  assert.equal(await R.rejoin(o), 'none');
+  assert.equal(await R.reconnect({ last: { vid: 1, pid: 2 }, session: () => null, ports: async () => { tries++; return []; }, connect: async () => {} }), false);
+  assert.equal(tries, 0, 'no reopen while held');
+  assert.equal(n.opens, opens);
+  free();                                                   // Connect by hand
+  assert.equal(await R.rejoin(o), 'gone'); assert.ok(tries > 0, 'Connect by hand ends the hold');
+});
+
+test('a stock write whose DONE is missed: no reopen of the port, the lost words at once, the mark kept', async () => {
+  free();
+  const r = await backedUp({ stock: true, missDone: true, known: STOCK_KNOWN, hold: R.hold || (() => {}), doneMs: 3000 });
+  const n = counted(r);
+  const at = Date.now();
+  await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }), /leaves the port alone until you press Connect/);
+  assert.equal((await r.store.getMark()).ended, true, 'the mark says the image was sent whole');
+  await r.upd.load(); assert.ok(r.upd.stockWaiting(), '"The stock firmware started" is offered');
+  assert.deepEqual(written(r), NEW);
+  assert.ok(Date.now() - at < 2500, 'no wait for the restart: nothing would answer');
+  assert.ok((R.isHeld && R.isHeld()));
+  assert.equal(r.radio.toStock || 0, 0, 'no HELLO to the stock firmware');
+  const mark = await r.store.getMark();
+  assert.ok(mark && mark.stock, 'the mark stays: the radio may sit in its writer');
+  assert.equal(n.opens, n.atHold, 'no reopen tries after UPDATE_END');
+  free();
+});
+
+test('a stale stock mark: OpenPMR back on the radio by stick, Continue drops the mark and writes nothing; Back up works again', async () => {
+  free();
+  const r = await backedUp({ stock: true, missDone: true, known: STOCK_KNOWN, hold: R.hold || (() => {}), doneMs: 3000 });
+  await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }));
+  free();                                                   // the person reinstalls OpenPMR by stick, then presses Connect
+  Object.assign(r.radio, { mode: 'app', w: null, release: 'OpenPMR 1.0', down: false, caps: O.Cap.UPDATE });
+  const begins = r.radio.begins;
+  await r.open();
+  assert.ok(r.upd.waiting(), 'the mark from before');
+  await assert.rejects(r.upd.resume(null), /write that didn't finish was dropped/);
+  assert.equal(r.radio.begins, begins, 'no UPDATE_BEGIN: the stock image isn\'t sent again');
+  assert.equal(await r.store.getMark(), null);
+  assert.ok(!r.upd.waiting());
+  await r.upd.backup();
+  free();
+});
+
+test('every write path asks the stock list: the generic serial write and the ROM flow refuse a listed stock file; the stock path has its own gate', async () => {
+  const r = await backedUp({ known: STOCK_KNOWN });
+  await assert.rejects(r.upd.write(NEW, null, { release: 'x' }), /the test stock, the stock firmware/);
+  const other = await backedUp({ known: [Object.assign({}, STOCK_KNOWN[0], { model: 9 })] });
+  await assert.rejects(other.upd.write(NEW, null, { stock: true }), /knows as a stock release for the connected radio/);
+  const none = await backedUp({});
+  await assert.rejects(none.upd.write(NEW, null, { stock: true, model: 1 }), /knows as a stock release/);
+  for (const x of [r, other, none]) { assert.equal(x.radio.begins, 0); assert.equal(await x.store.getMark(), null); }
+  const flow = new F.Flow(D, { store: I.memoryStore(), known: STOCK_KNOWN });
+  flow.dfu = { backup: { id: 1 }, write: async () => { throw new Error('written'); } };
+  await assert.rejects(flow.write(NEW, null), /the test stock, the stock firmware/);
 });

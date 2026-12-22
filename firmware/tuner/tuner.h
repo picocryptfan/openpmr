@@ -329,8 +329,11 @@ tun_key_t    tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_
 const char  *tun_key_text(tun_key_t k);
 /* The main view's T, as the stock's: off dim grey, on white, matched (state 1) green, a failed
  * tune grey; none with no tuner. */
-typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED } tun_icon_t;
+typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED, TUN_ICON_KEYED } tun_icon_t;
 tun_icon_t   tun_icon(const tun_t *t, int on);
+/* As tun_icon, and keyed 1 while a tune or SWR sweep carrier is keyed (the stock's ts+0x142, UHSDR's
+ * ts.tune, in TX): TUN_ICON_KEYED whatever on is, as the stock's 0x08050d00 (tune-ui); none with no tuner. */
+tun_icon_t   tun_icon_tx(const tun_t *t, int on, int keyed);
 /* 1 while a tune runs: txprotect's swr_tune.  The stock skips its SWR trip for the whole tune; ours
  * trips only over the board's tune limit (txpr_board_t.swr_tune_max, fix-133-tune), its count kept
  * across the tune's key-ups.  The TX timer and every other protection still hold. */

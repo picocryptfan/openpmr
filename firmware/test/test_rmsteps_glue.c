@@ -13,19 +13,20 @@ static int fails;
 #define PMR171_BOARD 1
 #define PMR171_POWER_STEPS 30u
 enum { DEMOD_USB = 1, DEMOD_AM = 3, DEMOD_FM = 5 };
-typedef enum { PA_LEVEL_FULL = 0, PA_LEVEL_HIGH, PA_LEVEL_MEDIUM, PA_LEVEL_LOW, PA_LEVEL_MINIMAL } power_level_t;
+typedef enum { PA_LEVEL_FULL = 0, PA_LEVEL_HIGH, PA_LEVEL_MEDIUM, PA_LEVEL_LOW, PA_LEVEL_MINIMAL,
+               PA_LEVEL_TUNE_KEEP_CURRENT = 30 } power_level_t;
 typedef struct { power_level_t id; int32_t mW; } power_level_desc_t;
 typedef struct { const power_level_desc_t *levels; uint32_t count; } pa_power_levels_info_t;
 typedef struct { int band_mode; } BandInfo;
 typedef float float32_t;
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
-static struct { uint8_t dmod_mode, power_level, txrx_mode; int32_t power; bool power_modified; const BandInfo *band;
+static struct { uint8_t dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified; const BandInfo *band;
                 float32_t tx_power_factor; } ts;
 /* band-drive (#208's chain): the hot-PA hold and the keyed factor cap, never in force here (unkeyed, PA cool) */
 static bool radioManagement_SwitchTxRx_running;
 static float32_t pmr171_pf_cap = -1;
-static bool Pmr171TxProtect_LevelHeld(void) { return false; }
-static void Pmr171TxProtect_HoldStart(void) { }
+static int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* pa-derate (#299): the held level, 0 none */
+static void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }
 static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 5000 };
 
 static const power_level_desc_t mchf_levels[] = { { PA_LEVEL_FULL, 0 }, { PA_LEVEL_HIGH, 5000 }, { PA_LEVEL_MEDIUM, 2000 },
@@ -34,6 +35,11 @@ static const pa_power_levels_info_t mchf_power_levelsInfo = { mchf_levels, 5 };
 static power_level_desc_t step_levels[PMR171_POWER_STEPS];
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { step_levels, PMR171_POWER_STEPS };
 static uint8_t pmr171_step_now;
+/* pwr-watts (#66): SetPowerLevel's lower step asked for (the cap); no tune, no protection step, no AM hold here */
+static uint8_t pmr171_cap_now;
+static bool RadioManagement_Tuning(void) { return false; }
+static bool Pmr171TxProtect_Stepped(void) { return false; }
+static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { (void)am; return 0; }
 
 /* the board: model, variant and power range, as the eepromcal glue reads them */
 static int steps_on = 1;

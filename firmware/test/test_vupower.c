@@ -26,12 +26,12 @@ static const BandInfo b20 = { 14000000u, 2 }, b2m = { 144000000u, 3 }, bgen = { 
 static const BandInfo *const bandInfo[MAX_BANDS] = { &b20, &b2m, NULL, NULL };
 static struct { float32_t tx_power_factor; bool power_modified; uint8_t pwr_adj[2][4]; } ts;
 static struct { uint32_t tune_old; } df;
-static uint8_t pmr171_step_now;
+static uint8_t pmr171_step_now, pmr171_cap_now;
 static uint32_t tx_hz;
 
 static int hf_ret;                     /* 0 not the HF path; 1 the HF path, its factor hf_pf */
 static float hf_pf_set;
-static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; *pf = hf_pf_set; return hf_ret; }
+static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; *pf = hf_pf_set; return hf_ret; }
 static float32_t pmr171_pf_cap = -1.0f;   /* recall-follow-3: radio_management.c's */
 static int vu_ret; static float vu_f;   /* vu-pra: 0 off the V/UHF row, as on another model */
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; if (pf) *pf = vu_f; return vu_ret; }

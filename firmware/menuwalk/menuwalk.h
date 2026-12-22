@@ -87,7 +87,8 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v);
  * the radio's own page runs on a second press. The first step asks (MW_ACT_ASK: SETTING with flag bit 2
  * and mw_action_text's question); a second +1 on the same row from the same port within MW_ARM_MS runs
  * it (MW_ACT_RUN). Any other step, row, port or a late one takes the question back. MW_ERR_BAD for
- * another action row or steps other than +1, MW_ERR_BUSY while TX is on or asked for. */
+ * another action row or steps other than +1, MW_ERR_BUSY while TX is on or asked for. #66 round 7: Save point
+ * (ST_R_PT_SAVE) runs on the first +1 (MW_ACT_RUN), as the radio's page runs it on one press; busy the same. */
 #define MW_ARM_MS   15000u
 #define MW_ACT_ASK  1
 #define MW_ACT_RUN  2

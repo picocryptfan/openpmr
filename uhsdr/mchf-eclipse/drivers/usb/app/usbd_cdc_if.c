@@ -281,6 +281,7 @@ static int8_t CDC_Control_FS  (uint8_t cmd, uint8_t* pbuf, uint16_t length)
       cdcvcp_ctrllines.rts = (wValue & 0x02)?1:0;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
       Pmr171Oproto_UsbLines(wValue); /* the RTS rule: pmr171_oproto_glue.h */
+      Pmr171Cat_UsbLines(wValue);    /* cat-unkey: DTR falling ends a USB CAT key-up */
 #endif
       break;
   }

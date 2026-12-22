@@ -200,7 +200,8 @@ rfp_board_inputs_t pmr171_board_in = { RFP_IO, 0, 0xFFu, EEPROMCAL_MODEL_NONE };
  * tune): its relays stay not known, so the tuner's first move pulses every one (expander_relays_set). */
 void Pmr171Expander_ApplyAnswer(void)
 {
-    (void)rfp_board_apply(&pmr171_board_in, pmr171_model_ask, &pmr171_board);
+    /* relay-follow-2 (#283 review, high): the row's key-up strobe too, or every key-up's step 4 is refused */
+    (void)rfp_relay_apply(&pmr171_expanders, &pmr171_board_in, pmr171_model_ask, &pmr171_board);
 }
 
 _Bool Pmr171Expander_ModelAsk(void)

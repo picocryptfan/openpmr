@@ -244,7 +244,7 @@ class Row:
 
 def txl_state(reads, txl, n=run.TXL_WORDS):
     w = run.words_at(reads, txl, n, 0)
-    if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_15):   # txlast-raw: TXL3 keeps TXL2's 15 words
+    if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_20, run.TXL_MAGIC_15):   # TXL4 and TXL3 keep TXL2's 15 words
         raise run.RunError("the read of %s missing or without its magic" % run.TXL_SYM)
     return w
 
@@ -501,7 +501,7 @@ def checks(row, w, txl, exps):
     cv = getattr(row, "curve", None)
     if cv:                 # meter-fit-4: the curve's watts from the steady count, as the firmware shows them
         (rest, ca, cb), s = cv
-        n = w[17] & 0xFFFF if len(w) >= run.TXL_WORDS_RAW and w[0] == run.TXL_MAGIC else 0
+        n = w[17] & 0xFFFF if len(w) >= run.TXL_WORDS_RAW and w[0] in (run.TXL_MAGIC, run.TXL_MAGIC_20) else 0
         if n:
             cw = (ca + cb * max(n - rest, 0.0)) ** 2
             row.add("steady forward count: %d" % n, "curve forward W: %.3f" % cw)
@@ -554,7 +554,7 @@ def do_row(row):
     f = resolve(a.elf, a.rows_dir)
     row.add("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
     txl, row.txl_n = None, run.TXL_WORDS
-    for n in (run.TXL_WORDS_RAW, run.TXL_WORDS):     # meter-fit-4: TXL3's 20 words (the steady count), else 15
+    for n in (run.TXL_WORDS_SUPPLY, run.TXL_WORDS_RAW, run.TXL_WORDS):   # TXL4's 22 words, TXL3's 20 (the steady count), else 15
         try:
             txl, row.txl_n = run.diag_symbol(a.elf, run.TXL_SYM, n, need=False), n
             break

@@ -16,6 +16,7 @@
 
 ### Receive and screen
 
+- CAT 0x24 (spectrum speed) with a value of 32 to 255 now sets the same speed as 30, as the stock firmware does; before, it turned the spectrum off. 31 still turns it off, and the 0x2E read now reports off as 31, so an app that reads the setting and writes it back keeps the spectrum off. Built and tested on a computer, not yet tried on the radio.
 - The spectrum/waterfall Reference level (CAT 0x23) now does something: it moves the scope's AGC floor, so the picture can be raised or lowered. The default keeps it as it is until you set REF. Not tried on the radio: the scale, and which way it moves.
 
 ### Digital modes

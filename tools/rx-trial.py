@@ -14,6 +14,9 @@ FT8_SEND, JS8_SEND, TEXT_SEND, a PACKET, a key press, a stock CAT frame, tune or
 the only two CAT frames check_out lets through, and only on a link opened with --cat. FT8, FT4 and JS8 go on
 by pmr171_ft8_mode alone, written in RAM by `tools/swd/run.py ft8-mode` (read back, put back after the row,
 then a CAT frequency change so a save follows, and read once more).
+
+A run holds the radio's lock (tools/radiolock.py) from start to end; the run.py it starts for ft8-mode goes
+ahead under it.
 """
 from __future__ import annotations
 
@@ -50,6 +53,21 @@ HAM_HZ = ((1800000, 2000000), (3500000, 4000000), (5330500, 5406500), (7000000, 
           (420000000, 450000000))                         # Region 2
 FT8_RAM = {"ft8": 1, "ft4": 2, "js8": 3}                 # pmr171_ft8_mode: 1 FT8, 2 FT4, 3 JS8 Normal
 SWD_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swd", "run.py")
+
+
+def load_radiolock():
+    """tools/radiolock.py: the one lock every program that talks to the radio holds."""
+    import importlib.util
+    if "openpmr_radiolock" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("openpmr_radiolock", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "radiolock.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["openpmr_radiolock"] = m
+    return sys.modules["openpmr_radiolock"]
+
+
+RL = load_radiolock()
 
 
 class Refused(Exception):
@@ -731,6 +749,18 @@ def parser():
 
 
 def main(argv=None) -> int:
+    av = sys.argv[1:] if argv is None else argv
+    if "-h" in av or "--help" in av:
+        return trial_main(av)
+    try:
+        with RL.hold("rx-trial.py " + " ".join(av)):
+            return trial_main(av)
+    except RL.Busy as e:
+        print(f"refused: {e}", flush=True)
+        return 2
+
+
+def trial_main(argv) -> int:
     ap = parser()
     a = ap.parse_args(argv)
     if a.row == "batch":

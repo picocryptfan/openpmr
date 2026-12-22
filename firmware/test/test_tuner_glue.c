@@ -86,15 +86,16 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
 }
 int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
 const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
+void Pmr171SwrSweep_PowerOff(void) { }
 void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
+int Pmr171ChanUi_TxOff(void) { return 0; }   /* chan-txoff (#251): no channel with its TX off here */
+void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 void Pmr171Expander_WaitMs(unsigned ms) { (void)ms; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf (#255): every frequency here is HF */
-/* chan-txoff and recall-keyed (#251, #260): no channel, no scan, nothing waiting to apply here */
-int Pmr171ChanUi_TxOff(void) { return 0; }
+/* recall-keyed (#260): no scan, nothing waiting to apply here (TxOff and Note are stubbed above) */
 int Pmr171ChanUi_Scanning(void) { return 0; }
 int Pmr171ChanUi_KeyUpWait(void) { return 0; }
-void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 
 /* the config store: the tuner memory */
 #define CFG_N 1000u
@@ -145,7 +146,7 @@ static const softi2c_bus_t bus = { .delay = nodelay };
 /* relays_set: as after a start-up sequence that ran (fix-26-7), so a tune's relays are known */
 expander_t pmr171_expanders = { .bus = &bus, .started = 1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH, .relays_set = 1u };
 /* fix-26-5's wiring row, as a stand-in: three groups, so latch() has a row; the pulse below ignores it */
-static const exp_relay_wiring_t wiring_row = { EXP_PMR171, 0u, 3u, { { 0 } }, NULL, 0u, 0u };
+static const exp_relay_wiring_t wiring_row = { EXP_PMR171, 0u, 3u, { { 0 } }, NULL, 0u, 0u, 0u };
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant)
 {
     (void)variant;
@@ -178,6 +179,17 @@ expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t 
 /* relay-rest and relay-gate-2 (#255): the rest write, the rows' restart and the probe's reads, on a bus that answers */
 expander_status_t expander_relay_rest(expander_t *ex) { ex->rest_due = 0u; return EXP_OK; }
 expander_status_t expander_relay_restart(expander_t *ex) { (void)ex; return EXP_OK; }
+/* relay-follow and relay-follow-2: rows 5 and 6 as expander.c reads them, on a bus that answers.  Both rows are
+ * started above, so expander_relay_rows is 1 (latch() writes, no restart); expander_relay_check reads them back
+ * matching (EXP_OK, check_bad cleared), so rly_probe passes; expander_relay_mismatch is expander.c's test of
+ * check_bad, 0 here, and a case that wants the PINS refusal sets check_bad past EXP_CHECK_REWRITES */
+int expander_relay_rows(const expander_t *ex)
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return (ex->started & both) == both;
+}
+expander_status_t expander_relay_check(expander_t *ex) { ex->check_bad = 0u; return EXP_OK; }
+int expander_relay_mismatch(const expander_t *ex) { return ex->check_bad > EXP_CHECK_REWRITES; }
 expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins)
 {
     (void)ex; (void)n;

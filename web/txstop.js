@@ -1,0 +1,184 @@
+/* nav-stop: the one stop (docs/app-dashboard.md § 1, docs/app-nav-design.md § 6 job 5). Every way the page sends (PTT
+ * held, FT8 or FT4, JS8, the CW queue, Olivia, the RTTY and PSK box, NBEMS, SSTV) reports its start and end here, and
+ * hands over its own stop. The bar's transmit button reads from here: idle "Hold to transmit"; while anything sends it
+ * fills red and names the source ("Sending FT8. Stop"), and a click or Esc calls the stop of every source that sends.
+ * Two more show here with no stop the page can send: the radio's tuner tuning (TUNER_STATE state 2) and the radio keyed
+ * by something other than this page (TX_STATE with none of the page's sources on: the radio's own PTT, or another
+ * program on the serial port). The protocol has no message that ends either, so the button names it and says so.
+ * No send ends silently: every end the stop did not ask for (the radio ending a run, a refusal, a lost link) leaves a
+ * line saying which source ended, for the reason line beside the button.
+ * A stop is "Stopped" only once the source itself reports its send ended (the radio's FT8_TX, JS8_TX or SSTV_TX, or the
+ * page's own queue emptied); a stop sent but not yet confirmed says so, and after CONFIRM_MS says it was not confirmed.
+ * Each source's stop returns true when it sent its stop (or a promise of that), anything else is a failed stop. */
+(function (root) {
+  'use strict';
+  const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', text: 'RTTY or PSK', nbems: 'NBEMS',
+    sstv: 'SSTV', tune: 'the tune', remote: 'keyed elsewhere' };
+  const NO_STOP = new Set(['tune', 'remote']);   // nothing the page sends ends these
+  const QUIET_MS = 1000;   // TX_STATE this soon after the page's own send ended is its tail, not another sender
+  // #276 review item 4: these read off once the radio holds all their text, while it still keys it out. An end they
+  // report while the radio is keyed (TX_STATE) waits for the radio to unkey, so the button stays their stop.
+  const TAIL = new Set(['olivia', 'text']);
+  const CONFIRM_MS = 3000;   // a stop the source has not confirmed by then is said to be not confirmed
+
+  class Hub {
+    // opts.timer: setTimeout or a stand-in (null: none; expire() is then called by hand)
+    constructor(opts) {
+      this.on = new Map(); this.stops = new Map(); this.seq = 0; this.endedAt = -Infinity; this.said = ''; this.fns = [];
+      this.asked = new Map();   // id -> when its stop was sent, until the source confirms it
+      this.dropped = new Set();   // stops the link closed on before a confirmation: their end says nothing more
+      this.held = new Set(); this.radioKeyed = false;   // TAIL ends that wait for the radio to unkey
+      this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? setTimeout : null;
+    }
+    // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
+    source(id, fn) { if (!(id in NAMES) || NO_STOP.has(id)) throw new Error('no such source: ' + id); this.stops.set(id, fn); return this; }
+    listen(fn) { this.fns.push(fn); return this; }
+    // also(fn): run on every one stop, whatever sends (JS8's automatic replies, which key the radio later, go off)
+    also(fn) { (this.alls = this.alls || []).push(fn); return this; }
+    // a sender's state: on while it sends; name overrides the shown name (FT4 on the FT8 panel)
+    report(id, on, name, now) {
+      if (!(id in NAMES)) throw new Error('no such source: ' + id);
+      const was = this.on.get(id);
+      if (on) {
+        if (was && (!name || was.name === name)) return false;
+        this.on.set(id, { name: name || (was && was.name) || NAMES[id], seq: was ? was.seq : ++this.seq });
+        if (id !== 'remote') this.on.delete('remote');
+        this.dropped.delete(id); this.held.delete(id);
+      } else {
+        if (!was) return false;
+        if (TAIL.has(id) && this.radioKeyed) { this.held.add(id); return false; }   // on until the radio unkeys
+        this.on.delete(id);
+        if (id !== 'remote') this.endedAt = now === undefined ? Date.now() : now;
+        if (this.asked.delete(id)) this.said = 'Stopped ' + was.name + '.';   // the source's own end confirms the stop
+        else if (this.dropped.delete(id)) { /* lost() said the stop was not confirmed */ }
+        else if (!this.stopping && id !== 'ptt' && id !== 'remote') this.said = 'Sending ' + was.name + ' ended.';
+      }
+      this.fns.forEach(f => f(this));
+      return true;
+    }
+    // TX_STATE seen: the radio is keyed. With none of the page's own sources on, something else keyed it.
+    keyed(now) {
+      const t = now === undefined ? Date.now() : now;
+      this.radioKeyed = true;
+      if ([...this.on.keys()].some(k => k !== 'remote')) return false;
+      if (t - this.endedAt < QUIET_MS) return false;
+      return this.report('remote', true, null, t);
+    }
+    // the radio unkeyed (or the link closed): a TAIL source's end held for it goes through now
+    unkeyed(now) {
+      this.radioKeyed = false;
+      let changed = false;
+      for (const id of [...this.held]) { this.held.delete(id); changed = this.report(id, false, null, now) || changed; }
+      return this.report('remote', false, null, now) || changed;
+    }
+    // the source the button names: the one started last
+    current() {
+      let best = null;
+      for (const [id, v] of this.on) if (!best || v.seq > best.seq) best = { id, name: v.name, seq: v.seq };
+      return best && { id: best.id, name: best.name, stoppable: !NO_STOP.has(best.id) };
+    }
+    sending() { return this.on.size > 0; }
+    label() {
+      const c = this.current();
+      if (!c) return 'Hold to transmit';
+      if (c.id === 'ptt') return 'Transmitting. Release to stop';
+      if (c.id === 'tune') return 'Tuning. Stop at the radio';
+      if (c.id === 'remote') return 'Keyed elsewhere. Stop there';
+      return 'Sending ' + c.name + '. Stop';
+    }
+    // the one stop: calls the stop of every source that sends. Returns { stopped, sent, cannot, failed } (ids): stopped,
+    // the source reported its end at once; sent, its stop went out and the source is still on until it confirms; failed,
+    // its stop threw or did not return true, and it stays on. Nothing is shown as stopped that its source has not ended.
+    stop(now) {
+      const t = now === undefined ? Date.now() : now;
+      const out = { stopped: [], sent: [], cannot: [], failed: [] };
+      this.stopping = true;
+      try {
+        for (const id of [...this.on.keys()]) {
+          const fn = this.stops.get(id);
+          if (!fn) { out.cannot.push(id); continue; }
+          let r;
+          try { r = fn(); } catch (e) { r = false; }
+          if (r && typeof r.then === 'function') {
+            this.asked.set(id, t); out.sent.push(id);
+            r.then(ok => this.settle(id, ok === true), () => this.settle(id, false));
+          } else if (r !== true) out.failed.push(id);
+          else if (this.on.has(id)) { this.asked.set(id, t); out.sent.push(id); }
+          else out.stopped.push(id);
+        }
+      } finally { this.stopping = false; }
+      for (const fn of this.alls || []) try { fn(); } catch (e) { /* its own line says why */ }
+      const names = ids => ids.map(i => NAMES[i]).join(', ');
+      this.said = out.failed.length ? 'The stop of ' + names(out.failed) + ' failed: stop it at the radio.'
+        : out.cannot.length ? 'The page has no stop for ' + names(out.cannot) + ': stop it at the radio.'
+          : out.sent.length ? 'Stop sent to ' + names(out.sent) + ', waiting for the radio.'
+            : out.stopped.length ? 'Stopped ' + names(out.stopped) + '.' : '';
+      if (out.sent.length && this.timer) { const h = this.timer(() => this.expire(), CONFIRM_MS); if (h && h.unref) h.unref(); }
+      this.fns.forEach(f => f(this));
+      return out;
+    }
+    // an async stop has settled: false (or a rejection) is a failed stop; true with the source already ended confirms it
+    settle(id, ok) {
+      if (!this.asked.has(id)) return;
+      if (ok && this.on.has(id)) return;   // sent: the source's own end confirms it
+      this.asked.delete(id);
+      this.said = ok ? 'Stopped ' + NAMES[id] + '.' : 'The stop of ' + NAMES[id] + ' failed: stop it at the radio.';
+      this.fns.forEach(f => f(this));
+    }
+    // CONFIRM_MS after a stop: a source still on says its stop was sent but not confirmed, and the button stays red
+    expire(now) {
+      const t = now === undefined ? Date.now() : now, late = [];
+      for (const [id, at] of [...this.asked]) {
+        if (!this.on.has(id)) { this.asked.delete(id); continue; }
+        if (t - at >= CONFIRM_MS) { this.asked.delete(id); late.push(id); }
+      }
+      if (!late.length) return late;
+      this.said = 'Stop sent to ' + late.map(i => NAMES[i]).join(', ') + ', not confirmed: check the radio.';
+      this.fns.forEach(f => f(this));
+      return late;
+    }
+    // the link closed: a stop sent and not yet confirmed never will be; the end the close brings is not a confirmation
+    lost() {
+      if (!this.asked.size) return;
+      const ids = [...this.asked.keys()];
+      this.asked.clear();
+      ids.forEach(id => this.dropped.add(id));
+      this.said = 'The link closed before the radio confirmed the stop of ' + ids.map(i => NAMES[i]).join(', ') + ': check the radio.';
+      this.fns.forEach(f => f(this));
+    }
+    // the last end or stop, once: for the reason line beside the button
+    take() { const s = this.said; this.said = ''; return s; }
+  }
+
+  // the page's keys for the one stop, ahead of every other key handler (capture phase): Esc stops from anywhere, a text
+  // box included; Space or Enter on the transmit button, or on a PTT key added later (the front panel's), only ever stops
+  // what sends, and never keys PTT.
+  // act: { stop() the one stop, stopFirst() a stop if anything other than held PTT sends }; returns { add(key) }
+  function keys(doc, button, act) {
+    const buttons = new WeakSet([button]);   // a panel key redrawn away goes with its button
+    doc.addEventListener('keydown', e => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') { act.stop(); return; }
+      if (buttons.has(e.target) && (e.key === ' ' || e.key === 'Enter')) {
+        e.preventDefault(); e.stopPropagation();
+        if (!e.repeat) act.stopFirst();
+      }
+    }, true);
+    return { add(key) { buttons.add(key); } };
+  }
+
+  // Space keys PTT only from the page itself: never while a button, a key (role or tabindex), a link or a form control
+  // has focus, where Space is that control's own press (a panel key, the stop button)
+  const CONTROL_TAGS = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'A', 'SUMMARY', 'OPTION']);
+  function spaceKeys(target) {
+    if (!target || !target.tagName || target.tagName === 'BODY' || target.tagName === 'HTML') return true;
+    if (CONTROL_TAGS.has(target.tagName) || target.isContentEditable) return false;
+    const has = a => typeof target.hasAttribute === 'function' && target.hasAttribute(a);
+    return !has('role') && !has('tabindex');
+  }
+
+  const api = { Hub, NAMES, NO_STOP, QUIET_MS, CONFIRM_MS, keys, spaceKeys };
+  root.PmrTxStop = api;
+  if (typeof window !== 'undefined' && !window.pmrTxStop) window.pmrTxStop = new Hub();
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})(typeof window !== 'undefined' ? window : globalThis);

@@ -110,9 +110,15 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
             && Pmr171EepromCal_HfFactor(hz, 0u, NULL) >= 0 && hdac.Instance != NULL  /* hf-power: its inputs known */
             && Pmr171EepromCal_VuFactor(hz, 0u, NULL) >= 0     /* fix-333: V/UHF's, in the mode it was read in */
             && Pmr171TxCarrier_Refused(hz) == 0u           /* tx-carrier: step 8's values known */
-            && exp2_code(hz) >= 0)                         /* vu-exp2: the stock's exp 2 bits known */
+            && exp2_code(hz) >= 0                          /* vu-exp2: the stock's exp 2 bits known */
+            && Pmr171EepromCal_PwrWBad(hz) == 0            /* review-66 note 6: no 0.1-0.9 W setting */
+            && Pmr171EepromCal_PwrTableBad(hz) == 0)       /* #66 blocking 1: watts set, the band's table usable */
     {
         return 0;
+    }
+    if (r == TXSW_MAY_KEY && (Pmr171EepromCal_PwrWBad(hz) != 0 || Pmr171EepromCal_PwrTableBad(hz) != 0))
+    {
+        why = TXPR_BAD_SETTING;                   /* the strip names the setting (txprotect glue) */
     }
     if (r == TXSW_NO_PATH)
     {
@@ -131,9 +137,9 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     /* the stock's PTT source: 1 the wired PTT (exp 1 bits 8-10 = 7), else 0 (= 1); a key-up from a
      * line on the radio (the mic's PTT or the paddle), as the caller says: PA9 with PB1 on HF, as the
      * stock's keyed read; never on a CAT, link or tune key-up (tx-review-3 finding 5) */
-    /* keyup-exp-2: CAT's PTT is the stock's source 2 (exp 1 bits 8-10 not written); CW outside an SWR sweep's
-     * scan (the stock's ts+0xb3 2 and ts+0x142 not 1) holds the HF strobe low the whole key-up */
-    const int cw = ts.dmod_mode == DEMOD_CW && !Pmr171SwrSweep_Scan();
+    /* keyup-exp-2: CAT's PTT is the stock's source 2 (exp 1 bits 8-10 not written); CW (the stock's ts+0xb3 2
+     * and ts+0x142 not 1) holds the HF strobe low the whole key-up: the tune and the SWR sweep key in CW */
+    const int cw = ts.dmod_mode == DEMOD_CW;
     /* keyup-exp-3: VOX is source 2 as CAT (0x0806bf82) */
     /* vu-exp2: TUNE and the paddle keep the last key-up's source (no ts+0x1c write, keyup-exp-3) */
     const uint8_t src = txsw_source_last(&last_src, (txsw_by_t)by, Board_PttDahLinePressed() ? 1 : 0, cw);

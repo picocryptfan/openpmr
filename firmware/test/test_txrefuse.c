@@ -92,10 +92,17 @@ int main(void)
     CHECK(txr_from_txpr(TXPR_REASON_COUNT) == TXR_NONE);
     for (int p = TXPR_OK + 1; p < TXPR_REASON_COUNT; p++) {
         const txr_reason_t r = txr_from_txpr((txpr_reason_t)p);
-        CHECK(r >= TXR_VSWR_HIGH && r <= TXR_WATT_HIGH);
-        CHECK(txr_wire(r) == TXR_WIRE_PROTECT + p);
+        if (p > TXPR_WATT_HIGH) {   /* pa-derate: 33-47 are full: a later reason takes the next code from 48 up */
+            CHECK(r > TXR_TUNER_RELAYS && r < TXR_COUNT && txr_wire(r) == TXR_WIRE_OTHER + (r - TXR_FM_OPEN));
+        } else {
+            CHECK(r >= TXR_VSWR_HIGH && r <= TXR_WATT_HIGH);
+            CHECK(txr_wire(r) == TXR_WIRE_PROTECT + p);
+        }
         CHECK(!txr_screen(r));
     }
+    /* pa-derate: the duty budget's refusal, 64, the protection's strip shows "NO TX: DUTY LIMIT, PA COOLING" */
+    CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 66 && !txr_screen(TXR_PA_DUTY));
+    CHECK(!strcmp(txr_text(TXR_PA_DUTY), "TX off: duty limit, PA cooling"));
     CHECK(txr_from_txpr(TXPR_TOT) == TXR_TOT && txr_from_txpr(TXPR_NO_SWR) == TXR_NO_SWR);
     /* txswitch's refusal: 45 on the wire, the protection's strip shows "NO TX: TX VALUES NOT KNOWN" */
     CHECK(txr_from_txpr(TXPR_TX_NOT_KNOWN) == TXR_TX_NOT_KNOWN && txr_wire(TXR_TX_NOT_KNOWN) == 45);
@@ -114,6 +121,8 @@ int main(void)
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
     CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && !strcmp(txr_text(TXR_TUNER_RELAYS), "TX off: tuner relays unknown")
           && txr_screen(TXR_TUNER_RELAYS));   /* relay-gate */
+    CHECK(txr_wire(TXR_TUNER_PINS) == 65 && !strcmp(txr_text(TXR_TUNER_PINS), "TX off: relay pins mismatch")
+          && txr_screen(TXR_TUNER_PINS));   /* relay-follow-2 */
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
     /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */

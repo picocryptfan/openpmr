@@ -22,10 +22,17 @@
  * (ui_driver.h, under it UHSDR's meter keeps the old SWR).  With the reflected detector at
  * its rest level (62 counts) into a perfect load, the meter reads 1.96 at 0.244 W (330
  * counts) at coupling 100, 2.86 at 121, 3.26 at 127: not measured while keyed (swr-trip-103 report). */
+#define PMR171_DUTY_WINDOW_S 300u   /* pa-derate: the duty window, s */
+/* review on #299, point 4: a window whose bucket is over 0xffff ms saturates its buckets and fails open */
+_Static_assert(PMR171_DUTY_WINDOW_S <= TXPR_DUTY_WINDOW_MAX_S, "the duty window saturates its buckets");
 static const txpr_board_t rows[] = {
     { TXPR_PMR171, TXPR_ANY_VARIANT, 1, -40, 125, 70, 6, 5, 100, 5000, 550, 552,
       100000000u, { 1801, 1751 }, { 1799, 1749 }, 25, 1250, 8, 250, 6,
-      10 },   /* fix-133-tune: the top of VSWR-THRESHOLD's range (2-10), not measured: for the owner to confirm */
+      10,     /* fix-133-tune: the top of VSWR-THRESHOLD's range (2-10), not measured: for the owner to confirm */
+      /* pa-derate, conservative until the heat run (pa-safety 3 B) sets them: from 20, 15 and 10 degC under the PA
+       * TEMP LIMIT steps 20, 15 and 10 at most, back 3 degC under; 300 s window: from 50 % keyed step 10 at most,
+       * from 80 % the next key-up refused, until 60 % */
+      { 20, 15, 10 }, { 20, 15, 10 }, 3, PMR171_DUTY_WINDOW_S, 50, 10, 80, 60 },
 };
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
@@ -44,7 +51,7 @@ const txpr_board_t *txpr_board(uint8_t model, uint8_t variant)
 
 void txpr_init(txpr_t *p, uint8_t model, uint8_t variant)
 {
-    *p = (txpr_t){ .b = txpr_board(model, variant) };
+    *p = (txpr_t){ .b = txpr_board(model, variant), .t_cap = TXPR_POWER_STEPS };
     p->keyup = p->b ? TXPR_NO_TEMP : TXPR_NO_MODEL;  /* nothing read yet */
 }
 
@@ -113,6 +120,50 @@ uint32_t txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms)
      * counted as keyed by the next tick (the safe side, at most one main-loop pass).
      * Before last_ms (wrapped, a stale stamp): nothing is left out. */
     return (int32_t)before > 0 ? dt : 0u;
+}
+
+/* pa-derate: the highest step at temp_c under the limit in force tlim: the lowest of the row's points reached */
+static uint8_t derate(const txpr_board_t *b, int16_t tlim, int16_t temp_c)
+{
+    uint8_t cap = TXPR_POWER_STEPS;
+    for (unsigned i = 0; i < TXPR_DERATE_N; i++)
+        if (b->derate_step[i] && b->derate_step[i] < cap && temp_c >= tlim - b->derate_k[i])
+            cap = b->derate_step[i];
+    return cap;
+}
+
+/* pa-derate: the duty budget's window in TXPR_DUTY_BUCKETS buckets: keyed time goes to the bucket now, and a
+ * bucket's time leaves the window when the window comes round to it again */
+static void duty_tick(txpr_t *p, const txpr_board_t *b, _Bool keyed, uint32_t dt)
+{
+    const uint32_t bucket = (uint32_t)b->duty_window_s * 1000u / TXPR_DUTY_BUCKETS;
+    if (!bucket)
+        return;
+    if (keyed) {
+        uint32_t v = sat_add(p->duty_b[p->duty_i], dt);
+        if (v > 0xffffu)
+            v = 0xffffu;
+        p->duty_ms += v - p->duty_b[p->duty_i];
+        p->duty_b[p->duty_i] = (uint16_t)v;
+    }
+    p->duty_part_ms = sat_add(p->duty_part_ms, dt);
+    for (unsigned n = 0; p->duty_part_ms >= bucket; n++) {
+        if (n >= TXPR_DUTY_BUCKETS) {   /* a window or more went by: every bucket is empty already */
+            p->duty_part_ms %= bucket;
+            break;
+        }
+        p->duty_part_ms -= bucket;
+        p->duty_i = (uint8_t)((p->duty_i + 1u) % TXPR_DUTY_BUCKETS);
+        p->duty_ms -= p->duty_b[p->duty_i];
+        p->duty_b[p->duty_i] = 0;
+    }
+    const uint32_t pct = bucket * TXPR_DUTY_BUCKETS / 100u;   /* 1 % of the window, ms */
+    const _Bool over = p->duty_ms >= pct * b->duty_cap_pct;
+    p->duty_cap = keyed ? (p->duty_cap || over) : over;      /* keyed: held for the rest of the key-up */
+    if (p->duty_ms >= pct * b->duty_stop_pct)
+        p->duty_stop = 1;
+    else if (p->duty_ms <= pct * b->duty_clear_pct)
+        p->duty_stop = 0;
 }
 
 void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
@@ -184,6 +235,19 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         else if (in->temp_c <= tlim - b->temp_clear_k)
             p->hot = 0;
     }
+    /* pa-derate: the temperature's cap falls at once; unkeyed, it rises again at derate_hyst_k under its point */
+    if (temp_ok) {
+        const uint8_t hot_cap = derate(b, tlim, in->temp_c);
+        if (hot_cap < p->t_cap)
+            p->t_cap = hot_cap;
+        else if (!keyed) {
+            const uint8_t cool_cap = derate(b, tlim, (int16_t)(in->temp_c + (b->derate_hyst_k ? b->derate_hyst_k - 1 : 0)));
+            if (cool_cap > p->t_cap)
+                p->t_cap = cool_cap;
+        }
+    }
+    if (b)
+        duty_tick(p, b, keyed, in->dt_ms);
     if (bat_ok && in->freq_hz != 0) {
         const unsigned vu = in->freq_hz >= b->vu_from_hz;
         if (in->bat_10mv <= b->bat_low_on_10mv)
@@ -348,6 +412,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     out->pa_off    = keyed && (p->latch != TXPR_OK || !b);   /* every trip */
     out->power_min = keyed && p->hot_keyed;
     out->hold_next = !keyed && p->hot_idle;
+    out->step_max  = (p->duty_cap && b->duty_cap_step < p->t_cap) ? b->duty_cap_step : p->t_cap;   /* pa-derate */
     if (!keyed) {
         p->watt_pass = 0;
         p->pass_ms = 0;
@@ -362,10 +427,13 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     else if (in->freq_hz == 0)     r = TXPR_NO_BAND;
     else if (!temp_ok)             r = TXPR_NO_TEMP;
     else if (p->hot)               r = TXPR_HIGH_TEMP;
+    else if (p->duty_stop)         r = TXPR_PA_DUTY;
     else if (!bat_ok)              r = TXPR_NO_VOLTAGE;
     else if (p->low)               r = TXPR_LOW_VOLTAGE;
     else if (p->high)              r = TXPR_HIGH_VOLTAGE;
     p->keyup = out->keyup = r;
+    /* pa-derate (review on #299, point 2): a refused key request ends the sender's attempt, as a latch does */
+    out->abort_send = out->tripped != TXPR_OK || (in->key_req && (keyed ? p->latch != TXPR_OK : r != TXPR_OK));
 }
 
 txpr_reason_t txpr_keyup(const txpr_t *p)
@@ -392,6 +460,7 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_TX_NOT_KNOWN] = "NO TX: TX VALUES NOT KNOWN",
         [TXPR_TX_PATH_UNKNOWN] = "NO TX: TX PATH NOT KNOWN HERE",
         [TXPR_WATT_HIGH]    = "TX OFF: WATT PROTECTION",
+        [TXPR_PA_DUTY]      = "NO TX: DUTY LIMIT, PA COOLING",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }
@@ -419,16 +488,25 @@ uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)
     return watt_w;
 }
 
+void txpr_step_lower(txpr_step_t *s, uint8_t level)
+{
+    if (s->stepped && level != TXPR_LEVEL_KEEP && level > s->saved)
+        s->saved = level;   /* a higher level is less power */
+}
+
 uint8_t txpr_step(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
                   uint8_t user_level, uint8_t lowest)
 {
-    if (power_min) {
-        if (!s->stepped) {
-            s->saved = user_level;   /* before tune, so a hot tune gives it back */
-            s->stepped = 1;
-        }
-        return level != lowest ? lowest : TXPR_LEVEL_KEEP;   /* held: a change is undone */
+    if (power_min && !s->stepped) {
+        s->saved = user_level;   /* before tune, so a hot tune gives it back */
+        s->stepped = 1;
     }
+    /* review on #299, point 3: a power under the held level the user set while keyed (CAT, a recall, the app) is
+     * the one given back at the unkey, when it is less power than the level from before */
+    if (keyed && s->stepped && user_level > lowest)
+        txpr_step_lower(s, user_level);
+    if (power_min)
+        return level < lowest ? lowest : TXPR_LEVEL_KEEP;    /* held: a raise is undone; pa-derate: a lower power stands */
     if (!keyed && s->stepped) {
         s->stepped = 0;
         return s->saved != level ? s->saved : TXPR_LEVEL_KEEP;
@@ -502,4 +580,41 @@ int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int step
     else if (*tune == TXPR_OLD_LEVELS)
         *tune = TXPR_TUNE_AS_TX;
     return 1;
+}
+
+/* fix-66-2 (Q10): whole watts as "21", tenths as "20.5" */
+static void q10_w(char *b, size_t n, uint16_t dw)
+{
+    if (dw % 10u)
+        snprintf(b, n, "%u.%u", (unsigned)(dw / 10u), (unsigned)(dw % 10u));
+    else
+        snprintf(b, n, "%u", (unsigned)(dw / 10u));
+}
+
+const char *txpr_pwr_w_refused(uint16_t pwr_dw, uint8_t watt_w, char *buf, size_t n)
+{
+    if (pwr_dw == 0u || pwr_dw <= (uint16_t)watt_w * 10u || !buf || n == 0u)
+        return NULL;
+    char p[8];
+    q10_w(p, sizeof p, pwr_dw);
+    snprintf(buf, n, "%s W is over the %u W limit", p, (unsigned)watt_w);
+    return buf;
+}
+
+const char *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t n)
+{
+    if (pwr_dw == 0u || (uint16_t)watt_w * 10u >= pwr_dw || !buf || n == 0u)
+        return NULL;
+    char p[8];
+    q10_w(p, sizeof p, pwr_dw);
+    snprintf(buf, n, "%u W is under the %s W power", (unsigned)watt_w, p);
+    return buf;
+}
+
+uint8_t txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,
+                    uint8_t user_level, uint8_t lowest, _Bool watts)
+{
+    const _Bool was = s->stepped;
+    const uint8_t r = txpr_step(s, power_min, keyed, level, user_level, lowest);
+    return r == TXPR_LEVEL_KEEP && watts && was != s->stepped ? level : r;
 }

@@ -303,6 +303,8 @@ def main():
         elif parts[0] == "mmw":
             a, st, cl = (int(x, 16) for x in parts[1:4])
             words[a] = (word(a) | st) & ~cl
+        elif parts[0] == "mwb":
+            bytes_[int(parts[1], 16)] = int(parts[2], 16) & 0xFF
         elif parts[0] == "mwh" or c in ("halt", "resume"):
             continue
         elif c == "step":

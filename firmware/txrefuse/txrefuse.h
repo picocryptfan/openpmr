@@ -49,6 +49,8 @@ typedef enum {
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
     TXR_TUNER_RELAYS = TXR_AT(63), /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
     TXR_CHAN_TX_OFF = TXR_AT(64), /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
+    TXR_TUNER_PINS = TXR_AT(65), /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
+    TXR_PA_DUTY = TXR_AT(66), /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
     TXR_VU_MODE = TXR_AT(70), /* fix-333-2: VHF/UHF in a mode other than FM, only FM's drive read (txsw_vu_mode_refused): 70 */
     TXR_COUNT
 } txr_reason_t;

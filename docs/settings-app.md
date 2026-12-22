@@ -26,6 +26,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX meter (menu-out-fix: the lower meter while transmitting) | METER_MODE (156) | SWR, audio, ALC | SWR |
 | | Knobs follow TX (menu-out-fix: on TX and back, the on-screen knob items switch between their RX and TX ones) | FLAGS1 (170), `bit TX_AUTOSWITCH_UI_DISABLE`, on = bit clear | off, on | on |
 | 2 Sound | Key beep; beep pitch | BEEP_LOUDNESS with FLAGS2_KEY_BEEP_ENABLE; KEYBOARD_BEEP_FREQ | off, 1-20; Hz | store (10) |
+| | Volume: the Audio panel's, 0 mutes (ctl-rx) | `ts.rx_gain[RX_AUDIO_SPKR].value`, no store id of its own | 0-30 | 16 |
 | | Volume limit; handset volume | MAX_VOLUME; PMR171_HVOL | UHSDR's; 50-80 in 2 | store (16); 73 |
 | | Line out level | LINEOUT_GAIN | UHSDR's | store |
 | | RX bass, treble | BASS_GAIN, TREBLE_GAIN | -20 to 20 dB | 2, 0 |
@@ -36,6 +37,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
 | | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
+| | Power in watts (TX) | none: ours (pwr-watts) | steps, 1-50 W in 0.5 W | store 989 (steps) |
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
@@ -50,6 +52,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | AM TX filter (TX): off sends AM TX audio unfiltered | FLAGS1 (170), `bit AM_TX_FILTER_DISABLE`, on = bit clear | off, on | on |
 | | TX mutes line out (TX): off, with translation off or in CW, the line out carries a TX channel; on mutes it | FLAGS1 (170), `bit MUTE_LINEOUT_TX` | off, on | off |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
+| | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 40 |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |

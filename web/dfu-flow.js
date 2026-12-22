@@ -153,6 +153,9 @@
       if (!this.store) throw new Error('This browser\'s storage isn\'t open yet.');
       if (!dfu.backup) throw new Error('Back up the radio first.');
       if (!img) throw new Error('No firmware to write.');
+      const k = await (root.PmrStock || require('./stockimage.js')).match(img, { known: this.o.known });
+      if (k) throw new Error('This file is ' + k.name + ', the stock firmware: the page writes it only with "Go back to the ' +
+        'stock firmware" over the radio\'s own writer, or use the USB stick (FW-NEW.bin, see the install guide)');
       const m = this.markHere();
       await dfu.write(img, progress, {
         // a mark already there keeps pointing at the backup from before the write that never finished

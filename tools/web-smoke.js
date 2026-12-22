@@ -8,6 +8,9 @@ const path = require('node:path');
 const out = path.resolve(process.argv[2] || path.join(__dirname, '..', 'build', 'web-smoke')); // never the repository root
 const browser = process.argv[3] || 'chromium';
 const page = 'file://' + path.resolve(__dirname, '../web/index.html');
+// The rows the demo radio lists: web/settings-table.js (made from settings.c by tools/settings-table.js), then the
+// demo's UHSDR tree; a group is not a row
+const SETTINGS_ROWS = new (require('../web/demo.js').DemoRadio)().menuList().filter(i => i.kind !== 0).length;
 fs.mkdirSync(out, { recursive: true });
 const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
   '--user-data-dir=' + path.join(out, 'profile'), '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'], detached: true }); // its own process group, so the whole group can be killed
@@ -52,18 +55,34 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await metrics(1100, false); await scheme('light');
   await cdp('Page.navigate', { url: page }); await until("document.readyState === 'complete' && document.getElementById('status').textContent === 'Not connected.'");
   check('page loads with "Not connected."', (await text('#status')) === 'Not connected.', await text('#status'));
+  check('mode list shut before connecting, and says how to start the demo', (await js("document.getElementById('mode').disabled")) && /Try the demo/.test(await text('#mode-why')), await js("document.getElementById('mode-why')?.textContent"));
   await js("document.getElementById('demo').click()"); await until("/Connected to the demo radio/.test(document.getElementById('status').textContent) && document.getElementById('freq').value === '14.074.000' && /dBm$/.test(document.getElementById('m-sig').textContent)");
   check('demo connects', /Connected to the demo radio/.test(await text('#status')), await text('#status'));
+  await until("/You have control/.test(document.getElementById('access-text').textContent)");
+  check('the demo starts with control: the mode list is open at once', /You have control/.test(await text('#access-text')) && !(await js("document.getElementById('mode').disabled")), [await text('#access-text'), await text('#mode-why')]);
+  await js("document.getElementById('op-takeback').click()"); await until("/^Listen only/.test(document.getElementById('access-text').textContent)");   // taken back on the demo radio's screen, so listen-only, the ask and the accept run below
   check('listen-only shown', /^Listen only/.test(await text('#access-text')), await text('#access-text'));
   check('PTT disabled while listen-only', await js("document.getElementById('ptt').disabled"), false);
   check('frequency shown', (await js("document.getElementById('freq').value")) === '14.074.000', await js("document.getElementById('freq').value"));
   check('meters stream', /dBm$/.test(await text('#m-sig')), await text('#m-sig'));
+  check('listen-only: mode list says to ask for control', /Ask for control/.test(await text('#mode-why')), await js("document.getElementById('mode-why')?.textContent"));
+  const modeWas = await js("document.getElementById('mode').value");   // a pick refused while listen-only: the list shows the radio's mode again
+  await js("{ const m = document.getElementById('mode'); m.value = '4'; m.dispatchEvent(new Event('change')); }");
+  check('listen-only: a refused mode pick goes back to the radio\'s mode', (await js("document.getElementById('mode').value")) === modeWas, await js("document.getElementById('mode').value"));
   await js("document.getElementById('ask').click()"); await until("/^Waiting for the radio to accept/.test(document.getElementById('access-text').textContent)");
   check('waiting shown', /^Waiting for the radio to accept/.test(await text('#access-text')), await text('#access-text'));
   check('demo operator prompt shown', !(await js("document.getElementById('operator').hidden")), true);
   await shot('waiting-light.png');
   await js("document.getElementById('op-accept').click()"); await until("/You have control/.test(document.getElementById('access-text').textContent)");
   check('control shown', /You have control/.test(await text('#access-text')), await text('#access-text'));
+  check('control: mode list open, no line beside it', !(await js("document.getElementById('mode').disabled")) && (await text('#mode-why')) === '', await text('#mode-why'));
+  { // app-mode-demo: picking a mode moves the demo radio's mode, and the page shows it (FM: no sideband), then back
+    const pickMode = v => js("{ const m = document.getElementById('mode'); m.value = '" + v + "'; m.dispatchEvent(new Event('change')); }");
+    await pickMode(4); await until("document.getElementById('sb-mode').textContent === 'FM' && document.getElementById('sideband').value === ''");
+    check('mode pick FM: the radio moves to FM and the strip shows it', (await text('#sb-mode')) === 'FM' && (await js("document.getElementById('mode').value")) === '4', await text('#sb-mode'));
+    await pickMode(7); await until("document.getElementById('sb-mode').textContent === 'FT8 USB'");
+    check('mode pick FT8: back on FT8, USB', (await text('#sb-mode')) === 'FT8 USB', await text('#sb-mode'));
+  }
   await js("document.getElementById('ch-read').click()"); await until("document.querySelectorAll('#ch-table tbody tr.used').length === 5");
   const row = (i, k) => `document.querySelector('#ch-table tr[data-i="${i}"]${k ? ' [data-k=' + k + ']' : ''}')`;
   check('channels read into the table', (await js("document.querySelectorAll('#ch-table tbody tr.used').length")) === 5, await text('#ch-why'));
@@ -80,27 +99,35 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await js("document.getElementById('set-read').click()");
   await until("/^Read \\d+ settings/.test(document.getElementById('set-why').textContent)");
-  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 48, [await js("document.querySelectorAll('#set-tree tr[data-item]').length"), await text('#set-why')]);
+  {   // one row for each of the demo menu's settings (each not a group), counted from the demo's own menu in the page and in Node (SETTINGS_ROWS)
+    const rows = await js("document.querySelectorAll('#set-tree tr[data-item]').length"), want = await js('new OprotoDemo.DemoRadio().menuList().filter(m => m.kind !== 0).length');
+    check('the radio\'s menu reads into the Settings view', want > 0 && rows === want && rows === SETTINGS_ROWS, [rows, want, SETTINGS_ROWS, await text('#set-why')]);
+  }
   await js(`document.querySelector('#set-tree tr[data-item="11"] [data-act=up]').click(); document.activeElement.blur()`); await until(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent === '51%'`);
   check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
-  await js(`document.querySelector('#pn-keys [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");
+  // off a phone the keys are drawn around the screen (#face), on a phone in the Front panel view (#pn-keys)
+  await js(`document.querySelector('#pn-keys [data-key=BW], #face [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");
   check('a front panel key reaches the radio', /^Pressed BW/.test(await text('#pn-why')), await text('#pn-why'));
   check('the FT8 panel shows for the demo radio', (await js("document.getElementById('ft8').hidden")) === false, await js("typeof window.OprotoFt8 + ' ' + Object.keys(window.pmrViews || {}) + ' ' + String(window.pmrViews && window.pmrViews.connected).slice(0, 80)"));
   await js("const m = document.getElementById('ft8-mode'); m.value = '2'; m.dispatchEvent(new Event('change'))");
   await js("document.getElementById('ft8-clock').click(); document.activeElement.blur()");
-  const ft8Rows = () => js("document.querySelectorAll('#ft8-table tbody tr').length");
-  await until("document.querySelectorAll('#ft8-table tbody tr').length >= 3", 20000); // one FT4 slot: up to 7.5 s
+  const ft8Rows = () => js("document.querySelectorAll('#ft8-act .dec').length");
+  await until("document.querySelectorAll('#ft8-act .dec').length >= 3", 20000); // one FT4 slot: up to 7.5 s
   check('FT4 decodes from the demo show in the FT8 panel', (await ft8Rows()) >= 3, [await text('#ft8-why'), await text('#ft8-state')]);
   check('the JS8 panel shows for the demo radio', (await js("document.getElementById('js8').hidden")) === false, '');
   await js("document.getElementById('js8-mode').value = '3'; document.getElementById('js8-set').click(); document.activeElement.blur()");
-  const js8Rows = () => js("document.querySelectorAll('#js8-frames tbody td.num').length + ' ' + document.querySelectorAll('#js8-msgs tbody td.utc').length");
-  await until("document.querySelectorAll('#js8-frames tbody td.num').length >= 1 && document.querySelectorAll('#js8-msgs tbody td.utc').length >= 1", 20000); // one Turbo slot: up to 6 s
+  const js8Rows = () => js("document.querySelectorAll('#js8-frames tbody td.num').length + ' ' + document.querySelectorAll('#js8-traffic li.tm').length");
+  await until("document.querySelectorAll('#js8-frames tbody td.num').length >= 1 && document.querySelectorAll('#js8-traffic li.tm').length >= 1", 20000); // one Turbo slot: up to 6 s
   check('JS8 Turbo frames and a message from the demo show in the JS8 panel', (await js8Rows()).split(' ').every(n => +n >= 1), [await js8Rows(), await text('#js8-why'), await text('#js8-state')]);
   await key('keyDown', 'ArrowUp', 'ArrowUp', 38); await key('keyUp', 'ArrowUp', 'ArrowUp', 38); await until("document.getElementById('freq').value === '14.075.000'");
   check('arrow up tunes 1 kHz', (await js("document.getElementById('freq').value")) === '14.075.000', await js("document.getElementById('freq').value"));
   await js("document.getElementById('cw-text').value = 'cq'; document.getElementById('cw-form').requestSubmit(); document.activeElement.blur()");
   await until("/^CQ/.test(document.getElementById('cw-rx').textContent)"); // about 0.9 s at 20 wpm, longer on a busy machine
   check('CW sent goes to the demo keyer and its text comes back', /^CQ/.test(await text('#cw-rx')), [await text('#cw-rx'), await text('#cw-why')]);
+  // "CQ" comes back as the demo keyer starts the Q, with the word's space still to key: until that ends the button reads
+  // "Sending CW. Stop", and a press there is the one stop (nav-stop), not a key-up
+  await until("document.getElementById('ptt').textContent === 'Hold to transmit'");
+  check('the CW send ends and the button is idle again', (await text('#ptt')) === 'Hold to transmit', [await text('#ptt'), await text('#cw-queue')]);
   const box = await js("JSON.stringify(document.getElementById('ptt').getBoundingClientRect())").then(JSON.parse);
   const x = box.x + box.width / 2, y = box.y + box.height / 2;
   await cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 }); await until("/^Transmitting/.test(document.getElementById('ptt').textContent)"); await wait(1600); // kept: the check is that PTT survives 1.6 s of wall time, so there is nothing to poll

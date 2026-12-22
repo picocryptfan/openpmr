@@ -1,0 +1,80 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * PMR-171 open firmware: FX.25 receive. FX.25 sends an unchanged AX.25 frame
+ * (flags, bit stuffing, FCS) inside a Reed-Solomon block, behind a 64-bit
+ * correlation tag, so a plain AX.25 receiver still reads the frame and an
+ * FX.25 receiver can fix bad bytes first. The Stensat specification could
+ * not be fetched; every value here comes from Dire Wolf 1.8.1's published
+ * source (wb2osz/direwolf, tag 1.8.1), cited by file and line, with no code
+ * copied:
+ *   src/fx25_init.c 76-78: RS over GF(2^8), field polynomial 0x11D, first
+ *     root 1, primitive element 1, 16, 32 or 64 parity bytes;
+ *   src/fx25_init.c 100-119: the tag values and block sizes (tags 1 to 11
+ *     used, 0 and 12 to 15 reserved or undefined);
+ *   src/fx25_init.c 120: a tag is taken with up to 8 bits wrong;
+ *   src/fx25_rec.c 170-226 and src/fx25_send.c 199-225: on air, the tag's
+ *     low byte first, then the data bytes, then the parity, every byte least
+ *     significant bit first, in the same data bits as plain AX.25 (after
+ *     NRZI, hdlc_rec.c 497-506). A short block's unsent data bytes count as
+ *     zeros between the data and the parity (fx25_send.c 166);
+ *   src/fx25_send.c 295-334: the data part is a flag, the stuffed frame and
+ *     its FCS, a flag, then flag bits to the end.
+ * Portable C11, no allocation, no hardware.
+ */
+#ifndef PK_FX25_H
+#define PK_FX25_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "ax25.h"
+#include "rs.h"
+
+#define FX25_BLOCK      255u    /* a full RS block, bytes */
+#define FX25_DATA_MAX   239u    /* most data bytes a tag carries */
+#define FX25_TAG_MIN    1u
+#define FX25_TAG_MAX    11u
+/* Bits of the 64 a tag may have wrong. Dire Wolf's number, with its reason:
+ * any two tags differ in 32 bits, so 8 can't confuse two tags, and Dire Wolf
+ * saw no false match from noise in two months at 1200 Bd. In random bits the
+ * chance of a match is about 3e-10 per tag per bit (sum of C(64, i) for i up
+ * to 8, over 2^64); a false match costs one failed RS decode. */
+#define FX25_TAG_CLOSE  8u
+/* the longest frame (no FCS) a block can hold: data less two flags and FCS */
+#define FX25_FRAME_MAX  (FX25_DATA_MAX - 4u)                        /* 235 */
+
+struct fx25_tag {
+    uint64_t value;
+    uint8_t n, k;               /* bytes sent: data and parity, data */
+};
+
+/* tag 1 to 11, or NULL */
+const struct fx25_tag *fx25_tag(unsigned num);
+/* the RS code a tag uses (NULL for no tag); for the tests' encoder */
+const struct rs_code *fx25_code(unsigned num);
+/* the tag within FX25_TAG_CLOSE bits of the last 64 bits (first bit in bit
+ * 0), or 0 */
+unsigned fx25_tag_find(uint64_t bits);
+
+enum fx25_why { FX25_OK = 0, FX25_BAD_RS, FX25_NO_FRAME, FX25_BAD_FCS };
+/* a received block (data at 0, zeros, parity at FX25_BLOCK - n + k), fixed
+ * in place: the frame's length (no FCS), the frame then at blk[0], or 0 with
+ * the reason in why. A correction that lands in the unsent zeros counts as
+ * FX25_BAD_RS. fixed gets the bytes corrected. */
+size_t fx25_block_decode(unsigned tag, uint8_t *blk, int *fixed, enum fx25_why *why);
+
+/* receive: data bits after NRZI, as the HDLC deframer takes them. While a
+ * block is being taken the tag search waits, as in Dire Wolf. RAM: 300 bytes. */
+struct fx25_rx {
+    uint64_t sr;                /* the last 64 bits, first in bit 0 */
+    uint16_t got;               /* bytes of the block taken */
+    uint8_t tag, busy, acc, nbits;
+    uint8_t blk[FX25_BLOCK];
+    uint32_t tags, frames, fixed, bad_rs, no_frame, bad_fcs;   /* counters */
+};
+
+void fx25_rx_init(struct fx25_rx *r);
+void fx25_rx_bit(struct fx25_rx *r, int bit, hdlc_frame_cb cb, void *ctx);
+static inline bool fx25_rx_busy(const struct fx25_rx *r) { return r->busy != 0; }
+
+#endif

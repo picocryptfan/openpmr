@@ -5,7 +5,7 @@
 # Refuses (nothing written) unless: NAME has the release-name form (tools/release-version.sh); OUTROOT is
 # outside every repository and OUTROOT/NAME does not exist; this repository (uhsdr/ is part of it, issue #2) is
 # clean, on a branch, and HEAD equals the branch on origin (read with ls-remote); and build/merge-check.txt ends in
-# "result pass" and DONE and its first line names HEAD (its short hash third).
+# "result pass" and DONE and its "checked commit <hash> tree <hash>" line names HEAD in full.
 # Then, into OUTROOT/NAME/: tools/toolchain-check.sh, tools/build-twice.sh OUTROOT/NAME, tools/source-archive.sh
 # HEAD OUTROOT/NAME/source, tools/release-files.sh OUTROOT/NAME, and notes.md: the name, today's UTC day,
 # the full hash, and the merge subjects since the main commit the newest OUTROOT/*/notes.md
@@ -34,9 +34,10 @@ for r in "$ROOT"; do
 done
 mc="$ROOT/build/merge-check.txt"
 [ -f "$mc" ] || die "no $mc: run tools/merge-check.sh (checklist 2.1)"
-read -r _ _ mshort _ < <(head -n1 "$mc")
+# the record's own line, as tools/merge-check.sh writes it (its first lines are the lock and the start)
+mfull=$(sed -n 's/^checked commit \([0-9a-f]\{40\}\) tree [0-9a-f]*$/\1/p' "$mc" | head -n1)
 M=$(git -C "$ROOT" rev-parse HEAD)
-case "$M" in "$mshort"*) ;; *) die "merge check names main ${mshort:-none}, HEAD is ${M:0:8}";; esac
+m8=${mfull:0:8}; [ "$mfull" = "$M" ] || die "merge check names main ${m8:-none}, HEAD is ${M:0:8}"
 tail -n2 "$mc" | grep -q '^DONE' || die "merge check is not finished (no DONE)"
 tail -n3 "$mc" | grep -qx 'result pass' || die "merge check did not pass: $(grep '^result' "$mc" | tail -n1)"
 

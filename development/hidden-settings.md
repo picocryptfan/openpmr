@@ -60,7 +60,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 
 Not settings: the firmware keeps them itself. Each has no row on purpose (menu-out-fix-2, -4, -7, 8 Dec).
 - `ZERO_LOC`, `NUMBER_OF_ENTRIES`, `VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_RELEASE`: the store's own bookkeeping (zero location, entry count, version).
-- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B).
+- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B). Volume and RF gain now also have rows of their own with no store id (ctl-rx), which read and set the same values, so the app can set them.
 - `TScal0_High`, `TScal1_High`, `TScal2_High`, `TScal3_High`, `TScal4_High`, `TScal5_High`: the six touch panel calibration words; no touch panel.
 - `SPECTRUM_MAGNIFY`, `SPECTRUM_DB_DIV`, `SPECTRUM_SIZE`, `Scope_Graticule_Ypos`: set by the panel's span and range keys and the main view's layout at start (`pmr171_uikeys_glue.c`, `pmr171_mainview_glue.c`).
 - `TX_AUDIO_COMPRESS`: the panel's compressor item (`pmr171_menu_glue.c`). `DIGI_MODE_CONF`: set by the mode keys and apps (`ts.digital_mode`).
@@ -96,3 +96,8 @@ The block, noise cut, spike cut, LED and snap rows act on ours as they did on UH
 
 ## CW offset row hidden (fix-130-2, 18 Dec 2026)
 - CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.
+
+## Frequency calibration row hidden (freqcal-hide, 20 Dec 2026)
+Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration, -1499 to 1499 tenths of a ppm) is hidden (`ST_M_NONE`) until something applies it; the owner said yes to hiding it on 20 Dec 2026. Why: its help tells the user to zero-beat a known signal and adjust it, but nothing on this radio acts on the value. The setter passes it to `Pmr171Osc_SetPPM` (`pmr171_osc_glue.c`), which ignores it: the Si5351 is not the LO here and is never retuned. The receive LO is the SPI4 PLL and the TX carrier comes from the BK4819 and the Si5351's CLK2, and the value corrects none of them.
+- Kept: the store id, the stored value and the setter. The row stays in the table under its id, so a path that sets a row by its id (the link's settings commands) still reads and sets it, as with the CW threshold above; it acts on nothing. Whether the link's menu read lists hidden rows was not traced in this job. Our CAT's calibration commands (0x55-0x64) are the stock's per-band values, not this one.
+- How it could work, and what a radio check needs: `docs/reports/freqcal.md`.

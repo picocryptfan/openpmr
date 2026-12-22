@@ -2,6 +2,9 @@
  * PMR-171 open firmware: a refused key-up says why (pmr171_txrefuse_glue.h). */
 #include "uhsdr_board.h"
 #include "pmr171_txrefuse_glue.h"
+#ifndef PMR171_RX_ONLY
+#include "cw_gen.h"
+#endif
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
 #endif
@@ -21,6 +24,9 @@ void Pmr171TxRefuse_Note(uint8_t reason)
     pending = reason;
     pmr171_txr_last = reason;
     pmr171_txr_count++;
+#ifndef PMR171_RX_ONLY
+    CwGen_AbortSending();   /* refusal-ends-send: the refused send ends; a press starts a new one */
+#endif
 }
 
 void Pmr171TxRefuse_Trip(uint8_t txpr_reason)

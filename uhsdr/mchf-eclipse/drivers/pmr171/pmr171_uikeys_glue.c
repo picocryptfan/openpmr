@@ -13,6 +13,8 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_keys_glue.h"   /* pmr171_linkdiag, pmr171_knobdiag */
 #include "pmr171_uiapps_glue.h"
+#include "pmr171_eepromcal_glue.h"   /* fix-66-4: Q2's step on a band not measured */
+#include "mainview.h"                 /* and its text (mv_fmt_unmeasured) */
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_ft8_glue.h"
@@ -250,11 +252,14 @@ static const BandInfo* band_file(uint32_t hz)
  * AM, as before. The knob does not come here: tuned out of a band, it keeps that band. */
 static void band_modes(uk_modes_t want, bool jump, bool lsb)
 {   /* sb-digi: band_to's modes after the band memory's; in DIGI the codec's own pick, not the side the memory left */
-    if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || (jump && ts.cw_lsb != lsb))
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"): a move leaves
+     * ts.cw_lsb clear, never puts back the side from before it (lsb); a side cleared here sets the mode again,
+     * so the CW receive offset follows */
+    const bool side = ts.cw_lsb || (jump && lsb);
+    ts.cw_lsb = false;
+    if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || side)
     {
         ts.digital_mode = (uint8_t)want.digital;
-        if (jump)
-            ts.cw_lsb = lsb;
         if (want.mode == DEMOD_DIGI)
             Pmr171ModeKey_DigiStart();
         RadioManagement_SetDemodMode((uint8_t)want.mode);
@@ -481,6 +486,8 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
     else
         uk_row_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
+    if (p->row[i].src == UK_SRC_PWR && Pmr171EepromCal_PwrUnmeasuredStep())   /* fix-66-4 (Q2) */
+        (void)mv_fmt_unmeasured(Pmr171EepromCal_PwrUnmeasuredStep(), t);
     if (st.panel == UK_P_DSP && p->row[i].src == UK_SRC_RX && p->row[i].ctl == RXP_NB)
     {   /* the NB's live pulse count beside its threshold */
         const size_t l = strlen(t);
@@ -629,7 +636,11 @@ static bool panel_set(unsigned i)
     {   /* dead-keys: set as the link sets a Settings row (a TX row is refused while TX is on), then what it took */
         const int row = st_find(uk_set_key(r->ctl));
         if (row >= 0)
-            (void)Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]);
+        {
+            const char *note;
+            if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
+                st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
+        }
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV
@@ -716,6 +727,26 @@ static void nb_count_poll(void)
             draw_panel(i);
     shown = n;
     at = HAL_GetTick();
+}
+
+/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain and Squelch set elsewhere (the app, CAT). */
+static void rx_follow_poll(void)
+{
+    const uk_panel_t* p = uk_panel(st.panel);
+    if ((st.panel != UK_P_AF && st.panel != UK_P_RF) || p == NULL || list_drawn < 0 || ts.menu_mode)
+        return;
+    for (int i = 0; i < p->nrows; i++)
+    {
+        const uk_row_t* r = &p->row[i];
+        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL))
+            continue;
+        const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, Pmr171Cat_RxGet(r->ctl), 0);
+        if (v != st.val[st.panel][i])
+        {
+            st.val[st.panel][i] = v;
+            draw_panel(i);
+        }
+    }
 }
 
 /* pa-panel: the Power panel follows a step set elsewhere (the app, CAT) while it is open. */
@@ -1084,6 +1115,7 @@ void Pmr171UiKeys_Poll(void)
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();
+    rx_follow_poll();
     Pmr171UiApps_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
     Pmr171UiModes_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
     if (Pmr171UiModes_Up())

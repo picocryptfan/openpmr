@@ -114,7 +114,8 @@ int main(void)
     CHECK(ts.dmod_mode == DEMOD_AM && set_mode_calls == 1 && display_calls == 1);
     reset(DEMOD_USB, TRX_MODE_RX);
     ft817_cmd(FT817_MODE_SET, 0x03);
-    CHECK(resp[0] == 0x00 && ts.dmod_mode == DEMOD_CW && ts.cw_lsb == true);
+    /* CW has no side on the PMR-171 (2550ff9c): CW-R is taken as CW */
+    CHECK(resp[0] == 0x00 && ts.dmod_mode == DEMOD_CW && ts.cw_lsb == false);
     reset(DEMOD_USB, TRX_MODE_RX);
     ft817_cmd(FT817_MODE_SET, 0x88);
     CHECK(resp[0] == 0x00 && ts.dmod_mode == DEMOD_FM && fmdev5k == false);

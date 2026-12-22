@@ -1117,6 +1117,11 @@ tun_icon_t tun_icon(const tun_t *t, int on)
     return t->failed ? TUN_ICON_FAILED : TUN_ICON_ON;
 }
 
+tun_icon_t tun_icon_tx(const tun_t *t, int on, int keyed)
+{
+    return t->lay && keyed ? TUN_ICON_KEYED : tun_icon(t, on);
+}
+
 _Bool tun_swr_trip_held(const tun_t *t)
 {
     return t->lay && t->phase != P_IDLE;

@@ -65,7 +65,13 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
-    if (!meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate))
+    static uint32_t reads_seen;   /* pa-record: each new good battery read to the last key-up's supply */
+    const bool avg = meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate);
+    if (m->bat_reads != reads_seen) {
+        reads_seen = m->bat_reads;
+        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, (uint16_t)ts.voltmeter_calibrate));
+    }
+    if (!avg)
         return false;
     bool changed = pwmt.voltage != m->battery_10mv;
     pwmt.voltage = m->battery_10mv;
@@ -138,7 +144,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
+    Pmr171TxCarrier_Reading(m->loop_fwd_w, m->loop_fit_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1;
+                                                              * pwr-watts-up-2: meter-fit's watts at x1 with power in watts */
     return true;
 }
 

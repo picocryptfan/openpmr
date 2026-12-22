@@ -260,7 +260,7 @@ WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
 FLASH_ROWS = ("verify-app", "verify-store", "save-store", "flash-state",
               "verify-protected", "store-check", "settings-read") + WRITE_ROWS     # need RDP level 0
-RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state")  # need --reset, level 0
+RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore", "core-state", "reset-run")  # need --reset, level 0
 READ_OPS = ("init", "mdw ", "mdb ", "sleep ", "echo ", "dump_image ", "shutdown")
 WRITE_OPS = READ_OPS + ("reset halt", "reset run", "flash write_image erase ",
                         "verify_image ", IWDG_KICK)
@@ -342,7 +342,9 @@ FAULT_CMDS = ["init", "halt", "mdw 0x%08x" % CFSR, "mwh 0x%08x 0x6808" % TEST_CO
               "reg faultmask 1", "mmw 0x%08x 0x00000100 0" % CCR,
               "reg pc 0x%08x" % TEST_CODE, "step", "reg pc", "mdw 0x%08x" % CFSR,
               "mdw 0x%08x" % BFAR, "reset run", "shutdown"]
+RESET_RUN_CMDS = ["init", "reset run", "shutdown"]   # reset-run: tools/usbctl's L5 and its last TX backstop
 RESET_ALLOWED = {
+    "reset-run": set(RESET_RUN_CMDS),
     "dtcm-reset": set(dtcm_cmds()) | {c for c in dtcm_cmds(APP_LO)
                                       if not c.startswith(("bp ", "rbp "))},
     "iwdg-reset": set(iwdg_cmds(False)) | set(iwdg_cmds(True)),
@@ -408,7 +410,22 @@ def load_screen():
         "pmr171_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.py"))
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
+    m.PASS_FDS = RL.fds()           # its openocd holds the radio's lock too
     return m
+
+
+def load_radiolock():
+    """tools/radiolock.py: the one lock every program that talks to the radio holds."""
+    if "openpmr_radiolock" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("openpmr_radiolock", os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "radiolock.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["openpmr_radiolock"] = m
+    return sys.modules["openpmr_radiolock"]
+
+
+RL = load_radiolock()
 
 
 def screen_row(args, rec, tmp):
@@ -886,7 +903,7 @@ def openocd(cmds, timeout, rec, title):
         argv += ["-c", c]
     try:
         p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=timeout)
+                           stderr=subprocess.STDOUT, text=True, timeout=timeout, pass_fds=RL.fds())
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
@@ -1097,14 +1114,29 @@ WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_wo
 
 
 def symbol_span(elf, sym, offset=0, words=None):
-    """(address, words) of sym in elf from byte offset on: word-aligned RAM inside the symbol,
-    SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS."""
+    """(address, words, None) of sym in elf from byte offset on: word-aligned RAM inside the
+    symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS.
+    A symbol under 4 bytes or not word-aligned: (address, words, (its address, its size)),
+    the aligned words that hold it."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
+    if addr % 4 or 0 < size < 4:          # a byte symbol: the aligned words holding it, read only
+        size = max(size, 1)
+        if offset or words is not None:
+            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words"
+                          % (sym, addr, size))
+        a, end = addr & ~3, (addr + size + 3) & ~3
+        n = (end - a) // 4
+        if n > SYM_MAX_WORDS:
+            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read"
+                          % (sym, addr, size, n, SYM_MAX_WORDS))
+        if not any(lo <= a and end <= hi for lo, hi in RAM_SPANS):
+            raise Refused("%s at 0x%08x, %d bytes: not RAM" % (sym, addr, size))
+        return a, n, (addr, size)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
         raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
@@ -1119,17 +1151,26 @@ def symbol_span(elf, sym, offset=0, words=None):
     a = addr + offset
     if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return a, n
+    return a, n, None
 
 
 def decode_symbol(reads, ctx, rec):
     """The symbol's two reads: pmr171_wspr_time field by field, any other as words."""
     a, n, sym, off = ctx["sym_a"], ctx["sym_n"], ctx["sym"], ctx.get("sym_off", 0)
     w0, w = words_at(reads, a, n, 0), words_at(reads, a, n, 1)
-    if w is None:
+    if w0 is None or w is None:
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
+    if ctx.get("sym_bytes"):
+        addr, size = ctx["sym_bytes"]
+        def pick(ws):
+            r = b"".join(x.to_bytes(4, "little") for x in ws)[addr - a:addr - a + size]
+            v = " (%d)" % int.from_bytes(r, "little") if size <= 4 else ""
+            return " ".join("%02x" % x for x in r) + v
+        return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)"
+                   % (sym, addr, size, "s" * (size > 1), n, "s" * (n > 1), a),
+                   "first read: %s" % pick(w0), "1 s later: %s" % pick(w)]
     head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
     if sym != SYM_DEFAULT or off:
         return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
@@ -1437,8 +1478,10 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C33   # 15: the words every image since TXL2 has
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C34   # 15: the words every image since TXL2 has
 TXL_WORDS_RAW = 20          # "TXL3", txlast-raw (issue #15): words 15-19, the detectors' counts at rest, first, steady, now
+TXL_WORDS_SUPPLY = 22       # "TXL4", pa-record-2: words 20-21, the supply before and while keyed
+TXL_MAGIC_20 = 0x54584C33   # "TXL3": an image before pa-record-2's supply words, 20 words
 TXL_MAGIC_15 = 0x54584C32   # "TXL2": an image before txlast-raw, 15 words
 TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
@@ -1452,9 +1495,12 @@ def txlast_lines(reads, ctx):
     w = words_at(reads, ctx["txl"], ctx.get("txl_n", TXL_WORDS), 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] not in (TXL_MAGIC, TXL_MAGIC_15, TXL_MAGIC_14):
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_20, TXL_MAGIC_15, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
-    raw = w[0] == TXL_MAGIC and len(w) >= TXL_WORDS_RAW
+    if w[0] == TXL_MAGIC and len(w) < TXL_WORDS_SUPPLY:   # a TXL4 record in a smaller symbol: the ELF is not the image's
+        return ["last key-up: %s magic 0x%08x in a %d-word symbol, not %d: the ELF is not the running image's"
+                % (TXL_SYM, w[0], len(w), TXL_WORDS_SUPPLY)]
+    raw = w[0] in (TXL_MAGIC, TXL_MAGIC_20) and len(w) >= TXL_WORDS_RAW
     if w[1] == 0:
         return ["last key-up: none since start" + ("; detector counts now: forward %d, reflected %d"
                                                     % (w[19] & 0xFFFF, w[19] >> 16) if raw else "")]
@@ -1476,7 +1522,20 @@ def txlast_lines(reads, ctx):
             "steady %d/%d (the last %d of %d results), now %d/%d; step %d at the first result"
             % ("%d/%d" % (w[15] & 0xFFFF, w[15] >> 16) if w[15] else "not read", w[16] & 0xFFFF, w[16] >> 16,
                w[17] & 0xFFFF, w[17] >> 16, w[18] >> 8 & 0xFF, w[18] >> 16, w[19] & 0xFFFF, w[19] >> 16, w[18] & 0xFF)]
-            if raw else [])
+            if raw else []) + txl_supply(w)
+
+
+def txl_supply(w):
+    """pa-record: the supply before and while keyed, in volts, from a TXL4 record; none from an older one."""
+    if w[0] != TXL_MAGIC:
+        return []
+    rx, kd, lo, k = w[20] & 0xFFFF, w[20] >> 16, w[21] & 0xFFFF, w[21] >> 16
+    before = "%.2f V" % (rx / 100.0) if rx else "not read"
+    if not k:
+        return ["last key-up supply: receive before the key-up %s; no keyed read" % before]
+    return ["last key-up supply: receive before the key-up %s, keyed mean %.2f V, keyed low %.2f V (%d reads)%s"
+            % (before, kd / 100.0, lo / 100.0, k,
+               "; drop %.2f V mean, %.2f V at the low" % ((rx - kd) / 100.0, (rx - lo) / 100.0) if rx else "")]
 
 
 def txl_temp(v):
@@ -2060,7 +2119,8 @@ def prepare(args, tmp, dry_run):
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
-        ctx["sym_a"], ctx["sym_n"] = symbol_span(args.elf, ctx["sym"], ctx["sym_off"], args.words)
+        ctx["sym_a"], ctx["sym_n"], ctx["sym_bytes"] = symbol_span(args.elf, ctx["sym"],
+                                                                ctx["sym_off"], args.words)
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -2105,7 +2165,7 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
-        for n in (TXL_WORDS_RAW, TXL_WORDS):                              # txlast-raw: 20 words; before it 15
+        for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
                 break
@@ -2149,6 +2209,8 @@ def prepare(args, tmp, dry_run):
         return iwdg_cmds(False), ctx
     if row == "fault-ignore":
         return list(FAULT_CMDS), ctx
+    if row == "reset-run":
+        return list(RESET_RUN_CMDS), ctx
     if row == "core-state":
         ctx["syms"] = elf_symbols(args.elf) if args.elf else None
         ctx["tick"] = ctx["syms"].get("uwTick", (None,))[0] if ctx["syms"] else None
@@ -2561,7 +2623,7 @@ def openocd_poll(cmds, timeout, rec, title, press):
     for c in cmds:
         argv += ["-c", c]
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True)
+                         stderr=subprocess.STDOUT, text=True, pass_fds=RL.fds())
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
@@ -2959,7 +3021,7 @@ def run_watch(cmds, ctx, rec):
               ctx.get("stuck_s", WATCH_STUCK_S) * 1000)
     timeout = ctx["cap"] + 60
     p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.STDOUT, text=True)
+                         stderr=subprocess.STDOUT, text=True, pass_fds=RL.fds())
     killed = []
     timer = threading.Timer(timeout, lambda: (killed.append(1), p.kill()))
     timer.start()
@@ -3595,7 +3657,13 @@ def run_core(rec, cmds, ctx):
     return 0, s
 
 
-RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault}
+def run_reset_run(rec):
+    """`reset run` and nothing else: the core restarts from flash as at power-on."""
+    reset_pass("reset-run", RESET_RUN_CMDS, rec, "pass 1", "reset")
+    return 0, ["reset-run: reset run sent; the radio restarts"]
+
+
+RESET_RUNS = {"dtcm-reset": run_dtcm, "iwdg-reset": run_iwdg, "fault-ignore": run_fault, "reset-run": run_reset_run}
 
 
 def write_before(row, rec):
@@ -3937,10 +4005,24 @@ def on_stop(signum, frame):
 
 
 def main(argv=None):
+    """The row under the radio's lock (tools/radiolock.py) for the whole run, openocd included;
+    a dry run or a help request sends nothing, so it takes no lock."""
     av = sys.argv[1:] if argv is None else argv
-    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+    if "--dry-run" in av or "-h" in av or "--help" in av:
+        return row_main(av)
+    try:
+        with RL.hold("run.py " + " ".join(av)):
+            return row_main(av)
+    except RL.Busy as e:
+        print("refused: %s" % e)
+        return 2
+
+
+def row_main(argv):
+    av = argv
+    if av[:1] in (["tx-row"], ["tune-compare"]):        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py; tune-compare: tunecompare.py
         spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
-            os.path.abspath(__file__)), "txrows.py"))
+            os.path.abspath(__file__)), "txrows.py" if av[0] == "tx-row" else "tunecompare.py"))
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         return m.main(av[1:])
@@ -3992,7 +4074,9 @@ def main(argv=None):
                          "(default %d)" % WATCH_STUCK_S)
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
-                    "field by field); address and size from the ELF" % SYM_DEFAULT)
+                    "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
+                    "a byte or unaligned one (at most %d words) as the aligned words holding it, then its "
+                    "bytes and, up to 4 bytes, its value" % (SYM_DEFAULT, SYM_MAX_WORDS))
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
                     "at (a multiple of 4, e.g. 0x190)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "

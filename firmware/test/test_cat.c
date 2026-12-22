@@ -906,6 +906,10 @@ static void t_cat_fill(void)
     }
     CHECK(cat_spec_speed(31) == 0 && cat_p_spec_speed(0) == 31);    /* off reads 31, as set */
     CHECK(cat_spec_speed(32) == 1 && cat_p_spec_speed(1) == 30);    /* the stock's clamp to 30 */
+    /* r6-speed-2 (through rx-fixes' cat_p_spec_speed): 0x2E byte 16 reads off as 31, so a read written back by 0x24 keeps it off */
+    CHECK(cat_p_spec_speed(0) == 31 && cat_p_spec_speed(1) == 30 && cat_p_spec_speed(30) == 1);
+    for (int32_t s = 0; s <= 30; s++)
+        CHECK(cat_ctl_map(CAT_SPEC_RATE, cat_p_spec_speed(s), m) == 1 && m[0].v == s);
     /* cat-fill-2: the stock's power bar, W x 16 (range 0) or x 70 (range 1), truncated, at most 127 */
     CHECK(cat_po_bar(0, 1.0f) == 16 && cat_po_bar(0, 2.5f) == 40 && cat_po_bar(0, 7.9f) == 126);
     CHECK(cat_po_bar(0, 0.06f) == 0 && cat_po_bar(0, 8.0f) == 127 && cat_po_bar(0, 20.0f) == 127);
@@ -934,8 +938,12 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(1)) == 1 && is_echo() && cf_off == 0);
     CHECK(send1(CAT_IF_USB, CAT_POWER, D(0)) == 1 && is_echo() && cf_off == 1 && cf_off_echoed);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(31)) == 1 && cf_lcmd == CAT_SPEC_RATE && cf_lv == 31);
-    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 31);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(32)) == 1 && cf_lv == 30);   /* r6-speed: the stock's clamp, */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 30);   /* not off                      */
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(1)) == 1 && cf_lv == 1);   /* r6-speed-2: the edges */
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(30)) == 1 && cf_lv == 30);
+    CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(255)) == 1 && cf_lv == 30);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
     cf_busy = 1;                            /* recall-keyed-17: a swap or A=B refused: no reply, nothing done */
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(0)) == 0 && cf_sel == 1);

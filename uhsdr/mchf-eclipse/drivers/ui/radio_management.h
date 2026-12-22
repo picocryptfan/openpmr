@@ -128,6 +128,7 @@ extern const pa_power_levels_info_t mchf_power_levelsInfo;
 const pa_power_levels_info_t* RadioManagement_PowerLevels(void);
 uint8_t RadioManagement_PowerLevelMin(void);
 uint8_t RadioManagement_PowerStepSet(void);
+bool RadioManagement_Tuning(void);   /* review-66: a tune keyed or keying (RadioManagement_Tune) */
 /* steps-30-fix (L3): the step picker's top in this mode (0 not in steps), and the step set held to it, as shown */
 uint8_t RadioManagement_PowerStepTop(void);
 bool RadioManagement_PowerIsHigh(void);   /* steps-30-fix-4: H, the board's top step for its variant and mode */

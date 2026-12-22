@@ -292,7 +292,9 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     case CAT_ATU:            if (dl) level(c, h, clampi(d[0], 0, 2));   break;
     case CAT_SPAN:           if (dl) level(c, h, clampi(d[0], 0, 5));   break;
     case CAT_REF_LEVEL:      if (dl) level(c, h, clampi(d[0], 1, 20));  break;
-    case CAT_SPEC_RATE:      if (dl) level(c, h, clampi(d[0], 1, 31));  break;   /* 31 off (cat-fill-2) */
+    case CAT_SPEC_RATE:      /* 31 off (cat-fill-2); any other d0 the stock's clamp to 1-30 (r6-speed) */
+        if (dl) level(c, h, d[0] == 31 ? 31 : clampi(d[0], 1, 30));
+        break;
     case CAT_POWER_LEVEL:    if (dl) level(c, h, clampi(d[0], 0, 100)); break;
     case CAT_RIT:            /* 0x29: d0 - 60, as 0x2A (bw-cat-trace)       */
         if (dl) level(c, h, clampi(d[0], 0, 120) - 60);

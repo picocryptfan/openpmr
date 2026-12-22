@@ -125,10 +125,20 @@
     'Crypt can\'t seal this mode', 'a TX switching step failed',
     'a write at the last unkey failed: restart the radio', 'TX IF not known'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   TX_CHECKS_MORE[61] = 'band filter not set for the TX frequency'; // bandpath-fix (firmware/txrefuse)
+  // 57-60 and 62 are on master (docs/protocol.md); 63 is #255, 64 #251, 65 #283, 66 #299: a text for a code the
+  // firmware doesn't send yet is harmless (refusal-texts)
+  TX_CHECKS_MORE[57] = 'VHF/UHF drive values not confirmed yet';
+  TX_CHECKS_MORE[58] = 'FM drive value for this frequency not known yet';
+  TX_CHECKS_MORE[59] = 'power meter factor not known for this frequency';
+  TX_CHECKS_MORE[60] = 'CW practice is on';
+  TX_CHECKS_MORE[62] = 'tuner still switching: try again';
+  TX_CHECKS_MORE[63] = 'tuner relay positions not known';
+  TX_CHECKS_MORE[64] = 'TX is set off for this channel';
+  TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
+  TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
   TX_CHECKS_MORE[70] = 'V/UHF keys in FM only: other modes not read'; // fix-333-2 (firmware/txrefuse)
-  [[57, 'VHF/UHF drive values not confirmed'], [58, 'FM: a BK4819 path value not known here'],
-    [59, 'meter calibration not known here'], [60, 'CW practice on'], [62, 'tuner relays busy'],
-    [63, 'tuner relays state not known']].forEach(([c, t]) => { TX_CHECKS_MORE[c] = t; }); // fix-328: as docs/protocol.md
+  // the text for a TX check code; a code with no text shows its number
+  function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows
   function txStateRows(f) {
     const pins = (f.pins & 0x80) ? `PB1 ${f.pins & 1}, PA9 ${(f.pins >> 1) & 1}` : 'not set up';
@@ -887,9 +897,23 @@
   function fromHex(s) { const out = new Uint8Array(s.length / 2); for (let i = 0; i < out.length; i++) out[i] = parseInt(s.substr(i * 2, 2), 16); return out; }
 
   // A menu item's id on the link is the fork's menu number, which moves as entries are added, so a page finds an
-  // item by its label: one MENU_READ per session, shared; null when the radio has no such item or the read fails.
+  // item by its label. The radio sends MENU_ITEMs while its send buffer has room, then MENU_END with where to go on
+  // (the item count when all were read), so menuRead asks again from there until a page brings nothing new; it
+  // rejects as a request does. menuItems: one read per session, shared, [] when it fails.
+  async function menuRead(s) {
+    const all = [];
+    let first = 0;
+    for (let page = 0; page <= 0xFFFF; page++) {   // next rises every page and is a u16: the cap is never reached
+      const g = await s.request(0x80, { first, count: 0xFFFF - first || 1 }, [0x82], 0x81);
+      const items = (g && g.items) || [], next = g && g.end ? g.end.next : first;
+      all.push(...items);
+      if (!items.length || !(next > first)) break;
+      first = next;
+    }
+    return all;
+  }
   function menuItems(s) {
-    if (!s.menuRead) s.menuRead = s.request(0x80, { first: 0, count: 0xFFFF }, [0x82], 0x81).then(g => (g && g.items) || [], () => []);
+    if (!s.menuRead) s.menuRead = menuRead(s).catch(() => []);
     return s.menuRead;
   }
   async function menuItem(s, label) {
@@ -898,9 +922,9 @@
     return i ? i.item : null;
   }
 
-  const api = { menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
+  const api = { menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
     helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES, MODE_ROW, RADIO_MODES,
-    ACCESS_REASONS, PTT_REASONS, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
+    ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
