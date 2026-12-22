@@ -766,7 +766,7 @@ impl Link for PageLink {
 /// The server the page turned on, if any.
 #[derive(Default)]
 pub struct Rigctld {
-    run: Mutex<Option<(Server, Arc<PageLink>)>>,
+    run: Mutex<Option<(Server, Arc<dyn Link>)>>,
 }
 
 /// The page's answer wait: its link request times out at 1 s and a key-up's PTT_STATE wait at 1 s.
@@ -776,13 +776,14 @@ const PAGE_WAIT: Duration = Duration::from_millis(1500);
 #[tauri::command]
 pub async fn rigctld_start(
     state: tauri::State<'_, Rigctld>,
+    hubs: tauri::State<'_, crate::hub::Hubs>,
     port: u16,
     quiet: Option<u64>,
-    requests: tauri::ipc::Channel<Request>,
 ) -> Result<u16, String> {
     let old = state.run.lock().unwrap().take(); // stopped outside the lock: it may unkey through the page
     let _ = tauri::async_runtime::spawn_blocking(move || drop(old)).await; // off the async threads: it joins threads
-    let link = Arc::new(PageLink::new(Box::new(move |r| requests.send(r).is_ok()), PAGE_WAIT));
+    // A client of the hub, no longer of the page (docs/reports/app-hub.md); the page's requests channel is ignored.
+    let link: Arc<dyn Link> = Arc::new(crate::hub::HubLink::with_slot(hubs.slot.clone()));
     let server = Server::start_limited(port, link.clone(), quiet_setting(quiet)).map_err(|e| start_error(port, &e))?;
     let p = server.port();
     *state.run.lock().unwrap() = Some((server, link));

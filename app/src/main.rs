@@ -1,7 +1,8 @@
-// OpenPMR in its own window: the page in web/, built in, and the serial bridge (serial.rs) that link.js's
-// NativeTransport uses. One instance only, so two windows never fight over the radio's port.
+// OpenPMR in its own window: the page in web/, built in, and the radio's link in a hub (hub.rs) that link.js's
+// NativeTransport and the rigctld server use. One instance only, so two windows never fight over the radio's port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hub;
 mod rigctld;
 mod serial;
 
@@ -41,13 +42,13 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
-        .manage(serial::Ports::default())
+        .manage(hub::Hubs::default())
         .manage(rigctld::Rigctld::default())
         .invoke_handler(tauri::generate_handler![
             serial::serial_find,
-            serial::serial_open,
-            serial::serial_write,
-            serial::serial_close,
+            hub::hub_open,
+            hub::hub_write,
+            hub::hub_close,
             rigctld::rigctld_start,
             rigctld::rigctld_stop,
             rigctld::rigctld_reply,

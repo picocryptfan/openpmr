@@ -221,7 +221,7 @@
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();
-      if (this.connected && this.radio && now - (this.pingAt || 0) >= 2000) {
+      if (this.connected && this.radio && !this.t.hubPings && now - (this.pingAt || 0) >= 2000) { // the app's hub pings itself
         this.pingAt = now;
         this.send(T.PING, { token: now >>> 0 });
       }
@@ -325,13 +325,14 @@
       this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
       this.info = { usbVendorId: port.vid, usbProductId: port.pid };
       this.label = 'USB serial, ' + port.path;
+      this.hubPings = true; // the app's hub (app/src/hub.rs) owns the port and keeps the session open
     }
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
       events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
       this.closing = false;
-      this.id = await b.invoke('serial_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost() {
       if (this.closing) return;
@@ -340,12 +341,12 @@
     }
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('serial_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+      return this.bridge.invoke('hub_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
     }
     async close() {
       const first = !this.closing;
       this.closing = true;
-      if (first && this.id !== undefined) { try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ } }
+      if (first && this.id !== undefined) { try { await this.bridge.invoke('hub_close', { id: this.id }); } catch (e) { /* port gone */ } }
     }
   }
 
