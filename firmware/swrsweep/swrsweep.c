@@ -25,7 +25,8 @@ static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
 
 sws_err_t sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port)
 {
-    if (!port || !port->check || !port->select) return SWS_ERR_PORT;
+    if (!port || !port->check || !port->select || !port->split) return SWS_ERR_PORT;
+    if (port->split(port->ctx)) return SWS_ERR_SPLIT;
     if (c->lo_hz == 0 || c->hi_hz <= c->lo_hz) return SWS_ERR_RANGE;
     if (c->points < SWS_POINTS_MIN || c->points > SWS_POINTS_MAX) return SWS_ERR_POINTS;
     if (c->settle_ms < SWS_SETTLE_MIN_MS || c->settle_ms > SWS_SETTLE_MAX_MS) return SWS_ERR_SETTLE;
@@ -138,6 +139,7 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
 
     if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
     if (in->ptt) { stop(s, SWS_STOP_PTT, o); return; }
+    if (s->port.split(s->port.ctx)) { stop(s, SWS_STOP_SPLIT, o); return; }
     if (in->tripped != TXPR_OK && in->tripped != TXPR_VSWR_HIGH)
     {
         s->tripped = in->tripped;
@@ -213,6 +215,7 @@ const char *sws_err_text(sws_err_t e)
     static const char *const t[SWS_ERR_COUNT] = {
         "OK", "Bad range", "Bad points", "Bad settle", "Bad dwell",
         "Crosses a filter edge", "Not wired", "Sweep running",
+        "TX off: turn split off to sweep",   /* txr_text(TXR_SWEEP_SPLIT) */
     };
     return (unsigned)e < SWS_ERR_COUNT ? t[e] : "?";
 }
@@ -222,6 +225,7 @@ const char *sws_stop_text(sws_stop_t r)
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power not lowest", "TX dropped",
+        "Split turned on",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }

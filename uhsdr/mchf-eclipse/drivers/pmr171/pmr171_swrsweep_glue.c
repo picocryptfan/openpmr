@@ -36,6 +36,12 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
     return known != 0;
 }
 
+static _Bool split_on(void *ctx)
+{
+    (void)ctx;
+    return is_splitmode();   /* a key-up would send on the TX VFO, not the point */
+}
+
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
     if (active)
@@ -46,7 +52,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     sws_cfg_t c;
     sws_cfg_default(&c, lo, hi);
     c.live = live;
-    const sws_port_t p = { check, select_of, NULL };
+    const sws_port_t p = { check, select_of, NULL, split_on };
     const sws_err_t e = sws_start(&sw, &c, &p);
     if (e != SWS_OK)
         return sws_err_text(e);

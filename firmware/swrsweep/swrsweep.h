@@ -15,6 +15,8 @@
  * split, so no relay switches while keyed.  Power: the lowest step, asked for
  * before the key-up and checked every keyed tick.  The SWR trip is off only
  * while keyed (out.swr_scan); every other protection stops the sweep.
+ * Split (port.split): the sweep tunes the RX dial, and a split key-up sends on
+ * the TX VFO, so split on refuses the start (txrefuse's 71) and ends a sweep.
  */
 #ifndef PMR171_SWRSWEEP_H
 #define PMR171_SWRSWEEP_H
@@ -46,6 +48,7 @@ typedef enum {
     SWS_ERR_FILTER_EDGE,  /* the range crosses a filter relay edge, or a selection is unknown */
     SWS_ERR_PORT,         /* no check or select function */
     SWS_ERR_BUSY,         /* a sweep is running */
+    SWS_ERR_SPLIT,        /* split is on (txrefuse's TXR_SWEEP_SPLIT, 71) */
     SWS_ERR_COUNT
 } sws_err_t;
 
@@ -59,6 +62,7 @@ typedef enum {
     SWS_STOP_TOT,         /* keyed past TOT-TIMER, or past SWS_KEY_CAP_S with TOT off */
     SWS_STOP_POWER,       /* the power is not the lowest step */
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed */
+    SWS_STOP_SPLIT,       /* split turned on: a key-up would send on the TX VFO */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -76,6 +80,8 @@ typedef struct {
     /* The filter selection the switch picks for hz; 0: unknown. */
     _Bool (*select)(void *ctx, uint32_t hz, txp_sel_t *sel);
     void *ctx;
+    /* 1: split is on, so a key-up sends on the TX VFO, not the point tuned. */
+    _Bool (*split)(void *ctx);
 } sws_port_t;
 
 typedef struct {

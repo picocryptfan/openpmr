@@ -12,6 +12,11 @@
 #include "txpolicy.h"
 #include "txprotect.h"
 
+/* From 63 on, each reason names its PTT_STATE code itself, TXR_AT(code), so the branches
+ * that add reasons here give the same codes in any merge order.  A code another branch
+ * holds and master doesn't have yet is a gap: no text, txr_wire 0.  A new reason takes the
+ * next free code, and docs/protocol.md and the web app (web/oproto.js TX_CHECKS_MORE) name it. */
+#define TXR_AT(code) (TXR_FM_OPEN + (code) - 48)
 typedef enum {
     TXR_NONE = 0,
     /* the TX policy (txp_result_t), the same numbers */
@@ -40,7 +45,9 @@ typedef enum {
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
-    TXR_TUNER_RELAYS,   /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
+    TXR_TUNER_RELAYS = TXR_AT(63), /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
+    TXR_SWEEP_SPLIT = TXR_AT(71), /* sweep-split: split on at the SWR sweep's start or during it (the sweep tunes the
+                                   * RX dial, a split key-up sends on the TX VFO): the sweep refuses or ends, 71 */
     TXR_COUNT
 } txr_reason_t;
 

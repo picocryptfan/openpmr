@@ -14,6 +14,10 @@ int main(void)
     uint8_t seen[256] = { 0 };
     for (int r = TXR_NONE + 1; r < TXR_COUNT; r++) {
         const char *t = txr_text((txr_reason_t)r);
+        if (r > TXR_TUNER_RELAYS && !t[0]) {   /* a gap, a code another branch holds: nothing on the wire */
+            CHECK(txr_wire((txr_reason_t)r) == 0 && !txr_screen((txr_reason_t)r));
+            continue;
+        }
         CHECK(t[0] != 0);
         CHECK(strlen(t) <= TXR_TEXT_MAX);
         CHECK(!strncmp(t, "TX off: ", 8) || !strcmp(t, "TX lock is on"));
@@ -27,6 +31,9 @@ int main(void)
     }
     CHECK(txr_text(TXR_NONE)[0] == 0 && txr_wire(TXR_NONE) == 0 && !txr_screen(TXR_NONE));
     CHECK(txr_text(TXR_COUNT)[0] == 0 && txr_wire(TXR_COUNT) == 0 && !txr_screen(TXR_COUNT));
+    /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 keeps its code */
+    CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
+          && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63);
     /* the TX policy: the same numbers, so PTT_STATE's code is the txp_result_t the app knows */
     CHECK(txr_from_txp(TXP_OK) == TXR_NONE);
     CHECK(txr_from_txp(TXP_RESULT_COUNT) == TXR_NONE);
