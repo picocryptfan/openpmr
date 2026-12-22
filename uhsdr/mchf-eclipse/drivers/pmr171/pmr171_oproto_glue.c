@@ -459,10 +459,10 @@ static void panel_draw(uint8_t what, bool show, const struct op_port *p)
         PANEL_LINE(14, "to transmit?", fg);
         PANEL_LINE(28, "RIGHT: allow   LEFT: refuse", show ? White : Black);
     } else if (what == 5) {                 /* pair-prompt-2: the pair prompt */
-        const struct oppair_rec *w = &p->ctl.want;
-        const uint8_t n = w->name_len <= OPPAIR_NAME_MAX ? w->name_len : OPPAIR_NAME_MAX;
+        const struct oppair_rec *want = &p->ctl.want;   /* not w: that is the panel's width, which PANEL_LINE uses */
+        const uint8_t n = want->name_len <= OPPAIR_NAME_MAX ? want->name_len : OPPAIR_NAME_MAX;
         strcpy(line, "Pair ");
-        memcpy(line + 5, w->name, n);
+        memcpy(line + 5, want->name, n);
         line[5 + n] = 0;
         PANEL_LINE(0, line, fg);
         PANEL_LINE(14, "through the app?", fg);
