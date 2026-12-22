@@ -85,6 +85,49 @@ static void t_stock(void)
     er_n = 0; er_fail_at = 12;
     CHECK(su_stock_erase(&b, 6, 0, er, NULL) == FW_R_FLASH && er_n == 3, "store erase: a failed erase stops there (7)");
     er_fail_at = -1;
+
+    /* the missing row itself, the model stated and the radio's the same (7: no row) */
+    x = b; x.model = 7;
+    CHECK(su_begin_why(&ok, &x, 7, 0, 15000) == FW_R_MODEL, "stock: model 7 on radio 7, no layout row, is refused (5)");
+    er_n = 0;
+    CHECK(su_stock_erase(&x, 7, 0, er, NULL) == FW_R_IMAGE && er_n == 0, "store erase: model 7 on radio 7, no row, nothing");
+
+    /* stock mode checks the board's own model, never the setting */
+    CHECK(su_model(&b, 6, 1, 6) == 6, "model: stock, the board read as the PMR-171");
+    CHECK(su_model(&b, 6, 1, 7) == 7, "model: stock, the board's model, the setting at 6 aside");
+    CHECK(su_model(&b, 6, 0, 6) == FW_NOT_STATED, "model: stock, the board not known");
+    x = b; x.stock = 0;
+    CHECK(su_model(&x, 6, 0, 7) == 6, "model: an OpenPMR image, the setting as before");
+    CHECK(su_begin_why(&ok, &b, su_model(&b, 6, 1, 7), 0, 15000) == FW_R_MODEL, "stock: a board of model 7 with the setting at 6 is refused (5)");
+    CHECK(su_begin_why(&ok, &b, su_model(&b, 6, 0, 0), 0, 15000) == FW_R_MODEL, "stock: a board not known is refused (5)");
+    CHECK(su_begin_why(&ok, &b, su_model(&b, 7, 1, 6), 0, 15000) == 0, "stock: the board's 6 with the setting at 7 passes");
+    er_n = 0;
+    CHECK(su_go(&h, &b, FW_LINK_USB, su_model(&b, 6, 1, 7), 0, 15000, 1, er, NULL) == FW_R_IMAGE && er_n == 0,
+          "go: the board's model 7, nothing erased");
+
+    /* go: every refusal before the erase; the store erased only when the handoff follows */
+    er_n = 0;
+    CHECK(su_go(&h, &b, FW_LINK_USB, 6, 0, 15000, 0, er, NULL) == SU_R_NO_WRITER && er_n == 0, "go: no writer, nothing erased");
+    CHECK(su_go(&h, &b, FW_LINK_USB, 6, 0, SU_FLOOR_MV - 1, 1, er, NULL) == FW_R_FLOOR && er_n == 0, "go: under the floor, nothing erased (4)");
+    x = b; x.sha256[5] ^= 1u;
+    CHECK(su_go(&h, &x, FW_LINK_USB, 6, 0, 15000, 1, er, NULL) == FW_R_IMAGE && er_n == 0, "go: an unknown file, nothing erased (6)");
+    memset(&h, 0, sizeof h);
+    CHECK(su_go(&h, &b, FW_LINK_BT, 6, 0, SU_FLOOR_MV, 1, er, NULL) == 0 && er_n == 4 && er_list[0] == 10 && er_list[3] == 13,
+          "go: all checks pass, the store erased");
+    CHECK(h.stock == 1u && h.battery_mv == SU_FLOOR_MV && h.floor_mv == SU_FLOOR_MV && h.link == FW_LINK_BT,
+          "go: the handoff carries the reading that passed the floor");
+    {   /* the writer's own start checks, on what the handoff carries: none can refuse now */
+        fw_begin_t y;
+        memset(&y, 0, sizeof y);
+        y.size = h.image_size; memcpy(y.sha256, h.sha256, 32); memcpy(y.first, h.first, 32);
+        y.model = h.image_model; y.variant = h.image_variant; y.chunk = h.chunk; y.stock = h.stock;
+        CHECK(fw_check_stock(&y, h.model, h.variant) == 0 && fw_stock_known(&y, h.model) != NULL && h.battery_mv >= h.floor_mv,
+              "go: the writer's start takes the handoff (image, known file, floor)");
+    }
+    er_n = 0; er_fail_at = 11;
+    CHECK(su_go(&h, &b, FW_LINK_USB, 6, 0, 15000, 1, er, NULL) == FW_R_FLASH && er_n == 2, "go: a failed erase is told (7)");
+    er_fail_at = -1; er_n = 0; x = b; x.stock = 0;
+    CHECK(su_go(&h, &x, FW_LINK_USB, 6, 0, 15000, 1, er, NULL) == 0 && er_n == 0 && h.stock == 0u, "go: an OpenPMR image erases nothing");
 }
 
 int main(void)

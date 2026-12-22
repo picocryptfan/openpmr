@@ -223,7 +223,8 @@ static int erase_checked(fw_t *w, uint32_t s)
 }
 
 /* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank; in stock
-   mode up to the row's stock_last, with the store's sectors in that reach erased whatever they hold */
+   mode up to the row's stock_last. The store's sectors in that reach go on the list too, though su_stock_erase
+   left them blank before the handoff: erasing them again changes nothing in flash */
 static void plan_erase(fw_t *w)
 {
     uint32_t last = sector_of(FW_APP_BASE + w->padded - 1), top = w->stock ? stock_last(w->stock) : 9u;

@@ -33,6 +33,12 @@ static void add(uint8_t type, uint8_t index, const uint8_t *p, uint16_t len)
     blk.n_desc++;
 }
 
+int Pmr171Update_HasWriter(void)
+{
+    const uint32_t n = (uint32_t)(pmr171_fwprog_blob_end - pmr171_fwprog_blob);
+    return n != 0u && n <= 0x10000u;   /* Pmr171Update_Handoff's own test */
+}
+
 void Pmr171Update_Handoff(const fw_handoff_t *h)
 {
     USBD_HandleTypeDef *u = &hUsbDeviceFS;

@@ -514,3 +514,10 @@ test('every write path asks the stock list: the generic serial write and the ROM
   flow.dfu = { backup: { id: 1 }, write: async () => { throw new Error('written'); } };
   await assert.rejects(flow.write(NEW, null), /the test stock, the stock firmware/);
 });
+
+test('refusal words: reason 0 says nothing changed; a stock refusal 7 says the store may be gone', () => {
+  const U = require('../serial-update.js');
+  assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 0 }), /Nothing changed/);
+  assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 7 }, true), /settings and channels .* may be gone/);
+  assert.doesNotMatch(U.stateWords({ state: U.ST.REFUSED, reason: 7 }), /may be gone/);
+});

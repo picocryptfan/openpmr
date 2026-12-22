@@ -26,7 +26,13 @@
     8: 'the firmware didn\'t arrive whole. Write again, or write your backup',
   };
   const reasonWords = r => REASON[r] || 'for a reason this page doesn\'t know (' + r + ')';
-  function stateWords(f) {
+  // stock: the write was stock mode's, whose refusal with reason 7 comes after the store erase began
+  function stateWords(f, stock) {
+    if (f.state === ST.REFUSED && !f.reason) return 'The radio said no, with no reason given: another question may be ' +
+      'up on its screen, or this firmware has no writer for an update over the link. Nothing changed.';
+    if (f.state === ST.REFUSED && stock && f.reason === 7) return 'The radio\'s flash gave an error while it erased ' +
+      'OpenPMR\'s settings and channels (flash sectors 10-13), so some of them may be gone. The stock firmware wasn\'t ' +
+      'written; OpenPMR still runs. Write again; if it happens again, use the USB stick.';
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';
@@ -241,7 +247,7 @@
         throw new UpdateError('The radio didn\'t take the update: ' + e.message, 'refused');
       }
       this.note(st); this.confirmEnd = this.now() + this.o.confirmMs;
-      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st), 'refused'); }
+      if (st.state === ST.REFUSED || st.state === ST.IDLE) { await this.forget(s); throw new UpdateError(stateWords(st, j.stock), 'refused'); }
       if (progress && st.state === ST.CONFIRM) progress({ step: 'confirm' });
     }
     // a refusal from the radio's own firmware: it runs, so its flash is whole and the mark goes
@@ -277,8 +283,7 @@
             break;
           case ST.IDLE: case ST.REFUSED:
             if (this.ended) break;                              // the new firmware, before its HELLO again
-            await this.forget(s);
-            throw new UpdateError(stateWords(st), 'refused');
+            { const stock = !!(this.job && this.job.stock); await this.forget(s); throw new UpdateError(stateWords(st, stock), 'refused'); }
           case ST.ERASING: say({ step: 'erase', done: st.erased, total: st.to_erase }); break;
           case ST.RECEIVING: case ST.WAITING:
             if (st.size !== this.job.size || !same(st.sha256, this.job.sha)) { await this.begin(s, progress); continue; }

@@ -120,7 +120,24 @@ test('match: a listed release in its file, padded, a copy of sectors 1-9 or a wh
 
 test('a file past sector 9 (the size of the V3.7.7 file) is refused with the stick named', async () => {
   const r = await K.recognise(image(1369200, 5), radio, { known });
-  assert.equal(r.ok, false); assert.match(r.why, /V3\.7\.7/); assert.match(r.why, /USB stick/);
+  assert.equal(r.ok, false); assert.match(r.why, /sectors 1-9/); assert.match(r.why, /USB stick/);   // model 7: no row
+});
+
+test('V3.7.7\'s size on the PMR-171: recognised as the file and in a flash read, to sector 11; past it refused', async () => {
+  const V = image(1369200, 9), k6 = [{ model: 6, name: 'the test 3.7.7', size: V.length, sha256: hex(V) }], pmr = { model: 6 };
+  const r = await K.recognise(V, pmr, { known: k6 });
+  assert.equal(r.ok, true, r.why); assert.equal(r.form, 'file'); assert.equal(r.name, 'the test 3.7.7');
+  assert.equal(r.image.length, 1369216); assert.deepEqual(r.image.subarray(0, V.length), V);
+  const dump = new Uint8Array(K.DUMP).fill(0xFF); dump.set(V, I.APP_BASE - I.FLASH);
+  const d = await K.recognise(dump, pmr, { known: k6 });
+  assert.equal(d.ok, true, d.why); assert.equal(d.form, 'dump');
+  assert.equal((await K.match(dump, { known: k6 })).name, 'the test 3.7.7');
+  const area = new Uint8Array(0x160000).fill(0xFF); area.set(V);
+  assert.equal((await K.recognise(area, pmr, { known: k6 })).form, 'area');
+  const big = await K.recognise(image(0x160000 + 32, 9), pmr, { known: k6 });
+  assert.equal(big.ok, false); assert.equal(big.form, 'big'); assert.match(big.why, /sectors 1-11/);
+  const other = await K.recognise(V, { model: 7 }, { known: k6 });   // no row: 1-9, so too big for this radio
+  assert.equal(other.ok, false); assert.equal(other.form, 'big');
 });
 
 test('stock mode reaches sector 11 for the PMR-171 only: checkImage by stockEnd, the list checked by its model\'s row', () => {

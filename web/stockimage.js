@@ -39,24 +39,27 @@
   }
   async function sha256hex(b) { return hexOf(new Uint8Array(await subtle().digest('SHA-256', b))); }
 
-  // the part of a file that sits from sector 1 on: a whole flash read is cut to sectors 1-9
-  function region(bytes) {
+  // the part of a file that sits from sector 1 on, to the model's stockEnd (1-11 on the PMR-171, 1-9 with no row;
+  // with no model, the widest row's): a whole flash read is cut there, and a file past it is 'big'
+  const TOP = Math.max(I.APP_END, ...Object.keys(STOCK_LAST).map(m => stockEnd(Number(m))));
+  function region(bytes, model) {
     const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
-    if (b.length === DUMP) return { form: 'dump', bytes: b.subarray(I.APP_BASE - I.FLASH, I.APP_END - I.FLASH) };
-    if (b.length > AREA) return { form: 'big', bytes: b };
-    return { form: b.length === AREA ? 'area' : 'file', bytes: b };
+    const end = typeof model === 'number' ? stockEnd(model) : TOP, last = (end - I.FLASH) / I.SECTOR - 1;
+    if (b.length === DUMP) return { form: 'dump', last, bytes: b.subarray(I.APP_BASE - I.FLASH, end - I.FLASH) };
+    if (b.length > end - I.APP_BASE) return { form: 'big', last, bytes: b };
+    return { form: b.length === AREA || b.length === end - I.APP_BASE ? 'area' : 'file', last, bytes: b };
   }
 
   // radio: the session's HELLO_ACK fields (model). opts.known replaces KNOWN (tests).
   // { ok, form, image (padded with 0xFF to 32), model, variant, name } or { ok: false, form, why }
   async function recognise(bytes, radio, opts) {
     const known = (opts && opts.known) || KNOWN;
-    const r = region(bytes), b = r.bytes;
+    const r = region(bytes, radio && radio.model), b = r.bytes;
     const no = why => ({ ok: false, form: r.form, why });
     if (!b.length) return no('The file is empty. Nothing was written.');
-    if (r.form === 'big') return no('The file is ' + b.length + ' bytes: more than sectors 1-9 hold, and not a whole ' +
-      '2 MB flash read, so the radio\'s writer can\'t take it (the stock V3.7.7 file is one of these). Nothing was ' +
-      'written. The USB stick writes it (FW-NEW.bin, see the install guide).');
+    if (r.form === 'big') return no('The file is ' + b.length + ' bytes: more than sectors 1-' + r.last + ' hold, and not a ' +
+      'whole 2 MB flash read, so the radio\'s writer can\'t take it. Nothing was written. The USB stick writes it ' +
+      '(FW-NEW.bin, see the install guide).');
     if (!radio || typeof radio.model !== 'number') return no('Connect the radio first: the page needs to know its model.');
     if (!known.length) return no('This app doesn\'t list any stock firmware files yet, so it can\'t check this one. ' +
       'Nothing was written. The USB stick still works (FW-NEW.bin, see the install guide).');

@@ -25,6 +25,22 @@ uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint
 uint8_t su_stock_erase(const fw_begin_t *b, uint8_t model, uint8_t variant,
                        int (*erase)(void *ctx, uint32_t sector), void *ctx);
 
+/* The model the BEGIN's checks and the handoff use. An OpenPMR image: the saved setting, as HELLO_ACK states it.
+ * Stock mode: only the board's own model, read at start-up (board_known: rfp_board_known), else FW_NOT_STATED,
+ * which no layout row or known file names, so stock mode is refused (5). A TBR-119 or Q900 with the setting left at
+ * 6 is never written a PMR-171 file. */
+uint8_t su_model(const fw_begin_t *b, uint8_t setting, int board_known, uint8_t board_model);
+
+/* su_go's answer when this image carries no writer: nothing was done; the link is told "refused" with reason 0. */
+#define SU_R_NO_WRITER 0xFFu
+/* The confirm's Yes, up to the handoff. Every refusal that can still come is checked before stock mode's store
+ * erase, so the store is erased only when the handoff follows: a writer in this image (writer nonzero, else
+ * SU_R_NO_WRITER), then the floor on battery_mv, the one reading the writer is handed (else FW_R_FLOOR), then in
+ * stock mode su_stock_erase (FW_R_IMAGE: nothing erased; FW_R_FLASH: an erase failed, part of the store may be
+ * gone). FW_R_NONE: h is filled (su_handoff_fill, the same reading) and the handoff goes. */
+uint8_t su_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+              uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sector), void *ctx);
+
 /* The writer's handoff block from the confirmed BEGIN (docs/serial-update.md §1): magic, version and
  * size; the link BEGIN came on (enum fw_link); this radio's model and variant; the image's size,
  * SHA-256, first 32 bytes, model, variant and chunk; the battery reading (capped at 65,535 mV) and

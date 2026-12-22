@@ -13,6 +13,25 @@ uint8_t su_begin_why(const fu_env_t *e, const fw_begin_t *b, uint8_t model, uint
     return FW_R_NONE;
 }
 
+uint8_t su_model(const fw_begin_t *b, uint8_t setting, int board_known, uint8_t board_model)
+{
+    if (!b->stock) return setting;
+    return board_known ? board_model : FW_NOT_STATED;
+}
+
+uint8_t su_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+              uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sector), void *ctx)
+{
+    if (!writer) return SU_R_NO_WRITER;
+    if (battery_mv < SU_FLOOR_MV) return FW_R_FLOOR;
+    if (b->stock) {
+        const uint8_t r = su_stock_erase(b, model, variant, erase, ctx);
+        if (r != FW_R_NONE) return r;
+    }
+    su_handoff_fill(h, b, link, model, variant, battery_mv);
+    return FW_R_NONE;
+}
+
 int su_hash_start(su_hash_t *h, uint32_t size)
 {
     if (size > FW_IMAGE_MAX) return -1;
