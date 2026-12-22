@@ -13,16 +13,18 @@
   // chan-steps: a radio whose CHAN_INFO lists POWER_STEP keeps a power step per channel (0 as the VFO, 1-25);
   // other models keep their power levels in watts, by the model's own table.
   const steps = info => !!(info && (info.fields & (1 << O.TAG_OF.power_step)));
-  function powerOptions(info) {
-    if (steps(info)) return [['as VFO', 0], ...Array.from({ length: O.CHAN_STEP_MAX }, (_, n) => ['step ' + (n + 1), n + 1])];
+  // steps-30-fix: top, the radio's highest step for the channel's mode (O.stepTop); 25 when not given (an older radio)
+  const topOf = top => Math.min(top || O.STEP_TOP_OLD, O.CHAN_STEP_MAX);
+  function powerOptions(info, top) {
+    if (steps(info)) return [['as VFO', 0], ...Array.from({ length: topOf(top) }, (_, n) => ['step ' + (n + 1), n + 1])];
     return [['', '']].concat((info ? info.power_dw : []).map((p, n) => [p / 10 + ' W', n]));
   }
-  const bulkPowerLabel = info => steps(info) ? 'power step, 1-' + O.CHAN_STEP_MAX : 'power W'; // bulkPower asks for watts without info
+  const bulkPowerLabel = (info, top) => steps(info) ? 'power step, 1-' + topOf(top) : 'power W'; // bulkPower asks for watts without info
   // The bulk edit's power: the fields to set, or { error } to show.
-  function bulkPower(v, info) {
+  function bulkPower(v, info, top) {
     if (steps(info)) {
       const s = String(v).trim() === '' ? NaN : Number(v);
-      if (!Number.isInteger(s) || s < 0 || s > O.CHAN_STEP_MAX) return { error: 'Type a power step from 1 to ' + O.CHAN_STEP_MAX + ', or 0 to use the VFO’s.' };
+      if (!Number.isInteger(s) || s < 0 || s > topOf(top)) return { error: 'Type a power step from 1 to ' + topOf(top) + ', or 0 to use the VFO’s.' };
       return { power_step: s };
     }
     const w = parseFloat(v) * 10, p = info ? info.power_dw : [];

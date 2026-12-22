@@ -94,7 +94,7 @@ enum st_row {
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
     ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
     ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD,
-    ST_R_FWUPDATE, ST_R_MODEL_ASK,
+    ST_R_FWUPDATE, ST_R_RESETSTORE, ST_R_MODEL_ASK,   /* store-v2-fix-4: Reset store shown only while the store is closed (ua_state_t store_closed); store-v3-fix: second, after Firmware update, as in the table */
     ST_R_CHAN_IMPORT, ST_R_CHAN_SETS, ST_R_INFO_FW, ST_R_INFO_BASED, ST_R_INFO_BUILD, ST_R_INFO_BL, ST_R_INFO_CPU,   /* settings-g11 */
     ST_R_INFO_FLASH, ST_R_INFO_RF, ST_R_INFO_RAM, ST_R_INFO_EEPROM, ST_R_INFO_CODEC, ST_R_INFO_RTC, ST_R_INFO_LICENCE,
     ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,
@@ -135,6 +135,9 @@ char st_text_step(char c, int dir);
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
 int32_t st_step(unsigned row, int32_t stored, int dir);
+/* steps-30-fix-4: the board's top power step for its variant and mode, the glue's RadioManagement_PowerStepTop;
+ * 0 (the weak default): Tune power's own 30 */
+int32_t st_step_top(void);
 /* settings-g7-10: the hop rates the hop glue takes (1 2 4 5 8 10 20 25 40 50 a second): dir 0 the rate at or below v, else the next one up or down */
 int32_t st_hop_rate(int32_t v, int dir);
 /* the hop step in kHz, the knob's step for Hop start and Hop end: the hop glue's; a weak 25 here when no glue links (host tests) */

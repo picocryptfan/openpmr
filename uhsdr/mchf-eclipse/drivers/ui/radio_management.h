@@ -102,7 +102,7 @@ typedef enum
     PA_LEVEL_LOW,
     PA_LEVEL_MINIMAL,
 #ifdef PMR171_BOARD
-    PA_LEVEL_TUNE_KEEP_CURRENT = 25   /* power-steps-3: past the PMR-171's 25 steps, levels 0-24 */
+    PA_LEVEL_TUNE_KEEP_CURRENT = 30   /* steps-30: past the PMR-171's 30 steps, levels 0-29 */
 #else
     PA_LEVEL_TUNE_KEEP_CURRENT
 #endif
@@ -121,13 +121,19 @@ typedef struct {
 
 extern const pa_power_levels_info_t mchf_power_levelsInfo;
 #ifdef PMR171_BOARD
-#define PMR171_POWER_STEPS 25u   /* power-steps-3: the PMR-171 family's power is a step 1-25, level 25 - step */
+#define PMR171_POWER_STEPS 30u   /* steps-30: the PMR-171 family's power is a step 1-30, level 30 - step; above 25 drawn red */
 #endif
 /* power-steps: the levels in use (the PMR-171's 20 steps, or UHSDR's five), the lowest level (the fold-back's),
  * the step set and the step in effect (0 when the levels are UHSDR's) */
 const pa_power_levels_info_t* RadioManagement_PowerLevels(void);
 uint8_t RadioManagement_PowerLevelMin(void);
 uint8_t RadioManagement_PowerStepSet(void);
+/* steps-30-fix (L3): the step picker's top in this mode (0 not in steps), and the step set held to it, as shown */
+uint8_t RadioManagement_PowerStepTop(void);
+bool RadioManagement_PowerIsHigh(void);   /* steps-30-fix-4: H, the board's top step for its variant and mode */
+uint8_t RadioManagement_PowerStepTopIn(int fm);   /* steps-30-fix: the top outside FM (0) or in FM (1), 0 not in steps */
+uint8_t RadioManagement_PowerStepStock(void);     /* steps-30-fix: the stock's top drive, a step above it drawn red */
+uint8_t RadioManagement_PowerStepShown(void);
 bool RadioManagement_SetPowerStep(uint8_t step);   /* pa-panel: the link's STATE_SET and the PA panel; false when not in steps */
 uint8_t RadioManagement_PowerStep(void);
 
@@ -352,6 +358,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
 uint32_t RadioManagement_Dial2TuneFrequency(const uint32_t dial_freq, uint8_t txrx_mode);
 #ifdef PMR171_BOARD
 void RadioManagement_SetHWFiltersForTune(uint32_t tune_freq);   // the band filters for a tune frequency (Hop off)
+extern float pmr171_pf_cap;   // recall-follow-3: the drive factor's cap around SetPowerLevel, negative none
 #endif
 void RadioManagement_HandlePttOnOff(void);
 void RadioManagement_MuteTemporarilyRxAudio(void);

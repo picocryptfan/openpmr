@@ -17,6 +17,7 @@ stub_rcc_t stub_rcc;
 static uint32_t kr_at_tx_off, pr_at_tx_off, rlr_at_tx_off;   /* the IWDG when TX goes off */
 static uint32_t pc_at_tx_off, lr_at_tx_off;                   /* the record's PC and LR when TX goes off */
 stub_scb_t stub_scb;
+volatile pmr171_diag_t pmr171_diag;           /* Pmr171Power_HoldEarly's copy of RCC_RSR */
 static char ev[64];
 static int nev, fails;
 static jmp_buf jb;
@@ -42,19 +43,19 @@ static void t_tx_off_first(void)
     CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == 0xFFFu && stub_iwdg.KR == 0xAAAAu);   /* then about 32 s */
     CHECK(FAULT_WORDS[3] == WDG_MAGIC);
     CHECK(ev[0] == 't' && strchr(ev, 'g') && ev[nev - 1] == 'r');   /* TX off before any guarded read */
-    CHECK(Pmr171Fault_BootFaults() == 1u);
+    CHECK(count_get() == 1u);
     fault();
-    CHECK(ev[0] == 't' && Pmr171Fault_BootFaults() == 2u);
+    CHECK(ev[0] == 't' && count_get() == 2u);
 }
 
 static void t_count_stops(void)
 {
     boot_done = false;
-    words(98); fault(); CHECK(Pmr171Fault_BootFaults() == 99u);
-    fault(); CHECK(Pmr171Fault_BootFaults() == 99u);                /* not 100, read as 0: the store stays shut */
-    words(2); boot_done = false; Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 0u);
-    words(3); Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 3u);
-    boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
+    words(98); fault(); CHECK(count_get() == 99u);
+    fault(); CHECK(count_get() == 99u);                /* not 100, read as 0: the store stays shut */
+    words(2); boot_done = false; Pmr171Fault_BootDone(); CHECK(count_get() == 0u);
+    words(3); Pmr171Fault_BootDone(); CHECK(count_get() == 3u);
+    boot_done = true; words(2); fault(); CHECK(count_get() == 0u);   /* after the boot: cleared */
 }
 
 /* The next boot: refreshes the IWDG with or without the mark (RCC_CSR not looked at), and
@@ -133,6 +134,81 @@ static void t_no_start_key(void)
     CHECK(inside == 1 && start == 1 && outside == 0);
 }
 
+/* store-v2-fix 1: only faults inside the store's own boot code count toward closing it */
+static void t_store_faults(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false;
+    fault(); fault(); fault();
+    CHECK(count_get() == 3u && Pmr171Fault_StoreFaults() == 0u);
+    for (int i = 0; i < 3; i++) { Pmr171Fault_StoreBegin(); fault(); }
+    CHECK(Pmr171Fault_StoreFaults() == 3u);
+    Pmr171Fault_StoreBegin(); Pmr171Fault_StoreEnd(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 3u);           /* outside it: no change */
+    Pmr171Fault_BootDone();
+    CHECK(Pmr171Fault_StoreFaults() == 0u);           /* the closed boot got through: the next reset tries the store */
+    /* store-v2-fix-3 2: a mark a watchdog reset left in the store is cleared at the next boot's start */
+    boot_done = false; FAULT_WORDS[4] = STORE_MARK; Pmr171Fault_WdgBoot(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 0u && FAULT_WORDS[4] == 0u);
+    /* store-v2-fix-3 5: Reset store clears the count */
+    for (int i = 0; i < 3; i++) { Pmr171Fault_StoreBegin(); fault(); }
+    CHECK(Pmr171Fault_StoreFaults() == 3u);
+    Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_StoreFaults() == 0u);
+}
+/* store-asks 2: every boot fault counts toward closing the store; a boot that gets through clears
+ * the count below 3, so a fault then a good start never adds up; Reset store clears it */
+static void t_count_any(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false;
+    fault(); CHECK(Pmr171Fault_Count() == 1u);
+    Pmr171Fault_BootDone(); CHECK(Pmr171Fault_Count() == 0u);
+    boot_done = false; fault(); fault(); fault();
+    CHECK(Pmr171Fault_Count() == 3u && Pmr171Fault_StoreFaults() == 0u);
+    Pmr171Fault_StoreClear(); CHECK(Pmr171Fault_Count() == 0u && Pmr171Fault_StoreFaults() == 0u);
+}
+/* store-v2-fix-5 3: a fault in an interrupt while the mark is set is not the store's;
+ * 5: a watchdog reset (a hang) with the mark still set is, counted at the next boot */
+static void t_store_irq_hang(void)
+{
+    uint32_t *frame = (uint32_t *)0x2001FE00u;
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false; stub_rcc.RSR = 0;
+    frame[7] = 0x01000035u; fault_frame = frame;                  /* stacked xPSR: exception 53, an interrupt */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 0u && count_get() == 1u && FAULT_WORDS[4] == 0u);
+    frame[7] = 0x01000000u;                                       /* thread mode: the store's own */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    fault_frame = NULL;                                           /* no frame read: counted, as before */
+    Pmr171Fault_StoreBegin(); fault();
+    CHECK(Pmr171Fault_StoreFaults() == 2u);
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 3u && FAULT_WORDS[4] == 0u && stub_rcc.RSR == 0u);   /* flags removed */
+    Pmr171Fault_WdgBoot(); CHECK(Pmr171Fault_StoreFaults() == 3u);   /* once */
+    memset((void*)FAULT_WORDS, 0, 32);                            /* no count yet: the hang still counts */
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && count_get() == 0u);
+    stub_rcc.RSR = 0x00400000u; Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();   /* another reset: not counted */
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    boot_done = true; Pmr171Fault_StoreBegin(); boot_done = false;   /* a mark set after the boot got through */
+    stub_rcc.RSR = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && FAULT_WORDS[4] == 0u);   /* as a fault then: not counted */
+}
+/* store-v3-fix-3 3 (store-v3-review finding 3): on the radio Pmr171Power_HoldEarly has cleared RCC_RSR
+ * and kept it in pmr171_diag.rcc_rsr before WdgBoot: a watchdog reset is counted from that copy, and
+ * nothing else is */
+static void t_hang_after_hold(void)
+{
+    memset((void*)FAULT_WORDS, 0, 32); boot_done = false; fault_frame = NULL;
+    stub_rcc.RSR = 0; pmr171_diag.rcc_rsr = RCC_RSR_IWDG1RSTF;
+    Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u && FAULT_WORDS[4] == 0u);
+    Pmr171Fault_WdgBoot(); CHECK(Pmr171Fault_StoreFaults() == 1u);   /* once: the mark is gone */
+    pmr171_diag.rcc_rsr = 0x00400000u;                            /* a power-on or pin reset: not counted */
+    Pmr171Fault_StoreBegin(); Pmr171Fault_WdgBoot();
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    pmr171_diag.rcc_rsr = RCC_RSR_IWDG1RSTF; Pmr171Fault_WdgBoot();   /* a watchdog reset with no mark */
+    CHECK(Pmr171Fault_StoreFaults() == 1u);
+    pmr171_diag.rcc_rsr = 0;
+}
 /* The stall guard (issue #152): keyed with no main loop pass for PMR171_STALL_MS ms, the record
  * (no fault status, IPSR 15, the stacked PC and LR), the watchdog started, TX off, the reset. */
 #define STALL_FRAME ((uint32_t *)0x20000800u)   /* in the mapped heartbeat page: RAM to frame_word */
@@ -281,18 +357,22 @@ int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
-    void* h = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
-    if (h != (void*)0x20000000u) { printf("fault: can't map 0x20000000\n"); return 2; }
+    void* hb = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
+    if (hb != (void*)0x20000000u) { printf("fault: can't map 0x20000000 (the heartbeat, written with a frame)\n"); return 2; }
     t_tx_off_first();
+    t_store_faults();
+    t_store_irq_hang();
+    t_hang_after_hold();
     t_count_stops();
     t_wdg_boot();
     t_no_start_key();
     t_wdg_start();
     t_kick_thread_only();
+    t_count_any();
     t_stall();
     t_stall_mark_in_loop();
     t_wdg_keyed();
     t_keyed_until_run();
-    printf("fault: %s\n", fails ? "FAILED" : "10/10 tests passed");
+    printf("fault: %s\n", fails ? "FAILED" : "14/14 tests passed");
     return fails ? 1 : 0;
 }

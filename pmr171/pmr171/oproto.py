@@ -67,6 +67,7 @@ CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
 CAP_TUNER = 1 << 23                               # TUNER_STATE
 CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
+CAP_CHS2 = 1 << 30                                # the store is CHS2 (store-v3-2)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6

@@ -1,0 +1,15 @@
+# store-run: the script for the store's device run (written and dry-run here; the coordinator runs it on the radio)
+
+Agent: pmr171-dev, Opus high (the owner's settings, keys and channels; flash writes to sectors 10-13 over SWD). Call budget 45, hard: 8 for reading, 27 for the runner changes, the script and their tests, 10 for the checks and the report. Never guess (a hard rule since 8 Dec 2026): what you can't check, say is not known and what would settle it. No device, no `openocd` against the radio, no USB serial port: everything here runs against the runner's stand-in (`tools/swd/test_run.py`'s rig) or `--dry-run`.
+
+Worktree `/home/user/Work/pmr171-wt/store-v2`, branch `store-v2` in both repositories (main 067faf83, fork 035dbc90). Read `docs/reports/store-v2.md` (the Next), `docs/reports/store-v2-review-2.md` finding 4 and `store-v2-review-3.md`'s device notes, `docs/device-runs.md` by search, and in `tools/swd/run.py` the rows `save-store`, `verify-store`, `restore-store`, `flash-boot-test`, `diag`, `fault-ignore`, `iwdg-reset`, `core-state`, by ranges.
+
+The run, as a script `tools/swd/store-run.sh` (or rows it calls), each step stopping the run on failure with the radio left on test.7:
+1. Save the radio's sectors 10-13 as they are now to a file under `~/Work/pmr171-re/swd/` (never the repository), read twice and compared; and the settings, keys and channels the radio shows now, read the way the runner can (the store's own decode, `diag`, or a CAT read of the current channel and frequency), to compare after.
+2. Flash the store-v2 ELF (`flash-boot-test --write`); `diag` shows the migration's result and the store open.
+3. Check every setting, key and channel came over: compare step 1's record with the new store's decode.
+4. A forced fault restart (the review-2 finding 4 read): force a fault the store mark counts, then read 0x2001FF00-1F over SWD after the restart and say what words [4]-[6] hold; `diag` shows the fault count.
+5. Put test.7 back (`/home/user/Work/rc/1.0-beta1-test.7/fw.1.elf`) and sectors 10-13 back from step 1's file (a `restore-store` that takes that file; the write bound stays sectors 10-13, never 14 or 15), read back and compared; `diag` no problems; `verify-protected`.
+Sectors 0, 14, 15 and the serial EEPROM are never written on any path; the runner's own bound checks hold, with a test that a 14 or 15 write is refused for the new input too. Audio stays muted; no key-up.
+
+Tests in `tools/swd/test_run.py` for every new row or option (stand-in), and a `--dry-run` of the whole script printing the openocd commands. Leave `STATUS.md`, `README.md`, `CHANGELOG.md` alone. Scratch under `$CLAUDE_JOB_DIR/tmp/sr-*`. Every run through `tools/capped.sh`. Checks: the whole `tools/swd/test_run.py` (pytest, about 6 min: run it detached with a summary file and wait in calls of at most 280 s). Commit and push after each step. Report: a section "Device run script" in `docs/reports/store-v2.md`, at most 12 lines: the steps, the exact command for the coordinator, what each step's output should show, tests with counts. Hand back at most 4 lines. Written 8 Dec 2026 by the coordinator.

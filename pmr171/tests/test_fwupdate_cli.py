@@ -9,7 +9,7 @@ import zlib
 import pytest
 
 from pmr171 import cli, fwupdate as fu
-from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, encode, frame, decode_payload, UPD_END
+from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, encode, frame, decode_payload, UPD_END
 
 SECTOR = fu.SECTOR
 
@@ -421,6 +421,15 @@ def test_cli_status(fake_cli, capsys):
     out = capsys.readouterr().out
     assert "state    : idle" in out and "held     : sectors 1, 2" in out
     assert hashlib.sha256(bytes([1]) * 64).hexdigest() in out and "1.5.0, serial update yes" in out
+
+
+@pytest.mark.parametrize("caps,line", [(CAP_UPDATE | CAP_CHS2, "store    : CHS2\n"),
+                                       (CAP_UPDATE, "store    : older layout (bit 30 unset)\n")])
+def test_cli_status_names_the_store(fake_cli, capsys, caps, line):   # store-v3-2: HELLO_ACK bit 30
+    assert CAP_CHS2 == 1 << 30
+    fake_cli["kw"] = {"caps": caps}
+    assert cli.main(["fw", "status"]) == 0
+    assert line in capsys.readouterr().out
 
 
 def test_cli_help_names_the_three_commands_and_force(capsys):

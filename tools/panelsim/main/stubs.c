@@ -238,6 +238,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
 int Pmr171Meters_SwrLive(void) { return 1; }   /* tx-readout: ui_driver.c reads it in transmit */
 float Pmr171Meters_SwrGateW(void) { return 0.0f; }   /* meter-fit-4: the SWR display's gate in the stock's watts (no carrier here) */
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
+void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
@@ -278,10 +279,18 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+const char *sim_txprotect_txt;   /* store-v2-fix-4: a note scene's text, shown once through the notes' path */
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_txprotect_txt; sim_txprotect_txt = NULL; return t; }
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
 void Pmr171TxProtect_HoldStart(void) {}               /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
+/* store-v2-fix-4: the channel store's closed state and Reset store (pmr171_chan_glue.c is not built here) */
+int sim_store_closed, sim_store_resets, sim_restarts;
+int Pmr171Chan_Closed(void) { return sim_store_closed; }
+int Pmr171Chan_ResetOffer(void) { return sim_store_closed ? 1 : 0; }   /* store-asks 3 */
+int Pmr171Chan_IsChs2(void) { return 1; }   /* store-v3-2: HELLO_ACK bit 30 */
+int Pmr171Chan_ResetStore(void) { if (!sim_store_closed) return 0; sim_store_resets++; return 1; }
+void Pmr171Chan_Restart(void) { sim_restarts++; }
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
@@ -376,7 +385,9 @@ int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's ste
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }   /* pwr-table: no store here; the rows show 0 */
 int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */
-uint8_t Pmr171EepromCal_StepInEffect(uint8_t step) { return step; }
+uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return step; }
+uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
+uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
@@ -559,6 +570,9 @@ void Pmr171Update_Poll(void)
  * autosave runs as it did before the check. */
 #include "uhsdr_flash.h"
 uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
+/* store-v2 fix 5: settings saves batched between these; the sim has no store */
+void Pmr171Flash_SaveBegin(void) { }
+uint16_t Pmr171Flash_SaveEnd(void) { return 0u; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>

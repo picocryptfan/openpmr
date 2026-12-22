@@ -340,6 +340,9 @@ const char *uk_notice(const uk_state_t *s);
 /* One step (dir > 0 up, any count) of a panel row from v: a choice wraps, a number
  * stops at its ends (PA's power at 5 W on the L range). */
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir);
+/* steps-30-fix-4: the board's top power step for its variant and mode, the glue's RadioManagement_PowerStepTop;
+ * 0 (the weak default, not in steps): the rows' own 30 */
+uint8_t uk_step_top(void);
 /* A typed kHz value ("7074", "14074.5") in Hz, 0 if not a number. */
 uint32_t uk_entry_hz(const char *e);
 

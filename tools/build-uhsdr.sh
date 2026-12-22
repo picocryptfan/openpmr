@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
-# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-boot]   (default: both)
+# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
 # pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
@@ -10,6 +10,9 @@
 # and on tools/eeprom-negtest/tail_writer.c, a writer named as the tail of a longer symbol).
 # firmware-pmr171-rx: the same with -DPMR171_RX_ONLY (every TX request refused), the same
 # checks but the saicheck, and the pin check with --rx (no TX-side pin touched anywhere).
+# firmware-pmr171-protect: the test-only image of tx-plan 3 F, the receive-only image with
+# -DPMR171_PROTECT_FORCED (PA 71 degC, PA at PA TEMP LIMIT, 5.50 V, 18.01 V, model unset, one per press;
+# firmware/txprotect/txpforce.h), the receive-only image's checks (tx-protect device row 1).
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -184,8 +187,8 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
 }
 
 case $what in
-  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx) ;;
-  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx]"; exit 2 ;;
+  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect) ;;
+  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect]"; exit 2 ;;
 esac
 rc=0
 case $what in
@@ -241,6 +244,13 @@ case $what in
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-rx.elf" &&
                      "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-rx.elf" || rc=1 ;;
+  firmware-pmr171-protect)  # tx-plan 3 F: receive only, each refusal forced in turn; never keys (PMR171_RX_ONLY)
+                   guardtest || rc=1
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_RX_ONLY -DPMR171_PROTECT_FORCED" firmware-pmr171-protect &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-protect.elf" &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-protect.elf" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-protect.elf" &&
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full --rx "$OUT/fw-i40h7-pmr171-protect.elf" || rc=1 ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-boot.elf" --no-flash-writes &&

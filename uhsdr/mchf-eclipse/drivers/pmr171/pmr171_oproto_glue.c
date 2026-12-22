@@ -2,12 +2,14 @@
  * PMR-171 open firmware: the open protocol on USB (pmr171_oproto_glue.h). */
 #include "uhsdr_board.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
 #include "pmr171_aprs_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_fwupdate_glue.h"
+#include "pmr171_chan_glue.h"      /* store-v3-2: Pmr171Chan_IsChs2, HELLO_ACK bit 30 */
 #include "pmr171_nb.h"
 #include "pmr171_lmsnr.h"
 #include "pmr171_notch.h"
@@ -341,6 +343,8 @@ static void fill_state(struct oproto_state *s)
         s->filter_hz = FilterInfo[FilterPathInfo[ts.filter_path].id].width;
     s->power_dw = ts.power > 0 ? (uint16_t)(ts.power / 100) : 0;
     s->power_step = RadioManagement_PowerStepSet();   /* power-steps (1.6): the step set, 0 not steps */
+    s->step_top = RadioManagement_PowerStepTopIn(0);   /* steps-30-fix: the picker's tops, 0 not steps */
+    s->step_fm_top = RadioManagement_PowerStepTopIn(1);
     s->rit_hz = (int16_t)(ts.rit_value * 20);          /* vfo-keep: as RadioManagement adds it on receive */
     s->xit_hz = (int16_t)Pmr171UiKeys_XitHz();         /* vfo-keep: R/X's XIT, added at key-up */
 }
@@ -419,8 +423,10 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }
-    if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())
+    if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
+        Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+    }
     if ((mask & OPROTO_SET_TX) && is_splitmode())
         other_vfo()->dial_value = v->tx_hz;             /* without split TX is RX */
     if (mask & OPROTO_SET_MODE) {
@@ -432,8 +438,8 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
         set_filter(v->filter_hz);           /* STATE answers with the path's own width */
     const int in_steps = RadioManagement_PowerLevels() != &mchf_power_levelsInfo;   /* tx-review-5 finding 5: by the table */
-    if (mask & OPROTO_SET_STEP)   /* power-steps: held to 1-25; pa-panel: the setter the PA panel shares */
-        (void)RadioManagement_SetPowerStep(v->power_step);
+    if (mask & OPROTO_SET_STEP)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
+        (void)RadioManagement_SetPowerStep(v->power_step);   /* steps-usb: 26-30 as the radio's keys set them (radio-rx-3 R4 read 25) */
     if ((mask & OPROTO_SET_POWER) && !in_steps) {   /* power-steps: watts ignored in steps, by the table */
         uint32_t best = 0;
         int32_t best_d = INT32_MAX;
@@ -1032,6 +1038,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         const struct memmap_limits lim = { t.lo_hz, t.hi_hz };
         struct oproto_msg a;
         const int e = memmap_set(m, &lim, &a);
+        if (!e) Pmr171ChanUi_ChanTouched(m->u.mem.index);   /* recall-keyed-8 */
         if (e) send_error((uint8_t)e, m->type, seq);
         else oproto_link_send(l, &a, seq);
         break;
@@ -1063,6 +1070,7 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         const size_t cap = l->client_max > 2u && l->client_max - 2u < sizeof buf ? l->client_max - 2u : sizeof buf;
         struct oproto_msg a;
         const int e = memmap_chan_set(m, &lim, buf, cap, &a);
+        if (!e) Pmr171ChanUi_ChanTouched(m->u.chan.index);   /* recall-keyed-8 */
         if (e) send_error((uint8_t)e, m->type, seq);
         else oproto_link_send(l, &a, seq);
         break;
@@ -1343,7 +1351,14 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     }
 }
 
-static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room };
+/* store-v3-fix-3 (store-v3-review note 5): bit 30 as the store is at each HELLO, so a migration a later
+ * save completes shows without a restart */
+static uint32_t link_caps(void *ctx, uint32_t caps)
+{
+    (void)ctx;
+    return Pmr171Chan_IsChs2() ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2;
+}
+static const struct oproto_handlers handlers = { link_send, on_msg, on_ptt_drop, link_room, link_caps };
 
 /* ---- streams ------------------------------------------------------------------ */
 static bool due(uint8_t s, uint32_t now)
@@ -1407,7 +1422,7 @@ static void streams_poll(uint32_t now)
         fill_state(&s);
         if (memcmp(&s, &P->last_state, sizeof s) != 0)
             P->state_due = true;
-        if (P->state_due && due(OPS_STATE, now) && stream_fits(OPROTO_HEADER + 2u + 16u)) {
+        if (P->state_due && due(OPS_STATE, now) && stream_fits(OPROTO_HEADER + 2u + OPROTO_STATE_MAX)) {
             P->state_due = false;              /* the latest state, sent once it fits */
             P->sub[OPS_STATE].last_ms = now;
             send_state(-1);

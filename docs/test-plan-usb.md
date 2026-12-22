@@ -92,7 +92,7 @@ Every key-up follows the maintainers' TX rules (`docs/maintainers/`). Ham bands 
 |---|---|---|
 | T1 | TX lock on: link PTT on, CAT 0x07 d0 0, CAT 0x00, Hamlib `T 1`, CAT 0x21 2, each 20 times. If the lock failed, these would key, so T1 runs under the key-up rules above | nothing keys: `ts.txrx_mode` stays 0 and `pmr171_txlast` keyups unchanged; the link answers PTT_STATE refused |
 | T2 | TX lock off. Key and unkey at step 1, 10 times per path | keyed seen on TX_STATE and the probe; unkey under 300 ms from the command by TX_STATE, then confirmed by the probe; `pmr171_txlast`: keyups + 1, tx_hz the set frequency, keyed_ms within 200 ms of the hold, no trip flags; METERS forward power, SWR and PA temperature arrive while keyed |
-| T3 | Link loss while keyed: stop the PTT repeats; close the port; for CAT and Hamlib, close the port | the link unkeys within 1.5 s (its timeout is 1000 ms); for CAT, whether closing the port unkeys is not known (the glue unkeys when the USB state reads disconnected): T3 settles it, and if it doesn't, the TX timer is the backstop |
+| T3 | Link loss while keyed: stop the PTT repeats; close the port; for CAT and Hamlib, close the port | the link unkeys within 1.5 s (its timeout is 1000 ms); for CAT, with #216 (`docs/reports/cat-unkey.md`) a USB CAT key-up ends when the port's DTR falls, which a close does when HUPCL is set (the runner sets it before its close), except in CW, where DTR keys CW; Hamlib clears HUPCL on Linux, so for Hamlib programs (`--case rig`) and in CW the TX timer stays the backstop |
 | T4 | Backstops: TX timer 40 s with link PTT held; a probe reset while keyed | the timer unkeys at 38-42 s and no key-up for 10 s (tx-plan row 18); the reset row is written once the runner has a plain reset-and-run step (gap below) |
 | T5 | Protection a remote test can cause: watt protection at its lowest, 1 W, keyed at a step above 1 W | waits until the tx-plan rows measure which step gives more than 1 W; then: TX stops, `pmr171_txlast` flags show the watt limit |
 
@@ -116,12 +116,50 @@ All of R1-R9 and L1-L8 pass on one image, then T1-T4 pass in three sessions on d
 3. T5 (watt protection), once the step watts are known.
 4. Higher steps only under the maintainers' rules for higher power.
 
+Row X (`tools/usbctl/usbctl.py X --tx --elf ELF`) runs item 1's FM key-ups this way: set-up over USB as an app would (Hamlib frequency and mode, CAT 0x28 step, the link's TX timer, each read back), keyed by Hamlib `T 1` for 3-5 s, 30 s apart, steps 1 to `--max-step`, the probe reading every pass within 250 ms, and the stops of section 4; an SWR trip in a key-up's first second is tried 3 times per band, then the band is recorded as no match. Details: `docs/reports/usb-run.md`, Row X.
+
 ## Gaps
 
 - Hamlib: no levels (no power step, no S-meter, no AF); split never reaches the radio (0x07 carrying 0x1C); `V VFOA` skipped after `V VFOB` (0x0B d11); 5 modes go out as 0xFF.
 - Stock CAT: no TX timer, SWR trip, watt protection, PA temp limit, TX lock or TX range; region only by 0x54. Those are set only by the link's SET_VALUE (or the front panel).
-- CAT key-ups have no keep-alive: a CAT key-up holds until an unkey, the TX timer, or the glue seeing the USB link gone (what makes it read gone is not known).
+- CAT key-ups have no keep-alive: a CAT key-up holds until an unkey, the TX timer, the USB link gone, or (#216) the port's DTR falling, except in CW. Hamlib clears HUPCL on Linux, so a Hamlib program's close or crash leaves DTR high and the TX timer stays the backstop; on Windows, what a close sends is not known (`docs/reports/cat-unkey.md`).
 - The link: no VFO A/B select found in its message types (not checked further).
 - Nothing over USB powers the radio on.
 - The probe runner's reset rows (`dtcm-reset`, `iwdg-reset`, `fault-ignore`, `core-state`) are diagnostics; none is a plain reset-and-run backstop yet.
 - The FT-817 command set is not in this plan.
+
+## R13-R15: the plan's last CAT gaps and Hamlib's G TOGGLE (receive only, never key)
+
+| Row | Sends | Read back by | Passes when |
+|---|---|---|---|
+| R13 | CAT 0x1D d0 1-13, then 0, 14, 255 | 0x0B VFO A; the probe's dial with `--elf` | each of 1-13 lands inside its band (160 m to 6 m, 2 m, 70 cm); 0, 14, 255 change nothing; frequency and mode put back |
+| R14 | CAT 0x22 d0 0-5, 6, 9 | 0x0B d16 (5 - code); 0x2E byte 14 logged | d16 is 5 - min(d0, 5); the start span put back |
+| R15 | `rigctl G TOGGLE` | rigctl's answer; 0x0B d3-d11 | the answer is "Feature not available" and A, B and the VFO are unchanged |
+
+Run: `python3 tools/usbctl/usbctl.py R13 --run RUN/R13 --elf ELF`, then `R14 --run RUN/R14`, `R15 --run RUN/R15` (RUN a new folder; `--elf` the running image's ELF, optional).
+
+## R16-R19: the plan's last receive-only gaps (CAT 0x39, the link's settings, pushes, TIME_SET and channels; never key)
+
+| Row | Sends | Reads back | Pass |
+|---|---|---|---|
+| R16 | CAT 0x39, 5 times (`--count`) | the 520-byte reply (LEN 0, 512 points, CRC); 0x0B | each answered by one frame, CRC good, no second; TX off, VFO A unchanged |
+| R17 | link MENU_READ 0 5, then from its next; SET_DESC on AGC (375) and handset volume (488); SET_STEP +1, -1 on 488 | MENU_ITEM, MENU_END, SET_DESC_R, SETTING, SET_GET | next is first plus the items sent; AGC's choices are max - min + 1, with a first name; the volume's step above 0; each SET_STEP moves one step; the start volume back |
+| R18 | HELLO listen-only, then with control; TIME_SET in each (the host's UTC, a PING's round trip) | TUNER_STATE, HOP_STATE, CRYPT_STATE pushes; ERROR; STATE | each push whose bit HELLO_ACK lists comes, its length and fields in range; TIME_SET refused listen-only; in control no ERROR in 1 s and STATE answers. TIME_SET is not undone: the link can't read the radio's time base |
+| R19 | CHAN_INFO_GET; CHAN_READ and MEM_GET from the top channel down (16 at most) for a spare empty on both; MEM_SET and CHAN_SET there, each then cleared | MEM, CHAN, CHAN_READ, MEM_GET | write then read equal on both paths; each clear reads empty; the spare cleared after, whatever failed; `link_guard` passes a write to that index only |
+
+Not rows: CAT 0x27, 0x53, 0x66 and broadcast FM 0x02-0x05 (R12 sends them already, so the plan's "gap" there is out of date); TUNER_MEM and TUNER_MEM_CLEAR (no such link message: `firmware/oproto/oproto.h` has TUNER_STATE alone, and the tuner's memory is EEPROM ids 571-618, written by the tuner glue only); scan (no link or CAT message starts one: the radio's channel keys do, `CUI_A_SCAN_MEM` and `CUI_A_SCAN_BAND` in `pmr171_chanui_glue.c`).
+
+Run: `python3 tools/usbctl/usbctl.py R16 --run RUN/R16`, then `R17 --run RUN/R17`, `R18 --run RUN/R18`, `R19 --run RUN/R19` (RUN a new folder; none needs `--elf`).
+
+## K1-K4: keyed meters, the short and long tune, the CW keyer (keyed: the coordinator runs them under the owner's rules)
+
+Each K row runs on X's pattern: `--tx` and `--elf`, Hamlib for the set-up, `--secs` 3-5, `--tot` 40-60 (the TX timer, read back), `--gap` 30 or more, TX lock off, the SWR trip on, each band inside the region's table, or the row is refused before anything keys. Before each key-up the probe reads the frequency, mode, step, TX off, PA under 50 C and supply over 11.5 V. While keyed it stops on any trip, SWR over 3, PA 50 C, supply under 11.5 V, a failed probe read or a front-panel change, and unkeys on every path. An SWR trip in the first second (an outboard tuner matching): key again after 2 s, 3 tries at most, then the next band (`keyed_tries`, shared with X).
+
+| Row | Keys by | Reads | Pass |
+|---|---|---|---|
+| K1 | Hamlib `T 1`, FM, steps 1 to `--max-step` | `l RFPOWER_METER`, `l SWR` 1.5 s in; the probe's swrm.fwd_pwr and live SWR; txlast's SWR | the meter above 0 and at most 1; SWR from 1 to txlast's highest + 0.1; the meter's watts per unit logged (not known) |
+| K2 | Hamlib `U TUNER`, then CAT 0x21 d0 0/1 (short presses), FM, step 1 | the probe's txrx and txlast before and after each press; the dial; 0x0B d21 bit 6 | no press keys (the first that keys is unkeyed and ends K2, a finding); the dial unchanged; the tuner bit follows and ends where it began |
+| K3 | CAT 0x21 d0 2 (long tune), FM, step 1, the CAT session held | the probe's watch; txlast | the step the tune keys at (`ts.tune_power_level`, read by the probe while it keys; the glue sets it only at the tune's start) is 1, two passes in a row at another step stop; it ends by itself within the hold (`--secs`, default 5, cut to 3.75 s so TX is off by 5.0 s; past that the row unkeys by 0x07 d0 1 and fails); the last live SWR under 3; the SWR trip setting logged raw |
+| K4 | link TEXT_SEND target 1 (send now, clear first) of "TEST ..." chosen so TX on (the text, its last 3-unit letter gap and the break-in delay) is 3.0 s to the hold less 0.1 s at the keyer's WPM (TEXT_STATE), CW, step 1, default 40m=7030000, the link session held with PING | the probe's watch; txlast's keyed ms | the keyer ends it within the hold (`--secs`, default 5, cut to 3.75 s; past that the row clears the queue and fails); keyed ms from the text's time less 200 ms to the cap; the break-in delay logged |
+
+Run: `python3 tools/usbctl/usbctl.py K2 --run RUN/K2 --tx --elf ELF`, then K1, K3 and K4 the same way (`--bands 40m=HZ,20m=HZ` for more bands). The link's KEY has no key that keys CW (front-panel keys only, `OPKEY_*` in `firmware/oproto/oproto.h`), so K4 sends no KEY and reads no KEY_DONE.

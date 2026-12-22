@@ -312,6 +312,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (act) {
         const uint32_t f = act - freq_delta();
         if (f != df.tune_new) {
+            Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
@@ -506,7 +507,7 @@ static uint32_t cal_band(void)
 static int32_t glue_cal_get(uint8_t id)
 {
     if (id == 1)
-        return ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
+        return ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
@@ -517,7 +518,7 @@ static void glue_cal_set(uint8_t id, int32_t v)
     if (id == 1) {
         const int32_t hi = RadioManagement_IsPowerFactorReduce(df.tune_old)
                          ? (int32_t)TX_POWER_FACTOR_MAX : (int32_t)(TX_POWER_FACTOR_MAX / 4);
-        ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
+        ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
             (uint8_t)(v < TX_POWER_FACTOR_MIN ? TX_POWER_FACTOR_MIN : v > hi ? hi : v);
         RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
@@ -602,6 +603,14 @@ static void glue_vfo_copy(void)
 {
     if (ts.txrx_mode != TRX_MODE_TX)
         UiAction_CopyVfoABQuiet();
+}
+
+/* recall-keyed-17 (review-260k R2): 0x1B gets no reply when the swap or A=B would be refused; a select of the VFO in
+ * use does nothing, so is never refused */
+static int glue_vfo_ab_busy(uint8_t d0)
+{
+    if (d0 != 2 && (d0 == 1) == is_vfo_b()) return 0;
+    return Pmr171ChanUi_AbBusy();
 }
 
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
@@ -705,7 +714,9 @@ static int glue_chan_read(uint16_t idx, uint8_t out24[24])
 
 static int glue_chan_write(uint16_t idx, const uint8_t rec[32])
 {
-    return chan_write_wire(idx, rec);
+    const int e = chan_write_wire(idx, rec);
+    if (!e) Pmr171ChanUi_ChanTouched(idx);   /* review-260f 3: the channel applied, from its new record */
+    return e;
 }
 
 static uint8_t glue_fill_status(uint8_t out[27])
@@ -725,7 +736,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
     s.rit    = (int8_t)(ts.rit_value < MIN_RIT_VALUE ? MIN_RIT_VALUE
                       : ts.rit_value > MAX_RIT_VALUE ? MAX_RIT_VALUE : ts.rit_value);
     s.vfo_b  = on_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
-    s.high_power = ts.power_level == PA_LEVEL_FULL;
+    s.high_power = RadioManagement_PowerIsHigh();   /* steps-30-fix-4: H at the board's top step */
     /* d21 bit6, ours: the tuner setting, on every band (a short TUNE press toggles it on V/UHF
      * too, where tun_band finds no band and nothing is recalled); 0 in an image with no tuner. */
     s.tuner_on = Pmr171Tuner_Present() && pmr171_tuner_on != 0;
@@ -829,7 +840,9 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
         return;
+    const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
 }
 
 static bool glue_in_tx(void)
@@ -870,6 +883,7 @@ static const struct cat_radio_ops glue_ops = {
     .fill_params = glue_fill_params,
     .fill_meter  = NULL,  /* 0x2D: 0x0B's d22, d23 (the dispatcher) */
     .vfo_copy    = glue_vfo_copy,
+    .vfo_ab_busy = glue_vfo_ab_busy,
     .set_clock   = glue_set_clock,
     .spectrum_read = glue_spectrum_read,
     .chan_summary  = chan_summary_wire,  /* 0x44 */

@@ -63,6 +63,11 @@ void Pmr171MainView_TunerIcon(void) { }
 int Pmr171Codec_BusFree(void) { return 1; }
 void Pmr171Expander_WaitMs(unsigned ms) { (void)ms; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf (#255): every frequency here is HF */
+/* chan-txoff and recall-keyed (#251, #260): no channel, no scan, nothing waiting to apply here */
+int Pmr171ChanUi_TxOff(void) { return 0; }
+int Pmr171ChanUi_Scanning(void) { return 0; }
+int Pmr171ChanUi_KeyUpWait(void) { return 0; }
+void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 
 /* the config store: the tuner memory */
 #define CFG_N 1000u

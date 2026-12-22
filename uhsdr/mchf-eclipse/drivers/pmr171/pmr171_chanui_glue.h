@@ -26,6 +26,24 @@ void Pmr171ChanUi_Turn(int32_t detents);
 int  Pmr171ChanUi_OwnsKeys(void);
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
+/* recall-keyed-12 (review-260g 1, 2): what the autosave and the power-off save store as the VFO's in place of the live
+ * frequency, mode, split, tones and power, while a channel is applied or a scan from the VFO runs */
+struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov, vb, iq; const uint16_t *fmem; };
+int  Pmr171ChanUi_SaveOwn(struct pmr171_own *o);   /* 1: o filled, the saves store it; 0: the live values are the VFO's */
+void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital);   /* a band key's old slot: the VFO's own */
+int  Pmr171ChanUi_CopyAB(void);   /* recall-keyed-15: 1: A=B waits for channel mode's RESTORE, or is refused */
+int  Pmr171ChanUi_AbBusy(void);   /* recall-keyed-17: 1: a swap or A=B would be refused now (CAT 0x1B: no reply) */
+int  Pmr171ChanUi_SwapAB(void);   /* recall-keyed-14: 1: the A/B swap waits for channel mode's RESTORE, or is refused */
+int  Pmr171ChanUi_KeyUpWait(void);   /* recall-keyed-8: a scan, or a request waiting for its apply: the key-up waits */
+#define PMR171_CHANUI_ALL 0xFFFFu    /* Pmr171ChanUi_ChanTouched: every channel (a region's set) */
+void Pmr171ChanUi_ChanTouched(uint16_t idx);   /* a channel written or deleted over USB */
+void Pmr171ChanUi_PowerOff(void);   /* before the power-off and restart saves: the VFO's own back */
+/* chan-txoff: 1 while the channel in use has its TX row off: every key-up refused (TXR_CHAN_TX_OFF) */
+int  Pmr171ChanUi_TxOff(void);
+void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back);   /* recall-follow-2: ChangeFrequency's word on a keyed move;
+                                                                           back: refused and the dial goes back (recall-follow-4) */
+void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: a CAT, link, dial, band, mode-key or app set,
+                                                                     the frequency before and after: a real move names no channel */
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif

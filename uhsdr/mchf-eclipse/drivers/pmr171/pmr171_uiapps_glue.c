@@ -29,6 +29,7 @@
 #include "keyerapp.h"
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
+#include "pmr171_chan_glue.h"   /* store-v2-fix-4: Reset store */
 #include "pmr171_lights_glue.h"
 #include "pmr171_cat_glue.h"   /* pmr171_hvol */
 #include "pmr171_afx.h"
@@ -410,7 +411,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_BT_MIC:    return pmr171_bt_mic;
     case ST_R_BT_MUSIC:  return pmr171_bt_music_vol;
 #endif
-    case ST_R_TXLOCK:    return (ts.tx_disable & TX_DISABLE_ALWAYS) ? 1 : 0;
+    case ST_R_TXLOCK:    return Pmr171TxPolicy_LockOn();   /* store-v2-fix-3 1: on also while no settings loaded */
     case ST_R_TXRANGE:   return pmr171_tx_range;
     case ST_R_REGION:    return pmr171_region;
     case ST_R_SWR:       return ts.vswr_protection_threshold;
@@ -1154,7 +1155,7 @@ int Pmr171UiApps_TextSetLink(unsigned row, const char *t)
 static unsigned sg_top, sp_top, sp_n;
 static uint16_t sp_idx[ST_ROWS];   /* apps-join: 16-bit row indices */
 
-static void sp_load(void) { sp_n = ua_set_rows(&s, sp_idx); }
+static void sp_load(void) { s.store_closed = (uint8_t)Pmr171Chan_ResetOffer(); sp_n = ua_set_rows(&s, sp_idx); }
 static bool set_page(void) { return s.view == UA_V_SETPAGE; }
 static int mid(int y, int h, uint8_t f) { return y + (h - (int)Pmr171Font_Height(f)) / 2 + (int)Pmr171Font_Ascent(f); }
 
@@ -1215,7 +1216,9 @@ static void sp_row_draw(unsigned i)
     const st_entry_t *t = &st_table[e];
     const bool sel = i == s.row, ed = sel && s.edit;
     const uint16_t bg = sel && !ed ? col(c->amb) : col(c->bg), ink = col(c->bg);
-    const uint16_t vc = ed ? col(c->amb) : sel ? ink : ((t->flags & ST_F_TX) || t == &st_table[ST_R_VOX]) ? col(c->amb) : col(c->dim);
+    const int32_t tl = e == ST_R_TUNE_PWR ? (int32_t)row_get(NULL, e) : -1;   /* steps-30: a tune step above 25 red */
+    const uint16_t vc = (tl >= 0 && tl < PA_LEVEL_TUNE_KEEP_CURRENT && mv_pstep_red((unsigned)(PMR171_POWER_STEPS - tl), RadioManagement_PowerStepStock())) ? col(c->red)
+        : ed ? col(c->amb) : sel ? ink : ((t->flags & ST_F_TX) || t == &st_table[ST_R_VOX]) ? col(c->amb) : col(c->dim);
     char v[48], u[56];
     st_text(e, row_get(NULL, e), v, sizeof v - 2);
     if (t->flags & ST_F_STORED)
@@ -2414,9 +2417,11 @@ static void cover_linked(void)
 #endif
 }
 
+static bool rs_up;   /* Reset store's question (below), cleared when its page goes */
 static void home(void)
 {
     up = false;
+    rs_up = false;
     ks_leave(&kscr);   /* a passphrase or a run never outlives the screen */
     s.keys_page = 0;
     s.view = UA_V_NONE;
@@ -2557,6 +2562,7 @@ void Pmr171UiApps_UpdateGo(void)
 /* The question gone: the screen under it again, as home() leaves the home screen. */
 void Pmr171UiApps_Restore(void)
 {
+    rs_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
     fu_up = false;
     fu_serial = false;
     fu_note = false;
@@ -2656,6 +2662,7 @@ static bool ft8_open(void)
     const uint32_t dial = uk_ft8_dial(hz);   /* the band's FT8 dial; none leaves it */
     if (dial && dial != df.tune_new)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, dial);   /* review-251b R2 */
         df.tune_new = dial;
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
@@ -2689,12 +2696,76 @@ static void ft8_back(bool apps)
         (void)Pmr171ModeKey_Set(m);
     if (hz)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, hz);   /* review-251b R2 */
         df.tune_new = hz;
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
 }
-bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q; }
+bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q || rs_up; }   /* store-v3: the model question and Reset store's */
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
+/* store-v2-fix-4 1: SET's Reset store row (only while the store is closed) asks this, a page like the
+ * firmware update's over the Settings page. A short RIGHT says yes: Pmr171Chan_ResetStore (sectors 12
+ * and 13 only; refused in TX), then the restart, whose boot migrates from 10-11. Any other key, or
+ * 30 s, says no: the page back, nothing changed. A link's keys are dropped while it is up (the key
+ * loop in pmr171_uikeys_glue.c, as for the firmware update's); Restore and home() say no. */
+static uint32_t rs_ms;
+static unsigned rs_secs;
+static unsigned rs_left_now(void)
+{
+    const uint32_t gone = HAL_GetTick() - rs_ms;
+    return gone >= FU_TIMEOUT_MS ? 0u : (unsigned)((FU_TIMEOUT_MS - gone + 999u) / 1000u);
+}
+static void rs_left_draw(void)
+{
+    const mv_colours_t *c = C();
+    char t[48];
+    rect(0, FU_LEFT_Y, W, 240 - FU_LEFT_Y, col(c->bg));
+    snprintf(t, sizeof t, FU_LEFT_FMT, rs_secs);
+    fu_centre(228, t, col(c->dim), col(c->bg), F11);
+}
+static void rs_page_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg), fg = col(c->fg);
+    rect(0, 0, W, FU_LEFT_Y, bg);
+    fu_centre(30, ua_rs_title, fg, bg, F17B);
+    const char *const *ln = s.store_closed == 2u ? ua_rs_other : s.store_closed == 3u ? ua_rs_moved : ua_rs_lines;   /* store-asks 3: another build's store */
+    for (unsigned i = 0; i < UA_RS_LINES; i++) { fu_centre(62 + 20 * (int)i, ln[i], fg, bg, F11); }
+    fu_key_box(128, ua_rs_yes, true, fg, col(c->strip));
+    fu_key_box(168, fu_no, false, fg, col(c->strip));
+    rs_left_draw();
+}
+static void rs_going_draw(void)
+{
+    const mv_colours_t *c = C();
+    rect(0, 0, W, 240, col(c->bg));
+    fu_centre(120, ua_rs_going, col(c->fg), col(c->bg), F17B);
+}
+static void rs_ask(void)
+{
+    rs_up = true;
+    rs_ms = HAL_GetTick();
+    rs_secs = rs_left_now();
+    UiDriver_LcdBlankingStartTimer();   /* a dark screen lights, so the question is seen */
+    if (C() != NULL)
+        banded(0, 240, rs_page_draw);
+}
+static void rs_answer(bool yes)
+{
+    rs_up = false;
+    if (yes && Pmr171Chan_ResetStore())
+    {
+        if (C() != NULL)
+            banded(0, 240, rs_going_draw);
+        Pmr171Chan_Restart();   /* no return on the radio */
+        return;
+    }
+    if (yes)
+        s.msg = ua_rs_refused;
+    draw();
+}
+bool Pmr171UiApps_ResetStoreUp(void) { return rs_up; }
+
 
 void Pmr171UiApps_Open(void)
 {
@@ -2720,6 +2791,12 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         else if ((key == UK_ENC || key == UK_MENU) && !is_long) { ma_answer(); }
         return false;
     }
+    if (rs_up)   /* Reset store's question: a short RIGHT yes, any other key no */
+    {
+        rs_answer(key == UK_LR && !is_long && arg > 0);
+        return false;
+    }
+    s.store_closed = (uint8_t)Pmr171Chan_ResetOffer();
     const uint8_t was = s.app, vwas = s.view;
     if (s.view == UA_V_APRS) aprs_read();   /* the counts the keys hold the pick to */
     const ua_out_t o = ua_press(&s, key, is_long, arg, &io);
@@ -2815,6 +2892,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         if (a == FU_OK) { return false; }   /* the page is up: no key line over it */
         break;
     }
+    case UA_A_RESETSTORE: rs_ask(); return false;   /* store-v2-fix-4: the question over the page */
     case UA_A_CW_PANEL:    /* SET's CW keyer row: the CW keyer panel over the home screen */
         home();
         Pmr171UiKeys_OpenPanel(UK_P_CW);
@@ -2931,6 +3009,13 @@ void Pmr171UiApps_Poll(bool home_free)
         ma_open();   /* owner-asks: the model question, once a start */
     if (ma_q)
         return;   /* nothing behind it draws */
+    if (rs_up)   /* Reset store's question: its seconds line, no by itself at 30 s */
+    {
+        const unsigned left = rs_left_now();
+        if (left == 0) { rs_answer(false); return; }
+        if (left != rs_secs) { rs_secs = left; banded(FU_LEFT_Y, 240 - FU_LEFT_Y, rs_left_draw); }
+        return;
+    }
     if (bottom_on)
     {
         bottom_ms = dt >= bottom_ms ? 0 : bottom_ms - dt;

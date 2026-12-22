@@ -355,7 +355,8 @@ static void t_board_unknown(void)
                                   145000000u, 435000000u, 1000000000u, 0xFFFFFFFFu };
     txp_settings_t s;
     CHECK(TXP_REFUSED_BOARD_UNKNOWN == TXP_REFUSED_RX_ONLY + 1 && TXP_REFUSED_NO_CALIB == TXP_REFUSED_BOARD_UNKNOWN + 1);
-    CHECK(TXP_RESULT_COUNT == TXP_REFUSED_NO_CALIB + 1);
+    CHECK(TXP_REFUSED_STORE == TXP_REFUSED_NO_CALIB + 1 && TXP_RESULT_COUNT == TXP_REFUSED_STORE + 1);
+    CHECK(txp_reason(TXP_REFUSED_STORE) && strcmp(txp_reason(TXP_REFUSED_STORE), "TX off: store") == 0);   /* store-v2-fix-3 1 */
     CHECK(txp_reason(TXP_REFUSED_NO_CALIB) && strcmp(txp_reason(TXP_REFUSED_NO_CALIB), "No calibration") == 0);
     /* no calibration: refused ahead of every frequency rule, the board check first; pa untouched */
     txp_sel_t sel = { 1, TXP_LPF_NONE };

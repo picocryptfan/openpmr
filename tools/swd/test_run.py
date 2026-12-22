@@ -836,7 +836,7 @@ RESET_ROWS = ("dtcm-reset", "iwdg-reset", "fault-ignore")
 NEVER = ("flash", "erase", "write_image", "load_image", "mwb", "program", "verify_image",
          "0x52002", "reset halt")
 WRITABLE = {0x2001FF00, 0x2001FF04, 0x2001FF08, 0x2001FF0C, 0x580244D0, 0x58004800, 0xE000ED0C,
-            0x24070000, 0x24070002, 0xE000ED14}
+            0x24070000, 0x24070002, 0xE000ED14, 0x2001FF10}
 DTCM_W = ["mww 0x2001ff00 0x464c5431", "mww 0x2001ff04 0x00000001", "mww 0x2001ff08 0xfffffffe",
           "mww 0x2001ff0c 0x5aa5c33c"]
 DTCM_1 = (["init", "mdw 0x08020004", "halt", "mdw 0x2001ff0c"] + DTCM_W
@@ -915,7 +915,7 @@ def test_verify_store_refusals_and_read_error(rig):
     assert p.returncode == 1 and "error: openocd failed: Error: stand-in failure" in p.stdout
     del rig.env["STANDIN_FAIL_AT"]
     p = rig.run("verify-store", "--reset")
-    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state take --reset" in p.stdout
+    assert p.returncode == 2 and "only dtcm-reset, iwdg-reset, fault-ignore, core-state, store-fault, reset-run take --reset" in p.stdout
     rig.mem["words"][OPTSR] = 0x0BC6BBF0
     rig.log.unlink()
     p = rig.run("verify-store")
@@ -2348,7 +2348,7 @@ def test_pa9_fields(regs, high, text):
 def test_rom_dfu_needs_write(rig):
     for args, why in ((["rom-dfu"], "it needs --write"),
                       (["rom-dfu", "--write", "--reset"], "only dtcm-reset, iwdg-reset, fault-ignore, "
-                                               "core-state take --reset")):
+                                               "core-state, store-fault, reset-run take --reset")):
         p = rig.run(*args)
         assert p.returncode == 2 and why in p.stdout, p.stdout
     assert rig.calls() == []
@@ -2808,6 +2808,82 @@ def test_store_check(rig, s12, s13, code, lines):
     assert rig.flash.read_bytes() == bytes(dev)
 
 
+
+# store-v3-2: a CHS2 store (chs2.h), made up: settings, a key slot of made-up bytes, channels, exts
+def chs2_rec(c):
+    return bytes([0x11 + c & 0xFF]) * 0x74
+
+
+def chs2_ext(c):
+    return bytes([1, 0, 0x20 + c & 0xFF, 2, 3, 4]) + bytes(10)   # layout 3's inline form
+
+
+def chs2_sec(gen, chans=(), exts=(), inline=(), sets=None, keys=(), log=(), layout=0x83):
+    setmap, setval, keyb = bytearray(128), bytearray(2048), bytearray(192)
+    for i, v in (sets or {}).items():
+        setmap[i >> 3] |= 1 << (i & 7)
+        struct.pack_into("<H", setval, 2 * i, v)
+    for k in keys:
+        keyb[48 * k:48 * k + 48] = bytes([1]) + bytes(range(47))
+    maps = [bytearray(128) for _ in range(3)]
+    for m, cs in zip(maps, (chans, exts, inline)):
+        for c in cs:
+            m[c >> 3] |= 1 << (c & 7)
+    base = (bytes(setmap) + bytes(setval) + bytes(keyb) + b"".join(map(bytes, maps))
+            + b"".join(chs2_rec(c) for c in sorted(chans))
+            + b"".join(chs2_ext(c)[2:6] if c in inline else chs2_ext(c) for c in sorted(exts)))
+    bw = -(-len(base) // 32)
+    h = bytearray(32)
+    struct.pack_into("<IIHHBBBBHHHHI", h, 0, 0x31534843, gen, 1000, 0x74, 1, 16, layout, 0, bw, len(chans),
+                     len(exts), 1024, zlib.crc32(base))
+    struct.pack_into("<I", h, 28, zlib.crc32(bytes(h[:28])))
+    return chs_sec(bytes(h) + base + b"\xff" * (bw * 32 - len(base)) + b"".join(log))
+
+
+def chs2_entry(kind, a, body):
+    n = {1: 4, 2: 1, 3: 2, 4: 1, 5: 5, 6: 4}[kind]
+    e = bytearray(n * 32)
+    e[0], e[1] = 0xA5, kind
+    struct.pack_into("<H", e, 2, a)
+    e[4:4 + len(body)] = body
+    struct.pack_into("<I", e, len(e) - 4, zlib.crc32(bytes(e[:-4])))
+    return bytes(e)
+
+
+CHS2_LOG = (chs2_entry(1, 3, chs2_rec(3)), chs2_entry(2, 3, chs2_ext(3)), chs2_entry(3, 2, bytes([1]) + bytes(47)),
+            chs2_entry(4, 2, struct.pack("<HHHH", 6, 1, 7, 2)), chs2_entry(5, 10, chs2_rec(10) + chs2_ext(10)),
+            chs2_entry(6, 11, chs2_rec(11) + chs2_ext(11)[2:6]))
+CHS2 = chs2_sec(9, (0, 1, 2), (1, 2), (2,), {5: 7, 900: 1}, (0,), CHS2_LOG)
+
+
+@pytest.mark.parametrize("s12,s13,code,lines", [
+    (CHS2, BLANK, 0, ["sector 12: header good, CHS2 (layout 0x83), generation 9", "sector 13: blank",
+                      "active: sector 12, CHS2, 4 settings, 2 key slots in use, 6 channels, 5 exts (2 inline), "
+                      "0 entries skipped",
+                      "log: 1 channel, 1 ext, 1 key, 1 settings, 1 chan+ext 5-word, 1 chan+ext 4-word entries",
+                      "store-check: valid (CHS2)"]),
+    (chs2_sec(9, (0,), log=CHS2_LOG[:5] + (torn(CHS2_LOG[5], 100), CHS2_LOG[0])), BLANK, 0,
+     ["active: sector 12, CHS2, 2 settings, 1 key slots in use, 3 channels, 2 exts (0 inline), 1 entries skipped",
+      "1 chan+ext 5-word, 0 chan+ext 4-word entries", "store-check: valid (CHS2)"]),
+    (torn(CHS2, 32 + 2752), BLANK, 3, ["sector 12: CHS2 header good, base doesn't check (a torn copy: never read)",
+                                       "store-check: not valid: no sector with a good header"]),
+    (chs2_sec(9, (0,), layout=0x82), BLANK, 3,
+     ["sector 12: header good, layout byte 0x82: store-v2's base, never released, read only",
+      "store-check: not valid for this firmware"]),
+    (GOOD3, CHS2, 0, ["sector 12: header good, generation 5, layout 3", "active: sector 13, CHS2",
+                      "sector 12: layout 3 store kept for a downgrade", "store-check: valid (CHS2)"]),
+    (chs2_sec(10, (4,)), CHS2, 0, ["active: sector 12, CHS2, 0 settings, 0 key slots in use, 1 channels",
+                                   "sector 13: not active and not blank", "store-check: valid (CHS2)"]),
+    (GOOD, BLANK, 0, ["store-check: valid (layout 2)"]),
+    (GOOD3, BLANK, 0, ["layout 3, 2 chan+ext entries", "store-check: valid (layout 3)"]),
+    (chs2_sec(9, (0,), layout=0x84), CHS2, 3, ["sector 12: header good, another layout or model (layout byte 132)",
+                                               "store-check: not valid for this firmware"]),
+], ids=["chs2-every-kind", "chs2-torn-entry", "chs2-torn-base", "chs2-v2-base-0x82", "chs2-beside-layout3",
+        "chs2-newer-12", "layout2-still", "layout3-still", "unknown-layout"])
+def test_store_check_chs2(rig, s12, s13, code, lines):
+    test_store_check(rig, s12, s13, code, lines)
+
+
 # --stock: the stock's RAM addresses by build (tools/stockaddrs.py)
 
 def test_stock_rows_need_a_build(rig):
@@ -3035,7 +3111,7 @@ def test_settings_read(rig, s10, s11, args, code, lines):
     for line in lines:
         assert (line[1:] not in p.stdout) if line[0] == "!" else (line in p.stdout), (line, p.stdout)
     cmds = rig.calls()[1]
-    assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08140000 0x40000")
+    assert len(cmds) == 3 and cmds[1].startswith("dump_image {") and cmds[1].endswith("} 0x08140000 0x80000")
     assert not any(f in c.split(" {")[0] for c in cmds for f in FORBIDDEN)
     assert rig.flash.read_bytes() == bytes(dev)
     assert not any((rig.tmp / "t").iterdir())      # no dump of the key slots left behind
@@ -3054,12 +3130,59 @@ def test_settings_read(rig, s10, s11, args, code, lines):
     assert not leaked, leaked
 
 
+# fix-6-4: after the store move the live settings are in sectors 12-13 (CHS2); sectors 10-11 are read
+# only when 12-13 hold no CHS2 store, and are then said to be the old copy.
+SR3_LIVE = chs2_sec(9, sets={5: 7, 900: 1}, keys=(0,), log=(chs2_entry(4, 2, struct.pack("<HHHH", 5, 21, 6, 2)),))
+SR3_OLDER = chs2_sec(8, sets={5: 3})
+SR3_TORN_SAVE = chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH", 5, 21)),
+                                              torn(chs2_entry(4, 1, struct.pack("<HH", 5, 44)), 20),
+                                              chs2_entry(4, 1, struct.pack("<HH", 6, 2))))
+
+
+@pytest.mark.parametrize("s12,s13,args,code,lines", [
+    (SR3_LIVE, BLANK, ["--id", "5", "--id", "6", "--id", "7"], 0,
+     ["live: sector 12, CHS2 copy, generation 9", "id 5: 21 (0x0015)", "id 6: 2 (0x0002)", "id 7: nothing stored",
+      "key slots (1-4, as the Keys screen names them): 1 in use, 2 empty, 3 empty, 4 empty",
+      "settings-read: valid, live sector 12 (CHS2 store, generation 9)", "!old copy", "!sector 10:"]),
+    (SR3_OLDER, SR3_LIVE, ["--id", "5"], 0, ["live: sector 13, CHS2 copy, generation 9", "id 5: 21", "!id 5: 3"]),
+    (BLANK, BLANK, ["--id", "5"], 0,
+     ["sectors 12-13 hold no CHS2 store: reading sectors 10-11, the old copy", "id 5: 7", "live sector 10"]),
+    (GOOD3, BLANK, ["--id", "5"], 0, ["sectors 12-13 hold no CHS2 store", "id 5: 7", "live sector 10"]),
+    (torn(SR3_LIVE, 20), BLANK, ["--id", "5"], 3,
+     ["sector 12: our magic, header torn", "STORE DAMAGED, TX OFF", "not valid: store damaged", "!id 5:"]),
+    (torn(chs2_sec(10, sets={5: 9}), 32 + 500), SR3_LIVE, ["--id", "5"], 3,
+     ["sector 12: CHS2 header good, base doesn't check, generation 10", "STORE DAMAGED, TX OFF", "!id 5:"]),
+    (SR3_LIVE, torn(chs2_sec(8, sets={5: 1}), 32 + 500), ["--id", "5"], 0,
+     ["live: sector 12, CHS2 copy, generation 9", "id 5: 21", "!STORE DAMAGED"]),
+    (SR3_TORN_SAVE, BLANK, ["--id", "5", "--id", "6"], 0,
+     ["SAVE LOST: OLDER VALUE USED (1 save in the log", "id 5: 21 (0x0015)", "id 6: 2 (0x0002)",
+      "settings-read: valid, live sector 12"]),
+    (chs2_sec(9, sets={5: 7}, log=(chs2_entry(4, 1, struct.pack("<HH", 5, 21)),
+                                   torn(chs2_entry(4, 1, struct.pack("<HH", 5, 44)), 20))), BLANK, ["--id", "5"], 0,
+     ["id 5: 21", "!SAVE LOST"]),
+], ids=["live-12-13", "newest-13", "none-10-11", "chs1-only-10-11", "damaged-newest-header", "damaged-newer-than-good",
+        "damaged-older-than-good", "torn-save-lost", "torn-last-write-not-lost"])
+def test_settings_read_chs2(rig, s12, s13, args, code, lines):
+    dev = bytearray(pattern(0))
+    dev[10 * S:11 * S], dev[11 * S:12 * S] = sr_page(sr_var(5, 7)), sr_page(sr_var(5, 7))
+    dev[12 * S:13 * S], dev[13 * S:14 * S] = s12, s13
+    rig.flash.write_bytes(bytes(dev))
+    (rig.tmp / "t").mkdir()
+    rig.env["TMPDIR"] = str(rig.tmp / "t")
+    p = rig.run("settings-read", *args)
+    assert p.returncode == code, p.stdout
+    for line in lines:
+        assert (line[1:] not in p.stdout) if line[0] == "!" else (line in p.stdout), (line, p.stdout)
+    assert rig.calls()[1][1].endswith("} 0x08140000 0x80000")
+    assert rig.flash.read_bytes() == bytes(dev) and not any((rig.tmp / "t").iterdir())
+
+
 def test_settings_read_args(rig):
     for args in (["store-check", "--dials"], ["settings-read", "--id", "22015"], ["settings-read", "--id", "-1"]):
         p = rig.run(*args)
         assert p.returncode == 2 and not rig.calls(), (args, p.stderr)
     p = rig.run("settings-read", "--id", "22014", "--dials", "--dry-run")
-    assert p.returncode == 0 and "0x08140000 0x40000" in p.stdout
+    assert p.returncode == 0 and "0x08140000 0x80000" in p.stdout
 
 
 def test_settings_read_page_end(rig):   # a key record's part 0 in a full page's last slot: no part 1 past the page
@@ -3080,13 +3203,13 @@ class SrRec:
         self.lines.append(line)
 
 
-@pytest.mark.parametrize("data", [b"\xff" * 100, sr_page(sr_key(0, SR_KEY)) + SR_BLANK], ids=["short", "whole"])
+@pytest.mark.parametrize("data", [b"\xff" * 100, sr_page(sr_key(0, SR_KEY)) + SR_BLANK + b"\xff" * (2 * S)], ids=["short", "whole"])   # sectors 10-13; 12-13 blank: the old copy
 def test_settings_dump_removed(tmp_path, data):   # the dump holds key bytes: gone after the decode, raise or not
     m = load_run()
     d = tmp_path / "settings-readback.bin"
     d.write_bytes(data)
     ctx = {"dump": str(d), "ids": [], "dials": False}
-    if len(data) != 2 * S:
+    if len(data) != 4 * S:
         with pytest.raises(m.RunError):
             m.decode_settings(ctx, SrRec())
     else:
@@ -3165,6 +3288,282 @@ def test_swd_khz_sets_adapter_speed(rig):
         i = argv.index("target/stm32h7x.cfg")
         assert argv[i + 1:i + 3] == ["-c", "adapter speed 1000"], argv
         assert argv.count("adapter speed 1000") == 1, argv
+
+
+# store-run (docs/briefs/store-run.md): save-store --span 10-13, restore-store --from, store-fault
+
+ST = slice(10 * SEC, 14 * SEC)
+
+
+def test_save_store_span_10_13(rig):
+    rig.flash.write_bytes(pattern(7))
+    p = rig.run("save-store", "--span", "10-13", "--store-dir", str(rig.tmp / "stores"))
+    assert p.returncode == 0 and "sectors 10-13 read twice, identical" in p.stdout, p.stdout
+    d = stores(rig)[0]
+    assert (d / "sectors10-13.bin").read_bytes() == pattern(7)[ST]
+    assert (d / "sectors10-13.bin.sha256").read_text().split() == [
+        hashlib.sha256(pattern(7)[ST]).hexdigest(), "sectors10-13.bin"]
+    assert [c.split()[2:] for c in rig.calls()[1][1:3]] == [["0x08140000", "0x80000"]] * 2
+    assert rig.flash.read_bytes() == pattern(7)
+
+
+def test_span_and_from_only_on_their_rows(rig):
+    assert "only save-store takes --span" in rig.run("verify-store", "--span", "10-13").stdout
+    p = rig.run("restore-app", "--from", "x.bin", "--dry-run")
+    assert p.returncode == 2 and "only restore-store takes --from" in p.stdout, p.stdout
+
+
+# fix-6-1 3: standin_openocd's made-up chip ID, as save-store records it
+UNIT = hashlib.sha256(b"".join(w.to_bytes(4, "little") for w in (0x00360035, 0x3532510B, 0x30383934))).hexdigest()[:16]
+
+
+def saved_stores(rig, data, sha=True, unit=UNIT):
+    d = rig.tmp / "stores" / "store-x"
+    d.mkdir(parents=True)
+    f = d / "sectors10-13.bin"
+    f.write_bytes(data)
+    if sha:
+        (d / "sectors10-13.bin.sha256").write_text(
+            "%s  sectors10-13.bin\n" % hashlib.sha256(data[:4 * SEC]).hexdigest())
+    if unit:
+        (d / "sectors10-13.bin.unit").write_text(unit + "  chip unique ID\n")
+    return f
+
+
+def test_save_store_records_the_radio(rig):
+    rig.flash.write_bytes(pattern(7))
+    p = rig.run("save-store", "--span", "10-13", "--store-dir", str(rig.tmp / "stores"))
+    assert p.returncode == 0, p.stdout
+    assert (stores(rig)[0] / "sectors10-13.bin.unit").read_text().split()[0] == UNIT
+    assert "mdw 0x1ff1e800 3" in rig.calls()[0]
+    rec = "".join(f.read_text() for f in rig.runs.glob("*.txt"))   # fix-6-5 2: the ID itself stays out of the record
+    assert "0x1ff1e800: (not recorded)" in rec, rec
+    assert not any(w in rec.lower() for w in ("00360035", "3532510b", "30383934")), rec
+
+
+def from_args(rig, row, f, *more):
+    elf = [str(make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)]))] if row == "flash-boot-test" else []
+    return [row] + elf + ["--from", str(f), "--write"] + list(more)
+
+
+@pytest.mark.parametrize("row", ["restore-store", "flash-boot-test"])
+@pytest.mark.parametrize("unit,line", [("0123456789abcdef", "was saved from another radio (chip ID hash 0123456789abcdef"),
+                                       (None, ".unit missing: no record of which radio")], ids=["other radio", "no record"])
+def test_store_file_from_another_radio_refused(rig, row, unit, line):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST], unit=unit)
+    old = rig.flash.read_bytes()
+    p = rig.run(*from_args(rig, row, f))
+    assert p.returncode == 2 and line in p.stdout and "--allow-other-radio writes it anyway" in p.stdout, p.stdout
+    assert not any("write_image" in c for cmds in rig.calls() for c in cmds)
+    assert rig.flash.read_bytes() == old
+
+
+def test_store_file_from_another_radio_with_the_flag(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST], unit="0123456789abcdef")
+    p = rig.run(*from_args(rig, "restore-store", f, "--allow-other-radio"))
+    assert p.returncode == 0 and "--allow-other-radio given: written anyway" in p.stdout, p.stdout
+    assert rig.flash.read_bytes()[ST] == pattern(9)[ST]
+
+
+def test_allow_other_radio_only_with_from(rig):
+    p = rig.run("restore-store", "--allow-other-radio", "--write")
+    assert p.returncode == 2 and "--allow-other-radio goes only with --from" in p.stdout, p.stdout
+
+
+def test_restore_store_from_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    old = rig.flash.read_bytes()
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode == 0, p.stdout
+    assert "restore-store: stores (sectors 10-13) restored from sectors10-13.bin and verified" in p.stdout
+    dev = rig.flash.read_bytes()
+    assert dev[ST] == pattern(9)[ST]
+    assert dev[:10 * SEC] == old[:10 * SEC] and dev[14 * SEC:] == old[14 * SEC:]
+
+
+def test_restore_store_from_file_failure_names_the_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    rig.env["STANDIN_BAD_WRITE"] = "1"
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode != 0 and "restore-store --from %s --write" % f in p.stdout, p.stdout
+    assert "restore-store --write" not in p.stdout.replace("--from %s --write" % f, ""), p.stdout
+
+
+@pytest.mark.parametrize("data,sha,line", [
+    (pattern(9)[10 * SEC:15 * SEC], True, "not 0x80000 (sectors 10-13): one longer would reach sector 14"),
+    (pattern(9)[10 * SEC:16 * SEC], True, "one longer would reach sector 14"),
+    (pattern(9)[10 * SEC:14 * SEC - 1], True, "not 0x80000"),
+    (pattern(9)[ST], False, ".sha256 missing or empty: nothing written")],
+    ids=["sectors 10-14", "sectors 10-15", "short", "no sha256"])
+def test_restore_store_from_file_refused(rig, data, sha, line):
+    record_hash(rig)
+    f = saved_stores(rig, data, sha)
+    old = rig.flash.read_bytes()
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode == 2 and line in p.stdout, p.stdout
+    assert not any("write_image" in c for cmds in rig.calls() for c in cmds)
+    assert rig.flash.read_bytes() == old
+
+
+def test_restore_store_from_file_hash_differs(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    f.write_bytes(pattern(8)[ST])
+    old = rig.flash.read_bytes()
+    p = rig.run("restore-store", "--from", str(f), "--write")
+    assert p.returncode == 2 and "doesn't match its .sha256: nothing written" in p.stdout, p.stdout
+    assert rig.flash.read_bytes() == old
+
+
+SF_STOP, SF_ENTRY = 0x080768CC, 0x080202F8
+SF_CMDS = ["init", "halt", "bp 0x080768cc 2 hw", "reset run", "wait_halt 30000", "reg pc",
+           "mdw 0x2001ff00 8", "rbp 0x080768cc", "mww 0x2001ff10 0x53544f52", "mdw 0x2001ff00 8",
+           "bp 0x080202f8 2 hw", "reg pc 0x00200000", "resume", "sleep 3000", "halt", "reg pc",
+           "mdw 0x2001ff00 8", "mdw 0x580244d0", "rbp 0x080202f8", "resume", "shutdown"]
+
+
+def sf_elf(rig, stop=SF_STOP):
+    return str(make_sym_elf(rig.tmp / "sv.elf", [("Pmr171Chan_Init", stop | 1, 64, 2),
+                                                 ("Reset_Handler", SF_ENTRY | 1, 8, 2)]))
+
+
+def test_store_fault_dry_run(rig):
+    p = rig.run("store-fault", sf_elf(rig), "--dry-run")
+    assert p.returncode == 0 and dry(p, "row store-fault: ") == SF_CMDS, p.stdout
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("fault,line", [
+    ({"0x2001ff10": 0, "0x2001ff14": 1, "0x2001ff18": 0xFFFFFFFE},
+     "[5]-[6] kept over the restart and the bootloader, the store fault counted"),
+    ({"0x2001ff10": 0, "0x2001ff14": 0, "0x2001ff18": 0},
+     "[5]-[6] not as the fault path left them")])
+def test_store_fault(rig, fault, line):
+    rig.mem["words"] = {"0x2001ff00": 0x464C5431, "0x2001ff14": 0, "0x2001ff18": 0xFFFFFFFF}
+    rig.mem["on"] = {"fault": fault}
+    p = rig.run("store-fault", sf_elf(rig), "--reset")
+    assert p.returncode == 0 and line in p.stdout, p.stdout
+    assert "mark set: [4] the store's mark, [5]-[6] 00000000 ffffffff (store faults 0)" in p.stdout
+    assert "stop at Pmr171Chan_Init 0x080768cc: pc 0x080768cc" in p.stdout
+    assert reset_sessions(rig) == [SF_CMDS]
+
+
+@pytest.mark.parametrize("args,line", [
+    (["--sym", "nothing"], "no nothing in its symbols"),
+    (["--sym", "Reset_Handler"], None),
+    ([], None)])
+def test_store_fault_refused(rig, args, line):
+    elf = sf_elf(rig, 0x08140000 if line is None and not args else SF_STOP)
+    p = rig.run("store-fault", elf, "--reset", *args)
+    if args == ["--sym", "Reset_Handler"]:          # a stop the row allows: its own list
+        assert p.returncode == 0, p.stdout
+        return
+    want = line or "Pmr171Chan_Init at 0x08140000 is not in sectors 1-9"
+    assert p.returncode == 2 and want in p.stdout, p.stdout
+    assert rig.calls() == [] or all(c == GUARDS for c in rig.calls())
+    assert "needs --reset" in rig.run("store-fault", sf_elf(rig)).stdout
+
+
+def test_store_fault_openocd_failure(rig):
+    rig.env["STANDIN_FAIL_AT"] = "wait_halt"
+    p = rig.run("store-fault", sf_elf(rig), "--reset")
+    assert p.returncode == 1 and "openocd failed" in p.stdout and "breakpoint set" in p.stdout
+    sf = [cmds for cmds in rig.calls() if "wait_halt 30000" in cmds]
+    assert len(sf) == 1 and not any(c.startswith("mww") for c in sf[0][:sf[0].index("wait_halt 30000")])
+
+
+def make_full_elf(path, segs, syms):
+    """make_elf's segments and make_sym_elf's symbols in one file."""
+    make_elf(path, segs)
+    d = bytearray(path.read_bytes())
+    strtab, ents = b"\0", b"\0" * 16
+    for name, value, size, typ in syms:
+        ents += struct.pack("<IIIBBH", len(strtab), value, size, 0x10 | typ, 0, 0xFFF1)  # absolute
+        strtab += name.encode() + b"\0"
+    sym_off = len(d)
+    str_off = sym_off + len(ents)
+    sh_off = str_off + len(strtab)
+    d += (ents + strtab + b"\0" * 40
+          + struct.pack("<10I", 0, 2, 0, 0, sym_off, len(ents), 2, 1, 4, 16)
+          + struct.pack("<10I", 0, 3, 0, 0, str_off, len(strtab), 0, 0, 1, 0))
+    struct.pack_into("<I", d, 32, sh_off)
+    struct.pack_into("<HH", d, 46, 40, 3)
+    path.write_bytes(bytes(d))
+    return path
+
+
+# store-run-2: step 5's stores and app in one halted session
+def test_flash_boot_test_from_file(rig):
+    record_hash(rig)
+    f = saved_stores(rig, pattern(9)[ST])
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    old = rig.flash.read_bytes()
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode == 0, p.stdout
+    assert ("flash-boot-test: stores (sectors 10-13) from sectors10-13.bin, then the image, written in "
+            "one halted session and verified") in p.stdout, p.stdout
+    dev = rig.flash.read_bytes()
+    assert dev[ST] == pattern(9)[ST] and dev[0x20000:0x20100] == b"\1" * 256
+    assert dev[:0x20000] == old[:0x20000] and dev[14 * SEC:] == old[14 * SEC:]
+    s = [c for c in rig.calls() if any("write_image" in x for x in c)]
+    assert len(s) == 1, s
+    w = [x.split()[-2] for x in s[0] if x.startswith("flash write_image")]
+    assert w == ["0x08140000", "0x08020000"], w
+    assert s[0][1] == "reset halt" and sum(x.startswith("reset") for x in s[0]) == 2 and s[0][-2] == "reset run", s[0]
+
+
+def test_flash_boot_test_from_file_refused_and_named(rig):
+    record_hash(rig)
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    f = saved_stores(rig, pattern(9)[10 * SEC:15 * SEC])        # 10-14: one sector long
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode == 2 and "would reach sector 14" in p.stdout and rig.calls() == [], p.stdout
+    f.write_bytes(pattern(9)[ST])
+    (rig.tmp / "stores" / "store-x" / "sectors10-13.bin.sha256").write_text(
+        "%s  sectors10-13.bin\n" % hashlib.sha256(pattern(9)[ST]).hexdigest())
+    rig.env["STANDIN_BAD_WRITE"] = "1"
+    p = rig.run("flash-boot-test", str(elf), "--from", str(f), "--write")
+    assert p.returncode != 0 and "run restore-store --from %s --write then restore-app --write" % f in p.stdout, p.stdout
+
+
+def test_store_run_dry_run(rig):
+    record_hash(rig)
+    syms = [("pmr171_diag", 0x2400240C, 64, 1), ("Pmr171Chan_Init", SF_STOP | 1, 64, 2),
+            ("Reset_Handler", SF_ENTRY | 1, 8, 2)]
+    new = make_full_elf(rig.tmp / "new.elf", [(0x08020000, b"\1" * 256)], syms)
+    old = make_full_elf(rig.tmp / "old.elf", [(0x08020000, b"\2" * 256)], syms)
+    nm = rig.bindir / "arm-none-eabi-nm"           # diag's symbols, as the diag tests do
+    nm.write_text("#!/bin/sh\necho '2400240c 00000040 B pmr171_diag'\n")
+    nm.chmod(0o755)
+    env = dict(os.environ, PATH="%s:%s" % (rig.bindir, os.environ["PATH"]),
+               PMR171_SWD_PROC=str(rig.proc), STORE_DIR=str(rig.tmp / "stores"),
+               SWD_ARGS="--runs-dir %s --backup %s" % (rig.runs, rig.backup))
+    p = subprocess.run(["bash", str(HERE / "store-run.sh"), "--dry-run", str(new), str(old)],
+                       env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                       timeout=300)
+    assert p.returncode == 0 and p.stdout.rstrip().endswith("store-run: all steps done"), p.stdout[-3000:]
+    rows = [ln[3:].split()[0] for ln in p.stdout.splitlines()
+            if ln.startswith("== ") and not ln.startswith("== step")]
+    assert rows == ["verify-protected", "save-store", "diag", "flash-boot-test", "diag", "save-store",
+                    "store-fault", "diag", "flash-boot-test", "diag", "verify-protected"], rows
+    assert "row store-fault: " + "; ".join(SF_CMDS) in p.stdout
+    addrs = [int(a, 16) for a in re.findall(r"flash write_image erase \{[^}]*\} (0x[0-9a-f]+)", p.stdout)]
+    assert len(addrs) == 2 and all(a == 0x08020000 for a in addrs), addrs
+    assert "(dry run: flash-boot-test OLD_ELF --from <step 1's sectors10-13.bin> --write; the app's part:)" in p.stdout
+    assert "(dry run: storedump compare <step 1's sectors10-13.bin> <step 3's>)" in p.stdout
+    assert rig.calls() == [] and not (rig.tmp / "stores").exists()
+
+
+def test_store_run_refuses_a_store_dir_in_the_repository(rig):
+    elf = make_elf(rig.tmp / "a.elf", [(0x08020000, b"\1" * 256)])
+    p = subprocess.run(["bash", str(HERE / "store-run.sh"), "--dry-run", str(elf), str(elf)],
+                       env=dict(os.environ, STORE_DIR=str(HERE)), capture_output=True, text=True,
+                       stdin=subprocess.DEVNULL, timeout=60)
+    assert p.returncode == 2 and "is in the repository: refused" in p.stdout, p.stdout
 
 
 # tx-rows: run.py tx-row N, one call per TX radio row; the stand-in openocd, a stand-in gdb, never a key-up
@@ -3479,6 +3878,8 @@ def test_tx_row_tune_reads_the_tune_power_level(rig):
     elf = tx_rig(rig, step=25)
     p = tx_run(rig, "16", elf)
     assert p.returncode == 0 and "power step read back: 25 (ts.power_level = 0)" in p.stdout, p.stdout
+
+
 def test_probe_type_default_is_stlink(rig):
     p = rig.run("probe", "--dry-run")
     assert p.returncode == 0, p.stdout
@@ -3547,6 +3948,93 @@ def test_probe_type_jlink_verify_app(rig):
     rig.flash.write_bytes(pattern(0))
     p = rig.run("verify-app", "--probe-type", "jlink")
     assert p.returncode == 0 and "sectors 1-9 match the backup" in p.stdout, p.stdout
+
+
+# tune-compare (tuner-gap J2): run.py tune-compare, the stock's search against ours; stand-in openocd and gdb
+TCF = {"pmr171_tuner_search": (0x24000100, 1), "tn.state": (0x24000104, 1), "tn.reads": (0x24000108, 2),
+       "tn.result": (0x2400010C, 1), "tn.relays": (0x24000110, 4), "last_swr": (0x24000114, 2),
+       "ts.txrx_mode": (0x24000118, 1), "df.tune_new": (0x2400011C, 4), "ts.power_level": (0x24000120, 1),
+       "tn.best_swr": (0x24000124, 2), "tn.byp_swr": (0x24000128, 2), "tn.cfg.search": (0x2400012C, 1),
+       "pmr171_autosave[0]": (0x24000130, 4)}
+TC_NM = "24000100 00000001 D pmr171_tuner_search\n24056680 00000018 r grp.lto_priv.0"
+
+
+def tc_rig(rig, nm=TC_NM, state=(0, 0, 2, 1, 1, 2, 1), search=(0, 0, 0, 0, 1, 1, 0), txrx=0, hz=7100000, result=1,
+           cfg=(0, 1, 0)):
+    elf = diag_rig(rig, nm)
+    g = rig.bindir / "arm-none-eabi-gdb"
+    g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
+    g.chmod(0o755)
+    rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in TCF.items()}),
+                   STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
+    b = rig.mem["bytes"]
+    for k, v in (("tn.reads", 44), ("tn.result", result), ("tn.relays", 0x0F05), ("last_swr", 135),
+                 ("ts.txrx_mode", txrx), ("df.tune_new", hz), ("ts.power_level", 24),
+                 ("tn.best_swr", 130), ("tn.byp_swr", 300), ("pmr171_autosave[0]", 7)):
+        b.update({"0x%08x" % (TCF[k][0] + i): v >> 8 * i & 0xFF for i in range(TCF[k][1])})
+    rig.mem["persist"] = {"0x%08x" % TCF["tn.state"][0]: list(state), "0x%08x" % TCF["pmr171_tuner_search"][0]: list(search),
+                          "0x%08x" % TCF["tn.cfg.search"][0]: list(cfg)}
+    p = rig.memf.with_name(rig.memf.name + ".persist")
+    if p.exists():
+        p.unlink()
+    return elf
+
+
+def tc_run(rig, elf, *a, ok=True):
+    args = list(a) + (["--owner-watching", "--write", "--antenna", "40 m ATU"] if ok else [])
+    return rig.run("tune-compare", elf, *args, "--rows-dir", str(rig.tmp / "rows"), "--wait", "5")
+
+
+def tc_writes(rig):
+    return [c for call in rig.calls() for c in call if c.startswith(("mw", "halt", "reset", "flash", "load"))]
+
+
+def test_tune_compare_runs_both_searches_and_puts_the_byte_back(rig):
+    p = tc_run(rig, tc_rig(rig))
+    assert p.returncode == 0, p.stdout
+    for part in ("search byte 0 (stock)", "search: stock", "search: long", "readings 44", "match SWR 1.30 (tn.best_swr)",
+                 "bypass SWR 3.00 (tn.byp_swr)", "last reading 1.35 (last_swr)", "no save during the row",
+                 "result matched (1)", "relay bits 0x00000f05", "the search byte put back to 0 (it read 1 before)",
+                 "tune-compare --owner-swr-stock X", "tune-compare --owner-swr-long X"):
+        assert part in p.stdout, (part, p.stdout)
+    assert tc_writes(rig) == ["mwb 0x24000100 0x00", "mwb 0x24000100 0x01", "mwb 0x24000100 0x00"]
+    path = [l for l in p.stdout.splitlines() if l.startswith("row file: ")][-1][10:]
+    q = rig.run("tune-compare", "--owner-swr-stock", "1.4", "--owner-swr-long", "1.3", "--row-file", path)
+    assert q.returncode == 0, q.stdout
+    assert "stock: the owner's meter SWR 1.40" in open(path).read()
+
+
+@pytest.mark.parametrize("kw,extra,why", [
+    (dict(), dict(ok=False), "every key-up needs the owner there"),
+    (dict(nm="24000100 00000001 D pmr171_tuner_search"), {}, "does not drive the tuner relays"),
+    (dict(nm="24000100 00000001 D pmr171_tuner_search\n24056680 00000010 r grp"), {}, "does not drive the tuner relays"),
+    (dict(txrx=1), {}, "the radio is not in receive"),
+    (dict(hz=10125000), {}, "dial 10125000 Hz is outside the bands"),
+    (dict(state=(2,)), {}, "a tune is running"),
+    (dict(search=(5,)), {}, "reads 5: is the running image the ELF's?"),
+])
+def test_tune_compare_refuses_before_any_write(rig, kw, extra, why):
+    p = tc_run(rig, tc_rig(rig, **kw), *(["--owner-watching", "--antenna", "x"] if extra.get("ok") is False else []),
+               **{k: v for k, v in extra.items() if k != "ok"}) if extra.get("ok") is not False else \
+        rig.run("tune-compare", tc_rig(rig, **kw), "--write", "--antenna", "x", "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert tc_writes(rig) == []
+
+
+def test_tune_compare_needs_write_and_dry_run_writes_nothing(rig):
+    elf = tc_rig(rig)
+    p = rig.run("tune-compare", elf, "--owner-watching", "--antenna", "x", "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 2 and "it needs --write" in p.stdout, p.stdout
+    p = rig.run("tune-compare", elf, "--owner-watching", "--dry-run", "--rows-dir", str(rig.tmp / "rows"))
+    assert p.returncode == 0 and "relays on" in p.stdout and "search 0x24000100/1" in p.stdout, p.stdout
+    assert rig.calls() == [] and tc_writes(rig) == []
+
+
+def test_tune_compare_no_tune_started_still_puts_the_byte_back(rig):
+    p = tc_run(rig, tc_rig(rig, state=(0,), search=(0, 0, 0, 0, 0, 0, 0), cfg=(0,)))
+    assert p.returncode == 3, p.stdout
+    assert "stock: no tune started in 5 s" in p.stdout and "put back to 0" in p.stdout, p.stdout
+    assert tc_writes(rig) == ["mwb 0x24000100 0x00", "mwb 0x24000100 0x00"]
 
 
 # relay-start: the normal image's tuner relay start-up and rly.failed, read only

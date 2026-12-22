@@ -40,9 +40,14 @@ static bool Pmr171Cat_ModeApply(const struct cat_rsel *s, int how) { (void)s; (v
 static void UiDriver_UpdateDisplayAfterParamChange(void) {}
 static void set_filter(uint32_t hz) { (void)hz; }
 static const lvls_t *RadioManagement_PowerLevels(void) { return &mchf_power_levelsInfo; }
-static int RadioManagement_SetPowerStep(uint8_t st) { (void)st; return 0; }
+static int set_step = -1;                               /* steps-usb: the step the link passed the setter */
+static int RadioManagement_SetPowerStep(uint8_t st) { set_step = st; return 0; }
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t l) { (void)b; (void)l; }
 static void Pmr171UiKeys_TuneBand(uint32_t hz) { tune_calls++; tuned_hz = hz; }   /* the band move; df.tune_new not set here */
+
+static int moved_calls;
+static uint32_t moved_from, moved_to;
+static void Pmr171ChanUi_FreqMoved(uint32_t from, uint32_t to) { moved_calls++; moved_from = from; moved_to = to; }
 
 #include SETSTATE
 
@@ -58,6 +63,10 @@ int main(void)
     CHECK(set_state(&m, 1));
     CHECK(tune_calls == 1 && tuned_hz == 14360000u);       /* through the band move */
     CHECK(df.tune_new == 3573000u);                         /* not the dial alone */
+    CHECK(moved_calls == 1 && moved_from == 3573000u && moved_to == 14360000u);   /* review-251b R1: a real move */
+    moved_calls = 0; tune_calls = 0; m.u.state_set.v.rx_hz = 3573000u;           /* the frequency it is on */
+    CHECK(set_state(&m, 5) && moved_calls == 1 && moved_from == 3573000u && moved_to == 3573000u);
+    tune_calls = 0; m.u.state_set.v.rx_hz = 14360000u;
 
     tune_calls = 0;                                         /* keyed: refused, nothing moves */
     port0.ctl.busy = 1;
@@ -72,6 +81,13 @@ int main(void)
     tune_calls = 0;                                         /* no RX in the mask: no band move */
     m.u.state_set.mask = OPROTO_SET_TX;
     CHECK(set_state(&m, 4) && tune_calls == 0);
+
+    m.u.state_set.mask = OPROTO_SET_STEP;                   /* steps-usb: 26-30 reach the setter, which holds */
+    for (unsigned s = 1; s <= 30; s++) {                    /* a step to the model's own 1-PMR171_POWER_STEPS */
+        set_step = -1;                                      /* (radio-rx-3 R4: 26-30 read back 25) */
+        m.u.state_set.v.power_step = (uint8_t)s;
+        CHECK(set_state(&m, (uint8_t)(4 + s)) && set_step == (int)s);
+    }
 
     printf("setstate glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

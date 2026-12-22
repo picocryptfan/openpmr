@@ -288,6 +288,31 @@ uint8_t eepromcal_hfp_sdiv(uint8_t range);
 /* power-steps-3: on the PMR-171 family the power setting is a step 1-25 (25 the most, the stock's
  * top drive), never watts (the owner, 9 Dec 2026: "Do one to 25"). */
 #define EEPROMCAL_POWER_STEPS 25u
+/* steps-30 (the owner, 21 Dec 2026): the steps a user picks, 1-30; above EEPROMCAL_POWER_STEPS (the stock's top)
+ * only where the variant's rule goes on (eepromcal_hfp_top), else held at 25 */
+#define EEPROMCAL_STEPS_TOP 30u
+/* steps-30-fix (L2, L3): the power steps by the model id and board variant A, as the receive filters are.
+ * stock: the stock's top drive (a step above it is drawn red); top: the highest step that raises the drive
+ * above the step below it, where the step picker stops. The store keeps every step as level
+ * EEPROMCAL_STEPS_TOP - step on every row (TXPR_POWER_STEPS, PMR171_POWER_STEPS), so no row's top is above
+ * EEPROMCAL_STEPS_TOP and a store moves between boards unchanged. */
+typedef struct { uint8_t model, variant, stock, top; } eepromcal_steps_t;
+/* The row for the model and variant (a row's variant EEPROMCAL_ANY_VARIANT takes any); never NULL: a model
+ * with no row gets the family's, stock and top at EEPROMCAL_POWER_STEPS. */
+const eepromcal_steps_t *eepromcal_steps(uint8_t model, uint8_t variant);
+/* The step picker's top: the row's top, its stock top in FM (the FM drive ends at 25 on every variant:
+ * txcarrier's fmpl_step_held). */
+uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm);
+/* steps-30: the highest step the range takes on variant A. A 2's rule (row / 100 x 0.55 x step / 25, capped
+ * at 0.55) goes on to 30; A 0 and 1 take the row alone (no step), and A 3 and up B's columns, which end at the
+ * stock's top S: 25 there. 0 for a range not 0 or 1. */
+uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant);   /* steps-30-fix: the steps table's top */
+/* steps-30: the step in effect, as eepromcal_hfp_step but held to eepromcal_hfp_top */
+uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t variant);
+/* steps-30-fix-3 (#214 review point 1): the step the drive uses, eepromcal_hfp_step_v also held to
+ * eepromcal_step_top(model, variant, fm), so FM at a kept step above FM's top drives at that top; 0 as
+ * eepromcal_hfp_step_v. The step saved is not changed. */
+uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm);
 /* The highest step the range takes: 25 for 0 and 1, 0 for any other. range-1-hold (issue #15): the
  * stock's range 1 runs S1 to 10 of /10 (CAT 0x28 at 0x08058416 clamps d0 / 10 to 0-10), so S1 10 gives
  * row x 0.55, as S0 20 on range 0: on variants 0-2 step 25 is that top on both ranges. On variant 3

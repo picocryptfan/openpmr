@@ -57,7 +57,7 @@ static void h_drop(void *ctx, struct oproto_link *l, uint8_t reason)
     (void)l;
     apply(opctl_drop(&x->c, reason));
 }
-static const struct oproto_handlers H = { h_send, h_msg, h_drop, NULL };
+static const struct oproto_handlers H = { h_send, h_msg, h_drop, NULL, NULL };
 static uint8_t f_zero(void *ctx, uint32_t hz) { (void)ctx; (void)hz; return 0; }
 static uint8_t f_none(void *ctx) { (void)ctx; return 0; }
 

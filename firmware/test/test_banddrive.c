@@ -7,6 +7,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include "eepromcal.h"   /* steps-30-fix-5: the real step tops and step in effect */
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -23,10 +24,11 @@ typedef unsigned power_level_t;
 #define ADJ_FULL_POWER 1
 #define PA_LEVEL_FULL 0u
 #define PA_LEVEL_MINIMAL 0
-#define PMR171_POWER_STEPS 25u
+#define PMR171_POWER_STEPS 30u   /* radio_management.h (steps-30) */
 #define TX_POWER_FACTOR_MAX_INTERNAL 10.0f
 #define DEMOD_AM 2
 #define DEMOD_USB 0
+#define DEMOD_FM 4
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 
@@ -72,7 +74,16 @@ static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
     return 1;
 }
 static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
-static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st) { return st; }
+/* steps-30-fix-5: the glue's two (pmr171_eepromcal_glue.c) over the real eepromcal, a PMR-171 on board variant
+ * bd_variant with its cal read, range 0 */
+static uint8_t bd_variant = 2u;
+static uint8_t Pmr171EepromCal_StepTop(int fm) { return eepromcal_step_top(EEPROMCAL_MODEL_PMR171, bd_variant, fm); }
+static uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm)
+{
+    const uint8_t top = Pmr171EepromCal_StepTop(fm);
+    const uint8_t s = eepromcal_step_in_effect(step, EEPROMCAL_MODEL_PMR171, 0u, bd_variant, fm);
+    return s != 0u ? s : step > top ? top : step;
+}
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return &steps; }
 static bool RadioManagement_IsGenericBand(const BandInfo *b) { return b->band_mode == BAND_GEN; }
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
@@ -97,6 +108,7 @@ static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManag
 /* ui_driver.c's, by change_and_wrap_uint: past max back to min */
 static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
 bool RadioManagement_SetPowerLevel(const BandInfo *band, power_level_t power_level);   /* SetPowerStep comes first */
+uint8_t RadioManagement_PowerStepTop(void);   /* and before the step top */
 
 #include RM_FN
 #include UID_FN
@@ -244,6 +256,41 @@ int main(void)
     key_up(14300000u, 20);
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f));
     CHECK(hold_starts == 1 && hold_from == PMR171_POWER_STEPS - 20);
+    txpr_held = false;
+
+    /* 20. steps-30-fix-5 (Aram's review of 1dd5995b): FM at a kept step of 28 on A 2 drives at FM's top, step 25
+     * (0.40 at 20 m), never step 28's 0.448; the kept step stays 28, the power marked modified. USB on A 2 keeps 28;
+     * A 3 holds it at 25 in every mode */
+    ts.dmod_mode = DEMOD_FM;
+    key_up(14300000u, 28);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 28 && pmr171_step_now == 25 && ts.power_modified);
+    CHECK(NEAR(ts.tx_power_factor, 0.40f));
+    ts.dmod_mode = DEMOD_USB;
+    key_up(14300000u, 28);
+    CHECK(pmr171_step_now == 28 && !ts.power_modified && NEAR(ts.tx_power_factor, 0.448f));
+    bd_variant = 3u;
+    key_up(14300000u, 28);
+    CHECK(pmr171_step_now == 25 && ts.power_modified && NEAR(ts.tx_power_factor, 0.40f));
+    bd_variant = 2u;
+
+    /* 21. #208's hot-PA hold at 30 steps: on A 2 at a kept step of 30, a key-up with the PA hot drives at the
+     * hold's step 1 (0.016 at 20 m) in its own call, the user's 30 handed to txprotect; keyed at 30 with the PA
+     * cool (0.48), the hold coming up puts the next call (CAT's same step 30) on step 1 at once, never above it */
+    ts.txrx_mode = TRX_MODE_RX;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 30));   /* the user's step, unkeyed */
+    txpr_held = true;
+    hold_starts = 0;
+    key_up(14300000u, 30);
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && pmr171_step_now == 1 && NEAR(ts.tx_power_factor, 0.016f));
+    CHECK(hold_starts == 1 && hold_from == PMR171_POWER_STEPS - 30);
+    txpr_held = false;
+    key_up(14300000u, 30);
+    CHECK(pmr171_step_now == 30 && NEAR(ts.tx_power_factor, 0.48f));
+    txpr_held = true;
+    seen_max = 0;
+    RadioManagement_SetPowerLevel(&b20, (power_level_t)(PMR171_POWER_STEPS - 30));
+    CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && pmr171_step_now == 1);
+    CHECK(NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
     txpr_held = false;
 
     (void)df; (void)mchf_pa; (void)pmr171_step_now; (void)Pmr171TxProtect_LevelHeld; (void)Pmr171TxProtect_HoldStart;

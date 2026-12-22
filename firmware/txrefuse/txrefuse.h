@@ -18,6 +18,7 @@ typedef enum {
     TXR_HW_BOUND, TXR_TX_LOCK, TXR_NO_REGION, TXR_REGION_BAND, TXR_BAD_MODE, TXR_BAD_REGION,
     TXR_WIDE, TXR_BAD_RANGE, TXR_FILTER_UNKNOWN, TXR_FILTER_UNTIED, TXR_FILTER_MISMATCH,
     TXR_LPF_MISMATCH, TXR_DMR_PATH, TXR_RX_ONLY, TXR_BOARD_UNKNOWN, TXR_NO_CALIB,
+    TXR_STORE,          /* store-v2-fix-3: TX lock not known, no settings loaded: 17 on the wire */
     /* the TX protection (txpr_reason_t), in its order */
     TXR_VSWR_HIGH, TXR_TOT, TXR_HIGH_TEMP, TXR_LOW_VOLTAGE, TXR_HIGH_VOLTAGE, TXR_NO_MODEL,
     TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
@@ -41,6 +42,7 @@ typedef enum {
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
     TXR_TUNER_RELAYS,   /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
+    TXR_CHAN_TX_OFF,    /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
     TXR_COUNT
 } txr_reason_t;
 
