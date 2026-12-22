@@ -520,6 +520,7 @@ test('every write path asks the stock list: the generic serial write and the ROM
   await assert.rejects(r.upd.write(NEW, null, { release: 'x' }), /the test stock, the stock firmware/);
   const other = await backedUp({ known: [Object.assign({}, STOCK_KNOWN[0], { model: 9 })] });
   await assert.rejects(other.upd.write(NEW, null, { stock: true }), /knows as a stock release for the connected radio/);
+  await assert.rejects(other.upd.write(NEW, null, { stock: true }), /the model the radio reports: model \d+, its model setting/);
   const none = await backedUp({});
   await assert.rejects(none.upd.write(NEW, null, { stock: true, model: 1 }), /knows as a stock release/);
   for (const x of [r, other, none]) { assert.equal(x.radio.begins, 0); assert.equal(await x.store.getMark(), null); }

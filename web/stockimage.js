@@ -76,7 +76,8 @@
         'page won\'t write it. Nothing was written.');
       return { ok: true, form: r.form, image: c.padded, model: k.model, variant: NOT_STATED, name: k.name };
     }
-    if (other) return no('This is ' + other.name + ', for another model of radio, not this one. Nothing was written.');
+    if (other) return no('This is ' + other.name + ', for another model of radio, not this one (the page checks the model ' +
+      'the radio reports: model ' + radio.model + ', its model setting). Nothing was written.');
     const c = I.checkImage(b);
     if (!c.ok && r.form === 'file') return no('This isn\'t a firmware image (' + c.errs.join('; ') + '). Nothing was written.');
     return no('The app doesn\'t know this file as a stock firmware release for this radio. Nothing was written. Use the ' +

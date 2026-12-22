@@ -59,6 +59,7 @@ test('refused: another model\'s file, an unknown or changed file, a cut file, a 
     assert.equal(x.ok, false); assert.match(x.why, re); assert.equal(x.image, undefined);
   };
   await no(B, /for another model of radio/);
+  await no(B, /the model the radio reports: model \d+, its model setting/);
   const changed = A.slice(); changed[500000] ^= 1;
   await no(changed, /doesn't know this file/);
   await no(A.subarray(0, SIZE - 32), /doesn't know this file/);

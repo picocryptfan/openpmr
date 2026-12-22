@@ -206,7 +206,8 @@
       const k = await Stock().match(image, { known: this.o.known }), s0 = this.o.session(), radio = s0 && s0.connected ? s0.radio : null;
       if (opts.stock) {
         if (!k || !radio || k.model !== radio.model) throw new UpdateError('The page writes the stock firmware only from a ' +
-          'file it knows as a stock release for the connected radio. Nothing was written.', 'refused');
+          'file it knows as a stock release for the connected radio' + (radio && typeof radio.model === 'number' ? ' (it ' +
+          'checks the model the radio reports: model ' + radio.model + ', its model setting)' : '') + '. Nothing was written.', 'refused');
         opts = Object.assign({}, opts, { model: k.model, variant: Stock().NOT_STATED });
       } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
         'stock firmware". Nothing was written.', 'refused');
