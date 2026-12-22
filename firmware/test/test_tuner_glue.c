@@ -535,6 +535,27 @@ int main(void)
     pmr171_tuner_on = 0;
     CHECK(!Pmr171Tuner_AutoArmed(), "the tuner off: not armed");
 
+    /* fix-333-7: a tune running, another key-up asked (a PTT): the tune ends before anything keys */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    ts.ptt_req = true;   /* before the tune's own key-up */
+    run();
+    CHECK(keyups == 0u && end_res == TUN_RES_PTT && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX,
+          "PTT asked before the tune's key-up: the tune ended, nothing keyed, the PTT dropped");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    for (unsigned i = 0; i < 2000u && keyups == 0u; i++) tick();
+    CHECK(keyups == 1u && ts.txrx_mode == TRX_MODE_TX, "the tune keyed");
+    ts.ptt_req = true;   /* while the tune's carrier is on */
+    run();
+    CHECK(keyups == 1u && end_res == TUN_RES_PTT && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX,
+          "PTT asked while the tune keyed: the tune ended and unkeyed, the PTT keyed nothing after it");
     printf("tuner glue: %d checks, %d failed\n", checks, failed);
     /* keyed-mode: a power-off with the tune's CW carrier keyed and its unkey not run yet ends unkeyed by the
      * TX switch, the user's mode back for the save (a keyed mode change is refused, #311) */

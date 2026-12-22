@@ -7,6 +7,8 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_txswitch_glue.h"
+#include "pmr171_txswitch_glue.h"
 #include "pmr171_expander_glue.h"
 #include "pmr171_full_pins.h"
 #include "expander.h"
@@ -161,6 +163,8 @@ static int tx_check(void *u)
     (void)u;
     if (RadioManagement_IsTxDisabled())
         return -1;
+    if (Pmr171TxSwitch_VuModeRefused(df.tune_new, ts.dmod_mode))
+        return -1;   /* fix-333-7 (review 4 L4): the key-up chain's 70 (V/UHF off FM), before PTT is taken */
     return Pmr171TxPolicy_KeyUp(df.tune_new, ts.dmod_mode) == TXP_OK ? 0 : -1;
 }
 

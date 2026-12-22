@@ -1520,8 +1520,13 @@ uint8_t RadioManagement_KeyUpBy(void)
 // one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) is asked only with
 // its relays quiet, and a refusal ends the tune (refusal-ends-tune).
 // A V/UHF key-up never waits on the HF relays: they are not in its path (the owner, 22 Dec 2026; tun_rly_gate).
-static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
+static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode, uint32_t hz)
 {
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK)
+    {
+        return false; // fix-333-7 (review 4 L2): the policy refuses this key-up at its own TX frequency (TX lock among them):
+                      // the chain refuses with the policy's reason, never 62, 63 or 65; nothing keys either way
+    }
     const int g = Pmr171Tuner_KeyGate();
     if (g == PMR171_TUNER_GO)
     {
@@ -1557,10 +1562,6 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
     if (txrx_mode != TRX_MODE_RX && RadioManagement_FmRefuse())
     {
         return; // broadcast FM open: whatever path asked, no TX
-    }
-    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode))
-    {
-        return; // fix-104-1: the tuner holds the key-up: not yet, or refused (RadioManagement_TunerHoldsKeyUp)
     }
 #endif
 #ifdef PMR171_RX_ONLY
@@ -1634,6 +1635,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tune_new = txp_tx_hz(tune_new, -radioManagement_xit_on_air);
         }
         radioManagement_xit_on_air = 0;
+    }
+    // fix-333-7 (review 4 L2): asked here, with the key-up's own TX frequency, so TX lock and the policy report first.
+    // Nothing above acts on power or relays: the split VFO's RX dial saved, XIT and the clamp.
+    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode, tune_new))
+    {
+        radioManagement_xit_on_air = 0; // as in RX: the next key-up sets it again
+        radioManagement_SwitchTxRx_running = false;
+        return; // fix-104-1: the tuner holds the key-up: not yet, or refused (RadioManagement_TunerHoldsKeyUp)
     }
 #endif
     if(txrx_mode == TRX_MODE_TX)

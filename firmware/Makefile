@@ -427,10 +427,16 @@ build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
 
 # fix-104-1: the key-up's wait for the tuner's relays (RadioManagement_TunerHoldsKeyUp) and the PTT request it
 # keeps (RadioManagement_HandlePttOnOff), cut out of radio_management.c's text and run over stubs
-PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait)
+PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait build/test_vumode_pre)
 test: run-pttwait
 run-pttwait: $(PTTW_T)
 	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
+	$(if $(PTTW_T),timeout 60 ./build/test_vumode_pre,@echo "vumode pre: skipped, no $(RM_SRC)")
+# fix-333-7 (review 4 L4): the link's and Bluetooth's TX pre-checks, cut from their glue, refuse V/UHF off FM as the chain does
+build/test_vumode_pre: test/test_vumode_pre.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_bt_glue.c txrefuse/txrefuse.c | build
+	awk '/^static uint8_t tx_policy\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/vmp_link.c
+	awk '/^static int tx_check\(/{p=1} p{print} p&&/^}/{exit}' $(dir $(OPG_SRC))pmr171_bt_glue.c > build/vmp_bt.c
+	$(CC) $(CFLAGS) -DLINK='"$(abspath build/vmp_link.c)"' -DBT='"$(abspath build/vmp_bt.c)"' test/test_vumode_pre.c txrefuse/txrefuse.c -o $@
 build/test_pttwait: test/test_pttwait.c $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static bool RadioManagement_TunerHoldsKeyUp\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/pttwait_gate.c
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/pttwait_req.c
