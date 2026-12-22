@@ -1,0 +1,69 @@
+# link-ptt-log: the TX sitting's link scripts in the repository, every PTT reply kept
+
+Brief `~/.local/state/openpmr/briefs/link-ptt-log.md` (17 Dec 2026); Opus high, budget about 30 calls. No radio, no port opened, no key-ups, no firmware build. Running record.
+
+## Items
+1. Names: neither `tools/swd/link.py` nor `tools/swd/steptable.py` exists on `master` (d0d49621), `origin/txrows-followup` or `origin/tx-rows`, so both names are kept. Commit 472d3caa.
+2. `tools/swd/link.py` (from the coordinator's copy, 125 lines). Same commands (`step`, `ptt`, `state`, `menu`, `get`, `setstep`, `set`) and the same messages to the radio. Changes:
+   - Every PTT_STATE is printed when it is decoded, from the first frame on, in any command: on or off, reason with its name (`docs/protocol.md` §5), txcheck, seconds since the PTT request and the UTC time to the millisecond.
+   - Any PTT_STATE off during the hold ends it at once with the reason, exit 3 ("no key-up" added when no on came first). The old 0.5 s window, which ignored an off, is gone.
+   - The hang: the old `recv` returned at the first wanted frame of a read and dropped every frame after it in that read. A PTT_STATE on and off arriving in one read lost the off, and the radio sends a state only on a change, so the hold ran to its end. Now decoded frames wait in a queue for the next `recv`. That this is what hung on 16 Dec is not known: that run's output was not kept.
+   - No PTT_STATE at all for the whole hold prints "no PTT_STATE answered the PTT request" and exits 4. A closed port exits 5.
+   - The closing 0.2 s wait after PTT off and BYE now reads and prints the radio's answer, where it used to sleep.
+3. `tools/swd/steptable.py` (from the coordinator's copy, 77 lines). Same command line, checks and stop rules. Each key-up's record in the log holds link.py's exit code and its whole output, one `  | ` line each. When the output has no "PTT_STATE on", the log says "the PTT request got NO key-up (...)" with link.py's reason line. A link.py that has to be stopped at the 60 s timeout no longer crashes steptable: its partial output is logged with "did not end within 60 s".
+4. Tests: `tools/swd/test_link.py`, 10 tests, a fake radio on a pseudo-terminal (HELLO_ACK, PTT_STATE answers, timed frames). Link: a keyed hold, a refusal answering the first PTT on, an off 0.3 s after the on, on and off in one read (the hang), a trip at 1.5 s, no reply. Steptable: a refusal's whole output logged, a keyed record, a link.py timeout, and steptable's `link()` running the real link.py against the fake radio.
+   - Before the fix: the six link tests run against the old link.py (its port and import path set from the environment, nothing else changed) all fail. Timed on the fake radio: on and off in one read, old 6.9 s for a 6 s hold, 25 PTT on sent, no reason printed; new 0.9 s, exit 3, 1 PTT on, reason printed. A fake that answers every PTT on with off: old sent 498 PTT on in its 0.5 s window, since `recv` returned at once on each answer and it sent again; new sends 1.
+   - On 472d3caa: `test_link.py` 10 passed (`python3 -m pytest -q tools/swd/test_link.py`, about 10 s).
+5. Checked every line of the three files for personal details, serial numbers, machine ports and paths, and calibration values. None are left: the old hard-coded port, the worktree paths and the import path are gone.
+6. Round 2, Aram's review of 3ed72c07 (17 Dec 2026). Commit b65b0b57.
+   - Blocking 1: only a hold that link.py ended with exit 0 lets the next step go. Any other end (the owner's PTT, a refusal, a trip, no reply, the port closing, a usage error, the 60 s time-out) stops the run with exit 5 and "the key-up did not end as asked, stopping, no later step keyed: <link.py's reason line>". A link.py `step` call that doesn't exit 0 stops it too (exit 2).
+   - Blocking 2: the trip mask is `0xFF1E` (watt, SWR, invalid SWR, heat, the reason in bits 8-15); the log names the reason from `txprotect.h`'s order (0xC00: "reason 12 (NO_SWR)").
+   - 3: `--owner-watching` is required; without it nothing is keyed. 4: link.py gets SIGTERM when steptable dies (`PR_SET_PDEATHSIG`, Linux), and link.py now sends PTT off and BYE on SIGTERM and SIGHUP (exit 6; Aram's follow-up). 5: a PA temperature not known (-32768) at key-up, peak or unkey stops; SWR stops per pa-safety §3 (our peak SWR more than 0.3 over the run's first step, or reflected a ninth of forward or more, SWR 2, from 0.08 W forward); the rest counts from the unkey and is skipped after the last step. 6: the frequency must be inside a Region 2 ham band (`tools/rx-trial.py`'s table). `steptable.log` is in `.gitignore`.
+   - Not done: FM from 28 MHz needs #36 in the image (#36 is in this branch's base, but no symbol in the ELF shows it, so a check isn't clear); the step left set at the end; TXL2's 14 words against #71 (open).
+   - Tests: 37 new in `test_link.py`; all 37 fail against 3ed72c07's steptable.py and link.py, and again with only the `--owner-watching` flag let through (the trip tests for 0x2, 0x4 and 0x10 fail there only on the reason line: the old mask stopped those). Four existing tests changed: two steptable calls gained `--owner-watching`, two read `ptt_record`'s new tuple. On b65b0b57: 47 passed.
+
+## Defaults chosen
+- The port comes from `LINK_PORT`, with no default: a machine's port name doesn't go in the repository. Without it, link.py prints its usage and exits.
+- steptable: `ELF` defaults to `build/uhsdr/fw-i40h7-pmr171.elf` in this repository (the old one named a worktree), and `STEPTABLE_LOG` to `steptable.log` in the current folder (it was beside the script). `KEY_S` and `GAP_S` are unchanged.
+- PTT on repeats every 250 ms (`PTT_REPEAT_MS`) whatever the radio answers. The old loop sent the next repeat as soon as any PTT_STATE came in. The radio answers only the first PTT on and each change (`docs/protocol.md` §5), so with the radio this differs at most once per change.
+- New exit codes 3, 4 and 5 (above). steptable keeps its own exit codes and still stops on "no new key-up read".
+
+## Not changed
+- steptable's docstring talked about waiting for the PA to cool to within 2 C of its first reading. The code only waits `GAP_S`, and still does. The docstring now says what the code does.
+
+## Dependencies, permissions, docs
+No dependencies or permission changes. Out of date: #92's `docs/reports/txprotect-stall.md` (on its branch) says `tools/swd/link.py` does not exist and that the fix is the coordinator's to make. The coordinator's old copies in `~/.local/state/openpmr/tools/` are unchanged, and their `steptable.log` stays there.
+
+## Device steps
+None: no radio, no port, no key-up.
+
+## Round 3: Aram's review of 7acbabfe (commit 33e289d0)
+Host tests: `tools/swd/test_link.py` 76 passed on 33e289d0. Run against 7acbabfe's `link.py` and `steptable.py`, 29 fail: each new case below, and two whose stand-ins changed.
+1. The rest is watched: `pmr171_txlast` is read every 5 s through the rest and again just before each key-up. A record not read, a changed key-up count (the owner's PTT, a restart) or KEYED set ends the run (exit 6) before the next step keys. Test: `test_table_rest_watched_stops_before_next_key_up`, 6 cases; on 7acbabfe each keyed one more step or went on.
+2. SWR 2 after the cut: the ratio rule acts at reflected 1/90 of forward, which is 1/9 (pa-safety §3's SWR 2) before the radio's 0.1 x forward cut. Test: `test_table_swr_limits_of_pa_safety[rec2]`. Finding: on the record's own figure this is about SWR 1.24. Where the radio took only 0.05 x forward or nothing off (SWR under about 1.9 before the cut), the record can't show it, so the rule can stop a run on a match well under 2. Raw counts would settle it, but turning them into watts needs the unit's sensor null and coupling, which the script doesn't read. A question for the owner and Aram.
+3. No SWR reading stops the run: forward under 0.08 W before the meter scale (the meter's floor; `txlast` now gives the scale from the record's `scales` word), or no SWR in the record. `--swr-skip-owner` lets the first step only go on without one, as `run.py tx-row`. Tests: `test_table_swr_limits_of_pa_safety[rec3-rec5]`, `test_table_no_swr_reading_stops_unless_owner_skips_first`, `test_txlast_reads_the_record`.
+Follow-ups:
+- KEYED still set after the hold stops the run by name: `test_table_keyed_after_hold_stops_by_name`.
+- `link.py`: a PTT_STATE off in the closing 0.2 s drain for a reason other than 0 (as asked) or 5 (the link closed) exits 3 and prints the reason: `test_off_in_closing_drain_not_clean`. Aram asked for any reason but 0; 5 is left out because our own BYE can bring it.
+- A keyed time more than 1 s off KEY_S stops the run (`test_table_keyed_time_checked`). KEY_S outside 0 to 50 s, GAP_S of 0 or less, and steps outside 1 to 25 or not rising are refused before anything keys (`test_table_refuses_bad_setup`).
+- Two tests pass on 7acbabfe but fail when their guard is removed (checked by removing each): `test_table_step_exit_code_checked` (link.py step's exit code) and `test_table_link_dies_with_the_table` (`preexec_fn`, read back with `PR_GET_PDEATHSIG`).
+Defaults chosen: the rest is read every 5 s (`POLL_S`); a keyed time may be 1 s off KEY_S (`KEY_TOL_S`).
+Stand-ins changed, no assertion dropped: the table's records now say 0.004 W reflected and SWR 1.14 (the old 0.1 W of 1 W is over the new SWR rule) and a keyed time of KEY_S less 0.1 s. The clean run expects 14 sleeps of 5 s for its two 35 s rests, not [35, 35]. `setup_table` gives one more idle read, and GAP_S 35, as 0 is now refused.
+
+## Round 4: Aram's review of f3f8cf61 (commit 5d7840f6)
+Host tests: `tools/swd/test_link.py` 91 passed on 5d7840f6. Run against f3f8cf61's `steptable.py` (copied out of `tools/swd`), 16 fail: the 15 new cases below, and `test_table_with_real_link`, only because `link.py` isn't beside the copy.
+1. `--swr-skip-owner` is refused, nothing keyed, unless the first STEP is 1. Test: `test_table_swr_skip_owner_only_from_power_step_1`, 3 cases; on f3f8cf61 each keyed. `test_table_no_swr_reading_stops_unless_owner_skips_first` now runs steps 1 to 3. `run.py tx-row`: not on `origin/master` or any fetched branch, so nothing there to change.
+2. Round 3's question, answered: the automatic backstop is reflected over a ninth of forward on the record's own figure (SWR 2 on the radio's figure, about 2.7 before its 0.1 x forward cut, under the trip's 3). The 0.3 rise rule is as it was. Test: `test_table_backstop_is_a_ninth_of_forward`, 3 cases (a tenth or less goes on); on f3f8cf61 each stopped. `test_table_swr_limits_of_pa_safety`'s two ratio cases now sit over a ninth (0.11 of 0.9 W, 0.12 of 1 W) and still stop.
+3. The owner's meter is the limit (pa-safety §3): after each key-up with a step after it, the script asks on standard input for the owner's reading, one line, and logs it beside the record's ("step 19: SWR on the owner's meter 1.30, the record's 1.14"). Over 2.0, blank, input closed, not a number or under 1.0 stops the run before the next step (exit 7). Tests: `test_table_owner_swr_asked_before_each_higher_step_and_logged` (2.0 goes on; not asked after the last step), `test_table_owner_swr_over_2_or_missing_stops` (7 cases), `test_ask_reads_one_line_none_when_closed`.
+Defaults chosen: exactly 2.0 on the owner's meter goes on ("over 2.0" stops); the reading is asked right after the key-up's record, before the rest, so the rest is at least GAP_S and longer while the answer waits (the radio is read again just before the next key-up).
+Question for the coordinator: `--swr-skip-owner` waives only the record's reading at step 1; the owner's meter reading before step 2 is still required. If the owner's meter can't read at step 1, the run stops there. Whether the flag should also waive the owner's reading at step 1 is the owner's call.
+How the coordinator types the reading in: the script reads its standard input; for a detached run, `mkfifo F` and start it with `steptable.py ... 0<>F` (read-write, so it never sees the input closed), then `echo 1.3 > F` from any later call for each step (checked with a stand-in reader, two lines through two writes).
+
+## Round 5: Aram's follow-ups on 77dca5dc (commit 4adb7bf6)
+Host tests: `tools/swd/test_link.py` 103 passed on 4adb7bf6. Against 77dca5dc's `steptable.py`, 28 fail: the 7 new cases named below, and 21 that now type the reading as "STEP SWR", which that version reads as no reading.
+1. The owner's reading names its step: one line "19 1.3" for step 19. A step other than the one just keyed stops the run before the next step (exit 7, "the owner's reading names step 19, not step 20"), so a line sent twice through the FIFO can't answer the next question. A bare number, a step alone or more than two words is no reading and stops as before. The prompt and the usage text say so. Tests: `test_table_line_sent_twice_stops_at_the_next_step` (the real `ask()` on "19 1.3" twice: step 20 keys, step 21 doesn't), `test_table_readings_typed_in_through_stdin`, and 4 new cases in `test_table_owner_swr_over_2_or_missing_stops` ("1.3", "19", "20 1.3", "18 1.3"); the fixture's default line is now "STEP 1.3".
+2. `txlast()` takes "TXL2" and "TXL3" records. From #71's branch (`origin/pa-record`, `firmware/meters/meters.h`): TXL3 is 17 words, the first 14 as TXL2's, the two new ones the supply. The script still reads 14 words and uses nothing new. Tests: `test_txlast_reads_txl2_and_txl3` (a TXL3 record built from #71's layout fails on 77dca5dc), `test_txlast_other_records_not_read` (TXL1, an unknown magic, 0).
+The coordinator now types `echo '19 1.3' > F` for step 19 (round 4's `echo 1.3` is stopped as no reading).
+
+## Next
+Draft pull request #94; round 5 waits on Aram's re-read. No radio until then. Next step: Aram re-reads 4adb7bf6; then the next TX sitting the owner OKs runs `LINK_PORT=... tools/swd/steptable.py --owner-watching` from this repository.
