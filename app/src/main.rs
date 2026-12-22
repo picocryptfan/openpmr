@@ -3,6 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod hub;
+mod remote;
 mod rigctld;
 mod serial;
 
@@ -43,12 +44,17 @@ fn main() {
             }
         }))
         .manage(hub::Hubs::default())
+        .manage(remote::Remotes::default())
         .manage(rigctld::Rigctld::default())
         .invoke_handler(tauri::generate_handler![
             serial::serial_find,
             hub::hub_open,
             hub::hub_write,
             hub::hub_close,
+            remote::remote_start,
+            remote::remote_stop,
+            remote::remote_list,
+            remote::remote_revoke,
             rigctld::rigctld_start,
             rigctld::rigctld_stop,
             rigctld::rigctld_reply,
