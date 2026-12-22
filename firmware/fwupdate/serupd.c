@@ -59,6 +59,16 @@ void su_yes(int stock, const su_yes_hooks_t *k)
     k->handoff(k->ctx);
 }
 
+uint8_t su_serial_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+                     uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sector), void *ctx,
+                     const su_yes_hooks_t *k)
+{
+    const uint8_t r = su_go(h, b, link, model, variant, battery_mv, writer, erase, ctx);
+    if (r != FW_R_NONE) return r;
+    su_yes(b->stock, k);   /* the BEGIN's own stock flag: stock mode never saves after su_go's erase */
+    return FW_R_NONE;
+}
+
 void su_handoff_fill(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
                      uint32_t battery_mv)
 {

@@ -26,9 +26,10 @@ uint8_t su_stock_erase(const fw_begin_t *b, uint8_t model, uint8_t variant,
                        int (*erase)(void *ctx, uint32_t sector), void *ctx);
 
 /* The model the BEGIN's checks and the handoff use. An OpenPMR image: the saved setting, as HELLO_ACK states it.
- * Stock mode: only the board's own model, read at start-up (board_known: rfp_board_known), else FW_NOT_STATED,
- * which no layout row or known file names, so stock mode is refused (5). A TBR-119 or Q900 with the setting left at
- * 6 is never written a PMR-171 file. */
+ * Stock mode: only the board's own model, from the stock's saved model (setting 63) read at start-up by
+ * eepromcal_saved_model_board and matching the board (board_known: rfp_board_saved_match), never from the start-up
+ * question's answer; else FW_NOT_STATED, which no layout row or known file names, so stock mode is refused (5). A
+ * TBR-119 or Q900 with the setting left at 6 is never written a PMR-171 file. */
 uint8_t su_model(const fw_begin_t *b, uint8_t setting, int board_known, uint8_t board_model);
 
 /* su_go's answer when this image carries no writer: nothing was done; the link is told "refused" with reason 0. */
@@ -71,6 +72,11 @@ typedef struct {
     void *ctx;
 } su_yes_hooks_t;
 void su_yes(int stock, const su_yes_hooks_t *k);
+/* The confirm's Yes as the glue runs it (Pmr171Update_SerialGo): su_go, then on FW_R_NONE su_yes with b->stock.
+ * Returns su_go's refusal (nothing saved or handed off), or FW_R_NONE once su_yes returns. */
+uint8_t su_serial_go(fw_handoff_t *h, const fw_begin_t *b, uint8_t link, uint8_t model, uint8_t variant,
+                     uint32_t battery_mv, int writer, int (*erase)(void *ctx, uint32_t sector), void *ctx,
+                     const su_yes_hooks_t *k);
 int su_hash_start(su_hash_t *h, uint32_t size);   /* 0, or -1 for a size past sector 9 (nothing starts) */
 /* Up to budget bytes: 1 when done (out holds the hash, busy cleared), 0 more to do, -1 none running. */
 int su_hash_step(su_hash_t *h, su_at_fn at, void *ctx, uint32_t budget, uint8_t out[32]);

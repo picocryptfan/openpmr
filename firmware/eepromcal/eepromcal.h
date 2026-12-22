@@ -80,6 +80,10 @@ eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t
  * model 0-7, or EEPROMCAL_MODEL_NONE for a failed or short read (len too small), a
  * bad header (the type or in-use byte eepromcal_check refuses) or a value above 7. */
 uint8_t eepromcal_saved_model(const uint8_t *img, size_t len);
+/* Stock mode's read (the serial update to a stock file, serupd.h): eepromcal_saved_model, except that a blank
+ * type byte with byte 1 in use passes by eepromcal_check_board's rule, on the board (model, variant) start-up
+ * identifies with no saved model: the test unit's ff 00 on a PMR-171 {6, 2}. Any other board: NONE. */
+uint8_t eepromcal_saved_model_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant);
 
 /* UHSDR's id for a stock id: the same id, except that the power ids 97-113 and
  * 115-131 go through the stock's band slots to UHSDR's band order. 0: none. */

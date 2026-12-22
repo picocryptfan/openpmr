@@ -34,6 +34,10 @@
     if (f.state === ST.REFUSED && stock && f.reason === 7) return 'The radio\'s flash gave an error while it erased ' +
       'OpenPMR\'s settings and channels (flash sectors 10-13), so some of them may be gone. The stock firmware wasn\'t ' +
       'written; OpenPMR still runs. Write again; if it happens again, use the USB stick.';
+    if (f.state === ST.REFUSED && stock && f.reason === 5) return 'The radio said no: it couldn\'t confirm it is a ' +
+      'PMR-171. It reads its model from its own memory chip at power-on, and that model wasn\'t read or names another ' +
+      'radio. Nothing changed; OpenPMR still runs. To go back to the stock firmware, write the stock file with the USB ' +
+      'stick (FW-NEW.bin at power-on, see the install guide), or write your own backup with the ST-Link.';
     if (f.state === ST.REFUSED) return 'The radio said no: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.FAILED) return 'The update stopped: ' + reasonWords(f.reason) + '.';
     if (f.state === ST.IDLE) return 'The update was cancelled on the radio. Nothing changed.';

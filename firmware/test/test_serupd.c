@@ -5,6 +5,7 @@
 #include "serupd.h"
 #include "rfpath.h"
 #include "rfp_board.h"
+#include "eepromcal.h"
 
 static int fails;
 #define CHECK(c, what) do { if (!(c)) { printf("FAIL: %s\n", what); fails++; } } while (0)
@@ -45,6 +46,21 @@ static uint8_t stock_model(const fw_begin_t *b, uint8_t setting, const rfp_board
     rfp_board_t m;
     const int read = rfp_board_saved_match(in, &m);
     return su_model(b, setting, read, m.model);
+}
+/* start-up's pmr171_stock_saved_model (Pmr171Expander_Init): the import's blank-type rule on the board identified
+ * with no saved model; the glue then puts it in the board inputs' saved_model for stock_model */
+static uint8_t stock_saved(const uint8_t *head, size_t got, const rfp_board_inputs_t *in)
+{
+    rfp_board_inputs_t bare = *in;
+    rfp_board_t b;
+    bare.saved_model = RFP_BOARD_UNKNOWN;
+    (void)rfp_board_identify(&bare, &b);
+    return eepromcal_saved_model_board(head, got, b.model, b.a);
+}
+static uint8_t stock_model_head(const fw_begin_t *b, const uint8_t *head, size_t got, rfp_board_inputs_t in)
+{
+    in.saved_model = stock_saved(head, got, &in);
+    return stock_model(b, 6, &in);
 }
 
 static void t_stock(void)
@@ -141,6 +157,45 @@ static void t_stock(void)
               "board: saved match, NULL inputs");
     }
 
+    /* review-331-3 high: the chip's header with a blank type byte (ff 00, the test unit's on 7 Dec). Stock mode reads
+     * setting 63 by the import's rule (type 16 on a PMR-171 {6, 2} only); the plain read, as before, refuses (5) */
+    {
+        static uint8_t head[EEPROMCAL_MODEL_READ_LEN];
+        const rfp_board_inputs_t b62 = { RFP_OK, 2u, 0u, RFP_BOARD_UNKNOWN };
+        const rfp_board_inputs_t others[] = { { RFP_OK, 1u, 0u, RFP_BOARD_UNKNOWN }, { RFP_OK, 3u, 0u, RFP_BOARD_UNKNOWN },
+                                              { RFP_IO, 0u, 0u, RFP_BOARD_UNKNOWN }, { RFP_OK, 2u, 0xFFu, RFP_BOARD_UNKNOWN } };
+        rfp_board_inputs_t plain = b62;
+        memset(head, 0x5A, sizeof head);
+        head[0] = EEPROMCAL_TYPE_BLANK; head[1] = EEPROMCAL_IN_USE;
+        head[2u * EEPROMCAL_ID_MODEL] = 0; head[2u * EEPROMCAL_ID_MODEL + 1u] = 6;
+        plain.saved_model = eepromcal_saved_model(head, sizeof head);
+        CHECK(stock_model(&b, 6, &plain) == FW_NOT_STATED, "blank type: the plain read (before this fix) refuses");
+        CHECK(stock_model_head(&b, head, sizeof head, b62) == 6, "blank type: ff 00, setting 63 = 6, board {6,2}: model 6");
+        CHECK(su_begin_why(&ok, &b, stock_model_head(&b, head, sizeof head, b62), 0, 15000) == 0,
+              "blank type: ff 00, setting 63 = 6, board {6,2}: stock mode goes ahead");
+        for (unsigned k = 0; k < sizeof others / sizeof others[0]; k++)
+            CHECK(stock_model_head(&b, head, sizeof head, others[k]) == FW_NOT_STATED,
+                  "blank type: ff 00 on another board (variant 1 or 3, unread, expanders failed): refused");
+        CHECK(stock_model_head(&b, head, sizeof head - 1, b62) == FW_NOT_STATED, "blank type: a short read: refused");
+        const uint8_t not6[][2] = { { 0, 3 }, { 0, 7 }, { 0, 8 }, { 0xFF, 0xFF }, { 0, 0 } };
+        for (unsigned k = 0; k < sizeof not6 / sizeof not6[0]; k++) {
+            head[2u * EEPROMCAL_ID_MODEL] = not6[k][0]; head[2u * EEPROMCAL_ID_MODEL + 1u] = not6[k][1];
+            CHECK(stock_model_head(&b, head, sizeof head, b62) == FW_NOT_STATED,
+                  "blank type: setting 63 not 6 (another radio, past 7, never written): refused");
+            CHECK(su_begin_why(&ok, &b, stock_model_head(&b, head, sizeof head, b62), 0, 15000) == FW_R_MODEL,
+                  "blank type: setting 63 not 6: refused (5)");
+        }
+        head[2u * EEPROMCAL_ID_MODEL] = 0; head[2u * EEPROMCAL_ID_MODEL + 1u] = 6;
+        head[1] = 0xFFu;
+        CHECK(stock_model_head(&b, head, sizeof head, b62) == FW_NOT_STATED, "blank type, chip not in use: refused");
+        head[0] = 12u; head[1] = EEPROMCAL_IN_USE;
+        CHECK(stock_model_head(&b, head, sizeof head, b62) == FW_NOT_STATED, "type 12: refused");
+        head[0] = 16u;
+        CHECK(stock_model_head(&b, head, sizeof head, b62) == 6 && stock_model_head(&b, head, sizeof head, others[0]) == FW_NOT_STATED,
+              "type 16: board {6,2} passes as before, another board still refused");
+        CHECK(stock_model_head(&b, NULL, sizeof head, b62) == FW_NOT_STATED, "no read: refused");
+    }
+
     /* go: every refusal before the erase; the store erased only when the handoff follows */
     er_n = 0;
     CHECK(su_go(&h, &b, FW_LINK_USB, 6, 0, 15000, 0, er, NULL) == SU_R_NO_WRITER && er_n == 0, "go: no writer, nothing erased");
@@ -203,6 +258,22 @@ static void t_go_yes(void)
           "go then yes: the store erased");
     CHECK(!strcmp(y_run(stock_b.stock, 1, 0), "H"), "go then yes(1): no save after the erase, only the handoff");
     CHECK(!strcmp(y_run(stock_b.stock, 1, 1), "H"), "go then yes(1): no save, even with a save that would fail");
+
+    /* su_serial_go, the glue's Yes itself: su_yes gets the BEGIN's stock flag (review-331-3: a wrong flag there was
+     * caught only by reading) */
+    const su_yes_hooks_t k = { y_ready, y_save, y_saved, y_handoff, ylog };
+    fw_begin_t x = stock_b;
+    memset(ylog, 0, sizeof ylog); ylen = 0; y_writer = 1; y_fail = 0; er_n = 0;
+    CHECK(su_serial_go(&h, &stock_b, FW_LINK_USB, 6, 0, 15000, 1, er, NULL, &k) == 0 && er_n == 4 && !strcmp(ylog, "H"),
+          "serial go, stock: the store erased, no save, the handoff");
+    memset(ylog, 0, sizeof ylog); ylen = 0; er_n = 0; x.stock = 0;
+    CHECK(su_serial_go(&h, &x, FW_LINK_USB, 6, 0, 15000, 1, er, NULL, &k) == 0 && er_n == 0 && !strcmp(ylog, "SkH"),
+          "serial go, OpenPMR image: nothing erased, one save, the handoff");
+    memset(ylog, 0, sizeof ylog); ylen = 0; er_n = 0;
+    CHECK(su_serial_go(&h, &stock_b, FW_LINK_USB, 6, 0, SU_FLOOR_MV - 1u, 1, er, NULL, &k) == FW_R_FLOOR && er_n == 0
+          && !strcmp(ylog, ""), "serial go, under the floor: refused, nothing erased, saved or handed off");
+    CHECK(su_serial_go(&h, &stock_b, FW_LINK_USB, 6, 0, 15000, 0, er, NULL, &k) == SU_R_NO_WRITER && er_n == 0
+          && !strcmp(ylog, ""), "serial go, no writer: nothing");
 }
 
 int main(void)

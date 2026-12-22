@@ -534,6 +534,14 @@ test('refusal words: reason 0 says nothing changed; a stock refusal 7 says the s
   assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 0 }), /Nothing changed/);
   assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 7 }, true), /settings and channels .* may be gone/);
   assert.doesNotMatch(U.stateWords({ state: U.ST.REFUSED, reason: 7 }), /may be gone/);
+  // stock mode's 5: the radio couldn't confirm its model, and the ways back (review-331-3)
+  const five = U.stateWords({ state: U.ST.REFUSED, reason: 5 }, true);
+  assert.match(five, /couldn't confirm it is a PMR-171/);
+  assert.match(five, /Nothing changed/);
+  assert.match(five, /USB stick \(FW-NEW\.bin at power-on/);
+  assert.match(five, /own backup with the ST-Link/);
+  assert.doesNotMatch(five, /another model of radio/);
+  assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 5 }), /another model of radio/);
 });
 
 // ---- #331: a V3.7.7-sized stock file on a PMR-171 (model 6) end to end; the same file on model 1 refused ----

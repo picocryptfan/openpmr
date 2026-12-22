@@ -130,6 +130,16 @@ uint8_t eepromcal_blank_type(uint8_t model, uint8_t variant)
     return rfp_su_eeprom_type(model, variant);
 }
 
+/* The blank-type rule (bytes 0-1 read): a blank type byte with byte 1 in use takes the table's type for
+ * (model, variant); EEPROMCAL_TYPE_UNKNOWN for another header or a board the table has no usable type for. */
+static uint8_t blank_rule(const uint8_t *img, uint8_t model, uint8_t variant)
+{
+    if (img[0] != EEPROMCAL_TYPE_BLANK || img[1] != EEPROMCAL_IN_USE)
+        return EEPROMCAL_TYPE_UNKNOWN;
+    const uint8_t t = eepromcal_blank_type(model, variant);
+    return type_usable(t) ? t : EEPROMCAL_TYPE_UNKNOWN;
+}
+
 eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
                                          uint8_t *type)
 {
@@ -137,22 +147,36 @@ eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t
     if (type)
         *type = img && len ? img[0] : EEPROMCAL_TYPE_UNKNOWN;
     /* BAD_TYPE: len covers the whole image */
-    if (st != EEPROMCAL_BAD_TYPE || img[0] != EEPROMCAL_TYPE_BLANK || img[1] != EEPROMCAL_IN_USE)
+    if (st != EEPROMCAL_BAD_TYPE)
         return st;
-    uint8_t t = eepromcal_blank_type(model, variant);
-    if (!type_usable(t))
+    const uint8_t t = blank_rule(img, model, variant);
+    if (t == EEPROMCAL_TYPE_UNKNOWN)
         return EEPROMCAL_BAD_TYPE;
     if (type)
         *type = t;
     return EEPROMCAL_OK;
 }
 
+static uint8_t model_value(const uint8_t *img)
+{
+    uint16_t v = (uint16_t)((img[2u * EEPROMCAL_ID_MODEL] << 8) | img[2u * EEPROMCAL_ID_MODEL + 1u]);
+    return v < EEPROMCAL_MODEL_COUNT ? (uint8_t)v : EEPROMCAL_MODEL_NONE;
+}
+
 uint8_t eepromcal_saved_model(const uint8_t *img, size_t len)
 {
     if (!img || len < EEPROMCAL_MODEL_READ_LEN || header_check(img) != EEPROMCAL_OK)
         return EEPROMCAL_MODEL_NONE;
-    uint16_t v = (uint16_t)((img[2u * EEPROMCAL_ID_MODEL] << 8) | img[2u * EEPROMCAL_ID_MODEL + 1u]);
-    return v < EEPROMCAL_MODEL_COUNT ? (uint8_t)v : EEPROMCAL_MODEL_NONE;
+    return model_value(img);
+}
+
+uint8_t eepromcal_saved_model_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant)
+{
+    if (!img || len < EEPROMCAL_MODEL_READ_LEN)
+        return EEPROMCAL_MODEL_NONE;
+    if (header_check(img) != EEPROMCAL_OK && blank_rule(img, model, variant) == EEPROMCAL_TYPE_UNKNOWN)
+        return EEPROMCAL_MODEL_NONE;
+    return model_value(img);
 }
 
 static int in_range(const eepromcal_desc_t *d, uint16_t raw)

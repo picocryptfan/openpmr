@@ -48,11 +48,14 @@ static void su_tell(uint8_t state, uint8_t why)
 }
 
 /* The model a BEGIN is checked against: the setting for an OpenPMR image; in stock mode the board's own, only
- * from a saved model read and matching (rfp_board_saved_match), never from the start-up question's answer */
+ * from a saved model read (by the import's blank-type rule, pmr171_stock_saved_model) and matching
+ * (rfp_board_saved_match), never from the start-up question's answer */
 static uint8_t su_model_for(const fw_begin_t *b)
 {
     rfp_board_t m;
-    const int read = rfp_board_saved_match(&pmr171_board_in, &m);
+    rfp_board_inputs_t in = pmr171_board_in;
+    in.saved_model = pmr171_stock_saved_model;
+    const int read = rfp_board_saved_match(&in, &m);
     return su_model(b, pmr171_rfpath_model, read, m.model);
 }
 
@@ -77,12 +80,10 @@ uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
     const fw_begin_t *img = b;
-    const uint8_t r = su_go(&h, img, port == 1 ? FW_LINK_BT : FW_LINK_USB, su_model_for(img), 0, battery_mv(),
-                            Pmr171Update_HasWriter(), store_erase, NULL);
-    if (r != FW_R_NONE) return r == SU_R_NO_WRITER ? FW_R_NONE : r;
     const su_yes_hooks_t k = { go_ready, go_save, go_saved, go_handoff, &h };
-    su_yes(img->stock, &k);
-    return FW_R_NONE;        /* not reached: su_go found the writer */
+    const uint8_t r = su_serial_go(&h, img, port == 1 ? FW_LINK_BT : FW_LINK_USB, su_model_for(img), 0, battery_mv(),
+                                   Pmr171Update_HasWriter(), store_erase, NULL, &k);
+    return r == SU_R_NO_WRITER ? FW_R_NONE : r;   /* FW_R_NONE not reached: su_go found the writer */
 }
 
 static void env(fu_env_t *e)
