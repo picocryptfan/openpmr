@@ -26,11 +26,18 @@ function image(n, seed) {
   return I.checkImage(b).padded;
 }
 
+// fwwriter.c's layout rows, by model: the PMR-171 (6) lets stock mode reach sector 11; its store is 10-13
+const ROWS = { 6: { last: 11, store: [10, 13] } };
+
 class FakeRadio {
   constructor(o = {}) {
     this.o = o;
-    this.flash = new Uint8Array(SIZE).fill(0xFF);
+    this.model = o.model || 1; this.row = ROWS[this.model] || null;   // model 1 by default: no layout row
+    this.flash = new Uint8Array(this.row ? 15 * SECTOR : SIZE).fill(0xFF);   // from sector 1; with a row, to sector 15
     this.flash.set(image(3 * SECTOR + 1000, 1));            // the old firmware: sectors 1-4 hold data
+    if (this.row) { this.flash.fill(0x5A, 9 * SECTOR, 13 * SECTOR); this.flash.fill(0xC5, 13 * SECTOR); }   // the store 10-13, the unit's 14-15
+    this.boot = new Uint8Array(SECTOR).fill(0xB0);          // sector 0: nothing here writes it
+    this.log = [];                                          // every erase and write by sector, in order: 'store 10', 'erase 1', 'write 1'
     this.mode = 'app'; this.caps = o.caps === undefined ? O.Cap.UPDATE : o.caps; this.release = 'OpenPMR 1.0';
     this.w = null; this.confirm = false; this.t = null; this.down = false;
     this.chunks = 0; this.offsets = []; this.acks = []; this.reads = []; this.inflight = 0; this.maxInflight = 0;
@@ -84,7 +91,7 @@ class FakeRadio {
       case T.STATE_GET: return unknown();                   // the page's start-up asks; this fake app keeps no state
       case T.HELLO:
         this.hellos++;
-        say(T.HELLO_ACK, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, model: 1, variant: 0,
+        say(T.HELLO_ACK, { major: O.VERSION.major, minor: O.VERSION.minor, max_payload: O.PAYLOAD_MAX, model: this.model, variant: 0,
           caps: writer ? O.Cap.UPDATE : this.caps, access: O.Access.CONTROL, release: writer ? 'updater' : this.release });
         if (writer) this.push();
         return;
@@ -108,6 +115,8 @@ class FakeRadio {
   }
   cancel() { this.confirm = false; this.push(); }
   press() {                                                 // the notice's 5 s on the radio: the handoff to the writer
+    if (this.pending.flags && this.row)                     // su_stock_erase: the store, once, before the handoff
+      for (let n = this.row.store[0]; n <= this.row.store[1]; n++) { this.flash.fill(0xFF, (n - 1) * SECTOR, n * SECTOR); this.log.push('store ' + n); }
     this.confirm = false; this.mode = 'writer'; this.start(this.pending);
     if (this.o.bluetooth) { this.push(); this.erase(); } else { this.drop(); this.gone(); this.o.eraseMs ? setTimeout(() => this.erase(), this.o.eraseMs) : this.erase(); }
   }
@@ -117,13 +126,14 @@ class FakeRadio {
     setTimeout(() => { this.down = false; }, this.o.goneMs);
   }
   start(f) {
-    const last = Math.ceil(f.size / SECTOR), list = [];
-    for (let n = 1; n <= 9; n++) if (n <= last || (this.held() & (1 << n))) list.push(n);
+    const last = Math.ceil(f.size / SECTOR), list = [], row = f.flags && this.row, top = row ? row.last : 9;
+    // stock mode: up to the row's last sector, the store's sectors in that reach too (fwwriter.c plan_erase)
+    for (let n = 1; n <= top; n++) if (n <= last || (this.held() & (1 << n)) || (row && n >= row.store[0])) list.push(n);
     this.w = { size: f.size, sha: f.sha256, first: f.first, next: 0, state: 3, reason: 0, erased: 0, list, held0: null, flashErr: 0 };
   }
   erase() {
     const w = this.w;
-    for (const n of w.list) { this.flash.fill(0xFF, (n - 1) * SECTOR, n * SECTOR); w.erased++; }
+    for (const n of w.list) { this.flash.fill(0xFF, (n - 1) * SECTOR, n * SECTOR); w.erased++; this.log.push('erase ' + n); }
     w.state = 4; this.push();
   }
   chunk(say, f) {
@@ -138,7 +148,10 @@ class FakeRadio {
       return ack(3);
     }
     if (f.offset === 0) { assert.deepEqual(f.data.subarray(0, 32), w.first); w.held0 = f.data.slice(); }   // the vectors: last
-    else this.flash.set(f.data, f.offset);
+    else {
+      this.flash.set(f.data, f.offset);
+      for (let n = Math.floor(f.offset / SECTOR); n <= Math.floor((f.offset + f.data.length - 1) / SECTOR); n++) this.log.push('write ' + (n + 1));
+    }
     w.next += f.data.length; w.state = 4;
     ack(0);
     if (this.o.dropAt === this.chunks) { this.o.dropAt = 0; if (this.o.stayDown) this.down = true; this.drop(); }
@@ -151,7 +164,7 @@ class FakeRadio {
     all.set(w.held0, 0);
     if (this.o.damage) all[w.size - 1] ^= 1;
     if (!hash(all).every((x, i) => x === w.sha[i])) { w.state = 8; w.reason = 8; this.push(); return; }
-    this.flash.set(w.held0, 0); this.order.push('vectors');
+    this.flash.set(w.held0, 0); this.order.push('vectors'); this.log.push('write 1');
     w.state = 7; if (!this.o.missDone) this.push();         // missDone: the restart beats DONE to the page
     setTimeout(() => {                                      // the reboot into the new firmware
       this.mode = this.o.stock ? 'stock' : 'app'; this.w = null; this.release = this.o.newRelease || 'OpenPMR 1.1';
@@ -520,4 +533,51 @@ test('refusal words: reason 0 says nothing changed; a stock refusal 7 says the s
   assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 0 }), /Nothing changed/);
   assert.match(U.stateWords({ state: U.ST.REFUSED, reason: 7 }, true), /settings and channels .* may be gone/);
   assert.doesNotMatch(U.stateWords({ state: U.ST.REFUSED, reason: 7 }), /may be gone/);
+});
+
+// ---- #331: a V3.7.7-sized stock file on a PMR-171 (model 6) end to end; the same file on model 1 refused ----
+// A made-up file of V3.7.7's size (1,369,200 bytes), never the maker's: its size and SHA-256 are in this test's own list.
+const Stock = require('../stockimage.js');
+const RAW377 = (() => {
+  const b = new Uint8Array(1369200);
+  for (let i = 8; i < b.length; i++) b[i] = (i * 13 + 5) & 0xFF;
+  const dv = new DataView(b.buffer);
+  dv.setUint32(0, 0x24080000, true); dv.setUint32(4, I.APP_BASE + 0x401, true);
+  return b;
+})();
+const KNOWN377 = [{ model: 6, name: 'the made-up V3.7.7-sized stock', size: RAW377.length, sha256: hexOf(RAW377) }];
+const sectors = (r, kind) => r.radio.log.filter(e => e.startsWith(kind + ' ')).map(e => Number(e.split(' ')[1]));
+const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+
+test('back to the stock firmware on a PMR-171: a V3.7.7-sized file written to 1-11, the store 10-13 erased once first, the writer never at 0 or 12-15', async () => {
+  const r = await backedUp({ model: 6, stock: true, known: KNOWN377 });
+  const boot = r.radio.boot.slice(), unit = r.radio.flash.slice(13 * SECTOR);
+  const k = await Stock.recognise(RAW377, r.session().radio, { known: KNOWN377 });
+  assert.ok(k.ok, k.why); assert.equal(k.model, 6);
+  assert.ok(k.image.length > 10 * SECTOR && k.image.length <= 11 * SECTOR, 'the image ends in sector 11');
+  const out = await r.upd.write(k.image, null, { release: k.name, stock: true });
+  assert.equal(out.stock, true); assert.equal(out.checked, 'radio'); assert.equal(out.release, k.name);
+  assert.deepEqual(r.radio.flash.subarray(0, k.image.length), k.image, 'the image whole in sectors 1-11');
+  assert.deepEqual(sectors(r, 'store'), [10, 11, 12, 13], 'the store erased once each, in order');
+  assert.ok(r.radio.log.slice(0, 4).every(e => e.startsWith('store ')), 'the store erase before any erase or write of the writer');
+  assert.deepEqual(sectors(r, 'erase'), span(1, 11), 'the writer erased 1-11 once each');
+  assert.deepEqual([...new Set(sectors(r, 'write'))].sort((a, b) => a - b), span(1, 11), 'sectors 1-11 written');
+  for (const n of [0, 12, 13, 14, 15]) assert.ok(!sectors(r, 'erase').includes(n) && !sectors(r, 'write').includes(n), 'the writer never at ' + n);
+  assert.deepEqual(r.radio.boot, boot, 'sector 0 as it was');
+  assert.ok(r.radio.flash.subarray(11 * SECTOR, 13 * SECTOR).every(x => x === 0xFF), 'sectors 12-13: blank from the store erase');
+  assert.deepEqual(r.radio.flash.subarray(13 * SECTOR), unit, 'sectors 14-15 as they were');
+  assert.equal(await r.store.getMark(), null);
+});
+
+test('the same V3.7.7-sized file on a model 1 radio (no layout row): refused before anything is erased', async () => {
+  const r = await backedUp({ stock: true, known: KNOWN377 });
+  const flash = r.radio.flash.slice();
+  const k = await Stock.recognise(RAW377, r.session().radio, { known: KNOWN377 });
+  assert.ok(!k.ok); assert.match(k.why, /Nothing was written/);
+  const img = I.checkImage(RAW377, Stock.stockEnd(6)).padded;   // the image the page would hold for a PMR-171
+  await assert.rejects(r.upd.write(img, null, { release: KNOWN377[0].name, stock: true }), /can't be written.*past sector 9/);
+  assert.equal(r.radio.begins, 0, 'no UPDATE_BEGIN sent');
+  assert.deepEqual(r.radio.log, [], 'nothing erased or written');
+  assert.deepEqual(r.radio.flash, flash);
+  assert.equal(await r.store.getMark(), null);
 });
