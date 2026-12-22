@@ -29,9 +29,29 @@
  * that made it is noted (Ft817Cat_TxOnCat below). */
 void Ft817Cat_TxOnCat(void);
 #define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
+#ifdef PMR171_BOARD
+/* cat-ee-guard: the driver's "EEPROM write" (0xBC) above 0x7FFF writes config id
+ * (addr & 0x7FFF) to the store, which holds the imported calibration (TX power per band,
+ * SWR coupling, PA bias, id 435). Its one store write goes through this name, which writes
+ * only ids on an allow-list, and the list is empty: addresses above 0x7FFF are UHSDR's own
+ * addition, not the FT-817's (its image ends at 0x1925 here), and the PMR-171's settings
+ * are set from its own menu. A refused write gives the driver's bad-address answer (one
+ * 0x00 byte). Reads and the FT-817 image below 0x1925 are unchanged (test_catee_glue). */
+uint16_t Ft817Cat_ConfigWrite(uint16_t id, uint16_t value);
+#define ConfigStorage_WriteVariable Ft817Cat_ConfigWrite
+#endif
 #include "../cat/cat_driver.c"
 #undef RadioManagement_Request_TxOnCat
 void RadioManagement_Request_TxOnCat(void);
+#ifdef PMR171_BOARD
+#undef ConfigStorage_WriteVariable
+uint16_t Ft817Cat_ConfigWrite(uint16_t id, uint16_t value)
+{
+    (void)id;
+    (void)value;
+    return HAL_ERROR;
+}
+#endif
 
 /* cat-ptt-unplug: each byte in cat_buffer keeps the link it came on, and a key-up takes the
  * link of the last byte the driver took, the end of the command that keyed. A byte from
