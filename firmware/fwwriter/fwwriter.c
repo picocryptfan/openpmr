@@ -11,6 +11,38 @@ int fw_guard_range(uint32_t addr, uint32_t len)
     return len != 0 && addr >= FW_APP_BASE && addr < FW_APP_END && len <= FW_APP_END - addr;
 }
 
+/* ---- stock mode: the layout table, keyed by model id ---- */
+/* PMR-171: its V3.7.7 file ends in sector 11 (docs/reports/stock-answers.md); OpenPMR's settings are in 10-11,
+   its channel store in 12-13. The TBR-119's and Q900's model ids are not known yet (pmr171_rfpath_glue.h), so
+   they have no row and stock mode refuses them. */
+static const fw_layout_t layouts[] = {
+    { FW_MODEL_PMR171, 11u, 10u, 13u },
+};
+
+const fw_layout_t *fw_layout(uint8_t model)
+{
+    for (size_t i = 0; i < sizeof layouts / sizeof layouts[0]; i++)
+        if (layouts[i].model == model) return &layouts[i];
+    return NULL;
+}
+
+static uint32_t stock_last(const fw_layout_t *l)   /* 0: no row, or one outside 9 to FW_STOCK_CEIL: no reach */
+{
+    return l && l->stock_last >= 9u && l->stock_last <= FW_STOCK_CEIL ? l->stock_last : 0;
+}
+
+int fw_stock_sector(const fw_layout_t *l, uint32_t sector)
+{
+    uint32_t top = stock_last(l);
+    return top && sector >= 1 && sector <= top;
+}
+
+int fw_stock_range(const fw_layout_t *l, uint32_t addr, uint32_t len)
+{
+    uint32_t top = stock_last(l), end = FW_FLASH_BASE + (top + 1u) * FW_SECTOR_SIZE;
+    return top && len != 0 && addr >= FW_APP_BASE && addr < end && len <= end - addr;
+}
+
 /* ---- CRC-32 (IEEE, reflected, as zlib), a nibble at a time ---- */
 uint32_t fw_crc32(uint32_t crc, const void *p, size_t n)
 {
@@ -97,11 +129,11 @@ void fw_sha256_final(fw_sha256_t *s, uint8_t out[32])
 /* ---- BEGIN's checks, as dfu.js checkImage ---- */
 static uint32_t le32(const uint8_t *p) { return p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
 
-uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
+static uint8_t check(const fw_begin_t *b, uint8_t model, uint8_t variant, uint32_t max)
 {
     if ((b->model != FW_NOT_STATED && b->model != model) || (b->variant != FW_NOT_STATED && b->variant != variant))
         return FW_R_MODEL;
-    if (b->size < 8 || b->size > FW_IMAGE_MAX) return FW_R_IMAGE;        /* past sector 9 */
+    if (b->size < 8 || b->size > max) return FW_R_IMAGE;                 /* past sector 9 (stock: the row's last) */
     if (b->chunk < FW_WORD || b->chunk > FW_CHUNK_MAX || b->chunk % FW_WORD) return FW_R_IMAGE;
     uint32_t sp = le32(b->first), rv = le32(b->first + 4);
     if (!(sp > FW_SP_LOW && sp < FW_SP_HIGH)) return FW_R_IMAGE;
@@ -111,6 +143,18 @@ uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
     for (uint32_t i = b->size; i < FW_WORD; i++)
         if (b->first[i] != 0xFF) return FW_R_IMAGE;                        /* padding is 0xFF */
     return 0;
+}
+
+uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
+{
+    return check(b, model, variant, FW_IMAGE_MAX);
+}
+
+uint8_t fw_check_stock(const fw_begin_t *b, uint8_t model, uint8_t variant)
+{
+    uint32_t top = stock_last(fw_layout(model));
+    if (!top || b->model != model) return FW_R_MODEL;                     /* stated, this radio's, in the table */
+    return check(b, model, variant, FW_FLASH_BASE + (top + 1u) * FW_SECTOR_SIZE - FW_APP_BASE);
 }
 
 /* ---- the flash, only through the guard ---- */
@@ -123,7 +167,7 @@ static int rd(fw_t *w, uint32_t a, uint8_t *d, uint32_t n) { return w->ops.read(
 
 int fw_flash_erase(fw_t *w, uint32_t sector)
 {
-    if (!fw_guard_sector(sector)) { w->guard_refused++; return -1; }
+    if (w->stock ? !fw_stock_sector(w->stock, sector) : !fw_guard_sector(sector)) { w->guard_refused++; return -1; }
     kick(w);
     int rc = w->ops.erase(w->ops.ctx, sector);
     kick(w);
@@ -132,7 +176,10 @@ int fw_flash_erase(fw_t *w, uint32_t sector)
 
 int fw_flash_program(fw_t *w, uint32_t addr, const uint8_t *word)
 {
-    if ((addr & (FW_WORD - 1)) || !fw_guard_range(addr, FW_WORD)) { w->guard_refused++; return -1; }
+    if ((addr & (FW_WORD - 1)) || !(w->stock ? fw_stock_range(w->stock, addr, FW_WORD) : fw_guard_range(addr, FW_WORD))) {
+        w->guard_refused++;
+        return -1;
+    }
     return w->ops.program(w->ops.ctx, addr, word) ? -1 : 0;
 }
 
@@ -175,16 +222,17 @@ static int erase_checked(fw_t *w, uint32_t s)
     return 0;
 }
 
-/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank */
+/* the erase list: sector 1 first, then up to the image's end, then every later sector of 1-9 not blank; in stock
+   mode up to the row's stock_last, with the store's sectors in that reach erased whatever they hold */
 static void plan_erase(fw_t *w)
 {
-    uint32_t last = sector_of(FW_APP_BASE + w->padded - 1);
+    uint32_t last = sector_of(FW_APP_BASE + w->padded - 1), top = w->stock ? stock_last(w->stock) : 9u;
     w->n_erase = w->n_erased = 0;
     w->held = 0;
-    for (uint32_t s = 1; s <= 9; s++) {
-        int b = blank(w, s);
+    for (uint32_t s = 1; s <= top; s++) {
+        int b = blank(w, s), store = w->stock && s >= w->stock->store_first && s <= w->stock->store_last;
         if (!b) w->held |= (uint16_t)(1u << s);
-        if (s <= last || !b) w->erase_list[w->n_erase++] = (uint8_t)s;
+        if (s <= last || !b || store) w->erase_list[w->n_erase++] = (uint8_t)s;
     }
 }
 
@@ -257,12 +305,13 @@ void fw_init(fw_t *w, const fw_ops_t *ops, const fw_config_t *cfg)
     w->owner = 0xFF;
 }
 
-int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
+static int begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv, int stock)
 {
     if (!may_drive(w, link)) return FW_BUSY;
     if (!w->cfg.floor_mv || battery_mv < w->cfg.floor_mv) return FW_R_FLOOR;
-    uint8_t r = fw_check_image(b, w->cfg.model, w->cfg.variant);
+    uint8_t r = stock ? fw_check_stock(b, w->cfg.model, w->cfg.variant) : fw_check_image(b, w->cfg.model, w->cfg.variant);
     if (r) return r;
+    w->stock = stock ? fw_layout(w->cfg.model) : NULL;
     w->img = *b;
     w->padded = (b->size + FW_WORD - 1) & ~(FW_WORD - 1);
     w->owner = link;
@@ -276,13 +325,16 @@ int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv)
     return 0;
 }
 
+int fw_begin(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv) { return begin(w, link, b, battery_mv, 0); }
+int fw_begin_stock(fw_t *w, uint8_t link, const fw_begin_t *b, uint16_t battery_mv) { return begin(w, link, b, battery_mv, 1); }
+
 int fw_chunk(fw_t *w, uint8_t link, uint32_t offset, uint32_t crc, const uint8_t *data, uint32_t len,
              fw_ack_t *ack)
 {
     if (!active(w) || link != w->owner || w->link_up == 0) return FW_BUSY;
     w->last_ms = now(w);
     if (w->link_up == 2) { w->link_up = 1; changed(w); }
-    for (int cap = 0; w->state == FW_S_ERASING && cap < 9 * FW_FLASH_TRIES; cap++) erase_step(w);
+    for (int cap = 0; w->state == FW_S_ERASING && cap < (int)FW_ERASE_MAX * FW_FLASH_TRIES; cap++) erase_step(w);
     ack->next = w->next;
     if (w->state != FW_S_RECEIVING) { ack->status = FW_A_FLASH; return 0; }
     if (offset != w->next) { ack->status = FW_A_OFFSET; return 0; }
