@@ -134,7 +134,7 @@
     }
     reset() {
       this.dec = new O.Decoder();
-      this.hello = false; this.access = O.Access.LISTEN; this.clientName = '';
+      this.hello = false; this.access = O.Access.LISTEN; this.clientName = ''; this.acceptNext = false;
       this.streams = {}; this.frameNo = 0; this.pushSeq = 0; this.keyed = false; this.lastPtt = 0;
       this.cwq = ''; this.cwNext = 0;
       this.js8Linked = false; if (this.js8) this.js8.last = null; // JS8 pushes start once a link sent FT8_CTL, JS8_CTL or JS8_TABLE
@@ -215,6 +215,7 @@
         case T.CONTROL:
           if (f.want) {
             if (this.access === O.Access.CONTROL) return this.reply(T.ACCESS, seq, { access: 2, reason: 0 });
+            if (this.acceptNext) { this.acceptNext = false; this.access = O.Access.CONTROL; return this.reply(T.ACCESS, seq, { access: 2, reason: 1 }); }   // the page's opening ask (app-mode-demo-2)
             this.access = O.Access.WAITING;
             this.reply(T.ACCESS, seq, { access: 1, reason: 0 });
             if (this.onAsk) this.onAsk(this.clientName);

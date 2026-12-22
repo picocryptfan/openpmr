@@ -52,18 +52,34 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await metrics(1100, false); await scheme('light');
   await cdp('Page.navigate', { url: page }); await until("document.readyState === 'complete' && document.getElementById('status').textContent === 'Not connected.'");
   check('page loads with "Not connected."', (await text('#status')) === 'Not connected.', await text('#status'));
+  check('mode list shut before connecting, and says how to start the demo', (await js("document.getElementById('mode').disabled")) && /Try the demo/.test(await text('#mode-why')), await js("document.getElementById('mode-why')?.textContent"));
   await js("document.getElementById('demo').click()"); await until("/Connected to the demo radio/.test(document.getElementById('status').textContent) && document.getElementById('freq').value === '14.074.000' && /dBm$/.test(document.getElementById('m-sig').textContent)");
   check('demo connects', /Connected to the demo radio/.test(await text('#status')), await text('#status'));
+  await until("/You have control/.test(document.getElementById('access-text').textContent)");
+  check('the demo starts with control: the mode list is open at once', /You have control/.test(await text('#access-text')) && !(await js("document.getElementById('mode').disabled")), [await text('#access-text'), await text('#mode-why')]);
+  await js("document.getElementById('op-takeback').click()"); await until("/^Listen only/.test(document.getElementById('access-text').textContent)");   // taken back on the demo radio's screen, so listen-only, the ask and the accept run below
   check('listen-only shown', /^Listen only/.test(await text('#access-text')), await text('#access-text'));
   check('PTT disabled while listen-only', await js("document.getElementById('ptt').disabled"), false);
   check('frequency shown', (await js("document.getElementById('freq').value")) === '14.074.000', await js("document.getElementById('freq').value"));
   check('meters stream', /dBm$/.test(await text('#m-sig')), await text('#m-sig'));
+  check('listen-only: mode list says to ask for control', /Ask for control/.test(await text('#mode-why')), await js("document.getElementById('mode-why')?.textContent"));
+  const modeWas = await js("document.getElementById('mode').value");   // a pick refused while listen-only: the list shows the radio's mode again
+  await js("{ const m = document.getElementById('mode'); m.value = '4'; m.dispatchEvent(new Event('change')); }");
+  check('listen-only: a refused mode pick goes back to the radio\'s mode', (await js("document.getElementById('mode').value")) === modeWas, await js("document.getElementById('mode').value"));
   await js("document.getElementById('ask').click()"); await until("/^Waiting for the radio to accept/.test(document.getElementById('access-text').textContent)");
   check('waiting shown', /^Waiting for the radio to accept/.test(await text('#access-text')), await text('#access-text'));
   check('demo operator prompt shown', !(await js("document.getElementById('operator').hidden")), true);
   await shot('waiting-light.png');
   await js("document.getElementById('op-accept').click()"); await until("/You have control/.test(document.getElementById('access-text').textContent)");
   check('control shown', /You have control/.test(await text('#access-text')), await text('#access-text'));
+  check('control: mode list open, no line beside it', !(await js("document.getElementById('mode').disabled")) && (await text('#mode-why')) === '', await text('#mode-why'));
+  { // app-mode-demo: picking a mode moves the demo radio's mode, and the page shows it (FM: no sideband), then back
+    const pickMode = v => js("{ const m = document.getElementById('mode'); m.value = '" + v + "'; m.dispatchEvent(new Event('change')); }");
+    await pickMode(4); await until("document.getElementById('sb-mode').textContent === 'FM' && document.getElementById('sideband').value === ''");
+    check('mode pick FM: the radio moves to FM and the strip shows it', (await text('#sb-mode')) === 'FM' && (await js("document.getElementById('mode').value")) === '4', await text('#sb-mode'));
+    await pickMode(7); await until("document.getElementById('sb-mode').textContent === 'FT8 USB'");
+    check('mode pick FT8: back on FT8, USB', (await text('#sb-mode')) === 'FT8 USB', await text('#sb-mode'));
+  }
   await js("document.getElementById('ch-read').click()"); await until("document.querySelectorAll('#ch-table tbody tr.used').length === 5");
   const row = (i, k) => `document.querySelector('#ch-table tr[data-i="${i}"]${k ? ' [data-k=' + k + ']' : ''}')`;
   check('channels read into the table', (await js("document.querySelectorAll('#ch-table tbody tr.used').length")) === 5, await text('#ch-why'));
@@ -80,7 +96,10 @@ const check = (name, ok, got) => { if (!ok) failed++; console.log((ok ? 'ok   ' 
   await js('document.activeElement.blur()'); // the click left focus on the button, where Space would press it
   await js("document.getElementById('set-read').click()");
   await until("/^Read \\d+ settings/.test(document.getElementById('set-why').textContent)");
-  check('the radio\'s menu reads into the Settings view', (await js("document.querySelectorAll('#set-tree tr[data-item]').length")) === 48, [await js("document.querySelectorAll('#set-tree tr[data-item]').length"), await text('#set-why')]);
+  {   // one row for each of the demo menu's settings (each not a group), counted from the demo's own menu
+    const rows = await js("document.querySelectorAll('#set-tree tr[data-item]').length"), want = await js('new OprotoDemo.DemoRadio().menuList().filter(m => m.kind !== 0).length');
+    check('the radio\'s menu reads into the Settings view', want > 0 && rows === want, [rows, want, await text('#set-why')]);
+  }
   await js(`document.querySelector('#set-tree tr[data-item="11"] [data-act=up]').click(); document.activeElement.blur()`); await until(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent === '51%'`);
   check('a step shows the value as the radio stores it', (await js(`document.querySelector('#set-tree tr[data-item="11"] [data-k=text]').textContent`)) === '51%', await text('#set-why'));
   await js(`document.querySelector('#pn-keys [data-key=BW]').click(); document.activeElement.blur()`); await until("/^Pressed BW/.test(document.getElementById('pn-why').textContent)");

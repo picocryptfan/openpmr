@@ -244,3 +244,13 @@ test('the sheets on a stand-in page: open, Esc, outside taps, Hold to transmit, 
     assert.equal(w.open(), null);
   } finally { globalThis.MutationObserver = was; }
 });
+
+test('app-mode-demo: the line beside the Mode list says why it is shut, and nothing once control is held', () => {
+  assert.match(S.modeWhy({ connected: false }), /Try the demo/);
+  assert.match(S.modeWhy(null), /Connect the radio/);
+  assert.match(S.modeWhy({ connected: true, access: O.Access.LISTEN }), /Ask for control/);
+  assert.match(S.modeWhy({ connected: true, access: O.Access.WAITING }), /Waiting for the radio/);
+  assert.equal(S.modeWhy({ connected: true, access: O.Access.CONTROL }), '');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');   // the page's first look says it too
+  assert.match(html, /<p id="mode-why"[^>]*>Connect the radio, or Try the demo, to pick a mode\.<\/p>/);
+});

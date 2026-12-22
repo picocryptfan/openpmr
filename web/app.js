@@ -16,6 +16,9 @@
   const FILTERS = { 0: [1800, 2400, 2700, 3000], 1: [1800, 2400, 2700, 3000], 2: [250, 500, 1000, 2400], 3: [250, 500, 1000, 2400],
     4: [4000, 6000, 9000], 5: [6250, 12500], 6: [2400, 3000, 4000], 7: [2400, 3000, 4000] };
   const STEPS = [10, 100, 1000, 5000, 12500, 25000];
+  // app-mode-demo-2: Try the demo starts holding control, as no real radio is there to protect; the demo radio accepts
+  // that first ask at once, later asks wait on its screen. false: the demo starts listen-only, as a real radio does.
+  const DEMO_STARTS_WITH_CONTROL = true;
   let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null, colours = null;
 
   const say = text => { ui.status.textContent = text; };
@@ -42,7 +45,7 @@
   let sideKept = {};
   try { sideKept = JSON.parse(localStorage.getItem(SIDE_KEY) || '{}') || {}; } catch (e) { sideKept = {}; }
   ui.mode.onchange = () => {
-    if (!control()) return;
+    if (!control()) { showMode(); return; }   // app-mode-demo: the list goes back to the radio's mode
     const row = +ui.mode.value, p = S.pick(row);
     session.request(p.type, p.fields, [O.T.SETTING]).then(f => {
       rowSaid(f);
@@ -150,6 +153,7 @@
         if (session.has(O.Cap.TEXT)) await session.subscribe(O.Stream.TEXT, 1, 0);
         cwSpeed();
         if (window.pmrViews) window.pmrViews.connected(session);
+        if (demo && DEMO_STARTS_WITH_CONTROL) { demo.acceptNext = true; await session.askControl(); }
       });
       say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
         : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
@@ -247,8 +251,14 @@
   ui['op-takeback'].onclick = () => demo && demo.operatorTakeBack();
 
   // --- state and settings ------------------------------------------------------------------------------
+  function showModeWhy() {   // app-mode-demo: why the Mode list is shut, beside it and on hover
+    const why = S.modeWhy({ connected: !!(session && session.connected), access: session && session.access });
+    $('mode-why').textContent = why;
+    ui.mode.title = why;
+  }
   function enableControls() {
     const on = control();
+    showModeWhy();
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
     S.dock(document.body, on);   // app-strip: the notices folded while control is held

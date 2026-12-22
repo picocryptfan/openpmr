@@ -12,8 +12,8 @@ Tested in headless Chromium on Linux (`tools/web-smoke.js`). Edge and Firefox sh
 ## The demo radio
 The demo radio lives in the page (`demo.js`) and answers the way the protocol says the radio will, with made-up signals: a CW carrier, a voice signal and a few FT8-like tones every 25 kHz, new tones every 15 seconds. Nothing goes on the air.
 
-1. Click **Try the demo**. The page starts listen-only: you can watch, but not tune or transmit.
-2. Click **Ask for control** (or press **C**). A box labelled as the demo radio's screen asks whether to allow the page. On a real radio that question shows on the radio itself, for the person at the radio to answer.
+1. Click **Try the demo**. The demo starts with control, as there is no real radio to protect: every control works straight away. A real radio starts listen-only and asks.
+2. To see how asking works, click **Take control back** on the demo radio's screen: the page goes listen-only, so you can watch but not tune or transmit. Click **Ask for control** (or press **C**). A box labelled as the demo radio's screen asks whether to allow the page. On a real radio that question shows on the radio itself, for the person at the radio to answer.
 3. Click **Allow**. Now tune with the arrow keys or the + and − buttons, click the spectrum to tune there, and change the mode, filter and power.
 4. Hold **Hold to transmit** or the space bar. The demo shows 5.0 W forward power while keyed. Let go, switch tabs or click **Take control back** on the demo's screen, and transmit stops.
 
