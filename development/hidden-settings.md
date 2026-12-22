@@ -60,7 +60,7 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 
 Not settings: the firmware keeps them itself. Each has no row on purpose (menu-out-fix-2, -4, -7, 8 Dec).
 - `ZERO_LOC`, `NUMBER_OF_ENTRIES`, `VERSION_MAJOR`, `VERSION_MINOR`, `VERSION_RELEASE`: the store's own bookkeeping (zero location, entry count, version).
-- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B).
+- `AUDIO_GAIN`, `TX_POWER_LEVEL`, `DSP_MODE`, `VFO_MEM_MODE`, `MANUAL_NOTCH`, `MANUAL_PEAK`, `PMR171_RFG`, `PMR171_AB`: state the panel's own keys and knobs set (volume, power, DSP mode, memory mode, manual notch and peak, RF gain, A/B). Volume and RF gain now also have rows of their own with no store id (ctl-rx), which read and set the same values, so the app can set them.
 - `TScal0_High`, `TScal1_High`, `TScal2_High`, `TScal3_High`, `TScal4_High`, `TScal5_High`: the six touch panel calibration words; no touch panel.
 - `SPECTRUM_MAGNIFY`, `SPECTRUM_DB_DIV`, `SPECTRUM_SIZE`, `Scope_Graticule_Ypos`: set by the panel's span and range keys and the main view's layout at start (`pmr171_uikeys_glue.c`, `pmr171_mainview_glue.c`).
 - `TX_AUDIO_COMPRESS`: the panel's compressor item (`pmr171_menu_glue.c`). `DIGI_MODE_CONF`: set by the mode keys and apps (`ts.digital_mode`).

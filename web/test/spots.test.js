@@ -153,3 +153,15 @@ test('the page may connect to CelesTrak and the two spot feeds only', () => {
   assert.match(csp, /(^|; )connect-src https:\/\/celestrak\.org https:\/\/api\.pota\.app https:\/\/spots\.wwff\.co https:\/\/api\.github\.com https:\/\/release-assets\.githubusercontent\.com https:\/\/objects\.githubusercontent\.com;/);
   assert.deepEqual(Object.values(S.FEEDS).map(u => new URL(u).origin), ['https://api.pota.app', 'https://spots.wwff.co']);
 });
+
+test('the FT8 page band list and the spots dials are one list (WSJT-X defaults)', () => {
+  const F = require('../ft8.js');
+  const ft8 = F.DIALS.filter(d => d[1]).map(d => d[1]), ft4 = F.DIALS.filter(d => d[2]).map(d => d[2]);
+  // every dial the spots page tunes to is a band-menu entry, and the other way round
+  for (const d of ft8) assert.equal(S.tuneFields('FT8', d * 1000 + 500).rx_hz, d * 1000);
+  for (const d of ft4) assert.equal(S.tuneFields('FT4', d * 1000 + 500).rx_hz, Math.round(d * 1000));
+  assert.equal(ft8.length, 12); assert.equal(ft4.length, 10);
+  // the checked values: FT4 80 m 3575 and 2 m 144170 (WSJT-X models/FrequencyList.cpp, commit 2e3c37d7)
+  assert.deepEqual(ft4, [3575, 7047.5, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 144170]);
+  assert.deepEqual(ft8, [1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 144174]);
+});

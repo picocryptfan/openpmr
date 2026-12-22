@@ -421,7 +421,8 @@ static void glue_rx_ctl(rxp_ctl_t c, int32_t f)
     case RXP_PEAK: ts.dsp.peak_frequency = f; AudioDriver_SetProcessingChain(ts.dmod_mode, false); break;
     case RXP_BAS:  ts.dsp.bass_gain = (int)f; AudioDriver_SetProcessingChain(ts.dmod_mode, false); break;
     case RXP_TRB:  ts.dsp.treble_gain = (int)f; AudioDriver_SetProcessingChain(ts.dmod_mode, false); break;
-    case RXP_SVOL:
+    case RXP_SVOL:   /* fix-78: the user's volume limit too (Sound), as UHSDR's encoder */
+        f = rxp_svol_limit(f, ts.rx_gain[RX_AUDIO_SPKR].max);
         ts.rx_gain[RX_AUDIO_SPKR].value = (uint8_t)(f > AUDIO_GAIN_MAX ? AUDIO_GAIN_MAX : f);
         break;
     case RXP_HVOL: pmr171_hvol = (uint8_t)f; Codec_VolumeLineOut(ts.txrx_mode); break;  /* dead-settings: register 3 now */

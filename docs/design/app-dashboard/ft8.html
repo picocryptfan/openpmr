@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FT8: OpenPMR dashboard mock-up</title>
+<!-- Mock-up for docs/app-dashboard.md. Nothing here talks to a radio. Made-up data: calls with a Q prefix (never
+     issued), the grids AA00, JJ00 and RR99, and made-up readings and setting values. -->
+<style>
+/* The app's colour tokens, as web/index.html:9-30 has them. */
+:root {
+  --paper: #f5f1ea; --panel: #ebe5da; --ink: #1f1b16; --muted: #5d554b; --line: #cfc5b6;
+  --accent: #8f4c06; --accent-ink: #ffffff; --tx: #a4221a; --tx-ink: #ffffff; --ok: #2f6131;
+  --trace: #8f4c06; --trace-fill: rgba(143, 76, 6, 0.16); --grid: rgba(31, 27, 22, 0.13); --pass: rgba(143, 76, 6, 0.10); --tune: #b88e61;
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px; --s6: 32px;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --paper: #171411; --panel: #221e1a; --ink: #eee7dc; --muted: #b3a999; --line: #3d362f;
+    --accent: #f0a845; --accent-ink: #1b1207; --tx: #ff7466; --tx-ink: #1d0503; --ok: #8fcf8a;
+    --trace: #f0a845; --trace-fill: rgba(240, 168, 69, 0.18); --grid: rgba(238, 231, 220, 0.12); --pass: rgba(240, 168, 69, 0.10); --tune: #996d30; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; height: 100vh; height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); background: var(--paper); color: var(--ink); font: 1rem/1.4 var(--sans); }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 0 var(--s3); min-height: 44px; cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button.on, button.main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+input, select, textarea { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: 0 var(--s2); min-height: 44px; min-width: 0; }
+input[type=checkbox], input[type=radio] { min-height: 0; width: 1.25rem; height: 1.25rem; margin: 0; accent-color: var(--accent); }
+textarea { padding: var(--s2); resize: none; font-family: var(--mono); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 1px; }
+kbd { font: 0.75rem var(--mono); border: 1px solid currentColor; border-radius: 3px; padding: 0 3px; margin-left: var(--s2); }
+h1, h2 { margin: 0; font-weight: 650; } h1 { font-size: 1.125rem; } h2 { font-size: 0.9375rem; }
+.muted { color: var(--muted); }
+ol { list-style: none; margin: 0; padding: 0; }
+
+/* The bar: the dashboards, the link, UTC, and transmit at the right end on every page. */
+.bar { display: flex; align-items: center; gap: var(--s2); padding: var(--s1) var(--s3); background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0; }
+.name { font-weight: 650; margin-right: var(--s2); }
+.tabs { display: flex; gap: 2px; min-width: 0; }
+.tabs a { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0 var(--s3); border-radius: 4px; color: inherit; text-decoration: none; white-space: nowrap; }
+.tabs a:hover { background: var(--paper); }
+.tabs a[aria-current] { background: var(--paper); box-shadow: inset 0 -3px 0 var(--accent); font-weight: 650; }
+.tabs .menu { margin-left: var(--s2); border: 1px solid var(--line); }
+.state { margin-left: auto; display: flex; gap: var(--s3); align-items: center; white-space: nowrap; font-size: 0.875rem; color: var(--muted); }
+.state b { color: var(--ink); font: 600 0.9375rem var(--mono); }
+#tx { min-width: 11.5rem; border: 2px solid var(--tx); color: var(--tx); background: var(--paper); font-weight: 650; white-space: nowrap; }
+#tx.on { background: var(--tx); color: var(--tx-ink); }
+@media (max-width: 60rem) { .name, .state .link, .state .mock { display: none; } .tabs a { padding: 0 var(--s2); } }
+
+/* The radio: its screen in the middle, its keys either side as on the PMR-171's front panel. */
+.face { --key: clamp(3rem, 8.2vh, 4.5rem); display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "left screen right"; gap: var(--s4); padding: var(--s4); min-height: 0; }
+.keys { display: grid; grid-template-columns: repeat(3, var(--key)); grid-template-rows: repeat(5, var(--key)); gap: var(--s2); align-self: center; }
+.keys.left { grid-area: left; }
+.keys.right { grid-area: right; grid-template-columns: repeat(3, var(--key)) calc(var(--key) * 2); }
+.key { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 0; border-radius: 8px; border-bottom-width: 3px; font-weight: 650; font-size: 0.9375rem; line-height: 1.1; }
+.key small { font-weight: 400; font-size: 0.75rem; color: var(--muted); }
+.key.digit { font: 600 1.25rem var(--mono); }
+.key.off { border-style: dashed; border-bottom-width: 1px; color: var(--muted); }
+.key.ptt { color: var(--tx); border-color: var(--tx); }
+.key.lit { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.knob { grid-column: 4; grid-row: 1 / span 3; align-self: center; justify-self: center; width: calc(var(--key) * 2); aspect-ratio: 1; border-radius: 50%; border: 2px solid var(--line); padding: 9%;
+  background: repeating-conic-gradient(var(--panel) 0 4deg, var(--line) 4deg 6deg); cursor: grab; touch-action: none; }
+.knob .cap { width: 100%; height: 100%; border-radius: 50%; background: var(--panel); border: 1px solid var(--line); position: relative; transform: rotate(130deg); }
+.knob .cap::after { content: ""; position: absolute; left: 39%; top: 12%; width: 22%; aspect-ratio: 1; border-radius: 50%; background: var(--paper); box-shadow: inset 0 2px 3px rgb(0 0 0 / 0.3); }
+.knobcap { grid-column: 4; grid-row: 4 / span 2; text-align: center; font-size: 0.8125rem; color: var(--muted); }
+.knobcap b { display: block; color: var(--ink); font-size: 0.9375rem; }
+.screen { grid-area: screen; position: relative; display: grid; grid-template-rows: auto auto auto minmax(0, 1fr) auto; min-width: 0; min-height: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.status { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); }
+.status button { background: none; border: 0; padding: 0 var(--s2); font-size: 0.875rem; font-weight: 600; }
+.status button:hover { background: var(--paper); }
+.status .md { color: var(--accent); }
+.status .end { margin-left: auto; color: var(--muted); font: 0.875rem var(--mono); padding: 0 var(--s2); }
+.dial { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s2) var(--s6); padding: var(--s3) var(--s4) var(--s1); }
+.freq { font: 600 clamp(2.25rem, 4.6vw, 4.5rem)/1 var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; cursor: ns-resize; }
+.freq small { font-size: 0.55em; color: var(--muted); }
+.freq .unit { font: 1rem var(--sans); color: var(--muted); margin-left: var(--s2); }
+.sm { flex: 1 1 15rem; max-width: 30rem; }
+.sm .scale { display: flex; justify-content: space-between; font: 0.75rem var(--mono); color: var(--muted); }
+.sm .track { position: relative; height: 12px; background: var(--paper); border: 1px solid var(--line); }
+.sm .fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--trace); }
+.sm .s9 { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); }
+.sm .read { display: flex; justify-content: space-between; font: 0.875rem var(--mono); margin-top: 2px; }
+.sub { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); padding: 0 var(--s4) var(--s2); font: 0.9375rem var(--mono); color: var(--muted); }
+.sub b { color: var(--ink); font-weight: 600; }
+.scope { position: relative; display: grid; grid-template-rows: minmax(0, 2fr) minmax(0, 3fr) auto; min-height: 0; background: var(--paper); border-top: 1px solid var(--line); }
+canvas { display: block; width: 100%; height: 100%; min-height: 0; }
+.pass { position: absolute; top: 0; bottom: 1.5rem; background: var(--pass); border-left: 2px solid var(--accent); pointer-events: none; }
+.scale { display: flex; justify-content: space-between; padding: 2px var(--s3); font: 0.75rem var(--mono); color: var(--muted); border-top: 1px solid var(--line); }
+.keyline { display: flex; flex-wrap: wrap; gap: 0 var(--s4); padding: var(--s1) var(--s3); font-size: 0.8125rem; color: var(--muted); border-top: 1px solid var(--line); }
+.keyline b { color: var(--ink); font-weight: 600; }
+@media (orientation: portrait) {
+  .face { --key: clamp(3rem, 6.1vh, 4.5rem); grid-template-columns: minmax(0, 1fr) auto auto minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-areas: "screen screen screen screen" ". left right ."; column-gap: var(--s6); }
+  .freq { font-size: clamp(2.25rem, 8vw, 4.5rem); }
+}
+
+/* The menu: MENU opens it over the screen, as the radio's own popups (amber frame, a head, a key line). */
+.pop { position: absolute; inset: calc(45px + var(--s2)) var(--s3) 0; z-index: 2; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; background: var(--panel); border: 2px solid var(--accent); border-bottom: 0; border-radius: 8px 8px 0 0; box-shadow: 0 8px 24px rgb(0 0 0 / 0.25); }
+.pop .head { display: flex; justify-content: space-between; padding: var(--s2) var(--s3); font-weight: 650; border-bottom: 1px solid var(--line); }
+.pop .head span + span { font-weight: 400; font-size: 0.875rem; color: var(--muted); }
+.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(4.5rem, 1fr)); gap: var(--s2); padding: var(--s3); overflow-y: auto; min-height: 0; }
+.tile { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; padding: var(--s2) var(--s3); text-align: left; background: var(--paper); border-radius: 6px; }
+.tile .n { font: 0.8125rem var(--mono); color: var(--muted); }
+.tile small { color: var(--muted); font-size: 0.8125rem; line-height: 1.3; }
+.tile.picked { border-color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.pop .foot { padding: var(--s1) var(--s3); font-size: 0.8125rem; color: var(--muted); border-top: 1px solid var(--line); }
+
+/* Mode dashboards: a radio line on top, the mode's own boxes, lists scrolling inside their box only. */
+.mode { display: grid; gap: var(--s3); padding: var(--s3); min-height: 0; min-width: 0; }
+.box { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.box > h2 { display: flex; justify-content: space-between; gap: var(--s2); align-items: baseline; padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
+.box > h2 span { font-weight: 400; font-size: 0.8125rem; color: var(--muted); }
+.list { overflow-y: auto; min-height: 0; }
+.rline { grid-area: rline; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s5); padding: var(--s1) var(--s3); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+.rline.sending { border-color: var(--tx); box-shadow: inset 4px 0 0 var(--tx); }
+.rline .f { font: 600 1.75rem/1 var(--mono); }
+.lab { display: flex; align-items: center; gap: var(--s2); color: var(--muted); font-size: 0.875rem; }
+.lab b { color: var(--ink); font-family: var(--mono); }
+.slot { display: flex; align-items: center; gap: var(--s2); font: 0.875rem var(--mono); }
+.slot .t { width: 6rem; height: 8px; background: var(--paper); border: 1px solid var(--line); position: relative; }
+.slot .t i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+.slot.tx { color: var(--tx); } .slot.tx .t i { background: var(--tx); }
+.cols, .dec { display: grid; grid-template-columns: 4.2em 2.6em 2.6em 3.4em minmax(0, 1fr); gap: var(--s2); padding: 0 var(--s3); font: 0.875rem var(--mono); }
+.cols { font-size: 0.75rem; color: var(--muted); padding-top: 2px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+.dec { width: 100%; min-height: 44px; align-items: center; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+.dec:hover { background: var(--paper); }
+.dec .msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.dec.cq .msg { color: var(--ok); font-weight: 600; }
+.dec.me { background: var(--trace-fill); } .dec.me .msg { font-weight: 700; }
+.dec.sent { color: var(--tx); }
+.period { padding: 1px var(--s3); font: 0.75rem var(--mono); color: var(--muted); background: var(--paper); border-bottom: 1px solid var(--line); }
+@media (pointer: fine) { .dec { min-height: 30px; } }
+.boxlist { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.in { display: grid; align-content: start; gap: var(--s2); padding: var(--s3); overflow-y: auto; min-height: 0; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.pair label { display: grid; gap: 2px; font-size: 0.8125rem; color: var(--muted); }
+.pair input { color: var(--ink); font-family: var(--mono); }
+.msgs { display: grid; gap: var(--s1); }
+.txrow { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--s1); align-items: center; }
+.txrow .next { display: flex; align-items: center; gap: 6px; min-height: 44px; min-width: 3.6rem; font: 0.8125rem var(--mono); }
+.txrow input[type=text] { font: 0.875rem var(--mono); }
+.txrow .now { padding: 0 var(--s2); font-size: 0.8125rem; min-width: 44px; }
+.ticks { display: flex; flex-wrap: wrap; gap: 0 var(--s4); }
+.ticks label { display: flex; align-items: center; gap: var(--s2); min-height: 44px; font-size: 0.875rem; }
+.acts, .go { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.note { margin: 0; font-size: 0.8125rem; color: var(--muted); }
+.wf { grid-area: wf; position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; min-height: 0; }
+.mk { position: absolute; top: 0; bottom: 1.5rem; width: 1.7%; border: 2px solid var(--accent); border-top: 0; pointer-events: none; }
+.mk span { position: absolute; top: 2px; left: 100%; margin-left: 4px; font: 0.75rem var(--mono); background: var(--paper); padding: 0 2px; }
+.mk.t { border-color: var(--tx); border-style: dashed; } .mk.t span { top: 1.3rem; color: var(--tx); }
+.ft8 { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(19rem, 22rem); grid-template-rows: auto minmax(0, 1fr) clamp(6rem, 17vh, 11rem);
+  grid-template-areas: "rline rline rline" "act rx txm" "wf wf txm"; }
+.act { grid-area: act; } .rx { grid-area: rx; } .txm { grid-area: txm; }
+@media (orientation: portrait) {
+  .ft8 { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto clamp(6rem, 11vh, 9rem); grid-template-areas: "rline rline" "act rx" "txm txm" "wf wf"; }
+  .txm .in { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); grid-template-areas: "msgs pair" "msgs ticks" "msgs acts" "msgs note"; }
+  .txm .msgs { grid-area: msgs; } .txm .pair { grid-area: pair; } .txm .ticks { grid-area: ticks; } .txm .acts { grid-area: acts; } .txm .note { grid-area: note; }
+}
+.js8 { grid-template-columns: minmax(20rem, 22rem) minmax(0, 1fr) minmax(19rem, 23rem); grid-template-rows: auto minmax(0, 1fr) clamp(5rem, 15vh, 9rem);
+  grid-template-areas: "rline rline rline" "heard traffic send" "wf wf send"; }
+.heard { grid-area: heard; } .traffic { grid-area: traffic; grid-template-rows: auto minmax(0, 1fr); } .send { grid-area: send; }
+.hcols, .hrow { display: grid; grid-template-columns: 4.6em 2.6em 3em 3.8em minmax(0, 1fr); white-space: nowrap; gap: var(--s2); padding: 0 var(--s3); font: 0.875rem var(--mono); }
+.hcols { font-size: 0.75rem; color: var(--muted); padding-top: 2px; padding-bottom: 2px; border-bottom: 1px solid var(--line); }
+.hrow { width: 100%; min-height: 44px; align-items: center; text-align: left; background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
+@media (pointer: fine) { .hrow { min-height: 34px; } }
+.dot { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; margin-right: 4px; background: var(--muted); }
+.dot.g { background: var(--ok); } .dot.y { background: var(--accent); }
+.ttabs { display: flex; gap: 2px; padding: 0 var(--s2); border-bottom: 1px solid var(--line); overflow-x: auto; }
+.ttabs button { background: none; border: 0; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+.ttabs button[aria-selected=true] { border-bottom-color: var(--accent); font-weight: 650; }
+.tm { display: grid; grid-template-columns: 3.4rem 11rem minmax(0, 1fr); gap: 2px var(--s2); padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); font: 0.875rem var(--mono); }
+.tm .t { color: var(--muted); } .tm .who { overflow-wrap: anywhere; } .tm .txt { overflow-wrap: anywhere; }
+.tm .miss { grid-column: 3; display: flex; align-items: center; gap: var(--s2); font: 0.8125rem var(--sans); color: var(--muted); }
+.quick { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: var(--s2); }
+.quick button { padding: 0 var(--s1); }
+.opts label { display: flex; align-items: center; gap: var(--s2); min-height: 44px; font-size: 0.875rem; }
+@media (orientation: portrait) {
+  .js8 { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto clamp(5rem, 10vh, 8rem); grid-template-areas: "rline rline" "traffic heard" "send send" "wf wf"; }
+  .send .in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: "pair quick" "text quick" "go opts"; }
+  .send .pair { grid-area: pair; } .send textarea { grid-area: text; } .send .go { grid-area: go; } .send .quick { grid-area: quick; align-content: start; } .send .opts { grid-area: opts; }
+  .tm { grid-template-columns: 3.4rem minmax(0, 1fr); } .tm .txt, .tm .miss { grid-column: 1 / -1; }
+}
+
+/* Settings: a whole page, as on the radio; groups on the left, the group's rows on the right. */
+.set { display: grid; grid-template-columns: minmax(13rem, 16rem) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); grid-template-areas: "top top" "groups rows"; gap: var(--s3); padding: var(--s3); min-height: 0; }
+.set .top { grid-area: top; display: flex; flex-wrap: wrap; gap: var(--s3); align-items: center; }
+.set .top h1 { margin-right: auto; }
+.set .top input { width: min(18rem, 100%); }
+.groups { grid-area: groups; } .rows { grid-area: rows; }
+.groups button { display: block; width: 100%; text-align: left; border: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+.groups button[aria-current] { background: var(--paper); box-shadow: inset 4px 0 0 var(--accent); font-weight: 650; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px var(--s4); align-items: center; padding: var(--s2) var(--s4); border-bottom: 1px solid var(--line); }
+.row p { margin: 0; font-size: 0.875rem; color: var(--muted); }
+.step { display: flex; align-items: center; gap: var(--s1); } .step b { min-width: 3ch; text-align: center; font-family: var(--mono); } .step button { width: 44px; padding: 0; }
+.tog { min-width: 5rem; }
+</style>
+</head>
+<body>
+<header class="bar">
+<span class="name">OpenPMR</span>
+<nav class="tabs" aria-label="Dashboards">
+<a href="dashboard.html">Radio</a><a href="ft8.html" aria-current="page">FT8</a><a href="js8.html">JS8</a><a href="#" title="Not in these mock-ups">Text</a><a href="#" title="Not in these mock-ups">CW</a><a href="#" title="Not in these mock-ups">Pictures</a><a class="menu" href="menu.html">Menu</a>
+</nav>
+<span class="state"><span class="mock">Mock-up, made-up data</span><span class="link">PMR-171 over USB, control held</span><b>17:17:22 UTC</b></span>
+<button id="tx" class="on" aria-pressed="true">Sending FT8. Stop<kbd>Esc</kbd></button>
+</header>
+<main class="mode ft8">
+<section class="rline sending" aria-label="Radio">
+<span class="f">14.074.000</span><span class="lab">USB, FT8</span><span class="lab">Power <b>5.0 W</b></span><span class="lab">SWR <b>1.3</b></span>
+<label class="lab">Band <select><option>20 m, 14.074</option><option>40 m, 7.074</option></select></label>
+<label class="lab">Mode <select><option>FT8</option><option>FT4</option></select></label>
+<span class="slot tx">2nd <span class="t"><i style="width:47%"></i></span>07 s, sending Tx3</span>
+</section>
+<section class="box act boxlist" aria-label="Band activity"><h2>Band activity <span>every decode, newest at the foot</span></h2><div class="boxlist"><div class="cols"><span>UTC</span><span>dB</span><span>DT</span><span>Hz</span><span>Message</span></div><ol class="list"><li class="period">17:16:30, 1st</li><li><button class="dec cq"><span>171630</span><span>-12</span><span>0.2</span><span>1520</span><span class="msg">CQ Q3CCC JJ00</span></button></li><li><button class="dec"><span>171630</span><span>-5</span><span>0.1</span><span>845</span><span class="msg">Q1AAA Q4DDD -08</span></button></li><li><button class="dec cq"><span>171630</span><span>-18</span><span>0.4</span><span>2110</span><span class="msg">CQ DX Q5EEE RR99</span></button></li><li><button class="dec"><span>171630</span><span>-9</span><span>0.0</span><span>1205</span><span class="msg">Q6FFF Q2BBB R-15</span></button></li><li><button class="dec"><span>171630</span><span>-21</span><span>0.6</span><span>640</span><span class="msg">Q7GGG Q8HHH RR73</span></button></li><li><button class="dec cq"><span>171630</span><span>3</span><span>0.1</span><span>1890</span><span class="msg">CQ Q9JJJ AA00</span></button></li><li><button class="dec"><span>171630</span><span>-15</span><span>0.3</span><span>2420</span><span class="msg">Q2BBB Q6FFF 73</span></button></li><li><button class="dec"><span>171630</span><span>-7</span><span>0.2</span><span>980</span><span class="msg">Q4DDD Q1AAA R-11</span></button></li><li class="period">17:17:00, 1st</li><li><button class="dec me"><span>171700</span><span>-12</span><span>0.2</span><span>1520</span><span class="msg">Q0DEMO Q3CCC -08</span></button></li><li><button class="dec"><span>171700</span><span>-6</span><span>0.1</span><span>845</span><span class="msg">Q1AAA Q4DDD RR73</span></button></li><li><button class="dec cq"><span>171700</span><span>-17</span><span>0.4</span><span>2110</span><span class="msg">CQ DX Q5EEE RR99</span></button></li><li><button class="dec"><span>171700</span><span>-10</span><span>0.0</span><span>1205</span><span class="msg">Q6FFF Q2BBB 73</span></button></li><li><button class="dec cq"><span>171700</span><span>-19</span><span>0.5</span><span>1660</span><span class="msg">CQ POTA Q7KKK JJ00</span></button></li><li><button class="dec"><span>171700</span><span>1</span><span>0.1</span><span>1890</span><span class="msg">Q9JJJ Q3MMM -02</span></button></li><li><button class="dec"><span>171700</span><span>-14</span><span>0.3</span><span>2735</span><span class="msg">Q8HHH Q5NNN AA00</span></button></li><li><button class="dec cq"><span>171700</span><span>-22</span><span>0.7</span><span>410</span><span class="msg">CQ Q1PPP RR99</span></button></li></ol></div></section>
+<section class="box rx" aria-label="RX frequency"><h2>RX frequency <span>1520 Hz and calls to Q0DEMO</span></h2><div class="boxlist"><div class="cols"><span>UTC</span><span>dB</span><span>DT</span><span>Hz</span><span>Message</span></div><ol class="list"><li><button class="dec cq"><span>171630</span><span>-12</span><span>0.2</span><span>1520</span><span class="msg">CQ Q3CCC JJ00</span></button></li><li><button class="dec sent"><span>171645</span><span>TX</span><span></span><span>1520</span><span class="msg">Q3CCC Q0DEMO AA00</span></button></li><li><button class="dec me"><span>171700</span><span>-12</span><span>0.2</span><span>1520</span><span class="msg">Q0DEMO Q3CCC -08</span></button></li><li><button class="dec sent"><span>171715</span><span>TX</span><span></span><span>1520</span><span class="msg">Q3CCC Q0DEMO R-12</span></button></li></ol></div></section>
+<section class="box txm" aria-label="Send"><h2>Send <span>RX 1520 Hz, TX 1520 Hz</span></h2><div class="in">
+<div class="pair"><label>DX call<input value="Q3CCC"></label><label>DX grid<input value="JJ00"></label></div>
+<ol class="msgs"><li class="txrow"><label class="next"><input type="radio" name="next">Tx1</label><input type="text" value="Q3CCC Q0DEMO AA00" aria-label="Message 1"><button class="now" aria-label="Send message 1 now">Now</button></li><li class="txrow"><label class="next"><input type="radio" name="next">Tx2</label><input type="text" value="Q3CCC Q0DEMO -12" aria-label="Message 2"><button class="now" aria-label="Send message 2 now">Now</button></li><li class="txrow"><label class="next"><input type="radio" name="next" checked>Tx3</label><input type="text" value="Q3CCC Q0DEMO R-12" aria-label="Message 3"><button class="now" aria-label="Send message 3 now">Now</button></li><li class="txrow"><label class="next"><input type="radio" name="next">Tx4</label><input type="text" value="Q3CCC Q0DEMO RR73" aria-label="Message 4"><button class="now" aria-label="Send message 4 now">Now</button></li><li class="txrow"><label class="next"><input type="radio" name="next">Tx5</label><input type="text" value="Q3CCC Q0DEMO 73" aria-label="Message 5"><button class="now" aria-label="Send message 5 now">Now</button></li><li class="txrow"><label class="next"><input type="radio" name="next">Tx6</label><input type="text" value="CQ Q0DEMO AA00" aria-label="Message 6"><button class="now" aria-label="Send message 6 now">Now</button></li></ol>
+<div class="ticks"><label><input type="checkbox" checked>Auto sequence</label><label><input type="checkbox">Hold TX frequency</label><label class="lab">Slot <select><option>2nd (odd)</option><option>1st (even)</option></select></label></div>
+<div class="acts"><button class="on" aria-pressed="true">Enable TX</button><button>Log QSO</button></div>
+<p class="note">Stop is the red button at the top, or Esc. Enable TX off ends after this slot.</p>
+</div></section>
+<section class="wf" aria-label="Audio waterfall, 0 to 3000 Hz; click sets RX, right-click or a long press sets TX">
+<canvas data-kind="ft8" data-seed="11"></canvas>
+<div class="scale"><span>0</span><span>500</span><span>1000</span><span>1500</span><span>2000</span><span>2500</span><span>3000 Hz</span></div>
+<div class="mk" style="left:50.7%"><span>RX</span></div><div class="mk t" style="left:50.7%"><span>TX</span></div>
+</section>
+</main>
+<script>(function () {
+  function rng(a) { return function () { a = a + 0x6D2B79F5 | 0; var t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+  function tok(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+  function rgb(h) { var n = parseInt(h.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }
+  function draw() {
+    var paper = rgb(tok('--paper')), trace = rgb(tok('--trace'));
+    document.querySelectorAll('canvas[data-kind]').forEach(function (c) {
+      var w = c.clientWidth, h = c.clientHeight; if (!w || !h) return;
+      c.width = w; c.height = h;
+      var g = c.getContext('2d'), r = rng(+c.dataset.seed), k = c.dataset.kind;
+      var sigs = (c.dataset.sigs || '').split(',').filter(Boolean).map(Number);
+      if (k === 'spec') {
+        g.strokeStyle = tok('--grid'); for (var i = 1; i < 8; i++) { g.beginPath(); g.moveTo(i * w / 8, 0); g.lineTo(i * w / 8, h); g.stroke(); }
+        g.beginPath(); g.moveTo(0, h);
+        for (var x = 0; x <= w; x += 2) { var v = 0.1 + r() * 0.07; sigs.forEach(function (s) { var d = (x - s * w) / 3; v += Math.exp(-d * d) * 0.65; }); g.lineTo(x, h - Math.min(v, 1) * h * 0.92); }
+        g.lineTo(w, h); g.closePath(); g.fillStyle = tok('--trace-fill'); g.fill(); g.strokeStyle = tok('--trace'); g.stroke();
+        return;
+      }
+      var blocks = [];
+      if (k === 'ft8') { var sl = 4, sh = h / sl; for (var s = 0; s < sl; s++) { var n = 7 + Math.floor(r() * 7); for (var j = 0; j < n; j++) blocks.push([s * sh + sh * 0.06, s * sh + sh * 0.88, (0.03 + r() * 0.92) * w, w * 50 / 3000, 0.25 + r() * 0.6]); } }
+      var img = g.createImageData(w, h), d = img.data;
+      for (var y = 0; y < h; y++) for (var x2 = 0; x2 < w; x2++) {
+        var v2 = 0.04 + r() * 0.16;
+        sigs.forEach(function (s) { if (Math.abs(x2 - s * w) < 2.5) v2 += 0.55 + r() * 0.3; });
+        for (var b = 0; b < blocks.length; b++) { var q = blocks[b]; if (y >= q[0] && y < q[1] && x2 >= q[2] && x2 < q[2] + q[3]) v2 += q[4]; }
+        v2 = Math.min(1, v2); var p = (y * w + x2) * 4;
+        for (var m = 0; m < 3; m++) d[p + m] = paper[m] + (trace[m] - paper[m]) * v2;
+        d[p + 3] = 255;
+      }
+      g.putImageData(img, 0, 0);
+    });
+  }
+  addEventListener('load', draw); addEventListener('resize', draw);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', draw);
+})();</script>
+</body>
+</html>

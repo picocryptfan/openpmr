@@ -56,9 +56,10 @@ Each line is built unless it says otherwise.
 - Update the radio, with a backup first ([chapter 2](02-install-update-back.md)). Works (seen on a radio, 6 and 7 Dec 2026).
 - Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
 - CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
-- FT8 and FT4: each slot's decodes, and a send panel (Call CQ, Answer, Send once; standard and nonstandard messages, no free text from the page). The page never sends on its own. <!-- TX -->
-- JS8: receive only in the page (decode, messages, heard stations, frames). Sending from the page is later.
-- Olivia and Contestia, NavTex, DSC, Hell and APRS, SSTV pictures and weather fax views.
+- FT8 and FT4: a dashboard after WSJT-X's main window: the radio line, Band activity, RX frequency, an audio waterfall, and a Send box with Tx1 to Tx6, Next and Now, Auto sequence and Enable TX (standard and nonstandard messages, no free text from the page). A tap on a decode fills in the DX, the messages and the RX offset, and sends nothing, with Auto sequence on or off: Enable TX or a Now sends. The page never sends on its own. <!-- TX -->
+- JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. A message with a lost frame has Ask again (AGN?): it fills in the call and AGN?, and Send sends it. Automatic replies are off until you turn them on. <!-- TX -->
+- Text modes: RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS on one page, with a switch for the mode, the text with the newest at the foot, a send line with macros (they fill the line; you press Send), and the APRS station list.
+- SSTV pictures and weather fax views.
 - NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
 - Log: QSOs, ADIF, and POTA activation export, one file per park and UTC day.
 - Spots and tune links: POTA and WWFF activators from their public lists. Nothing is fetched until you press Refresh. Tune sets the frequency and mode for receive and never keys. Spot me (POTA) shows what goes to the POTA service and sends it only when you press Send. SOTA is left out for now.
@@ -74,7 +75,9 @@ A knob turn from the app moves by every step it carries. One case of a knob turn
 
 After an update, the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer. While the radio is muted, the app shows the volume as 0.
 
-Keys in the web page: Space held transmits; the up and down arrows tune one step; left and right make the step smaller or larger; M and F pick the next mode and filter; G types a frequency (7.074 is MHz, 7074 is kHz); C asks for control; Esc stops transmitting. <!-- TX -->
+Keys in the web page: Space held transmits; the up and down arrows tune one step; left and right make the step smaller or larger; M and F pick the next mode and filter; G types a frequency (7.074 is MHz, 7074 is kHz); C asks for control; Esc stops whatever is sending, from any box. Space keys only while no button, key, link or box has focus. <!-- TX -->
+
+The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
 
 Gap: which pages were checked on a real radio, beyond connecting, control, settings read and the update, is not in the sources.
 

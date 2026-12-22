@@ -9,6 +9,7 @@
   class Emitter {
     constructor() { this.handlers = {}; }
     on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
+    off(ev, fn) { this.handlers[ev] = (this.handlers[ev] || []).filter(h => h !== fn); return this; }
     // A page's handler that throws is reported as 'fault' and the rest still run: a display bug must not
     // end the read loop, which would drop the link and leave the port open.
     emit(ev, arg) {
@@ -42,6 +43,7 @@
       this.access = O.Access.LISTEN;
       this.state = null;
       this.ptt = { on: 0, reason: 0, txcheck: 0 };
+      this.meters = null; this.metersAt = 0; // the latest METERS and when (rigctl.js)
       this.lastFrame = null;
       this.gaps = 0;
       this.drops = null; // the link's drop counts from the latest 1.2 PONG; null from a 1.1 radio or before the first
@@ -93,16 +95,21 @@
 
     // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
-    request(type, fields, replies, item) {
+    // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
+    // out only while tag.cancelled is unset, sets tag.sent when it goes, and is this.pending.tag while unanswered.
+    request(type, fields, replies, item, opts) {
+      const ms = (opts && opts.ms) || this.replyMs, tag = opts && opts.tag;
       const run = () => new Promise((resolve, reject) => {
+        if (tag && tag.cancelled) { reject(new Error('Cancelled before it was sent.')); return; }
         if (!this.connected) { reject(new Error('Not connected.')); return; }
         const seq = this.nextSeq();
         const late = () => {
           this.pending = null;
-          reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.'));
+          reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + ms + ' ms.'));
         };
-        const timer = setTimeout(late, this.replyMs);
-        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [] };
+        const timer = setTimeout(late, ms);
+        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag };
+        if (tag) tag.sent = true;
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
@@ -122,7 +129,7 @@
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
         const p = this.pending;
         if (p && p.item === fr.type && fr.seq === p.seq) {
-          p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, this.replyMs); continue;
+          p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, p.ms); continue;
         }
         if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
@@ -138,7 +145,7 @@
     dispatch(fr, f) {
       switch (fr.type) {
         case T.STATE: this.state = f; this.emit('state', f); break;
-        case T.METERS: this.emit('meters', f); break;
+        case T.METERS: this.meters = f; this.metersAt = this.now(); this.emit('meters', f); break;
         case T.TX_STATE: this.emit('txstate', f); break;   // power-limit
         case T.SPECTRUM:
           if (this.lastFrame !== null && ((this.lastFrame + 1) & 0xFFFF) !== f.frame) this.gaps++;
@@ -168,11 +175,12 @@
         case T.TEXT: this.emit('text', f); break;
         case T.AUDIO: this.emit('audio', f); break;
         case T.TEXT_STATE: this.emit('textstate', f); break;
+        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
         case T.FT8_TX: this.emit('ft8tx', f); break;
-        case T.JS8_TX: this.emit('js8tx', f); break;
+        case T.JS8_TX: this.js8tx = f; this.emit('js8tx', f); break;   // kept: a page opened later reads its AUTO
         case T.SSTV_ROW: this.emit('sstvrow', f); break;
         case T.SSTV_TX: this.emit('sstvtx', f); break;
         case T.WEFAX_LINE: this.emit('wefaxline', f); break;
@@ -220,7 +228,7 @@
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();
-      if (this.connected && this.radio && now - (this.pingAt || 0) >= 2000) {
+      if (this.connected && this.radio && !this.t.hubPings && now - (this.pingAt || 0) >= 2000) { // the app's hub pings itself
         this.pingAt = now;
         this.send(T.PING, { token: now >>> 0 });
       }
@@ -324,13 +332,14 @@
       this.port = port; this.baudRate = baudRate || 115200; this.bridge = bridge || NativeTransport.bridge();
       this.info = { usbVendorId: port.vid, usbProductId: port.pid };
       this.label = 'USB serial, ' + port.path;
+      this.hubPings = true; // the app's hub (app/src/hub.rs) owns the port and keeps the session open
     }
     async open() {
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
       events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
       this.closing = false;
-      this.id = await b.invoke('serial_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
+      this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost() {
       if (this.closing) return;
@@ -339,12 +348,12 @@
     }
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('serial_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+      return this.bridge.invoke('hub_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
     }
     async close() {
       const first = !this.closing;
       this.closing = true;
-      if (first && this.id !== undefined) { try { await this.bridge.invoke('serial_close', { id: this.id }); } catch (e) { /* port gone */ } }
+      if (first && this.id !== undefined) { try { await this.bridge.invoke('hub_close', { id: this.id }); } catch (e) { /* port gone */ } }
     }
   }
 

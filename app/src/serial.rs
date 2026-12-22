@@ -1,15 +1,12 @@
-//! The serial bridge behind link.js's NativeTransport. It finds the radio by its USB ids, opens the port with DTR on
-//! and RTS off before any byte goes out (the RTS rule, docs/protocol.md §6.5), streams what it reads to the page on a
-//! channel, and reports `lost` when the port goes (unplugged, radio off).
+//! The radio's serial port: found by its USB ids, and read by `pump` until it goes (unplugged, radio off). The hub
+//! (hub.rs) opens it with DTR on and RTS off before any byte goes out (the RTS rule, docs/protocol.md §6.5).
 
 use serde::Serialize;
-use serialport::{SerialPort, SerialPortInfo, SerialPortType};
-use std::collections::HashMap;
-use std::io::{ErrorKind, Read, Write};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-use tauri::ipc::{Channel, InvokeResponseBody};
+use serialport::{SerialPortInfo, SerialPortType};
+use std::io::{ErrorKind, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(test)]
+use {serialport::SerialPort, std::io::Write, std::sync::Arc, std::time::Duration};
 
 /// The radios' serial ports by model and USB ids (firmware/usbid/usb_ident.c). The stock firmware and ours use the
 /// same ids. The TBR-119 and Q900 get their rows once their ids are read from a unit.
@@ -79,18 +76,6 @@ pub fn pump<R: Read>(mut r: R, stop: &AtomicBool, mut sink: impl FnMut(Vec<u8>) 
     Ending::Stopped
 }
 
-struct Open {
-    port: Mutex<Box<dyn SerialPort>>,
-    stop: Arc<AtomicBool>,
-}
-
-/// The ports the page has open, by the id `serial_open` gave it.
-#[derive(Default)]
-pub struct Ports {
-    next: AtomicU32,
-    open: Mutex<HashMap<u32, Arc<Open>>>,
-}
-
 /// What the event channel tells the page besides data.
 #[derive(Serialize, Clone)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -101,63 +86,6 @@ pub enum Event {
 #[tauri::command]
 pub async fn serial_find() -> Result<Vec<Found>, String> {
     list_radios()
-}
-
-/// Opens `path`, sets RTS then DTR as asked before returning (so before the page's first write), and starts the read
-/// loop. Bytes go out raw on `data`; `lost` goes on `events` once.
-#[tauri::command]
-pub async fn serial_open(
-    state: tauri::State<'_, Ports>,
-    path: String,
-    baud: u32,
-    dtr: bool,
-    rts: bool,
-    data: Channel<InvokeResponseBody>,
-    events: Channel<Event>,
-) -> Result<u32, String> {
-    let mut port = serialport::new(&path, baud)
-        .timeout(Duration::from_millis(100))
-        .open()
-        .map_err(|e| format!("{path}: {e}"))?;
-    // Opening raises DTR and RTS; RTS goes low at once and stays low: frames key the radio, RTS never does.
-    port.write_request_to_send(rts).map_err(|e| format!("{path}: RTS: {e}"))?;
-    port.write_data_terminal_ready(dtr).map_err(|e| format!("{path}: DTR: {e}"))?;
-    let reader = port.try_clone().map_err(|e| format!("{path}: {e}"))?;
-    let id = state.next.fetch_add(1, Ordering::Relaxed) + 1;
-    let stop = Arc::new(AtomicBool::new(false));
-    state.open.lock().unwrap().insert(id, Arc::new(Open { port: Mutex::new(port), stop: stop.clone() }));
-    std::thread::Builder::new()
-        .name(format!("serial-{id}"))
-        .spawn(move || {
-            if let Ending::Lost(why) = pump(reader, &stop, |b| data.send(InvokeResponseBody::Raw(b)).is_ok()) {
-                let _ = events.send(Event::Lost { why });
-            }
-        })
-        .map_err(|e| e.to_string())?;
-    Ok(id)
-}
-
-/// Writes `data` to port `port`. Plain JSON arguments, not a raw body with a header: on Linux the page's IPC can fall
-/// back to postMessage, which carries neither, and every write then failed, so the link dropped at once (6 Dec 2026).
-#[tauri::command]
-pub async fn serial_write(state: tauri::State<'_, Ports>, port: u32, data: Vec<u8>) -> Result<(), String> {
-    let open = state.open.lock().unwrap().get(&port).cloned().ok_or("port closed")?;
-    let mut p = open.port.lock().unwrap();
-    p.write_all(&data).and_then(|_| p.flush()).map_err(|e| e.to_string())
-}
-
-/// Stops the read loop, drops DTR and RTS and closes the port. Closing one that is gone is fine.
-#[tauri::command]
-pub async fn serial_close(state: tauri::State<'_, Ports>, id: u32) -> Result<(), String> {
-    let open = state.open.lock().unwrap().remove(&id);
-    if let Some(open) = open {
-        open.stop.store(true, Ordering::Relaxed);
-        if let Ok(mut p) = open.port.lock() {
-            let _ = p.write_data_terminal_ready(false);
-            let _ = p.write_request_to_send(false);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

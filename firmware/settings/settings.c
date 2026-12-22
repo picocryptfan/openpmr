@@ -141,6 +141,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "On by default: on TX and back, the on-screen knob items switch between their RX and TX ones." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
+    { ST_KEY_NONE + 58, 1, ST_NUM, 0, A, 1, 0, 30, 1, "Volume", "", "muted", NULL, NULL,   /* ctl-rx: the Audio panel's Volume (RXP_SVOL) */
+      "The speaker and headphone volume, as the Audio panel and the mute key set it." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
       "The highest the volume knob goes, for the speaker and headphones." },
     { 488, 1, ST_NUM, 0, A, 1, 50, 80, 2, "Handset volume", "", "", NULL, NULL,
@@ -217,6 +219,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 7, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
+    { ST_KEY_NONE + 59, 3, ST_NUM, 0, A, 1, 0, 100, 2, "RF gain", "", "", NULL, NULL,   /* ctl-rx: the RF and IF panel's RF gain (RXP_RFG) */
+      "The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
