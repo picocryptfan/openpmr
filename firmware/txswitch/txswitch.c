@@ -525,3 +525,33 @@ unsigned txsw_unkey_rx(int rx_exp2, txsw_op_t *ops, unsigned n)
             n = put(ops, n, TXSW_OP_EXP, 2, (uint8_t)b, 1, (uint16_t)(hi >> b & 1u));
     return n;
 }
+
+/* vu-pra: the rows of txsw_vu_ref_t.  2 m 146.520 MHz: 0x640 / 0x8C0 at every setting (11.31-11.34 W); 70 cm 446.000 MHz:
+ * 0x180 / 0x640 low (5.60 W), 0x1C0 / 0x640 high (5.90 W at 1, 6.72 W at 20).  The band index: eepromcal_band_index's for
+ * those frequencies on every plan (test_eepromcal). */
+static const txsw_vu_ref_t vu_refs[] = {
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 12u, TXSW_VU_SET_ANY,  { 0x64u, 0x8Cu } },
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 13u, TXSW_VU_SET_LOW,  { 0x18u, 0x64u } },
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 13u, TXSW_VU_SET_HIGH, { 0x1Cu, 0x64u } },
+};
+
+const txsw_vu_ref_t *txsw_vu_ref(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t setting)
+{
+    for (size_t i = 0; i < sizeof vu_refs / sizeof vu_refs[0]; i++) {
+        const txsw_vu_ref_t *e = &vu_refs[i];
+        if (e->model == model && (e->variant == TXSW_ANY_VARIANT || e->variant == variant) && e->band_index == band_index
+                && (e->setting == TXSW_VU_SET_ANY || e->setting == setting))
+            return e;
+    }
+    return NULL;
+}
+
+int txsw_vu_ref_match(const txsw_cal_check_t *k, uint8_t model, uint8_t variant, uint8_t setting)
+{
+    if (k == NULL || k->magic != TXSW_CHECK_MAGIC || !k->computed)
+        return -1;
+    const txsw_vu_ref_t *e = txsw_vu_ref(model, variant, k->band_index, setting);
+    if (e == NULL)
+        return -1;
+    return (k->dac[0] == e->dac[0] && k->dac[1] == e->dac[1]) ? 1 : 0;
+}

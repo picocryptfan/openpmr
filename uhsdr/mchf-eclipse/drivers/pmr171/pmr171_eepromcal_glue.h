@@ -59,6 +59,7 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
+int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf);   /* vu-pra: 0 off the V/UHF path, -1 no row, 1 *pf */
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */

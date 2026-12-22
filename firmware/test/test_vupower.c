@@ -30,6 +30,8 @@ static uint8_t pmr171_step_now;
 static uint32_t tx_hz;
 
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* not the HF path */
+static int vu_ret; static float vu_f;   /* vu-pra: 0 off the V/UHF row, as on another model */
+static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; if (pf) *pf = vu_f; return vu_ret; }
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return &steps; }   /* the PMR-171's steps */
 static bool RadioManagement_IsGenericBand(const BandInfo *b) { return b->band_mode == BAND_GEN; }
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
@@ -63,5 +65,13 @@ int main(void)
 
     (void)df; (void)RadioManagement_GetBand;   /* used by the cut function; kept for its mutant */
     printf("vupower: %s\n", fails ? "FAILED" : "ok");
+    /* vu-pra: on the V/UHF row the stock's keyed factor; no row: no drive */
+    vu_ret = 1; vu_f = 0.02f; ts.tx_power_factor = 0.3f;
+    RadioManagement_SetBandPowerFactor(&b2m, 500);
+    CHECK(ts.tx_power_factor > 0.0199f && ts.tx_power_factor < 0.0201f);
+    vu_ret = -1; ts.power_modified = false;
+    RadioManagement_SetBandPowerFactor(&b2m, 500);
+    CHECK(ts.tx_power_factor == 0 && ts.power_modified);
+    vu_ret = 0;
     return fails != 0;
 }

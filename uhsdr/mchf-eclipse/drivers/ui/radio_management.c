@@ -527,6 +527,19 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
             return ts.tx_power_factor != old_pf;
         }
     }
+    /* vu-pra: VHF/UHF on the TX row's path: the stock's keyed factor at the step (Pmr171EepromCal_VuFactor); a band
+     * with none: no drive.  Other models: UHSDR's below. */
+    {
+        float vu_pf = 0;
+        const int vu = Pmr171EepromCal_VuFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &vu_pf);
+        if (vu != 0)
+        {
+            const float32_t old_pf = ts.tx_power_factor;
+            ts.tx_power_factor = vu > 0 ? vu_pf : 0;
+            ts.power_modified |= (ts.tx_power_factor == 0);
+            return ts.tx_power_factor != old_pf;
+        }
+    }
     /* power-steps: VHF/UHF on the PMR-171 (refused at key-up until confirmed): the step does nothing there, the factor
      * stays UHSDR's at its lowest level, 0.5 W */
     if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)

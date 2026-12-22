@@ -269,4 +269,17 @@ typedef struct {
 _Static_assert(sizeof(txsw_cal_check_t) == 80u, "the check's layout");
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
+/* vu-pra: the stock's keyed V/UHF DAC1 values on one unit, model and variant keyed (docs/reports/vuhf-stock-readings.md:
+ * stock V3.7.2, NFM, 19 Dec 2026).  dac: channel 1, channel 2 as DHR8, the read DOR >> 4.  setting: the stock's power
+ * setting as reported, ANY where the read was the same at every setting.  Its unit's EEPROM inputs were not read with it. */
+typedef enum { TXSW_VU_SET_ANY, TXSW_VU_SET_LOW, TXSW_VU_SET_HIGH } txsw_vu_set_t;
+typedef struct {
+    uint8_t model, variant, band_index, setting;
+    uint8_t dac[2];
+} txsw_vu_ref_t;
+/* The reference for the model, variant, band index and setting; NULL when none was read */
+const txsw_vu_ref_t *txsw_vu_ref(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t setting);
+/* A check block (txsw_cal_check_fill) against that reference: 1 both channels equal, 0 not, -1 nothing computed or no
+ * reference.  Only meaningful when the check block and the reference come from the same unit. */
+int txsw_vu_ref_match(const txsw_cal_check_t *k, uint8_t model, uint8_t variant, uint8_t setting);
 #endif

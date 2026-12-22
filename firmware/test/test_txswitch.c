@@ -160,6 +160,46 @@ int main(void)
         v.known &= ~(1u << TXSW_K_DAC_VU);
         CHECK(txsw_vu_unknown(&v, 146520000u) == 1u, "confirmed without the values: still refused");
     }
+    /* vu-pra: the stock's keyed V/UHF DACs (vuhf-stock-readings.md, DOR >> 4) and our computed fill against them */
+    {
+        const txsw_vu_ref_t *a = txsw_vu_ref(TXSW_PMR171, 1, 12, TXSW_VU_SET_LOW);
+        const txsw_vu_ref_t *lo = txsw_vu_ref(TXSW_PMR171, 1, 13, TXSW_VU_SET_LOW), *hi = txsw_vu_ref(TXSW_PMR171, 1, 13, TXSW_VU_SET_HIGH);
+        CHECK(a && a->dac[0] == 0x640u >> 4 && a->dac[1] == 0x8C0u >> 4, "vu-pra: 2 m 0x640 / 0x8C0 at any setting");
+        CHECK(lo && lo->dac[0] == 0x180u >> 4 && lo->dac[1] == 0x640u >> 4, "vu-pra: 70 cm low 0x180 / 0x640");
+        CHECK(hi && hi->dac[0] == 0x1C0u >> 4 && hi->dac[1] == 0x640u >> 4, "vu-pra: 70 cm high 0x1C0 / 0x640");
+        CHECK(txsw_vu_ref(5, 0, 12, TXSW_VU_SET_ANY) == NULL && txsw_vu_ref(TXSW_PMR171, 1, 14, TXSW_VU_SET_ANY) == NULL,
+              "vu-pra: no reference for another model or band");
+        /* the reads have our rule's form: ch1 4 x n (txsw_stock_drive), ch2 2 x the TX level, ch2 the same at both 70 cm
+         * settings, ch1 one power-table step (4) apart */
+        if (a && lo && hi) {
+            CHECK(a->dac[0] % 4u == 0u && lo->dac[0] % 4u == 0u && hi->dac[0] % 4u == 0u, "vu-pra: ch1 4 x n");
+            CHECK(a->dac[1] % 2u == 0u && lo->dac[1] % 2u == 0u, "vu-pra: ch2 2 x level");
+            CHECK(lo->dac[1] == hi->dac[1] && hi->dac[0] - lo->dac[0] == 4,"vu-pra: 70 cm ch2 by neither setting");
+        }
+        /* made-up inputs the reads imply (id 59 35: 2 m trim 90, level 70; 70 cm trims 75, 76, level 50): vu_cal gives them */
+        txsw_cal_t c = keyup_cal(0);
+        c.vu_power = 35u; c.trim[12] = 90u; c.level[12] = 70u; c.trim[13] = 75u; c.level[13] = 50u;
+        txsw_cal_check_t k;
+        txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
+        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 1, "vu-pra: 2 m computed %u / %u", k.dac[0], k.dac[1]);
+        txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
+        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_LOW) == 1 && txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 0,
+              "vu-pra: 70 cm trim 75 is low's, not high's: %u / %u", k.dac[0], k.dac[1]);
+        c.trim[13] = 76u;
+        for (unsigned rg = 0; rg <= 1u; rg++) {
+            c.range = (uint8_t)rg;
+            txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
+            CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 1, "vu-pra: 70 cm high, range %u: %u / %u", rg, k.dac[0], k.dac[1]);
+        }
+        c = keyup_cal(0);
+        txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
+        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == 0, "vu-pra: other inputs, other values: no match");
+        txsw_cal_check_fill(&k, p, NULL, 146520000u, 12, 0, 0);
+        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == -1 && txsw_vu_ref_match(NULL, TXSW_PMR171, 1, 0) == -1,
+              "vu-pra: nothing computed: no answer");
+        CHECK(p->vu_confirm == 0u && txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u,
+              "vu-pra: V/UHF still refused on this build");
+    }
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
     /* vu-exp2: the stock's exp 2 writes at a key-up by branch and band, V3.7.7 0x0806e09c (stock-377-4 § 2).
      * w the bits written, h those high (exp 2 bits 1-4); index: 0x0804591c's band index, region ts+0x5b9 */

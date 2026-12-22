@@ -311,5 +311,10 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
 float eepromcal_hfp_move(float keyed, int ret, float at_new);
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
+/* vu-pra: the V/UHF drive at our power step 1-25 (0 taken as 1): the stock's I/Q factor ts+0x44 as keyed on one unit
+ * (docs/reports/vuhf-stock-readings.md), its lowest read at step 1, its highest at step 25, straight between: step 1 never
+ * above the stock's lowest read drive, no step above its highest.  1 with *f; 0 for a model, variant or band index
+ * with no row (no drive). */
+int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t step, float *f);
 
 #endif
