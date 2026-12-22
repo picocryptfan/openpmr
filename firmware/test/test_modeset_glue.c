@@ -25,12 +25,12 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_
 #define BAND_MODE_10 9
 #define VFO_MEM_MODE_VFO_B 0x80
 enum { VFO_A = 0, VFO_B = 1 };
-enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
+enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2, DigitalMode_Num_Modes };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo bands[2] = { { 0 }, { 1 } };
 static struct { uint8_t dmod_mode, digi_lsb, digital_mode, tune, txrx_mode, lsb_usb_auto_select, iq_freq_mode, vfo_mem_mode;
-                uint16_t demod_mode_disable; uint32_t flags1, flags2; bool cw_lsb; const BandInfo *band; } ts;
+                uint16_t demod_mode_disable; uint32_t flags1, flags2; bool cw_lsb, ptt_req; const BandInfo *band; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
 static struct { struct { uint32_t dial_value; uint16_t decod_mode, digital_mode; } band[2]; } vfo[2];
 static struct { uint8_t first_time; } nr_params;
@@ -57,6 +57,8 @@ __attribute__((unused)) static bool is_ssb(uint8_t d) { return d == DEMOD_LSB ||
 __attribute__((unused)) static bool RadioManagement_LSBActive(uint8_t d) { return d == DEMOD_LSB; }
 static uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t d) { return d; }
 static void RadioManagement_MuteTemporarilyRxAudio(void) { }
+static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
+void UiAction_ChangeDigitalMode(void);   /* UHSDR's digital mode box (ui_driver.c), real */
 static const BandInfo *RadioManagement_GetBandInfo(uint8_t i) { return &bands[i]; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { }
 __attribute__((unused)) static void UiDriver_UpdateDemodSpecificDisplayAfterParamChange(void) { }
@@ -217,6 +219,26 @@ int main(void)
     ts.dmod_mode = DEMOD_LSB; ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1;
     UiDriver_ToggleDigitalMode();
     CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
+    /* review-333-3 L5: the digital mode box keyed, or with a PTT asked for, changes nothing (as Pmr171Menu_ModeSet):
+     * from USB no DIGI, and in DIGI no new codec mid-carrier */
+    for (int k = 0; k < 4; k++) {
+        const uint8_t m0 = k & 1 ? DEMOD_DIGI : DEMOD_USB, d0 = k & 1 ? DigitalMode_RTTY : DigitalMode_None;
+        ts.dmod_mode = m0; ts.digital_mode = d0; ts.digi_lsb = 0; sb_mem[UK_MD_RTTY] = 2u;
+        ts.txrx_mode = k < 2 ? TRX_MODE_TX : TRX_MODE_RX; ts.ptt_req = k >= 2;
+        UiAction_ChangeDigitalMode();
+        CHECK(ts.dmod_mode == m0 && ts.digital_mode == d0 && ts.digi_lsb == 0);
+    }
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;   /* not keyed: USB into RTTY, on RTTY's pick (LSB), as before */
+    ts.dmod_mode = DEMOD_USB; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
+    UiAction_ChangeDigitalMode();
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1);
+    /* the side pick ahead of a mode set: keyed, that set is refused (RadioManagement_SetDemodMode), so the side stays */
+    ts.txrx_mode = TRX_MODE_TX; ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1;
+    Pmr171ModeKey_DigiStart();
+    CHECK(ts.digi_lsb == 1);
+    ts.txrx_mode = TRX_MODE_RX;
+    Pmr171ModeKey_DigiStart();
+    CHECK(ts.digi_lsb == 0);
 
     /* refused while sending or tuning */
     reset(UM_RG_ITU2, 14100000u);
