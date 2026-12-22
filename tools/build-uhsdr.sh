@@ -199,7 +199,7 @@ case $what in
                      mkdir -p "$OUT"; legacylist="$OUT/legacy-symbols-scope-old.txt"
                      grep -vE '[[:space:]]D7s$' "$ROOT/tools/legacy-symbols.txt" > "$legacylist"
                    fi
-                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}" firmware-pmr171 &&
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}${PMR171_RELAY_CHECK_DEBUG:+ -DPMR171_RELAY_CHECK_DEBUG}" firmware-pmr171 &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" "$legacylist" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&

@@ -343,6 +343,43 @@ expander_status_t expander_relay_check(expander_t *ex)
     return EXP_IO;
 }
 
+#ifdef PMR171_RELAY_CHECK_DEBUG
+/* See expander.h: the same reads and comparison as expander_relay_check, nothing changed. */
+void expander_relay_peek(const expander_t *ex, volatile expander_relay_peek_t *out)
+{
+    uint8_t bad = 0, io = 0;
+    if (!ex || !ex->bus || !out)
+        return;
+    for (unsigned n = EXP_ROW_STROBE; n <= EXP_ROW_LATCH; n++) {
+        const unsigned i = n - EXP_ROW_STROBE;
+        const expander_init_t *e = &expander_startup[n];
+        uint16_t cfg = 0, pol = 0, pins = 0;
+        uint8_t b[2];
+        const uint8_t reg = EXP_REG_INPUT;
+        out->want_cfg[i] = e->config;
+        out->want_pol[i] = e->polarity;
+        out->out[i] = ex->output[n];
+        if (!(ex->started & (1u << n)) || read_reg(ex, n, EXP_REG_CONFIG, &cfg) != EXP_OK ||
+            read_reg(ex, n, EXP_REG_POLARITY, &pol) != EXP_OK ||
+            softi2c_write_read(ex->bus, e->addr7, &reg, 1, b, 2) != SOFTI2C_OK)
+            io |= (uint8_t)(1u << n);
+        else {
+            pins = (uint16_t)(b[0] | (b[1] << 8));
+            if (cfg != e->config || pol != e->polarity || ((pins ^ ex->output[n]) & ~e->config))
+                bad |= (uint8_t)(1u << n);
+        }
+        out->cfg[i] = cfg;
+        out->pol[i] = pol;
+        out->pins[i] = pins;
+    }
+    out->bad = bad;
+    out->io = io;
+    out->started = ex->started;
+    out->status = (uint8_t)(bad || io ? EXP_IO : EXP_OK);
+    out->magic = EXP_RELAY_PEEK_MAGIC;
+}
+#endif
+
 int expander_relay_mismatch(const expander_t *ex)
 {
     return ex && ex->check_bad > EXP_CHECK_REWRITES;

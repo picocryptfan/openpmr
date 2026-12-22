@@ -185,6 +185,9 @@ static uint16_t last_swr = TUN_SWR_INF;
  * Relays held off: no coil is ever driven, always quiet. */
 static int rly_quiet(void) { return !TUN_RELAYS_ON || tun_rly_quiet(&rly, tn.cfg.settle_ms); }
 static uint32_t last_ms, wall_ms, last_hz;
+#if defined(PMR171_RELAY_CHECK_DEBUG) && defined(PMR171_TUNER_RELAYS)
+volatile expander_relay_peek_t pmr171_relay_peek;   /* relay-check-debug: read by run.py symbol */
+#endif
 #ifdef PMR171_CAT
 static uint8_t push_state = 0xFF, push_band, push_end;
 static uint16_t push_reads;
@@ -467,6 +470,22 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
     tun_rly_age(&rly, dt);
     rly.safe = tn.lay->bypass;
     rly_step(!tx);   /* tune-power: never in TX, a tune's key-up included */
+#if defined(PMR171_RELAY_CHECK_DEBUG) && defined(PMR171_TUNER_RELAYS)
+    {   /* relay-check-debug: one read of rows 5 and 6, 5 s after the relay start-up settled, in receive */
+        static uint8_t peek_seen;
+        static uint32_t peek_from;
+        if (pmr171_relay_peek.magic != EXP_RELAY_PEEK_MAGIC && !tx && expander_relays_set(&pmr171_expanders) &&
+            !pmr171_expanders.rest_due && !rly_busy()) {
+            if (!peek_seen) {
+                peek_seen = 1;
+                peek_from = ms;
+            } else if (ms - peek_from >= 5000u && Pmr171Codec_BusFree()) {
+                pmr171_relay_peek.at_ms = ms;
+                expander_relay_peek(&pmr171_expanders, &pmr171_relay_peek);
+            }
+        }
+    }
+#endif
     if (rly.failed != rly_failed_said) {   /* fix-104-1 (point 4): writes that kept failing: said once */
         rly_failed_said = rly.failed;
         say = rly.failed == TUN_RLY_FALLBACK ? "Tuner relay failed: bypass" : "Tuner relays failed: off";

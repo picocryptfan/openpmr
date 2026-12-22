@@ -161,6 +161,26 @@ int expander_relay_rows(const expander_t *ex);
 expander_status_t expander_relay_check(expander_t *ex);
 /* relay-follow-2: 1 once expander_relay_check has stopped writing the rows again (a mismatch that persists) */
 int expander_relay_mismatch(const expander_t *ex);
+#ifdef PMR171_RELAY_CHECK_DEBUG
+/* relay-check-debug (debug image only): expander_relay_check's reads of rows 5 and 6 and its result, without
+ * its side effects (check_bad and started untouched, nothing written to a chip's register). */
+typedef struct {
+    uint32_t magic;      /* 0x52434B44 ("RCKD") once the read ran */
+    uint32_t at_ms;      /* the tick's ms when it ran */
+    uint16_t cfg[2];     /* rows 5, 6: configuration register as read */
+    uint16_t pol[2];     /* polarity register as read */
+    uint16_t pins[2];    /* input register as read */
+    uint16_t out[2];     /* the shadow (what was written) at the read */
+    uint16_t want_cfg[2];
+    uint16_t want_pol[2];
+    uint8_t status;      /* what expander_relay_check would return: EXP_OK 0, EXP_IO otherwise */
+    uint8_t bad;         /* bit n: row n mismatched, as the check marks it */
+    uint8_t io;          /* bit n: row n not started or a read failed */
+    uint8_t started;     /* ex->started at the read */
+} expander_relay_peek_t;
+#define EXP_RELAY_PEEK_MAGIC 0x52434B44u
+void expander_relay_peek(const expander_t *ex, volatile expander_relay_peek_t *out);
+#endif
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);
