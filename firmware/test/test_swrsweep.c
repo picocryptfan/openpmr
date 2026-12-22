@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include "swrsweep.h"
+#include "meters.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -289,12 +290,77 @@ static void test_tot_live(void)
     CHECK(s.stop == SWS_STOP_TOT && s.sweeps == 0, "a long single sweep stops at TOT");
 }
 
+/* meter-reads: the meters' 5-read average in the loop, as the glue runs it: 10 ms ticks, the sweep's tick first,
+ * then one forward and reflected read of the point tuned (a result every 50 ms, slower than a point's settle 10
+ * and dwell 20), the result into the next tick. Each point's reflected count is its own. Mismatched points out. */
+static uint16_t cad_rev(unsigned i) { return (uint16_t)(60u + 10u * i); }
+/* reads: forward and reflected reads a tick (a faster main loop reads more than once in 10 ms) */
+static unsigned cad_run(int honour_restart, unsigned reads, unsigned *unread)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36;
+    sws_t s; sws_init(&s);
+    meters_t m; meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    CHECK(sws_start(&s, &c, &p) == SWS_OK, "start");
+    uint32_t hz = 0;
+    _Bool keyed = 0, low = 0, rd = 0;
+    float rf = 0.0f, rr = 0.0f;
+    for (unsigned t = 0; sws_running(&s) && t < 100000u; t++) {
+        sws_in_t in = { .dt_ms = 10, .keyed = keyed, .power_is_lowest = low, .tripped = TXPR_OK,
+                        .tot_s = TXPR_TOT_OFF, .reading = rd, .fwd_w = rf, .rev_w = rr };
+        rd = 0;
+        sws_out_t o;
+        sws_tick(&s, &in, &o);
+        if (o.restart && honour_restart)
+            meters_pwr_restart(&m);
+        if (o.freq_hz)
+            hz = o.freq_hz;
+        keyed = o.key;
+        low = o.power_lowest;
+        meters_key(&m, keyed);
+        const unsigned i = hz >= 14000000u ? (hz - 14000000u) / 10000u : 0u;
+        for (unsigned k = 0; k < reads; k++)
+            if (meters_feed_pwr_trip(&m, keyed ? 900 : 0, keyed ? cad_rev(i) : 0, 100, 100, 100, 100)) {
+                rd = 1; rf = m.pwr.fwd_w; rr = m.pwr.rev_w;
+            }
+    }
+    CHECK(s.stop == SWS_STOP_DONE, "cadence run done: stop %d", s.stop);
+    unsigned bad = 0;
+    *unread = 0;
+    for (unsigned i = 0; i < 36u; i++) {
+        meters_t r; meters_init(&r, METERS_PMR171, METERS_ANY_VARIANT);
+        for (unsigned k = 0; k < METERS_PWR_SAMPLES; k++)
+            (void)meters_feed_pwr_trip(&r, 900, cad_rev(i), 100, 100, 100, 100);
+        const uint16_t want = sws_swr_x100(r.pwr.fwd_w, r.pwr.rev_w);
+        CHECK(want != SWS_UNREAD && want != SWS_SWR_INF, "point %u's own SWR readable: %u", i, want);
+        *unread += s.swr[i] == SWS_UNREAD;
+        bad += s.swr[i] != want;
+    }
+    return bad;
+}
+static void test_meter_cadence(void)
+{
+    unsigned unread;
+    for (unsigned reads = 1; reads <= 3u; reads++) {
+        const unsigned bad = cad_run(1, reads, &unread);
+        CHECK(bad == 0 && unread == 0, "%u reads a tick: each point its own value, none unread (%u off, %u unread)",
+              reads, bad, unread);
+    }
+    /* control: with one read a tick the point's end lines up with the meter's window by itself; with two, the
+     * reads after a result in the same pass carry the point before into the next point's first result */
+    const unsigned bad = cad_run(0, 2, &unread);
+    CHECK(bad > 0, "control, the average not restarted: points hold reads from the point before (%u off)", bad);
+}
+
 int main(void)
 {
     test_cfg();
     test_formula();
     test_sweep();
     test_unread();
+    test_meter_cadence();
     test_stops();
     test_policy_mid();
     test_tot_live();

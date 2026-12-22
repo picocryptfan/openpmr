@@ -52,6 +52,8 @@ static int Board_PttDahLinePressed(void) { return 0; }
 static int CwGen_SenderBusy(void) { return 0; }
 static int Pmr171SwrSweep_Scan(void) { return 0; }
 static int Pmr171Tuner_SwrHeld(void) { return tun_swr_trip_held(&tn); }   /* the glue's, over this tn */
+static int pwr_failing;   /* meter-reads: meters_pwr_failing, as the meters glue gives it */
+static int Pmr171Meters_PwrFailing(void) { return pwr_failing; }
 static int Pmr171Meters_PaTempC(int16_t *c) { *c = 30; return 1; }
 static int Pmr171Meters_VuUncal(void) { return 1; }   /* fix-134-1: the factor not known, as on a new radio */
 static _Bool tk_keyed = 1;
@@ -303,6 +305,12 @@ int main(void)
     /* fix-133-4 (review-133-2, L1): the tune's limit only for the tune's own key-ups (ts.tune) */
     ts.tune = 1;
     CHECK(!tick_in().tune_other, "the tune's own key-up: the tune's limit");
+    /* meter-reads with fix-133 (meter-sync): failing power reads lift the tune's watchdog hold through tune_other,
+     * swr_tune kept so the tune's counts stay (test_txprotect's test_tune_reads_fail has the trip) */
+    pwr_failing = 1;
+    CHECK(tick_in().tune_other && tick_in().swr_tune && !tick_in().swr_scan, "the tune's own key-up, reads failing: tune_other set, swr_tune kept");
+    pwr_failing = 0;
+    CHECK(!tick_in().tune_other, "reads back: the tune's limit again");
     ts.tune = 0;
     CHECK(tick_in().tune_other && tick_in().swr_tune, "a key-up not the tune's: the normal limits, the tune's counts kept");
     tk_keyed = 0;
