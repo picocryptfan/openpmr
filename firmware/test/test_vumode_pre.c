@@ -19,7 +19,13 @@ static uint32_t vu_hz;
 static uint8_t vu_dmod;
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
-static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return policy; }
+static uint32_t chk_hz, chk_lo, chk_hi = 0xFFFFFFFFu;   /* fix-333-14: where the TX check was asked; its range */
+static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m)
+{
+    (void)m;
+    chk_hz = hz;
+    return policy != TXP_OK ? policy : hz >= chk_lo && hz <= chk_hi ? TXP_OK : TXP_REFUSED_REGION_BAND;
+}
 static uint32_t pol_hz, pol_lo, pol_hi = 0xFFFFFFFFu;   /* fix-333-12: where the key-up policy was asked; the TX range */
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
 {
@@ -49,6 +55,7 @@ static void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 #include LINK
 #include BT
 #include SWEEP
+#include KEYER
 int main(void)
 {
     df.tune_new = 14200000u;   /* fix-333-11: split, the RX dial on HF, the TX dial on 2 m */
@@ -106,5 +113,14 @@ int main(void)
     ts.txrx_mode = TRX_MODE_RX; xit = 0; vu_mode = 0; vu_from = 0;
     CHECK(SWEEP_FIRST == 1);   /* Pmr171SwrSweep_Start asks it before anything starts */
     printf(fails ? "test_vumode_pre: %d failed\n" : "test_vumode_pre: all passed\n", fails);
+    /* fix-333-14: the keyer's TX check asks at the key-up's frequency (split's TX VFO, XIT), not the RX dial */
+    ts.txrx_mode = TRX_MODE_RX; xit = 0; vu_mode = 0; policy = TXP_OK; chk_lo = 14000000u; chk_hi = 14350000u;
+    df.tune_new = 14200000u; tx_hz = 7100000u;     /* RX inside, TX outside: refused */
+    CHECK(env_policy() != 0 && chk_hz == 7100000u);
+    df.tune_new = 7100000u; tx_hz = 14200000u;     /* RX outside, TX inside: allowed */
+    CHECK(env_policy() == 0 && chk_hz == 14200000u);
+    xit = 200000;                                  /* XIT takes TX past the top: refused */
+    CHECK(env_policy() != 0 && chk_hz == 14400000u);
+    xit = 0; chk_lo = 0; chk_hi = 0xFFFFFFFFu;
     return fails != 0;
 }

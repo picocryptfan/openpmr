@@ -31,10 +31,18 @@ uint8_t pmr171_tuner_on;
 int Pmr171Tuner_KeyGate(void) { waiting = gate == PMR171_TUNER_WAIT; return gate; }   /* the glue: on after a WAIT */
 int Pmr171Tuner_KeyWaiting(void) { return waiting; }
 int Pmr171Tuner_Busy(void) { return tuner_busy; }
-static bool RadioManagement_IsTxDisabled(void) { return false; }
+static int disabled;   /* fix-333-14: TX disabled (not CW): the reason's note */
+static bool RadioManagement_IsTxDisabled(void) { return disabled; }
 static txp_result_t policy;   /* fix-333-7: the TX policy's answer */
 static uint32_t policy_hz;
-static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)m; policy_hz = hz; return policy; }
+static uint32_t pol_lo, pol_hi = 0xFFFFFFFFu, ku_hz;   /* fix-333-14: the TX range; the key-up's frequency */
+static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m)
+{
+    (void)m;
+    policy_hz = hz;
+    return hz < pol_lo || hz > pol_hi ? TXP_REFUSED_REGION_BAND : policy;
+}
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }   /* split's TX VFO */
 static bool Board_PttDahLinePressed(void) { return line_pressed; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
@@ -61,7 +69,7 @@ static void reset(uint8_t by)
 {
     memset(&ts, 0, sizeof ts);
     look = 0;
-    policy = TXP_OK; policy_hz = 0;
+    policy = TXP_OK; policy_hz = 0; disabled = 0; ku_hz = 0;
     gate = PMR171_TUNER_GO; waiting = tuner_busy = line_pressed = drops = notes = keyups = 0; noted = 0;
     tx_by = by;
     ts.ptt_req = true;   /* RadioManagement_Request_TxOn */
@@ -69,6 +77,17 @@ static void reset(uint8_t by)
 
 int main(void)
 {
+    /* fix-333-14: TX disabled outside CW notes TX lock or TX disabled from the policy at the key-up's frequency
+     * (split's TX VFO, XIT), not the RX dial */
+    reset(TXSW_BY_CAT); disabled = 1; policy = TXP_REFUSED_TX_LOCK; pol_lo = 14000000u; pol_hi = 14350000u;
+    df.tune_new = 7100000u; ku_hz = 14200000u;       /* RX outside, TX inside: TX lock's reason */
+    ptt_pass();
+    CHECK(notes == 1 && noted == TXR_TX_LOCK && policy_hz == 14200000u && !keyups);
+    reset(TXSW_BY_CAT); disabled = 1; policy = TXP_REFUSED_TX_LOCK;
+    df.tune_new = 14200000u; ku_hz = 7100000u;       /* RX inside, TX outside: the range refuses, TX disabled's */
+    ptt_pass();
+    CHECK(notes == 1 && noted == TXR_TX_DISABLED && policy_hz == 7100000u && !keyups);
+    df.tune_new = 14250000u; pol_lo = 0; pol_hi = 0xFFFFFFFFu;
     /* fix-333-7 (review 4 L2): TX lock (or any policy refusal) reports first: the relays unknown, settling or
      * late never hold or refuse it; the chain past the gate refuses with the policy's reason (2 for TX lock) */
     const int gates[] = { PMR171_TUNER_UNKNOWN, PMR171_TUNER_LATE, PMR171_TUNER_WAIT };
