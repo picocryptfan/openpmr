@@ -15,7 +15,7 @@ OpenPMR is a test build today. It has run on two radios. Read [Before you start]
 | [5. Transmitting](05-transmitting.md) | TX lock, TX range, region, power, the tuner, your first key-up |
 | [6. Protections and their messages](06-protections.md) | Each protection, when it acts, what the screen says |
 | [7. Modes and apps](07-modes-and-apps.md) | Voice, CW and data modes, the apps, their state |
-| [8. The companion apps](08-the-app.md) | The web app and the desktop app: starting, connecting, what each page does |
+| [8. The companion apps](08-the-app.md) | The web app and the desktop app: starting, connecting, the bar, the Radio dashboard and front panel, the menu, the FT8, JS8, text, CW and pictures dashboards, Hamlib programs through the app, the firmware notice and going back to stock |
 | [9. When something goes wrong](09-troubleshooting.md) | Known issues, what to send in a report |
 | [10. What it doesn't do yet](10-what-it-doesnt-do-yet.md) | Every feature that works in part, is coming or is for a later version |
 

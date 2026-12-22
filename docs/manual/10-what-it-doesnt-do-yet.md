@@ -17,7 +17,7 @@ One list of what works in part, what is coming and what is for a later version, 
 | Sideband choice for digital modes | It works, but the choice is lost at power-off. ([7](07-modes-and-apps.md)) |
 | Channels | A channel's power step can come back stale after an older build changes it. ([9](09-troubleshooting.md)) |
 | Calibration trims | Shown read only, so a wrong imported trim can't be corrected from OpenPMR. ([4](04-settings.md)) |
-| The apps | The web app's pages other than connecting, control, settings and the update have no radio test on record. ([8](08-the-app.md)) |
+| The apps | The web app's pages other than connecting, control, settings and the update have no radio test on record, and that includes the dashboards, the front panel, the receive controls, the hub and the Hamlib (rigctld) server. A real tablet has not been tried. ([8](08-the-app.md)) |
 
 ## Built, not yet seen on a radio
 
@@ -54,6 +54,7 @@ Not in any build. The pull request's number is the source.
 | Bluetooth and phone control, the LAN page, an Android app | Planned, after the Linux app. |
 | The Windows and Mac desktop apps | Not scheduled; Mac is last priority. |
 | Writing a stock backup back to a stock radio | Planned. |
+| The app's phone layout | Not part of the dashboard work yet; under 40 rem the earlier phone layout stays. |
 | More data modes: MFSK, THOR and DominoEX, FreeDATA | Not built. Olivia and Contestia are built (chapter 7). |
 | JS8 sending from the web page, ATAK output, a mesh dashboard, the JS8Call API bridge | Left out for now. |
 | Subspace decoding and JTTY | Left out for now. |
