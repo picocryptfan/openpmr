@@ -142,11 +142,15 @@ static void t_lineout(void)
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define DEMOD_SAM 6
-#define PA_LEVEL_TUNE_KEEP_CURRENT 25
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30   /* steps-30-fix (L4): radio_management.h's, past the 30 steps */
+#include "txprotect.h"
+_Static_assert(PA_LEVEL_TUNE_KEEP_CURRENT == TXPR_TUNE_AS_TX, "steps-30-fix (L4): the stub's tune level is the firmware's");
 typedef struct BandInfo BandInfo;
 static struct { uint32_t tune_new; } df = { 28400000u };
 static int tx_disabled, sw_tune_seen = -1;
 static bool RadioManagement_FmRefuse(void) { return false; }
+static int chan_wait;   /* recall-keyed-8: Pmr171ChanUi_KeyUpWait, a scan or a channel request not yet applied */
+static int Pmr171ChanUi_KeyUpWait(void) { return chan_wait; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled != 0; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; ts.power_level = lvl; return true; }
@@ -499,6 +503,13 @@ int main(void)
         const int ptt = Pmr171TxCarrier_Key(df.tune_new);
         CHECK(ptt == 0, "FM 28.4 MHz, a key-up that isn't a tune: keyed as before (%d)", ptt);
         Pmr171TxCarrier_Abort(rx_tune);
+        chan_wait = 1;   /* recall-keyed-8: a tune while a channel request waits: refused before the switch */
+        sw_tune_seen = -1;
+        ts.dmod_mode = DEMOD_USB;
+        ts.tune = RadioManagement_Tune(true);
+        CHECK(!ts.tune && sw_tune_seen == -1 && ts.txrx_mode == TRX_MODE_RX,
+              "a tune with a channel request waiting: refused (tune %d, seen %d)", ts.tune, sw_tune_seen);
+        chan_wait = 0;
         static const struct { uint8_t mode; int lock; const char *name; } c[3] = {
             { DEMOD_FM, 0, "FM" }, { DEMOD_USB, 0, "USB" }, { DEMOD_USB, 1, "USB, TX lock" } };
         for (unsigned k = 0; k < 3u; k++)

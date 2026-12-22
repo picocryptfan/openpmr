@@ -75,7 +75,7 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
 | SWR trip | 2-10, never off | 3 |
-| Tune power | steps 25 down to 1, or as TX power | as TX power |
+| Tune power | steps 30 down to 1 (26-30 show red), or as TX power | as TX power |
 | Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
 | TX compressor | off, 1-10 | off |
 | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
@@ -153,7 +153,7 @@ USB control: "Allow" by default on USB only. Bluetooth and other links still ask
 
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; its tunes are held off while the relays are untested), Auto tune at SWR (off by default; SWR 1.5 to 8.0), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 keeps Auto tune at SWR off by default and makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one. It is a draft, not in any build.
+Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; off by default in the builds so far, 2.0 with the pull requests below), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one, and #233 makes Auto tune at SWR 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one. They are drafts, not in any build.
 
 ### 10 Crypt and hopping
 
@@ -191,9 +191,9 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration. |
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
-| UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 25 instead. |
+| UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 30 instead. |
 | Watt limit on or off, and the VHF/UHF watt limit | Removed. The watt protection is always on, as the SWR trip is, with one limit for every band. |
-| The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 25. |
+| The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 30. |
 | FT817 clone, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
 | Touchscreen, SI570, TCXO and the other parts this board doesn't have | Not on this board. |
 | Frequency font | Removed. Our screen draws the frequency in one font. |

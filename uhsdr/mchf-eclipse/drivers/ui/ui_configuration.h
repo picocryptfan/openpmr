@@ -678,7 +678,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_LMS_GAIN                      564     // PMR-171 LMS NR: two_mu in millionths, 1-1000 (50; UHSDR had 100)
 #define EEPROM_PMR171_NB_TC                         565     // PMR-171 NB: time constant of the level its threshold scales from, ms, 0-1000 (0 = per frame, as UHSDR)
 #define EEPROM_PMR171_TUNER_ON                      566     // PMR-171 tuner: 0 off (default), 1 on
-#define EEPROM_PMR171_TUNER_AUTO                    567     // PMR-171 tuner: auto trigger SWR x10, 14 off (default), 15-80
+#define EEPROM_PMR171_TUNER_AUTO                    567     // PMR-171 tuner: auto trigger SWR x10, 14 off, 15-80, 20 (default)
 #define EEPROM_PMR171_TUNER_ACCEPT                  568     // PMR-171 tuner: VSWR-TUNER x10, 15-80 (30)
 #define EEPROM_PMR171_TUNER_TIME                    569     // PMR-171 tuner: time limit, 2-40 s (20)
 #define EEPROM_PMR171_TUNER_STEPS                   570     // PMR-171 tuner: readings / 10, 2-100 (16)

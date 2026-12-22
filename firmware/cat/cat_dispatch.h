@@ -66,6 +66,7 @@ struct cat_radio_ops {
     int32_t (*cal_get)(uint8_t id);
     void    (*cal_set)(uint8_t id, int32_t v);
     void    (*vfo_copy)(void);   /* 0x1B d0 2: A=B (stock 0x080512d4); never in TX */
+    int     (*vfo_ab_busy)(uint8_t d0);   /* recall-keyed-17: 1: 0x1B d0 refused now, no reply; NULL: never */
     /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
     void    (*set_clock)(const uint8_t t[6]);
     int     (*region)(int set);

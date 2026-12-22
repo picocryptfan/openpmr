@@ -103,6 +103,18 @@ int main(void)
         CHECK(rfp_board_mismatch(NULL) == 0 && rfp_board_apply(NULL, RFP_ASK_IS171, &b) == 0 && is_unknown(&b));
         CHECK(rfp_board_apply(&q, RFP_ASK_IS171, NULL) == 0);
     }
+    /* steps-30-fix-3 (#214 review point 2): an own-risk radio takes its saved model's steps, a yes-PMR-171
+     * or a matching (or unread) saved model the board's */
+    for (unsigned sm = 0; sm <= 0xFFu; sm++) {
+        rfp_board_inputs_t in = { RFP_OK, 2u, 0u, (uint8_t)sm };
+        const int other = sm <= 7u && sm != 6u;
+        for (unsigned ans = 0; ans < RFP_ASK_CHOICES; ans++) {
+            if (!rfp_board_apply(&in, (uint8_t)ans, &b))
+                continue;
+            CHECK(rfp_board_steps_model(&in, (uint8_t)ans, &b) == ((other && ans == RFP_ASK_OWNRISK) ? sm : 6u));
+        }
+    }
+    CHECK(rfp_board_steps_model(NULL, RFP_ASK_OWNRISK, NULL) == RFP_BOARD_UNKNOWN);
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/rfpath board identity self-tests passed\n");
     return 0;

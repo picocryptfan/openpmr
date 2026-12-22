@@ -7,8 +7,10 @@
 struct stub_df { uint32_t tune_new; };   /* the dial: the RX VFO's in RX, the TX VFO's in TX */
 extern struct stub_df df;
 bool RadioManagement_Tune(bool tune);
+void RadioManagement_SetDemodMode(uint8_t new_mode);
 uint8_t RadioManagement_PowerLevelMin(void);
 uint8_t RadioManagement_PowerStepSet(void);          /* power-steps-3 (master): 0, UHSDR levels */
 #define PMR171_POWER_STEPS 25u
 uint32_t RadioManagement_GetTXDialFrequency(void);   /* as radio_management.c: the TX VFO's in RX in split */
+uint8_t RadioManagement_KeyUpBy(void);               /* Aram's review of #233, point 2: the key-up's txsw_by_t */
 #endif

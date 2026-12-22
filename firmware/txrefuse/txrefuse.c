@@ -56,6 +56,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_PATH_MISMATCH]   = { "TX off: band filter not set", 1 },
     [TXR_TUNER_WAIT]      = { "TX off: tuner relays busy", 1 },
     [TXR_TUNER_RELAYS]    = { "TX off: tuner relays unknown", 1 },
+    [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
     [TXR_VU_MODE]         = { "TX off: V/UHF FM only", 1 },
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");

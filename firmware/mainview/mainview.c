@@ -171,6 +171,11 @@ const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out)
     return out;
 }
 
+int mv_pstep_red(unsigned step, unsigned stock)
+{
+    return step > stock;
+}
+
 const char *mv_fmt_freq(uint32_t hz, char *out)
 {
     char t[16];
@@ -299,6 +304,11 @@ uint32_t mv_tuner_rgb(unsigned icon)
     case 4: return MV_DIM;
     default: return 0;
     }
+}
+
+const char *mv_tuner_text(unsigned armed)
+{
+    return armed ? "AT" : "T";
 }
 
 unsigned mv_meter_label(unsigned meter, unsigned display_dbm)

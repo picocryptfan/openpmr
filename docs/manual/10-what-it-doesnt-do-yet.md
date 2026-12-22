@@ -32,7 +32,7 @@ Not in any build. The pull request's number is the source.
 | One power setting in watts, from the per-unit power table | #66 |
 | Holds 80 m to about 20 W at the top step | #50 |
 | Recalls a channel's saved mode and side exactly, and its follow-ups | #98, #108 |
-| Drives the tuner's relays; tunes by the TX frequency; tunes at the band's readable power step; keeps a tune's best set on a time stop; starts auto tune only from a reading of at least 0.25 W forward | #113, #104, #133, #138, #135 |
+| Drives the tuner's relays; tunes by the TX frequency; tunes at the band's readable power step; keeps a tune's best set on a time stop; starts auto tune only from a reading of at least 0.25 W forward; arms auto tune at SWR 2.0 on a short TUNE press, never after a CAT, app, digital or beacon transmission | #113, #104, #133, #138, #135, #233 |
 | The meter: HF correction curve, the power average restarting at each key-up, shown watts from a bench fit | #107, #163, #198 |
 | FX.25 and IL2P on packet, send off by default | #170, #179 to #183 |
 | A voice keyer and the KEYER app | #164, #165, #171, #190 |

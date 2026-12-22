@@ -6,9 +6,19 @@
 #include <stdbool.h>
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
-struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode; };
+enum { DEMOD_USB = 0, DEMOD_LSB = 1, DEMOD_CW = 2, DEMOD_AM = 3, DEMOD_SAM = 4, DEMOD_FM = 5, DEMOD_DIGI = 6 };   /* as uhsdr_board.h */
+#define TUNG_STUB_FILTER_MODES 8   /* the stub's filter modes (AudioFilter_GetFilterModeFromDemodMode gives 0) */
+struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_protection_threshold, ptt_req, dmod_mode,
+                 tx_audio_source;
+                 bool cw_lsb, digi_lsb; uint8_t digital_mode; uint16_t filter_path;   /* the tune's CW carrier: the user's mode kept */
+                 uint16_t filter_path_mem[TUNG_STUB_FILTER_MODES][5]; };
+/* tune-arms-auto's auto_source_held: test values */
+#define TX_AUDIO_MIC   0
+#define TX_AUDIO_DIG   3
+#define TX_AUDIO_DIGIQ 4
 extern struct stub_ts ts;
 bool Board_PttDahLinePressed(void);
+bool Board_DitLinePressed(void);
 /* the TX switch's pins (pmr171_txswitch_glue.h's inline Pmr171TxSwitch_Pin, pmr171_full_pins.h's
  * PB1 and PA9), which the board header brings in through the HAL: declared only, never written here */
 typedef struct { volatile uint32_t ODR; } GPIO_TypeDef;

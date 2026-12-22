@@ -645,7 +645,7 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
     {
         const float d = ((float)hz - (float)(lo + (hi - lo) / 35u * 18u)) / (float)((hi - lo) / 2u);   /* 20 m: a dip at 14.180 MHz, SWR 1.2, about 3 at the ends */
         const float swr = 1.2f + 1.8f * d * d, g = (swr - 1.0f) / (swr + 1.0f);
-        const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = 5.0f, .rev_w = 5.0f * g * g };
+        const sws_in_t in = { .dt_ms = 5, .keyed = keyed, .power_is_lowest = 1, .tot_s = 61, .reading = keyed, .fwd_w = 5.0f, .rev_w = 5.0f * g * g, .tuned_hz = hz };   /* retunes at once */
         sws_out_t o;
         sws_tick(w, &in, &o);
         if (o.freq_hz)

@@ -250,6 +250,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         if (dl >= 1 && d[0] == 0 && o->power_off) o->power_off();  /* power */
         return;
     case CAT_VFO_AB:                           /* 0x1B: 0 A / 1 B / 2 A=B;  */
+        if (dl >= 1 && !in_tx(c) && o->vfo_ab_busy && o->vfo_ab_busy(d[0]))
+            return;                            /* recall-keyed-17: refused, no reply, as a refused 0x40 */
         echo(c, fr);                           /* cat-fill-2: the echo first */
         if (dl >= 1 && d[0] == 2 && o->vfo_copy && !in_tx(c))   /* stock 0x08057ff0 */
             o->vfo_copy();

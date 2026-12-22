@@ -185,8 +185,54 @@ static uint16_t fmpl_run(int guarded, uint8_t step, int level, float f, uint16_t
     return p;
 }
 
+/* meter-reads: the FM loop's first step after a key-up, with receive reads in the 5-read average. The glue
+ * order (pmr171_meters_glue.c): meters_key, the counts, then the loop (pmr171_txcarrier_glue.c: fresh 1). */
+static uint16_t rd_first_step(int restart, uint16_t tx_count, uint16_t p0, uint8_t step)
+{
+    meters_t m;
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES - 1u; i++) {
+        if (restart)
+            meters_key(&m, false);
+        (void)meters_feed_pwr_trip(&m, 0, 0, 100, 100, 100, 100);   /* receive: no forward */
+    }
+    for (unsigned i = 0; i < 20u; i++) {
+        if (restart)
+            meters_key(&m, true);
+        if (meters_feed_pwr_trip(&m, tx_count, 0, 100, 100, 100, 100))
+            return txc_fmpl_held(p0, step, step, m.loop_fwd_w, 1);
+    }
+    return 0xFFFFu;
+}
+static void test_reads_fm_first_step(void)
+{
+    const uint8_t step = 10u;
+    const uint16_t p0 = 30u;
+    const float t = txc_fmpl_target_w(step);
+    uint16_t c = 0;
+    for (uint16_t k = 1; k < 4096u && !c; k++) {   /* a TX count the loop reads on target (within 5 %) */
+        meters_t m;
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+            (void)meters_feed_pwr_trip(&m, k, 0, 100, 100, 100, 100);
+        const float w = txc_fmpl_meas_w(m.loop_fwd_w);
+        if (w > t * 0.95f && w < t * 1.05f)
+            c = k;
+    }
+    if (!c) {
+        CHECK(0, "no count on the FM loop's target");
+        return;
+    }
+    CHECK(txc_fmpl_cap(step) > p0, "P under its cap: a step up would show");
+    const uint16_t before = rd_first_step(0, c, p0, step);
+    CHECK(before > p0, "without the restart (as before): 4 receive reads in the first result step P up, %u to %u", p0, before);
+    const uint16_t after = rd_first_step(1, c, p0, step);
+    CHECK(after == p0, "restarted at the key-up: P holds on target, %u to %u", p0, after);
+}
+
 int main(void)
 {
+    test_reads_fm_first_step();
     {   /* range1-hold, PR #105 review point 2: 10 m FM on a range-1 radio. The glue gives the loop the step set
          * and the step in effect (Pmr171EepromCal_StepInEffect: eepromcal_hfp_step(step, range)); the loop's P
          * (percent of the band's 0x36 level) stays under txc_fmpl_cap of the lower. The hold kept range 1 at 12,
@@ -400,7 +446,8 @@ int main(void)
         refused("FM 29.6, the level not held", &f, TXC_NK_FM_PA);
         /* txc-fm-digi-2: the power loop on made-up readings; plant: forward W = k x P */
         CHECK(txc_fmpl_target_w(1) == 0.8f && txc_fmpl_target_w(25) == 20.0f && txc_fmpl_target_w(0) == 0.0f
-              && txc_fmpl_target_w(26) == 0.0f, "loop: target W from the step");
+              && txc_fmpl_target_w(26) == 20.0f && txc_fmpl_target_w(30) == 20.0f && txc_fmpl_target_w(31) == 0.0f, "loop: target W from the step, 26-30 as 25 (steps-30)");
+        CHECK(txc_fmpl_cap(30) == txc_fmpl_cap(25) && txc_fmpl_cap(26) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR, "cap: 26-30 as 25 (steps-30)");
         CHECK(txc_fmpl_meas_w(3.4f) > 47.99f && txc_fmpl_meas_w(3.4f) < 48.01f, "loop: measured x 16 x 30 / 34");
         for (uint16_t from = TXC_FMPL_START; from <= 100u; from += 90u)   /* from below and from above */
         {
@@ -472,7 +519,7 @@ int main(void)
         CHECK(bad == 0 && badlow == 0 && badblind == 0, "fm-10m: guarded loop: %u over the cap, %u steps 1-2 off level 0, %u blind not at the cap",
               bad, badlow, badblind);
         CHECK(txc_fmpl_cap(0) == TXC_FMPL_FLOOR && txc_fmpl_cap(1) == TXC_FMPL_FLOOR && txc_fmpl_cap(2) == TXC_FMPL_FLOOR
-              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(26) == TXC_FMPL_FLOOR,
+              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR,   /* steps-30: 26-30 as 25 */
               "fm-10m: the cap, 100 x step / 25, at least the floor");
         /* must move: where the loop's measure is the real W, every step under its cap settles within 20 %%,
          * and on the very same readings as the stock's loop */
@@ -771,3 +818,6 @@ int main(void)
     }
     return fails != 0;
 }
+/* steps-30-fix: the FM hold's bound is the steps table's bound, not a PMR-171 number */
+#include "eepromcal.h"
+_Static_assert(TXC_FMPL_TOP == EEPROMCAL_STEPS_TOP, "TXC_FMPL_TOP is EEPROMCAL_STEPS_TOP");

@@ -195,6 +195,7 @@ static uint16_t digit_w(uint8_t f)
    (redrawn once a second with no flash) */
 static uint16_t clock_lw = 0xFFFFu, volts_lw = 0xFFFFu;
 static int tun_drawn = -1;      /* the T's icon as last drawn */
+static int arm_drawn = -1;      /* and whether it read AT, auto tune armed (Aram's review of #233, point 6) */
 static mv_box_t tun_box;        /* and its box (w 0: never drawn) */   /* each box's text width as last drawn */
 static void box_text(uint16_t x0, uint16_t w, uint16_t y, uint16_t fh, const char* s, uint16_t fg, uint16_t bg, uint16_t* lw)
 {
@@ -229,15 +230,19 @@ static uint16_t strip_right(const mv_layout_t* m, uint16_t y, uint16_t fh)
     rx -= w;
     box_text(rx, w, y, fh, t, vc, sb, &volts_lw);   /* green, yellow or red (battery-colour) */
     const int ti = Pmr171Tuner_Icon();   /* the stock's T: off dim grey, on white, matched green, a failed tune grey */
+    const int ta = ti != 0 && Pmr171Tuner_AutoArmed();   /* AT: auto tune armed */
     tun_drawn = ti;
+    arm_drawn = ta;
     if (ti != 0)
     {
-        const uint16_t tw = Pmr171Font_Width("T", MV_F_TOPS);
+        const char* tt = mv_tuner_text((unsigned)ta);
+        const uint16_t tw = Pmr171Font_Width(tt, MV_F_TOPS), tmax = Pmr171Font_Width(mv_tuner_text(1), MV_F_TOPS);
         rx -= 7;
         UiLcdHy28_DrawFullRect(rx, y, fh, 7, sb);
-        rx -= tw;
-        Pmr171Font_Print(rx, y, "T", mv_rgb565(mv_tuner_rgb((unsigned)ti)), sb, MV_F_TOPS);
-        tun_box = (mv_box_t){ rx, y, tw, fh };
+        rx -= tmax;   /* AT's width either way: the strip's other items stay put when it changes */
+        if (tmax > tw) { UiLcdHy28_DrawFullRect(rx, y, fh, tmax - tw, sb); }
+        Pmr171Font_Print(rx + tmax - tw, y, tt, mv_rgb565(mv_tuner_rgb((unsigned)ti)), sb, MV_F_TOPS);
+        tun_box = (mv_box_t){ rx + tmax - tw, y, tw, fh };
     }
     return rx;
 }
@@ -328,8 +333,9 @@ void Pmr171MainView_Refresh(void)
             | (ts.filters_p ? (FilterInfo[ts.filters_p->id].width & 0xFFFFu) : 0);
     char pw[24];
     strip_add(&it, RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
-        ? mv_fmt_pstep(ts.power_level == PA_LEVEL_FULL, RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw)
-        : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw), C(dim));   /* FULL as the H range, as the CAT's high power */
+        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw)
+        : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw),
+        mv_pstep_red(RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25 */   /* FULL as the H range, as the CAT's high power */
     strip_add(&it, lock[0] ? crx : "", C(dim));    /* the last receive, last: it drops first when the strip is full */
     bool moved = it.n != strip_last.n;
     for (unsigned i = 0; !moved && i < it.n; i++) { moved = it.x[i] != strip_last.x[i] || (it.x[i] != STRIP_NONE && it.w[i] < strip_last.w[i]); }
@@ -818,7 +824,8 @@ void Pmr171MainView_Clock(uint8_t h, uint8_t mi, uint8_t sec)
 
 void Pmr171MainView_TunerIcon(void)
 {
-    if (Pmr171Tuner_Icon() != tun_drawn) { strip_right_now(); }   /* the T alone with the volts and clock, drawn over in place */
+    const int ti = Pmr171Tuner_Icon();
+    if (ti != tun_drawn || (ti != 0 && Pmr171Tuner_AutoArmed()) != arm_drawn) { strip_right_now(); }   /* the T alone with the volts and clock, drawn over in place */
 }
 
 bool Pmr171MainView_TxMark(mv_box_t* b)

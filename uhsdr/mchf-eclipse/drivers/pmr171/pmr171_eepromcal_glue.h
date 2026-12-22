@@ -63,7 +63,10 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf);   /* vu-pra:
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */
-uint8_t Pmr171EepromCal_StepInEffect(uint8_t step);
+uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm);   /* steps-30-fix-3: held to the mode's top too */
+/* steps-30-fix (L3): the step picker's top for the board, the stock's top in FM (eepromcal_step_top) */
+uint8_t Pmr171EepromCal_StepTop(int fm);
+uint8_t Pmr171EepromCal_StepStock(void);   /* steps-30-fix: the stock's top drive for the board (eepromcal_steps) */
 
 void Pmr171EepromCal_Import(void);
 /* import-boot: 1 gives id its default at a settings load; a defaults load reads the ids the import

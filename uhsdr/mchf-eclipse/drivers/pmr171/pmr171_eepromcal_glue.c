@@ -90,10 +90,29 @@ int Pmr171EepromCal_PowerSteps(void)
     return eepromcal_power_steps(known ? pmr171_board.model : pmr171_rfpath_model);   /* power-steps-3: by the model table, a model not read too */
 }
 
-uint8_t Pmr171EepromCal_StepInEffect(uint8_t step)
+_Static_assert(PMR171_POWER_STEPS == EEPROMCAL_STEPS_TOP, "steps-30-fix (L2): the store's steps are the steps table's bound");
+static uint8_t steps_model(void)
 {
-    const uint8_t s = pmr171_txcal.ok ? eepromcal_hfp_step(step, pmr171_txcal.range) : 0u;
-    return s != 0u ? s : step;
+    return rfp_board_known(&pmr171_board) ? rfp_board_steps_model(&pmr171_board_in, pmr171_model_ask, &pmr171_board)
+                                          : pmr171_rfpath_model;   /* steps-30-fix-3: own risk, the saved model's */
+}
+
+uint8_t Pmr171EepromCal_StepTop(int fm)
+{
+    return eepromcal_step_top(steps_model(), pmr171_board.a, fm);   /* steps-30-fix (L3) */
+}
+
+uint8_t Pmr171EepromCal_StepStock(void)
+{
+    return eepromcal_steps(steps_model(), pmr171_board.a)->stock;   /* steps-30-fix: red above it */
+}
+
+uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm)
+{
+    /* steps-30-fix-3 (#214 review point 1): the mode's top too, so FM at a kept 26-30 drives at FM's top */
+    const uint8_t top = Pmr171EepromCal_StepTop(fm);
+    const uint8_t s = pmr171_txcal.ok ? eepromcal_step_in_effect(step, steps_model(), pmr171_txcal.range, pmr171_board.a, fm) : 0u;
+    return s != 0u ? s : step > top ? top : step;
 }
 
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point)
@@ -118,7 +137,7 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
     float f = 0, fo = 0;
     uint8_t other;   /* tx-vu-3: between bands, the nearest band's row, never above the other neighbour's */
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
-    const uint8_t s = eepromcal_hfp_step(step, pmr171_txcal.range);
+    const uint8_t s = eepromcal_hfp_step_v(step, steps_model(), pmr171_txcal.range, pmr171_board.a);   /* steps-30 */
     if (!pmr171_txcal.ok || !eepromcal_hfp_factor(pmr171_board.model, pmr171_board.a, &pmr171_hfp,
                                                   bi, pmr171_txcal.range, s, &f))
         return -1;

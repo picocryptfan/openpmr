@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include "swrsweep.h"
+#include "meters.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -37,6 +38,10 @@ typedef struct {
     int bad_scan, bad_power, tuned_keyed_refused;
     float fwd;            /* forward power; under 0.25 W reads unread */
     uint32_t res_hz;      /* the antenna's best match */
+    uint32_t on_hz;       /* the frequency the radio is on (hz once the retune lands) */
+    uint32_t stuck_from;  /* nonzero: a retune to this or above never lands */
+    int land_every, nt;   /* the retune lands only on every land_every-th tick (0, 1: at once) */
+    int no_read;          /* no meter result ever comes */
     sws_in_t in;          /* what the next tick gets besides the rig's state */
 } rig_t;
 
@@ -51,7 +56,7 @@ static void rig_reset(rig_t *r)
 
 static float rig_swr(const rig_t *r)
 {
-    const float d = ((float)r->hz - (float)r->res_hz) / 100000.0f;
+    const float d = ((float)r->on_hz - (float)r->res_hz) / 100000.0f;   /* where the radio is, not where asked */
     return 1.2f + d * d;
 }
 
@@ -60,7 +65,8 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     sws_in_t in = r->in;
     in.keyed = r->keyed != 0;
     in.power_is_lowest = r->power_low && !r->force_high;
-    in.reading = r->keyed != 0;
+    in.reading = r->keyed != 0 && !r->no_read;
+    in.tuned_hz = r->on_hz == r->hz ? r->on_hz : 0u;
     const float sw = rig_swr(r), rho = (sw - 1.0f) / (sw + 1.0f);
     in.fwd_w = r->fwd;
     in.rev_w = r->fwd * rho * rho;
@@ -69,6 +75,9 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     if (o.swr_scan != o.key) r->bad_scan++;
     if (o.key && !o.power_lowest) r->bad_power++;
     if (o.freq_hz) { r->hz = o.freq_hz; if (r->ntuned < 1200) r->tuned[r->ntuned++] = o.freq_hz; }
+    if ((!r->stuck_from || r->hz < r->stuck_from) && (r->land_every <= 1 || r->nt % r->land_every == 0))
+        r->on_hz = r->hz;
+    r->nt++;
     r->keyed = o.key;
     r->power_low = o.power_lowest;
     if (o.key) r->keyed_ticks++;
@@ -145,8 +154,8 @@ static void test_sweep(void)
     CHECK(unread == 0, "every point read");
     CHECK(s.best_idx == 15 && s.best_swr == 120 && sws_freq(&s, s.best_idx) == 14150000u, "best match at the resonance: %u %u", s.best_idx, s.best_swr);
     CHECK(s.swr[0] > 300 && s.swr[35] > 300, "edges high");
-    /* the keyed time: settle and dwell per point, the first tick unkeyed */
-    CHECK(r.keyed_ticks >= 36 * 6 && r.keyed_ticks <= 36 * 6 + 2, "settle 10 + dwell 20 at 5 ms: %d keyed ticks", r.keyed_ticks);
+    /* the keyed time: the landing tick (the key-up tick for point 0), settle and dwell per point; the last tick unkeys */
+    CHECK(r.keyed_ticks >= 36 * 7 - 1 && r.keyed_ticks <= 36 * 7 + 1, "landing + settle 10 + dwell 20 at 5 ms: %d keyed ticks", r.keyed_ticks);
     /* markers */
     s.marker = 0;
     sws_marker_move(&s, -3); CHECK(s.marker == 0, "marker clamps low");
@@ -289,15 +298,226 @@ static void test_tot_live(void)
     CHECK(s.stop == SWS_STOP_TOT && s.sweeps == 0, "a long single sweep stops at TOT");
 }
 
+static void test_first_key(void)   /* review-260f 5: point 0's key-up from a channel, its apply waiting */
+{
+    sws_t s; rig_t r; port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    for (int held = 0; held < 3; held++)
+    {
+        sws_init(&s); rig_reset(&r); r.res_hz = 14100000u;
+        sws_start(&s, &c, &p);
+        sws_out_t o = tick(&s, &r);
+        CHECK(sws_running(&s) && o.freq_hz != 0 && !o.key, "point 0 tuned unkeyed");
+        if (held == 0)   /* no hold: the key-up refused (the apply not taken), the next tick stops unkeyed */
+        {
+            o = tick(&s, &r); CHECK(o.key, "point 0 keys");
+            r.keyed = 0;
+            o = tick(&s, &r);
+            CHECK(!sws_running(&s) && s.stop == SWS_STOP_UNKEYED, "a refused first key-up stops the sweep");
+            continue;
+        }
+        r.in.hold = 1;
+        const int n = held == 1 ? 3 : (int)(SWS_HOLD_MAX_MS / r.in.dt_ms);
+        for (int i = 0; i < n; i++) o = tick(&s, &r);
+        if (held == 2)
+        {
+            CHECK(!sws_running(&s) && s.stop == SWS_STOP_UNKEYED && !o.key, "a hold past SWS_HOLD_MAX_MS stops unkeyed");
+            continue;
+        }
+        CHECK(sws_running(&s) && !o.key, "held: unkeyed, still running");
+        r.in.hold = 0;
+        o = tick(&s, &r); CHECK(o.key, "the apply taken: point 0 keys");
+        o = tick(&s, &r); CHECK(sws_running(&s) && o.key, "and stays keyed");
+    }
+}
+
+/* meter-reads: the meters' 5-read average in the loop, as the glue runs it: 10 ms ticks, the sweep's tick first,
+ * then one forward and reflected read of the point tuned (a result every 50 ms, slower than a point's settle 10
+ * and dwell 20), the result into the next tick. Each point's reflected count is its own. Mismatched points out. */
+static uint16_t cad_rev(unsigned i) { return (uint16_t)(60u + 10u * i); }
+/* reads: forward and reflected reads a tick (a faster main loop reads more than once in 10 ms); land_every: the
+ * retune lands only every land_every-th tick (the UI's one state of eight); dt: ms a tick (a main-loop pass) */
+static unsigned cad_run(int honour_restart, unsigned reads, unsigned land_every, unsigned dt, unsigned *unread,
+                        unsigned *keyed_ms)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36;
+    sws_t s; sws_init(&s);
+    meters_t m; meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    CHECK(sws_start(&s, &c, &p) == SWS_OK, "start");
+    uint32_t hz = 0, on = 0;
+    unsigned kt = 0;
+    _Bool keyed = 0, low = 0, rd = 0;
+    float rf = 0.0f, rr = 0.0f;
+    for (unsigned t = 0; sws_running(&s) && t < 100000u; t++) {
+        sws_in_t in = { .dt_ms = dt, .keyed = keyed, .power_is_lowest = low, .tripped = TXPR_OK,
+                        .tot_s = TXPR_TOT_OFF, .reading = rd, .fwd_w = rf, .rev_w = rr,
+                        .tuned_hz = on == hz ? on : 0u };
+        rd = 0;
+        sws_out_t o;
+        sws_tick(&s, &in, &o);
+        if (o.restart && honour_restart)
+            meters_pwr_restart(&m);
+        if (o.freq_hz)
+            hz = o.freq_hz;
+        if (t % land_every == 0u)
+            on = hz;
+        keyed = o.key;
+        kt += keyed;
+        low = o.power_lowest;
+        meters_key(&m, keyed);
+        const unsigned i = on >= 14000000u ? (on - 14000000u) / 10000u : 0u;   /* read where the radio is */
+        for (unsigned k = 0; k < reads; k++)
+            if (meters_feed_pwr_trip(&m, keyed ? 900 : 0, keyed ? cad_rev(i) : 0, 100, 100, 100, 100)) {
+                rd = 1; rf = m.pwr.fwd_w; rr = m.pwr.rev_w;
+            }
+    }
+    CHECK(s.stop == SWS_STOP_DONE, "cadence run done: stop %d", s.stop);
+    if (keyed_ms)
+        *keyed_ms = kt * dt;
+    unsigned bad = 0;
+    *unread = 0;
+    for (unsigned i = 0; i < 36u; i++) {
+        meters_t r; meters_init(&r, METERS_PMR171, METERS_ANY_VARIANT);
+        for (unsigned k = 0; k < METERS_PWR_SAMPLES; k++)
+            (void)meters_feed_pwr_trip(&r, 900, cad_rev(i), 100, 100, 100, 100);
+        const uint16_t want = sws_swr_x100(r.pwr.fwd_w, r.pwr.rev_w);
+        CHECK(want != SWS_UNREAD && want != SWS_SWR_INF, "point %u's own SWR readable: %u", i, want);
+        *unread += s.swr[i] == SWS_UNREAD;
+        bad += s.swr[i] != want;
+    }
+    return bad;
+}
+static void test_meter_cadence(void)
+{
+    unsigned unread;
+    for (unsigned reads = 1; reads <= 3u; reads++) {
+        const unsigned bad = cad_run(1, reads, 1, 10, &unread, NULL);
+        CHECK(bad == 0 && unread == 0, "%u reads a tick: each point its own value, none unread (%u off, %u unread)",
+              reads, bad, unread);
+    }
+    /* control: without the restart, the point before's reads reach the next point's first result. review-166:
+     * with the settle starting a tick after the landing, a retune that lands at once leaves the window full of
+     * this point's reads by itself; one that lands late, as the UI's one state of eight does, doesn't */
+    const unsigned bad = cad_run(0, 1, 8, 10, &unread, NULL);
+    CHECK(bad > 0, "control, the average not restarted: points hold reads from the point before (%u off)", bad);
+}
+
+/* sweep-settle: a point is read only on its own frequency, its reads counted, not timed */
+static void test_retune(void)
+{
+    unsigned unread, ms, bad;
+    /* the UI retunes in one state of eight: the retune lands late */
+    bad = cad_run(1, 1, 8, 10, &unread, &ms);
+    CHECK(bad == 0 && unread == 0, "retune lands every 8th tick: each point its own value, none unread (%u off, %u unread)",
+          bad, unread);
+    printf("test_swrsweep: 10 ms passes, retune every 8th: 36 points keyed %u ms, %u ms a point\n", ms, ms / 36u);
+    /* slow passes: five reads don't fit in a time, a count still reads them */
+    bad = cad_run(1, 1, 8, 55, &unread, &ms);
+    CHECK(bad == 0 && unread == 0, "55 ms passes: each point its own value, none unread (%u off, %u unread)", bad, unread);
+    printf("test_swrsweep: 55 ms passes, retune every 8th: 36 points keyed %u ms, %u ms a point\n", ms, ms / 36u);
+
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36;
+    sws_t s; rig_t r;
+    /* point 0 never lands: never keyed, ends */
+    sws_init(&s); rig_reset(&r); r.res_hz = 14150000u; r.stuck_from = 14000000u;
+    sws_start(&s, &c, &p);
+    int n = run_until_idle(&s, &r, 100000);
+    CHECK(s.stop == SWS_STOP_RETUNE && r.keyed_ticks == 0 && !r.keyed && n <= (int)SWS_TUNE_TICKS_MAX + 3,
+          "point 0 never lands: never keyed, ends (stop %d, %d ticks)", s.stop, n);
+    /* lands to 14.09 MHz, never at 14.1: ends unkeyed, no point read on the frequency before it */
+    sws_init(&s); rig_reset(&r); r.res_hz = 14150000u; r.stuck_from = 14100000u;
+    sws_start(&s, &c, &p);
+    run_until_idle(&s, &r, 100000);
+    int read = 0, late = 0;
+    for (int i = 0; i < 36; i++) { if (i < 10) read += s.swr[i] != SWS_UNREAD; else late += s.swr[i] != SWS_UNREAD; }
+    CHECK(s.stop == SWS_STOP_RETUNE && !r.keyed && read == 10 && late == 0,
+          "a retune that never lands mid-sweep: unkeyed, nothing read off its point (stop %d, %d read, %d late)", s.stop, read, late);
+    /* lands late on the rig too: the same curve as at once */
+    sws_init(&s); rig_reset(&r); r.res_hz = 14150000u; r.land_every = 8;
+    sws_start(&s, &c, &p);
+    run_until_idle(&s, &r, 100000);
+    CHECK(s.stop == SWS_STOP_DONE && s.best_idx == 15 && s.best_swr == 120 && s.swr[14] == s.swr[16] && !r.keyed,
+          "late retunes: best match at the resonance, symmetric (stop %d, best %u %u)", s.stop, s.best_idx, s.best_swr);
+    /* no meter result ever: ends unkeyed, bounded */
+    sws_init(&s); rig_reset(&r); r.no_read = 1;
+    sws_start(&s, &c, &p);
+    run_until_idle(&s, &r, 100000);
+    CHECK(s.stop == SWS_STOP_NO_READ && !r.keyed && r.keyed_ticks <= (int)SWS_READ_TICKS_MAX + 4,
+          "no meter result: ends unkeyed (stop %d, %d keyed ticks)", s.stop, r.keyed_ticks);
+}
+
+/* review-166: ticks from point 1's tune to its restart, 10 ms ticks, settle 50; off_at: the radio is off the point
+ * on that tick after the tune (0: never) */
+static int restart_after(int off_at)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36; c.settle_ms = 50;
+    sws_t s; sws_init(&s);
+    rig_t r; rig_reset(&r); r.res_hz = 14150000u; r.in.dt_ms = 10;
+    sws_start(&s, &c, &p);
+    int t = 0;
+    while (sws_running(&s) && t++ < 1000) { const sws_out_t o = tick(&s, &r); if (o.freq_hz == sws_freq(&s, 1)) break; }
+    for (int k = 1; k < 100 && sws_running(&s); k++)
+    {
+        if (k == off_at) r.on_hz = 13000000u;   /* the dial moved; the next landing step puts it back */
+        if (tick(&s, &r).restart) return k;
+    }
+    return -1;
+}
+
+/* review-166: the settle waits after the landing, and a radio that leaves a point it landed on */
+static void test_leave(void)
+{
+    int k = restart_after(0);
+    CHECK(k == 6, "settle 50 at 10 ms: the landing tick, then five settle ticks before the restart (%d)", k);
+    k = restart_after(3);
+    CHECK(k == 9, "off the point mid-settle: the settle starts again from the next landing (%d)", k);
+
+    /* off the point for a tick every 11, landed or not: each point keeps only its own value */
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    c.points = 36;
+    sws_t s, clean; rig_t r;
+    sws_init(&clean); rig_reset(&r); r.res_hz = 14150000u;
+    sws_start(&clean, &c, &p);
+    run_until_idle(&clean, &r, 100000);
+    sws_init(&s); rig_reset(&r); r.res_hz = 14150000u;
+    sws_start(&s, &c, &p);
+    int t = 0, bumps = 0;
+    while (sws_running(&s) && t < 100000)
+    {
+        if (++t % 11 == 0 && r.keyed) { r.on_hz = 13000000u; bumps++; }
+        tick(&s, &r);
+    }
+    int bad = 0;
+    for (int i = 0; i < 36; i++) bad += s.swr[i] != clean.swr[i];
+    CHECK(clean.stop == SWS_STOP_DONE && s.stop == SWS_STOP_DONE && bumps > 30 && bad == 0 && !r.keyed,
+          "off the point now and then: done, every point its own value (stop %d, %d moves, %d off)", s.stop, bumps, bad);
+}
+
 int main(void)
 {
     test_cfg();
     test_formula();
     test_sweep();
     test_unread();
+    test_meter_cadence();
+    test_retune();
+    test_leave();
     test_stops();
     test_policy_mid();
     test_tot_live();
+    test_first_key();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

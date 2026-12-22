@@ -18,6 +18,10 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch);
 int Pmr171Meters_Tick(uint32_t ms);
 /* RadioManagement_UpdatePowerAndVSWR on this board: the swrm readings. */
 int Pmr171Meters_UpdatePowerAndVSWR(void);
+/* meter-reads: forward or reflected reads failing in a row (meters_pwr_failing) */
+int Pmr171Meters_PwrFailing(void);
+/* meter-reads: restart the forward and reflected average (the SWR sweep's points) */
+void Pmr171Meters_PwrRestart(void);
 /* vu-uncal: the last result's SWR came from a forward over the meter's floor (meters_t.trip_swr_live) */
 int Pmr171Meters_SwrLive(void);
 /* fix-134-1: the V/UHF watt factor is not known (meters_vu_uncal) */
@@ -37,7 +41,8 @@ int Pmr171Meters_FanTempC(int16_t *deg_c);
 /* true when the PA temperature was converted and failed (not just not yet) */
 int Pmr171Meters_PaTempFailed(void);
 /* The start-up row: the NTC read 4 times, as for the fan's first value, into a state of
- * its own; "ok", or "failed" (open or shorted NTC: TX stays refused). */
+ * its own; "ok", or "failed" (open or shorted NTC: TX stays refused). A failed read is
+ * read again, up to 3 times; a 4th failure ends it "failed" (meter-glue-tests). */
 const char *Pmr171Meters_StartupTempRow(void);
 
 #endif

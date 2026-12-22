@@ -1210,7 +1210,9 @@ static void sp_row_draw(unsigned i)
     const st_entry_t *t = &st_table[e];
     const bool sel = i == s.row, ed = sel && s.edit;
     const uint16_t bg = sel && !ed ? col(c->amb) : col(c->bg), ink = col(c->bg);
-    const uint16_t vc = ed ? col(c->amb) : sel ? ink : ((t->flags & ST_F_TX) || t == &st_table[ST_R_VOX]) ? col(c->amb) : col(c->dim);
+    const int32_t tl = e == ST_R_TUNE_PWR ? (int32_t)row_get(NULL, e) : -1;   /* steps-30: a tune step above 25 red */
+    const uint16_t vc = (tl >= 0 && tl < PA_LEVEL_TUNE_KEEP_CURRENT && mv_pstep_red((unsigned)(PMR171_POWER_STEPS - tl), RadioManagement_PowerStepStock())) ? col(c->red)
+        : ed ? col(c->amb) : sel ? ink : ((t->flags & ST_F_TX) || t == &st_table[ST_R_VOX]) ? col(c->amb) : col(c->dim);
     char v[48], u[56];
     st_text(e, row_get(NULL, e), v, sizeof v - 2);
     if (t->flags & ST_F_STORED)
@@ -2651,6 +2653,7 @@ static bool ft8_open(void)
     const uint32_t dial = uk_ft8_dial(hz);   /* the band's FT8 dial; none leaves it */
     if (dial && dial != df.tune_new)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, dial);   /* review-251b R2 */
         df.tune_new = dial;
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }
@@ -2671,8 +2674,8 @@ static bool text_open(void)
 /* FT8 (or TEXT's mode) ends at the apps (MENU held) or a mode change; while sending or tuning, after it */
 static void ft8_back(bool apps)
 {
-    if (!ft8t.on || ts.tune || ts.txrx_mode != TRX_MODE_RX)
-        return;
+    if (!ft8t.on || ts.tune || ts.txrx_mode != TRX_MODE_RX || Pmr171Tuner_CwHeld())
+        return;   /* the tune's CW carrier is not a mode change: its end puts the mode back */
     const unsigned now = Pmr171ModeKey_Now();
     if (!apps && now == ft8t.to)
         return;
@@ -2684,6 +2687,7 @@ static void ft8_back(bool apps)
         (void)Pmr171ModeKey_Set(m);
     if (hz)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, hz);   /* review-251b R2 */
         df.tune_new = hz;
         UiDriver_FrequencyUpdateLOandDisplay(true);
     }

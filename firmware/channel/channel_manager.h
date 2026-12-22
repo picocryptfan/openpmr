@@ -64,6 +64,8 @@ _Static_assert(sizeof(chan_record_t) == CHAN_RECORD_SIZE, "record stride");
 
 #define CHAN_FLAG_SPLIT  0x80u
 #define CHAN_FLAG_SKIP   0x40000000u  /* ours: skipped in memory scans (a stock bit is not known) */
+#define CHAN_FLAG_TX_OFF 0x20000000u  /* ours (chan-txoff): the user's TX off for this channel; 0 TX on.
+                                         An image before it keeps the bit and transmits as before. */
 
 /* Persistence hook: the firmware supplies real flash read/write here. */
 #define CHAN_NOT_STORED (-2)      /* the backend refused the save: nothing changed */

@@ -11,19 +11,20 @@
 
 /* Menu settings (ui_configuration.c), read when no tune runs. */
 extern uint8_t pmr171_tuner_on;      /* 0 off (the default), 1 on */
-extern uint8_t pmr171_tuner_auto;    /* SWR x10: 14 off (the default), 15-80 */
+extern uint8_t pmr171_tuner_auto;    /* SWR x10: 14 off, 15-80, 20 (the default) */
 extern uint8_t pmr171_tuner_accept;  /* SWR x10: 15-80, 30 */
 extern uint8_t pmr171_tuner_time;    /* s: 2-40, 20 */
 extern uint8_t pmr171_tuner_steps;   /* readings / 10: 2-100, 16 */
 extern uint8_t pmr171_tuner_search;  /* 0 the stock's search (default), 1 ours */
 #define PMR171_TUNER_AUTO_OFF 14u
-#define PMR171_TUNER_AUTO_DEFAULT PMR171_TUNER_AUTO_OFF   /* off by default (review of #135, 18 Dec 2026) */
+#define PMR171_TUNER_AUTO_DEFAULT 20u   /* SWR 2.0: a short TUNE press arms auto tune, as the stock (the owner, 21 Dec 2026) */
 
 /* 1 when the board found at start-up has a row in the tuner's layout table. */
 int         Pmr171Tuner_Present(void);
 /* The TUNE key: long starts a tune (the stock's long TUNE), short switches the
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
+int Pmr171Tuner_AutoArmed(void);   /* 1: auto tune armed (the tuner on, Auto tune at SWR not off): the strip's AT */
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */
 const char *Pmr171Tuner_Tick(uint32_t ms);
@@ -33,6 +34,12 @@ enum { PMR171_TUNER_GO, PMR171_TUNER_WAIT, PMR171_TUNER_LATE, PMR171_TUNER_UNKNO
 int         Pmr171Tuner_KeyGate(void);
 int         Pmr171Tuner_KeyWaiting(void);
 int         Pmr171Tuner_Busy(void);   /* 1 while a tune runs or waits for its relays */
+/* 1 while the tune's carrier mode (CW) is set, from its key-up's tick to the user's mode back: PTT is
+ * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int         Pmr171Tuner_CwHeld(void);
+/* Before the power-off save: a running tune ends and the user's mode, held while the carrier is in
+ * CW, goes back, so the save and the next start-up have it. */
+void        Pmr171Tuner_PowerOff(void);
 /* The main view's T: tuner.h's tun_icon_t (0 no tuner, 1 off, 2 on, 3 matched, 4 a failed tune). */
 int         Pmr171Tuner_Icon(void);
 /* 1 while a tune runs: txprotect's SWR trip held for it, as the stock's (the TX timer still ends it). */

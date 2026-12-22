@@ -182,7 +182,7 @@ enum oproto_tag {
 #define OPROTO_DCS_INVERT       0x8000u /* DCS: the code's octal value in bits 0-8, bit 15 inverted */
 #define OPROTO_CHAN_RANGES      4u
 #define OPROTO_CHAN_POWERS      8u
-#define OPROTO_CHAN_STEP_MAX    25u     /* POWER_STEP: 0 as the VFO, 1-25 */
+#define OPROTO_CHAN_STEP_MAX    30u     /* POWER_STEP: 0 as the VFO, 1-30 (steps-30-fix: was 1-25) */
 #define OPROTO_TONES            55u
 #define OPROTO_DCS_CODES        104u
 extern const uint16_t oproto_tones[OPROTO_TONES];     /* 0.1 Hz; CHAN_INFO's tone bitmap indexes it */
@@ -238,7 +238,9 @@ enum oproto_key {                       /* the key map's names (firmware/keys/ke
 #define OPROTO_TS_CLEAR         0x02u   /* clear the queue first; with no text, cancel the send */
 #define OPROTO_SCALE_DBM        0x01u   /* SPECTRUM scale: calibrated dBm (0: dB relative to full scale) */
 
-struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0 */
+struct oproto_state { uint32_t rx_hz, tx_hz; uint8_t mode, flags; uint16_t filter_hz, power_dw; uint8_t power_step; int16_t rit_hz, xit_hz; uint8_t step_top, step_fm_top; };   /* power_step 1.6: 0 none; rit_hz, xit_hz (vfo-keep): STATE only, sent when either is not 0; step_top, step_fm_top
+ * (steps-30-fix): STATE only, the highest step the radio offers outside FM and in FM, sent after RIT and XIT
+ * when step_top is not 0; 0 from an older radio (a client takes 25) */
 
 /* One message. Text, names, points and samples point into the frame they came from. */
 struct oproto_msg {
@@ -393,6 +395,7 @@ int oproto_packet_check(uint8_t port, uint8_t flags, size_t len);
 /* CRYPT_STATE (0xA5, crypt cap bit 19) pushed when it changes, after HELLO and on taking control:
    u8 on, u8 slot (0-3), u16 key id, u8 last receive (OPROTO_CRYPT_RX_*: cryptdata.h's kinds),
    u16 its key id, u8 its OWN ID (sealed only), u32 failed tags, u32 replays dropped */
+#define OPROTO_STATE_MAX        21u   /* steps-30-fix-4: STATE's longest payload, with the step, RIT and XIT and the step tops */
 #define OPROTO_CRYPT_STATE_LEN  16u
 #define OPROTO_CRYPT_RX_MAX     6u   /* 0 none, 1 clear, 2 sealed, 3 unknown id, 4 failed tag, 5 replay, 6 clear dropped */
 /* Hopping (1.3, cap bit 20): HOP_STATE (0xA4) pushed when it changes, after HELLO and on taking control */

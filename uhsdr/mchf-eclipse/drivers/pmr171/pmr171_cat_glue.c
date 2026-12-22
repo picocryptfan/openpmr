@@ -52,6 +52,8 @@ typedef bool uhsdr_bool;
 /* UHSDR's FT-817 driver, built beside this glue under its own prefix (pmr171_ft817.c). */
 int        Ft817Cat_InterfaceBufferAddData(uint8_t c);
 int        Ft817Cat_AddDataOn(uint8_t c, uint8_t port);   /* pmr171_ft817.c: the byte and its link */
+uint32_t   Ft817Cat_Room(void);                          /* pmr171_ft817.c: free bytes in its buffer */
+void       Ft817Cat_DropPort(uint8_t port);              /* pmr171_ft817.c: a link's bytes not yet taken */
 uint8_t    Ft817Cat_KeyPort(void);                       /* the link of the command that keyed */
 void       Ft817Cat_HandleProtocol(void);
 uhsdr_bool Ft817Cat_CloneOutStart(void);
@@ -119,16 +121,73 @@ static int pmr_ring_put(uint8_t c)
 /* USB interrupt: one CDC OUT packet, sorted by its first two bytes as the stock
  * does.  The stock's "--" packets (a text path not traced yet) go to the FT-817
  * driver with every other packet. */
+static void cat_take(const uint8_t *buf, uint32_t len);
+#ifdef PMR171_BOARD
+void Ft817Cat_DropPtt(void);
+/* review-264d M2, USB interrupt: a packet the open protocol's full ring dropped whole (counted
+ * there, opq.drops). An FT-817 PTT off in it is acted on as the driver would (FT817_PTT_OFF:
+ * CatDriver_CatEnableTX(false), glue_set_ptt(false)), flags only; TX off is the safe side. */
+static void usb_dropped(const uint8_t *buf, uint32_t len)
+{
+    if (len % 5u != 0 || (len >= 2 && ((buf[0] == 0xC3 && buf[1] == 0x5A) || (buf[0] == 0xA5 && buf[1] == 0xA5))))
+        return;
+    for (uint32_t i = 4; i < len; i += 5)
+        if (buf[i] == 0x88) {
+            cat_ptt_active = false;
+            Ft817Cat_DropPtt();
+            RadioManagement_Request_TxOff();
+            return;
+        }
+}
+#endif
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len)
 {
     if (len == 0)
         return;
 #ifdef PMR171_BOARD
     /* the open protocol first (C3 5A, or one of its frames open); never during
-     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A */
-    if (!pmr_open && !Ft817Cat_Cloning() && Pmr171Oproto_UsbReceive(buf, len))
-        return;
+     * FT-817 clone mode, whose raw image bytes may start a packet with C3 5A.
+     * bye-simple: while its ring holds packets (a BYE's drain hands them over in
+     * the main loop), every packet queues behind them, so none overtakes. */
+    if (Pmr171Oproto_UsbQueued() || (!pmr_open && !Ft817Cat_Cloning())) {
+        const int r = Pmr171Oproto_UsbReceive(buf, len);
+        if (r < 0)                          /* review-264d M2: the ring full: never silent */
+            usb_dropped(buf, len);
+        if (r != 0)
+            return;
+    }
 #endif
+    cat_take(buf, len);
+}
+
+#ifdef PMR171_BOARD
+/* bye-simple, main loop: the open protocol may take a packet behind a BYE, as a fresh one */
+int Pmr171Cat_UsbLinkMay(void) { return !pmr_open && !Ft817Cat_Cloning(); }
+/* main loop: a packet behind a BYE the open protocol didn't take: the gate's CAT side, as the interrupt */
+int Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len)
+{
+    if (len == 0)
+        return 1;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    /* review-264 R3a: the FT-817 buffer takes the whole packet or none of it (0); the stock
+     * ring the same (review-264b N4) */
+    const int room = pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)
+                   ? PMR171_RX_SIZE - 1u - (rx_head - rx_tail + PMR171_RX_SIZE) % PMR171_RX_SIZE >= len
+                   : Ft817Cat_Room() >= len;
+    if (room)
+        cat_take(buf, len);
+    __set_PRIMASK(primask);
+    return room;
+}
+/* main loop: USB bytes behind a BYE were lost: the FT-817 driver drops the USB command they cut,
+ * whole commands kept (review-264 R3b, review-264b N1) */
+void Pmr171Cat_UsbLost(void) { Ft817Cat_DropPort((uint8_t)CAT_IF_USB); }
+#endif
+
+/* USB interrupt (or the hand-off, masked): a packet that isn't the open protocol's */
+static void cat_take(const uint8_t *buf, uint32_t len)
+{
     if (pmr_open || (len >= 2 && buf[0] == 0xA5 && buf[1] == 0xA5)) {
         pmr_open = true;
         for (uint32_t i = 0; i < len; i++)
@@ -253,6 +312,7 @@ static void glue_set_freq(uint32_t a_hz, uint32_t b_hz)
     if (act) {
         const uint32_t f = act - freq_delta();
         if (f != df.tune_new) {
+            Pmr171ChanUi_FreqMoved(df.tune_new, f);   /* chan-txoff (review-251 F3): no channel's frequency */
             if (ts.flags1 & FLAGS1_CAT_IN_SANDBOX) {
                 sandbox_note();
                 df.tune_new = f;          /* applied by the main loop; the sandbox keeps the band memory out */
@@ -446,7 +506,7 @@ static uint32_t cal_band(void)
 static int32_t glue_cal_get(uint8_t id)
 {
     if (id == 1)
-        return ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
+        return ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()];
     return id < 11 ? pmr171_cal_ram[id][cal_band()] : 0;
 }
 
@@ -457,7 +517,7 @@ static void glue_cal_set(uint8_t id, int32_t v)
     if (id == 1) {
         const int32_t hi = RadioManagement_IsPowerFactorReduce(df.tune_old)
                          ? (int32_t)TX_POWER_FACTOR_MAX : (int32_t)(TX_POWER_FACTOR_MAX / 4);
-        ts.pwr_adj[ts.power_level == PA_LEVEL_FULL ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
+        ts.pwr_adj[RadioManagement_PowerIsHigh() ? ADJ_FULL_POWER : ADJ_REF_PWR][cal_band()] =
             (uint8_t)(v < TX_POWER_FACTOR_MIN ? TX_POWER_FACTOR_MIN : v > hi ? hi : v);
         RadioManagement_SetPowerLevel(ts.band, ts.power_level);   /* as the menu */
         return;
@@ -542,6 +602,14 @@ static void glue_vfo_copy(void)
 {
     if (ts.txrx_mode != TRX_MODE_TX)
         UiAction_CopyVfoABQuiet();
+}
+
+/* recall-keyed-17 (review-260k R2): 0x1B gets no reply when the swap or A=B would be refused; a select of the VFO in
+ * use does nothing, so is never refused */
+static int glue_vfo_ab_busy(uint8_t d0)
+{
+    if (d0 != 2 && (d0 == 1) == is_vfo_b()) return 0;
+    return Pmr171ChanUi_AbBusy();
 }
 
 /* cat-fill-2: 0x0C d0 0, after the echo: the next main-loop pass saves the store and powers off as the
@@ -645,7 +713,9 @@ static int glue_chan_read(uint16_t idx, uint8_t out24[24])
 
 static int glue_chan_write(uint16_t idx, const uint8_t rec[32])
 {
-    return chan_write_wire(idx, rec);
+    const int e = chan_write_wire(idx, rec);
+    if (!e) Pmr171ChanUi_ChanTouched(idx);   /* review-260f 3: the channel applied, from its new record */
+    return e;
 }
 
 static uint8_t glue_fill_status(uint8_t out[27])
@@ -665,7 +735,7 @@ static uint8_t glue_fill_status(uint8_t out[27])
     s.rit    = (int8_t)(ts.rit_value < MIN_RIT_VALUE ? MIN_RIT_VALUE
                       : ts.rit_value > MAX_RIT_VALUE ? MAX_RIT_VALUE : ts.rit_value);
     s.vfo_b  = on_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
-    s.high_power = ts.power_level == PA_LEVEL_FULL;
+    s.high_power = RadioManagement_PowerIsHigh();   /* steps-30-fix-4: H at the board's top step */
     /* d21 bit6, ours: the tuner setting, on every band (a short TUNE press toggles it on V/UHF
      * too, where tun_band finds no band and nothing is recalled); 0 in an image with no tuner. */
     s.tuner_on = Pmr171Tuner_Present() && pmr171_tuner_on != 0;
@@ -769,7 +839,9 @@ static void glue_set_band(uint8_t b)
 {
     if (b > 13 || ts.txrx_mode == TRX_MODE_TX)
         return;
+    const uint32_t was = df.tune_new;
     UiDriver_SelectBandMemory(get_active_vfo(), b == 0 ? BAND_MODE_160 : (uint8_t)(b - 1));
+    Pmr171ChanUi_FreqMoved(was, df.tune_new);   /* review-251b R2: the CAT band select */
 }
 
 static bool glue_in_tx(void)
@@ -810,6 +882,7 @@ static const struct cat_radio_ops glue_ops = {
     .fill_params = glue_fill_params,
     .fill_meter  = NULL,  /* 0x2D: 0x0B's d22, d23 (the dispatcher) */
     .vfo_copy    = glue_vfo_copy,
+    .vfo_ab_busy = glue_vfo_ab_busy,
     .set_clock   = glue_set_clock,
     .spectrum_read = glue_spectrum_read,
     .chan_summary  = chan_summary_wire,  /* 0x44 */

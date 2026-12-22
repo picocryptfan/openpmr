@@ -35,11 +35,13 @@ Gap: the outer limits of Wide open ("TX off: outside wide open") aren't given in
 
 ## Power
 
-- The power is a step from 1 to 25, as the stock firmware sets it. Step 25 is full drive. A new setting starts at step 5. Set it in the PA key's Power panel: Settings › Transmit has no row for it.
+- The power is a step from 1 to 30. The stock firmware sets 1 to 25, and step 25 is its full drive. Steps 26 to 30 are ours, and they show red wherever the step is shown (the main screen, the PA key's Power panel, Tune power). A new setting starts at step 5. Set it in the PA key's Power panel: Settings › Transmit has no row for it. The panel and Tune power offer steps up to the radio's top for the mode: 30, or 25 in FM and on the board variants that stop at 25. The main screen shows "PA H" at that top and "PA L" below it.
 - Steps are not watts, and the watts at a step differ by band and mode (What has been tried, below). The radio's own meter reads far off (see the next heading).
-- Tune power (Settings › Transmit) is a step as well (25 down to 1), or "as TX power". It is the power of the tune carrier.
+- Tune power (Settings › Transmit) is a step as well (30 down to 1), or "as TX power". It is the power of the tune carrier.
 - UHSDR's five levels (full, 5 W, 2 W, 1 W, 0.5 W) are not shown. Watts come back once a measurement ties steps to watts.
-- A channel keeps its own power step, level and DCS.
+- A channel keeps its own power step, level and DCS. A channel's step runs 1 to 30. In FM, or on a radio whose top is 25, a channel stored at 26 to 30 drives at 25.
+
+Steps 26 to 30 go past the stock's full drive. Where the board's drive table allows it, each step above 25 adds drive by the same rule as the steps below it, and step 30 is 1.2 times step 25's drive. On a band where step 25 is already at the table's cap they add nothing. On the other board variants the radio holds the step at 25 and the screen shows "PA H 25 (30)" with the power marked modified. Which of these your radio does is not known from the code alone. The SWR trip, the watt protection, the PA temperature limit, the TX timer, TX lock and TX range read no step, so they hold at 26 to 30 as at any other. The stock's CAT apps set power with command 0x28 (0 to 100), and that reaches steps 1 to 25 only, so an app can't put the radio in the red steps by mistake; set 26 to 30 on the radio or in the OpenPMR app. No wattage is known for these steps, and they have not been tried on a radio. They wait on a harmonics check before 1.0. <!-- TX -->
 
 Power range 1 now runs to step 25, the stock's full drive, as range 0 does (merged after test.11, in the CHANGELOG's "Not released yet" section). Before, a radio on range 1 stopped rising at step 12. Read this before you update: a range 1 radio left at step 13 to 25, a channel stored with such a step, or a tune set to "as TX power" gets the higher power at the first key-up. On 16 Dec 2026, FM into a tuned antenna on a test radio, the watt meter read 1.8 W at step 12 and 23 W at step 25 on 40 m, and 2 W and 22 W on 20 m (`docs/reports/power-steps-16dec.md`). Before your first key-up after this update, set the power step low, and use a load and a supply good for full power. Not tried on the radio. <!-- TX -->
 
@@ -105,7 +107,7 @@ Hold `.` to send a carrier for tuning. Any key, PTT or 30 seconds ends it, whate
 
 A short press of TUNE switches the tuner on and off ("Tuner on", "Tuner off"). The T icon shows the state. Holding TUNE says "Tune held off: relays untested" and sends nothing. The tuner's relays haven't been tested, so on HF use an external tuner or a band your antenna already matches. <!-- TX -->
 
-Since test.11, built: the tuner's bypass and sides follow the stock's wanted positions, not its latched copy (pull request #124). Coming, in open pull requests and not in any build: driving the relays in the radio's image (#113), tuning by the TX frequency with no key-up while a relay moves (#104), tuning at the band's readable power step (#133), a tune's time stop keeping its best set (#138), auto tune starting only from a reading of at least 0.25 W forward, still off by default (#135) and the saved matches listed and cleared over the link (#115). <!-- TX -->
+Since test.11, built: the tuner's bypass and sides follow the stock's wanted positions, not its latched copy (pull request #124). Coming, in open pull requests and not in any build: driving the relays in the radio's image (#113), tuning by the TX frequency with no key-up while a relay moves (#104), tuning at the band's readable power step (#133), a tune's time stop keeping its best set (#138), auto tune starting only from a reading of at least 0.25 W forward (#135), auto tune at SWR 2.0 by default, so a short TUNE press arms it, and never after a transmission keyed by CAT, the app, a digital mode or the beacon; a computer on the mic jack, keyed by its PTT line, counts as you, and the strip shows AT instead of T while auto tune is armed (#233) and the saved matches listed and cleared over the link (#115). <!-- TX -->
 
 <!-- source: docs/tester-guide.md, README.md -->
 
@@ -132,6 +134,7 @@ Since test.11, built: the tuner's bypass and sides follow the stock's wanted pos
 | TX lock, TX range, Region | built; whether they were seen on a radio is not known |
 | Custom regions | later |
 | Power as steps 1 to 25 | works in part: seen on 40 m FM, and SSB by step on nine HF bands on a second test radio; steps aren't watts |
+| Power steps 26 to 30 | built, not tried on a radio <!-- TX --> |
 | Power in watts | coming (#66) |
 | Power meter scale | built; the radio's own meter still reads far low until you set it |
 | FM and CW on every HF ham band, 160 m to 10 m | works in part, 16 Dec 2026, by an outside meter; CW on 30 m and 15 m unclear |

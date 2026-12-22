@@ -19,6 +19,7 @@
 #include "audio_filter.h"
 #include "uimodes.h"
 #include "sbflip.h"
+#include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 
 _Static_assert(UK_ID_MODE_KEYS == EEPROM_PMR171_MODE_KEYS, "the MODE key's id");
 _Static_assert(PMR171_MODE_KEYS_DEF == UK_MODE_KEYS_DEF && PMR171_MODE_KEYS_ALL == UK_MODE_KEYS_ALL, "the press list's bits");
@@ -231,6 +232,7 @@ int Pmr171ModeKey_Set(unsigned m)
     UiDriver_SetDemodMode(dm);
     if (d.hz)
     {
+        Pmr171ChanUi_FreqMoved(df.tune_new, d.hz);   /* review-251b R2: the mode's dial */
         df.tune_new = d.hz;
         UiDriver_FrequencyUpdateLOandDisplay(true);
         if (d.width)

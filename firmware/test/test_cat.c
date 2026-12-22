@@ -850,6 +850,8 @@ static int cf_off, cf_copy_echoed, cf_off_echoed;
 static void cf_vfo_copy(void) { cf_copy++; cf_copy_echoed = is_echo(); }   /* cat-fill-2: echo first */
 static void cf_power_off(void) { cf_off++; cf_off_echoed = is_echo(); }
 static void cf_select(bool b) { cf_sel = b; }
+static int cf_busy;
+static int cf_ab_busy(uint8_t d0) { (void)d0; return cf_busy; }   /* recall-keyed-17 */
 static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
 static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
@@ -921,7 +923,7 @@ static void t_cat_fill(void)
 
     static struct cat_radio_ops fo;
     memset(&fo, 0, sizeof fo);
-    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
+    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.vfo_ab_busy = cf_ab_busy; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     fo.chan_mode = cf_chan_mode;
     fo.spec_type = cf_spec_type;
@@ -935,6 +937,10 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(40)) == 1 && cf_lv == 31);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(0)) == 1 && cf_lv == 1);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
+    cf_busy = 1;                            /* recall-keyed-17: a swap or A=B refused: no reply, nothing done */
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(0)) == 0 && cf_sel == 1);
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 0 && cf_copy == 1);
+    cf_busy = 0;
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */
     cf_tx = false;
