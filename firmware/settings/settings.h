@@ -71,12 +71,12 @@ typedef struct { char name[20]; char desc[64]; } st_group_t;
 enum st_row {
     ST_R_BRIGHT = 0, ST_R_SLEEP, ST_R_KEYLABELS, ST_R_LINKED, ST_R_LAYOUT, ST_R_APPS,    /* 1 Display */
     ST_R_KEYLED, ST_R_LEDLVL, ST_R_DBM, ST_R_SPEC_SPEED, ST_R_WF_SPEED, ST_R_WF_COLOURS, ST_R_METER, ST_R_SCOPE_FILT, ST_R_SCOPE_AGC, ST_R_WF_CONTRAST, ST_R_WF_STEP, ST_R_TXLINE_COL, ST_R_SM_ATTACK, ST_R_SM_DECAY, ST_R_TX_METER, ST_R_TXUI_SW,   /* menu-out-fix-5 */
-    ST_R_BEEP, ST_R_BEEP_HZ, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
+    ST_R_BEEP, ST_R_BEEP_HZ, ST_R_AF_VOL, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
     ST_R_WATT, ST_R_PA_TEMP, ST_R_METER_SCALE, ST_R_PT_SLOT, ST_R_PT_POINT, ST_R_PT_STEP, ST_R_PT_WATTS, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN, ST_R_TX_COMP,
     ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL, ST_R_MIC_TYPE, ST_R_TX_FILTER, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX,   /* menu-out-fix-5 */
-    ST_R_STEP, ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN,   /* 4 Receive */
+    ST_R_STEP, ST_R_RF_GAIN, ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN,   /* 4 Receive */
     ST_R_NOTCH_W, ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP,
     ST_R_RX_MODEL, ST_R_AGC_HANG, ST_R_AGC_SLOPE, ST_R_AGC_DEC0, ST_R_AGC_DEC1, ST_R_AGC_DEC2, ST_R_AGC_DEC3, ST_R_AGC_DEC4, ST_R_AGC_HANG_DEC, ST_R_NOTCH_MU, ST_R_SAM_RANGE, ST_R_SAM_ZETA, ST_R_SAM_BW, ST_R_SAM_FADE, ST_R_DYN_TUNE, ST_R_DYN_SMOOTH,   /* menu-out-fix-2 */
     ST_R_CWKEYER, ST_R_CW_SPEED, ST_R_CW_KEYER_MODE, ST_R_CW_WEIGHT, ST_R_CW_PITCH, ST_R_CW_ST_GAIN,   /* 5 Modes */
@@ -94,7 +94,7 @@ enum st_row {
     ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID,                  /* 10 Crypt and hopping (settings-g7-10) */
     ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END, ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE,
     ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD,
-    ST_R_FWUPDATE, ST_R_MODEL_ASK,
+    ST_R_FWUPDATE, ST_R_RESETSTORE, ST_R_MODEL_ASK,   /* store-v2-fix-4: Reset store shown only while the store is closed (ua_state_t store_closed); store-v3-fix: second, after Firmware update, as in the table */
     ST_R_CHAN_IMPORT, ST_R_CHAN_SETS, ST_R_INFO_FW, ST_R_INFO_BASED, ST_R_INFO_BUILD, ST_R_INFO_BL, ST_R_INFO_CPU,   /* settings-g11 */
     ST_R_INFO_FLASH, ST_R_INFO_RF, ST_R_INFO_RAM, ST_R_INFO_EEPROM, ST_R_INFO_CODEC, ST_R_INFO_RTC, ST_R_INFO_LICENCE,
     ST_R_CALIB, ST_R_GPS_FIX, ST_R_SAT_TRACK, ST_R_SAT_LIST, ST_R_SAT_GO,
@@ -135,6 +135,9 @@ char st_text_step(char c, int dir);
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
 int32_t st_step(unsigned row, int32_t stored, int dir);
+/* steps-30-fix-4: the board's top power step for its variant and mode, the glue's RadioManagement_PowerStepTop;
+ * 0 (the weak default): Tune power's own 30 */
+int32_t st_step_top(void);
 /* settings-g7-10: the hop rates the hop glue takes (1 2 4 5 8 10 20 25 40 50 a second): dir 0 the rate at or below v, else the next one up or down */
 int32_t st_hop_rate(int32_t v, int dir);
 /* the hop step in kHz, the knob's step for Hop start and Hop end: the hop glue's; a weak 25 here when no glue links (host tests) */

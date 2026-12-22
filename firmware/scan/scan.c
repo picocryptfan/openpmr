@@ -26,12 +26,19 @@ static void retune(struct scan *s, const struct scan_target *t, uint32_t now, st
     o->retune = true;
 }
 
+/* on the priority channel, the operator not hearing it: a stop goes back */
+static bool look_returns(const struct scan *s) { return s->on_prio && s->phase != SCAN_HOLD && s->phase != SCAN_HANG; }
+
+bool scan_ptt_returns(const struct scan *s) { return s->phase != SCAN_IDLE && look_returns(s); }
+
 static void stop(struct scan *s, uint8_t why, uint32_t now, struct scan_out *o)
 {
     /* never left on the priority channel unless the operator was hearing it */
-    if (s->on_prio && s->phase != SCAN_HOLD && s->phase != SCAN_HANG) {
+    if (look_returns(s)) {
         retune(s, &s->ret, now, o);
         s->idx = s->ret_idx;
+    } else if (s->on_prio && s->kind == 0 && s->prio_mem != SCAN_NO_MEM) {
+        s->idx = s->prio_mem;   /* review-251 F2: stopped on the priority channel: that channel */
     }
     s->on_prio = 0; s->restore = 0;
     s->phase = SCAN_IDLE; s->stop = why;
@@ -106,14 +113,17 @@ int scan_start_band(struct scan *s, const struct scan_cfg *c, uint32_t lo, uint3
 void scan_set_priority(struct scan *s, const struct scan_target *p)
 {
     s->prio_set = p != NULL;
+    s->prio_mem = SCAN_NO_MEM;
     if (p) s->prio = *p;
 }
+
+void scan_set_priority_mem(struct scan *s, uint16_t mem) { s->prio_mem = mem; }
 
 static void fill(const struct scan *s, struct scan_out *o)
 {
     o->active = s->phase != SCAN_IDLE;
     o->hz = s->cur.hz; o->mode = s->cur.mode;
-    o->mem = (s->kind == 0 && !s->on_prio && s->count) ? s->idx : SCAN_NO_MEM;
+    o->mem = s->on_prio ? s->prio_mem : (s->kind == 0 && s->count) ? s->idx : SCAN_NO_MEM;   /* review-251 F2 */
     o->phase = s->phase; o->stop = s->stop; o->on_prio = s->on_prio;
 }
 

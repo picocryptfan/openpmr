@@ -20,6 +20,7 @@
 #include "sat.h"
 #include <stdio.h>
 #include <string.h>
+#include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 
 #define SAT_TICK_MS      250u
 #define SAT_JD_UNIX      2440587.5
@@ -245,6 +246,7 @@ static const char *track_tick(uint32_t ms)
         if (first || moved || iabs(rx_corr - rx_done) >= step) {
             rx_done = rx_corr;
             set_rx = (uint32_t)((int64_t)down_hz + rx_corr) - freq_delta();
+            Pmr171ChanUi_FreqMoved(df.tune_new, set_rx);   /* review-251b R2 */
             df.tune_new = set_rx;              /* applied by the main loop */
         }
         if (up_hz && (first || iabs(tx_corr - tx_done) >= step)) {

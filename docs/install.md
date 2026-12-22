@@ -36,10 +36,14 @@ Take the stick out after the update: with a stick in, turning the radio on insta
 | | Our firmware, installed over stock | Stock, installed over ours |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| Our settings (flash sectors 10-11) | start from defaults: our first boot erases whatever is there, stock code included | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
-| Our channels (flash sectors 12-13) | the stock's channels copied in from sector 14 at the first boot, once | kept: a stock file stays below sector 12; the stock doesn't read them |
+| Our older settings (flash sectors 10-11), used by builds before store-v3 | start from defaults: our first boot erases whatever is there, stock code included | erased by a stock file of about 1.37 MB (V3.7.7), which reaches sector 11; a 1,134,380-byte one (V3.7.6) ends in sector 9 and leaves them |
+| Our settings, key slots and channels (flash sectors 12-13, store-v3 on) | the first boot of a store-v3 build moves the settings and key slots in from 10-11 (only read) and the channels from our older store or the stock's sector 14, once | kept: a stock file stays below sector 12; the stock doesn't read them |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read: its channels copied into ours once | kept: a stock file stays below sector 14 |
 | Stock settings and calibration (serial EEPROM) | kept | kept, as the stock left them |
+
+Going back to a build before store-v3, then updating again, changes settings with no message on the radio. The older build starts from the settings in 10-11 as they were at the first store-v3 boot, so a TX lock set since is gone. When you update again, the store-v3 build goes on from its own copy in 12-13, so whatever you changed on the older build is dropped. Check the TX lock and your settings after each step. The web app says the same next to the radio's settings store.
+
+A key slot you clear or change keeps its old bytes readable in flash for a while: in the store's log and its older copy in 12-13 until the store is next copied and the old sector erased, and in 10-11 until a later build reuses them. Anyone with the radio open and an SWD probe could read them.
 
 The bootloader erases from sector 1 up to the sector holding the file's last byte, so a bigger file erases more. A file over 1,703,936 bytes would also erase sectors 14 and 15. `tools/make-update.py` refuses anything past sector 9.
 

@@ -153,6 +153,12 @@ void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *id
     }
 }
 
+unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows)
+{
+    if (sel_row >= rows) return step;
+    if (step == 0u) return sel_row;
+    return step <= sel_row ? step - 1u : step;
+}
 void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l)
 {
     snprintf(buf, n, "%3d %4u %s", (int)l->snr, (unsigned)l->hz, l->text ? l->text : "");

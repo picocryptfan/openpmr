@@ -121,7 +121,7 @@ def _fw_backup(u, path):
 
 def cmd_fw(a):
     from .fwupdate import UpdateError, UPDATER, held_sectors, reason_words
-    from .oproto import UPD_STATES, CAP_UPDATE
+    from .oproto import UPD_STATES, CAP_UPDATE, CAP_CHS2
     u = _fw_updater(a)
     try:
         if a.fw == "backup":
@@ -130,6 +130,7 @@ def cmd_fw(a):
             radio, st = u.status(a.hash)
             print(f"firmware : {radio.get('release') or '(no name)'}, serial update "
                   f"{'yes' if radio.get('caps', 0) & CAP_UPDATE else 'no (bit 28 unset)'}")
+            print(f"store    : {'CHS2' if radio.get('caps', 0) & CAP_CHS2 else 'older layout (bit 30 unset)'}")
             print(f"state    : {UPD_STATES[st['state']]}, next 0x{st['next']:x} of 0x{st['size']:x}")
             print(f"reason   : {reason_words(st['reason']) if st['reason'] else 'none'}")
             print(f"held     : sectors {', '.join(map(str, held_sectors(st['held']))) or 'none'}")

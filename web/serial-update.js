@@ -47,6 +47,16 @@
 
   // Which path "Update the radio" takes: the radio's own writer when its HELLO_ACK has bit 28, else the ROM updater.
   function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
+  // store-v3-2: HELLO_ACK bit 30, the radio's store is CHS2 (an image past sector 9 is to go only to such a radio).
+  function storeWords(s) {
+    if (!s || !s.connected || !s.radio) return '';
+    // fix-6-1 4: going back to an older build and updating again changes settings with no message on the radio
+    return s.has(O.Cap.CHS2) ? 'Settings store: CHS2 (settings, key slots and channels in sectors 12 and 13).'
+        + ' An older build put on this radio starts from the settings as they were at the first update to CHS2,'
+        + ' so a TX lock set since is gone, and what is changed on it is dropped at the next update. Check the TX lock and settings after each.'
+      : 'Settings store: the older layout (the radio doesn\'t report CHS2).'
+        + ' If this radio has run a CHS2 build before, updating brings back the settings saved on it and drops changes made since. Check the TX lock and settings after.';
+  }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
   async function canRead(s) {
@@ -327,7 +337,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, storeWords, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -57,6 +57,12 @@ static int32_t clampi(int32_t v, int32_t lo, int32_t hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
+int32_t rxp_svol_limit(int32_t v, int32_t limit)
+{
+    if (limit < 0) limit = 0;
+    return v < 0 ? 0 : v > limit ? limit : v;
+}
+
 int32_t rxp_clamp(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab, int32_t v)
 {
     rxp_ctl_def_t d = rxp_def(r, c, ab);

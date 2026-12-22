@@ -9,6 +9,7 @@
 #include "pmr171_chan_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "chansets.h"
+#include "pmr171_chanui_glue.h"
 
 void Pmr171Chan_FirstSets(void)
 {
@@ -20,5 +21,7 @@ int Pmr171Chan_LoadSets(void)
 {
     if (ts.txrx_mode == TRX_MODE_TX)
         return 0;
-    return chansets_load(pmr171_region, 1, NULL) == 0 ? 1 : 0;
+    const int ok = chansets_load(pmr171_region, 1, NULL) == 0;
+    if (ok) Pmr171ChanUi_ChanTouched(PMR171_CHANUI_ALL);   /* recall-keyed-8: the channel applied, from its new record */
+    return ok ? 1 : 0;
 }

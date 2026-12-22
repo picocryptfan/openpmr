@@ -1321,10 +1321,22 @@ void UiDriver_DisplaySplitFreqLabels()
 #endif
 }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+/* review-260j R1: pmr171_chanui_glue.h's, used before its include below */
+int Pmr171ChanUi_SwapAB(void);
+int Pmr171ChanUi_CopyAB(void);
+#endif
+
 /* cat-fill-2: the copy without the 3 s note, for CAT 0x1B: the stock's A=B (0x080512d4) has no wait */
 void UiAction_CopyVfoABQuiet(void)
 {
 	// Make VFO A = VFO B or VFO B = VFO A, as appropriate
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	if (Pmr171ChanUi_CopyAB())
+	{
+		return;   // recall-keyed-15 (review-260j R2a): on a channel, channel mode is left first and the copy done after its RESTORE
+	}
+#endif
 	VfoReg* vfo_store = &vfo[is_vfo_b()? VFO_A : VFO_B].band[ts.band->band_mode];
 
 	vfo_store->dial_value = df.tune_new;
@@ -1392,6 +1404,12 @@ void UiAction_ToggleVfoAB()
 	{
 		return;   // tx-vu-3: no swap while keyed, by any route (CAT 0x1B, the A/B key, the link's keys): the mode and frequency would change with no TX check
 	}
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	if (Pmr171ChanUi_SwapAB())
+	{
+		return;   // recall-keyed-14 (review-260i 1): on a channel, channel mode is left first and the swap done after its RESTORE
+	}
+#endif
 
 	uint32_t old_dmod_mode = ts.dmod_mode;
 
@@ -3034,9 +3052,11 @@ static uitime_note_t ui_note;
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): fewer free slots in the store's page than values (MAX_VAR_ADDR), so
-// the save might start a page transfer (about 2 s of erase in use); left for the power-off save or
-// a menu save, and tried again after 60 s. A battery pulled meanwhile loses what changed since the last save.
+// [2] saves skipped: Pmr171Flash_FreeSlots() under MAX_VAR_ADDR, tried again after 60 s. With the
+// store in 12-13 (store-v3) that is 0 only while the store takes no saves (closed, read only, not
+// moved: Pmr171Store_SetRoom), so a save is never put off for room: one that fills the log copies
+// the whole store into the other sector, in RX use, the main loop held (fix-6-3; 1-4 s a copy by
+// docs/flash-design.md's estimate, not measured). A battery pulled meanwhile loses what changed since the last save.
 volatile uint32_t pmr171_autosave[3] __attribute__((used));
 static void UiDriver_AutoSave(void)
 {
@@ -3051,6 +3071,7 @@ static void UiDriver_AutoSave(void)
     // the save resets a CAT band sandbox (cat_band_index): none while one is up
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
             && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
+    // on a channel or in a scan the save runs too, with the VFO's own in their place (Pmr171ChanUi_SaveOwn, review-260g 2)
     if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
     {
         if (Pmr171Flash_FreeSlots() < MAX_VAR_ADDR)
@@ -3723,9 +3744,18 @@ static void UiDriver_ChangeBand(bool is_up)
 		if(curr_band_index < (MAX_BANDS) && ts.cat_band_index == 255)
 		{
 			// Save dial, but only if we are not in "CAT mode"
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			uint32_t own_hz = df.tune_old;
+			uint8_t own_dm = ts.dmod_mode, own_dg = ts.digital_mode;
+			Pmr171ChanUi_BandSlot(&own_hz, &own_dm, &own_dg); // review-260h 2: on a channel the VFO's own, not the channel's
+			vfo[vfo_sel].band[curr_band_index].dial_value = own_hz;
+			vfo[vfo_sel].band[curr_band_index].decod_mode = own_dm;
+			vfo[vfo_sel].band[curr_band_index].digital_mode = own_dg;
+#else
 			vfo[vfo_sel].band[curr_band_index].dial_value = df.tune_old;
 			vfo[vfo_sel].band[curr_band_index].decod_mode = ts.dmod_mode;
 			vfo[vfo_sel].band[curr_band_index].digital_mode = ts.digital_mode;
+#endif
 		}
 		else
 		{
@@ -3749,7 +3779,13 @@ static void UiDriver_ChangeBand(bool is_up)
 		    }
 		}
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		const uint32_t chan_from = df.tune_new;
+#endif
 		UiDriver_SelectBandMemory(vfo_sel, new_band_index);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_FreqMoved(chan_from, df.tune_new); // review-251b R2: a band key
+#endif
 	}
 }
 
@@ -3778,7 +3814,11 @@ static bool UiDriver_CheckFrequencyEncoder()
 			UiDriver_LcdBlankingStartTimer();
 			if (ts.txrx_mode == TRX_MODE_RX && ks.button_just_pressed == false && ts.frequency_lock == false)
 			{
-				df.tune_new = Pmr171Tune_Steps(df.tune_new, link_steps, df.tuning_step);
+				const uint32_t to = Pmr171Tune_Steps(df.tune_new, link_steps, df.tuning_step);
+#if defined(PMR171_CAT)
+				Pmr171ChanUi_FreqMoved(df.tune_new, to);   // chan-txoff (review-251b R1): the dial's frequency, a real move only
+#endif
+				df.tune_new = to;
 				retval = true;
 			}
 			else if (ts.txrx_mode != TRX_MODE_RX) pmr171_linkdiag.drop_tx++;   // encoder-first: why it moved nothing
@@ -3902,6 +3942,7 @@ static bool UiDriver_CheckFrequencyEncoder()
 		// Finally convert to frequency incr/decr
 
 #ifdef PMR171_BOARD
+		const uint32_t chan_from = df.tune_new; // review-251b R2: the knob's move, checked below
 		// stops at the receive limits instead of wrapping below 0
 		// dial-own: every detent of the read (UiDriverEncoderRead gives USE_DETENTED_VALUE
 		// counts a detent), not one step a read: a long pass held several
@@ -3927,6 +3968,9 @@ static bool UiDriver_CheckFrequencyEncoder()
 		{
 			df.tune_new = enc_multiplier*df.tuning_step * div((df.tune_new),enc_multiplier*df.tuning_step).quot;    // keep last digit to zero
 		}
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_FreqMoved(chan_from, df.tune_new); // review-251b R2: the knob, as the link's turn
+#endif
 
 		retval = true;
 	}
@@ -5400,6 +5444,9 @@ static bool UiDriver_SaveConfiguration()
 /* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
 void UiDriver_SaveForRestart(void)
 {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
+#endif
 	UiDriver_SaveConfiguration();
 	UiConfiguration_SaveEepromValues();
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
@@ -5427,6 +5474,9 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 	if (saveConfiguration)
 	{
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
+#endif
 		UiDriver_SaveConfiguration();
 	}
 	else
@@ -7133,7 +7183,16 @@ static void UiAction_ChangeDemodModeToAlternativeMode()
 void UiAction_ChangePowerLevel()
 {
     uint8_t pl = ts.power_level;
-    incr_wrap_uint8(&pl,0,RadioManagement_PowerLevelMin());   // power-steps: the PMR-171's 20 steps
+    uint8_t first = 0;
+#ifdef PMR171_BOARD
+    const uint8_t top = RadioManagement_PowerStepTop();   // steps-30-fix (L3): the picker stops at the top, 25 where 26-30 add no drive
+    if (top != 0 && top <= PMR171_POWER_STEPS)
+    {
+        first = (uint8_t)(PMR171_POWER_STEPS - top);
+        if (pl < first) pl = first;   // a step above the top is shown as the top: the next press goes on from there
+    }
+#endif
+    incr_wrap_uint8(&pl,first,RadioManagement_PowerLevelMin());   // power-steps: the PMR-171's 30 steps
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);
 
 }
@@ -8384,7 +8443,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
 	        if (!ts.powering_down
-	            && uitime_stall(&audio_stall, ms, ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))
+	            && uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
 	        {
 	            pmr171_audio_stall_restarts++;
 	            Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy

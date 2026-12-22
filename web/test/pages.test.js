@@ -21,6 +21,7 @@ async function connected(caps) {
 }
 async function control(radio, s) { s.askControl(); await flush(); radio.operatorAccept(); await flush(); assert.equal(s.access, O.Access.CONTROL); }
 const R = k => 0x4000 + k;
+const Table = require('../settings-table.js');
 
 test('the pages are the table\'s groups in the radio\'s order, each row with its choices, unit and help', async () => {
   const { s } = await connected();
@@ -28,16 +29,18 @@ test('the pages are the table\'s groups in the radio\'s order, each row with its
   await st.read(s);
   assert.equal(S.PAGES, undefined, 'no list of labels in the app');
   const pages = st.pages();
-  assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005], ['System', 0xD00B], ['A-CALL', 0xD00C], ['Broadcast FM', 0xD00D]]);   // apps-fix-2: the radio's ids
-  assert.deepEqual(pages[7].rows.map(r => [r.label, r.item.item]), [['FM station', R(513)], ['FM volume', R(514)]]);
-  assert.equal(pages[7].rows[0].item.desc.unit, ' kHz', 'a group past 0xD00C gets its rows\' SET_DESC');
-  const tx = pages[2].rows;
+  assert.deepEqual(pages.map(p => [p.title, p.item.item]), [['Display', 0xD001], ['Sound', 0xD002], ['Transmit', 0xD003], ['Receive', 0xD004], ['Modes', 0xD005],
+    ['Scan', 0xD006], ['Position and time', 0xD007], ['Links', 0xD008], ['Radio', 0xD009], ['Crypt and hopping', 0xD00A], ['System', 0xD00B], ['A-CALL', 0xD00C], ['Broadcast FM', 0xD00D]]);   // apps-fix-2: the radio's ids; app-settings-rows: every group of settings.c
+  assert.deepEqual(pages[12].rows.map(r => [r.label, r.item.item]), Table.rows.filter(x => x[1] === 0xD00D).map(x => [x[4], x[0]]));
+  assert.ok([R(513), R(514)].every(id => pages[12].rows.some(r => r.item.item === id)), 'FM station and FM volume');
+  assert.equal(pages[12].rows.find(r => r.item.item === R(513)).item.desc.unit, ' kHz', 'a group past 0xD00C gets its rows\' SET_DESC');
+  const tx = pages[2].rows.slice(0, 4);   // the Transmit group starts with these four (settings.h ST_R_TXLOCK to ST_R_SWR)
   assert.deepEqual(tx.map(r => [r.label, r.item.item]), [['TX lock', R(169)], ['TX range', R(490)], ['Region', R(433)], ['SWR trip', R(426)]]);
   assert.ok(tx.every(r => r.item.tx && r.note === ''));
-  assert.deepEqual(tx[1].item.desc.choices, ['Filters', 'Regional', 'Wide open']);
+  assert.deepEqual(tx[1].item.desc.choices, ['filters', 'regional', 'wide open']);
   assert.equal(tx[3].item.desc.unit, ':1');
   assert.equal(tx[3].item.desc.count, 0);
-  assert.ok(tx[2].help.startsWith('The band plan Regional TX range uses'));
+  assert.ok(tx[2].help.startsWith('Used by the regional TX range'));
 });
 
 test('SET_DESC pages through the choices for a client whose longest payload is 64', async () => {
@@ -48,9 +51,9 @@ test('SET_DESC pages through the choices for a client whose longest payload is 6
   const st = new S.Settings();
   await st.read(s);
   const region = st.byId.get(R(433)), full = radio.menu.find(m => m.item === R(433)).help;
-  assert.deepEqual(region.desc.choices, ['not set', 'ITU 1', 'ITU 2', 'ITU 3', 'Canada', 'USA']);
+  assert.deepEqual(region.desc.choices, ['not set', 'IARU region 1', 'IARU region 2', 'IARU region 3', 'Canada', 'United States']);
   assert.ok(region.desc.help.length > 0 && region.desc.help.length < full.length && full.startsWith(region.desc.help), 'the help cut to fit');
-  assert.deepEqual(st.byId.get(R(4)).desc.choices, ['1 Hz', '10 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz']);
+  assert.deepEqual(st.byId.get(R(4)).desc.choices, ['1 Hz', '10 Hz', '50 Hz', '100 Hz', '1 kHz', '10 kHz', '100 kHz', '1 MHz']);
   assert.ok(sizes.length > 9 && sizes.every(n => n <= 64), 'every SET_DESC_R inside 64 bytes: ' + Math.max(...sizes));
 });
 
@@ -75,7 +78,7 @@ test('the TX lock and TX range rows keep the radio\'s defaults: reading changes 
   await st.read(s);
   assert.deepEqual(radio.menu.map(m => m.value), before);
   assert.equal(st.byId.get(R(169)).value.value, 0);
-  assert.equal(st.byId.get(R(490)).value.text, 'Filters');
+  assert.equal(st.byId.get(R(490)).value.text, 'filters');
 });
 
 test('the backup keys by id; a file from before the table matches by label', async () => {
@@ -98,8 +101,8 @@ test('a version 1 backup finds the rows whose UHSDR items went with the table (B
   const old = st.plan([{ item: 300, label: 'Configuration / BACKLIGHT', value: 1, text: '1' },
     { item: 301, label: 'Display / Key Beep Volume', value: 7, text: '7' }, { item: 302, label: 'Power / VSWR-THRESHOLD', value: 4, text: '4' },
     { item: 303, label: 'Configuration / Clock Source', value: 1, text: 'GPS' }]);
-  assert.deepEqual(old.changes.map(c => [c.item, c.value]), [[R(497), 4], [R(309), 7], [R(426), 4]]);
-  assert.deepEqual(old.missing.map(m => m.label), ['Configuration / Clock Source'], 'the demo has no Clock row: named, not counted');
+  assert.deepEqual(old.changes.map(c => [c.item, c.value]), [[R(497), 4], [R(309), 7], [R(426), 4], [R(552), 1]]);
+  assert.deepEqual(old.missing, [], 'the demo has the Clock row now, as the radio (app-settings-rows)');
 });
 
 test('the whole menu: UHSDR\'s groups under "UHSDR menu", none of the table\'s', async () => {
@@ -109,7 +112,8 @@ test('the whole menu: UHSDR\'s groups under "UHSDR menu", none of the table\'s',
   assert.equal(st.byId.get(0xD00E).label, 'UHSDR menu');
   assert.equal(st.uhsdr(), 0xD00E, 'found by its label');
   assert.deepEqual(st.groups().map(g => g.label), ['Receive', 'Transmit', 'CW', 'Display', 'System', 'Crypt and hop', 'DSP']);
-  assert.deepEqual(st.search('swr').map(i => i.item), [R(426)]);
+  const swr = st.search('swr');   // the table's rows only: no UHSDR item has SWR in its name
+  assert.ok(swr.some(i => i.item === R(426)) && swr.every(i => st.inTable(i) && (st.path(i) + ' ' + i.value.text).toLowerCase().includes('swr')));
 });
 
 test('a radio without the table (no bit 29): no pages, its whole menu as before', async () => {

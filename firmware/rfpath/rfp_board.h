@@ -54,6 +54,10 @@ int rfp_board_mismatch(const rfp_board_inputs_t *in);
  * (known, so TX goes through txpolicy's every rule and protection as on a PMR-171); NONE and
  * RXONLY leave it unknown (receive only). A matching or unread saved model ignores the answer. */
 int rfp_board_apply(const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *out);
+/* steps-30-fix-3 (#214 review point 2): the model whose power steps the board takes (eepromcal_steps).
+ * An own-risk answer runs the matched row's tables, so b is the PMR-171, but the radio is the saved
+ * model: its steps are that model's. A yes-PMR-171 or a matching model: b's model. NULL b: unknown. */
+uint8_t rfp_board_steps_model(const rfp_board_inputs_t *in, uint8_t answer, const rfp_board_t *b);
 
 extern const rfp_board_row_t rfp_board_rows[];
 extern const size_t          rfp_board_row_count;

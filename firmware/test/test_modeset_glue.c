@@ -47,6 +47,7 @@ static void set_filter(uint32_t hz) { filter_hz = hz; }
 static void UiDriver_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 static void UiDriver_FrequencyUpdateLOandDisplay(bool full) { (void)full; }
 static void Pmr171Ft8_SetMode(uint8_t v) { pmr171_ft8_mode = v; }
+static void Pmr171ChanUi_FreqMoved(uint32_t f, uint32_t t) { (void)f; (void)t; }
 /* UHSDR's side by frequency, which its DIGI enable used under the LSB/USB auto-select: LSB below 10 MHz */
 static uint8_t RadioManagement_SSB_AutoSideBand(uint32_t hz) { return hz < 10000000u ? DEMOD_LSB : DEMOD_USB; }
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
@@ -64,6 +65,10 @@ static int sb_now(unsigned h);
 void Pmr171ModeKey_DigiStart(void);
 int Pmr171ModeKey_CwLsb(void);
 bool RadioManagement_IsApplicableDemodMode(uint32_t demod_mode);
+
+static uint32_t HAL_GetTick(void) { return 0; }   /* ft8-stall-4: Pmr171ModeKey_Set's timing (mk_set is the body) */
+static struct { uint32_t mode_set_ms, demod_ms, freq_set_ms, mode_set_n, demod_n, freq_set_n; } pmr171_linkdiag;
+static void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *n, uint32_t t0) { (void)max; (void)t0; (*n)++; }
 
 #include RM_FN
 #include MKG_FN
@@ -259,6 +264,59 @@ int main(void)
     set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
     ts.digital_mode = DigitalMode_RTTY; ts.digi_lsb = 0;                                         /* in RTTY already: kept */
     set_cat_mode(CAT_M_DIGI); CHECK(ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 0);
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"). A band move (band_to:
+     * SelectBandMemory, then band_modes with the side from before the move) leaves CW on its one side, the one the
+     * receive offset takes as normal (ts.cw_lsb 0, RadioManagement_GetCWDialOffset), never a side left before */
+    reset(UM_RG_ITU2, 7030000u);
+    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = true;                                       /* a CW-R side left before */
+    {
+        vfo[VFO_A].band[1].dial_value = 14030000u; vfo[VFO_A].band[1].decod_mode = DEMOD_CW;
+        vfo[VFO_A].band[1].digital_mode = DigitalMode_None;                              /* the new band in CW */
+        const uk_modes_t now = { ts.dmod_mode, ts.digital_mode };
+        const bool lsb = ts.cw_lsb;
+        UiDriver_SelectBandMemory(VFO_A, 1);
+        band_modes(uk_move_modes(1, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, lsb);   /* a jump */
+        CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+        /* a jump in CW into a band memory stored as USB: CW kept, on its one side */
+        vfo[VFO_A].band[0].dial_value = 7200000u; vfo[VFO_A].band[0].decod_mode = DEMOD_USB;
+        vfo[VFO_A].band[0].digital_mode = DigitalMode_None;
+        ts.cw_lsb = true;
+        const uk_modes_t now2 = { ts.dmod_mode, ts.digital_mode };
+        UiDriver_SelectBandMemory(VFO_A, 0);
+        band_modes(uk_move_modes(1, now2, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), true, true);
+        CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+        /* the band list's pick (not a jump) from USB into a band memory stored as CW, a side left before */
+        ts.dmod_mode = DEMOD_USB; ts.cw_lsb = true;
+        const uk_modes_t now3 = { ts.dmod_mode, ts.digital_mode };
+        UiDriver_SelectBandMemory(VFO_A, 1);
+        band_modes(uk_move_modes(0, now3, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), false, true);
+        CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+    }
+    /* #97: the channel list: a channel stored as CW-R or CW-L recalls as CW; leaving the list (set_mode with the side
+     * saved on entry) and a recall in another mode clear a side left before */
+    reset(UM_RG_ITU2, 7030000u);
+    ts.cw_lsb = true; set_cat_mode(CAT_M_CWR); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+    ts.dmod_mode = DEMOD_USB; ts.cw_lsb = true; set_cat_mode(CAT_M_CWL); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);
+    set_mode(DEMOD_CW, true); CHECK(ts.dmod_mode == DEMOD_CW && !ts.cw_lsb);         /* the list's restore of a side */
+    ts.cw_lsb = true; set_mode(DEMOD_LSB, ts.cw_lsb); CHECK(ts.dmod_mode == DEMOD_LSB && !ts.cw_lsb);   /* LSB: the auto-select refuses USB below 10 MHz */
+    ts.dmod_mode = DEMOD_CW; ts.cw_lsb = true; set_mode(DEMOD_CW, false); CHECK(!ts.cw_lsb);   /* same mode */
+    /* chan-mode (#315, 22 Dec 2026, radio-260-2 and chan-mode-debug on the radio), under #98's rule: a channel's mode
+     * applies exactly, not by UHSDR's Mode-key list. The radio read AM off in that list (demod_mode_disable 1), "FM on
+     * Mode" off (flags2 bit 0 clear) and the LSB/USB auto-select on; only FM needs the I/Q shift */
+    reset(UM_RG_ITU2, 100000u);
+    ts.demod_mode_disable = DEMOD_AM_DISABLE; ts.flags2 = 0; ts.lsb_usb_auto_select = 2; ts.iq_freq_mode = 4;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_FM);    /* channel 999, FM, after a USB channel at 100 kHz */
+    set_cat_mode(CAT_M_AM);  CHECK(ts.dmod_mode == DEMOD_AM);    /* channel 998, AM */
+    df.tune_new = 145500000u;
+    set_cat_mode(CAT_M_LSB); CHECK(ts.dmod_mode == DEMOD_LSB);   /* LSB left from 145.5 MHz (the auto side USB) */
+    df.tune_new = 7130000u; ts.dmod_mode = DEMOD_LSB;
+    set_cat_mode(CAT_M_USB); CHECK(ts.dmod_mode == DEMOD_USB);   /* USB left from 7.13 MHz (the auto side LSB) */
+    set_mode(DEMOD_FM, false); CHECK(ts.dmod_mode == DEMOD_FM);  /* the VFO's own FM back (own_mode, A=B) */
+    ts.dmod_mode = DEMOD_USB; ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
+    set_cat_mode(CAT_M_NFM); CHECK(ts.dmod_mode == DEMOD_USB);   /* no I/Q shift, no FM */
+    ts.iq_freq_mode = 4; ts.demod_mode_disable = DEMOD_CW_DISABLE | DEMOD_DIGI_DISABLE;
+    set_cat_mode(CAT_M_CWR); CHECK(ts.dmod_mode == DEMOD_CW);    /* CW skipped by the Mode key only: the channel's CW */
+    set_cat_mode(CAT_M_DIGI); CHECK(ts.dmod_mode == DEMOD_DIGI); /* DIGI the same */
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

@@ -72,4 +72,34 @@ void Ft817Cat_DropPtt(void)
 {
     cat_driver.cat_ptt_active = false;
 }
+/* bye-simple (review-264 R3a): free bytes in cat_buffer */
+uint32_t Ft817Cat_Room(void)
+{
+    return CAT_BUFFER_SIZE - 1u - CatDriver_InterfaceBufferHasData();
+}
+/* bye-simple (review-264b N1): one link's cut command goes: its bytes past its own last whole
+ * 5-byte command, counted over that link's bytes alone (review-264d Low: 2 bytes of another link
+ * ahead no longer cut a whole command). Whole commands and the other links' bytes stay, in order.
+ * The main loop, as the driver that takes them. */
+void Ft817Cat_DropPort(uint8_t port)
+{
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    const int32_t used = (cat_head - cat_tail + CAT_BUFFER_SIZE) % CAT_BUFFER_SIZE;
+    int32_t mine = 0;
+    for (int32_t k = 0; k < used; k++)
+        mine += ft817_tag[(cat_tail + k) % CAT_BUFFER_SIZE] == port;
+    const int32_t keep = mine - mine % 5;
+    int32_t w = cat_tail, seen = 0;
+    for (int32_t k = 0; k < used; k++) {
+        const int32_t r = (cat_tail + k) % CAT_BUFFER_SIZE;
+        if (ft817_tag[r] == port && seen++ >= keep)
+            continue;
+        cat_buffer[w] = cat_buffer[r];
+        ft817_tag[w] = ft817_tag[r];
+        w = (w + 1) % CAT_BUFFER_SIZE;
+    }
+    cat_head = w;
+    __set_PRIMASK(primask);
+}
 #endif

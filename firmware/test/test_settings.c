@@ -285,7 +285,7 @@ static void test_fork(void)
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
-        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -461,6 +461,15 @@ static void test_fork(void)
           "Region's default: not set, as before");
     CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_VSWR_PROTECTION_THRESHOLD,&ts.vswr_protection_threshold,3,2,10},") != NULL,
           "SWR trip's default 3, 2-10, as before");
+    CHECK(strstr(c, "{ ConfigEntry_UInt8, EEPROM_PMR171_TUNER_AUTO, &pmr171_tuner_auto, PMR171_TUNER_AUTO_DEFAULT, PMR171_TUNER_AUTO_OFF, 80},") != NULL,
+          "Auto tune at SWR: the store's default is PMR171_TUNER_AUTO_DEFAULT, 14-80");
+    char *tg = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.h");
+    char *tgc = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c");
+    CHECK(tg && define_of(tg, "PMR171_TUNER_AUTO_OFF") == 14 && strstr(tg, "#define PMR171_TUNER_AUTO_DEFAULT PMR171_TUNER_AUTO_OFF ") != NULL
+          && tgc && strstr(tgc, "uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;") != NULL,
+          "Auto tune at SWR: off by default, in the store and at start-up (review of #135)");
+    free(tg);
+    free(tgc);
     char *rel = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h");
     CHECK(rel && define_of(rel, "PMR171_TX_LOCK_DEFAULT") >= 0 && define_of(rel, "PMR171_TX_LOCK_DEFAULT") <= 1, "PMR171_TX_LOCK_DEFAULT 0 or 1");
     free(rel);
@@ -584,13 +593,15 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
     CHECK(!strcmp(t, "60 s") && st_clamp(ST_R_TOT, 0) == 40 && st_step(ST_R_TOT, 60, 1) == 61, "TX timer: 40-60 s, then off: '%s'", t);
-    st_text(ST_R_TUNE_PWR, 25, t, sizeof t);
-    CHECK(!strcmp(t, "as TX power"), "tune power: 25 keeps the TX power: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 30, t, sizeof t);   /* steps-30: level 30 - step */
+    CHECK(!strcmp(t, "as TX power"), "tune power: 30 keeps the TX power: '%s'", t);
     st_text(ST_R_TUNE_PWR, 0, t, sizeof t);   /* power-steps: steps, never watts */
-    CHECK(!strcmp(t, "25"), "tune power: 0 is step 25: '%s'", t);
-    st_text(ST_R_TUNE_PWR, 24, t, sizeof t);
-    CHECK(!strcmp(t, "1"), "tune power: 24 is step 1: '%s'", t);
-    CHECK(st_table[ST_R_TUNE_PWR].hi == 25, "tune power: 0-25");
+    CHECK(!strcmp(t, "30"), "tune power: 0 is step 30: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 5, t, sizeof t);
+    CHECK(!strcmp(t, "25"), "tune power: 5 is step 25: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 29, t, sizeof t);
+    CHECK(!strcmp(t, "1"), "tune power: 29 is step 1: '%s'", t);
+    CHECK(st_table[ST_R_TUNE_PWR].hi == 30, "tune power: 0-30");
     /* power-steps-3: the watt limit right after the SWR trip, in its group, ids kept */
     /* watt-protect: one row beside the SWR trip, on the old HF limit's id 673, so an old store loads with its
      * HF value; no on/off (672, Q5) and no VHF/UHF row (674, Q6: a cap in the model table) */
@@ -745,9 +756,25 @@ static void test_usb_line_gain(void)
     CHECK(st_table[ST_R_LINE_GAIN].lo == 3 && st_table[ST_R_LINE_GAIN].hi == 31, "Line in gain: the codec's range");
 }
 
+static int32_t test_top;
+int32_t st_step_top(void) { return test_top; }   /* steps-30-fix-4: the glue's hook */
+
+/* steps-30-fix-4 (#214 review point 6): Tune power offers steps up to the board's top only */
+static void test_tune_top(void)
+{
+    test_top = 25;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 5 && st_step(ST_R_TUNE_PWR, 5, -1) == 30 && st_clamp(ST_R_TUNE_PWR, 2) == 5,
+          "tune power held at a top of 25");
+    test_top = 30;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0 && st_clamp(ST_R_TUNE_PWR, 2) == 2, "tune power to 30");
+    test_top = 0;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0, "tune power, no top");
+}
+
 int main(void)
 {
     test_usb_line_gain();
+    test_tune_top();
     test_clock_rows();
     test_uk_set_rows();
     test_time();

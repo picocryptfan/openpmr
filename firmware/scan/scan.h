@@ -42,6 +42,7 @@ struct scan {
     scan_mem_fn mem; void *ctx; uint16_t count, idx;
     uint32_t lo, hi, step; uint8_t band_mode;
     struct scan_target cur, prio, ret;
+    uint16_t prio_mem;               /* review-251 F2: the priority channel's number, SCAN_NO_MEM none */
     uint16_t ret_idx; uint8_t ret_phase; uint32_t ret_t_phase, ret_t_hold;
     uint32_t t_phase, t_edge, t_hold, t_prio, t_tune;
 };
@@ -65,5 +66,10 @@ int scan_start_band(struct scan *s, const struct scan_cfg *c, uint32_t lo, uint3
                     uint32_t step, uint8_t mode, uint32_t from_hz, uint32_t now_ms);
 /* The priority channel, after a start; NULL turns it off. */
 void scan_set_priority(struct scan *s, const struct scan_target *p);
+/* Its channel number, out.mem while the scan is on it and after a stop there (after scan_set_priority,
+ * which sets none). */
+void scan_set_priority_mem(struct scan *s, uint16_t mem);
 struct scan_out scan_step(struct scan *s, const struct scan_in *in);
+/* True while a PTT stop would retune: on the priority channel, the operator not hearing it (recall-keyed-4). */
+bool scan_ptt_returns(const struct scan *s);
 #endif

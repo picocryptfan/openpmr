@@ -15,13 +15,13 @@ function fakeBridge(ports) {
     async invoke(cmd, args, opts) {
       b.calls.push({ cmd, args, opts });
       if (cmd === 'serial_find') return ports;
-      if (cmd === 'serial_open') { b.open = args; return 7; }
-      if (cmd === 'serial_write') {   // JSON arguments only, as Linux's postMessage IPC carries (no raw body, no headers)
+      if (cmd === 'hub_open') { b.open = args; return 7; }
+      if (cmd === 'hub_write') {   // JSON arguments only, as Linux's postMessage IPC carries (no raw body, no headers)
         if (b.failWrites) throw new Error('gone');
         if (opts || !args || typeof args.port !== 'number' || !Array.isArray(args.data)) throw 'expected { port, data }';
         return null;
       }
-      if (cmd === 'serial_close') return null;
+      if (cmd === 'hub_close') return null;
       throw new Error('unknown command ' + cmd);
     },
   };
@@ -37,7 +37,7 @@ test('one radio: picked with no chooser, opened with DTR on and RTS off before t
   await t.open();
   await t.write(new Uint8Array([1, 2, 3]));
   const cmds = b.calls.map(c => c.cmd);
-  assert.deepEqual(cmds, ['serial_find', 'serial_open', 'serial_write']);
+  assert.deepEqual(cmds, ['serial_find', 'hub_open', 'hub_write']);
   const o = b.calls[1].args;
   assert.equal(o.path, '/dev/ttyACM0'); assert.equal(o.baud, 115200);
   assert.equal(o.dtr, true); assert.equal(o.rts, false);
@@ -72,7 +72,7 @@ test('unplugged: onClose("lost") once and the port is freed', async () => {
   b.open.events.onmessage({ kind: 'lost', why: 'end of stream' });
   await new Promise(r => setImmediate(r));
   assert.deepEqual(why, ['lost']);
-  assert.deepEqual(b.calls.filter(c => c.cmd === 'serial_close').map(c => c.args), [{ id: 7 }]);
+  assert.deepEqual(b.calls.filter(c => c.cmd === 'hub_close').map(c => c.args), [{ id: 7 }]);
 });
 
 test('a failed write is the port going; a close asked for is not', async () => {
@@ -88,7 +88,7 @@ test('a failed write is the port going; a close asked for is not', async () => {
   await t2.close();
   b2.open.events.onmessage({ kind: 'lost', why: 'closed' });
   assert.deepEqual(why2, []);
-  assert.equal(b2.calls.filter(c => c.cmd === 'serial_close').length, 1);
+  assert.equal(b2.calls.filter(c => c.cmd === 'hub_close').length, 1);
 });
 
 test('outside the app there is no bridge, so the page keeps Web Serial', () => {

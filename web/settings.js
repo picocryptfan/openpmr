@@ -6,6 +6,30 @@
   const O = root.Oproto || require('./oproto.js');
   const T = O.T;
   const valued = i => i.kind >= 1 && i.kind <= 3;   // list, number, on/off: these go in a backup
+  // A number row shows its stored value x its multiplier (settings.c's mul; Screen sleep is stored in 10 s, FM station
+  // in 10 kHz). The link carries no multiplier, so it comes from the table the app ships (web/settings-table.js),
+  // by the row's stable id; a row not in it (UHSDR's menu) shows its value as stored.
+  let MULS = null;
+  function mulOf(item) {
+    if (!MULS) {
+      const t = root.OprotoSettingsTable || (typeof require === 'function' ? require('./settings-table.js') : null);
+      MULS = new Map(t ? t.rows.map(r => [r[0], r[8] || 1]) : []);
+      REVS = new Set(t ? t.rows.filter(r => r[13]).map(r => r[0]) : []);
+    }
+    return MULS.get(item) || 1;
+  }
+  // A row the radio shows as its top minus the stored value (settings.h ST_F_REV: Brightness, LED brightness, where 0
+  // stored is the brightest), from the same table.
+  let REVS = null;
+  function revOf(item) { mulOf(item); return REVS.has(item); }
+  // A number row's value both ways (#77 round 3): to the value as shown (back false), or from a typed shown value to
+  // the stored one (back true), rounded to the row's step from its low end. NaN for a value that is not a number.
+  function shownValue(i, x, back) {
+    const mul = mulOf(i.item), n = Number(x), rev = revOf(i.item), hi = i.value ? i.value.max : 0;
+    if (!back) return (rev ? hi - n : n) * mul;
+    const step = (i.desc && i.desc.step) || 1, lo = i.value ? i.value.min : 0, v = rev ? hi - n / mul : n / mul;
+    return lo + Math.round((v - lo) / step) * step;
+  }
 
   // The settings table (docs/settings-app.md §3, capability bit 29): MENU_READ starts with its groups, 0xD000 + the
   // group's number, and their rows, each id 0x4000 + its store id (stable across builds); an older radio's UHSDR tree
@@ -91,7 +115,7 @@
     refresh(session, item) { return session.request(T.SET_GET, { item }, [T.SETTING]).then(s => this.apply(s)); }
     // The whole tree, then each item's value; onEach(item) after each value.
     async read(session, onEach) {
-      const got = await session.request(T.MENU_READ, { first: 0, count: 0xFFFF }, [T.MENU_END], T.MENU_ITEM);
+      const got = { items: await O.menuRead(session) };
       this.items = got.items.map(i => Object.assign(i, { on: !!(i.flags & O.MF.ON), tx: !!(i.flags & O.MF.TX),
         restart: !!(i.flags & O.MF.RESTART), value: null }));
       this.byId = new Map(this.items.map(i => [i.item, i]));
@@ -114,7 +138,41 @@
       if (!(await confirm(i.value.text))) return null;
       return this.step(session, item, 1);
     }
+    shownValue(i, x, back) { return shownValue(i, x, back); }   // a number row's value as shown, or back to stored
     set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s)); }
+    // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
+    // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
+    // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
+    // select's arrow keys would change it at each press); any other sets on change.
+    controlOf(i) {
+      const v = i.value, needsSet = !!i.tx;
+      if (i.kind === 1 && v && i.desc && i.desc.choices.length) return { kind: 'select', needsSet, options: i.desc.choices.map((text, n) => ({ value: v.min + n, text })) };
+      if (i.kind === 2) {   // its range and step as shown: what the user sees is what they type
+        const mul = mulOf(i.item), rev = revOf(i.item);   // a reversed row shows 0 to hi - lo
+        return { kind: 'number', needsSet, min: v ? (rev ? 0 : v.min) * mul : 0, max: v ? (rev ? v.max - v.min : v.max) * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
+      }
+      if (i.kind === 1 || i.kind === 3) return { kind: 'steps' };
+      if (i.kind === 5) return { kind: 'run' };
+      if (i.kind === 6) return { kind: 'text', needsSet: true };
+      return { kind: 'none' };
+    }
+    // A row's select or typed value changed (how 'change') or its Set button was pressed (how 'set'). Returns { item,
+    // sent, ok, wait, error }: wait for a TX row on change (nothing sent); a value that is not a whole number is not
+    // sent; a number row takes the value as shown, refused here with its range when out of it; a refusal reads the row
+    // again, so its control can show what the radio holds, and error is the radio's reason.
+    async change(session, item, raw, how) {
+      const i = this.byId.get(item), c = i ? this.controlOf(i) : { kind: 'none' };
+      if (c.kind !== 'select' && c.kind !== 'number') return { item: i || null, sent: false, ok: false, error: 'this row takes no value' };
+      if (how !== 'set' && c.needsSet) return { item: i, sent: false, ok: true, wait: true };
+      const t = String(raw).trim(), v = Number(t);
+      if (!t || !Number.isInteger(v)) return { item: i, sent: false, ok: false, error: 'not a whole number' };
+      if (c.kind === 'number' && (v < c.min || v > c.max)) return { item: i, sent: false, ok: false, error: 'out of range: ' + c.min + ' to ' + c.max + c.unit };
+      const stored = c.kind === 'number' ? shownValue(i, v, true) : v;
+      try { await this.set(session, item, stored); return { item: i, sent: true, ok: true }; } catch (e) {
+        await this.refresh(session, item).catch(() => null);
+        return { item: i, sent: true, ok: false, error: errorText(e) };
+      }
+    }
     setText(session, item, text) { return session.request(T.SET_TEXT, { item, text }, [T.SETTING]).then(s => this.apply(s)); }   // a text row (kind 6)
     // UHSDR's own groups: under "UHSDR menu", or at the top from a radio without the table
     groups() { const u = this.uhsdr(); return this.items.filter(i => i.kind === 0 && (i.parent === 0 || (u && i.parent === u)) && i.item !== u && !this.tableGroup(i)); }
@@ -163,6 +221,12 @@
       return r;
     }
   }
+  // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
+  function wheelGuard(ev, active) {
+    if (!ev || !ev.target || ev.target.type !== 'number' || ev.target !== active) return false;
+    ev.preventDefault();
+    return true;
+  }
   function errorText(e) { return e && e.code !== undefined && O.ERRORS[e.code] ? O.ERRORS[e.code] : (e && e.message) || String(e); }
 
   const C = root.OprotoChan || require('./channels.js');
@@ -183,21 +247,149 @@
     return b.settings;
   }
 
+  // The front panel by model and board variant, as HELLO_ACK gives them (oproto.c:484): the PMR-171 is model 6
+  // (pmr171_rfpath_glue.h), variant 0 (pmr171_oproto_glue.c:1587); the TBR-119 and Q900 get their rows here later.
+  // Each block is drawn as on the radio, row by row (docs/hardware-reference.md, Front panel). A name in O.KEYS
+  // (oproto.h enum oproto_key) is a key the link carries; ENCODER is the knob's turn, drawn as its own buttons. Any
+  // other name is drawn but does nothing: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power,
+  // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. TUNE
+  // keys up and the link never carries it. PTT has no KEY id either: its key goes on #ptt's path (the PTT message).
+  // pressOnly: keys the app sends as a short press only, never a HOLD, each with why: their long press on the radio
+  // can transmit or change TX (the owner, 17 Dec 2026). On the PMR-171, the long press of 1 to 4 starts that A-CALL
+  // slot (UK_A_AUTOCALL, firmware/uikeys/uikeys.c), which sends after A-CALL's own TX check; PA's switches the TX lock.
+  // side: the side of the screen a block sits on in the dashboard (face.js sides). captions: the keys that show the
+  // radio's state under their label, by kind (face.js caption): the band, the mode, the filter, the power.
+  const PANELS = {
+    '6/0': { name: 'PMR-171', pressOnly: {
+      1: 'its long press starts A-CALL slot 1, which can transmit', 2: 'its long press starts A-CALL slot 2, which can transmit',
+      3: 'its long press starts A-CALL slot 3, which can transmit', 4: 'its long press starts A-CALL slot 4, which can transmit',
+      PA: 'its long press switches the TX lock' }, captions: { BAND: 'band', MODE: 'mode', BW: 'filter', PA: 'power' }, blocks: [
+      { label: 'Keys left of the screen', side: 'left', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
+      { label: 'Keys right of the screen', side: 'right', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
+      { label: 'Tuning knob, beside R/X', side: 'right', knob: true, rows: [['KNOB']] },
+    ] },
+  };
+  const KEY_LABELS = { KNOB: 'Knob press', POWER: 'Power', RX: 'R/X', AB: 'A/B', UP: 'Up', DOWN: 'Down', LEFT: 'Left', RIGHT: 'Right' };
+  // radio: { model, variant } from HELLO_ACK; null for a model and variant with no table (no panel is shown)
+  function panelFor(radio) { return (radio && PANELS[radio.model + '/' + radio.variant]) || null; }
+  const keyLabel = name => KEY_LABELS[name] || name;
+  // A key the app can press: the link has an id for it (the knob's turn is not a key)
+  const keyLinked = name => name in O.KEYS && name !== 'ENCODER';
+  // What a key with no link id says on hover
+  // A key the app may hold on this radio: linked, and not short press only in its table (none with no table)
+  function keyHolds(radio, name) { const p = panelFor(radio); return !!p && keyLinked(name) && !(p.pressOnly && name in p.pressOnly); }
+  // What a short-press-only key says on hover; null for one the app may hold
+  function holdNote(radio, name) {
+    const p = panelFor(radio), why = p && p.pressOnly && p.pressOnly[name];
+    return why ? keyLabel(name) + ': a short press only from the app; ' + why + '.' : null;
+  }
+  // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
+  // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
+  const HOLD_MS = 6000;
+  const keyNote = name => name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
+    : keyLabel(name) + ': the app has no link id for this key yet, so it does nothing.';
+
   // The front panel: press, hold and release by the key map's names, and the tuning encoder.
   class Panel {
-    constructor(session) { this.session = session; this.held = new Set(); }
-    send(name, action, steps) {
+    // held: each key whose HOLD went or waits to go, until its release; tags: each such key's HOLD request tag
+    constructor(session) { this.session = session; this.held = new Set(); this.tags = new Map(); }
+    send(name, action, steps, opts) {
       if (!(name in O.KEYS)) return Promise.reject(new Error('No key ' + name));
-      return this.session.request(T.KEY, { key: O.KEYS[name], action, steps: steps || 0 }, [T.KEY_DONE]);
+      return this.session.request(T.KEY, { key: O.KEYS[name], action, steps: steps || 0 }, [T.KEY_DONE], undefined, opts);
     }
     press(name) { return this.send(name, O.KeyAction.PRESS); }
-    hold(name) { return this.send(name, O.KeyAction.HOLD).then(r => { this.held.add(name); return r; }); }
-    release(name) { this.held.delete(name); return this.send(name, O.KeyAction.RELEASE); }
+    // Held from the moment HOLD is asked for, not from its answer, so a release always follows it.
+    hold(name) {
+      if (!(name in O.KEYS)) return Promise.reject(new Error('No key ' + name));
+      if (!keyHolds(this.session.radio, name)) return Promise.reject(new Error(keyLabel(name) + ' takes a short press only from the app.'));
+      const tag = { name };
+      this.tags.set(name, tag); this.held.add(name);
+      return this.send(name, O.KeyAction.HOLD, 0, { ms: HOLD_MS, tag }).catch(e => {
+        if (this.tags.get(name) === tag) { this.tags.delete(name); this.held.delete(name); }   // refused or never answered
+        throw e;
+      });
+    }
+    // A HOLD not yet sent is dropped; one sent and still unanswered gets its RELEASE at once, past the queue (the
+    // radio then answers the HOLD at once: docs/protocol.md, KEY_DONE); else RELEASE takes its turn.
+    release(name) {
+      this.held.delete(name);
+      const tag = this.tags.get(name);
+      this.tags.delete(name);
+      if (tag && !tag.sent) { tag.cancelled = true; return Promise.resolve(null); }
+      const p = this.session.pending;
+      if (tag && p && p.tag === tag) {
+        const seq = this.session.send(T.KEY, { key: O.KEYS[name], action: O.KeyAction.RELEASE, steps: 0 });
+        return seq < 0 ? Promise.reject(new Error('Not connected.')) : Promise.resolve(null);
+      }
+      return this.send(name, O.KeyAction.RELEASE);
+    }
     turn(steps) { return this.send('ENCODER', O.KeyAction.TURN, steps); }
     releaseAll() { return Promise.all([...this.held].map(n => this.release(n).catch(() => null))); }
   }
 
-  const api = { Settings, Panel, backup, readBackup, errorText, descParse };
+  // The front panel's buttons, without the page: a click presses the key; the main button held down HOLD_AFTER_MS
+  // holds it until let go. act(what, name): 'press', 'hold', 'release', or 'releaseAll' (no name) when every key is
+  // let go at once. clock: { setTimeout, clearTimeout }, a fake one in tests.
+  const HOLD_AFTER_MS = 500;
+  class PanelButtons {
+    constructor(act, clock) {
+      this.act = act; this.keys = new Map();
+      this.clock = clock || { setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: t => clearTimeout(t) };
+    }
+    // b: the button (addEventListener, setPointerCapture); canHold: false for a short-press-only key (keyHolds).
+    // Each button keeps its own timer and hold, so with two fingers on the panel each key's release is sent.
+    // A key bound again (the panel redrawn) first loses the old button's timer, so a hold the old button started on its
+    // way out of the page never starts; the page calls letGoAll() before each redraw, which also lets go of a held one.
+    bind(b, name, canHold) {
+      const k = { timer: null, held: false, wasHeld: false }, c = this.clock, old = this.keys.get(name);
+      if (old && old.timer !== null) { c.clearTimeout(old.timer); old.timer = null; }
+      this.keys.set(name, k);
+      const stop = () => { if (k.timer !== null) c.clearTimeout(k.timer); k.timer = null; };
+      const up = () => { stop(); if (k.held) { k.held = false; this.act('release', name); } };
+      b.addEventListener('pointerdown', e => {
+        if (e.button !== 0) return;   // the main button only: a right click or a pen's barrel button holds nothing
+        k.wasHeld = false; stop();
+        if (!canHold) return;
+        // The capture is taken only when the hold starts: before that, a mouse that slides off fires pointerleave and
+        // cancels the key, and its click lands elsewhere. Once held, the capture keeps the release on this button.
+        // A capture refused means the pointer is gone: no hold then, as nothing would surely let it go.
+        const id = e.pointerId;
+        k.timer = c.setTimeout(() => {
+          k.timer = null;
+          try { b.setPointerCapture(id); } catch (_) { return; }
+          k.held = k.wasHeld = true; this.act('hold', name);
+        }, HOLD_AFTER_MS);
+      });
+      for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, up);
+      // The click that ends a hold is not a press. A keyboard's click (detail 0: Enter or Space) always is: after a
+      // finger slides off a held button no click comes, and wasHeld would otherwise eat the next key press.
+      b.addEventListener('click', e => { const ends = k.wasHeld && e.detail !== 0; k.wasHeld = false; if (!ends) this.act('press', name); });
+    }
+    // Every button let go at once (focus or control lost, the page hidden, the link closed, the panel about to be
+    // redrawn): no RELEASE each, one releaseAll for the lot
+    letGoAll() {
+      for (const k of this.keys.values()) { if (k.timer !== null) this.clock.clearTimeout(k.timer); k.timer = null; k.held = false; }
+      this.act('releaseAll');
+    }
+    // A key's press given up before it is let go (a drag over the knob's cap): a hold not yet started never starts, a
+    // started one is let go (and, as after any hold, its click is no press)
+    cancel(name) {
+      const k = this.keys.get(name);
+      if (!k) return;
+      if (k.timer !== null) this.clock.clearTimeout(k.timer);
+      k.timer = null;
+      if (k.held) { k.held = false; this.act('release', name); }
+    }
+    // win: the window (blur); doc: the page (hidden)
+    watch(win, doc) {
+      win.addEventListener('blur', () => this.letGoAll());
+      doc.addEventListener('visibilitychange', () => { if (doc.hidden) this.letGoAll(); });
+    }
+    // session: each link's (access); every key let go when this page no longer has control
+    follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
+  }
+
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

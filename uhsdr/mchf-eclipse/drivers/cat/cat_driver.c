@@ -22,6 +22,9 @@
 #include "audio_driver.h"
 #include "radio_management.h"
 #include "config_storage.h"
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#include "pmr171_chanui_glue.h"   // review-251b R2: a CAT frequency names no channel
+#endif
 
 uint8_t limit_4bits(uint32_t in)
 {
@@ -792,7 +795,11 @@ bool CatDriver_BlockRecv(uint8_t num, uint8_t idx, uint8_t rpt, uint8_t* buf, si
         {
             // we simply set the dial frequency here just for the show!
             ft817_memory_t* mem = (ft817_memory_t*)&buf[1];
-            df.tune_new = __builtin_bswap32(mem[0].freq) * 10;
+            const uint32_t to = __builtin_bswap32(mem[0].freq) * 10;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_FreqMoved(df.tune_new, to); // review-251b R2
+#endif
+            df.tune_new = to;
         }
         retval = true;
     }
@@ -1061,6 +1068,9 @@ static void CatDriver_HandleCommands()
                 f +=  (ft817.req[fidx] >> 4) * 10 + (ft817.req[fidx] & 0x0f);
             }
             f *= 10;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_FreqMoved(df.tune_new, f - fdelta); // review-251b R2
+#endif
             df.tune_new = f - fdelta;
 
             resp[0] = 0;
@@ -1111,7 +1121,11 @@ static void CatDriver_HandleCommands()
             resp[4] = 1;
             break;
         case DEMOD_CW:
+#ifdef PMR171_BOARD
+            resp[4] = 2;    // PMR-171: CW has no side, so CW always reads as CW (cw-r-cat)
+#else
             resp[4] = 2 + (ts.cw_lsb==true?1:0);
+#endif
             break;
             // return 3 if CW in LSB aka CW-R
         case DEMOD_SAM:
@@ -1147,7 +1161,11 @@ static void CatDriver_HandleCommands()
                 new_mode = DEMOD_CW;
                 break;
             case 3: // CW-R
+#ifdef PMR171_BOARD
+                new_cwlsb = false;  // PMR-171: CW has no side, CW-R is taken as CW (cw-r-cat)
+#else
                 new_cwlsb = true;
+#endif
                 new_mode = DEMOD_CW;
                 break;
             case 4: // AM

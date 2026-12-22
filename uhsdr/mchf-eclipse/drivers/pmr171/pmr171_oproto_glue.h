@@ -15,14 +15,19 @@
 #define PMR171_OPROTO_GLUE_H
 #include <stdint.h>
 #include "usbd_cdc_if.h"
-/* USB interrupt: 1 when the packet is ours (and taken). */
+/* USB interrupt: 1 when the packet is ours (and taken); -1 when the queue had no room for any of
+ * it (dropped, counted: usbq.h); 0 the CAT's. */
 int  Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
+/* bye-simple: packets of ours are queued (or a BYE's drain runs): every packet queues behind them */
+int  Pmr171Oproto_UsbQueued(void);
 /* USB interrupt: a SET_CONTROL_LINE_STATE request's wValue. */
 void Pmr171Oproto_UsbLines(uint16_t wValue);
 /* The lines as UHSDR's FT-817 driver sees them: DTR as sent, RTS as the rule keys. */
 CdcVcp_CtrlLines_t *Pmr171Oproto_RtsLines(void);
 /* Main loop, from CatDriver_HandleProtocol: connected is the USB device state. */
 void Pmr171Oproto_Poll(int connected);
+/* app-rx-audio: the audio interrupt's line-level block (48 kHz, before the speaker volume), copied for stream 5 */
+void Pmr171Oproto_RxAudioTap(const float *x, unsigned n);
 void Pmr171Oproto_PassStart(void);   /* review-pf2b: a main-loop pass begins; the poll's per-pass caps reset at its next call */
 /* The link holds a key request (counted as CAT PTT, as the watchdogs expect). */
 int  Pmr171Oproto_PttActive(void);

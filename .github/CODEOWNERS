@@ -28,6 +28,11 @@
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.*     @picocryptfan @aramder
 /uhsdr/mchf-eclipse/drivers/pmr171/pmr171_meters_glue.*    @picocryptfan @aramder
 
+# The fault path and the stall guard: TX off and a reset on a fault, or on a keyed main loop held up (issue #152)
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fault.c          @picocryptfan @aramder
+/uhsdr/mchf-eclipse/drivers/pmr171/pmr171_fault.h          @picocryptfan @aramder
+/uhsdr/mchf-eclipse/basesw/ovi40-h7/Src/stm32h7xx_it.c     @picocryptfan @aramder
+
 # Guards below the gate: they could move a TX bit without it (BK4819 TX writes, the expander's TX bits,
 # the RTS rule, the full image's pin list)
 /firmware/bk4819/     @picocryptfan @aramder

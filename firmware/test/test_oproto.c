@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "oproto.h"
+#include "oprxaudio.h"
 
 #ifndef VECTORS
 #define VECTORS "oproto/vectors.json"
@@ -55,7 +56,10 @@ static void app_drop(void *ctx, struct oproto_link *l, uint8_t reason)
     struct app *a = ctx;
     a->drops++; a->drop_reason = reason;
 }
-static const struct oproto_handlers H = { app_send, app_msg, app_drop, NULL };
+static const struct oproto_handlers H = { app_send, app_msg, app_drop, NULL, NULL };
+static int store_chs2;                   /* store-v3-fix-3: the radio's store state for HELLO_ACK bit 30 */
+static uint32_t app_caps(void *ctx, uint32_t caps) { (void)ctx; return store_chs2 ? caps | OPROTO_CAP_CHS2 : caps & ~OPROTO_CAP_CHS2; }
+static const struct oproto_handlers HC = { app_send, app_msg, app_drop, NULL, app_caps };
 
 /* what the link sent, as frames */
 static void sent_frames(void)
@@ -127,6 +131,13 @@ static void t_messages(void)
     M(OP_CONTROL); m.u.control.want = 1; roundtrip(&m, 4);
     M(OP_ACCESS); m.u.access.access = 2; m.u.access.reason = 1; roundtrip(&m, 0);
     M(OP_STATE_GET); roundtrip(&m, 5);
+    M(OP_STATE); m.u.state.power_step = 30; m.u.state.rit_hz = 100; m.u.state.step_top = 30; m.u.state.step_fm_top = 25;
+    {   /* steps-30-fix-4 (#214 review point 7): the glue's STATE room is the longest STATE */
+        uint8_t f[OPROTO_FRAME_MAX];
+        const size_t n = oproto_frame_msg(&m, 9, f, sizeof f);
+        CHECK(n == OPROTO_HEADER + 2u + OPROTO_STATE_MAX, "STATE frame %u bytes", (unsigned)n);
+        roundtrip(&m, 9);
+    }
     M(OP_STATE); m.u.state.rx_hz = 14074000u; m.u.state.tx_hz = 14074000u; m.u.state.mode = 7; m.u.state.filter_hz = 3000; m.u.state.power_dw = 50; roundtrip(&m, 5);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_RX | OPROTO_SET_MODE | OPROTO_SET_POWER; m.u.state_set.v.rx_hz = 7074000u; m.u.state_set.v.mode = 6; m.u.state_set.v.power_dw = 100; roundtrip(&m, 6);
     M(OP_STATE_SET); m.u.state_set.mask = OPROTO_SET_ALL; m.u.state_set.v.tx_hz = 1; m.u.state_set.v.filter_hz = 2400; roundtrip(&m, 6);
@@ -151,6 +162,18 @@ static void t_messages(void)
               && b.u.state.power_step == 0, "STATE: RIT and XIT read back");
         a.u.state.rit_hz = 0; a.u.state.xit_hz = 0;
         CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n0, "STATE: none when both are 0");
+        a.u.state.power_step = 28; a.u.state.step_top = 30; a.u.state.step_fm_top = 25;   /* steps-30-fix */
+        const int n3 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        CHECK(n3 == n0 + 7, "STATE: the step tops add the step, RIT, XIT and two");
+        memset(&b, 0, sizeof b);
+        CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n3 - 8), &b) == OPE_OK && b.u.state.power_step == 28
+              && b.u.state.step_top == 30 && b.u.state.step_fm_top == 25 && b.u.state.rit_hz == 0, "STATE: the step tops read back");
+        a.u.state.step_top = 0; a.u.state.step_fm_top = 0;
+        const int n4 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        memset(&b, 0, sizeof b);
+        CHECK(n4 == n1 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n4 - 8), &b) == OPE_OK && b.u.state.step_top == 0,
+              "STATE: none from an older radio");
+        a.u.state.power_step = 0;
     }
     M(OP_TX_STATE); m.u.tx_state.band = 1; m.u.tx_state.pins = 0x82; m.u.tx_state.dac1 = 4095; m.u.tx_state.dac2 = 200;
     m.u.tx_state.factor_x1000 = 1234; m.u.tx_state.fwd_dw = 243; m.u.tx_state.rev_dw = 7; m.u.tx_state.swr_x100 = 141;
@@ -261,6 +284,31 @@ static void t_decoder(void)
     oproto_dec_init(&d); memset(&G, 0, sizeof G);
     feed(&d, c, nc, 0, &G); feed(&d, a, na, 0, &G);
     CHECK(nc == 8 && G.n == 2 && G.len[0] == 0, "BYE and PING back to back");
+}
+
+/* store-v3-fix-3 (store-v3-review note 5): HELLO_ACK's caps come from the handler at each HELLO, so
+ * bit 30 follows the store (a migration a later save completes) without a restart */
+static void t_hello_caps(void)
+{
+    struct oproto_link l;
+    struct oproto_msg m;
+    static const uint8_t nm[] = "test";
+    memset(&A, 0, sizeof A);
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu | OPROTO_CAP_CHS2, &HC, &A);
+    for (int i = 0; i < 3; i++) {
+        store_chs2 = i == 1;
+        memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+        client(&l, &m, (uint8_t)(1 + i), 0);
+        sent_frames();
+        CHECK(S.n == 1 && S.type[0] == OP_HELLO_ACK && S.pay[0][6] == 0xFF && S.pay[0][7] == 0x01
+              && (S.pay[0][9] & 0x40) == (store_chs2 ? 0x40 : 0), "HELLO_ACK bit 30 follows the store at each HELLO");
+    }
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu | OPROTO_CAP_CHS2, &H, &A);   /* no handler: the link's caps */
+    memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512; m.u.hello.name_len = 4; m.u.hello.name = nm;
+    client(&l, &m, 9, 0);
+    sent_frames();
+    CHECK(S.n == 1 && (S.pay[0][9] & 0x40) == 0x40, "HELLO_ACK: the link's caps with no handler");
+    store_chs2 = 0;
 }
 
 static void t_link(void)
@@ -1225,7 +1273,7 @@ static void pg_send(void *ctx, const uint8_t *f, size_t n)
 static size_t pg_room(void *ctx) { const struct pg_ring *r = ctx; return sizeof r->b - r->n; }
 static void pg_nomsg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m) { (void)ctx; (void)l; (void)seq; (void)m; }
 static void pg_nodrop(void *ctx, struct oproto_link *l, uint8_t reason) { (void)ctx; (void)l; (void)reason; }
-static const struct oproto_handlers PH = { pg_send, pg_nomsg, pg_nodrop, pg_room };
+static const struct oproto_handlers PH = { pg_send, pg_nomsg, pg_nodrop, pg_room, NULL };
 static bool pg_skip;                     /* every 7th index from 3 has no frame (an empty channel) */
 static bool pg_item(void *ctx, uint16_t i, struct oproto_msg *m)
 {
@@ -1327,10 +1375,112 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
+/* app-rx-audio: AUDIO format 2 on stream 5 (oprxaudio.h) */
+struct ra_ring { uint8_t b[4096]; size_t n; };
+static struct ra_ring RA;
+static void ra_send(void *ctx, const uint8_t *f, size_t n)
+{
+    struct ra_ring *r = ctx;
+    if (r->n + n <= sizeof r->b) { memcpy(r->b + r->n, f, n); r->n += n; }
+}
+static size_t ra_room(void *ctx) { const struct ra_ring *r = ctx; return sizeof r->b - r->n; }
+static const struct oproto_handlers RAH = { ra_send, pg_nomsg, pg_nodrop, ra_room, NULL };
+struct ra_seen { int frames, bad; uint16_t first, last; int16_t s0, s1; };
+static void ra_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
+{
+    struct ra_seen *s = ctx;
+    struct oproto_msg m;
+    (void)seq;
+    if (type != OP_AUDIO || oproto_msg_decode(type, p, len, &m) != OPE_OK || m.u.audio.format != 2
+        || m.u.audio.len != OPRXA_FRAME_BYTES) { s->bad++; return; }
+    if (!s->frames) s->first = m.u.audio.counter;
+    s->last = m.u.audio.counter;
+    s->s0 = (int16_t)(m.u.audio.samples[0] | m.u.audio.samples[1] << 8);
+    s->s1 = (int16_t)(m.u.audio.samples[2] | m.u.audio.samples[3] << 8);
+    s->frames++;
+}
+static void ra_read(struct ra_seen *s)
+{
+    struct oproto_dec d;
+    oproto_dec_init(&d);
+    for (size_t i = 0; i < RA.n; i++) oproto_dec_feed(&d, RA.b[i], 0, ra_frame, s);
+    RA.n = 0;
+}
+static void t_rxaudio(void)
+{
+    static struct oprxa a;
+    struct oproto_link l;
+    struct ra_seen s;
+    float blk[32];                           /* one audio interrupt's block: 32 at 48 kHz */
+    memset(&a, 0, sizeof a); memset(&RA, 0, sizeof RA); memset(&s, 0, sizeof s);
+    oproto_link_init(&l, OPL_USB, 1, 0, 0, &RAH, &RA);
+    l.hello = 1;
+    CHECK(OPRXA_WIRE == 491u, "AUDIO frame: 491 bytes on the wire (%u)", (unsigned)OPRXA_WIRE);
+    /* off: the tap does nothing */
+    for (int i = 0; i < 32; i++) blk[i] = 1000.0f;
+    for (int k = 0; k < 100; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 0 && a.counter == 0 && a.fill == 0, "tap off: nothing kept");
+    /* on: four 48 kHz samples average into one; 30 blocks are one 20 ms frame */
+    oprxa_set(&a, true);
+    for (int i = 0; i < 32; i++) blk[i] = (i & 3) == 3 ? 4000.0f : 0.0f;   /* average 1000 */
+    for (int k = 0; k < 29; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 0 && a.fill == 232, "29 blocks: 232 samples, no frame yet (%u)", a.fill);
+    oprxa_tap(&a, blk, 32);
+    CHECK(a.head == 1 && a.fill == 0 && a.counter == 1, "30 blocks: one whole frame");
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 4) == 1, "pump: the frame sent");
+    ra_read(&s);
+    CHECK(s.frames == 1 && s.bad == 0 && s.first == 0 && s.s0 == 1000 && s.s1 == 1000, "frame: format 2, counter 0, average 1000 (%d %d %d)", s.frames, s.bad, s.s0);
+    /* clipping to 16 bits, both ways, little-endian */
+    for (int i = 0; i < 32; i++) blk[i] = (i & 4) ? -40000.0f : 40000.0f;
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, ra_room(&RA), 256, 4); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 1 && s.s0 == 32767 && s.s1 == -32768, "clip: 32767 and -32768 (%d %d)", s.s0, s.s1);
+    /* the link busy: frames dropped, never queued, the counter still counts them */
+    for (int k = 0; k < 90; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == 3, "three frames waiting");
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 255u, 256, 4) == 0 && a.busy == 3 && a.tail == a.head && RA.n == 0,
+          "busy: room short of a frame and the reserve, all three dropped (%u)", (unsigned)a.busy);
+    for (int k = 0; k < 30; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    oprxa_pump(&a, &l, OPRXA_WIRE + 256u, 256, 4); ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 5, "after the drop: counter 5, a gap of 3 the client sees (%u)", s.first);
+    /* room for one frame and the reserve: the older goes, the newer is dropped */
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, OPRXA_WIRE + 256u + 100u, 256, 4) == 1 && a.tail == a.head, "room for one: one sent, one dropped");
+    ra_read(&s);
+    CHECK(s.frames == 1 && s.first == 6 && a.busy == 4, "the older frame went first");
+    /* the main loop late: the ring holds 7 frames, the rest are lost and counted */
+    for (int k = 0; k < 30 * 10; k++) oprxa_tap(&a, blk, 32);
+    CHECK((uint8_t)(a.head - a.tail) == OPRXA_SLOTS - 1u && a.full == 3, "ring full: 7 kept, 3 lost (%u %u)", (unsigned)(uint8_t)(a.head - a.tail), (unsigned)a.full);
+    memset(&s, 0, sizeof s);
+    CHECK(oprxa_pump(&a, &l, ra_room(&RA), 256, 8) == 7, "pump: the 7 kept");
+    ra_read(&s);
+    CHECK(s.frames == 7 && s.bad == 0 && s.first == 8 && s.last == 14, "kept frames 8 to 14 (%u %u)", s.first, s.last);
+    /* off again: a BYE or a closed port */
+    oprxa_set(&a, false);
+    for (int k = 0; k < 60; k++) oprxa_tap(&a, blk, 32);
+    CHECK(a.head == a.tail && oprxa_pump(&a, &l, ra_room(&RA), 256, 4) == 0, "off: nothing made, nothing sent");
+    /* the cap bit and SUBSCRIBED's rate by link */
+    CHECK(oprxa_caps(OPL_USB) == (1u << 8) && oprxa_caps(OPL_LAN) == (1u << 8) && oprxa_caps(OPL_BT) == 0, "cap bit 8: USB and LAN, not Bluetooth");
+    CHECK(oprxa_sub_rate(OPL_USB, 1) == 50 && oprxa_sub_rate(OPL_USB, 0) == 0 && oprxa_sub_rate(OPL_BT, 30) == 0, "SUBSCRIBED: 50 frames a second on USB, 0 on Bluetooth");
+    /* the codec: format 2 framed and read back; an unknown format refused */
+    struct oproto_msg m, b;
+    uint8_t f[OPROTO_FRAME_MAX], pay[8] = { 1, 0, 3, 1, 2 };
+    memset(&m, 0, sizeof m);
+    m.type = OP_AUDIO; m.u.audio.counter = 0xFFFF; m.u.audio.format = 2; m.u.audio.len = OPRXA_FRAME_BYTES; m.u.audio.samples = a.buf[0];
+    CHECK(oproto_frame_msg(&m, 0, f, sizeof f) == OPRXA_WIRE, "format 2 framed: 491 bytes");
+    CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_BAD_VALUE, "format 3 refused");
+    pay[2] = 2;
+    CHECK(oproto_msg_decode(OP_AUDIO, pay, 5, &b) == OPE_OK && b.u.audio.counter == 1 && b.u.audio.len == 2, "format 2 read");
+}
+
 int main(void)
 {
     t_keydone();
     t_pager();
+    t_rxaudio();
     test_settab();
     t_sstv();
     t_wefax();
@@ -1340,6 +1490,7 @@ int main(void)
     t_ft8();
     t_decoder();
     t_link();
+    t_hello_caps();
     t_too_big();
     t_reduce();
     t_js8();

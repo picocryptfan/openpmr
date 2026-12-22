@@ -57,9 +57,9 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(all.length, 130);   // 1.5: 15 serial update vectors; 1.6: 5 tuner memory vectors; tuner_state_end_top
+  assert.equal(all.length, 132);   // 1.5: 15 serial update vectors; 1.6: AUDIO format 2, 5 tuner memory vectors; tuner_state_end_top; link-keyed-2: TX_STATE
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
-  assert.equal(ok.length, 130 - 12);
+  assert.equal(ok.length, 132 - 12);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -83,9 +83,9 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const all = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(all.length, 60 + 53 + 35 + 7);   // 1.5: 35 serial update vectors; 1.6: 7 tuner memory vectors
+  assert.equal(all.length, 60 + 53 + 35 + 8);   // 1.5: 35 serial update vectors; 1.6: AUDIO format 3, 7 tuner memory vectors
   const bad = all.filter(v => !RAW_TYPES.has(v.type) && !(NO_VALUE_CHECK.has(v.type) && v.expect === 'bad_value'));
-  assert.equal(bad.length, 60 + 8 + 35 + 1);
+  assert.equal(bad.length, 60 + 8 + 35 + 2);   // 1.6: AUDIO format 3 and one tuner memory vector
   for (const v of bad) {
     const got = new O.Decoder().feed(O.fromHex(v.frame));
     assert.equal(got.length, 1, v.name);
@@ -252,6 +252,7 @@ test('TX_STATE decodes and the TX panel shows it (power-limit)', () => {
 
 test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[16], 'no calibration loaded');
+  assert.equal(O.TX_CHECKS_MORE[17], 'no settings loaded (store): restart');
   assert.equal(O.TX_CHECKS_MORE[33], 'SWR too high');            // 32 + TXPR_VSWR_HIGH
   assert.equal(O.TX_CHECKS_MORE[44], 'no SWR reading');          // 32 + TXPR_NO_SWR
   assert.equal(O.TX_CHECKS_MORE[45], 'TX values not known');     // 32 + TXPR_TX_NOT_KNOWN
@@ -262,7 +263,7 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[54], 'a TX switching step failed');   // tx-fix-2
   assert.equal(O.TX_CHECKS_MORE[55], 'a write at the last unkey failed: restart the radio'); // tx-carrier-2
   assert.equal(O.TX_CHECKS_MORE[56], 'TX IF not known'); // txif-import
-  assert.equal(O.TX_CHECKS_MORE[17], undefined);                 // 17: no reason named
+  assert.equal(O.TX_CHECKS_MORE[18], undefined);                 // 18: no reason named (17 is TXR_STORE since store-v2-fix-3)
 });
 
 // usb-control: the Mode row's choices, by number, as firmware/settings/settings.c o_mode (uk_mode)

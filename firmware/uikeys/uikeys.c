@@ -47,9 +47,9 @@ static const char *const o_usbfmt[] = {"receive audio", "I/Q for SDR"};   /* Set
 static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
 static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};
-/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 25 - step) */
+/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 30 - step, steps-30) */
 static const char *const o_txrange[] = {"filters", "regional", "wide open"};
-static const char *const o_tunepwr[] = {"25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
+static const char *const o_tunepwr[] = {"30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
     "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "as TX power"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
@@ -81,10 +81,10 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
     [UK_P_PA] = { "Power", UK_PA, 4, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
-        NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP),
+        NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
-        OPT("Tune power", o_tunepwr, 25, SET, UK_SET_TUNE_PWR) } },
+        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
@@ -606,18 +606,29 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     return 0;
 }
 
+__attribute__((weak)) uint8_t uk_step_top(void) { return 0; }
+
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
 {
     (void)s;   /* pa-panel: no row's range hangs on another row's value now (was the PA range) */
     const uk_panel_t *p = uk_panel(panel);
     if (p == NULL || row >= p->nrows) return v;
     const uk_row_t *r = &p->row[row];
-    int32_t hi = r->hi;
-    const int32_t n = hi - r->lo + 1;
-    if (r->opt) return r->lo + (((v - r->lo + dir) % n) + n) % n;
+    int32_t lo = r->lo, hi = r->hi;
+    /* steps-30-fix-4 (#214 review point 6): the step row and Tune power stop at the board's top step for its
+     * variant and mode (uk_step_top); Tune power's level is 30 - step, its 30 "as TX power" */
+    const int32_t top = uk_step_top();
+    const int step_row = r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP;
+    const int tune_row = r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR;
+    if (top > 0 && ((step_row && top < hi) || (tune_row && hi - top > lo))) {
+        if (step_row) hi = top; else lo = hi - top;
+        v = v < lo ? lo : v > hi ? hi : v;
+    }
+    const int32_t n = hi - lo + 1;
+    if (r->opt) return lo + (((v - lo + dir) % n) + n) % n;
     int32_t w = v + (int32_t)dir * r->step;
-    if (r->wrap && dir != 0) return w > hi ? r->lo : w < r->lo ? hi : w;
-    return w > hi ? hi : w < r->lo ? r->lo : w;
+    if (r->wrap && dir != 0) return w > hi ? lo : w < lo ? hi : w;
+    return w > hi ? hi : w < lo ? lo : w;
 }
 
 /* The mockup's popKey for a panel: 1 when the key was the panel's. */

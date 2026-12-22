@@ -28,6 +28,9 @@
 #include "config_storage.h"
 #include "ui_configuration.h"
 #include "pmr171_mainview_glue.h"
+#include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
+#include "pmr171_txrefuse_glue.h" // review-251b R5: Pmr171TxRefuse_Note
+#include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
@@ -36,6 +39,7 @@
 #include "pmr171_tuner_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#include "pmr171_txswitch_glue.h"
 #include "rfp_board.h"
 #include "softi2c.h"
 #include "tuner.h"
@@ -47,7 +51,7 @@
 #include <string.h>
 
 uint8_t pmr171_tuner_on = 0;
-uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
+uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;
 uint8_t pmr171_tuner_accept = TUN_ACCEPT_DEFAULT / 10u;
 uint8_t pmr171_tuner_time = TUN_TIME_DEFAULT_MS / 1000u;
 uint8_t pmr171_tuner_steps = TUN_STEPS_DEFAULT / 10u;
@@ -141,6 +145,8 @@ static void rly_step(int allowed)
     rly.known = tun_rly_all(rly.map);
     rly.hold = 0;
 #else
+    if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: a NACKed rest write, again each tick */
+        (void)expander_relay_rest(&pmr171_expanders);
     const exp_relay_wiring_t *w = wiring();
     if (!w || (pmr171_expanders.started & (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) !=
         (1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH)) {
@@ -194,7 +200,7 @@ static uint32_t tx_hz(void)
     return tun_tx_hz(dial, 1, 0, Pmr171TxCarrier_CwOffset(dial));
 }
 
-/* fix-104-1 (#104 review, points 2 and 3): every key-up (PTT, CAT, VOX, a key, an app, the tune) waits in
+/* fix-104-1 (#104 review, points 2 and 3): every HF key-up (PTT, CAT, VOX, a key, an app, the tune) waits in
  * RadioManagement_SwitchTxRx while a relay moves or settles, or while the match for the TX frequency is still
  * to be switched in (the next tick's recall: tun_recall_due, the same test the tick makes).  The wait's clock
  * is the tick's; past tun_key_wait_ms it is LATE and the key-up is refused. */
@@ -202,6 +208,7 @@ _Static_assert(PMR171_TUNER_GO == (int)TUN_GATE_GO && PMR171_TUNER_WAIT == (int)
                PMR171_TUNER_LATE == (int)TUN_GATE_LATE, "the gate's values");
 static tun_kwait_t kwait;
 static uint8_t rly_failed_said;
+static tun_rly_clk_t rly_clk;
 static int sweep_running(void);
 static int recall_due(uint32_t hz)
 {
@@ -210,18 +217,57 @@ static int recall_due(uint32_t hz)
                              .sweep = (uint8_t)(sweep_running() != 0) };
     return tun_recall_due(&tn, &d);
 }
+#ifdef PMR171_TUNER_RELAYS
+/* relay-gate-2 (review-255, 2.2 and 3.1): a retry round only when rows 5 and 6 answer: rows that didn't start
+ * are started again (no pulse), then both are read back.  Reads and start-up writes drive no coil. */
+static _Bool rly_probe(void *ctx)
+{
+    (void)ctx;
+    uint16_t pins;
+    return Pmr171Codec_BusFree() && expander_relay_restart(&pmr171_expanders) == EXP_OK &&
+           expander_read_inputs(&pmr171_expanders, EXP_ROW_STROBE, &pins) == EXP_OK &&
+           expander_read_inputs(&pmr171_expanders, EXP_ROW_LATCH, &pins) == EXP_OK;
+}
+#endif
 int Pmr171Tuner_KeyGate(void)
 {
-    if (!inited)
+    /* relay-rest-hf (the owner, 21 Dec 2026): the relays-unknown refusal on the HF path only; the TX frequency
+     * (split's TX VFO, XIT, the CW offset: tx_hz) on the TX switch's V/UHF path passes it.  No path: not V/UHF */
+    const _Bool vu = Pmr171TxSwitch_VuPath(tx_hz()) != 0;
+#ifdef PMR171_TUNER_RELAYS
+    if (pmr171_expanders.rest_due && Pmr171Codec_BusFree())   /* relay-rest: the key-up check writes rest again */
+        (void)expander_relay_rest(&pmr171_expanders);
+    const tun_rly_gate_in_t gin = { .inited = inited != 0, .rest_due = pmr171_expanders.rest_due != 0,
+                                    .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms, .probe = rly_probe,
+                                    .vu = vu };
+#else
+    const tun_rly_gate_in_t gin = { .inited = inited != 0, .keyed = ts.txrx_mode == TRX_MODE_TX, .now_ms = last_ms,
+                                    .vu = vu };
+#endif
+    /* relay-gate (#227 review; the owner, 21 Dec 2026): the relays' state not known: refused until a write goes
+     * through and every relay is known.  Meanwhile each tick writes a due rest again (rly_step), and a refused
+     * key-up, at most once per TUN_RLY_RETRY_MS, sends a stopped planner back to the bypass (tun_rly_retry). */
+    const unsigned rg = tun_rly_gate(&rly, &rly_clk, &gin);   /* a rest due first, a tuner set up or not (1.1) */
+    if (rg == TUN_RGATE_GO) {   /* relay-vuhf: a V/UHF key-up, or no tuner on this model and variant (tun_layout) */
+        kwait.on = 0;           /* an HF key-up's wait ends when the TX moves to V/UHF */
         return PMR171_TUNER_GO;
+    }
+    if (rg == TUN_RGATE_UNKNOWN) {
+        kwait.on = 0;
+        return PMR171_TUNER_UNKNOWN;
+    }
     const int due = TUN_RELAYS_ON && !tuning && !pend_start && rly.failed == TUN_RLY_OK && recall_due(tx_hz());
     return (int)tun_key_gate(&kwait, last_ms, rly_quiet(), due, tun_key_wait_ms(rly.map, tn.cfg.settle_ms));
 }
 int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 
+static uint8_t chan_off;   /* review-251b R5: check's last refusal was the channel's TX row (start_tune says so) */
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
+    chan_off = Pmr171ChanUi_TxOff() != 0;
+    if (chan_off) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off; any refusal
+                                                   stops the engine, the reason is chan_off's */
     return Pmr171TxPolicy_CheckTx(hz, ts.dmod_mode, NULL);
 }
 
@@ -409,10 +455,19 @@ static uint8_t level_for(uint32_t hz)
  * then tun_start once they're idle); else the refusal's text.  firmware/test/test_tune_glue.c cuts this out. */
 static const char *start_tune(uint32_t hz)
 {
+    if (Pmr171ChanUi_Scanning())   /* review-260b 1: the tune would key on the scan's channel, a priority look's too */
+        return "Tune: stop the scan first";
+    if (Pmr171ChanUi_KeyUpWait())  /* review-260f 6: a channel, frequency or mode change not applied yet: the relays
+                                    * would move for the old frequency and the match be saved for it */
+        return "Tune: busy, try again";
     const tun_result_t r = tun_start_check(&tn, hz);
     if (r != TUN_RES_NONE) {
         end_res = r;
         change_n++;
+        if (r == TUN_RES_POLICY && chan_off) {   /* review-251b R5: the channel's own reason, 64 to the links */
+            Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
+            return txr_text(TXR_CHAN_TX_OFF);
+        }
         return tun_result_text(r);
     }
     rly_forget();
@@ -557,7 +612,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             tn.cfg = c;
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
-            if (tun_auto_want(&tn, hz, tun_swr_x100(rd_fwd, rd_rev)))
+            if (tun_auto_want(&tn, hz, rd_fwd, tun_swr_x100(rd_fwd, rd_rev)))
                 auto_pend = TUN_RELAYS_ON;
         }
         rd_new = 0;

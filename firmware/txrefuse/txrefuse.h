@@ -18,6 +18,7 @@ typedef enum {
     TXR_HW_BOUND, TXR_TX_LOCK, TXR_NO_REGION, TXR_REGION_BAND, TXR_BAD_MODE, TXR_BAD_REGION,
     TXR_WIDE, TXR_BAD_RANGE, TXR_FILTER_UNKNOWN, TXR_FILTER_UNTIED, TXR_FILTER_MISMATCH,
     TXR_LPF_MISMATCH, TXR_DMR_PATH, TXR_RX_ONLY, TXR_BOARD_UNKNOWN, TXR_NO_CALIB,
+    TXR_STORE,          /* store-v2-fix-3: TX lock not known, no settings loaded: 17 on the wire */
     /* the TX protection (txpr_reason_t), in its order */
     TXR_VSWR_HIGH, TXR_TOT, TXR_HIGH_TEMP, TXR_LOW_VOLTAGE, TXR_HIGH_VOLTAGE, TXR_NO_MODEL,
     TXR_NO_BAND, TXR_NO_TEMP, TXR_NO_VOLTAGE, TXR_BAD_SETTING, TXR_NO_CLOCK, TXR_NO_SWR,
@@ -40,6 +41,8 @@ typedef enum {
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
+    TXR_TUNER_RELAYS,   /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
+    TXR_CHAN_TX_OFF,    /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
     TXR_COUNT
 } txr_reason_t;
 
@@ -55,4 +58,18 @@ uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for
  * reason and the screen isn't told twice. */
 int          txr_screen(txr_reason_t r);
 #define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+/* ft8-stall-3: "keyed or tuning", the one test of every "not while sending" refusal or deferral.
+ * Once switched every TX source is tx (mic PTT, CAT, the keyer, FT8's send, the beacon); before the
+ * switch a key-up is asked by ptt_req or held by CAT's, the link's or Bluetooth's PTT or by VOX. */
+typedef struct {
+    uint8_t tx;        /* ts.txrx_mode == TRX_MODE_TX */
+    uint8_t ptt_req;   /* a key-up asked, not yet switched */
+    uint8_t cat_ptt, link_ptt, bt_ptt, vox;   /* PTT held by CAT, the link, Bluetooth; VOX holding */
+    uint8_t tune;      /* ts.tune */
+} txr_keyed_t;
+int txr_keyed(const txr_keyed_t *k);
+/* a decoder or mode screen start (want: not 0 and not the mode open) while keyed: 1, refused; 0, a stop, goes through */
+int txr_mode_busy(int keyed, unsigned want, unsigned now);
+/* a key's move to another band while keyed: 1, refused; inside the band it goes on */
+int txr_band_busy(int keyed, int same_band);
 #endif

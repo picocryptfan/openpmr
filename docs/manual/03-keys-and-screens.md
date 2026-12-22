@@ -41,6 +41,16 @@ Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
 
 <!-- source: firmware/uikeys/uikeys.c (map_main), docs/stock-firmware.md §1, docs/public/release-notes-test11.md, docs/tester-guide.md -->
 
+## Channel mode and the channel programmer
+
+Hold BAND to enter channel mode, where the knob picks a stored channel. Press MENU there to open the channel programmer, and turn the knob to a row to change it. The channels also show in the app's channel table.
+
+The TX row is on or off. It is on for every channel unless you turn it off: old channels, new channels and any channel saved from the VFO all start with TX on. With TX off, the channel line shows " TXOFF", and every key-up on that channel is refused: PTT, the mic, CAT and the app's PTT, and TUNE. The screen shows "TX off: set off for channel", and the radio's links report it as refusal 63. The tuner's own refusal on that channel (TUNE, or the automatic trigger) shows the same text. In the app's channel table the row is the "TX off" box.
+
+TX off holds while the radio is on that channel. It lifts when you turn the row back on, when you pick another channel, and when you leave channel mode with A/B for the VFO. A frequency set that moves the radio off the channel's frequency also lifts it, because that set takes the radio out of channel mode to the VFO: CAT and Hamlib, the app's link, the knob, a band key or the keypad. A set to the frequency the radio is already on lifts nothing. TX off is a setting you pick: TX lock, the TX range and the protections are separate and unchanged. <!-- TX -->
+
+State: built and tested on the host only, not yet seen on a radio. Not known: whether a key-up from DMR is refused (it has no key-up yet), and whether the screen shows the tuner's refusal text twice.
+
 ## The panels
 
 A panel is a short list of settings a key opens. Turn the knob to pick a row, press to change it, press again to keep it.
@@ -51,7 +61,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row, pr
 | RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
 | Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed |
 | DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
-| Power | PA | Power step (1-25, new setting starts at 5), Watt protection (1-50 W, default 20), TX range, Tune power |
+| Power | PA | Power step (1-30, new setting starts at 5; 26-30 show red), Watt protection (1-50 W, default 20), TX range, Tune power |
 | CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
 | USB audio | RF hold | Format (receive audio, or I/Q for SDR), USB/line in gain |
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |

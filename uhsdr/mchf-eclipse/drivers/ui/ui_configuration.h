@@ -755,6 +755,17 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_SB_KEEP                       992     // PMR-171 sb-poweroff: 992-994 each mode's last sideband, 2 bits a mode (firmware/uikeys uk_sb_keep), 0 none; 964-991 claimed by open branches
 #define PMR171_SB_KEEP_IDS                          3
 #define EEPROM_FIRST_UNUSED                         995		// change this if new value ids are introduced, must be correct at any time
+/* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
+ * and an id past it fails nothing else at build time. The power table, the tuner memory's SWR ids and the sideband ids are checked
+ * where they are used; a clash between two ids is caught by tools/check-store-ids.py (make test, run-storeids). */
+#if EEPROM_PMR171_METER_SCALE >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_APP_USE_7 >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED
+#error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
+#endif
+#if EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24
+#error "EEPROM_PMR171_METER_SCALE inside the tuner memory's 24 SWR ids"
+#endif
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif

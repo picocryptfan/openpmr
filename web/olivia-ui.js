@@ -32,7 +32,7 @@
   function txShow() {
     const why = txWhy();
     $('olivia-text').disabled = $('olivia-send').disabled = !!why;
-    $('olivia-stop').disabled = !(session && session.connected && session.has(O.Cap.TEXT_STATE) && tx.mode);
+    window.pmrTxStop.report('olivia', !!tx.mode && (tx.pending.length > 0 || tx.queued > 0));
     $('olivia-text').placeholder = why || 'Type, then Send';
     $('olivia-out').textContent = tx.out.slice(-200);
     $('olivia-pending').textContent = tx.pending;
@@ -56,10 +56,10 @@
   $('olivia-form').addEventListener('submit', e => { e.preventDefault(); txSend(); });
   $('olivia-text').addEventListener('input', air);
   $('olivia-pair').addEventListener('change', air);
-  $('olivia-stop').addEventListener('click', () => {   // a stop: any link may send it, control or not
-    if (!session || !tx.mode) return;
-    session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' });
+  window.pmrTxStop.source('olivia', () => {   // the one stop: any link may send it, control or not
+    if (!session || !tx.mode || session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' }) < 0) return false;
     tx.clear(); txShow(); txSay('Stopped: the radio ends the burst; the rest is not sent.');
+    return true;
   });
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {
@@ -78,7 +78,7 @@
         else if (k === 'notice') say('Not running: ' + rx.notice.toLowerCase() + '.');
       });
       try {
-        const got = await s.request(O.T.MENU_READ, { first: 0, count: 0xFFFF }, [O.T.MENU_END], O.T.MENU_ITEM);
+        const got = { items: await O.menuRead(s) };
         items = V.find(got.items);
         if (!items.pair || !items.centre) { say("This radio's firmware has no Olivia receiver."); return; }
         $('olivia-pair').value = (await s.request(O.T.SET_GET, { item: items.pair.item }, [O.T.SETTING])).value;

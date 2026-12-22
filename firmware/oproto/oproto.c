@@ -113,8 +113,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w16(&w, m->u.state.filter_hz); w16(&w, m->u.state.power_dw);
         {
             const int offs = m->u.state.rit_hz != 0 || m->u.state.xit_hz != 0;   /* vfo-keep: after the step, 0 when not in steps */
-            if (m->u.state.power_step || offs) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
-            if (offs) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
+            const int tops = m->u.state.step_top != 0;   /* steps-30-fix: the step tops, after RIT and XIT */
+            if (m->u.state.power_step || offs || tops) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
+            if (offs || tops) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
+            if (tops) { w8(&w, m->u.state.step_top); w8(&w, m->u.state.step_fm_top); }
         }
         break;
     case OP_STATE_SET: {
@@ -529,6 +531,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.state.filter_hz = r16(&r); m->u.state.power_dw = r16(&r);
         if (!r.bad && r.i < r.n) m->u.state.power_step = r8(&r);   /* 1.6 (power-steps) */
         if (!r.bad && r.i < r.n) { m->u.state.rit_hz = (int16_t)r16(&r); m->u.state.xit_hz = (int16_t)r16(&r); }   /* vfo-keep: RIT, XIT in Hz */
+        if (!r.bad && r.i < r.n) { m->u.state.step_top = r8(&r); m->u.state.step_fm_top = r8(&r); }   /* steps-30-fix */
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;
@@ -1087,7 +1090,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_AUDIO:
         m->u.audio.counter = r16(&r); m->u.audio.format = r8(&r);
         FIXED_OK();
-        if (m->u.audio.format != 1) return OPE_BAD_VALUE;
+        if (m->u.audio.format != 1 && m->u.audio.format != 2) return OPE_BAD_VALUE;   /* 1: 48 kHz, 2: 12 kHz */
         m->u.audio.samples = rrest(&r, &m->u.audio.len);
         break;
     default:
@@ -1501,7 +1504,7 @@ static void link_ack(struct oproto_link *l, uint8_t seq)
     struct oproto_msg a = { .type = OP_HELLO_ACK };
     a.u.hello_ack.major = OPROTO_MAJOR; a.u.hello_ack.minor = OPROTO_MINOR;
     a.u.hello_ack.max_payload = OPROTO_PAYLOAD_MAX; a.u.hello_ack.model = l->model;
-    a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->caps; a.u.hello_ack.access = l->access;
+    a.u.hello_ack.variant = l->variant; a.u.hello_ack.caps = l->h->caps ? l->h->caps(l->ctx, l->caps) : l->caps; a.u.hello_ack.access = l->access;
     if (l->release) {
         size_t n = strlen(l->release);
         a.u.hello_ack.name_len = (uint8_t)(n > OPROTO_NAME_MAX ? OPROTO_NAME_MAX : n); a.u.hello_ack.name = (const uint8_t *)l->release;

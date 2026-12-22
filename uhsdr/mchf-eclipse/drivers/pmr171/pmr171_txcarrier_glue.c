@@ -57,7 +57,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         : ts.fm_subaudible_tone_gen_select < sizeof fm_subaudible_tone_table / sizeof fm_subaudible_tone_table[0]
         ? (uint16_t)(fm_subaudible_tone_table[ts.fm_subaudible_tone_gen_select] * 10.0f + 0.5f) : 0xFFFFu;
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
-    in->cw_lsb = ts.cw_lsb ? 1u : 0u;
+    in->cw_lsb = 0u;   /* CW has no side (cw-r-cat): ts.cw_lsb never moves the carrier */
     in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
@@ -97,6 +97,7 @@ void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
 }
+int Pmr171TxCarrier_TuneKeyingUp(void) { return txc_tune_keyup; }   /* band-drive-3: for txprotect's held key-up */
 
 _Static_assert(EEPROMCAL_TX_IF_MIN == TXC_TX_IF_MIN && EEPROMCAL_TX_IF_MAX == TXC_TX_IF_MAX, "the TX IF's range");
 /* bandpath-fix part 3: the TX carrier's offset from the dial (CW's shift modes), the filters' signal */

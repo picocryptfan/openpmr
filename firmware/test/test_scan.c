@@ -173,6 +173,26 @@ static void t_priority(void)
     CHECK(ne == 3 && E[2].t == 6090 && E[2].mem == 2);
 }
 
+/* review-251 F2: the priority channel's own number while the scan is on it, and after a PTT stop there */
+static void t_prio_mem(void)
+{
+    const struct scan_target p = { 145000000, 5 };
+    reset(SCAN_RESUME_CARRIER); start_mem(0); scan_set_priority(&S, &p); scan_set_priority_mem(&S, 7);
+    K[nk++] = (struct car){ p.hz, 0, 9000 };            /* a signal on the priority channel: held there */
+    run(1010, 4500);
+    CHECK(last.active && last.on_prio && last.mem == 7 && last.hz == p.hz);
+    int n0 = -1;
+    for (int i = 0; i < ne; i++) if (E[i].prio) { n0 = i; break; }
+    CHECK(n0 >= 0 && E[n0].mem == 7);
+    CHECK(last.phase == SCAN_HOLD || last.phase == SCAN_HANG);
+    const struct scan_out o = step(4510, true, 0);      /* PTT: stays there, that channel named */
+    CHECK(!o.active && o.stop == SCAN_STOP_PTT && o.hz == p.hz && o.mem == 7 && !o.on_prio);
+    reset(SCAN_RESUME_CARRIER); start_mem(0); scan_set_priority(&S, &p);   /* no number: none, as before */
+    K[nk++] = (struct car){ p.hz, 0, 9000 };
+    run(1010, 4500);
+    CHECK(last.on_prio && last.mem == SCAN_NO_MEM);
+}
+
 static void t_ptt_keys(void)
 {
     reset(SCAN_RESUME_CARRIER); start_band(LO);
@@ -204,7 +224,7 @@ static void t_ptt_keys(void)
 
 int main(void)
 {
-    t_defaults(); t_memory(); t_band(); t_settle_flicker(); t_resume(); t_priority(); t_ptt_keys();
+    t_defaults(); t_memory(); t_band(); t_settle_flicker(); t_resume(); t_priority(); t_prio_mem(); t_ptt_keys();
     printf("scan: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

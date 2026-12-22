@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "chanui.h"
+#include "cat_proto.h"   /* steps-30-fix: CAT_M_USB, CAT_M_NFM */
 #include "memmap.h"
 #include "oproto.h"
 
@@ -256,7 +257,7 @@ static void t_menu(void)
         chanui_text(&u, lab, line, &cur);
         CHECK(strstr(line, "as VFO") != NULL && chanui_ext_step(5) == 0 && chanui_ext_power(5) == 0);
         chanui_turn(&u, -1);
-        CHECK(chanui_ext_step(5) == 25);
+        CHECK(chanui_ext_step(5) == 25);   /* steps-30-fix: the top until the glue sets the board's */
         chanui_turn(&u, 1);
         CHECK(chanui_ext_step(5) == 0);
         chanui_turn(&u, 25);
@@ -514,9 +515,30 @@ static void t_steps(void)
         CHECK(chan_set_ext(7, e) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
         CHECK(chanui_set_step(7, CHANUI_STEPS) == 0);
     }
-    CHECK(chanui_set_step(7, 26) == -1 && chanui_ext_step(7) == 25 && chanui_set_step(8, 5) == -1);   /* 8 empty */
+    for (uint8_t s = 26; s <= 30; s++) {   /* steps-30-fix (M2): a channel saved at 26-30 comes back at its own step */
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, s };
+        /* a 1-25 build finds 26-30 past its top and reads byte 2, level 5 (full): step 25 */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == s && chanui_ext_power(7) == 5 && EXT[7][CHANUI_EXT_POWER] == 5);
+        CHECK(chanui_set_step(7, 0) == 0 && chanui_set_step(7, s) == 0 && chanui_ext_step(7) == s && EXT[7][CHANUI_EXT_STEP] == s);
+    }
+    {   /* steps-30-fix round 2: the programmer offers steps to the radio's top for the channel's mode */
+        struct chanui_vfo v = { 14200000, 14200000, CAT_M_USB, 0, 0, 0, 0, 25 };
+        chanui_step_tops(30, 25);
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 26);
+        chanui_step_tops(25, 25);   /* a variant whose 26-30 add no drive: 25 wraps to as VFO */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 0);
+        chanui_step_tops(30, 25);
+        v.mode = CAT_M_NFM;   /* FM: 25 */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_edit(7, CUI_I_POWER, 1) == 0 && chanui_ext_step(7) == 0);
+        v.step = 28;   /* a step above the top is kept; the next turn goes on from the top */
+        CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == 28 && chanui_edit(7, CUI_I_POWER, -1) == 0
+              && chanui_ext_step(7) == 24);
+        chanui_step_tops(25, 25);
+        CHECK(chanui_set_step(7, 30) == 0);   /* as the block before left it */
+    }
+    CHECK(chanui_set_step(7, 31) == -1 && chanui_ext_step(7) == 30 && chanui_set_step(8, 5) == -1);   /* 8 empty */
     {
-        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 26 };   /* no step: the level's */
+        const struct chanui_vfo v = { 145500000, 145500000, 5, 0, 0, 0, 4, 31 };   /* no step: the level's */
         CHECK(chanui_store_vfo(7, &v, name) == 0 && chanui_ext_step(7) == 6 && chanui_ext_power(7) == 4);
         const uint8_t bad[CHAN_EXT_SIZE] = { CHANUI_EXT_VERSION, 0, 9, 0, 0, 26 };
         CHECK(chan_set_ext(7, bad) == 0 && chanui_ext_step(7) == 0 && chanui_ext_power(7) == 0);
@@ -568,8 +590,175 @@ static void t_cat(void)   /* CAT 0x42 (link-fix): 1 channel mode without the lis
     CHECK(chanui_cat_mode(&u, 1) == CUI_A_NONE && u.state == CUI_MENU && u.list);
 }
 
+/* chan-txoff: the TX row, stored with the record; refused on that channel, lifted on leaving it */
+static void t_txoff(void)
+{
+    memset(ROM, 0, sizeof ROM); memset(has_ext, 0, sizeof has_ext); refuse = 0;
+    put(3, 145500000, 145500000, "SIMPLEX", 0);
+    put(4, 146520000, 146520000, "CALL", CHAN_FLAG_SKIP);       /* a record from before: no TX-off bit */
+    put(5, 0, 0, "", CHAN_FLAG_TX_OFF);                          /* an empty one with the bit left over */
+    chan_init(&BE);
+    struct chanui u;
+    chanui_init(&u, CHAN_COUNT);
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    char label[9], line[CHANUI_LINE + 1];
+    int cursor;
+    /* default and old records: TX on, shown "on" */
+    u.state = CUI_CHAN; u.cur = 3; chanui_set_on(&u, 3);
+    CHECK(!chanui_tx_off(&u));
+    u.cur = 4; chanui_set_on(&u, 4);
+    CHECK(!chanui_tx_off(&u));
+    u.cur = 3; chanui_set_on(&u, 3);
+    u.state = CUI_MENU; u.item = CUI_I_TX;
+    chanui_text(&u, label, line, &cursor);
+    CHECK(strstr(line, "TX") && strstr(line, " on") && !strstr(line, " off"));
+    /* the TX row turned: off, stored, shown, refused at once (still on the channel, in its menu) */
+    CHECK(chanui_edit(3, CUI_I_TX, 1) == 0 && (ROM[3].flags & CHAN_FLAG_TX_OFF));
+    chanui_text(&u, label, line, &cursor);
+    CHECK(strstr(line, " off") != NULL);
+    CHECK(chanui_tx_off(&u));
+    u.state = CUI_CHAN;
+    CHECK(chanui_tx_off(&u));
+    chanui_text(&u, label, line, &cursor);
+    CHECK(strstr(line, "TXOFF") != NULL);
+    /* the store round trip: kept over a reload, the rest of the record as it was */
+    chan_init(&BE);
+    CHECK((chan_get(3)->flags & CHAN_FLAG_TX_OFF) && chan_get(3)->rx_hz == 145500000 && !(chan_get(4)->flags & CHAN_FLAG_TX_OFF));
+    /* another channel: lifted; back to it: refused again */
+    CHECK(chanui_turn(&u, 1) == CUI_A_RECALL && u.cur == 4);
+    chanui_set_on(&u, u.cur);
+    CHECK(!chanui_tx_off(&u));
+    CHECK(chanui_turn(&u, -1) == CUI_A_RECALL && u.cur == 3);
+    chanui_set_on(&u, u.cur);
+    CHECK(chanui_tx_off(&u));
+    /* recall-keyed-9: lifted when the glue's apply names none (design section 3); key-ups wait until then */
+    CHECK(chanui_key(&u, CUI_K_AB) == CUI_A_LEAVE && u.state == CUI_VFO && chanui_tx_off(&u));
+    chanui_set_on(&u, CHANUI_ON_NONE);
+    CHECK(!chanui_tx_off(&u));
+    /* a band scan's retune or a channel out of range names no channel */
+    u.state = CUI_CHAN; chanui_set_on(&u, CHAN_COUNT);
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u));
+    /* a new channel stored over an empty record: TX on */
+    const struct chanui_vfo v = { 147000000, 147000000, 5, 0, 0, 0, 0, 0 };
+    char nm[CHAN_NAME_LEN] = "NEW";
+    CHECK(chanui_store_vfo(5, &v, nm) == 0 && ROM[5].rx_hz == 147000000 && !(ROM[5].flags & CHAN_FLAG_TX_OFF));
+    /* the TX row turned back: TX on */
+    CHECK(chanui_edit(3, CUI_I_TX, -1) == 0 && !(ROM[3].flags & CHAN_FLAG_TX_OFF));
+    u.cur = 3; chanui_set_on(&u, 3);
+    CHECK(!chanui_tx_off(&u));
+    /* review-251 F7: a save from the VFO over a channel with TX off: TX on, its skip kept */
+    CHECK(chanui_edit(4, CUI_I_TX, 1) == 0 && (ROM[4].flags & CHAN_FLAG_TX_OFF));
+    CHECK(chanui_store_vfo(4, &v, nm) == 0 && !(ROM[4].flags & CHAN_FLAG_TX_OFF) && (ROM[4].flags & CHAN_FLAG_SKIP));
+    /* review-251 F2: a scan's channel (a band scan's priority look) counts in the VFO state too */
+    CHECK(chanui_edit(3, CUI_I_TX, 1) == 0);
+    u.state = CUI_VFO; chanui_scan_on(&u, 3);
+    CHECK(u.on == 3 && chanui_tx_off(&u));
+    chanui_set_on(&u, CHANUI_ON_NONE);           /* F3: a CAT, link or dial frequency: no channel's */
+    CHECK(!chanui_tx_off(&u));
+    chanui_set_on(&u, 3);                        /* applied in the VFO state (a VFO-mode stop): counted (design section 1) */
+    CHECK(chanui_tx_off(&u));
+    chanui_set_on(&u, CHANUI_ON_NONE); u.scanning = 1; chanui_scan_on(&u, 3);   /* design row 9: a look on 3 */
+    CHECK(u.on == CHANUI_ON_NONE && chanui_tx_off(&u));
+    chanui_scan_on(&u, CHANUI_ON_NONE);          /* a band step after the look */
+    CHECK(u.on == CHANUI_ON_NONE && !chanui_tx_off(&u)); u.scanning = 0;
+    chanui_set_on(&u, 3);
+    /* review-251b R1/R2: a set that leaves the frequency as it is keeps the channel's TX off; a move lifts it */
+    u.state = CUI_CHAN; u.cur = 3; chanui_set_on(&u, 3);
+    CHECK(chanui_tx_off(&u));
+    chanui_freq_moved(&u, 145500000u, 145500000u);               /* R1: a link STATE_SET of the frequency it is on */
+    CHECK(u.on == 3 && chanui_tx_off(&u));
+    u.scanning = 1; chanui_freq_moved(&u, 145500000u, 145510000u);   /* a scan keeps its own */
+    CHECK(u.on == 3); u.scanning = 0;
+    chanui_freq_moved(&u, 145500000u, 145510000u);               /* a real move: lifted by the glue's apply (design row 6) */
+    CHECK(u.on == 3); chanui_set_on(&u, CHANUI_ON_NONE); CHECK(!chanui_tx_off(&u)); chanui_set_on(&u, 3);
+    u.state = CUI_VFO; chanui_scan_on(&u, 3);                    /* R2 (b): the priority look's channel in the VFO */
+    chanui_freq_moved(&u, 145500000u, 145500000u);
+    CHECK(chanui_tx_off(&u));
+    chanui_freq_moved(&u, 145500000u, 145505000u);               /* the knob's step: lifted by the apply, not here */
+    CHECK(u.on == 3); chanui_set_on(&u, CHANUI_ON_NONE); CHECK(!chanui_tx_off(&u));
+    /* review-251b R11 (the owner, 21 Dec 2026): a real move leaves channel mode for the VFO state, as A/B does */
+    u.state = CUI_CHAN; u.cur = 3; u.list = 0; chanui_set_on(&u, 3);
+    CHECK(!chanui_freq_moved(&u, 145500000u, 145500000u) && u.state == CUI_CHAN && u.on == 3);   /* no move */
+    u.scanning = 1;
+    CHECK(!chanui_freq_moved(&u, 145500000u, 145510000u) && u.state == CUI_CHAN);               /* a scan's own */
+    u.scanning = 0;
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !chanui_owns_keys(&u)
+          && u.on == 3);                                         /* CAT, Hamlib, link; `on` the apply's (design section 1) */
+    u.state = CUI_MENU; u.item = CUI_I_TX;                                                       /* the channel's menu */
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO);
+    u.state = CUI_NAME; u.renaming = 1;                                                          /* a rename */
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !u.renaming);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_CHAN; u.list_back = 3; u.cur = 7;          /* the list from it */
+    CHECK(chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO && !u.list && u.cur == 3);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_VFO; u.cur = 7;                            /* from the VFO: stays */
+    CHECK(!chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_LIST && u.list && u.cur == 7);
+    u.list = 0; u.state = CUI_VFO;
+    CHECK(!chanui_freq_moved(&u, 145500000u, 146520000u) && u.state == CUI_VFO);                /* the VFO: nothing */
+    /* review-251 (d): a record with other high flag bits set and bit 29 clear: TX on */
+    put(6, 145600000, 145600000, "HIBITS", 0xD0000080u);
+    chan_init(&BE);
+    u.state = CUI_CHAN; u.cur = 6; chanui_set_on(&u, 6);
+    CHECK(chanui_in_use(6) && !chanui_tx_off(&u));
+    put(6, 145600000, 145600000, "HIBITS", 0xF0000080u);
+    chan_init(&BE);
+    CHECK(chanui_tx_off(&u));
+}
+
+/* review-260f 7: the channel in use emptied (a USB delete) while the list from channel mode is up */
+static void t_gone(void)
+{
+    three();
+    struct chanui u;
+    chanui_init(&u, CHAN_COUNT);
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_CHAN; u.list_back = 5; u.cur = 900;
+    put(5, 0, 0, "", 0); chan_init(&BE);
+    CHECK(chanui_gone(&u) == 9 && u.list && u.state == CUI_LIST && u.list_back == 9 && u.cur == 900);  /* the next */
+    put(9, 0, 0, "", 0); put(900, 0, 0, "", 0); chan_init(&BE);
+    CHECK(chanui_gone(&u) == CHANUI_ON_NONE && !u.list && u.state == CUI_VFO && !chanui_owns_keys(&u));  /* none left */
+    three();
+    u.state = CUI_LIST; u.list = 1; u.list_from = CUI_VFO; u.list_back = 5; u.cur = 7;       /* from the VFO: stays */
+    CHECK(chanui_gone(&u) == CHANUI_ON_NONE && u.list && u.state == CUI_LIST && u.cur == 7);
+    u.list = 0; u.state = CUI_CHAN; u.cur = 5; put(5, 0, 0, "", 0); chan_init(&BE);            /* no list: as before */
+    CHECK(chanui_gone(&u) == 9 && u.state == CUI_CHAN && u.cur == 9);
+}
+
+static void t_stepmark(void)   /* chan-step-mark: the programmer row marks a stored step above the mode's top */
+{
+    struct chanui u;
+    char lab[9], line[CHANUI_LINE + 1];
+    int cur;
+    const char name[CHAN_NAME_LEN] = "M";
+    static const struct { uint8_t top, fm_top, mode, step; const char *want; } rows[] = {
+        { 30, 25, CAT_M_NFM, 28, "step 25 (28)" },   /* FM on every board: step 25's power, as the main view marks */
+        { 25, 25, CAT_M_USB, 28, "step 25 (28)" },   /* an A 0/1 board in USB */
+        { 25, 25, CAT_M_NFM, 30, "step 25 (30)" },
+        { 30, 25, CAT_M_USB, 28, "step 28" },        /* at or under the mode's top: as before */
+        { 30, 25, CAT_M_NFM, 25, "step 25" },
+        { 25, 25, CAT_M_USB, 12, "step 12" },
+    };
+    three();
+    chanui_power_steps(true);
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+        const struct chanui_vfo v = { 14200000, 14200000, rows[i].mode, 0, 0, 0, 0, rows[i].step };
+        chanui_step_tops(rows[i].top, rows[i].fm_top);
+        CHECK(chanui_store_vfo(5, &v, name) == 0 && chanui_ext_step(5) == rows[i].step);
+        chanui_init(&u, CHAN_COUNT);
+        enter(&u, 5);
+        chanui_key(&u, CUI_K_MENU);
+        chanui_turn(&u, CUI_I_POWER - CUI_I_TXTONE);
+        CHECK(u.state == CUI_MENU && u.item == CUI_I_POWER);
+        chanui_text(&u, lab, line, &cur);
+        const char *p = strstr(line, rows[i].want);
+        CHECK(p != NULL && strlen(p) == strlen(rows[i].want));   /* the line ends there: no mark where none is due */
+        if (!p || strlen(p) != strlen(rows[i].want)) printf("  stepmark row %u: \"%s\"\n", (unsigned)i, line);
+    }
+    chanui_step_tops(25, 25);
+    chanui_power_steps(false);
+}
+
 int main(void)
 {
+    t_stepmark();
     t_steps();
     t_next();
     t_name();
@@ -580,6 +769,8 @@ int main(void)
     t_filter();
     t_scanrange();
     t_cat();
+    t_txoff();
+    t_gone();
     printf("test_chanui: %d failed\n", fails);
     return fails != 0;
 }

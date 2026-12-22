@@ -554,6 +554,65 @@ static void test_hfp(void)
     }
     CHECK(eepromcal_hfp_step(0, 0) == 1 && eepromcal_hfp_step(0, 1) == 1 && eepromcal_hfp_step(30, 0) == 25 && eepromcal_hfp_step(5, 2) == 0);
     CHECK(eepromcal_hfp_stepmax(0) == 25 && eepromcal_hfp_stepmax(1) == 25 && eepromcal_hfp_stepmax(2) == 0);   /* range-1-hold: was 12 */
+    /* steps-30: A 2's rule goes on past 25 (more drive than 25, never past the 0.55 cap); A 0, 1 and 3 hold 25;
+     * a step past 30 has none */
+    for (uint8_t s = 26; s <= 30; s++) {
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f)
+              && f > 0.70f * 0.55f && f < EEPROMCAL_HFP_CAP);
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f));
+        CHECK(eepromcal_hfp_step_v(s, P6, 0, 2) == s && eepromcal_hfp_step_v(s, P6, 1, 2) == s && eepromcal_hfp_step_v(s, P6, 0, 3) == 25
+              && eepromcal_hfp_step_v(s, P6, 0, 0) == 25 && eepromcal_hfp_step_v(s, P6, 1, 1) == 25 && eepromcal_hfp_step_v(s, P6, 2, 2) == 0);
+        CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, s, &f) && near(f, (float)t.b[2][19] / 100.0f * 0.55f));   /* B ends at 25's */
+        CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f));
+    }
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f) && !eepromcal_hfp_factor(P6, 3, &t, 2, 0, 31, &f));
+    CHECK(eepromcal_hfp_top(P6, 0, 2) == 30 && eepromcal_hfp_top(P6, 1, 2) == 30 && eepromcal_hfp_top(P6, 2, 2) == 0 && eepromcal_hfp_top(P6, 0, 3) == 25
+          && eepromcal_hfp_top(P6, 0, 0) == 25 && eepromcal_hfp_top(P6, 0, 255) == 25);
+    for (uint8_t s = 1; s <= 25; s++)
+        CHECK(eepromcal_hfp_step_v(s, P6, 0, 2) == s && eepromcal_hfp_step_v(s, P6, 1, 3) == s);
+    /* steps-30-fix (L2, L3): the steps by model and variant; the picker's top, the stock's in FM */
+    CHECK(eepromcal_steps(P6, 2)->model == P6 && eepromcal_steps(P6, 2)->stock == 25 && eepromcal_steps(P6, 2)->top == 30);
+    CHECK(eepromcal_steps(P6, 0)->top == 25 && eepromcal_steps(P6, 1)->top == 25 && eepromcal_steps(P6, 3)->top == 25
+          && eepromcal_steps(P6, 255)->top == 25 && eepromcal_steps(P6, 1)->stock == 25);
+    CHECK(eepromcal_steps(0, 2)->top == 25 && eepromcal_steps(0xFE, 2)->top == 25 && eepromcal_steps(0xFE, 2)->stock == 25);
+    CHECK(eepromcal_step_top(P6, 2, 0) == 30 && eepromcal_step_top(P6, 2, 1) == 25 && eepromcal_step_top(P6, 1, 0) == 25
+          && eepromcal_step_top(P6, 3, 1) == 25 && eepromcal_step_top(0, 2, 0) == 25);
+    CHECK(eepromcal_hfp_top(0, 0, 2) == 25 && eepromcal_hfp_step_v(28, 0, 0, 2) == 25 && eepromcal_hfp_step_v(28, P6, 0, 2) == 28);
+    /* steps-30-fix-3 (#214 review point 1): the drive's step holds to the mode's top, FM at a kept 26-30 too */
+    for (uint8_t s = 1; s <= 30; s++) {
+        const uint8_t h = s > 25 ? 25 : s;
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 2, 1) == h && eepromcal_step_in_effect(s, P6, 1, 2, 1) == h);
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 2, 0) == s && eepromcal_step_in_effect(s, P6, 1, 2, 0) == s);
+        CHECK(eepromcal_step_in_effect(s, P6, 0, 3, 0) == h && eepromcal_step_in_effect(s, P6, 0, 3, 1) == h);
+        CHECK(eepromcal_step_in_effect(s, P6, 2, 2, 0) == 0 && eepromcal_step_in_effect(s, P6, 2, 2, 1) == 0);
+    }
+    CHECK(eepromcal_step_in_effect(0, P6, 0, 2, 1) == 1 && eepromcal_step_in_effect(255, P6, 0, 2, 1) == 25);
+    /* steps-30-fix-3 (#214 review point 2): an own-risk radio's saved model (rfp_board_steps_model), any but
+     * the PMR-171's 6, gets the stock's 25 in every mode */
+    for (uint8_t m = 0; m < 8; m++)
+        if (m != P6)
+            CHECK(eepromcal_step_top(m, 2, 0) == 25 && eepromcal_step_in_effect(30, m, 0, 2, 0) == 25
+                  && eepromcal_step_in_effect(30, m, 0, 2, 1) == 25);
+    {
+        int bad = 0;
+        for (unsigned m = 0; m < 256; m++)
+            for (unsigned a = 0; a < 8; a++) {
+                const eepromcal_steps_t *r = eepromcal_steps((uint8_t)m, (uint8_t)a);
+                bad += r->top > EEPROMCAL_STEPS_TOP || r->stock > r->top || r->stock == 0;
+            }
+        CHECK(bad == 0);   /* no row past the store's 30, none whose top is below its stock's */
+    }
+    {   /* steps-30-fix-4 (#214 review point 5): table B (variant 3 and up) indexes b[band][s * sdiv / 25 - 1], so
+         * its top stays at 25 on every model, range and mode, or a step past it would read another band's data */
+        int bad = 0;
+        for (unsigned m = 0; m < 256; m++)
+            for (unsigned a = 3; a < 256; a++) {
+                bad += eepromcal_step_top((uint8_t)m, (uint8_t)a, 0) > EEPROMCAL_POWER_STEPS;
+                for (uint8_t r = 0; r < 4; r++)
+                    bad += eepromcal_hfp_top((uint8_t)m, r, (uint8_t)a) > EEPROMCAL_POWER_STEPS;
+            }
+        CHECK(bad == 0);
+    }
     /* range-1-hold (issue #15): a range-1 radio's drive rises at every step past 12, to row x 0.55 at 25;
      * a row of 40 gives the issue's 40 m figures (0.0968 at step 11, 0.1056 at 12, flat to 25 before) */
     {
@@ -583,9 +642,9 @@ static void test_hfp(void)
      * another model, nothing loaded */
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 12, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 16, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, EEPROMCAL_NO_BAND, 0, 10, &f));
-    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 26, &f)
+    CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 2, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 31, &f)
           && !eepromcal_hfp_factor(P6, 2, &t, 3, 1, 0, &f) && !eepromcal_hfp_factor(P6, 3, &t, 4, 1, 0, &f)
-          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 26, &f));
+          && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 31, &f)   /* steps-30: past 30 */);
     CHECK(!eepromcal_hfp_factor(0u, 2, &t, 3, 0, 10, &f) && !eepromcal_hfp_factor(7u, 3, &t, 2, 0, 10, &f));
     CHECK(!eepromcal_hfp_factor(P6, 2, NULL, 3, 0, 10, &f) && !eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, NULL));
     put(513, 251);                       /* band 3's row out of range: that band alone refused */

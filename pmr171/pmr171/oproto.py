@@ -67,6 +67,7 @@ CAP_HOP = 1 << 20                                 # HOP_STATE, TIME_SET
 CAP_TUNER = 1 << 23                               # TUNER_STATE
 CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
+CAP_CHS2 = 1 << 30                                # the store is CHS2 (store-v3-2)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
@@ -130,6 +131,7 @@ class T(enum.IntEnum):
     SUBSCRIBED = 0x25
     PTT = 0x30
     PTT_STATE = 0x31
+    TX_STATE = 0x34      # power-limit: our TX state while keyed, at 5 Hz on the METERS stream
     SPECTRUM = 0x40
     TEXT = 0x50
     TEXT_SEND = 0x51
@@ -257,6 +259,8 @@ _LAYOUT = {
     T.SUBSCRIBED: ("BBH", ("stream", "rate", "points"), None),
     T.PTT: ("B", ("on",), None),
     T.PTT_STATE: ("BBB", ("on", "reason", "txcheck"), None),
+    T.TX_STATE: ("BBHHHHHHhHIBB", ("band", "pins", "dac1", "dac2", "factor_x1000", "fwd_dw", "rev_dw", "swr_x100",
+                                   "pa_temp_x10", "supply_mv", "tx_hz", "mode", "watt_limit"), None),   # 24 bytes; pa_temp_x10 -32768: no reading
     T.SPECTRUM: ("HIIhBH", ("frame", "centre_hz", "span_hz", "floor_dbm_x10", "step_x10", "_n"),
                  ("points", "n16", SRC_POINTS, False)),
     T.TEXT: ("BB", ("source", "flags"), ("text", "rest", None, True)),
@@ -518,7 +522,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 4)
            or (mtype == T.MEM_SET and f["mode"] > MODE_MAX)
            or (mtype == T.CHAN_READ and f["count"] == 0)
-           or (mtype == T.AUDIO and f["format"] != 1)
+           or (mtype == T.AUDIO and f["format"] not in (1, 2))
            or (mtype == T.MENU_READ and f["count"] == 0)
            or (mtype == T.MENU_ITEM and f["kind"] >= len(MENU_KINDS))
            or (mtype == T.SET_STEP and f["steps"] == 0)

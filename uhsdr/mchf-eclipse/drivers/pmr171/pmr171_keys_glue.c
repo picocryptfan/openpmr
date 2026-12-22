@@ -328,6 +328,11 @@ void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0)
     if (d > *max)
         *max = d;
 }
+void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0)
+{
+    Pmr171LinkDiag_Max(max, t0);
+    *calls += 1u;
+}
 void Pmr171LinkDiag_Pass(void)
 {
     const uint32_t now = HAL_GetTick();

@@ -211,7 +211,7 @@ static void test_swr_time(void)
         key(); if ((r = swr_every(3.05f, 24, 5)) != 0) break;
         in.keyed = 0; ticks(4);
     }
-    CHECK(r == 2 && k == 2, "short key-ups into a bad load add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    CHECK(r == 1 && k == 2, "short key-ups into a bad load add up: trip at key-up 2's first result, the time's 25th over (key-up %u, result %u)", k, r);
     /* SWR 14 at 50 ms results: the 4th result (200 ms) trips, not the 25th */
     fresh(); swr_auto = 0; tick(); key();
     r = swr_every(14.0f, 24, 5); CHECK(r == 4, "SWR 14 trips at the 4th result (got %u)", r);
@@ -243,6 +243,25 @@ static void test_swr_time(void)
     r = swr_every(14.0f, 200, 5); CHECK(!r && !out.unkey, "tune: 10 s at SWR 14, no trip");
     in.swr_scan = 0;
     r = swr_every(14.0f, 4, 5);  CHECK(r == 4, "after the tune: SWR 14 trips at the 4th result, as from a fresh start (got %u)", r);
+    /* watt-weighted-2 (review R1): readings that come and go over the threshold, never 2 in a row, trip:
+     * SWR 4.0 and 1.0 by turns at 50 ms on 3, each over adds 50 ms x 1.78, each under takes off 25 ms */
+    fresh(); swr_auto = 0; tick(); key();
+    for (k = 1, r = 0; k <= 400 && !r; k++)
+        if (swr_every(k % 2 ? 4.0f : 1.0f, 1, 5))
+            r = k;
+    CHECK(r == 39, "SWR 4.0 and 1.0 by turns: trips at the 20th over, result 39 (1.95 s) (got %u)", r);
+    /* (review R2): key-ups too short for 2 results: one result at SWR 14 each, 40 ms apart: the 4th trips */
+    fresh(); swr_auto = 0; tick();
+    for (k = 1, r = 0; k <= 20 && !r; k++) {
+        key(); r = swr_every(14.0f, 1, 5);
+        if (!r) { in.keyed = 0; ticks(4); }
+    }
+    CHECK(r == 1 && k == 5, "one-result key-ups at SWR 14 add up: the 4th key-up trips (got key-up %u)", k - 1);
+    /* a lone spike doesn't trip: SWR 14 once a second in 60 s of good readings */
+    fresh(); swr_auto = 0; tick(); key();
+    for (k = 1, r = 0; k <= 50 && !r; k++)
+        r = swr_every(14.0f, 1, 5) + swr_every(1.0f, 19, 5);
+    CHECK(!r && !out.unkey, "SWR 14 once a second, 1.0 between: no trip in 50 s (under the 60 s TX timer)");
 }
 
 /* swr-trip-2 (Aram's review of #118): the trip fed from the meter's counts, as the glue feeds it:
@@ -300,7 +319,9 @@ static void test_swr_floor(void)
             for (unsigned i = 0; i < 20 && !r; i++) r = counts(100, 62, 100);
             for (unsigned i = 0; i < 5 && !r; i++) r = counts(60, 62, 100);
         }
-        CHECK(!r && !out.unkey, "a kept SWR 14 after one bad result adds no time: no trip (tripped in word %u)", r ? k - 1 : 0);
+        /* watt-weighted-2: the bad results, 400 ms each at the cap's weight, now add up across words (the kept one,
+         * under the floor, neither adds nor fades): the 4th word's trips; were the kept one adding, word 1's would */
+        CHECK(r && k - 1 == 4, "a kept SWR 14 after one bad result adds no time: only the bad results add, word 4 trips (got word %u)", r ? k - 1 : 0);
     }
     /* a bad load at steady forward trips as before */
     counts_start();
@@ -317,11 +338,14 @@ static void test_swr_floor(void)
      * then two bad in a row don't trip, as from a fresh start */
     counts_start();
     r = 0;
+    unsigned bad = 0;
     for (unsigned i = 0; i < 300 && !r; i++) {
-        r = counts(800, 400, 100);
+        r = counts(800, 400, 100); bad = i + 1;
         if (!r) r = counts(800, 62, 100);
     }
-    CHECK(!r, "single bad results never trip");
+    /* watt-weighted-2 (review R1): bad results between good ones now trip; steady, this SWR trips at the 21st,
+     * so each adds 59.5-62.5 ms and each good one takes off 25: the 33rd to the 36th bad result */
+    CHECK(r && bad >= 33 && bad <= 36, "single bad results between good ones trip (bad result %u)", bad);
     in.keyed = 0; in.key_req = 0; ticks(260); key();
     r = counts_n(800, 400, 100, 2);
     CHECK(!r && !out.unkey, "the time is capped: gone after 2.6 s unkeyed, two bad results then don't trip");
@@ -492,13 +516,13 @@ static void test_watt(void)
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     watt(NAN, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "unknown power counts as over");
     fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 430000000u; tick(); key();
-    watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
-    CHECK(out.tripped == TXPR_WATT_HIGH && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32,
+    watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);   /* watt-weighted: trips at the 16th; the latch holds the reason */
+    CHECK(out.unkey && p.latch == TXPR_WATT_HIGH && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32,
           "the widest message fits two 32-character lines: %s", t);
     /* watt-protect fix round: the HF message says raise the limit, not lower it, and fits too */
     fresh(); swr_auto = 0; in.watt_w = 50; in.freq_hz = 7100000u; tick(); key();
     watt(500.0f, 25); txpr_watt_text(&p, t, sizeof t);
-    CHECK(out.tripped == TXPR_WATT_HIGH && strstr(t, "RAISE LIMIT") && !strstr(t, "OR LIMIT")
+    CHECK(out.unkey && p.latch == TXPR_WATT_HIGH && strstr(t, "RAISE LIMIT") && !strstr(t, "OR LIMIT")
           && strchr(t, '\n') - t <= 32 && strlen(strchr(t, '\n') + 1) <= 32, "the HF message: raise the limit, two 32-character lines: %s", t);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.swr_scan = 1;
     watt(30.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "the watt limit holds during the scan and tune");
@@ -521,6 +545,127 @@ static void test_watt(void)
     CHECK(!strcmp(txpr_text(TXPR_WATT_HIGH), "TX OFF: WATT PROTECTION"), "the short text");
 }
 
+/* one result every g ticks of 10 ms, n results at w watts (shown the same): the result that tripped WATT_HIGH, 0 if none */
+static unsigned watt_every(float w, unsigned n, unsigned g)
+{
+    for (unsigned i = 1; i <= n; i++) {
+        for (unsigned k = 1; k < g; k++)
+            if (tick(), out.tripped == TXPR_WATT_HIGH)
+                return i;
+        in.swr_new = 1; in.swr = 1.0f; in.fwd_w = in.shown_w = w; tick(); in.swr_new = 0;
+        if (out.tripped == TXPR_WATT_HIGH)
+            return i;
+    }
+    return 0;
+}
+
+/* watt-weighted (issue #103): keyed time over the watt limit, weighted by forward / limit, fading instead of clearing */
+static void test_watt_time(void)
+{
+    unsigned k, r = 0;
+    /* key-ups of 24 results (1.2 s), 40 ms apart, at 21.5 W over 21 W: the count never reaches 25, the time adds up */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1; k <= 20; k++) {
+        key(); if ((r = watt_every(21.5f, 24, 5)) != 0) break;
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(r == 1 && k == 2, "short key-ups over the watt limit add up: trip at key-up 2's first result, the time's 25th over (key-up %u, result %u)", k, r);
+    CHECK(p.watt_limit == 21 && p.watt_read_dw == 215, "the message's figures: limit %u, reading %u", p.watt_limit, p.watt_read_dw);
+    /* unknown readings weigh 1 and still add up */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1; k <= 20; k++) {
+        key(); if ((r = watt_every(NAN, 24, 5)) != 0) break;
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(r == 2 && k == 2, "short key-ups of unknown readings add up: trip at key-up 2's second result (key-up %u, result %u)", k, r);
+    /* at or under the limit never adds */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1, r = 0; k <= 40 && !r; k++) {
+        key(); r = watt_every(k % 2 ? 21.0f : 20.9f, 24, 5);
+        in.keyed = 0; ticks(4);
+    }
+    CHECK(!r && p.watt_dose_ms == 0.0f && txpr_keyup(&p) == TXPR_OK, "40 key-ups at or under 21 W: no trip, no time");
+    /* far over: the weight's cap (8) at 50 ms results trips at the 4th, not the 25th */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(500.0f, 24, 5); CHECK(r == 4, "500 W over 21 W trips at the 4th result (got %u)", r);
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(500.0f, 1, 24); CHECK(!r && !out.unkey, "one result never trips, even 240 ms far over");
+    r = watt_every(500.0f, 1, 24); CHECK(r == 1, "the second in a row does");
+    /* the stock's cadence (60 ms), just over: never later than its 25 results */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(21.1f, 25, 6); CHECK(r == 21, "60 ms results at 21.1 W: trips at 1.25 s, the 21st (got %u)", r);
+    /* results under the limit fade it at half their time */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(28.5f, 18, 5); CHECK(!r, "28.5 W for 900 ms: no trip");
+    watt_every(20.0f, 20, 5);
+    r = watt_every(28.5f, 7, 5);  CHECK(!r && !out.unkey, "a second 350 ms after 1 s under: no trip, the first faded by half");
+    r = watt_every(28.5f, 1, 5);  CHECK(r == 1, "but it still adds up: the next one trips");
+    /* unkeyed, it fades over time: 2.5 s clears a near trip */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(21.5f, 24, 5); in.keyed = 0; in.key_req = 0; ticks(250); key();
+    r += watt_every(21.5f, 24, 5); CHECK(!r && !out.unkey, "2.5 s unkeyed: the next 1.2 s key-up doesn't trip");
+    CHECK(p.watt_count == 24, "the count in a row still starts at each key-up (%u)", p.watt_count);
+    /* the scan: the watt time adds up as the count does */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key(); in.swr_scan = 1;
+    r = watt_every(500.0f, 24, 5); CHECK(r == 4, "during the scan, 500 W trips at the 4th result too (got %u)", r);
+    /* fix-133-5/6: during a tune, a result under the shown floor and not over the limit neither adds nor takes off */
+    for (int over_floor = 0; over_floor <= 1; over_floor++) {
+        fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1; key();
+        r = watt_every(30.0f, 16, 5);
+        for (k = 0; k < 40; k++) {
+            ticks(4); in.swr_new = 1; in.swr = 1.0f;
+            in.fwd_w = over_floor ? 5.0f : 0.141f; in.shown_w = over_floor ? 5.0f : 0.01f;
+            tick(); in.swr_new = 0;
+        }
+        r += watt_every(30.0f, 2, 5);
+        if (over_floor)
+            CHECK(!r && !out.unkey, "tune: 2 s of readings under the limit fade it: no trip");
+        else
+            CHECK(r == 2 && p.tune_watt_count == 0 && txpr_keyup(&p) == TXPR_WATT_HIGH,
+                  "tune: 2 s under the floor kept it: the 18th over trips, by the time (got %u)", r);
+    }
+    /* across a tune's re-keys the watt time adds up, and keeps adding after the tune */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); in.swr_tune = 1;
+    key(); r = watt_every(30.0f, 17, 5); in.keyed = 0; tick(); in.swr_tune = 0; in.swr_new = 0;
+    key(); r += watt_every(30.0f, 2, 5);
+    CHECK(r == 1 && txpr_keyup(&p) == TXPR_WATT_HIGH, "after a tune, a key-up's first result over trips on the tune's time, its 18th over (got %u)", r);
+    /* watt-weighted-2 (review R1, issue #103): readings that come and go over the limit, never 2 in a row, trip:
+     * 34 W and 20 W by turns at 50 ms on 21 W, each over adds 50 ms x 1.62, each under takes off 25 ms */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 400 && !r; k++)
+        if (watt_every(k % 2 ? 34.0f : 20.0f, 1, 5))
+            r = k;
+    CHECK(r == 43 && p.watt_limit == 21, "34 W and 20 W by turns: trips at the 22nd over, result 43 (2.15 s) (got %u)", r);
+    /* (review R2): hovering at the limit, 21.1 W and 20.9 W by turns on 21 W, trips at the 49th over (4.85 s) */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 400 && !r; k++)
+        if (watt_every(k % 2 ? 21.1f : 20.9f, 1, 5))
+            r = k;
+    CHECK(r == 97, "21.1 W and 20.9 W by turns on 21 W: trips at result 97 (got %u)", r);
+    /* (review R2): key-ups too short for 2 results: one result at 500 W each, 40 ms apart: the 4th trips */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick();
+    for (k = 1, r = 0; k <= 20 && !r; k++) {
+        key(); r = watt_every(500.0f, 1, 5);
+        if (!r) { in.keyed = 0; ticks(4); }
+    }
+    CHECK(r == 1 && k == 5, "one-result key-ups at 500 W add up: the 4th key-up trips (got key-up %u)", k - 1);
+    /* a lone spike doesn't trip: 500 W once a second (each adds 400 ms, gone in 800 ms) */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 50 && !r; k++)
+        r = watt_every(500.0f, 1, 5) + watt_every(20.0f, 19, 5);
+    CHECK(!r && !out.unkey, "500 W once a second, 20 W between: no trip in 50 s (under the 60 s TX timer)");
+    /* but closer: every 500 ms, each spike outruns the fade and the 6th trips */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    for (k = 1, r = 0; k <= 50 && !r; k++)
+        if (!(r = watt_every(500.0f, 1, 5)))
+            r = watt_every(20.0f, 9, 5) ? 100u : 0u;
+    CHECK(r == 1 && k == 7, "500 W every 500 ms: the 6th spike trips (got spike %u, %u)", k - 1, r);
+    /* (review R3) the cap: one 240 ms result at 500 W is held at 1.25 s, so after 1 s under one result just over doesn't trip */
+    fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
+    r = watt_every(500.0f, 1, 24) + watt_every(20.0f, 20, 5) + watt_every(21.5f, 1, 5);
+    CHECK(!r && !out.unkey, "one 240 ms result at 500 W, then 1 s under: a result at 21.5 W doesn't trip (the cap)");
+}
+
 /* merge-118: #118's SWR time and #61's always-on watt protection side by side; neither trips later than alone */
 static unsigned both(float swr, float fwd_w, float fwd_x1_w, unsigned max)
 {
@@ -541,10 +686,11 @@ static void test_swr_watt(void)
     CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH && n == 4, "SWR 9 at 30 W: the SWR time trips at 4, before the watt count (%u)", n);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     n = both(1.0f, 24.3f, 0.1f, 30);
-    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && n == 25, "under the SWR time's floor the watt protection still trips at 25 (%u)", n);
+    CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH && n == 23,
+          "under the SWR time's floor the watt protection still trips: its time at the 23rd, before the 25 (%u)", n);
     fresh(); swr_auto = 0; in.watt_w = 21; tick(); key();
     n = both(9.0f, 24.3f, 0.1f, 30);
-    CHECK(out.unkey && n == 25, "SWR over under the floor, watt over: a trip at 25, no later (%u)", n);
+    CHECK(out.unkey && n == 23, "SWR over under the floor, watt over: the watt time trips at 23, no later than 25 (%u)", n);
 }
 
 /* range-1-hold (issue #15): on a range-1 radio the drive now rises past step 12 (a row of 40: the issue's
@@ -581,6 +727,13 @@ static void test_step_down(void)
     in.temp_c = 45; tick(); CHECK(out.power_min && !out.unkey, "limit 50: lowest step from 45");
     in.temp_c = 80; tick(); unkey_release();
     CHECK(out.keyup == TXPR_HIGH_TEMP, "still hot after unkey: refused");
+    /* band-drive-3 (review-281b): unkeyed at the step-down's point a key-up is allowed but held from its start, and
+     * its first keyed tick holds the lowest step even when the reading has just dropped below that point */
+    fresh(); in.temp_c = 66; tick();
+    CHECK(out.hold_next && out.keyup == TXPR_OK && !out.power_min, "66 degC unkeyed at 70: allowed, the key-up held");
+    key(); in.temp_c = 64; tick(); CHECK(out.power_min && !out.hold_next, "keyed after a hot unkeyed tick: lowest step at once");
+    in.temp_c = 50; unkey_release(); CHECK(!out.hold_next && !out.power_min, "cool at the unkey: no hold for the next key-up");
+    key(); tick(); CHECK(!out.power_min, "next transmission at full power");
 }
 
 static void test_timer(void)
@@ -738,32 +891,62 @@ static void test_power_store_step(void)
 {
     static const uint8_t old_store[3] = { 4, 5, 0 };   /* power level, tune level, marker */
     uint8_t l = old_store[0], t = old_store[1], d = old_store[2];
-    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24 && t == TXPR_TUNE_AS_TX && d == TXPR_MARK_STEPS,
-          "old store: 0.5 W is step 1 (level 24), tune as TX power stays, marked");
+    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == TXPR_POWER_STEPS - 1u && t == TXPR_TUNE_AS_TX && d == TXPR_MARK_STEPS,
+          "old store: 0.5 W is step 1 (level 29), tune as TX power stays, marked");
     l = 2; CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 2, "marked: a new store's level stays");
     static const uint8_t tune_step[TXPR_OLD_LEVELS] = { 25, 6, 2, 1, 1 };
     for (uint8_t o = 0; o <= TXPR_OLD_LEVELS; o++) {
         l = 0; t = o; d = 0;   /* FULL: the old highest */
-        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24, "old store, any level: step 1");
-        CHECK(o == TXPR_OLD_LEVELS ? t == TXPR_TUNE_AS_TX : t == 25 - tune_step[o], "old tune: the same drive's step");
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == TXPR_POWER_STEPS - 1u, "old store, any level: step 1");
+        CHECK(o == TXPR_OLD_LEVELS ? t == TXPR_TUNE_AS_TX : t == TXPR_POWER_STEPS - tune_step[o], "old tune: the same drive's step");
         CHECK(txpr_drive_step(o) == (o < TXPR_OLD_LEVELS ? tune_step[o] : 1), "drive step");
     }
     l = 4; t = 5; d = 0;
     CHECK(txpr_power_store_step(&l, &t, &d, 0) == 0 && l == 4 && t == 5 && d == 0, "not in steps: UHSDR's levels, not marked");
     /* power-steps-3: a store from power-steps-2's 1-20 builds (marker 1): TX step 1, tune the same drive's step */
-    static const uint8_t old20[][2] = { { 0, 0 }, { 10, 13 }, { 19, 24 }, { 20, 25 }, { 5, 7 } };   /* old tune level, new */
+    static const uint8_t old20[][2] = { { 0, 5 }, { 10, 18 }, { 19, 29 }, { 20, 30 }, { 5, 12 } };   /* old tune level, new (steps-30: level 30 - step) */
     for (unsigned i = 0; i < sizeof old20 / sizeof old20[0]; i++) {
         l = 3; t = old20[i][0]; d = 1;
-        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == 24 && t == old20[i][1] && d == TXPR_MARK_STEPS,
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == TXPR_POWER_STEPS - 1u && t == old20[i][1] && d == TXPR_MARK_STEPS,
               "1-20 store: TX step 1, tune %u to %u (got %u)", old20[i][0], old20[i][1], t);
     }
     l = 3; t = 7; d = TXPR_MARK_STEPS;
-    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 3 && t == 7, "1-25 store: kept");
+    CHECK(txpr_power_store_step(&l, &t, &d, 1) == 0 && l == 3 && t == 7, "1-30 store: kept");
+    /* steps-30: a store from the 1-25 builds (marker 2) loads with the same steps: each level 5 up, its 25s 30 */
+    static const uint8_t old25[][4] = { { 0, 0, 5, 5 }, { 20, 24, 25, 29 }, { 24, 25, 29, 30 }, { 25, 10, 29, 15 }, { 12, 3, 17, 8 } };
+    for (unsigned i = 0; i < sizeof old25 / sizeof old25[0]; i++) {
+        l = old25[i][0]; t = old25[i][1]; d = 2;
+        const unsigned was = old25[i][0] >= 25u ? 1u : 25u - old25[i][0];
+        CHECK(txpr_power_store_step(&l, &t, &d, 1) == 1 && l == old25[i][2] && t == old25[i][3] && d == TXPR_MARK_STEPS
+              && txpr_step_set(l, 1) == was, "1-25 store: level %u tune %u to %u %u (got %u %u)", old25[i][0], old25[i][1],
+              old25[i][2], old25[i][3], l, t);
+    }
+    l = 0; t = 0; d = 2;
+    CHECK(txpr_power_store_step(&l, &t, &d, 0) == 0 && l == 0 && d == 2, "1-25 store, not in steps: kept");
     /* power-steps-3: a fresh store is step 5 (level 20) in steps, marked; else UHSDR's level 2 stays */
     l = 2; d = 0;
-    CHECK(txpr_power_fresh(&l, &d, 1) == 1 && l == 20 && TXPR_POWER_STEPS - l == 5 && d == TXPR_MARK_STEPS, "fresh store: step 5 (got level %u)", l);
+    CHECK(txpr_power_fresh(&l, &d, 1) == 1 && l == 25 && TXPR_POWER_STEPS - l == 5 && d == TXPR_MARK_STEPS, "fresh store: step 5 (got level %u)", l);
     l = 2; d = 0;
     CHECK(txpr_power_fresh(&l, &d, 0) == 0 && l == 2 && d == 0, "fresh store not in steps: UHSDR's default");
+}
+
+/* steps-30: at step 30 (level 0) the heat guard folds back to step 1 and returns, and the SWR trip and the
+ * watt protection still act: none of them reads the step */
+static void test_step30(void)
+{
+    const uint8_t l30 = (uint8_t)(TXPR_POWER_STEPS - 30u), l1 = (uint8_t)(TXPR_POWER_STEPS - 1u);
+    CHECK(TXPR_POWER_STEPS == 30u && l30 == 0 && txpr_step_set(l30, 1) == 30 && txpr_level_held(l30, 1) == l30
+          && txpr_lowest_step(l1, 1) && !txpr_lowest_step(l30, 1), "step 30 is level 0, step 1 level 29");
+    txpr_step_t s = { 0 };
+    CHECK(txpr_step(&s, 1, 1, l30, l30, l1) == l1, "step 30 hot: step 1");
+    CHECK(txpr_step(&s, 1, 1, l1, l1, l1) == TXPR_LEVEL_KEEP, "held at step 1");
+    CHECK(txpr_step(&s, 0, 0, l1, l1, l1) == l30, "unkeyed: step 30 back");
+    fresh(); swr_auto = 0; in.lowest_step = 0; tick(); key();
+    swr(3.5f, 25);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VSWR_HIGH, "step 30: 25 over in a row trips the SWR");
+    fresh(); swr_auto = 0; in.lowest_step = 0; in.watt_w = 21; tick(); key();
+    watt(24.3f, 25);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_WATT_HIGH, "step 30: the watt protection trips");
 }
 
 /* legacy-temp: the meters' output fed through, as the glue does each 10 ms tick:
@@ -826,6 +1009,136 @@ static void test_meters_fed(void)
     CHECK(fed_to_average(&n, &other) == TXPR_NO_TEMP, "a failed NTC allowed");
 }
 
+/* meter-reads: the glue's order each 10 ms tick (pmr171_meters_glue.c, pmr171_txprotect_glue.c): meters_key,
+ * one forward and reflected read, a result into the protection, and the scan's hold (a sweep keyed, or a
+ * tune: both reach txpr_tick as swr_scan) lifted while the reads keep failing */
+static meters_t rd_m;
+static _Bool rd_fail, rd_scan;
+static unsigned rd_lift;          /* 0 the hold kept, 1 the meters' rule, 2 the old rule: 5 failures in a row */
+static unsigned rd_period, rd_nfail, rd_i, rd_row;   /* a pattern: rd_nfail of each rd_period reads fail */
+static txpr_reason_t rd_tick(void)
+{
+    meters_key(&rd_m, in.keyed);
+    const _Bool bad = rd_fail && rd_i++ % rd_period < rd_nfail;
+    rd_row = bad ? rd_row + 1u : 0u;
+    const uint16_t f = bad ? METERS_READ_FAILED : 300, r = bad ? METERS_READ_FAILED : 30;
+    in.swr_new = meters_feed_pwr_trip(&rd_m, f, r, 100, 100, 100, 100);
+    if (in.swr_new) {
+        in.swr = rd_m.trip_swr;
+        in.fwd_w = rd_m.trip_fwd_w;
+    }
+    const _Bool lifted = rd_lift == 1u ? meters_pwr_failing(&rd_m) : rd_lift == 2u && rd_row >= METERS_PWR_FAIL_RUN;
+    in.swr_scan = rd_scan && !lifted;
+    return tick();
+}
+/* ticks of failing reads to the unkey (cap 1000) */
+static unsigned rd_run(_Bool scan, unsigned lift, unsigned period, unsigned nfail)
+{
+    fresh(); swr_auto = 0;
+    meters_init(&rd_m, METERS_PMR171, METERS_ANY_VARIANT);
+    rd_fail = 0; rd_scan = scan; rd_lift = lift; rd_period = period; rd_nfail = nfail; rd_i = rd_row = 0;
+    rd_tick(); key();
+    for (unsigned i = 0; i < 100u; i++)
+        rd_tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "scan %d: good reads 1 s keyed: no trip (%d)", scan, out.tripped);
+    rd_fail = 1;
+    unsigned n = 0;
+    while (!out.unkey && n < 1000u) {
+        rd_tick();
+        n++;
+    }
+    return n;
+}
+static void test_reads_fail(void)
+{
+    const unsigned stall = TXPR_SWR_STALL_MS / 10u;
+    unsigned n = rd_run(0, 1, 1, 1);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_SWR && n <= stall + METERS_PWR_SAMPLES,
+          "TX: failing reads trip NO_SWR, %u ticks (%d)", n, out.tripped);
+    n = rd_run(1, 1, 1, 1);
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_SWR && n <= stall + METERS_PWR_FAIL_RUN + 1u,
+          "sweep or tune: failing reads lift the hold and trip NO_SWR, %u ticks (%d)", n, out.tripped);
+    n = rd_run(1, 0, 1, 1);
+    CHECK(!out.unkey && n == 1000u, "the hold unlifted (as before): no trip in 10 s of failing reads");
+    /* review-163 1: good reads in between; a tune or a sweep (scan) and normal TX trip, the old rule doesn't */
+    static const unsigned pat[][2] = { { 6, 5 }, { 5, 4 } };
+    for (unsigned k = 0; k < 2u; k++) {
+        for (unsigned scan = 0; scan < 2u; scan++) {
+            n = rd_run(scan, 1, pat[k][0], pat[k][1]);
+            CHECK(out.unkey && out.tripped == TXPR_NO_SWR && n <= stall + 2u * METERS_PWR_FAIL_RUN + pat[k][0],
+                  "%u of %u failing, scan %u: NO_SWR, %u ticks (%d)", pat[k][1], pat[k][0], scan, n, out.tripped);
+        }
+        n = rd_run(1, 2, pat[k][0], pat[k][1]);
+        CHECK(!out.unkey && n == 1000u, "control, %u of %u failing, the old in-a-row rule: no trip in 10 s", pat[k][1], pat[k][0]);
+    }
+}
+/* meter-reads: failing battery and NTC reads end unknown: keyed, the PA temperature trip unkeys; then refused */
+static uint16_t rd_adc1_fail(uint8_t adc, uint8_t ch)
+{
+    (void)adc; (void)ch;
+    return METERS_READ_FAILED;
+}
+static _Bool rd_adc1_bad;
+static uint16_t rd_adc1_share(uint8_t adc, uint8_t ch)
+{
+    return rd_adc1_bad ? METERS_READ_FAILED : fed_read(adc, ch);
+}
+/* review-163 2: 3 of 4 battery and NTC pairs failing, keyed: NO_TEMP */
+static void test_reads_adc1_share(void)
+{
+    fresh();
+    meters_init(&fed_m, METERS_PMR171, METERS_ANY_VARIANT);
+    fed_ms = 0;
+    fed_ntc = fed_count(30);
+    unsigned n, other;
+    CHECK(fed_to_average(&n, &other) == TXPR_OK && in.temp_known && in.temp_c == 30, "a good average first");
+    tick(); key(); tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed on good reads");
+    n = 0;
+    while (!out.unkey && n < 1000u) {
+        fed_ms += 10;
+        rd_adc1_bad = fed_ms / METERS_READ_MS % 4u < 3u;
+        if (meters_tick(&fed_m, fed_ms, rd_adc1_share, 100))
+            in.bat_10mv = fed_m.battery_10mv;
+        int16_t t = 0;
+        in.temp_known = meters_pa_temp_c(&fed_m, &t);
+        in.temp_c = t;
+        tick();
+        n++;
+    }
+    CHECK(out.unkey && out.tripped == TXPR_NO_TEMP && n <= 8u * (METERS_READ_MS / 10u) + 1u,
+          "keyed, 3 of 4 pairs failing: NO_TEMP, %u ticks (%d)", n, out.tripped);
+    rd_adc1_bad = 0;
+}
+static void test_reads_adc1_fail(void)
+{
+    fresh();
+    meters_init(&fed_m, METERS_PMR171, METERS_ANY_VARIANT);
+    fed_ms = 0;
+    fed_ntc = fed_count(30);
+    unsigned n, other;
+    CHECK(fed_to_average(&n, &other) == TXPR_OK && in.temp_known && in.temp_c == 30, "a good average first");
+    tick(); key(); tick();
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed on good reads");
+    n = 0;
+    while (!out.unkey && n < 1000u) {
+        fed_ms += 10;
+        if (meters_tick(&fed_m, fed_ms, rd_adc1_fail, 100))
+            in.bat_10mv = fed_m.battery_10mv;   /* the glue: pwmt.voltage */
+        int16_t t = 0;
+        in.temp_known = meters_pa_temp_c(&fed_m, &t);
+        in.temp_c = t;
+        tick();
+        n++;
+    }
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_NO_TEMP && n <= METERS_ADC1_FAIL_RUN * (METERS_READ_MS / 10u) + 1u,
+          "keyed: failing reads trip NO_TEMP, %u ticks (%d)", n, out.tripped);
+    unkey_release(); ticks(60);
+    CHECK(txpr_keyup(&p) == TXPR_NO_TEMP, "then key-up refused: %d", txpr_keyup(&p));
+    in.temp_known = 1; in.temp_c = 30; tick();
+    CHECK(in.bat_10mv == 0 && txpr_keyup(&p) == TXPR_NO_VOLTAGE, "the battery unknown too: %d", txpr_keyup(&p));
+}
+
 /* fix-133-watt (#133): the watt trip and the TX timer count across a tune's key-ups, as the SWR trip does
  * (fix-133-tune), and start afresh at the tune's end; the temperature trip acts on every keyed tick. Outside a
  * tune each key-up starts them afresh, as before. */
@@ -873,6 +1186,46 @@ static void test_tune_limits(void)
     fresh(); tick(); in.swr_tune = 1; key(); ticks(10); in.keyed = 0; tick();
     in.temp_c = (int16_t)(70 - b->temp_drop_k); key(); tick();
     CHECK(!out.unkey && out.power_min, "tune: the temperature's lowest step acts on a re-key's first tick");
+}
+
+/* meter-reads with fix-133 (meter-sync, 21 Dec 2026): the glue sets tune_other while the power reads fail
+ * (pmr171_txprotect_glue.c), so a tune's no-SWR-result watchdog trips at the stall time as in normal TX, and the
+ * tune's counts stay. No host test drives that glue's tick, so the txprotect side is tested here with tune_other set. */
+static void tune_over(unsigned n)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    in.swr_new = 1; in.swr = (float)b->swr_tune_max + 1.0f; in.fwd_w = in.shown_w = 5.0f;
+    while (n--) tick();
+    in.swr_new = 0;
+}
+static void test_tune_reads_fail(void)
+{
+    const txpr_board_t *b = txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT);
+    const uint8_t pre = (uint8_t)(b->swr_trip_count - 1u);
+    const unsigned stall = TXPR_SWR_STALL_MS / 10u;
+    /* held: a tune's key-up with no results never trips the watchdog */
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); tune_over(pre);
+    CHECK(p.tune_count == pre && !out.unkey, "tune: %u over the tune limit counted (%u)", pre, p.tune_count);
+    ticks(3u * stall);
+    CHECK(!out.unkey && p.tune_count == pre, "tune, reads good but slow: the watchdog held (%d)", out.tripped);
+    /* failing: the watchdog trips at the stall time, the tune's count kept */
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); tune_over(pre);
+    in.tune_other = 1;
+    unsigned n = 0;
+    while (!out.unkey && n < 3u * stall) { tick(); n++; }
+    CHECK(out.unkey && out.tripped == TXPR_NO_SWR && n >= stall - 1u && n <= stall + 1u,
+          "tune, reads failing: NO SWR READING after %u ticks (stall %u): %d", n, stall, out.tripped);
+    CHECK(p.tune_count == pre, "tune, reads failing: the tune's count kept (%u of %u)", p.tune_count, pre);
+    /* recovered before the stall: the count goes on, so the next over result trips */
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); tune_over(pre);
+    in.tune_other = 1; ticks(stall / 2u); in.tune_other = 0;
+    CHECK(!out.unkey && p.tune_count == pre, "tune, reads failing then good: no trip, count kept (%u)", p.tune_count);
+    tune_over(1);
+    CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "tune, reads back: the next over result trips: %d", out.tripped);
+    /* control: lifting the hold by clearing swr_tune instead would lose the count */
+    fresh(); swr_auto = 0; tick(); in.swr_tune = 1; key(); tune_over(pre);
+    in.swr_tune = 0; ticks(stall / 2u); in.swr_tune = 1;
+    CHECK(p.tune_count == 0, "control: swr_tune cleared resets the tune's count (%u)", p.tune_count);
 }
 
 /* vu-uncal: an unknown V/UHF reading passes the watt protection at the lowest step only, every other protection on */
@@ -983,25 +1336,128 @@ static void test_vu_uncal(void)
     CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "stepped up while keyed: the 25th unknown result trips");
 }
 
+/* tune-fix (21 Dec 2026, the owner's yes): plain TUNE at the lowest step, for an external tuner. For
+ * TXPR_TUNE_HOLD_MS of the key-up the SWR trip acts only over the board's tune limit (10), as in our own
+ * tuner's tune; after the hold, the normal trip. A normal key-up, or TUNE above the lowest step, never waits. */
+static void test_tune_hold(void)
+{
+    const unsigned hold = TXPR_TUNE_HOLD_MS / 10u;   /* ticks of 10 ms */
+    CHECK(TXPR_TUNE_HOLD_MS == 2000u, "the hold is 2 s: %u", (unsigned)TXPR_TUNE_HOLD_MS);
+    /* the normal trip's speed at SWR 8, threshold 3: the dose (1250 ms over (8/3)^2 = 7.1) in 18 ticks */
+    fresh(); swr_auto = 0; tick(); key(); in.lowest_step = 1;
+    unsigned n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n == 18, "a normal key-up at the lowest step: SWR 8 trips in 18 ticks: %u", n);
+    fresh(); swr_auto = 0; tick(); in.tune = 1; key(); n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n == 18, "TUNE above the lowest step: no hold, 18 ticks: %u", n);
+    /* the hold: SWR 8 (over 3, under the tune limit 10) for the hold's length, then the normal trip */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(8.0f, hold);
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "low-power TUNE: SWR 8 for the hold: no trip");
+    n = 0;
+    while (!out.unkey && n < 100) { swr(8.0f, 1); n++; }
+    CHECK(out.tripped == TXPR_VSWR_HIGH && n <= 18, "after the hold the normal trip acts: %u ticks", n);
+    /* the tune limit holds during the hold: 25 readings over 10 in a row trip */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(14.0f, 24); CHECK(!out.unkey, "hold: 24 over the tune limit: no trip");
+    swr(14.0f, 1);  CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "hold: the 25th over the tune limit trips");
+    /* each key-up starts its own hold: a re-key does not give a second hold over a trip's latch */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key();
+    swr(8.0f, hold); in.keyed = 0; tick(); in.keyed = 1; swr(8.0f, 18);
+    CHECK(!out.unkey, "a new key-up of the tune carrier: its own hold");
+    /* every other protection holds during the hold: the PA temperature, the audio clock */
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key(); swr(8.0f, 10);
+    in.temp_c = 70; swr(8.0f, 1);
+    CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "hold: the PA temperature still trips");
+    fresh(); swr_auto = 0; tick(); in.tune = 1; in.lowest_step = 1; key(); swr(8.0f, 10);
+    clock_stop = 1; swr(8.0f, 10);
+    CHECK(out.unkey && out.tripped == TXPR_NO_CLOCK, "hold: the audio clock watchdog still trips");
+    /* our own tuner's tune (swr_tune) keeps its own limit and counts: no hold on top */
+    fresh(); swr_auto = 0; in.fwd_w = in.shown_w = 5.0f; tick(); in.tune = 1; in.lowest_step = 1; in.swr_tune = 1; key();
+    swr(14.0f, 25); CHECK(out.unkey && out.tripped == TXPR_VSWR_HIGH, "the tuner's tune: 25 over its limit trip, as before");
+}
+
+/* one TUNE key-up of ms at the lowest step, an SWR result every `every` ms, then gap ms unkeyed;
+ * returns the latch at its end (a trip holds it through the gap, under TXPR_RELEASE_MS) */
+static txpr_reason_t tune_keyup(float s, unsigned ms, unsigned every, unsigned gap)
+{
+    in.tune = 1; in.lowest_step = 1; key(); in.swr = s;
+    for (unsigned t = 10; t <= ms; t += 10) { in.swr_new = (t % every) == 0; tick(); }
+    in.swr_new = 0;
+    const txpr_reason_t l = p.latch;
+    in.keyed = 0; in.key_req = 0;
+    for (unsigned t = 0; t < gap; t += 10) tick();
+    return l;
+}
+
+/* tune-fix-2 (tune-steps-review M1): the hold's time over the tune limit runs across TUNE key-ups, on #232's
+ * rule (every result over since the time was last 0), so short TUNE key-ups into an open or shorted antenna
+ * trip as one long one would; under the tune limit the hold still lets an external tuner search */
+static void test_tune_hold_keyups(void)
+{
+    /* five 1.5 s TUNE key-ups at SWR 14, a result every 100 ms (15 a key-up, under the 25 in a row) */
+    fresh(); swr_auto = 0; tick();
+    txpr_reason_t l = TXPR_OK;
+    for (unsigned k = 0; k < 5 && l == TXPR_OK; k++) l = tune_keyup(14.0f, 1500, 100, 300);
+    CHECK(l == TXPR_VSWR_HIGH, "five 1.5 s TUNE key-ups at SWR 14: the SWR trip (%d)", (int)l);
+    /* 0.4 s key-ups, unknown results (NaN counts as over, weighs 1), 200 ms apart: the time adds up */
+    fresh(); swr_auto = 0; tick();
+    l = tune_keyup(NAN, 400, 100, 200);
+    CHECK(l == TXPR_OK, "one 0.4 s TUNE key-up over the tune limit: no trip (%d)", (int)l);
+    unsigned k = 1;
+    while (l == TXPR_OK && k < 8) { l = tune_keyup(NAN, 400, 100, 200); k++; }
+    CHECK(l == TXPR_VSWR_HIGH && k <= 5, "0.4 s TUNE key-ups over the tune limit trip by the 5th: %u (%d)", k, (int)l);
+    /* a gap long enough for the time to fade to 0 starts it again */
+    fresh(); swr_auto = 0; tick();
+    tune_keyup(NAN, 400, 100, 200); tune_keyup(NAN, 400, 100, 3000);
+    l = tune_keyup(NAN, 400, 100, 200);
+    CHECK(l == TXPR_OK, "after 3 s unkeyed the time starts again: no trip (%d)", (int)l);
+    /* over the threshold, under the tune limit: the external tuner's search never trips */
+    fresh(); swr_auto = 0; tick(); l = TXPR_OK;
+    for (unsigned j = 0; j < 8 && l == TXPR_OK; j++) l = tune_keyup(8.0f, 1500, 100, 300);
+    CHECK(l == TXPR_OK, "eight 1.5 s TUNE key-ups at SWR 8 (under the tune limit 10): no trip (%d)", (int)l);
+}
+
+/* stall-guard-2, finding 2: the trips' and the faults' TX off drops PB1 and PA9 before any expander
+ * (I2C) write, so a guard firing mid-transfer still ends TX. */
+static void test_paoff_pins_first(void)
+{
+    char *g = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c");
+    CHECK(g != NULL, "the glue read");
+    const char *f = g ? strstr(g, "static void Pmr171TxProtect_PaOff(void)\n{") : NULL;
+    CHECK(f != NULL, "PaOff found");
+    const char *e = f ? strstr(f, "\n}\n") : NULL, *p = f ? strstr(f, "Pmr171TxSwitch_PinsLow();") : NULL;
+    const char *x = f ? strstr(f, "expander_set_bit(") : NULL;
+    CHECK(e && p && x && p < e && p < x, "PB1 and PA9 low before the expander writes");
+    free(g);
+}
+
 int main(void)
 {
     CHECK(TXPR_WATT_HF_DEFAULT == 20 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 20 W by default (21 Dec 2026), V/UHF cap 6 W");
     test_meters_fed();
+    test_reads_fail();
+    test_reads_adc1_fail();
+    test_reads_adc1_share();
     test_vu_uncal();
     test_temp();
     test_temp_setting();
     test_temp_keyed();
     test_temp_store();
+    test_paoff_pins_first();
     test_battery();
     test_swr();
     test_swr_tune();
     test_watt();
     test_tune_limits();
+    test_tune_reads_fail();
     test_tune_floor();
     test_swr_time();
     test_swr_floor();
     test_watt();
     test_swr_watt();
+    test_watt_time();
     test_range1_above12();
     test_step_down();
     test_timer();
@@ -1010,12 +1466,24 @@ int main(void)
     test_watchdogs();
     test_step_held();
     test_swr_step();
+    test_tune_hold();
+    test_tune_hold_keyups();
     test_power_store_step();
+    test_step30();
     /* tx-carrier-3, tx-review-5 finding 5: in steps, by the levels table; never a UHSDR level */
-    CHECK(txpr_level_held(25, 1) == 24 && txpr_step_set(25, 1) == 1, "stored level 25 in steps: step 1");
-    for (uint8_t l = 0; l < 25; l++)
-        CHECK(txpr_step_set(l, 1) == 25 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 25u - l);
+    CHECK(txpr_level_held(30, 1) == 29 && txpr_step_set(30, 1) == 1, "stored level 30 in steps: step 1");
+    for (uint8_t l = 0; l < 30; l++)
+        CHECK(txpr_step_set(l, 1) == 30 - l && txpr_level_held(l, 1) == l, "level %u: step %u", l, 30u - l);
     CHECK(txpr_step_set(25, 0) == 0 && txpr_step_set(4, 0) == 0 && txpr_level_held(25, 0) == 25, "not in steps: 0, level kept");
+    /* steps-30-fix-3 (#214 review point 3): a failed or out-of-range read of the TX power level is step 1 */
+    CHECK(txpr_level_held(TXPR_LEVEL_NOT_READ, 1) == 29 && txpr_step_set(TXPR_LEVEL_NOT_READ, 1) == 1,
+          "a failed read in steps: step %u", txpr_step_set(TXPR_LEVEL_NOT_READ, 1));
+    {
+        uint8_t l = TXPR_LEVEL_NOT_READ, t = TXPR_TUNE_AS_TX, d = 2u;   /* a 1-25 build's store */
+        (void)txpr_power_store_step(&l, &t, &d, 1);
+        CHECK(txpr_step_set(l, 1) == 1, "a failed read in a 1-25 store: step %u", txpr_step_set(l, 1));
+    }
+    CHECK(txpr_level_held(TXPR_LEVEL_NOT_READ, 0) < TXPR_OLD_LEVELS, "a failed read not in steps: a UHSDR level");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

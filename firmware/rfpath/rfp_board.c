@@ -65,6 +65,12 @@ int rfp_board_apply(const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *o
     return 1;
 }
 
+uint8_t rfp_board_steps_model(const rfp_board_inputs_t *in, uint8_t answer, const rfp_board_t *b)
+{
+    if (b == NULL) return RFP_BOARD_UNKNOWN;
+    if (answer == RFP_ASK_OWNRISK && rfp_board_known(b) && rfp_board_mismatch(in)) return in->saved_model;
+    return b->model;
+}
 int rfp_board_known(const rfp_board_t *b)
 {
     return row_for(b) != NULL;

@@ -12,6 +12,7 @@
     const s = last ? N.summary(last) : null;
     for (const id in BOX) $(id).checked = !!(last && (last.flags & BOX[id]));
     $('dsp-nb').checked = !!(s && s.nb);
+    if (window.PmrScreen) window.PmrScreen.noise(last ? { nr: !!(last.flags & N.F.NR), nb: !!(s && s.nb) } : null);   // dash-screen: NR and NB on the status line
     $('dsp-mode').textContent = s ? s.mode : '-';
     $('dsp-pulses').textContent = s ? String(s.pulses) : '-';
     if (s) { $('dsp-type').value = last.nr_type ? '1' : '0'; $('dsp-hz').value = s.hz; $('dsp-width').value = s.width; }
@@ -35,7 +36,7 @@
       if (s.noise) { last = s.noise; draw(); }
       say('Reading the DSP menu items...');
       try {
-        const got = await s.request(O.T.MENU_READ, { first: 0, count: 0xFFFF }, [O.T.MENU_END], O.T.MENU_ITEM);
+        const got = { items: await O.menuRead(s) };
         items = N.find(got.items);
         for (const k of ['gain', 'tc']) if (items[k]) $('dsp-' + k).value = (await s.request(O.T.SET_GET, { item: items[k].item }, [O.T.SETTING])).value;
         const missing = Object.keys(N.LABELS).filter(k => !items[k]).map(k => N.LABELS[k]);

@@ -73,6 +73,19 @@ static void test_stats(void)
     CHECK(b[0] == 0, "none for other modes");
 }
 
+static void test_stage(void)
+{
+    for (unsigned sel = 0; sel < 10u; sel++)
+    {
+        unsigned seen = 0;
+        CHECK(um_stage_row(0, sel, 10) == sel, "the selected row first (%u)", sel);
+        for (unsigned k = 0; k < 10u; k++) seen |= 1u << um_stage_row(k, sel, 10);
+        CHECK(seen == 0x3FFu, "each row once (%u)", sel);
+    }
+    CHECK(um_stage_row(1, 3, 10) == 0 && um_stage_row(3, 3, 10) == 2 && um_stage_row(4, 3, 10) == 4, "the rest top down");
+    CHECK(um_stage_row(0, 12, 10) == 0 && um_stage_row(9, 12, 10) == 9, "a selection off the rows: top down");
+}
+
 static void test_ft8(void)
 {
     um_slot_t sl = um_ft8_slot(0, 15000);
@@ -412,6 +425,7 @@ int main(void)
     test_text();
     test_stats();
     test_ft8();
+    test_stage();
     test_keys();
     test_wrap();
     printf("test_uimodes: %d checks, %d failed\n", checks, failed);

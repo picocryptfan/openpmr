@@ -125,7 +125,7 @@ static uint8_t named_mask(size_t i)
     if (i >= offsetof(chan_record_t, rx_hz) && i < offsetof(chan_record_t, rx_hz) + 8) return 0xFF;
     if (i == offsetof(chan_record_t, rx_mode) || i == offsetof(chan_record_t, tx_mode)) return 0xFF;
     if (i == offsetof(chan_record_t, flags)) return (uint8_t)CHAN_FLAG_SPLIT;
-    if (i == offsetof(chan_record_t, flags) + 3) return (uint8_t)(CHAN_FLAG_SKIP >> 24);
+    if (i == offsetof(chan_record_t, flags) + 3) return (uint8_t)((CHAN_FLAG_SKIP | CHAN_FLAG_TX_OFF) >> 24);
     if (i >= offsetof(chan_record_t, tx_ctcss) && i < offsetof(chan_record_t, tx_ctcss) + 8) return 0xFF;
     if (i == offsetof(chan_record_t, band)) return 0xFF;
     return 0;
@@ -178,7 +178,7 @@ int memmap_to_chan(const chan_record_t *r, bool with_raw, int step, uint8_t *p, 
         c.rx_hz = r->rx_hz; c.tx_hz = r->tx_hz; c.offset_hz = (int32_t)(r->tx_hz - r->rx_hz);
         c.mode = b[R_DMR] ? 9 : memmap_chan_mode_to_op(r->rx_mode);
         c.rx_tone = memmap_tone_dhz(r->rx_ctcss); c.tx_tone = memmap_tone_dhz(r->tx_ctcss);
-        c.flags = (r->flags & CHAN_FLAG_SKIP) ? OPROTO_CF_SKIP : 0;
+        c.flags = (uint8_t)(((r->flags & CHAN_FLAG_SKIP) ? OPROTO_CF_SKIP : 0) | ((r->flags & CHAN_FLAG_TX_OFF) ? OPROTO_CF_TX_OFF : 0));
         if (step >= 0) { c.have |= OPROTO_TAG_BIT(OPT_POWER_STEP); c.power_step = (uint8_t)step; }
         if (b[R_DMR]) {
             c.have |= OPROTO_TAG_BIT(OPT_DMR_OWN) | OPROTO_TAG_BIT(OPT_DMR_CALL) | OPROTO_TAG_BIT(OPT_DMR_TYPE) |
@@ -243,7 +243,10 @@ int memmap_from_chan(chan_record_t *rec, const struct oproto_chan *c, const stru
     }
     if (HAS(OPT_RX_TONE)) { int i = memmap_tone_index(c->rx_tone); if (i < 0) return OPE_BAD_VALUE; t.rx_ctcss = (uint32_t)i; }
     if (HAS(OPT_TX_TONE)) { int i = memmap_tone_index(c->tx_tone); if (i < 0) return OPE_BAD_VALUE; t.tx_ctcss = (uint32_t)i; }
-    if (HAS(OPT_FLAGS)) { if (c->flags & OPROTO_CF_SKIP) t.flags |= CHAN_FLAG_SKIP; else t.flags &= ~CHAN_FLAG_SKIP; }
+    if (HAS(OPT_FLAGS)) {
+        if (c->flags & OPROTO_CF_SKIP) t.flags |= CHAN_FLAG_SKIP; else t.flags &= ~CHAN_FLAG_SKIP;
+        if (c->flags & OPROTO_CF_TX_OFF) t.flags |= CHAN_FLAG_TX_OFF; else t.flags &= ~CHAN_FLAG_TX_OFF;   /* chan-txoff */
+    }
     if (b[R_DMR]) {
         if (HAS(OPT_NAME) && c->name_len) return OPE_BAD_VALUE;   /* a DMR channel's fields overlay the name */
         if (HAS(OPT_MODE) && !rec_is_dmr(rec)) memset(b + R_NAME, 0, R_DMR_END - R_NAME);

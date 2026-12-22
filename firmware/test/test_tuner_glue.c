@@ -1,0 +1,368 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Host tests of the fork's tuner glue (pmr171_tuner_glue.c), built with its relay writes
+ * on (PMR171_TUNER_RELAYS) against stubs (test/tunerglue_stub). A tune's TX check, its
+ * key-up, its band, the match it saves and the match recalled follow the frequency the
+ * radio transmits on (the glue's tx_hz(): split's TX VFO, XIT in receive, the CW carrier's
+ * offset), at the TUNE key, the tick and the recall; without split, XIT or CW, the dial.
+ * tune-split-2 (review of #174, finding 1): a split change, a VFO swap or a dial move
+ * between the tune's start and its key-up stops the tune (#175 review: the match is stored at
+ * the frequency the tune started on). fix-133-13 (master): the core ends the tune on any move
+ * of that frequency in the gaps, however small, so no move within a match's reach goes on.
+ */
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include <math.h>
+#include GLUE_SRC
+
+static int checks, failed;
+#define CHECK(c, what) do { checks++; if (!(c)) { failed++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, what); } } while (0)
+
+/* ---- the radio, as the glue sees it ---- */
+struct stub_ts ts;
+struct stub_df df;
+struct rfp_board pmr171_board = { TUN_PMR171, 2 };   /* the known PMR-171 row (rfp_board.c) */
+uint8_t pmr171_tot_timer;
+static int split;
+static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dial */
+static int32_t xit, cw_off;                 /* R/X's XIT; the CW carrier's offset from the dial (0 outside CW) */
+static uint32_t chk_hz, chk_all, refuse_hz; /* the last TX check's frequency; every check's (1: they differ); the one TX Lock refuses */
+static unsigned chk_n, keyups;
+static uint32_t keyed_hz;
+
+uint32_t RadioManagement_GetTXDialFrequency(void)   /* as radio_management.c: in RX, split's TX VFO; else the dial */
+{
+    return ts.txrx_mode != TRX_MODE_TX && split ? tx_dial : df.tune_new;
+}
+bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the TX VFO's dial (split) plus XIT */
+{
+    ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX;
+    df.tune_new = on ? (split ? tx_dial : rx_dial) + (uint32_t)xit : rx_dial;
+    if (on) { keyups++; keyed_hz = df.tune_new; }
+    return on;
+}
+uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tune at the lowest level, as before */
+bool Board_PttDahLinePressed(void) { return false; }
+bool CatDriver_CatPttActive(void) { return false; }
+int32_t Pmr171UiKeys_XitHz(void) { return xit; }
+int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return cw_off; }
+int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tune-fm28 (master): no FM from 28 MHz here */
+void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }
+txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
+{
+    (void)mode; (void)pa;
+    chk_all = chk_n == 0u || chk_all == hz ? hz : 1u;
+    chk_hz = hz;
+    chk_n++;
+    return hz == refuse_hz ? TXP_REFUSED_TX_LOCK : TXP_OK;
+}
+int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
+const sws_t *Pmr171SwrSweep_State(void) { return NULL; }
+void Pmr171MainView_TunerIcon(void) { }
+int Pmr171Codec_BusFree(void) { return 1; }
+void Pmr171Expander_WaitMs(unsigned ms) { (void)ms; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf (#255): every frequency here is HF */
+/* chan-txoff and recall-keyed (#251, #260): no channel, no scan, nothing waiting to apply here */
+int Pmr171ChanUi_TxOff(void) { return 0; }
+int Pmr171ChanUi_Scanning(void) { return 0; }
+int Pmr171ChanUi_KeyUpWait(void) { return 0; }
+void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
+
+/* the config store: the tuner memory */
+#define CFG_N 1000u
+static uint16_t cfg[CFG_N];
+static uint8_t cfg_set[CFG_N];
+uint16_t ConfigStorage_ReadVariable(uint16_t a, uint16_t *v)
+{
+    if (a >= CFG_N || !cfg_set[a]) return 1;
+    *v = cfg[a];
+    return 0;
+}
+uint16_t ConfigStorage_WriteVariable(uint16_t a, uint16_t v)
+{
+    if (a >= CFG_N) return 1;
+    cfg[a] = v; cfg_set[a] = 1;
+    return 0;
+}
+static uint16_t cfg_at(uint16_t a) { return cfg_set[a] ? cfg[a] : 0u; }
+static void put_rec(uint8_t b, uint16_t swr)   /* a band match in the record's old form, carried over by the load */
+{
+    const uint16_t v[4] = { 1u, 0x0101u, swr, 0u };
+    for (unsigned i = 0; i < 4; i++)
+        (void)ConfigStorage_WriteVariable((uint16_t)(EEPROM_PMR171_TUNER_MATCH + 4u * b + i), v[i]);
+    cfg_set[EEPROM_PMR171_TUNER_MEM] = 0;
+    Pmr171Tuner_LoadMatches();
+}
+static int rec_has(uint8_t b)   /* the record holds a valid match for band b */
+{
+    for (unsigned k = 0; k < TUN_MEM_N; k++) {
+        tun_match_t m;
+        if (tun_mem_decode(cfg_at(mem_id(2u * k)), cfg_at(mem_id(2u * k + 1u)), cfg_at(mem_id(2u * TUN_MEM_N + k)), k, &m) &&
+            m.stored && m.band == b)
+            return 1;
+    }
+    return 0;
+}
+static int mem_has(uint8_t b)
+{
+    for (unsigned k = 0; k < TUN_MEM_N; k++)
+        if (tn.mem[k].stored && tn.mem[k].band == b)
+            return 1;
+    return 0;
+}
+
+/* the expanders: a bus that answers */
+static void nodelay(void *c) { (void)c; }
+static const softi2c_bus_t bus = { .delay = nodelay };
+/* relays_set: as after a start-up sequence that ran (fix-26-7), so a tune's relays are known */
+expander_t pmr171_expanders = { .bus = &bus, .started = 1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH, .relays_set = 1u };
+/* fix-26-5's wiring row, as a stand-in: three groups, so latch() has a row; the pulse below ignores it */
+static const exp_relay_wiring_t wiring_row = { EXP_PMR171, 0u, 3u, { { 0 } }, NULL, 0u, 0u };
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant)
+{
+    (void)variant;
+    return model == EXP_PMR171 ? &wiring_row : NULL;
+}
+int expander_relays_set(const expander_t *ex) { return ex->relays_set; }
+const expander_init_t expander_startup[EXPANDER_COUNT];
+static uint16_t exp_out[EXPANDER_COUNT];
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+{
+    (void)ex;
+    exp_out[n] = (uint16_t)((exp_out[n] & ~mask) | (value & mask));
+    return EXP_OK;
+}
+uint16_t expander_output(const expander_t *ex, unsigned n) { (void)ex; return exp_out[n]; }
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
+                                       void (*wait_ms)(unsigned ms))
+{
+    (void)ex; (void)w; (void)g; (void)code; (void)wait_ms;
+    return EXP_OK;
+}
+/* relay-rest and relay-gate-2 (#255): the rest write, the rows' restart and the probe's reads, on a bus that answers */
+expander_status_t expander_relay_rest(expander_t *ex) { ex->rest_due = 0u; return EXP_OK; }
+expander_status_t expander_relay_restart(expander_t *ex) { (void)ex; return EXP_OK; }
+expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins)
+{
+    (void)ex; (void)n;
+    *pins = 0u;
+    return EXP_OK;
+}
+softi2c_status_t softi2c_write(const softi2c_bus_t *b, uint8_t addr7, const uint8_t *data, size_t len)
+{
+    (void)b; (void)addr7; (void)data; (void)len;
+    return SOFTI2C_OK;
+}
+
+/* ---- helpers ---- */
+static uint32_t now_ms;
+static void tick(void) { now_ms += 10u; (void)Pmr171Tuner_Tick(now_ms); }
+static void feed(float swr) { const float r = (swr - 1.0f) / (swr + 1.0f); Pmr171Tuner_Reading(1.0f, r * r); }
+static void run(void)   /* a tune to its end: SWR 3 in bypass, 1.2 on any other relays; then the unkey's ticks */
+{
+    unsigned i = 0;
+    do {
+        if (ts.txrx_mode == TRX_MODE_TX && ts.tune)
+            feed(rly.latched == rly.want && tn.state == TUN_TUNING && tn.sk_byp ? 3.0f : 1.2f);
+        tick();
+    } while ((Pmr171Tuner_Busy() || i < 2u) && ++i < 20000u);
+    CHECK(i < 20000u, "the tune ended");
+    for (unsigned k = 0; k < 5u; k++) tick();
+}
+static void run_to_start(void)   /* ticks until the tune has started (tun_start), before its key-up */
+{
+    for (unsigned i = 0; i < 2000u && !tuning; i++)
+        tick();
+    CHECK(tuning && keyups == 0u, "the tune started, not keyed yet");
+}
+static uint8_t end_res_now(uint8_t *band, uint8_t *state)
+{
+    uint8_t s = 0, b = 0, e = 0;
+    uint16_t w, r;
+    CHECK(Pmr171Tuner_State(&s, &b, &w, &r, &e), "a state");
+    if (band) *band = b;
+    if (state) *state = s;
+    return e;
+}
+static void reset(int sp)
+{
+    memset(cfg_set, 0, sizeof cfg_set);
+    split = sp;
+    rx_dial = 7100000u;   /* 40 m */
+    tx_dial = sp ? 14200000u : rx_dial;   /* 20 m in split */
+    xit = cw_off = 0;
+    ts = (struct stub_ts){ .txrx_mode = TRX_MODE_RX };
+    df.tune_new = rx_dial;
+    chk_n = keyups = 0; chk_hz = chk_all = keyed_hz = refuse_hz = 0;
+    pmr171_tuner_auto = PMR171_TUNER_AUTO_OFF;
+    pmr171_tuner_on = 0;
+    /* the glue's own state from the scenario before */
+    tuning = start_req = stop_req = pend_start = auto_pend = recall_req = rec_dirty = 0;
+    last_on = 0xFF; last_band = TUN_NO_BAND; end_res = TUN_RES_NONE;
+    Pmr171Tuner_LoadMatches();
+    for (unsigned k = 0; k < 5u; k++) tick();
+}
+static uint32_t want_hz(void) { return (split ? tx_dial : rx_dial) + (uint32_t)xit + (uint32_t)cw_off; }
+
+/* A tune refused by TX Lock on the frequency the radio transmits on: checked there, no key-up */
+static void refused(const char *what)
+{
+    refuse_hz = want_hz();
+    pmr171_tuner_on = 1;
+    (void)Pmr171Tuner_Key(1);
+    run();
+    printf("%s: checked %lu, want %lu\n", what, (unsigned long)chk_all, (unsigned long)refuse_hz);
+    CHECK(chk_n >= 1u && chk_all == refuse_hz, what);
+    CHECK(end_res_now(NULL, NULL) == TUN_RES_POLICY && keyups == 0u, what);
+}
+
+int main(void)
+{
+    CHECK(rfp_board_known(&pmr171_board) && Pmr171Tuner_Present(), "a PMR-171 with its tuner");
+    const uint8_t b40 = tun_band(7100000u), b20 = tun_band(14200000u);
+    CHECK(b40 != TUN_NO_BAND && b20 != TUN_NO_BAND && b40 != b20, "40 m and 20 m are tuner bands");
+    uint8_t band, state;
+
+    /* the tick's TX check (tun_start): on the TX VFO in split, with XIT in receive, with the CW offset */
+    reset(1);
+    refused("split TUNE: the TX check on the TX VFO");
+    reset(0);
+    xit = 2000;
+    refused("XIT TUNE: the TX check on the dial plus XIT");
+    reset(0);
+    cw_off = 700;
+    refused("CW TUNE: the TX check on the dial plus the CW offset");
+    reset(1);
+    xit = -1500;
+    cw_off = 700;
+    refused("split, XIT and CW TUNE: the TX check on the TX VFO plus both");
+
+    /* split, TUNE, allowed: keyed on the TX VFO, the tune's band 20 m; saved to 20 m, 40 m's match kept */
+    reset(1);
+    put_rec(b40, 130u);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run();
+    const uint8_t r2 = end_res_now(&band, NULL);
+    printf("split tune: result %u, %u readings\n", (unsigned)r2, (unsigned)tn.reads);
+    CHECK(chk_n >= 1u && chk_all == tx_dial, "split tune: the TX check on the TX VFO");
+    CHECK(keyups >= 1u && keyed_hz == tx_dial, "split tune: keyed on the TX VFO");
+    CHECK(band == b20 && tn.band == b20, "split tune: the tune's band is the TX VFO's");
+    CHECK(r2 == TUN_RES_MATCHED, "split tune: a match found");
+    CHECK(mem_has(b20) && rec_has(b20), "split tune: the match saved to the TX VFO's band");
+    CHECK(mem_has(b40) && rec_has(b40), "split tune: the RX VFO's band's match kept");
+
+    /* split, XIT and CW, allowed: every check on the same frequency in RX and keyed, keyed on the TX VFO plus XIT */
+    reset(1);
+    xit = 2000;
+    cw_off = 700;
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run();
+    (void)end_res_now(&band, NULL);
+    CHECK(chk_n >= 1u && chk_all == want_hz(), "split, XIT and CW tune: one TX check frequency, the carrier's");
+    CHECK(keyups >= 1u && keyed_hz == tx_dial + 2000u && band == b20 && mem_has(b20) && !mem_has(b40),
+          "split, XIT and CW tune: keyed on the TX VFO plus XIT, saved to 20 m");
+
+    /* the TUNE key: split, the match recalled is the TX VFO's band's (long TUNE, and the tuner switched on) */
+    reset(1);
+    put_rec(b20, 125u);
+    tick();
+    CHECK(strcmp(Pmr171Tuner_Key(1), tun_key_text(TUN_KEY_RECALL)) == 0, "split long TUNE: the TX VFO's band's match");
+    tick();
+    (void)end_res_now(&band, &state);
+    CHECK(state == TUN_MATCHED && band == b20 && keyups == 0u, "split long TUNE: 20 m's match switched in, no carrier");
+    reset(1);
+    put_rec(b20, 125u);
+    tick();
+    (void)Pmr171Tuner_Key(0);
+    tick();
+    (void)end_res_now(&band, &state);
+    CHECK(state == TUN_MATCHED && band == b20, "split, tuner on: 20 m's match recalled");
+    /* the recall follows a split change in RX: split off, 40 m (nothing stored): bypassed */
+    split = 0;
+    tick();
+    (void)end_res_now(&band, &state);
+    CHECK(state == TUN_BYPASSED, "split off: 40 m has no match, bypassed");
+
+    /* split, auto: the trigger counts in TX on the TX VFO; the tune after the unkey checks the TX VFO */
+    reset(1);
+    refuse_hz = tx_dial;
+    pmr171_tuner_on = 1;
+    pmr171_tuner_auto = 20u;   /* above SWR 2 */
+    tick();
+    ts.txrx_mode = TRX_MODE_TX;
+    df.tune_new = tx_dial;
+    for (unsigned k = 0; k < 8u; k++) { feed(3.0f); tick(); }
+    ts.txrx_mode = TRX_MODE_RX;
+    df.tune_new = rx_dial;
+    run();
+    CHECK(chk_n >= 1u && chk_all == tx_dial, "split auto tune: the TX check on the TX VFO");
+    CHECK(end_res_now(NULL, NULL) == TUN_RES_POLICY && keyups == 0u, "split auto tune: refused on the TX VFO, no key-up");
+
+    /* finding 1: a change between the tune's start and its key-up stops it, no carrier, nothing saved */
+    reset(1);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    split = 0;   /* split off (CAT or the menu) while the relays get ready */
+    run();
+    CHECK(keyups == 0u && end_res == TUN_RES_STOP, "split off before the key-up: the tune stopped, no carrier");
+    CHECK(!mem_has(b20) && !mem_has(b40) && !rec_has(b20), "split off before the key-up: no match saved");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    rx_dial = df.tune_new = 14200000u;   /* the dial moved to 20 m */
+    run();
+    CHECK(keyups == 0u && end_res == TUN_RES_STOP && !mem_has(b40) && !mem_has(b20),
+          "dial to another band before the key-up: the tune stopped, nothing saved");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    rx_dial = df.tune_new = 7150000u;   /* 50 kHz on the same band: outside the reach (35.5 kHz at 7.1 MHz) */
+    CHECK(7150000u - tn.hz > tun_reach_hz(&tn, tn.hz), "50 kHz is outside the reach");
+    run();
+    CHECK(keyups == 0u && end_res == TUN_RES_STOP && !mem_has(b40) && !rec_has(b40),
+          "dial 50 kHz on the same band before the key-up: the tune stopped, nothing saved");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    rx_dial = df.tune_new = 7110000u;   /* 10 kHz: within the reach, and still a move */
+    CHECK(7110000u - tn.hz <= tun_reach_hz(&tn, tn.hz), "10 kHz is within the reach");
+    run();
+    /* fix-133-13 (master's tuner.c, the glue's .hz): any move in the gaps ends the tune, within reach too */
+    CHECK(keyups == 0u && end_res == TUN_RES_STOP && !mem_has(b40) && !rec_has(b40),
+          "dial 10 kHz before the key-up: the tune stopped, nothing saved (fix-133-13)");
+
+    /* no split, XIT or CW: as before, the dial */
+    reset(0);
+    refused("no split TUNE: the dial checked and refused");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run();
+    (void)end_res_now(&band, NULL);
+    CHECK(chk_n >= 1u && chk_all == rx_dial && keyed_hz == rx_dial && band == b40 && mem_has(b40) && rec_has(b40),
+          "no split tune: on the dial, 40 m");
+    reset(0);
+    put_rec(b40, 125u);
+    tick();
+    (void)Pmr171Tuner_Key(0);
+    tick();
+    (void)end_res_now(&band, &state);
+    CHECK(state == TUN_MATCHED && band == b40, "no split, tuner on: 40 m's match recalled");
+
+    printf("tuner glue: %d checks, %d failed\n", checks, failed);
+    return failed != 0;
+}

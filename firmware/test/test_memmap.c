@@ -198,6 +198,15 @@ static void t_chan(void)
     struct oproto_chan n = { .have = OPROTO_TAG_BIT(OPT_NAME), .name_len = 3, .name = (const uint8_t *)"New" };
     CHECK(chan_set(21, &n, &b, buf2) == OPE_OK && !memcmp(ROM[21].name, "New\0", 4) && ROM[21].rx_hz == 146940000 && ROM[21].tx_ctcss == 9);
     CHECK(ROM[21]._pad3[0] == 0x33 && (ROM[21].flags & CHAN_FLAG_SKIP));
+    /* chan-txoff: the record's TX-off bit is FLAGS bit 1 both ways, named (not in raw) */
+    ROM[22] = ROM[20]; ROM[22].flags |= CHAN_FLAG_TX_OFF;
+    chan_init(&BE);
+    CHECK(memmap_chan_get(22, buf, 1022, &a) == OPE_OK && got(&a).flags == (OPROTO_CF_SKIP | OPROTO_CF_TX_OFF));
+    CHECK(got(&a).raw[0x4B] == 0);                               /* flags 0x48, its top byte 0x4B */
+    struct oproto_chan fl = { .have = OPROTO_TAG_BIT(OPT_FLAGS), .flags = OPROTO_CF_TX_OFF };
+    CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && (ROM[21].flags & CHAN_FLAG_TX_OFF) && !(ROM[21].flags & CHAN_FLAG_SKIP));
+    fl.flags = 0;
+    CHECK(chan_set(21, &fl, &b, buf2) == OPE_OK && !(ROM[21].flags & CHAN_FLAG_TX_OFF));
     /* offset alone moves TX; a new channel from RX alone is simplex FM */
     struct oproto_chan o = { .have = OPROTO_TAG_BIT(OPT_OFFSET_HZ), .offset_hz = 600000 };
     CHECK(chan_set(21, &o, &b, buf2) == OPE_OK && ROM[21].tx_hz == 147540000 && got(&b).offset_hz == 600000);
@@ -273,8 +282,9 @@ static void t_steps(void)
         const struct oproto_chan g = got(&a);
         CHECK((g.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && g.power_step == s && chanui_ext_step(3) == s);
     }
-    c.power_step = 26; c.rx_hz = 146000000;
-    CHECK(chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000 && chanui_ext_step(3) == 25);
+    c.power_step = OPROTO_CHAN_STEP_MAX + 1u; c.rx_hz = 146000000;   /* steps-30-fix (M2): 31, was 26 */
+    CHECK(OPROTO_CHAN_STEP_MAX == 30u && chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000
+          && chanui_ext_step(3) == OPROTO_CHAN_STEP_MAX);
     const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, 4 };
     CHECK(chan_set_ext(3, v1) == 0 && memmap_chan_get(3, buf, 1022, &a) == OPE_OK && got(&a).power_step == 6);
     /* chan-steps-3: a set without 0x0D keeps a channel's step, level and DCS; a slot not in use starts

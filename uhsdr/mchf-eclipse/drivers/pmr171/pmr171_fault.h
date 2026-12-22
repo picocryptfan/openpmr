@@ -9,10 +9,17 @@
 
 /* From the fault entries: watchdog (normal image), TX to RX, count, reset. */
 void Pmr171Fault_Reset(void) __attribute__((noreturn));
-/* Faults in a row before the boot was done (0 after a power-on). */
-uint32_t Pmr171Fault_BootFaults(void);
+/* Faults in a row before the boot was done (0 after a power-on). store-asks 2: at PMR171_FAULTS_CLOSE
+ * the store stays closed; a boot that gets through clears it below that, Reset store clears it. */
+uint32_t Pmr171Fault_Count(void);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
+/* store-v2-fix 1: faults that hit inside the store's own boot code (StoreBegin to StoreEnd) before
+ * the boot was done; a boot that gets through clears it. The store stays closed at PMR171_FAULTS_CLOSE. */
+uint32_t Pmr171Fault_StoreFaults(void);
+void Pmr171Fault_StoreBegin(void);
+void Pmr171Fault_StoreClear(void);   /* Reset store: the store's fault count to 0 */
+void Pmr171Fault_StoreEnd(void);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,
@@ -24,6 +31,8 @@ void Pmr171Fault_BootDone(void);
 void Pmr171Fault_WdgBoot(void);
 void Pmr171Fault_WdgStart(void);
 void Pmr171Fault_WdgKick(void);
+/* Thread mode: keyed 1, the IWDG's reload about 1.25 s (a hang the stall guard can't see); 0, about 32 s again. */
+void Pmr171Fault_WdgKeyed(int keyed);
 
 /* The heartbeat: the boot test's words at 0x20000000 (DTCM, linked by neither the
  * bootloader nor this image), read over SWD by tools/swd/run.py heartbeat:
@@ -54,5 +63,18 @@ void Pmr171Fault_HardFaultC(void);
 void Pmr171Fault_MemManageC(void);
 void Pmr171Fault_UsageFaultC(void);
 void Pmr171Fault_NmiC(void);
+
+/* The stall guard (issue #152): every TX protection runs in the main loop, so a main loop held up
+ * while keyed would stay on air until the IWDG (about 32 s). Each main loop pass (Pmr171Hb_Loop)
+ * marks it; SysTick, once a ms, counts the ms since the last mark while the TX switch is keyed
+ * (Pmr171TxSwitch_Keyed: set before PB1 or PA9 goes high, cleared once the unkey's steps have run) and, at
+ * PMR171_STALL_MS, writes the fault record (CFSR, HFSR and BFAR 0, IPSR 15, the interrupted code's
+ * stacked PC and LR) and calls Pmr171Fault_Reset: TX off, then a reset. 1 s is the starting value
+ * (#152, answer 2): it ships only once the longest keyed main-loop pass is measured (#151).
+ * SysTick (priority 0) can't see a stall in a priority-0 handler or with interrupts off: the IWDG covers
+ * those, at about 1.25 s while keyed (Pmr171Fault_WdgKeyed) and 32 s otherwise. */
+#define PMR171_STALL_MS 1000u
+/* From SysTick's entry: frame the stacked frame of the code it interrupted, keyed Pmr171TxSwitch_Keyed(). */
+void Pmr171Stall_Tick(const uint32_t *frame, int keyed);
 
 #endif

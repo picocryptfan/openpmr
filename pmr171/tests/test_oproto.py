@@ -287,6 +287,18 @@ def test_bad_payload_vectors_refused():
         assert e.value.code == {"bad_length": Err.BAD_LENGTH, "bad_value": Err.BAD_VALUE}[v["expect"]], v["name"]
 
 
+def test_tx_state_decodes():
+    """link-keyed-2: TX_STATE (0x34) from the radio while keyed is read, not refused as an unknown type."""
+    p = bytes((5, 0x81)) + struct.pack("<HHHHHHhHIBB", 1200, 0, 1000, 50, 2, 130, -32768, 13800, 14074000, 7, 0)
+    assert len(p) == 24
+    got = Decoder().feed(frame(T.TX_STATE, 0, p))
+    assert len(got) == 1 and got[0][:2] == (T.TX_STATE, 0)
+    f = decode_payload(got[0][0], got[0][2])
+    assert (f["band"], f["pins"], f["tx_hz"], f["pa_temp_x10"], f["supply_mv"]) == (5, 0x81, 14074000, -32768, 13800)
+    with pytest.raises(OprotoError):
+        decode_payload(T.TX_STATE, p[:23])
+
+
 def test_ft8_state_from_an_older_radio():
     assert decode_payload(T.FT8_STATE, struct.pack("<BBI", 1, 1, 45000)) == {"mode": 1, "clock": 1, "utc_ms": 45000}
 
@@ -561,6 +573,9 @@ _C992 = bytes((i * 7 + 3) & 0xFF for i in range(992))
 _LAST = bytes(range(40)) + b"\xff" * 24            # the last chunk, padded with 0xFF to 32
 _FF32 = b"\xff" * 32
 SPECS_15 = [
+    ("tx_state", T.TX_STATE, 0, {"band": 5, "pins": 0x81, "dac1": 1200, "dac2": 0, "factor_x1000": 1000, "fwd_dw": 50,
+                                 "rev_dw": 2, "swr_x100": 130, "pa_temp_x10": -32768, "supply_mv": 13800,
+                                 "tx_hz": 14074000, "mode": 7, "watt_limit": 0}),
     ("update_begin", T.UPDATE_BEGIN, 40, {"size": _IMG, "sha256": _SHA, "model": 6, "variant": 0, "chunk": 992, "first": _FIRST}),
     ("update_begin_unstated", T.UPDATE_BEGIN, 41, {"size": 32, "sha256": _SHA, "model": 255, "variant": 255, "chunk": 32, "first": _FIRST}),
     ("update_state", T.UPDATE_STATE, 0, {"state": 4, "reason": 0, "next": 1984, "size": _IMG, "sha256": _SHA,
@@ -578,6 +593,9 @@ SPECS_15 = [
     ("flash_data", T.FLASH_DATA, 46, {"offset": 0, "data": bytes(i & 0xFF for i in range(1020))}),
     ("update_get", T.UPDATE_GET, 48, {}),
     ("update_get_size", T.UPDATE_GET, 49, {"size": _IMG}),
+    # 1.6, app-rx-audio: the receive audio, format 2 (12 kHz), the counter at its wrap
+    ("audio_12k", T.AUDIO, 0, {"counter": 65535, "format": 2,
+                               "samples": struct.pack("<6h", 0, 1000, -1000, 32767, -32768, 1)}),
 ]
 
 
@@ -621,6 +639,7 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("audio_format_3", "bad_value", T.AUDIO, struct.pack("<HB", 1, 3) + bytes(4)),
 ]
 
 

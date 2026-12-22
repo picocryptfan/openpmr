@@ -45,8 +45,8 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
-static const st_opt_t o_tunepwr[] ST_BANK2 = { "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
-    "5", "4", "3", "2", "1", "as TX power", "" };   /* power-steps-3: the level index is 25 - step, 25 keep the TX step */
+static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
+    "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -141,6 +141,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "On by default: on TX and back, the on-screen knob items switch between their RX and TX ones." },
     { 309, 1, ST_NUM, 0, A, 1, 0, 20, 1, "Key beep", "", "off", NULL, NULL, "A short beep on each key." },
     { 308, 1, ST_NUM, 0, A, 1, 200, 3000, 25, "Beep pitch", " Hz", "", NULL, NULL, "The key beep's pitch." },
+    { ST_KEY_NONE + 58, 1, ST_NUM, 0, A, 1, 0, 30, 1, "Volume", "", "muted", NULL, NULL,   /* ctl-rx: the Audio panel's Volume (RXP_SVOL) */
+      "The speaker and headphone volume, as the Audio panel and the mute key set it." },
     { 10, 1, ST_NUM, 0, A, 1, 8, 30, 1, "Volume limit", "", "", NULL, NULL,
       "The highest the volume knob goes, for the speaker and headphones." },
     { 488, 1, ST_NUM, 0, A, 1, 50, 80, 2, "Handset volume", "", "", NULL, NULL,
@@ -185,8 +187,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The forward power an outside meter read at that step on FM." },
     { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
       "Transmit ends after this long, at every power level. Release PTT to key again." },
-    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 25, 1, "Tune power", "", "", o_tunepwr, NULL,
-      "The power step a tune uses, 1-25 (25 the most). Steps are not watts: none is measured yet." },
+    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
+      "The power step a tune uses, to the radio's top (red above 25). Steps are not watts: none is measured yet." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
@@ -217,6 +219,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Off by default: with translation off, or in CW, the line out carries a TX channel. On: muted on TX." },
     { 4, 3, ST_LIST, 0, A, 1, 0, 7, 1, "Tuning step", "", "", o_step, NULL,
       "The knob's step on the home screens. Pressing the knob changes it too." },
+    { ST_KEY_NONE + 59, 3, ST_NUM, 0, A, 1, 0, 100, 2, "RF gain", "", "", NULL, NULL,   /* ctl-rx: the RF and IF panel's RF gain (RXP_RFG) */
+      "The receiver's front end gain, as the RF and IF panel sets it. With preamp B it goes to 48." },
     { 375, 3, ST_LIST, 0, A, 1, 0, 5, 1, "AGC", "", "", o_agc, NULL, "How fast the receive gain follows the signal. Off holds it." },
     { 376, 3, ST_NUM, 0, A, 1, -20, 120, 1, "AGC threshold", " dB", "", NULL, NULL, "The AGC's knee: the level it starts to act at." },
     { 76, 3, ST_NUM, 0, A, 1, 0, 15, 1, "NB level", "", "", NULL, NULL, "How hard the noise blanker cuts pulses, with NB on." },
@@ -425,9 +429,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 499, 8, ST_ONOFF, 0, A, 1, 0, 1, 1, "Fan follows temp", "", "", o_offon, NULL,
       "On: the fan's speed follows the PA temperature. Off: it runs full once on." },
     { 566, 8, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "Antenna tuner", "", "", o_offon, NULL,
-      "The radio's own tuner, off by default. Tunes are held off for now: its relays are untested." },
+      "The radio's own tuner, off by default. Hold TUNE to tune. Its relays are untested on a radio." },
     { 567, 8, ST_LIST, ST_F_TX, A, 1, 14, 80, 1, "Auto tune at SWR", "", "", o_swr, NULL,
-      "Off by default. Else the tuner tunes when the SWR goes above this, once tunes are allowed." },
+      "Off by default. Else the tuner tunes when the SWR goes above this on a TX." },
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
@@ -478,6 +482,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The hop clock's hold, 5 to 300 s." },
     { ST_KEY_NONE + 2, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Firmware update", "", "", o_open, NULL,
       "Restarts the radio into its USB updater, after a confirm, for an update from the web app." },
+    { ST_KEY_NONE + 50, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Reset store", "", "", o_open, NULL,
+      "Shown when the store can't be used. Switch off and on first; else this erases it after a confirm." },   /* store-v3-fix: second in its group, after Firmware update, as panelsim's rs scenes press for it */
     { 671, 10, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "Model check", "", "", o_mask, h_mask,
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,
@@ -654,12 +660,23 @@ const st_group_t st_groups[ST_GROUPS] ST_BANK2 = {
     { "Broadcast FM", "Station, volume, presets." },
 };
 
+__attribute__((weak)) int32_t st_step_top(void) { return 0; }
+
+/* steps-30-fix-4 (#214 review point 6): Tune power's lowest level is 30 - the board's top step, so the steps
+ * above the top are not offered; its 30 stays "as TX power" */
+static int32_t row_lo(unsigned row, const st_entry_t *r)
+{
+    const int32_t t = row == ST_R_TUNE_PWR ? st_step_top() : 0;
+    return (t > 0 && r->hi - t > r->lo) ? r->hi - t : r->lo;
+}
+
 int32_t st_clamp(unsigned row, int32_t v)
 {
     if (row >= ST_ROWS)
         return 0;
     const st_entry_t *r = &st_table[row];
-    return v < r->lo ? r->lo : v > r->hi ? r->hi : v;
+    const int32_t lo = row_lo(row, r);
+    return v < lo ? lo : v > r->hi ? r->hi : v;
 }
 
 __attribute__((weak)) void st_row_text(unsigned row, int32_t v, char *buf, size_t n)   /* settings-g11: the glue defines it */
@@ -768,8 +785,8 @@ int32_t st_step(unsigned row, int32_t stored, int dir)
     if (row == ST_R_HOP_RATE)   /* settings-g7-10: the hop glue's rates alone, as UHSDR's case stepped them */
         return st_hop_rate(v, d);
     if (r->opt) {
-        const int32_t k = r->hi - r->lo + 1;
-        return r->lo + ((v - r->lo + d) % k + k) % k;
+        const int32_t lo = row_lo(row, r), k = r->hi - lo + 1;
+        return lo + ((v - lo + d) % k + k) % k;
     }
     const int32_t s = row == ST_R_HOP_START || row == ST_R_HOP_END ? st_hop_step_khz() : r->step > 0 ? r->step : 1;   /* settings-g7-10 */
     return st_clamp(row, v + ((r->flags & ST_F_REV) ? -d : d) * s);   /* up as shown */

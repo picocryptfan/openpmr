@@ -18,6 +18,9 @@
 #include <stdlib.h>
 #include <stdio.h>
 #include "radio_management.h"
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#include "pmr171_chanui_glue.h"   // review-251b R2
+#endif
 
 // PMR-171: no touch panel is fitted (UiLcdHy28_TouchscreenInit sets it absent and the
 // coordinate reads are compiled out), so no touch action ever opens a keypad: the file is
@@ -388,7 +391,13 @@ static void UiVk_BndSelVKeyCallBackShort(uint8_t KeyNum, uint32_t param)
 	{
 		if(band_enabled[param])
 		{
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			const uint32_t chan_from = df.tune_new;
+#endif
 			UiDriver_SelectBandMemory(get_active_vfo(), param);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			Pmr171ChanUi_FreqMoved(chan_from, df.tune_new); // review-251b R2
+#endif
 		}
 	}
 }
@@ -660,7 +669,13 @@ static void UiVk_FSetNumKeyVKeyCallBackShort(uint8_t KeyNum, uint32_t param)
 			// changes the frequency).
             uint16_t vfo_sel = get_active_vfo();
 			vfo[vfo_sel].band[band_scan].dial_value=freq;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			const uint32_t chan_from = df.tune_new;
+#endif
 			UiDriver_SelectBandMemory(vfo_sel, band_scan);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			Pmr171ChanUi_FreqMoved(chan_from, df.tune_new); // review-251b R2
+#endif
 		}
 		break;
 	default:
@@ -777,7 +792,11 @@ static void UiVk_ModSelVKeyCallBackShort(uint8_t KeyNum, uint32_t param)
 		switch(param&0xff)
 		{
 		case DEMOD_CW:
+#ifdef PMR171_BOARD
+			ts.cw_lsb=false;   // PMR-171: CW has no side (cw-r-cat)
+#else
 			ts.cw_lsb=param2nd;
+#endif
 			break;
 		case DEMOD_SAM:
 			ads.sam_sideband = param2nd;

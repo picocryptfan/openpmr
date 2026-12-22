@@ -142,11 +142,15 @@ static void t_lineout(void)
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define DEMOD_SAM 6
-#define PA_LEVEL_TUNE_KEEP_CURRENT 25
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30   /* steps-30-fix (L4): radio_management.h's, past the 30 steps */
+#include "txprotect.h"
+_Static_assert(PA_LEVEL_TUNE_KEEP_CURRENT == TXPR_TUNE_AS_TX, "steps-30-fix (L4): the stub's tune level is the firmware's");
 typedef struct BandInfo BandInfo;
 static struct { uint32_t tune_new; } df = { 28400000u };
 static int tx_disabled, sw_tune_seen = -1;
 static bool RadioManagement_FmRefuse(void) { return false; }
+static int chan_wait;   /* recall-keyed-8: Pmr171ChanUi_KeyUpWait, a scan or a channel request not yet applied */
+static int Pmr171ChanUi_KeyUpWait(void) { return chan_wait; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled != 0; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; ts.power_level = lvl; return true; }
@@ -398,8 +402,17 @@ int main(void)
         ts.dmod_mode = DEMOD_CW;
         ts.cw_offset_mode = 7; ts.cw_lsb = 1; ts.tune = 1; ts.cw_sidetone_freq = 650;
         (void)txc_fill(&in, 7030000u);
-        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 1 && in.tune == 1 && in.cw_sidetone_hz == 650,
+        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 0 && in.tune == 1 && in.cw_sidetone_hz == 650,
               "CW inputs: %u %u %u %u", in.cw_offset_mode, in.cw_lsb, in.tune, (unsigned)in.cw_sidetone_hz);
+        {   /* cw-r-cat: CW has no side: ts.cw_lsb never moves the carrier, offset modes 0-5 and SHIFT 6-8 */
+            int m, t;
+            for (m = 0; m <= 8; m++) for (t = 0; t <= 1; t++) {
+                int32_t a, b;
+                ts.cw_offset_mode = m; ts.tune = t; ts.cw_lsb = 0; (void)txc_fill(&in, 7030000u); a = txc_cw_offset(&in);
+                ts.cw_lsb = 1; (void)txc_fill(&in, 7030000u); b = txc_cw_offset(&in);
+                CHECK(a == b, "CW carrier moved with cw_lsb: offset mode %d tune %d: %ld Hz, %ld Hz", m, t, (long)a, (long)b);
+            }
+        }
         /* fix-130-1: the receiver a pitch below the dial in CW-U and above it in CW-L, the screen on the dial, every mode */
         for (uint8_t om = 0; om <= 8; om++)
             for (uint8_t side = 0; side < 2; side++)
@@ -499,6 +512,13 @@ int main(void)
         const int ptt = Pmr171TxCarrier_Key(df.tune_new);
         CHECK(ptt == 0, "FM 28.4 MHz, a key-up that isn't a tune: keyed as before (%d)", ptt);
         Pmr171TxCarrier_Abort(rx_tune);
+        chan_wait = 1;   /* recall-keyed-8: a tune while a channel request waits: refused before the switch */
+        sw_tune_seen = -1;
+        ts.dmod_mode = DEMOD_USB;
+        ts.tune = RadioManagement_Tune(true);
+        CHECK(!ts.tune && sw_tune_seen == -1 && ts.txrx_mode == TRX_MODE_RX,
+              "a tune with a channel request waiting: refused (tune %d, seen %d)", ts.tune, sw_tune_seen);
+        chan_wait = 0;
         static const struct { uint8_t mode; int lock; const char *name; } c[3] = {
             { DEMOD_FM, 0, "FM" }, { DEMOD_USB, 0, "USB" }, { DEMOD_USB, 1, "USB, TX lock" } };
         for (unsigned k = 0; k < 3u; k++)
