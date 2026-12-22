@@ -784,7 +784,15 @@ void Pmr171Tuner_PowerOff(void)
     if (tuning)
         end_tune();   /* unkeyed */
     pend_start = start_req = auto_pend = 0;
-    mode_back();      /* the user's mode in the save, whatever the TX state: the radio is going down */
+    /* keyed-mode (Aram on #27): a mode change while keyed is refused (RadioManagement_SetDemodMode), so a radio
+     * still keyed here, the tune's unkey not run yet, is unkeyed first by the TX switch's own unkey; then the
+     * user's mode goes in the save.  Every power-off path asks for RX first, so this is the fallback. */
+    if (ts.txrx_mode == TRX_MODE_TX && RadioManagement_SwitchTxRx_Possible()) {
+        ts.ptt_req = false;
+        RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
+    }
+    if (ts.txrx_mode != TRX_MODE_TX)
+        mode_back();  /* the user's mode in the save; still keyed (no switch possible), the hold stays */
 }
 
 int Pmr171Tuner_Icon(void)

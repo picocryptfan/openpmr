@@ -22,7 +22,11 @@ static int checks, failed;
 struct stub_ts ts;
 struct stub_df df;
 /* the tune's CW carrier (#27): the mode set and given back, the filter path kept */
-void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
+void RadioManagement_SetDemodMode(uint8_t m) { if (ts.txrx_mode != TRX_MODE_TX) ts.dmod_mode = m; }   /* #311: refused keyed */
+static int unkey_late;   /* keyed-mode: the tune's off leaves TX, as when the switch can't run at once */
+static unsigned switches;
+bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
+void RadioManagement_SwitchTxRx(uint8_t m, bool t) { (void)t; ts.txrx_mode = m; switches++; }
 void UiDriver_UpdateDisplayAfterParamChange(void) {}
 void AudioDriver_SetProcessingChain(uint8_t m, bool r) { (void)m; (void)r; }
 uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t m) { (void)m; return 0; }
@@ -44,6 +48,7 @@ uint32_t RadioManagement_GetTXDialFrequency(void)   /* as radio_management.c: in
 bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the TX VFO's dial (split) plus XIT */
 {
     if (on && refuse_n) { refuse_n--; refusals++; return false; }   /* refused: RX as it was */
+    if (!on && unkey_late) return false;                             /* off asked, TX still on */
     ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX;
     df.tune_new = on ? (split ? tx_dial : rx_dial) + (uint32_t)xit : rx_dial;
     if (on) { keyups++; keyed_hz = df.tune_new; }
@@ -522,5 +527,22 @@ int main(void)
     CHECK(!Pmr171Tuner_AutoArmed(), "the tuner off: not armed");
 
     printf("tuner glue: %d checks, %d failed\n", checks, failed);
+    /* keyed-mode: a power-off with the tune's CW carrier keyed and its unkey not run yet ends unkeyed by the
+     * TX switch, the user's mode back for the save (a keyed mode change is refused, #311) */
+    reset(0);
+    const uint8_t user_mode = ts.dmod_mode;
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    for (unsigned i = 0; i < 2000u && keyups == 0u; i++)
+        tick();
+    CHECK(user_mode != DEMOD_CW && ts.txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW, "power-off keyed: the tune's CW carrier keyed");
+    unkey_late = 1;
+    switches = 0;
+    Pmr171Tuner_PowerOff();
+    unkey_late = 0;
+    CHECK(ts.txrx_mode == TRX_MODE_RX && switches == 1u && !ts.ptt_req, "power-off keyed: unkeyed by the TX switch");
+    CHECK(ts.dmod_mode == user_mode, "power-off keyed: the user's mode in the save, not the tune's CW");
+    printf("tuner glue keyed-mode: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

@@ -1140,6 +1140,15 @@ static void CatDriver_HandleCommands()
         {
             resp[0] = 0; // ACK
             bc = 1;
+#ifdef PMR171_BOARD
+            if (ts.txrx_mode == TRX_MODE_TX)
+            {
+                // cat-mode-keyed: no mode change while keyed, as stock CAT, the link, Bluetooth, the Mode key and the menu
+                // (a keyed USB to AM skipped the AM power cap, to FM widened past the TX range check, to CW moved the LO)
+                resp[0] = 0xFF; // NACK
+                break;
+            }
+#endif
 
             uint8_t new_mode = ts.dmod_mode;
             bool new_cwlsb = ts.cw_lsb;
