@@ -102,7 +102,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->tx_ms = 0;
         p->swr_count = 0;
         p->watt_count = 0;
-        p->hot_keyed = 0;
+        p->hot_keyed = keyed && p->hot_idle;   /* band-drive-3: hot at the last unkeyed tick: held from the key-up */
         p->swr_wait_ms = 0;
     }
     /* a trip holds until TXPR_RELEASE_MS pass unkeyed with no key request, so a
@@ -142,6 +142,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const _Bool bat_ok = b && in->bat_known &&
                          in->bat_10mv >= b->bat_min_10mv && in->bat_10mv <= b->bat_max_10mv;
 
+    if (!keyed)   /* band-drive-3: at the keyed step-down's point, so the next key-up starts at the lowest level */
+        p->hot_idle = temp_ok && in->temp_c >= tlim - b->temp_drop_k;
     /* the bounds, with their hysteresis; an unknown reading leaves the state */
     if (temp_ok) {
         if (in->temp_c >= tlim)
@@ -284,6 +286,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     out->unkey     = keyed && (p->latch != TXPR_OK || !b);
     out->pa_off    = keyed && (p->latch != TXPR_OK || !b);   /* every trip */
     out->power_min = keyed && p->hot_keyed;
+    out->hold_next = !keyed && p->hot_idle;
     if (!keyed) {
         p->watt_pass = 0;
         p->pass_ms = 0;

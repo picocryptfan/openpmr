@@ -599,7 +599,7 @@ BAD_PAYLOAD_15 = [
     ("update_state_short", "bad_length", T.UPDATE_STATE, bytes(45)),
     ("update_state_long", "bad_length", T.UPDATE_STATE, bytes(47)),
     ("update_state_state", "bad_value", T.UPDATE_STATE, b"\x0a" + bytes(45)),
-    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x09" + bytes(44)),
+    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x0a" + bytes(44)),
     ("update_chunk_no_data", "bad_length", T.UPDATE_CHUNK, bytes(8)),
     ("update_chunk_31", "bad_length", T.UPDATE_CHUNK, bytes(8 + 31)),
     ("update_chunk_48", "bad_length", T.UPDATE_CHUNK, bytes(8 + 48)),

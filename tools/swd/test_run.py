@@ -618,6 +618,12 @@ def test_heartbeat_fault_and_stopped(rig):
     assert p.returncode == 3 and "no magic (0xffffffff)" in p.stdout
 
 
+def test_heartbeat_stall_named(rig):
+    hb(rig, **{"0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC, "0x20000028": 15, "0x20000008": 7})
+    p = rig.run("heartbeat")
+    assert "exception 15 SysTick: the stall guard, a keyed main loop held up (issue #152)" in p.stdout, p.stdout
+
+
 def test_gpio_label_and_decode(rig):
     assert "needs --label" in rig.run("gpio").stdout
     assert "label must be" in rig.run("gpio", "--label", "R X").stdout

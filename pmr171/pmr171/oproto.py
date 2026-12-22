@@ -1100,7 +1100,8 @@ UPD_STOCK_END = 0x160000                         # 1,441,792 bytes: the end of s
 UPD_FLAG_STOCK = 0x01                            # UPDATE_BEGIN's flags byte (sent only when set): the maker's firmware
 UPD_STATES = ("idle", "confirm up", "refused", "erasing", "receiving", "checking", "vectors", "done", "failed", "waiting")
 UPD_REASONS = ("none", "transmitting", "a TX request waits", "battery under the warning level",
-               "battery under the floor", "model", "image checks", "flash error", "SHA-256")
+               "battery under the floor", "model", "image checks", "flash error", "SHA-256",
+               "settings not saved")
 UPD_ACKS = ("OK", "bad CRC", "not the next offset", "flash error")
 _UPD_TYPES = {T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ, T.FLASH_DATA,
               T.UPDATE_GET}

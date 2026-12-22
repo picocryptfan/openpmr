@@ -2543,6 +2543,30 @@ void Pmr171UiApps_UpdateAskSerial(void)
     Pmr171UiApps_UpdateAsk();
 }
 
+static int fu_save_ok;
+static void fu_blank_draw(void) { rect(0, 0, W, 240, col(C()->bg)); }
+static void fu_saved_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg);
+    rect(0, 0, W, 240, bg);
+    fu_centre(30, fu_notice_title, col(c->fg), bg, F17B);
+    fu_centre(84, fu_save_ok ? FU_SAVED : FU_NOT_SAVED, col(fu_save_ok ? c->fg : c->red), bg, F11);
+}
+
+void Pmr171UiApps_UpdateSaving(void)
+{
+    if (C() != NULL)
+        banded(0, 240, fu_blank_draw);
+}
+
+void Pmr171UiApps_UpdateSaved(int ok)
+{
+    fu_save_ok = ok;
+    if (C() != NULL)
+        banded(0, 240, fu_saved_draw);
+}
+
 void Pmr171UiApps_UpdateGo(void)
 {
     if (C() != NULL)

@@ -50,7 +50,8 @@ enum fw_link { FW_LINK_USB = 0, FW_LINK_BT = 1 };
 enum fw_state { FW_S_IDLE = 0, FW_S_CONFIRM = 1, FW_S_REFUSED = 2, FW_S_ERASING = 3, FW_S_RECEIVING = 4,
                 FW_S_CHECKING = 5, FW_S_VECTORS = 6, FW_S_DONE = 7, FW_S_FAILED = 8, FW_S_WAITING = 9 };
 enum fw_reason { FW_R_NONE = 0, FW_R_TX = 1, FW_R_TX_PENDING = 2, FW_R_BATTERY = 3, FW_R_FLOOR = 4,
-                 FW_R_MODEL = 5, FW_R_IMAGE = 6, FW_R_FLASH = 7, FW_R_SHA = 8 };
+                 FW_R_MODEL = 5, FW_R_IMAGE = 6, FW_R_FLASH = 7, FW_R_SHA = 8,
+                 FW_R_NOT_SAVED = 9 /* the app's, with the confirm's state: the update goes on */ };
 /* UPDATE_ACK's status */
 enum fw_ack_status { FW_A_OK = 0, FW_A_CRC = 1, FW_A_OFFSET = 2, FW_A_FLASH = 3 };
 

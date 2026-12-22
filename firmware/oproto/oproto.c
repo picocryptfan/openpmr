@@ -1060,7 +1060,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.upd_state.state = r8(&r); m->u.upd_state.reason = r8(&r); m->u.upd_state.next = r32(&r); m->u.upd_state.size = r32(&r);
         memcpy(m->u.upd_state.sha256, rbytes(&r, 32u), 32u);
         m->u.upd_state.erased = r8(&r); m->u.upd_state.to_erase = r8(&r); m->u.upd_state.held = r16(&r);
-        if (m->u.upd_state.state > OPROTO_UPD_WAITING || m->u.upd_state.reason > OPROTO_UPD_WHY_SHA) return OPE_BAD_VALUE;
+        if (m->u.upd_state.state > OPROTO_UPD_WAITING || m->u.upd_state.reason > OPROTO_UPD_WHY_NOT_SAVED) return OPE_BAD_VALUE;
         break;
     case OP_UPDATE_CHUNK:
         if (n < 8u || !upd_chunk_ok((uint32_t)(n - 8u))) return OPE_BAD_LENGTH;

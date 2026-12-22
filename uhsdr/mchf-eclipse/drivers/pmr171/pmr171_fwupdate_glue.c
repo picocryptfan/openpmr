@@ -56,9 +56,23 @@ static uint8_t su_model_for(const fw_begin_t *b)
     return su_model(b, pmr171_rfpath_model, read, m.model);
 }
 
+static int go_ready(void *x) { (void)x; return Pmr171Update_HasWriter(); }
+/* the power-off save, its text on a clear screen, not over the notice */
+static int go_save(void *x) { (void)x; Pmr171UiApps_UpdateSaving(); return UiDriver_SaveForRestart() ? 0 : 1; }
+/* the save's result on screen; a failed one told to the link too (it goes out during the second) */
+static void go_saved(void *x, int ok)
+{
+    (void)x;
+    Pmr171UiApps_UpdateSaved(ok);
+    if (!ok) su_tell(OPROTO_UPD_CONFIRM, FW_R_NOT_SAVED);
+    HAL_Delay(1000);   /* then the writer's screen */
+}
+static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
+
 /* The confirm's Yes: su_go's checks (a writer in this image, the floor on one battery reading), then in stock mode
- * OpenPMR's store (10-13) erased, then the writer (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when
- * a check refused: the reason, or 0 (no writer in this image: nothing changed, refused with no reason). */
+ * OpenPMR's store (10-13) erased; then su_yes: the power-off save (none in stock mode: it would write the store
+ * back after the erase), then the writer (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when a check
+ * refused: the reason, or 0 (no writer in this image: nothing changed, refused with no reason). */
 uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
@@ -66,7 +80,8 @@ uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
     const uint8_t r = su_go(&h, img, port == 1 ? FW_LINK_BT : FW_LINK_USB, su_model_for(img), 0, battery_mv(),
                             Pmr171Update_HasWriter(), store_erase, NULL);
     if (r != FW_R_NONE) return r == SU_R_NO_WRITER ? FW_R_NONE : r;
-    Pmr171Update_Handoff(&h);
+    const su_yes_hooks_t k = { go_ready, go_save, go_saved, go_handoff, &h };
+    su_yes(img->stock, &k);
     return FW_R_NONE;        /* not reached: su_go found the writer */
 }
 

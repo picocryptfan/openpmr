@@ -625,7 +625,7 @@ static void glue_set_level(uint8_t cmd, int32_t v)
     case CAT_REF_LEVEL:     /* 0x23: the spectrum/waterfall reference. 1..20 -> the AGC floor row
                              * (scope_set_floor); higher raises the trace/colours. Echoed in 0x2E
                              * (CAT_P_REF). Stays set until changed; the AGC still tracks around it. */
-        pmr171_ref_level = (uint8_t)(v < 1 ? 1 : v > 20 ? 20 : v);
+        pmr171_ref_level = cat_ref_level(v);
         scope_set_floor((float)pmr171_ref_level);
         break;
     default: {
@@ -666,6 +666,9 @@ static uint8_t glue_fill_status(uint8_t out[27])
                       : ts.rit_value > MAX_RIT_VALUE ? MAX_RIT_VALUE : ts.rit_value);
     s.vfo_b  = on_b;                  /* d11: the VFO, 0 A, 1 B, as the stock */
     s.high_power = ts.power_level == PA_LEVEL_FULL;
+    /* d21 bit6, ours: the tuner setting, on every band (a short TUNE press toggles it on V/UHF
+     * too, where tun_band finds no band and nothing is recalled); 0 in an image with no tuner. */
+    s.tuner_on = Pmr171Tuner_Present() && pmr171_tuner_on != 0;
     /* bt, gps, lora, ecompass: no such hardware support in UHSDR, reported off.
      * cat-fill: XIT, filter, span, volts, the RTC's time and the meters as the stock's builder reads them */
     RTC_TimeTypeDef t;
@@ -734,8 +737,8 @@ static uint8_t glue_fill_params(uint8_t out[30])
     out[CAT_P_HVOL]   = rxp_param_byte(r, RXP_HVOL, ab, pmr171_hvol);
     out[CAT_P_MIC]    = ts.tx_gain[TX_AUDIO_MIC];
     out[CAT_P_CMP]    = (uint8_t)(ts.tx_comp_level + 1);   /* cat-fill: as 0x10 sets it */
-    out[CAT_P_REF]    = (uint8_t)(0x15 - pmr171_ref_level);   /* 0x23 readback; wire = 0x15 - level */
-    out[CAT_P_SPEC_SPEED] = ts.scope_speed >= 1 && ts.scope_speed <= 30 ? (uint8_t)(31 - ts.scope_speed) : 0;
+    out[CAT_P_REF]    = cat_p_ref(pmr171_ref_level);   /* 0x23 read back (cat_dispatch.h) */
+    out[CAT_P_SPEC_SPEED] = cat_p_spec_speed(ts.scope_speed);   /* 0x24 read back */
     out[CAT_P_17]     = (uint8_t)ts.fm_subaudible_tone_gen_select;   /* 0x26's d0, d1 */
     out[CAT_P_18]     = (uint8_t)ts.fm_subaudible_tone_det_select;
     out[CAT_P_BASS]   = rxp_param_byte(r, RXP_BAS, ab, ts.dsp.bass_gain);
@@ -816,6 +819,7 @@ static const struct cat_radio_ops glue_ops = {
     .power_off   = glue_power_off,
     .in_tx       = glue_in_tx,
     .tick        = glue_tick,
+    .now_ms      = HAL_GetTick,          /* the parsers' idle drop */
     .cal_get     = glue_cal_get,
     .cal_set     = glue_cal_set,
 };

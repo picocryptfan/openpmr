@@ -39,6 +39,7 @@
 #define EXP_STROBE_LOW_NIBBLE   (1u << 14)
 #define EXP_STROBE_HIGH_NIBBLE  (1u << 10)
 #define EXP_LATCH_SEL(g)        (1u << (12u + (g)))  /* row 6: group g's select */
+#define EXP_REST_RETRIES        3u  /* relay-rest: retries of a NACKed last write of a relay sequence */
 #define EXP_STROBE_WAIT         8u  /* bus half-bit delays per millisecond of the sequence's
                                      * waits when no millisecond wait is given (host) */
 
@@ -69,6 +70,12 @@ typedef struct {
     uint8_t fm_audio;                /* 1 while expander_fm_audio allows its bits */
     uint32_t fm_refused;             /* moves of the held FM bits refused to other callers */
     uint8_t relays_set;              /* fix-26-7: 1 once expander_relay_startup ran a whole sequence, every write acked */
+    uint8_t rest_due;                /* bit n (rows 5, 6): a relay sequence's last write NACKed, its retries
+                                      * too: the chip may hold a strobe low, a coil driven; the shadow holds
+                                      * the rest value, which expander_relay_rest writes again */
+    uint16_t strobes;                /* relay-master-2: row 5's strobe bits, at rest high, of the relay wiring row in
+                                      * use (expander_relay_startup, expander_relay_pulse); 0 from expander_start
+                                      * until a row is given: no strobe known, row 5's shadow is its rest */
 } expander_t;
 
 /* Broadcast FM audio (docs/reports/radio-trace.md § 2): expander 5 bits 9 and 13,
@@ -104,10 +111,14 @@ const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant);
  * bit 14; 4-11 and 12-19: exp 5 bit 10, and for 4-11 exp 6 bit 13 low after), 10 ms on wait_ms (0: bus
  * delays), the strobe high again (group 0: and exp 6 bit 12).  No code is put back.  Group 1's strobe goes
  * high at the end too, where the stock leaves it low until the next group-2 pulse: rows 5 and 6 end at
- * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started. */
+ * their rest levels, which the TX-side checks need.  Rows 5 and 6 must have started.
+ * relay-rest: a NACKed last write on row 5 or 6 is retried EXP_REST_RETRIES times, then marked in
+ * rest_due; while a row is marked, the pulse first tries expander_relay_rest and, failing, moves nothing
+ * (EXP_IO). */
 /* fix-26-6: w's start-up sequence (the stock's, row 45, for the PMR-171), after expander_start and the board's
  * identity; waits through wait_ms (0: EXP_STROBE_WAIT bus delays per ms).  w NULL or no sequence: EXP_OK, nothing
- * written.  EXP_NOT_STARTED unless rows 5 and 6 started; EXP_IO on a failed write, and row 5 is marked not started. */
+ * written.  EXP_NOT_STARTED unless rows 5 and 6 started; EXP_IO on a failed write, and row 5 is marked not started.
+ * relay-rest: its last writes are retried and marked in rest_due as the pulse's are. */
 expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_t *w, void (*wait_ms)(unsigned ms));
 /* fix-26-7: 1 only when expander_relay_startup ran a row's whole sequence with every write acknowledged since
  * expander_start, and rows 5 and 6 are still started: the relays sit where the sequence left them.  0 for no
@@ -115,6 +126,14 @@ expander_status_t expander_relay_startup(expander_t *ex, const exp_relay_wiring_
 int expander_relays_set(const expander_t *ex);
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code,
                                       void (*wait_ms)(unsigned ms));   /* w NULL or g past its groups: EXP_BADARG */
+/* relay-rest (#227 review, follow-up 1): one write of each row marked in rest_due, its shadow (the rest
+ * value), started or not; an acknowledged write clears the mark.  No waits, no retries: the caller's next
+ * safe point (the tuner tick, the key-up check) calls again.  EXP_OK: nothing marked now. */
+expander_status_t expander_relay_rest(expander_t *ex);
+/* relay-gate-2 (review-255, 3.1): rows 5 and 6 that didn't start (their start-up writes NACKed, or a failed
+ * relay start-up, fix-26-6) are started again: the shadow (never written since, put() refuses a row not
+ * started), the polarity and the config.  No relay pulse.  EXP_OK when both rows have started. */
+expander_status_t expander_relay_restart(expander_t *ex);
 
 /* Output bits under mask take value's bits; the others keep the shadow. */
 expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value);

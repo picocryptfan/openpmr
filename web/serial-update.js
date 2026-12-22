@@ -24,6 +24,7 @@
     6: 'the firmware file didn\'t pass the radio\'s checks. Use another file',
     7: 'the radio\'s flash gave an error. Write again; if it happens again, use the USB stick',
     8: 'the firmware didn\'t arrive whole. Write again, or write your backup',
+    9: 'its settings weren\'t saved; the update goes on, and changes since the last save are lost',
   };
   const reasonWords = r => REASON[r] || 'for a reason this page doesn\'t know (' + r + ')';
   // stock: the write was stock mode's, whose refusal with reason 7 comes after the store erase began

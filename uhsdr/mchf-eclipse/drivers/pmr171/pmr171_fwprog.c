@@ -65,7 +65,7 @@ void Pmr171Update_Handoff(const fw_handoff_t *h)
     if (u->pClass && u->pClass->GetFSConfigDescriptor)
         add(2, 0, u->pClass->GetFSConfigDescriptor(&len), len);
     blk.crc = crc32(&blk, offsetof(fw_handoff_t, crc));
-    if (n == 0 || n > 0x10000u) return;            /* no writer in this image */
+    if (!Pmr171Update_HasWriter()) return;         /* no writer in this image */
 
     /* interrupts off, every line disabled and its pending bit cleared, SysTick off */
     __disable_irq();
