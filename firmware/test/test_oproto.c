@@ -1384,7 +1384,7 @@ static void ra_send(void *ctx, const uint8_t *f, size_t n)
     if (r->n + n <= sizeof r->b) { memcpy(r->b + r->n, f, n); r->n += n; }
 }
 static size_t ra_room(void *ctx) { const struct ra_ring *r = ctx; return sizeof r->b - r->n; }
-static const struct oproto_handlers RAH = { ra_send, pg_nomsg, pg_nodrop, ra_room };
+static const struct oproto_handlers RAH = { ra_send, pg_nomsg, pg_nodrop, ra_room, NULL };
 struct ra_seen { int frames, bad; uint16_t first, last; int16_t s0, s1; };
 static void ra_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
 {
