@@ -44,7 +44,7 @@ uint8_t oppair_find(const struct oppair *p, uint32_t id_low, uint32_t id_high, u
         const struct oppair_rec *r = &p->rec[i];
         if (!r->present || r->id_low != id_low || r->id_high != id_high)
             continue;
-        if (r->expiry_s && now_s && now_s >= r->expiry_s)
+        if (r->expiry_s && (now_s == 0 || now_s >= r->expiry_s))   /* remote-key-3: no clock, no expiry to trust */
             return OPPAIR_NONE;
         return i;
     }
@@ -90,8 +90,9 @@ uint8_t oppair_allows(bool remote, uint8_t role, uint8_t what)
 {
     if (!remote)
         return OPPAIR_YES;                      /* at the radio or on its own cable: as today */
-    if (what == OPPAIR_DO_POWER_OFF || role > OPPAIR_FULL)
-        return OPPAIR_NO;                       /* nobody remote switches it off; not paired: nothing */
+    if (what == OPPAIR_DO_POWER_OFF || what == OPPAIR_DO_CLOCK || role > OPPAIR_FULL)
+        return OPPAIR_NO;                       /* nobody remote switches it off or sets the clock its expiry reads;
+                                                   not paired: nothing */
     if (role == OPPAIR_GUEST)                   /* no keys either: they reach every menu */
         return what == OPPAIR_DO_FLASH || what == OPPAIR_DO_SETTING || what == OPPAIR_DO_TXPROT || what == OPPAIR_DO_PANEL
                ? OPPAIR_NO : OPPAIR_YES;

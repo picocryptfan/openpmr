@@ -412,7 +412,7 @@ static void store_record(void)
     g.id_low = 103; g.role = OPPAIR_FULL; g.name[1] = 0x07;
     CHECK(oppair_add(&p, &g) == 3 && p.rec[3].role == OPPAIR_FULL && p.rec[3].name[1] == '?', "store: the same device replaces its record");
     CHECK(oppair_find(&p, 103, ~0x5555u, 1999) == 3 && oppair_find(&p, 103, ~0x5555u, 2000) == OPPAIR_NONE
-          && oppair_find(&p, 103, ~0x5555u, 0) == 3, "store: expiry, and a clock not known");
+          && oppair_find(&p, 103, ~0x5555u, 0) == OPPAIR_NONE, "store: expiry, and a clock not known: refused (remote-key-3)");
     CHECK(oppair_revoke(&p, 8) == -1 && oppair_revoke(&p, 3) == 0 && !p.rec[3].present
           && oppair_revoke(&p, OPPAIR_ALL) == 0 && !p.rec[0].present, "store: revoke");
 }
@@ -545,8 +545,116 @@ static void pairing(uint32_t b)
     CHECK(PR.answer == OPCTL_PA_FULL && C.access == OPA_CONTROL, "pair: a full list answers so, control kept");
 }
 
+/* remote-relay: a LAN remote's message the app relays in RELAY runs as the remote the radio's own list pairs in
+   that slot, for that message only (docs/protocol.md 2 6) */
+static uint8_t rgate(const struct opctl *c, uint8_t type, uint16_t item)
+{
+    struct oproto_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = type;
+    m.u.set_value.item = item;
+    return opctl_gate(c, &m);
+}
+
+static void relay_case(void)
+{
+    struct opctl c;
+    struct oppair p;
+    struct opctl_relay w;
+    opctl_init(&c);
+    oppair_init(&p);
+    opctl_pairs(&c, &p);
+    struct oppair_rec g = { .present = 1, .role = OPPAIR_GUEST, .name_len = 1, .id_low = 0x61, .id_high = ~0x61u,
+                            .expiry_s = 5000, .name = "g" };
+    struct oppair_rec f = g;
+    f.role = OPPAIR_FULL; f.id_low = 0x62; f.id_high = ~0x62u; f.expiry_s = 0;
+    CHECK(oppair_add(&p, &g) == 0 && oppair_add(&p, &f) == 1, "relay: a guest in slot 0, a full device in slot 1");
+    /* the app's own messages, not relayed: as today */
+    CHECK(rgate(&c, OP_KEY, 0) == OPPAIR_YES && rgate(&c, OP_SET_VALUE, 0x1000 + 8) == OPPAIR_YES, "relay: local as today");
+    CHECK(rgate(&c, OP_TIME_SET, 0) == OPPAIR_YES, "relay: local TIME_SET as today");
+    CHECK(oppair_find(&p, 0x62, ~0x62u, 0) == 1 && oppair_find(&p, 0x61, ~0x61u, 0) == OPPAIR_NONE
+          && !opctl_relay_begin(&c, 0, 0x61, ~0x61u, &w), "relay: clock not known: no expiry found, an expiry refused (remote-key-3)");
+    /* the full device: its keys, never the rows that switch the radio off */
+    CHECK(opctl_relay_begin(&c, 1, 0x62, ~0x62u, &w) && c.remote && c.role == OPPAIR_FULL && c.slot == 1, "relay: full, as slot 1");
+    CHECK(rgate(&c, OP_KEY, 0) == OPPAIR_YES, "relay: full, KEY allowed");
+    CHECK(rgate(&c, OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO && rgate(&c, OP_SET_STEP, 0x1000 + 8) == OPPAIR_NO
+          && rgate(&c, OP_SET_TEXT, 0x1000 + 8) == OPPAIR_NO, "relay: full, a cutoff row's SET refused");
+    CHECK(opctl_allows(&c, OPPAIR_DO_POWER_OFF) == OPPAIR_NO && opctl_page_refuses(true, 0x1000 + 8)
+          && opctl_page_refuses(true, 0x4000 + 387), "relay: full, its keys' edit of a cutoff row refused (lk_remote)");
+    CHECK(rgate(&c, OP_SET_VALUE, 0x4000 + 169) == OPPAIR_YES_SHOW, "relay: full, a TX-protection row shown");
+    CHECK(rgate(&c, OP_TIME_SET, 0) == OPPAIR_NO, "relay: full, TIME_SET refused (remote-key-3)");
+    opctl_relay_end(&c, &w);
+    CHECK(!c.remote && c.role == OPPAIR_NONE && c.slot == OPPAIR_NONE && rgate(&c, OP_SET_VALUE, 0x1000 + 8) == OPPAIR_YES,
+          "relay: full, the next local message as today");
+    /* the guest: no keys, no settings, operating */
+    opctl_clock(&c, 1000);
+    CHECK(opctl_relay_begin(&c, 0, 0x61, ~0x61u, &w) && c.role == OPPAIR_GUEST, "relay: guest, as slot 0");
+    CHECK(rgate(&c, OP_KEY, 0) == OPPAIR_NO && rgate(&c, OP_SET_VALUE, 0x1000 + 8) == OPPAIR_NO
+          && rgate(&c, OP_SET_VALUE, 0x4000 + 817) == OPPAIR_NO && rgate(&c, OP_FW_UPDATE, 0) == OPPAIR_NO,
+          "relay: guest, KEY, settings, cutoff and flashing refused");
+    CHECK(rgate(&c, OP_PTT, 0) == OPPAIR_YES && rgate(&c, OP_STATE_SET, 0) == OPPAIR_YES, "relay: guest, operating allowed");
+    opctl_relay_end(&c, &w);
+    /* not a paired device in that slot: nothing changes */
+    CHECK(!opctl_relay_begin(&c, 2, 0x63, ~0x63u, &w) && !opctl_relay_begin(&c, 1, 0x61, ~0x61u, &w)
+          && !opctl_relay_begin(&c, 1, 0x62, 0x62u, &w) && !opctl_relay_begin(&c, OPPAIR_SLOTS, 0x62, ~0x62u, &w)
+          && !c.remote, "relay: an empty slot, another device's slot, a wrong id, a slot past the list refused");
+    opctl_clock(&c, 5000);
+    CHECK(!opctl_relay_begin(&c, 0, 0x61, ~0x61u, &w) && !c.remote, "relay: an expired record refused");
+    CHECK(oppair_revoke(&p, 1) == 0 && !opctl_relay_begin(&c, 1, 0x62, ~0x62u, &w), "relay: a revoked record refused");
+    oppair_add(&p, &f);
+    c.remote = true;                            /* a session marked remote relays for nobody */
+    CHECK(!opctl_relay_begin(&c, 1, 0x62, ~0x62u, &w), "relay: from a remote session refused");
+    c.remote = false;
+    opctl_pairs(&c, NULL);
+    CHECK(!opctl_relay_begin(&c, 1, 0x62, ~0x62u, &w), "relay: pairing off refused");
+}
+
+/* remote-key-3: a key-up a relayed remote started ends when that remote is revoked or expires, though the app's
+   session is not itself remote; the app's own key-up stays */
+static void relay_keyup_case(uint32_t b)
+{
+    struct oppair p;
+    struct opctl_relay w;
+    struct oproto_msg m;
+    struct oppair_rec f = { .present = 1, .role = OPPAIR_FULL, .name_len = 1, .id_low = 0x71, .id_high = ~0x71u,
+                            .expiry_s = 9000, .name = "f" };
+    for (int k = 0; k < 3; k++) {               /* 0 revoked, 1 expired, 2 the app's own key-up, the remote revoked */
+        start(b);
+        accept(b + 100);
+        oppair_init(&p);
+        CHECK(oppair_add(&p, &f) == 0, "relay key-up %d: paired", k);
+        opctl_pairs(&C, &p);
+        opctl_clock(&C, 8000);
+        memset(&m, 0, sizeof m);
+        m.type = OP_PTT; m.u.ptt.on = 1;
+        T = b + 1000;
+        if (k < 2) {
+            CHECK(opctl_relay_begin(&C, 0, 0x71, ~0x71u, &w), "relay key-up %d: begin", k);
+            apply(opctl_msg(&C, &L, 5, &m, &R, T));
+            opctl_relay_end(&C, &w);
+        } else
+            apply(opctl_msg(&C, &L, 5, &m, &R, T));
+        R.tx = txreq;
+        poll(b + 1010);
+        CHECK(txreq && !C.remote, "relay key-up %d: keyed", k);
+        poll(b + 1020);
+        CHECK(txreq, "relay key-up %d: still keyed while paired", k);
+        if (k == 1) opctl_clock(&C, 9000); else oppair_revoke(&p, 0);
+        poll(b + 1030);
+        R.tx = txreq;
+        if (k < 2)
+            CHECK(!txreq && S.ptt_on == 0 && S.ptt_reason == OPP_NOT_PAIRED, "relay key-up %d: revoked or expired, unkeyed", k);
+        else
+            CHECK(txreq, "relay key-up: the app's own key-up stays when a remote is revoked");
+        opctl_pairs(&C, NULL);
+    }
+}
+
 int main(void)
 {
+    relay_case();
+    relay_keyup_case(1000);
+    relay_keyup_case(0xFFFFFFFFu - 1500u);
     usb_control(1000);
     usb_control(0xFFFFFFFFu - 100u);
     run(1000);

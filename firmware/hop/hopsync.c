@@ -98,6 +98,7 @@ static void set_clock(hs_clock_t *c, uint8_t src, int64_t offset, uint64_t tick)
 {
     c->offset_us = offset; c->src = src; c->set_tick = tick;
     c->off[src] = offset; c->last_tick[src] = tick; c->have[src] = 1;
+    if (src == HS_SRC_GPS) { c->wall_off = offset; c->have_wall = 1; }
     if (src == HS_SRC_GPS || (src == HS_SRC_APP && !coarse(c))) { c->ref_off = offset; c->ref_tick = tick; c->have_ref = 1; }
 }
 
@@ -135,8 +136,10 @@ int hs_gps_nmea(hs_clock_t *c, uint64_t unix_s, uint64_t tick_us)
 int hs_time_set(hs_clock_t *c, uint64_t utc_ms, uint16_t rtt_ms, uint64_t tick_us)
 {
     if (utc_ms < HOP_EPOCH_MS || utc_ms > HS_UTC_MAX_MS) return 0;   /* also keeps utc_ms * 1000 in range */
-    if (!eligible(c, HS_SRC_APP) || fresh(c, HS_SRC_GPS, tick_us)) return 0;
     int64_t utc = (int64_t)(utc_ms * 1000u) + (int64_t)rtt_ms * 500;
+    if (fresh(c, HS_SRC_GPS, tick_us)) return 0;
+    c->wall_off = utc - (int64_t)tick_us; c->have_wall = 1;   /* remote-key-4: the date, whatever the Hop time row */
+    if (!eligible(c, HS_SRC_APP)) return 0;
     c->app_err_us = (uint32_t)rtt_ms * 500u;   /* above the guard: the clock is set, not synced */
     set_clock(c, HS_SRC_APP, utc - (int64_t)tick_us, tick_us);
     return 1;
@@ -146,7 +149,15 @@ int hs_rtc_set(hs_clock_t *c, uint64_t utc_ms, uint64_t tick_us)
 {
     if (utc_ms < HOP_EPOCH_MS || utc_ms > HS_UTC_MAX_MS) return 0;
     c->rtc_off = (int64_t)(utc_ms * 1000u) - (int64_t)tick_us; c->have_rtc = 1;
+    c->wall_off = c->rtc_off; c->have_wall = 1;
     return 1;
+}
+
+uint32_t hs_wall_s(const hs_clock_t *c, uint64_t tick_us)
+{
+    if (!c->have_wall) return 0;
+    const int64_t u = (int64_t)tick_us + c->wall_off;
+    return u > 0 ? (uint32_t)((uint64_t)u / 1000000u) : 0u;
 }
 
 uint32_t hs_guard_us(unsigned rate) { return hop_rate_ok(rate) ? 100000u / rate : 0u; }

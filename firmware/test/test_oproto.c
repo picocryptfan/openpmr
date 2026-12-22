@@ -36,7 +36,8 @@ static void feed(struct oproto_dec *d, const uint8_t *p, size_t n, uint32_t t, s
 }
 
 /* the app behind a test link: what it sent, what reached it */
-struct app { uint8_t sent[8192]; size_t sn; int msgs; uint8_t last_type, last_seq; int drops; uint8_t drop_reason; };
+struct app { uint8_t sent[8192]; size_t sn; int msgs; uint8_t last_type, last_seq; int drops; uint8_t drop_reason;
+             uint8_t relay_on, relay_slot; uint32_t relay_lo, relay_hi; };
 static struct app A;
 static void app_send(void *ctx, const uint8_t *f, size_t n)
 {
@@ -48,6 +49,7 @@ static void app_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct 
     (void)l;
     struct app *a = ctx;
     a->msgs++; a->last_type = m->type; a->last_seq = seq;
+    a->relay_on = m->relay.on; a->relay_slot = m->relay.slot; a->relay_lo = m->relay.id_low; a->relay_hi = m->relay.id_high;
 }
 static void app_drop(void *ctx, struct oproto_link *l, uint8_t reason)
 {
@@ -1289,8 +1291,131 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
+/* remote-relay: RELAY (0xCE) carries a paired LAN remote's frame; the link marks the inner message with its slot and id */
+static size_t relay_frame(uint8_t slot, uint32_t id, uint8_t type, const uint8_t *p, uint16_t n, uint8_t seq, uint8_t *out)
+{
+    struct oproto_msg r;
+    memset(&r, 0, sizeof r);
+    r.type = OP_RELAY;
+    r.u.relay_frame.slot = slot; r.u.relay_frame.id_low = id; r.u.relay_frame.id_high = ~id;
+    r.u.relay_frame.type = type; r.u.relay_frame.p = p; r.u.relay_frame.len = n;
+    return oproto_frame_msg(&r, seq, out, OPROTO_FRAME_MAX);
+}
+
+static void t_relay(void)
+{
+    struct oproto_link l;
+    struct oproto_msg in;
+    static uint8_t f[OPROTO_FRAME_MAX + 8], inner[OPROTO_PAYLOAD_MAX + 8];
+    memset(&A, 0, sizeof A);
+    oproto_link_init(&l, OPL_USB, 6, 0, 0x1FFu, &H, &A);
+    l.hello = 1; l.access = OPA_CONTROL;
+    memset(&in, 0, sizeof in);
+    in.type = OP_KEY; in.u.key.key = OPKEY_MODE; in.u.key.action = OPKA_PRESS;
+    int n = oproto_msg_encode(&in, inner, sizeof inner);
+    size_t k = relay_frame(3, 0x1234, OP_KEY, inner, (uint16_t)n, 7, f);
+    CHECK(k == (size_t)n + OPROTO_RELAY_HEAD + OPROTO_HEADER + 2u, "relay: framed");
+    oproto_link_rx(&l, f, k, 0);
+    CHECK(A.msgs == 1 && A.last_type == OP_KEY && A.last_seq == 7 && A.relay_on && A.relay_slot == 3
+          && A.relay_lo == 0x1234 && A.relay_hi == ~0x1234u, "relay: a KEY reaches the app as KEY, marked with its slot and id");
+    k = frame(OP_KEY, 8, &in, f);
+    oproto_link_rx(&l, f, k, 0);
+    CHECK(A.msgs == 2 && A.last_type == OP_KEY && !A.relay_on, "relay: a plain KEY is not marked");
+    /* never inside RELAY: the session's own messages, PAIR, REMOTE, another RELAY */
+    static const uint8_t no[] = { OP_HELLO, OP_BYE, OP_PING, OP_CONTROL, OP_PAIR, OP_REMOTE, OP_RELAY };
+    for (unsigned i = 0; i < sizeof no; i++) {
+        A.sn = 0;
+        k = relay_frame(1, 5, no[i], inner, 16, 9, f);
+        oproto_link_rx(&l, f, k, 0);
+        sent_frames();
+        CHECK(A.msgs == 2 && S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_NOT_ALLOWED && S.pay[0][1] == OP_RELAY
+              && S.pay[0][2] == 9 && S.pay[0][3] == no[i], "relay: 0x%02X inside refused", no[i]);
+    }
+    /* a crypt key never from a LAN remote, even over USB */
+    A.sn = 0;
+    static const uint8_t ks[34];               /* slot 0, no net id, a 32-byte key */
+    k = relay_frame(1, 5, OP_KEY_SET, ks, sizeof ks, 10, f);
+    oproto_link_rx(&l, f, k, 0);
+    sent_frames();
+    CHECK(A.msgs == 2 && S.n == 1 && S.pay[0][0] == OPE_LINK_REFUSED && S.pay[0][1] == OP_KEY_SET, "relay: KEY_SET refused (15)");
+    /* the inner message's own checks: its length, its side, control */
+    A.sn = 0;
+    k = relay_frame(1, 5, OP_KEY, inner, 1, 11, f);
+    oproto_link_rx(&l, f, k, 0);
+    sent_frames();
+    CHECK(A.msgs == 2 && S.n == 1 && S.pay[0][0] == OPE_BAD_LENGTH && S.pay[0][1] == OP_KEY, "relay: a short inner KEY (2)");
+    A.sn = 0;
+    k = relay_frame(1, 5, OP_STATE, inner, 0, 12, f);
+    oproto_link_rx(&l, f, k, 0);
+    sent_frames();
+    CHECK(A.msgs == 2 && S.n == 1 && S.pay[0][0] == OPE_WRONG_SIDE && S.pay[0][1] == OP_STATE, "relay: a radio's type inside (8)");
+    A.sn = 0;
+    l.access = OPA_LISTEN;
+    k = relay_frame(1, 5, OP_KEY, inner, (uint16_t)n, 13, f);
+    oproto_link_rx(&l, f, k, 0);
+    sent_frames();
+    CHECK(A.msgs == 2 && S.n == 1 && S.pay[0][0] == OPE_LISTEN_ONLY && S.pay[0][1] == OP_KEY, "relay: KEY needs control (4)");
+    l.access = OPA_CONTROL;
+    /* the header: a slot past the list, a cut header */
+    A.sn = 0;
+    k = relay_frame(8, 5, OP_KEY, inner, (uint16_t)n, 14, f);
+    oproto_link_rx(&l, f, k, 0);
+    sent_frames();
+    CHECK(A.msgs == 2 && S.n == 1 && S.pay[0][0] == OPE_BAD_VALUE && S.pay[0][1] == OP_RELAY, "relay: slot 8 refused (3)");
+    A.sn = 0;
+    k = relay_frame(1, 5, OP_KEY, inner, 0, 14, f);   /* cut to 3 bytes: slot and half the id */
+    f[2] = 3; f[3] = 0;
+    const uint16_t cc = oproto_crc16(f + 2, 3u + 4u);
+    f[OPROTO_HEADER + 3] = (uint8_t)cc; f[OPROTO_HEADER + 4] = (uint8_t)(cc >> 8);
+    oproto_link_rx(&l, f, OPROTO_HEADER + 5u, 0);
+    sent_frames();
+    CHECK(A.msgs == 2 && S.n == 1 && S.pay[0][0] == OPE_BAD_LENGTH && S.pay[0][1] == OP_RELAY, "relay: a cut header refused (2)");
+    /* the largest inner payload that fits (1014, a LOG_ADD), and one byte more: not framed, and dropped at the radio */
+    memset(inner, 'x', sizeof inner);
+    k = relay_frame(1, 5, OP_LOG_ADD, inner, OPROTO_RELAY_INNER_MAX, 15, f);
+    oproto_link_rx(&l, f, k, 0);
+    CHECK(OPROTO_RELAY_INNER_MAX == 1014u && k == OPROTO_FRAME_MAX && A.msgs == 3 && A.last_type == OP_LOG_ADD && A.relay_on,
+          "relay: a 1014-byte inner payload fits");
+    CHECK(relay_frame(1, 5, OP_LOG_ADD, inner, OPROTO_RELAY_INNER_MAX + 1u, 16, f) == 0, "relay: 1015 bytes not framed");
+    const uint16_t big = OPROTO_PAYLOAD_MAX + 1u;
+    f[0] = OPROTO_SYNC0; f[1] = OPROTO_SYNC1; f[2] = (uint8_t)big; f[3] = (uint8_t)(big >> 8); f[4] = OP_RELAY; f[5] = 16;
+    f[6] = 1; memset(f + 7, 0, 8); f[15] = OP_LOG_ADD;
+    const uint16_t cr = oproto_crc16(f + 2, big + 4u);
+    f[OPROTO_HEADER + big] = (uint8_t)cr; f[OPROTO_HEADER + big + 1] = (uint8_t)(cr >> 8);
+    A.sn = 0;
+    oproto_link_rx(&l, f, OPROTO_HEADER + big + 2u, 0);
+    CHECK(A.msgs == 3, "relay: a 1025-byte RELAY payload never reaches the app");
+    /* remote-key-3: a relayed PTT on while keyed reaches the glue, which counts it as the keep-alive only once its
+       slot and id pass; a relayed PTT off leaves the keep-alive to its answer; a plain one as today */
+    {
+        const int m0 = A.msgs;
+        oproto_link_ptt_result(&l, -1, true, OPP_OK, 0, 100);
+        memset(&in, 0, sizeof in);
+        in.type = OP_PTT; in.u.ptt.on = 1;
+        n = oproto_msg_encode(&in, inner, sizeof inner);
+        k = relay_frame(1, 5, OP_PTT, inner, (uint16_t)n, 20, f);
+        oproto_link_rx(&l, f, k, 200);
+        CHECK(A.msgs == m0 + 1 && A.last_type == OP_PTT && A.relay_on && l.ka.keyed && l.ka.last_ms == 100,
+              "relay: a PTT on while keyed reaches the glue, the keep-alive untouched");
+        k = oproto_frame_msg(&in, 21, f, OPROTO_FRAME_MAX);
+        oproto_link_rx(&l, f, k, 300);
+        CHECK(A.msgs == m0 + 1 && l.ka.keyed && l.ka.last_ms == 300, "relay: a plain PTT on while keyed, the keep-alive as today");
+        in.u.ptt.on = 0;
+        n = oproto_msg_encode(&in, inner, sizeof inner);
+        k = relay_frame(1, 5, OP_PTT, inner, (uint16_t)n, 22, f);
+        oproto_link_rx(&l, f, k, 400);
+        CHECK(A.msgs == m0 + 2 && A.relay_on && l.ka.keyed && l.ka.last_ms == 300,
+              "relay: a PTT off reaches the glue, the keep-alive left to its checks");
+        in.u.ptt.on = 1; in.relay.on = 1;
+        CHECK(oproto_link_keepalive(&l, &in) && l.ka.last_ms == 400, "relay: the glue counts the keep-alive once checked");
+        in.u.ptt.on = 0;
+        CHECK(!oproto_link_keepalive(&l, &in), "relay: a PTT off is no keep-alive");
+    }
+}
+
 int main(void)
 {
+    t_relay();
     t_keydone();
     t_pager();
     test_settab();

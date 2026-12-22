@@ -97,6 +97,11 @@ static uint32_t key_down_ms;                /* when the last key press began */
 static uint8_t  lk_code = KEYS_NONE;        /* the stock key code the link holds down */
 static uint32_t lk_until;                   /* when it is let go: a press's length or a hold's 5 s */
 static bool     lk_remote;                  /* pair-prompt-3: the link's keys come from a session that may not switch off */
+static bool     lk_refused;                 /* remote-key: the page refused the key of lk_port's KEY lk_refused_seq: ERROR 16 */
+static uint8_t  lk_refused_seq;
+static uint8_t  lk_port;                    /* remote-key-2: the port whose KEY drives the link's keys */
+static bool     lk_early;                   /* remote-key-2: a KEY answered as it stands has its key still to act: a refusal now is pinned on no KEY */
+static bool     lk_panel;                   /* remote-key-2: a key pressed on the radio: lk_remote goes once the link's keys are spent */
 static int32_t  lk_turn;                    /* encoder steps from the link, not yet taken */
 
 static uint8_t  spec_src[OPROTO_SRC_POINTS], spec_out[OPROTO_SRC_POINTS];
@@ -647,8 +652,15 @@ static void keydone_flush(struct op_port *pt)
 {
     struct oproto_msg m;
     uint8_t seq;
-    if (oproto_keydone_take(&pt->kd, &m, &seq))
-        oproto_link_send(&pt->link, &m, seq);
+    if (oproto_keydone_take(&pt->kd, &m, &seq)) {
+        const bool mine = pt == &ports[lk_port];
+        if (mine && lk_refused && seq == lk_refused_seq)   /* remote-key: the page refused this KEY's key: ERROR 16, as a SET_* of the row gets */
+            Pmr171Oproto_SendError((int)(pt - ports), OPE_NOT_ALLOWED, OP_KEY, seq);
+        else
+            oproto_link_send(&pt->link, &m, seq);
+        if (mine)
+            lk_refused = false;
+    }
 }
 
 /* link-keys: the port's held KEY_DONE has its key's effect behind it: the scan has given the
@@ -659,6 +671,14 @@ static bool keydone_due_now(const struct op_port *pt)
     return oproto_keydone_due(&pt->kd, lk_turn + Pmr171Keys_LinkStepsLeft(),
                               lk_code == KEYS_NONE && !(s & PMR171_LINK_BUSY), (s & PMR171_LINK_LONG) != 0,
                               Pmr171UiKeys_Queued());
+}
+
+/* remote-key-2: nothing the link pressed or turned is left to act: no key down, no step or queued event */
+static bool link_idle(void)
+{
+    const uint8_t s = Pmr171Keys_LinkScan();
+    return lk_code == KEYS_NONE && !(s & PMR171_LINK_BUSY) && lk_turn + Pmr171Keys_LinkStepsLeft() == 0
+           && !Pmr171UiKeys_Queued();
 }
 
 static void link_keys_off(void)
@@ -675,6 +695,7 @@ static void link_keys_off(void)
     }
     lk_code = KEYS_NONE;
     lk_turn = 0;
+    lk_refused = false;
 }
 
 /* A HELLO on pt: the last session's held KEY_DONE has no one to go to, and goes unsent
@@ -699,10 +720,19 @@ static void link_keys_poll(uint32_t now, bool held)
     if (!held) {
         link_keys_off();                    /* control ended: let go now */
         lk_remote = false;
+        lk_refused = false;
+        lk_early = false;
+        lk_panel = false;
     }
     for (int i = 0; i < OP_PORTS; i++)
         if (keydone_due_now(&ports[i]))
             keydone_flush(&ports[i]);
+    if (link_idle()) {                      /* remote-key-2: every key the link gave has acted */
+        lk_early = false;
+        if (lk_panel)                       /* the radio's own key: the page back to its user now */
+            lk_remote = false;
+        lk_panel = false;
+    }
 }
 
 /* For the key scan (pmr171_keys_glue.c): the link's key as a pressed code, and its turns. */
@@ -710,8 +740,40 @@ uint32_t Pmr171Oproto_LinkKeys(void) { return lk_code == KEYS_NONE ? 0 : 1ul << 
 int32_t  Pmr171Oproto_LinkTurn(void) { const int32_t t = lk_turn; lk_turn = 0; return t; }
 /* pair-prompt-3: for the page, whether it refuses a change of item (a link item id) while the link's keys come from a
  * remote session; the radio's own keys and the end of control hand the page back to the radio's user */
-int  Pmr171Oproto_PageRefuses(unsigned item) { return opctl_page_refuses(lk_remote, (uint16_t)item); }
-void Pmr171Oproto_PanelPressed(void) { lk_remote = false; }
+static bool page_refuses(unsigned item)     /* remote-key: a refusal also answers the link's KEY with ERROR 16 */
+{
+    const bool no = opctl_page_refuses(lk_remote, (uint16_t)item);
+    if (no && !lk_early && ports[lk_port].kd.held) {   /* remote-key-2: pinned on the KEY whose key acts now */
+        lk_refused = true;
+        lk_refused_seq = ports[lk_port].kd.seq;
+    }
+    return no;
+}
+int  Pmr171Oproto_PageRefuses(unsigned item) { return page_refuses(item); }
+/* remote-key-2: a key pressed on the radio hands the page back, but only once a remote's hold, turn or press still
+ * to act is spent (link_keys_poll), so the rest of that input stays refused */
+static void panel_pressed(void)
+{
+    if (lk_code == KEYS_NONE && lk_turn == 0 && !lk_early && !ports[lk_port].kd.held)
+        lk_remote = false;
+    else
+        lk_panel = true;
+}
+void Pmr171Oproto_PanelPressed(void) { panel_pressed(); }
+/* remote-key-2: a change the page made (item, a link item id): a TX-protection row changed by a remote session's keys
+ * shows on the screen for 3 s with the row and the client, as its SET_* does (docs/protocol.md 2 6) */
+void Pmr171Oproto_PageChanged(unsigned item)
+{
+    struct oproto_msg m = { .type = OP_SET_VALUE };
+    m.u.set_value.item = (uint16_t)item;
+    const char *const row = lk_remote ? opctl_txprot_row(&m) : NULL;
+    if (row) {
+        chg = true;
+        chg_ms = HAL_GetTick();
+        chg_port = &ports[lk_port];
+        chg_row = row;
+    }
+}
 
 /* MENU_ITEMs and pushes go only with room left for replies; one reply always goes. */
 static int menu_send(const struct oproto_msg *m, int seq)
@@ -807,7 +869,15 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         send_error(7u, m->type, seq);
         return;
     }
-    lk_remote = keys_remote(P);             /* pair-prompt-3: a remote session's keys */
+    struct op_port *const pt = l == &ports[1].link ? &ports[1] : &ports[0];
+    if (pt->kd.held && !keydone_due_now(pt))
+        lk_early = true;                    /* remote-key-2: the earlier KEY is answered below as it stands, its key still to act */
+    if (ports[lk_port].kd.held && !keydone_due_now(&ports[lk_port]))
+        lk_early = true;                    /* remote-key-4: the other port's KEY still to act: a refusal is pinned on neither */
+    lk_port = (uint8_t)(pt - ports);
+    lk_panel = false;
+    lk_remote = keys_remote(P) || (lk_remote && !link_idle());   /* pair-prompt-3: a remote session's keys;
+                                            remote-key-3: kept while a remote's keys are still to act, whoever sends */
     if (act == OPKA_TURN)
         lk_turn += m->u.key.steps;
     else if (act == OPKA_PRESS || act == OPKA_HOLD) {
@@ -815,7 +885,6 @@ static void key_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg 
         lk_until = now + (act == OPKA_HOLD ? LK_HOLD_MS : keys_default_timing.debounce_ms + 100u);
     } else if (lk_code == (uint8_t)code)
         lk_code = KEYS_NONE;
-    struct op_port *const pt = l == &ports[1].link ? &ports[1] : &ports[0];
     keydone_flush(pt);                      /* link-keys: an earlier KEY's answer goes first, as it stands */
     oproto_keydone_hold(&pt->kd, m->u.key.key, act, seq, now);   /* answered once applied (Pmr171Oproto_Poll) */
     if (act == OPKA_RELEASE && lk_code != KEYS_NONE && lk_code != (uint8_t)code)
@@ -936,6 +1005,8 @@ static void streams_off(void)
     P->gps_once = false;
 }
 
+static void run_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m);
+
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     P = ctx;
@@ -946,6 +1017,22 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    struct opctl_relay was;                 /* remote-relay: a LAN remote's message the app relayed, run as that */
+    if (m->relay.on && !opctl_relay_begin(&P->ctl, m->relay.slot, m->relay.id_low, m->relay.id_high, &was)) {
+        send_error(OPE_NOT_ALLOWED, m->type, seq);   /* not a device the radio's own list has paired in that slot */
+        return;
+    }
+    if (m->relay.on && oproto_link_keepalive(l, m)) {   /* remote-key-3: a relayed keep-alive, its slot and id passed */
+        opctl_relay_end(&P->ctl, &was);
+        return;
+    }
+    run_msg(l, seq, m);                     /* its role checks and lk_remote see the remote's role, for this message only */
+    if (m->relay.on)
+        opctl_relay_end(&P->ctl, &was);
+}
+
+static void run_msg(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
     const uint32_t now = l->now_ms;
     const uint8_t role_ok = opctl_gate(&P->ctl, m);   /* pair-prompt-2: a remote session's role (docs/protocol.md 2 6) */
     if (role_ok == OPPAIR_NO) {

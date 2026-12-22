@@ -306,6 +306,21 @@ static void t_own(void)
     CHECK(tm == HS_SRC_OWN && sy == 0, "after its over, the transmitter holds on its own clock");
 }
 
+/* remote-key-4: the date the paired records' expiry reads: trusted local sources only */
+static void t_wall(void)
+{
+    radio_t A = { .base = 1000000000, .ppm = 0 }, B = { .base = 5000, .ppm = 0 };
+    hs_init(&A.c, HOP_TIME_GPS, 10, 30); hs_init(&B.c, HOP_TIME_AUTO, 10, 30);
+    CHECK(hs_wall_s(&A.c, loc(&A, 0)) == 0, "wall: no date before a source");
+    hs_tx_keyup(&A.c, loc(&A, 0));
+    CHECK(hs_utc_valid(&A.c) && hs_wall_s(&A.c, loc(&A, SEC)) == 0, "wall: the own clock's made-up date never counts");
+    hs_tx_unkey(&A.c);
+    CHECK(hs_time_set(&A.c, U0 / 1000u, 0, loc(&A, 0)) == 0 && hs_wall_s(&A.c, loc(&A, 2 * SEC)) == (uint32_t)((U0 + 2 * SEC) / SEC),
+          "wall: TIME_SET counts with the Hop time row on GPS, though the hop clock refuses it");
+    CHECK(hs_rtc_set(&B.c, U0 / 1000u, loc(&B, 0)) == 1 && hs_wall_s(&B.c, loc(&B, SEC)) == (uint32_t)((U0 + SEC) / SEC),
+          "wall: the RTC counts (CAT 0x52 and the GPS set it)");
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < 32u; i++) master[i] = (uint8_t)(i * 7u + 1u);
@@ -318,7 +333,7 @@ int main(void)
         printf("test_hopsync: setup failed\n"); return 1;
     }
     kid = crypt_key_id(master);
-    t_budget(); t_gps(); t_app(); t_bursts(); t_two(); t_rdv(); t_outrank(); t_nofix(); t_replay(); t_coarse(); t_sched(); t_own();
+    t_budget(); t_gps(); t_app(); t_bursts(); t_two(); t_rdv(); t_outrank(); t_nofix(); t_replay(); t_coarse(); t_sched(); t_own(); t_wall();
     hop_end(&ha); hop_end(&hb);
     printf("test_hopsync: %d checks, %d failed\n", checks, fails);
     return fails != 0;

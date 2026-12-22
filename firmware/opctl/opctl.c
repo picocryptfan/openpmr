@@ -255,6 +255,13 @@ static bool still_paired(const struct opctl *c)
            && c->pairs->rec[c->slot].role == c->role;
 }
 
+/* remote-key-3: the remote whose PTT keyed still holds its slot, with its role */
+static bool keyer_paired(const struct opctl *c)
+{
+    return c->pairs != NULL && oppair_find(c->pairs, c->key_id_low, c->key_id_high, c->utc_s) == c->key_slot
+           && c->pairs->rec[c->key_slot].role == c->key_role;
+}
+
 static uint8_t ptt(struct opctl *c, struct oproto_link *l, int seq, bool on, const struct opctl_radio *r, uint32_t now)
 {
     if (!on) {
@@ -288,6 +295,10 @@ static uint8_t ptt(struct opctl *c, struct oproto_link *l, int seq, bool on, con
     c->ptt = true;
     c->saw_tx = false;
     c->ptt_ms = now;
+    c->key_slot = c->remote ? c->slot : OPPAIR_NONE;   /* remote-key-3: relayed or a remote session's */
+    c->key_role = c->role;
+    c->key_id_low = c->id_low;
+    c->key_id_high = c->id_high;
     oproto_link_ptt_result(l, seq, true, OPP_OK, 0, now);
     return OPCTL_TX_ON;
 }
@@ -365,6 +376,11 @@ uint8_t opctl_poll(struct opctl *c, struct oproto_link *l, const struct opctl_ra
         if (c->access != OPA_LISTEN)
             tx = tx_or(tx, set_access(c, l, OPA_LISTEN, OPCTL_AR_NOT_PAIRED));
     }
+    if (c->ptt && c->key_slot != OPPAIR_NONE && !keyer_paired(c)) {   /* remote-key-3: the remote that keyed was
+                                                    revoked, re-paired or expired, relayed or not: its key-up ends */
+        tx = tx_or(tx, release(c));
+        oproto_link_ptt_result(l, -1, false, OPP_NOT_PAIRED, 0, now);   /* remote-key-4: its own reason */
+    }
     return tx;
 }
 
@@ -423,6 +439,27 @@ void opctl_clock(struct opctl *c, uint32_t utc_s) { c->utc_s = utc_s; }
 
 uint8_t opctl_allows(const struct opctl *c, uint8_t what) { return oppair_allows(c->remote, c->role, what); }
 
+bool opctl_relay_begin(struct opctl *c, uint8_t slot, uint32_t id_low, uint32_t id_high, struct opctl_relay *was)
+{
+    if (c->remote || c->pairs == NULL || slot >= OPPAIR_SLOTS
+        || oppair_find(c->pairs, id_low, id_high, c->utc_s) != slot)
+        return false;
+    was->remote = c->remote; was->role = c->role; was->slot = c->slot;
+    was->id_low = c->id_low; was->id_high = c->id_high;
+    c->remote = true;
+    c->slot = slot;
+    c->id_low = id_low;                         /* remote-key-3: the key-up records whose */
+    c->id_high = id_high;
+    c->role = c->pairs->rec[slot].role;
+    return true;
+}
+
+void opctl_relay_end(struct opctl *c, const struct opctl_relay *was)
+{
+    c->remote = was->remote; c->role = was->role; c->slot = was->slot;
+    c->id_low = was->id_low; c->id_high = was->id_high;
+}
+
 bool opctl_may_retune(const struct opctl *c, const struct opctl_radio *r)
 {
     return !c->ptt && !r->tx && !r->tx_req;
@@ -447,8 +484,9 @@ uint8_t opctl_does(const struct oproto_msg *m)
     switch (m->type) {
     case OP_FW_UPDATE: case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END:
         return OPPAIR_DO_FLASH;
+    case OP_TIME_SET:                           /* the clock the records' expiry reads: never a remote's (remote-key-3) */
+        return OPPAIR_DO_CLOCK;
     case OP_MEM_SET: case OP_CHAN_SET: case OP_KEY_SET: case OP_KEY_CLEAR:
-    case OP_TIME_SET:                           /* the clock the records' expiry reads */
         return OPPAIR_DO_SETTING;
     case OP_KEY:
         return OPPAIR_DO_PANEL;

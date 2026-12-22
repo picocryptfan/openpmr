@@ -71,5 +71,6 @@ int  Pmr171Oproto_PairRevoke(int slot);
 /* pair-prompt-3: the page refuses a row that can switch the radio off while the link's keys come from a remote
  * session (1 refused); the radio's own keys end that */
 int  Pmr171Oproto_PageRefuses(unsigned item);
+void Pmr171Oproto_PageChanged(unsigned item);   /* remote-key-2: a remote's keyed TX-protection change: the notice */
 void Pmr171Oproto_PanelPressed(void);
 #endif

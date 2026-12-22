@@ -1124,14 +1124,19 @@ int32_t st_hop_step_khz(void) { return pmr171_hop_step ? pmr171_hop_step : 25; }
 static int page_set(void *ctx, unsigned row, int32_t v)
 {
 #ifdef PMR171_CAT
-    if (row < ST_ROWS
-        && Pmr171Oproto_PageRefuses(st_table[row].key >= ST_KEY_NONE ? st_table[row].key : 0x4000u + st_table[row].key))
+    const unsigned item = row < ST_ROWS ? (st_table[row].key >= ST_KEY_NONE ? st_table[row].key : 0x4000u + st_table[row].key) : 0u;
+    if (row < ST_ROWS && Pmr171Oproto_PageRefuses(item))
     {
         refused = m_remote_off;
         return 1;
     }
-#endif
+    const int r = row_set(ctx, row, v);
+    if (r == 0 && row < ST_ROWS)
+        Pmr171Oproto_PageChanged(item);   /* remote-key-2: a remote's keyed TX-protection change shows for 3 s */
+    return r;
+#else
     return row_set(ctx, row, v);
+#endif
 }
 static const ua_io_t io = { row_get, page_set, NULL, text_set };
 

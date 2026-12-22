@@ -52,6 +52,8 @@ struct opctl {
     uint8_t  role, slot;      /* its device's role and slot, OPPAIR_NONE while not paired */
     uint32_t id_low, id_high; /* its device's id */
     uint32_t utc_s;           /* the radio's clock, Unix s, 0 not known (opctl_clock) */
+    uint8_t  key_slot, key_role;      /* remote-key-3: the paired remote whose PTT keyed (OPPAIR_NONE: a local one) */
+    uint32_t key_id_low, key_id_high; /* and its id: opctl_poll unkeys once its slot no longer holds it */
 };
 
 /* The radio as the glue reads it at the call. */
@@ -103,6 +105,13 @@ void    opctl_pairs(struct opctl *c, struct oppair *pairs);
 void    opctl_clock(struct opctl *c, uint32_t utc_s);
 /* Whether this session may do what (OPPAIR_DO_*): OPPAIR_NO, _YES or _YES_SHOW (oppair_allows). */
 uint8_t opctl_allows(const struct opctl *c, uint8_t what);
+/* RELAY: the session as it was before one relayed message ran as a paired remote's, put back by opctl_relay_end. */
+struct opctl_relay { bool remote; uint8_t role, slot; uint32_t id_low, id_high; };
+/* RELAY: makes the session the paired remote of slot for one message, with that record's role: false, and nothing
+   changed, when the radio's record of slot doesn't hold id (empty, revoked, expired or another device's), when
+   pairing is off, or when the session is itself remote. */
+bool    opctl_relay_begin(struct opctl *c, uint8_t slot, uint32_t id_low, uint32_t id_high, struct opctl_relay *was);
+void    opctl_relay_end(struct opctl *c, const struct opctl_relay *was);
 /* The settings rows the roles name, as the link's item ids (menuwalk.h: 0x4000 + store id, 0x1000 + key):
  * the TX-protection rows (TX lock, TX range, watt protection, SWR trip, TX timer, settings.c), and the rows
  * that can switch the radio off (low voltage cutoff and its voltage). */

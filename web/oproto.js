@@ -102,7 +102,7 @@
   const ACCESS_REASONS = ['', 'the operator accepted', 'the operator refused', 'another client has control',
     'the link dropped', 'given back', 'the operator took it back'];
   const PTT_REASONS = ['as asked', 'refused by the TX check', 'listen-only', 'the keep-alive lapsed',
-    'another source is keying', 'the link closed', 'the operator unkeyed'];
+    'another source is keying', 'the link closed', 'the operator unkeyed', 'the device is no longer paired'];
   // the TX check's refusals (firmware/txpolicy/txpolicy.h txp_result_t), shown with a PTT refusal
   const TX_CHECKS = ['', 'outside the filters and PA', 'TX lock on', 'no region selected', 'outside the region\'s bands',
     'bad mode', 'bad region', 'outside wide open', 'bad TX range', 'filter unknown', 'no filter tied', 'filter mismatch',

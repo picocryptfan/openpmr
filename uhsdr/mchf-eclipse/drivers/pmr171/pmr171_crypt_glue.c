@@ -102,9 +102,9 @@ static struct cryptlink *cl_get(void)
 hs_clock_t *Pmr171Crypt_Clock(void) { (void)cl_get(); return &clk; }
 uint64_t Pmr171Crypt_TickUs(void) { return tick_us(); }
 uint32_t Pmr171Crypt_UtcS(void)                 /* pair-prompt-3: Unix s for the paired records' expiry, 0 while no source set it */
-{
+{                                               /* remote-key-4: the RTC, CAT 0x52, the GPS or TIME_SET; never a burst or the own clock */
     (void)cl_get();
-    return hs_utc_valid(&clk) ? (uint32_t)(hs_utc_ms(&clk, tick_us()) / 1000u) : 0u;
+    return hs_wall_s(&clk, tick_us());
 }
 
 void Pmr171Crypt_KeysChanged(void)

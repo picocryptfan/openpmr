@@ -67,7 +67,7 @@ enum oproto_type {
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
     OP_PAIR = 0xC8, OP_PAIR_RESULT = 0xC9, OP_PAIR_LIST = 0xCA, OP_PAIR_ENTRY = 0xCB,   /* 1.10, cap bit 30 */
-    OP_PAIR_REVOKE = 0xCC, OP_REMOTE = 0xCD,
+    OP_PAIR_REVOKE = 0xCC, OP_REMOTE = 0xCD, OP_RELAY = 0xCE,
 };
 
 /* Satellites (1.3, cap bit 25), the sets held in RAM only. SAT_LIST (0xAA) asks (empty) or gives u8 n, then per
@@ -112,6 +112,9 @@ enum { OPROTO_WEFAX_WAITING = 0, OPROTO_WEFAX_PHASING = 1, OPROTO_WEFAX_RECEIVIN
 #define OPROTO_PAIR_SLOTS       8u
 #define OPROTO_PAIR_ALL         0xFFu
 #define OPROTO_PAIR_ANSWER_MAX  7u
+/* RELAY (0xCE): u8 slot, u32 id_low, u32 id_high, u8 the inner type, then the inner payload (docs/protocol.md 2 6) */
+#define OPROTO_RELAY_HEAD       10u
+#define OPROTO_RELAY_INNER_MAX  (OPROTO_PAYLOAD_MAX - OPROTO_RELAY_HEAD)   /* 1014 */
 #define OPROTO_CAP_UPDATE       (1u << 28)
 #define OPROTO_UPD_BASE         0x08020000u
 #define OPROTO_UPD_END          0x00120000u   /* 1,179,648 bytes: the end of sector 9 */
@@ -148,7 +151,7 @@ enum oproto_err {
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,
-                         OPP_OTHER_SOURCE = 4, OPP_LINK_CLOSED = 5, OPP_OPERATOR = 6 };
+                         OPP_OTHER_SOURCE = 4, OPP_LINK_CLOSED = 5, OPP_OPERATOR = 6, OPP_NOT_PAIRED = 7 };
 enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
 enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6 };
 
@@ -311,6 +314,7 @@ struct oproto_msg {
         struct { uint8_t slot, slots, present, role, name_len; uint32_t id_low, id_high, expiry_s; const uint8_t *name; } pair_entry;   /* PAIR_ENTRY */
         struct { uint8_t slot; } pair_revoke;   /* PAIR_REVOKE */
         struct { uint32_t id_low, id_high; } remote;   /* REMOTE */
+        struct { uint8_t slot, type; uint32_t id_low, id_high; uint16_t len; const uint8_t *p; } relay_frame;   /* RELAY */
         struct { uint8_t answer, why; } fw_update;   /* FW_UPDATE_STATE (fwupdate.h fu_answer, fu_why) */
         struct { uint8_t state, band; uint16_t swr_x100, readings; uint8_t end; } tuner_state;   /* TUNER_STATE */
         struct { uint8_t flags, nr_type; uint32_t nb_pulses; uint16_t notch_hz, notch_bw_hz; } noise_state;   /* NOISE_STATE */
@@ -333,6 +337,9 @@ struct oproto_msg {
         struct { uint32_t offset; uint16_t len; const uint8_t *data; } flash_data;      /* FLASH_DATA: len bytes */
         struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
     } u;
+    /* set by the link on a message that came inside RELAY: the paired remote it runs as (the glue checks the radio's
+       own record of slot holds id); 0 on every other */
+    struct { uint8_t on, slot; uint32_t id_low, id_high; } relay;
 };
 
 /* FT8 and FT4 (1.2): FT8_LIST carries one slot's decodes, in parts when they don't fit
@@ -472,6 +479,10 @@ bool oproto_dec_busy(const struct oproto_dec *d, uint32_t now_ms);
 struct oproto_ka { bool keyed; uint32_t last_ms; };
 void oproto_ka_set(struct oproto_ka *k, bool on, uint32_t now_ms);
 bool oproto_ka_expired(const struct oproto_ka *k, uint32_t now_ms);
+/* A PTT on while the link is keyed: the keep-alive, true when counted (nothing more to run). The link counts its
+   own; a relayed one only the glue, once its slot and id passed (remote-key-3). */
+struct oproto_link;
+bool oproto_link_keepalive(struct oproto_link *l, const struct oproto_msg *m);
 
 /* Spectrum: the largest of each run of source points. Returns n_out, or 0 when n_out is out of range. */
 size_t oproto_reduce(const uint8_t *in, size_t n_in, uint8_t *out, size_t n_out);

@@ -77,6 +77,7 @@ typedef struct {
     int64_t  ref_off;       /* the last GPS or app fix (or a burst from such a sender) */
     uint64_t ref_tick;  uint8_t have_ref;
     int64_t  rtc_off;   uint8_t have_rtc;
+    int64_t  wall_off;  uint8_t have_wall;   /* remote-key-4: the date: the RTC, TIME_SET or GPS, never a burst or the own clock */
     /* GPS */
     uint64_t pulse_tick;  uint8_t pulse_ok;
     int64_t  gps_cand;    uint8_t gps_ncand;   /* first lock or re-lock candidate */
@@ -116,6 +117,9 @@ int      hs_gps_nmea(hs_clock_t *c, uint64_t unix_s, uint64_t tick_us);
 int      hs_time_set(hs_clock_t *c, uint64_t utc_ms, uint16_t rtt_ms, uint64_t tick_us);
 /* The RTC's reading (UTC ms) at tick, when it is set: a transmitter with no fix keys on it. */
 int      hs_rtc_set(hs_clock_t *c, uint64_t utc_ms, uint64_t tick_us);
+/* remote-key-4: Unix s for checks against the date (a paired record's expiry), 0 until a trusted local source
+ * set it: the RTC when set, TIME_SET, a GPS fix, whatever the Hop time row; never a burst or the own clock. */
+uint32_t hs_wall_s(const hs_clock_t *c, uint64_t tick_us);
 
 /* The budget: a tenth of the dwell (the dead-time share), and how long drift at ppm
  * takes to use it up (seconds). */
