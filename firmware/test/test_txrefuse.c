@@ -143,6 +143,9 @@ int main(void)
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     /* fix-333-2: V/UHF in a mode other than FM: 70 (TXR_AT: master's relay-gate holds 63), its own text */
     CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: V/UHF FM only") && txr_screen(TXR_VU_MODE));
+    /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 and 70 keep their codes */
+    CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
+          && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_VU_MODE) == 70);
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;

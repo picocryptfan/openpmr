@@ -60,6 +60,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
     [TXR_VU_MODE]         = { "TX off: V/UHF FM only", 1 },
+    [TXR_SWEEP_SPLIT]     = { "TX off: turn split off to sweep", 1 },
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 

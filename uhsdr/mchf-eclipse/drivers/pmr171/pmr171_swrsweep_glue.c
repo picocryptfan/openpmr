@@ -68,6 +68,12 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
     return known != 0;
 }
 
+static _Bool split_on(void *ctx)
+{
+    (void)ctx;
+    return is_splitmode();   /* sweep-split: a key-up would send on the TX VFO, not the point */
+}
+
 /* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused) for the carrier's CW, at either
  * end, asked before anything starts: a sweep on 2 m or 70 cm keys CW, which the chain refuses there with 70.
  * fix-333-11 (review-333-4 L2): over the whole span, so one whose ends are off V/UHF but crosses it is refused too. */
@@ -100,7 +106,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     e = sws_cfg_inset(&c, sws_cw_margin_hz(ts.cw_sidetone_freq));
     if (e != SWS_OK)
         return sws_err_text(e);
-    const sws_port_t p = { check, select_of, NULL };
+    const sws_port_t p = { check, select_of, NULL, split_on };
     (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
     e = sws_start(&sw, &c, &p);
     if (e != SWS_OK)

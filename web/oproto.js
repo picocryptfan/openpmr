@@ -137,6 +137,7 @@
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
   TX_CHECKS_MORE[70] = 'V/UHF keys in FM only: other modes not read'; // fix-333-2 (firmware/txrefuse)
+  TX_CHECKS_MORE[71] = 'split on: turn it off for the SWR sweep'; // sweep-split (firmware/txrefuse)
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows

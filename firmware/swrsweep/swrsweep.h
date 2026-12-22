@@ -54,6 +54,7 @@ typedef enum {
     SWS_ERR_PORT,         /* no check or select function */
     SWS_ERR_BUSY,         /* a sweep is running */
     SWS_ERR_TX,           /* the radio is already in TX (VOX, a beacon, PTT): the sweep never starts keyed */
+    SWS_ERR_SPLIT,        /* sweep-split: split is on (txrefuse's TXR_SWEEP_SPLIT, 71) */
     SWS_ERR_COUNT
 } sws_err_t;
 
@@ -69,6 +70,7 @@ typedef enum {
     SWS_STOP_UNKEYED,     /* the radio left TX while the sweep was keyed, or in.hold past SWS_HOLD_MAX_MS */
     SWS_STOP_RETUNE,      /* the radio didn't land on a point within SWS_TUNE_TICKS_MAX ticks */
     SWS_STOP_NO_READ,     /* a point had no fresh meter result within SWS_READ_TICKS_MAX ticks */
+    SWS_STOP_SPLIT,       /* sweep-split: split turned on: a key-up would send on the TX VFO */
     SWS_STOP_COUNT
 } sws_stop_t;
 
@@ -86,6 +88,10 @@ typedef struct {
     /* The filter selection the switch picks for hz; 0: unknown. */
     _Bool (*select)(void *ctx, uint32_t hz, txp_sel_t *sel);
     void *ctx;
+    /* sweep-split: 1 while split is on.  The sweep tunes its points on the RX dial and a split key-up
+     * sends on the TX VFO, so split on refuses the start (SWS_ERR_SPLIT, txrefuse's 71) and ends a
+     * running sweep unkeyed (SWS_STOP_SPLIT).  Required: a port without it is SWS_ERR_PORT. */
+    _Bool (*split)(void *ctx);
 } sws_port_t;
 
 typedef struct {

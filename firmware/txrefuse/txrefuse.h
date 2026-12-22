@@ -52,6 +52,8 @@ typedef enum {
     TXR_TUNER_PINS = TXR_AT(65), /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_PA_DUTY = TXR_AT(66), /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
     TXR_VU_MODE = TXR_AT(70), /* fix-333-2: VHF/UHF in a mode other than FM, only FM's drive read (txsw_vu_mode_refused): 70 */
+    TXR_SWEEP_SPLIT = TXR_AT(71), /* sweep-split: split on at the SWR sweep's start or during it (the sweep tunes the
+                                   * RX dial, a split key-up sends on the TX VFO): the sweep refuses or ends, 71 */
     TXR_COUNT
 } txr_reason_t;
 
