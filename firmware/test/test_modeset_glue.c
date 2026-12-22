@@ -172,7 +172,7 @@ int main(void)
     set_mode(DEMOD_DIGI, false);
     CHECK(ts.digi_lsb == 0);
     /* set_mode from DIGI to USB: the mode changes, the DIGI side is left alone */
-    /* (the auto-select off: under it UHSDR's real enable refuses USB below 10 MHz, its own setting's rule) */
+    /* (the auto-select off; chan-mode: under it USB applies too, by CAT's rule) */
     ts.digi_lsb = 0; df.tune_new = 7040000u; ts.lsb_usb_auto_select = 0;
     set_mode(DEMOD_USB, false);
     CHECK(ts.dmod_mode == DEMOD_USB && ts.digi_lsb == 0);

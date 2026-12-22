@@ -26,6 +26,7 @@
 #include "pmr171_font.h"
 #include "keys.h"
 #include "cat_proto.h"
+#include "cat_dispatch.h"   /* chan-mode: cat_mode_applies */
 #include "chanui.h"
 #include "scan.h"
 #include <string.h>
@@ -64,7 +65,11 @@ static void set_mode(uint8_t dmod, uint8_t cw_lsb)
     /* sideband-free round 6: UHSDR's DIGI enable sets ts.digi_lsb by the frequency under the LSB/USB auto-select;
      * RTTY and PSK keep the user's side (as the CAT path, pmr171_cat_glue.c) */
     const uint8_t digi_lsb = ts.digi_lsb;
-    const bool en = RadioManagement_IsApplicableDemodMode(dmod);
+    /* chan-mode: CAT 0x0A's rule (cat_mode_applies): LSB, USB and AM always, FM with the I/Q shift on, the rest by
+     * UHSDR's enable. UHSDR's AM enable, "FM on Mode" and LSB/USB auto-select steer only the Mode key, and the
+     * auto-select would judge the frequency being left: a recall sets the mode before the channel's frequency */
+    const bool en = cat_mode_applies(mode_to_cat(dmod), RadioManagement_IsApplicableDemodMode(dmod),
+                                     ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF);
     ts.digi_lsb = digi_lsb;
     if (en && (dmod != ts.dmod_mode || cw_lsb != ts.cw_lsb)) {
         ts.cw_lsb = cw_lsb;
