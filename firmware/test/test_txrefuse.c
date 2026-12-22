@@ -80,6 +80,8 @@ int main(void)
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
+    /* fix-333-2: V/UHF in a mode other than FM: 63, its own text */
+    CHECK(txr_wire(TXR_VU_MODE) == 63 && !strcmp(txr_text(TXR_VU_MODE), "TX off: V/UHF FM only") && txr_screen(TXR_VU_MODE));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;

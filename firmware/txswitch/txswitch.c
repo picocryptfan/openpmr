@@ -116,6 +116,11 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
     return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!r->vu_confirm || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
 }
 
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, int fm)
+{
+    return (r != NULL && !fm && txsw_band(r, hz) == TXSW_VU) ? 1u : 0u;
+}
+
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
 {
     if (r == NULL)

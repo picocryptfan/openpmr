@@ -1599,6 +1599,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
         }
+        else if (Pmr171TxSwitch_VuModeRefused(tune_new, ts.dmod_mode)) // fix-333-2: VHF/UHF keys in FM only (the drive read): its own reason
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_VU_MODE; // 63
+        }
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from 17 MHz, a BK4819 direct value not known: its own reason
         {
             tx_ok = false;
@@ -2017,8 +2026,44 @@ bool RadioManagement_IsPowerFactorReduce(uint32_t freq)
  * @param freq  frequency to get band for. Unit is Hertz. This value is used without any further adjustments and should be the intended RX/TX frequency and NOT the IQ center frequency
  *
  */
+#ifdef PMR171_BOARD
+/* fix-333-2 (review-333-2 M1): keyed on VHF/UHF, a mode set to anything but FM unkeys first, with the key-up's reason
+ * (TXR_VU_MODE), the way a keyed move off the TX band does (RadioManagement_ChangeFrequency).  The factor goes to 0
+ * first, so no block of the new mode goes out at FM's factor, even when the unkey must wait for the main loop; the
+ * next key-up sets it again (RadioManagement_SwitchTxRx).  HF is not touched. */
+static void RadioManagement_Pmr171VuModeUnkey(void)
+{
+    ts.tx_power_factor = 0;
+    ts.power_modified = true;
+    ts.ptt_req = false;
+#ifdef PMR171_CAT
+    CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
+#endif
+    Pmr171TxRefuse_Note(TXR_VU_MODE); // the screen and the links say why
+    if (ts.tune)
+    {
+        ts.tune = RadioManagement_Tune(false);
+    }
+    else if (RadioManagement_SwitchTxRx_Possible())
+    {
+        RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
+    }
+    else
+    {
+        ts.tx_stop_req = true;
+    }
+}
+#endif
+
 void RadioManagement_SetDemodMode(uint8_t new_mode)
 {
+#ifdef PMR171_BOARD
+    // fix-333-2: every source (CAT, a link, the Mode key, a channel recall, a VFO swap) comes through here
+    if (ts.txrx_mode == TRX_MODE_TX && Pmr171TxSwitch_VuModeRefused(RadioManagement_GetTXDialFrequency(), new_mode))
+    {
+        RadioManagement_Pmr171VuModeUnkey();
+    }
+#endif
     ts.dsp.inhibit++;
     ads.af_disabled++;
 

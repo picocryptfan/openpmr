@@ -85,6 +85,11 @@ int Pmr171TxSwitch_VuRefused(uint32_t hz)
     return txsw_vu_unknown(row(), hz) != 0u;
 }
 
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
+{
+    return txsw_vu_mode_refused(row(), hz, dmod == DEMOD_FM) != 0u;
+}
+
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
 {
     txsw_latch_check(&latch, hz);
