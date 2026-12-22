@@ -36,6 +36,13 @@ int Pmr171Vox_Holding(void) { return 0; }
 static int keyer_hold;
 int Pmr171Keyer_Holding(void) { return keyer_hold; }
 static int crypt_on, crypt_refused;
+#include "txrefuse.h"
+static int vu_mode;                       /* fix-333-9: the chain's V/UHF rule, and the refusal noted */
+static uint32_t vu_hz;
+static uint8_t vu_dmod, noted;
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode; }
+void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
+uint32_t RadioManagement_GetTXDialFrequency(void) { return 145174000u; }
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
 
 /* the link's JS8_SEND, as pmr171_oproto_glue.c handles it */
@@ -292,6 +299,25 @@ static void test_lsb(void)
     pass(2000);
 }
 
+/* fix-333-9 (#333): FT8 (FT4 shares the send) in USB on 2 m: the chain's V/UHF rule refuses with 70 before a run starts */
+static void test_vu_mode(void)
+{
+    pmr171_ft8_mode = 1;
+    ts.dmod_mode = DEMOD_USB;
+    pass(50);
+    vu_mode = 1; noted = 0; vu_hz = 0;
+    const int r0 = requests;
+    CHECK(ft8_cq() == OPE_TX_REFUSED, "V/UHF off FM: FT8 CQ refused");
+    CHECK(noted == (uint8_t)TXR_VU_MODE && vu_hz == 145174000u && vu_dmod == DEMOD_USB, "the rule at the TX dial, code 70 noted (%u)", noted);
+    CHECK(ft8_run() == 0, "V/UHF off FM: no run started");
+    pass(31000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "V/UHF off FM: nothing keys");
+    vu_mode = 0; noted = 0;
+    CHECK(ft8_cq() == 0 && noted == 0, "the rule allows (HF): FT8 CQ taken");
+    (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    pass(10);
+}
+
 static void test_crypt(void)
 {
     pmr171_ft8_mode = 3;
@@ -362,6 +388,7 @@ int main(void)
     test_js8();
     test_crypt();
     test_lsb();
+    test_vu_mode();
 #endif
     printf("test_send_glue%s: %d checks, %d failed\n",
 #ifdef PMR171_RX_ONLY

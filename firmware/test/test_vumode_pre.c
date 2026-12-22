@@ -7,8 +7,9 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 #include "txrefuse.h"
-enum { DEMOD_USB, DEMOD_FM };
+enum { DEMOD_USB, DEMOD_FM, DEMOD_CW };
 static struct { uint8_t dmod_mode; } ts;
 static struct { uint32_t tune_new; } df;
 static txp_result_t policy;
@@ -20,9 +21,13 @@ static int fails;
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return policy; }
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (void)m; return policy; }
 static bool RadioManagement_IsTxDisabled(void) { return disabled; }
-static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode; }
+static uint32_t vu_from;   /* fix-333-9: the rule holds from here up */
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { vu_hz = hz; vu_dmod = dmod; return vu_mode && hz >= vu_from; }
+static uint8_t noted;
+static void Pmr171TxRefuse_Note(uint8_t reason) { noted = reason; }
 #include LINK
 #include BT
+#include SWEEP
 int main(void)
 {
     df.tune_new = 145500000u;
@@ -39,6 +44,16 @@ int main(void)
     CHECK(tx_check(NULL) == 0);
     disabled = 1;
     CHECK(tx_check(NULL) != 0);
+    /* fix-333-9: the SWR sweep's start (pmr171_swrsweep_glue.c's vu_mode_no, asked before sws_may_start): the sweep
+     * keys CW, which the chain refuses on V/UHF with 70 */
+    disabled = 0; vu_mode = 1; vu_from = 0; noted = 0;
+    const char *no = vu_mode_no(144000000u, 148000000u);
+    CHECK(no != NULL && strcmp(no, txr_text(TXR_VU_MODE)) == 0 && noted == (uint8_t)TXR_VU_MODE && vu_dmod == DEMOD_CW);
+    vu_from = 148000000u; noted = 0;   /* the top end alone */
+    CHECK(vu_mode_no(144000000u, 148000000u) != NULL && noted == (uint8_t)TXR_VU_MODE);
+    vu_mode = 0; vu_from = 0; noted = 0;
+    CHECK(vu_mode_no(14000000u, 14350000u) == NULL && noted == 0);
+    CHECK(SWEEP_FIRST == 1);   /* Pmr171SwrSweep_Start asks it before anything starts */
     printf(fails ? "test_vumode_pre: %d failed\n" : "test_vumode_pre: all passed\n", fails);
     return fails != 0;
 }

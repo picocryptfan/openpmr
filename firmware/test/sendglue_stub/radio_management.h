@@ -7,4 +7,5 @@ typedef struct BandInfo BandInfo;   /* the VOX glue header names it */
 bool RadioManagement_IsTxDisabled(void);
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOff(void);
+uint32_t RadioManagement_GetTXDialFrequency(void);   /* fix-333-9 */
 #endif

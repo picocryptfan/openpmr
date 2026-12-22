@@ -20,6 +20,8 @@
 #include "pmr171_tuner_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 #include "pmr171_meters_glue.h"
+#include "pmr171_txswitch_glue.h"   // fix-333-9: the V/UHF rule (70) before the sweep starts
+#include "pmr171_txrefuse_glue.h"
 
 #ifndef PMR171_RX_ONLY
 static sws_t sw;
@@ -66,6 +68,15 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
     return known != 0;
 }
 
+/* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused) for the carrier's CW, at either
+ * end, asked before anything starts: a sweep on 2 m or 70 cm keys CW, which the chain refuses there with 70. */
+static const char *vu_mode_no(uint32_t lo, uint32_t hi)
+{
+    if (!Pmr171TxSwitch_VuModeRefused(lo, DEMOD_CW) && !Pmr171TxSwitch_VuModeRefused(hi, DEMOD_CW)) return NULL;
+    Pmr171TxRefuse_Note(TXR_VU_MODE);
+    return txr_text(TXR_VU_MODE);
+}
+
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
     if (Pmr171ChanUi_Scanning()) return "Stop the scan first";   /* review-260h 6: a scan's stop would retune over a step */
@@ -74,6 +85,8 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
         stop_req = true;
         return "Stopping the sweep";
     }
+    const char *vu_no = vu_mode_no(lo, hi);
+    if (vu_no) return vu_no;
     /* never keyed by VOX, a beacon or PTT: RadioManagement_Tune(true) in TX would skip the lowest power */
     sws_err_t e = sws_may_start(&sw, ts.txrx_mode == TRX_MODE_TX);
     if (e != SWS_OK)
