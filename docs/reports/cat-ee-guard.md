@@ -17,9 +17,15 @@ From tx-integration-2, item 1. Branch `cat-ee-guard`, base master `9dbee000e`.
 - Unchanged: the "EEPROM read" above 0x7FFF (it still reads any id), the FT-817 image below 0x1925 (WSJT-X's 0x7A), and builds without `PMR171_BOARD`.
 
 ## Tests
-- New `firmware/test/test_catee_glue.c` (`make build/test_catee_glue`, in `make test`): the driver's `FT817_EEPROM_WRITE` case and the guard are cut from the sources by the Makefile. Writes to id 435, TX power ids 97 and 131, SWR coupling 91, PA bias 7, the tuning step (id 4) and every id 0-0x7FFF reach no store write and give the bad-address answer; a write to 0x7A still reaches the image.
+- New `firmware/test/test_catee_glue.c` (`make build/test_catee_glue`, in `make test`): the driver's `FT817_EEPROM_WRITE` case and the guard are cut from the sources by the Makefile. Writes to id 435, TX power ids 97 and 131, SWR coupling 91, PA bias 7, the tuning step (id 4) and every id 0-0x7FFF reach no store write; the driver answers every write with one 0x00 byte, and a refused write gets the same; a write to 0x7A still reaches the image.
 - Before the fix (guard empty): 6 failed. After, on `62eed915f`: catee glue ok (0 failed); test_cat all passed; catptt glue ok (0 failed); catfreq glue ok.
 - Firmware build: queued to the coordinator's build queue, not run by this job.
 
 ## Not covered
 - The open protocol (C3 5A) and PMR-171 CAT (A5 A5) were not checked for config writes; only the FT-817 path was in scope.
+
+## Review fixes (fix-321, commit `f7203e2db`)
+- The review found that test_catee_glue still passes with the guard moved under a flag no build sets. Now `tools/build-uhsdr.sh` (firmware-pmr171 and firmware-pmr171-rx, before the clean) runs `arm-none-eabi-nm -u` on `drivers/pmr171/pmr171_ft817.o`: it fails unless nm names `ConfigStorage_ReadVariable` (so nm sees the driver's store calls) and fails if it names `ConfigStorage_WriteVariable`. The object is an LTO object (`-flto -O2`); nm lists its references.
+- Shown failing: the object compiled with the firmware build's own command (from `make -n firmware`, PMR-171 flags), into a job folder. As is: ok. A copy with the guard's two `#ifdef PMR171_BOARD` lines (32, 46) changed to an unset flag: nm names `ConfigStorage_WriteVariable`, and the check fails (rc 1). The tracked file was never changed. A file that isn't an object fails too.
+- Tests at `f7203e2db`: test_catee_glue ok (0 failed), test_cat passed. Firmware build with the new check: queued to the coordinator's build queue, not run by this job.
+- Not done here (review nits): `#error` on PMR171_CAT without PMR171_BOARD (nit 3); the "bad-address answer" wording in the comments of `pmr171_ft817.c` and `test_catee_glue.c` (nit 4); the 0xBB read id clamp (nit 5, a later job).
