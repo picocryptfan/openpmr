@@ -528,7 +528,7 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
         }
     }
     /* vu-pra: VHF/UHF on the TX row's path: the stock's keyed factor at the step (Pmr171EepromCal_VuFactor); a band
-     * with none: no drive.  Other models: UHSDR's below. */
+     * or mode with none (fix-333: FM only): no drive.  Other models: UHSDR's below. */
     {
         float vu_pf = 0;
         const int vu = Pmr171EepromCal_VuFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &vu_pf);
@@ -540,8 +540,9 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
             return ts.tx_power_factor != old_pf;
         }
     }
-    /* power-steps: VHF/UHF on a model with no TX row (the PMR-171 goes by Pmr171EepromCal_VuFactor above): the step does nothing there, the factor
-     * stays UHSDR's at its lowest level, 0.5 W */
+    /* power-steps: VHF/UHF on a model with no TX row, and on the PMR-171 off its TX paths (74-118 MHz, 225-300 MHz, above
+     * 520 MHz: refused at key-up, TXSW_NO_PATH; fix-333): the step does nothing there, the factor stays UHSDR's at its
+     * lowest level, 0.5 W */
     if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
     {
         power = mchf_rf_power_levels[PA_LEVEL_MINIMAL].mW;

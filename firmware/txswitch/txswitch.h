@@ -273,13 +273,17 @@ void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_ca
  * stock V3.7.2, NFM, 19 Dec 2026).  dac: channel 1, channel 2 as DHR8, the read DOR >> 4.  setting: the stock's power
  * setting as reported, ANY where the read was the same at every setting.  Its unit's EEPROM inputs were not read with it. */
 typedef enum { TXSW_VU_SET_ANY, TXSW_VU_SET_LOW, TXSW_VU_SET_HIGH } txsw_vu_set_t;
+/* fix-333: range: the stock's range (ts+0x128) the read's setting implies, TXSW_VU_RANGE_ANY where the read was the same
+ * in both.  Inferred, not read (vu-pra.md): "low" range 1, "high" range 0; the confirm step reads it. */
+#define TXSW_VU_RANGE_ANY 0xffu
 typedef struct {
-    uint8_t model, variant, band_index, setting;
+    uint8_t model, variant, band_index, setting, range;
     uint8_t dac[2];
 } txsw_vu_ref_t;
 /* The reference for the model, variant, band index and setting; NULL when none was read */
 const txsw_vu_ref_t *txsw_vu_ref(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t setting);
-/* A check block (txsw_cal_check_fill) against that reference: 1 both channels equal, 0 not, -1 nothing computed or no
- * reference.  Only meaningful when the check block and the reference come from the same unit. */
+/* A check block (txsw_cal_check_fill) against that reference: 1 both channels equal at the reference's range, 0 not
+ * (a check block at another range never matches), -1 nothing computed or no reference.  Only meaningful when the check
+ * block and the reference come from the same unit. */
 int txsw_vu_ref_match(const txsw_cal_check_t *k, uint8_t model, uint8_t variant, uint8_t setting);
 #endif

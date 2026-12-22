@@ -182,15 +182,24 @@ int main(void)
         txsw_cal_check_t k;
         txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
         CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 1, "vu-pra: 2 m computed %u / %u", k.dac[0], k.dac[1]);
+        c.range = 1u;                   /* fix-333: low is range 1, high range 0 (inferred, vu-pra.md) */
         txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
         CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_LOW) == 1 && txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 0,
               "vu-pra: 70 cm trim 75 is low's, not high's: %u / %u", k.dac[0], k.dac[1]);
+        c.range = 0u;
+        txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
+        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_LOW) == 0, "fix-333: low's values at range 0: no match");
         c.trim[13] = 76u;
         for (unsigned rg = 0; rg <= 1u; rg++) {
             c.range = (uint8_t)rg;
             txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
-            CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 1, "vu-pra: 70 cm high, range %u: %u / %u", rg, k.dac[0], k.dac[1]);
+            CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == (rg == 0u ? 1 : 0),
+                  "fix-333: 70 cm high's values match at range 0 only, range %u: %u / %u", rg, k.dac[0], k.dac[1]);
         }
+        c.range = 1u;                   /* 2 m: the same at every setting, so at either range */
+        c.trim[12] = 90u;
+        txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
+        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == 1, "fix-333: 2 m at range 1: %u / %u", k.dac[0], k.dac[1]);
         c = keyup_cal(0);
         txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
         CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == 0, "vu-pra: other inputs, other values: no match");

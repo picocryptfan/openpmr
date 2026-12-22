@@ -94,6 +94,7 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
     if (r == TXSW_MAY_KEY
             && txsw_cal_refused(row(), hz, Pmr171EepromCal_TxBandIndex(hz, NULL), &pmr171_txcal) == 0u
             && Pmr171EepromCal_HfFactor(hz, 0u, NULL) >= 0 && hdac.Instance != NULL  /* hf-power: its inputs known */
+            && Pmr171EepromCal_VuFactor(hz, 0u, NULL) >= 0     /* fix-333: V/UHF's, in the mode it was read in */
             && Pmr171TxCarrier_Refused(hz) == 0u           /* tx-carrier: step 8's values known */
             && exp2_code(hz) >= 0)                         /* vu-exp2: the stock's exp 2 bits known */
     {

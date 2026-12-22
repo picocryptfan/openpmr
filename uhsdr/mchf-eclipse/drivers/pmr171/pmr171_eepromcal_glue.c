@@ -364,19 +364,24 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
     }
 }
 
-/* vu-pra: on the TX row's V/UHF path, the stock's keyed factor at the step (eepromcal_vup_factor); a band with no row:
- * -1, no drive.  Off that path, or no TX row: 0, UHSDR's factor as before.  The key-up stays refused while
- * PMR171_VU_CONFIRM is 0 (txsw_vu_unknown). */
+/* vu-pra: on the TX row's V/UHF path, the stock's keyed factor at the step (eepromcal_vup_factor); a band, range or mode
+ * with no row (fix-333: only FM was read), a board not known or TX calibration not loaded: -1, no drive, and the key-up
+ * is refused (Pmr171TxSwitch_KeyUpRefused).  Off that path, or no TX row: 0, UHSDR's factor as before.  The key-up stays
+ * refused while PMR171_VU_CONFIRM is 0 (txsw_vu_unknown). */
 int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
 {
+    /* fix-333: the HF rule's checks (Pmr171EepromCal_HfFactor) */
     const int known = rfp_board_known(&pmr171_board);
-    const uint8_t model = known ? pmr171_board.model : pmr171_rfpath_model;
-    const txsw_row_t *r = txsw_row(model, TXSW_ANY_VARIANT);
-    if (r == NULL || txsw_band(r, hz) != TXSW_VU)
-        return 0;
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    const int path = eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model,
+                                        r != NULL && txsw_band(r, hz) == TXSW_VU);
+    if (path <= 0)
+        return path;
     uint8_t other;
     float f = 0;
-    if (!eepromcal_vup_factor(model, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other), step, &f))
+    if (!pmr171_txcal.ok || !eepromcal_vup_factor(pmr171_board.model, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other),
+                                                  pmr171_txcal.range, ts.dmod_mode == DEMOD_FM ? EEPROMCAL_VUP_FM
+                                                  : EEPROMCAL_VUP_OTHER, step, &f))
         return -1;
     if (pf)
         *pf = f;

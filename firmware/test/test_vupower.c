@@ -64,7 +64,6 @@ int main(void)
     CHECK(ts.tx_power_factor > 0.59f && ts.tx_power_factor < 0.61f);
 
     (void)df; (void)RadioManagement_GetBand;   /* used by the cut function; kept for its mutant */
-    printf("vupower: %s\n", fails ? "FAILED" : "ok");
     /* vu-pra: on the V/UHF row the stock's keyed factor; no row: no drive */
     vu_ret = 1; vu_f = 0.02f; ts.tx_power_factor = 0.3f;
     RadioManagement_SetBandPowerFactor(&b2m, 500);
@@ -73,5 +72,6 @@ int main(void)
     RadioManagement_SetBandPowerFactor(&b2m, 500);
     CHECK(ts.tx_power_factor == 0 && ts.power_modified);
     vu_ret = 0;
+    printf("vupower: %s\n", fails ? "FAILED" : "ok");   /* fix-333: after every check */
     return fails != 0;
 }
