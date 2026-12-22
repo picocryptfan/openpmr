@@ -57,7 +57,11 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
+<<<<<<< HEAD
   assert.equal(all.length, 131);   // 1.5: 15 serial update vectors; 1.6: AUDIO format 2, 5 tuner memory vectors; tuner_state_end_top
+=======
+  assert.equal(all.length, 131);   // 1.5: 15 serial update vectors; 1.6: 5 tuner memory vectors; tuner_state_end_top; link-keyed-2: TX_STATE
+>>>>>>> 9e094acd
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
   assert.equal(ok.length, 131 - 12);
   for (const v of ok) {
