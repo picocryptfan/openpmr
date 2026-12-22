@@ -115,7 +115,7 @@
     refresh(session, item) { return session.request(T.SET_GET, { item }, [T.SETTING]).then(s => this.apply(s)); }
     // The whole tree, then each item's value; onEach(item) after each value.
     async read(session, onEach) {
-      const got = await session.request(T.MENU_READ, { first: 0, count: 0xFFFF }, [T.MENU_END], T.MENU_ITEM);
+      const got = { items: await O.menuRead(session) };
       this.items = got.items.map(i => Object.assign(i, { on: !!(i.flags & O.MF.ON), tx: !!(i.flags & O.MF.TX),
         restart: !!(i.flags & O.MF.RESTART), value: null }));
       this.byId = new Map(this.items.map(i => [i.item, i]));

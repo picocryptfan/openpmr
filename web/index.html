@@ -289,6 +289,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 .view dl.gps-now dd { margin: 0; }
 #rxa .rxa-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); }
 #rxa input[type="range"] { flex: 1 1 8rem; min-width: 0; max-width: 20rem; }
+/* the tuner's T, as the radio's strip shows it: off dim, on in ink, matched green, failed grey, tuning in the accent */
+#tun-t { font-family: var(--mono); padding: 0 var(--s2); border: 1px solid var(--line); border-radius: 3px; }
+#tun-t[data-t="off"], #tun-t[data-t="unknown"] { color: var(--muted); opacity: 0.6; }
+#tun-t[data-t="matched"] { color: var(--ok); border-color: var(--ok); }
+#tun-t[data-t="failed"] { color: var(--muted); }
+#tun-t[data-t="tuning"] { color: var(--accent); border-color: var(--accent); }
 #dsp-ctl { border: 0; padding: 0; margin: 0; min-width: 0; }
 #dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
 /* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
@@ -1112,6 +1118,16 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <div id="pn-keys"></div>
   <div class="row" id="pn-turn" hidden><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
 </section>
+<section id="tuner" aria-label="Antenna tuner" hidden>
+  <h2>Antenna tuner</h2>
+  <p id="tun-note" role="status" aria-live="polite"></p>
+  <p class="tun-now">T <strong id="tun-t" data-t="unknown" aria-live="polite">-</strong></p>
+  <label><input type="checkbox" id="tun-on" disabled> Tuner on</label>
+  <dl class="gps-now"><dt>Relays</dt><dd id="tun-state">-</dd><dt>Band</dt><dd id="tun-band">-</dd>
+    <dt>Last SWR</dt><dd id="tun-swr">-</dd><dt>Readings</dt><dd id="tun-reads">-</dd>
+    <dt>Last tune ended</dt><dd id="tun-end">-</dd><dt>Accepts SWR up to</dt><dd id="tun-accept">-</dd></dl>
+  <p class="hint">To tune, hold TUNE on the radio. The app can't start a tune: the link has no message for it yet.</p>
+</section>
 </div>
 
 <div class="view" data-view="digital/ft8" hidden>
@@ -1788,6 +1804,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="noise-ui.js"></script>
 <script src="rxaudio.js"></script>
 <script src="rxaudio-ui.js"></script>
+<script src="tuner.js"></script>
+<script src="tuner-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="text-ui.js"></script>
