@@ -20,7 +20,8 @@ One problem per issue. Leave out anything personal: serial numbers, call signs y
 
 - Everything pushed here is public. Never commit keys, passwords, personal details, build outputs or large binaries.
 - Nothing from the stock firmware goes in: no binaries, dumps, manuals, images, copied passages or disassembly listings. Describe what the stock does in your own words. This applies to research done anywhere else, too.
-- Nothing from `vendor/` or `swd/`, and no unit's calibration (EEPROM contents, TX IF, DAC values), in any commit, issue or discussion.
+- Nothing from `vendor/` or `swd/`, and no EEPROM or flash dump, in any commit, issue or discussion.
+- Calibration and measurement figures from a radio are fine to share: TX IF, DAC values, trims, raw meter counts. They describe the radio, not its owner, and comparing radios needs the numbers. Share your own radio's, or ask the owner first. Leave out the serial number and the chip's unique ID.
 - The firmware is GPLv3, and so is the UHSDR code under `uhsdr/`. Any binary given to anyone comes with its source.
 - Our firmware never erases or writes flash sectors 0, 14 or 15, or the serial EEPROM. The build checks this on every image (`tools/check-pmr171-layout.sh`, `tools/check-pmr171-eeprom.sh`, `tools/check-pmr171-nor.sh`). Never weaken those checks to get a build through.
 - The TX protections (SWR trip, watt limit, PA temperature, supply and TX timer) stay on in every TX range.
@@ -59,8 +60,8 @@ Everything reaches `master` through a pull request.
 
 1. Open it early, as a draft, so others can see what's in progress. Fill in the template.
 2. Link the issue with `Fixes #42` (or `Part of #42`).
-3. Before merging, bring the branch up to date by merging `master` into it (`git merge origin/master`). Never rebase a pushed branch: that needs a force-push. Then run the checks (below) once, on that result, and paste their summary into the pull request. A branch that contains `master`'s tip gives a merge commit with exactly the tree you checked.
-4. Merge with a merge commit: the "Create a merge commit" button, or `gh pr merge <number> --merge`. Never squash or rebase-merge. Merge one pull request at a time. After a merge, other open pull requests come up to date before they merge.
+3. Before merging, the checks (below) run once on the merge of `master` and the branch's head: the tree GitHub's merge commit puts on `master`. Merging `master` into the branch first is not needed: `tools/pr-check-prep.sh <number>` makes that merge locally, in a worktree of its own, without pushing anything, so an approval of the head still stands when `master` moves. Paste the checks' summary into the pull request. At merge time `tools/pr-merge.sh` works the merge out again from the current `master`, and needs a passing check record for that tree and, for each code-owned path the pull request changes, a code owner's approval of the head commit itself. It refuses when the head doesn't merge cleanly with `master`, or when the head and `master` both changed a code-owned path (`.github/CODEOWNERS`) since their merge base, because no review saw the merged file. Only then merge `master` into the branch (`git merge origin/master`; never rebase a pushed branch, which needs a force-push), push, and get a code owner's approval of that new head; a check record of the same tree still counts. Merging `master` in at other times still works.
+4. Merge with a merge commit: the "Create a merge commit" button, or `gh pr merge <number> --merge`. Never squash or rebase-merge. Merge one pull request at a time. After a merge, other open pull requests need their checks run again on the merge with the new `master`, unless the new merge differs from the checked one only in docs-only files.
 
 ### Who may merge
 
@@ -73,7 +74,7 @@ Everything reaches `master` through a pull request.
 The firmware builds and checks run on Linux. `tools/toolchain-check.sh` confirms the toolchain matches `tools/toolchain.txt`.
 
 - While you work: `tools/job-checks.sh` on the branch. It runs the TX protection check (`tools/txtick/check.py`), the firmware unit tests (`make -C firmware check test`), the panelsim check, the SWD tool tests, and the `firmware-pmr171` and `firmware-pmr171-rx` builds with their layout, EEPROM, NOR and pin checks. Builds run one at a time on a machine.
-- Before merging, every pull request that isn't docs-only (the `docs_only` list in `tools/check-record.sh`) needs a passing `tools/merge-check.sh` record: run once, in the branch's own worktree, after `master` is merged in. `tools/pr-merge.sh` refuses without it, and runs the public-tree check itself for a docs-only pull request. Job agents never run `tools/merge-check.sh`. A maintainer without a Linux setup for it asks the other maintainer to have it run on the up-to-date branch. Code that calls a TX-only function breaks only the receive-only image, so both images always build.
+- Before merging, every pull request that isn't docs-only (the `docs_only` list in `tools/check-record.sh`) needs a passing `tools/merge-check.sh` record for the merge of `master` and its head: run once, in the worktree `tools/pr-check-prep.sh` makes at that merge (or in the branch's own worktree when the branch already contains `master`). `tools/pr-merge.sh` refuses without it, and runs the public-tree check itself for a docs-only pull request. Job agents never run `tools/merge-check.sh`. A maintainer without a Linux setup for it asks the other maintainer to have it run on that merge. Code that calls a TX-only function breaks only the receive-only image, so both images always build.
 - Paste the summary of what ran into the pull request. For app or web changes, say what you ran and on which system.
 
 Passing checks are necessary, never enough, for anything that reaches the radio. The pull request says what was tried on a radio:

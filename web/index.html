@@ -187,6 +187,9 @@ footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--li
 textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2);
   width: 100%; box-sizing: border-box; text-transform: uppercase; margin-top: var(--s3); }
 .hint { color: var(--muted); font-size: 0.9rem; max-width: 70ch; }
+#sweep .row, #sweep-saved li { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; margin: var(--s2) 0; }
+#sweep-plot { width: 100%; max-width: 720px; height: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 4px; }
+#sweep-saved { list-style: none; padding: 0; } .sweep-swatch { display: inline-block; width: 18px; border-top: 3px dashed; vertical-align: middle; }
 @media (max-width: 30rem) { main { padding: var(--s3); } .meters th, .meters td { padding-right: var(--s2); } .meters td { font-size: 0.95rem; } }
 #pn-keys { display: grid; grid-template-columns: repeat(6, minmax(3.5rem, 1fr)); gap: var(--s2); max-width: 32rem; margin-bottom: var(--s2); }
 #pn-keys button { min-height: 44px; }
@@ -917,6 +920,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     <p id="gh-say" role="status" aria-live="polite"></p>
   </details>
 </section>
+<section id="tmem" aria-label="Tuner memory" hidden>
+  <h2>Tuner memory</h2>
+  <p id="tmem-why" class="hint" role="status" aria-live="polite">The matches the radio's tuner has saved.</p>
+  <table class="mems"><thead><tr><th>Slot</th><th>Band</th><th>Frequency</th><th>Side</th><th>L bits</th><th>C bits</th><th>SWR</th><th></th></tr></thead><tbody id="tmem-rows"></tbody></table>
+  <p><button type="button" id="tmem-read">Read again</button> <button type="button" id="tmem-clear-all">Clear all</button> <button type="button" id="tmem-clear-cancel" hidden>Cancel</button></p>
+</section>
 </div>
 
 <div class="view" data-view="settings/app" hidden>
@@ -956,6 +965,17 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 </div>
 
 <div class="view" data-view="radio/update" hidden>
+<section id="stock-backup" aria-label="Back up the stock radio">
+  <h2>Back up the stock radio</h2>
+  <p class="hint">Before the first install, save what the stock firmware lets this page read: the model, region, 30 audio, receive and CW settings, and all 1000 channels (frequencies, modes, tones, the first 12 letters of each name and the DMR fields). The page only reads. It sends no command that changes the radio. Most menu settings, and the rest of each channel, can't be read this way, so the file doesn't hold them.</p>
+  <p class="hint">Connect the radio by its USB-C port and close any other program that uses it. Writing a backup back to a stock radio is planned, not built yet.</p>
+  <p class="notice">First turn SET › TX-EN off on the radio, and any setting that lets the serial port's RTS line key PTT. Opening a serial port can raise RTS for a moment, and on some stock radios that keys the transmitter. The page sets RTS low as soon as the port opens. TX-EN can turn itself back on after the radio loses power, so check it after the radio's last power-up. The box clears after each read.</p>
+  <p><label><input id="sb-txoff" type="checkbox"> TX-EN is off, checked since the radio's last power-up</label></p>
+  <p><label>Stock version, as the About page shows it (optional) <input id="sb-version" type="text" size="10" placeholder="V3.7.2"></label></p>
+  <div class="row"><button id="sb-start" type="button">Back up the stock radio</button> <span class="hint">Only for a radio still on the stock firmware.</span> <progress id="sb-progress" max="1" value="0" hidden></progress> <button id="sb-open" type="button">Open a backup</button> <input id="sb-file" type="file" accept=".json,application/json" hidden></div>
+  <p id="sb-say" role="status" aria-live="polite"></p>
+  <pre id="sb-holds" hidden></pre>
+</section>
 <section id="dfu" aria-label="Update the radio">
   <h2>Update the radio</h2>
   <p class="hint">Puts new firmware on the radio, one step at a time. The page backs up the radio first. The radio's settings and calibration stay as they are.</p>
@@ -1007,6 +1027,19 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
+  <div id="stick" hidden>
+    <h3>Make an update stick</h3>
+    <p class="hint">For a radio still on the stock firmware, or one that won't start: the radio's own bootloader installs <code>FW-NEW.bin</code> from a USB stick. The app writes the firmware chosen below to a stick, checks that the radio can read the stick (FAT32 or FAT16, no GPT, 512-byte sectors) and reads the file back. Only removable USB drives are listed, and only those of 64 GB or less that the radio can read get a button. A format asks again first, naming the drive and what is on it.</p>
+    <div class="row"><button id="stick-look" type="button">Look for USB sticks</button></div>
+    <div id="stick-list" aria-label="USB drives"></div>
+    <p id="stick-say" role="status" aria-live="polite"></p>
+    <div class="row">
+      <button id="stick-write" type="button" class="main" hidden></button>
+      <button id="stick-yes" type="button" hidden>Yes, erase and format it</button>
+      <button id="stick-no" type="button" hidden>No, leave it</button>
+    </div>
+    <ol id="stick-next" hidden></ol>
+  </div>
   <details id="dfu-details"><summary>Details</summary>
     <ul id="dfu-checks"></ul>
     <ul id="dfu-kept" aria-label="Backups kept in this browser"></ul>
@@ -1025,6 +1058,36 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     <dt>UTC</dt><dd id="gps-utc">-</dd>
   </dl>
   <details id="gps-pos"><summary>Position</summary><dl id="gps-pos-list"></dl></details>
+</section>
+</div>
+
+<div class="view" data-view="radio/sweep" hidden>
+<section id="sweep" aria-label="SWR sweep">
+  <h2>SWR sweep</h2>
+  <p class="hint">SWR and return loss across a band, to tune an antenna or compare two. Reading a sweep from the radio comes later, once the radio can send one to this app. For now, open a sweep saved as CSV, or show the stand-in sweep, which is made up. This page sends nothing to the radio.</p>
+  <div class="row">
+    <label class="button-like">Open a CSV file <input id="sweep-file" type="file" accept=".csv,text/csv"></label>
+    <button id="sweep-demo" type="button">Show the stand-in sweep</button>
+    <label>Show <select id="sweep-kind"><option value="swr">SWR</option><option value="rl">Return loss</option></select></label>
+  </div>
+  <canvas id="sweep-plot" width="720" height="320" aria-label="The sweep's curve; the shaded part is the 2:1 band, the dot the lowest point, the dotted lines SWR 1.5 and 2.0"></canvas>
+  <dl class="gps-now">
+    <dt>Sweep</dt><dd id="sweep-what">-</dd>
+    <dt>Lowest SWR</dt><dd id="sweep-low">-</dd>
+    <dt>Return loss there</dt><dd id="sweep-rl">-</dd>
+    <dt>2:1 band</dt><dd id="sweep-b21">-</dd>
+    <dt>1.5:1 band</dt><dd id="sweep-b15">-</dd>
+    <dt>Points not read</dt><dd id="sweep-unread">-</dd>
+  </dl>
+  <div class="row">
+    <label>Name <input id="sweep-name" size="24" autocomplete="off" placeholder="Dipole, 10 m up"></label>
+    <button id="sweep-save" type="button" disabled>Save</button>
+    <button id="sweep-csv" type="button" disabled>Download CSV</button>
+  </div>
+  <p id="sweep-note" role="status" aria-live="polite"></p>
+  <h3>Saved sweeps</h3>
+  <p class="hint">Saved sweeps stay in this browser. Tick one to draw it over the sweep shown, dashed.</p>
+  <ul id="sweep-saved"></ul>
 </section>
 </div>
 
@@ -1067,6 +1130,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="demo.js"></script>
 <script src="app.js"></script>
 <script src="settings-ui.js"></script>
+<script src="tuner-mem-ui.js"></script>
 <script src="ft8-ui.js"></script>
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>
@@ -1097,6 +1161,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="stick.js"></script>
+<script src="stick-ui.js"></script>
+<script src="sweep.js"></script>
+<script src="sweep-ui.js"></script>
+<script src="stockbackup.js"></script>
+<script src="stockbackup-ui.js"></script>
 <script src="nav.js"></script>
 </body>
 </html>

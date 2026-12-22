@@ -7,8 +7,8 @@ Source: a TX hand-off written for us on 15 Dec 2026 by Aram (aramder), author of
 | 1 | Their V3.7.2 addresses match our V3.7.2 column (D) | HWR:521,530 use 0x0806d1a0, 0x0806d174; 0x24000b20 the caches | agree for those three; the rest not checked here |
 | 2 | SWD faults at key-up from RF on the debug link: 4 MHz lost 101 of 128 samples, 1 MHz none (M, VHF FM about 1 W, antenna) | tx-power-plan:12,18 SWD lost at key-up; :76 isolator and ferrites | new; untried at 20 W HF; `--swd-khz` added (28dd230c) |
 | 3 | A failed read must not log as 0; halting PC sampling stopped key-ups (M) | ours: not checked in this job | not known for our rows |
-| 4 | All three Mitsubishi parts (RD06HHF1, two RD15HVF1) on HF, from the photo's coordinates; drive order and pair wiring not known (T) | HWR:744-745, pa-study:29-31, HUR 49: the page's text, RD15HVF1 on V/UHF | disagree (their own correction of our source); would answer the 21 W; unchecked on ours |
-| 5 | V/UHF board: HMC482ST89, two "BK 235", two "UFF 3E", unresolved (T) | HWR:746, HUR 64 | agree, still open |
+| 4 | All three Mitsubishi parts (RD06HHF1, two RD15HVF1) on HF, from the photo's coordinates; drive order and pair wiring not known (T) | HWR:744-745, pa-study:29-31, HUR 49: the page's text, RD15HVF1 on V/UHF | disagree (their own correction of our source); would answer the 21 W; unchecked on ours. Since: settled by the photos we have (HUR 49, closed for HF 21 Dec 2026) |
+| 5 | V/UHF board: HMC482ST89, two "KB 235", two "UFF 3E", unresolved (T) | HWR:746, HUR 64 | agree, still open |
 | 6 | Stock keyed on 2 m FM: PA9 high, PB1 0 in 171 samples; PTT and PA9 in one sample (M) | HWR:521 PA9 on V/UHF (static); tx-power-plan:40 never keyed here | agree with ours; measured is new |
 | 7 | Supply 0.49 A RX idle; FM 1 W 2.13-2.16 A, DMR 2.96-3.37 A at 9 V (M, read by hand) | none | new, their unit |
 | 8 | Stock meter 29-30 of 34 on 147 MHz NFM; 4 on USB with silence (M, CAT) | tx-power-plan:56 row 9 | answers row 9 for their unit only |

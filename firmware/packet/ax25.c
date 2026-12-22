@@ -259,3 +259,30 @@ bool ax25_decode(const uint8_t *p, size_t n, struct ax25_frame *f)
     memcpy(f->info, p + k, f->info_len);
     return true;
 }
+
+static void multi_frame(void *ctx, const uint8_t *p, size_t n)
+{
+    struct hdlc_multi *m = ctx;
+    uint16_t c = ax25_crc(p, n);
+    if (m->seen && c == m->last_crc && n == m->last_len && m->now - m->last_at <= m->window) {
+        m->dups++;
+        return;
+    }
+    m->seen = true; m->last_crc = c; m->last_len = (uint16_t)n; m->last_at = m->now;
+    m->cb(m->ctx, p, n);
+}
+
+void hdlc_multi_init(struct hdlc_multi *m, unsigned n, uint32_t window, hdlc_frame_cb cb, void *ctx)
+{
+    memset(m, 0, sizeof *m);
+    m->n = (uint8_t)(n < 1u ? 1u : n > HDLC_MULTI_MAX ? HDLC_MULTI_MAX : n);
+    for (unsigned k = 0; k < HDLC_MULTI_MAX; k++) hdlc_rx_init(&m->h[k]);
+    m->window = window; m->cb = cb; m->ctx = ctx;
+}
+
+void hdlc_multi_feed(struct hdlc_multi *m, const int *bits)
+{
+    m->now++;
+    for (unsigned k = 0; k < m->n; k++)
+        if (bits[k] >= 0) hdlc_rx_bit(&m->h[k], bits[k], multi_frame, m);
+}

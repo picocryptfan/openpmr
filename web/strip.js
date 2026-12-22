@@ -13,8 +13,8 @@
   const O = root.Oproto || (typeof require === 'function' ? require('./oproto.js') : null);
   const OTHER = O.RADIO_MODES.length;                        // the row's last choice, "other": a mode not in the list
   const ROW_OF_STATE = [0, 1, 2, 2, 3, 4, 11, 11];           // STATE's mode -> the row: CW-R is CW, DIG-L and DIG-U are DIGI
-  const SIDE_OF_STATE = ['LSB', 'USB', 'USB', 'LSB', '', '', 'LSB', 'USB'];   // CW is the upper side, CW-R the lower
-  const PAIRS = [[0, 1], [0, 1], [3, 2], [3, 2], null, null, [6, 7], [6, 7]]; // STATE's mode -> its [lower, upper] modes
+  const SIDE_OF_STATE = ['LSB', 'USB', '', '', '', '', 'LSB', 'USB'];   // CW has no sideband (the owner, 16 Dec 2026: "Cw is its own mode"); CW-R reads as CW
+  const PAIRS = [[0, 1], [0, 1], null, null, null, null, [6, 7], [6, 7]]; // STATE's mode -> its [lower, upper] modes; CW: none
   // nav-merge: the rows that start on USB (FT8, FT4, JS8, WSPR and Olivia). The sideband is never locked (the owner,
   // 15 Dec 2026: "people need the ability to change the sideband if they choose to"): picking one of these rows sets
   // USB the first time, and the user's own pick of the sideband on that row holds after that, kept per row in the
@@ -32,7 +32,7 @@
     return { row: known ? rowValue : (ROW_OF_STATE[stateMode] !== undefined ? ROW_OF_STATE[stateMode] : OTHER), fromRow: known,
       sideband: SIDE_OF_STATE[stateMode] || '' };
   }
-  // The sideband choices beside the list, as STATE modes to send: none for AM and FM, both on every other row.
+  // The sideband choices beside the list, as STATE modes to send: none for CW, AM and FM, both on every other row.
   function sidebands(stateMode) {
     const p = PAIRS[stateMode];
     return p ? [{ name: 'LSB', mode: p[0] }, { name: 'USB', mode: p[1] }] : [];

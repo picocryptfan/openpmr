@@ -78,5 +78,5 @@ Mode spans chosen (Hz below/above the dial frequency): CW 200/200, LSB 3000/0, U
 ## Next
 
 1. Merge both `tx-policy` branches.
-2. Roadmap 20: read the PA limits (SWD or board photos), then firm up or widen the bound rows and drop "provisional".
+2. Roadmap 20: read the PA limits (SWD, or the datasheets of the PA parts known from the photos we have, pa-study §3), then firm up or widen the bound rows and drop "provisional".
 3. A TX-path job: power outside UHSDR's bands, the CW offset in the check, then PTT and PA.

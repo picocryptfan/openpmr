@@ -24,6 +24,8 @@ void Pmr171Fault_BootDone(void);
 void Pmr171Fault_WdgBoot(void);
 void Pmr171Fault_WdgStart(void);
 void Pmr171Fault_WdgKick(void);
+/* Thread mode: keyed 1, the IWDG's reload about 1.25 s (a hang the stall guard can't see); 0, about 32 s again. */
+void Pmr171Fault_WdgKeyed(int keyed);
 
 /* The heartbeat: the boot test's words at 0x20000000 (DTCM, linked by neither the
  * bootloader nor this image), read over SWD by tools/swd/run.py heartbeat:
@@ -54,5 +56,18 @@ void Pmr171Fault_HardFaultC(void);
 void Pmr171Fault_MemManageC(void);
 void Pmr171Fault_UsageFaultC(void);
 void Pmr171Fault_NmiC(void);
+
+/* The stall guard (issue #152): every TX protection runs in the main loop, so a main loop held up
+ * while keyed would stay on air until the IWDG (about 32 s). Each main loop pass (Pmr171Hb_Loop)
+ * marks it; SysTick, once a ms, counts the ms since the last mark while the TX switch is keyed
+ * (Pmr171TxSwitch_Keyed: set before PB1 or PA9 goes high, cleared once the unkey's steps have run) and, at
+ * PMR171_STALL_MS, writes the fault record (CFSR, HFSR and BFAR 0, IPSR 15, the interrupted code's
+ * stacked PC and LR) and calls Pmr171Fault_Reset: TX off, then a reset. 1 s is the starting value
+ * (#152, answer 2): it ships only once the longest keyed main-loop pass is measured (#151).
+ * SysTick (priority 0) can't see a stall in a priority-0 handler or with interrupts off: the IWDG covers
+ * those, at about 1.25 s while keyed (Pmr171Fault_WdgKeyed) and 32 s otherwise. */
+#define PMR171_STALL_MS 1000u
+/* From SysTick's entry: frame the stacked frame of the code it interrupted, keyed Pmr171TxSwitch_Keyed(). */
+void Pmr171Stall_Tick(const uint32_t *frame, int keyed);
 
 #endif

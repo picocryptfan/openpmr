@@ -1282,6 +1282,24 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         }
         break;
     }
+    case OP_TUNER_MEM:                      /* tuner-link-mem: the saved matches; the link takes CLEAR in control only */
+    case OP_TUNER_MEM_CLEAR: {
+        static struct oproto_msg a;
+        const int why = m->type != OP_TUNER_MEM_CLEAR ? 0
+            : Pmr171Tuner_ClearWhy(m->u.tuner_mem_clear.slot == OPROTO_TUNER_MEM_ALL ? -1 : (int)m->u.tuner_mem_clear.slot);
+        if (why) {                          /* ERROR 7, the reason as detail: 1 TX, 2 a tune, 3 no tuner */
+            struct oproto_msg e = { .type = OP_ERROR };
+            e.u.error.code = OPE_BUSY; e.u.error.about_type = m->type; e.u.error.about_seq = seq; e.u.error.detail = (uint8_t)why;
+            oproto_link_send(l, &e, seq);
+            break;
+        }
+        memset(&a, 0, sizeof a);
+        a.type = OP_TUNER_MEM; a.u.tuner_mem.n = OPROTO_TUNER_MEM_SLOTS;
+        for (unsigned k = 0; k < OPROTO_TUNER_MEM_SLOTS; k++)
+            (void)Pmr171Tuner_MemEntry(k, &a.u.tuner_mem.slot[k]);
+        oproto_link_send(l, &a, seq);
+        break;
+    }
     case OP_SAT_CTL: {                      /* the link takes a track in control only, a stop from any */
         static struct oproto_msg a;
         Pmr171Sat_Ctl(m->u.sat_ctl.action, m->u.sat_ctl.slot, m->u.sat_ctl.down_hz, m->u.sat_ctl.up_hz,

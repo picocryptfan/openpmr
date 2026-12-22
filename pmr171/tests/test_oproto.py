@@ -242,8 +242,10 @@ def vectors_text():
                           "fields": _to_json(f)}) for n, t, s, _, f in SPECS_14 + SPECS_A]
     lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
                           "fields": _to_json(f)}) for n, t, s, f in SPECS_15]
+    lines += [json.dumps({"name": n, "expect": "ok", "type": int(t), "seq": s, "frame": encode(t, s, f).hex(),
+                          "fields": _to_json(f)}) for n, t, s, _, f in SPECS_16]
     lines += [json.dumps({"name": n, "expect": e, "type": int(t), "seq": 30, "frame": frame(t, 30, p).hex()})
-              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15]
+              for n, e, t, p in BAD_PAYLOAD + BAD_PAYLOAD_14 + BAD_PAYLOAD_15 + BAD_PAYLOAD_16]
     return ('{"protocol": "1.5", "spec": "docs/protocol.md", "vectors": [\n' + ",\n".join(lines) + "\n]}\n")
 
 
@@ -257,7 +259,7 @@ def test_vectors_file_is_current():
 
 def test_vectors_both_ways():
     ok = [v for v in _vectors() if v["expect"] == "ok"]
-    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15)
+    assert len(ok) == len(SPECS) + len(SPECS_14) + len(SPECS_A) + len(SPECS_15) + len(SPECS_16)
     for v in ok:
         fields, fr = _from_json(v["fields"]), bytes.fromhex(v["frame"])
         assert encode(v["type"], v["seq"], fields) == fr, v["name"]
@@ -276,7 +278,7 @@ def test_bad_vectors_make_no_frame():
 
 def test_bad_payload_vectors_refused():
     bad = [v for v in _vectors() if v["expect"] in ("bad_length", "bad_value")]
-    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15)
+    assert len(bad) == len(BAD_PAYLOAD) + len(BAD_PAYLOAD_14) + len(BAD_PAYLOAD_15) + len(BAD_PAYLOAD_16)
     for v in bad:
         got = Decoder().feed(bytes.fromhex(v["frame"]))
         assert len(got) == 1, v["name"]
@@ -439,6 +441,7 @@ SPECS_A = [
     ('time_set', T.TIME_SET, 64, 'c35a0a00a6407b5e56eea10100005000de05', {'utc_ms': 1795000000123, 'rtt_ms': 80}),
     ('tuner_state', T.TUNER_STATE, 0, 'c35a0700a80001047d00260001786a', {'state': 1, 'band': 4, 'swr_x100': 125, 'readings': 38, 'end': 1}),
     ('tuner_state_none', T.TUNER_STATE, 0, 'c35a0700a80000ff0000000000bc98', {'state': 0, 'band': 255, 'swr_x100': 0, 'readings': 0, 'end': 0}),
+    ('tuner_state_end_top', T.TUNER_STATE, 0, 'c35a0700a800000600000000145713', {'state': 0, 'band': 6, 'swr_x100': 0, 'readings': 0, 'end': 20}),
     ('noise_state', T.NOISE_STATE, 0, 'c35a0a00a900150140e20100b0049600f681', {'flags': 21, 'nr_type': 1, 'nb_pulses': 123456, 'notch_hz': 1200, 'notch_bw_hz': 150}),
     ('wefax_line', T.WEFAX_LINE, 0, 'c35a4701b400052c011107000000070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b97855', {'pic': 5, 'line': 300, 'width': 1809, 'x0': 0, 'pixels': b'\x00\x07\x0e\x15\x1c#*18?FMT[bipw~\x85\x8c\x93\x9a\xa1\xa8\xaf\xb6\xbd\xc4\xcb\xd2\xd9\xe0\xe7\xee\xf5\xfc\x03\n\x11\x18\x1f&-4;BIPW^elsz\x81\x88\x8f\x96\x9d\xa4\xab\xb2\xb9\xc0\xc7\xce\xd5\xdc\xe3\xea\xf1\xf8\xff\x06\r\x14\x1b")07>ELSZahov}\x84\x8b\x92\x99\xa0\xa7\xae\xb5\xbc\xc3\xca\xd1\xd8\xdf\xe6\xed\xf4\xfb\x02\t\x10\x17\x1e%,3:AHOV]dkry\x80\x87\x8e\x95\x9c\xa3\xaa\xb1\xb8\xbf\xc6\xcd\xd4\xdb\xe2\xe9\xf0\xf7\xfe\x05\x0c\x13\x1a!(/6=DKRY`gnu|\x83\x8a\x91\x98\x9f\xa6\xad\xb4\xbb\xc2\xc9\xd0\xd7\xde\xe5\xec\xf3\xfa\x01\x08\x0f\x16\x1d$+29@GNU\\cjqx\x7f\x86\x8d\x94\x9b\xa2\xa9\xb0\xb7\xbe\xc5\xcc\xd3\xda\xe1\xe8\xef\xf6\xfd\x04\x0b\x12\x19 \'.5<CJQX_fmt{\x82\x89\x90\x97\x9e\xa5\xac\xb3\xba\xc1\xc8\xcf\xd6\xdd\xe4\xeb\xf2\xf9\x00\x07\x0e\x15\x1c#*18?FMT[bipw~\x85\x8c\x93\x9a\xa1\xa8\xaf\xb6\xbd\xc4\xcb\xd2\xd9\xe0\xe7\xee\xf5\xfc\x03\n\x11\x18\x1f&-4;BIPW^elsz\x81\x88\x8f\x96\x9d\xa4\xab\xb2\xb9'}),
     ('wefax_line_last', T.WEFAX_LINE, 0, 'c35a1001b400052c011107000501060b10151a1f24292e33383d42474c51565b60656a6f74797e83888d92979ca1a6abb0b5babfc4c9ced3d8dde2e7ecf1f6fb00050a0f14191e23282d32373c41464b50555a5f64696e73787d82878c91969ba0a5aaafb4b9bec3c8cdd2d7dce1e6ebf0f5faff04090e13181d22272c31363b40454a4f54595e63686d72777c81868b90959a9fa4a9aeb3b8bdc2c7ccd1d6dbe0e5eaeff4f9fe03080d12171c21262b30353a3f44494e53585d62676c71767b80858a8f94999ea3a8adb2b7bcc1c6cbd0d5dadfe4e9eef3f8fd02070c11161b20252a2f34393e43484d52575c61666b70757a7f84898e93989da2a7acb1b6bbc0c5cacfd4d9dee3e8edf2f7fc01060b10151a1f242984f3', {'pic': 5, 'line': 300, 'width': 1809, 'x0': 1280, 'pixels': b'\x01\x06\x0b\x10\x15\x1a\x1f$).38=BGLQV[`ejoty~\x83\x88\x8d\x92\x97\x9c\xa1\xa6\xab\xb0\xb5\xba\xbf\xc4\xc9\xce\xd3\xd8\xdd\xe2\xe7\xec\xf1\xf6\xfb\x00\x05\n\x0f\x14\x19\x1e#(-27<AFKPUZ_dinsx}\x82\x87\x8c\x91\x96\x9b\xa0\xa5\xaa\xaf\xb4\xb9\xbe\xc3\xc8\xcd\xd2\xd7\xdc\xe1\xe6\xeb\xf0\xf5\xfa\xff\x04\t\x0e\x13\x18\x1d"\',16;@EJOTY^chmrw|\x81\x86\x8b\x90\x95\x9a\x9f\xa4\xa9\xae\xb3\xb8\xbd\xc2\xc7\xcc\xd1\xd6\xdb\xe0\xe5\xea\xef\xf4\xf9\xfe\x03\x08\r\x12\x17\x1c!&+05:?DINSX]bglqv{\x80\x85\x8a\x8f\x94\x99\x9e\xa3\xa8\xad\xb2\xb7\xbc\xc1\xc6\xcb\xd0\xd5\xda\xdf\xe4\xe9\xee\xf3\xf8\xfd\x02\x07\x0c\x11\x16\x1b %*/49>CHMRW\\afkpuz\x7f\x84\x89\x8e\x93\x98\x9d\xa2\xa7\xac\xb1\xb6\xbb\xc0\xc5\xca\xcf\xd4\xd9\xde\xe3\xe8\xed\xf2\xf7\xfc\x01\x06\x0b\x10\x15\x1a\x1f$)'}),
@@ -469,7 +472,7 @@ def test_keys_hop_noise_wefax_control_and_values():
            (T.HOP_STATE, hop(n=1001)), (T.CRYPT_STATE, struct.pack("<BBHBHBII", 2, 0, 0, 0, 0, 0, 0, 0)),
            (T.CRYPT_STATE, struct.pack("<BBHBHBII", 0, 4, 0, 0, 0, 0, 0, 0)), (T.CRYPT_STATE, struct.pack("<BBHBHBII", 0, 0, 0, 7, 0, 0, 0, 0)),
            (T.TUNER_STATE, struct.pack("<BBHHB", 3, 0, 0, 0, 0)), (T.TUNER_STATE, struct.pack("<BBHHB", 0, 12, 0, 0, 0)),
-           (T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 18)), (T.NOISE_STATE, struct.pack("<BBIHH", 0x20, 0, 0, 0, 0)),
+           (T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 21)), (T.NOISE_STATE, struct.pack("<BBIHH", 0x20, 0, 0, 0, 0)),
            (T.NOISE_STATE, struct.pack("<BBIHH", 0, 2, 0, 0, 0)), (T.WEFAX_STATE, struct.pack("<BHHhH", 4, 0, 0, 0, 0)),
            (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 0, 0) + b"\x00"), (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 1810, 0) + b"\x00"),
            (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 100, 1) + b"\x00"), (T.WEFAX_LINE, struct.pack("<BHHH", 0, 0, 100, 100) + b"\x00")]
@@ -530,7 +533,7 @@ BAD_PAYLOAD_14 = [
     ("time_set_short", "bad_length", T.TIME_SET, bytes(9)),
     ("tuner_state_state", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 3, 0, 0, 0, 0)),
     ("tuner_state_band", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 12, 0, 0, 0)),
-    ("tuner_state_end", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 18)),
+    ("tuner_state_end", "bad_value", T.TUNER_STATE, struct.pack("<BBHHB", 0, 0, 0, 0, 21)),
     ("tuner_state_short", "bad_length", T.TUNER_STATE, bytes(6)),
     ("noise_state_flags", "bad_value", T.NOISE_STATE, struct.pack("<BBIHH", 0x20, 0, 0, 0, 0)),
     ("noise_state_nr", "bad_value", T.NOISE_STATE, struct.pack("<BBIHH", 0, 2, 0, 0, 0)),
@@ -650,6 +653,54 @@ def test_one_version():
     assert tuple(map(int, doc.groups())) == want, "docs/protocol.md"
     assert (int(c[0].group(1)), int(c[1].group(1))) == want, "oproto.h"
     assert tuple(map(int, js.groups())) == want, "web/oproto.js"
+
+
+# tuner-link-mem (1.6): TUNER_MEM 0xA7 (an ask, and the radio's 24 slots of 11 bytes) and TUNER_MEM_CLEAR 0xAF; a refused clear is ERROR 7 with the reason as detail.
+# Frames checked by the C test and the web test through vectors.json (the web reads the list as raw bytes, tuner-mem-ui.js listParse).
+_TM0 = {'flags': 0, 'band': 0, 'side': 0, 'l_mask': 0, 'c_mask': 0, 'hz': 0, 'swr_x100': 0}
+SPECS_16 = [
+    ('tuner_mem_ask', T.TUNER_MEM, 70, 'c35a0000a7462b28', {'ask': True}),
+    ('tuner_mem', T.TUNER_MEM, 0, 'c35a0901a70018010500152ac0acd80076000303010431000000008e000100007f01903a1c00af' + '00' * 232 + 'e5e7',
+     {'ask': False, 'slots': [{'flags': 1, 'band': 5, 'side': 0, 'l_mask': 21, 'c_mask': 42, 'hz': 14200000, 'swr_x100': 118},
+                              {'flags': 3, 'band': 3, 'side': 1, 'l_mask': 4, 'c_mask': 49, 'hz': 0, 'swr_x100': 142},
+                              {'flags': 1, 'band': 0, 'side': 0, 'l_mask': 127, 'c_mask': 1, 'hz': 1850000, 'swr_x100': 175}] + [_TM0] * 21}),
+    ('tuner_mem_clear', T.TUNER_MEM_CLEAR, 71, 'c35a0100af4702e99e', {'slot': 2}),
+    ('tuner_mem_clear_all', T.TUNER_MEM_CLEAR, 72, 'c35a0100af48ff65b0', {'slot': 255}),
+    ('error_tuner_clear_tuning', T.ERROR, 73, 'c35a0400064907af4902305d', {'code': 7, 'about_type': 175, 'about_seq': 73, 'detail': 2}),
+]
+_TMROW = lambda fl=0, band=0: struct.pack("<BBBBBIH", fl, band, 0, 0, 0, 0, 0)
+BAD_PAYLOAD_16 = [
+    ("tuner_mem_25_slots", "bad_value", T.TUNER_MEM, bytes((25,)) + _TMROW() * 25),
+    ("tuner_mem_short", "bad_length", T.TUNER_MEM, bytes((2,)) + (_TMROW() * 2)[:-1]),
+    ("tuner_mem_long", "bad_length", T.TUNER_MEM, bytes((1,)) + _TMROW() + b"\x00"),
+    ("tuner_mem_flags", "bad_value", T.TUNER_MEM, bytes((1,)) + _TMROW(4)),
+    ("tuner_mem_band", "bad_value", T.TUNER_MEM, bytes((1,)) + _TMROW(1, 12)),
+    ("tuner_mem_clear_24", "bad_value", T.TUNER_MEM_CLEAR, b"\x18"),
+    ("tuner_mem_clear_empty", "bad_length", T.TUNER_MEM_CLEAR, b""),
+]
+
+
+def test_tuner_mem():
+    for n, t, s, hexframe, f in SPECS_16:
+        assert encode(t, s, f).hex() == hexframe, n
+        got = Decoder().feed(bytes.fromhex(hexframe))
+        assert len(got) == 1 and got[0][:2] == (int(t), s), n
+        assert decode_payload(t, got[0][2]) == f, n
+    assert (T.TUNER_MEM, T.TUNER_MEM_CLEAR) == (0xA7, 0xAF)
+    assert needs_control(T.TUNER_MEM_CLEAR, {}) and not needs_control(T.TUNER_MEM, {"ask": True})
+    assert len(encode_payload(T.TUNER_MEM, {"ask": False, "slots": [_TM0] * 24})) == 1 + 24 * 11
+    for t, f in ((T.TUNER_MEM, {"slots": [_TM0] * 25}), (T.TUNER_MEM, {"slots": [dict(_TM0, flags=4)]}),
+                 (T.TUNER_MEM, {"slots": [dict(_TM0, flags=1, band=12)]})):
+        with pytest.raises(OprotoError) as e:
+            encode_payload(t, f)
+        assert e.value.code == Err.BAD_VALUE
+    # ERROR 7's reasons, the detail of a refused clear (docs/protocol.md 0xAF)
+    from pmr171.oproto import tuner_clear_why
+    assert [tuner_clear_why(d) for d in (1, 2, 3)] == ["the radio is transmitting", "a tune is running or starting", "no tuner"]
+    assert tuner_clear_why(0) == "busy" == tuner_clear_why(9)
+    for d in (1, 2, 3):
+        e = decode_payload(T.ERROR, encode_payload(T.ERROR, {"code": Err.BUSY, "about_type": T.TUNER_MEM_CLEAR, "about_seq": 5, "detail": d}))
+        assert (e["code"], e["about_type"], e["detail"]) == (7, 0xAF, d)
 
 
 if __name__ == "__main__":

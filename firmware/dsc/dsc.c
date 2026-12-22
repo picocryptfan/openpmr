@@ -160,7 +160,7 @@ static void on_bit(struct dsc_rx *d, int b)
 void dsc_feed(struct dsc_rx *d, const float *x, size_t n)
 {
     for (size_t i = 0; i < n; i++) {
-        if (d->vhf) { if (afsk_demod_feed(&d->dm.vhf, x[i]) >= 0) on_bit(d, !d->dm.vhf.bit_level); }   /* its level is 1 on the higher tone, B = 0 */
+        if (d->vhf) { if (afsk_demod_feed(&d->dm.vhf, x[i]) >= 0) on_bit(d, !d->dm.vhf.s[0].bit_level); }   /* its level is 1 on the higher tone, B = 0 */
         else { int b = fsk_rx_feed(&d->dm.hf, x[i]); if (b >= 0) on_bit(d, b); }
     }
 }

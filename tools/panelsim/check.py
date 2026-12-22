@@ -18,6 +18,9 @@ must hold at least its count of non-black pixels.  Fork code must build with no
 warnings beyond the firmware build's own (KNOWN_FORK_WARNINGS).
 Run: ~/Work/.venv/bin/python -I tools/panelsim/check.py
 """
+import concurrent.futures
+import multiprocessing
+import os
 import pathlib
 import re
 import struct
@@ -33,8 +36,9 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
+RELAY_SCENES = ("rlykeys", "rlyauto", "rlyfail", "rlywait", "rlystrobe")   # relays-on-2: main-relays/sim_main.elf (PMR171_TUNER_RELAYS)
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "batgreen", "batyellow", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
-               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass")
+               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -623,7 +627,8 @@ FU_SAME = (("fulink", "fulinkref", (0, 0, 320, 205), "drawn over the update ques
            ("fulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the time-out"),
            ("fuappsout", "furow", (0, 16, 320, 184), "the SET page not back whole after the time-out"),
            ("sulink", "sulinkref", (0, 0, 320, 205), "drawn over the serial update question"),
-           ("sulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the serial time-out"))
+           ("sulinkout", "fumain", (0, 0, 320, 80), "the linked view not as with no question after the serial time-out"),
+           ("txback", "rxback", (0, 0, 320, 80), "the top rows after a key-up not as with none"))   # tx-readout
 
 
 def check_about_scroll(frames):
@@ -658,6 +663,53 @@ def check_fu(frames):
     return bad
 
 
+def run_scene(job):
+    """One scene: the sim, its record read back and checked, the PNG. Returns (scene, lines to print, 1 when it
+    failed, its frame or None, its covered texts, its (frame, regions) for check_differ or None)."""
+    scene, expected, msg = job
+    rec, man = OUT / f"{scene}.rec", OUT / f"{scene}.man"
+    sim = [str(OUT / "sim")] if scene in SCENES else ["qemu-arm-static", msg]
+    try:   # a scene that hangs (a draw loop that never ends) fails, never stops the check
+        r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
+                           stdin=subprocess.DEVNULL, timeout=120)
+    except subprocess.TimeoutExpired:
+        return scene, [f"{scene}: sim failed: no end in 120 s (a hang)"], 1, None, [], None
+    if r.returncode:
+        return scene, [f"{scene}: sim failed: {r.stderr.strip()[:200]}"], 1, None, [], None
+    p = Panel()
+    p.feed(rec.read_bytes())
+    errs = p.errors + (list(p.covered.values()) if COVERED_FAILS else []) + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
+    if not (p.on and not p.sleep and p.inverted and p.backlight):
+        errs.append(f"end state: on {p.on} asleep {p.sleep} inverted {p.inverted} backlight {p.backlight}")
+    png(OUT / f"{scene}.png", p)
+    boxes = sum(1 for _ in man.read_text().splitlines())
+    lines = [f"{scene}: {len(p.cmds)} commands, {boxes} boxes, {'ok' if not errs else 'FAIL'}"
+             f" -> build/panelsim/{scene}.png"]
+    covered = list(p.covered.values()) if p.covered and not COVERED_FAILS else []
+    if errs:
+        lines.append(f"  {p.nerr - len(p.errors) + len(errs)} errors, the first {min(len(errs), 5)}:")
+    lines += ["  " + e for e in errs[:5]]
+    sh = None
+    if p.areas:
+        lines.append("  areas lit/wanted: " + ", ".join(p.areas))
+        sh = (p.frame, {l.split()[1]: tuple(map(int, l.split()[2:6]))
+                        for l in man.read_text().splitlines() if l.startswith("region ")})
+    return scene, lines, int(bool(errs)), p.frame, covered, sh
+
+
+def scene_results(jobs, worker=None):
+    """run_scene (or worker) on each job in a pool of at most 4, results in the jobs' order. A worker that dies (killed,
+    out of memory) fails its scene and the ones not yet done, at once: never a wait for ever (Aram's review of
+    ff5d6372: multiprocessing.Pool.imap hangs there). Tested by tools/panelsim/test_pool.py."""
+    with concurrent.futures.ProcessPoolExecutor(min(4, os.cpu_count() or 1), mp_context=multiprocessing.get_context("fork")) as ex:
+        futs = [ex.submit(worker or run_scene, j) for j in jobs]
+        for j, f in zip(jobs, futs):
+            try:
+                yield f.result()
+            except Exception as e:   # BrokenProcessPool after a worker died, or an error in the worker itself
+                yield j[0], [f"{j[0]}: sim failed: its worker ended ({type(e).__name__}: {str(e)[:120]})"], 1, None, [], None
+
+
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     warnings = build()
@@ -670,47 +722,30 @@ def main():
     if not ok or fork_w:
         print("main build failed: " + msg[:600] + "".join("\n  " + w for w in fork_w[:10]))
         failed += len(MAIN_SCENES)
-    for scene in SCENES + (MAIN_SCENES if ok and not fork_w else ()):
-        rec, man = OUT / f"{scene}.rec", OUT / f"{scene}.man"
-        sim = [str(OUT / "sim")] if scene in SCENES else ["qemu-arm-static", msg]
-        try:   # a scene that hangs (a draw loop that never ends) fails, never stops the check
-            r = subprocess.run([*sim, scene, str(rec), str(man)], capture_output=True, text=True,
-                               stdin=subprocess.DEVNULL, timeout=120)
-        except subprocess.TimeoutExpired:
-            print(f"{scene}: sim failed: no end in 120 s (a hang)")
-            failed += 1
-            continue
-        if r.returncode:
-            print(f"{scene}: sim failed: {r.stderr.strip()[:200]}")
-            failed += 1
-            continue
-        p = Panel()
-        p.feed(rec.read_bytes())
-        errs = p.errors + (list(p.covered.values()) if COVERED_FAILS else []) + check_startup(p, expected) + (check_boxes(p, man) if scene in SCENES else check_areas(p, man))
-        if not (p.on and not p.sleep and p.inverted and p.backlight):
-            errs.append(f"end state: on {p.on} asleep {p.sleep} inverted {p.inverted} backlight {p.backlight}")
-        png(OUT / f"{scene}.png", p)
-        frames[scene] = p.frame
-        boxes = sum(1 for _ in man.read_text().splitlines())
-        print(f"{scene}: {len(p.cmds)} commands, {boxes} boxes, {'ok' if not errs else 'FAIL'}"
-              f" -> build/panelsim/{scene}.png")
-        if p.covered and not COVERED_FAILS:
-            covers.update(p.covered.values())
-        if errs:
-            print(f"  {p.nerr - len(p.errors) + len(errs)} errors, the first {min(len(errs), 5)}:")
-        for e in errs[:5]:
-            print("  " + e)
-        if p.areas:
-            print("  areas lit/wanted: " + ", ".join(p.areas))
-            shown[scene] = (p.frame, {l.split()[1]: tuple(map(int, l.split()[2:6]))
-                                      for l in man.read_text().splitlines() if l.startswith("region ")})
-        failed += bool(errs)
+    rok, rfork_w, _, rmsg = mainbuild.build(relays=True) if ok and not fork_w else (False, [], [], "the main build failed")
+    rfork_w = [w for w in rfork_w if not any(f in w and m in w for f, m in KNOWN_FORK_WARNINGS)]
+    if not rok or rfork_w:
+        print("relays build failed: " + rmsg[:600] + "".join("\n  " + w for w in rfork_w[:10]))
+        failed += len(RELAY_SCENES)
+    scenes = SCENES + (MAIN_SCENES if ok and not fork_w else ())
+    relays = RELAY_SCENES if rok and not rfork_w else ()   # relays-on-2: these run the relays elf
+    # the scenes run in a pool of at most 4 (the machine is shared; mcq-speed-4, 17 Dec 2026: one by one took about
+    # 20 min of the merge check), their lines printed in the scenes' order, as before
+    for scene, lines, bad1, frame, covered, sh in scene_results([(sc, expected, msg) for sc in scenes] + [(sc, expected, rmsg) for sc in relays]):
+        for line in lines:
+            print(line)
+        if frame is not None:
+            frames[scene] = frame
+        covers.update(covered)
+        if sh is not None:
+            shown[scene] = sh
+        failed += bad1
     failed += check_differ(shown)
     failed += check_grid_clean(frames)
     failed += check_apps_grid(frames)
     failed += check_fu(frames)
     failed += check_about_scroll(frames)
-    n = len(SCENES) + len(MAIN_SCENES)
+    n = len(SCENES) + len(MAIN_SCENES) + len(RELAY_SCENES)
     if covers:
         print(f"text later covered (listed, not failing): {len(covers)} distinct")
         for c in sorted(covers)[:40]:

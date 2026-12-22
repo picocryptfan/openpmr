@@ -8,7 +8,11 @@ Applies only to agents working for Aram.
 
 ## Setup
 - Radio: a PMR-171, board marked "V4.2", running stock V3.7.2 with a custom boot logo patched in (checked by a J-Link read-back on 15 Dec 2026), on a J-Link EDU Mini at header `P6`. Agents reach the J-Link and the radio's USB port from Windows through WSL.
-- Power and antenna: a 12 V bench supply that limits at 3 A, and a 50 ohm dummy load on the V/UHF port. 3 A is not enough to key up: one key-up at the lowest power step reached the limit and the radio browned out. TX tests wait for a larger supply.
+- The radio's image changes between sessions (the stock, a test release or a local build). Check which one is on it before relying on a result.
+- Power: a bench supply rated 10 A, regulated at 12.0 V, that logs current over USB. On 17 Dec 2026 it held 12.0 V through key-ups drawing up to 2.8 A (#15). Those tests used a 5 A current limit with over-current protection at 6 A. The limits can change between sessions, so read them first. The brown-outs of 15 and 16 Dec 2026 (`docs/reports/stock-protocol-bench.md` and #15) were on an earlier 3 A supply.
+- Load: a 50 W, 50 ohm dummy load on the HF port, SWR 1.02 to 1.04 from 1.5 to 31.5 MHz, measured on 17 Dec 2026. The V/UHF port has no load on it, so a VHF or UHF key-up needs one there first.
+- Measuring power: an oscilloscope across a 50 ohm termination on HF, up to about 2.5 W so far. A 40 dB, 50 W attenuator (DC to 3 GHz) is on order, to measure higher power and V/UHF with a spectrum analyzer.
+- The radio is power range 1, so its power steps don't compare one for one with a range 0 radio's.
 
 ## What my agents may do without asking
 - Radio tests: none. Ask first, every time.

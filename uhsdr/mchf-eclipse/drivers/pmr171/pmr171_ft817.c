@@ -25,7 +25,42 @@
 #include "pmr171_oproto_glue.h"
 #define cdcvcp_ctrllines                 (*Pmr171Oproto_RtsLines())
 #endif
+/* cat-ptt-unplug: the driver's key-up goes through this name, so the link of the command
+ * that made it is noted (Ft817Cat_TxOnCat below). */
+void Ft817Cat_TxOnCat(void);
+#define RadioManagement_Request_TxOnCat  Ft817Cat_TxOnCat
 #include "../cat/cat_driver.c"
+#undef RadioManagement_Request_TxOnCat
+void RadioManagement_Request_TxOnCat(void);
+
+/* cat-ptt-unplug: each byte in cat_buffer keeps the link it came on, and a key-up takes the
+ * link of the last byte the driver took, the end of the command that keyed. A byte from
+ * another link queued after that command doesn't move it, however late the driver's pass. */
+static uint8_t ft817_tag[CAT_BUFFER_SIZE];
+static uint8_t ft817_key_port;
+int Ft817Cat_AddDataOn(uint8_t c, uint8_t port)
+{
+    /* the USB interrupt and the main loop (serial) both add: the tag and the byte go in as one,
+     * and neither writer's cat_head is lost to the other */
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    ft817_tag[cat_head] = port;
+    const int r = Ft817Cat_InterfaceBufferAddData(c);
+    __set_PRIMASK(primask);
+    return r;
+}
+void Ft817Cat_TxOnCat(void)
+{
+    /* the link of the command that keyed: a PTT-on while keyed doesn't move it, and a PTT-off
+     * then a PTT-on in one pass of the driver's loop takes the PTT-on's (review-162) */
+    if (!cat_driver.cat_ptt_active)
+        ft817_key_port = ft817_tag[(cat_tail + CAT_BUFFER_SIZE - 1) % CAT_BUFFER_SIZE];
+    RadioManagement_Request_TxOnCat();
+}
+uint8_t Ft817Cat_KeyPort(void)
+{
+    return ft817_key_port;
+}
 #ifdef PMR171_BOARD
 /* clone mode takes raw bytes: the USB split leaves them all to this driver */
 bool Ft817Cat_Cloning(void)

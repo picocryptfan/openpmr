@@ -9,11 +9,11 @@ const VECTORS = JSON.parse(fs.readFileSync(path.join(__dirname, '../../firmware/
 const BYTE_FIELDS = new Set(['points', 'samples', 'raw', 'extra', 'tones', 'dcs', 'sha256', 'first', 'data']);
 // 1.4 types the JS codec keeps as raw bytes (their own modules parse them: keys.js, sat.js, sstv, wefax); the shared
 // vectors name their fields as the C and Python codecs do, so neither the good nor the bad vectors of these run here.
-const RAW_TYPES = new Set([O.T.KEY_LIST, O.T.KEY_SET, O.T.SAT_LIST, O.T.SAT_SET, O.T.SSTV_ROW, O.T.SSTV_PUT, O.T.WEFAX_LINE]);
+const RAW_TYPES = new Set([O.T.KEY_LIST, O.T.KEY_SET, O.T.SAT_LIST, O.T.SAT_SET, O.T.TUNER_MEM, O.T.SSTV_ROW, O.T.SSTV_PUT, O.T.WEFAX_LINE]);
 // 1.4 types JS reads field by field but whose values it doesn't check (it decodes what the radio sends, and sends only
 // what its pages built): their bad_length vectors run here, their bad_value ones are skipped.
 const NO_VALUE_CHECK = new Set([O.T.KEY_CLEAR, O.T.HOP_STATE, O.T.CRYPT_STATE, O.T.TUNER_STATE, O.T.NOISE_STATE,
-  O.T.SAT_CLEAR, O.T.SSTV_SEND, O.T.SSTV_TX, O.T.WEFAX_STATE]);
+  O.T.SAT_CLEAR, O.T.TUNER_MEM_CLEAR, O.T.SSTV_SEND, O.T.SSTV_TX, O.T.WEFAX_STATE]);
 test('dfu-web-5: FW_UPDATE (empty, needs control) and FW_UPDATE_STATE round trip', () => {
   assert.equal(O.T.FW_UPDATE, 0xB6);
   assert.equal(O.T.FW_UPDATE_STATE, 0xB7);
@@ -57,9 +57,9 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(all.length, 125);   // 1.5: 15 serial update vectors; 1.6: AUDIO format 2
+  assert.equal(all.length, 131);   // 1.5: 15 serial update vectors; 1.6: AUDIO format 2, 5 tuner memory vectors; tuner_state_end_top
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
-  assert.equal(ok.length, 125 - 10);
+  assert.equal(ok.length, 131 - 12);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -83,9 +83,9 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const all = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(all.length, 60 + 53 + 35 + 1);   // 1.5: 35 serial update vectors; 1.6: AUDIO format 3
+  assert.equal(all.length, 60 + 53 + 35 + 8);   // 1.5: 35 serial update vectors; 1.6: AUDIO format 3, 7 tuner memory vectors
   const bad = all.filter(v => !RAW_TYPES.has(v.type) && !(NO_VALUE_CHECK.has(v.type) && v.expect === 'bad_value'));
-  assert.equal(bad.length, 60 + 8 + 35 + 1);
+  assert.equal(bad.length, 60 + 8 + 35 + 2);   // 1.6: AUDIO format 3 and one tuner memory vector
   for (const v of bad) {
     const got = new O.Decoder().feed(O.fromHex(v.frame));
     assert.equal(got.length, 1, v.name);
@@ -247,7 +247,7 @@ test('TX_STATE decodes and the TX panel shows it (power-limit)', () => {
   assert.equal(rows.Supply, '13.80 V');
   assert.equal(rows['Watt limit'], '6 W');
   assert.equal(Object.fromEntries(O.txStateRows({ ...f, pins: 0, pa_temp_x10: -32768, watt_limit: 0 })).Pins, 'not set up');
-  assert.equal(Object.fromEntries(O.txStateRows({ ...f, watt_limit: 0 }))['Watt limit'], 'off');
+  assert.equal(Object.fromEntries(O.txStateRows({ ...f, watt_limit: 0 }))['Watt limit'], 'not known'); // watt-protect: always on, 0 is no model row, never off
 });
 
 test('TX check refusals past the policy list have texts (tx-indicator)', () => {
@@ -256,7 +256,7 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[44], 'no SWR reading');          // 32 + TXPR_NO_SWR
   assert.equal(O.TX_CHECKS_MORE[45], 'TX values not known');     // 32 + TXPR_TX_NOT_KNOWN
   assert.equal(O.TX_CHECKS_MORE[46], 'TX path not known here');  // 32 + TXPR_TX_PATH_UNKNOWN
-  assert.equal(O.TX_CHECKS_MORE[47], 'over the watt limit: lower the power or turn the watt limit off'); // 32 + TXPR_WATT_HIGH (power-limit)
+  assert.equal(O.TX_CHECKS_MORE[47], 'over the watt limit: lower the power or raise the watt limit'); // 32 + TXPR_WATT_HIGH (power-limit)
   assert.equal(O.TX_CHECKS_MORE[48], 'broadcast FM open');
   assert.equal(O.TX_CHECKS_MORE[53], 'Crypt can\'t seal this mode');
   assert.equal(O.TX_CHECKS_MORE[54], 'a TX switching step failed');   // tx-fix-2

@@ -192,7 +192,17 @@ def main():
     if os.environ.get("STANDIN_BANNER"):
         say(os.environ["STANDIN_BANNER"])
 
+    persist = {int(k, 16): v for k, v in mem.get("persist", {}).items()}   # lists read across sessions
+    pfile = (os.environ.get("STANDIN_MEM") or "mem") + ".persist"
+
     def word(a):
+        if a in persist:
+            n = json.load(open(pfile)) if os.path.exists(pfile) else {}
+            k = n.get("%x" % a, 0)
+            n["%x" % a] = k + 1
+            with open(pfile, "w") as f:
+                json.dump(n, f)
+            return persist[a][min(k, len(persist[a]) - 1)]
         v = words.get(a, 0)
         if isinstance(v, list):
             n = seen.get(a, 0)
@@ -203,6 +213,8 @@ def main():
     seenb = {}
 
     def byte(a):
+        if a in persist:
+            return word(a) & 0xFF
         v = bytes_.get(a, 0)
         if isinstance(v, list):
             n = seenb.get(a, 0)
@@ -252,7 +264,8 @@ def main():
                     + "".join("%08x " % word(a + 4 * j) for j in range(i, min(n, i + 8))))
         elif parts[0] == "mdb":
             a = int(parts[1], 16)
-            say("0x%08x: %02x " % (a, byte(a)))
+            n = int(parts[2]) if len(parts) > 2 else 1
+            say("0x%08x: %s " % (a, " ".join("%02x" % byte(a + i) for i in range(n))))
         elif c.startswith("set w {"):
             if watch(c, mem):
                 return 1

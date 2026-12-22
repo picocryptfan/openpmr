@@ -7,6 +7,12 @@
 
 #define PK_PI 3.14159265358979f
 
+/* the tone low pass's cut-off as a fraction of the baud rate: the best of
+ * 0.35 to 0.8, one section or two, in bench_afsk.c (docs/reports/afsk-sens.md) */
+#ifndef AFSK_TBW
+#define AFSK_TBW 0.4f
+#endif
+
 void afsk_cfg_bell202(struct afsk_cfg *c, float fs)
 {
     c->fs = fs; c->baud = 1200.0f; c->mark_hz = 1200.0f; c->space_hz = 2200.0f;
@@ -45,95 +51,131 @@ static bool cfg_ok(const struct afsk_cfg *c)
            top < 0.45f * c->fs;
 }
 
+/* the slicers' weights on the lower tone: level, then +3 dB (the lower tone
+ * weak, pre-emphasised audio) and -3 dB (de-emphasised audio); +6 and -6 dB
+ * lost clean frames with 6 dB of twist (docs/reports/afsk-sens.md) */
+#ifndef AFSK_G1
+#define AFSK_G1 1.41421356f
+#endif
+#ifndef AFSK_G2
+#define AFSK_G2 0.70710678f
+#endif
+static const float slicer_g[AFSK_SLICERS_MAX] = { 1.0f, AFSK_G1, AFSK_G2 };
+
 bool afsk_demod_init(struct afsk_demod *d, const struct afsk_cfg *c)
 {
     if (!cfg_ok(c)) return false;
     memset(d, 0, sizeof *d);
-    float fc = 0.5f * (c->mark_hz + c->space_hz);
-    float shift = fabsf(c->space_hz - c->mark_hz);
-    float w = -2.0f * PK_PI * fc / c->fs;
-    d->rot_re = cosf(w); d->rot_im = sinf(w);
-    d->osc_re = 1.0f;
-    float bw = 0.5f * shift + 0.6f * c->baud + 50.0f;  /* 50 Hz for a mistuned SSB signal */
-    lp_design(d->lp[0], bw, c->fs, 0.54119610f);
-    lp_design(d->lp[1], bw, c->fs, 1.30656296f);
-    lp_design(d->post, 0.75f * c->baud, c->fs, 0.70710678f);
-    d->norm = 1.0f / sinf(PK_PI * shift / c->fs);
-    d->hi = 1.0f; d->lo = -1.0f;
+    float f[2] = { c->mark_hz < c->space_hz ? c->mark_hz : c->space_hz,
+                   c->mark_hz < c->space_hz ? c->space_hz : c->mark_hz };
+    for (int t = 0; t < 2; t++) {
+        float w = -2.0f * PK_PI * f[t] / c->fs;
+        d->rot_re[t] = cosf(w); d->rot_im[t] = sinf(w);
+        d->osc_re[t] = 1.0f;
+    }
+    lp_design(d->lp, AFSK_TBW * c->baud, c->fs, 0.70710678f);
     d->step = c->baud / c->fs;
     d->gain = 0.25f;
+    d->n = 1;
+    for (int k = 0; k < AFSK_SLICERS_MAX; k++) {
+        d->s[k].g = slicer_g[k];
+        d->s[k].hi = 1.0f; d->s[k].lo = -1.0f;
+    }
     return true;
+}
+
+bool afsk_demod_slicers(struct afsk_demod *d, unsigned n)
+{
+    if (n < 1u || n > AFSK_SLICERS_MAX) return false;
+    d->n = (uint8_t)n;
+    return true;
+}
+
+/* one tone's amplitude: mixed to 0 Hz, low-passed, |I + jQ| */
+static inline float tone(struct afsk_demod *d, int t, float x)
+{
+    float i = x * d->osc_re[t], q = x * d->osc_im[t];
+    float re = d->osc_re[t] * d->rot_re[t] - d->osc_im[t] * d->rot_im[t];
+    float im = d->osc_re[t] * d->rot_im[t] + d->osc_im[t] * d->rot_re[t];
+    float g = 1.5f - 0.5f * (re * re + im * im);      /* keeps the phasor on the unit circle */
+    d->osc_re[t] = re * g; d->osc_im[t] = im * g;
+    i = bq(d->lp, d->z[t][0], i);
+    q = bq(d->lp, d->z[t][1], q);
+    return sqrtf(i * i + q * q);
+}
+
+static int slice(const struct afsk_demod *d, struct afsk_slicer *s, float a0, float a1)
+{
+    a0 *= s->g;
+    float den = a0 + a1;
+    /* the difference over the sum: -1 to 1 whatever the level; twist only
+     * moves the centre, which the slicer's tracked levels follow */
+    float v = den > 1e-6f ? (a1 - a0) / den : 0.0f;
+
+    float thr = 0.5f * (s->hi + s->lo);
+    uint8_t lvl = v > thr;                              /* 1 on the higher tone */
+    int out = -1;
+    s->phase += d->step;
+    if (lvl != s->level) {
+        /* where between the last sample and this one the crossing was */
+        float dv = v - s->prev, frac = 0.5f;
+        if (dv != 0.0f) frac = (thr - s->prev) / dv;
+        if (frac < 0.0f) frac = 0.0f;
+        if (frac > 1.0f) frac = 1.0f;
+        float t = s->phase - (1.0f - frac) * d->step;
+        float err = t - floorf(t + 0.5f);               /* transitions belong at phase 0 */
+        s->phase -= d->gain * err;
+        s->dcd += ((fabsf(err) < 0.2f ? 1.0f : 0.0f) - s->dcd) * (1.0f / 16.0f);
+        s->level = lvl;
+    }
+    s->prev = v;
+    if (!s->sampled && s->phase >= 0.5f) {
+        s->sampled = 1;
+        /* the levels learn only from the second bit of a run: a lone bit
+         * never reaches full deviation, and the preamble's flags are mostly
+         * lone bits of one tone, which would pull the threshold over */
+        bool locked = s->dcd > 0.6f;
+        if (locked && lvl == s->bit_level && fabsf(v - thr) > 0.3f && fabsf(v) < 2.0f) {
+            if (lvl) s->hi += (v - s->hi) * (1.0f / 16.0f);
+            else     s->lo += (v - s->lo) * (1.0f / 16.0f);
+        } else if (!locked) {                           /* no signal: back to the nominal levels */
+            s->hi += (1.0f - s->hi) * (1.0f / 32.0f);
+            s->lo += (-1.0f - s->lo) * (1.0f / 32.0f);
+        }
+        if (s->hi > 3.0f) s->hi = 3.0f;
+        if (s->hi < -0.6f) s->hi = -0.6f;
+        if (s->lo < -3.0f) s->lo = -3.0f;
+        if (s->lo > 0.6f) s->lo = 0.6f;
+        if (s->hi - s->lo < 0.8f) {
+            float mid = 0.5f * (s->hi + s->lo);
+            s->hi = mid + 0.4f; s->lo = mid - 0.4f;
+        }
+        s->dcd -= s->dcd * (1.0f / 256.0f);
+        out = lvl == s->bit_level;                      /* NRZI: no change is a 1 */
+        s->bit_level = lvl;
+    }
+    if (s->phase >= 1.0f) { s->phase -= 1.0f; s->sampled = 0; }
+    return out;
 }
 
 int afsk_demod_feed(struct afsk_demod *d, float x)
 {
-    float i = x * d->osc_re, q = x * d->osc_im;
-    float re = d->osc_re * d->rot_re - d->osc_im * d->rot_im;
-    float im = d->osc_re * d->rot_im + d->osc_im * d->rot_re;
-    float g = 1.5f - 0.5f * (re * re + im * im);      /* keeps the phasor on the unit circle */
-    d->osc_re = re * g; d->osc_im = im * g;
-    i = bq(d->lp[1], d->zi[1], bq(d->lp[0], d->zi[0], i));
-    q = bq(d->lp[1], d->zq[1], bq(d->lp[0], d->zq[0], q));
+    float a0 = tone(d, 0, x), a1 = tone(d, 1, x);
+    return slice(d, &d->s[0], a0, a1);
+}
 
-    float cross = d->pi * q - d->pq * i;
-    float den = i * i + q * q + d->pi * d->pi + d->pq * d->pq;
-    d->pi = i; d->pq = q;
-    float v = den > 1e-30f ? 2.0f * cross / den * d->norm : 0.0f;
-    /* a limit on clicks: noise, and the rounding as a signal fades out, give
-     * steps far past the tones, which would drag the levels away */
-    if (v > 2.5f) v = 2.5f;
-    if (v < -2.5f) v = -2.5f;
-    v = bq(d->post, d->zp, v);
-
-    float thr = 0.5f * (d->hi + d->lo);
-    uint8_t lvl = v > thr;
-    int out = -1;
-    d->phase += d->step;
-    if (lvl != d->level) {
-        /* where between the last sample and this one the crossing was */
-        float dv = v - d->prev, frac = 0.5f;
-        if (dv != 0.0f) frac = (thr - d->prev) / dv;
-        if (frac < 0.0f) frac = 0.0f;
-        if (frac > 1.0f) frac = 1.0f;
-        float t = d->phase - (1.0f - frac) * d->step;
-        float err = t - floorf(t + 0.5f);               /* transitions belong at phase 0 */
-        d->phase -= d->gain * err;
-        d->dcd += ((fabsf(err) < 0.2f ? 1.0f : 0.0f) - d->dcd) * (1.0f / 16.0f);
-        d->level = lvl;
-    }
-    d->prev = v;
-    if (!d->sampled && d->phase >= 0.5f) {
-        d->sampled = 1;
-        /* the levels learn only from the second bit of a run: a lone bit
-         * never reaches full deviation, and the preamble's flags are mostly
-         * lone bits of one tone, which would pull the threshold over */
-        bool locked = d->dcd > 0.6f;
-        if (locked && lvl == d->bit_level && fabsf(v - thr) > 0.3f && fabsf(v) < 2.0f) {
-            if (lvl) d->hi += (v - d->hi) * (1.0f / 16.0f);
-            else     d->lo += (v - d->lo) * (1.0f / 16.0f);
-        } else if (!locked) {                           /* no signal: back to the nominal levels */
-            d->hi += (1.0f - d->hi) * (1.0f / 32.0f);
-            d->lo += (-1.0f - d->lo) * (1.0f / 32.0f);
-        }
-        if (d->hi > 3.0f) d->hi = 3.0f;
-        if (d->hi < -0.6f) d->hi = -0.6f;
-        if (d->lo < -3.0f) d->lo = -3.0f;
-        if (d->lo > 0.6f) d->lo = 0.6f;
-        if (d->hi - d->lo < 0.8f) {
-            float mid = 0.5f * (d->hi + d->lo);
-            d->hi = mid + 0.4f; d->lo = mid - 0.4f;
-        }
-        d->dcd -= d->dcd * (1.0f / 256.0f);
-        out = lvl == d->bit_level;                      /* NRZI: no change is a 1 */
-        d->bit_level = lvl;
-    }
-    if (d->phase >= 1.0f) { d->phase -= 1.0f; d->sampled = 0; }
-    return out;
+unsigned afsk_demod_feed_n(struct afsk_demod *d, float x, int *bits)
+{
+    float a0 = tone(d, 0, x), a1 = tone(d, 1, x);
+    for (unsigned k = 0; k < d->n; k++) bits[k] = slice(d, &d->s[k], a0, a1);
+    return d->n;
 }
 
 bool afsk_demod_dcd(const struct afsk_demod *d)
 {
-    return d->dcd > 0.6f;
+    for (unsigned k = 0; k < d->n; k++)
+        if (d->s[k].dcd > 0.6f) return true;
+    return false;
 }
 
 bool afsk_mod_init(struct afsk_mod *m, const struct afsk_cfg *c, float amplitude)

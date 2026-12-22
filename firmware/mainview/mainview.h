@@ -115,6 +115,12 @@ unsigned mv_smeter_milli(int dbm);
 unsigned mv_smeter_milli_count(unsigned count);
 /* the TX power bar's fill, 0-1000 of full_w watts, from milliwatts (smeter-fix); 0 when full_w is 0 */
 unsigned mv_txpower_milli(unsigned mw, unsigned full_w);
+/* tx-readout: the VFO line's right while transmitting, MV_TX_CHARS characters whatever the values, so
+ * each text covers the one before: "16.2 W SWR 1.3 ", "100 W" from 99.95 (999 at most), "-- W" for a
+ * NaN or negative watts; "SWR 14" from 9.95 (99 at most), "SWR --" for an SWR that is NaN (the caller's
+ * "none worked out") or under 1. out holds 16. */
+#define MV_TX_CHARS 15
+const char *mv_tx_text(float watts, float swr, char *out);
 
 /* Key labels: pairs of key and what it does, as the mockup's BAR. */
 typedef struct { const char *key, *what; } mv_key_t;

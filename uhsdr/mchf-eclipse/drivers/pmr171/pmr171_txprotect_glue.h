@@ -19,17 +19,23 @@
 /* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off; 60 by default */
 extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
-/* EEPROM_PMR171_WATT_ON, _HF, _VU: the watt limit (power-limit), on by default, 21 W HF, 6 W VHF/UHF */
-extern uint8_t pmr171_watt_on;
-extern uint8_t pmr171_watt_w[2];
+/* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 25 W by default */
+extern uint8_t pmr171_watt_w;
 /* EEPROM_PMR171_PA_TEMP_LIMIT: PA TEMP LIMIT, degC, TXPR_TEMP_MIN-MAX, default TXPR_TEMP_DEFAULT (pa-temp-limit) */
 extern uint8_t pmr171_pa_temp_limit;
+/* acall-trip: every trip while keyed counted, and its txpr_reason_t, so a run on the TEXT sender (A-CALL) ends on
+ * any of them; pmr171_txr_count counts refusals and only the watt trip (every trip is pushed to the links:
+ * Pmr171TxRefuse_Trip, trip-push) */
+extern volatile uint32_t pmr171_txpr_trip_count;
+extern volatile uint8_t  pmr171_txpr_trip_last;
 
 /* 0: a key-up is allowed; else the refusal's reason (txpr_reason_t), its text shown
  * once by the next tick.  While keyed only a trip refuses. */
 int         Pmr171TxProtect_KeyUp(void);
+void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
-void        Pmr171TxProtect_SwrResult(float swr, float fwd_w);   /* and its forward power, W */
+void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w);   /* its forward power, W, in the stock's own watts
+                                                                                     (the larger trim: the SWR time's floor) and the shown trim's (the tune floor's) */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz
  * (0: off) and its band (0 HF, 1 VHF/UHF, by the protection's split; 0xff: no row for the model). */
 float       Pmr171TxProtect_SwrLast(void);
@@ -43,5 +49,12 @@ const char *Pmr171TxProtect_Tick(uint32_t ms);
 void Pmr171TxProtect_FaultOff(void);
 
 void Pmr171TxProtect_Refused(int reason);   /* a txpr_reason_t from another check */
+int  Pmr171TxProtect_Latch(void);   /* the latched trip's reason (txpr_reason_t), TXPR_OK none */
+int  Pmr171TxProtect_KeyUpAnswer(void);   /* the last tick's key-up answer (txpr_reason_t), nothing marked */
+/* band-drive-2: 1 while the last tick held the lowest level for a hot PA (power_min, keyed): no keyed call raises
+ * the level then (RadioManagement_SetPowerLevel), not even until the next tick puts it back */
+int  Pmr171TxProtect_LevelHeld(void);
+/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey */
+void Pmr171TxProtect_HoldStart(void);
 
 #endif

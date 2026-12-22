@@ -145,3 +145,35 @@ def test_an_else_takes_in_its_if():
     assert C.around(p, 0, p.index("t()")) == ("if(a){...}else", "t();")
     p = "{ if (a) x(); else { t(); } }"
     assert C.around(p, 0, p.index("t()")) == ("if(a)x();else", "t();")
+
+
+TRIP_LAST = "pmr171_txpr_trip_last = (uint8_t)out.tripped;"
+TRIP_COUNT = "pmr171_txpr_trip_count++;"
+
+
+@pytest.mark.parametrize("old", [TRIP_LAST, TRIP_COUNT])
+def test_a_trip_store_taken_out_fails(tmp_path, old):
+    ok, msg = C.check(tree(tmp_path, (C.GLUE, old, "")))
+    assert not ok and "0 stores" in msg, msg
+
+
+@pytest.mark.parametrize("old,new", [
+    (TRIP_COUNT, "if (out.tripped == TXPR_WATT_HIGH) " + TRIP_COUNT),             # counted for one reason only
+    (TRIP_LAST, "{ " + TRIP_LAST + " }"),                                          # a block of its own
+    (TRIP_COUNT, TRIP_COUNT + " " + TRIP_COUNT),                                   # counted twice
+    ("if (out.tripped != TXPR_OK)\n    {\n        Pmr171Meters_TxLastTrip",
+     "if (out.tripped == TXPR_WATT_HIGH)\n    {\n        Pmr171Meters_TxLastTrip"),   # a changed enclosing condition
+])
+def test_a_changed_trip_store_fails(tmp_path, old, new):
+    ok, msg = C.check(tree(tmp_path, (C.GLUE, old, new)))
+    assert not ok and ("changed or moved" in msg or "2 stores" in msg), msg
+
+
+def test_a_trip_store_under_an_unknown_condition_fails(tmp_path):
+    ok, msg = C.check(tree(tmp_path, (C.GLUE, TRIP_COUNT, "\n#ifdef USE_SOMETHING_ELSE\n" + TRIP_COUNT + "\n#endif\n")))
+    assert not ok, msg
+
+
+def test_a_return_before_the_trip_stores_fails(tmp_path):
+    ok, msg = C.check(tree(tmp_path, (C.GLUE, "    if (out.unkey)\n", "    return NULL;\n    if (out.unkey)\n")))
+    assert not ok and "return" in msg, msg

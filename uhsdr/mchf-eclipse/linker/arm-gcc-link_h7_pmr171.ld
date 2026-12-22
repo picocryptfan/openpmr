@@ -11,6 +11,7 @@ MEMORY
 	ram  (rwx) : ORIGIN = 0x24000000, LENGTH = 512k
 	sram1 (rw)  : ORIGIN = 0x30000000, LENGTH = 32k
 	fxarena (rw) : ORIGIN = 0x30008000, LENGTH = 256k  /* SRAM1 from 32k, SRAM2, SRAM3: the mode arena alone */
+	keyerclip (rw) : ORIGIN = 0x20001000, LENGTH = 0x1E000  /* DTCM 0x20001000-0x2001efff: the keyer's clips alone */
 }
 
 _estack = ORIGIN(ram) + LENGTH(ram) -8;  /* -8 keeps older DF8OE bootloaders (before 2.0.2-HAL) happy */
@@ -176,6 +177,19 @@ SECTIONS
 		*(.fxarena)
 		_efxarena = .;
 	}>fxarena
+
+	/* PMR-171: the voice keyer's clips (pmr171_keyer_glue.c), nothing else, in DTCM, which the
+	 * CPU alone reads and writes (no DMA reaches it). Below 0x20001000: the heartbeat at 0x20000000
+	 * (pmr171_fault.h) and the update handoff block (FW_HANDOFF_SPACE, 4 KB). Above 0x2001f000:
+	 * 3840 B of margin, then the fault words at 0x2001ff00 (pmr171_fault.c). Neither loaded nor
+	 * cleared by the start-up code: Pmr171Keyer_Init clears it a word at a time before any use. */
+	.keyerclip (NOLOAD) : {
+		. = ALIGN(4);
+		_skeyerclip = .;
+		*(.keyerclip)
+		. = ALIGN(4);
+		_ekeyerclip = .;
+	}>keyerclip
 	
 
 	

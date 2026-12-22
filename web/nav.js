@@ -32,6 +32,7 @@
       { id: 'connection', name: 'Connection', sections: ['connection'] },
       { id: 'update', name: 'Update', sections: ['dfu'] },
       { id: 'gps', name: 'GPS', sections: ['gps'] },
+      { id: 'sweep', name: 'SWR sweep', sections: ['sweep'] },
       { id: 'keys', name: 'Encryption keys', sections: ['keys'] }] },
   ];
   // The phone's bottom bar: five tabs. Settings and the radio's upkeep share Radio (the owner's question 1 in

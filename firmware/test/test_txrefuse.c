@@ -63,6 +63,8 @@ int main(void)
           && txr_screen(TXR_TX_IF_UNKNOWN));   /* the other refusals keep their codes */
     /* the rest from 48 */
     CHECK(txr_wire(TXR_FM_OPEN) == 48 && txr_wire(TXR_CRYPT) == 53);
+    CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && !strcmp(txr_text(TXR_TUNER_RELAYS), "TX off: tuner relays unknown")
+          && txr_screen(TXR_TUNER_RELAYS));   /* relay-gate */
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
     /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */
@@ -79,6 +81,7 @@ int main(void)
     CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
+    CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;

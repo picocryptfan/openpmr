@@ -80,6 +80,12 @@ static void op_ptt(bool tx)
 }
 static bool op_in_tx(void) { return r.tx; }
 static void op_power_off(void) { ev("POWER_OFF"); }
+static uint32_t op_now_ms(void)          /* the parser's idle drop (CAT_IDLE_MS) */
+{
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (uint32_t)((uint64_t)t.tv_sec * 1000u + (uint64_t)t.tv_nsec / 1000000u);
+}
 static uint8_t op_status(uint8_t out[27])
 {
     cat_status_t s;
@@ -123,7 +129,7 @@ int main(int argc, char **argv)
     static struct cat_radio_ops ops;
     ops.set_freq = op_freq; ops.set_mode = op_mode; ops.set_ptt = op_ptt;
     ops.select_vfo = op_vfo; ops.set_split = op_split; ops.fill_status = op_status;
-    ops.in_tx = op_in_tx; ops.power_off = op_power_off;
+    ops.in_tx = op_in_tx; ops.power_off = op_power_off; ops.now_ms = op_now_ms;
     static struct cat_ctx c;
     cat_ctx_init(&c, &ops, op_send);
 

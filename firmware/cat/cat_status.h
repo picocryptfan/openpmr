@@ -30,6 +30,9 @@ typedef struct {
     uint16_t voltage_mv;         /* d17: wire = mV / 100, truncated (stock)   */
     uint8_t  utc_h, utc_m, utc_s;/* d18..20                                   */
     bool     bt, gps, lora, ecompass, sidetone, high_power;   /* d21 bitfield */
+    bool     tuner_on;           /* d21 bit6, ours: the tuner setting on (what a short
+                                  * TUNE press toggles). The stock's builder (0x08052fb8)
+                                  * sets only bits 0-5, so a stock radio reads 0 here. */
     bool     meter_is_po;        /* d22 bit7                                  */
     uint8_t  s_or_po;            /* d22 low7 (S 0..15 table idx, or PO idx)   */
     uint8_t  saa_type;           /* d23 bits6..7 (0 SWR / 1 AUD / 2 ALC)      */

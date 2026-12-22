@@ -37,6 +37,10 @@ r.set_frequency(14_074_000)
 r.set_mode(Mode.USB)
 ```
 
+The serial port opens with RTS low and the tool never raises it. A radio still on the stock firmware can key
+while RTS is high if its PTT by RTS setting is on, and how the lines reach the radio hasn't been checked on
+every system: with a stock radio, turn SET › TX-EN off before using the tool.
+
 BLE:
 
 ```python

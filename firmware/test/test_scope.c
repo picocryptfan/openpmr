@@ -246,6 +246,18 @@ static void test_nan_guard(void)
     CHECK(lv == 20.0f && bad == 0, "columns: level %g, bad %d", lv, bad);
 }
 
+/* cat-ref-0x23: scope_set_floor moves the AGC's floor target (CAT 0x23 REF); a
+ * value that isn't finite brings back the default of 5 rows. */
+static void test_floor(void)
+{
+    scope_set_floor(12.0f);
+    CHECK(scope_agc(3.0f, 0.5f, 12.0f) == 3.0f, "floor 12: at rest when the min sits on the floor");
+    CHECK(scope_agc(3.0f, 0.5f, 7.0f) > 3.0f, "floor 12: a min below the floor lifts the offset");
+    scope_set_floor(NAN);
+    CHECK(scope_agc(3.0f, 0.5f, 5.0f) == 3.0f && scope_agc(3.0f, 0.5f, 12.0f) < 3.0f, "a non-finite floor resets to 5 rows");
+    scope_set_floor(SCOPE_FLOOR_ROWS);   /* static: leave it at the default for later checks */
+}
+
 int main(void)
 {
     static float avg[N], cols[W], gold[W];
@@ -411,6 +423,7 @@ int main(void)
 
     test_column();
     test_nan_guard();
+    test_floor();
     {   /* scope-draw: the log10 is the caller's choice; NULL goes back to log10f */
         static float avg[N], ca[W], cb[W];
         for (uint16_t i = 0; i < N; i++) { avg[i] = 1000.0f + (float)i; }

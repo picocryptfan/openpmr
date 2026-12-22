@@ -263,13 +263,17 @@
   }
 
   // Web Serial: USB (CDC-ACM) or Bluetooth SPP. Line signals per the RTS rule (docs/protocol.md §6.5):
-  // opening raises DTR and RTS, so RTS goes low at once and stays low; frames key, RTS never does.
+  // opening raises DTR and RTS, so RTS goes low at once and stays low; frames key, RTS never does. The call is made
+  // twice: on Windows (Chrome 159, a stock V3.7.2 radio watched over SWD, #161) one call left RTS high until the port
+  // closed, with no error, and the same call twice brought it low. Harmless on OpenPMR (§6.5), but a stock radio with
+  // PTT by RTS on would key.
   class SerialTransport {
     static supported() { return typeof navigator !== 'undefined' && 'serial' in navigator; }
     static async pick() { return new SerialTransport(await navigator.serial.requestPort()); }
     constructor(port, baudRate) { this.port = port; this.baudRate = baudRate || 115200; this.label = 'USB or Bluetooth serial'; }
     async open() {
       await this.port.open({ baudRate: this.baudRate });
+      await this.port.setSignals({ dataTerminalReady: true, requestToSend: false });
       await this.port.setSignals({ dataTerminalReady: true, requestToSend: false });
       this.closing = false;
       this.writer = this.port.writable.getWriter();

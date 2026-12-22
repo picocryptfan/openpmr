@@ -80,6 +80,10 @@ A link ending `#tune=<Hz>&mode=<m>` shows the frequency and mode and a **Tune** 
 ## Activations
 Type your POTA parks (several at once), WWFF and SOTA references under the Log and press **Set for new QSOs**: each new QSO, typed or FT8, carries them as `MY_SIG`, `MY_SIG_INFO` and `MY_POTA_REF`, `MY_WWFF_REF`, `MY_SOTA_REF`; the other station's reference goes in `SIG`, `SIG_INFO` and `POTA_REF`, `WWFF_REF`, `SOTA_REF`. **Export POTA** saves one file per park and UTC day, named `call@park-yyyymmdd.adi`, and lists the QSOs in each, with a warning under 10 for the day.
 
+## SWR sweep
+
+Radio › SWR sweep shows a sweep's SWR or return loss across the band, marks the lowest point and the 2:1 band, and gives the 2:1 and 1.5:1 bandwidths. A point the radio could not read (forward power under 0.25 W) is left as a gap, never filled in. Save a sweep in this browser, tick saved ones to draw them over it and compare antennas, and download any of them as CSV (`frequency_hz,swr,return_loss_db`; an empty cell is a point not read). It opens CSV files with a frequency column that names its unit (Hz, kHz or MHz) and either an SWR column or forward and reflected power columns in watts. Reading a sweep from the radio comes later, with the link message for it: until then the page shows a made-up stand-in sweep, and it sends nothing to the radio. The code is `sweep.js` and `sweep-ui.js`; `test/sweep.test.js` checks the figures against the firmware's own test values (`firmware/test/test_sweepcalc.c`, from #160).
+
 ## What needs our firmware on the radio
 **Connect radio** works only once the radio runs our firmware with the open protocol on its USB port (the `oproto-usb` job, not merged yet). With the stock firmware the radio shouldn't answer, and after a second the page says so. That case hasn't been tried, and how the stock firmware treats the RTS line hasn't been checked, so keep to the demo until our firmware is on the radio. Bluetooth comes after USB.
 
@@ -108,6 +112,8 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `decoders-ui.js`: the decoders panel and the APRS station list; its grid comes from the radio's station.
 - `gps.js`: the GPS summary, the position kept apart.
 - `gps-ui.js`: the GPS section.
+- `sweep.js`: the SWR sweep: SWR and return loss, the lowest point, the 2:1 and 1.5:1 bands (as `firmware/sweepcalc`), saved sweeps, CSV.
+- `sweep-ui.js`: the SWR sweep view.
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
 - `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.
 - `spots-ui.js`: the Spots section, Spot me, the waterfall's spot markers and the tune link notice.

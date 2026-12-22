@@ -43,7 +43,7 @@ Read, but only for a touch panel, and none is fitted (kept apart from NOT_READ s
 
 Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/settings-app.md` §1, "Dropped, with why", menu-out and menu-out-fix, 8 Dec):
 - Touchscreen via Menu (6), SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board.
-- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
+- FT817 clone TX and RX, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers. Our link, CAT and the web app's backup file do these, and our firmware never writes the serial EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
 - Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them.
 - DSP NR and notch internals (8), NR beta, asnr, smoothing and leak (8), SAM PLL (7), AGC WDSP slope, decay and hang (5), TX ALC (2), max RX gain, stereo, restart codec, spectrum type and magnify, dynamic tune (2), LSB/USB auto select, digital mode: expert values kept at their defaults, or done by the Modes list and the BW panel.
@@ -53,6 +53,8 @@ Dropped menu entries (UHSDR's labels, no store id or one with no row; `docs/sett
 
 - The PA key's Power panel rows Power (1-20 W), Range (H up to 20 W, L up to 5 W) and Drive (0-100 %), and the PA key's hold (UK_A_PA_RANGE): stored in the panel only, nothing on the radio read them. The panel's one row is now the real power step 1-25 (the link's setter). Ours has no power range to set: the only range is CAT 0x2C's, which only scales the next CAT 0x28 (RAM only) and moves no power; the drive is the stock's rule at the step (`Pmr171EepromCal_HfFactor`), with no setting of its own. Job pa-panel, 10 Dec 2026.
 - Frequency font (`Freq_Display_Font`, 406, dead-settings-3): removed. It chose between UHSDR's old and modern digits, which only UHSDR's own frequency draw (`UiDriver_UpdateLcdFreq`) reads; our main view draws the frequency in the 28 px semibold font (`MV_F_FREQ`), the only font in the image of that size, and the stock has no such setting. The store keeps its value; nothing on the screen follows it.
+- Watt limit on/off (`EEPROM_PMR171_WATT_ON`, 672) and VHF/UHF watt limit (`EEPROM_PMR171_WATT_VU`, 674), watt-protect, 16 Dec 2026: removed. The watt protection is always on, as the SWR trip is, with one limit for every band (the owner, 16 Dec 2026: "Its always on. But the user should be able to set the limit. With safe defaults on our firmware."). The one setting keeps 673, the old HF limit's id, so a saved HF value carries over. VHF/UHF keeps a 6 W cap in the model table, under the setting (Q6). A saved 672 or 674 is no longer read; both ids stay unused.
+- CW's sideband (sideband-free round 5, 16 Dec 2026): removed. The owner: "Cw. Doesn't need a sideband. Cw is its own mode. Its just a carrier." No key, list, menu row, CAT mode or link field picks CW's side any more; CW receives on the upper side, and the screen shows "CW". UHSDR's CW sideband part of the CW mode setting (USB, LSB, auto) is set to USB by the dial-mode row and ignored at power-on.
 
 ## 3. Internal
 
@@ -67,7 +69,7 @@ Not settings: the firmware keeps them itself. Each has no row on purpose (menu-o
 - `BAND_REGION`: UHSDR's band-edge set; it follows our region setting (`Pmr171TxPolicy_BandFollow`, menu-out-fix-4), so a second control would let the two disagree.
 - `PMR171_FM_PRESET_9`, `PMR171_FM_PRESET_10`: broadcast FM presets 9 and 10 (keys 9 and 0), stored by a long press on the RADIO screen, as presets 1-8 are; presets are set from that screen, not from Settings.
 - `PMR171_HVOL_MARK` (818): 1 once the handset volume drives the handset; a store without it loads the handset volume once as 64 (dead-settings-2).
-- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6` (819-825): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
+- `PMR171_APP_USE_0`, `PMR171_APP_USE_1`, `PMR171_APP_USE_2`, `PMR171_APP_USE_3`, `PMR171_APP_USE_4`, `PMR171_APP_USE_5`, `PMR171_APP_USE_6`, `PMR171_APP_USE_7` (819-825, 991; 991 is KEYER's, keyer-ui-2): the apps' use counts behind Apps shown's "used ones first", two 8-bit counts a word, counted each time an app opens from the apps screen (dead-settings-3).
 
 Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 flag bits, not read 25 store fields and 7 flag bits, touch only 2 flag bits, internal 30 store fields.
 
@@ -83,7 +85,7 @@ Rows in the key panels (`firmware/uikeys/uikeys.c`) that had nothing behind them
 - Audio panel, Speaker (on, off): no speaker switch in ours and none found in the stock's AF panel (`docs/stock-firmware.md`, AF › SVOL is the volume).
 - RF panel, Attenuator (0, 10, 20 dB): no attenuator found on the board or in either stock (`docs/reports/keep-audit.md`, preamp and attenuator row).
 - R/X long, "Repeater offset" (Shift, Offset): the stock's R/X long is the RIT and XIT offsets, and the stock works repeaters with split and the tones (`docs/stock-firmware.md`, Repeaters); its channel record holds no shift or offset. The panel is now RIT and XIT.
-- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), which is the USB TX gain too.
+- RF long, USB audio "To the laptop": no level behind it in ours (the codec's USB receive audio has no gain setting). "From the laptop" became "USB/line in gain": Settings' Line in gain (id 79), the line in jack's gain only: with USB audio or USB I/Q picked the computer's audio level sets TX, and the row shows "set by computer" (usb-gain-fix).
 - SPLIT long, CTCSS: the stock's L-Time (lead-in length) is not added: UHSDR's tone burst is a fixed 1 s, so there is nothing to set. Its L-Voice is the panel's Tone burst (Settings' FM tone burst, id 303). "Squelch by tone" became RX tone, the FM panel's RX tone item (UHSDR's tone detector); whether that detector gates the squelch was not traced in this job.
 
 ## CW decoder rows hidden (decoders-own, 14 Dec 2026)
@@ -91,3 +93,6 @@ UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/re
 - CW threshold (id 410): UHSDR's fixed level on its Goertzel's output (and, with 3 Goertzel on, the time constants of its averagers). Ours sets its threshold from the noise floor learned in the gaps and the signal's level, so a fixed level has nothing to act on. The link's CW threshold still stores the value; it acts on nothing.
 - CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
 The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2).
+
+## CW offset row hidden (fix-130-2, 18 Dec 2026)
+- CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.

@@ -297,10 +297,11 @@ void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
     for (; i < n; i++) a[i].l = a[i].r = 0;
 }
 
-/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out) */
+int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */
+/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip */
 static bool other_holds(void)
 {
-    return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune;
+    return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding();
 }
 
 /* TX or a key-up not ours: a panel key (any key stops a send), or another source */

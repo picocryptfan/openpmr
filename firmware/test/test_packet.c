@@ -248,6 +248,54 @@ static float sbuf[1 << 16];
 static uint8_t lvb[HDLC_TX_BITS(AX25_FRAME_MAX, 64, 4) / 8 + 1];
 
 /* nframes through the channel: frames intact, false frames */
+static void rx_feed(struct afsk_demod *d, struct hdlc_multi *h, float x)
+{
+    int b[AFSK_SLICERS_MAX];
+    afsk_demod_feed_n(d, x, b);
+    hdlc_multi_feed(h, b);
+}
+
+static void rx_init(struct afsk_demod *d, struct hdlc_multi *h, const struct afsk_cfg *c, hdlc_frame_cb cb, void *ctx)
+{
+    afsk_demod_init(d, c); afsk_demod_slicers(d, AFSK_SLICERS);
+    hdlc_multi_init(h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c->fs / c->baud), cb, ctx);
+}
+
+/* three deframers given one frame a few bits apart: one delivery; the frame
+ * again a frame later: a second one */
+static int mcount;
+static void mcb(void *ctx, const uint8_t *p, size_t n) { (void)ctx; (void)p; (void)n; mcount++; }
+
+static void test_hdlc_multi(void)
+{
+    uint8_t fb[AX25_FRAME_MAX];
+    size_t n = aprs_frame("VE1ABC-9", "WIDE1-1", "=4438.93N/06334.52W>dup", fb, sizeof fb);
+    size_t nb = hdlc_tx_build(fb, n, 4, 2, lvb, sizeof lvb * 8);
+    struct hdlc_multi h;
+    hdlc_multi_init(&h, 3, HDLC_MULTI_BITS, mcb, NULL);
+    mcount = 0;
+    for (int rep = 0; rep < 2; rep++) {
+        int prev[3] = { 0, 0, 0 };
+        for (size_t t = 0; t < nb + 12; t++) {
+            int bits[3];
+            for (int k = 0; k < 3; k++) {
+                size_t lag = (size_t)k * 5u;
+                bits[k] = -1;
+                if (t >= lag && t - lag < nb) {
+                    size_t i = t - lag;
+                    int l = (lvb[i >> 3] >> (i & 7u)) & 1;
+                    bits[k] = l == prev[k];
+                    prev[k] = l;
+                }
+            }
+            hdlc_multi_feed(&h, bits);
+        }
+        if (mcount != rep + 1) { printf("FAIL hdlc_multi: %d deliveries after copy %d\n", mcount, rep + 1); fails++; }
+    }
+    if (h.dups != 4) { printf("FAIL hdlc_multi: %u copies dropped, want 4\n", (unsigned)h.dups); fails++; }
+    else printf("hdlc_multi: 2 frames from 6 copies, 4 dropped\n");
+}
+
 static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes, int *false_frames)
 {
     struct afsk_cfg rc, tc;
@@ -256,11 +304,11 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
     if (c == C_OFF_DN) { tc.mark_hz -= p->off; tc.space_hz -= p->off; }
     if (c == C_BAUD_UP) tc.baud *= 1.01f;
     if (c == C_BAUD_DN) tc.baud *= 0.99f;
-    struct afsk_demod d; struct afsk_mod m; struct hdlc_rx h;
+    struct afsk_demod d; struct afsk_mod m; struct hdlc_multi h;
     static struct got g;
     memset(&g, 0, sizeof g);
     g.want = nframes;
-    afsk_demod_init(&d, &rc); afsk_mod_init(&m, &tc, 1.0f); hdlc_rx_init(&h);
+    rx_init(&d, &h, &rc, on_frame, &g); afsk_mod_init(&m, &tc, 1.0f);
     if (c == C_TWIST_HI) afsk_mod_twist(&m, 1.0f, 0.5f);   /* de-emphasised: the high tone 6 dB down */
     if (c == C_TWIST_LO) afsk_mod_twist(&m, 0.5f, 1.0f);   /* pre-emphasised */
     float sigma = snr_db > 90.0f ? 0.0f : sqrtf(0.5f / powf(10.0f, snr_db / 10.0f) * (p->fs * 0.5f) / 3000.0f);
@@ -278,14 +326,12 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
             else got = afsk_mod_render(&m, sbuf, sizeof sbuf / sizeof sbuf[0]);
             if (!got) break;
             for (size_t i = 0; i < got; i++) {
-                int b = afsk_demod_feed(&d, sbuf[i] + sigma * gauss());
-                if (b >= 0) hdlc_rx_bit(&h, b, on_frame, &g);
+                rx_feed(&d, &h, sbuf[i] + sigma * gauss());
             }
         }
     }
     for (size_t i = 0; i < (size_t)(p->fs * 0.1f); i++) {      /* a last stretch of noise */
-        int b = afsk_demod_feed(&d, sigma * gauss());
-        if (b >= 0) hdlc_rx_bit(&h, b, on_frame, &g);
+        rx_feed(&d, &h, sigma * gauss());
     }
     int ok = 0;
     for (int k = 0; k < nframes; k++) ok += g.seen[k];
@@ -297,8 +343,8 @@ static int run_cell(const struct prof *p, enum cond c, float snr_db, int nframes
 static int run_garbage(const struct prof *p, int kind, double seconds)
 {
     struct afsk_cfg c; mk_cfg(p, &c);
-    struct afsk_demod d; struct afsk_mod m; struct hdlc_rx h; struct got g = {0};
-    afsk_demod_init(&d, &c); afsk_mod_init(&m, &c, 1.0f); hdlc_rx_init(&h);
+    struct afsk_demod d; struct afsk_mod m; struct hdlc_multi h; struct got g = {0};
+    rx_init(&d, &h, &c, on_frame, &g); afsk_mod_init(&m, &c, 1.0f);
     size_t total = (size_t)(seconds * p->fs), done = 0;
     while (done < total) {
         size_t n = sizeof sbuf / sizeof sbuf[0];
@@ -310,8 +356,7 @@ static int run_garbage(const struct prof *p, int kind, double seconds)
         }
         for (size_t i = 0; i < n; i++) {
             float x = kind == 0 ? 0.3f * gauss() : kind == 1 ? 0.0f : sbuf[i];
-            int b = afsk_demod_feed(&d, x);
-            if (b >= 0) hdlc_rx_bit(&h, b, on_frame, &g);
+            rx_feed(&d, &h, x);
         }
         done += n;
     }
@@ -356,6 +401,7 @@ int main(int argc, char **argv)
 {
     int table = argc > 1 && strcmp(argv[1], "--table") == 0;
     test_hdlc_ax25();
+    test_hdlc_multi();
     test_kiss();
     test_aprs();
     printf("packet units: %d failed\n", fails);

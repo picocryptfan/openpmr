@@ -63,7 +63,7 @@ struct decrx {
     uint32_t rate, fs;                  /* the tap's rate, the decoder's */
     struct decrx_half h[2];
     union { struct navtex_rx nav; struct dsc_rx dsc; struct hell_rx hell;
-            struct { struct afsk_demod m; struct hdlc_rx h; } pkt; } u;
+            struct { struct afsk_demod m; struct hdlc_multi h; } pkt; } u;
     struct sstv_rx *sstv;               /* SSTV (13.6 KB): the caller's RAM (the mode arena), never the union */
     struct wefax_rx *wefax;             /* WeFax (7 KB): the same */
     struct decrx_rec cur;               /* the text or Hell record being filled (len 0: none) */

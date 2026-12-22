@@ -525,14 +525,15 @@ static void test_hfp(void)
     CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 2, &t) == EEPROMCAL_OK && t.row_ok && t.b_ok);
     CHECK(t.row[3] == 70 && t.row[11] == 150 && t.row[12] == EEPROMCAL_HFP_UNSET && t.row[16] == EEPROMCAL_HFP_UNSET);
     CHECK(t.b[2][5] == (EEPROMCAL_BLOCK_B + 45u) % 97u && t.b[16][19] == (EEPROMCAL_BLOCK_B + 339u) % 97u);
-    /* A 2 (this radio's): row / 100 x 0.55 x step / 25 (power-steps-3), range 1 held at 12 */
+    /* A 2 (this radio's): row / 100 x 0.55 x step / 25 (power-steps-3), range 1 as range 0 (range-1-hold) */
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 10, &f) && near(f, 0.70f * 0.55f * 0.4f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, 25, &f) && near(f, 0.70f * 0.55f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 10, &f) && near(f, 0.70f * 0.55f * 0.4f));
     CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 4, &f) && near(f, 0.70f * 0.55f * 0.16f));
-    /* hf-fix finding 1: range 1 at full asks S 5, the stock's top saved S1, so FULL gives the
-     * stock's row x 0.55 x 5 / 10, never twice it */
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 1, eepromcal_hfp_step(25, 1), &f) && near(f, 0.80f * 0.55f * 0.48f) && f <= 0.80f * 0.55f * 0.5f);
+    /* range-1-hold (issue #15, comment 7798502500): was 12 / 25 of the top (hf-fix finding 1, S1's saved
+     * top 5); the stock's range 1 runs S1 to 10 of /10 through CAT 0x28, row x 0.55 at S1 10, so FULL
+     * (step 25) gives row x 0.55 on range 1 as on range 0 */
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 4, 1, eepromcal_hfp_step(25, 1), &f) && near(f, 0.80f * 0.55f));
     CHECK(!eepromcal_hfp_factor(P6, 2, &t, 3, 0, 0, &f));   /* power-steps: no step 0 */
     /* A 0 and 1: the row alone, S not taken */
     CHECK(eepromcal_hfp_factor(P6, 1, &t, 3, 0, 1, &f) && near(f, 0.70f * 0.55f));
@@ -543,18 +544,35 @@ static void test_hfp(void)
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 2, 0, 1, &f) && near(f, (float)t.b[2][0] / 100.0f * 0.55f));
     CHECK(!eepromcal_hfp_factor(P6, 3, &t, 2, 0, 0, &f));
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 10, &f) && near(f, (float)t.b[4][3] / 100.0f * 0.55f));   /* S1 10 x 10 / 25 = 4 */
-    /* power-steps-3: step / 25 at steps 1-25 on range 0; range 1 holds the step at 12, under the stock's top S1 5 of /10 */
+    CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 25, &f) && near(f, (float)t.b[4][9] / 100.0f * 0.55f));   /* range-1-hold: step 25 x 10 / 25 = S1 10, the stock's top */
+    /* power-steps-3: step / 25 at steps 1-25 on range 0; range-1-hold (issue #15): range 1 the same, no
+     * longer held at 12 (the stock's S1 runs to 10 of /10, its full drive) */
     for (uint8_t s = 1; s <= 25; s++) {
         CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 0, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f));
-        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)(s > 12u ? 12u : s) / 25.0f) && f <= 0.70f * 0.55f * 0.5f);
-        CHECK(eepromcal_hfp_step(s, 0) == s && eepromcal_hfp_step(s, 1) == (s > 12u ? 12u : s));
+        CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, s, &f) && near(f, 0.70f * 0.55f * (float)s / 25.0f));
+        CHECK(eepromcal_hfp_step(s, 0) == s && eepromcal_hfp_step(s, 1) == s);
     }
     CHECK(eepromcal_hfp_step(0, 0) == 1 && eepromcal_hfp_step(0, 1) == 1 && eepromcal_hfp_step(30, 0) == 25 && eepromcal_hfp_step(5, 2) == 0);
-    CHECK(eepromcal_hfp_stepmax(0) == 25 && eepromcal_hfp_stepmax(1) == 12 && eepromcal_hfp_stepmax(2) == 0);
+    CHECK(eepromcal_hfp_stepmax(0) == 25 && eepromcal_hfp_stepmax(1) == 25 && eepromcal_hfp_stepmax(2) == 0);   /* range-1-hold: was 12 */
+    /* range-1-hold (issue #15): a range-1 radio's drive rises at every step past 12, to row x 0.55 at 25;
+     * a row of 40 gives the issue's 40 m figures (0.0968 at step 11, 0.1056 at 12, flat to 25 before) */
+    {
+        eepromcal_hfp_t r1;
+        memset(&r1, 0, sizeof r1);
+        r1.row_ok = 1u; r1.row[3] = 40u;
+        float prev = 0.0f, g = 0.0f;
+        CHECK(eepromcal_hfp_factor(P6, 2, &r1, 3, 1, 11, &g) && near(g, 0.0968f));
+        CHECK(eepromcal_hfp_factor(P6, 2, &r1, 3, 1, 12, &prev) && near(prev, 0.1056f));
+        for (uint8_t s = 13; s <= 25; s++) {
+            CHECK(eepromcal_hfp_factor(P6, 2, &r1, 3, 1, eepromcal_hfp_step(s, 1), &g) && g > prev);
+            prev = g;
+        }
+        CHECK(near(prev, 0.40f * 0.55f));
+    }
     /* power-steps-3: steps on every model of the family, a model not read too; no watt levels */
     for (unsigned m = 0; m <= EEPROMCAL_MODEL_COUNT; m++)
         CHECK(eepromcal_power_steps(m < EEPROMCAL_MODEL_COUNT ? (uint8_t)m : EEPROMCAL_MODEL_NONE) == 1);
-    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 25, &f) && near(f, 0.70f * 0.55f * 12.0f / 25.0f));   /* never past S1 5 of /10 */
+    CHECK(eepromcal_hfp_factor(P6, 2, &t, 3, 1, 25, &f) && near(f, 0.70f * 0.55f));   /* range-1-hold: was 12 / 25 (S1 5 of /10); the stock's S1 10 of /10 is row x 0.55 */
     CHECK(eepromcal_hfp_factor(P6, 3, &t, 4, 1, 7, &f) && near(f, (float)t.b[4][1] / 100.0f * 0.55f));   /* A 3: S1 = 7 x 10 / 25 = 2 */
     /* the cap at 0.55 */
     t.row[3] = 250;
@@ -585,9 +603,9 @@ static void test_hfp(void)
     CHECK(eepromcal_extract_hfp(img, sizeof img, blk, sizeof blk, P6, 2, &t) != EEPROMCAL_OK && !t.row_ok && !t.b_ok
           && t.row[4] == EEPROMCAL_HFP_UNSET && !eepromcal_hfp_factor(P6, 2, &t, 4, 0, 10, &f));
     CHECK(eepromcal_extract_hfp(NULL, 0, blk, sizeof blk, P6, 2, &t) != EEPROMCAL_OK && !t.row_ok);
-    /* power-steps-3: the step in effect, held to the range's top (25, or 12 on range 1); range 2 none */
+    /* power-steps-3: the step in effect, held to the range's top (25 on both, range-1-hold); range 2 none */
     CHECK(eepromcal_hfp_step(25, 0) == 25 && eepromcal_hfp_step(5, 0) == 5 && eepromcal_hfp_step(1, 0) == 1);
-    CHECK(eepromcal_hfp_step(25, 1) == 12 && eepromcal_hfp_step(13, 1) == 12 && eepromcal_hfp_step(12, 1) == 12
+    CHECK(eepromcal_hfp_step(25, 1) == 25 && eepromcal_hfp_step(13, 1) == 13 && eepromcal_hfp_step(12, 1) == 12   /* range-1-hold: was held at 12 */
           && eepromcal_hfp_step(1, 1) == 1 && eepromcal_hfp_step(255, 0) == 25);
     CHECK(eepromcal_hfp_step(1, 2) == 0 && eepromcal_hfp_step(20, 2) == 0);
     CHECK(eepromcal_hfp_smax(0) == 20 && eepromcal_hfp_smax(1) == 5 && eepromcal_hfp_smax(2) == 0);

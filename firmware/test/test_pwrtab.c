@@ -217,7 +217,8 @@ static void test_refused(void)
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 7, &d) == PWRTAB_UNMEASURED && !d.measured
               && near(d.step, 7.0f) && near(d.factor, 0.70f * 0.55f * 7.0f / 25.0f) && d.top_step == 0u);
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 25.0f));
-        CHECK(pwrtab_drive(P6, 2, &t, slot, 1, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 12.0f));
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 1, pts, PWRTAB_K_STEADY, 100, 30, &d) == PWRTAB_UNMEASURED && near(d.step, 25.0f));   /* range-1-hold: was held at 12 */
+        CHECK(pwrtab_drive(P6, 2, &t, slot, 1, pts, PWRTAB_K_STEADY, 100, 13, &d) == PWRTAB_UNMEASURED && near(d.step, 13.0f));
         CHECK(pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_STEADY, 100, 0, &d) == PWRTAB_UNMEASURED && near(d.step, 1.0f));
         pts[0] = pwrtab_pack(1, 5);
         pts[1] = pwrtab_pack(3, 19);

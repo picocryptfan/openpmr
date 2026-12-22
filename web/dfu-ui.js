@@ -325,7 +325,7 @@
 
   // the firmware choice (fwlib-ui.js): what is built in, the kept backups offered for this radio, and the chosen image
   window.pmrFirmware = {
-    builtIn: () => builtIn, builtInWhy: () => builtInWhy,
+    builtIn: () => builtIn, builtInWhy: () => builtInWhy, chosen: () => fw,   // chosen: the image the update stick gets too
     kept: () => keptPlan ? [keptPlan.offer, ...keptPlan.others].filter(r => r && r.bootable) : [],
     use(c, why) {                                       // never while a step runs: the image is fixed by then
       if (busy || writing || updBusy) return false;

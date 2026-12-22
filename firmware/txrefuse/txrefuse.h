@@ -39,6 +39,8 @@ typedef enum {
     TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's coupling factor not from the unit's store, or above 60 MHz (eepromcal_cpl_held), 59 */
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
+    TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
+    TXR_TUNER_RELAYS,   /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
     TXR_COUNT
 } txr_reason_t;
 

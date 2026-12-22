@@ -33,12 +33,13 @@ A wrong pin here could key the PA or switch the wrong filter. Our firmware must 
 | PB1 | TX/RX switch: OVI40 `TXRX_CNTR`, same setup; set and cleared by the stock function that also drives the LEDs (PB9, PB12), as `RadioManagement_SwitchTxRx` does; set on key unless the band check picks PA9 (guess: HF TX) | two |
 | PA9 | output cleared and set by helpers the PB1 function calls, and set in the key interrupt: a TX-path control (PA enable, bias or key line); the TX/RX function sets it instead of PB1 when a band check says so (guess: VHF/UHF TX), `docs/hardware-reference.md` § Hardware, TX/RX sequence | one |
 | PA5, PA4 | DAC1 outputs, same as OVI40, where `DAC_CH2` sets the PA bias | two |
-| PF0, PF1, PF2 | three outputs, pulled down, set up together, never written by a traced call: band or filter select bits is a guess | guess |
+| PF0, PF1, PF2 | data, clock and latch of a serial step attenuator (0.25 dB per count, 0-31.5 dB): 0.5 dB at start-up, then on variant A above 2 the power step's table A value, sent in receive (`stock-376-pins`, V3.7.6) | medium |
 | PC2, PB8, PA10, PG10 | key inputs whose interrupt branch tests the demodulator mode like UHSDR's PTT/paddle handler; PA10 and PG10 share EXTI line 10, so only one can hold it | one |
 | PD4 | the main encoder's A line (keys); an input can't key or switch anything, so ours sets it up as the stock does, an input with pull-up on EXTI 4, and the pin check allows nothing else (encoder) | one |
 | PB5, PI9 | other inputs with interrupts, use not traced | guess |
 | PI1-PI3, PE2, PE6 | SPI2 (BK4819, NOR flash, touch, one more device) and SPI4 (the receive LO, select PB10, its only device: spi4-pll): the selects are traced (board-chips); SPI3 and SPI6 have no handle and no transfers, so PC10-PC12 and PG12-PG14 look unused | one |
-| PA8 PA15 PC7 PD7 PF10 PG6 PG7 PG11 PH1 PH4 PH15 PI0 PI8 PI9 PI10 PI11 | outputs whose use is not traced: any of them could be a chip select, a filter relay or a PA enable | guess |
+| PA8, PA15, PI11 | clock, select and data of a 3-wire bus to a second BK4819, set up on entering DFM (`stock-376-pins`, V3.7.6) | medium |
+| PC7 PD7 PF10 PG6 PG7 PG11 PH1 PH4 PH15 PI0 PI8 PI9 PI10 | outputs whose use is not traced: any of them could be a chip select, a filter relay or a PA enable | guess |
 
 ## Pins with more than one setup
 
@@ -85,12 +86,12 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PA5 | analog | 0802f4a4 | - | DAC1 out 2; OVI40 DAC_CH2, the PA bias in UHSDR | ADC/DAC clock; OVI40 DAC_CH2 | two | same |
 | PA6 | analog | 0802f2f6 0802f344 | - | ADC1 input 3, the only ADC1 channel set up: battery voltage, as UHSDR's ADC1_PWR supply sense (board-chips) | ADC/DAC clock; OVI40 ADC1_PWR; channel setup at 0802f1c2 | two | same |
 | PA7 | af-pp AF11 | 0806580e | - | Ethernet RMII CRS_DV | AF11 with the other RMII pins, one setup function | one | differs |
-| PA8 | in up; out-pp up | 0802f6b8 0806cbec 0807ed60 | - | output, use not traced | OVI40 BAND1 | one | same |
+| PA8 | in up; out-pp up | 0802f6b8 0806cbec 0807ed60 | - | the second BK4819's clock (3-wire bus, set up for DFM) | stock-376-pins (V3.7.6); OVI40 BAND1 | medium | same |
 | PA9 | out-pp down | 0802f696 | 0806d16a 0806d17c 0809529c | TX-path output: cleared and set by helpers the TX/RX function calls, set by the key interrupt; set on key instead of PB1 for some bands (rf-switch) | OVI40 TP_CS; called from the PB1 writer; written in the key interrupt | two | same |
 | PA10 | in-irq-both up | 0802f6cc | - | key input on EXTI line 10 (PTT, dit or dah candidate); shares the line with PG10 | its EXTI callback branch tests the demodulator mode, as UHSDR's paddle/PTT handler does | one | differs (OVI40: BAND2) |
 | PA11 | af-pp AF10 | 080308fa | - | USB OTG_FS D- | clock USB2OTGFS; OVI40 main | two | same |
 | PA12 | af-pp AF10 | 080308fa | - | USB OTG_FS D+ | clock USB2OTGFS; OVI40 main | two | same |
-| PA15 | out-pp up | 0807ed4c | - | output, use not traced | - | guess | differs (OVI40: BUTTON_F1) |
+| PA15 | out-pp up | 0807ed4c | - | the second BK4819's select, active low | stock-376-pins (V3.7.6) | medium | differs (OVI40: BUTTON_F1) |
 | PB0 | analog | 0802f306 | - | ADC1 input 9: the PA temperature NTC (10 kohm, B 3435, 2 kohm to the 2.5 V reference), read with the battery at 08056728; the fan rule and the over-temperature flag use it (adc-meters) | ADC/DAC clock; the NTC curve at 0806d660 | two | differs (OVI40: BUTTON_BNDM) |
 | PB1 | out-pp down | 0802f6e4 0806cc12 | 0806d1ae 0806d1c6 | TX/RX switch; OVI40 TXRX_CNTR | OVI40 TXRX_CNTR; written by the function that also drives PB9 and PB12, as RadioManagement_SwitchTxRx does | two | same |
 | PB2 | ? up | 0806db3e | - | BAND key, own pin, low = pressed (code 3) | read in the scan 0x0806dcfc; the USB keyboard's F2 sends code 3 (keys) | one | differs (OVI40: BUTTON_BNDP) |
@@ -133,9 +134,9 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PE4 | in up | 0802f7b4 | - | key matrix line 5 | as PD13 (keys) | two | same |
 | PE5 | in up | 0802f7b4 | - | key matrix line 4 | as PD13 (keys) | two | same |
 | PE6 | af-pp down AF5 | 0803033a | - | SPI4_MOSI | `__FILE__` spi.c; clock SPI4 | two | differs |
-| PF0 | out-pp down | 0802f7de | - | output, pulled down, no traced write: guess, band or filter select | - | guess | differs (OVI40: BUTTON_M1) |
-| PF1 | out-pp down | 0802f7de | - | as PF0 | OVI40 main | one | same |
-| PF2 | out-pp down | 0802f7de | - | as PF0 | OVI40 main | one | same |
+| PF0 | out-pp down | 0802f7de | - | step attenuator data, 8 bits least significant first | stock-376-pins (V3.7.6) | medium | differs (OVI40: BUTTON_M1) |
+| PF1 | out-pp down | 0802f7de | - | step attenuator clock | stock-376-pins (V3.7.6); OVI40 main | medium | same |
+| PF2 | out-pp down | 0802f7de | - | step attenuator latch | stock-376-pins (V3.7.6); OVI40 main | medium | same |
 | PF6 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_RX or SAI1_SD_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF7 | af-pp AF6; af-pp up AF7 | 0802ff6c 08093f92 | - | UART7_TX or SAI1_MCLK_B: both set up | `__FILE__` sai.c,usart.c; clock SAI1/UART7; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
 | PF8 | analog; in up; af-pp AF6 | 0802f3ca 0802f7cc 0802ff6c | - | ADC3 input 7, the hand mic's keys (read at 0806daf0, 0806db50); SAI1_SCK_B or input: three setups | `__FILE__` sai.c; clock SAI1; OVI40 HAL_SAI_InitProtocol.constprop.0 | two | same |
@@ -173,4 +174,4 @@ No TX-side pin is driven, and the only one set up is PD4, as the encoder's input
 | PI8 | out-pp; ? | 0802f85a 0803bf7a | - | display data/command: high for data, low for a command | BSRR stores in the display's prepare functions and its data write (board-io) | two | differs (unused) |
 | PI9 | in down; in-irq-both up; out-pp | 0802f86e 0808f342 0808f36c | - | output, use not traced | - | guess | differs (unused) |
 | PI10 | out-pp | 0808f1b8 | - | SCT3258 reset (RSTN): high, low, high in the module start-up `0x0808EFE0` | dmr-1 | medium | differs (unused) |
-| PI11 | out-pp up; in | 0807ed74 0807edf2 | - | output, use not traced | - | guess | differs (unused) |
+| PI11 | out-pp up; in | 0807ed74 0807edf2 | - | the second BK4819's data line, turned to an output for each write | stock-376-pins (V3.7.6) | medium | differs (unused) |

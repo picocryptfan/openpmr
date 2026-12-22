@@ -1,0 +1,44 @@
+# relay-rows: the tuner relay wiring in rows keyed by model and variant
+
+21 Dec 2026, branch `relay-rows` from master 1e030df4. Brief: three of #26's four commits rebuilt on master, each as its own commit; the fourth held (below). No radio.
+
+## Done
+
+1. `1c1d515f` (from #26's b2140acf, review M3 and L5). The relay coils are a row of the tuner's layout table: `tun_rlymap_t rly_pmr171` (firmware/tuner/tuner.c:24), named by the PMR-171 layout row (tuner.c:41) through `tun_layout_t.rly`. The pulse's bus steps come from `relay_wirings[]` and `expander_relay_wiring(model, variant)` (firmware/expander/expander.c:99, :107); the glue's `grp[]` is gone and `wiring()` (pmr171_tuner_glue.c:79) looks the row up by `pmr171_board.model` and `pmr171_board.a`. `TUN_RLY_N` and `TUN_RLY_START` left tuner.h; `tun_rly_all`, `tun_rly_group`, `tun_rly_code`, `tun_rly_startup` and `tun_key_wait_ms` take the row. Conflicts: tuner.h and tuner.c (master's `tune_step`, fix-133-10, kept, `rly` after it), test_tuner.c (master's `test_timestop` and `test_fm_hi` kept, #26's `test_rly_rows` after). Added beyond #26: test_tune_glue.c:30 (`ALL`, new on master since #26) now reads the row's relays.
+2. `01c296c4` (from de831942). The relay start-up sequence moved out of `expander_start_ms` into `expander_relay_startup` (expander.c:185), run by the glue after the board's identity from the model's row; an unknown board pulses nothing. Applied with no conflict.
+3. `081f3d16` (from 4b9eaa77, fix-26-7). The relays count as known only after a start-up sequence that ran to its end with every write acked (`expander_relays_set`, expander.c:217; the tuner glue's setup, pmr171_tuner_glue.c:267). New `firmware/rfpath/rfp_relays.c` (`rfp_relay_startup`, called at pmr171_expander_glue.c:190). Conflict: panelsim sim_main.c, master's fix-133-9 TX Lock line kept, #26's `relays_set = 1` after it.
+
+## #26's 8deafefb (run.py tuner-relays reads rly.failed)
+
+Master's `tools/swd/run.py` has no `tuner-relays` row: #26's row belonged to its separate test image and fails when a tune starts there. Taken as (a): a new receive row for the normal image, `relay-start` (item 4), written fresh on this branch, not cherry-picked (the main repo's rerere has a recorded side for run.py and test_run.py). From 8deafefb it takes the `lto` symbol lookup (`nm_symbols`, from #26's run.py) and where `rly.failed` sits (byte 33 of `tun_rly_t`, word 8 bits 8-15).
+
+## The PMR-171's behaviour
+
+- Keying: the same as the receive filters, the model id and board variant A: `rfp_variant_for` (firmware/rfpath/rfpath.c:61-66) from `pmr171_board.model` (pmr171_rfpath_glue.c:66), and the tuner's own `layout()` (pmr171_tuner_glue.c:55-59).
+- Pulse: master's `expander_relay_pulse` used shift 4g, strobe `EXP_STROBE_LOW_NIBBLE` for group 0 and `EXP_STROBE_HIGH_NIBBLE` for 1 and 2, select `EXP_LATCH_SEL(g)`, select dropped for group 1 and raised at the end for group 0 (master expander.c:124-163). The PMR-171 row (expander.c:99-103) holds the same values; test_expander checks the bus writes against literals.
+- Coils: test_tuner `test_rly_rows` checks each relay's group and both codes against the old constants and the whole pulse order from unknown to 0x5A5A5 against the old planner's.
+- Start-up shadow: master left rows 5 and 6's shadows at their start-up values (0x4400, 0x5AB4, expander.c:35, :38) after the sequence; the new code stores what the sequence wrote. Worked through from the sequence (expander.c pmr171_startup_seq): row 5 ends 0x4400 and row 6 ends 0x5AB4 (nibbles 4, 0xB, 0xA from the last codes of groups 0-2; select bits 12 and 14 high, 13 low), the same values.
+- Differences on purpose (#26's own): the start-up sequence now runs after the board's identity and not at all on an unknown board (de831942); `latch()` for the source codes returns 0 with no wiring row, where master wrote group 0 whatever the board (`Pmr171Tuner_SourceCode`, pmr171_tuner_glue.c:123; called at pmr171_txswitch_glue.c:200). An unknown board refuses every key-up (pmr171_txpolicy_glue.c:71-75), so no TX path reaches it then.
+
+4. `91da23a6`: `run.py relay-start ELF`, a read row like `symbol` and `key-code` (symbols by `arm-none-eabi-nm`, two reads 1 s apart, no halt, no write; READ_FORMS checks every command). It reads `pmr171_expanders` (8 words: `started` byte 20, `relays_set` byte 28; 32 bytes since 081f3d16) and the tuner glue's static `rly` (also as `rly.lto_priv.N`; 10 words, `tries` byte 32, `failed` byte 33). Exit 0 only when both reads show `relays_set` 1 with rows 5 and 6 started (expander_relays_set's own test) and `rly.failed` 0; else exit 3. Refused (exit 2, no read) without either symbol, with `rly` listed twice, or with a 28-byte `pmr171_expanders` (before 081f3d16). `nm_symbol` now calls the new `nm_symbols` (same result: the first match). Offsets come from the structs in expander.h and tuner.h under the ARM EABI's alignment; no ELF of this branch was built to confirm them with nm or gdb.
+
+## Tests (on 081f3d16)
+
+- test_tuner 1317 checks, 0 failed; test_expander all pass; test_tune_glue 0 failed (each commit's tree).
+- On 91da23a6: `pytest tools/swd/test_run.py -k 'relay_start or key_code or symbol or diag or ft8 or read_rows'` 45 passed (the row's 4 tests: pass, start-up not finished, failed set, symbol missing or old). A merge check was running during the runs (one file, -k only).
+- Builds and panelsim: not run. tools/build-uhsdr.sh waited on a running merge check from 13:07 to 13:18 UTC; stopped at the job's call budget (process group ended and checked).
+
+## Left for later (from #26's review, not in this brief)
+
+- #26's L4 panelsim scene `rlytx` (157b1353) is not carried over.
+- relay-want (21 Dec 2026), #26's last review's extra relay-0 pulse: it holds here, and the fix is not in the code yet. `setup()` (pmr171_tuner_glue.c:252) calls `tun_rly_startup` only when `expander_relays_set` (line 267), which a board made known by the owner's answer (`Pmr171Expander_ApplyAnswer`, pmr171_expander_glue.c:201) never has, so `rly.known` and `rly.want` stay 0. The tick steps the relays (line 400) before `tun_tick` and `apply()` (452-453): the first pulse sends relay 0 to 0, then `apply()` (state bypassed) sets `rly.want` to 0xB and relay 0 is pulsed back to 1. Relays 1 and 3 aren't reached by then, so it is one extra pulse, on relay 0. Master doesn't have it: its `setup()` calls `tun_rly_startup` whenever both expander rows started (master pmr171_tuner_glue.c:261-263), and they start before the board is known; it comes with fix-26-7, so the fix needs #227.
+- The fix, not applied: a coordinator build (`builds-11.sh`, pid 3676811) was running in this worktree from before 13:53 to past 14:00 UTC, beyond the job's call budget. It moves setup()'s relay lines into `rly_begin(lay)`, which also sets `rly.want = tn.relays` (the tuner's start after `tun_init`, bypass ^ invert, what `apply()` asks for), cuts it into test_tune_glue (Makefile awk line and grep check), and adds `test_rly_begin`: ticks the planner as the glue does, each of the row's relays pulsed once and to the right side without start-up, none with it.
+- For the next review: `start_tune` sets `rly.want = tn.lay->bypass` without `^ invert`, while `apply()` uses the tuner's relays, which have it; invert is 0 in the only row, so nothing differs today.
+
+## Next
+
+Draft #227 is open; #26 has a comment pointing to it. Left: build firmware-pmr171 and firmware-pmr171-rx through tools/build-uhsdr.sh and run tools/panelsim/check.py (stubs.c and sim_main.c changed) on c85259ba or later; the merge check covers both. On the first radio run of a firmware-pmr171 image from this branch: `run.py relay-start ELF` (receive only); before it, check its offsets against that ELF (for example gdb's `ptype /o expander_t` and `ptype /o tun_rly_t`, which need the ELF's debug info).
+
+- relay-want-2 (21 Dec 2026), the fix applied in be31359f: `rly_begin(lay)` (pmr171_tuner_glue.c:257, called from `setup()` at 279) sets `rly.map`, sets `rly.want = tn.relays` (the bypass) and runs `tun_rly_startup` when `expander_relays_set`; the Makefile cuts `rly_begin` into test_tune_glue, and `test_rly_begin` ticks it as the glue does. Without the `rly.want` line test_tune_glue fails (test_tune_glue.c:116: "start-up sequence not run: relay 0 pulsed 2 times, 1 relays off their count, 1 to the wrong side"); with it, 0 failed. On be31359f: test_tuner 1317 checks, 0 failed; test_expander all pass; test_tune_glue 0 failed. firmware-pmr171 not built: a merge check (check-218) started while the build waited on the lock, so the job stopped its build (14:12 UTC); the merge check covers it.
+
+relay-want-2 next: build firmware-pmr171 through tools/build-uhsdr.sh on be31359f or later once no merge check runs, and give the ELF's text, data and bss; or leave it to #227's merge check.

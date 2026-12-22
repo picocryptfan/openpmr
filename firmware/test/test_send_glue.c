@@ -32,6 +32,8 @@ int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_ClockSync(uint32_t *utc_ms, uint32_t *at) { (void)utc_ms; (void)at; return 0; }
 uint32_t Pmr171Keys_Physical(void) { return (uint32_t)keys; }
 int Pmr171Vox_Holding(void) { return 0; }
+static int keyer_hold;
+int Pmr171Keyer_Holding(void) { return keyer_hold; }
 static int crypt_on, crypt_refused;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; if (!crypt_on) return 0; crypt_refused++; return 1; }
 
@@ -112,6 +114,16 @@ static void test_ft8(void)
     ts.tx_disable = 0;
     pass(45000);
     CHECK(requests == r0, "FT8: not retried after the refusal");
+
+    /* a voice keyer clip holds TX: FT8 counts it as another source and doesn't key over it */
+    keyer_hold = 1;
+    CHECK((Pmr171Ft8_Others() & 2u) != 0u, "a keyer clip is another source");
+    (void)ft8_cq();
+    pass(31000);
+    CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "FT8: nothing keys while a keyer clip holds TX");
+    keyer_hold = 0;
+    (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, NULL, 0);
+    pass(10);
 
     pmr171_ft8_wd = 1;
     const uint32_t t0 = now_ms;

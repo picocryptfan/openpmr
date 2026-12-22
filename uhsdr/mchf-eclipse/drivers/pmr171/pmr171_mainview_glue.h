@@ -30,6 +30,9 @@ void Pmr171MainView_SMeter(uint8_t count);
 /* RX the S-meter, TX forward power in watts in red, in the same bar (smeter-fix) */
 void Pmr171MainView_MeterMode(bool tx);
 void Pmr171MainView_TxPower(float watts);
+/* tx-readout: in transmit the watts and SWR (NaN: not known) as text in the STEP and S label's
+ * place. After each TxPower, from the main loop only. */
+void Pmr171MainView_TxInfo(float watts, float swr);
 /* Key labels on or off (ui-keys: 5 s after a key press, or always on in SET). */
 void Pmr171MainView_SetKeyBar(bool on);
 /* the waterfall rows to draw from y, h tall: those above the key line while it shows */

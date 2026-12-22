@@ -17,7 +17,7 @@ static const struct row cat_rows[] = {
     { CAT_M_USB,  CAT_RM_USB,  KEEP, KEEP, G_ALWAYS, CAT_M_USB,  1 },
     { CAT_M_LSB,  CAT_RM_LSB,  KEEP, KEEP, G_ALWAYS, CAT_M_LSB,  0 },
     { CAT_M_CWR,  CAT_RM_CW,   0,    KEEP, G_EN,     CAT_M_CWR,  2 },
-    { CAT_M_CWL,  CAT_RM_CW,   1,    KEEP, G_EN,     CAT_M_CWL,  3 },
+    { CAT_M_CWL,  CAT_RM_CW,   0,    KEEP, G_EN,     CAT_M_CWR,  2 },   /* round 5: CW-L is CW */
     { CAT_M_AM,   CAT_RM_AM,   KEEP, KEEP, G_ALWAYS, CAT_M_AM,   4 },
     { CAT_M_NFM,  CAT_RM_FM,   KEEP, KEEP, G_FM,     CAT_M_NFM,  5 },
     { CAT_M_DIGI, CAT_RM_DIGI, KEEP, KEEP, G_EN,     CAT_M_DIGI, 0xFF },   /* link: 6 or 7, DIGI's side kept */
@@ -27,7 +27,7 @@ static const struct row link_rows[] = {
     { 0, CAT_RM_LSB,  KEEP, KEEP, G_ALWAYS, CAT_M_LSB,  0 },
     { 1, CAT_RM_USB,  KEEP, KEEP, G_ALWAYS, CAT_M_USB,  1 },
     { 2, CAT_RM_CW,   0,    KEEP, G_EN,     CAT_M_CWR,  2 },
-    { 3, CAT_RM_CW,   1,    KEEP, G_EN,     CAT_M_CWL,  3 },
+    { 3, CAT_RM_CW,   0,    KEEP, G_EN,     CAT_M_CWR,  2 },   /* round 5: CW-R is CW */
     { 4, CAT_RM_AM,   KEEP, KEEP, G_ALWAYS, CAT_M_AM,   4 },
     { 5, CAT_RM_FM,   KEEP, KEEP, G_FM,     CAT_M_NFM,  5 },
     { 6, CAT_RM_DIGI, KEEP, 1,    G_EN,     CAT_M_DIGI, 6 },
@@ -88,10 +88,10 @@ int main(void)
                     }
                 }
         }
-    /* the radio's state read back: each state gives the wire mode that sets it again */
+    /* the radio's state read back: each state gives the wire mode that sets it again (round 5: CW-R sets CW, read as CW) */
     for (unsigned i = 0; i < sizeof link_rows / sizeof link_rows[0]; i++) {
         struct cat_rsel s = { CAT_RM_USB, 0, 0 };
-        CHECK(cat_rsel_from_link(link_rows[i].wire, &s) && cat_rsel_to_link(&s) == link_rows[i].wire);
+        CHECK(cat_rsel_from_link(link_rows[i].wire, &s) && cat_rsel_to_link(&s) == link_rows[i].link_back);
     }
     /* the owner's default settings (AM's enable off, the I/Q shift on, CW and DIGI on): every mode
      * set from USB, and the 9 Dec case, FM by CAT after USB */

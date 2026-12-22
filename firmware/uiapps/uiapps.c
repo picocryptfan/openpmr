@@ -3,6 +3,7 @@
  * (uiapps.h). */
 #include "fmapp.h"
 #include "musicapp.h"
+#include "keyerapp.h"
 #include "uiapps.h"
 #include "uikeys.h"
 #include <stdio.h>
@@ -25,6 +26,7 @@ const ua_app_t ua_apps[UA_APPS] = {
     { "TEXT", "TXT", "The CW, RTTY and PSK31 text screen.", UA_K_TEXT },
     { "KEYS", "KEY", "Crypt keys: four slots, net name and id.", UA_K_KEYS },
     { "RADIO", "RAD", "Broadcast FM: seek, presets, volume.", UA_K_FM },
+    { "KEYER", "KYR", "Voice clips: record, play, send and loop.", UA_K_KEYER },
 };
 
 const uint16_t ua_menu_rows[UA_MENU_ROWS] = { ST_R_KEYLABELS, ST_R_LINKED, ST_R_APPS, ST_R_CLOCK, ST_R_STEP };
@@ -113,15 +115,19 @@ static ua_out_t none(ua_state_t *s)
 
 uint8_t ua_apps_order;
 uint16_t ua_app_use[UA_USE_WORDS];
-_Static_assert(UA_APPS <= 2u * UA_USE_WORDS, "a use count for each app");
+/* keyer-ui-2: KEYER, the 15th app, counts in word 7 (store id 991) */
+#define UA_USE_APPS (2u * UA_USE_WORDS)
+_Static_assert(UA_APPS <= UA_USE_APPS, "a use count for each app");
 
 unsigned ua_use_count(unsigned app)
 {
-    return app < UA_APPS ? (ua_app_use[app / 2u] >> (8u * (app & 1u))) & 0xffu : 0u;
+    return app < UA_APPS && app < UA_USE_APPS ? (ua_app_use[app / 2u] >> (8u * (app & 1u))) & 0xffu : 0u;
 }
 
 static void use_put(unsigned app, unsigned n)
 {
+    if (app >= UA_USE_APPS)   /* an app past the store's words (UA_USE_APPS): no count kept */
+        return;
     const unsigned sh = 8u * (app & 1u);
     ua_app_use[app / 2u] = (uint16_t)((ua_app_use[app / 2u] & ~(0xffu << sh)) | ((n & 0xffu) << sh));
 }
@@ -173,7 +179,8 @@ static ua_out_t open_app(ua_state_t *s, unsigned i)
     case UA_K_HOP:   s->view = UA_V_HOP; break;
     case UA_K_ACALL: s->view = UA_V_ACALL; s->acl_row = 0; s->acl_edit = 0; break;
     case UA_K_FM:    s->view = UA_V_FM; break;   /* the glue turns the chip on, and off when the view goes */
-    case UA_K_MUSIC: s->view = UA_V_MUSIC; break;   /* the glue turns Bluetooth audio on, and off when the view goes */
+    case UA_K_MUSIC: s->view = UA_V_MUSIC; break;
+    case UA_K_KEYER: s->view = UA_V_KEYER; break;   /* the glue stops a play or a recording when the view goes */   /* the glue turns Bluetooth audio on, and off when the view goes */
     case UA_K_APRS:  s->view = UA_V_APRS; s->aprs_view = UA_APRS_LIST; s->aprs_sel = s->aprs_top = 0; break;
     case UA_K_FT8:   s->view = UA_V_NONE; return out(UA_A_FT8, 0);   /* the glue sets FT8: the mode's screen opens */
     case UA_K_TEXT:  s->view = UA_V_NONE; return out(UA_A_TEXT, 0);  /* the glue sets the text mode: its screen opens */
@@ -847,6 +854,14 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     return UA_ABOUT_ROWS;
 }
 
+/* KEYER: keyerapp.h's keys; MENU or the press held goes back; every other key goes to the glue, which stops a run */
+static ua_out_t ka_key_ua(ua_state_t *s, unsigned key, int is_long, int arg)
+{
+    if ((key == UK_ENC || key == UK_MENU) && is_long)
+        return back_to_apps(s);
+    return out(UA_A_KEYER, ka_pack(ka_key(key, is_long, arg)));
+}
+
 ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io_t *io)
 {
     switch (s->view) {
@@ -860,6 +875,7 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
     case UA_V_HOP:   return hop_key(s, key, is_long, arg);
     case UA_V_FM:    return fm_key(s, key, is_long, arg);
     case UA_V_MUSIC: return mu_key_ua(s, key, is_long, arg);
+    case UA_V_KEYER: return ka_key_ua(s, key, is_long, arg);
     case UA_V_APRS:  return aprs_key(s, key, is_long, arg);
     case UA_V_ACALL: return acall_key(s, key, is_long, arg);
     case UA_V_KEYS:   /* the slot list goes back as every app does; keyscreen takes the rest */
@@ -892,6 +908,7 @@ static const ua_pair_t b_fm[] = { { "knob", "tune" }, { "\xe2\x96\xb2\xe2\x96\xb
 static const ua_pair_t b_mu[] = { { "press", "on/off" }, { "knob", "volume" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_hop[] = { { "press", "on/off" }, { "2", "hop set" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_acall[] = { { "1-8", "send" }, { "knob", "change" }, { "press", "next" }, { "MENU", "hold: back" } };
+static const ua_pair_t b_ka[] = { { "1-4", "REC PLAY SEND LOOP" }, { "knob", "row" }, { "L/R", "set" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprs[] = { { "press", "detail" }, { "1", "messages" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprsd[] = { { "knob", "next" }, { "press", "list" }, { "MENU", "hold: back" } };
 static const ua_pair_t b_aprsm[] = { { "knob", "scroll" }, { "1", "list" }, { "MENU", "hold: back" } };
@@ -911,6 +928,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **o)
     case UA_V_ACALL: *o = b_acall; return 4;
     case UA_V_FM:    *o = b_fm; return 4;
     case UA_V_MUSIC: *o = b_mu; return 3;
+    case UA_V_KEYER: *o = b_ka; return 4;
     case UA_V_APRS:  *o = s->aprs_view == UA_APRS_DETAIL ? b_aprsd : s->aprs_view == UA_APRS_MSGS ? b_aprsm : b_aprs; return 3;
     default:         *o = NULL;    return 0;
     }

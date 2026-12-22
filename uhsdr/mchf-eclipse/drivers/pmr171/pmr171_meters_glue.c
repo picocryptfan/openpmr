@@ -17,7 +17,7 @@
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
 
 static meters_t meters;
-uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 876 */
+uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
 static bool meters_ready;
 
@@ -64,6 +64,21 @@ int Pmr171Meters_Tick(uint32_t ms)
     return changed;   /* the low-battery setting does not act yet */
 }
 
+int Pmr171Meters_SwrLive(void)
+{
+    return Pmr171Meters_State()->trip_swr_live;
+}
+
+int Pmr171Meters_VuUncal(void)
+{
+    return meters_vu_uncal(Pmr171Meters_State()->b);
+}
+
+float Pmr171Meters_SwrGateW(void)
+{
+    return meters_swr_gate_w(&Pmr171Meters_State()->pwr);
+}
+
 int Pmr171Meters_UpdatePowerAndVSWR(void)
 {
     meters_t *m = Pmr171Meters_State();
@@ -81,9 +96,13 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     uint16_t trim, trim_other;
     Pmr171EepromCal_FwdTrimsTx(tx_hz, &trim, &trim_other);
     m->meter_scale = pmr171_meter_scale;   /* tx-meter: forward and reflected x the unit's scale */
+    /* the watt limit's factor; fix-67-1 (review of #67): a model with no txprotect row (NULL, as
+     * Pmr171TxProtect_Band() guards) reads as V/UHF, whose factor is not known: the limit reads NaN, as over */
+    const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
+    m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
-    swrm.fwd_pwr = m->pwr.fwd_w;
+    swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;
     swrm.rev_dbm = m->pwr.rev_dbm;
@@ -94,16 +113,20 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .dac2 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_2),
             .factor_x1000 = (uint16_t)(ts.tx_power_factor > 65.0f ? 65535u : ts.tx_power_factor * 1000.0f + 0.5f),
             .fwd_trim = trim, .meter_scale = m->meter_scale,
+            .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
-    }
+    } else
+        meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
     /* the meter shows the trimmed SWR (the stock's rule, which only lowers it; its
      * gate flag ts+0x143 is not traced); the trip keeps the untrimmed one, the larger */
     /* with a tuner, the band trim applies only matched, in TX (tun_trim_applies) */
     float shown = Pmr171Tuner_TrimApplies(ts.txrx_mode == TRX_MODE_TX)
                 ? eepromcal_swr_trimmed(m->pwr.swr, eepromcal_swr_trim(&pmr171_cal_bands, band), band) : m->pwr.swr;
     swrm.vswr = shown >= 1.0f ? shown : 1.0f;   /* clamped only for the bar and UHSDR's uses */
-    Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w);  /* the SWR and watt trips count results; NaN counts as over */
+    /* the trips count results; NaN counts as over; the tune floor reads the stock's own watts, without the Power meter
+     * scale (fix-133-8, Aram's review of 334d76c3): a scaled reading could lift a first result over it. One line: test_tune_glue cuts it out */
+    Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */

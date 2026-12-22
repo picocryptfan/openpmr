@@ -682,7 +682,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_TUNER_ACCEPT                  568     // PMR-171 tuner: VSWR-TUNER x10, 15-80 (30)
 #define EEPROM_PMR171_TUNER_TIME                    569     // PMR-171 tuner: time limit, 2-40 s (20)
 #define EEPROM_PMR171_TUNER_STEPS                   570     // PMR-171 tuner: readings / 10, 2-100 (16)
-#define EEPROM_PMR171_TUNER_MATCH                   571     // PMR-171 tuner: 12 bands' matches, 4 ids each (571-618), written by the tuner glue
+#define EEPROM_PMR171_TUNER_MATCH                   571     // PMR-171 tuner memory: 24 matches, 2 ids each (571-618), written by the tuner glue (before EEPROM_PMR171_TUNER_MEM: 12 bands' matches, 4 ids each)
 #define EEPROM_PMR171_CRYPT                         619     // PMR-171 Crypt: sealed data on the packet paths, 0 off (default), 1 on (crypt-glue)
 #define EEPROM_PMR171_CRYPT_KEY                     620     // PMR-171 Crypt key: slot 1-4 (1)
 #define EEPROM_PMR171_CRYPT_RX                      621     // PMR-171 Crypt receive: 0 clear and sealed (default), 1 sealed only
@@ -723,9 +723,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_TZ                            669     // PMR-171 SET: time zone, quarter hours from UTC, -48 to 56, default 0 (UTC)
 #define EEPROM_PMR171_METER                         670     // PMR-171 main view: the meter choice, 0 S units (default), 1 dBm, 2 supply
 #define EEPROM_PMR171_MODEL_ASK                     671     // PMR-171 owner-asks: the model question's answer, rfp_board.h RFP_ASK_* 0-3, default 0 (not asked)
-#define EEPROM_PMR171_WATT_ON                       672     // PMR-171 TX protection: the watt limit on (1, default) or off (power-limit)
-#define EEPROM_PMR171_WATT_HF                       673     // PMR-171 TX protection: the HF watt limit, 1-50 W, default 21
-#define EEPROM_PMR171_WATT_VU                       674     // PMR-171 TX protection: the VHF/UHF watt limit, 1-50 W, default 6
+#define EEPROM_PMR171_WATT                          673     // PMR-171 TX protection: the watt protection, every band, 1-50 W, default 25 (watt-protect: the old HF limit's id, its value kept; 672 and 674 retired, never reuse)
 #define EEPROM_PMR171_ACL_MODE                      675     // PMR-171 A-CALL: 0 CW (default), 1 RTTY, 2 PSK31
 #define EEPROM_PMR171_ACL_COUNT                     676     // PMR-171 A-CALL: sends per press, 1-99, default 1 (the stock's stored id 492)
 #define EEPROM_PMR171_ACL_DELAY                     677     // PMR-171 A-CALL: seconds between sends, 1-60, default 3 (the stock's stored id 493)
@@ -747,10 +745,16 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define PMR171_DIAL_KEEP_IDS                        48
 #define EEPROM_PMR171_DST                           874     // PMR-171 small-fixes: daylight time, 0 off (default), 1 on: the clock shown one hour more
 #define EEPROM_PMR171_CLOCK_SECS                    875     // PMR-171 small-fixes: the clock's seconds, 0 off, 1 shown (default, as before)
-#define EEPROM_PMR171_METER_SCALE                   876     // PMR-171 tx-meter: the power meter's scale, % of the stock's watts, 50-5000, default 100 (the stock's)
+#define EEPROM_PMR171_TUNER_SEARCH                  877     // PMR-171 tuner: search, 0 the stock's (default), 1 ours (long)
 #define EEPROM_PMR171_PA_TEMP_LIMIT                 878     // PMR-171 pa-temp-limit: PA TEMP LIMIT, degC, 40-70, default 70; 877 is tuner-stock-search's
+#define EEPROM_PMR171_TUNER_MEM                     879     // PMR-171 tuner memory: 1 once 571-618 hold the 24-match form
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
-#define EEPROM_FIRST_UNUSED                         964		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
+#define EEPROM_PMR171_METER_SCALE                   988     // PMR-171 meter-fit-2: the power meter scale, % of the shown watts (on a row with a counts curve, the curve's trim only), 50-5000, default 100; it was 876, where a scale set for the old low meter multiplied the curve
+#define EEPROM_PMR171_APP_USE_7                     991     // PMR-171 keyer-ui-2: apps 14 and 15 use counts (KEYER is 14; Apps shown, used ones first); 989-990 claimed by open branches
+#define EEPROM_PMR171_SB_KEEP                       992     // PMR-171 sb-poweroff: 992-994 each mode's last sideband, 2 bits a mode (firmware/uikeys uk_sb_keep), 0 none; 964-991 claimed by open branches
+#define PMR171_SB_KEEP_IDS                          3
+#define EEPROM_FIRST_UNUSED                         995		// change this if new value ids are introduced, must be correct at any time
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif

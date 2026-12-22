@@ -21,7 +21,10 @@
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_txcarrier_glue.h"
+#include "pmr171_modekey_glue.h"
 #include "pmr171_version.h"
+#include "pmr171_meters_glue.h"   /* meter-fit-4: Pmr171Meters_SwrGateW */
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_expander_glue.h"
@@ -72,6 +75,7 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_keyer_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_gps_glue.h"
@@ -798,10 +802,14 @@ static void UiDriver_ToggleDigitalMode()
 				// this will switch to the corresponding sideband if we come from
 				// SSB, otherwise the automatically selected default (AUTO LSB/USB ON) or the previously used
 				// will be the selected one.
+#ifdef PMR171_BOARD
+				Pmr171ModeKey_DigiStart();   // sideband-free (#72): the digital mode's own pick, not the SSB side it came from
+#else
 				if (is_ssb(ts.dmod_mode))
 				{
 					ts.digi_lsb = RadioManagement_LSBActive(ts.dmod_mode);
 				}
+#endif
 				RadioManagement_SetDemodMode(DEMOD_DIGI);
 			}
 		}
@@ -1049,7 +1057,11 @@ void UiDriver_Init()
 	df.tune_new = vfo[get_active_vfo()].band[ts.band->band_mode].dial_value;		// init "tuning dial" frequency based on restored settings
 	df.tune_old = 0; // with this we force a frequency change once the main loop becomes active
 
+#ifdef PMR171_BOARD
+	Pmr171ModeKey_CwStart();   // sideband-free round 5: CW's one side, the upper, not one by frequency
+#else
 	ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();			// determine CW sideband mode from the restored frequency
+#endif
 
 
 	UiDriver_DspModeMaskInit();
@@ -1322,8 +1334,46 @@ void UiAction_CopyVfoABQuiet(void)
 	UiDriver_FrequencyUpdateLOandDisplay(true);
 }
 
+#ifdef PMR171_BOARD
+#ifdef PMR171_CAT
+#include "pmr171_oproto_glue.h"
+#include "pmr171_bt_glue.h"
+#endif
+static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s
+/* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
+ * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
+static bool UiDriver_AbCopyKeyed(void)
+{
+	if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune)
+	{
+		return true;
+	}
+#ifdef PMR171_CAT
+	if (CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Bt_PttActive() || Pmr171Vox_Holding())
+	{
+		return true;
+	}
+#endif
+	return false;
+}
+#endif
+
 void UiAction_CopyVfoAB()
 {
+#ifdef PMR171_BOARD
+	// ab-copy-keyed: was a note held by HAL_Delay(3000), which stopped the main loop (the SWR,
+	// watt and temperature trips, the TX timer, PTT's release) for 3 s, keyed or not
+	if (UiDriver_AbCopyKeyed())
+	{
+		UiDriver_ShowTxProtect("A=B: not while keyed");
+		return;
+	}
+	UiAction_CopyVfoABQuiet();
+	if (ts.menu_mode == false)
+	{
+		UiDriver_ShowTxProtect(is_vfo_b()?"VFO B -> VFO A":"VFO A -> VFO B");
+	}
+#else
 	UiAction_CopyVfoABQuiet();
 
 	if (ts.menu_mode == false)
@@ -1333,6 +1383,7 @@ void UiAction_CopyVfoAB()
 		HAL_Delay(3000);
 		UiSpectrum_Init();           // init spectrum scope
 	}
+#endif
 }
 
 void UiAction_ToggleVfoAB()
@@ -1684,7 +1735,11 @@ void UiDriver_DisplayDemodMode()
 			break;
 		}
 	case DEMOD_CW:
+#ifdef PMR171_BOARD
+		txt = "CW";   // sideband-free round 5: CW is its own mode, no side shown
+#else
 		txt = ts.cw_lsb?"CW-L":"CW-U";
+#endif
 		break;
 	case DEMOD_DIGI:
 		switch(ts.digital_mode)
@@ -2836,6 +2891,13 @@ static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t 
 	}
 
 	// Handle frequency display offset in "CW RX" modes
+#ifdef PMR171_BOARD
+	// fix-130-1 (Aram's review of #130, point 1): the dial in every offset mode, where the carrier goes out
+	if(ts.dmod_mode == DEMOD_CW)
+	{
+		disp_freq += Pmr171TxCarrier_CwShownOffset();
+	}
+#else
 	if(ts.dmod_mode == DEMOD_CW)	 		// In CW mode?
 	{
 		switch(ts.cw_offset_mode)
@@ -2854,6 +2916,7 @@ static void UiDriver_UpdateLcdFreq(uint32_t dial_freq, uint16_t color, uint16_t 
 			break;
 		}
 	}
+#endif
 
     uint16_t       pos_y_loc;
     uint16_t       pos_x_loc;
@@ -3044,10 +3107,14 @@ static void UiDriver_ShowTxErrorMessages()
 
     if (RadioManagement_IsTxDisabled() == false && (no_tx_power || no_bias))
     {
+#ifndef PMR171_BOARD
         UiDriver_DisplayMessageStart();
+#endif
 		int display_time = 3000;
 		
+#ifndef PMR171_BOARD
         const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
+#endif
         
 		const char* txp = NULL;
 		
@@ -3088,11 +3155,20 @@ static void UiDriver_ShowTxErrorMessages()
     	
 		if (display_time > 0 && txp != NULL)
 		{
+#ifdef PMR171_BOARD
+			// tx-error-wait: was the text held by HAL_Delay(display_time), 3 s (1 s in the menu),
+			// in the main loop at the TX switch, which held the SWR, watt and temperature trips,
+			// the TX timer and PTT's release with it; now the message line, cleared by the main loop
+			UiDriver_ShowTxProtect(txp);
+#else
         	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txp,Red,Black,0);
 
         	HAL_Delay(display_time);
+#endif
 		}
+#ifndef PMR171_BOARD
         UiDriver_DisplayMessageStop();
+#endif
     }
 }
 
@@ -3589,7 +3665,11 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 		df.tune_new = Pmr171BandPull_Band(df.tune_new, RadioManagement_GetBandInfo(new_band_index)); // OUT-BAND-EN, off by default
 #endif
 
+#ifdef PMR171_BOARD
+		bool new_lsb = Pmr171ModeKey_CwLsb() != 0;   // sideband-free: the user's CW side, not one by frequency
+#else
 		bool new_lsb = RadioManagement_CalculateCWSidebandMode();
+#endif
 
 		uint16_t new_dmod_mode = vfo[vfo_sel].band[new_band_index].decod_mode;
 		uint16_t new_digital_mode = vfo[vfo_sel].band[new_band_index].digital_mode;
@@ -3606,6 +3686,12 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 		{
 			// Update mode
 			ts.cw_lsb = new_lsb;
+#ifdef PMR171_BOARD
+			if (new_dmod_mode == DEMOD_DIGI)
+			{
+				Pmr171ModeKey_DigiStart();   // sideband-free (#72): RTTY and PSK share ts.digi_lsb: the new one's own pick
+			}
+#endif
 			RadioManagement_SetDemodMode(new_dmod_mode);
 		}
 
@@ -5197,7 +5283,11 @@ static void UiDriver_HandleTXMeters()
 
 		if(ts.tx_meter_mode == METER_SWR)
 		{
+#ifdef PMR171_BOARD
+			if(Pmr171Meters_SwrGateW() >= SWR_MIN_CALC_POWER)	// meter-fit-4: the stock's watts, not the curve's shown watts
+#else
 			if(swrm.fwd_pwr >= SWR_MIN_CALC_POWER)	 		// is the forward power high enough for valid VSWR calculation?
+#endif
 			{
 				// (Do nothing/freeze old data if below this power level)
 				if(swrm.vswr_dampened < 1)	// initialize averaging if this is the first time (e.g. VSWR <1 = just returned from RX)
@@ -5233,6 +5323,11 @@ static void UiDriver_HandleTXMeters()
 		// calculate and display RF power reading
 #ifdef PMR171_BOARD
 		Pmr171MainView_TxPower(swrm.fwd_pwr);   // smeter-fix: watts, red, in the S-meter's bar
+		{
+			// tx-readout: no SWR under the meter's floor (swrm.vswr is then 1.0 or an old one) or from an invalid reading (held at 1.0)
+			const float trip_swr = Pmr171TxProtect_SwrLast();
+			Pmr171MainView_TxInfo(swrm.fwd_pwr, Pmr171Meters_SwrLive() && trip_swr == trip_swr ? swrm.vswr : NAN);
+		}
 #else
 		UiDriver_UpdateTopMeterA(swrm.fwd_pwr * 3);
 #endif
@@ -8225,6 +8320,7 @@ void UiDriver_TaskHandler_MainTasks()
 #endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171Aprs_Tick();  // APRS: the beacon's turn, a send's key-up, its end
+	Pmr171Keyer_Tick(); // the voice keyer: its stops, its key-up's outcome, a clip's end, a loop's gap
 	Pmr171Ft8_Tick();   // FT8/FT4: the audio ring into the decoder, one bounded slice of a decode a pass
 	Pmr171Gps_Tick();   // GPS: the receive ring into the NMEA parser, the clock from GPS UTC
 	Pmr171Dec_Tick();   // NavTex, DSC, Feld Hell: a bounded slice of the audio ring into the decoder, one DECODE out
