@@ -1012,6 +1012,19 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
     <p id="fw-say" role="status" aria-live="polite"></p>
   </fieldset>
   <p class="hint"><a href="#" id="dfu-other">Use another file</a> (a backup of yours, or another version). <input id="dfu-file" type="file" accept=".bin,application/octet-stream" hidden></p>
+  <div id="stick" hidden>
+    <h3>Make an update stick</h3>
+    <p class="hint">For a radio still on the stock firmware, or one that won't start: the radio's own bootloader installs <code>FW-NEW.bin</code> from a USB stick. The app writes the firmware chosen below to a stick, checks that the radio can read the stick (FAT32 or FAT16, no GPT, 512-byte sectors) and reads the file back. Only removable USB drives are listed, and only those of 64 GB or less that the radio can read get a button. A format asks again first, naming the drive and what is on it.</p>
+    <div class="row"><button id="stick-look" type="button">Look for USB sticks</button></div>
+    <div id="stick-list" aria-label="USB drives"></div>
+    <p id="stick-say" role="status" aria-live="polite"></p>
+    <div class="row">
+      <button id="stick-write" type="button" class="main" hidden></button>
+      <button id="stick-yes" type="button" hidden>Yes, erase and format it</button>
+      <button id="stick-no" type="button" hidden>No, leave it</button>
+    </div>
+    <ol id="stick-next" hidden></ol>
+  </div>
   <details id="dfu-details"><summary>Details</summary>
     <ul id="dfu-checks"></ul>
     <ul id="dfu-kept" aria-label="Backups kept in this browser"></ul>
@@ -1131,6 +1144,8 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 <script src="dfu-ui.js"></script>
 <script src="fwlib.js"></script>
 <script src="fwlib-ui.js"></script>
+<script src="stick.js"></script>
+<script src="stick-ui.js"></script>
 <script src="sweep.js"></script>
 <script src="sweep-ui.js"></script>
 <script src="stockbackup.js"></script>
