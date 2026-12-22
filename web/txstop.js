@@ -155,7 +155,7 @@
   // what sends, and never keys PTT.
   // act: { stop() the one stop, stopFirst() a stop if anything other than held PTT sends }; returns { add(key) }
   function keys(doc, button, act) {
-    const buttons = new Set([button]);
+    const buttons = new WeakSet([button]);   // a panel key redrawn away goes with its button
     doc.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') { act.stop(); return; }

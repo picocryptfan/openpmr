@@ -785,7 +785,7 @@ Read from the owner's photo of the front, 16 Dec 2026. The screen sits in the mi
 - The tuning knob is at the upper right, next to R/X. The MIC socket is at the lower right.
 - Two antenna sockets are on the left side. Cables hide part of their labels: the upper one starts "74-" and the lower one "0.1-", both in MHz; the full ranges were not read.
 - That makes 30 keys and the knob. The firmware's key map (`firmware/keys/keys_map.c`) names 26 of them: the digits, `.`, MODE, BAND, MENU, RF, BW, AF, PA, the four arrows, SPLIT, R/X, DSP and A/B. Power, PTT, TUNE and NR have no name there. By count they are likely the four codes the map leaves unnamed (11, 14, 16 and 30); the panel alone doesn't say which key is which code (the mic keys above give code 14 as TUNE and 11 as NR, likely).
-- PTT and TUNE key up the radio. The app's panel (`web/settings.js` `PANELS`) draws every key in this layout, but only keys with a link id act; the rest, PTT and TUNE among them, do nothing and say so. Keys 1 to 4 and PA take a short press only from the app: their long press starts an A-CALL slot, which can transmit, or switches the TX lock.
+- PTT and TUNE key up the radio. The app's panel (`web/settings.js` `PANELS`) draws every key in this layout, but only keys with a link id act; the rest, TUNE among them, do nothing and say so. Its PTT key keys the radio while held, as the bar's Hold to transmit does. Keys 1 to 4 and PA take a short press only from the app: their long press starts an A-CALL slot, which can transmit, or switches the TX lock.
 
 ## Lights and fan as our firmware drives them
 

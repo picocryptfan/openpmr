@@ -175,7 +175,11 @@
   // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
   // keeps its own timer and hold, so with two fingers on the panel each key's release is sent. A key whose long press
   // can transmit or change TX (settings.js pressOnly) is never held: a click presses it.
-  const buttons = new S.PanelButtons((what, name) => what === 'releaseAll' ? panel && panel.releaseAll() : key(what, name));
+  const buttons = new S.PanelButtons((what, name) => what === 'releaseAll' ? letGo() : key(what, name));
+  // every key let go at once: the panel's PTT key (app.js), the knob's turns not yet sent, and the held KEYs
+  let turnQ = 0, turning = false;
+  function letGo() { letGoPtt(); turnQ = 0; return panel && panel.releaseAll(); }
+  function letGoPtt() { if (window.pmrPtt && window.pmrPtt.release) window.pmrPtt.release(); }
   async function key(what, name) {
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
     const shown = S.keyLabel(name);
@@ -226,7 +230,7 @@
     const ring = el('div', { className: 'pn-ring', tabIndex: 0, title: 'Tuning knob: drag around its ring, or up and down over its cap, or use the wheel or the arrow keys, to turn it; tap its cap to press it.' });
     ring.setAttribute('role', 'spinbutton'); ring.setAttribute('aria-label', 'Tuning knob'); ring.setAttribute('aria-valuetext', 'turns the radio\'s tuning knob');
     if (cap) ring.append(cap);
-    const knob = new F.Knob((what, n) => (what === 'turn' ? turn(n) : name && S.keyLinked(name) ? key('press', name) : null), deg => ring.style.setProperty('--turn', deg + 'deg'));
+    const knob = new F.Knob((what, n) => (what === 'turn' ? turn(n) : what === 'drag' ? name && buttons.cancel(name) : name && S.keyLinked(name) ? key('press', name) : null), deg => ring.style.setProperty('--turn', deg + 'deg'));
     knob.bind(ring, cap);
     const why = el('p', { id: 'face-why' }); why.setAttribute('role', 'status'); why.setAttribute('aria-live', 'polite');
     return [ring, el('p', { className: 'pn-knobcap' }, g.label), why];
@@ -235,6 +239,7 @@
   // saying so, for one with no table
   // Off a phone around the screen (face.js sides), on a phone in the Front panel view.
   function drawPanel(radio) {
+    letGoPtt();   // a held PTT key is let go before its button goes (app.js): its own release would never come
     const box = $('pn-keys'), p = S.panelFor(radio), face = wide.matches;
     for (const id of ['pn-keys', 'face-l', 'face-r']) $(id).textContent = '';
     caps = [];
@@ -258,9 +263,20 @@
     captions();
   }
   drawPanel(null);
+  // Turns made while one is on its way are added up and go as one once it is answered (at most 127 steps a KEY: its
+  // steps are a signed byte), so on a slow link no backlog keeps tuning after the input stops. A refusal drops the rest.
   const turn = async steps => {
     if (!control()) { pnSay('Ask for control first: tuning changes the radio.'); return; }
-    try { await panel.turn(steps); pnSay('Turned the tuning knob ' + (steps > 0 ? 'up' : 'down') + ' a step.'); } catch (e) { pnSay('The radio refused the turn (' + S.errorText(e) + ').'); }
+    turnQ += steps;
+    if (turning) return;
+    turning = true;
+    try {
+      while (turnQ) {
+        const n = Math.max(-127, Math.min(127, turnQ)), a = Math.abs(n);
+        turnQ -= n;
+        try { await panel.turn(n); pnSay('Turned the tuning knob ' + (n > 0 ? 'up' : 'down') + (a === 1 ? ' a step.' : ' ' + a + ' steps.')); } catch (e) { turnQ = 0; pnSay('The radio refused the turn (' + S.errorText(e) + ').'); }
+      }
+    } finally { turning = false; }
   };
   $('pn-ccw').addEventListener('click', () => turn(-1));
   $('pn-cw').addEventListener('click', () => turn(1));

@@ -196,7 +196,7 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #pn-keys { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s4); margin-bottom: var(--s2); }
 #pn-keys .pn-group { display: grid; gap: var(--s2); align-content: start; }
 #pn-keys .pn-row { display: grid; grid-template-columns: repeat(3, minmax(3.5rem, 5rem)); gap: var(--s2); }
-#pn-keys button { min-height: 44px; }
+#pn-keys button { min-height: 44px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #pn-keys button.pn-none { border-style: dashed; color: var(--muted); cursor: help; }
 #set-tree td { padding: var(--s1) var(--s3) var(--s1) 0; vertical-align: middle; }
 #set-tree tr.dim { opacity: 0.65; }
@@ -485,7 +485,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   #face-l:empty, #face-r:empty { display: none; }
   #face .pn-group { display: grid; grid-template-columns: repeat(var(--cols, 3), var(--key)); grid-auto-rows: var(--key); gap: var(--s2); }
   #face .pn-row { display: contents; }
-  #face button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; padding: 0;
+  #face button { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; min-width: 0; min-height: 0; padding: 0;
     border-radius: 8px; border-bottom-width: 3px; font: 650 0.875rem/1.1 var(--sans); white-space: nowrap; }
   #face button .pn-cap { font: 400 0.6875rem/1.1 var(--sans); color: var(--muted); }
   #face button.pn-digit { font: 600 1.125rem var(--mono); }
@@ -509,10 +509,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) #face { grid-area: face; display: flex; justify-content: center;
     gap: var(--s5); min-height: 0; }
   body:is([data-view="operate/receive"], [data-view="operate/panel"]):not([data-page="on"]) main.shell {
-    grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(14rem, 2fr) auto minmax(0, 3fr);
+    grid-template-columns: var(--side-n) minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 3fr) auto minmax(0, 2fr);
     grid-template-areas: "dash dash" "strip strip" "scope scope" "face face" "side col"; }
-  /* the scope's 14rem: with the keys' row taken out of the 2fr and 3fr, the scope fell to 191 px under a 217 px strip at
-     820x1180, under half the screen box (layout-check's dash-screen rule); the column under the keys gives way first */
+  /* 3fr and 2fr, not the frame's 2fr and 3fr: with the keys' row taken out of them, the scope fell to 191 px under a
+     217 px strip at 820x1180, under half the screen box (layout-check's dash-screen rule) */
   #face-l, #face-r { padding: var(--s2) 0; }
 }
 /* dash-ft8: the FT8 and FT4 dashboard (docs/app-dashboard.md § 4, docs/design/app-dashboard/ft8.html), after WSJT-X's

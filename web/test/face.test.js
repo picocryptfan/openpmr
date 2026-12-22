@@ -61,13 +61,15 @@ function page(wide, ptt) {
   };
   const observers = [];
   const document = { getElementById: id, createElement: make, addEventListener() {}, querySelectorAll: () => [], hidden: false };
+  // the 40rem query: change() turns the page across it, as a phone turned on its side does
+  const mq = { matches: wide, fns: [], addEventListener(t, f) { this.fns.push(f); }, change() { this.matches = !this.matches; this.fns.forEach(f => f({ matches: this.matches })); } };
   const ctx = vm.createContext({ document, setTimeout, clearTimeout, Promise, console,
     Oproto: O, OprotoSettings: S, PmrFace: F, OprotoLog: L, pmrPtt: ptt,
-    matchMedia: () => ({ matches: wide, addEventListener() {} }), addEventListener() {},
+    matchMedia: () => mq, addEventListener() {},
     MutationObserver: class { constructor(f) { observers.push(f); } observe() {} } });
   ctx.window = ctx;
   vm.runInContext(read('settings-ui.js'), ctx);
-  return { ctx, id, observers };
+  return { ctx, id, observers, mq };
 }
 function session(radio) {
   const sent = [];
@@ -172,12 +174,13 @@ test('the knob turns by a drag around its ring, a drag up and down over its cap,
   assert.deepEqual(turns(), [2, -3]);
   // the wheel, a notch at a time
   s.sent.length = 0;
-  ring.fire('wheel', { deltaY: -100 }); ring.fire('wheel', { deltaY: 100 }); ring.fire('wheel', { deltaY: 100 }); await tick();
+  for (const d of [-100, 100, 100]) { ring.fire('wheel', { deltaY: d }); await tick(); }   // each answered before the next
   assert.deepEqual(turns(), [1, -1, -1]);
   // the arrow keys, kept from the page's own arrows (which tune the dial)
   s.sent.length = 0;
-  const up = ring.fire('keydown', { key: 'ArrowUp' }), right = ring.fire('keydown', { key: 'ArrowRight' }), down = ring.fire('keydown', { key: 'ArrowDown' });
-  ring.fire('keydown', { key: 'PageDown' }); await tick();
+  const k = async key => { const e = ring.fire('keydown', { key }); await tick(); return e; };   // one at a time, as the wheel
+  const up = await k('ArrowUp'), right = await k('ArrowRight'), down = await k('ArrowDown');
+  await k('PageDown');
   assert.deepEqual(turns(), [1, 1, -1, -10]);
   assert.ok(up.stopped && right.stopped && down.stopped && up.prevented);
   // Enter presses it, as a tap on the cap does; Space too, and Space never reaches the page (whose Space is PTT)
@@ -195,22 +198,32 @@ test('the knob turns by a drag around its ring, a drag up and down over its cap,
 
 // app.js's own PTT handlers, run from its text with stand-ins for what they call: the panel's PTT key is bound by the
 // same bindPtt as #ptt, so it is refused wherever #ptt is.
+// Also run: the hold's state, the page's listeners for a pointer's end and window.pmrPtt, as app.js has them (each only
+// where app.js has it, so a test shows what the page does without it). ctx.docFire(type, ev): an event on the page.
 function appPtt(st) {
   const app = read('app.js');
-  const fn = name => {   // the function's text, to its closing brace
+  const fn = (name, must) => {   // the function's text, to its closing brace
     const i = app.indexOf('  function ' + name + '(');
+    if (i < 0 && !must) return '';
     assert.ok(i > 0, name + ' in app.js');
     let depth = 0, j = app.indexOf('{', i);
     for (; j < app.length; j++) { if (app[j] === '{') depth++; else if (app[j] === '}' && --depth === 0) break; }
     return app.slice(i, j + 1);
   };
-  const ctx = vm.createContext(Object.assign({ ui: { 'ptt-why': {} } }, st));
-  vm.runInContext(['stopFirst', 'pressPtt', 'releasePtt', 'bindPtt'].map(fn).join('\n') + '\nthis.bindPtt = bindPtt;', ctx);
+  const docOn = {}, document = { addEventListener(t, f) { (docOn[t] = docOn[t] || []).push(f); } };
+  const ctx = vm.createContext(Object.assign({ ui: { 'ptt-why': {} }, document }, st));
+  ctx.window = ctx;
+  const lines = app.split('\n').filter(l => /^ {2}let pttHeld\b/.test(l) || /^ {2}window\.pmrPtt = /.test(l) ||
+    /^ {2}for \(const ev of .*\) document\.addEventListener\(ev, pttPointerEnd\);/.test(l));
+  assert.ok(lines.some(l => /window\.pmrPtt = /.test(l)), 'window.pmrPtt in app.js');
+  const fns = ['stopFirst', 'pressPtt', 'releasePtt', 'bindPtt'].map(n => fn(n, true)).concat(['letGoPanelPtt', 'pttPointerEnd'].map(n => fn(n, false)));
+  vm.runInContext(fns.concat(lines).join('\n') + '\nthis.bindPtt = bindPtt;', ctx);
+  ctx.docFire = (t, ev) => (docOn[t] || []).forEach(f => f(Object.assign({ type: t, pointerId: 1 }, ev)));
   return ctx;
 }
 test('PTT on the panel goes through #ptt\'s own handlers and is refused where #ptt is', async () => {
   const app = read('app.js');
-  assert.match(app, /bindPtt\(ui\.ptt\);\n  window\.pmrPtt = \{ bind: bindPtt \};/, '#ptt is bound by the bindPtt the panel is given');
+  assert.match(app, /bindPtt\(ui\.ptt\);\n  window\.pmrPtt = \{ bind: bindPtt[,} ]/, '#ptt is bound by the bindPtt the panel is given');
   const calls = [];
   const radio = { pttOn() { calls.push('on'); return true; }, pttOff() { calls.push('off'); } };
   const st = { session: radio, mayControl: true, sending: null };
@@ -266,4 +279,98 @@ test('the page loads face.js before app.js and settings-ui.js, and draws the fac
   assert.ok(at('face.js') > 0 && at('face.js') < at('app.js') && at('face.js') < at('settings-ui.js'));
   assert.ok(html.indexOf('id="face-l"') > 0 && html.indexOf('id="face-r"') > 0);
   assert.match(html, /body:is\(\[data-view="operate\/receive"\], \[data-view="operate\/panel"\]\):not\(\[data-page="on"\]\) #face \{ display: contents; \}/);
+});
+
+// Round 4 (Aram's review of #285): a redraw takes the panel's keys out of the page. A held PTT key then gets no pointerup
+// or capture loss of its own, so the panel and the page let go of it, and the radio unkeys.
+const OFF = ['off', 'report ptt false'];
+function heldPanel(wide) {
+  const calls = [];
+  const radio = { pttOn() { calls.push('on'); return true; }, pttOff() { calls.push('off'); } };
+  const ctx = appPtt({ session: radio, control: () => true, startTicker() {}, pttKeys: new Set(), cwShowQueue() {},
+    oneStop() { calls.push('stop'); }, txHub: { current: () => null, report(id, on) { calls.push('report ' + id + ' ' + on); } } });
+  const pg = page(wide, ctx.pmrPtt), s = session(RADIO);
+  pg.ctx.pmrViews.connected(s);
+  const key = keysIn(pg.id(wide ? 'face-l' : 'pn-keys')).find(b => b.dataset.ptt);
+  key.fire('pointerdown', {});
+  assert.deepEqual(calls, ['on'], 'held: PTT asked');
+  calls.length = 0;
+  return { calls, ctx, pg, key };
+}
+test('turned across 40rem while the panel\'s PTT is held, the page unkeys before the keys are drawn again', () => {
+  for (const wide of [true, false]) {
+    const h = heldPanel(wide);
+    h.pg.mq.change();
+    assert.deepEqual(h.calls, OFF, (wide ? 'around the screen' : 'in the Front panel view') + ': PTT off as its key goes');
+    assert.ok(keysIn(h.pg.id(wide ? 'pn-keys' : 'face-l')).some(b => b.dataset.ptt), 'its key drawn again on the other side');
+    h.calls.length = 0; h.ctx.docFire('lostpointercapture', {}); h.ctx.docFire('pointerup', {});
+    assert.deepEqual(h.calls, [], 'the finger lifting later keys nothing');
+  }
+});
+test('a connect while the panel\'s PTT is held unkeys before the keys are drawn again', () => {
+  const h = heldPanel(true);
+  h.pg.ctx.pmrViews.connected(session(RADIO));
+  assert.deepEqual(h.calls, OFF);
+});
+test('every key let go at once (letGoAll: the link closed, focus or control lost) lets go of the panel\'s PTT too', () => {
+  const h = heldPanel(true);
+  h.pg.ctx.pmrViews.closed();
+  assert.deepEqual(h.calls, OFF);
+});
+test('a held PTT key taken out of the page any other way unkeys when its pointer ends, wherever that lands', () => {
+  for (const end of ['lostpointercapture', 'pointerup', 'pointercancel']) {
+    const h = heldPanel(true);
+    h.ctx.docFire(end, { pointerId: 2 });
+    assert.deepEqual(h.calls, [], 'another pointer\'s end is not this hold\'s');
+    h.ctx.docFire(end, {});
+    assert.deepEqual(h.calls, OFF, end + ' on the page');
+  }
+});
+test('a redraw leaves a hold of the bar\'s own Hold to transmit alone: that button stays in the page', () => {
+  const h = heldPanel(true);
+  h.key.fire('pointerup', {}); h.calls.length = 0;
+  const bar = mk('button'); h.ctx.ui.ptt = bar; h.ctx.bindPtt(bar);
+  bar.fire('pointerdown', {}); h.pg.mq.change();
+  assert.deepEqual(h.calls, ['on']);
+  bar.fire('pointerup', {});
+  assert.deepEqual(h.calls, ['on'].concat(OFF));
+});
+test('the panel\'s keys are held without a pan, a text selection or a long-press callout taking the pointer', () => {
+  const html = read('index.html');
+  for (const sel of ['#pn-keys button {', '#face button {']) {
+    const at = html.indexOf(sel), rule = html.slice(at, html.indexOf('}', at));
+    assert.ok(at > 0, sel);
+    for (const want of [/touch-action: none/, /(^|[^-])user-select: none/, /-webkit-user-select: none/, /-webkit-touch-callout: none/]) assert.match(rule, want, sel);
+  }
+});
+test('turns made while one is on its way go as one, so no backlog keeps tuning after the input stops', async () => {
+  const pg = page(true, { bind() {} }), s = session(RADIO), frees = [];
+  s.request = (type, body) => { s.sent.push({ type, body: Object.assign({}, body) }); return new Promise(r => frees.push(r)); };
+  pg.ctx.pmrViews.connected(s);
+  const ring = pg.id('face-r').all().find(c => c.classes.has('pn-ring'));
+  const turns = () => s.sent.filter(x => x.body.key === O.KEYS.ENCODER).map(x => x.body.steps);
+  for (let i = 0; i < 5; i++) ring.fire('wheel', { deltaY: -100 });
+  ring.fire('keydown', { key: 'PageUp' }); ring.fire('keydown', { key: 'ArrowDown', repeat: true });
+  await tick();
+  assert.deepEqual(turns(), [1], 'one on its way');
+  frees.shift()({}); await tick(); await tick();
+  assert.deepEqual(turns(), [1, 13], 'the rest added up, as one');
+  frees.shift()({}); await tick(); await tick();
+  assert.deepEqual(turns(), [1, 13], 'nothing more once the input stopped');
+});
+test('a drag over the knob\'s cap gives up the cap\'s press: no hold starts, a started one is let go, no press after', () => {
+  const acts = [], ring = mk('div'), cap = mk('button');
+  new F.Knob((what, n) => acts.push(what + (n === undefined ? '' : ' ' + n))).bind(ring, cap);
+  ring.fire('pointerdown', { target: cap, clientX: 50, clientY: 50 });
+  ring.fire('pointermove', { target: cap, clientX: 50, clientY: 26 });
+  assert.deepEqual(acts, ['drag', 'turn 2']);
+  const due = [], sent = [], clock = { setTimeout(f) { due.push(f); return due.length; }, clearTimeout(t) { due[t - 1] = null; } };
+  const pb = new S.PanelButtons((w, n) => sent.push(w + ' ' + n), clock), b = mk('button');
+  pb.bind(b, 'KNOB', true);
+  b.fire('pointerdown', {}); pb.cancel('KNOB'); due.forEach(f => f && f());
+  assert.deepEqual(sent, [], 'a hold not started never starts');
+  b.fire('pointerdown', {}); due[due.length - 1]();
+  assert.deepEqual(sent, ['hold KNOB']);
+  pb.cancel('KNOB'); b.fire('click', {});
+  assert.deepEqual(sent, ['hold KNOB', 'release KNOB'], 'let go, and the click after is no press');
 });

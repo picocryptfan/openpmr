@@ -30,7 +30,7 @@
     return '';
   }
 
-  // The knob. act('turn', n): n steps, up for clockwise; act('press'): the knob's press from the keyboard (a tap on its
+  // The knob. act('turn', n): n steps, up for clockwise; act('drag'): a drag over its cap began; act('press'): the knob's press from the keyboard (a tap on its
   // cap is the cap's own key button). ring: the knob's ring (addEventListener, setPointerCapture, getBoundingClientRect).
   // A drag that starts on the ring turns it by the angle around its centre (clockwise up); one that starts on the cap
   // and moves MOVED_PX up or down turns it by the distance (up is up, easier on a tablet), and takes the pointer from the
@@ -74,6 +74,7 @@
             if (Math.abs(e.clientY - d.y) < MOVED_PX) return;
             try { ring.setPointerCapture(e.pointerId); } catch (_) { this.drag = null; return; }
             d.held = true;
+            this.act('drag');   // the cap's own press is given up: its hold timer never sends a hold before the turns
           }
           total = Math.trunc((d.y - e.clientY) / DRAG_PX);
         }

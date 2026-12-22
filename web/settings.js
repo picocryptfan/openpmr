@@ -252,8 +252,8 @@
   // Each block is drawn as on the radio, row by row (docs/hardware-reference.md, Front panel). A name in O.KEYS
   // (oproto.h enum oproto_key) is a key the link carries; ENCODER is the knob's turn, drawn as its own buttons. Any
   // other name is drawn but does nothing: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power,
-  // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. PTT and
-  // TUNE key up: the link never carries them (PTT is the PTT message).
+  // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. TUNE
+  // keys up and the link never carries it. PTT has no KEY id either: its key goes on #ptt's path (the PTT message).
   // pressOnly: keys the app sends as a short press only, never a HOLD, each with why: their long press on the radio
   // can transmit or change TX (the owner, 17 Dec 2026). On the PMR-171, the long press of 1 to 4 starts that A-CALL
   // slot (UK_A_AUTOCALL, firmware/uikeys/uikeys.c), which sends after A-CALL's own TX check; PA's switches the TX lock.
@@ -370,6 +370,15 @@
     letGoAll() {
       for (const k of this.keys.values()) { if (k.timer !== null) this.clock.clearTimeout(k.timer); k.timer = null; k.held = false; }
       this.act('releaseAll');
+    }
+    // A key's press given up before it is let go (a drag over the knob's cap): a hold not yet started never starts, a
+    // started one is let go (and, as after any hold, its click is no press)
+    cancel(name) {
+      const k = this.keys.get(name);
+      if (!k) return;
+      if (k.timer !== null) this.clock.clearTimeout(k.timer);
+      k.timer = null;
+      if (k.held) { k.held = false; this.act('release', name); }
     }
     // win: the window (blur); doc: the page (hidden)
     watch(win, doc) {
