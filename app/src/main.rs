@@ -1,8 +1,12 @@
-// OpenPMR in its own window: the page in web/, built in, and the serial bridge (serial.rs) that link.js's
-// NativeTransport uses. One instance only, so two windows never fight over the radio's port.
+// OpenPMR in its own window: the page in web/, built in, and the radio's link in a hub (hub.rs) that link.js's
+// NativeTransport and the rigctld server use. One instance only, so two windows never fight over the radio's port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod hub;
+mod rigctld;
 mod serial;
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+mod stick;
 
 use tauri::Manager;
 
@@ -14,6 +18,55 @@ fn builtin_firmware(app: tauri::AppHandle, name: String) -> Result<Vec<u8>, Stri
         return Err("not a file of the built-in firmware".into());
     }
     app.asset_resolver().get(format!("firmware/{name}")).map(|a| a.bytes).ok_or_else(|| "none".into())
+}
+
+/// A drive the update stick may go on, with what the page should offer for it (stick.rs).
+#[derive(serde::Serialize)]
+struct StickDrive {
+    #[serde(flatten)]
+    drive: stick::Drive,
+    plan: stick::Plan,
+}
+
+/// The removable USB drives, never a system or internal disk (stick::usb_drives says how).
+#[tauri::command(async)]
+fn stick_list() -> Result<Vec<StickDrive>, String> {
+    #[cfg(target_os = "linux")]
+    return Ok(stick::device::list()?.into_iter().map(|d| StickDrive { plan: stick::plan(&d), drive: d }).collect());
+    #[cfg(not(target_os = "linux"))]
+    Err("Making the stick from the app works on Linux only for now: use the steps in docs/install.md.".into())
+}
+
+/// The page's confirm step for a format: the drive must still be listed with that key and a "format" plan; the
+/// answer is a one-time token for that drive, which stick_make needs to format (stick::Confirm).
+#[tauri::command(async)]
+fn stick_confirm(confirm: tauri::State<'_, stick::Confirm>, key: String) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    {
+        stick::choose(stick::device::list()?, |x| x.key == key, "format")?;
+        return Ok(confirm.issue(&key, stick::device::token()?, stick::now_secs()));
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (confirm, key);
+        Err("Making the stick from the app works on Linux only for now.".into())
+    }
+}
+
+/// Writes FW-NEW.bin (made as tools/make-update.py makes it) to the drive picked, formatting it first only with the
+/// token of the page's confirm step for that drive (stick_confirm). The drive must still be listed with the same key
+/// (serial, path, model, size and layout) and plan, or nothing is written.
+#[tauri::command(async)]
+fn stick_make(confirm: tauri::State<'_, stick::Confirm>, key: String, image: Vec<u8>, format: bool, token: Option<String>) -> Result<String, String> {
+    stick::allow_format(&confirm, format, token.as_deref(), &key, stick::now_secs())?;
+    let file = stick::update_file(&image).map_err(|e| format!("This file can't go on the stick: {}", e.join("; ")))?;
+    #[cfg(target_os = "linux")]
+    return stick::device::make(&key, &file, format);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (key, file, format);
+        Err("Making the stick from the app works on Linux only for now.".into())
+    }
 }
 
 fn main() {
@@ -40,13 +93,22 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
-        .manage(serial::Ports::default())
+        .manage(hub::Hubs::default())
+        .manage(rigctld::Rigctld::default())
+        .manage(stick::Confirm::default())
         .invoke_handler(tauri::generate_handler![
             serial::serial_find,
-            serial::serial_open,
-            serial::serial_write,
-            serial::serial_close,
-            builtin_firmware
+            hub::hub_open,
+            hub::hub_write,
+            hub::hub_close,
+            rigctld::rigctld_start,
+            rigctld::rigctld_stop,
+            rigctld::rigctld_reply,
+            rigctld::rigctld_quiet,
+            builtin_firmware,
+            stick_list,
+            stick_confirm,
+            stick_make
         ])
         .run(tauri::generate_context!())
         .expect("OpenPMR could not open its window");

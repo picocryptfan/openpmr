@@ -26,17 +26,32 @@ int Pmr171Gps_Grid(char *out, int chars) { (void)out; (void)chars; return 0; }
 int Pmr171Gps_UtcMs(uint32_t *ms) { *ms = 0; return 0; }
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t pmr171_txr_last;
+volatile uint32_t pmr171_txpr_trip_count;
+volatile uint8_t pmr171_txpr_trip_last;
 static char sent[300];
-static unsigned sends, sent_target;
+static unsigned sends, sent_target, clears;
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 {
     (void)port;
     if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; }
+    if (flags == OPROTO_TS_CLEAR) clears++;          /* the glue's unkey: the sender's queue emptied */
     return 0;
 }
 void Pmr171CwText_Cancel(void) {}
 int Pmr171CwText_Busy(void) { return 0; }
-int Pmr171CwText_TakeDrop(void) { return 0; }
+static int drop;   /* the sender's tick saw TX go down under a send */
+int Pmr171CwText_TakeDrop(void) { const int d = drop; drop = 0; return d; }
+
+/* acall-trip: a protection trip while keyed, as pmr171_txprotect_glue.c's tick takes it: the trip counted, TX down
+ * under the sender (its own tick then notes the drop); only the watt trip notes a refusal (Pmr171TxRefuse_Note) too */
+static void trip(txpr_reason_t r)
+{
+    pmr171_txpr_trip_last = (uint8_t)r;
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;
+    drop = 1;
+    if (r == TXPR_WATT_HIGH) { pmr171_txr_last = TXR_WATT_HIGH; pmr171_txr_count++; }
+}
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
@@ -140,6 +155,65 @@ int main(void)
         (void)Pmr171Acall_Poll(0);                                         /* leaving the screen closes it */
         Pmr171Acall_Line(7, b, sizeof b);
         CHECK(strncmp(b, "5> ", 3) != 0);
+    }
+    {   /* acall-trip: every trip that can fire while keyed ends the run, TX ends, and the run says which */
+        static const txpr_reason_t trips[] = { TXPR_TOT, TXPR_VSWR_HIGH, TXPR_HIGH_TEMP, TXPR_NO_TEMP, TXPR_NO_CLOCK,
+                                               TXPR_NO_SWR, TXPR_WATT_HIGH };
+        policy = TXP_OK;
+        ts.dmod_mode = DEMOD_CW;
+        for (unsigned i = 0; i < sizeof trips / sizeof trips[0]; i++) {
+            const txpr_reason_t r = trips[i];
+            const int f0 = fails;
+            const unsigned s0 = sends, c0 = clears;
+            ts.txrx_mode = TRX_MODE_RX;
+            Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);                         /* slot 3, on at first */
+            CHECK(sends == s0 + 1 && Pmr171Acall_Running());
+            ts.txrx_mode = TRX_MODE_TX;                                 /* keyed, sending */
+            now_ms += 1000;
+            (void)Pmr171Acall_Poll(1);
+            CHECK(Pmr171Acall_Running());
+            trip(r);
+            now_ms += 10;
+            (void)Pmr171Acall_Poll(1);
+            CHECK(!Pmr171Acall_Running());
+            CHECK(clears == c0 + 1);                                    /* TX ends: the sender's queue emptied */
+            CHECK(run.end == (r == TXPR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP));
+            CHECK(note != NULL && !strcmp(note, txr_text(txr_from_txpr(r))));
+            if (fails != f0) printf("  trip %d (%s): ended as %d, \"%s\"\n", (int)r, txr_text(txr_from_txpr(r)), run.end, note ? note : "");
+        }
+        ts.txrx_mode = TRX_MODE_RX;
+    }
+    {   /* review-154: a refused key-up with no trip (TX lock, the latch refusing a re-key, the TX timer) ends the run by
+         * its own reason; a refusal and a trip in the same poll take the trip's reason */
+        static const struct { txr_reason_t refused; int trip; txpr_reason_t r; } rows[] = {
+            { TXR_TX_LOCK, 0, TXPR_OK }, { TXR_VSWR_HIGH, 0, TXPR_OK }, { TXR_TOT, 0, TXPR_OK },
+            { TXR_TX_LOCK, 1, TXPR_VSWR_HIGH }, { TXR_TOT, 1, TXPR_HIGH_TEMP }, { TXR_TX_LOCK, 1, TXPR_TOT },
+        };
+        policy = TXP_OK;
+        ts.dmod_mode = DEMOD_CW;
+        for (unsigned i = 0; i < sizeof rows / sizeof rows[0]; i++) {
+            const int f0 = fails;
+            const unsigned s0 = sends, c0 = clears;
+            ts.txrx_mode = TRX_MODE_RX;
+            Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+            CHECK(sends == s0 + 1 && Pmr171Acall_Running());
+            ts.txrx_mode = TRX_MODE_TX;                                 /* keyed, sending: the refusal is a re-key's */
+            now_ms += 1000;
+            (void)Pmr171Acall_Poll(1);
+            CHECK(Pmr171Acall_Running());
+            pmr171_txr_last = (uint8_t)rows[i].refused;                 /* the refusal, as Pmr171TxRefuse_Note keeps it */
+            pmr171_txr_count++;
+            if (rows[i].trip) trip(rows[i].r);
+            const txr_reason_t why = rows[i].trip ? txr_from_txpr(rows[i].r) : rows[i].refused;
+            now_ms += 10;
+            (void)Pmr171Acall_Poll(1);
+            CHECK(!Pmr171Acall_Running());
+            CHECK(clears == c0 + 1);
+            CHECK(run.end == (why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP));
+            CHECK(note != NULL && !strcmp(note, txr_text(why)));
+            if (fails != f0) printf("  refusal row %u (%s): ended as %d, \"%s\"\n", i, txr_text(why), run.end, note ? note : "");
+        }
+        ts.txrx_mode = TRX_MODE_RX;
     }
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;

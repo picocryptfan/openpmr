@@ -1,5 +1,6 @@
 /* Host test of firmware/mainview: the mockup's numbers and the layout keying. */
 #include "mainview.h"
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
@@ -153,6 +154,27 @@ int main(void)
         char t[8];
         CHECK(!strcmp(mv_dbm_text(-73, 0, t), "-73 dBm") && !strcmp(mv_dbm_text(-120, 0, t), "-120dBm"));
         CHECK(!strcmp(mv_dbm_text(-150, 1, t), "-150/Hz") && strlen(mv_dbm_text(-99999, 1, t)) == 7);
+    }
+    {   /* tx-readout: the watts and SWR, always MV_TX_CHARS long */
+        static const struct { float w, s; const char *want; } c[] = {
+            { 16.2f, 1.3f,  "16.2 W SWR 1.3 " }, { 0.0f, NAN,    " 0.0 W SWR --  " }, { 0.01f, 14.0f, " 0.0 W SWR 14  " },
+            { 0.12f, NAN,   " 0.1 W SWR --  " }, { 0.08f, 1.3f,  " 0.1 W SWR 1.3 " }, { 99.9f, 9.94f, "99.9 W SWR 9.9 " },
+            { 99.94f, 9.95f, "99.9 W SWR 10  " }, { 99.96f, 14.0f, " 100 W SWR 14  " }, { 5000.0f, 1e9f, " 999 W SWR 99  " },
+            { INFINITY, INFINITY, " 999 W SWR 99  " }, { 5.0f, NAN, " 5.0 W SWR --  " }, { 5.0f, 0.5f, " 5.0 W SWR --  " },
+            { NAN, 1.3f, "  -- W SWR --  " }, { -1.0f, 1.3f, "  -- W SWR --  " }, { 9.96f, 1.04f, "10.0 W SWR 1.0 " },
+        };
+        char t[16];
+        for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+            mv_tx_text(c[i].w, c[i].s, t);
+            if (strcmp(t, c[i].want) != 0 || strlen(t) != MV_TX_CHARS) { fails++; printf("FAIL mv_tx_text %zu: \"%s\", want \"%s\"\n", i, t, c[i].want); }
+        }
+        for (unsigned i = 0; i <= 999; i++) {   /* every tenth from 0 to 99.9 */
+            char want[16];
+            snprintf(want, sizeof want, "%2u.%u W SWR 1.5 ", i / 10u, i % 10u);
+            CHECK(strcmp(mv_tx_text((float)i / 10.0f, 1.5f, t), want) == 0);
+        }
+        /* it fits its place in the 16 px font (advance 9.625 px): from the step's x to the line's end */
+        CHECK(L->step_x + (MV_TX_CHARS * 154 + 8) / 16 <= L->vfo.x + L->vfo.w);
     }
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;

@@ -71,6 +71,8 @@ const rxp_row_t *rxp_row(uint8_t model, uint8_t a);
 /* One control's range and step as A/B sets them (B: RFG 0-48 step 1). */
 rxp_ctl_def_t rxp_def(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab);
 int32_t rxp_clamp(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab, int32_t v);
+/* A speaker volume brought under the user's volume limit (0 up to limit): every set, panel, CAT or app */
+int32_t rxp_svol_limit(int32_t v, int32_t limit);
 /* One step up (dir > 0) or down from v, clamped or wrapped as the panel does. */
 int32_t rxp_step(const rxp_row_t *r, rxp_ctl_t c, uint8_t ab, int32_t v, int dir);
 /* The control a CAT level command sets and the field value for wire byte d (the

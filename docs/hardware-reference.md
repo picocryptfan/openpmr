@@ -611,6 +611,12 @@ set of additions are vendor-specific (see "What's vendor-specific" below).
   frames).
 - Bluetooth from a phone (the owner, 30 Nov 2026): a scan shows two entries, one that looks like a headset and one that asks for a pairing code. That fits uart-trace's reading of a dual-mode module: a classic device (its audio path and SPP) and a BLE device (service FFF0). Which entry is which, their names and the code are not yet known; the stock sends no PIN command, so the code is the module's own default (a guess). Later the same day: both entries carry the same name, and the one asking a code never accepts one (the owner); a scan from the PC at 02:46 UTC saw one entry, `PMR-171-BT`, a BLE device advertising service `FFE0`, with no pairing needed.
 - Full command dispatch table and builder logic: `firmware/cat/cat_dispatch.{c,h}`.
+- Ours only, `0xF0` identify (no data): the reply is `0xF0` with `4F 50 4D 52 01`, "OPMR" and
+  the layout version; version 1 means 0x0B d21 bit 6 is the tuner setting. It reads and
+  changes nothing. The stock has no handler above 0x67: by our dispatcher's reading of the
+  stock it echoes the frame (LEN 3, no data), and by the older notes on another stock
+  build (`10-cat-dispatch.md` in the reverse-engineering notes) it ignores it. Either way a
+  host sees the two apart, and nothing changes on a stock radio.
 
 ## Serial ports (uart-trace, static reading)
 
@@ -743,9 +749,9 @@ the page disagree (both stated, neither picked); **new** = we had no entry. Rows
 | TC8002D x2 | audio output amplifiers | new: no entry. Enable lines not known (UR 66) |
 | SN74CBT3251 and SN74LV4066A | analog switches southwest of the codec, routing signals to its ADCs and DACs (page: "presumably") | new: candidates for exp 1 bits 8-10, exp 5/6 source codes and PB9/PB12 (below; UR 63) |
 | HMC482ST89 | gain block: one after the TX path select (diagram), and one ahead of each PA chain (text) | differs inside the page: one or several. `docs/reports/pa-study.md` §3 has one on the main board. Its supply or enable: not known (UR 62) |
-| RD06HHF1 | HF final, "30 MHz / 6 W" | not checked on this unit (UR 49); see pa-study §3 against the 21 W. A collaborator's later reading of the photo by its coordinates (their unit, teardown, 15 Dec 2026, `docs/reports/fw-re-intake.md` #4) puts it and both RD15HVF1 in the HF section |
-| RD15HVF1 x2 | VHF/UHF finals, "15 W each", on a daughterboard | not checked on this unit (UR 49). The collaborator's photo mapping puts both on HF beside the RD06HHF1, not on the daughterboard; this unit's photos settle it |
-| "BK 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
+| RD06HHF1 | HF driver, one part ahead of the HF final pair; the teardown page, as corrected 15 Dec 2026, calls it the "HF PA driver stage", "30 MHz / 6 W" | known from the photos we have (UR 49): a collaborator's unit, their microscope photos of 16 Dec 2026 (earlier coordinate reading, 15 Dec: `docs/reports/fw-re-intake.md` #4), and the corrected teardown: it drives the RD15HVF1 pair. See pa-study §3 against the 21 W |
+| RD15HVF1 x2 | HF final, a push-pull pair ("15 W each"); the teardown page, as corrected 15 Dec 2026, calls each "one of the HF PA output pair", a push-pull output stage around the output transformer | known from the photos we have (UR 49): a collaborator's unit, 16 Dec 2026, and the corrected teardown: both sit in the HF chain as a push-pull pair behind the RD06HHF1. The VHF/UHF finals (whether the VHF/UHF section holds other parts) and whether every board variant matches: not known |
+| "KB 235", "UFF 3E" | further transistors in the VHF/UHF section, not fully resolved by the page | new (UR 64) |
 | MPU-6050 | motion sensor, used as a compass | partly: the stock probes MPU-9250 class, LSM303DLHC class, then MPU-6050 class at 0x68 (UR 21); which one this unit has is not known |
 | SCT3258-side link "HPI" to the DMR module, module self-contained | DMR module on a host port; its TX RF goes to the TX path select | consistent: the stock bit-bangs the SCT3258's host port (UR 28) and a u.FL "DMR TX" runs to P3 (DMR module bullet) |
 | LNA ("TAt"), protection diode, splitter and combiner, SP8T | RX front end; the LNA's bias switched by a GPIO | new: no entry. Which expander bit or pin switches it: not known (UR 65) |
@@ -770,6 +776,23 @@ The questions the brief asked, each with both sides:
   code (stock behavior documented at a protocol level only).
 - RF-side band-filter switching and PA control: Guohetec-specific, not yet reconstructed.
 
+## Front panel
+
+Read from the owner's photo of the front, 16 Dec 2026. The screen sits in the middle, with a block of 15 keys on each side, 3 across and 5 down:
+
+| Left of the screen | | | Right of the screen | | |
+|---|---|---|---|---|---|
+| power | BAND | SPLIT | AF | RF | R/X |
+| 1 | 2 | 3 | MODE | up | TUNE |
+| 4 | 5 | 6 | left | MENU | right |
+| 7 | 8 | 9 | A/B | down | NR |
+| PTT | 0 | . | DSP | PA | BW |
+
+- The tuning knob is at the upper right, next to R/X. The MIC socket is at the lower right.
+- Two antenna sockets are on the left side. Cables hide part of their labels: the upper one starts "74-" and the lower one "0.1-", both in MHz; the full ranges were not read.
+- That makes 30 keys and the knob. The firmware's key map (`firmware/keys/keys_map.c`) names 26 of them: the digits, `.`, MODE, BAND, MENU, RF, BW, AF, PA, the four arrows, SPLIT, R/X, DSP and A/B. Power, PTT, TUNE and NR have no name there. By count they are likely the four codes the map leaves unnamed (11, 14, 16 and 30); the panel alone doesn't say which key is which code (the mic keys above give code 14 as TUNE and 11 as NR, likely).
+- PTT and TUNE key up the radio. The app's panel (`web/settings.js` `PANELS`) draws every key in this layout, but only keys with a link id act; the rest, TUNE among them, do nothing and say so. Its PTT key keys the radio while held, as the bar's Hold to transmit does. Keys 1 to 4 and PA take a short press only from the app: their long press starts an A-CALL slot, which can transmit, or switches the TX lock.
+
 ## Lights and fan as our firmware drives them
 
 - PD2 (display backlight): UHSDR's 16-step dimming from the audio interrupt (1500 Hz), level from BACKLIGHT (id 497), forced off by the screen blanking (AUTO-SLEEP, id 177, 10 s per unit).
@@ -778,4 +801,4 @@ The questions the brief asked, each with both sides:
 
 ## Photos still wanted
 
-From the owner's photos so far (four on 28 Nov 2026, six on 30 Nov 2026; findings above). Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge, the back of the board and the RF/PA board.
+From the owner's photos so far (four on 28 Nov 2026, six on 30 Nov 2026; findings above). Still wanted, sharp and square-on, one chip per shot: the RX, ADDAC, LAN, LO and TX_BASE chips, the expander block's markings, the big QFN on the board's edge and the back of the board. No PA photos are wanted: the PA parts are known from the photos we have (UR 49; the owner, 21 Dec 2026: no more PA photos).

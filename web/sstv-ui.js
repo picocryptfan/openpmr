@@ -31,10 +31,12 @@
     if (!all.length) { const li = document.createElement('li'); li.textContent = 'None yet.'; ul.append(li); return; }
     for (const r of all.reverse()) {
       const li = document.createElement('li');
-      li.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
+      const c = document.createElement('canvas'), cap = document.createElement('span');   // the gallery: a picture each
+      paint(c, r); c.setAttribute('aria-label', r.name + ' picture');
+      cap.textContent = new Date(r.time).toLocaleString() + ', ' + r.name + ', ' + r.rowsIn + ' of ' + r.rows + ' rows ';
       const s = document.createElement('button'); s.textContent = 'PNG'; s.onclick = () => png(r, fname(r));
       const d = document.createElement('button'); d.textContent = 'Delete'; d.onclick = async () => { await store.remove(r.id); listSaved(); };
-      li.append(s, ' ', d); ul.append(li);
+      li.append(c, cap, s, ' ', d); ul.append(li);
     }
   }
   async function keep(p) { if (p && p.rowsIn() && store) { await store.add(p.record()); listSaved(); } }
@@ -58,7 +60,7 @@
     const st = V.TX_STATES[s.state] || 'unknown';
     sayTx('SSTV send ' + st + (s.state ? ': ' + V.MODES[s.mode].name + ', row ' + s.row + ', ' + s.late + ' late.' : '.')
       + (s.state === 1 ? ' Key the radio (PTT) in USB with the digital source to start.' : '') + (s.state === 3 ? ' Unkey the radio.' : ''));
-    $('sstv-stop').classList.toggle('on', s.state === 1 || s.state === 2);
+    window.pmrTxStop.report('sstv', s.state === 1 || s.state === 2);
     if (!sender || !session) return;
     for (const m of sender.onTx(s)) session.send(T.SSTV_PUT, m);   // no answer: the next SSTV_TX's want says what came
   }
@@ -82,7 +84,6 @@
     $('sstv-none').hidden = on || !(session && session.connected);
     $('sstv-arm').disabled = !(on && control() && picked);
     $('sstv-mode').disabled = $('sstv-file').disabled = !on;
-    $('sstv-stop').disabled = !on;   // no control needed: a refusal never blocks a stop
   }
 
   $('sstv-mode').onchange = $('sstv-file').onchange = () => { fitPicked().catch(e => sayTx('That picture doesn\'t open: ' + why(e))); };
@@ -93,7 +94,7 @@
     try { onTx(await session.request(T.SSTV_SEND, { action: 1, mode: picked.mode }, [T.SSTV_TX])); }
     catch (e) { sender = null; sayTx(why(e)); }
   };
-  $('sstv-stop').onclick = () => { if (session && session.send(T.SSTV_SEND, { action: 0, mode: 0 }) >= 0) sayTx('Stop sent.'); };
+  window.pmrTxStop.source('sstv', () => { if (!session || session.send(T.SSTV_SEND, { action: 0, mode: 0 }) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop
   $('sstv-save').onclick = () => { const p = rx.cur; if (p) png(p.record(), fname(p)); };
 
   V.openStore(window.indexedDB).then(s => { store = s; listSaved(); });
@@ -108,6 +109,6 @@
       s.on('sstvrow', onRow).on('sstvtx', onTx).on('access', enable);
       enable();
     },
-    closed() { if (views.closed) views.closed(); session = null; sender = null; keep(rx.finish()); enable(); sayTx('Not connected.'); },
+    closed() { if (views.closed) views.closed(); session = null; sender = null; window.pmrTxStop.report('sstv', false); keep(rx.finish()); enable(); sayTx('Not connected.'); },
   });
 })();

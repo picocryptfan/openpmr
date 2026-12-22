@@ -184,7 +184,13 @@ volatile uint64_t pmr171_ms64;  // ms since boot, past HAL_GetTick's 49.7-day wr
 void Pmr171Keys_EncoderEdge(void);
 void Pmr171Hop_Tick1ms(void);
 #endif
+#if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
+int Pmr171TxSwitch_Keyed(void);
+/* the body of SysTick_Handler, whose entry (below) passes it the stacked frame; used: only that asm calls it */
+__attribute__((used)) void Pmr171_SysTickC(const uint32_t *frame)
+#else
 void SysTick_Handler(void)
+#endif
 {
   /* USER CODE BEGIN SysTick_IRQn 0 */
 
@@ -197,6 +203,9 @@ void SysTick_Handler(void)
   Pmr171Keys_EncoderEdge();   // the main encoder's 1 kHz poll (drivers/pmr171/pmr171_keys_glue.c)
 #ifdef PMR171_CAT
   Pmr171Hop_Tick1ms();        // receive hopping's dwell edges; returns at once while Hop is off
+#endif
+#ifndef BOOTLOADER_BUILD
+  Pmr171Stall_Tick(frame, Pmr171TxSwitch_Keyed());   // the stall guard (issue #152): keyed and no main loop pass for 1 s
 #endif
 #endif
 
@@ -407,4 +416,12 @@ PMR171_FAULT_ENTRY(UsageFault_Handler)
 PMR171_FAULT_ENTRY(NMI_Handler)
 PMR171_FAULT_ENTRY(Pmr171Fault_Default)
 PMR171_FAULT_ENTRY(Pmr171Fault_BusFault)
+
+/* SysTick: the stacked frame (MSP or PSP, from EXC_RETURN bit 2) to the handler's body, for the stall
+ * guard's PC and LR; the body returns with EXC_RETURN still in LR. */
+void SysTick_Handler(void) __attribute__((naked));
+void SysTick_Handler(void)
+{
+    __asm volatile("tst lr, #4\n" "ite eq\n" "mrseq r0, msp\n" "mrsne r0, psp\n" "b Pmr171_SysTickC\n");
+}
 #endif

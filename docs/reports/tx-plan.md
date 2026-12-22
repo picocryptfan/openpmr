@@ -26,7 +26,7 @@ Brief against the repository: the "-3" series are sections of `power-steps.md`, 
 | Stock's power and CW | open | stock CW never measured; on Aram's stock the RAM forward and SWR stayed 0.01 and 1.0 keyed (STATUS, 15 Dec) | rows 20-21 |
 | Channel power | open | a channel holds UHSDR's five slots (steps 1, 2, 6, 25), not any step (power-steps.md § Next) | job I |
 | HF band index at 14.2 MHz, 3 against 5 | open, low | tx-cal-3.md | row 20 |
-| More power, safely | open | pa-study.md §5 | the owner's PA photos (STATUS, 8 Dec, optional) |
+| More power, safely | open | pa-study.md §5 | the heat run (pa-safety §3 B); no PA photos needed (the owner, 21 Dec 2026) |
 
 ## 2. The owner's testing list
 Each row is one key-up or one reading, with the owner there and told first. 40 m, 7.165 MHz FM, 3 s, into the antenna through the ATU unless the row says otherwise; `run.py diag` after each key-up, its output saved per row. "WoM" marks a row already in STATUS Waiting on me (15 Dec 06:45 UTC unless dated), so it isn't asked twice.

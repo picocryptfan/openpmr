@@ -115,6 +115,25 @@ void mv_wf_palette(const mv_colours_t *c, uint16_t *out, size_t n)
     }
 }
 
+/* v as "16.2", from 99.95 (dec_max 1000 tenths) or 9.95 (100) as whole numbers up to max */
+static void tx_number(float v, unsigned dec_max, unsigned max, char out[8])
+{
+    const unsigned t = v < (float)max ? (unsigned)(v * 10.0f + 0.5f) : max * 10u;   /* in integers: no float printf */
+    if (t < dec_max) snprintf(out, 8, "%u.%u", t / 10u % 100u, t % 10u);
+    else snprintf(out, 8, "%u", (t + 5u) / 10u % 1000u);
+}
+
+const char *mv_tx_text(float watts, float swr, char *out)
+{
+    char w[8] = "--", s[8] = "--";
+    if (watts >= 0.0f)   /* false for a NaN, here and below */
+        tx_number(watts, 1000, 999, w);
+    if (watts >= 0.0f && swr >= 1.0f)
+        tx_number(swr, 100, 99, s);
+    snprintf(out, 16, "%4.4s W SWR %-4.4s", w, s);
+    return out;
+}
+
 const char *mv_s_label_count(unsigned count, char *out)
 {
     if (count > 34) count = 34;

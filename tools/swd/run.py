@@ -82,7 +82,8 @@ TEST_CODE, TEST_LOAD, LOCKUP_PC = 0x24070000, 0x00200000, 0xEFFFFFFE
 HB_ADDR, HB_WORDS = 0x20000000, 11
 DHCSR, DWT_PCSR = 0xE000EDF0, 0xE000101C   # read only, never halting: the core's state, a PC sample
 HB_CORE = (["mdw 0x%08x" % DHCSR] + ["mdw 0x%08x" % DWT_PCSR] * 3)
-EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault"}
+EXCEPTIONS = {2: "NMI", 3: "HardFault", 4: "MemManage", 5: "BusFault", 6: "UsageFault",
+              15: "SysTick: the stall guard, a keyed main loop held up (issue #152)"}
 HB_MAGIC, HB_FAULT = 0x31373150, 0xFA17FA17
 STAGES = {1: "power hold", 2: "clocks", 3: "pins", 4: "SPI2",
           5: "panel started", 6: "looping",
@@ -253,7 +254,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read")
+             "verify-protected", "store-check", "settings-read", "relay-start")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -1048,6 +1049,13 @@ MODER_NAMES = ("input", "output", "alternate", "analog")
 def nm_symbol(elf, sym):
     """(address, size, nm's exit code) of sym in elf from the toolchain's nm; address None
     when the ELF has no such symbol."""
+    hits, rc = nm_symbols(elf, sym)
+    return (hits[0][0], hits[0][1], rc) if hits else (None, 0, rc)
+
+
+def nm_symbols(elf, sym, lto=False):
+    """Every (address, size) the toolchain's nm lists for sym (statics can share a name), and
+    nm's exit code; lto: also sym.lto_priv.N, the name the link-time optimizer gives a static."""
     nm = shutil.which("arm-none-eabi-nm")
     if not nm:
         raise Refused("arm-none-eabi-nm not found on PATH")
@@ -1058,11 +1066,9 @@ def nm_symbol(elf, sym):
                            timeout=60)
     except subprocess.TimeoutExpired:
         raise Refused("arm-none-eabi-nm took longer than 60 s")
-    for line in p.stdout.splitlines():
-        f = line.split()
-        if len(f) == 4 and f[3] == sym:
-            return int(f[0], 16), int(f[1], 16), p.returncode
-    return None, 0, p.returncode
+    hits = [(int(f[0], 16), int(f[1], 16)) for f in (line.split() for line in p.stdout.splitlines())
+            if len(f) == 4 and (f[3] == sym or lto and re.fullmatch(re.escape(sym) + r"\.lto_priv\.[0-9]+", f[3]))]
+    return hits, p.returncode
 
 
 def diag_symbol(elf, sym=DIAG_SYM, words=DIAG_WORDS, need=True):
@@ -1201,6 +1207,73 @@ def decode_keylog(reads, ctx, rec):
         ["last key timing: held %d ms, %d ms after the event before (a long about 1520 ms after its"
          " short: the line read held again at once; much later: a second press)"
          % (w[4] & 0xFFFF, w[4] >> 16)] if len(w) > 4 else [])
+
+
+# relay-start: the normal image (firmware-pmr171, built with PMR171_TUNER_RELAYS) in receive: did the tuner relay
+# start-up run to its end, and has the relay planner given up? Two symbols read twice 1 s apart, no halt, no write.
+# pmr171_expanders is expander_t (firmware/expander/expander.h, 32 bytes since fix-26-7): byte 20 started (bit n:
+# expander n took its start-up), byte 28 relays_set. expander_relays_set (expander.c) wants relays_set and rows 5
+# and 6 (EXP_ROW_STROBE, EXP_ROW_LATCH) started. rly is the tuner glue's static tun_rly_t (firmware/tuner/tuner.h,
+# 40 bytes): word 2 known, byte 32 tries, byte 33 failed (TUN_RLY_OK 0, _FALLBACK 1, _DEAD 2).
+RSTART_EXP_WORDS, RSTART_RLY_SYM, RSTART_RLY_WORDS = 8, "rly", 10
+RSTART_ROWS = 1 << 5 | 1 << 6
+RSTART_FAILED = {0: "TUN_RLY_OK", 1: "TUN_RLY_FALLBACK, fell back to bypass", 2: "TUN_RLY_DEAD, stopped for good"}
+
+
+def rstart_symbol(elf, sym, words, lto):
+    """sym's address: listed once by nm (lto: or as sym.lto_priv.N), at least words words, word-aligned RAM."""
+    hits, rc = nm_symbols(elf, sym, lto)
+    if not hits:
+        raise Refused("%s has no %s symbol (nm exit %s): not the normal image (firmware-pmr171) with the "
+                      "tuner relays" % (elf, sym, rc))
+    if len(hits) != 1:
+        raise Refused("%s lists %s %d times, not once: can't tell which to read" % (elf, sym, len(hits)))
+    a, n = hits[0]
+    if n < 4 * words:
+        raise Refused("%s is %d bytes in %s, not %d: an image before fix-26-7" % (sym, n, elf, 4 * words))
+    if a % 4 or not any(lo <= a and a + 4 * words <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, a))
+    return a
+
+
+def rstart_state(e, r):
+    """(started, relays_set, known, tries, failed) from one read of each symbol."""
+    return e[5] & 0xFF, e[7] & 0xFF, r[2], r[8] & 0xFF, r[8] >> 8 & 0xFF
+
+
+def rstart_bad(st):
+    started, rset, _, _, failed = st
+    bad = []
+    if not rset or started & RSTART_ROWS != RSTART_ROWS:
+        bad.append("the relay start-up did not run to its end (relays_set %d, rows 5 and 6 %s): no relay "
+                   "position is known" % (rset, "started" if started & RSTART_ROWS == RSTART_ROWS else "not both started"))
+    if failed:
+        bad.append("rly.failed is %d (%s): the planner gave up on a relay write"
+                   % (failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value")))
+    return bad
+
+
+def decode_relay_start(reads, ctx, rec):
+    """Both reads must show the start-up ran to its end (expander_relays_set's test) and rly.failed clear."""
+    got = []
+    for nth in (0, 1):
+        e = words_at(reads, ctx["exps"], RSTART_EXP_WORDS, nth)
+        r = words_at(reads, ctx["rly"], RSTART_RLY_WORDS, nth)
+        if e is None or r is None:
+            raise RunError("the reads of %s or %s missing in openocd output" % (EXPS_SYM, RSTART_RLY_SYM))
+        rec.add("%s 0x%08x, read %d: %s" % (EXPS_SYM, ctx["exps"], nth + 1, hexes(e)))
+        rec.add("%s 0x%08x, read %d: %s" % (RSTART_RLY_SYM, ctx["rly"], nth + 1, hexes(r)))
+        got.append(rstart_state(e, r))
+    started, rset, known, tries, failed = got[1]
+    out = ["relay-start: expanders started 0x%02x, relays_set %d" % (started, rset),
+           "relays: known 0x%08x, rly.tries %d, rly.failed %d (%s)"
+           % (known, tries, failed, RSTART_FAILED.get(failed, "not a TUN_RLY_ value"))]
+    if got[0] != got[1]:
+        out.append("1 s earlier: started 0x%02x, relays_set %d, known 0x%08x, rly.tries %d, rly.failed %d" % got[0])
+    bad = rstart_bad(got[0]) + [b for b in rstart_bad(got[1]) if b not in rstart_bad(got[0])]
+    if bad:
+        return 3, out + bad
+    return 0, out + ["the relay start-up ran to its end and rly.failed is clear: as expected"]
 
 
 def rsr_names(v):
@@ -1364,7 +1437,9 @@ def dial_lines(reads, ctx):
 
 
 # tx-meter: the last key-up's record, the fork's pmr171_txlast (firmware/meters/meters.h meters_txlast_t)
-TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C32
+TXL_SYM, TXL_WORDS, TXL_MAGIC = "pmr171_txlast", 15, 0x54584C33   # 15: the words every image since TXL2 has
+TXL_WORDS_RAW = 20          # "TXL3", txlast-raw (issue #15): words 15-19, the detectors' counts at rest, first, steady, now
+TXL_MAGIC_15 = 0x54584C32   # "TXL2": an image before txlast-raw, 15 words
 TXL_MAGIC_14 = 0x54584C31   # "TXL1": an image before meter-users' counts word, 14 words
 TXL_TRIPS = {1: "SWR trip", 2: "TX timer", 3: "PA too hot", 4: "battery low", 5: "battery high", 11: "audio clock stopped",
              12: "no SWR result"}
@@ -1374,13 +1449,15 @@ def txlast_lines(reads, ctx):
     """The last key-up: peak forward, reflected and SWR, the drive at the forward peak, and the trips."""
     if ctx.get("txl") is None:
         return []
-    w = words_at(reads, ctx["txl"], TXL_WORDS, 0)
+    w = words_at(reads, ctx["txl"], ctx.get("txl_n", TXL_WORDS), 0)
     if w is None:
         return ["last key-up: the read of %s missing" % TXL_SYM]
-    if w[0] not in (TXL_MAGIC, TXL_MAGIC_14):
+    if w[0] not in (TXL_MAGIC, TXL_MAGIC_15, TXL_MAGIC_14):
         return ["last key-up: %s magic 0x%08x, not 0x%08x" % (TXL_SYM, w[0], TXL_MAGIC)]
+    raw = w[0] == TXL_MAGIC and len(w) >= TXL_WORDS_RAW
     if w[1] == 0:
-        return ["last key-up: none since start"]
+        return ["last key-up: none since start" + ("; detector counts now: forward %d, reflected %d"
+                                                    % (w[19] & 0xFFFF, w[19] >> 16) if raw else "")]
     fl, reason = w[11], w[11] >> 8 & 0xFF
     acted = [n for b, n in ((2, "the watt limit acted"), (4, "the SWR trip acted"), (16, "the heat guard acted")) if fl & b]
     if reason and not acted:
@@ -1394,7 +1471,12 @@ def txlast_lines(reads, ctx):
             % (w[7], w[8] & 0xFFFF, w[8] >> 16, w[9] / 1000.0, w[10] & 0xFFFF, w[10] >> 16,
                ", ".join(acted) if acted else "no trip"),
             "last key-up PA temperature: at key-up %s, peak while keyed %s, at unkey %s"
-            % tuple(txl_temp(v) for v in (w[12] & 0xFFFF, w[12] >> 16, w[13] & 0xFFFF))]
+            % tuple(txl_temp(v) for v in (w[12] & 0xFFFF, w[12] >> 16, w[13] & 0xFFFF))] + ([
+            "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up %s, first %d/%d, "
+            "steady %d/%d (the last %d of %d results), now %d/%d; step %d at the first result"
+            % ("%d/%d" % (w[15] & 0xFFFF, w[15] >> 16) if w[15] else "not read", w[16] & 0xFFFF, w[16] >> 16,
+               w[17] & 0xFFFF, w[17] >> 16, w[18] >> 8 & 0xFF, w[18] >> 16, w[19] & 0xFFFF, w[19] >> 16, w[18] & 0xFF)]
+            if raw else [])
 
 
 def txl_temp(v):
@@ -1872,7 +1954,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -2023,12 +2105,23 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
-        ctx["txl"] = diag_symbol(args.elf, TXL_SYM, TXL_WORDS, need=False)   # tx-meter; None before it
+        for n in (TXL_WORDS_RAW, TXL_WORDS):                              # txlast-raw: 20 words; before it 15
+            try:
+                ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == TXL_WORDS:
+                    raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], TXL_WORDS))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
+    if row == "relay-start":
+        ctx["exps"] = rstart_symbol(args.elf, EXPS_SYM, RSTART_EXP_WORDS, False)
+        ctx["rly"] = rstart_symbol(args.elf, RSTART_RLY_SYM, RSTART_RLY_WORDS, True)
+        rd = ["mdw 0x%08x %d" % (ctx["exps"], RSTART_EXP_WORDS), "mdw 0x%08x %d" % (ctx["rly"], RSTART_RLY_WORDS)]
+        return ["init"] + rd + ["sleep 1000"] + rd + ["shutdown"], ctx
     if row == "key-code":
         ctx["keylog"] = a = diag_symbol(args.elf, KEYLOG_SYM, KEYLOG_WORDS)
         ctx["keylog_n"] = KEYLOG_WORDS
@@ -3844,6 +3937,13 @@ def on_stop(signum, frame):
 
 
 def main(argv=None):
+    av = sys.argv[1:] if argv is None else argv
+    if av[:1] == ["tx-row"]:        # one call per TX radio row (docs/device-runs.md, TX rows): tools/swd/txrows.py
+        spec = importlib.util.spec_from_file_location("pmr171_txrows", os.path.join(os.path.dirname(
+            os.path.abspath(__file__)), "txrows.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        return m.main(av[1:])
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
@@ -4032,6 +4132,8 @@ def main(argv=None):
                     code, s = decode_rom_check(parse_reads(out), rec)
                 elif args.row == "key":
                     code, s = decode_key(parse_reads(out), ctx["word"])
+                elif args.row == "relay-start":
+                    code, s = decode_relay_start(parse_reads(out), ctx, rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row == "ft8-mode":

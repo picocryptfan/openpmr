@@ -25,6 +25,8 @@
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_acall_glue.h"   /* the A-CALL app (acall) */
+#include "pmr171_keyer_glue.h"   /* the KEYER app (keyer-ui) */
+#include "keyerapp.h"
 #include "pmr171_hop_glue.h"   /* the HFSS app: Pmr171Hop_Screen, _Ui */
 #include "pmr171_chanui_glue.h"
 #include "pmr171_lights_glue.h"
@@ -71,6 +73,7 @@
 #include "uiapps.h"
 #include "uimodes.h"   /* um_wrap: the help's word wrap */
 #include "keyscreen.h"
+#include "rxpanel.h"   /* fix-78: RXP_SVOL, RXP_RFG for the Volume and RF gain rows */
 #include "fwupdate.h"
 #include "pmr171_crypt_glue.h"
 #include "pmr171_swrsweep_glue.h"
@@ -126,6 +129,7 @@ static uint8_t pt_slot, pt_point = 1u;   /* pwr-table: the power table point the
 static uint8_t sat_row;            /* settings-g11: the Satellite row's pick */
 static uint16_t act_armed = 0xFFFFu;   /* settings-g11: the replacing action row asked once, or none */
 static const char m_again[] ST_BANK2 = "Replaces channels: press again", m_working[] ST_BANK2 = "Working",
+    m_tclear[] ST_BANK2 = "Clears every tuner match: press again", m_tbusy[] ST_BANK2 = "Not during TX or a tune",
     m_done[] ST_BANK2 = "Done", m_failed[] ST_BANK2 = "Failed", m_track[] ST_BANK2 = "Tracking", m_nosat[] ST_BANK2 = "No satellites from the app";   /* sectors 8-9, as the messages below (settings-move-9) */
 static const char no_build[] ST_BANK2 = "Not in this build", bad_station[] ST_BANK2 = "A callsign, a space, a 4-character grid",
     bad_acl_text[] ST_BANK2 = "Letters, digits and signs only",
@@ -393,6 +397,8 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_WF_SPEED:    return ts.waterfall.speed;
     case ST_R_WF_COLOURS:  return ts.waterfall.color_scheme;
     case ST_R_BEEP_HZ:   return (int32_t)ts.beep_frequency;
+    case ST_R_AF_VOL:    return Pmr171Cat_RxGet(RXP_SVOL);   /* ctl-rx: the Audio panel's own value */
+    case ST_R_RF_GAIN:   return Pmr171Cat_RxGet(RXP_RFG);    /* ctl-rx: the RF and IF panel's own value */
     case ST_R_VOL_MAX:   return ts.rx_gain[RX_AUDIO_SPKR].max;
     case ST_R_HVOL:      return pmr171_hvol;
     case ST_R_LINEOUT:   return ts.lineout_gain;
@@ -409,9 +415,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_REGION:    return pmr171_region;
     case ST_R_SWR:       return ts.vswr_protection_threshold;
     case ST_R_TOT:       return pmr171_tot_timer;
-    case ST_R_WATT_ON:   return pmr171_watt_on;
-    case ST_R_WATT_HF:   return pmr171_watt_w[0];
-    case ST_R_WATT_VU:   return pmr171_watt_w[1];
+    case ST_R_WATT:      return pmr171_watt_w;
     case ST_R_PA_TEMP:   return pmr171_pa_temp_limit;
     case ST_R_METER_SCALE: return pmr171_meter_scale;   /* tx-meter */
     case ST_R_PT_SLOT:   return pt_slot;                /* pwr-table: which point the next two rows show */
@@ -479,6 +483,7 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_ACCEPT: return pmr171_tuner_accept;
     case ST_R_TUNER_TIME: return pmr171_tuner_time;
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
+    case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
     case ST_R_TXLINE_COL: return ts.spectrum_centre_line_colour;
     case ST_R_SM_ATTACK: return sm.config.alphaSplit.AttackAlpha;
@@ -682,6 +687,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     /* group 4, as UHSDR's menu set them (settings-move-3) */
     case ST_R_AGC:       agc_wdsp_conf.mode = (uint8_t)v; agc_wdsp_conf.switch_mode = 1; AudioDriver_AgcWdsp_Set(); break;
     case ST_R_AGC_THRESH: agc_wdsp_conf.thresh = v; AudioDriver_AgcWdsp_Set(); break;
+    case ST_R_AF_VOL:    Pmr171Cat_RxSet(RXP_SVOL, v); break;   /* ctl-rx: the panels' path, its clamp */
+    case ST_R_RF_GAIN:   Pmr171Cat_RxSet(RXP_RFG, v); break;    /* ctl-rx: preamp B narrows it to 0-48 */
     case ST_R_NB:        ts.dsp.nb_setting = (uint8_t)v; break;          /* read each block */
     case ST_R_NB_TIME:   pmr171_nb_tc_ms = (uint16_t)v; break;           /* read each frame */
     case ST_R_NR:        /* the spectral NR's alpha, only with NR on, as the menu */
@@ -726,14 +733,15 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_FM_FREQ:   Pmr171Fm_SetFreq((uint16_t)v); break;
     case ST_R_FM_VOL:    Pmr171Fm_SetVol((uint8_t)v); break;
     case ST_R_MIC_TYPE:  ts.tx_mic_boost = v ? MIC_BOOST_DYNAMIC : 0; break;   /* a TX row */
-    case ST_R_CW_OFFSET: /* a TX row: the dial part alone, the sideband kept */
+    case ST_R_CW_OFFSET: /* a TX row: the dial part alone, on CW's one side (sideband-free round 5) */
     {
         const cw_mode_map_entry_t *cur = RadioManagement_CWConfigValueToModeEntry(ts.cw_offset_mode);
         cw_mode_map_entry_t nm;
-        nm.sideband_mode = cur->sideband_mode;
+        (void)cur;
+        nm.sideband_mode = CW_SB_USB;
         nm.dial_mode = (uint8_t)v;
         ts.cw_offset_mode = RadioManagement_CWModeEntryToConfigValue(&nm);
-        ts.cw_lsb = RadioManagement_CalculateCWSidebandMode();
+        Pmr171ModeKey_CwStart();   /* sideband-free round 5: CW's one side, not one by frequency */
         UiDriver_FrequencyUpdateLOandDisplay(true);
         UiDriver_DisplayDemodMode();   /* the mode label, as UHSDR's menu did (ui_menu.c:1626-1647) */
         break;
@@ -758,8 +766,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_DBM_CAL:   ts.dbm_constant = v; break;
     case ST_R_VOLT_CAL:  ts.voltmeter_calibrate = (uint32_t)v; break;
-    case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM and FM */
-        if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM)) v = FREQ_IQ_CONV_P6KHZ;
+    case ST_R_IQ_MODE:   /* a TX row; off is not offered in AM, SAM, FM and CW (fix-130-3: CW's carrier needs the shift) */
+        if (v == FREQ_IQ_CONV_MODE_OFF && (ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || ts.dmod_mode == DEMOD_FM || ts.dmod_mode == DEMOD_CW)) v = FREQ_IQ_CONV_P6KHZ;
         ts.iq_freq_mode = v;
         UiDriver_FrequencyUpdateLOandDisplay(true);
         break;
@@ -881,9 +889,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_SWR:       ts.vswr_protection_threshold = (uint8_t)v; break;   /* 2-10, as UHSDR's menu sets it: never off */
     /* group 3, as UHSDR's menu set them (settings-move-2) */
     case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
-    case ST_R_WATT_ON:   pmr171_watt_on = (uint8_t)v; break;     /* power-limit: the TX protection reads these */
-    case ST_R_WATT_HF:   pmr171_watt_w[0] = (uint8_t)v; break;   /* 1-50 W */
-    case ST_R_WATT_VU:   pmr171_watt_w[1] = (uint8_t)v; break;
+    case ST_R_WATT:      pmr171_watt_w = (uint8_t)v; break;      /* watt-protect: the TX protection reads it, 1-50 W, every band */
     case ST_R_PA_TEMP:   pmr171_pa_temp_limit = (uint8_t)v; break;   /* pa-temp-limit: 40-70 degC */
     case ST_R_METER_SCALE: pmr171_meter_scale = (uint16_t)v; break;   /* tx-meter: the meters read it at their next result */
     case ST_R_PT_SLOT:   pt_slot = (uint8_t)v; break;   /* pwr-table */
@@ -911,6 +917,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     case ST_R_LINE_GAIN: /* as UHSDR's case, the TX gain of the source picked but the mic, and only it; with the mic,
                           * line left (the stored line in gain), which UHSDR showed but left. A TX row, so never during TX */
+        if (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ)   /* usb-gain-fix: no gain here reaches USB TX */
+        { refused = "USB audio: the computer sets the level"; return 1; }
         ts.tx_gain[ts.tx_audio_source == TX_AUDIO_MIC ? TX_AUDIO_LINEIN_L : ts.tx_audio_source] = (uint8_t)v;
         if (ts.dmod_mode != DEMOD_CW) UiDriver_RefreshEncoderDisplay();
         break;
@@ -995,6 +1003,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_ACCEPT: pmr171_tuner_accept = (uint8_t)v; break;
     case ST_R_TUNER_TIME: pmr171_tuner_time = (uint8_t)v; break;
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
+    case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
     case ST_R_TXLINE_COL: ts.spectrum_centre_line_colour = (uint8_t)v; break;
     case ST_R_SM_ATTACK: sm.config.alphaSplit.AttackAlpha = (uint8_t)v; break;
@@ -1072,6 +1081,8 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
     if (row == ST_R_SAT_LIST && n)
         Pmr171Sat_RowText((uint8_t)v, buf, (uint8_t)(n > 255 ? 255 : n));
 #endif
+    if (row == ST_R_LINE_GAIN && n && (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ))
+        snprintf(buf, n, "%s", "set by computer");   /* usb-gain-fix: USB TX runs at gain 1, the computer's level sets it */
     if (row == ST_R_PT_WATTS && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table: 0.1 W as "12.3 W" */
         char t[9];
         unsigned i = sizeof t, w = (unsigned)v;
@@ -1803,6 +1814,144 @@ static void mu_on(void)   /* as the stock's MUSIC: on when opened; refused in TX
     const uint8_t f = Pmr171Bt_Family();
     mu_err = Pmr171Audio_Music(1) < 0 ? (mu_vol_known(f) ? MU_E_ROUTE : MU_E_MODULE) : MU_E_NONE;
 }
+/* KEYER (keyer-ui): four clip slots; REC from received audio (listen only), PLAY to the speaker, SEND and LOOP
+ * (keyerapp.h). Any key stops a run; the keyer glue's tick stops a send on a panel key or the PTT as well. */
+static ka_state_t ka_st;
+static ka_screen_t ka_in;
+static uint8_t ka_inited, ka_mine, ka_was_rec;
+static const char *ka_note;      /* the last refusal's or end's detail; NULL: the last stop's reason shows */
+static uint32_t ka_ms, ka_rec_t0;
+static const char *ka_glue_text(int rc)   /* a refused command's reason, or a stopped send's */
+{
+    switch (rc)
+    {
+    case KEYER_EBUSY:  return "Busy";
+    case KEYER_EEMPTY: return "The slot is empty";
+    case KEYER_ELONG:  return "Longer than the TX timer";
+    case KEYER_EROOM:  return "No room left to record";
+    case KEYER_EBAD:   return "Not in this build";
+    case PMR171_KEYER_ELISTEN: return "Received audio: listen only";
+    default: break;
+    }
+    switch (Pmr171Keyer_Refused())
+    {
+    case PMR171_KEYER_R_MODE:     return "TX refused: SSB, AM or FM";
+    case PMR171_KEYER_R_POLICY:   return "TX refused: TX lock or range";
+    case PMR171_KEYER_R_DISABLED: return "TX refused: TX disabled";
+    case PMR171_KEYER_R_BUSY:     return "TX refused: TX busy";
+    case PMR171_KEYER_R_DROPPED:  return "TX dropped by a protection";
+    case PMR171_KEYER_R_PROTECT:  return "TX refused: a protection";
+    case PMR171_KEYER_R_MOVED:    return "Ended: dial or mode moved";
+    default:                      return "TX refused";
+    }
+}
+static void ka_read(void)
+{
+    if (!ka_inited)
+    {
+        ka_init(&ka_st);
+        Pmr171Keyer_LoopSet(ka_st.sends, ka_st.gap_ms);
+        ka_inited = 1;
+    }
+    for (unsigned i = 0; i < KA_SLOTS; i++)
+    {
+        ka_in.slot[i].ms = Pmr171Keyer_Ms(i);
+        ka_in.slot[i].src = Pmr171Keyer_Src(i);
+    }
+    ka_in.row = ka_st.row;
+    ka_in.sends = ka_st.sends;
+    ka_in.gap_ms = ka_st.gap_ms;
+    ka_in.state = Pmr171Keyer_State();
+    ka_in.why = Pmr171Keyer_Why();
+    ka_in.sent = (uint8_t)Pmr171Keyer_Sends();
+    ka_in.playing = (uint8_t)Pmr171Keyer_Playing();
+    ka_in.recording = (uint8_t)Pmr171Keyer_Recording();
+    ka_in.rec_ms = ka_in.recording ? HAL_GetTick() - ka_rec_t0 : 0u;
+    if (ka_was_rec && !ka_in.recording)   /* a recording ended by itself: why */
+    {
+        const uint8_t w = Pmr171Keyer_RecWhy();
+        ka_note = w == PMR171_KEYER_REC_FULL ? "Recording ended: clips full" : w == PMR171_KEYER_REC_TX ? "Recording ended: TX" : NULL;
+    }
+    ka_was_rec = ka_in.recording;
+    if (ka_in.state == KEYER_STOPPED && ka_in.why == KEYER_WHY_REFUSED && !ka_note)
+        ka_note = ka_glue_text(KEYER_OK);
+    ka_in.note = ka_note;
+    ka_ms = HAL_GetTick();
+}
+static void ka_body(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg), fg = col(c->fg), dim = col(c->dim), faint = col(c->faint), amb = col(c->amb);
+    ka_row_t r[KA_ROWS];
+    char v[KA_VALUE];
+    rect(0, 16, W, 208, bg);   /* 16-223: the key line's rows 224-239 are drawBar's */
+    const unsigned n = ka_rows(&ka_in, r);
+    for (unsigned i = 0; i < n; i++)
+    {
+        const int y = HP_TOP + (int)i * HP_RH, base = mid(y, HP_RH, F11);
+        if (r[i].sel)
+            rect(0, y + 2, 3, HP_RH - 4, amb);   /* the picked row */
+        const int lx = text(6, base, r[i].label, r[i].sel ? fg : dim, bg, F11, 0);
+        const bool warn = i == KA_SEL_ROWS && ka_in.note != NULL;   /* amber: a refusal or an end's detail */
+        text(W - 6, base, fit(r[i].value, F11, W - 6 - lx - 10, v, sizeof v), warn ? amb : fg, bg, F11, 2);
+        rect(6, y + HP_RH - 1, W - 12, 1, faint);
+    }
+}
+static void draw_ka(void)
+{
+    ka_read();
+    strip("KEYER", NULL, NULL);
+    ka_body();
+}
+static void ka_stop_all(void)
+{
+    if (Pmr171Keyer_Recording())
+        (void)Pmr171Keyer_RecStop();
+    Pmr171Keyer_PlayStop();
+    Pmr171Keyer_Stop();
+}
+static void ka_apply(int32_t arg)
+{
+    uint8_t rf = KA_RF_NONE;
+    ka_read();
+    const int busy = ka_in.recording || ka_in.playing || ka_in.state == KEYER_PLAYING || ka_in.state == KEYER_GAP;
+    const unsigned d = ka_step(&ka_st, ka_unpack(arg), busy, ka_in.slot, &rf);
+    int rc = KEYER_OK;
+    switch (d)
+    {
+    case KA_DO_STOP:    ka_stop_all(); ka_note = NULL; break;
+    case KA_DO_LOOPSET: Pmr171Keyer_LoopSet(ka_st.sends, ka_st.gap_ms); break;
+    case KA_DO_REC:
+        ka_note = NULL;
+        rc = Pmr171Keyer_RecStart(ka_st.row);
+        if (rc == KEYER_OK)
+            ka_rec_t0 = HAL_GetTick();
+        break;
+    case KA_DO_PLAY:    ka_note = NULL; rc = Pmr171Keyer_Play(ka_st.row); break;
+    case KA_DO_SEND:
+    case KA_DO_LOOP:
+        ka_note = NULL;
+        Pmr171Keyer_LoopSet(ka_st.sends, ka_st.gap_ms);
+        rc = Pmr171Keyer_Send(ka_st.row, d == KA_DO_LOOP);
+        break;
+    case KA_DO_REFUSE:  ka_note = ka_refuse_text(rf); break;
+    default: break;
+    }
+    if (rc != KEYER_OK)
+        ka_note = ka_glue_text(rc);
+    ka_read();
+    banded(16, 208, ka_body);
+}
+static void ka_leave(void)   /* leaving KEYER by any way, the link's keys too, ends a send, a loop, a play or a recording */
+{
+    if (s.view == UA_V_KEYER)
+        ka_mine = 1;
+    else if (ka_mine)
+    {
+        ka_mine = 0;
+        ka_stop_all();
+    }
+}
 static void mu_leave(void)   /* leaving MUSIC by any way ends it, the phone told to stop (roadmap item 40) */
 {
     if (mu_mine && s.view != UA_V_MUSIC)
@@ -2204,6 +2353,7 @@ static void draw_page(void)
     case UA_V_ACALL:  draw_acall(); break;
     case UA_V_FM:     draw_fm(); break;
     case UA_V_MUSIC:  draw_mu(); break;
+    case UA_V_KEYER:  draw_ka(); break;
     case UA_V_APRS:   draw_aprs(); break;
     default: break;
     }
@@ -2586,6 +2736,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
         mu_on();
     }
     mu_leave();
+    ka_leave();   /* as fm_leave and mu_leave: a visit shorter than one poll still ends its loop */
     if (s.view == UA_V_KEYS && vwas != UA_V_KEYS)
         ks_open(&kscr, Pmr171Crypt_Io());
     else if (s.view != UA_V_KEYS && vwas == UA_V_KEYS)
@@ -2602,8 +2753,14 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
     case UA_A_DRAW:   draw(); break;
     case UA_A_ACT: {   /* settings-g11: SET's action rows; one that replaces channels asks once more */
         const unsigned r = (unsigned)o.arg;
+        if (r == ST_R_TUNER_CLEAR)   /* tuner-memory: every saved match, after a second press */
+        {
+            if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || Pmr171Tuner_Busy()) { s.msg = m_tbusy; act_armed = 0xFFFFu; }
+            else if (act_armed != r) { act_armed = (uint16_t)r; s.msg = m_tclear; }
+            else { act_armed = 0xFFFFu; s.msg = Pmr171Tuner_ClearMemory(-1) ? m_done : m_tbusy; }
+        }
 #ifdef PMR171_CAT
-        if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */
+        else if (r == ST_R_SAT_GO)   /* UHSDR's SAT LIST DEFLT: the set shown, on the dial's frequency */
         {
             if (Pmr171Sat_Count()) { Pmr171Sat_Pick(sat_row); s.msg = m_track; } else s.msg = m_nosat;
         }
@@ -2703,6 +2860,7 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
             s.msg = refused;
         break;
     case UA_A_ACALL:  if (!Pmr171Acall_Ui((int)o.arg, s.acl_row)) s.acl_edit = 0; banded(16, 208, acall_body); break;
+    case UA_A_KEYER:  ka_apply(o.arg); break;
     case UA_A_MUSIC: {   /* MUSIC: the press turns Bluetooth audio on or off, the knob its volume */
         const mu_cmd_t c = mu_unpack(o.arg);
         if (c.op == MU_OP_TOGGLE)
@@ -2825,6 +2983,12 @@ void Pmr171UiApps_Poll(bool home_free)
         banded(16, 208, acall_body);
     fm_leave();
     mu_leave();
+    ka_leave();
+    if (up && s.view == UA_V_KEYER && now - ka_ms >= 500u)   /* KEYER: the send, the play and the recording, twice a second */
+    {
+        ka_read();
+        banded(16, 208, ka_body);
+    }
     if (up && s.view == UA_V_MUSIC && now - mu_ms >= 500u)   /* MUSIC: the link and an end, twice a second */
     {
         mu_read();

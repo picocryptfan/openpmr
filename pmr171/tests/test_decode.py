@@ -62,7 +62,7 @@ def test_decode_params_bias_correction():
 def test_channel_write_layout():
     ch = Channel(index=42, rx_hz=145_500_000, tx_hz=145_500_000,
                  rx_mode=int(Mode.NFM), tx_mode=int(Mode.NFM),
-                 rx_ctcss_index=9, tx_ctcss_index=9, name="RPT-1")
+                 rx_ctcss_index=21, tx_ctcss_index=13, name="RPT-1")
     f = write_command(ch)
     assert f[5] == Cmd.CHAN_WRITE
     data = f[6:-2]
@@ -70,20 +70,21 @@ def test_channel_write_layout():
     assert data[2] == Mode.NFM and data[3] == Mode.NFM
     assert struct.unpack(">I", data[4:8])[0] == 145_500_000
     assert struct.unpack(">I", data[8:12])[0] == 145_500_000
-    assert data[12] == 9 and data[13] == 9
+    assert data[12] == 13 and data[13] == 21          # TX tone first
     assert data[14:26].rstrip(b"\x00") == b"RPT-1"
 
 
 def test_channel_read_roundtrip():
-    ch = Channel(7, 439_000_000, 431_400_000, int(Mode.NFM), int(Mode.NFM), 12, 12, "DB0XYZ")
+    ch = Channel(7, 439_000_000, 431_400_000, int(Mode.NFM), int(Mode.NFM), 21, 13, "DB0XYZ")
     # emulate the radio's 0x41 reply DATA from our own record
     data = (struct.pack(">H", 7) + bytes((ch.rx_mode, ch.tx_mode))
             + struct.pack(">I", ch.rx_hz) + struct.pack(">I", ch.tx_hz)
-            + bytes((ch.rx_ctcss_index, ch.tx_ctcss_index))
+            + bytes((13, 21))                                  # TX tone first
             + ch.name.encode().ljust(12, b"\x00"))
     got = parse_read_reply(data)
     assert got.index == 7 and got.rx_hz == 439_000_000 and got.tx_hz == 431_400_000
     assert got.name == "DB0XYZ" and got.split is True
+    assert got.tx_ctcss_hz == 100.0 and got.rx_ctcss_hz == 131.8
 
 
 def test_read_request_frame():

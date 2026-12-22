@@ -1,0 +1,111 @@
+# 3. Keys and screens
+
+A short press is about 0.5 s. A hold is about 2 s on the stock radio. OpenPMR's key table acts on a long press the same way.
+
+## The keys
+
+This is the main screen's key table. Other screens use the same keys differently, and each says so on its help line.
+
+| Key | Short press | Hold |
+|---|---|---|
+| Knob, turn | Tunes. | |
+| Knob, press | Next tuning step. | The Apps grid. |
+| MENU | Nothing on the main screen. | The Apps grid. |
+| Up, down | Tunes. | Ten steps at each repeat while held. |
+| Left, right | One tuning step. | Scan. |
+| 0-9 | Frequency entry. | Keys 1 to 4: A-CALL sends that slot's stored text. The other keys do nothing on a hold. <!-- TX --> |
+| MODE | The Modes list. | The mode's own settings. |
+| BAND | The band list. | Channel mode. |
+| BW | Opens the filter width for the knob. Each press steps through every width the mode allows, then Custom, then back to the narrowest. | The Spectrum panel. |
+| A/B | Swaps VFO A and B. | Copies A to B. Refused while keyed or tuning. |
+| SPLIT | Split on or off. | The CTCSS panel. |
+| AF | The Audio panel. | Mute. |
+| RF | The RF and IF panel. | The USB audio panel. |
+| R/X | Steps off, RIT, XIT, off. | The RIT and XIT panel. |
+| NR | Noise reduction. | The display choice. |
+| DSP | The DSP panel. | Noise reduction off. |
+| PA | The Power panel. | TX lock on or off. <!-- TX --> |
+| TUNE | The radio's own tuner on or off. | Tune carrier. Held off for now: see [chapter 5](05-transmitting.md). <!-- TX --> |
+| `.` | The DMR screen. DMR is groundwork only. | A carrier for tuning. Any key, PTT or 30 s ends it. <!-- TX --> |
+| Power | Cycles the meter shown. | Powers the radio off. |
+
+Gap: the sources say AF hold and NR hold act, but not exactly what they do. Volume 0 mutes the radio, and holding AF brings the last volume back (test.11 release notes). The NR hold's choices aren't listed. Check both on the radio.
+
+Gap: the keypad's long press for A-CALL is key-dependent: the stock uses keys 1 to 4 (RTTY 1 to 5), and the app's A-CALL has 8 slots. Which keys hold which slot is not in the sources.
+
+State of the keys: works, seen on a radio: the short presses of R/X and SPLIT and their panels, the band list recalling a band's memory, a frequency jump keeping the mode, and the dial kept through a restart. Built, not seen on a radio: the rest of the key table, including the holds, BW stepping through every width, volume 0 muting with AF hold bringing it back, and the PA key's panel. The holds that transmit (`.`, PA, TUNE, 1 to 4 for A-CALL) are covered in [chapter 5](05-transmitting.md). <!-- TX -->
+
+A USB keyboard on the radio's USB-A port works as on the stock firmware: F1 PA, F2 BAND, F3 BW, F4 RF gain, F6 MODE, F8 AF, F9 or ENTER MENU short, F10 MENU long, arrows.
+
+Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
+
+<!-- source: firmware/uikeys/uikeys.c (map_main), docs/stock-firmware.md §1, docs/public/release-notes-test11.md, docs/tester-guide.md -->
+
+## The panels
+
+A panel is a short list of settings a key opens. Turn the knob to pick a row, press to change it, press again to keep it.
+
+| Panel | Opened by | Rows |
+|---|---|---|
+| Audio | AF | Volume (0-30), Line out, Treble, Bass |
+| RF and IF | RF | RF gain, AGC (I to V, off), IF gain, Squelch, Preamp A/B |
+| Spectrum | BW hold | Span (48 to 1.5 kHz), Range (5 dB/div to 3 S/div), Waterfall speed |
+| DSP | DSP | NR, NR type (spectral or LMS), NR strength, NB, NB threshold, Auto notch, Manual notch, Notch, Notch width, TONE |
+| Power | PA | Power step (1-25, new setting starts at 5), Watt protection (1-50 W, default 20), TX range, Tune power |
+| CTCSS | SPLIT hold | TX tone, RX tone, Tone burst (off, 1750 Hz, 2135 Hz) |
+| USB audio | RF hold | Format (receive audio, or I/Q for SDR), USB/line in gain |
+| RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
+| CW keyer | Modes list, CW, ▶ | Speed (5-48 wpm), Keyer (iambic, reversed, straight), Pitch, Break-in |
+
+Each mode also has its own panel from MODE hold: SSB (AGC, Compressor, Mic gain), AM (AGC, Mic gain), FM (Squelch, Deviation, TX and RX tone, Mic gain), FreeDV (Submode, Squelch), DIGI (Sideband, AGC). The RTTY, PSK31, FT8, JS8 and WSPR panels have no settings of their own yet.
+
+XIT moves the transmit frequency only, and every TX rule checks the moved frequency. <!-- TX -->
+
+The USB audio panel's rows drive nothing yet (README, What doesn't work yet). Whether that still holds for the USB/line in gain row is not known.
+
+<!-- source: firmware/uikeys/uikeys.c (panels), docs/public/release-notes-test11.md, README.md -->
+
+## The main screen
+
+From the stock firmware's layout, and what OpenPMR adds:
+
+- The spectrum and waterfall, drawn by OpenPMR's own code. The filter's passband shows on the scope.
+- VFO A and B, the mode, the S-meter, and the one meter on the VFO line's right, chosen by the Power key: S units, dBm or supply volts.
+- A red power bar while you transmit, 0 to 25 W. Its reading is far too low until you set the Power meter scale (chapter 5). <!-- TX -->
+- The battery voltage, coloured by level. The clock, with seconds if you've turned them on (Settings › Position and time).
+- The T icon for the radio's own tuner: grey when off, white when on, green when matched, grey again when a tune failed. <!-- TX -->
+- A TX mark, and the reason when a key-up is refused (chapter 6). <!-- TX -->
+- The screen layout is a setting: 1/3, 2/5 (default), 1/2, waterfall only, spectrum only.
+
+The screen has a two-part notice, "TX off: hold PA. Muted: hold AF". Whether it fits on the screen hasn't been checked, and when it shows isn't described in the sources for this draft.
+
+Gap: this is not a picture of the screen. The project has no screenshots in the sources for this draft.
+
+State: the screen, the spectrum and the waterfall work (seen on a radio, 1 Dec 2026). The waterfall and scope code is OpenPMR's own and was checked against the old pictures on a computer only. The battery colours, the clock seconds, the red power bar and the T icon are built, not yet seen on a radio.
+
+<!-- source: docs/stock-firmware.md §1, docs/tester-guide.md, docs/settings-app.md §1, docs/public/release-notes-test11.md, README.md -->
+
+## The Apps grid
+
+Hold the knob or MENU on the main screen. A grid of tiles, four across, opens. Turn the knob to pick, press to open, press 1 to 9 to open that tile, hold MENU to go back. A second page follows the last tile.
+
+The tiles named in this project's notes: Settings (press 8), APRS, HFSS, TEXT, A-CALL, RADIO, MUSIC, ABOUT, GPS and FT8.
+
+- Settings: [chapter 4](04-settings.md).
+- APRS: a list of stations heard, newest first, with distance and direction once the GPS has a fix. Receive only. Set Settings › Modes' text decoder to APRS and tune FM to your local APRS frequency.
+- HFSS: frequency hopping. The knob's press turns hopping on or off. With no key in the slot it stays off and says why.
+- TEXT: opens the last text mode you used (CW, RTTY or PSK31).
+- A-CALL: sends a stored text in CW, RTTY or PSK31 from 8 slots, typed on the keypad. The slots start empty. <!-- TX -->
+- RADIO: the broadcast FM receiver. The knob steps 100 kHz. Seek, volume, 10 presets, no RDS. Hold a key on this screen to store a preset.
+- MUSIC: plays Bluetooth music and ends when you key up.
+- ABOUT: version, build, board, serial number, calibration source and licence. The knob picks a line, and a long line scrolls.
+- GPS: grid square, position, speed, heading, height, satellites, sunrise and sunset, and a compass. Whether your radio has a GPS or compass module is not known; without one it says "No GPS data".
+- FT8: the decoder screen. BAND tunes to the band's FT8 frequency. MENU calls CQ, and it answers by itself too: at most 5 calls, any key stops it, and the screen says why it stopped. <!-- TX -->
+
+Gap: the full list of tiles and their numbers is not in the sources for this draft. The Apps shown setting (all, or used ones first) changes their order.
+
+State: every tile above is built and tested on a computer. None is recorded as seen on a radio, and the GPS app and its compass need a module that this project doesn't know the test radio has. The scope and waterfall tiles' own pictures work (seen on a radio).
+
+Coming, in draft pull requests and not in any build: a voice keyer, the KEYER app (pull requests #164, #165, #171 and #190: it records received audio into a RAM clip, plays it back through every TX check, with a 5 s minimum gap between plays). <!-- TX -->
+
+<!-- source: docs/tester-guide.md, README.md, docs/screen-plan.md, docs/settings-app.md §1, firmware/uikeys/uikeys.c (the Power panel), commit 1bcffc35 (A/B hold), pull requests #164, #165, #171, #190 -->

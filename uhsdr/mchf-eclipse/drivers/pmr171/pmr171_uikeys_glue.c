@@ -247,6 +247,19 @@ static const BandInfo* band_file(uint32_t hz)
  * in use (uk_move_modes), which the new band's memory takes at the next save; the band
  * list's pick brings the band memory's mode. Entering the air band from outside it gives
  * AM, as before. The knob does not come here: tuned out of a band, it keeps that band. */
+static void band_modes(uk_modes_t want, bool jump, bool lsb)
+{   /* sb-digi: band_to's modes after the band memory's; in DIGI the codec's own pick, not the side the memory left */
+    if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || (jump && ts.cw_lsb != lsb))
+    {
+        ts.digital_mode = (uint8_t)want.digital;
+        if (jump)
+            ts.cw_lsb = lsb;
+        if (want.mode == DEMOD_DIGI)
+            Pmr171ModeKey_DigiStart();
+        RadioManagement_SetDemodMode((uint8_t)want.mode);
+    }
+}
+
 static void band_to(uint64_t hz, bool jump)
 {
     if (hz < st.lo) hz = st.lo;
@@ -270,14 +283,7 @@ static void band_to(uint64_t hz, bool jump)
         if (!RadioManagement_IsGenericBand(nb) && nb->band_mode < MAX_BANDS)
         {
             UiDriver_SelectBandMemory(v, nb->band_mode);
-            const uk_modes_t want = uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode });
-            if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || (jump && ts.cw_lsb != lsb))
-            {
-                ts.digital_mode = (uint8_t)want.digital;
-                if (jump)
-                    ts.cw_lsb = lsb;
-                RadioManagement_SetDemodMode((uint8_t)want.mode);
-            }
+            band_modes(uk_move_modes(jump, now, (uk_modes_t){ ts.dmod_mode, ts.digital_mode }), jump, lsb);
         }
     }
     if (ts.txrx_mode != TRX_MODE_TX && RadioManagement_IsGenericBand(RadioManagement_GetBand((uint32_t)hz))
@@ -692,6 +698,26 @@ static void nb_count_poll(void)
     at = HAL_GetTick();
 }
 
+/* ctl-rx: an open Audio or RF and IF panel follows Volume, RF gain and Squelch set elsewhere (the app, CAT). */
+static void rx_follow_poll(void)
+{
+    const uk_panel_t* p = uk_panel(st.panel);
+    if ((st.panel != UK_P_AF && st.panel != UK_P_RF) || p == NULL || list_drawn < 0 || ts.menu_mode)
+        return;
+    for (int i = 0; i < p->nrows; i++)
+    {
+        const uk_row_t* r = &p->row[i];
+        if (r->src != UK_SRC_RX || (r->ctl != RXP_SVOL && r->ctl != RXP_RFG && r->ctl != RXP_SQL))
+            continue;
+        const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, Pmr171Cat_RxGet(r->ctl), 0);
+        if (v != st.val[st.panel][i])
+        {
+            st.val[st.panel][i] = v;
+            draw_panel(i);
+        }
+    }
+}
+
 /* pa-panel: the Power panel follows a step set elsewhere (the app, CAT) while it is open. */
 static void pwr_poll(void)
 {
@@ -1058,6 +1084,7 @@ void Pmr171UiKeys_Poll(void)
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();
+    rx_follow_poll();
     Pmr171UiApps_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
     Pmr171UiModes_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
     if (Pmr171UiModes_Up())

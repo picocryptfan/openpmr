@@ -60,7 +60,7 @@ A release for any PMR-171 owner, not only testers, who installs from the Release
 - DMR jobs 3-10: they need the module sitting (work-plan 5.4). Our own Hamlib driver: held by the owner (STATUS Queue).
 - The 30 planned coverage rows (FreeDV, Olivia, FreeDATA, logging, clusters, TCI and more): each is a finished feature, so a 1.x release of its own.
 - A stock radio backed up from the app: the stock's settings in sector 14 stay untouched either way (STATUS Queue). Our own bootloader: not scheduled.
-- More power, or a PA limit above 70 °C: needs the PA photos and the heat run (thermal-review §4, pa-safety §4 job 6). A measured supply current: no ammeter now (power-watts Q8).
+- More power, or a PA limit above 70 °C: needs the heat run (thermal-review §4, pa-safety §3 B); the PA parts are known from the photos we have (pa-safety §4 job 6). A measured supply current: no ammeter now (power-watts Q8).
 - Tests on a TBR-119 or Q900: no unit to test on. The JS8 word list past 10,800 words: needs the flash room first (work-plan 4.4).
 - CI on every PR (issue #9): its author marks it low priority; merge checks run locally. The rest of the legacy purge: question 6.
 

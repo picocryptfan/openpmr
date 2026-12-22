@@ -80,3 +80,10 @@ test('capability hiding kept: those sections start hidden, and showing views nev
   assert.deepEqual(shown(), ['radio/connection']);
   assert.deepEqual(flags(), before, 'no section\'s own hidden flag changed');
 });
+
+test('dash-frame: the bar\'s dashboards, Radio first as the way back, each an existing view', () => {
+  assert.deepEqual(N.DASH_TABS.map(t => t.name), ['Radio', 'FT8', 'JS8', 'Text', 'CW', 'Pictures']);
+  assert.equal(N.DASH_TABS[0].addr, N.HOME);
+  for (const t of N.DASH_TABS) assert.equal(N.parse(t.addr), t.addr, t.name);
+  assert.match(html, /<nav id="dash-tabs" class="dash-tabs" aria-label="Dashboards"><\/nav>/);
+});

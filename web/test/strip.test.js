@@ -26,24 +26,25 @@ test('the shown mode is the row the radio reports, and the sideband comes from S
 });
 
 test('with no row from the radio, STATE\'s mode picks the row', () => {
-  const want = { 0: [0, 'LSB'], 1: [1, 'USB'], 2: [2, 'USB'], 3: [2, 'LSB'], 4: [3, ''], 5: [4, ''], 6: [11, 'LSB'], 7: [11, 'USB'] };
+  const want = { 0: [0, 'LSB'], 1: [1, 'USB'], 2: [2, ''], 3: [2, ''], 4: [3, ''], 5: [4, ''], 6: [11, 'LSB'], 7: [11, 'USB'] };
   for (const [mode, [row, sb]] of Object.entries(want)) {
     for (const reported of [null, undefined, -1, 21, 2.5]) assert.deepEqual(S.shown(reported, +mode), { row, fromRow: false, sideband: sb }, 'mode ' + mode);
     assert.equal(O.RADIO_MODES[row], ['LSB', 'USB', 'CW', 'CW', 'AM', 'FM', 'DIGI', 'DIGI'][mode]);
   }
 });
 
-test('the sideband choices send STATE modes that show that sideband; none for AM and FM', () => {
+test('the sideband choices send STATE modes that show that sideband; none for CW, AM and FM', () => {
+  assert.deepEqual(S.sidebands(2), []);   // round 5: CW has no sideband
+  assert.deepEqual(S.sidebands(3), []);
   assert.deepEqual(S.sidebands(4), []);
   assert.deepEqual(S.sidebands(5), []);
-  for (const mode of [0, 1, 2, 3, 6, 7]) {
+  for (const mode of [0, 1, 6, 7]) {
     const c = S.sidebands(mode);
     assert.deepEqual(c.map(x => x.name), ['LSB', 'USB']);
     assert.ok(c.some(x => x.mode === mode), 'mode ' + mode + ' is one of its own choices');
     for (const x of c) assert.equal(S.shown(null, x.mode).sideband, x.name);
-    if (mode > 1) for (const x of c) assert.equal(S.shown(null, x.mode).row, S.shown(null, mode).row);   // CW and DIG: the other side stays on its row
+    if (mode > 1) for (const x of c) assert.equal(S.shown(null, x.mode).row, S.shown(null, mode).row);   // DIG: the other side stays on its row
   }
-  assert.deepEqual(S.sidebands(2).map(x => O.MODES[x.mode]), ['CW-R', 'CW']);
   assert.deepEqual(S.sidebands(7).map(x => O.MODES[x.mode]), ['DIG-L', 'DIG-U']);
 });
 
@@ -97,14 +98,21 @@ test('the strip docks while control is held and undocks when it is not', () => {
 // nav-strip replaced app-strip's docking test: the strip no longer docks with control (sticky on a laptop, fixed above
 // the bar on a phone, only under body.held). The design puts it in the shell's own strip area at every size, held or
 // not, so changing views or control never moves it (docs/app-nav-design.md § 3). Only the notices still fold under body.held.
-test('the page: the strip holds the dial, step, mode, filter, power, meters and PTT, in the shell\'s strip area', () => {
+test('the page: the strip holds the dial, step, mode, filter, power and meters, in the shell\'s strip area; PTT is the bar\'s', () => {
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   const app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
-  const strip = html.slice(html.indexOf('<section id="strip"'), html.indexOf('</section>', html.indexOf('id="ptt"')));
-  for (const id of ['freq', 'step', 'mode', 'sideband', 'filter', 'power', 'm-sig', 'm-swr', 'm-fwd', 'm-bat', 'm-pa', 'm-bar', 'ptt', 'ptt-why'])
+  const strip = html.slice(html.indexOf('<section id="strip"'), html.indexOf('</section>', html.indexOf('<section id="strip"')));
+  for (const id of ['freq', 'step', 'mode', 'sideband', 'filter', 'power', 'm-sig', 'm-swr', 'm-fwd', 'm-bat', 'm-pa', 'm-bar'])
     assert.ok(strip.includes('id="' + id + '"'), id);
+  // dash-frame (docs/app-dashboard.md § 1, § 8): Hold to transmit and its reason moved to the bar, at its right end.
+  const dash = html.slice(html.indexOf('<header id="dash"'), html.indexOf('</header>', html.indexOf('<header id="dash"')));
+  for (const id of ['ptt', 'ptt-why']) assert.ok(dash.includes('id="' + id + '"') && !strip.includes('id="' + id + '"'), id + ' in the bar');
+  assert.ok(dash.indexOf('class="ptt-row"') > dash.indexOf('id="dash-utc"'), 'transmit at the bar\'s right end');
+  assert.match(html, /grid-template-areas: "dash dash dash" "side strip col" "side scope col";/);   // landscape: the bar on top, the screen (the strip, the scope under it) in the middle (dash-screen)
+  assert.match(html, /\(orientation: portrait\) \{[^]*?grid-template-areas: "dash dash" "strip strip" "scope scope" "side col";/);
   assert.ok(!html.includes('radio-mode') && !html.includes('Decoder mode'));
   const shell = html.indexOf('<main class="shell">');
+  assert.ok(shell < html.indexOf('<header id="dash"') && html.indexOf('<header id="dash"') < html.indexOf('<section id="strip"'), 'the bar first');
   assert.ok(shell < html.indexOf('<section id="strip"') && html.indexOf('<section id="strip"') < html.indexOf('<div class="side">'), 'the strip is the shell\'s, not the view column\'s');
   assert.ok(!html.includes('step-row'));
   const ctl = html.slice(html.indexOf('<div id="ctl">'), html.indexOf('<p id="status"'));
@@ -112,7 +120,7 @@ test('the page: the strip holds the dial, step, mode, filter, power, meters and 
   assert.match(html, /#strip \{ grid-area: strip;/);
   assert.match(html, /grid-template-areas: "strip strip strip" "side col scope";/);   // a laptop: one row across the top
   assert.match(html, /grid-template-areas: "strip strip" "side scope" "side col";/);   // 40-64rem: still across the top
-  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?grid-template-areas: "side" "scope" "col" "strip";/);   // a phone: above the bar
+  assert.match(html, /@media \(max-width: 40rem\) \{[^]*?grid-template-areas: "side" "scope" "col" "strip" "ptt";/);   // a phone: above the bar, Hold to transmit under it
   assert.ok(!/body\.held #strip/.test(html), 'the strip does not move with control');
   assert.match(html, /body\.held #ctl \{ display: flex; flex-wrap: wrap;/);   // the notices wrap (nav-polish: never cut off)
   assert.doesNotMatch(html, /body\.held #ctl \.notice p \{[^}]*(white-space: nowrap|text-overflow: ellipsis)/);
@@ -242,4 +250,56 @@ test('the sheets on a stand-in page: open, Esc, outside taps, Hold to transmit, 
     assert.equal(els['sb-power'].textContent, '2.5 W'); assert.equal(els['sb-power'].disabled, true);
     assert.equal(w.open(), null);
   } finally { globalThis.MutationObserver = was; }
+});
+
+// ctl-rx: Volume, RF gain and Squelch, the settings rows tied to the radio's panels
+test('ctl-rx: the three rows are the table\'s, with its ranges', () => {
+  const S = require('../strip.js');
+  const tab = fs.readFileSync(path.join(__dirname, '../../firmware/settings/settings.c'), 'utf8');
+  const row = re => { const m = tab.match(re); assert.ok(m, String(re)); return m; };
+  const v = row(/ST_KEY_NONE \+ (\d+), 1, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "Volume"/);
+  const r = row(/ST_KEY_NONE \+ (\d+), 3, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "RF gain"/);
+  const q = row(/\{ (304), 4, ST_NUM, 0, A, 1, (\d+), (\d+), (\d+), "FM squelch"/);
+  for (const [c, m, base] of [[S.rxCtl('vol'), v, 0x1000], [S.rxCtl('rfg'), r, 0x1000], [S.rxCtl('sql'), q, 0x4000]])
+    assert.deepEqual([c.item, c.min, c.max, c.step], [base + +m[1], +m[2], +m[3], +m[4]]);
+});
+test('ctl-rx: a change sends SET_VALUE on its row; answers and pushes show', () => {
+  const S = require('../strip.js');
+  assert.deepEqual(S.rxSet('rfg', 41.6), { type: O.T.SET_VALUE, fields: { item: 0x1000 + 59, value: 42 } });
+  assert.equal(S.rxSet('nope', 1), null);
+  assert.deepEqual(S.rxShown({ item: 0x1000 + 58, flags: 3, value: 0, min: 0, max: 30, text: 'muted' }),
+    { key: 'vol', value: 0, min: 0, max: 30, text: 'muted' });
+  assert.deepEqual(S.rxShown({ item: 0x1000 + 59, flags: 0, value: 20, min: 0, max: 0, text: '' }),
+    { key: 'rfg', value: 20, min: 0, max: 100, text: '20' });
+  assert.equal(S.rxShown({ item: O.MODE_ROW, flags: 1, value: 1 }), null);
+  assert.equal(S.rxShown(null), null);
+});
+test('ctl-rx: the Receive view has a labelled control for each', () => {
+  const S = require('../strip.js');
+  const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
+  for (const c of S.RX_CTL) {
+    const m = html.match(new RegExp('<label class="lab">' + c.name + ' <input type="range" id="rx-' + c.key + '" min="(\\d+)" max="(\\d+)" step="(\\d+)"'));
+    assert.ok(m, c.name);
+    assert.deepEqual([+m[1], +m[2], +m[3]], [c.min, c.max, c.step]);
+    assert.ok(html.includes('<output id="rx-' + c.key + '-v" for="rx-' + c.key + '">'));
+  }
+});
+
+// fix-78: a push while the user drags a control doesn't move it
+test('fix-78: a held control ignores pushes; others show', () => {
+  const S = require('../strip.js');
+  const s = S.rxShown({ item: 0x1000 + 58, flags: 0, value: 9, min: 0, max: 0, text: '' });
+  assert.equal(S.rxHeld({ vol: true }, s), null);
+  assert.equal(S.rxHeld({ vol: false, rfg: true }, s), s);
+  assert.equal(S.rxHeld({}, null), null);
+});
+
+test('app-mode-demo: the line beside the Mode list says why it is shut, and nothing once control is held', () => {
+  assert.match(S.modeWhy({ connected: false }), /Try the demo/);
+  assert.match(S.modeWhy(null), /Connect the radio/);
+  assert.match(S.modeWhy({ connected: true, access: O.Access.LISTEN }), /Ask for control/);
+  assert.match(S.modeWhy({ connected: true, access: O.Access.WAITING }), /Waiting for the radio/);
+  assert.equal(S.modeWhy({ connected: true, access: O.Access.CONTROL }), '');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');   // the page's first look says it too
+  assert.match(html, /<p id="mode-why"[^>]*>Connect the radio, or Try the demo, to pick a mode\.<\/p>/);
 });

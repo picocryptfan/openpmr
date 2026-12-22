@@ -62,7 +62,7 @@ int chan_summary_wire(uint16_t idx, uint8_t out26[26])
 /* CAT 0x41 wire record (24 bytes), layout from handler 0x0805E830:
  *   [0] rxMode  [1] txMode
  *   [2..5]  rxFreq BE   [6..9] txFreq BE
- *   [10] rxCTCSS  [11] txCTCSS
+ *   [10] txCTCSS  [11] rxCTCSS (TX first: a capture of the factory PC software, #126)
  *   [12..23] name (12) */
 int chan_read_wire(uint16_t idx, uint8_t out24[24])
 {
@@ -71,8 +71,8 @@ int chan_read_wire(uint16_t idx, uint8_t out24[24])
     out24[1] = r->tx_mode;
     wr_be32(&out24[2], r->rx_hz);
     wr_be32(&out24[6], r->tx_hz);
-    out24[10] = (uint8_t)r->rx_ctcss;
-    out24[11] = (uint8_t)r->tx_ctcss;
+    out24[10] = (uint8_t)r->tx_ctcss;
+    out24[11] = (uint8_t)r->rx_ctcss;
     memcpy(&out24[12], r->name, CHAN_NAME_LEN);
     return 0;
 }
@@ -80,7 +80,7 @@ int chan_read_wire(uint16_t idx, uint8_t out24[24])
 /* CAT 0x40 write payload (>=32 bytes), layout from handler 0x08066574:
  *   [0..1] index BE   [2] rxMode  [3] txMode
  *   [4..7] rxFreq BE  [8..11] txFreq BE
- *   [12] rxCTCSS  [13] txCTCSS   [14..25] name (12) */
+ *   [12] txCTCSS  [13] rxCTCSS   [14..25] name (12) */
 int chan_write_wire(uint16_t idx, const uint8_t p[32])
 {
     idx = clamp_idx(idx);
@@ -90,8 +90,8 @@ int chan_write_wire(uint16_t idx, const uint8_t p[32])
     r->tx_mode = p[3];
     r->rx_hz   = rd_be32(&p[4]);
     r->tx_hz   = rd_be32(&p[8]);
-    r->rx_ctcss = p[12];
-    r->tx_ctcss = p[13];
+    r->tx_ctcss = p[12];
+    r->rx_ctcss = p[13];
     memcpy(r->name, &p[14], CHAN_NAME_LEN);
 
     if (r->rx_hz != r->tx_hz)

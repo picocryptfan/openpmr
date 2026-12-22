@@ -152,7 +152,7 @@ enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 /* UK_SRC_SET rows (dead-keys): a Settings row by its config id (uk_set_key), read and set as the
  * link sets it (Pmr171UiApps_RowGet, Pmr171UiApps_RowSetLink); the row's range is the Settings row's. */
 enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
-    UK_SET_WATT_ON, UK_SET_WATT_HF, UK_SET_WATT_VU, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
+    UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR, UK_SETS };   /* keys-ind: the PA panel's */
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
  * 0x2A and 0x2C), in Hz, multiples of 20 within +-1200. RIT moves receive only (UHSDR's ts.rit_value),
@@ -207,11 +207,14 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n);
  * DIGI with that submode, DIGI is UHSDR's DIGI with none (the audio to and from the USB sound card).
  * A uk_mode is also its bit in the stored mask (id 553, the old press list), so a mode's number
  * never changes and a new mode takes the next free bit: FreeDV is bit 9, WSPR bit 10, DIGI bit 11.
- * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers. */
+ * The list's order (DIGI and FreeDV after FM, WSPR after FT8) is uk_mode_list, apart from the numbers.
+ * The sideband picks (store ids 992-994, sb-poweroff) are packed by these numbers too: add new modes at the end only. */
 enum uk_mode { UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_RTTY, UK_MD_PSK,
                UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI,
                UK_MD_FT4, UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX,   /* decoders-mode */
                UK_MODES };
+_Static_assert(UK_MD_RTTY == 5 && UK_MD_PSK == 6 && UK_MD_FT8 == 7 && UK_MD_DIGI == 11 && UK_MD_WEFAX == 19 && UK_MODES == 20,
+               "uk_mode numbers are stored (id 553, the sideband picks 992-994): add new modes at the end only");
 extern const char *const uk_mode_name[UK_MODES];   /* by uk_mode */
 extern const uint8_t uk_mode_list[UK_MODES];       /* the list's row -> uk_mode: the press order */
 unsigned uk_mode_row(unsigned m);                  /* uk_mode -> its row, 0 for one not in the list */
@@ -231,8 +234,19 @@ unsigned uk_mode_of(unsigned base, uint8_t v523);
  * such a mode on the other sideband flips the sideband and keeps the mode, and returns the new one
  * (1 LSB, 0 USB); picked on the sideband it already has, it leaves for plain SSB: -1, as every other pick. */
 int uk_sb_mode(unsigned m);
+/* sideband-free part 3: where mode m keeps its sideband. UK_SB_DMOD: the demod, LSB or USB (the codecs
+ * and the decoders on SSB audio: NavTex, DSC on HF, Feld Hell, SSTV, WeFax, mirrored on LSB); UK_SB_DIGI:
+ * UHSDR's ts.digi_lsb (RTTY, PSK, and since sb-digi plain DIGI and FreeDV, each its own pick); UK_SB_NONE: no sideband (AM, FM, APRS, and CW, its own mode with no
+ * sideband choice: sideband-free round 5). */
+enum { UK_SB_NONE = 0, UK_SB_DMOD, UK_SB_DIGI };
+int uk_sb_kind(unsigned m);
 int uk_sb_pick(const uint8_t *mem, unsigned m);
 void uk_sb_note(uint8_t *mem, unsigned m, int lsb);
+/* sb-poweroff: mem kept over power off in UK_SB_KEEP_IDS settings ids, 2 bits a mode (mem's 0, 1 or 2), 8 modes an
+ * id; uk_sb_restore puts them back, a pair of 3 and a mode with no sideband (CW too) as none */
+#define UK_SB_KEEP_IDS 3u
+void uk_sb_keep(uint16_t *keep, const uint8_t *mem);
+void uk_sb_restore(uint8_t *mem, const uint16_t *keep);
 int uk_sb_flip(unsigned was, int lsb_now, unsigned m);
 /* decoders-mode: a decoder comes on with its mode and goes off when the mode is left (the owner,
  * 7 Dec 2026). FT4 is 523's 2, Olivia its 8. uk_mode_dec: id 540's value for a mode (NavTex 1,

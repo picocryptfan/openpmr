@@ -83,6 +83,8 @@
   // Sending (cap bit 18). Each call is one operator's tap: nothing here sends on its own.
   const Js8Send = { STOP: 0, MSG: 1, HB: 2, CQ: 3, AUTO: 4 };
   const JS8_AUTO_ALL = 0x7F, JS8_TX_AUTO = 0x01, HZ_MIN = 200, HZ_MAX = 2900;
+  // JS8_TX flags bits 1-7: the automatic reply bits the radio holds (0 all off, and 0 from a radio before js8-auto-bit)
+  const autoBits = f => (f && f.flags >> 1) & JS8_AUTO_ALL;
   const JS8_RUNS = ['idle', 'waiting for its slot', 'key-up asked', 'sending'];
   // JS8_SEND: a message (directed, "@ALLCALL GRID?", or plain text), a heartbeat or a CQ at the audio offset in Hz;
   // answered by JS8_TX. Needs control; the radio's TX check decides each key-up.
@@ -114,7 +116,7 @@
     return parts.join(' ');
   }
   const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables,
-    Js8Send, JS8_AUTO_ALL, JS8_TX_AUTO, HZ_MIN, HZ_MAX, send, stop, setAuto, txLine };
+    Js8Send, JS8_AUTO_ALL, JS8_TX_AUTO, HZ_MIN, HZ_MAX, send, stop, setAuto, autoBits, txLine };
   root.OprotoJs8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

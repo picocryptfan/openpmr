@@ -14,7 +14,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | Key labels; linked view | 549; 550 | hide after 5 s, always on; never, when linked | hide; never |
 | | Screen layout | PMR171_SCREEN_LAYOUT (561) | 1/3, 2/5, 1/2, waterfall only, spectrum only | 2/5 |
 | | Apps shown (stored only) | 551 | all, used ones first | all |
-| | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (off; 5) |
+| | Key light; LED brightness | PMR171_KEY_LED; PMR171_LED_LEVEL | off, on; 0-5 | store (on; 5; `lights.h`: the stock's is off) |
 | | Signal in dBm | DISPLAY_DBM | off and UHSDR's two dBm readouts | off |
 | | Spectrum speed; waterfall speed; waterfall colours | SPEC_SCOPE_SPEED; WATERFALL_SPEED; WATERFALL_COLOR_SCHEME | UHSDR's | store |
 | | Scope smoothing | SPECTRUM_FILTER (82) | 1-20 | store |
@@ -26,6 +26,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX meter (menu-out-fix: the lower meter while transmitting) | METER_MODE (156) | SWR, audio, ALC | SWR |
 | | Knobs follow TX (menu-out-fix: on TX and back, the on-screen knob items switch between their RX and TX ones) | FLAGS1 (170), `bit TX_AUTOSWITCH_UI_DISABLE`, on = bit clear | off, on | on |
 | 2 Sound | Key beep; beep pitch | BEEP_LOUDNESS with FLAGS2_KEY_BEEP_ENABLE; KEYBOARD_BEEP_FREQ | off, 1-20; Hz | store (10) |
+| | Volume: the Audio panel's, 0 mutes (ctl-rx) | `ts.rx_gain[RX_AUDIO_SPKR].value`, no store id of its own | 0-30 | 16 |
 | | Volume limit; handset volume | MAX_VOLUME; PMR171_HVOL | UHSDR's; 50-80 in 2 | store (16); 73 |
 | | Line out level | LINEOUT_GAIN | UHSDR's | store |
 | | RX bass, treble | BASS_GAIN, TREBLE_GAIN | -20 to 20 dB | 2, 0 |
@@ -36,9 +37,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
 | | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
-| | Watt limit (TX) | none: ours (power-limit) | off, on | store 672 (on) |
-| | HF watt limit (TX) | none: ours | 1-50 W | store 673 (21 W) |
-| | VHF/UHF watt limit (TX) | none: ours | 1-50 W, from 100 MHz | store 674 (6 W) |
+| | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
 | | Tune power (TX) | TUNE_POWER_LEVEL | UHSDR's levels, keep current | keep current |
@@ -52,6 +51,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | AM TX filter (TX): off sends AM TX audio unfiltered | FLAGS1 (170), `bit AM_TX_FILTER_DISABLE`, on = bit clear | off, on | on |
 | | TX mutes line out (TX): off, with translation off or in CW, the line out carries a TX channel; on mutes it | FLAGS1 (170), `bit MUTE_LINEOUT_TX` | off, on | off |
 | 4 Receive | Tuning step | CONFIG_PMR171_TUNE_STEP (`uikeys`' table) | 1 Hz to 1 MHz, 7 steps | 100 Hz |
+| | RF gain: the RF and IF panel's (ctl-rx) | `pmr171_rfg`, no store id of its own | 0-100 in 2; 0-48 with preamp B | 40 |
 | | AGC; AGC threshold | AGC_WDSP_MODE; AGC_WDSP_THRESH | UHSDR's 6; -20 to 120 dB | 2; store |
 | | NB level; NB time | NB_SETTING; PMR171_NB_TC | UHSDR's | 0; store |
 | | NR strength; NR type; LMS gain | DSP_NR_STRENGTH; PMR171_NR_TYPE; PMR171_LMS_GAIN | UHSDR's; spectral, leaky LMS; 1 to max | store; spectral; store |
@@ -81,7 +81,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | FT8: decoding, TX watchdog, station (call and grid, text) | PMR171_FT8, PMR171_FT8_WD, PMR171_FT8_STATION (8 words) | UHSDR's; text | store; empty |
 | | Olivia: pair, centre | "OLIVIA PAIR", "OLIVIA CENTRE" | 16 pairs; 500-2500 Hz | store |
 | | WeFax: lines a minute, IOC; text decoder | PMR171_WEFAX_LPM, _IOC (660-661); PMR171_DECODER | 60, 90, 120, 240; 576, 288; UHSDR's | 120; 576; store |
-| | CW offset (TX), menu-out-fix | CW_OFFSET_MODE (173) | TX, RX, shift | store |
+| | CW offset (TX), menu-out-fix: hidden since #130 (its choices no longer change anything; `development/hidden-settings.md`) | CW_OFFSET_MODE (173) | TX, RX, shift | store |
 | | CW beacon: on (TX; stopping it never refused), mode (TX), dot length (TX) | `Pmr171CwBeacon_Start`, not kept; PMR171_CW_BEACON_MODE (662), _DOT (663) | off, on; off, QRSS, DFCW; 1-120 s | off; store (off; 3 s) |
 | | Koch trainer: on, lesson, speed, overall speed (sidetone only) | `Pmr171Koch_Start`, not kept; PMR171_KOCH_LESSON (664), _WPM (665), _EFF (666) | off, on; 1-39; 5-60 wpm; none, 1-60 wpm | off; store (1; 20; none) |
 | | LSB/USB auto | LSB_USB_AUTO_SELECT (175) | off, on, on with USB on 60m | store |
@@ -105,8 +105,10 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | CAT in sandbox: on, frequency changes by CAT do not switch bands or change the frequencies set by hand | FLAGS1 (170), `bit CAT_IN_SANDBOX`, no store id of its own | off, on | off |
 | 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
 | | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
+| | Tuner search: the stock's (bypass read first, then stops at the first SWR within 5 % of SWR matched) or ours (long, on towards 1.2) | PMR171_TUNER_SEARCH (877) | stock, long | store (stock) |
 | | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
 | | Tuner state (TX): what the tuner is doing now, read only | PMR171_TUNER_MATCH (571) | info: bypassed, a band's match, or none | none |
+| | Clear tuner memory (TX group): clears every saved tuner match after a second press; refused during TX and during a tune. The memory: 24 matches, one for each part of a band (±0.5 % of the frequency it was stored at), in ids 571-618, 2 each; 879 marks the form. Today's one match per band is carried over as that band's fallback | none (an action) | action | none |
 | 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
 | | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | off, on; a range, memories; start 0-999999 kHz (0 is the dial); end 0-999999 kHz (0 is 19 steps above the start); step 1-1000 kHz; first and last memory 1-1000; rate 1-50 a second (1, 2, 4, 5, 8, 10, 20, 25, 40, 50); keyed, stock order; auto, GPS only, bursts only; hold 5-300 s in 5 | off; a range; dial; auto; 25 kHz; 1; 10; 10; keyed; auto; 30 s |
 | 11 System | Firmware update (USB); import channels; load channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
@@ -126,7 +128,7 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 
 Dropped, with why (UHSDR's ids, so nothing else changes):
 - Touchscreen via Menu (6): no touch panel. SI570, HMC1023 (6), Si5351a PLL reset, TCXO (2), I2C bus speeds (2), step and band button swaps: not on this board (TCXO: checked in integ-11, nothing in the image reads it; the store keeps it, on the rows check's NOT_READ list).
-- FT817 clone TX and RX, CAT-DIQ-FREQ-XLAT, CAT in sandbox, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
+- FT817 clone TX and RX, TX audio via USB, show gains, debug info display, Rst Conf EEPROM, backup and restore config: test aids or EEPROM writers; our link, CAT and the web app's backup file do these, and our firmware never writes the EEPROM.
 - Filter Selection (14): the BW key steps every path, as the stock does.
 - Per-band power adjust (30), coupling (11), Pwr. Det. Null, FWD/REV swap: the stock's calibration, shown read only in System. IQ balance and phase (24), Freq. Calibrate, Voltmeter Cal. and dBm calibrate came back in System (menu-out-fix): the image reads them.
 - Scope, meter and waterfall-grid colours (7), menu inverse scrolling, step marker, filter width display, spectrum size, filter, AGC adjust and divisions: the main view's layout table sets them. (The TX carrier colour, frequency font, S-meter attack and decay and TX meter came back as rows in menu-out-fix: the image reads them.)

@@ -9,7 +9,7 @@ const path = require('node:path');
 const out = path.resolve(process.argv[2] || 'walk-out');
 const browser = process.argv[3] || '/usr/bin/chromium';
 const url = 'file://' + path.resolve(__dirname, '../web/index.html');
-const ACT = { cw: 'cw-clear', koch: 'koch-play', channels: 'ch-read', ft8: 'ft8-clear', wefax: 'wefax-add', js8: 'js8-clear',
+const ACT = { cw: 'cw-send', koch: 'koch-play', channels: 'ch-read', ft8: 'ft8-clear', wefax: 'wefax-add', js8: 'js8-clear',
   dec: 'dec-clear', sats: 'sat-list-btn', log: 'log-new', settings: 'set-read', access: 'ask', operator: 'op-accept' };
 fs.mkdirSync(out, { recursive: true });
 const prof = fs.mkdtempSync(path.join(out, 'profile-'));

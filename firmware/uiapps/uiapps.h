@@ -14,18 +14,18 @@
 #include <stdint.h>
 #include "settings.h"
 
-enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL, UA_V_FM, UA_V_MUSIC };
+enum ua_view { UA_V_NONE = 0, UA_V_APPS, UA_V_SET, UA_V_LINKS, UA_V_SWR, UA_V_APP, UA_V_LINKED, UA_V_KEYS, UA_V_SETPAGE, UA_V_ABOUT, UA_V_GPS, UA_V_HOP, UA_V_APRS, UA_V_ACALL, UA_V_FM, UA_V_MUSIC, UA_V_KEYER };
 
 /* What an app opens: one of our screens, or the vApp page that says it isn't built. */
-enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL, UA_K_FM, UA_K_MUSIC };
+enum ua_kind { UA_K_NOT_BUILT = 0, UA_K_SET, UA_K_LINKS, UA_K_SWR, UA_K_KEYS, UA_K_ABOUT, UA_K_GPS, UA_K_FT8, UA_K_TEXT, UA_K_HOP, UA_K_APRS, UA_K_ACALL, UA_K_FM, UA_K_MUSIC, UA_K_KEYER };
 typedef struct { const char *name, *code, *what; uint8_t kind; } ua_app_t;
-#define UA_APPS      14u
+#define UA_APPS      15u
 #define UA_PER_PAGE  12u
 extern const ua_app_t ua_apps[UA_APPS];
 /* dead-settings-3: Apps shown (551). 0 shows the apps in their own order; 1 puts the used ones first, by a use count
- * kept in the store (ids 819-825, two 8-bit counts a word), so the order survives a restart. A slot is a place on the
- * apps screen; ua_state_t.app stays the app's own index. */
-#define UA_USE_WORDS 7u
+ * kept in the store (ids 819-825 and 991, two 8-bit counts a word), so the order survives a restart. A slot is a place on
+ * the apps screen; ua_state_t.app stays the app's own index. */
+#define UA_USE_WORDS 8u
 extern uint8_t ua_apps_order;
 extern uint16_t ua_app_use[UA_USE_WORDS];
 unsigned ua_use_count(unsigned app);
@@ -127,6 +127,7 @@ enum ua_act {
                       * moved), UA_ACL_KEY (another key): the glue ends a run on any of them first (firmware/acall) */
     , UA_A_FM        /* RADIO: arg fa_pack(fa_key(...)); the glue applies it (fmapp.h) */
     , UA_A_MUSIC     /* MUSIC: arg mu_pack(mu_key(...)); the glue applies it (musicapp.h) */
+    , UA_A_KEYER     /* KEYER: arg ka_pack(ka_key(...)), every key: the glue applies it with ka_step (keyerapp.h) */
     , UA_A_ACT       /* settings-g11: SET's other action rows, arg the table row: the glue does it (a replacing one asks once more) */
 };
 /* A-CALL: the fields the knob changes: the mode, COUNT, DELAY, then each slot's enable */

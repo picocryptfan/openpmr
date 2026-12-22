@@ -103,7 +103,7 @@ int cat_rsel_from_cat(uint8_t m, struct cat_rsel *s)
     case CAT_M_USB:  s->mode = CAT_RM_USB;  return 1;
     case CAT_M_LSB:  s->mode = CAT_RM_LSB;  return 1;
     case CAT_M_CWR:  s->mode = CAT_RM_CW;   s->cw_lsb = 0; return 1;
-    case CAT_M_CWL:  s->mode = CAT_RM_CW;   s->cw_lsb = 1; return 1;
+    case CAT_M_CWL:  s->mode = CAT_RM_CW;   s->cw_lsb = 0; return 1;   /* CW has no side: CW-L is CW */
     case CAT_M_AM:   s->mode = CAT_RM_AM;   return 1;
     case CAT_M_NFM:  s->mode = CAT_RM_FM;   return 1;
     case CAT_M_DIGI: s->mode = CAT_RM_DIGI; return 1;
@@ -118,7 +118,7 @@ int cat_rsel_from_link(uint8_t m, struct cat_rsel *s)
     if (m > 7u)
         return 0;
     s->mode = rm[m];
-    if (m == 2u || m == 3u) s->cw_lsb = m == 3u;
+    if (m == 2u || m == 3u) s->cw_lsb = 0;   /* CW has no side: CW-R is CW */
     if (m == 6u || m == 7u) s->digi_lsb = m == 6u;
     return 1;
 }
@@ -126,16 +126,12 @@ int cat_rsel_from_link(uint8_t m, struct cat_rsel *s)
 uint8_t cat_rsel_to_cat(const struct cat_rsel *s)
 {
     static const uint8_t m[CAT_RM_COUNT] = { CAT_M_LSB, CAT_M_USB, CAT_M_CWR, CAT_M_AM, CAT_M_NFM, CAT_M_DIGI };
-    if (s->mode == CAT_RM_CW && s->cw_lsb)
-        return CAT_M_CWL;
     return s->mode < CAT_RM_COUNT ? m[s->mode] : CAT_M_USB;
 }
 
 uint8_t cat_rsel_to_link(const struct cat_rsel *s)
 {
     static const uint8_t m[CAT_RM_COUNT] = { 0, 1, 2, 4, 5, 7 };
-    if (s->mode == CAT_RM_CW && s->cw_lsb)
-        return 3;
     if (s->mode == CAT_RM_DIGI && s->digi_lsb)
         return 6;
     return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;
@@ -206,6 +202,11 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     const uint8_t h = remap(fr);
     if (h == CAT_CMD_NONE)
         return;
+    if (h == CAT_IDENTIFY) {                   /* ours: changes nothing     */
+        static const uint8_t id[CAT_IDENT_LEN] = { 'O', 'P', 'M', 'R', CAT_IDENT_VERSION };
+        reply(c, CAT_IDENTIFY, id, sizeof id);
+        return;
+    }
     if (h > CAT_CMD_MAX) {                     /* 0x68, 0x6A-0xFF: echo     */
         echo(c, fr);
         return;
@@ -504,7 +505,7 @@ uint8_t cat_power_step(uint8_t range, uint8_t d0)
 {
     const uint8_t v = cat_power_scale(range, d0);
     const unsigned w = range ? v * 25u / 10u : v * 25u / 20u;   /* power-steps-3: the step of the same drive, rounded down */
-    const uint8_t s = (uint8_t)(range && w > 12u ? 12u : w > 25u ? 25u : w);
+    const uint8_t s = (uint8_t)(w > 25u ? 25u : w);   /* range-1-hold: range 1 to 25 too (issue #15) */
     return s < 1u ? 1u : s;
 }
 
@@ -513,6 +514,11 @@ uint8_t cat_po_bar(uint8_t range, float w)
     const float v = w * (range == 1 ? 70.0f : 16.0f);
     if (!(v > 0.0f)) return 0;
     return v >= 127.0f ? 127 : (uint8_t)v;   /* truncated, as the stock's vcvt.u32 */
+}
+
+uint8_t cat_po_bar_w(uint8_t range, float shown_w)
+{
+    return cat_po_bar(range, shown_w / (range == 1 ? 10.29f : 14.12f));   /* full at about 112 W or 18.7 W shown */
 }
 
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count)
@@ -545,9 +551,17 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface,
         return;
     c->active = iface;
     cat_frame_t fr;
-    for (size_t i = 0; i < n; i++)
-        if (cat_parser_feed(&c->parser[iface], bytes[i], &fr))
+    const bool timed = c->ops->now_ms != NULL;
+    const uint32_t now = timed ? c->ops->now_ms() : 0;
+    cat_parser_t *p = &c->parser[iface];
+    for (size_t i = 0; i < n; i++) {
+        bool got = timed ? cat_parser_feed_at(p, bytes[i], now, &fr)
+                         : cat_parser_feed(p, bytes[i], &fr);
+        while (got) {                          /* every frame the byte completed */
             handle(c, &fr);
+            got = cat_parser_next(p, &fr);
+        }
+    }
 }
 
 void cat_push_status(struct cat_ctx *c)
@@ -565,7 +579,7 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
     case CAT_FILTER:      out[0] = (struct cat_ctl_set){ CAT_CTL_FILTER, v };            return 1;
     case CAT_NR:          out[0] = (struct cat_ctl_set){ CAT_CTL_NR, v != 0 };           return 1;
     case CAT_NB:          out[0] = (struct cat_ctl_set){ CAT_CTL_NB, v != 0 };           return 1;
-    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, 31 - v };   return 1;
+    case CAT_SPEC_RATE:   out[0] = (struct cat_ctl_set){ CAT_CTL_SPEC_SPEED, cat_spec_speed(v) }; return 1;
     case CAT_XIT:         out[0] = (struct cat_ctl_set){ CAT_CTL_XIT, v };               return 1;
     case CAT_ATU:         out[0] = (struct cat_ctl_set){ CAT_CTL_TUNE, v >= 2 };         return 1;
     case CAT_CTCSS:
@@ -574,6 +588,28 @@ uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2])
         return 2;
     default: return 0;
     }
+}
+
+int32_t cat_spec_speed(int32_t d)
+{
+    if (d == 31)
+        return 0;                                /* ours: off */
+    return 31 - (d < 1 ? 1 : d > 30 ? 30 : d);   /* the stock's 0x0805829c: 31 - clamp(d0, 1, 30) */
+}
+
+uint8_t cat_p_spec_speed(uint8_t speed)
+{
+    return speed <= 30 ? (uint8_t)(31 - speed) : 0;   /* the stock: 31 - stored; off (0) reads 31 */
+}
+
+uint8_t cat_ref_level(int32_t d)
+{
+    return (uint8_t)(d < 1 ? 1 : d > 20 ? 20 : d);
+}
+
+uint8_t cat_p_ref(uint8_t level)
+{
+    return level;   /* the stock stores 21 - d0 (0x08058266) and reports 21 - stored: d0 */
 }
 
 void cat_clock_clamp(const uint8_t d[6], uint8_t t[6])

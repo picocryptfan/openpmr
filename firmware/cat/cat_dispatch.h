@@ -58,6 +58,8 @@ struct cat_radio_ops {
     bool (*in_tx)(void);
     /* the 32-bit value 0x66 reports (stock 0x0806d88c; guess: a tick)      */
     uint32_t (*tick)(void);
+    /* a millisecond clock for the parsers' idle drop (CAT_IDLE_MS); NULL: none */
+    uint32_t (*now_ms)(void);
     /* 0x55-0x59, 0x60-0x64: the stock's calibration value `id` (cat_cal_id) for
      * the current band. Get, and set in RAM only, clamped to the radio's own
      * range: never a flash or EEPROM write. NULL cal_get: no reply.          */
@@ -118,16 +120,19 @@ uint8_t cat_power_percent(uint8_t range, uint8_t v);
  * of count, wrapping; any other d0 leaves it. */
 /* power-steps-3: 0x28's value as our step 1-25 (step / 25 of the row), rounded down, never more
  * drive: range 0 the stock's S0 = d0 / 5 (0-20) as S0 x 25 / 20; range 1 its S1 = d0 / 10 of /10
- * as S1 x 25 / 10, at most 12; the stock's 0 (no drive) is step 1. */
+ * as S1 x 25 / 10, to 25 at the stock's S1 10 (range-1-hold); the stock's 0 (no drive) is step 1. */
 uint8_t cat_power_step(uint8_t range, uint8_t d0);
 uint8_t cat_power_range_step(uint8_t range, uint8_t d0, uint8_t count);
 /* cat-fill-2: 0x0B d22 in TX, the stock's power bar (0x0804f1a4-0x0804f1ba): forward W x 16 in
  * power range 0, x 70 in range 1 (the literal at 0x0804f378), truncated. The stock keeps the
  * low byte, so it wraps past 255 W-units and runs into d22's TX bit past 127; ours stops at 127. */
 uint8_t cat_po_bar(uint8_t range, float w);
+/* meter-fit-2: the bar from the shown watts (the counts curve): as the stock's for the same shown watts, W x 16 / 14.12
+ * in range 0, W x 70 / 10.29 in range 1 (the stock shows 14.12 x F and 10.29 x F; docs/stock-firmware.md:193) */
+uint8_t cat_po_bar_w(uint8_t range, float shown_w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
- * 0x19, 0x1A NR, NB on or off; 0x24 31 - d0 the spectrum speed (0x2E byte 16 reads 31 - speed);
+ * 0x19, 0x1A NR, NB on or off; 0x24 the spectrum speed by cat_spec_speed (0x2E byte 16 reads d0);
  * 0x26 d0 the TX tone, d1 the RX tone (d2, the stock's +0x230, not known: kept); 0x2A the XIT steps;
  * 0x21 the TUNE key, short for d0 0-1, long (a tune that keys TX) for 2 (stock 0x0805d29c, 0x08057618).
  * Returns how many were written to out. */
@@ -135,6 +140,16 @@ enum cat_ctl { CAT_CTL_COMP, CAT_CTL_FILTER, CAT_CTL_NR, CAT_CTL_NB, CAT_CTL_SPE
                CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_COUNT };
 struct cat_ctl_set { uint8_t ctl; int32_t v; };
 uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2]);
+/* 0x24 d0 as the spectrum speed, and the speed as 0x2E byte 16: the stock's 31 - clamp(d0, 1, 30)
+ * (0x0805829c) and 31 - speed (bw-cat-trace.md:32), so a set reads back clamped to 1-30; ours adds
+ * d0 31 as off (speed 0), which reads back 31. */
+int32_t cat_spec_speed(int32_t d);
+uint8_t cat_p_spec_speed(uint8_t speed);
+/* 0x23 d0 as the reference level, and the level as 0x2E byte 15: the stock stores 21 - clamp(d0, 1, 20)
+ * (0x08058258-0x0805826c) and reports 21 - stored (bw-cat-trace.md:32), so a set reads back clamped
+ * to 1-20. Ours keeps the level itself (1 = the lowest floor) and reports it. */
+uint8_t cat_ref_level(int32_t d);
+uint8_t cat_p_ref(uint8_t level);
 /* 0x52's six bytes clamped as the stock (0x08058880): year 0-99, month 1-12, day 1-31, hour 0-23,
  * minute and second 0-59. */
 void    cat_clock_clamp(const uint8_t d[6], uint8_t t[6]);
@@ -178,6 +193,11 @@ enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
  * it, 0x67 sets it (clamped to 0-7).  6 is likely the PMR-171 (guess, from
  * the brand-name order, docs/hardware-reference.md). */
 #define CAT_MODEL_ID_DEFAULT  6u
+/* 0xF0 (ours): the reply's data, "OPMR" then the layout version.  1: 0x0B
+ * d21 bit 6 is the tuner setting.  The stock has no handler above 0x67, so a
+ * host tells the two apart by the reply: this one, or an echo or nothing. */
+#define CAT_IDENT_VERSION     1u
+#define CAT_IDENT_LEN         5u
 #define CAT_BAND_NONE         0xFFu
 
 /* 0x1D data byte -> stock band index for a board model, CAT_BAND_NONE when the
@@ -216,7 +236,8 @@ int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
  * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
  * these (SAM reads as AM; a mode none of these is CAT_RM_COUNT, read back as USB). */
 enum cat_rmode { CAT_RM_LSB, CAT_RM_USB, CAT_RM_CW, CAT_RM_AM, CAT_RM_FM, CAT_RM_DIGI, CAT_RM_COUNT };
-struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: CW-L (CAT) or CW reverse (link) */
+struct cat_rsel { uint8_t mode, cw_lsb, digi_lsb; };   /* cw_lsb: always 0, CW has no side (sideband-free round 5):
+                                                         * CAT's CW-L and the link's CW-R set CW, read back as CW */
 /* A wire mode into s, the sides it doesn't name kept: 1, or 0 for no radio mode (CAT's WFM, PKT, DMR,
  * anything past DMR; the link's past 7), s untouched.  CAT's DIGI keeps DIGI's side. */
 int     cat_rsel_from_cat(uint8_t cat_mode, struct cat_rsel *s);

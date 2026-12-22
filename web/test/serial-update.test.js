@@ -159,14 +159,26 @@ class FakeRadio {
   }
 }
 
+// The page's wait for an ACK is a real-clock timer, and a run that times out sends the chunks again. The stand-in answers
+// on setImmediate, so a host stall longer than the wait made a late ACK lose to the timer (a forced 150 ms stall failed
+// "write over Bluetooth"). Most tests never need the wait to run out, so it is 1.5 s; only a test that loses an ACK on
+// purpose asks for a short one (ackMs). A dropped link still ends a write after one wait.
+const ACK_MS = 1500;
+// The confirm and restart waits run on the real clock too. The stand-in presses ▶ 5 ms after UPDATE_BEGIN and restarts
+// 5 ms after the image checks out, but the handoff takes host time: from the BEGIN answer to the writer's first state
+// was 0.3 s over Bluetooth and 1 s over USB with this file alone at load 21 on 8 CPUs, and a 2 s confirm wait ran out
+// under load ("The radio didn't start the update"). No test here waits on either running out except the one that
+// never presses (confirmMs: 50), so both stay at the page's own scale.
+const CONFIRM_MS = 45000, DONE_MS = 60000;
+
 // the page's side: one link at a time, reopened by reconnect() (no picker) unless the radio is down
 function rig(o = {}) {
   const radio = new FakeRadio(o), store = I.memoryStore();
   let s = null;
   const open = async () => { s = new L.Session(radio.transport(), { replyMs: 2000 }); await s.open(); return true; };
   const opts = { store, session: () => s, reconnect: () => (s && s.connected ? Promise.resolve(true) : open().catch(() => false)),
-    bluetooth: () => !!o.bluetooth, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), ackMs: 100, linkCapMs: 300,
-    confirmMs: o.confirmMs || 2000, doneMs: 3000 };
+    bluetooth: () => !!o.bluetooth, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 5))), ackMs: o.ackMs || ACK_MS, linkCapMs: 300,
+    confirmMs: o.confirmMs || CONFIRM_MS, doneMs: DONE_MS };
   return { radio, store, opts, open, upd: new S.SerialUpdate(opts), session: () => s };
 }
 const NEW = image(2 * SECTOR + 5000, 7);
@@ -256,7 +268,7 @@ test('write over Bluetooth: a window of 4, the link stays up, HELLO again to the
 
 test('a bad CRC and a lost chunk: the radio\'s next offset sent again, the image whole', async () => {
   let n = 0;
-  const r = await backedUp({ hook: (radio, fr, f) => {
+  const r = await backedUp({ ackMs: 100, hook: (radio, fr, f) => {   // the lost chunk is found by the ACK wait running out
     if (fr.type !== T.UPDATE_CHUNK) return true;
     n++;
     if (n === 5) { f.crc ^= 1; }                            // damaged on the way
@@ -349,7 +361,7 @@ function appRig(o) {
   const win = { pmrApp: { session: () => s,
     reconnect: () => R.reconnect({ last: me, session: () => s, connect, ports: async () => (radio.down ? [other] : [other, me]) }) } };
   const upd = new S.SerialUpdate({ store, session: () => R.updateSession(win, null), reconnect: R.updateReconnect(win),
-    bluetooth: () => false, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 50))), ackMs: 100, confirmMs: 2000, doneMs: 10000 });
+    bluetooth: () => false, sleep: ms => new Promise(r => setTimeout(r, Math.min(ms, 50))), ackMs: ACK_MS, confirmMs: CONFIRM_MS, doneMs: DONE_MS });
   return { radio, store, upd, win, startUps, opened };
 }
 

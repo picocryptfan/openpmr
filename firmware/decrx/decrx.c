@@ -155,7 +155,9 @@ bool decrx_open(struct decrx *d, uint8_t mode, uint32_t tap_rate, decrx_text_cb 
     case DECRX_NAVTEX: { struct navtex_cfg c; navtex_cfg_default(&c, (float)d->fs); return navtex_init(&d->u.nav, &c, decrx_navtex_ev, d); }
     case DECRX_DSC_HF: { struct dsc_cfg c; dsc_cfg_hf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
     case DECRX_DSC_VHF: { struct dsc_cfg c; dsc_cfg_vhf(&c, (float)d->fs); return dsc_init(&d->u.dsc, &c, decrx_dsc_call, d); }
-    case DECRX_APRS: { struct afsk_cfg c; afsk_cfg_bell202(&c, (float)d->fs); hdlc_rx_init(&d->u.pkt.h); return afsk_demod_init(&d->u.pkt.m, &c); }
+    case DECRX_APRS: { struct afsk_cfg c; afsk_cfg_bell202(&c, (float)d->fs);
+        hdlc_multi_init(&d->u.pkt.h, AFSK_SLICERS, (uint32_t)(HDLC_MULTI_BITS * c.fs / c.baud), decrx_packet_frame, d);
+        return afsk_demod_init(&d->u.pkt.m, &c) && afsk_demod_slicers(&d->u.pkt.m, AFSK_SLICERS); }
     default: { struct hell_cfg c; hell_cfg_default(&c, (float)d->fs); return hell_rx_init(&d->u.hell, &c, NULL, 0, decrx_hell_col, d); }
     }
 }
@@ -199,8 +201,9 @@ void decrx_feed(struct decrx *d, const float *x, size_t n)
         case DECRX_WEFAX: wefax_rx_feed(d->wefax, y, m); break;
         case DECRX_APRS:
             for (size_t i = 0; i < m; i++) {
-                const int bit = afsk_demod_feed(&d->u.pkt.m, y[i]);
-                if (bit >= 0) hdlc_rx_bit(&d->u.pkt.h, bit, decrx_packet_frame, d);
+                int bits[AFSK_SLICERS_MAX];
+                afsk_demod_feed_n(&d->u.pkt.m, y[i], bits);
+                hdlc_multi_feed(&d->u.pkt.h, bits);
             }
             break;
         default: return;

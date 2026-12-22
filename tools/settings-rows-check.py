@@ -90,6 +90,7 @@ INTERNAL = [
     'PMR171_APP_USE_4',
     'PMR171_APP_USE_5',
     'PMR171_APP_USE_6',
+    'PMR171_APP_USE_7',
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
     # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);
     # the TX range's Regional mirror and the one-time SWR step flag (ui_configuration.c); the notch buffer and taps, whose

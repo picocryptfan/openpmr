@@ -4,6 +4,7 @@
  * edges, reflected above forward and no forward.
  */
 #include <math.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 #include "meters.h"
@@ -114,9 +115,18 @@ static double stock_w(unsigned count)
                     : -0.0338205168744131 + 5.02584652062682 * u - 106.610490958242 * u * u + 853.156505329744 * u * u * u;
 }
 
+/* meter-fit: the PMR-171 row with no counts curve: the shown watts are the stock's x the scale, as before */
+static const meters_board_t *nocurve(void)
+{
+    static meters_board_t r;
+    r = *meters_board(METERS_PMR171, 0);
+    r.fwd_curve_a = 0.0f;
+    return &r;
+}
+
 static void test_meter_scale(void)
 {
-    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    const meters_board_t *b = nocurve();   /* meter-fit-2: the stock x scale path, which a curve row no longer takes */
     const unsigned fwd[] = { 300, 800, 1500, 2600, 4000 };
     const uint16_t scales[] = { 100, 230, 2300, 4000 };
     for (unsigned i = 0; i < 5; i++)
@@ -153,6 +163,7 @@ static void test_meter_scale(void)
      * own watts and the shown (scaled) watts; the meter shows the scaled watts */
     meters_t m;
     meters_init(&m, METERS_PMR171, 0);
+    m.b = nocurve();   /* meter-fit: this test is of the stock's watts x the scale */
     CHECK(m.meter_scale == METERS_SCALE_DEFAULT, "init scale %u", m.meter_scale);
     m.meter_scale = 2300;
     bool done = false;
@@ -160,6 +171,15 @@ static void test_meter_scale(void)
         done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
     CHECK(done && m.trip_fwd_w > 22.9f && m.trip_fwd_w < 23.4f, "watt limit reads %.2f W at scale 2300, want the shown 23 W", m.trip_fwd_w);
     CHECK(m.pwr.fwd_w > 22.9f, "meter reads %.2f W, want 23", m.pwr.fwd_w);
+    /* watt-protect: K in the model row (14.12, not measured yet); a low meter scale can't lift the limit's reading
+     * under K x the stock's watts */
+    CHECK(m.b->limit_x100[0] == 1412u && m.b->limit_measured == 0, "PMR-171 row: K %u, measured %u", m.b->limit_x100[0], m.b->limit_measured);
+    m.meter_scale = METERS_SCALE_MIN;
+    done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, (uint16_t)c1, 0, 100, 100, 100, 100);
+    CHECK(done && m.trip_fwd_w >= 14.12f * m.pwr.fwd_x1_w * 0.999f && m.trip_fwd_w > 2.0f * m.pwr.fwd_w,
+          "scale 50: the limit reads %.2f W, K x %.3f, over the shown %.2f W", m.trip_fwd_w, m.pwr.fwd_x1_w, m.pwr.fwd_w);
     /* fm-10m: the FM loop's forward stays the stock's F (x1, with the forward trim) at any scale */
     meters_power_t x1;
     unsigned bad = 0;
@@ -206,6 +226,7 @@ static void test_meter_floors(void)
     /* the trips at x23: the SWR trip sees no mismatch on noise; the watt limit the shown watts, over 14.12 x */
     meters_t m;
     meters_init(&m, METERS_PMR171, 0);
+    m.b = nocurve();   /* meter-fit */
     m.meter_scale = 2300;
     bool done = false;
     for (unsigned i = 0; i < 10 && !done; i++)
@@ -227,6 +248,7 @@ static void test_meter_floors(void)
     const uint16_t lim[] = { 50, 100, 230, 1411, 1412, 1413, 2300, 5000 };
     for (unsigned k = 0; k < 8; k++) {   /* never looser than 14.12 x; above x14.12 the shown watts */
         meters_init(&m, METERS_PMR171, 0);
+        m.b = nocurve();   /* meter-fit */
         m.meter_scale = lim[k];
         done = false;
         for (unsigned i = 0; i < 10 && !done; i++)
@@ -237,11 +259,244 @@ static void test_meter_floors(void)
     }
 }
 
+/* meter-followup (review of #30, items 2 and 3) */
+/* meter-fit: aramder's bench (issue #15, comments 7883473566 and 7883593145). His counts per key-up were not
+ * posted, so the counts here are his formula's inverse at his 14 measured watts above 0.65 W (steps 10-25 on
+ * 80, 40, 20 and 15 m; 40 m step 10 missed, 15 m step 10 0.46 W below his fit's range) */
+static float fit_count(float w) { return 62.0f + (sqrtf(w) - 0.343f) / 0.002125f; }
+
+static void test_meter_fit(void)
+{
+    static const float real[14] = { 2.06f, 8.56f, 13.6f, 15.8f, 3.82f, 11.2f, 16.2f,
+                                    0.65f, 7.97f, 13.2f, 14.4f, 6.31f, 13.7f, 15.9f };
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p = { .swr = 1.0f };
+    unsigned bad = 0;
+    for (unsigned k = 0; k < 14; k++) {   /* within his stated fit error, -2 % to +4 % */
+        meters_power_scaled(b, fit_count(real[k]), 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        bad += !(p.shown_w >= 0.98f * real[k] && p.shown_w <= 1.04f * real[k]);
+    }
+    CHECK(bad == 0, "the curve misses %u of his 14 pairs", bad);
+    /* his recorded F (scale 100) at his trims: the stock's curve at a trim of 43 % gives his six recorded figures
+     * within 5 % from the same counts, so the counts and the recorded watts agree */
+    static const float rw[6] = { 16.2f, 15.8f, 14.4f, 15.9f, 2.06f, 0.65f }, rf[6] = { 1.22f, 1.20f, 1.09f, 1.16f, 0.223f, 0.086f };
+    bad = 0;
+    for (unsigned k = 0; k < 6; k++) {
+        meters_power_scaled(b, fit_count(rw[k]), 62.0f, 100, 100, 43, METERS_SCALE_DEFAULT, &p);
+        bad += !(fabsf(p.fwd_w - rf[k]) <= 0.05f * rf[k]);
+    }
+    CHECK(bad == 0, "the stock's F at trim 43 misses %u of his 6 recorded figures", bad);
+    /* scale 100 is the curve itself; 200 doubles it; no carrier stays 0.01 W */
+    meters_power_scaled(b, fit_count(9.0f), 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    const float v = 0.343f + 0.002125f * (fit_count(9.0f) - 62.0f);
+    CHECK(p.shown_w == v * v, "scale 100: %.4f W, the curve %.4f W", p.shown_w, v * v);
+    meters_power_scaled(b, fit_count(9.0f), 62.0f, 100, 100, 100, 200, &p);
+    CHECK(fabsf(p.shown_w - 2.0f * v * v) <= 1e-4f, "scale 200: %.4f W, want %.4f", p.shown_w, 2.0f * v * v);
+    meters_power_scaled(b, 62.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(p.shown_w == 0.01f, "rest counts show %.3f W, want the 0.01 floor", p.shown_w);
+    /* the watt limit (21 W, its default) on his trims: acts at 21 W real, not from 1.5 to 20 W; the 14.12 factor
+     * stays on the stock's watts, never on the curve's */
+    static const float lw[8] = { 1.5f, 2.0f, 5.0f, 10.0f, 15.0f, 16.2f, 18.5f, 20.0f };
+    meters_t m;
+    bad = 0;
+    for (unsigned k = 0; k < 9; k++) {
+        const float w = k < 8 ? lw[k] : 21.0f;
+        meters_init(&m, METERS_PMR171, 0);
+        bool done = false;
+        for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)lroundf(fit_count(w)), 62, 100, 100, 43, 43);
+        const float k1412 = 14.12f * m.pwr.fwd_x1_w;
+        bad += !done || (k < 8 ? !(m.trip_fwd_w < 21.0f) : !(m.trip_fwd_w >= 21.0f))
+             || fabsf(m.trip_fwd_w - (k1412 > m.pwr.shown_w ? k1412 : m.pwr.shown_w)) > 1e-4f * w;
+        if (k == 5)
+            CHECK(m.pwr.shown_w > 0.98f * w && m.pwr.shown_w < 1.04f * w && m.trip_fwd_w < 1.2f * w,
+                  "16.2 W real: shown %.2f W, the limit reads %.2f W", m.pwr.shown_w, m.trip_fwd_w);
+    }
+    CHECK(bad == 0, "the watt limit wrong in %u of 9 (1.5-20 W under 21, 21 W at or over)", bad);
+}
+
+/* meter-fit-2: aramder's 78 key-ups on nine bands (test/data/meter-fit-78.txt, his numbers as posted in his review of
+ * #198, 20 Dec 2026). The curve on the steady forward counts is within his stated fit error, -5 to +6 % from 1 W up
+ * and -3 to +3 % at step 25 (whole per cent, as he states them: his worst are -5.2 % and -3.1 %). With the curve in
+ * use the watt limit (21 W) reads under 21 W on all 78 (0.11 to 19.23 W real) at his trims (43 %), the scale at its
+ * default: the setting moved to store id 988 (test_settings, test_fmapp), so a scale stored at 876 for the old low
+ * meter (1300 %, say) is not read. On this row a scale leaves the stock's watts (SWR, sweep, tuner) as they are */
+static void test_meter_fit78(void)
+{
+    FILE *f = fopen("test/data/meter-fit-78.txt", "r");
+    CHECK(f != NULL, "test/data/meter-fit-78.txt: not found (run from firmware/)");
+    if (!f)
+        return;
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    char line[200];
+    unsigned n = 0, bad = 0, bad25 = 0, trip = 0, x1 = 0;
+    while (fgets(line, sizeof line, f)) {
+        char mode[8];
+        double mhz, real;
+        unsigned step, rf, rr, sf, sr, mw;
+        if (line[0] == '#' || sscanf(line, "%lf %7s %u %lf %u %u %u %u %u", &mhz, mode, &step, &real, &rf, &rr, &sf, &sr, &mw) != 9)
+            continue;
+        n++;
+        meters_power_t p = { .swr = 1.0f }, q = { .swr = 1.0f };
+        meters_power_scaled(b, (float)sf, (float)sr, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+        const long e = lround(100.0 * (p.shown_w / real - 1.0));
+        if (real >= 1.0 && (e < -5 || e > 6)) {
+            bad++;
+            printf("  %.3f MHz %s step %u: %.2f W real, shown %.2f W (%+ld %%)\n", mhz, mode, step, real, p.shown_w, e);
+        }
+        if (step == 25 && (e < -3 || e > 3))
+            bad25++;
+        meters_power_scaled(b, (float)sf, (float)sr, 100, 100, 100, 1300, &q);
+        x1 += q.fwd_w != p.fwd_w || q.rev_w != p.rev_w || q.fwd_x1_w != p.fwd_x1_w;
+        meters_t m;
+        meters_init(&m, METERS_PMR171, 0);
+        bool done = false;
+        for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+            done = meters_feed_pwr_trip(&m, (uint16_t)sf, (uint16_t)sr, 100, 100, 43, 43);
+        if (!done || !(m.trip_fwd_w < 21.0f)) {
+            trip++;
+            printf("  %.3f MHz step %u: %.2f W real, the limit reads %.2f W\n", mhz, step, real, m.trip_fwd_w);
+        }
+    }
+    fclose(f);
+    CHECK(n == 78, "%u key-ups read, want 78", n);
+    CHECK(bad == 0, "the curve outside -5..+6 %% on %u of his key-ups from 1 W", bad);
+    CHECK(bad25 == 0, "the curve outside -3..+3 %% on %u of his step-25 key-ups", bad25);
+    CHECK(trip == 0, "the watt limit at 21 W or over on %u of his 78 (all under 21 W real)", trip);
+    CHECK(x1 == 0, "a scale of 1300 %% moved the stock's watts on %u of 78 (it trims the curve only)", x1);
+}
+
+static void test_followup(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    /* item 2: no forward, reflected over the 0.08 W floor: a fault, the most SWR, at x1 and scaled */
+    const uint16_t scales[] = { 100, 2300 };
+    for (unsigned k = 0; k < 2; k++) {
+        meters_power_t p = { .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 400.0f, 100, 100, 100, scales[k], &p);
+        CHECK(p.swr == b->swr_max, "scale %u: no forward, %.3f W reflected: SWR %.2f, want %.1f", scales[k], p.rev_w, p.swr, b->swr_max);
+        p = (meters_power_t){ .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 30.0f, 100, 100, 100, scales[k], &p);   /* about 0.03 W: under the floor */
+        CHECK(p.swr == 1.0f, "scale %u: no forward, low reflected: SWR %.2f, want 1.0", scales[k], p.swr);
+        p = (meters_power_t){ .swr = 1.0f };
+        meters_power_scaled(b, 0.0f, 0.0f, 100, 100, 100, scales[k], &p);
+        CHECK(p.swr == 1.0f, "scale %u: no carrier: SWR %.2f, want 1.0", scales[k], p.swr);
+    }
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    bool done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, 0, 400, 100, 100, 100, 100);
+    uint8_t n = 0;
+    bool trip = false;
+    for (unsigned i = 0; i < b->swr_trip_count; i++)
+        trip = meters_swr_trip(b, m.trip_swr, 3, &n);
+    CHECK(done && trip, "no forward, high reflected: trip SWR %.2f, tripped %d", m.trip_swr, trip);
+    /* item 3: the HF factor on HF; V/UHF's is not known, so the limit reads NaN (counted as over) */
+    CHECK(b->limit_x100[0] == METERS_LIMIT_X100 && b->limit_x100[1] == 0, "factors %u %u", b->limit_x100[0], b->limit_x100[1]);
+    /* fix-134-1: the pass's "not calibrated" is that factor at 0; a known factor or no row is not */
+    meters_board_t kb = *b; kb.limit_x100[1] = 100;
+    CHECK(meters_vu_uncal(b) && !meters_vu_uncal(&kb) && !meters_vu_uncal(NULL), "V/UHF factor not known: row only");
+    for (unsigned vu = 0; vu < 2; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1000, 0, 100, 100, 100, 100);
+        const float want = m.pwr.fwd_x1_w * (METERS_LIMIT_X100 / 100.0f);
+        if (!vu)
+            CHECK(done && fabsf(m.trip_fwd_w - want) <= 0.001f * want, "HF limit reads %.2f W, want %.2f", m.trip_fwd_w, want);
+        else
+            CHECK(done && m.trip_fwd_w != m.trip_fwd_w, "V/UHF limit reads %.2f W, want NaN", m.trip_fwd_w);
+    }
+}
+
+/* fix-67-1 (review of #67 on aa2f05b8) */
+static void test_fix67(void)
+{
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    /* 1: both detectors at their rest level (about 62 counts, tx-power-a.md) at every coupling factor up to
+     * 150: no fault, SWR 1.0, though the factor lifts reflected past 0.08 W */
+    for (unsigned c = 100; c <= 150; c++) {
+        meters_power_t p = { .swr = 1.0f };
+        meters_power_scaled(b, 62.0f, 62.0f, 100, (uint8_t)c, 100, 100, &p);
+        CHECK(p.swr == 1.0f && !p.swr_fault, "62/62, coupling %u: SWR %.2f (reflected %.3f W), want 1.0", c, p.swr, p.rev_w);
+        if (c == 150)
+            CHECK(p.rev_w >= 0.08f, "62 counts at coupling 150: %.3f W, the case the fix covers wants 0.08 W or more", p.rev_w);
+    }
+    /* a long keyed gap at 62/62, coupling 150: no trip at the lowest SWR limit */
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    uint8_t n = 0;
+    unsigned reads = 0, trips = 0;
+    for (unsigned i = 0; i < 20000; i++)
+        if (meters_feed_pwr_trip(&m, 62, 62, 100, 150, 100, 100)) {
+            reads++;
+            trips += meters_swr_trip(b, m.trip_swr, 2, &n);
+        }
+    CHECK(reads > 100 && trips == 0 && m.trip_swr == 1.0f, "62/62 gap: %u reads, %u trips, trip SWR %.2f", reads, trips, m.trip_swr);
+    /* vu-uncal: the SWR is live only from a forward over the floor; on V/UHF the watt limit is NaN either way */
+    CHECK(!m.trip_swr_live, "62/62: the SWR is not live");
+    meters_init(&m, METERS_PMR171, 0);
+    m.vu = true;
+    bool fed = false;
+    while (!fed)
+        fed = meters_feed_pwr_trip(&m, 400, 62, 100, 100, 100, 100);
+    CHECK(m.trip_swr_live && m.pwr.fwd_x1_w >= METERS_SWR_FWD_MIN_W && m.trip_swr >= 1.0f && m.trip_fwd_w != m.trip_fwd_w,
+          "V/UHF 400/62: live %d, x1 %.3f W, SWR %.2f, watt limit %.2f (want NaN)", m.trip_swr_live, m.pwr.fwd_x1_w,
+          m.trip_swr, m.trip_fwd_w);
+    fed = false;
+    while (!fed)
+        fed = meters_feed_pwr_trip(&m, 100, 62, 100, 100, 100, 100);
+    CHECK(!m.trip_swr_live && m.pwr.fwd_x1_w < METERS_SWR_FWD_MIN_W, "100/62: x1 %.3f W, not live", m.pwr.fwd_x1_w);
+
+    /* 2: steady 80/20 counts (forward between the 0.05 and 0.08 W floors) after one fault read as #30 reads: 1.0 */
+    meters_power_t p = { .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 400.0f, 100, 100, 100, 100, &p);
+    CHECK(p.swr == b->swr_max && p.swr_fault, "fault read: SWR %.2f, fault %d", p.swr, p.swr_fault);
+    for (unsigned i = 0; i < 5; i++) {
+        meters_power_scaled(b, 80.0f, 20.0f, 100, 100, 100, 100, &p);
+        CHECK(p.fwd_w >= 0.05f && p.fwd_w < 0.08f, "80 counts: %.3f W, want between the floors", p.fwd_w);
+        CHECK(p.swr == 1.0f, "80/20 read %u after a fault: SWR %.2f, want 1.0", i, p.swr);
+    }
+    /* through the trip path too */
+    meters_init(&m, METERS_PMR171, 0);
+    bool done = false;
+    for (unsigned i = 0; i < 10 && !done; i++)
+        done = meters_feed_pwr_trip(&m, 0, 400, 100, 100, 100, 100);
+    CHECK(done && m.trip_swr == b->swr_max, "fault: trip SWR %.2f", m.trip_swr);
+    for (unsigned k = 0; k < 3; k++) {
+        done = false;
+        for (unsigned i = 0; i < 10 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 80, 20, 100, 100, 100, 100);
+        CHECK(done && m.trip_swr == 1.0f, "80/20 after a fault, read %u: trip SWR %.2f, want 1.0", k, m.trip_swr);
+    }
+    /* a kept SWR from a real reading stays kept between the floors (the stock's rule, unchanged) */
+    p = (meters_power_t){ .swr = 1.0f };
+    meters_power_scaled(b, 1000.0f, 300.0f, 100, 100, 100, 100, &p);
+    const float real = p.swr;
+    meters_power_scaled(b, 80.0f, 20.0f, 100, 100, 100, 100, &p);
+    CHECK(real > 1.0f && real < b->swr_max && p.swr == real, "kept %.2f, read %.2f", real, p.swr);
+
+    /* 3: the threshold pinned: no forward, reflected between 0.04 and 0.08 W (before the factor) is no fault;
+     * at 0.08 W or more it is */
+    p = (meters_power_t){ .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 100.0f, 100, 100, 100, 100, &p);
+    CHECK(p.rev_w > 0.04f && p.rev_w < 0.08f, "100 counts: %.3f W, want between 0.04 and 0.08", p.rev_w);
+    CHECK(p.swr == 1.0f && !p.swr_fault, "no forward, %.3f W reflected: SWR %.2f, want 1.0", p.rev_w, p.swr);
+    p = (meters_power_t){ .swr = 1.0f };
+    meters_power_scaled(b, 0.0f, 125.0f, 100, 100, 100, 100, &p);
+    CHECK(p.rev_w >= 0.08f && p.swr == b->swr_max && p.swr_fault, "no forward, %.3f W reflected: SWR %.2f, want %.1f",
+          p.rev_w, p.swr, b->swr_max);
+    CHECK(METERS_REV_FAULT_W == 0.08f, "fault floor %.3f W", METERS_REV_FAULT_W);
+}
+
 static void test_txlast(void)
 {
     meters_txlast_t r;
     meters_txlast_init(&r);
-    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && sizeof r == (METERS_TXLAST_WORDS + 1u) * 4u, "init");
+    CHECK(r.magic == METERS_TXLAST_MAGIC && r.keyups == 0 && offsetof(meters_txlast_t, start_ms) == METERS_TXLAST_WORDS * 4u,
+          "init");
     meters_drive_t d = { .step = 25, .dac1 = 1000, .dac2 = 2000, .factor_x1000 = 1500, .fwd_trim = 100, .meter_scale = 2300 };
     meters_power_t p = { .fwd_w = 5.0f, .rev_w = 0.5f, .swr = 1.9f };
     meters_txlast_reading(&r, &p, &d);
@@ -275,13 +530,316 @@ static void test_txlast(void)
     CHECK(r.flags == (METERS_TXL_KEYED | METERS_TXL_HEAT | 3u << 8), "heat guard flag 0x%x", r.flags);
 }
 
+/* meter-reads: one pair into the meters as the glue feeds it: meters_key first, then the counts */
+static bool rd_feed(meters_t *m, bool keyed, uint16_t fwd, uint16_t rev)
+{
+    meters_key(m, keyed);
+    return meters_feed_pwr_trip(m, fwd, rev, 100, 100, 100, 100);
+}
+static void test_reads_keyup(void)
+{
+    meters_t m, ref;
+    meters_init(&ref, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        (void)rd_feed(&ref, true, 800, 80);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES - 1u; i++)
+        CHECK(!rd_feed(&m, false, 3, 3), "receive read %u: no result yet", i);
+    unsigned n = 0;
+    bool done = false;
+    while (!done && n < 20u) {
+        done = rd_feed(&m, true, 800, 80);
+        n++;
+    }
+    CHECK(n == METERS_PWR_SAMPLES, "the first TX result after %u TX reads, want %u", n, METERS_PWR_SAMPLES);
+    CHECK(m.pwr.fwd_count == ref.pwr.fwd_count && m.pwr.rev_count == ref.pwr.rev_count && m.pwr.fwd_w == ref.pwr.fwd_w,
+          "the first TX result holds TX reads only: fwd %.1f, want %.1f", m.pwr.fwd_count, ref.pwr.fwd_count);
+    for (unsigned i = 0; i < 2u; i++)
+        (void)rd_feed(&m, true, 800, 80);
+    n = 0; done = false;
+    while (!done && n < 20u) {
+        done = rd_feed(&m, false, 3, 3);
+        n++;
+    }
+    CHECK(n == METERS_PWR_SAMPLES && m.pwr.fwd_count == 3.0f, "the unkey restarts it too: %u reads, fwd %.1f", n, m.pwr.fwd_count);
+}
+static void test_reads_failed(void)
+{
+    meters_t m, ref;
+    meters_init(&ref, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        (void)rd_feed(&ref, true, 800, 80);
+    /* a single failed read (the glue gave 0 before) is dropped: the result waits for a fifth good read */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    bool done = false;
+    unsigned good = 0;
+    for (unsigned i = 0; i < 6u; i++) {
+        const bool fail = i == 2u;
+        done = rd_feed(&m, true, fail ? METERS_READ_FAILED : 800, fail ? 80 : 80);
+        good += !fail;
+        CHECK(done == (good == METERS_PWR_SAMPLES && !fail), "read %u: result %d", i, done);
+    }
+    CHECK(m.pwr.fwd_count == ref.pwr.fwd_count && m.pwr.fwd_w == ref.pwr.fwd_w && !meters_pwr_failing(&m),
+          "a failed forward read is not averaged: fwd %.1f, want %.1f", m.pwr.fwd_count, ref.pwr.fwd_count);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < 6u; i++)
+        done = rd_feed(&m, true, 800, i == 0u ? METERS_READ_FAILED : 80);
+    CHECK(done && m.pwr.rev_count == ref.pwr.rev_count, "a failed reflected read is not averaged: rev %.1f", m.pwr.rev_count);
+    /* a real 0 count is a reading: averaged in */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        done = rd_feed(&m, true, 800, 0);
+    CHECK(done && m.pwr.rev_count == 0.0f, "a 0 reflected count counts: rev %.1f", m.pwr.rev_count);
+    /* a run of failures: failing from the METERS_PWR_FAIL_RUN-th on, no result, and a result after it holds
+     * only reads after it */
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    for (unsigned i = 0; i < 3u; i++)
+        (void)rd_feed(&m, true, 100, 10);
+    for (unsigned i = 1; i <= 300u; i++) {
+        CHECK(!rd_feed(&m, true, METERS_READ_FAILED, METERS_READ_FAILED), "failed read %u: no result", i);
+        CHECK(meters_pwr_failing(&m) == (i >= METERS_PWR_FAIL_RUN), "failed read %u: failing %d", i, meters_pwr_failing(&m));
+    }
+    unsigned n = 0;
+    done = false;
+    while (!done && n < 20u) {
+        done = rd_feed(&m, true, 800, 80);
+        n++;
+        CHECK(meters_pwr_failing(&m) == !done, "failing until a full result: read %u", n);
+    }
+    CHECK(n == METERS_PWR_SAMPLES && m.pwr.fwd_count == ref.pwr.fwd_count,
+          "after the run: %u reads, fwd %.1f, want %.1f", n, m.pwr.fwd_count, ref.pwr.fwd_count);
+}
+/* meter-reads: battery and NTC reads that keep failing end unknown, never on the last good value */
+static bool adc1_fail;
+static uint16_t adc1_read(uint8_t adc, uint8_t ch)
+{
+    return adc1_fail ? METERS_READ_FAILED : tick_read(adc, ch);
+}
+static void test_reads_adc1(void)
+{
+    meters_t m;
+    int16_t d;
+    tick_ntc = ntc_count_for(30);
+    meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+    adc1_fail = false;
+    uint32_t ms = 0;
+    (void)meters_tick(&m, ms, adc1_read, 100);
+    bool avg = false;
+    for (unsigned i = 0; i < METERS_BAT_SAMPLES; i++)
+        avg = meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+    CHECK(avg && meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv != 0, "a good average first");
+    const uint32_t bat = m.battery_10mv;
+    adc1_fail = true;
+    for (unsigned i = 1; i < METERS_ADC1_FAIL_RUN; i++) {
+        CHECK(!meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100), "failed read %u: nothing new", i);
+        CHECK(meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv == bat, "failed read %u: dropped, the average stands", i);
+    }
+    CHECK(meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100), "the run's end is news (the glue sets the battery)");
+    CHECK(!meters_pa_temp_c(&m, &d) && !meters_fan_temp_c(&m, &d) && meters_temp_failed(&m) && m.battery_10mv == 0,
+          "after %u failed reads: temperature and battery unknown", METERS_ADC1_FAIL_RUN);
+    for (unsigned i = 0; i < 100u; i++)
+        CHECK(!meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100), "still failing: nothing new");
+    CHECK(!meters_pa_temp_c(&m, &d) && m.battery_10mv == 0, "still unknown");
+    adc1_fail = false;
+    unsigned n = 0;
+    avg = false;
+    while (!avg && n < 100u) {
+        avg = meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+        n++;
+    }
+    CHECK(n == METERS_BAT_SAMPLES && meters_pa_temp_c(&m, &d) && d == 30 && m.battery_10mv == bat,
+          "back after a full average of good reads: %u", n);
+}
+
+/* review-163 1 and 2: failures with good reads in between */
+static void test_reads_mixed(void)
+{
+    static const struct { unsigned period, nfail; bool results; } pat[] = {
+        { 6, 5, false }, { 5, 4, false }, { 3, 1, true }, { 5, 1, true },
+    };
+    for (unsigned k = 0; k < sizeof pat / sizeof pat[0]; k++) {
+        meters_t m;
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        unsigned results = 0, failing = 0;
+        for (unsigned i = 0; i < 600u; i++) {
+            const bool f = i % pat[k].period < pat[k].nfail;
+            results += rd_feed(&m, true, f ? METERS_READ_FAILED : 800, f ? METERS_READ_FAILED : 80);
+            failing += i >= 60u && meters_pwr_failing(&m);
+        }
+        if (pat[k].results)
+            CHECK(results > 0 && failing == 0, "%u of %u failing: results come (%u), not failing", pat[k].nfail, pat[k].period, results);
+        else
+            CHECK(results == 0 && failing == 540u, "%u of %u failing: no result, failing throughout (%u, %u)",
+                  pat[k].nfail, pat[k].period, results, failing);
+    }
+    /* battery and NTC: 3 of 4 pairs failing goes unknown and stays; 1 of 4 stays known */
+    for (unsigned share = 1; share <= 3u; share += 2u) {
+        meters_t m;
+        int16_t d;
+        tick_ntc = ntc_count_for(30);
+        meters_init(&m, METERS_PMR171, METERS_ANY_VARIANT);
+        adc1_fail = false;
+        uint32_t ms = 0;
+        (void)meters_tick(&m, ms, adc1_read, 100);
+        for (unsigned i = 0; i < METERS_BAT_SAMPLES; i++)
+            (void)meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+        CHECK(meters_pa_temp_c(&m, &d) && d == 30, "a good average first");
+        unsigned unknown_at = 0, known_after = 0;
+        for (unsigned i = 0; i < 400u; i++) {
+            adc1_fail = i % 4u < share;
+            (void)meters_tick(&m, ms += METERS_READ_MS, adc1_read, 100);
+            const bool known = meters_pa_temp_c(&m, &d) && m.battery_10mv != 0;
+            if (!known && !unknown_at)
+                unknown_at = i + 1u;
+            if (unknown_at && known)
+                known_after++;
+        }
+        adc1_fail = false;
+        if (share == 3u)
+            CHECK(unknown_at && unknown_at <= 8u && known_after == 0, "3 of 4 failing: unknown at pair %u, then stays (%u)",
+                  unknown_at, known_after);
+        else
+            CHECK(!unknown_at && meters_pa_temp_c(&m, &d) && d == 30, "1 of 4 failing: stays known (unknown at %u)", unknown_at);
+    }
+}
+
+/* txlast-raw (issue #15): the detectors' counts at rest, first, steady and now, and the step keyed */
+static void test_txlast_raw(void)
+{
+    meters_txlast_t r;
+    meters_txlast_init(&r);
+    CHECK(r.magic == 0x54584C33u && METERS_TXLAST_WORDS == 20u && offsetof(meters_txlast_t, rest) == 15u * 4u
+          && offsetof(meters_txlast_t, now) == 19u * 4u, "layout: TXL3, rest at word 15, now at word 19");
+    meters_drive_t d = { .step = 5 };
+    meters_power_t p = { .fwd_count = 63.0f, .rev_count = 61.6f };
+    meters_txlast_idle(&r, &p);
+    p.fwd_count = 64.0f; p.rev_count = 62.2f;
+    meters_txlast_idle(&r, &p);
+    CHECK(r.now == (64u | 62u << 16) && r.rest == 0u && r.keyups == 0u, "unkeyed: now 0x%08x rest 0x%08x", r.now, r.rest);
+    meters_txlast_key(&r, true, 100, 7100000, 30);
+    CHECK(r.rest == (64u | 62u << 16) && r.info == 0u && r.first == 0u, "key-up: rest 0x%08x info 0x%08x", r.rest, r.info);
+    /* 12 results: a rise of four, then eight settled, alternating 1000/1002 forward and 120/122 reflected */
+    static const float fw[12] = { 200, 400, 700, 900, 1000, 1002, 1000, 1002, 1000, 1002, 1000, 1002 };
+    static const float rv[12] = { 30, 60, 90, 110, 120, 122, 120, 122, 120, 122, 120, 122 };
+    for (unsigned k = 0; k < 12; k++) {
+        p = (meters_power_t){ .fwd_w = 1.0f + (float)k, .swr = 1.1f, .fwd_count = fw[k], .rev_count = rv[k] };
+        d.step = k == 0 ? 5 : 6;
+        meters_txlast_reading(&r, &p, &d);
+        if (k == 2)
+            CHECK(r.steady == (433u | 60u << 16) && r.info == (5u | 3u << 8 | 3u << 16),
+                  "after 3 results: steady 0x%08x info 0x%08x", r.steady, r.info);
+        if (k == 5) {
+            p.fwd_count = 9.0f; p.rev_count = 9.0f;   /* the record is keyed: rest for the next key-up stays */
+            meters_txlast_idle(&r, &p);
+        }
+    }
+    CHECK(r.first == (200u | 30u << 16), "first 0x%08x, want 200 and 30", r.first);
+    CHECK(r.steady == (1001u | 121u << 16), "steady 0x%08x, want 1001 and 121", r.steady);
+    CHECK(r.info == (5u | 8u << 8 | 12u << 16), "info 0x%08x: step 5 at the first, 8 in steady, 12 results", r.info);
+    CHECK(r.now == (1002u | 122u << 16) && r.step == 6u, "now 0x%08x step at the peak %u", r.now, r.step);
+    meters_txlast_key(&r, false, 900, 7100000, 31);
+    p = (meters_power_t){ .fwd_count = 65.0f, .rev_count = 63.0f };
+    meters_txlast_idle(&r, &p);
+    CHECK(r.now == (65u | 63u << 16) && r.rest == (64u | 62u << 16) && r.steady == (1001u | 121u << 16)
+          && r.first == (200u | 30u << 16), "after the unkey: now 0x%08x rest 0x%08x", r.now, r.rest);
+    meters_txlast_key(&r, true, 2000, 7100000, 31);
+    CHECK(r.rest == (65u | 63u << 16) && r.keyups == 2u && r.info == 0u && r.steady == 0u,
+          "the next key-up: rest 0x%08x info 0x%08x", r.rest, r.info);
+}
+
+/* meter-fit-4: the live curve marker, the SWR display's gate and the V/UHF gate */
+static void test_meter_fit4(void)
+{
+    meters_t m;
+    meters_init(&m, METERS_PMR171, 0);
+    const float *c = pmr171_meter_curve_live;
+    CHECK(c[0] == 62.0f && c[1] == 0.343f && c[2] == 0.002125f, "marker %g %g %g, want the row's 62 0.343 0.002125",
+          c[0], c[1], c[2]);
+    meters_curve_live(nocurve());
+    CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker on a row with no curve: %g %g %g", c[0], c[1], c[2]);
+    meters_curve_live(NULL);
+    CHECK(c[0] == 0.0f && c[1] == 0.0f && c[2] == 0.0f, "marker with no row: %g %g %g", c[0], c[1], c[2]);
+    meters_init(&m, METERS_PMR171, 0);
+    CHECK(c[1] == 0.343f, "marker after a second init: %g", c[1]);
+    /* 4: at 300 counts the curve shows about 0.72 W, the stock's watts stay under the 0.25 W gate */
+    const meters_board_t *b = meters_board(METERS_PMR171, 0);
+    meters_power_t p = { .swr = 1.0f };
+    meters_power_scaled(b, 300.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(p.shown_w >= 0.25f && meters_swr_gate_w(&p) == p.fwd_w && meters_swr_gate_w(&p) < 0.25f,
+          "300 counts: shown %.3f W, gate %.3f W (want the stock's, under 0.25)", p.shown_w, meters_swr_gate_w(&p));
+    meters_power_scaled(b, 1933.0f, 62.0f, 100, 100, 100, METERS_SCALE_DEFAULT, &p);
+    CHECK(meters_swr_gate_w(&p) >= 0.25f, "1933 counts: gate %.3f W, want 0.25 or more", meters_swr_gate_w(&p));
+    /* 6: the same counts at V/UHF show the stock's watts, at HF the curve */
+    for (int vu = 0; vu <= 1; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        bool done = false;
+        for (unsigned i = 0; i < 64 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1933, 62, 100, 100, 100, 100);
+        const float v = 0.343f + 0.002125f * (1933.0f - 62.0f);
+        CHECK(done, "vu %d: no result in 64 feeds", vu);
+        if (vu)
+            CHECK(m.pwr.shown_w == m.pwr.fwd_w && fabsf(m.pwr.shown_w - v * v) > 1.0f,
+                  "V/UHF: shown %.3f W, want the stock's %.3f W", m.pwr.shown_w, m.pwr.fwd_w);
+        else
+            CHECK(fabsf(m.pwr.shown_w - v * v) <= 1e-3f, "HF: shown %.3f W, want the curve's %.3f W", m.pwr.shown_w, v * v);
+    }
+}
+
+/* cw-meter: the same carrier counts in CW and FM. A CW key-up stays in TX for the break-in time after its last
+ * element, with the carrier off: those results read rest. Fed as carrier on (master's glue), they pull the steady
+ * count down; marked carrier_off, they stay out, and CW's steady equals FM's. */
+static void test_txlast_cw_hang(void)
+{
+    uint32_t steady[3], info[3];
+    for (int c = 0; c < 3; c++) {   /* 0 FM, 1 CW with the hang marked carrier_off, 2 CW with the hang unmarked */
+        meters_txlast_t r;
+        meters_txlast_init(&r);
+        meters_drive_t d = { .step = 18 };
+        meters_power_t p = { .fwd_count = 62.0f, .rev_count = 60.0f };
+        meters_txlast_idle(&r, &p);
+        meters_txlast_key(&r, true, 100, 7030000, 28);
+        for (unsigned k = 0; k < 40; k++) {
+            p = (meters_power_t){ .fwd_w = 0.8f, .swr = 1.5f, .fwd_count = 1400.0f, .rev_count = 120.0f };
+            meters_txlast_reading(&r, &p, &d);
+        }
+        if (c) {
+            d.carrier_off = c == 1;
+            for (unsigned k = 0; k < 5; k++) {
+                p = (meters_power_t){ .fwd_w = 0.0f, .swr = 1.0f, .fwd_count = 62.0f, .rev_count = 60.0f };
+                meters_txlast_reading(&r, &p, &d);
+            }
+        }
+        meters_txlast_key(&r, false, 2100, 7030000, 28);
+        steady[c] = r.steady;
+        info[c] = r.info;
+        CHECK(r.counts == (1400u | 120u << 16), "case %d: counts at the peak 0x%08x", c, r.counts);
+    }
+    CHECK(steady[0] == (1400u | 120u << 16), "FM: steady 0x%08x, want 1400/120", steady[0]);
+    CHECK(steady[1] == steady[0], "CW, hang marked: steady 0x%08x, FM's 0x%08x", steady[1], steady[0]);
+    CHECK(info[1] == (18u | 8u << 8 | 45u << 16), "CW, hang marked: info 0x%08x (8 in steady, 45 keyed)", info[1]);
+    CHECK((steady[2] & 0xFFFFu) == 564u, "CW, hang unmarked: steady forward %u, want (3 x 1400 + 5 x 62) / 8, 564",
+          steady[2] & 0xFFFFu);
+}
+
 int main(void)
 {
     test_temp_row();
     test_tick();
     test_meter_scale();
     test_meter_floors();
+    test_meter_fit();
+    test_meter_fit78();
+    test_meter_fit4();
+    test_followup();
+    test_fix67();
     test_txlast();
+    test_reads_keyup();
+    test_reads_failed();
+    test_reads_adc1();
+    test_reads_mixed();
+    test_txlast_raw();
+    test_txlast_cw_hang();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {
@@ -372,7 +930,7 @@ int main(void)
     CHECK(isnan(p.swr), "an SWR under 1 is invalid: NaN, not 1.0, %f", p.swr);
     /* no forward */
     meters_power(b, 0, 1000, 100, 100, 100, &p);
-    CHECK(p.fwd_w == 0.01f && p.swr == 1.0f && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward: %f %f %f", p.fwd_w, p.rev_w, p.swr);
+    CHECK(p.fwd_w == 0.01f && p.swr == b->swr_max && near(p.rev_w, bridge_w(1000, 0, 0), 1e-3), "no forward, reflected over 0.08 W: the highest SWR: %f %f %f", p.fwd_w, p.rev_w, p.swr);
     meters_power(b, 0, 0, 100, 100, 100, &p);
     CHECK(p.fwd_w == 0.01f && p.rev_w == 0.001f && p.swr == 1.0f && p.fwd_dbm == METERS_DBM_NONE, "nothing: %f %f %f", p.fwd_w, p.rev_w, p.swr);
 

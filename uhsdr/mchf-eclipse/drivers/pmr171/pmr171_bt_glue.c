@@ -210,8 +210,10 @@ void Pmr171Bt_Poll(void)
         bt_rx(&bt, &c, 1, now);
     }
     bt_poll(&bt, now);
-    if (link_was && !bt.link)
+    if (link_was && !bt.link) {
         Pmr171Oproto_BtClosed();              /* the module's DISCONNECT: our session there ends */
+        Pmr171Cat_BtGone();                   /* and a CAT key-up that came on Bluetooth */
+    }
     link_was = bt.link;
 }
 

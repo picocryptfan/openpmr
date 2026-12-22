@@ -30,7 +30,7 @@ test('a key set, a list, Crypt on and off, a clear: the Keys page works on the d
   // Crypt is a Settings row: item 140, Crypt key 141, Hop 142
   const master = new Uint8Array(32).fill(7), id = await K.keyId(master);
   send(T.KEY_SET, { raw: K.keySetPayload(2, 'NET X', master) });
-  await tick();
+  for (let i = 0; i < 500 && take(T.KEY_LIST).length === 0; i++) await tick();   // the key id comes from the thread pool: wait for the list, not a fixed 20 ms
   const lists = take(T.KEY_LIST);
   assert.equal(lists.length, 1);
   const parsed = K.keyListParse(lists[0].raw);

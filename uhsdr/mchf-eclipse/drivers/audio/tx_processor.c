@@ -38,6 +38,7 @@
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 void Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
 void Pmr171Aprs_TxAudio(AudioSample_t *a, uint16_t n);  // pmr171_aprs_glue.c
+int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
 #include "fm_subaudible_tone_table.h"
 
@@ -465,6 +466,13 @@ static void TxProcessor_FilterAudio(bool do_bandpass, bool do_bass_treble, float
 static void TxProcessor_PrepareVoice(audio_block_t a_buffer, AudioSample_t* src, size_t blockSize, float32_t gain, bool runFilter)
 {
     TxProcessor_AudioBufferFill(a_buffer, src,blockSize);
+#if defined(PMR171_BOARD) && defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
+    // a voice keyer clip replaces the mic here, so the TX EQ, the compressor and the ALC run on it as on the mic
+    if (!ts.tune && Pmr171Keyer_TxAudio(a_buffer, (uint16_t)blockSize))
+    {
+        ads.peak_audio = Math_absmax(a_buffer, blockSize);
+    }
+#endif
 
     if (!ts.tune)
     {
@@ -922,6 +930,14 @@ static bool TxProcessor_CW(audio_block_t a_block, iq_buffer_t* iq_buf_p, uint16_
     {
         memset ( a_block, 0, sizeof( a_block[0]) * blockSize );
     }
+
+#ifdef PMR171_BOARD
+    // cw-fix (docs/reports/cw-pitch.md, cw-fix.md): off zero IF the CW envelope goes out on a carrier at the
+    // translate frequency, where FM and SSB's carrier go, whatever the pitch; CLK2 follows (txc_si_offset) and the
+    // carrier lands on the dial. The audio block above keeps the tone at the pitch.
+    // fix-130-2: the block is Pmr171TxCarrier_CwTx, so test_txc_glue compiles it
+    Pmr171TxCarrier_CwTx(iq_buf_p->i_buffer, iq_buf_p->q_buffer, blockSize, signal_active, ts.dmod_mode, ts.digital_mode);
+#endif
 
     return signal_active;
 }

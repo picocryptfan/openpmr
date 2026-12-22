@@ -18,6 +18,10 @@
 #define METERS_TEMP_FIRST   4u     /* the first temperature from 4 reads, then every 32 */
 #define METERS_READ_MS      80u    /* one battery and one NTC read every 80 ms (UHSDR's voltage state did it before) */
 #define METERS_PWR_SAMPLES  5u     /* stock: ADC3 inputs 1 and 2, 5 reads per average */
+#define METERS_READ_FAILED  0xFFFFu /* meter-reads: a failed conversion, never a count (the glue caps a count below it) */
+#define METERS_PWR_FAIL_RUN 5u     /* meter-reads: failed forward or reflected reads in one average's window:
+                                   * the window starts again and meters_pwr_failing holds until a full result */
+#define METERS_ADC1_FAIL_RUN 4u    /* meter-reads: failed battery or NTC pairs of the last 8: both unknown */
 #define METERS_DBM_NONE     (-99.0f)
 
 /* ADC inputs, as the stock reads them on the PMR-171 */
@@ -40,11 +44,30 @@ typedef struct {
     int16_t  temp_min_c, temp_max_c;   /* outside: unknown */
     uint8_t  swr_trip_count;   /* reads in a row above the SWR limit */
     float    swr_max;          /* SWR cap and the reflected-above-forward value */
+    uint16_t limit_x100[2];    /* meter-followup: the watt limit's factor on fwd_x1_w, x100, [0] HF, [1] V/UHF
+                                * (meters_t.vu); 0: not known, the limit reads NaN, which the trip counts as over */
+    uint8_t  limit_measured;   /* 1: the factors measured on this model (tx-plan rows 5-9); 0: not measured, the stock's figure */
+    /* meter-fit: the shown forward watts, (fwd_curve_a + fwd_curve_b x (count - fwd_rest_count))^2, from the average
+     * ADC count; fwd_curve_a 0: no curve, the shown watts are the stock's (fwd_w). The watt limit's fixed factor never
+     * multiplies these: it stays on fwd_x1_w, the stock's curve */
+    uint16_t fwd_rest_count;   /* the forward detector's resting count */
+    float    fwd_curve_a, fwd_curve_b;
 } meters_board_t;
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
  * then the PMR-171 row. Never NULL. */
 const meters_board_t *meters_board(uint8_t model, uint8_t variant);
+/* fix-134-1: the row's V/UHF watt factor (limit_x100[1]) is not known; no row: false (a NaN stays a fault) */
+bool meters_vu_uncal(const meters_board_t *b);
+
+/* meter-fit-4: the active meter row's forward curve, { fwd_rest_count, fwd_curve_a, fwd_curve_b }, all 0 when the
+ * row has none. Set where the row is chosen (meters_init); tools/swd/txrows.py reads it over SWD for its scale
+ * advice, and an image without it is one before the marker. */
+extern float pmr171_meter_curve_live[3];
+void meters_curve_live(const meters_board_t *b);
+
+/* meter-fit-4 (review of #198, 4): the forward watts the SWR display's gate (SWR_MIN_CALC_POWER) compares: the
+ * stock's (fwd_w, x1 on a curve row), never the curve's shown watts, which pass 0.25 W near 0.3 W real */
 
 /* Battery in 10 mV from the average count; cal is the VOLTMETER calibration
  * (id 178, 100 = x1.000, 0-200). */
@@ -59,13 +82,23 @@ typedef struct {
     float fwd_dbm, rev_dbm;
     float swr;                 /* kept from the last call when no rule sets it */
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
+    float shown_w;             /* meter-fit: the shown forward watts: the row's counts curve x the meter scale (fwd_w with no curve) */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
+    bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
+
+/* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
+ * (about 118 counts on the curve; the detectors rest at about 61 to 65 counts in receive, tx-power-a.md) */
+#define METERS_REV_FAULT_W  0.08f
+/* vu-uncal: forward under this (the stock's own watts, after the forward trim) gives no SWR worked out:
+ * 1.0 under 0.05 W (no carrier) or the last SWR kept; at or over it the SWR is the two detectors' */
+#define METERS_SWR_FWD_MIN_W 0.08f
 
 /* meter-users: the watt limit's fixed factor on fwd_x1_w, x100: the stock's 16 x 30 / 34 = 14.12 (its over-power
  * cut 0x080483c0 and shown watts, HF 20 W range; stock-meter.md). The limit reads the larger of this x fwd_x1_w
  * and the shown watts (the meter scale, setting 876; power-watts.md 2): a mis-set scale can make it act sooner,
- * never later. V/UHF's factor is not known (V/UHF drive is refused today). */
+ * never later. V/UHF's factor is not known (V/UHF drive is refused today). watt-protect: the row's limit_x100 and
+ * limit_measured carry it, keyed by model id and board variant; not measured on the PMR-171 yet. */
 #define METERS_LIMIT_X100   1412u
 
 /* Forward and reflected power and SWR from the average counts.
@@ -93,9 +126,10 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
                          uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale,
                          uint16_t meter_scale, meters_power_t *p);
 
-/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 15 words. */
-#define METERS_TXLAST_MAGIC  0x54584C32u   /* "TXL2"; "TXL1" had 14 words, no counts */
-#define METERS_TXLAST_WORDS  15u
+/* tx-meter: the last key-up's record, kept in RAM for an SWD read (run.py diag). 20 words. */
+#define METERS_TXLAST_MAGIC  0x54584C33u   /* "TXL3"; "TXL2" had 15 words, "TXL1" 14 and no counts */
+#define METERS_TXLAST_WORDS  20u
+#define METERS_TXL_STEADY    8u            /* txlast-raw: the steady counts average the key-up's last 8 results */
 #define METERS_TXL_TEMP_NONE (-32768)   /* the PA temperature not known */
 #define METERS_TXL_KEYED     0x1u          /* keyed now */
 #define METERS_TXL_WATT      0x2u          /* the watt limit acted */
@@ -117,14 +151,28 @@ typedef struct {
     uint32_t temp_kp;         /* PA degC, int16 each: at the key-up (low 16), peak while keyed (high 16) */
     uint32_t temp_un;         /* PA degC at the unkey (low 16, int16); METERS_TXL_TEMP_NONE unknown */
     uint32_t counts;          /* meter-users: forward (low 16) and reflected (high 16) average ADC counts at the forward peak */
+    /* txlast-raw (issue #15): the detectors' average ADC counts (each result 5 reads), forward low 16, reflected high 16 */
+    uint32_t rest;            /* the last result unkeyed before this key-up; 0 when none came */
+    uint32_t first;           /* the key-up's first result */
+    uint32_t steady;          /* the mean of the key-up's last METERS_TXL_STEADY results with the carrier on (fewer in a short key-up) */
+    uint32_t info;            /* the power step at the first result (bits 0-7), results in steady (8-15), results keyed (16-31, at most 65535) */
+    uint32_t now;             /* the latest result, keyed or not: the live rest level between key-ups */
     uint32_t start_ms;        /* not in the read words: the key-up's tick */
+    uint32_t rest_next;       /* not in the read words: the latest unkeyed result, rest at the next key-up */
+    uint32_t results;         /* not in the read words: results keyed */
+    uint32_t ring_n;          /* not in the read words: results in the steady ring (cw-meter: carrier on only) */
+    float ring_fwd[METERS_TXL_STEADY], ring_rev[METERS_TXL_STEADY];   /* not in the read words: the last results' counts */
 } meters_txlast_t;
-typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; } meters_drive_t;
+/* cw-meter: carrier_off is set by the glue for a result keyed with no carrier (CW's break-in time after the last
+ * element, still TX): it stays out of the steady counts, which an ended CW key-up otherwise averages with rest */
+typedef struct { uint8_t step; uint16_t dac1, dac2; uint16_t factor_x1000, fwd_trim, meter_scale; bool carrier_off; } meters_drive_t;
 void meters_txlast_init(meters_txlast_t *r);
 /* Once per tick, keyed or not: a key-up starts a new record. */
 void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t tx_hz, int16_t temp_c);
 /* Each new reading while keyed: the peaks, and the drive at the forward peak. */
 void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const meters_drive_t *d);
+/* txlast-raw: each new reading while not transmitting: the now word, and rest for the next key-up. */
+void meters_txlast_idle(meters_txlast_t *r, const meters_power_t *p);
 /* A trip while keyed: reason as txprotect's; watt and swr say which of the two it was. */
 void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat);
 
@@ -142,16 +190,27 @@ typedef struct {
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
+    float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
     uint32_t last_ms;              /* meters_tick: the last read, or the first tick */
     bool ticking;
-    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting */
+    uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */
+    bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
+    bool keyed;                    /* meter-reads: meters_key's last state */
+    uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
+    uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
+    bool pwr_bad, adc1_bad;        /* meter-reads: failing, until a full result (power) or average (ADC1) */
+    bool trip_swr_live;            /* vu-uncal: trip_swr came from a forward at or over METERS_SWR_FWD_MIN_W */
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);
-/* One battery and one NTC read; true when a new average is ready. */
+float meters_swr_gate_w(const meters_power_t *p);
+/* One battery and one NTC read; true when a new average is ready. meter-reads: a pair with a failed read
+ * (METERS_READ_FAILED) is dropped; with METERS_ADC1_FAIL_RUN or more of the last 8 pairs failed, the battery (0)
+ * and the PA temperature are unknown (true once) and the average starts again: key-up refused, keyed the PA
+ * temperature trip unkeys. A full average of good pairs brings them back. */
 bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint16_t cal);
-/* The ADC read the glue gives meters_tick: (ADC, input) to a count, 0 on a failed conversion. */
+/* The ADC read the glue gives meters_tick: (ADC, input) to a count, METERS_READ_FAILED on a failed conversion. */
 typedef uint16_t (*meters_read_fn)(uint8_t adc, uint8_t ch);
 /* The read cadence: called on every main-loop tick with the millisecond clock (it may
  * wrap). The first call starts the clock; then one battery and one NTC read through read()
@@ -159,7 +218,15 @@ typedef uint16_t (*meters_read_fn)(uint8_t adc, uint8_t ch);
  * the fan's first value comes at the 4th read (320 ms) and the first average at the 32nd
  * (2.56 s). True when a new average is ready. */
 bool meters_tick(meters_t *m, uint32_t ms, meters_read_fn read, uint16_t cal);
-/* One forward and one reflected read; true when new power and SWR are ready. */
+/* meter-reads: before each forward and reflected read, keyed or not: a key-up or an unkey restarts the average,
+ * so a result holds reads of one state only. */
+void meters_key(meters_t *m, bool keyed);
+/* meter-reads: restart the forward and reflected average now (the SWR sweep, at each point's dwell) */
+void meters_pwr_restart(meters_t *m);
+/* meter-reads: METERS_PWR_FAIL_RUN reads failed in one average's window, and no full result since. */
+bool meters_pwr_failing(const meters_t *m);
+/* One forward and one reflected read; true when new power and SWR are ready. meter-reads: a pair with a
+ * failed read (METERS_READ_FAILED) is dropped, never averaged; the window's METERS_PWR_FAIL_RUN-th restarts it. */
 bool meters_feed_pwr(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
                      uint8_t sensor_null, uint8_t coupling, uint16_t fwd_scale);
 /* tx-vu-4: as meters_feed_pwr (m->pwr at fwd_scale, the drive's band), and the same averages at

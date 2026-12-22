@@ -13,8 +13,19 @@
  * it trips as the SWR does, 5 degC under it the power drops to the lowest step for
  * the rest of the key-up, key-up is refused from it until 6 degC under it, and an
  * unknown reading refuses key-up and, while keyed, trips.
- * The watt limit (power-limit) is a setting: HF and VHF/UHF in whole watts, on or
- * off; over it for the SWR trip's count of results in a row trips as the SWR does.
+ * The watt protection (watt-protect) is always on, as the SWR trip: one setting in whole
+ * watts for every band, under the row's V/UHF cap (power-watts.md 2, Q4-Q6); over it for
+ * the SWR trip's count of results in a row trips as the SWR does, never a cut-back.
+ * The SWR trip (issue #103): the stock's count of results in a row over VSWR-THRESHOLD
+ * still trips, and so does keyed time over it: each result over adds the time since the
+ * previous one, weighted by (SWR / threshold)^2 within 1 and the row's cap, and the trip
+ * comes at the row's time once two results in a row are over.  A result under the
+ * threshold, the scan or tune, and unkeyed time take it down at half the time passed,
+ * so short key-ups into a bad load add up while a brief spike fades.  Only a result whose
+ * forward, in the stock's own watts, is at or over the row's floor moves that time (adds or
+ * takes off); under it the meter's SWR is the detectors' rest level or the last one kept,
+ * so speech and CW edges into a good load add nothing.  The time never goes over the row's
+ * time.  The count in a row takes every result, as before.
  *
  * Portable C11, no hardware dependencies, host-tested (test/test_txprotect.c).
  * _Bool, not bool, and no <stdbool.h>: UHSDR has its own `typedef int bool`.
@@ -35,15 +46,26 @@
 #define TXPR_RELEASE_MS     500u /* a trip's latch drops after this long with no key request */
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
 #define TXPR_SWR_STALL_MS   250u /* keyed, threshold on: no SWR result this long trips */
+#define TXPR_SWR_TRIP_MIN   2u   /* results in a row over the threshold before the SWR time can trip */
+#define TXPR_SWR_FADE_DIV   2u   /* the SWR time fades at the time passed over this */
 #define TXPR_LEVEL_KEEP   0xffu  /* txpr_step: leave the power level as it is */
 #define TXPR_WATT_MIN     1u     /* the watt limit's settings, whole watts */
 #define TXPR_WATT_MAX     50u
-#define TXPR_WATT_HF_DEFAULT 21u /* the owner's figures, 8 Dec 2026 */
-#define TXPR_WATT_VU_DEFAULT 6u
+#define TXPR_WATT_HF_DEFAULT 20u /* the watt protection's default on every band (Q4, 16 Dec 2026); 25 W from 17 Dec 2026, the owner (was 21 W): 40 m step 25 reads about 23.7 W; 20 W from 21 Dec 2026, the owner (was 25 W): "I want it more to be 20". V/UHF: the board row's vu_watt_cap_w */
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
+#define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
+                                  * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
+                                  * neither adds to the tune's SWR
+                                  * count nor resets it, and doesn't reset its watt count; over the watt limit it adds */
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
+#define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
+/* fix-134-2: how long an unknown V/UHF reading passes the watt protection, from the key-up; then it trips.
+ * Ours to settle with Aram and the owner (5 s: a first reading into a dummy load, never a minute's run) */
+#define TXPR_WATT_PASS_MS 5000u
+/* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
+#define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 
 typedef enum {
     TXPR_OK = 0,
@@ -79,6 +101,12 @@ typedef struct {
     uint16_t bat_high_on_10mv[2];   /* [0] HF, [1] VHF/UHF: at or above: high */
     uint16_t bat_high_off_10mv[2];  /* at or below: no longer high */
     uint8_t  swr_trip_count;     /* results in a row over the threshold */
+    uint16_t swr_trip_ms;        /* weighted keyed time over the threshold that trips */
+    uint8_t  swr_weight_max;     /* the cap on (SWR / threshold)^2 */
+    uint16_t swr_time_fwd_mw;    /* forward floor, the stock's own watts in mW: a result under it moves no SWR time */
+    uint8_t  vu_watt_cap_w;      /* watt-protect (Q6): at or above vu_from_hz, the watt protection acts at the smaller of the setting and this */
+    uint8_t  swr_tune_max;       /* fix-133-tune: during a tune (swr_tune) the SWR trip acts over this SWR, or over
+                                  * VSWR-THRESHOLD when that is higher; 0: VSWR-THRESHOLD (the trip as outside a tune) */
 } txpr_board_t;
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
@@ -90,18 +118,31 @@ typedef struct {
     _Bool    swr_new;        /* a new SWR result this tick */
     float    swr;            /* that result */
     _Bool    swr_scan;       /* the VSWR scan is running: no SWR trip */
+    _Bool    swr_tune;       /* a tune runs (tun_swr_trip_held): the SWR trip only over the board's swr_tune_max,
+                              * its count kept across the tune's key-ups; no SWR watchdog, as in the scan;
+                              * the watt trip's count and the TX timer kept across them too (fix-133-watt) */
+    _Bool    tune_other;     /* fix-133-4: keyed while swr_tune, but not by the tune (no ts.tune): this key-up gets
+                              * the normal SWR trip, watchdog, watt count and timer; the tune's counts wait, kept */
     _Bool    temp_known;
     int16_t  temp_c;
     _Bool    bat_known;
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
+    _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
+    _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
+    _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
     uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
+    uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
+                              * which the SWR watchdog doesn't count; 0: all of dt_ms counts (fail safe) */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
-    _Bool    watt_on;        /* the watt limit on (power-limit) */
-    uint8_t  watt_w[2];      /* the limit, [0] HF, [1] VHF/UHF (vu_from_hz), TXPR_WATT_MIN-MAX W */
+    float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): only the
+                              * tune floor reads it; NaN is not under the floor */
+    float    swr_fwd_w;      /* that result's forward in the stock's own watts (the meter's fwd_x1_w, the larger
+                              * trim), W: under the row's floor it moves no SWR time; NaN: unknown, it does */
+    uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
 } txpr_in_t;
 
@@ -110,6 +151,8 @@ typedef struct {
     _Bool unkey;             /* keyed: unkey now */
     _Bool pa_off;            /* keyed: PA bias 0 and the TX enables off now */
     _Bool power_min;         /* keyed: power at the lowest level for this TX */
+    _Bool hold_next;         /* unkeyed: the PA at the step-down's point, so a key-up now starts at the lowest level */
+    _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
 } txpr_out_t;
 
@@ -121,23 +164,37 @@ typedef struct {
     uint32_t clock_last, clock_still_ms;   /* the audio clock watchdog */
     uint32_t swr_wait_ms;    /* keyed: since the last SWR result */
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
-    _Bool    was_keyed, hot_keyed;
+    _Bool    was_keyed, hot_keyed, hot_idle;   /* hot_idle: at the step-down's point at the last unkeyed tick */
     uint8_t  swr_count;
+    uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
+    float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */
     uint8_t  watt_count;     /* results in a row over the watt limit */
+    uint8_t  tune_watt_count; /* fix-133-watt: during a tune, results in a row over the watt limit, across its key-ups */
     uint8_t  watt_limit;     /* at the last watt trip: the limit, W */
-    _Bool    watt_vu;        /*   and the band, 1 VHF/UHF */
-    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W) */
+    _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
+    _Bool    watt_timed;     /*   and 1 when the pass's TXPR_WATT_PASS_MS ran out (fix-134-2) */
+    uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
     uint32_t tx_ms;
+    uint32_t tune_tx_ms;     /* fix-133-watt: during a tune, the keyed time across its key-ups; 0 outside a tune */
     txpr_reason_t keyup;
+    _Bool    watt_pass;      /* vu-uncal: out.watt_pass, held for the rest of the TX */
+    uint32_t pass_ms;        /* fix-134-2: keyed this long in this TX (all of dt), for the pass's end */
 } txpr_t;
 
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
+/* pre_key_ms for the first keyed tick, from SysTick stamps: the last tick's, this tick's, and the
+ * drive-on's. Inside [last_ms, now_ms]: the part before it. Later than now_ms (the key-up ran in the
+ * same pass, after the tick's ms was taken): all of dt. Earlier than last_ms: 0 (all of dt counts). */
+uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:
- * "TX OFF: 24.3 W OVER 21 W HF" and "LOWER POWER OR WATT LIMIT OFF". */
+ * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */
 void          txpr_watt_text(const txpr_t *p, char *buf, unsigned n);
+/* watt-protect: the watt protection's limit at freq_hz, W: the setting, at or under the row's V/UHF cap from
+ * vu_from_hz and with the frequency unknown (0). A setting out of range or no row: TXPR_WATT_MIN (sooner, never later). */
+uint8_t       txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz);
 
 /* The step-down held: fed each tick after txpr_tick with power_min and keyed, the
  * power level now, the user's level (before tune, when tuning) and the lowest level.
@@ -181,6 +238,8 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
 uint8_t       txpr_level_held(uint8_t level, int steps);
 /* The step a level is: 1-25 in steps, 0 not in steps. */
 uint8_t       txpr_step_set(uint8_t level, int steps);
+/* fix-134-1: the level is the step table's step 1; never outside the steps, whose V/UHF power is not known. */
+_Bool         txpr_lowest_step(uint8_t level, int steps);
 
 
 #endif

@@ -310,6 +310,38 @@ static void test_cut(void)
     CHECK(fx_close(e) == ARENA_OK);
 }
 
+/* a TX in the day's last slot, then midnight: the UTC offset drops by a day and the slots start again at 0.
+ * They decode (before the fix, every slot up to the cut one was dropped, for most of a day), and a TX after
+ * midnight still cuts its own slot */
+static void test_cut_midnight(void)
+{
+    const int64_t day = 86400000, per = 15000, last = day / per - 1;
+    struct fx_cfg cfg;
+    fx_cfg_default(&cfg, FX_FT8, 12000);
+    enum arena_rc rc;
+    struct fx *e = fx_open(&A, &cfg, &rc);
+    CHECK(e != NULL);
+    if (!e) return;
+    float hz[1] = { 1200.0f }; int lead[1] = { 500 };
+    uint32_t len = make_slot(FX_FT8, 12000, MSG, hz, lead, 1, -10);
+    feed_part(e, 0, len / 3, last * per);
+    fx_cut(e, last * per + 5000);
+    feed_part(e, len / 3, len, last * per);
+    CHECK(!(fx_poll(e, day - 1, NULL) & FX_EV_DECODE));
+    fx_set_offset(e, -day);                         /* the RTC's time of day wrapped; the local count goes on */
+    feed_part(e, 0, len, day);
+    CHECK(fx_poll(e, day + per - 1, NULL) & FX_EV_DECODE);
+    CHECK(fx_decode(e) >= 1 && fx_list_slot(e) == 0);
+    feed_part(e, 0, len / 3, day + per);
+    fx_cut(e, day + per + 5000);                    /* a TX in slot 1 cuts slot 1 */
+    feed_part(e, len / 3, len, day + per);
+    CHECK(!(fx_poll(e, day + 2 * per - 1, NULL) & FX_EV_DECODE));
+    feed_part(e, 0, len, day + 2 * per);
+    CHECK(fx_poll(e, day + 3 * per - 1, NULL) & FX_EV_DECODE);
+    CHECK(fx_decode(e) >= 1 && fx_list_slot(e) == 2);
+    CHECK(fx_close(e) == ARENA_OK);
+}
+
 static void test_sliced(void)
 {
     struct fx_cfg cfg;
@@ -439,6 +471,7 @@ int main(int argc, char **argv)
     test_seq();
     test_search();
     test_cut();
+    test_cut_midnight();
     test_sliced();
     test_text();
     /* the decoder: a quick pass here, the full table with --table */

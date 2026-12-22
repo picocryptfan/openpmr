@@ -6,6 +6,8 @@
  *
  *  Licence: GNU GPLv3
  */
+#include "keyer.h"
+#include "pmr171_keyer_glue.h"
 #include <string.h>
 /* what each pointer stub returns: 4 KB of zeros (an empty string, a zeroed struct) */
 static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
@@ -233,6 +235,8 @@ int Pmr171Meters_Tick(uint32_t ms)
     return changed;
 }
 int Pmr171Meters_UpdatePowerAndVSWR(void) { return 0; }
+int Pmr171Meters_SwrLive(void) { return 1; }   /* tx-readout: ui_driver.c reads it in transmit */
+float Pmr171Meters_SwrGateW(void) { return 0.0f; }   /* meter-fit-4: the SWR display's gate in the stock's watts (no carrier here) */
 const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NTC */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
@@ -244,20 +248,26 @@ int Pmr171TxProtect_KeyUp(void) { return 0; }
 /* the TX switching (tx-path): no scene keys up, so no step runs */
 int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: VHF/UHF taken as confirmed */
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf: taken as HF */
 unsigned Pmr171TxSwitch_KeyOps(void *ops, int by) { (void)ops; (void)by; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
+void Pmr171TxSwitch_Ran(void) {}   /* stall guard (#238): Run's end, through the header's inline unkey */
 int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
 void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandpath-fix part 3: no CW carrier offset */
+int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the receiver's CW offset; the sim draws the dial */
+int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
+void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Reading(float fwd_w) { (void)fwd_w; }        /* txc-fm-digi-2: the FM power loop */
+int Pmr171TxCarrier_CwSignal(void) { return 1; }                  /* cw-meter: the steady counts take every result */
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }
 void Pmr171TxSwitch_PinsInit(void) {}
@@ -265,11 +275,14 @@ void Pmr171TxSwitch_PinsLow(void) {}
 int Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 unsigned char pmr171_txsw_pins_up;
 volatile unsigned short pmr171_txsw_unkey_fails;
-unsigned char pmr171_watt_on = 1;
-unsigned char pmr171_watt_w[2];
+unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
-void Pmr171TxProtect_SwrResult(float swr, float fwd_w) { (void)swr; (void)fwd_w; }
+void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
 const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
+void Pmr171TxProtect_HoldStart(void) {}               /* band-drive-3 */
+float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
+void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
 extern uint32_t sim_ms;   /* scene.c: the ui scenes advance it */
 uint32_t HAL_GetTick(void) { return sim_ms; }   /* the PTT release timer's clock (radio_management.c) */
@@ -306,14 +319,34 @@ void UiMenu_MapColors(uint32_t color, char* options, volatile uint32_t* clr_ptr)
 }
 
 /* pmr171_rfpath_glue.c pulls in the expanders, so the TX check's filter
- * selection is a stub here: always unknown, which the check refuses. */
+ * selection is a stub here: unknown, which the check refuses. fix-133-8: the relay
+ * scenes that start a tune (rlykeys, rlyauto, rlywait) set sim_rfp_tables, and the
+ * selection then answers from rfpath's own tables (rfp_variant_for, rfp_target) for
+ * board row 0, as the glue does with that board; tunfail and the rest keep unknown. */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_power_glue.h" /* after the UHSDR headers */
+#include "rfpath.h"
+#include "rfp_board.h"
 
 volatile pmr171_diag_t pmr171_diag; /* the fork's counters (rx-screen) land here */
+int sim_rfp_tables;
+/* rfpath.c's variant read (rfp_variant_a_read), not called here: no expanders in the sim */
+expander_status_t expander_read_inputs(expander_t *ex, unsigned n, uint16_t *pins)
+{
+    (void)ex; (void)n; (void)pins;
+    return EXP_IO;
+}
 int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf_entry, uint8_t *lpf)
 {
-    (void)hz;
+    rfp_variant_t v;
+    rfp_target_t t;
+    if (sim_rfp_tables && rfp_variant_for(rfp_board_rows[0].a, 0xFFu, rfp_board_rows[0].model, &v) == RFP_OK
+        && rfp_target(hz, &v, 0, &t) == RFP_OK)
+    {
+        *bpf_entry = t.bpf_entry;
+        *lpf = t.lpf;
+        return 1;
+    }
     *bpf_entry = 0;
     *lpf = 0;
     return 0;
@@ -408,13 +441,63 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n) { if (n >= sizeof sim_sta
 #include "softi2c.h"
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
+int sim_bus_free, sim_i2c_fail;   /* relays-on-2: the relay scenes free the codec's bus and fail every bus write */
 softi2c_status_t softi2c_write(const softi2c_bus_t *bus, uint8_t addr7,
-                               const uint8_t *data, size_t len) { sim_relay_writes++; return SOFTI2C_OK; }
-int Pmr171Codec_BusFree(void) { return 0; }
+                               const uint8_t *data, size_t len) { sim_relay_writes++; return sim_i2c_fail ? SOFTI2C_NACK : SOFTI2C_OK; }
+char sim_rly_log[32];             /* relays-on-2: each group 0 code put on exp 6 bits 0-3, as a digit */
+unsigned sim_rly_n;
+static uint16_t sim_exp_out[16];  /* the expanders' outputs as written, read back by expander_output */
+int Pmr171Codec_BusFree(void) { return sim_bus_free; }
 unsigned sim_relay_writes;   /* exp 5 and 6 writes and bus writes: the T scenes count them (sim_main.c) */
-expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value) { if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) sim_relay_writes++; return EXP_OK; }
-uint16_t expander_output(const expander_t *ex, unsigned n) { return 0; }
-expander_t pmr171_expanders;
+expander_status_t expander_set(expander_t *ex, unsigned n, uint16_t mask, uint16_t value)
+{
+    if (n == EXP_ROW_STROBE || n == EXP_ROW_LATCH) sim_relay_writes++;
+    if (n == EXP_ROW_LATCH && mask == 0xFu && sim_rly_n < sizeof sim_rly_log - 1u) sim_rly_log[sim_rly_n++] = (char)('0' + (value & 0xFu));
+    if (n < 16u) sim_exp_out[n] = (uint16_t)((sim_exp_out[n] & ~mask) | (value & mask));
+    return EXP_OK;
+}
+#ifdef PMR171_TUNER_RELAYS
+/* update-113: the glue's relay pulse (expander_relay_pulse, fix-104-2) as the relay scenes see it: each pulse's
+ * group and code as two digits, and whether its 10 ms strobe waits on the cycle counter (Pmr171Expander_WaitMs).
+ * The pulse's own steps (exp 5 bit 10 for relays 4-19, no code put back) are test_expander's. */
+unsigned sim_pulse_n, sim_pulse_cc;
+char sim_pulse_log[64];
+void Pmr171Expander_WaitMs(unsigned ms) { }
+static const exp_relay_wiring_t sim_wiring = { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE, EXP_LATCH_SEL(0), 0u, 1u },
+    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u };   /* expander.c's row (no start-up here) */
+const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant) { (void)variant; return model == EXP_PMR171 ? &sim_wiring : NULL; }
+expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex || !w || g >= w->n_groups || code > 15u) return EXP_BADARG;
+    if ((ex->started & both) != both) return EXP_NOT_STARTED;
+    if (2u * sim_pulse_n + 2u < sizeof sim_pulse_log)
+    {
+        sim_pulse_log[2u * sim_pulse_n] = (char)('0' + g);
+        sim_pulse_log[2u * sim_pulse_n + 1u] = "0123456789ABCDEF"[code];
+        sim_pulse_log[2u * sim_pulse_n + 2u] = 0;
+    }
+    sim_pulse_n++; sim_pulse_cc += wait_ms == Pmr171Expander_WaitMs; sim_relay_writes++;
+    return sim_i2c_fail ? EXP_IO : EXP_OK;
+}
+expander_status_t expander_relay_rest(expander_t *ex) { return ex && ex->rest_due ? EXP_IO : EXP_OK; }   /* relay-rest */
+expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the sim's rows answer unless sim_i2c_fail */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    if (!ex) return EXP_BADARG;
+    if (!sim_i2c_fail) ex->started |= both;
+    return (ex->started & both) == both ? EXP_OK : EXP_IO;
+}
+#endif
+uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
+int expander_relays_set(const expander_t *ex)   /* fix-26-7: expander.c's, the start-up sequence's flag as a scene sets it */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && ex->relays_set && (ex->started & both) == both;
+}
+static void sim_i2c_delay(void *ctx) { }   /* relays-on-3: the latch's strobe wait calls the bus delay; the firmware's bus has one */
+static const softi2c_bus_t sim_i2c = { .delay = sim_i2c_delay };
+expander_t pmr171_expanders = { .bus = &sim_i2c };
 const expander_init_t expander_startup[EXPANDER_COUNT] = {{0}};
 #pragma GCC diagnostic pop
 uint8_t Pmr171Dec_Covers(void) { return 0; }   /* SSTV holds the spectrum window: never in the panel */
@@ -611,6 +694,8 @@ bool Rtc_SetPpm(int16_t ppm) { (void)ppm; return true; }
 #include "pmr171_txrefuse_glue.h"
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t pmr171_txr_last;
+volatile uint32_t pmr171_txpr_trip_count;   /* acall-trip: the protection glue's trip count, not built in either */
+volatile uint8_t pmr171_txpr_trip_last;
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
@@ -626,6 +711,23 @@ int Pmr171Audio_Music(int open) { (void)open; return 0; }
 int Pmr171Audio_MusicOn(void) { return 1; }
 int Pmr171Audio_MusicWaiting(void) { return 0; }
 int Pmr171Music_End(unsigned cause) { (void)cause; return 0; }
+/* keyer-ui: the KEYER screen's reads; slot 1 received (listen only), slot 3 from elsewhere, a loop done */
+uint32_t Pmr171Keyer_Ms(unsigned slot) { return slot == 0 ? 3200u : slot == 2 ? 2500u : 0u; }
+uint8_t Pmr171Keyer_Src(unsigned slot) { return slot == 0 ? PMR171_KEYER_SRC_RX : slot == 2 ? PMR171_KEYER_SRC_OTHER : 0u; }
+uint8_t Pmr171Keyer_State(void) { return KEYER_STOPPED; }
+uint8_t Pmr171Keyer_Why(void) { return KEYER_WHY_CAP; }
+unsigned Pmr171Keyer_Sends(void) { return 0u; }
+int Pmr171Keyer_Playing(void) { return 0; }
+int Pmr171Keyer_Recording(void) { return 0; }
+uint8_t Pmr171Keyer_RecWhy(void) { return 0u; }
+uint8_t Pmr171Keyer_Refused(void) { return 0u; }
+void Pmr171Keyer_LoopSet(unsigned sends, uint32_t gap_ms) { (void)sends; (void)gap_ms; }
+int Pmr171Keyer_RecStart(unsigned slot) { (void)slot; return KEYER_EBAD; }
+uint32_t Pmr171Keyer_RecStop(void) { return 0u; }
+int Pmr171Keyer_Play(unsigned slot) { (void)slot; return KEYER_EBAD; }
+void Pmr171Keyer_PlayStop(void) {}
+void Pmr171Keyer_Stop(void) {}
+int Pmr171Keyer_Send(unsigned slot, unsigned loop) { (void)slot; (void)loop; return KEYER_EBAD; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 

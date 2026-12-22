@@ -45,5 +45,12 @@ The CDC ring is 2048 B (`usbd_cdc_if.c:85`), so a frame waits for 747 B free. Wh
 5. Bluetooth: Play says the link doesn't carry audio.
 6. DWT cycle counter around `oprxa_tap` for the real cost per block.
 
+## Carry-up onto 3155ab50 and the chain (carry-f, 22 Dec 2026)
+- Merged base 3155ab50, then the approved heads of #264 (bye-simple, dbee61a9) and #78 (ctl-rx, 117d8eab); no other chain member conflicts. Merge commits, no rebase.
+- Base: protocol.md's version line names both 1.6 additions (tuner memory, then AUDIO format 2 and stream 5); `test_oproto` builds `oprxaudio.c` with the base's `oproto.h` dependency; vectors.json keeps both sides' vectors (131 good); audio_driver.c keeps both declarations; oproto.test.js counts are 131 (ok 131 - 12) and 60 + 53 + 35 + 8.
+- Base, a silent mis-merge: both sides changed the bad-vector count `60 + 8 + 35` to `+ 1` (a tuner vector and AUDIO format 3), so git kept one `+ 1`; set to `+ 2` (the web test failed with 105 against 104 before).
+- #264: the uhsdr `SRC +=` line keeps both `usbq.c` and `oprxaudio.c`. #78: index.html keeps the Audio section (`rxa`) and then the Receive section (`rxctl`).
+- Tests on the carry: test_oproto 0 failed, test_audiofx 0 failed, all 65 web test files pass. No firmware build here (queued on #96, which holds this head).
+
 ## Next
 - The radio rows above, after #64 merges.

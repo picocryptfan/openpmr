@@ -2,9 +2,11 @@
 # Copyright (C) 2026  PMR-171 open-firmware project
 """Byte-stream transports for the CAT protocol.
 
-Serial  — USB-C CDC-ACM or RS-232, 8N1.  Guohetec's own Hamlib backend uses
-          RIG_HANDSHAKE_NONE and never touches DTR/RTS; we match that, with an
-          opt-in for the handful of adapters that reportedly need them high.
+Serial  — USB-C CDC-ACM or RS-232, 8N1.  RTS is held low from the open on:
+          a radio still on the stock firmware with PTT by RTS on keys while
+          RTS is high (#161), and pyserial's defaults raise it.  DTR is high,
+          as pyserial's default and the web app's link have it; dtr_rts=False
+          lowers it too, and nothing here ever raises RTS.
           The CAT UART auto-bauds (Hamlib probes 9600..115200).
 
 BLE     — Nordic-UART-style: write to one characteristic, notifications on
@@ -40,29 +42,40 @@ class Transport(abc.ABC):
 
 
 # --------------------------------------------------------------------- serial
+def _open_lines_set(port: str, baud: int, *, dtr: bool):
+    """Open `port` with RTS low and DTR as given. pyserial applies line states set before
+    open() as it opens, where Serial(port) would open with both raised. Both are set once
+    more after the open: on Windows an RTS change reached a stock radio only with the next
+    DTR request (#161, watched over SWD)."""
+    import serial  # pyserial; imported lazily so BLE-only users don't need it
+    s = serial.Serial(None, baud, timeout=0, write_timeout=2)
+    s.port = port
+    s.rts = False
+    s.dtr = dtr
+    s.open()
+    s.rts = False
+    s.dtr = dtr
+    return s
+
+
 class SerialTransport(Transport):
     DEFAULT_BAUDS = (115200, 57600, 38400, 19200, 9600)
 
     def __init__(self, port: str, baud: int = 115200, *, dtr_rts: bool | None = None):
-        import serial  # pyserial; imported lazily so BLE-only users don't need it
-        self._s = serial.Serial(port, baud, timeout=0, write_timeout=2)
+        self._s = _open_lines_set(port, baud, dtr=dtr_rts is not False)
         if dtr_rts is not None:
-            time.sleep(0.05)
-            self._s.dtr = dtr_rts
-            self._s.rts = dtr_rts
-            time.sleep(0.15)
+            time.sleep(0.2)
         self._s.reset_input_buffer()
 
     @classmethod
     def autodetect(cls, **kw) -> "SerialTransport":
         import glob
-        import serial
         cands = sorted(glob.glob("/dev/ttyACM*") + glob.glob("/dev/ttyUSB*")
                        + glob.glob("/dev/tty.usbmodem*") + glob.glob("/dev/tty.usbserial*")
                        + [f"COM{i}" for i in range(1, 33)])
         for p in cands:
             try:
-                serial.Serial(p).close()
+                _open_lines_set(p, 115200, dtr=True).close()
                 return cls(p, **kw)
             except Exception:
                 continue

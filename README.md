@@ -126,7 +126,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-- The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit and the SWR trip act on that low reading, so they don't protect you until the Power meter scale is set. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. <!-- TX -->
+- The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at a scale of 100 %, and the scale never changes the SWR. The scale fixes the radio's own power reading. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. Builds after test.11 read forward power from a curve measured on one PMR-171 (not yet checked on a second), and the scale becomes a trim on that curve: a scale set in test.11 isn't kept, and it starts at 100. <!-- TX -->
 - The radio showed no SWR where the tuner's meter read 1.9, and the scale doesn't change SWR. CW gave about 10 W where FM gave 23 to 25 W at the same step; cause not found. <!-- TX -->
 - In test.10 the web app and the desktop app don't start: a script error at load leaves every button doing nothing. Fixed in test.11.
 - The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. I've seen it after installing through the debug port; I don't know yet whether a USB stick install does it.
@@ -142,7 +142,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 - JS8 has never decoded a real signal on the radio.
 - A key-up in SSB may go out on the other sideband: it hasn't been checked on a receiver. <!-- TX -->
 - A knob turn from the app failed in one case in radio-check-11, and its first turn failed on timing in radio-check-12. Control can end during a key press sent from the app.
-- The sideband you pick for a digital mode is lost at power-off. While muted, the app shows the volume as 0.
+- While muted, the app shows the volume as 0.
 - A channel's power step can come back stale after an older build changes that channel's power to the same level or saves over it.
 - The power, SWR and S-meter trims from your radio's calibration are shown read only, so a wrong imported trim can't be corrected from OpenPMR. Whether any trim on a tester's radio is wrong is not known. <!-- TX -->
 - The Handset volume default changed from 73 to 64; a store that held 73 loads 64 once.

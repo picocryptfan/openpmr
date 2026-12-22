@@ -11,6 +11,12 @@
 #include "txrefuse.h"
 /* Any context, an interrupt too: only records the reason. */
 void Pmr171TxRefuse_Note(uint8_t reason);
+/* trip-push: a TX protection trip (txpr_reason_t), from the protection glue's trip branch, once per
+ * trip.  The next tick pushes PTT_STATE off with its code to the links, as a refusal, even when the
+ * same reason was told within the quiet time.  The trip has a slot of its own: a Note before that
+ * tick is pushed after it, not in its place.  Only the watt trip counts in pmr171_txr_count and
+ * sets pmr171_txr_last (through Pmr171TxRefuse_Note), as before; the others leave both as they are. */
+void Pmr171TxRefuse_Trip(uint8_t txpr_reason);
 /* The main loop: the noted refusal pushed to the links and its text to show, NULL for
  * none.  The same reason again within PMR171_TXREFUSE_QUIET_MS (a request repeated each
  * pass while it stays refused) releases a keyed link but shows and tells nothing more. */

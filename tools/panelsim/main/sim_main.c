@@ -49,6 +49,8 @@
 #include "rfp_board.h"
 #include "expander.h"
 #include "pmr171_expander_glue.h"   /* the T scenes' relay-write count (stubs.c) */
+#include "tuner.h"
+#include "txswitch.h"   /* relays-on-2: the HF key-up's and unkey's group 0 codes */
 
 void TransceiverStateInit(void);
 extern const OscillatorInterface_t osc_dummy;
@@ -222,7 +224,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -262,7 +264,7 @@ static void set_write_check(void)
         ST_R_CW_THRESH, ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7: the value alone, no side effect */
         ST_R_CW_PRACTICE, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,
         ST_R_USB_SDR, ST_R_RS232, ST_R_PTT_RTS, ST_R_FAN_TEMP, ST_R_FAN_AUTO, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT,
-        ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
+        ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS, ST_R_LOWV_ON, ST_R_LOWV_AT,
         ST_R_GPS, ST_R_GPS_CLOCK, ST_R_GPS_GRID, ST_R_APRS_INT, ST_R_APRS_SSID, ST_R_APRS_PATH, ST_R_APRS_SYM, ST_R_KISS, ST_R_USB_CONTROL,
         ST_R_CRYPT, ST_R_CRYPT_SLOT, ST_R_CRYPT_RX, ST_R_OWN_ID, ST_R_TARGET_ID, ST_R_HOP_ON, ST_R_HOP_SET, ST_R_HOP_START, ST_R_HOP_END,
         ST_R_HOP_STEP, ST_R_HOP_FIRST, ST_R_HOP_LAST, ST_R_HOP_RATE, ST_R_HOP_PATTERN, ST_R_HOP_TIME, ST_R_HOP_HOLD };   /* settings-g7-10: group 7, the value alone */   /* settings-g89: the value alone, read where it is used */   /* settings-move-8: FreeDV through its panel's setter */
@@ -369,7 +371,7 @@ static void set_write_check(void)
         Pmr171UiApps_RowSet(ST_R_CLOCK, clk); sim_n_rtcset = 0;
     }
     {   /* settings-g89: a TX row of groups 8 and 9 is refused while transmitting, its value kept */
-        static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
+        static const uint8_t txr[] = { ST_R_PTT_RTS, ST_R_TUNER_ON, ST_R_TUNER_AUTO, ST_R_TUNER_ACCEPT, ST_R_TUNER_SEARCH, ST_R_TUNER_TIME, ST_R_TUNER_STEPS };
         const uint8_t m0 = ts.txrx_mode;
         for (unsigned k = 0; k < sizeof txr; k++) {
             const unsigned r = txr[k]; const int32_t was = Pmr171UiApps_RowGet(r);
@@ -507,21 +509,32 @@ static void set_write_check(void)
     int mm = sim_n_micmode, ed = sim_n_encdisp;
     Pmr171UiApps_RowSet(ST_R_MIC_GAIN, 40);
     if (sim_n_micmode - mm != 1 || sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_GAIN, "the codec or the display not set once a write");
+    /* usb-gain-fix (#248): with USB audio picked the write is refused (the link's 3, nothing stored, no display), the
+     * stored USB gains stay as they were, and the row reads "set by computer"; line left and right as before */
     static const uint8_t srcs[] = { TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
+    ts.tx_gain[TX_AUDIO_DIG] = 5, ts.tx_gain[TX_AUDIO_DIGIQ] = 6;
+    char lg[24];
     for (unsigned k = 0; k < sizeof srcs; k++)
     {
+        const int usb = srcs[k] == TX_AUDIO_DIG || srcs[k] == TX_AUDIO_DIGIQ;
+        const uint8_t keep = ts.tx_gain[srcs[k]];
         ed = sim_n_encdisp;
         Pmr171UiApps_RowSet(ST_R_MIC_SRC, srcs[k]);
         if (sim_n_encdisp - ed != 1) sw_fail(ST_R_MIC_SRC, "the display not refreshed once a write");
         ed = sim_n_encdisp, mm = sim_n_micmode;
+        if (usb && Pmr171UiApps_RowSetLink(ST_R_LINE_GAIN, 10 + (int32_t)k) != 3) sw_fail(ST_R_LINE_GAIN, "USB audio: the write not refused over the link");
         Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 10 + (int32_t)k);
-        if (ts.tx_gain[srcs[k]] != 10 + k || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 10 + (int32_t)k)
-            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked, or line left changed with another picked");
-        if (sim_n_encdisp - ed != 1 || sim_n_micmode != mm) sw_fail(ST_R_LINE_GAIN, "the display not refreshed once a write");
+        const int32_t want = usb ? keep : 10 + (int32_t)k;
+        if (ts.tx_gain[srcs[k]] != want || ts.tx_gain[TX_AUDIO_LINEIN_L] != 10 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != want)
+            sw_fail(ST_R_LINE_GAIN, "not the TX gain of the source picked, a USB gain written, or line left changed with another picked");
+        if (sim_n_encdisp - ed != (usb ? 0 : 1) || sim_n_micmode != mm) sw_fail(ST_R_LINE_GAIN, "the display not refreshed once a write, or refreshed on a refusal");
+        st_text(ST_R_LINE_GAIN, Pmr171UiApps_RowGet(ST_R_LINE_GAIN), lg, sizeof lg);
+        if ((strcmp(lg, "set by computer") == 0) != usb) sw_fail(ST_R_LINE_GAIN, "the row does not read set by computer with USB audio alone");
     }
     Pmr171UiApps_RowSet(ST_R_MIC_SRC, TX_AUDIO_MIC);   /* the mic picked: line left, the stored line in gain */
     Pmr171UiApps_RowSet(ST_R_LINE_GAIN, 20);
-    if (ts.tx_gain[TX_AUDIO_LINEIN_L] != 20 || ts.tx_gain[TX_AUDIO_DIG] != 12 || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 20)
+    if (ts.tx_gain[TX_AUDIO_LINEIN_L] != 20 || ts.tx_gain[TX_AUDIO_LINEIN_R] != 11 || ts.tx_gain[TX_AUDIO_DIG] != 5 || ts.tx_gain[TX_AUDIO_DIGIQ] != 6
+        || Pmr171UiApps_RowGet(ST_R_LINE_GAIN) != 20)
         sw_fail(ST_R_LINE_GAIN, "with the mic picked, not line left alone");
     ts.tx_audio_source = src, ts.dmod_mode = dm;
     for (unsigned k = 0; k < sizeof gains; k++) ts.tx_gain[k] = gains[k];
@@ -563,8 +576,32 @@ static void set_write_check(void)
     if (strcmp(st, "VE1ABC FN85") != 0) sw_fail(ST_R_FT8_STATION, "the text does not read back");
     if (Pmr171UiApps_TextSetLink(ST_R_FT8_STATION, "") != 0) sw_fail(ST_R_FT8_STATION, "the empty text was refused");
 }
+/* fix-133-16 (Aram's review of #133, point 2): the Tuner state row (Settings, Radio) shows tun_end_text's "Bypassed: <reason>"
+ * for every end that leaves the relays at bypass.  The page draws the value right-aligned at x 312 (the list scrolls) or 314,
+ * in the row's font, and the 14 px bold one when label, 8 px gap and value would pass it (sp_row_draw): the longest text, in
+ * the selected row's bold fonts, must still fit there, or it runs over the label. */
+static void tuner_state_width_walk(void)
+{
+    unsigned worst = 0, over = 0;
+    for (int r = TUN_RES_NONE + 1; r <= TUN_RES_FM_HI; r++)
+    {
+        if (r == TUN_RES_MATCHED || r == TUN_RES_RECALLED) continue;
+        char b[64];
+        (void)tun_end_text((tun_result_t)r, 1, b, sizeof b);
+        const unsigned w = 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(b, P171_FONT_14B);
+        const unsigned w16 = 6u + Pmr171Font_Width("Tuner state", P171_FONT_16B) + 8u + Pmr171Font_Width(b, P171_FONT_16B);
+        fprintf(man, "# tuner state %d '%s' (%zu chars): 14 px bold %u, 16 px bold %u of 312\n", r, b, strlen(b), w, w16);
+        if (w > worst) worst = w;
+        /* only the ends #133 added are held to it (fix-133-16): the older texts (TX not allowed here, protection tripped, ...) run
+         * past it too, and the FM one is also the message #191 says: the manifest lists them, the report names them */
+        if (w > 312u && (r == TUN_RES_NO_STEP || r == TUN_RES_LOW_POWER)) { fprintf(stderr, "Tuner state: '%s' is %u px with its label in the 14 px bold font, past 312\n", b, w); over++; }
+    }
+    if (over) host_exit(2);
+    fprintf(man, "# tuner state: the widest text takes %u px of 312\n", worst);
+}
 static void set_help_walk(void)
 {
+    tuner_state_width_walk();
     for (unsigned i = 0; i < ST_ROWS; i++)
     {
         if (Pmr171Font_Width(st_table[i].label, P171_FONT_16) > ST_LABEL_PX) { fprintf(stderr, "Settings row %u: label past 180 px\n", i); host_exit(2); }
@@ -1007,6 +1044,36 @@ static void ui_scene(const char* s)
         }
         ts.txrx_mode = TRX_MODE_RX;   /* the scene's end checks run on the receive screen's state */
     }
+    else if (!strncmp(s, "txread", 6))   /* tx-readout: the watts and SWR; the other VFO, or in split the TX one, stays */
+    {
+        const mv_layout_t* m = Pmr171MainView_Layout();
+        const int split = !strcmp(s, "txreadsplit");
+        const unsigned rw = (unsigned)Pmr171Font_Width("000000000000000", P171_FONT_16B);
+        if (split) { ts.vfo_mem_mode |= VFO_MEM_MODE_SPLIT; }
+        Pmr171MainView_MeterMode(true);
+        put(REC_SCENE, 0);
+        Pmr171MainView_TxInfo(0.01f, 1.0f);    /* "0.0 W SWR --" */
+        steps(30);
+        Pmr171MainView_TxInfo(16.2f, NAN);     /* wider and narrower values, each over the last with no clear */
+        steps(30);
+        Pmr171MainView_TxInfo(99.9f, 14.0f);
+        steps(30);
+        Pmr171MainView_TxInfo(16.2f, 1.3f);
+        steps(5);
+        area("txright", m->step_x, 55, rw, 17, 350);
+        fprintf(man, "only txright %u 54 %u 20 %04X 0000\n", m->step_x, rw, (unsigned)mv_rgb565(m->col->fg));
+        fprintf(man, "most txgap %u 54 %u 20 0\n", m->step_x + rw, m->vfo.x + m->vfo.w - m->step_x - rw);   /* no S label left */
+        area("txvfo", m->vfo.x, 54, m->step_x - m->vfo.x, 18, 250);
+        fprintf(man, "only txvfo %u 54 %u 20 %04X 0000\n", m->vfo.x, m->step_x - m->vfo.x, (unsigned)mv_rgb565(split ? m->col->amb : m->col->dim));
+    }
+    else if (!strcmp(s, "txback") || !strcmp(s, "rxback"))   /* tx-readout: after a key-up the top rows are as with none (check.py FU_SAME) */
+    {
+        const int key = s[0] == 't';
+        if (key) { Pmr171MainView_MeterMode(true); put(REC_SCENE, 0); }
+        for (int i = 0; i < 5; i++) { if (key) { Pmr171MainView_TxInfo(99.9f - (float)i, 14.0f); } steps(30); }
+        if (key) { Pmr171MainView_MeterMode(false); }
+        steps(30);
+    }
     else if (!strcmp(s, "txmeter"))   /* smeter-fix: the bar as on transmit, red forward power on a 0-25 W scale; the S-meter must not draw over it */
     {
         Pmr171MainView_MeterMode(true);
@@ -1023,7 +1090,7 @@ static void ui_scene(const char* s)
         if (strcmp(s, "apps"))
         {
             if (!strncmp(s, "vswr", 4)) { if (!strcmp(s, "vswr2m")) sim_sweep(0, 144000000u, 146000000u); else if (!strcmp(s, "vswrdone") || !strcmp(s, "vswrlive")) sim_sweep(!strcmp(s, "vswrlive"), 14000000u, 14350000u); Pmr171UiApps_Key(UK_NUM, false, 6); }   /* the grid's number key 6: VSWR */
-            else { sim_gps_fix = !strcmp(s, "gps") || !strcmp(s, "gpsrun") || !strcmp(s, "gpscompass"); sim_gps_compass = !strcmp(s, "gpscompass"); sim_hop = !strcmp(s, "hfss") || !strcmp(s, "hfssrun") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strncmp(s, "music", 5) ? 4 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
+            else { sim_gps_fix = !strcmp(s, "gps") || !strcmp(s, "gpsrun") || !strcmp(s, "gpscompass"); sim_gps_compass = !strcmp(s, "gpscompass"); sim_hop = !strcmp(s, "hfss") || !strcmp(s, "hfssrun") ? 2 : !strcmp(s, "hfssnosync") ? 1 : 0; sim_aprs = !strncmp(s, "aprs", 4) && strcmp(s, "aprsnone"); Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "tiletext") ? 11 : !strncmp(s, "set", 3) ? 7 : !strncmp(s, "keys", 4) ? 12 : !strncmp(s, "about", 5) ? 8 : !strncmp(s, "gps", 3) ? 2 : !strncmp(s, "hfss", 4) ? 3 : !strncmp(s, "radio", 5) ? 13 : !strncmp(s, "music", 5) ? 4 : !strncmp(s, "keyer", 5) ? 14 : !strncmp(s, "acall", 5) ? 1 : !strncmp(s, "aprs", 4) ? 6 : 9); Pmr171UiApps_Key(UK_ENC, false, 0);
                    if (!strcmp(s, "aprsdetail")) { Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); }
                    if (!strcmp(s, "aprsmsgs")) Pmr171UiApps_Key(UK_NUM, false, 1);
                    if (!strcmp(s, "radiopre")) Pmr171UiApps_Key(UK_NUM, true, 1);   /* a long 1: the station stored on preset 1 too */
@@ -1062,8 +1129,8 @@ static void ui_scene(const char* s)
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
             if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_TURN, false, sim_group("Broadcast FM")); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* apps-fix: fmapp moved the row from Sound to its own group */
-            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); }   /* Modes, the CW beacon (usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row) */
-            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 30); }   /* Modes, the Koch trainer (usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row) */
+            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 26); }   /* Modes, the CW beacon (usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 29); }   /* Modes, the Koch trainer (usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
             {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
                 static const struct { const char *scene, *label; } want[] = {
                     { "setfm", "Broadcast FM" }, { "setbeacon", "CW beacon" }, { "setkoch", "Koch trainer" } };
@@ -1242,10 +1309,12 @@ int main(int argc, char** argv)
     startup_stop = strcmp(scene, "startup") == 0 || strcmp(scene, "startfail") == 0;
     /* the strip's T (tuner-switch): off, on, a match, a failed tune */
     const int tun = !strcmp(scene, "tunoff") ? 1 : !strcmp(scene, "tunon") ? 2 : !strcmp(scene, "tunmatch") ? 3 : !strcmp(scene, "tunfail") ? 4 : 0;
+    /* relays-on-2: the relay scenes, only in the build with PMR171_TUNER_RELAYS (mainbuild.py --relays) */
+    const int rly = !strcmp(scene, "rlykeys") ? 1 : !strcmp(scene, "rlyauto") ? 2 : !strcmp(scene, "rlyfail") ? 3 : !strcmp(scene, "rlywait") ? 4 : !strcmp(scene, "rlystrobe") ? 5 : 0;
     const char* ui = NULL;
     for (unsigned i = 0; i < sizeof UI_SCENES / sizeof *UI_SCENES; i++) { if (!strcmp(scene, UI_SCENES[i])) ui = scene; }
     stream_path = argv[2];
-    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
+    if (!lsb && !battery && !batgreen && !batyellow && !fm && !split && !strong && !startup_stop && !ui && !tun && !rly && !spec_only && !wf_only && !zoom && !l25 && !l12 && !txpwr && !pwrstep && !prompt && strcmp(scene, "main") != 0 && strcmp(scene, "cwdec") != 0) { fprintf(stderr, "unknown scene %s\n", scene); return 2; }
     man = fopen(argv[3], "w");
     if (!man) { fprintf(stderr, "manifest\n"); return 2; }
 
@@ -1323,7 +1392,10 @@ int main(int argc, char** argv)
     /* the T scenes: the board as the radio's expanders identify it at start-up (the sim has no
      * expanders, so pmr171_board stays unknown and the tuner glue has no layout: no T);
      * tunoff starts with the tuner row on, as a start-up with the row set */
-    if (tun) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    if (tun || rly) { pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; }
+    /* fix-133-8: the TX check asks the filter selection before any relay moves (fix-133-3): these scenes start a
+     * tune, so their selection answers from rfpath's tables for that board (stubs.c); tunfail keeps it unknown */
+    if (rly == 1 || rly == 2 || rly == 4) { extern int sim_rfp_tables; sim_rfp_tables = 1; }
     if (tun == 1) { pmr171_tuner_on = 1; }
     enum { TICKS = 2000 };
     for (uint32_t tick = 0; tick < TICKS; tick++)
@@ -1373,6 +1445,137 @@ int main(int argc, char** argv)
         }
     }
     if (ui) { ui_scene(ui); mode_exit(ui); mode_pick(ui); }
+#ifdef PMR171_TUNER_RELAYS
+    if (rly)   /* relays-on-2: the real glue with its relays driven; each check fails the scene when its behaviour is undone */
+    {
+        extern unsigned sim_relay_writes, sim_rly_n;
+        extern int sim_bus_free, sim_i2c_fail;
+        extern char sim_rly_log[32];
+        extern unsigned sim_pulse_n, sim_pulse_cc;   /* update-113: the glue's whole pulses (stubs.c), fix-104-2 */
+        extern char sim_pulse_log[64];
+        const unsigned rw0 = sim_relay_writes;
+        sim_pulse_n = sim_pulse_cc = 0; sim_pulse_log[0] = 0;
+        uint32_t ms = 200000u;
+        const char *t = NULL;
+#define RLY_TICK() (t = Pmr171Tuner_Tick(ms += 10u))
+#define RLY_WANT(c, name) do { if (!(c)) { fprintf(man, "# %s failed\n", name); area(name, 0, 0, 1, 1, 2); } } while (0)
+        sim_bus_free = 1;   /* the codec's bus free, both relay expanders started */
+        pmr171_expanders.started = (__typeof__(pmr171_expanders.started))(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+        pmr171_expanders.relays_set = 1;   /* the start-up sequence went through (review-255, 3.1) */
+        /* fix-133-9: a tester build's TX Lock starts on (PMR171_TX_LOCK_DEFAULT, pmr171_release.h), and the TX check
+         * refuses every tune with it (TXP_REFUSED_TX_LOCK): the scenes that start a tune turn it off, as the user does */
+        if (rly == 1 || rly == 2 || rly == 4) { ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; }
+        pmr171_expanders.relays_set = 1;   /* fix-26-7: as after a start-up sequence that ran */
+        if (rly == 1)   /* the key texts: short TUNE on, off; long TUNE with no stored match a tune, its relays first; a press stops it */
+        /* fix-133-16: long TUNE says the power as the glue does (340900b2): the sim has no measured step, so level_for gives the lowest */
+        {
+            pmr171_tuner_on = 0; (void)RLY_TICK();
+            const char *k1 = Pmr171Tuner_Key(0); (void)RLY_TICK();
+            const char *k2 = Pmr171Tuner_Key(0); (void)RLY_TICK();
+            const unsigned w0 = sim_relay_writes;
+            const char *k3 = Pmr171Tuner_Key(1); (void)RLY_TICK();
+            const int busy = Pmr171Tuner_Busy();
+            const char *st = Pmr171Tuner_StatusText();
+            const char *k4 = Pmr171Tuner_Key(0);
+            for (int i = 0; i < 100; i++) (void)RLY_TICK();
+            fprintf(man, "# keys '%s' '%s' '%s' busy %d status '%s' writes %u, stop '%s' busy after %d\n", k1, k2, k3, busy, st, sim_relay_writes - w0, k4, Pmr171Tuner_Busy());
+            RLY_WANT(!strcmp(k1, tun_key_text(TUN_KEY_ON)) && !strcmp(k2, tun_key_text(TUN_KEY_OFF)), "rlykeyonoff");
+            RLY_WANT(!strcmp(k3, "Tuning, lowest power: TUNE stops") && busy && !strcmp(st, "Setting relays") && sim_relay_writes > w0, "rlykeystart");
+            RLY_WANT(!strcmp(k4, tun_key_text(TUN_KEY_STOP)) && !Pmr171Tuner_Busy(), "rlykeystop");
+        }
+        else if (rly == 2)   /* Auto tune at SWR 2.0: a TX reading over it, then back in receive, a tune starts (glue 430-436) */
+        {
+            pmr171_tuner_on = 1; pmr171_tuner_auto = 20u;
+            for (int i = 0; i < 300; i++) (void)RLY_TICK();   /* the setting taken in receive; the relays moved and settled */
+            ts.txrx_mode = TRX_MODE_TX; ts.tune = 0;
+            Pmr171Tuner_Reading(10.0f, 3.0f);   /* SWR about 3.4 */
+            (void)RLY_TICK();
+            const int busy_tx = Pmr171Tuner_Busy();
+            ts.txrx_mode = TRX_MODE_RX;
+            (void)RLY_TICK();
+            fprintf(man, "# auto: busy in TX %d, said '%s', busy %d\n", busy_tx, t ? t : "", Pmr171Tuner_Busy());
+            RLY_WANT(!busy_tx && t && !strcmp(t, "Auto tune, lowest power: TUNE stops") && Pmr171Tuner_Busy(), "rlyautotune");
+            (void)Pmr171Tuner_Key(0);
+            for (int i = 0; i < 100; i++) (void)RLY_TICK();
+        }
+        else if (rly == 3)   /* every bus write fails: the planner gives up to bypass, then stops for good */
+        {
+            pmr171_tuner_on = 1; (void)RLY_TICK();
+            sim_i2c_fail = 1;
+            (void)Pmr171Tuner_Key(1);
+            int at_bypass = -1, at_off = -1;
+            unsigned w_off = 0;
+            char said[160] = "";
+            for (int i = 0; i < 300; i++)
+            {
+                (void)RLY_TICK();
+                if (t && strlen(said) + strlen(t) + 3u < sizeof said) { strcat(said, t); strcat(said, "; "); }
+                const char *st = Pmr171Tuner_StatusText();
+                if (at_bypass < 0 && !strcmp(st, "Relay fault: bypass")) at_bypass = i;
+                if (at_off < 0 && !strcmp(st, "Relay fault: off")) { at_off = i; w_off = sim_relay_writes; }
+            }
+            const unsigned w_end = sim_relay_writes;
+            (void)Pmr171Tuner_Key(1); (void)RLY_TICK();
+            fprintf(man, "# fail: bypass at tick %d, off at %d, writes after off %u, said '%s', long TUNE after '%s'\n", at_bypass, at_off, w_end - w_off, said, t ? t : "");
+            RLY_WANT(at_bypass >= 0 && at_off > at_bypass && strstr(said, "Tuner relay failed: bypass"), "rlyfailbypass");
+            RLY_WANT(at_off >= 0 && w_end == w_off && strstr(said, "Tuner relays failed: off"), "rlyfailstop");
+            RLY_WANT(t && !strcmp(t, "Tune: tuner relays failed") && sim_relay_writes == w_end, "rlyfailrefuse");
+            sim_i2c_fail = 0;
+        }
+        else if (rly == 4)   /* #104's rule: a key-up waits while a relay moves or settles */
+        {
+            pmr171_tuner_on = 1;
+            for (int i = 0; i < 300; i++) (void)RLY_TICK();
+            const int g0 = Pmr171Tuner_KeyGate();
+            (void)Pmr171Tuner_Key(1); (void)RLY_TICK();   /* a tune: every relay to bypass first */
+            const int g1 = Pmr171Tuner_KeyGate(), waiting = Pmr171Tuner_KeyWaiting();
+            (void)Pmr171Tuner_Key(0);   /* stopped: the relays end at bypass, then settle */
+            int go_at = -1;
+            for (int i = 0; i < 300 && go_at < 0; i++) { (void)RLY_TICK(); if (Pmr171Tuner_KeyGate() == PMR171_TUNER_GO) go_at = i; }
+            fprintf(man, "# wait: gate settled %d, moving %d waiting %d, go after %d ticks\n", g0, g1, waiting, go_at);
+            RLY_WANT(g0 == PMR171_TUNER_GO && g1 == PMR171_TUNER_WAIT && waiting, "rlywaitmove");
+            RLY_WANT(go_at > 0, "rlywaitgo");
+        }
+        else if (rly == 5)   /* the HF key-up's and unkey's group 0 codes (txswitch.c), and the same codes through the glue's latch */
+        {
+            const txsw_row_t *r = txsw_row(rfp_board_rows[0].model, rfp_board_rows[0].a);
+            txsw_op_t ops[64];
+            char got[2][16] = { "", "" };
+            for (int pass = 0; pass < 2 && r; pass++)
+            {
+                const unsigned n = pass ? txsw_unkey(r, 1, ops) : txsw_key_path(r, 14200000u, 0u, ops);
+                int code = -1;
+                size_t k = 0;
+                for (unsigned i = 0; i < n && i < 64u; i++)
+                {
+                    if (ops[i].kind == TXSW_OP_EXP && ops[i].a == r->src_exp && ops[i].b == r->src_first && ops[i].n == 4u) code = ops[i].v;
+                    if (ops[i].kind == TXSW_OP_EXP && ops[i].a == r->strobe_exp && ops[i].b == r->strobe_bit && ops[i].v == 1u && code >= 0 && k < 15u)
+                    { got[pass][k++] = (char)('0' + code); code = -1; }
+                }
+            }
+            sim_rly_n = 0;
+            const int l6 = Pmr171Tuner_SourceCode(6u), l4 = Pmr171Tuner_SourceCode(4u);
+            sim_rly_log[sim_rly_n] = 0;
+            fprintf(man, "# strobe: key-up codes '%s', unkey codes '%s', glue latch %d %d log '%s'\n", got[0], got[1], l6, l4, sim_rly_log);
+            RLY_WANT(r && !strcmp(got[0], "5") && !strcmp(got[1], "64"), "rlystrobetx");
+            RLY_WANT(l6 && l4 && !strcmp(sim_rly_log, "64"), "rlystrobeglue");
+            RLY_WANT(sim_pulse_n == 0u, "rlystrobenopulse");   /* the TX source codes are latched, never a relay pulse */
+        }
+        /* update-113 (fix-104-2): relays move only by the stock's whole pulse, its 10 ms strobe on the cycle counter,
+         * and nothing else is written: no code put back at a pulse's end */
+        const unsigned other = sim_relay_writes - rw0 - sim_pulse_n;
+        fprintf(man, "# relay writes: pulses %u (cycle-counter waits %u) '%s', other writes %u\n", sim_pulse_n, sim_pulse_cc, sim_pulse_log, other);
+        if (rly == 1 || rly == 2 || rly == 4)
+        {
+            RLY_WANT(sim_pulse_n > 0u && sim_pulse_cc == sim_pulse_n, "rlypulsewhole");
+            RLY_WANT(other == 0u, "rlynoputback");
+        }
+        if (rly == 3)   /* every pulse failed: each still a whole pulse, and none put back after it */
+            RLY_WANT(sim_pulse_n > 0u && sim_pulse_cc == sim_pulse_n && other == 0u, "rlyfailpulse");
+#undef RLY_TICK
+#undef RLY_WANT
+    }
+#endif
     if (tun)   /* the tuner's state as each scene's, then the strip's T as the tuner's tick redraws it */
     {
         if (tun == 1)   /* the relays held (no PMR171_TUNER_RELAYS): short TUNE, a band's stored match recalled
@@ -1467,6 +1670,11 @@ int main(int argc, char** argv)
     {
         area("mulabels", 0, 17, 80, 115, 300);
         area("muvalues", 120, 17, 200, 115, 300);
+    }
+    if (ui && !strcmp(ui, "keyer"))   /* keyer-ui: the KEYER screen, its 7 rows' labels and values */
+    {
+        area("kalabels", 0, 17, 80, 161, 300);
+        area("kavalues", 120, 17, 200, 161, 300);
     }
     if (ui && !strncmp(ui, "hfss", 4))   /* the HFSS screen: its labels and values */
     {

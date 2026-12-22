@@ -66,6 +66,9 @@ static uint16_t s_last_col;
 static bool hidden;   /* Pmr171MainView_Hide: an apps screen covers the main view */
 static bool tx_meter; /* Pmr171MainView_MeterMode: the bar shows forward power (transmit) */
 #define TX_FULL_W 25u   /* the power scale, 0-25 W in every PA range, as the stock (the owner, 7 Dec 2026) */
+#define TX_TEXT_MS 250u   /* tx-readout: the TX text redraws at most 4 times a second, and only when it changed */
+static char tx_last[16];        /* as last drawn; "" draws again at once */
+static uint32_t tx_last_ms;     /* its last draw */
 static bool popup;    /* Pmr171MainView_Popup: a popup is up; hidden too, but its key bar draws */
 extern uint8_t pmr171_meter;   /* settings-finish: the meter choice is the saved setting (EEPROM_PMR171_METER) */
 #define meter pmr171_meter
@@ -345,6 +348,7 @@ void Pmr171MainView_Refresh(void)
     Pmr171MainView_StepMark();
     /* the VFO line: the other VFO (TX in split) and the step, baseline 10 of the band */
     vfo_left();
+    if (tx_meter) { return; }   /* tx-readout: the watts and SWR are in the step's place */
     snprintf(st, sizeof st, "STEP %s", mv_fmt_step(df.tuning_step, w));
     const uint16_t sy = text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFO);
     const uint16_t e = Pmr171Font_Print(m->step_x, sy, st, C(dim), Black, MV_F_VFO);   /* its own box: never under the S label */
@@ -365,7 +369,7 @@ void Pmr171MainView_SMeterScale(void)
     const mv_layout_t* m = Pmr171MainView_Layout();
     if (m == NULL) { return; }
     const uint16_t x0 = m->smeter.x + 8, w = m->smeter.w - 8, y = m->smeter.y;
-    UiLcdHy28_DrawFullRect(m->smeter.x, y, m->smeter.h, m->smeter.w, Black);
+    UiLcdHy28_DrawFullRect(m->smeter.x, y, m->smeter.h, 320 - m->smeter.x, Black);   /* to the panel's edge: the last labels (+40, 25) run past the bar */
     if (tx_meter)   /* smeter-fix: on transmit the bar is forward power in watts, red */
     {
         Pmr171Font_Print(m->smeter.x, text_top(y, m->smeter.h, 21, MV_F_SCALE), "W", C(red), Black, MV_F_SCALE);
@@ -407,7 +411,7 @@ void Pmr171MainView_SMeterScale(void)
    meter's supply choice drew it here too, so the screen showed the volts twice (the owner's 14 Dec photo). */
 static void vfo_right(void)
 {
-    if (hidden) return;
+    if (hidden || tx_meter) return;   /* tx-readout: the watts and SWR are here in transmit */
     const mv_layout_t* m = Pmr171MainView_Layout();
     if (m == NULL || ts.Layout != &layout) { return; }
     char s[16];
@@ -437,6 +441,13 @@ static void vfo_right(void)
 void Pmr171MainView_MeterMode(bool tx)
 {
     tx_meter = tx;   /* kept while hidden: the main view's next scale draws by it */
+    /* tx-readout: the step and the S label give their place to the watts and SWR, and get it back: the
+     * place cleared once and nothing in it taken as drawn (hidden: DrawFramePart clears it later) */
+    const mv_layout_t* m = Pmr171MainView_Layout();
+    if (!hidden && m != NULL && ts.Layout == &layout) { UiLcdHy28_DrawFullRect(m->step_x, m->vfo.y, m->vfo.h, m->vfo.x + m->vfo.w - m->step_x, Black); }
+    step_end = s_start = 0;
+    s_last[0] = 0;
+    tx_last[0] = 0;
     Pmr171MainView_SMeterScale();
     Pmr171MainView_Refresh();   /* tx-indicator: the strip's TX mark at the RX/TX change */
 }
@@ -451,6 +462,23 @@ void Pmr171MainView_TxPower(float watts)
     const uint16_t all = (uint16_t)(mv_txpower_milli(mw, TX_FULL_W) * w / 1000u);
     if (all) { UiLcdHy28_DrawFullRect(x0, y, 6, all, C(red)); }
     if (w > all) { UiLcdHy28_DrawFullRect(x0 + all, y, 6, w - all, C(faint)); }
+}
+
+/* tx-readout: the watts and SWR at the VFO line's right, where the step and the S label are in receive.
+ * Called at the meters' 25 a second (docs/reports/tx-readout.md has the drawing time). */
+void Pmr171MainView_TxInfo(float watts, float swr)
+{
+    if (hidden || !tx_meter) return;
+    const mv_layout_t* m = Pmr171MainView_Layout();
+    if (m == NULL || ts.Layout != &layout) { return; }
+    const uint32_t ms = HAL_GetTick();
+    char t[16];
+    mv_tx_text(watts, swr, t);
+    if (strcmp(t, tx_last) == 0 || (tx_last[0] != 0 && ms - tx_last_ms < TX_TEXT_MS)) { return; }
+    /* always MV_TX_CHARS wide: drawn over in place, no clear; 8 px in, clear of split's "TX B" frequency */
+    Pmr171Font_Print(m->step_x + 8, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), t, C(fg), Black, MV_F_VFOB);
+    snprintf(tx_last, sizeof tx_last, "%s", t);
+    tx_last_ms = ms;
 }
 
 void Pmr171MainView_SMeter(uint8_t count)
@@ -599,6 +627,7 @@ void Pmr171MainView_DrawFramePart(int part)
         if (sx > fx) { UiLcdHy28_DrawFullRect(fx, sy, m->smeter.h, sx - fx, Black); }
         if (W > sx1) { UiLcdHy28_DrawFullRect(sx1, sy, m->smeter.h, W - sx1, Black); }
         if (m->spec.y > y1) { UiLcdHy28_DrawFullRect(0, y1, m->spec.y - y1, W, Black); }   /* the VFO line's box to the scope */
+        tx_last[0] = 0;   /* tx-readout: cleared with it, so drawn again */
     }
 }
 

@@ -49,7 +49,7 @@ def parse_read_reply(data: bytes) -> Channel:
         [0..1] index BE
         [2]    rx mode      [3]    tx mode
         [4..7] rx freq BE   [8..11] tx freq BE
-        [12]   rx CTCSS idx [13]   tx CTCSS idx
+        [12]   tx CTCSS idx [13]   rx CTCSS idx
         [14..25] name (12 bytes, NUL-padded ASCII)
     """
     if len(data) < 14:
@@ -58,21 +58,22 @@ def parse_read_reply(data: bytes) -> Channel:
     rx_mode, tx_mode = data[2], data[3]
     rx_hz = struct.unpack_from(">I", data, 4)[0]
     tx_hz = struct.unpack_from(">I", data, 8)[0]
-    rx_c, tx_c = data[12], data[13]
+    tx_c, rx_c = data[12], data[13]
     name = data[14:26].split(b"\x00", 1)[0].decode("ascii", "replace")
     return Channel(idx, rx_hz, tx_hz, rx_mode, tx_mode, rx_c, tx_c, name)
 
 
 def write_command(ch: Channel) -> bytes:
     """CAT 0x40: DATA = index BE, rxMode, txMode, rxFreq BE, txFreq BE,
-    rxCTCSS, txCTCSS, name[12].  (Byte offsets from the firmware write handler.)
+    txCTCSS, rxCTCSS, name[12].  (Byte offsets from the firmware write handler; the
+    tone order from a capture of the factory PC software, #126.)
     """
     name = ch.name.encode("ascii", "replace")[:12].ljust(12, b"\x00")
     data = (struct.pack(">H", ch.index & 0x3FF)
             + bytes((ch.rx_mode & 0xFF, ch.tx_mode & 0xFF))
             + struct.pack(">I", ch.rx_hz & 0xFFFFFFFF)
             + struct.pack(">I", ch.tx_hz & 0xFFFFFFFF)
-            + bytes((ch.rx_ctcss_index & 0xFF, ch.tx_ctcss_index & 0xFF))
+            + bytes((ch.tx_ctcss_index & 0xFF, ch.rx_ctcss_index & 0xFF))
             + name)
     return build(Cmd.CHAN_WRITE, data)
 

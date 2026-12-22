@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "musicapp.h"
+#include "keyerapp.h"
 #include "uiapps.h"
 #include "uikeys.h"
 
@@ -12,9 +13,9 @@ static int failed, checks;
 
 /* the mockup's APPS, in its order, less Q-CHAT and MESSAGE (removed 3 Dec 2026) */
 static const char *const m_name[] = { "DMR", "A-CALL", "GPS", "HFSS", "MUSIC", "VSWR",
-                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS", "RADIO" };
+                                      "APRS", "Settings", "ABOUT", "LINKS", "FT8", "TEXT", "KEYS", "RADIO", "KEYER" };
 static const char *const m_code[] = { "DMR", "ACL", "GPS", "FHS", "MUS", "SWR", "APR", "SET",
-                                      "ABT", "LNK", "FT8", "TXT", "KEY", "RAD" };
+                                      "ABT", "LNK", "FT8", "TXT", "KEY", "RAD", "KYR" };
 
 /* a fake store: each row's value by its key (a store id, or 1000 + n for the keys with none) */
 static unsigned sk(unsigned row) { const unsigned k = st_table[row].key; return k < 1000u ? k : 1000u + (k & 0xFFu); }
@@ -59,8 +60,19 @@ static void test_apps(void)
                            : !strcmp(m_name[i], "HFSS") ? UA_V_HOP : !strcmp(m_name[i], "APRS") ? UA_V_APRS
                            : !strcmp(m_name[i], "A-CALL") ? UA_V_ACALL
                            : !strcmp(m_name[i], "MUSIC") ? UA_V_MUSIC
+                           : !strcmp(m_name[i], "KEYER") ? UA_V_KEYER
                            : !strcmp(m_name[i], "RADIO") ? UA_V_FM : UA_V_APP;
         CHECK(o.act == UA_A_DRAW && s.view == want && o.tx == 0, "app %u opens %u", i, s.view);
+        if (want == UA_V_KEYER) {   /* keyerapp: every key goes to the glue (it stops a run); 1-4 and the knob */
+            o = ua_press(&s, UK_NUM, 0, 3, &io);
+            CHECK(o.act == UA_A_KEYER && ka_unpack(o.arg).op == KA_OP_SEND && s.view == UA_V_KEYER, "KEYER 3: SEND");
+            o = ua_press(&s, UK_TURN, 0, -2, &io);
+            CHECK(o.act == UA_A_KEYER && ka_unpack(o.arg).op == KA_OP_SEL && ka_unpack(o.arg).val == -1, "KEYER knob");
+            o = ua_press(&s, UK_MODE, 0, 0, &io);
+            CHECK(o.act == UA_A_KEYER && ka_unpack(o.arg).op == KA_OP_NONE && ka_unpack(o.arg).val == 1, "KEYER: any key");
+            const ua_pair_t *b;
+            CHECK(ua_bar(&s, &b) == 4 && b && !strcmp(b[0].key, "1-4"), "KEYER bar");
+        }
         if (want == UA_V_MUSIC) {   /* musicapp: the press turns Bluetooth audio on or off, the knob its volume */
             o = ua_press(&s, UK_ENC, 0, 0, &io);
             CHECK(o.act == UA_A_MUSIC && mu_unpack(o.arg).op == MU_OP_TOGGLE && s.view == UA_V_MUSIC, "MUSIC press");
@@ -84,11 +96,11 @@ static void test_apps(void)
             CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG, "digit %u", d);
         s.view = UA_V_APPS;
     }
-    /* page 2 has apps 13 and 14 only (fmapp: RADIO is 14) */
+    /* page 2 has apps 13 to 15 only (fmapp: RADIO is 14; keyer-ui: KEYER is 15) */
     CHECK(sizeof m_name / sizeof *m_name == UA_APPS && sizeof m_code / sizeof *m_code == UA_APPS, "the list's length");
     s.app = 12;
-    ua_out_t o = ua_press(&s, UK_NUM, 0, 3, &io);
-    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 3 on page 2");
+    ua_out_t o = ua_press(&s, UK_NUM, 0, 4, &io);
+    CHECK(s.view == UA_V_APPS && o.act == UA_A_MSG && s.msg, "no app 4 on page 2");
     o = ua_press(&s, UK_NUM, 0, 0, &io);
     CHECK(o.act == UA_A_MSG && s.view == UA_V_APPS, "0: nothing (menu-out: UHSDR's menu is gone)");
     /* arrows: one, wrapping; up and down a row of 4; a page change draws whole */
@@ -220,7 +232,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS - 4u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own) on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 5u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
         uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
@@ -953,6 +965,9 @@ static void test_apps_used_first(void)
     ua_open_apps(&s); s.app = 3;                          /* slot 0 */
     o = ua_press(&s, UK_TURN, 0, 1, &io);
     CHECK(s.app == 5 && o.act == UA_A_SEL && o.arg == 0, "a turn goes to slot 1 (app 5), got app %u", s.app);
+    for (unsigned k = 0; k < 3; k++) ua_use_note(UA_APPS - 1u);   /* keyer-ui-2: KEYER, the last app, counts too */
+    CHECK(ua_use_count(UA_APPS - 1u) == 3 && ua_app_at(0) == 3 && ua_app_at(1) == UA_APPS - 1u && ua_app_at(2) == 5 && !strcmp(ua_apps[UA_APPS - 1u].name, "KEYER"),
+          "KEYER counted %u, after app 3 (128), before app 5 (1)", ua_use_count(UA_APPS - 1u));
     ua_apps_order = 0;
     CHECK(ua_app_at(0) == 0 && ua_slot_of(5) == 5, "all: the apps' own order");
     (void)o;

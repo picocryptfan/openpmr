@@ -11,6 +11,16 @@ The stock bootloader in sector 0 does the work. Neither our firmware nor the sto
   - Our firmware: build it, then run `tools/make-update.py`. It writes `build/uhsdr/FW-NEW.bin` and refuses an image the bootloader would not start or one that would reach the flash our settings use.
   - Going back to stock: the stock release's own `FW-NEW.bin`.
 
+## Making the stick with the app (Linux)
+
+The app as its own program can make the stick: in "Update the radio", choose the firmware under "Firmware to write", then "Make an update stick", "Look for USB sticks", and pick the stick. Only USB drives the system marks removable are listed, never a disk the computer runs from or one mounted outside the places a desktop mounts sticks; a stick the system marks fixed is not listed (make it by hand, below). A drive over 64 GB, a second slot of a card reader (the radio reads only the first drive of a USB device) or a device that shows more than 2 drives is listed with no button. The app shows the stick's model, size and layout:
+
+- FAT32 or FAT16, with an MBR partition table or none: "Write the stick" puts `FW-NEW.bin` in its top folder and reads it back. Other files stay.
+- exFAT, NTFS, GPT, FAT12 or no file system: "Format and write the stick" asks again, naming the drive, its model and size, and each partition's file system, label and used space, then formats it FAT32, or FAT16 on a stick of a few hundred MB (`mkfs.fat`'s choice; everything on it is lost), and writes the file.
+- Sectors other than 512 bytes: the radio can't read it. Use another stick.
+
+Nothing is formatted or written if the drive or its layout changed since it was listed. Whether the desktop asks for your password is up to udisks2's policy: on the computer this was made on, the format asks nothing for the signed-in user and opening the stick asks once. Then follow the steps below. On Windows and macOS, make the stick by hand for now (`docs/reports/usb-stick.md`, section 5). Not yet tried with a real stick.
+
 ## Steps
 
 1. Charge the battery. A power cut part way leaves no working firmware (see "If it fails").

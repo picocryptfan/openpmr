@@ -13,8 +13,8 @@
   const O = root.Oproto || (typeof require === 'function' ? require('./oproto.js') : null);
   const OTHER = O.RADIO_MODES.length;                        // the row's last choice, "other": a mode not in the list
   const ROW_OF_STATE = [0, 1, 2, 2, 3, 4, 11, 11];           // STATE's mode -> the row: CW-R is CW, DIG-L and DIG-U are DIGI
-  const SIDE_OF_STATE = ['LSB', 'USB', 'USB', 'LSB', '', '', 'LSB', 'USB'];   // CW is the upper side, CW-R the lower
-  const PAIRS = [[0, 1], [0, 1], [3, 2], [3, 2], null, null, [6, 7], [6, 7]]; // STATE's mode -> its [lower, upper] modes
+  const SIDE_OF_STATE = ['LSB', 'USB', '', '', '', '', 'LSB', 'USB'];   // CW has no sideband (the owner, 16 Dec 2026: "Cw is its own mode"); CW-R reads as CW
+  const PAIRS = [[0, 1], [0, 1], null, null, null, null, [6, 7], [6, 7]]; // STATE's mode -> its [lower, upper] modes; CW: none
   // nav-merge: the rows that start on USB (FT8, FT4, JS8, WSPR and Olivia). The sideband is never locked (the owner,
   // 15 Dec 2026: "people need the ability to change the sideband if they choose to"): picking one of these rows sets
   // USB the first time, and the user's own pick of the sideband on that row holds after that, kept per row in the
@@ -32,7 +32,7 @@
     return { row: known ? rowValue : (ROW_OF_STATE[stateMode] !== undefined ? ROW_OF_STATE[stateMode] : OTHER), fromRow: known,
       sideband: SIDE_OF_STATE[stateMode] || '' };
   }
-  // The sideband choices beside the list, as STATE modes to send: none for AM and FM, both on every other row.
+  // The sideband choices beside the list, as STATE modes to send: none for CW, AM and FM, both on every other row.
   function sidebands(stateMode) {
     const p = PAIRS[stateMode];
     return p ? [{ name: 'LSB', mode: p[0] }, { name: 'USB', mode: p[1] }] : [];
@@ -46,6 +46,14 @@
     const k = Object.assign({}, kept);
     if (USB_FIRST.includes(row) && (side === 'LSB' || side === 'USB')) k[row] = side;
     return k;
+  }
+  // app-mode-demo: why the Mode list can't be picked yet, shown beside it; empty while control is held (the owner,
+  // 22 Dec 2026: "when selecting the mode nothing changes": the list is shut until connected and given control).
+  function modeWhy(v) {
+    if (!v || !v.connected) return 'Connect the radio, or Try the demo, to pick a mode.';
+    if (v.access === O.Access.CONTROL) return '';
+    if (v.access === O.Access.WAITING) return 'Waiting for the radio to accept: then pick a mode.';
+    return 'Listen only: Ask for control to pick a mode.';
   }
   // The notices fold while control is held (body.held); they come back as they were when it isn't.
   function dock(rootEl, held) {
@@ -114,7 +122,30 @@
     return { show, open: () => open, sync };
   }
 
-  const api = { OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  // ctl-rx: Volume, RF gain and Squelch in the Receive view, the settings rows tied to the radio's Audio and RF and IF
+  // panels (firmware/settings/settings.c: Volume and RF gain keyless, 0x1000 + n; Squelch the FM squelch row, 0x4000 + 304).
+  // Ranges and steps are the radio's; its SETTING answer (min and max with flag bit 0) is what the control shows.
+  const RX_CTL = [
+    { key: 'vol', item: 0x1000 + 58, name: 'Volume', min: 0, max: 30, step: 1 },
+    { key: 'rfg', item: 0x1000 + 59, name: 'RF gain', min: 0, max: 100, step: 2 },
+    { key: 'sql', item: 0x4000 + 304, name: 'Squelch', min: 0, max: 20, step: 1 },
+  ];
+  const rxCtl = key => RX_CTL.find(c => c.key === key) || null;
+  // A control's change: the SET_VALUE the page sends.
+  const rxSet = (key, value) => { const c = rxCtl(key); return c ? { type: O.T.SET_VALUE, fields: { item: c.item, value: Math.round(value) } } : null; };
+  // A SETTING (answer or push) -> what its control shows, or null when it is none of the three.
+  function rxShown(f) {
+    const c = f ? RX_CTL.find(x => x.item === f.item) : null;
+    if (!c || !Number.isInteger(f.value)) return null;
+    const ranged = (f.flags & 1) && Number.isInteger(f.min) && Number.isInteger(f.max) && f.max > f.min;
+    return { key: c.key, value: f.value, min: ranged ? f.min : c.min, max: ranged ? f.max : c.max,
+      text: f.text ? String(f.text) : String(f.value) };
+  }
+
+  // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
+  const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
+
+  const api = { RX_CTL, rxCtl, rxSet, rxShown, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

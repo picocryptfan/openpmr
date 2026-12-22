@@ -1,0 +1,223 @@
+'use strict';
+// The JS8 dashboard (web/js8-ui.js, docs/app-dashboard.md § 4) in a stand-in page against the demo radio: each box
+// fills from the demo, the Traffic tabs filter, an incomplete message offers Ask again (AGN?), Auto replies start off
+// and show AUTO while on, and every status colour has its word. No radio, no browser.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const O = require('../oproto.js');
+const F = require('../ft8.js');
+const J = require('../js8.js');
+const { Session } = require('../link.js');
+const { DemoRadio, DemoTransport } = require('../demo.js');
+
+const flush = () => new Promise(r => setImmediate(r));
+function page() {
+  const byId = {}, puts = [];
+  const el = tag => {
+    const e = { tagName: tag, children: [], style: {}, dataset: {}, attrs: {}, value: '', checked: false, disabled: false, hidden: false, className: '',
+      _t: '', scrollTop: 0, scrollHeight: 0, clientHeight: 0, clientWidth: 0,
+      set textContent(t) { this._t = String(t); this.children = []; },
+      get textContent() { return this._t + this.children.map(c => (typeof c === 'string' ? c : c.textContent)).join(''); },
+      append(...c) { this.children.push(...c); }, setAttribute(k, v) { this.attrs[k] = String(v); }, getAttribute(k) { return this.attrs[k]; },
+      getBoundingClientRect: () => ({ left: 0, width: 300 }) };
+    e.classList = { toggle(c, on) { const s = new Set(e.className.split(' ').filter(Boolean)); if (on === undefined ? !s.has(c) : on) s.add(c); else s.delete(c); e.className = [...s].join(' '); },
+      remove(c) { this.toggle(c, false); }, contains: c => e.className.split(' ').includes(c) };
+    return e;
+  };
+  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {} };
+  const cv = document.getElementById('js8-wf');
+  Object.assign(cv, { clientWidth: 300, clientHeight: 40, width: 0, height: 0,
+    getContext: () => ({ drawImage() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) }) });
+  document.getElementById('js8-hz').value = '1500'; document.getElementById('js8-as').value = 'tactical';
+  const window = { Oproto: O, OprotoFt8: F, OprotoJs8: J, location: { hash: '' } };
+  const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
+    setTimeout, clearTimeout });
+  for (const f of ['txstop.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
+  const $ = id => document.getElementById(id);
+  return { $, window, puts };
+}
+const has = (e, c) => e.className.split(' ').includes(c);
+const items = (p, id) => p.$(id).children.filter(li => has(li, 'tm'));
+const heardRows = p => p.$('js8-heard').children.map(li => li.children[0]).filter(Boolean);
+const tabNames = p => p.$('js8-tabs').children.map(b => b._t);
+const tabBtn = (p, name) => p.$('js8-tabs').children.find(b => b._t === name);
+const who = li => li.children[1]._t, txt = li => li.children[2]._t;
+const msg = (over) => Object.assign({ sub: 2, slot: 100, flags: 0, snr: -7, hz: 1200, cmd: O.JS8_NO_CMD, num: 0, from: 'X3FAKE', to: '', grid: '', text: '' }, over);
+
+async function start() {
+  const clock = { t: 1000 }, radio = new DemoRadio();
+  const s = new Session(new DemoTransport({ radio, now: () => clock.t, auto: false }), { name: 'node test', now: () => clock.t });
+  await s.open();
+  s.askControl(); await flush(); radio.operatorAccept(); await flush();
+  await F.setStation(s, 'X1DEMO', 'FN00'); await flush();
+  await s.setState({ mode: 1, rx_hz: 7078000, tx_hz: 7078000 }); await flush();
+  const p = page();
+  p.window.pmrViews.connected(s); await flush(); await flush();
+  p.$('js8-mode').value = '3'; await p.$('js8-set').onclick(); await flush();
+  const slots = async n => { for (let i = 0; i < n * 600; i++) { clock.t += 10; radio.tick(clock.t); } await flush(); await flush(); };
+  return Object.assign(p, { radio, s, clock, slots });
+}
+
+test('each box fills from the demo: radio line, Heard, Traffic, band activity, Send and the waterfall', async () => {
+  const p = await start();
+  assert.match(p.$('js8-f').textContent, /^\d+\.\d{3}\.\d{3}$/, 'the dial');
+  assert.match(p.$('js8-rmode').textContent, /JS8 Turbo/);
+  assert.match(p.$('js8-meter').textContent, /^Signal /, 'signal while listening');
+  assert.ok(p.$('js8-band').children.some(o => o._t === '40 m, 7.078'), 'the JS8 bands, as the firmware\'s dial table');
+  assert.equal(p.$('js8-slot-p').textContent, 'Turbo');
+  assert.match(p.$('js8-slot-s').textContent, /of 6 s, listening/);
+  await p.slots(6);
+  assert.ok(items(p, 'js8-traffic').length >= 3, 'Traffic fills: ' + items(p, 'js8-traffic').length);
+  assert.ok(heardRows(p).length >= 1, 'Heard fills');
+  const h = heardRows(p)[0];
+  assert.match(h.children[0]._t, /^X\d[A-Z]+$/, 'a made-up call');
+  assert.match(h.children[1]._t, /^[+-]?\d+$/, 'its SNR');
+  assert.match(h.children[3]._t, /\d+ (s|min)/, 'last heard');
+  assert.equal(p.$('js8-sendbox').hidden, false, 'Send shows with the TX cap');
+  for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos']) assert.equal(p.$(id).disabled, false, id);
+  const n = p.puts.length, dial = (p.s.state || {}).rx_hz || 7078000;
+  p.s.emit('spectrum', { centre_hz: dial + 1500, span_hz: 6000, floor_dbm_x10: 0, step_x10: 10, points: Array.from({ length: 600 }, (_, i) => i) });
+  assert.equal(p.puts.length, n + 1, 'the waterfall draws a row');
+  p.$('js8-wf').onclick({ clientX: 100 });
+  assert.equal(p.$('js8-hz').value, '1000', 'a click sets the send offset');
+  assert.equal(p.$('js8-mk').style.left, '33.3%');
+  // the band activity tab: the frames table in place of the list
+  tabBtn(p, 'Band activity').onclick();
+  assert.equal(p.$('js8-traffic').hidden, true); assert.equal(p.$('js8-bandbox').hidden, false);
+  const body = p.$('js8-frames').children.find(c => c.tagName === 'tbody');
+  assert.ok(body && body.children.some(tr => /Turbo/.test(tr.children[0]._t)), 'frames by slot');
+  // Check-in from the saved grid, sent to To
+  tabBtn(p, 'All').onclick();
+  p.$('js8-to').value = '@XNET'; p.$('js8-to').oninput();
+  p.$('js8-checkin').onclick();
+  assert.equal(p.$('js8-text').value, '#CHECKIN S:GOOD L:FN00 N:');
+  p.$('js8-text').value += 'TEST'; await p.$('js8-send').onclick(); await flush();
+  assert.equal(p.radio.js8tx.text, '@XNET #CHECKIN S:GOOD L:FN00 N:TEST', 'To and the line, sent');
+  p.window.pmrTxStop.stop(); await flush();
+});
+
+test('the Traffic tabs filter: all, each @group, each #tag', async () => {
+  const p = await start();
+  p.s.emit('js8msg', msg({ to: '@XNET', text: '#SITREP S:GREEN L:FN74 N:ALL QUIET' }));
+  p.s.emit('js8msg', msg({ from: 'X5TEST', to: '@XNET', text: 'NET AT 1800Z' }));
+  p.s.emit('js8msg', msg({ from: 'X4DEMO', to: 'X1DEMO', text: 'HELLO' }));
+  p.s.emit('js8msg', msg({ from: 'X6FAKE', to: '@ALLCALL', flags: O.Js8Flag.CQ, text: 'CQ CQ CQ EM12', grid: 'EM12' }));
+  await flush();
+  const names = tabNames(p);
+  for (const t of ['All', '@ALLCALL', '@XNET', '#SITREP', 'Band activity', 'Inbox']) assert.ok(names.includes(t), t + ' in ' + names);
+  assert.equal(names[0], 'All'); assert.ok(!names.includes('@HB'), 'heartbeats are no group');
+  assert.equal(items(p, 'js8-traffic').length, 4);
+  tabBtn(p, '@XNET').onclick();
+  assert.deepEqual(items(p, 'js8-traffic').map(who), ['X3FAKE to @XNET', 'X5TEST to @XNET']);
+  assert.equal(tabBtn(p, '@XNET').attrs['aria-selected'], 'true');
+  tabBtn(p, '#SITREP').onclick();
+  assert.deepEqual(items(p, 'js8-traffic').map(txt), ['#SITREP S:GREEN L:FN74 N:ALL QUIET']);
+  tabBtn(p, 'All').onclick();
+  const mine = items(p, 'js8-traffic').find(li => /X4DEMO/.test(who(li)));
+  assert.ok(has(mine, 'me') && /to you/.test(who(mine)), 'a message to you is marked, in words too');
+  assert.ok(has(items(p, 'js8-traffic').find(li => /X6FAKE/.test(who(li))), 'cq'));
+});
+
+test('an incomplete message is marked; Ask again fills in AGN? to its sender, and Send sends it', async () => {
+  const p = await start();
+  p.s.emit('js8msg', msg({ from: 'X2TEST', to: '@XNET', flags: O.Js8Flag.LOST, text: 'NET STARTS 1800Z ON THIS FREQ' }));
+  p.s.emit('js8msg', msg({ from: 'X5TEST', to: '@XNET', text: 'COMPLETE LINE' }));
+  await flush();
+  const [lost, whole] = items(p, 'js8-traffic');
+  assert.equal(whole.children.length, 3, 'a whole message has no Ask again');
+  const miss = lost.children[3];
+  assert.ok(has(miss, 'miss') && /Incomplete/.test(miss.textContent));
+  const b = miss.children[0];
+  assert.equal(b._t, 'Ask again (AGN?)'); assert.equal(b.disabled, false);
+  assert.doesNotMatch(txt(lost), /frame lost/, 'said once, on the Ask again line');
+  const before = p.radio.js8tx.text;
+  await b.onclick(); await flush();   // question 39: a tap only fills in
+  assert.equal(p.radio.js8tx.text, before, 'nothing sent by a tap');
+  assert.deepEqual([p.$('js8-to').value, p.$('js8-text').value], ['X2TEST', 'AGN?']);
+  await p.$('js8-send').onclick(); await flush();
+  assert.equal(p.radio.js8tx.text, 'X2TEST AGN?', 'Send sends it');
+  p.window.pmrTxStop.stop(); await flush();
+});
+
+test('Auto replies are off by default and AUTO shows only while on', async () => {
+  const p = await start();
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true);
+  assert.equal(p.radio.js8.auto, 0, 'the radio too');
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.equal(p.$('js8-autoflag').hidden, false); assert.ok(p.radio.js8.auto > 0);
+  p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
+  assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.ok(p.radio.js8.auto > 0);
+  assert.equal(p.window.pmrTxStop.sending(), false, 'nothing sending: auto replies alone');
+  p.window.pmrTxStop.stop(); await flush();   // question 39: the one stop turns automatic replies off too
+  assert.equal(p.radio.js8.auto, 0, 'the radio\'s automatic replies off');
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true);
+  p.window.pmrViews.connected(p.s); await flush();
+  assert.equal(p.$('js8-auto').checked, false, 'off again on each connect');
+});
+
+test('each status colour has its word; the latest #CHECKIN or #SITREP decides', async () => {
+  const p = await start();
+  p.s.emit('js8msg', msg({ from: 'X1AAA', to: '@XNET', text: '#SITREP S:GREEN L:FN74' }));
+  p.s.emit('js8msg', msg({ from: 'X2BBB', to: '@XNET', text: '#CHECKIN S:NEED L:EM12 N:WATER' }));
+  p.s.emit('js8msg', msg({ from: 'X3CCC', to: '@XNET', text: '#SITREP S:RED' }));
+  p.s.emit('js8msg', msg({ from: 'X4DDD', to: '@XNET', text: 'HELLO', grid: 'JO22' }));
+  await flush();
+  const word = call => { const r = heardRows(p).find(b => b.children[0]._t === call), st = r.children[4]; return [st.children[0].className, st.children[1]]; };
+  assert.deepEqual(word('X1AAA'), ['js8-dot green', 'green']);
+  assert.deepEqual(word('X2BBB'), ['js8-dot amber', 'amber']);
+  assert.deepEqual(word('X3CCC'), ['js8-dot red', 'red']);
+  assert.deepEqual(word('X4DDD'), ['js8-dot none', 'none']);
+  assert.equal(heardRows(p).find(b => b.children[0]._t === 'X4DDD').children[2]._t, 'JO22');
+  p.s.emit('js8msg', msg({ from: 'X3CCC', to: '@XNET', slot: 101, text: '#CHECKIN S:GOOD' })); await flush();
+  assert.deepEqual(word('X3CCC'), ['js8-dot green', 'green'], 'a later green resolves an earlier red');
+  for (const b of heardRows(p)) assert.match(b.attrs['aria-label'], /status (green|amber|red|none)/);
+  // Send as per group: a family not built yet says so and leaves the message alone
+  p.$('js8-to').value = '@XNET'; p.$('js8-to').oninput(); p.$('js8-text').value = '';
+  p.$('js8-as').value = 'commstat'; p.$('js8-as').onchange();
+  p.$('js8-sitrep').onclick();
+  assert.equal(p.$('js8-text').value, ''); assert.match(p.$('js8-why').textContent, /CommStat is not built yet/);
+  p.$('js8-to').value = '@OTHER'; p.$('js8-to').oninput();
+  assert.equal(p.$('js8-as').value, 'tactical', 'each group has its own');
+  p.$('js8-to').value = '@XNET'; p.$('js8-to').oninput();
+  assert.equal(p.$('js8-as').value, 'commstat');
+});
+
+// js8-auto-bit: the radio reports its automatic replies (JS8_TX flags bits 1-7), so the page shows the radio's state
+test('a reconnect with auto replies on shows AUTO, as the radio reports it', async () => {
+  const p = await start();
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.ok(p.radio.js8.auto > 0);
+  p.s.close && p.s.close();
+  const s2 = new Session(new DemoTransport({ radio: p.radio, now: () => p.clock.t, auto: false }), { name: 'node test 2', now: () => p.clock.t });
+  await s2.open(); await flush();
+  const q = page();
+  q.window.pmrViews.connected(s2); await flush();
+  assert.equal(q.$('js8-auto').checked, true, 'the toggle on after the reconnect');
+  assert.equal(q.$('js8-autoflag').hidden, false, 'AUTO shows after the reconnect');
+});
+
+test('AUTO follows the radio when another link turns automatic replies on or off', async () => {
+  const p = await start();
+  assert.equal(p.$('js8-autoflag').hidden, true);
+  p.radio.js8.auto = J.JS8_AUTO_ALL; p.radio.push(O.T.JS8_TX, p.radio.js8TxState()); await flush();
+  assert.equal(p.$('js8-auto').checked, true); assert.equal(p.$('js8-autoflag').hidden, false);
+  p.radio.js8.auto = 0; p.radio.push(O.T.JS8_TX, p.radio.js8TxState()); await flush();
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true);
+});
+
+test('a radio that does not report the bits: the toggle stays the page own, as before', async () => {
+  const p = await start();
+  p.radio.js8TxState = function () { return Object.assign({}, this.js8tx, { flags: this.js8tx.flags & 1 }); };
+  p.$('js8-auto').checked = true; await p.$('js8-auto').onchange(); await flush();
+  assert.equal(p.$('js8-auto').checked, true); assert.equal(p.$('js8-autoflag').hidden, false);
+  assert.ok(p.radio.js8.auto > 0);
+  p.radio.push(O.T.JS8_TX, p.radio.js8TxState()); await flush();
+  assert.equal(p.$('js8-autoflag').hidden, false, 'a push without the bits leaves AUTO on');
+  p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
+  assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
+});

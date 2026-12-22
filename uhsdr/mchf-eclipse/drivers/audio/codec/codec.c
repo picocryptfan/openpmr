@@ -23,6 +23,7 @@
 #include "codec.h"
 #ifdef PMR171_BOARD
 #include "pmr171_expander_glue.h"
+#include "pmr171_txcarrier_glue.h"   /* fix-130-4: Pmr171TxCarrier_LineOutReg */
 #endif
 
 // I2C addresses
@@ -486,7 +487,7 @@ void Codec_SwitchTxRxMode(uint8_t txrx_mode)
                 // with or without boost
                 Codec_SwitchMicTxRxMode(txrx_mode);
             }
-            else if (ts.tx_audio_source != TX_AUDIO_DIG || ts.tx_audio_source != TX_AUDIO_DIGIQ)
+            else if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ)   /* usb-gain-fix: was ||, always true */
             {
                 // we change gain only if it is not a digital tx input source
                 Codec_LineInGainAdj(ts.tx_gain[ts.tx_audio_source]);
@@ -607,7 +608,11 @@ void Codec_VolumeLineOut(uint8_t txrx_mode)
 #endif
     // Selectively mute "Right Headphone" output (LINE OUT) depending on transceiver configuration
 
-#if defined(UI_BRD_MCHF) || defined(PMR171_BOARD) // PMR-171: right output, the handset
+#if defined(PMR171_BOARD) // PMR-171: right output, the handset
+    // fix-130-4 (the owner's Q29): UHSDR's rule below, and muted in CW TX too: CW goes out translated (fix-130-2)
+    // and the right slot carries its Q, a tone at the translate frequency in the handset. Register 3 only.
+    Codec_WriteRegister(CODEC_ANA_I2C, W8731_RIGHT_HEADPH_OUT, Pmr171TxCarrier_LineOutReg(txrx_mode, lov));
+#elif defined(UI_BRD_MCHF)
     // only needed if we have MCHF_UI which shares IQ and Audio on same codec
     // we can only "listen to the transmit output if we are send
     if (

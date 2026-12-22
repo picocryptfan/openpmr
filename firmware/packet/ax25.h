@@ -40,6 +40,26 @@ struct hdlc_rx {
 void hdlc_rx_init(struct hdlc_rx *h);
 void hdlc_rx_bit(struct hdlc_rx *h, int bit, hdlc_frame_cb cb, void *ctx);
 
+/* several deframers, one per slicer: the first good copy of a frame is
+ * delivered, and a copy with the same FCS and length that ends within
+ * window ticks of it is dropped (slicers' copies end a few bits apart; a
+ * real repeat needs a whole frame more) */
+#define HDLC_MULTI_MAX 3
+#define HDLC_MULTI_BITS 32u                 /* the window in bit times */
+struct hdlc_multi {
+    struct hdlc_rx h[HDLC_MULTI_MAX];
+    hdlc_frame_cb cb;
+    void *ctx;
+    uint32_t now, last_at, window, dups;
+    uint16_t last_crc, last_len;
+    uint8_t n;
+    bool seen;
+};
+
+void hdlc_multi_init(struct hdlc_multi *m, unsigned n, uint32_t window, hdlc_frame_cb cb, void *ctx);
+/* one tick (an audio sample); bits[k] is -1 or deframer k's next bit */
+void hdlc_multi_feed(struct hdlc_multi *m, const int *bits);
+
 /* frame (no FCS) to NRZI line levels, packed LSB first; the bit count, or 0
  * when max_bits is too small. pre and tail are flag counts (at least 1). */
 size_t hdlc_tx_build(const uint8_t *frame, size_t len, unsigned pre, unsigned tail,

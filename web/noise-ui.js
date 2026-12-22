@@ -12,6 +12,7 @@
     const s = last ? N.summary(last) : null;
     for (const id in BOX) $(id).checked = !!(last && (last.flags & BOX[id]));
     $('dsp-nb').checked = !!(s && s.nb);
+    if (window.PmrScreen) window.PmrScreen.noise(last ? { nr: !!(last.flags & N.F.NR), nb: !!(s && s.nb) } : null);   // dash-screen: NR and NB on the status line
     $('dsp-mode').textContent = s ? s.mode : '-';
     $('dsp-pulses').textContent = s ? String(s.pulses) : '-';
     if (s) { $('dsp-type').value = last.nr_type ? '1' : '0'; $('dsp-hz').value = s.hz; $('dsp-width').value = s.width; }
