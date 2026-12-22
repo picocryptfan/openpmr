@@ -2,6 +2,7 @@
 // NativeTransport uses. One instance only, so two windows never fight over the radio's port.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod rigctld;
 mod serial;
 
 use tauri::Manager;
@@ -41,11 +42,16 @@ fn main() {
             }
         }))
         .manage(serial::Ports::default())
+        .manage(rigctld::Rigctld::default())
         .invoke_handler(tauri::generate_handler![
             serial::serial_find,
             serial::serial_open,
             serial::serial_write,
             serial::serial_close,
+            rigctld::rigctld_start,
+            rigctld::rigctld_stop,
+            rigctld::rigctld_reply,
+            rigctld::rigctld_quiet,
             builtin_firmware
         ])
         .run(tauri::generate_context!())

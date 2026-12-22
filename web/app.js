@@ -313,6 +313,9 @@
     if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
+  // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
+  window.pmrRig = { session: () => session, control: () => !!control(),
+    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; } };
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);
@@ -436,6 +439,7 @@
       ticker = { stop: () => clearInterval(t) };
     }
   }
+  let pttClient = false; // a rigctld program keyed (web/rigctl.js): leaving the page doesn't unkey it
   function stopTicker() { if (ticker) { ticker.stop(); ticker = null; } }
   function showPttButton(on) {
     ui.ptt.classList.toggle('on', on);
@@ -443,11 +447,13 @@
     ui.ptt.textContent = on ? 'Transmitting. Release to stop' : 'Hold to transmit';
   }
   function pressPtt() {
+    pttClient = false;
     if (!control() || !session.pttOn()) return;
     startTicker();
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
   function releasePtt() {
+    pttClient = false;
     if (session) session.pttOff();
     showPttButton(false);
   }
@@ -462,8 +468,11 @@
   for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) ui.ptt.addEventListener(ev, releasePtt);
   ui.ptt.addEventListener('contextmenu', e => e.preventDefault());
   ui.ptt.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
-  window.addEventListener('blur', releasePtt);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) releasePtt(); });
+  // Leaving the page ends the page's own PTT. A program's key-up through rigctld goes on, as that program is in
+  // front while it keys; the server ends it at the program's unkey or disconnect, after its quiet time with nothing from it (2 min unless changed), or when it stops.
+  const leavePage = () => { if (!pttClient) releasePtt(); };
+  window.addEventListener('blur', leavePage);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) leavePage(); });
 
   // --- keys -----------------------------------------------------------------------------------------------
   document.addEventListener('keydown', e => {

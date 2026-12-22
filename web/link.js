@@ -9,6 +9,7 @@
   class Emitter {
     constructor() { this.handlers = {}; }
     on(ev, fn) { (this.handlers[ev] = this.handlers[ev] || []).push(fn); return this; }
+    off(ev, fn) { this.handlers[ev] = (this.handlers[ev] || []).filter(h => h !== fn); return this; }
     // A page's handler that throws is reported as 'fault' and the rest still run: a display bug must not
     // end the read loop, which would drop the link and leave the port open.
     emit(ev, arg) {
@@ -42,6 +43,7 @@
       this.access = O.Access.LISTEN;
       this.state = null;
       this.ptt = { on: 0, reason: 0, txcheck: 0 };
+      this.meters = null; this.metersAt = 0; // the latest METERS and when (rigctl.js)
       this.lastFrame = null;
       this.gaps = 0;
       this.drops = null; // the link's drop counts from the latest 1.2 PONG; null from a 1.1 radio or before the first
@@ -138,7 +140,7 @@
     dispatch(fr, f) {
       switch (fr.type) {
         case T.STATE: this.state = f; this.emit('state', f); break;
-        case T.METERS: this.emit('meters', f); break;
+        case T.METERS: this.meters = f; this.metersAt = this.now(); this.emit('meters', f); break;
         case T.TX_STATE: this.emit('txstate', f); break;   // power-limit
         case T.SPECTRUM:
           if (this.lastFrame !== null && ((this.lastFrame + 1) & 0xFFFF) !== f.frame) this.gaps++;
