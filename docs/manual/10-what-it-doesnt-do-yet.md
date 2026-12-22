@@ -56,7 +56,7 @@ Not in any build. The pull request's number is the source.
 | Writing a stock backup back to a stock radio | Planned. |
 | The app's phone layout | Not part of the dashboard work yet; under 40 rem the earlier phone layout stays. |
 | More data modes: MFSK, THOR and DominoEX, FreeDATA | Not built. Olivia and Contestia are built (chapter 7). |
-| JS8 sending from the web page, ATAK output, a mesh dashboard, the JS8Call API bridge | Left out for now. |
+| ATAK output, a mesh dashboard, the JS8Call API bridge | Left out for now. |
 | Subspace decoding and JTTY | Left out for now. |
 | RDS on the broadcast FM screen | The chip's part isn't confirmed. |
 | Editing calibration values in the Settings app | Read only today. |
