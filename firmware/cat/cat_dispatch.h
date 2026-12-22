@@ -181,6 +181,11 @@ enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
  * it, 0x67 sets it (clamped to 0-7).  6 is likely the PMR-171 (guess, from
  * the brand-name order, docs/hardware-reference.md). */
 #define CAT_MODEL_ID_DEFAULT  6u
+/* 0xF0 (ours): the reply's data, "OPMR" then the layout version.  1: 0x0B
+ * d21 bit 6 is the tuner setting.  The stock has no handler above 0x67, so a
+ * host tells the two apart by the reply: this one, or an echo or nothing. */
+#define CAT_IDENT_VERSION     1u
+#define CAT_IDENT_LEN         5u
 #define CAT_BAND_NONE         0xFFu
 
 /* 0x1D data byte -> stock band index for a board model, CAT_BAND_NONE when the

@@ -202,6 +202,11 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
     const uint8_t h = remap(fr);
     if (h == CAT_CMD_NONE)
         return;
+    if (h == CAT_IDENTIFY) {                   /* ours: changes nothing     */
+        static const uint8_t id[CAT_IDENT_LEN] = { 'O', 'P', 'M', 'R', CAT_IDENT_VERSION };
+        reply(c, CAT_IDENTIFY, id, sizeof id);
+        return;
+    }
     if (h > CAT_CMD_MAX) {                     /* 0x68, 0x6A-0xFF: echo     */
         echo(c, fr);
         return;

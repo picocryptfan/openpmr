@@ -453,6 +453,35 @@ static void t_status_codec(void)
     CHECK(w[11] == 0 && cat_status_decode(w, n, &s2) && !s2.vfo_b);
 }
 
+/* tuner-bit: d21 bit 6 is ours, the tuner setting on; the stock's builder leaves bits 6-7 zero */
+static void t_status_tuner_bit(void)
+{
+    cat_status_t s = {0}, s2;
+    uint8_t w[27];
+    s.bt = true; s.high_power = true; s.tuner_on = true;
+    CHECK(cat_status_encode(&s, w) == 24);
+    CHECK(w[21] == (0x01 | 0x20 | 0x40));
+    CHECK(cat_status_decode(w, 24, &s2) && s2.tuner_on && s2.bt && s2.high_power && !s2.sidetone);
+    s.tuner_on = false; cat_status_encode(&s, w);
+    CHECK(w[21] == (0x01 | 0x20));
+    CHECK(cat_status_decode(w, 24, &s2) && !s2.tuner_on);
+    w[21] = 0x80;                                       /* bit 7 is not the tuner */
+    CHECK(cat_status_decode(w, 24, &s2) && !s2.tuner_on);
+}
+
+/* hamlib-drv-4: 0xF0 identifies our firmware, read only; its neighbours echo as the stock */
+static void t_identify(void)
+{
+    k_reset();
+    CHECK(send1(CAT_IF_USB, CAT_IDENTIFY, NULL, 0) == 1 && !is_echo());
+    CHECK(sent_cmd == CAT_IDENTIFY && sent_dl == CAT_IDENT_LEN && memcmp(sent_data, "OPMR", 4) == 0);
+    CHECK(sent_data[4] == CAT_IDENT_VERSION);
+    CHECK(k.lvl_calls == 0);
+    CHECK(send1(CAT_IF_USB, CAT_IDENTIFY, D(1, 2)) == 1 && sent_cmd == CAT_IDENTIFY && sent_dl == CAT_IDENT_LEN);
+    CHECK(send1(CAT_IF_USB, 0xEF, NULL, 0) == 1 && is_echo());
+    CHECK(send1(CAT_IF_USB, 0xF1, NULL, 0) == 1 && is_echo());
+}
+
 static void t_params_codec(void)
 {
     cat_params_t p = {0};
@@ -937,7 +966,7 @@ static void t_cat_fill(void)
 int main(void)
 {
     t_crc(); t_roundtrip(); t_parser_stream(); t_spectrum();
-    t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_params_codec();
+    t_dispatch(); t_channel(); t_channel_refused(); t_status_codec(); t_status_tuner_bit(); t_identify(); t_params_codec();
     t_echo(); t_remap(); t_band(); t_replies(); t_txpolicy(); t_badcrc_port();
     t_two_ports(); t_ports();
     t_pancat(); t_hamlib(); t_cw_cat(); t_spectrum_reply(); t_cat_mode(); t_cat_mode_keyed(); t_cat_vfo_keyed();
