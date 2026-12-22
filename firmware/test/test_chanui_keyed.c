@@ -67,6 +67,9 @@ static uint16_t last_pick;                     /* the mode set's path: the mode'
 STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pick = ts.filter_path_mem[d % FILTER_MODE_MAX][0]; }
                                                if (d == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 STUB void set_cat_mode(uint8_t m) { if (m == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } if (m == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI) ts.digital_mode = 0; ts.dmod_mode = m; n_mode++; }   /* glue:89-92 */
+STUB bool fm_refused(uint8_t m) { (void)m; return false; }   /* #98: FM without the I/Q shift; test_chanrecall_glue runs the real one */
+STUB void set_mode_dig(uint8_t d, uint8_t cw_lsb, uint8_t digi_lsb, uint8_t dig)   /* #108: a band scan's own mode */
+{ (void)digi_lsb; if (d == DEMOD_DIGI) ts.digital_mode = dig; ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 STUB void set_tones(uint32_t gen, uint32_t det) { ts.fm_subaudible_tone_gen_select = gen; ts.fm_subaudible_tone_det_select = det; n_tones++; }
 STUB bool is_vfo_b(void) { return (ts.vfo_mem_mode & VFO_MEM_MODE_VFO_B) != 0; }
 STUB uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t d) { return d % FILTER_MODE_MAX; }   /* as set_filter_path's */

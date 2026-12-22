@@ -250,11 +250,14 @@ static const BandInfo* band_file(uint32_t hz)
  * AM, as before. The knob does not come here: tuned out of a band, it keeps that band. */
 static void band_modes(uk_modes_t want, bool jump, bool lsb)
 {   /* sb-digi: band_to's modes after the band memory's; in DIGI the codec's own pick, not the side the memory left */
-    if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || (jump && ts.cw_lsb != lsb))
+    /* #97: CW has no side (the owner, 16 Dec 2026: "Cw is its own mode. Its just a carrier"): a move leaves
+     * ts.cw_lsb clear, never puts back the side from before it (lsb); a side cleared here sets the mode again,
+     * so the CW receive offset follows */
+    const bool side = ts.cw_lsb || (jump && lsb);
+    ts.cw_lsb = false;
+    if (want.mode != ts.dmod_mode || want.digital != ts.digital_mode || side)
     {
         ts.digital_mode = (uint8_t)want.digital;
-        if (jump)
-            ts.cw_lsb = lsb;
         if (want.mode == DEMOD_DIGI)
             Pmr171ModeKey_DigiStart();
         RadioManagement_SetDemodMode((uint8_t)want.mode);

@@ -402,8 +402,17 @@ int main(void)
         ts.dmod_mode = DEMOD_CW;
         ts.cw_offset_mode = 7; ts.cw_lsb = 1; ts.tune = 1; ts.cw_sidetone_freq = 650;
         (void)txc_fill(&in, 7030000u);
-        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 1 && in.tune == 1 && in.cw_sidetone_hz == 650,
+        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 0 && in.tune == 1 && in.cw_sidetone_hz == 650,
               "CW inputs: %u %u %u %u", in.cw_offset_mode, in.cw_lsb, in.tune, (unsigned)in.cw_sidetone_hz);
+        {   /* cw-r-cat: CW has no side: ts.cw_lsb never moves the carrier, offset modes 0-5 and SHIFT 6-8 */
+            int m, t;
+            for (m = 0; m <= 8; m++) for (t = 0; t <= 1; t++) {
+                int32_t a, b;
+                ts.cw_offset_mode = m; ts.tune = t; ts.cw_lsb = 0; (void)txc_fill(&in, 7030000u); a = txc_cw_offset(&in);
+                ts.cw_lsb = 1; (void)txc_fill(&in, 7030000u); b = txc_cw_offset(&in);
+                CHECK(a == b, "CW carrier moved with cw_lsb: offset mode %d tune %d: %ld Hz, %ld Hz", m, t, (long)a, (long)b);
+            }
+        }
         /* fix-130-1: the receiver a pitch below the dial in CW-U and above it in CW-L, the screen on the dial, every mode */
         for (uint8_t om = 0; om <= 8; om++)
             for (uint8_t side = 0; side < 2; side++)

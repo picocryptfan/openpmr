@@ -1953,6 +1953,9 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 bool RadioManagement_CalculateCWSidebandMode()
 {
     bool retval = false;
+#ifdef PMR171_BOARD
+    return retval;   // PMR-171: CW has no side, the LSB and auto offset modes too (cw-r-cat)
+#endif
     switch(RadioManagement_CWConfigValueToModeEntry(ts.cw_offset_mode)->sideband_mode)
     {
     case CW_SB_AUTO:                     // For "auto" modes determine if we are above or below threshold frequency
