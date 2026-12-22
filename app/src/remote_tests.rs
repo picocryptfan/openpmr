@@ -766,6 +766,9 @@ fn a_remotes_frames_go_in_relay_with_its_slot_and_id_and_the_pages_go_bare() {
     assert!(lock(&rig.raw).iter().all(|r| r.ty != t::SET_VALUE), "no remote frame goes bare");
     // A remote's own RELAY is refused by the hub.
     assert_eq!(f.refused(t::RELAY, &p).0, ERR_ROLE);
+    // The page is listen-only while a remote holds control (`lend`): the remote gives it back first.
+    f.tx(t::CONTROL, &[0]);
+    assert_eq!(f.r.until(t::ACCESS, W).expect("ACCESS").payload[0], LISTEN);
     rig.hub.from_client(rig.page, &frame(t::SET_VALUE, 9, &[0xAA, 0x40, 3, 0, 0, 0]));
     let t0 = Instant::now();
     while t0.elapsed() < W && !lock(&rig.raw).iter().any(|r| r.ty == t::SET_VALUE && r.payload[0] == 0xAA) {
