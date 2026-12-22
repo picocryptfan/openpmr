@@ -4,10 +4,12 @@
 #include <stdio.h>
 #include <string.h>
 #include "tuner.h"
+#include "txswitch.h"
 /* fix-26-5 (#26 review, M3): the relay planner's old PMR-171 constants; the tests below check the PMR-171
  * row (tun_layout()->rly) against them, so its pulses stay as they were */
 #define TUN_RLY_N     20u
 #define TUN_RLY_START 0x0000Bu
+#define TUN_RLY_ALL   ((1u << TUN_RLY_N) - 1u)   /* relay-gate: the PMR-171 row's relays */
 #define PM (tun_layout(TUN_PMR171, 0)->rly)
 
 static int fails, checks;
@@ -408,7 +410,7 @@ static void test_mem(void)
     seq = NULL; seq_n = 0;
     /* the auto trigger: once per part */
     c.search = TUN_SEARCH_STOCK; c.auto_x100 = 200; setup(&T, &pc, &c);
-    CHECK(tun_auto_want(&T, 14100000u, 300) && !tun_auto_want(&T, 14120000u, 300) && tun_auto_want(&T, 14250000u, 300), "auto: once per part");
+    CHECK(tun_auto_want(&T, 14100000u, 10.0f, 300) && !tun_auto_want(&T, 14120000u, 10.0f, 300) && tun_auto_want(&T, 14250000u, 10.0f, 300), "auto: once per part");
     /* the key: a miss with its fallback in use starts a tune (which tries it first) */
     put(&T, 0, (tun_match_t){ .stored = 1, .band = 5, .side = 0, .l_mask = 1, .c_mask = 1, .pos = TUN_POS_ANY });
     tun_key_in_t ki = { 0, 1, 0, 0, 1 };
@@ -581,6 +583,9 @@ static void test_fm_hi(void)
     CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, 9), "Bypassed"), "short buffer: %s", b);
 }
 
+/* relay-gate-2: the gate's probe of rows 5 and 6 */
+static int probe_ok, probes;
+static _Bool rly_probe_fn(void *ctx) { (void)ctx; probes++; return probe_ok != 0; }
 /* fix-26-5 (#26 review, M3): the coils come from the model's row.  The PMR-171 row gives every relay the old
  * group (4/12 split) and both old codes, and the whole pulse sequence from unknown to a pattern is the old
  * planner's, code for code; a model with no row drives nothing. */
@@ -639,7 +644,7 @@ int main(void)
     tun_init(&T, NULL, NULL, NULL);
     CHECK(tun_start(&T, 14200000u) == TUN_RES_NO_TUNER, "no tuner refuses");
     CHECK(tun_recall(&T, 14200000u, &out) == TUN_RES_NO_TUNER, "no tuner recall");
-    CHECK(!tun_auto_want(&T, 14200000u, 900) && !tun_trim_applies(&T, 1), "no tuner: no auto, no trim");
+    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 900) && !tun_trim_applies(&T, 1), "no tuner: no auto, no trim");
     tun_cfg_default(&cfg);
     CHECK(cfg.accept_x100 == 300 && cfg.auto_x100 == TUN_AUTO_OFF && tun_cfg_check(&cfg) == TUN_RES_NONE, "defaults");
     tun_cfg_t c2 = cfg; c2.accept_x100 = 140; CHECK(tun_cfg_check(&c2) == TUN_RES_BAD_CFG, "accept 1.4");
@@ -1228,14 +1233,22 @@ int main(void)
 
     /* the auto trigger */
     setup(&T, &pc, &cfg);
-    CHECK(!tun_auto_want(&T, 14200000u, 900), "off by default");
+    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 900), "off by default");
     c2 = cfg; c2.auto_x100 = 200; setup(&T, &pc, &c2);
-    CHECK(!tun_auto_want(&T, 14200000u, 190), "under the setting");
-    CHECK(tun_auto_want(&T, 14200000u, 250) && !tun_auto_want(&T, 14200000u, 250), "once per band");
-    CHECK(tun_auto_want(&T, 7100000u, 250), "another band");
-    CHECK(!tun_auto_want(&T, 144000000u, 900) && !tun_auto_want(&T, 15000000u, 900), "outside the bands");
+    CHECK(!tun_auto_want(&T, 14200000u, 10.0f, 190), "under the setting");
+    CHECK(tun_auto_want(&T, 14200000u, 10.0f, 250) && !tun_auto_want(&T, 14200000u, 10.0f, 250), "once per band");
+    CHECK(tun_auto_want(&T, 7100000u, 10.0f, 250), "another band");
+    CHECK(!tun_auto_want(&T, 144000000u, 10.0f, 900) && !tun_auto_want(&T, 15000000u, 10.0f, 900), "outside the bands");
+    /* review of #135: an SSB pause reads as infinite SWR; under TUN_MIN_CALC_W it is no reading */
+    setup(&T, &pc, &c2);
+    CHECK(tun_swr_x100(0.10f, 0) == TUN_SWR_INF && !tun_auto_want(&T, 14200000u, 0.10f, tun_swr_x100(0.10f, 0)),
+          "0.10 W: no tune");
+    CHECK(tun_swr_x100(10.0f, 0.0982f) == 122 && !tun_auto_want(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 0.0982f)),
+          "10 W at SWR 1.22: no tune");
+    CHECK(tun_swr_x100(10.0f, 2.5f) == 300 && tun_auto_want(&T, 14200000u, 10.0f, tun_swr_x100(10.0f, 2.5f)),
+          "10 W at SWR 3.0: a tune, the band not used up by the low readings");
     tun_start(&T, 3600000u);
-    CHECK(!tun_auto_want(&T, 3600000u, 900), "not while tuning");
+    CHECK(!tun_auto_want(&T, 3600000u, 10.0f, 900), "not while tuning");
     CHECK(strcmp(tun_result_text(TUN_RES_MATCHED), "Matched") == 0, "text");
 
     /* fix-83-6 (PR #83 review, point 2): no key-up while a relay moves or inside its settle */
@@ -1297,6 +1310,124 @@ int main(void)
         R.want = 0x0FFFFu;   /* a recall after it */
         tun_rly_step(&R, 1, &a);
         CHECK(a.kind == TUN_RLY_NONE && !tun_rly_busy(&R), "given up: no coil driven, nothing to move");
+        {   /* relay-gate: stopped with relays not known: the state is unknown; a retry goes back to the bypass */
+            tun_rly_t D = R, F = R, K;
+            CHECK(tun_rly_unknown(&D, 0) && tun_rly_unknown(&D, 1), "relay-gate: stopped, relays not known: unknown");
+            CHECK(tun_rly_retry(&D) && D.failed == TUN_RLY_FALLBACK && D.want == D.safe && D.tries == 0 && tun_rly_busy(&D),
+                  "relay-gate: a retry sends the relays to the bypass again");
+            unsigned n = 0;
+            while (tun_rly_busy(&D) && n < 200u) { tun_rly_step(&D, 1, &a); tun_rly_done(&D, &a, 1); n++; }
+            CHECK(D.known == TUN_RLY_ALL && D.latched == D.safe && !tun_rly_unknown(&D, 0) && !tun_rly_retry(&D),
+                  "relay-gate: the writes went through: every relay known, the gate lifts, nothing to retry");
+            CHECK(tun_rly_unknown(&D, 1), "relay-gate: a rest write still due: unknown");
+            CHECK(tun_rly_retry(&F), "relay-gate: retry");
+            for (n = 0; F.failed != TUN_RLY_DEAD && n < 50u; n++) { tun_rly_step(&F, 1, &a); tun_rly_done(&F, &a, 0); }
+            CHECK(F.failed == TUN_RLY_DEAD && n == TUN_RLY_TRIES && tun_rly_unknown(&F, 0),
+                  "relay-gate: a retry that fails stops again, still unknown");
+            memset(&K, 0, sizeof K);
+            tun_rly_startup(&K, PM);
+            CHECK(!tun_rly_unknown(&K, 0), "relay-gate: relays known at rest (the tuner off or on): never refused");
+            tun_rly_dead(&K);
+            CHECK(!tun_rly_unknown(&K, 0) && !tun_rly_retry(&K), "relay-gate: stopped with every relay known: not refused");
+        }
+        {   /* relay-gate-2 (review-255): the glue's gate (tun_rly_gate) and its retry clock */
+            tun_rly_t G = R;
+            tun_rly_clk_t c;
+            memset(&c, 0, sizeof c);
+            tun_rly_gate_in_t in = { .inited = 0, .rest_due = 1, .now_ms = 5u };
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN, "1.1: a rest due refuses before the tuner is set up");
+            in.rest_due = 0;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_GO, "no tuner set up, no rest due: GO");
+            in.inited = 1, in.rest_due = 1;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD && !c.set,
+                  "a rest due: refused, no retry round");
+            in.rest_due = 0, in.keyed = 1;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD && !c.set,
+                  "2.2: keyed: refused, no retry round");
+            in.keyed = 0, in.probe = rly_probe_fn, probe_ok = 0, probes = 0;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD && !c.set && probes == 1,
+                  "2.2 and 4.1: rows 5 and 6 not answering: no round, the clock not started");
+            probe_ok = 1;
+            in.now_ms = UINT32_MAX - 500u;   /* the clock wraps on the next round */
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_FALLBACK && c.set &&
+                  c.gap == TUN_RLY_RETRY_MS, "the first round at once");
+            uint32_t at = in.now_ms, gap = TUN_RLY_RETRY_MS;
+            unsigned n = 0, pulses_failed = 0;
+            for (n = 0; G.failed != TUN_RLY_DEAD && n < 50u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 0); }
+            CHECK(n == TUN_RLY_TRIES && tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD,
+                  "2.2: a round fails after TUN_RLY_TRIES pulses; no new round before the gap");
+            for (unsigned k = 0; k < 10u; k++) {
+                in.now_ms = at + gap - 1u;
+                CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_DEAD, "2.2: before the gap, no round (%u)", k);
+                in.now_ms = at + gap;
+                CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_FALLBACK, "2.2: at the gap, a round (%u)", k);
+                for (n = 0; G.failed != TUN_RLY_DEAD && n < 50u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 0); }
+                pulses_failed += n;
+                at = in.now_ms;
+                gap = gap >= TUN_RLY_RETRY_MAX_MS / 2u ? TUN_RLY_RETRY_MAX_MS : 2u * gap;
+                CHECK(c.gap == gap && c.at == at, "2.2: the gap doubles (%u: %u)", k, (unsigned)c.gap);
+            }
+            CHECK(gap == TUN_RLY_RETRY_MAX_MS && pulses_failed == 10u * TUN_RLY_TRIES,
+                  "2.2: the gap stops at TUN_RLY_RETRY_MAX_MS; TUN_RLY_TRIES failed pulses a round");
+            in.now_ms = at + gap;
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_UNKNOWN && G.failed == TUN_RLY_FALLBACK, "a round");
+            for (n = 0; tun_rly_busy(&G) && n < 200u; n++) { tun_rly_step(&G, 1, &a); tun_rly_done(&G, &a, 1); }
+            CHECK(tun_rly_gate(&G, &c, &in) == TUN_RGATE_ON && !c.set && G.known == TUN_RLY_ALL,
+                  "3.1: the writes went through: the gate lifts by itself, the clock reset");
+          { /* relay-rest-hf (the owner, 21 Dec 2026): the relays-unknown refusal on the HF path only, by the TX
+             * switch's path for the TX frequency (txsw_band), split's TX VFO and XIT included (tun_tx_hz) */
+            const txsw_row_t *row = txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT);
+            tun_rly_t H = R, V = R;
+            tun_rly_clk_t c;
+            memset(&c, 0, sizeof c);
+            tun_rly_gate_in_t in = { .inited = 1, .now_ms = 5u, .probe = rly_probe_fn };
+            probe_ok = 1, probes = 0;
+            in.vu = txsw_band(row, tun_tx_hz(14200000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(row && !in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN,
+                  "relay-rest-hf: an HF key-up, relays not known: refused");
+            memset(&c, 0, sizeof c);
+            in.vu = txsw_band(row, tun_tx_hz(145500000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO && V.failed == TUN_RLY_DEAD && !c.set && probes == 1,
+                  "relay-rest-hf: a V/UHF key-up, relays not known: passes, no retry round (%u)", (unsigned)probes);
+            in.rest_due = 1;
+            CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: V/UHF, a rest write due: passes");
+            in.inited = 0;
+            CHECK(tun_rly_gate(&V, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: V/UHF, no tuner set up, a rest due: GO");
+            in.inited = 1, in.vu = txsw_band(row, tun_tx_hz(7074000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(!in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: HF, a rest write due: refused");
+            in.rest_due = 0;
+            /* split: receive on 2 m, the TX VFO on 20 m: the TX VFO decides */
+            in.vu = txsw_band(row, tun_tx_hz(14074000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(!in.vu && tun_rly_gate(&V, &c, &in) == TUN_RGATE_UNKNOWN, "relay-rest-hf: split, TX on HF: refused");
+            /* split: receive on 20 m, the TX VFO on 2 m */
+            in.vu = txsw_band(row, tun_tx_hz(144300000u, 0, 0, 0)) == TXSW_VU;
+            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: split, TX on V/UHF: passes");
+            /* XIT across the V/UHF path's lower edge (118 MHz): the dial on no path, the TX on V/UHF */
+            CHECK(txsw_band(row, 117998000u) == TXSW_BANDS && tun_tx_hz(117998000u, 0, 3000, 0) == 118001000u,
+                  "relay-rest-hf: XIT moves the TX onto V/UHF");
+            in.vu = txsw_band(row, tun_tx_hz(117998000u, 0, 3000, 0)) == TXSW_VU;
+            CHECK(in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_GO, "relay-rest-hf: XIT, TX on V/UHF: passes");
+            H = R, memset(&c, 0, sizeof c);   /* the HF key-up above started a retry round on H: start again */
+            /* XIT across the HF path's upper edge (73.999999 MHz): the dial on HF, the TX on no path: not V/UHF */
+            in.vu = txsw_band(row, tun_tx_hz(73999000u, 0, 2000, 0)) == TXSW_VU;
+            CHECK(txsw_band(row, 73999000u) == TXSW_HF && !in.vu && tun_rly_gate(&H, &c, &in) == TUN_RGATE_UNKNOWN,
+                  "relay-rest-hf: XIT off HF onto no path: still refused");
+            /* the gate runs only in receive (review-255b): the glue's tx_hz, XIT and the CW offset once each, is
+             * checked in test_keygate_glue */
+          }
+            tun_rly_t P;
+            memset(&P, 0, sizeof P);
+            tun_rly_startup(&P, PM);
+            P.want = P.latched ^ 1u;
+            tun_rly_step(&P, 1, &a);
+            tun_rly_done(&P, &a, 0);
+            CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0u && !(P.known & 1u), "1.2: a failed pulse: that relay not known");
+            tun_rly_step(&P, 1, &a);   /* its release */
+            tun_rly_done(&P, &a, 1);
+            P.want = P.latched;   /* want back where it was: the relay still pulsed */
+            tun_rly_step(&P, 1, &a);
+            CHECK(a.kind == TUN_RLY_PULSE && a.relay == 0u, "1.2: want back: the relay not known is pulsed again");
+        }
         tun_rly_age(&R, TUN_SETTLE_DEFAULT_MS);
         CHECK(tun_rly_quiet(&R, TUN_SETTLE_DEFAULT_MS), "given up: the key-up no longer waits on it");
         tun_rly_t S; memset(&S, 0, sizeof S);

@@ -97,6 +97,7 @@ void Pmr171TxCarrier_TuneKeyUp(int on)
 {
     txc_tune_keyup = on != 0;
 }
+int Pmr171TxCarrier_TuneKeyingUp(void) { return txc_tune_keyup; }   /* band-drive-3: for txprotect's held key-up */
 
 _Static_assert(EEPROMCAL_TX_IF_MIN == TXC_TX_IF_MIN && EEPROMCAL_TX_IF_MAX == TXC_TX_IF_MAX, "the TX IF's range");
 /* bandpath-fix part 3: the TX carrier's offset from the dial (CW's shift modes), the filters' signal */

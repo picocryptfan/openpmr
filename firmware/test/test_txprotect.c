@@ -581,6 +581,13 @@ static void test_step_down(void)
     in.temp_c = 45; tick(); CHECK(out.power_min && !out.unkey, "limit 50: lowest step from 45");
     in.temp_c = 80; tick(); unkey_release();
     CHECK(out.keyup == TXPR_HIGH_TEMP, "still hot after unkey: refused");
+    /* band-drive-3 (review-281b): unkeyed at the step-down's point a key-up is allowed but held from its start, and
+     * its first keyed tick holds the lowest step even when the reading has just dropped below that point */
+    fresh(); in.temp_c = 66; tick();
+    CHECK(out.hold_next && out.keyup == TXPR_OK && !out.power_min, "66 degC unkeyed at 70: allowed, the key-up held");
+    key(); in.temp_c = 64; tick(); CHECK(out.power_min && !out.hold_next, "keyed after a hot unkeyed tick: lowest step at once");
+    in.temp_c = 50; unkey_release(); CHECK(!out.hold_next && !out.power_min, "cool at the unkey: no hold for the next key-up");
+    key(); tick(); CHECK(!out.power_min, "next transmission at full power");
 }
 
 static void test_timer(void)
@@ -983,6 +990,20 @@ static void test_vu_uncal(void)
     CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "stepped up while keyed: the 25th unknown result trips");
 }
 
+/* stall-guard-2, finding 2: the trips' and the faults' TX off drops PB1 and PA9 before any expander
+ * (I2C) write, so a guard firing mid-transfer still ends TX. */
+static void test_paoff_pins_first(void)
+{
+    char *g = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txprotect_glue.c");
+    CHECK(g != NULL, "the glue read");
+    const char *f = g ? strstr(g, "static void Pmr171TxProtect_PaOff(void)\n{") : NULL;
+    CHECK(f != NULL, "PaOff found");
+    const char *e = f ? strstr(f, "\n}\n") : NULL, *p = f ? strstr(f, "Pmr171TxSwitch_PinsLow();") : NULL;
+    const char *x = f ? strstr(f, "expander_set_bit(") : NULL;
+    CHECK(e && p && x && p < e && p < x, "PB1 and PA9 low before the expander writes");
+    free(g);
+}
+
 int main(void)
 {
     CHECK(TXPR_WATT_HF_DEFAULT == 20 && txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the watt protection: 20 W by default (21 Dec 2026), V/UHF cap 6 W");
@@ -992,6 +1013,7 @@ int main(void)
     test_temp_setting();
     test_temp_keyed();
     test_temp_store();
+    test_paoff_pins_first();
     test_battery();
     test_swr();
     test_swr_tune();

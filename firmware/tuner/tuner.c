@@ -794,9 +794,10 @@ _Bool tun_trim_applies(const tun_t *t, _Bool keyed)
     return t->lay && keyed && t->state == TUN_MATCHED;
 }
 
-_Bool tun_auto_want(tun_t *t, uint32_t hz, uint16_t swr_x100)
+_Bool tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100)
 {
     if (!t->lay || t->cfg.auto_x100 == TUN_AUTO_OFF || t->phase != P_IDLE) return 0;
+    if (!(fwd_w >= TUN_MIN_CALC_W)) return 0;   /* an SSB pause reads as infinite SWR: no reading, no tune */
     if (hz < t->lay->lo_hz || hz > t->lay->hi_hz || swr_x100 <= t->cfg.auto_x100) return 0;
     uint8_t b = tun_band(hz);
     if (b == TUN_NO_BAND) return 0;
@@ -871,6 +872,46 @@ void tun_rly_dead(tun_rly_t *r)
     r->failed = TUN_RLY_DEAD;
     r->hold = 0;
     r->tries = 0;
+}
+
+_Bool tun_rly_unknown(const tun_rly_t *r, _Bool rest_due)
+{
+    return rest_due || (r->failed == TUN_RLY_DEAD && (r->known & tun_rly_all(r->map)) != tun_rly_all(r->map));
+}
+
+_Bool tun_rly_retry(tun_rly_t *r)
+{
+    if (r->failed != TUN_RLY_DEAD || (r->known & tun_rly_all(r->map)) == tun_rly_all(r->map))
+        return 0;
+    r->failed = TUN_RLY_FALLBACK;
+    r->want = r->safe;
+    r->tries = 0;
+    return 1;
+}
+
+unsigned tun_rly_gate(tun_rly_t *r, tun_rly_clk_t *c, const tun_rly_gate_in_t *in)
+{
+    if (in->vu)   /* relay-rest-hf: V/UHF keys outside the HF tuner's relays; relay-vuhf (the owner, 22 Dec 2026):
+                   * so it never waits for them to move or settle, nor for the next recall */
+        return TUN_RGATE_GO;
+    if (in->rest_due)
+        return TUN_RGATE_UNKNOWN;
+    if (!in->inited)
+        return TUN_RGATE_GO;
+    if ((r->known & tun_rly_all(r->map)) == tun_rly_all(r->map)) {
+        c->set = 0;
+        c->gap = 0;
+    }
+    if (!tun_rly_unknown(r, 0))
+        return TUN_RGATE_ON;
+    const _Bool due = !c->set || in->now_ms - c->at >= c->gap;
+    if (!in->keyed && due && (!in->probe || in->probe(in->ctx)) && tun_rly_retry(r)) {
+        c->gap = !c->set ? TUN_RLY_RETRY_MS
+               : c->gap >= TUN_RLY_RETRY_MAX_MS / 2u ? TUN_RLY_RETRY_MAX_MS : 2u * c->gap;
+        c->set = 1;
+        c->at = in->now_ms;
+    }
+    return TUN_RGATE_UNKNOWN;
 }
 
 tun_gate_t tun_key_gate(tun_kwait_t *w, uint32_t now_ms, _Bool quiet, _Bool due, uint32_t limit_ms)
@@ -956,6 +997,8 @@ void tun_rly_done(tun_rly_t *r, const tun_rly_act_t *act, _Bool ok)
 {
     if (!ok) {
         r->fails++;
+        if (act->kind == TUN_RLY_PULSE)   /* relay-gate-2 (review-255, 1.2): the strobe may have gone low: moved */
+            r->known &= ~(1u << act->relay);
         if (act->kind == TUN_RLY_RELEASE)
             r->hold = 1;   /* fix-104-1 (point 6): the coil may still be driven: released again, no settle yet */
         if (++r->tries >= TUN_RLY_TRIES) {   /* fix-104-1 (point 4): give up on it */

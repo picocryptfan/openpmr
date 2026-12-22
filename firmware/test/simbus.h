@@ -11,6 +11,7 @@
 enum { S_IDLE, S_RX, S_ACK_OUT, S_TX, S_ACK_IN };
 typedef struct {
     int eeprom, absent, st, bits, rw, nbytes, sda, master_ack, alen;
+    int nack; /* the next nack transactions addressed here go unanswered; below 0: all of them */
     uint8_t addr, amask, sh, tx, ptr, reg[8], mem[SIM_EEPROM_SIZE];
     uint16_t ext, wptr;
 } dev_t_;
@@ -131,6 +132,11 @@ static void fall(void)
                 break;
             if (d->nbytes < 0) {
                 if (((d->sh >> 1) & d->amask) != d->addr) {
+                    d->st = S_IDLE;
+                    break;
+                }
+                if (d->nack) { /* addressed, and NACKed: one transaction's write fails */
+                    d->nack -= d->nack > 0;
                     d->st = S_IDLE;
                     break;
                 }

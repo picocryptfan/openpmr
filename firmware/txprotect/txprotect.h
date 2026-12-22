@@ -151,6 +151,7 @@ typedef struct {
     _Bool unkey;             /* keyed: unkey now */
     _Bool pa_off;            /* keyed: PA bias 0 and the TX enables off now */
     _Bool power_min;         /* keyed: power at the lowest level for this TX */
+    _Bool hold_next;         /* unkeyed: the PA at the step-down's point, so a key-up now starts at the lowest level */
     _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
 } txpr_out_t;
@@ -163,7 +164,7 @@ typedef struct {
     uint32_t clock_last, clock_still_ms;   /* the audio clock watchdog */
     uint32_t swr_wait_ms;    /* keyed: since the last SWR result */
     _Bool    hot, low, high; /* the bounds' states, with their hysteresis */
-    _Bool    was_keyed, hot_keyed;
+    _Bool    was_keyed, hot_keyed, hot_idle;   /* hot_idle: at the step-down's point at the last unkeyed tick */
     uint8_t  swr_count;
     uint8_t  tune_count;     /* fix-133-tune: results in a row over swr_tune_max during a tune, across its key-ups */
     float    swr_dose_ms;    /* the weighted time over the threshold, ms (not cleared at unkey: it fades) */

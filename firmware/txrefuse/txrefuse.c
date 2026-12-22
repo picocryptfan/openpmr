@@ -55,8 +55,10 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_PRACTICE]        = { "TX off: CW practice", 1 },
     [TXR_PATH_MISMATCH]   = { "TX off: band filter not set", 1 },
     [TXR_TUNER_WAIT]      = { "TX off: tuner relays busy", 1 },
+    [TXR_TUNER_RELAYS]    = { "TX off: tuner relays unknown", 1 },
     [TXR_VU_MODE]         = { "TX off: V/UHF FM only", 1 },
 };
+_Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
 txr_reason_t txr_from_txp(txp_result_t r)
 {
@@ -79,6 +81,8 @@ uint8_t txr_wire(txr_reason_t r)
         return 0;
     if (r <= TXR_NO_CALIB)
         return (uint8_t)r;
+    if (!tab[r].text)
+        return 0;   /* fix-328: a gap, a code another branch holds */
     if (r <= TXR_WATT_HIGH)
         return (uint8_t)(TXR_WIRE_PROTECT + 1u + (unsigned)(r - TXR_VSWR_HIGH));
     return (uint8_t)(TXR_WIRE_OTHER + (unsigned)(r - TXR_FM_OPEN));

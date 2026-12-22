@@ -611,6 +611,12 @@ set of additions are vendor-specific (see "What's vendor-specific" below).
   frames).
 - Bluetooth from a phone (the owner, 30 Nov 2026): a scan shows two entries, one that looks like a headset and one that asks for a pairing code. That fits uart-trace's reading of a dual-mode module: a classic device (its audio path and SPP) and a BLE device (service FFF0). Which entry is which, their names and the code are not yet known; the stock sends no PIN command, so the code is the module's own default (a guess). Later the same day: both entries carry the same name, and the one asking a code never accepts one (the owner); a scan from the PC at 02:46 UTC saw one entry, `PMR-171-BT`, a BLE device advertising service `FFE0`, with no pairing needed.
 - Full command dispatch table and builder logic: `firmware/cat/cat_dispatch.{c,h}`.
+- Ours only, `0xF0` identify (no data): the reply is `0xF0` with `4F 50 4D 52 01`, "OPMR" and
+  the layout version; version 1 means 0x0B d21 bit 6 is the tuner setting. It reads and
+  changes nothing. The stock has no handler above 0x67: by our dispatcher's reading of the
+  stock it echoes the frame (LEN 3, no data), and by the older notes on another stock
+  build (`10-cat-dispatch.md` in the reverse-engineering notes) it ignores it. Either way a
+  host sees the two apart, and nothing changes on a stock radio.
 
 ## Serial ports (uart-trace, static reading)
 

@@ -51,7 +51,7 @@ uint8_t cat_status_encode(const cat_status_t *s, uint8_t out[27])
     out[20] = s->utc_s;
     out[21] = (uint8_t)((s->bt ? 1 : 0) | (s->gps << 1) | (s->lora << 2) |
                         (s->ecompass << 3) | (s->sidetone << 4) |
-                        (s->high_power << 5));
+                        (s->high_power << 5) | (s->tuner_on << 6));
     out[22] = (uint8_t)((s->meter_is_po ? 0x80 : 0) | (s->s_or_po & 0x7F));
     out[23] = (uint8_t)(((s->saa_type & 3) << 6) | (s->saa & 0x3F));
     return 24;                       /* stock LEN is 0x1B -> 24 data bytes */
@@ -81,6 +81,7 @@ bool cat_status_decode(const uint8_t *d, uint8_t n, cat_status_t *s)
     s->ecompass  = d[21] & 8;
     s->sidetone  = d[21] & 16;
     s->high_power = d[21] & 32;
+    s->tuner_on  = d[21] & 64;
     s->meter_is_po = d[22] & 0x80;
     s->s_or_po   = d[22] & 0x7F;
     s->saa_type  = d[23] >> 6;

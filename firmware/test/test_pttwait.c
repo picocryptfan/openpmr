@@ -118,6 +118,18 @@ int main(void)
     RadioManagement_SwitchTxRx(TRX_MODE_TX, true);
     CHECK(keyups == 1);
 
+    /* relay-gate: the tuner relays' state not known: refused at once with its own reason, CAT's PTT dropped;
+     * a TUNE press too */
+    reset(TXSW_BY_CAT);
+    gate = PMR171_TUNER_UNKNOWN;
+    ptt_pass();
+    CHECK(!ts.ptt_req && !keyups && drops == 1 && notes == 1 && noted == TXR_TUNER_RELAYS && txr_wire(noted) == 63);
+    reset(TXSW_BY_OTHER);
+    ts.ptt_req = false;
+    gate = PMR171_TUNER_UNKNOWN;
+    RadioManagement_SwitchTxRx(TRX_MODE_TX, true);
+    CHECK(!keyups && notes == 1 && noted == TXR_TUNER_RELAYS);
+
     printf("test_pttwait: %d failed\n", fails);
     return fails != 0;
 }

@@ -12,6 +12,13 @@
 #include "txpolicy.h"
 #include "txprotect.h"
 
+/* fix-328: from 63 on, each reason names its PTT_STATE code itself, TXR_AT(code), so the
+ * branches that add reasons here give the same codes in any merge order.  A code held by a
+ * branch not merged yet is a gap: no text, txr_wire 0.  A new reason takes the next free
+ * code, and docs/protocol.md and the web app (web/oproto.js TX_CHECKS_MORE) name it:
+ * test_txrefuse checks the codes are unique and match the docs, web/test/oproto.test.js
+ * that the web list matches the docs. */
+#define TXR_AT(code) (TXR_FM_OPEN + (code) - 48)
 typedef enum {
     TXR_NONE = 0,
     /* the TX policy (txp_result_t), the same numbers */
@@ -40,7 +47,8 @@ typedef enum {
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
-    TXR_VU_MODE,        /* fix-333-2: VHF/UHF in a mode other than FM, only FM's drive read (txsw_vu_mode_refused): 63 */
+    TXR_TUNER_RELAYS = TXR_AT(63), /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
+    TXR_VU_MODE = TXR_AT(70), /* fix-333-2: VHF/UHF in a mode other than FM, only FM's drive read (txsw_vu_mode_refused): 70 */
     TXR_COUNT
 } txr_reason_t;
 
