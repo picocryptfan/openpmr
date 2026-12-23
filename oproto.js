@@ -16,6 +16,14 @@
   // steps-30-fix-4 (#214 review point 8): the radio's stock top, which it sends as FM's top (step_fm_top); 25 when not sent
   const stepStock = state => (state && state.step_fm_top) || POWER_STEP_STOCK;
   const powerStepRed = (n, stock) => n > (stock || POWER_STEP_STOCK);
+  // fix-364b: why the step in use (STATE's) is over the one just asked for, or null: only the tuner's lowest step
+  // raises one. For the page's own power field and for the programs on the app's rigctld server.
+  // fix-364c: one step down on the page (to `down`, 0 none) that the radio raised back is at its own tuner's lowest: the
+  // page then sends step 1, "the lowest", as the radio's panel keeps it, so every band goes to its own lowest
+  const stepLowest = (down, asked, state) => !!(down > 1 && asked && asked.power_step === down && state && state.power_step > down);
+  const powerWhy = (asked, state) => (asked && asked.power_step > 0 && state && state.power_step > asked.power_step
+    ? 'Power step ' + state.power_step + ', not ' + asked.power_step + ': the lowest the radio\'s own tuner works at on this band. To go lower, turn on Low power in the radio\'s Transmit settings.'
+    : null);
   const STEP_TOP_OLD = 25; // steps-30-fix: a radio that sends no step tops (older firmware) is offered 1-25
   // steps-30-fix: the highest step the radio offers, from STATE's step tops, outside FM or in FM
   const stepTop = (state, fm) => (state && (fm ? state.step_fm_top : state.step_top)) || STEP_TOP_OLD;
@@ -58,6 +66,7 @@
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
     UPDATE_BEGIN: 0xB8, UPDATE_STATE: 0xB9, UPDATE_CHUNK: 0xBA, UPDATE_ACK: 0xBB, UPDATE_END: 0xBC, FLASH_READ: 0xBD,
     FLASH_DATA: 0xBE, UPDATE_GET: 0xBF,
+    DIAG_GET: 0xD0, DIAG: 0xD1, RESTART: 0xD2,
   };
   const NAMES = {};
   for (const k in T) NAMES[T[k]] = k;
@@ -73,6 +82,7 @@
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
     CRYPT: 1 << 19, HOP: 1 << 20, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29 };
+  const Cap2 = { DIAG: 1 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
   const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
@@ -84,7 +94,7 @@
   const FT8_RUNS = ['idle', 'waiting for its slot', 'key-up asked', 'sending'];
   const FT8_STEPS = ['idle', 'CQ', 'grid', 'report', 'R-report', 'RR73', '73', 'done', 'gave up', 'stopped'];
   const FT8_STOPS = ['none', 'stopped from the link', 'TX refused', 'TX ended by a trip, the TX timer or something else',
-    "another's TX or a key", 'the link that started it lost control', 'the watchdog', 'too late in the slot', 'done', 'the mode changed'];
+    "another's TX or a key", 'the link that started it lost control', 'the watchdog', 'too late in the slot', 'done', 'the mode changed', 'a PTT stopped it'];
   // JS8 receive (cap bit 17, firmware/oproto/oproto.h): JS8_LIST's submodes, JS8_CTL's modes (0 off, then the submodes),
   // JS8_TABLE's tables, JS8_MSG's flags (a table row's 0x01 is a frame lost) and the sizes the radio refuses past
   const JS8_SUBS = ['Normal', 'Fast', 'Turbo', 'Slow'], JS8_MODES = ['off'].concat(JS8_SUBS), JS8_TABLES = ['activity', 'heartbeats', 'inbox'];
@@ -135,7 +145,11 @@
   TX_CHECKS_MORE[63] = 'tuner relay positions not known';
   TX_CHECKS_MORE[64] = 'TX is set off for this channel';
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
+  TX_CHECKS_MORE[72] = 'TX is off after a crash: turn the radio off and on';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
+  TX_CHECKS_MORE[69] = 'no CAT poll from the computer for 120 s'; // cat-tx-idle (firmware/txrefuse)
+  TX_CHECKS_MORE[75] = 'FreeDV 700D is shut: turn off FT8 or the other digital mode that is on, or use 1600';
+  TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows
@@ -269,13 +283,13 @@
     [0x08, 'filter_hz', 'H'], [0x10, 'power_dw', 'H'], [0x20, 'power_step', 'B']]; // 1.6: the step 1-30 (1-25 before steps-30)
   const CONTROL_TYPES = new Set([T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.AUDIO,
     T.SET_STEP, T.SET_VALUE, T.SET_TEXT, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.FT8_STATION, T.FT8_SEND, T.PACKET, T.JS8_CTL, T.JS8_SEND, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.KEY_SET, T.KEY_CLEAR, T.FW_UPDATE,
-    T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ]); // and PTT on; PACKET from a client sends it
+    T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.RESTART]); // and PTT on; PACKET from a client sends it
   const RADIO_TYPES = new Set([T.HELLO_ACK, T.ACCESS, T.STATE, T.METERS, T.SUBSCRIBED, T.PTT_STATE, T.TX_STATE,
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
     T.TUNER_STATE, T.NOISE_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
-    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA]);   // PACKET, JS8_TABLE and JS8_CTL go both ways
+    T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA, T.DIAG]);   // PACKET, JS8_TABLE, JS8_CTL and RESTART go both ways
 
   // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
@@ -283,7 +297,8 @@
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
-    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256'];
+    'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256',
+    'settings not saved'];
   const UPD_ACKS = ['OK', 'bad CRC', 'not the next offset', 'flash error'];
   const UPD_TYPES = new Set([T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ,
     T.FLASH_DATA, T.UPDATE_GET]);
@@ -619,8 +634,27 @@
       synced: dv.getUint8(5), slot: Number(dv.getBigUint64(6, true)), refused: dv.getUint32(14, true) };
   }
 
+  // DIAG_GET, DIAG and RESTART (Cap2.DIAG), with the radio's length and value checks (as firmware/oproto)
+  const DIAG_TYPES = new Set([T.DIAG_GET, T.DIAG, T.RESTART]), DIAG_SECTOR = 3;
+  function diagDecode(type, p) {
+    const ok = type === T.RESTART ? p.length === 1 : type === T.DIAG_GET ? p.length === 2
+      : p.length > 2 && (p[0] === DIAG_SECTOR ? p.length === 34 : p.length % 4 === 2 && p.length <= 1022);
+    if (!ok) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': ' + p.length + ' bytes');
+    if (type === T.RESTART ? p[0] > 2 : p[0] > DIAG_SECTOR || p[1] > (p[0] === DIAG_SECTOR ? 15 : 0)) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + p[0]);
+    if (type === T.RESTART) return { how: p[0] };
+    const out = { section: p[0], arg: p[1] };
+    if (type === T.DIAG) out.data = p.slice(2);
+    return out;
+  }
+  function diagEncode(type, f) {
+    const p = type === T.RESTART ? Uint8Array.of(f.how) : concat([Uint8Array.of(f.section, f.arg || 0), Uint8Array.from(f.data || [])]);
+    diagDecode(type, p);
+    return p;
+  }
+
   function encodePayload(type, fields) {
     fields = fields || {};
+    if (DIAG_TYPES.has(type)) return diagEncode(type, fields);
     if (UPD_TYPES.has(type)) return updEncode(type, fields);
     if (type === T.CHAN || type === T.CHAN_SET) {
       const head = new Uint8Array(2);
@@ -676,7 +710,9 @@
     if (type === T.HELLO_ACK && fields.release !== undefined) { // 1.3: the radio's release name
       const v = Uint8Array.from(String(fields.release), ch => ch.charCodeAt(0) & 0xFF);
       if (v.length > NAME_MAX) throw new OprotoError(Err.BAD_VALUE, 'release: ' + v.length + ' bytes, at most ' + NAME_MAX);
-      return concat([out, Uint8Array.of(v.length), v]);
+      const more = new Uint8Array(fields.caps2 ? 4 : 0);   // the second capability word, after the name
+      if (fields.caps2) new DataView(more.buffer).setUint32(0, fields.caps2, true);
+      return concat([out, Uint8Array.of(v.length), v, more]);
     }
     return out;
   }
@@ -700,6 +736,7 @@
     p = p instanceof Uint8Array ? p : Uint8Array.from(p);
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength);
     if (UPD_TYPES.has(type)) return updDecode(type, p);
+    if (DIAG_TYPES.has(type)) return diagDecode(type, p);
     if (type === T.CHAN || type === T.CHAN_SET) {
       if (p.length < 2) throw new OprotoError(Err.BAD_LENGTH, NAMES[type] + ': no index');
       return Object.assign({ index: dv.getUint16(0, true) }, chanParse(p.subarray(2), type === T.CHAN_SET));
@@ -758,6 +795,7 @@
       if (n > NAME_MAX) throw new OprotoError(Err.BAD_VALUE, 'release: ' + n + ', at most ' + NAME_MAX);
       if (size + 1 + n > p.length) throw new OprotoError(Err.BAD_LENGTH, 'release: ' + n + ' bytes, ' + (p.length - size - 1) + ' there');
       out.release = fromUtf8.decode(p.subarray(size + 1, size + 1 + n));
+      if (p.length >= size + 5 + n) out.caps2 = dv.getUint32(size + 1 + n, true);   // absent from older radios
     }
     if (type === T.DECODE) decodeCheck(out.decoder, out.kind, out.raw);
     if (type === T.PACKET) packetCheck(out.port, out.flags, out.raw.length);
@@ -922,12 +960,12 @@
   }
 
   const api = { menuRead, menuItems, menuItem, SYNC0, SYNC1, HEADER, PAYLOAD_MAX, CLIENT_MIN, NAME_MAX, IDLE_MS, PTT_REPEAT_MS, PTT_TIMEOUT_MS,
-    helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, MODES, MODE_ROW, RADIO_MODES,
+    helloText, SRC_POINTS, POINTS_MIN, RATE_MAX, MODE_MAX, VERSION, PONG_COUNTS, T, NAMES, Err, Stream, Link, Access, Cap, Cap2, MODES, MODE_ROW, RADIO_MODES,
     ACCESS_REASONS, PTT_REASONS, txCheckText, FT8_TEXT_MAX, FT8_DAY_MS, FT8_LAST, FT8_MODES, FT8_OLIVIA, FT8_CLOCKS, FT8_KINDS, FT8_STATION_MAX, Ft8Send, FT8_RUNS, FT8_STEPS, FT8_STOPS,
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
-    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
+    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, powerWhy, stepLowest, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
     UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;

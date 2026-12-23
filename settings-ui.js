@@ -24,6 +24,7 @@
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
     tr.dataset.item = i.item;
+    if (label) tr.dataset.label = label;
     const name = el('td', label ? { title: 'In the menu: ' + settings.path(i) } : {}, label || i.label);
     if (i.tx) name.append(' ', el('span', { className: 'tx-mark', title: 'TX-related: set only while not transmitting' }, 'TX'));
     if (i.restart) name.append(' ', el('span', { className: 'note' }, '(after a restart)'));
@@ -58,7 +59,16 @@
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
       const inp = tr.querySelector('[data-act=value], [data-act=text], [data-act=choice]');
-      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.kind === 2 ? settings.shownValue(i, i.value.value) : i.value.value);
+      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = settings.fieldValue(i);
+    }
+  }
+  // fix-344-4: the rows whose live range moved with the mode, drawn again from the range and choices read again
+  function redraw(list) {
+    for (const i of list || []) {
+      for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
+        const n = row(i, tr.dataset.label); n.title = tr.title; n.hidden = tr.hidden; tr.replaceWith(n);
+      }
+      showValue(i, true);
     }
   }
   const field = tr => tr.querySelector('[data-act=value], [data-act=choice]');
@@ -110,6 +120,7 @@
     say('Reading the radio\'s menu...');
     try { await st.read(session); } catch (e) { say('Could not read the menu: ' + S.errorText(e) + '.'); return; }
     settings = st; draw(); enable();
+    st.rebound(session, session.state).then(redraw, () => {});   // fix-344-4: a mode changed while it read
     const n = st.items.filter(i => i.kind !== 0).length;
     say('Read ' + n + ' settings in ' + st.groups().length + ' groups. Changes need control; TX ones also need the radio not to be transmitting.');
   });
@@ -162,9 +173,11 @@
     try { plan = settings.plan(S.readBackup(await file.text(), session.radio)); } catch (e) { say(e.message); return; }
     const list = $('set-plan-list');
     list.textContent = '';
-    for (const c of plan.changes) list.append(el('li', {}, c.label + ': ' + c.before + ' to ' + c.after + (c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '')));
+    for (const c of plan.changes) list.append(el('li', {}, c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (clamped to ' + c.clamped + ')' : '') + (c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '')));
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
       (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : 'The radio already holds every setting in the file.';
+    const held = (plan.clamped || []).filter(c => !c.change);   // fix-214-lo-2: clamped to what the radio already holds
+    if (held.length) $('set-plan-text').textContent += ' Already at the radio\'s nearest value: ' + held.map(c => String(c.label).split(' / ').pop() + ' ' + c.saved + ', clamped to ' + c.to).join('; ') + '.';
     $('set-plan-go').disabled = !plan.changes.length;
     $('set-plan').hidden = false;
   });
@@ -174,6 +187,7 @@
     const r = await settings.restore(session, plan, $('set-plan-tx').checked);
     $('set-plan').hidden = true; draw(); filter();
     say('Set ' + r.done + (r.skipped ? '; left ' + r.skipped + ' TX settings as they were' : '') +
+      (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
       (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
   });
 
@@ -293,6 +307,7 @@
     connected(s) {
       buttons.letGoAll();   // before the old panel goes and the keys are drawn again: no timer or hold left behind
       session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
+      s.on('state', f => { if (settings) settings.rebound(s, f).then(redraw, () => {}); });   // fix-344-4
       s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); if (f.flags & O.SF.PUSHED) say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },

@@ -1,7 +1,7 @@
 /* "Make an update stick" on the update page, only in the app as its own program (it needs app/src/stick.rs). Lists
  * the removable USB drives, shows the picked one's model, size and layout, and writes the firmware chosen under
- * "Firmware to write" to it as FW-NEW.bin. A format waits for a second button that names the drive, and goes to the
- * app with the one-time token the app gave when that confirm step was shown (stick_confirm). */
+ * "Firmware to write" to it as FW-NEW.bin. A format waits for the app's own dialog, which names the drive and which
+ * the page can't answer; only its Erase click gives the one-time token the format needs (stick_confirm). */
 (function () {
   'use strict';
   const t = window.__TAURI__ && window.__TAURI__.core;
@@ -16,8 +16,6 @@
     const o = picked ? S.offer(picked) : null;
     $('stick-write').hidden = !o || !o.button || asking;
     if (o && o.button) $('stick-write').textContent = o.button;
-    $('stick-yes').hidden = !asking;
-    $('stick-no').hidden = !asking;
     $('stick-look').disabled = busy;
     $('stick-write').disabled = busy;
     $('stick-list').querySelectorAll('input').forEach(r => { r.disabled = busy; });
@@ -66,15 +64,14 @@
     if (!picked || busy) return;
     const o = S.offer(picked);
     if (o.action === 'format') {
-      // the app re-checks the drive and gives this confirm step's token; the format needs it
+      // the app re-checks the drive and asks in its own dialog; only its Erase click gives the format's token
+      if (!chosen()) { say('No firmware chosen: pick one under "Firmware to write".'); return; }
       busy = true; token = null; buttons(false);
+      say(S.confirmText(picked) + ' Answer in the window the app opened.');
       t.invoke('stick_confirm', { key: picked.key }).then(tk => {
-        token = tk; busy = false;
-        say(S.confirmText(picked)); $('stick-yes').textContent = S.yesText(picked); buttons(true);
+        token = tk; busy = false; write(true);
       }, e => { busy = false; say(String(e)); buttons(false); });
     }
     else if (o.action === 'write') write(false);
   });
-  $('stick-yes').addEventListener('click', () => { if (picked && !busy && token) write(true); });
-  $('stick-no').addEventListener('click', () => { token = null; say('Nothing was changed.'); buttons(false); });
 })();

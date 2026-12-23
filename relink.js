@@ -121,7 +121,54 @@
   const updateSession = (win, own) => (win && win.pmrApp && win.pmrApp.session ? win.pmrApp.session() : own);
   const updateReconnect = win => () => (win && win.pmrApp && win.pmrApp.reconnect ? win.pmrApp.reconnect() : Promise.resolve(false));
 
-  const api = { UPDATER, isWriter, hold, free, isHeld, ids, same, reconnect, RESTART_MS, comeBack, rejoin, once, userTakes, startUp, updateSession, updateReconnect };
+  // fix-358-2: a restart is learned from the link's drop. startLook: when the radio started, as { at, up } (this
+  // computer's ms, the radio's uptime), or null when it can't say. restarted: another start between two looks; within
+  // 3 s, or 0.1 % of the time between them (two clocks), it is the same one. The uptime is a u32 of ms and wraps.
+  async function startLook(s, now) {
+    const O = root.Oproto || (typeof require !== 'undefined' ? require('./oproto.js') : null);
+    try {
+      if (!O || !s.has2(O.Cap2.DIAG)) return null;
+      const d = (await s.request(O.T.DIAG_GET, { section: 0, arg: 0 }, [O.T.DIAG])).data;
+      return { at: (now || Date.now)(), up: new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(4, true) };
+    } catch (e) { return null; }
+  }
+  function restarted(was, is) {
+    if (!was || !is) return false;
+    const W = 4294967296, between = is.at - was.at, slack = Math.max(3000, Math.abs(between) / 1000);
+    if (is.up < was.up && was.up + between < W) return true;   // less uptime than before, and no wrap due
+    const moved = (((between - (is.up - was.up)) % W) + W) % W;   // how much later the start is
+    return moved > slack && moved < W - slack;
+  }
+  // The page finds a dropped port again by its USB ids; a Bluetooth port has none, so there the person presses Connect.
+  const findable = port => { const i = ids(port); return !!i && i.vid !== undefined; };
+  const dropText = (port, again) => (again
+    ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back, or press Connect; Disconnect stops that.'
+    : port && port.bluetoothServiceClassId
+      ? 'The Bluetooth link to the radio dropped, as it does when the radio restarts or is out of reach. Transmit was stopped. Press Connect when the radio is back; to control it, ask again and answer on the radio\'s screen.'
+      : 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.');
+
+  // fix-361-2: the writer opened by itself after three crashes. UPDATE_STATE idle (or a refused offer) carries the
+  // seconds until it starts the radio by itself; an update's own writer gives 0. The count runs here: nothing is asked
+  // again, and nothing the page sends but an update holds the radio there. o: session, show(text, '' for none), and
+  // for the tests now(), every(fn, ms), stop(timer).
+  const rescueLeft = f => (f && (f.state === 0 || f.state === 2) && f.next > 0 ? f.next : 0);
+  const rescueText = n => 'The radio is in rescue: update it, or it tries to start in ' + n + ' s.';
+  function watchRescue(o) {
+    const O = root.Oproto || require('./oproto.js'), s = o.session, now = o.now || Date.now;
+    const every = o.every || ((f, ms) => setInterval(f, ms)), stop = o.stop || (t => clearInterval(t));
+    let end = 0, timer = null;
+    const draw = () => {
+      const n = end && s.connected ? Math.ceil((end - now()) / 1000) : 0;
+      o.show(n > 0 ? rescueText(n) : '');
+      if (n > 0 && timer === null) timer = every(draw, 1000);
+      if (n <= 0 && timer !== null) { stop(timer); timer = null; }
+    };
+    s.on('updstate', f => { const n = rescueLeft(f); end = n ? now() + n * 1000 : 0; draw(); });
+    return s.request(O.T.UPDATE_GET, {}, [O.T.UPDATE_STATE]).catch(() => null);
+  }
+  const startNow = s => { const O = root.Oproto || require('./oproto.js'); return s.request(O.T.RESTART, { how: 1 }, [O.T.RESTART]); };
+
+  const api = { rescueLeft, rescueText, watchRescue, startNow, startLook, restarted, findable, dropText, UPDATER, isWriter, hold, free, isHeld, ids, same, reconnect, RESTART_MS, comeBack, rejoin, once, userTakes, startUp, updateSession, updateReconnect };
   root.PmrRelink = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

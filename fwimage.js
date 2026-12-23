@@ -40,6 +40,30 @@
     return { ok: errs.length === 0, padded: padded.subarray(0, keep), errs, info };
   }
 
+  // ---- the models an image is for: vector word 7, "OPM" above a bit per model id (firmware/fwwriter/fw_mark.h) ----
+  const MODELS = ['Q900', 'AILUNCE', 'QR20', 'TBR-119', 'PMR-119', 'SJR-188', 'PMR-171', 'MX-1000'];
+  function imageModels(img) {                                // null: no mark (the stock, our older releases)
+    if (img.length < 32) return null;
+    const w = new DataView(img.buffer, img.byteOffset, img.byteLength).getUint32(28, true);
+    return w >>> 8 === 0x4D504F ? MODELS.map((_, i) => i).filter(i => w >> i & 1) : null;
+  }
+  // model: HELLO_ACK's, undefined when the page can't see it. no: why it can't be written; ask: what the person must
+  // say yes to first; '' for neither
+  function modelCheck(img, model) {
+    const set = imageModels(img), r = { models: set, no: '', ask: '' };
+    if (!set) r.ask = 'This file doesn\'t say which model of radio it is for; our older releases and the stock firmware ' +
+      'don\'t. Firmware for another model may not start, and then it takes the USB stick to bring the radio back. ' +
+      'Write it only if you know it is for this radio.';
+    else {
+      const names = set.map(i => MODELS[i]).join(' and the ') || 'no model';
+      if (model === undefined || model === null) r.ask = 'This firmware is for the ' + names + ', and the page can\'t see ' +
+        'which model this radio is. Write it only if this radio is one.';
+      else if (!set.includes(model)) r.no = 'This firmware is for the ' + names + ', not for this radio (' +
+        (MODELS[model] || 'model ' + model) + ').';
+    }
+    return r;
+  }
+
   // which of sectors 1-9 hold anything but 0xFF, from bytes that start at sector 1 (index n: sector n)
   function heldSectors(bytes) {
     const h = new Array(10).fill(false);
@@ -126,7 +150,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
