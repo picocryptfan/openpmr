@@ -72,10 +72,10 @@ void _ZN2Fl5flushEv(void)
     if (on && real) real();
 }
 /* FLTK's draw_image_mono(): with FEED_DRAW set, the last picture of each size kept in $FEED_CTL/draw.WxH. fldigi shows Hell this way. */
-void _ZN24Fl_Xlib_Graphics_Driver15draw_image_monoEPKhiiiiii(void *t, const uint8_t *b, int X, int Y, int w, int h, int d, int l)
+void _ZN23Fl_Xlib_Graphics_Driver15draw_image_monoEPKhiiiiii(void *t, const uint8_t *b, int X, int Y, int w, int h, int d, int l)
 {
     static void (*real)(void *, const uint8_t *, int, int, int, int, int, int);
-    if (!real) real = (void (*)(void *, const uint8_t *, int, int, int, int, int, int))dlsym(RTLD_NEXT, "_ZN24Fl_Xlib_Graphics_Driver15draw_image_monoEPKhiiiiii");
+    if (!real) real = (void (*)(void *, const uint8_t *, int, int, int, int, int, int))dlsym(RTLD_NEXT, "_ZN23Fl_Xlib_Graphics_Driver15draw_image_monoEPKhiiiiii");
     if (getenv("FEED_DRAW") && d == 1 && l == 0) {
         char p[600]; snprintf(p, sizeof p, "%s/draw.%dx%d", ctl(), w, h);
         FILE *f = fopen(p, "wb"); if (f) { fwrite(b, 1, (size_t)w * (size_t)h, f); fclose(f); }
