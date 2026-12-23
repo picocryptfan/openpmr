@@ -30,6 +30,9 @@ static char passphrase[24];                         /* a new buffer in a file wh
 #ifdef NEW_GRID
 static volatile uint8_t slots[4][8];
 #endif
+#ifdef NEW_PIXELS
+static uint16_t pixels[4][8];                       /* no bytes, so only its own line in the names file finds it */
+#endif
 static uint8_t spectrum[64];                        /* named open */
 static struct { struct secret *p; uint8_t few[15]; } fine;   /* a pointer to a secret, and 15 bytes: neither is one */
 #ifdef PART
@@ -63,6 +66,9 @@ __attribute__((used, noreturn)) void Reset_Handler(void)
 #endif
 #ifdef NEW_GRID
         slots[x & 3u][1] = (uint8_t)x; sink = slots[in & 3u][1];
+#endif
+#ifdef NEW_PIXELS
+        pixels[x & 3u][1] = (uint16_t)x; sink = pixels[in & 3u][1];
 #endif
 #ifdef PART
         words[x & 7u] = x; sink = words[in & 7u];

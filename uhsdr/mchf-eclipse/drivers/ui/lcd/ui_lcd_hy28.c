@@ -1620,6 +1620,7 @@ static void UiLcdHy28_FinishWaitBulkWrite()
 #if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
 #include "pmr171_devpeek_glue.h"
 static dpk_scr_rows_t pmr171_scr_rows;   // screen-usb: every window that takes pixels is opened below
+DPK_NO(pmr171_dma_buf); DPK_NO(pmr171_band_buf);   // PEEK never reads what is drawn: it may be a key page's
 #endif
 static void UiLcdHy28_OpenBulkWrite(ushort x, ushort width, ushort y, ushort height)
 {
@@ -1671,6 +1672,9 @@ static void UiLcdHy28_CloseBulkWrite()
 #define PIXELBUFFERCOUNT 2
 
 static __UHSDR_DMAMEM uint16_t   pixelbuffer[PIXELBUFFERCOUNT][PIXELBUFFERSIZE];
+#if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
+DPK_NO(pixelbuffer);
+#endif
 static uint16_t pixelcount = 0;
 static uint16_t pixelbufidx = 0;
 

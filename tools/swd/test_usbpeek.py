@@ -187,7 +187,7 @@ def test_a_sector_written_during_its_hash_is_asked_again_and_a_keyed_radio_isnt(
 def test_other_rows_refuse_usb(rig):
     for row in (["gpio", "--label", "rx"], ["heartbeat"], ["key", "--key", "1", "--write"]):
         p = rig.run(*row, "--usb")
-        assert p.returncode == 2 and "only symbol and diag take --usb" in p.stdout and not rig.calls(), p.stdout
+        assert p.returncode == 2 and "only symbol, diag and screen take --usb" in p.stdout and not rig.calls(), p.stdout
 
 
 def test_dry_run_opens_nothing(rig):
