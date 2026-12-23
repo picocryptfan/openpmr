@@ -10,4 +10,4 @@ img=${DECODER_REFS:-localhost/decoder-refs}
   decrx/decrx.c fsk/fsk.c packet/afsk.c packet/ax25.c navtex/navtex.c dsc/dsc.c hell/hell.c \
   sstv/sstv.c sstv/sstv_rx.c wefax/wefax_rx.c "$here/rx.c" -o "$w/rx" -lm)
 [ ! -x "$here/build-$t.sh" ] || "$here/build-$t.sh" "$w"
-exec nice -n 15 podman run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$here":/t:ro -v "$w":/w "$img" python3 /t/"$t".py "$@" </dev/null
+exec nice -n 15 podman run --rm --pull=never --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$here":/t:ro -v "$w":/w "$img" python3 /t/"$t".py "$@" </dev/null
