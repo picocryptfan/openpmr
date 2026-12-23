@@ -4,6 +4,8 @@
  *   done        (written here) the file has all been read; its content is "ok", or why not
  *   tx.<rate>.f32   what fldigi sends, one channel
  * Between files fldigi gets silence at about real speed. */
+#define _GNU_SOURCE
+#include <dlfcn.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,4 +65,20 @@ int pa_simple_flush(struct st *s, int *err) { (void)s; if (err) *err = 0; return
 uint64_t pa_simple_get_latency(struct st *s, int *err) { (void)s; if (err) *err = 0; return 0; }
 /* Fl::flush(), FLTK's drawing, left out: nothing looks at the window, and it was over half of fldigi's time. The modems, their
  * settings and the text are untouched (README.md: the same text with and without it). */
-void _ZN2Fl5flushEv(void) { }
+void _ZN2Fl5flushEv(void)
+{
+    static void (*real)(void); static int on = -1;
+    if (on < 0) { on = getenv("FEED_DRAW") != NULL; real = (void (*)(void))dlsym(RTLD_NEXT, "_ZN2Fl5flushEv"); }
+    if (on && real) real();
+}
+/* FLTK's draw_image_mono(): with FEED_DRAW set, the last picture of each size kept in $FEED_CTL/draw.WxH. fldigi shows Hell this way. */
+void _ZN24Fl_Xlib_Graphics_Driver15draw_image_monoEPKhiiiiii(void *t, const uint8_t *b, int X, int Y, int w, int h, int d, int l)
+{
+    static void (*real)(void *, const uint8_t *, int, int, int, int, int, int);
+    if (!real) real = (void (*)(void *, const uint8_t *, int, int, int, int, int, int))dlsym(RTLD_NEXT, "_ZN24Fl_Xlib_Graphics_Driver15draw_image_monoEPKhiiiiii");
+    if (getenv("FEED_DRAW") && d == 1 && l == 0) {
+        char p[600]; snprintf(p, sizeof p, "%s/draw.%dx%d", ctl(), w, h);
+        FILE *f = fopen(p, "wb"); if (f) { fwrite(b, 1, (size_t)w * (size_t)h, f); fclose(f); }
+    }
+    if (real) real(t, b, X, Y, w, h, d, l);
+}

@@ -58,7 +58,7 @@ def main():
     if not a.ours_only:
         for i, (k, s) in enumerate(sets.items()):
             F[k] = fld.Fldigi("%s/run/%s-%d" % (W, a.mode, i), a.port + i, s.get("cfg"))
-    pool = cf.ThreadPoolExecutor(4); base = "%s/run/%s" % (W, a.mode)
+    pool = cf.ThreadPoolExecutor(2)          # two fldigi at work at a time; base = "%s/run/%s" % (W, a.mode)
     rate = {"navtex": 11025, "sitorb": 11025}.get(a.mode, 8000)
     def fl(k, b):
         f = F[k]; f.mode(m["fl"], m["carrier"])

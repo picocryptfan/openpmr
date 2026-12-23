@@ -56,6 +56,11 @@ int main(int c, char **v)
         while ((n = hell_tx_render(&t, y, 4096))) fwrite(y, 4, n, stdout);
         return 0;
     }
+    if (!strcmp(m, "hellpix") && c == 3) {        /* a column a line, bit 0 the bottom pixel */
+        uint16_t g[HELL_COLS_PER_CHAR];
+        for (const char *t = v[2]; *t; t++) { hell_glyph(*t, g); for (int i = 0; i < HELL_COLS_PER_CHAR; i++) printf("%u\n", g[i]); }
+        return 0;
+    }
     if (!strcmp(m, "txolivia") && c == 6) {       /* 8 kHz: tones bw centre text */
         static struct ol_tx t; if (ol_tx_prepare(&t, OL_OLIVIA, (uint16_t)atoi(v[2]), (uint16_t)atoi(v[3]), (float)atof(v[4]), v[5], 1)) return 2;
         while ((n = ol_tx_fill(&t, y, 4096))) fwrite(y, 4, n, stdout);
