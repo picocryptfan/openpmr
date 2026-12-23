@@ -3118,6 +3118,20 @@ void Pmr171UiApps_LocalTime(uint8_t* h, uint8_t* m)
     st_local_hm(st_zone_q(pmr171_tz, pmr171_dst), h, m);
 }
 
+bool Pmr171UiApps_TextOpen(void)
+{
+    return Pmr171UiApps_Up() && !ma_q && (ua_text_open(&s) || (s.view == UA_V_KEYS && kscr.page == KS_ENTRY));
+}
+
+bool Pmr171UiApps_AcallKey(unsigned slot)
+{
+    if (!Pmr171UiApps_Up() || s.view == UA_V_LINKED)
+        return false;   /* the linked view closes on the key, which goes on, as the keypad's */
+    if (s.view == UA_V_ACALL && !s.acl_edit)
+        (void)Pmr171UiApps_Key(UK_NUM, false, (int)slot);
+    return true;
+}
+
 /* dead-keys: long 1-4 on the main screen: A-CALL opens as its tile does and starts the slot as its
  * own key does (Pmr171Acall_Ui): its TX check, and its state line says why when it is refused. */
 void Pmr171UiApps_AcallSlot(unsigned slot)

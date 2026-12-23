@@ -353,9 +353,30 @@ static ua_out_t text_key(ua_state_t *s, unsigned e, unsigned key, int is_long, i
         s->edit = 0;
         s->msg = NULL;
         return out(UA_A_VALUE, s->row);
+    case UK_CHAR: {   /* a USB keyboard's: put in at the place; the row's own characters only */
+        char c = (char)arg;
+        if (c == '\b')
+            return text_key(s, e, UK_LR, 0, -1, io);
+        if (c >= 'a' && c <= 'z')
+            c = (char)(c - 'a' + 'A');
+        if (c == 0 || strchr(st_text_chars, c) == NULL || len >= (unsigned)st_table[e].hi || len >= ST_TEXT_MAX || s->tpos > len)
+            return none(s);
+        memmove(s->text + s->tpos + 1, s->text + s->tpos, len - s->tpos + 1);
+        s->text[s->tpos++] = c;
+        s->msg = NULL;
+        return out(UA_A_VALUE, s->row);
+    }
     default:
         return none(s);
     }
+}
+
+int ua_text_open(const ua_state_t *s)
+{
+    if (s->view == UA_V_ACALL)
+        return s->acl_edit != 0;
+    const int e = s->view == UA_V_SETPAGE && s->edit ? ua_set_entry(s) : -1;
+    return e >= 0 && st_table[e].kind == ST_TEXT;
 }
 
 static ua_out_t edit_key(ua_state_t *s, unsigned e, unsigned key, int is_long, int arg, const ua_io_t *io)
@@ -597,6 +618,8 @@ static ua_out_t acall_key(ua_state_t *s, unsigned key, int is_long, int arg)
         else if (key == UK_LR && arg != 0) k = arg > 0 ? UA_T9_ACCEPT : UA_T9_DEL;
         else if (key == UK_MODE) k = UA_T9_MODE;
         else if (key == UK_DOT) k = UA_T9_PHRASE;
+        else if (key == UK_CHAR && arg == '\b') k = UA_T9_DEL;
+        else if (key == UK_CHAR && arg > 0 && arg < 0x80) return out(UA_A_ACALL, UA_ACL_CHAR + arg);
         return k < 0 ? none(s) : out(UA_A_ACALL, UA_ACL_T9 + k);
     }
     if (key == UK_LR && arg > 0 && s->acl_row >= UA_ACL_R_ON1 && s->acl_row < UA_ACL_ROWS) {   /* the picked slot's text */

@@ -4,4 +4,5 @@
 enum { DigitalMode_None = 0, DigitalMode_RTTY, DigitalMode_BPSK };
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOff(void);
+bool RadioManagement_KeyboardHolds();   /* a USB keyboard's TAB holds TX */
 #endif

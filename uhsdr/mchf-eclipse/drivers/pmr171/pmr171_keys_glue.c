@@ -10,6 +10,7 @@
 #include "uhsdr_keypad.h"
 #include "pmr171_full_pins.h"
 #include "pmr171_keys_glue.h"
+#include "pmr171_usbkbd_glue.h"
 #include "keys.h"
 #include "pmr171_fwupdate_glue.h"
 #if defined(PMR171_CAT)
@@ -185,6 +186,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
                                   keys_pmr171_direct, KEYS_DIRECT);
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     bits |= Pmr171UiKeys_MicRaw();     /* the hand mic's keys repeat panel keys (its PTT stays out) */
+    bits |= Pmr171UsbKbd_Held();       /* and a USB keyboard's arrows */
 #endif
     km_phys = bits;
     int knob_fed = 0;
@@ -227,6 +229,16 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     if (Pmr171Update_Up())
         ev = keys_panel_only(&km_state, ev);   /* a link's press, one held from before too, reaches nothing */
 #endif
+    ukb_act_t kbd = { UKB_NONE, 0, 0, 0 };     /* usb-kbd: a USB keyboard's front key, as one whole press of the panel's */
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    if (ev.kind == KEYS_EV_NONE && Pmr171UsbKbd_Take(&kbd))
+    {
+        ev.kind = kbd.is_long || kbd.kind == UKB_ACALL ? KEYS_EV_LONG : KEYS_EV_SHORT;
+        ev.code = kbd.kind == UKB_ACALL ? (uint8_t)(KEY_DIGIT0 + kbd.code) : kbd.code;   /* A-CALL: its digit held */
+        km_phys |= 1ul << ev.code;             /* it stops what any panel key stops */
+    }
+#endif
+    const int ev_panel = kbd.kind != UKB_NONE || keys_from_panel(&km_state, ev.code);
     if (km_state.active != km_active)   /* a new press is stable: it began a debounce time ago */
     {
         km_active = km_state.active;
@@ -239,7 +251,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     if (ev.kind != KEYS_EV_NONE && ev.code < 32u)
     {
         pmr171_keylog.last = ev.code | (uint32_t)ev.kind << 8
-                             | (uint32_t)(keys_from_panel(&km_state, ev.code) != 0) << 16;
+                             | (uint32_t)(ev_panel != 0) << 16;
         pmr171_keylog.seen |= 1ul << ev.code;
         pmr171_keylog.count++;
         const uint32_t held = km_state.held_ms, since = now - km_last_event;
@@ -247,7 +259,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
         pmr171_keylog.timing = (held > 0xffffu ? 0xffffu : held) | (since > 0xffffu ? 0xffffu : since) << 16;
         if (ev.code == KEY_KNOB && ev.kind != KEYS_EV_REPEAT)
         {
-            if (keys_from_panel(&km_state, ev.code)) pmr171_knobdiag.events++;
+            if (ev_panel) pmr171_knobdiag.events++;
             else pmr171_knobdiag.link++;
         }
     }
@@ -259,9 +271,9 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
                        : Pmr171ChanUi_OwnsKeys() ? (Pmr171ChanUi_ListUp() ? (unsigned)UK_S_LIST : (unsigned)UK_S_CHAN)
                        : Pmr171UiKeys_Who(stable);
     const bool held = ev.kind == KEYS_EV_LONG || ev.kind == KEYS_EV_REPEAT;   /* a repeat acts as the hold */
-    Pmr171UiKeys_FromLink(ev.kind != KEYS_EV_NONE && !keys_from_panel(&km_state, ev.code));
+    Pmr171UiKeys_FromLink(ev.kind != KEYS_EV_NONE && !ev_panel);
     const bool was_stop = ev.kind != KEYS_EV_NONE && Pmr171UiKeys_TxStop();   /* the key ended a carrier or FT8 run: nothing else */
-    const int knob_panel = ev.kind != KEYS_EV_NONE && ev.code == KEY_KNOB && keys_from_panel(&km_state, ev.code);
+    const int knob_panel = ev.kind != KEYS_EV_NONE && ev.code == KEY_KNOB && ev_panel;
     if (knob_panel && was_stop)
         pmr171_knobdiag.stop++;
     if (knob_panel && !was_stop)
@@ -275,8 +287,10 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
         case UK_R_CHAN: Pmr171ChanUi_KeyEvent((uint8_t)ev.kind, ev.code); break;
         case UK_R_CHAN_MAP: Pmr171UiKeys_ChanKey(held, ev.code); break;
         case UK_R_OURS:
+            Pmr171UiKeys_Kbd(kbd.row, kbd.kind == UKB_ACALL ? kbd.code : 0u);
             if (ev.kind == KEYS_EV_DOUBLE) Pmr171UiKeys_Double(ev.code);
             else Pmr171UiKeys_Event(held, ev.code);
+            Pmr171UiKeys_Kbd(0u, 0u);
             break;
         default: break;   /* the rest do nothing */
         }
@@ -289,6 +303,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     }
 #else
     (void)ev;
+    (void)ev_panel;
 #endif
     /* UHSDR's raw key reads (UiDriver_IsButtonPressed, Keypad_IsKeyPressed) see no key:
      * every key is ours (legacy-keys). */

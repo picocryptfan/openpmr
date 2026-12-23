@@ -98,6 +98,7 @@ static int ky_tx_by;
 #define link_tx ky_m_link_tx
 #define PMR171_CAT 1
 #define PMR171_BOARD 1
+bool RadioManagement_KeyboardHolds();   /* KY_HANDLER's: a USB keyboard's TAB holds TX */
 #include KY_STOP
 #undef taken
 #undef up_ms

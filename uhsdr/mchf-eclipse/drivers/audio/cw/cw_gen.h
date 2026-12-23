@@ -35,6 +35,7 @@ void    CwGen_TxOff(void);          // TX goes off: what a cut text left in the 
 typedef enum { CWGEN_OVER_NONE, CWGEN_OVER_RUNS, CWGEN_OVER_ENDS, CWGEN_OVER_SWITCH } cwgen_over_t;
 void    CwGen_PaddleTap(bool dah_line);
 void    CwGen_Over(cwgen_over_t at);
+bool    CwGen_OverEnds(void);       // it has ended, TX not yet off
 bool    CwGen_TypedBusy(void);
 bool    CwGen_TypedNext(bool asked);
 void    CwGen_AbortSending(void);   // flush the CW text and the digital modes' TX buffer

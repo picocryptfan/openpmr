@@ -2479,14 +2479,19 @@ const int32_t ptt_debounce_time = 3; // n*10ms, delay for debouncing manually st
 
 #define PTT_BREAK_IDLE (-1)
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-static volatile bool kbd_tx; // a USB keyboard's F1 is its PTT until F2: its text is typed at the hand's speed
+static volatile bool kbd_tx; // a USB keyboard's TAB is its PTT until TAB again: its text is typed at the hand's speed
 void RadioManagement_Request_TxOnKeyboard()
 {
     RadioManagement_Request_TxOn();
     kbd_tx = ts.ptt_req;
 }
 
-// fix-368-5: the keyboard was pulled out, or its port is off: nobody is left to press F2
+bool RadioManagement_KeyboardHolds()
+{
+    return kbd_tx;
+}
+
+// fix-368-5: TAB again, or the keyboard was pulled out or its port is off: nobody is left to press it
 bool RadioManagement_KeyboardLetGo()
 {
     const bool held = kbd_tx;

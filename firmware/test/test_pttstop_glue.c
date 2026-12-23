@@ -43,6 +43,8 @@ void CatDriver_DropPtt(void);
 void CatDriver_DropPtt(void) { cat = 0; }
 void Pmr171TxRefuse_Note(int why);
 void Pmr171TxRefuse_Note(int why) { (void)why; }
+static bool kbd;
+bool RadioManagement_KeyboardHolds(void) { return kbd; }
 bool Pmr171Tuner_CwHeld(void);
 bool Pmr171Tuner_CwHeld(void) { return false; }
 bool Pmr171SwrSweep_CwHeld(void);
@@ -152,6 +154,13 @@ int main(void)
     /* a long press-and-release inside one main-loop pass (a flash write): stopped, and it keys nothing after */
     fresh(1, true, true); line(true); now_ms += 300; line(false); now_ms += 300; pass(10);
     CHECK(!send[1] && keyups == 0 && ts.txrx_mode == TRX_MODE_RX, "a press the loop never saw held still stops the send");
+    /* usb-kbd: a USB keyboard's CW over, between two letters: the mic's press ends it and keys nothing. In RTTY and PSK the
+     * PTT handler's own rule ends it (test_pttover) */
+    fresh(-1, false, true); kbd = true; ts.dmod_mode = DEMOD_CW; line(true);
+    CHECK(asks == 0 && !held() && Pmr171PttStop_Taken(), "CW: the press ends a keyboard's over");
+    pass(10); kbd = false; CHECK(ts.txrx_mode == TRX_MODE_RX, "CW: and TX is off");
+    fresh(-1, false, true); kbd = true; ts.dmod_mode = DEMOD_USB; line(true);
+    CHECK(!Pmr171PttStop_Taken(), "not in another mode"); kbd = false;
     /* CW: the PTT line is the straight key too; the press that stops the text keys no element. A paddle takes over */
     fresh(4, true, true); ts.dmod_mode = DEMOD_CW; line(true);
     CHECK(dahs == 0 && !held(), "CW: no element from the press");

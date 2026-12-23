@@ -80,6 +80,7 @@ void t9_tick(t9_t *t, uint32_t now_ms);              /* closes multi-tap's lette
 const char *t9_text(const t9_t *t);
 const char *t9_pending(const t9_t *t);              /* "" when nothing is pending */
 void t9_commit(t9_t *t);                             /* pending into the text (before sending) */
+bool t9_char(t9_t *t, char c);                       /* a USB keyboard's, upper case; false: refused, what was pending goes in */
 void t9_set_max(t9_t *t, unsigned n);                /* a lower limit than the alphabet's, as A-CALL's 32 */
 int t9_left(const t9_t *t);                          /* characters left under the target's limit */
 

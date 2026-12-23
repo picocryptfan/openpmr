@@ -64,6 +64,9 @@ static _Bool carrier(void) { return ts.tune || tune_keyup || Pmr171Tuner_Busy() 
 static _Bool sending(void)
 {
     return carrier() || Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Aprs_Sending() || Pmr171Olivia_Sending()
+#ifndef PMR171_RX_ONLY
+        || (ts.dmod_mode == DEMOD_CW && RadioManagement_KeyboardHolds())   /* a USB keyboard's CW over, between two letters too */
+#endif
         || Pmr171CwText_Sending() || Pmr171Keyer_Sending() || Pmr171Acall_Sending() || Pmr171Sstv_Sending();
 }
 
