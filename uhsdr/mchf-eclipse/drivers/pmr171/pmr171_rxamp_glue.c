@@ -63,7 +63,7 @@ static uint8_t amp_send(void)
 void Pmr171RxAmp_Loop(void)
 {
     if (pmr171_rxamp.magic != RXAMP_MAGIC) { rxamp_init(&pmr171_rxamp); }
-    if (pmr171_rxamp.state == RXAMP_IDLE && pmr171_rxamp.req == 0) { return; }
+    if (pmr171_rxamp.state == RXAMP_IDLE && pmr171_rxamp.req == 0 && pmr171_rxamp.arm == 0 && pmr171_rxamp.armed == 0) { return; }
     txp_settings_t s;
     Pmr171TxPolicy_GetSettings(&s);
     const rxamp_radio_t now = {
