@@ -50,7 +50,13 @@ extern uint8_t hid[];                               /* made below in assembly, s
 __asm__(".pushsection .bss.hid,\"aw\",%nobits\n.globl hid\n.type hid,%object\n.size hid,32\nhid: .space 32\n.popsection");
 #endif
 static uint8_t spectrum[64];                        /* named open */
-static struct { struct secret *p; uint8_t few[15]; } fine;   /* a pointer to a secret, named open */
+static struct {
+    struct secret *p;                               /* a pointer to a secret, named open */
+    uint8_t few[15];
+#ifdef OPEN_TYPED
+    struct secret now;                              /* and later the secret itself */
+#endif
+} fine;
 #ifdef PART
 static uint32_t words[8];
 __attribute__((used, section(".dpk_no"), aligned(4))) static const dpk_no_t dpk_no_words = { words, 16 };

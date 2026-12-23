@@ -37,6 +37,7 @@ one - ok
 one NO_ENTRY_TYPE "held in devpeek.c (struct secret, 68 bytes) holds inner and can be read"
 one NO_ENTRY_BYTES "plain in devpeek.c (32 bytes) can be read"
 one NEW_TYPED "fresh in devpeek.c (struct secret, 68 bytes) holds inner and can be read"
+one OPEN_TYPED "fine in devpeek.c (struct {}, 88 bytes) holds inner and can be read"
 one NEW_BYTES "passphrase in devpeek.c (char[24], 24 bytes) can be read: refuse it, or name it open with the reason"
 one NEW_GRID "slots in devpeek.c (uint8_t[4][8], 32 bytes) can be read: refuse it, or name it open with the reason"
 one NEW_WORDS "master in devpeek.c (uint32_t[8], 32 bytes) can be read: refuse it, or name it open with the reason"

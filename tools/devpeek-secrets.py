@@ -281,11 +281,13 @@ def check(elf, types, want):
         by_type.update(inside)
         if whole(a, n):
             ok += 1
-        elif (unit, name) in want["open"]:
+            continue
+        is_open = (unit, name) in want["open"]
+        if is_open:
             seen[unit, name] = seen.get((unit, name), 0) + 1
-        elif inside:
+        if inside:   # an open name's too: the reason was for what it held before
             bad.append("%s in %s (%s, %d bytes) holds %s and can be read" % (name, unit, types.name(t), n, inside[0]))
-        elif unit in want["file"] and (unit, name) not in want["static"]:
+        elif not is_open and unit in want["file"] and (unit, name) not in want["static"]:
             bad.append("%s in %s (%s, %d bytes) can be read: refuse it, or name it open with the reason"
                        % (name, unit, types.name(t), n))
     for k in want["static"]:
