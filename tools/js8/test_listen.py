@@ -967,6 +967,33 @@ def test_r2_m5_the_last_line_when_the_link_is_down(rig):
     assert 'The radio does not answer. TX lock was on when last read.' in last(g) and 'plugged in, then run --restore' in last(g)
 
 
+def test_r2_m5_the_last_line_when_the_radio_never_answered(rig):
+    g = rig()
+    g.radio.answers = False
+    os.unlink(g.a.port)
+    g.go()
+    assert g.ended() == 4
+    assert 'Nothing was changed. The radio does not answer. TX lock was not read. To do: see that the radio is on' in last(g)
+
+
+def test_r2_m5_the_last_line_when_tx_begins_after_the_end(rig):
+    """TX lock went back, then somebody keyed: theirs, and named"""
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.SET_GET and f['item'] == listen.TX_LOCK and LOCK_OFF in g.sent(T.SET_VALUE):
+            r.answer = old
+            r.st['flags'] = 1
+            r.state()
+        old(m, seq, f)
+    r.answer = answer
+    assert g.stop() == 0
+    assert 'began to transmit just as' in last(g) and 'TX lock is off.' in last(g)
+
+
 def test_r2_l1_a_dial_turned_during_the_setup(rig):
     """between the look and the first tune: it is left there, and TX lock goes back"""
     g = rig()
@@ -1218,7 +1245,7 @@ def test_status(rig, capfd, monkeypatch):
     g.radio.later(lambda: g.radio.message([], 'HI BOB', **{'from': 'W1AW'}))
     until(lambda: g.r.counts.total.get('messages') == 1)
     opens = len(g.sent(T.HELLO))
-    assert re.match(r'running: listening on 7\.0780 MHz, JS8 slow\. TX lock is on, .*To do: nothing\.$', says(True)[0].replace('normal', 'slow'))
+    assert re.match(r'running: listening on 7\.0780 MHz, JS8 normal\. TX lock is on, .*To do: nothing\.$', says(True)[0])
     crashed(g)
     assert re.search(r'not running: it was cut off, last heard of .* TX lock is on unless .* To do: run --restore\.', says()[0])
     g.new(restore=True)

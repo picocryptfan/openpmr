@@ -566,7 +566,6 @@ class Runner:
         if f and f['flags'] >> 1:           # an older radio doesn't say what it holds, so off is also sent
             raise Stop('refused', "JS8's automatic replies stay on", 2)
         new = self.found is None
-        self.touched = True
         if new:
             st = self.state
             self.found = {'rx_hz': st['rx_hz'], 'mode': st['mode'], 'decoding': self.decoder(), 'tx_lock': self.s.setting(TX_LOCK), **self.carry}
@@ -577,7 +576,7 @@ class Runner:
         except OSError as e:
             self.found = None if new else self.found
             raise Stop('refused', 'found.json can not be written: %s' % e.strerror, 2)
-        on = False
+        on, self.touched = False, True
         try:
             self.s.setting(TX_LOCK, 1)
             on = self.s.setting(TX_LOCK) == 1
@@ -825,9 +824,9 @@ class Runner:
                         raise Stop('keyed', '', 3)
                     return 'it does not stop transmitting'
             finally:
-                self.never_unlock(stop.why)
+                self.never_unlock(stop.why.split('; then ')[-1])
         if how in ('keyed', 'doubt'):
-            self.never_unlock(stop.why)
+            self.never_unlock(stop.why.split('; then ')[-1])
         f = self.found
         if f is None:
             return ''
@@ -905,7 +904,10 @@ class Runner:
                 answers = True
                 self.s.send(T.CONTROL, want=0)
                 self.s.send(T.BYE)
-        except (LinkLost, RadioError, Stop):    # Stop: TX begun after TX lock went back is not this program's
+        except Stop:                        # TX begun after TX lock went back is not this program's to end
+            answers = True
+            self.notes = self.notes + ['It began to transmit just as this program let go of it: look at the radio.']
+        except (LinkLost, RadioError):
             pass
         self.close()
         if not left and stop.code == 0 and os.path.exists(self.stop_path):
@@ -944,6 +946,8 @@ class Runner:
             do = 'run --restore'
         elif self.lock_why:
             do = 'look at the radio for what could transmit, then turn TX lock off there'
+        elif not answers and on is None:
+            do = 'see that the radio is on and plugged in, look at TX lock there, then start again'
         elif on:
             do = 'nothing; to transmit, turn TX lock off at the radio'
         elif stop.how == 'keyed':
