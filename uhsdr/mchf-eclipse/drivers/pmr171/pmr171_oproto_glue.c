@@ -916,13 +916,14 @@ static void noise_poll(void)
     if (Pmr171Oproto_PushAll(&a) != 0) { was = a; sent_ms = now; }
 }
 
+static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: a KEY_SET's frame passes through them, the KISS decoders when its start was lost */
 DPK_NO(ports); DPK_NO(opq); DPK_NO(kp);
+DPK_NO(upd_hash); DPK_NO(dl_hash);   /* a hash keeps the last 64 bytes it was given: of any flash sector, the stored keys' too */
 static struct { bool on; uint8_t seq; uint16_t x, y, w, h; } scr_ask;   /* screen-usb: a SCREEN_GET, read at the next pass */
 #endif
-static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
 static uint8_t dl_hash_port, dl_hash_seq;
 
 /* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */

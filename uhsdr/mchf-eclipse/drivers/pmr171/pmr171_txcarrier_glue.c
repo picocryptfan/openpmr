@@ -411,5 +411,5 @@ void Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uin
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: the calibration in the key-up's register values */
-DPK_NO(txc_seq);
+DPK_NO(txc_seq); DPK_NO(txc_fill_lvl); DPK_NO(txc_fmpl_lvl); DPK_NO(txc_fmpl_36);
 #endif
