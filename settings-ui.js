@@ -65,7 +65,7 @@
   // A select or typed value: sent on change, a TX row's by its Set button; a refusal puts the radio's value back.
   async function commit(i, raw, how) {
     if (!control()) { showValue(i, true); say('Ask for control first: changing a setting needs it.'); return; }
-    const r = await settings.change(session, i.item, raw, how);
+    const r = await settings.change(session, i.item, raw, how, t => window.confirm(settings.path(i) + ': ' + raw + ' is not one of its steps. Send the nearest, ' + t + '?'));
     if (r.wait) { say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
     showValue(i, true);   // the radio's answer, also a clamped value
     const now = i.value ? i.value.text : 'what it had';
@@ -132,7 +132,12 @@
       if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
       else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
         if (!(await settings.run(session, id, t => window.confirm(i.label + ': ' + t + '. Go ahead?')))) { showValue(i); say(i.label + ': not run.'); return; }
-      } else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
+      } else {   // a TX row's step waits for Set, or asks first when it has no field (#77 round 4)
+        const f = field(b.closest('tr'));
+        const r = await settings.stepButton(session, id, b.dataset.act === 'up' ? 1 : -1, f ? f.value : '', t => window.confirm(settings.path(i) + ' is ' + t + ', a TX setting. Change it?'));
+        if (r.wait) { f.value = String(r.shown); say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
+        if (r.declined) { say(settings.path(i) + ': not changed; it holds ' + i.value.text + '.'); return; }
+      }
       showValue(i);
       say(settings.path(i) + ': ' + i.value.text + (i.restart ? '. This one takes effect after a restart.' : '.'));
     } catch (e) {   // show what the radio holds now, read again
@@ -288,7 +293,7 @@
     connected(s) {
       buttons.letGoAll();   // before the old panel goes and the keys are drawn again: no timer or hold left behind
       session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
-      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
+      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); if (f.flags & O.SF.PUSHED) say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },
     closed() { buttons.letGoAll(); session = null; enable(); },   // every timer stopped, every held key let go
