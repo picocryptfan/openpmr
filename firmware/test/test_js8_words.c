@@ -149,8 +149,8 @@ static void recv(const char *path)
 }
 
 /* ---- the test. The "?" and send pins also come from tools/js8/js8_pick.py (test_js8_pick.py, in Python) ---- */
-#define PIN_CAP 13800                 /* words the radio keeps, the grids not counted */
-#define PIN_WORDS 0xb40cfd2au     /* FNV-1a of each index it has (3 bytes, low first) and its text with its 0, the grids too */
+#define PIN_CAP 15600                 /* words the radio keeps, the grids not counted */
+#define PIN_WORDS 0x2e830ac5u     /* FNV-1a of each index it has (3 bytes, low first) and its text with its 0, the grids too */
 /* the made-up messages: the 400 written before the word list was (js8-own-words), and the 332 of #352's */
 #define PIN_LINES 332               /* lines of js8_corpus.txt */
 static const struct corpus {
@@ -158,9 +158,9 @@ static const struct corpus {
     int lines, radio_frames, radio_bits, full_frames, full_bits;
     int q_lines, q_words;           /* the radio decoding JS8Call's frames: lines with a "?" the sender didn't write, and the "?" in all of them */
 } pins[] = {
-    { "test/data/js8_ham_lines.txt", "test/data/js8_ham_lines_full.txt", 400, 1168, 65797, 1155, 65147, 55, 60 },
+    { "test/data/js8_ham_lines.txt", "test/data/js8_ham_lines_full.txt", 400, 1164, 65884, 1155, 65147, 66, 70 },
     /* the first 10,800 words: 951 frames, 53,376 bits; 176 lines, 256 "?" */
-    { "test/data/js8_corpus.txt", "test/data/js8_corpus_full.txt", PIN_LINES, 896, 49943, 898, 49868, 83, 97 },
+    { "test/data/js8_corpus.txt", "test/data/js8_corpus_full.txt", PIN_LINES, 901, 50132, 896, 49695, 42, 48 },
 };
 
 #define FULL 262144u
