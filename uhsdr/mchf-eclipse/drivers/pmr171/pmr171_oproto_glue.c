@@ -920,6 +920,7 @@ static void noise_poll(void)
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: a KEY_SET's frame passes through them, the KISS decoders when its start was lost */
 DPK_NO(ports); DPK_NO(opq); DPK_NO(kp);
+static struct { bool on; uint8_t seq; uint16_t x, y, w, h; } scr_ask;   /* screen-usb: a SCREEN_GET, read at the next pass */
 #endif
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
 static uint8_t dl_hash_port, dl_hash_seq;
@@ -930,6 +931,9 @@ static void streams_off(void)
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
     if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
+#ifdef PMR171_DEV_PEEK
+    if (P == &ports[0]) scr_ask.on = false;
+#endif
 }
 
 /* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
@@ -1019,6 +1023,37 @@ static void peek_get(const struct oproto_msg *m, uint8_t seq)
     if (why) { send_error_why(OPE_BAD_VALUE, OP_PEEK, seq, why); return; }
     a.u.peek.data = out;
     reply_send(&a, seq);
+}
+
+/* screen-usb (docs/protocol.md, SCREEN_GET): the panel's own pixels. A message may arrive between two parts of a pass,
+ * so the panel is read where a pass begins (Pmr171Oproto_Poll): no draw is open there, one read a pass. */
+static void screen_get(const struct oproto_msg *m, uint8_t seq)
+{
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_SCREEN_GET, seq, OPROTO_WHY_NOT_USB); return; }
+    if (scr_ask.on) { send_error_why(OPE_BUSY, OP_SCREEN_GET, seq, DPK_SCR_WAITING); return; }
+    const uint8_t why = dpk_scr_check(m->u.screen.x, m->u.screen.y, m->u.screen.w, m->u.screen.h, P->link.client_max);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_SCREEN_GET, seq, why); return; }
+    scr_ask.x = m->u.screen.x; scr_ask.y = m->u.screen.y; scr_ask.w = m->u.screen.w; scr_ask.h = m->u.screen.h;
+    scr_ask.seq = seq;
+    scr_ask.on = true;
+}
+
+static void screen_poll(void)
+{
+    static uint8_t scr_px[OPROTO_PAYLOAD_MAX - OPROTO_SCREEN_HEAD];
+    _Static_assert(DPK_SCR_HEAD == OPROTO_SCREEN_HEAD, "scrread.h's head is SCREEN_DATA's");
+    dl_env_t e;
+    scr_ask.on = false;
+    P = &ports[0];
+    if (!P->link.hello) return;
+    diag_env(&e, true);
+    uint8_t why = e.keyed || ts.ptt_req ? DPK_SCR_TX : e.pending ? DPK_SCR_TUNING : e.asking ? DPK_SCR_UPDATE : DPK_SCR_OK;
+    struct oproto_msg a = { .type = OP_SCREEN_DATA };
+    if (!why) why = UiLcdHy28_Pmr171_ScreenRead(scr_ask.x, scr_ask.y, scr_ask.w, scr_ask.h, scr_px, &a.u.screen.draws);
+    if (why) { send_error_why(OPE_BUSY, OP_SCREEN_GET, scr_ask.seq, why); return; }
+    a.u.screen.x = scr_ask.x; a.u.screen.y = scr_ask.y; a.u.screen.w = scr_ask.w; a.u.screen.h = scr_ask.h;
+    a.u.screen.len = (uint16_t)(2u * scr_ask.w * scr_ask.h); a.u.screen.px = scr_px;
+    reply_send(&a, scr_ask.seq);
 }
 #endif
 
@@ -1368,6 +1403,9 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
 #ifdef PMR171_DEV_PEEK
     case OP_PEEK:
         peek_get(m, seq);
+        break;
+    case OP_SCREEN_GET:
+        screen_get(m, seq);
         break;
 #endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
@@ -1771,7 +1809,7 @@ void Pmr171Oproto_Poll(int connected)
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = OPROTO_CAP2_DIAG;
 #ifdef PMR171_DEV_PEEK
-            if (i == 0) ports[i].link.caps2 |= OPROTO_CAP2_PEEK;
+            if (i == 0) ports[i].link.caps2 |= OPROTO_CAP2_PEEK | OPROTO_CAP2_SCREEN;
 #endif
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
@@ -1783,6 +1821,9 @@ void Pmr171Oproto_Poll(int connected)
     }
     if (pass_due) {
         pass_due = false;
+#ifdef PMR171_DEV_PEEK
+        if (scr_ask.on) screen_poll();   /* one read a pass: about 3 ms */
+#endif
         pass_begin();
     }
     for (int i = 0; i < OP_PORTS; i++)      /* usb-control: Allow on the cable alone (port 0); Bluetooth keeps the prompt */
