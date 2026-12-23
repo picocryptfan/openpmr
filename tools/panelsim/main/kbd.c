@@ -55,6 +55,8 @@ bool Pmr171MainView_Active(void);   /* pmr171_mainview_glue.h */
 int sim_fu_up(void);
 void sim_su_begin(void);
 int sim_kbd_run(const char *what);
+extern int sim_prompt, sim_pk_calls;   /* scene.c: a link asks for control; the keys its question was given */
+extern uint8_t pmr171_vox_en, pmr171_aprs_int;
 
 /* ---- the panel, as the bytes draw it ---- */
 static uint16_t fb[76800], win[4], par;
@@ -135,7 +137,7 @@ uint32_t Pmr171BandPull_Recall(uint32_t hz);
 uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 const uint16_t oproto_dcs[OPROTO_DCS_CODES];
 #pragma GCC diagnostic ignored "-Wunused-parameter"
-uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch) { return 0; }   /* no meter: the channels list reads none */
+uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch) { return adc == 3u ? 0xFFFFu : 0u; }   /* no meter; ADC3: no key of the hand mic down (0 is one held for good, and the key scan then follows no other) */
 
 /* ---- the keyboard ---- */
 enum { M_ALT = 0x04, M_SHIFT = 0x02, U_ENTER = 0x28, U_ESC, U_BACK, U_TAB, U_CAPS = 0x39, U_F1 = 0x3A, U_RIGHT = 0x4F, U_LEFT, U_DOWN, U_UP };
@@ -183,13 +185,25 @@ static void pass(int n)
     }
 }
 
-/* the whole main loop, which draws the main view */
-static void whole(int n) { while (n--) { sim_ms += 10; ts.sysclock++; UiDriver_TaskHandler_MainTasks(); } }
+/* the whole main loop, which draws the main view. ui_driver.c is built here without PMR171_CAT, so its own calls of
+ * the key scan, the key queue and channel mode are not in it: they follow it, as in sim_main.c's steps() */
+static void whole(int n)
+{
+    uint32_t raw;
+    while (n--) {
+        sim_ms += 10;
+        ts.sysclock++;
+        UiDriver_TaskHandler_MainTasks();
+        (void)Pmr171Keys_Scan(&raw);
+        Pmr171UiKeys_Poll();
+        Pmr171ChanUi_Tick();
+    }
+}
 
 /* ---- where a row starts ---- */
-enum { P_MAIN, P_BANDS, P_MODES, P_PANEL, P_RF, P_FREQ, P_GRID, P_SET, P_TEXT, P_BEACON, P_PASS, P_ACALL, P_VSWR, P_UPDATE, P_CHANS, P_N };
+enum { P_MAIN, P_BANDS, P_MODES, P_PANEL, P_RF, P_FREQ, P_GRID, P_SET, P_TEXT, P_BEACON, P_PASS, P_ACALL, P_VSWR, P_KEYER, P_VOX, P_APRS, P_UPDATE, P_CHANS, P_ASK, P_N };
 static const char *const page_name[P_N] = { "main", "bands", "modes", "PA panel", "RF panel", "typed frequency", "apps grid", "Settings", "a text field", "the beacon's row",
-                                            "the passphrase", "A-CALL", "VSWR", "the update question", "the channels list" };
+                                            "the passphrase", "A-CALL", "VSWR", "the voice keyer", "VOX's row", "the APRS beacon's row", "the update question", "the channels list", "a link's question" };
 enum { K_USB, K_CW, K_CWSTRAIGHT, K_RTTY, K_PSK, K_FT8, K_AM, K_FM, K_FREEDV, K_JS8, K_N };
 static const char *const mode_name[K_N] = { "USB", "CW", "CW straight", "RTTY", "PSK", "FT8", "AM", "FM", "FreeDV", "JS8" };
 enum { C_RX, C_MIC, C_TAB, C_FT8, C_TUNE, C_TUNER, C_N };
@@ -217,38 +231,61 @@ static int tile(int want)      /* the apps grid's tile by its key code, found in
     for (unsigned i = 0; i < UA_APPS; i++) if (ua_apps[ua_app_at(i)].kind == want) return (int)i;
     return 0;
 }
-static int page_set(int p)     /* -1: it did not open */
+/* Settings, at one row */
+static int set_row(int row)
+{
+    app(UK_TURN, tile(UA_K_SET)); app(UK_ENC, 0);
+    app(UK_TURN, st_table[row].group); app(UK_ENC, 0);
+    for (int i = 0; i < 120 && Pmr171UiApps_SetSelLabel() != st_table[row].label; i++) app(UK_TURN, 1);
+    return Pmr171UiApps_SetSelLabel() == st_table[row].label;
+}
+/* page p from the main view; 1, or -1 when it did not open: each page is seen to be up, and drawn unlike the main view and the grid */
+static int page_set(int p)
 {
     pass(20);
-    if (p >= P_GRID && p <= P_VSWR) { Pmr171UiKeys_Event(true, KEY_MENU); whole(50); if (!Pmr171UiApps_Up()) { printf("grid: main view %d, menu %d, blank %d, update %d\n", (int)Pmr171MainView_Active(), (int)ts.menu_mode, (int)ts.lcd_blanking_flag, sim_fu_up()); return -1; } }
+    const uint32_t main_is = shown();
+    uint32_t grid_is = main_is;
+    if (Pmr171UiKeys_Covers()) { printf("  the main view is covered: apps %d, linked view %d, update %d, menu %d, note %s\n", (int)Pmr171UiApps_Up(), (int)Pmr171UiApps_Linked(), sim_fu_up(), (int)ts.menu_mode, Pmr171UiKeys_Message() ? Pmr171UiKeys_Message() : "-"); return -1; }
+    if (p >= P_GRID && p <= P_APRS) {
+        Pmr171UiKeys_Event(true, KEY_MENU);
+        whole(50);
+        grid_is = shown();
+        if (!Pmr171UiApps_Up() || grid_is == main_is) return -1;
+    }
     switch (p) {
     case P_BANDS: Pmr171UiKeys_Event(false, KEY_BAND); break;
     case P_MODES: Pmr171UiKeys_Event(false, KEY_MODE); break;
     case P_PANEL: Pmr171UiKeys_Event(false, KEY_PA); break;
     case P_RF:    Pmr171UiKeys_Event(false, KEY_RF); break;
     case P_FREQ:  Pmr171UiKeys_Event(false, KEY_DIGIT0 + 7); break;
-    case P_SET: case P_TEXT: case P_BEACON:
-        app(UK_TURN, tile(UA_K_SET)); app(UK_ENC, 0);
-        if (p == P_SET) break;
-        app(UK_NUM, 5);        /* Modes */
-        for (int i = 0; i < 80 && Pmr171UiApps_SetSelLabel() != st_table[p == P_TEXT ? ST_R_FT8_STATION : ST_R_BEACON_ON].label; i++) app(UK_TURN, 1);
-        if (p == P_TEXT) { app(UK_ENC, 0); app(UK_TURN, 22); app(UK_LR, 1); pass(2); if (!Pmr171UiApps_TextOpen()) return -1; }
+    case P_SET:   app(UK_TURN, tile(UA_K_SET)); app(UK_ENC, 0); break;
+    case P_TEXT:
+        if (!set_row(ST_R_FT8_STATION)) return -1;
+        app(UK_ENC, 0); app(UK_TURN, 22); app(UK_LR, 1); pass(2);
         break;
+    case P_BEACON: if (!set_row(ST_R_BEACON_ON)) return -1; break;
+    case P_VOX:    if (!set_row(ST_R_VOX)) return -1; break;
+    case P_APRS:   if (!set_row(ST_R_APRS_INT)) return -1; break;
     case P_PASS:
         app(UK_TURN, tile(UA_K_KEYS)); app(UK_ENC, 0); app(UK_ENC, 0); app(UK_UD, -1); app(UK_NUM, 8); app(UK_NUM, 7);
-        if (!Pmr171UiApps_TextOpen()) return -1;
         break;
     case P_ACALL: app(UK_TURN, tile(UA_K_ACALL)); app(UK_ENC, 0); break;
+    case P_KEYER: app(UK_TURN, tile(UA_K_KEYER)); app(UK_ENC, 0); break;
     case P_VSWR:  app(UK_NUM, 6); break;
-    case P_UPDATE: { uint8_t why = 0; (void)Pmr171Update_Notice(&why); if (!sim_fu_up()) return -1; break; }
-    case P_CHANS:
-        Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); whole(20);
-
-        if (!Pmr171ChanUi_ListUp()) { printf("list: owns %d\n", Pmr171ChanUi_OwnsKeys()); return -1; }
-        break;
+    case P_UPDATE: { uint8_t why = 0; (void)Pmr171Update_Notice(&why); break; }
+    case P_CHANS: Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); whole(20); break;
+    case P_ASK:   sim_prompt = 1; sim_pk_calls = 0; break;
     default: break;
     }
     pass(10);
+    const int apps = Pmr171UiApps_Up(), typing = Pmr171UiKeys_TextOpen(), over = Pmr171UiKeys_Covers();
+    const int up = p == P_MAIN || p == P_ASK ? !over && !typing
+                 : p <= P_RF ? over && !apps : p == P_FREQ ? !over && typing : p == P_UPDATE ? sim_fu_up() : p == P_CHANS ? Pmr171ChanUi_ListUp()
+                 : p == P_TEXT || p == P_PASS ? apps && typing : apps && !typing;
+    if (!up || (p != P_MAIN && p != P_ASK && shown() == main_is) || (p > P_GRID && p <= P_APRS && shown() == grid_is)) {
+        printf("  page %s: apps %d, a text open %d, covered %d, menu %d, drawn anew %d\n", page_name[p], apps, typing, over, (int)ts.menu_mode, shown() != main_is);
+        return -1;
+    }
     return 1;
 }
 static int ctx_set(int c, int k)
@@ -272,14 +309,14 @@ typedef struct { uint8_t mod, use, code, lng; const char *name; } kk_t;   /* cod
 static const kk_t kk[] = {
     { 0, U_F1, KEY_PA, 0, "F1" }, { 0, U_F1 + 1, KEY_BAND, 0, "F2" }, { 0, U_F1 + 2, KEY_BW, 0, "F3" }, { 0, U_F1 + 3, KEY_RF, 0, "F4" },
     { 0, U_F1 + 4, 0xFF, 0, "F5" }, { 0, U_F1 + 5, KEY_MODE, 0, "F6" }, { 0, U_F1 + 6, KEY_BW, 1, "F7" }, { 0, U_F1 + 7, KEY_AF, 0, "F8" },
-    { 0, U_F1 + 8, KEY_MENU, 0, "F9" }, { 0, U_F1 + 9, KEY_MENU, 1, "F10" }, { 0, U_ENTER, KEY_MENU, 0, "ENTER" },
+    { 0, U_F1 + 8, KEY_MENU, 0, "F9" }, { 0, U_F1 + 9, KEY_MENU, 1, "F10" }, { 0, U_ENTER, KEY_MENU, 0, "ENTER" }, { 0, 0x58, KEY_MENU, 0, "the keypad's ENTER" },
     { 0, U_RIGHT, KEY_RIGHT, 0, "RIGHT" }, { 0, U_LEFT, KEY_LEFT, 0, "LEFT" }, { 0, U_DOWN, KEY_DOWN, 0, "DOWN" }, { 0, U_UP, KEY_UP, 0, "UP" },
     { 0, U_ESC, 0xFF, 0, "ESC" }, { 0, U_BACK, 0xFF, 0, "BACKSPACE" }, { 0, 0x04, 0xFF, 0, "A" }, { 0, 0x24, 0xFF, 0, "7" }, { 0, U_CAPS, 0xFF, 0, "CAPS LOCK" },
     { 0, U_TAB, 0xFF, 0, "TAB" }, { M_ALT, U_F1, KEY_DIGIT0 + 1, 1, "ALT+F1" }, { M_ALT, U_F1 + 1, KEY_DIGIT0 + 2, 1, "ALT+F2" },
     { M_ALT, U_F1 + 2, KEY_DIGIT0 + 3, 1, "ALT+F3" }, { M_ALT, U_F1 + 3, KEY_DIGIT0 + 4, 1, "ALT+F4" }, { M_ALT, U_F1 + 4, 0xFF, 1, "ALT+F5" },
 };
-enum { KK = sizeof kk / sizeof *kk, KK_TAB = 20, SETTLE = 100 };
-typedef struct { uint32_t shown, asks, by[A_N]; int start; } res_t;
+enum { KK = sizeof kk / sizeof *kk, KK_TAB = 21, KK_F5 = 4, KK_RIGHT = 12, KK_LEFT = 13, SETTLE = 100 };
+typedef struct { uint32_t shown, asks, by[A_N], set; int start; } res_t;   /* set: the settings the arrows can change, and the link's question answered */
 
 static void kbd_press(const kk_t *q) { report(q->mod, q->use, 0); pass(6); report(0, 0, 0); }
 static void front_press(const kk_t *q)
@@ -326,39 +363,49 @@ static void check(int ok, const char *what, int p, int k, int c, const char *key
 }
 
 /* the row's base state, made once in a fork of its own; the keys run in forks of that one */
-typedef struct { int32_t checks, fails, start; uint32_t rows, tab, alt; } sum_t;
+typedef struct { int32_t checks, fails, start; uint32_t rows, tab, alt, moved; } sum_t;   /* moved: the keys (their place in kk[]) that changed the screen */
 static int bp, bk, bc;
-static void one(int front, int k, int c, int q, res_t *r)
+static void one(int front, int k, int c, int q, res_t *r)       /* q -1: no key, the same time */
 {
     (void)k; (void)c;
-    if (front) front_press(&kk[q]); else kbd_press(&kk[q]);
-    pass(SETTLE - (front ? 0 : 6));
+    if (q >= 0) { if (front) front_press(&kk[q]); else kbd_press(&kk[q]); }
+    pass(SETTLE - (front ? 0 : q >= 0 ? 6 : 0));
     r->shown = shown();
+    r->set = (uint32_t)pmr171_vox_en | (uint32_t)pmr171_aprs_int << 8 | (uint32_t)sim_pk_calls << 16;
     r->start = 1;
 }
 static void keys_of(sum_t *s)
 {
-    const int text = Pmr171UsbKbd_Held() == 0 && Pmr171UiKeys_TextOpen(), apps = Pmr171UiApps_Up();
+    const int text = Pmr171UiKeys_TextOpen(), apps = Pmr171UiApps_Up(), tx_modes = bk == K_CW || bk == K_RTTY || bk == K_PSK;
+    res_t still;
+    forked(one, 1, bk, bc, -1, &still);
+    check(still.asks == 0, "a key-up asked for with no key", bp, bk, bc, "-", &still);
     for (int q = 0; q < KK; q++) {
         res_t a, b;
-        const int tx = q >= KK_TAB, has = kk[q].code != 0xFF;
+        const int tx = q >= KK_TAB, has = kk[q].code != 0xFF, menu = kk[q].code == KEY_MENU && !kk[q].lng;
         forked(one, 0, bk, bc, q, &a);
         s->rows++;
-        check(a.start == 1, "the run died", bp, bk, bc, kk[q].name, &a);
+        if (a.shown != still.shown) s->moved |= 1ul << q;
         if (!tx) check(a.asks == 0, "a key-up asked for", bp, bk, bc, kk[q].name, &a);
         if (bc != C_RX) check(a.asks == 0, "a key-up asked for while keyed", bp, bk, bc, kk[q].name, &a);
         if (q == KK_TAB && bc == C_RX) {
-            check((a.asks != 0) == ((bk == K_CW || bk == K_RTTY || bk == K_PSK) && !text), "TAB", bp, bk, bc, "TAB", &a);
+            check((a.asks != 0) == (tx_modes && !text), "TAB", bp, bk, bc, "TAB", &a);
             s->tab += a.asks != 0;
         }
         if (q > KK_TAB && bc == C_RX) s->alt += a.asks != 0;
-        if (q > KK_TAB && bc == C_RX && bp == P_ACALL) check((a.asks != 0) == (bk == K_CW || bk == K_CWSTRAIGHT), "A-CALL's own key", bp, bk, bc, kk[q].name, &a);
+        if (q > KK_TAB && bc == C_RX && (bp == P_ACALL || bp == P_MAIN)) check((a.asks != 0) == (bk == K_CW || bk == K_CWSTRAIGHT), "A-CALL's own key", bp, bk, bc, kk[q].name, &a);
+        if (bp == P_VOX || bp == P_APRS || bp == P_ASK) {
+            if (q == KK_RIGHT && bc == C_RX) check(a.set != still.set, "RIGHT changed nothing: the row proves nothing", bp, bk, bc, kk[q].name, &a);
+        }
         if (!has || (tx && apps) || (text && kk[q].code >= KEY_DIGIT0)) continue;
         forked(one, 1, bk, bc, q, &b);
         s->rows++;
+        /* the radio's own key does start these: the row above has something to refuse */
+        if (bc == C_RX && ((bp == P_MAIN && bk == K_FT8 && menu) || (bp == P_VSWR && menu) || (bp == P_BEACON && q == KK_RIGHT)))
+            check(b.asks != 0, "the radio's own key starts nothing: the row proves nothing", bp, bk, bc, kk[q].name, &b);
         if (tx) check(a.asks == b.asks && a.shown == b.shown, "not as the front's digit held", bp, bk, bc, kk[q].name, &a);
-        else if (b.asks == 0) check(a.shown == b.shown, "not as the front key", bp, bk, bc, kk[q].name, &a);
-        else check(a.shown != b.shown, "no word of why not", bp, bk, bc, kk[q].name, &a);
+        else if (b.asks == 0) check(a.shown == b.shown && a.set == b.set, "not as the front key", bp, bk, bc, kk[q].name, &a);
+        else check(a.shown != b.shown && a.shown != still.shown, "no word of why not", bp, bk, bc, kk[q].name, &a);
     }
 }
 
@@ -390,7 +437,7 @@ static void rows(int p, int k, int c, sum_t *t)
     host_sys(114, pid, (long)&st, 0, 0, 0, 0);
     if (g != (long)sizeof s) { printf("usbkbd: a page's run died (%s, %s, %s): stopped here\n", page_name[p], mode_name[k], ctx_name[c]); fflush(stdout); host_exit(3); }
     if (g != (long)sizeof s || s.start < 0) check(0, g != (long)sizeof s ? "the page's run died" : "the page did not open", p, k, c, "-", NULL);
-    t->rows += s.rows; t->tab += s.tab; t->alt += s.alt; t->start += s.start == 1;
+    t->moved |= s.moved; t->rows += s.rows; t->tab += s.tab; t->alt += s.alt; t->start += s.start == 1;
     checks += s.checks; fails += s.fails;
 }
 
@@ -434,11 +481,12 @@ static void edge(int p, int k, int c, int e, res_t *r)
 }
 static res_t er(int p, int k, int e) { res_t r; forked(edge, p, k, C_RX, e, &r); return r; }
 static void want(int ok, const char *what, int p, int k, const res_t *r) { check(ok && r->start == 1, what, p, k, C_RX, "-", r); }
-static void edges(void)
+static void edges(int only)
 {
     static const int pg[] = { P_MAIN, P_BANDS, P_PANEL, P_GRID, P_SET, P_UPDATE, P_CHANS };
     for (unsigned i = 0; i < sizeof pg / sizeof *pg; i++) {
         const int p = pg[i];
+        if (only >= 0 && p != only) continue;
         const res_t none = er(p, K_CW, E_NONE), f1 = er(p, K_CW, E_F1);
         res_t r = er(p, K_CW, E_F1_AGAIN); want(r.shown == f1.shown && !r.asks, "a report that repeats is one press", p, K_CW, &r);
         r = er(p, K_CW, E_ROLL);      want(r.shown == f1.shown && !r.asks, "too many keys: the last report stands", p, K_CW, &r);
@@ -532,35 +580,47 @@ int sim_kbd_run(const char *what)          /* "rows=1,edges=1,presses=100000,wid
 {
     uint32_t raw;
     sim_spi_tap = tap;
-    GPIOB->IDR = GPIOD->IDR = GPIOE->IDR = GPIOG->IDR = GPIOH->IDR = 0xFFFFu;   /* no key down */
+    GPIOA->IDR = GPIOB->IDR = GPIOC->IDR = GPIOD->IDR = GPIOE->IDR = GPIOF->IDR = GPIOG->IDR = GPIOH->IDR = GPIOI->IDR = 0xFFFFu;   /* no key down */
     Pmr171Keys_Init();
     (void)Pmr171Keys_Scan(&raw);
     plug(1);
     for (unsigned i = 0; i < 5; i++) (void)Pmr171Acall_SetText(i, "CQ CQ DE TEST K");
     ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;
+    const unsigned long boot = pmr171_keylog.count;
     whole(300);
+    /* the start-up screen's wait scanned lines that read low, as keys down: RF, then BAND held. What they opened is closed */
+    if (Pmr171ChanUi_ListUp()) { Pmr171ChanUi_KeyEvent(KEYS_EV_SHORT, KEY_LEFT); whole(50); }
+    if (Pmr171UiKeys_Covers()) { Pmr171UiKeys_Event(false, KEY_RF); whole(50); }
+    if (pmr171_keylog.count != boot || Pmr171ChanUi_OwnsKeys() || Pmr171UiKeys_Covers()) {
+        printf("usbkbd: FAIL: not on the main view at the start (channel mode %d, covered %d, %lu keys)\n", Pmr171ChanUi_OwnsKeys(), (int)Pmr171UiKeys_Covers(), (unsigned long)pmr171_keylog.count - boot);
+        return 1;
+    }
     pass(50);
+    if (arg_of(what, "dump=", 0)) { (void)page_set(arg_of(what, "dump=", 0) - 1); (void)fflush(stdout); host_write(1, fb, sizeof fb); return 0; }   /* the panel as it is on that page, RGB565 */
     sum_t t;
     memset(&t, 0, sizeof t);
     if (arg_of(what, "rows=", 1)) {
         const int wide = arg_of(what, "wide=", 0);
-        const int quick = arg_of(what, "quick=", 0), from = arg_of(what, "from=", 0), to = arg_of(what, "to=", C_N - 1);   /* the contexts, to share the rows out */
+        const int quick = arg_of(what, "quick=", 0), from = arg_of(what, "from=", 0), to = arg_of(what, "to=", C_N - 1), only = arg_of(what, "page=", -1), kind = arg_of(what, "mode=", -1);   /* the contexts, to share the rows out */
         for (int c = from; c <= to; c++)
             for (int p = 0; p < P_N; p++)
                 for (int k = 0; k < K_N; k++)
-                    if (quick ? c == C_RX && (k == K_FT8 || k == K_CW) && (p == P_MAIN || p == P_VSWR || p == P_BEACON || p == P_ACALL)
+                    if ((only >= 0 && p != only) || (kind >= 0 && k != kind)) { }
+                    else if (quick ? c == C_RX && (k == K_FT8 || k == K_CW) && (p == P_MAIN || p == P_VSWR || p == P_BEACON || p == P_ACALL || p == P_VOX || p == P_APRS || p == P_ASK)
                         : wide || p == P_MAIN || (c == C_RX ? k <= K_FT8 && k != K_CWSTRAIGHT : c == C_FT8 ? k == K_FT8 : k == K_CW))
                         rows(p, k, c, &t);
+        for (int q = 0; q < KK && !quick && from == C_RX && only < 0 && kind < 0; q++)      /* every key the stock has a job for does something somewhere */
+            if (q < KK_TAB && kk[q].use != U_ESC && kk[q].use != U_CAPS) check((t.moved >> q & 1u) != 0, "changed the screen nowhere", P_N - 1, K_N - 1, C_RX, kk[q].name, NULL);
         printf("usbkbd rows: %lu keys pressed in %ld places; TAB asked in %lu, ALT+F1-F5 in %lu\n", (unsigned long)t.rows, (long)t.start, (unsigned long)t.tab, (unsigned long)t.alt);
     }
-    if (arg_of(what, "edges=", 1)) edges();
+    if (arg_of(what, "edges=", 1)) edges(arg_of(what, "epage=", -1));
     const int presses = arg_of(what, "presses=", 100000), each = 500;
     ran_t all;
     memset(&all, 0, sizeof all);
     for (int s = 0; s < presses / each; s++) {
         res_t r;
-        const int p = s % P_N, k = (s / P_N + s) % K_N;
-        forked(random_run, p, k, each, s + arg_of(what, "seed=", 0), &r);
+        const int at = arg_of(what, "seed=", 0) * (presses / each) + s, p = at % P_N, k = (at / P_N + at) % K_N;
+        forked(random_run, p, k, each, at, &r);
         ran_t m;
         memcpy(&m, r.by, sizeof m);
         if (r.start == 0) { all.presses += 0; continue; }
@@ -569,7 +629,7 @@ int sim_kbd_run(const char *what)          /* "rows=1,edges=1,presses=100000,wid
         if (m.other) { char nm[32]; snprintf(nm, sizeof nm, "usage 0x%02X first", r.start - 1000); memset(r.by, 0, sizeof r.by); check(0, "random keys: a key-up asked for", p, k, C_RX, nm, &r); }
     }
     if (presses) {
-        printf("usbkbd random: %lu presses, TX asked %lu times: by %lu TABs %lu, by %lu ALT+F1-F5s %lu, by any other key %lu; TX on after %lu\n", (unsigned long)all.presses,
+        printf("usbkbd random: seed %d, %lu presses, TX asked %lu times: by %lu TABs %lu, by %lu ALT+F1-F5s %lu, by any other key %lu; TX on after %lu\n", arg_of(what, "seed=", 0), (unsigned long)all.presses,
                (unsigned long)(all.tab + all.alt + all.other), (unsigned long)all.tab_n, (unsigned long)all.tab, (unsigned long)all.alt_n, (unsigned long)all.alt, (unsigned long)all.other, (unsigned long)all.tx);
         check(all.other == 0 && all.tab > 0 && all.alt > 0 && all.presses >= (uint32_t)presses * 9 / 10, "the random runs' count", P_MAIN, K_USB, C_RX, "-", NULL);
     }
