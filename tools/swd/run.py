@@ -506,7 +506,7 @@ def screen_usb(args, rec):
 
 def screen_row(args, rec, tmp):
     """screen's one session: guards, then screen.session through openocd's Tcl port."""
-    if args.usb:
+    if getattr(args, "usb", False):
         return screen_usb(args, rec)
     sc = load_screen()
     try:
