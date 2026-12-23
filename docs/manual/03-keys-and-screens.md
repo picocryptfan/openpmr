@@ -35,9 +35,26 @@ Gap: the keypad's long press for A-CALL is key-dependent: the stock uses keys 1 
 
 State of the keys: works, seen on a radio: the short presses of R/X and SPLIT and their panels, the band list recalling a band's memory, a frequency jump keeping the mode, and the dial kept through a restart. Built, not seen on a radio: the rest of the key table, including the holds, BW stepping through every width, volume 0 muting with AF hold bringing it back, and the PA key's panel. The holds that transmit (`.`, PA, TUNE, 1 to 4 for A-CALL) are covered in [chapter 5](05-transmitting.md). <!-- TX -->
 
-A USB keyboard on the radio's USB-A port works as on the stock firmware: F1 PA, F2 BAND, F3 BW, F4 RF gain, F6 MODE, F8 AF, F9 or ENTER MENU short, F10 MENU long, arrows.
+A USB keyboard on the radio's USB-A port has the stock firmware's keys:
 
-Gap: that keyboard list is the stock's. It hasn't been checked on OpenPMR.
+| Key | What it does |
+|---|---|
+| F1, F2, F3 | PA, BAND, BW, as a short press of the front key. |
+| F4, F5 | The RF and IF panel, at RF gain (F4) or at IF gain (F5). |
+| F6 | MODE. |
+| F7 | The Spectrum panel, as holding BW. |
+| F8 | AF. |
+| F9 or ENTER | MENU, short. Where you type text or a frequency, it is the OK. |
+| F10 | MENU, held. |
+| Arrows | The front panel's arrows, held ones too. |
+| TAB | In RTTY, PSK and CW: starts sending what you type. Press it again to stop: text not yet sent is dropped. In CW it needs a keyer type other than straight key. <!-- TX --> |
+| ALT+F1 to ALT+F5 | A-CALL sends that slot's stored text. <!-- TX --> |
+| ESC | Clears the text you typed and stops a send. <!-- TX --> |
+| Letters, digits, BACKSPACE | The text to send, or the entry that is open: the typed frequency, a text row in Settings, an A-CALL text, the Keys screen. |
+
+TAB and ALT+F1 to ALT+F5 are the only keys on it that transmit. What you type in CW waits for TAB. Pulling the keyboard out ends what TAB started, and so do the mic's PTT, a protection trip and the TX timer. <!-- TX -->
+
+State: built and tested on a computer. No USB keyboard has been tried on a radio with OpenPMR yet.
 
 <!-- source: firmware/uikeys/uikeys.c (map_main), docs/stock-firmware.md §1, docs/public/release-notes-test11.md, docs/tester-guide.md -->
 
