@@ -1533,7 +1533,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + clks_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1618,6 +1618,25 @@ def js8_lines(reads, ctx):
             "js8 lost: %d by TX, %d late (one: it was turned on in that slot), %d dropped, %d short, %d with no sample"
             ", %d with no reason; %d decodes hurried"
             % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)]
+
+
+CLKS_SYM, CLKS_WORDS, CLKS_MAGIC = "pmr171_clkstart", 3, 0x434C4B53   # pmr171_osc_glue.h (clk-read)
+
+
+def clks_lines(reads, ctx):
+    """clk-read: how the Si5351's writes went at the start."""
+    if ctx.get("clks") is None:
+        return []
+    w = words_at(reads, ctx["clks"], CLKS_WORDS, 0)
+    if w is None:
+        return ["clock chip: the read of %s missing" % CLKS_SYM]
+    if w[0] != CLKS_MAGIC:
+        return ["clock chip: its start has not run (magic 0x%08x)" % w[0]]
+    if not w[2] >> 8 & 1:
+        return ["clock chip start: no answer in %d probes, nothing written" % (w[2] & 0xFF)]
+    bad = w[1] >> 16 & 0xFF
+    return ["clock chip start: %d writes failed of %d, %d tried again%s; answered at probe %d"
+            % (bad, w[1] & 0xFF, w[1] >> 8 & 0xFF, ", the first at register %d" % (w[1] >> 24) if bad else "", w[2] & 0xFF)]
 
 
 def knob_lines(reads, ctx):
@@ -1977,6 +1996,8 @@ PROBLEM_FIELDS = (
     ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
      lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
+    ("clock chip writes failed", r"^clock chip start: (\d+) writes failed", _n()),
+    ("clock chip", r"^clock chip start: (no answer in \d+ probes)", lambda m: None),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",
      lambda m: None),
@@ -2345,6 +2366,7 @@ def prepare(args, tmp, dry_run):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
         ctx["js8d"] = diag_symbol(args.elf, JS8D_SYM, JS8D_WORDS, need=False)   # an image before fix-370: none
+        ctx["clks"] = diag_symbol(args.elf, CLKS_SYM, CLKS_WORDS, need=False)   # an image before clk-read: none
         for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
@@ -2354,7 +2376,8 @@ def prepare(args, tmp, dry_run):
                     raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["txl"], ctx["txl_n"]))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["clks"], CLKS_WORDS),
+                                                      (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "relay-start":

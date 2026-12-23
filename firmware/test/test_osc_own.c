@@ -3,7 +3,7 @@
  * drivers/pmr171/pmr171_osc_glue.c) against UHSDR's osc_si5351a.c, both built for the
  * PMR-171 on the host over firmware/si5351. Every entry point of the oscillator
  * interface must give the same results and the same Si5351 register writes, in the same
- * order: start-up with the Si5351 there and not there, a frequency change at every band
+ * order, after the registers UHSDR's leaves out (clk-read, firmware/si5351/si5351_regs.h): start-up with the Si5351 there and not there, a frequency change at every band
  * the radio tunes (dial and LO, the LO 12 kHz below), the PPM across its limits, the
  * next-step and interrupt answers, the limits, name and type. */
 #include <stdio.h>
@@ -11,6 +11,7 @@
 #include "uhsdr_board.h"
 #include SI5351_SRC
 #include "pmr171_osc_glue.h"
+#include "si5351_regs.h"
 
 /* the calibration's range in tenths of a ppm (uhsdr_board.h:67, MIN_FREQ_CAL and
  * MAX_FREQ_CAL); the callers pass ts.freq_cal / 10 */
@@ -21,7 +22,8 @@ struct test_ts ts;
 const OscillatorInterface_t *osc;
 typedef struct { uint8_t reg; size_t len; uint8_t val[16]; } wr_t;
 static wr_t wlog[64];
-static int nlog, ready_rc, fails;
+static int nlog, ready_rc, ready_late, waits, fails;
+static uint8_t chip[256];
 
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
@@ -31,10 +33,23 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
         memcpy(wlog[nlog].val, val, len > 16 ? 16 : len);
     }
     nlog++;
+    for (size_t i = 0; i < len; i++) chip[(reg + i) & 0xFF] = val[i];
     return 0;
 }
 
-int Pmr171Si5351_Ready(void) { return ready_rc; }
+int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len)
+{
+    for (size_t i = 0; i < len; i++) val[i] = chip[(reg + i) & 0xFF];
+    return 0;
+}
+
+void Pmr171Expander_WaitMs(unsigned ms) { waits += (int)ms; }
+
+int Pmr171Si5351_Ready(void)
+{
+    if (ready_late > 0) { ready_late--; return -1; }
+    return ready_rc;
+}
 
 static void check(int ok, const char *what, double v)
 {
@@ -50,6 +65,22 @@ static int start(int ours, wr_t *w, const OscillatorInterface_t **o)
     memcpy(w, wlog, sizeof wlog);
     *o = osc;
     return nlog;
+}
+
+/* takes the start's extra writes (the table's power-on rows) off the front of w: each one there, in
+ * the table's order and at its value, before anything else; returns the writes left */
+static int rest_off(wr_t *w, int n)
+{
+    int k = 0;
+    for (unsigned i = 0; i < SI5351_REST_N; i++) {
+        if (si5351_rest[i].src != SI5351_SRC_POWER_ON) continue;
+        check(k < n && w[k].reg == si5351_rest[i].reg && w[k].len == 1
+              && (w[k].val[0] & si5351_rest[i].mask) == si5351_rest[i].val, "the start's extra write", si5351_rest[i].reg);
+        k++;
+    }
+    if (k > n) return 0;
+    memmove(w, w + k, (size_t)(n - k) * sizeof *w);
+    return n - k;
 }
 
 static int same_writes(const wr_t *a, int na, const wr_t *b, int nb)
@@ -80,6 +111,7 @@ int main(void)
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
     check(no > 0, "present: the old driver writes", no);
+    nn = rest_off(wn, nn);
     check(same_writes(wo, no, wn, nn), "present: the same start-up writes", nn);
     check(oo == &osc_si5351a && on == &osc_pmr171, "present: osc set", 0);
     check(Si5351a_IsPresent() && Pmr171Osc_IsPresent(), "present", 0);
@@ -130,7 +162,19 @@ int main(void)
     /* a second start-up (after the PPM and changes) writes the same again */
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
+    nn = rest_off(wn, nn);
     check(same_writes(wo, no, wn, nn), "second start-up: the same writes", nn);
+
+    /* clk-read: a chip that answers late is waited for, SI5351_TRIES probes in all; the record says so */
+    ready_late = (int)SI5351_TRIES - 1;
+    waits = 0;
+    (void)start(1, wn, &on);
+    check(on == &osc_pmr171 && waits == (int)SI5351_TRIES - 1, "late: found", waits);
+    check(pmr171_clkstart[0] == PMR171_CLKSTART_MAGIC && pmr171_clkstart[2] == (SI5351_TRIES | 1u << 8)
+          && (pmr171_clkstart[1] & 0xFFFFFF00u) == 0 && (pmr171_clkstart[1] & 0xFF) > 0, "late: the record", pmr171_clkstart[1]);
+    ready_late = (int)SI5351_TRIES;
+    nn = start(1, wn, &on);
+    check(on == NULL && nn == 0 && pmr171_clkstart[2] == SI5351_TRIES && pmr171_clkstart[1] == 0, "too late: absent", nn);
 
     printf("osc-own: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

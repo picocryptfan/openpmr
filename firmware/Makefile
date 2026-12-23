@@ -14,7 +14,7 @@ TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
 EXP      = softi2c/softi2c.c expander/expander.c
 RFP      = rfpath/rfpath.c
-SIP      = si5351/si5351_plan.c
+SIP      = si5351/si5351_plan.c si5351/si5351_regs.c
 KEY      = keys/keys.c keys/keys_map.c
 SPL      = spipll/spipll.c
 RXP      = rxpanel/rxpanel.c rxpanel/cwpanel.c
@@ -881,6 +881,14 @@ build/test_spkvol: codec/spkvol.c test/test_spkvol.c | build
 build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub \
 	  -I$(dir $(SI5351)) -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_si5351.c $(SIP) $(TUN) -lm -o $@
+
+# clk-read: the registers the start leaves out, the checked start, on a chip in RAM
+test: run-clkregs
+.PHONY: run-clkregs
+run-clkregs: build/test_clkregs
+	timeout 60 ./build/test_clkregs
+build/test_clkregs: test/test_clkregs.c test/si5351_chip.h $(SIP) $(wildcard si5351/*.h) | build
+	$(CC) $(CFLAGS) test/test_clkregs.c $(SIP) -o $@
 
 # the glue is built from a copy so its includes come from the host stubs, not its own folder
 build/test_osc_own: test/test_osc_own.c $(OSCG_SRC) $(dir $(OSCG_SRC))pmr171_osc_glue.h $(SIP) $(TUN) $(SI5351) | build

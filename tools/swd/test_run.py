@@ -2759,6 +2759,24 @@ def test_diag_scope_frames_dropped():
     assert run.DIAG_WORDS_SC == 23
 
 
+def test_diag_clock_chip_start():
+    """clk-read: pmr171_clkstart, the Si5351's writes at the start; a failed one or no answer is a problem."""
+    run = load_run()
+    a = 0x24000400
+    say = lambda *w: run.clks_lines([(a, 4, list(w))], {"clks": a})
+    ok = say(run.CLKS_MAGIC, 16, 1 | 1 << 8)
+    assert ok == ["clock chip start: 0 writes failed of 16, 0 tried again; answered at probe 1"]
+    assert run.problems_of(ok) == {}
+    bad = say(run.CLKS_MAGIC, 16 | 4 << 8 | 2 << 16 | 15 << 24, 2 | 1 << 8)
+    assert bad == ["clock chip start: 2 writes failed of 16, 4 tried again, the first at register 15; answered at probe 2"]
+    assert "clock chip writes failed 2" in run.problems_line(bad, {})
+    gone = say(run.CLKS_MAGIC, 0, 3)
+    assert gone == ["clock chip start: no answer in 3 probes, nothing written"]
+    assert "clock chip: no answer in 3 probes" in run.problems_line(gone, {})
+    assert "has not run" in say(0, 0, 0)[0]
+    assert run.clks_lines([], {"clks": None}) == []
+
+
 def test_ft8_mode_writes_only_its_byte():
     run = load_run()
     a = 0x2400AE39
