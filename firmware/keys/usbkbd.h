@@ -18,6 +18,9 @@ typedef struct { uint8_t kind, code, is_long, row; } ukb_act_t;
 /* What a key does as it goes down (a HID usage). The arrows give UKB_NONE: they are held keys (ukb_t.held). */
 ukb_act_t ukb_key(uint8_t usage, int alt);
 
+/* The letter ST's decoder gave for a key: 0 for anything the radio's texts can't hold (HOME gave a carriage return). */
+char ukb_letter(uint8_t c);
+
 #define UKB_Q    8u
 #define UKB_TEXT_MAX 100u
 typedef struct {

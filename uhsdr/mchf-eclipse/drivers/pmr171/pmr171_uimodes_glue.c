@@ -298,6 +298,11 @@ static void ft_send(uint8_t what)
         s.msg = "Sends from here: FT8 and FT4 only";
         return;
     }
+    if (Pmr171UiKeys_KbdNoTx())
+    {
+        s.msg = PMR171_KBD_NO_TX;
+        return;
+    }
     uint8_t act = OPROTO_FT8_CQ;
     uint16_t hz = FT_CQ_HZ;
     const char *t = "";

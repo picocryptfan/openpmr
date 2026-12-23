@@ -6,7 +6,7 @@
 
 /* HID usages (the keyboard page), under names of their own: ST's header has KEY_ names too */
 enum { U_ROLLOVER = 0x01, U_ENTER = 0x28, U_ESC = 0x29, U_BACK = 0x2A, U_TAB = 0x2B, U_F1 = 0x3A, U_F5 = 0x3E, U_F10 = 0x43,
-       U_F12 = 0x45, U_RIGHT = 0x4F, U_LEFT = 0x50, U_DOWN = 0x51, U_UP = 0x52, U_KP_ENTER = 0x58 };
+       U_F12 = 0x45, U_RIGHT = 0x4F, U_LEFT = 0x50, U_DOWN = 0x51, U_UP = 0x52, U_KP_ENTER = 0x58, U_MODS = 0xE0 };
 
 /* F5: the front panel has no IF gain key, so it is RF's panel at its IF gain row. F7: the Spectrum panel, BW held, as the stock. */
 static const ukb_act_t f_keys[10] = {
@@ -39,10 +39,12 @@ ukb_act_t ukb_key(uint8_t u, int alt)
     case U_TAB:  a.kind = alt ? UKB_NONE : UKB_TX; break;
     case U_ESC:  a.kind = UKB_ESC; break;
     case U_BACK: a.kind = UKB_BACK; break;
-    default:     a.kind = UKB_TEXT; break;
+    default:     a.kind = u < U_MODS ? UKB_TEXT : UKB_NONE; break;   /* ST's letter table ends with the modifiers */
     }
     return a;
 }
+
+char ukb_letter(uint8_t c) { return c >= 0x20 && c <= 0x7E ? (char)c : '\0'; }
 
 void ukb_reset(ukb_t *k) { memset(k, 0, sizeof *k); }
 

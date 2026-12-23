@@ -760,7 +760,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     }
     case ST_R_BEACON_ON:   /* a TX row: starting it keys up; why it can't, on the page */
-        if (v && !Pmr171CwBeacon_Running()) { const char *why = Pmr171CwBeacon_Start(); if (why) { refused = why; return 1; } }
+        if (v && !Pmr171CwBeacon_Running()) { const char *why = Pmr171UiKeys_KbdNoTx() ? PMR171_KBD_NO_TX : Pmr171CwBeacon_Start(); if (why) { refused = why; return 1; } }
         else if (!v) Pmr171CwBeacon_Stop();
         break;
     case ST_R_BEACON_MODE: pmr171_cw_beacon_mode = (uint8_t)v; break;
@@ -2918,7 +2918,8 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
 #ifndef PMR171_RX_ONLY
         if (o.tx && s.view == UA_V_SWR)   /* MENU: one sweep, DOT: live; either stops a running one */
         {
-            s.msg = Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
+            s.msg = Pmr171UiKeys_KbdNoTx() && !Pmr171SwrSweep_Running() ? PMR171_KBD_NO_TX
+                  : Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
             draw_swr();
             break;
         }

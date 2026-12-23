@@ -230,6 +230,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
         ev = keys_panel_only(&km_state, ev);   /* a link's press, one held from before too, reaches nothing */
 #endif
     ukb_act_t kbd = { UKB_NONE, 0, 0, 0 };     /* usb-kbd: a USB keyboard's front key, as one whole press of the panel's */
+    bool by_kbd = false;                       /* the key is a USB keyboard's: it starts no send (Pmr171UiKeys_KbdNoTx) */
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     if (ev.kind == KEYS_EV_NONE && Pmr171UsbKbd_Take(&kbd))
     {
@@ -237,6 +238,10 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
         ev.code = kbd.kind == UKB_ACALL ? (uint8_t)(KEY_DIGIT0 + kbd.code) : kbd.code;   /* A-CALL: its digit held */
         km_phys |= 1ul << ev.code;             /* it stops what any panel key stops */
     }
+    static uint32_t arrows;                    /* the keyboard's arrows, from the press to its last event */
+    arrows |= Pmr171UsbKbd_Held();
+    by_kbd = kbd.kind == UKB_KEY || (kbd.kind == UKB_NONE && ev.kind != KEYS_EV_NONE && ev.code < 32u && (arrows >> ev.code & 1u));
+    arrows &= Pmr171UsbKbd_Held() | km_state.stable | (km_dbl.code < 32u ? 1ul << km_dbl.code : 0u);
 #endif
     const int ev_panel = kbd.kind != UKB_NONE || keys_from_panel(&km_state, ev.code);
     if (km_state.active != km_active)   /* a new press is stable: it began a debounce time ago */
@@ -287,10 +292,10 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
         case UK_R_CHAN: Pmr171ChanUi_KeyEvent((uint8_t)ev.kind, ev.code); break;
         case UK_R_CHAN_MAP: Pmr171UiKeys_ChanKey(held, ev.code); break;
         case UK_R_OURS:
-            Pmr171UiKeys_Kbd(kbd.row, kbd.kind == UKB_ACALL ? kbd.code : 0u);
+            Pmr171UiKeys_Kbd(by_kbd, kbd.row, kbd.kind == UKB_ACALL ? kbd.code : 0u);
             if (ev.kind == KEYS_EV_DOUBLE) Pmr171UiKeys_Double(ev.code);
             else Pmr171UiKeys_Event(held, ev.code);
-            Pmr171UiKeys_Kbd(0u, 0u);
+            Pmr171UiKeys_Kbd(false, 0u, 0u);
             break;
         default: break;   /* the rest do nothing */
         }
@@ -304,6 +309,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
 #else
     (void)ev;
     (void)ev_panel;
+    (void)by_kbd;
 #endif
     /* UHSDR's raw key reads (UiDriver_IsButtonPressed, Keypad_IsKeyPressed) see no key:
      * every key is ours (legacy-keys). */

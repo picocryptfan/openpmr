@@ -47,8 +47,9 @@ _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int
 static uk_state_t st;
 static bool ready, uhsdr_has, bar_shown;
 static uint32_t last_tick;
-static struct { uint8_t key, is_long; int8_t arg; uint8_t link, row, slot; } q[8];   /* link: the press was a link's; row, slot: Pmr171UiKeys_Kbd */
+static struct { uint8_t key, is_long; int8_t arg; uint8_t link, kbd, row, slot; } q[8];   /* link: the press was a link's; row, slot: Pmr171UiKeys_Kbd */
 static uint8_t kbd_row, kbd_slot;
+static bool kbd_key, kbd_now;   /* the key going in, and the one a screen has, is a USB keyboard's */
 static bool uk_link;   /* is_long: 0 short, 1 long, 2 double */
 static uint8_t qh, qt, last_act = 0xffu;   /* last_act: enc-step part 2, the act apply() gave */
 static mv_key_t bar[4];
@@ -66,16 +67,20 @@ static void push(unsigned key, uint8_t is_long, int arg)
     q[qh].is_long = is_long;
     q[qh].arg = (int8_t)(arg > 100 ? 100 : arg < -100 ? -100 : arg);
     q[qh].link = uk_link;
+    q[qh].kbd = kbd_key;
     q[qh].row = kbd_row;
     q[qh].slot = kbd_slot;
     qh = n;
 }
 
-void Pmr171UiKeys_Kbd(uint8_t row, uint8_t slot)
+void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot)
 {
+    kbd_key = key;
     kbd_row = row;
     kbd_slot = slot;
 }
+
+bool Pmr171UiKeys_KbdNoTx(void) { return kbd_now; }
 
 void Pmr171UiKeys_FromLink(bool link)
 {
@@ -1085,6 +1090,7 @@ void Pmr171UiKeys_Poll(void)
         const int a = q[qt].arg;
         const bool from_link = q[qt].link != 0;
         const uint8_t row = q[qt].row, slot = q[qt].slot;
+        kbd_now = q[qt].kbd != 0;
         qt = (uint8_t)((qt + 1u) & 7u);
 #ifndef PMR171_RX_ONLY
         if (tx_watch(0u, true))
@@ -1131,6 +1137,7 @@ void Pmr171UiKeys_Poll(void)
             Pmr171UiModes_Cover();   /* the list or panel the key opened shows over a mode's screen, and takes its keys */
         pressed = true;
     }
+    kbd_now = false;
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();

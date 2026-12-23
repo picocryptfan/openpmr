@@ -186,7 +186,7 @@ const char *Pmr171UsbKbd_Poll(void)
 #endif
             case UKB_ESC: escape(); break;
             case UKB_BACK: if (text_open()) text_put('\b'); else UiDriver_TextMsgClear(); break;
-            case UKB_TEXT: letter((char)USBH_HID_GetASCIICode(k, fresh[i])); break;
+            case UKB_TEXT: letter(ukb_letter(USBH_HID_GetASCIICode(k, fresh[i]))); break;
             default: break;
             }
         }
