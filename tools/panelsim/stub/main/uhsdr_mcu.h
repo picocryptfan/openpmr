@@ -58,4 +58,11 @@ void GPIO_SetBits(GPIO_TypeDef *PORT, uint32_t PINS);
 void GPIO_ResetBits(GPIO_TypeDef *PORT, uint32_t PINS);
 void GPIO_ToggleBits(GPIO_TypeDef *PORT, uint32_t PINS);
 
+/* a user program has no interrupt masks (qemu stops at MRS PRIMASK) and is never in an interrupt */
+#define __get_PRIMASK()  0u
+#define __set_PRIMASK(m) ((void)(m))
+#define __disable_irq()  ((void)0)
+#define __enable_irq()   ((void)0)
+#define __get_IPSR()     0u
+
 #endif

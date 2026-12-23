@@ -49,9 +49,9 @@ int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_p
 int Pmr171Oproto_Asking(void) { return sim_prompt; }
 int Pmr171Bt_MicAsking(void) { return 0; }
 /* the TX image's panel sends and the PTT count (pmr171_ft8_glue.c, pmr171_cwtext_glue.c aren't built here) */
-int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
+__attribute__((weak)) int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
 { (void)port; (void)action; (void)parity; (void)hz; (void)t; (void)n; return -1; }
-int Pmr171Ft8_PanelStop(void) { return 0; }
+__attribute__((weak)) int Pmr171Ft8_PanelStop(void) { return 0; }
 const char *Pmr171Ft8_PanelEnded(void) { return NULL; }
 uint32_t Pmr171Ptt_Presses(void) { return 0; }
 
@@ -157,10 +157,10 @@ int UiDriver_Pmr171Action(int action) { (void)action; return 0; }
 uint8_t pmr171_gps_clock;
 
 /* ptt-stops-send: no PTT line here, so nothing is stopped or dropped */
-void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
-_Bool Pmr171PttStop_Taken(void) { return 0; }
-_Bool Pmr171PttStop_Drops(void) { return 0; }
-const char *Pmr171PttStop_Note(void) { return getenv("SIM_PTTSTOP") ? "stopped: let go, then press to talk" : 0; }   /* SIM_PTTSTOP=1: any scene with the note up */
+__attribute__((weak)) void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
+__attribute__((weak)) _Bool Pmr171PttStop_Taken(void) { return 0; }
+__attribute__((weak)) _Bool Pmr171PttStop_Drops(void) { return 0; }
+__attribute__((weak)) const char *Pmr171PttStop_Note(void) { return getenv("SIM_PTTSTOP") ? "stopped: let go, then press to talk" : 0; }   /* SIM_PTTSTOP=1: any scene with the note up */
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)

@@ -8,6 +8,8 @@
  */
 #include "keyer.h"
 #include "pmr171_keyer_glue.h"
+/* a stand-in the usbkbd run replaces with the real file or its own (kbd.c, mainbuild.py) */
+#define SIM_WEAK __attribute__((weak))
 #include <string.h>
 /* what each pointer stub returns: 4 KB of zeros (an empty string, a zeroed struct) */
 static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
@@ -172,7 +174,7 @@ const char* Keypad_GetLabelOfButton(uint32_t id_button) { return (const char*)si
 bool Keypad_IsAnyKeyPressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool Keypad_IsKeyPressed(uint32_t key_num) { bool r; memset(&r, 0, sizeof r); return r; }
 uint32_t Keypad_KeyStates(void) { uint32_t r; memset(&r, 0, sizeof r); return r; }
-void Keypad_Scan(void) { }
+SIM_WEAK void Keypad_Scan(void) { }
 void MX_USB_HOST_Process(void) { }
 void Psk_Modem_Init(uint32_t output_sample_rate) { }
 psk_modulator_t Psk_Modulator_GetState(void) { psk_modulator_t r; memset(&r, 0, sizeof r); return r; }
@@ -205,16 +207,16 @@ uint8_t pmr171_olivia_pair = 6;
 uint8_t pmr171_ft8_wd = 6, pmr171_decoder, pmr171_wefax_lpm = 2, pmr171_wefax_ioc;   /* settings-move-7: the table's rows, their defaults */
 uint16_t pmr171_olivia_centre = 1500;
 void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (cap) { strncpy(out, "OLIVIA 32/1000", cap - 1u); out[cap - 1u] = 0; } }
-volatile pmr171_linkdiag_t pmr171_linkdiag;   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
-volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
-uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
-uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
-int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
-void Pmr171Keys_DialDone(int lo_written) { (void)lo_written; }
+SIM_WEAK volatile pmr171_linkdiag_t pmr171_linkdiag;   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
+SIM_WEAK volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
+SIM_WEAK uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
+SIM_WEAK uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
+SIM_WEAK int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
+SIM_WEAK void Pmr171Keys_DialDone(int lo_written) { (void)lo_written; }
 uint8_t Pmr171Olivia_Refused(void) { return 0; }
-uint8_t USBH_HID_GetASCIICode(HID_KEYBD_Info_TypeDef *info, uint32_t idx) { uint8_t r; memset(&r, 0, sizeof r); return r; }
-HID_TypeTypeDef USBH_HID_GetDeviceType(USBH_HandleTypeDef *phost) { HID_TypeTypeDef r; memset(&r, 0, sizeof r); return r; }
-HID_KEYBD_Info_TypeDef * USBH_HID_GetKeybdInfo(USBH_HandleTypeDef *phost) { return (HID_KEYBD_Info_TypeDef *)sim_zero; }
+SIM_WEAK uint8_t USBH_HID_GetASCIICode(HID_KEYBD_Info_TypeDef *info, uint32_t idx) { uint8_t r; memset(&r, 0, sizeof r); return r; }
+SIM_WEAK HID_TypeTypeDef USBH_HID_GetDeviceType(USBH_HandleTypeDef *phost) { HID_TypeTypeDef r; memset(&r, 0, sizeof r); return r; }
+SIM_WEAK HID_KEYBD_Info_TypeDef * USBH_HID_GetKeybdInfo(USBH_HandleTypeDef *phost) { return (HID_KEYBD_Info_TypeDef *)sim_zero; }
 
 /* ---- set by hand ---- */
 #include "usbh_core.h"
@@ -404,7 +406,7 @@ void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= 8u ? mode : 0u;
 /* The channel and scan glue isn't built here: its settings (ids 491, 554-560) and its key entry. */
 #include "pmr171_chanui_glue.h"
 volatile uint32_t pmr171_nb_pulses;    /* pmr171_nb.c, not built here: the DSP pop-up shows 0 pulses */
-uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
+SIM_WEAK uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
 const char *Pmr171Sat_Tick(uint32_t ms) { (void)ms; return NULL; }   /* pmr171_sat_glue.c, not built here: no tracking on the panel */
 uint8_t Pmr171Sat_Count(void) { return 0; }   /* SAT LIST: no sets on the panel */
 void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
@@ -416,16 +418,16 @@ void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
     buf[k] = 0;
 }
 void Pmr171Sat_Pick(uint8_t row) { (void)row; }
-uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
-uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
-void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
-void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
-int Pmr171ChanUi_TxOff(void) { return 0; }
-int Pmr171ChanUi_Scanning(void) { return 0; }   /* no scan runs in a scene */
-int Pmr171ChanUi_KeyUpWait(void) { return 0; }   /* recall-keyed-8: no scan or request waiting */
-void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital) { (void)hz; (void)dmod; (void)digital; }   /* no channel: the VFO's own as given */
-void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (void)dial_hz; (void)taken; (void)back; }   /* recall-follow-2 */
-void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
+SIM_WEAK uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
+SIM_WEAK uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
+SIM_WEAK void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
+SIM_WEAK void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
+SIM_WEAK int Pmr171ChanUi_TxOff(void) { return 0; }
+SIM_WEAK int Pmr171ChanUi_Scanning(void) { return 0; }   /* no scan runs in a scene */
+SIM_WEAK int Pmr171ChanUi_KeyUpWait(void) { return 0; }   /* recall-keyed-8: no scan or request waiting */
+SIM_WEAK void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital) { (void)hz; (void)dmod; (void)digital; }   /* no channel: the VFO's own as given */
+SIM_WEAK void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (void)dial_hz; (void)taken; (void)back; }   /* recall-follow-2 */
+SIM_WEAK void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
@@ -708,9 +710,9 @@ void Pmr171Fm_Screen(fa_screen_t *o)
     o->open = 1; o->rssi = 42; o->stereo = 1; o->vol = 6; o->preset = -1;
     o->freq = 10110;
 }
-const char *Pmr171CwBeacon_Start(void) { return NULL; }
-void Pmr171CwBeacon_Stop(void) { }
-int Pmr171CwBeacon_Running(void) { return 0; }
+SIM_WEAK const char *Pmr171CwBeacon_Start(void) { return NULL; }
+SIM_WEAK void Pmr171CwBeacon_Stop(void) { }
+SIM_WEAK int Pmr171CwBeacon_Running(void) { return 0; }
 const char *Pmr171Koch_Start(void) { return NULL; }
 void Pmr171Koch_Stop(void) { }
 int Pmr171Koch_Running(void) { return 0; }
@@ -727,7 +729,7 @@ volatile uint32_t pmr171_txr_count;
 volatile uint8_t pmr171_txr_last;
 volatile uint32_t pmr171_txpr_trip_count;   /* acall-trip: the protection glue's trip count, not built in either */
 volatile uint8_t pmr171_txpr_trip_last;
-int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
+SIM_WEAK int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
@@ -761,8 +763,14 @@ uint32_t Pmr171Keyer_RecStop(void) { return 0u; }
 int Pmr171Keyer_Play(unsigned slot) { (void)slot; return KEYER_EBAD; }
 void Pmr171Keyer_PlayStop(void) {}
 void Pmr171Keyer_Stop(void) {}
-int Pmr171Keyer_Send(unsigned slot, unsigned loop) { (void)slot; (void)loop; return KEYER_EBAD; }
+SIM_WEAK int Pmr171Keyer_Send(unsigned slot, unsigned loop) { (void)slot; (void)loop; return KEYER_EBAD; }
 uint8_t Pmr171Bt_Family(void) { pmr171_bt_music_vol = 9; return 2; }
 void Pmr171Cat_SetSplit(int on) { (void)on; }   /* dead-keys: the SPLIT key calls it (pmr171_cat_glue.c); a no-op here, no scene presses SPLIT */
 
 uint16_t pmr171_meter_scale = 100;   /* tx-meter */
+/* usb-kbd-2: what #387 and #368 call and this build has not: no USB keyboard, no TUNE, no RTTY over in a scene */
+#include "pmr171_usbkbd_glue.h"
+SIM_WEAK const char *Pmr171UsbKbd_Poll(void) { return NULL; }
+SIM_WEAK void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
+SIM_WEAK _Bool Pmr171PttStop_Carrier(void) { return 0; }
+bool Rtty_Modulator_Sending(void) { return false; }

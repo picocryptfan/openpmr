@@ -12,6 +12,7 @@ SIM = ROOT / "tools" / "panelsim"
 FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim" / "main"
 RELAY_OUT = ROOT / "build" / "panelsim" / "main-relays"   # relays-on-2: the build with PMR171_TUNER_RELAYS
+KBD_OUT = ROOT / "build" / "panelsim" / "main-kbd"   # usb-kbd-2: OUT's objects, with the real key scan, USB keyboard, PTT stop and channels list over their stand-ins
 RELAY_SRC = {"pmr171_tuner_glue.c", "sim_main.c", "stubs.c"}   # the files that read the flag; the rest reused from OUT
 
 # fork code that runs for real
@@ -61,6 +62,13 @@ WARN = ["-Wall", "-Wuninitialized", "-Wextra", "-Wno-unused-parameter", "-Wno-un
 # the stub (same include guard) goes in first and the fork's copy is then skipped
 PRE = ["-include", str(SIM / "stub" / "main" / "uhsdr_mcu.h")]
 NO_PRE = {"eepromcal.c"}  # pwr-table: portable cores with no HAL include, built as the firmware builds them: the header's PWR (the H7 power block) clashes with eepromcal.c's own
+
+KBD_SRC = [FORK / "drivers/pmr171" / n for n in ("pmr171_keys_glue.c", "pmr171_usbkbd_glue.c", "pmr171_pttstop_glue.c", "pmr171_chanui_glue.c")] + \
+          [FORK / "drivers/usb/host/class/HID/Src" / n for n in ("usbh_hid.c", "usbh_hid_keybd.c", "usbh_hid_parser.c")] + \
+          [ROOT / "firmware" / n for n in ("keys/keys.c", "keys/keys_map.c", "keys/usbkbd.c", "chanui/chanui.c", "scan/scan.c", "channel/channel_manager.c", "memmap/memmap.c")] + \
+          [SIM / "main" / "kbd.c"]
+# every way a key can ask for TX, counted in kbd.c (a stand-in counts its own)
+KBD_WRAP = ["RadioManagement_Request_TxOn", "RadioManagement_Request_TxOnKeyboard", "RadioManagement_Request_TxOnCat", "RadioManagement_Tune", "Pmr171SwrSweep_Start", "Pmr171Tuner_Busy"]
 
 
 def dirs(mak, var):
@@ -114,6 +122,30 @@ def build(relays=False):
         und = sorted(set(re.findall(r"undefined reference to `([^']+)'", r.stderr)))
         return False, fork_w, own_w, "link: %d undefined: %s\n%s" % (len(und), " ".join(und), r.stderr[-600:] if not und else "")
     return True, fork_w, own_w, str(elf)
+
+
+def build_kbd():
+    """Returns (ok, warnings, message), after build(): the usbkbd run (kbd.c)."""
+    KBD_OUT.mkdir(parents=True, exist_ok=True)
+    inc, objs, warn = includes(), [], []
+    for src in KBD_SRC:
+        obj = KBD_OUT / (src.name + ".o")
+        cmd = ["arm-none-eabi-gcc", *MACH, "-std=gnu11", "-O2", "-g", "-ffunction-sections", "-fdata-sections", *DEFS, "-DPMR171_CAT",
+               *inc, *WARN, *PRE, "-c", str(src), "-o", str(obj)]
+        r = subprocess.run(cmd, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        warn += [l for l in r.stderr.splitlines() if "warning:" in l and "/usb/host/" not in l]   # ST's files as ST wrote them
+        if r.returncode != 0:
+            return False, warn, "compile %s:\n%s" % (src.name, "\n".join(r.stderr.splitlines()[:12]))
+        objs.append(str(obj))
+    elf = KBD_OUT / "sim_main.elf"
+    # OUT's objects by name: a file left there by an older build is not linked
+    main = [str(OUT / (pathlib.Path(s).name + ".o")) for s in [*FORK_SRC, "sim_lcd.c", *TXPOLICY, *TUNE, *TXPROTECT, *FWUPDATE, *MAINVIEW, *UIPORT, *KEYS, *DSP_SRC, *OWN_SRC]]
+    r = subprocess.run(["arm-none-eabi-gcc", *MACH, "-nostartfiles", "-Wl,--gc-sections", "-Wl,-Ttext-segment=0x10000", *["-Wl,--wrap=" + w for w in KBD_WRAP],
+                        *objs, *main, "-o", str(elf), "-lm"], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if r.returncode != 0:
+        und = sorted(set(re.findall(r"undefined reference to `([^']+)'", r.stderr)))
+        return False, warn, "link: %d undefined: %s\n%s" % (len(und), " ".join(und), "" if und else r.stderr[-900:])
+    return True, warn, str(elf)
 
 
 if __name__ == "__main__":
