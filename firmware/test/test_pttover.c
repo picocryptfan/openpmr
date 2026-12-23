@@ -709,6 +709,16 @@ static void tab_cw(void)
             if (kb_in) { kbd_key(4); for (int i = 0; i < 100; i++) { prun(10, 1); again += tx() || ts.ptt_req; } }
         }
     CHECK(n > 40 && !early && !unkeyed && !dropped && !stays && !again && !left, "CW and TAB: %d: letters keyed %d, TAB didn't %d, TX off before its end %d, left on %d, keyed again %d, text left %d", n, early, unkeyed, dropped, stays, again, left);
+    /* the text all sent, and nothing typed for 10 s: TAB still holds TX, a letter typed then goes out, TAB ends it */
+    begin(M_CW, CW_KEYER_MODE_IAM_B); kb_in = true; prun(50, 1); kbd_key(KEY_TAB); prun(300, 1); kbd_key(4); kbd_key(5);
+    int sent = 0;
+    for (int i = 0; i < 6000 && !sent; i++) { prun(10, 1); sent = !DigiModes_TxBufferHasData() && !CwGen_SenderBusy(); }
+    prun(10000, 1);
+    const bool idle = tx();
+    kbd_key(4); prun(30, 1);
+    const bool more = CwGen_SenderBusy();
+    kbd_key(KEY_TAB); const int end = off_after(1000, 1);
+    CHECK(sent && idle && more && end >= 0, "CW, TAB's over with nothing typed: sent %d, held %d, a letter then goes out %d, TAB ends it %d ms", sent, idle, more, end);
     begin(M_CW, CW_KEYER_MODE_STRAIGHT); kb_in = true; prun(50, 1); kbd_key(4); kbd_key(KEY_TAB); prun(500, 1);
     CHECK(!tx() && !ts.ptt_req, "CW with a straight key: TAB keys nothing");
 }
