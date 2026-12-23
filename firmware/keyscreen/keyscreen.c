@@ -68,6 +68,31 @@ static int type_key(ks_state_t *s, int k, uint32_t now)
     return KS_A_FIELD;
 }
 
+/* usb-kbd: a USB keyboard's character: the keypad's own set only, so another radio's keypad can type the same */
+static int type_char(ks_state_t *s, char c)
+{
+    char *buf = s->field ? s->pass : s->net;
+    uint8_t *len = s->field ? &s->pass_len : &s->net_len;
+    close_letter(s);
+    if (!s->field && c >= 'a' && c <= 'z')
+        c = (char)(c - 'a' + 'A');
+    int ok = 0;
+    for (int k = 0; k < 10 && c != 0; k++)
+        ok |= strchr((s->field ? g_pass : g_net)[k], c) != NULL;
+    if (!ok) {
+        s->msg = s->field ? "Small letters, 0-9 and . - / only" : "Letters, 0-9 and . - / only";
+        return KS_A_MSG;
+    }
+    if (*len >= (s->field ? KS_PASS_MAX : CRYPT_NET_MAX)) {
+        s->msg = s->field ? "The passphrase is full" : "Net names are 12 letters at most";
+        return KS_A_MSG;
+    }
+    buf[(*len)++] = c;
+    buf[*len] = 0;
+    s->msg = NULL;
+    return KS_A_FIELD;
+}
+
 static int make(ks_state_t *s)
 {
     close_letter(s);
@@ -147,6 +172,7 @@ int ks_press(ks_state_t *s, unsigned key, int is_long, int arg, uint32_t now, co
             return KS_A_FIELD;
         }
         case UK_MENU: return make(s);
+        case UK_CHAR: return arg == '\b' ? ks_press(s, UK_LR, 0, -1, now, io) : type_char(s, (char)arg);
         default: s->msg = "Not used here"; return KS_A_MSG;
         }
     case KS_MAKING:

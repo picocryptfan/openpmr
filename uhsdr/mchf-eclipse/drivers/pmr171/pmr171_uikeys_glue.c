@@ -47,7 +47,9 @@ _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int
 static uk_state_t st;
 static bool ready, uhsdr_has, bar_shown;
 static uint32_t last_tick;
-static struct { uint8_t key, is_long; int8_t arg; uint8_t link; } q[8];   /* link: the press was a link's */
+static struct { uint8_t key, is_long; int8_t arg; uint8_t link, kbd, row, slot; } q[8];   /* link: the press was a link's; row, slot: Pmr171UiKeys_Kbd */
+static uint8_t kbd_row, kbd_slot;
+static bool kbd_key, kbd_now;   /* the key going in, and the one a screen has, is a USB keyboard's */
 static bool uk_link;   /* is_long: 0 short, 1 long, 2 double */
 static uint8_t qh, qt, last_act = 0xffu;   /* last_act: enc-step part 2, the act apply() gave */
 static mv_key_t bar[4];
@@ -65,8 +67,20 @@ static void push(unsigned key, uint8_t is_long, int arg)
     q[qh].is_long = is_long;
     q[qh].arg = (int8_t)(arg > 100 ? 100 : arg < -100 ? -100 : arg);
     q[qh].link = uk_link;
+    q[qh].kbd = kbd_key;
+    q[qh].row = kbd_row;
+    q[qh].slot = kbd_slot;
     qh = n;
 }
+
+void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot)
+{
+    kbd_key = key;
+    kbd_row = row;
+    kbd_slot = slot;
+}
+
+bool Pmr171UiKeys_KbdNoTx(void) { return kbd_now; }
 
 void Pmr171UiKeys_FromLink(bool link)
 {
@@ -926,7 +940,7 @@ bool Pmr171UiKeys_TxStop(void)
 #endif
 }
 
-static void apply(unsigned key, uint8_t kind, int arg)
+static void apply(unsigned key, uint8_t kind, int arg, uint8_t row, uint8_t slot)   /* row, slot: a USB keyboard's, else 0 */
 {
     st.asleep = ts.lcd_blanking_flag;
     st.hz_now = df.tune_new;
@@ -935,6 +949,8 @@ static void apply(unsigned key, uint8_t kind, int arg)
         st.step = (uint8_t)si;
     limits();
     st.mode_now = (uint8_t)Pmr171ModeKey_Now();
+    if (slot > 4u)
+        arg = 4;   /* the stock's keyboard has A-CALL 5 too, the keypad 1-4: the same key job, its slot below */
     const uk_out_t o = kind == 2u ? uk_double(&st, key, arg) : uk_press(&st, key, kind == 1u, arg);
     last_act = (uint8_t)o.act;
     UiDriver_LcdBlankingStartTimer();
@@ -979,7 +995,12 @@ static void apply(unsigned key, uint8_t kind, int arg)
         break;
     case UK_A_PANEL:
         if (st.panel == UK_P_BAND || st.panel == UK_P_MODES) { list_drawn = -1; draw_list(); }   /* opened: the whole list */
-        else if (uk_panel(st.panel)) { list_drawn = -1; panel_load(); draw_panel(-1); }
+        else if (uk_panel(st.panel))
+        {
+            if (row != 0u && row < uk_panel(st.panel)->nrows)
+                st.row = row;   /* F5: the RF and IF panel at IF gain */
+            list_drawn = -1; panel_load(); draw_panel(-1);
+        }
         else st.msg = "That panel comes in a later image";
         break;
     case UK_A_APPS:        Pmr171UiApps_Open(); break;   /* the apps grid (pmr171_uiapps_glue.c) */
@@ -1005,7 +1026,7 @@ static void apply(unsigned key, uint8_t kind, int arg)
     case UK_A_CARRIER:     st.msg = carrier(); break;   /* long DOT: the carrier on, or off */
     case UK_A_AUTOCALL:    /* long 1-4 (the stock's): A-CALL's slot through A-CALL's own start, its TX check and its reasons */
         if (o.arg >= 1 && o.arg <= 4)
-            Pmr171UiApps_AcallSlot((unsigned)(o.arg - 1));
+            Pmr171UiApps_AcallSlot(slot ? slot - 1u : (unsigned)(o.arg - 1));
         break;
     case UK_A_RIT:         /* R/X (the stock's): RIT, XIT, off; R/X held sets the offsets; the strip shows it */
         rx_apply();
@@ -1068,6 +1089,8 @@ void Pmr171UiKeys_Poll(void)
         const bool l = kind == 1u;
         const int a = q[qt].arg;
         const bool from_link = q[qt].link != 0;
+        const uint8_t row = q[qt].row, slot = q[qt].slot;
+        kbd_now = q[qt].kbd != 0;
         qt = (uint8_t)((qt + 1u) & 7u);
 #ifndef PMR171_RX_ONLY
         if (tx_watch(0u, true))
@@ -1088,6 +1111,8 @@ void Pmr171UiKeys_Poll(void)
         if (k == UK_LR && !l && Pmr171Oproto_Asking() && Pmr171Oproto_PanelKey(a > 0))
             continue;   /* a link's or the mic's prompt is up: the radio's short RIGHT or LEFT answers it before any screen takes the key */
 #endif
+        if (slot != 0u && Pmr171UiApps_AcallKey(slot))
+            continue;   /* ALT+F1-F5 with an apps screen up: A-CALL's own slot key there, nothing on another */
         if (Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st) && !Pmr171UiModes_Key(k, l, a))
             continue;   /* the text or FT8 screen's own key (pmr171_uimodes_glue.c); else its main-screen job */
         if (Pmr171UiApps_Up())
@@ -1100,7 +1125,7 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* a link's accept, refusal or take-back: the link code checks the press */
 #endif
         last_act = 0xffu;
-        apply(k, kind, a);
+        apply(k, kind, a, row, slot);
         if (k == UK_ENC && !from_link)   /* enc-step part 2: what the press did and the step it left */
         {
             pmr171_knobdiag.stepped += last_act == (uint8_t)UK_A_NEXT_STEP;
@@ -1112,6 +1137,7 @@ void Pmr171UiKeys_Poll(void)
             Pmr171UiModes_Cover();   /* the list or panel the key opened shows over a mode's screen, and takes its keys */
         pressed = true;
     }
+    kbd_now = false;
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();
@@ -1127,6 +1153,34 @@ void Pmr171UiKeys_Poll(void)
     {
         bar_shown = on;
         Pmr171MainView_SetKeyBar(on);
+    }
+}
+
+bool Pmr171UiKeys_TextOpen(void)
+{
+    return ready && !ts.menu_mode && (Pmr171UiApps_Up() ? Pmr171UiApps_TextOpen() : st.entry_on != 0);
+}
+
+void Pmr171UiKeys_Char(char c)
+{
+    if (!Pmr171UiKeys_TextOpen())
+        return;
+    if (Pmr171UiApps_Up())
+    {
+        (void)Pmr171UiApps_Key(UK_CHAR, false, c);
+        return;
+    }
+    if (c >= '0' && c <= '9')          /* the typed frequency: the keypad's own keys */
+        push(UK_NUM, 0u, c - '0');
+    else if (c == '.')
+        push(UK_DOT, 0u, 0);
+    else if (c == '\b')
+    {
+        UiDriver_LcdBlankingStartTimer();
+        if (uk_entry_back(&st))
+            draw_entry();
+        else
+            UiDriver_FrequencyUpdateLOandDisplay(true);
     }
 }
 

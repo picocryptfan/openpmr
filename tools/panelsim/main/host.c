@@ -90,6 +90,7 @@ __attribute__((used, noreturn)) void host_entry(long* sp)
 {
     map(0x48000000u, 0x18000000u);  /* AHB and the D3 domain: the GPIO ports */
     map(0xE0000000u, 0x00100000u);  /* the core's own registers */
+    map(0x38000000u, 0x00001000u);  /* SRAM4: the SWD key's word (pmr171_keys_glue.c), read by the usbkbd run alone */
     __libc_init_array();
     host_exit(main((int)sp[0], (char**)&sp[1]));
 }

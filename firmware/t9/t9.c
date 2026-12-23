@@ -243,6 +243,15 @@ void t9_commit(t9_t *t)
     end_word(t);
 }
 
+bool t9_char(t9_t *t, char c)
+{
+    char s[2] = { c >= 'a' && c <= 'z' ? (char)(c - 'a' + 'A') : c, '\0' };
+    t9_commit(t);
+    if (!t9_allowed(t->alpha, s[0]) || t->len >= lim(t)) return false;
+    put(t, s);
+    return true;
+}
+
 void t9_tick(t9_t *t, uint32_t now_ms)
 {
     if (t->mt_key >= 0 && t9_mt_expired(t->mt_at, now_ms, t->mt_timeout_ms)) close_letter(t);

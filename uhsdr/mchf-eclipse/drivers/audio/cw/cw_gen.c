@@ -443,7 +443,7 @@ static uint32_t CwGen_GetBreakTime( )
 static void CwGen_BreakOver(void)
 {
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-    if (is_demod_rtty() || is_demod_psk())
+    if (is_demod_rtty() || is_demod_psk() || RadioManagement_KeyboardHolds()) // usb-kbd: a USB keyboard's CW over lasts until TAB
     {
         return;
     }
@@ -1217,6 +1217,11 @@ void CwGen_Over(cwgen_over_t at)
     {
         tap = 0; // in receive with no TX asked for: that key-up was refused or let go
     }
+}
+
+bool CwGen_OverEnds(void)
+{
+    return over_ends;
 }
 
 /* Something keyed or queued isn't sent yet, a paddle is down, or the break time after the last element runs */

@@ -760,7 +760,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         break;
     }
     case ST_R_BEACON_ON:   /* a TX row: starting it keys up; why it can't, on the page */
-        if (v && !Pmr171CwBeacon_Running()) { const char *why = Pmr171CwBeacon_Start(); if (why) { refused = why; return 1; } }
+        if (v && !Pmr171CwBeacon_Running()) { const char *why = Pmr171UiKeys_KbdNoTx() ? PMR171_KBD_NO_TX : Pmr171CwBeacon_Start(); if (why) { refused = why; return 1; } }
         else if (!v) Pmr171CwBeacon_Stop();
         break;
     case ST_R_BEACON_MODE: pmr171_cw_beacon_mode = (uint8_t)v; break;
@@ -2918,7 +2918,8 @@ bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg)
 #ifndef PMR171_RX_ONLY
         if (o.tx && s.view == UA_V_SWR)   /* MENU: one sweep, DOT: live; either stops a running one */
         {
-            s.msg = Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
+            s.msg = Pmr171UiKeys_KbdNoTx() && !Pmr171SwrSweep_Running() ? PMR171_KBD_NO_TX
+                  : Pmr171SwrSweep_Start(s.band_lo, s.band_hi, o.arg == 1);
             draw_swr();
             break;
         }
@@ -3116,6 +3117,20 @@ void Pmr171UiApps_Poll(bool home_free)
 void Pmr171UiApps_LocalTime(uint8_t* h, uint8_t* m)
 {
     st_local_hm(st_zone_q(pmr171_tz, pmr171_dst), h, m);
+}
+
+bool Pmr171UiApps_TextOpen(void)
+{
+    return Pmr171UiApps_Up() && !ma_q && (ua_text_open(&s) || (s.view == UA_V_KEYS && kscr.page == KS_ENTRY));
+}
+
+bool Pmr171UiApps_AcallKey(unsigned slot)
+{
+    if (!Pmr171UiApps_Up() || s.view == UA_V_LINKED)
+        return false;   /* the linked view closes on the key, which goes on, as the keypad's */
+    if (s.view == UA_V_ACALL && !s.acl_edit)
+        (void)Pmr171UiApps_Key(UK_NUM, false, (int)slot);
+    return true;
 }
 
 /* dead-keys: long 1-4 on the main screen: A-CALL opens as its tile does and starts the slot as its

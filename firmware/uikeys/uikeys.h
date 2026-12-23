@@ -20,6 +20,7 @@ enum uk_key {
     UK_TURN, UK_ENC, UK_MENU, UK_UD, UK_LR, UK_NUM, UK_MODE, UK_BAND, UK_BW, UK_AB,
     UK_SPLIT, UK_AF, UK_RF, UK_RX, UK_NR, UK_DSP, UK_PA, UK_TUNE, UK_DOT, UK_PWR, UK_KEYS
 };
+#define UK_CHAR 0x80u   /* usb-kbd: no key: a USB keyboard's character to an open text entry (arg, '\b' deletes) */
 enum uk_screen { UK_SCR_MAIN = 0, UK_SCR_CHAN, UK_SCREENS };   /* CHAN: channel mode's keys beside its codes */
 
 enum uk_act {
@@ -309,6 +310,8 @@ unsigned uk_mode_panel(unsigned m);
 void uk_panel_open(uk_state_t *s, unsigned panel);
 /* One key: short (is_long 0) or long. arg as uk_key_of_code, or the knob's detents. */
 uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg);
+/* usb-kbd: BACKSPACE in the typed frequency: its last digit goes, with none left the entry closes (0) */
+int uk_entry_back(uk_state_t *s);
 /* a list, panel or typed frequency is open: its keys, never a mode screen's (the WSPR trap, 4 Dec 2026) */
 int uk_covered(const uk_state_t *s);
 /* encoder-fix: whether something takes a knob turn's steps off the dial: a list or panel of ours (s),

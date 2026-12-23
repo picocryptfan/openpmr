@@ -61,8 +61,12 @@ enum { F_DC = 1, F_CS_HIGH = 2, F_OTHER_SEL_LOW = 4, F_NOT_MODE0 = 8 };
 
 static uint8_t rec[24u << 20];
 static size_t rec_len;
+void (*sim_spi_tap)(uint8_t b, int dc);   /* the usbkbd run (kbd.c): the panel's bytes go there, none recorded */
+int sim_spi_none;                           /* its random runs: nor there */
+int sim_kbd_run(const char* what) __attribute__((weak));
 static void put(uint8_t tag, uint8_t v)
 {
+    if (sim_spi_tap) { return; }
     if (rec_len + 2 > sizeof rec) { fprintf(stderr, "record full\n"); host_exit(2); }
     rec[rec_len++] = tag;
     rec[rec_len++] = v;
@@ -163,6 +167,7 @@ void MX_FMC_Init(void) { fprintf(stderr, "parallel bus started\n"); host_exit(2)
 
 static void spi_byte(uint8_t b)
 {
+    if (sim_spi_tap) { sim_spi_tap(b, level(PMR171_BOOT_LCD_DC_PORT, PMR171_BOOT_LCD_DC_PIN)); return; }
     uint8_t f = 0;
     if (level(PMR171_BOOT_LCD_DC_PORT, PMR171_BOOT_LCD_DC_PIN)) { f |= F_DC; }
     if (level(PMR171_BOOT_LCD_CS_PORT, PMR171_BOOT_LCD_CS_PIN)) { f |= F_CS_HIGH; }
@@ -177,6 +182,7 @@ HAL_StatusTypeDef HAL_SPI_TransmitReceive(SPI_HandleTypeDef* h, uint8_t* tx, uin
 {
     (void)timeout;
     if (h != &hspi2) { fprintf(stderr, "not SPI2\n"); host_exit(2); }
+    if (sim_spi_none) { memset(rx, 0, n); return HAL_OK; }
     for (uint16_t i = 0; i < n; i++) { spi_byte(tx[i]); rx[i] = 0; }
     return HAL_OK;
 }
@@ -224,7 +230,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "txoffnote", "mutenote", "bothnote", "usbkbd" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -1386,6 +1392,7 @@ int main(int argc, char** argv)
     UiDriver_SelectBandMemory(v, band->band_mode);
     UiDriver_FrequencyUpdateLOandDisplay(true);
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);    /* as AudioDriver_Init */
+    if (ui && !strcmp(ui, "usbkbd")) { return sim_kbd_run ? sim_kbd_run(argv[2]) : 2; }   /* usb-kbd-2: kbd.c, in its own build */
 
     /* the main loop for TICKS system ticks; the audio interrupt's part is done here:
      * the tick, the scope and waterfall rate counters, and a new block of samples */

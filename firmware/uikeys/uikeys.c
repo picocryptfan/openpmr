@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * uikeys: the key maps and key state (uikeys.h). */
+#include <string.h>
 #include "uikeys.h"
 #include "keys.h"
 #include "rxpanel.h"
@@ -503,6 +504,16 @@ unsigned uk_mode_heard(unsigned base, uint8_t v523, uint8_t vdec)
     static const uint8_t of_dec[8] = { UK_MODES, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX };
     if (vdec >= 1u && vdec <= 7u) return of_dec[vdec];
     return uk_mode_of(base, v523);
+}
+
+int uk_entry_back(uk_state_t *s)
+{
+    const size_t n = s->entry_on ? strlen(s->entry) : 0u;
+    if (n > 0)
+        s->entry[n - 1] = 0;
+    if (n <= 1)
+        s->entry_on = 0;
+    return s->entry_on;
 }
 
 int uk_covered(const uk_state_t *s) { return s->panel != UK_P_NONE || s->entry_on; }

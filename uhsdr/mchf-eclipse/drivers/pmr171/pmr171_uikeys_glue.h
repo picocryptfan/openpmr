@@ -58,6 +58,14 @@ uint8_t Pmr171UiKeys_BandMode(uint32_t hz);
 /* The key scan's next events are a link's (true) or the radio's own; the queue keeps it, so a link's
  * key queued before the update's question came up is dropped there. */
 void Pmr171UiKeys_FromLink(bool link);
+/* usb-kbd: the next event is a USB keyboard's: the row its panel opens at, or its A-CALL slot (1-5), 0 for neither */
+void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot);
+/* The key a screen has now is a USB keyboard's: it stops a send, and starts none (FT8's CQ, the SWR sweep, the CW
+ * beacon's row): on the keyboard only TAB and ALT+F1-F5 transmit (pmr171_usbkbd_glue.c). */
+#define PMR171_KBD_NO_TX "Only the radio's own keys start this"
+bool Pmr171UiKeys_KbdNoTx(void);
+bool Pmr171UiKeys_TextOpen(void);  /* an input screen that takes text is up: the typed frequency, or an apps screen's entry */
+void Pmr171UiKeys_Char(char c);    /* a USB keyboard's character into it; '\b' deletes */
 bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr171UiKeys_Poll */
 int32_t Pmr171UiKeys_XitHz(void);                    /* dead-keys: R/X's XIT in Hz, 0 unless picked */
 void Pmr171UiKeys_RxText(char* buf, size_t n);        /* dead-keys: "RIT +120", "XIT -200" or "" */
