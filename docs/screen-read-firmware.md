@@ -1,20 +1,23 @@
-# Screen read by the firmware: design (screen-read part 5, not built)
+# Screen read by the firmware, over USB
 
-Why: the SWD read needs SPI2 idle at the moment of a halt. On the radio (15 Dec 2026, 02:26-02:27 UTC, merge 28, code ebd1b25e) 400 halts over 27.8 s found none: SPI2 on (SPE 1) 368 times, SPE 0 with the receive FIFO not empty 30 times, the panel selected (PD7 low) twice. The restore can't put back what the firmware's own run expects (parts 3 and 4). The firmware knows when its panel bus is free; the tool doesn't.
+What was built of the design this file held (screen-read part 5): a development image reads its own panel and sends the pixels over the USB cable, so the real screen can be seen with the case closed, no probe and no halt. The design had the tool write its request into RAM through the probe; a link message (SCREEN_GET) took that block's place. It hasn't been tried on a radio yet.
 
-## How it works
-1. A request block in RAM, one symbol the tool finds in the ELF as `diag` does (`run.py diag ELF`): `magic`, `seq_req`, `seq_done`, `x`, `y`, `w`, `h`, `status`, then the pixel buffer.
-2. The tool, with `--write` (as the RAM rows `key` and `ft8-mode` do, never flash), writes `x, y, w, h`, then `seq_req + 1`, with the core running (SWD memory access, no halt). It polls `seq_done` with a cap and reads the buffer once it matches.
-3. The firmware, in the main loop where it already waits out a panel run (`UiLcdHy28_Pmr171_SpiIdle`, as `UiLcdHy28_Pmr171_SpiFor` does before it changes the divider): if `seq_req != seq_done` and the window fits the buffer, it selects the panel, sets CASET/RASET, sends RAMRD and reads the reply on PI3 with SPI2 in half-duplex receive (the path parts 2-4 used: 8 dummy clocks, the 18-bit format), stores RGB565, deselects, sets the window back and writes `seq_done = seq_req`. Its own code puts SPI2 back as its next transfer expects, and it empties the receive FIFO first (part 5 saw SPE 0 with the FIFO not empty 30 times; whether that data shifts a read is not known).
-4. `status` names a refusal (window too big, panel busy past a cap) instead of a silent stall.
+Why not only the probe: the SWD read needs SPI2 idle at the moment of a halt, and on the radio 400 halts over 27.8 s once found none (15 Dec 2026). The firmware knows when its panel bus is free; the probe doesn't. The probe's read (`run.py screen --write`) stays, and stays the default: it works on any image, and a radio that has hung answers nothing over USB.
 
-## Costs
-- RAM: one band of 8 rows by 320 pixels in RGB565 is 5120 bytes, plus the header (8 words). 30 requests read the whole screen.
-- Flash: the read routine and the poll; the size is not known until built (the build's size report settles it).
-- Main-loop time: one band's RAMRD at the panel's read clock. The ST7789V's read clock limit is in its datasheet and is not checked here; one band per loop pass.
+## Use
+- `PMR171_DEV_PEEK=1 tools/build-uhsdr.sh firmware-pmr171`, the image with PEEK (`docs/working.md`).
+- `tools/swd/run.py screen --usb [--port /dev/ttyACM0] [--region x,y,w,h] [--out A.png]`: the same PNG as the probe's read, and `tools/swd/screen_compare.py` compares either with the other or with panelsim's. Exit 0: whole. 1: written but not whole, or the link failed (then nothing is written). 2: refused, with the reason, and nothing is written.
 
-## What goes away
-The halt, the register save, the idle guard, the restore and its read-back, and `check_ops`'s SPI2 writes: the tool writes only the request words and reads the buffer. `screen.py`'s decode (`pixels`, `png_bytes`) and `screen_compare.py` stay. RDDID by bit-bang stays as the first, firmware-free check.
+## The radio's side
+- The message is in `docs/protocol.md` (0xD5 and 0xD6). One ask is at most 8 rows and 507 pixels, what an answer of 1024 bytes holds.
+- `firmware/devpeek/scrread.c` does the read, through the few register and pin accesses that `ui_lcd_hy28.c` gives it: wait for the bus, open the window, send RAMRD, turn SPI2 into a half-duplex receiver on PI3, read the 18-bit format after 8 dummy clocks, keep RGB565, let the panel go, put SPI2 back as it was, off. `firmware/test/test_scrread.c` runs it over a stand-in SPI2 and panel, with the next draw after each read.
+- It runs where a main loop pass begins: no draw is open there. One read a pass, never in an interrupt.
+- Clock: 4 MHz, 250 ns a cycle. The panel's limit for a serial read is 150 ns (ST7789VW datasheet V1.0, page 44, table 6, TSCYCR), and the next step up, 8 MHz, is 125 ns. The panel's id reads 85 85 52 on the radio; the datasheet of the V without the W wasn't found.
+- Time: 507 pixels take 3.05 ms of clock, plus the interrupts meanwhile, which were never measured. A read that doesn't come is given up in under 10 ms. Waiting for an earlier pixel run to end keeps the driver's own cap of 100 ms, as every draw does.
+- Refused: while transmitting or PTT is asked, while tuning or in a sweep, while the update question shows, and on a key page. After a key page closes, each row stays refused until a draw as wide as the screen has covered it. PEEK refuses the three buffers that pixels pass through on their way to the panel, for the same reason.
 
-## Not decided
-Where the block lives (a section the linker keeps, next to `pmr171_diag`), its magic, and whether a request is served during TX: each needs the coordinator's word. No firmware change in this job.
+## Torn pictures
+The radio counts the draws on each strip of 8 rows, and each answer has the count. Draws and reads are both the main loop's, so one answer can't be torn. A full-width strip takes six asks: if their counts are equal, nothing was drawn on it in between. If not, the tool reads the strip again, five tries in all, then keeps the last try and names the rows. Rows that change all the time (the scope, the waterfall) may never read whole at full width; `--region` with 63 columns or fewer reads a strip in one ask. Strips are read one after the other, so a picture that moves is not of one moment; the probe's isn't either.
+
+## In a release
+Not there, and layout check 8 fails a release that holds any of it. Showing the radio's real screen in the app is an idea for later; its cost in flash is the difference between the two development builds' `layout: bank 1` lines, before and after this change.
