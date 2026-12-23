@@ -825,7 +825,7 @@ void Rtty_Modulator_StartTX()
 }
 
 static volatile bool rtty_tx_char; // a character from the queue is going out, not the idle code
-bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
+_Bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
 
 const char rtty_test_string[] = " --- UHSDR FIRMWARE RTTY TX TEST DE DB4PLE --- ";
 

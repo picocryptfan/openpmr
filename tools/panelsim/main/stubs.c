@@ -773,4 +773,4 @@ uint16_t pmr171_meter_scale = 100;   /* tx-meter */
 SIM_WEAK const char *Pmr171UsbKbd_Poll(void) { return NULL; }
 SIM_WEAK void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
 SIM_WEAK _Bool Pmr171PttStop_Carrier(void) { return 0; }
-bool Rtty_Modulator_Sending(void) { return false; }
+_Bool Rtty_Modulator_Sending(void) { return false; }
