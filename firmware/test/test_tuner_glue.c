@@ -28,6 +28,8 @@ void AudioDriver_SetProcessingChain(uint8_t m, bool r) { (void)m; (void)r; }
 uint16_t AudioFilter_GetFilterModeFromDemodMode(uint8_t m) { (void)m; return 0; }
 bool AudioFilter_IsApplicableFilterPath(const uint16_t q, const uint16_t fm, const uint8_t p) { (void)q; (void)fm; (void)p; return true; }
 struct rfp_board pmr171_board = { TUN_PMR171, 2 };   /* the known PMR-171 row (rfp_board.c) */
+txsw_cal_t pmr171_txcal = { .ok = 1, .range = 0 };   /* fix-364: the power range the readings came from */
+uint8_t pmr171_watt_w = 50;
 uint8_t pmr171_tot_timer;
 static int split;
 static uint32_t rx_dial, tx_dial;           /* the RX VFO's and the TX VFO's dial */
@@ -50,8 +52,18 @@ bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the 
     return on;
 }
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
-uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* UHSDR levels: a tune at the lowest level, as before */
+static uint8_t step_kept;                                  /* tuner-floor: the kept step */
+uint8_t RadioManagement_PowerStepSet(void) { return step_kept; }   /* UHSDR levels: a tune at the lowest level, as before */
+static uint8_t step_now;                                   /* tuner-floor: the step in effect, 0 not in steps */
+uint8_t RadioManagement_PowerStepDrive(uint8_t set) { (void)set; return step_now; }
+uint16_t pmr171_pwr_w;                                     /* power in watts, 0 steps */
+static int watts_on;                                       /* the band runs on watts */
+int Pmr171EepromCal_PwrWOn(uint32_t f) { (void)f; return watts_on; }
+static uint16_t watts_floor;
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t f, uint8_t fl) { (void)f; return fl ? watts_floor : 0u; }
 bool Board_PttDahLinePressed(void) { return false; }
+static int mic_stop;   /* the PTT press that stopped a send (pmr171_pttstop_glue.c), whose line reads as up */
+_Bool Pmr171PttStop_Taken(void) { return mic_stop != 0; }
 static int dit;   /* Aram's review of #233, point 1: the dit paddle's line */
 bool Board_DitLinePressed(void) { return dit != 0; }
 static int cat_ptt;   /* Aram's review of #233, point 4: CAT's PTT, a hold that can appear mid key-up */
@@ -283,6 +295,121 @@ int main(void)
     CHECK(b40 != TUN_NO_BAND && b20 != TUN_NO_BAND && b40 != b20, "40 m and 20 m are tuner bands");
     uint8_t band, state;
 
+    /* tuner-floor: the TX band's tune step with Low power off (the default), none with it on. The note goes by the step
+     * the mode drives at, either way; in watts by the figure, with Low power on only (off, it is raised) */
+    reset(0);
+    const uint8_t fl = tun_tune_step(tn.lay, RadioManagement_GetTXDialFrequency());
+    CHECK(pmr171_low_power == 0 && fl > 1 && Pmr171Tuner_PowerFloor() == fl, "Low power off: the floor is the band's tune step");
+    pmr171_low_power = 1;
+    CHECK(Pmr171Tuner_PowerFloor() == 0, "Low power on: no floor");
+    /* fix-364: Watt protection wins (40 m's step 14 gave 4.3 W); only the board variant and power range measured */
+    pmr171_low_power = 0;
+    for (unsigned w = 1; w <= 50; w++) {
+        pmr171_watt_w = (uint8_t)w; step_now = (uint8_t)(fl - 1u);
+        CHECK(Pmr171Tuner_PowerFloor() == (w * 10u >= tn.lay->tune_dw[tun_band(RadioManagement_GetTXDialFrequency())] ? fl : 0), "the limit wins");
+        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "any limit: a step under the tuner's lowest, the note");
+    }
+    const uint8_t va = pmr171_board.a;
+    for (unsigned a = 0; a < 5; a++) for (unsigned r = 0; r < 3; r++) for (int ok = 0; ok < 2; ok++) {
+        pmr171_board.a = (uint8_t)a; pmr171_txcal.range = (uint8_t)r; pmr171_txcal.ok = ok;
+        CHECK((Pmr171Tuner_PowerFloor() != 0) == (a == 2 && r == 0 && ok) && (Pmr171Tuner_LowPowerNote() != NULL) == (a == 2 && r == 0 && ok),
+              "the floor on variant 2, range 0, read, only");
+    }
+    pmr171_board.a = va; pmr171_txcal.range = 0; pmr171_txcal.ok = 1;
+    for (pmr171_low_power = 0; pmr171_low_power < 2; pmr171_low_power++) {
+        step_now = (uint8_t)(fl - 1u);
+        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "a step under the floor: the note");
+        watts_on = 1; watts_floor = 40; pmr171_pwr_w = 39;
+        CHECK((Pmr171Tuner_LowPowerNote() != NULL) == (pmr171_low_power == 1), "3.9 W under 4.0 W: the note with Low power on");
+        pmr171_pwr_w = 40;
+        CHECK(Pmr171Tuner_LowPowerNote() == NULL, "4.0 W: none, whatever the step");
+        watts_on = 0;
+        CHECK(Pmr171Tuner_LowPowerNote() != NULL, "watts set, the band on steps: the note");
+        pmr171_pwr_w = 0; step_now = fl;
+        CHECK(Pmr171Tuner_LowPowerNote() == NULL, "at the floor: none");
+    }
+    /* a kept step the floor raises: said once for each */
+    pmr171_low_power = 0; step_kept = 5; raised_said = 0;
+    const char *rn = raised_note();
+    char want[40];
+    snprintf(want, sizeof want, "Power step %u: tuner's lowest", (unsigned)fl);
+    CHECK(rn != NULL && !strcmp(rn, want) && raised_note() == NULL, "raised: the floor's step, said once");
+    step_kept = 6; step_now = 2;
+    CHECK(raised_note() == NULL, "AM's step 2: nothing is raised");
+    step_now = fl;
+    CHECK(raised_note() == NULL, "another kept step on the same band: said already");
+    raised_said = ~(1u << tun_band(RadioManagement_GetTXDialFrequency()));
+    CHECK(raised_note() != NULL && raised_note() == NULL, "said on every other band: said here once");
+    raised_said = 0;
+    Pmr171Tuner_RaisedSaid();
+    CHECK(raised_said == 1u << tun_band(RadioManagement_GetTXDialFrequency()) && raised_note() == NULL, "said by the panel: not said again");
+    step_kept = fl; raised_said = 0;
+    CHECK(raised_note() == NULL, "at the floor: nothing to say");
+    step_kept = 5; pmr171_low_power = 1;
+    CHECK(raised_note() == NULL, "Low power on: not raised");
+    pmr171_low_power = 0; raised_said = 0; watts_on = 1; pmr171_pwr_w = 10; watts_floor = 42;
+    rn = raised_note();
+    CHECK(rn != NULL && !strcmp(rn, "Power 4.2 W: tuner's lowest") && raised_note() == NULL, "watts: the floor's watts, said once");
+    watts_on = 0; pmr171_pwr_w = 0; step_now = 0; step_kept = 0; raised_said = 0;
+
+    /* fix-364c (review-364-2, medium 1): the tuner's own tune never keys its step over the user's Watt protection. 40 m's
+     * tune step gave 4.3 W: a limit of 4 refuses it with what it needs, 5 lets it key; Low power and the range don't matter */
+    for (unsigned lp = 0; lp < 2u; lp++) for (unsigned rg = 0; rg < 2u; rg++) {
+        reset(0);
+        pmr171_tuner_on = 1; step_kept = 5; pmr171_watt_w = 4; pmr171_low_power = (uint8_t)lp; pmr171_txcal.range = (uint8_t)rg;
+        tick();
+        const char *k = Pmr171Tuner_Key(1);
+        CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "TUNE over the limit: refused at the press, with why");
+        k = Pmr171Tuner_CatKey(1);   /* fix-364d (review-364-3, low 2): asked for by CAT, the same note */
+        CHECK(k && !strcmp(k, "Tune needs 5 W: see Watt protection"), "CAT's tune over the limit: the key's note");
+        for (unsigned i = 0; i < 300u; i++) tick();
+        CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "TUNE over the limit: no key-up");
+        pmr171_watt_w = 5;
+        k = Pmr171Tuner_Key(1);
+        CHECK(k && !strcmp(k, "Tuning at tune step: TUNE stops"), "TUNE at the limit: starts");
+        for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
+        CHECK(keyups == 1u, "TUNE at the limit: keyed");
+        run();
+        CHECK(Pmr171Tuner_CatKey(0) == NULL && pmr171_tuner_on == 0, "CAT's short press: the tuner off, no note");
+        reset(0);
+        pmr171_tuner_on = 1; pmr171_watt_w = 5;
+        tick();
+        CHECK(Pmr171Tuner_CatKey(1) == NULL, "CAT's tune at the limit: no note");
+        for (unsigned i = 0; i < 300u && keyups == 0u; i++) tick();
+        CHECK(keyups == 1u, "CAT's tune at the limit: keyed");
+        run();
+    }
+    pmr171_low_power = 0; pmr171_txcal.range = 0;
+    /* the limit lowered after the start (a link's set): no key-up over it */
+    reset(0);
+    pmr171_tuner_on = 1; pmr171_watt_w = 20;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    tick();
+    CHECK(Pmr171Tuner_Busy() && keyups == 0u, "started under a limit of 20 W, not keyed yet");
+    pmr171_watt_w = 4;
+    for (unsigned i = 0; i < 300u; i++) tick();
+    CHECK(keyups == 0u && !Pmr171Tuner_Busy(), "the limit lowered before the key-up: the tune stops, no key-up");
+    /* the auto tune: the send goes on, the note comes once after it, and later sends don't ask again */
+    auto_reset(TXSW_BY_LINE);
+    step_kept = 5; raised_said = ~0u;
+    for (unsigned send = 0; send < 4u; send++) {
+        auto_tx(3.0f, 6u);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && !ts.tune && (send == 0u) == (auto_pend != 0), "auto over the limit: the send goes on, asked for once");
+        ts.txrx_mode = TRX_MODE_RX;
+        unsigned said = 0;
+        for (unsigned i = 0; i < 300u; i++) {
+            now_ms += 10u;
+            const char *t = Pmr171Tuner_Tick(now_ms);
+            said += t && !strcmp(t, "Tune needs 5 W: see Watt protection");
+        }
+        CHECK(said == (send == 0u) && keyups == 0u && !Pmr171Tuner_Busy(), "auto over the limit: said once, never keyed");
+    }
+    pmr171_watt_w = 5;   /* raised: the next send at SWR 3 tunes, with no dial move */
+    auto_tx(3.0f, 6u);
+    CHECK(auto_pend && auto_unkey(), "the limit raised: the next send's auto tune starts");
+    pmr171_watt_w = 50; step_kept = 0; raised_said = 0;
+
     /* the tick's TX check (tun_start): on the TX VFO in split, with XIT in receive, with the CW offset */
     reset(1);
     refused("split TUNE: the TX check on the TX VFO");
@@ -443,6 +570,17 @@ int main(void)
     CHECK(refusals == 1u && keyups == 0u && end_res_now(NULL, NULL) == TUN_RES_UNKEYED,
           "a key-up refused on and on: asked once");
 
+    /* ptt-stops-send: a tune for a send's key-up; the PTT that stops the send (its line then reads as up) ends the tune */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    CHECK(Pmr171Tuner_Busy(), "a tune runs");
+    mic_stop = 1;
+    for (unsigned i = 0; i < 50u; i++) tick();
+    CHECK(!Pmr171Tuner_Busy() && !ts.tune && !ts.ptt_req && end_res_now(NULL, NULL) == TUN_RES_PTT, "the stopping press ends it, no request left");
+    mic_stop = 0;
     /* Aram's review of #233 (140222183), point 1: TX up for another source (the dit paddle's CW, an FT8, APRS
      * or keyer hold, USB VOX: none of them in .ptt) when the tune would key.  The tune ends as for PTT and never
      * keys: that TX is left as it is, not made the tune's carrier. */

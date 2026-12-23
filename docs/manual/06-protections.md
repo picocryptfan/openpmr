@@ -19,6 +19,8 @@ Every limit is in a table keyed by the radio's model and board variant. The PMR-
 | Audio clock | The audio clock stops for 100 ms while keyed. | PA off, unkey. | NO TX: AUDIO CLOCK (TX off: audio clock stopped) |
 | No SWR result | Keyed, and no SWR result for 250 ms. | PA off, unkey. | NO TX: NO SWR READING (TX off: no SWR reading) |
 
+The TX timer is also the limit for a computer program that keys over USB CAT and then crashes or closes. Unplugging the cable ends such a key-up, and so does closing the port, but not in CW, where the DTR line is the key, and not when the program never raised DTR. Then the radio stays keyed until a PTT off comes or the timer runs out, so leave the timer on. <!-- TX -->
+
 The supply limits only refuse a key-up. A supply reading outside them never trips while keyed: the low and high limits set the key-up refusal and nothing else. What can trip a key-up that is under way is the PA temperature, the SWR trip, the watt protection, the TX timer, the audio clock and the SWR result check (`txpr_tick` in `firmware/txprotect/txprotect.c`). There is nothing to test by running the supply outside its limits, and it isn't needed.
 
 The numbers for the supply limits are the stock firmware's, read from its code. The high side's clear points are the project's own, mirrored from the low side. The stock firmware's band split is read as HF below 100 MHz (medium confidence in the source).

@@ -88,13 +88,13 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
         cat_parser_init(&c->parser[i]);
 }
 
-int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path)
+int cat_mode_applies(uint8_t cat_mode, int fm_path)
 {
     if (cat_mode == CAT_M_USB || cat_mode == CAT_M_LSB || cat_mode == CAT_M_AM)
         return 1;
     if (cat_mode == CAT_M_NFM)
         return fm_path != 0;
-    return enabled != 0;
+    return 1;   /* mode-hidden-cat: CW and DIGI, hidden from the Mode key or not */
 }
 
 int cat_rsel_from_cat(uint8_t m, struct cat_rsel *s)
@@ -137,9 +137,9 @@ uint8_t cat_rsel_to_link(const struct cat_rsel *s)
     return s->mode < CAT_RM_COUNT ? m[s->mode] : 1;
 }
 
-int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path)
+int cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path)
 {
-    if (!cat_mode_applies(cat_rsel_to_cat(want), enabled, fm_path))
+    if (!cat_mode_applies(cat_rsel_to_cat(want), fm_path))
         return 0;
     if (want->mode == now->mode && want->cw_lsb == now->cw_lsb && want->digi_lsb == now->digi_lsb)
         return 0;

@@ -758,12 +758,16 @@ int16_t Psk_Modulator_GenSample()
                         Psk_Modulator_SetState(PSK_MOD_ACTIVE);
                     }
                 }
-                else if (DigiModes_TxBufferHasData())
+                else if (Psk_Modulator_GetState() == PSK_MOD_ACTIVE && DigiModes_TxBufferHasData()) // fix-368-3: the closing tone takes nothing more
                 {
                     if (DigiModes_TxBufferRemove( &psk_state.tx_char, BPSK ))
                     {
                         Psk_Modulator_SetState(PSK_MOD_ACTIVE);
-                        if (psk_state.tx_char == 0x04) // EOT, stop tranmission
+                        if (psk_state.tx_char == 0x04 && DigiModes_TxBufferHasData()) // fix-368-4: another text after it goes out too
+                        {
+                            psk_state.tx_bits = 0;
+                        }
+                        else if (psk_state.tx_char == 0x04) // EOT, stop tranmission
                         {
                             // we send from buffer, and nothing more is in the buffer
                             // request sending the trailing sequence
@@ -899,7 +903,11 @@ psk_modulator_t Psk_Modulator_SetState(psk_modulator_t newState)
         psk_state.tx_mod_state = newState;
         break;
     case PSK_MOD_OFF:
+#ifdef PMR171_BOARD
+        ts.tx_stop_req = true; // fix-368-4: a press just now, for the next over, stays asked for
+#else
         RadioManagement_Request_TxOff();
+#endif
         psk_state.tx_mod_state = newState;
         break;
     default:

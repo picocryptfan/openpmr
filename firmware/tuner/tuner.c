@@ -38,6 +38,9 @@ static const tun_layout_t layouts[] = {
       /* tune-power: docs/reports/power-steps-16dec.md, our forward meter's first step at 0.25 W or more:
        * 160 m 8 (0.32 W), 80 m 9 (0.32), 40 m 14 (0.29), 20 m 14 (0.34), 17 m 13 (0.40); no data elsewhere */
       { 8, 9, 0, 14, 0, 14, 13, 0, 0, 0, 0, 0 },
+      /* fix-364: read on one radio, variant 2 on power range 0 (its steps over 12 gave more on 16 Dec, when range 1
+       * was still held at 12); the owner's meter at those steps, 0.1 W */
+      2, 0, { 52, 50, 0, 43, 0, 54, 63, 0, 0, 0, 0, 0 },
       &rly_pmr171 },
 };
 
@@ -126,6 +129,29 @@ _Bool tun_tune_step_known(const tun_layout_t *lay, uint32_t hz)
 {
     const uint8_t b = tun_band(hz);
     return lay && b < TUN_BANDS && lay->tune_step[b];
+}
+
+uint8_t tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz)
+{
+    return tun_tune_step_known(lay, hz) && variant == lay->floor_variant && range == lay->floor_range
+           && lay->tune_dw[tun_band(hz)] <= watt_w * 10u ? tun_tune_step(lay, hz) : 0u;
+}
+
+uint8_t tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz)
+{
+    const uint8_t dw = tun_tune_step_known(lay, hz) ? lay->tune_dw[tun_band(hz)] : 0u;
+    return dw > watt_w * 10u ? (uint8_t)((dw + 9u) / 10u) : 0u;
+}
+
+uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap)
+{
+    const uint8_t st = set != 0u && set < floor ? floor : set;
+    return cap != 0u && st > cap ? cap : st;
+}
+
+const char *tun_floor_note(uint8_t floor, uint8_t step)
+{
+    return step != 0u && step < floor ? "Low power: no SWR, no auto tune" : NULL;
 }
 
 /* tune-power: a new set goes out unkeyed: the key drops, the relays move and settle, the key-up comes back

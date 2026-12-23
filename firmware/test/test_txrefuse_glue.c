@@ -6,6 +6,7 @@
  */
 #include <stdio.h>
 #include <string.h>
+#define USE_FREEDV
 #include GLUE_SRC
 
 static int fails, checks;
@@ -20,6 +21,8 @@ void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners)
     sent.n++; sent.code = txcheck; sent.listeners = listeners;
 }
 
+static const char *fdv_text;       /* flash-700d: the mode to turn off, by name, or none */
+const char *Pmr171Fdv700_TxText(void) { return fdv_text; }
 void CwGen_AbortSending(void) {}   /* refusal-ends-send: the glue's call, tested in test_refusal_send */
 
 /* what the trip branch touches besides the refusal glue */
@@ -102,6 +105,17 @@ int main(void)
     CHECK(sent.n == 1 && sent.listeners == 0, "the refusal after the trip, repeated within the quiet time: listeners %d (want 0)", sent.listeners);
     CHECK(last_trips == 9, "the trip branch ran %u times", last_trips);
 
+    /* flash-700d: 75 on the link; the mode in the way by name on the screen, else the table's text; once a second */
+    for (int named = 0; named < 2; named++) {
+        now_ms += 5000; memset(&sent, 0, sizeof sent); fdv_text = named ? "TX off: turn FT8 off for 700D" : NULL;
+        Pmr171TxRefuse_Note(TXR_FDV_SHUT);
+        const char *const txt = Pmr171TxRefuse_Tick();
+        CHECK(sent.n == 1 && sent.code == 75 && txt && !strcmp(txt, named ? fdv_text : "TX off: 700D shut, use 1600"), "700D shut, named %d: code %u, \"%s\"", named, sent.code, txt ? txt : "");
+        Pmr171TxRefuse_Note(TXR_FDV_SHUT);
+        CHECK(Pmr171TxRefuse_Tick() == NULL, "700D shut, named %d: shown again within a second", named);
+    }
+    now_ms += 5000; Pmr171TxRefuse_Note(TXR_BUSY);
+    { const char *const txt = Pmr171TxRefuse_Tick(); CHECK(txt && !strcmp(txt, txr_text(TXR_BUSY)), "another reason keeps its own text"); }
     printf("txrefuse glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

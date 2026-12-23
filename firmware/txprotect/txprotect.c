@@ -565,6 +565,16 @@ int txpr_power_fresh(uint8_t *level, uint8_t *done, int steps)
     return 1;
 }
 
+_Bool txpr_power_safe(uint8_t level, uint8_t done, int steps)
+{
+    return steps && (done < 2u || level >= (done == 2u ? TXPR_STOCK_STEPS : TXPR_POWER_STEPS));
+}
+
+_Bool txpr_row_lost(uint16_t saved_n, uint16_t id, uint16_t st, uint16_t v, uint16_t lo, uint16_t hi)
+{
+    return st != 0u ? id < saved_n : v < lo || v > hi;
+}
+
 int txpr_power_store_step(uint8_t *level, uint8_t *tune, uint8_t *done, int steps)
 {
     if (!steps || *done >= TXPR_MARK_STEPS)
@@ -619,6 +629,11 @@ const char *txpr_watt_refused(uint8_t watt_w, uint16_t pwr_dw, char *buf, size_t
     q10_w(p, sizeof p, pwr_dw);
     snprintf(buf, n, "%u W is under the %s W power", (unsigned)watt_w, p);
     return buf;
+}
+
+uint8_t txpr_step_floor(uint8_t lvl, _Bool raised, _Bool keyed, uint8_t level, uint8_t cap, uint8_t cap_was)
+{
+    return lvl == TXPR_LEVEL_KEEP && raised && keyed && cap > cap_was ? level : lvl;
 }
 
 uint8_t txpr_step_w(txpr_step_t *s, _Bool power_min, _Bool keyed, uint8_t level,

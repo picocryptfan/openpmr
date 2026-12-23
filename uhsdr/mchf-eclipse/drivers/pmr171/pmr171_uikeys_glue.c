@@ -41,6 +41,10 @@ _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int
 #include <stdio.h>
 #include <string.h>
 
+#ifndef PMR171_RX_ONLY
+int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
+#endif
+
 #define FONT_SMALL 4   /* 8x8, as the main view's */
 #define FONT_BIG   1   /* 16x24, the big frequency's */
 
@@ -124,6 +128,7 @@ void Pmr171UiKeys_ChanKey(bool is_long, uint8_t code)
     case UK_A_SIDEBAND:    UiDriver_Pmr171Action(P171_UA_SIDEBAND); break;
     case UK_A_NEXT_FILTER: UiDriver_Pmr171Action(P171_UA_FILTER); break;
     case UK_A_TONE_BURST:  UiDriver_Pmr171Action(P171_UA_BURST); break;
+    case UK_A_METER:       Pmr171MainView_NextMeter(); break;
     default: break;
     }
 }
@@ -162,11 +167,57 @@ bool Pmr171UiKeys_TakeTurn(int32_t d)
 }
 
 bool Pmr171UiKeys_Covers(void) { return ready && (st.panel != UK_P_NONE || Pmr171UiApps_Up()); }
+void Pmr171UiKeys_Stays(uint32_t hz)
+{
+    static char t[24];
+    if (st.msg != NULL && strcmp(st.msg, UK_MSG_NODIAL) == 0)
+        return;   /* it says the dial was not moved already */
+    snprintf(t, sizeof t, "stays on %lu.%03lu.%03lu", (unsigned long)(hz / 1000000u),
+             (unsigned long)(hz / 1000u % 1000u), (unsigned long)(hz % 1000u));
+    st.msg = t;
+    st.bar_ms = UK_BAR_MS;
+    Pmr171UiModes_Note(t);   /* a mode with a screen of its own says it there */
+}
 const char* Pmr171UiKeys_Message(void) { return ready ? st.msg : NULL; }
+void Pmr171UiKeys_Note(const char* s)
+{
+    static char t[64];
+    if (!ready || s == NULL)
+        return;
+    snprintf(t, sizeof t, "%s", s);
+    for (char* p = t; *p; p++) { if (*p == '\n') { *p = ' '; } }
+    st.msg = t;
+    st.bar_ms = UK_BAR_MS;
+}
+bool Pmr171UiKeys_PanelNote(const char* s)
+{
+    if (!ready || st.panel == UK_P_NONE || s == NULL)
+        return false;
+    Pmr171UiKeys_Note(s);
+    return true;
+}
+/* as PanelNote, for a note said again every 10 ms while its cause lasts: what else is on the line stays its own time */
+bool Pmr171UiKeys_PanelHold(const char* s)
+{
+    if (ready && st.panel != UK_P_NONE && s != NULL && st.msg != NULL && st.bar_ms != 0 && strcmp(st.msg, s) != 0)
+        return true;
+    return Pmr171UiKeys_PanelNote(s);
+}
 const char* Pmr171UiKeys_Notice(void) { return ready ? uk_notice(&st) : NULL; }   /* keys-ind */
+
+/* menus: channel mode's key line as last drawn, NULL for the main screen's; Poll follows it at RX only, as the
+ * channel line waits while keyed or a key-up is asked (recall-keyed-3) */
+static const char* const* chan_bar;
+static unsigned chan_bar_n;
 
 const mv_key_t* Pmr171UiKeys_Bar(size_t* n)
 {
+    if (chan_bar != NULL)
+    {   /* menus: channel mode or a scan has the keys: its line, not the main screen's */
+        *n = chan_bar_n < 4u ? chan_bar_n : 4u;
+        for (size_t i = 0; i < *n; i++) { bar[i].key = chan_bar[2 * i]; bar[i].what = chan_bar[2 * i + 1]; }
+        return bar;
+    }
     const uk_pair_t* p;
     size_t k = uk_bar(&st, &p);
     if (k > 4)
@@ -381,6 +432,7 @@ static void draw_entry(void)
         UiLcdHy28_DrawFullRect(ke, m->freq.y, fh, right - ke, bg);
 }
 
+static int list_top;   /* the first row shown, of a list or a panel */
 static int list_drawn = -1;   /* the row drawn as selected; -1 while no list or panel is drawn */
 
 /* the cell top that puts a font's baseline at base rows into a band y0, h tall, the cell inside it */
@@ -422,7 +474,7 @@ static void pop_row(const mv_colours_t* c, int i, int x, int y, int w, int rh, c
 static void mode_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
 {
     char t[24];
-    const unsigned m = uk_mode_list[i];   /* row i's mode: its bit and name */
+    const unsigned m = st.md[i];   /* row i's mode (mode-list-hide: the rows shown): its bit and name */
     snprintf(t, sizeof t, "%s", m == st.mode_now ? "now" : "");
     pop_row(c, i, x, y, w, rh, uk_mode_name[m], t, 0);
 }
@@ -430,6 +482,7 @@ static void mode_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
 static void list_row(const mv_colours_t* c, int i, int x, int y, int w, int rh)
 {
     if (st.panel == UK_P_MODES) { mode_row(c, i, x, y, w, rh); return; }
+    if (st.panel == UK_P_KEYDIR) { pop_row(c, i, x, y, w, rh, uk_keydir[i].key, uk_keydir[i].what, 0); return; }   /* menus-fix */
     const uk_band_t* b = &uk_bands[st.band[i]];
     char t[24];
     const bool now = df.tune_new >= b->lo && df.tune_new <= b->hi;
@@ -452,6 +505,7 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
 {
     const int h = 18 + n * rh + 4, x = 24, w = 272, y = pop_y(n, rh);
     uncover_flush();   /* linked-off-2: a staged uncover done first, under the panel */
+    Pmr171MainView_AlertClear();
     Pmr171MainView_Popup(true);   /* the main view's parts stop until uncover() */
     UiLcdHy28_DrawFullRect(x - 1, y - 1, h + 2, w + 2, col(c->amb));
     UiLcdHy28_DrawFullRect(x, y, h, w, col(c->panel));
@@ -460,6 +514,7 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
     Pmr171Font_PrintRight(x + w - 6, band_top(y, 16, 12, P171_FONT_14), right, col(c->bg), col(c->amb), P171_FONT_14);
 }
 
+#define PANEL_VIS ((224 - 56 - 22) / PANEL_RH)   /* the rows between the frequency and the key bar, as LIST_VIS */
 #define PANEL_RH 16   /* keys-ind-2: a panel row is the font's 16 px cell, as LIST_RH; 14 let six rows overlap */
 
 /* steps-30-fix-4 (#214 review point 6): the PA panel's step row and Tune power, here and in Settings, offer
@@ -484,6 +539,8 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     char t[36];
     if (p->row[i].src == UK_SRC_MENU)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
+    else if (p->row[i].src == UK_SRC_SET && st_find(uk_set_key(p->row[i].ctl)) >= 0)   /* menus-fix: the Settings row's own words ("off", 1.5) */
+        st_text((unsigned)st_find(uk_set_key(p->row[i].ctl)), st.val[st.panel][i], t, sizeof t - 2);
     else
         uk_row_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
     if (p->row[i].src == UK_SRC_PWR && Pmr171EepromCal_PwrUnmeasuredStep())   /* fix-66-4 (Q2) */
@@ -495,33 +552,60 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
     }
     if (p->row[i].src == UK_SRC_NONE)
         strcat(t, " *");
+    if (i == st.row && st.edit)
+    {   /* menus-fix: the row entered: the knob steps this value */
+        char e[40];
+        snprintf(e, sizeof e, "< %s >", t);
+        snprintf(t, sizeof t, "%s", e);
+    }
     pop_row(c, i, 24, y, 272, PANEL_RH, p->row[i].label, t, step_red(&p->row[i], st.val[st.panel][i]));
 }
 
 /* A panel, as the mockup's drawPop. Opened: the whole panel; then only the row whose
  * value changed (only >= 0) and the two rows a row move changes, each drawn over. */
+/* menus: a row drawn again in place, cleared first as draw_list does: its text changes weight and its value width */
+static void panel_row_again(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
+{
+    UiLcdHy28_DrawFullRect(26, y + 18 + i * PANEL_RH, PANEL_RH, 268, col(i == st.row ? c->ambd : c->panel));
+    panel_row(c, p, i, y);
+}
+
 static void draw_panel(int only)
 {
     const mv_layout_t* m = Pmr171MainView_Layout();
     const uk_panel_t* p = uk_panel(st.panel);
     if (m == NULL || p == NULL)
         return;
-    const int y = pop_y(p->nrows, PANEL_RH);
-    if (list_drawn >= 0 && list_drawn < p->nrows)
+    /* menus: at most PANEL_VIS rows, scrolled as the lists are, so ten rows (Power, DSP) never cover the frequency */
+    const int n = p->nrows, v = n < PANEL_VIS ? n : PANEL_VIS, y = pop_y(v, PANEL_RH);
+    const bool drawn = list_drawn >= 0 && list_drawn < n;
+    const int top0 = drawn ? list_top : 0;
+    const int top = st.row < top0 ? st.row : st.row >= top0 + v ? st.row - v + 1 : top0;
+    const int yb = y - top * PANEL_RH;   /* row i at yb + 18 + i * PANEL_RH */
+    list_top = top;
+    if (drawn && top == top0)
     {
-        if (only >= 0 && only < p->nrows)
-            panel_row(m->col, p, only, y);
+        if (only >= top && only < top + v)
+            panel_row_again(m->col, p, only, yb);
         if (list_drawn != st.row)
         {
-            panel_row(m->col, p, list_drawn, y);
-            panel_row(m->col, p, st.row, y);
+            panel_row_again(m->col, p, list_drawn, yb);
+            panel_row_again(m->col, p, st.row, yb);
         }
         list_drawn = st.row;
         return;
     }
-    pop_frame(m->col, p->nrows, PANEL_RH, p->title, "MENU closes");
-    for (int i = 0; i < p->nrows; i++)
-        panel_row(m->col, p, i, y);
+    if (drawn)
+        UiLcdHy28_DrawFullRect(26, y + 18, v * PANEL_RH + 3, 268, col(m->col->panel));   /* scrolled: every row, over a cleared area */
+    else
+    {
+        char rt[32];   /* fix-359-2: more rows than show: how many */
+        if (p->nrows > v) snprintf(rt, sizeof rt, "%u rows, hold: back", (unsigned)p->nrows);
+        else snprintf(rt, sizeof rt, "hold: back");
+        pop_frame(m->col, v, PANEL_RH, p->title, rt);
+    }
+    for (int i = top; i < top + v; i++)
+        panel_row(m->col, p, i, yb);
     list_drawn = st.row;
 }
 
@@ -587,6 +671,8 @@ static void panel_load(void)
         else if (r->src == UK_SRC_PWR)   /* pa-panel: the step in use (0, not in steps, shows as 1) */
         {
             st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+            const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor: a saved step under the tuner's */
+            if (low != NULL) st.msg = low;
         }
         else if (r->src == UK_SRC_RXO)   /* dead-keys: the RIT or XIT offset */
         {
@@ -616,11 +702,23 @@ static bool panel_set(unsigned i)
     else if (r->src == UK_SRC_CW)
         Pmr171Cat_CwSet(r->ctl, st.val[st.panel][i]);
     else if (r->src == UK_SRC_SPEC)
+    {   /* menus-fix: Span and Range re-init the spectrum (UiSpectrum_Init clears its window), under the panel */
         spec_set(r->ctl, st.val[st.panel][i]);
+        return r->ctl != UK_SPEC_WFSPEED;
+    }
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
-        (void)RadioManagement_SetPowerStep((uint8_t)st.val[st.panel][i]);
+        const uint8_t ask = (uint8_t)st.val[st.panel][i];
+        const bool under = RadioManagement_PowerStepUse(ask) > ask;   /* fix-364: turned down at the tuner's lowest: */
+        (void)RadioManagement_SetPowerStep(under ? 1u : ask);         /* "the lowest" kept, each band's own */
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+        const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
+        if (low != NULL) st.msg = low;
+        else if (under)
+        {
+            st.msg = "Tuner's lowest; see Low power";
+            Pmr171Tuner_RaisedSaid();   /* fix-364c: said here, so the tuner's own note doesn't take its place */
+        }
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */
@@ -641,6 +739,8 @@ static bool panel_set(unsigned i)
             if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
                 st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
         }
+        const char *low = r->ctl == UK_SET_LOW_POWER ? Pmr171Tuner_LowPowerNote() : NULL;   /* tuner-floor */
+        if (low != NULL) st.msg = low;
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV
@@ -667,7 +767,6 @@ static bool panel_set(unsigned i)
  * is the font's 16 px cell, so no fill or print reaches into the next row. */
 #define LIST_RH  16   /* the font's 16 px cell: each row's fill and print stay inside it */
 #define LIST_VIS ((224 - 56 - 22) / LIST_RH)
-static int list_top;   /* the first row shown */
 
 static void draw_list(void)
 {
@@ -675,8 +774,8 @@ static void draw_list(void)
     if (m == NULL)
         return;
     const mv_colours_t* c = m->col;
-    const bool modes = st.panel == UK_P_MODES;
-    const int n = modes ? (int)UK_MODES : st.nb;
+    const bool modes = st.panel == UK_P_MODES, keydir = st.panel == UK_P_KEYDIR;
+    const int n = modes ? (int)st.nm : keydir ? (int)uk_keydir_count : st.nb;
     const int v = n < LIST_VIS ? n : LIST_VIS;
     const int rh = LIST_RH, x = 24, w = 272, y = pop_y(v, rh);
     const int top0 = list_drawn >= 0 && list_drawn < n ? list_top : 0;
@@ -705,8 +804,14 @@ static void draw_list(void)
         }
         UiLcdHy28_DrawFullRect(x + 2, y + 18, v * rh + 3, w - 4, col(c->panel));
     }
-    else if (modes) pop_frame(c, v, rh, "Modes", "");
-    else pop_frame(c, v, rh, "Band", "MENU tunes there");
+    else if (modes) pop_frame(c, v, rh, "Modes", "hold: back");   /* fix-359-2: the way out stays once the key line has gone */
+    else if (keydir)
+    {   /* more rows than show: how many */
+        char rt[32];
+        snprintf(rt, sizeof rt, "%u rows, MENU closes", uk_keydir_count);
+        pop_frame(c, v, rh, "Keys", rt);
+    }
+    else pop_frame(c, v, rh, "Band", "press: go, hold: back");
     for (int i = top; i < top + v; i++)
         list_row(c, i, x, yb, w, rh);
     list_drawn = st.row;
@@ -853,69 +958,37 @@ static void uncover_flush(void)
 }
 
 void Pmr171UiKeys_Uncover(void) { uncover(); }
+void Pmr171UiKeys_Redraw(void)   /* screens-fix: after a note over it; menus: the lists (Band, Modes, the key directory) too */
+{
+    if (!ready || st.panel == UK_P_NONE || Pmr171UiApps_Up())
+        return;
+    list_drawn = -1;
+    if (uk_panel(st.panel) != NULL) draw_panel(-1);
+    else draw_list();
+}
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w) { uncover_from(1, x, w); }
 int Pmr171UiKeys_Uncovering(void) { return uc.part != UK_UC_NONE; }   /* int: ui_spectrum.c declares it so */
 
 
 #ifndef PMR171_RX_ONLY
-/* DOT held: UHSDR's tune carrier at the tune power, keyed through RadioManagement_Tune and
- * the TX switch, so the TX policy (TX range, TX lock, the calibration) and every protection
- * apply as for PTT. Any key or a PTT press ends it, and its own 30 s limit (carrier_watch). */
-static uk_carrier_t car;   /* the carrier the DOT hold started */
-static const char *carrier(void)
-{
-    if (Pmr171Tuner_Busy())
-        return "No carrier while the tuner tunes";
-    const sws_t *w = Pmr171SwrSweep_State();
-    if (w && sws_running(w))
-        return "No carrier during an SWR sweep";
-    if (ts.tune)
-    {
-        ts.tune = RadioManagement_Tune(false);
-        return "Carrier off";
-    }
-    if (ts.txrx_mode == TRX_MODE_TX)
-        return "No carrier while sending";
-    const txp_result_t r = Pmr171TxPolicy_Check(txp_tx_hz(df.tune_new, uk_rx_xit_hz(&st.rx)), ts.dmod_mode);   /* dead-keys: with XIT */
-    if (r == TXP_REFUSED_NO_CALIB)
-        return UK_MSG_NO_CAL;
-    if (r != TXP_OK)
-        return txp_reason(r);
-    ts.tune = RadioManagement_Tune(true);
-    if (ts.tune && ts.txrx_mode != TRX_MODE_TX)
-    {
-        ts.tune = RadioManagement_Tune(false);   /* the TX switch refused: nothing left half on */
-        return "Carrier refused";
-    }
-    if (ts.tune)
-        uk_carrier_start(&car, Pmr171Ptt_Presses());
-    return ts.tune ? "Carrier on: any key or PTT stops it" : "Carrier refused";
-}
-
-/* The DOT hold's carrier ends at any key (taken as the stop), a PTT press or 30 s; the panel's
- * FT8 run at any key. True when it ended one. */
+/* The panel's FT8 run ends at any key. True when it ended one. (dot-carrier, 21 Dec 2026: the
+ * DOT hold's carrier and its stops are gone; a held DOT never keys TX.) */
 static bool tx_watch(uint32_t dt, bool key)
 {
-    const int why = uk_carrier_tick(&car, dt, Pmr171Ptt_Presses(), key, ts.tune != 0);
-    if (why != UK_CAR_KEEP && why != UK_CAR_GONE)
-    {
-        ts.tune = RadioManagement_Tune(false);
-        if (why == UK_CAR_PTT)
-            ts.ptt_req = false;   /* the press was the stop: no key-up after it */
-        st.msg = why == UK_CAR_TIME ? "Carrier off: 30 s limit" : "Carrier off";
-        return true;
-    }
+    (void)dt;
     if (key && Pmr171Ft8_PanelStop())
     {
         st.msg = "FT8 send stopped";
+        st.bar_ms = UK_BAR_MS;   /* fix-364d: this key goes no further, so the note needs its own time */
         return true;
     }
     return false;
 }
 #endif
 
-/* Any key, on any route, ends a carrier or a panel FT8 run before it does anything else (merge-review 1:
- * a BAND hold went straight to channel mode, stopped nothing, and every key after it went there too).
+/* Any key but the PTT's, on any route, ends a panel FT8 run before it does anything else (merge-review 1: a BAND
+ * hold went straight to channel mode, stopped nothing, and every key after it went there too). A carrier (TUNE,
+ * the tuner's tune, the sweep) isn't ended here: the PTT and its own key end it.
  * Called from the key scan, in the main loop as Poll is. True when the key was the stop. */
 bool Pmr171UiKeys_TxStop(void)
 {
@@ -935,6 +1008,8 @@ static void apply(unsigned key, uint8_t kind, int arg)
         st.step = (uint8_t)si;
     limits();
     st.mode_now = (uint8_t)Pmr171ModeKey_Now();
+    st.mode_hide = uk_mode_hidden((ts.demod_mode_disable & DEMOD_CW_DISABLE) == 0,
+                                  (ts.demod_mode_disable & DEMOD_DIGI_DISABLE) == 0);   /* mode-list-hide: the "on Mode" rows; AM always (am-fm-always) */
     const uk_out_t o = kind == 2u ? uk_double(&st, key, arg) : uk_press(&st, key, kind == 1u, arg);
     last_act = (uint8_t)o.act;
     UiDriver_LcdBlankingStartTimer();
@@ -968,21 +1043,35 @@ static void apply(unsigned key, uint8_t kind, int arg)
         break;
     case UK_A_LIST_ROW: draw_list(); break;
     case UK_A_PANEL_ROW: draw_panel(-1); break;
-    case UK_A_PANEL_SET: draw_panel(panel_set((unsigned)o.arg) ? -1 : (int)o.arg); break;
+    case UK_A_PANEL_SET:   /* menus-fix: a change that moved other rows, or redrew the spectrum under the panel (Span, Range), draws it whole */
+        if (panel_set((unsigned)o.arg)) list_drawn = -1;
+        draw_panel((int)o.arg);
+        break;
+    case UK_A_PANEL_EDIT: draw_panel((int)o.arg); break;   /* menus-fix: the row entered or left */
     case UK_A_NR:          /* NR key: NR on or off, the auto notch kept (none in FM) */
         Pmr171Menu_ModeSet(UK_MENU_NR, !Pmr171Menu_ModeGet(UK_MENU_NR));
         st.msg = Pmr171Menu_ModeGet(UK_MENU_NR) ? "NR on" : "NR off";
         break;
-    case UK_A_NR_OFF:      /* long DSP: NR and the notches off */
-        Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, 0);   /* DSP_SWITCH_OFF */
-        st.msg = "DSP off";
+    case UK_A_NR_OFF:      /* long DSP: NR and the notches off; held again (menus-fix), back to the state it turned off */
+    {
+        static int32_t dsp_was = DSP_SWITCH_NR;   /* never on since the start: NR */
+        const int32_t now = Pmr171Menu_ModeGet(UK_MENU_DSP_MODE);
+        if (now != DSP_SWITCH_OFF) { dsp_was = now; Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, DSP_SWITCH_OFF); }
+        else Pmr171Menu_ModeSet(UK_MENU_DSP_MODE, dsp_was);
+        st.msg = Pmr171Menu_ModeGet(UK_MENU_DSP_MODE) != DSP_SWITCH_OFF ? "DSP on" : "DSP off";
         break;
+    }
     case UK_A_PANEL:
-        if (st.panel == UK_P_BAND || st.panel == UK_P_MODES) { list_drawn = -1; draw_list(); }   /* opened: the whole list */
+        if (st.panel == UK_P_BAND || st.panel == UK_P_MODES || st.panel == UK_P_KEYDIR) { list_drawn = -1; draw_list(); }   /* opened: the whole list */
         else if (uk_panel(st.panel)) { list_drawn = -1; panel_load(); draw_panel(-1); }
         else st.msg = "That panel comes in a later image";
         break;
-    case UK_A_APPS:        Pmr171UiApps_Open(); break;   /* the apps grid (pmr171_uiapps_glue.c) */
+    case UK_A_APPS:        /* the apps grid (pmr171_uiapps_glue.c) */
+        if (key == UK_MENU && kind == 0u && ts.txrx_mode == TRX_MODE_TX)
+            st.msg = "Not while sending";   /* fix-359-2: a press never covers the TX meters; only the knob's hold, as before */
+        else
+            Pmr171UiApps_Open();
+        break;
     case UK_A_MODE_LIST:   list_drawn = -1; draw_list(); break;   /* MODE: the Modes list */
     case UK_A_SET_MODE:    /* the mode list's pick, set up as a press's */
     {
@@ -999,10 +1088,10 @@ static void apply(unsigned key, uint8_t kind, int arg)
     case UK_A_VFO_MEM:     UiDriver_Pmr171Action(P171_UA_VFOMEM); break;
     case UK_A_DISPLAY:     UiDriver_Pmr171Action(P171_UA_DISPLAY); break;
     case UK_A_METER:       Pmr171MainView_NextMeter(); break;
+    case UK_A_POWER_OFF:   break;   /* keys-fix: the power glue switches off at 3 s; nothing before */
     case UK_A_TUNER:       st.msg = Pmr171Tuner_Key(0); break;   /* TUNE: the tuner on or off, or stops a tune */
     case UK_A_TUNE_TX:     st.msg = Pmr171Tuner_Key(1); break;   /* long TUNE: a tune (the stock's), or stops one */
 #ifndef PMR171_RX_ONLY
-    case UK_A_CARRIER:     st.msg = carrier(); break;   /* long DOT: the carrier on, or off */
     case UK_A_AUTOCALL:    /* long 1-4 (the stock's): A-CALL's slot through A-CALL's own start, its TX check and its reasons */
         if (o.arg >= 1 && o.arg <= 4)
             Pmr171UiApps_AcallSlot((unsigned)(o.arg - 1));
@@ -1031,6 +1120,9 @@ static void apply(unsigned key, uint8_t kind, int arg)
     }
     case UK_A_DMR:         st.msg = "DMR settings: no DMR app yet"; break;   /* the stock's: DMR settings, with the module */
 #endif
+    case UK_A_CHANNELS:    /* BAND held (fix-359-2): what was open is closed above; channel mode takes the hold at its next tick */
+        if (!ts.menu_mode) Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
+        break;
     case UK_A_SCAN:        Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, o.arg > 0 ? KEY_RIGHT : KEY_LEFT); break;   /* the scan engine (chanui) */
     case UK_A_MUTE:
         /* keys-ind: mute is volume 0; unmute to the last volume above 0 (uk_unmute_vol), kept by uk_vol_seen */
@@ -1077,6 +1169,12 @@ void Pmr171UiKeys_Poll(void)
                 pmr171_knobdiag.stop++;   /* enc-step */
             continue;   /* the key was the stop */
         }
+        if (Pmr171Js8_PanelKey(k, l, Pmr171UiModes_Up() && !Pmr171UiApps_Up()))   /* js8-keypad: before the wake, a screen or a panel */
+        {
+            pressed = true;
+            st.msg = "JS8 send stopped";
+            continue;
+        }
 #endif
         if (k == UK_ENC && !from_link)
             pmr171_knobdiag.acted++;   /* enc-step: a screen has it from here */
@@ -1088,7 +1186,8 @@ void Pmr171UiKeys_Poll(void)
         if (k == UK_LR && !l && Pmr171Oproto_Asking() && Pmr171Oproto_PanelKey(a > 0))
             continue;   /* a link's or the mic's prompt is up: the radio's short RIGHT or LEFT answers it before any screen takes the key */
 #endif
-        if (Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st) && !Pmr171UiModes_Key(k, l, a))
+        const bool over_mode = Pmr171UiModes_Up() && !Pmr171UiApps_Up() && !uk_covered(&st);   /* read first: the screen closes as it passes a key on */
+        if (over_mode && !Pmr171UiModes_Key(k, l, a))
             continue;   /* the text or FT8 screen's own key (pmr171_uimodes_glue.c); else its main-screen job */
         if (Pmr171UiApps_Up())
         {
@@ -1100,7 +1199,7 @@ void Pmr171UiKeys_Poll(void)
             continue;   /* a link's accept, refusal or take-back: the link code checks the press */
 #endif
         last_act = 0xffu;
-        apply(k, kind, a);
+        apply(over_mode ? uk_over_mode(k, l) : k, kind, a);   /* menus: a mode's screen: MENU held is the Apps grid */
         if (k == UK_ENC && !from_link)   /* enc-step part 2: what the press did and the step it left */
         {
             pmr171_knobdiag.stepped += last_act == (uint8_t)UK_A_NEXT_STEP;
@@ -1116,14 +1215,24 @@ void Pmr171UiKeys_Poll(void)
     nb_count_poll();
     pwr_poll();
     rx_follow_poll();
-    Pmr171UiApps_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active());
-    Pmr171UiModes_Poll(!ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active() && !Pmr171UiApps_Up());
+    /* fix-359-2: nor while channel mode's list is up or about to open: a mode's screen came back under it */
+    const bool home_free = !ts.menu_mode && st.panel == UK_P_NONE && !st.entry_on && Pmr171MainView_Active()
+                           && !Pmr171ChanUi_ListUp() && !Pmr171ChanUi_KeysWaiting();
+    Pmr171UiApps_Poll(home_free);
+    Pmr171UiModes_Poll(home_free && !Pmr171UiApps_Up());
     if (Pmr171UiModes_Up())
         return;   /* its own key line */
     if (ts.menu_mode || !Pmr171MainView_Active() || Pmr171UiApps_Up())
         return;
-    const bool on = uk_bar_on(&st);
-    if (pressed || on != bar_shown)
+    if (ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req)
+    {   /* menus: channel mode's keys on the line all the while it has them */
+        const char* const* const was = chan_bar;
+        chan_bar = Pmr171ChanUi_Bar(&chan_bar_n);
+        pressed |= chan_bar != was;
+    }
+    const bool on = uk_bar_on(&st) || chan_bar != NULL;
+    static char note[48];
+    if (uk_note_new(&st, note, sizeof note) || pressed || on != bar_shown)   /* fix-364c: an open panel's note came or ended */
     {
         bar_shown = on;
         Pmr171MainView_SetKeyBar(on);

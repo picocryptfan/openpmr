@@ -535,6 +535,9 @@ static uint8_t  USBD_CDC_Init (USBD_HandleTypeDef *pdev,
     hcdc->TxState =0;
     hcdc->RxState =0;
        
+#ifdef PMR171_CAT
+    CDC_Rx_Start();   /* usb-rx-flow: asks when the rings have room, bytes from before a reset still in them */
+#else
     if(pdev->dev_speed == USBD_SPEED_HIGH  ) 
     {      
       /* Prepare Out endpoint to receive next packet */
@@ -551,6 +554,7 @@ static uint8_t  USBD_CDC_Init (USBD_HandleTypeDef *pdev,
                              hcdc->RxBuffer,
                              CDC_DATA_FS_OUT_PACKET_SIZE);
     }
+#endif
     
     
   }

@@ -1,11 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * chan-recall-mode: a recalled channel comes up in exactly its saved mode and side, whatever the
  * dial and mode were before and whatever the LSB/USB auto-select is. Runs the real recall_body(),
- * own_mode(), set_cat_mode(), set_mode(), set_mode_sides(), fm_refused(), scan_mem(), scan_prio() and
- * scan_retune() (pmr171_chanui_glue.c, after #260 and #277; apply_named's refusal is mirrored by recall()
- * below, and Pmr171ModeKey_DigiStart is stubbed as plain DIGI's pick) and the real
- * RadioManagement_IsApplicableDemodMode() and RadioManagement_SSB_AutoSideBand() (radio_management.c),
- * cut out by the Makefile; the rest is stubbed. */
+ * own_mode(), set_cat_mode(), set_mode(), set_mode_sides() and scan_retune() (pmr171_chanui_glue.c, after
+ * #260 and #277; Pmr171ModeKey_DigiStart is stubbed as plain DIGI's pick) and the real
+ * RadioManagement_IsApplicableDemodMode(), RadioManagement_ModeNeedsTranslation() and
+ * RadioManagement_SSB_AutoSideBand() (radio_management.c), cut out by the Makefile; the rest is stubbed. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,6 +28,7 @@ enum { BAND_MODE_80, BAND_MODE_60, BAND_MODE_40, BAND_MODE_20, BAND_MODE_10, BAN
 #define FLAGS1_SAM_ENABLE 0x20
 #define FLAGS2_FM_MODE_ENABLE 0x01
 #define FREQ_IQ_CONV_MODE_OFF 0
+#define FREQ_IQ_CONV_MODE_DEFAULT 4
 #define DigitalMode_None 0
 #define DigitalMode_RTTY 1
 #define FILTER_MODE_MAX 4
@@ -45,19 +45,21 @@ static struct { uint8_t dmod_mode, cw_lsb, digi_lsb, digital_mode, lsb_usb_auto_
 static struct { uint32_t tune_new; } df;
 static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;
 static uint8_t digi_pick;                     /* the stubbed DigiStart's plain DIGI pick (sb-digi) */
-static uint8_t cui_dirty;
-static const char *cui_note;
 static struct chanui cui;
 static uint8_t sc_mem;
 static struct { uint8_t dmod, cw_lsb, digi_lsb, digital; } sc_own;   /* the glue's (#108) */
-static uint16_t pmr171_scan_prio;
 static uint32_t mode_hz;                       /* the dial when the mode was set: the order */
 static uint32_t split_tx;
 static chan_record_t rec[8];
 
 static const BandInfo *RadioManagement_GetBand(uint32_t f) { return f >= 5300000u && f < 5410000u ? &b60 : &b20; }
 static uint8_t cw_shift;                       /* "CW Shift Keeps Signal": the mode set moves the dial */
-static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; mode_hz = df.tune_new; if (cw_shift && d == DEMOD_CW) df.tune_new += 700u; }
+bool RadioManagement_ModeNeedsTranslation(uint8_t mode);   /* the real one, cut out by the Makefile */
+static void RadioManagement_SetDemodMode(uint8_t d)
+{   /* the translation as the real setter's (test_ft817mode runs that one) */
+    if (RadioManagement_ModeNeedsTranslation(d) && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) ts.iq_freq_mode = FREQ_IQ_CONV_MODE_DEFAULT;
+    ts.dmod_mode = d; mode_hz = df.tune_new; if (cw_shift && d == DEMOD_CW) df.tune_new += 700u;
+}
 static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (void)b; ts.power_level = p; }
 static void set_filter_path(uint16_t p) { (void)p; }
 static void set_split(uint32_t rx, uint32_t tx) { split_tx = tx && tx != rx ? tx : 0; }
@@ -70,17 +72,14 @@ static int Pmr171EepromCal_PowerSteps(void) { return 0; }
 static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 static uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 const chan_record_t *chan_get(uint16_t idx) { return &rec[idx]; }
-bool chanui_scan_mem(void *ctx, uint16_t idx, struct scan_target *t)
-{ (void)ctx; if (idx >= 8) return false; t->hz = rec[idx].rx_hz; t->mode = rec[idx].rx_mode; return true; }
-bool chanui_prio(uint16_t prio, struct scan_target *t) { return chanui_scan_mem(NULL, prio, t); }
 void chanui_scan_on(struct chanui *u, uint16_t mem) { (void)u; (void)mem; }
 static void Pmr171ModeKey_DigiStart(void) { if (ts.digital_mode == DigitalMode_None) ts.digi_lsb = digi_pick; }
 
 #include RM_FNS
 #include CHUI_FNS
 
-/* apply_named's W_FULL: an FM channel without the I/Q shift refused whole, else recall_body */
-static void recall(uint16_t i) { if (fm_refused(chan_get(i)->rx_mode)) { cui_note = "refused"; cui_dirty = 1; return; } recall_body(i); }
+/* apply_named's W_FULL */
+static void recall(uint16_t i) { recall_body(i); }
 /* apply_named's W_RESTORE: the VFO's own mode back, then its frequency */
 static void restore_vfo(void) { own_mode(); df.tune_new = vfo_own.rx; }
 static void retune(uint32_t hz, uint8_t m) { scan_retune(SCAN_NO_MEM, m, hz); }   /* a band step */
@@ -139,14 +138,44 @@ int main(void)
     /* Aram, #98 round 2 */
     dial(145500000u, DEMOD_FM, 0, 0, &b20);                 /* the order: the mode set with the new dial */
     recall(0); CHECK(mode_hz == 7100000u);
-    ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;                /* 1. FM channel, translation off: refused whole */
-    dial(7100000u, DEMOD_LSB, 0, 0, &b20); cui_note = NULL;
-    recall(3); CHECK(df.tune_new == 7100000u && ts.dmod_mode == DEMOD_LSB && cui_note != NULL);
-    struct scan_target t;
-    CHECK(!scan_mem(NULL, 3, &t) && scan_mem(NULL, 0, &t));   /* and skipped by both scans */
-    pmr171_scan_prio = 3; CHECK(!scan_prio(&t));
-    pmr171_scan_prio = 1; CHECK(scan_prio(&t) && t.hz == 14200000u);
-    ts.iq_freq_mode = 1;
+    /* 1. am-fm-translation (review-339-3, medium 3; the owner's Q117 and Q119, 22 Dec 2026): an FM or AM channel with
+     * translation off comes up whole, in its own mode, with translation turned on (#98 refused the FM one); a scan's
+     * look at one the same; back on the VFO, translation is the VFO's own again, off */
+    static const uint16_t af[2] = { 3, 7 };
+    static const uint8_t af_mode[2] = { DEMOD_FM, DEMOD_AM };
+    for (unsigned k = 0; k < 2u; k++) {
+        ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;
+        vfo_own.rx = 7100000u; vfo_own.dmod = DEMOD_LSB; vfo_own.digi_lsb = 0; vfo_own.iq = FREQ_IQ_CONV_MODE_OFF;
+        dial(7100000u, DEMOD_LSB, 0, 0, &b20);
+        recall(af[k]);
+        CHECK(df.tune_new == rec[af[k]].rx_hz && ts.dmod_mode == af_mode[k] && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_DEFAULT);
+        restore_vfo();
+        CHECK(df.tune_new == 7100000u && ts.dmod_mode == DEMOD_LSB && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF);
+        scan_own_save(); sc_mem = 1;
+        scan_retune(af[k], rec[af[k]].rx_mode, rec[af[k]].rx_hz);
+        CHECK(ts.dmod_mode == af_mode[k] && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_DEFAULT);
+    }
+    ts.iq_freq_mode = 1; vfo_own.iq = 1;
+
+    /* review-339-3, high 1 and low 4: at every LSB/USB auto-select (off, on, and the default 2), an LSB channel from
+     * 14.2 MHz USB, a USB channel from 7.1 MHz LSB, a VFO in LSB on 14.2 MHz and in USB on 7.1 MHz restored from an FM
+     * channel, and a VFO in SAM restored with SAM on Mode off */
+    for (uint8_t a = AUTO_LSB_USB_OFF; a <= AUTO_LSB_USB_60M; a++) {
+        ts.lsb_usb_auto_select = a; ts.flags1 = 0;
+        dial(14200000u, DEMOD_USB, 0, 0, &b20);
+        recall(0); CHECK(ts.dmod_mode == DEMOD_LSB && df.tune_new == 7100000u);
+        dial(7100000u, DEMOD_LSB, 0, 0, &b20);
+        recall(1); CHECK(ts.dmod_mode == DEMOD_USB && df.tune_new == 14200000u);
+        static const struct { uint32_t hz; uint8_t m; } own[] = { { 14200000u, DEMOD_LSB }, { 7100000u, DEMOD_LSB },
+                                                                { 7100000u, DEMOD_USB }, { 9500000u, DEMOD_SAM } };
+        for (unsigned i = 0; i < sizeof own / sizeof own[0]; i++) {
+            vfo_own.rx = own[i].hz; vfo_own.dmod = own[i].m;
+            dial(own[i].hz, own[i].m, 0, 0, &b20);
+            recall(3); CHECK(ts.dmod_mode == DEMOD_FM);
+            restore_vfo(); CHECK(ts.dmod_mode == own[i].m && df.tune_new == own[i].hz);
+        }
+    }
+    ts.lsb_usb_auto_select = AUTO_LSB_USB_60M;
     dial(7100000u, DEMOD_DIGI, 0, 1, &b20); ts.digital_mode = DigitalMode_RTTY;   /* 2. RTTY on: its side kept */
     recall(5); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1);
     dial(7100000u, DEMOD_DIGI, 0, 1, &b20); ts.digital_mode = DigitalMode_None;   /* plain DIGI on: its own pick kept (sb-digi) */

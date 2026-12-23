@@ -17,6 +17,7 @@
 extern uint8_t pmr171_bt_vol, pmr171_bt_mic, pmr171_bt_music_vol;
 
 /* Main loop: the state machine, the received bytes, the settings. */
+int     Pmr171Bt_RxEmpty(void);                 /* page-roll: 1: no byte waits for the main loop */
 void    Pmr171Bt_Poll(void);
 /* enum bt_family: 0 probing, 1 family A, 2 family B, 3 moved to 115200 (set up
  * at the next boot), 4 not detected.  Read-only. */

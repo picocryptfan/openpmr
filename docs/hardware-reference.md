@@ -45,7 +45,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
   Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
-  Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).
+  Sectors 8-9, in bank 2 with the stores, hold tables, text and code that only the main loop reads and runs (`firmware/include/bank2.h`); nothing is linked in sectors 10-15. A program or erase in bank 2 holds up the main loop (display, knobs, CAT, key-up), which waits for it in bank 1; interrupts run on from bank 1. Sectors 10-15 are not cacheable (MPU region 2), 8-9 are.
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
@@ -348,6 +348,13 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   settings `+0x1f8`: 1, 2, 3, 4 give +6, -6, +12, -12 kHz, anything else 0; it is left out
   for two modes (`0x0804552c`). What `+0x1f8` names is not traced (synth-match). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
   steps; what sets those bytes is not traced.
+- **Si5351 start table** (clk-read, static reading: `0x08044e74` walks the list at `0x080e5f44` through
+  `0x08044e54`): every output disabled (register 3 0xFF) and CLK0-CLK2 powered down, register 183 set
+  to 0x80 (the crystal's load 8 pF), both PLLs at 32 x the crystal, both reset, CLK2 on at 1/104 of PLL A,
+  register 3 0xFB; then CLK1 and CLK0 as above. It writes no other register: 2, 9, 15, 22-25, 149-170 and 187 keep
+  what the chip has. AN619 gives register 183 a power-on value of 10 pF. Ours never wrote it, so ours runs at
+  10 pF where the stock runs at 8 pF, if the chip follows AN619 (not read on the radio yet). What that moves
+  the outputs by is not known: it depends on the reference part, a crystal or a TCXO.
 - **Si5351 output rule** (`0x08045188`, CLK2): the R divider is /64 up to 500 kHz and /8
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
   fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when

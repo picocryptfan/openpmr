@@ -24,6 +24,7 @@ int         Pmr171Tuner_Present(void);
 /* The TUNE key: long starts a tune (the stock's long TUNE), short switches the
  * tuner on or off; either stops a running tune.  The text for the bottom line. */
 const char *Pmr171Tuner_Key(int is_long);
+const char *Pmr171Tuner_CatKey(int is_long);   /* the same from CAT: a text only when Watt protection refused the tune, else NULL */
 int Pmr171Tuner_AutoArmed(void);   /* 1: auto tune armed (the tuner on, Auto tune at SWR not off): the strip's AT */
 /* The main loop's 10 ms tick, before txprotect's.  Returns a text to show once
  * (the end of a tune, in plain words), else NULL. */
@@ -60,6 +61,14 @@ int         Pmr171Tuner_SimState(int s);   /* 3: tun_start's result (tuner.h), e
 void        Pmr171Tuner_Reading(float fwd_w, float rev_w);   /* the meter's result */
 /* The meter's band trim gate (tun_trim_applies); 1 with no tuner row. */
 int         Pmr171Tuner_TrimApplies(int keyed);
+/* tuner-floor: the lowest power step the radio's controls, CAT and the links give at the TX frequency (tun_floor_step);
+ * 0 none: a band not measured, no tuner, or Low power on. */
+extern uint8_t pmr171_low_power;   /* EEPROM_PMR171_LOW_POWER, the Low power row: 1 allows steps under the floor, 0 (the default) not */
+uint8_t     Pmr171Tuner_PowerFloor(void);
+/* The note for the power step in effect when it is under the tuner's floor, Low power on or off; else NULL. */
+const char *Pmr171Tuner_LowPowerNote(void);
+/* fix-364c: the panel said the floor holds on this band: the once-a-band note counts as said. */
+void        Pmr171Tuner_RaisedSaid(void);
 /* The menu's status: "No tuner", "Tuning 42", "Matched 1.4" ... */
 const char *Pmr171Tuner_StatusText(void);
 /* TUNER_STATE's fields; 0 with no tuner (nothing to send). */

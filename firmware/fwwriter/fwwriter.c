@@ -101,6 +101,8 @@ uint8_t fw_check_image(const fw_begin_t *b, uint8_t model, uint8_t variant)
 {
     if ((b->model != FW_NOT_STATED && b->model != model) || (b->variant != FW_NOT_STATED && b->variant != variant))
         return FW_R_MODEL;
+    const uint32_t mark = le32(b->first + FW_MARK_OFFSET);
+    if ((mark & 0xFFFFFF00u) == FW_MARK_MAGIC && (model > 7u || !(mark >> model & 1u))) return FW_R_MODEL;
     if (b->size < 8 || b->size > FW_IMAGE_MAX) return FW_R_IMAGE;        /* past sector 9 */
     if (b->chunk < FW_WORD || b->chunk > FW_CHUNK_MAX || b->chunk % FW_WORD) return FW_R_IMAGE;
     uint32_t sp = le32(b->first), rv = le32(b->first + 4);

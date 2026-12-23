@@ -142,6 +142,7 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     {
         guard_keyed = 1u;
         Pmr171Fault_WdgKeyed(1);        /* the IWDG at about 1.25 s while keyed: a priority-0 hang (issue #152) */
+        Pmr171Fault_KeyedMark(1);       /* kept by a reset: VOX then stays locked until it is turned off */
     }
     __DSB();                            /* keyed in memory before the steps run: the stall guard reads it */
     return txsw_spk_key(row(), spk_mode(), spk_on(row()), &spk, ops, n);   /* spkamp-tx: the amp off first */
@@ -192,6 +193,7 @@ void Pmr171TxSwitch_Ran(void)
         guard_keyed = 0u;               /* the unkey's steps have run: the stall guard stands down */
         __DSB();
         Pmr171Fault_WdgKeyed(0);        /* and the IWDG back to about 32 s */
+        Pmr171Fault_KeyedMark(0);
     }
 }
 

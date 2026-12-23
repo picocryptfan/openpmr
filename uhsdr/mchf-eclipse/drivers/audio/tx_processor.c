@@ -917,10 +917,22 @@ static bool TxProcessor_CW(audio_block_t a_block, iq_buffer_t* iq_buf_p, uint16_
     }
     else
     {
+#ifdef PMR171_BOARD
+        signal_active = CwGen_ProcessTx(i_buffer, q_buffer, a_block, blockSize);
+        // cw-key-memory: the audio block's tone goes with the hand, the IQ's up to a key-up's time later
+#else
         signal_active = CwGen_Process(i_buffer, q_buffer, blockSize);
         // Generate CW tone if necessary
+#endif
     }
 
+#ifdef PMR171_BOARD
+    if (ts.tune == false)
+    {
+        // the audio block is done
+    }
+    else
+#endif
     if (signal_active)
     {
         arm_copy_f32(i_buffer, a_block, blockSize); // we copy the audio to the audio_buffer
@@ -1003,7 +1015,9 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
     if (external_mute)
     {
-        // do nothing
+#ifdef PMR171_BOARD
+        (void)CwGen_Keep(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, blockSize); // cw-key-memory: TX's first blocks; the IQ is cleared below
+#endif
     }
     else if (tx_audio_source == TX_AUDIO_DIGIQ && dmod_mode != DEMOD_CW && !tune && !is_demod_psk())
     {

@@ -46,8 +46,10 @@
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_expander_glue.h"
+#include "pmr171_eepromcal_glue.h" // tuner-floor: power in watts
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_cwtext_glue.h"
@@ -426,6 +428,7 @@ static int sweep_running(void)
 }
 
 static uint8_t level_for(uint32_t hz);
+static const char *tune_over(uint32_t hz);
 
 /* As the stock's handlers (tun_key): short, the tuner on or off; long, the band's stored match, else a tune
    (held off until the relays are tested: TUN_RELAYS_ON); any press stops a tune. */
@@ -441,7 +444,10 @@ const char *Pmr171Tuner_Key(int is_long)
     case TUN_KEY_ON:     pmr171_tuner_on = 1; break;
     case TUN_KEY_OFF:    pmr171_tuner_on = 0; break;
     case TUN_KEY_RECALL: pmr171_tuner_on = 1; recall_req = 1; break;   /* switched in on the next tick, outside TX */
-    case TUN_KEY_START:  start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
+    case TUN_KEY_START:
+        if (tune_over(tx_hz()))   /* fix-364c: said at the press, nothing started */
+            return tune_over(tx_hz());
+        start_req = 1;   /* fix-133-14 (Aram's point 3): the power said, as auto_start */
         return level_for(tx_hz()) == RadioManagement_PowerLevelMin() ? "Tuning, lowest power: TUNE stops"
                                                                        : "Tuning at tune step: TUNE stops";
     default: break;
@@ -525,6 +531,59 @@ static void end_tune(void)
 
 static const char *save_record(void);
 
+uint8_t pmr171_low_power;   /* tuner-floor: EEPROM_PMR171_LOW_POWER, 0: the floor holds */
+
+/* fix-364: for this board's variant and power range (0xFF: not read, no floor) and a watt limit */
+static uint8_t floor_at(uint32_t hz, uint8_t watt_w)
+{
+    return tun_floor_step(tn.lay, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, watt_w, hz);
+}
+
+uint8_t Pmr171Tuner_PowerFloor(void)
+{
+    /* fix-364: the user's Watt protection wins: no floor that goes over it, in steps, in watts or on the DOT carrier; the
+     * tuner's own tune has its own check (tune_over) */
+    return pmr171_low_power ? 0u : floor_at(RadioManagement_GetTXDialFrequency(), pmr171_watt_w);
+}
+
+const char *Pmr171Tuner_LowPowerNote(void)
+{
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    const uint8_t fl = floor_at(hz, 0xFFu);   /* the tuner's lowest, also where Watt protection keeps it unused */
+    if (fl != 0u && Pmr171EepromCal_PwrWOn(hz)) {   /* power in watts: the figure is the power, not the step */
+        const uint16_t dw = Pmr171EepromCal_PwrWFloor(hz, fl);
+        return Pmr171Tuner_PowerFloor() == 0u && pmr171_pwr_w < dw ? tun_floor_note(2u, 1u) : NULL;
+    }
+    /* by the mode now, not the last key-up's step: AM in steps drives at step 2 whatever is set */
+    return tun_floor_note(fl, RadioManagement_PowerStepDrive(RadioManagement_PowerStepSet()));
+}
+
+/* tuner-floor: said once a band (its bit, tun_band) since the start when the floor raises the power; NULL nothing to say */
+static uint32_t raised_said;
+void Pmr171Tuner_RaisedSaid(void)
+{
+    const uint8_t b = tun_band(RadioManagement_GetTXDialFrequency());
+    if (b < TUN_BANDS)
+        raised_said |= 1ul << b;
+}
+static const char *raised_note(void)
+{
+    static char t[40];
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    const uint8_t fl = Pmr171Tuner_PowerFloor(), set = RadioManagement_PowerStepSet();
+    const int w = fl != 0u && Pmr171EepromCal_PwrWOn(hz);
+    const uint16_t dw = w ? Pmr171EepromCal_PwrWFloor(hz, fl) : 0u;
+    if (fl == 0u || (w ? pmr171_pwr_w >= dw : set == 0u || set >= fl || RadioManagement_PowerStepDrive(set) < fl))
+        return NULL;   /* AM in steps: held at step 2, nothing is raised */
+    const uint32_t bit = 1ul << tun_band(hz);   /* a floor: a tuner band */
+    if (raised_said & bit)
+        return NULL;
+    raised_said |= bit;
+    if (w) snprintf(t, sizeof t, "Power %u.%u W: tuner's lowest", (unsigned)(dw / 10u), (unsigned)(dw % 10u));
+    else snprintf(t, sizeof t, "Power step %u: tuner's lowest", (unsigned)fl);
+    return t;
+}
+
 /* tune-power: the level of the band's tune step (tun_tune_step); not in steps (UHSDR's levels) or no data, the lowest. */
 static uint8_t level_for(uint32_t hz)
 {
@@ -533,6 +592,26 @@ static uint8_t level_for(uint32_t hz)
         return RadioManagement_PowerLevelMin();
     return (uint8_t)(PMR171_POWER_STEPS - st);
 }
+
+/* fix-364c (review-364-2, medium 1): a tune at hz would key its step over the user's Watt protection: what it needs and
+ * the setting to raise. NULL: it fits, nothing measured there, or not in steps (the lowest level). */
+static char over_text[40];
+static const char *tune_over(uint32_t hz)
+{
+    const uint8_t w = RadioManagement_PowerStepSet() == 0u ? 0u : tun_tune_needs_w(tn.lay, pmr171_watt_w, hz);
+    if (w == 0u)
+        return NULL;
+    snprintf(over_text, sizeof over_text, "Tune needs %u W: see Watt protection", (unsigned)w);
+    return over_text;
+}
+/* fix-364d: the same key asked for by CAT, whose reply has no reason: only this refusal comes back, for the screen */
+const char *Pmr171Tuner_CatKey(int is_long)
+{
+    const char *t = Pmr171Tuner_Key(is_long);
+    return t == over_text ? t : NULL;
+}
+/* the band and limit an auto tune was refused at this way: the trigger doesn't ask again there until one changes */
+static uint8_t over_band = TUN_NO_BAND, over_w;
 
 /* fix-133-3 (review-133-2, M2): a tune the engine refuses moves nothing.  The refusal is asked before any relay
  * move, so the relays, the match and the tuner's state stay as they were.  NULL: started (every relay to bypass,
@@ -554,6 +633,9 @@ static const char *start_tune(uint32_t hz)
         }
         return tun_result_text(r);
     }
+    const char *const over = tune_over(hz);   /* fix-364c */
+    if (over)
+        return over;
     rly_forget();
     rly.want = tn.lay->bypass;
     pend_start = 1;
@@ -664,7 +746,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
             .dt_ms = busy ? 0u : dt,
             .busy_ms = busy ? dt : 0u,   /* tune-timestop: the engine's run_ms keeps up with wall_ms */
             .stop_key = stop_req || rly.failed != TUN_RLY_OK || sweep_running() || wall_ms > tn.cfg.time_limit_ms + 3000u,
-            .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
+            .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed() || Board_DitLinePressed()
                    || other_tx,
             .keyed = keyed,
             .key_refused = key_refused,
@@ -686,7 +768,7 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         apply(&o);
         if (o.key && !keyed && rly_quiet()) {   /* after apply(): never key with relays still to move or settling */
             /* CW and the key-up in one tick: no receive gap in CW for PTT or FT8's restore to act in */
-            if (mode_cw() < 0)
+            if (tune_over(hz) || mode_cw() < 0)   /* fix-364c: or the Watt protection was lowered since */
                 stop_req = 1;   /* the dial, band or mode moved since the start: no key-up, the tune stops */
             else {
                 ts.tune = RadioManagement_Tune(true);
@@ -737,8 +819,15 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
                 auto_pend = 0;
                 if (pmr171_tuner_on && !sweep_running() && rly.failed == TUN_RLY_OK) {
                     say = auto_start(hz, level_for(hz) == RadioManagement_PowerLevelMin());
+                    if (!pend_start && tune_over(hz)) {
+                        over_band = band;
+                        over_w = pmr171_watt_w;
+                        tn.auto_band = TUN_NO_BAND;   /* this part not used up: a raised limit tunes at the next send */
+                    }
                 }
             }
+            if (!say)
+                say = raised_note();   /* tuner-floor */
             if (!say && save_due(ms))   /* tuner-write-retry: a note already this tick: the save waits a tick */
                 say = save_record();
             tun_cfg_t c;
@@ -747,7 +836,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         } else if (!ts.tune && pmr171_tuner_on && rd_new) {   /* a normal TX: the auto trigger */
             rd_new = 0;
             const int ok = isfinite(rd_fwd) && isfinite(rd_rev);   /* a failed reading never counts */
-            if (tun_auto_want(&tn, hz, rd_fwd, ok ? tun_swr_x100(rd_fwd, rd_rev) : TUN_SWR_FAILED))
+            if (!(over_band == tun_band(hz) && over_w == pmr171_watt_w) &&
+                tun_auto_want(&tn, hz, rd_fwd, ok ? tun_swr_x100(rd_fwd, rd_rev) : TUN_SWR_FAILED))
                 auto_pend = TUN_RELAYS_ON;
         }
         rd_new = 0;
@@ -946,6 +1036,7 @@ int Pmr171Tuner_MemEntry(unsigned k, struct oproto_tuner_slot *s)
 #else
 
 const char *Pmr171Tuner_Key(int is_long) { (void)is_long; return "The tune transmits: off in this receive-only image"; }
+const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }

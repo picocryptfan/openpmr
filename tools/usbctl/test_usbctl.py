@@ -573,7 +573,7 @@ def test_level_rows_catch_faults(rig, fault):
 
 # --- receive rows on the fake radio
 @pytest.mark.parametrize("argv", [["R1", "--points", "4"], ["R2"], ["R3", "--count", "2"], ["R4"], ["R7"], ["R8"], ["R5"], ["R6"], ["L4", "--count", "4"],
-                                  ["L1", "--count", "6"], ["L2"], ["L3", "--count", "6"], ["L6"],
+                                  ["L1", "--count", "6"], ["L2"], ["L2", "--count", "350"], ["L3", "--count", "6"], ["L6"],
                                   ["L7", "--count", "20"], ["L8", "--secs", "5"]])
 def test_receive_rows_pass(rig, argv):
     radio, run = rig

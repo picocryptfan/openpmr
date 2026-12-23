@@ -179,6 +179,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
       "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
+    { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
+      "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -208,7 +210,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
     { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
-      "Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again." },
+      "Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,
@@ -332,6 +334,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists." },
     { 525, 4, ST_TEXT, ST_F_TX, A, 1, 0, 16, 1, "FT8 station", "", "none", NULL, NULL,   /* settings-move-8: 525-532 */
       "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
+    { 997, 4, ST_TEXT, 0, A, 1, 0, 30, 1, "JS8 INFO text", "", "factory", NULL, NULL,   /* js8-keypad: 997-1011 */
+      "What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR." },
     { 173, 4, ST_LIST, ST_F_TX, ST_M_NONE, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
       "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix; fix-130-2: hidden, its 3 choices act alike (development/hidden-settings.md) */
     { ST_KEY_NONE + 31, 4, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "CW beacon", "", "", o_offon, NULL,
@@ -353,12 +357,12 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 411, 4, ST_NUM, 0, A, 1, 8, 128, 1, "CW decoder block", "", "", NULL, NULL,
       "How fast the CW decoder follows: smaller is faster and wider. 88 by default." },   /* menu-out-fix-2; decoders-own */
     /* menu-out-fix-5 */
-    { 152, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips AM. On: AM is one of its modes." },
+    { 152, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "AM on Mode", "", "", o_offon, NULL,   /* am-fm-always: hidden; nothing on the PMR-171 reads it (development/hidden-settings.md) */
+      "UHSDR's AM switch. Hidden: the Mode key, channels and CAT always set AM." },
     { ST_KEY_NONE + 34, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips CW." },
+      "On by default. Off: the Mode key skips CW; CW channels still come back in CW." },
     { ST_KEY_NONE + 35, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "Digital on Mode", "", "", o_offon, NULL,
-      "On by default. Off: the Mode key skips the digital modes." },
+      "On by default. Off: the Mode key skips the digital modes; digital channels still come back in them." },
     { 430, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW noise cut", "", "", o_offon, NULL,
       "The CW decoder's noise canceller. On by default." },
     { ST_KEY_NONE + 36, 4, ST_LIST, 0, A, 1, 0, 2, 1, "CW spike cut", "", "", o_cwspike, h_cwspike,
@@ -370,10 +374,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { ST_KEY_NONE + 39, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "CW decoder LED", "", "", o_offon, NULL,
       "Shows the CW decoder's signal LED. On by default." },
     /* menu-out-fix-7 */
-    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips FM, except on 10m with LSB/USB auto on. On: FM is one of its modes." },
-    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,
-      "Off by default: the Mode key skips SAM. On: SAM is one of its modes." },
+    { ST_KEY_NONE + 46, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "FM on Mode", "", "", o_offon, NULL,   /* fm-recall: hidden; nothing on the PMR-171 reads it since am-fm-always (development/hidden-settings.md) */
+      "UHSDR's FM switch. Hidden: the Mode key, channels and CAT always set FM." },
+    { ST_KEY_NONE + 47, 4, ST_ONOFF, 0, ST_M_NONE, 1, 0, 1, 1, "SAM on Mode", "", "", o_offon, NULL,   /* mode-rows: hidden; SAM is reached by holding MODE in AM, which doesn't read it (development/hidden-settings.md) */
+      "UHSDR's SAM switch. Hidden: holding MODE in AM on the channel screen goes to SAM without reading it." },
     { 554, 5, ST_LIST, 0, A, 1, 0, 2, 1, "Scan range", "", "", o_srange, NULL,
       "What a scan covers in VFO mode: the band, between the two channels below, or your channels list." },
     { 555, 5, ST_NUM, 0, A, 1, 1, 1000, 1, "Scan from channel", "", "", NULL, NULL,
@@ -535,7 +539,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 178, 10, ST_NUM, 0, A, 1, 0, 200, 1, "Voltmeter cal.", "", "", NULL, NULL,
       "Adjusts the supply voltage shown. 100 is no correction." },   /* menu-out-fix */
     { 174, 10, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "Freq. translation", "", "", o_iqmode, NULL,
-      "The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM." },   /* menu-out-fix */
+      "The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz." },   /* menu-out-fix; am-fm-translation */
     { 9, 10, ST_NUM, ST_F_HIOFF, A, 1, 0, 9, 1, "RX codec gain", "", "auto", NULL, NULL,
       "The audio codec's receive input gain, 0 to 8, or auto." },   /* menu-out-fix */
     { 297, 10, ST_NUM, ST_F_TX, A, 10, 0, 25, 1, "TX start muting", " ms", "", NULL, NULL,

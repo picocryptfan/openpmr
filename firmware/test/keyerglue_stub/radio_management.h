@@ -5,6 +5,7 @@
 #define KEYERGLUE_STUB_RM_H
 #include "uhsdr_board.h"
 int  RadioManagement_IsTxDisabled(void);
+int  RadioManagement_TxWait(uint32_t *seen);
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOff(void);
 #endif

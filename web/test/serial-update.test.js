@@ -22,7 +22,7 @@ function image(n, seed) {
   const b = new Uint8Array(n);
   for (let i = 8; i < n; i++) b[i] = (i * 31 + seed) & 0xFF;
   const dv = new DataView(b.buffer);
-  dv.setUint32(0, 0x24080000, true); dv.setUint32(4, I.APP_BASE + 0x401, true);
+  dv.setUint32(0, 0x24080000, true); dv.setUint32(4, I.APP_BASE + 0x401, true); dv.setUint32(28, 0x4D504F02, true);   // for model 1, the fake radio
   return I.checkImage(b).padded;
 }
 
@@ -445,6 +445,17 @@ function counted(r) {                                       // the page's reopen
   return n;
 }
 
+// what the page waited for from UPDATE_END on, in the ms it asked for: every sleep, and every timer that ran out. Not the
+// clock, so a busy machine, where the same steps take seconds longer, gives the same figure.
+function waits(r) {
+  const real = globalThis.setTimeout, w = { ms: 0, on: false }, { hold, sleep } = r.upd.o;
+  r.upd.o.hold = () => { w.on = true; if (hold) hold(); };
+  r.upd.o.sleep = ms => { if (w.on) w.ms += ms; return sleep(ms); };
+  globalThis.setTimeout = (f, ms, ...a) => { const on = w.on; return real(() => { if (on) w.ms += ms; f(...a); }, ms); };
+  w.end = () => { globalThis.setTimeout = real; };
+  return w;
+}
+
 test('a stock write: from UPDATE_END on no reopen and no HELLO; the link closed with no BYE; rejoin waits for Connect by hand', async () => {
   free();
   const r = await backedUp({ stock: true, bluetooth: true, known: STOCK_KNOWN, hold: R.hold || (() => {}) });
@@ -470,13 +481,14 @@ test('a stock write: from UPDATE_END on no reopen and no HELLO; the link closed 
 test('a stock write whose DONE is missed: no reopen of the port, the lost words at once, the mark kept', async () => {
   free();
   const r = await backedUp({ stock: true, missDone: true, known: STOCK_KNOWN, hold: R.hold || (() => {}), doneMs: 3000 });
-  const n = counted(r);
-  const at = Date.now();
-  await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }), /leaves the port alone until you press Connect/);
+  const n = counted(r), w = waits(r);
+  try {
+    await assert.rejects(r.upd.write(NEW, null, { release: 'the test stock', stock: true, model: 1 }), /leaves the port alone until you press Connect/);
+  } finally { w.end(); }
   assert.equal((await r.store.getMark()).ended, true, 'the mark says the image was sent whole');
   await r.upd.load(); assert.ok(r.upd.stockWaiting(), '"The stock firmware started" is offered');
   assert.deepEqual(written(r), NEW);
-  assert.ok(Date.now() - at < 2500, 'no wait for the restart: nothing would answer');
+  assert.ok(w.on && w.ms < 2500, 'no wait for the restart: nothing would answer (waited ' + w.ms + ' ms)');
   assert.ok((R.isHeld && R.isHeld()));
   assert.equal(r.radio.toStock || 0, 0, 'no HELLO to the stock firmware');
   const mark = await r.store.getMark();
@@ -513,4 +525,58 @@ test('every write path asks the stock list: the generic serial write and the ROM
   const flow = new F.Flow(D, { store: I.memoryStore(), known: STOCK_KNOWN });
   flow.dfu = { backup: { id: 1 }, write: async () => { throw new Error('written'); } };
   await assert.rejects(flow.write(NEW, null), /the test stock, the stock firmware/);
+});
+
+// boot-rescue: three starts that didn't finish, and the radio opened its writer by itself: idle, nothing begun, flash whole
+test('a radio in rescue: backed up and written over the same link, with no notice on the radio', async () => {
+  const r = rig({ newRelease: 'OpenPMR 1.1' });
+  r.radio.mode = 'writer';
+  await r.open();
+  assert.equal(r.session().radio.release, 'updater');
+  assert.equal(S.pathFor(r.session()), 'serial');
+  await r.upd.backup();
+  const steps = new Set();
+  await r.upd.write(NEW, p => steps.add(p.step), { model: 1, variant: 0, release: 'OpenPMR 1.1' });
+  assert.ok(!steps.has('confirm') && steps.has('write'), [...steps].join());
+  assert.equal(r.radio.mode, 'app');
+  assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
+});
+
+// fix-361-2: the image's model mark (vector slot 7) is checked before anything is sent
+const marked = w => { const b = NEW.slice(); new DataView(b.buffer).setUint32(28, w, true); return b; };
+test('another model\'s image is refused, one with no mark waits for a yes', async () => {
+  const r = await backedUp(), begins = r.radio.begins;
+  await assert.rejects(r.upd.write(marked(0x4D504F40)), e => e.kind === 'refused' && /for the PMR-171, not for this radio \(AILUNCE\)/.test(e.message));
+  await assert.rejects(r.upd.write(marked(0x4D504F40), null, { sure: true }), /not for this radio/);
+  await assert.rejects(r.upd.write(marked(0)), e => e.kind === 'refused' && /doesn't say which model/.test(e.message));
+  assert.equal(r.radio.begins, begins, 'nothing was sent');
+  assert.equal(r.upd.waiting(), false);
+  await r.upd.write(marked(0), null, { sure: true });
+  assert.notEqual(r.radio.begins, begins);
+});
+test('modelCheck: every set against every model', () => {
+  for (let set = 0; set < 256; set++) for (let m = 0; m < 8; m++) {
+    const c = I.modelCheck(marked(0x4D504F00 + set), m);
+    assert.equal(!c.no, !!(set >> m & 1)); assert.equal(c.ask, '');
+  }
+  assert.match(I.modelCheck(marked(0x4D504F40), undefined).ask, /can't see which model this radio is/);
+  assert.equal(I.modelCheck(marked(0x4D504F40), undefined).no, '');
+  for (const w of [0, 0xFFFFFFFF, 0x08020201, 0x4D504E40]) assert.match(I.modelCheck(marked(w), 6).ask, /doesn't say which model/);
+});
+
+// review-361 M1: a firmware that crashes may not last a backup
+test('after a crash the update needs no backup, and only then', async () => {
+  const radio = (end, words = 34, has2 = true) => ({ connected: true, has2: () => has2, request: async () => {
+    if (end === null) throw new Error('busy');
+    const d = new Uint32Array(words).fill(7); d[words - 1] = end;
+    return { data: new Uint8Array(d.buffer) };
+  } });
+  for (const end of [1, 2, 3]) assert.equal(await S.crashed(radio(end)), true);
+  for (const s of [radio(0), radio(null), radio(1, 33), radio(1, 34, false), null, { connected: false }]) assert.equal(await S.crashed(s), false);
+  const r = rig({ newRelease: 'OpenPMR 1.1' });
+  await r.open();
+  await assert.rejects(r.upd.write(NEW, null, { release: 'OpenPMR 1.1' }), /Back up the radio first/);
+  r.upd.noBackup = true;
+  await r.upd.write(NEW, null, { release: 'OpenPMR 1.1' });
+  assert.ok(Buffer.from(written(r)).equals(Buffer.from(NEW)));
 });

@@ -17,9 +17,11 @@
 #include "oproto.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_glue.h"
 #include "pmr171_hop_glue.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_fdv.h"
 #include "arena.h"
 #include "sstv.h"
 #include "wefax.h"
@@ -462,6 +464,14 @@ uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n)
 
 /* the session that armed a send ended (HELLO again on its port, BYE, DTR falling, the link lost): the send stops */
 void Pmr171Sstv_SessionEnd(int port) { if (port == t_port) t_gone = 1; }
+/* a picture on the air. One only armed goes out on the operator's or the link's TX, so a press then keys */
+_Bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
+void Pmr171Sstv_PttStop(void)
+{
+    if (t_state != OPROTO_SSTV_SENDING) return;
+    t_gone = 1;
+    RadioManagement_Request_TxOff();
+}
 
 /* each pass: the state from what the interrupt did, a stop on a mode, source, Crypt change, its session's end or
  * the arm's time limit, SSTV_TX on a change */
@@ -514,6 +524,10 @@ void Pmr171Dec_Tick(void)
     const uint8_t cfg = wefax_cfg();      /* WeFax: a new lpm or IOC opens it again */
     if (open_mode && (want != open_mode || rate != open_rate || (open_mode == DECRX_WEFAX && cfg != w_cfg))) dec_close();
     if (!want) fail_mode = 0;
+#ifdef USE_FREEDV
+    static uint32_t fdv_gave;
+    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* FreeDV 700D gave the arena back */
+#endif
     if (!open_mode && want && rate && !(want == fail_mode && rate == fail_rate && (want != DECRX_WEFAX || cfg == fail_cfg))) dec_open(want, rate);
     if (!open_mode) return;
 

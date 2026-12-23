@@ -59,7 +59,7 @@ bool meters_temp_c(const meters_board_t *b, float avg_count, int16_t *deg_c)
     if (!(u > 0.0f) || !(u < vref))
         return false;
     double r = b->ntc_pullup_ohm * ((double)u / (vref - (double)u));
-    float lnr = (float)log((double)(float)(r / b->ntc_r25_ohm));
+    float lnr = logf((float)(r / b->ntc_r25_ohm));   /* within 0.0001 degC of the double log (test_meters) */
     float inv_t = lnr / b->ntc_beta + (float)(1.0 / 298.15);
     float t = 1.0f / inv_t - 273.15f;
     if (!(t >= b->temp_min_c) || !(t <= b->temp_max_c))

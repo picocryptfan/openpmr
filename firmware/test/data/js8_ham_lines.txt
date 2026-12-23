@@ -1,0 +1,400 @@
+Good evening Karen, thanks for coming back to me, how was your week
+I retired from the post office in March and now I finally have time for radio
+Been licensed since 1987 but I was off the air for about twenty years
+My wife says supper is ready so I have to run, catch you later
+Slept in this morning, still on my first coffee
+Do you ever get down to the coast in the summer
+Sorry for the delay, the phone rang and it was my brother
+Never tried this mode before today, still learning the buttons
+We moved here from Ontario four years ago and don't miss the traffic
+I mostly listen, but I heard you calling and nobody answered
+That is a great story Walter, you should write it down for the club
+What do you do for work when you're not on the radio
+Just killing time until the hockey game starts
+You can keep the conversation going, I am only typing slowly
+My typing is terrible with these gloves on
+Agreed, it is much more relaxing than chasing contests
+The dog wants out again so this will be a short one
+How long have you been using this program
+I met my best friend on 40 meters back in 1994
+It was nice chatting with you, hope we meet again soon
+Did you see the northern lights last night, they were amazing
+No rush, take your time, I'm not going anywhere
+I'd rather read slowly than shout into a microphone
+We had a power cut here, back now on the generator
+Well that's about all from this end, over to you
+VE3QOB de K8QTN your report is -07, thanks for the call
+You were -15 a minute ago and now you are +03
+Copied everything except the last two words
+Your signal dropped right into the noise halfway through
+Only got half of that, please say again your name and location
+Perfect copy here even with a loud neighbour station
+Heard you on the 30m band yesterday but you didn't hear me
+I'm hearing you better than you're hearing me
+Lots of deep fading, about one cycle per minute
+You are drifting a little, about ten hertz since we started
+Decoded you twice, once on each speed
+Slow mode got through when normal would not
+What are you seeing from me, my meter hardly moves
+I can see you on the waterfall but nothing prints
+Report from G4QPL is -18, he says hello
+Could you relay to VA7QTC, he can't hear me directly
+Heard by five stations, the furthest one was in Finland
+Try moving up 50 Hz, someone is sitting on top of you
+Ur sig is solid copy here in Tennessee, 100 percent
+Received your message overnight, thank you for leaving it
+Signals from the west coast are peaking right now
+Nothing heard on 80m for the past hour
+I was using the wrong antenna, how is this now
+Still there? I lost you after the word tomorrow
+Best report I have had all week with only three watts
+Heavy frost this morning and the car windows were frozen solid
+Forecast is calling for 30 cm of snow by Thursday night
+It has been raining since Sunday and the ditch is overflowing
+Thunder nearby so I am going to disconnect the antenna
+Clear skies and no wind, a perfect autumn day
+Fog so thick I can't see the end of the driveway
+High of 31 today with the humidity making it feel like 40
+We are under a tornado watch until nine o'clock
+Barometer is falling fast, 992 and dropping
+Freezing rain overnight took down branches all over town
+Smoke from the wildfires is making the sky orange
+It's only 4 degrees here but at least the sun is out
+Gusts to 90 km/h on the bridge, they closed it to trucks
+First thaw of the year, mud everywhere
+Typical English summer, drizzle and grey clouds
+Hail the size of marbles broke my greenhouse
+The hurricane turned out to sea so we got lucky
+Minus 28 this morning with the wind chill, the truck wouldn't start
+Dew point is very high, everything feels damp
+There's a blizzard warning for the whole county
+Drought here, the river is the lowest I've ever seen it
+Sunset was beautiful, all red and purple
+Chance of showers this afternoon then clearing
+Wind from the northwest at 25 knots, seas 2 metres
+Spring can't come soon enough, tired of shovelling
+Just put up a new inverted vee with the apex at 40 feet
+I replaced the coax and the noise went away
+The balun got hot so I wound a new one on a bigger toroid
+SWR is 1.4 on 20 and about 2.5 on 40, the tuner takes care of it
+I have thirty two radials on the ground under the vertical
+Running a hex beam on a short tower behind the garage
+Neighbours complained about the mast, so now it's a wire in the attic
+My aerial is only a piece of wire out the bedroom window
+Squirrels chewed through the feedline again
+Loading up the rain gutter as an antenna, it works surprisingly well
+Radio is an old Kenwood TS-520 I bought at a flea market
+Soldering a new connector, the old PL-259 was corroded
+I like the little Xiegu but the fan is noisy
+My sound card interface is homemade from an old modem
+The rotator is stuck pointing north until I climb up there
+Using a Raspberry Pi and a cheap USB dongle for receive
+Built the amplifier from a kit, took me most of the winter
+Ladder line all the way to the shack, very low loss
+Put a choke at the feed point and the computer stopped freezing
+Ferrites on every cable in the house finally fixed the interference
+Got a new handheld for my birthday, still reading the manual
+Bench supply died so I am on the spare one
+The mic cable has a loose wire, that's why I'm typing
+Antenna analyser says it is resonant at 7.150
+Swapped the finals in the old rig and it puts out full power again
+Running from a 100 amp hour lithium battery in the basement
+Voltage is down to 11.9 so I'll have to shut down soon
+Solar panels are covered in snow, charging is very slow
+The charge controller makes a horrible racket on 80 meters
+Battery is at 62 percent, good for a few more hours
+Two old golf cart batteries in series, still going strong
+Do you recommend AGM or lithium for a cold cabin
+My generator burns about a litre an hour
+Inverter noise is wiping out everything below 10 MHz
+Ran all weekend on one charge at five watts
+Picked up a folding 60 watt panel, it fits in the backpack
+The alternator charges the second battery through a relay
+Grid power has been out since Tuesday, we are on batteries
+I measured the draw at 0.8 amps on receive
+Blew a fuse when I hooked it up backwards, no harm done
+Cells were out of balance so I'm charging them separately
+Never leave a lead acid battery discharged over the winter
+My power bank runs the tablet for about nine hours
+Wind turbine finally earned its keep last night
+Sun is low so I only get two amps at noon
+Recharging now, should be full by dinner time
+Replaced the UPS battery, it lasted six years
+Cheap connectors melted, switching everything to Anderson
+How many watt hours do you get out of that pack
+Turned the power down to save the battery
+Mobile in the pickup on highway 11, just north of Barrie
+Parked at a rest area, using the screwdriver antenna
+Truck needs new brakes before the inspection
+Got a flat tyre on the motorway, waiting for the recovery van
+We are driving the camper to Arizona for the winter
+Diesel is up to 1.89 a litre here
+Ignition noise is awful in this Jeep, I need better bonding
+Changed the oil and rotated the tires this afternoon
+My son drives a snowplow for the county
+The motorcycle has a small rig in the saddlebag
+Stuck behind a tractor on a gravel road
+Bought a used Subaru with 140 thousand miles on it
+Engine light came on again, probably a sensor
+Traffic is backed up for miles, accident near exit 14
+I operate from the boat when we are at anchor
+The transmission went in the old Ford so I'm walking
+Charging the electric car takes most of the night
+Hauling firewood with the trailer today
+Low clearance at the ferry, had to remove the whip
+Set up in the parking lot behind the arena
+Lorry drivers used to keep me company on the CB
+Taking the train to Montreal, no radio with me
+Bicycle portable, the whole station weighs under two kilos
+Speed limit here is 80 but nobody does less than 100
+Windshield has a crack right across it
+Activating a park today, K-1234, need ten contacts
+On the summit now, very windy but what a view
+Thanks for the park to park contact
+Hiked for three hours to get up here with all the gear
+Setting up under a picnic shelter because of the rain
+Bugs are terrible, the black flies found me already
+Heading to the trailhead at sunrise, should be on by ten
+Spotted a moose on the way up, kept my distance
+SOTA activation finished, 14 in the log, coming down now
+Can you spot me please, there's no cell service in the valley
+Threw a line over a maple branch on the second try
+Ranger stopped by to ask what the wire was for
+Campground is full of kids, great place to show off the hobby
+You are my first contact from this lighthouse
+Forgot the tent pegs so I tied the mast to a fence post
+Coyotes howling all night around our campsite
+Freeze dried chili for lunch, it was not bad
+We are canoeing across the lake to the island tomorrow
+Do you have the park reference number handy
+Fell in the creek but the radio stayed dry
+Closed for the season so I am operating from the gate
+Trail is icy, wear spikes if you come this way
+Two more for a valid activation, please spread the word
+Beautiful waterfall about a kilometre from the car
+Sitting on a rock eating a sandwich and calling CQ
+This is the Tuesday evening digital net, all stations welcome
+Please check in with your name, location and any traffic
+No traffic for the net tonight, just checking in
+I'll be your net control for the next hour
+QNI count is 17, thanks everyone for taking part
+Moving down to 7.115 because of the interference
+Next week's net will be run by Patricia
+Any late or missed stations please call now
+The net is now closed, frequency returned to normal use
+Alternate frequency is 3.583 if this one is busy
+Are you ready to copy a formal message
+Message number 42, routine, 15 words, going to Calgary
+Please hold your traffic until the priority station is finished
+Acknowledge receipt with your call and the message number
+I have one piece of traffic for Oregon
+Reminder that the club meeting is on the second Wednesday
+You are the only station from Alaska tonight
+Roll call in alphabetical order, please wait your turn
+Net starts at 0030Z, half an hour earlier than usual
+Station skipped, will try you again at the end
+Announcements first, then questions and comments
+Swap net items: one antenna tuner, one straight key, best offer
+We need a volunteer to run the net on Christmas Eve
+Backup net control is standing by if I lose power
+Thank you all for your patience, good night everyone
+We are safe, the house is fine but the phones are out
+Please tell my sister Angela that we made it to the shelter
+Water is rising on Main Street, avoid the lower bridge
+Need medical help at the community centre, one person with chest pain
+Two injured, one broken leg, ambulance requested
+Shelter at the high school has room for 60 more people
+Fire crews are asking for drinking water and blankets
+Evacuation order for everyone east of the railway tracks
+Road washed out two miles south of the village
+Is anyone in contact with the hospital in Kamloops
+Search team found the missing hiker, cold but alive
+Mother needs insulin, can someone deliver it by noon
+Cell towers are down across the region, radio is all we have
+Earthquake felt here, dishes rattling but no damage
+Please call my parents and tell them I am okay
+Tree fell on the roof, nobody hurt, need a tarp
+Gas leak reported at the plant, stay upwind
+Red Cross is handing out meals at the church hall
+This is a drill, repeat, this is only a drill
+Supplies arriving by helicopter this afternoon
+Power company says three days before it is restored
+The dam is holding but they are watching it closely
+Boat overturned near the harbour mouth, coast guard notified
+Need baby formula and diapers at the evacuation centre
+All members of the family are accounted for, thank God
+Our daughter had a baby girl last night, both doing well
+Grandson is visiting and he wants to say hello
+My husband Frank passed his exam, he is now a ham too
+The kids are back in school so the house is quiet
+Mum turned ninety last month and still does her own garden
+Going to my niece's wedding in Saskatoon on Saturday
+Dad taught me Morse when I was eleven
+The cat is asleep on top of the amplifier, it's warm there
+My knee surgery is next week so I'll have lots of radio time
+Wife is making apple pie and the smell is killing me
+Uncle George left me his old Heathkit receiver
+Grandchildren are coming over for a sleepover tonight
+Our boy joined the navy, he ships out in October
+Been married 46 years today, taking her out for steak
+Sorry to hear about your father, my sympathies
+She is recovering well after the operation
+I babysit the twins on Fridays
+Doctor says my blood pressure is better, less salt
+My cousin in Wales is VE1QRA's neighbour, small world
+Laundry, dishes, then radio, those are the rules here
+Teaching my granddaughter to solder, she's a natural
+We have two horses, a goat and too many chickens
+The puppy chewed my headphones to bits
+Planted tomatoes and beans, the deer ate the lettuce
+Painting the kitchen this week, the colour was not my choice
+Merry Christmas to you and your family from all of us
+Happy New Year, may the bands be kind to you
+Happy Thanksgiving, we have a turkey in the oven
+Enjoy the long weekend, we're off to the cottage
+Have a happy Easter, the kids are hunting for eggs
+Fireworks tonight for Canada Day, hope the rain holds off
+Boxing Day leftovers and a quiet day in the shack
+Wishing you a safe and healthy holiday season
+Santa brought me a new power supply
+Happy Halloween, we had over a hundred trick or treaters
+Observing a minute of silence for Remembrance Day
+Flying to Florida for two weeks to visit friends
+On holiday in Cornwall with a small wire and a fishing pole
+Happy birthday Leonard, how old are you now
+Father's Day barbecue, burgers and cold beer
+The Christmas lights are putting S7 noise on 40 meters
+Our cruise leaves from Vancouver on the ninth
+Back from vacation and there are 300 emails waiting
+St Patrick's Day special event station is on until midnight
+Congratulations on your anniversary
+Happy Fourth of July to our American friends
+The tree is up but half the bulbs are burnt out
+Bank holiday Monday so naturally it's pouring
+Camping with the grandkids for Victoria Day weekend
+Field Day was a blast, we made over 600 contacts
+I worked as an electrician for thirty five years
+Night shift this week at the paper mill
+I teach math and science at the junior high
+Farming here, mostly wheat and canola
+Quit driving a taxi and opened a small bakery
+Working from home today, the boss doesn't know I'm on the air
+She is a nurse in the emergency department
+Laid off in April but starting a new job on Monday
+I fix elevators, so I'm not afraid of heights
+Used to be a telegraph operator with the railroad
+On call this weekend for the water department
+I was a radio technician in the air force
+Software developer by day, brass pounder by night
+Haying season so I'm on the baler until dark
+Too much overtime lately, I need a break
+I run the hardware store in a town of 900 people
+Carpenter by trade, the shack has very nice shelves
+Semi retired, I still do some consulting for the phone company
+Late for a meeting, talk to you after lunch
+The factory closed and half the town moved away
+Fishing for lobster until the end of June
+Student at the university, studying physics
+My office window faces a big parking garage
+I volunteer with the fire department and the food bank
+Payday tomorrow, there might be a new radio in my future
+TNX FER CALL OM UR 579 579 IN TX NAME IS RAY
+R R FB COPY UR RIG ES ANT HR IS G5RV UP 35 FT
+WX HR CLDY ES COLD TEMP 22F
+HW CPY? BK TO U
+PSE QSL VIA BURO OR LOTW
+QRM ON FREQ PSE QSY UP 2
+CUL OM TNX QSO VY 73 ES GUD DX
+QTH NR DENVER CO ABT 20 MI WEST
+QRT FER NW XYL CALLING FER DINNER
+AGE HR 71 LIC SINCE 1969
+SRI OM QRN HVY HR PSE RPT NAME
+GM GA GE all depends where you are, hi hi
+RIG FT817 PWR 5W ANT EFHW
+TU FER RPT UR 5NN IN NH
+QRL? QRL? DE N5QRT
+QRX 5 MIN PHONE
+BTU OM W9QSU DE KA2QPD KN
+AGN PSE ONLY GOT PART OF UR CALL
+FB ON THE NEW BEAM, WKG LOTS OF DX?
+TKS FER INFO WL TRY IT TMW
+QSB DEEP HR BUT CPY 90 PCT
+NIL HRD FRM U LAST 3 OVERS
+PWR 100W INTO A DIPOLE UP 12M
+73 GL GN CU ON THE NEXT ONE DIT DIT
+SK SK DE VK3QOT CL
+Propagation report says flux is 168 and the K index is 2
+Ten meters opened to South America right after lunch
+Worked Japan on the long path just before sunrise
+Solar flare knocked everything out for an hour
+Grey line is the best time from here
+Sporadic E season is starting, listen on six
+Bands are dead tonight, I blame the aurora
+Any luck with New Zealand on forty
+Sunspots are fading so enjoy it while it lasts
+I need Iceland and Greenland on this mode
+Short skip into Georgia and the Carolinas this evening
+Heard a weak station from Brazil calling CQ with no takers
+Skip zone is around 300 miles so you're too close for 20m
+Would you mind trying 17 metres with me
+160 is quiet tonight, almost no static crashes
+Can't raise anyone on VHF, the repeater must be off again
+Trying a new antenna height, are you hearing any difference
+My country count is up to 117 after two years
+Confirmed on the logbook website, thanks for the new one
+QSL card arrived in the mail today, lovely picture
+I will be in grid EN82 until Friday then back to FN03
+Dial frequency is 7.078, offset around 1500
+Which version of the software are you running
+My clock was off by two seconds, that explains everything
+Windows update restarted my computer in the middle of our chat
+How do I turn off the automatic replies
+Heartbeats are on but I'm not at the keyboard
+I leave the station running so messages can be picked up
+Type a question mark after my callsign to get my status
+Check your audio level, you look overdriven
+There's a wide signal with splatter around 1200
+Try the turbo speed if you think we can manage it
+Your clock might be a bit fast, please sync it
+Screen is small and my eyes are getting old
+The log program crashed and I lost last month's contacts
+I'm sending this from my phone through the radio
+Bluetooth keeps dropping, going back to a cable
+Firmware update went smoothly, nothing broke so far
+Settings were wrong, transmit was on the lower sideband
+Send me an email with the wiring diagram please
+Do you have a schematic for that filter
+Turning the gain down helped more than the noise blanker
+There is a buzz every evening from the streetlight outside
+Plasma television next door is wiping out twenty metres
+Found the noise, it was my own thermostat
+What bandwidth filter are you using for this
+I made scallops and fresh bread, come on over
+Coffee is my second hobby, I roast my own beans
+Watching the ball game with the sound off
+We won the curling final by one rock
+I collect old lanterns and pocket watches
+Reading a good book about Antarctic explorers
+Caught three trout before breakfast
+Playing guitar at the pub on Friday night
+The garden shed is now officially the radio room
+Bird feeder is busy, two cardinals and a woodpecker
+I brew my own ale, the last batch was a bit bitter
+Went to the hamfest and came home with more junk than I sold
+Our club repeater needs a new duplexer, very expensive
+I'm building a telescope with my neighbour
+Cutting and splitting maple for next winter
+The museum has a working spark transmitter, worth a visit
+My favourite part is the experimenting, not the talking
+Beginner question, what does the word SNR mean
+You have a very interesting page on QRZ
+Keep up the good work, your signals are easy to recognise
+Lawn needs mowing but the bands are too good to stop now
+Reception is best when the tide is in, strange but true
+I keep a paper logbook as well, old habits die hard
+Voice is gone from this cold so typing suits me fine
+The clubhouse roof leaks right over the operating table
+Passed my advanced exam on Saturday, only four wrong
+Ice on the harbour already, earliest anyone remembers
+Lost the wing nut in the grass so the whip is taped on
+Heading for bed now, leaving the receiver on overnight

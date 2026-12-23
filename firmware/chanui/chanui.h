@@ -113,6 +113,8 @@ uint16_t chanui_gone(struct chanui *u);
 bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz);
 bool chanui_tx_off(const struct chanui *u);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
+/* chan-fix: a panel key code (keys.h) to the key chanui_key takes, 0xFF none: the glue's map */
+uint8_t chanui_key_of(uint8_t code, bool is_long);
 enum chanui_act chanui_turn(struct chanui *u, int delta);
 /* CAT 0x42 (link-fix): 1 channel mode on the channel in use, without the list; 0 VFO mode. CUI_A_NONE and
  * nothing changed while scanning, with the channel menu, the pick, the name entry or a confirm up, or for 2
@@ -174,4 +176,8 @@ uint8_t chanui_power_step(uint8_t p);                                     /* 0 f
 uint8_t chanui_power_from_step(uint8_t step);                             /* the p of the highest step not above step, 1 at least */
 /* The screen: an 8-character label (the channel number) and the text line; the cursor's column or -1. */
 uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE + 1], int *cursor);
+/* menus (the owner, 21 Dec 2026: "writing on the screen saying what arrow to press for what"): the key line while
+ * channel mode or a scan has the keys: key, what, key, what; *n the pairs. NULL in VFO mode, and with the list up
+ * (it has its own line). The array is the state's own, so a change of pointer is a change of the line. */
+const char *const *chanui_bar(const struct chanui *u, unsigned *n);
 #endif

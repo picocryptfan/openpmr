@@ -5,7 +5,7 @@
  * set, reset or read with constant pins, so tools/check-pmr171-pins.py --full can hold them
  * to it. They stay out of line (noinline) for the same reason. Nothing else gets
  * the bus: the softi2c handle is static here, and only the expander driver, the
- * two Si5351 calls below (fixed to its address), the two FM chip calls (7-bit 0x11
+ * three Si5351 calls below (fixed to its address), the two FM chip calls (7-bit 0x11
  * only, firmware/fmchip), the EEPROM read and the codec write
  * (7-bit 0x1A only, firmware/codec) use it. The hooks report every line change to
  * pmr171_i2c_hold, so an interrupt can tell when the bus is mid-transaction.
@@ -22,6 +22,7 @@
 #include "rfp_relays.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_power_glue.h"
+#include "pmr171_clkread_glue.h"
 
 #define PMR171_I2C_HALF_US 5u /* half a bit period: at most 100 kHz, as the stock's 4 us */
 
@@ -167,6 +168,9 @@ void Pmr171Expander_Init(void)
     DWT->LAR = 0xC5ACCE55u;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     Pmr171I2c_PinsInit();
+#if PMR171_CLK_READ
+    Pmr171ClkRead_First();   /* what the chips hold, before the first write */
+#endif
     pmr171_expanders_failed = expander_start_ms(&pmr171_expanders, &pmr171_i2c, Pmr171Expander_WaitMs);
     /* the stock's saved model (setting 63), read again at every start-up: the import
      * runs once and later, and this needs no setting of ours. Bytes 0-127 only,
@@ -220,6 +224,18 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
     buf[0] = reg;
     memcpy(buf + 1, val, len);
     return softi2c_write(&pmr171_i2c, PMR171_SI5351_ADDR7, buf, len + 1) == SOFTI2C_OK ? 0 : -1;
+}
+
+int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len)
+{
+    return softi2c_write_read(&pmr171_i2c, PMR171_SI5351_ADDR7, &reg, 1, val, len) == SOFTI2C_OK ? 0 : -1;
+}
+
+softi2c_status_t Pmr171I2c_ChipRead(uint8_t addr7, uint8_t reg, uint8_t *val, size_t len)
+{
+    if (addr7 != PMR171_SI5351_ADDR7 && (addr7 & 0x78u) != 0x20u) return SOFTI2C_REFUSED;
+    if (i2c_hold_held(&pmr171_i2c_hold)) return SOFTI2C_BUSY;
+    return softi2c_write_read(&pmr171_i2c, addr7, &reg, 1, val, len);
 }
 
 size_t __attribute__((noinline)) Pmr171I2c_EepromRead(uint8_t *img, size_t len)

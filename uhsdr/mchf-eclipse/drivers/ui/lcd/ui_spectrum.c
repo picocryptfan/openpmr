@@ -1505,6 +1505,7 @@ static void UiSpectrum_DrawWaterfall()
  * db_scale carries the downscale's gain (scope width / FFT bins), taken back
  * out here.  Display order as UiSpectrum_ScaleFFT.  No cat_dispatch.h here:
  * its stdbool.h would retype this file's bool. */
+__attribute__((optimize("O2")))   /* flash-os: this file is -Os, but CAT and the app read this while keyed too */
 uint16_t UiSpectrum_Pmr171Bins(uint8_t out[PMR171_SPEC_BINS])
 {
     const uint16_t n = sd.spec_len;
@@ -1529,6 +1530,7 @@ uint16_t UiSpectrum_Pmr171Bins(uint8_t out[PMR171_SPEC_BINS])
 /* The scale of the bins above.  A bin's value is (offset + log10(m) x db_scale) x gain for the
  * FFT magnitude m, so value 0 is 20 log10(m) = -20 offset / db_scale dB and one step is
  * 20 / (db_scale x gain) dB.  The offset is the scope's own sliding level, so the floor moves. */
+__attribute__((optimize("O2")))   /* flash-os: this file is -Os, but CAT and the app read this while keyed too */
 void UiSpectrum_Pmr171Scale(int16_t *floor_x10, uint8_t *step_x10)
 {
     *floor_x10 = 0;

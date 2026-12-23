@@ -54,6 +54,9 @@
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
 #include "pmr171_fault.h"
 #include "pmr171_power_glue.h"
+#ifdef PMR171_CAT
+void Pmr171Rescue_Open(void);   /* pmr171_fwprog.c */
+#endif
 #endif
 #include "stm32h7xx_hal.h"
 #include "adc.h"
@@ -136,6 +139,12 @@ int main(void)
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
   Pmr171Power_HoldEarly(); /* PC13 high first, as the stock does */
   Pmr171Hb_Start(); /* the heartbeat at 0x20000000: stage clocks */
+#ifdef PMR171_CAT
+  if (Pmr171Fault_StartCount(pmr171_diag.rcc_rsr))
+  {
+    Pmr171Rescue_Open(); /* 3 starts in a row didn't finish: the update writer, before the clocks and HAL_Init */
+  }
+#endif
 #endif
   HAL_Init();
 

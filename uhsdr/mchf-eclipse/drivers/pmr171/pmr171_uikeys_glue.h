@@ -40,12 +40,20 @@ void Pmr171UiKeys_TuneBand(uint32_t hz);   /* dial-fix: the link's STATE_SET, wi
 void Pmr171UiKeys_Poll(void);
 /* True while the band list covers the spectrum (its redraw waits). */
 bool Pmr171UiKeys_Covers(void);
+void Pmr171UiKeys_Redraw(void);   /* screens-fix: an open panel drawn again whole (after a note over it) */
 void Pmr171UiKeys_SetStep(unsigned i);   /* SET's step row: uk_steps index */
 void Pmr171UiKeys_Uncover(void);         /* the main view drawn again whole, a part a main-loop pass (linked-off-2) */
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w);   /* the same after a clear of columns x..x+w, a band a pass; hidden till then */
 int Pmr171UiKeys_Uncovering(void);       /* a staged uncover not yet done (int: ui_spectrum.c declares it so) */
 /* The key line: a message, or NULL and the pairs. */
+void Pmr171UiKeys_Stays(uint32_t hz);   /* fix-359-2: the note that a picked mode keeps the dial */
 const char* Pmr171UiKeys_Message(void);
+/* fix-364c: with a panel open, s (copied; a line break read as a space) is its note, on the key hints' line for 5 s or till
+ * the next key: true. No panel: false, the caller shows it. */
+bool Pmr171UiKeys_PanelNote(const char* s);
+bool Pmr171UiKeys_PanelHold(const char* s);   /* the same, but another message there runs its time out first */
+/* fix-364d: a note as a key's own, for its 5 s: on the alert line, or on the key line with a panel open. NULL: none */
+void Pmr171UiKeys_Note(const char* s);
 /* keys-ind: the main screen's lasting notice (TX off, muted: which key undoes it), or NULL */
 const char* Pmr171UiKeys_Notice(void);
 const mv_key_t* Pmr171UiKeys_Bar(size_t* n);

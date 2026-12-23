@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include "txprotect.h"
 #include "eepromcal.h"
+#include "tuner.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -24,8 +25,12 @@ static struct { uint8_t dmod_mode, power_level, txrx_mode, tune_power_level; int
                 float32_t tx_power_factor; } ts;
 /* band-drive (#208's chain): the hot-PA hold and the keyed factor cap, never in force here (unkeyed, PA cool) */
 static bool radioManagement_SwitchTxRx_running;
+static struct { bool high_vswr_detected; } swrm;   /* tuner-floor */
+static int held, stepped, tuning;                  /* the hold's level, its step-down, a tune at its own level */
+uint8_t RadioManagement_PowerStepUse(uint8_t set);
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);
 static float32_t pmr171_pf_cap = -1;
-static int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* pa-derate (#299): the held level, 0 none */
+static int Pmr171TxProtect_LevelHeld(void) { return held; }   /* pa-derate (#299): the held level, 0 none */
 static void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }
 static const struct { int32_t max_am_power, reference_power; } mchf_pa = { 2000, 5000 };
 
@@ -37,8 +42,8 @@ static const pa_power_levels_info_t pmr171_step_levelsInfo = { step_levels, PMR1
 static uint8_t pmr171_step_now;
 /* pwr-watts (#66): SetPowerLevel's lower step asked for (the cap); no tune, no protection step, no AM hold here */
 static uint8_t pmr171_cap_now;
-static bool RadioManagement_Tuning(void) { return false; }
-static bool Pmr171TxProtect_Stepped(void) { return false; }
+static bool RadioManagement_Tuning(void) { return tuning != 0; }
+static bool Pmr171TxProtect_Stepped(void) { return stepped != 0; }
 static uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { (void)am; return 0; }
 
 /* the board: model, variant and power range, as the eepromcal glue reads them */
@@ -50,6 +55,9 @@ static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromc
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p) { (void)b; (void)p; return false; }
 static bool RadioManagement_UsesTxSidetone(void) { return false; }
 static void Codec_TxSidetoneSetgain(uint8_t m) { (void)m; }
+
+static uint8_t tun_floor;   /* tuner-floor: the tuner glue's Pmr171Tuner_PowerFloor, 0 none */
+static uint8_t Pmr171Tuner_PowerFloor(void) { return tun_floor; }
 
 uint8_t RadioManagement_PowerStepSet(void);
 bool RadioManagement_SetPowerStep(uint8_t step);
@@ -98,6 +106,66 @@ int main(void)
     board(1, DEMOD_USB);
     CHECK(RadioManagement_PowerIsHigh());                 /* a 25-top board shows H at 25 */
     CHECK(RadioManagement_SetPowerStep(24) && !RadioManagement_PowerIsHigh());
+    /* tuner-floor, fix-364: under the floor asked (a link, CAT): kept as asked, driven and shown at the floor of the band */
+    board(2, DEMOD_USB);
+    CHECK(RadioManagement_SetPowerStep(20));
+    tun_floor = 14;
+    CHECK(RadioManagement_SetPowerStep(5) && RadioManagement_PowerStepSet() == 5 && pmr171_step_now == 14);
+    CHECK(RadioManagement_PowerStepShown() == 14 && RadioManagement_PowerStep() == 14 && !ts.power_modified);
+    CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 3 && pmr171_step_now == 14);
+    tun_floor = 9;                                        /* the next band's own floor, never the last one's; shown before a key-up */
+    CHECK(RadioManagement_PowerStepUse(3) == 9 && RadioManagement_PowerStep() == 9 && RadioManagement_PowerStepShown() == 9);
+    CHECK(RadioManagement_SetPowerStep(3) && pmr171_step_now == 9);
+    tun_floor = 14;                                       /* a split onto the first band, no SetPowerLevel call: 14 at once */
+    CHECK(RadioManagement_PowerStep() == 14);
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 3);    /* STATE's step put back: 3 still kept */
+    CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15 && pmr171_step_now == 15);   /* up from the step in use */
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);   /* down to it: kept as 14 */
+    CHECK(RadioManagement_SetPowerStep(0) && RadioManagement_PowerStepSet() == 1);
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    tun_floor = 0;                                        /* Low power on, or a Watt protection under the floor's watts: 5 */
+    CHECK(RadioManagement_PowerStep() == 5);
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)ts.power_level);
+    CHECK(pmr171_step_now == 5 && RadioManagement_PowerStepShown() == 5);
+    tun_floor = 14;
+    /* fix-364: a tune "as TX power" is the TX power in use, floor included; a tune's own level is not raised */
+    ts.txrx_mode = TRX_MODE_TX; tuning = 1; ts.tune_power_level = PA_LEVEL_TUNE_KEEP_CURRENT;
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 14 && RadioManagement_PowerStep() == 14);
+    tun_floor = 0;                                        /* the floor over the Watt protection: the step set */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 5);
+    tun_floor = 14; tuning = 0; ts.txrx_mode = TRX_MODE_RX;
+    /* a protection's level and a tune's own are never raised */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    ts.txrx_mode = TRX_MODE_TX;
+    held = (int)PMR171_POWER_STEPS - 1; stepped = 1;      /* hot: step 1 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)held);
+    CHECK(pmr171_step_now == 1 && RadioManagement_PowerStepUse(5) == 1);
+    CHECK(RadioManagement_SetPowerStep(3) && pmr171_step_now == 1);
+    held = (int)PMR171_POWER_STEPS - 10;                  /* a cap at step 10: neither 14 nor the kept 5 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 10);
+    held = 0;                                             /* cooled while keyed: the step-down's level stays */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 1u));
+    CHECK(pmr171_step_now == 1);
+    stepped = 0; tuning = 1; ts.tune_power_level = PMR171_POWER_STEPS - 1u;   /* the sweep's, step 1 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)ts.tune_power_level);
+    CHECK(pmr171_step_now == 1);
+    ts.txrx_mode = TRX_MODE_RX;                           /* the tune's end, ts.tune not cleared yet: the kept 5, raised */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 5u));
+    CHECK(pmr171_step_now == 14);
+    tuning = 0; swrm.high_vswr_detected = true;           /* the SWR trip's step 1 */
+    RadioManagement_SetPowerLevel(&b40, (power_level_t)(PMR171_POWER_STEPS - 1u));
+    CHECK(pmr171_step_now == 1);
+    swrm.high_vswr_detected = false;
+    /* AM in steps keeps its step 2 over the floor, and the note's step follows the mode at once */
+    board(2, DEMOD_AM);
+    CHECK(RadioManagement_PowerStepDrive(20) == 2 && RadioManagement_PowerStepDrive(5) == 2);
+    board(2, DEMOD_USB);
+    CHECK(RadioManagement_PowerStepDrive(20) == 20 && RadioManagement_PowerStepDrive(5) == 14 && RadioManagement_PowerStepDrive(0) == 0);
+    tun_floor = 0;                                        /* Low power on, or a band not measured */
+    CHECK(RadioManagement_SetPowerStep(3) && RadioManagement_PowerStepSet() == 3);
     model = 0;                                            /* an own-risk radio saved as model 0: 25 */
     board(2, DEMOD_USB);
     CHECK(RadioManagement_SetPowerStep(30) && RadioManagement_PowerStepSet() == 25 && RadioManagement_PowerIsHigh());

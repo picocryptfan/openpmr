@@ -145,7 +145,7 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 The full list for the 1.0 candidate is [docs/known-issues.md](docs/known-issues.md): 25 items, each with what to do and the pull request that fixes it. The list below is the one written for test.11 and earlier; where the two disagree, known-issues.md is the newer.
 
-- The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at a scale of 100 %, and the scale never changes the SWR. The scale fixes the radio's own power reading. To set it, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. Builds after test.11 read forward power from a curve measured on one PMR-171 (not yet checked on a second), and the scale becomes a trim on that curve: a scale set in test.11 isn't kept, and it starts at 100. <!-- TX -->
+- The radio's power meter reads far below the real output: 23 to 25 W read as about 1 W on 40 m (15 Dec 2026). The watt limit takes the larger of the shown watts and 14.12 times the unscaled reading, so it works at a scale of 100 %, and the scale never changes the SWR. The scale fixes the radio's own power reading. To set it, turn on Low power (Settings › Transmit) if your build has it, so steps 5 and 10 are used as set, key 40 m FM for 3 s at steps 5, 10, 15 and 25 into an outside wattmeter, divide the outside watts by the radio's reading at each step, and if the four agree within 10 % set Settings › Transmit › Power meter scale to their mean times 100 (23 W against 1.0 W gives 2300). If they don't agree, leave it at 100 and report the pairs. [docs/public/release-notes-test11.md](docs/public/release-notes-test11.md) has the steps. Builds after test.11 read forward power from a curve measured on one PMR-171 (not yet checked on a second), and the scale becomes a trim on that curve: a scale set in test.11 isn't kept, and it starts at 100. <!-- TX -->
 - The radio showed no SWR where the tuner's meter read 1.9, and the scale doesn't change SWR. CW gave about 10 W where FM gave 23 to 25 W at the same step; cause not found. <!-- TX -->
 - In test.10 the web app and the desktop app don't start: a script error at load leaves every button doing nothing. Fixed in test.11.
 - The first start after installing over the stock firmware can fail to set up OpenPMR's settings store: TX then says "TX off: no calibration loaded" and settings aren't kept. Turn the radio off and on again. I've seen it after installing through the debug port; I don't know yet whether a USB stick install does it.
@@ -169,7 +169,7 @@ The full list for the 1.0 candidate is [docs/known-issues.md](docs/known-issues.
 
 ## Testing
 
-Testers are welcome. [The tester guide](docs/tester-guide.md) has the first key-up steps and a "What to test" list for the candidate. The most useful test if you have an outside wattmeter: on 40 m FM, TX lock off, key for 3 s at steps 5, 10, 15 and 25 and note the outside watts against the radio's own reading; and CW at step 25. Without one, receive tests help too: FT8 on 7.074 MHz and JS8 on 7.078 MHz, recalled channels coming up in the right mode, and the S-meter against a known signal. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. <!-- TX -->
+Testers are welcome. [The tester guide](docs/tester-guide.md) has the first key-up steps and a "What to test" list for the candidate. The most useful test if you have an outside wattmeter: on 40 m FM, TX lock off and Low power on (Settings › Transmit, if your build has it), key for 3 s at steps 5, 10, 15 and 25 and note the outside watts against the radio's own reading; and CW at step 25. Without one, receive tests help too: FT8 on 7.074 MHz and JS8 on 7.078 MHz, recalled channels coming up in the right mode, and the S-meter against a known signal. Report the band, frequency, mode, power step, the meter's forward watts and SWR, which meter, and what the radio's own meter showed. Please don't key a transmitter on this firmware without being ready to stop it. <!-- TX -->
 
 ## Report a problem
 
@@ -186,9 +186,13 @@ Send it as a GitHub issue on this repository, post it in the OpenPMR group on Fa
 
 Thank you to Aram (aramder) for the public [PMR-171 teardown](https://aramd.net/PMR-171-Teardown/). Aram named the main chips and signal paths on the board, which filled several gaps in our hardware notes. Aram also shared transmit findings from their own radio on 15 Dec 2026: the debug link kept alive through a key-up, the HF power transistors, the expander roles and the stock's CW offsets (`docs/reports/fw-re-intake.md`).
 
+JS8 is built on [JS8Call](https://github.com/js8call/js8call) (© 2018 Jordan Sherer, GPLv3 or later): the radio uses its message formats and part of its word list, and the app carries the whole list.
+
 ## Licence and sources
 
 GPLv3 or later ([LICENSE](LICENSE)), as the app and the UHSDR fork, [picocryptfan/pmr171-uhsdr](https://github.com/picocryptfan/pmr171-uhsdr) (GPLv3), which holds the radio's firmware code. This repository holds the app, the protocol, the tools and the docs. The stock firmware and SWD dumps of the radio are never in either repository, since they belong to Guohetec and hold a unit's own calibration.
+
+JS8 is [JS8Call](https://github.com/js8call/js8call)'s mode (GPLv3). Its message formats, commands, codes and numbered word list come from JS8Call's own source, which this repository links to as `firmware/third_party/js8call`. The radio keeps some of those words. Which ones is chosen by `tools/js8/own_words.txt`, written for this project.
 
 ## Support
 

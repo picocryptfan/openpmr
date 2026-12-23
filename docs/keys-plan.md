@@ -12,6 +12,13 @@ The rule: no key has its second use printed on it, so each hold should make sens
 - Knob and MENU unchanged: press next step, hold the apps; no double press on that code.
 - Everything else as today: BW, SPLIT, RF, R/X, NR (display), DSP, PA, TUNE, `.`, the digits, Power, A/B.
 
+## Decisions (the owner, 21 Dec 2026): menus and MENU
+- Menus by the knob: turning moves between rows; a press enters the row and turning then changes its value; another press goes back to moving between rows; a hold goes back one page, page by page, to the main screen.
+- MENU: a press opens the menu (the Apps grid) on the main screen; a hold opens a list of what every key does, press and hold. Over a mode's own screen (FT8, JS8, WSPR, text, FreeDV) the hold stays the Apps grid, as that screen's key line says: there a press is the screen's own key.
+- Channel mode keeps its own key line up, one for each step: the channel, saving, the name, the programmer and a scan. A/B goes back to the VFO from every one.
+- DSP hold: noise reduction and the notches off; held again, back on as they were.
+- The PA key's panel also holds the SWR trip, the TX timer, the PA temp limit and the tuner's settings (on or off, auto tune at SWR, the SWR a tune accepts): the same settings as in Settings, one stored value each.
+
 ## Not now
 Dial lock on the knob hold, the apps on the knob's double press, scan settings on ◀ ▶ hold, BW hold's screen layouts and spectrum settings on its double press, SPLIT press on/off, quick split and the split panel on the double press, the attenuator on RF hold, the RIT or XIT offset panel and its title, auto notch on NR hold, notch in DSP hold, the per-mode settings beyond CW.
 
@@ -19,7 +26,8 @@ Dial lock on the knob hold, the apps on the knob's double press, scan settings o
 | Key | Press | Hold (why it fits) | Double press |
 |---|---|---|---|
 | Knob turn | tune one step (channel mode: next channel) | - | - |
-| Knob press / MENU (one key to the radio) | next tuning step | dial lock on or off (you hold what you lock) | the apps (was the hold) |
+| Knob press | next tuning step | dial lock on or off (you hold what you lock) | the apps (was the hold) |
+| MENU | the Apps grid (21 Dec 2026) | what every key does (21 Dec 2026) | - |
 | ▲ ▼ | 10 steps up or down | keeps stepping while held (the same arrow, faster) | - |
 | ◀ ▶ | scan down (◀) or up (▶) | scan settings (the scan keys' own settings) | - |
 | 0-9 | type a frequency in kHz (channel mode: a channel number) | 1-4: auto-call, sends; 5-9 and 0: none | - |
@@ -32,10 +40,10 @@ Dial lock on the knob hold, the apps on the knob's double press, scan settings o
 | RF | RF panel | attenuator 0, 10, 20 dB (the RF input) | - |
 | R/X | RIT, XIT, off | RIT or XIT offset (as the stock; today's panel is wrongly titled "Repeater offset") | - |
 | NR | NR, NB, both, off | auto notch on or off (another noise remover) | - |
-| DSP | DSP panel | all noise processing off: NR, NB, notch (as now, plus notch) | - |
+| DSP | DSP panel | all noise processing off: NR, NB, notch (as now, plus notch); held again, back on (21 Dec 2026) | - |
 | PA | power panel | H or L range | - |
 | TUNE | tuner on or off | tune carrier, sends | - |
-| `.` | DMR settings | 5 W carrier, sends | - |
+| `.` | DMR settings | nothing: no carrier, never sends (the owner, 21 Dec 2026; TUNE gives a carrier) | - |
 | Power | next meter | off after 3 s | - |
 
 Hand mic: its keys repeat panel keys, so the same table holds: A is BAND, B MODE, C AF, D RF, `*` TUNE, `#` NR, P1 BW, P2 MENU, P3 ◀, P4 ▶, UP and DWN ▲ ▼. P3 and P4 scan from the mic; PTT stops a scan. (The mic's names are likely, read from the stock, not yet tapped on the radio.)

@@ -45,6 +45,7 @@
 #include "keyer_up.h"
 #include "keyer_down.h"
 #include "pmr171_keyer_glue.h"
+#include "pmr171_pttstop_glue.h"
 
 static uint8_t refused, refused_txp, refused_txpr;   /* the last refusal: PMR171_KEYER_R_*, the policy's and the protection's reason */
 
@@ -108,6 +109,7 @@ static uint32_t held;                   /* the panel keys down at the send, unti
 static volatile uint8_t aud;            /* 0 the mic, 1 silence, 2 the clip */
 static volatile uint8_t ptt_press;      /* Pmr171Keyer_PttPress, maybe from an interrupt: the next tick stops */
 static uint32_t t0;
+static uint8_t ask_again;               /* fix-366-3: a flash erase dropped the request: asked again after it */
 static uint32_t f_rx, f_tx;             /* the dial at the send, and once TX is on (in split the two differ) */
 static uint8_t m_send;                  /* the mode at the send */
 /* recording: the tap's 8 kHz samples, a ring from the audio interrupt to the main loop */
@@ -162,6 +164,7 @@ static int kg_key(void *ctx)
     other_stop = 0;
     aud = 1;                            /* silence, not the mic, while the key-up runs */
     ph = G_KEY;
+    ask_again = 0;
     t0 = HAL_GetTick();
     RadioManagement_Request_TxOn();     /* the TX check again in RadioManagement_SwitchTxRx */
     return 0;
@@ -238,6 +241,11 @@ static void stop(enum keyer_why why, uint8_t r)
 
 void Pmr171Keyer_Stop(void) { if (inited) stop(KEYER_WHY_KEY, 0); }
 void Pmr171Keyer_PttPress(void) { ptt_press = 1; }
+_Bool Pmr171Keyer_Sending(void)
+{
+    const int s = inited ? (int)keyer_state(&K) : (int)KEYER_IDLE;
+    return s == (int)KEYER_PLAYING || s == (int)KEYER_GAP || ph != G_IDLE;
+}
 
 /* keyed, asked for, or a send's key-up or unkey running: no recording */
 static int rec_keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ph != G_IDLE; }
@@ -344,7 +352,9 @@ static void no_tx(void)
 void Pmr171Keyer_Tick(void)
 {
     if (!inited) Pmr171Keyer_Init();
+    static uint32_t erases;
     const uint32_t now = HAL_GetTick();
+    const int wait = RadioManagement_TxWait(&erases);   /* first: it drops a request from before an erase's end */
     if (K.rec_on) {
         if (rec_keyed()) rec_end(PMR171_KEYER_REC_TX);   /* TX started: the recording ends */
         else rec_drain();
@@ -371,6 +381,11 @@ void Pmr171Keyer_Tick(void)
             if (!f_tx) f_tx = env_freq();   /* the first key-up's TX dial, as APRS's f_on */
             __DSB();
             aud = 2;
+        } else if (wait || ask_again) {
+            t0 = now;
+            K.t_set = 0;                /* the key-up's own limit from its new request */
+            if (!wait && !RadioManagement_IsTxDisabled()) RadioManagement_Request_TxOn();
+            ask_again = (uint8_t)(wait != 0);
         } else if (!ts.ptt_req || now - t0 >= PMR171_KEYER_KEY_MS)
             no_tx();                    /* the request gone and no TX */
     } else if (ph == G_ON) {
@@ -380,7 +395,8 @@ void Pmr171Keyer_Tick(void)
         }
     }
     if (ph == G_OFF) keyer_gap_hold(&K, now);   /* the gap counts from TX off, not from the unkey request */
-    keyer_poll(&K, now);                /* played out: unkey; a gap's end asks kg_key again; the key-up's own limit */
+    if (!wait || keyer_state(&K) != KEYER_GAP)   /* a repeat due in a flash erase's stop keys after it */
+        keyer_poll(&K, now);            /* played out: unkey; a gap's end asks kg_key again; the key-up's own limit */
     if (ph == G_OFF && ts.txrx_mode != TRX_MODE_TX && !ts.ptt_req) { ph = G_IDLE; aud = 0; t_idle = now; }
     if (keyer_state(&P) == KEYER_PLAYING) {   /* PLAY: ends at the clip's end, and on TX or a send */
         if (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ph != G_IDLE || K.rec_on) keyer_stop(&P, KEYER_WHY_OTHER);

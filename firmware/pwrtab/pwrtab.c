@@ -298,6 +298,27 @@ float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw)
     return kind == PWRTAB_K_AM ? set_dw / 4.0f : set_dw;
 }
 
+uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
+                         pwrtab_kind_t kind, uint8_t floor_step)
+{
+    const pwrtab_model_t *m = pwrtab_model(model, variant);
+    if (!m || !pts || floor_step == 0u || pwrtab_row(m, slot) < 0 || (unsigned)kind >= (unsigned)PWRTAB_KINDS)
+        return 0u;
+    pwrtab_slot_t c;
+    pwrtab_check(m, variant, pts, &c);
+    if (c.st != PWRTAB_OK || floor_step > c.step[c.top])
+        return 0u;
+    /* pwrtab_drive's rule turned round: the step goes with the root of the power, from 0 under the lowest point */
+    unsigned i = 0;
+    while (i < c.top && floor_step > c.step[i])
+        i++;
+    const float s1 = (float)c.step[i], r1 = sqrtf((float)c.dw[i]);
+    const float s0 = i ? (float)c.step[i - 1u] : 0.0f, r0 = i ? sqrtf((float)c.dw[i - 1u]) : 0.0f;
+    const float r = r0 + (r1 - r0) * ((float)floor_step - s0) / (s1 - s0);
+    const float w = ceilf(r * r / pwrtab_table_dw(kind, 1.0f) - 0.001f);   /* AM: the set peak is 4 x the carrier */
+    return w < (float)m->set_min_dw ? m->set_min_dw : w > (float)m->set_max_dw ? m->set_max_dw : (uint16_t)w;
+}
+
 /* The factor at fractional step s: between the whole steps' factors. 0 when not known. */
 static int factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
                      float s, float *f)

@@ -357,6 +357,16 @@ static void t_link(void)
         sent_frames();
         CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_BAD_VALUE && S.pay[0][1] == OP_FLASH_READ && S.seq[0] == 46,
               "FLASH_READ: past sector 9, ERROR 3");
+        /* DIAG_GET reads only; RESTART needs control */
+        memset(&m, 0, sizeof m); m.type = OP_DIAG_GET; m.u.diag.section = 3; m.u.diag.arg = 15;
+        client(&l, &m, 47, 0);
+        sent_frames();
+        CHECK(S.n == 0 && A.msgs == before + 2 && A.last_type == OP_DIAG_GET, "DIAG_GET: to the glue, no control");
+        memset(&m, 0, sizeof m); m.type = OP_RESTART;
+        client(&l, &m, 48, 0);
+        sent_frames();
+        CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_LISTEN_ONLY && S.pay[0][1] == OP_RESTART && A.msgs == before + 2,
+              "RESTART: listen only without control");
     }
     /* every radio-to-link type sent to the radio gets 8, not 1, FT8_TX among them */
     static const uint8_t radio_side[] = { OP_HELLO_ACK, OP_STATE, OP_SPECTRUM, OP_SETTING, OP_FT8_LIST, OP_FT8_STATE,
@@ -651,6 +661,48 @@ static void t_js8_tx(void)
     CHECK(oproto_msg_decode(OP_JS8_TX, b, 8, &d) == OPE_BAD_LENGTH, "js8 tx short");
     memset(b + 9, 'A', 160);
     CHECK(oproto_msg_decode(OP_JS8_TX, b, 169, &d) == OPE_BAD_VALUE, "js8 tx text 160");
+}
+
+/* DIAG_GET, DIAG and RESTART (0xD0-0xD2, second capability word bit 0): lengths, values, directions, control */
+static void t_diag(void)
+{
+    struct oproto_msg m, d;
+    static uint8_t b[OPROTO_PAYLOAD_MAX], data[OPROTO_DIAG_MAX + 4];
+    CHECK(OP_DIAG_GET == 0xD0 && OP_DIAG == 0xD1 && OP_RESTART == 0xD2 && OPROTO_CAP2_DIAG == 1u, "diag: ids and bit");
+    CHECK(oproto_type_from(OP_DIAG_GET) == 1 && oproto_type_from(OP_DIAG) == 2 && oproto_type_from(OP_RESTART) == 3, "diag: directions");
+    for (unsigned s = 0; s < 6; s++)
+        for (unsigned a = 0; a < 18; a++) {
+            const bool ok = s < 3 ? a == 0 : s == 3 && a < 16;
+            memset(&m, 0, sizeof m); m.type = OP_DIAG_GET; m.u.diag.section = (uint8_t)s; m.u.diag.arg = (uint8_t)a;
+            CHECK(!oproto_needs_control(&m) && oproto_msg_encode(&m, b, sizeof b) == (ok ? 2 : -1), "DIAG_GET %u %u: no control, encode", s, a);
+            b[0] = (uint8_t)s; b[1] = (uint8_t)a;
+            CHECK(oproto_msg_decode(OP_DIAG_GET, b, 2, &d) == (ok ? OPE_OK : OPE_BAD_VALUE), "DIAG_GET %u %u: decode", s, a);
+        }
+    CHECK(oproto_msg_decode(OP_DIAG_GET, b, 1, &d) == OPE_BAD_LENGTH && oproto_msg_decode(OP_DIAG_GET, b, 3, &d) == OPE_BAD_LENGTH, "DIAG_GET: 2 bytes");
+    for (unsigned i = 0; i < sizeof data; i++) data[i] = (uint8_t)(i * 3u);
+    memset(&m, 0, sizeof m); m.type = OP_DIAG; m.u.diag.section = 0; m.u.diag.len = 132; m.u.diag.data = data;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 134 && oproto_msg_decode(OP_DIAG, b, 134, &d) == OPE_OK && d.u.diag.len == 132 && !memcmp(d.u.diag.data, data, 132), "DIAG: words");
+    m.u.diag.len = 131; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "DIAG: whole words");
+    m.u.diag.len = 0; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "DIAG: not empty");
+    m.u.diag.len = OPROTO_DIAG_MAX; CHECK(oproto_msg_encode(&m, b, sizeof b) == (int)OPROTO_DIAG_MAX + 2, "DIAG: the longest");
+    m.u.diag.len = OPROTO_DIAG_MAX + 4u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "DIAG: over the longest");
+    m.u.diag.section = 3; m.u.diag.arg = 14; m.u.diag.len = 32; CHECK(oproto_msg_encode(&m, b, sizeof b) == 34, "DIAG: a sector's hash");
+    m.u.diag.len = 36; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "DIAG: section 3 is 32 bytes, never more of the sector");
+    memset(&m, 0, sizeof m); m.type = OP_RESTART;
+    for (unsigned h = 0; h < 4; h++) {
+        m.u.restart.how = (uint8_t)h; b[0] = (uint8_t)h;
+        CHECK(oproto_needs_control(&m) && oproto_msg_encode(&m, b + 1, 8) == (h < 3 ? 1 : -1), "RESTART %u: control", h);
+        CHECK(oproto_msg_decode(OP_RESTART, b, 1, &d) == (h < 3 ? OPE_OK : OPE_BAD_VALUE), "RESTART %u: decode", h);
+    }
+    CHECK(oproto_msg_decode(OP_RESTART, b, 0, &d) == OPE_BAD_LENGTH && oproto_msg_decode(OP_RESTART, b, 2, &d) == OPE_BAD_LENGTH, "RESTART: 1 byte");
+    /* HELLO_ACK's second capability word, after the release name; absent from an older radio */
+    static const uint8_t rel[] = "dev";
+    memset(&m, 0, sizeof m); m.type = OP_HELLO_ACK; m.u.hello_ack.major = 1; m.u.hello_ack.name = rel; m.u.hello_ack.name_len = 3;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 15 && oproto_msg_decode(OP_HELLO_ACK, b, 15, &d) == OPE_OK && d.u.hello_ack.caps2 == 0, "HELLO_ACK: no second word");
+    m.u.hello_ack.caps2 = 0x80000001u;
+    CHECK(oproto_msg_encode(&m, b, sizeof b) == 19 && oproto_msg_decode(OP_HELLO_ACK, b, 19, &d) == OPE_OK && d.u.hello_ack.caps2 == 0x80000001u
+          && d.u.hello_ack.name_len == 3, "HELLO_ACK: the second word");
+    CHECK(oproto_msg_decode(OP_HELLO_ACK, b, 17, &d) == OPE_OK && d.u.hello_ack.caps2 == 0, "HELLO_ACK: a cut second word is none");
 }
 
 /* firmware/oproto/vectors.json: one vector a line, read by the Python tests too */
@@ -1346,9 +1398,50 @@ static void t_keydone(void)
     CHECK(!oproto_keydone_due(&d, 0, false, false, false) && oproto_keydone_due(&d, 0, true, false, false), "release: when up");
 }
 
+/* fix-358-2: RESTART only over a link with somebody near the radio, the USB cable or Bluetooth (oproto_link_near),
+ * whatever another link's access; ERROR 15 detail 1. The
+ * last check is for #269's RELAY (0xCE), unknown here: with it in, a RESTART inside one must still not reach the glue */
+static void t_restart_link(void)
+{
+    CHECK(oproto_link_near(OPL_USB) && oproto_link_near(OPL_BT), "near the radio: the cable and Bluetooth");
+    for (unsigned k = 0; k < 256; k++)
+        CHECK(oproto_link_near((uint8_t)k) == (k == OPL_USB || k == OPL_BT), "near the radio: link kind %u", k);
+    static const uint8_t kinds[] = { OPL_USB, OPL_BT, OPL_LAN };
+    for (unsigned k = 0; k < 3; k++) {
+        struct oproto_link l;
+        struct oproto_msg m;
+        memset(&A, 0, sizeof A);
+        oproto_link_init(&l, kinds[k], 6, 0, 0x1FFu, &H, &A);
+        memset(&m, 0, sizeof m); m.type = OP_HELLO; m.u.hello.major = 1; m.u.hello.max_payload = 512;
+        client(&l, &m, 1, 0);
+        sent_frames();
+        l.access = OPA_CONTROL;
+        const int before = A.msgs;
+        memset(&m, 0, sizeof m); m.type = OP_RESTART;
+        client(&l, &m, 2, 0);
+        sent_frames();
+        if (kinds[k] != OPL_LAN) {
+            CHECK(S.n == 0 && A.msgs == before + 1 && A.last_type == OP_RESTART, "RESTART over link kind %u reaches the glue", kinds[k]);
+            uint8_t f[OPROTO_FRAME_MAX];
+            size_t n = 0;
+            A.last_type = 0;
+            f[n++] = 0xC3; f[n++] = 0x5A; f[n++] = 11; f[n++] = 0; f[n++] = 0xCE; f[n++] = 3;
+            f[n++] = 0; for (int i = 0; i < 8; i++) f[n++] = 1;   /* slot, id */
+            f[n++] = OP_RESTART; f[n++] = 0;
+            const uint16_t c = oproto_crc16(f + 2, n - 2); f[n++] = (uint8_t)c; f[n++] = (uint8_t)(c >> 8);
+            oproto_link_rx(&l, f, n, 0);
+            sent_frames();
+            CHECK(S.n == 1 && S.type[0] == OP_ERROR && A.last_type != OP_RESTART, "RESTART inside RELAY: an ERROR, never the glue");
+        } else
+            CHECK(S.n == 1 && S.type[0] == OP_ERROR && S.pay[0][0] == OPE_LINK_REFUSED && S.pay[0][1] == OP_RESTART && S.pay[0][3] == OPROTO_WHY_NOT_NEAR
+                  && A.msgs == before, "RESTART over link kind %u: ERROR 15 detail 1", kinds[k]);
+    }
+}
+
 int main(void)
 {
     t_keydone();
+    t_restart_link();
     t_pager();
     test_settab();
     t_sstv();
@@ -1370,6 +1463,7 @@ int main(void)
     t_tuner_mem();
     t_noise_state();
     t_sat();
+    t_diag();
     t_vectors();
     printf("oproto: %d failed\n", fails);
     return fails != 0;

@@ -49,6 +49,8 @@ pub mod t {
     pub const SET_VALUE: u8 = 0x86;
     pub const SET_DESC: u8 = 0x87;
     pub const UPDATE_GET: u8 = 0xBF;
+    pub const DIAG_GET: u8 = 0xD0;
+    pub const RESTART: u8 = 0xD2;
 }
 
 pub const LISTEN: u8 = 0;
@@ -59,6 +61,9 @@ pub const REASON_GIVEN_BACK: u8 = 5;
 pub const REASON_TAKEN_BACK: u8 = 6;
 /// ERROR's listen-only code.
 pub const ERR_LISTEN_ONLY: u8 = 4;
+/// ERROR's not-on-this-link code; detail 1: RESTART is for a client near the radio (USB or Bluetooth), never one relayed.
+pub const ERR_LINK_REFUSED: u8 = 15;
+pub const WHY_NOT_NEAR: u8 = 1;
 
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
@@ -342,7 +347,13 @@ impl Inner {
                 }
             },
             ty => {
-                let read = READS.contains(&ty) || (ty == t::PTT && f.payload.first().copied().unwrap_or(0) == 0);
+                if ty == t::RESTART && role == Role::Remote {   // the radio sees this app's own link, not the guest behind it
+                    self.reply(id, t::ERROR, f.seq, &[ERR_LINK_REFUSED, ty, f.seq, WHY_NOT_NEAR]);
+                    return;
+                }
+                // DIAG_GET holds this unit's calibration words and exact TX frequency: the page's own read, a guest's only
+                // with the lend and the policy's yes (review-358-2 L10)
+                let read = READS.contains(&ty) || (ty == t::DIAG_GET && role == Role::Local) || (ty == t::PTT && f.payload.first().copied().unwrap_or(0) == 0);
                 if !read {
                     if let Some(code) = policy(role, ty, &f.payload) {
                         self.reply(id, t::ERROR, f.seq, &[code, ty, f.seq, 0]);

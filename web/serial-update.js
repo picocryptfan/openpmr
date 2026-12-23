@@ -24,6 +24,7 @@
     6: 'the firmware file didn\'t pass the radio\'s checks. Use another file',
     7: 'the radio\'s flash gave an error. Write again; if it happens again, use the USB stick',
     8: 'the firmware didn\'t arrive whole. Write again, or write your backup',
+    9: 'its settings weren\'t saved; the update goes on, and changes since the last save are lost',
   };
   const reasonWords = r => REASON[r] || 'for a reason this page doesn\'t know (' + r + ')';
   function stateWords(f) {
@@ -53,6 +54,14 @@
   const same = (a, b) => !!a && !!b && a.length === b.length && a.every((x, i) => x === b[i]);
 
   // Which path "Update the radio" takes: the radio's own writer when its HELLO_ACK has bit 28, else the ROM updater.
+  // DIAG section 0's last word (docs/protocol.md): not 0, the radio's last start ended in a crash. False when it can't say.
+  async function crashed(s) {
+    if (!s || !s.connected || !s.has2 || !s.has2(O.Cap2.DIAG)) return false;
+    try {
+      const d = (await s.request(O.T.DIAG_GET, { section: 0, arg: 0 }, [O.T.DIAG])).data;
+      return d.byteLength >= 136 && new DataView(d.buffer, d.byteOffset, d.byteLength).getUint32(132, true) !== 0;
+    } catch (e) { return false; }
+  }
   function pathFor(s) { return s && s.connected && s.has(O.Cap.UPDATE) ? 'serial' : 'rom'; }
   // Whether the radio answers FLASH_READ (bit 28, or tried once): then the backup needs no ROM updater.
   const readable = new WeakMap();
@@ -191,7 +200,7 @@
     async write(img, progress, opts) {
       opts = opts || {};
       if (!this.o.store) throw new UpdateError('This browser\'s storage isn\'t open yet.', 'refused');
-      if (!this.backupId) throw new UpdateError('Back up the radio first.', 'refused');
+      if (!this.backupId && !this.noBackup) throw new UpdateError('Back up the radio first.', 'refused');
       const c = I.checkImage(img);
       if (!c.ok) throw new UpdateError('This firmware can\'t be written: ' + c.errs.join('; ') + '.', 'refused');
       const image = c.padded, sha = await sha256(image);
@@ -203,6 +212,11 @@
         opts = Object.assign({}, opts, { model: k.model, variant: Stock().NOT_STATED });
       } else if (k) throw new UpdateError('This file is ' + k.name + ', the stock firmware: write it with "Go back to the ' +
         'stock firmware". Nothing was written.', 'refused');
+      else {                                                 // the image's model mark; opts.sure: the person said yes to ask
+        const m = I.modelCheck(image, radio ? radio.model : undefined);
+        if (m.no) throw new UpdateError(m.no + ' Nothing was written.', 'refused');
+        if (m.ask && !opts.sure && (radio || !m.models)) throw new UpdateError(m.ask + ' Nothing was written.', 'refused');
+      }
       this.job = { image, sha, size: image.length, model: opts.model, variant: opts.variant, release: opts.release, stock: !!opts.stock };
       this.mark = Object.assign({ time: this.now(), backup: this.backupId, path: 'serial' }, this.job);
       await this.o.store.setMark(this.mark);
@@ -400,7 +414,7 @@
     }
   }
 
-  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, pathFor, canRead, SerialUpdate };
+  const api = { CHUNK, WINDOW, TRIES, UPDATER, ST, REASON, reasonWords, stateWords, UpdateError, crashed, pathFor, canRead, SerialUpdate };
   root.PmrSerial = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

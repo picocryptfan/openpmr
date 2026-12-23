@@ -6,6 +6,7 @@
  * shown refusal through txpf_shown; a press switches to TX only on TXPR_OK, as
  * RadioManagement_SwitchTxRx does with Pmr171TxProtect_KeyUp.
  */
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 #include "txpforce.h"
@@ -133,12 +134,14 @@ static void test_limits_of_the_row(void)
 #define MU_END_TX 0
 static struct { _Bool ptt_req; } ts;
 static uint8_t tx_by;
+__attribute__((unused)) static _Bool tx_refused;         /* fix-366-4: test_stopkeys */
 static unsigned ipsr;                                   /* 0: the main loop; else an interrupt */
 static unsigned __get_IPSR(void) { return ipsr; }
 static int Pmr171Music_End(int why) { (void)why; return 0; }
 static unsigned rx_only_refusals, keyups, rx_only_notes, ptt_set;
 static uint8_t noted;
 static void Pmr171TxPolicy_RxOnlyRefuse(void) { rx_only_refusals++; }
+__attribute__((unused)) static int RadioManagement_TxStale(void) { return 0; }   /* page-roll: test_stopkeys */
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; if (r == TXR_RX_ONLY) rx_only_notes++; }
 static txpr_reason_t pend;
 static _Bool shown;

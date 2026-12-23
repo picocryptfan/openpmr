@@ -5,6 +5,7 @@
  */
 #include <math.h>
 #include <stdio.h>
+static inline void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* test_pttover has it */
 #include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC
@@ -29,6 +30,7 @@ uint8_t Pmr171EepromCal_Plan(void) { return plan_v; }
 uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return (uint8_t)(20u + hz / 100000000u); }
 int Pmr171EepromCal_FmPaLevel(uint8_t band) { return fm_lvl[band]; }
 uint8_t RadioManagement_PowerStepSet(void) { return pwr_step; }
+uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }   /* tuner-floor: no floor here */
 static uint8_t pwr_now;   /* fm-10m: the step in effect, 0 none (then the step set, as radio_management.c) */
 uint8_t RadioManagement_PowerStep(void) { return pwr_now ? pwr_now : pwr_step; }
 static float w_target = -1.0f;   /* fix-66-2: power in watts' loop target, -1 steps (then step_w) */

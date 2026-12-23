@@ -1125,8 +1125,25 @@ static void test_top30(void)
           && pwrtab_drive(P6, 2, &t, slot, 0, pts, PWRTAB_K_SSB, 500, 7, &d) == PWRTAB_OK && d.top_step == 25u);
 }
 
+/* tuner-floor: the watts of the tuner's lowest step, by the slot's points: the drive at that figure reaches the step */
+static void test_floor_dw(void)
+{
+    const uint16_t pts[PWRTAB_POINTS] = { pwrtab_pack(5, 20), pwrtab_pack(10, 80), pwrtab_pack(15, 180),
+                                          pwrtab_pack(20, 320), pwrtab_pack(25, 500), 0xFFFFu };
+    const uint16_t none[PWRTAB_POINTS] = { 0 };
+    const uint8_t M = EEPROMCAL_MODEL_PMR171;
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 14) == 157u);   /* 0.8 x 14 x 14 = 156.8 */
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_FM, 10) == 80u);        /* on a point */
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_SSB, 4) == 13u);        /* under the lowest point: 12.8 */
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_AM, 10) == 320u);       /* AM: the peak, 4 x the carrier */
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 1) == 10u);     /* never under the setting's 1 W */
+    CHECK(pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 0) == 0u && pwrtab_floor_dw(M, 2, 3, pts, PWRTAB_K_STEADY, 26) == 0u);
+    CHECK(pwrtab_floor_dw(M, 2, 3, none, PWRTAB_K_STEADY, 14) == 0u && pwrtab_floor_dw(0, 2, 3, pts, PWRTAB_K_STEADY, 14) == 0u);
+}
+
 int main(void)
 {
+    test_floor_dw();
     test_ids();
     test_pack_and_store();
     test_interpolation();

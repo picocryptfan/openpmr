@@ -945,6 +945,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </section>
 </div>
 <p id="status" role="status" aria-live="polite">Not connected.</p>
+<p id="rescue" hidden><span id="rescue-say"></span> <button id="rescue-start" type="button">Start now</button></p>
 <p id="drops" class="hint" hidden></p>
 <p id="secure" class="hint" hidden></p>
 
@@ -1608,6 +1609,14 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <section id="no-secure" class="notice" hidden>
   <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
 </section>
+<section id="report" aria-label="A report for the developers">
+  <h3>If something went wrong</h3>
+  <p class="hint">This saves a small text file from the connected radio, for you to attach to a bug report. The page sends it nowhere.</p>
+  <p class="hint">In it: the firmware's name and the radio's model; why the radio last restarted, how long it has been on and the last crash; the last transmission's length, power step, watts, SWR, temperatures, supply voltage and frequency to the whole MHz; the screen's and buttons' counters; the receiver's mode, AGC, noise blanker and filter width; how full the settings memory is; and the time you saved it. There is no calibration, callsign, position or keys in it.</p>
+  <div class="row"><button id="report-save" type="button">Save a report for the developers</button></div>
+  <p id="report-say" role="status" aria-live="polite"></p>
+</section>
+<p class="hint">OpenPMR is free software, GPLv3 or later. The JS8 word list is from <a href="https://github.com/js8call/js8call" target="_blank" rel="noopener">JS8Call</a>, © 2018 Jordan Sherer, GPLv3 or later.</p>
 </section>
 </div>
 
@@ -1801,6 +1810,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="rigctl.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
+<script src="devreport.js"></script>
 <script src="ft8-ui.js"></script>
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>

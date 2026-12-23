@@ -74,7 +74,7 @@ Before each session: the radio in receive, `ts.txrx_mode` 0 by the probe, TX loc
 | Row | What | Pass (proposed) |
 |---|---|---|
 | L1 | 1000 set-and-read cycles of frequency and mode, each path | 0 missed or wrong replies |
-| L2 | Back to back: 100 frames with no wait, mixed sets and 0x0B polls | every frame answered in order; the radio's screen and RX audio keep running (probe heartbeat moves) |
+| L2 | Back to back: 100 frames with no wait, mixed sets and 0x0B polls; again with `--count 2000` (about 24 KB, more than the radio's rings hold) | every frame answered in order; the radio's screen and RX audio keep running (probe heartbeat moves) |
 | L3 | Close and reopen the port 200 times, a read after each | 200/200 answered; the link needs a new HELLO, then answers |
 | L4 | A second program opens the port while the first runs (rigctld and rx-trial) | which one gets the replies is logged; the radio never keys, never hangs; the first recovers when the second closes |
 | L5 | The radio restarts (probe reset in receive) while the script polls | the port comes back; the script reconnects within 30 s; state read back as before |
@@ -122,7 +122,7 @@ Row X (`tools/usbctl/usbctl.py X --tx --elf ELF`) runs item 1's FM key-ups this 
 
 - Hamlib: no levels (no power step, no S-meter, no AF); split never reaches the radio (0x07 carrying 0x1C); `V VFOA` skipped after `V VFOB` (0x0B d11); 5 modes go out as 0xFF.
 - Stock CAT: no TX timer, SWR trip, watt protection, PA temp limit, TX lock or TX range; region only by 0x54. Those are set only by the link's SET_VALUE (or the front panel).
-- CAT key-ups have no keep-alive: a CAT key-up holds until an unkey, the TX timer, the USB link gone, or (#216) the port's DTR falling, except in CW. Hamlib clears HUPCL on Linux, so a Hamlib program's close or crash leaves DTR high and the TX timer stays the backstop; on Windows, what a close sends is not known (`docs/reports/cat-unkey.md`).
+- CAT key-ups have no keep-alive: a CAT key-up holds until an unkey, the TX timer, the USB link gone, or (#216) the port's DTR falling, except in CW. A CAT key-up over USB, the FT-817 command set's or the PMR-171 CAT's, also ends 120 s after the PC's last CAT byte, once a byte has come 10 s or more into it (cat-tx-idle; refusal code 69). It acts only with the TX timer off: with the timer on (40-60 s), the timer ends a CAT key-up first; with it off, a key-up with no byte after its first 10 s holds until an unkey, DTR falling or the link going. Each PTT on starts its own 10 s, and a protection trip drops the CAT PTT flags, so no 69 follows a trip. Hamlib clears HUPCL on Linux, so a Hamlib program's close or crash leaves DTR high and the TX timer stays the backstop; on Windows, what a close sends is not known (`docs/reports/cat-unkey.md`).
 - The link: no VFO A/B select found in its message types (not checked further).
 - Nothing over USB powers the radio on.
 - The probe runner's reset rows (`dtcm-reset`, `iwdg-reset`, `fault-ignore`, `core-state`) are diagnostics; none is a plain reset-and-run backstop yet.

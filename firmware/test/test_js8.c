@@ -3,6 +3,7 @@
  * noise, every frame kind, messages over frames, the free-text codes, the
  * alphabet, the station tables and the settings that send. --table prints
  * the decode table. */
+#include "fx_ring.h"
 #include "js8.h"
 #include "js8_msg.h"
 #include "js8_station.h"
@@ -544,7 +545,180 @@ static void test_slow_decode(void)
     }
 }
 
-/* 100 ms of TX mid-slot: with js8_cut the slot is dropped at once and counted; the next slot decodes either way */
+/* Frames halfway between the spectrogram's rows and bins (half a symbol by half a tone; Slow a whole tone), the worst
+ * place: found as well as JS8Call finds them (tools/js8/rx_truth.py). And frames among steady carriers, which score as
+ * Costas arrays do but are none: they must not fill the candidate list. */
+static int between_grid(enum js8_sub s, float snr, int slots, int carriers)
+{
+    const struct js8_sub_info *si = js8_sub(s);
+    const uint32_t N = si->period_ms * 12u;
+    const float tone = 12000.0f / si->nsps, binw = tone / si->fos;
+    const float amp = sqrtf(2.0f * powf(10.0f, snr / 10.0f) * 2500.0f / 6000.0f);
+    int got = 0;
+    for (int k = 0; k < slots; k++) {
+        char t[4][13];
+        for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss();
+        for (int c = 0; c < carriers; c++) {
+            const float w = 6.28318531f * (500.0f + 600.0f * (float)(c % 4) + 450.0f * (float)(c / 4) / (float)(carriers / 4)) / 12000.0f;   /* between the frames */
+            float ph = 0.0f;
+            for (uint32_t i = 0; i < N; i++) { slot_buf[i] += sinf(ph); ph += w; if (ph > 6.28318531f) ph -= 6.28318531f; }
+        }
+        for (int q = 0; q < 4; q++) {
+            rtext(t[q]);
+            struct js8_tx x;
+            /* a row starts every nsps / 2 samples; tone 0 a quarter of a symbol after one, half a bin above a bin */
+            const uint32_t at = (si->start_ms * 12u / (si->nsps / 2u)) * (si->nsps / 2u) + si->nsps / 4u;
+            const float hz = (floorf((400.0f + 600.0f * (float)q) / binw) + 0.5f) * binw;
+            js8_tx_prepare(&x, s, t[q], 0, hz, 12000, 0);
+            static float b[4096];
+            uint32_t o = at, n;
+            while ((n = js8_tx_fill(&x, b, 4096)) > 0) { for (uint32_t i = 0; i < n && o + i < N; i++) slot_buf[o + i] += amp * b[i]; o += n; }
+        }
+        struct arena a;
+        arena_init(&a, mem, sizeof mem);
+        struct js8_cfg c;
+        js8_cfg_default(&c, s);
+        enum arena_rc rc;
+        struct js8 *e = js8_open(&a, &c, &rc);
+        const int64_t t0 = 10 * (int64_t)si->period_ms;
+        for (uint32_t i = 0; i < N; i += 1200) js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t0 + i / 12);
+        int n = 0;
+        js8_decode(e);
+        const struct js8_rx *l = js8_list(e, &n);
+        for (int i = 0; i < n; i++) for (int q = 0; q < 4; q++) got += !strcmp(l[i].text, t[q]);
+        js8_close(e);
+    }
+    return got;
+}
+
+static void test_between_grid(void)
+{
+    const uint64_t keep = rs;       /* the tests after this one keep their noise */
+    static const struct { enum js8_sub s; float snr; int slots, carriers, least; } c[] = {
+        { JS8_NORMAL, -18.0f, 10, 0, 34 }, { JS8_FAST, -16.0f, 10, 0, 34 }, { JS8_TURBO, -13.0f, 10, 0, 34 },
+        { JS8_SLOW, -20.0f, 5, 0, 17 }, { JS8_NORMAL, -14.0f, 5, 40, 17 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        const int got = between_grid(c[i].s, c[i].snr, c[i].slots, c[i].carriers);
+        printf("js8 between the grid %s %.0f dB, %d carriers: %d of %d\n", js8_sub(c[i].s)->name, (double)c[i].snr, c[i].carriers, got, 4 * c[i].slots);
+        CHECK(got >= c[i].least, "between the grid %s: %d", js8_sub(c[i].s)->name, got);
+    }
+    rs = keep;
+}
+
+/* The radio's main loop around the engine and its ring (fx_ring.c), as pmr171_ft8_glue.c runs them: the audio interrupt
+ * pushes blocks of 8 samples stamped with the 1 ms tick, a pass takes 2 to 6 ms and 10 ms more with a decode slice.
+ * n slots with one frame each at -10 dB; then what went wrong in them. Times are ms from the first slot's start. */
+struct loop_ev {
+    int    step_ms;                 /* the UTC offset's step at step_at (a day: midnight) */
+    double step_at, tx_at, tx_ms;   /* TX: nothing pushed, js8_cut every pass */
+    double stall_at, stall_ms;      /* one pass that takes this long: the ring fills up and drops the rest */
+};
+struct loop_out { int heard, wrong; uint8_t in[32]; struct js8_stats st; };
+
+static void radio_loop(enum js8_sub s, int n, const struct loop_ev *ev, struct loop_out *o)
+{
+    const struct js8_sub_info *si = js8_sub(s);
+    const uint32_t N = si->period_ms * 12u, P = si->period_ms;
+    const int64_t first = 86400000 / P - 4;            /* slot 4 is the new day's first */
+    static struct fx_ring R;
+    struct fx_level L = { 0 };
+    static char tx[32][13];
+    struct arena a;
+    struct js8_cfg c;
+    memset(o, 0, sizeof *o);
+    fx_ring_init(&R, 12000);
+    arena_init(&a, mem, sizeof mem);
+    js8_cfg_default(&c, s);
+    c.ldpc_slice = 8;
+    struct js8 *e = js8_open(&a, &c, NULL);
+    CHECK(e != NULL, "loop %s: open", si->name);
+    if (!e) return;
+    const uint32_t tick0 = 5000;
+    int64_t off = first * (int64_t)P - tick0;
+    double t = 0.0;
+    uint64_t blk = 0;
+    int cur = -1;
+    bool busy = false, stepped = false, stalled = false;
+    while (t < (double)n * P + P / 2.0) {
+        const bool keyed = ev->tx_ms > 0.0 && t >= ev->tx_at && t < ev->tx_at + ev->tx_ms;
+        for (; (double)(blk + 1) * 8 / 12.0 <= t; blk++) {
+            const uint64_t at = blk * 8;
+            const int k = (int)(at / N);
+            if (k != cur) { cur = k; if (k < n) make_slot(s, 1, -10.0f, &tx[k]); else for (uint32_t i = 0; i < N; i++) slot_buf[i] = gauss(); }
+            if (!keyed) fx_ring_push(&R, slot_buf + at % N, 8, tick0 + (uint32_t)(0.4 + (double)(blk + 1) * 8 / 12.0));
+        }
+        const int64_t now = tick0 + (int64_t)(0.4 + t);
+        if (ev->step_ms && !stepped && t >= ev->step_at) { stepped = true; off += ev->step_ms; }
+        static float b[256];
+        uint32_t g;
+        int64_t tb;
+        while ((g = fx_ring_pop(&R, b, 256, &tb)) > 0) { fx_level_apply(&L, b, g, 12000); js8_feed(e, b, g, tb); }
+        js8_set_offset(e, off);
+        if (keyed) js8_cut(e, now);
+        else if (js8_poll(e, now, NULL) & JS8_EV_DECODE) busy = true;
+        double d = 2.0 + 4.0 * rnd() / 4294967296.0;
+        if (busy && !keyed) {
+            d += 10.0;
+            const int r = js8_decode_step(e, 4, 1);
+            if (r != JS8_DECODE_MORE) {
+                busy = false;
+                int m;
+                const struct js8_rx *l = js8_list(e, &m);
+                for (int i = 0; r >= 0 && i < m; i++) {
+                    int hit = 0;
+                    for (int k = 0; k < n; k++) if (!strcmp(l[i].text, tx[k])) { hit = 1; if (!o->in[k]) o->heard++; o->in[k] = 1; }
+                    o->wrong += !hit;
+                }
+            }
+        }
+        if (ev->stall_ms > 0.0 && !stalled && t >= ev->stall_at) { stalled = true; d = ev->stall_ms; }
+        t += d;
+    }
+    js8_stats(e, &o->st);
+    js8_close(e);
+}
+
+/* Every slot is decoded with the radio's own timing: a slot that starts a millisecond into its first block still fills
+ * (before: 4 Fast and Turbo slots in 10 lost, and counted nowhere). A clock step, midnight on the RTC and a few lost
+ * blocks lose none; what is lost (TX, a long stall, a new clock) is counted. */
+static void test_radio_loop(void)
+{
+    const uint64_t keep = rs;       /* the tests after this one keep their noise */
+    static const struct { enum js8_sub s; int n; struct loop_ev ev; uint32_t lost; const char *what; } c[] = {
+        { JS8_NORMAL, 12, { 0 }, 0, "steady" },
+        { JS8_FAST, 20, { 0 }, 0, "steady" },
+        { JS8_TURBO, 30, { 0 }, 0, "steady" },
+        { JS8_SLOW, 6, { 0 }, 0, "steady" },
+        { JS8_NORMAL, 4, { .step_ms = 50, .step_at = 22000 }, 0, "the clock 50 ms on" },
+        { JS8_NORMAL, 4, { .step_ms = 300, .step_at = 22000 }, 0, "the clock 300 ms on" },
+        { JS8_NORMAL, 4, { .step_ms = -300, .step_at = 22000 }, 0, "the clock 300 ms back" },
+        { JS8_FAST, 5, { .step_ms = 300, .step_at = 14000 }, 0, "the clock 300 ms on" },
+        { JS8_NORMAL, 9, { .step_ms = -86400000, .step_at = 97000 }, 0, "midnight, the offset 37 s late" },
+        { JS8_SLOW, 7, { .step_ms = -86400000, .step_at = 160000 }, 0, "midnight, the offset 40 s late" },
+        { JS8_NORMAL, 4, { .stall_at = 22000, .stall_ms = 900 }, 0, "a pass of 0.9 s" },
+        { JS8_NORMAL, 4, { .stall_at = 22000, .stall_ms = 5000 }, 1, "a pass of 5 s" },
+        { JS8_NORMAL, 6, { .tx_at = 20000, .tx_ms = 25500 }, 3, "TX from slot 1 into slot 3" },
+        { JS8_NORMAL, 5, { .step_ms = 7000, .step_at = 22000 }, 1, "a new clock, 7 s on" },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        struct loop_out o;
+        radio_loop(c[i].s, c[i].n, &c[i].ev, &o);
+        const int least = c[i].ev.step_ms == 7000 ? 1 : c[i].n - (int)c[i].lost;   /* the frames keep the old clock's time */
+        printf("js8 radio loop %s, %s: %d of %d heard, slots %u, decoded %u, lost %u (late %u, dropped %u, cut %u, short %u, missed %u), hurried %u\n",
+               js8_sub(c[i].s)->name, c[i].what, o.heard, c[i].n, o.st.slots, o.st.decoded_slots, o.st.lost_slots, o.st.late_slots,
+               o.st.dropped_slots, o.st.cut_slots, o.st.short_slots, o.st.missed_slots, o.st.hurried_slots);
+        CHECK(o.wrong == 0, "radio loop %s, %s: %d wrong", js8_sub(c[i].s)->name, c[i].what, o.wrong);
+        CHECK(o.heard >= least, "radio loop %s, %s: %d of %d heard", js8_sub(c[i].s)->name, c[i].what, o.heard, c[i].n);
+        CHECK(o.st.lost_slots == c[i].lost, "radio loop %s, %s: %u lost, not %u", js8_sub(c[i].s)->name, c[i].what, o.st.lost_slots, c[i].lost);
+        CHECK(o.st.lost_slots == o.st.late_slots + o.st.dropped_slots + o.st.cut_slots + o.st.short_slots + o.st.missed_slots,
+              "radio loop %s, %s: a lost slot without its cause", js8_sub(c[i].s)->name, c[i].what);
+    }
+    rs = keep;
+}
+
+/* 100 ms of TX mid-slot: with js8_cut the slot is dropped at once and counted; without, its rows are silent there and it
+ * decodes (before fix-370 it was lost, uncounted); the next slot decodes either way */
 static void test_cut(void)
 {
     const struct js8_sub_info *si = js8_sub(JS8_NORMAL);
@@ -561,16 +735,19 @@ static void test_cut(void)
         if (!e) return;
         const int64_t t0 = 10 * (int64_t)P;
         int ev = 0;
+        bool hole = false;
         for (int sl = 0; sl < 2; sl++)               /* slot 10: TX for 100 ms a third in; slot 11 whole */
             for (uint32_t i = 0; i < N; i += 1200) {
                 const int64_t t = t0 + sl * (int64_t)P + i / 12;
                 if (sl == 0 && i >= N / 3 && i < N / 3 + 1200) { if (cut) js8_cut(e, t); continue; }   /* the glue feeds nothing in TX */
                 js8_feed(e, slot_buf + i, N - i < 1200 ? N - i : 1200, t);
-                ev |= js8_poll(e, t, NULL);
+                const int v = js8_poll(e, t, NULL);
+                if (sl == 0 && (v & JS8_EV_DECODE)) hole = js8_decode(e) >= 0; else ev |= v;
             }
         ev |= js8_poll(e, t0 + 2 * (int64_t)P, NULL);
         struct js8_stats st;
         js8_stats(e, &st);
+        CHECK(hole == !cut, "cut %d: slot 10 %s", cut, hole ? "decoded" : "not decoded");
         CHECK((ev & JS8_EV_DECODE) && st.cut_slots == (uint32_t)cut && st.dropped_slots == 0,
               "cut %d: ev %d, cut %u, dropped %u", cut, ev, st.cut_slots, st.dropped_slots);
         if (cut) {                                   /* a cut ahead of the samples: slot 12 starts dropped, slot 13 fills */
@@ -805,12 +982,16 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--between")) { test_between_grid(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--loop")) { test_radio_loop(); printf("js8: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--table")) { table(); for (int s = 0; s < JS8_NSUB; s++) printf("arena %s: %zu B\n", js8_sub(s)->name, high[s]); return 0; }
     test_code();
     test_modem();
     test_sliced();
+    test_between_grid();
     test_back_to_back();
     test_slow_decode();
+    test_radio_loop();
     test_cut();
     test_cut_midnight();
     test_frames();
@@ -820,7 +1001,10 @@ int main(int argc, char **argv)
     test_heartbeat();
     test_over_air();
     test_station();
-    for (int s = 0; s < JS8_NSUB; s++) printf("js8 arena %s: %zu B\n", js8_sub(s)->name, high[s]);
+    for (int s = 0; s < JS8_NSUB; s++) {
+        printf("js8 arena %s: %zu B of %zu\n", js8_sub(s)->name, high[s], sizeof mem - 2u * ARENA_GUARD_SIZE);
+        CHECK(high[s] == js8_arena_want((enum js8_sub)s), "arena %s: %zu B taken, %zu by the build's check", js8_sub(s)->name, high[s], js8_arena_want((enum js8_sub)s));
+    }
     printf("js8: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

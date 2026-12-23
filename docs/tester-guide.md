@@ -34,7 +34,7 @@ What transmit has been tried on: one radio, into an antenna through a tuner: 40 
 
 Treat it as the test. Use an antenna matched for the band, an outside meter, and be ready to stop.
 
-1. In Settings › Transmit, set TX power to its lowest step (not "keep current"), switch the TX timer on at 40 to 60 s, then turn TX lock off. <!-- TX -->
+1. In Settings › Transmit, turn on Low power if your build has that row: with it off, the lowest step on some radios is the lowest their own tuner works at, about 4 to 6 W. Then set TX power to its lowest step (not "keep current"), switch the TX timer on at 40 to 60 s, then turn TX lock off. <!-- TX -->
 2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
 3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 can give almost no power on 40, 20 and 17 m, so choose steps by the outside meter, not by the number. <!-- TX -->
 4. On 10 m FM (28 MHz and up) step 1 isn't low power: two readings of it gave 14.7 W and 21 W. Check your antenna and supply first, and try USB before FM. Known issue 4. <!-- TX -->
@@ -126,8 +126,8 @@ Each item says what it needs. Items marked (coming) are in pull requests that ma
 
 With an outside wattmeter into your antenna (keep each key-up to 3 s) <!-- TX -->:
 
-1. Power against the radio's reading. On 40 m, key at steps 5, 10, 15 and 25 and send the outside watts next to what the radio shows. Then the same at step 1 and step 25 on 20 m and 17 m. This is the check the power meter's accuracy waits on. Known issues 1 and 2.
-2. SWR. At a low step, send your outside meter's SWR next to the radio's. Known issue 5.
+1. Power against the radio's reading. First turn on Low power (Settings › Transmit) if your build has it, or the steps under the tuner's lowest (14 on 40 m) aren't used. On 40 m, key at steps 5, 10, 15 and 25 and send the outside watts next to what the radio shows. Then the same at step 1 and step 25 on 20 m and 17 m. This is the check the power meter's accuracy waits on. Known issues 1 and 2.
+2. SWR. At the lowest step where the radio shows an SWR, send your outside meter's SWR next to the radio's. Known issue 5.
 3. CW at step 25: key for 3 s and send the outside watts.
 4. 10 m FM at steps 1, 5 and 25 on your own antenna, only if your build has #318 (coming): do the first key-up in USB, as above. Known issue 4.
 

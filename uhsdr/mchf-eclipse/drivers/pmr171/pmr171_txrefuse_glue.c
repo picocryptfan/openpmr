@@ -2,6 +2,9 @@
  * PMR-171 open firmware: a refused key-up says why (pmr171_txrefuse_glue.h). */
 #include "uhsdr_board.h"
 #include "pmr171_txrefuse_glue.h"
+#ifdef USE_FREEDV
+#include "pmr171_fdv.h"
+#endif
 #ifndef PMR171_RX_ONLY
 #include "cw_gen.h"
 #endif
@@ -73,6 +76,10 @@ const char *Pmr171TxRefuse_Tick(void)
     }
 #ifdef PMR171_CAT
     Pmr171Oproto_TxRefusedAll(txr_wire((txr_reason_t)r), !again);
+#endif
+#ifdef USE_FREEDV
+    if (!again && r == TXR_FDV_SHUT && Pmr171Fdv700_TxText() != NULL)
+        return Pmr171Fdv700_TxText();   /* flash-700d: which mode to turn off */
 #endif
     return (!again && txr_screen((txr_reason_t)r)) ? txr_text((txr_reason_t)r) : shown;
 }

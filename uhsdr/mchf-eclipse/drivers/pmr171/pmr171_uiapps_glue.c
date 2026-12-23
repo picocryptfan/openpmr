@@ -36,8 +36,11 @@
 #include "txprotect.h"
 #include "pmr171_meters_glue.h"   /* pmr171_tot_timer */
 #include "pmr171_vox_glue.h"
+#include "vox.h"
 #include "cw_decoder.h"   /* cw_decoder_config */
 #include "pmr171_ft8_glue.h"   /* pmr171_ft8_mode, _wd */
+void Pmr171Js8_InfoText(char *buf, size_t n);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
+int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_fdv.h"   /* FreeDV's panel controls: the table's FreeDV rows */
 #include "pmr171_olivia_glue.h"
 #include "pmr171_dec_glue.h"   /* pmr171_decoder, _wefax_lpm, _ioc */
@@ -439,6 +442,7 @@ static int32_t row_get(void *ctx, unsigned row)
             return row == ST_R_PT_STEP ? (int32_t)pt_edit.step : (int32_t)pt_edit.dw;
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
+    case ST_R_LOW_POWER: return pmr171_low_power;
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
     case ST_R_MIC_GAIN:  return ts.tx_gain[TX_AUDIO_MIC];
@@ -909,6 +913,10 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_pwr_w = (uint16_t)v;
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         break;
+    case ST_R_LOW_POWER:                                   /* tuner-floor: the kept step, or raised to the floor again */
+        pmr171_low_power = v != 0;
+        RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
+        break;
     case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */
         if ((refused = txpr_watt_refused((uint8_t)v, pmr171_pwr_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_watt_w = (uint8_t)v;
@@ -1078,6 +1086,8 @@ void st_text_value(unsigned row, char *buf, size_t n)
         buf[0] = 0;
     if (row == ST_R_FT8_STATION)
         Pmr171Ft8_StationText(buf, n);
+    else if (row == ST_R_JS8_INFO)   /* js8-keypad */
+        Pmr171Js8_InfoText(buf, n);
     else if (Pmr171Acall_RowText(row, buf, n))   /* apps-join: a slot's text */
         ;
     else if (row == ST_R_TUNER_STATE && n)   /* settings-g89: an info row's text */
@@ -1127,6 +1137,13 @@ static int text_set(void *ctx, unsigned row, const char *t)
     {
         if (acl) refused = bad_acl_text;
         return acl;
+    }
+    if (row == ST_R_JS8_INFO)   /* js8-keypad: a text only, no TX check (its send has them all) */
+    {
+        if (Pmr171Js8_SetInfo(t) == 0)
+            return 0;
+        refused = bad_acl_text;
+        return 1;
     }
     if (row != ST_R_FT8_STATION)
         return 1;
@@ -1275,6 +1292,8 @@ static void sp_row_draw(unsigned i)
         strcat(v, " *");
     if (e == ST_R_REGION && pmr171_tx_range == TXP_RANGE_REGIONAL && pmr171_region == TXP_REGION_NONE)
         snprintf(v, sizeof v, "no region: TX refused");
+    if (e == ST_R_VOX && !ed && pmr171_vox_en && Pmr171Vox_Locked() == VOX_LOCK_ENDED)   /* the message line said it once, for 1 s */
+        snprintf(v, sizeof v, "on, locked");
     if (ed && t->kind == ST_TEXT)
         ua_text_shown(&s, v, sizeof v);   /* the text entry: its place in brackets */
     else if (ed)
@@ -1686,6 +1705,7 @@ static void aprs_body(void)
     else
     {
         aa_beacon_text(ap.beacon_min, ap.beacon_sent, ap.beacon_ago, t, sizeof t);
+        if (ap.beacon_stop && !ap.beacon_min) snprintf(t, sizeof t, "Beacon off: %s", ap.beacon_stop);
         if (un) snprintf(u, sizeof u, "%u new msg%s", un, un == 1u ? "" : "s");
         else snprintf(u, sizeof u, "%u heard", (unsigned)s.aprs_n);
         ap_line(AP_TOP, t, dim, u, un ? amb : dim, bg);
@@ -2602,6 +2622,30 @@ void Pmr171UiApps_UpdateAskSerial(void)
     Pmr171UiApps_UpdateAsk();
 }
 
+static int fu_save_ok;
+static void fu_blank_draw(void) { rect(0, 0, W, 240, col(C()->bg)); }
+static void fu_saved_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg);
+    rect(0, 0, W, 240, bg);
+    fu_centre(30, fu_notice_title, col(c->fg), bg, F17B);
+    fu_centre(84, fu_save_ok ? FU_SAVED : FU_NOT_SAVED, col(fu_save_ok ? c->fg : c->red), bg, F11);
+}
+
+void Pmr171UiApps_UpdateSaving(void)
+{
+    if (C() != NULL)
+        banded(0, 240, fu_blank_draw);
+}
+
+void Pmr171UiApps_UpdateSaved(int ok)
+{
+    fu_save_ok = ok;
+    if (C() != NULL)
+        banded(0, 240, fu_saved_draw);
+}
+
 void Pmr171UiApps_UpdateGo(void)
 {
     if (C() != NULL)
@@ -2738,8 +2782,12 @@ static void ft8_back(bool apps)
         return;
     unsigned m;
     uint32_t hz;
+    const bool stays = ua_ft8_stays(&ft8t, now, df.tune_new) != 0;
     if (!ua_ft8_end(&ft8t, now, df.tune_new, &m, &hz))
+    {
+        if (stays) Pmr171UiKeys_Stays(df.tune_new);   /* fix-359-2 (the owner, 23 Dec 2026): voice modes too, with a note */
         return;
+    }
     if (m < UK_MODES)
         (void)Pmr171ModeKey_Set(m);
     if (hz)
@@ -2750,6 +2798,17 @@ static void ft8_back(bool apps)
     }
 }
 bool Pmr171UiApps_Up(void) { return up || fu_up || ma_q; }
+/* screens-fix: after a note over it; the update's question and the model's too (review-next-image L1) */
+void Pmr171UiApps_Redraw(void)
+{
+    if (fu_up || ma_q)
+    {
+        if (C() != NULL)
+            banded(0, 240, ma_q ? ma_page_draw : fu_page_draw);
+    }
+    else if (up)
+        Pmr171UiApps_Restore();                 /* the page and its key line */
+}
 bool Pmr171UiApps_Linked(void) { return up && !fu_up && !ma_q && s.view == UA_V_LINKED; }   /* encoder-fix: the knob tunes from it */
 
 void Pmr171UiApps_Open(void)

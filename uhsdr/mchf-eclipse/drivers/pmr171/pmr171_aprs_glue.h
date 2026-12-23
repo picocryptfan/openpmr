@@ -43,4 +43,7 @@ const char *Pmr171Aprs_SymbolName(uint8_t i);
 void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n);
 struct aa_screen;
 void Pmr171Aprs_Screen(struct aa_screen *v);
+/* trip-beacons: why a trip, a drop or a refusal turned the beacon off (the refusal's text), until it's
+ * turned on again; NULL otherwise and on a receive-only image */
+const char *Pmr171Aprs_BeaconStop(void);
 #endif

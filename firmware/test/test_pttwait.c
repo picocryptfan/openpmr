@@ -17,7 +17,7 @@
 
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
-enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX };
+enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
 static struct { uint8_t txrx_mode, dmod_mode; bool ptt_req, tx_stop_req, cw_text_entry; } ts;
 static struct { uint32_t tune_new; } df = { 14250000u };
 static uint8_t tx_by;
@@ -37,6 +37,12 @@ static bool Board_PttDahLinePressed(void) { return line_pressed; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
 int Pmr171ChanUi_KeyUpWait(void) { return look; }
+static bool CwGen_KeysKept(void) { return false; }   /* test_cwkeep */
+static bool CwGen_KeptMoved(void) { return false; }
+static void CwGen_DropKept(void) { }
+static uint32_t __get_PRIMASK(void) { return 0; }
+static void __set_PRIMASK(uint32_t v) { (void)v; }
+static void __disable_irq(void) { }
 
 #include GATE
 

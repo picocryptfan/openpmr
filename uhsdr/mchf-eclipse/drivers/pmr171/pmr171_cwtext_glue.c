@@ -23,6 +23,7 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
@@ -560,6 +561,48 @@ void Pmr171Ptt_Press(void)
 
 uint32_t Pmr171Ptt_Presses(void) { return ptt_presses; }
 
-#ifndef PMR171_RX_ONLY
+#ifdef PMR171_RX_ONLY
+void Pmr171Ptt_LinkPress(void) { Pmr171Ptt_Press(); }
+#else
+/* a keyer button's text (UHSDR's macros) or a USB keyboard's, still in UHSDR's own queue. In receive the queue is a send
+ * only with its TX asked for, or in CW with a keyer, which reads it there and asks; else it waits for the operator's PTT */
+static bool macro_busy(void)
+{
+    const bool cw = ts.dmod_mode == DEMOD_CW;
+    return (cw || is_demod_rtty() || is_demod_psk()) && (DigiModes_TxBufferHasData() || CwGen_SenderBusy())
+        && (ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || (cw && ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT));
+}
+_Bool Pmr171CwText_Sending(void)
+{
+    return bc_on || ct_state != CT_IDLE || (cwt_sending(&snd) && !ct_held) || (dt_on && (dt_state != CT_IDLE || !dt_held))
+        || macro_busy();
+}
+/* the operator's PTT as a stop: TX goes too, since the press takes nothing over. Typed CW that has keyed an
+ * element ends by cw_gen.c's break timer, as at its own end. */
+void Pmr171CwText_PttStop(void)
+{
+    ptt_presses++;
+    /* the app's unsent text (dt_state CT_IDLE) is in dt_q: what UHSDR's own queue holds is then the keyer button's */
+    const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
+    bc_on = 0;
+    if (ct_inited && (ct_state != CT_IDLE || cwt_sending(&snd)))
+        ct_cancel(true);
+    if (dt_on)
+        dt_cancel(true);
+    if (macro) {
+        CwGen_AbortSending();
+        RadioManagement_Request_TxOff();
+    }
+}
+/* a program's PTT: every send ends, and TX is the program's from here; over a carrier once that has ended. Not in
+ * Pmr171Ptt_Press: a paddle in RTTY or PSK types into the same queue. */
+void Pmr171Ptt_LinkPress(void)
+{
+    Pmr171PttStop_Program();
+    const bool macro = macro_busy() && dt_state == CT_IDLE && ct_state == CT_IDLE;
+    Pmr171Ptt_Press();
+    if (macro)
+        CwGen_AbortSending();
+}
 int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE; }
 #endif

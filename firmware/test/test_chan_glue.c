@@ -18,6 +18,7 @@
 struct stub_ts ts;
 static uint32_t bad;                         /* an unreadable flash word's address, 0: none */
 static uint32_t faults;
+static int prog_fails;
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("    line %d: %s\n", __LINE__, #c); fails++; return; } } while (0)
 
@@ -35,6 +36,7 @@ int Pmr171Flash_ChanErase(uint32_t sector)
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words)
 {
     uint8_t* p = (uint8_t*)(uintptr_t)addr;
+    if (prog_fails) return -1;
     if (addr < WIN || addr >= 0x081C0000u || addr % 32) return -1;
     for (int i = 0; i < 32; i++) if (p[i] != 0xFF) return -1;
     memcpy(p, words, 32);
@@ -79,7 +81,22 @@ static void case_menu_import_keeps(void)
     CHECK(Pmr171Chan_ImportStock() == 0 && n_waiting == 1);
 }
 
+/* review-358 L7: the power-off and restart saves hear of a waiting save that is lost */
+static void case_poweroff_says(void)
+{
+    chan_record_t r;
+    rec_fill(&r, 0x33);
+    CHECK(Pmr171Chan_PowerOff() == 1);       /* no store: nothing waits */
+    Pmr171Chan_Init();
+    CHECK(cs_open && Pmr171Chan_PowerOff() == 1);
+    CHECK(wait_save(5, &r) == 0 && Pmr171Chan_PowerOff() == 1 && n_waiting == 0);
+    CHECK(wait_save(6, &r) == 0);
+    prog_fails = 1;
+    CHECK(Pmr171Chan_PowerOff() == 0);
+}
+
 static const struct { const char* name; void (*fn)(void); } cases[] = {
+    { "power-off: a waiting save that is lost is said", case_poweroff_says },
     { "import: an unreadable word in sector 14", case_import_unreadable },
     { "menu import: waiting saves kept when it won't run", case_menu_import_keeps },
 };

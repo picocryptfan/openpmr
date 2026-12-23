@@ -24,6 +24,7 @@
 #include "pmr171_js8_ui.h"
 #include "pmr171_wspr_ui.h"
 #include "pmr171_font.h"
+#include "pmr171_tuner_glue.h"
 #include "mainview.h"
 #include "uikeys.h"
 #include "uimodes.h"
@@ -53,7 +54,7 @@ static bool ready, up, bar_on;
 static uint32_t bar_ms, last_ms, shown_hz, ft_gen, tick_ms;
 static uint8_t mode_was = 0xFFu, shown_s = 0xFFu, shown_sm = 0xFFu;
 static uint16_t shown_bar = 0xFFFFu;
-static char shown_stats[48], shown_strip[48];
+static char shown_stats[48], shown_strip[64], shown_ftsig[24];
 static bool msg_shown, js8_was, wspr_was;
 static const char *pend_msg;   /* owner-asks: a note for the mode's screen, shown when it opens (Pmr171UiModes_Note) */
 static um_fdv_t fdv;          /* FreeDV: the text channel's messages and who was heard */
@@ -151,6 +152,35 @@ static int strip_clock(const char *ck, uint16_t bg)
     (void)x;
     return W - 4 - Pmr171Font_Width(ck, F11) - 7;
 }
+/* screens-fix: the main view strip's right side (pmr171_mainview_glue.c strip_right) on a mode screen: the supply
+   volts, then the tune's T while its icon is not off, right to left from end; returns where items stop */
+int Pmr171UiModes_StripRight(int end, uint16_t bg)
+{
+    char v[12];
+    uint16_t vc = 0;
+    Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
+    int x = end;
+    if (v[0])
+    {
+        (void)text(x, SB, v, vc, bg, F11, 2, W);
+        x -= Pmr171Font_Width(v, F11) + 7;
+    }
+    const int ti = Pmr171Tuner_Icon();
+    if (ti != 0)
+    {
+        (void)text(x, SB, "T", col(mv_tuner_rgb((unsigned)ti)), bg, F11, 2, W);
+        x -= Pmr171Font_Width("T", F11) + 7;
+    }
+    return x;
+}
+/* what StripRight shows and the keyed state: a strip's change signature */
+void Pmr171UiModes_StripSig(char *b, size_t n)
+{
+    char v[12];
+    uint16_t vc = 0;
+    Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
+    snprintf(b, n, "%s|%u|%d|%d", v, (unsigned)vc, Pmr171Tuner_Icon(), ts.txrx_mode == TRX_MODE_TX ? 1 : 0);
+}
 static int bar_end(const um_pair_t *p, size_t n, int gap, int kw)
 {
     int x = 4;
@@ -162,7 +192,7 @@ static void bar_draw(void)
 {
     const mv_colours_t *c = C();
     msg_draw();
-    if (!bar_on && !pmr171_key_labels)
+    if (!bar_on && !pmr171_key_labels && !(s.home == UM_H_FT8 && Pmr171Js8Ui_On() && Pmr171Js8Ui_BarStays()))
     {
         rect(0, 224, W, 16, col(c->bg));
         return;
@@ -200,20 +230,22 @@ static void seg(int *x, int end, const char *t, uint16_t fg, uint16_t bg)
 static void dec_strip(bool force)
 {
     const mv_colours_t *c = C();
-    char wd[16] = "", ck[6], sig[sizeof shown_strip];
+    char wd[16] = "", ck[6], st[24], sig[sizeof shown_strip];
     if (ts.filters_p)
         mv_fmt_width(FilterInfo[ts.filters_p->id].width, wd);
     Pmr171MainView_ClockText(ck, sizeof ck);
     const bool nr = (ts.dsp.active & DSP_NR_ENABLE) != 0, nb = (ts.dsp.active & DSP_NB_ENABLE) != 0;
     const char *nx = nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "";
-    snprintf(sig, sizeof sig, "%d%s|%s|%s|%s", is_vfo_b(), mode_name(), wd, nx, ck);
+    Pmr171UiModes_StripSig(st, sizeof st);
+    snprintf(sig, sizeof sig, "%d%s|%s|%s|%s|%s", is_vfo_b(), mode_name(), wd, nx, ck, st);
     if (!force && strcmp(sig, shown_strip) == 0)
         return;
     memcpy(shown_strip, sig, sizeof sig);
     const uint16_t bg = col(c->strip);
     rect(0, 0, W, 20, bg);
-    const int end = strip_clock(ck, bg);
+    const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);
     int x = 4;
+    seg(&x, end, ts.txrx_mode == TRX_MODE_TX ? "TX" : "", col(c->red), bg);   /* screens-fix: red TX first while keyed, as the main view's */
     seg(&x, end, is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), bg);
     seg(&x, end, mode_name(), col(c->amb), bg);
     seg(&x, end, wd, col(c->fg), bg);
@@ -321,16 +353,17 @@ static const char *fdv_sub(void) { return fdv_now.sub == 1u ? "700D" : "1600"; }
 static void fdv_strip(bool force)
 {
     const mv_colours_t *c = C();
-    char ck[6], sig[sizeof shown_strip];
+    char ck[6], st[24], sig[sizeof shown_strip];
     Pmr171MainView_ClockText(ck, sizeof ck);
-    const unsigned st3 = fdv_now.tx ? 2u : fdv_now.sync ? 1u : 0u;
-    snprintf(sig, sizeof sig, "F%d%u%u|%s", is_vfo_b(), (unsigned)fdv_now.sub, st3, ck);
+    Pmr171UiModes_StripSig(st, sizeof st);
+    const unsigned st3 = fdv_now.tx || ts.txrx_mode == TRX_MODE_TX ? 2u : fdv_now.sync ? 1u : 0u;   /* screens-fix: TX on any key-up */
+    snprintf(sig, sizeof sig, "F%d%u%u|%s|%s", is_vfo_b(), (unsigned)fdv_now.sub, st3, ck, st);
     if (!force && strcmp(sig, shown_strip) == 0)
         return;
     memcpy(shown_strip, sig, sizeof sig);
     const uint16_t bg = col(c->strip);
     rect(0, 0, W, 20, bg);
-    const int end = strip_clock(ck, bg);
+    const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);
     int x = 4;
     seg(&x, end, is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), bg);
     seg(&x, end, "FreeDV", col(c->amb), bg);
@@ -343,6 +376,8 @@ static void fdv_status(bool force)
     char b[40], sig[sizeof shown_stats];
     if (fdv_now.tx)
         snprintf(b, sizeof b, "TX  %s  mic", fdv_sub());
+    else if (fdv_now.shut)
+        snprintf(b, sizeof b, "%s can't open: %s", fdv_sub(), fdv_now.shut);
     else
         snprintf(b, sizeof b, "SNR %d dB  BER %u.%02u  %s", fdv_now.snr, fdv_now.ber_x100 / 100u, fdv_now.ber_x100 % 100u, fdv_sub());
     snprintf(sig, sizeof sig, "%u%u%s", (unsigned)fdv_now.sync, (unsigned)s.scroll, b);
@@ -432,12 +467,14 @@ static void ft_strip(const um_slot_t *sl)
     char b[24], ck[6];
     Pmr171MainView_ClockText(ck, sizeof ck);
     rect(0, 0, W, 20, bg);
-    const int end = strip_clock(ck, bg);   /* the clock at the right; the sort shows in the list's order */
+    const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);   /* the clock at the right, then the volts and the T; the sort shows in the list's order */
+    Pmr171UiModes_StripSig(shown_ftsig, sizeof shown_ftsig);
     int x = 4;
     seg(&x, end, mode_name(), col(c->amb), bg);
     fmt_hz(b, sizeof b, (uint32_t)df.tune_new);
     seg(&x, end, b, col(c->fg), bg);
-    seg(&x, end, "RX", col(c->fg), bg);
+    const bool keyed = ts.txrx_mode == TRX_MODE_TX;
+    seg(&x, end, keyed ? "TX" : "RX", keyed ? col(c->red) : col(c->fg), bg);   /* screens-fix: TX while the panel sends */
     seg(&x, end, sl->odd ? "odd" : "even", col(c->dim), bg);
     snprintf(b, sizeof b, "%u s", (unsigned)sl->left_s);
     seg(&x, end, b, col(c->dim), bg);
@@ -570,6 +607,7 @@ void Pmr171UiModes_Char(char c)
 }
 bool Pmr171UiModes_Up(void) { return up; }
 void Pmr171UiModes_Note(const char *msg) { pend_msg = msg; }
+void Pmr171UiModes_Redraw(void) { if (up) draw(); }   /* screens-fix: after a note over it */
 const char *Pmr171UiModes_Msg(void) { return s.msg; }
 bool Pmr171UiModes_TakesTurn(void) { return up && s.home == UM_H_FT8 && !Pmr171UiApps_Up(); }
 
@@ -586,6 +624,20 @@ bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
     if (s.home == UM_H_FDV) s.max_scroll = fdv.n > FDV_ROWS ? (uint8_t)(fdv.n - FDV_ROWS) : 0u;
     s.lines = Pmr171Js8Ui_On() ? (uint8_t)Pmr171Js8Ui_Lines() : Pmr171WsprUi_On() ? (uint8_t)Pmr171WsprUi_Lines() : ft_n;   /* WSPR: sel is the top row shown */
     s.knob_tunes = (uint8_t)(s.home == UM_H_FT8 && Pmr171WsprUi_On());
+#ifndef PMR171_RX_ONLY
+    if (s.home == UM_H_FT8 && Pmr171Js8Ui_On())   /* js8-keypad: writing and sending on the radio */
+    {
+        const char *m = NULL;
+        if (Pmr171Js8Ui_Key(key, is_long, arg, s.sel, s.sort, &m))
+        {
+            s.msg = m;
+            bar_on = true;
+            bar_ms = UK_BAR_MS;
+            bar_draw();
+            return false;
+        }
+    }
+#endif
     const uint8_t sort_was = s.sort, odd_was = s.odd;
     const um_out_t o = um_press(&s, key, is_long, arg);
     if (s.odd != odd_was && Pmr171Js8Ui_On()) { s.odd = odd_was; s.msg = "JS8 has no even or odd slots"; }   /* A/B: FT8's */
@@ -668,6 +720,7 @@ void Pmr171UiModes_Poll(bool home_free)
     if (m != mode_was || Pmr171Js8Ui_On() != js8_was || Pmr171WsprUi_On() != wspr_was)
     {
         mode_was = m;
+        if (js8_was && !Pmr171Js8Ui_On()) Pmr171Js8Ui_Closed();   /* an app or MODE turned JS8 off with a message being written */
         js8_was = Pmr171Js8Ui_On();
         wspr_was = Pmr171WsprUi_On();
         um_set_mode(&s, m);
@@ -745,11 +798,14 @@ void Pmr171UiModes_Poll(bool home_free)
     {
         const uint16_t ln = Pmr171Js8Ui_LineN();
         (void)Pmr171Js8Ui_Tick(s.sel, s.sort);
+        if (Pmr171Js8Ui_BarStale()) bar_draw();   /* js8-keypad: a message started, went on or ended */
         if (s.msg && Pmr171Js8Ui_LineN() != ln) msg_draw();   /* new decodes or a TX change redrew the line under a key's message: the message stays its time */
         return;
     }
     const um_slot_t sl = slot_now();
-    if (sl.left_s != shown_s) ft_strip(&sl);
+    char st[24];
+    Pmr171UiModes_StripSig(st, sizeof st);
+    if (sl.left_s != shown_s || strcmp(st, shown_ftsig) != 0) ft_strip(&sl);
     if ((uint16_t)(W * sl.permille / 1000) != shown_bar) ft_bar(&sl);
     int n;
     uint32_t gen;

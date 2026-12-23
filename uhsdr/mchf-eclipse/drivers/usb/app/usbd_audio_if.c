@@ -189,7 +189,7 @@ uint16_t audio_out_buffer_fill()
 }
 
 #ifdef PMR171_BOARD
-// PMR-171 VOX: the interrupt only counts packets; the level is read from the main loop
+// PMR-171 VOX: the interrupt counts packets and keeps each one's peak; the main loop does the rest
 static volatile uint32_t out_pkt_count;
 uint32_t UsbdAudio_OutPackets(void)
 {
@@ -202,19 +202,40 @@ uint8_t UsbdAudio_OutUp(void)
             && AudioState != AUDIO_STATE_INACTIVE && AudioState != AUDIO_STATE_ERROR;
 }
 
-// the newest n samples the PC sent, oldest first; read only, so a race costs one stale sample
-uint16_t UsbdAudio_OutRecent(int16_t *dst, uint16_t n)
+// Counts the host's set-ups of the audio function, so a USB drop between two reads of OutUp shows.
+static volatile uint32_t out_inits;
+uint32_t UsbdAudio_OutInits(void)
 {
-    const uint16_t head = out_buffer_head;
-    if (n > USB_AUDIO_OUT_BUF_SIZE)
+    return out_inits;
+}
+
+// The packets' peaks. Kept apart from out_buffer, which in RX takes no packets and holds the last TX's
+// samples; filling it in RX would send old audio at the next key-up.
+#define OUT_PEAKS 128u                      // ms, a power of 2: over UsbdAudio_OutPeaks' 100 by what comes in while it reads
+static volatile int16_t out_peaks[OUT_PEAKS];
+static volatile int32_t out_pkt_peak;       // the newest one, a word, only for the debug probe (run.py symbol)
+// The peaks of the n packets up to count upto (UsbdAudio_OutPackets), oldest first; n up to 100
+void UsbdAudio_OutPeaks(uint32_t upto, int16_t *peak, uint32_t n)
+{
+    for (uint32_t i = 0; i < n; i++)
     {
-        n = USB_AUDIO_OUT_BUF_SIZE;
+        peak[i] = out_peaks[(upto - n + i) % OUT_PEAKS];
     }
-    for (uint16_t i = 0; i < n; i++)
+}
+
+static int16_t out_peak(const uint8_t *pbuf, uint32_t size)
+{
+    const int16_t *s = (const int16_t*)pbuf;
+    int32_t peak = 0;
+    for (uint32_t i = 0; i < size/2; i++)
     {
-        dst[i] = out_buffer[(head + USB_AUDIO_OUT_BUF_SIZE - n + i) % USB_AUDIO_OUT_BUF_SIZE];
+        const int32_t a = s[i] < 0 ? -(int32_t)s[i] : s[i];
+        if (a > peak)
+        {
+            peak = a;
+        }
     }
-    return n;
+    return peak > INT16_MAX ? INT16_MAX : (int16_t)peak;
 }
 #endif
 
@@ -312,6 +333,9 @@ static int8_t AUDIO_Init_FS(uint32_t  AudioFreq, uint32_t Volume, uint32_t optio
 { 
     /* USER CODE BEGIN 0 */
     AudioState = AUDIO_STATE_ACTIVE;
+#ifdef PMR171_BOARD
+    out_inits++;
+#endif
     return (USBD_OK);
     /* USER CODE END 0 */
 }
@@ -405,6 +429,8 @@ static int8_t AUDIO_AudioCmd_FS (uint8_t* pbuf, uint32_t size, uint8_t cmd)
             }
             AudioState = AUDIO_STATE_PLAYING;
 #ifdef PMR171_BOARD
+            out_pkt_peak = out_peak(pbuf, size);   // RX and TX, whatever the source
+            out_peaks[out_pkt_count % OUT_PEAKS] = (int16_t)out_pkt_peak;
             out_pkt_count++;
 #endif
             return USBD_OK;

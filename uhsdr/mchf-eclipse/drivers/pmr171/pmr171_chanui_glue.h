@@ -24,6 +24,8 @@ void Pmr171ChanUi_CatMode(uint8_t chan);
 void Pmr171ChanUi_Turn(int32_t detents);
 /* 1 while MENU, LEFT, RIGHT and the encoder are channel mode's (or a scan runs). */
 int  Pmr171ChanUi_OwnsKeys(void);
+const char *const *Pmr171ChanUi_Bar(unsigned *n);   /* menus: channel mode's or a scan's key line (chanui_bar), NULL for the main screen's */
+int  Pmr171ChanUi_KeysWaiting(void);   /* a key given and not yet taken by the tick (fix-359-2) */
 int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys act */
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
 /* recall-keyed-12 (review-260g 1, 2): what the autosave and the power-off save store as the VFO's in place of the live
@@ -34,6 +36,7 @@ void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital);   /* 
 int  Pmr171ChanUi_CopyAB(void);   /* recall-keyed-15: 1: A=B waits for channel mode's RESTORE, or is refused */
 int  Pmr171ChanUi_AbBusy(void);   /* recall-keyed-17: 1: a swap or A=B would be refused now (CAT 0x1B: no reply) */
 int  Pmr171ChanUi_SwapAB(void);   /* recall-keyed-14: 1: the A/B swap waits for channel mode's RESTORE, or is refused */
+int  Pmr171ChanUi_Waiting(void);   /* fix-358-2: a request waiting for its apply, a scan alone not: RESTART's save would miss it */
 int  Pmr171ChanUi_KeyUpWait(void);   /* recall-keyed-8: a scan, or a request waiting for its apply: the key-up waits */
 #define PMR171_CHANUI_ALL 0xFFFFu    /* Pmr171ChanUi_ChanTouched: every channel (a region's set) */
 void Pmr171ChanUi_ChanTouched(uint16_t idx);   /* a channel written or deleted over USB */
@@ -44,6 +47,23 @@ void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back);   /*
                                                                            back: refused and the dial goes back (recall-follow-4) */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz);   /* chan-txoff: a CAT, link, dial, band, mode-key or app set,
                                                                      the frequency before and after: a real move names no channel */
+/* scan-remote-stop: a set by the computer. RemoteSet before it, with the dial it asks for: a running scan ends; 1: the
+ * other VFO's dial is, or was, a channel's TX frequency. RemoteApply after its frequency or band: a move off a channel
+ * applied now, before the pass's next set. Both in the main loop */
+#define PMR171_REMOTE_MODE 0u            /* a mode, no frequency */
+#define PMR171_REMOTE_BAND 0xFFFFFFFFu   /* a band: always a move */
+int  Pmr171ChanUi_RemoteSet(uint32_t to_hz);
+void Pmr171ChanUi_RemoteApply(void);
+/* fix-374-2: RemoteWill before a power (level), split or tone set by the computer; RemoteB sets the other VFO's frequency */
+#define PMR171_RK_SPLIT 0x01u
+#define PMR171_RK_B     0x02u
+#define PMR171_RK_POWER 0x04u
+#define PMR171_RK_GEN   0x08u            /* the TX tone */
+#define PMR171_RK_DET   0x10u            /* the RX tone */
+#define PMR171_RK_MODE  0x20u
+void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v);
+void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split);
+int  Pmr171ChanUi_SplitSet(void);
 /* The main loop, every 10 ms: the queued keys, the scan step and its retune, the screen. */
 void Pmr171ChanUi_Tick(void);
 #endif

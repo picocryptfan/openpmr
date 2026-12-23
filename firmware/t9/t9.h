@@ -20,6 +20,7 @@
 
 #define T9_TEXT_MAX   96u   /* the entry box's text */
 #define T9_WORD_MAX   15u   /* longest word or pending key run */
+#define T9_SRC_MAX    16u   /* matches offered with the target's own list */
 #define T9_LEARN_MAX  32u   /* learned words, kept by the glue */
 #define T9_MT_TIMEOUT_MS 1000u
 
@@ -29,7 +30,7 @@ typedef enum {
     T9_ALPHA_COUNT
 } t9_alpha_t;
 /* Keys: 0-9 are the digits; the glue maps the rest to keys of either keypad. */
-enum { T9_KNEXT = 10, T9_KACCEPT, T9_KDEL, T9_KMODE, T9_KPHRASE, T9_KSPACE };
+enum { T9_KNEXT = 10, T9_KACCEPT, T9_KDEL, T9_KMODE, T9_KPHRASE, T9_KSPACE, T9_KPREV };   /* PREV: the match before, as NEXT the one after */
 
 typedef struct { char w[T9_WORD_MAX + 1]; uint8_t uses; } t9_learned_t;
 typedef struct { const char *call, *grid, *rst, *name; } t9_fields_t;
@@ -51,6 +52,9 @@ typedef struct {
     t9_learned_t learned[T9_LEARN_MAX];            /* most used first */
     uint8_t nlearned, learned_dirty;               /* dirty: the glue stores the table */
     const t9_fields_t *fields;
+    /* the target's own word list, or NULL: up to max words of n keys (stem: of more, cut to n), the most used first.
+     * With one, its words follow the learned ones and the radio words come last; the English list isn't used */
+    unsigned (*words)(const uint8_t *seq, unsigned n, char (*out)[T9_WORD_MAX + 1], unsigned max, bool stem);
 } t9_t;
 
 /* The radio words, in rank order (t9_words.c), and the phrases. On the radio t9_words is read only
@@ -80,6 +84,9 @@ void t9_tick(t9_t *t, uint32_t now_ms);              /* closes multi-tap's lette
 const char *t9_text(const t9_t *t);
 const char *t9_pending(const t9_t *t);              /* "" when nothing is pending */
 void t9_commit(t9_t *t);                             /* pending into the text (before sending) */
+bool t9_put(t9_t *t, const char *s);                 /* s after what's pending, as typed; false: no room, or a character
+                                                        the alphabet lacks, and only the pending part went in */
+void t9_open(t9_t *t, t9_alpha_t alpha, t9_mode_t mode, const char *text);   /* the entry on a text, the learned words kept */
 void t9_set_max(t9_t *t, unsigned n);                /* a lower limit than the alphabet's, as A-CALL's 32 */
 int t9_left(const t9_t *t);                          /* characters left under the target's limit */
 

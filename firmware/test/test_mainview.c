@@ -8,6 +8,8 @@
 static int fails;
 #define CHECK(c) do { if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); } } while (0)
 
+static uint16_t fit_w(const char *s, uint8_t font) { (void)font; return (uint16_t)(strlen(s) * 8u); }
+
 int main(void)
 {
     {   /* the five layouts: rows add up to 240 with the key line, nothing overlaps */
@@ -181,6 +183,21 @@ int main(void)
         }
         /* it fits its place in the 16 px font (advance 9.625 px): from the step's x to the line's end */
         CHECK(L->step_x + (MV_TX_CHARS * 154 + 8) / 16 <= L->vfo.x + L->vfo.w);
+    }
+    {   /* fix-364c: a note on the key line, cut at a word when it doesn't fit */
+        char o[48];
+        mv_fit_words(o, sizeof o, "Tune needs 5 W: see Watt protection", 35 * 8, 1, fit_w);
+        CHECK(strcmp(o, "Tune needs 5 W: see Watt protection") == 0);
+        mv_fit_words(o, sizeof o, "Tune needs 5 W: see Watt protection", 34 * 8, 1, fit_w);
+        CHECK(strcmp(o, "Tune needs 5 W: see Watt") == 0);
+        mv_fit_words(o, sizeof o, "Tune needs 5 W: see Watt protection", 24 * 8 - 1, 1, fit_w);
+        CHECK(strcmp(o, "Tune needs 5 W: see") == 0);
+        mv_fit_words(o, 12, "Tune needs 5 W", 320, 1, fit_w);   /* longer than the buffer: a word too */
+        CHECK(strcmp(o, "Tune needs") == 0);
+        mv_fit_words(o, sizeof o, "Unbreakable", 5 * 8, 1, fit_w);   /* one word too long: cut where it stops fitting */
+        CHECK(strcmp(o, "Unbre") == 0);
+        mv_fit_words(o, sizeof o, "", 0, 1, fit_w);
+        CHECK(o[0] == 0);
     }
     printf("%s: %d failed\n", "test_mainview", fails);
     return fails != 0;

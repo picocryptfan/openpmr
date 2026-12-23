@@ -232,7 +232,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS - 6u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 9u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
         uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
@@ -674,9 +674,24 @@ static void test_ft8(void)
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MD_LSB && hz == 7150000 && !t.on, "ft8: MENU puts the mode and dial back");
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz), "ft8: only once");
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
-    CHECK(ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode picked stays, the dial goes back");
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 0 && !t.on, "ft8: a mode picked keeps the frequency too (the owner)");
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && hz == 0, "ft8: and the old dial is forgotten");
+    for (unsigned k = 0; k < UK_MODES; k++) {
+        ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+        const int back = ua_ft8_end(&t, k, 7074000, &m, &hz);
+        CHECK(k == UK_MD_FT8 ? back && m == UK_MD_LSB && hz == 7150000 : !back && m == UK_MODES && hz == 0, "ft8: mode %u picked", k);
+    }
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
+    /* fix-359-2: a mode picked on the dial the tile moved to: the screen says the dial stays, once */
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: not in FT8, nothing to say");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_stays(&t, UK_MD_USB, 7074000) && ua_ft8_stays(&t, UK_MD_FM, 7074000) && ua_ft8_stays(&t, UK_MD_CW, 7074000), "stays: a voice mode and CW say so");
+    CHECK(!ua_ft8_stays(&t, UK_MD_FT8, 7074000), "stays: MENU held, the dial goes back");
+    CHECK(!ua_ft8_stays(&t, UK_MD_RTTY, 7080000), "stays: a mode with a dial of its own, or tuned since");
+    CHECK(!ua_ft8_end(&t, UK_MD_USB, 7074000, &m, &hz) && hz == 0 && !ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: said once");
+    ua_ft8_begin(&t, UK_MD_LSB, 7074000, 7074000);
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: the tile did not move the dial");
     ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 9000000, &m, &hz) && m == UK_MD_USB && hz == 0, "ft8: no band dial, only the mode back");
     ua_ft8_begin(&t, UK_MD_FT8, 14074000, 14074000);

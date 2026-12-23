@@ -21,6 +21,7 @@
 #include "rsmp.h"
 #include "pmr171_kbdrx_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_pttstop_glue.h"
 #ifndef PMR171_RX_ONLY
 #include "oproto.h"
 #endif
@@ -399,6 +400,10 @@ void Pmr171Olivia_PttPress(void)
     if (ov_state == OV_WAIT && ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = false;
     ov_cancel(false);
 }
+
+/* text held (typed, its Send not asked) isn't a send: a press keys, and drops the text as before */
+_Bool Pmr171Olivia_Sending(void) { return ov_on && (ov_state != OV_IDLE || !ov_held); }
+void Pmr171Olivia_PttStop(void) { if (ov_on) ov_cancel(true); }
 
 _Bool Pmr171Olivia_Keyed(void) { return ov_asked != 0; }
 uint8_t Pmr171Olivia_TxAudio(void) { return ov_audio; }

@@ -138,6 +138,9 @@ Infinite_Loop:
 * 0x0000.0000.
 * 
 *******************************************************************************/
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+#include "fw_mark.h"   /* the models this image is for */
+#endif
    .section  .isr_vector,"a",%progbits
   .type  g_pfnVectors, %object
   .size  g_pfnVectors, .-g_pfnVectors
@@ -152,7 +155,11 @@ g_pfnVectors:
   .word  MemManage_Handler
   .word  BusFault_Handler
   .word  UsageFault_Handler
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+  .word  FW_MARK_MAGIC + FW_MARK_PMR171
+#else
   .word  0
+#endif
   .word  0
   .word  0
   .word  0

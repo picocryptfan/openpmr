@@ -299,6 +299,12 @@ static void run(uint32_t b)             /* every case, from base time b (the wra
     R.tx = false;
     R.tx_req = true;
     CHECK(!opctl_may_retune(&C, &R), "retune with a key-up pending");
+    R.tx_req = false;
+    R.on_air = true;                    /* fix-368-4: TUNE, a tune or the sweep: no other source to a PTT, but the dial stays */
+    CHECK(!opctl_may_retune(&C, &R), "retune under a carrier");
+    R.on_air = false;
+    CHECK(opctl_may_retune(&C, &R), "no retune after the carrier");
+    R.tx_req = true;
 
     /* BYE and the client's own PTT off */
     start(b);
@@ -351,12 +357,44 @@ static void usb_control(uint32_t b)
     CHECK(C.access == OPA_LISTEN, "Allow: a take-back still holds for OPCTL_REFUSE_MS");
     send(OP_CONTROL, 1, b + 40 + OPCTL_REFUSE_MS);
     CHECK(C.access == OPA_CONTROL, "Allow: granted again after the hold-off");
+    CHECK(opctl_grant_now(&C, b + 50 + OPCTL_REFUSE_MS), "fix-347-2: in control: granted");
+}
+
+/* fix-347-2: opctl_grant_now, the same rule as a CONTROL granted with no prompt (UHSDR's FT-817 EEPROM write) */
+static void grant_now(uint32_t b)
+{
+    start(b);
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    CHECK(opctl_grant_now(&C, b + 5), "Allow on USB, idle: granted");
+    opctl_usb_control(&C, true, OPCTL_USB_ASK);
+    CHECK(!opctl_grant_now(&C, b + 5), "Ask on USB: not granted (the prompt is needed)");
+    opctl_usb_control(&C, false, OPCTL_USB_ALLOW);
+    CHECK(!opctl_grant_now(&C, b + 5), "Allow, another port: not granted");
+    struct opctl other;
+    opctl_init(&other);
+    other.access = OPA_CONTROL;
+    const struct opctl *const both[2] = { &C, &other };
+    opctl_share(&C, both, 2);
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    CHECK(!opctl_grant_now(&C, b + 5), "Allow on USB, another port in control: not granted");
+    opctl_share(&C, NULL, 0);
+    opctl_usb_control(&C, true, OPCTL_USB_ASK);
+    send(OP_CONTROL, 1, b + 10);
+    CHECK(C.access == OPA_WAITING && !opctl_grant_now(&C, b + 11), "the prompt up: not granted");
+    start(b);
+    opctl_usb_control(&C, true, OPCTL_USB_ALLOW);
+    send(OP_CONTROL, 1, b + 10);
+    key(OPCTL_KEY_REFUSE, b + 20, false, b + 30);
+    CHECK(C.access == OPA_LISTEN && !opctl_grant_now(&C, b + 40), "a take-back: not granted in the hold-off");
+    CHECK(opctl_grant_now(&C, b + 40 + OPCTL_REFUSE_MS), "granted again after the hold-off");
 }
 
 int main(void)
 {
     usb_control(1000);
     usb_control(0xFFFFFFFFu - 100u);
+    grant_now(1000);
+    grant_now(0xFFFFFFFFu - 100u);
     run(1000);
     run(0xFFFFFFFFu - 1500u);           /* the tick wraps inside every case */
     printf("opctl: %s\n", fails ? "FAILED" : "ok");

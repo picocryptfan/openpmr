@@ -24,6 +24,10 @@ static int kyr_presses;
 void Pmr171Keyer_PttPress(void) { kyr_presses++; }   /* the voice keyer: what it does with a press, test_keyer_glue */
 #endif
 
+#ifndef PMR171_RX_ONLY
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
+#endif
 struct stub_ts ts;
 struct stub_df df;
 static uint32_t now_ms, tx_on, tx_off, aborts;
@@ -34,7 +38,15 @@ bool Board_PttDahLinePressed(void) { return op_line; }
 bool Board_DitLinePressed(void) { return false; }
 void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; tx_on++; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; tx_off++; }
-void CwGen_AbortSending(void) { aborts++; }
+static bool macro_on;   /* a keyer button's text in UHSDR's own CW sender */
+void CwGen_AbortSending(void) { aborts++; macro_on = false; }
+bool CwGen_SenderBusy(void) { return macro_on; }
+void Pmr171PttStop_Program(void) { }
+#ifndef STUB_DIGI_MODE
+static bool digi_rtty;   /* the radio in RTTY, for a keyer button's text there */
+bool is_demod_rtty(void) { return digi_rtty; }
+bool is_demod_psk(void) { return false; }
+#endif
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
 /* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
 uint32_t stub_primask;
@@ -527,12 +539,38 @@ int main(void)
     for (int i = 0; i < 100; i++) { now_ms += 10; CHECK(Pmr171CwText_Tick() == -1); }
     (void)Pmr171CwText_Poll(now_ms, &a);
     CHECK(tx_on == 2);
+    /* ptt-stops-send: the mic's PTT as a stop, waiting for TX and mid-element; the text's own TX request goes too */
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    CHECK(!Pmr171CwText_Sending() && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0 && Pmr171CwText_Sending());
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req && tx_on == 3);
+    const int of = (int)tx_off;
+    Pmr171CwText_PttStop();
+    CHECK(!ts.ptt_req && (int)tx_off == of + 1 && !Pmr171CwText_Sending());
+    ts.tx_stop_req = false;
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+    for (down = 0; !down;) { now_ms += 1; down = Pmr171CwText_Tick() == 1; }
+    Pmr171CwText_PttStop();
+    now_ms += 1;
+    CHECK(Pmr171CwText_Tick() == -1 && !Pmr171CwText_Sending());   /* key up at the next block; the break timer ends TX */
+    for (int i = 0; i < 100; i++) { now_ms += 10; (void)Pmr171CwText_Poll(now_ms, &a); }
+    CHECK(tx_on == 4);
+    ts.ptt_req = false; ts.tx_stop_req = false;
+    /* a keyer button's text, sent by UHSDR's own code */
+    macro_on = true;
+    CHECK(Pmr171CwText_Sending());
+    { const uint32_t o2 = tx_off; Pmr171CwText_PttStop(); CHECK(!macro_on && tx_off == o2 + 1 && !Pmr171CwText_Sending()); }
+    ts.tx_stop_req = false;
     /* a press with nothing sending changes nothing but the count */
+    { const uint32_t p0 = Pmr171Ptt_Presses(); CHECK(p0 == 5); }
+    kyr_presses += 3;                        /* the stop calls the voice keyer itself (pmr171_pttstop_glue.c) */
     ts.ptt_req = false;
     Pmr171Ptt_Press();
-    CHECK(!ts.ptt_req && aborts == ab + 1);
-    CHECK(Pmr171Ptt_Presses() == 3);
-    CHECK(kyr_presses == 3);                 /* each press reaches the voice keyer too */
+    CHECK(!ts.ptt_req && aborts == ab + 4);
+    CHECK(Pmr171Ptt_Presses() == 6);
+    CHECK(kyr_presses == 6);                 /* each press reaches the voice keyer too */
     /* the beacon: what refuses it */
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
     CHECK(strcmp(Pmr171CwBeacon_Start(), "MODE OFF") == 0);
@@ -699,6 +737,7 @@ int main(void)
     fk_tests();
     rf_tests();
     case_olv_push();
+    test_key_ups();
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
@@ -713,3 +752,48 @@ int main(void)
            checks, fails);
     return fails != 0;
 }
+
+#ifndef PMR171_RX_ONLY
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_CWTEXT
+#include "pttkey.h"
+static void ct_pass(void)
+{
+    struct oproto_msg a;
+    (void)Pmr171CwText_Tick();
+    (void)Pmr171CwText_Poll(now_ms, &a);
+}
+static bool ct_mode(uint8_t m, uint8_t dig)
+{
+    ts.dmod_mode = m; ts.digital_mode = dig;
+    ky_mode = m != DEMOD_DIGI ? 0 : dig == DigitalMode_RTTY ? 1 : 2;
+    policy = TXP_OK; ctl = 1; op_line = 0; station = "VE1XYZ FN84"; db_cons = RTTY; digi_rtty = false;
+    return true;
+}
+static bool st_cw(void) { return ct_mode(DEMOD_CW, 0) && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)"TEST TEST", 9) == 0; }
+static bool st_spaces(void) { return ct_mode(DEMOD_CW, 0) && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)"   TEST", 7) == 0; }
+static bool st_beacon(void) { pmr171_cw_beacon_mode = 1; return ct_mode(DEMOD_CW, 0) && Pmr171CwBeacon_Start() == NULL; }
+static bool st_rtty(void) { db_t = db_h; return ct_mode(DEMOD_DIGI, DigitalMode_RTTY) && dsend(0, 2, OPROTO_TS_NOW, "CQ CQ DE VE1XYZ") == 0; }
+static bool st_psk(void) { db_t = db_h; db_cons = BPSK; const bool ok = ct_mode(DEMOD_DIGI, DigitalMode_BPSK); db_cons = BPSK; return ok && dsend(0, 3, OPROTO_TS_NOW, "CQ CQ DE VE1XYZ") == 0; }
+static bool st_macro(void) { (void)ct_mode(DEMOD_CW, 0); macro_on = true; RadioManagement_Request_TxOn(); return true; }
+/* a keyer button's text while the app holds text it hasn't sent (L2) */
+static bool st_macro_held(void)
+{
+    (void)Pmr171CwText_Send(0, 2, OPROTO_TS_CLEAR, NULL, 0);
+    db_t = db_h;
+    if (!ct_mode(DEMOD_DIGI, DigitalMode_RTTY) || dsend(0, 2, 0, "HELD") != 0) return false;
+    macro_on = digi_rtty = true;
+    RadioManagement_Request_TxOn();
+    return true;
+}
+static void test_key_ups(void)
+{
+    ky_steps("typed CW", st_cw, ct_pass);
+    ky_steps("typed CW, spaces first", st_spaces, ct_pass);
+    ky_steps("the CW beacon", st_beacon, ct_pass);
+    ky_steps("RTTY text", st_rtty, ct_pass);
+    ky_steps("PSK text", st_psk, ct_pass);
+    ky_steps("a keyer button's text", st_macro, ct_pass);
+    ky_steps("a keyer button's text, the app's text held", st_macro_held, ct_pass);
+}
+#endif

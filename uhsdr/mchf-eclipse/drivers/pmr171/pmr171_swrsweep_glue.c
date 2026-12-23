@@ -17,6 +17,7 @@
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a frequency set names no channel
 #include "pmr171_meters_glue.h"
@@ -117,7 +118,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
     sws_in_t in = {
         .dt_ms = ms - last_ms,
         .stop_key = stop_req,
-        .ptt = ts.ptt_req || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
+        .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
         .hold = Pmr171ChanUi_KeyUpWait() != 0,   /* review-260f 5: a channel apply waits: the key-up would be refused */
@@ -169,6 +170,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
         changed = true;
 }
 
+int Pmr171SwrSweep_Running(void) { return active; }
+
 int Pmr171SwrSweep_Scan(void) { return scan; }
 
 int Pmr171SwrSweep_CwHeld(void) { return cw; }
@@ -202,6 +205,7 @@ const sws_t *Pmr171SwrSweep_State(void) { return &sw; }
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live) { (void)lo; (void)hi; (void)live; return "The sweep transmits: off in this receive-only image"; }
 void         Pmr171SwrSweep_Tick(uint32_t ms) { (void)ms; }
 void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
+int          Pmr171SwrSweep_Running(void) { return 0; }
 int          Pmr171SwrSweep_Scan(void) { return 0; }
 int          Pmr171SwrSweep_CwHeld(void) { return 0; }
 void         Pmr171SwrSweep_PowerOff(void) { }

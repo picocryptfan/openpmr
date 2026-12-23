@@ -100,6 +100,7 @@ uint8_t pmr171_key_led, pmr171_led_level, pmr171_bt_vol, pmr171_bt_mic, pmr171_b
 int16_t pmr171_eq_rx[PMR171_EQ_PEAKS];
 int16_t pmr171_eq_tx[PMR171_EQ_PEAKS];   /* the Transmit rows (settings-move-2): the values alone */
 uint8_t pmr171_tx_comp, pmr171_vox_en, pmr171_vox_threshold;
+int Pmr171Vox_Locked(void) { return 0; }
 void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { }
 void AudioNr_HandleNoiseReduction(void) { }
 void AudioNr_Prepare(void) { }
@@ -137,6 +138,16 @@ void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
 int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
 void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
+void CwGen_DropKept(void) { }
+bool CwGen_KeysKept(void) { return false; }
+bool CwGen_KeptMoved(void) { return false; }
+void CwGen_TxEnds(void) { }
+void CwGen_TxOff(void) { }
+/* fix-368-4: the end of an RTTY or PSK over: nothing is keyed in a scene */
+void CwGen_Over(cwgen_over_t at) { (void)at; }
+bool CwGen_TypedBusy(void) { return false; }
+bool CwGen_TypedNext(bool asked) { (void)asked; return false; }
+void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
 void CwGen_AbortSending(void) { }   /* the keyed move's unkey (#308): nothing is sending in a scene */
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
@@ -201,7 +212,8 @@ uint16_t pmr171_olivia_centre = 1500;
 void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (cap) { strncpy(out, "OLIVIA 32/1000", cap - 1u); out[cap - 1u] = 0; } }
 volatile pmr171_linkdiag_t pmr171_linkdiag;   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
 volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
-uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
+uint32_t Pmr171Keys_Physical(void) { return 0u; }
+_Bool Pmr171Keys_AnyDown(void) { return 0; }       /* no panel key held: start-up warnings run their full time */
 uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
 int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
 void Pmr171Keys_DialDone(int lo_written) { (void)lo_written; }
@@ -388,6 +400,8 @@ uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
 uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
+int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
 uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return am; }   /* pwr-hold-20: as pwrtab_am_hold_step with power in watts off */
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
@@ -412,7 +426,7 @@ void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
 void Pmr171Sat_Pick(uint8_t row) { (void)row; }
 uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
 uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
-void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
+/* menus: Pmr171ChanUi_Bar, KeyEvent and ListUp are in chan.c, with the chan* scenes' channels */
 void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
 int Pmr171ChanUi_TxOff(void) { return 0; }
 int Pmr171ChanUi_Scanning(void) { return 0; }   /* no scan runs in a scene */
@@ -420,6 +434,11 @@ int Pmr171ChanUi_KeyUpWait(void) { return 0; }   /* recall-keyed-8: no scan or r
 void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital) { (void)hz; (void)dmod; (void)digital; }   /* no channel: the VFO's own as given */
 void Pmr171ChanUi_MoveTaken(uint32_t dial_hz, uint8_t taken, uint8_t back) { (void)dial_hz; (void)taken; (void)back; }   /* recall-follow-2 */
 void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
+int Pmr171ChanUi_RemoteSet(uint32_t to_hz) { (void)to_hz; return 0; }
+void Pmr171ChanUi_RemoteApply(void) {}
+void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { (void)what; (void)v; }
+void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t split) { (void)hz; (void)split; }
+int Pmr171ChanUi_SplitSet(void) { return 0; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
@@ -589,6 +608,9 @@ pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), u
     return save() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
 }
 
+int Pmr171Flash_SaveTurns(uint16_t (*count)(void)) { (void)count; return 0; }   /* page-roll: never a page to turn over here */
+int Pmr171Update_Moment(void) { return 2; }
+
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
 /* bandpath-fix: no LO and no band path in the sim. The follower sees no LO (0) and does nothing; the
@@ -729,6 +751,15 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
+void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* fix-368-3: no PTT in a scene */
+/* page-roll: RadioManagement_TxStale: no flash erase holds a scene up, so nothing is dropped */
+uint32_t Pmr171Flash_Erases(void) { return 0u; }
+int Pmr171Cat_RxEmpty(void) { return 1; }
+void Pmr171PttPin_Drop(void) { }
+void Pmr171PttPin_Look(void) { }
+void Pmr171Keys_Drop(void) { }
+void CwGen_DropKeys(void) { }
+void CatDriver_DropPtt(void) { }
 _Bool Pmr171Olivia_Keyed(void) { return 0; }   /* tune-arms-auto */
 int Pmr171Aprs_Holding(void) { return 0; }
 int Pmr171Keyer_Holding(void) { return 0; }   /* refusal-ends-tune: the tuner glue's auto_source_held */

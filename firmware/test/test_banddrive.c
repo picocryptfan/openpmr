@@ -7,6 +7,11 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+uint8_t tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
+uint8_t RadioManagement_PowerStepUse(uint8_t set);
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);
+static struct { bool high_vswr_detected; } swrm;
+/* tuner.h: its txprotect.h clashes with the stubs */
 #include "eepromcal.h"   /* steps-30-fix-5: the real step tops and step in effect */
 
 static int fails;
@@ -121,6 +126,9 @@ static int txpr_stepped;          /* pwr-watts: txprotect's step.stepped, set by
 static int Pmr171TxProtect_Stepped(void) { return txpr_stepped; }
 static void Pmr171TxProtect_HoldStart(uint8_t asked) { hold_starts++; hold_from = ts.power_level; hold_asked = asked; txpr_stepped = 1; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
+static uint8_t tun_floor;        /* tuner-floor: the tuner's lowest step, 0 none */
+static uint8_t Pmr171Tuner_PowerFloor(void) { return tun_floor; }
+static uint8_t RadioManagement_PowerStepSet(void) { return (uint8_t)(PMR171_POWER_STEPS - ts.power_level); }
 /* pa-derate: the held value is a level (the glue's level_cap: the lowest level allowed, 0 none), not a flag; a hold for
  * a hot PA is the lowest level, a step cap the cap's level (step s is level 25 - s) */
 static uint8_t txpr_cap_level;   /* a step cap's level, 0 none; txpr_held wins */
@@ -260,6 +268,29 @@ int main(void)
     ts.band_effective = &b20;
     UiAction_ChangePowerLevel();                                            /* 16. the power key: 1 wraps to 25 */
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
+    /* 16b. tuner-floor: the power key goes round between the top and the tuner's lowest step, 14 here; a kept step
+     * under it is in use as 14, so the next press goes round to the top */
+    {
+        const uint8_t mode = ts.txrx_mode, lvl = ts.power_level;
+        const bool held = txpr_held;
+        txpr_held = false; ts.txrx_mode = TRX_MODE_RX; tun_floor = 14;
+        const uint8_t top = RadioManagement_PowerStepTop();
+        ts.power_level = PMR171_POWER_STEPS - 15;
+        UiAction_ChangePowerLevel();
+        CHECK(ts.power_level == PMR171_POWER_STEPS - 1);   /* fix-364: "the lowest", each band's own */
+        UiAction_ChangePowerLevel();
+        CHECK(ts.power_level == PMR171_POWER_STEPS - top);
+        ts.power_level = PMR171_POWER_STEPS - 8;
+        UiAction_ChangePowerLevel();
+        CHECK(ts.power_level == PMR171_POWER_STEPS - top);
+        tun_floor = 0;
+        ts.power_level = PMR171_POWER_STEPS - 14;
+        UiAction_ChangePowerLevel();
+        CHECK(ts.power_level == PMR171_POWER_STEPS - 13);
+        ts.txrx_mode = mode; txpr_held = held;
+        RadioManagement_SetPowerLevel(ts.band, (power_level_t)lvl);
+        ts.power_level = lvl;
+    }
     /* 17. no hold (keyed with the PA cool since the key-up; a hold ends only at an unkeyed tick, never while keyed):
      * a keyed raise gets what a key-up there gets */
     txpr_held = false;

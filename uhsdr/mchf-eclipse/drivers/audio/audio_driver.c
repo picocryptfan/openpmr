@@ -3041,7 +3041,12 @@ void AudioDriver_I2SCallback(AudioSample_t *audio, IqSample_t *iq, AudioSample_t
             ts.audio_dac_muting_buffer_count--;
         }
 
-        if (muted == false)
+#ifdef PMR171_BOARD
+        const bool cw_kept = CwGen_Keep(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, blockSize); // cw-key-memory: muted or not
+#else
+        const bool cw_kept = false;
+#endif
+        if (muted == false && cw_kept == false)
         {
             if (ts.cw_keyer_mode != CW_KEYER_MODE_STRAIGHT && (ts.cw_text_entry || ts.dmod_mode == DEMOD_CW)) // FIXME to call always when straight mode reworked
             {

@@ -118,6 +118,8 @@ static void test_keys(void)
 #endif
     o = um_press(&s, UK_MENU, 1, 0);
     CHECK(o.act == UM_A_PASS && o.covers && !o.tx && !s.msg, "hold MENU: the apps, over the screen");
+    o = um_press(&s, UK_BAND, 1, 0);
+    CHECK(o.act == UM_A_PASS && o.covers && !o.tx, "hold BAND: the channels list, over the screen");   /* fix-359-2 */
     o = um_press(&s, UK_TURN, 0, 1);
     CHECK(o.act == UM_A_PASS && !o.covers, "the knob tunes on the text screen");
     o = um_press(&s, UK_MODE, 0, 0);

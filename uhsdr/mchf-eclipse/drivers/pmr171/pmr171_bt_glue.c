@@ -14,6 +14,7 @@
 #include "btmod.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_pttstop_glue.h"
 
 #ifndef USART_CR1_RXNEIE
 #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
@@ -166,10 +167,19 @@ static int tx_check(void *u)
 
 static void ptt(void *u, int on)
 {
+    static uint8_t stopped;                       /* this press stopped a send: it keys nothing until let go */
     (void)u;
-    if (on && !keyed)
-        Pmr171Ptt_Press();                        /* the mic's PTT stops any automatic send first */
+    if (on && !keyed) {
+        stopped = Pmr171PttStop_Press() ? 1u : 0u;
+        if (!stopped)
+            Pmr171Ptt_Press();
+    }
     keyed = (uint8_t)(on != 0);
+    if (stopped) {
+        if (!on)
+            stopped = 0;
+        return;
+    }
     if (on)
         RadioManagement_Request_TxOn();           /* checked again in SwitchTxRx */
     else
@@ -186,6 +196,8 @@ static int feed_kiss(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtKiss(b
 static int in_tx(void *u) { (void)u; return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
 
 static const bt_ops_t ops = { send_cmd, set_baud, route, tx_check, ptt, feed_oproto, feed_cat, NULL, in_tx, feed_kiss };
+
+int Pmr171Bt_RxEmpty(void) { return rx_head == rx_tail; }   /* page-roll */
 
 void Pmr171Bt_Poll(void)
 {

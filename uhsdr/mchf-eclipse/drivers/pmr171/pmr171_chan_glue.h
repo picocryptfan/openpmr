@@ -12,7 +12,7 @@ const struct chan_backend *Pmr171Chan_Backend(void);
 /* Main loop: writes a save that waited for an erase, once one is allowed. */
 void Pmr171Chan_Poll(void);
 /* Power-off path: writes what waits and runs a waiting erase. */
-void Pmr171Chan_PowerOff(void);
+int Pmr171Chan_PowerOff(void);   /* 0: a waiting save was lost (review-358 L7) */
 /* The menu's import, asked first: replaces every channel with sector 14's. 1 done, 0 not. */
 int Pmr171Chan_ImportStock(void);
 

@@ -22,6 +22,10 @@ typedef struct {
     uint16_t battery_mv;
     uint8_t hello[2];              /* the link has said HELLO since its last BYE: it gets the pushes */
     uint8_t seq[2];                /* the last request's seq on each link */
+    uint8_t rescue;                /* boot-rescue: opened by the start-up code; set after fwp_init */
+    uint8_t restart;               /* in a rescue with nothing begun, a client asked for a normal start and was answered */
+    uint32_t offered_ms;           /* the last UPDATE_BEGIN taken up, refused or not: the rescue's count runs from it */
+    uint32_t rescue_wait_ms;       /* in a rescue: that count's length, for UPDATE_STATE's next; 0: none */
     uint8_t out[OPROTO_FRAME_MAX];
 } fwp_t;
 

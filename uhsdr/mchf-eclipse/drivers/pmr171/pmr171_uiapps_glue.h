@@ -37,6 +37,7 @@ int Pmr171UiApps_PointSaveLink(const char **msg);
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */
+void Pmr171UiApps_Redraw(void);  /* screens-fix: the apps screen again whole (after a note over it); not the update or model question */
 void Pmr171UiApps_Open(void);    /* hold MENU on the main screen */
 /* A key while Up(): true when the linked view closed and the key does its main-screen job too. */
 bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg);
@@ -48,6 +49,8 @@ void Pmr171UiApps_UpdateAsk(void);   /* the firmware update's question, a page o
 void Pmr171UiApps_UpdateGo(void);    /* its Yes: the last screen before the restart */
 void Pmr171UiApps_UpdateNotice(void);        /* a link's update: the notice, its 5 s and that a key cancels */
 void Pmr171UiApps_UpdateNoticeSerial(void);  /* the serial update's notice: its own lines */
+void Pmr171UiApps_UpdateSaving(void);   /* its save: a clear screen for the save's own text */
+void Pmr171UiApps_UpdateSaved(int ok);  /* the save's result under the notice's title, a second, then the writer */
 void Pmr171UiApps_UpdateAskSerial(void);   /* the serial update's question: the same page, its own lines */
 void Pmr171UiApps_Restore(void);     /* the question gone: the screen under it again */
 

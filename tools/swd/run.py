@@ -22,10 +22,12 @@ an argument), 3 the row ran and a check failed.
 
 import argparse
 import atexit
+import contextlib
 import datetime
 import glob
 import hashlib
 import os
+import random
 import re
 import shutil
 import signal
@@ -254,7 +256,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read", "relay-start")
+             "verify-protected", "store-check", "settings-read", "relay-start", "clk-read")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -365,7 +367,7 @@ ROM_SETTLE_MS = 300     # after the reset: the bootloader's check and the ROM's 
 ROM_WAIT_S = 10         # the host watches for 0483:df11 this long, then leaves at once
 DFU_ID = ("0483", "df11")
 USB_DEVICES = "/sys/bus/usb/devices"
-RAM_ROWS = ("rom-dfu", "key", "ft8-mode")   # need --write: a RAM word (rom-dfu resets too), never flash
+RAM_ROWS = ("rom-dfu", "key", "ft8-mode", "clk-write")   # need --write: a RAM word (rom-dfu resets too), never flash
 # key: the SWD key word (the fork's pmr171_keys_glue.c, firmware/keys keys_swd_step), one word in
 # SRAM4 the firmware reads once a key scan and clears once taken; its key goes in as the panel's own.
 KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
@@ -405,6 +407,36 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 SCREEN_ROWS = ("screen",)
 
 
+def load_clkread():
+    """clk-read, clk-write: tools/swd/clkread.py, the record's layout and tables."""
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_clkread", os.path.join(os.path.dirname(os.path.abspath(__file__)), "clkread.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def clkread_cmds(addr, write=False):
+    """The record once; with write, the probe's word first, then the radio's time to write and read."""
+    ck = load_clkread()
+    rd = "mdw 0x%08x %d" % (addr, ck.WORDS)
+    return ["init"] + (["mww 0x%08x 0x%08x" % (addr + ck.REQ_OFF, ck.REQ), "sleep %d" % ck.WAIT_MS] if write else []) + \
+        [rd, "shutdown"]
+
+
+def decode_clkread(reads, ctx, rec):
+    ck = load_clkread()
+    w = words_at(reads, ctx["clk"], ck.WORDS, 0)
+    if w is None:
+        raise RunError("the read of %s missing in openocd output" % ck.SYM)
+    d = ck.parse(w)
+    code, lines = ck.summary(d)
+    rec.add(*(ck.tables(d) if d["magic"] == ck.MAGIC else ["no record"]))
+    if ctx["clk_write"] and d["magic"] == ck.MAGIC and d["res"] != 1:
+        code = 3
+    return code, lines
+
+
 def load_screen():
     spec = importlib.util.spec_from_file_location(
         "pmr171_screen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "screen.py"))
@@ -412,6 +444,60 @@ def load_screen():
     spec.loader.exec_module(m)
     m.PASS_FDS = RL.fds()           # its openocd holds the radio's lock too
     return m
+
+
+def screen_hold(elf, sym):
+    """(address, line) of the firmware's screen hold (firmware/scrhold) in elf; address None
+    when no ELF is named or it lacks sym (an image before the hold): the halts as before."""
+    if not elf:
+        return None, "hold: none, no ELF named: halts until SPI2 is idle"
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        return None, "hold: %s has no %s (nm exit %s): halts until SPI2 is idle" % (elf, sym, rc)
+    return addr, "hold: %s at 0x%08x, refreshed each band, ended after" % (sym, addr)
+
+
+def screen_tx(elf, sym):
+    """sym's address (screen.TX_SYM, or MODEL_SYM for the key lines' row) in elf: screen halts the
+    core, so it reads the TX state first and at every halt, and refuses while keyed (#342).
+    Refused when no ELF is named or it lacks sym: a key-up couldn't be seen."""
+    if not elf:
+        raise Refused("screen halts the core, so it reads the TX state (%s) first: name the running "
+                      "image's ELF" % sym)
+    addr, _, rc = nm_symbol(elf, sym)
+    if addr is None:
+        raise Refused("%s has no %s (nm exit %s): screen halts the core only when it can read the TX "
+                      "state" % (elf, sym, rc))
+    return addr
+
+
+# the compiler's date and time in an image: the boot screen's, and uhsdr_version.h's with " - " between them
+BUILD_TIME = re.compile(rb"[A-Z][a-z]{2} [ 0-9][0-9] [0-9]{4}(?: - | )[0-9]{2}:[0-9]{2}:[0-9]{2}")
+
+
+def image_differs(bus, sc, elf, n=16):
+    """None when the radio runs elf: the first and the last n words of its image (the vector table,
+    and the end, which moves when the length does) and every build date-time string read back from
+    flash as the ELF has them. Else why not: the TX record's, the model's and the hold's addresses are
+    the ELF's, so another image is refused, and so is an ELF with no date-time string to tell by."""
+    try:
+        lo, img, _ = elf_image(elf)
+    except Refused as e:
+        return "can't check the radio's image against %s (%s)" % (elf, e)
+    end = max(0, (len(img) - 4 * n) & ~3)
+    times = {o for m in BUILD_TIME.finditer(img) for o in range(m.start() & ~3, m.end(), 4)}
+    if not times:
+        return "can't check the radio's image against %s (no build date-time string in it)" % elf
+    offs = sorted(o for o in times | {o + 4 * k for o in (0, end) for k in range(n)} if o + 4 <= len(img))
+    got = bus.exec([sc.R(lo + o) for o in offs])
+    for o, v in zip(offs, got):
+        want = struct.unpack_from("<I", img, o)[0]
+        if v & 0xFFFFFFFF != want:
+            return "the radio's image differs from %s at 0x%08x%s (0x%08x, the ELF 0x%08x)" % (
+                elf, lo + o, ", its build date-time" if o in times else "", v & 0xFFFFFFFF, want)
+    if len(got) != len(offs):
+        return "read %d of %d words of the radio's image" % (len(got), len(offs))
+    return None
 
 
 def load_radiolock():
@@ -443,15 +529,27 @@ def screen_row(args, rec, tmp):
         rows = getattr(args, "band", None) or sc.BAND_ROWS
         regions = sc.band_regions(region, rows) if kind == "frame" else [region]
         n = sum(sc.op_count(kind, r) for r in regions)
+        hold, hold_line, tx = None, "hold: off (--no-hold): halts until SPI2 is idle", None
+        if kind != "frame":
+            hold_line = None
+        elif not getattr(args, "no_hold", False):
+            hold, hold_line = screen_hold(getattr(args, "elf", None), sc.HOLD_SYM)
+        if hold_line:
+            print(hold_line)
         if args.dry_run:
             print("dry run, nothing sent")
-            print("screen %s: halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
-                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, receive FIFO empty, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
-                  "restore and read back; resume; %d halt(s)" % (kind, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
+            print("screen %s: the radio's image is the ELF's; TX off at the start, before each band and first in each halt (the "
+                  "model's TX key lines low, PB1 and PA9 on the PMR-171, and %s not keyed), else refused, a halt resumed at once; "
+                  "halt; guard (panel DMA off, SPI2 off or idle, PB13, PG3, PD6, PG7 "
+                  "high, pin modes; PD7 held low if the firmware left it low; a frame band only on an idle bus: SPE 0, a stale receive FIFO drained, PD7 high; else resume, a random wait, retry, up to %d tries); frames %s, %d register accesses; "
+                  "restore and read back; resume; %d halt(s). A PTT press held during a halt keys the radio when the halt ends, "
+                  "up to 4 s late" % (kind, sc.TX_SYM, sc.IDLE_TRIES if kind == "frame" else sc.GUARD_TRIES, ", ".join(
                       "0x%02x" % c for c, _, _ in frames), n, len(regions)))
             return 0, []
         if not args.write:
             raise Refused("screen drives PI1, PI3, PI8 and PD7 with the core halted: it needs --write")
+        tx_at = screen_tx(getattr(args, "elf", None), sc.TX_SYM)
+        model_at = screen_tx(args.elf, sc.MODEL_SYM)
         g, line = run_guards(rec)
         pids = other_openocd()
         if pids:
@@ -462,27 +560,47 @@ def screen_row(args, rec, tmp):
         bus = sc.OcdTcl(exe, OPENOCD_CFG, os.path.join(tmp, "sr-openocd.log"))
         t0 = time.monotonic()
         bands = []
+        seq = random.randint(1, 0x7FFF0000)            # a request the idle word can't hold from before
         try:
-            for r in regions:                              # a frame: one halt a band, the core runs between
-                info = {}
-                st, out, ok = sc.session(bus, kind, r, info=info)
-                bands.append((r, st, out, ok, info))
+            why = image_differs(bus, sc, args.elf)
+            if why:
+                raise Refused("%s: screen reads the TX state at the ELF's addresses, so it needs the running "
+                              "image's ELF; nothing halted or written" % why)
+            tx = sc.TxCheck(tx_at, sc.model_pins(bus, model_at))
+            bands = sc.read_bands(bus, kind, regions, hold=hold, seq=seq, tx=tx)   # a frame: one halt a band, the core runs between
         finally:
             rc, log = bus.close()
             rec.session("screen", bus.argv, rc, log)
+            if tx is not None:
+                rec.add(tx.field())
+            if bus.unresumed is not None:
+                raise bus.unresumed
         png = None
         if region:
             png = args.out or os.path.join(os.path.expanduser(args.runs_dir),
                                            "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
         if kind == "frame":
+            ok = all(b[3] for b in bands)                  # #342: every band's restore read back as saved
             lines = sc.frame_summary(bands, args.dummy, png)
+            if hold is not None:
+                lines.append("hold: %d of %d bands held before the halt" % (
+                    sum(1 for b in bands if b[4].get("held")), len(bands)))
         else:
+            _, st, out, ok, info = bands[0]                # a region or the probe: its one session
             lines = sc.summary(kind, st, out, ok, region, args.dummy, png)
             lines.append("halt %.2f s" % info.get("halt_s", 0.0))
     except sc.Refused as e:
         raise Refused(str(e))
+    except sc.ResumeFailed as e:
+        if bus.late:
+            raise RunError("%d resumes failed, then one at the close worked: the core runs, the read was given up"
+                           % sc.RESUME_TRIES)
+        with contextlib.suppress(OSError):             # a closed terminal: the record still gets it
+            print("\n*** %s ***\n" % e, file=sys.stderr, flush=True)
+        raise RunError(str(e))
     except sc.RunError as e:
         raise RunError(str(e))
+    lines.insert(0, tx.line())                             # first: a long read's last lines are only in the record
     lines.append("%d register accesses in %.1f s" % (n, time.monotonic() - t0))
     for ln in lines:
         rec.add(ln)
@@ -894,16 +1012,49 @@ def other_openocd():
     return found
 
 
+STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def stop_after(title, timeout):
+    """A stop signal in the block is kept until the block ends, then unwinds as on_stop does. It is kept
+    before anything is said: with the terminal or pipe closed the message fails, and an error raised here
+    would end openocd with the core halted (review-342-5 medium 1)."""
+    got = []
+
+    def keep(signum, frame):
+        got.append(signum)
+        if len(got) == 1:
+            with contextlib.suppress(OSError):
+                os.write(2, ("stop asked during %s: it halts the core, so run.py ends once openocd's session has "
+                             "(%d s at most)\n" % (title, timeout)).encode())
+    held = [s for s in STOP_SIGNALS if signal.getsignal(s) is on_stop]
+    for s in held:
+        signal.signal(s, keep)
+    try:
+        yield
+    finally:
+        for s in held:
+            signal.signal(s, on_stop)
+        if got:
+            on_stop(got[0], None)
+
+
 def openocd(cmds, timeout, rec, title):
+    """One openocd session. One that halts the core resumes or resets it by its own last commands, so a
+    stop never cuts it short (review-342-4 medium 1): openocd is in a session of its own, out of
+    reach of a signal to the run's process group, and the run waits for it, then ends."""
     exe = shutil.which("openocd")
     if not exe:
         raise RunError("openocd not found on PATH")
     argv = [exe] + OPENOCD_CFG
     for c in cmds:
         argv += ["-c", c]
+    halts = "halt" in cmds or "reset halt" in cmds
     try:
-        p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                           stderr=subprocess.STDOUT, text=True, timeout=timeout, pass_fds=RL.fds())
+        with stop_after(title, timeout) if halts else contextlib.nullcontext():
+            p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               text=True, timeout=timeout, pass_fds=RL.fds(), start_new_session=halts)
     except subprocess.TimeoutExpired as e:
         out = e.output or ""
         out = out if isinstance(out, str) else out.decode()
@@ -1113,33 +1264,38 @@ WSPR_TIME_FIELDS = ("magic", "slots", "last_ms", "worst_ms", "wall_ms", "wall_wo
                     "slice_us", "slice_worst_us", "hits", "cand", "bytes")
 
 
-def symbol_span(elf, sym, offset=0, words=None):
-    """(address, words, None) of sym in elf from byte offset on: word-aligned RAM inside the
-    symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past SYM_CAP_WORDS.
-    A symbol under 4 bytes or not word-aligned: (address, words, (its address, its size)),
-    the aligned words that hold it."""
+def symbol_span(elf, sym, offset=0, words=None, nbytes=None):
+    """(address, words, first byte, bytes) of sym in elf from byte offset on: word-aligned RAM
+    inside the symbol, SYM_MAX_WORDS unless words asks for more (link-keys), never past
+    SYM_CAP_WORDS; bytes None. With nbytes, a byte range: the aligned words that cover it, the
+    range's first byte in them and its length (any offset, any length, inside the symbol). A
+    symbol under 4 bytes or not word-aligned reads whole as such a range, and one whose size
+    isn't a multiple of 4 from offset on, when nothing is asked in words."""
     elf_symbols(elf)                                        # refuses a file that is no ARM ELF
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", sym):
         raise Refused("%r is not a symbol name" % sym)
     addr, size, rc = nm_symbol(elf, sym)
     if addr is None:
         raise Refused("%s has no %s symbol (nm exit %s)" % (elf, sym, rc))
-    if addr % 4 or 0 < size < 4:          # a byte symbol: the aligned words holding it, read only
-        size = max(size, 1)
+    if nbytes is not None and words is not None:
+        raise Refused("--bytes or --words, not both")
+    if size <= 0:
+        raise Refused("%s has size 0 in %s: nothing of its own to read" % (sym, elf))
+    if nbytes is None and (addr % 4 or size < 4):         # a byte symbol: read whole
         if offset or words is not None:
-            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words"
-                          % (sym, addr, size))
-        a, end = addr & ~3, (addr + size + 3) & ~3
-        n = (end - a) // 4
+            raise Refused("%s at 0x%08x is %d bytes, not a word symbol: no --offset or --words "
+                          "(--bytes reads any byte range)" % (sym, addr, size))
+        n = ((addr + size + 3 & ~3) - (addr & ~3)) // 4
         if n > SYM_MAX_WORDS:
-            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read"
-                          % (sym, addr, size, n, SYM_MAX_WORDS))
-        if not any(lo <= a and end <= hi for lo, hi in RAM_SPANS):
-            raise Refused("%s at 0x%08x, %d bytes: not RAM" % (sym, addr, size))
-        return a, n, (addr, size)
+            raise Refused("%s at 0x%08x, %d bytes: %d words, past the %d a byte or unaligned symbol can read "
+                          "whole (--bytes reads any byte range)" % (sym, addr, size, n, SYM_MAX_WORDS))
+        return symbol_bytes(sym, addr, size, 0, size)
+    if nbytes is not None or words is None and size % 4:
+        return symbol_bytes(sym, addr, size, offset, nbytes)
     total = max(size // 4, 1)
     if offset < 0 or offset % 4 or offset // 4 >= total:
-        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words" % (offset, sym, total))
+        raise Refused("--offset 0x%x: a multiple of 4 inside %s's %d words (--bytes reads any byte range)"
+                      % (offset, sym, total))
     left = total - offset // 4
     if words is None:
         n = min(left, SYM_MAX_WORDS)
@@ -1151,7 +1307,30 @@ def symbol_span(elf, sym, offset=0, words=None):
     a = addr + offset
     if addr % 4 or not any(lo <= a and a + 4 * n <= hi for lo, hi in RAM_SPANS):
         raise Refused("%s at 0x%08x is not word-aligned RAM" % (sym, addr))
-    return a, n, None
+    return a, n, 0, None
+
+
+def symbol_bytes(sym, addr, size, offset, nbytes):
+    """A byte range of sym (symbol_span): the aligned words that cover it."""
+    if not 0 <= offset < size:
+        raise Refused("--offset 0x%x: inside %s's %d bytes" % (offset, sym, size))
+    left = size - offset
+    n_b = min(left, 4 * SYM_MAX_WORDS) if nbytes is None else nbytes
+    if not 1 <= n_b <= left:
+        raise Refused("--bytes %d: 1 to %d (not past %s's end)" % (n_b, left, sym))
+    a = addr + offset
+    lo_w, hi_w = a & ~3, (a + n_b + 3) & ~3
+    n = (hi_w - lo_w) // 4
+    if n > SYM_CAP_WORDS:
+        raise Refused("--bytes %d: %d words cover it, at most %d" % (n_b, n, SYM_CAP_WORDS))
+    if not any(lo <= lo_w and hi_w <= hi for lo, hi in RAM_SPANS):
+        raise Refused("%s at 0x%08x is not RAM" % (sym, addr))
+    return lo_w, n, a - lo_w, n_b
+
+
+def word_bytes(ws):
+    """Words as read (little-endian) to their bytes in address order."""
+    return b"".join(w.to_bytes(4, "little") for w in ws)
 
 
 def decode_symbol(reads, ctx, rec):
@@ -1162,15 +1341,21 @@ def decode_symbol(reads, ctx, rec):
         raise RunError("the reads of %s missing in openocd output" % sym)
     rec.add("%s 0x%08x, %d words, first read: %s" % (sym, a, n, hexes(w0)))
     rec.add("%s 0x%08x, %d words, 1 s later: %s" % (sym, a, n, hexes(w)))
-    if ctx.get("sym_bytes"):
-        addr, size = ctx["sym_bytes"]
+    if ctx.get("sym_len") is not None:
+        b0, nb = ctx["sym_b0"], ctx["sym_len"]
+
         def pick(ws):
-            r = b"".join(x.to_bytes(4, "little") for x in ws)[addr - a:addr - a + size]
-            v = " (%d)" % int.from_bytes(r, "little") if size <= 4 else ""
-            return " ".join("%02x" % x for x in r) + v
-        return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)"
-                   % (sym, addr, size, "s" * (size > 1), n, "s" * (n > 1), a),
-                   "first read: %s" % pick(w0), "1 s later: %s" % pick(w)]
+            return word_bytes(ws)[b0:b0 + nb]
+        name = "%s%s" % (sym, "+0x%x" % off if off else "")
+        if nb <= 4:                                     # a flag or a short value: both reads, and as a number
+            return 0, ["symbol: %s at 0x%08x, %d byte%s (in %d word%s from 0x%08x)" % (
+                name, a + b0, nb, "s" * (nb > 1), n, "s" * (n > 1), a)] + [
+                "%s: %s (%d)" % (when, " ".join("%02x" % c for c in pick(ws)), int.from_bytes(pick(ws), "little"))
+                for when, ws in (("first read", w0), ("1 s later", w))]
+        bs = pick(w)
+        head = "symbol: %s at 0x%08x, %d bytes (read as %d words from 0x%08x)" % (name, a + b0, nb, n, a)
+        return 0, [head] + ["+%03x: %s" % (off + i, " ".join("%02x" % c for c in bs[i:i + 16]))
+                            for i in range(0, nb, 16)]
     head = "symbol: %s%s at 0x%08x, %d words" % (sym, "+0x%x" % off if off else "", a, n)
     if sym != SYM_DEFAULT or off:
         return 0, [head] + ["+%03x: %s" % (off + 4 * i, hexes(w[i:i + 8])) for i in range(0, n, 8)]
@@ -1378,7 +1563,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + clks_lines(reads, ctx) + txlast_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1441,6 +1626,47 @@ def mpu_region_line(r, rbar, rasr):
 LKD_SYM, LKD_WORDS, LKD_MAGIC = "pmr171_linkdiag", 48, 0x4C4B4431   # the fork's pmr171_keys_glue.h (linked-off-3: dial words 43-47)
 LKD_WORDS_OLD = 35                                     # dial-own before linked-off-3: dial words 30-34
 KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 16, 0x4B4E4232   # the fork's pmr171_keys_glue.h (enc-step, KNB2 from part 2)
+
+JS8D_SYM, JS8D_WORDS, JS8D_MAGIC = "pmr171_js8diag", 12, 0x4A533831   # pmr171_js8_glue.h (fix-370)
+
+
+def js8_lines(reads, ctx):
+    """fix-370: the JS8 slots since the submode was turned on, and every one that gave no list, by its cause."""
+    if ctx.get("js8d") is None:
+        return []
+    w = words_at(reads, ctx["js8d"], JS8D_WORDS, 0)
+    if w is None:
+        return ["js8: the read of %s missing" % JS8D_SYM]
+    if w[0] != JS8D_MAGIC:
+        return ["js8: %s magic 0x%08x, not 0x%08x" % (JS8D_SYM, w[0], JS8D_MAGIC)]
+    sub, slots, decoded, lost, late, dropped, cut, short, missed, hurried, cyc = w[1:12]
+    if not slots:
+        return ["js8: no slot yet"]
+    return ["js8 %s: %d slots, %d decoded, %d lost, %d in hand; longest slice %d cycles"
+            % (("Normal", "Fast", "Turbo", "Slow")[sub] if sub < 4 else "submode %d" % sub, slots, decoded, lost,
+               max(0, slots - decoded - lost), cyc),
+            "js8 lost: %d by TX, %d late (one: it was turned on in that slot), %d dropped, %d short, %d with no sample"
+            ", %d with no reason; %d decodes hurried"
+            % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)]
+
+
+CLKS_SYM, CLKS_WORDS, CLKS_MAGIC = "pmr171_clkstart", 3, 0x434C4B53   # pmr171_osc_glue.h (clk-read)
+
+
+def clks_lines(reads, ctx):
+    """clk-read: how the Si5351's writes went at the start."""
+    if ctx.get("clks") is None:
+        return []
+    w = words_at(reads, ctx["clks"], CLKS_WORDS, 0)
+    if w is None:
+        return ["clock chip: the read of %s missing" % CLKS_SYM]
+    if w[0] != CLKS_MAGIC:
+        return ["clock chip: its start has not run (magic 0x%08x)" % w[0]]
+    if not w[2] >> 8 & 1:
+        return ["clock chip start: no answer in %d probes, nothing written" % (w[2] & 0xFF)]
+    bad = w[1] >> 16 & 0xFF
+    return ["clock chip start: %d writes failed of %d, %d tried again%s; answered at probe %d"
+            % (bad, w[1] & 0xFF, w[1] >> 8 & 0xFF, ", the first at register %d" % (w[1] >> 24) if bad else "", w[2] & 0xFF)]
 
 
 def knob_lines(reads, ctx):
@@ -1797,7 +2023,11 @@ PROBLEM_FIELDS = (
     ("band path variant reads failed", r"^band path: .* (\d+) variant reads failed", _n()),
     ("panel DMA fallbacks", r"^panel DMA: runs \d+, fallbacks (\d+),", _n()),
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
+    ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
+     lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
+    ("clock chip writes failed", r"^clock chip start: (\d+) writes failed", _n()),
+    ("clock chip", r"^clock chip start: (no answer in \d+ probes)", lambda m: None),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",
      lambda m: None),
@@ -1906,6 +2136,12 @@ def check_ops(row, cmds):
         if len(addrs) != 1 or writes > 1 or not any(lo <= min(addrs) < hi for lo, hi in RAM_SPANS):
             raise Refused("internal: row ft8-mode reads and writes one byte of RAM, at most once written")
         return
+    if row == "clk-write":
+        m = re.fullmatch(r"mww 0x([0-9a-f]{8}) 0x[0-9a-f]{8}", cmds[1]) if len(cmds) > 1 else None
+        a = int(m.group(1), 16) - load_clkread().REQ_OFF if m else -1
+        if not any(lo <= a < hi for lo, hi in RAM_SPANS) or cmds != clkread_cmds(a, True):
+            raise Refused("internal: the commands are not row clk-write's: one word of the record in RAM")
+        return
     if row in RAM_ROWS:
         for c in cmds:
             if c.startswith("mww ") and c not in ROM_WRITES:
@@ -2001,7 +2237,7 @@ def prepare(args, tmp, dry_run):
     if value is not None and (row != "ft8-mode" or not 0 <= value <= FT8_MODE_MAX):
         raise Refused("only ft8-mode takes --value, 0-%d" % FT8_MODE_MAX)
     if row in RAM_ROWS and not args.write and not dry_run and not (row == "ft8-mode" and value is None):
-        raise Refused("%s writes a RAM word: it needs --write" % row if row in ("key", "ft8-mode") else
+        raise Refused("%s writes a RAM word: it needs --write" % row if row in ("key", "ft8-mode", "clk-write") else
                       "%s halts, writes a RAM word and resets into the ROM: it needs --write" % row)
     if row == "key":
         k = getattr(args, "key", None)
@@ -2013,7 +2249,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start", "clk-read", "clk-write"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -2119,8 +2355,8 @@ def prepare(args, tmp, dry_run):
     if row == "symbol":
         ctx["sym"] = args.sym or SYM_DEFAULT
         ctx["sym_off"] = args.offset or 0
-        ctx["sym_a"], ctx["sym_n"], ctx["sym_bytes"] = symbol_span(args.elf, ctx["sym"],
-                                                                ctx["sym_off"], args.words)
+        ctx["sym_a"], ctx["sym_n"], ctx["sym_b0"], ctx["sym_len"] = symbol_span(
+            args.elf, ctx["sym"], ctx["sym_off"], args.words, getattr(args, "bytes", None))
         rd = "mdw 0x%08x %d" % (ctx["sym_a"], ctx["sym_n"])
         return ["init", rd, "sleep 1000", rd, "shutdown"], ctx
     if row == "diag":
@@ -2165,6 +2401,8 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
+        ctx["js8d"] = diag_symbol(args.elf, JS8D_SYM, JS8D_WORDS, need=False)   # an image before fix-370: none
+        ctx["clks"] = diag_symbol(args.elf, CLKS_SYM, CLKS_WORDS, need=False)   # an image before clk-read: none
         for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
@@ -2174,7 +2412,8 @@ def prepare(args, tmp, dry_run):
                     raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["txl"], ctx["txl_n"]))
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["clks"], CLKS_WORDS),
+                                                      (ctx["txl"], ctx["txl_n"]))
                 if x is not None]
         return ["init", rd, "sleep 1000", rd] + log + ["shutdown"], ctx
     if row == "relay-start":
@@ -2200,6 +2439,10 @@ def prepare(args, tmp, dry_run):
     if row == "key":
         ctx["word"] = key_word(args.key, args.long)
         return key_cmds(ctx["word"]), ctx
+    if row in ("clk-read", "clk-write"):
+        ck = load_clkread()
+        ctx["clk"], ctx["clk_write"] = diag_symbol(args.elf, ck.SYM, ck.WORDS), row == "clk-write"
+        return clkread_cmds(ctx["clk"], ctx["clk_write"]), ctx
     if row == "ft8-mode":
         ctx["ft8_addr"], ctx["value"] = ft8_mode_addr(args.elf), value
         return ft8_mode_cmds(ctx["ft8_addr"], value), ctx
@@ -4000,7 +4243,8 @@ class Stopped(SystemExit):
 def on_stop(signum, frame):
     """SIGTERM, SIGINT, SIGHUP (timeout, Ctrl-C, a closed terminal): unwind, so subprocess.run
     kills and waits for openocd and every finally removes its dump before the process ends."""
-    signal.signal(signum, signal.SIG_IGN)    # one unwind; a second signal can't cut the cleanup
+    for s in STOP_SIGNALS:
+        signal.signal(s, signal.SIG_IGN)     # one unwind; a second signal, of any kind, can't cut the cleanup
     raise Stopped(128 + signum)
 
 
@@ -4029,12 +4273,16 @@ def row_main(argv):
     ap = argparse.ArgumentParser(description="One SWD test row per call; docs/device-runs.md "
                                  "has each row.")
     ap.add_argument("row", choices=READ_ROWS + WRITE_ROWS + RESET_ROWS + RAM_ROWS + NOR_ROWS + SCREEN_ROWS)
-    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen")
+    ap.add_argument("--region", help="screen: x,y,w,h of the pixels to read; without it, the whole screen. "
+                    "Refused while the radio is keyed. The core is halted for up to 4 s at a time: a PTT press held "
+                    "during a halt keys the radio when the halt ends, up to 4 s late")
     ap.add_argument("--probe", action="store_true", help="screen: RDDID only")
     ap.add_argument("--out", help="screen: the PNG to write (default in --runs-dir)")
     ap.add_argument("--dummy", type=int, choices=range(9), help="screen: dummy clocks before the pixels "
                     "(default: 8 for a frame read, the best guess from the data for a small region)")
     ap.add_argument("--band", type=int, help="screen: rows a halt for a frame read (default 8)")
+    ap.add_argument("--no-hold", action="store_true", help="screen: no screen hold, even when the ELF "
+                    "has pmr171_scrhold: only halts until SPI2 is idle")
     ap.add_argument("--nor-dir", default=DEFAULT_NOR, help="nor-read: the folder for the dump (outside the repository)")
     ap.add_argument("elf", nargs="?", help="flash-boot-test: the ELF to write; diag: the running image's ELF, "
                     "for pmr171_diag's address; core-state: "
@@ -4075,10 +4323,12 @@ def row_main(argv):
     ap.add_argument("--value", type=int, help="ft8-mode: the value to write (0-%d), with --write" % FT8_MODE_MAX)
     ap.add_argument("--sym", help="symbol: the variable to read by name (default %s, decoded "
                     "field by field); address and size from the ELF. A word-aligned symbol reads as its words in hex; "
-                    "a byte or unaligned one (at most %d words) as the aligned words holding it, then its "
+                    "a byte or unaligned one (at most %d words; more with --bytes) as the aligned words holding it, then its "
                     "bytes and, up to 4 bytes, its value" % (SYM_DEFAULT, SYM_MAX_WORDS))
     ap.add_argument("--offset", type=lambda v: int(v, 0), help="symbol: the byte offset into it to start "
-                    "at (a multiple of 4, e.g. 0x190)")
+                    "at (a multiple of 4, e.g. 0x190; any byte with --bytes)")
+    ap.add_argument("--bytes", type=int, help="symbol: bytes to read from --offset, any start and "
+                    "length inside the symbol (read as the words that cover them)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
@@ -4117,7 +4367,7 @@ def row_main(argv):
                                              utc("%Y-%m-%d %H:%M:%S UTC")))
     if not args.dry_run:
         tmp_sweep()
-        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, on_stop)
     tmp = "<tmp>" if args.dry_run else tempfile.mkdtemp(prefix="%s%d-" % (TMP_PREFIX, os.getpid()))   # 0700
     if not args.dry_run:
@@ -4218,6 +4468,8 @@ def row_main(argv):
                     code, s = decode_key(parse_reads(out), ctx["word"])
                 elif args.row == "relay-start":
                     code, s = decode_relay_start(parse_reads(out), ctx, rec)
+                elif args.row in ("clk-read", "clk-write"):
+                    code, s = decode_clkread(parse_reads(out), ctx, rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row == "ft8-mode":

@@ -213,7 +213,7 @@ static um_out_t pass(unsigned key, int is_long)
     if (e)
     {
         const unsigned a = is_long ? e->l : e->s;
-        o.covers = a == UK_A_APPS || a == UK_A_ENTRY || a == UK_A_PANEL || a == UK_A_RIT;
+        o.covers = a == UK_A_APPS || a == UK_A_ENTRY || a == UK_A_PANEL || a == UK_A_RIT || a == UK_A_CHANNELS;
         o.tx = is_long && e->ltx;
     }
     return o;

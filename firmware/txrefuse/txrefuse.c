@@ -59,7 +59,12 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
     [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
+    [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
+    [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
+    [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
+    [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
 };
+_Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
 txr_reason_t txr_from_txp(txp_result_t r)
 {
@@ -82,8 +87,12 @@ uint8_t txr_wire(txr_reason_t r)
 {
     if (r <= TXR_NONE || r >= TXR_COUNT)
         return 0;
+    if (!tab[r].text)
+        return 0;   /* a gap, a code another branch holds */
     if (r <= TXR_NO_CALIB)
         return (uint8_t)r;
+    if (!tab[r].text)
+        return 0;   /* fix-328: a gap, a code another branch holds */
     if (r <= TXR_WATT_HIGH)
         return (uint8_t)(TXR_WIRE_PROTECT + 1u + (unsigned)(r - TXR_VSWR_HIGH));
     return (uint8_t)(TXR_WIRE_OTHER + (unsigned)(r - TXR_FM_OPEN));

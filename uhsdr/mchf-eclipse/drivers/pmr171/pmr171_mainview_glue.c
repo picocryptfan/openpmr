@@ -19,6 +19,8 @@
 #include "pmr171_tuner_glue.h"   /* the strip's T */
 #include "pmr171_crypt_glue.h"   /* the lock and the last receive in the strip */
 #include "pmr171_hop_glue.h"     /* the hop mark */
+#include "pmr171_fault.h"        /* the TX hold after a rescue */
+#include "txrefuse.h"
 #include "pmr171_oproto_glue.h"  /* who holds control (usb-control) */
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
@@ -270,12 +272,19 @@ void Pmr171MainView_VoltsText(char* out, size_t n, bool* warn, uint16_t* colour)
     *warn = volts[0] && volts_level == MV_BAT_RED;
     *colour = volts_level == MV_BAT_NONE && M != NULL ? C(dim) : volts_col;   /* the level's colour, dim with no reading */
 }
+void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour)
+{
+    bool warn = false;
+    Pmr171MainView_VoltsText(out, n, &warn, colour);
+}
 
-/* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, as the strip last showed them */
+/* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, and bit 2 the TX hold after a rescue
+ * (boot-rescue), as the strip last showed them */
 static uint8_t ctl_bits;
 static uint8_t ctl_now(void)
 {
-    return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u));
+    return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u)
+                     | (Pmr171Fault_TxHeld() ? 4u : 0u));
 }
 
 void Pmr171MainView_Refresh(void)
@@ -304,7 +313,9 @@ void Pmr171MainView_Refresh(void)
      * (textexit: USB over CW's 500). Items in their old places draw over in place, with no flash. */
     strip_items_t it = { .n = 0, .at = x };
     const bool tx = ts.txrx_mode == TRX_MODE_TX;
-    strip_add(&it, tx ? "TX" : "", C(red));   /* tx-indicator: red TX first while transmitting, gone in receive */
+    /* tx-indicator: red TX first while transmitting, gone in receive; boot-rescue: amber TX OFF while TX is held */
+    const bool held = !tx && Pmr171Fault_TxHeld();
+    strip_add(&it, tx ? "TX" : held ? "TX OFF" : "", held ? C(amb) : C(red));
     tx_box = (mv_box_t){ x, y, (uint16_t)Pmr171Font_Width("TX", MV_F_TOPS), fh };
     tx_drawn = tx && it.x[0] != STRIP_NONE;
     strip_add(&it, vfo_b ? "VFO B" : "VFO A", C(fg));
@@ -335,7 +346,7 @@ void Pmr171MainView_Refresh(void)
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
     strip_add(&it, unm ? mv_fmt_unmeasured(unm, pw)
         : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
-        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepSet(), pw)
+        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
         : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw),
         mv_pstep_red(unm ? unm : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     strip_add(&it, lock[0] ? crx : "", C(dim));    /* the last receive, last: it drops first when the strip is full */
@@ -512,11 +523,19 @@ static void keybar_draw(void)
     if (m == NULL) { return; }
     if (!keybar_on)
     {
-        /* under the waterfall its next line gives the rows back: no clear */
-        if (m->wfall.y + m->wfall.h <= m->keybar.y) { UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, Black); }
+        /* under the waterfall its next line gives the rows back: no clear, but a panel has stopped it (fix-364d) */
+        if (popup || m->wfall.y + m->wfall.h <= m->keybar.y) { UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, Black); }
         return;
     }
     UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, C(strip));
+    const char* note = popup && Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
+    if (note != NULL)
+    {   /* fix-364c: a panel stops the scope and its alert line, so its note takes the hints' place */
+        char t[64];
+        mv_fit_words(t, sizeof t, note, m->keybar.w - 2u * m->pad, MV_F_STRIP, Pmr171Font_Width);
+        Pmr171Font_Print(m->pad, text_top(m->keybar.y, m->keybar.h, 13, MV_F_STRIP), t, C(fg), C(strip), MV_F_STRIP);
+        return;
+    }
     size_t n;
     const mv_key_t* k = Pmr171UiKeys_Bar != NULL ? Pmr171UiKeys_Bar(&n) : mv_keys(MV_VIEW_MAIN, &n);   /* the keys for the screen, list or typing shown */
     const unsigned cw = Pmr171Font_Width("0000000000000000", MV_F_KEY) / 16 + 1;   /* whole pixels, never under a string's width */
@@ -571,7 +590,7 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
     const char* msg = Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
     if (msg == NULL && alert_cui[0] == 0 && Pmr171UiKeys_Notice != NULL)
     {   /* keys-ind: TX off or muted stays on the line, under a key's message and any other alert */
-        msg = Pmr171UiKeys_Notice();
+        msg = Pmr171Fault_TxHeld() ? txr_text(TXR_RESCUE_START) : Pmr171UiKeys_Notice();   /* boot-rescue: how to end the hold */
     }
     const char* s = msg != NULL ? msg : alert_cui;
     const uint16_t col = msg != NULL ? C(fg) : alert_cui_col, x = m->pad;
@@ -593,6 +612,20 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
         snprintf(pre, sizeof pre, "%.*s", (int)cur, s);
         UiLcdHy28_DrawFullRect(x + Pmr171Font_Width(pre, MV_F_ALERT), y + Pmr171Font_Ascent(MV_F_ALERT) + 1, 2, Pmr171Font_Width("0", MV_F_ALERT), col);
     }
+}
+
+/* A list or panel opens over the alert: taken off first, so no end of "TX off" shows beside its frame (it read
+ * "TX", review-359 L2). The next scope pass after the panel draws it again. */
+void Pmr171MainView_AlertClear(void)
+{
+    const mv_layout_t* m = Pmr171MainView_Layout();
+    if (alert_w > 0 && !hidden && m != NULL && ts.Layout == &layout)
+    {
+        if (m->spec.h > 0) { UiSpectrum_Pmr171Repaint(alert_x, alert_y, alert_w, Pmr171Font_Height(MV_F_ALERT) + 3); }
+        else { UiLcdHy28_DrawFullRect(alert_x, alert_y, Pmr171Font_Height(MV_F_ALERT) + 3, alert_w, Black); }
+    }
+    alert_w = 0;
+    alert_shown[0] = 0;
 }
 
 void Pmr171MainView_SetDisplay(uint8_t d)

@@ -112,6 +112,16 @@ BLE_V2 = {"service": "0000ffe0-0000-1000-8000-00805f9b34fb",
           "notify":  "0000ffe1-0000-1000-8000-00805f9b34fb"}
 
 
+def _os_error(wait):
+    """wait()'s result; bleak's errors (no OSError of their own) as one, so a dropped link reads as a lost port."""
+    try:
+        return wait()
+    except OSError:
+        raise
+    except Exception as e:
+        raise OSError(str(e) or type(e).__name__) from e
+
+
 class BleTransport(Transport):
     """Synchronous wrapper around `bleak` (runs its own asyncio loop in a thread).
 
@@ -139,7 +149,7 @@ class BleTransport(Transport):
         thread.start()
 
         def run(coro):
-            return asyncio.run_coroutine_threadsafe(coro, loop).result(timeout + 10)
+            return _os_error(lambda: asyncio.run_coroutine_threadsafe(coro, loop).result(timeout + 10))
 
         if address is None:
             async def _find():
@@ -161,7 +171,7 @@ class BleTransport(Transport):
 
     def _run(self, coro):
         import asyncio
-        return asyncio.run_coroutine_threadsafe(coro, self._loop).result(10)
+        return _os_error(lambda: asyncio.run_coroutine_threadsafe(coro, self._loop).result(10))
 
     def write(self, data: bytes) -> None:
         # BLE MTU is small; chunk to 20 bytes to be safe on old stacks

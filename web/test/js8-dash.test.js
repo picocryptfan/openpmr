@@ -27,7 +27,7 @@ function page() {
       remove(c) { this.toggle(c, false); }, contains: c => e.className.split(' ').includes(c) };
     return e;
   };
-  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {} };
+  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {}, body: el('body'), head: el('head') };
   const cv = document.getElementById('js8-wf');
   Object.assign(cv, { clientWidth: 300, clientHeight: 40, width: 0, height: 0,
     getContext: () => ({ drawImage() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) }) });
@@ -37,7 +37,7 @@ function page() {
     setTimeout, clearTimeout });
   for (const f of ['txstop.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
-  return { $, window, puts };
+  return { $, window, puts, document };
 }
 const has = (e, c) => e.className.split(' ').includes(c);
 const items = (p, id) => p.$(id).children.filter(li => has(li, 'tm'));
@@ -220,4 +220,61 @@ test('a radio that does not report the bits: the toggle stays the page own, as b
   assert.equal(p.$('js8-autoflag').hidden, false, 'a push without the bits leaves AUTO on');
   p.$('js8-auto').checked = false; await p.$('js8-auto').onchange(); await flush();
   assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true); assert.equal(p.radio.js8.auto, 0);
+});
+
+// the full word list (web/js8-words.js): fetched when the JS8 page first opens, by a script element
+const WORDS = require('../js8-words.js');
+const FRAME = { snr: -5, dt_cs: 0, hz: 1000, bits: 3, text: 'zqDkuTmUPLcV' };
+const wordsPage = () => {
+  const p = page(), on = {};
+  const s = { connected: true, on(k, f) { (on[k] = on[k] || []).push(f); return s; }, has: c => c === O.Cap.JS8, send: () => 1, request: () => Promise.reject(new Error('none')) };
+  p.window.setInterval = null;
+  p.window.pmrViews.connected(s);
+  const say = (k, f) => on[k].forEach(h => h(f));
+  p.hear = slot => { say('js8list', { slot, sub: 0, flags: O.FT8_LAST, lines: [FRAME] }); say('js8msg', msg({ sub: 0, slot, hz: 1000, text: 'GOOD EVENING FROM ?' })); };
+  p.hearText = (slot, frame, text) => {   // frame null: its JS8_LIST was lost
+    if (frame) say('js8list', { slot, sub: 0, flags: O.FT8_LAST, lines: [Object.assign({}, FRAME, { text: frame })] });
+    say('js8msg', msg({ sub: 0, slot, hz: 1000, text }));
+  };
+  p.open = v => { p.document.body.dataset.view = v; say('js8ctl', { mode: 1, offset_ms: 0 }); };   // it ticks, as the page does 4 times a second
+  p.texts = () => items(p, 'js8-traffic').map(txt);
+  p.scripts = p.document.head.children;
+  return p;
+};
+test('the word list loads when the JS8 page first opens; messages already there then read whole', () => {
+  const p = wordsPage();
+  p.open('digital/ft8'); p.hear(10);
+  assert.equal(p.scripts.length, 0, 'not before the page opens');
+  p.open('digital/js8'); p.open('digital/js8');
+  assert.equal(p.scripts.length, 1, 'once');
+  assert.ok(p.scripts[0].async && p.scripts[0].src === 'js8-words.js');
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM ?'], 'as today while it loads');
+  p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
+  p.hear(11);
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND', 'GOOD EVENING FROM NEWFOUNDLAND']);
+});
+test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
+  const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };
+  p.open('digital/ft8');
+  p.hearText(10, 'zHTJKXPQApZF', '#SITREP S:GREEN');
+  assert.deepEqual(status(), ['js8-dot green', 'green']);
+  p.hearText(20, null, '#SITREP S:RED');
+  assert.deepEqual(status(), ['js8-dot red', 'red']);
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  assert.deepEqual(p.texts(), ['#SITREP S:GREEN', '#SITREP S:RED']);
+  assert.deepEqual(status(), ['js8-dot red', 'red'], 'the newer one had no frames here, and still decides');
+});
+test('a word list that fails to load leaves the page as it was, and the next opening tries again', () => {
+  const p = wordsPage();
+  p.open('digital/js8'); p.hear(10); p.scripts[0].onerror();
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM ?']);
+  assert.ok(!/word/i.test(p.$('js8-state').textContent + p.$('js8-text').textContent), 'nothing said');
+  p.open('digital/js8');
+  assert.equal(p.scripts.length, 1, 'no loop while the page stays open');
+  p.open('digital/ft8'); p.open('digital/js8');
+  assert.equal(p.scripts.length, 2);
+  p.scripts[1].onload();   // a file with nothing in it
+  p.hear(11);
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM ?', 'GOOD EVENING FROM ?']);
 });

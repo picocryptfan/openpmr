@@ -1728,6 +1728,17 @@ int main(void)
     test_tune_limits();
     test_tune_reads_fail();
     test_tune_floor();
+    /* tuner-floor: step 5 kept (level 25), driven at 14: held at step 10 (20), then the cap falls to 8 (22) */
+    {
+        txpr_step_t s = { 0 };
+        uint8_t r = txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 20, 1), 1, 1, 25, 20, 0);
+        CHECK(r == 25 && s.stepped, "tuner-floor: the hold starts: set again");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 20, 1), 1, 1, 25, 20, 20) == TXPR_LEVEL_KEEP, "tuner-floor: no change");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 22, 1), 1, 1, 25, 22, 20) == 25, "tuner-floor: lower: again");
+        CHECK(txpr_step_floor(TXPR_LEVEL_KEEP, 0, 1, 25, 22, 20) == TXPR_LEVEL_KEEP, "tuner-floor: not raised: as before");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 1, 1, 25, 25, 20, 1), 1, 1, 25, 20, 22) == TXPR_LEVEL_KEEP, "tuner-floor: never up keyed");
+        CHECK(txpr_step_floor(txpr_step_w(&s, 0, 0, 25, 25, 0, 1), 1, 0, 25, 0, 20) == 25 && !s.stepped, "tuner-floor: unkeyed: back");
+    }
     test_swr_time();
     test_swr_floor();
     test_watt();
@@ -1764,6 +1775,23 @@ int main(void)
         CHECK(txpr_step_set(l, 1) == 1, "a failed read in a 1-25 store: step %u", txpr_step_set(l, 1));
     }
     CHECK(txpr_level_held(TXPR_LEVEL_NOT_READ, 0) < TXPR_OLD_LEVELS, "a failed read not in steps: a UHSDR level");
+    /* fix-364: a step 1 the load chose (Low power goes on, so it is used), never one the user set */
+    for (unsigned done = 0; done < 256; done++) for (unsigned l = 0; l < 256; l++) {
+        uint8_t lv = (uint8_t)l, t = TXPR_TUNE_AS_TX, d = (uint8_t)done;
+        const _Bool safe = txpr_power_safe(lv, d, 1);
+        (void)txpr_power_store_step(&lv, &t, &d, 1);
+        const unsigned top = done == 2 ? 25 : 30;
+        CHECK(safe == (done < 2 || l >= top) && (!safe || txpr_step_set(txpr_level_held(lv, 1), 1) == 1), "safe step: mark %u level %u", done, l);
+        CHECK(!txpr_power_safe((uint8_t)l, (uint8_t)done, 0), "not in steps");
+    }
+    CHECK(txpr_power_safe(TXPR_LEVEL_NOT_READ, TXPR_MARK_STEPS, 1) && !txpr_power_safe(29, TXPR_MARK_STEPS, 1) && !txpr_power_safe(24, 2, 1),
+          "not read: safe; the user's own step 1, this build's or a 1-25 build's: not");
+    /* fix-364c (review-364-2, low 5): a stored row lost, by a store last saved by a build that has it; never an upgrade */
+    CHECK(!txpr_row_lost(997, 996, 0, 0, 0, 1) && !txpr_row_lost(997, 996, 0, 1, 0, 1), "read, in range: not lost");
+    CHECK(txpr_row_lost(997, 996, 1, 0, 0, 1) && txpr_row_lost(997, 996, 0xAB, 1, 0, 1), "saved with the row, not read: lost");
+    CHECK(!txpr_row_lost(995, 996, 1, 0, 0, 1) && !txpr_row_lost(996, 996, 1, 0, 0, 1), "a store from before the row: an upgrade, not lost");
+    CHECK(txpr_row_lost(997, 996, 0, 2, 0, 1) && txpr_row_lost(995, 673, 0, 0, 1, 50) && txpr_row_lost(995, 673, 0, 51, 1, 50)
+          && !txpr_row_lost(995, 673, 0, 50, 1, 50) && txpr_row_lost(995, 673, 1, 0, 1, 50), "out of range: lost; Watt protection on master's store");
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

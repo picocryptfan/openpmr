@@ -131,6 +131,8 @@
     const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
     return ports[n - 1];
   }
+  let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
+  let cameBack = '';   // ' restarted and is' when the radio did while its link was down
   let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
   // opts.quiet (a reconnect after a restart): no "Connecting" and no failure line; the failure is kept for why()
   async function connect(useDemo, port, opts = {}) {
@@ -189,10 +191,20 @@
         if (window.pmrViews) window.pmrViews.connected(session);
         if (demo && DEMO_STARTS_WITH_CONTROL) { demo.acceptNext = true; await session.askControl(); }
       });
-      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
-        : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
+      const s = session, port = transport.port || null;
+      look = app && !demo ? await R.startLook(s) : null;
+      if (session !== s) return;   // dropped meanwhile: closed() has said so
+      cameBack = dropped && look && (port === dropped.port || R.same(dropped.port, port)) && R.restarted(dropped.look, look) ? ' restarted and is' : '';
+      if (look) { look.port = port; dropped = null; }
+      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.' + (cameBack && ' The radio restarted while the link was down.')
+        : 'Connected to the radio\'s updater on the ' + transport.label + '. An update that was under way carries on. If the radio shows OPENPMR RESCUE, press Update the radio.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
+      if (!app) {                                              // fix-361-2: a rescue's count, and its way out
+        const at = id => document.getElementById(id);
+        at('rescue-start').onclick = () => R.startNow(s).then(() => say('The radio is starting.'), e => say('The radio didn\'t start: ' + e.message));
+        R.watchRescue({ session: s, show: t => { at('rescue').hidden = !t; at('rescue-say').textContent = t; } });
+      }
       chLink(ack);
       if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
@@ -240,7 +252,9 @@
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
     const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
-    const again = why === 'lost' && !hush && !demo && !!lastPort;   // app-replug: back by itself when the radio is back
+    const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
+    if (why === 'lost' && look) dropped = { look, port: look.port };
+    look = null;
     stopTicker();
     if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
@@ -255,15 +269,13 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
-    if (!hush) say(why !== 'lost' ? 'Disconnected.' : again
-      ? 'The link to the radio dropped. Transmit was stopped. It reconnects by itself when the radio is back, or press Connect; Disconnect stops that.'
-      : 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.');
+    if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
       R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
         open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
         .then(r => {
-          if (r === 'asked') say('The radio is back. Control asked for again.');
+          if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
           if (auto === me) auto = null;
           if (!session) ui.disconnect.hidden = true;
         });
@@ -347,6 +359,17 @@
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
+  // fix-364b: the status line says why the radio runs at a higher power step than the page, or a program on the
+  // rigctld server, asked for; the next step taken as asked replaces that line.
+  let powerSaid = '';
+  function sayPower(asked, st) {
+    if (!asked || !(asked.power_step > 0)) return;
+    const why = O.powerWhy(asked, st);
+    if (why) say(why);
+    else if (powerSaid && ui.status.textContent === powerSaid) say('Power step ' + st.power_step + '.');
+    powerSaid = why || '';
+  }
+  let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
   function setState(fields) {
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
@@ -355,7 +378,11 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
-        try { state = await session.setState(f); showState(); } catch (e) { say(e.message); }
+        try { state = await session.setState(f); showState(); sayPower(f, state);
+          const low = O.stepLowest(stepDown, f, state);
+          if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
+          if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
+        } catch (e) { say(e.message); }
       }
       busy = false;
     };
@@ -381,13 +408,16 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
+  ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) setState({ power_step: n }); return; } // power-steps, steps-30
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) { stepDown = arrows && n < state.power_step ? n : 0; setState({ power_step: n }); } return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
-  window.pmrRig = { session: () => session, control: () => !!control(),
-    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; } };
+  window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
+    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
+    stop: () => { const sent = !!session && session.pttStop(); releasePtt(); return sent; } };   // a program's own unkey: the radio is told even when no key-up is held here
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);

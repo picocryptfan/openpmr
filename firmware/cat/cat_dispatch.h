@@ -228,13 +228,14 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
  * the board's model. */
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 /* tx-vu: whether a CAT mode set (0x0A) applies its mode: LSB and USB on any frequency (the operator's
- * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key sets it
- * (cat-modes: UHSDR's AM enable, off by default, only steers the Mode key's list); NFM wherever the radio can receive FM
- * (fm_path 1: UHSDR's I/Q shift on), whatever "FM on Mode" says, which only steers the Mode key
- * (tx-vu-2); the others as the radio's own enable says (enabled 1).  1 applies, 0 doesn't.
+ * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key, the channel screen's
+ * MODE step and channel recall set it (am-fm-always: UHSDR's AM enable is hidden and read by none of them); NFM wherever the radio has an FM path
+ * (fm_path 1: always on the PMR-171, whose mode set turns UHSDR's I/Q shift on for FM and AM, am-fm-translation), whatever
+ * "FM on Mode" says (hidden since fm-recall; read by nothing since am-fm-always) (tx-vu-2); CW and DIGI always (mode-hidden-cat, the owner, 22 Dec 2026: "CW on Mode" and
+ * "Digital on Mode" steer only the Mode key's list).  1 applies, 0 doesn't.
  * A 0x0A while keyed never reaches set_mode (tx-vu-2: the mode is not changed in TX, as the link's
  * SET and the Mode key do). */
-int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
+int cat_mode_applies(uint8_t cat_mode, int fm_path);
 
 /* cat-modes: the radio's modes as CAT 0x0A and the link's STATE_SET set them and CAT 0x0B and the
  * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
@@ -249,7 +250,7 @@ int     cat_rsel_from_link(uint8_t link_mode, struct cat_rsel *s);
 uint8_t cat_rsel_to_cat(const struct cat_rsel *s);
 uint8_t cat_rsel_to_link(const struct cat_rsel *s);   /* docs/protocol.md: 0 LSB ... 6 DIGI-L, 7 DIGI-U */
 /* *want into *now when cat_mode_applies lets it and it differs: 1 when *now changed. */
-int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path);
+int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path);
 
 /* Feed received bytes from one interface, into that interface's own parser; a
  * frame's reply goes out on the interface that completed it.  An iface outside

@@ -94,6 +94,16 @@ static bool held_elsewhere(const struct opctl *c)
     return false;
 }
 
+static bool held_off(const struct opctl *c, uint32_t now) { return c->refused && now - c->refused_ms < OPCTL_REFUSE_MS; }
+static bool usb_allows(const struct opctl *c) { return c->usb && c->usb_ctl == OPCTL_USB_ALLOW; }
+
+bool opctl_grant_now(const struct opctl *c, uint32_t now)
+{
+    if (c->access == OPA_CONTROL)
+        return true;
+    return !opctl_engaged(c) && !held_elsewhere(c) && !held_off(c, now) && usb_allows(c);
+}
+
 static uint8_t control(struct opctl *c, struct oproto_link *l, uint8_t seq, bool want, uint32_t now)
 {
     if (!want) {
@@ -112,10 +122,10 @@ static uint8_t control(struct opctl *c, struct oproto_link *l, uint8_t seq, bool
         oproto_link_send(l, &e, seq);
         return OPCTL_TX_KEEP;
     }
-    if (c->refused && now - c->refused_ms < OPCTL_REFUSE_MS)
+    if (held_off(c, now))
         return set_access(c, l, OPA_LISTEN, OPCTL_AR_REFUSED);
     c->refused = false;
-    if (c->usb && c->usb_ctl == OPCTL_USB_ALLOW) {   /* "USB control" Allow: the cable's client, no prompt */
+    if (usb_allows(c)) {   /* "USB control" Allow: the cable's client, no prompt */
         c->prompt = OPCTL_PROMPT_NONE;
         return set_access(c, l, OPA_CONTROL, OPCTL_AR_ACCEPTED);
     }
@@ -260,5 +270,5 @@ uint8_t opctl_refused(struct opctl *c, struct oproto_link *l, uint8_t txcheck, u
 
 bool opctl_may_retune(const struct opctl *c, const struct opctl_radio *r)
 {
-    return !c->ptt && !r->tx && !r->tx_req;
+    return !c->ptt && !r->tx && !r->tx_req && !r->on_air;
 }

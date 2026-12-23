@@ -188,6 +188,38 @@ static void test_tune_power(void)
         CHECK(tun_tune_step(L, want[i].hz) == want[i].step, "tune step at %u Hz: %u, want %u",
               (unsigned)want[i].hz, tun_tune_step(L, want[i].hz), want[i].step);
     CHECK(tun_tune_step(NULL, 7100000u) == 1u, "no tuner: the lowest step");
+    /* tuner-floor: the floor is the tune step where measured, none elsewhere */
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++)
+        CHECK(tun_floor_step(L, 2, 0, 50, want[i].hz) == (tun_tune_step_known(L, want[i].hz) ? want[i].step : 0u), "floor at %u Hz: %u",
+              (unsigned)want[i].hz, tun_floor_step(L, 2, 0, 50, want[i].hz));
+    CHECK(tun_floor_step(L, 2, 0, 50, 7100000u) == 14u && tun_floor_step(L, 2, 0, 50, 24940000u) == 0u && tun_floor_step(NULL, 2, 0, 50, 7100000u) == 0u,
+          "floor: 40 m 14, 12 m and no tuner none");
+    /* fix-364: only the board variant and the power range measured, and never over the user's Watt protection: the owner's
+     * meter at those steps, 16 Dec: 5.2, 5.0, 4.3, 5.4 and 6.3 W */
+    static const struct { uint32_t hz; uint8_t least_w; } lim[] = {
+        { 1850000u, 6 }, { 3600000u, 5 }, { 7100000u, 5 }, { 14200000u, 6 }, { 18100000u, 7 } };
+    for (size_t i = 0; i < sizeof lim / sizeof lim[0]; i++) {
+        for (unsigned w = 0; w <= 255; w++)
+            CHECK((tun_floor_step(L, 2, 0, (uint8_t)w, lim[i].hz) != 0u) == (w >= lim[i].least_w), "floor at %u Hz, limit %u W", (unsigned)lim[i].hz, w);
+        for (unsigned a = 0; a < 256; a++) for (unsigned r = 0; r < 256; r++)
+            CHECK((tun_floor_step(L, (uint8_t)a, (uint8_t)r, 50, lim[i].hz) != 0u) == (a == 2 && r == 0), "floor: variant %u range %u", a, r);
+    }
+    for (unsigned b = 0; b < TUN_BANDS; b++)
+        CHECK((L->tune_step[b] != 0) == (L->tune_dw[b] != 0), "band %u: a step read has its watts", b);
+    /* fix-364c: the limit a tune's step needs, in whole watts up; 0 it fits, or nothing measured there */
+    for (size_t i = 0; i < sizeof lim / sizeof lim[0]; i++)
+        for (unsigned w = 0; w <= 255; w++)
+            CHECK(tun_tune_needs_w(L, (uint8_t)w, lim[i].hz) == (w >= lim[i].least_w ? 0u : lim[i].least_w), "tune at %u Hz, limit %u W: needs %u",
+                  (unsigned)lim[i].hz, w, tun_tune_needs_w(L, (uint8_t)w, lim[i].hz));
+    CHECK(tun_tune_needs_w(L, 1, 24940000u) == 0u && tun_tune_needs_w(L, 1, 15000000u) == 0u && tun_tune_needs_w(NULL, 1, 7100000u) == 0u,
+          "12 m, 15 MHz, no tuner: nothing measured, nothing needed");
+    for (unsigned fl = 0; fl <= 30; fl++) for (unsigned set = 0; set <= 30; set++) for (unsigned cap = 0; cap <= 30; cap++) {
+        const unsigned got = tun_floor_use((uint8_t)fl, (uint8_t)set, (uint8_t)cap), up = set && set < fl ? fl : set;
+        CHECK(got == (cap && up > cap ? cap : up), "use: floor %u set %u cap %u gives %u", fl, set, cap, got);
+    }
+    CHECK(tun_floor_use(14, 5, 0) == 14 && tun_floor_use(14, 5, 1) == 1 && tun_floor_use(14, 5, 10) == 10 && tun_floor_use(14, 0, 0) == 0,
+          "use: raised to the floor, a protection's cap wins, not in steps 0");
+    CHECK(tun_floor_note(14, 13) && !tun_floor_note(14, 14) && !tun_floor_note(0, 1) && !tun_floor_note(14, 0), "the note under the floor only");
 }
 
 static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)

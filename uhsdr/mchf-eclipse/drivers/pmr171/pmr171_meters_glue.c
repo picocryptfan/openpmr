@@ -123,7 +123,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     swrm.rev_dbm = m->pwr.rev_dbm;
     if (ts.txrx_mode == TRX_MODE_TX) {   /* tx-meter: the key-up's peaks and the drive at the forward peak */
         const meters_drive_t d = {
-            .step = (uint8_t)(ts.power_level < PMR171_POWER_STEPS ? PMR171_POWER_STEPS - ts.power_level : 0u),
+            .step = (uint8_t)(ts.power_level < PMR171_POWER_STEPS ? RadioManagement_PowerStepUse((uint8_t)(PMR171_POWER_STEPS - ts.power_level)) : 0u),
             .dac1 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_1),
             .dac2 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_2),
             .factor_x1000 = (uint16_t)(ts.tx_power_factor > 65.0f ? 65535u : ts.tx_power_factor * 1000.0f + 0.5f),

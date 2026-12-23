@@ -96,7 +96,11 @@
 /** @addtogroup FLASHEx_Private_Constants
   * @{
   */    
+#if defined(PMR171_BOARD)
+#define FLASH_TIMEOUT_VALUE       3000U /* review-362 M3: one sector erase, 2.2 s at most; 50 s outlasts our 32 s watchdog */
+#else
 #define FLASH_TIMEOUT_VALUE       50000U/* 50 s */
+#endif
 /**
   * @}
   */

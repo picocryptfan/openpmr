@@ -22,6 +22,7 @@ static bool Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return sw_ref; }
 static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return car_ref; }
 static int Pmr171ChanUi_TxOff(void) { return chan_off; }
 static void CatDriver_DropPtt(void) { drops++; }
+static void CwGen_DropKept(void) { }
 static void CwGen_AbortSending(void) { }
 static void Pmr171Oproto_TxRefused(uint8_t r) { (void)r; refused++; }
 static int noted = -1;

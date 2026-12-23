@@ -85,6 +85,7 @@
     }
 
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
+    has2(cap) { return !!(this.radio && (this.radio.caps2 & cap)); }   // HELLO_ACK's second word: 0 from an older radio
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
     send(type, fields) {
       if (!this.connected) return -1;
@@ -229,6 +230,8 @@
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
+    // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
+    pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();

@@ -11,8 +11,13 @@
 #include "uiapps.h"
 #include AGL_SRC
 
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
 struct stub_ts ts;
 struct stub_df df;
+uint32_t stub_primask;
+void stub_set_primask(uint32_t x) { stub_primask = x; }
+uint32_t stub_get_primask(void) { return stub_primask; }
 static uint32_t now_ms;
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
@@ -29,11 +34,12 @@ volatile uint8_t pmr171_txr_last;
 volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t pmr171_txpr_trip_last;
 static char sent[300];
+static int text_st;   /* the text sender in the key-up test: 1 a text to send, 2 TX asked */
 static unsigned sends, sent_target, clears;
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 {
     (void)port;
-    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; }
+    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; text_st = 1; }
     if (flags == OPROTO_TS_CLEAR) clears++;          /* the glue's unkey: the sender's queue emptied */
     return 0;
 }
@@ -215,6 +221,45 @@ int main(void)
         }
         ts.txrx_mode = TRX_MODE_RX;
     }
+    /* ptt-stops-send: the PTT ends the calls while one is on the air and in the wait between two; none follows */
+    CHECK(link_text(0x4000u + 686u + 32u, "CQ DE {CALL} K") == 0);
+    Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+    for (int st = 0; st < 2; st++) {
+        const unsigned s0 = sends;
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; drop = 0;
+        CHECK(!Pmr171Acall_Sending());
+        Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+        CHECK(sends == s0 + 1 && Pmr171Acall_Sending());
+        for (int i = 0; i < 10; i++) { now_ms += 100; ts.txrx_mode = TRX_MODE_TX; (void)Pmr171Acall_Poll(1); }
+        if (st == 1) { ts.txrx_mode = TRX_MODE_RX; for (int i = 0; i < 10; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); } }
+        CHECK(Pmr171Acall_Sending() && sends == s0 + 1);
+        Pmr171Acall_PttStop();
+        ts.txrx_mode = TRX_MODE_RX; drop = st == 0;      /* the text sender let TX go in the same press */
+        (void)Pmr171Acall_Poll(1);
+        CHECK(!Pmr171Acall_Sending() && run.end == ACL_E_PTT);
+        for (int i = 0; i < 300; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); }
+        CHECK(sends == s0 + 1);
+    }
+    test_key_ups();
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
+
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+/* A-CALL's calls go out through the text sender, whose own key-up test_cwtext_glue steps */
+static void acl_off(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
+#define KY_CWTEXT
+#define KY_ACALL
+static bool text_sending(void) { return text_st != 0; }
+static void text_stop(void) { if (text_st == 2) acl_off(); text_st = 0; }
+#include "pmr171_pttstop_glue.h"
+#define Pmr171CwText_Sending text_sending
+#define Pmr171CwText_PttStop text_stop
+#include "pttkey.h"
+static void acl_pass(void)
+{
+    if (text_st == 1 && ts.txrx_mode == TRX_MODE_RX) { ts.ptt_req = true; text_st = 2; }
+    (void)Pmr171Acall_Poll(1);
+}
+static bool st_acl(void) { text_st = 0; drop = 0; Pmr171Acall_Ui(UA_ACL_SEND + 2, 0); return Pmr171Acall_Sending() && text_st == 1; }
+static void test_key_ups(void) { text_st = 0; ky_steps("A-CALL", st_acl, acl_pass); }

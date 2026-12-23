@@ -9,6 +9,10 @@
  * last 0x24 bytes (+0x50-0x73: the rest of the DMR copy, then 14 unknown)
  * have no field there and go to chan_record_t's reserved 0x00-0x23.
  * Records 1000 and 1001 (the work copy) are not channels of our model.
+ * A record the stock wrote itself for a channel never stored is not copied
+ * (nor counted as skipped): its own number, the name "RENAME", RX and TX at
+ * 100 kHz in WFM, flags 0x80, no tones, burst or DMR, all of them together.
+ * With any of these changed it is the user's, and is copied.
  */
 #ifndef PMR171_CHANIMPORT_H
 #define PMR171_CHANIMPORT_H

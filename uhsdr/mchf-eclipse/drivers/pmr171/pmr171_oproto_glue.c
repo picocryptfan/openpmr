@@ -5,9 +5,12 @@
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_
 #include "pmr171_uikeys_glue.h"   /* dial-fix */
 #include "pmr171_tuner_glue.h"
+#include "pmr171_swrsweep_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_vox_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_oproto_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_fwupdate_glue.h"
 #include "pmr171_nb.h"
 #include "pmr171_lmsnr.h"
@@ -41,6 +44,12 @@
 #include "pmr171_scope_glue.h"   /* Pmr171Scope_Overlay */
 #include "pmr171_sat_glue.h"
 #include "serupd.h"
+#include "diaglink.h"
+#include "bank2.h"
+#include "meters.h"                /* pmr171_txlast */
+#include "pmr171_power_glue.h"   /* pmr171_diag */
+#include "pmr171_fault.h"
+#include "uhsdr_flash.h"
 #include "gps.h"                /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "rtsrule.h"
 #include "opctl.h"
@@ -156,12 +165,27 @@ static void opq_link(void *ctx, uint8_t b, bool gap, uint32_t rx_ms)
     if (kiss_port_take(&kp[0], oproto_dec_busy(&P->link.dec, rx_ms), b, rx_ms, kiss_rx, &ports[0]) < 0)
         oproto_link_rx(&P->link, &b, 1, rx_ms);
 }
-static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n) != 0; }
+static bool opq_cat(void *ctx, const uint8_t *p, size_t n) { (void)ctx; return Pmr171Cat_UsbHandOff(p, (uint32_t)n, opq.pkt_ms) != 0; }
 static void opq_cat_lost(void *ctx) { (void)ctx; Pmr171Cat_UsbLost(); }
 static bool opq_hold(void *ctx) { (void)ctx; return port_hold(P); }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); ports[0].link.dec.n = 0; }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
-static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall };
+/* usb-rx-flow: the packet at rx_ms came late because the port wasn't taking any: a frame it goes on
+ * with isn't idle */
+static void opq_resume(void *ctx, uint32_t rx_ms)
+{
+    (void)ctx;
+    ports[0].link.dec.last_ms = rx_ms;
+    kp[0].last_ms = rx_ms;
+}
+static const struct usbq_io opq_io = { NULL, opq_lock, opq_unlock, opq_wants, opq_link, opq_cat, opq_hold, opq_cat_lost, opq_cut, opq_fall, opq_resume };
+/* ours or KISS's frame is open, or was when the port stopped taking packets: its rest is to come */
+static bool usb_busy(uint32_t now)
+{
+    if (oproto_dec_busy(&ports[0].link.dec, now) || kiss_port_busy(&kp[0], now))
+        return true;
+    return (ports[0].link.dec.n > 0 || kp[0].in) && (CDC_Rx_IsHeld() || usbq_resuming(&opq, now));
+}
 
 int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
 {
@@ -173,6 +197,17 @@ int Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len)
     return r;                               /* review-264d M2: -1, the ring full: dropped, counted */
 }
 int Pmr171Oproto_UsbQueued(void) { return opq.open; }
+uint32_t Pmr171Oproto_UsbRoom(void) { return usbq_room(&opq); }
+void Pmr171Oproto_UsbResumed(uint32_t held_ms) { usbq_resumed(&opq, held_ms, HAL_GetTick()); }
+/* fix-376, USB interrupt: a new configuration: the old session is over, as DTR falling and more: its
+ * queued bytes go unread (usb_pass) */
+void Pmr171Oproto_UsbNew(void)
+{
+    usbq_new(&opq);
+    rtsrule_close(&rts);
+    op_dtr = false;
+    op_lines++;
+}
 
 void Pmr171Oproto_UsbLines(uint16_t wValue)
 {
@@ -226,6 +261,7 @@ static int text_port = -1;   /* mode-row-push: the port whose SET_TEXT runs now 
 int Pmr171Oproto_AskPort(void) { return menu_port >= 0 ? menu_port : text_port; }
 int Pmr171Oproto_InControl(int port) { return inited && port >= 0 && port < OP_PORTS && ports[port].link.hello && ports[port].ctl.access == OPA_CONTROL; }
 int Pmr171Oproto_PortClaimed(void)  { return rts.hello; }
+int Pmr171Oproto_UsbGrantNow(void)  { return inited && opctl_grant_now(&ports[0].ctl, HAL_GetTick()); }
 
 /* ---- sending: never waits ---------------------------------------------- */
 static uint32_t cdc_room(void)
@@ -339,7 +375,7 @@ static void fill_state(struct oproto_state *s)
     if (ts.filter_path < AUDIO_FILTER_PATH_NUM)
         s->filter_hz = FilterInfo[FilterPathInfo[ts.filter_path].id].width;
     s->power_dw = ts.power > 0 ? (uint16_t)(ts.power / 100) : 0;
-    s->power_step = RadioManagement_PowerStepSet();   /* power-steps (1.6): the step set, 0 not steps */
+    s->power_step = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* power-steps (1.6): the step set, 0 not steps; tuner-floor: raised to the floor */
     s->step_top = RadioManagement_PowerStepTopIn(0);   /* steps-30-fix: the picker's tops, 0 not steps */
     s->step_fm_top = RadioManagement_PowerStepTopIn(1);
     s->rit_hz = (int16_t)(ts.rit_value * 20);          /* vfo-keep: as RadioManagement adds it on receive */
@@ -369,8 +405,12 @@ static uint8_t tx_protect(void *ctx)
 
 static void radio(struct opctl_radio *r)
 {
-    r->tx = ts.txrx_mode == TRX_MODE_TX;
-    r->tx_req = ts.ptt_req;
+    /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
+     * on the air once it has ended. Until then that carrier's TX isn't the link's either */
+    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
+    r->on_air = Pmr171PttStop_OnAir();   /* fix-368-4: another question: may the dial move */
+    r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
+    r->tx_req = ts.ptt_req && !own;
     r->tx_disabled = RadioManagement_IsTxDisabled();
     r->split = is_splitmode();
     r->rx_hz = df.tune_new;
@@ -383,10 +423,10 @@ static void radio(struct opctl_radio *r)
 static void run(uint8_t tx)
 {
     if (tx == OPCTL_TX_ON) {
-        Pmr171Ptt_Press();                   /* a link's PTT stops any automatic send first */
+        Pmr171Ptt_LinkPress();               /* a link's PTT stops any automatic send first */
         RadioManagement_Request_TxOn();      /* the TX check again, in RadioManagement_SwitchTxRx */
     } else if (tx == OPCTL_TX_OFF)
-        RadioManagement_Request_TxOff();
+        RadioManagement_Request_TxOffCmd();
 }
 
 /* The nearest of UHSDR's filter paths for the mode, as the encoder would select it. */
@@ -416,16 +456,25 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     const struct oproto_state *v = &m->u.state_set.v;
     struct opctl_radio r;
     radio(&r);
-    if ((mask & (OPROTO_SET_RX | OPROTO_SET_TX)) && !opctl_may_retune(&P->ctl, &r)) {
+    if ((mask & (OPROTO_SET_RX | OPROTO_SET_TX | OPROTO_SET_MODE)) && !opctl_may_retune(&P->ctl, &r)) {
         send_error(OPE_BUSY, m->type, seq);  /* never while keyed: TX would move past the key-up's check */
         return false;
     }
+    /* fix-374-2: before a scan's end: split on, a channel's own only for a TX frequency alone (STATE told it) */
+    const bool sp = Pmr171ChanUi_SplitSet() || (!(mask & OPROTO_SET_RX) && is_splitmode());
+    struct cat_rsel sm;
+    Pmr171Cat_ModeNow(ts.dmod_mode, &sm);
+    if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta())   /* scan-remote-stop: before the set; a refused one ends no scan */
+        (void)Pmr171ChanUi_RemoteSet(v->rx_hz - freq_delta());
+    else if ((mask & OPROTO_SET_MODE) && cat_rsel_from_link(v->mode, &sm) && Pmr171Cat_ModeTaken(&sm))
+        (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE);
     if ((mask & OPROTO_SET_RX) && v->rx_hz > freq_delta()) {
         Pmr171ChanUi_FreqMoved(df.tune_new, v->rx_hz - freq_delta());   /* chan-txoff (review-251b R1): only a real move */
         Pmr171UiKeys_TuneBand(v->rx_hz - freq_delta());   /* dial-fix: as a typed frequency, the band with it */
+        Pmr171ChanUi_RemoteApply();   /* before this message's TX frequency, mode and power, and the next one's */
     }
-    if ((mask & OPROTO_SET_TX) && is_splitmode())
-        other_vfo()->dial_value = v->tx_hz;             /* without split TX is RX */
+    if ((mask & OPROTO_SET_TX) && (sp || is_splitmode()))
+        Pmr171ChanUi_RemoteB(v->tx_hz, sp);             /* without split TX is RX */
     if (mask & OPROTO_SET_MODE) {
         struct cat_rsel s;   /* cat-modes: CAT 0x0A's rule: AM, NFM with the I/Q shift, USB/LSB not held to the auto side */
         Pmr171Cat_ModeNow(ts.dmod_mode, &s);
@@ -435,6 +484,10 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
     if ((mask & OPROTO_SET_FILTER) && ts.txrx_mode != TRX_MODE_TX)
         set_filter(v->filter_hz);           /* STATE answers with the path's own width */
     const int in_steps = RadioManagement_PowerLevels() != &mchf_power_levelsInfo;   /* tx-review-5 finding 5: by the table */
+    if ((mask & OPROTO_SET_STEP) && in_steps) {   /* fix-374-2: a running scan ends first; the step held as the setter holds it */
+        const uint8_t top = RadioManagement_PowerStepTop(), st = v->power_step < 1u ? 1u : v->power_step > top ? top : v->power_step;
+        Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
+    }
     if (mask & OPROTO_SET_STEP)   /* pa-panel: the setter the PA panel shares; it holds the step to the model's 1-PMR171_POWER_STEPS */
         (void)RadioManagement_SetPowerStep(v->power_step);   /* steps-usb: 26-30 as the radio's keys set them (radio-rx-3 R4 read 25) */
     if ((mask & OPROTO_SET_POWER) && !in_steps) {   /* power-steps: watts ignored in steps, by the table */
@@ -445,6 +498,7 @@ static bool set_state(const struct oproto_msg *m, uint8_t seq)
             if (d < 0) d = -d;
             if (d < best_d) { best_d = d; best = i; }
         }
+        Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)best);
         RadioManagement_SetPowerLevel(ts.band, (power_level_t)best);
     }
     return true;
@@ -909,10 +963,149 @@ static void noise_poll(void)
     if (Pmr171Oproto_PushAll(&a) != 0) { was = a; sent_ms = now; }
 }
 
+static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
+static uint8_t dl_hash_port, dl_hash_seq;
+
+/* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
 static void streams_off(void)
 {
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
+    if (dl_hash_port == (uint8_t)(P - ports)) dl_hash.busy = 0;
+}
+
+/* diag-link: the radio's insides and a restart over the link (docs/protocol.md, DIAG_GET and RESTART) */
+extern meters_txlast_t pmr171_txlast;
+extern volatile uint32_t pmr171_autosave[3];
+static dl_restart_t dl_restart;
+static uint8_t dl_restart_port;          /* the port that asked: a dropped restart is said there */
+
+/* A tune or an SWR sweep between its key-ups, or its CW not yet given back: RESTART waits, it doesn't end them */
+static BANK2_CODE bool tune_up(void)
+{
+    const sws_t *s = Pmr171SwrSweep_State();
+    return (s && sws_running(s)) || Pmr171SwrSweep_CwHeld() || Pmr171Tuner_Busy() || Pmr171Tuner_CwHeld();
+}
+
+static BANK2_CODE void diag_env(dl_env_t *e, bool near)
+{
+#ifndef PMR171_RX_ONLY
+    e->keyed = tx_busy() || Pmr171TxSwitch_Keyed();
+#else
+    e->keyed = tx_busy();                   /* the receive image has no TX switch */
+#endif
+    e->pending = ts.ptt_req || tune_up();
+    e->asking = Pmr171Update_Up() != 0;
+    e->near = near;
+    e->moving = Pmr171ChanUi_Waiting() != 0;
+}
+
+static BANK2_CODE void diag_get(const struct oproto_msg *m, uint8_t seq)
+{
+    enum { N = sizeof pmr171_diag / 4u };
+    uint32_t w[2u + PMR171_FAULT_WORDS + N + 1u];
+    struct oproto_msg a = { .type = OP_DIAG };
+    a.u.diag.section = m->u.diag.section; a.u.diag.data = (const uint8_t *)w;
+    if (m->u.diag.section == OPROTO_DIAG_START) {
+        w[0] = pmr171_diag.rcc_rsr;
+        w[1] = HAL_GetTick();
+        Pmr171Fault_Words(&w[2]);
+        for (unsigned i = 0; i < N; i++) w[2u + PMR171_FAULT_WORDS + i] = ((const volatile uint32_t *)&pmr171_diag)[i];
+        w[2u + PMR171_FAULT_WORDS + N] = Pmr171Fault_LastEnd();   /* boot-rescue: a client skips the backup after a crash */
+        a.u.diag.len = sizeof w;
+    } else if (m->u.diag.section == OPROTO_DIAG_KEYUP) {
+        a.u.diag.data = (const uint8_t *)&pmr171_txlast;
+        a.u.diag.len = METERS_TXLAST_WORDS * 4u;
+    } else if (m->u.diag.section == OPROTO_DIAG_STORE) {
+        Pmr171Flash_StoreDiag(w);
+        for (unsigned i = 0; i < 3u; i++) w[PMR171_STORE_DIAG_WORDS + i] = pmr171_autosave[i];
+        a.u.diag.len = (PMR171_STORE_DIAG_WORDS + 3u) * 4u;
+    } else {                                /* a sector's hash: answered when it is done, diag_hash_poll */
+        dl_env_t e;
+        diag_env(&e, true);
+        const int why = dl_hash_start(&dl_hash, m->u.diag.arg, e.keyed, Pmr171Flash_Writes(m->u.diag.arg));
+        if (why) send_error((uint8_t)why, OP_DIAG_GET, seq);
+        else { dl_hash_port = (uint8_t)(P - ports); dl_hash_seq = seq; }
+        return;
+    }
+    reply_send(&a, seq);
+}
+
+static BANK2_CODE void diag_hash_poll(void)
+{
+    uint8_t sha[32];
+    dl_env_t e;
+    diag_env(&e, true);
+    const int r = dl_hash_step(&dl_hash, Pmr171Flash_HashRead, e.keyed, Pmr171Flash_Writes(dl_hash.sector), sha);
+    if (r == DL_MORE || !ports[dl_hash_port].link.hello) return;
+    P = &ports[dl_hash_port];
+    if (r != DL_DONE) {
+        send_error_why(r == DL_UNREADABLE ? OPE_BAD_VALUE : OPE_BUSY, OP_DIAG_GET, dl_hash_seq,
+                       r == DL_KEYED ? 0u : r == DL_CHANGED ? OPROTO_WHY_SECTOR_WRITTEN : 1u);
+        return;
+    }
+    struct oproto_msg a = { .type = OP_DIAG };
+    a.u.diag.section = OPROTO_DIAG_SECTOR; a.u.diag.arg = dl_hash.sector; a.u.diag.len = 32; a.u.diag.data = sha;
+    reply_send(&a, dl_hash_seq);
+}
+
+/* Bank 1: the save writes the store */
+static void restart_get(const struct oproto_msg *m, uint8_t seq)
+{
+    dl_env_t e;
+    struct op_port *const from = P;                   /* the save may serve another port */
+    diag_env(&e, oproto_link_near(P->link.kind));
+    const int why = !Pmr171Oproto_InControl((int)(P - ports)) ? OPE_LISTEN_ONLY : dl_restart_ask(&e, m->u.restart.how);
+    if (why) { send_error_why((uint8_t)why, OP_RESTART, seq, why == OPE_LINK_REFUSED ? OPROTO_WHY_NOT_NEAR : 0u); return; }
+    struct oproto_msg a = *m;
+    if (a.u.restart.how == OPROTO_RESTART_SAVE) {     /* the radio stays as it is, a channel applied too: PTT may still win */
+        if (!UiDriver_SaveForReset()) a.u.restart.how = OPROTO_RESTART_NOT_SAVED;   /* no restart to lose the settings */
+        Pmr171UiApps_Restore();                       /* the save's text off now: a dropped restart draws nothing keyed */
+    }
+    P = from;
+    reply_send(&a, seq);
+    dl_restart_port = (uint8_t)(P - ports);
+    if (a.u.restart.how != OPROTO_RESTART_NOT_SAVED) dl_restart_arm(&dl_restart, HAL_GetTick(), seq);
+}
+
+static void restart_poll(uint32_t now)
+{
+    dl_env_t e;
+    diag_env(&e, true);
+    const int r = dl_restart_poll(&dl_restart, &e, now);
+    if (r == DL_R_DROPPED) Pmr171Oproto_SendError(dl_restart_port, OPE_BUSY, OP_RESTART, dl_restart.seq);
+    if (r != DL_R_GO) return;
+    *(__IO uint32_t *)(SRAM2_BASE) = 0;     /* never the bootloader's 0x99: this restart comes back to the app */
+    Pmr171Fault_StartsClear();              /* asked for: not a start that failed */
+    __DSB();
+    SCB_CleanDCache();
+    NVIC_SystemReset();
+}
+
+/* review-353-4 M1, M2: the app's PTT off, or its stop of a send (the forms of these that need no control),
+ * is a person's stop: it locks VOX as CAT's TX-off does (vox.h). A send's own end isn't one. */
+static void vox_stop(const struct oproto_msg *m)
+{
+    const uint8_t t = m->type;
+    if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
+        && !oproto_needs_control(m))
+        Pmr171Vox_TxOffCmd();
+}
+
+/* page-roll: the last message that wasn't only a look at the radio's state */
+static uint32_t worked_ms;
+static bool worked;
+uint32_t Pmr171Oproto_WorkedMs(void) { return worked ? HAL_GetTick() - worked_ms : 0xFFFFFFFFu; }
+static void work_note(uint8_t type)
+{
+    switch (type) {
+    case OP_HELLO: case OP_BYE: case OP_PING: case OP_PONG: case OP_ERROR: case OP_STATE_GET: case OP_SUBSCRIBE:
+    case OP_SET_GET: case OP_SET_DESC: case OP_TEXT_STATE_GET: case OP_TUNER_MEM: case OP_TIME_SET:
+        break;
+    default:
+        worked_ms = HAL_GetTick();
+        worked = true;
+    }
 }
 
 static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
@@ -925,6 +1118,8 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         return;
     }
     P->work++;
+    vox_stop(m);
+    work_note(m->type);
     const uint32_t now = l->now_ms;
     switch (m->type) {
     case OP_HELLO: {
@@ -1221,6 +1416,12 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
         reply_send(&a, seq);
         break;
     }
+    case OP_DIAG_GET:
+        diag_get(m, seq);
+        break;
+    case OP_RESTART:
+        restart_get(m, seq);
+        break;
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
             static uint16_t held;           /* sectors 1-9 don't change while the app runs: read once */
@@ -1534,6 +1735,11 @@ static bool port_hold(const struct op_port *p)
 {
     return p->held_on || set_port == p || p->work >= MW_PASS_FRAMES;
 }
+/* page-roll: no packet from USB and no held frame waits */
+int Pmr171Oproto_RxEmpty(void)
+{
+    return !inited || (opq.head == opq.tail && !ports[0].held_on && !ports[1].held_on);
+}
 int Pmr171Oproto_BtHold(void) { return inited && port_hold(&ports[1]); }
 
 /* Each pass: a SET_VALUE in progress, then a frame held at the last pass's cap. */
@@ -1581,6 +1787,10 @@ static void usb_pass(uint32_t now)
 {
     P = &ports[0];
     was_connected = true;
+    if (opq.renew) {                        /* fix-376: plugged in anew, seen or not */
+        usbq_reset(&opq, &opq_io);
+        opq_cut(NULL);
+    }
     if (op_lines != P->ctl.lines)
         link_closed();                      /* DTR moved since the last pass: before this pass's bytes */
 
@@ -1596,7 +1806,7 @@ static void usb_pass(uint32_t now)
         __set_PRIMASK(primask);
         link_closed();
     }
-    usbq_settle(&opq, &opq_io, oproto_dec_busy(&P->link.dec, now) || kiss_port_busy(&kp[0], now));
+    usbq_settle(&opq, &opq_io, usb_busy(now));
 }
 
 /* review-pf2b: the main loop's pass begins (CatDriver_HandleProtocol). Pmr171Cat_ServiceMid calls
@@ -1607,13 +1817,17 @@ void Pmr171Oproto_PassStart(void) { pass_due = true; }
 void Pmr171Oproto_Poll(int connected)
 {
     noise_poll();
+    const bool hashing = upd_hash.busy;
     upd_hash_poll();
+    if (dl_hash.busy && !hashing) diag_hash_poll();   /* one hash's slice a poll, up to three a pass */
     const uint32_t now = HAL_GetTick();
+    if (dl_restart.armed) restart_poll(now);
     if (!inited) {
         for (int i = 0; i < OP_PORTS; i++) {
             oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OPROTO_CAP_NOISE | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
+            ports[i].link.caps2 = OPROTO_CAP2_DIAG;
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);
@@ -1647,7 +1861,7 @@ void Pmr171Oproto_Poll(int connected)
         (void)oproto_pager_pump(&ports[i].chan_pg, &ports[i].link, OP_RESERVE);
 
     Pmr171Koch_Poll();                      /* the Koch sender's next group (no TX) */
-    const bool line = Board_PttDahLinePressed() != 0;
+    const bool line = Board_PttDahLinePressed() != 0 || Pmr171PttStop_Taken();   /* one that stopped a send too */
     if (line && !ptt_line)
         (void)key_in(OPCTL_KEY_PTT, now, false, now);   /* the radio's PTT ends a link's key-up */
     ptt_line = line;

@@ -28,6 +28,7 @@ void Pmr171ModeKey_SbLoad(void);
 #include "decrx.h"
 enum { FREQ_IQ_CONV_MODE_OFF = 0, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 2 };
 static uint8_t auto_lsb;   /* UHSDR's LSB/USB auto-select for DIGI: the side by frequency, 1 below 10 MHz */
+__attribute__((unused)) /* the CAT glue asks it no more (mode-hidden-cat) */
 static int RadioManagement_IsApplicableDemodMode(uint8_t d) { if (d == DEMOD_DIGI) ts.digi_lsb = auto_lsb; return 1; }
 static void RadioManagement_SetDemodMode(uint8_t d) { ts.dmod_mode = d; }
 #include CATG_FN
@@ -125,6 +126,10 @@ int main(void)
     ts.cw_lsb = false; w.mode = CAT_RM_CW; w.cw_lsb = 1;
     (void)Pmr171Cat_ModeApply(&w, 1); CHECK(carries(UK_MD_CW, 0));               /* round 5: a CW-L or CW-R request: CW */
     ts.cw_lsb = Pmr171ModeKey_CwLsb() != 0; CHECK(carries(UK_MD_CW, 0));          /* band change: the one side */
+    ts.iq_freq_mode = FREQ_IQ_CONV_MODE_OFF;   /* am-fm-translation: CAT and the link set FM and AM with Freq. translation off */
+    w.mode = CAT_RM_FM; CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.dmod_mode == DEMOD_FM);
+    w.mode = CAT_RM_AM; CHECK(Pmr171Cat_ModeApply(&w, 0) == 1 && ts.dmod_mode == DEMOD_AM);
+    ts.dmod_mode = DEMOD_CW;
     ts.cw_lsb = true; Pmr171ModeKey_CwStart(); CHECK(carries(UK_MD_CW, 0));       /* a saved CW-L: CW */
     /* round 4, dec_flip: USB untouched; LSB the audio turned over (as sbflip_run on its own); a new rate set again;
      * a rate sbflip can't take: no feed, and no new try each block */

@@ -2,6 +2,7 @@
  * t9: predictive text on a phone keypad, portable C11, no allocation. See t9.h. */
 #include "t9.h"
 #include "ita2.h"
+#include <stddef.h>
 #include <string.h>
 
 /* Multi-tap's groups; the same groups give each character's key for predictive entry. */
@@ -137,8 +138,37 @@ static unsigned find_pass(const t9_t *t, unsigned pick, char *out, bool exact)
     return n;
 }
 
+/* w[0..len) in b, unless it's there already or b is full */
+static void add(char (*b)[T9_WORD_MAX + 1], unsigned *n, const char *w, size_t len)
+{
+    for (unsigned i = 0; i < *n; i++) if (strlen(b[i]) == len && !memcmp(b[i], w, len)) return;
+    if (*n >= T9_SRC_MAX) return;
+    memcpy(b[*n], w, len);
+    b[(*n)++][len] = '\0';
+}
+/* the matches with the target's own list: learned, its own, the radio words; with none, the start of a longer one */
+static unsigned find_own(const t9_t *t, unsigned pick, char *out)
+{
+    char b[T9_SRC_MAX][T9_WORD_MAX + 1], own[T9_SRC_MAX][T9_WORD_MAX + 1];
+    unsigned n = 0;
+    for (unsigned exact = 1; exact < 2 && !n; exact--) {
+        const unsigned most = exact ? T9_SRC_MAX : 1u;
+        for (unsigned i = 0; i < t->nlearned; i++) {
+            const char *w = t->learned[i].w;
+            if (match(t, w, strlen(w), exact)) add(b, &n, w, t->nseq);
+        }
+        const unsigned m = t->words(t->seq, t->nseq, own, most, !exact);
+        for (unsigned i = 0; i < m; i++) add(b, &n, own[i], strlen(own[i]));
+        for (unsigned off = 0; off < t9_words_size; off += (unsigned)radio_len(off) + 1u)
+            if (match(t, t9_words + off, radio_len(off), exact)) add(b, &n, t9_words + off, t->nseq);
+        if (!exact && n) n = 1;
+    }
+    if (n) strcpy(out, b[pick < n ? pick : 0]);
+    return n;
+}
 static unsigned find(const t9_t *t, unsigned pick, char *out)
 {
+    if (t->words) return find_own(t, pick, out);
     unsigned n = find_pass(t, pick, out, true);
     return n ? n : find_pass(t, 0, out, false);
 }
@@ -248,6 +278,25 @@ void t9_tick(t9_t *t, uint32_t now_ms)
     if (t->mt_key >= 0 && t9_mt_expired(t->mt_at, now_ms, t->mt_timeout_ms)) close_letter(t);
 }
 
+bool t9_put(t9_t *t, const char *s)
+{
+    t9_commit(t);
+    if (t->len + strlen(s) > lim(t)) return false;
+    for (const char *c = s; *c; c++) if (!t9_allowed(t->alpha, *c)) return false;
+    put(t, s);
+    return true;
+}
+void t9_open(t9_t *t, t9_alpha_t alpha, t9_mode_t mode, const char *text)
+{
+    memset(t, 0, offsetof(t9_t, learned));
+    t->mode = mode;
+    t->alpha = alpha < T9_ALPHA_COUNT ? alpha : T9_ALPHA_ANY;
+    t->mt_timeout_ms = T9_MT_TIMEOUT_MS;
+    t->mt_key = -1;
+    t->mt_start = -1;
+    t->fields = NULL;
+    (void)t9_put(t, text);
+}
 const char *t9_text(const t9_t *t) { return t->text; }
 const char *t9_pending(const t9_t *t) { return t->cand; }
 void t9_set_max(t9_t *t, unsigned n)
@@ -340,8 +389,9 @@ bool t9_key(t9_t *t, int key, uint32_t now_ms)
     if (key >= 0 && key <= 9) return digit_key(t, key, now_ms);
     switch (key) {
     case T9_KNEXT:
+    case T9_KPREV:
         if (t->mode == T9_PREDICT && t->nmatch > 1) {
-            t->pick = (uint8_t)((t->pick + 1u) % t->nmatch);
+            t->pick = (uint8_t)((t->pick + (key == T9_KNEXT ? 1u : t->nmatch - 1u)) % t->nmatch);
             (void)find(t, t->pick, t->cand);
             return true;
         }

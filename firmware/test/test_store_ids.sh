@@ -22,6 +22,6 @@ broken() {
 }
 broken same-id 's/^(#define EEPROM_PMR171_APP_USE_7 +)991\b/\1988/'
 broken in-range 's/^(#define EEPROM_PMR171_TUNER_SEARCH +)877\b/\1900/'
-broken past-end 's/^(#define EEPROM_FIRST_UNUSED +)995\b/\1994/'
+broken past-end 's/^(#define EEPROM_FIRST_UNUSED +)[0-9]+/\1994/'
 [ $fail = 0 ] && echo "store ids: all passed"
 exit $fail

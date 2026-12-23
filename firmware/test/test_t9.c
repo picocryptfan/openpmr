@@ -95,6 +95,21 @@ static void modes(void)
     CHECK(t9_key(&t, T9_KSPACE, 0) && !strcmp(t9_text(&t), "ZZQ  730 "));
     keys(&t, "88", 0);
     CHECK(t9_key(&t, T9_KNEXT, 0) && !strcmp(t9_text(&t), "ZZQ  730 88 "));
+    /* PREV undoes NEXT and wraps; a string goes in after what's pending, whole or not at all */
+    t9_init(&t, T9_ALPHA_JS8);
+    keys(&t, "4663", 0);
+    CHECK(t9_key(&t, T9_KNEXT, 0) && strcmp(t9_pending(&t), "GOOD") && t9_key(&t, T9_KPREV, 0) && !strcmp(t9_pending(&t), "GOOD"));
+    CHECK(t9_key(&t, T9_KPREV, 0) && strcmp(t9_pending(&t), "GOOD") && t9_key(&t, T9_KNEXT, 0) && !strcmp(t9_pending(&t), "GOOD"));
+    CHECK(t9_put(&t, " Q1ABC") && !strcmp(t9_text(&t), "GOOD Q1ABC") && !t9_pending(&t)[0]);
+    CHECK(!t9_put(&t, "A,B") && !strcmp(t9_text(&t), "GOOD Q1ABC"));
+    t9_set_max(&t, 12);
+    CHECK(!t9_put(&t, "ABC") && t9_put(&t, "AB") && t9_left(&t) == 0);
+    /* opened on a text: the learned words stay, the rest starts over */
+    CHECK(t9_learn(&t, "ZQXJ"));
+    t9_open(&t, T9_ALPHA_JS8, T9_PREDICT, "HI ");
+    CHECK(!strcmp(t9_text(&t), "HI ") && t9_left(&t) == (int)T9_TEXT_MAX - 3 && t.nlearned == 1);
+    keys(&t, "9795", 0);
+    CHECK(!strcmp(t9_pending(&t), "ZQXJ"));
     /* a learned word still comes first, in a merged mode and a radio-first one */
     t9_init(&t, T9_ALPHA_JS8);
     CHECK(t9_learn(&t, "HMOD"));

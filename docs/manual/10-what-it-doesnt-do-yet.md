@@ -12,7 +12,7 @@ One list of what works in part, what is coming and what is for a later version, 
 | FM on 10 m from 28 MHz | A key-up can put out several watts at any step. ([5](05-transmitting.md)) |
 | Receive | The S-meter isn't checked against a known signal. Noise reduction hasn't been listened to. Some frequencies show birdies, and the waterfall shows marks while you tune. ([9](09-troubleshooting.md)) |
 | Settings app | Seen on a radio, with drawing faults on some screens. The rows added since test.11 are built, not seen. ([4](04-settings.md)) |
-| Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026, receive only; sending them on the radio has not been tried. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 10,800 words. ([7](07-modes-and-apps.md)) |
+| Digital modes | PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026, receive only; sending them on the radio has not been tried, JS8 messages written on the radio's own keys included. Those keys type no accented letters, and the text INFO sends can't be changed. CW heard nothing in that run, and RTTY, PSK31 and APRS were not run. The JS8 word list stops at 13,800 words and the grid squares; any other word shows as "?". ([7](07-modes-and-apps.md)) |
 | The USB audio panel | Its rows drive nothing yet. ([3](03-keys-and-screens.md)) |
 | Sideband choice for digital modes | It works, but the choice is lost at power-off. ([7](07-modes-and-apps.md)) |
 | Channels | A channel's power step can come back stale after an older build changes it. ([9](09-troubleshooting.md)) |
@@ -31,7 +31,6 @@ Not in any build. The pull request's number is the source.
 |---|---|
 | One power setting in watts, from the per-unit power table | #66 |
 | Holds 80 m to about 20 W at the top step | #50 |
-| Recalls a channel's saved mode and side exactly, and its follow-ups | #98, #108 |
 | Drives the tuner's relays; tunes by the TX frequency; tunes at the band's readable power step; keeps a tune's best set on a time stop; starts auto tune only from a reading of at least 0.25 W forward; arms auto tune at SWR 2.0 on a short TUNE press, never after a CAT, app, digital or beacon transmission | #113, #104, #133, #138, #135, #233 |
 | The meter: HF correction curve, the power average restarting at each key-up, shown watts from a bench fit | #107, #163, #198 |
 | FX.25 and IL2P on packet, send off by default | #170, #179 to #183 |

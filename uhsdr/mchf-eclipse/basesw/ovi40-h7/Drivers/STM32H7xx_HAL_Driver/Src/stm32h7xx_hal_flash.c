@@ -123,7 +123,11 @@
 /** @addtogroup FLASH_Private_Constants
   * @{
   */
+#if defined(PMR171_BOARD)
+#define FLASH_TIMEOUT_VALUE       ((uint32_t)3000U) /* review-362 M3: as stm32h7xx_hal_flash_ex.c */
+#else
 #define FLASH_TIMEOUT_VALUE       ((uint32_t)50000U)/* 50 s */
+#endif
 /**
   * @}
   */         

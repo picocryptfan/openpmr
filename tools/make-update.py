@@ -18,6 +18,7 @@ import sys
 
 APP_BASE = 0x08020000
 APP_END = 0x08140000          # end of sector 9; sectors 10-15 are never ours to erase by stick
+CRASH_MARK = b"PMR171 CRASH TEST IMAGE"   # firmware-pmr171-crash only (pmr171_fault.c)
 SECTOR = 0x20000              # 128 KB sectors, sector 0 at 0x08000000
 FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000   # the bootloader's range; we require strictly inside it
@@ -27,6 +28,8 @@ BOOT_MAX = 0x1E0000           # the bootloader refuses a file above this (error 
 def check(img):
     """Returns (padded image, list of problems)."""
     errs = []
+    if CRASH_MARK in img:
+        errs.append("this is the crash test image: it stops at start-up on purpose")
     if len(img) < 8:
         return img, ["image too short for a vector table (%d bytes)" % len(img)]
     sp, reset = struct.unpack_from("<II", img, 0)

@@ -3,17 +3,56 @@
  * reason has a text that fits the message line and a PTT_STATE code of its own,
  * and every TX policy and TX protection refusal maps to one. */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "txrefuse.h"
 
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
 
+/* fix-328: the codes from 48 that docs/protocol.md names in PTT_STATE's third byte:
+ * "48 broadcast FM open", then each ", NN " up to " A key-up refused".  1 found, -1 not. */
+static int docs_codes(uint8_t in[256])
+{
+    FILE *f = fopen("../docs/protocol.md", "r");
+    if (!f)
+        f = fopen("docs/protocol.md", "r");
+    if (!f)
+        return -1;
+    static char line[32768];
+    int found = -1;
+    while (fgets(line, sizeof line, f)) {
+        const char *a = strstr(line, "48 broadcast FM open");
+        if (!a)
+            continue;
+        const char *e = strstr(a, " A key-up refused");
+        if (!e)
+            break;
+        in[48] = 1;
+        found = 1;
+        for (const char *p = a; p < e; p++) {
+            if (p[0] == ',' && p[1] == ' ' && p[2] >= '0' && p[2] <= '9') {
+                char *q;
+                const long v = strtol(p + 2, &q, 10);
+                if (*q == ' ' && v >= 48 && v < 256)
+                    in[v] = 1;
+            }
+        }
+        break;
+    }
+    fclose(f);
+    return found;
+}
+
 int main(void)
 {
     uint8_t seen[256] = { 0 };
     for (int r = TXR_NONE + 1; r < TXR_COUNT; r++) {
         const char *t = txr_text((txr_reason_t)r);
+        if (r > TXR_TUNER_RELAYS && !t[0]) {   /* fix-328: a gap, a code another branch holds */
+            CHECK(txr_wire((txr_reason_t)r) == 0 && !txr_screen((txr_reason_t)r));
+            continue;
+        }
         CHECK(t[0] != 0);
         CHECK(strlen(t) <= TXR_TEXT_MAX);
         CHECK(!strncmp(t, "TX off: ", 8) || !strcmp(t, "TX lock is on"));
@@ -26,6 +65,16 @@ int main(void)
             CHECK(strcmp(t, txr_text((txr_reason_t)q)) != 0);   /* each text says one thing */
     }
     CHECK(txr_text(TXR_NONE)[0] == 0 && txr_wire(TXR_NONE) == 0 && !txr_screen(TXR_NONE));
+    {   /* fix-328: every code from 48 is in docs/protocol.md, and the docs name no other */
+        uint8_t in_docs[256] = { 0 };
+        CHECK(docs_codes(in_docs) == 1);
+        for (int w = 48; w < 256; w++)
+            if (seen[w] != in_docs[w]) {
+                printf("code %d: firmware %d, docs/protocol.md %d\n", w, seen[w], in_docs[w]);
+                fails++;
+            }
+        CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_CAT_IDLE) == 69);
+    }
     CHECK(txr_text(TXR_COUNT)[0] == 0 && txr_wire(TXR_COUNT) == 0 && !txr_screen(TXR_COUNT));
     /* the TX policy: the same numbers, so PTT_STATE's code is the txp_result_t the app knows */
     CHECK(txr_from_txp(TXP_OK) == TXR_NONE);
@@ -74,6 +123,8 @@ int main(void)
           && txr_screen(TXR_TUNER_RELAYS));   /* relay-gate */
     CHECK(txr_wire(TXR_TUNER_PINS) == 65 && !strcmp(txr_text(TXR_TUNER_PINS), "TX off: relay pins mismatch")
           && txr_screen(TXR_TUNER_PINS));   /* relay-follow-2 */
+    CHECK(txr_wire(TXR_RESCUE_START) == 72 && !strcmp(txr_text(TXR_RESCUE_START), "TX off: crashed, turn off and on")
+          && txr_screen(TXR_RESCUE_START));   /* boot-rescue */
     CHECK(txr_screen(TXR_FM_OPEN) && txr_screen(TXR_FREQ) && txr_screen(TXR_TX_DISABLED) && txr_screen(TXR_BUSY));
     CHECK(!txr_screen(TXR_HOP) && !txr_screen(TXR_CRYPT));
     /* tx-fix-2: a TX switching step failed at key-up: 54, on the screen */
@@ -91,8 +142,15 @@ int main(void)
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
     CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
+    CHECK(txr_wire(TXR_FDV_SHUT) == 75 && !strcmp(txr_text(TXR_FDV_SHUT), "TX off: 700D shut, use 1600")
+          && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
+    /* cat-tx-idle: a quiet USB FT-817 CAT key-up: 69, its own text on the screen */
+    CHECK(txr_wire(TXR_CAT_IDLE) == 69 && !strcmp(txr_text(TXR_CAT_IDLE), "TX off: no CAT poll for 120 s")
+          && txr_screen(TXR_CAT_IDLE));
+    CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
+          && txr_screen(TXR_PTT_LATE));   /* fix-376 */
     printf("test_txrefuse: %s\n", fails ? "FAIL" : "ok");
     return fails != 0;
 }

@@ -1,4 +1,5 @@
-# Old UHSDR symbols that must never be linked into the PMR-171 image (tools/check-legacy-symbols.sh,
+# Symbols that must never be linked into the PMR-171 image: old UHSDR code, and the C library's double
+# maths and number reader (the last part) (tools/check-legacy-symbols.sh,
 # run by tools/build-uhsdr.sh). One name per line, then the part of docs/legacy-purge-plan.md § 1
 # it came from. Name data and functions LTO can't inline away; a GCC suffix (.part.0) is ignored.
 # M1: the old meters (legacy-guard)
@@ -180,3 +181,13 @@ UiRotaryEncoderInit                 K2
 RttyDecoder_demodulator             A2
 CwDecode_Filter_Set                 A2
 psk_varicode                        A2
+# L1: the C library's number reader and its double pow, log and log10: about 18 KB of bank 1 for a few calls.
+# Use powf, logf, log10f, pow10f, or roots and products; for text, sat_num (firmware/sat/sat.c). A call of
+# strtof, atof, a float scanf, pow10 or exp10 links them too.
+strtod                              L1
+_strtod_l                           L1
+pow                                 L1
+__pow_log_data                      L1
+log                                 L1
+__log_data                          L1
+log10                               L1

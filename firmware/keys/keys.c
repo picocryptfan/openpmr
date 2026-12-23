@@ -119,6 +119,27 @@ keys_event_t keys_panel_only(const keys_state_t *s, keys_event_t ev)
     return ev;
 }
 
+void keys_held_init(keys_held_t *h)
+{
+    h->up = 0;                       /* not known yet: every key released first */
+    h->last = 0xfffffffful;          /* so the first scan is a change: one scan is not the debounce time */
+    h->same_ms = 0;
+}
+
+uint32_t keys_held_first(keys_held_t *h, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms)
+{
+    if (raw != h->last) {
+        h->last = raw;
+        h->same_ms = 0;
+    } else {
+        const uint32_t m = (uint32_t)h->same_ms + dt_ms;
+        h->same_ms = (uint16_t)(m > 0xffffu ? 0xffffu : m);
+    }
+    if (h->same_ms >= t->debounce_ms)
+        h->up |= ~raw;               /* released for the debounce time: its next press counts */
+    return raw & h->up;
+}
+
 uint32_t keys_swd_step(keys_swd_t *k, uint32_t word, int *clear, const keys_timing_t *t, uint16_t dt_ms)
 {
     const int idle = k->left_ms == 0u;     /* up for a whole scan before the next key goes down */
@@ -251,6 +272,15 @@ void keys_tap_poll(keys_tap_t *t, int down, uint16_t debounce_ms)
         if (down)
             t->seen++;
     }
+}
+
+int keys_tap_held0(uint8_t *wait, keys_tapscan_t *k, uint32_t seen, int level)
+{
+    if (!*wait)
+        return 0;
+    k->taken = seen;
+    *wait = level != 0;
+    return *wait;
 }
 
 int keys_tap_level(keys_tapscan_t *k, uint32_t seen, int level, int stable_down)

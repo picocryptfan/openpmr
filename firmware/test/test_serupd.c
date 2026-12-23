@@ -32,9 +32,37 @@ static void t_handoff(void)
     CHECK(h.link == FW_LINK_USB && h.battery_mv == 0xFFFFu, "handoff: USB, the battery capped");
 }
 
+/* the confirm's Yes: the save once before the handoff (the writer, whose first erase is the update's first),
+ * none in stock mode */
+static char ylog[8];
+static unsigned ylen;
+static int y_writer, y_fail;
+static void y_put(char c) { if (ylen < sizeof ylog - 1) ylog[ylen++] = c; }
+static int y_ready(void *x) { (void)x; return y_writer; }
+static int y_save(void *x) { (void)x; y_put('S'); return y_fail; }
+static void y_saved(void *x, int ok) { (void)x; y_put(ok ? 'k' : 'f'); }
+static void y_handoff(void *x) { CHECK(x == ylog, "yes: the handoff gets ctx"); y_put('H'); }
+static const char *y_run(int stock, int writer, int fail)
+{
+    const su_yes_hooks_t k = { y_ready, y_save, y_saved, y_handoff, ylog };
+    memset(ylog, 0, sizeof ylog); ylen = 0; y_writer = writer; y_fail = fail;
+    su_yes(stock, &k);
+    return ylog;
+}
+static void t_yes(void)
+{
+    CHECK(!strcmp(y_run(0, 1, 0), "SkH"), "yes, OpenPMR image: one save, told it saved, then the handoff");
+    CHECK(!strcmp(y_run(0, 1, 1), "SfH"), "yes, a failed save: told it failed, the handoff still goes");
+    CHECK(!strcmp(y_run(1, 1, 0), "H"), "yes, stock mode: no save, the handoff");
+    CHECK(!strcmp(y_run(0, 0, 0), ""), "yes, no writer: no save, no handoff");
+    CHECK(!strcmp(y_run(1, 0, 0), ""), "yes, no writer in stock mode: nothing");
+    CHECK(FW_R_NOT_SAVED == 9 && FW_R_SHA == 8, "yes: a failed save's reason is 9, after the writer's 8");
+}
+
 int main(void)
 {
     t_handoff();
+    t_yes();
     for (unsigned i = 0; i < sizeof img; i++) img[i] = (uint8_t)(i * 7u + 3u);
     /* a good image: SP inside the bootloader's window, the reset vector inside sector 1-9's span */
     static uint8_t first[32];

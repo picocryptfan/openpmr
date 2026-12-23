@@ -5,14 +5,57 @@
 
 #include <stdint.h>
 
-#define PMR171_FAULTS_CLOSE 3u   /* faults in a row before the boot is done: the channel store stays closed */
+/* Faults in a row before the boot is done: the channel store stays closed. 2, not 3 (boot-rescue): the start after
+ * SC_LIMIT unfinished ones opens the update writer, so a start-up a damaged store stops needs its try with the
+ * store closed before that, on the third. */
+#define PMR171_FAULTS_CLOSE 2u
+/* RCC_RSR: the supply came on (BORRSTF, PORRSTF); the start before ended with the power, not in a crash. */
+#define PMR171_RSR_POWER_ON (1u << 21 | 1u << 23)
 
 /* From the fault entries: watchdog (normal image), TX to RX, count, reset. */
 void Pmr171Fault_Reset(void) __attribute__((noreturn));
 /* Faults in a row before the boot was done (0 after a power-on). */
 uint32_t Pmr171Fault_BootFaults(void);
+/* RCC_RSR's IWDG1RSTF: the watchdog ended the start before (RM0433 8.7.40, RCC_RSR). */
+#define PMR171_RSR_WATCHDOG (1u << 26)
+/* boot-rescue (firmware/fwwriter/startcount.h): StartCount, once at each start, right after Pmr171Hb_Start, with
+ * RCC_RSR as main found it: 1 when the 3 starts before ended in a fault or a watchdog reset and the update writer
+ * is to open instead (Pmr171Rescue_Open). LoopRan, each main loop pass: the start has finished once the loop has
+ * run 10 minutes, and a crash after that counts from 1. StartsClear, before each restart or power-off somebody
+ * asked for, and each update: none of them is a crash. */
+int Pmr171Fault_StartCount(uint32_t rcc_rsr);
+void Pmr171Fault_LoopRan(uint32_t ms);
+void Pmr171Fault_StartsClear(void);
+/* 1: the rescue started the radio by itself, with nobody there: no key-up until this start has finished. */
+int Pmr171Fault_TxHeld(void);
+/* How the start before ended (DIAG section 0's last word): anything else, a fault, the watchdog, or the rescue in between. */
+enum { PMR171_END_OTHER = 0, PMR171_END_FAULT = 1, PMR171_END_WATCHDOG = 2, PMR171_END_RESCUE = 3 };
+uint32_t Pmr171Fault_LastEnd(void);
+uint32_t Pmr171Fault_Openings(void);          /* the rescues in a row, this one too */
+/* The model the settings gave, kept over resets for a rescue, which reads no settings; none: not known since power-on. */
+void Pmr171Fault_BoardSet(uint8_t model);
+uint8_t Pmr171Fault_Board(uint8_t none);
 /* The boot got through: the count starts over (unless the store was closed). */
 void Pmr171Fault_BootDone(void);
+/* A word kept in the DTCM across a reset (a fault, the stall guard, the watchdog), not across a loss of
+ * its power: what a sender that starts by itself has on the air (pmr171_aprs_glue.c), 0 for nothing.
+ * TxMark reads 0 when the words hold no mark (a cold start). RAM only: no flash, safe while keyed. */
+void Pmr171Fault_TxMarkSet(uint32_t what);
+uint32_t Pmr171Fault_TxMark(void);
+/* Two more marks of the same kind, each in words of its own. "A transmission was running": the TX switch sets
+ * it at every key-up, whatever its source, before the key-up's steps, and clears it once the unkey's have run
+ * (pmr171_txswitch_glue.c). KeyedAtReset: 1 when the words held it before this run's first key-up; the first
+ * KeyedMark or KeyedAtReset reads them, so a key-up before VOX's first tick can't hide it. KeyedAtResetDone:
+ * judged, the words cleared unless keyed now. "VOX is locked until it is turned off" (pmr171_vox_glue.c). */
+void Pmr171Fault_KeyedMark(int on);
+int Pmr171Fault_KeyedAtReset(void);
+void Pmr171Fault_KeyedAtResetDone(void);
+void Pmr171Fault_VoxLockMark(int on);
+int Pmr171Fault_VoxLockAtReset(void);
+/* diag-link, DIAG section 0: [0] faults in a row, before a start was done, that this start found; then the
+ * heartbeat's fault record: marker (0xFA17FA17 or 0), PC, LR, CFSR, HFSR, BFAR, IPSR. */
+#define PMR171_FAULT_WORDS 8u
+void Pmr171Fault_Words(uint32_t w[PMR171_FAULT_WORDS]);
 /* The IWDG a fault started is stopped by the system reset that follows (device check 5 Dec 2026,
  * tools/swd/iwdg-survive.tcl; an earlier note here said the opposite):
  * WdgBoot, from Pmr171Hb_Start, refreshes it and, with the fault path's mark in the DTCM,

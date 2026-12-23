@@ -100,6 +100,7 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
     if (r->run == FXR_IDLE) return FXR_NONE;
     if (!in->link_up) return halt(r, FXR_S_LINK_LOST);
     if (in->ms - r->last_cmd >= r->wd_ms) return halt(r, FXR_S_WATCHDOG);
+    if (in->ptt) return halt(r, FXR_S_PTT);
     if (in->other) return halt(r, FXR_S_OTHER);
     const int64_t slot = fx_slot_of((enum fx_mode)r->mode, in->utc_ms);
     const uint32_t into = (uint32_t)fx_ms_into((enum fx_mode)r->mode, in->utc_ms), late = fx_run_late_ms(r->mode);
@@ -113,7 +114,10 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
         if (slot == r->slot_seen || fx_parity(slot) != r->parity) return FXR_NONE;
         if (into > late) { r->slot_seen = slot; return FXR_NONE; }      /* too late in this one: the next */
         if (r->how != FXR_TEXT && in->decoding && into < late / 2u) return FXR_NONE;   /* the reply first */
+        if (in->wait) return FXR_NONE;    /* this slot if it still allows it after the stop, else the next */
         r->slot_seen = slot;
+        r->seq0 = r->seq;
+        r->held = 0;
         if (r->how != FXR_TEXT && !fx_seq_tx(&r->seq, slot, r->text)) {
             if (r->seq.state < FXS_CQ || r->seq.state > FXS_73) return halt(r, FXR_S_DONE);
             return FXR_NONE;
@@ -122,11 +126,22 @@ static enum fxr_act tick(struct fx_run *r, const struct fx_run_in *in, uint32_t 
         r->run = FXR_KEYING;
         return FXR_KEY;
     case FXR_KEYING:
-        if (slot != r->slot || into > late) return halt(r, FXR_S_LATE);
+        if (in->wait && !in->tx_on && !in->pending) r->held = 1;
+        if (slot != r->slot || into > late) {
+            if (!r->held || in->tx_on) return halt(r, FXR_S_LATE);
+            r->seq = r->seq0;             /* the stop took this slot: the same again in the next */
+            r->run = FXR_WAIT;
+            return FXR_NONE;
+        }
         if (in->tx_on) {
             *lead_ms = into < FXR_START_MS ? FXR_START_MS - into : 0u;
             r->run = FXR_SENDING;
             return FXR_AUDIO;
+        }
+        if (r->held) {
+            if (in->wait) return FXR_NONE;
+            r->held = 0;
+            return FXR_KEY;
         }
         if (!in->pending) return halt(r, FXR_S_REFUSED);
         return FXR_NONE;

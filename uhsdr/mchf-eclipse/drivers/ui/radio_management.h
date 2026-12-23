@@ -137,6 +137,8 @@ uint8_t RadioManagement_PowerStepStock(void);     /* steps-30-fix: the stock's t
 uint8_t RadioManagement_PowerStepShown(void);
 bool RadioManagement_SetPowerStep(uint8_t step);   /* pa-panel: the link's STATE_SET and the PA panel; false when not in steps */
 uint8_t RadioManagement_PowerStep(void);
+uint8_t RadioManagement_PowerStepUse(uint8_t set);     /* tuner-floor: the step in use for a kept one, raised to the tuner's floor */
+uint8_t RadioManagement_PowerStepDrive(uint8_t set);   /* tuner-floor: and as the mode drives it (AM's hold, the top) */
 
 typedef struct
 {
@@ -336,8 +338,18 @@ extern const cw_mode_map_entry_t cw_mode_map[];
 // SWR/Power meter
 extern SWRMeter                    swrm;
 
+#ifdef PMR171_BOARD
+bool RadioManagement_TxWait(uint32_t *seen); // page-roll: TxStale for a sender with a time of its own; see there
+bool RadioManagement_TxStale(void); // page-roll: 1: a key-up asked now may be from before an erase ended; the first look drops what came in
+#endif
 inline bool RadioManagement_IsTxDisabled()
 {
+#ifdef PMR171_BOARD
+    if (RadioManagement_TxStale())
+    {
+        return true; // every link, the tune and the sweep: refused as with TX disabled, for the few ms
+    }
+#endif
     return (ts.tx_disable > 0);
 }
 
@@ -377,6 +389,9 @@ void RadioManagement_SetPaBias(void);
 #endif
 bool RadioManagement_CalculateCWSidebandMode(void);
 void RadioManagement_SetDemodMode(uint8_t new_mode);
+#ifdef PMR171_BOARD
+bool RadioManagement_ModeNeedsTranslation(uint8_t mode);   /* CW, AM, FM: the mode set turns "Freq. translation" on */
+#endif
 void RadioManagement_HandleRxIQSignalCodecGain(void);
 const cw_mode_map_entry_t* RadioManagement_CWConfigValueToModeEntry(uint8_t cw_offset_mode);
 uint8_t RadioManagement_CWModeEntryToConfigValue(const cw_mode_map_entry_t* mode_entry);
@@ -400,12 +415,17 @@ void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOnLine(void); // the mic's PTT or the paddle
 void RadioManagement_Request_TxOnVox(void);  // VOX: the stock's PTT source 2 as CAT's (0x0806bf82)
 void RadioManagement_Request_TxOnPaddle(void); // the dit or dah paddle: the last key-up's PTT source (vu-exp2)
-void RadioManagement_Request_TxOnCat(void);  // CAT's PTT: the stock's PTT source 2, exp 1 bits 8-10 not written
+bool RadioManagement_Request_TxOnCat(void);  // 1 taken, 0 refused (no PTT flag stays set for it); CAT's PTT: the stock's PTT source 2, exp 1 bits 8-10 not written
+void RadioManagement_Request_TxOnKeyboard();   // a USB keyboard's F1, until F2
+bool RadioManagement_KeyboardLetGo();          // no USB keyboard: true once if its F1 still held TX, for F2's stop
 uint8_t RadioManagement_KeyUpBy(void);       // PMR-171: the last key-up's txsw_by_t, latched at the switch to TX
 #ifdef PMR171_PANELSIM
 void RadioManagement_SimSetKeyUpBy(uint8_t by); // panelsim only: a scene's key-up source
 #endif
 void RadioManagement_Request_TxOff(void);
+#ifdef PMR171_BOARD
+void RadioManagement_Request_TxOffCmd(void); // CAT's or the app's TX-off: as above, and VOX is locked until it is turned off
+#endif
 
 bool RadioManagement_SwitchTxRx_Possible(void);
 #ifdef PMR171_BOARD
@@ -420,12 +440,12 @@ inline void RadioManagement_ToggleVfoMem()
     ts.vfo_mem_flag = ! ts.vfo_mem_flag;
 }
 
-inline bool is_demod_rtty()
+static inline bool is_demod_rtty()
 {
 	return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY;
 }
 
-inline bool is_demod_psk()
+static inline bool is_demod_psk()
 {
 	return ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK;
 }

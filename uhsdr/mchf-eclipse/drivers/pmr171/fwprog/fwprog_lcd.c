@@ -62,7 +62,7 @@ static void fill(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint16_t c)
     cs(0);
 }
 
-void fpl_init(void)
+static void spi_on(void)
 {
     cs(0);
     SPI2->CR1 &= ~SPI_CR1_SPE;
@@ -72,7 +72,31 @@ void fpl_init(void)
     SPI2->IFCR = 0xFFFFFFFFu;
     SPI2->CR1 |= SPI_CR1_SPE;
     SPI2->CR1 |= SPI_CR1_CSTART;
+}
+
+void fpl_init(void)
+{
+    spi_on();
     fill(0, 0, W, 240, BG);
+}
+
+/* a software reset, then the table (pmr171_panel_start.h): command, count, data; ST7789_DELAY, ms; ST7789_END */
+void fpl_panel(const uint8_t *t, uint32_t len)
+{
+    const uint8_t *end = t + len;
+    spi_on();
+    cs(1); cmd(0x00); cmd(0x01); spi_flush(); cs(0);
+    fp_delay_ms(150);
+    while (t + 1 < end && *t != 0x00) {
+        if (*t == 0xFF) { fp_delay_ms(t[1]); t += 2; continue; }
+        cs(1);
+        cmd(0x00);
+        cmd(t[0]);
+        for (uint32_t i = 0; i < t[1]; i++) spi_put(t[2 + i]);
+        spi_flush();
+        cs(0);
+        t += 2 + t[1];
+    }
 }
 
 static const uint8_t *glyph(char ch)

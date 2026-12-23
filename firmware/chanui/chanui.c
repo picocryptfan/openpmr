@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "memmap.h"
+#include "keys.h"
 #include "oproto.h"
 #include "cat_proto.h"
 
@@ -411,6 +412,23 @@ static enum chanui_act edit(struct chanui *u, int delta)
     return chanui_edit(u->cur, u->item, delta) ? CUI_A_REFUSED : CUI_A_RECALL;
 }
 
+/* chan-fix: here, not in the glue, so the host tests check the map. BAND counts only held, A/B only
+ * pressed; any other key reaches chanui only in a scan (uikeys.c uk_route), where it stops it. */
+uint8_t chanui_key_of(uint8_t code, bool is_long)
+{
+    switch (code) {
+    case KEY_BAND:  return is_long ? (uint8_t)CUI_K_AF_LONG : 0xFFu;
+    case KEY_UP:    return is_long ? (uint8_t)CUI_K_UP_LONG : (uint8_t)CUI_K_UP;
+    case KEY_DOWN:  return is_long ? (uint8_t)CUI_K_DOWN_LONG : (uint8_t)CUI_K_DOWN;
+    case KEY_LEFT:  return is_long ? (uint8_t)CUI_K_LEFT_LONG : (uint8_t)CUI_K_LEFT;
+    case KEY_RIGHT: return is_long ? (uint8_t)CUI_K_RIGHT_LONG : (uint8_t)CUI_K_RIGHT;
+    case KEY_MENU:
+    case KEY_KNOB:  return is_long ? (uint8_t)CUI_K_MENU_LONG : (uint8_t)CUI_K_MENU;
+    case KEY_AB:    return is_long ? 0xFFu : (uint8_t)CUI_K_AB;
+    default:        return (uint8_t)CUI_K_OTHER;
+    }
+}
+
 enum chanui_act chanui_key(struct chanui *u, uint8_t key)
 {
     if (u->scanning) {
@@ -422,6 +440,7 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
     u->last_stop = SCAN_STOP_NONE;
     if (u->list && key == CUI_K_AF_LONG) return list_close(u);
     if (u->list && key == CUI_K_AB) return list_vfo(u);
+    if (key == CUI_K_AB && u->state != CUI_VFO) { u->state = CUI_VFO; return CUI_A_LEAVE; }   /* chan-fix: from the pick, name entry and menus too */
     const int ud = key == CUI_K_UP || key == CUI_K_UP_LONG ? 1 : key == CUI_K_DOWN || key == CUI_K_DOWN_LONG ? -1 : 0;
     const int lr = key == CUI_K_RIGHT_LONG ? 1 : key == CUI_K_LEFT_LONG ? -1 : 0;
     switch (u->state) {
@@ -524,6 +543,8 @@ enum chanui_act chanui_key(struct chanui *u, uint8_t key)
             u->state = CUI_CHAN;
             return CUI_A_RECALL;
         }
+        if (key != CUI_K_LEFT && key != CUI_K_LEFT_LONG && key != CUI_K_AF_LONG)
+            return CUI_A_NONE;   /* fix-359-2: only what the line says: MENU yes, LEFT no (and BAND held, back as everywhere) */
         u->state = CUI_MENU;
         return CUI_A_DRAW;
     }
@@ -600,6 +621,16 @@ static void name_of(uint16_t idx, char out[CHAN_NAME_LEN + 1])
         for (unsigned i = 0; i < CHAN_NAME_LEN && r->name[i] >= 0x20 && r->name[i] < 0x7F; i++) out[i] = r->name[i];
 }
 
+/* chan-fix: the keys' hint after the text, only when it fits whole */
+#define CUI_HINT_SCAN "L:down R:up"
+#define CUI_HINT_CHAN "MENU: menu"   /* A/B is on the key line (chanui_bar) */
+#define CUI_HINT_MAX  32u   /* fix-359: the whole characters of the 16 px font (9.625 px) on the 320 px line, from x 4 */
+static void hint(char *t, size_t n, const char *sep, const char *h)
+{
+    const size_t l = strlen(t);
+    if (l + strlen(sep) + strlen(h) <= CUI_HINT_MAX) snprintf(t + l, n - l, "%s%s", sep, h);
+}
+
 uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE + 1], int *cursor)
 {
     char t[96], v[32], nm[CHAN_NAME_LEN + 1];
@@ -615,12 +646,13 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
     case CUI_VFO:
         label[0] = 0;
         if (u->scanning) {
-            snprintf(t, sizeof t, "SCAN %s %s", u->scan_chan ? "channels" : "band", u->scan_dir > 0 ? "up" : "down");
+            snprintf(t, sizeof t, "SCAN %s %s", u->scan_chan ? "chans" : "band", u->scan_dir > 0 ? "up" : "down");
             if (u->scan_hz) {
                 const size_t n = strlen(t);
                 snprintf(t + n, sizeof t - n, " %lu.%03lu.%03lu", (unsigned long)(u->scan_hz / 1000000u),
                          (unsigned long)(u->scan_hz / 1000u % 1000u), (unsigned long)(u->scan_hz % 1000u));
             }
+            hint(t, sizeof t, " ", CUI_HINT_SCAN);   /* which arrow does what (the owner) */
             colour = CUI_C_SCAN;
         }
         else if (*stop) snprintf(t, sizeof t, "Scan stopped: %s", stop);
@@ -630,17 +662,20 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         uint8_t e[CHAN_EXT_SIZE];
         ext_read(u->cur, e);
         name_of(u->cur, nm);
-        snprintf(t, sizeof t, "%s%-12s%s%s%s%s%s%s%s%s", u->scanning ? "SCAN " : "", nm,
+        snprintf(t, sizeof t, "%s%s %s%s%s%s%s%s%s%s%s", u->scanning ? "SCAN " : "", label, nm,   /* chan-fix: the number here, not at UHSDR's memory label */
+                 (r->flags & CHAN_FLAG_TX_OFF) ? " TXOFF" : "",   /* first: the number leaves room for it on every line */
                  r->tx_hz && r->tx_hz != r->rx_hz ? " SPL" : "", r->tx_ctcss || r->rx_ctcss ? " TON" : "",
-                 e[CHANUI_EXT_DCS] ? " DCS" : "", (r->flags & CHAN_FLAG_SKIP) ? " SKP" : "", (r->flags & CHAN_FLAG_TX_OFF) ? " TXOFF" : "",
+                 e[CHANUI_EXT_DCS] ? " DCS" : "", (r->flags & CHAN_FLAG_SKIP) ? " SKP" : "",
                  r->_pre[0x26] ? " DMR" : "", *stop ? " stop: " : "", stop);
+        hint(t, sizeof t, "  ", u->scanning ? CUI_HINT_SCAN : CUI_HINT_CHAN);
         if (u->scanning) colour = CUI_C_SCAN;
         break;
     }
     case CUI_PICK:
         name_of(u->pick, nm);
-        snprintf(t, sizeof t, "Store VFO here? %s", chanui_in_use(u->pick) ? nm : "(empty)");
-        if (chanui_in_use(u->pick) && !nm[0]) snprintf(t, sizeof t, "Store VFO here? (in use)");
+        if (chanui_in_use(u->pick)) snprintf(t, sizeof t, "Replace %s%s%s?", label, nm[0] ? " " : "", nm);   /* fix-359-2: it says what goes */
+        else snprintf(t, sizeof t, "Store in %s? (empty)", label);
+        hint(t, sizeof t, "  ", "MENU: yes");
         colour = CUI_C_PICK;
         break;
     case CUI_NAME:
@@ -653,11 +688,11 @@ uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE
         snprintf(t, sizeof t, "%s %-8s %s", u->state == CUI_EDIT ? "Edit" : "Menu", item_names[u->item], v);
         break;
     case CUI_CONFIRM:
-        snprintf(t, sizeof t, "%s %s? MENU yes, any key no", u->confirm == CUI_I_SAVE ? "Save over" : "Clear", label);
+        snprintf(t, sizeof t, "%s %s? MENU yes, LEFT no", u->confirm == CUI_I_SAVE ? "Save over" : "Clear", label);
         break;
     case CUI_LIST:
-        snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go to it  RIGHT menu  LEFT close"
-                                                          : "MENU save the VFO here  LEFT close");
+        snprintf(t, sizeof t, "%s", chanui_in_use(u->cur) ? "MENU go  RIGHT menu  LEFT close  A/B VFO"
+                                                          : "MENU save the VFO  LEFT close  A/B VFO");
         break;
     }
     t[CHANUI_LINE] = 0;
@@ -752,4 +787,29 @@ uint16_t chanui_gone(struct chanui *u)
     u->cur = (uint16_t)n;
     u->state = CUI_CHAN;
     return u->cur;
+}
+
+const char *const *chanui_bar(const struct chanui *u, unsigned *n)
+{
+    static const char *const scan[] = { "◀", "down", "▶", "up", "any other", "stop" };
+    static const char *const chan[] = { "knob", "ch", "▶", "save", "hold ▶", "scan", "A/B", "VFO" };   /* MENU is on the channel's own line; 32 bytes fit in 3 or 4 pairs */
+    static const char *const pick[] = { "knob", "ch", "MENU", "save here", "◀", "back", "A/B", "VFO" };
+    static const char *const name[] = { "knob", "pick", "◀▶", "move", "MENU", "save", "A/B", "VFO" };
+    static const char *const menu[] = { "knob", "row", "MENU", "change", "◀", "back", "A/B", "VFO" };
+    static const char *const edit[] = { "knob", "value", "MENU", "done", "A/B", "VFO" };
+    static const char *const ask[] = { "MENU", "yes", "◀", "no", "A/B", "VFO" };
+#define BAR(a) (*n = (unsigned)(sizeof a / sizeof a[0] / 2u), a)
+    *n = 0;
+    if (u->scanning) return BAR(scan);
+    if (u->list) return NULL;
+    switch (u->state) {
+    case CUI_CHAN:    return BAR(chan);
+    case CUI_PICK:    return BAR(pick);
+    case CUI_NAME:    return BAR(name);
+    case CUI_MENU:    return BAR(menu);
+    case CUI_EDIT:    return BAR(edit);
+    case CUI_CONFIRM: return BAR(ask);
+    default:          return NULL;
+    }
+#undef BAR
 }

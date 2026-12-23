@@ -7,6 +7,8 @@
 #include <math.h>
 #include <time.h>
 #include "uhsdr_board.h"
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
 struct stub_ts ts;
 struct stub_df df;
 struct stub_dwt stub_dwt;
@@ -18,7 +20,7 @@ bool Board_PttDahLinePressed(void) { return ptt; }
 bool Board_DitLinePressed(void) { return false; }
 static int ton, toff, ctl = 1, pol;
 void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; }
-void RadioManagement_Request_TxOff(void) { toff++; }
+void RadioManagement_Request_TxOff(void) { toff++; if (ky_on) { ts.ptt_req = false; ts.tx_stop_req = true; } }
 int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
@@ -275,6 +277,12 @@ int main(void)
     reset(); keyup("HELLO"); ts.tune = true; dropped(__LINE__, 1);                   /* TUNE */
     reset(); keyup("HELLO"); ts.txrx_mode = TRX_MODE_RX; dropped(__LINE__, 1);       /* a protection, the TX timer */
     reset(); keyup("HELLO"); Pmr171Olivia_Close(); dropped(__LINE__, 1);             /* Olivia off (pmr171_ft8_glue.c) */
+    /* ptt-stops-send: the mic's PTT as a stop lets TX go too, on the air and asked for; held text isn't a send */
+    reset(); CHECK(!Pmr171Olivia_Sending()); keyup("HELLO"); CHECK(Pmr171Olivia_Sending());
+    Pmr171Olivia_PttStop(); CHECK(ov_audio == 1u); dropped(__LINE__, 1); CHECK(!Pmr171Olivia_Sending());
+    reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); CHECK(Pmr171Olivia_Sending()); (void)poll(&m);
+    CHECK(Pmr171Olivia_Sending() && ts.ptt_req); Pmr171Olivia_PttStop(); dropped(__LINE__, 1);
+    reset(); CHECK(Pmr171Olivia_Send(1, 0, U("AB"), 2) == 0); CHECK(!Pmr171Olivia_Sending());
     /* 5: stops before TX is up */
     reset(); CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("AB"), 2) == 0); (void)poll(&m);
     now_ms += OV_WAIT_MS; dropped(__LINE__, 1);                                      /* TX refused */
@@ -289,6 +297,20 @@ int main(void)
     case_key();
     case_take();
     printf("olivia tx: %.0f ns a 32-sample block mean, %.0f max (host)\n", blk_n ? blk_ns / blk_n : 0.0, blk_max);
+    test_key_ups();
     printf("test_olivia_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
+
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_OLIVIA
+#include "pttkey.h"
+static void olv_pass(void)
+{
+    struct oproto_msg m;
+    float pk = 0;
+    (void)Pmr171Olivia_Poll(now_ms, &m);
+    if (ts.txrx_mode == TRX_MODE_TX) (void)air(96, &pk);
+}
+static bool st_olv(void) { reset(); return Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("HELLO"), 5) == 0; }
+static void test_key_ups(void) { ky_steps("Olivia", st_olv, olv_pass); }

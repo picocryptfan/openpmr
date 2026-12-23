@@ -49,6 +49,8 @@ static int scanning;   /* review-260b 1: Pmr171ChanUi_Scanning */
 static __attribute__((unused)) int Pmr171ChanUi_Scanning(void) { return scanning; }
 static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171ChanUi_KeyUpWait is a scan or that */
 static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
+static const char *over;   /* fix-364c: tune_over's text, the tune step over the user's Watt protection */
+static const char *tune_over(uint32_t hz) { (void)hz; return over; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -329,6 +331,18 @@ int main(void)
               say ? say : "started");
     }
     waiting = 0;
+    /* fix-364c: the tune step over the user's Watt protection: refused, nothing moved; the auto trigger says it once */
+    fresh();
+    over = "Tune needs 5 W: see Watt protection";
+    {
+        const char *say = start_tune(14200000u);
+        CHECK(say == over && pend_start == 0 && forgets == 0, "a tune over Watt protection: refused (%s)", say ? say : "started");
+        say = auto_start(14200000u, 0);
+        const char *two = auto_start(14250000u, 0);
+        CHECK(say == over && !two && pend_start == 0 && forgets == 0, "auto over Watt protection: said once (%s, %s)", say ? say : "-", two ? two : "-");
+        auto_no = NULL;
+    }
+    over = NULL;
     fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");

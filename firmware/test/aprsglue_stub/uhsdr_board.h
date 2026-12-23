@@ -12,7 +12,7 @@ enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 typedef struct { int32_t l, r; } AudioSample_t;
 struct stub_ts {
     uint8_t dmod_mode, txrx_mode, tx_disable;
-    bool tune, ptt_req, tx_stop_req;
+    bool tune, ptt_req, tx_stop_req, cw_text_entry;
 };
 extern struct stub_ts ts;
 uint32_t HAL_GetTick(void);

@@ -23,6 +23,7 @@ CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
 IDLE, CONFIRM, REFUSED, ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING = range(10)
 WRITER = {ERASING, RECEIVING, CHECKING, VECTORS, DONE, FAILED, WAITING}
 
+NOT_SAVED = 9   # UPDATE_STATE's reason with the confirm's state: the save before the writer failed
 REASON = {
     1: "it is transmitting. Stop transmitting, then try again",
     2: "a TX request is waiting. Let it go, then try again",
@@ -32,6 +33,7 @@ REASON = {
     6: "the firmware file didn't pass the radio's checks. Use another file",
     7: "the radio's flash gave an error. Write again; if it happens again, use the USB stick",
     8: "the firmware didn't arrive whole. Write again, or write your backup",
+    9: "its settings weren't saved; the update goes on, and changes since the last save are lost",
 }
 ERR_WORDS = {
     Err.UNKNOWN_TYPE: "its firmware doesn't know this message",
@@ -83,6 +85,22 @@ def check_image(data: bytes) -> tuple:
     return not errs, padded[:keep], errs, info
 
 
+MODELS = ("Q900", "AILUNCE", "QR20", "TBR-119", "PMR-119", "SJR-188", "PMR-171", "MX-1000")
+
+
+def model_check(img: bytes, model: int) -> tuple:
+    """(no, ask) from the image's model mark, vector word 7 (firmware/fwwriter/fw_mark.h): no, why it can't be written;
+    ask, what the person must say yes to first. Empty strings for neither."""
+    word = struct.unpack_from("<I", img, 28)[0] if len(img) >= 32 else 0
+    if word >> 8 != 0x4D504F:
+        return "", ("This file doesn't say which model of radio it is for; our older releases and the stock firmware don't. "
+                    "Firmware for another model may not start, and then it takes the USB stick to bring the radio back.")
+    if 0 <= model < 8 and word >> model & 1:
+        return "", ""
+    names = " and the ".join(n for i, n in enumerate(MODELS) if word >> i & 1) or "no model"
+    return f"This firmware is for the {names}, not for this radio ({MODELS[model] if 0 <= model < 8 else f'model {model}'}).", ""
+
+
 def held_sectors(held: int) -> list:
     return [n for n in range(1, 10) if held & (1 << n)]
 
@@ -114,8 +132,8 @@ class LinkLost(OSError):
 
 
 class RadioError(Exception):
-    def __init__(self, code: int, about: int):
-        self.code, self.about = code, about
+    def __init__(self, code: int, about: int, detail: int = 0):
+        self.code, self.about, self.detail = code, about, detail
         super().__init__(ERR_WORDS.get(code, f"error {code}"))
 
 
@@ -129,6 +147,8 @@ def parse_hello_ack(p: bytes) -> dict:
     f = dict(zip(names, struct.unpack_from("<BBHBBIB", p)))
     if len(p) > 11:                                          # 1.3: the release name, n8 then its bytes
         f["release"] = bytes(p[12:12 + p[11]]).decode("utf-8", "replace")
+        if len(p) >= 16 + p[11]:                             # the second capability word, absent from older radios
+            f["caps2"] = struct.unpack_from("<I", p, 12 + p[11])[0]
     return f
 
 
@@ -177,7 +197,7 @@ class Link:
                     return f
                 if m == T.ERROR and (f["about_seq"] == seq and seq is not None or f["about_type"] in about):
                     del self.queue[i]
-                    raise RadioError(f["code"], f["about_type"])
+                    raise RadioError(f["code"], f["about_type"], f["detail"])
             left = end - self.clock.now()
             if left <= 0:
                 return None
@@ -307,6 +327,13 @@ class Updater:
         self.job = {"image": img, "sha": hashlib.sha256(img).digest(), "size": len(img), "release": release}
         return self.job
 
+    def check_model(self, link: Link) -> str:
+        """Refuses another model's image; else what to ask first, "" for nothing."""
+        no, ask = model_check(self.job["image"], link.radio.get("model", 0xFF))
+        if no:
+            raise UpdateError(no + " Nothing was written.", "refused")
+        return ask
+
     def resumable(self, link: Link) -> bool:
         """The radio's writer holds this image: carry on at its next offset, no UPDATE_BEGIN, no backup."""
         st = self.state(link)
@@ -340,6 +367,7 @@ class Updater:
             self.say(words)
 
     def begin(self, link: Link) -> None:
+        self.check_model(link)
         j = self.job
         try:
             st = link.request(T.UPDATE_BEGIN, {"size": j["size"], "sha256": j["sha"], "model": 0xFF, "variant": 0xFF,
@@ -367,7 +395,10 @@ class Updater:
             if left <= 0:
                 raise UpdateError("The radio didn't go ahead with the update, so nothing changed. Run the same "
                                   "command again.", "refused")
-            self.show("the radio shows the update notice: it goes ahead in 5 s (a key on the radio stops it)")
+            if st["reason"] == NOT_SAVED:
+                self.show("The radio says " + reason_words(NOT_SAVED) + ".")
+            else:
+                self.show("the radio shows the update notice: it goes ahead in 5 s (a key on the radio stops it)")
         elif s in (IDLE, REFUSED):
             if not self.ended:                               # after the end: the new firmware, before its HELLO
                 raise UpdateError(state_words(st), "refused")

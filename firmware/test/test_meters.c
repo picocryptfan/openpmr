@@ -949,6 +949,21 @@ int main(void)
         CHECK(ok && (t == temps[i] || t == temps[i] + 1 || (temps[i] < 0 && t == temps[i] + 1)),
               "temp %d: %d (%d)", temps[i], t, ok);
     }
+    /* every average the meter can take (4 reads, then 32): the whole degree the double logarithm gives */
+    for (unsigned d = METERS_TEMP_FIRST; d <= METERS_BAT_SAMPLES; d += METERS_BAT_SAMPLES - METERS_TEMP_FIRST) {
+        unsigned known = 0;
+        for (unsigned k = 1; k <= 4095u * d; k++) {
+            const float a = (float)k / (float)d, u = a / 4096.0f * 2.5f;
+            const float lnr = (float)log((double)(float)(2000.0 * ((double)u / (2.5 - (double)u)) / 10000.0));
+            const float w = 1.0f / (lnr / 3435.0f + (float)(1.0 / 298.15)) - 273.15f;
+            const bool want = w >= -40.0f && w <= 125.0f;
+            int16_t g = -999;
+            const bool ok = meters_temp_c(b, a, &g);
+            known += ok;
+            CHECK(ok == want && (!ok || g == (int16_t)w), "sum %u of %u: %d (%d), %.5f", k, d, g, ok, (double)w);
+        }
+        CHECK(known > 3000u * d, "%u averages of %u in range", known, d);
+    }
     int16_t t = 0;
     CHECK(!meters_temp_c(b, 0.0f, &t), "count 0 is unknown");
     CHECK(!meters_temp_c(b, 4096.0f, &t), "full scale is unknown");

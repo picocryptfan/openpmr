@@ -15,6 +15,7 @@
 #include "uhsdr_board.h"
 #ifdef PMR171_BOARD
 #include "pmr171_full_pins.h"
+#include "pmr171_fault.h"
 #include "pmr171_expander_glue.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_pttpin_glue.h"
@@ -406,6 +407,7 @@ void Board_Powerdown()
     // clock and SysTick still run, then interrupts off, LED and backlight off, and the
     // power hold PC13 low last; PC13 alone did not cut the power (rx-power-run.md B)
     (void)GPIO_InitStructure;
+    Pmr171Fault_StartsClear();
     Pmr171Expander_PowerOff();
 #else
     GPIO_InitStructure.Mode = GPIO_MODE_INPUT;
@@ -467,6 +469,9 @@ void Board_Reboot()
 {
     ///Si570_ResetConfiguration();       // restore SI570 to factory default
     *(__IO uint32_t*)(SRAM2_BASE) = 0x55;
+#ifdef PMR171_BOARD
+    Pmr171Fault_StartsClear();
+#endif
     __DSB();
 #if defined(STM32F7) || defined(STM32H7)
     SCB_CleanDCache();

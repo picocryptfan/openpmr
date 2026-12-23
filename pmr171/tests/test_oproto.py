@@ -578,6 +578,15 @@ SPECS_15 = [
     ("flash_data", T.FLASH_DATA, 46, {"offset": 0, "data": bytes(i & 0xFF for i in range(1020))}),
     ("update_get", T.UPDATE_GET, 48, {}),
     ("update_get_size", T.UPDATE_GET, 49, {"size": _IMG}),
+    # diag-link (1.6, the second capability word's bit 0): made-up words and hash
+    ("hello_ack_caps2", T.HELLO_ACK, 1, {"major": 1, "minor": 6, "max_payload": 1024, "model": 6, "variant": 0,
+                                         "caps": 0x1FF, "access": 0, "release": "dev-1234", "caps2": 1}),
+    ("diag_get_0", T.DIAG_GET, 80, {"section": 0, "arg": 0}),
+    ("diag_get_sector_15", T.DIAG_GET, 81, {"section": 3, "arg": 15}),
+    ("diag_words", T.DIAG, 80, {"section": 2, "arg": 0, "data": bytes(range(40))}),
+    ("diag_hash", T.DIAG, 81, {"section": 3, "arg": 15, "data": _SHA}),
+    ("restart", T.RESTART, 82, {"how": 0}),
+    ("restart_not_saved", T.RESTART, 83, {"how": 2}),
 ]
 
 
@@ -596,7 +605,7 @@ BAD_PAYLOAD_15 = [
     ("update_state_short", "bad_length", T.UPDATE_STATE, bytes(45)),
     ("update_state_long", "bad_length", T.UPDATE_STATE, bytes(47)),
     ("update_state_state", "bad_value", T.UPDATE_STATE, b"\x0a" + bytes(45)),
-    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x09" + bytes(44)),
+    ("update_state_reason", "bad_value", T.UPDATE_STATE, b"\x08\x0a" + bytes(44)),
     ("update_chunk_no_data", "bad_length", T.UPDATE_CHUNK, bytes(8)),
     ("update_chunk_31", "bad_length", T.UPDATE_CHUNK, bytes(8 + 31)),
     ("update_chunk_48", "bad_length", T.UPDATE_CHUNK, bytes(8 + 48)),
@@ -621,7 +630,25 @@ BAD_PAYLOAD_15 = [
     ("update_get_5", "bad_length", T.UPDATE_GET, bytes(5)),
     ("update_get_zero", "bad_value", T.UPDATE_GET, bytes(4)),
     ("update_get_past_9", "bad_value", T.UPDATE_GET, struct.pack("<I", UPD_END + 1)),
+    ("diag_get_short", "bad_length", T.DIAG_GET, bytes(1)),
+    ("diag_get_section_4", "bad_value", T.DIAG_GET, bytes((4, 0))),
+    ("diag_get_sector_16", "bad_value", T.DIAG_GET, bytes((3, 16))),
+    ("diag_get_arg", "bad_value", T.DIAG_GET, bytes((0, 1))),
+    ("diag_part_word", "bad_length", T.DIAG, bytes(2 + 5)),
+    ("diag_empty", "bad_length", T.DIAG, bytes(2)),
+    ("diag_hash_long", "bad_length", T.DIAG, bytes((3, 14)) + bytes(36)),
+    ("restart_empty", "bad_length", T.RESTART, b""),
+    ("restart_3", "bad_value", T.RESTART, b"\x03"),
 ]
+
+
+def test_diag_messages():
+    from pmr171.oproto import CAP2_DIAG
+    assert (T.DIAG_GET, T.DIAG, T.RESTART, CAP2_DIAG) == (0xD0, 0xD1, 0xD2, 1)
+    assert not needs_control(T.DIAG_GET, {}) and needs_control(T.RESTART, {"how": 0})
+    ack = dict(SPECS[1][3], release="dev")
+    assert "caps2" not in decode_payload(T.HELLO_ACK, encode_payload(T.HELLO_ACK, ack))
+    assert "release" not in decode_payload(T.HELLO_ACK, encode_payload(T.HELLO_ACK, SPECS[1][3]))
 
 
 def test_update_messages():

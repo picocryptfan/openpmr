@@ -34,7 +34,8 @@ Written 2 Dec 2026 (`web-settings`). Item ids are UHSDR's `CONFIG_`/`MENU_` enum
 | LSB, USB, AM, FM: mic gain | Mic Input Gain (MENU_MIC_GAIN) | page |
 | FM: squelch | FM Squelch (CONFIG_PMR171_FM_SQL, `ts.fm_sql_threshold` as RXP_SQL) | page |
 | FM: deviation, TX tone, RX tone | FM Deviation, FM Sub Tone Gen, FM Sub Tone Det (MENU_FM_*) | page |
-| RTTY, PSK31, JS8 | no settings of their own yet (the radio's panel says so) | - |
+| RTTY, PSK31 | no settings of their own yet (the radio's panel says so) | - |
+| JS8: INFO text | JS8 INFO text (row 997-1011) | page |
 | FT8: decoding, TX watchdog, station | FT8, FT8 TX WD, FT8 STATION (read only; FT8_STATION sets it) | page |
 | FreeDV: submode, squelch level | FreeDV Mode, FreeDV Squelch threshold (MENU_DEBUG_FREEDV_*) ? | page |
 | FreeDV: squelch on or off | FreeDV Squelch (CONFIG_PMR171_FDV_SQL, `freedv_conf.squelch_snr_thresh` stored, 0 off) | page |

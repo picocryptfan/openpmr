@@ -245,3 +245,64 @@ test('userTakes: Connect during the update\'s tries after its restart: none open
   assert.deepEqual(b.live(), [b.session()]);
   assert.equal(b.port.holder, b.session());
 });
+
+// ---- fix-358-2: a restart learned from the link's drop ----
+test('restarted: the radio started again between two looks at its uptime', () => {
+  const was = { at: 1000000, up: 500000 };
+  assert.equal(R.restarted(was, { at: 1060000, up: 560000 }), false);   // the same start
+  assert.equal(R.restarted(was, { at: 1060000, up: 558500 }), false);   // a slow answer
+  assert.equal(R.restarted(was, { at: 1012000, up: 4000 }), true);
+  assert.equal(R.restarted({ at: 1000000, up: 3000 }, { at: 1010000, up: 4000 }), true);   // a radio just started
+  assert.equal(R.restarted({ at: 0, up: 4294960000 }, { at: 10000, up: 2704 }), false);   // the u32 of ms wrapped
+  assert.equal(R.restarted(was, { at: 1000000 + 86400000, up: 500000 + 86400000 - 4000 }), false);   // a day: the clocks drift
+  assert.equal(R.restarted(null, was), false);
+  assert.equal(R.restarted(was, null), false);
+});
+test('startLook: the uptime from DIAG_GET section 0; null when the radio has none or doesn\'t answer', async () => {
+  const O = require('../oproto.js');
+  const s = { has2: c => c === O.Cap2.DIAG, async request(type, f, replies) {
+    assert.deepEqual([type, f, replies], [O.T.DIAG_GET, { section: 0, arg: 0 }, [O.T.DIAG]]);
+    return { section: 0, arg: 0, data: Uint8Array.of(0, 0, 0, 1, 0x10, 0x27, 0, 0) };
+  } };
+  assert.deepEqual(await R.startLook(s, () => 77), { at: 77, up: 10000 });
+  assert.equal(await R.startLook({ has2: () => false, request() { throw new Error('asked an old radio'); } }), null);
+  assert.equal(await R.startLook({ has2: () => true, async request() { throw new Error('no answer'); } }), null);
+  assert.equal(await R.startLook({ has2: () => true, async request() { return { data: Uint8Array.of(1) }; } }), null);
+});
+test('dropText: Bluetooth names a restart and the prompt; no promise to reconnect without the port\'s USB ids', () => {
+  const usb = { usbVendorId: 0x5680, usbProductId: 0x5740 }, bt = { bluetoothServiceClassId: '00001101-0000-1000-8000-00805f9b34fb' };
+  assert.equal(R.findable(usb), true);
+  assert.equal(R.findable({ vid: 1, pid: 2, serial: null }), true);
+  assert.equal(R.findable(bt), false);
+  assert.equal(R.findable({}), false);
+  assert.equal(R.findable(null), false);
+  assert.match(R.dropText(usb, true), /reconnects by itself/);
+  assert.match(R.dropText(bt, false), /Bluetooth.*restarts.*Transmit was stopped.*Connect.*radio.s screen/);
+  assert.doesNotMatch(R.dropText(bt, false), /by itself/);
+  assert.match(R.dropText({}, false), /Connect again/);
+  for (const [p, a] of [[usb, true], [bt, false], [{}, false]]) assert.match(R.dropText(p, a), /Transmit was stopped/);
+});
+
+// fix-361-2 (review-361-2 M1): the rescue's own start, counted on the page
+test('a rescue is shown with its count, until an update begins or the link goes', async () => {
+  let t = 0, tick = null, shown = null, on = null;
+  const sent = [];
+  const s = { connected: true, on: (n, f) => { if (n === 'updstate') on = f; },
+    request: async (type, f) => { sent.push([type, f]); on({ state: 0, next: 300 }); return { state: 0, next: 300 }; } };
+  await R.watchRescue({ session: s, show: x => { shown = x; }, now: () => t, every: f => { tick = f; return 1; }, stop: () => { tick = null; } });
+  assert.equal(shown, 'The radio is in rescue: update it, or it tries to start in 300 s.');
+  t = 10500; tick();
+  assert.match(shown, /in 290 s/);
+  assert.equal(sent.length, 1, 'the count runs here: the page keeps asking nothing');
+  on({ state: 2, next: 300 });                       // refused: the count starts over
+  assert.match(shown, /in 300 s/);
+  on({ state: 3, next: 0 });                         // an update began
+  assert.equal(shown, ''); assert.equal(tick, null);
+  on({ state: 0, next: 5 }); assert.match(shown, /in 5 s/);
+  s.connected = false; tick();
+  assert.equal(shown, ''); assert.equal(tick, null);
+  on({ state: 0, next: 0 }); assert.equal(shown, '', 'an update\'s writer, no rescue');
+  s.connected = true;
+  await R.startNow(s);
+  assert.deepEqual(sent[1], [require('../oproto.js').T.RESTART, { how: 1 }]);
+});

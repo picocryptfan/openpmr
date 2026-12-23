@@ -100,6 +100,9 @@ typedef struct {
     uint16_t reach_ppm;             /* a stored match holds within this of its frequency (tuner-memory: radio row 1 sets it) */
     uint8_t  tune_step[TUN_BANDS];  /* tune-power: per band (tun_band), the lowest power step measured to give our meter's
                                      * TUN_MIN_CALC_W; 0 no row: a tune there keys at step 1 (fix-133-10) */
+    uint8_t  floor_variant, floor_range;   /* fix-364: the board variant and the stock's power range tune_step was
+                                     * read on: tune_step is the floor there only (tun_floor_step) */
+    uint8_t  tune_dw[TUN_BANDS];    /* fix-364: the owner's watt meter at tune_step, 0.1 W */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
 } tun_layout_t;
 
@@ -257,6 +260,19 @@ void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, con
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
 _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
+/* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
+ * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)
+ * a step that gives more than the user's Watt protection, watt_w. */
+uint8_t      tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz);
+/* fix-364c: the Watt protection (whole watts) the band's tune step needs when the limit, watt_w, is under what that step
+ * gave (tune_dw); 0: it fits, or no reading there. The figures are one radio's; on another board or range its own watts
+ * are not known, so they stand in there too. */
+uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz);
+/* The step in use for a kept step set (0 not in steps): raised to the floor, then held to a protection's cap (0 none),
+ * which always wins. */
+uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
+/* What a step under the floor costs, for the screen; NULL at the floor or over it, or with no floor. */
+const char  *tun_floor_note(uint8_t floor, uint8_t step);
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 tun_result_t tun_start_check(tun_t *t, uint32_t hz);   /* fix-133-3: tun_start's refusals, nothing started or moved
                                                           (only tun_t.refused set): TUN_RES_NONE, it would start */

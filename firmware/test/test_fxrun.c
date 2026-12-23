@@ -13,7 +13,7 @@ static uint32_t lead;
 
 static enum fxr_act tk(struct fx_run *r, int64_t utc, uint8_t tx_on, uint8_t pending, uint8_t done, uint8_t other)
 {
-    const struct fx_run_in in = { utc, (uint32_t)utc, tx_on, pending, done, other, 1, 0, 0 };
+    const struct fx_run_in in = { utc, (uint32_t)utc, tx_on, pending, done, other, 1, 0, 0, 0, 0 };
     return fx_run_tick(r, &in, &lead);
 }
 
@@ -75,9 +75,9 @@ static void t_cq(void)
     CHECK(tk(&r, 6 * 15000 + 1600, 0, 0, 0, 0) == FXR_NONE && tk(&r, 6 * 15000 + 1700, 0, 0, 0, 0) == FXR_NONE, "late in slot 6: no key");
     CHECK(send_slot(&r, 8), "slot 8 keys");
     /* the reply's decode is waited for up to half the limit */
-    const struct fx_run_in dec = { 10 * 15000 + 100, 10 * 15000 + 100, 0, 0, 0, 0, 1, 1, 0 };
+    const struct fx_run_in dec = { 10 * 15000 + 100, 10 * 15000 + 100, 0, 0, 0, 0, 1, 1, 0, 0, 0 };
     CHECK(fx_run_tick(&r, &dec, &lead) == FXR_NONE, "decoding: waits");
-    const struct fx_run_in dec2 = { 10 * 15000 + 760, 10 * 15000 + 760, 0, 0, 0, 0, 1, 1, 0 };
+    const struct fx_run_in dec2 = { 10 * 15000 + 760, 10 * 15000 + 760, 0, 0, 0, 0, 1, 1, 0, 0, 0 };
     CHECK(fx_run_tick(&r, &dec2, &lead) == FXR_KEY, "decoding past 750 ms: keys anyway");
     CHECK(tk(&r, 10 * 15000 + 1501, 0, 1, 0, 0) == FXR_UNKEY && r.stop == FXR_S_LATE, "TX not on by 1.5 s: unkeyed, LATE");
     CHECK(keys_in(&r, 11 * 15000, 6) == 0, "after LATE: never again");
@@ -98,6 +98,11 @@ static void t_stops(void)
     CHECK(tk(&r, s2 + 100, 0, 0, 0, 0) == FXR_KEY && tk(&r, s2 + 300, 1, 0, 0, 0) == FXR_AUDIO, "sending");
     CHECK(tk(&r, s2 + 4000, 0, 0, 0, 0) == FXR_UNKEY && r.stop == FXR_S_ENDED, "TX ended: stopped");
     CHECK(keys_in(&r, s2 + 4100, 10) == 0, "ended: no retry");
+    /* the PTT that stopped it says so, before "another's": waiting and on the air (fix-368-3) */
+    fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
+    const struct fx_run_in press = { 1000, 1000, 0, 0, 0, 1, 1, 0, 0, 1, 0 };
+    uint32_t press_lead = 0;
+    CHECK(fx_run_tick(&r, &press, &press_lead) == FXR_NONE && r.stop == FXR_S_PTT && r.run == FXR_IDLE, "a PTT press while waiting");
     /* anyone else: a key or PTT while waiting, a PTT press while sending */
     fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
     CHECK(tk(&r, 1000, 0, 0, 0, 1) == FXR_NONE && r.stop == FXR_S_OTHER && r.run == FXR_IDLE, "a key while waiting");
@@ -113,7 +118,7 @@ static void t_stops(void)
     /* the link that started it: gone */
     fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 6, 0);
     tk(&r, s2 + 100, 0, 0, 0, 0); tk(&r, s2 + 300, 1, 0, 0, 0);
-    const struct fx_run_in gone = { s2 + 900, s2 + 900, 1, 0, 0, 0, 0, 0, 0 };
+    const struct fx_run_in gone = { s2 + 900, s2 + 900, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
     CHECK(fx_run_tick(&r, &gone, &lead) == FXR_UNKEY && r.stop == FXR_S_LINK_LOST, "link lost: unkeyed");
     CHECK(keys_in(&r, s2 + 1000, 6) == 0, "link lost: no retry");
     /* the link's stop and the mode changing: the next tick unkeys */
@@ -141,7 +146,7 @@ static void t_watchdog(void)
     /* mid-send it unkeys at once */
     fx_run_start(&r, &cfg, FX_FT8, FXR_CQ, 0, 1500, NULL, 1, 50000);
     tk(&r, 60100, 0, 0, 0, 0); tk(&r, 60300, 1, 0, 0, 0);
-    const struct fx_run_in in = { 70000, 110000, 1, 0, 0, 0, 1, 0, 0 };
+    const struct fx_run_in in = { 70000, 110000, 1, 0, 0, 0, 1, 0, 0, 0, 0 };
     CHECK(fx_run_tick(&r, &in, &lead) == FXR_UNKEY && r.stop == FXR_S_WATCHDOG, "watchdog mid-send: unkeyed");
 }
 
@@ -180,7 +185,7 @@ static void keyed_run(struct fx_run *r)
 
 static int freed(const struct fx_run *r, uint8_t tx_on, uint8_t pending, uint8_t other, uint8_t other_tx)
 {
-    const struct fx_run_in in = { 0, 0, tx_on, pending, 0, other, 1, 0, other_tx };
+    const struct fx_run_in in = { 0, 0, tx_on, pending, 0, other, 1, 0, other_tx, 0, 0 };
     return fx_run_audio_free(r, &in);
 }
 
@@ -201,7 +206,7 @@ static void t_hold(void)
     CHECK(!freed(&r, 1, 0, 0, 0), "watchdog: silence while TX is on");
 
     keyed_run(&r);                                       /* the link drops */
-    const struct fx_run_in down = { HT + 1000, HT + 1000, 1, 0, 0, 0, 0, 0, 0 };
+    const struct fx_run_in down = { HT + 1000, HT + 1000, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
     CHECK(fx_run_tick(&r, &down, &lead) == FXR_UNKEY && r.stop == FXR_S_LINK_LOST && !fx_run_keyed(&r), "link lost");
 
     keyed_run(&r);                                       /* another key: its TX gets its own audio */
@@ -243,8 +248,28 @@ static void t_hold(void)
     CHECK(tk(&r, HT + 30100, 0, 0, 0, 0) == FXR_KEY && fx_run_keyed(&r), "done: the next CQ keys");
 }
 
+/* fix-366-3: a contact's last 73 whose slot a flash erase took goes out in our next slot: not refused, nor done unsent */
+static void test_stop_73(void)
+{
+    struct fx_run r;
+    uint32_t lead = 0;
+    fx_run_init(&r);
+    r.mode = FX_FT8; r.how = FXR_CQ; r.parity = 0; r.run = FXR_WAIT; r.wd_ms = 3600000u; r.last_cmd = 300000u;
+    r.seq.state = FXS_73; r.seq.parity = 0;
+    snprintf(r.seq.tx, sizeof r.seq.tx, "K1ABC N0CALL 73");
+    struct fx_run_in in = { .utc_ms = 300100, .ms = 300100u, .link_up = 1 };
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && r.seq.state == FXS_DONE, "73: asked");
+    in.wait = 1; in.utc_ms += 2500; in.ms += 2500u;             /* the erase: dropped, and too late in the slot */
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_NONE && r.run == FXR_WAIT, "73: waits, stop %d", r.stop);
+    in.wait = 0; in.utc_ms = 315100; in.ms = 315100u;
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_NONE, "73: not in the other side's slot");
+    in.utc_ms = 330100; in.ms = 330100u;
+    CHECK(fx_run_tick(&r, &in, &lead) == FXR_KEY && strcmp(r.text, "K1ABC N0CALL 73") == 0, "73: in the next of ours, stop %d", r.stop);
+}
+
 int main(void)
 {
+    test_stop_73();
     t_values();
     t_cq();
     t_stops();

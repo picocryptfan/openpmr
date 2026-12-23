@@ -20,6 +20,7 @@ async function demo() {
     session: () => s,
     control: () => s.connected && s.access === O.Access.CONTROL,
     ptt: on => { if (on) s.pttOn(); else s.pttOff(); return s.keep.held === on; },
+    stop: () => s.pttStop(),
   };
   return { clock, radio, s, rig };
 }
@@ -55,6 +56,57 @@ test('PTT keys through the session and waits for the radio', async () => {
   assert.deepEqual(await ask(d, { id: 3, op: 'ptt', on: false }), { answer: { on: false } });
   assert.equal(d.s.keep.held, false);
   assert.equal(d.s.handlers.ptt === undefined || d.s.handlers.ptt.length === 0, true, 'no PTT handler left behind');
+});
+
+test('a program\'s unkey reaches the radio once, held or not, and only that one does', async () => {
+  const d = await demo();
+  const sent = [], send = d.s.send.bind(d.s);
+  d.s.send = (t, f) => { if (t === O.T.PTT) sent.push(f.on); return send(t, f); };
+  assert.deepEqual(await ask(d, { id: 1, op: 'ptt', on: false }), { answer: { on: false } });
+  assert.deepEqual(sent, [0], 'listen-only, no key-up held');
+  assert.deepEqual(await ask(d, { id: 2, op: 'ptt', on: true }), { error: { why: 'control' } });
+  assert.deepEqual(sent, [0], 'a refused key-up sends no unkey: it is no stop by the program');
+  d.s.askControl(); await flush(); d.radio.operatorAccept(); await flush();
+  sent.length = 0;
+  await ask(d, { id: 3, op: 'ptt', on: true });
+  await ask(d, { id: 4, op: 'ptt', on: false });
+  assert.equal(sent.filter(v => v === 0).length, 1, 'held: one unkey, not two');
+  assert.equal(sent[sent.length - 1], 0, 'and nothing after it');
+  sent.length = 0;
+  await ask(d, { id: 5, op: 'ptt', on: false });
+  for (let i = 0; i < 20; i++) { d.clock.t += 60; d.s.pttTick(); d.radio.tick(d.clock.t); await flush(); }
+  assert.deepEqual(sent, [0], 'no repeat, and never a key-up');
+  // the radio answers an unkey with PTT_STATE off: it is waited for, or the program's next key-up would take it for its refusal
+  const on = d.s.on.bind(d.s), late = [];
+  let heard = null;
+  d.s.on = (e, f) => { if (e === 'ptt') { heard = f; return on(e, p => late.push(() => f(p))); } return on(e, f); };
+  let answered = false;
+  const p = R.answer(d.rig, { id: 6, op: 'ptt', on: false }).then(r => { answered = true; return r; });
+  for (let i = 0; i < 5; i++) { d.clock.t += 20; d.radio.tick(d.clock.t); await flush(); }
+  assert.ok(heard && !answered, 'not answered before the radio');
+  heard({ on: 1 }); await flush();
+  assert.equal(answered, false, 'a PTT_STATE on is not its answer');
+  heard({ on: 0 });
+  assert.deepEqual(await p, { answer: { on: false } });
+  d.s.on = on; d.s.handlers.ptt = [];
+  assert.deepEqual(await ask(d, { id: 7, op: 'ptt', on: true }), { answer: { on: true } }, 'a key-up right after it');
+  await ask(d, { id: 8, op: 'ptt', on: false });
+  assert.equal(d.s.handlers.ptt.length, 0, 'no PTT handler left behind');
+  const app = require('fs').readFileSync(require('path').join(__dirname, '..', 'app.js'), 'utf8');
+  assert.match(app, /stop: \(\) => \{ const sent = !!session && session\.pttStop\(\); releasePtt\(\); return sent; \}/, 'the page\'s own pmrRig.stop');
+  d.s.connected = false;
+  assert.equal(d.s.pttStop(), false, 'no link: nothing sent');
+});
+
+test('a step a program asks for goes to the page with the step in use, which the program reads back', async () => {
+  const st = { rx_hz: 7074000, tx_hz: 7074000, mode: 7, flags: 0, filter_hz: 3000, power_step: 14 };
+  const said = [];
+  const rig = { session: () => ({ connected: true, setState: async () => st }), control: () => true,
+    sayPower: (asked, now) => said.push(O.powerWhy(asked, now)) };
+  const a = await R.answer(rig, { id: 1, op: 'set_state', fields: { power_step: 1 } });
+  assert.equal(a.answer.power_step, 14);
+  assert.equal(said.length, 1);
+  assert.match(said[0], /^Power step 14, not 1: /);
 });
 
 test('no link, a radio error and an unknown op', async () => {

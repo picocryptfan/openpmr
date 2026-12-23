@@ -39,6 +39,9 @@ static uint8_t Pmr171TxProtect_ForcedModel(void)
 #else
 #define PROT_MODEL pmr171_rfpath_model
 #endif
+#ifdef PMR171_CAT
+#include "pmr171_cat_glue.h"
+#endif
 
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 uint8_t pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
@@ -63,6 +66,8 @@ static txpr_reason_t pending;          /* to show at the next tick */
 static _Bool  shown;                   /* one text per PTT press */
 static _Bool  pass_shown;              /* vu-uncal: the watt pass's warning is up in this TX */
 static uint32_t pass_ms;               /*   and when it was last drawn */
+static _Bool  hot_shown;               /* screens-fix: the heat guard's note is up in this TX */
+static uint32_t hot_ms;                /*   and when it was last drawn */
 static txpr_step_t step;               /* the step-down while hot, held */
 static uint8_t level_cap;             /* the lowest level allowed at the last tick, 0 none: band-drive-2 power_min, band-drive-3 hold_next, pa-derate step_max */
 
@@ -99,6 +104,32 @@ int Pmr171TxProtect_KeyUpAnswer(void) { return (int)txpr_keyup(Pmr171TxProtect_S
 int Pmr171TxProtect_RestorePending(void) { return step.stepped; }
 
 int Pmr171TxProtect_LevelHeld(void) { return level_cap; }
+
+/* fix-374-2: the unkeyed tick's own restore, now: before a set by the computer in the 10 ms after an unkey, so the set
+ * comes on top of it. In the main loop, as the tick; keyed, or with a tune's key-up under way, nothing */
+void Pmr171TxProtect_RestoreNow(void)
+{
+    if (!step.stepped || ts.txrx_mode == TRX_MODE_TX || ts.tune || Pmr171TxCarrier_TuneKeyingUp())
+        return;
+    const uint32_t freq = RadioManagement_GetTXDialFrequency();
+    const uint8_t lvl = txpr_step_w(&step, false, false, ts.power_level, ts.power_level, level_cap, Pmr171EepromCal_PwrWOn(freq) != 0);
+    if (lvl != TXPR_LEVEL_KEEP)
+        (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);
+}
+
+/* fix-374-3: a power level set while keyed: 1 when it is still there after the unkey. Not in a tune with a power of its
+ * own (its end puts the level from before it back), nor, while the level is held for a hot PA, more power than the level
+ * given back at the unkey; in a tune HoldStart takes none, so only one under the held level counts there */
+int Pmr171TxProtect_LevelTakes(uint8_t level)
+{
+    if (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT)
+        return 0;
+    if (!step.stepped && (level_cap == 0u || level >= level_cap))
+        return 1;
+    if (ts.tune && level <= level_cap)
+        return 0;
+    return level >= (step.stepped ? step.saved : ts.power_level);   /* a higher level is less power */
+}
 
 /* band-drive-3: a keyed call held before a tick took the step (a key-up while the PA is hot): the user's level, by the
  * tick's own rule (before tune when tune set its own; the tune's key-up runs before ts.tune is set), given back at
@@ -177,6 +208,11 @@ void Pmr171TxProtect_FaultOff(void)
 static void Pmr171TxProtect_Unkey(void)
 {
     ts.ptt_req = false;
+#ifdef PMR171_CAT
+    // fix-328-4: a CAT key-up ends with the trip, as at a refusal: its flags would hold the trip's
+    // latch (key_req) and let the CAT idle rule (cat_tx_idle) end a later key-up of another path
+    CatDriver_DropPtt();
+#endif
     if (ts.tune)
     {
         ts.tune = RadioManagement_Tune(false);
@@ -253,6 +289,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
 
     txpr_out_t out;
     txpr_tick(p, &in, &out);
+    const uint8_t cap_was = level_cap;
     {
         // pa-derate: the step cap as a level (step s is level 25 - s); step 1, or not in steps: the lowest level
         const uint8_t lmin = RadioManagement_PowerLevelMin();
@@ -272,13 +309,16 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     if (out.abort_send)                 // a trip, a latch, or unkeyed any refusal of a key request (pa-derate: the duty stop too)
     {
         CwGen_AbortSending();           // the CW text and the digital modes' TX buffer: no re-key
+        CwGen_DropKept();               // cw-key-memory: nor what a key's over hasn't sent yet
     }
     {
         // the user's level: before tune when tune set its own (RadioManagement_Tune)
         const uint8_t user = (ts.tune && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT) ? ts.power_temp : ts.power_level;
         /* fix-66-2: with power in watts, set again on the step-down's first tick and release, even at step 1 */
-        const uint8_t lvl = txpr_step_w(&step, in.keyed && level_cap != 0u, in.keyed, ts.power_level, user, level_cap,   /* step 1, or pa-derate's cap */
-                                        Pmr171EepromCal_PwrWOn(freq) != 0);   /* fix-66-8: steps on a band with top 0 */
+        const bool raised = Pmr171Tuner_PowerFloor() > RadioManagement_PowerStepSet();   /* tuner-floor: as the watts, the drive is over the level */
+        const uint8_t lvl = txpr_step_floor(txpr_step_w(&step, in.keyed && level_cap != 0u, in.keyed, ts.power_level, user, level_cap,   /* step 1, or pa-derate's cap */
+                                        Pmr171EepromCal_PwrWOn(freq) != 0 || raised),
+                                            raised, in.keyed, ts.power_level, level_cap, cap_was);   /* fix-66-8: steps on a band with top 0 */
         if (lvl != TXPR_LEVEL_KEEP)
         {
             (void)RadioManagement_SetPowerLevel(RadioManagement_GetBand(freq), lvl);
@@ -330,6 +370,22 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     }
     // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: drawn
     // again before the note's 1 s hold ends (the main loop clears the note after this call)
+    // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, drawn again before its
+    // 1 s hold ends, as the watt pass's; one note at a time, this one first
+    if (!out.power_min)
+    {
+        hot_shown = 0;
+    }
+    else if (!hot_shown || ms - hot_ms >= 900u)
+    {
+        hot_shown = 1;
+        hot_ms = ms;
+        return TXPR_HOT_MIN_TEXT;
+    }
+    else
+    {
+        return NULL;
+    }
     if (!out.watt_pass)
     {
         pass_shown = 0;

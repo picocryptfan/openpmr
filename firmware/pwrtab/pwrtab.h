@@ -139,6 +139,11 @@ int pwrtab_point_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e
  * its limit reads flat there) and the drive never uses them. */
 void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
 
+/* tuner-floor: the lowest set figure, 0.1 W rounded up, that drives slot at floor_step or more by its points pts, on
+ * kind; 0 with no floor, a slot not measured or refused, or a floor past the slot's top. */
+uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
+                         pwrtab_kind_t kind, uint8_t floor_step);
+
 /* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
 float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw);
 

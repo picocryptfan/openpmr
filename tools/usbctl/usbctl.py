@@ -1419,9 +1419,11 @@ def row_L1(ctx):
 
 def row_L2(ctx):
     s0 = ctx.cat_status()
-    sent = []
+    sent, got, n = [], [], ctx.a.count or 100
     with ctx.cat() as c:
-        for i in range(100):
+        for i in range(n):
+            if i and i % 100 == 0:           # a longer burst (--count): collect the answers as a program would
+                got += [cmd for cmd, _ in c.read(0.001)]
             if i % 2:
                 c.send_raw(cat_frame(0x0B))
                 sent.append(0x0B)
@@ -1430,11 +1432,11 @@ def row_L2(ctx):
                 cat_guard(out, False)
                 c.port.write(out)
                 sent.append(0x09)
-        got, end = [], ctx.clock() + 3.0
+        end = ctx.clock() + 3.0 + n / 100
         while ctx.clock() < end and len(got) < len(sent):
             got += [cmd for cmd, _ in c.read(0.2)]
     in_order = got == sent
-    ctx.rec("cat", "100 frames back to back", len(sent), len(got), in_order)
+    ctx.rec("cat", f"{n} frames back to back", len(sent), len(got), in_order)
     return in_order, f"{len(got)}/{len(sent)} answered{' in order' if in_order else ', not in order'}"
 
 

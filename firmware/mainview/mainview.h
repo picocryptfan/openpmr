@@ -143,6 +143,10 @@ const mv_key_t *mv_keys(enum mv_view v, size_t *n);
  * gap 10 (the mockup's), starting at pad. */
 size_t mv_keys_fit(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
 
+/* fix-364c: s into out (n bytes), cut at a word until width (the font's own) puts it in max_w px; one word too long is
+ * cut where it stops fitting. */
+void mv_fit_words(char *out, size_t n, const char *s, unsigned max_w, uint8_t font, uint16_t (*width)(const char *s, uint8_t font));
+
 /* The widest item gap from 10 down to 4 px at which all n labels fit (mv_keys_fit's
  * terms), or 0 when even 4 px is too wide. */
 unsigned mv_keys_gap(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);

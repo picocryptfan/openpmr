@@ -3488,28 +3488,6 @@ void UiMenu_UpdateItem(uint16_t select, MenuProcessingMode_t mode, int pos, int 
 
         break;
 */
-        case MENU_DEBUG_CLONEOUT:
-        txt_ptr = " Do it!";
-        clr = White;
-        if(var>=1)
-        {
-            CatDriver_CloneOutStart();
-            txt_ptr = "Working";
-            var = 1;
-            clr = Green;
-        }
-        break;
-     case MENU_DEBUG_CLONEIN:
-        txt_ptr = " Do it!";
-        clr = White;
-        if(var>=1)
-        {
-            CatDriver_CloneInStart();
-            txt_ptr = "Waiting";
-            var = 1;
-            clr = Green;
-        }
-        break;
         //     case MENU_DEBUG_NEW_NB:
         //         var_change = UiDriverMenuItemChangeEnableOnOffBool(var, mode, &ts.new_nb,0,options,&clr);
         //         break;//
