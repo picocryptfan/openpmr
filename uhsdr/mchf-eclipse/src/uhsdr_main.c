@@ -590,6 +590,8 @@ int mchfMain(void)
         PMR171_HB_LOOP();
 #ifdef PMR171_BOARD
         Pmr171CpuLoad_Pass();   // cpu-idle: the pass count, the longest pass, the 1 s load window
+        void Pmr171RxCure_Loop(void);   // pmr171_rxcure_glue.h: a test image's part, never for a release
+        Pmr171RxCure_Loop();
 #endif
         // UI events processing
         UiDriver_TaskHandler_MainTasks();

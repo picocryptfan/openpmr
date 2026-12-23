@@ -27,4 +27,8 @@ void Pmr171Pll_SetGain(uint8_t g);
 /* Main loop: sends a held gain change once back in receive. */
 void Pmr171Pll_Poll(void);
 
+/* rx-cure, a test image's part (firmware/rxcure) */
+int Pmr171Pll_CureWord(uint32_t w);
+uint32_t Pmr171Pll_Tunes(void);      /* tunes sent since start-up */
+
 #endif

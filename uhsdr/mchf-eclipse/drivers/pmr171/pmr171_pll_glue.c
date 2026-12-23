@@ -6,10 +6,12 @@
 #include "pmr171_pll_glue.h"
 #include "spipll.h"
 #include "pmr171_cat_glue.h"
+#include "rxcure.h"
 
 static SPI_HandleTypeDef pmr171_hspi4;
 static uint8_t pll_ready, gain_held;
 static uint32_t last_hz;
+static volatile uint32_t tunes;                 /* rx-cure */
 static volatile uint8_t busy;                   /* 1 while words go out: the hop tick waits a tick */
 
 /* Busy wait on SysTick, as the stock's microsecond delay does. */
@@ -53,8 +55,25 @@ void Pmr171Pll_Tune(uint32_t hz)
         Pmr171Pll_DelayUs(10);
         Pmr171Pll_Word(w.w[i]);
     }
+    tunes++;
     busy = 0;
 }
+
+/* rx-cure, a test image's part: one of the nine words of rxcure_chip_word, in receive only. 1: sent. */
+int Pmr171Pll_CureWord(uint32_t w)
+{
+    if (!pll_ready || !rxcure_chip_word_ok(w) || ts.txrx_mode != TRX_MODE_RX)
+    {
+        return 0;
+    }
+    busy = 1;                                   /* the hop tick waits, as for a tune */
+    Pmr171Pll_DelayUs(10);
+    Pmr171Pll_Word(w);
+    busy = 0;
+    return 1;
+}
+
+uint32_t Pmr171Pll_Tunes(void) { return tunes; }
 
 int Pmr171Pll_Busy(void) { return busy; }
 uint32_t Pmr171Pll_LastHz(void) { return last_hz; }

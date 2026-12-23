@@ -1616,6 +1616,15 @@ run-fwprog: build/test_fwprog
 build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
 	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
 
+# rxcure (rx-cure): a test image's part, never for a release
+test: run-rxcure
+.PHONY: run-rxcure
+run-rxcure: build/test_rxcure
+	./build/test_rxcure
+RXC_GLUE = ../uhsdr/mchf-eclipse/drivers/pmr171
+build/test_rxcure: test/test_rxcure.c rxcure/rxcure.c rxcure/rxcure.h $(SIP) si5351/si5351_plan.h $(RXC_GLUE)/pmr171_rxcure_glue.c $(RXC_GLUE)/pmr171_pll_glue.c | build
+	$(CC) $(CFLAGS) -Irxcure -DGLUE_DIR='"$(RXC_GLUE)"' test/test_rxcure.c rxcure/rxcure.c $(SIP) -o $@
+
 # rxlines (rx-lines): the receive chip's lines at rest from the first step, and in each path that ends in a stop or a wait
 test: run-rxlines
 .PHONY: run-rxlines
