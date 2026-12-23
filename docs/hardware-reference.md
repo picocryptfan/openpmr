@@ -348,6 +348,13 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   settings `+0x1f8`: 1, 2, 3, 4 give +6, -6, +12, -12 kHz, anything else 0; it is left out
   for two modes (`0x0804552c`). What `+0x1f8` names is not traced (synth-match). The flag `0x24016f8c` (set from three bytes at `0x2400dd04`) skips both Si5351
   steps; what sets those bytes is not traced.
+- **Si5351 start table** (clk-read, static reading: `0x08044e74` walks the list at `0x080e5f44` through
+  `0x08044e54`): every output disabled (register 3 0xFF) and CLK0-CLK2 powered down, register 183 set
+  to 0x80 (the crystal's load 8 pF), both PLLs at 32 x the crystal, both reset, CLK2 on at 1/104 of PLL A,
+  register 3 0xFB; then CLK1 and CLK0 as above. It writes no other register: 2, 9, 15, 22-25, 149-170 and 187 keep
+  what the chip has. AN619 gives register 183 a power-on value of 10 pF. Ours never wrote it, so ours runs at
+  10 pF where the stock runs at 8 pF, if the chip follows AN619 (not read on the radio yet). What that moves
+  the outputs by is not known: it depends on the reference part, a crystal or a TCXO.
 - **Si5351 output rule** (`0x08045188`, CLK2): the R divider is /64 up to 500 kHz and /8
   up to 4 MHz; above 270 MHz the output is a third of the asked value and above 810 MHz a
   fifth (so the 4x IF of a 200 MHz setting is asked as 266.7 MHz, a third of 800 MHz; the synth job's 160 MHz was wrong). The PLL is reset when
