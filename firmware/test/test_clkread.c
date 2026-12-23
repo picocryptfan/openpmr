@@ -185,6 +185,20 @@ int main(void)
     write_rc = -1; r.req = CLKREAD_REQ;
     check(clkread_loop(&io, &r, &rx, 9999, put_all) == 0 && r.res == CLKREAD_NO_PLAN, "no plan said", (long)r.res);
 
+    {   /* clkread_raw: overlapping long reads, nothing written, past 255 back to 0 */
+        static uint8_t raw[CLKREAD_RAW_N][CLKREAD_RAW_LEN];
+        chips();
+        memcpy(before, reg, sizeof reg);
+        const long k0 = kicks, d0 = data_bytes;
+        check(clkread_raw(&io, raw) == 0, "raw: every read answered", 0);
+        for (unsigned i = 0; i < CLKREAD_RAW_N; i++)
+            for (unsigned k = 0; k < CLKREAD_RAW_LEN; k++)
+                check(raw[i][k] == reg[0x60][(uint8_t)(i * CLKREAD_RAW_STEP + k)], "raw: a byte", (long)(i * 100 + k));
+        check(memcmp(before, reg, sizeof reg) == 0 && data_bytes == d0, "raw: nothing written", data_bytes - d0);
+        check(kicks - k0 == CLKREAD_RAW_N, "raw: the watchdog fed each read", kicks - k0);
+        there[0x60] = 0;
+        check(clkread_raw(&io, raw) == CLKREAD_RAW_N, "raw: no chip", 0);
+    }
     printf("clkread: %s (%d checks, %d failures)\n", fails ? "FAIL" : "ok", checks, fails);
     return fails != 0;
 }

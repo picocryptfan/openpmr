@@ -43,6 +43,16 @@ void clkread_take(const clkread_io_t *io, clkread_copy_t *c)
     c->done = ready ? 1 : 2;
 }
 
+unsigned clkread_raw(const clkread_io_t *io, uint8_t raw[CLKREAD_RAW_N][CLKREAD_RAW_LEN])
+{
+    unsigned bad = 0;
+    for (unsigned i = 0; i < CLKREAD_RAW_N; i++) {
+        io->kick(io->ctx);
+        if (read_one(io, CLKREAD_SI_ADDR7, (uint8_t)(i * CLKREAD_RAW_STEP), raw[i], CLKREAD_RAW_LEN) & 0x80u) bad++;
+    }
+    return bad;
+}
+
 void clkread_first(const clkread_io_t *io, clkread_t *r)
 {
     memset(r, 0, sizeof *r);

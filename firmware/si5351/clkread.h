@@ -15,6 +15,9 @@
 #define CLKREAD_TRIES    3u            /* a read's tries */
 #define CLKREAD_READY_MS 20u           /* the longest wait for the chip (its power-up time: 10 ms at most) */
 #define CLKREAD_SETTLE_MS 2000u        /* copy 1: this long after the main loop's first pass, the first tune in */
+#define CLKREAD_RAW_STEP 4u            /* clkread_raw: a read starts at every fourth register, 0 to 252 */
+#define CLKREAD_RAW_N    (256u / CLKREAD_RAW_STEP)
+#define CLKREAD_RAW_LEN  32u           /* and goes on this long (softi2c's longest) */
 #define CLKREAD_KICK     16u           /* the watchdog fed every so many reads */
 
 /* A read's state: 1-3, the try that was acknowledged; else 0x80 | the last softi2c_status_t. */
@@ -52,6 +55,10 @@ typedef struct { uint8_t keyed, tx_lock, tune; } clkread_radio_t;
 /* Reads both kinds of chip into *c; reads only. */
 void clkread_take(const clkread_io_t *io, clkread_copy_t *c);
 /* Before the bus's first write: *r cleared, copy 0. */
+/* The clock chip read in long reads that overlap, each as it came. The FM chip on this bus also answers at
+ * 0x60, and both drive the data line, so a bit either one holds low reads 0: a register's bits show in the
+ * reads where the other chip lets go. Returns the reads that weren't answered. */
+unsigned clkread_raw(const clkread_io_t *io, uint8_t raw[CLKREAD_RAW_N][CLKREAD_RAW_LEN]);
 void clkread_first(const clkread_io_t *io, clkread_t *r);
 /* Whether the writes may go out: CLKREAD_OK, or the refusal. Receive only, TX lock on, no tune. */
 uint32_t clkread_may_write(const clkread_radio_t *now);
