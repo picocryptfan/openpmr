@@ -8,6 +8,7 @@ import json
 import os
 import re
 import select
+import subprocess
 import sys
 import threading
 import time
@@ -488,6 +489,29 @@ def test_words_the_radio_shows_as_a_question_mark(js8, tmp_path):
     assert c.d['words']['DIPOLE'] == {'n': 1, '?': 1, 'by': {'40m 00': 1}}
     assert c.d['by_hour']['40m 00']['words_shown_as_?'] == 1
     assert not c.d['pairs'] and c.held                              # one station: no pair is stored
+
+
+@pytest.mark.parametrize('how', ['STOP', 'signal'])
+def test_the_command_itself(rig, how):
+    """the program as it is started, ended by the STOP file and by a signal"""
+    g = rig()
+    p = subprocess.Popen([sys.executable, '-I', os.path.join(HERE, 'listen.py'), '--port', g.a.port, '--out', g.out,
+                          '--schedule', os.path.join(HERE, 'listen-schedule.txt')], stdout=subprocess.PIPE, text=True)
+    try:
+        until(lambda: g.radio.rows[listen.DECODING] >= listen.JS8_FIRST and g.radio.up, 20)
+        second = subprocess.run(p.args, capture_output=True, text=True, timeout=20)
+        assert second.returncode and 'another listen.py' in second.stderr
+        if how == 'STOP':
+            open(g.out + '/STOP', 'w').close()
+        else:
+            p.terminate()
+        out = p.communicate(timeout=20)[0]
+    finally:
+        p.kill()
+    assert p.returncode == 0 and 'The radio is as found.' in out
+    as_found(g)
+    never_keys(g)
+    assert all(os.stat(g.out + '/' + f).st_mode & 0o077 == 0 for f in ('counts.json', 'hourly.txt', 'daily.txt'))
 
 
 def test_guard_refuses_what_can_key():
