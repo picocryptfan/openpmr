@@ -25,9 +25,10 @@ def colour(x, y, n=0):
 
 class Screen(Radio):
     """SCREEN_GET as the firmware answers it. errors: ERROR (code, detail) for the asks to come, None a real answer.
-    draws: {ask's number: row} a draw on that row's strip just before that ask, or a function of the number."""
+    cut: the ask at which the cable is pulled out, or, with silent, the radio stops answering. draws: {ask's number: row} a draw on that row's strip just before that ask, or a function of the number."""
 
-    def __init__(self, rig, errors=(), draws=None, caps2=7, screen=True, twist=None, **kw):
+    def __init__(self, rig, errors=(), draws=None, caps2=7, screen=True, twist=None, cut=None, silent=False, **kw):
+        self.cut, self.silent = cut, silent
         self.errors, self.draws, self.screen, self.twist = list(errors), draws or {}, screen, twist
         self.asked, self.count = [], [0] * 30
         super().__init__(rig, b"", caps2=caps2, **kw)
@@ -38,6 +39,11 @@ class Screen(Radio):
         x, y, w, h = win = struct.unpack("<4H", p)
         k = len(self.asked)
         self.asked.append(win)
+        if self.cut is not None and k >= self.cut:
+            if not self.silent:
+                os.close(self.master)
+                self.master, self.stop = os.open(os.devnull, os.O_RDWR), True
+            return None, b""
         row = self.draws(k) if callable(self.draws) else self.draws.get(k)
         if row is not None:
             self.count[row // 8] += 1
@@ -175,6 +181,13 @@ def test_a_passing_refusal_is_asked_again_with_a_cap(rig, radio, detail):
     os.remove(rig.tmp / "u.png")
     p, png = shot(rig, r, "--region", "0,0,320,8")
     assert p.returncode == 1 and M.BUSY[detail] + ", 5 times" in p.stdout and png is None and len(r.asked) == 5, p.stdout
+
+
+@pytest.mark.parametrize("silent", (False, True))
+def test_the_link_cut_part_way(rig, radio, silent):
+    r = radio(cut=7, silent=silent)
+    p, png = shot(rig, r)
+    assert p.returncode == 1 and r.path in p.stdout and png is None and len(r.asked) == 8, p.stdout + p.stderr
 
 
 def test_an_image_without_it_says_so(rig, radio):

@@ -20,7 +20,7 @@ static struct {
 /* ---- SPI2: the registers the read uses, a 16-byte receive FIFO, one 32-bit frame each few register reads ---- */
 static struct {
     uint32_t cr1, cr2, cfg1, cfg2, ier, sr, fifo[4], clocks;
-    unsigned n, done, polls, pace, isr_at, isr_len, stick_at;
+    unsigned n, done, polls, pace, isr_at, isr_len, stick_at, ovr_at;
     bool run, susp_dead;
 } S;
 static uint32_t now, ms_step, tick;
@@ -31,12 +31,14 @@ static const char *wrong;                          /* the first thing done that 
 #define CSTART (1u << 9)
 #define CSUSP (1u << 10)
 #define HAL_CR1 (1u << 12)                         /* as the HAL leaves SPI2: SSI, off */
+#define HAL_IER (1u << 9)                          /* one allowed, so that it is seen to come back */
 #define HAL_CFG1 (7u | 2u << 28)                   /* 8-bit, divided by 8 */
 #define HAL_CFG2 (1u << 31 | 1u << 26 | 1u << 25 | 1u << 24 | 1u << 22)   /* AFCNTR, SSM, mode 3, master, full duplex */
 
 static unsigned pbit(void)                         /* the panel's next bit: 8 dummy clocks, then R, G, B a byte each */
 {
     unsigned b = 1;
+    P.driving = true;
     if (P.clk >= 8u) {
         const unsigned k = (P.clk - 8u) % 24u;
         b = P.gram[P.y][P.x] >> (23u - k) & 1u;
@@ -51,10 +53,12 @@ static void frame(void)
 {
     if (!P.sel || !P.dc || P.cmd != 0x2E) BAD("clocked with the panel not reading");
     if ((S.cfg1 & 31u) != 31u) BAD("not 32-bit frames");
+    if (S.ier) BAD("an interrupt allowed during the read");
     uint32_t v = 0;
     for (int i = 0; i < 32; i++) v = v << 1 | pbit();
     S.clocks += 32u;
     S.fifo[S.n++] = v;
+    if (S.ovr_at && S.done + 1u == S.ovr_at) S.sr |= 1u << 6;
     if (++S.done == S.cr2) { S.run = false; S.sr |= 1u << 3 | 1u << 12; S.cr1 &= ~CSTART; }
 }
 static uint32_t rd(unsigned r)
@@ -98,6 +102,7 @@ static void wr(unsigned r, uint32_t v)
             if (v & CSUSP) { S.run = false; if (!S.susp_dead) S.sr |= 1u << 11; }
         } else if (on) {
             if (S.run) BAD("switched off with its clock running");
+            if (S.n) BAD("switched off with frames in the FIFO");
             S.n = 0;
         }
         S.cr1 = v & ~CSUSP;
@@ -108,6 +113,7 @@ static void wr(unsigned r, uint32_t v)
         if (on) BAD("CFG2 while on");
         if (P.sel && ((v ^ S.cfg2) & (3u << 24))) BAD("SCK's idle level moved with the panel selected: a clock it counts");
         if (P.driving && (v >> 17 & 3u) != 3u) BAD("two ends drive the data line");
+        if (!(v & 1u << 31)) BAD("AFCNTR off: SCK floats while SPI2 is off");
         S.cfg2 = v;
         break;
     case 0x10: S.ier = v; break;
@@ -140,8 +146,8 @@ static uint16_t pic(unsigned x, unsigned y) { return (uint16_t)((x * 2654435761u
 /* A draw as the firmware's: only from the state the HAL needs, its own window first */
 static void draw(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t salt)
 {
-    CHECK(S.cr1 == HAL_CR1 && S.cfg1 == HAL_CFG1 && S.cfg2 == HAL_CFG2 && S.ier == 0 && S.cr2 == 0 && !(S.sr & 0xFF8u) && !S.n,
-          "SPI2 before a draw: CR1 %x CR2 %x CFG1 %x CFG2 %x SR %x, %u in the FIFO", S.cr1, S.cr2, S.cfg1, S.cfg2, S.sr, S.n);
+    CHECK(S.cr1 == HAL_CR1 && S.cfg1 == HAL_CFG1 && S.cfg2 == HAL_CFG2 && S.ier == HAL_IER && S.cr2 == 0 && !(S.sr & 0xFF8u) && !S.n,
+          "SPI2 before a draw: CR1 %x CR2 %x CFG1 %x CFG2 %x IER %x SR %x, %u in the FIFO", S.cr1, S.cr2, S.cfg1, S.cfg2, S.ier, S.sr, S.n);
     CHECK(!P.sel, "the panel is not selected before a draw");
     window(x, x + w - 1, y, y + h - 1);
     P.cmd = 0x2C;
@@ -153,7 +159,7 @@ static void draw(unsigned x, unsigned y, unsigned w, unsigned h, uint16_t salt)
 static void fresh(void)
 {
     memset(&S, 0, sizeof S);
-    S.cr1 = HAL_CR1; S.cfg1 = HAL_CFG1; S.cfg2 = HAL_CFG2; S.pace = 3;
+    S.cr1 = HAL_CR1; S.cfg1 = HAL_CFG1; S.cfg2 = HAL_CFG2; S.ier = HAL_IER; S.pace = 3;
     now = 0xFFFFFFFEu; ms_step = 0; tick = 0; wrong = NULL; cmd_fails = false;   /* the tick wraps during the read */
     release();
 }
@@ -201,6 +207,14 @@ static void test_read(void)
             draw(0, 0, 8, 8, 0);
             same(0, 0, 160, 3, 0, "after a stuck run");
         }
+    fresh(); S.ovr_at = 5;
+    CHECK(dpk_scr_read(&ops, 0, 0, 160, 3, out) == DPK_SCR_STUCK && !wrong, "an overrun: %s", wrong ? wrong : "");
+    S.ovr_at = 0;
+    draw(0, 0, 8, 8, 0);
+    same(0, 0, 160, 3, 0, "after an overrun");
+    fresh(); S.cr1 |= SPE;                                /* SPI2 found on: somebody else's, so only the select is touched */
+    CHECK(dpk_scr_read(&ops, 0, 0, 8, 8, out) == DPK_SCR_BUS && !P.sel && !S.clocks && S.cr1 == (HAL_CR1 | SPE) && S.cr2 == 0
+          && S.cfg1 == HAL_CFG1 && S.cfg2 == HAL_CFG2 && S.ier == HAL_IER, "SPI2 on: CR1 %x, %u clocks", S.cr1, S.clocks);
     fresh(); cmd_fails = true;
     CHECK(dpk_scr_read(&ops, 0, 0, 8, 8, out) == DPK_SCR_BUS && !wrong && !S.clocks, "the command failed: no clock");
     draw(0, 0, 8, 8, 0);
