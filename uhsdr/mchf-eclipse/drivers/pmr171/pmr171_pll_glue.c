@@ -10,6 +10,7 @@
 static SPI_HandleTypeDef pmr171_hspi4;
 static uint8_t pll_ready, gain_held;
 static uint32_t last_hz;
+static volatile uint32_t tunes;                 /* rx-amp-test */
 static volatile uint8_t busy;                   /* 1 while words go out: the hop tick waits a tick */
 
 /* Busy wait on SysTick, as the stock's microsecond delay does. */
@@ -45,6 +46,7 @@ void Pmr171Pll_Tune(uint32_t hz)
         return;
     }
     busy = 1;
+    tunes++;
     last_hz = hz;
     Pmr171RfPath_NoteLo(hz); // bandpath-fix: diag reads the LO beside the band path
     gain_held = 0;
@@ -56,6 +58,20 @@ void Pmr171Pll_Tune(uint32_t hz)
     busy = 0;
 }
 
+int Pmr171Pll_RxWord(uint32_t w)
+{
+    if (!pll_ready || (w != 0x000000u && w != 0x00000Eu) || ts.txrx_mode == TRX_MODE_TX)
+    {
+        return 0;
+    }
+    busy = 1;                                   /* the hop tick waits, as for a tune */
+    Pmr171Pll_DelayUs(10);
+    Pmr171Pll_Word(w);
+    busy = 0;
+    return 1;
+}
+
+uint32_t Pmr171Pll_Tunes(void) { return tunes; }
 int Pmr171Pll_Busy(void) { return busy; }
 uint32_t Pmr171Pll_LastHz(void) { return last_hz; }
 

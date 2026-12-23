@@ -337,6 +337,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_expander_glue.c \
 	drivers/pmr171/pmr171_osc_glue.c \
 	drivers/pmr171/pmr171_clkread_glue.c \
+	drivers/pmr171/pmr171_rxamp_glue.c \
 	drivers/pmr171/pmr171_rfpath_glue.c \
 	drivers/pmr171/pmr171_txrefuse_glue.c \
 	$(PMR171_FW)/txrefuse/txrefuse.c \
@@ -362,6 +363,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/si5351/si5351_plan.c \
 	$(PMR171_FW)/si5351/si5351_regs.c \
 	$(PMR171_FW)/si5351/clkread.c \
+	$(PMR171_FW)/rxamp/rxamp.c \
 	$(PMR171_FW)/keys/keys.c \
 	$(PMR171_FW)/keys/keys_map.c \
 	$(PMR171_FW)/spipll/spipll.c \
@@ -389,7 +391,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/codec/spkvol.c
   INC_DIRS += -I$(ROOTLOC)/drivers/pmr171 -I$(PMR171_FW)/txpolicy \
 	-I$(PMR171_FW)/softi2c -I$(PMR171_FW)/expander -I$(PMR171_FW)/rfpath \
-	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
+	-I$(PMR171_FW)/si5351 -I$(PMR171_FW)/rxamp -I$(PMR171_FW)/keys -I$(PMR171_FW)/spipll -I$(PMR171_FW)/eepromcal -I$(PMR171_FW)/norflash -I$(PMR171_FW)/bk4819 -I$(PMR171_FW)/txcarrier \
 	-I$(PMR171_FW)/usbid -I$(PMR171_FW)/meters -I$(PMR171_FW)/codec -I$(PMR171_FW)/txprotect -I$(PMR171_FW)/pwrtab -I$(PMR171_FW)/txrefuse -I$(PMR171_FW)/swrsweep -I$(PMR171_FW)/uitime -I$(PMR171_FW)/filtsel -I$(PMR171_FW)/tuner -I$(PMR171_FW)/sat -I$(PMR171_FW)/pttpin -I$(PMR171_FW)/txswitch
 $(FIRMWARE).elf : LDFLAGS = ${LDFLAGS_H7} -T$(LINKERLOC)/arm-gcc-link_h7_pmr171.ld
 endif

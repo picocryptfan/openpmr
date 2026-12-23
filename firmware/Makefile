@@ -896,6 +896,13 @@ build/test_osc_read: test/test_osc_own.c $(OSCG_SRC) $(wildcard $(dir $(OSCG_SRC
 	mkdir -p build/oscr && cp $(OSCG_SRC) build/oscr/pmr171_osc_glue.c
 	$(CC) $(CFLAGS) -DPMR171_CLK_READ=1 -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub -I$(dir $(SI5351)) -I$(dir $(OSCG_SRC)) \
 	  -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_osc_own.c build/oscr/pmr171_osc_glue.c $(SIP) $(TUN) -lm -o $@
+# rx-amp-test: the three receive experiments, on the real expander driver and soft I2C, chips in RAM
+test: run-rxamp
+.PHONY: run-rxamp
+run-rxamp: build/test_rxamp
+	timeout 60 ./build/test_rxamp
+build/test_rxamp: test/test_rxamp.c rxamp/rxamp.c rxamp/rxamp.h $(EXP) $(wildcard expander/*.h softi2c/*.h) | build
+	$(CC) $(CFLAGS) -Irxamp test/test_rxamp.c rxamp/rxamp.c $(EXP) -o $@
 build/test_clkregs: test/test_clkregs.c test/si5351_chip.h $(SIP) $(wildcard si5351/*.h) | build
 	$(CC) $(CFLAGS) test/test_clkregs.c $(SIP) -o $@
 

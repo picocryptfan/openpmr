@@ -26,5 +26,9 @@ uint32_t Pmr171Pll_LastHz(void);    /* the last frequency tuned, 0 none */
 void Pmr171Pll_SetGain(uint8_t g);
 /* Main loop: sends a held gain change once back in receive. */
 void Pmr171Pll_Poll(void);
+/* rx-amp-test, a test image's part: the receive chip's standby word (0x000000) or its start word (0x00000E), no
+ * other: 1 sent. Never in transmit. And the tunes sent since start-up. */
+int Pmr171Pll_RxWord(uint32_t w);
+uint32_t Pmr171Pll_Tunes(void);
 
 #endif

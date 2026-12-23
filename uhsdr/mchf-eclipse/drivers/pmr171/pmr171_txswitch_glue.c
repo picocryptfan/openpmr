@@ -126,8 +126,11 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
     return (int)why;
 }
 
+void Pmr171RxAmp_KeyUp(void) __attribute__((weak));   /* rx-amp-test, a test image's part; not in the host tests */
+
 unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
 {
+    if (Pmr171RxAmp_KeyUp) Pmr171RxAmp_KeyUp();       /* an experiment on the receive path is undone before any step */
     /* the stock's PTT source: 1 the wired PTT (exp 1 bits 8-10 = 7), else 0 (= 1); a key-up from a
      * line on the radio (the mic's PTT or the paddle), as the caller says: PA9 with PB1 on HF, as the
      * stock's keyed read; never on a CAT, link or tune key-up (tx-review-3 finding 5) */

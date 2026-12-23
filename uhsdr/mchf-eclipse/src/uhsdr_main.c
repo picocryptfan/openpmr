@@ -590,6 +590,8 @@ int mchfMain(void)
 #ifdef PMR171_BOARD
         void Pmr171ClkRead_Loop(void);   // pmr171_clkread_glue.h: a test image's part
         Pmr171ClkRead_Loop();
+        void Pmr171RxAmp_Loop(void);     // pmr171_rxamp_glue.h: the same
+        Pmr171RxAmp_Loop();
 #endif
         // UI events processing
         UiDriver_TaskHandler_MainTasks();
