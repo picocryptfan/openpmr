@@ -435,9 +435,19 @@ class Runner:
                 return name
         if was and (st['flags'] ^ was['flags']) & F_VFO or was and any(st.get(k) != v for k, v in was.items() if k not in ('flags', 'rx_hz', 'tx_hz', 'mode')):
             return 'the filter width or another setting of the VFO'
-        if self.setting_or_0(DECODING) not in self.ours['decoding']:
+        if self.decoder() not in (None, *self.ours['decoding']):
             return 'the decoder'
         return '' if self.setting_or_0(TX_LOCK) == 1 else 'TX lock'
+
+    def decoder(self):
+        """the Digital decoding row, None on a radio that doesn't list it: it is on no page since decoders-mode, and
+        the link then answers ERROR 3 (seen on the radio, 23 Dec 2026)"""
+        try:
+            return self.s.setting(DECODING)
+        except RadioError as e:
+            if 'ERROR 3 ' in str(e):
+                return None
+            raise
 
     def setting_or_0(self, item):
         try:
@@ -573,7 +583,7 @@ class Runner:
         """each minute: a change at the radio that no push told of"""
         for item in (TX_LOCK, *OFF_ROWS):
             self.s.setting(item)            # sink() stops the run on a value it shouldn't have
-        if self.s.setting(DECODING) != JS8_FIRST + self.cur[1]:
+        if self.decoder() not in (None, JS8_FIRST + self.cur[1]):
             raise Stop('human', 'the decoder was changed at the radio', 2)
 
     def hourly(self):

@@ -44,6 +44,7 @@ class Radio(threading.Thread):
         super().__init__(daemon=True)
         self.link, self.got, self.do = link, [], []
         self.st = dict(HOME, tx_hz=HOME['rx_hz'], flags=0, filter_hz=2700, power_dw=0)
+        self.no_decoder_row = False             # True: as the firmware is, the Digital decoding row on no page
         self.rows = {listen.TX_LOCK: 0, listen.VOX: 0, listen.APRS_BEACON: 0, listen.KISS: 0, listen.CW_BEACON: 0, listen.DECODING: 1}
         self.lock_works, self.lock_error, self.auto, self.auto_shown, self.max_hz = True, False, 0, True, 60000000
         self.volts, self.temp, self.answers, self.opens, self.end = 13800, 250, True, 0, False
@@ -142,6 +143,9 @@ class Radio(threading.Thread):
             self.state(seq)
         elif m in (T.SET_GET, T.SET_VALUE):
             i = f['item']
+            if i == listen.DECODING and self.no_decoder_row:
+                self.push(T.ERROR, code=3, about_type=m, about_seq=seq, detail=0)
+                return
             if i not in self.rows or m == T.SET_VALUE and i == listen.TX_LOCK and self.lock_error:
                 self.push(T.ERROR, code=7, about_type=m, about_seq=seq, detail=0)
                 return
@@ -312,6 +316,23 @@ def test_schedule_change_and_clean_stop(rig):
            if m == T.STATE_SET or m == T.SET_VALUE and p[:2] == b'\xa9\x40']
     assert seq[0] == ('lock', 1) and seq[-1] == ('lock', 0) and seq.count(('lock', 0)) == 1
     never_keys(g)
+
+
+@pytest.mark.parametrize('drop', [False, True])
+def test_a_radio_that_does_not_list_the_decoder_row(rig, drop):
+    g = rig()
+    g.radio.no_decoder_row, g.r.CHECK = True, 0.2
+    asked = lambda: sum(oproto.decode_payload(T.SET_GET, p)['item'] == listen.DECODING for p in g.sent(T.SET_GET))
+    g.go()
+    g.listening()
+    until(lambda: g.r.left)
+    if drop:
+        g.radio.drop()
+        until(lambda: g.radio.opens == 2)
+    n = asked()
+    until(lambda: asked() > n + 2 or g.code is not None)     # each minute's look, a few times over
+    assert g.radio.opens == 1 + drop
+    assert g.stop() == 0
 
 
 def test_lock_found_on_stays_on(rig):
