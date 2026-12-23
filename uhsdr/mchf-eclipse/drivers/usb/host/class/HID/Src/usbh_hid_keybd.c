@@ -335,9 +335,9 @@ USBH_StatusTypeDef USBH_HID_KeybdInit(USBH_HandleTypeDef *phost)
     keybd_report_data[x]=0;
   }
   
-  if(HID_Handle->length > (sizeof(keybd_report_data)/sizeof(uint32_t)))
+  if(HID_Handle->length > sizeof(keybd_report_data))   /* bytes: ST's word count queued the modifiers alone, the keys came from a later report */
   {
-    HID_Handle->length = (sizeof(keybd_report_data)/sizeof(uint32_t));
+    HID_Handle->length = sizeof(keybd_report_data);
   }
   HID_Handle->pData = (uint8_t*)keybd_report_data;
   hid_fifo_init(&HID_Handle->fifo, phost->device.Data, HID_QUEUE_SIZE * sizeof(keybd_report_data));
