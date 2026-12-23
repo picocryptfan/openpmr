@@ -885,15 +885,24 @@ build/test_si5351: test/test_si5351.c $(SIP) $(TUN) $(SI5351) | build
 # clk-read: the registers the start leaves out, the checked start, on a chip in RAM
 test: run-clkregs
 .PHONY: run-clkregs
-run-clkregs: build/test_clkregs
+run-clkregs: build/test_clkregs build/test_clkread $(if $(OSCG_T),build/test_osc_read)
 	timeout 60 ./build/test_clkregs
+	timeout 60 ./build/test_clkread
+	$(if $(OSCG_T),timeout 60 ./build/test_osc_read)
+build/test_clkread: test/test_clkread.c test/si5351_chip.h si5351/clkread.c $(SIP) $(EXP) $(wildcard si5351/*.h) | build
+	$(CC) $(CFLAGS) test/test_clkread.c si5351/clkread.c $(SIP) $(EXP) -o $@
+# test_osc_own is the release's start, test_osc_read the test image's: UHSDR's writes and no other
+build/test_osc_read: test/test_osc_own.c $(OSCG_SRC) $(wildcard $(dir $(OSCG_SRC))pmr171_osc_glue.h $(dir $(OSCG_SRC))pmr171_clkread_glue.h) $(SIP) $(TUN) $(SI5351) | build
+	mkdir -p build/oscr && cp $(OSCG_SRC) build/oscr/pmr171_osc_glue.c
+	$(CC) $(CFLAGS) -DPMR171_CLK_READ=1 -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub -I$(dir $(SI5351)) -I$(dir $(OSCG_SRC)) \
+	  -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_osc_own.c build/oscr/pmr171_osc_glue.c $(SIP) $(TUN) -lm -o $@
 build/test_clkregs: test/test_clkregs.c test/si5351_chip.h $(SIP) $(wildcard si5351/*.h) | build
 	$(CC) $(CFLAGS) test/test_clkregs.c $(SIP) -o $@
 
 # the glue is built from a copy so its includes come from the host stubs, not its own folder
 build/test_osc_own: test/test_osc_own.c $(OSCG_SRC) $(dir $(OSCG_SRC))pmr171_osc_glue.h $(SIP) $(TUN) $(SI5351) | build
 	mkdir -p build/oscg && cp $(OSCG_SRC) build/oscg/pmr171_osc_glue.c
-	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub -I$(dir $(SI5351)) -I$(dir $(OSCG_SRC)) \
+	$(CC) $(CFLAGS) -DPMR171_CLK_READ=0 -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub -I$(dir $(SI5351)) -I$(dir $(OSCG_SRC)) \
 	  -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_osc_own.c build/oscg/pmr171_osc_glue.c $(SIP) $(TUN) -lm -o $@
 run-oscown: $(OSCG_T)
 	$(if $(OSCG_T),./build/test_osc_own,@echo "osc-own: skipped, no $(OSCG_SRC)")

@@ -37,6 +37,9 @@ void Pmr171Expander_PowerOff(void);
  * Main loop only: nothing guards the bus against an interrupt. */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len);
 int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len);   /* len registers from reg on; 0 as above */
+/* clk-read (a test image's part): a read of len registers from reg on, of the Si5351 or one of the eight
+ * expanders only (0x20-0x27); BUSY, with nothing sent, while another transaction holds the bus. */
+softi2c_status_t Pmr171I2c_ChipRead(uint8_t addr7, uint8_t reg, uint8_t *val, size_t len);
 /* The serial EEPROM (7-bit 0x54): len bytes from address 0, read only, in
  * write-then-read chunks (firmware/eepromcal). Returns the bytes read. Boot only. */
 size_t Pmr171I2c_EepromRead(uint8_t *img, size_t len);

@@ -22,6 +22,7 @@
 #include "rfp_relays.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_power_glue.h"
+#include "pmr171_clkread_glue.h"
 
 #define PMR171_I2C_HALF_US 5u /* half a bit period: at most 100 kHz, as the stock's 4 us */
 
@@ -167,6 +168,9 @@ void Pmr171Expander_Init(void)
     DWT->LAR = 0xC5ACCE55u;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
     Pmr171I2c_PinsInit();
+#if PMR171_CLK_READ
+    Pmr171ClkRead_First();   /* what the chips hold, before the first write */
+#endif
     pmr171_expanders_failed = expander_start_ms(&pmr171_expanders, &pmr171_i2c, Pmr171Expander_WaitMs);
     /* the stock's saved model (setting 63), read again at every start-up: the import
      * runs once and later, and this needs no setting of ours. Bytes 0-127 only,
@@ -225,6 +229,13 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len)
 {
     return softi2c_write_read(&pmr171_i2c, PMR171_SI5351_ADDR7, &reg, 1, val, len) == SOFTI2C_OK ? 0 : -1;
+}
+
+softi2c_status_t Pmr171I2c_ChipRead(uint8_t addr7, uint8_t reg, uint8_t *val, size_t len)
+{
+    if (addr7 != PMR171_SI5351_ADDR7 && (addr7 & 0x78u) != 0x20u) return SOFTI2C_REFUSED;
+    if (i2c_hold_held(&pmr171_i2c_hold)) return SOFTI2C_BUSY;
+    return softi2c_write_read(&pmr171_i2c, addr7, &reg, 1, val, len);
 }
 
 size_t __attribute__((noinline)) Pmr171I2c_EepromRead(uint8_t *img, size_t len)

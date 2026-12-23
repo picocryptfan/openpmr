@@ -3952,3 +3952,110 @@ def test_screen_hold_only_in_the_image_the_elf_names():
         assert "can't check" in run.image_differs(Bus(img), sc, "x.elf")
     finally:
         run.elf_image = real
+
+
+# clk-read: the clock chip's and the expanders' registers as the test image read them
+CLK_AT = 0x24001000
+
+
+def load_clk():
+    return load_run().load_clkread()
+
+
+def clk_words(ck, copies, res=0, runs=0, wr=(0, 0, 0, 0), magic=None):
+    """The record in words: copies is a list of (registers {reg: value}, done, {reg: state}, expanders)."""
+    b = struct.pack("<5I4B", ck.MAGIC if magic is None else magic, 4 * ck.WORDS, 0, res, runs, *wr)
+    for i in range(3):
+        if i >= len(copies):
+            b += bytes(ck.COPY_BYTES)
+            continue
+        regs, done, st, exp = copies[i]
+        si = bytes(regs.get(r, 0) for r in range(ck.SI_N))
+        b += struct.pack("<IHBB", 1000 + i, 93, 0, done) + si + bytes(st.get(r, 1) for r in range(ck.SI_N))
+        b += b"".join(struct.pack("<4H", *e) for e in exp) + bytes([1] * 32)
+    return list(struct.unpack("<%dI" % ck.WORDS, b))
+
+
+def clk_good(ck, i):
+    regs = {183: 0xD2, 0: 0x10}
+    if i:
+        regs.update(ck.PLAN)
+    if i == 2:
+        regs[187] = 0xD0
+    return regs, 1, {}, [(o, o, p, c) for _, o, p, c in ck.EXPANDERS]
+
+
+def test_clkread_tables():
+    """clkread.py's tables are the firmware's own: the registers written, and the expanders' start-up."""
+    ck = load_clk()
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "firmware")
+    src = open(os.path.join(root, "si5351", "si5351_regs.c")).read()
+    rows = re.findall(r"\{ +(\d+), 0x(\w\w), 0x(\w\w), SI5351_SRC_(\w+) \}", src)
+    assert [(int(r), int(m, 16), int(v, 16), int(s == "POWER_ON")) for r, m, v, s in rows] == list(ck.REST)
+    for r, m, v, at_start in ck.REST:
+        assert not at_start or (ck.POWER_ON[r][1] & m == v and ck.POWER_ON[r][0] & m == m), r
+    src = open(os.path.join(root, "expander", "expander.c")).read()
+    rows = re.findall(r"^    \{ 0x(\w\w), 0x(\w{4}), 0x(\w{4}), 0x(\w{4}), 0x\w{4} \}", src, re.M)
+    assert [tuple(int(x, 16) for x in r) for r in rows] == list(ck.EXPANDERS)
+    src = open(os.path.join(root, "si5351", "clkread.h")).read()
+    assert "0x%08Xu" % ck.MAGIC in src and "0x%08Xu" % ck.REQ in src and "sizeof(clkread_t) == %d" % (4 * ck.WORDS) in src
+
+
+def test_clkread_decode():
+    ck = load_clk()
+    good = [clk_good(ck, i) for i in range(3)]
+    code, lines = ck.summary(ck.parse(clk_words(ck, good, 1, 1, (18, 0, 0, 0))))
+    assert code == 0 and "registers that differ: none (P: from the power-on value, O: from our table)" in lines, lines
+    good[0][0][15] = good[1][0][15] = 0x08                                    # PLL B from CLKIN, put right by the writes
+    code, lines = ck.summary(ck.parse(clk_words(ck, good, 1, 1, (18, 0, 0, 0))))
+    assert code == 3 and "reg 15: 08 P, 08 P, 00 | power-on 00 under CC | ours 00 under CC" in lines, lines
+    good[1][0][17] = 0x80                                                     # a plan register our start left wrong
+    good[1][0][0] = 0x48
+    code, lines = ck.summary(ck.parse(clk_words(ck, good[:2])))
+    assert "reg 17: 00, 80 O | power-on 00 under FF | ours 2F under FF" in lines, lines
+    assert "  status 48: PLL B not locked, no crystal" in lines and "copy 2, after every register was written: not taken" in lines
+    regs, done, st, exp = clk_good(ck, 1)
+    st = {r: 0x81 for r in range(ck.SI_N)}
+    exp[3] = (0x0C01, 0x0C00, 0, 0x0000)
+    d = ck.parse(clk_words(ck, [clk_good(ck, 0), (regs, 2, st, exp)]))
+    code, lines = ck.summary(d)
+    assert code == 3 and any("NOT ready; 0 of 188 registers read (not acknowledged)" in x for x in lines), lines
+    assert "copy 1, expander 3 (0x23): configuration 0000, not 0003; output pins not as driven: 0001" in lines, lines
+    assert any(x.startswith("  176: ") and "--" in x for x in ck.tables(d))
+    assert ck.summary(ck.parse(clk_words(ck, good, magic=0)))[0] == 3
+
+
+def clk_rig(rig, ck, words, size=None):
+    nm = rig.bindir / "arm-none-eabi-nm"
+    nm.write_text("#!/bin/sh\necho '08020000 T Reset_Handler'\necho '%08x %08x B %s'\n" % (CLK_AT, size or 4 * ck.WORDS, ck.SYM))
+    nm.chmod(0o755)
+    rig.mem["words"].update({"0x%08x" % (CLK_AT + 4 * i): v for i, v in enumerate(words)})
+    return str(make_elf(rig.tmp / "clk.elf", [(0x08020000, b"\x01" * 100)]))
+
+
+def test_clkread_row_reads_only(rig):
+    ck = load_clk()
+    elf = clk_rig(rig, ck, clk_words(ck, [clk_good(ck, 0), clk_good(ck, 1)]))
+    p = rig.run("clk-read", elf)
+    assert p.returncode == 0 and "registers that differ: none" in p.stdout, p.stdout
+    assert rig.calls()[1] == ["init", "mdw 0x%08x %d" % (CLK_AT, ck.WORDS), "shutdown"]
+    assert "clk-read needs an ELF file" in rig.run("clk-read").stdout
+    p = rig.run("clk-read", clk_rig(rig, ck, [0] * ck.WORDS, 1000))
+    assert p.returncode == 2 and "is 1000 bytes" in p.stdout, p.stdout
+
+
+def test_clkwrite_writes_its_word_alone(rig):
+    ck, run = load_clk(), load_run()
+    elf = clk_rig(rig, ck, clk_words(ck, [clk_good(ck, 0), clk_good(ck, 1)], 4, 1))
+    p = rig.run("clk-write", elf)
+    assert p.returncode == 2 and "clk-write writes a RAM word: it needs --write" in p.stdout, p.stdout
+    want = ["init", "mww 0x%08x 0x%08x" % (CLK_AT + 8, ck.REQ), "sleep %d" % ck.WAIT_MS, "mdw 0x%08x %d" % (CLK_AT, ck.WORDS), "shutdown"]
+    run.check_ops("clk-write", want)
+    p = rig.run("clk-write", elf, "--write")
+    assert p.returncode == 3 and "refused: TX lock is off" in p.stdout, p.stdout
+    assert want in rig.calls(), rig.calls()
+    for i, bad in ((1, "mww 0x%08x 0x00000001" % (CLK_AT + 8)), (1, "mww 0x08020008 0x%08x" % ck.REQ), (2, "reset run"), (3, "halt")):
+        with pytest.raises(run.Refused):
+            run.check_ops("clk-write", want[:i] + [bad] + want[i + 1:])
+    with pytest.raises(run.Refused):
+        run.check_ops("clk-write", want[:2] + want[1:])

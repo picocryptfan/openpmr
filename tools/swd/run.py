@@ -256,7 +256,7 @@ READ_FORMS = re.compile(r"init|shutdown|md[wb] 0x[0-9a-f]{8}( [0-9]{1,4})?|sleep
 READ_ROWS = ("probe", "gpio", "stock-ram", "eeprom-cache", "heartbeat", "verify-app",
              "tune", "keys", "encoder", "audio", "verify-store", "save-store", "save-poll",
              "watch", "diag", "key-code", "flash-state", "symbol", "rom-check",
-             "verify-protected", "store-check", "settings-read", "relay-start")
+             "verify-protected", "store-check", "settings-read", "relay-start", "clk-read")
 LABEL_ROWS = ("gpio", "tune", "keys", "encoder", "audio")
 WRITE_ROWS = ("restore-app", "restore-store", "restore-all", "flash-boot-test")
 STORE_W_HI = FLASH_BASE + 14 * SECTOR  # restore-store: sectors 10-13, never 14 or 15
@@ -367,7 +367,7 @@ ROM_SETTLE_MS = 300     # after the reset: the bootloader's check and the ROM's 
 ROM_WAIT_S = 10         # the host watches for 0483:df11 this long, then leaves at once
 DFU_ID = ("0483", "df11")
 USB_DEVICES = "/sys/bus/usb/devices"
-RAM_ROWS = ("rom-dfu", "key", "ft8-mode")   # need --write: a RAM word (rom-dfu resets too), never flash
+RAM_ROWS = ("rom-dfu", "key", "ft8-mode", "clk-write")   # need --write: a RAM word (rom-dfu resets too), never flash
 # key: the SWD key word (the fork's pmr171_keys_glue.c, firmware/keys keys_swd_step), one word in
 # SRAM4 the firmware reads once a key scan and clears once taken; its key goes in as the panel's own.
 KEY_ADDR, KEY_MAGIC, KEY_WAIT_MS = 0x38000020, 0x4B59, 500
@@ -405,6 +405,36 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 # alone with --probe; a region of at most 1024 pixels bit-banged; larger ones and the whole
 # screen (no --region) through SPI2 as a half-duplex receiver on PI3.
 SCREEN_ROWS = ("screen",)
+
+
+def load_clkread():
+    """clk-read, clk-write: tools/swd/clkread.py, the record's layout and tables."""
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_clkread", os.path.join(os.path.dirname(os.path.abspath(__file__)), "clkread.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def clkread_cmds(addr, write=False):
+    """The record once; with write, the probe's word first, then the radio's time to write and read."""
+    ck = load_clkread()
+    rd = "mdw 0x%08x %d" % (addr, ck.WORDS)
+    return ["init"] + (["mww 0x%08x 0x%08x" % (addr + ck.REQ_OFF, ck.REQ), "sleep %d" % ck.WAIT_MS] if write else []) + \
+        [rd, "shutdown"]
+
+
+def decode_clkread(reads, ctx, rec):
+    ck = load_clkread()
+    w = words_at(reads, ctx["clk"], ck.WORDS, 0)
+    if w is None:
+        raise RunError("the read of %s missing in openocd output" % ck.SYM)
+    d = ck.parse(w)
+    code, lines = ck.summary(d)
+    rec.add(*(ck.tables(d) if d["magic"] == ck.MAGIC else ["no record"]))
+    if ctx["clk_write"] and d["magic"] == ck.MAGIC and d["res"] != 1:
+        code = 3
+    return code, lines
 
 
 def load_screen():
@@ -2106,6 +2136,12 @@ def check_ops(row, cmds):
         if len(addrs) != 1 or writes > 1 or not any(lo <= min(addrs) < hi for lo, hi in RAM_SPANS):
             raise Refused("internal: row ft8-mode reads and writes one byte of RAM, at most once written")
         return
+    if row == "clk-write":
+        m = re.fullmatch(r"mww 0x([0-9a-f]{8}) 0x[0-9a-f]{8}", cmds[1]) if len(cmds) > 1 else None
+        a = int(m.group(1), 16) - load_clkread().REQ_OFF if m else -1
+        if not any(lo <= a < hi for lo, hi in RAM_SPANS) or cmds != clkread_cmds(a, True):
+            raise Refused("internal: the commands are not row clk-write's: one word of the record in RAM")
+        return
     if row in RAM_ROWS:
         for c in cmds:
             if c.startswith("mww ") and c not in ROM_WRITES:
@@ -2201,7 +2237,7 @@ def prepare(args, tmp, dry_run):
     if value is not None and (row != "ft8-mode" or not 0 <= value <= FT8_MODE_MAX):
         raise Refused("only ft8-mode takes --value, 0-%d" % FT8_MODE_MAX)
     if row in RAM_ROWS and not args.write and not dry_run and not (row == "ft8-mode" and value is None):
-        raise Refused("%s writes a RAM word: it needs --write" % row if row in ("key", "ft8-mode") else
+        raise Refused("%s writes a RAM word: it needs --write" % row if row in ("key", "ft8-mode", "clk-write") else
                       "%s halts, writes a RAM word and resets into the ROM: it needs --write" % row)
     if row == "key":
         k = getattr(args, "key", None)
@@ -2213,7 +2249,7 @@ def prepare(args, tmp, dry_run):
         raise Refused("only %s take --reset" % ", ".join(RESET_ROWS))
     if args.write and row in RESET_ROWS:
         raise Refused("%s writes no flash: it takes --reset, not --write" % row)
-    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start"):
+    if row in ("flash-boot-test", "diag", "key-code", "symbol", "ft8-mode", "relay-start", "clk-read", "clk-write"):
         if not args.elf:
             raise Refused("%s needs an ELF file" % row)
     elif args.elf and row != "core-state":
@@ -2403,6 +2439,10 @@ def prepare(args, tmp, dry_run):
     if row == "key":
         ctx["word"] = key_word(args.key, args.long)
         return key_cmds(ctx["word"]), ctx
+    if row in ("clk-read", "clk-write"):
+        ck = load_clkread()
+        ctx["clk"], ctx["clk_write"] = diag_symbol(args.elf, ck.SYM, ck.WORDS), row == "clk-write"
+        return clkread_cmds(ctx["clk"], ctx["clk_write"]), ctx
     if row == "ft8-mode":
         ctx["ft8_addr"], ctx["value"] = ft8_mode_addr(args.elf), value
         return ft8_mode_cmds(ctx["ft8_addr"], value), ctx
@@ -4428,6 +4468,8 @@ def row_main(argv):
                     code, s = decode_key(parse_reads(out), ctx["word"])
                 elif args.row == "relay-start":
                     code, s = decode_relay_start(parse_reads(out), ctx, rec)
+                elif args.row in ("clk-read", "clk-write"):
+                    code, s = decode_clkread(parse_reads(out), ctx, rec)
                 elif args.row == "symbol":
                     code, s = decode_symbol(parse_reads(out), ctx, rec)
                 elif args.row == "ft8-mode":

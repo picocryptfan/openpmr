@@ -336,6 +336,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	drivers/pmr171/pmr171_nor_glue.c \
 	drivers/pmr171/pmr171_expander_glue.c \
 	drivers/pmr171/pmr171_osc_glue.c \
+	drivers/pmr171/pmr171_clkread_glue.c \
 	drivers/pmr171/pmr171_rfpath_glue.c \
 	drivers/pmr171/pmr171_txrefuse_glue.c \
 	$(PMR171_FW)/txrefuse/txrefuse.c \
@@ -360,6 +361,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/rfpath/rfpath.c \
 	$(PMR171_FW)/si5351/si5351_plan.c \
 	$(PMR171_FW)/si5351/si5351_regs.c \
+	$(PMR171_FW)/si5351/clkread.c \
 	$(PMR171_FW)/keys/keys.c \
 	$(PMR171_FW)/keys/keys_map.c \
 	$(PMR171_FW)/spipll/spipll.c \
