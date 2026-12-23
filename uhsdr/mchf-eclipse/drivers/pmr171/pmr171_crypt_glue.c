@@ -180,3 +180,9 @@ int Pmr171Crypt_Open(const uint8_t *f, uint16_t n, uint8_t *out, uint16_t max, u
     *outn = (uint16_t)on;
     return r == CL_RX_PASS;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: the keys loaded, and messages before sealing and after opening */
+const dpk_no_t dpk_no_crypt[] = { DPK_NO(C), DPK_NO_END };
+#endif

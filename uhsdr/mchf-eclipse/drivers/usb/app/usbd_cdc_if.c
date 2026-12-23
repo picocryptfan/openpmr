@@ -505,3 +505,9 @@ static int8_t  CDC_SOF (USBD_HandleTypeDef *pdev)
 
     return USBD_OK;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: the last packet in, which may be a KEY_SET */
+const dpk_no_t dpk_no_usb[] = { DPK_NO(UserRxBufferFS), DPK_NO_END };
+#endif

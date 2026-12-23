@@ -79,3 +79,13 @@ __attribute__((section(".s10"), used)) const unsigned in_s10[4] = { 1 };
 #ifdef BIG
 __attribute__((used)) const unsigned char big[860 * 1024] = { 1 };
 #endif
+#ifdef PEEK_FN
+__attribute__((noinline, used)) int dpk_answer(void) { return sink; }
+#endif
+#ifdef PEEK_MARK
+__attribute__((used)) const char renamed[16] = "PMR171_DEV_PEEK";
+#endif
+#ifdef PEEK_ALL
+__attribute__((noinline, used)) int dpk_answer(void) { return sink; }
+__attribute__((used)) const char pmr171_dpk_mark[16] = "PMR171_DEV_PEEK";
+#endif

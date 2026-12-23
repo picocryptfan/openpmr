@@ -9,10 +9,10 @@ trap 'rm -rf "${tmp:?}"' EXIT
 CC=arm-none-eabi-gcc
 command -v $CC >/dev/null || { echo "bank2 negtest: $CC not found"; exit 2; }
 fails=0
-# case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist]
+# case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist] [the ELF's name ending]
 printf '# empty\n' >"$tmp/allow-none.txt"; printf 'Cold   # the test\n' >"$tmp/allow-cold.txt"
 one() {
-  local d=$1 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
+  local d=$1 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}${5:-}.elf" out
   [ "$d" = - ] && d= e="$tmp/plus.elf"
   $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" \
     -Wl,-e,Reset_Handler -Wl,-Ttext=0x08020000 -Wl,-Tbss=0x24000000 -Wl,-Tdata=0x24010000 \
@@ -46,6 +46,10 @@ one STORE_PTR2 "bank-2 code on the store's path: ColdTurn > Edit > chan_write_re
 one CHAN_READ - "bank 2|bank-2|interrupt"
 one TXOFF_CALL "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off > Helper > Cold" "interrupt|address|store"
 one TXOFF_B2 "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off" "interrupt|address|store"
+one PEEK_FN "PEEK in an image that isn't a development build.*dpk_answer" "interrupt|bank 2"
+one PEEK_MARK "PEEK in an image that isn't a development build.*the mark PMR171_DEV_PEEK" "interrupt|bank 2"
+one PEEK_ALL - "PEEK|development" "$tmp/allow-none.txt" -devpeek
+one CHAN_READ "a development image without PEEK" "interrupt|bank 2" "$tmp/allow-none.txt" -devpeek
 # the check's CHAN_STORE holds every function of the channel manager that calls s_be.store* or write_rec
 list=$(sed -n 's/^CHAN_STORE="\(.*\)"$/\1/p' "$chk")
 writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*[ *]/, "", f); b = $0; sub(/^[^(]*\(/, "", b); if (b ~ /s_be\.store|write_rec\(/) w[f] = 1; next }
@@ -53,5 +57,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 20 of 20 ok" || echo "bank2 negtest: $fails of 20 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 24 of 24 ok" || echo "bank2 negtest: $fails of 24 FAILED"
 exit $((fails > 0))

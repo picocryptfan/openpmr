@@ -8,6 +8,8 @@
 # then tools/check-pmr171-layout.sh and tools/check-pmr171-eeprom.sh on its ELF, and the EEPROM
 # check's negative tests (it must fail on the upstream build/uhsdr/fw-i40h7.elf, when there is one,
 # and on tools/eeprom-negtest/tail_writer.c, a writer named as the tail of a longer symbol).
+# With PMR171_DEV_PEEK=1, firmware-pmr171 is a development image instead, build/uhsdr/fw-i40h7-pmr171-devpeek.elf and
+# .bin: PEEK (docs/protocol.md) reads its RAM over USB. Never for a release: publish-firmware.sh refuses it.
 # firmware-pmr171-rx: the same with -DPMR171_RX_ONLY (every TX request refused), the same
 # checks but the saicheck, and the pin check with --rx (no TX-side pin touched anywhere).
 # firmware-pmr171-protect: the test-only image of tx-plan 3 F, the receive-only image with
@@ -198,16 +200,17 @@ case $what in
                    # PMR171_SCOPE_OLD=1: UHSDR's scope and waterfall drawing back in, for the frame-time count (scope-out);
                    # the legacy check then skips the list's D7s lines, the symbols that build links on purpose
                    legacylist="$ROOT/tools/legacy-symbols.txt"
+                   peek=; [ "${PMR171_DEV_PEEK:-}" = 1 ] && peek=-devpeek   # its own file name, so no release step picks it up
                    if [ -n "${PMR171_SCOPE_OLD:-}" ]; then
                      mkdir -p "$OUT"; legacylist="$OUT/legacy-symbols-scope-old.txt"
                      grep -vE '[[:space:]]D7s$' "$ROOT/tools/legacy-symbols.txt" > "$legacylist"
                    fi
-                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}" firmware-pmr171 &&
-                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171.elf" &&
-                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171.elf" "$legacylist" &&
-                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171.elf" &&
-                     "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171.elf" &&
-                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171.elf" &&
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}${peek:+ -DPMR171_DEV_PEEK}" "firmware-pmr171$peek" &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171$peek.elf" &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171$peek.elf" "$legacylist" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171$peek.elf" &&
+                     "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171$peek.elf" &&
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171$peek.elf" &&
                      "$PY" -I "$ROOT/tools/saicheck/check.py" || rc=1
                    if [ -r "$OUT/fw-i40h7.elf" ]; then
                      if "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7.elf" >/dev/null; then

@@ -304,6 +304,18 @@ elif [ -n "$blob" ]; then
   fi
 fi
 
+# 8. PEEK (firmware/devpeek: RAM read over USB) is in a development image, an ELF named *-devpeek.elf, and in no other:
+# its functions and the lists it refuses by (dpk_*), its glue (Pmr171DevPeek_*) and the mark in the image (pmr171_dpk_mark).
+peek=$($NM "$elf" | awk '$3 ~ /^(dpk_|pmr171_dpk_|Pmr171DevPeek_)/ { print $3 }' | sort -u | tr '\n' ' ')
+$OBJDUMP -s -j .text -j .rodata "$elf" 2>/dev/null | awk '/^ [0-9a-f]+ / { for (i = 2; i <= 5 && $i ~ /^[0-9a-f]+$/; i++) printf "%s", $i }' |
+  grep -q 504d523137315f4445565f5045454b && peek="${peek}the mark PMR171_DEV_PEEK"
+case $elf in
+  *-devpeek.elf)
+    case $peek in *dpk_answer*pmr171_dpk_mark*"the mark"*) echo "layout: a development image, PEEK in it (never a release)" ;;
+      *) bad "a development image without PEEK or its mark (found: ${peek:-nothing})" ;; esac ;;
+  *) [ -z "$peek" ] || bad "PEEK in an image that isn't a development build (*-devpeek.elf): $peek" ;;
+esac
+
 if [ $fail -eq 0 ]; then
   echo "layout ok: $n sections in $(hex $APP_LO)-$(hex $((APP_HI - 1))), reset $(hex "${vec[1]}"), store $(hex "${L[0]}")-$(hex $((L[1] - 1))), guard $(hex "${L[2]}")-$(hex $((L[3] - 1)))"
 fi

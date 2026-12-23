@@ -281,3 +281,9 @@ void Pmr171Hop_FrameRx(const uint8_t *f, uint16_t n)
     (void)hs_burst_rx(run.clk, rkey, kid, f, n, now);
     __enable_irq();
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: the hop key, its pattern and the rendezvous key */
+const dpk_no_t dpk_no_hop[] = { DPK_NO(hop), DPK_NO(rkey), DPK_NO_END };
+#endif
