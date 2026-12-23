@@ -151,6 +151,7 @@ static ks_state_t kscr;        /* the Keys screen (firmware/keyscreen) */
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: the passphrase being typed and the key made from it; a point of the power table */
 DPK_NO(kscr); DPK_NO(pt_edit);
+int Pmr171UiApps_KeysUp(void) { return s.view == UA_V_KEYS; }
 #endif
 static unsigned keys_pct;      /* the percent drawn on the making page */
 

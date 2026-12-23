@@ -69,6 +69,7 @@ enum oproto_type {
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
     OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
+    OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
 };
 
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
@@ -82,6 +83,11 @@ enum oproto_type {
    without PMR171_DEV_PEEK. */
 #define OPROTO_CAP2_PEEK        (1u << 1)
 #define OPROTO_PEEK_SPAN        6u
+/* screen-usb. SCREEN_GET (0xD5, no control, the USB cable only) u16 x, y, w, h: at most 8 rows, and what one answer
+   holds. SCREEN_DATA (0xD6) the same four, u16 the draws counted on those rows' strips of 8, then w*h pixels read from
+   the panel, RGB565, u16 LE each. Refused with firmware/devpeek/scrread.h's reason: ERROR 3 or 7. */
+#define OPROTO_CAP2_SCREEN      (1u << 2)
+#define OPROTO_SCREEN_HEAD      10u
 #define OPROTO_PEEK_SPANS       32u
 #define OPROTO_DIAG_MAX         1020u
 enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
@@ -361,6 +367,7 @@ struct oproto_msg {
         struct { uint8_t section, arg; uint16_t len; const uint8_t *data; } diag;       /* DIAG_GET; DIAG: len bytes */
         struct { uint8_t how; } restart;                                                /* RESTART: OPROTO_RESTART_* */
         struct { uint16_t len; const uint8_t *data; } peek;                             /* PEEK, PEEK_DATA: the payload */
+        struct { uint16_t x, y, w, h, draws, len; const uint8_t *px; } screen;          /* SCREEN_GET; SCREEN_DATA: len bytes */
     } u;
 };
 

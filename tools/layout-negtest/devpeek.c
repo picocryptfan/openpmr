@@ -30,6 +30,9 @@ static char passphrase[24];                         /* a new buffer in a file wh
 #ifdef NEW_GRID
 static volatile uint8_t slots[4][8];
 #endif
+#ifdef NEW_PIXELS
+static uint16_t pixels[4][8];                       /* on a static line of the names file */
+#endif
 #ifdef NEW_WORDS
 static uint32_t master[8];                          /* a key as words */
 #endif
@@ -79,6 +82,9 @@ __attribute__((used, noreturn)) void Reset_Handler(void)
 #endif
 #ifdef NEW_GRID
         slots[x & 3u][1] = (uint8_t)x; sink = slots[in & 3u][1];
+#endif
+#ifdef NEW_PIXELS
+        pixels[x & 3u][1] = (uint16_t)x; sink = pixels[in & 3u][1];
 #endif
 #ifdef NEW_WORDS
         master[x & 7u] = x; sink = master[in & 7u];

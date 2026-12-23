@@ -51,6 +51,7 @@ one NEW_FILE ok $'header secret.h\nuses new.c the test'
 one NEW_FILE ok $'header secret.h\nfile new.c the test'
 one - "uses devpeek.c: it includes no key or cipher header" $'header secret.h\nuses devpeek.c the test' "" 'file devpeek.c'
 one - "header gone.h: not in the sources" "header gone.h"
+one NEW_PIXELS "pixels in devpeek.c (64 bytes) can be read" "static devpeek.c pixels"
 one PART "16 bytes is no whole static" "open devpeek.c words the test"
 one - "open plain in devpeek.c: 0 can be read, the names file says 1" "open devpeek.c plain the test"
 one - "gone in devpeek.c: not in the image" "static devpeek.c gone"

@@ -1617,6 +1617,11 @@ static void UiLcdHy28_FinishWaitBulkWrite()
     }
 }
 
+#if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
+#include "pmr171_devpeek_glue.h"
+static dpk_scr_rows_t pmr171_scr_rows;   // screen-usb: every window that takes pixels is opened below
+DPK_NO(pmr171_dma_buf); DPK_NO(pmr171_band_buf);   // PEEK never reads what is drawn: it may be a key page's
+#endif
 static void UiLcdHy28_OpenBulkWrite(ushort x, ushort width, ushort y, ushort height)
 {
 #ifdef PMR171_BOARD
@@ -1628,6 +1633,9 @@ static void UiLcdHy28_OpenBulkWrite(ushort x, ushort width, ushort y, ushort hei
         pmr171_band.cy = y;
         return;
     }
+#endif
+#if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
+    dpk_scr_drawn(&pmr171_scr_rows, x, width, y, height, Pmr171UiApps_KeysUp());
 #endif
     UiLcdHy28_FinishWaitBulkWrite();
     UiLcdHy28_SetActiveWindow(x, x + width - 1, y, y + height - 1);
@@ -1664,6 +1672,9 @@ static void UiLcdHy28_CloseBulkWrite()
 #define PIXELBUFFERCOUNT 2
 
 static __UHSDR_DMAMEM uint16_t   pixelbuffer[PIXELBUFFERCOUNT][PIXELBUFFERSIZE];
+#if defined(PMR171_BOARD) && defined(PMR171_DEV_PEEK)
+DPK_NO(pixelbuffer);
+#endif
 static uint16_t pixelcount = 0;
 static uint16_t pixelbufidx = 0;
 
@@ -2939,6 +2950,39 @@ static uint32_t UiLcdHy28_St7789_Read(uint8_t cmd, uint8_t* out, uint16_t n)
     UiLcdHy28_Pmr171_LogData(n);
     return st != HAL_OK;
 }
+
+#ifdef PMR171_DEV_PEEK
+/* screen-usb: SCREEN_GET's read (firmware/devpeek/scrread.c), development builds only. The panel answers on its data
+ * line PI3, so SPI2 is a half-duplex receiver for the pixels; the command goes out as in UiLcdHy28_St7789_Read. In
+ * bank 1, as their addresses are taken. */
+static uint32_t Pmr171Scr_Rd(unsigned reg) { return *(volatile uint32_t*)(SPI2_BASE + reg); }
+static void Pmr171Scr_Wr(unsigned reg, uint32_t v) { *(volatile uint32_t*)(SPI2_BASE + reg) = v; }
+static uint32_t Pmr171Scr_Ms(void) { return HAL_GetTick(); }
+static void Pmr171Scr_Release(void) { GPIO_SetBits(mchf_display.lcd_cs_pio, mchf_display.lcd_cs); }
+static int Pmr171Scr_Begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
+{
+    uint8_t c[2] = { 0x00, 0x2E }, rx[2];              // RAMRD
+    UiLcdHy28_Pmr171_PanelRelease();                   // a pixel write left open: its run waited out, the select up
+    St7789_SetWindow(&st7789_bus, (uint16_t)x0, (uint16_t)x1, (uint16_t)y0, (uint16_t)y1);
+    PMR171_SPI_WAIT();
+    PMR171_SPI_FOR(SPIBUS_PANEL_READ);
+    UiLcdHy28_Pmr171_LogCmd(c[1], 2u);
+    mchf_display.WriteIndexSpi_Prepare();
+    UiLcdHy28_SpiLcdCsEnable();
+    const HAL_StatusTypeDef st = HAL_SPI_TransmitReceive(&hspi2, c, rx, 2, SPI_TIMEOUT);
+    mchf_display.WriteDataSpiStart_Prepare();
+    return st == HAL_OK;
+}
+
+uint8_t UiLcdHy28_Pmr171_ScreenRead(uint16_t x, uint16_t y, uint16_t w, uint16_t h, uint8_t* out, uint16_t* draws)
+{
+    static const dpk_scr_ops_t ops = { Pmr171Scr_Rd, Pmr171Scr_Wr, Pmr171Scr_Begin, Pmr171Scr_Release, Pmr171Scr_Ms };
+    if (!UiLcdHy28_SpiDisplayUsed() || pmr171_band.on || hspi2.State != HAL_SPI_STATE_READY) { return DPK_SCR_BUS; }
+    if (Pmr171UiApps_KeysUp() || dpk_scr_secret(&pmr171_scr_rows, y, h)) { return DPK_SCR_KEYS; }
+    *draws = dpk_scr_draws(&pmr171_scr_rows, y, h);    // nothing draws during the read: both are the main loop's
+    return dpk_scr_read(&ops, x, y, w, h, out);
+}
+#endif
 
 // the stock firmware does not read the panel back: start it and report its code, so this
 // entry is picked without probing; then read its id, status and power mode for SWD

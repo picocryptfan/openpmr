@@ -266,7 +266,7 @@ ifneq (,$(findstring -DPMR171_CAT,$(CONFIGFLAGS)))
     INC_DIRS += -I$(PMR171_FW)/uikeys -I$(PMR171_FW)/uiapps -I$(PMR171_FW)/settings -I$(PMR171_FW)/fwupdate -I$(PMR171_FW)/fwwriter -I$(PMR171_FW)/uimodes -I$(PMR171_FW)/keyscreen
     SRC += drivers/pmr171/pmr171_about_glue.c   # the About screen's reads: the MCU's id, the calibration's state
     ifneq (,$(findstring -DPMR171_DEV_PEEK,$(CONFIGFLAGS)))   # PEEK, development builds only (tools/build-uhsdr.sh, PMR171_DEV_PEEK=1)
-      SRC += drivers/pmr171/pmr171_devpeek_glue.c $(PMR171_FW)/devpeek/devpeek.c
+      SRC += drivers/pmr171/pmr171_devpeek_glue.c $(PMR171_FW)/devpeek/devpeek.c $(PMR171_FW)/devpeek/scrread.c
       INC_DIRS += -I$(PMR171_FW)/devpeek
     endif
     # the About screen: the main repository's commit (no comment after it: make keeps the spaces before one)
