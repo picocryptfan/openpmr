@@ -52,7 +52,7 @@ A USB keyboard on the radio's USB-A port has the stock firmware's keys:
 | ESC | Clears the text you typed and stops a send. <!-- TX --> |
 | Letters, digits, BACKSPACE | The text to send, or the entry that is open: the typed frequency, a text row in Settings, an A-CALL text, the Keys screen. |
 
-TAB and ALT+F1 to ALT+F5 are the only keys on it that transmit. What you type in CW waits for TAB. Pulling the keyboard out ends what TAB started, and so do the mic's PTT, a protection trip and the TX timer. <!-- TX -->
+TAB and ALT+F1 to ALT+F5 are the only keys on it that transmit. ENTER, F9 and the arrows stop a send but start none: calling CQ in FT8, the SWR sweep and the CW beacon need the radio's own keys, and the screen says so. What you type in CW waits for TAB. Pulling the keyboard out ends what TAB started, and so do the mic's PTT, a protection trip and the TX timer. <!-- TX -->
 
 State: built and tested on a computer. No USB keyboard has been tried on a radio with OpenPMR yet.
 
