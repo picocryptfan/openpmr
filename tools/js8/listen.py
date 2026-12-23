@@ -5,6 +5,7 @@
     python3 -I tools/js8/listen.py --port PORT --schedule tools/js8/listen-schedule.txt
     touch ~/.local/state/openpmr/js8-listen/STOP        gives the radio back within a second or two
     python3 -I tools/js8/listen.py --port PORT --restore        after a crash: only puts it back
+    python3 -I tools/js8/listen.py --status        what the radio's state is, what to do, and the counts so far
 
 PORT is best the radio's name under /dev/serial/by-id, which stays the same when it is plugged in again.
 
@@ -15,7 +16,9 @@ fault here, and after one of those settings was switched on during the run, TX l
 turns it off, only somebody at the radio. A dial, mode, TX lock or decoder changed at the radio, or control taken back
 there, ends the run too: somebody wants the radio. After a lost link it first looks, and touches nothing if anything
 changed meanwhile. At the end the dial, mode, decoder and TX lock go back as found; they are kept in found.json until
-then, so a crash loses nothing. A key-up that began and ended while the link was down is not seen.
+then, so a crash loses nothing. A key-up that began and ended while the link was down is not seen. The unkey ends what a
+link, JS8 or APRS sends; TX from the radio's own PTT ends only there, and the run says so. The last line it prints, and
+--status at any time, say in plain words what the radio's state is, with TX lock, and what to do.
 
 Schedule: one line each, the first that fits wins, and every minute of the week needs one:
     [days] HHMM-HHMM dial submodes      # Mon,Thu 0100-0200 7.078 normal,slow     UTC, dial in MHz, "daily" without days
@@ -25,10 +28,14 @@ as long as that takes; a line with another dial waits three minutes at most.
 Kept in --out, on this computer only: counts.json (js8_count.py says what), hourly.txt, daily.txt, and with
 --keep-messages every message whole (js8_keep.py). Nothing here sends any of it anywhere, and --out can't be inside a git
 repository.
+
+For days, as a user service: -p Restart=on-failure -p "RestartPreventExitStatus=2 3 4 5" -p TimeoutStopSec=150, with
+--unattended, and under systemd-inhibit --what=sleep:handle-lid-switch, or closing the lid suspends the computer.
 Exit: 0 stopped as asked, 1 a fault here, 2 refused or changed at the radio, 3 a key-up, 4 link lost, 5 supply or PA temperature."""
 import argparse
 import datetime
 import fcntl
+import glob
 import json
 import os
 import re
@@ -57,7 +64,9 @@ OFF_ROWS = {VOX: 'VOX', APRS_BEACON: 'the APRS beacon', KISS: 'KISS TNC', CW_BEA
 JS8_FIRST = 3                               # the Digital decoding row: 3 JS8 Normal to 6 JS8 Slow
 CAPS = 1 << 0 | 1 << 1 | 1 << 10 | oproto.CAP_JS8     # state, meters, settings, JS8
 F_TX, F_LOCK, F_VFO = 1, 8, 0x16            # STATE flags; F_VFO: split, VFO B, TX range
-HELLO_FIRST = 5                             # ERROR: the radio closes a session after 5 s without a frame
+BAD_VALUE, NO_CONTROL, HELLO_FIRST, BUSY = 3, 4, 5, 7      # ERROR codes; 5: the radio closes a session after 5 s without a frame
+ERRORS = {BAD_VALUE: 'it has no such row or value', NO_CONTROL: 'this link has no control', BUSY: 'it is busy, transmitting or in use by another link'}
+FT8_MODES = (0, 1, 2, oproto.FT8_OLIVIA)    # the decoders FT8_CTL takes; JS8_CTL takes JS8's four, nothing takes WSPR
 OUT = os.path.expanduser('~/.local/state/openpmr/js8-listen')
 BANDS = ((1.8, 2, '160m'), (3.5, 4, '80m'), (5.2, 5.5, '60m'), (7, 7.3, '40m'), (10.1, 10.15, '30m'), (14, 14.35, '20m'),
          (18.068, 18.168, '17m'), (21, 21.45, '15m'), (24.89, 24.99, '12m'), (28, 29.7, '10m'), (50, 54, '6m'),
@@ -73,7 +82,11 @@ class Refused(Exception):
 
 
 class RadioError(Exception):
-    pass
+    """the radio's ERROR to one request: an answer, so the link is there"""
+
+    def __init__(self, text, code=0):
+        super().__init__(text)
+        self.code = code
 
 
 class Stop(Exception):
@@ -202,6 +215,8 @@ def guard(mtype, p, unlock=False):
         return
     if mtype == T.SUBSCRIBE and p[0] in (oproto.Stream.STATE, oproto.Stream.METERS):
         return
+    if mtype == T.FT8_CTL and p[0] in FT8_MODES:                                    # which decoder listens
+        return
     if mtype == T.STATE_SET and not p[0] & ~0x05:                                   # the RX dial and the mode
         return
     if mtype == T.JS8_SEND and p in (b'\0\0\0', b'\4\0\0'):                         # stop, automatic replies off
@@ -256,7 +271,7 @@ class Session:
                 if m == reply and ok(f):
                     return f
                 if m == T.ERROR and f['about_seq'] == seq and f['about_type'] == mtype:
-                    raise RadioError('ERROR %d to %s' % (f['code'], T(mtype).name))
+                    raise RadioError('ERROR %d to %s%s' % (f['code'], T(mtype).name, ': ' + ERRORS[f['code']] if f['code'] in ERRORS else ''), f['code'])
         raise LinkLost('no answer to %s' % T(mtype).name)
 
     def setting(self, item, value=None):
@@ -271,19 +286,28 @@ class Session:
 class Runner:
     HOUR, SAVE, POLL, SILENT, RETRY, SETTLE, LOW_FOR, CHECK = 3600, 300, 2, 10, 10, 3, 60, 60
     GAP = 2.5                               # slots: a message's next frame may be lost, as the radio joins them
-    LINE_HOLD, FINISH_FOR = 180, 60
+    LINE_HOLD, FINISH_FOR, UNKEY_FOR = 180, 60, 10
 
     def __init__(self, a, schedule, counts, now=time.time, clock=time.monotonic):
         self.a, self.sch, self.counts, self.now, self.clock = a, schedule, counts, now, clock
         self.found_path, self.stop_path = os.path.join(a.out, 'found.json'), os.path.join(a.out, 'STOP')
         self.found = None
         if os.path.exists(self.found_path):
-            with open(self.found_path) as f:
-                self.found = json.load(f)
+            try:
+                with open(self.found_path) as f:
+                    self.found = json.load(f)
+                self.found['rx_hz'], self.found['mode'], self.found['tx_lock'], self.found['decoding']
+            except (OSError, ValueError, KeyError, TypeError) as e:
+                raise SystemExit('ended: %s can not be read (%s), so what the radio was set to is not known. TX lock may be on. To do: look at the '
+                                 'dial, the mode and TX lock at the radio, then delete that file.' % (self.found_path, type(e).__name__))
         self.s = None
         self.state, self.meters, self.js8_tx, self.access = None, None, None, None
         self.armed = self.killed = self.tried = False      # armed: TX lock read back on, so any change to it is news
-        self.unkeying = self.looked = False
+        self.unkeying = self.looked = self.asked = self.ending = self.taken = self.unsaved = self.touched = self.on_the_air = False
+        self.lock_now = None                # TX lock as last read, None before
+        self.lock_why, self.carry, self.notes, self.said = '', {}, [], set()
+        self.at = self.decoder_now = None   # the dial and mode as last set or first read, FT8_STATE's decoder
+        self.refusals, self.retune_at, self.status_text = 0, 0, ''
         self.ours = {}                      # what this program set, or is setting: a list for each of dial, mode, decoder
         self.left = None                    # the last STATE since the last tune
         self.tuned = self.cur = self.due = None
@@ -305,6 +329,21 @@ class Runner:
         except OSError:
             pass
 
+    def once(self, text):
+        if text not in self.said:
+            self.said.add(text)
+            self.say(text)
+
+    def status(self, text, over=False):
+        """status.json, for --status; a full disk leaves the old one"""
+        self.status_text, path = text, os.path.join(self.a.out, 'status.json')
+        try:
+            with open(path + '.new', 'w') as f:
+                json.dump({'utc': int(self.now()), 'over': over, 'text': text}, f)
+            os.replace(path + '.new', path)
+        except OSError:
+            pass
+
     def save(self):
         try:
             self.counts.save()
@@ -317,6 +356,8 @@ class Runner:
 
     # every message from the radio
     def sink(self, m, f):
+        if m == T.SETTING and f['item'] == TX_LOCK and f['flags'] & 1:
+            self.lock_now = bool(f['value'])
         if m == T.STATE:
             self.state = f
             if f['flags'] & F_TX:
@@ -338,7 +379,12 @@ class Runner:
             if self.armed and f['access'] != 2:
                 if f['reason'] == 4:
                     raise LinkLost('the radio dropped the link')
+                self.taken = True
                 raise Stop('human', 'control was taken back at the radio (reason %d)' % f['reason'], 2)
+        elif m == T.FT8_STATE:
+            self.decoder_now = f['mode']
+            if self.armed and self.tuned and f['mode'] != JS8_FIRST + self.cur[1]:
+                raise Stop('human', 'the decoder was changed at the radio', 2)
         elif m == T.JS8_TX:
             self.js8_tx = f
             if f['run']:
@@ -393,23 +439,29 @@ class Runner:
 
     # the start of a session
     def connect(self):
-        self.armed, self.looked, self.tuned, self.cur = False, False, None, None
-        self.state = self.js8_tx = self.access = self.meters = None
+        self.armed, self.looked, self.tuned, self.cur = False, self.asked, None, None
+        self.state = self.js8_tx = self.access = self.meters = self.decoder_now = self.at = None
         self.s = Session(Port(self.a.port), self.sink, self.clock)
         self.counts.joiner.clear()
         ack = self.s.request(T.HELLO, T.HELLO_ACK, major=1, minor=6, max_payload=1024, name='js8-listen')
         self.release = ack['release']
-        self.s.request(T.STATE_GET, T.STATE)                # sink() ends the run if it is transmitting
+        st = self.s.request(T.STATE_GET, T.STATE)           # sink() ends the run if it is transmitting
+        self.at = st['rx_hz'], st['mode']
         if ack['caps'] & CAPS != CAPS:
             raise Stop('refused', 'this radio has no JS8, meters or settings on its link', 2)
         self.can_send = bool(ack['caps'] & oproto.CAP_JS8_TX)
 
     def take_control(self):
-        self.s.request(T.CONTROL, T.ACCESS, want=1)
+        try:
+            self.s.request(T.CONTROL, T.ACCESS, want=1)
+        except RadioError as e:
+            raise Stop('refused', 'the radio gave no control (%s)' % e, 2)
         end = self.clock() + 40             # the radio may ask the person at it
         while self.access['access'] == 1 and self.clock() < end:
+            if not self.ending:
+                self.asked_to_stop()
             self.s.send(T.PING, token=0)
-            self.wait(1.5, lambda: self.access['access'] != 1)
+            self.wait(1, lambda: self.access['access'] != 1)
         if self.access['access'] != 2:
             raise Stop('refused', 'the radio gave no control (access %(access)d, reason %(reason)d): set USB control to Allow' % self.access, 2)
 
@@ -437,31 +489,38 @@ class Runner:
             return 'the filter width or another setting of the VFO'
         if self.decoder() not in (None, *self.ours['decoding']):
             return 'the decoder'
-        return '' if self.setting_or_0(TX_LOCK) == 1 else 'TX lock'
+        return '' if self.lock_on() in self.ours.get('lock', [1]) else 'TX lock'
 
     def decoder(self):
-        """the Digital decoding row, None on a radio that doesn't list it: it is on no page since decoders-mode, and
-        the link then answers ERROR 3 (seen on the radio, 23 Dec 2026)"""
+        """the Digital decoding row, or FT8_STATE's mode, the same numbers, on a radio that doesn't list the row: it is on
+        no page since decoders-mode, so the link answers ERROR 3. The radio sends FT8_STATE after HELLO, after a change
+        and to FT8_CLOCK. None: not known"""
         try:
             return self.s.setting(DECODING)
-        except RadioError as e:
-            if 'ERROR 3 ' in str(e):
-                return None
-            raise
-
-    def setting_or_0(self, item):
-        try:
-            return self.s.setting(item)
         except RadioError:
-            return 0
+            self.wait(self.SETTLE, lambda: self.decoder_now is not None)
+            return self.decoder_now
+
+    def lock_on(self):
+        """TX lock as the radio has it now, 1 or 0"""
+        try:
+            self.s.setting(TX_LOCK)
+        except RadioError:                  # STATE says it too
+            self.lock_now = bool(self.s.request(T.STATE_GET, T.STATE)['flags'] & F_LOCK)
+        return int(self.lock_now)
 
     def look(self):
         """Before anything is touched: is the radio as this program left it, after a lost link or a crash?"""
         what = self.changed() if self.ours else ''
         if what and self.tried:
             raise Stop('person', '%s was changed at the radio while the link was down: somebody has the radio' % what, 2)
-        if what:
-            self.say('%s was changed since the run that ended early: this run puts back what it finds now, and leaves TX lock on if it is on now' % what)
+        if what and self.a.unattended:
+            raise Stop('person', '%s was changed at the radio since the run before was cut off: somebody has the radio' % what, 2)
+        if what:                            # TX lock still on is the earlier run's, not the owner's: that goes back as found then
+            on = self.lock_on()
+            self.carry = {k: self.found[k] for k in ('tx_lock', 'lock_why') if k in self.found} if on else {}
+            self.say('%s was changed since the run that ended early: this run puts back what it finds now%s' % (
+                what, ', and TX lock as that run found it' if on else ''))
             self.found, self.ours = None, {}
         self.looked = True
 
@@ -473,28 +532,46 @@ class Runner:
 
     def write_found(self):
         self.found['last'] = self.ours
-        with open(self.found_path + '.new', 'w') as f:
-            json.dump(self.found, f)
-            f.flush()
-            os.fsync(f.fileno())
-        os.replace(self.found_path + '.new', self.found_path)
+        try:
+            with open(self.found_path + '.new', 'w') as f:
+                json.dump(self.found, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(self.found_path + '.new', self.found_path)
+        except OSError:
+            self.unsaved = True
+            try:
+                os.remove(self.found_path + '.new')
+            except OSError:
+                pass
+            raise
+        self.unsaved = False
 
-    def aim(self, dials=(), subs=()):
+    def note_found(self):
+        """what was found is on the disk since the start, so a full disk now ends no run"""
+        try:
+            self.write_found()
+        except OSError as e:
+            self.once('found.json can not be written (%s): still listening, but a run killed now would take the listening dial for yours' % e.strerror)
+
+    def aim(self, dials=(), decoders=(), modes=(USB,), lock=()):
         """what is about to be set counts as this program's from here on, also if the link drops half-way"""
-        self.ours = {'rx_hz': self.ours['rx_hz'] + list(dials), 'mode': self.ours['mode'] + [USB],
-                     'decoding': self.ours['decoding'] + [JS8_FIRST + x for x in subs]}
-        self.write_found()
+        o = self.ours
+        self.ours = {'rx_hz': o.get('rx_hz', []) + list(dials), 'mode': o.get('mode', []) + list(modes),
+                     'decoding': o.get('decoding', []) + list(decoders), 'lock': o.get('lock', [1]) + list(lock)}
+        self.note_found()
 
     def lock(self):
         f = self.s.request(T.JS8_SEND, T.JS8_TX, action=4, value=0, text='') if self.can_send else None
         if f and f['flags'] >> 1:           # an older radio doesn't say what it holds, so off is also sent
             raise Stop('refused', "JS8's automatic replies stay on", 2)
         new = self.found is None
+        self.touched = True
         if new:
             st = self.state
-            self.found = {'rx_hz': st['rx_hz'], 'mode': st['mode'], 'decoding': self.setting_or_0(DECODING), 'tx_lock': self.s.setting(TX_LOCK)}
+            self.found = {'rx_hz': st['rx_hz'], 'mode': st['mode'], 'decoding': self.decoder(), 'tx_lock': self.s.setting(TX_LOCK), **self.carry}
         if not self.ours:
-            self.ours = {k: [self.found[k]] for k in ('rx_hz', 'mode', 'decoding')}
+            self.ours = {**{k: [self.found[k]] for k in ('rx_hz', 'mode', 'decoding')}, 'lock': [1]}
         try:
             self.write_found()
         except OSError as e:
@@ -512,7 +589,9 @@ class Runner:
                 self.s.request(T.STATE_GET, T.STATE)
             why = 'TX lock did not go on: read back %s, STATE flags 0x%02X' % ('on' if on else 'off', self.state['flags'])
         if not on or not self.state['flags'] & F_LOCK:
-            if new and not on:
+            if on:
+                raise Stop('human', why, 2)     # it went on, so it goes back; nothing else was changed
+            if new:
                 self.forget()               # nothing was changed
             raise Stop('refused', why, 2)
         self.armed = True
@@ -520,32 +599,74 @@ class Runner:
     def forget(self):
         os.remove(self.found_path)
         self.found = None
+        self.ours = {}
 
     def set_dial(self, hz, mode):
         self.tuned = None
+        st = self.s.request(T.STATE_GET, T.STATE)
+        if self.at and (st['rx_hz'], st['mode']) != self.at:
+            raise Stop('human', 'the dial or mode was changed at the radio', 2)
         self.s.request(T.STATE_SET, T.STATE, mask=0x05, rx_hz=hz, mode=mode)
+        self.at = None                      # not known until it is read back
         want = (hz, 2 if mode == 3 else mode)               # CW reverse reads back as CW
         end = self.clock() + self.SETTLE
         while (self.state['rx_hz'], self.state['mode']) != want:
             if self.clock() > end:
                 return False
             self.s.request(T.STATE_GET, T.STATE)
+        self.at = want
         return True
+
+    def set_decoder(self, mode):
+        """the decoder as it was found; False when the link can't set it"""
+        if not mode:
+            return mode == 0
+        try:
+            return self.s.setting(DECODING, mode) == mode
+        except RadioError as e:
+            if e.code != BAD_VALUE:
+                raise
+        if JS8_FIRST <= mode < JS8_FIRST + 4:
+            return self.s.request(T.JS8_CTL, T.JS8_CTL, mode=mode - JS8_FIRST + 1, offset_ms=0)['mode'] == mode - JS8_FIRST + 1
+        return mode in FT8_MODES and self.s.request(T.FT8_CTL, T.FT8_STATE, ok=lambda f: f['mode'] == mode, mode=mode)['mode'] == mode
 
     def tune(self, want):
         hz, sub = want
         self.left = None
-        self.aim([hz], [sub])
+        self.aim([hz], [JS8_FIRST + sub])
         if not self.set_dial(hz, USB):
             raise Stop('clean', 'the radio does not tune to %.4f MHz USB' % (hz / 1e6), 2)
         if self.s.request(T.JS8_CTL, T.JS8_CTL, mode=sub + 1, offset_ms=0)['mode'] != sub + 1:
             raise Stop('clean', 'JS8 did not start', 2)
-        self.ours = {'rx_hz': [hz], 'mode': [USB], 'decoding': [JS8_FIRST + sub]}
-        self.write_found()
+        self.decoder_now = JS8_FIRST + sub
+        self.ours = {'rx_hz': [hz], 'mode': [USB], 'decoding': [JS8_FIRST + sub], 'lock': [1]}
+        self.note_found()
         self.tuned, self.cur, self.due = (hz, USB), want, None
         self.bands = sorted({*self.bands, band(hz)})
         self.counts.joiner.clear()
-        self.say('listening on %.4f MHz, JS8 %s' % (hz / 1e6, oproto.JS8_SUBS[sub]))
+        text = 'listening on %.4f MHz, JS8 %s' % (hz / 1e6, oproto.JS8_SUBS[sub])
+        self.say(text)
+        self.status(text + '. TX lock is on, set by this program, and goes back as it was found at the end. To do: nothing.')
+
+    def try_tune(self, want):
+        """a dial the radio refuses once (it is busy) is tried again each minute"""
+        try:
+            self.tune(want)
+            self.refusals = 0
+        except RadioError as e:
+            self.lost_control(e)
+            self.refusals += 1
+            if self.refusals == 5:
+                raise Stop('clean', 'the radio refused the next turn five times (%s)' % e, 2)
+            self.tuned = self.cur = None
+            self.counts.joiner.clear()
+            self.retune_at = self.clock() + self.CHECK
+            self.say('the radio refused the next turn (%s): not listening, trying again in a minute' % e)
+
+    def lost_control(self, e):
+        if e.code == NO_CONTROL:
+            self.taken = True
+            raise Stop('human', 'this link has no control any more', 2)
 
     def setup(self):
         self.connect()
@@ -561,13 +682,19 @@ class Runner:
         if not self.tried:                  # a dial the radio can't take shows now, not in two days
             self.aim(self.sch.dials())
             for hz in self.sch.dials():
+                self.asked_to_stop()
                 if not self.set_dial(hz, USB):
                     raise Stop('clean', 'the schedule\'s %.4f MHz USB: the radio does not tune there' % (hz / 1e6), 2)
             self.tried = True
         self.set_clock()
 
     def set_clock(self):
-        self.s.request(T.FT8_CLOCK, T.FT8_STATE, utc_ms=int(self.now() * 1000) % js8_count.DAY_MS)
+        """its answer, FT8_STATE, also says which decoder runs"""
+        try:
+            self.s.request(T.FT8_CLOCK, T.FT8_STATE, utc_ms=int(self.now() * 1000) % js8_count.DAY_MS)
+        except RadioError as e:
+            self.lost_control(e)
+            self.once('the radio\'s clock is not set (%s)' % e)
 
     # the hours
     def limits(self):
@@ -582,13 +709,17 @@ class Runner:
     def check(self):
         """each minute: a change at the radio that no push told of"""
         for item in (TX_LOCK, *OFF_ROWS):
-            self.s.setting(item)            # sink() stops the run on a value it shouldn't have
-        if self.decoder() not in (None, JS8_FIRST + self.cur[1]):
+            try:
+                self.s.setting(item)        # sink() stops the run on a value it shouldn't have
+            except RadioError as e:         # STATE still tells TX lock, and nothing keys with it on
+                self.once('%s can not be read (%s); TX lock is on, still listening' % (OFF_ROWS.get(item, 'TX lock'), e))
+        self.set_clock()
+        if self.cur and self.decoder() not in (None, JS8_FIRST + self.cur[1]):
             raise Stop('human', 'the decoder was changed at the radio', 2)
+        self.status(self.status_text)
 
     def hourly(self):
         self.check()
-        self.set_clock()
         if self.keep:
             self.keep.look_again()
         self.hour_line()
@@ -632,8 +763,8 @@ class Runner:
             want = self.sch.at(self.now())
             if want == self.cur:
                 self.due = None
-            elif not self.cur or not self.hold(want):
-                self.tune(want)
+            elif t >= self.retune_at and (not self.cur or not self.hold(want)):
+                self.try_tune(want)
             if t >= poll:
                 self.s.send(T.STATE_GET)    # keeps the session, and reads TX and TX lock
                 poll = t + self.POLL
@@ -642,7 +773,7 @@ class Runner:
             self.s.pump()
             self.limits()
             t = self.clock()
-            if t - last < 5:                # longer: this computer stalled, and the radio closed the session
+            if t - last < 5 and self.cur:   # longer: this computer stalled, and the radio closed the session
                 self.counts.note(*self.key(), 'seconds', round(t - last, 3))
             self.hour_s, last = self.hour_s + t - last, t
             if t >= check:
@@ -662,15 +793,18 @@ class Runner:
 
     def unkey(self):
         """told to stop until it does, ten seconds at most"""
-        end = self.clock() + 10
-        while True:
-            self.s.send(T.PTT, on=0)        # neither needs control
-            self.s.send(T.JS8_SEND, action=0, value=0, text='')
-            if not self.s.request(T.STATE_GET, T.STATE)['flags'] & F_TX and not (self.js8_tx and self.js8_tx['run']):
-                return True
-            if self.clock() > end:
-                return False
-            self.wait(0.3)
+        end = self.clock() + self.UNKEY_FOR
+        self.unkeying = True                # what is heard until it stops is this same key-up
+        try:
+            while True:
+                self.s.send(T.PTT, on=0)    # neither needs control
+                self.s.send(T.JS8_SEND, action=0, value=0, text='')
+                self.on_the_air = bool(self.s.request(T.STATE_GET, T.STATE)['flags'] & F_TX or self.js8_tx and self.js8_tx['run'])
+                if not self.on_the_air or self.clock() > end:
+                    return not self.on_the_air
+                self.wait(0.3)
+        finally:
+            self.unkeying = False
 
     def never_unlock(self, why):
         """TX lock stays on for good: this run, a later one and --restore all go by found.json"""
@@ -679,61 +813,63 @@ class Runner:
             try:
                 self.write_found()
             except OSError:
-                pass                        # this run still holds it
+                pass                        # this run still holds it, and last_line() then doesn't name --restore
 
     def put_back(self, stop):
         """'' when the radio is as found, else what isn't"""
         how, self.armed, self.tuned = stop.how, False, None
-        if how == 'keyed' and self.s:
-            self.unkeying = True            # the unkey goes out before anything else
+        if how == 'keyed' and self.s:       # the unkey goes out before anything else
             try:
                 if not self.unkey():
-                    return 'THE RADIO IS STILL KEYED: unkey it or switch it off'
+                    if self.found:
+                        raise Stop('keyed', '', 3)
+                    return 'it does not stop transmitting'
             finally:
                 self.never_unlock(stop.why)
         if how in ('keyed', 'doubt'):
             self.never_unlock(stop.why)
         f = self.found
-        if not self.s:
-            return 'the link is down: TX lock is still on, and the dial and mode are not put back' if f else ''
         if f is None:
-            return 'it was told to stop transmitting; nothing else was changed' if how == 'keyed' else ''
+            return ''
         if how in ('refused', 'person'):
-            return 'nothing was touched, TX lock and the dial are as they are now'
+            return 'what an earlier run set is still on the radio, and this run changed nothing' if not self.tried else 'nothing was put back'
         self.s.request(T.STATE_GET, T.STATE)        # sink() raises on TX
-        if how != 'human' and not (self.access and self.access['access'] == 2):
+        if not (self.access and self.access['access'] == 2):
+            if self.taken:
+                return 'without control nothing can be put back'
             self.take_control()
-        if not self.access or self.access['access'] != 2:
-            return 'control is gone: TX lock is still on'
-        what = '' if self.looked or not self.ours else self.changed()
-        if how in ('keyed', 'doubt') and self.s.setting(TX_LOCK, 1) != 1:
-            return 'TX LOCK DOES NOT STAY ON: turn it on at the radio'
+        what = '' if self.looked or how == 'human' or not self.ours else self.changed()
+        self.looked = True
+        if f.get('lock_why') and not self.asked and self.s.setting(TX_LOCK, 1) != 1:
+            return 'TX LOCK DOES NOT STAY ON'
         if what:
             return '%s was changed at the radio, so nothing is put back' % what
         if how != 'human':
+            self.left = None                # from here on this program's own changes: a dropped link here is no person
+            self.aim([f['rx_hz']], [0, f['decoding']], [f['mode'], 2 if f['mode'] == 3 else f['mode']])
             self.s.request(T.JS8_CTL, T.JS8_CTL, mode=0, offset_ms=0)
-            ok = self.set_dial(f['rx_hz'], f['mode'])
-            if f['decoding']:
-                ok = self.s.setting(DECODING, f['decoding']) == f['decoding'] and ok
-            if not ok:
-                return 'the dial, mode or decoder did not go back; TX lock is still on'
-        if self.s.request(T.STATE_GET, T.STATE)['flags'] & F_TX:
-            return 'THE RADIO IS KEYED AGAIN: unkey it or switch it off'
+            if not self.set_dial(f['rx_hz'], f['mode']):
+                return 'the dial or mode did not go back'
+            self.notes = [] if self.set_decoder(f['decoding']) else ['Which decoder was on before is not known: none is on now.' if f['decoding'] is None else
+                                                                     'The decoder that was on before can not be set from here: pick it at the radio.']
         why = '' if f['tx_lock'] else self.may_key()
         if why:
             self.never_unlock(why)
         if f['tx_lock']:
+            self.lock_why = f.get('lock_why', '')
             self.forget()
-            return 'TX lock is left on (%s): look at the radio, then turn it off there' % f['lock_why'] if f.get('lock_why') else ''
+            return ''
+        self.aim(modes=(), lock=[0])
         self.s.unlock = True
         if self.s.setting(TX_LOCK, 0) != 0:
-            return 'TX lock is still on'
+            return 'TX lock did not go off'
         self.forget()
         return ''
 
     def finish(self, stop):
-        end = self.clock() + self.FINISH_FOR
-        again = False
+        """puts back what it can within a minute, and returns the exit code and the last line"""
+        end, again, self.ending, answers = self.clock() + self.FINISH_FOR, bool(self.found), True, False
+        self.touched = self.touched or again
         while True:
             try:
                 if again and not self.s:
@@ -741,35 +877,82 @@ class Runner:
                 left = self.put_back(stop)
                 break
             except Stop as e:
-                if e.how != 'keyed':
+                why = '; then '.join(x for x in (stop.why, e.why) if x)
+                if e.how == 'keyed':        # it keyed, or still does, while it was being put back: told to stop again
+                    stop = Stop('keyed', why if stop.how != 'keyed' else stop.why, 3)
+                    left = 'it was transmitting while it was put back'
+                elif e.how == 'human' and stop.how != 'human':      # somebody turned the dial: only TX lock goes back
+                    stop = Stop('human', why, stop.code or e.code)
+                    left = 'somebody is using the radio'
+                else:
                     left = e.why
                     break
-                stop = e                    # it keyed while it was being put back
             except (LinkLost, RadioError) as e:             # a key-up can knock USB out: back for the unkey
-                left, again = 'not all put back (%s); TX lock may still be on' % e, True
+                left, again = str(e), True
                 if isinstance(e, LinkLost):
                     self.close()
-                if self.clock() > end:
-                    break
-                time.sleep(min(1, self.RETRY))
+                if self.clock() < end:
+                    self.once('not all put back yet (%s): trying for up to a minute' % e)
+                    time.sleep(min(1, self.RETRY))
+            except Exception as e:
+                left = 'a fault in this program: %s' % type(e).__name__
+                break
+            if self.clock() > end:
+                break
         try:
             if self.s:
+                self.lock_on()
+                answers = True
                 self.s.send(T.CONTROL, want=0)
                 self.s.send(T.BYE)
-        except LinkLost:
+        except (LinkLost, RadioError, Stop):    # Stop: TX begun after TX lock went back is not this program's
             pass
         self.close()
-        text = 'The radio is as found.' if stop.how != 'human' else 'The dial and mode are as they were left at the radio, TX lock as found.'
-        if left:
-            text = 'NOT AS FOUND: %s.%s' % (left, ' --restore puts back the rest' if self.found else '')
-        if self.bands:
-            text += ' The last dial of %s is now the schedule\'s.' % ' and '.join(self.bands)
-        self.say('ended: %s. %s' % (stop.why, text), 'hourly.txt')
-        if left:
-            return stop.code or 4
-        if stop.code == 0 and os.path.exists(self.stop_path):
+        if not left and stop.code == 0 and os.path.exists(self.stop_path):
             os.remove(self.stop_path)       # it has done its work: the next run starts without it
-        return stop.code
+        return stop.code or (4 if left or self.lock_why else 0), 'ended: %s. %s' % (stop.why, self.last_line(stop, left, answers))
+
+    def last_line(self, stop, left, answers):
+        """what the radio's state is and what to do, in plain words"""
+        f, on, s = self.found, self.lock_now, []
+        if self.on_the_air:
+            s += ['THE RADIO IS STILL TRANSMITTING and this link can not stop it: let go of PTT, or switch the radio off.']
+        if left:
+            s += ['NOT AS FOUND: %s.' % left if f or self.on_the_air else 'Not all is put back: %s.' % left]
+        elif stop.how == 'keyed' and not self.touched:
+            s += ['It was told to stop transmitting, and did; nothing else was changed.']
+        elif not self.touched:
+            s += ['Nothing was changed.']
+        elif stop.how == 'human':
+            s += ['The dial and mode are as they were left at the radio.']
+        else:
+            s += ['The radio is as found.' if not self.lock_why else 'The dial and mode are as found.']
+        s += self.notes
+        if self.bands:
+            s += ['The last dial of %s is now the schedule\'s.' % ' and '.join(self.bands)]
+        if not answers:
+            s += ['The radio does not answer. ' + ('TX lock was %s when last read.' % ('on' if on else 'off') if on is not None else 'TX lock was not read.')]
+        elif self.lock_why:
+            s += ['TX lock is left on (%s).' % self.lock_why]
+        else:
+            s += ['TX lock is %s.' % ('on' if on else 'off')]
+        if f and not answers:
+            do = 'see that the radio is on and plugged in, then run --restore'
+        elif f and (left.endswith('nothing is put back') or stop.how == 'person'):
+            do = '%s--restore would also put back the dial found at the start, %.4f MHz' % ('to transmit, turn TX lock off at the radio; ' if on else '', f['rx_hz'] / 1e6)
+        elif f:
+            do = 'run --restore'
+        elif self.lock_why:
+            do = 'look at the radio for what could transmit, then turn TX lock off there'
+        elif on:
+            do = 'nothing; to transmit, turn TX lock off at the radio'
+        elif stop.how == 'keyed':
+            do = 'look at the radio for what transmitted'
+        else:
+            do = 'nothing'
+        if f and self.unsaved:              # what is on the disk isn't the last word: --restore could turn TX lock off
+            do = 'set the dial back to %.4f MHz at the radio, look at it, then turn TX lock off there; the disk is full, so don\'t run --restore' % (f['rx_hz'] / 1e6)
+        return ' '.join(s + ['To do: %s.' % do])
 
     def run(self):
         self.day = time.strftime('%Y-%m-%d', time.gmtime(self.now()))
@@ -777,10 +960,14 @@ class Runner:
         self.ours = (self.found or {}).get('last') or {}
         while True:
             try:
-                if self.a.restore or os.path.exists(self.stop_path):
-                    if self.found:
+                if first and (self.a.restore or os.path.exists(self.stop_path)):
+                    self.asked = True       # asked for: whatever the dial is now
+                    try:
                         self.connect()
-                        self.looked = True  # asked for: whatever the dial is now
+                    except LinkLost:        # with nothing to put back it was only to read TX lock
+                        if self.found:
+                            raise
+                        self.close()
                     raise Stop('clean', ('only putting the radio back%s' if self.found else 'no earlier run left anything to put back%s') % ('' if self.a.restore else ', the STOP file was there: start again'), 0)
                 self.asked_to_stop()
                 self.setup()
@@ -788,15 +975,20 @@ class Runner:
                     self.say('the link is back')
                 first, lost_at = False, None
                 self.listen()
-            except (LinkLost, RadioError) as e:
+            except RadioError as e:         # an answer: the link is there
+                stop = Stop('clean' if self.armed else 'refused', 'the radio refused what this program needs (%s)' % e, 2)
+                break
+            except LinkLost as e:
                 self.close()
                 self.armed = False
-                if first:
+                if first and not (self.found and self.a.unattended and not self.a.restore):
                     stop = Stop('clean', 'the radio does not answer on %s: %s' % (self.a.port, e), 4)
                     break
                 if lost_at is None:
                     lost_at, self.drops, retry = self.clock(), self.drops + 1, min(1, self.RETRY)
                     self.say('the link dropped (%s); TX lock stays on in the radio, trying again' % e)
+                    self.status('the link is down since %s UTC, trying again. TX lock was %s when last read. To do: see that the radio is on and plugged in.' % (
+                        time.strftime('%H:%M', time.gmtime(self.now())), 'on' if self.lock_now else 'off' if self.lock_now is False else 'not known'))
                     self.save()
                 if self.clock() - lost_at > self.a.lost_hours * 3600:
                     stop = Stop('clean', 'the link was down for %g hours' % self.a.lost_hours, 4)
@@ -819,14 +1011,78 @@ class Runner:
                 stop = Stop('doubt', 'a fault in this program: %s, %s line %d' % (
                     type(e).__name__, os.path.basename(tb.tb_frame.f_code.co_filename), tb.tb_lineno), 1)
                 break
-        code = self.finish(stop)            # the radio first, then the files
-        if self.hour_s:
-            self.hour_line()
-            self.day_line(self.day)
-        self.save()
-        if self.keep:
-            self.keep.close()
+        code, text = self.finish(stop)      # the radio first, then the files
+        self.status(text, over=True)
+        try:
+            if self.hour_s:
+                self.hour_line()
+                self.day_line(self.day)
+            if not self.a.restore:
+                self.save()
+            if self.keep:
+                self.keep.close()
+        finally:
+            self.say(text, 'hourly.txt')    # the last line there is
         return code
+
+
+def open_counts(path, load):
+    """the counts, and what to say when the file was damaged: it is put aside then, not lost"""
+    try:
+        return js8_count.Counts(path, *load), ''
+    except (ValueError, KeyError, TypeError, AttributeError) as e:
+        aside = next(p for n in range(1, 10000) for p in ['%s.unreadable-%d' % (path, n)] if not os.path.exists(p))
+        os.replace(path, aside)
+        return js8_count.Counts(path, *load), 'counts.json could not be read (%s): the counts start anew, the old file is %s' % (type(e).__name__, os.path.basename(aside))
+
+
+def hold_lock(out, wait=1.0):
+    """the one run's lock on `out`, None when another run has it"""
+    one, end = open(os.path.join(out, 'lock'), 'a'), time.monotonic() + wait
+    while True:
+        try:
+            fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return one
+        except BlockingIOError:
+            if time.monotonic() > end:
+                return None
+            time.sleep(0.1)
+
+
+def show_status(out):
+    """from the files alone: never opens the radio's port"""
+    try:
+        with open(os.path.join(out, 'status.json')) as f:
+            st = json.load(f)
+    except (OSError, ValueError):
+        st = None
+    one = hold_lock(out, 0) if os.path.isdir(out) else open(os.devnull)
+    if one:
+        one.close()
+    ago = (time.time() - st['utc']) / 60 if st else 0
+    if not one:
+        if not st or st['over']:
+            print('running, but it has not said yet what it does: see its log')
+        else:
+            print('running: %s%s' % (st['text'], '' if ago < 3 else ' BUT it last said so %d minutes ago: see its log.' % ago))
+    elif st and st['over']:
+        print('not running since %s UTC, %s' % (time.strftime('%Y-%m-%d %H:%M', time.gmtime(st['utc'])), st['text']))
+    elif os.path.exists(os.path.join(out, 'found.json')):
+        print('not running: it was cut off%s and put nothing back. It had turned TX lock on, so TX lock is on unless somebody turned it off at the radio. '
+              'To do: run --restore.' % (', last heard of at %s UTC' % time.strftime('%Y-%m-%d %H:%M', time.gmtime(st['utc'])) if st else ''))
+    else:
+        print('not running, and no run left anything to put back. TX lock is not known from here: see the radio. To do: nothing.')
+    n = {}
+    for path in glob.glob(os.path.join(glob.escape(out), 'counts*.json')):      # one for each release of the radio
+        try:
+            with open(path, encoding='utf-8') as f:
+                for d in json.load(f)['days'].values():
+                    for k in ('seconds', 'messages', 'words'):
+                        n[k] = n.get(k, 0) + d.get(k, 0)
+        except (OSError, ValueError, KeyError, AttributeError):
+            print('%s can not be read' % os.path.basename(path))
+    print('so far: %.1f hours listened, %d messages, %d words (saved every 5 minutes)' % (n.get('seconds', 0) / 3600, n.get('messages', 0), n.get('words', 0)))
+    return 0
 
 
 def in_repository(path):
@@ -840,7 +1096,7 @@ def in_repository(path):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument('--port', required=True)
+    p.add_argument('--port')
     p.add_argument('--schedule')
     p.add_argument('--out', default=OUT)
     p.add_argument('--turn', type=int, default=60, help='minutes for each submode of a line with more than one (60)')
@@ -850,7 +1106,13 @@ def main(argv=None):
     p.add_argument('--keep-messages', action='store_true', help='keep every message whole, on this computer (off)')
     p.add_argument('--keep-free', type=float, default=5, help='keep none while fewer GB than this are free (5)')
     p.add_argument('--restore', action='store_true', help='only put the radio back as the last run found it')
+    p.add_argument('--status', action='store_true', help='only say what the radio\'s state is and what to do; opens no port')
+    p.add_argument('--unattended', action='store_true', help='started again by itself after a crash: leaves a radio somebody used since alone, and waits for one that does not answer')
     a = p.parse_args(argv)
+    if a.status:
+        return show_status(a.out)
+    if not a.port:
+        p.error('--port is needed')
     if not a.restore and not a.schedule:
         p.error('--schedule is needed')
     if a.turn < 1:
@@ -863,12 +1125,13 @@ def main(argv=None):
             sch = Schedule(f.read(), a.turn)
     os.umask(0o077)
     os.makedirs(a.out, exist_ok=True)
-    one = open(os.path.join(a.out, 'lock'), 'w')
-    try:
-        fcntl.flock(one, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
+    one = hold_lock(a.out)                  # held until this program ends
+    if not one:
         raise SystemExit('another listen.py is running with ' + a.out)
-    r = Runner(a, sch, js8_count.Counts(os.path.join(a.out, 'counts.json'), *js8_count.load()))
+    counts, note = open_counts(os.path.join(a.out, 'no-counts' if a.restore else 'counts.json'), js8_count.load())     # --restore needs none
+    r = Runner(a, sch, counts)
+    if note:
+        r.say(note)
     for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
         signal.signal(sig, lambda *_: setattr(r, 'killed', True))
     return r.run()

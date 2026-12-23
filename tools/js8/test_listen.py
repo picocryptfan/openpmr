@@ -38,16 +38,19 @@ def js8():
 
 
 class Radio(threading.Thread):
-    """The radio's side of the link: the answers docs/protocol.md gives, and a record of every frame that came."""
+    """The radio's side of the link, answering as the firmware does (oproto.c, opctl.c, pmr171_oproto_glue.c, the settings
+    table), and a record of every frame that came. A link's unkey ends JS8's TX, never the radio's own PTT (unkeys False)."""
+    CONTROL = {T.STATE_SET, T.SET_VALUE, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL}     # oproto_needs_control: else ERROR 4
 
     def __init__(self, link):
         super().__init__(daemon=True)
         self.link, self.got, self.do = link, [], []
         self.st = dict(HOME, tx_hz=HOME['rx_hz'], flags=0, filter_hz=2700, power_dw=0)
-        self.no_decoder_row = False             # True: as the firmware is, the Digital decoding row on no page
+        self.no_decoder_row = True             # True: as the firmware is, the Digital decoding row on no page
         self.rows = {listen.TX_LOCK: 0, listen.VOX: 0, listen.APRS_BEACON: 0, listen.KISS: 0, listen.CW_BEACON: 0, listen.DECODING: 1}
         self.lock_works, self.lock_error, self.auto, self.auto_shown, self.max_hz = True, False, 0, True, 60000000
         self.volts, self.temp, self.answers, self.opens, self.end = 13800, 250, True, 0, False
+        self.usb_control, self.refuse, self.subs, self.pushed, self.ft8_on = 'allow', {}, set(), None, False
         self.closed, self.unkeys, self.release, self.caps = False, True, b'dev', listen.CAPS | oproto.CAP_JS8_TX
         self.plug()
         self.start()
@@ -61,6 +64,7 @@ class Radio(threading.Thread):
         os.symlink(name, tmp)
         os.replace(tmp, self.link)
         self.dec, self.up, self.opens = oproto.Decoder(), False, self.opens + 1
+        self.hello, self.access, self.subs = False, 0, set()
 
     def later(self, fn):
         self.do.append(fn)
@@ -76,7 +80,19 @@ class Radio(threading.Thread):
 
     def state(self, seq=0):
         lock = listen.F_LOCK if self.rows[listen.TX_LOCK] else 0
+        self.pushed = self.now()
         self.push(T.STATE, seq, **{**self.st, 'flags': self.st['flags'] & ~listen.F_LOCK | lock})
+
+    def now(self):
+        return dict(self.st), self.rows[listen.TX_LOCK]
+
+    def ft8(self, seq=0):
+        """FT8_STATE: the decoder, whether or not a page lists its row"""
+        self.push(T.FT8_STATE, seq, mode=self.rows[listen.DECODING], clock=2, utc_ms=0)
+
+    def set_access(self, access, reason, seq=0):
+        self.access = access
+        self.push(T.ACCESS, seq, access=access, reason=reason)
 
     def js8tx(self, seq=0, run=0):
         self.push(T.JS8_TX, seq, run=run, frame=0, frames=0, stop=0, flags=(self.auto if self.auto_shown else 0) << 1, hz=1500, wd_s=0, text='')
@@ -105,6 +121,10 @@ class Radio(threading.Thread):
                     self.answer(m, seq, oproto.decode_payload(m, p))
             if self.up and time.monotonic() > beat:
                 beat = time.monotonic() + 0.02
+                if self.pushed != self.now():           # the STATE stream: a change is pushed
+                    self.state()
+                if self.st['flags'] & 1:
+                    self.raw(listen.TX_STATE, bytes(24))
                 self.push(T.METERS, signal_dbm_x10=-900, fwd_dw=0, swr_x100=0, battery_mv=self.volts, pa_temp_x10=self.temp)
 
     def close_session(self):
@@ -117,50 +137,85 @@ class Radio(threading.Thread):
         self.push(T.SETTING, item=item, flags=3, value=on, min=0, max=8, text='x')
 
     def answer(self, m, seq, f):
-        if self.closed and m != T.HELLO:
-            self.push(T.ERROR, code=5, about_type=m, about_seq=seq, detail=0)
+        def error(code):
+            self.push(T.ERROR, seq, code=code, about_type=m, about_seq=seq, detail=0)
+        tx = self.st['flags'] & 1
+        if m == T.PING:
+            self.push(T.PONG, seq, token=f['token'])
             return
-        if m == T.PTT:
-            if self.unkeys and not f['on']:
-                self.st['flags'] &= ~1
-            self.push(T.PTT_STATE, seq, on=self.st['flags'] & 1, reason=0, txcheck=0)
+        if (self.closed or not self.hello) and m not in (T.HELLO, T.BYE):
+            return error(5)
+        if self.access != 2 and (m in self.CONTROL or m == T.JS8_SEND and f['action']):
+            return error(4)
+        if self.refuse.get(m):                          # a plain ERROR to one request
+            return error(self.refuse[m])
+        if m == T.PTT:                                  # ends only what this link keyed: nothing here (opctl.c ptt)
+            self.push(T.PTT_STATE, seq, on=0, reason=0, txcheck=0)
+        elif m == T.BYE:
+            self.hello, self.access, self.up, self.subs = False, 0, False, set()
         elif m == T.HELLO:
             self.closed, caps = False, self.caps
+            self.hello, self.access, self.up, self.subs, self.ft8_on = True, 0, False, set(), False
             p = oproto.encode_payload(T.HELLO_ACK, dict(major=1, minor=6, max_payload=1024, model=1, variant=1, caps=caps, access=0))
             self.raw(T.HELLO_ACK, p + bytes([len(self.release)]) + self.release, seq)
+            self.ft8()
             self.js8tx()
         elif m == T.CONTROL:
-            self.push(T.ACCESS, seq, access=2 * f['want'], reason=1)
+            if f['want'] and not self.access and self.usb_control == 'busy':        # the other link has control
+                return error(7)
+            want = {'allow': 2, 'ask': 1, 'refuse': 0}[self.usb_control if self.usb_control != 'busy' else 'refuse']
+            if not f['want']:
+                self.set_access(0, 5)
+            elif self.access:
+                self.set_access(self.access, 0)
+            else:
+                self.set_access(want, {2: 1, 1: 0, 0: 2}[want])
+            if self.access == 2:
+                self.ft8()
+                self.js8tx()
         elif m == T.SUBSCRIBE:
+            self.subs.add(f['stream'])
             self.push(T.SUBSCRIBED, seq, **{k: f[k] for k in ('stream', 'rate', 'points')})
             self.up = True
         elif m == T.STATE_GET:
             self.state(seq)
         elif m == T.STATE_SET:
+            if tx:
+                return error(7)                         # never while keyed (opctl_may_retune)
             if f['mask'] & 1 and f['rx_hz'] <= self.max_hz:
                 self.st['rx_hz'] = self.st['tx_hz'] = f['rx_hz']
-            self.st['mode'] = f.get('mode', self.st['mode'])
+            mode = f.get('mode', self.st['mode'])
+            if mode != self.st['mode']:                 # each mode has its own filter
+                self.st['filter_hz'] = {0: 2400, 5: 12000}.get(mode, 2700)
+            self.st['mode'] = 2 if mode == 3 else mode
             self.state(seq)
         elif m in (T.SET_GET, T.SET_VALUE):
             i = f['item']
             if i == listen.DECODING and self.no_decoder_row:
-                self.push(T.ERROR, code=3, about_type=m, about_seq=seq, detail=0)
-                return
-            if i not in self.rows or m == T.SET_VALUE and i == listen.TX_LOCK and self.lock_error:
-                self.push(T.ERROR, code=7, about_type=m, about_seq=seq, detail=0)
-                return
+                return error(3)
+            if i not in self.rows or self.refuse.get(i):        # on no page: MW_ERR_BAD
+                return error(3)
+            if m == T.SET_VALUE and i == listen.TX_LOCK and (self.lock_error or tx):    # a TX row while keyed
+                return error(7)
             if m == T.SET_VALUE and (i != listen.TX_LOCK or self.lock_works):
                 self.rows[i] = f['value']
             self.push(T.SETTING, seq, item=i, flags=1, value=self.rows[i], min=0, max=8, text='x')
         elif m == T.JS8_CTL:
-            self.rows[listen.DECODING] = f['mode'] + 2 if f['mode'] else 0
+            now = self.rows[listen.DECODING]
+            self.rows[listen.DECODING] = f['mode'] + 2 if f['mode'] else 0 if 3 <= now <= 6 else now    # 0 ends JS8, not FT8
             self.push(T.JS8_CTL, seq, **{k: f[k] for k in ('mode', 'offset_ms')})
+            self.ft8_on = True
+        elif m == T.FT8_CTL:
+            self.rows[listen.DECODING] = f['mode']
+            self.ft8(seq)
         elif m == T.JS8_SEND:
             if f['action'] == 4:
                 self.auto = f['value']
+            elif not f['action'] and self.unkeys:
+                self.st['flags'] &= ~1
             self.js8tx(seq)
         elif m == T.FT8_CLOCK:
-            self.push(T.FT8_STATE, seq, mode=0, clock=2, utc_ms=f['utc_ms'])
+            self.ft8(seq)
 
     def message(self, frames, text, slot=100, sub=0, hz=1000, **m):
         """a message's frames, one a slot, then the radio's joined text, with the first frame's slot (js8_join_add)"""
@@ -175,7 +230,7 @@ class Rig:
         self.out, self.t = str(tmp / 'out'), MON0
         os.makedirs(self.out, exist_ok=True)
         self.radio = Radio(str(tmp / 'port'))
-        a = argparse.Namespace(port=str(tmp / 'port'), out=self.out, lost_hours=24, min_volts=11.5, max_temp=50, restore=False, keep_messages=False, keep_free=0)
+        a = argparse.Namespace(port=str(tmp / 'port'), out=self.out, lost_hours=24, min_volts=11.5, max_temp=50, restore=False, keep_messages=False, keep_free=0, unattended=False)
         for k, v in over.items():
             setattr(a, k, v)
         self.a, self.js8, self.sch = a, js8, listen.Schedule(schedule, 15)
@@ -184,7 +239,7 @@ class Rig:
     def new(self, restore=False):
         self.a.restore = restore
         self.r = listen.Runner(self.a, self.sch, js8_count.Counts(self.out + '/counts.json', *self.js8), now=lambda: self.t)
-        self.r.POLL, self.r.RETRY, self.r.SETTLE, self.code = 0.05, 0.2, 0.4, None
+        self.r.POLL, self.r.RETRY, self.r.SETTLE, self.r.FINISH_FOR, self.code = 0.05, 0.2, 0.4, 6, None
         return self.r
 
     def go(self):
@@ -228,6 +283,15 @@ def rig(tmp_path, js8):
     yield make
     for x in made:
         x.r.killed = x.radio.end = True
+
+
+def last(g):
+    """the last line of the log, which is the ending's: without its time"""
+    line = open(g.out + '/hourly.txt').read().splitlines()[-1][20:]
+    assert line.startswith('ended: ') and 'TX lock' in line and 'To do: ' in line and line.endswith('.'), line
+    with open(g.out + '/status.json') as f:
+        assert json.load(f)['text'] == line
+    return line
 
 
 def as_found(g, lock=0):
@@ -316,6 +380,16 @@ def test_schedule_change_and_clean_stop(rig):
            if m == T.STATE_SET or m == T.SET_VALUE and p[:2] == b'\xa9\x40']
     assert seq[0] == ('lock', 1) and seq[-1] == ('lock', 0) and seq.count(('lock', 0)) == 1
     never_keys(g)
+
+
+def test_a_radio_that_lists_the_decoder_row(rig):
+    """one from before decoders-mode"""
+    g = rig()
+    g.radio.no_decoder_row = False
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    as_found(g)
 
 
 @pytest.mark.parametrize('drop', [False, True])
@@ -751,6 +825,423 @@ def test_l2_a_full_disk_at_a_lost_link(rig, monkeypatch):
     as_found(g)
 
 
+# --- review-360-2 -----------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('times', [2, 4])
+def test_r2_m1_keyed_again_and_again_while_being_put_back(rig, times):
+    """each key-up seen is unkeyed, not only the first"""
+    g = rig()
+    g.go()
+    g.listening()
+    r, old, n = g.radio, g.radio.answer, [0]
+
+    def answer(m, seq, f):
+        if m in (T.STATE_SET, T.FT8_CLOCK, T.JS8_CTL) and n[0] < times:
+            n[0] += 1
+            r.st['flags'] = 1
+        old(m, seq, f)
+    r.answer = answer
+    assert g.stop() == 3
+    assert n[0] == times and not r.st['flags'] & 1 and len(g.sent(T.PTT)) >= times
+    as_found(g, lock=1)
+    assert 'TX lock is left on' in last(g) and 'turn TX lock off there' in last(g)
+    r.answer = old
+    lock_never_lifted(g)
+
+
+def test_r2_the_radios_own_ptt_can_not_be_ended_from_here(rig):
+    """opctl.c: PTT off ends only the link's own key-up; it says so, and TX lock on is refused while it transmits"""
+    g = rig()
+    g.r.UNKEY_FOR = g.r.FINISH_FOR = 0.5
+    g.go()
+    g.listening()
+    r = g.radio
+    r.unkeys = False
+    r.later(lambda: r.st.update(flags=1))
+    assert g.ended() == 3 and r.st['flags'] & 1
+    assert 'STILL TRANSMITTING' in last(g) and 'let go of PTT' in last(g) and 'as found.' not in last(g)
+    lock_never_lifted(g)
+
+
+@pytest.mark.parametrize('used', ['dial', 'decoder', 'dial, half put back'])
+def test_r2_m2_the_crashed_runs_tx_lock_is_not_the_owners(rig, used):
+    """killed with TX lock on, then somebody used the radio: TX lock goes back as the first run found it"""
+    g = rig()
+    json.dump(dict(HOME, decoding=1, tx_lock=0, last=dict(rx_hz=[7078000], mode=[1], decoding=[3])), open(g.out + '/found.json', 'w'))
+    g.radio.rows.update({listen.TX_LOCK: 1, listen.DECODING: 2 if used == 'decoder' else 3})
+    g.radio.st.update(mode=1, **dict.fromkeys(('rx_hz', 'tx_hz'), 7078000 if used == 'decoder' else 5000000))
+    g.new()
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    assert g.radio.rows[listen.TX_LOCK] == 0 and g.radio.st['rx_hz'] == (7078000 if used == 'decoder' else 5000000)
+    assert 'TX lock is off. To do: nothing.' in last(g)
+
+
+def test_r2_m2_a_doubt_outlives_a_crash_and_a_used_radio(rig):
+    g = rig()
+    json.dump(dict(HOME, decoding=1, tx_lock=1, lock_why='VOX is on', last=dict(rx_hz=[7078000], mode=[1], decoding=[3])), open(g.out + '/found.json', 'w'))
+    g.radio.rows[listen.TX_LOCK] = 1
+    g.new()
+    g.go()
+    g.listening()
+    assert g.stop() == 4 and g.radio.rows[listen.TX_LOCK] == 1
+    assert 'TX lock is left on (VOX is on)' in last(g)
+
+
+def test_r2_m2_the_end_names_a_tx_lock_that_is_on(rig):
+    g = rig()
+    g.radio.rows[listen.TX_LOCK] = 1
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    assert 'TX lock is on. To do: nothing; to transmit, turn TX lock off at the radio.' in last(g)
+    g.new(restore=True)
+    g.go()
+    assert g.ended() == 0 and 'TX lock is on.' in last(g) and 'no earlier run' in last(g)
+
+
+@pytest.mark.parametrize('how', ['drop', 'close_session'])
+@pytest.mark.parametrize('n', range(1, 14))
+def test_r2_m3_a_link_drop_in_the_put_back_is_no_person(rig, how, n):
+    g = rig()
+    g.go()
+    g.listening()
+    until(lambda: g.r.left)
+    r, old, seen = g.radio, g.radio.answer, []
+
+    def answer(m, seq, f):
+        if g.r.ending and T.SUBSCRIBE not in seen:
+            seen.append(m)
+            if len(seen) == n:
+                old(m, seq, f)              # done, but the answer may be lost
+                getattr(r, how)()
+                return
+        old(m, seq, f)
+    r.answer = answer
+    assert g.stop() == 0
+    as_found(g)                             # "was": the drop came after TX lock went back, with nothing left to do
+    assert re.search('TX lock (is off|was off when last read). To do: nothing.', last(g))
+
+
+def test_r2_m4_a_full_disk_at_a_turn_ends_nothing(rig, monkeypatch):
+    g = rig(schedule='0000-0100 7.078 normal\n0000-2400 14.078 fast\n')
+    g.go()
+    g.listening((7078000, 0))
+    real = os.fsync
+
+    def full(*_):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(listen.os, 'fsync', full)
+    g.t = MON0 + 3600
+    g.listening((14078000, 1))
+    time.sleep(0.2)
+    assert g.th.is_alive() and not os.path.exists(g.out + '/found.json.new')
+    assert g.stop() == 0                    # still full
+    as_found(g)
+    monkeypatch.setattr(listen.os, 'fsync', real)
+
+
+def test_r2_m4_full_disk_and_a_key_up_never_name_restore(rig, monkeypatch):
+    """found.json still says TX lock off, so --restore would turn it off after a key-up"""
+    g = rig(lost_hours=0.0001)
+    g.r.UNKEY_FOR = g.r.FINISH_FOR = 0.5
+    g.go()
+    g.listening()
+
+    def full(*_):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(listen.os, 'fsync', full)
+    g.radio.unkeys = False
+    g.radio.later(lambda: g.radio.st.update(flags=1))
+    assert g.ended() == 3
+    assert "don't run --restore" in last(g)
+
+
+def test_r2_m5_the_last_line_when_the_link_is_down(rig):
+    g = rig(lost_hours=0.0001)
+    g.r.FINISH_FOR = 0.5
+    g.go()
+    g.listening()
+    g.radio.later(lambda: (g.radio.drop(back=False), os.unlink(g.a.port)))
+    assert g.ended() == 4
+    assert 'The radio does not answer. TX lock was on when last read.' in last(g) and 'plugged in, then run --restore' in last(g)
+
+
+def test_r2_l1_a_dial_turned_during_the_setup(rig):
+    """between the look and the first tune: it is left there, and TX lock goes back"""
+    g = rig()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.SET_VALUE and r.answer is not old:
+            r.answer = old
+            r.st.update(rx_hz=5000000, tx_hz=5000000)
+        old(m, seq, f)
+    r.answer = answer
+    g.go()
+    assert g.ended() == 2
+    assert r.st['rx_hz'] == 5000000 and not g.sent(T.STATE_SET) and r.rows[listen.TX_LOCK] == 0
+    assert 'as they were left at the radio. TX lock is off.' in last(g)
+
+
+def test_r2_l1_a_dial_turned_during_the_put_back(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if g.r.ending and m == T.JS8_CTL:
+            r.answer = old
+            r.st.update(rx_hz=5000000, tx_hz=5000000)
+        old(m, seq, f)
+    r.answer = answer
+    assert g.stop() == 2
+    assert r.st['rx_hz'] == 5000000 and r.rows[listen.TX_LOCK] == 0
+
+
+def test_r2_l2_stop_while_the_radio_asks_for_control(rig):
+    g = rig()
+    g.radio.usb_control = 'ask'
+    g.go()
+    until(lambda: g.radio.access == 1)
+    t = time.monotonic()
+    assert g.stop() == 0
+    assert time.monotonic() - t < 4 and not os.path.exists(g.out + '/STOP') and not g.sent(T.SET_VALUE)
+    assert 'Nothing was changed. TX lock is off.' in last(g)
+
+
+def test_r2_l2_stop_while_the_link_is_down_goes_back_for_it(rig):
+    g = rig()
+    g.r.RETRY = 1
+    g.go()
+    g.listening()
+    r = g.radio
+    r.later(lambda: r.drop(back=False))
+    until(lambda: g.r.drops == 1 and not g.r.s)
+    open(g.out + '/STOP', 'w').close()
+    until(lambda: g.r.ending)
+    r.later(r.plug)
+    assert g.ended() == 0
+    as_found(g)
+
+
+def test_r2_l3_tx_lock_on_that_state_does_not_show_goes_off_again(rig):
+    g = rig()
+    r = g.radio
+    r.state = lambda seq=0: r.push(T.STATE, seq, **r.st) or setattr(r, 'pushed', r.now())
+    g.go()
+    assert g.ended() == 2
+    assert r.rows[listen.TX_LOCK] == 0 and 'nothing was touched' not in last(g) and 'TX lock is off.' in last(g)
+    assert not os.path.exists(g.out + '/found.json')
+
+
+@pytest.mark.parametrize('text', ['{"words": ', '[3]', '{"today": 3}'])
+def test_r2_l4_an_unreadable_counts_file(rig, text):
+    """--restore needs none; a run puts it aside and counts anew"""
+    g = rig()
+    json.dump(dict(HOME, decoding=1, tx_lock=0), open(g.out + '/found.json', 'w'))
+    g.radio.rows[listen.TX_LOCK] = 1
+    with open(g.out + '/counts.json', 'w') as f:
+        f.write(text)
+    assert listen.main(['--port', g.a.port, '--out', g.out, '--restore']) == 0 if threading.current_thread() is threading.main_thread() else True
+    as_found(g)
+    assert open(g.out + '/counts.json').read() == text
+    counts, note = listen.open_counts(g.out + '/counts.json', g.js8)
+    assert 'unreadable-1' in note and not counts.d['words'] and open(g.out + '/counts.json.unreadable-1').read() == text
+
+
+def test_r2_l5_a_damaged_day_leaves_the_others_packed(tmp_path):
+    d = str(tmp_path)
+    for day in ('2026-12-01', '2026-12-02'):
+        with open(d + '/messages-%s.jsonl' % day, 'w') as f:
+            f.write('{"a": 1}\n')
+    whole = bytearray(gzip.compress(b'{"a": 1}\n' * 50))
+    whole[10] = 0xFF                        # no deflate block type: zlib's own error
+    with open(d + '/messages-2026-12-01.jsonl.gz', 'wb') as f:
+        f.write(whole)
+    k = js8_keep.Keeper(d, 0, print)
+    k.add('2026-12-22', {'a': 2})
+    k.close()
+    assert os.path.exists(d + '/messages-2026-12-01.jsonl') and os.path.exists(d + '/messages-2026-12-02.jsonl.gz')
+
+
+# --- as the firmware answers ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('mode', [0, 2, 4, 8, 7])
+def test_fw_the_decoder_goes_back_without_its_row(rig, mode):
+    """found from FT8_STATE and put back with FT8_CTL or JS8_CTL; WSPR has no message, and it says so"""
+    g = rig()
+    g.radio.rows[listen.DECODING] = mode
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    assert g.radio.rows[listen.DECODING] == (mode if mode != 7 else 0) and g.radio.rows[listen.TX_LOCK] == 0
+    assert ('pick it at the radio' in last(g)) == (mode == 7)
+
+
+def test_fw_a_decoder_changed_with_the_link_down_is_seen_without_its_row(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    until(lambda: g.r.left)
+    g.radio.later(lambda: (g.radio.rows.update({listen.DECODING: 1}), g.radio.drop()))
+    assert g.ended() == 2 and g.radio.rows[listen.DECODING] == 1
+    assert 'the decoder was changed at the radio' in last(g) and 'TX lock is on.' in last(g) and 'turn TX lock off at the radio' in last(g)
+
+
+ASKS = {'vox': listen.VOX, 'lock row': listen.TX_LOCK, 'clock': T.FT8_CLOCK, 'dial': T.STATE_SET, 'js8': T.JS8_CTL}
+
+
+@pytest.mark.parametrize('what', ASKS)
+def test_fw_a_plain_error_is_no_lost_link(rig, what):
+    """one request refused, whichever: the session stays open, and it goes on"""
+    g = rig(schedule='0000-0100 7.078 normal\n0000-2400 14.078 fast\n')
+    g.r.CHECK = 0.2
+    g.go()
+    g.listening((7078000, 0))
+    g.radio.refuse[ASKS[what]] = 7
+    g.t = MON0 + 3600
+    time.sleep(0.5)
+    g.radio.refuse.clear()
+    g.listening((14078000, 1))
+    assert g.r.drops == 0 and g.radio.opens == 1 and len(g.sent(T.HELLO)) == 1
+    assert g.stop() == 0
+    as_found(g)
+
+
+def test_fw_a_dial_always_refused_ends_it(rig):
+    g = rig(schedule='0000-0100 7.078 normal\n0000-2400 14.078 fast\n')
+    g.r.CHECK, g.r.FINISH_FOR = 0.05, 0.5
+    g.go()
+    g.listening((7078000, 0))
+    g.radio.refuse[T.JS8_CTL] = 7
+    g.t = MON0 + 3600
+    until(lambda: g.r.ending)
+    g.radio.refuse.clear()
+    assert g.ended() == 2 and 'refused the next turn five times' in last(g)
+    as_found(g)
+
+
+@pytest.mark.parametrize('how', ['busy', 'refuse'])
+def test_fw_no_control_at_the_start(rig, how):
+    """ERROR 7: the other link has it; or somebody at the radio said no"""
+    g = rig()
+    g.radio.usb_control = how
+    g.go()
+    assert g.ended() == 2 and len(g.sent(T.HELLO)) == 1
+    assert 'gave no control' in last(g) and 'Nothing was changed. TX lock is off. To do: nothing.' in last(g)
+
+
+def test_fw_control_taken_back(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    r = g.radio
+    r.later(lambda: (setattr(r, 'usb_control', 'refuse'), r.set_access(0, 6)))
+    assert g.ended() == 2
+    assert 'control was taken back' in last(g) and 'TX lock is on.' in last(g) and 'run --restore' in last(g)
+    r.usb_control = 'allow'
+    g.new(restore=True)
+    g.go()
+    assert g.ended() == 0
+    as_found(g)
+
+
+# --- a restart by itself, and --status --------------------------------------------------------------------------------
+def crashed(g):
+    """killed while listening: the port goes, the files stay"""
+    until(lambda: g.r.left)
+    g.r.sink = g.r.s.sink = lambda *_: 1 / 0
+    g.r.finish = lambda stop: (_ for _ in ()).throw(SystemExit)
+    g.th.join(5)
+    g.r.close()
+    assert os.path.exists(g.out + '/found.json') and g.radio.rows[listen.TX_LOCK] == 1
+
+
+@pytest.mark.parametrize('used', [False, True])
+def test_a_restart_by_itself(rig, used, monkeypatch):
+    """the radio as it was left: goes on, and the end puts back the first run's. Used since: left alone"""
+    monkeypatch.setattr(threading, 'excepthook', lambda *_: None)
+    g = rig(unattended=True)
+    g.go()
+    g.listening()
+    crashed(g)
+    if used:
+        g.radio.st.update(rx_hz=14250000, tx_hz=14250000)
+    n = len(g.radio.got)
+    g.new()
+    g.go()
+    if used:
+        assert g.ended() == 2 and g.radio.st['rx_hz'] == 14250000
+        assert not [m for m, _ in g.radio.got[n:] if m in (T.STATE_SET, T.SET_VALUE, T.JS8_CTL)]
+        assert 'somebody has the radio' in last(g) and 'TX lock is on.' in last(g) and '3.7000 MHz' in last(g)
+    else:
+        g.listening()
+        assert g.stop() == 0
+        as_found(g)
+
+
+def test_a_restart_waits_for_a_radio_that_does_not_answer(rig, monkeypatch):
+    monkeypatch.setattr(threading, 'excepthook', lambda *_: None)
+    g = rig(unattended=True)
+    g.go()
+    g.listening()
+    crashed(g)
+    r = g.radio
+    r.later(lambda: r.drop(back=False))
+    until(lambda: r.fd == -1)
+    g.new()
+    g.go()
+    until(lambda: g.r.drops == 1)
+    r.later(r.plug)
+    g.listening()
+    assert g.stop() == 0
+    as_found(g)
+
+
+def test_status(rig, capfd, monkeypatch):
+    monkeypatch.setattr(threading, 'excepthook', lambda *_: None)
+
+    def says(running=False):
+        one = listen.hold_lock(g.out) if running else None
+        capfd.readouterr()
+        assert listen.main(['--status', '--out', g.out]) == 0
+        if one:
+            one.close()
+        return capfd.readouterr().out.splitlines()
+    g = rig()
+    assert 'no run left anything' in says()[0] and 'so far: 0.0 hours listened, 0 messages, 0 words' in says()[1]
+    g.r.CHECK = 0.1
+    g.t = time.time()
+    g.go()
+    g.listening()
+    g.radio.later(lambda: g.radio.message([], 'HI BOB', **{'from': 'W1AW'}))
+    until(lambda: g.r.counts.total.get('messages') == 1)
+    opens = len(g.sent(T.HELLO))
+    assert re.match(r'running: listening on 7\.0780 MHz, JS8 slow\. TX lock is on, .*To do: nothing\.$', says(True)[0].replace('normal', 'slow'))
+    crashed(g)
+    assert re.search(r'not running: it was cut off, last heard of .* TX lock is on unless .* To do: run --restore\.', says()[0])
+    g.new(restore=True)
+    g.go()
+    assert g.ended() == 0
+    assert 'not running' in says()[0] and last(g) in says()[0] and 'TX lock is off. To do: nothing.' in says()[0]
+    g.new()
+    g.go()
+    g.listening()
+    g.radio.later(lambda: g.radio.message([], 'HI BOB', **{'from': 'W1AW'}))
+    until(lambda: g.r.counts.total.get('messages') == 1)
+    assert g.stop() == 0
+    assert says()[1].startswith('so far: 0.0 hours listened, 1 messages, 2 words') and len(g.sent(T.HELLO)) == opens + 2
+
+
+def test_a_damaged_found_file_says_what_to_do(rig):
+    g = rig()
+    with open(g.out + '/found.json', 'w') as f:
+        f.write('{"rx_hz": 37')
+    with pytest.raises(SystemExit, match='TX lock may be on. To do: '):
+        g.new()
+
+
 # --- the messages kept ------------------------------------------------------------------------------------------------
 def test_keep_messages(rig):
     """each message whole, with its frames; off unless asked for"""
@@ -830,7 +1321,7 @@ def test_a_full_disk_stops_the_keeping_not_the_listening(rig):
 
 def test_nothing_here_can_send_what_it_hears():
     """the tool's own files import nothing that reaches a network or another program"""
-    ok = set('argparse datetime fcntl gzip json os re select shutil signal struct sys termios threading time tty hashlib js8_count js8_keep gen_tables pmr171'.split())
+    ok = set('argparse datetime fcntl glob zlib gzip json os re select shutil signal struct sys termios threading time tty hashlib js8_count js8_keep gen_tables pmr171'.split())
     for name in ('listen.py', 'js8_count.py', 'js8_keep.py'):
         with open(os.path.join(HERE, name), encoding='utf-8') as f:
             text = f.read()

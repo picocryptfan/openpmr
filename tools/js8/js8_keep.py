@@ -12,6 +12,7 @@ import os
 import re
 import shutil
 import threading
+import zlib
 
 DAY_FILE = re.compile(r'messages-(\d{4}-\d\d-\d\d)\.jsonl')
 
@@ -91,7 +92,7 @@ class Keeper:
             if m and m[1] < today:
                 try:
                     pack(os.path.join(self.out, name))
-                except (OSError, EOFError):
+                except (OSError, EOFError, zlib.error):
                     pass                    # it stays as it is, and is tried again with the next file opened
 
     def close_file(self):
