@@ -286,3 +286,9 @@ void ConfigStorage_CopySerial2Array(uint32_t Addr, uint8_t *buffer, uint16_t len
     }
 
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "../drivers/pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: every stored setting, the calibration among them */
+DPK_NO(config_ramcache);
+#endif

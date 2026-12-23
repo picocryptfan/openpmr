@@ -28,6 +28,7 @@ cd "$ROOT" || exit 2
 tc=$("$ROOT/tools/toolchain-check.sh" 2>&1); tcrc=$?
 printf '%s\n' "$tc" | tail -n1 | sed 's/^/toolchain check: /' >> "$rec"
 [ "$tcrc" = 0 ] || { printf '%s\n' "$tc" >&2; echo "toolchain differs from tools/toolchain.txt: no build" | tee -a "$rec"; exit 1; }
+unset PMR171_DEV_PEEK   # a release is never a development build
 for i in 1 2; do
   "$ROOT/tools/build-uhsdr.sh" firmware-pmr171 || { echo "build $i failed" | tee -a "$rec"; exit 1; }
   python3 -I "$ROOT/tools/make-update.py" || { echo "make-update $i refused" | tee -a "$rec"; exit 1; }

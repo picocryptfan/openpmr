@@ -5,6 +5,7 @@
 #   timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt
 # The summary is build/job-checks.txt, the logs build/jc-*.log. Builds wait their turn (one at a time).
 # The build target "none" skips the builds (a job that changes no firmware). The venv is $OPENPMR_VENV (default ~/Work/.venv).
+unset PMR171_DEV_PEEK   # its images are never development builds
 cd "${1:-.}" || exit 2; [ $# -gt 0 ] && shift
 targets=${*:-firmware-pmr171 firmware-pmr171-rx}
 [ "$targets" = none ] && targets=

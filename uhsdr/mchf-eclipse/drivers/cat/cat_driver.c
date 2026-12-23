@@ -118,6 +118,10 @@ CatInterfaceState CatDriver_GetInterfaceState()
 
 #define CAT_BUFFER_SIZE 512   // usb-rx-flow: the commands of a held main loop, and room for a whole USB packet
 __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+DPK_NO(cat_buffer);   /* PEEK never reads it, nor the clone's buffers: the link's bytes, a KEY_SET's when its start was lost */
+#endif
 __IO int32_t cat_head = 0;
 __IO int32_t cat_tail = 0;
 

@@ -470,6 +470,39 @@ def image_differs(bus, sc, elf, n=16):
     return None
 
 
+def load_usbpeek():
+    """tools/swd/usbpeek.py: --usb, the reads over the radio's own USB cable."""
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_usbpeek", os.path.join(os.path.dirname(os.path.abspath(__file__)), "usbpeek.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def load_usbscreen():
+    """tools/swd/usbscreen.py: screen --usb, the panel's pixels over the radio's own USB cable."""
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_usbscreen", os.path.join(os.path.dirname(os.path.abspath(__file__)), "usbscreen.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def usb_row(args, cmds, ctx, rec):
+    """symbol or diag over USB: the same commands, read by PEEK, decoded as the probe's."""
+    m = load_usbpeek()
+    lo, _, segs = elf_image(args.elf)
+    try:
+        out, line = m.read(cmds, args.port, lo, segs)
+    except m.Refused as e:
+        raise Refused(str(e))
+    except m.Failed as e:
+        raise RunError(str(e))
+    rec.session(args.row + " over USB", [args.port] + cmds, 0, out)
+    code, s = (decode_symbol if args.row == "symbol" else decode_diag)(parse_reads(out), ctx, rec)
+    return code, [line] + s
+
+
 def load_radiolock():
     """tools/radiolock.py: the one lock every program that talks to the radio holds."""
     if "openpmr_radiolock" not in sys.modules:
@@ -484,8 +517,53 @@ def load_radiolock():
 RL = load_radiolock()
 
 
+def screen_usb(args, rec):
+    """screen --usb: the same picture file, read by a development image itself, the core running."""
+    sc = load_screen()
+    for name, off in (("probe", False), ("band", None), ("dummy", None)):
+        if getattr(args, name) is not off:                   # --dummy 0 is given too
+            raise Refused("--%s is the probe's read; --usb has none" % name)
+    if args.out and not args.out.endswith(".png"):
+        raise Refused("--out names a .png file")
+    try:
+        region = sc.parse_region(args.region) if args.region else (0, 0, sc.WIDTH, sc.HEIGHT)
+    except sc.Refused as e:
+        raise Refused(str(e))
+    m = load_usbscreen()
+    parts = m.strips(region)
+    if args.dry_run:
+        print("dry run, nothing sent\nusb %s: screen %d,%d,%d,%d in %d strip(s) of at most %d rows, %d asks"
+              % ((args.port,) + region + (len(parts), m.ROWS, sum(len(m.asks(s, (1024 - m.HEAD) // 2)) for s in parts))))
+        return 0, []
+    t0 = time.monotonic()
+    try:
+        rows, again, torn = m.read(args.port, region)
+    except m.Refused as e:
+        raise Refused(str(e))
+    except m.Failed as e:
+        raise RunError(str(e))
+    png = args.out
+    if not png:
+        os.makedirs(args.runs_dir, exist_ok=True)
+        png = os.path.join(args.runs_dir, "screen-%s.png" % utc("%Y%m%dT%H%M%SZ"))
+    with open(png, "wb") as f:
+        f.write(sc.png_bytes(region[2], region[3], rows))
+    lines = ["usb: %s, %d,%d,%d,%d in %.1f s, the core never halted" % ((args.port,) + region + (time.monotonic() - t0,)),
+             "wrote %s" % png]
+    if again:
+        lines.append("drawn on while read, then read whole: rows %s" % m.rows_text(again))
+    if torn:
+        lines.append("NOT whole: drawn on in each of %d tries: rows %s (the picture has the last try)"
+                     % (m.TRIES, m.rows_text(torn)))
+    for ln in lines:
+        rec.add(ln)
+    return (1 if torn else 0), lines
+
+
 def screen_row(args, rec, tmp):
     """screen's one session: guards, then screen.session through openocd's Tcl port."""
+    if getattr(args, "usb", False):
+        return screen_usb(args, rec)
     sc = load_screen()
     try:
         if getattr(args, "probe", False):
@@ -575,6 +653,9 @@ def screen_row(args, rec, tmp):
     for ln in lines:
         rec.add(ln)
     return (0 if ok else 1), [line] + lines
+
+
+USB_ROWS = ("symbol", "diag")       # --usb: what a development image answers over its own cable (usbpeek.py)
 
 
 class RowDone(Exception):
@@ -4268,6 +4349,9 @@ def row_main(argv):
                     "length inside the symbol (read as the words that cover them)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
+    ap.add_argument("--usb", action="store_true", help="symbol, diag and screen: read over the radio's own USB cable, no probe; "
+                    "the radio must run a development image (PMR171_DEV_PEEK=1), for symbol and diag the ELF's own")
+    ap.add_argument("--port", default="/dev/ttyACM0", help="--usb: the radio's port (default /dev/ttyACM0)")
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--id", dest="ids", type=int, action="append",
                     help="settings-read: a setting's id (0-%d) whose latest value to print; more than one allowed" % SET_ID_MAX)
@@ -4329,7 +4413,16 @@ def row_main(argv):
             code, s = screen_row(args, rec, tmp)
             summary += s
             raise RowDone
+        if args.usb and args.row not in USB_ROWS:
+            raise Refused("only %s and screen take --usb; %s needs the probe" % (", ".join(USB_ROWS), args.row))
         cmds, ctx = prepare(args, tmp, args.dry_run)
+        if args.usb:
+            if args.dry_run:
+                print("dry run, nothing sent\nusb %s: the image against the ELF, then %s" % (args.port, "; ".join(cmds[1:-1])))
+                return 0
+            code, s = usb_row(args, cmds, ctx, rec)
+            summary += s
+            raise RowDone
         if args.dry_run:
             print("dry run, nothing sent")
             print("openocd " + " ".join(OPENOCD_CFG))

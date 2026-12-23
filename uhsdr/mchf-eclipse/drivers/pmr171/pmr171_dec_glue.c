@@ -318,6 +318,10 @@ static const struct decrx_rec *kissed;
 /* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
 static const struct decrx_rec *opened;
 static uint8_t ob[328];                     /* OPROTO_PACKET_MAX */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+DPK_NO(ob);                                 /* PEEK never reads it: a message after opening */
+#endif
 static uint16_t obn;
 static int opass;
 

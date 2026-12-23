@@ -68,6 +68,8 @@ enum oproto_type {
     OP_UPDATE_BEGIN = 0xB8, OP_UPDATE_STATE = 0xB9, OP_UPDATE_CHUNK = 0xBA, OP_UPDATE_ACK = 0xBB,
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
+    OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
+    OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
 };
 
 /* diag-link (1.6). The first capability word is full, so a second one follows HELLO_ACK's release name.
@@ -76,6 +78,17 @@ enum oproto_type {
    the end) or the sector's SHA-256 (32 bytes), never its bytes. RESTART (0xD2, control, oproto_link_near) u8 how; the radio's
    answer is the same type, then it restarts unless how is OPROTO_RESTART_NOT_SAVED. */
 #define OPROTO_CAP2_DIAG        (1u << 0)
+/* dev-peek. PEEK (0xD3, no control, the USB cable only) 1-32 spans of u32 address, u16 bytes; PEEK_DATA (0xD4) the same
+   six bytes, then the span's data, for each. Refused whole, with firmware/devpeek's reason: ERROR 3. No code here
+   without PMR171_DEV_PEEK. */
+#define OPROTO_CAP2_PEEK        (1u << 1)
+#define OPROTO_PEEK_SPAN        6u
+/* screen-usb. SCREEN_GET (0xD5, no control, the USB cable only) u16 x, y, w, h: at most 8 rows, and what one answer
+   holds. SCREEN_DATA (0xD6) the same four, u16 the draws counted on those rows' strips of 8, then w*h pixels read from
+   the panel, RGB565, u16 LE each. Refused with firmware/devpeek/scrread.h's reason: ERROR 3 or 7. */
+#define OPROTO_CAP2_SCREEN      (1u << 2)
+#define OPROTO_SCREEN_HEAD      10u
+#define OPROTO_PEEK_SPANS       32u
 #define OPROTO_DIAG_MAX         1020u
 enum { OPROTO_DIAG_START = 0, OPROTO_DIAG_KEYUP = 1, OPROTO_DIAG_STORE = 2, OPROTO_DIAG_SECTOR = 3 };
 enum { OPROTO_RESTART_SAVE = 0, OPROTO_RESTART_UNSAVED = 1, OPROTO_RESTART_NOT_SAVED = 2 };   /* 2: only from the radio, the save failed: no restart */
@@ -161,7 +174,7 @@ enum oproto_err {
     OPE_LINK_REFUSED = 15,
 };
 /* ERROR details: 15 about RESTART, not from a client near the radio (oproto_link_near); 7 about DIAG_GET, the sector was written */
-enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1 };
+enum { OPROTO_WHY_NOT_NEAR = 1, OPROTO_WHY_SECTOR_WRITTEN = 1, OPROTO_WHY_NOT_USB = 2 };   /* 15 about PEEK: not the USB cable */
 
 enum oproto_access { OPA_LISTEN = 0, OPA_WAITING = 1, OPA_CONTROL = 2 };
 enum oproto_ptt_reason { OPP_OK = 0, OPP_TX_CHECK = 1, OPP_LISTEN_ONLY = 2, OPP_LAPSED = 3,
@@ -354,6 +367,8 @@ struct oproto_msg {
         struct { bool has_size; uint32_t size; } upd_get;                               /* UPDATE_GET: the size optional */
         struct { uint8_t section, arg; uint16_t len; const uint8_t *data; } diag;       /* DIAG_GET; DIAG: len bytes */
         struct { uint8_t how; } restart;                                                /* RESTART: OPROTO_RESTART_* */
+        struct { uint16_t len; const uint8_t *data; } peek;                             /* PEEK, PEEK_DATA: the payload */
+        struct { uint16_t x, y, w, h, draws, len; const uint8_t *px; } screen;          /* SCREEN_GET; SCREEN_DATA: len bytes */
     } u;
 };
 

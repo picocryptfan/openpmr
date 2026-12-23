@@ -644,10 +644,11 @@ static void pmr171_pg_off(void)
     FLASH->CR2 &= ~FLASH_CR_PG;
     __DSB();
 }
+static uint32_t pmr171_prog_buf[PMR171_FW_WORDS] __attribute__((aligned(32)));   /* the last word programmed: a key record too */
 /* programs one whole, aligned, still erased flash word, and reads it back */
 static HAL_StatusTypeDef Flash_Program(uint32_t toAddress, const uint32_t* words)
 {
-    static uint32_t buf[PMR171_FW_WORDS] __attribute__((aligned(32)));
+    uint32_t* const buf = pmr171_prog_buf;
     HAL_StatusTypeDef retval = HAL_ERROR;
     const uint32_t where = (toAddress - (FLASH_BANK1_BASE + PAGE0_ID * FLASH_SECTOR_SIZE)) / PMR171_FW_BYTES;
     pmr171_tab_stale = true;   /* pf2-fix: the look-up table rescans what was added */
@@ -956,6 +957,11 @@ static uint32_t pmr171_key_last[PMR171_KEY_SLOTS];   /* the last scan's newest f
 static uint16_t pmr171_tab_val[PMR171_TAB_N];
 static uint8_t  pmr171_tab_has[(PMR171_TAB_N + 7u) / 8u];
 static uint32_t pmr171_tab_next;
+#ifdef PMR171_DEV_PEEK
+#include "../../drivers/pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the settings as stored, the calibration among them, and the last flash word programmed */
+DPK_NO(pmr171_tab_val); DPK_NO(pmr171_prog_buf);
+#endif
 volatile uint32_t pmr171_tab_reads __attribute__((used));   /* slots read into the table since boot (SWD, host test) */
 
 static void pmr171_tab_scan(uint8_t page, uint32_t from, uint32_t to)

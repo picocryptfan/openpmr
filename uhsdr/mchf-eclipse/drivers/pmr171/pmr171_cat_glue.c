@@ -1567,3 +1567,9 @@ int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt)
     const int granted = Ft817Cat_CmdPort() == CAT_IF_USB && Pmr171Oproto_UsbGrantNow() != 0;
     return mw_ee_write(ST_M_PMR171, slot, value, keyed != 0, granted != 0, Pmr171UiApps_RowSetLink);
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: USB's bytes, a KEY_SET's when its start was lost; calibration values an app wrote */
+DPK_NO(rx_buf); DPK_NO(ctx); DPK_NO(pmr171_cal_ram);
+#endif

@@ -695,6 +695,13 @@ static void t_diag(void)
         CHECK(oproto_msg_decode(OP_RESTART, b, 1, &d) == (h < 3 ? OPE_OK : OPE_BAD_VALUE), "RESTART %u: decode", h);
     }
     CHECK(oproto_msg_decode(OP_RESTART, b, 0, &d) == OPE_BAD_LENGTH && oproto_msg_decode(OP_RESTART, b, 2, &d) == OPE_BAD_LENGTH, "RESTART: 1 byte");
+    /* PEEK (0xD3, 0xD4) is in a development image alone: here, as in a release, no such type (test_devpeek has it) */
+    memset(&m, 0, sizeof m); m.u.peek.data = data; m.u.peek.len = 12;
+    for (unsigned t = OP_PEEK; t <= OP_PEEK_DATA; t++) {
+        m.type = (uint8_t)t;
+        CHECK(oproto_type_from((uint8_t)t) == 0 && oproto_msg_encode(&m, b, sizeof b) == -1, "0x%02X: not in this build", t);
+        CHECK(oproto_msg_decode((uint8_t)t, data, 12, &d) == OPE_UNKNOWN_TYPE, "0x%02X: ERROR 1", t);
+    }
     /* HELLO_ACK's second capability word, after the release name; absent from an older radio */
     static const uint8_t rel[] = "dev";
     memset(&m, 0, sizeof m); m.type = OP_HELLO_ACK; m.u.hello_ack.major = 1; m.u.hello_ack.name = rel; m.u.hello_ack.name_len = 3;

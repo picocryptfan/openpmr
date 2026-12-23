@@ -71,6 +71,14 @@ static const uint8_t *rrest(struct rd *r, uint16_t *len)
 /* the serial update's bounds (docs/serial-update.md §4): sizes and spans inside sectors 1-9, chunks of 32 to 992 by 32 */
 static bool upd_size_ok(uint32_t size) { return size >= 1u && size <= OPROTO_UPD_END; }
 static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= OPROTO_UPD_CHUNK_MAX && c % OPROTO_UPD_ALIGN == 0u; }
+#ifdef PMR171_DEV_PEEK
+static bool peek_len_ok(uint8_t type, size_t n)
+{
+    if (type == OP_PEEK) return n != 0u && n % OPROTO_PEEK_SPAN == 0u && n <= OPROTO_PEEK_SPANS * OPROTO_PEEK_SPAN;
+    return n > OPROTO_PEEK_SPAN && n <= OPROTO_PAYLOAD_MAX;
+}
+static bool screen_len_ok(uint16_t w, uint16_t h, size_t n) { return n != 0u && n == 2u * (size_t)w * h && n <= OPROTO_PAYLOAD_MAX - OPROTO_SCREEN_HEAD; }
+#endif
 /* DIAG: the sector in section 3, nothing else yet; whole words, a hash of 32 bytes */
 static bool diag_arg_ok(uint8_t section, uint8_t arg) { return section < OPROTO_DIAG_SECTOR ? arg == 0u : section == OPROTO_DIAG_SECTOR && arg < 16u; }
 static bool diag_len_ok(uint8_t section, size_t n) { return section == OPROTO_DIAG_SECTOR ? n == 32u : n != 0u && n % 4u == 0u && n <= OPROTO_DIAG_MAX; }
@@ -482,6 +490,18 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         if (m->u.restart.how > OPROTO_RESTART_NOT_SAVED) return -1;
         w8(&w, m->u.restart.how);
         break;
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK: case OP_PEEK_DATA:
+        if (!m->u.peek.data || !peek_len_ok(m->type, m->u.peek.len)) return -1;
+        wbytes(&w, m->u.peek.data, m->u.peek.len);
+        break;
+    case OP_SCREEN_GET: case OP_SCREEN_DATA:
+        w16(&w, m->u.screen.x); w16(&w, m->u.screen.y); w16(&w, m->u.screen.w); w16(&w, m->u.screen.h);
+        if (m->type == OP_SCREEN_GET) break;
+        if (!m->u.screen.px || !screen_len_ok(m->u.screen.w, m->u.screen.h, m->u.screen.len)) return -1;
+        w16(&w, m->u.screen.draws); wbytes(&w, m->u.screen.px, m->u.screen.len);
+        break;
+#endif
     case OP_UPDATE_GET:
         if (m->u.upd_get.has_size) { if (!upd_size_ok(m->u.upd_get.size)) return -1; w32(&w, m->u.upd_get.size); }
         break;
@@ -1110,6 +1130,20 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         m->u.restart.how = r8(&r);
         if (m->u.restart.how > OPROTO_RESTART_NOT_SAVED) return OPE_BAD_VALUE;
         break;
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK: case OP_PEEK_DATA:
+        if (!peek_len_ok(type, n)) return OPE_BAD_LENGTH;
+        m->u.peek.len = (uint16_t)n; m->u.peek.data = rbytes(&r, n);
+        break;
+    case OP_SCREEN_GET: case OP_SCREEN_DATA:       /* the window itself is the glue's to check: it has the reasons */
+        if (type == OP_SCREEN_GET ? n != 8u : n <= OPROTO_SCREEN_HEAD) return OPE_BAD_LENGTH;
+        m->u.screen.x = r16(&r); m->u.screen.y = r16(&r); m->u.screen.w = r16(&r); m->u.screen.h = r16(&r);
+        if (type == OP_SCREEN_GET) break;
+        m->u.screen.draws = r16(&r); m->u.screen.len = (uint16_t)(n - OPROTO_SCREEN_HEAD);
+        if (!screen_len_ok(m->u.screen.w, m->u.screen.h, m->u.screen.len)) return OPE_BAD_LENGTH;
+        m->u.screen.px = rbytes(&r, m->u.screen.len);
+        break;
+#endif
     case OP_UPDATE_GET:
         if (n != 0u && n != 4u) return OPE_BAD_LENGTH;
         if (n == 4u) {
@@ -1264,6 +1298,9 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
     case OP_DIAG_GET:
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK: case OP_SCREEN_GET:
+#endif
         return 1;
     case OP_HELLO_ACK: case OP_ACCESS: case OP_STATE: case OP_METERS: case OP_SUBSCRIBED: case OP_PTT_STATE:
     case OP_TX_STATE: case OP_SPECTRUM: case OP_TEXT: case OP_MEM: case OP_LOG_REC: case OP_LOG_END:
@@ -1275,6 +1312,9 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
     case OP_CRYPT_STATE: case OP_DIAG:
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK_DATA: case OP_SCREEN_DATA:
+#endif
         return 2;
     case OP_PING: case OP_PONG: case OP_ERROR: case OP_AUDIO: case OP_PACKET: case OP_JS8_TABLE: case OP_JS8_CTL:
     case OP_KEY_LIST: case OP_SAT_LIST: case OP_TUNER_MEM: case OP_RESTART:
@@ -1623,6 +1663,12 @@ static void link_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, u
         link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_NOT_NEAR);
         return;
     }
+#ifdef PMR171_DEV_PEEK
+    if ((type == OP_PEEK || type == OP_SCREEN_GET) && l->kind != OPL_USB) {   /* the cable alone: never Bluetooth, a network or another port */
+        link_error(l, OPE_LINK_REFUSED, type, seq, OPROTO_WHY_NOT_USB);
+        return;
+    }
+#endif
     if (type == OP_PTT) {
         if (m.u.ptt.on && l->ka.keyed) { oproto_ka_set(&l->ka, true, l->now_ms); return; }  /* the keep-alive */
         if (!m.u.ptt.on) oproto_ka_set(&l->ka, false, l->now_ms);
