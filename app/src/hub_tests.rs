@@ -364,6 +364,10 @@ fn a_guest_with_the_lend_never_restarts_the_radio_and_the_page_still_reads_its_r
     assert_eq!(remote.last(t::ERROR).map(|f| f.payload), Some(vec![ERR_LINK_REFUSED, t::RESTART, 2, WHY_NOT_NEAR]));
     assert_eq!(radio.count(t::RESTART, None), 0);
     assert_eq!(radio.count(t::DIAG_GET, None), 1);
+    remote.send(&hub, t::PEEK, 6, &[0, 0, 0, 0x24, 4, 0]);   // nor reads its RAM
+    radio.serve(&hub);
+    assert_eq!(remote.last(t::ERROR).map(|f| f.payload), Some(vec![ERR_LINK_REFUSED, t::PEEK, 6, WHY_NOT_USB]));
+    assert_eq!(radio.count(t::PEEK, None), 0);
     page.send(&hub, t::CONTROL, 4, &[1]);
     page.send(&hub, t::RESTART, 5, &[0]);
     radio.serve(&hub);

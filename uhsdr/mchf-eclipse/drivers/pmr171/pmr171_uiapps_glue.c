@@ -147,6 +147,11 @@ static const char no_build[] ST_BANK2 = "Not in this build", bad_station[] ST_BA
 static char clock_shown[32];   /* the strip's volts and clock as drawn, "" when none */
 static uint8_t linked_s, linked_af;
 static ks_state_t kscr;        /* the Keys screen (firmware/keyscreen) */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: the passphrase being typed and the key made from it; a point of the power table */
+DPK_NO(kscr); DPK_NO(pt_edit);
+#endif
 static unsigned keys_pct;      /* the percent drawn on the making page */
 
 static const mv_colours_t *C(void) { const mv_layout_t *m = Pmr171MainView_Layout(); return m ? m->col : NULL; }

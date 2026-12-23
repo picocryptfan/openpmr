@@ -233,3 +233,9 @@ int     Pmr171Bt_MicAnswer(int allow, uint32_t press_ms, int hold, uint32_t now)
 }
 void    Pmr171Bt_MicDrop(void) { if (started) bt_mic_drop(&bt); }
 #endif /* PMR171_BOARD && PMR171_CAT */
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: the module's lines and a link's bytes, which may be a KEY_SET */
+DPK_NO(rx_buf); DPK_NO(tx_buf); DPK_NO(bt);
+#endif

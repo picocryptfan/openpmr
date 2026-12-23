@@ -23,6 +23,10 @@ SECTIONS
 	    PROVIDE(_linker_isr_loc = .);
 		KEEP(*(.isr_vector))
 		KEEP(*(.pmr171_layout))
+		/* PEEK's list of refused places (firmware/devpeek/devpeek.h); empty but in a development build */
+		PROVIDE(dpk_no_all = .);
+		KEEP(*(.dpk_no))
+		KEEP(*(.dpk_no_end))
 		*(.text*)
 		
 		KEEP(*(.init))

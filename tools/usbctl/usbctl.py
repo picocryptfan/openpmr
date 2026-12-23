@@ -57,6 +57,7 @@ SWD_RUN = os.path.join(TOOLS, "swd", "run.py")
 CAT_SYNC = b"\xA5" * 4
 TX_STATE = 0x34                  # OP_TX_STATE: pushed at 5 Hz while keyed to a link that takes METERS
 SET_DESC = 0x87
+DIAG_GET, PEEK = 0xD0, 0xD3      # firmware/oproto/oproto.h; PEEK answers in a development image only
 HAM_HZ = rx.HAM_HZ
 LINK_TO_CAT = dict(rx.CAT_MODES)                     # link STATE mode -> CAT mode (firmware/cat/cat_proto.h)
 CAT_TO_LINK = {c: s for s, c in LINK_TO_CAT.items()}
@@ -208,6 +209,8 @@ def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
         return mtype                         # the ask: a reply never carries a master
     if mtype == LOG_GET and len(p) == 6:
         return mtype
+    if mtype == DIAG_GET and len(p) == 2 or mtype == PEEK and p and len(p) % 6 == 0 and len(p) <= 192:
+        return mtype                         # reads only: tools/swd/usbpeek.py (run.py --usb)
     if mtype == T.CONTROL and len(p) == 1 and p[0] <= 1:
         return mtype
     if mtype == T.SUBSCRIBE and p and p[0] in (Stream.STATE, Stream.METERS, Stream.SPECTRUM):

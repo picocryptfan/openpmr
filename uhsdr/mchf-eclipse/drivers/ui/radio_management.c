@@ -3083,3 +3083,9 @@ uint64_t RadioManagement_Transverter_GetFreq(const uint32_t dial_freq, const uin
 
     return dial_freq * ts.xverter_mode + offset_offset * offset_multiplier;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the coupling factors, this unit's calibration */
+DPK_NO(swrm);
+#endif

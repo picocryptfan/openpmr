@@ -173,6 +173,11 @@ static unsigned acc_pre = APRS_PRE, acc_tail = APRS_TAIL;   /* flags; KISS's TX 
 static struct kiss_settings acc = { 50, 63, 10, 0, 0 };    /* KISS's channel access (kiss_defaults), not stored */
 static uint8_t kq[OPROTO_PACKET_MAX];                       /* a KISS frame waiting for the channel */
 static uint16_t kq_n;
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: messages before sealing. lv holds the bits as sent, sealed with Crypt on */
+DPK_NO(frame); DPK_NO(clr); DPK_NO(kq);
+#endif
 static int kq_port;
 static uint32_t kq_t0, kq_next, kiss_drops, rs = 0x2545F491u;
 static uint32_t kiss_ctl_drops, kiss_close_drops, kiss_rest_drops;  /* dropped or ended: control, the port closed, the rest */
@@ -332,6 +337,9 @@ void Pmr171Aprs_Stop(void) { if (st != A_IDLE) end(APRS_S_STOP); }
 int Pmr171Aprs_SendFrame(int port, uint8_t seq, const uint8_t *f, uint16_t n)
 {
     static struct ax25_frame d;
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(d);
+#endif
     if (!env_in_control(port)) return OPE_LISTEN_ONLY;  /* checked again here: a held frame's replay */
     if (n < OPROTO_PACKET_MIN || n > sizeof frame || !ax25_decode(f, n, &d)) return OPE_BAD_VALUE;
     if (ts.dmod_mode != DEMOD_FM || !env_fm_path()) return OPE_TX_REFUSED;
@@ -347,6 +355,9 @@ int Pmr171Aprs_SendFrame(int port, uint8_t seq, const uint8_t *f, uint16_t n)
 int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 {
     static struct ax25_frame d;
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(d);
+#endif
     if (pmr171_kiss_tnc == 0u) return OPE_TX_REFUSED;
     if (n < OPROTO_PACKET_MIN || n > sizeof kq || !ax25_decode(f, n, &d)) return OPE_BAD_VALUE;
     if (ts.dmod_mode != DEMOD_FM || !env_fm_path()) return OPE_TX_REFUSED;
@@ -412,6 +423,9 @@ const char *Pmr171Aprs_SymbolName(uint8_t i) { const char *s = bcn_symbol_name(i
 /* ---- the APRS app: frames heard filed, its screen's reads. Receive only: nothing here sends. ---- */
 #ifndef APRS_GLUE_HOST   /* the host glue test builds the sending only; firmware/aprsapp has its own tests */
 static aa_store_t app;                          /* zeroed at start: an empty store */
+#ifdef PMR171_DEV_PEEK
+DPK_NO(app);                                    /* messages after opening */
+#endif
 static void my_call(char *out, size_t n)        /* the beacon's source: FT8 STATION's call and the APRS SSID */
 {
     char st[17];

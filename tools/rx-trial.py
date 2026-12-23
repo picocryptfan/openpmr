@@ -81,6 +81,7 @@ class LinkLost(Exception):
 class RadioRefused(Exception):
     def __init__(self, code, about, detail):
         super().__init__(f"ERROR code {code} to 0x{about:02X} detail {detail}")
+        self.code, self.about, self.detail = code, about, detail
 
 
 def cat_crc(b: bytes) -> int:

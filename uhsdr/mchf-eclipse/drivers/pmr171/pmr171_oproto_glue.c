@@ -917,6 +917,12 @@ static void noise_poll(void)
 }
 
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: a KEY_SET's frame passes through them, the KISS decoders when its start was lost */
+DPK_NO(ports); DPK_NO(opq); DPK_NO(kp);
+DPK_NO(upd_hash); DPK_NO(dl_hash);   /* a hash keeps the last 64 bytes it was given: of any flash sector, the stored keys' too */
+#endif
 static uint8_t dl_hash_port, dl_hash_seq;
 
 /* the port's session ends (HELLO, BYE, closed): its pushes, and a sector's hash it asked for (review-358 L8) */
@@ -1002,6 +1008,21 @@ static BANK2_CODE void diag_hash_poll(void)
 }
 
 /* Bank 1: the save writes the store */
+#ifdef PMR171_DEV_PEEK
+/* dev-peek: RAM and a few registers, read only, in the main loop, answered at once, keyed too (docs/protocol.md, PEEK) */
+static void peek_get(const struct oproto_msg *m, uint8_t seq)
+{
+    static uint8_t out[OPROTO_PAYLOAD_MAX];
+    DPK_NO(out);
+    struct oproto_msg a = { .type = OP_PEEK_DATA };
+    if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_PEEK, seq, OPROTO_WHY_NOT_USB); return; }
+    const uint8_t why = Pmr171DevPeek_Answer(m->u.peek.data, m->u.peek.len, out, P->link.client_max, &a.u.peek.len);
+    if (why) { send_error_why(OPE_BAD_VALUE, OP_PEEK, seq, why); return; }
+    a.u.peek.data = out;
+    reply_send(&a, seq);
+}
+#endif
+
 static void restart_get(const struct oproto_msg *m, uint8_t seq)
 {
     dl_env_t e;
@@ -1345,6 +1366,11 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
     case OP_RESTART:
         restart_get(m, seq);
         break;
+#ifdef PMR171_DEV_PEEK
+    case OP_PEEK:
+        peek_get(m, seq);
+        break;
+#endif
     case OP_UPDATE_GET:                     /* idle; the hash, when a size is given, over main loop passes */
         if (!m->u.upd_get.has_size) {       /* the notice up after a BEGIN: confirm, so the app waits on it */
             static uint16_t held;           /* sectors 1-9 don't change while the app runs: read once */
@@ -1644,6 +1670,9 @@ int Pmr171Oproto_BtKiss(uint8_t b)
 void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
 {
     static uint8_t out[KISS_ENC_MAX(OPROTO_PACKET_MAX)];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(out);                                /* an opened message */
+#endif
     if (!inited) return;
     const size_t k = kiss_encode(0, KISS_DATA, f, n, out, sizeof out);
     for (int i = 0; i < OP_PORTS; i++) {
@@ -1742,6 +1771,9 @@ void Pmr171Oproto_Poll(int connected)
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
             ports[i].link.caps2 = OPROTO_CAP2_DIAG;
+#ifdef PMR171_DEV_PEEK
+            if (i == 0) ports[i].link.caps2 |= OPROTO_CAP2_PEEK;
+#endif
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);
             kiss_port_init(&kp[i]);

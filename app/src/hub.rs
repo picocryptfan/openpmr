@@ -51,6 +51,7 @@ pub mod t {
     pub const UPDATE_GET: u8 = 0xBF;
     pub const DIAG_GET: u8 = 0xD0;
     pub const RESTART: u8 = 0xD2;
+    pub const PEEK: u8 = 0xD3;
 }
 
 pub const LISTEN: u8 = 0;
@@ -64,6 +65,8 @@ pub const ERR_LISTEN_ONLY: u8 = 4;
 /// ERROR's not-on-this-link code; detail 1: RESTART is for a client near the radio (USB or Bluetooth), never one relayed.
 pub const ERR_LINK_REFUSED: u8 = 15;
 pub const WHY_NOT_NEAR: u8 = 1;
+/// Detail 2: PEEK, a development image's RAM, is for a program on this computer's own cable.
+pub const WHY_NOT_USB: u8 = 2;
 
 pub const PING_EVERY: Duration = Duration::from_millis(2000);
 pub const PTT_LAPSE: Duration = Duration::from_millis(1000);
@@ -347,8 +350,9 @@ impl Inner {
                 }
             },
             ty => {
-                if ty == t::RESTART && role == Role::Remote {   // the radio sees this app's own link, not the guest behind it
-                    self.reply(id, t::ERROR, f.seq, &[ERR_LINK_REFUSED, ty, f.seq, WHY_NOT_NEAR]);
+                if (ty == t::RESTART || ty == t::PEEK) && role == Role::Remote {   // the radio sees this app's own link, not the guest behind it
+                    let why = if ty == t::PEEK { WHY_NOT_USB } else { WHY_NOT_NEAR };
+                    self.reply(id, t::ERROR, f.seq, &[ERR_LINK_REFUSED, ty, f.seq, why]);
                     return;
                 }
                 // DIAG_GET holds this unit's calibration words and exact TX frequency: the page's own read, a guest's only

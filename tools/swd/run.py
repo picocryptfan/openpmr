@@ -414,6 +414,30 @@ def load_screen():
     return m
 
 
+def load_usbpeek():
+    """tools/swd/usbpeek.py: --usb, the reads over the radio's own USB cable."""
+    spec = importlib.util.spec_from_file_location(
+        "pmr171_usbpeek", os.path.join(os.path.dirname(os.path.abspath(__file__)), "usbpeek.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def usb_row(args, cmds, ctx, rec):
+    """symbol or diag over USB: the same commands, read by PEEK, decoded as the probe's."""
+    m = load_usbpeek()
+    lo, _, segs = elf_image(args.elf)
+    try:
+        out, line = m.read(cmds, args.port, lo, segs)
+    except m.Refused as e:
+        raise Refused(str(e))
+    except m.Failed as e:
+        raise RunError(str(e))
+    rec.session(args.row + " over USB", [args.port] + cmds, 0, out)
+    code, s = (decode_symbol if args.row == "symbol" else decode_diag)(parse_reads(out), ctx, rec)
+    return code, [line] + s
+
+
 def load_radiolock():
     """tools/radiolock.py: the one lock every program that talks to the radio holds."""
     if "openpmr_radiolock" not in sys.modules:
@@ -487,6 +511,9 @@ def screen_row(args, rec, tmp):
     for ln in lines:
         rec.add(ln)
     return (0 if ok else 1), [line] + lines
+
+
+USB_ROWS = ("symbol", "diag")       # --usb: what a development image answers over its own cable (usbpeek.py)
 
 
 class RowDone(Exception):
@@ -4081,6 +4108,9 @@ def row_main(argv):
                     "at (a multiple of 4, e.g. 0x190)")
     ap.add_argument("--words", type=int, help="symbol: words to read (default up to %d; at most %d, "
                     "never past the symbol's end)" % (SYM_MAX_WORDS, SYM_CAP_WORDS))
+    ap.add_argument("--usb", action="store_true", help="symbol and diag: read over the radio's own USB cable, no probe; "
+                    "the radio must run the ELF's own development image (PMR171_DEV_PEEK=1)")
+    ap.add_argument("--port", default="/dev/ttyACM0", help="--usb: the radio's port (default /dev/ttyACM0)")
     ap.add_argument("--since", help="diag: an earlier diag record; the problems line adds what is new or rose")
     ap.add_argument("--id", dest="ids", type=int, action="append",
                     help="settings-read: a setting's id (0-%d) whose latest value to print; more than one allowed" % SET_ID_MAX)
@@ -4142,7 +4172,16 @@ def row_main(argv):
             code, s = screen_row(args, rec, tmp)
             summary += s
             raise RowDone
+        if args.usb and args.row not in USB_ROWS:
+            raise Refused("only %s take --usb; %s needs the probe" % (" and ".join(USB_ROWS), args.row))
         cmds, ctx = prepare(args, tmp, args.dry_run)
+        if args.usb:
+            if args.dry_run:
+                print("dry run, nothing sent\nusb %s: the image against the ELF, then %s" % (args.port, "; ".join(cmds[1:-1])))
+                return 0
+            code, s = usb_row(args, cmds, ctx, rec)
+            summary += s
+            raise RowDone
         if args.dry_run:
             print("dry run, nothing sent")
             print("openocd " + " ".join(OPENOCD_CFG))
