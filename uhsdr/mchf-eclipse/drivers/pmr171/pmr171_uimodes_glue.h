@@ -9,6 +9,8 @@
 #include <stdint.h>
 #include <stddef.h>
 void Pmr171UiModes_Char(char c);              /* a decoder's character: any context, the audio interrupt too */
+void Pmr171UiModes_AlertDraw(void);   /* chan-draw-2: the message line again: Pmr171UiKeys_AlertText, or its own */
+_Bool Pmr171UiModes_ShowsTx(void);     /* the screen up shows its own TX mark now (FreeDV, a JS8 send) */
 _Bool Pmr171UiModes_Up(void);                 /* the text or FT8 screen covers the main view */
 _Bool Pmr171UiModes_TakesTurn(void);          /* the knob picks a decode, never tunes */
 _Bool Pmr171UiModes_Key(unsigned key, _Bool is_long, int arg);   /* true: the key does its main-screen job too */

@@ -141,11 +141,9 @@ void Pmr171Vox_Tick(void)
     UsbdAudio_OutPeaks(n, peak, heard);
     for (uint32_t i = 0; i < heard; i++)
         level[i] = vox_peak_level(&peak[i], 1);
-    const bool cmd = off_cmd, cmd_rx = off_rx;   /* one that comes after this read stays for the next tick */
-    if (cmd)
-        off_cmd = false;
-    if (cmd_rx)
-        off_rx = false;
+    /* read and cleared in one step: one that comes from an interrupt after it stays for the next tick */
+    const bool cmd = __atomic_exchange_n(&off_cmd, false, __ATOMIC_ACQ_REL);
+    const bool cmd_rx = __atomic_exchange_n(&off_rx, false, __ATOMIC_ACQ_REL);
     if (cmd || cmd_rx)
         tx_was_off = false;
     const uint32_t inits = UsbdAudio_OutInits();

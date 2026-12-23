@@ -17,14 +17,20 @@ enum { SPIBUS_PANEL_WRITE = 0, SPIBUS_PANEL_READ, SPIBUS_BK4819, SPIBUS_USERS };
  * (62.5 MHz); the stock firmware runs this bus at 16 MHz with the same wiring and the
  * pins at high speed. 8 MHz (the old speed) when MENU is held at power-on. */
 #define SPIBUS_DIV_PANEL_FAST 2u
-/* Everything else stays at 64 / 8 = 8 MHz: panel reads (their cycle is 150 ns at least,
- * the start-up ID read has always run at 8 MHz) and the BK4819. */
+/* The BK4819, and panel writes with MENU held: 64 / 8 = 8 MHz. */
 #define SPIBUS_DIV_SLOW       8u
+/* Panel reads (the ids, status and power mode at start-up): 64 / 16 = 4 MHz, 250 ns a clock.
+ * The ST7789VW's serial read cycle is 150 ns at least (datasheet V1.0, page 44); / 8 gives 125 ns. */
+#define SPIBUS_DIV_PANEL_READ 16u
 #define SPIBUS_MBR_SHIFT      28u
 #define SPIBUS_MBR_MASK       (7u << SPIBUS_MBR_SHIFT)
 
 static inline uint32_t spibus_div(unsigned user, int panel_slow)
 {
+    if (user == SPIBUS_PANEL_READ)
+    {
+        return SPIBUS_DIV_PANEL_READ;
+    }
     return (user == SPIBUS_PANEL_WRITE && !panel_slow) ? SPIBUS_DIV_PANEL_FAST : SPIBUS_DIV_SLOW;
 }
 

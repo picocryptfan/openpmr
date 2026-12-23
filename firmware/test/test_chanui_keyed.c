@@ -147,6 +147,7 @@ STUB void Pmr171ChanUi_RemoteApply(void);
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }
 STUB void draw(void) { n_draw++; shown = cui_note; cui_note = NULL; }
+STUB void saved_note(uint16_t idx) { (void)idx; }   /* chan-draw: the list line that names a save */
 /* unkey-order: the protection's step-down, as pmr171_txprotect_glue.c keeps it: its level given back at the
  * first unkeyed protection tick (prot_tick), which runs on its own 10 ms gate, before or after the Tick */
 static struct { uint8_t stepped, saved; } prot_step;

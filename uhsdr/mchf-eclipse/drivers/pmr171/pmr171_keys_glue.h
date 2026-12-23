@@ -12,7 +12,8 @@ int      Pmr171Keys_MenuHeldAtStart(void);   /* MENU held at power-on (rx-waterf
  * debounced stock key codes. */
 void Pmr171Keys_Drop(void);   /* page-roll: after a stop: what is down or was let go does nothing */
 uint32_t Pmr171Keys_Scan(uint32_t *raw);
-uint32_t Pmr171Keys_Physical(void);   /* the last scan's panel keys, without the link's */
+uint32_t Pmr171Keys_Physical(void);   /* the last scan's panel keys, without the link's and the PTT key */
+_Bool Pmr171Keys_AnyDown(void);       /* the same with the PTT key: the start-up screen's "any key" */
 int Pmr171Keys_FromPanel(uint8_t code); /* the key's latest press was the panel's (marked as it began) */
 int Pmr171Keys_Began(uint8_t code, uint32_t *ms); /* when the key's latest press began; 0 when none is on record */
 /* The main tuning encoder: set up PD4/PD5 and EXTI 4; the edge handler; the count

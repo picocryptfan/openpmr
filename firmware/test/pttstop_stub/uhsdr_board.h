@@ -29,16 +29,17 @@ typedef struct { uint32_t Pin, Mode, Pull, Speed; } GPIO_InitTypeDef;
 typedef enum { EXTI2_IRQn, EXTI9_5_IRQn, EXTI15_10_IRQn } IRQn_Type;
 enum { GPIO_MODE_IT_FALLING, GPIO_PULLUP, GPIO_SPEED_FREQ_LOW };
 static inline void HAL_GPIO_Init(GPIO_TypeDef *p, GPIO_InitTypeDef *g) { (void)p; (void)g; }
-static inline void HAL_NVIC_SetPriority(IRQn_Type i, uint32_t a, uint32_t b) { (void)i; (void)a; (void)b; }
+extern uint32_t stub_irq_prio;          /* the PTT and key lines', as set up */
+static inline void HAL_NVIC_SetPriority(IRQn_Type i, uint32_t a, uint32_t b) { (void)i; (void)b; stub_irq_prio = a; }
+#define __NVIC_PRIO_BITS 4
+uint32_t __get_BASEPRI(void);
+void __set_BASEPRI(uint32_t x);         /* the test runs a waiting edge once it's let in */
 static inline void HAL_NVIC_EnableIRQ(IRQn_Type i) { (void)i; }
 void HAL_GPIO_EXTI_IRQHandler(uint16_t pin);
 uint32_t HAL_GetTick(void);
 static inline uint32_t __get_PRIMASK(void) { return 0; }
 static inline void __set_PRIMASK(uint32_t x) { (void)x; }
 static inline void __disable_irq(void) { }
-#define __NVIC_PRIO_BITS 4u
-static inline uint32_t __get_BASEPRI(void) { return 0; }
-static inline void __set_BASEPRI(uint32_t x) { (void)x; }
 bool is_demod_rtty(void);
 bool is_demod_psk(void);
 #endif

@@ -368,10 +368,10 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         shown = 1;
         return txt;
     }
-    // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: drawn
-    // again before the note's 1 s hold ends (the main loop clears the note after this call)
-    // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, drawn again before its
-    // 1 s hold ends, as the watt pass's; one note at a time, this one first
+    // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: given
+    // again each 900 ms, drawn once and held to the key-up's end (firmware/uikeys/alertline.h)
+    // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, given again and held
+    // as the watt pass's; one note at a time, this one first
     if (!out.power_min)
     {
         hot_shown = 0;

@@ -27,12 +27,12 @@ TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txp
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c",  # the receive tuning limits
         ROOT / "firmware/rfpath/rfpath.c"]  # fix-133-8: the relay scenes' filter selection (stubs.c)
-CHANUI = [ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (main/chan.c)
-UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
+CHANUI = [ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (the glue itself through main/chan.c)
+UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("scan", "uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
         MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)
-CAT_FILES = {"pmr171_uikeys_glue.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
+CAT_FILES = {"pmr171_uikeys_glue.c", "chan.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 FWUPDATE = [ROOT / "firmware/fwupdate/fwupdate.c", ROOT / "firmware/codec/spkvol.c"]  # dead-settings-3: spkvol for the glue's spkvol_hvol_load;  # the SET row's reason texts; the glue's restart is stubbed (stubs.c)
 TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c", ROOT / "firmware/pwrtab/pwrtab.c", ROOT / "firmware/eepromcal/eepromcal.c"]  # pwr-table: the power table rows (pwrtab.c reads eepromcal.c's band ids); the VSWR step at config load; the PTT release hold
 JS8 = [ROOT / "firmware/js8" / n for n in ("js8_compose.c", "js8_msg.c", "js8_modem.c", "js8_run.c", "js8_station.c")]  # js8-keypad: the messages written on the radio
@@ -49,7 +49,7 @@ DSP_SRC = ["TransformFunctions/arm_cfft_f32.c", "TransformFunctions/arm_cfft_rad
            "MatrixFunctions/arm_mat_mult_f32.c", "MatrixFunctions/arm_mat_trans_f32.c",
            "FilteringFunctions/arm_fir_init_f32.c", "FilteringFunctions/arm_fir_decimate_init_f32.c",
            "FastMathFunctions/arm_sin_f32.c", "FastMathFunctions/arm_cos_f32.c"]
-OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c", "scene.c", "chan.c")]
+OWN_SRC = [SIM / "main" / n for n in ("host.c", "sim_main.c", "stubs.c", "scene.c")]
 
 MACH = ["-mcpu=cortex-m7", "-mfloat-abi=hard", "-mfpu=fpv5-d16", "-mthumb"]
 DEFS = ['-D_GNU_SOURCE', '-DTRX_ID="i40h7"', '-DTRX_NAME="OVI40H7"', "-DUI_BRD_OVI40", "-DRF_BRD_MCHF",
@@ -97,7 +97,7 @@ def build(relays=False):
         if r.returncode != 0:
             return False, [], [], "js8 tables: " + r.stderr[-600:]
     objs, fork_w, own_w = [], [], []
-    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / "sim_lcd.c", "fork")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + CHANUI + KEYS + JS8 + [JS8_TAB]] + \
+    srcs = [(FORK / s, "fork") for s in FORK_SRC] + [(SIM / "main" / n, "fork") for n in ("sim_lcd.c", "chan.c")] + [(p, "fork") for p in TXPOLICY + TUNE + TXPROTECT + FWUPDATE + MAINVIEW + UIPORT + CHANUI + KEYS + JS8 + [JS8_TAB]] + \
            [(DSP / s, "dsp") for s in DSP_SRC] + [(p, "own") for p in OWN_SRC]
     for src, kind in srcs:
         if relays and src.name not in RELAY_SRC:

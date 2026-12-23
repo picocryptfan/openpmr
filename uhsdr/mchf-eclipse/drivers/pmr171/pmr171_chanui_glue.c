@@ -24,11 +24,13 @@
 #include "pmr171_vox_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_uimodes_glue.h"   /* chan-draw: a mode's screen closes under the list */
 #include "pmr171_font.h"
 #include "keys.h"
 #include "cat_proto.h"
 #include "chanui.h"
 #include "scan.h"
+#include <stdio.h>
 #include <string.h>
 
 uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
@@ -446,7 +448,10 @@ void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz)
     cat_mode_req = 0xFFu;
     const bool left = chanui_freq_moved(&cui, from_hz, to_hz);
     if (left || cui.on != CHANUI_ON_NONE || want.set) want_put(W_HERE, CHANUI_ON_NONE, 0, W_NO_MODE);
-    if (left) cui_dirty = 1;
+    if (left) {
+        if (list_up) cui_note = "The dial moved: the list closed";   /* chan-draw: it closes, and says so */
+        cui_dirty = 1;
+    }
     /* recall-follow 2 (#260's review, follow-up 2): keyed with a channel applied, the VFO's tones and a lowering come
      * once ChangeFrequency takes the move (Pmr171ChanUi_MoveTaken; recall-follow-2, review-277 rank 2 and 3): a move
      * the relay rule refuses applies nothing. A raise, split and the rest wait for the HERE apply at RX */
@@ -501,10 +506,31 @@ int Pmr171ChanUi_ListUp(void) { return cui_ready && chanui_in_list(&cui); }
 #define LIST_W    320
 #define LIST_ROWS 14u
 #define LIST_Y0   18
-#define LIST_RH   14
+#define LIST_RH   14   /* the 13 px font's box is 14 rows: printed at the row's top, or the next row cuts its last (chan-draw) */
 #define LIST_SY   222
 
 static void list_rect(int x, int y, int w, int h, uint16_t c) { UiLcdHy28_DrawFullRect((uint16_t)x, (uint16_t)y, (uint16_t)h, (uint16_t)w, c); }
+
+static char line_own[CHANUI_LINE + 1];   /* the list's own line and cursor, back after a trip's text (chan-draw-2) */
+static int line_cur = -1;
+static void draw_line(void)
+{
+    const char *al = Pmr171UiKeys_AlertText(), *line = al ? al : line_own;
+    const int cur = al ? -1 : line_cur, ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
+    list_rect(0, ye, LIST_W, 240 - ye, Black);
+    if (cur >= 0 && (size_t)cur < strlen(line)) {      /* the name entry: its cursor inverted */
+        char a[CHANUI_LINE + 1];
+        memcpy(a, line, (size_t)cur);
+        a[cur] = 0;
+        const char ch[2] = { line[cur], 0 };
+        uint16_t x = Pmr171Font_Print(4, LIST_SY, a, White, Black, P171_FONT_13);
+        x = Pmr171Font_Print(x, LIST_SY, ch, Black, White, P171_FONT_13);
+        Pmr171Font_Print(x, LIST_SY, line + cur + 1, White, Black, P171_FONT_13);
+    } else {
+        Pmr171Font_Print(4, LIST_SY, line, al ? Red : White, Black, P171_FONT_13);
+    }
+}
+void Pmr171ChanUi_AlertDraw(void) { if (list_up) draw_line(); }
 
 static void draw_list(const char *line, int cur)
 {
@@ -520,32 +546,35 @@ static void draw_list(const char *line, int cur)
         chanui_list_row(idx, &w);
         const uint16_t bg = sel ? White : Black, ink = sel ? Black : w.used ? White : Grey;
         list_rect(0, y, LIST_W, LIST_RH, bg);
-        Pmr171Font_PrintRight(34, y + 1, w.num, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(40, y + 1, w.name, ink, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(34, y, w.num, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(40, y, w.name, ink, bg, P171_FONT_13);
         if (!w.used) continue;
-        Pmr171Font_PrintRight(214, y + 1, w.freq, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(222, y + 1, w.mode, ink, bg, P171_FONT_13);
-        Pmr171Font_Print(266, y + 1, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
+        Pmr171Font_PrintRight(214, y, w.freq, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(222, y, w.mode, ink, bg, P171_FONT_13);
+        Pmr171Font_Print(266, y, w.marks, sel ? Black : Yellow, bg, P171_FONT_13);
     }
-    const int ye = LIST_Y0 + (int)LIST_ROWS * LIST_RH;
-    list_rect(0, ye, LIST_W, 240 - ye, Black);
-    if (cur >= 0 && (size_t)cur < strlen(line)) {      /* the name entry: its cursor inverted */
-        char a[CHANUI_LINE + 1];
-        memcpy(a, line, (size_t)cur);
-        a[cur] = 0;
-        const char ch[2] = { line[cur], 0 };
-        uint16_t x = Pmr171Font_Print(4, LIST_SY, a, White, Black, P171_FONT_13);
-        x = Pmr171Font_Print(x, LIST_SY, ch, Black, White, P171_FONT_13);
-        Pmr171Font_Print(x, LIST_SY, line + cur + 1, White, Black, P171_FONT_13);
-    } else {
-        Pmr171Font_Print(4, LIST_SY, line, White, Black, P171_FONT_13);
-    }
+    snprintf(line_own, sizeof line_own, "%s", line);
+    line_cur = cur;
+    draw_line();
 }
 
 static void list_hide(void)                         /* the main view drawn again whole */
 {
     list_up = 0;
     Pmr171UiKeys_UncoverClear(0, LIST_W);   /* linked-off-2: the clear and the main view's parts a pass each */
+}
+
+void Pmr171ChanUi_Redraw(void) { list_up = 1; Pmr171MainView_Hide(true); cui_dirty = 1; }
+void Pmr171ChanUi_Note(const char *msg) { cui_note = msg; cui_dirty = 1; }
+
+/* chan-draw: MENU in the list saved the VFO: the list's line names what was saved */
+static void saved_note(uint16_t idx)
+{
+    static char t[CHANUI_LINE + 1];
+    struct chanui_row w;
+    chanui_list_row(idx, &w);
+    snprintf(t, sizeof t, "Saved CH%s %s %s %s", w.num, w.name, w.freq, w.mode);
+    Pmr171ChanUi_Note(t);
 }
 
 static void draw(void)
@@ -555,7 +584,7 @@ static void draw(void)
     const uint8_t c = chanui_text(&cui, lab, line, &cur);
     if (cui_note) { strncpy(line, cui_note, CHANUI_LINE); line[CHANUI_LINE] = 0; cur = -1; cui_note = NULL; }
     if (chanui_in_list(&cui)) {
-        if (!list_up) { list_up = 1; Pmr171MainView_Hide(true); }
+        if (!list_up) { list_up = 1; Pmr171UiModes_Cover(); cui_dirty = 0; Pmr171MainView_Hide(true); }
         draw_list(line, cur);
         return;
     }
@@ -863,9 +892,16 @@ void Pmr171ChanUi_Tick(void)
     while (q_tail != q_head) {
         const uint8_t k = q_key[q_tail % QN];
         q_tail++;
-        /* a save from the list: the radio now; never the VFO's own (review-260e 3) */
-        if (k == CUI_K_AF_LONG && (cui.state == CUI_VFO || cui.state == CUI_CHAN) && !cui.scanning) list_vfo();
-        act(chanui_key(&cui, k));
+        /* a save from the list: the radio now; never the VFO's own (review-260e 3). chan-draw: MENU in the list too: a
+         * link, CAT or FT-817 may have moved the dial or the mode since the list opened */
+        const bool in_list = chanui_in_list(&cui);
+        if (!cui.scanning && ((k == CUI_K_AF_LONG && (cui.state == CUI_VFO || cui.state == CUI_CHAN)) || (k == CUI_K_MENU && in_list))) list_vfo();
+        const bool saving = k == CUI_K_MENU && in_list
+                            && ((cui.state == CUI_NAME && !cui.renaming) || (cui.state == CUI_CONFIRM && cui.confirm == CUI_I_SAVE));
+        const uint16_t to = cui.state == CUI_NAME ? cui.pick : cui.cur;
+        const enum chanui_act a = chanui_key(&cui, k);
+        act(a);
+        if (saving && a == CUI_A_DRAW && cui.state == CUI_LIST) saved_note(to);
     }
     const int32_t t = q_turn;
     if (t) { q_turn -= t; act(chanui_turn(&cui, (int)t)); }

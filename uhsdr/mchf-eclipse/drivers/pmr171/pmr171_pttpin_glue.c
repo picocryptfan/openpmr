@@ -82,7 +82,7 @@ void Pmr171PttPin_Drop(void)      /* interrupts off */
         was[l] = (uitime_line_t){ .stale = pin_held((pttpin_line_t)l) };
         stale = (uint8_t)((stale & ~(1u << l)) | (unsigned)was[l].stale << l);
     }
-    pttpin_panel_init(&panel);               /* the panel's PTT key too: let go and pressed again, as at power-on */
+    pttpin_panel_gap(&panel);                /* the panel's PTT key too: let go and pressed again. One pressed in the erase stops a send */
 }
 
 void Pmr171PttPin_Look(void)      /* the main loop, each pass; nothing else writes them after the drop */
@@ -112,7 +112,10 @@ static _Bool panel_held(pttpin_line_t line)
     return line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_held(&panel, HAL_GetTick());
 }
 
-_Bool Pmr171PttPin_Raw(pttpin_line_t line) { return pin_held(line) || panel_held(line); }
+_Bool Pmr171PttPin_Raw(pttpin_line_t line)
+{
+    return pin_held(line) || panel_held(line) || (line == PTTPIN_LINE_PTT && row != NULL && pttpin_panel_stopping(&panel, HAL_GetTick()));
+}
 
 /* a PTT press that stopped a send, the mic's or the panel key's, reads as up until it's let go: nothing keys on it.
  * The same for a line held since a flash erase's stop */
@@ -161,7 +164,9 @@ void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
 {
     if (row == NULL)
         return;                          /* before Init: the mic's lines aren't set up either */
-    if (!pttpin_panel_step(&panel, down, dt_ms, HAL_GetTick()))
+    const _Bool talk = pttpin_panel_step(&panel, down, dt_ms, HAL_GetTick());
+    const _Bool late = pttpin_panel_late(&panel);   /* from in a gap between scans: it stops a send, and never keys */
+    if (!talk && !late)
         return;
     /* The mic PTT's press, through the same TX request. The mic's and the paddles' interrupts run press() too, so
      * they wait until this one is done, and then run: an edge isn't lost, and a cancel or a TX request never starts
@@ -170,7 +175,12 @@ void Pmr171PttPin_Panel(_Bool down, uint16_t dt_ms)
     __set_BASEPRI(LINE_IRQ_PRIO << (8u - __NVIC_PRIO_BITS));
     if (line_stale(PTTPIN_LINE_PTT))
         Pmr171PttStop_OtherKey();            /* the mic's line is held since an erase: this press isn't its bounce */
-    press(PTTPIN_LINE_PTT, true, false);
+    /* First as a stop, dated by the last scan that saw the key up: the finger came down since, at a time no one saw.
+     * Such a press never reads as held, so no slow pass can turn it into a key-up. */
+    if (Pmr171PttStop_PressSince(panel.up_ms))
+        pttpin_panel_stops(&panel, HAL_GetTick());
+    else if (talk)
+        press(PTTPIN_LINE_PTT, true, false);
     __set_BASEPRI(basepri);
 }
 

@@ -88,6 +88,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171Acall_Sending() 0
 #define Pmr171Sstv_Sending() 0
 #define Pmr171PttPin_Raw(l) line_ptt
+#define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)
@@ -142,7 +143,6 @@ static void RadioManagement_SwitchTxRx(int m, bool tune) { (void)tune; if (m == 
 #define PSK_MOD_OFF 90
 #define PSK_MOD_PREAMBLE 91
 typedef int psk_modulator_t;
-#define Pmr171Bt_PttActive() false
 #define Rtty_Modulator_Sending() false
 #define TXSW_BY_PADDLE 3
 static int h_tx_by;

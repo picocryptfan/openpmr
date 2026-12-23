@@ -1550,9 +1550,77 @@ static void test_step_top_rows(void)
     test_top = 0;
     CHECK(uk_row_step(&s, UK_P_PA, 0, 29, 1) == 30 && uk_row_step(&s, UK_P_PA, tune, 30, 1) == 0);
 }
+#include <stdbool.h>
+#include "alertline.h"
+/* chan-draw-2: a trip's text on an open page stays until a key or the next key-up; "TX is on" while keyed */
+static void test_alertline(void)
+{
+    uk_alert_t a = { 0 };
+    CHECK(uk_alert_text(&a, false) == NULL && uk_alert_main(&a, true) == UK_AM_NONE);
+    CHECK(uk_alert_note(&a, "SWR TRIP", false, 1000));
+    CHECK(!uk_alert_note(&a, "SWR TRIP", false, 1900));   /* the same again: not drawn again */
+    uk_alert_tx(&a, false);
+    CHECK(strcmp(uk_alert_text(&a, false), "SWR TRIP") == 0 && strcmp(uk_alert_text(&a, true), "SWR TRIP") == 0);
+    uk_alert_key(&a, 1000 + UK_ALERT_SEEN_MS - 1u);       /* the refused press itself, stable a debounce later */
+    CHECK(uk_alert_text(&a, false) != NULL);
+    uk_alert_key(&a, 1000 + UK_ALERT_SEEN_MS);
+    CHECK(uk_alert_text(&a, false) == NULL);
+    CHECK(uk_alert_note(&a, "SWR TRIP", false, 5000));    /* refused again: up again */
+    uk_alert_tx(&a, true);                                /* the next key-up */
+    CHECK(strcmp(uk_alert_text(&a, false), "TX is on") == 0 && uk_alert_text(&a, true) == NULL);
+    CHECK(uk_alert_note(&a, "PASS", true, 5100) && strcmp(uk_alert_text(&a, true), "PASS") == 0);
+    uk_alert_key(&a, 9000);                               /* the warning is the key-up's, not a key's */
+    CHECK(strcmp(uk_alert_text(&a, false), "PASS") == 0);
+    CHECK(uk_alert_note(&a, "TX LOCK", false, 9100) && !uk_alert_note(&a, "PASS", true, 9200));
+    uk_alert_tx(&a, true);                                /* still the same key-up */
+    CHECK(strcmp(uk_alert_text(&a, false), "TX LOCK") == 0);
+    uk_alert_tx(&a, false);
+    CHECK(strcmp(uk_alert_text(&a, false), "TX LOCK") == 0);
+    uk_alert_tx(&a, true);
+    CHECK(uk_alert_text(&a, true) == NULL);
+    CHECK(uk_alert_note(&a, "PASS", true, 9300));
+    uk_alert_tx(&a, false);
+    CHECK(uk_alert_text(&a, false) == NULL);
+    CHECK(uk_alert_note(&a, "a text longer than the line takes, cut at its end, never past it", false, 0) && strlen(uk_alert_text(&a, false)) == UK_ALERT_MAX);
+    uk_alert_key(&a, 0xFFFFFFFFu);                        /* the tick's wrap */
+    CHECK(uk_alert_text(&a, false) == NULL);
+}
+/* chan-draw-3: the main screen holds the same text by the same rule: until a key or the next key-up, not 1 s */
+static void test_alert_main(void)
+{
+    uk_alert_t a = { 0 };
+    CHECK(uk_alert_main(&a, true) == UK_AM_NONE && !a.main);
+    uk_alert_note(&a, "SWR TRIP", false, 1000);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW && a.main);
+    int drawn = 0;
+    for (uint32_t t = 1010; t < 61000; t += 10) {         /* a minute: up, and not drawn again */
+        uk_alert_note(&a, "SWR TRIP", false, t);
+        uk_alert_tx(&a, false);
+        drawn += uk_alert_main(&a, true) != UK_AM_NONE;
+    }
+    CHECK(drawn == 0 && a.main && uk_alert_text(&a, true) != NULL);
+    uk_alert_wiped(&a);                                   /* a mode change starts the spectrum: again, once */
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW && uk_alert_main(&a, true) == UK_AM_NONE);
+    CHECK(uk_alert_note(&a, "HIGH_TEMP", false, 61000) && uk_alert_main(&a, true) == UK_AM_DRAW);   /* another trip */
+    CHECK(uk_alert_main(&a, false) == UK_AM_GONE && !a.main && uk_alert_main(&a, false) == UK_AM_NONE);   /* a page opens: in its line */
+    CHECK(strcmp(uk_alert_text(&a, false), "HIGH_TEMP") == 0);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW);         /* it closed by itself: back here */
+    uk_alert_key(&a, 61000 + UK_ALERT_SEEN_MS);
+    CHECK(uk_alert_main(&a, true) == UK_AM_GONE && uk_alert_main(&a, true) == UK_AM_NONE && !a.main);
+    uk_alert_note(&a, "TX LOCK", false, 70000);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW);
+    uk_alert_tx(&a, true);                                /* the next key-up; the main screen has its own TX mark */
+    CHECK(uk_alert_main(&a, true) == UK_AM_GONE);
+    uk_alert_note(&a, "PASS", true, 70100);
+    CHECK(uk_alert_main(&a, true) == UK_AM_DRAW);
+    uk_alert_tx(&a, false);                               /* the keyed warning ends with the key-up */
+    CHECK(uk_alert_main(&a, true) == UK_AM_GONE);
+}
 
 int main(void)
 {
+    test_alertline();
+    test_alert_main();
     test_step_default();
     test_step_top_rows();
     bw_knob_tests();

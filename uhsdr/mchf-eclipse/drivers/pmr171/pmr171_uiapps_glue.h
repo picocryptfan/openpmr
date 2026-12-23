@@ -34,6 +34,8 @@ int Pmr171UiApps_TextSetLink(unsigned row, const char *t);
 /* #66 round 7: Save point from a link, as the page runs it: 0 stored or nothing changed, 7 (busy: TX on or asked
  * for) or 3 (no table, watts not set); *msg its words. */
 int Pmr171UiApps_PointSaveLink(const char **msg);
+bool Pmr171UiApps_Note(const char *msg);   /* chan-draw: msg (kept by the caller) in the page's own line for its 5 s; false: this page has none */
+void Pmr171UiApps_AlertDraw(void);   /* chan-draw-2: the page's bottom line again: Pmr171UiKeys_AlertText, or its own */
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */

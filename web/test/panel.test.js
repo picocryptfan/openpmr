@@ -137,6 +137,35 @@ for (const after of [300, 1200]) {
   });
 }
 
+test('a second HOLD of a held key is refused as busy: the first stays held and still gets its RELEASE', async () => {
+  const { r, s, p } = fakeRadio(20);
+  await p.hold('MENU');
+  const write = s.t.write;
+  const dec = new O.Decoder();
+  s.t.write = b => {   // as the firmware does while the first HOLD runs (docs/protocol.md, KEY_DONE)
+    const fr = dec.feed(b, 0)[0];
+    r.keys.push(['refused']);
+    setImmediate(() => s.t.onData(O.encode(O.T.ERROR, fr.seq, { code: 7, about_type: fr.type, about_seq: fr.seq, detail: 0 })));
+  };
+  const e = await p.hold('MENU').then(() => null, x => x);
+  assert.equal(S.errorText(e), 'busy');
+  assert.deepEqual([...p.held], ['MENU']);
+  s.t.write = write;
+  await p.releaseAll();
+  assert.deepEqual(r.keys.map(k => k.length > 1 ? k[1] : k[0]), [HOLD, 'refused', RELEASE]);
+  assert.deepEqual([...p.held], []);
+});
+
+test('a HOLD refused as busy with no hold of ours before it holds nothing', async () => {
+  const { s, p } = fakeRadio(20), dec = new O.Decoder();
+  s.t.write = b => {
+    const fr = dec.feed(b, 0)[0];
+    setImmediate(() => s.t.onData(O.encode(O.T.ERROR, fr.seq, { code: 7, about_type: fr.type, about_seq: fr.seq, detail: 0 })));
+  };
+  await assert.rejects(p.hold('MENU'), x => x.code === 7);
+  assert.deepEqual([...p.held], []);
+});
+
 test('a hold let go before its HOLD goes out sends nothing for that key', async () => {
   const { r, s, p } = fakeRadio(1500, 200);
   const busy = s.request(O.T.STATE_GET, {}, [O.T.STATE]).catch(() => null);   // never answered: the queue waits 200 ms

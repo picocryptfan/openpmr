@@ -25,6 +25,7 @@
 #pragma weak Pmr171UiKeys_Message   /* panelsim builds the main view without the key map */
 #pragma weak Pmr171UiKeys_Notice
 #pragma weak Pmr171UiKeys_Bar
+#pragma weak Pmr171UiKeys_AlertText
 #include <stdio.h>
 #include <string.h>
 
@@ -516,12 +517,26 @@ void Pmr171MainView_SMeter(uint8_t count)
     vfo_right();
 }
 
+/* chan-draw-2: a trip, a refused key-up or "TX is on" in a page's bottom line, red on the strip's colour */
+void Pmr171MainView_AlertLine(uint16_t y, uint16_t h, const char* txt)
+{
+    const mv_layout_t* m = Pmr171MainView_Layout();
+    if (m == NULL) { return; }
+    UiLcdHy28_DrawFullRect(0, y, h, m->strip.x + m->strip.w, C(strip));
+    if (Pmr171Font_Print(m->pad, text_top(y, h, 13, MV_F_STRIP), txt, C(red), C(strip), MV_F_STRIP) > m->strip.x + m->strip.w) { pmr171_text_lost++; }
+}
+
 static void keybar_draw(void)
 {
     if (hidden && !popup) return;
     const mv_layout_t* m = Pmr171MainView_Layout();
     if (m == NULL) { return; }
-    if (!keybar_on)
+    static bool alert_was;
+    const char* al = popup && Pmr171UiKeys_AlertText != NULL ? Pmr171UiKeys_AlertText() : NULL;   /* a panel is up */
+    if (al != NULL) { Pmr171MainView_AlertLine(m->keybar.y, m->keybar.h, al); alert_was = true; return; }
+    const bool back = alert_was && popup && m->wfall.y + m->wfall.h > m->keybar.y;   /* no waterfall runs to give the rows back: the keys */
+    alert_was = false;
+    if (!keybar_on && !back)
     {
         /* under the waterfall its next line gives the rows back: no clear, but a panel has stopped it (fix-364d) */
         if (popup || m->wfall.y + m->wfall.h <= m->keybar.y) { UiLcdHy28_DrawFullRect(m->keybar.x, m->keybar.y, m->keybar.h, m->keybar.w, Black); }
@@ -760,6 +775,10 @@ void Pmr171MainView_DbmHz(int dbm) { s_dbmhz = (int16_t)dbm; }
 static uint8_t covers;   /* linked-off-2: each Hide or Popup on, so a staged uncover sees a screen open */
 void Pmr171MainView_Hide(bool on) { if (on) { covers++; } hidden = on; }
 unsigned Pmr171MainView_Covers(void) { return covers; }
+/* chan-draw: the one rule. While this is 1 nothing of the main screen draws: this file's parts, the spectrum and
+ * waterfall (ui_spectrum.c), an SSTV or WEFAX picture (pmr171_dec_glue.c) and the red notes (Pmr171UiKeys_PageNote).
+ * What changed under the page shows when it closes: the uncover draws the main view whole */
+int Pmr171MainView_Covered(void) { return hidden; }
 static uint8_t vfo_font = MV_F_VFO;   /* the VFO line's font as last drawn */
 void Pmr171MainView_Popup(bool on)
 {
@@ -768,6 +787,11 @@ void Pmr171MainView_Popup(bool on)
     {
         const uint16_t top = text_top(m->vfo.y, m->vfo.h, 13, vfo_font);
         UiLcdHy28_DrawFullRect(m->vfo.x, top, Pmr171Font_Height(vfo_font), m->step_x - m->vfo.x, Black);
+        if (s_start && !tx_meter)   /* chan-draw-3: the S label too: a wide panel's frame cut "S9+50" */
+        {
+            const uint16_t r = m->vfo.x + m->vfo.w;
+            UiLcdHy28_DrawFullRect(s_start, text_top(m->vfo.y, m->vfo.h, 15, MV_F_VFOB), Pmr171Font_Height(MV_F_VFOB), r - s_start, Black);
+        }
     }
     if (on) { covers++; }
     popup = on;

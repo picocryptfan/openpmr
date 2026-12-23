@@ -410,12 +410,14 @@ static void UiSpectrum_FFTWindowFunction(char mode)
     {
     case FFT_WINDOW_RECTANGULAR:	// No processing at all
         break;
+#ifndef PMR171_BOARD // nothing chooses these three (the call is always Hann), and their terms are wrong: (len) - 1 for (len - 1)
     case FFT_WINDOW_COSINE:			// Sine window function (a.k.a. "Cosine Window").  Kind of wide...
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
             sd.FFT_Samples[i] = arm_sin_f32((PI * (float32_t)i)/sd.fft_iq_len - 1) * sd.FFT_Samples[i];
         }
         break;
+#endif
     case FFT_WINDOW_BARTLETT:		// a.k.a. "Triangular" window - Bartlett (or Fej?r) window is special case where demonimator is "N-1". Somewhat better-behaved than Rectangular
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
@@ -452,6 +454,7 @@ static void UiSpectrum_FFTWindowFunction(char mode)
             sd.FFT_Samples[i] = (0.53836 - (0.46164 * arm_cos_f32(PI*2 * (float32_t)i / (float32_t)(sd.fft_iq_len-1)))) * sd.FFT_Samples[i];
         }
         break;
+#ifndef PMR171_BOARD // as the cosine window above
     case FFT_WINDOW_BLACKMAN:		// Approx. same "narrowness" as Hamming but not as good sidelobe rejection - probably best for "default" use.
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
@@ -464,6 +467,7 @@ static void UiSpectrum_FFTWindowFunction(char mode)
             sd.FFT_Samples[i] = (0.355768 - (0.487396*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) + (0.144232*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) - (0.012604*arm_cos_f32((6*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1))) * sd.FFT_Samples[i];
         }
         break;
+#endif
     }
 
     float32_t gcalc = 1.0/ads.codec_gain_calc;                // Get gain setting of codec and convert to multiplier factor
@@ -724,6 +728,9 @@ static void UiSpectrum_CreateDrawArea()
 
 void UiSpectrum_Clear()
 {
+#ifdef PMR171_BOARD
+    if (Pmr171MainView_Covered() && !ts.powering_down) { ts.VirtualKeysShown_flag = false; return; }   // chan-draw: a list, panel or page is over it
+#endif
     UiLcdHy28_DrawFullRect(slayout.full.x, slayout.full.y, slayout.full.h, slayout.full.w, Black);
 #ifdef PMR171_BOARD
     UiLcdHy28_DrawFullRect(slayout.scope.x, slayout.scope.y, slayout.scope.h, slayout.scope.w, SCOPE_BG);
@@ -1918,6 +1925,10 @@ static void UiSpectrum_RedrawSpectrum()
  */
 void UiSpectrum_Init()
 {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    void Pmr171UiKeys_SpectrumStarted(void);
+    Pmr171UiKeys_SpectrumStarted();   // chan-draw-3: a trip's text held here is drawn again after it
+#endif
 
 #ifdef USE_EXPERIMENTAL_MULTIRES
     if (disp_resolution == RESOLUTION_480_320)
@@ -1954,6 +1965,7 @@ void UiSpectrum_Init()
     }
   */
 #ifdef PMR171_SCOPE_NEW
+    if (Pmr171MainView_Covered()) { (void)UiSpectrum_InitStart(); return; }   // chan-draw: the layout and the data alone; the uncover draws it
     Pmr171Scope_ClearRows(0, UiSpectrum_InitStart());   // linked-off-3: the parts a staged uncover steps a pass each
     Pmr171Scope_ClearEnd();
     UiSpectrum_InitEnd();
@@ -2196,12 +2208,13 @@ static void UiSpectrum_DrawFrequencyBar()
 bool Pmr171UiKeys_Covers(void);   // pmr171_uikeys_glue.c
 int Pmr171UiKeys_Uncovering(void);   // pmr171_uikeys_glue.c: a staged uncover (linked-off-2), the spectrum's init its last parts; int both sides (linked-off-3: _Bool here against UHSDR's int bool there was an LTO type warning)
 _Bool Pmr171UiModes_Up(void);     // pmr171_uimodes_glue.c (_Bool as its header: bool is int in UHSDR files)
+int Pmr171UiKeys_TripUp(void);    // pmr171_uikeys_glue.c: a trip's or a refusal's text is in the spectrum's place until a key
 #endif
 void UiSpectrum_Redraw()
 {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     if (Pmr171UiKeys_Covers() || Pmr171UiKeys_Uncovering()) { return; }   // the band list is over the spectrum; or the main view is coming back
-    pmr171_data_only = Pmr171UiModes_Up();   // the text or FT8 screen: the data work runs (the small spectrum, the S-meter), no draws
+    pmr171_data_only = Pmr171UiModes_Up() || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp();   // a mode's screen, the channels list (chan-draw) or a trip's text: the data work runs (the small spectrum, the S-meter), no draws
 #endif
 #ifdef PMR171_BOARD
     extern uint8_t Pmr171Dec_Covers(void);   // pmr171_dec_glue.h

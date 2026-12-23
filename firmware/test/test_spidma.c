@@ -101,8 +101,11 @@ int main(void)
 
     /* rx-waterfall-2: each SPI2 user's divider; only MBR (bits 30:28) moves */
     CHECK(spibus_div(SPIBUS_PANEL_WRITE, 0) == 2u && spibus_div(SPIBUS_PANEL_WRITE, 1) == 8u);
-    CHECK(spibus_div(SPIBUS_PANEL_READ, 0) == 8u && spibus_div(SPIBUS_BK4819, 0) == 8u);
-    CHECK(spibus_div(SPIBUS_BK4819, 1) == 8u && spibus_div(SPIBUS_PANEL_READ, 1) == 8u);
+    CHECK(spibus_div(SPIBUS_BK4819, 0) == 8u && spibus_div(SPIBUS_BK4819, 1) == 8u);
+    for (int slow = 0; slow < 2; slow++) {                         /* a panel read: 150 ns a clock at least, at 64 MHz */
+        const uint32_t div = spibus_div(SPIBUS_PANEL_READ, slow);
+        CHECK((2u << spibus_mbr(div)) == div && div * 1000u / 64u >= 150u);
+    }
     CHECK(spibus_mbr(2) == 0u && spibus_mbr(4) == 1u && spibus_mbr(8) == 2u && spibus_mbr(256) == 7u);
     CHECK(spibus_mbr(3) == 1u && spibus_mbr(1000) == 7u);
     CHECK(spibus_cfg1(0x20000007u, 2u) == 0x00000007u);             /* SPI_BAUDRATEPRESCALER_8 -> _2, DSIZE kept */

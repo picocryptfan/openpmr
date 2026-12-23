@@ -26,7 +26,7 @@ By kind, words of that kind with a "?" (numbers and mixed 0% throughout):
 | Chosen, 13,900 | 1.1% | 0% | 0.9% | 7.7% | 3.7% | 0.4% |
 | Chosen, 33,400 | 0% | 0% | 0% | 3.2% | 1.6% | 0.2% |
 
-- **The choice:** pieces ranked by how often JS8Call's encoder needs them, for each bit they take. Weights: 80% English word counts (333,333 words, norvig.com/ngrams), 6% first names (US Census 1990), 4% callsigns (every 3-letter suffix), 10% JS8Call's own order. The corpus wasn't used to rank words. I added the 10% after seeing the corpus lose ham abbreviations without it (25.5% with a "?"); with it, odd and even lines agree (19.9% and 21.1%).
+- **The choice:** pieces ranked by how often JS8Call's encoder needs them, for each bit they take. Weights: 80% English word counts (333,333 words, norvig.com/ngrams), 6% first names (US Census 1990), 4% callsigns (every 3-letter suffix), 10% JS8Call's own order. (The radio's list uses neither the word counts nor the names since efe12704: `js8-words-step1.md`.) The corpus wasn't used to rank words. I added the 10% after seeing the corpus lose ham abbreviations without it (25.5% with a "?"); with it, odd and even lines agree (19.9% and 21.1%).
 - **Index map:** keeping #352's packing for chosen words needs a map, and costs more than it gains: 78,526 bytes at 10,800, against 49,914 sorted.
 - **Off the corpus:** first names (by how common) go from 53.8% with a "?" to 5.1% at 13,900 words, English words from 17.4% to 8.5%, and random 3-letter callsigns from 26.1% to 23.9%; at 22,300 words the callsigns reach 0%. Sending gets shorter too: the corpus's words take 51,276 bits today and 48,771 at 13,900 words (47,725 with the full list).
 ## 3. The app

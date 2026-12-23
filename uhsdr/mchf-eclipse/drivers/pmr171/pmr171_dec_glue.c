@@ -18,6 +18,8 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_mainview_glue.h"   /* chan-draw: Pmr171MainView_Covered */
+#include "pmr171_uikeys_glue.h"     /* chan-draw-3: Pmr171UiKeys_TripUp */
 #include "pmr171_crypt_glue.h"
 #include "pmr171_hop_glue.h"
 #include "pmr171_ft8_glue.h"
@@ -123,7 +125,7 @@ static void wefax_draw(uint16_t row, const uint8_t *g, uint16_t w)
 {
     static uint16_t line[320];
     const UiArea_t *a = &ts.Layout->SpectrumWindow;
-    if (!a->w || !a->h || !w || ts.menu_mode) return;
+    if (!a->w || !a->h || !w || ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp()) return;
     const uint32_t dw = a->w > 320u ? 320u : a->w;
     if (row == 0u) UiLcdHy28_DrawFullRect(a->x, a->y, a->h, a->w, Black);
     const uint32_t y = (uint32_t)row * dw / w;
@@ -234,7 +236,7 @@ static void sstv_draw(const struct sstv_mode *m, uint16_t row, const uint16_t *p
 {
     static uint16_t line[320];
     const UiArea_t *a = &ts.Layout->SpectrumWindow;
-    if (!a->w || !a->h || ts.menu_mode) return;
+    if (!a->w || !a->h || ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp()) return;
     uint32_t dw = a->w, dh = (uint32_t)a->w * m->rows / m->width;
     if (dh > a->h) { dh = a->h; dw = (uint32_t)a->h * m->width / m->rows; }
     if (dw > 320u) dw = 320u;

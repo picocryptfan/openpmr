@@ -75,12 +75,23 @@ typedef struct {
     uint8_t seen_up;             /* seen released since init or the last gap: a press counts */
     volatile uint8_t down;       /* the debounced level, read by the release poll (SysTick) */
     volatile uint32_t until;     /* down counts as held until this ms clock */
+    uint8_t blind;               /* up before the last gap and not seen up since: a press now is from in it */
+    uint8_t late;                /* such a press is due (pttpin_panel_late) */
+    volatile uint8_t stop;       /* down, by a press that stopped a send: never a held level (pttpin_panel_stops) */
+    uint32_t up_ms;              /* the last scan that saw it up for the debounce time: a press since began after it */
 } pttpin_panel_t;
 void pttpin_panel_init(pttpin_panel_t *p);
+/* the main loop stood still (a flash erase): what is down after it isn't known to be a press to talk */
+void pttpin_panel_gap(pttpin_panel_t *p);
 /* One key scan: raw the key's bit, dt_ms since the last scan, now the ms clock.  True once
  * on the debounced press: the caller does pttpin_edge(PTTPIN_LINE_PTT, ...)'s actions. */
 _Bool pttpin_panel_step(pttpin_panel_t *p, _Bool raw, uint16_t dt_ms, uint32_t now);
 /* Down and seen by a scan in the last PTTPIN_PANEL_STALE_MS: ORed into the PTT line's held. */
 _Bool pttpin_panel_held(const pttpin_panel_t *p, uint32_t now);
+/* After a step: true once when the key went down in a gap between scans, debounced. It may stop a send and never keys. */
+_Bool pttpin_panel_late(pttpin_panel_t *p);
+/* This press, or late one, stopped a send: until it is let go it isn't held, and pttpin_panel_stopping is true of it. */
+void pttpin_panel_stops(pttpin_panel_t *p, uint32_t now);
+_Bool pttpin_panel_stopping(const pttpin_panel_t *p, uint32_t now);
 
 #endif

@@ -164,6 +164,7 @@ _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
 int sim_ptt_note;   /* a fifth argument to sim_main.elf: any scene with the PTT stop's note up */
 const char *Pmr171PttStop_Note(void) { return sim_ptt_note ? "stopped: let go, then press to talk" : 0; }
+_Bool Pmr171PttStop_Carrier(void) { return 0; }
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */
@@ -213,3 +214,6 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
     *run = 3; *frame = 2; *frames = 3; *text = "Q2DEF SNR -12 TNX FER CALL"; *autoreply = sim_js8_tx == 2;
     return true;
 }
+
+/* chan-draw: a recall asks this; the channels are chan.c's */
+uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }

@@ -184,6 +184,32 @@ int main(void)
         t += 10; (void)pttpin_panel_step(&p, true, 10, t);
         t += 10; (void)pttpin_panel_step(&p, true, 10, t);
         t += 10; CHECK(pttpin_panel_step(&p, true, 10, t), "pressed again after the recovery: the press");
+
+        /* a press from in a gap: told once, as late, and never held; not one held since power-on or since before the gap */
+        for (int how = 0; how < 4; how++) {
+            pttpin_panel_init(&p);
+            t = 30000;
+            if (how != 1) panel_up(&p, t);
+            CHECK(how == 1 || p.up_ms == t - 10u, "the last scan that saw it up (%u)", (unsigned)p.up_ms);
+            if (how == 2) { (void)pttpin_panel_step(&p, true, 10, t); (void)pttpin_panel_step(&p, true, 10, t + 10u); (void)pttpin_panel_step(&p, true, 10, t + 20u); }
+            t += 1020;
+            if (how == 3) pttpin_panel_gap(&p);
+            int late = 0;
+            for (int i = 0; i < 100; i++, t += 10) {
+                CHECK(!pttpin_panel_step(&p, true, i || how == 3 ? 10 : 1000, t), "gap %d: no press", how);
+                if (pttpin_panel_late(&p)) { late++; CHECK(i == 2, "gap %d: late after the debounce (scan %d)", how, i); if (how == 3) pttpin_panel_stops(&p, t); }
+                CHECK(how == 2 || !pttpin_panel_held(&p, t), "gap %d: not held", how);
+                CHECK(pttpin_panel_stopping(&p, t) == (how == 3 && late), "gap %d: stopping once told so", how);
+            }
+            CHECK(late == (how == 0 || how == 3), "gap %d: late %d times", how, late);
+            for (int i = 0; i < 3; i++, t += 10) (void)pttpin_panel_step(&p, false, 10, t);
+            CHECK(!pttpin_panel_stopping(&p, t) && !pttpin_panel_held(&p, t), "gap %d: let go", how);
+            for (int i = 0; i < 2; i++, t += 10) (void)pttpin_panel_step(&p, true, 10, t);
+            CHECK(pttpin_panel_step(&p, true, 10, t) && !pttpin_panel_late(&p), "gap %d: pressed again: the press", how);
+            pttpin_panel_stops(&p, t);
+            CHECK(!pttpin_panel_held(&p, t) && pttpin_panel_stopping(&p, t), "a press that stopped a send isn't held");
+            CHECK(!pttpin_panel_step(&p, true, 1000, t + 1000u) && !pttpin_panel_held(&p, t + 1000u) && !pttpin_panel_late(&p), "nor after a gap");
+        }
     }
 
     if (fails) { printf("test_pttpin: %d failed\n", fails); return 1; }

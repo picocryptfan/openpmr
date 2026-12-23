@@ -39,6 +39,15 @@ void Pmr171UiKeys_TuneBand(uint32_t hz);   /* dial-fix: the link's STATE_SET, wi
 /* Main loop: act on the queued keys, the key line's 5 s. */
 void Pmr171UiKeys_Poll(void);
 /* True while the band list covers the spectrum (its redraw waits). */
+void Pmr171UiKeys_Alert(const char *txt);      /* chan-draw-2: a trip or a refused key-up: in the open page's line at once, or the main screen's note */
+int Pmr171UiKeys_MainAlert(const char **txt);  /* chan-draw-3: the main screen's part, each pass: UK_AM_DRAW *txt, UK_AM_GONE or UK_AM_NONE (alertline.h) */
+int Pmr171UiKeys_TripUp(void);                 /* the text holds the spectrum's place: the spectrum and the pictures don't draw (int: UHSDR files) */
+int Pmr171UiKeys_TripOn(void);                 /* a trip's or a refusal's text is up, on a page or the main screen */
+void Pmr171UiKeys_SpectrumStarted(void);       /* UiSpectrum_Init cleared the window: the text again */
+const char *Pmr171UiKeys_AlertText(void);      /* the text the open page's line shows in place of its own; NULL: none */
+void Pmr171UiKeys_AlertKey(void);              /* a key went down: the text goes */
+bool Pmr171UiKeys_PageNote(const char *txt);   /* chan-draw: a list, panel or page is up: txt goes in its own line, or waits (under a trip on the main screen too); false: the main screen shows it */
+const char *Pmr171UiKeys_HeldNote(void);       /* a note that waited, once the main screen is back; else NULL */
 bool Pmr171UiKeys_Covers(void);
 void Pmr171UiKeys_Redraw(void);   /* screens-fix: an open panel drawn again whole (after a note over it) */
 void Pmr171UiKeys_SetStep(unsigned i);   /* SET's step row: uk_steps index */
@@ -51,7 +60,7 @@ const char* Pmr171UiKeys_Message(void);
 /* fix-364c: with a panel open, s (copied; a line break read as a space) is its note, on the key hints' line for 5 s or till
  * the next key: true. No panel: false, the caller shows it. */
 bool Pmr171UiKeys_PanelNote(const char* s);
-bool Pmr171UiKeys_PanelHold(const char* s);   /* the same, but another message there runs its time out first */
+bool Pmr171UiKeys_PanelHold(const char* s);   /* another message than s is there: s waits till its time is out */
 /* fix-364d: a note as a key's own, for its 5 s: on the alert line, or on the key line with a panel open. NULL: none */
 void Pmr171UiKeys_Note(const char* s);
 /* keys-ind: the main screen's lasting notice (TX off, muted: which key undoes it), or NULL */

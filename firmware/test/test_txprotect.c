@@ -503,6 +503,17 @@ static void test_watt(void)
     watt(10.0f, 25); CHECK(out.unkey && out.tripped == TXPR_WATT_HIGH, "VHF/UHF: 10 W, under the HF limit, trips at 6 W");
     txpr_watt_text(&p, t, sizeof t);
     CHECK(!strcmp(t, "WATT PROTECTION: 10.0 W > 6 W\nTX OFF: V/UHF CAP, LOWER POWER"), "the message: %s", t);
+    {   /* chan-draw-2: the same in a page's one line */
+        char l[48];
+        txpr_one_line(t, l, sizeof l); CHECK(!strcmp(l, "WATT TRIP: 10.0 W > 6 W, LOWER POWER"), "one line: %s", l);
+        txpr_one_line(TXPR_WATT_PASS_TEXT, l, sizeof l); CHECK(!strcmp(l, "WATTS NOT KNOWN: LOWEST STEP ONLY"), "one line: %s", l);
+        txpr_one_line("WATT READING NOT KNOWN > 25 W\nTX OFF: WATT PROTECTION", l, sizeof l);
+        CHECK(!strcmp(l, "TX OFF: WATT READING NOT KNOWN > 25 W"), "one line: %s", l);
+        for (int r = TXPR_OK + 1; r <= TXPR_WATT_HIGH; r++) {
+            txpr_one_line(txpr_text((txpr_reason_t)r), l, sizeof l);
+            CHECK(!strcmp(l, txpr_text((txpr_reason_t)r)) && l[0], "reason %d as it is: %s", r, l);
+        }
+    }
     /* Q6: V/UHF keeps its own 6 W cap in the model table, under the one setting */
     CHECK(txpr_board(TXPR_PMR171, TXPR_ANY_VARIANT)->vu_watt_cap_w == 6, "the PMR-171 row: V/UHF cap 6 W");
     for (unsigned w = TXPR_WATT_MIN; w <= TXPR_WATT_MAX; w++)

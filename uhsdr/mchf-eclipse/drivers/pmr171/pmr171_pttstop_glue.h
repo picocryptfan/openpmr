@@ -15,6 +15,9 @@
  * waiting, or this same press already stopped one. The send has been told to end and the caller keys nothing.
  * false: nothing was being sent, the press keys as always. */
 _Bool Pmr171PttStop_Press(void);
+/* The panel's PTT key, read by the main loop's key scan: pressed at a time not known, after up_ms, the last scan that saw it
+ * up. Where that leaves open whether the send or its switch to receive was over, it is that send's stop. */
+_Bool Pmr171PttStop_PressSince(uint32_t up_ms);
 void  Pmr171PttStop_OtherKey(void);  /* the press to come is another key's than the one held: never its contact's bounce */
 _Bool Pmr171PttStop_Taken(void);     /* such a press, until the PTT is let go, every send has ended and TX is off */
 const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts, else NULL */

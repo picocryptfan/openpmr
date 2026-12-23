@@ -15,6 +15,7 @@
 #include "uhsdr_board.h"
 #include "ui_driver.h"
 #include "ui_spectrum.h"
+#include "pmr171_chanui_glue.h"
 #include "ui_lcd_hy28.h"
 #include "radio_management.h"
 #include "pmr171_acall_glue.h"
@@ -255,7 +256,7 @@ extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
-static const char* const UI_SCENES[] = { "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
+static const char* const UI_SCENES[] = { "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
 /* The SWR sweep's scenes: the engine ticked here with made-up readings, never through the glue's
  * Start and Tick, which key the tune carrier; these scenes only fill the state the view draws. */
@@ -731,6 +732,8 @@ extern int sim_js8_tx;   /* scene.c: the js8tx scene's message on the air, 2 for
 extern const char *sim_js8_off;   /* scene.c: js8off's reason the automatic replies stopped */
 
 /* the radio's loop with the key map: 10 ms a step, the scope fed as in the main scenes */
+extern int sim_chan;   /* chan.c: the real channels list's glue runs, over its 34 channels */
+extern void sim_chan_real(void);
 static void steps(int n)
 {
     static int k;
@@ -743,6 +746,7 @@ static void steps(int n)
         ts.sysclock++;
         UiDriver_TaskHandler_MainTasks();
         Pmr171UiKeys_Poll();
+        if (sim_chan) Pmr171ChanUi_Tick();   /* chan-draw: as the main loop with PMR171_CAT */
     }
 }
 
@@ -971,8 +975,188 @@ static void model_scene(const char* s)
 }
 
 extern uint8_t pmr171_linked_view;
+/* chan-draw: the channels list over the main view, the spectrum fed. chanlist: open for 3 s; chandial: the link moves
+ * the dial, the mode and the decoder under it, and a note comes; chanclose: then LEFT, the main view back whole at the
+ * new dial; chansave: MENU, MENU saves the VFO in the empty slot, the line naming it. While the list is up and no key
+ * comes, nothing at all may go to the panel. */
+#include "keys.h"
+static void chan_quiet(const char* s, int n, const char* what)
+{
+    const size_t r0 = rec_len;
+    steps(n);
+    if (rec_len != r0) { fprintf(stderr, "%s: %u bytes drawn over the open list: %s\n", s, (unsigned)(rec_len - r0) / 2u, what); host_exit(2); }
+}
+static void chan_key(uint8_t code) { Pmr171ChanUi_KeyEvent(KEYS_EV_SHORT, code); steps(5); }
+static void chan_scene(const char* s)
+{
+    sim_chan_real();
+    steps(100);
+    Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
+    steps(5);
+    if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list did not open\n", s); host_exit(2); }
+    chan_quiet(s, 300, "the spectrum running");
+    if (!strcmp(s, "chanlist")) return;
+    Pmr171ChanUi_FreqMoved(df.tune_new, 7132000);   /* as pmr171_oproto_glue.c's STATE_SET */
+    df.tune_new = 7132000;
+    UiDriver_FrequencyUpdateLOandDisplay(true);
+    pmr171_ft8_mode = 3;   /* JS8: its screen would open by itself on the main view */
+    chan_quiet(s, 200, "the link's dial and decoder");
+    UiSpectrum_Clear();
+    UiSpectrum_Init();
+    chan_quiet(s, 50, "the spectrum's own clear and start");
+    if (Pmr171UiModes_Up() || !Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list lost the screen\n", s); host_exit(2); }
+    if (!strcmp(s, "chandial"))
+    {
+        if (!Pmr171UiKeys_PageNote("SWR trip")) { fprintf(stderr, "%s: the note left for the main screen\n", s); host_exit(2); }
+        steps(50);
+        return;
+    }
+    if (!strcmp(s, "chandialsave"))
+    {
+        extern uint32_t sim_chan_saved_hz;
+        chan_key(KEY_MENU);   /* the name */
+        chan_key(KEY_MENU);   /* done */
+        if (sim_chan_saved_hz != 7132000u) { fprintf(stderr, "%s: saved %u Hz, not the dial now\n", s, (unsigned)sim_chan_saved_hz); host_exit(2); }
+        return;
+    }
+    pmr171_ft8_mode = 0;
+    chan_key(KEY_LEFT);
+    if (Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: LEFT did not close the list\n", s); host_exit(2); }
+    steps(300);
+}
+
+/* chan-draw-2: a trip, a refused key-up and "TX is on" over each kind of page. al<page>0: the page alone; 1: the watt
+ * trip, still there 3 s on; 2: the trip, the next key-up, a refusal, then a key: the page as in 0; 3: keyed to the end.
+ * All 3.5 s long, so check.py compares them pixel by pixel (AL_PAGES). */
+extern const char *sim_refused, *sim_tripped;
+static void al_open(const char* s, const char* page)
+{
+    int up = 0;
+    if (!strcmp(page, "panel")) { Pmr171UiKeys_Event(false, KEY_MODE); steps(20);   /* the Modes list */ up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
+    else if (!strcmp(page, "linked")) { pmr171_linked_view = 1; sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
+    else if (!strcmp(page, "fu")) { uint8_t why = 0; steps(100); (void)Pmr171Update_Notice(&why); up = Pmr171UiApps_Up() && sim_fu_up(); }
+    else if (!strcmp(page, "list")) { sim_chan_real(); steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); up = Pmr171ChanUi_ListUp(); }
+    else if (!strcmp(page, "ft8")) { pmr171_ft8_mode = 1; steps(100); up = Pmr171UiModes_Up(); }
+    else
+    {
+        steps(100);
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* menus: MENU pressed opens the Apps grid */
+        steps(50);
+        Pmr171UiApps_Key(UK_TURN, false, 7);   /* tile 8, Settings */
+        Pmr171UiApps_Key(UK_ENC, false, 0);
+        up = Pmr171UiApps_Up();
+    }
+    if (!up) { fprintf(stderr, "%s: the page is not up\n", s); host_exit(2); }
+    steps(50);
+}
+/* keyed or not for n passes: the key loop alone, as the PTT handler would unkey a TX no PTT holds */
+static void al_polls(int n, int tx)
+{
+    for (int i = 0; i < n; i++)
+    {
+        sim_ms += 10;
+        ts.sysclock++;
+        ts.txrx_mode = tx ? TRX_MODE_TX : TRX_MODE_RX;
+        Pmr171UiKeys_Poll();
+        if (sim_chan) Pmr171ChanUi_Tick();
+    }
+}
+static void al_want(const char* s, const char* want)
+{
+    const char* t = Pmr171UiKeys_AlertText();
+    if (want == NULL ? t != NULL : t == NULL || strcmp(t, want)) { fprintf(stderr, "%s: the line says %s, not %s\n", s, t ? t : "nothing", want ? want : "nothing"); host_exit(2); }
+}
+static void al_main(const char* s)   /* the page gone and the main view back: then a tenth of a second */
+{
+    for (int i = 0; i < 400 && (Pmr171MainView_Covered() || Pmr171UiKeys_Uncovering()); i++) steps(1);
+    steps(10);
+    if (Pmr171UiKeys_Covers() || Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the page is still up\n", s); host_exit(2); }
+}
+static void al_scene(const char* s)
+{
+    static const char trip[] = "WATT PROTECTION: 24.3 W > 21 W\nTX OFF: LOWER PWR OR RAISE LIMIT", line[] = "WATT TRIP: 24.3 W > 21 W, LOWER POWER";
+    if (!strncmp(s, "alheld", 6))   /* a note that is no trip waits for the pop-up's close, then its 1 s on the main view */
+    {
+        al_open(s, "panel");
+        if (!Pmr171UiKeys_PageNote("Tune done")) { fprintf(stderr, "%s: the note left for the main screen\n", s); host_exit(2); }
+        steps(50);
+        al_want(s, NULL);
+        Pmr171UiKeys_Event(false, KEY_MENU);   /* MENU closes a panel */
+        al_main(s);
+        if (strcmp(s, "alheld")) steps(150);
+        return;
+    }
+    if (!strcmp(s, "alself"))   /* the page closes by itself under a trip: the main view's note, held there too */
+    {
+        al_open(s, "linked");
+        sim_tripped = trip;
+        steps(50);
+        al_want(s, line);
+        sim_link_bits[0] = 0;
+        steps(30);
+        al_main(s);
+        steps(300);
+        return;
+    }
+    if (!strncmp(s, "almain", 6))   /* chan-draw-3: on the main view. 1: held 6 s, a tune's end waiting under it, the spectrum started again; 2: a key; 3: the next key-up */
+    {
+        steps(100);
+        sim_tripped = trip;
+        steps(300);
+        if (!Pmr171UiKeys_PageNote("Tune done")) { fprintf(stderr, "%s: a 1 s note went over the trip\n", s); host_exit(2); }
+        UiSpectrum_Init();   /* as a layout's change or a picture's end does */
+        steps(300);
+        if (!Pmr171UiKeys_TripUp()) { fprintf(stderr, "%s: the trip did not hold\n", s); host_exit(2); }
+        if (!strcmp(s, "almain1")) return;
+        if (!strcmp(s, "almain2")) Pmr171UiKeys_AlertKey();
+        else { al_polls(20, 1); al_polls(1, 0); }
+        steps(200);   /* the tune's end has its 1 s now, then the spectrum */
+        return;
+    }
+    if (!strncmp(s, "alfulist", 8))   /* the update's question over the channels list, a key, the list back whole */
+    {
+        al_open(s, "list");
+        if (!strstr(s, "ref"))
+        {
+            uint8_t why = 0;
+            (void)Pmr171Update_Notice(&why);
+            steps(50);
+            if (!Pmr171UiApps_Up()) { fprintf(stderr, "%s: the question is not up\n", s); host_exit(2); }
+            Pmr171UiKeys_Event(false, KEY_MENU);
+        }
+        else steps(50);
+        steps(600);
+        if (Pmr171UiApps_Up() || !Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list is not back\n", s); host_exit(2); }
+        return;
+    }
+    const size_t n = strlen(s) - 1u;
+    const char k = s[n];
+    char page[12];
+    snprintf(page, sizeof page, "%.*s", (int)(n - 2u), s + 2);
+    al_open(s, page);
+    if (k == '1' || k == '2') sim_tripped = trip;
+    steps(2);
+    al_want(s, k == '1' || k == '2' ? line : NULL);
+    steps(98);
+    const int tx = (k == '2' && strcmp(page, "list")) || k == '3';   /* the list closes at a key-up by itself (Pmr171ChanUi_Tick) */
+    al_polls(20, tx);
+    if (tx) al_want(s, "TX is on");
+    al_polls(1, 0);
+    if (tx) al_want(s, NULL);
+    if (k == '2') sim_refused = "TX lock is on";
+    steps(80);
+    if (k == '2') { al_want(s, "TX lock is on"); Pmr171UiKeys_AlertKey(); }
+    if (k == '1' && !strcmp(page, "list")) chan_quiet(s, 50, "after the trip's text"); else steps(50);
+    steps(80);
+    al_polls(20, k == '3');
+    if (k == '1') al_want(s, line);
+    if (k == '2') al_want(s, NULL);
+}
+
 static void ui_scene(const char* s)
 {
+    if (!strncmp(s, "al", 2)) { al_scene(s); return; }
+    if (!strcmp(s, "chanlist") || !strncmp(s, "chandial", 8) || !strcmp(s, "chanclose")) { chan_scene(s); return; }   /* the others: channel mode, below */
     pmr171_linked_view = 1;   /* linked-off: the scenes as drawn with the linked view on (the setting's default is off now) */
     if (!strncmp(s, "model", 5)) { model_scene(s); return; }
     if (!strncmp(s, "prompt", 6)) { prompt_scene(s); return; }
@@ -2019,6 +2203,7 @@ int main(int argc, char** argv)
         area("modelkeys", 12, 128, 296, 74, 400);
         area("modelhint", 0, 214, 320, 20, 60);
     }
+    if (ui && !strcmp(ui, "chanclose")) { area("scope", sd.Slayout->scope.x, sd.Slayout->scope.y, sd.Slayout->scope.w, sd.Slayout->scope.h, 300); area("wfall", sd.Slayout->wfall.x, sd.Slayout->wfall.y, sd.Slayout->wfall.w, sd.Slayout->wfall.h, 300); }   /* chan-draw */
     if (ui) { area("screen", 0, 0, 320, 240, 3000); dump(); return 0; }   /* the new screens: they must draw */
     area("freq", L->TUNE_FREQ.x, L->TUNE_FREQ.y, 10 * 16, 24, 200);
     { const mv_layout_t* m = Pmr171MainView_Layout();   /* the main view's S-meter: no SM_IND in our layout (legacy-layouts) */

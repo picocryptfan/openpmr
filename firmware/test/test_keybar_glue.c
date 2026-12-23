@@ -15,7 +15,7 @@ static int failures, checks;
 
 enum { Black = 0, MV_F_KEY = 1, MV_F_STRIP = 2 };
 #define C(x) COL_##x
-enum { COL_strip = 10, COL_amb, COL_dim, COL_fg };
+enum { COL_strip = 10, COL_amb, COL_dim, COL_fg, COL_red };
 static bool hidden, popup, keybar_on = true;
 static unsigned disp = MV_DISP_N;   /* one of the five layouts, else the table's own */
 static const mv_layout_t *Pmr171MainView_Layout(void)
@@ -53,6 +53,13 @@ const mv_key_t *Pmr171UiKeys_Bar(size_t *n)
     *n = 2;
     return k;
 }
+/* chan-draw-2's red line, by its own rule: a trip or a refusal, else "TX is on" while keyed */
+#include "alertline.h"
+static uk_alert_t al;
+#pragma weak Pmr171UiKeys_AlertText
+const char *Pmr171UiKeys_AlertText(void);
+const char *Pmr171UiKeys_AlertText(void) { return uk_alert_text(&al, 0); }
+static void Pmr171MainView_AlertLine(uint16_t y, uint16_t h, const char *txt) { UiLcdHy28_DrawFullRect(0, y, h, 320, COL_strip); (void)Pmr171Font_Print(0, y, txt, COL_red, COL_strip, MV_F_STRIP); }
 #pragma GCC diagnostic ignored "-Waddress"   /* the glue asks whether the weak key map is there */
 #include KEYBAR_FN
 static void Pmr171MainView_SetKeyBar(bool on) { keybar_on = on; keybar_draw(); }
@@ -64,7 +71,62 @@ static int ft8_run;
 static int Pmr171Ft8_PanelStop(void) { const int r = ft8_run; ft8_run = 0; return r; }
 void Pmr171UiKeys_Note(const char *s);
 bool Pmr171UiKeys_PanelNote(const char *s);
+bool Pmr171UiKeys_PanelHold(const char *s);
 #include UKG_FN
+/* ui_driver.c's: a note, a trip, and a refusal held as long as its cause */
+static uint32_t alert_ms;
+static const char *waits;   /* PageNote's: for the main screen */
+static struct { int txrx_mode; } ts;
+enum { TRX_MODE_RX, TRX_MODE_TX };
+static int Pmr171UiKeys_TripOn(void) { return al.on; }
+static void Pmr171UiKeys_Alert(const char *txt) { (void)uk_alert_note(&al, txt, 0, alert_ms); keybar_draw(); }
+static void UiDriver_ShowTxProtect(const char *txt) { waits = txt; }
+#define PMR171_BOARD
+#define PMR171_CAT
+#include DRV_FN
+#undef PMR171_BOARD
+#undef PMR171_CAT
+static void keyed(bool on) { ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX; uk_alert_tx(&al, on); keybar_draw(); }
+/* next-image-7: menus' red line and fix-364c's notes on one key line */
+static void poll(uint32_t dt);
+static bool line_is(const char *t);
+static void both_lines(const char *hints)
+{
+    static const char tune[] = "Tune needs 5 W: see Watt protection", held[] = "stopped: let go, then press to talk";
+    uk_init(&st, 100000u, 1300000000u);
+    hidden = popup = true;
+    st.panel = UK_P_PA;
+    st.bar_always = 1;
+    poll(UK_BAR_MS);
+    UiDriver_ShowNote(tune);                       /* in receive: on the panel's line at once */
+    poll(10u);
+    CHECK(line_is("Tune needs 5 W: see Watt protection|") && last_col == COL_fg && waits == NULL);
+    UiDriver_HoldNote(held);                       /* its time runs out first */
+    CHECK(!al.on && line_is("Tune needs 5 W: see Watt protection|"));
+    poll(UK_BAR_MS);
+    UiDriver_HoldNote(held);
+    CHECK(al.on && line_is("stopped: let go, then press to talk|") && last_col == COL_red);
+    UiDriver_ShowNote(tune);                       /* under a refusal: it waits for the main screen */
+    CHECK(waits != NULL && strcmp(waits, tune) == 0 && line_is("stopped: let go, then press to talk|"));
+    UiDriver_ShowTrip("SWR trip");                 /* a trip over the refusal still held, said once */
+    UiDriver_HoldNote(held);
+    CHECK(line_is("SWR trip|"));
+    uk_alert_key(&al, alert_ms + UK_ALERT_SEEN_MS);
+    UiDriver_HoldNote(held);
+    CHECK(line_is("stopped: let go, then press to talk|"));
+    UiDriver_HoldNote(NULL);
+    uk_alert_key(&al, alert_ms + UK_ALERT_SEEN_MS);
+    keybar_draw();
+    CHECK(!al.on && line_is(hints));
+    waits = NULL;
+    keyed(true);                                   /* keyed: "TX is on" stays in sight, the note waits */
+    UiDriver_ShowNote(tune);
+    poll(10u);
+    CHECK(line_is("TX is on|") && last_col == COL_red && waits != NULL && strcmp(waits, tune) == 0);
+    keyed(false);
+    CHECK(line_is(hints));
+    waits = NULL;
+}
 static void poll(uint32_t dt)
 {
     const bool pressed = false;
@@ -142,6 +204,7 @@ int main(void)
     CHECK(st.msg != NULL && strcmp(st.msg, "Tune needs 5 W: see Watt protection") == 0);
     uk_tick(&st, 1u);
     CHECK(st.msg == NULL);
+    both_lines(hints);
     printf("keybar glue: %d checks, %d failed\n", checks, failures);
     return failures != 0;
 }

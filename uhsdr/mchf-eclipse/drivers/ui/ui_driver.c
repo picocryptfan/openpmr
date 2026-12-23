@@ -1373,7 +1373,7 @@ void UiAction_CopyVfoABQuiet(void)
 #include "pmr171_oproto_glue.h"
 #include "pmr171_bt_glue.h"
 #endif
-static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s
+static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s (a trip's: UiDriver_ShowTrip)
 /* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
  * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
 static bool UiDriver_AbCopyKeyed(void)
@@ -3071,6 +3071,7 @@ void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 // HIGH_VOLTAGE, TOT-TIMER, NO TX: ...), shown as UHSDR shows its TX errors.
 // parity-fix: held 1 s from the main loop's SysTick block (ui_note), not a blocking wait,
 // so keys, the knob and a PTT release go on while it shows. The spectrum waits for it.
+// chan-draw-3: a trip's or a refusal's note stays until a key or the next key-up instead (UiDriver_TripNote).
 static uitime_note_t ui_note;
 
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
@@ -3201,10 +3202,12 @@ static void UiDriver_AutoSave(void)
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
-static const char *ui_note_txt;               // the one shown
-static void UiDriver_ShowTxProtect(const char *txt)
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+#include "pmr171_uikeys_glue.h"
+#include "alertline.h"
+#endif
+static void UiDriver_DrawNote(const char *txt)
 {
-    ui_note_txt = txt;
     UiDriver_DisplayMessageStart();
     const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
     const char *nl = strchr(txt, '\n');   // power-limit: the watt trip's message is two lines
@@ -3222,37 +3225,66 @@ static void UiDriver_ShowTxProtect(const char *txt)
     {
         UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txt,Red,Black,0);
     }
+}
+static void UiDriver_ShowTxProtect(const char *txt)
+{
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
+#endif
+    UiDriver_DrawNote(txt);
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
 }
 // fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
+// at once; while a trip, a refusal or "TX is on" has that line it waits for the main screen instead (PageNote)
 static void UiDriver_ShowNote(const char *txt)
 {
-#if defined(PMR171_CAT)
-    bool Pmr171UiKeys_PanelNote(const char *s);   // pmr171_uikeys_glue.h
-    if (Pmr171UiKeys_PanelNote(txt)) { return; }
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    if (ts.txrx_mode != TRX_MODE_TX && !Pmr171UiKeys_TripOn() && Pmr171UiKeys_PanelNote(txt)) { return; }
 #endif
     UiDriver_ShowTxProtect(txt);
 }
-// a note that stays as long as its cause does (NULL: it ended, the note goes after its hold). Drawn once; another
-// note's hold runs out first
+// chan-draw-2: a protection's trip or a refused key-up: at once in the open page's line, or the main screen's note,
+// until a key or the next key-up (firmware/uikeys/alertline.h)
+static void UiDriver_ShowTrip(const char *txt)
+{
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    Pmr171UiKeys_Alert(txt);
+#else
+    UiDriver_ShowTxProtect(txt);
+#endif
+}
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+// chan-draw-3: the main screen's part of it, each pass: drawn once, again after the spectrum was started under it
+static void UiDriver_TripNote(void)
+{
+    const char *txt;
+    if (ts.powering_down) { return; }   // the power-off text has the window
+    const int what = Pmr171UiKeys_MainAlert(&txt);
+    if (what == UK_AM_DRAW)
+    {
+        ui_note.up = 0;   // a 1 s note under it is gone
+        UiDriver_DrawNote(txt);
+    }
+    else if (what == UK_AM_GONE && !ui_note.up && !Pmr171MainView_Covered())   // a page over it: its close draws the spectrum
+    {
+        UiDriver_DisplayMessageStop();   // the spectrum back
+    }
+}
+#endif
+// ptt-stops-send: a refusal said as long as its cause lasts (a PTT held after it stopped a send): a trip's text waits
+// for a key, then this again. Let go, it goes as any refusal: with a key or the next key-up
 static void UiDriver_HoldNote(const char *txt)
 {
     static const char *was;
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
-    bool Pmr171UiKeys_PanelHold(const char *s);   // review-364-3: on the key line while a panel is open, as ShowNote's; review-next-image L2: another note's time runs out first there too
-    if (txt != NULL && Pmr171UiKeys_PanelHold(txt))
-    {
-        was = txt;
-        return;
-    }
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    if (txt != NULL && Pmr171UiKeys_PanelHold(txt)) { return; }   // review-next-image L2: another note on an open panel's key line runs its time out first
+    const bool up = Pmr171UiKeys_TripOn();
+#else
+    const bool up = ui_note.up;
 #endif
-    if (txt != NULL && (txt != was || !ui_note.up))
+    if (txt != NULL && (txt != was || !up))
     {
-        UiDriver_ShowTxProtect(txt);
-    }
-    else if (txt != NULL && txt == ui_note_txt)
-    {
-        uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
+        UiDriver_ShowTrip(txt);
     }
     was = txt;
 }
@@ -7158,7 +7190,7 @@ void UiDriver_StartUpScreenFinish()
 	        HAL_Delay(10);
 	        if (!su_warn) { continue; }
 	        (void)Pmr171Keys_Scan(&raw);
-	        const bool down = Pmr171Keys_Physical() != 0u;
+	        const bool down = Pmr171Keys_AnyDown();
 	        pressed = all_up && down;
 	        all_up = all_up || !down;
 	    }
@@ -7167,7 +7199,7 @@ void UiDriver_StartUpScreenFinish()
 	        uint32_t raw;
 	        HAL_Delay(10);
 	        (void)Pmr171Keys_Scan(&raw);
-	        pressed = Pmr171Keys_Physical() != 0u;
+	        pressed = Pmr171Keys_AnyDown();
 	    }
 	}
 #else
@@ -8661,12 +8693,12 @@ void UiDriver_TaskHandler_MainTasks()
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)
 	        {
-	            UiDriver_ShowTxProtect(txt);
+	            UiDriver_ShowTrip(txt);
 	        }
 	        const char *why = Pmr171TxRefuse_Tick(); // tx-indicator: a refused key-up's reason, PTT_STATE to the links
 	        if (why != NULL)
 	        {
-	            UiDriver_ShowNote(why);
+	            UiDriver_ShowTrip(why);
 	        }
 #ifdef PMR171_CAT // the channel store comes with the PMR-171 CAT
 	        if (ts.txrx_mode != TRX_MODE_TX)   // the note's 1 s display waits for RX
@@ -8675,6 +8707,16 @@ void UiDriver_TaskHandler_MainTasks()
 	            if (note != NULL)
 	            {
 	                UiDriver_ShowNote(note);
+	            }
+	        }
+#endif
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        UiDriver_TripNote();
+	        {
+	            const char *held = Pmr171UiKeys_HeldNote();   // chan-draw: a note from under a panel, a page or a trip, now gone
+	            if (held != NULL)
+	            {
+	                UiDriver_ShowTxProtect(held);
 	            }
 	        }
 #endif

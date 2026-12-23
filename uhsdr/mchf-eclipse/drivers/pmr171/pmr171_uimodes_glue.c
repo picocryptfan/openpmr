@@ -21,6 +21,7 @@
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_js8_glue.h"   /* Pmr171Js8_TxView */
 #include "pmr171_js8_ui.h"
 #include "pmr171_wspr_ui.h"
 #include "pmr171_font.h"
@@ -131,10 +132,11 @@ static void msg_draw(void)
 {
     const mv_colours_t *c = C();
     const int y = wspr_view() ? 22 : 208;   /* owner-asks-3: on WSPR over its column names, so its status line stays clear */
-    if (s.msg)
+    const char *al = Pmr171UiKeys_AlertText(), *m = al ? al : s.msg;   /* chan-draw-2: a trip before a key's message */
+    if (m)
     {
         rect(0, y, W, 16, col(c->strip));
-        text(4, y + 13, s.msg, col(c->amb), col(c->strip), F11, 0, W - 8);
+        text(4, y + 13, m, col(al ? c->red : c->amb), col(c->strip), F11, 0, W - 8);
         msg_shown = true;
     }
     else if (msg_shown)
@@ -606,6 +608,14 @@ void Pmr171UiModes_Char(char c)
     rq_h = n;
 }
 bool Pmr171UiModes_Up(void) { return up; }
+void Pmr171UiModes_AlertDraw(void) { if (up && C() != NULL) msg_draw(); }
+bool Pmr171UiModes_ShowsTx(void)
+{
+    uint8_t r, f, n;
+    const char *t;
+    bool a;
+    return s.home == UM_H_FDV ? fdv_now.tx : Pmr171Js8Ui_On() && Pmr171Js8_TxView(&r, &f, &n, &t, &a);
+}
 void Pmr171UiModes_Note(const char *msg) { pend_msg = msg; }
 void Pmr171UiModes_Redraw(void) { if (up) draw(); }   /* screens-fix: after a note over it */
 const char *Pmr171UiModes_Msg(void) { return s.msg; }
@@ -799,7 +809,7 @@ void Pmr171UiModes_Poll(bool home_free)
         const uint16_t ln = Pmr171Js8Ui_LineN();
         (void)Pmr171Js8Ui_Tick(s.sel, s.sort);
         if (Pmr171Js8Ui_BarStale()) bar_draw();   /* js8-keypad: a message started, went on or ended */
-        if (s.msg && Pmr171Js8Ui_LineN() != ln) msg_draw();   /* new decodes or a TX change redrew the line under a key's message: the message stays its time */
+        if (msg_shown && Pmr171Js8Ui_LineN() != ln) msg_draw();   /* new decodes or a TX change redrew the line under a key's message: the message stays its time */
         return;
     }
     const um_slot_t sl = slot_now();

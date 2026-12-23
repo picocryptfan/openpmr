@@ -69,6 +69,10 @@ static bool ky_tune(bool on);
 #define Pmr171Oproto_PttActive() 0
 #define Pmr171PttPin_Raw(line) ky_line
 #define PTTPIN_LINE_PTT 0
+#define PTTPIN_LINE_DAH 1
+#define PTTPIN_LINE_DIT 2
+#define Pmr171PttPin_Held(line) ((line) == PTTPIN_LINE_PTT && ky_line && !ky_taken())
+#define Pmr171Bt_PttActive() false
 #define Pmr171PttStop_TuneKeyUp ky_tune_keyup
 #define Pmr171PttStop_Program ky_program
 #define Pmr171PttStop_Carrier ky_carrier
@@ -91,6 +95,8 @@ static int ky_tx_by;
 #define up_ms ky_m_up_ms
 #define sent_ms ky_m_sent_ms
 #define sent ky_m_sent
+#define off_ms ky_m_off_ms
+#define tail ky_m_tail
 #define held ky_m_held
 #define down_ms ky_m_down_ms
 #define sending ky_m_sending
@@ -103,6 +109,8 @@ static int ky_tx_by;
 #undef up_ms
 #undef sent_ms
 #undef sent
+#undef off_ms
+#undef tail
 #undef held
 #undef down_ms
 #undef sending
@@ -144,7 +152,6 @@ typedef enum { CWGEN_OVER_NONE, CWGEN_OVER_RUNS, CWGEN_OVER_ENDS, CWGEN_OVER_SWI
 #define CwGen_TypedBusy() true
 #define CwGen_TypedNext(asked) ((void)(asked), false)
 #define Rtty_Modulator_Sending() false
-#define Pmr171Bt_PttActive() false
 #define TXSW_BY_OTHER 0
 #define PSK_MOD_PREAMBLE KY_PSK_ON
 #define PSK_MOD_OFF KY_PSK_OFF

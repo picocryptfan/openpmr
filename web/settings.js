@@ -354,10 +354,13 @@
     hold(name) {
       if (!(name in O.KEYS)) return Promise.reject(new Error('No key ' + name));
       if (!keyHolds(this.session.radio, name)) return Promise.reject(new Error(keyLabel(name) + ' takes a short press only from the app.'));
-      const tag = { name };
+      const tag = { name }, first = this.tags.get(name);
       this.tags.set(name, tag); this.held.add(name);
       return this.send(name, O.KeyAction.HOLD, 0, { ms: HOLD_MS, tag }).catch(e => {
-        if (this.tags.get(name) === tag) { this.tags.delete(name); this.held.delete(name); }   // refused or never answered
+        if (this.tags.get(name) === tag) {   // refused or never answered
+          if (e.code === 7 && first) this.tags.set(name, first);   // busy, our first HOLD still runs: it still needs its release
+          else { this.tags.delete(name); this.held.delete(name); }
+        }
         throw e;
       });
     }

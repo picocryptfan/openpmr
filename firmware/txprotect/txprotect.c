@@ -3,6 +3,7 @@
  */
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 #include "txprotect.h"
 
 /* Units: degC, 10 mV (firmware/meters' battery, VOLTMETER applied), Hz.
@@ -487,6 +488,22 @@ void txpr_watt_text(const txpr_t *p, char *buf, unsigned n)
     else
         snprintf(buf, n, "WATT PROTECTION: %u.%u W > %u W\n%s",
                  (unsigned)(p->watt_read_dw / 10u), (unsigned)(p->watt_read_dw % 10u), (unsigned)p->watt_limit, what);
+}
+
+void txpr_one_line(const char *txt, char *buf, unsigned n)
+{
+    static const char trip[] = "WATT PROTECTION: ";
+    const char *nl = strchr(txt, '\n');
+    if (n == 0)
+        return;
+    if (nl == NULL)
+        snprintf(buf, n, "%s", txt);
+    else if (strcmp(txt, TXPR_WATT_PASS_TEXT) == 0)
+        snprintf(buf, n, "WATTS NOT KNOWN: LOWEST STEP ONLY");
+    else if (strncmp(txt, trip, sizeof trip - 1u) == 0)
+        snprintf(buf, n, "WATT TRIP: %.*s, LOWER POWER", (int)(nl - txt - (long)(sizeof trip - 1u)), txt + sizeof trip - 1u);
+    else
+        snprintf(buf, n, "TX OFF: %.*s", (int)(nl - txt), txt);
 }
 
 uint8_t txpr_watt_limit(const txpr_board_t *b, uint8_t watt_w, uint32_t freq_hz)

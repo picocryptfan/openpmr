@@ -13,6 +13,10 @@
  * contact's bounce, or letting go, can't key the mic after it. The tuner and the sweep end at their own next tick, TUNE
  * here, whoever started it.
  *
+ * The panel's PTT key has no interrupt: the key scan sees it, and no scan runs in the switch to receive or a long
+ * main-loop pass. Its press is judged by the last scan that saw it up (Pmr171PttStop_PressSince): when the send, or the TX it
+ * leaves up after it, was seen since then or less than PTTSTOP_AFTER_MS before, the press is its stop.
+ *
  * A held PTT whose contact opens for less than the PTT's release time is still the same press, not a stop: a picture
  * goes out on a held PTT.
  *
@@ -27,6 +31,7 @@
 
 #if defined(PMR171_RX_ONLY) || !defined(PMR171_CAT)   /* no automatic sender in these images */
 _Bool Pmr171PttStop_Press(void) { return 0; }
+_Bool Pmr171PttStop_PressSince(uint32_t up) { (void)up; return 0; }
 void  Pmr171PttStop_OtherKey(void) {}
 _Bool Pmr171PttStop_Taken(void) { return 0; }
 _Bool Pmr171PttStop_Drops(void) { return 0; }
@@ -46,11 +51,16 @@ void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_cat_glue.h"
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_bt_glue.h"
 
 static volatile uint8_t taken;
 static volatile uint32_t up_ms;          /* the PTT was last down, or pressed */
 static volatile uint32_t sent_ms;        /* a send was last in hand */
 static volatile uint8_t sent;            /* sent_ms holds one */
+static uint32_t off_ms;                  /* the tick that first saw it over, or last saw the TX it left up */
+static uint8_t tail;                     /* TAIL_SEND: in hand at the last tick; TAIL_TX: over, its TX still up */
+enum { TAIL_NONE, TAIL_SEND, TAIL_TX };
+#define SENT_KEPT_MS 0x40000000u         /* 12 days: only so that the clock's wrap can't bring it back */
 static volatile uint8_t held;            /* the wired PTT, until the main loop has seen it up for its release time */
 static volatile uint32_t down_ms;        /* it was last seen down */
 static volatile uint32_t open_ms;        /* the pass that first saw it up since */
@@ -72,7 +82,7 @@ static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_Ptt
 
 void Pmr171PttStop_OtherKey(void) { held = 0; }
 
-_Bool Pmr171PttStop_Press(void)
+static _Bool pressed_as(_Bool stops)
 {
     const uint32_t now = HAL_GetTick();
     const _Bool down = Pmr171PttPin_Raw(PTTPIN_LINE_PTT);
@@ -82,7 +92,7 @@ _Bool Pmr171PttStop_Press(void)
         down_ms = now;
     }
     open = 0;                            /* an edge: the contact moved */
-    if (!taken && (same || (!sending() && !(sent && now - sent_ms < PTTSTOP_AFTER_MS))))
+    if (!taken && (same || !stops))
         return 0;
     up_ms = now;
     taken = 1;                           /* FT8, FT4, JS8 and APRS end at their next tick */
@@ -94,6 +104,17 @@ _Bool Pmr171PttStop_Press(void)
     if (ts.txrx_mode != TRX_MODE_TX && !link_tx())
         ts.ptt_req = 0;                  /* the send's own TX request, not yet taken or held for the tuner */
     return 1;
+}
+
+_Bool Pmr171PttStop_Press(void)
+{
+    return pressed_as(sending() || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
+}
+
+_Bool Pmr171PttStop_PressSince(uint32_t up)      /* the main loop, as the tick is */
+{
+    return pressed_as(sending() || tail != TAIL_NONE
+                     || (sent && ((int32_t)(up - off_ms) <= 0 || (int32_t)(up - sent_ms) < (int32_t)PTTSTOP_AFTER_MS)));
 }
 
 _Bool Pmr171PttStop_Taken(void) { return taken != 0; }
@@ -139,14 +160,24 @@ static void program_tick(uint32_t ms)
 void Pmr171PttStop_Tick(uint32_t ms)
 {
     if ((taken || prog) && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
-        ts.tune = RadioManagement_Tune(false);   /* TUNE: the panel's DOT hold, or UHSDR's own */
+        ts.tune = RadioManagement_Tune(false);   /* TUNE: UHSDR's own */
     program_tick(ms);
     const _Bool on = sending();
     if (on) {
         sent_ms = ms;
         sent = 1;
-    } else if (sent && ms - sent_ms >= PTTSTOP_AFTER_MS)
-        sent = 0;
+        tail = TAIL_SEND;
+    } else {
+        if (tail != TAIL_NONE) {             /* a CW break, a postamble, TX not off yet; not another's TX */
+            const _Bool tx = ts.txrx_mode == TRX_MODE_TX && !link_tx() && !Pmr171Bt_PttActive()
+                             && !Pmr171PttPin_Held(PTTPIN_LINE_PTT) && !Pmr171PttPin_Held(PTTPIN_LINE_DAH) && !Pmr171PttPin_Held(PTTPIN_LINE_DIT);
+            if (tx || tail == TAIL_SEND)
+                off_ms = ms;
+            tail = tx ? TAIL_TX : TAIL_NONE;
+        }
+        if (sent && ms - sent_ms >= SENT_KEPT_MS)
+            sent = 0;
+    }
     const _Bool off = ts.txrx_mode != TRX_MODE_TX || link_tx();
     const uint32_t primask = __get_PRIMASK();
     __disable_irq();                     /* a press between the check and the end is a new one */
