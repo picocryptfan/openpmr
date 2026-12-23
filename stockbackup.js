@@ -149,7 +149,7 @@
   function sum(body) { return C.crc32(JSON.stringify(body)); }
 
   // Reads the radio into a backup object. opts: count (channels, 1000), progress(done, total), stockVersion (as the
-  // radio's About page shows it; the stock CAT doesn't report it), now() for the time.
+  // radio's About page shows it; the stock CAT doesn't report it), now() for the time, note (a line kept in the file, such as "partial").
   async function backup(link, opts) {
     opts = opts || {};
     const count = Math.min(opts.count || CHANNELS, CHANNELS), progress = opts.progress || (() => {});
@@ -168,7 +168,7 @@
     }
     const body = {
       format: 'pmr171-stock-backup', version: 1, read_only: true,
-      model: { id, name: MODELS[id] }, stock_version: opts.stockVersion || null,
+      model: { id, name: MODELS[id] }, stock_version: opts.stockVersion || null, ...(opts.note ? { note: opts.note } : {}),
       time: (opts.now ? opts.now() : new Date()).toISOString(),
       region: { value: reg[1], name: REGIONS[reg[1]] || null },
       settings, settings_raw: hex(p), channels,

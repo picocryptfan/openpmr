@@ -5,6 +5,7 @@
  * SOTA is left out: its API's terms need the owner first (docs/reports/spots.md). No outside code. */
 (function (root) {
   'use strict';
+  const F = root.OprotoFt8 || require('./ft8.js');   // ft8.js: the FT8 and FT4 dial list
   const FEEDS = {
     POTA: 'https://api.pota.app/spot/activator',
     WWFF: 'https://spots.wwff.co/static/spots.json',
@@ -17,9 +18,9 @@
     ['30 m', 10.1e6, 10.15e6], ['20 m', 14.0e6, 14.35e6], ['17 m', 18.068e6, 18.168e6], ['15 m', 21.0e6, 21.45e6],
     ['12 m', 24.89e6, 24.99e6], ['10 m', 28.0e6, 29.7e6], ['6 m', 50e6, 54e6], ['4 m', 70e6, 71e6], ['2 m', 144e6, 148e6],
     ['1.25 m', 222e6, 225e6], ['70 cm', 420e6, 450e6]];
-  // FT8 and FT4 dial frequencies (kHz): a spot up to 3 kHz above one tunes to the dial, where the decoder expects it
-  const DIALS = { FT8: [1840, 3573, 5357, 7074, 10136, 14074, 18100, 21074, 24915, 28074, 50313, 144174],
-    FT4: [3575.5, 7047.5, 10140, 14080, 18104, 21140, 24919, 28180, 50318, 144170] };
+  // FT8 and FT4 dial frequencies (kHz), ft8.js's one list (WSJT-X's defaults): a spot up to 3 kHz above one tunes to the dial,
+  // where the decoder expects it
+  const DIALS = { FT8: F.DIALS.filter(d => d[1]).map(d => d[1]), FT4: F.DIALS.filter(d => d[2]).map(d => d[2]) };
   const DATA = ['FT8', 'FT4', 'JS8', 'PSK', 'PSK31', 'PSK63', 'RTTY', 'DATA', 'DIGI', 'DIG', 'OLIVIA', 'MFSK', 'SSTV', 'FSK441', 'MSK144', 'Q65', 'JT65', 'JT9', 'FREEDV', 'VARA', 'PKT'];
   const LIMITS = { min_hz: 100000, max_hz: 999999999 };
 
