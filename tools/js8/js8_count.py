@@ -1,16 +1,20 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Counts the words of JS8 messages for listen.py and keeps nothing that names anyone.
+"""Counts the words of JS8 messages for listen.py.
 
 A message's frames (JS8_LIST) are read with JS8Call's whole word list, from the pinned submodule, and joined as
 web/js8.js and the radio (js8_join_add in firmware/js8/js8_msg.c) join them. Each word is then sorted:
-- stored as text only when it is one of JS8Call's own list words, or a plain word of FOLLOW (the list has no THE or
-  IS: they go in pieces), and nothing below claims it;
-- counted by its kind alone otherwise: callsign, grid, name, group, number, letter, spelled (three or more letters,
-  digits or phonetic words in a row), mixed (letters with digits), not_in_list, cut (beside a lost frame), unread
-  (the radio's "?" where the frames could not be read).
-A name is known by its place: up to two words after a callsign, a greeting or NAME that aren't in FOLLOW. So some plain
-words there are counted as names; none is stored by mistake.
-A word pair is held in memory and stored once three stations have sent it, so one message can't be put together again."""
+- 'words': one of JS8Call's own list words, or a plain word of PLAIN (the list has no THE or IS: they go in pieces);
+- 'other_words': letters only or not, but on neither list;
+- counted by its kind alone otherwise: callsign, grid, group, number, letter, spelled (three or more letters, digits or
+  phonetic words in a row), mixed (letters with digits), cut (beside a lost frame), unread (a "?" in the radio's text
+  where the frames could not be read: a word it doesn't hold or a real question mark, so not in words_shown_as_?).
+
+A word's record: n times heard, "?" of those shown so by the radio, by band and hour, and 'stations', the stations that
+sent it, each once a day (only where the message names its sender). A message the same station sent again that day, or
+one relayed (its text has *DE* and the first sender), adds to 'repeat' or 'relay' instead and to nothing else.
+A word pair is stored once three stations have sent it, which keeps the file small.
+Counts are for one release of the radio, as its word list decides the "?": another release starts a new file."""
+import hashlib
 import json
 import os
 import re
@@ -40,20 +44,9 @@ HAM = frozenset('RR73 73S 88S 5NN JS8 JS8CALL FT8 FT4 PSK31 PSK63'.split())
 PHONETIC = frozenset('''ALPHA ALFA BRAVO CHARLIE DELTA ECHO FOXTROT GOLF HOTEL INDIA JULIET JULIETT KILO LIMA MIKE NOVEMBER
 OSCAR PAPA QUEBEC ROMEO SIERRA TANGO UNIFORM VICTOR WHISKEY WHISKY XRAY X-RAY YANKEE ZULU
 ZERO ONE TWO THREE FOUR FIVE SIX SEVEN EIGHT NINE NINER'''.split())
-# after one of these the next words may be somebody's name
-GREET = frozenset('''NAME OP HI HIYA HELLO HEY HOWDY DEAR DR MR MRS MS SIR MORNING AFTERNOON EVENING NIGHT GM GA GE GN THANKS TNX
-TKS THX TU TY CHEERS REGARDS BYE FB RR ROGER QSL COPY CPY CALLING DE FROM THIS HERE HERES 73 73S 88 WELCOME SORRY'''.split())
-# never a name, wherever it stands
-FOLLOW = frozenset('''A ABOUT ACK AFTER AGAIN AGN ALL ALSO AM AN AND ANT ANTENNA ANY ANYONE ARE AS AT BACK BAND BAD BE BEEN BEST
-BETTER BTU BUT BY BYE CALL CALLING CAN CHECK CHEERS CHECKING CLEAR COLD COPIED COPY COULD CPY CQ CUL CU DAY DE DID DO DOES
-DOING DOWN DR DX ENJOY EVENING FB FER FINE FIRST FOR FREQ FROM FT GA GB GE GETTING GL GM GN GO GOING GOOD GOT GREAT GRID GUD
-HAD HAS HAVE HEAR HEARD HEARING HELLO HERE HI HIHI HOPE HOW HPE HR HW I IF IN INFO IS IT ITS JUST KNOW LATE LATER LIKE LOOKS
-LOUD MANY ME MESSAGE MORE MORNING MSG MUCH MY NAME NEED NET NEW NICE NIGHT NIL NO NOT NOTHING NOW NW OF OFF OK OM ON ONE ONLY
-OP OR OUT OVER PLEASE POWER PSE QRM QRN QRP QRT QRV QRX QRZ QSB QSL QSO QSY QTH R RAIN RCVD READ READING RECEIVED REPORT RIG
-ROGER RPT RR RST RUNNING RX SEE SEND SENT SIG SIGNAL SK SNOW SNR SO SOLID SOME SORRY STATION STATUS STILL STRONG SUNNY TEMP
-TEST TESTING THANK THANKS THAT THE THEN THERE THIS THX TIME TKS TNX TO TODAY TONIGHT TOO TRY TRYING TU TX TY UP UR US USING
-VERTICAL VERY WAS WATTS WE WEAK WEATHER WELCOME WELL WHAT WHEN WHERE WILL WIND WIRE WITH WORKING WORKS WOULD WX YES YOU YOUR
-YR 73'''.split())
+# plain words that aren't on JS8Call's list
+PLAIN = frozenset('AN AS AT CU FT GO HAS HI HW IF IN IS IT ITS NET NO OK ON RPT RST SEE SO THE TO TOO TY US WE'.split())
+RELAYED = '*DE*'                            # JS8Call puts this and the first sender after a message it relays
 
 
 def load(js8=SUBMODULE):
@@ -114,9 +107,9 @@ class Joiner:
         self.clear()
 
     def clear(self):
-        self.open, self.done, self.sub, self.slot, self.age = [None] * JOINS, [], -1, -1, 0
+        self.open, self.done, self.sub, self.slot, self.age, self.got = [None] * JOINS, [], -1, -1, 0, []
 
-    def add(self, f):
+    def add(self, f, at=0):
         if f['sub'] != self.sub:
             self.open, self.sub = [None] * JOINS, f['sub']
         if f['slot'] != self.slot:
@@ -129,18 +122,24 @@ class Joiner:
             if ln['bits'] & FIRST or k < 0:
                 if k < 0:
                     k = self.open.index(None) if None in self.open else min(range(JOINS), key=lambda i: self.open[i]['age'])
-                self.open[k] = {'sub': f['sub'], 'slot': f['slot'], 'hz': ln['hz'], 'parts': []}
+                self.open[k] = {'sub': f['sub'], 'slot': f['slot'], 'hz': ln['hz'], 'parts': [], 'frames': []}
             elif f['slot'] != (self.open[k]['last'] + 1) % (DAY_MS // SLOT_MS[f['sub']]):
                 self.open[k]['parts'].append(CUT)
             o = self.open[k]
-            o['last'], o['age'] = f['slot'], self.age
+            o['last'], o['age'], o['at'] = f['slot'], self.age, at
+            o['frames'].append([f['slot'], ln['hz'], ln['snr'], ln['bits'], ln['text']])
             o['parts'] = parts if parts[:1] == ['head'] else o['parts'] + parts
             if ln['bits'] & LAST:
                 self.open[k] = None
                 self.done = [o] + self.done[:KEEP_DONE - 1]
 
+    def busy(self, at, slots):
+        """a message is still coming: its last frame no more than so many slots ago"""
+        return any(o and at - o['at'] < slots * SLOT_MS[o['sub']] / 1000 for o in self.open)
+
     def take(self, m):
-        got = [o for o in self.done if (o['sub'], o['slot'], o['hz']) == (m['sub'], m['slot'], m['hz'])]
+        """its parts, None unless one message fits; self.got: what was found for it"""
+        got = self.got = [o for o in self.done if (o['sub'], o['slot'], o['hz']) == (m['sub'], m['slot'], m['hz'])]
         self.done = [o for o in self.done if o not in got]
         return got[0]['parts'] if len(got) == 1 else None
 
@@ -221,7 +220,7 @@ class Sorter:
         self.words = frozenset(w.upper() for w in words)
 
     def kind(self, tok):
-        """(kind, text): text only for the kind 'word'"""
+        """(kind, text): text only for the kinds 'word' and 'not_in_list'"""
         t = tok.upper()
         if CUT in t:
             return 'cut', None
@@ -244,22 +243,13 @@ class Sorter:
         if len(core) == 1:
             return ('word', core) if core in 'AI' else ('letter', None)
         # one of JS8Call's own words, and nothing but its letters: an address, a file or a call run together isn't
-        if core in FOLLOW or core in self.words and re.fullmatch(r"[^\W\d_]+(?:['-][^\W\d_]+)*", core):
+        if core in PLAIN or core in self.words and re.fullmatch(r"[^\W\d_]+(?:['-][^\W\d_]+)*", core):
             return 'word', core
-        return 'not_in_list', None
+        return 'not_in_list', core
 
-    def sort(self, toks, after_call):
-        """[(kind, text, shown as "?")] of a message; after_call: a callsign stands before its first word"""
-        out, names = [], 2 if after_call else 0
-        for tok, q in toks:
-            kind, text = ('unread', None) if tok is None else self.kind(tok)
-            if names and (kind == 'word' and text not in FOLLOW and text not in HAM and text[0] != '@' or kind == 'not_in_list'):
-                kind, text, names = 'name', None, names - 1
-            elif kind in ('callsign', 'cut', 'unread', 'group') or tok and tok.upper().strip('.,!') in GREET:
-                names = 2
-            elif text not in ('IS', 'MY', 'THE', 'OM', 'A'):    # "NAME IS BOB"
-                names = 0
-            out.append((kind, text, q))
+    def sort(self, toks):
+        """[(kind, text, shown as "?")] of a message"""
+        out = [(*(('unread', None) if tok is None else self.kind(tok)), q) for tok, q in toks]
         run = []
         for i, (kind, text, q) in enumerate(out + [('end', None, False)]):
             if kind in ('letter', 'number') or text in PHONETIC or i < len(toks) and (toks[i][0] or '').upper().strip('.,') in PHONETIC:
@@ -282,12 +272,31 @@ class Counts:
     def __init__(self, path, words, huff, cmds):
         self.path, self.words, self.huff, self.cmds = path, words, huff, cmds
         self.sorter, self.joiner = Sorter(words), Joiner()
-        self.d = {'words': {}, 'pairs': {}, 'by_hour': {}, 'days': {}}
+        self.clear()
         if os.path.exists(path):
             with open(path, encoding='utf-8') as f:
                 self.d.update(json.load(f))
-        self.held = {}                      # a pair not stored yet: its stations and its counts, in memory only
+            t = self.d['today']
+            self.day, self.heard, self.seen = t['day'], {w: set(v) for w, v in t['heard'].items()}, set(t['seen'])
         self.total = {}                     # since the start, for the hourly line
+        self.last = [], None                # the last message's frames, and its whole text when they gave it
+
+    def clear(self):
+        self.d = {'release': None, 'words': {}, 'other_words': {}, 'pairs': {}, 'by_hour': {}, 'days': {},
+                  'today': {'day': '', 'heard': {}, 'seen': []}}
+        self.held = {}                      # a pair not stored yet: its stations and its counts, in memory only
+        self.day, self.heard, self.seen = '', {}, set()     # today's stations of each word, and its messages, as hashes
+
+    def radio(self, release):
+        """the radio's release; the name the counts of another one were put away under, else None"""
+        old, away = self.d['release'], None
+        if old not in (None, release):
+            stem = '%s-%s' % (os.path.splitext(self.path)[0], re.sub(r'[^\w.+-]', '_', old))
+            away = next(p for n in range(1, 10000) for p in [stem + ('' if n == 1 else '-%d' % n) + '.json'] if not os.path.exists(p))
+            self.save(away)
+            self.clear()
+        self.d['release'] = release
+        return away
 
     def note(self, key, day, what, n=1, under=None):
         """one count, in its hour, its day and this run's totals"""
@@ -299,8 +308,8 @@ class Counts:
         add(self.d['days'].setdefault(day, {}), what, n)
         add(self.total, what, n)
 
-    def frames(self, key, day, f):
-        self.joiner.add(f)
+    def frames(self, key, day, f, at=0):
+        self.joiner.add(f, at)
         if f['lines']:
             self.note(key, day, 'frames', len(f['lines']))
         for ln in f['lines']:
@@ -308,6 +317,7 @@ class Counts:
 
     def message(self, key, day, m):
         parts = self.joiner.take(m)
+        self.last = [x for o in self.joiner.got for x in o['frames']], None
         self.note(key, day, 'messages')
         if m['flags'] & (HEARTBEAT | CQ):
             self.note(key, day, 'cq' if m['flags'] & CQ else 'heartbeats')
@@ -320,33 +330,60 @@ class Counts:
                 self.note(key, day, str(m['num']), under='reports')
         pcs = pieces(parts, m, self.words, self.huff) if parts else None
         if pcs is None:                     # the radio's own text: a "?" there may be a word or a question mark
-            toks = [(None if '?' in t else t, '?' in t) for t in m['text'].split()]
-            if len(m['text']) >= TEXT_MAX:
+            text = m['text']
+            toks = [(None if '?' in t else t, False) for t in text.split()]
+            if len(text) >= TEXT_MAX:
                 toks = toks[:-1]
             if toks:
                 self.note(key, day, 'messages_by_the_radio_text')
         else:
-            toks = tokens(pcs)
-        to_group = m['to'].startswith('@')
-        got = self.sorter.sort(toks, bool(m['to'] or m['from']) and not to_group)
+            text, toks = ''.join(t for t, _ in pcs), tokens(pcs)
+            self.last = self.last[0], text
+        again = self.again(day, m, text, len(toks))
+        if again:
+            self.note(key, day, again + 's')
         prev = None
-        for kind, text, q in got:
+        for kind, text, q in self.sorter.sort(toks):
             if kind == 'mark':
+                continue
+            table = {'word': self.d['words'], 'not_in_list': self.d['other_words']}.get(kind)
+            w = None if table is None else table.setdefault(text, {'n': 0, '?': 0, 'by': {}, 'stations': 0, 'repeat': 0, 'relay': 0})
+            if again:
+                self.note(key, day, 'words_in_%ss' % again)
+                if w:
+                    w[again] += 1
                 continue
             self.note(key, day, 'words')
             if q:
                 self.note(key, day, 'words_shown_as_?')
-            if kind == 'word':
-                w = self.d['words'].setdefault(text, {'n': 0, '?': 0, 'by': {}})
+            if w:
                 w['n'] += 1
                 w['?'] += q
                 add(w['by'], key)
-            else:
+                who = self.heard.setdefault(text, set())
+                if m['from'] and m['from'] not in who:
+                    who.add(m['from'])
+                    w['stations'] += 1
+            if kind != 'word':
                 self.note(key, day, kind, under='kinds')
-            name = text or '<%s>' % kind
+            name = text if kind == 'word' else '<%s>' % kind
             if prev and not (prev[0] == '<' and name[0] == '<'):
                 self.pair(prev + ' ' + name, key, m['from'])
             prev = name
+
+    def again(self, day, m, text, n):
+        """'relay' for a message passed on by another station, 'repeat' for one its station sent already today, else ''"""
+        if day != self.day:
+            self.day, self.heard, self.seen = day, {}, set()
+        if RELAYED in text.upper().split():
+            return 'relay'
+        if not n or not m['from'] and n < 3:        # two stations may both say TNX 73
+            return ''
+        one = hashlib.blake2b('|'.join((m['from'], m['to'], str(m['cmd']), ' '.join(text.upper().split()))).encode(), digest_size=8).hexdigest()
+        if one in self.seen:
+            return 'repeat'
+        self.seen.add(one)
+        return ''
 
     def pair(self, p, key, station):
         if p in self.d['pairs']:
@@ -359,10 +396,12 @@ class Counts:
             self.d['pairs'][p] = by
             del self.held[p]
 
-    def save(self):
-        tmp = self.path + '.new'
+    def save(self, path=None):
+        self.d['today'] = {'day': self.day, 'heard': {w: sorted(v) for w, v in self.heard.items()}, 'seen': sorted(self.seen)}
+        path = path or self.path
+        tmp = path + '.new'
         with open(tmp, 'w', encoding='utf-8') as f:
             json.dump(self.d, f, sort_keys=True, indent=0, ensure_ascii=False)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, self.path)
+        os.replace(tmp, path)

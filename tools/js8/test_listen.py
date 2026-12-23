@@ -2,8 +2,10 @@
 """listen.py against a stand-in radio on a pty: never a real port (OPENPMR_TEST makes listen.py refuse one).
 Usage: python3 -I -m pytest -q -o tmp_path_retention_policy=none tools/js8/test_listen.py"""
 import argparse
+import ast
 import calendar
 import glob
+import gzip
 import json
 import os
 import re
@@ -20,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 os.environ['OPENPMR_TEST'] = '1'
 import js8_count  # noqa: E402
+import js8_keep  # noqa: E402
 import listen  # noqa: E402
 from pmr171 import oproto  # noqa: E402
 
@@ -44,6 +47,7 @@ class Radio(threading.Thread):
         self.rows = {listen.TX_LOCK: 0, listen.VOX: 0, listen.APRS_BEACON: 0, listen.KISS: 0, listen.CW_BEACON: 0, listen.DECODING: 1}
         self.lock_works, self.lock_error, self.auto, self.auto_shown, self.max_hz = True, False, 0, True, 60000000
         self.volts, self.temp, self.answers, self.opens, self.end = 13800, 250, True, 0, False
+        self.closed, self.unkeys, self.release, self.caps = False, True, b'dev', listen.CAPS | oproto.CAP_JS8_TX
         self.plug()
         self.start()
 
@@ -78,6 +82,7 @@ class Radio(threading.Thread):
 
     def drop(self, back=True):
         os.close(self.fd)
+        self.fd, self.up = -1, False
         if back:
             self.plug()
 
@@ -101,11 +106,27 @@ class Radio(threading.Thread):
                 beat = time.monotonic() + 0.02
                 self.push(T.METERS, signal_dbm_x10=-900, fwd_dw=0, swr_x100=0, battery_mv=self.volts, pa_temp_x10=self.temp)
 
+    def close_session(self):
+        """5 s without a frame (rtsrule.h): only HELLO is taken from here, all else gets ERROR 5"""
+        self.closed, self.up = True, False
+
+    def switch(self, item, on=1):
+        """a row changed at the radio, and its push"""
+        self.rows[item] = on
+        self.push(T.SETTING, item=item, flags=3, value=on, min=0, max=8, text='x')
+
     def answer(self, m, seq, f):
-        if m == T.HELLO:
-            caps = listen.CAPS | oproto.CAP_JS8_TX
+        if self.closed and m != T.HELLO:
+            self.push(T.ERROR, code=5, about_type=m, about_seq=seq, detail=0)
+            return
+        if m == T.PTT:
+            if self.unkeys and not f['on']:
+                self.st['flags'] &= ~1
+            self.push(T.PTT_STATE, seq, on=self.st['flags'] & 1, reason=0, txcheck=0)
+        elif m == T.HELLO:
+            self.closed, caps = False, self.caps
             p = oproto.encode_payload(T.HELLO_ACK, dict(major=1, minor=6, max_payload=1024, model=1, variant=1, caps=caps, access=0))
-            self.raw(T.HELLO_ACK, p + b'\x03dev', seq)
+            self.raw(T.HELLO_ACK, p + bytes([len(self.release)]) + self.release, seq)
             self.js8tx()
         elif m == T.CONTROL:
             self.push(T.ACCESS, seq, access=2 * f['want'], reason=1)
@@ -150,13 +171,14 @@ class Rig:
         self.out, self.t = str(tmp / 'out'), MON0
         os.makedirs(self.out, exist_ok=True)
         self.radio = Radio(str(tmp / 'port'))
-        a = argparse.Namespace(port=str(tmp / 'port'), out=self.out, lost_hours=24, min_volts=11.5, max_temp=50, restore=False)
+        a = argparse.Namespace(port=str(tmp / 'port'), out=self.out, lost_hours=24, min_volts=11.5, max_temp=50, restore=False, keep_messages=False, keep_free=0)
         for k, v in over.items():
             setattr(a, k, v)
         self.a, self.js8, self.sch = a, js8, listen.Schedule(schedule, 15)
         self.new()
 
-    def new(self):
+    def new(self, restore=False):
+        self.a.restore = restore
         self.r = listen.Runner(self.a, self.sch, js8_count.Counts(self.out + '/counts.json', *self.js8), now=lambda: self.t)
         self.r.POLL, self.r.RETRY, self.r.SETTLE, self.code = 0.05, 0.2, 0.4, None
         return self.r
@@ -245,18 +267,17 @@ def frames_of(line):
 def test_sorting(js8):
     s = js8_count.Sorter(js8[0])
 
-    def go(text, after=False):
-        return ' '.join(t or '<%s>' % k for k, t, _ in s.sort([(w, False) for w in text.split()], after))
+    def go(text):
+        return ' '.join('<%s>%s' % (k, t or '') if k != 'word' else t for k, t, _ in s.sort([(w, False) for w in text.split()]))
     assert go('KN4CRD VE1ABC/P 4X1AB W1AW DE K1XYZ: 3DA0RS') == '<callsign> <callsign> <callsign> <callsign> DE <callsign> <callsign>'
     assert go('GRID FN84 FN84AB RR73 73') == 'GRID <grid> <grid> RR73 <number>'
-    assert go('GOOD MORNING DAVE, COPY YOU') == 'GOOD MORNING <name> COPY YOU'
-    assert go('MY NAME IS MIKE AND QTH') == 'MY NAME IS <name> AND QTH'
-    assert go('JOHN SMITH HERE', True) == '<name> <name> HERE'
-    assert go('VE1ABC BOB THE ANTENNA') == '<callsign> <name> THE ANTENNA'
+    assert go('GOOD MORNING DAVE, COPY YOU') == 'GOOD MORNING DAVE COPY YOU'
+    assert go('VE1ABC SOLAR PANEL WORKING') == '<callsign> SOLAR PANEL WORKING'
+    assert go('VE1ABC BOB IS IN THE ANTENNA') == '<callsign> BOB IS IN THE ANTENNA'
     assert go('KILO NOVEMBER 4 CHARLIE ROMEO DELTA') == ' '.join(['<spelled>'] * 6)
     assert go('K N 4 C R D') == ' '.join(['<spelled>'] * 6)
-    assert go('KN4... BOB') == '<cut> <name>'
-    assert go('AT BOB@GMAIL.COM 5551234 IC7300 100MW') == 'AT <not_in_list> <number> <mixed> 100MW'
+    assert go('KN4... BOB') == '<cut> BOB'
+    assert go('AT BOB@GMAIL.COM 5551234 IC7300 100MW') == 'AT <not_in_list>BOB@GMAIL.COM <number> <mixed> 100MW'
     assert go('@SOMEGRP @ALLCALL') == '<group> @ALLCALL'
 
 
@@ -270,6 +291,8 @@ def test_schedule():
         with pytest.raises(SystemExit):
             listen.Schedule(bad + '\n')
     listen.Schedule(open(os.path.join(HERE, 'listen-schedule.txt')).read())
+    net = listen.Schedule('Mon 0055-0235 7.107 normal,slow\n0000-2400 7.078 normal,slow\n')      # a net opens in its first submode
+    assert [net.at(MON0 + 60 * m)[1] for m in (0, 54, 55, 114, 115, 154, 155, 180)] == [0, 0, 0, 0, 3, 3, 0, 3]
 
 
 # --- the link ---------------------------------------------------------------------------------------------------------
@@ -337,13 +360,30 @@ def test_link_gone_for_good_then_restore(rig):
     assert 'NOT AS FOUND' in open(g.out + '/hourly.txt').read()
     g.radio.later(g.radio.plug)
     until(lambda: os.path.exists(g.a.port))
-    g.a.restore = True
-    g.new()
+    g.new(restore=True)
     g.go()
     assert g.ended() == 0
     as_found(g)
 
 
+def lock_never_lifted(g):
+    """no later run, its clean end or --restore turns TX lock off after a doubt"""
+    r, n = g.radio, len(g.radio.got)
+    r.st['flags'] = 0
+    for i in listen.OFF_ROWS:
+        r.rows[i] = 0
+    g.new(restore=True)
+    g.go()
+    g.ended()
+    assert r.rows[listen.TX_LOCK] == 1
+    g.new()
+    g.go()
+    g.listening()
+    assert g.stop() == 0 and r.rows[listen.TX_LOCK] == 1
+    assert LOCK_OFF not in [p for m, p in r.got[n:] if m == T.SET_VALUE]
+
+
+LOCK_OFF = oproto.encode_payload(T.SET_VALUE, dict(item=listen.TX_LOCK, value=0))
 KEYUPS = {'state': lambda r: (r.st.update(flags=1), r.state()), 'tx_state': lambda r: r.raw(listen.TX_STATE, bytes(24)),
           'ptt': lambda r: r.push(T.PTT_STATE, on=1, reason=0, txcheck=0), 'js8': lambda r: r.js8tx(run=1)}
 
@@ -354,13 +394,11 @@ def test_key_up_stops_the_run(rig, how):
     g.go()
     g.listening()
     g.radio.later(lambda: KEYUPS[how](g.radio))
-    if how == 'state':                      # it unkeys on the stop this program sends
-        until(lambda: g.sent(T.PTT))
-        g.radio.st['flags'] = 0
     assert g.ended() == 3
     assert b'\0' in g.sent(T.PTT) and b'\0\0\0' in g.sent(T.JS8_SEND)
     assert g.radio.rows[listen.TX_LOCK] == 1 and g.radio.st['rx_hz'] == HOME['rx_hz']
-    assert 'TX lock is left on' in open(g.out + '/hourly.txt').read() and os.path.exists(g.out + '/found.json')
+    assert 'TX lock is left on' in open(g.out + '/hourly.txt').read()
+    lock_never_lifted(g)
     never_keys(g)
 
 
@@ -374,15 +412,13 @@ def test_tx_lock_refused(rig, how):
     assert 'TX lock' in open(g.out + '/hourly.txt').read()
 
 
-@pytest.mark.parametrize('row', list(listen.OFF_ROWS) + ['auto', 'gone', 'keyed'])
+@pytest.mark.parametrize('row', list(listen.OFF_ROWS) + ['auto', 'gone'])
 def test_anything_that_may_key_refuses(rig, row):
     g = rig()
     if row == 'auto':
         g.radio.auto = 1
     elif row == 'gone':
         del g.radio.rows[listen.VOX]
-    elif row == 'keyed':
-        g.radio.st['flags'] = 1
     else:
         g.radio.rows[row] = 1
     g.go()
@@ -444,13 +480,355 @@ def test_hourly_and_daily_lines(rig):
     until(lambda: os.path.exists(g.out + '/daily.txt'))
     g.radio.rows[listen.VOX] = 1            # turned on at the radio: the hourly check sees it
     assert g.ended() == 2
-    as_found(g)
+    as_found(g, lock=1)
     assert re.search(r'supply 13\.8-13\.8 V, PA 25 C at most, 0 frames', open(g.out + '/hourly.txt').read())
     assert '2026-12-21: ' in open(g.out + '/daily.txt').read()
 
 
-def test_callsigns_grids_and_names_are_never_in_the_output(rig, capfd):
-    """Whole messages go through the pty; no file and no printed line holds a call, a grid, a name or a message."""
+# --- review-360 -------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('ends', [False, True])
+def test_h1_found_transmitting_after_a_lost_link(rig, ends):
+    """an unkey at once, and TX lock stays on, also when the key-up ends just as it is seen"""
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        old(m, seq, f)
+        if ends and m == T.STATE_GET and r.opens > 1:
+            r.st['flags'] = 0
+    r.answer = answer
+    r.later(lambda: (r.st.update(flags=1), r.drop()))
+    until(lambda: r.opens == 2)
+    n = len(r.got)
+    assert g.ended() == 3
+    after = [m for m, _ in r.got[n:]]
+    assert T.PTT in after and T.CONTROL not in after[:after.index(T.PTT)] and T.SET_VALUE not in after[:after.index(T.PTT)]
+    assert not r.st['flags'] & 1 and r.rows[listen.TX_LOCK] == 1 and r.st['rx_hz'] == HOME['rx_hz']
+    r.answer = old
+    lock_never_lifted(g)
+
+
+def test_h1_found_transmitting_at_the_start(rig):
+    g = rig()
+    g.radio.st['flags'] = 1
+    g.go()
+    assert g.ended() == 3
+    assert g.sent(T.PTT) and not g.radio.st['flags'] & 1
+    assert not g.sent(T.STATE_SET) and not g.sent(T.SET_VALUE)      # nothing else was changed
+    assert 'as found' not in open(g.out + '/hourly.txt').read()
+
+
+def test_h1_keyed_while_being_put_back(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.STATE_SET:
+            r.st['flags'], r.answer = 1, old
+        old(m, seq, f)
+    r.answer = answer
+    assert g.stop() == 3
+    assert g.sent(T.PTT) and not r.st['flags'] & 1 and r.rows[listen.TX_LOCK] == 1
+    lock_never_lifted(g)
+
+
+def test_h1_the_link_drops_with_the_key_up(rig):
+    """USB goes as it keys, before the unkey could be sent: it goes back for it"""
+    g = rig()
+    g.go()
+    g.listening()
+    r = g.radio
+    r.unkeys = False
+    r.later(lambda: (r.st.update(flags=1), r.state()))
+    until(lambda: g.sent(T.PTT))
+    r.later(lambda: (setattr(r, 'unkeys', True), r.drop()))
+    assert g.ended() == 3
+    assert r.opens == 2 and not r.st['flags'] & 1 and r.rows[listen.TX_LOCK] == 1
+    lock_never_lifted(g)
+
+
+def test_h1_a_start_refused_puts_nothing_back(rig):
+    """an old found.json, and VOX on since: TX lock isn't touched, and --restore leaves it on too while VOX is on"""
+    g = rig()
+    json.dump(dict(HOME, decoding=1, tx_lock=0), open(g.out + '/found.json', 'w'))
+    g.radio.rows.update({listen.TX_LOCK: 1, listen.VOX: 1})
+    g.new()
+    g.go()
+    assert g.ended() == 2
+    assert not g.sent(T.STATE_SET) and not g.sent(T.SET_VALUE) and os.path.exists(g.out + '/found.json')
+    g.new(restore=True)
+    g.go()
+    g.ended()
+    assert g.radio.rows[listen.TX_LOCK] == 1 and 'VOX is on' in open(g.out + '/hourly.txt').read()
+
+
+def test_a_fault_here_leaves_tx_lock_on(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    g.r.limits = lambda: 1 / 0
+    assert g.ended() == 1
+    as_found(g, lock=1)
+
+
+def test_m1_a_closed_session_is_opened_again(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    n = len(g.sent(T.HELLO))
+    g.radio.later(g.radio.close_session)
+    until(lambda: len(g.sent(T.HELLO)) > n and g.r.tuned and g.radio.up, 5)
+    assert g.r.drops == 1 and g.radio.rows[listen.TX_LOCK] == 1
+    assert g.stop() == 0
+    as_found(g)
+
+
+def test_m1_a_closed_session_at_the_stop(rig):
+    """the PC slept, then STOP: the session is opened again to put the radio back"""
+    g = rig()
+    g.r.POLL = 60
+    g.go()
+    g.listening()
+    g.radio.close_session()
+    assert g.stop() == 0
+    as_found(g)
+
+
+@pytest.mark.parametrize('what', ['dial', 'mode', 'lock', 'decoder', 'filter', 'vox'])
+def test_m2_a_person_used_the_radio_while_the_link_was_down(rig, what):
+    g = rig()
+    g.go()
+    g.listening()
+    until(lambda: g.r.left)
+    r = g.radio
+
+    def person():
+        {'dial': lambda: r.st.update(rx_hz=14250000, tx_hz=14250000), 'mode': lambda: r.st.update(mode=0),
+         'lock': lambda: r.rows.update({listen.TX_LOCK: 0}), 'decoder': lambda: r.rows.update({listen.DECODING: 1}),
+         'filter': lambda: r.st.update(filter_hz=500), 'vox': lambda: r.rows.update({listen.VOX: 1})}[what]()
+        r.drop()
+    r.later(person)
+    until(lambda: r.opens == 2)
+    n, st, rows = len(r.got), dict(r.st), dict(r.rows)
+    assert g.ended() == 2
+    assert (r.st, r.rows) == (st, rows)
+    assert not [m for m, _ in r.got[n:] if m in (T.STATE_SET, T.SET_VALUE, T.JS8_CTL, T.FT8_CLOCK)]
+    assert ('VOX is on' if what == 'vox' else 'changed at the radio') in open(g.out + '/hourly.txt').read()
+
+
+def test_m2_a_drop_in_the_middle_of_a_tune_is_no_person(rig):
+    g = rig(schedule='0000-0100 7.078 normal\n0000-2400 14.078 fast\n')
+    g.go()
+    g.listening((7078000, 0))
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.JS8_CTL:                  # the dial went, the decoder didn't
+            r.answer = old
+            r.drop()
+        else:
+            old(m, seq, f)
+    r.answer = answer
+    g.t = MON0 + 3600
+    g.listening((14078000, 1))
+    assert g.r.drops == 1 and g.stop() == 0
+    as_found(g)
+
+
+def test_a_radio_used_since_a_crash_is_found_anew(rig):
+    """a crash, then somebody used the radio: the next run puts back what it finds then, not the old dial"""
+    g = rig()
+    json.dump(dict(HOME, decoding=1, tx_lock=0, last=dict(rx_hz=[7078000], mode=[1], decoding=[3])), open(g.out + '/found.json', 'w'))
+    g.radio.st.update(rx_hz=5000000, tx_hz=5000000)
+    g.new()
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    assert g.radio.st['rx_hz'] == 5000000 and g.radio.rows[listen.TX_LOCK] == 0
+
+
+@pytest.mark.parametrize('row', list(listen.OFF_ROWS) + ['auto'])
+def test_m3_switched_on_during_a_run(rig, row):
+    g = rig()
+    g.go()
+    g.listening()
+    r = g.radio
+    r.later((lambda: (setattr(r, 'auto', 1), r.js8tx())) if row == 'auto' else lambda: r.switch(row))
+    assert g.ended() == 2
+    as_found(g, lock=1)
+    said = open(g.out + '/hourly.txt').read()
+    assert 'TX lock is left on' in said and ("JS8's automatic replies" if row == 'auto' else listen.OFF_ROWS[row]) in said
+    r.auto = 0
+    lock_never_lifted(g)
+
+
+def test_m3_vox_switched_on_without_a_push(rig):
+    g = rig()
+    g.r.CHECK = 0.2
+    g.go()
+    g.listening()
+    g.radio.rows[listen.VOX] = 1
+    assert g.ended() == 2
+    as_found(g, lock=1)
+
+
+def test_m6_a_turn_waits_for_a_message(rig):
+    g = rig(schedule='0000-2400 7.078 turbo,normal\n')
+    g.r.GAP = 1000
+    g.go()
+    g.listening((7078000, 2))
+    frames, text = frames_of('Signal report 559')
+    r, one = g.radio, lambda i, f: dict(slot=100 + i, sub=2, flags=1, lines=[dict(snr=-7, dt_cs=0, hz=1000, bits=f[1], text=f[0])])
+    r.later(lambda: r.push(T.JS8_LIST, **one(0, frames[0])))
+    until(lambda: g.r.counts.total.get('frames'))
+    g.t = MON0 + 900                        # the next turn
+    time.sleep(0.5)
+    assert g.r.cur == (7078000, 2)
+    r.later(lambda: [r.push(T.JS8_LIST, **one(i, f)) for i, f in enumerate(frames) if i])
+    g.listening((7078000, 0))
+    assert g.r.counts.total['frames'] == len(frames)
+    assert g.stop() == 0
+
+
+def test_m6_a_schedule_line_waits_a_while_only(rig):
+    g = rig(schedule='0000-0100 7.078 normal\n0000-2400 14.078 normal\n')
+    g.r.GAP, g.r.LINE_HOLD = 1000, 0.5
+    g.go()
+    g.listening((7078000, 0))
+    chars, bits = frames_of('Signal report 559')[0][0]
+    g.radio.later(lambda: g.radio.push(T.JS8_LIST, slot=1, sub=0, flags=1, lines=[dict(snr=-7, dt_cs=0, hz=1000, bits=bits, text=chars)]))
+    until(lambda: g.r.counts.total.get('frames'))
+    g.t = MON0 + 3600
+    g.listening((14078000, 0))
+    assert g.stop() == 0 and g.r.counts.total['messages_cut_by_the_schedule'] == 1
+
+
+def test_l1_an_old_found_and_a_radio_without_js8(rig):
+    g = rig()
+    json.dump(dict(HOME, decoding=1, tx_lock=0), open(g.out + '/found.json', 'w'))
+    g.radio.caps = 3
+    g.new()
+    g.go()
+    assert g.ended() == 2 and os.path.exists(g.out + '/found.json')
+
+
+def test_l2_a_full_disk_at_a_lost_link(rig, monkeypatch):
+    g = rig()
+    g.go()
+    g.listening()
+
+    def full(*_):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(g.r.counts, 'save', full)
+    g.radio.later(g.radio.drop)
+    until(lambda: g.radio.opens == 2 and g.r.tuned and g.radio.up)
+    assert g.stop() == 0
+    as_found(g)
+
+
+# --- the messages kept ------------------------------------------------------------------------------------------------
+def test_keep_messages(rig):
+    """each message whole, with its frames; off unless asked for"""
+    g = rig(keep_messages=True)
+    g.go()
+    g.listening()
+    frames, text = frames_of('Signal report 559')
+    short = text.replace('DIPOLE', '?')
+    g.radio.later(lambda: g.radio.message(frames, short, **{'from': 'KN4CRD', 'to': 'VE1ABC'}))
+    g.radio.later(lambda: g.radio.message([], 'CQ DX FN84', slot=902, flags=3, grid='FN84', **{'from': 'W1AW'}))
+    until(lambda: g.r.counts.total.get('messages') == 2)
+    assert g.stop() == 0
+    got = list(js8_keep.read(g.out + '/messages-2026-12-21.jsonl'))
+    assert len(got) == 2 and os.stat(g.out + '/messages-2026-12-21.jsonl').st_mode & 0o077 == 0
+    m = got[0]
+    assert m['frames'] == [[100 + i, 1000, -7, b, c] for i, (c, b) in enumerate(frames)]
+    assert (m['utc'], m['dial'], m['submode'], m['hz'], m['snr'], m['from'], m['to']) == ('2026-12-21T00:00:00Z', 7078000, 'normal', 1000, -7, 'KN4CRD', 'VE1ABC')
+    assert (m['text'].rstrip(), m['radio_text'], m['release']) == (text.rstrip(), short, 'dev')
+    assert got[1]['text'] is None and got[1]['radio_text'] == 'CQ DX FN84'
+
+
+def test_nothing_is_kept_unless_asked(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    g.radio.later(lambda: g.radio.message([], 'HI BOB', **{'from': 'W1AW'}))
+    until(lambda: g.r.counts.total.get('messages') == 1)
+    assert g.stop() == 0 and not glob.glob(g.out + '/messages*')
+
+
+def test_keeper_days_crashes_and_a_full_disk(tmp_path):
+    d, said = str(tmp_path), []
+    with open(d + '/messages-2026-12-20.jsonl', 'w') as f:
+        f.write('{"a": 1}\n{"a": 2}\n{"a": 3, "te')                 # a crash in the middle of a line
+    with open(d + '/messages-2026-12-21.jsonl', 'w') as f:
+        f.write('{"a": 4}\n{"a"')
+    k = js8_keep.Keeper(d, 0, said.append)
+    k.add('2026-12-21', {'a': 5, 'text': 'caf\u00e9 \n'})
+    k.close()
+    assert [m['a'] for m in js8_keep.read(d + '/messages-2026-12-20.jsonl.gz')] == [1, 2]
+    assert [m['a'] for m in js8_keep.read(d + '/messages-2026-12-21.jsonl')] == [4, 5]
+    assert not os.path.exists(d + '/messages-2026-12-20.jsonl') and not glob.glob(d + '/*.new')
+    k.add('2026-12-22', {'a': 6})           # the day is over
+    k.close()
+    assert [m['a'] for m in js8_keep.read(d + '/messages-2026-12-21.jsonl.gz')] == [4, 5] and not said
+    full = js8_keep.Keeper(d, 10 ** 18, said.append)
+    assert not full.add('2026-12-22', {'a': 7}) and not full.add('2026-12-22', {'a': 8}) and len(said) == 1
+    full.floor = 0
+    assert not full.add('2026-12-22', {'a': 9})
+    full.look_again()
+    assert full.add('2026-12-22', {'a': 10})
+    full.close()
+    assert [m['a'] for m in js8_keep.read(d + '/messages-2026-12-22.jsonl')] == [6, 10]
+    # a day packed before a crash could remove it: the same content isn't kept twice, other content is never lost
+    for day, text in (('2026-12-01', '{"a": 1}\n'), ('2026-12-02', '{"a": 2}\n')):
+        with gzip.open(d + '/messages-%s.jsonl.gz' % day, 'wt') as f:
+            f.write('{"a": 1}\n')
+        with open(d + '/messages-%s.jsonl' % day, 'w') as f:
+            f.write(text)
+    k = js8_keep.Keeper(d, 0, said.append)
+    k.add('2026-12-22', {'a': 11})
+    k.close()
+    assert not os.path.exists(d + '/messages-2026-12-01.jsonl')
+    assert [m['a'] for m in js8_keep.read(d + '/messages-2026-12-02.jsonl')] == [2]
+
+
+def test_a_full_disk_stops_the_keeping_not_the_listening(rig):
+    g = rig(keep_messages=True, keep_free=10 ** 9)
+    g.go()
+    g.listening()
+    for i in range(2):
+        g.radio.later(lambda i=i: g.radio.message([], 'HI BOB', slot=i, **{'from': 'W1AW'}))
+    until(lambda: g.r.counts.total.get('messages') == 2)
+    assert g.stop() == 0 and not glob.glob(g.out + '/messages*')
+    assert g.counts()['by_hour']['40m 00']['messages_not_kept'] == 2
+
+
+def test_nothing_here_can_send_what_it_hears():
+    """the tool's own files import nothing that reaches a network or another program"""
+    ok = set('argparse datetime fcntl gzip json os re select shutil signal struct sys termios threading time tty hashlib js8_count js8_keep gen_tables pmr171'.split())
+    for name in ('listen.py', 'js8_count.py', 'js8_keep.py'):
+        with open(os.path.join(HERE, name), encoding='utf-8') as f:
+            text = f.read()
+        for n in ast.walk(ast.parse(text)):
+            for mod in [a.name for a in n.names] if isinstance(n, ast.Import) else [n.module] if isinstance(n, ast.ImportFrom) else []:
+                assert mod.split('.')[0] in ok, (name, mod)
+        assert not re.search(r'os\.(system|popen|exec|spawn|posix_spawn)|__import__|importlib', text)
+
+
+def test_the_output_never_goes_in_a_repository(tmp_path):
+    os.makedirs(tmp_path / 'repo' / '.git')
+    with pytest.raises(SystemExit, match='repository'):
+        listen.main(['--port', '/dev/null', '--schedule', os.path.join(HERE, 'listen-schedule.txt'), '--out', str(tmp_path / 'repo' / 'a')])
+    assert not os.path.exists(tmp_path / 'repo' / 'a')
+
+
+def test_the_counts(rig, capfd):
+    """Whole messages through the pty: names and words off the list are words, calls and grids are counted by kind, and
+    no message's text is printed."""
     g = rig()
     g.go()
     g.listening()
@@ -460,22 +838,64 @@ def test_callsigns_grids_and_names_are_never_in_the_output(rig, capfd):
             frames, text = frames_of(start)
             r.later(lambda a=frames, t=text, w=who, s=100 + 20 * n: r.message(a, t, slot=s, **{'from': w}))
             n += 1
-    r.later(lambda: r.message([], 'HI BOB KN4CRD ?', slot=900, to='VE1ABC', **{'from': 'KN4CRD'}))      # the radio's text alone
+    r.later(lambda: r.message([], 'HI BOB KN4CRD ? ZORBLAX', slot=900, to='VE1ABC', **{'from': 'KN4CRD'}))      # the radio's text alone
     r.later(lambda: r.message([], '', slot=901, cmd=25, num=-12, to='VE1ABC', **{'from': 'KN4CRD'}))
     r.later(lambda: r.message([], 'CQ DX FN84', slot=902, flags=3, grid='FN84', **{'from': 'KN4CRD'}))
     until(lambda: g.r.counts.total.get('messages') == n + 3)
     assert g.stop() == 0
     c = g.counts()
-    seen = capfd.readouterr().out + capfd.readouterr().err + ''.join(open(f).read() for f in glob.glob(g.out + '/*'))
-    for bad in ('KN4CRD', 'VE3XYZ', 'W1AW', 'VE1ABC', 'K1XYZ', 'FN84', 'MIKE', 'BOB', 'DAVE'):
-        assert bad not in seen.upper(), bad
+    seen = capfd.readouterr()
+    for bad in ('KN4CRD', 'FN84', 'BOB', 'DIPOLE', 'DAVE'):
+        assert bad not in (seen.out + seen.err).upper(), bad
     h = c['by_hour']['40m 00']
     assert h['reports'] == {'-12': 1} and h['commands'] == {'SNR': 1} and h['cq'] == 1
-    assert h['kinds']['callsign'] == 7 and h['kinds']['name'] >= 10 and h['kinds']['grid'] == 3
-    assert c['words']['ANTENNA'] == {'n': 3, '?': 0, 'by': {'40m 00': 3}}
+    assert h['kinds']['callsign'] == 7 and h['kinds']['grid'] == 3 and 'name' not in h['kinds']
+    assert c['words']['ANTENNA'] == {'n': 3, '?': 0, 'by': {'40m 00': 3}, 'stations': 3, 'repeat': 0, 'relay': 0}
+    assert c['words']['DAVE']['n'] == 3 and c['words']['BOB']['n'] == 4 and c['other_words']['ZORBLAX']['n'] == 1
+    assert not [w for t in ('words', 'other_words') for w in c[t] if js8_count.CALL.fullmatch(w)]
     assert c['pairs']['DIPOLE AT'] == {'40m 00': 3}                 # from three stations
     assert h['frames'] > n and h['heard_snr']['-7'] == h['frames']
     assert 'not_counted' not in h
+    # L5: with no frames a "?" may be a real question mark, so it isn't counted as a word shown so
+    assert 'words_shown_as_?' not in h and h['kinds']['unread'] == 1
+
+
+def test_m5_stations_repeats_and_relays(js8, tmp_path):
+    p = str(tmp_path / 'c.json')
+    c = js8_count.Counts(p, *js8)
+
+    def msg(who, text, day='d1'):
+        c.message('40m 00', day, {'sub': 0, 'slot': 0, 'hz': 1000, 'flags': 0, 'cmd': 255, 'num': 0, 'from': who, 'to': 'VE1ABC', 'text': text})
+    for _ in range(20):
+        msg('KN4CRD', 'SOLAR PANEL WORKING')
+    msg('KN4CRD', 'SOLAR POWER')
+    msg('W1AW', 'SOLAR PANEL WORKING *DE* KN4CRD')
+    assert c.d['words']['SOLAR'] == {'n': 2, '?': 0, 'by': {'40m 00': 2}, 'stations': 1, 'repeat': 19, 'relay': 1}
+    c.save()
+    c = js8_count.Counts(p, *js8)           # a restart the same day forgets nothing
+    msg('KN4CRD', 'SOLAR PANEL WORKING')
+    msg('VE3XYZ', 'SOLAR PANEL WORKING')
+    w = c.d['words']['SOLAR']
+    assert (w['n'], w['stations'], w['repeat']) == (3, 2, 20)
+    msg('KN4CRD', 'SOLAR PANEL WORKING', 'd2')
+    assert (w['n'], w['stations'], w['repeat']) == (4, 3, 20)
+    h = c.d['by_hour']['40m 00']
+    assert (h['repeats'], h['relays'], h['messages']) == (20, 1, 25)
+
+
+def test_counts_of_two_releases_do_not_mix(rig):
+    g = rig()
+    for rel in (b'dev-1', b'dev-1', b'dev-2'):
+        g.radio.release = rel
+        g.new()
+        g.go()
+        g.listening()
+        g.radio.later(lambda: g.radio.message([], 'HI BOB', **{'from': 'W1AW'}))
+        until(lambda: g.r.counts.total.get('messages') == 1)
+        assert g.stop() == 0
+    old = json.load(open(g.out + '/counts-dev-1.json'))
+    assert (old['release'], old['by_hour']['40m 00']['messages']) == ('dev-1', 2)
+    assert (g.counts()['release'], g.counts()['by_hour']['40m 00']['messages']) == ('dev-2', 1)
 
 
 def test_words_the_radio_shows_as_a_question_mark(js8, tmp_path):
@@ -486,7 +906,7 @@ def test_words_the_radio_shows_as_a_question_mark(js8, tmp_path):
     for i, (chars, bits) in enumerate(frames):
         c.frames('40m 00', 'd', dict(sub=0, slot=i, lines=[dict(snr=0, hz=1000, bits=bits, text=chars)]))
     c.message('40m 00', 'd', {'sub': 0, 'slot': 0, 'hz': 1000, 'flags': 0, 'cmd': 255, 'num': 0, 'from': 'KN4CRD', 'to': '', 'text': short})
-    assert c.d['words']['DIPOLE'] == {'n': 1, '?': 1, 'by': {'40m 00': 1}}
+    assert c.d['words']['DIPOLE'] == {'n': 1, '?': 1, 'by': {'40m 00': 1}, 'stations': 1, 'repeat': 0, 'relay': 0}
     assert c.d['by_hour']['40m 00']['words_shown_as_?'] == 1
     assert not c.d['pairs'] and c.held                              # one station: no pair is stored
 
@@ -496,11 +916,13 @@ def test_the_command_itself(rig, how):
     """the program as it is started, ended by the STOP file and by a signal"""
     g = rig()
     p = subprocess.Popen([sys.executable, '-I', os.path.join(HERE, 'listen.py'), '--port', g.a.port, '--out', g.out,
-                          '--schedule', os.path.join(HERE, 'listen-schedule.txt')], stdout=subprocess.PIPE, text=True)
+                          '--schedule', os.path.join(HERE, 'listen-schedule.txt'), '--keep-messages', '--keep-free', '0'], stdout=subprocess.PIPE, text=True)
     try:
         until(lambda: g.radio.rows[listen.DECODING] >= listen.JS8_FIRST and g.radio.up, 20)
         second = subprocess.run(p.args, capture_output=True, text=True, timeout=20)
         assert second.returncode and 'another listen.py' in second.stderr
+        sub = g.radio.rows[listen.DECODING] - listen.JS8_FIRST
+        until(lambda: glob.glob(g.out + '/messages-*') or g.radio.later(lambda: g.radio.message([], 'HI BOB', sub=sub)) or time.sleep(0.3))
         if how == 'STOP':
             open(g.out + '/STOP', 'w').close()
         else:
@@ -511,7 +933,9 @@ def test_the_command_itself(rig, how):
     assert p.returncode == 0 and 'The radio is as found.' in out
     as_found(g)
     never_keys(g)
-    assert all(os.stat(g.out + '/' + f).st_mode & 0o077 == 0 for f in ('counts.json', 'hourly.txt', 'daily.txt'))
+    kept = os.path.basename(glob.glob(g.out + '/messages-*.jsonl')[0])
+    assert len(list(js8_keep.read(g.out + '/' + kept))) == 1
+    assert all(os.stat(g.out + '/' + f).st_mode & 0o077 == 0 for f in ('counts.json', 'hourly.txt', 'daily.txt', kept))
 
 
 def test_guard_refuses_what_can_key():
