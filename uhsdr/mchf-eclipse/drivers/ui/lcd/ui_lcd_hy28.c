@@ -2955,7 +2955,7 @@ static uint32_t Pmr171Scr_Rd(unsigned reg) { return *(volatile uint32_t*)(SPI2_B
 static void Pmr171Scr_Wr(unsigned reg, uint32_t v) { *(volatile uint32_t*)(SPI2_BASE + reg) = v; }
 static uint32_t Pmr171Scr_Ms(void) { return HAL_GetTick(); }
 static void Pmr171Scr_Release(void) { GPIO_SetBits(mchf_display.lcd_cs_pio, mchf_display.lcd_cs); }
-static bool Pmr171Scr_Begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
+static int Pmr171Scr_Begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
 {
     uint8_t c[2] = { 0x00, 0x2E }, rx[2];              // RAMRD
     UiLcdHy28_Pmr171_PanelRelease();                   // a pixel write left open: its run waited out, the select up

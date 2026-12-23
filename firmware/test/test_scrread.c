@@ -1,6 +1,7 @@
 /* SCREEN_GET (firmware/devpeek/scrread; docs/protocol.md, 0xD5 and 0xD6), built with PMR171_DEV_PEEK as a development
  * image is: the read over a stand-in SPI2 and ST7789V, clock by clock on the panel's side, and the next draw after it;
  * the windows refused; the rows a key page left; the messages. */
+#include <stdbool.h>
 #include "scrread.h"
 #include "oproto.h"
 #include <stdio.h>
@@ -116,7 +117,7 @@ static void wr(unsigned r, uint32_t v)
 }
 static bool cmd_fails;
 static void window(unsigned x0, unsigned x1, unsigned y0, unsigned y1) { P.x0 = P.x = x0; P.x1 = x1; P.y0 = P.y = y0; P.y1 = y1; P.clk = 0; }
-static bool begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
+static int begin(unsigned x0, unsigned x1, unsigned y0, unsigned y1)
 {
     if (S.cr1 & SPE) BAD("begun with SPI2 on");
     window(x0, x1, y0, y1);

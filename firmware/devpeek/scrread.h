@@ -5,8 +5,7 @@
 #ifndef SCRREAD_H
 #define SCRREAD_H
 
-#include <stdbool.h>
-#include <stdint.h>
+#include <stdint.h>   /* and no stdbool.h: the fork's own bool is another type (tools/check-boolorder.py) */
 
 #define DPK_SCR_W      320u
 #define DPK_SCR_H      240u
@@ -36,16 +35,16 @@ uint8_t dpk_scr_check(unsigned x, unsigned y, unsigned w, unsigned h, unsigned m
  * with a key or a passphrase. Told of every window opened on the panel. */
 typedef struct { uint16_t strip[DPK_SCR_H / 8u]; uint8_t secret[DPK_SCR_H]; } dpk_scr_rows_t;
 /* A window was opened for pixels. secret: a key page is up. A row stays secret until a full-width draw covers it. */
-void dpk_scr_drawn(dpk_scr_rows_t *r, unsigned x, unsigned w, unsigned y, unsigned h, bool secret);
-bool dpk_scr_secret(const dpk_scr_rows_t *r, unsigned y, unsigned h);
+void dpk_scr_drawn(dpk_scr_rows_t *r, unsigned x, unsigned w, unsigned y, unsigned h, int secret);
+int dpk_scr_secret(const dpk_scr_rows_t *r, unsigned y, unsigned h);
 /* The draws on the strips rows y to y+h-1 lie in: the same number twice, and none was drawn on in between */
 uint16_t dpk_scr_draws(const dpk_scr_rows_t *r, unsigned y, unsigned h);
 
 typedef struct {
     uint32_t (*rd)(unsigned reg);                  /* SPI2's register at this offset */
     void (*wr)(unsigned reg, uint32_t v);
-    /* the bus idle, the window set, RAMRD sent, data/command high, the select left low: false if SPI2 failed */
-    bool (*begin)(unsigned x0, unsigned x1, unsigned y0, unsigned y1);
+    /* the bus idle, the window set, RAMRD sent, data/command high, the select left low: 0 if SPI2 failed */
+    int (*begin)(unsigned x0, unsigned x1, unsigned y0, unsigned y1);
     void (*release)(void);                         /* the select high: the panel lets go of the data line */
     uint32_t (*ms)(void);
 } dpk_scr_ops_t;

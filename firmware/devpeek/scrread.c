@@ -29,7 +29,7 @@ uint8_t dpk_scr_check(unsigned x, unsigned y, unsigned w, unsigned h, unsigned m
     return DPK_SCR_OK;
 }
 
-void dpk_scr_drawn(dpk_scr_rows_t *r, unsigned x, unsigned w, unsigned y, unsigned h, bool secret)
+void dpk_scr_drawn(dpk_scr_rows_t *r, unsigned x, unsigned w, unsigned y, unsigned h, int secret)
 {
     if (y >= DPK_SCR_H || !h) return;
     const unsigned end = h > DPK_SCR_H - y ? DPK_SCR_H : y + h;
@@ -38,11 +38,11 @@ void dpk_scr_drawn(dpk_scr_rows_t *r, unsigned x, unsigned w, unsigned y, unsign
     else if (x == 0u && w >= DPK_SCR_W) memset(&r->secret[y], 0, end - y);
 }
 
-bool dpk_scr_secret(const dpk_scr_rows_t *r, unsigned y, unsigned h)
+int dpk_scr_secret(const dpk_scr_rows_t *r, unsigned y, unsigned h)
 {
     for (unsigned i = y; i < y + h && i < DPK_SCR_H; i++)
-        if (r->secret[i]) return true;
-    return false;
+        if (r->secret[i]) return 1;
+    return 0;
 }
 
 uint16_t dpk_scr_draws(const dpk_scr_rows_t *r, unsigned y, unsigned h)
@@ -54,14 +54,14 @@ uint16_t dpk_scr_draws(const dpk_scr_rows_t *r, unsigned y, unsigned h)
 
 /* n frames into out. MASRX stops the clock while the FIFO is full, so an interrupt can't overrun it; the run then stays
  * suspended until SUSP is cleared and CSTART set again (seen on the radio, 15 Dec 2026: tools/swd/screen.py). */
-static bool frames(const dpk_scr_ops_t *o, uint32_t cr1, unsigned px, uint8_t *out)
+static int frames(const dpk_scr_ops_t *o, uint32_t cr1, unsigned px, uint8_t *out)
 {
     const uint32_t n = DPK_SCR_WORDS(px), t0 = o->ms();
     uint32_t got = 0, c = 0, rgb = 0;
     const uint32_t end = DPK_SCR_DUMMY / 8u + 3u * px;     /* the bytes that count; a last frame may hold more */
     for (;;) {
         const uint32_t s = o->rd(R_SR);
-        if (s & SR_OVR) return false;
+        if (s & SR_OVR) return 0;
         if (got < n && (s & SR_RXP)) {
             const uint32_t v = o->rd(R_RXDR);
             got++;
@@ -75,8 +75,8 @@ static bool frames(const dpk_scr_ops_t *o, uint32_t cr1, unsigned px, uint8_t *o
             }
             continue;
         }
-        if (got == n && (s & SR_EOT)) return true;
-        if (o->ms() - t0 > DPK_SCR_CAP_MS) return false;
+        if (got == n && (s & SR_EOT)) return 1;
+        if (o->ms() - t0 > DPK_SCR_CAP_MS) return 0;
         if (s & SR_SUSP) {
             o->wr(R_IFCR, SR_SUSP);
             o->wr(R_CR1, cr1 | CR1_CSTART);
@@ -98,7 +98,7 @@ uint8_t dpk_scr_read(const dpk_scr_ops_t *o, unsigned x, unsigned y, unsigned w,
     o->wr(R_IFCR, SR_FLAGS);
     o->wr(R_CR1, on);
     o->wr(R_CR1, on | CR1_CSTART);
-    const bool ok = frames(o, on, w * h, out);
+    const int ok = frames(o, on, w * h, out);
     if (!ok) {                                             /* stop the clock before SPI2 goes off */
         const uint32_t t0 = o->ms();
         o->wr(R_CR1, on | CR1_CSUSP);
