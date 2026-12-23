@@ -2,8 +2,11 @@
 """PEEK's refusal lists, checked in the built image: tools/check-pmr171-layout.sh runs this on a development image.
 
 The image's own list (dpk_no_all: address and length, up to the entry of length 0, as PEEK walks it) is read from the
-ELF, and its statics with their types from the debug information, so a renamed or moved static (LTO) is followed. tools/devpeek-secrets.txt says what must be refused:
-the types, the statics that are plain bytes, and the files where every buffer is refused or named with a reason.
+ELF, and its statics with their types from the debug information, so a renamed or moved static (LTO) is followed.
+tools/devpeek-secrets.txt says what must be refused: the types; and, in each file that handles secrets, every static but
+those it names as open, with a reason, so a new or renamed one fails whatever its type or size. A source file that
+includes a key or cipher header, itself or through another header, must be in that list too: the sources are found by the
+debug information and read, so the tree the image was built from must still be there.
 
 Usage: devpeek-secrets.py ELF [--names FILE] [--list]     (--list: every static in RAM with its file and type)
 Exit 0: all refused. 1: something isn't, each on a line. 2: the image or the names can't be read.
@@ -16,7 +19,8 @@ import subprocess
 import sys
 
 RAM = ((0x20000000, 0x20020000), (0x24000000, 0x24080000), (0x30000000, 0x30048000), (0x38000000, 0x38010000))
-BUF_MIN = 16   # bytes: a static of bytes or characters this long, in a "file" of the names, is refused or open
+INCLUDE = re.compile(rb'^[ \t]*#[ \t]*include[ \t]*[<"]([^>"\n]+)[>"]', re.M)
+SUFFIX = re.compile(r"(\.lto_priv|\.\d+)+$")   # what the compiler and LTO add to a name
 
 
 def in_ram(a):
@@ -71,7 +75,7 @@ class Elf:
 
 
 DIE = re.compile(r"\s*<([0-9a-f]+)><([0-9a-f]+)>: Abbrev Number: \d+ \(DW_TAG_(\w+)\)")
-ATT = re.compile(r"\s*<[0-9a-f]+>\s+DW_AT_(name|type|abstract_origin|specification|location|byte_size|upper_bound|count)\s*: (.*)")
+ATT = re.compile(r"\s*<[0-9a-f]+>\s+DW_AT_(name|type|abstract_origin|specification|location|comp_dir|upper_bound|count)\s*: (.*)")
 REF = re.compile(r"<0x([0-9a-f]+)>")
 KEEP = {"compile_unit", "variable", "member", "typedef", "const_type", "volatile_type", "array_type", "subrange_type",
         "structure_type", "union_type", "base_type", "enumeration_type", "pointer_type", "restrict_type", "atomic_type"}
@@ -167,29 +171,87 @@ class Types:
         v = c[1].get("count") or c[1].get("upper_bound", "")
         return "?" if not v.isdigit() else v if "count" in c[1] else str(int(v) + 1)
 
-    def is_bytes(self, t):
-        """An array (or arrays of arrays) of 1-byte numbers or characters"""
-        arr = False
-        while t is not None and t[0] in ("array_type", "typedef", "const_type", "volatile_type"):
-            arr = arr or t[0] == "array_type"
-            t = self.ref(t, "type")
-        return arr and t is not None and t[0] == "base_type" and t[1].get("byte_size", "") == "1"
+    def units(self):
+        """(directory, source) of every compiled file"""
+        return [(self.text(d, "comp_dir"), self.text(d)) for d in self.die.values() if d[0] == "compile_unit"]
+
+
+def included(path):
+    with open(path, "rb") as f:
+        return {os.path.basename(x.decode("latin-1")) for x in INCLUDE.findall(f.read())}
+
+
+def key_users(units, headers):
+    """({source: a header by which it includes one of the headers}, what is wrong), by the headers' file names. The
+    toolchain's own units, whose directory isn't on this computer, are left out."""
+    src = sorted({os.path.normpath(os.path.join(d, n)) for d, n in units if os.path.isdir(d) and not n.startswith("<")})
+    if not src:
+        return {}, ["no source of the image is on this computer: who includes the key headers can't be checked"]
+    if os.path.commonpath([os.path.dirname(p) for p in src]).count(os.sep) < 2:
+        return {}, ["the image's sources aren't in one tree: who includes the key headers can't be checked"]
+    bad = ["%s: its source isn't there, so what it includes can't be checked" % p for p in src if not os.path.isfile(p)]
+    base = os.path.commonpath([os.path.dirname(p) for p in src])
+    inc = {}   # header's file name: what it includes, over every header of that name
+    for top in {os.path.relpath(p, base).split(os.sep)[0] if os.path.dirname(p) != base else "." for p in src}:
+        for at, dirs, files in os.walk(os.path.join(base, top)):
+            dirs[:] = [d for d in dirs if d not in ("test", "build", ".git")]
+            for f in files:
+                if f.endswith(".h") and os.path.isfile(os.path.join(at, f)):
+                    inc.setdefault(f, set()).update(included(os.path.join(at, f)))
+    bad += ["header %s: not in the sources" % h for h in headers if h not in inc]
+    reach, more = set(headers), True
+    while more:
+        new = {h for h, i in inc.items() if h not in reach and i & reach}
+        reach |= new
+        more = bool(new)
+    r = {}
+    for p in src:
+        if os.path.isfile(p):
+            by = included(p) & reach
+            if by:
+                r[os.path.basename(p)] = min(by)
+    return r, bad
 
 
 def names(path):
-    """The names file: {"type": [name], "static": [(file, name)], "file": [name], "open": {(file, name): reason}}"""
-    r = {"type": [], "static": [], "file": [], "open": {}}
+    """The names file, its lines as it says at its top"""
+    r = {"type": [], "static": [], "header": [], "file": {}, "uses": {}, "open": {}, "nodebug": {}}
+
+    def count(w):
+        """NAME[*N],NAME[*N]...: (name, how many)"""
+        for x in w.split(","):
+            name, _, n = x.partition("*")
+            if not name or (_ and not (n.isdigit() and int(n) > 1)):
+                raise ValueError(x)
+            yield name, int(n or 1)
+
+    def put(d, k, v):
+        if k in d:
+            raise ValueError("twice")
+        d[k] = v
+
     for i, line in enumerate(open(path), 1):
-        w = line.split("#")[0].split(None, 3)
+        w = line.split("#")[0].split()
         if not w:
             continue
-        if w[0] in ("type", "file") and len(w) == 2:
-            r[w[0]].append(w[1])
-        elif w[0] == "static" and len(w) == 3:
-            r["static"].append((w[1], w[2]))
-        elif w[0] == "open" and len(w) == 4:
-            r["open"][w[1], w[2]] = w[3].strip()
-        else:
+        try:
+            if w[0] in ("type", "header") and len(w) == 2:
+                r[w[0]].append(w[1])
+            elif w[0] in ("file", "uses") and len(w) > 2:
+                if w[1] in r["file"] or w[1] in r["uses"]:
+                    raise ValueError("twice")
+                r[w[0]][w[1]] = " ".join(w[2:])
+            elif w[0] == "static" and len(w) == 3:
+                r["static"].append((w[1], w[2]))
+            elif w[0] == "open" and len(w) > 3:
+                for name, n in count(w[2]):
+                    put(r["open"], (w[1], name), n)
+            elif w[0] == "nodebug" and len(w) > 2:
+                for name, n in count(w[1]):
+                    put(r["nodebug"], name, n)
+            else:
+                raise ValueError("?")
+        except ValueError:
             raise ValueError("%s line %d: %s" % (os.path.basename(path), i, line.strip()))
     return r
 
@@ -206,7 +268,7 @@ def check(elf, types, want):
     for p, m in no:
         if size.get(p) != m:
             bad.append("the list's 0x%08x, %d bytes is no whole static" % (p, m))
-    found, by_type, ok = {}, set(), 0
+    found, by_type, ok, seen = {}, set(), 0, {}   # seen: how many of an open name can be read
     for a, (name, unit, t) in sorted(st.items()):
         if not in_ram(a):
             continue
@@ -220,25 +282,44 @@ def check(elf, types, want):
         if whole(a, n):
             ok += 1
         elif (unit, name) in want["open"]:
-            pass
+            seen[unit, name] = seen.get((unit, name), 0) + 1
         elif inside:
             bad.append("%s in %s (%s, %d bytes) holds %s and can be read" % (name, unit, types.name(t), n, inside[0]))
-        elif unit in want["file"] and n >= BUF_MIN and types.is_bytes(t) and (unit, name) not in want["static"]:
-            bad.append("%s in %s (%s) can be read: refuse it, or name it open with the reason" % (name, unit, types.name(t)))
+        elif unit in want["file"] and (unit, name) not in want["static"]:
+            bad.append("%s in %s (%s, %d bytes) can be read: refuse it, or name it open with the reason"
+                       % (name, unit, types.name(t), n))
     for k in want["static"]:
         if k not in found:
             bad.append("%s in %s: not in the image" % (k[1], k[0]))
         for a, n in found.get(k, []):
             if not whole(a, n):
                 bad.append("%s in %s (%d bytes) can be read" % (k[1], k[0], n))
-    for k in want["open"]:
+    for k, n in want["open"].items():
         if k not in found:
             bad.append("open %s in %s: not in the image" % (k[1], k[0]))
+        elif seen.get(k, 0) != n:
+            bad.append("open %s in %s: %d can be read, the names file says %d" % (k[1], k[0], seen.get(k, 0), n))
+    plain = {}   # a static the debug information doesn't know: its file and type can't be looked up
+    for a, n, name in elf.syms:
+        if n and in_ram(a) and a not in st and not whole(a, n):
+            name = SUFFIX.sub("", name)
+            plain[name] = plain.get(name, 0) + 1
+    for name in sorted(plain.keys() | want["nodebug"].keys()):
+        n, m = plain.get(name, 0), want["nodebug"].get(name, 0)
+        if n != m:
+            bad.append("%s: %d with no debug information can be read, the names file says %d" % (name, n, m))
     for x in want["type"]:
         if x not in by_type:
             bad.append("type %s: no static of it in the image" % x)
-    units = {os.path.basename(types.text(d)) for d in types.die.values() if d[0] == "compile_unit"}
-    bad += ["file %s: not in the image" % u for u in want["file"] if u not in units]
+    units = types.units()
+    have = {os.path.basename(n) for _, n in units}
+    bad += ["file %s: not in the image" % u for u in list(want["file"]) + list(want["uses"]) if u not in have]
+    users, wrong = key_users(units, want["header"]) if want["header"] else ({}, [])
+    bad += wrong
+    for u, h in sorted(users.items()):
+        if u not in want["file"] and u not in want["uses"]:
+            bad.append("%s includes %s, a key or cipher header or one that leads to it, and isn't in the names file" % (u, h))
+    bad += ["uses %s: it includes no key or cipher header" % u for u in want["uses"] if u in have and u not in users]
     return bad, ok
 
 

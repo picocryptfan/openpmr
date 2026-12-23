@@ -149,8 +149,8 @@ static uint8_t linked_s, linked_af;
 static ks_state_t kscr;        /* the Keys screen (firmware/keyscreen) */
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
-/* PEEK never reads these: the passphrase being typed and the key made from it */
-DPK_NO(kscr);
+/* PEEK never reads these: the passphrase being typed and the key made from it; a point of the power table */
+DPK_NO(kscr); DPK_NO(pt_edit);
 #endif
 static unsigned keys_pct;      /* the percent drawn on the making page */
 

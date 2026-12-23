@@ -537,4 +537,5 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
 DPK_NO(pmr171_eepromcal_img); DPK_NO(pmr171_txcal); DPK_NO(pmr171_hfp); DPK_NO(pmr171_hfp_blk);
 DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
 DPK_NO(pmr171_cpl_raw); DPK_NO(pmr171_txcal_check); DPK_NO(pmr171_txcal_check40); DPK_NO(pmr171_pwr_last);
+DPK_NO(pmr171_pwr_last_set);
 #endif
