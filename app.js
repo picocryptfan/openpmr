@@ -500,7 +500,7 @@
   let chStored = [], chWork = [], chProto = null, chInfo = null, chRadio = null, chPending = null;
   const chSel = new Set();
   const HEAD = { name: 'Name', rx_hz: 'RX MHz', tx_hz: 'TX MHz', mode: 'Mode', tx_tone: 'TX tone', rx_tone: 'RX tone', tx_dcs: 'TX DCS',
-    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip' };
+    rx_dcs: 'RX DCS', power: 'Power', skip: 'Skip', txoff: 'TX off' };
   const chSay = t => { ch.why.textContent = t; };
   const full = () => chProto === '1.1';
   const clone = c => Object.assign({}, c);
@@ -532,7 +532,7 @@
     tr.insertCell().append(sel);
     tr.insertCell().textContent = i;
     for (const [k, size, list] of [['name', 10], ['rx_hz', 10], ['tx_hz', 10], ['mode'], ['tx_tone', 5, 'ch-tones'], ['rx_tone', 5, 'ch-tones'],
-      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip']]) {
+      ['tx_dcs', 5], ['rx_dcs', 5], ['power'], ['skip'], ['txoff']]) {
       let el;
       if (k === 'mode' || k === 'power') {
         el = document.createElement('select');
@@ -540,8 +540,8 @@
         else C.powerOptions(chInfo).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
         el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
           : c.power === undefined ? '' : c.power;
-      } else if (k === 'skip') {
-        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & O.CF_SKIP);
+      } else if (k === 'skip' || k === 'txoff') {
+        el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!((c.flags || 0) & (k === 'skip' ? O.CF_SKIP : O.CF_TX_OFF));
       } else {
         el = document.createElement('input'); el.value = shown(c, k); el.size = size;
         if (list) el.setAttribute('list', list);
@@ -615,6 +615,7 @@
     else if (k === 'power' && C.steps(chInfo)) c.power_step = +el.value; // chan-steps
     else if (k === 'power') { if (el.value === '') delete c.power; else c.power = +el.value; }
     else if (k === 'skip') c.flags = ((c.flags || 0) & ~O.CF_SKIP) | (el.checked ? O.CF_SKIP : 0);
+    else if (k === 'txoff') c.flags = ((c.flags || 0) & ~O.CF_TX_OFF) | (el.checked ? O.CF_TX_OFF : 0); // chan-txoff
     else if (k.endsWith('tone')) { const t = toneIn(v); if (Number.isNaN(t)) bad = 'that tone is not in the radio’s 55-tone table.'; else c[k] = t; }
     else { const d = C.dcsOf(v); if (Number.isNaN(d)) bad = 'that is not one of the 104 standard DCS codes, such as D023N.'; else c[k] = d; }
     if (bad) { chSay('Channel ' + i + ': ' + bad); if (el.type !== 'checkbox' && el.tagName === 'INPUT') el.value = shown(chWork[i], k); return; }
