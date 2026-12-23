@@ -3120,7 +3120,7 @@ static void UiDriver_TripNote(void)
         ui_note.up = 0;   // a 1 s note under it is gone
         UiDriver_DrawNote(txt);
     }
-    else if (what == UK_AM_GONE && !ui_note.up)
+    else if (what == UK_AM_GONE && !ui_note.up && !Pmr171MainView_Covered())   // a page over it: its close draws the spectrum
     {
         UiDriver_DisplayMessageStop();   // the spectrum back
     }
