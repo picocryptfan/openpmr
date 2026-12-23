@@ -237,5 +237,5 @@ void    Pmr171Bt_MicDrop(void) { if (started) bt_mic_drop(&bt); }
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: the module's lines and a link's bytes, which may be a KEY_SET */
-const dpk_no_t dpk_no_bt[] = { DPK_NO(rx_buf), DPK_NO(tx_buf), DPK_NO(bt), DPK_NO_END };
+DPK_NO(rx_buf); DPK_NO(tx_buf); DPK_NO(bt);
 #endif

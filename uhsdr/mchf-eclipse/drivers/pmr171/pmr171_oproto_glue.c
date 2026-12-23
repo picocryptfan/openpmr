@@ -918,8 +918,8 @@ static void noise_poll(void)
 
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
-/* PEEK never reads these: a KEY_SET's frame passes through them */
-const dpk_no_t dpk_no_link[] = { DPK_NO(ports), DPK_NO(opq), DPK_NO_END };
+/* PEEK never reads these: a KEY_SET's frame passes through them, the KISS decoders when its start was lost */
+DPK_NO(ports); DPK_NO(opq); DPK_NO(kp);
 #endif
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
 static uint8_t dl_hash_port, dl_hash_seq;
@@ -1012,6 +1012,7 @@ static BANK2_CODE void diag_hash_poll(void)
 static void peek_get(const struct oproto_msg *m, uint8_t seq)
 {
     static uint8_t out[OPROTO_PAYLOAD_MAX];
+    DPK_NO(out);
     struct oproto_msg a = { .type = OP_PEEK_DATA };
     if (P != &ports[0]) { send_error_why(OPE_LINK_REFUSED, OP_PEEK, seq, OPROTO_WHY_NOT_USB); return; }
     const uint8_t why = Pmr171DevPeek_Answer(m->u.peek.data, m->u.peek.len, out, P->link.client_max, &a.u.peek.len);
@@ -1668,6 +1669,9 @@ int Pmr171Oproto_BtKiss(uint8_t b)
 void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n)
 {
     static uint8_t out[KISS_ENC_MAX(OPROTO_PACKET_MAX)];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(out);                                /* an opened message */
+#endif
     if (!inited) return;
     const size_t k = kiss_encode(0, KISS_DATA, f, n, out, sizeof out);
     for (int i = 0; i < OP_PORTS; i++) {

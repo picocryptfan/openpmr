@@ -150,7 +150,7 @@ static ks_state_t kscr;        /* the Keys screen (firmware/keyscreen) */
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
 /* PEEK never reads these: the passphrase being typed and the key made from it */
-const dpk_no_t dpk_no_keyscreen[] = { DPK_NO(kscr), DPK_NO_END };
+DPK_NO(kscr);
 #endif
 static unsigned keys_pct;      /* the percent drawn on the making page */
 

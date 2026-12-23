@@ -4,12 +4,18 @@
 #include <string.h>
 #include "aprs.h"
 #include "ax25.h"
+#ifdef PMR171_DEV_PEEK
+#include "devpeek.h"
+#endif
 
 int aa_rx(aa_store_t *a, const uint8_t *frame, size_t n, const char *mycall, uint32_t now)
 {
     static struct ax25_frame f;
     static struct aprs_pos p;
     static struct aprs_msg m;
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(f); DPK_NO(p); DPK_NO(m);            /* an opened message */
+#endif
     if (!ax25_decode(frame, n, &f) || f.control != 0x03u || !f.has_pid || f.pid != 0xF0u || f.info_len == 0u)
         return AA_RX_NONE;
     char call[12], path[AA_PATH];

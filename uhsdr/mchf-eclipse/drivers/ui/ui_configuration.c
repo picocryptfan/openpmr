@@ -1852,3 +1852,9 @@ uint16_t UiConfiguration_SaveEepromValues(void)
     }
     return retval;
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+/* PEEK never reads these: the stored calibration: the trims and the power table */
+DPK_NO(pmr171_cal_bands); DPK_NO(pmr171_pwrtab);
+#endif

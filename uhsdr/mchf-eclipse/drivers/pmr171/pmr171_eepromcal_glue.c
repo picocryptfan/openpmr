@@ -533,6 +533,8 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
 
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
-/* PEEK never reads these: this unit's calibration */
-const dpk_no_t dpk_no_cal[] = { DPK_NO(pmr171_eepromcal_img), DPK_NO(pmr171_txcal), DPK_NO(pmr171_hfp), DPK_NO(pmr171_hfp_blk), DPK_NO(pmr171_bk_cal), DPK_NO(pmr171_tx_if_raw), DPK_NO(pmr171_tx_if_hz), DPK_NO(pmr171_fm_pa_lvl), DPK_NO(pmr171_cpl_raw), DPK_NO_END };
+/* PEEK never reads these: this unit's calibration, and what is worked out from it */
+DPK_NO(pmr171_eepromcal_img); DPK_NO(pmr171_txcal); DPK_NO(pmr171_hfp); DPK_NO(pmr171_hfp_blk);
+DPK_NO(pmr171_bk_cal); DPK_NO(pmr171_tx_if_raw); DPK_NO(pmr171_tx_if_hz); DPK_NO(pmr171_fm_pa_lvl);
+DPK_NO(pmr171_cpl_raw); DPK_NO(pmr171_txcal_check); DPK_NO(pmr171_txcal_check40); DPK_NO(pmr171_pwr_last);
 #endif

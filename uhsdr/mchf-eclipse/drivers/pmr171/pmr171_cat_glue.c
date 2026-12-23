@@ -1311,3 +1311,9 @@ void Pmr171Cat_SetSplit(int on)
 {
     glue_set_split(on != 0);
 }
+
+#ifdef PMR171_DEV_PEEK
+#include "pmr171_devpeek_glue.h"
+/* PEEK never reads these: USB's bytes, a KEY_SET's when its start was lost */
+DPK_NO(rx_buf); DPK_NO(ctx);
+#endif

@@ -107,6 +107,10 @@ CatInterfaceState CatDriver_GetInterfaceState()
 
 #define CAT_BUFFER_SIZE 256
 __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
+#ifdef PMR171_DEV_PEEK
+#include "../pmr171/pmr171_devpeek_glue.h"
+DPK_NO(cat_buffer);   /* PEEK never reads it, nor the clone's buffers: the link's bytes, a KEY_SET's when its start was lost */
+#endif
 __IO int32_t cat_head = 0;
 __IO int32_t cat_tail = 0;
 
@@ -845,6 +849,9 @@ static void CatDriver_HandleCloneOut()
     static uint16_t blockRpt = 0;
     static uint16_t blockNum = 0;
     static uint8_t buf[256];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(buf);
+#endif
     static uint32_t last_sysclk;
 
     switch (ft817.cloneout_state)
@@ -919,6 +926,9 @@ static void CatDriver_HandleCloneIn()
     static uint16_t blockRpt = 0;
     static uint16_t blockNum = 0;
     static uint8_t buf[256];
+#ifdef PMR171_DEV_PEEK
+    DPK_NO(buf);
+#endif
     static uint8_t blockWant = 0;
     static uint32_t last_sysclk;
 

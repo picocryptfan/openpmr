@@ -925,7 +925,7 @@ static uint32_t pmr171_tab_next;
 #ifdef PMR171_DEV_PEEK
 #include "../../drivers/pmr171/pmr171_devpeek_glue.h"
 /* PEEK never reads these: the settings as stored, the calibration among them, and the last flash word programmed */
-const dpk_no_t dpk_no_store[] = { DPK_NO(pmr171_tab_val), DPK_NO(pmr171_prog_buf), DPK_NO_END };
+DPK_NO(pmr171_tab_val); DPK_NO(pmr171_prog_buf);
 #endif
 volatile uint32_t pmr171_tab_reads __attribute__((used));   /* slots read into the table since boot (SWD, host test) */
 

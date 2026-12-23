@@ -49,6 +49,7 @@ one TXOFF_B2 "bank-2 code in the TX check's chanui_tx_off: chanui_tx_off" "inter
 one PEEK_FN "PEEK in an image that isn't a development build.*dpk_answer" "interrupt|bank 2"
 one PEEK_MARK "PEEK in an image that isn't a development build.*the mark PMR171_DEV_PEEK" "interrupt|bank 2"
 one PEEK_ALL - "PEEK|development" "$tmp/allow-none.txt" -devpeek
+one PEEK_ALL "a secret can be read" "interrupt|bank 2" "$tmp/allow-none.txt" -devpeek
 one CHAN_READ "a development image without PEEK" "interrupt|bank 2" "$tmp/allow-none.txt" -devpeek
 # the check's CHAN_STORE holds every function of the channel manager that calls s_be.store* or write_rec
 list=$(sed -n 's/^CHAN_STORE="\(.*\)"$/\1/p' "$chk")
@@ -57,5 +58,5 @@ writers=$(awk '/^[a-z].*\(/ && !/;[ \t]*$/ { f = $0; sub(/\(.*/, "", f); sub(/.*
 missing=$(for w in $writers; do case "|$list|" in *"|$w|"*) ;; *) echo "$w" ;; esac; done | tr '\n' ' ')
 if [ "$(wc -w <<<"$writers")" -ge 5 ] && [ -z "$missing" ]; then echo "ok CHAN_STORE (the channel manager's $(wc -w <<<"$writers") writers)"
 else echo "FAIL CHAN_STORE: writers found:" $writers "; not in the check: $missing"; fails=$((fails + 1)); fi
-[ $fails -eq 0 ] && echo "bank2 negtest: 24 of 24 ok" || echo "bank2 negtest: $fails of 24 FAILED"
+[ $fails -eq 0 ] && echo "bank2 negtest: 25 of 25 ok" || echo "bank2 negtest: $fails of 25 FAILED"
 exit $((fails > 0))

@@ -8,9 +8,11 @@
 #include <stdint.h>
 
 /* A place whose bytes are never handed out, by its own symbol, so it stays refused wherever the linker puts it. A list
- * ends with n 0. DPK_NO: a variable of the file the list is in. */
+ * ends with n 0. */
 typedef struct { const volatile void *at; uint32_t n; } dpk_no_t;
-#define DPK_NO(v)  { &(v), sizeof (v) }
+/* DPK_NO(v); beside a static, at file scope or in the function that has it, refuses it: the linker script gathers these
+ * into one list (dpk_no_all). tools/devpeek-secrets.py checks that list in the built image against tools/devpeek-secrets.txt. */
+#define DPK_NO(v)  static const dpk_no_t dpk_no_##v __attribute__((used, section(".dpk_no"), aligned(4))) = { &(v), sizeof (v) }
 #define DPK_NO_END { 0, 0 }
 
 typedef struct { uint32_t lo, hi; } dpk_span_t;   /* hi: the first address after it */

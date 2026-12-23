@@ -207,6 +207,7 @@ case $what in
                    fi
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS${PMR171_SCOPE_OLD:+ -DPMR171_SCOPE_OLD}${peek:+ -DPMR171_DEV_PEEK}" "firmware-pmr171$peek" &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171$peek.elf" &&
+                     { [ -z "$peek" ] || "$ROOT/tools/layout-negtest/devpeek-negtest.sh"; } &&
                      "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171$peek.elf" "$legacylist" &&
                      "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171$peek.elf" &&
                      "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171$peek.elf" &&

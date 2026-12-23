@@ -20,6 +20,9 @@ _Static_assert(SAI1_BASE == 0x40015800u && SAI2_BASE == 0x40015C00u && SAI1_Bloc
                && SAI1_Block_B_BASE - SAI1_BASE == 0x24u && offsetof(SAI_Block_TypeDef, SR) == 0x14u
                && offsetof(SAI_Block_TypeDef, DR) == 0x1Cu, "SAI");
 
+/* the end of dpk_no_all, kept after every DPK_NO by the linker script */
+__attribute__((used, section(".dpk_no_end"), aligned(4))) static const dpk_no_t dpk_no_end = DPK_NO_END;
+
 extern uint32_t _ebss;   /* the linker script's: the end of the AXI RAM's variables */
 
 /* At most 8 aligned words with interrupts held (FAULTMASK, as the store's guarded read): one moment's values, and a word
@@ -46,8 +49,7 @@ static int peek_words(uint32_t at, uint32_t *out, unsigned words)
 
 uint8_t Pmr171DevPeek_Answer(const uint8_t *req, uint16_t len, uint8_t *out, uint16_t max, uint16_t *n)
 {
-    static const dpk_no_t *const no[] = { dpk_no_crypt, dpk_no_hop, dpk_no_keyscreen, dpk_no_link, dpk_no_usb, dpk_no_bt,
-                                          dpk_no_cal, dpk_no_store, dpk_no_config, NULL };
+    static const dpk_no_t *const no[] = { dpk_no_all, NULL };
     const dpk_rules_t r = { (uint32_t)&_ebss, no };
     return dpk_answer(&r, peek_words, req, len, out, max, n);
 }
