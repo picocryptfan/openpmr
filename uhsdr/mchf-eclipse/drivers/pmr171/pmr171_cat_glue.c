@@ -391,8 +391,7 @@ static uint8_t mode_to_cat(uint8_t dmod)
 /* scan-remote-stop: 1 when a set to this mode is taken (or is on already), 0 refused: the check ModeApply makes */
 int Pmr171Cat_ModeTaken(const struct cat_rsel *want)
 {
-    return cat_mode_applies(cat_rsel_to_cat(want), RadioManagement_IsApplicableDemodMode(Pmr171Cat_ModeDemod(want->mode)),
-                            ts.iq_freq_mode != FREQ_IQ_CONV_MODE_OFF);
+    return cat_mode_applies(cat_rsel_to_cat(want), 1); // am-fm-translation: FM always, as ModeApply
 }
 
 /* The mode a set leaves: 1 when it moved.  Plain DIGI, no codec, unless a DIGI mode is on already. */

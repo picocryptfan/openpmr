@@ -804,6 +804,9 @@ void Rtty_Modulator_Code2Bits(uint8_t baudot_info)
 	Rtty_BaudotAdd(baudot_info & ~RTTY_CODE_MODE_MASK);
 }
 
+static volatile bool rtty_tx_char; // a character from the queue is going out, not the idle code (above textrx.h, whose stdbool.h changes bool)
+bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
+
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 #include "textrx.h"
 // sideband-free round 4: tx_dds[0] is space's tone, the higher audio one, tx_dds[1] mark's; mark goes out as the
@@ -823,9 +826,6 @@ void Rtty_Modulator_StartTX()
 	rtty_tx.char_mode = RTTY_MODE_LETTERS;
 	Rtty_Modulator_Code2Bits(RTTY_LETTER_CODE);
 }
-
-static volatile bool rtty_tx_char; // a character from the queue is going out, not the idle code
-bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
 
 const char rtty_test_string[] = " --- UHSDR FIRMWARE RTTY TX TEST DE DB4PLE --- ";
 
