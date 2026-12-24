@@ -145,6 +145,18 @@
       raw41: hex(a.subarray(2)), raw44: hex(b.subarray(2)),
     };
   }
+  // A file's channel decoded again from the bytes a restore writes (raw41, raw44). Throws when they aren't 24 bytes each
+  // or when a field the file shows isn't what those bytes hold: anyone can work the checksum out again.
+  function decoded(c) {
+    const n = c && c.n, whole = h => typeof h === 'string' && /^[0-9a-f]{48}$/i.test(h);
+    if (!(Number.isInteger(n) && n >= 0 && n < CHANNELS)) throw new Error('The backup lists a channel ' + n + ', which no radio has.');
+    if (!whole(c.raw41) || !whole(c.raw44)) throw new Error('The backup\'s channel ' + n + ' is not whole.');
+    const d = channel(n, Uint8Array.from([n >> 8, n & 0xFF, ...fromHex(c.raw41)]), Uint8Array.from([n >> 8, n & 0xFF, ...fromHex(c.raw44)]));
+    for (const k of Object.keys(d)) {
+      if (!k.startsWith('raw') && c[k] !== d[k]) throw new Error('The backup\'s channel ' + n + ' shows ' + k + ' as something that doesn\'t match the bytes it would write. The file was changed, so it is refused.');
+    }
+    return d;
+  }
   const inUse = c => c.rx_hz > 0 && c.rx_hz !== 0xFFFFFFFF;
   function sum(body) { return C.crc32(JSON.stringify(body)); }
 
@@ -184,6 +196,7 @@
     if (b.version !== 1) throw new Error('This backup is format ' + b.version + '; this page reads format 1.');
     const { checksum, ...body } = b;
     if (sum(body) !== checksum) throw new Error('The backup\'s checksum does not match: the file was changed or cut short.');
+    b.channels = b.channels.map(decoded);   // what the page shows is what a restore writes
     return b;
   }
   // What a backup holds, in lines for the page.
@@ -231,7 +244,7 @@
   }
 
   const api = { READS, USB_ID, MODELS, PMR171, REGIONS, PARAMS, CHANNELS, crc16, request, Frames, StockLink, StockError,
-    backup, toText, openBackup, summary, inUse, connectSerial, hex, fromHex };
+    backup, toText, openBackup, decoded, summary, inUse, connectSerial, hex, fromHex };
   Object.freeze(api);
   root.StockBackup = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

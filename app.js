@@ -648,6 +648,8 @@
   const toneText = t => t ? (t / 10).toFixed(1) : '';
   function toneIn(t) { t = String(t).trim(); if (!t || t === '0') return 0; const v = Math.round(Number(t) * 10); return O.TONES.includes(v) ? v : NaN; }
   const label = c => C.inUse(c) ? (c.name ? c.name + ', ' : '') + M.mhz(c.rx_hz) + ' MHz ' + O.CHAN_MODES[c.mode || 0] : 'empty';
+  // sec-fixes-3: a list to check before a write says where a channel transmits too, the old beside the new
+  const becomes = (a, b) => { const more = C.changeText(a, b, chInfo); return label(a) + ' becomes ' + label(b) + (more ? ' (' + more + ')' : ''); };
   for (const t of O.TONES) ch.tones.append(new Option((t / 10).toFixed(1)));
   ch.fmode.add(new Option('any', ''));
   O.CHAN_MODES.forEach((m, i) => ch.fmode.add(new Option(m, i)));
@@ -836,7 +838,7 @@
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);
     showPlan('Writing sends these ' + list.length + ' channels to the radio:',
-      list.map(c => 'Channel ' + c.index + ': ' + label(chStored[c.index]) + ' becomes ' + label(c)), chWrite);
+      list.map(c => 'Channel ' + c.index + ': ' + becomes(chStored[c.index], c)), chWrite);
   });
   ch['plan-go'].addEventListener('click', async () => {
     if (!control()) { chSay('Ask for control first: writing channels changes the radio.'); return; }
@@ -878,10 +880,11 @@
     ch.restore.value = '';
     if (!file) return;
     let plan;
-    try { plan = C.restorePlan(await file.text(), chStored, chRadio); } catch (e) { chSay(e.message); return; }
-    if (!plan.length) { chSay('The radio already holds what this backup holds: nothing to write.'); return; }
+    try { plan = C.restorePlan(await file.text(), chStored, chRadio, chInfo, state); } catch (e) { chSay(e.message); return; }
+    chErrors(plan.refused.map(r => 'Channel ' + r.index + ' stays as it is: ' + r.error));
+    if (!plan.length) { chSay(plan.refused.length ? 'Nothing to write: the backup\'s channels that differ were refused, listed with the reason.' : 'The radio already holds what this backup holds: nothing to write.'); return; }
     showPlan('Restoring this backup writes these ' + plan.length + ' channels; edits in the table not yet written are dropped:',
-      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + label(p.before) + ' becomes ' + label(p.after)), async () => {
+      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + becomes(p.before, p.after)), async () => {
         chWork = chStored.map(clone);
         for (const p of plan) chWork[p.index] = Object.assign(clone(p.after), { index: p.index });
         await chWrite();

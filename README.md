@@ -118,6 +118,7 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `gps-ui.js`: the GPS section.
 - `sweep.js`: the SWR sweep: SWR and return loss, the lowest point, the 2:1 and 1.5:1 bands (as `firmware/sweepcalc`), saved sweeps, CSV.
 - `sweep-ui.js`: the SWR sweep view.
+- `framed.js`: the page's first script: inside another site's page it takes the browser's ports away, loads nothing more and shows a link to the page by itself.
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
 - `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.
 - `spots-ui.js`: the Spots section, Spot me, the waterfall's spot markers and the tune link notice.

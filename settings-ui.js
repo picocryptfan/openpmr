@@ -173,22 +173,36 @@
     try { plan = settings.plan(S.readBackup(await file.text(), session.radio)); } catch (e) { say(e.message); return; }
     const list = $('set-plan-list');
     list.textContent = '';
-    for (const c of plan.changes) list.append(el('li', {}, c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (clamped to ' + c.clamped + ')' : '') + (c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '')));
+    $('set-plan-tx').checked = false;   // ticked for the last file, not for this one
+    const others = plan.changes.some(c => c.tx && !c.own);
+    $('set-plan-tx').parentNode.hidden = !others;
+    for (const c of plan.changes) {   // sec-fixes-3: a TX row has its own box, empty until ticked
+      const text = c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
+        (c.auto ? ' (TX: can transmit by itself, or when a program asks)' : c.crypt ? (c.value ? ' (another key for Crypt and Hop)' : ' (you will send in the clear)') : c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '');
+      const li = el('li', {}, c.tx ? undefined : text);
+      if (c.tx) {
+        const box = el('input', { type: 'checkbox' }), lab = el('label', {}, undefined);
+        box.addEventListener('change', () => { c.ticked = box.checked; });
+        c.box = box; lab.append(box, ' ' + text); li.append(lab);
+      }
+      list.append(li);
+    }
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
-      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : 'The radio already holds every setting in the file.';
+      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
+    $('set-plan-text').textContent += S.leftOut(plan);
     const held = (plan.clamped || []).filter(c => !c.change);   // fix-214-lo-2: clamped to what the radio already holds
     if (held.length) $('set-plan-text').textContent += ' Already at the radio\'s nearest value: ' + held.map(c => String(c.label).split(' / ').pop() + ' ' + c.saved + ', clamped to ' + c.to).join('; ') + '.';
     $('set-plan-go').disabled = !plan.changes.length;
     $('set-plan').hidden = false;
   });
+  // every other TX row at once; one that can transmit by itself, or turns Crypt off or changes its key, is ticked by its own box only
+  $('set-plan-tx').addEventListener('change', () => { for (const c of plan ? plan.changes : []) if (c.tx && !c.own) { c.ticked = c.box.checked = $('set-plan-tx').checked; } });
   $('set-plan-cancel').addEventListener('click', () => { $('set-plan').hidden = true; plan = null; say('Nothing was changed.'); });
   $('set-plan-go').addEventListener('click', async () => {
     if (!control()) { say('Ask for control first: a restore changes settings.'); return; }
-    const r = await settings.restore(session, plan, $('set-plan-tx').checked);
+    const r = await settings.restore(session, plan, c => !!c.ticked);
     $('set-plan').hidden = true; draw(); filter();
-    say('Set ' + r.done + (r.skipped ? '; left ' + r.skipped + ' TX settings as they were' : '') +
-      (r.held.length ? '; the radio holds another value: ' + r.held.map(x => x.label + ' ' + x.text).join(', ') : '') +
-      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
+    say(S.restored(r));
   });
 
   // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button

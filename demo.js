@@ -50,7 +50,7 @@
     .concat(TABLE.rows.map(([item, parent, kind, flags, label, lo, hi, step, mul, unit, zero, choices, help, rev]) => {
       const v = DEMO_VALUES.has(item) ? DEMO_VALUES.get(item) : kind === 6 ? '' : Math.max(lo, Math.min(hi, 0));
       return { item, parent, kind, flags, label, help, value: v, list: kind === 1 ? choices : null, info: kind === 4 ? 'demo' : null,
-        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev };
+        min: kind === 6 ? 0 : lo, max: hi, step, mul, unit, zero, rev: !!rev, hioff: TABLE.hioff.includes(item), tenths: TABLE.tenths.includes(item) };
     }))
     .sort((x, y) => (x.parent || x.item) - (y.parent || y.item) || (x.parent ? 1 : 0) - (y.parent ? 1 : 0));   // each group before its rows
   // app-strip: the Mode row (O.MODE_ROW) and STATE's mode follow each other; a stand-in, not measured on the radio:
@@ -572,7 +572,7 @@
     cwSending() { return this.cwq.length > 0; }
     textState() { return { target: 1, wpm: this.cwWpm, queued: this.cwq.length, room: 512 - this.cwq.length }; }
     setting(m, pushed) {
-      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : (m.rev ? m.max - m.value : m.value) === 0 && m.zero ? m.zero : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
+      const text = m.kind === 6 ? m.value || m.zero || '' : m.kind === 4 ? m.info : m.kind === 5 ? 'run' : m.kind === 3 ? (m.value ? 'on' : 'off') : m.kind === 1 ? m.list[m.value - m.min] : ((m.rev ? m.max - m.value : m.value) === 0 || (m.hioff && m.value === m.max)) && m.zero ? m.zero : m.tenths ? (m.value / 10).toFixed(1) + ' W' : (m.rev ? m.max - m.value : m.value) * (m.mul || 1) + m.unit;   // as the radio's page: a list from its lo, a number times its mul
       const has = m.kind >= 1 && m.kind <= 3;
       return { item: m.item, flags: (has ? O.SF.NUMBER : 0) | pushed, value: has ? m.value : 0, min: has ? m.min : 0, max: has ? m.max : 0, text };
     }

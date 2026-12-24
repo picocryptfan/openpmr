@@ -112,7 +112,10 @@
   const TAG_IN = /<(eor|eoh|[a-z][a-z0-9_]*:\d+(:[a-z])?)>/i;
   function parseAdif(text) {
     const out = { records: [], refused: [] };
-    const lineAt = i => text.slice(0, i).split('\n').length;
+    // counted on from the last place asked for, the next line end kept: the whole file is gone through once, one with no
+    // line ends too
+    let line = 1, next = text.indexOf('\n');
+    const lineAt = i => { for (; next >= 0 && next < i; next = text.indexOf('\n', next + 1)) line++; return line; };
     let pos = 0;
     if (text[0] !== '<') { const h = text.search(/<eoh>/i); if (h >= 0) pos = h + 5; }
     let cur = null, bad = null;
@@ -131,10 +134,12 @@
       if (!cur) cur = { fields: {}, line: lineAt(at) };
       if (bad) continue;                        // skipping to this record's end
       const len = m[2], start = TAG.lastIndex, end = start + +len;
-      const v = text.slice(start, end), next = text.indexOf('<', end), after = text.slice(end, next < 0 ? text.length : next);
+      const v = text.slice(start, end), swallows = !(end <= text.length) || TAG_IN.test(v);
+      // what follows the value up to the next tag, not looked for when the length is wrong already
+      const tag = swallows ? 0 : text.indexOf('<', end), after = swallows ? '' : text.slice(end, tag < 0 ? text.length : tag);
       const why = len === undefined || !/^\d+$/.test(len) ? 'has no length'
         : end > text.length ? 'says ' + len + ' characters, past the end of the file'
-        : TAG_IN.test(v) || (/\S/.test(after) && v.includes('<')) ? 'says ' + len + ' characters, which runs into the next field'
+        : swallows || (/\S/.test(after) && v.includes('<')) ? 'says ' + len + ' characters, which runs into the next field'
         : /\S/.test(after) ? 'says ' + len + ' characters, but more follow' : '';
       if (why) { bad = { line: lineAt(at), why: 'Line ' + lineAt(at) + ': ' + name + ' ' + why + '.' }; continue; }
       cur.fields[name] = text.slice(start, start + +len);
@@ -155,13 +160,25 @@
     const rec = makeRecord(r), why = check(rec);
     return why ? { why: 'Line ' + line + ': ' + why } : rec;
   }
+  // The most an import reads: at 280 bytes a QSO, some 70,000 of them (11 MB took 3.8 s of CPU, 24 Dec 2026). '' or why
+  // not, from the file's size.
+  const ADIF_MAX = 20e6;
+  const tooLarge = size => (size > ADIF_MAX ? 'This file is ' + Math.ceil(size / 1e6) + ' MB, and this page reads ' + ADIF_MAX / 1e6 + ' MB at most. Nothing was added: export it in parts, by year for example.' : '');
+  // dupOf over many records: those of the same call, band and mode, in steps of DUP_MS, so only the steps beside a
+  // record's own are looked at
+  class Lookup {
+    constructor(list) { this.at = new Map(); for (const r of list) this.add(r); }
+    key(r, n) { return [r.call.toUpperCase(), r.band, modeName(r), Math.floor(r.on / DUP_MS) + n].join('\n'); }
+    add(r) { const k = this.key(r, 0), l = this.at.get(k); if (l) l.push(r); else this.at.set(k, [r]); }
+    dup(r) { return [0, -1, 1].some(n => { const l = this.at.get(this.key(r, n)); return !!l && !!dupOf(l, r); }); }
+  }
   // what an import would do, against the log: { add, dup, refused } (refused as text, with the line)
   function importPlan(text, list) {
-    const p = parseAdif(String(text).replace(/^﻿/, '')), plan = { add: [], dup: [], refused: [] }, refused = p.refused.slice();
+    const p = parseAdif(String(text).replace(/^﻿/, '')), plan = { add: [], dup: [], refused: [] }, refused = p.refused.slice(), have = new Lookup(list);
     for (const x of p.records) {
       const r = fromFields(x.fields, x.line);
       if (r.why) { refused.push({ line: x.line, why: r.why }); continue; }
-      (dupOf(list, r) || dupOf(plan.add, r) ? plan.dup : plan.add).push(r);
+      if (have.dup(r)) plan.dup.push(r); else { plan.add.push(r); have.add(r); }
     }
     plan.refused = refused.sort((a, b) => a.line - b.line).map(x => x.why);
     return plan;
@@ -302,7 +319,7 @@
   }
 
   const api = { ADIF_VER, BANDS, DUP_MS, bandOf, modeOf, modeName, radioMode, makeRecord, check, dupOf, adifDate, adifTime,
-    fromAdif, exportAdif, parseAdif, importPlan, Ft8Tracker, REF, REF_KEYS, POTA_MIN, refsOf, refFields, refText, potaFiles, memoryStore, openStore };
+    fromAdif, exportAdif, parseAdif, importPlan, ADIF_MAX, tooLarge, Ft8Tracker, REF, REF_KEYS, POTA_MIN, refsOf, refFields, refText, potaFiles, memoryStore, openStore };
   root.OprotoLog = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -13,10 +13,15 @@
  * and no row is proven yet (SETTERS is empty).
  *
  * Not proven on a stock radio (docs/reports/stock-backup.md § Part 2, to prove): 0x40's layout past 16 data bytes
- * (the 6 zeros below are OpenPMR's firmware/channel chan_write_wire length, and docs/stock-firmware.md says a long 0x40
+ * (the 7 zeros below: OpenPMR's firmware/channel chan_write_wire takes 6 or more, and docs/stock-firmware.md says a long 0x40
  * on a DMR channel clears and reloads fields in an order not traced), which tone byte is RX and which TX, names over
  * 12 bytes, how an unused stock channel reads and how one is cleared, and whether the stock's burst-length test for
- * FT-817 commands (docs/stock-firmware.md, CAT) can split a 40-byte 0x40 frame into 5-byte commands.
+ * FT-817 commands (docs/stock-firmware.md, CAT) can split one of the maker's frames. No write here is a multiple of 5
+ * bytes long, so that test can't take one for FT-817 commands: 0x40 goes out in 41 bytes, 0x43 in 34.
+ *
+ * A file can come from someone else and its checksum can be worked out again, so each channel is decoded from the bytes
+ * that would be written; one that shows something else, or that holds a mode, tone or frequency out of range, is refused
+ * before anything is sent.
  *
  * In order: 0x53 must report the backup's model; a fresh read of the radio (the "before" file, partial: channels up
  * to the backup's highest) is handed to the caller to save, and nothing is written until that save has finished;
@@ -29,10 +34,13 @@
   const B = root.StockBackup || require('./stockbackup.js');
 
   const DMR_LAST = 255;            // 0x43 truncates the channel number to a byte: never sent above this
-  const PAD40 = 6;                 // 0x40 goes out with 32 data bytes, OpenPMR's length; the stock's is not proven
+  const PAD40 = 7;                 // 0x40 goes out with 33 data bytes, 41 in all (6 would make 40, a multiple of 5); the stock's length is not proven
+  const MODE_LAST = 9;             // the CAT mode codes, 0 USB to 9 DMR
+  const TONE_LAST = 55;            // 0 none, 1-55 the stock's tone table
+  const HZ_FIRST = 100000, HZ_LAST = 2000000000;   // the stock's receive range (docs/stock-firmware.md)
   const entry = (what, len) => Object.freeze({ what, len });
   const WRITES = Object.freeze({
-    0x40: entry('channel', 32),
+    0x40: entry('channel', 26 + PAD40),
     0x43: entry('channel DMR fields', 26),
   });
   // Setting byte (0x2E's order) -> setter command and value conversion. Empty until each row is proven on a stock
@@ -88,15 +96,24 @@
     for (const [s, e, what] of parts) for (let i = s; i < e; i++) if (a[i] !== b[i]) { out.push(what); break; }
     return out;
   }
-  // A backup's channels, checked: numbers 0-999, each once, both raw fields 24 bytes.
+  // What a channel holds that is out of range, or null. An empty slot is never written, so what it holds doesn't matter.
+  function outOfRange(c) {
+    if (!B.inUse(c)) return null;
+    if (c.rx_mode > MODE_LAST || c.tx_mode > MODE_LAST) return 'mode';
+    if (c.tone_d12 > TONE_LAST || c.tone_d13 > TONE_LAST) return 'tone';
+    return [c.rx_hz, c.tx_hz].some(f => f < HZ_FIRST || f > HZ_LAST) ? 'frequency' : null;
+  }
+  // A backup's channels, decoded from the bytes to write and checked: numbers 0-999, each once, both raw fields 24
+  // bytes, nothing shown that the bytes don't hold, nothing out of range.
   function channelsOf(file) {
-    const seen = new Set();
-    for (const c of file.channels) {
-      if (!(Number.isInteger(c.n) && c.n >= 0 && c.n < B.CHANNELS) || seen.has(c.n)) throw new Error('The backup lists channel ' + c.n + ' twice or out of range.');
-      try { bytes24(c.raw41); bytes24(c.raw44); } catch (e) { throw new Error('The backup\'s channel ' + c.n + ' is not whole.'); }
+    const seen = new Set(), chans = file.channels.map(B.decoded);
+    for (const c of chans) {
+      if (seen.has(c.n)) throw new Error('The backup lists channel ' + c.n + ' twice.');
+      const what = outOfRange(c);
+      if (what) throw new Error('The backup\'s channel ' + c.n + ' has a ' + what + ' out of range, so the file is refused. Nothing was written.');
       seen.add(c.n);
     }
-    return file.channels.slice().sort((x, y) => x.n - y.n);
+    return chans.sort((x, y) => x.n - y.n);
   }
 
   // What would change: channels whose 0x41 or 0x44 bytes differ (0x44 only up to 255), DMR fields above 255 that
@@ -189,7 +206,7 @@
     return lines;
   }
 
-  const api = { WRITES, SETTERS, DMR_LAST, KIND, request, plan, restore, summary };
+  const api = { WRITES, SETTERS, DMR_LAST, KIND, request, check: channelsOf, plan, restore, summary };
   Object.freeze(api);
   root.StockRestore = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

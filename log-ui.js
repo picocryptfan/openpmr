@@ -129,7 +129,12 @@
     const file = $('log-import').files[0];
     $('log-import').value = '';
     if (!file) return;
+    const large = L.tooLarge(file.size);
+    if (large) { say(large); return; }
+    say('Reading ' + file.name + '...');
+    await new Promise(r => setTimeout(r, 20));   // so the line shows before the read
     const plan = L.importPlan(await file.text(), list);
+    say('');
     const lines = plan.refused.slice(0, 20).map(t => 'Refused: ' + t);
     if (plan.refused.length > 20) lines.push('and ' + (plan.refused.length - 20) + ' more refused.');
     const text = file.name + ': ' + plan.add.length + ' new, ' + plan.dup.length + ' already in the log (left out), ' + plan.refused.length + ' refused.';

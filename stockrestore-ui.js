@@ -74,7 +74,9 @@
     $('sr-file').value = ''; file = null;
     if (f) {
       try {
-        file = B.openBackup(await f.text());
+        const doc = B.openBackup(await f.text());
+        R.check(doc);                                       // refused here, before a port is asked for
+        file = doc;
         lines(B.summary(file));
         say('Opened ' + f.name + '. Its checksum matches. Press "Put it back" to write it to the radio.');
       } catch (e) { $('sr-done').hidden = true; say(e.message); }

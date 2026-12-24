@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<script src="framed.js"></script>
 <title>OpenPMR</title>
 <style>
 /* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
@@ -1544,7 +1545,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <div id="set-plan" hidden>
     <p id="set-plan-text"></p>
     <ul id="set-plan-list"></ul>
-    <label><input id="set-plan-tx" type="checkbox"> Set the TX settings too</label>
+    <label><input id="set-plan-tx" type="checkbox"> Tick the other TX settings too</label>
     <button id="set-plan-go" class="main">Set on the radio</button>
     <button id="set-plan-cancel">Cancel</button>
   </div>

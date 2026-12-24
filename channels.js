@@ -140,11 +140,17 @@
     const max = info ? info.count : 1000, nameMax = info ? info.name_len : 16;
     if (!Number.isInteger(c.index) || c.index < 0 || c.index >= max) throw new Error('The channel number must be 0 to ' + (max - 1) + '.');
     if (!(c.rx_hz > 0) || !(c.tx_hz > 0)) throw new Error('A frequency is missing or not a number in MHz.');
-    if (!(c.mode >= 0)) throw new Error('Unknown mode.');
+    if (!(c.mode >= 0 && c.mode < O.CHAN_MODES.length)) throw new Error('Unknown mode.');
     for (const t of [c.rx_tone, c.tx_tone]) if (Number.isNaN(t) || (t && !O.TONES.includes(t))) throw new Error('A tone is not in the radio\'s 55-tone table.');
-    if (Number.isNaN(c.rx_dcs) || Number.isNaN(c.tx_dcs)) throw new Error('A DCS code is not one of the 104 standard codes.');
+    if ([c.rx_dcs, c.tx_dcs].some(d => Number.isNaN(d) || (d && !O.DCS.includes(d & ~O.DCS_INVERT)))) throw new Error('A DCS code is not one of the 104 standard codes.');
     if (c.power_step !== undefined && !(Number.isInteger(c.power_step) && c.power_step >= 0 && c.power_step <= O.CHAN_STEP_MAX))
       throw new Error('The power step must be 0 (as the VFO) or ' + stepRange(state) + '.');
+    const whole = (v, lo, hi) => v === undefined || Number.isNaN(v) || (Number.isInteger(v) && v >= lo && v <= hi);   // NaN: a CSV cell of no number, left out below
+    const levels = info && info.power_dw ? info.power_dw.length : 0;
+    if (!whole(c.power, 0, levels ? levels - 1 : 255)) throw new Error('The power is not one of the radio\'s levels.');
+    if (!whole(c.step_hz, 0, 0xFFFFFFFF)) throw new Error('The tuning step is not a number the radio takes.');
+    if (!whole(c.dmr_own, 0, 0xFFFFFFFF) || !whole(c.dmr_call, 0, 0xFFFFFFFF) || !whole(c.dmr_type, 0, 2) || !whole(c.dmr_cc, 0, 15) || !whole(c.dmr_slot, 1, 2))
+      throw new Error('A DMR field is out of range: ids are whole numbers, the colour code 0 to 15, the slot 1 or 2.');
     if ((c.name || '').length > nameMax || /[^\x20-\x7e]/.test(c.name || '')) throw new Error('The name must be up to ' + nameMax + ' plain ASCII characters.');
     for (const k of Object.keys(c)) if (c[k] === undefined || Number.isNaN(c[k])) delete c[k];
     return c;
@@ -273,19 +279,71 @@
     return JSON.stringify({ format: 'pmr171-channels', version: 1, model: radio.model, variant: radio.variant, count: work.length,
       channels, checksum: crc32(body) }, null, 1);
   }
+  // sec-fixes-3: a backup's channel as the radio would read it. Its tags are made and read back, so a number that
+  // wraps on the way, or a known field tucked into extra, can't pass as something else; then a CSV row's checks.
+  function fromBackup(c, info, state) {
+    const f = unplain(c);
+    delete f.index;
+    if (!f.rx_hz) throw new Error('A frequency is missing or not a number in MHz.');
+    let p;
+    try { p = O.chanParse(O.chanTags(f), true); } catch (e) { throw new Error('It holds a value the radio does not take.'); }
+    for (const k of FIELDS) if (f[k] !== undefined && f[k] !== p[k]) throw new Error('It holds a value the radio does not take: ' + k + '.');
+    if (p.offset_hz !== undefined) {
+      const tx = p.rx_hz + p.offset_hz;
+      if (p.tx_hz !== undefined && p.tx_hz !== tx) throw new Error('Its TX frequency and its offset disagree.');
+      p.tx_hz = tx; delete p.offset_hz;
+    }
+    if (p.raw && info && info.raw_len && p.raw.length !== info.raw_len) throw new Error('The radio\'s own bytes are not of its length.');
+    p.index = c.index;
+    if (p.tx_hz === undefined) p.tx_hz = p.rx_hz;   // as a CSV's empty TX
+    return check(p, info, state);
+  }
+  // A field the backup leaves out would stay as the radio has it, unseen: it is sent as none instead.
+  function fillFrom(a, before) {
+    if (!inUse(a) || !inUse(before)) return a;
+    for (const k of ['rx_tone', 'tx_tone', 'rx_dcs', 'tx_dcs', 'power_step', 'flags']) if (a[k] === undefined && before[k] !== undefined) a[k] = 0;
+    if (a.name === undefined && before.name !== undefined && a.mode !== 9) a.name = '';
+    return a;
+  }
+  // What a write changes in where and how a channel transmits, each old value beside the new one: 'TX 146.340 MHz to
+  // 147.540 MHz; TX off yes to no'. A new channel says all it has; '' when nothing of it differs. A field CHAN_INFO
+  // doesn't list is one the radio drops (docs/protocol.md): said beside it.
+  function changeText(before, after, info) {
+    if (!inUse(after)) return '';
+    const had = inUse(before), out = [], watts = v => (info && info.power_dw && info.power_dw[v] !== undefined ? info.power_dw[v] / 10 + ' W' : 'level ' + v);
+    const bit = b => v => (v & b ? 'yes' : 'no'), kept = k => !info || info.fields === undefined || !!(info.fields & (1 << O.TAG_OF[k]));
+    for (const [name, k, say, none] of [['TX', 'tx_hz', v => M.mhz(v) + ' MHz'], ['TX tone', 'tx_tone', tone, 'none'], ['RX tone', 'rx_tone', tone, 'none'],
+      ['TX DCS', 'tx_dcs', dcs, 'none'], ['RX DCS', 'rx_dcs', dcs, 'none'], ['power step', 'power_step', v => v ? String(v) : 'as the VFO'], ['power', 'power', watts],
+      ['TX off', 'flags', bit(O.CF_TX_OFF)], ['skip', 'flags', bit(O.CF_SKIP)], ['DMR own id', 'dmr_own', String], ['DMR call id', 'dmr_call', String],
+      ['DMR call type', 'dmr_type', v => CALL_TYPES[v]], ['colour code', 'dmr_cc', String], ['slot', 'dmr_slot', String]]) {
+      const at = c => (k === 'tx_hz' ? c.tx_hz || c.rx_hz : c[k]);
+      if (at(after) === undefined) continue;
+      const now = say(at(after)) || none, old = had ? (at(before) === undefined ? (k === 'flags' ? 'no' : none || 'not set') : say(at(before)) || none) : null;
+      if (had ? old !== now : k === 'tx_hz' || (now !== none && now !== 'no')) out.push(name + ' ' + (had ? old + ' to ' : '') + now + (kept(k) ? '' : ', which this radio doesn\'t keep'));
+    }
+    const hex = v => (v ? O.toHex(Uint8Array.from(v)) : '');
+    if (after.raw && hex(after.raw) !== (had ? hex(before.raw) : '') || (after.extra && hex(after.extra) !== (had ? hex(before.extra) : ''))) out.push('other settings of the channel, which this page can\'t name');
+    return out.join('; ');
+  }
   // The changes a restore would write: [{ index, what: 'add' | 'change' | 'clear', before, after }]; throws on a bad file.
-  function restorePlan(text, work, radio) {
+  // Its refused: [{ index, error }], the file's channels that failed a check; those stay as the radio has them.
+  function restorePlan(text, work, radio, info, state) {
     let b;
     try { b = JSON.parse(text); } catch (e) { throw new Error('This file is not a channel backup: it is not JSON.'); }
     if (!b || b.format !== 'pmr171-channels' || !Array.isArray(b.channels)) throw new Error('This file is not a channel backup.');
     if (crc32(JSON.stringify(b.channels)) !== b.checksum) throw new Error('The backup\'s checksum does not match: the file was changed or cut short.');
     if (b.model !== radio.model) throw new Error('This backup is from model ' + b.model + ' and this radio is model ' + radio.model + '.');
-    const after = work.map(c => empty(c.index));
+    const after = work.map(c => empty(c.index)), seen = new Set(), plan = [];
+    plan.refused = [];
     for (const c of b.channels) {
-      if (!(c.index >= 0 && c.index < work.length)) throw new Error('The backup has channel ' + c.index + ', past this radio\'s last one.');
-      after[c.index] = unplain(c);
+      if (!c || typeof c !== 'object') throw new Error('This file is not a channel backup: an entry in it is not a channel.');
+      if (!(Number.isInteger(c.index) && c.index >= 0 && c.index < work.length)) throw new Error('The backup has channel ' + c.index + ', which this radio does not have.');
+      if (seen.has(c.index)) throw new Error('The backup has channel ' + c.index + ' twice.');
+      seen.add(c.index);
+      const now = work[c.index];
+      try { after[c.index] = key(unplain(c)) === key(now) ? now : fillFrom(fromBackup(c, info, state), now); }   // as the radio has it: nothing to check
+      catch (e) { plan.refused.push({ index: c.index, error: e.message }); after[c.index] = now; }
     }
-    const plan = [];
     after.forEach((a, i) => {
       if (key(a) === key(work[i])) return;
       plan.push({ index: i, what: !inUse(work[i]) ? 'add' : !inUse(a) ? 'clear' : 'change', before: work[i], after: a });
@@ -293,7 +351,7 @@
     return plan;
   }
   const api = { readAll, writeOne, writeChanged, changed, bulkSet, move, insert, copy, clear, band, filter, sortBy, exportCsv,
-    parseCsv, exportChirp, backup, restorePlan, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
+    parseCsv, exportChirp, backup, restorePlan, changeText, crc32, inUse, COLUMNS, CHIRP_COLUMNS, dcs, dcsOf,
     steps, powerOptions, bulkPower, bulkPowerLabel, stepRange };
   root.OprotoChan = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
