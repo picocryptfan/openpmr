@@ -153,6 +153,16 @@ int main(void)
           && txr_screen(TXR_CAT_IDLE));
     CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
           && txr_screen(TXR_PTT_LATE));   /* fix-376 */
+    /* spur-guard: 76, and its bands to the hertz */
+    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6 m") && txr_screen(TXR_SPUR));
+    {
+        static const struct { uint32_t hz; int in; } b[] = {
+            { 0u, 0 }, { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 28500000u, 1 }, { 29700000u, 1 },
+            { 29700001u, 0 }, { 29701000u, 0 }, { 49999000u, 0 }, { 49999999u, 0 }, { 50000000u, 1 },
+            { 54000000u, 1 }, { 54000001u, 0 }, { 54001000u, 0 }, { 145500000u, 0 } };
+        for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++)
+            CHECK(txr_spur(b[i].hz) == b[i].in);
+    }
     /* ft8-stall-3: keyed or tuning, each source alone, and none */
     {
         txr_keyed_t k = { 0 };

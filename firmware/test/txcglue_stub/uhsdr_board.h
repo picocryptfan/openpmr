@@ -11,6 +11,8 @@ typedef struct {
     uint32_t cw_sidetone_freq;
     uint32_t flags1, flags2;
     int32_t  iq_freq_mode;
+    uint8_t  ptt_req, tx_stop_req, cw_text_entry, cw_keyer_mode;     /* spur-guard: test_spur's requests */
+    const struct stub_band { uint8_t band_mode; } *band;
 } stub_ts_t;
 extern stub_ts_t ts;
 #define TRX_MODE_RX 0

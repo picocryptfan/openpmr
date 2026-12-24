@@ -759,14 +759,15 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_LOW_POWER                     996     // PMR-171 tuner-floor: 1 allows power steps under the tuner's lowest, 0 (the default) not
 #define EEPROM_PMR171_JS8_INFO                      997     // PMR-171 js8-keypad: 997-1011 JS8's INFO text, 15 ids, 2 characters an id, low byte first (empty: the model and OPENPMR)
 #define PMR171_JS8_INFO_IDS                         15
-#define EEPROM_FIRST_UNUSED                         1012		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_SPUR_TX                       1012    // PMR-171 spur-guard: 1 allows TX on 10 m and 6 m, 0 (the default) not
+#define EEPROM_FIRST_UNUSED                         1013		// change this if new value ids are introduced, must be correct at any time
 /* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
  * and an id past it fails nothing else at build time. The power table, the tuner memory's SWR ids and the sideband ids are checked
  * where they are used; a clash between two ids is caught by tools/check-store-ids.py (make test, run-storeids). */
 #if EEPROM_PMR171_METER_SCALE >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_APP_USE_7 >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_LOW_POWER >= EEPROM_FIRST_UNUSED \
-    || EEPROM_PMR171_PWRTAB_MARK >= EEPROM_FIRST_UNUSED
+    || EEPROM_PMR171_PWRTAB_MARK >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_SPUR_TX >= EEPROM_FIRST_UNUSED
 #error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
 #endif
 #if EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24

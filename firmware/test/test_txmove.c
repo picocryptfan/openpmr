@@ -24,6 +24,8 @@ static bool fm;
 static int Pmr171TxCarrier_PathMoved(uint32_t hz) { return fm && (hz >= 30000000u) != (df.tune_old >= 30000000u); }
 static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { return car_ref || Pmr171TxCarrier_PathMoved(hz); }
 static int Pmr171ChanUi_TxOff(void) { return chan_off; }
+static uint32_t spur_hz;   /* spur-guard: 10 m from here, the row off */
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return spur_hz != 0 && hz >= spur_hz; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void CwGen_DropKept(void) { }
 static void CwGen_AbortSending(void) { }
@@ -84,6 +86,12 @@ int main(void)
     CHECK(keyed_move(146520000u) && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 64);
     setup(); noted = -1; pol = TXP_REFUSED_TX_LOCK;   /* the policy's refusal: sent as before, not noted here */
     CHECK(keyed_move(146520000u) && noted == -1);
+    /* spur-guard: a keyed move into 10 m with the row off unkeys, says 76, and RX comes back where the dial went */
+    setup(); noted = -1; spur_hz = 28000000u;
+    CHECK(!keyed_move(27999000u) && noted == -1 && ts.txrx_mode == TRX_MODE_TX);
+    CHECK(keyed_move(28000000u) && noted == TXR_SPUR && txr_wire((txr_reason_t)noted) == 76);
+    CHECK(!ts.ptt_req && drops == 1 && to_rx == 1 && ts.txrx_mode == TRX_MODE_RX && df.tune_new == 28000000u);
+    spur_hz = 0;
     /* recall-follow-2 (review-277 rank 2, 3): the relay rule refuses: the glue hears "refused", the factor stays */
     setup(); would = true; ts.tx_power_factor = 0.4f;
     CHECK(keyed_move(146520000u) && taken_n == 1 && taken_hz == 146520000u && !taken_ok && taken_back && factor_at == 0);

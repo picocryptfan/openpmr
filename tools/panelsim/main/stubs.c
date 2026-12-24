@@ -258,7 +258,8 @@ const char *Pmr171Meters_StartupTempRow(void) { return "ok"; }   /* a working NT
 void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts the power average; no meter here */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
-void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
+extern const char *sim_refused;
+void Pmr171TxRefuse_Note(uint8_t reason) { if (reason == TXR_SPUR) sim_refused = txr_text(TXR_SPUR); }   /* tx-indicator: only spur-guard's (alspur) is told in a scene */
 const char *sim_refused, *sim_tripped;   /* chan-draw-2: a refusal's and a trip's text, each given once */
 const char *Pmr171TxRefuse_Tick(void) { const char *t = sim_refused; sim_refused = NULL; return t; }
 int Pmr171TxRefuse_Keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune; }   /* ft8-stall-3: a scene keys by setting these */
@@ -282,6 +283,8 @@ int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return 0; }   /* bandp
 int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the receiver's CW offset; the sim draws the dial */
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
+uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
+int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !pmr171_spur_tx && txr_spur(hz); }
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
 int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4: no carrier here */
 int Pmr171TxCarrier_PathMoved(uint32_t hz) { (void)hz; return 0; }   /* fix-318-3 */

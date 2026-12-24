@@ -42,7 +42,7 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u || e->key == 989u || e->key == 996u /* tuner-floor */ || e->key == 997u /* js8-keypad: JS8 INFO text */ ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u || e->key == 989u || e->key == 996u /* tuner-floor */ || e->key == 997u /* js8-keypad: JS8 INFO text */ || e->key == 1012u /* spur-guard */ ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
         CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
@@ -148,7 +148,7 @@ static void test_text_kind(void)
 static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
-        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR || r == ST_R_LOW_POWER
+        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR || r == ST_R_LOW_POWER || r == ST_R_SPUR_TX
                        || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
                        || (r >= ST_R_PT_SLOT && r <= ST_R_PT_SAVE) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
@@ -287,6 +287,7 @@ static void test_fork(void)
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
         { ST_R_LOW_POWER, "EEPROM_PMR171_LOW_POWER", 0, 1, 1, 0, "" },
+        { ST_R_SPUR_TX, "EEPROM_PMR171_SPUR_TX", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
         { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
@@ -592,7 +593,7 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 19, "TX rows: Low power (tuner-floor), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 20, "TX rows: Low power (tuner-floor), 10 m and 6 m TX (spur-guard), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);

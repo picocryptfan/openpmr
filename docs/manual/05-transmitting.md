@@ -29,6 +29,8 @@ Region (Settings › Transmit) is not set, IARU 1, IARU 2, IARU 3, Canada or Uni
 
 The refusals read "TX off: outside the filters", "TX off: outside your TX range", "TX off: outside wide open" and "TX off: unknown TX range". The SWR trip and every other protection hold in all three choices. <!-- TX -->
 
+On 10 m (28.0 to 29.7 MHz) and 6 m (50.0 to 54.0 MHz) the radio can send stray signals away from your frequency, so a key-up there is refused, in any mode, with "TX off: stray signals, 10/6 m". Settings › Transmit › 10 m and 6 m TX allows it, for a dummy load or tests; it is off by default, until a later build fixes the signals. With it on, FM on 10 m puts out about 15 W or more at any step. With split or XIT, the frequency that would go out counts, and with a transverter the one that leaves the radio, not the one on the dial. <!-- TX -->
+
 Gap: the outer limits of Wide open ("TX off: outside wide open") aren't given in the sources for this draft.
 
 <!-- source: docs/settings-app.md §1, firmware/txpolicy/txpolicy.c, firmware/txrefuse/txrefuse.c, README.md -->

@@ -67,6 +67,7 @@ int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_crypt_glue.h"  /* pmr171_crypt_*, Pmr171Crypt_KeysChanged */
 #include "pmr171_hop_glue.h"    /* pmr171_hop_*, Pmr171Hop_Changed, _Note */
 #include "pmr171_tuner_glue.h"  /* pmr171_tuner_*, the state */
+#include "pmr171_txcarrier_glue.h"   /* spur-guard: pmr171_spur_tx */
 #include "pmr171_bt_glue.h"
 #include "cw_gen.h"
 #include "cw_decoder.h"
@@ -462,6 +463,7 @@ static int32_t row_get(void *ctx, unsigned row)
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
     case ST_R_LOW_POWER: return pmr171_low_power;
+    case ST_R_SPUR_TX:   return pmr171_spur_tx;
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
     case ST_R_MIC_GAIN:  return ts.tx_gain[TX_AUDIO_MIC];
@@ -941,6 +943,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         pmr171_low_power = v != 0;
         RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
         break;
+    case ST_R_SPUR_TX:   pmr171_spur_tx = v != 0; break;    /* spur-guard: every key-up reads it */
     case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */
         if ((refused = txpr_watt_refused((uint8_t)v, pmr171_pwr_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_watt_w = (uint8_t)v;

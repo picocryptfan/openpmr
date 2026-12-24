@@ -85,6 +85,8 @@ int32_t Pmr171UiKeys_XitHz(void) { return xit; }
 int32_t Pmr171TxCarrier_CwOffset(uint32_t hz) { (void)hz; return cw_off; }
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tune-fm28 (master): no FM from 28 MHz here */
 void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }
+static int spur_row = 1;   /* spur-guard: the "10 m and 6 m TX" row */
+int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !spur_row && txr_spur(hz); }
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t hz, uint8_t mode, uint8_t *pa)
 {
     (void)mode; (void)pa;

@@ -1832,7 +1832,26 @@ build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TX
 	cp $(TXCG_SRC) build/txcg_src.c
 	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune.c
 	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) -o $@
+	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@
+
+# spur-guard: no TX on 10 m or 6 m, in any mode: every request, split, XIT, the tune and the chain, over the
+# whole tx-carrier glue; and nothing else in the fork switches to TX
+SPUR_T = $(if $(wildcard $(TXCG_SRC)),build/test_spur)
+test: run-spur
+.PHONY: run-spur
+run-spur: $(SPUR_T)
+	$(if $(SPUR_T),timeout 60 ./build/test_spur,@echo "spur: skipped, no $(TXCG_SRC)")
+build/test_spur: test/test_spur.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) | build
+	cp $(TXCG_SRC) build/spur_glue.c
+	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/spur_tune.c
+	awk '/^(void|bool) RadioManagement_Request_TxOn[A-Za-z]*\(\)$$/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) > build/spur_reqs.c
+	@test "$$(grep -c '^\(void\|bool\) RadioManagement_Request_TxOn' build/spur_reqs.c)" = 6 || { echo "spur: not the six TX requests test_spur drives in $(RM_SRC)"; exit 1; }
+	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/spur_req.c
+	awk '/^void RadioManagement_SwitchTxRx\(/{f=1} f&&/^    if\(is_splitmode\(\)\)/{p=1} p&&/is_demod_psk\(\)/{exit} p{print}' $(RM_SRC) > build/spur_head.c
+	@test "$$(grep -c 'Pmr171TxCarrier_SpurRefused(tune_new\|Pmr171TxRefuse_Note(why)\|Pmr171UiKeys_XitHz()' build/spur_head.c)" = 3 || { echo "spur: the key-up's text not found in $(RM_SRC)"; exit 1; }
+	@grep -qF 'EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1}' $(dir $(RM_SRC))ui_configuration.c || { echo "spur: the store's row for 10 m and 6 m TX does not start off"; exit 1; }
+	@test "$$(grep -rhE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(dir $(RM_SRC)).. | wc -l)" = 2 || { echo "spur: a third caller switches to TX: test_spur drives the tune and the main loop's request only"; exit 1; }
+	$(CC) $(CFLAGS) -Wno-unused-function -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_spur.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) -o $@
 
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)

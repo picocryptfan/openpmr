@@ -2360,11 +2360,13 @@ def t_keyed(ctx, lock_want=0):
 
 PTT_WHY = {1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive lapsed", 4: "another source is keying",
            5: "the link closed", 6: "the operator unkeyed"}      # PTT_STATE's reasons (docs/protocol.md 5)
+CHECK_WHY = {76: "10 m and 6 m TX is off because of stray signals: Settings, Transmit"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):
     """A PTT_STATE off to a PTT on, in words: the radio's reason and its TX check's number (firmware/txrefuse)."""
-    return f"the radio answered {PTT_WHY.get(p[1], 'no known reason')} (PTT_STATE reason {p[1]}, check {p[2]})"
+    return f"the radio answered {PTT_WHY.get(p[1], 'no known reason')} (PTT_STATE reason {p[1]}, check {p[2]}" + \
+        (f": {CHECK_WHY[p[2]]})" if p[2] in CHECK_WHY else ")")
 
 
 def t_path(ctx, path):

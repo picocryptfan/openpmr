@@ -181,6 +181,9 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
     { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
       "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
+    /* spur-guard: off, TX from 28.0 to 29.7 MHz, and from 50.0 to 54.0 MHz over the IF path, is refused (TXR_SPUR) */
+    { 1012, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "10 m and 6 m TX", "", "", o_offon, NULL,
+      "TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests." },
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },

@@ -216,6 +216,13 @@ static void start(int w)
         CHECK(start_req, "TUNE held: a tune asked for");
         if (w == ASKED) return;
     } else if (w <= SWEEP_KEYED) {
+        {   /* spur-guard: a sweep of 10 m or 6 m starts nothing and says why; one across the edge stops at it */
+            spur_row = 0;
+            const char *a = Pmr171SwrSweep_Start(28000000u, 29700000u, false), *b = Pmr171SwrSweep_Start(50000000u, 54000000u, false);
+            CHECK(a && b && !strcmp(a, "TX off: stray signals, 10/6 m") && !strcmp(b, a) && !Pmr171SwrSweep_Running(),
+                  "a sweep of 10 m or 6 m starts nothing and says why");
+            spur_row = 1;
+        }
         (void)Pmr171SwrSweep_Start(7000000u, 7200000u, false);
         CHECK(Pmr171SwrSweep_Running(), "the sweep runs");
         if (w == SWEEP_KEYED) UNTIL(ts.tune && sws_running(Pmr171SwrSweep_State()) && Pmr171SwrSweep_State()->idx > 2, 200u);

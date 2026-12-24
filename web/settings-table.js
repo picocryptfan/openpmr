@@ -67,6 +67,7 @@
     [17372,53251,2,3,"Power meter scale",50,5000,10,1," %","",null,"The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept.",0],
     [17373,53251,2,3,"Power in watts",0,500,5,1,"","steps",null,"1-50 W, from each band's power table. Steps, or a band not measured: the power step.",0],
     [17380,53251,1,3,"Low power",0,1,1,1,"","",["off","on"],"On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured.",0],
+    [17396,53251,1,3,"10 m and 6 m TX",0,1,1,1,"","",["off","on"],"TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests.",0],
     [4150,53251,2,3,"Power table band",0,16,1,1,"","",null,"Which band's measured points the rows below show: the drive's band index, 0-16.",0],
     [4151,53251,2,3,"Power table point",1,6,1,1,"","",null,"Which of the band's 6 measured points the rows below show.",0],
     [4152,53251,2,3,"Point step",0,30,1,1,"","empty",null,"The power step the point was measured at, up to the radio's top step. Stored by Save point.",0],

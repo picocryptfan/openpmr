@@ -1176,7 +1176,9 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
         // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
         const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
-        if (txp != TXP_OK || off_band || chan_off)
+        // spur-guard: a keyed move into 10 m or 6 m with the row off unkeys too
+        const bool spur = txp == TXP_OK && !off_band && !chan_off && Pmr171TxCarrier_SpurRefused(dial_freq);
+        if (txp != TXP_OK || off_band || chan_off || spur)
         {
             // recall-follow-2: a channel's keyed move applies nothing; RX does. recall-follow-4 (#277): the channel is
             // put back only where the dial goes back (the policy's refusal); off the band or onto a TX-off channel,
@@ -1186,6 +1188,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             if (chan_off)
             {
                 Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF); // review-251b R4: the refusal's reason: 64 to the links, its text on screen
+            }
+            if (spur)
+            {
+                Pmr171TxRefuse_Note(TXR_SPUR);
             }
             else if (off_band && Pmr171TxCarrier_PathMoved(dial_freq))
             {
@@ -1218,7 +1224,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 ts.tx_stop_req = true;
             }
-            if ((off_band || chan_off) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
+            if ((off_band || chan_off || spur) && ts.txrx_mode == TRX_MODE_RX && !is_splitmode())
             {
                 df.tune_new = dial_freq; // unkeyed at the old frequency: the main loop moves there in RX
             }
@@ -1795,6 +1801,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         {
             tx_ok = false;
             why = TXR_CHAN_TX_OFF;
+        }
+        else if (Pmr171TxCarrier_SpurRefused(tune_new)) // spur-guard: 10 m or 6 m, with the row off
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_SPUR; // 76
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {

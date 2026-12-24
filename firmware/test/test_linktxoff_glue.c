@@ -14,6 +14,17 @@ static int Pmr171TxProtect_KeyUp(void) { return protect; }
 __attribute__((unused)) static int Pmr171ChanUi_TxOff(void) { return chan_off; }
 __attribute__((unused)) static int Pmr171ChanUi_KeyUpWait(void) { return waits; }
 __attribute__((unused)) static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
+/* spur-guard: 10 m refused in the reply too, at the TX dial with XIT */
+static uint32_t tx_dial = 146520000u;
+static int32_t xit;
+static const struct { uint8_t dmod_mode; } ts;
+uint32_t txp_tx_hz(uint32_t hz, int32_t x) { return hz + (uint32_t)x; }
+static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_dial; }
+static int32_t Pmr171UiKeys_XitHz(void) { return xit; }
+static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return txr_spur(hz); }
+static int locked;   /* the TX policy's own refusal (TX lock) */
+#define TXP_OK 0
+static int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return locked; }
 #include PROTECT
 
 static struct opctl C;
@@ -82,6 +93,19 @@ int main(void)
     CHECK(keyed == 1 && noted == 0);                                                /* a scan or a change waits: the key-up's check */
     press(46, 1, 0);
     CHECK(keyed == 0 && S.txcheck == 46 && noted == 0);                             /* the protection's reason first, as the chain's */
+    tx_dial = 28400000u; press(0, 0, 0);
+    CHECK(keyed == 0 && S.n == 1 && S.on == 0 && S.reason == OPP_TX_CHECK && S.txcheck == 76 && noted == TXR_SPUR);
+    locked = 1; press(0, 0, 0);
+    CHECK(noted == 0);                                                              /* TX lock on: the policy's reason, no other on the screen */
+    press(0, 1, 0);
+    CHECK(noted == 0);
+    locked = 0;
+    tx_dial = 27999500u; xit = 500; press(0, 0, 0);
+    CHECK(keyed == 0 && S.txcheck == 76);
+    xit = 0; press(0, 0, 0);
+    CHECK(keyed == 1 && noted == 0);
+    tx_dial = 28400000u; press(0, 0, 1);
+    CHECK(keyed == 1 && noted == 0);                                                /* a change waits: the key-up's check */
     printf("link TX off: %d failed\n", fails);
     return fails != 0;
 }

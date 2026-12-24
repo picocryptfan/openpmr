@@ -29,6 +29,7 @@
 #include "pmr171_cat_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
 #ifndef PMR171_RX_ONLY
@@ -405,11 +406,22 @@ static uint8_t tx_protect(void *ctx)
     const int why = Pmr171TxProtect_KeyUp();
     /* link-chan-txoff: the channel in use has its TX off: the reply says so (64), and the screen as before. A scan or a
      * change not applied yet names another channel, or none, by the key-up: left to the key-up's own check */
-    if (why == 0 && !Pmr171ChanUi_KeyUpWait() && Pmr171ChanUi_TxOff()) {
+    if (why != 0 || Pmr171ChanUi_KeyUpWait())
+        return (uint8_t)why;
+    /* TX lock and the TX policy's other reasons come first in the reply, so nothing else is noted on the screen then */
+    const uint32_t hz = txp_tx_hz(RadioManagement_GetTXDialFrequency(), Pmr171UiKeys_XitHz());
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK)
+        return 0;
+    if (Pmr171ChanUi_TxOff()) {
         Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
         return txr_wire(TXR_CHAN_TX_OFF);
     }
-    return (uint8_t)why;
+    /* spur-guard: 10 m or 6 m: the same, at the frequency that would go out (split's, with XIT) */
+    if (Pmr171TxCarrier_SpurRefused(hz)) {
+        Pmr171TxRefuse_Note(TXR_SPUR);
+        return txr_wire(TXR_SPUR);
+    }
+    return 0;
 }
 
 static void radio(struct opctl_radio *r)

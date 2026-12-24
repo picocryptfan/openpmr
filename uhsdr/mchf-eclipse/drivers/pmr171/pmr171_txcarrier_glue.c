@@ -12,6 +12,7 @@
 #include "txswitch.h"
 #include "fm_subaudible_tone_table.h"
 #include "txcarrier.h"
+#include "txrefuse.h"   /* spur-guard: txr_spur */
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
 
@@ -34,6 +35,8 @@ static uint8_t txc_fmpl_b, txc_fill_b;
 static int txc_fmpl_itu, txc_fill_itu;
 static int32_t txc_fmpl_36;
 static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under way (Pmr171TxCarrier_TuneKeyUp) */
+
+uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m refused */
 
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
@@ -148,6 +151,12 @@ int Pmr171TxCarrier_IfRefused(uint32_t hz)
     txc_in_t in;
     (void)txc_fill(&in, hz);    /* the mode, the IF and the FM edge are set before anything that can fail */
     return !txc_fm_hi(&in) && !txc_if_ok(in.tx_if_hz);
+}
+
+/* spur-guard: 10 m and 6 m, in every mode, unless the row allows them */
+int Pmr171TxCarrier_SpurRefused(uint32_t hz)
+{
+    return pmr171_spur_tx == 0u && txr_spur(hz);
 }
 
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)

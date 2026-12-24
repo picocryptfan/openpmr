@@ -43,6 +43,7 @@ _Static_assert(PMR171_POWER_STEPS == TXPR_POWER_STEPS, "steps-30-fix (L4): the s
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
 static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
+static uint8_t spur_off;   /* spur-guard: as chan_off */
 static uint8_t noted;
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static int scanning;   /* review-260b 1: Pmr171ChanUi_Scanning */
@@ -499,6 +500,12 @@ int main(void)
               && noted == TXR_CHAN_TX_OFF && txr_wire((txr_reason_t)noted) == 64 && end_res == TUN_RES_POLICY,
               "TX-off channel: said %s, noted %u", say ? say : "nothing", noted);
         CHECK(rly.want == 0x1234u && rly.known == ALL && pend_start == 0 && forgets == 0, "TX-off channel: no relay moved");
+        fresh(); chan_off = 0; spur_off = 1; noted = 0; rly.want = 0x1234u; rly.known = ALL;   /* spur-guard: 76, no relay moved */
+        verdict = TXP_REFUSED_TX_LOCK;
+        say = start_tune(28400000u);
+        CHECK(say && !strcmp(say, txr_text(TXR_SPUR)) && noted == TXR_SPUR && rly.want == 0x1234u && rly.known == ALL
+              && pend_start == 0 && forgets == 0, "10 m: said %s, noted %u", say ? say : "nothing", noted);
+        spur_off = 0;
         fresh(); chan_off = 0; noted = 0; verdict = TXP_REFUSED_TX_LOCK;   /* TX lock itself: its own text, nothing noted */
         say = start_tune(14200000u);
         CHECK(say && !strcmp(say, tun_result_text(TUN_RES_POLICY)) && noted == 0, "TX lock: said %s", say ? say : "nothing");

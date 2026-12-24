@@ -344,13 +344,18 @@ int Pmr171Tuner_KeyGate(void)
 int Pmr171Tuner_KeyWaiting(void) { return kwait.on; }
 
 static uint8_t chan_off;   /* review-251b R5: check's last refusal was the channel's TX row (start_tune says so) */
+static uint8_t spur_off;   /* spur-guard: and that it was TXR_SPUR's */
 static txp_result_t check(void *ctx, uint32_t hz)
 {
     (void)ctx;
+    spur_off = 0;
     chan_off = Pmr171ChanUi_TxOff() != 0;
     if (chan_off) return TXP_REFUSED_TX_LOCK;   /* chan-txoff (review-251 F5): the channel's TX row off; any refusal
                                                    stops the engine, the reason is chan_off's */
-    return Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL);   /* the carrier's mode, set only at the key-up */
+    const txp_result_t r = Pmr171TxPolicy_CheckTx(hz, DEMOD_CW, NULL);   /* the carrier's mode, set only at the key-up */
+    if (r != TXP_OK) return r;
+    spur_off = Pmr171TxCarrier_SpurRefused(hz) != 0;
+    return spur_off ? TXP_REFUSED_TX_LOCK : TXP_OK;   /* as chan_off: the reason is spur_off's */
 }
 
 static void cfg_now(tun_cfg_t *c)
@@ -630,6 +635,10 @@ static const char *start_tune(uint32_t hz)
         if (r == TUN_RES_POLICY && chan_off) {   /* review-251b R5: the channel's own reason, 64 to the links */
             Pmr171TxRefuse_Note(TXR_CHAN_TX_OFF);
             return txr_text(TXR_CHAN_TX_OFF);
+        }
+        if (r == TUN_RES_POLICY && spur_off) {   /* spur-guard: 76 to the links */
+            Pmr171TxRefuse_Note(TXR_SPUR);
+            return txr_text(TXR_SPUR);
         }
         return tun_result_text(r);
     }
