@@ -67,20 +67,16 @@ Everything lives in one folder, `OPENPMR`. The radio creates nothing else in the
 - **Names.** The radio's clock, set by GPS or the app, in UTC. With no clock set, `NOCLOCK-0001` and up. A backup's name and contents carry no serial number, so it can be shared.
 - **Sticks.** FAT32 or FAT16, 512-byte sectors, the first partition or none, as the bootloader reads them. Anything else shows "Needs FAT32: format it in the app". The radio never formats.
 - **Pictures.** A PNG's height and checks are filled in as it grows, so a picture cut short should still open; the job tests that in several programs. One row is held in RAM.
-- **Full.** Checked before a start. A recording stops and closes properly with 10 MB left. A backup that doesn't fit is refused before it starts.
-- **Slow.** When the buffer overflows, silence of the same length goes into the file, so its times stay true, and the screen says how much was lost.
-- **Pulled out.** The file's length and header are brought up to date every 10 s, so a recording loses at most about its last 13 s. The page says "Stick pulled out". Nothing is written to the next stick until it has been read afresh.
-- **Write-protected.** Found when the radio makes its folder. Words, playing and restoring still work; the rest says "Read-only stick".
+- **Full.** Checked before a start. A recording stops and closes properly with 10 MB left. A backup that doesn't fit is refused before it starts. **Slow.** When the buffer overflows, silence of the same length goes into the file, so its times stay true, and the screen says how much was lost.
+- **Pulled out.** The file's length and header are brought up to date every 10 s, so a recording loses at most about its last 13 s. The page says "Stick pulled out". Nothing is written to the next stick until it has been read afresh. **Write-protected.** Found when the radio makes its folder. Words, playing and restoring still work; the rest says "Read-only stick".
 - **Never a half backup.** Written as `.tmp`, closed, opened again, read back and checked, and only then given its name. An older backup is never overwritten. A `.tmp` left in `BACKUP` is deleted next time. FAT keeps no journal, so a stick pulled in the middle of a write can still damage itself; the page has "Take out safely" for that.
 - **What a backup leaves out.** Crypt keys and passphrases, and the unit's calibration. A restore checks the model and the checksum, lists what would change, and skips TX settings unless you tick them, as `docs/protocol.md` has it for the app.
 
 ## 4. JS8's words
 
-- **File.** Record n is word n of JS8Call's 262,144, 32 bytes each, after a 512-byte header with a version and a checksum. One word is one read. FatFs's fast seek keeps the file's place table in RAM, so a split-up file costs no extra reads.
-- **Few lookups.** With 13,900 words in flash, a message needed 0.23 reads on average and 3 at most in the test messages (`js8-words-2.md` §4). The radio has 15,600 now.
+- **File.** Record n is word n of JS8Call's 262,144, 32 bytes each, after a 512-byte header with a version and a checksum. One word is one read. FatFs's fast seek keeps the file's place table in RAM, so a split-up file costs no extra reads. With 13,900 words in flash, a message needed 0.23 reads on average and 3 at most in the test messages (`js8-words-2.md` §4). The radio has 15,600 now.
 - **Time limit.** The decoder never waits for the stick. A word the radio doesn't have goes on a list of 32 and shows as "?" at first. The file task fetches it and the line is drawn again. The message to the app is held for at most 1 s for its words, then goes out as it is; JS8's shortest slot is 6 s. If test 5 finds a read slower than about 300 ms, a message with three missing words misses that second and keeps a "?" in the app only.
-- **No stick, a pulled one or a bad file:** today's words and "?", with no wait. While keyed, lookups wait for receive.
-- **Sending** keeps the list in flash: finding the best pieces takes many reads a word.
+- **No stick, a pulled one or a bad file:** today's words and "?", with no wait. While keyed, lookups wait for receive. **Sending** keeps the list in flash: finding the best pieces takes many reads a word.
 - **Where the file comes from.** The app builds it from JS8Call's list (GPLv3, credited in the file and the app) and puts it on the stick at the computer, as it does `FW-NEW.bin`. It is never committed.
 
 ## 5. What you see
@@ -89,8 +85,7 @@ Everything lives in one folder, `OPENPMR`. The radio creates nothing else in the
 - Rows: Stick (name and room left, or why it can't be used); 1 Record, with time and size; 2 Recordings, a press plays; 3 Back up now; Restore; JS8 words (full list, or the radio's); Save pictures (on); 4 Take out safely. Deleting asks first and reaches only `OPENPMR`.
 - The main screen shows REC while recording. A recording leaves out your own TX. A stick holding `FW-NEW.bin` shows "This stick holds an update: take it out before you turn the radio off".
 - Recorded messages and clips are read into the keyer's own memory (30.7 s) before a key-up, never from the stick during one. Received audio is still never sent.
-- The app over the link: the stick's state, a file list, fetch, put and delete, inside `OPENPMR` only. Put and delete need control and are refused while keyed. Pictures, logs, clips and backups are quick to fetch. An hour's recording takes 3 hours at Bluetooth's 8 KB/s, so the app says to use USB-C or carry the stick over; the USB-C speed for this is not known. Message numbers come from the coordinator's list; none is taken here.
-- The stick does not appear on the computer as a drive through the radio: two machines writing one FAT disk would damage it.
+- The app over the link: the stick's state, a file list, fetch, put and delete, inside `OPENPMR` only. Put and delete need control and are refused while keyed. Pictures, logs, clips and backups are quick to fetch. An hour's recording takes 3 hours at Bluetooth's 8 KB/s, so the app says to use USB-C or carry the stick over; the USB-C speed for this is not known. Message numbers come from the coordinator's list; none is taken here. The stick does not appear on the computer as a drive through the radio: two machines writing one FAT disk would damage it.
 
 ## 6. The jobs, one agent each
 
@@ -109,12 +104,10 @@ Jobs 1 and 2 can run side by side once they agree on two calls, read a sector an
 
 ## 7. What it must never do
 
-- Send a new command to the stick from the moment a key-up is asked for until receive is back. A packet on its way finishes; the rest waits in RAM. Whether every stick accepts such a pause is not known (test 8); one that doesn't gets the command again after TX.
-- Hold the main loop for longer than its share, keyed or not.
+- Send a new command to the stick from the moment a key-up is asked for until receive is back. A packet on its way finishes; the rest waits in RAM. Whether every stick accepts such a pause is not known (test 8); one that doesn't gets the command again after TX. Nor may it hold the main loop for longer than its share, keyed or not.
 - Write the radio's flash. A restore goes only through the settings and channel stores (sectors 10-13). Sectors 0, 14, 15 and the EEPROM have no path from this code, and the layout check fails a build that adds one.
 - Create, copy or rename any file to `FW-NEW.bin`, in any case of letters, or put a file in the stick's top folder; the link's put is refused the same way. A copy of the firmware goes in `OPENPMR` under another name.
-- Key TX, or send a recording of received audio.
-- Put keys or passphrases on the stick.
+- Key TX, send a recording of received audio, or put keys or passphrases on the stick.
 
 ## Questions, yes or no
 
