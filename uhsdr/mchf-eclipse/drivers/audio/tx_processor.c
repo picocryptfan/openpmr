@@ -14,6 +14,7 @@
 #include "uhsdr_board.h"
 #ifdef PMR171_BOARD
 #include "pmr171_txcarrier_glue.h"
+#include "fmbench.h"   /* half-carrier: the bench switch for FM */
 #endif
 #include "profiling.h"
 
@@ -602,6 +603,10 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
         softdds_addSingleTone(&ads.fm_conf.tone_burst_dds, a_blocks[1], blockSize, FM_TONE_BURST_AMPLITUDE_SCALING * fm_mod_mult);
     }
 
+#ifdef PMR171_BOARD
+    fmbench_audio(pmr171_fm_bench, a_blocks[1], blockSize);   // half-carrier: 0 at a start, nothing changed
+#endif
+
     // do audio frequency modulation using the NCO (a.k.a. DDS) method, carrier at selected shift.
     // Audio is in "a", the result being quadrature FM in "i" and "q".
 
@@ -1093,6 +1098,9 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
             TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, FM_ALC_GAIN_CORRECTION, true);
             signal_active = TxProcessor_FM(adb.a_buffer, &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq());
             iq_gain_comp = FM_MOD_AMPLITUDE_SCALING;
+#ifdef PMR171_BOARD
+            iq_gain_comp = fmbench_gain(pmr171_fm_bench, iq_gain_comp);   // half-carrier
+#endif
         }
     }
 

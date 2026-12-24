@@ -16,6 +16,7 @@
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
 
 __attribute__((used)) volatile uint16_t pmr171_txc_fails;
+__attribute__((used)) volatile uint8_t pmr171_fm_bench;  /* half-carrier: fmbench.h's bits, written over SWD only; 0 at a start */
 __attribute__((used)) volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes that never went out */
 static uint8_t txc_fault;       /* one did, or no unkey plan: every key-up is refused until a restart */
 static volatile uint8_t txc_inv_sb; /* the key-up's txc_invert_sb, read by the TX DSP */

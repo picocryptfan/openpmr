@@ -1810,6 +1810,18 @@ build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TX
 	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) -o $@
 
+# half-carrier: the bench switch for FM (fmbench.h) on the modulator cut from tx_processor.c
+FMB_D = ../uhsdr/mchf-eclipse/drivers/audio
+test: run-fmbench
+.PHONY: run-fmbench
+run-fmbench: build/test_fmbench
+	timeout 60 ./build/test_fmbench
+build/test_fmbench: test/test_fmbench.c txcarrier/fmbench.h $(FMB_D)/tx_processor.c $(FMB_D)/softdds/dds_table.c | build
+	grep -E '^#define FM_' $(FMB_D)/tx_processor.c > build/fmbench_fm.c
+	awk '/^static bool TxProcessor_FM\(/{p=1} p{print} p&&/^}/{exit}' $(FMB_D)/tx_processor.c >> build/fmbench_fm.c
+	@test "$$(grep -c 'fmbench_audio(pmr171_fm_bench' build/fmbench_fm.c)" = 1 && test "$$(grep -c 'iq_gain_comp = fmbench_gain(pmr171_fm_bench, iq_gain_comp)' $(FMB_D)/tx_processor.c)" = 1 || { echo "fmbench: the switch is not in $(FMB_D)/tx_processor.c"; exit 1; }
+	$(CC) $(CFLAGS) -DPMR171_BOARD -Itxcarrier -Itest/si5351_stub -I$(FMB_D)/softdds -DFM_SRC='"$(abspath build/fmbench_fm.c)"' test/test_fmbench.c $(FMB_D)/softdds/dds_table.c -o $@ -lm
+
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)
 test: run-bkglue

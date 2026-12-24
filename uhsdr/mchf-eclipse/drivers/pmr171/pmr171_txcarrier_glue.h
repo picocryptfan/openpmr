@@ -41,4 +41,5 @@ int      Pmr171TxCarrier_MoveRefused(uint32_t hz); /* keyed: step 8 can't be set
 void     Pmr171TxCarrier_Abort(void (*rx_tune)(void)); /* step 8 failed: undone, the receive tune, the switch */
 extern volatile uint16_t pmr171_txc_fails;  /* writes that failed at key-up or unkey */
 extern volatile uint16_t pmr171_txc_unkey_fails; /* unkey writes (BK4819, Si5351, exp 7) that never went out (the latch) */
+extern volatile uint8_t pmr171_fm_bench;   /* half-carrier: fmbench.h's bits, a bench switch over SWD */
 #endif
