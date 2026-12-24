@@ -22,7 +22,7 @@ One list of what works in part, what is coming and what is for a later version, 
 
 Written and tested on a computer. [Chapter 7](07-modes-and-apps.md) and [chapter 4](04-settings.md) say which. In short: the scope and waterfall code, the key changes of test.10 and test.11, the RADIO, MUSIC, A-CALL, APRS, HFSS, TEXT, ABOUT and GPS apps, scanning, ATU control, the SWR sweep, GPS time and grid squares, satellite pass tracking, logging and ADIF, channel sets by region, FT8, FT4, JS8, WSPR, Olivia and Contestia, DSC, SSTV, WeFax and Hellschreiber, the web app's stock-radio backup and SWR sweep view, and encryption and frequency hopping with their Settings groups. <!-- TX -->
 
-The radio's own tuner: in builds after test.11 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)); no relay has been seen to move on a radio yet. <!-- TX -->
+The radio's own tuner: in builds after test.11 holding TUNE starts a tune, and the relays are driven ([chapter 5](05-transmitting.md)). On 23 Dec 2026 a long search moved the relays on a second radio, into a 50 ohm load on 40 and 20 m (measured by @aramder); it hasn't matched an antenna yet. <!-- TX -->
 
 Also in builds after test.11, tested on a computer: one power setting in watts, 80 m held to about 20 W at the top step, the KEYER app (it can't send yet), and power held down as the PA gets hot or after long sending. <!-- TX -->
 

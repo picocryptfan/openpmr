@@ -16,7 +16,7 @@ It runs on the PMR-171 only. The TBR-119 and Q900 don't have their tables yet.
 - FM on 10 m from 28 MHz puts out about 15 W or more at any step. A second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Use an antenna and a supply good for that, and check the SWR in USB first, where the steps work. <!-- TX -->
 - The watt limit can't be turned off any more. There is one limit for every band, 1 to 50 W, and it starts at 20 W (Settings › Transmit › Watt protection). <!-- TX -->
 - The Power meter scale you set for test.11 isn't kept. The meter has a new curve, and the scale starts again at 100 %. Leave it there unless an outside meter tells you otherwise. <!-- TX -->
-- Holding TUNE now transmits and works the radio's own tuner. test.11 refused it. No tuner relay has moved on a radio with this firmware yet, so leave TUNE alone if you use an external tuner. <!-- TX -->
+- Holding TUNE now transmits and works the radio's own tuner. test.11 refused it. Its relays have moved on one radio, into a 50 ohm load. It hasn't matched an antenna yet, so leave TUNE alone if you use an external tuner. <!-- TX -->
 - TX lock is on if your radio has no TX lock setting saved. Hold PA to turn it off or on. <!-- TX -->
 
 Before your first key-up, turn on Low power, set a low step, and use a band your antenna is matched on. <!-- TX -->
@@ -151,6 +151,13 @@ On my radio, transmitting on 23 Dec 2026, in FM at step 1 with Low power on: <!-
 - The TX timer, set to 40 s, ended a key-up after 40.1 s. <!-- TX -->
 - The radio showed about 10 mW, too little for an SWR reading. So this says nothing about power or how the signal sounds. <!-- TX -->
 
+On my radio, transmitting on 24 Dec 2026, an image with all of this build's changes but the last fixes: <!-- TX -->
+
+- 14 key-ups of 3 s in FM at step 1 on 160, 80, 40, 30, 20, 17, 15 and 12 m, from the app's link, CAT and Hamlib. Each one started and ended when told to, and with TX lock on all three were refused. <!-- TX -->
+- A short CW text at step 1 on 40 and 10 m took 3.63 s to send, as worked out. <!-- TX -->
+- FM at step 8 on 160 m for 3 s, about 5 W going by the 16 Dec table below: SWR 2.33, no trip. <!-- TX -->
+- At step 11 on 40, 20 and 17 m my antenna wasn't matched: the radio read an SWR over 3, and my test script ended each key-up within 0.22 s, before the radio's own SWR trip acted. <!-- TX -->
+
 On my radio, transmitting in FM on 16 Dec 2026: the power at each step on 160, 80, 40, 20 and 17 m, against an outside meter ([the table](../reports/power-steps-16dec.md)). The SWR trip stopped a tune on 12 m. <!-- TX -->
 
 On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15](https://github.com/picocryptfan/openpmr/issues/15), [#130](https://github.com/picocryptfan/openpmr/pull/130), [#199](https://github.com/picocryptfan/openpmr/pull/199)): <!-- TX -->
@@ -159,10 +166,13 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The second harmonic at step 25 was 43.9 to 50.6 dB below the carrier on the bands measured. <!-- TX -->
 - The watt limit, set at 21 W, tripped after about 1.3 s on 40 and 12 m at 13.8 V. <!-- TX -->
 - With the supply cut during a 13 W transmission, the radio came back in receive with its settings unchanged. <!-- TX -->
+- On 23 Dec 2026, on `master` as it was after batch 8 with the new SWR calibration (#406), measured by @aramder: in FM at step 15 and 12.0 V, 8.4 W on 20 m and 8.3 W on 17 m, with the radio showing SWR 1.48. On 10 m it showed 1.39. <!-- TX -->
+- The same evening, CW on 30 m at step 25 and 14.8 V: 22.8 W, where it gave 11.5 to 12.9 W before. The second harmonic was 43.8 dB below the carrier (measured by @aramder). <!-- TX -->
+- The same evening, holding TUNE ran the long search on 40 and 20 m: 6 to 11 short key-ups in 4 to 5 s, the tuner's relays moving between them, with no trip. One more try on 20 m was stopped by the tester, whose limit saw 10 W forward. <!-- TX -->
 
 ## Never tried on a radio
 
-- The radio's own tuner and auto tune. <!-- TX -->
+- The radio's own tuner matching an antenna, and auto tune. <!-- TX -->
 - The front panel's PTT key, PTT stopping a send, and the late CW keying. <!-- TX -->
 - VOX, power in watts, steps 26 to 30 in the modes that have them now, the limits on heat and long sending, and TX off for a channel. <!-- TX -->
 - Sending JS8, from the radio or the app. <!-- TX -->
@@ -179,7 +189,9 @@ On a second radio with a 50 ohm load, on earlier builds up to 20 Dec 2026 ([#15]
 - The radio's SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio ([#150](https://github.com/picocryptfan/openpmr/issues/150)). On test.11 it showed nothing where an outside meter read 1.9. Trust an outside meter. <!-- TX -->
 - The watts come from one radio's curve, so yours may differ. On 17 m at step 21 an outside meter showed a 33 W spike that the radio's meter missed. <!-- TX -->
 - At full power on 13.8 V or more, the 20 W limit can trip in normal use. Lower the step or raise the limit. <!-- TX -->
+- On 10 m the radio can also send a weaker signal at half your frequency, on 14.25 MHz when you're on 28.5. At 12.0 V it was 28 dB below the carrier in CW at 5.6 W and 36 dB below in FM with the wide deviation (5 kHz) at 6.1 W, and in that FM it was still there at 0.8 W. In USB with a steady tone it was 52 dB below at 6.3 W. From about 10 W up it was gone: CW and USB from step 15, FM from step 18. Voice in SSB hasn't been measured. FM on 40 and 20 m and CW on 15 m were clean. Measured by @aramder. <!-- TX -->
 - SSB is distorted at low power steps. <!-- TX -->
+- JS8Call drops a message this build sends with JS8's MSG command, because the check letters at the message's end are missing. That comes from JS8Call's own code, not from trying it on the air. It is fixed for the next build. <!-- TX -->
 - The KEYER app records and plays received audio, but can't send yet. <!-- TX -->
 - "Go back to the stock firmware" in the app refuses every file for now. Use the USB stick, below.
 - The app's SWR sweep page can show only a made-up sweep or one saved as a CSV file. The radio can't send it a sweep yet.

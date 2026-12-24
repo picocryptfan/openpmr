@@ -720,6 +720,17 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         if (!say)
             say = tun_result_text(TUN_RES_PTT);
     }
+    if (Pmr171PttStop_ProgramStops()) {   /* tune-cat-stop: a program's PTT off: as a TUNE press ends a tune; one not begun goes */
+        auto_pend = 0;
+        if (start_req) {
+            start_req = 0;
+            end_res = TUN_RES_STOP;
+            change_n++;
+            if (!say)
+                say = tun_result_text(TUN_RES_STOP);
+        }
+        stop_req = 1;   /* a tune that runs; none: cleared below */
+    }
     if (pend_start) {   /* every relay to a known position (bypass), then the search */
         if (stop_req || rly.failed != TUN_RLY_OK || other_tx) {
             pend_start = stop_req = 0;
@@ -776,8 +787,8 @@ const char *Pmr171Tuner_Tick(uint32_t ms)
         apply(&o);
         if (o.key && !keyed && rly_quiet()) {   /* after apply(): never key with relays still to move or settling */
             /* CW and the key-up in one tick: no receive gap in CW for PTT or FT8's restore to act in */
-            if (tune_over(hz) || mode_cw() < 0)   /* fix-364c: or the Watt protection was lowered since */
-                stop_req = 1;   /* the dial, band or mode moved since the start: no key-up, the tune stops */
+            if (tune_over(hz) || mode_cw() < 0 || Pmr171PttStop_ProgramStops())   /* fix-364c: or the Watt protection was lowered since */
+                stop_req = 1;   /* the dial, band or mode moved since the start, or a program's PTT off just now: no key-up, the tune stops */
             else {
                 ts.tune = RadioManagement_Tune(true);
                 /* refusal-ends-tune (tx-integration-review-2, M1): refused for any reason, the tune ends at the next
@@ -890,6 +901,7 @@ const char *Pmr171Tuner_StatusText(void)
 }
 
 int Pmr171Tuner_Busy(void) { return tuning || pend_start; }
+int Pmr171Tuner_Asked(void) { return start_req || auto_pend; }
 
 int Pmr171Tuner_CwHeld(void) { return tun_mode_cw_held(&mk); }
 
@@ -1047,6 +1059,7 @@ const char *Pmr171Tuner_Key(int is_long) { (void)is_long; return "The tune trans
 const char *Pmr171Tuner_CatKey(int is_long) { (void)is_long; return NULL; }
 const char *Pmr171Tuner_Tick(uint32_t ms) { (void)ms; return NULL; }
 int         Pmr171Tuner_Busy(void) { return 0; }
+int         Pmr171Tuner_Asked(void) { return 0; }
 int         Pmr171Tuner_CwHeld(void) { return 0; }
 void        Pmr171Tuner_PowerOff(void) { }
 int         Pmr171Tuner_KeyGate(void) { return PMR171_TUNER_GO; }

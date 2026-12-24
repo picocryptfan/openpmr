@@ -24,6 +24,11 @@
  * CW modes. Over a carrier a program's own TX request goes with the carrier's end, so it's asked again then, through
  * every check (Pmr171PttStop_Program). Refused, or not on the air in PTTSTOP_PROG_MS, its PTT is dropped: left counted
  * as on, it would hold TX after the mic's next over.
+ *
+ * A program's PTT off ends a carrier too (tune-cat-stop; Aram, #407), whoever started it, between two of its key-ups as
+ * well: a program that unkeys the radio means it off the air. Some write PTT off as a matter of course, when they
+ * disconnect for one; that ends a tune as well: off is the safe side. The stop stands until the carrier has ended, so
+ * one that lands anywhere in a pass, in the USB interrupt too, is never lost.
  */
 #include "uhsdr_board.h"
 #include "radio_management.h"
@@ -39,6 +44,8 @@ const char *Pmr171PttStop_Note(void) { return 0; }
 void  Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }
 void  Pmr171PttStop_Program(void) { }
 _Bool Pmr171PttStop_Carrier(void) { return 0; }
+void  Pmr171PttStop_ProgramOff(void) { }
+_Bool Pmr171PttStop_ProgramStops(void) { return 0; }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 _Bool Pmr171PttStop_OnAir(void) { return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
@@ -69,6 +76,7 @@ static volatile uint8_t tune_keyup;      /* TUNE's own key-up runs; ts.tune is s
 static uint8_t prog;                     /* a program's PTT came over a carrier: PROG_WAIT till that ends, then PROG_ASKED */
 static uint32_t prog_ms;
 enum { PROG_NONE, PROG_WAIT, PROG_ASKED };
+static volatile uint8_t prog_off;        /* a program's PTT off came over a carrier, which hasn't ended yet */
 
 static _Bool carrier(void) { return ts.tune || tune_keyup || Pmr171Tuner_Busy() || Pmr171SwrSweep_Running(); }
 
@@ -134,6 +142,16 @@ void Pmr171PttStop_Program(void)
     prog_ms = HAL_GetTick();
 }
 
+/* a carrier, or a tune asked for and not begun */
+static _Bool carrier_due(void) { return carrier() || Pmr171Tuner_Asked(); }
+
+void Pmr171PttStop_ProgramOff(void)
+{
+    if (carrier_due())
+        prog_off = 1;
+}
+_Bool Pmr171PttStop_ProgramStops(void) { return prog_off != 0; }
+
 static void program_tick(uint32_t ms)
 {
     const _Bool tx = ts.txrx_mode == TRX_MODE_TX;
@@ -159,8 +177,10 @@ static void program_tick(uint32_t ms)
 
 void Pmr171PttStop_Tick(uint32_t ms)
 {
-    if ((taken || prog) && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
+    if ((taken || prog || prog_off) && ts.tune && !Pmr171Tuner_Busy() && !Pmr171SwrSweep_Running())
         ts.tune = RadioManagement_Tune(false);   /* TUNE: UHSDR's own */
+    if (prog_off && !carrier_due())
+        prog_off = 0;
     program_tick(ms);
     const _Bool on = sending();
     if (on) {

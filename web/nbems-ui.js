@@ -117,7 +117,7 @@
       session = s; mode.reset(); feed.reset(); show();
       s.on('text', f => { const r = scan.push(f.source, f.text, f.flags & 1); if (r.length) got.push(...r); drawGot(); })
         .on('textstate', f => { mode.state(f); const p = feed.state(f); if (p) p.then(() => { if (!feed.active) finished(); }); show(); })
-        .on('access', show);
+        .on('access', () => { if (!control() && feed.stop()) finished(); else show(); });   // the rest never goes on under a later control
       return true;
     },
     closed() {

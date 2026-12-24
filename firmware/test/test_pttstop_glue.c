@@ -60,6 +60,8 @@ void Pmr171Ptt_Press(void) { presses++; inside(); }
 void CwGen_KeyAsked(void) { }
 int Pmr171Tuner_Busy(void);
 int Pmr171Tuner_Busy(void) { return 0; }
+int Pmr171Tuner_Asked(void);
+int Pmr171Tuner_Asked(void) { return 0; }
 int Pmr171SwrSweep_Running(void);
 int Pmr171SwrSweep_Running(void) { return 0; }
 bool RadioManagement_Tune(bool on) { return on; }

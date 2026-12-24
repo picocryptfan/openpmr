@@ -26,7 +26,12 @@ jobs:
   host-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    container: archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9
+    container:
+      image: archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9
+      # Docker gives a container 64 MB of /dev/shm. Chromium keeps its pages' pictures and fonts there and ends by itself
+      # when it is full ("Check failed: No space left on device"): the layout check
+      # filled the 64 MB even with one size at a time, and takes about 150 MB with three (24 Dec 2026).
+      options: --shm-size=1g
     env:
       PKGS: git base-devel cmake python python-pytest python-pyserial python-capstone python-pyelftools nodejs chromium hamlib noto-fonts noto-fonts-emoji
     steps:
@@ -94,7 +99,7 @@ jobs:
         run: tools/ci-step.sh web-page-load timeout 120 node tools/page-load.js /usr/local/bin/chromium-ci
       - name: web layout
         if: ${{ !cancelled() }}
-        run: tools/ci-step.sh web-layout timeout 480 node tools/layout-check.js /usr/local/bin/chromium-ci
+        run: tools/ci-step.sh web-layout timeout 480 node tools/layout-check.js --jobs 3 /usr/local/bin/chromium-ci
       - name: mockup render
         if: ${{ !cancelled() }}
         run: tools/ci-step.sh mockup-render timeout 200 node tools/mockup-shot.js build/mockup-shot /usr/local/bin/chromium-ci

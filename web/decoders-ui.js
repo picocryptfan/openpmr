@@ -36,7 +36,7 @@
       tx.state(a);
       if (now) kbdLive = true;
       kbdSay(now ? 'Sending in ' + D.TEXT_SOURCE[target] + '.' : 'Queued: press Send to start.');
-    } catch (e) { kbdSay(D.textSendError(e && e.code, target)); }
+    } catch (e) { kbdSay(e && e.takenBack ? e.message : D.textSendError(e && e.code, target)); }
     kbdShow();
   }
   $('kbd-form').addEventListener('submit', e => { e.preventDefault(); kbdSend(true); });

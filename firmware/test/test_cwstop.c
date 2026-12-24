@@ -90,6 +90,7 @@ void Pmr171Sstv_PttStop(void) {}
 #define Pmr171PttPin_Raw(l) line_ptt
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() 0
+#define Pmr171Tuner_Asked() 0
 #define Pmr171SwrSweep_Running() 0
 #define RadioManagement_Tune(x) (x)
 #define Pmr171Tuner_CwHeld() false

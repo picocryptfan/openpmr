@@ -94,6 +94,7 @@ static volatile bool line_tx;
 #define Pmr171PttStop_ProgramWaits() program_waits
 #define Pmr171PttStop_Drops() false
 #define Pmr171PttStop_Carrier() false
+#define Pmr171PttStop_ProgramOff() ((void)0)   /* no carrier here: test_tuneoff */
 #define RadioManagement_TxStale() false
 #define Pmr171Bt_MicKeyed() false
 #define Pmr171Vox_TxOffCmd() ((void)0)

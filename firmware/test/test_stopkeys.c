@@ -72,6 +72,7 @@ static bool Pmr171PttStop_Taken(void) { return false; }
 static bool Pmr171PttStop_Carrier(void) { return false; }
 static bool Rtty_Modulator_Sending(void) { return false; }
 #define Pmr171PttStop_Drops() false
+#define Pmr171PttStop_ProgramOff() ((void)0)   /* no carrier here: test_tuneoff */
 #define Pmr171PttStop_ProgramWaits() false
 static volatile bool line_tx;
 _Bool Pmr171PttPin_Raw(pttpin_line_t line);

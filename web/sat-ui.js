@@ -78,12 +78,15 @@
       navigator.geolocation.getCurrentPosition(p => ok(p.coords), () => ok(null), { timeout: 10000 });
     });
   }
+  let asks = 0;   // Track waits up to 10 s for the position: a Stop, or a later Track, pressed meanwhile replaces it
   async function track(on) {
+    const ask = ++asks;
     if (on && !ctl()) { say('Ask for control first: tracking retunes the radio.'); return; }
     const f = { action: on ? 1 : 0, slot: Number($('sat-pick').value) || 0, down_hz: Math.round(Number($('sat-down').value) * 1e6) || 0,
       up_hz: Math.round(Number($('sat-up').value) * 1e6) || 0, pos: 0, lat_e7: 0, lon_e7: 0, alt_dm: 0 };
     if (on && !f.down_hz) { say('A downlink frequency first.'); return; }
     const c = on ? await position() : null;
+    if (ask !== asks) return;
     if (c) Object.assign(f, { pos: 1, lat_e7: Math.round(c.latitude * 1e7), lon_e7: Math.round(c.longitude * 1e7), alt_dm: Math.round((c.altitude || 0) * 10) });
     try { drawState(await session.request(O.T.SAT_CTL, f, [O.T.SAT_STATE])); say(''); } catch (e) { say(e.message); }
   }

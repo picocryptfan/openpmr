@@ -24,6 +24,9 @@ const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts,
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */
 void  Pmr171PttStop_TuneKeyUp(_Bool on);   /* RadioManagement_Tune, round its key-up: a press then stops the carrier */
 void  Pmr171PttStop_Program(void);   /* a program's PTT, CAT's or a link's, before its TX request: it stops a carrier */
+void  Pmr171PttStop_ProgramOff(void);   /* tune-cat-stop: a program's PTT off (RadioManagement_Request_TxOffCmd, RTS, the app's):
+                                        * it ends a carrier, as TUNE does; with none, nothing. Any context */
+_Bool Pmr171PttStop_ProgramStops(void);  /* that stop, until the carrier has ended: the tuner's and the sweep's ticks */
 _Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep runs */
 _Bool Pmr171PttStop_OnAir(void);     /* TX, a carrier, or its tune or sweep between two: no program or app moves the dial, the
                                         mode, the band or split then. Not the question a program's PTT asks */

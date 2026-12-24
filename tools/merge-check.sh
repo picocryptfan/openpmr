@@ -85,7 +85,7 @@ lane_host() {
   (cd pmr171 && ../tools/capped.sh $py -m pytest -q -o tmp_path_retention_policy=failed) >build/mc-pmr171-tests.log 2>&1; r=$?; echo "pmr171 tests rc=$r"; failing $r build/mc-pmr171-tests.log; tm "pmr171 tests"
   tools/capped.sh timeout 300 node --test web/test/ >build/mc-web-tests.log 2>&1; r=$?; echo "web tests rc=$r"; failing $r build/mc-web-tests.log; tm "web tests"
   out=$(tools/capped.sh timeout 120 node tools/page-load.js 2>&1); r=$?; echo "web page load rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web page load"
-  out=$(tools/capped.sh timeout 480 node tools/layout-check.js 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
+  out=$(tools/capped.sh timeout 480 node tools/layout-check.js --jobs 2 2>&1); r=$?; echo "web layout rc=$r: $(echo "$out" | tail -1 | cut -c1-200)"; tm "web layout"
   tools/capped.sh timeout 200 node tools/mockup-shot.js build/mockup-shot >/dev/null 2>&1; echo "mockup render rc=$? (every scene drawn, no script error)"; tm "mockup render"
 }
 lane_cargo() { (cd app && ../tools/capped.sh 8G timeout 2400 cargo test -q >/dev/null 2>&1); echo "app cargo tests rc=$?"; tm "app cargo tests"; }

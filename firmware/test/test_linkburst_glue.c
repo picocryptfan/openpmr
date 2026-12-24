@@ -26,7 +26,7 @@ struct op_port {
 };
 static struct op_port ports[OP_PORTS], *P = &ports[0], *set_port;
 static uint8_t set_seq, set_type;
-static int menu_port, menu_left, cancels, vox_stops;
+static int menu_port, menu_left, cancels, vox_stops, carrier_stops;
 typedef int (*Pmr171MenuSend)(const struct oproto_msg *m, int seq);
 static int reply_send(const struct oproto_msg *m, int seq) { return oproto_link_send(&P->link, m, seq); }
 static void Pmr171Menu_PassBegin(int busy) { (void)busy; }
@@ -35,6 +35,7 @@ static void Pmr171Menu_SetCancel(void) { cancels++; menu_left = 0; }
 static int tx_busy(void) { return 0; }
 static uint8_t set_why(int e) { (void)e; return 0; }
 static void Pmr171Vox_TxOffCmd(void) { vox_stops++; }
+static void Pmr171PttStop_ProgramOff(void) { carrier_stops++; }
 static void work_note(uint8_t type) { (void)type; }
 static void took(struct oproto_link *l, uint8_t seq, const struct oproto_msg *m, uint32_t now);
 static void send_error(uint8_t code, uint8_t type, uint8_t seq);
@@ -166,7 +167,7 @@ static void start(int port)
     static const struct opctl *const ctl[OP_PORTS] = { &ports[0].ctl, &ports[1].ctl };
     memset(ports, 0, sizeof ports); memset(store, 0, sizeof store);
     memset(&app, 0, sizeof app);
-    set_port = NULL; menu_left = cancels = vox_stops = ons = offs = puts_n = 0; ptt_req = false; bn = 0;
+    set_port = NULL; menu_left = cancels = vox_stops = carrier_stops = ons = offs = puts_n = 0; ptt_req = false; bn = 0;
     R = (struct opctl_radio){ .rx_hz = 14074000u, .tx_hz = 14074000u, .policy = allowed, .protect = no_trip };
     for (int i = 0; i < OP_PORTS; i++) {
         oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, 0, 0, 0, &H, &ports[i]);
@@ -223,6 +224,7 @@ int main(void)
                 pass_begin(); pass_begin();
                 CHECK(!ptt_req && !Q->ctl.ptt && !Q->link.ka.keyed && ons <= 1, "PTT on after %d, off %d later: still unkeyed", first, between);
                 CHECK(vox_stops == 1, "PTT off counted once (%d)", vox_stops);
+                CHECK(carrier_stops == 1, "a tune, the sweep or TUNE ended by the PTT off, not the PTT on (%d)", carrier_stops);
                 const int k = answer(30);
                 CHECK(k >= 0 && ans[k].type == OP_PTT_STATE, "PTT on after %d: answered", first);
                 if (k >= 0 && !ons) CHECK(!ans[k].on && ans[k].reason == OPP_TX_CHECK && ans[k].txcheck == txr_wire(TXR_BUSY), "PTT on refused, busy (%d, %d, %d)", ans[k].on, ans[k].reason, ans[k].txcheck);

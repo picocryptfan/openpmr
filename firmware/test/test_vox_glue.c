@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #include GLUE_SRC
+#define Pmr171PttStop_ProgramOff() ((void)0)   /* a carrier's end by the app's PTT off: test_tuneoff */
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-parameter"
 #include USB_SRC

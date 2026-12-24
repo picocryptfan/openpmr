@@ -20,6 +20,8 @@ const char *Pmr171PttStop_Note(void);   /* for the screen as long as that lasts,
 _Bool Pmr171PttStop_Drops(void);     /* the PTT handler: a TX request now is the stopped send's (or VOX's): dropped */
 void  Pmr171PttStop_TuneKeyUp(_Bool on);   /* RadioManagement_Tune, round its key-up: a press then stops the carrier */
 void  Pmr171PttStop_Program(void);   /* a program's PTT, CAT's or a link's, before its TX request: it stops a carrier */
+void  Pmr171PttStop_ProgramOff(void);   /* a program's PTT off: it ends a carrier, as TUNE does; with none, nothing */
+_Bool Pmr171PttStop_ProgramStops(void);  /* that stop, until the carrier has ended */
 _Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep runs */
 _Bool Pmr171PttStop_ProgramWaits(void);   /* that program isn't on the air yet */
 void  Pmr171PttStop_Tick(uint32_t ms);   /* the main loop, each pass, after the senders */

@@ -77,6 +77,9 @@ static bool ky_tune(bool on);
 #define Pmr171PttStop_Program ky_program
 #define Pmr171PttStop_Carrier ky_carrier
 #define Pmr171PttStop_ProgramWaits ky_program_waits
+#define Pmr171PttStop_ProgramOff ky_program_off
+#define Pmr171PttStop_ProgramStops ky_program_stops
+#define Pmr171Tuner_Asked() 0
 #define Pmr171Tuner_CwHeld() false
 #define Pmr171SwrSweep_CwHeld() false
 #define Pmr171TxRefuse_Note(x) ((void)0)

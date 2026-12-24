@@ -92,8 +92,10 @@
   }
   async function fill(n) {
     if (!connected()) return false;
+    const s = session, stops = s.stops;
     let p;
     try { p = await Cw.readSlot(session, O.T, n); } catch (e) { say('The radio did not answer for slot ' + (n + 1) + '.'); return false; }
+    if (s !== session || s.stops !== stops) { say('Cancelled before it was sent.'); return false; }   // stopped while the slot was read
     if (!p.text) { say('Slot ' + (n + 1) + ' is empty.'); readSlots(); return false; }
     const r = Cw.expand(p.text, { call: $('cw-call').value.trim().toUpperCase(), grid: $('cw-grid').value.trim(), utcMin: Cw.utcMin(new Date()), serial: num('cw-nr') || 1 });
     if (r.missing.length) { say('Set your ' + [...new Set(r.missing)].join(' and ') + ' under Keyer first: the preset puts it in.'); return false; }

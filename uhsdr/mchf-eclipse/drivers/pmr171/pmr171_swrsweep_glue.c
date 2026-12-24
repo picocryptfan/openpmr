@@ -117,7 +117,7 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
     const bool keyed = ts.txrx_mode == TRX_MODE_TX && ts.tune;
     sws_in_t in = {
         .dt_ms = ms - last_ms,
-        .stop_key = stop_req,
+        .stop_key = stop_req || Pmr171PttStop_ProgramStops(),   /* tune-cat-stop: a program's PTT off stops it as MENU does */
         .ptt = ts.ptt_req || Pmr171PttStop_Taken() || CatDriver_CatPttActive() || Board_PttDahLinePressed(),
         .tx_other = ts.txrx_mode == TRX_MODE_TX && !ts.tune,   /* VOX, a beacon, CAT, a dit: ends the sweep */
         .keyed = keyed,
@@ -148,7 +148,8 @@ void Pmr171SwrSweep_Tick(uint32_t ms)
     if (o.key && !keyed) {
         if (sws_cw_step(&sw, &cw, true, ts.txrx_mode == TRX_MODE_TX) == SWS_CW_SET)
             mode_cw();   /* CW and the key-up in one tick, as the tune's */
-        ts.tune = RadioManagement_Tune(true);
+        if (!Pmr171PttStop_ProgramStops())   /* a program's PTT off just now: the next tick ends the sweep, unkeyed */
+            ts.tune = RadioManagement_Tune(true);
     }
     else if (!o.key && keyed)
         ts.tune = RadioManagement_Tune(false);

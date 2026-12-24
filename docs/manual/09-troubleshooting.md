@@ -14,7 +14,7 @@ The ones most likely to catch you first:
 | FM on 6 m from 30 MHz puts out several watts at step 1 (on 10 m too, before pull request #318) | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
 | "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
 | On test.11, a recalled channel comes up in the wrong mode | Check the mode after recalling. Fixed since test.11 (#98, #108), not in that build. | 15 |
-| The radio's own tuner does nothing | It is off by default and no relay has moved on a radio yet. Use an external tuner. <!-- TX --> | 11 |
+| The radio's own tuner does nothing | It is off by default, and it hasn't matched an antenna on a radio yet. Use an external tuner. <!-- TX --> | 11 |
 | WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |
 
 <!-- source: docs/known-issues.md -->

@@ -165,6 +165,8 @@ _Bool Pmr171PttStop_Drops(void) { return 0; }
 int sim_ptt_note;   /* a fifth argument to sim_main.elf: any scene with the PTT stop's note up */
 const char *Pmr171PttStop_Note(void) { return sim_ptt_note ? "stopped: let go, then press to talk" : 0; }
 _Bool Pmr171PttStop_Carrier(void) { return 0; }
+void Pmr171PttStop_ProgramOff(void) { }
+_Bool Pmr171PttStop_ProgramStops(void) { return 0; }
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
 const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */

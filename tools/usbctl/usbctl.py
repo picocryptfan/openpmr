@@ -2546,7 +2546,7 @@ def row_T2(ctx):
             ok += 1
             continue
         if res["kind"] != "ok":
-            raise Stop(f"an SWR trip in the first second on {path}: the radio unkeyed")
+            raise Stop(f"{res['why']} in the first second on {path}: unkeyed")
         good = t_off(ctx, path, res)
         if path == "link":
             v = pr.get("unkey ms, PTT_STATE")
@@ -2626,7 +2626,7 @@ def row_T3(ctx):
     if res["kind"] == "dry":
         return ctx.fails == 0, f"{case}: 1 dry key-up at step {a.step}, {a.hz} Hz"
     if res["kind"] != "ok":
-        raise Stop(f"an SWR trip in the first second in T3 {case}: the radio unkeyed")
+        raise Stop(f"{res['why']} in the first second in T3 {case}: unkeyed")
     ended = res.get("ended_ms")
     lost = held.get("lost", loss_at)
     t_off = None if ended is None else ended / 1000 - lost
@@ -3077,7 +3077,7 @@ def x_set(ctx, hz, step, new_band, mode="FM"):
         ctx.rig("F", hz, "M", mode, 0)
         o = ctx.rig("f", "m")
         for what, want, got in (("frequency, Hamlib f", hz, int(o[0])), ("mode, Hamlib m", mode, o[1])):
-            if not ctx.rec("rig", what, want, got, want == got):
+            if not ctx.rec("rig", what, want, got, want == got or (want, got) == ("CW", "CWR")):   # CW has no side: the radio names it CWR (cat_dispatch.c)
                 bad.append(f"{what} {got}")
     if on_usb(ctx):
         with ctx.link() as k:                # CAT 0x28 needs the power range, which USB doesn't give
@@ -3498,6 +3498,7 @@ def x_keyup(ctx, hz, step, key=None, unkey=None, dmod=DMOD_FM, ends=False, durin
                 if el <= X_TRY_S and (swr_trip or swr > X_SWR_MAX) and reason in (0, TRIP_SWR) \
                         and not fl & (TXL_LIMITS & ~TXL_SWR_ACTED):
                     res["kind"] = "swr"
+                    res["why"] = "the radio's SWR trip" if swr_trip else f"SWR {swr:.2f}, over this script's limit of {X_SWR_MAX:g},"
                     break
                 raise Stop(f"a trip or limit: reason {reason}, flags 0x{fl:x}, SWR {swr:.2f}")
             if seen_on and v["txrx"] == 0:
@@ -3781,7 +3782,7 @@ def keyed_tries(ctx, keyfn, log_row, state):
             raise
         state["wait"] = ctx.a.gap
         if res["kind"] == "swr":
-            log_row(res, tries, "SWR trip in the first second" + ("; no match" if tries >= X_TRIES else "; keying again"))
+            log_row(res, tries, f"{res['why']} in the first second" + ("; no match" if tries >= X_TRIES else "; keying again"))
             if tries < X_TRIES:
                 state["wait"] = X_RETRY_WAIT_S
                 continue

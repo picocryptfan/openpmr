@@ -1120,6 +1120,8 @@ static void vox_stop(const struct oproto_msg *m)
     if ((t == OP_PTT || t == OP_FT8_SEND || t == OP_JS8_SEND || t == OP_TEXT_SEND || t == OP_SSTV_SEND)
         && !oproto_needs_control(m))
         Pmr171Vox_TxOffCmd();
+    if (t == OP_PTT && !m->u.ptt.on)
+        Pmr171PttStop_ProgramOff();   /* tune-cat-stop: with no key-up of the app's own, opctl asks for no TX off */
 }
 
 /* page-roll: the last message that wasn't only a look at the radio's state */

@@ -2594,11 +2594,13 @@ void RadioManagement_Request_TxOff()
 }
 
 #ifdef PMR171_BOARD
-// A TX-off by CAT or the app, also when its link goes (interrupt or main loop): the PC may play on, so VOX must not key again
+// A TX-off by CAT or the app, also when its link goes (interrupt or main loop): the PC may play on, so VOX must not key again.
+// It ends a tune, the SWR sweep and TUNE too (tune-cat-stop)
 void RadioManagement_Request_TxOffCmd()
 {
 #ifdef PMR171_CAT
     Pmr171Vox_TxOffCmd();   // before the request below clears what it looks at
+    Pmr171PttStop_ProgramOff();
 #endif
     RadioManagement_Request_TxOff();
 }

@@ -33,7 +33,7 @@ The next build is the 1.0 candidate. It isn't out, so nothing in "Coming in the 
 Each line says its state. "Built" means merged on `master` and tested on a computer, never seen on a radio. "Open" means a pull request that isn't merged: it is in the candidate only if it merges first, and each is named so you can check. The full draft is the release notes' [test.13 draft](https://github.com/picocryptfan/openpmr/blob/release-13/docs/public/release-notes-test13.md). <!-- TX -->
 
 - Built, transmit and protections: one watt limit on every band, always on; an SWR trip that counts time over its threshold; a PA temperature limit setting (40 to 70 C); forward watts from a curve measured on one radio, within -5 to +6 % of an outside meter from 1 W up on nine bands, not yet checked on a second radio; the output power and SWR as text on the main screen while you transmit; CW sent at the translate frequency, so its power no longer follows the pitch. <!-- TX -->
-- Built, tuner: the stock firmware's short search as the default, relays driven by the image, a tune at a power step measured for each band. The radio's own tuner is off by default, and no relay has moved on a radio yet. <!-- TX -->
+- Built, tuner: the stock firmware's short search as the default, relays driven by the image, a tune at a power step measured for each band. The radio's own tuner is off by default. Its relays have moved on one radio, into a load (@aramder); it hasn't matched an antenna yet. <!-- TX -->
 - Built, modes and screen: the sideband you pick for each digital mode kept over a power-off, the KEYER app (its send and loop refuse until clips can be recorded), and the Reference level setting moving the scope.
 - Built, transmit: power in watts from the per-unit table (#66), steps 1 to 30 (#214), a duty budget and temperature derating (#299), a stall guard that turns TX off and resets the radio (#238), tuner relay retries (#255), a TX off setting for each channel (#251). <!-- TX -->
 - Built, channels and tuner: the recalled channel's mode (#98, #108), no channel settings applied while keyed (#260, #277), the channel programmer showing the step in effect (#319), auto tune at SWR 2 only from real readings (#135, #168, #233). <!-- TX -->
@@ -65,7 +65,7 @@ Only what I have seen work on the radio:
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB hasn't been measured at full power. <!-- TX -->
 - The USB audio panel (hold RF): built, not tested with a PC.
 - Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
-- The radio's own tuner tunes in builds after test.11 (no test build has one yet), but no relay has been seen to move on a radio yet.
+- The radio's own tuner tunes in builds after test.11 (no test build has one yet). Its relays have moved on one radio, into a load; it hasn't matched an antenna yet.
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
 ## Built, not yet checked on the radio
@@ -163,7 +163,7 @@ The full list for the 1.0 candidate is [docs/known-issues.md](docs/known-issues.
 - Right after an update the app can show one "did not answer HELLO" line before it connects: the restarted radio takes about 2.5 s to answer.
 - Noise reduction had no audible effect on the radio in test.6. since test.7 it turns on from the DSP panel and the NR key, and the noise blanker's default is stronger, but I haven't listened to it yet.
 - On the Apps grid, the help line is cut off and the selected tile's small label is too faint to read in test.6. test.7 and test.8 number every tile and have fixes for the rest, not yet seen on the radio.
-- The radio's own tuner: short TUNE switches it on and off, and in builds after test.11 holding TUNE recalls the band's stored match or starts a tune. No relay has been seen to move on a radio yet (builds up to test.11 hold the tune off and say "Tune held off: relays untested"). On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
+- The radio's own tuner: short TUNE switches it on and off, and in builds after test.11 holding TUNE recalls the band's stored match or starts a tune. Its relays have moved on one radio, into a load, but it hasn't matched an antenna yet (builds up to test.11 hold the tune off and say "Tune held off: relays untested"). On HF, use an external tuner or a band your antenna already matches. A-CALL's slots start empty: you type the texts. <!-- TX -->
 - The JS8 word list is capped at 10,800 words, so a word outside it shows as "?". In my test text about 9.6% of words and 53% of lines showed one; grid squares were the worst, 97%. Whether to raise the cap waits on flash space.
 - I looked for the extra memory chip (NOR flash) on the radio and found no chip answering. test.8 has a fix so the radio's BK4819 chip gets every setting even while the screen is drawing; on my radio a test build sent all of them on 20 m, 2 m and 70 cm (receive only).
 - Some frequencies show birdies, and the waterfall shows marks while you tune.

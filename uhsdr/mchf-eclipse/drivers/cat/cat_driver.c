@@ -26,6 +26,8 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a CAT frequency names no channel
+#else
+#define Pmr171PttStop_ProgramOff() ((void)0)
 #endif
 
 uint8_t limit_4bits(uint32_t in)
@@ -992,6 +994,10 @@ void CatDriver_HandleProtocol()
             if (CatDriver_CatPttActive() == true)
             {
                 CatDriver_CatEnableTX(false);
+            }
+            else
+            {
+                Pmr171PttStop_ProgramOff(); // tune-cat-stop: RTS dropped with no key-up of its own: it still ends a tune, the sweep and TUNE
             }
         }
     }
