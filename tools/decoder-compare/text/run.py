@@ -16,7 +16,7 @@ def ol(k, t, b, conds=("steady",)):
 M = {
  "cw": dict(fl="CW", carrier=750, ours=["cw"], chars=600, start=0, settings=CWS, conds={
     "steady 20": dict(wpm=20), "machine 12": dict(wpm=12), "machine 30": dict(wpm=30), "hand 10 %": dict(wpm=20, jit=.1),
-    "hand 20 %": dict(wpm=20, jit=.2), "hand 10 %, 12-30 WPM": dict(wpm=12, wpm2=30, jit=.1), "fading": dict(wpm=20, fade=1, step=2),
+    "hand 20 %": dict(wpm=20, jit=.2), "hand 10 % and 12-30 WPM": dict(wpm=12, wpm2=30, jit=.1), "fading": dict(wpm=20, fade=1, step=2),
     "20 Hz off": dict(wpm=20, off=20), "neighbour": dict(wpm=20, nb=1)}, nbhz=200),
  "rtty": dict(fl="RTTY", carrier=1000, ours=["rtty"], chars=1500, start=-2, conds=STD, nbhz=370),
  "psk31": dict(fl="BPSK31", carrier=500, ours=["psk"], chars=1500, start=-10, conds=STD, nbhz=200, lower=1),
@@ -43,18 +43,19 @@ def ours(args, base, out): subprocess.run([W + "/bin/ours"] + args, stdin=open(b
 def cross(pts, lv):
     s = sorted(pts); hit = None
     for (a, p), (b, q) in zip(s, s[1:]):
+        if b == 30: continue
         if p < lv <= q: hit = a + (lv - p) / (q - p) * (b - a)
     return hit
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("mode", choices=M); ap.add_argument("--quick", action="store_true")
+    ap = argparse.ArgumentParser(); ap.add_argument("mode", choices=M); ap.add_argument("--quick", action="store_true"); ap.add_argument("--half", action="store_true"); ap.add_argument("--sets")
     ap.add_argument("--cond"); ap.add_argument("--noise", action="store_true"); ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--ours-only", action="store_true"); ap.add_argument("--port", type=int, default=7400); a = ap.parse_args()
     m = M[a.mode]; os.makedirs(W + "/out", exist_ok=True); os.makedirs(W + "/run", exist_ok=True)
-    log = "%s/out/%s%s.jsonl" % (W, a.mode, "-quick" if a.quick else ""); old = {}
+    log = "%s/out/%s%s.jsonl" % (W, a.mode, "-quick" if a.quick else "-half" if a.half else ""); old = {}
     if os.path.exists(log):
         for l in open(log): r = json.loads(l); old[(r["cond"], r["snr"], r["who"], r["seed"])] = r["right"]
-    sets = m.get("settings", S); L = open(log, "a"); F = {}
+    sets = {k: v for k, v in m.get("settings", S).items() if not a.sets or k in a.sets.split(",")}; L = open(log, "a"); F = {}
     if not a.ours_only:
         for i, (k, s) in enumerate(sets.items()):
             F[k] = fld.Fldigi("%s/run/%s-%d" % (W, a.mode, i), a.port + i, s.get("cfg"))
@@ -78,7 +79,7 @@ def main():
             t = open(p, "rb").read(); n = len([c for c in t if c > 32])
             L.write(json.dumps(dict(cond="noise %d s" % s, snr=0, who=k, seed=77, right=n)) + "\n"); print("noise %d s: %s printed %d characters" % (s, k, n))
         L.flush()
-    n = m["chars"] // (4 if a.quick else 1); txt = sig.text(n, a.seed)
+    n = m["chars"] // (4 if a.quick else 2 if a.half else 1); txt = sig.text(n, a.seed)
     if m.get("lower"): txt = txt.lower()
     if a.mode in ("navtex", "sitorb"): txt = txt.replace("?", "")
     ref = base + ".ref"; open(ref, "w").write(txt)
@@ -91,7 +92,7 @@ def main():
         if c.get("nb"):                                  # the same mode, other text (its middle turned end for end), 30 dB up
             y = clean(a.mode, m, F.get("shipped"), sig.text(n, a.seed + 50).lower() if m.get("lower") else sig.text(n, a.seed + 50), {k: v for k, v in c.items()}, a.seed + 50)[0]
             y = np.resize(sig.shift(y, m["nbhz"]), len(x)); x = x + 10 ** 1.5 * y
-        step = c.get("step", 1) * (2 if a.quick else 1); pts = {k: [] for k in names}; asked = set()
+        step = 2 if a.quick or a.half else c.get("step", 1); pts = {k: [] for k in names}; asked = set()
         def at(snr, who):
             who = [k for k in who if snr not in [q[0] for q in pts[k]]]
             for k in list(who):
@@ -103,8 +104,8 @@ def main():
                 L.write(json.dumps(dict(cond=cn, snr=snr, who=k, seed=a.seed, right=round(r, 4), printed=got, sent=len(txt))) + "\n")
             L.flush(); print("%s %+d dB: %s  (%.0f s)" % (cn, snr, "  ".join("%s %.3f" % (k, pts[k][-1][1]) for k in who), time.time() - t0), flush=True)
         at(30, names); hi = {k: False for k in names}; s = m["start"]; at(s, names); up = s
-        while up < 24:                                   # up until each has passed 90 % (or its own best less 3 %)
-            who = [k for k in names if max(q[1] for q in pts[k] if q[0] < 30 or len(pts[k]) == 1) < min(.9, [q[1] for q in pts[k] if q[0] == 30][0] - .03)]
+        while up < 14:                                   # up until each has passed 90 %
+            who = [k for k in names if max(q[1] for q in pts[k] if q[0] < 30) < .9]
             if not who: break
             up += step; at(up, who)
         dn = s
