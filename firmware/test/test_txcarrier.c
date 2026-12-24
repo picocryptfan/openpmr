@@ -476,6 +476,13 @@ int main(void)
         /* txc-fm-digi-2: the power loop on made-up readings; plant: forward W = k x P */
         CHECK(txc_fmpl_target_w(1) == 0.8f && txc_fmpl_target_w(25) == 20.0f && txc_fmpl_target_w(0) == 0.0f
               && txc_fmpl_target_w(26) == 20.0f && txc_fmpl_target_w(30) == 20.0f && txc_fmpl_target_w(31) == 0.0f, "loop: target W from the step, 26-30 as 25 (steps-30)");
+        /* fm-direct-power: the glue's target, 20 W x (step / 25)^2, and when P may go up */
+        CHECK(fabsf(txc_fmpl_ask_w(1) - 0.032f) < 1e-4f && fabsf(txc_fmpl_ask_w(10) - 3.2f) < 1e-3f && fabsf(txc_fmpl_ask_w(25) - 20.0f) < 1e-3f
+              && txc_fmpl_ask_w(30) == txc_fmpl_ask_w(25) && txc_fmpl_ask_w(0) == 0.0f && txc_fmpl_ask_w(31) == 0.0f, "loop: the watts a step asks");
+        const float one = 1.0f / txc_fmpl_meas_w(1.0f);   /* 1 W as an F */
+        CHECK(txc_fmpl_may_raise(2.4f, one, 0.1f) && !txc_fmpl_may_raise(2.2f, one, 0.1f) && !txc_fmpl_may_raise(20.0f, one, 0.01f)
+              && !txc_fmpl_may_raise(20.0f, one, NAN) && !txc_fmpl_may_raise(20.0f, NAN, 0.1f) && !txc_fmpl_may_raise(NAN, one, 0.1f)
+              && !txc_fmpl_may_raise(0.0f, one, 0.1f), "loop: up only with a carrier read and room for one more level");
         CHECK(txc_fmpl_cap(30) == txc_fmpl_cap(25) && txc_fmpl_cap(26) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR, "cap: 26-30 as 25 (steps-30)");
         CHECK(txc_fmpl_meas_w(3.4f) > 47.99f && txc_fmpl_meas_w(3.4f) < 48.01f, "loop: measured x 16 x 30 / 34");
         /* pwr-watts-up-2: with the table's watts, the loop measures meter-fit's watts; else the stock's F */

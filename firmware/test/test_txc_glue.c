@@ -194,6 +194,91 @@ static void RadioManagement_SwitchTxRx(uint8_t mode, bool tune_mode)
 #undef PMR171_BOARD
 #endif
 
+/* fm-direct-power (issue #15): FM on the direct path never put above what the step asks by the loop. The plant is the
+ * watts at 0x36's low bits 0-7. 6 m: 1.35, 2.97 and 6.7 W are the bench's (24 Dec 2026; that they are bits 0, 1 and 2
+ * is inferred), above them x 2.25 a bit, made up. 10 m: the ends are the readings of 20 Dec 2026 (14.5 and 16.9 W),
+ * between them made up. f: the stock's F at the counts whose shown watts these are, trim 100 (meters_power_scaled). */
+typedef struct { float w[8], f[8]; } fdp_plant_t;
+static const fdp_plant_t fdp_6m = { { 1.35f, 2.97f, 6.7f, 15.1f, 33.9f, 40.0f, 45.0f, 50.0f },
+                                    { 0.357f, 0.671f, 1.314f, 2.642f, 5.435f, 6.2f, 6.9f, 7.6f } };
+static const fdp_plant_t fdp_10m = { { 14.5f, 14.8f, 15.2f, 15.5f, 15.9f, 16.2f, 16.5f, 16.9f },
+                                     { 2.55f, 2.60f, 2.66f, 2.71f, 2.77f, 2.82f, 2.87f, 2.93f } };
+typedef struct { int key; float start, top, end; unsigned downs; } fdp_run_t;
+enum { FDP_READ, FDP_NOTHING, FDP_NOTHING_NO_CURVE, FDP_LATE };
+static fdp_run_t fdp_run(const fdp_plant_t *pl, uint8_t model, uint32_t hz, uint8_t set, uint8_t now, int level, float trim, int how)
+{
+    fdp_run_t r = { 0 };
+    float w[6], f[6];   /* the last six results, for a reading that comes late */
+    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = level;
+    ts.dmod_mode = DEMOD_FM;
+    ts.tune = 0;
+    var_a = 2;
+    var_b = model;
+    pwr_step = set;
+    pwr_now = now;
+    w_target = -1.0f;
+    w_cap = 0;
+    nev = 0;
+    r.key = Pmr171TxCarrier_Key(hz);
+    if (r.key == 0 && !txc_fmpl_on) r.key = 1000;   /* not the direct path: nothing here to test */
+    r.start = r.top = r.end = pl->w[txc_fmpl_36 & 7];
+    for (unsigned i = 0; i < 6u; i++) { w[i] = r.start; f[i] = pl->f[txc_fmpl_36 & 7]; }
+    for (unsigned i = 0; i < 300u && r.key == 0; i++)
+    {
+        for (unsigned j = 5u; j > 0u; j--) { w[j] = w[j - 1u]; f[j] = f[j - 1u]; }
+        w[0] = pl->w[txc_fmpl_36 & 7];
+        f[0] = pl->f[txc_fmpl_36 & 7];
+        if (how == FDP_NOTHING) Pmr171TxCarrier_Reading(0.01f, 0.01f);                 /* the meter's no carrier */
+        else if (how == FDP_NOTHING_NO_CURVE) Pmr171TxCarrier_Reading(0.01f, NAN);
+        else if (how == FDP_READ) Pmr171TxCarrier_Reading(f[0] * trim, w[0]);
+        else if (i >= 20u) Pmr171TxCarrier_Reading(f[5] * trim, w[5]);                 /* 20 results missing, then 5 late */
+        const float n = pl->w[txc_fmpl_36 & 7];
+        r.downs += n < r.end;
+        r.end = n;
+        r.top = n > r.top ? n : r.top;
+    }
+    Pmr171TxCarrier_Abort(rx_tune);
+    return r;
+}
+static void test_fm_direct_power(void)
+{
+    /* what the step asks: the power its drive gives on the other paths, 20 W x (step / 25)^2 (step 25 the loop's 20 W) */
+    static const struct { uint8_t set, now; float ask; } st[] = { { 1, 0, 0.032f }, { 10, 0, 3.2f }, { 15, 0, 7.2f }, { 25, 0, 20.0f }, { 25, 10, 3.2f } };
+    static const struct { const fdp_plant_t *pl; uint8_t model; uint32_t hz; const char *name; } band[] = {
+        { &fdp_6m, 6, 50500000u, "6 m" }, { &fdp_10m, 3, 28500000u, "10 m, model 3" } };   /* the PMR-171's 10 m: the IF path (#318) */
+    static const float trims[] = { 1.0f, 0.43f, 0.32f };
+    static const char *const hows[] = { "read", "nothing", "nothing, no curve", "late" };
+    for (unsigned b = 0; b < 2u; b++)
+        for (unsigned k = 0; k < sizeof st / sizeof st[0]; k++)
+            for (int how = FDP_READ; how <= FDP_LATE; how++)
+            {
+                unsigned over = 0, start = 0, blind = 0, hunts = 0, key = 0;
+                float worst = 0.0f;
+                for (int lv = 0; lv <= 7; lv++)
+                    for (unsigned t = 0; t < 3u; t++)
+                    {
+                        const fdp_run_t r = fdp_run(band[b].pl, band[b].model, band[b].hz, st[k].set, st[k].now, lv, trims[t], how);
+                        const float lim = st[k].ask > r.start ? st[k].ask : r.start;
+                        key += r.key != 0;
+                        start += r.start != band[b].pl->w[0];      /* the key-up's first moment: the lowest level */
+                        over += r.top > lim * 1.001f;              /* never raised over what the step asks */
+                        hunts += r.downs != 0u;                    /* a raise that had to be taken back */
+                        blind += (how == FDP_NOTHING || how == FDP_NOTHING_NO_CURVE) && r.top != r.start;
+                        worst = r.top > worst ? r.top : worst;
+                    }
+                CHECK(key == 0 && start == 0 && over == 0 && hunts == 0 && blind == 0,
+                      "FM direct %s, step %u in effect %u, reading %s: %u not keyed, %u not at the lowest level, %u over the step (most %.2f W, asks %.2f), %u hunting, %u raised on nothing",
+                      band[b].name, st[k].set, st[k].now, hows[how], key, start, over, (double)worst, (double)st[k].ask, hunts, blind);
+            }
+    /* must move: 6 m, the band's level 7: step 10 reaches the bench's 2.97 W and step 25 its third bit, whatever the trim */
+    for (unsigned t = 0; t < 3u; t++)
+    {
+        const fdp_run_t a = fdp_run(&fdp_6m, 6, 50500000u, 10, 0, 7, trims[t], FDP_READ), z = fdp_run(&fdp_6m, 6, 50500000u, 25, 0, 7, trims[t], FDP_READ);
+        CHECK(a.end == 2.97f && z.end == 15.1f, "FM direct 6 m, trim %.2f: step 10 ends at %.2f W (want 2.97), step 25 at %.2f (want 15.1)",
+              (double)trims[t], (double)a.end, (double)z.end);
+    }
+}
+
 int main(void)
 {
     t_cw_tx();
@@ -568,7 +653,7 @@ int main(void)
         var_b = 0;
     }
     {   /* fm-10m (PR #36 review, points 1 and 2): the glue's reading path runs the guarded loop, capped by the
-         * step in effect. A meter that can't see the carrier (0.01 W) climbs P to the cap and no further. */
+         * step in effect. A meter reading far low climbs P to the cap and no further. */
         static const struct { uint8_t set, now; } c[3] = { { 1, 0 }, { 10, 0 }, { 25, 1 } };
         for (unsigned k = 0; k < 3u; k++)
         {
@@ -585,7 +670,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f, 0.01f);
+                Pmr171TxCarrier_Reading(0.05f, NAN);   /* fm-direct-power: far low, not nothing (0.01), on which P holds */
                 over += txc_fmpl_p > txc_fmpl_cap(eff);
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
@@ -594,8 +679,8 @@ int main(void)
                   c[k].set, c[k].now, key, txc_fmpl_p, txc_fmpl_cap(eff), over, w36);
             Pmr171TxCarrier_Abort(rx_tune);
         }
-        /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter that can't see
-         * the carrier climbs P to the cap of the step worked out for the watts, never to the band's full level.
+        /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter reading
+         * far low climbs P to the cap of the step worked out for the watts, never to the band's full level.
          * fix-318: on model 3 (no row: its edge stays 28 MHz, so FM at 28.5 MHz is the direct path); the
          * PMR-171's row keys 28.5 MHz FM on the IF path, checked after this loop */
         static const struct { float w; uint8_t cap, set; } wc[3] = { { 2.0f, 3, 1 }, { 2.0f, 3, 25 }, { 20.0f, 10, 25 } };
@@ -615,7 +700,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f, NAN);   /* pwr-watts-up-2: no curve, the stock's F floor: P climbs */
+                Pmr171TxCarrier_Reading(0.05f, NAN);   /* pwr-watts-up-2: no curve, the stock's F far low (fm-direct-power: not nothing): P climbs */
                 over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
             }
             CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
@@ -644,11 +729,11 @@ int main(void)
             Pmr171TxCarrier_Abort(rx_tune);
         }
         /* pwr-watts-up-2: with power in watts the loop reads meter-fit's watts at x1, not the stock's F. A made-up
-         * drive: the fit reads 12 W where the stock's F reads 0.5 (7.06 W by its x 14.12). 12 W set: the fit's
-         * reading holds P, the stock's would climb it; steps (20 W at step 25): the fit is not read, P climbs.
+         * drive: the fit reads 12 W where the stock's F reads 0.3 (4.24 W by its x 14.12). 12 W set: the fit's
+         * reading holds P, the stock's would climb it; steps (20 W at step 25; fm-direct-power: the fit is read there too): 8 W, P climbs.
          * The fit's no-carrier floor (0.01 W, as the strip shows) is under the loop's 0.1 W: P holds, never climbs */
         {
-            static const struct { float w, fit; } fc[4] = { { 12.0f, 12.0f }, { 12.0f, NAN }, { -1.0f, 20.0f }, { 12.0f, 0.01f } };
+            static const struct { float w, fit; } fc[4] = { { 12.0f, 12.0f }, { 12.0f, NAN }, { -1.0f, 8.0f }, { 12.0f, 0.01f } };
             uint16_t p0[4], p1[4];
             int key = 0;
             for (unsigned k = 0; k < 4u; k++)
@@ -666,7 +751,7 @@ int main(void)
                 key |= Pmr171TxCarrier_Key(28500000u);
                 p0[k] = txc_fmpl_p;
                 for (unsigned i = 0; i < 20u; i++)
-                    Pmr171TxCarrier_Reading(0.5f, fc[k].fit);
+                    Pmr171TxCarrier_Reading(0.3f, fc[k].fit);
                 p1[k] = txc_fmpl_p;
                 Pmr171TxCarrier_Abort(rx_tune);
             }
@@ -681,6 +766,7 @@ int main(void)
         var_a = 1;
         var_b = 0;
     }
+    test_fm_direct_power();
     {   /* tune-fm28 (#133 review): a tune in FM at 28.4 MHz is refused as a tune (the stock's rule, txc_fill), not
          * keyed as plain FM at the BK4819's level; in USB it still tunes; ts.tune and the glue's tune state are off
          * after every exit: the refusal, a TX lock, the unkey (a trip's unkey is the same call, txprotect) */

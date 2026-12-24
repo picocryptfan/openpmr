@@ -299,10 +299,16 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
      * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
     const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), now = RadioManagement_PowerStep();
-    const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
-                                                     txc_fmpl_target_w(TXC_FMPL_STEPS)),
-                                       Pmr171EepromCal_LoopCapStep(now < set ? now : set),
-                                       txc_fmpl_reading(fwd_w, fit_w, Pmr171EepromCal_LoopFit()), 1);   /* pwr-watts-up-2 */
+    /* fm-direct-power: the target is what the step gives on the other paths, of the step in effect when a hold makes
+     * it lower; in steps too the loop reads the watts the screen shows (the stock's F where the row has no curve) */
+    const uint8_t low = now < set ? now : set;
+    const float target = Pmr171EepromCal_LoopTargetW(txc_fmpl_ask_w(low), txc_fmpl_ask_w(TXC_FMPL_STEPS));
+    const float w = txc_fmpl_reading(fwd_w, fit_w, 1);   /* pwr-watts-up-2 */
+    const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, target, Pmr171EepromCal_LoopCapStep(low), w, 1);
+    if (p > txc_fmpl_p && !txc_fmpl_may_raise(target, w, fwd_w))
+    {
+        return;                 /* fm-direct-power: nothing read, or a level more could pass the target: held */
+    }
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {

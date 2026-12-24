@@ -116,6 +116,19 @@ int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
 float    txc_fmpl_target_w(uint8_t step);           /* 0 outside 1-TXC_FMPL_STEPS */
 float    txc_fmpl_meas_w(float fwd_w);
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh);
+/* fm-direct-power (issue #15): our target and our rule for raising P, which the glue uses; the stock copies above and
+ * below are unchanged. The stock's target is linear in watts (step 10: 8 W), but a step sets the drive's voltage on
+ * every other path (eepromcal_hfp_factor: x step / 25), so there step 10 asks about 20 x (10 / 25)^2 = 3.2 W: on 6 m,
+ * CW gave 3.4-3.75 W at step 10 where FM climbed from 2.97 to 6.7 W (the bench, 24 Dec 2026).
+ * txc_fmpl_ask_w: that power, 20 W at step 25 as the stock's; 26-30 as 25; 0 outside 1-TXC_FMPL_TOP. */
+float    txc_fmpl_ask_w(uint8_t step);
+/* 1 when P may go up: a carrier is read (fwd_w, the stock's F, at the meter's floor or over: its no-carrier value is
+ * 0.01) and one more of 0x36's levels can't pass the target: loop_w (the loop's reading as an F, txc_fmpl_reading)
+ * x TXC_FMPL_NOTCH stays at or under it. Without it P goes up and down over a target between two levels. */
+#define TXC_FMPL_SEEN_F    0.05f
+#define TXC_FMPL_NOTCH     2.3f       /* one level of 0x36's low bits, in watts: 1.35, 2.97, 6.7 W on 6 m are x 2.20 and x 2.26
+                                       * (inferred: that those are levels 0, 1, 2; the levels above aren't measured) */
+int      txc_fmpl_may_raise(float target_w, float loop_w, float fwd_w);
 /* pwr-watts: one step toward target_w (the power setting's, Pmr171EepromCal_LoopTargetW); txc_fmpl_step is this at step x 20 / 25 */
 uint16_t txc_fmpl_step_w(uint16_t p, float target_w, float fwd_w, int fresh);
 /* fm-10m (issue #15): our guard on the stock's loop, which the glue calls. The stock's loop has no bound

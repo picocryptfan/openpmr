@@ -38,6 +38,17 @@ float txc_fmpl_target_w(uint8_t step)
     return step >= 1u && step <= TXC_FMPL_STEPS ? (float)step * 20.0f / (float)TXC_FMPL_STEPS : 0.0f;
 }
 
+float txc_fmpl_ask_w(uint8_t step)
+{
+    const float full = txc_fmpl_target_w(TXC_FMPL_STEPS), t = txc_fmpl_target_w(step);
+    return t * t / full;                       /* full x (step / 25)^2 */
+}
+
+int txc_fmpl_may_raise(float target_w, float loop_w, float fwd_w)
+{
+    return fwd_w >= TXC_FMPL_SEEN_F && txc_fmpl_meas_w(loop_w) * TXC_FMPL_NOTCH <= target_w;   /* a NaN: no */
+}
+
 float txc_fmpl_meas_w(float fwd_w)
 {
     return fwd_w * 16.0f * 30.0f / 34.0f;      /* 0x080488a0 x 16, 0x080488b6 x 30, / 34.0f (0x08048bb0) */
