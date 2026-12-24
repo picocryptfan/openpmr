@@ -279,6 +279,77 @@ static void test_fm_direct_power(void)
     }
 }
 
+/* fm-direct-power (its review): a keyed loop that must come down, and 0x36 refused. The plant here follows the last 0x36
+ * written, not the glue's own record of it. 6 m, the band's level 7, trim 0.43 */
+static unsigned fdl_36;
+static void fdl_take36(void)
+{
+    for (unsigned i = 0; i < nev; i++)
+        if (evs[i].ev == EV_BK && evs[i].a == 0x36u) fdl_36 = evs[i].v;
+}
+static float fdl_go(unsigned n)    /* n results; the watts after them */
+{
+    for (unsigned i = 0; i < n; i++)
+    {
+        nev = 0;
+        Pmr171TxCarrier_Reading(fdp_6m.f[fdl_36 & 7u] * 0.43f, fdp_6m.w[fdl_36 & 7u]);
+        fdl_take36();
+    }
+    return fdp_6m.w[fdl_36 & 7u];
+}
+static void fdl_key(uint8_t set)
+{
+    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+    ts.dmod_mode = DEMOD_FM;
+    ts.tune = 0;
+    var_a = 2;
+    var_b = 6;
+    pwr_step = set;
+    pwr_now = 0;
+    w_target = -1.0f;
+    w_cap = 0;
+    busy_ms = 0;
+    nev = 0;
+    fdl_36 = 0xFFFFu;
+    CHECK(Pmr171TxCarrier_Key(50500000u) == 0 && txc_fmpl_on, "FM direct 6 m, step %u: not keyed", set);
+    fdl_take36();
+    CHECK((fdl_36 & ~7u) == 0xFF90u && (fdl_36 & 7u) == 0u, "FM direct 6 m, step %u: keyed with 0x36 %04X (want FF90)", set, fdl_36);
+}
+static void test_fm_loop_lowers(void)
+{
+    /* a step turned down while keyed: down one level at the next result, and at the new step's power after */
+    fdl_key(25);
+    float a = fdl_go(200);
+    pwr_step = 10;
+    float b = fdl_go(1), c = fdl_go(20);
+    CHECK(a == 15.1f && b <= 6.7f && c == 2.97f, "step 25 to 10 keyed: %.2f W, then %.2f and %.2f (want 15.1, 6.7 or less, 2.97)",
+          (double)a, (double)b, (double)c);
+    /* the same key-up back at 25, then a hold that lowers the step in effect to 10 */
+    pwr_step = 25;
+    a = fdl_go(200);
+    pwr_now = 10;
+    c = fdl_go(20);
+    CHECK(a == 15.1f && c == 2.97f, "step 25 held to 10 keyed: %.2f W, then %.2f (want 15.1, 2.97)", (double)a, (double)c);
+    Pmr171TxCarrier_Abort(rx_tune);
+    /* 0x36 refused on a raise: P waits, so no jump of several levels after; the next result writes one level */
+    fdl_key(25);
+    (void)fdl_go(4);
+    busy_ms = 1000u;
+    (void)fdl_go(50);
+    busy_ms = 0;
+    a = fdl_go(1);
+    CHECK(a == 2.97f && txc_fmpl_p == 15u, "a raise refused, then written: %.2f W, P %u (want 2.97, 15)", (double)a, txc_fmpl_p);
+    /* and on a lowering: the next result writes it */
+    b = fdl_go(200);
+    pwr_step = 10;
+    busy_ms = 1000u;
+    (void)fdl_go(1);
+    busy_ms = 0;
+    a = fdl_go(1);
+    CHECK(b == 15.1f && a == 6.7f, "a lowering refused, then written: %.2f W, then %.2f (want 15.1, 6.7)", (double)b, (double)a);
+    Pmr171TxCarrier_Abort(rx_tune);
+}
+
 int main(void)
 {
     t_cw_tx();
@@ -654,7 +725,7 @@ int main(void)
     }
     {   /* fm-10m (PR #36 review, points 1 and 2): the glue's reading path runs the guarded loop, capped by the
          * step in effect. A meter reading far low climbs P to the cap and no further. */
-        static const struct { uint8_t set, now; } c[3] = { { 1, 0 }, { 10, 0 }, { 25, 1 } };
+        static const struct { uint8_t set, now; } c[3] = { { 1, 0 }, { 10, 0 }, { 25, 10 } };   /* set 25, in effect 10: P 40; in effect 1 the target alone held P */
         for (unsigned k = 0; k < 3u; k++)
         {
             for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
@@ -767,6 +838,7 @@ int main(void)
         var_b = 0;
     }
     test_fm_direct_power();
+    test_fm_loop_lowers();
     {   /* tune-fm28 (#133 review): a tune in FM at 28.4 MHz is refused as a tune (the stock's rule, txc_fill), not
          * keyed as plain FM at the BK4819's level; in USB it still tunes; ts.tune and the glue's tune state are off
          * after every exit: the refusal, a TX lock, the unkey (a trip's unkey is the same call, txprotect) */
