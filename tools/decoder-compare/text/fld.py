@@ -13,7 +13,7 @@ class Fldigi:
         self.log = open(home + "/log", "w")
         self.p = subprocess.Popen(["fldigi", "--config-dir", home + "/cfg", "--home-dir", home, "--xmlrpc-server-port", str(port)], env=env, stdout=self.log, stderr=self.log)
         self.r = xmlrpc.client.ServerProxy("http://127.0.0.1:%d/RPC2" % port, allow_none=True)
-        for _ in range(120):
+        for _ in range(720):
             try: self.version = self.r.fldigi.version(); break
             except Exception: time.sleep(0.25)
             if self.p.poll() is not None: raise SystemExit("fldigi ended: see " + home + "/log")

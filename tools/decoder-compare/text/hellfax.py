@@ -38,10 +38,10 @@ def hell(a):
     font = {g: np.convolve(stream(glyphs(g), 245.0), SMOOTH, "same")[:CH] for g in AL}; base = "/w/run/hell"; os.environ["FEED_DRAW"] = "1"
     F = fld.Fldigi("/w/run/hell-0", 7440, {"FELDHELL": 1}); log = open("/w/out/hell.jsonl", "a"); r = F.r
     conds = {"steady": {}, "fading": {"fade": 1}, "20 Hz off": {"off": 20}, "neighbour": {"nb": 1}, "100 ppm": {"ppm": 100}}
-    for cn, c in list(conds.items())[:1 if a.quick else None]:
+    for cn, c in list(conds.items())[:1 if a.quick or a.half else None]:
         for snr in ([30, -6] if a.quick else [30, 3, 0, -2, -4, -6, -8, -10, -12]):
             got = {"ours": [], "shipped": [], "sql off": []}
-            for seed in range(1 if a.quick else 6):
+            for seed in range(1 if a.quick else 3 if a.half else 6):
                 txt = sig.text(50, 200 + seed)[:52].strip()
                 x = np.frombuffer(subprocess.run([O, "txhell", txt], capture_output=True, check=True).stdout, np.float32) * 2.0
                 if c.get("off"): x = sig.shift(x, c["off"])
@@ -111,8 +111,10 @@ def wefax(a):
     rows = 150 if a.quick else 400; S = chart(rows); png_write("/w/run/chart.png", S); base = "/w/run/wefax"; home = "/w/run/wefax-0"; log = open("/w/out/wefax.jsonl", "a")
     F = fld.Fldigi(home, 7450); tx = "/w/run/tx-wefax-%d.npy" % rows
     if not os.path.exists(tx):
-        F.mode("WEFAX576", 1900); e = F.r.wefax.send_file("/w/run/chart.png", 900.0); print("send:", repr(e)); time.sleep(2)
+        F.mode("WEFAX576", 1900); e = F.r.wefax.send_file("/w/run/chart.png", 900); print("send:", repr(e)); t0 = time.time()
+        while F.r.main.get_trx_status() != "tx" and time.time() - t0 < 90: time.sleep(0.1)
         while F.r.main.get_trx_status() != "rx": time.sleep(0.5)
+        time.sleep(1)
         f = glob.glob(home + "/ctl/tx.*.f32")[0]; rate = int(f.split(".")[-2]); x = np.fromfile(f, np.float32); q = np.flatnonzero(np.abs(x) > 1e-3); x = x[q[0]:q[-1] + 1]
         g = np.gcd(rate, 12000); np.save(tx, sig.ss.resample_poly(x, 12000 // g, rate // g))
     x0 = np.load(tx); p = float(np.mean(x0 ** 2)); print("fax: %.0f s sent, %d lines" % (len(x0) / 12000, rows))
@@ -134,5 +136,5 @@ def wefax(a):
             print("fax %s %+d dB %s: correlation %.3f, line start %d px, slant %d px, %d lines, %s" % ((cn, snr, k) + v), flush=True)
         log.flush()
     F.close()
-ap = argparse.ArgumentParser(); ap.add_argument("mode", choices=["hell", "wefax"]); ap.add_argument("--quick", action="store_true"); A = ap.parse_args()
+ap = argparse.ArgumentParser(); ap.add_argument("mode", choices=["hell", "wefax"]); ap.add_argument("--quick", action="store_true"); ap.add_argument("--half", action="store_true", help="hell: steady only, 3 texts an SNR"); A = ap.parse_args()
 os.makedirs("/w/out", exist_ok=True); globals()[A.mode](A)

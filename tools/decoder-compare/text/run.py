@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import sig, fld
 W = "/w"; S = {"shipped": {}, "sql off": {"sql": 0}}
-CWS = dict(S); CWS["sql off, SOM"] = {"sql": 0, "cfg": {"CWUSESOMDECODING": 1}}
+CWS = dict(S); CWS["SOM"] = {"sql": 0, "cfg": {"CWUSESOMDECODING": 1}}
 STD = {"steady": {}, "fading": {"fade": 1, "step": 2}, "20 Hz off": {"off": 20}, "100 ppm": {"ppm": 100}, "neighbour": {"nb": 1}}
 def ol(k, t, b, conds=("steady",)):
     n = "%s-%d/%s" % ("OLIVIA" if k == "olivia" else "Cont", t, {1000: "1K", 2000: "2K"}.get(b, b))
@@ -59,7 +59,7 @@ def main():
     if not a.ours_only:
         for i, (k, s) in enumerate(sets.items()):
             F[k] = fld.Fldigi("%s/run/%s-%d" % (W, a.mode, i), a.port + i, s.get("cfg"))
-    pool = cf.ThreadPoolExecutor(2)          # two fldigi at work at a time; base = "%s/run/%s" % (W, a.mode)
+    pool = cf.ThreadPoolExecutor(2); base = "%s/run/%s" % (W, a.mode)
     rate = {"navtex": 11025, "sitorb": 11025}.get(a.mode, 8000)
     def fl(k, b):
         f = F[k]; f.mode(m["fl"], m["carrier"])
