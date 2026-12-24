@@ -1364,7 +1364,7 @@ def test_f3_m3_off_and_on_ends_it_and_a_crash_of_the_radio_does_not(rig, how, en
         until(lambda: g.r.drops == 1)
     if ended_by in (1, 2):
         if how != 'at the end':
-            g.listening()
+            until(lambda: g.said.count('listening on 7.0780') == 2)
             assert r.rows[listen.TX_LOCK] == 1
             code = g.stop()
             assert 'the radio restarted by itself (%s): going on' % ('a fault in it' if ended_by == 1 else 'its watchdog') in g.said
