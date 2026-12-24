@@ -9,7 +9,9 @@ import gzip
 import json
 import os
 import re
+import resource
 import select
+import struct
 import subprocess
 import sys
 import threading
@@ -52,6 +54,8 @@ class Radio(threading.Thread):
         self.volts, self.temp, self.answers, self.opens, self.end = 13800, 250, True, 0, False
         self.usb_control, self.refuse, self.subs, self.pushed, self.ft8_on = 'allow', {}, set(), None, False
         self.closed, self.unkeys, self.release, self.caps = False, True, b'dev', listen.CAPS | oproto.CAP_JS8_TX
+        self.caps2, self.booted, self.ended_by, self.dark = oproto.CAP2_DIAG, time.monotonic() - 1000, 0, False
+        self.voice, self.vband, self.heard0, self.dm0, self.picks, self.auto_side = 0, None, None, None, {}, None
         self.plug()
         self.start()
 
@@ -102,6 +106,46 @@ class Radio(threading.Thread):
         self.fd, self.up = -1, False
         if back:
             self.plug()
+
+    def restart(self, ended_by, **st):
+        """the radio starts again: ended_by as DIAG says it (0 the power or somebody, 1 a fault, 2 the watchdog, 3 the rescue)"""
+        self.booted, self.ended_by = time.monotonic() - 1, ended_by
+        self.st.update(st)
+        self.drop()
+
+    # the sideband rules of master c13522bc1: pmr171_modekey_glue.c Now, DecSide, SideAt; uikeys.c uk_sb_rows
+    def heard(self):
+        d, m = self.rows[listen.DECODING], self.st['mode']
+        return ('voice', m) if not d or m not in (0, 1) else ('js8' if 3 <= d <= 6 else 'dec%d' % d, 0)
+
+    def look(self):
+        h, m = self.heard(), self.st['mode']
+        past = h != self.heard0 and m == self.dm0       # a decoder turned on or off over the link: its side is no pick
+        if m in (0, 1) and h[0] == 'voice' and not (past and self.heard0[0] != 'voice'):
+            self.voice, self.vband = m, listen.band(self.st['rx_hz'])
+        if m in (0, 1) and h[0] != 'voice':
+            if past:
+                self.auto_side = h, m
+            elif self.auto_side != (h, m):
+                self.picks[h[0]], self.auto_side = m, None
+        self.heard0, self.dm0 = h, m
+        return h
+
+    @staticmethod
+    def ssb(hz):
+        return 0 if hz < 10e6 and not 5.25e6 <= hz <= 5.45e6 else 1
+
+    def dec_side(self, was):
+        h, m = self.look(), self.st['mode']
+        if h == was or m not in (0, 1):
+            return
+        if h[0] == 'voice':
+            m = self.voice if self.vband == listen.band(self.st['rx_hz']) else self.ssb(self.st['rx_hz'])
+        else:
+            m = self.picks.get(h[0], 1)
+            if h[0] not in self.picks:
+                self.auto_side = h, m
+        self.st['mode'] = self.dm0 = m
 
     def run(self):
         beat = 0
@@ -157,7 +201,7 @@ class Radio(threading.Thread):
             self.closed, caps = False, self.caps
             self.hello, self.access, self.up, self.subs, self.ft8_on = True, 0, False, set(), False
             p = oproto.encode_payload(T.HELLO_ACK, dict(major=1, minor=6, max_payload=1024, model=1, variant=1, caps=caps, access=0))
-            self.raw(T.HELLO_ACK, p + bytes([len(self.release)]) + self.release, seq)
+            self.raw(T.HELLO_ACK, p + bytes([len(self.release)]) + self.release + struct.pack('<I', self.caps2), seq)
             self.ft8()
             self.js8tx()
         elif m == T.CONTROL:
@@ -179,6 +223,12 @@ class Radio(threading.Thread):
             self.up = True
         elif m == T.STATE_GET:
             self.state(seq)
+        elif m == T.DIAG_GET:
+            if not self.caps2:
+                return error(1)
+            w = [0] * 34                                # pmr171_oproto_glue.c diag_get: RSR, uptime, 8 of the last fault, 23 of pmr171_diag_t
+            w[1], w[10], w[13], w[33] = int((time.monotonic() - self.booted) * 1000) & 0xFFFFFFFF, 0x44494147, 80 | self.dark << 8, self.ended_by
+            self.push(T.DIAG, seq, section=0, arg=0, data=struct.pack('<34I', *w))
         elif m == T.STATE_SET:
             if tx:
                 return error(7)                         # never while keyed (opctl_may_retune)
@@ -187,7 +237,9 @@ class Radio(threading.Thread):
             mode = f.get('mode', self.st['mode'])
             if mode != self.st['mode']:                 # each mode has its own filter
                 self.st['filter_hz'] = {0: 2400, 5: 12000}.get(mode, 2700)
+            self.look()
             self.st['mode'] = 2 if mode == 3 else mode
+            self.look()
             self.state(seq)
         elif m in (T.SET_GET, T.SET_VALUE):
             i = f['item']
@@ -201,12 +253,15 @@ class Radio(threading.Thread):
                 self.rows[i] = f['value']
             self.push(T.SETTING, seq, item=i, flags=1, value=self.rows[i], min=0, max=8, text='x')
         elif m == T.JS8_CTL:
-            now = self.rows[listen.DECODING]
+            now, was = self.rows[listen.DECODING], self.look()
             self.rows[listen.DECODING] = f['mode'] + 2 if f['mode'] else 0 if 3 <= now <= 6 else now    # 0 ends JS8, not FT8
+            self.dec_side(was)
             self.push(T.JS8_CTL, seq, **{k: f[k] for k in ('mode', 'offset_ms')})
             self.ft8_on = True
         elif m == T.FT8_CTL:
+            was = self.look()
             self.rows[listen.DECODING] = f['mode']
+            self.dec_side(was)
             self.ft8(seq)
         elif m == T.JS8_SEND:
             if f['action'] == 4:
@@ -240,7 +295,14 @@ class Rig:
         self.a.restore = restore
         self.r = listen.Runner(self.a, self.sch, js8_count.Counts(self.out + '/counts.json', *self.js8), now=lambda: self.t)
         self.r.POLL, self.r.RETRY, self.r.SETTLE, self.r.FINISH_FOR, self.code = 0.05, 0.2, 0.4, 6, None
+        self.r.OWN, say, self.lines = 0.3, self.r.say, getattr(self, 'lines', [])
+        self.r.say = lambda text, file=None: (self.lines.append(text), say(text, file))[1]
         return self.r
+
+    @property
+    def said(self):
+        """what the runs printed"""
+        return '\n'.join(self.lines)
 
     def go(self):
         self.th = threading.Thread(target=lambda: setattr(self, 'code', self.r.run()), daemon=True)
@@ -1172,6 +1234,335 @@ def test_fw_control_taken_back(rig):
     g.go()
     assert g.ended() == 0
     as_found(g)
+
+
+# --- fix-360-3 ---------------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize('home', [(3700000, 0, 0), (3700000, 0, 1), (7100000, 1, 0), (7074000, 1, 1), (14250000, 1, 0), (14074000, 1, 2), (14250000, 2, 0)])
+@pytest.mark.parametrize('dials', [(7078000,), (14078000, 7078000), (7078000, 14078000)])
+def test_f3_m1_the_radios_own_sideband_change_is_no_person(rig, home, dials):
+    """stopping JS8 gives voice its own side back, LSB under 10 MHz: the end still puts back all that was found"""
+    g = rig(schedule='0000-0100 %.3f normal\n0000-2400 %.3f fast\n' % (dials[0] / 1e6, dials[-1] / 1e6))
+    r = g.radio
+    r.st.update(rx_hz=home[0], tx_hz=home[0], mode=home[1])
+    r.rows[listen.DECODING] = home[2]
+    g.go()
+    g.listening((dials[0], 0))
+    if len(dials) > 1:
+        g.t = MON0 + 3600
+        g.listening((dials[1], 1))
+    assert r.st['mode'] == 1 and g.stop() == 0
+    assert 'The radio is as found. ' in last(g) and 'TX lock is off. To do: nothing.' in last(g)
+    assert (r.st['rx_hz'], r.st['mode'], r.rows[listen.DECODING], r.rows[listen.TX_LOCK]) == (*home, 0) and not os.path.exists(g.out + '/found.json')
+
+
+def test_f3_m1_a_pick_of_lsb_for_js8_is_no_person_and_stays(rig):
+    g = rig(schedule='0000-0100 7.078 normal\n0000-2400 14.078 fast\n')
+    g.radio.picks['js8'] = 0
+    g.go()
+    g.listening((7078000, 0))
+    assert g.radio.st['mode'] == 1          # where JS8 is heard
+    g.t = MON0 + 3600
+    g.listening((14078000, 1))
+    assert g.stop() == 0 and g.radio.picks['js8'] == 0
+    as_found(g)
+
+
+def test_f3_m1_the_link_drops_just_after_the_sideband_changed(rig):
+    g = rig()
+    g.radio.st.update(rx_hz=14250000, tx_hz=14250000, mode=1)
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        old(m, seq, f)
+        if m == T.JS8_CTL and not f['mode'] and r.opens == 1:
+            assert r.st['mode'] == 0
+            r.drop()
+    r.answer = answer
+    assert g.stop() == 0 and r.opens == 2
+    assert (r.st['rx_hz'], r.st['mode'], r.rows[listen.DECODING], r.rows[listen.TX_LOCK]) == (14250000, 1, 1, 0) and 'The radio is as found.' in last(g)
+
+
+PERSONS = {'knob': (lambda r: r.st.update(rx_hz=7079000, tx_hz=7079000), 'the dial was changed'), 'mode': (lambda r: r.st.update(mode=0), 'the mode was changed'),
+           'filter': (lambda r: r.st.update(filter_hz=500), 'the filter width was changed'), 'split': (lambda r: r.st.update(flags=r.st['flags'] | 2), 'split was changed'),
+           'power': (lambda r: r.st.update(power_step=9), 'the power step was changed'), 'rit': (lambda r: r.st.update(rit_hz=20), 'RIT was changed'),
+           'volume': (lambda r: r.push(T.SETTING, item=listen.ITEM + 77, flags=3, value=12, min=0, max=30, text='12'), 'a setting was changed at the radio (row 0x404D, now 12)'),
+           'screen': (lambda r: setattr(r, 'dark', False), 'dark screen lit'), 'LEFT': (lambda r: r.set_access(0, 6), 'control was taken back')}
+
+
+@pytest.mark.parametrize('who', PERSONS)
+def test_f3_m3_somebody_at_the_radio_ends_it_for_good(rig, who):
+    g = rig()
+    r = g.radio
+    r.dark = True
+    r.st.update(power_step=5, rit_hz=0)
+
+    def with_tail(seq=0):                   # STATE with the 1.6 fields
+        lock = listen.F_LOCK if r.rows[listen.TX_LOCK] else 0
+        r.pushed = r.now()
+        head = oproto.encode_payload(T.STATE, {**{k: v for k, v in r.st.items() if k not in ('power_step', 'rit_hz')}, 'flags': r.st['flags'] & ~listen.F_LOCK | lock})
+        r.raw(T.STATE, head[:14] + struct.pack('<Bhh', r.st['power_step'], r.st['rit_hz'], 0), seq)
+    r.state = with_tail
+    g.go()
+    g.listening()
+    until(lambda: g.r.left and g.r.dark and not g.r.own())
+    r.later(lambda: PERSONS[who][0](r))
+    assert g.ended() == listen.PERSON and not listen.EXITS[listen.PERSON][0]
+    assert PERSONS[who][1] in last(g) and r.st['rx_hz'] in (7078000, 7079000)       # left where the person has it
+
+
+def test_f3_m3_what_the_radio_does_after_a_request_is_no_person(rig):
+    g = rig()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        old(m, seq, f)
+        if m == T.JS8_CTL and f['mode']:    # its Mode row follows, and its filter
+            r.push(T.SETTING, item=listen.ITEM + 5, flags=3, value=3, min=0, max=20, text='JS8')
+            r.st.update(filter_hz=3000)
+    r.answer = answer
+    g.go()
+    g.listening()
+    until(lambda: not g.r.own())
+    time.sleep(0.3)
+    assert g.stop() == 0
+
+
+@pytest.mark.parametrize('ended_by', [0, 1, 2, 3])
+@pytest.mark.parametrize('how', ['the run goes on', 'the run was cut off too', 'at the end'])
+def test_f3_m3_off_and_on_ends_it_and_a_crash_of_the_radio_does_not(rig, how, ended_by, monkeypatch):
+    monkeypatch.setattr(threading, 'excepthook', lambda *_: None)
+    g = rig(unattended=how == 'the run was cut off too')
+    g.r.OWN = 0
+    g.go()
+    g.listening()
+    until(lambda: g.r.left)
+    r = g.radio
+
+    def restart():
+        r.rows.update({listen.DECODING: 0, listen.TX_LOCK: 0} if ended_by in (1, 2) else {})    # what it had saved before
+        r.restart(ended_by, **(HOME if ended_by in (1, 2) else {}))
+    if how == 'at the end':
+        old = r.answer
+
+        def answer(m, seq, f):
+            if m == T.JS8_CTL and r.opens == 1:
+                restart()
+            else:
+                old(m, seq, f)
+        r.answer = answer
+        code = g.stop()
+    elif how == 'the run was cut off too':
+        crashed(g)
+        r.later(restart)
+        until(lambda: r.opens == 2)
+        g.new()
+        g.go()
+    else:
+        r.later(restart)
+        until(lambda: g.r.drops == 1)
+    if ended_by in (1, 2):
+        if how != 'at the end':
+            g.listening()
+            assert r.rows[listen.TX_LOCK] == 1
+            code = g.stop()
+            assert 'the radio restarted by itself (%s): going on' % ('a fault in it' if ended_by == 1 else 'its watchdog') in g.said
+        assert code == 0
+        as_found(g)
+    else:
+        assert (g.ended() if how != 'at the end' else code) == listen.PERSON
+        n = [i for i, (m, _) in enumerate(r.got) if m == T.HELLO][-1]
+        assert not [m for m, _ in r.got[n:] if m in (T.STATE_SET, T.SET_VALUE, T.JS8_CTL, T.FT8_CLOCK)]
+        assert ('switched off and on, or lost its power' if not ended_by else 'through its rescue') in last(g) and 'TX lock is on.' in last(g)
+        assert 'turn TX lock off at the radio' in last(g)
+
+
+def test_f3_m3_a_plain_usb_drop_and_a_long_uptime_are_no_restart(rig):
+    g = rig()
+    g.radio.booted = time.monotonic() - 2 ** 32 / 1000 + 1.5        # the uptime starts over during the run
+    g.go()
+    g.listening()
+    time.sleep(2)
+    g.radio.later(g.radio.drop)
+    until(lambda: g.r.drops == 1)
+    g.listening()
+    assert g.stop() == 0
+    as_found(g)
+
+
+def test_f3_m3_a_radio_that_can_not_say_how_it_restarted(rig):
+    g = rig()
+    g.radio.caps2 = 0
+    g.go()
+    g.listening()
+    g.radio.later(g.radio.drop)
+    assert g.ended() == listen.PERSON and 'can not say whether somebody switched it off and on' in last(g) and 'TX lock is on.' in last(g)
+
+
+def test_f3_m3_off_and_on_after_a_key_up_keeps_tx_lock_for_good(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.PTT and r.opens == 1:
+            r.restart(0, flags=0)
+        else:
+            old(m, seq, f)
+    r.answer = answer
+    r.later(lambda: r.st.update(flags=1))
+    assert g.ended() == listen.KEYED
+    with open(g.out + '/found.json') as f:
+        assert json.load(f)['tx_lock'] == 1
+    assert r.rows[listen.TX_LOCK] == 1
+
+
+def test_f3_l1_cut_off_before_tx_lock_is_on_is_no_person(rig, monkeypatch):
+    monkeypatch.setattr(threading, 'excepthook', lambda *_: None)
+    g = rig(unattended=True)
+    r, old, there = g.radio, g.radio.answer, threading.Event()
+
+    def answer(m, seq, f):
+        if m == T.SET_VALUE and f['item'] == listen.TX_LOCK and not there.is_set():
+            there.set()                     # it never gets there
+        else:
+            old(m, seq, f)
+    r.answer = answer
+    g.r.sink, sink = None, g.r.sink
+    g.r.sink = lambda m, f: 1 / 0 if there.is_set() else sink(m, f)
+    g.r.finish = lambda stop: (_ for _ in ()).throw(SystemExit)
+    g.go()
+    until(there.is_set)
+    g.th.join(5)
+    g.r.close()
+    assert os.path.exists(g.out + '/found.json') and r.rows[listen.TX_LOCK] == 0
+    g.new()
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    as_found(g)
+
+
+def test_f3_l2_control_gone_without_a_word(rig):
+    """no ACCESS came: the ERROR 4 to the next request says it"""
+    g = rig()
+    g.r.CHECK = 0.2
+    g.go()
+    g.listening()
+    g.radio.later(lambda: setattr(g.radio, 'access', 0))
+    assert g.ended() == listen.PERSON and 'this link has no control any more' in last(g)
+    assert not [p for p in g.sent(T.CONTROL)[1:] if p == b'\1']         # not asked for again
+
+
+def test_f3_l3_a_print_that_fails_leaves_the_files(rig, monkeypatch):
+    g = rig()
+
+    def full(*_, **__):
+        raise OSError(28, 'No space left on device')
+    monkeypatch.setattr(listen, 'print', full, raising=False)
+    g.go()
+    g.listening()
+    assert g.stop() == 0
+    assert 'The radio is as found.' in last(g)
+
+
+def test_f3_l4_a_fault_and_then_somebody_does_not_start_again(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.JS8_CTL:
+            r.st.update(rx_hz=14250000, tx_hz=14250000)
+        old(m, seq, f)
+    r.answer = answer
+    g.r.limits = lambda: 1 / 0
+    assert g.ended() == listen.PERSON
+    assert 'a fault in this program' in last(g) and 'the dial was changed at the radio' in last(g) and r.st['rx_hz'] == 14250000
+
+
+def test_f3_left_pressed_during_the_put_back_is_not_asked_again(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    r, old = g.radio, g.radio.answer
+
+    def answer(m, seq, f):
+        if m == T.JS8_CTL and r.access:
+            r.set_access(0, 6)
+        else:
+            old(m, seq, f)
+    r.answer = answer
+    assert g.stop() == listen.PERSON
+    assert len([p for p in g.sent(T.CONTROL) if p == b'\1']) == 1 and 'control was taken back' in last(g) and 'TX lock is on.' in last(g)
+
+
+def test_f3_m2_every_exit_is_in_the_table():
+    """each Stop names a code of EXITS, only a fault here starts the service again, and the command's list agrees"""
+    with open(os.path.join(HERE, 'listen.py')) as f:
+        tree = ast.parse(f.read())
+    codes = {n.args[2] for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, 'id', '') == 'Stop'}
+    names = {x.id for c in codes for x in ast.walk(c) if isinstance(x, ast.Name)} - {'stop'}
+    assert not [c for c in codes if isinstance(c, ast.Constant)] and names <= {'DONE', 'FAULT', 'PERSON', 'KEYED', 'LINK', 'SUPPLY'}
+    assert sorted(listen.EXITS) == list(range(6)) and [c for c, (again, _) in listen.EXITS.items() if again] == [listen.FAULT]
+    kept = re.search(r'RestartPreventExitStatus=([\d ]+)', listen.__doc__).group(1).split()
+    assert [int(c) for c in kept] == [c for c, (again, _) in listen.EXITS.items() if c and not again]
+
+
+RUN = """import os, sys
+sys.path.insert(0, %r)
+import listen
+R = listen.Runner
+R.POLL, R.RETRY, R.SETTLE, R.LOW_FOR, R.OWN, R.FINISH_FOR = 0.05, 0.2, 0.4, 0.5, 0.2, 4
+limits = R.limits
+R.limits = lambda s: 1 / 0 if os.path.exists(s.a.out + '/FAULT') else limits(s)
+sys.exit(listen.start(sys.argv[1:]))"""
+
+
+@pytest.mark.parametrize('disk', ['room', 'full'])
+@pytest.mark.parametrize('how, code', [('STOP', 0), ('signal', 0), ('fault', 1), ('person', 2), ('off and on', 2), ('key-up', 3), ('link', 4), ('supply', 5)])
+def test_f3_m2_every_exit_with_a_full_disk(rig, how, code, disk):
+    """the program itself: with the disk full its code is the same one, never Python's own 120"""
+    g = rig()
+    r = g.radio
+    (tty_out, log) = ('/dev/full', None) if disk == 'full' else (g.out + '/run.log', g.out + '/run.log')
+    with open(tty_out, 'w') as f:
+        p = subprocess.Popen([sys.executable, '-I', '-c', RUN % HERE, '--port', g.a.port, '--out', g.out, '--schedule', os.path.join(HERE, 'listen-schedule.txt'),
+                              '--keep-messages', '--keep-free', '0', '--unattended', '--lost-hours', '0.00001'], stdout=f, stderr=f)
+    try:
+        until(lambda: r.rows[listen.DECODING] >= listen.JS8_FIRST and r.up, 20)
+        sub = r.rows[listen.DECODING] - listen.JS8_FIRST
+        r.later(lambda: r.message([], 'HI BOB', sub=sub))
+        time.sleep(0.7)
+        if disk == 'full':                  # no file grows any more
+            resource.prlimit(p.pid, resource.RLIMIT_FSIZE, (0, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
+        {'STOP': lambda: open(g.out + '/STOP', 'w').close(), 'signal': p.terminate, 'fault': lambda: open(g.out + '/FAULT', 'w').close(),
+         'person': lambda: r.later(lambda: r.st.update(rx_hz=14250000, tx_hz=14250000)), 'off and on': lambda: r.later(lambda: r.restart(0)),
+         'key-up': lambda: r.later(lambda: r.st.update(flags=1)), 'link': lambda: r.later(lambda: r.drop(back=False)),
+         'supply': lambda: setattr(r, 'volts', 10900)}[how]()
+        assert p.wait(30) == code
+    finally:
+        p.kill()
+    if log:
+        with open(log) as f:
+            assert 'ended: ' in f.read().splitlines()[-1]
+
+
+@pytest.mark.parametrize('why', ['schedule', 'found', 'repository', 'usage'])
+def test_f3_m2_a_start_refused_is_not_tried_again(rig, tmp_path, why):
+    g = rig()
+    (tmp_path / 'sch').write_text('nothing\n' if why == 'schedule' else '0000-2400 7.078 normal\n')
+    if why == 'found':
+        with open(g.out + '/found.json', 'w') as f:
+            f.write('{')
+    if why == 'repository':
+        os.makedirs(g.out + '/.git')
+    argv = ['--out', g.out] + (['--port', g.a.port, '--schedule', str(tmp_path / 'sch')] if why != 'usage' else [])
+    p = subprocess.run([sys.executable, '-I', os.path.join(HERE, 'listen.py'), *argv], capture_output=True, text=True, timeout=20)
+    assert p.returncode == listen.PERSON and p.stderr
 
 
 # --- a restart by itself, and --status --------------------------------------------------------------------------------
