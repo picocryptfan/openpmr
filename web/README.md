@@ -42,6 +42,8 @@ Shown when the radio has cap bit 17; Send shows with cap bit 18. A dashboard aft
 
 The demo radio has the cap: with a speed set it makes up one message a slot (a heartbeat, a CQ or a directed message) with callsigns X1DEMO to X6FAKE, which no country issues, and keeps the tables from them. The code is `js8.js` (the lists and session calls) and `js8-ui.js` (the dashboard); `test/js8.test.js` checks the payloads, the lists and the demo, and `test/js8-dash.test.js` the dashboard.
 
+The radio holds part of JS8Call's 262,144 words and shows "?" for the rest. The page joins the frames in JS8_LIST as the radio does, reads them with the whole list and shows that text when it agrees with the radio's; otherwise the radio's text stands. The list is `js8-words.js` (1.8 MB), loaded when the JS8 page first opens; without it the page shows the radio's text. `tools/js8/gen_web_words.py` makes it from the JS8Call submodule: run it after moving the submodule. `test/js8-words.test.js` checks every word and the joining. Messages heard before the page connected, and the Inbox, keep the radio's text.
+
 ## Text modes
 
 RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS share one dashboard (`text-ui.js`), with a switch for the mode. Each mode shows a radio line (frequency, mode, signal, or Power and SWR while sending, band), a state line, its text with the newest at the foot, and an audio waterfall from 0 to 3000 Hz. RTTY, PSK, Olivia and Contestia have a send line and macro buttons (CQ, Answer, Over, 73, My call) that fill it from My call and To. A macro never sends: you press Send. The state line says what the radio reports for the mode. It doesn't send the speed, SNR, AFC or squelch for these modes yet, and the line says so. APRS adds the station list. The mode you picked stays in this browser.
@@ -116,6 +118,7 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `gps-ui.js`: the GPS section.
 - `sweep.js`: the SWR sweep: SWR and return loss, the lowest point, the 2:1 and 1.5:1 bands (as `firmware/sweepcalc`), saved sweeps, CSV.
 - `sweep-ui.js`: the SWR sweep view.
+- `framed.js`: the page's first script: inside another site's page it takes the browser's ports away, loads nothing more and shows a link to the page by itself.
 - `log.js`: the logbook: QSO records, ADIF 3.1 export and import, duplicates, park and summit references, POTA's files, FT8 and FT4 contacts followed to a QSO, the store in the browser (IndexedDB, or memory with a warning).
 - `spots.js`: spots: the POTA and WWFF feeds in one shape, filters, what a tap tunes to, tune links, the POTA self-spot request, marker placement.
 - `spots-ui.js`: the Spots section, Spot me, the waterfall's spot markers and the tune link notice.

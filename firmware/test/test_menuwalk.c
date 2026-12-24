@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "menuwalk.h"
+#include "oproto.h"   /* OPE_LISTEN_ONLY (fix-347-2) */
 #include <stdio.h>
 #include <string.h>
 
@@ -122,6 +123,34 @@ static int read_src(const char *path, char *buf, size_t n)
     buf[fread(buf, 1, n - 1, f)] = 0;
     fclose(f);
     return 1;
+}
+
+/* fix-376-4: the FT-817 clone is out: no row, label or link id leads to it, its rows and its code are gone, and
+ * on this radio nothing opens UHSDR's own menu, whose position is kept in RAM only (0 at start) */
+static void test_no_clone(void)
+{
+    static char b[1u << 20];
+    static const char *const src[] = { "../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_structure.c", "../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu.c",
+        "../uhsdr/mchf-eclipse/drivers/ui/menu/ui_menu_internal.h", "../uhsdr/mchf-eclipse/drivers/cat/cat_driver.c",
+        "../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_ft817.c", "../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_cat_glue.c" };
+    struct mw_all it;
+    struct mw_entry e;
+    int rows = 0;
+    mw_all_begin(&it, ST_M_PMR171);
+    while (mw_all_next(&it, &e)) {
+        const char *l = e.row >= 0 ? st_table[e.row].label : ((const st_group_t *)e.d.ref)->name;
+        rows++;
+        CHECK(!l || (!strstr(l, "Clone") && !strstr(l, "clone") && !strstr(l, "CLONE")));
+    }
+    CHECK(rows > 100);
+    for (unsigned i = 0; i < sizeof src / sizeof *src; i++) {
+        if (!read_src(src[i], b, sizeof b)) return;     /* no ../uhsdr */
+        CHECK(!strstr(b, "CLONE") && !strstr(b, "Clone"));
+    }
+    if (!read_src("../uhsdr/mchf-eclipse/drivers/ui/ui_driver.c", b, sizeof b)) return;
+    const char *open = strstr(b, "ts.menu_mode = true"), *gate = strstr(b, "#ifndef PMR171_BOARD   /* menu-out: hold MENU then 0 opened it");
+    CHECK(open && gate && gate < open && !strstr(open + 1, "ts.menu_mode = true"));
+    CHECK(open && gate && strstr(gate, "#endif") > open);
 }
 
 static void test_noise_items(void)
@@ -328,7 +357,7 @@ static void test_table(void)
         }
     }
     CHECK(order && parents && unique);
-    CHECK(rows == ST_ROWS - 5u && groups == 13);   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
+    CHECK(rows == ST_ROWS - 9u && groups == 13);   /* freqcal-hide: 75 hidden too */   /* am-fm-always: AM on Mode on no page */   /* fm-recall: FM on Mode on no page */   /* mode-rows: SAM on Mode on no page */   /* apps-join: Broadcast FM after A-CALL */   /* acall: A-CALL */   /* settings-g7-10: Crypt and hopping */   /* settings-g89: Links and Radio */   /* decoders-mode: 523 and 540 on no page */         /* every row on the PMR-171, once; the 3 empty groups left out */
     for (unsigned r = 0; r < ST_ROWS; r++)
         CHECK(seen[r] == (st_table[r].models ? 1 : 0));
     CHECK(n == rows + groups && n == total);   /* menu-out: the table only, no "UHSDR menu" after it (walk_table: none after) */
@@ -394,6 +423,14 @@ static void t_action(void)   /* link-fix: Import channels and Load channel sets 
     CHECK(mw_action_step(&a, ST_R_SWR, 0, 1, false, 50006) == MW_ERR_BAD && !a.on);   /* not an action a link runs */
     CHECK(mw_action_step(&a, I, 0, 1, false, 50007) == MW_ACT_ASK && a.row == I && a.port == 0 && a.at_ms == 50007);
     CHECK(strlen(mw_action_text(I)) <= 32 && strstr(mw_action_text(I), "every channel") && strlen(mw_action_text(S)) <= 32 && !*mw_action_text(ST_R_SWR));
+    /* #66 round 7 (Aram's review of 8008eb39, point 2): Save point runs from a link on the first +1, refused in TX */
+    const unsigned P = ST_R_PT_SAVE;
+    CHECK(mw_action_step(&a, P, 0, 1, false, 60000) == MW_ACT_RUN && !a.on);
+    CHECK(mw_action_step(&a, P, 0, 1, true, 60001) == MW_ERR_BUSY && !a.on);
+    CHECK(mw_action_step(&a, P, 0, -1, false, 60002) == MW_ERR_BAD);
+    CHECK(mw_action_step(&a, I, 0, 1, false, 60003) == MW_ACT_ASK && mw_action_step(&a, P, 0, 1, false, 60004) == MW_ACT_RUN
+          && !a.on && mw_action_step(&a, I, 0, 1, false, 60005) == MW_ACT_ASK);   /* takes the question back */
+    CHECK(!*mw_action_text(P));
 }
 
 /* mode-row-push part 2: two links, A (port 0) and B (port 1), both reading settings; the glue's after() and scan as
@@ -447,6 +484,84 @@ static void test_usb_line_gain_src(void)
     }
 }
 
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF, mw_ee_write: only a settings row's own set */
+static int ee_calls, ee_ret;
+static unsigned ee_row;
+static int32_t ee_v;
+static int ee_set(unsigned row, int32_t v) { ee_calls++; ee_row = row; ee_v = v; return ee_ret; }
+static bool ee_granted = true;
+static int ee(uint16_t slot, uint16_t raw, bool keyed) { ee_calls = 0; ee_v = -1; return mw_ee_write(ST_M_PMR171, slot, raw, keyed, ee_granted, ee_set); }
+
+static void test_ee(void)
+{
+    const int sleep = st_find(177), cal = st_find(435);
+    CHECK(sleep >= 0 && cal >= 0);
+    /* keyed or a PTT asked for: refused, every row, nothing set */
+    CHECK(ee(169, 1, true) == MW_ERR_BUSY && ee_calls == 0);
+    CHECK(ee(177, 5, true) == MW_ERR_BUSY && ee_calls == 0);
+    /* no row: a power factor (EEPROM_BAND0_5W 97), the power table (880), the PA bias (7), a tuner tune (571) */
+    CHECK(ee(97, 50, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(880, 0x0814, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(7, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(571, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    /* the Calibration row is info only; ST_KEY_NONE + n rows (the power table's picker) have no slot */
+    CHECK(ee(435, 1, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(st_find(ST_KEY_NONE + 54) >= 0 && ee(ST_KEY_NONE + 54, 3, false) == MW_ERR_BAD && ee_calls == 0);
+    /* review of #347, point 2: what may transmit and which link may control, never this way: TX lock, TX range, Region,
+     * the CAT sandbox (315 is CAT's IQ frequency, not it), RTS PTT, RS-232, USB to the PC, USB control */
+    static const uint16_t never[] = { 169, 490, 433, 409, 438, 436, 817,
+        426, 673, 878, 437,             /* the SWR trip, watt protection, PA temperature limit, TX timer */
+        506, 507, 675, 678, 685,        /* VOX and its level, A-CALL's mode, the first and last slot's on */
+        544, 548 };                     /* the APRS beacon, the KISS TNC */
+    for (unsigned k = 0; k < sizeof never / sizeof never[0]; k++)
+        for (uint16_t v = 0; v < 3; v++) {
+            const int r = ee(never[k], v, false);
+            if (st_find(never[k]) < 0 || r != MW_ERR_BAD || ee_calls)
+                printf("slot %u value %u: row %d, %d, %d sets\n", never[k], v, st_find(never[k]), r, ee_calls);
+            CHECK(st_find(never[k]) >= 0 && r == MW_ERR_BAD && ee_calls == 0);
+        }
+    CHECK(st_table[ST_R_CAT_SANDBOX].group == st_table[ST_R_USB_CONTROL].group);
+    unsigned shut = 0, open = 0;
+    for (unsigned i = 0; i < ST_ROWS; i++) {   /* every row of the three pages, and the other pages still written */
+        const st_entry_t *r = &st_table[i];
+        if (r->key >= ST_KEY_NONE || !(r->models & ST_M_PMR171)) continue;
+        const bool page = !strcmp(st_groups[r->group].name, "Transmit") || !strcmp(st_groups[r->group].name, "Links")
+                          || r->group == st_table[ST_R_ACL_MODE].group;
+        const int x = ee(r->key, (uint16_t)r->lo, false);
+        if (page) { shut++; CHECK(x == MW_ERR_BAD && ee_calls == 0); }
+        else if (ee_calls) open++;
+    }
+    CHECK(shut >= 30 && open >= 100);
+    /* a user setting: through the row's own set, the range clamped first, the set's refusal passed back */
+    ee_ret = 7;
+    CHECK(ee(177, 4, false) == 7 && ee_calls == 1 && ee_v == 4);
+    ee_ret = 0;
+    /* point 4: brightness and LED brightness (0 stored is the brightest, the page shows 5 less it): the raw word is the
+     * row's stored value, as 0xBB reads it, so a program that writes back what it read changes nothing */
+    for (uint16_t v = 0; v <= 5; v++) {
+        CHECK(ee(497, v, false) == 0 && ee_row == ST_R_BRIGHT && ee_v == v && st_from_shown(ee_row, 5 - v) == v);
+        CHECK(ee(496, v, false) == 0 && ee_v == v && st_from_shown(ee_row, 5 - v) == v);
+    }
+    /* a user setting in range: Screen sleep 0-15 */
+    CHECK(ee(177, 5, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 5);
+    CHECK(ee(177, 0xFFFF, false) == 0 && ee_v == 15);
+    /* fix-347-2: without the USB port's grant every write is refused, before any row */
+    ee_granted = false;
+    CHECK(ee(177, 5, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(169, 0, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(817, 1, false) == MW_ERR_LISTEN && ee_calls == 0);
+    CHECK(ee(177, 5, true) == MW_ERR_LISTEN && ee_calls == 0);
+    ee_granted = true;
+    /* the USB control row (slot 817): never this way, even with the grant */
+    CHECK(st_find(817) == ST_R_USB_CONTROL);
+    CHECK(ee(817, 1, false) == MW_ERR_BAD && ee_calls == 0);
+    CHECK(ee(817, 0, false) == MW_ERR_BAD && ee_calls == 0);
+    /* with the grant: a user row through its own set; keyed still refused */
+    CHECK(ee(177, 3, false) == 0 && ee_calls == 1 && ee_row == (unsigned)sleep && ee_v == 3);
+    CHECK(ee(177, 3, true) == MW_ERR_BUSY && ee_calls == 0);
+    CHECK(MW_ERR_LISTEN == OPE_LISTEN_ONLY);   /* the link's own refusal of a SET_VALUE without control */
+}
+
 int main(void)
 {
     test_usb_line_gain_src();
@@ -456,6 +571,7 @@ int main(void)
     test_flood();
     test_steps();
     test_lists();
+    test_no_clone();
     test_noise_items();
     test_audio_items();
     static const uint16_t want_id[] = { 0xC001, 7, 0x8002, 0xC002, 0xA004, 0xC001, 7, 0x8002, 0xC002, 5 };
@@ -508,6 +624,7 @@ int main(void)
 
     CHECK(mw_hash("5", 5) != mw_hash("6", 6) && mw_hash("ON", 1) != mw_hash("ON", 0) && mw_hash("", 0) != 0);
     test_owed();
+    test_ee();
     printf("test_menuwalk: %s\n", fails ? "FAIL" : "ok");
     return fails ? 1 : 0;
 }

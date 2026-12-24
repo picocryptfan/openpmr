@@ -39,6 +39,8 @@ TBR-119 and Q900: the header isn't known yet. Post a photo of the board around t
 
 Without `--radio-on-receive` it prints a checklist and stops. Check each item on the radio: it runs on its own battery and is in receive, with VOX, beacons and every timed transmit off. Then run the same command with `--radio-on-receive` added. `--plan` prints every openocd command the script would send, without a probe. With a J-Link, add `--probe-type jlink` to every one of these commands.
 
+On macOS and Windows, and when you run a copy of `hw_dump.py` without the rest of the repository, set `OPENPMR_REAL=1` for the command that reads the radio. There the script can't tell whether one of the project's own tests started it, and it starts openocd only when you say the radio is real.
+
 If the radio's flash is read-protected (RDP level 1), connecting the probe may stop the radio's own program until you turn it off and on. The script stops after its first checks on such a radio. If the TX light comes on or the screen freezes, turn the radio off at once.
 
 The script writes nothing to the radio, but openocd does when it connects, as it does for any debugger: it turns on the chip's debug logic (DHCSR.C_DEBUGEN and DEMCR.TRCENA), clears the core's breakpoint and watchpoint units, and sets bits in DBGMCU for debug clocks, debug in low-power modes, watchdogs held while halted, and trace. While the debug logic is on, a breakpoint instruction in the radio's own program would stop it; whether the stock program has one isn't known. These settings stay until the radio loses power, so when the script is done, turn the radio off and on: a power cycle clears them.

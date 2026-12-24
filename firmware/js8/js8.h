@@ -18,6 +18,8 @@ enum js8_sub { JS8_NORMAL = 0, JS8_FAST, JS8_TURBO, JS8_SLOW, JS8_ULTRA, JS8_NSU
 #define JS8_NN    79      /* symbols: Costas 7, parity 29, Costas 7, data 29, Costas 7 */
 #define JS8_CHARS 12      /* a frame's text: 12 characters of 6 bits, then 3 flag bits */
 #define JS8_MAX_DECODES 30
+#define JS8_CANDS 250     /* the candidate list: with 60 a full band's strong frames kept the weak ones out */
+#define JS8_ARENA_BYTES (256u * 1024u)   /* the radio's mode arena (pmr171_ft8_glue.c), its guards included */
 
 struct js8_sub_info {
     const char *name;
@@ -70,6 +72,7 @@ uint32_t js8_tx_fill(struct js8_tx *t, float *out, uint32_t n);
 struct js8;  /* lives in the arena */
 struct js8 *js8_open(struct arena *a, const struct js8_cfg *c, enum arena_rc *rc);
 enum arena_rc js8_close(struct js8 *e);
+size_t js8_arena_want(enum js8_sub s);   /* the arena bytes a submode takes with JS8_CANDS candidates */
 void js8_set_offset(struct js8 *e, int64_t offset_ms);
 /* n samples at 12 kHz, the first taken at local time t_ms */
 void js8_feed(struct js8 *e, const float *x, uint32_t n, int64_t t_ms);
@@ -82,7 +85,10 @@ int  js8_decode(struct js8 *e);   /* the count, or -1 with nothing waiting */
 #define JS8_DECODE_MORE (-2)
 int  js8_decode_step(struct js8 *e, uint32_t rows, int max_cand);
 const struct js8_rx *js8_list(const struct js8 *e, int *n);
-struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates, cut_slots; size_t arena_used; };
+/* hurried_slots: decodes ended early, the next slot's rows past period/12; near_skipped: candidates next to a decoded frame.
+ * lost_slots: every slot of the clock's that gave no list, whatever the cause: late, dropped (the last decode ran on), cut (TX),
+ * short (samples missing, or the clock moved), missed (no sample at all) */
+struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates, cut_slots; size_t arena_used; uint32_t hurried_slots, near_skipped, short_slots, missed_slots, lost_slots; };
 /* TX at t_ms (local): the slot then filling, and any up to t_ms's slot not yet begun, is dropped, not decoded short */
 void js8_cut(struct js8 *e, int64_t t_ms);
 void js8_stats(const struct js8 *e, struct js8_stats *s);

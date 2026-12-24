@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "decrx.h"
+#include "pktrx.h"
 #include "oproto.h"
 
 static int fails;
@@ -241,9 +242,33 @@ static void test_sstv_e2e(void)
     printf("sstv via decrx: %u rows, mean error %.2f\n", sst_rows, mean);
 }
 
+/* a frame from pk_rx: marked when IL2P took it at the lower FEC level, not otherwise */
+static void t_aprs_low(void)
+{
+    static struct decrx d;
+    static struct ax25_frame f;
+    uint8_t fb[AX25_FRAME_MAX];
+    CHECK(decrx_open(&d, DECRX_APRS, 48000, aprs_text, NULL), "low open");
+    CHECK(ax25_ui(&f, "APZ171", "N0CALL-9", NULL, (const uint8_t *)"hi", 2), "low ui");
+    const size_t n = ax25_encode(&f, fb, sizeof fb);
+    for (unsigned k = 0; k < 3; k++) {
+        aprs_n = 0;
+        if (k == 2) decrx_packet_frame(&d, fb, n);   /* HDLC, as decrx_feed hands it */
+        else decrx_packet_rx(&d, fb, n, k ? 0u : PK_RX_LOW_FEC);
+        aprs_scr[aprs_n] = 0;
+        const struct decrx_rec *r = decrx_peek(&d);
+        CHECK(r && r->decoder == DECRX_DEC_PACKET && r->len == 2u + n && r->b[0] == 0 &&
+              r->b[1] == (k ? 0u : DECRX_PKT_LOW_FEC), "low record %u", k);
+        const char *want = k ? "N0CALL-9>APZ171:hi\n" : "[low FEC] N0CALL-9>APZ171:hi\n";
+        CHECK(strcmp(aprs_scr, want) == 0, "low line %u: %s", k, aprs_scr);
+        if (r) decrx_pop(&d);
+    }
+}
+
 int main(void)
 {
     t_aprs();
+    t_aprs_low();
     test_ring();
     test_half();
     test_records();

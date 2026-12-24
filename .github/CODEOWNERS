@@ -96,6 +96,10 @@
 /tools/check-record.sh         @picocryptfan @aramder
 /tools/test-pr-merge.sh        @picocryptfan @aramder
 
+# The checks GitHub runs on every pull request (issue #9)
+/.github/workflows/            @picocryptfan
+/tools/ci-step.sh              @picocryptfan
+
 # The rules themselves
 /CLAUDE.md          @picocryptfan @aramder
 /CONTRIBUTING.md    @picocryptfan @aramder

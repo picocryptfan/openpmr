@@ -792,7 +792,11 @@ static void UiVk_ModSelVKeyCallBackShort(uint8_t KeyNum, uint32_t param)
 		switch(param&0xff)
 		{
 		case DEMOD_CW:
+#ifdef PMR171_BOARD
+			ts.cw_lsb=false;   // PMR-171: CW has no side (cw-r-cat)
+#else
 			ts.cw_lsb=param2nd;
+#endif
 			break;
 		case DEMOD_SAM:
 			ads.sam_sideband = param2nd;

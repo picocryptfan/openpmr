@@ -53,6 +53,9 @@ extern const char *const um_sort_name[UM_SORTS];
 /* idx gets the order of the n lines (n up to 255): time keeps the decoder's order, SNR
  * strongest first, CQ first the CQs then the rest, each kept in the decoder's order */
 void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *idx);
+/* ft8-stall-5: a staged list redraw's row at step (0 to rows - 1): the selected row (sel_row, its place on
+ * screen) first, then the rest top down; a sel_row off the rows, top down */
+unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows);
 void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l);   /* " -8  512 CQ Q1ABC IO91" */
 /* Free text onto rows no wider than maxw: breaks at spaces (dropped), a word wider than a row
  * breaks at the row's edge, never inside a UTF-8 character. w gives the width of n bytes.
@@ -101,6 +104,12 @@ unsigned um_set_mode(um_state_t *s, unsigned mode);
 um_out_t um_press(um_state_t *s, unsigned key, int is_long, int arg);
 typedef struct { const char *key, *what; } um_pair_t;
 size_t um_bar(const um_state_t *s, const um_pair_t **out);
+
+/* sb-mark: the head line's items (w: their widths, 0 for none) in room px: the gap between them, 7 px down to 3, that
+ * holds them all; when 3 doesn't, the items in drop's order leave whole, one at a time. keep: the items left, a bit each */
+int um_strip_fit(const int *w, unsigned n, const uint8_t *drop, unsigned nd, int room, uint32_t *keep);
+/* sb-mark: the sideband in use, after a digital mode's name: "-L" or "-U" */
+const char *um_side(int lsb);
 
 #define UM_MSG_TX    "Sends: off in this receive-only image"   /* PMR171_RX_ONLY only */
 #define UM_MSG_SENDLINE "The send line comes in a later image"

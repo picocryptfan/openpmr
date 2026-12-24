@@ -93,7 +93,8 @@ int  chan_read_wire(uint16_t idx, uint8_t out24[24]);
 int  chan_summary_wire(uint16_t idx, uint8_t out26[26]);
 
 /* CAT 0x40: apply a 32-byte write payload (index BE, rxMode, txMode,
- * rxFreq BE, txFreq BE, txCTCSS, rxCTCSS, name[12]). */
+ * rxFreq BE, txFreq BE, txCTCSS, rxCTCSS, name[12]).  -1 for an index out of range
+ * (refused, never clamped), CHAN_NOT_STORED when the backend refused it. */
 int  chan_write_wire(uint16_t idx, const uint8_t rec32[32]);
 
 /* Store a whole record (the open protocol's MEM_SET): split and band recomputed.

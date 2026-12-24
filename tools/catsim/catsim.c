@@ -15,6 +15,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
@@ -60,11 +61,16 @@ static txp_mode_t txp_mode(uint8_t m)
 }
 
 static void op_freq(uint32_t a, uint32_t b) { r.fa = a; r.fb = b; ev("FREQ %u %u", (unsigned)a, (unsigned)b); }
+/* the radio's own rule (cat_dispatch.c): CW-L sets CW, and WFM, PKT, DMR and anything past DMR keep the mode */
+static void set_mode(uint8_t v, uint8_t *m)
+{
+    struct cat_rsel s = {0};
+    if (cat_rsel_from_cat(v, &s)) *m = cat_rsel_to_cat(&s);
+}
 static void op_mode(uint8_t a, uint8_t b)
 {
-    /* the stub keeps the old mode for a value outside enum cat_mode */
-    if (a <= CAT_M_DMR) r.ma = a;
-    if (b <= CAT_M_DMR) r.mb = b;
+    set_mode(a, &r.ma);
+    set_mode(b, &r.mb);
     ev("MODE %u %u", a, b);
 }
 static void op_vfo(bool b)   { r.vfo_b = b; ev("VFO %d", b); }
@@ -139,6 +145,11 @@ int main(int argc, char **argv)
     time_t end = time(NULL) + secs;
     uint8_t buf[512];
     while (!stop && time(NULL) < end) {
+        /* Hamlib since 4b39d3cd6 (master, Sep 2026) sets TIOCEXCL on the port;
+           the flag outlives rigctl while this slave stays open, so the next
+           rigctl's open fails with EBUSY. Clear it every pass (100 ms at most;
+           Hamlib retries its open every 500 ms). */
+        ioctl(slave, TIOCNXCL);
         struct pollfd p = { .fd = master, .events = POLLIN };
         int k = poll(&p, 1, 100);
         if (k <= 0) continue;

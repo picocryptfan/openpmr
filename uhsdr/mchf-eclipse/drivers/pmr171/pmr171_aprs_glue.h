@@ -34,7 +34,7 @@ int  Pmr171Aprs_SendFrame(int port, uint8_t seq, const uint8_t *frame, uint16_t 
 int  Pmr171Aprs_SendKiss(int port, const uint8_t *frame, uint16_t len);
 struct kiss_settings;
 /* KISS's TX delay, persistence, slot time and TX tail, held to bounds; the beacon's too; not stored */
-void Pmr171Aprs_KissAccess(const struct kiss_settings *s);
+int Pmr171Aprs_KissAccess(const struct kiss_settings *s);
 /* The port (0 USB, 1 Bluetooth) closed: its queued KISS frame dropped, a KISS send from it ended */
 void Pmr171Aprs_KissClosed(int port);
 const char *Pmr171Aprs_PathName(uint8_t i);
@@ -43,4 +43,7 @@ const char *Pmr171Aprs_SymbolName(uint8_t i);
 void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n);
 struct aa_screen;
 void Pmr171Aprs_Screen(struct aa_screen *v);
+/* trip-beacons: why a trip, a drop or a refusal turned the beacon off (the refusal's text), until it's
+ * turned on again; NULL otherwise and on a receive-only image */
+const char *Pmr171Aprs_BeaconStop(void);
 #endif

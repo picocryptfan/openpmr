@@ -7,7 +7,8 @@ T="${CLAUDE_JOB_DIR:?}/tmp/r2-daily"; rm -rf "${T:?}"; mkdir -p "$T/o"
 git clone -q --local "$ROOT" "$T/m" || { echo "clone failed"; exit 9; }
 M=$T/m; S=$M/tools/daily-release.sh
 mh=$(git -C "$M" rev-parse HEAD)
-mc() { mkdir -p "$M/build"; printf 'start 06:00Z %s subject\nflash free\nresult %s\nDONE 06:09Z\n' "${2:-${mh:0:7}}" "${1:-pass}" > "$M/build/merge-check.txt"; }
+# the record's lines as tools/merge-check.sh writes them: the lock, the start, the checked commit, ..., result, record, DONE
+mc() { local h=${2:-$mh}; mkdir -p "$M/build"; printf 'builds outside the check wait for it: yes\nstart 06:00Z %s subject\nchecked commit %s tree %s\nflash free\nresult %s\nrecord x\nDONE 06:09Z\n' "${h:0:8}" "$h" "$(printf 'b%.0s' {1..40})" "${1:-pass}" > "$M/build/merge-check.txt"; }
 pass=0; fail=0; ck() { if [ "$1" = ok ]; then pass=$((pass+1)); else fail=$((fail+1)); echo "FAIL: $2"; fi; }
 run() { "$S" --dry-run "$@" 2>&1; }
 mc; out=$(run 1.0-beta1 "$T/o"); rc=$?
@@ -27,7 +28,7 @@ mkdir "$T/o/1.0-beta3"; EXP="exists"; refuse 1.0-beta3 "$T/o"
 EXP="inside a repository"; refuse 1.0-beta4 "$M/rt-out"
 mc FAIL; EXP="did not pass"; refuse 1.0-beta4 "$T/o"
 mc; sed -i '$d' "$M/build/merge-check.txt"; EXP="not finished"; refuse 1.0-beta4 "$T/o"
-mc pass 1234567; EXP="names main"; refuse 1.0-beta4 "$T/o"
+mc pass "$(printf 'a%.0s' {1..40})"; EXP="names main"; refuse 1.0-beta4 "$T/o"
 mc; rm "$M/build/merge-check.txt"; EXP="no .*merge-check.txt"; refuse 1.0-beta4 "$T/o"
 mc; echo x >> "$M/uhsdr/README.md"; EXP="uncommitted"; refuse 1.0-beta4 "$T/o"; git -C "$M" checkout -q -- uhsdr/README.md
 git -C "$M" -c user.name=t -c user.email=t@t commit -q --allow-empty -m local; mh=$(git -C "$M" rev-parse HEAD); mc

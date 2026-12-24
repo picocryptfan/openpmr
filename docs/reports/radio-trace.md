@@ -2,7 +2,7 @@
 
 Corrected 29 Nov 2026 by jt-recheck: the app case list in § 1 (0 DMR ... 5 MESSAGE ... 11 ABOUT) is the app list's selection switch, a tbb at `0x080592c4` (cases 0-11, every number and target as given); the close dispatcher `0x08059430` switches on the mask value `ts+0x64` instead (values 1-32 by table, 0x100 and higher by compares).
 
-Brief: `docs/briefs/radio-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and a small call-site scan in the job's analysis folder. No device, no build, no code changed. `ts` = `0x2405d3a0`. Written 29 Nov 2026 UTC.
+Brief: `docs/briefs/radio-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and a small call-site scan in the job's analysis folder (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build, no code changed. `ts` = `0x2405d3a0`. Written 29 Nov 2026 UTC.
 
 ## Commits
 `11a4dcd` this report (first findings); `1919a2c` `docs/stock-firmware.md` (RADIO and MESSAGE rows, gap 5); then this report.

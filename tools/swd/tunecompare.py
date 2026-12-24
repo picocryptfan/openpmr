@@ -260,6 +260,20 @@ def check_store(row, f, saves0, byte):
                  (saves1 - saves0) % 2 ** 32, saves0, saves1, SAVE_WAIT_S))
 
 
+def steps_top(elf):
+    """(the image's top power step, how), or (None, why): txrows.py's read of the ELF."""
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    import txrows
+    return txrows.read_steps_top(elf)
+
+
+def step_text(elf, level):
+    """ts.power_level as a power step, counted from the image's own top step."""
+    top, how = steps_top(elf)
+    return "not known (level %d; %s)" % (level, how) if top is None else str(top - level)
+
+
 def do_row(row):
     a = row.a
     if not relays_on(a.elf):
@@ -283,9 +297,9 @@ def do_row(row):
     if not band:
         raise Refused("dial %d Hz is outside the bands these rows use" % cur["dial"])
     row.band = "%d Hz (%s)" % (cur["dial"], band[0])
-    row.add("start: dial %s, power step %d, search byte %d (%s), the owner watching; the byte is in the settings "
+    row.add("start: dial %s, power step %s, search byte %d (%s), the owner watching; the byte is in the settings "
             "table, so the autosave may store it while the row waits: put back at the end and the store checked" % (
-                row.band, 25 - cur["step"], cur["search"], SEARCHES[cur["search"]][0]), show=True)
+                row.band, step_text(a.elf, cur["step"]), cur["search"], SEARCHES[cur["search"]][0]), show=True)
     try:
         for name, v in SEARCHES:
             set_search(row, f, v)

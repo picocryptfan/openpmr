@@ -170,3 +170,64 @@ test('FT8 runs against the demo radio are logged once each, as log-ui.js wires t
   assert.deepEqual([logged[1].call, logged[1].grid, logged[1].rst_sent, logged[1].freq_hz], ['X2TEST', 'JO22', '-12', dial + 1200]);
   await s.close();
 });
+
+// --- a large file: the time grows with its size, not with the square of it, and past ADIF_MAX it is refused ---
+// The text a parse reads by slices and searches is counted, not the clock: the count is the same on every machine.
+function charsRead(run) {
+  const S = String.prototype, was = { slice: S.slice, indexOf: S.indexOf, split: S.split };
+  let n = 0;
+  S.split = function (...a) { n += this.length; return was.split.apply(this, a); };
+  S.indexOf = function (x, from) { const at = was.indexOf.call(this, x, from); n += (at < 0 ? this.length : at) - Math.max(0, from || 0); return at; };
+  try { run(); } finally { Object.assign(S, was); }
+  return n;
+}
+const many = (n, rec) => 'x<EOH>\n' + Array.from({ length: n }, (_, i) => rec(i)).join('');
+const good = i => '<CALL:5>X' + (1 + i % 9) + 'ABC <QSO_DATE:8>20261130 <TIME_ON:6>' + String(Math.floor(i / 3600) % 24).padStart(2, '0') + String(Math.floor(i / 60) % 60).padStart(2, '0')
+  + String(i % 60).padStart(2, '0') + ' <BAND:3>20M <MODE:2>CW <EOR>\n';
+
+test('a large ADIF file is read once, whatever is in it', () => {
+  for (const [name, rec] of [['good records', good], ['a length past the next record', () => '<CALL:900>X1ABC <EOR>\n'], ['a length to the last line', () => '<A:1>x <CALL:3>X1A <EOR>\n']]) {
+    const text = many(4000, rec) + ' '.repeat(50000), read = charsRead(() => L.parseAdif(text));
+    assert.ok(read < 4 * text.length, name + ': read ' + (read / text.length).toFixed(1) + ' times its size');
+  }
+  const p = L.parseAdif('\n\n' + many(3, () => '<CALL:5>X1ABC\n<FREQ>7\n<EOR>\n'));
+  assert.deepEqual(p.refused.map(r => r.why), [4, 7, 10].map((n, i) => 'Line ' + (n + 1) + ': FREQ has no length.'), 'the lines are still right');
+});
+
+test('a file with no line ends, or with one far on, is read once too: 80,000 QSOs on one line', () => {
+  const one = i => good(i).replace('\n', ' '), bad = () => '<CALL:5>X1ABC <FREQ>7 <EOR> ';
+  for (const [name, text] of [['good records', many(4000, one).replace('\n', ' ')], ['bad ones', many(4000, bad).replace('\n', ' ')], ['one line end, last', many(4000, one).replace('\n', ' ') + '\n']]) {
+    const read = charsRead(() => L.parseAdif(text));
+    assert.ok(read < 4 * text.length, name + ': read ' + (read / text.length).toFixed(1) + ' times its size');
+  }
+  // the clock too, against the same records with line ends, so a busy or a slow machine tells the same
+  const cpu = text => {
+    const from = process.cpuUsage(), plan = L.importPlan(text, []);
+    assert.deepEqual([plan.add.length + plan.dup.length, plan.refused.length], [80000, 0]);
+    return process.cpuUsage(from).user / 1e6;
+  };
+  const lines = cpu(many(80000, good)), line = cpu(many(80000, one).replace('\n', ' '));
+  assert.ok(line < 3 * lines + 1, 'one line ' + line.toFixed(1) + ' s of CPU, with line ends ' + lines.toFixed(1) + ' s');
+  assert.deepEqual(L.parseAdif('x<EOH> ' + bad() + bad() + '\n' + bad()).refused.map(r => r.line), [1, 1, 2]);
+});
+
+test('an import looks a duplicate up, and still finds each one', () => {
+  let looked = 0;
+  const list = Array.from({ length: 3000 }, (_, i) => qso({ call: 'X' + (i % 10) + 'QQ' + String.fromCharCode(65 + i % 26), on: t0 + i * 3600000 }));
+  for (const r of list) { const c = r.call; Object.defineProperty(r, 'call', { get() { looked++; return c; }, enumerable: true }); }
+  const plan = L.importPlan(L.exportAdif(list, t0), list);
+  assert.deepEqual([plan.add.length, plan.dup.length], [0, 3000]);
+  assert.ok(looked < 20 * list.length, 'each record looked at ' + (looked / list.length).toFixed(0) + ' times');
+  // within 2 minutes either way of a record, across the edge of a step
+  for (const [d, dup] of [[-120000, 1], [120000, 1], [-121000, 0], [121000, 0], [0, 1]]) for (const base of [t0, t0 + 60000, t0 + 119000]) {
+    const p = L.importPlan(L.exportAdif([qso({ on: base + d })], t0), [qso({ on: base })]);
+    assert.equal(p.dup.length, dup, d + ' ms');
+  }
+});
+
+test('a file past the size this page reads is refused with a message, before it is read', () => {
+  assert.equal(L.tooLarge(L.ADIF_MAX), '');
+  assert.match(L.tooLarge(L.ADIF_MAX + 1), /MB.*at most.*Nothing was added/);
+  const ui = require('node:fs').readFileSync(require('node:path').join(__dirname, '../log-ui.js'), 'utf8');
+  assert.ok(ui.indexOf('L.tooLarge(file.size)') > 0 && ui.indexOf('L.tooLarge(file.size)') < ui.indexOf('await file.text()'));
+});

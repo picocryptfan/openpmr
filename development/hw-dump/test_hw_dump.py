@@ -11,8 +11,10 @@ import json
 import os
 import random
 import re
+import shutil
 import stat
 import struct
+import subprocess
 import sys
 
 import pytest
@@ -73,7 +75,12 @@ class Rig:
             fl[n * hd.SECTOR:n * hd.SECTOR + 4096] = bytes(r.getrandbits(8) for _ in range(4096))
         fl[14 * hd.SECTOR:14 * hd.SECTOR + 16] = b"settings\x00\x01\x02\x03\x04\x05\x06\x07"
         self.flash = fl
-        for k, v in (("PATH", str(b) + os.pathsep + os.environ["PATH"]), ("HOME", str(tmp / "home")),
+        self.oc, trip, self.tripped = oc, tmp / "trip", tmp / "tripped"
+        trip.mkdir()                    # where the real openocd was, next on PATH: any call to it fails the test
+        (trip / "openocd").write_text("#!/bin/sh\necho \"$*\" >>'%s'\nexit 1\n" % self.tripped)
+        (trip / "openocd").chmod(0o755)
+        for k, v in (("PATH", str(b) + os.pathsep + str(trip)), ("HOME", str(tmp / "home")),
+                     ("OPENPMR_TEST_OPENOCD", str(oc)),
                      ("STANDIN_LOG", str(self.log)), ("STANDIN_MEM", str(self.memf)),
                      ("STANDIN_FLASH", str(self.flashf))):
             mp.setenv(k, v)
@@ -130,7 +137,70 @@ class Rig:
 
 @pytest.fixture
 def rig(tmp_path, monkeypatch):
-    return Rig(tmp_path, monkeypatch)
+    r = Rig(tmp_path, monkeypatch)
+    yield r
+    assert not r.tripped.exists(), "another openocd was run: " + r.tripped.read_text()
+
+
+@pytest.mark.parametrize("how", ["gone", "folder gone", "not named", "not the stand-in", "gone after the guards"])
+def test_no_standin_no_openocd(rig, how, capsys):
+    """tools/testguard.py: in a test only the named stand-in is run, never the next openocd on PATH."""
+    if how == "gone":
+        rig.oc.unlink()
+    elif how == "folder gone":
+        shutil.rmtree(rig.oc.parent)
+    elif how == "not named":
+        rig.mp.delenv("OPENPMR_TEST_OPENOCD")
+        rig.oc.unlink()
+    elif how == "not the stand-in":
+        rig.mp.setenv("OPENPMR_TEST_OPENOCD", str(rig.tmp / "trip" / "openocd"))
+        rig.oc.unlink()
+    else:
+        text = rig.oc.read_text()
+        rig.oc.write_text(text.replace("exec ", "/bin/rm -f '%s'\nexec " % rig.oc, 1))
+    assert rig.run() == 2
+    assert "refused: in a test, and " in capsys.readouterr().out
+    assert len(rig.sessions()) == (how == "gone after the guards") and rig.dumps() == []
+
+
+def test_the_script_on_its_own_runs_nothing_in_a_test(rig, tmp_path):
+    """hw_dump.py copied out of the repository has no tools/testguard.py beside it."""
+    alone = tmp_path / "a" / "b" / "hw_dump.py"
+    alone.parent.mkdir(parents=True)
+    shutil.copy(hd.__file__, alone)
+    spec = importlib.util.spec_from_file_location("hw_dump_alone", alone)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    with pytest.raises(m.Refused, match="in a test"):
+        m.openocd_exe()
+
+
+ALONE = """import importlib.util, sys
+s = importlib.util.spec_from_file_location("alone", sys.argv[1])
+m = importlib.util.module_from_spec(s)
+s.loader.exec_module(m)
+try:
+    print(m.openocd_exe())
+except m.Refused as e:
+    print("refused: %s" % e)
+"""
+
+
+@pytest.mark.parametrize("env,want", [
+    ({}, "refused: tools/testguard.py is not there "), ({"OPENPMR_REAL": "0"}, "refused: tools/testguard.py is not there "),
+    ({"OPENPMR_REAL": "1"}, "/openocd\n"), ({"OPENPMR_REAL": "1", "OPENPMR_TEST": "1"}, "refused: in a test, "),
+    ({"OPENPMR_REAL": "1", "PYTEST_VERSION": "9"}, "refused: in a test, ")])
+def test_the_script_on_its_own_wants_the_word_for_a_real_run(tmp_path, env, want):
+    """A process with no mark of a test: `env -i` takes off the one conftest.py puts on every child."""
+    alone = tmp_path / "a" / "b" / "hw_dump.py"
+    alone.parent.mkdir(parents=True)
+    shutil.copy(hd.__file__, alone)
+    trip = tmp_path / "openocd"                      # only looked up, never run
+    trip.write_text("#!/bin/sh\nexit 9\n")
+    trip.chmod(0o755)
+    p = subprocess.run(["/usr/bin/env", "-i", "PATH=%s" % tmp_path, *("%s=%s" % kv for kv in env.items()),
+                        sys.executable, "-I", "-c", ALONE, str(alone)], capture_output=True, text=True, timeout=60)
+    assert want in p.stdout, p.stdout + p.stderr
 
 
 def known_build(rig):

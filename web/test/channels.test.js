@@ -115,3 +115,84 @@ test('a 1.0 radio still works through MEM', async () => {
   const out = await C.writeChanged(s, r.chans, work, r.proto);
   assert.deepEqual([out.stored.length, out.stored[0].name], [1, 'Via MEM']);
 });
+
+// --- a channel backup from someone else: checked as a CSV is, and its list says where each channel transmits ---
+const RPTR = { index: 5, rx_hz: 146940000, tx_hz: 146340000, mode: 5, rx_tone: 0, tx_tone: 1000, rx_dcs: 0, tx_dcs: 0, name: 'Rptr', power_step: 5, flags: O.CF_TX_OFF };
+const INFO = { count: 10, name_len: 12, raw_len: 4, fields: Object.keys(O.TAGS).map(Number).filter(t => t < 32).reduce((a, t) => (a | (1 << t)) >>> 0, 0), power_dw: [] };   // a radio that keeps every tag
+const slots = c => Array.from({ length: 10 }, (_, i) => (i === c.index ? { ...c } : { index: i, rx_hz: 0 }));
+const planOf = (chans, work, info = INFO) => {
+  const body = JSON.stringify(chans);
+  return C.restorePlan(JSON.stringify({ format: 'pmr171-channels', model: 6, channels: chans, checksum: C.crc32(body) }), work || slots(RPTR), { model: 6 }, info);
+};
+
+test('the list of a restore shows TX, tones, power step and TX off beside the old ones when they differ', () => {
+  const p = planOf([{ ...RPTR, tx_hz: 147540000, tx_tone: 0, power_step: 25, flags: 0 }]);
+  assert.equal(p.length, 1);
+  const line = C.changeText(p[0].before, p[0].after, INFO);
+  for (const re of [/TX 146\.340 MHz to 147\.540 MHz/, /TX tone 100\.0 to none/, /power step 5 to 25/, /TX off yes to no/]) assert.match(line, re);
+  assert.doesNotMatch(line, /RX tone|DCS|skip/, 'only what differs');
+  // a new channel says all of it
+  const add = planOf([{ ...RPTR, index: 7, tx_dcs: 0o23 | O.DCS_INVERT }], slots({ index: 0, rx_hz: 0 }));
+  assert.match(C.changeText(add[0].before, add[0].after, INFO), /TX 146\.340 MHz.*TX tone 100\.0.*TX DCS D023I.*power step 5.*TX off yes/);
+  assert.equal(C.changeText(RPTR, { index: 5, rx_hz: 0 }, INFO), '', 'a cleared one has nothing to add');
+  // the radio's own bytes hold more than this page can name: said, not hidden
+  const raw = planOf([{ ...RPTR, raw: '01020304' }]);
+  assert.match(C.changeText(raw[0].before, raw[0].after, INFO), /other settings/);
+});
+
+test('a DCS code or a step that the radio does not keep per channel (CHAN_INFO leaves it out) is said to be so', () => {
+  const without = (...ks) => ({ ...INFO, fields: ks.reduce((f, k) => (f & ~(1 << O.TAG_OF[k])) >>> 0, INFO.fields) }), pmr = without('tx_dcs', 'rx_dcs', 'power');
+  const add = planOf([{ ...RPTR, index: 7, tx_dcs: 0o23 }], slots({ index: 0, rx_hz: 0 }), pmr);
+  const line = C.changeText(add[0].before, add[0].after, pmr);
+  assert.match(line, /TX DCS D023N, which this radio doesn't keep/);
+  assert.doesNotMatch(line, /RX DCS|(MHz|100\.0|yes), which/, 'only what it doesn\'t keep');
+  const old = planOf([{ ...RPTR, power_step: 25 }], undefined, without('power_step'));
+  assert.match(C.changeText(old[0].before, old[0].after, without('power_step')), /power step 5 to 25, which this radio doesn't keep/);
+});
+
+test('a field left out of a backup, or tucked into extra, is shown as what the radio will hold', () => {
+  const { tx_hz, flags, tx_tone, ...bare } = RPTR;
+  const p = planOf([bare]);
+  assert.deepEqual([p[0].after.tx_hz, p[0].after.flags, p[0].after.tx_tone], [146940000, 0, 0], 'said and sent, not left as the radio had them');
+  assert.match(C.changeText(p[0].before, p[0].after, INFO), /TX 146\.340 MHz to 146\.940 MHz.*TX off yes to no/);
+  const extra = O.toHex(O.chanTags({ tx_hz: 147540000 }));
+  const q = planOf([{ ...bare, extra }]);
+  assert.equal(q[0].after.tx_hz, 147540000);
+  assert.equal(q[0].after.extra, undefined);
+  assert.deepEqual(planOf([{ ...RPTR, name: 'Rptr 2', extra }]).refused.map(r => r.index), [5], 'twice in one channel');
+});
+
+test('a backup gets every check a CSV gets; a bad channel stays as the radio has it, listed with the reason', () => {
+  const bad = { mode: 261, tx_hz: 2 ** 32 + 146340000, rx_hz: 146940000.5, tx_tone: 1234, rx_dcs: 0o24, name: 'A name of 13+', power_step: 31, flags: 9, power: 999, step_hz: -5, raw: '0102' };
+  for (const [k, v] of Object.entries(bad)) {
+    const p = planOf([{ ...RPTR, [k]: v }]);
+    assert.deepEqual([p.length, p.refused.map(r => r.index)], [0, [5]], k);
+    assert.ok(p.refused[0].error.length > 10, k + ': a reason');
+  }
+  for (const [k, v] of Object.entries({ dmr_cc: 16, dmr_slot: 3, dmr_type: 3, dmr_call: 2 ** 32, dmr_own: -1 })) {
+    const { name, ...dmr } = RPTR;
+    assert.equal(planOf([{ ...dmr, mode: 9, dmr_own: 1, dmr_call: 2, dmr_type: 0, dmr_cc: 1, dmr_slot: 1, [k]: v }]).refused.length, 1, k);
+  }
+  assert.throws(() => planOf([{ ...RPTR, index: 0.5 }]), /channel 0\.5/);
+  assert.throws(() => planOf([RPTR, RPTR]), /twice/);
+  assert.throws(() => planOf([null]), /not a channel/);
+  assert.deepEqual([planOf([RPTR]).length, planOf([RPTR]).refused.length], [0, 0], 'its own backup: nothing to write');
+});
+
+test('a CSV row with a power level or DMR numbers out of range is refused', () => {
+  const head = 'Channel,Name,RX MHz,Mode,Power,DMR own id,DMR call id,DMR call type,Colour code,Slot\r\n';
+  const of = row => C.parseCsv(head + row + '\r\n', { count: 10, name_len: 12, fields: 0, power_dw: [50, 200] })[0].error;
+  assert.equal(of('1,Ok,146.52,FM,1,,,,,'), undefined);
+  assert.match(of('1,Ok,146.52,FM,2,,,,,'), /power/i);
+  assert.equal(of('1,,146.52,DMR,,1,2,group,1,1'), undefined);
+  assert.match(of('1,,146.52,DMR,,1,2,group,16,1'), /DMR/);
+  assert.match(of('1,,146.52,DMR,,1,2,group,1,3'), /DMR/);
+  assert.match(of('1,,146.52,DMR,,1,5000000000,group,1,1'), /DMR/);
+});
+
+test('both channel lists say what changes in TX', () => {
+  const app = require('node:fs').readFileSync(require('node:path').join(__dirname, '../app.js'), 'utf8');
+  assert.match(app, /const becomes = .*changeText\(a, b, chInfo\)/);
+  assert.match(app, /becomes\(chStored\[c\.index\], c\)/, 'a write');
+  assert.match(app, /becomes\(p\.before, p\.after\)/, 'a restore');
+});

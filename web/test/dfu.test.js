@@ -135,6 +135,14 @@ test('the layout string: the H7 ROM\'s forms parse to 16 sectors of 128 KB', () 
   }
 });
 
+test('a sector count no flash has is refused before any sector is listed', () => {
+  const l = n => '@Internal Flash  /0x08000000/' + n + '*128Kg';
+  assert.equal(D.parseLayout(l(1024)).regions[0].sectors.length, 1024);
+  assert.throws(() => D.parseLayout(l(1025)), e => e instanceof D.DfuError && /1025 sectors/.test(e.message));   // first: the next would hang without the limit
+  assert.throws(() => D.parseLayout(l(999999999)), D.DfuError);
+  assert.throws(() => D.parseLayout(l('9'.repeat(400))), D.DfuError);
+});
+
 test('a wrong layout string is refused before any alt setting is selected', async () => {
   const wrong = ['@Internal Flash  /0x08000000/04*016Kg,01*064Kg,07*128Kg', '@Internal Flash  /0x08000000/8*128Kg',
     '@Internal Flash  /0x08100000/16*128Kg', '@Internal Flash  /0x08000000/01*128Kg,09*128Ka,06*128Kg',

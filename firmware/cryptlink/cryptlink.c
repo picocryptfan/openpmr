@@ -119,7 +119,8 @@ int cryptlink_recv(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out
     const int k = cryptdata_ax25_open(&c->rx, &c->keys, &d, &o);
     *kind = (uint8_t)k;
     int pass = 0;
-    if (k == CD_RX_CLEAR || k == CD_RX_UNKNOWN) {
+    /* sealed only: a key not held too, as ordinary text can look like a sealed frame's header (sec-fixes-2) */
+    if (k == CD_RX_CLEAR || (k == CD_RX_UNKNOWN && !c->rx.sealed_only)) {
         if (n <= max) { memcpy(out, f, n); *outn = n; pass = 1; }
     } else if (k == CD_RX_SEALED && o.for_us) {
         memcpy(d.info, o.pt, o.len);

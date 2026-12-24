@@ -1,6 +1,6 @@
 # spectrum-trace: WFM, CAT 0x39, 0x44, 0x04, 0x2C and RADIO
 
-Brief: `docs/briefs/spectrum-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's own analysis folder; fork read only. No device, no build, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0, d1 the first data bytes (`ts+0x51a`, `+0x51b`). The CAT dispatcher is `0x08057b34` (tbh on the command `ts+0x517`, 0-0x67).
+Brief: `docs/briefs/spectrum-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's own analysis folder; fork read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0, d1 the first data bytes (`ts+0x51a`, `+0x51b`). The CAT dispatcher is `0x08057b34` (tbh on the command `ts+0x517`, 0-0x67).
 
 ## Commits
 `084136b` `docs/stock-firmware.md` (CAT 0x39, 0x44, 0x04, 0x2C sub-bullets, the MODE long press, the RADIO row); `449eaf1` this report; then this report's checks update.

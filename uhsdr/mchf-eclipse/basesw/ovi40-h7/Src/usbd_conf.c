@@ -198,6 +198,9 @@ void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)
 { 
   USBD_SpeedTypeDef speed = USBD_SPEED_FULL;
 
+  /* fix-376-2: a bus reset during a suspend: the PHY clock runs again, as in the resume callback */
+  __HAL_PCD_UNGATE_PHYCLOCK(hpcd);
+
   /* Set USB current speed. */
   switch (hpcd->Init.speed)
   {
@@ -212,6 +215,10 @@ void HAL_PCD_ResetCallback(PCD_HandleTypeDef *hpcd)
     speed = USBD_SPEED_FULL;
     break;    
   }
+#ifdef PMR171_BOARD
+  /* the HAL sets 6 for full speed at any AHB clock from 32 MHz; RM0433 Rev 9, Table 528 asks for at least 9 from 30 MHz */
+  hpcd->Instance->GUSBCFG = (hpcd->Instance->GUSBCFG & ~USB_OTG_GUSBCFG_TRDT) | 9u << USB_OTG_GUSBCFG_TRDT_Pos;
+#endif
   USBD_LL_SetSpeed((USBD_HandleTypeDef*)hpcd->pData, speed);
   
   /* Reset Device. */
@@ -248,6 +255,10 @@ void HAL_PCD_SuspendCallback(PCD_HandleTypeDef *hpcd)
 void HAL_PCD_ResumeCallback(PCD_HandleTypeDef *hpcd)
 {
   /* USER CODE BEGIN 3 */
+  /* fix-376-2: the suspend callback stopped the PHY clock, and the application starts it again on a
+   * resume (RM0433 Rev 9, 57.14.67, STPPCLK), before anything asks for a packet. Cleared twice is
+   * harmless: the bit is the application's alone, and ST's USB_DevInit clears it when it is clear. */
+  __HAL_PCD_UNGATE_PHYCLOCK(hpcd);
   /* USER CODE END 3 */
   USBD_LL_Resume((USBD_HandleTypeDef*)hpcd->pData);
 }

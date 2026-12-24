@@ -18,7 +18,7 @@ Runs tools/pinmap on ELF and fails (exit 1), in both modes, if:
     --full also the encoder set-up and read, the SAI2 and UART7 set-ups, each bus hook and the TX
     switch (when the allow-list has PMR171_FULL_TX_ entries), each found at least once, so every rule is shown to reach its code.
 The boot test also fails if:
-  - a peripheral clock other than GPIOB, GPIOC, GPIOD, GPIOG, GPIOI and SPI2 is enabled;
+  - a peripheral clock other than GPIOB, GPIOC, GPIOD, GPIOE, GPIOG, GPIOI and SPI2 is enabled;
   - the image holds mchfMain or RadioManagement_SwitchTxRx.
 The full firmware also fails if:
   - a pin on docs/pin-map.md's TX-side list is set up or written outside the TX
@@ -94,7 +94,7 @@ DAC_PINS = {"PA4", "PA5"}
 # shows "?": the source sets GPIO_NOPULL, dac.c)
 DAC_SETUP = {"HAL_DAC_MspInit", "MX_DAC1_Init"}
 DAC_CFG = {"analog none", "analog ?"}
-CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOG", "GPIOI", "SPI2"}
+CLOCKS = {"GPIOB", "GPIOC", "GPIOD", "GPIOE", "GPIOG", "GPIOI", "SPI2"}  # GPIOE: the receive chip's clock and data
 SYMBOLS = {"mchfMain", "RadioManagement_SwitchTxRx"}
 GPIO_REGS = {0x00: "MODER", 0x14: "ODR", 0x18: "BSRR"}
 

@@ -1,5 +1,7 @@
 # cat-0x66-uid: the stock's 0x66 value appears to be the STM32 unique ID (static)
 
+Code addresses here are running addresses of the V3.7.6 image, which is written at `0x08020000`. Before 23 Dec 2026 this report gave them 0x20000 lower (file offset + `0x08000000`); RAM addresses were right.
+
 Static analysis of V3.7.6: read in the code, not checked on a radio.
 
 Independent static RE of a stock PMR-171 image (UHSDR ForQ900-H7-V6-171,
@@ -13,10 +15,10 @@ the raw image.
 As read in the code, the stock's `0x66` appears to return word 0 of the
 **STM32H7 96-bit unique device ID** (the chip's serial number), not a timer tick.
 
-The V3.7.6 handler calls a getter (`0x0804f344`), which calls `0x0804f328`.
+The V3.7.6 handler calls a getter (`0x0806f344`), which calls `0x0806f328`.
 That inner routine loads the pointer constant `0x1FF1E000` and reads three
 32-bit words from it at offsets `+0x800`, `+0x804`, `+0x808` — i.e. from
-`0x1FF1E800`, `0x1FF1E804`, `0x1FF1E808` — and returns them. `0x0804f344`
+`0x1FF1E800`, `0x1FF1E804`, `0x1FF1E808` — and returns them. `0x0806f344`
 hands back word 0 (from `0x1FF1E800`), which the `0x66` handler sends
 big-endian.
 
@@ -26,7 +28,7 @@ big-endian.
 
 ## 0x66 reply layout (V3.7.6)
 
-The handler (`0x08039312`) builds the reply as:
+The handler (`0x08059312`) builds the reply as:
 
 | byte | source | meaning |
 |------|--------|---------|

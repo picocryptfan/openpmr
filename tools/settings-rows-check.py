@@ -122,8 +122,8 @@ NOT_READ = [
     'PA_BIAS', 'PA_CW_BIAS',
 ]
 # HELD (menu-out-fix-2; menu-out-fix-3, the coordinator's call): read by the image, but a wrong value can weaken a
-# protection, so these get no row: the SWR sensor null and coupling factors feed the power and SWR the trip reads
-# (pmr171_meters_glue.c). (The PA bias pair moved to NOT_READ in legacy-startup.) Their saved
+# protection, so these get no row: the SWR sensor null feeds the power and SWR the trip reads (pmr171_meters_glue.c).
+# The coupling factors did too, until stock-cpl: the meter takes the stock's 11 from the calibration chip. (The PA bias pair moved to NOT_READ in legacy-startup.) Their saved
 # or imported values are kept: the store loads and saves them as before. A list of its own, never folded into another.
 HELD = [
     'SENSOR_NULL', 'DETECTOR_COUPLING_COEFF_2200M', 'DETECTOR_COUPLING_COEFF_630M',

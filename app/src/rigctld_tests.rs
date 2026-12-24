@@ -1,7 +1,7 @@
 // rigctld.rs on a fake link: each command, its mapping onto the link and Hamlib's error codes; the server over TCP,
 // a client that drops while keyed, the page bridge, and Hamlib's own rigctl (model 2) when it is installed.
 use super::*;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::time::Instant;
 
 /// A radio behind the link: STATE as the firmware keeps it, the latest METERS, the tuner row, and every op asked.
@@ -506,6 +506,55 @@ fn a_web_request_is_closed_before_any_command_runs() {
     assert_eq!(f.st.lock().unwrap().rx_hz, Some(14_074_000));
     let mut b = connect(srv.port());
     assert_eq!(talk(&mut b, "f\n", 1), ["14074000"]);
+    srv.stop();
+}
+
+/// Closed: the next read ends, with nothing answered before it.
+fn closed_unanswered(a: &mut BufReader<TcpStream>) -> bool {
+    a.get_ref().set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut s = Vec::new();
+    match a.read_to_end(&mut s) {
+        Ok(_) => s.is_empty(),
+        Err(e) => s.is_empty() && e.kind() == std::io::ErrorKind::ConnectionReset,
+    }
+}
+
+#[test]
+fn bytes_no_rig_program_sends_close_the_connection() {
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    // Every such byte: at the start of a line, inside one, and before a key-up in the same write or a later one.
+    for b in (0u8..=255).filter(|b| (b.is_ascii_control() && !b"\r\n\t".contains(b)) || !b.is_ascii()) {
+        for (head, tail) in [(&b""[..], &b"\nT 1\n"[..]), (b"f", b" 1\nT 1\n"), (b"T 1", b"\n")] {
+            let mut a = connect(srv.port());
+            a.get_mut().write_all(&[head, &[b], tail].concat()).unwrap();
+            assert!(closed_unanswered(&mut a), "byte {b:#04x} after {head:?} was answered or left open");
+        }
+    }
+    // With no line end the connection doesn't stay open, holding a client's place.
+    let mut a = connect(srv.port());
+    a.get_mut().write_all(b"\x16\x03\x01\x02\x00").unwrap();
+    assert!(closed_unanswered(&mut a), "a connection with no line end was left open");
+    // A line answered before such a byte: its key-up ends with the connection.
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "T 1\n", 1), ["RPRT 0"]);
+    a.get_mut().write_all(b"\x00\nF 7074000\n").unwrap();
+    assert!(closed_unanswered(&mut a));
+    assert!(within_2s(|| f.count(&Op::Ptt { on: false }) == 1), "the key-up outlived its connection");
+    assert_eq!(f.count(&Op::Ptt { on: true }), 1);
+    assert_eq!(f.st.lock().unwrap().rx_hz, Some(14_074_000));
+    // What a rig program does send: CR LF ends, a tab, a line in two writes, a last line with no end.
+    let mut a = connect(srv.port());
+    assert_eq!(talk(&mut a, "f\r\n", 1), ["14074000"]);
+    assert_eq!(talk(&mut a, "F\t7074000\n", 1), ["RPRT 0"]);
+    a.get_mut().write_all(b"F 1407").unwrap();
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(talk(&mut a, "4000\nf\n", 2), ["RPRT 0", "14074000"]);
+    a.get_mut().write_all(b"f").unwrap();
+    a.get_ref().shutdown(std::net::Shutdown::Write).unwrap();
+    let mut s = String::new();
+    a.read_line(&mut s).unwrap();
+    assert_eq!(s, "14074000\n");
     srv.stop();
 }
 

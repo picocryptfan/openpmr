@@ -294,6 +294,17 @@ static void test_refusals(void)
     x = b; x.size = FW_IMAGE_MAX + 32; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "past sector 9 at BEGIN");
     x = b; x.first[4] &= 0xFE; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "reset vector at BEGIN");
     x = b; x.first[3] = 0x20; CHECK(fw_begin(&W, FW_LINK_USB, &x, 3700) == FW_R_IMAGE, "stack pointer at BEGIN");
+    for (unsigned set = 0; set < 256u; set++)                                /* fix-361-2: the models an image names */
+        for (unsigned mod = 0; mod < 10u; mod++) {
+            x = b; x.model = FW_NOT_STATED; x.variant = FW_NOT_STATED; x.first[28] = (uint8_t)set; memcpy(&x.first[29], "OPM", 3);
+            const int in = mod < 8u && (set >> mod & 1u);
+            CHECK(fw_check_image(&x, (uint8_t)mod, 0) == (in ? 0 : FW_R_MODEL), "mark %02x on model %u", set, mod);
+            for (int i = 0; i < 4; i++) x.first[28 + i] = 0;                 /* none: the stock, our older releases */
+            CHECK(fw_check_image(&x, (uint8_t)mod, 0) == 0, "no mark, model %u", mod);
+            memcpy(&x.first[28], "\x01OPN", 4);
+            CHECK(fw_check_image(&x, (uint8_t)mod, 0) == 0, "another word there is no mark");
+        }
+    CHECK((FW_MARK_MAGIC | FW_MARK_PMR171) == 0x4D504F40, "the word the start-up file and the layout check hold");
     fw_ack_t a;
     CHECK(fw_chunk(&W, FW_LINK_USB, 0, 0, img, 992, &a) == FW_BUSY && fw_end(&W, FW_LINK_USB) == FW_BUSY, "nothing before BEGIN");
     CHECK(F.ops == 0 && W.state == FW_S_IDLE, "refusals touch nothing");

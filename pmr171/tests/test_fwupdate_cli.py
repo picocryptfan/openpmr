@@ -186,7 +186,23 @@ class FakePort:
 def image(n=40000, seed=1):
     b = bytearray(random.Random(seed).randbytes(n))
     struct.pack_into("<II", b, 0, 0x24001000, fu.APP_BASE + 0x201)
+    struct.pack_into("<I", b, 28, 0x4D504FFF)               # the model mark: every model, the fake radio's too
     return bytes(b)
+
+
+def test_the_model_mark():
+    img = bytearray(image())
+    for bits in range(256):
+        struct.pack_into("<I", img, 28, 0x4D504F00 | bits)
+        for m in range(8):
+            no, ask = fu.model_check(img, m)
+            assert bool(no) == (not bits >> m & 1) and not ask
+    struct.pack_into("<I", img, 28, 0x4D504F40)
+    assert fu.model_check(img, 0)[0] == "This firmware is for the PMR-171, not for this radio (Q900)."
+    for word in (0, 0xFFFFFFFF, 0x4D504E40):
+        struct.pack_into("<I", img, 28, word)
+        no, ask = fu.model_check(img, 6)
+        assert not no and "doesn't say which model" in ask
 
 
 def setup(**kw):
@@ -405,6 +421,35 @@ def test_cli_update_with_backup_and_release(fake_cli, tmp_path, capsys):
     assert "isn't other" in capsys.readouterr().err
 
 
+def test_cli_model_mark(fake_cli, tmp_path, capsys, monkeypatch):
+    img, b = tmp_path / "fw.bin", bytearray(image())
+    asked = []
+
+    def answer(words):
+        def _input(q):
+            asked.append(q)
+            if words is None:
+                raise EOFError
+            return words
+        monkeypatch.setattr("builtins.input", _input)
+    struct.pack_into("<I", b, 28, 0x4D504F00)                # a mark that names no model: another radio's
+    img.write_bytes(bytes(b))
+    answer("yes")
+    assert cli.main(["fw", "update", str(img), "--no-backup", "--unmarked"]) == 1 and not asked
+    assert "not for this radio" in capsys.readouterr().err
+    struct.pack_into("<I", b, 28, 0)
+    img.write_bytes(bytes(b))
+    for words in ("no", "", None):
+        answer(words)
+        assert cli.main(["fw", "update", str(img), "--no-backup"]) == 1
+        r = capsys.readouterr()
+        assert "doesn't say which model" in r.out and "nothing was written" in r.err
+    assert len(asked) == 3
+    answer("yes")
+    assert cli.main(["fw", "update", str(img), "--no-backup"]) == 0 and len(asked) == 4
+    assert cli.main(["fw", "update", str(img), "--no-backup", "--unmarked"]) == 0 and len(asked) == 4
+
+
 def test_cli_update_refusal_words(fake_cli, tmp_path, capsys):
     fake_cli["kw"] = {"caps": 0}
     img = tmp_path / "fw.bin"
@@ -444,3 +489,37 @@ def test_backup_reads_all_when_the_app_says_none_held():
     radio.held = 0                                           # test.3's app answered UPDATE_GET with held 0
     data, sectors = u.backup()
     assert sectors == list(range(1, 10))
+
+
+def test_a_radio_in_rescue_takes_the_update_with_no_backup_and_no_question(fake_cli, tmp_path, capsys, monkeypatch):
+    """boot-rescue: three starts that didn't finish, so the radio opened its writer by itself: idle, nothing begun."""
+    make = cli._fw_updater
+
+    def rescued(a):
+        u = make(a)
+        fake_cli["radio"].mode, fake_cli["radio"].release = "writer", fu.UPDATER
+        return u
+    monkeypatch.setattr(cli, "_fw_updater", rescued)
+    img = tmp_path / "fw.bin"
+    img.write_bytes(image())
+    assert cli.main(["fw", "update", str(img), "--backup", str(tmp_path / "pre.bin"), "--release", "1.5.1"]) == 0
+    radio, out = fake_cli["radio"], capsys.readouterr().out
+    assert "updated: the radio runs 1.5.1" in out and written(radio, image())
+    assert not (tmp_path / "pre.bin").exists() and "5 s" not in out
+    assert T.CONTROL not in [t for mode, t in radio.log if mode == "writer"]
+
+
+@pytest.mark.parametrize("named", [False, True])
+def test_after_a_crash_the_update_starts_with_no_backup(named, fake_cli, tmp_path, capsys, monkeypatch):
+    """review-361 M1: a firmware that crashes may not last a backup; one asked for by name is still taken."""
+    from pmr171 import diag
+    monkeypatch.setattr(diag, "crashed", lambda u: "a crash")
+    monkeypatch.chdir(tmp_path)
+    img = tmp_path / "fw.bin"
+    img.write_bytes(image())
+    args = ["fw", "update", str(img), "--release", "1.5.1"] + (["--backup", str(tmp_path / "pre.bin")] if named else [])
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "updated: the radio runs 1.5.1" in out and written(fake_cli["radio"], image())
+    assert ("last start ended in a crash: no backup, the update starts now" in out) != named
+    assert [p.name for p in sorted(tmp_path.glob("p*.bin"))] == (["pre.bin"] if named else [])

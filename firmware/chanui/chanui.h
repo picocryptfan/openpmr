@@ -30,15 +30,16 @@
 
 /* Our extension (chanstore's 16 bytes), layout 1. Skip stays in the record's flags. Byte 5, the step
  * (chan-steps-2), was 0 in every layout 1 extension any earlier build wrote, and older builds read and
- * keep it without using it. 0 there means byte 2's level, as before (chanui_power_step); a step 1..25
+ * keep it without using it. 0 there means byte 2's level, as before (chanui_power_step); a step 1..30
  * counts only while byte 2 is still its level (chanui_power_from_step: the highest level whose step is
  * not above it), so a level changed by an older build wins over a step it left behind. Byte 2 is
  * written as that level, so an older build reads the DCS and a power not above the step, though not
- * always near it: steps 3-5 read there as step 2 and 7-24 as step 6. */
+ * always near it: steps 3-5 read there as step 2 and 7-24 as step 6. steps-30-fix (M2): byte 5 holds
+ * 26-30 as it is; a 1-25 build finds it past its top and reads byte 2 (level 5, full) as step 25. */
 #define CHANUI_EXT_VERSION 1u
 #define CHANUI_EXT_POWER   2u     /* 0 as the VFO, 1 minimal .. 5 full (UHSDR's levels) */
 #define CHANUI_EXT_STEP    5u     /* 0 byte 2's level, 1..CHANUI_STEPS (chan-steps-2)  */
-#define CHANUI_STEPS       OPROTO_CHAN_STEP_MAX   /* 25, PMR171_POWER_STEPS in the fork  */
+#define CHANUI_STEPS       OPROTO_CHAN_STEP_MAX   /* 30, PMR171_POWER_STEPS in the fork  */
 #define CHANUI_EXT_DCS     3u     /* 0 none, 1..OPROTO_DCS_CODES: oproto_dcs[n - 1]   */
 #define CHANUI_EXT_DCS_INV 4u     /* bit 0: inverted (I), else normal (N)              */
 #define CHANUI_POWERS      5u
@@ -73,7 +74,7 @@ enum chanui_colour { CUI_C_NORMAL = 0, CUI_C_PICK, CUI_C_SCAN };
 /* The VFO as the glue read it on entering channel mode; modes as the record's (CAT modes). */
 struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power, step; };
 /* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full; step: the VFO's
- * power step 1..25 on a radio in steps (stored as is), else 0 (the step stored is the level's). */
+ * power step 1..30 on a radio in steps (stored as is), else 0 (the step stored is the level's). */
 #define CHANUI_ON_NONE 0xFFFFu
 struct chanui_range { uint16_t lo, hi; };   /* channel indexes, both included */
 
@@ -88,7 +89,7 @@ struct chanui {
     int8_t   scan_dir;
     uint16_t cur, pick, count;
     uint16_t on;                         /* chan-txoff: the channel the radio is tuned to, CHANUI_ON_NONE the VFO */
-    uint8_t  on_scan;                    /* review-251 F2: `on` named by a scan's step: counted in the VFO too */
+    uint16_t scan_on;                    /* review-251 F2: the channel a running scan tuned: its TX row counts */
     struct chanui_vfo vfo;
     struct chanui_name name;
     uint32_t scan_hz;                    /* the scan's frequency, shown after its direction (0 none) */
@@ -96,12 +97,15 @@ struct chanui {
 
 void chanui_init(struct chanui *u, uint16_t count);
 void chanui_set_vfo(struct chanui *u, const struct chanui_vfo *v);
-/* chan-txoff: the glue names the channel it tuned to (a recall, a channel scan's step; CHANUI_ON_NONE
- * the VFO). chanui_tx_off: true while channel mode is on that channel and its TX row is off (read
- * live, so an edit counts at once); false on the VFO, another channel or an empty one. */
+/* chan-txoff, recall-keyed-8: the glue names the channel whose settings it applied (its apply step only;
+ * CHANUI_ON_NONE the VFO's own). chanui_tx_off: true while that channel's TX row is off, in channel mode or the
+ * VFO state, or while a scan runs, the TX row of the channel it tuned (read live, so an edit counts at once). */
 void chanui_set_on(struct chanui *u, uint16_t idx);
 void chanui_scan_on(struct chanui *u, uint16_t idx);   /* review-251 F2: a scan's channel, the priority one too:
-                                                          counted in the VFO state as well, until the next set_on */
+                                                          its TX row counts until the scan stops */
+/* recall-keyed-8: the channel applied was emptied (a USB delete): channel mode goes on to the next used channel, as the
+ * menu's Clear does, and returns it, or gives way to the VFO state (CHANUI_ON_NONE) */
+uint16_t chanui_gone(struct chanui *u);
 /* review-251b R1/R2: a frequency set outside channel mode's own steps, from_hz before, to_hz after: a real move
  * names no channel (its TX off lifts); a set that leaves the frequency as it was keeps it; a scan keeps its own.
  * R11: a real move also leaves channel mode (its menu, pick, name entry, or a list opened from it) for the VFO
@@ -109,6 +113,8 @@ void chanui_scan_on(struct chanui *u, uint16_t idx);   /* review-251 F2: a scan'
 bool chanui_freq_moved(struct chanui *u, uint32_t from_hz, uint32_t to_hz);
 bool chanui_tx_off(const struct chanui *u);
 enum chanui_act chanui_key(struct chanui *u, uint8_t key);
+/* chan-fix: a panel key code (keys.h) to the key chanui_key takes, 0xFF none: the glue's map */
+uint8_t chanui_key_of(uint8_t code, bool is_long);
 enum chanui_act chanui_turn(struct chanui *u, int delta);
 /* CAT 0x42 (link-fix): 1 channel mode on the channel in use, without the list; 0 VFO mode. CUI_A_NONE and
  * nothing changed while scanning, with the channel menu, the pick, the name entry or a confirm up, or for 2
@@ -164,9 +170,14 @@ int     chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_S
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
  * Other models keep UHSDR's names. */
 void    chanui_power_steps(bool on);
+void    chanui_step_tops(uint8_t top, uint8_t fm_top);   /* steps-30-fix: the programmer's top outside FM and in FM, 25 until set */
 bool    chanui_power_steps_on(void);
 uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */
 uint8_t chanui_power_from_step(uint8_t step);                             /* the p of the highest step not above step, 1 at least */
 /* The screen: an 8-character label (the channel number) and the text line; the cursor's column or -1. */
 uint8_t chanui_text(const struct chanui *u, char label[9], char line[CHANUI_LINE + 1], int *cursor);
+/* menus (the owner, 21 Dec 2026: "writing on the screen saying what arrow to press for what"): the key line while
+ * channel mode or a scan has the keys: key, what, key, what; *n the pairs. NULL in VFO mode, and with the list up
+ * (it has its own line). The array is the state's own, so a change of pointer is a change of the line. */
+const char *const *chanui_bar(const struct chanui *u, unsigned *n);
 #endif

@@ -172,6 +172,39 @@ int main(void)
         printf("CW in QRN: \"%s\"\n", got);
         CHECK(score(CQ) > 0.9, "CW in QRN %.2f", score(CQ));
     }
+    /* a strong station: every character right, after a quiet start and again after 3 s of silence (the blanker's level has
+     * fallen to the noise by then); on the pitch and 80 Hz off it */
+    {
+        static const double hot[7] = { 12, 15, 18, 20, 25, 30, 40 };
+        for (int s = 0; s < 7; s++) for (int wpm = 12; wpm <= 36; wpm += 12) {
+            rs = 60u + (uint32_t)s; size_t n = gen_cw(PAR, wpm, wpm, 700);
+            const size_t q = n + 36000; memset(sig + n, 0, 36000 * sizeof sig[0]); memcpy(sig + q, sig, n * sizeof sig[0]); n += q;
+            add_noise(n, hot[s]); cwrx_init(&dec.cw, s & 1 ? 780 : 700, 20, cb, NULL); run(D_CW, n);
+            const char *a = strstr(got, "PARIS 73"), *b = a ? strstr(a + 1, "PARIS PARIS 73") : NULL;
+            if (wpm == 24 || !a || !b) printf("CW at +%.0f dB, %d WPM: \"%s\"\n", hot[s], wpm, got);
+            CHECK(a && b, "CW strong, +%.0f dB, %d WPM", hot[s], wpm);
+        }
+    }
+    /* silence first (a muted receiver: samples of exactly 0, or next to it), then a signal: read, not blanked for good */
+    for (int k = 0; k < 2; k++) {
+        rs = 68; size_t n = gen_cw(PAR, 20, 20, 700);
+        memmove(sig + 24000, sig, n * sizeof sig[0]); memset(sig, 0, 24000 * sizeof sig[0]); n += 24000; add_noise(n, 10);
+        for (size_t i = 0; i < 6000; i++) sig[i] = k ? 1e-6f * (float)(i & 1) : 0.0f;
+        cwrx_init(&dec.cw, 700, 20, cb, NULL); run(D_CW, n);
+        printf("CW after silence: \"%s\"\n", got);
+        CHECK(score(PAR) > 0.95, "CW after %s", k ? "near silence" : "silence");
+    }
+    /* long crashes: 40 ms of noise 30 times the signal, twice a second, at +5 dB: none of it read as a mark */
+    {
+        double sum = 0; size_t extra = 0;
+        for (uint32_t k = 0; k < 5; k++) {
+            rs = 70u + k; size_t n = gen_cw(CQ, 20, 20, 700); add_noise(n, 5);
+            for (size_t i = 6000 + 1000 * k; i + 480 < n; i += 6000) for (size_t j = 0; j < 480; j++) sig[i + j] += (float)(30.0 * gauss());
+            cwrx_init(&dec.cw, 700, 20, cb, NULL); run(D_CW, n); sum += score(CQ) / 5; extra += ngot;
+        }
+        printf("CW in 40 ms crashes, mean of 5: %.2f, %zu characters for %zu\n", sum, extra, 5 * (sizeof CQ - 1));
+        CHECK(sum > 0.6, "CW in long crashes %.2f", sum);
+    }
     /* noise alone: next to nothing printed */
     {
         rs = 11; memset(sig, 0, 240000 * sizeof sig[0]); add_noise(240000, 0);

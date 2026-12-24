@@ -22,6 +22,7 @@
 #include "pmr171_acall_glue.h"   /* the A-CALL store (acall) */
 #include "pmr171_modekey_glue.h"
 #include "pmr171_oproto_glue.h"   /* pmr171_usb_control (usb-control) */
+#include "pmr171_cat_glue.h"      /* cat-cal-ram: Pmr171Cat_CalSaveView */
 #include "opctl_usb.h"            /* OPCTL_USB_DEFAULT, no <stdbool.h> */
 #include "pmr171_nb.h"
 #include "pmr171_notch.h"
@@ -90,6 +91,7 @@ uint8_t pmr171_cw_practice; // EEPROM_PMR171_CW_PRACTICE: the CW_SET panel's TRA
 uint8_t pmr171_usb_sdr = PMR171_USB_SDR_AUDIO; // EEPROM_PMR171_USB_SDR: what the USB audio stream carries in receive
 uint8_t pmr171_swr_step; // EEPROM_PMR171_SWR_STEP: the one-time VSWR-THRESHOLD step done
 uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power as steps (power-steps-2)
+uint16_t pmr171_pwr_w; // EEPROM_PMR171_PWR_W: the power setting in watts, 0.1 W, 0 steps (pwr-watts)
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
@@ -98,6 +100,10 @@ eepromcal_bands_t pmr171_cal_bands; // EEPROM_PMR171_FWD_TRIM, _SWR_TRIM, _TX_LE
 uint8_t pmr171_key_labels, pmr171_linked_view, pmr171_clock_src, pmr171_meter;
 extern uint8_t ua_apps_order;      /* firmware/uiapps/uiapps.h: Apps shown (dead-settings-3) */
 extern uint16_t pmr171_dial_keep[PMR171_DIAL_KEEP_IDS];   /* pmr171_modekey_glue.c: firmware/uimodes um_dial_keep's slots */
+extern uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];     /* pmr171_js8_glue.c: JS8's INFO text (js8-keypad) */
+#if EEPROM_PMR171_JS8_INFO + PMR171_JS8_INFO_IDS > EEPROM_FIRST_UNUSED
+#error "js8-keypad: the INFO text's store ids"
+#endif
 extern uint16_t pmr171_sb_keep[PMR171_SB_KEEP_IDS];       /* pmr171_modekey_glue.c: firmware/uikeys uk_sb_keep (sb-poweroff) */
 extern uint16_t ua_app_use[8];     /* firmware/uiapps/uiapps.h: UA_USE_WORDS, the apps' use counts */
 uint8_t pmr171_model_ask;   /* owner-asks: RFP_ASK_* */
@@ -173,7 +179,11 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_AUDIO_GAIN,&ts.rx_gain[RX_AUDIO_SPKR].value,CFG_AUDIO_GAIN_DEFAULT,0,AUDIO_GAIN_MAX},
     { ConfigEntry_UInt8, EEPROM_RX_CODEC_GAIN,&ts.rf_codec_gain,DEFAULT_RF_CODEC_GAIN_VAL,0,MAX_RF_CODEC_GAIN_VAL},
     { ConfigEntry_UInt8, EEPROM_NB_SETTING,&ts.dsp.nb_setting,0,0,MAX_NB_SETTING},
+#ifdef PMR171_BOARD
+    { ConfigEntry_UInt8, EEPROM_TX_POWER_LEVEL,&ts.power_level,TXPR_LEVEL_NOT_READ,0,PA_LEVEL_TUNE_KEEP_CURRENT},   /* steps-30-fix-3 */
+#else
     { ConfigEntry_UInt8, EEPROM_TX_POWER_LEVEL,&ts.power_level,PA_LEVEL_DEFAULT,0,PA_LEVEL_TUNE_KEEP_CURRENT},
+#endif
     { ConfigEntry_UInt8, EEPROM_CW_KEYER_SPEED,&ts.cw_keyer_speed,CW_KEYER_SPEED_DEFAULT,CW_KEYER_SPEED_MIN, CW_KEYER_SPEED_MAX},
     { ConfigEntry_UInt8, EEPROM_CW_KEYER_MODE,&ts.cw_keyer_mode,CW_KEYER_MODE_IAM_B, 0, CW_KEYER_MAX_MODE},
     { ConfigEntry_UInt8, EEPROM_CW_KEYER_WEIGHT,&ts.cw_keyer_weight,CW_KEYER_WEIGHT_DEFAULT, CW_KEYER_WEIGHT_MIN, CW_KEYER_WEIGHT_MAX},
@@ -237,7 +247,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_SPECTRUM_MAGNIFY,&sd.magnify,MAGNIFY_DEFAULT,MAGNIFY_MIN,MAGNIFY_MAX},
     // { ConfigEntry_UInt8, EEPROM_WIDE_FILT_CW_DISABLE,&ts.filter_cw_wide_disable,1,0,1},
     // { ConfigEntry_UInt8, EEPROM_NARROW_FILT_SSB_DISABLE,&ts.filter_ssb_narrow_disable,1,0,1},
-    { ConfigEntry_UInt16, EEPROM_AM_MODE_DISABLE,&ts.demod_mode_disable,1,0,7},
+    { ConfigEntry_UInt16, EEPROM_AM_MODE_DISABLE,&ts.demod_mode_disable,0,0,7},   // mode-rows (the owner's Q111): AM on Mode on by default; a saved value stays
     { ConfigEntry_UInt8, EEPROM_SPECTRUM_DB_DIV,&ts.spectrum_db_scale,DB_DIV_ADJUST_DEFAULT,DB_DIV_ADJUST_MIN, DB_DIV_ADJUST_MAX},
     { ConfigEntry_UInt8, EEPROM_SPECTRUM_AGC_RATE,&ts.spectrum_agc_rate,SPECTRUM_SCOPE_AGC_DEFAULT,SPECTRUM_SCOPE_AGC_MIN, SPECTRUM_SCOPE_AGC_MAX},
     { ConfigEntry_UInt8, EEPROM_METER_MODE,&ts.tx_meter_mode,METER_SWR,0,METER_MAX},
@@ -720,9 +730,26 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 45, &pmr171_dial_keep[45], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
+    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 0, 0, 1},   /* tuner-floor: off, the tuner's lowest step holds */
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_w, 0, 0, 500},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W) */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 2, &pmr171_sb_keep[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 0, &pmr171_js8_info[0], 0, 0, 0xffff},   /* js8-keypad: JS8's INFO text */
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 1, &pmr171_js8_info[1], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 2, &pmr171_js8_info[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 3, &pmr171_js8_info[3], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 4, &pmr171_js8_info[4], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 5, &pmr171_js8_info[5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 6, &pmr171_js8_info[6], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 7, &pmr171_js8_info[7], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 8, &pmr171_js8_info[8], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 9, &pmr171_js8_info[9], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 10, &pmr171_js8_info[10], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 11, &pmr171_js8_info[11], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 12, &pmr171_js8_info[12], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 13, &pmr171_js8_info[13], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 14, &pmr171_js8_info[14], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 0, &pmr171_pwrtab[0][0], 0, 0, 0xffff},   /* pwr-table: the power table points (firmware/pwrtab), 0 empty */
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 1, &pmr171_pwrtab[0][1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 2, &pmr171_pwrtab[0][2], 0, 0, 0xffff},
@@ -1210,6 +1237,43 @@ static uint16_t UiWriteSettingEEPROM_UInt16_Array_2_Dim(uint16_t* array_ptr, con
 }
 #endif
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+// ckg-save begin: cut out by firmware/Makefile for test_chanui_keyed (review-260h 5)
+// recall-keyed-12 (review-260g 1, 2): set by UiConfiguration_SaveEepromValues for its one save while a channel is
+// applied or a scan from the VFO runs: the VFO's own power, tones and split stored in place of the live ones
+static struct pmr171_own save_own;
+static bool save_own_in;
+static VfoReg other_own;
+static uint16_t own_band = MAX_BANDS;
+static vfo_name_t own_vfo;
+// recall-keyed-13 (review-260h 1, 3, 5): the save's choice. On a channel or in a scan from the VFO: the VFO's own
+// frequency and mode, its other VFO's slot on its band with its own frequency, and its filter paths; else the live ones
+static void save_pick(uint32_t *hz, uint8_t *dmod)
+{
+    save_own_in = Pmr171ChanUi_SaveOwn(&save_own) != 0;
+    own_band = MAX_BANDS;
+    if (!save_own_in)
+    {
+        return;
+    }
+    *hz = save_own.rx;
+    *dmod = save_own.dmod;
+    if (save_own.band < MAX_BANDS && RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255)
+    {
+        own_band = save_own.band;
+    }
+    own_vfo = (vfo_name_t)save_own.ov;
+    other_own = vfo[own_vfo].band[own_band < MAX_BANDS ? own_band : 0];
+    other_own.dial_value = save_own.other;
+}
+static VfoReg* save_slot(vfo_name_t v, uint16_t i) { return i == own_band && v == own_vfo ? &other_own : &vfo[v].band[i]; }
+static uint16_t save_fmem(uint16_t m, uint16_t i) { return save_own_in ? save_own.fmem[m * FILTER_PATH_MEM_MAX + i] : ts.filter_path_mem[m][i]; }
+// ckg-save end
+#define OWN_FMEM(m, i) save_fmem((m), (i))
+#else
+#define OWN_FMEM(m, i) (ts.filter_path_mem[(m)][(i)])
+#endif
+
 static uint16_t UiWriteSettingEEPROM_Filter()
 {
     uint16_t retval = HAL_OK;
@@ -1218,7 +1282,7 @@ static uint16_t UiWriteSettingEEPROM_Filter()
     {
         for (uint16_t mem_idx = 0; retval == HAL_OK && mem_idx < FILTER_PATH_MEM_MAX; mem_idx++)
         {
-            retval = UiWriteSettingEEPROM_UInt16(EEPROM_FILTER_PATH_MAP_BASE+idx*FILTER_PATH_MEM_MAX+mem_idx,ts.filter_path_mem[idx][mem_idx]);
+            retval = UiWriteSettingEEPROM_UInt16(EEPROM_FILTER_PATH_MAP_BASE+idx*FILTER_PATH_MEM_MAX+mem_idx,OWN_FMEM(idx, mem_idx));
         }
     }
     return retval;
@@ -1302,6 +1366,9 @@ void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, b
 
     case ConfigEntry_UInt8:
         UiReadSettingEEPROM_UInt8(ced_ptr->id,ced_ptr->val_ptr,ced_ptr->val_default,ced_ptr->val_min,ced_ptr->val_max, load_default);
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        Pmr171Cat_CalDrop(ced_ptr->val_ptr);   // cat-cal-ram (#326): a load or "load defaults" ends CAT's hold, so its value saves
+#endif
         break;
     case ConfigEntry_UInt16:
         UiReadSettingEEPROM_UInt16(ced_ptr->id,ced_ptr->val_ptr,ced_ptr->val_default,ced_ptr->val_min,ced_ptr->val_max, load_default);
@@ -1366,7 +1433,8 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
     	DataLo=(uint16_t)(Data&0xffff);
 
         retval = UiWriteSettingEEPROM_UInt16(ced_ptr->id,DataHi);
-        retval = UiWriteSettingEEPROM_UInt16(ced_ptr->id+1,DataLo);
+        const uint16_t lo = UiWriteSettingEEPROM_UInt16(ced_ptr->id+1,DataLo);
+        if (retval == HAL_OK) { retval = lo; }   // save-result: the first half's failure kept
     }
     	break;
 //  case ConfigEntry_Bool:
@@ -1376,15 +1444,67 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
     return retval;
 }
 
-uint16_t UiConfiguration_WriteConfigEntries()
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
 {
-    uint16_t retval = HAL_OK;
-    int idx;
-    for (idx = 0; ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
+    uint8_t u8;
+    uint32_t u32;
+    ConfigEntryDescriptor d = *ced_ptr;
+    switch (ced_ptr->id)
     {
-        retval = UiConfiguration_WriteConfigEntryData(&ConfigEntryInfo[idx]);
+    case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
+    case EEPROM_FREQ_CONV_MODE:         u32 = save_own.iq; d.val_ptr = &u32; break;   // recall-keyed-14 (review-260i 4)
+    case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;
+    case EEPROM_FM_SUBAUDIBLE_TONE_DET: u32 = save_own.det; d.val_ptr = &u32; break;
+    case EEPROM_VFO_MEM_MODE:
+        u32 = (ts.vfo_mem_mode & ~(uint32_t)(VFO_MEM_MODE_SPLIT | VFO_MEM_MODE_VFO_B)) | (save_own.split ? VFO_MEM_MODE_SPLIT : 0u)
+            | (save_own.vb ? VFO_MEM_MODE_VFO_B : 0u);   // recall-keyed-14: the VFO in use before the channel
+        d.val_ptr = &u32;
+        break;
+    default: break;
     }
-    return retval;
+    return UiConfiguration_WriteConfigEntryData(&d);
+}
+#endif
+
+// save-result: a save's result is its first failed write's, whatever the later ones gave. One failure doesn't end
+// the save: the rest is still written (a power-off save has no later retry). A second one does: then the store itself
+// is failing, and on a full page each more write could cost an erase.
+#define SAVE_FAILS_END 2u
+static uint16_t save_result;
+static uint8_t save_fails;
+static bool save_put(uint16_t r)   // false: the save ends here
+{
+    if (r != HAL_OK)
+    {
+        if (save_fails == 0) { save_result = r; }
+        save_fails++;
+    }
+    return save_fails < SAVE_FAILS_END;
+}
+
+static bool UiConfiguration_WriteConfigEntries(void)
+{
+    bool go = true;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    Pmr171Cat_CalSaveView(true);    // cat-cal-ram: CAT's power calibration is never saved
+#endif
+    for (int idx = 0; go && ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
+    {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if (save_own_in)
+        {
+            go = save_put(UiConfiguration_WriteOwn(&ConfigEntryInfo[idx]));
+            continue;
+        }
+#endif
+        go = save_put(UiConfiguration_WriteConfigEntryData(&ConfigEntryInfo[idx]));
+    }
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    Pmr171Cat_CalSaveView(false);   // on a save that ends early too
+#endif
+    return go;
 }
 
 #ifdef PMR171_BOARD
@@ -1395,6 +1515,9 @@ uint16_t UiConfiguration_WriteConfigEntries()
 uint32_t UiConfiguration_SettingsHash(void)
 {
     uint32_t h = 2166136261u;
+#if defined(PMR171_CAT)
+    Pmr171Cat_CalSaveView(true);    // cat-cal-ram: a CAT calibration change starts no save
+#endif
     for (int idx = 0; ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
         uint32_t n;
@@ -1408,6 +1531,9 @@ uint32_t UiConfiguration_SettingsHash(void)
         }
         h = uitime_hash(h, (const void*)ConfigEntryInfo[idx].val_ptr, n);
     }
+#if defined(PMR171_CAT)
+    Pmr171Cat_CalSaveView(false);
+#endif
     const uint32_t mode = ts.dmod_mode;
     const uintptr_t band = (uintptr_t)ts.band;
     h = uitime_hash(h, &df.tune_new, sizeof(df.tune_new));
@@ -1571,6 +1697,15 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         else
         {
             uint8_t lvl = ts.power_level, tune = ts.tune_power_level;   /* ts is volatile */
+            if (txpr_power_safe(lvl, pmr171_pwr_steps, steps)) { pmr171_low_power = 1; }   /* fix-364: step 1 is used, not the tuner's lowest */
+            {   /* fix-364c: the Watt protection or the Low power row lost: the user may have ruled the tuner's lowest out,
+                 * so Low power goes on and the step they set is used */
+                uint16_t n = 0, w = 0, lp = 0;
+                (void)ConfigStorage_ReadVariable(EEPROM_NUMBER_OF_ENTRIES, &n);
+                const uint16_t ws = ConfigStorage_ReadVariable(EEPROM_PMR171_WATT, &w), ls = ConfigStorage_ReadVariable(EEPROM_PMR171_LOW_POWER, &lp);
+                if (steps && (txpr_row_lost(n, EEPROM_PMR171_WATT, ws, w, TXPR_WATT_MIN, TXPR_WATT_MAX)
+                              || txpr_row_lost(n, EEPROM_PMR171_LOW_POWER, ls, lp, 0, 1))) { pmr171_low_power = 1; }
+            }
             if (txpr_power_store_step(&lvl, &tune, &pmr171_pwr_steps, steps)) { ts.power_level = lvl; ts.tune_power_level = tune; }
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */
@@ -1676,6 +1811,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
 uint16_t UiConfiguration_SaveEepromValues(void)
 {
     uint16_t i, retval = 0x0;
+    bool go = true;   // save-result: see save_put
 
     if(ts.txrx_mode != TRX_MODE_RX)
     {
@@ -1683,7 +1819,13 @@ uint16_t UiConfiguration_SaveEepromValues(void)
     }
     else
     {
-        const uint8_t dmod_mode = ts.dmod_mode;
+        uint8_t dmod_mode = ts.dmod_mode;
+        uint32_t tune_own = df.tune_new;
+        save_result = HAL_OK;
+        save_fails = 0;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        save_pick(&tune_own, &dmod_mode);   // recall-keyed-12, 13: a channel or a scan: the VFO's own
+#endif
 #ifdef PMR171_BOARD
         (void)Pmr171ModeKey_Now();   // sb-poweroff: a side picked since the MODE key last looked is noted, so it is saved
 #endif
@@ -1700,18 +1842,18 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         if(RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255)			// not in a sandbox
         {
             // save current band/frequency/mode settings
-            vfo[get_active_vfo()].band[ts.band->band_mode].dial_value = df.tune_new;
+            vfo[get_active_vfo()].band[ts.band->band_mode].dial_value = tune_own;
             // Save decode mode
             vfo[get_active_vfo()].band[ts.band->band_mode].decod_mode = dmod_mode;
 
             // TODO: move value to a static variable, so that it can be read/written with standard approach
-            retval = UiWriteSettingEEPROM_UInt8x2(EEPROM_BAND_MODE,
-                                       ((uint16_t)ts.band->band_mode| dmod_mode << 8));
+            go = save_put(UiWriteSettingEEPROM_UInt8x2(EEPROM_BAND_MODE,
+                                       ((uint16_t)ts.band->band_mode| dmod_mode << 8)));
 
             // TODO: move value to a static variable, so that it can be read/written with standard approach
-            if (retval == HAL_OK)
+            if (go)
             {
-                retval = UiWriteSettingEEPROM_UInt32(EEPROM_FREQ_HIGH,EEPROM_FREQ_LOW, df.tune_new);
+                go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_FREQ_HIGH,EEPROM_FREQ_LOW, tune_own));
             }
         }
         else
@@ -1720,35 +1862,46 @@ uint16_t UiConfiguration_SaveEepromValues(void)
         }
 
         // Save stored band/mode/frequency memory from RAM
-        for(i = 0; retval == HAL_OK && i < MAX_BANDS; i++)      // scan through each band's frequency/mode data
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#define OWN_SLOT(v, i) save_slot((v), (i))   // recall-keyed-13 (review-260h 1): the other VFO's slot of the VFO's band, its own
+#else
+#define OWN_SLOT(v, i) (&vfo[(v)].band[(i)])
+#endif
+        for(i = 0; go && i < MAX_BANDS; i++)      // scan through each band's frequency/mode data
         {
             // UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE,EEPROM_BAND0_FREQ_HIGH,EEPROM_BAND0_FREQ_LOW,  &vfo[VFO_WORK].band[i]);
-            retval = UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_A,EEPROM_BAND0_FREQ_HIGH_A,EEPROM_BAND0_FREQ_LOW_A, &vfo[VFO_A].band[i]);
-            if (retval == HAL_OK)
+            go = save_put(UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_A,EEPROM_BAND0_FREQ_HIGH_A,EEPROM_BAND0_FREQ_LOW_A, OWN_SLOT(VFO_A, i)));
+            if (go)
             {
-                UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_B,EEPROM_BAND0_FREQ_HIGH_B,EEPROM_BAND0_FREQ_LOW_B, &vfo[VFO_B].band[i]);
+                go = save_put(UiWriteSettingsBandMode(i,EEPROM_BAND0_MODE_B,EEPROM_BAND0_FREQ_HIGH_B,EEPROM_BAND0_FREQ_LOW_B, OWN_SLOT(VFO_B, i)));
             }
         }
+#undef OWN_SLOT
 
-        if (retval == HAL_OK)
+        if (go)
         {
-            retval = UiConfiguration_WriteConfigEntries();
+            go = UiConfiguration_WriteConfigEntries();
         }
 
 
-        if (retval == HAL_OK)
+        if (go)
         {
-            retval = UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_HIGH,EEPROM_XVERTER_OFFSET_LOW,ts.xverter_offset);
+            go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_HIGH,EEPROM_XVERTER_OFFSET_LOW,ts.xverter_offset));
         }
-        if (retval == HAL_OK)
+        if (go)
         {
-            retval = UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_TX_HIGH,EEPROM_XVERTER_OFFSET_TX_LOW,ts.xverter_offset_tx);
+            go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_TX_HIGH,EEPROM_XVERTER_OFFSET_TX_LOW,ts.xverter_offset_tx));
         }
 
-        if (retval == HAL_OK)
+        if (go)
         {
             retval = UiWriteSettingEEPROM_Filter();
+            (void)save_put(retval);
         }
+        retval = save_result;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        save_own_in = false;   // recall-keyed-13: after the filter paths, which take the VFO's own too
+#endif
 
 #ifndef PMR171_BOARD // the serial EEPROM holds the stock's calibration: no writes on the PMR-171
         if(retval == HAL_OK && ts.configstore_in_use == CONFIGSTORE_IN_USE_RAMCACHE)
@@ -1757,9 +1910,8 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             // write ram cache to EEPROM and switch back to I2C EEPROM use
         }
 
-        retval = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
-#else
-        retval = HAL_OK; // as upstream off I2C, where the keyer copy's HAL_OK replaced it
+        const uint16_t keyer = ConfigStorage_CopyArray2Serial(EEPROM_KEYER_MEMORY_ADDRESS, (uint8_t *)ts.keyer_mode.macro, sizeof(ts.keyer_mode.macro));
+        if (retval == HAL_OK) { retval = keyer; }
 #endif // !PMR171_BOARD
 
     }

@@ -15,24 +15,28 @@
 // (before nav-shell) counts as one view. The demo radio's settings are read first, so their rows are in the Settings view.
 // Failures in KNOWN are listed and allowed, each with the job that fixes it;
 // any other fails the run. dash-frame: with touch, a target under 44 px (TARGETS), once per view in light.
-// Usage: timeout 480 node tools/layout-check.js [--page FILE] [--shots DIR] [--prefix NAME] [--list FILE] [--size WxH,...] [chromium]
-// Prints every failure, grouped by kind (numbers as #) with its count and its count per size, then one summary line;
-// exit 0 only when every failure is a known one.
+// Usage: timeout 480 node tools/layout-check.js [--jobs N] [--page FILE] [--shots DIR] [--prefix NAME] [--list FILE] [--size WxH,...] [chromium]
+// --jobs N: each size in a process and a browser of its own, N at once (tools/layout-jobs.js), the same cases and the same
+// summary; a part that dies, runs out of time (450 s for all) or checks nothing fails the run and is named. Without it,
+// one browser takes the sizes in turn. --result FILE writes every case and failure as JSON (how a part tells its parent).
+// Prints a line as each size starts (with --jobs, as each starts or ends), every failure, grouped by kind (numbers as #)
+// with its count and its count per size, then one summary line; exit 0 only when every failure is a known one.
 'use strict';
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const layoutJobs = require('./layout-jobs.js');
 const args = process.argv.slice(2), opt = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
 const pageFile = opt('--page') || path.resolve(__dirname, '..', 'web', 'index.html');
 const shots = opt('--shots'), listFile = opt('--list'), prefix = opt('--prefix') || 'nst';
 const only = (opt('--size') || '').split(',').filter(Boolean);   // --size 1280x800,820x1180: only those sizes, for a quicker re-check
+const jobs = opt('--jobs'), resultFile = opt('--result');
+if (jobs !== null && !/^[1-9]\d?$/.test(jobs)) { console.log('layout: FAIL --jobs takes a number from 1 to 99'); process.exit(1); }
 const browser = args[0] || '/usr/bin/chromium';
 const page = 'file://' + path.resolve(pageFile);
 const base = process.env.CLAUDE_JOB_DIR ? path.join(process.env.CLAUDE_JOB_DIR, 'tmp') : path.resolve(__dirname, '..', 'build');
 fs.mkdirSync(base, { recursive: true });
 if (shots) fs.mkdirSync(shots, { recursive: true });
-const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
-
 // Known failures: "size text theme view: what" as a pattern, and the job that fixes it (docs/app-nav-design.md §6).
 const KNOWN = [];
 
@@ -40,15 +44,77 @@ const KNOWN = [];
 const SIZES = [[1366, 768, false, false, [16, 24]], [1920, 1080, false, false, [16]], [1280, 800, true, true, [16]],
   [820, 1180, true, true, [16]], [390, 844, true, false, [16, 24]]], THEMES = ['light', 'dark'];
 const SIZES_RUN = only.length ? SIZES.filter(([w, h]) => only.includes(w + "x" + h)) : SIZES;
-const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
+
+const isKnown = f => KNOWN.some(k => k[0].test(f));
+// Prints every failure, grouped by kind; returns the exit code and the summary line. problems: --jobs' failed parts.
+const report = (fails, cases, views, problems = []) => {
+  if (listFile) fs.writeFileSync(listFile, fails.join('\n') + (fails.length ? '\n' : ''));
+  const known = fails.filter(isKnown), fresh = fails.filter(f => !known.includes(f));
+  const kinds = new Map();   // every failure, grouped by kind (its text after the tag, numbers as #), most first
+  for (const f of fails) { const i = f.indexOf(': '), k = f.slice(i + 2).replace(/\d+(\.\d+)?/g, '#'); if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push(f); }
+  for (const [k, fs] of [...kinds].sort((x, y) => y[1].length - x[1].length)) {
+    const per = {};
+    for (const f of fs) { const z = f.split(' ')[0]; per[z] = (per[z] || 0) + 1; }
+    const kn = KNOWN.find(q => fs.every(f => q[0].test(f)));
+    console.log(fs.length + ' x ' + k + ' (' + Object.entries(per).map(([z, c]) => z + ': ' + c).join(', ') + ')' + (kn ? ' [known: ' + kn[1] + ']' : ''));
+    for (const f of fs) console.log('  ' + f);
+  }
+  for (const [part, why] of problems) console.log('part ' + part + ' FAILED: ' + why);
+  const parts = [...new Set(problems.map(p => p[0]))];
+  return [fresh.length || parts.length ? 1 : 0, 'layout: ' + (parts.length ? 'FAIL, ' + parts.length + ' failed parts (' + parts.join(', ') + '), ' + fresh.length + ' new failures' :
+    fresh.length ? 'FAIL, ' + fresh.length + ' new failures' : 'pass') + ' in ' + cases + ' cases of ' + views +
+    ' views; ' + known.length + ' known failures (' + KNOWN.filter(k => known.some(f => k[0].test(f))).map(k => k[1]).join(', ') + ')'];
+};
+
+if (jobs !== null) {   // the parent: no browser of its own
+  const dir = fs.mkdtempSync(path.join(base, 'lc-parts-'));
+  const pass = ['--page', pageFile, '--prefix', prefix, ...(shots ? ['--shots', shots] : []), browser];
+  layoutJobs.runParts({ script: __filename, parts: layoutJobs.partsOf(SIZES_RUN), jobs: +jobs, pass, dir, limit: 450000,
+    onStop: stop => { for (const s of ['SIGTERM', 'SIGINT']) process.once(s, stop); } }).then(got => {
+    fs.rmSync(dir, { recursive: true, force: true });
+    const g = layoutJobs.gather(SIZES_RUN, THEMES, got, isKnown);
+    const [code, line] = report(g.fails, g.cases.length, g.views.length, g.problems);
+    if (resultFile) fs.writeFileSync(resultFile, JSON.stringify({ cases: g.cases, views: g.views, fails: g.fails }));
+    console.log(line);
+    process.exitCode = code;
+  });
+  return;
+}
+
+const prof = fs.mkdtempSync(path.join(base, 'lc-profile-'));
+// --disable-background-timer-throttling: headless Chromium marks the page hidden a few seconds in and then runs its timers
+// once a second, so each 50 or 120 ms wait inside the page took up to 1 s: 205 of 364 s (24 Dec 2026)
+const ch = spawn(browser, ['--headless=new', '--disable-gpu', '--disable-background-timer-throttling', '--no-first-run', '--no-default-browser-check', '--hide-scrollbars',
   '--user-data-dir=' + prof, '--remote-debugging-port=0', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// What Chromium said last on its error output, without the addresses of a crash's stack and registers, and without what it
+// says in any container that has no system bus: a FATAL line got lost among those (24 Dec 2026)
+let chErr = '';
+ch.stderr.on('data', d => { chErr = (chErr + d).slice(-20000); });
+const NOISE = /^\s*(#\d+ 0x|(r\d+|[a-z]{2,3}): [0-9a-f]{8,}|\[end of stack trace\])|:ERROR:(dbus\/|google_apis\/gcm\/|third_party\/crashpad\/)/;
+const lastWords = () => chErr.split('\n').filter(l => l.trim() && !NOISE.test(l)).slice(-12);
+let finished = false, at = 'the page\'s start';
+const browserFail = line => {   /* the browser failed, not the page: its last lines go first; a moment for the last of them to arrive */
+  if (finished) return;
+  setTimeout(() => {
+    if (finished) return;
+    for (const l of lastWords()) console.log(layoutJobs.BROWSER_SAID + l.slice(0, 300));
+    finish(1, line);
+  }, 300);
+};
 const finish = (code, line) => {   /* the profile goes once Chromium has exited */
+  if (finished) return;
+  finished = true;
   console.log(line);
   const t = setTimeout(() => process.exit(code), 5000);
-  ch.once('exit', () => { clearTimeout(t); fs.rmSync(prof, { recursive: true, force: true }); process.exit(code); });
+  const gone = () => { clearTimeout(t); try { fs.rmSync(prof, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); } catch { /* a browser process still writing in it: left behind */ } process.exit(code); };
+  if (ch.exitCode !== null || ch.signalCode !== null) return gone();
+  ch.once('exit', gone);
   ch.kill();
 };
+// A browser that ends by itself leaves every call unanswered, and Node would then end with code 0 and no summary
+ch.once('exit', (code, sig) => browserFail('layout: FAIL chromium ended by itself (' + (sig || 'code ' + code) + ') at ' + at));
+for (const s of ['SIGTERM', 'SIGINT']) process.once(s, () => browserFail('layout: FAIL stopped by ' + s + ' at ' + at));
 
 const MEASURE = `(() => {
   const de = document.documentElement, out = [];
@@ -219,7 +285,7 @@ const SHEET = (n, step) => `(() => {
     let err = '';
     ch.stderr.on('data', d => { err += d; const m = /DevTools listening on ws:\/\/[^:]+:(\d+)/.exec(err); if (m) resolve(m[1]); });
     ch.once('error', e => reject(new Error('chromium did not start: ' + e.message)));
-    setTimeout(() => reject(new Error('no DevTools port in 15 s')), 15000);
+    setTimeout(() => reject(new Error('no DevTools port in 45 s')), 45000);
   });
   const target = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page');
   const ws = new WebSocket(target.webSocketDebuggerUrl);
@@ -231,13 +297,16 @@ const SHEET = (n, step) => `(() => {
     if (m.id && pend.has(m.id)) { pend.get(m.id)(m); pend.delete(m.id); }
     if (m.method === 'Runtime.exceptionThrown') errs.push(((m.params.exceptionDetails.exception || {}).description || m.params.exceptionDetails.text).split('\n')[0]);
     if (m.method === 'Page.loadEventFired' && loaded) loaded();
+    // the page's own process ended and the browser lives on: every call after it would go unanswered
+    if (m.method === 'Inspector.targetCrashed') browserFail('layout: FAIL the page\'s process crashed at ' + at);
   };
   const send = (method, params = {}) => new Promise(r => { const i = ++id; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
   const evaluate = async expr => ((await send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true })).result || {}).result || {};
   const shot = async name => fs.writeFileSync(path.join(shots, name), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).result.data, 'base64'));
+  await send('Inspector.enable');
   await send('Runtime.enable');
   await send('Page.enable');
-  const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 15 s')), 15000); });
+  const load = new Promise((resolve, reject) => { loaded = resolve; setTimeout(() => reject(new Error('no load event in 45 s')), 45000); });
   await send('Page.navigate', { url: page });
   await load;
   await wait(500);
@@ -256,10 +325,12 @@ const SHEET = (n, step) => `(() => {
   for (let i = 0; i < 80 && !rows; i++) { await wait(250); rows = (await evaluate(`document.querySelectorAll('#set-tree tr[data-item]').length`)).value; }
   if (!rows) return finish(1, 'layout: FAIL the demo radio\'s settings not read in 20 s');
   const views = (await evaluate(`window.PmrNav ? PmrNav.VIEWS.map(v => v.addr) : ['']`)).value || [''];
-  const fails = [];
-  let cases = 0;
+  const fails = [], cases = [];
+  let size = '';
   for (const [w, h, mobile, touch, texts] of SIZES_RUN) for (const text of texts) for (const theme of THEMES) {
     const phone = w < 641;
+    if (size !== `${w}x${h}`) console.log(`${Math.round(performance.now() / 1000)} s: ${size = `${w}x${h}`} starts, ${cases.length} cases done`);
+    at = `${w}x${h} ${text}px ${theme}`;
     await send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile });
     await send('Emulation.setTouchEmulationEnabled', touch ? { enabled: true, maxTouchPoints: 5 } : { enabled: false });
     await send('Page.setFontSizes', { fontSizes: { standard: text, fixed: Math.round(text * 13 / 16) } });
@@ -269,8 +340,9 @@ const SHEET = (n, step) => `(() => {
       await wait(200);
       await evaluate(`scrollTo(0, document.documentElement.scrollHeight); for (const e of document.querySelectorAll('.col, .side, .scope-col')) e.scrollTop = e.scrollHeight`);   // at the foot, far from where the strip sits
       await wait(250);
-      cases++;
       const tag = `${w}x${h} ${text}px ${theme} ${view || 'page'}`;
+      cases.push(tag);
+      at = tag;
       for (const f of (await evaluate(MEASURE)).value || ['measure failed']) fails.push(tag + ': ' + f);
       if (touch && theme === 'light') for (const f of (await evaluate(TARGETS)).value || ['targets measure failed']) fails.push(tag + ': ' + f);
       if (text === 16 && phone) {
@@ -296,18 +368,7 @@ const SHEET = (n, step) => `(() => {
   }
   await send('Emulation.clearDeviceMetricsOverride');
   ws.close();
-  if (listFile) fs.writeFileSync(listFile, fails.join('\n') + (fails.length ? '\n' : ''));
-  const known = fails.filter(f => KNOWN.some(k => k[0].test(f))), fresh = fails.filter(f => !known.includes(f));
   if (errs.length) return finish(1, 'layout: FAIL script error: ' + errs[0].slice(0, 160));
-  const kinds = new Map();   // every failure, grouped by kind (its text after the tag, numbers as #), most first
-  for (const f of fails) { const i = f.indexOf(': '), k = f.slice(i + 2).replace(/\d+(\.\d+)?/g, '#'); if (!kinds.has(k)) kinds.set(k, []); kinds.get(k).push(f); }
-  for (const [k, fs] of [...kinds].sort((x, y) => y[1].length - x[1].length)) {
-    const per = {};
-    for (const f of fs) { const z = f.split(' ')[0]; per[z] = (per[z] || 0) + 1; }
-    const kn = KNOWN.find(q => fs.every(f => q[0].test(f)));
-    console.log(fs.length + ' x ' + k + ' (' + Object.entries(per).map(([z, c]) => z + ': ' + c).join(', ') + ')' + (kn ? ' [known: ' + kn[1] + ']' : ''));
-    for (const f of fs) console.log('  ' + f);
-  }
-  finish(fresh.length ? 1 : 0, 'layout: ' + (fresh.length ? 'FAIL, ' + fresh.length + ' new failures' : 'pass') + ' in ' + cases + ' cases of ' + views.length +
-    ' views; ' + known.length + ' known failures (' + KNOWN.filter(k => known.some(f => k[0].test(f))).map(k => k[1]).join(', ') + ')');
-})().catch(e => finish(1, 'layout: FAIL ' + e.message));
+  if (resultFile) fs.writeFileSync(resultFile, JSON.stringify({ cases, views, fails }));
+  finish(...report(fails, cases.length, views.length));
+})().catch(e => browserFail('layout: FAIL ' + e.message));

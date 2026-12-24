@@ -26,10 +26,15 @@ static void retune(struct scan *s, const struct scan_target *t, uint32_t now, st
     o->retune = true;
 }
 
+/* on the priority channel, the operator not hearing it: a stop goes back */
+static bool look_returns(const struct scan *s) { return s->on_prio && s->phase != SCAN_HOLD && s->phase != SCAN_HANG; }
+
+bool scan_ptt_returns(const struct scan *s) { return s->phase != SCAN_IDLE && look_returns(s); }
+
 static void stop(struct scan *s, uint8_t why, uint32_t now, struct scan_out *o)
 {
     /* never left on the priority channel unless the operator was hearing it */
-    if (s->on_prio && s->phase != SCAN_HOLD && s->phase != SCAN_HANG) {
+    if (look_returns(s)) {
         retune(s, &s->ret, now, o);
         s->idx = s->ret_idx;
     } else if (s->on_prio && s->kind == 0 && s->prio_mem != SCAN_NO_MEM) {

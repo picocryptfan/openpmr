@@ -100,6 +100,13 @@ void UiLcdHy28_Pmr171_SpiFor(unsigned user);
 int Pmr171Keys_MenuHeldAtStart(void);   // pmr171_keys_glue.c
 static uint8_t pmr171_spi_slow;
 #define PMR171_SPI_FOR(u) UiLcdHy28_Pmr171_SpiFor(u)
+/* screen-hold: the probe's hold (tools/swd/screen.py, by the symbol pmr171_scrhold): while
+ * held, panel transfers return at once without starting (UiLcdHy28_Pmr171_HoldTick) */
+#include "scrhold.h"
+scrhold_t pmr171_scrhold __attribute__((section(".scrhold")));   // DTCM, not cached (the linker script)
+static uint8_t pmr171_scrhold_on;   // .bss, 0 at start: DTCM isn't cleared, so the hold is ignored until HoldTick clears it
+void UiLcdHy28_Pmr171_HoldTick(void);
+#define PMR171_PANEL_HELD() (pmr171_scrhold_on && scrhold_drop(&pmr171_scrhold))
 #endif
 void UiLcdHy28_Pmr171_SpiIdle(void);
 #define PMR171_SPI_WAIT() UiLcdHy28_Pmr171_SpiIdle()
@@ -108,6 +115,9 @@ void UiLcdHy28_Pmr171_SpiIdle(void);
 #endif
 #ifndef PMR171_SPI_FOR
 #define PMR171_SPI_FOR(u) do { } while (0)
+#endif
+#ifndef PMR171_PANEL_HELD
+#define PMR171_PANEL_HELD() 0
 #endif
 
 mchf_display_t mchf_display;
@@ -729,7 +739,7 @@ void UiLcdHy28_SpiInit(bool hispeed, mchf_display_types_t display_type)
 void UiLcdHy28_GpioInit(mchf_display_types_t display_type)
 {
 
-    GPIO_InitTypeDef GPIO_InitStructure;
+    GPIO_InitTypeDef GPIO_InitStructure = { 0 };
     // Common misc pins settings
     GPIO_InitStructure.Mode = GPIO_MODE_OUTPUT_PP;
     GPIO_InitStructure.Speed = GPIO_SPEED_FREQ_HIGH;
@@ -853,6 +863,10 @@ inline static void UiLcdHy28_SpiLcdCsDisable()
 
 inline static void UiLcdHy28_SpiLcdCsEnable()
 {
+    if (PMR171_PANEL_HELD())
+    {
+        return;   // screen-hold: the panel stays deselected
+    }
     PMR171_SPI_WAIT();
     GPIO_ResetBits(mchf_display.lcd_cs_pio, mchf_display.lcd_cs);
 }
@@ -941,6 +955,10 @@ static inline void UiLcdHy28_SpiSendByte(uint8_t byte)
 #ifdef USE_SPI_HAL
     uint8_t dummy;
 #ifdef PMR171_BOARD
+    if (PMR171_PANEL_HELD())
+    {
+        return;
+    }
     PMR171_SPI_WAIT();
     PMR171_SPI_FOR(SPIBUS_PANEL_WRITE);
     const HAL_StatusTypeDef st = HAL_SPI_TransmitReceive(&hspi2, &byte, &dummy,1,SPI_TIMEOUT);
@@ -983,6 +1001,10 @@ static void UiLcdHy28_Pmr171_SpiError(HAL_StatusTypeDef st, uint32_t code, uint3
 static uint32_t UiLcdHy28_Pmr171_SpiBytes(const uint8_t* b, uint32_t n)
 {
     static uint8_t rx[PMR171_SPI_PIXELS * 2u];
+    if (PMR171_PANEL_HELD())
+    {
+        return 0u;
+    }
     uint32_t failed = 0;
     PMR171_SPI_FOR(SPIBUS_PANEL_WRITE);
     while (n)
@@ -1144,6 +1166,44 @@ void UiLcdHy28_Pmr171_SpiForBk4819(void)
     PMR171_SPI_FOR(SPIBUS_BK4819);
 }
 
+#ifdef PMR171_SPI_DMA
+static void UiLcdHy28_Pmr171_HoldFinish(void* ctx)
+{
+    (void)ctx;
+    UiLcdHy28_Pmr171_SpiIdle();   // the pixel run in flight ends and SPI2 is left off (SPE 0)
+}
+
+bool Pmr171MainView_Active(void);   // pmr171_mainview_glue.c
+bool Pmr171UiKeys_Covers(void);     // pmr171_uikeys_glue.c: a panel or an apps screen is up
+_Bool Pmr171UiModes_Up(void);       // pmr171_uimodes_glue.c: the text or FT8 screen is up
+void Pmr171UiKeys_Uncover(void);    // pmr171_uikeys_glue.c: the main view again whole, a part a pass
+
+// screen-hold: the hold ended. The main view keeps what it last drew (the strip's TX mark, the
+// frequency, a refusal line), so its draws dropped while held would stay stale: it is drawn again
+// whole, as when a screen over it closes (linked-off-2). A screen over it draws the main view
+// again when it closes; UHSDR's menu holds the uncover until it is gone.
+static void UiLcdHy28_Pmr171_HoldRedraw(void* ctx)
+{
+    (void)ctx;
+    if (Pmr171MainView_Active() && !Pmr171UiKeys_Covers() && !Pmr171UiModes_Up())
+    {
+        Pmr171UiKeys_Uncover();
+    }
+}
+
+// screen-hold: the main loop's tick, once a pass, with no panel transfer open. Keyed (the state the
+// strip's TX mark reads, whatever keyed it): the hold ends at once and a new one waits for the unkey
+void UiLcdHy28_Pmr171_HoldTick(void)
+{
+    if (!pmr171_scrhold_on)
+    {
+        pmr171_scrhold = (scrhold_t){ 0 };
+        pmr171_scrhold_on = 1u;
+    }
+    (void)scrhold_tick(&pmr171_scrhold, HAL_GetTick(), ts.txrx_mode == TRX_MODE_TX, UiLcdHy28_Pmr171_HoldFinish, UiLcdHy28_Pmr171_HoldRedraw, NULL);
+}
+#endif
+
 // every SPI2 user and panel command waits out a pixel run in flight (main loop only)
 void UiLcdHy28_Pmr171_SpiIdle(void)
 {
@@ -1159,6 +1219,10 @@ void UiLcdHy28_Pmr171_SpiIdle(void)
 
 static void UiLcdHy28_Pmr171_SpiPixels(const uint16_t* pixel, uint32_t len)
 {
+    if (PMR171_PANEL_HELD())
+    {
+        return;
+    }
     const bool data = (PMR171_BOOT_LCD_DC_PORT->ODR & PMR171_BOOT_LCD_DC_PIN) != 0;
     pmr171_diag.lcd_bytes += len * 2u;
     if (data)
@@ -1236,6 +1300,10 @@ uint8_t UiLcdHy28_SpiReadByte()
     uint8_t dummy = 0;
     uint8_t retval = 0;
 
+    if (PMR171_PANEL_HELD())
+    {
+        return 0;
+    }
     PMR171_SPI_WAIT();
     PMR171_SPI_FOR(SPIBUS_PANEL_READ);
     /* Send a Transmit a dummy byte and Receive Byte through the SPI peripheral */

@@ -8,7 +8,7 @@
 #define U16(id, lo, hi) { id, EEPROMCAL_U16, lo, hi }
 #define S16(id, lo, hi) { id, EEPROMCAL_S16, lo, hi }
 #define IQ(id)          S16(id, -128, 127)
-#define CPL(id)         U8(id, 1, 250)
+#define CPL(id)         U8(id, EEPROMCAL_CPL_MIN, EEPROMCAL_CPL_MAX)
 #define PWR(id)         U8(id, 0, 220)
 
 /* The ids the stock marks as calibration that mean the same in UHSDR, with the
@@ -219,9 +219,14 @@ void eepromcal_bands_default(eepromcal_bands_t *b)
         b->bias[k] = EEPROMCAL_BIAS_UNSET;
 }
 
-const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 91, 92, 311, 93, 94, 95, 96, 312 };
+/* stock-cpl: by the stock's band index, 160 m ... 6 m */
+const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS] = { 311, 93, 58, 94, 57, 95, 56, 96, 91, 92, 312 };
+/* Each band's top is the middle of the gap to the next ham band. The stock takes the factor of the band its region's
+ * list gives: with an ITU list there is none between the ham bands, with region ALL its bands meet (60 m from
+ * 5.3515 MHz, 10 m from 28 MHz), so between ham bands it can use the other neighbour's. */
 static const uint32_t cpl_upper[EEPROMCAL_CPL_BANDS] = {
-    200000u, 600000u, 2500000u, 4250000u, 8000000u, 16000000u, 32000000u, 60000000u };
+    2750000u, 4625000u, 6225000u, 8700000u, 12075000u, 16209000u, 19584000u, 23170000u, 26495000u,
+    39850000u, 60000000u };
 
 uint8_t eepromcal_cpl_band(uint32_t freq_hz)
 {
@@ -231,19 +236,19 @@ uint8_t eepromcal_cpl_band(uint32_t freq_hz)
     return EEPROMCAL_CPL_NONE;
 }
 
-int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw)
+/* fix-406: straight from the chip's image, as eepromcal_bk_cal and eepromcal_fm_pa_levels: never through the import's
+ * table, whose values go to the settings store (56-58 are UHSDR's frequency words there) */
+int eepromcal_cpl_held(const uint8_t *img, size_t len, uint8_t model, uint8_t variant, uint8_t cpl_band, uint8_t *raw)
 {
-    if (!v || cpl_band >= EEPROMCAL_CPL_BANDS)
+    if (cpl_band >= EEPROMCAL_CPL_BANDS || eepromcal_check_board(img, len, model, variant, NULL) != EEPROMCAL_OK)
         return 0;
-    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++)
-        if (v[i].id == eepromcal_cpl_ids[cpl_band]) {
-            if (!v[i].ok || v[i].raw > 0xFFu)
-                return 0;
-            if (raw)
-                *raw = (uint8_t)v[i].raw;
-            return 1;
-        }
-    return 0;
+    const uint16_t id = eepromcal_cpl_ids[cpl_band];   /* the check guarantees len covers id 588 */
+    const uint16_t v = (uint16_t)(img[2u * id] << 8 | img[2u * id + 1u]);
+    if (v < EEPROMCAL_CPL_MIN || v > EEPROMCAL_CPL_MAX)
+        return 0;
+    if (raw)
+        *raw = (uint8_t)v;
+    return 1;
 }
 
 uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt)
@@ -252,13 +257,14 @@ uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BA
     return k < EEPROMCAL_CPL_BANDS && calc ? calc[k] : dflt;
 }
 
-uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS])
+uint16_t eepromcal_cpl_take(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                            uint8_t calc[EEPROMCAL_CPL_BANDS])
 {
-    uint8_t held = 0;
+    uint16_t held = 0;
     for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++) {
         uint8_t raw;
-        if (eepromcal_cpl_held(v, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
-            held |= (uint8_t)(1u << k);
+        if (eepromcal_cpl_held(img, len, model, variant, k, &raw) && raw >= EEPROMCAL_CPL_USE_MIN && raw <= EEPROMCAL_CPL_USE_MAX) {
+            held |= (uint16_t)(1u << k);
             if (calc)
                 calc[k] = raw;
         }
@@ -322,6 +328,39 @@ eepromcal_status_t eepromcal_import(const uint8_t *img, size_t len, uint8_t mode
         return EEPROMCAL_OUT_OF_RANGE;
     }
     *flagged = bad;
+    return st;
+}
+
+static int is_cpl(uint16_t id)
+{
+    for (unsigned k = 0; k < EEPROMCAL_CPL_BANDS; k++)
+        if (eepromcal_cpl_ids[k] == id)
+            return 1;
+    return 0;
+}
+
+eepromcal_status_t eepromcal_tx_levels(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                       eepromcal_bands_t *bands)
+{
+    if (!bands)
+        return EEPROMCAL_BADARG;
+    eepromcal_status_t st = eepromcal_check_board(img, len, model, variant, NULL);
+    int ok = st == EEPROMCAL_OK; /* the check guarantees len covers id 588 */
+    eepromcal_bands_default(bands);
+    unsigned bad = take(img, ok, eepromcal_fwd_ids, EEPROMCAL_FWD_SLOTS, EEPROMCAL_TRIM_MAX, bands->fwd, NULL)
+                 + take(img, ok, eepromcal_swr_ids, EEPROMCAL_SWR_SLOTS, EEPROMCAL_TRIM_MAX, bands->swr, NULL)
+                 + take(img, ok, eepromcal_bias_ids, EEPROMCAL_BIAS_SLOTS, EEPROMCAL_BIAS_MAX, bands->bias, NULL);
+    if (!ok || img[0] != EEPROMCAL_TYPE_BLANK)
+        return st;
+    for (unsigned i = 0; i < EEPROMCAL_COUNT; i++) {
+        const uint16_t id = eepromcal_table[i].stock_id;
+        if (!is_cpl(id) && !in_range(&eepromcal_table[i], (uint16_t)(img[2u * id] << 8 | img[2u * id + 1u])))
+            bad++;
+    }
+    if (bad) {
+        eepromcal_bands_default(bands);
+        return EEPROMCAL_OUT_OF_RANGE;
+    }
     return st;
 }
 
@@ -523,18 +562,30 @@ float eepromcal_hfp_move(float keyed, int ret, float at_new)
 const uint16_t eepromcal_hfp_row_ids[EEPROMCAL_HFP_SLOTS] = {
     510u, 511u, 512u, 513u, 514u, 515u, 516u, 517u, 518u, 519u, 520u, 524u, 0u, 0u, 525u, 526u, 0u };
 
-typedef struct { uint8_t model, variant; } hfp_row_t;
+/* How the step sets the drive, by model and a range of variant A (a range: EEPROMCAL_ANY_VARIANT is 0,
+ * a real A). HFP_ROW_STEP: row / 100 x 0.55 x step / 25; HFP_COLUMN: B's column at the stock's S. */
+enum { HFP_ROW_STEP = 1, HFP_COLUMN = 2 };
+typedef struct { uint8_t model, a_lo, a_hi, rule; } hfp_row_t;
 static const hfp_row_t hfp_rows[] = {
-    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT }, /* the PMR-171's stock image (hf-power) */
+    /* the PMR-171's stock image (hf-power). A 0-2: the stock scales by S on A 2 alone; variant-drive
+     * (power-path-review H1) scales A 0 and 1 too, so a step cap acts there: below the stock's drive at
+     * every step under 25, the same at 25, never above it */
+    { EEPROMCAL_MODEL_PMR171, 0u, 2u, HFP_ROW_STEP },
+    { EEPROMCAL_MODEL_PMR171, 3u, 0xFFu, HFP_COLUMN },
 };
+
+/* the rule for (model, variant), 0 for a model not traced */
+static uint8_t hfp_rule(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof hfp_rows / sizeof hfp_rows[0]; i++)
+        if (hfp_rows[i].model == model && variant >= hfp_rows[i].a_lo && variant <= hfp_rows[i].a_hi)
+            return hfp_rows[i].rule;
+    return 0u;
+}
 
 static int hfp_traced(uint8_t model, uint8_t variant)
 {
-    for (size_t i = 0; i < sizeof hfp_rows / sizeof hfp_rows[0]; i++)
-        if (hfp_rows[i].model == model
-                && (hfp_rows[i].variant == EEPROMCAL_ANY_VARIANT || hfp_rows[i].variant == variant))
-            return 1;
-    return 0;
+    return hfp_rule(model, variant) != 0u;
 }
 
 eepromcal_status_t eepromcal_extract_hfp(const uint8_t *img, size_t len, const uint8_t *blk, size_t blk_len,
@@ -607,30 +658,97 @@ uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range)
     return step < 1u ? 1u : step > top ? top : step;
 }
 
+typedef struct { uint8_t model, variant, band_index; float scale; } drive_cap_t;
+static const drive_cap_t drive_caps[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_BI_80M, EEPROMCAL_CAP_80M },   /* cap-80m: about 20 W at step 25 in the strongest mode */
+};
+
+float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index)
+{
+    float c = 1.0f;
+    for (size_t i = 0; i < sizeof drive_caps / sizeof drive_caps[0]; i++)
+        if (drive_caps[i].model == model && drive_caps[i].band_index == band_index
+                && (drive_caps[i].variant == EEPROMCAL_ANY_VARIANT || drive_caps[i].variant == variant)
+                && drive_caps[i].scale >= 0.0f && drive_caps[i].scale < c)   /* a NaN or negative entry: no cap */
+            c = drive_caps[i].scale;
+    return c;
+}
+
+/* steps-30-fix (L2): the steps by model and variant, first match wins. The PMR-171's A 2 rule (row / 100 x 0.55
+ * x step / 25, capped at 0.55) goes on to 30; A 0 and 1 take the same rule (#313) and A 3 and up B's columns, which end
+ * at the stock's 25. The Q900 (model 0): not known, so at the stock top. The TBR-119: its model id is not known
+ * (RFP_SU_MODEL_NOT_KNOWN), so no row: the family's, at the stock top. These are reached by the saved model of
+ * a radio run at its own risk (rfp_board_steps_model, steps-30-fix-3): its tables are the PMR-171's row, model 6,
+ * but its steps are its saved model's, so every saved model but 6 stays at 25. */
+static const eepromcal_steps_t steps_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, EEPROMCAL_POWER_STEPS, EEPROMCAL_STEPS_TOP },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },
+    { 0u, EEPROMCAL_ANY_VARIANT, EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS },   /* Q900: not known */
+};
+static const eepromcal_steps_t steps_family = { EEPROMCAL_MODEL_NONE, EEPROMCAL_ANY_VARIANT,
+                                                EEPROMCAL_POWER_STEPS, EEPROMCAL_POWER_STEPS };
+
+const eepromcal_steps_t *eepromcal_steps(uint8_t model, uint8_t variant)
+{
+    for (size_t i = 0; i < sizeof steps_rows / sizeof steps_rows[0]; i++)
+        if (steps_rows[i].model == model
+                && (steps_rows[i].variant == EEPROMCAL_ANY_VARIANT || steps_rows[i].variant == variant))
+            return &steps_rows[i];
+    return &steps_family;
+}
+
+uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm)
+{
+    const eepromcal_steps_t *r = eepromcal_steps(model, variant);
+    return fm ? r->stock : r->top;
+}
+
+uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant)
+{
+    if (eepromcal_hfp_stepmax(range) == 0u)
+        return 0u;
+    return eepromcal_steps(model, variant)->top;
+}
+
+uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t variant)
+{
+    const uint8_t top = eepromcal_hfp_top(model, range, variant);
+    if (top == 0u)
+        return 0u;
+    return step < 1u ? 1u : step > top ? top : step;
+}
+
+uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm)
+{
+    const uint8_t s = eepromcal_hfp_step_v(step, model, range, variant);
+    const uint8_t top = eepromcal_step_top(model, variant, fm);   /* FM: the stock's top */
+    return s > top ? top : s;
+}
+
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f)
 {
-    const uint8_t top = eepromcal_hfp_stepmax(range);
-    if (!t || !f || !hfp_traced(model, variant) || top == 0u || s == 0u || s > EEPROMCAL_POWER_STEPS
+    const uint8_t top = eepromcal_hfp_top(model, range, variant);   /* steps-30: 30 on A 2, 25 on the others */
+    const uint8_t rule = hfp_rule(model, variant);
+    if (!t || !f || rule == 0u || top == 0u || s == 0u || s > EEPROMCAL_STEPS_TOP
             || band_index >= EEPROMCAL_HFP_SLOTS)
         return 0;
     if (s > top)
         s = top;                        /* power-steps: never past the range's top */
     float v;
-    if (variant <= 2u) {
+    if (rule == HFP_ROW_STEP) {
         const uint16_t r = t->row[band_index];
         if (!t->row_ok || r > EEPROMCAL_HFP_ROW_MAX)
             return 0;
         v = (float)r / 100.0f * EEPROMCAL_HFP_CAP;
-        if (variant == 2u)
-            v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;  /* step / 25 of the stock's top (power-steps-3) */
+        v = v * (float)s / (float)EEPROMCAL_POWER_STEPS;  /* step / 25 of the stock's top (power-steps-3, variant-drive) */
     } else {
         if (!t->b_ok)
             return 0;
         const uint8_t k = (uint8_t)(s * eepromcal_hfp_sdiv(range) / EEPROMCAL_POWER_STEPS);   /* the stock's S, never above the step's */
         v = (float)t->b[band_index][k > 0u ? k - 1u : 0u] / 100.0f * EEPROMCAL_HFP_CAP;
     }
-    *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
+    *f = (v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v) * eepromcal_drive_cap(model, variant, band_index);   /* cap-80m */
     return 1;
 }
 

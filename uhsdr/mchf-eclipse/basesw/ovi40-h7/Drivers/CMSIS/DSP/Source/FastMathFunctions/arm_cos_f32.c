@@ -1,6 +1,7 @@
 /* ----------------------------------------------------------------------
  * Project:      CMSIS DSP Library
  * Title:        arm_cos_f32.c
+ * OpenPMR:      changed here, 23 Dec 2026: the guard for a table place of 512
  * Description:  Fast cosine calculation for floating-point values
  *
  * $Date:        27. January 2017
@@ -94,6 +95,14 @@ float32_t arm_cos_f32(
 
   /* Calculation of index of the table */
   findex = (float32_t) FAST_MATH_TABLE_SIZE * in;
+
+  /* OpenPMR, not in the imported file: an exact negative whole turn, the quarter added, is taken down one too many,
+   * so in is 1 and the place is 512, one past the table's turn */
+  if (findex >= (float32_t) FAST_MATH_TABLE_SIZE)
+  {
+    findex -= (float32_t) FAST_MATH_TABLE_SIZE;
+  }
+
   index = ((uint16_t)findex) & 0x1ff;
 
   /* fractional value calculation */

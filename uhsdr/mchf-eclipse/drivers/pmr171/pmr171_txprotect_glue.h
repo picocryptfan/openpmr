@@ -49,12 +49,17 @@ const char *Pmr171TxProtect_Tick(uint32_t ms);
 void Pmr171TxProtect_FaultOff(void);
 
 void Pmr171TxProtect_Refused(int reason);   /* a txpr_reason_t from another check */
+int Pmr171TxProtect_Stepped(void);          /* review-66: 1 while the PA temperature step-down holds the level */
 int  Pmr171TxProtect_Latch(void);   /* the latched trip's reason (txpr_reason_t), TXPR_OK none */
 int  Pmr171TxProtect_KeyUpAnswer(void);   /* the last tick's key-up answer (txpr_reason_t), nothing marked */
-/* band-drive-2: 1 while the last tick held the lowest level for a hot PA (power_min, keyed): no keyed call raises
+void Pmr171TxProtect_RestoreNow(void);   /* fix-374-2: that restore now, at RX, before a set by the computer */
+int  Pmr171TxProtect_LevelTakes(uint8_t level);   /* fix-374-3: keyed: 1 when a power set now is still there after the unkey */
+int  Pmr171TxProtect_RestorePending(void);   /* unkey-order: the level from before the step-down, still to be given back */
+/* band-drive-2: the lowest level allowed (0: none) while the last tick held it for a hot PA (power_min, keyed; pa-derate: or a step cap): no keyed call raises
  * the level then (RadioManagement_SetPowerLevel), not even until the next tick puts it back */
 int  Pmr171TxProtect_LevelHeld(void);
-/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey */
-void Pmr171TxProtect_HoldStart(void);
+/* band-drive-3: called by a held call before it sets the level: keeps the user's level to give back at the unkey;
+ * asked, the level the call asked for, is kept instead when it is less power (not in tune; review on #299, point 3) */
+void Pmr171TxProtect_HoldStart(uint8_t asked);
 
 #endif

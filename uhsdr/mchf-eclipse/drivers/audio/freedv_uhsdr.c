@@ -14,8 +14,10 @@
 #include "ui_driver.h"
 #ifdef PMR171_BOARD
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_fdv.h"
 #else
 #define FDV_LEGACY_FREE() true
+#define Pmr171Fdv_Ready() 1
 #endif
 #include "freedv_uhsdr.h"
 #include "ui_lcd_layouts.h"
@@ -205,7 +207,12 @@ void FreeDv_HandleFreeDv()
      // we are always called, so check if there is FreeDV active
     if (ts.digital_mode == DigitalMode_FreeDV)
     {
-        if ((ts.txrx_mode == TRX_MODE_TX)
+        if (!Pmr171Fdv_Ready())   // PMR-171: 700D without its codebooks: neither decoded nor sent
+        {
+            tx_was_here = false;  // both buffers start empty once it is ready
+            rx_was_here = false;
+        }
+        else if ((ts.txrx_mode == TRX_MODE_TX)
                 && RingBuffer_GetData(&fdv_audio_rb) >= freedv_get_n_speech_samples(f_FREEDV)
                 && RingBuffer_GetRoom(&fdv_iq_rb) >= freedv_get_n_nom_modem_samples(f_FREEDV))
         {
@@ -339,7 +346,6 @@ static void my_put_next_rx_char(void *callback_state, char ch)
 }
 
 #ifdef PMR171_BOARD
-#include "pmr171_fdv.h"
 static int8_t pmr171_sql_lvl = -2;   /* the squelch level kept while the squelch is off */
 void Pmr171Fdv_Get(pmr171_fdv_t* f)
 {
@@ -347,7 +353,8 @@ void Pmr171Fdv_Get(pmr171_fdv_t* f)
     memset(f, 0, sizeof *f);
     f->sub = freedv_conf.mode;
     f->tx = ts.txrx_mode == TRX_MODE_TX;
-    if (f_FREEDV == NULL)
+    f->shut = Pmr171Fdv700_Why();
+    if (!Pmr171Fdv_Ready())
         return;
     int sync = 0;
     float est = 0;

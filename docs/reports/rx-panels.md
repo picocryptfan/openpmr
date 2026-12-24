@@ -1,6 +1,6 @@
 # rx-panels: the stock's RF, DSP and AF panel values, and what each sets
 
-Job: `docs/briefs/rx-panels.md`. Branch `rx-panels`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts; fork `pmr171` read only. No device, no build. Written 29 Nov 2026 UTC. Values are the code's limits and its settings-table defaults, not this unit's saved settings.
+Job: `docs/briefs/rx-panels.md`. Branch `rx-panels`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts; fork `pmr171` read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build. Written 29 Nov 2026 UTC. Values are the code's limits and its settings-table defaults, not this unit's saved settings.
 
 ## Method and main finding
 

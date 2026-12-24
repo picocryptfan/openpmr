@@ -40,7 +40,7 @@ rigctl -m 2 -r 127.0.0.1:4532 f m l STRENGTH
 
 ## Who can reach it
 
-The server listens on 127.0.0.1 only, so other machines can't reach it unless someone sets up a forward. It has no password, as Hamlib's own rigctld: while it's on, any program, and any other user signed in to this computer, can tune the radio and key it. Turn it off when no program needs it. A connection that starts like a web request (an HTTP request line or header) is closed before any command runs, so a web page can't drive it. At most 16 programs connect at once.
+The server listens on 127.0.0.1 only, so other machines can't reach it unless someone sets up a forward. It has no password, as Hamlib's own rigctld: while it's on, any program, and any other user signed in to this computer, can tune the radio and key it. Turn it off when no program needs it. A connection that starts like a web request (an HTTP request line or header) is closed before any command runs, so a web page can't drive it. So is one that sends a byte that is not plain text (a control byte other than CR, LF and tab, or one past ASCII), before that line runs. At most 16 programs connect at once.
 
 ## What it maps
 
@@ -49,11 +49,13 @@ The server listens on 127.0.0.1 only, so other machines can't reach it unless so
 | `f`, `F` frequency | STATE's RX frequency; STATE_SET RX |
 | `m`, `M` mode and passband | LSB, USB, CW, AM, FM, PKTLSB (DIG-L), PKTUSB (DIG-U); the passband is the filter width (0 leaves it) |
 | `v`, `V` VFO | which VFO is in use; only that one can be picked |
-| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. A program that disconnects while it keys the radio unkeys it. A key-up also ends when the program has sent nothing for the quiet time, the app's "Unkey a quiet program after" setting: 2 min by default, above the longest poll interval WSJT-X and JS8Call offer (99 s), so their WSPR and FST4W transmissions go on while they poll; or 5, 10 or 30 min, or Off. A change applies from the next key-up. The app sets no other time limit, and the radio's TX timer, when on, ends a key-up as it does any. fldigi stops polling Hamlib while it transmits: set the quiet time above its longest transmission, or Off (see fldigi above). While one program holds PTT, another's `T 1` is rejected; any program's `T 0` unkeys. A program keys while the app is in the background: leaving the page ends only the page's own PTT |
+| `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. An unkey (`T 0`) always goes to the radio, whoever keyed it: it ends the app's key-up or an APRS send, and locks VOX if VOX is transmitting or was within the last 10 seconds. A program that disconnects while it keys the radio unkeys it. A key-up also ends when the program has sent nothing for the quiet time, the app's "Unkey a quiet program after" setting: 2 min by default, above the longest poll interval WSJT-X and JS8Call offer (99 s), so their WSPR and FST4W transmissions go on while they poll; or 5, 10 or 30 min, or Off. A change applies from the next key-up. The app sets no other time limit, and the radio's TX timer, when on, ends a key-up as it does any. fldigi stops polling Hamlib while it transmits: set the quiet time above its longest transmission, or Off (see fldigi above). While one program holds PTT, another's `T 1` is rejected; any program's `T 0` unkeys. A program keys while the app is in the background: leaving the page ends only the page's own PTT |
 | `s`, `S`, `i`, `I` split | split and the TX frequency are read; the TX frequency is set only while split is on |
-| `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0 |
+| `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0. `l` reads the step in use. It can be higher than the one a program set: with Low power off (Settings › Transmit), the radio goes no lower than its own tuner's lowest step for the band. The radio keeps the step the program named, and uses it on bands where nothing raises it. The set still answers `RPRT 0`, so the app's status line says why |
 | `l STRENGTH` | the S-meter in dB over S9 (S9 is -73 dBm below 30 MHz, -93 dBm above) |
 | `l SWR`, `l RFPOWER_METER_WATTS` | the meters while transmitting |
 | `u`, `U TUNER` | the settings row "Antenna tuner", on or off |
 
 Everything else answers `RPRT -11` (not available): split on or off, the other VFO, the split mode, `RFPOWER_METER` (the link has no full-scale watts), and every other level and function. SWR answers `RPRT -11` while receiving, since the radio has no reading then.
+
+A program that uses Hamlib's own PMR-171 driver on the radio's USB port doesn't go through the app. There `l RFPOWER` gives back the value the program last set, not the step in use, so it can't show a step the radio raised.

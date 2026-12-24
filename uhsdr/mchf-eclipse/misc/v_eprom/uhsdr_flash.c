@@ -176,20 +176,41 @@ extern volatile uint32_t pmr171_hal_sr2;       /* the HAL's: SR2 as its bank 2 p
 #define PMR171_SR_ERRS (FLASH_SR_WRPERR | FLASH_SR_PGSERR | FLASH_SR_STRBERR | FLASH_SR_INCERR \
                         | FLASH_SR_OPERR | FLASH_SR_RDPERR | FLASH_SR_RDSERR | FLASH_SR_SNECCERR \
                         | FLASH_SR_DBECCERR)
-#define PMR171_WAIT_MAX 0x10000000u            /* polls: seconds, past a sector erase's longest */
+/* review-362 M3: one wait is 3 s at most: a 128 KB erase takes 1.1 s, 2.2 s at the longest, at our 32-bit parallelism
+ * (DS12110 Rev 11, table 43). After a wait that ran out the bank is taken as stuck, and each later wait looks once until
+ * it is seen idle: a power-off's tries and reads together stay far inside the watchdog's 32 s. */
+#define PMR171_WAIT_MS  3000u
+#define PMR171_WAIT_MAX 0x10000000u            /* polls: the cap should the tick stand still */
+#ifndef PMR171_FLASH_TICK
+#define PMR171_FLASH_TICK() HAL_GetTick()
+#endif
+static bool pmr171_bank_stuck;
+static uint32_t pmr171_stuck_n;        /* waits that ran out since the start: a copy that saw one never erases (review-366 L4) */
+static volatile uint32_t pmr171_erases;   /* erases tried on the bank since the start, each a stop of the main loop */
+uint32_t Pmr171Flash_Erases(void) { return pmr171_erases; }
+#define PMR171_NO_COPY 0xFFu
+static uint8_t pmr171_left_copy = PMR171_NO_COPY;   /* a turn-over whose old page's erase began and isn't finished: the whole copy */
 
 static bool pmr171_tab_stale = true;   /* pf2-fix: set by every program and erase, see pmr171_tab_get */
 static uint8_t pmr171_tab_page = 0xFF;  /* the page the table holds; 0xFF none (pf2-fix-2: set so by every erase) */
 
 static bool pmr171_flash_idle(void)
 {
+    const uint32_t t0 = PMR171_FLASH_TICK();
     for (uint32_t n = 0; n < PMR171_WAIT_MAX; n++)
     {
         if ((PMR171_FLASH_SR2() & PMR171_SR_BUSY) == 0)
         {
+            pmr171_bank_stuck = false;
             return true;
         }
+        if (pmr171_bank_stuck || PMR171_FLASH_TICK() - t0 >= PMR171_WAIT_MS)
+        {
+            break;
+        }
     }
+    pmr171_bank_stuck = true;
+    pmr171_stuck_n++;
     return false;
 }
 
@@ -258,6 +279,11 @@ uint32_t Pmr171Flash_EccCount(void)
 {
     return pmr171_ecc_seen;
 }
+
+/* review-358 M2: counted as each program or erase is issued, so a sector's hash over several passes sees one */
+static uint32_t pmr171_writes[4];   /* sectors 10-13 */
+static void pmr171_wrote(uint32_t sector) { if (sector - PAGE0_ID < 4u) { pmr171_writes[sector - PAGE0_ID]++; } }
+uint32_t Pmr171Flash_Writes(uint32_t sector) { return sector - PAGE0_ID < 4u ? pmr171_writes[sector - PAGE0_ID] : 0u; }
 #endif
 
 HAL_StatusTypeDef Flash_Erase(uint32_t sector)
@@ -292,6 +318,7 @@ flashEraseOp.Banks = FLASH_BANK_1;
 
 #if defined(PMR171_BOARD)
 Pmr171Fault_WdgKick();            /* a sector erase takes seconds: a full time-out each side */
+pmr171_wrote(sector);
 const HAL_StatusTypeDef hal = HAL_FLASHEx_Erase(&flashEraseOp, &sectorError);
 Pmr171Fault_WdgKick();
 return pmr171_flash_done(hal, hal != HAL_OK ? pFlash.ErrorCode : 0u, PMR171_ST_ERASE, PMR171_ST_ERASE_BUSY, sector);
@@ -399,14 +426,13 @@ static inline void pmr171_dcache_drop(uint32_t addr, uint32_t nfw)
 
 /* loads the first per words of each of nfw flash words from addr (any load reads the
  * whole flash word and checks its ECC) under one guard; false: one is unreadable */
-static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
+static bool pmr171_fw_load(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
 {
-    if (nfw == 0 || per > PMR171_FW_WORDS || addr < PMR171_PROBE_START || addr >= PMR171_PROBE_END
-        || (addr % PMR171_FW_BYTES) != 0 || nfw > (PMR171_PROBE_END - addr) / PMR171_FW_BYTES)
+    if (!pmr171_flash_idle())                  /* review-366 L4: a read of a stuck bank could hang with interrupts masked */
     {
         return false;
     }
-    (void)pmr171_flash_idle();                 /* review-pf2: bank 2 idle first, with interrupts on: under FAULTMASK a bank 2
+                                               /* review-pf2: bank 2 idle first, with interrupts on: under FAULTMASK a bank 2
                                                   read would hold every interrupt till an op ends (pf2-fix: erases are inline
                                                   again, so none should be running here; one SR2 read) */
     __disable_fault_irq();
@@ -438,6 +464,22 @@ static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_
     SCB->CFSR = SCB->CFSR & SCB_CFSR_BUSFAULTSR_Msk;
     __enable_fault_irq();
     return !bad;
+}
+
+static bool pmr171_fw_read_n(uint32_t addr, uint32_t nfw, uint32_t* out, uint32_t per)
+{
+    if (nfw == 0 || per > PMR171_FW_WORDS || addr < PMR171_PROBE_START || addr >= PMR171_PROBE_END
+        || (addr % PMR171_FW_BYTES) != 0 || nfw > (PMR171_PROBE_END - addr) / PMR171_FW_BYTES)
+    {
+        return false;
+    }
+    return pmr171_fw_load(addr, nfw, out, per);
+}
+
+int Pmr171Flash_HashRead(uint32_t addr, uint32_t out[PMR171_FW_WORDS])
+{
+    return addr >= 0x08000000u && addr < 0x08200000u && (addr % PMR171_FW_BYTES) == 0
+           && pmr171_fw_load(addr, 1, out, PMR171_FW_WORDS);
 }
 
 static bool pmr171_fw_read(uint32_t addr, uint32_t out[PMR171_FW_WORDS], uint32_t n)
@@ -642,6 +684,7 @@ static HAL_StatusTypeDef Flash_Program(uint32_t toAddress, const uint32_t* words
     {
         return pmr171_flash_fail(PMR171_ST_PROGRAM, where, FLASH->SR2, 0u);
     }
+    pmr171_wrote((toAddress - FLASH_BANK1_BASE) / FLASH_SECTOR_SIZE);
     const HAL_StatusTypeDef hal = HAL_FLASH_Program(FLASH_TYPEPROGRAM_FLASHWORD, toAddress, (uintptr_t)buf);
     pmr171_pg_off();
     const bool hal_eop = (pmr171_hal_sr2 & FLASH_SR_EOP) != 0;
@@ -753,15 +796,16 @@ int Pmr171Flash_Readable(uint32_t addr, uint32_t len)
 }
 
 /* pf2-fix: inline, as before parity-fix-2 (the background erase gained little and was undone).
- * No code is linked in bank 2, but sectors 8-9 hold const tables (fonts, menus, ConfigEntryInfo,
- * the JS8 word list) that the main loop reads nearly every pass, and a bank 2 read waits for the
- * erase (RM0433), so the loop would wait for most of it anyway. Interrupts run on throughout. */
+ * Sectors 8-9, in bank 2 too, hold const tables (fonts, menus, ConfigEntryInfo, the JS8 word list) and
+ * screen code (firmware/include/bank2.h) that the main loop uses nearly every pass, and a bank 2 read
+ * waits for the erase (RM0433), so the loop would wait for most of it anyway. Interrupts run on throughout. */
 int Pmr171Flash_ChanErase(uint32_t sector)
 {
     if (sector != 12 && sector != 13)
     {
         return -1;
     }
+    pmr171_erases++;
     pmr171_flash_unlock();
     HAL_StatusTypeDef retval = Flash_Erase(sector);
     HAL_FLASH_Lock();
@@ -776,6 +820,7 @@ static HAL_StatusTypeDef pmr171_erase_page(uint8_t page)
 {
     pmr171_tab_stale = true;
     pmr171_tab_page = 0xFF;    /* pf2-fix-2: an erased page refilled past where the table stopped kept old values */
+    pmr171_erases++;
     HAL_StatusTypeDef retval = Flash_Erase(page == PAGE0 ? PAGE0_ID : PAGE1_ID);
 #if defined(__DCACHE_PRESENT) && (__DCACHE_PRESENT == 1U)
     /* the D-cache may still hold the page as it was before the erase */
@@ -836,7 +881,11 @@ static pmr171_page_state_t pmr171_page_state(uint8_t page)
 static uint16_t pmr171_valid_page(void)
 {
     uint16_t retval = NO_VALID_PAGE;
-    if (pmr171_page_state(PAGE0) == PMR171_PG_VALID)
+    if (pmr171_left_copy != PMR171_NO_COPY && pmr171_page_state(pmr171_left_copy) >= PMR171_PG_RECEIVE)
+    {
+        retval = pmr171_left_copy;   /* review-366-2 M2: whole, and the old page may have lost part, its valid mark kept or not */
+    }
+    else if (pmr171_page_state(PAGE0) == PMR171_PG_VALID)
     {
         retval = PAGE0;
     }
@@ -900,6 +949,10 @@ static bool pmr171_find(uint8_t page, uint16_t virtAddress, uint16_t* value)
  * the next look-up then finds the next free slot (a binary search) and scans only the slots
  * added since, or the whole page if it changed or shrank. Reads only; nothing is written. */
 #define PMR171_TAB_N (NB_OF_VAR + 1u)
+#define PMR171_KEY_TAG   0x4B590000u   /* "KY": the key slots, below */
+#define PMR171_KEY_SLOTS 4u
+#define PMR171_KEY_REC   48u
+static uint32_t pmr171_key_last[PMR171_KEY_SLOTS];   /* the last scan's newest first word of each key, slot + 1; 0 none */
 static uint16_t pmr171_tab_val[PMR171_TAB_N];
 static uint8_t  pmr171_tab_has[(PMR171_TAB_N + 7u) / 8u];
 static uint32_t pmr171_tab_next;
@@ -924,6 +977,10 @@ static void pmr171_tab_scan(uint8_t page, uint32_t from, uint32_t to)
             {
                 pmr171_tab_val[id] = (uint16_t)q[0];
                 pmr171_tab_has[id / 8u] |= (uint8_t)(1u << (id % 8u));
+            }
+            else if ((q[0] & 0xFFFF00FFu) == PMR171_KEY_TAG && ((q[0] >> 8) & 0xFFu) < PMR171_KEY_SLOTS)
+            {
+                pmr171_key_last[(q[0] >> 8) & 0xFFu] = slot + i + 1u;
             }
         }
         pmr171_tab_reads += n;
@@ -959,6 +1016,19 @@ static bool pmr171_tab_get(uint8_t page, uint16_t virtAddress, uint16_t* value)
     return true;
 }
 
+void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS])
+{
+    const uint16_t page = pmr171_valid_page();
+    for (uint32_t i = 0; i < 4u; i++)
+    {
+        w[i] = pmr171_store_state[i];
+    }
+    w[4] = (uint32_t)pmr171_page_state(PAGE0) | (uint32_t)pmr171_page_state(PAGE1) << 8 | (page == NO_VALID_PAGE ? 0xFFu : page) << 16;
+    w[5] = (page == NO_VALID_PAGE ? 0u : pmr171_next_free_slot((uint8_t)page) - PMR171_SLOT_FIRST)
+         | (PMR171_SLOTS - PMR171_SLOT_FIRST) << 16;
+    w[6] = Pmr171Flash_EccCount();
+}
+
 uint32_t Pmr171Flash_FreeSlots(void)
 {
     const uint16_t page = pmr171_valid_page();
@@ -987,10 +1057,6 @@ static uint16_t pmr171_write_to_page(uint8_t page, uint16_t virtAddress, uint16_
  * pmr171_find, old firmware's included, skips these words. The newest whole
  * record of a slot wins; a torn part fails its check. The master is held
  * here and in the caller only; nothing here sends it anywhere. */
-#define PMR171_KEY_TAG   0x4B590000u   /* "KY" */
-#define PMR171_KEY_SLOTS 4u
-#define PMR171_KEY_REC   48u
-
 static void pmr171_wipe(void* p, uint32_t n)
 {
     volatile uint8_t* v = (volatile uint8_t*)p;
@@ -1014,12 +1080,13 @@ static bool pmr171_key_word(const uint32_t* w, uint8_t slot, uint8_t part)
 }
 
 /* the newest whole record of a slot in a page: 1 present (rec filled), 0 cleared, -1 none */
-static int pmr171_key_find(uint8_t page, uint8_t slot, uint8_t rec[PMR171_KEY_REC])
+/* end: the slot the look back starts under */
+static int pmr171_key_find(uint8_t page, uint8_t slot, uint32_t end, uint8_t rec[PMR171_KEY_REC])
 {
     uint32_t w[PMR171_FW_WORDS], w1[PMR171_FW_WORDS];
     int found = -1;
     memset(rec, 0, PMR171_KEY_REC);
-    for (uint32_t s = pmr171_next_free_slot(page); found < 0 && s > PMR171_SLOT_FIRST; s--)
+    for (uint32_t s = end; found < 0 && s > PMR171_SLOT_FIRST; s--)
     {
         if (!pmr171_fw_read(pmr171_slot_addr(page, s - 1), w, PMR171_FW_WORDS) || !pmr171_key_word(w, slot, 0))
         {
@@ -1063,35 +1130,77 @@ static uint16_t pmr171_key_to_page(uint8_t page, uint8_t slot, const uint8_t* re
     return retval;
 }
 
-/* copies each variable the new page lacks, erases the old page, marks the new one valid */
+/* one pass over a page: the look-up table and pmr171_key_last hold what it holds; the table's page is looked up again */
+static uint32_t pmr171_page_index(uint8_t page)
+{
+    const uint32_t end = pmr171_next_free_slot(page);
+    memset(pmr171_tab_has, 0, sizeof pmr171_tab_has);
+    memset(pmr171_key_last, 0, sizeof pmr171_key_last);
+    pmr171_tab_page = 0xFF;
+    pmr171_tab_stale = true;
+    pmr171_tab_scan(page, PMR171_SLOT_FIRST, end);
+    return end;
+}
+
+/* copies each variable the new page lacks, erases the old page, marks the new one valid. Each page is read once
+ * (review-366 M2: a look back through both pages for each variable was over a million slot reads before the erase). */
 static uint16_t pmr171_finish_transfer(uint8_t fromPage, uint8_t toPage)
 {
     uint16_t retval = HAL_OK;
+    uint8_t has[sizeof pmr171_tab_has];
+    uint32_t key[PMR171_KEY_SLOTS];
+    const uint32_t stuck = pmr171_stuck_n;
+    uint32_t slot = pmr171_page_index(toPage);
+    memcpy(has, pmr171_tab_has, sizeof has);
+    memcpy(key, pmr171_key_last, sizeof key);
+    (void)pmr171_page_index(fromPage);
+    if (pmr171_stuck_n != stuck)
+    {
+        retval = HAL_TIMEOUT;                  /* reads that ran out: what the copy would lack isn't known */
+    }
     for (uint16_t id = 0; retval == HAL_OK && id < NB_OF_VAR; id++)
     {
-        uint16_t virtAddress = Flash_GetVirtAddrForId(id);
-        uint16_t value;
-        if (!pmr171_find(toPage, virtAddress, &value) && pmr171_find(fromPage, virtAddress, &value))
+        const uint16_t virtAddress = Flash_GetVirtAddrForId(id);
+        const uint32_t n = (uint32_t)virtAddress - VAR_ADDR_START;
+        const uint8_t bit = (uint8_t)(1u << (n % 8u));
+        if ((has[n / 8u] & bit) != 0 || (pmr171_tab_has[n / 8u] & bit) == 0)
         {
-            retval = pmr171_write_to_page(toPage, virtAddress, value);
+            continue;
+        }
+        retval = PAGE_FULL;
+        if (slot < PMR171_SLOTS)
+        {
+            uint32_t words[PMR171_FW_WORDS] = { 0 };
+            words[0] = ((uint32_t)virtAddress << 16) | pmr171_tab_val[n];
+            words[1] = ~words[0];
+            retval = Flash_Program(pmr171_slot_addr(toPage, slot++), words);
         }
     }
     for (uint8_t k = 0; retval == HAL_OK && k < PMR171_KEY_SLOTS; k++)
     {
         uint8_t rec[PMR171_KEY_REC];   /* a key the new page lacks; a cleared one stays out */
-        if (pmr171_key_find(toPage, k, rec) < 0 && pmr171_key_find(fromPage, k, rec) == 1)
+        if (pmr171_key_find(toPage, k, key[k], rec) < 0 && pmr171_key_find(fromPage, k, pmr171_key_last[k], rec) == 1)
         {
             retval = pmr171_key_to_page(toPage, k, rec);
         }
         pmr171_wipe(rec, sizeof rec);
     }
-    if (retval == HAL_OK)
+    if (retval == HAL_OK && pmr171_stuck_n != stuck)
     {
-        retval = pmr171_erase_page(fromPage);
+        retval = HAL_TIMEOUT;
     }
     if (retval == HAL_OK)
     {
-        retval = Flash_Program(pmr171_page_base(toPage) + PMR171_FW_BYTES, pmr171_mark_valid);
+        pmr171_left_copy = toPage;
+        retval = pmr171_erase_page(fromPage);
+        if (retval == HAL_OK)
+        {
+            retval = Flash_Program(pmr171_page_base(toPage) + PMR171_FW_BYTES, pmr171_mark_valid);
+        }
+        if (retval == HAL_OK)
+        {
+            pmr171_left_copy = PMR171_NO_COPY;
+        }
     }
     return retval;
 }
@@ -1122,17 +1231,83 @@ static HAL_StatusTypeDef Flash_Format(void)
     return retval;
 }
 
+/* page-roll: how many variables a page holds, all its slots read (an erase cut short can leave a gap), and the slots
+ * used. Uses the look-up table, which is rebuilt after. */
+static uint32_t pmr171_page_count(uint8_t page, uint32_t* used, uint32_t* keys)
+{
+    uint32_t n = 0;
+    memset(pmr171_tab_has, 0, sizeof pmr171_tab_has);
+    memset(pmr171_key_last, 0, sizeof pmr171_key_last);
+    pmr171_tab_scan(page, PMR171_SLOT_FIRST, PMR171_SLOTS);
+    for (uint32_t id = 0; id < PMR171_TAB_N; id++)
+    {
+        n += (pmr171_tab_has[id / 8u] >> (id % 8u)) & 1u;
+    }
+    *keys = 0;
+    for (uint8_t k = 0; k < PMR171_KEY_SLOTS; k++)
+    {
+        uint8_t rec[PMR171_KEY_REC];
+        *keys += pmr171_key_find(page, k, pmr171_key_last[k], rec) == 1 ? 1u : 0u;
+        pmr171_wipe(rec, sizeof rec);
+    }
+    *used = 0;
+    for (uint32_t slot = PMR171_SLOT_FIRST; slot < PMR171_SLOTS; slot++)
+    {
+        *used += pmr171_fw_blank(pmr171_slot_addr(page, slot)) ? 0u : 1u;
+    }
+    pmr171_tab_page = 0xFF;
+    pmr171_tab_stale = true;
+    return n;
+}
+
+/* page-roll: both pages marked receiving. Only a cut in the old page's erase that took its valid mark and left its first
+ * leaves this: the copy was whole before that erase began. So the copy holds every variable the old page still does,
+ * each once: the page with more variables, or with as many in fewer slots. Two copies that differ by no more than the
+ * keys' own slots are one copied from the other (a valid mark torn, then this cut): the one with more keys, for the
+ * erase may have taken one (review-366 L2). NO_VALID_PAGE: neither holds any. */
+static uint16_t pmr171_whole_copy(void)
+{
+    uint32_t used0, used1, keys0, keys1;
+    const uint32_t n0 = pmr171_page_count(PAGE0, &used0, &keys0);
+    const uint32_t n1 = pmr171_page_count(PAGE1, &used1, &keys1);
+    if (n0 == 0 && n1 == 0)
+    {
+        return NO_VALID_PAGE;
+    }
+    const uint32_t apart = used0 > used1 ? used0 - used1 : used1 - used0;
+    if (n0 == n1 && keys0 != keys1 && apart <= 2u * PMR171_KEY_SLOTS)
+    {
+        return keys0 > keys1 ? PAGE0 : PAGE1;
+    }
+    return n0 > n1 || (n0 == n1 && used0 <= used1) ? PAGE0 : PAGE1;
+}
+
 uint16_t Flash_InitA(void)
 {
     pmr171_tab_page = 0xFF;   /* pf2-fix: rebuilt at the first look-up */
+    pmr171_left_copy = PMR171_NO_COPY;
     pmr171_page_state_t s0 = pmr171_page_state(PAGE0);
     pmr171_page_state_t s1 = pmr171_page_state(PAGE1);
+    if (pmr171_bank_stuck)
+    {
+        return HAL_TIMEOUT;       /* review-366 L4: the marks weren't read: never formatted on that */
+    }
     uint8_t best = s0 >= s1 ? PAGE0 : PAGE1;
     uint8_t other = best == PAGE0 ? PAGE1 : PAGE0;
     pmr171_page_state_t sb = best == PAGE0 ? s0 : s1;
     pmr171_page_state_t so = best == PAGE0 ? s1 : s0;
     uint16_t retval;
 
+    if (sb == PMR171_PG_RECEIVE && so == PMR171_PG_RECEIVE)
+    {
+        const uint16_t whole = pmr171_whole_copy();
+        if (whole != NO_VALID_PAGE)
+        {
+            best = (uint8_t)whole;             /* the last branch below: the other erased, this one marked valid */
+            other = best == PAGE0 ? PAGE1 : PAGE0;
+            so = PMR171_PG_OTHER;
+        }
+    }
     if (sb < PMR171_PG_RECEIVE || sb == so)
     {
         retval = Flash_Format();        /* blank, stock leftovers, or a pair this store never leaves */
@@ -1164,10 +1339,15 @@ uint16_t Flash_InitA(void)
     {
         /* receiving, the other page erased or torn: power lost after the copy,
          * in or after the old page's erase */
+        pmr171_left_copy = best;
         retval = Flash_Check_And_EraseIfNeeded(other);
         if (retval == HAL_OK)
         {
             retval = Flash_Program(pmr171_page_base(best) + PMR171_FW_BYTES, pmr171_mark_valid);
+        }
+        if (retval == HAL_OK)
+        {
+            pmr171_left_copy = PMR171_NO_COPY;
         }
     }
     return retval;
@@ -1195,12 +1375,130 @@ uint16_t Flash_ReadVariable(uint16_t addr, uint16_t* value)
     return retval;
 }
 
+/* store-autosave: while counting, Flash_UpdateVariable writes nothing and counts the values that
+ * differ from the store, so the autosave can tell whether a save fits in the page's free slots */
+static bool pmr171_count_only;
+static uint32_t pmr171_count_n;
+void Pmr171Flash_CountBegin(void)
+{
+    pmr171_count_n = 0;
+    pmr171_count_only = true;
+}
+uint32_t Pmr171Flash_CountEnd(void)
+{
+    pmr171_count_only = false;
+    return pmr171_count_n;
+}
+pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), uint16_t (*save)(void))
+{
+    const uint32_t free_slots = Pmr171Flash_FreeSlots();
+    if (free_slots < near)
+    {
+        Pmr171Flash_CountBegin();
+        (void)count();   /* counts only: nothing written */
+        if (free_slots < Pmr171Flash_CountEnd() + PMR171_AUTOSAVE_MARGIN)
+        {
+            return PMR171_AUTOSAVE_SKIPPED;
+        }
+    }
+    return save() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
+}
+
+/* page-roll: 1: this save's values don't fit the page's free slots, so writing them turns it over (an erase) */
+int Pmr171Flash_SaveTurns(uint16_t (*count)(void))
+{
+    Pmr171Flash_CountBegin();
+    (void)count();
+    return Pmr171Flash_CountEnd() > Pmr171Flash_FreeSlots();
+}
+
+/* page-roll (review-362 L3): a turn-over that failed at the old page's erase left that page the valid one, perhaps with
+ * part of it gone, and the other a whole copy. It is finished before anything else is written; the copy is never erased
+ * for a new one. *page: the valid page after it. Bank 2 unlocked by the caller. */
+static uint16_t pmr171_finish_left(uint16_t* page)
+{
+    uint16_t retval = HAL_OK;
+    const uint8_t other = *page == PAGE0 ? PAGE1 : PAGE0;
+    if (pmr171_page_state(*page) != PMR171_PG_VALID)   /* the copy: the old page is erased again */
+    {
+        if (pmr171_page_state(*page) != PMR171_PG_RECEIVE || pmr171_page_state(other) != PMR171_PG_VALID)
+        {
+            return NO_VALID_PAGE;              /* the old page's mark is gone: read only, the next start finishes it */
+        }
+        retval = pmr171_finish_transfer(other, (uint8_t)*page);
+    }
+    else if (pmr171_page_state(other) == PMR171_PG_RECEIVE)
+    {
+        retval = pmr171_finish_transfer((uint8_t)*page, other);
+        if (retval == HAL_OK)
+        {
+            *page = other;
+        }
+    }
+    return retval;
+}
+
+/* page-roll (review-366): at a start, before the main loop, a page with under PMR171_START_FREE slots left is turned over
+ * there, so the stop in use is left to a radio on for weeks. 1,024 slots: a settled change of the dial is up to 3
+ * (frequency 2, mode 1), so 341 of them, one every 2 min 49 s for 16 hours. After a turn at least 3,000 are free. */
+#define PMR171_START_FREE 1024u
+int Pmr171Flash_StartLeft(void)
+{
+    const pmr171_page_state_t s0 = pmr171_page_state(PAGE0), s1 = pmr171_page_state(PAGE1);
+    return s0 == PMR171_PG_RECEIVE || s0 == PMR171_PG_DONE || s1 == PMR171_PG_RECEIVE || s1 == PMR171_PG_DONE;
+}
+int Pmr171Flash_StartKept(void)
+{
+    return pmr171_valid_page() != NO_VALID_PAGE;
+}
+int Pmr171Flash_StartFull(void)
+{
+    return pmr171_valid_page() != NO_VALID_PAGE && Pmr171Flash_FreeSlots() < PMR171_START_FREE;
+}
+
+int Pmr171Flash_StartTurn(void)   /* 1: turned over, the other page erased */
+{
+    uint16_t page = pmr171_valid_page();
+    uint16_t retval = NO_VALID_PAGE;
+    pmr171_flash_unlock();
+    if (page != NO_VALID_PAGE && (retval = pmr171_finish_left(&page)) == HAL_OK)
+    {
+        const uint8_t other = page == PAGE0 ? PAGE1 : PAGE0;
+        for (uint32_t n = 0; n < 2u; n++)
+        {
+            /* a cut erase can leave a page that reads blank and doesn't program: the second try erases it whatever it reads */
+            retval = n == 0 ? Flash_Check_And_EraseIfNeeded(other) : pmr171_erase_page(other);
+            const uint32_t erased = pmr171_erases;
+            if (retval == HAL_OK)
+            {
+                retval = Flash_Program(pmr171_page_base(other), pmr171_mark_receive);
+            }
+            if (retval == HAL_OK)
+            {
+                retval = pmr171_finish_transfer((uint8_t)page, other);
+            }
+            if (retval == HAL_OK || pmr171_erases != erased)
+            {
+                break;                         /* done, or the old page's erase begun: the copy is whole, never erased */
+            }
+        }
+    }
+    pmr171_store_state[1] = ((pmr171_store_state[1] & 0xFFFF0000u) + 0x10000u) | retval;
+    HAL_FLASH_Lock();
+    return retval == HAL_OK;
+}
+
 uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value)
 {
     uint16_t DataRead = 0;
     uint16_t Status = Flash_ReadVariable(addr, &DataRead);
     if (Status == 0 && DataRead == value)
     {
+        Status = HAL_OK;
+    }
+    else if (pmr171_count_only)
+    {
+        pmr171_count_n++;
         Status = HAL_OK;
     }
     else
@@ -1217,7 +1515,7 @@ uint16_t Flash_WriteVariable(uint16_t addr, uint16_t value)
     uint16_t retval = NO_VALID_PAGE;
 
     pmr171_flash_unlock();
-    if (page != NO_VALID_PAGE)
+    if (page != NO_VALID_PAGE && (retval = pmr171_finish_left(&page)) == HAL_OK)
     {
         retval = pmr171_write_to_page(page, virtAddress, value);
         if (retval == PAGE_FULL)
@@ -1252,13 +1550,13 @@ int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48])
     {
         return -1;
     }
-    return pmr171_key_find((uint8_t)page, slot, rec) == 1 ? 1 : 0;
+    return pmr171_key_find((uint8_t)page, slot, pmr171_next_free_slot((uint8_t)page), rec) == 1 ? 1 : 0;
 }
 
 int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
 {
     static const uint8_t cleared[PMR171_KEY_REC];
-    const uint16_t page = pmr171_valid_page();
+    uint16_t page = pmr171_valid_page();
     uint16_t retval = NO_VALID_PAGE;
     if (slot >= PMR171_KEY_SLOTS)
     {
@@ -1269,7 +1567,7 @@ int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48])
         rec = cleared;
     }
     pmr171_flash_unlock();
-    if (page != NO_VALID_PAGE)
+    if (page != NO_VALID_PAGE && (retval = pmr171_finish_left(&page)) == HAL_OK)
     {
         retval = pmr171_key_to_page((uint8_t)page, slot, rec);
         if (retval == PAGE_FULL)

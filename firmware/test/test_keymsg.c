@@ -9,9 +9,9 @@ static int checks, fails;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("  FAIL %s:%d: ", __FILE__, __LINE__); \
     printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-struct ram { uint8_t rec[KEYSLOT_COUNT][KEYSLOT_REC]; int fail; };
+struct ram { uint8_t rec[KEYSLOT_COUNT][KEYSLOT_REC]; int fail, bend; };
 static int ram_put(void *c, uint8_t slot, const uint8_t rec[KEYSLOT_REC])
-{ struct ram *r = c; if (r->fail) return -1; memcpy(r->rec[slot], rec, KEYSLOT_REC); return 0; }
+{ struct ram *r = c; if (r->fail) return -1; memcpy(r->rec[slot], rec, KEYSLOT_REC); if (r->bend) r->rec[slot][r->bend] ^= 1u; return 0; }
 static int ram_get(void *c, uint8_t slot, uint8_t rec[KEYSLOT_REC])
 { struct ram *r = c; if (r->fail) return -1; memcpy(rec, r->rec[slot], KEYSLOT_REC); return rec[0] != 0; }
 
@@ -81,6 +81,11 @@ int main(void)
     CHECK(keymsg_answer(&io, &c, &a) == OPE_BAD_VALUE, "clear slot 5 refused");
     ask.u.key_list.ask = false;
     CHECK(keymsg_answer(&io, &ask, &a) == OPE_BAD_VALUE, "a filled KEY_LIST from a client refused");
+    for (ram.bend = 0; ram.bend < (int)KEYSLOT_REC; ram.bend += 4) {   /* a store that keeps other bytes than it was given */
+        const int want = ram.bend ? OPE_NOT_STORED : OPE_OK;
+        CHECK(keymsg_answer(&io, &s, &a) == want && (want == OPE_OK || a.msg.type == 0), "byte %d stored wrong: not answered as stored", ram.bend);
+    }
+    ram.bend = 0;
     ram.fail = 1;
     CHECK(keymsg_answer(&io, &s, &a) == OPE_NOT_STORED, "store failed: not stored");
     struct oproto_msg p = { .type = OP_PING };

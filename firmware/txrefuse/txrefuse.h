@@ -12,6 +12,13 @@
 #include "txpolicy.h"
 #include "txprotect.h"
 
+/* fix-328: from 63 on, each reason names its PTT_STATE code itself, TXR_AT(code), so the
+ * branches that add reasons here give the same codes in any merge order.  A code held by a
+ * branch not merged yet is a gap: no text, txr_wire 0.  A new reason takes the next free
+ * code, and docs/protocol.md and the web app (web/oproto.js TX_CHECKS_MORE) name it:
+ * test_txrefuse checks the codes are unique and match the docs, web/test/oproto.test.js
+ * that the web list matches the docs. */
+#define TXR_AT(code) (TXR_FM_OPEN + (code) - 48)
 typedef enum {
     TXR_NONE = 0,
     /* the TX policy (txp_result_t), the same numbers */
@@ -36,12 +43,18 @@ typedef enum {
     TXR_TX_IF_UNKNOWN,  /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range, 56 */
     TXR_VU_UNKNOWN,     /* tx-vu: VHF/UHF's drive values not confirmed (txsw_vu_unknown), 57 */
     TXR_FM_HI_UNKNOWN,  /* tx-vu: FM from 28 MHz, a BK4819 direct value not known (txc_fm_hi_unknown), 58 */
-    TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's coupling factor not from the unit's store, or above 60 MHz (eepromcal_cpl_held), 59 */
+    TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's coupling factor not from the unit's chip, or above 60 MHz (eepromcal_cpl_held), 59 */
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
     TXR_TUNER_WAIT,     /* fix-104-1: a tuner relay still moving or settling, or the TX frequency's match not yet in, past the key-up's wait: 62 */
-    TXR_TUNER_RELAYS,   /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
-    TXR_CHAN_TX_OFF,    /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
+    TXR_TUNER_RELAYS = TXR_AT(63), /* relay-gate: the tuner relays' state not known (tun_rly_unknown): no HF key-up, 63 */
+    TXR_CHAN_TX_OFF = TXR_AT(64), /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
+    TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
+    TXR_PA_DUTY,        /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
+    TXR_CAT_IDLE = TXR_AT(69), /* cat-tx-idle: a USB CAT key-up (FT-817 or ours) unkeyed 120 s after the PC's last CAT byte, once one came 10 s or more into it: 69 */
+    TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
+    TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
+    TXR_FDV_SHUT = TXR_AT(75), /* flash-700d: FreeDV 700D is shut: another mode has its memory, or its tables are bad: 75 */
     TXR_COUNT
 } txr_reason_t;
 
@@ -57,4 +70,18 @@ uint8_t      txr_wire(txr_reason_t r);          /* PTT_STATE's third byte; 0 for
  * reason and the screen isn't told twice. */
 int          txr_screen(txr_reason_t r);
 #define TXR_TEXT_MAX 32u       /* the longest text, so it fits the message line */
+/* ft8-stall-3: "keyed or tuning", the one test of every "not while sending" refusal or deferral.
+ * Once switched every TX source is tx (mic PTT, CAT, the keyer, FT8's send, the beacon); before the
+ * switch a key-up is asked by ptt_req or held by CAT's, the link's or Bluetooth's PTT or by VOX. */
+typedef struct {
+    uint8_t tx;        /* ts.txrx_mode == TRX_MODE_TX */
+    uint8_t ptt_req;   /* a key-up asked, not yet switched */
+    uint8_t cat_ptt, link_ptt, bt_ptt, vox, keyer;   /* PTT held by CAT, the link, Bluetooth; VOX or the voice keyer holding */
+    uint8_t tune;      /* ts.tune */
+} txr_keyed_t;
+int txr_keyed(const txr_keyed_t *k);
+/* a decoder or mode screen start (want: not 0 and not the mode open) while keyed: 1, refused; 0, a stop, goes through */
+int txr_mode_busy(int keyed, unsigned want, unsigned now);
+/* a key's move to another band while keyed: 1, refused; inside the band it goes on */
+int txr_band_busy(int keyed, int same_band);
 #endif

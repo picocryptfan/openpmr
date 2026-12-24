@@ -15,12 +15,14 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_keys_glue.h"
+#include "pmr171_crypt_clear.h"
 #endif
 #include "arena.h"
 #include "olivia.h"
 #include "rsmp.h"
 #include "pmr171_kbdrx_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_pttstop_glue.h"
 #ifndef PMR171_RX_ONLY
 #include "oproto.h"
 #endif
@@ -290,6 +292,7 @@ int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len
     }
     if (!ov_mode_ok() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* Olivia off or refused, not USB with the digital source, TX lock, TX range */
+    if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Olivia isn't sealed */
     if (ov_state != OV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || (uint32_t)ov_qn + len > OV_ROOM)
         return OPE_BUSY;             /* a burst on air, TX up or asked, no room: the text not added */
     const uint32_t pm = __get_PRIMASK();
@@ -340,7 +343,8 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
             || ((ov_state != OV_IDLE || !ov_held) && Pmr171Keys_Physical() != 0u)   /* a panel key, as FT8's send */
             || !Pmr171Oproto_InControl(ov_owner)                         /* session ended, control taken back */
             || (ov_state == OV_RUN && !tx && !ov_eot)                    /* TX dropped: a protection, the TX timer */
-            || (ov_state == OV_WAIT && !tx && (int32_t)(now - ov_wait_ms) >= (int32_t)OV_WAIT_MS);   /* refused */
+            || (ov_state == OV_WAIT && !tx && (int32_t)(now - ov_wait_ms) >= (int32_t)OV_WAIT_MS)    /* refused */
+            || Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8);             /* Crypt came on: waiting or on the air */
         if (stop) {
             ov_cancel(!op);
         } else if (ov_state == OV_RUN && !tx) {
@@ -399,6 +403,10 @@ void Pmr171Olivia_PttPress(void)
     if (ov_state == OV_WAIT && ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = false;
     ov_cancel(false);
 }
+
+/* text held (typed, its Send not asked) isn't a send: a press keys, and drops the text as before */
+_Bool Pmr171Olivia_Sending(void) { return ov_on && (ov_state != OV_IDLE || !ov_held); }
+void Pmr171Olivia_PttStop(void) { if (ov_on) ov_cancel(true); }
 
 _Bool Pmr171Olivia_Keyed(void) { return ov_asked != 0; }
 uint8_t Pmr171Olivia_TxAudio(void) { return ov_audio; }

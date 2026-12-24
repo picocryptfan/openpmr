@@ -23,7 +23,7 @@ Brief: `docs/briefs/adc-meters.md`. Stock image: the SWD backup's app (offset 0x
 | ADC1 9 | PB0 | PA temperature (NTC); the fan rule's input | `0x08056728`, same 32 | high |
 | ADC3 1 | PC3_C (ADC3_INP1; analog-only pad, no GPIO set-up) | forward power | `0x08046638` (5 samples), `0x0805cf90` | high (channel), medium (pin, role) |
 | ADC3 2 | PF9 | reflected power | the same | high (channel), medium (role) |
-| ADC3 7 | PF8 | hand mic keys | `0x0806daf0`, `0x0806db50` | high |
+| ADC3 7 | PF8 | hand mic keys | `0x0806db50` (`0x0806daf0` only sets the two pins up) | high |
 | ADC3 10 | PC0 | hand mic keys | the same | high |
 
 Roles of ADC3 1 and 2: the sums go to UHSDR's SWR meter struct (`0x24016fc0`: forward sum +0, reflected +4, forward W +8, reflected W +0xc, dBm +0x18/+0x1c, SWR +0x20, count +0x2a, sensor null +0x2b, coupling per band +0x2c), forward first, no swap flag.

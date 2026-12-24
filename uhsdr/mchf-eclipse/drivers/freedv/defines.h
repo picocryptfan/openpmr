@@ -107,7 +107,11 @@ extern const struct lsp_codebook lsp_cbvqanssi[];
 extern const struct lsp_codebook mel_cb[];
 extern const struct lsp_codebook ge_cb[];
 extern const struct lsp_codebook lspmelvq_cb[];
+#ifdef PMR171_BOARD
+extern struct lsp_codebook newamp1vq_cb[];   /* packed in the flash, in RAM while 700D is on (pmr171_fdv_cb.c) */
+#else
 extern const struct lsp_codebook newamp1vq_cb[];
+#endif
 extern const struct lsp_codebook newamp1_energy_cb[];
 extern const struct lsp_codebook newamp2vq_cb[];
 extern const struct lsp_codebook newamp2_energy_cb[];

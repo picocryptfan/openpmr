@@ -1,6 +1,6 @@
 # usb-update: the stock bootloader's USB stick update
 
-Brief `docs/briefs/usb-update.md`. Branch `usb-update`, from `bb25810`. Static reading of the V3.7.6 bootloader in the SWD backup (sector 0) with `STOCK_ANA_PART=boot tools/stock-ana.sh`, and of the app for boot requests. No device run. The bootloader is UHSDR's own (`uhsdr/mchf-eclipse/src/bootloader/`, built from an `ovi40-h7` tree) with small changes; every fact below was checked in the stock code, the upstream source only guided the reading.
+Brief `docs/briefs/usb-update.md`. Branch `usb-update`, from `bb25810`. Static reading of the bootloader in the SWD backup (sector 0) with `STOCK_ANA_PART=boot tools/stock-ana.sh`, and of the app for boot requests (corrected 23 Dec 2026: the backup is V3.7.2). No device run. The bootloader is UHSDR's own (`uhsdr/mchf-eclipse/src/bootloader/`, built from an `ovi40-h7` tree) with small changes; every fact below was checked in the stock code, the upstream source only guided the reading.
 
 ## What starts an update (high, unless marked)
 

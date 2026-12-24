@@ -282,8 +282,9 @@ static void t_steps(void)
         const struct oproto_chan g = got(&a);
         CHECK((g.have & OPROTO_TAG_BIT(OPT_POWER_STEP)) && g.power_step == s && chanui_ext_step(3) == s);
     }
-    c.power_step = 26; c.rx_hz = 146000000;
-    CHECK(chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000 && chanui_ext_step(3) == 25);
+    c.power_step = OPROTO_CHAN_STEP_MAX + 1u; c.rx_hz = 146000000;   /* steps-30-fix (M2): 31, was 26 */
+    CHECK(OPROTO_CHAN_STEP_MAX == 30u && chan_set(3, &c, &a, buf) == OPE_BAD_VALUE && chan_get(3)->rx_hz == 145500000
+          && chanui_ext_step(3) == OPROTO_CHAN_STEP_MAX);
     const uint8_t v1[CHAN_EXT_SIZE] = { 1, 0, 4 };
     CHECK(chan_set_ext(3, v1) == 0 && memmap_chan_get(3, buf, 1022, &a) == OPE_OK && got(&a).power_step == 6);
     /* chan-steps-3: a set without 0x0D keeps a channel's step, level and DCS; a slot not in use starts

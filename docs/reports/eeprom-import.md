@@ -17,7 +17,7 @@ Brief: `docs/briefs/eeprom-import.md`. Running record; times UTC.
 
 ## Calibration ids
 - The stock flags 184 of its 352 descriptors as calibration (`0x10000000`). Imported: 73 whose UHSDR meaning and range match: 7, 153 (PA bias, CW bias, 0-70), 75 (frequency), 143 (SWR sensor null, 75-125), 178 (voltmeter), 379 (dBm), 382 (RTC), IQ 17-20, 139-142, 168, 300-301, 358, 414-425, coupling 91-96, 311-312, power 97-113 and 115-131.
-- Left out, flagged but stock-only or meaning something else in UHSDR: 45-55 (100, 0-200) and 56-58 (85, 1-250) and 59 (35, 33-38), which are band memories in UHSDR; 387 (60, 0-254); 392-403 (touch-screen calibration, 32-bit); 478-479; 496-588 (power-like 0-200/0-250 rows, 0-7 steps, 0-100 rows, a second frequency calibration 546). Their meaning needs the stock's screens traced (Next).
+- Left out, flagged but stock-only or meaning something else in UHSDR: 45-55 (100, 0-200) and 56-58 (85, 1-250) and 59 (35, 33-38), which are band memories in UHSDR (56-58 are the stock's reflected coupling factors for 17, 30 and 60 m: still not imported, but read from the chip at every start with the other 8, `docs/reports/stock-cpl.md`); 387 (60, 0-254); 392-403 (touch-screen calibration, 32-bit); 478-479; 496-588 (power-like 0-200/0-250 rows, 0-7 steps, 0-100 rows, a second frequency calibration 546). Their meaning needs the stock's screens traced (Next).
 
 ## Band order for the power ids
 - Each power row is 18 bytes: 5 W at `0x2405d51e`, full at `0x2405d50c`. Ids 97-112 (115-130) point at slots 2-17, id 113 (131) at slot 1, slot 0 has no id (no 114 or 132). The stock's frequency-to-band table starts at 160 m (index 1, 1-3.5 MHz), then 80 m (2), 60 m (3), 40 m ... 10 m (10), 6 m (11). High for the layout, medium-high for the match.

@@ -69,6 +69,7 @@ struct cat_radio_ops {
     int32_t (*cal_get)(uint8_t id);
     void    (*cal_set)(uint8_t id, int32_t v);
     void    (*vfo_copy)(void);   /* 0x1B d0 2: A=B (stock 0x080512d4); never in TX */
+    int     (*vfo_ab_busy)(uint8_t d0);   /* recall-keyed-17: 1: 0x1B d0 refused now, no reply; NULL: never */
     /* 0x52: the RTC set to 20yy-mm-dd hh:mm:ss, t = yy, mm, dd, hh, mm, ss as the stock clamps them */
     void    (*set_clock)(const uint8_t t[6]);
     int     (*region)(int set);
@@ -76,6 +77,10 @@ struct cat_radio_ops {
     void    (*hop_set)(uint8_t on);
     /* 0x25: the display to both (0), the spectrum only (1) or the waterfall only (2), the stock's Spectrum Type */
     void    (*spec_type)(uint8_t type);
+    /* bt-cat-ask: 1: the owner allowed this Bluetooth connection on the radio; 0: not (yet), and the radio
+     * asks unless it asks already or was just refused. NULL: never allowed. Only for what changes something. */
+    int     (*bt_allowed)(void);
+    int     (*tune_busy)(void);           /* 1: a tune runs, so any TUNE press only stops it; NULL: none runs */
     void    (*chan_mode)(uint8_t chan);   /* 0x42: 0 VFO mode, 1 channel mode (stock: the AF key's long press); never in TX */   /* 0x54: sets the region setting (-1 reads it), returns it; NULL: kept here only */
 };
 
@@ -98,10 +103,13 @@ enum cat_param_pos {
     CAT_P_NR,         /* 11 NR strength (0x1E)                             */
     CAT_P_NB,         /* 12 NB (0x1F)                                      */
     CAT_P_PEAK,       /* 13 peak Hz / 50, / 100 with the 10 kHz flag (0x20)*/
-    CAT_P_14,         /* 14 untraced (the app reads it as the span)        */
+    CAT_P_14,         /* 14 spectrum span (0x22): 5 - span (inferred), 0-5  */
     CAT_P_REF,        /* 15 21 - reference level (0x23)                    */
     CAT_P_SPEC_SPEED, /* 16 31 - spectrum speed (0x24)                     */
-    CAT_P_17, CAT_P_18, CAT_P_19, CAT_P_20, /* 17-20 untraced setters      */
+    CAT_P_17,         /* 17 TX subaudible-tone index 0-56 (0x26 d0)        */
+    CAT_P_18,         /* 18 RX subaudible-tone index 0-56 (0x26 d1)        */
+    CAT_P_19,         /* 19 FM tone burst 0-2 (0x26 d2, stock +0x230, L-Voice) */
+    CAT_P_20,         /* 20 untraced u16, GET-only (no set opcode)          */
     CAT_P_KEY_MODE,   /* 21 AUTO-L 1, AUTO-R 2, KEY 0 (0x2F sets 0, 1, 2)  */
     CAT_P_DELAY,      /* 22 TX-to-RX delay (0x32)                          */
     CAT_P_TRAINING,   /* 23 practice (0x34)                                */
@@ -136,13 +144,15 @@ uint8_t cat_po_bar_w(uint8_t range, float shown_w);
 /* cat-fill: a level command's value as one or two of the radio's own controls, in ours' units.
  * 0x10 compression - 1 (UHSDR's -1 off .. 13; 0x2E byte 3 reads level + 1); 0x18 the filter path;
  * 0x19, 0x1A NR, NB on or off; 0x24 the spectrum speed by cat_spec_speed (0x2E byte 16 reads d0);
- * 0x26 d0 the TX tone, d1 the RX tone (d2, the stock's +0x230, not known: kept); 0x2A the XIT steps;
+ * 0x26 d0 the TX tone, d1 the RX tone, d2 the FM tone burst, the stock's +0x230 (0 off, 1 1750 Hz,
+ * 2 2135 Hz: L-Voice, settings-trace-2); 0x2A the XIT steps;
  * 0x21 the TUNE key, short for d0 0-1, long (a tune that keys TX) for 2 (stock 0x0805d29c, 0x08057618).
  * Returns how many were written to out. */
 enum cat_ctl { CAT_CTL_COMP, CAT_CTL_FILTER, CAT_CTL_NR, CAT_CTL_NB, CAT_CTL_SPEC_SPEED,
-               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_COUNT };
+               CAT_CTL_TONE_TX, CAT_CTL_TONE_RX, CAT_CTL_XIT, CAT_CTL_TUNE, CAT_CTL_TONE_BURST,
+               CAT_CTL_COUNT };
 struct cat_ctl_set { uint8_t ctl; int32_t v; };
-uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[2]);
+uint8_t cat_ctl_map(uint8_t cmd, int32_t v, struct cat_ctl_set out[3]);
 /* 0x24 d0 as the spectrum speed, and the speed as 0x2E byte 16: the stock's 31 - clamp(d0, 1, 30)
  * (0x0805829c) and 31 - speed (bw-cat-trace.md:32), so a set reads back clamped to 1-30; ours adds
  * d0 31 as off (speed 0), which reads back 31. */
@@ -207,6 +217,20 @@ enum cat_model { CAT_MODEL_PMR171 = 0, CAT_MODEL_TBR119, CAT_MODEL_Q900,
  * model has no such band. */
 uint8_t cat_band_from_wire(enum cat_model m, uint8_t n);
 
+/* bt-cat-ask: what each handler (0x00-0x67, after the stock's remap) does, so a frame from Bluetooth that
+ * changes, stores, keys, tunes or switches off waits for the owner's allow. A handler with no kind (0) counts
+ * as one that changes; test_btcat fails on it, and on a kind that says less than its handler does. */
+enum cat_kind {
+    CAT_K_NONE = 0,   /* not listed: a mistake, held as CAT_K_SET */
+    CAT_K_READ,       /* answers, changes nothing */
+    CAT_K_ECHO,       /* no handler here: the echo, or nothing */
+    CAT_K_GETSET,     /* d0 0 or no data reads, else sets */
+    CAT_K_SET,        /* changes, stores, keys or switches off */
+    CAT_K_TUNE,       /* the TUNE key: as SET, but a press that stops a tune always passes */
+    CAT_K_UNKEY       /* TX off: always passes */
+};
+enum cat_kind cat_kind_of(uint8_t handler);
+
 struct cat_ctx {
     const struct cat_radio_ops *ops;
     cat_parser_t                parser[CAT_IF_COUNT]; /* one per interface: bytes on
@@ -227,13 +251,14 @@ void cat_ctx_init(struct cat_ctx *c, const struct cat_radio_ops *ops,
  * the board's model. */
 void cat_ctx_set_model(struct cat_ctx *c, enum cat_model board, uint8_t id);
 /* tx-vu: whether a CAT mode set (0x0A) applies its mode: LSB and USB on any frequency (the operator's
- * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key sets it
- * (cat-modes: UHSDR's AM enable, off by default, only steers the Mode key's list); NFM wherever the radio can receive FM
- * (fm_path 1: UHSDR's I/Q shift on), whatever "FM on Mode" says, which only steers the Mode key
- * (tx-vu-2); the others as the radio's own enable says (enabled 1).  1 applies, 0 doesn't.
+ * choice; UHSDR's LSB/USB auto-select only steers the Mode key); AM always, as the Mode key, the channel screen's
+ * MODE step and channel recall set it (am-fm-always: UHSDR's AM enable is hidden and read by none of them); NFM wherever the radio has an FM path
+ * (fm_path 1: always on the PMR-171, whose mode set turns UHSDR's I/Q shift on for FM and AM, am-fm-translation), whatever
+ * "FM on Mode" says (hidden since fm-recall; read by nothing since am-fm-always) (tx-vu-2); CW and DIGI always (mode-hidden-cat, the owner, 22 Dec 2026: "CW on Mode" and
+ * "Digital on Mode" steer only the Mode key's list).  1 applies, 0 doesn't.
  * A 0x0A while keyed never reaches set_mode (tx-vu-2: the mode is not changed in TX, as the link's
  * SET and the Mode key do). */
-int cat_mode_applies(uint8_t cat_mode, int enabled, int fm_path);
+int cat_mode_applies(uint8_t cat_mode, int fm_path);
 
 /* cat-modes: the radio's modes as CAT 0x0A and the link's STATE_SET set them and CAT 0x0B and the
  * link's STATE read them back, one rule for both routes.  The glue maps UHSDR's demod modes to
@@ -248,7 +273,7 @@ int     cat_rsel_from_link(uint8_t link_mode, struct cat_rsel *s);
 uint8_t cat_rsel_to_cat(const struct cat_rsel *s);
 uint8_t cat_rsel_to_link(const struct cat_rsel *s);   /* docs/protocol.md: 0 LSB ... 6 DIGI-L, 7 DIGI-U */
 /* *want into *now when cat_mode_applies lets it and it differs: 1 when *now changed. */
-int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int enabled, int fm_path);
+int     cat_rsel_set(struct cat_rsel *now, const struct cat_rsel *want, int fm_path);
 
 /* Feed received bytes from one interface, into that interface's own parser; a
  * frame's reply goes out on the interface that completed it.  An iface outside

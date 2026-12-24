@@ -14,3 +14,11 @@ expander_status_t rfp_relay_startup(expander_t *ex, rfp_board_inputs_t *in, rfp_
     }
     return s;
 }
+
+int rfp_relay_apply(expander_t *ex, const rfp_board_inputs_t *in, uint8_t answer, rfp_board_t *b)
+{
+    const int r = rfp_board_apply(in, answer, b);
+    if (ex && b && rfp_board_known(b))
+        expander_relay_use(ex, expander_relay_wiring(b->model, b->a));
+    return r;
+}

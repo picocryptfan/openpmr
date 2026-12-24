@@ -1,0 +1,125 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * test_dec_glue: a packet's way from the decoder's queue to the links (push_rec) and the decoder's open and
+ * close, cut out of the fork's pmr171_dec_glue.c by the Makefile, with the real decrx. A packet that waited for
+ * room when the decoder was closed must not go out in place of the first one after it opens again. */
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+#include "decrx.h"
+#include "oproto.h"
+#include "arena.h"
+
+static struct decrx_ring R;
+static struct decrx D;
+static volatile bool tap_on, tap_fm;
+static volatile uint32_t tap_rate;
+static uint8_t open_mode, fail_mode, fail_cfg;
+static uint32_t open_rate, fail_rate;
+static void *S, *W;
+static struct arena *SA;
+static bool sstv_open(uint32_t r) { (void)r; return false; }
+static bool wefax_open(uint32_t r) { (void)r; return false; }
+static uint8_t wefax_cfg(void) { return 0; }
+static void sstv_send_close(void) { }
+static void UiSpectrum_Init(void) { }
+static void UiDriver_TextMsgClear(void) { }
+static void screen(void *user, char c) { (void)user; (void)c; }
+
+static int room, opens, heard, kiss, sent, bursts;
+static char last_open[32], last_kiss[32], last_sent[32];
+static void keep(char *to, const uint8_t *f, uint16_t n) { memcpy(to, f, n < 31u ? n : 31u); to[n < 31u ? n : 31u] = 0; }
+static void Pmr171Hop_FrameRx(const uint8_t *f, uint16_t n) { (void)f; (void)n; bursts++; }
+static int Pmr171Crypt_Open(const uint8_t *f, uint16_t n, uint8_t *out, uint16_t max, uint16_t *outn)
+{
+    opens++;
+    keep(last_open, f, n);
+    if (n > max || f[0] == '!') return 0;     /* "!": sealed for someone else */
+    memcpy(out, f, n);
+    *outn = n;
+    return 1;
+}
+static void Pmr171Aprs_FrameRx(const uint8_t *f, uint16_t n) { (void)f; (void)n; heard++; }
+static void Pmr171Oproto_KissOut(const uint8_t *f, uint16_t n) { kiss++; keep(last_kiss, f, n); }
+static int Pmr171Oproto_PushDecode(const struct oproto_msg *m)
+{
+    if (!room) return 0;
+    if (m->type == OP_PACKET) { sent++; keep(last_sent, m->u.packet.frame, m->u.packet.len); }
+    return 1;
+}
+#include DECFNS
+
+static int fails, checks;
+#define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %d: %s\n", __LINE__, #c); } } while (0)
+
+static void packet(const char *s)              /* as decrx_packet_rx queues it: port, flags, the frame */
+{
+    struct decrx_rec *r = &D.q[D.qh++ % DECRX_Q];
+    memset(r, 0, sizeof *r);
+    r->decoder = DECRX_DEC_PACKET;
+    r->len = (uint16_t)(2u + strlen(s));
+    memcpy(r->b + 2, s, strlen(s));
+}
+
+static void start(void)
+{
+    if (open_mode) dec_close();
+    room = 1;
+    dec_open(DECRX_APRS, DECRX_FS_SSB);
+    CHECK(open_mode == DECRX_APRS);
+    for (int i = 0; i < 9; i++) push_rec();
+    opens = heard = kiss = sent = bursts = 0;
+    last_open[0] = last_kiss[0] = last_sent[0] = 0;
+}
+
+int main(void)
+{
+    /* a packet that waits for room is opened, listed and sent as KISS once, then goes out */
+    start();
+    room = 0;
+    packet("FIRST");
+    push_rec(); push_rec(); push_rec();
+    CHECK(opens == 1 && heard == 1 && kiss == 1 && bursts == 1 && sent == 0);
+    room = 1;
+    push_rec();
+    CHECK(sent == 1 && !strcmp(last_sent, "FIRST") && opens == 1 && kiss == 1 && !decrx_peek(&D));
+    packet("SECOND");
+    push_rec();
+    CHECK(sent == 2 && !strcmp(last_sent, "SECOND") && opens == 2 && kiss == 2 && heard == 2);
+
+    /* closed while one waits, opened again: at once, and with another decoder in between */
+    for (int other = 0; other < 2; other++) {
+        start();
+        room = 0;
+        packet("OLD");
+        push_rec();
+        CHECK(opens == 1 && kiss == 1 && sent == 0);
+        dec_close();
+        if (other) { dec_open(DECRX_NAVTEX, DECRX_FS_SSB); CHECK(open_mode == DECRX_NAVTEX); push_rec(); dec_close(); }
+        dec_open(DECRX_APRS, DECRX_FS_SSB);
+        room = 1;
+        push_rec();
+        CHECK(sent == 0);                      /* the old one went with the close */
+        packet("NEW");
+        push_rec();
+        CHECK(opens == 2 && !strcmp(last_open, "NEW"));       /* through Crypt */
+        CHECK(heard == 2 && bursts == 2);                     /* the APRS list, the hop clock */
+        CHECK(kiss == 2 && !strcmp(last_kiss, "NEW"));
+        CHECK(sent == 1 && !strcmp(last_sent, "NEW"));
+        CHECK(!decrx_peek(&D));
+    }
+
+    /* the first one after is sealed for someone else: nothing goes out, the old one neither */
+    start();
+    room = 0;
+    packet("OLD");
+    push_rec();
+    dec_close();
+    dec_open(DECRX_APRS, DECRX_FS_SSB);
+    room = 1;
+    packet("!SEALED");
+    push_rec();
+    CHECK(opens == 2 && sent == 0 && kiss == 1 && !decrx_peek(&D));
+
+    printf("test_dec_glue: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+}

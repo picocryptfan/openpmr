@@ -17,6 +17,7 @@
 extern uint8_t pmr171_bt_vol, pmr171_bt_mic, pmr171_bt_music_vol;
 
 /* Main loop: the state machine, the received bytes, the settings. */
+int     Pmr171Bt_RxEmpty(void);                 /* page-roll: 1: no byte waits for the main loop */
 void    Pmr171Bt_Poll(void);
 /* enum bt_family: 0 probing, 1 family A, 2 family B, 3 moved to 115200 (set up
  * at the next boot), 4 not detected.  Read-only. */
@@ -39,6 +40,10 @@ int     Pmr171Bt_MicAsking(void);
 void    Pmr171Bt_MicShown(uint32_t now);
 int     Pmr171Bt_MicAnswer(int allow, uint32_t press_ms, int hold, uint32_t now);
 void    Pmr171Bt_MicDrop(void);
+/* bt-cat-ask: the same prompt and allow for CAT and KISS from Bluetooth. Allowed: 1 once the owner allowed this
+ * connection; else 0, and the radio asks. KissHeld: 1 while a KISS byte from Bluetooth runs without it. */
+int     Pmr171Bt_Allowed(void);
+int     Pmr171Bt_KissHeld(void);
 /* firmware/cat's A5 parser on CAT_IF_BT (pmr171_cat_glue.c): 1 while in a frame. */
 int     Pmr171Cat_BtFeed(uint8_t b);
 void    Pmr171Cat_BtGone(void);   /* the module's DISCONNECT: a CAT key-up on Bluetooth ends */

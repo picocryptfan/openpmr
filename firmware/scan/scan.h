@@ -70,4 +70,6 @@ void scan_set_priority(struct scan *s, const struct scan_target *p);
  * which sets none). */
 void scan_set_priority_mem(struct scan *s, uint16_t mem);
 struct scan_out scan_step(struct scan *s, const struct scan_in *in);
+/* True while a PTT stop would retune: on the priority channel, the operator not hearing it (recall-keyed-4). */
+bool scan_ptt_returns(const struct scan *s);
 #endif

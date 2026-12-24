@@ -8,6 +8,8 @@
 #include "power_key.h"
 
 volatile pmr171_diag_t pmr171_diag __attribute__((used));
+static uint8_t pk_down;   /* keys-fix: the Power key down, once released since power-on */
+int Pmr171Power_KeyDown(void) { return pk_down; }
 
 void Pmr171Power_HoldEarly(void)
 {
@@ -59,6 +61,7 @@ int Pmr171Power_Poll(void)
     }
     int pressed = (PMR171_FULL_POWER_KEY_PORT->IDR & PMR171_FULL_POWER_KEY_PIN) == 0;
     int off = power_key_step(&key, pressed, now - last);
+    pk_down = (uint8_t)(pressed && key.seen_released);   /* the power-on press gives no short */
     last = now;
     pmr171_diag.polls++;
     pmr171_diag.power_key = (uint32_t)pressed | (uint32_t)key.seen_released << 8

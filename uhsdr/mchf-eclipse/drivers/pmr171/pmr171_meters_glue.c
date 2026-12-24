@@ -65,7 +65,13 @@ uint16_t Pmr171Meters_Read(uint8_t adc, uint8_t ch)
 int Pmr171Meters_Tick(uint32_t ms)
 {
     meters_t *m = Pmr171Meters_State();
-    if (!meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate))
+    static uint32_t reads_seen;   /* pa-record: each new good battery read to the last key-up's supply */
+    const bool avg = meters_tick(m, ms, Pmr171Meters_ReadCount, (uint16_t)ts.voltmeter_calibrate);
+    if (m->bat_reads != reads_seen) {
+        reads_seen = m->bat_reads;
+        meters_txlast_supply(&pmr171_txlast, meters_battery_10mv(m->b, m->bat_last, (uint16_t)ts.voltmeter_calibrate));
+    }
+    if (!avg)
         return false;
     bool changed = pwmt.voltage != m->battery_10mv;
     pwmt.voltage = m->battery_10mv;
@@ -96,10 +102,10 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     /* the shown SWR's trim for the stock's band index (x1 when never imported or in no band, the cautious side) */
     const uint32_t tx_hz = RadioManagement_GetTXDialFrequency();
     uint8_t band = Pmr171EepromCal_BandIndex(tx_hz);
-    /* tx-vu-2: UHSDR's coupling table ends at 60 MHz (radio_management.c, mchf_rf_coupling); above it no
-     * band's factor is left over from the last band tuned: x1 (a key-up there is refused, 59).
-     * tx-vu-3: the band from the TX dial, as refusal 59 checks it, not ts.coupling_band (the LO's) */
-    const uint8_t coupling = eepromcal_cpl_factor(tx_hz, swrm.coupling_calc, SWR_COUPLING_DEFAULT);
+    /* tx-vu-2: the coupling table ends at 60 MHz; above it no band's factor is left over from the last
+     * band tuned: x1 (a key-up there is refused, 59). tx-vu-3: the band from the TX dial, as refusal 59
+     * checks it, not ts.coupling_band (the LO's). stock-cpl: the chip's factor for the stock's band */
+    const uint8_t coupling = Pmr171EepromCal_CouplingFactor(tx_hz);
     /* tx-vu-4: the forward trim of the band the drive comes from (shown), and between bands the other
      * neighbour's too: the SWR trip takes the larger SWR, the watt limit the larger forward watts */
     uint16_t trim, trim_other;
@@ -117,7 +123,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     swrm.rev_dbm = m->pwr.rev_dbm;
     if (ts.txrx_mode == TRX_MODE_TX) {   /* tx-meter: the key-up's peaks and the drive at the forward peak */
         const meters_drive_t d = {
-            .step = (uint8_t)(ts.power_level < PMR171_POWER_STEPS ? PMR171_POWER_STEPS - ts.power_level : 0u),
+            .step = (uint8_t)(ts.power_level < PMR171_POWER_STEPS ? RadioManagement_PowerStepUse((uint8_t)(PMR171_POWER_STEPS - ts.power_level)) : 0u),
             .dac1 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_1),
             .dac2 = (uint16_t)HAL_DAC_GetValue(&hdac, DAC_CHANNEL_2),
             .factor_x1000 = (uint16_t)(ts.tx_power_factor > 65.0f ? 65535u : ts.tx_power_factor * 1000.0f + 0.5f),
@@ -138,7 +144,8 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->loop_fwd_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1 */
+    Pmr171TxCarrier_Reading(m->loop_fwd_w, m->loop_fit_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1;
+                                                              * pwr-watts-up-2: meter-fit's watts at x1 with power in watts */
     return true;
 }
 

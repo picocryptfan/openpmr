@@ -9,7 +9,26 @@ const Table = require('../settings-table.js');
 const { DemoRadio } = require('../demo.js');
 
 test('web/settings-table.js is up to date with settings.c (node tools/settings-table.js writes it again)', () => {
-  assert.equal(fs.readFileSync(Gen.OUT, 'utf8'), Gen.build());
+  assert.ok(Gen.upToDate(fs.readFileSync(Gen.OUT, 'utf8')), 'node tools/settings-table.js');
+});
+
+test('the drift check passes on a checkout with CRLF line endings (#77 round 4)', () => {
+  const want = Gen.build();
+  assert.ok(Gen.upToDate(want.replace(/\n/g, '\r\n'), want));
+  assert.ok(!Gen.upToDate(want.replace('Brightness', 'Brightnes'), want), 'a real change still fails it');
+});
+
+test('fix-344-5: the rows whose range is live (settings.c row_lo, row_hi) are marked; a new one is marked, one the tool can\'t read fails', () => {
+  const src = fs.readFileSync(require.resolve('../../firmware/settings/settings.c'), 'utf8');
+  const hdr = fs.readFileSync(require.resolve('../../firmware/settings/settings.h'), 'utf8');
+  const id = label => Table.rows.find(r => r[4] === label)[0], live = text => { const m = { exports: {} }; Function('module', 'globalThis', text)(m, {}); return m.exports.live.slice().sort(); };
+  assert.deepEqual(Table.live.slice().sort(), [id('Tune power'), id('Point step')].sort());
+  const at = 'row == ST_R_PT_STEP ?';
+  assert.equal(src.split(at).length, 2, 'row_hi has its Point step case');
+  assert.deepEqual(live(Gen.generate(src.replace(at, '(row == ST_R_PT_STEP || ST_R_MIC_GAIN == row) ?'), hdr)), [id('Tune power'), id('Point step'), id('Mic gain')].sort(), 'a new case is marked');
+  assert.throws(() => Gen.generate(src.replace(at, 'row >= ST_R_PT_STEP ?'), hdr), /live range/, 'a row test other than == fails');
+  assert.throws(() => Gen.generate(src.replace(at, 'r->key == 3 ?'), hdr), /live range/, 'a range by another field fails');
+  assert.throws(() => Gen.generate(src.replace('row_lo(row, &st_table[row])', 'other_lo(row, &st_table[row])'), hdr), /live range/, 'st_lo by another function fails');
 });
 
 test('the demo has every group and row of settings.c, with the radio\'s ids, kinds, flags, labels and ranges', () => {

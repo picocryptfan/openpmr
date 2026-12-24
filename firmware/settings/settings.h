@@ -74,7 +74,7 @@ enum st_row {
     ST_R_BEEP, ST_R_BEEP_HZ, ST_R_AF_VOL, ST_R_VOL_MAX, ST_R_HVOL, ST_R_LINEOUT, ST_R_BASS, ST_R_TREBLE,    /* 2 Sound */
     ST_R_EQ500, ST_R_EQ1K, ST_R_EQ2K, ST_R_BT_VOL, ST_R_BT_MIC, ST_R_BT_MUSIC,
     ST_R_TXLOCK, ST_R_TXRANGE, ST_R_REGION, ST_R_SWR,                                  /* 3 Transmit */
-    ST_R_WATT, ST_R_PA_TEMP, ST_R_METER_SCALE, ST_R_PT_SLOT, ST_R_PT_POINT, ST_R_PT_STEP, ST_R_PT_WATTS, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN, ST_R_TX_COMP,
+    ST_R_WATT, ST_R_PA_TEMP, ST_R_METER_SCALE, ST_R_PWR_W, ST_R_LOW_POWER, ST_R_PT_SLOT, ST_R_PT_POINT, ST_R_PT_STEP, ST_R_PT_WATTS, ST_R_PT_SAVE, ST_R_TOT, ST_R_TUNE_PWR, ST_R_MIC_SRC, ST_R_MIC_GAIN, ST_R_LINE_GAIN, ST_R_TX_COMP,
     ST_R_TX_BASS, ST_R_TX_TREBLE, ST_R_TX_EQ500, ST_R_TX_EQ1K, ST_R_TX_EQ2K, ST_R_VOX, ST_R_VOX_LEVEL, ST_R_MIC_TYPE, ST_R_TX_FILTER, ST_R_SSB_TXF, ST_R_AM_TXF, ST_R_MUTE_LO_TX,   /* menu-out-fix-5 */
     ST_R_STEP, ST_R_RF_GAIN, ST_R_AGC, ST_R_AGC_THRESH, ST_R_NB, ST_R_NB_TIME, ST_R_NR, ST_R_NR_TYPE, ST_R_LMS_GAIN,   /* 4 Receive */
     ST_R_NOTCH_W, ST_R_EDGE_SSB_LO, ST_R_EDGE_SSB_HI, ST_R_EDGE_CW_LO, ST_R_EDGE_CW_HI, ST_R_BAND_PULL, ST_R_OOB_KEEP,
@@ -84,6 +84,7 @@ enum st_row {
     ST_R_CW_PRACTICE, ST_R_CW_BREAKIN, ST_R_FDV_MODE, ST_R_FDV_SQL, ST_R_FDV_LVL,   /* settings-move-8 */
     ST_R_FT8, ST_R_FT8_WD, ST_R_OLIVIA_PAIR, ST_R_OLIVIA_CENTRE, ST_R_DECODER, ST_R_MODE, ST_R_WEFAX_LPM, ST_R_WEFAX_IOC,   /* settings-move-7 */
     ST_R_FT8_STATION,   /* settings-move-8: a text row */
+    ST_R_JS8_INFO,      /* js8-keypad: a text row, 997-1011 */
     ST_R_CW_OFFSET, ST_R_BEACON_ON, ST_R_BEACON_MODE, ST_R_BEACON_DOT, ST_R_KOCH_ON, ST_R_KOCH_LESSON, ST_R_KOCH_WPM, ST_R_KOCH_EFF, ST_R_LSB_USB, ST_R_CW_BLOCK, ST_R_AM_ON, ST_R_CW_ON, ST_R_DIGI_ON, ST_R_CWD_NOISE, ST_R_CWD_SPIKE, ST_R_CWD_3G, ST_R_CWD_SNAP, ST_R_CWD_LED, ST_R_FM_MODE_ON, ST_R_SAM_ON,   /* menu-out-fix, menu-out-fix-5 */
     ST_R_SCAN_RANGE, ST_R_SCAN_FROM, ST_R_SCAN_TO, ST_R_SCAN_ON_SIG, ST_R_SCAN_WAIT,   /* 6 Scan */
     ST_R_SCAN_TIME, ST_R_SCAN_LEVEL, ST_R_SCAN_PRIO,
@@ -119,6 +120,8 @@ extern const st_group_t st_groups[ST_GROUPS];
 
 /* A stored value forced into the row's range. */
 int32_t st_clamp(unsigned row, int32_t v);
+int32_t st_lo(unsigned row);   /* fix-214-lo: the live range st_clamp keeps, for the link to advertise */
+int32_t st_hi(unsigned row);
 /* The RX filter model's name for an id, or NULL: the fork's model table (Pmr171_ModelName, keyed by the model id),
  * defined by the glue. This weak default, for a host build without it, names none. */
 const char *st_model_name(unsigned id);
@@ -135,6 +138,12 @@ char st_text_step(char c, int dir);
 void st_text(unsigned row, int32_t stored, char *buf, size_t n);
 /* One step (dir > 0 up as shown): a choice wraps, a number moves by its step and stops at its ends. */
 int32_t st_step(unsigned row, int32_t stored, int dir);
+/* steps-30-fix-4: the board's top power step for its variant and mode, the glue's RadioManagement_PowerStepTop;
+ * 0 (the weak default): Tune power's own 30 */
+int32_t st_step_top(void);
+/* pwr-watts-top30: the power table point's top step, the board's in every mode (the glue's Pmr171EepromCal_StepTop(0));
+ * 0 (the weak default): the row's own 30 */
+int32_t st_point_step_top(void);
 /* settings-g7-10: the hop rates the hop glue takes (1 2 4 5 8 10 20 25 40 50 a second): dir 0 the rate at or below v, else the next one up or down */
 int32_t st_hop_rate(int32_t v, int dir);
 /* the hop step in kHz, the knob's step for Hop start and Hop end: the hop glue's; a weak 25 here when no glue links (host tests) */

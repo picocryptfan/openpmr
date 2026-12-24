@@ -28,6 +28,12 @@ import subprocess
 import sys
 import time
 
+_TOOLS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tools")
+testguard = None                    # the script copied out of the repository
+if os.path.isfile(os.path.join(_TOOLS, "testguard.py")):
+    sys.path.insert(0, _TOOLS)
+    import testguard  # noqa: E402
+
 FORMAT = "openpmr-hw-dump 1"
 
 # Shared with tools/swd/run.py: test_hw_dump.py holds them equal.
@@ -192,14 +198,30 @@ def other_openocd():
     return found
 
 
+def openocd_exe():
+    """The first openocd on PATH; in a test only its stand-in (tools/testguard.py)."""
+    if testguard:
+        try:
+            exe = testguard.exe("openocd")
+        except testguard.Refused as e:
+            raise Refused(str(e))
+    elif "pytest" in sys.modules or any(os.environ.get(m) for m in ("PYTEST_CURRENT_TEST", "PYTEST_VERSION", "OPENPMR_TEST")):
+        raise Refused("in a test, and tools/testguard.py is not there: the real openocd is never run")
+    elif os.environ.get("OPENPMR_REAL") != "1":
+        raise Refused("tools/testguard.py is not there to tell a test from a real run: run it from the whole "
+                      "repository, or set OPENPMR_REAL=1 on this command for the real radio")
+    else:
+        exe = shutil.which("openocd")
+    if not exe:
+        raise RunError("openocd isn't on PATH: install it as development/hw-dump/README.md says")
+    return exe
+
+
 def openocd(cmds, title, st):
     for c in cmds:
         if not allowed(c):
             raise Refused("not sent: %r isn't on the read-only allowlist" % c)
-    exe = shutil.which("openocd")
-    if not exe:
-        raise RunError("openocd isn't on PATH: install it as development/hw-dump/README.md says")
-    argv = [exe] + openocd_cfg(st.args.probe_type)
+    argv = [openocd_exe()] + openocd_cfg(st.args.probe_type)
     for c in cmds:
         argv += ["-c", c]
     t0 = time.monotonic()

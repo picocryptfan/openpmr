@@ -153,6 +153,12 @@ void um_ft8_order(const um_ft8_line_t *l, unsigned n, unsigned sort, uint8_t *id
     }
 }
 
+unsigned um_stage_row(unsigned step, unsigned sel_row, unsigned rows)
+{
+    if (sel_row >= rows) return step;
+    if (step == 0u) return sel_row;
+    return step <= sel_row ? step - 1u : step;
+}
 void um_ft8_row(char *buf, size_t n, const um_ft8_line_t *l)
 {
     snprintf(buf, n, "%3d %4u %s", (int)l->snr, (unsigned)l->hz, l->text ? l->text : "");
@@ -213,7 +219,7 @@ static um_out_t pass(unsigned key, int is_long)
     if (e)
     {
         const unsigned a = is_long ? e->l : e->s;
-        o.covers = a == UK_A_APPS || a == UK_A_ENTRY || a == UK_A_PANEL || a == UK_A_RIT;
+        o.covers = a == UK_A_APPS || a == UK_A_ENTRY || a == UK_A_PANEL || a == UK_A_RIT || a == UK_A_CHANNELS;
         o.tx = is_long && e->ltx;
     }
     return o;
@@ -490,6 +496,26 @@ um_dial_t um_dial_start(unsigned mode, unsigned region, uint32_t hz, const uint3
     d.sb = r->sb;
     d.width = r->sb == UM_SB_FM ? 0u : (uint16_t)UM_DIAL_BW;
     return d;
+}
+
+const char *um_side(int lsb) { return lsb ? "-L" : "-U"; }
+
+int um_strip_fit(const int *w, unsigned n, const uint8_t *drop, unsigned nd, int room, uint32_t *keep)
+{
+    *keep = 0;
+    for (unsigned i = 0; i < n; i++)
+        if (w[i] > 0) *keep |= 1u << i;
+    for (unsigned d = 0;; d++) {
+        int sum = 0, k = 0;
+        for (unsigned i = 0; i < n; i++)
+            if (*keep & (1u << i)) { sum += w[i]; k++; }
+        const int g = k > 1 ? (room - sum) / (k - 1) : 7;
+        if (sum <= room && g >= 3)
+            return g < 7 ? g : 7;
+        if (d >= nd)
+            return 3;   /* nothing more may leave: the caller's text() cuts at the end */
+        *keep &= ~(1u << drop[d]);
+    }
 }
 
 void um_dial_leave(unsigned mode, unsigned region, uint32_t hz, uint32_t *mem)

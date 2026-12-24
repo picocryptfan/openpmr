@@ -14,6 +14,7 @@
 #ifndef PWRTAB_H
 #define PWRTAB_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "eepromcal.h"
 
@@ -23,16 +24,28 @@
 #define PWRTAB_DW_MASK  0x07FFu
 #define PWRTAB_DW_MAX   2047u  /* 204.7 W */
 
+/* Q3: what the set figure means. Steady (FM, and CW, the digital modes and TUNE): the carrier. SSB:
+ * the peak. AM: the peak, the carrier a quarter of it. The kinds past AM read the table as steady and
+ * differ only in their drive ratio (pwrtab_model_t.drive_x10000). */
+/* pwr-watts-top30: FM and FM's tune key-up are kinds of their own, so the drive holds them to FM's step top
+ * (pwrtab_kind_top); they read the table as steady, FM at FM's drive and FM's tune at TUNE's. */
+typedef enum { PWRTAB_K_STEADY = 0, PWRTAB_K_SSB, PWRTAB_K_AM, PWRTAB_K_CW, PWRTAB_K_DIGI, PWRTAB_K_TUNE,
+               PWRTAB_K_FM, PWRTAB_K_FM_TUNE, PWRTAB_KINDS } pwrtab_kind_t;
+
 /* The model's figures, keyed by model id and board variant as the receive filters are. */
 typedef struct {
     uint8_t model, variant;             /* variant EEPROMCAL_ANY_VARIANT: every variant */
     const uint16_t *row_ids;            /* EEPROMCAL_HFP_SLOTS store ids of the drive rows, 0 for none */
     uint16_t store_first;               /* the settings store's first id; PWRTAB_POINTS per slot with a row */
     uint8_t floor_step;                 /* the lowest step the drive uses */
-    uint8_t steps;                      /* the highest step a point may hold */
     uint16_t set_min_dw, set_max_dw;    /* the set figure's range, 0.1 W */
     uint16_t anchor_min_dw;             /* points under this are not used for the drive (the meter is not trusted there) */
     uint16_t rise_x1000;                /* the top rule: a point under this / 1000 x the one below is "not rising enough" */
+    uint16_t drive_x10000[PWRTAB_KINDS];           /* per kind (pwrtab_kind_t): the table's drive x this / 10000, so the set
+                                         * figure is that kind's watts on a table measured on FM; 10000 = FM's */
+    uint16_t hold_dw;                   /* pwr-hold-20: the hold, 0.1 W, 0 none: with power in watts, no drive past the
+                                         * table's point at this figure on any band, and the setting refuses more */
+    uint8_t hold_until_current;         /* 1: the hold is lifted once a supply current reading exists (pwrtab_hold_dw) */
 } pwrtab_model_t;
 
 typedef enum {
@@ -44,9 +57,6 @@ typedef enum {
     PWRTAB_BADARG       /* a model not in the table, a slot with no row, a set figure out of range */
 } pwrtab_status_t;
 
-/* Q3: what the set figure means. Steady (FM, CW, the digital modes): the carrier. SSB: the peak.
- * AM: the peak, the carrier a quarter of it. */
-typedef enum { PWRTAB_K_STEADY = 0, PWRTAB_K_SSB, PWRTAB_K_AM } pwrtab_kind_t;
 
 /* A slot's points, checked: sorted by step, the ones under anchor_min_dw left out. */
 typedef struct {
@@ -65,6 +75,12 @@ typedef struct {
     uint8_t top_step;                   /* the slot's top (0 when not measured) */
     uint16_t top_dw;                    /* its watts, peak terms (Q1's "14 W MAX") */
     float peak_dw, carrier_dw;          /* Q3: the peak and the carrier the drive gives, 0.1 W (SSB: no carrier, 0) */
+    uint8_t lower;                      /* review-66 finding 1: a lower level was asked for (pwrtab_tx_factor_cap) */
+    uint8_t capped;                     /* and its step's factor was the lower: the drive is that step's */
+    uint16_t hold_dw;                   /* pwr-hold-20 (pwrtab_tx_factor_held): the hold in force, 0 none */
+    uint8_t held;                       /* the setting was over it: the drive is the hold's */
+    float hold_step;                    /* the slot's step at the hold's point, fractional; 0 not measured */
+    uint8_t mode_top;                   /* pwr-watts-top30: the kind's step top (pwrtab_kind_top), 0 not known */
 } pwrtab_drive_t;
 
 /* The model's row, or NULL for a model not in the table. */
@@ -84,14 +100,49 @@ uint16_t pwrtab_pack(uint8_t step, uint16_t dw);
 int pwrtab_unpack(uint16_t v, uint8_t *step, uint16_t *dw);
 /* The link's rows: one field of a point set in place; 0 done, -1 out of range (step past the
  * model's steps, watts past PWRTAB_DW_MAX). Step 0 empties the point. */
-int pwrtab_set_step(const pwrtab_model_t *m, uint16_t *v, uint8_t step);
+/* pwr-watts-top30: the highest step a point may hold on variant: the board's top step,
+ * eepromcal_step_top(model, variant, 0) (30 on A 2, 25 on the others); 0 for no model. */
+uint8_t pwrtab_steps(const pwrtab_model_t *m, uint8_t variant);
+/* The step top the drive holds kind to: FM's (eepromcal_step_top(model, variant, 1)) for PWRTAB_K_FM and
+ * PWRTAB_K_FM_TUNE, else the board's. */
+uint8_t pwrtab_kind_top(uint8_t model, uint8_t variant, pwrtab_kind_t kind);
+int pwrtab_set_step(const pwrtab_model_t *m, uint8_t variant, uint16_t *v, uint8_t step);
 int pwrtab_set_dw(uint16_t *v, uint16_t dw);
+
+/* pwr-watts (#53 review point 2; review of 0c30e230 on #66, blocking 2): a point's step and watts are edited in
+ * the edit alone, as often as the keys set them, and stored only by pwrtab_edit_save (the Save point row): what
+ * the screen shows, both halves as one u16, never per key press. An edit opens from the stored point; have marks
+ * the halves set since. */
+#define PWRTAB_EDIT_STEP 1u
+#define PWRTAB_EDIT_DW   2u
+typedef struct { uint8_t step; uint16_t dw; uint8_t have; } pwrtab_edit_t;   /* have: PWRTAB_EDIT_* set so far */
+void pwrtab_edit_open(pwrtab_edit_t *e, uint16_t v);
+/* half PWRTAB_EDIT_STEP or PWRTAB_EDIT_DW set to val in the edit. -1: out of range (pwrtab_set_step's,
+ * pwrtab_set_dw's limits), nothing changes; 0: held. The store is never written here. */
+int pwrtab_edit_set(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, uint8_t half, uint16_t val);
+/* The edit stored: step 0 empties the point (0), else its step and watts as one u16; the edit opens again from
+ * it. 1: written. -1: a step with 0.0 W (the watts never set) or a bad argument: nothing written. */
+int pwrtab_edit_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, uint16_t *store);
+/* #66 round 7 (Aram's review of 8008eb39, point 1 and 2): the Save point row, on the radio's page and over the link.
+ * tx_busy (TX on or asked for) refuses it first, the edit kept; store NULL: no table on the band; edit_on 0: nothing
+ * changed; else pwrtab_edit_save. */
+#define PWRTAB_SAVE_DONE   1           /* stored */
+#define PWRTAB_SAVE_SAME   0           /* nothing changed to save */
+#define PWRTAB_SAVE_NONE  (-1)         /* no power table on this band */
+#define PWRTAB_SAVE_WATTS (-2)         /* a step with 0.0 W: set the watts first */
+#define PWRTAB_SAVE_BUSY  (-3)         /* not while transmitting */
+int pwrtab_point_save(const pwrtab_model_t *m, uint8_t variant, pwrtab_edit_t *e, int edit_on, int tx_busy, uint16_t *store);
 
 /* A slot's PWRTAB_POINTS stored points checked: the top by the 0.3 dB rule (walking up from the
  * anchor, the first of two points in a row each under rise_x1000 over the point below ends it; the
  * top is the point below them), never past the first point of the highest reading; rising up to the top. Points past the top are not checked (a PA at
  * its limit reads flat there) and the drive never uses them. */
-void pwrtab_check(const pwrtab_model_t *m, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
+void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[PWRTAB_POINTS], pwrtab_slot_t *out);
+
+/* tuner-floor: the lowest set figure, 0.1 W rounded up, that drives slot at floor_step or more by its points pts, on
+ * kind; 0 with no floor, a slot not measured or refused, or a floor past the slot's top. */
+uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
+                         pwrtab_kind_t kind, uint8_t floor_step);
 
 /* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
 float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw);
@@ -104,4 +155,87 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
                              const uint16_t pts[PWRTAB_POINTS], pwrtab_kind_t kind, uint16_t set_dw,
                              uint8_t user_step, pwrtab_drive_t *out);
 
+/* pwr-watts: the drive factor sent for the power setting in watts (PWR-W, docs/reports/pwr-watts.md).
+ * tab: the store's points, a row per slot with a drive row (pwrtab_row). set_dw 0: PWR-W off, the
+ * user's step as before (eepromcal_hfp_factor at eepromcal_hfp_step(user_step, range)); a slot with
+ * no row in the table takes the same. Else pwrtab_drive on the slot: PWRTAB_OK and PWRTAB_MAX its
+ * factor, never past the slot's top (Q1); PWRTAB_UNMEASURED the user's step's (Q2: the step as today
+ * until the band is measured); PWRTAB_FALLING, PWRTAB_NOFACTOR, PWRTAB_BADARG refused. other: the
+ * neighbour slot between bands (EEPROMCAL_NO_BAND none): never above what it gives for the same
+ * setting. Every factor is eepromcal_hfp_factor's, so its 0.55 ceiling and the per-band cap
+ * (eepromcal_drive_cap, cap-80m) hold. 1 and *f; 0 refused, *f 0. out (or NULL): the slot's drive. */
+int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                     const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                     pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out);
+/* pwr-watts: the FM loop's target from 28 MHz, in watts: the carrier the table gives for the setting
+ * (the setting, or the slot's top past it), never above max_w (the stock's own target at step 25).
+ * step_w (the stock's step x 20 / 25) when PWR-W is off (set_dw 0), or d not measured or refused. */
+/* review-66 finding 1: as pwrtab_tx_factor, with cap_step a lower level asked for (0 none): the PA
+ * temperature step-down while keyed, the SWR sweep's and the tuner's carriers, the user's own tune power,
+ * AM's hold at step 2. The factor is the lower of the setting's and cap_step's (eepromcal_hfp_step(cap_step)
+ * on the slot, and on other when known); cap_step's factor not known: refused. out->lower set. */
+int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                         const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                         pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step,
+                         float *f, pwrtab_drive_t *out);
+/* With d->lower (a lower level asked for), never above step_w either. #66 round 7: with power in watts and the
+ * table refused (PWRTAB_FALLING, NOFACTOR, BADARG: a bad point saved while keyed), 0 W (the loop lowers), never step_w. */
+float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w);
+/* fix-66-2 (review-protect finding 1): the 28 MHz FM loop's cap step. step_cap (the lower of the step set and the
+ * step in effect) where pwrtab_loop_target_w gives step_w; with power in watts, the drive's step rounded up, at most
+ * the slot's top, at least 1, and with d->lower never above step_cap. #66 round 7: with power in watts and the table
+ * refused, 1 (the lowest), never step_cap. */
+uint8_t pwrtab_loop_cap_step(const pwrtab_drive_t *d, uint16_t set_dw, uint8_t step_cap);
+/* pwr-watts-up-2: 1 when pwrtab_loop_target_w gives the table's watts (power in watts, measured, not refused):
+ * the loop then reads meter-fit's watts at x1, which the table's outside-meter watts match; else 0, the stock's F */
+int pwrtab_loop_fit(const pwrtab_drive_t *d, uint16_t set_dw);
+
+/* pwr-hold-20 (docs/reports/power-watts.md §4; the owner's Q9 and Q11, 16 Dec 2026): until a supply current
+ * reading exists, no key-up past the model's hold_dw on any band. No reading exists: the radio has no current
+ * sensor and no reading has been taken (Q8), so PWRTAB_CURRENT_READ is 0 and nothing lifts the hold today. */
+#define PWRTAB_CURRENT_READ 0
+#define PWRTAB_HOLD_NOTE    40u         /* room for pwrtab_hold_refused's note */
+/* fix-66-8 (the owner, 17 Dec 2026): power in watts' top per band, 0.1 W, keyed by model id, board variant and
+ * the drive's band index (eepromcal_band_index_tx), as the receive filters are. 0 or no row: not measured, so watts
+ * mode is off on that band and the power steps set the power, as with the setting at steps. */
+typedef struct {
+    uint8_t model, variant, band;
+    uint16_t top_dw;
+} pwrtab_top_t;
+uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band);
+/* The figure the band runs on: 0 (steps) where its top is 0, else set_dw, never past the top. */
+uint16_t pwrtab_watts_set(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw);
+/* The power in watts setting's help on a band with top 0; NULL where watts mode is used. */
+const char *pwrtab_watts_note(uint8_t model, uint8_t variant, uint8_t band);
+/* fix-66-9 (Aram, 17 Dec 2026): the step shown as "STEP n, NOT MEASURED", 0 for none. With watts set (set_dw):
+ * every band whose top is 0 (6 m, 2 m, 70 cm: it runs on steps), and a band in watts mode whose drive point isn't
+ * measured (watts_unmeasured, from the drive). */
+uint8_t pwrtab_unmeasured_step(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw, uint8_t step,
+                               int watts_unmeasured);
+/* The hold in force, 0.1 W: m's hold_dw, or 0 (none) for no model, or once current_read when the hold waits on it. */
+uint16_t pwrtab_hold_dw(const pwrtab_model_t *m, int current_read);
+/* The power in watts setting's refusal: NULL for steps (0) or a figure at or under the hold, else the note
+ * ("20 W MAX UNTIL SUPPLY CURRENT IS READ", the figure from hold_dw) in buf. */
+const char *pwrtab_hold_refused(const pwrtab_model_t *m, int current_read, uint16_t set_dw, char *buf, size_t n);
+/* As pwrtab_tx_factor_cap, the set figure held to the hold: the drive never past the table's point at the hold
+ * on any band (a stored figure over it, kept from before the hold, runs at the hold). out->hold_dw, held and
+ * hold_step set; pwrtab_loop_cap_step then keeps the 28 MHz loop's cap step at or under hold_step. Steps (set_dw 0)
+ * and a band not measured run on the user's step as before: the hold has no watts there. */
+/* Review of 0c30e230 on #66, blocking 1: with power in watts set (set_dw not 0), the slot's table as the
+ * key-up would use it (held as pwrtab_tx_factor_held holds it): PWRTAB_FALLING, PWRTAB_NOFACTOR or
+ * PWRTAB_BADARG when pwrtab_drive refuses it, and the key-up is refused, in every mode (the 28 MHz FM loop
+ * would fall back to the power step's watts). PWRTAB_OK otherwise: steps, a slot with no row, a table
+ * not measured (Q2: the step) and a usable table. */
+pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                                  const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, pwrtab_kind_t kind,
+                                  uint16_t set_dw, uint8_t user_step, int current_read);
+int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
+                          const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
+                          pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
+                          float *f, pwrtab_drive_t *out);
+/* pwr-hold-20 (the owner's Q10 yes, 16 Dec 2026): AM's hold at am_step (UHSDR's max_am_power) as a cap step: kept
+ * in steps (set_dw 0), lifted with power in watts, where AM's set figure is the peak and the carrier a quarter of
+ * it (pwrtab_table_dw). 0: no cap. A band not measured still takes the user's step, which the caller holds at
+ * AM's step. */
+uint8_t pwrtab_am_hold_step(uint16_t set_dw, uint8_t am_step);
 #endif

@@ -44,8 +44,9 @@ uint64_t cryptlink_unix_ms(unsigned y, unsigned mo, unsigned d, unsigned h, unsi
 /* A frame to send (AX.25, no FCS): Crypt off, copied as it is; on, sealed (out may be f). The length or CL_REFUSED_*. */
 int  cryptlink_send(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out, size_t max);
 /* A received frame: CL_RX_PASS with *outn bytes to hand on (opened, or as heard), or CL_RX_DROP.
- * Its kind (enum cryptdata_kind) in *kind. A sealed frame for others, a bad tag, a replay and,
- * with sealed only, a clear frame are dropped; one under a key not held is handed on as heard. */
+ * Its kind (enum cryptdata_kind) in *kind. A sealed frame for others, a bad tag and a replay are
+ * dropped. A clear frame and one under a key not held are handed on as heard, or dropped with sealed
+ * only, which hands on nothing it didn't open with a held key. */
 int  cryptlink_recv(struct cryptlink *c, const uint8_t *f, size_t n, uint8_t *out, size_t max,
                     size_t *outn, uint8_t *kind);
 /* CRYPT_STATE's fields. */

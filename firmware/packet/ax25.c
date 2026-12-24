@@ -234,16 +234,25 @@ static bool get_addr(const uint8_t *p, struct ax25_addr *a)
     return true;
 }
 
-bool ax25_decode(const uint8_t *p, size_t n, struct ax25_frame *f)
+size_t ax25_addr_len(const uint8_t *p, size_t n)
 {
-    memset(f, 0, sizeof *f);
     size_t na = 0;
     while (1) {                                         /* address groups until the extension bit */
-        if (7u * (na + 1u) > n || na >= 2u + AX25_DIGI_MAX) return false;
+        if (7u * (na + 1u) > n || na >= 2u + AX25_DIGI_MAX) return 0;
         if (p[7u * na + 6u] & 1u) { na++; break; }
         na++;
     }
-    if (na < 2u || 7u * na + 1u > n) return false;
+    if (na < 2u || 7u * na + 1u > n) return 0;
+    struct ax25_addr a;
+    for (size_t i = 0; i < na; i++) if (!get_addr(p + 7u * i, &a)) return 0;
+    return 7u * na;
+}
+
+bool ax25_decode(const uint8_t *p, size_t n, struct ax25_frame *f)
+{
+    memset(f, 0, sizeof *f);
+    size_t na = ax25_addr_len(p, n) / 7u;
+    if (!na) return false;
     if (!get_addr(p, &f->dest) || !get_addr(p + 7, &f->src)) return false;
     for (size_t i = 2; i < na; i++) if (!get_addr(p + 7u * i, &f->digi[i - 2u])) return false;
     f->ndigi = (uint8_t)(na - 2u);

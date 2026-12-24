@@ -65,6 +65,16 @@
 #define PMR171_BOOT_TOUCH_SEL_PORT    GPIOG
 #define PMR171_BOOT_TOUCH_SEL_PIN     GPIO_PIN_7
 
+/* PB10, PE2, PE6: the receive chip's select, clock and data (pin-map rows; firmware/spipll/rxlines.h).
+ * Held at rest from the first step, never used: left floating for minutes they may leave a wrong word in
+ * the chip. */
+#define PMR171_BOOT_RXCHIP_SEL_PORT   GPIOB
+#define PMR171_BOOT_RXCHIP_SEL_PIN    GPIO_PIN_10
+#define PMR171_BOOT_RXCHIP_SCK_PORT   GPIOE
+#define PMR171_BOOT_RXCHIP_SCK_PIN    GPIO_PIN_2
+#define PMR171_BOOT_RXCHIP_MOSI_PORT  GPIOE
+#define PMR171_BOOT_RXCHIP_MOSI_PIN   GPIO_PIN_6
+
 /* Not here on purpose: PD3 (set up by the stock image as the display reset but never
  * written; the panel gets a software reset instead), PH7/PH8 (the expander bus,
  * which also carries the panel's hardware reset) and every other pin on pin-map's

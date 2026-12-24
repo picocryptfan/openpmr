@@ -1,9 +1,8 @@
-# OpenPMR 1.0-beta1-test.8: tester guide
+# OpenPMR tester guide
 
-This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with a companion app that runs in your browser. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. Please send back what works and what doesn't.
+This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with companion apps. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. The build's name is on the radio's About page and in its release notes. Please send back what works and what doesn't.
 
-Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything.
-
+Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the release notes say which of its fixes are in your build.
 ## What is in this folder
 
 | Folder or file | What it is |
@@ -22,28 +21,28 @@ The stock firmware is not in this folder. It belongs to Guohetec. Before you sta
 - A USB stick of 8 GB or less, formatted FAT32. Larger sticks usually come as exFAT, which the radio can't read.
 - For the cable update: a computer with Chrome, Chromium or Edge, and a USB cable to the radio.
 
-## TX Lock is on
+## TX lock
 
-On a fresh install, TX Lock is on and the radio will not transmit. To turn it off, open Settings › Transmit › TX lock on the radio and set it to off, or change "TX lock" on the app's settings page. The SWR trip and the other protections stay on.
+When your radio has no TX lock setting saved, a fresh install turns it on, and the radio won't transmit. A radio that has the setting saved keeps it. To turn it off, open Settings › Transmit › TX lock on the radio, or change "TX lock" on the app's settings page. The SWR trip, the watt limit, the PA temperature and supply checks and the TX timer stay on. The release notes for your build say whether a fresh install starts with TX lock on. <!-- TX -->
 
-test.7 was the first build built to transmit, and test.8 still is: PTT, CAT and the app key up through the TX rules and the protections (SWR trip, PA temperature, supply, TX timer). I haven't tried it on the air yet. <!-- TX -->
+What transmit has been tried on: one radio, into an antenna through a tuner: 40 m on 9 and 15 Dec 2026, and 160, 80, 40, 20 and 17 m on 16 Dec. Two things you will meet:
 
-If your radio has no TX Lock setting saved, a fresh install turns it on. A radio that has the setting saved keeps it.
+- The radio's own power and SWR readings are wrong. The power reads far below the real output and the SWR can read nothing or too much. Use an outside power and SWR meter, and don't trust the radio's meter or the SWR trip alone. Known issues 1 and 5.
+- 2 m and 70 cm transmit is refused with a reason on screen. <!-- TX -->
 
 ### Your first key-up
 
-Treat it as the test. Use an antenna matched for the band, a clear frequency, and be ready to stop.
+Treat it as the test. Use an antenna matched for the band, an outside meter, and be ready to stop.
 
-1. In Settings › Transmit, set TX power and tune power to their lowest step (not "keep current"), and switch the TX timer on, at 40 to 60 s. Then turn TX lock off. Tune power sets the carrier you send by holding `.`. The radio's own tuner doesn't use it: it tunes at a step measured for each band, about 4 to 6 W. On a band with no measured step yet it tunes at step 1, and ends bypassed ("Low power") when the meter reads too little there. When the radio uses UHSDR's power levels instead of the power steps, it tunes at the lowest level. <!-- TX -->
-2. Key up with PTT first, on a band your antenna matches, and watch the red power bar and your SWR meter. <!-- TX -->
-3. To send a carrier for tuning, hold `.`. Any key, PTT or 30 seconds ends it, whatever the TX timer is set to. It refuses while a tune or an SWR sweep runs. <!-- TX -->
-4. Step the power up slowly. The bar reads 0 to 25 W.
+1. In Settings › Transmit, turn on Low power if your build has that row: with it off, the lowest step on some radios is the lowest their own tuner works at, about 4 to 6 W. Then set TX power to its lowest step (not "keep current"), switch the TX timer on at 40 to 60 s, then turn TX lock off. <!-- TX -->
+2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
+3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 can give almost no power on 40, 20 and 17 m, so choose steps by the outside meter, not by the number. <!-- TX -->
+4. On 10 m FM (28 MHz and up) step 1 isn't low power: two readings of it gave 14.7 W and 21 W. Check your antenna and supply first, and try USB before FM. Known issue 4. <!-- TX -->
 
 Things that differ in this build:
 
-- The radio's own tuner: a short press of TUNE switches it on and off ("Tuner on", "Tuner off"). The T icon shows it: grey when off, white when on, green when matched, grey again when a tune failed. Holding TUNE puts back the band's stored match, with no carrier, when it has one; else it starts a tune at the band's tune step ("Tuning at tune step: TUNE stops", or "Tuning, lowest power" at step 1), and any press of TUNE stops it. The tune ends "Matched", or "Bypassed:" and the reason. On HF, use an external tuner or a band your antenna already matches. <!-- TX -->
-- The SWR trip's lowest setting is 2, and there is no off. <!-- TX -->
-- Auto-call (hold NUM 1) has no texts stored yet and says so.
+- The radio's own tuner is off by default, and no relay has moved on a radio yet. On HF, use an external tuner or a band your antenna already matches. <!-- TX -->
+- The SWR trip's lowest setting is 2, and there is no off. The watt limit (Settings › Transmit, 1 to 50 W) is always on. <!-- TX -->
 - On a radio that isn't a PMR-171, the radio asks at start-up: "Is this radio a PMR-171?", showing the model it has saved. The knob picks, MENU or a press answers. If you say no, it asks "Enable TX at your own risk?". Both start on No, so two presses leave the radio receive only. The answer is kept in Settings › System › Model check. The filter and power tables are only filled in for the PMR-171.
 - On the FT8 screen, MENU calls CQ. It answers by itself too: at most 5 calls, any key stops it, and the screen says why it stopped. <!-- TX -->
 - With no calibration found, or a calibration value out of range, the radio says "No calibration found: TX off" and won't transmit.
@@ -121,25 +120,30 @@ Use Chrome, Chromium or Edge. It was tested in Chromium. Firefox 151 and later m
 - Links and Radio are in the Settings app now. Crypt and hopping is still UHSDR's menu: open it with 0 on the Apps grid.
 - In the app on your computer, connect the cable and open Settings, then "Read settings". It shows the same groups, names and help texts, from the radio's own list, with the same refusals. "Back up" saves every setting to a file and "Restore" puts it back, including files from older builds.
 
-## What's new in test.8
+## What to test
 
-All of this is built and tested on a computer, and none of it is yet seen on my radio. Tell me what you see.
+Each item says what it needs. Items marked (coming) are in pull requests that may not be in your build: the release notes say which. Nothing here has been tried on more than one radio.
 
-- Picking a mode (MODE key) turns its decoder on and tunes to its usual frequency, by ITU region: FT8 on 7.074 MHz, JS8 on 7.078 MHz, FT8 on 70 cm at 432.174 MHz. A mode with no usual frequency on the band you're on stays where it is and says so. The frequency you left a mode at is kept.
-- Apps › APRS: a list of stations heard, newest first, with distance and direction once the GPS has a fix. A press shows a station's detail. It is receive only, and Mic-E, object, item and weather positions show as "no position". Set Settings › Text decoder to APRS and tune FM to your local APRS frequency (144.390 MHz in North America).
-- Apps › HFSS: the frequency hopping screen. The knob's press turns hopping on or off, and with no key in the slot it stays off and says why. Hop sets from memories and TX hops are refused for now.
-- Apps › TEXT opens the last text mode you used (CW, RTTY or PSK31). In FT8, BAND tunes to the band's FT8 frequency.
-- The scope and waterfall are drawn by OpenPMR's own code now. Look for anything that draws differently from test.7: the trace and fill, the passband box after a filter change, span changes, the labels after a dial move, and a message over the scope.
-- JS8 free text keeps its first word. Received words outside the radio's 10,800-word list show as "?".
+With an outside wattmeter into your antenna (keep each key-up to 3 s) <!-- TX -->:
+
+1. Power against the radio's reading. First turn on Low power (Settings › Transmit) if your build has it, or the steps under the tuner's lowest (14 on 40 m) aren't used. On 40 m, key at steps 5, 10, 15 and 25 and send the outside watts next to what the radio shows. Then the same at step 1 and step 25 on 20 m and 17 m. This is the check the power meter's accuracy waits on. Known issues 1 and 2.
+2. SWR. At the lowest step where the radio shows an SWR, send your outside meter's SWR next to the radio's. Known issue 5.
+3. CW at step 25: key for 3 s and send the outside watts.
+4. 10 m FM at steps 1, 5 and 25 on your own antenna, only if your build has #318 (coming): do the first key-up in USB, as above. Known issue 4.
+
+Receive only, no meter needed:
+
+5. FT8 on 7.074 MHz or 14.074 MHz until a free-text message or a "CQ DX" is listed. JS8 on 7.078 MHz: it has never decoded a real signal on the radio, so a decode is worth a report. Known issue 21.
+6. Channels: store an FM and an AM channel, recall each, and check the radio comes up in that mode (known issue 15; #98 and #108, coming). Check a channel's power step and TX off setting (#251, coming).
+7. The S-meter against a known signal, and noise reduction by ear. Known issue 20.
+8. Control from a computer: the app over USB-C, and the app's rigctld server for WSJT-X, JS8Call or fldigi with Hamlib model 2 (#220 and #250, coming). Known issue 19.
+9. The app's dashboard and its update page (#273 and the pull requests after it, coming), and your own settings through "Back up" and "Restore".
+
+When you report, send the band, frequency, mode, power step, the watts and SWR on both meters, which meter, the supply current if you can read it, the firmware name from the radio's About page, and the text the radio showed if a key-up was refused. Please don't key a transmitter on this firmware without being ready to stop it.
 
 ## Known issues
 
-- The S-meter now uses your radio's own calibration, since it read 15 to 20 dB high in test.6. It isn't checked against a known signal yet, so tell me what it reads on a quiet band and on a known signal.
-- GPS: I don't know yet whether the radio has a GPS module fitted. Without one the GPS app says "No GPS data".
-- Some frequencies show birdies (steady carriers that aren't on the air), and the waterfall shows marks while you tune.
-- Nothing about transmit on the air is tested yet (see above). <!-- TX -->
-- Crypt and hopping hasn't moved into the Settings app yet. Not every setting has moved into the Settings app yet. The rest are in UHSDR's menu, which the last groups point to.
-- The cable update from test.3 on was tried on one radio with the command line, not yet with the app.
+The list is [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md): 26 items, each with what to do and the pull request that fixes it. The ones most likely to catch you are the radio's own power and SWR readings (1 and 5), power steps 1 to 6 on 40, 20 and 17 m (2), FM on 10 m (4), and the first start after installing over stock (17).
 
 ## Source and licence
 

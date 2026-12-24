@@ -2,39 +2,26 @@
 
 ## Known issues
 
-From the README and test.11's release notes, with the changes merged on `master` since, as of 20 Dec 2026. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
+The full list for the 1.0 candidate is [docs/known-issues.md](../known-issues.md): 26 items in five groups (transmit and power, the tuner and keyed changes, channels, settings and the link, receive and modes, the apps), each with what to do and the pull request that fixes it. [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing and what is coming.
 
-Transmit (see [chapter 5](05-transmitting.md)):
+The ones most likely to catch you first:
 
-- The radio's power meter reads far below the real output until you set the Power meter scale. <!-- TX -->
-- Range 1 radios: after the update that lets range 1 run to step 25, a radio left at step 13 to 25 gets the higher power at the first key-up (see [chapter 5](05-transmitting.md), Power). Set the step low first. <!-- TX -->
-- FM from 28 MHz on 10 m can put out several watts at any step. The cap since test.11 fixes it only in part. <!-- TX -->
-- A recalled channel can come up in another mode than the one saved. Pull request #98 is open. <!-- TX -->
-- The radio showed no SWR where an outside meter read 1.9. <!-- TX -->
-- CW gave about 10 W where FM gave 23 to 25 W at the same step. The cause isn't found. <!-- TX -->
-- SSB hasn't been measured at full power, and which sideband it goes out on hasn't been checked on a receiver. <!-- TX -->
-- Whether test.10's change to the PA9 line fixed the current a tester's radio drew with no power out is not known. <!-- TX -->
-- The power, SWR and S-meter trims from your radio's calibration are shown read only, so a wrong imported trim can't be corrected from OpenPMR. <!-- TX -->
+| What you see | What to do | Item |
+|---|---|---|
+| The radio's power reads far below what an outside meter shows | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
+| Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
+| The SWR reads nothing, or too much, into a known load | Trust an outside SWR meter. <!-- TX --> | 5 |
+| FM on 10 m from 28 MHz puts out several watts at step 1 | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
+| "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
+| On test.11, a recalled channel comes up in the wrong mode | Check the mode after recalling. Fixed since test.11 (#98, #108), not in that build. | 15 |
+| The radio's own tuner does nothing | It is off by default, and it hasn't matched an antenna on a radio yet. Use an external tuner. <!-- TX --> | 11 |
+| WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |
 
-Everything else:
-
-- The radio's own tuner can't tune yet.
-- In test.10, the web app and the desktop app didn't start: a script error at load left every button doing nothing. Fixed in test.11.
-- The Settings app has drawing faults on some screens. The Apps grid's help line was cut off in test.6, and later builds haven't been looked at on a radio.
-- PSK31, APRS and NAVTEX showed no decode when chosen from a client. FT8, FT4 and JS8 decoded real signals on the radio on 10 Dec 2026 (receive only); the other digital decoders have no recorded real signal decoded on the radio.
-- The USB audio panel drives nothing yet.
-- The S-meter uses your radio's own calibration and isn't checked against a known signal. Noise reduction hasn't been listened to.
-- Some frequencies show birdies, and the waterfall shows marks while you tune.
-- Within 12 kHz of a filter edge, the receive filter is chosen by the radio's internal oscillator, not the signal's. Which it should follow isn't settled.
-- A channel's power step can come back stale after an older build changes or saves over that channel.
-- The sideband you pick for each digital mode is lost at power-off.
-- The first start after installing over the stock firmware can fail to set up the settings store. Turn the radio off and on again.
-- Whether your radio has a GPS or compass module is not known; without one the GPS app says "No GPS data".
-
-<!-- source: README.md, docs/public/release-notes-test11.md, docs/tester-guide.md, CHANGELOG.md -->
+<!-- source: docs/known-issues.md -->
 
 ## If the radio won't start
 
+- If the screen says OPENPMR RESCUE, the firmware crashed three times in a row: write one that works over the USB-C cable ([chapter 2](02-install-update-back.md)).
 - After a failed stick update, see [chapter 2](02-install-update-back.md): turn the radio on with a good stick in, or hold the update key.
 - If that fails, restore from your backup over the debug link.
 
@@ -47,7 +34,8 @@ Send:
 - a photo of the screen, with the serial number covered if it shows (the ABOUT page shows it);
 - what you did, what you expected, and what happened;
 - the firmware name, from the radio's ABOUT page;
-- the radio model and its hardware version.
+- the radio model and its hardware version;
+- after a crash, the file from Save a report for the developers in the app ([chapter 8](08-the-app.md)), saved before you turn the radio off.
 
 Send it as a GitHub issue on the OpenPMR repository, post it in the OpenPMR group on Facebook, or join the SimpleX group (the link is in the README).
 

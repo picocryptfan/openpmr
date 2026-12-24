@@ -10,6 +10,7 @@ struct oproto_msg;
  * dropped. Called before the press does its own work, which is then as before. Both images: the
  * receive-only one has no automatic sender, so there it only counts. */
 void     Pmr171Ptt_Press(void);
+void     Pmr171Ptt_LinkPress(void);   /* CAT's, the FT-817 driver's and RTS's, a link's: a keyer button's text ends too, and TX is theirs */
 uint32_t Pmr171Ptt_Presses(void);   /* a sender that polls (the ARQ later) watches this count */
 /* EEPROM_PMR171_CW_BEACON_MODE: 0 off (default), 1 QRSS, 2 DFCW; EEPROM_PMR171_CW_BEACON_DOT: the dot,
  * 1-120 s, 3 by default. Whether it runs is not stored: a stored "on" would key up at boot. */

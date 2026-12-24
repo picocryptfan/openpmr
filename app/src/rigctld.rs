@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
@@ -665,6 +665,18 @@ fn looks_http(line: &str) -> bool {
         || l.split_once(':').is_some_and(|(name, _)| name.len() > 1 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
 }
 
+/// A byte no rigctl client sends: a control byte other than CR, LF and tab, or one past ASCII.
+fn foreign(b: u8) -> bool { !b.is_ascii() || (b.is_ascii_control() && !matches!(b, b'\r' | b'\n' | b'\t')) }
+
+/// Adds what has arrived to `line`, up to its end and 4 KiB at most; how many bytes, 0 when the client is gone.
+fn read_some(rd: &mut BufReader<TcpStream>, line: &mut Vec<u8>) -> std::io::Result<usize> {
+    let had = rd.fill_buf()?;
+    let n = had.iter().position(|&b| b == b'\n').map_or(had.len(), |i| i + 1).min(4096 - line.len());
+    line.extend_from_slice(&had[..n]);
+    rd.consume(n);
+    Ok(n)
+}
+
 /// One client: a command a line until it quits or goes. A key-up it holds ends once it has sent nothing for the quiet time.
 fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
     let _guard = ClientGuard { shared: shared.clone(), id };
@@ -681,12 +693,17 @@ fn serve(shared: Arc<Shared>, id: u64, stream: TcpStream) {
             break;
         }
         let before = line.len();
-        let got = (&mut rd).take(4096 - line.len() as u64).read_until(b'\n', &mut line);
+        let got = read_some(&mut rd, &mut line);
         if line.len() > before {
             shared.heard(id); // any byte from the client, a part line too, starts its quiet time again
         }
+        if line[before..].iter().any(|&b| foreign(b)) {
+            break; // not a rigctl client: closed before this line or a later one runs
+        }
         match got {
-            Ok(0) => break,
+            Ok(0) if line.is_empty() => break,
+            Ok(0) => {} // gone after a last line with no end: it still runs, as before
+            Ok(_) if line.last() != Some(&b'\n') && line.len() < 4096 => continue,
             Ok(_) => {}
             // The quiet time's wake-up; a part line read so far stays in `line`.
             Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut | std::io::ErrorKind::Interrupted) => continue,

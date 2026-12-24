@@ -6,6 +6,7 @@
 #define _GNU_SOURCE
 #include <setjmp.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include "uhsdr_board.h"
@@ -24,6 +25,7 @@ static jmp_buf jb;
 
 void stub_event(char e) { if (nev < 63) { ev[nev++] = e; ev[nev] = 0; } }
 void Pmr171TxProtect_FaultOff(void) { pc_at_tx_off = HB_WORDS[5]; lr_at_tx_off = HB_WORDS[6]; kr_at_tx_off = stub_iwdg.KR; pr_at_tx_off = stub_iwdg.PR; rlr_at_tx_off = stub_iwdg.RLR; stub_event('t'); }
+void Pmr171RxLines_Hold(void) { stub_event('l'); }
 void NVIC_SystemReset(void) { stub_event('r'); longjmp(jb, 1); }
 
 static void fault(void)
@@ -42,6 +44,7 @@ static void t_tx_off_first(void)
     CHECK(stub_iwdg.PR == 6u && stub_iwdg.RLR == 0xFFFu && stub_iwdg.KR == 0xAAAAu);   /* then about 32 s */
     CHECK(FAULT_WORDS[3] == WDG_MAGIC);
     CHECK(ev[0] == 't' && strchr(ev, 'g') && ev[nev - 1] == 'r');   /* TX off before any guarded read */
+    CHECK(ev[1] == 'l' && strchr(ev + 2, 'l') == NULL);             /* rx-lines: then the receive chip's lines */
     CHECK(Pmr171Fault_BootFaults() == 1u);
     fault();
     CHECK(ev[0] == 't' && Pmr171Fault_BootFaults() == 2u);
@@ -52,9 +55,23 @@ static void t_count_stops(void)
     boot_done = false;
     words(98); fault(); CHECK(Pmr171Fault_BootFaults() == 99u);
     fault(); CHECK(Pmr171Fault_BootFaults() == 99u);                /* not 100, read as 0: the store stays shut */
-    words(2); boot_done = false; Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 0u);
+    /* boot-rescue: the store closes at 2, not 3 (pmr171_fault.h), so the counts either side moved with it */
+    CHECK(PMR171_FAULTS_CLOSE == 2u);
+    words(1); boot_done = false; Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 0u);
+    words(2); Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 2u);
     words(3); Pmr171Fault_BootDone(); CHECK(Pmr171Fault_BootFaults() == 3u);
-    boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
+    boot_done = true; words(1); fault(); CHECK(Pmr171Fault_BootFaults() == 0u);   /* after the boot: cleared */
+    boot_done = true; words(2); fault(); CHECK(Pmr171Fault_BootFaults() == 2u);   /* the store closed: it stays so */
+    /* diag-link: the count this start found is kept for DIAG, then the fault record as the entries left it */
+    uint32_t w[PMR171_FAULT_WORDS];
+    for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0xA0u + i;
+    boot_done = false; words(2); Pmr171Fault_BootDone(); Pmr171Fault_Words(w);
+    CHECK(w[0] == 2u && w[1] == 0xA0u && w[2] == 0xA1u && w[7] == 0xA6u && PMR171_FAULT_WORDS == 8u);
+    boot_done = false; words(0); start_faults = 0; words(2); Pmr171Fault_Words(w);
+    CHECK(w[0] == 2u);                                               /* review-358 L1: the first 15 s: the live count */
+    boot_done = false; words(0); Pmr171Fault_BootDone(); Pmr171Fault_Words(w);
+    CHECK(w[0] == 0u);
+    for (unsigned i = 0; i < 7; i++) HB_WORDS[4 + i] = 0u;
 }
 
 /* The next boot: refreshes the IWDG with or without the mark (RCC_CSR not looked at), and
@@ -242,6 +259,11 @@ static void t_keyed_until_run(void)
     CHECK(ke != NULL && kl != NULL && kl < ke);
     const char *ka = strstr(kl, "\n    if (latch.keyed)\n    {\n        guard_keyed = 1u;\n        Pmr171Fault_WdgKeyed(1);");
     CHECK(ka != NULL && ka < ke);
+    /* fix-353: the reset-proof mark "a transmission was running", set and cleared with them */
+    const char *km = strstr(ka, "\n        Pmr171Fault_KeyedMark(1);"), *kb = strstr(ka, "\n    }\n");
+    CHECK(km != NULL && kb != NULL && km < kb && kb < ke);
+    const char *rm = strstr(r, "Pmr171Fault_KeyedMark(0);");
+    CHECK(rm != NULL && rc < rm && rm < re);
     const char *kd = strstr(ka, "\n    __DSB();"), *kr = strstr(ka, "\n    return ");
     CHECK(kd != NULL && kr != NULL && kd < kr && kr < ke);
     /* and disarmed on every unkey path: each UnkeyOps call is inside a Run, whose end (Ran) stands the guard
@@ -277,12 +299,229 @@ static void t_keyed_until_run(void)
     CHECK(she != NULL && sb != NULL && sb < she);
 }
 
+/* fix-349-3: the TX mark. Kept by a fault's reset, 0 for words that hold none (a cold start's), apart from the
+ * fault count and the watchdog's word; a read goes through the guarded loads. */
+static void t_tx_mark(void)
+{
+    volatile uint32_t *const w = (volatile uint32_t *)0x2001FF10u;
+    static const uint32_t junk[][3] = { { 0, 0, 0 }, { ~0u, ~0u, ~0u }, { 0xDEADBEEFu, 4u, ~4u }, { 4u, ~4u, 0x314D5854u } };
+    for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++)
+    {
+        for (unsigned k = 0; k < 3; k++) w[k] = junk[i][k];
+        CHECK(Pmr171Fault_TxMark() == 0u);
+    }
+    memset((void*)FAULT_WORDS, 0, 16);
+    Pmr171Fault_TxMarkSet(0x1204u);
+    CHECK(Pmr171Fault_TxMark() == 0x1204u);
+    CHECK(FAULT_WORDS[0] == 0 && FAULT_WORDS[1] == 0 && FAULT_WORDS[2] == 0 && FAULT_WORDS[3] == 0);
+    boot_done = true;
+    fault();
+    CHECK(Pmr171Fault_TxMark() == 0x1204u);
+    Pmr171Fault_BootDone(); fault();
+    CHECK(Pmr171Fault_TxMark() == 0x1204u);
+    nev = 0; ev[0] = 0; (void)Pmr171Fault_TxMark();
+    CHECK(strchr(ev, 'g') != NULL);
+    for (unsigned b = 0; b < 32; b++)
+    {
+        w[1] ^= 1u << b; CHECK(Pmr171Fault_TxMark() == 0u); w[1] ^= 1u << b;
+        w[0] ^= 1u << b; CHECK(Pmr171Fault_TxMark() == 0u); w[0] ^= 1u << b;
+    }
+    Pmr171Fault_TxMarkSet(0);
+    CHECK(Pmr171Fault_TxMark() == 0u);
+}
+
+/* a restart, as far as fault.c's own variables go; the words stay */
+static void restart(void) { keyed_seen = keyed_boot = keyed_now = false; }
+
+/* fix-353: "a transmission was running" and VOX's lock. */
+static void t_keyed_marks(void)
+{
+    volatile uint32_t *const w = (volatile uint32_t *)0x2001FF00u, *const k = w + 8, *const x = w + 12;
+    static const uint32_t junk[][3] = { { 0, 0, 0 }, { ~0u, ~0u, ~0u }, { 0xDEADBEEFu, 1u, ~1u }, { 1u, ~1u, 0x314D594Bu },
+        { 0x314D594Bu, 0u, ~0u }, { 0x314D594Bu, 2u, ~2u }, { 0x314D594Bu, 1u, 1u }, { 0x314D5856u, 2u, ~2u },
+        { 0x314D5854u, 1u, ~1u } };                      /* cold starts, torn writes, #349's magic */
+    for (unsigned i = 0; i < sizeof junk / sizeof junk[0]; i++)
+    {
+        for (unsigned n = 0; n < 3; n++) k[n] = x[n] = junk[i][n];
+        restart();
+        CHECK(Pmr171Fault_KeyedAtReset() == 0 && Pmr171Fault_VoxLockAtReset() == 0);
+    }
+    uint32_t r = 2463534242u;                            /* random patterns: a million, none a mark */
+    unsigned hit = 0;
+    for (unsigned i = 0; i < 1000000u; i++)
+    {
+        for (unsigned n = 0; n < 3; n++) { r ^= r << 13; r ^= r >> 17; r ^= r << 5; k[n] = x[n] = r; }
+        restart();
+        hit += Pmr171Fault_KeyedAtReset() != 0 || Pmr171Fault_VoxLockAtReset() != 0;
+    }
+    CHECK(hit == 0);
+
+    for (unsigned i = 0; i < 64; i++) w[i] = 0xA5A50000u + i;
+    restart();
+    Pmr171Fault_KeyedMark(1);
+    for (unsigned i = 0; i < 64; i++) CHECK((i >= 8 && i < 11) || w[i] == 0xA5A50000u + i);   /* its own three words only */
+    CHECK(Pmr171Fault_KeyedAtReset() == 0);              /* this run's key-up isn't the reset's */
+    boot_done = true; fault(); restart();
+    CHECK(Pmr171Fault_KeyedAtReset() == 1);
+    restart(); Pmr171Fault_KeyedMark(1);                 /* a key-up before anyone asked */
+    CHECK(Pmr171Fault_KeyedAtReset() == 1);
+    Pmr171Fault_KeyedAtResetDone();                      /* judged while keyed: this run's mark stays */
+    CHECK(k[1] == 1u && k[2] == ~1u);
+    restart(); Pmr171Fault_KeyedMark(1); Pmr171Fault_KeyedMark(0);
+    CHECK(Pmr171Fault_KeyedAtReset() == 1);              /* the first asker still learns of the reset's */
+    restart(); CHECK(Pmr171Fault_KeyedAtReset() == 0);   /* unkeyed: the next start is a normal one */
+    Pmr171Fault_KeyedMark(1); restart(); CHECK(Pmr171Fault_KeyedAtReset() == 1);
+    Pmr171Fault_KeyedAtResetDone(); restart(); CHECK(Pmr171Fault_KeyedAtReset() == 0);
+    for (unsigned b = 0; b < 96; b++)
+    {
+        Pmr171Fault_KeyedMark(1); Pmr171Fault_VoxLockMark(1);
+        k[b / 32] ^= 1u << (b % 32); x[b / 32] ^= 1u << (b % 32);
+        restart();
+        CHECK(Pmr171Fault_KeyedAtReset() == 0 && Pmr171Fault_VoxLockAtReset() == 0);
+    }
+
+    for (unsigned i = 0; i < 64; i++) w[i] = 0xA5A50000u + i;
+    Pmr171Fault_VoxLockMark(1);
+    for (unsigned i = 0; i < 64; i++) CHECK((i >= 12 && i < 15) || w[i] == 0xA5A50000u + i);
+    fault(); CHECK(Pmr171Fault_VoxLockAtReset() == 1);
+    Pmr171Fault_VoxLockMark(0); CHECK(Pmr171Fault_VoxLockAtReset() == 0);
+    nev = 0; ev[0] = 0; restart(); (void)Pmr171Fault_KeyedAtReset();
+    CHECK(strchr(ev, 'g') != NULL);                      /* through the guarded loads: no valid ECC after a power-on */
+
+    /* no region of the image's linker script reaches the words (0x2001FF00-0x2001FF3B) */
+    static char ld[65536];
+    CHECK(src_read("../uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171.ld", ld, sizeof ld));
+    unsigned regions = 0;
+    for (char *p = ld; (p = strstr(p, ": ORIGIN = ")) != NULL; regions++)
+    {
+        char *e = NULL;
+        const unsigned long at = strtoul(p + 11, &e, 0);
+        p = strstr(e, "LENGTH = ");
+        CHECK(p != NULL);
+        if (p == NULL) return;
+        unsigned long len = strtoul(p + 9, &e, 0);
+        if (*e == 'k' || *e == 'K') len *= 1024ul;
+        CHECK(at + len <= 0x2001FF00ul || at >= 0x2001FF40ul);
+    }
+    CHECK(regions >= 5u);
+}
+
+/* boot-rescue: the crashed starts, counted at each start by how the one before ended, and cleared by the main loop's
+ * 10 minutes or an asked-for reset. */
+#define SOFT  (1u << 24)
+#define IWDG  (1u << 26)
+#define PIN   (1u << 22)
+#define POWER (1u << 23 | 1u << 21 | 1u << 22)
+static uint32_t starts(void) { return sc_value(START_WORDS[0], START_WORDS[1], START_WORDS[2]); }
+static int next_start(uint32_t rsr) { loop_seen = 0; loop_from = 0; boot_done = false; return Pmr171Fault_StartCount(rsr); }
+static void words_clear(uint8_t with) { memset((void*)FAULT_WORDS, with, 256); }   /* 0x2001FF00 to the DTCM's end */
+/* the writer leaves: its value stored, then a reset */
+static void writer(uint32_t state) { START_WORDS[1] = (starts() & ~0xFFu) | state; START_WORDS[2] = ~START_WORDS[1]; }
+
+/* fix-361-3: the count has its own place. A start, a fault, the 10 minutes and the board write the fault count's four
+ * words and the start count's five, and nothing else at the DTCM's top (0x2001FF10 to 0x2001FF3F are #349's and #353's). */
+static void t_only_own_words(void)
+{
+    volatile uint32_t *const w = (volatile uint32_t *)0x2001F000u;
+    for (unsigned i = 0; i < 1024u; i++) w[i] = 0xA5A50000u + i;
+    CHECK(next_start(POWER) == 0); fault(); CHECK(next_start(SOFT) == 0); Pmr171Fault_BoardSet(6u);
+    Pmr171Fault_LoopRan(1u); Pmr171Fault_LoopRan(1u + SC_RUN_MS); Pmr171Fault_StartsClear(); Pmr171Fault_BootDone();
+    for (unsigned i = 0; i < 1024u; i++) {
+        const uint32_t a = 0x2001F000u + 4u * i;
+        const bool own = (a >= 0x2001FF00u && a < 0x2001FF10u) || (a >= 0x2001FF40u && a < 0x2001FF54u);
+        CHECK((w[i] == 0xA5A50000u + i) == !own);
+    }
+    words_clear(0);
+}
+
+static void t_start_count(void)
+{
+    words_clear(0xA5);                                         /* random words: a normal start */
+    CHECK(next_start(SOFT) == 0 && starts() == 1u && Pmr171Fault_LastEnd() == PMR171_END_OTHER);
+    /* three crashes in start-up, by fault: the third start tries with the store closed, the fourth opens the writer */
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_BootFaults() == 0u); fault();
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_BootFaults() < PMR171_FAULTS_CLOSE && Pmr171Fault_LastEnd() == PMR171_END_FAULT); fault();
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_BootFaults() >= PMR171_FAULTS_CLOSE); fault();
+    CHECK(next_start(SOFT) == 1 && Pmr171Fault_BootFaults() == 3u && Pmr171Fault_Openings() == 1u);
+    /* out of the writer: one normal start with TX, then the writer again, longer */
+    CHECK(next_start(POWER) == 0 && !Pmr171Fault_TxHeld()); fault();
+    CHECK(next_start(SOFT) == 1 && Pmr171Fault_Openings() == 2u);
+    /* the writer starts the radio by itself: TX held until that start has finished, a client's RESTART not */
+    writer(SC_AUTO);
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() && Pmr171Fault_LastEnd() == PMR171_END_RESCUE);
+    Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4000u + SC_RUN_MS - 1u); CHECK(Pmr171Fault_TxHeld());
+    Pmr171Fault_LoopRan(4000u + SC_RUN_MS); CHECK(!Pmr171Fault_TxHeld() && starts() == 0u);
+    /* the same by hangs, which the watchdog ends with no fault path */
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && next_start(IWDG) == 0 && Pmr171Fault_LastEnd() == PMR171_END_WATCHDOG);
+    CHECK(next_start(IWDG) == 0 && starts() == 3u);
+    CHECK(next_start(IWDG) == 1);
+    writer(SC_RETRY);
+    CHECK(next_start(SOFT) == 0 && !Pmr171Fault_TxHeld());
+    /* review-361-2 L3: the radio turned off and on ends the hold, though the RAM kept the words */
+    writer(SC_AUTO);
+    CHECK(next_start(POWER) == 0 && !Pmr171Fault_TxHeld());
+}
+
+/* review-361 M1: a crash late in the run counts for 10 minutes; what the user ends never does */
+static void t_late_crash(void)
+{
+    words_clear(0);
+    CHECK(next_start(POWER) == 0);
+    for (int i = 0; i < 3; i++) {
+        CHECK(starts() == 1u + (unsigned)i);
+        Pmr171Fault_LoopRan(5000u); Pmr171Fault_BootDone();     /* past the 15 s, 30 s and 9 minutes */
+        Pmr171Fault_LoopRan(45000u); Pmr171Fault_LoopRan(5000u + SC_RUN_MS - 1u);
+        if (i & 1) { CHECK(next_start(IWDG) == 0); }
+        else { fault(); CHECK(next_start(SOFT) == (i == 2)); }
+    }
+    CHECK((starts() & 0xFFu) == SC_RETRY);
+    CHECK(Pmr171Fault_BootFaults() == 0u);                      /* and the channel store stays open: start-up was fine */
+    /* after the 10 minutes it counts from 1 */
+    words_clear(0);
+    CHECK(next_start(POWER) == 0);
+    for (int i = 0; i < 6; i++) {
+        Pmr171Fault_LoopRan(1u); Pmr171Fault_LoopRan(1u + SC_RUN_MS); fault();
+        CHECK(next_start(SOFT) == 0 && starts() == 1u);
+    }
+}
+
+static void t_start_finished(void)
+{
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && next_start(IWDG) == 0 && starts() == 2u);
+    Pmr171Fault_LoopRan(0xFFFFF000u);                           /* the tick may wrap in the run */
+    Pmr171Fault_LoopRan(0xFFFFF000u + SC_RUN_MS - 1u); CHECK(starts() == 2u);
+    Pmr171Fault_LoopRan(0xFFFFF000u + SC_RUN_MS); CHECK(starts() == 0u);
+    CHECK(SC_RUN_MS == 600000u);
+    START_WORDS[1] = 2u; START_WORDS[2] = ~2u;                  /* once a start: no store to the words each pass */
+    Pmr171Fault_LoopRan(0xFFFFF000u + 2u * SC_RUN_MS); CHECK(starts() == 2u);
+    /* restarts and power-offs asked for, updates, power cuts, a debugger's resets (soft or by the pin, no mark): any
+     * number, never the writer */
+    words_clear(0);
+    for (int i = 0; i < 12; i++) { CHECK(next_start(SOFT) == 0); Pmr171Fault_StartsClear(); }
+    for (int i = 0; i < 12; i++) CHECK(next_start(POWER) == 0 && starts() == 1u);
+    for (int i = 0; i < 12; i++) CHECK(next_start(i & 1 ? SOFT : PIN) == 0 && starts() == 1u);
+    fault(); CHECK(next_start(SOFT) == 0 && starts() == 2u);
+    CHECK(next_start(SOFT) == 0 && starts() == 1u);             /* the mark is one start's: a reset after it starts over */
+    fault(); CHECK(next_start(POWER | SOFT) == 0 && starts() == 1u && Pmr171Fault_LastEnd() == PMR171_END_OTHER);
+    CHECK((PMR171_RSR_POWER_ON & (SOFT | IWDG | PIN)) == 0 && PMR171_RSR_WATCHDOG == IWDG);
+    /* the board: kept over crashes, not known after a power-on */
+    CHECK(Pmr171Fault_Board(9u) == 9u);
+    Pmr171Fault_BoardSet(6u);
+    fault(); CHECK(next_start(SOFT) == 0 && Pmr171Fault_Board(9u) == 6u);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_Board(9u) == 9u);
+    words_clear(0);
+}
+
 int main(void)
 {
     void* m = mmap((void*)0x2001F000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
     void* h = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (h != (void*)0x20000000u) { printf("fault: can't map 0x20000000\n"); return 2; }
+    t_only_own_words();
     t_tx_off_first();
     t_count_stops();
     t_wdg_boot();
@@ -293,6 +532,11 @@ int main(void)
     t_stall_mark_in_loop();
     t_wdg_keyed();
     t_keyed_until_run();
-    printf("fault: %s\n", fails ? "FAILED" : "10/10 tests passed");
+    t_tx_mark();
+    t_keyed_marks();
+    t_start_count();
+    t_late_crash();
+    t_start_finished();
+    printf("fault: %s\n", fails ? "FAILED" : "16/16 tests passed");
     return fails ? 1 : 0;
 }

@@ -1,6 +1,6 @@
 # board-chips: report
 
-Brief: `docs/briefs/board-chips.md`. Branch `board-chips`, from `origin/master` `66999e7`. Static analysis of the stock V3.7.6 app image only; no device, no openocd.
+Brief: `docs/briefs/board-chips.md`. Branch `board-chips`, from `origin/master` `66999e7`. Static analysis of the stock V3.7.2 app image only; no device, no openocd (corrected 23 Dec 2026: the backup is V3.7.2).
 
 ## Result
 

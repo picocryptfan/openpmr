@@ -61,6 +61,21 @@ static int same_writes(const wr_t *a, int na, const wr_t *b, int nb)
     return 1;
 }
 
+/* rx-lines: ours are 9 and 15 to 0, then the old driver's writes in the same order, but both PLLs reset */
+static int start_writes(const wr_t *o, int no, const wr_t *n, int nn)
+{
+    static const uint8_t rest[2] = { 9, 15 };
+    wr_t want[64];
+    int resets = 0;
+    if (nn != no + 2 || nn > 64) return 0;
+    for (int i = 0; i < 2; i++)
+        if (n[i].reg != rest[i] || n[i].len != 1 || n[i].val[0] != 0) return 0;
+    memcpy(want, o, sizeof want);
+    for (int i = 0; i < no; i++)
+        if (want[i].reg == 177 && want[i].len == 1 && want[i].val[0] == 0x80) { want[i].val[0] = 0xA0; resets++; }
+    return resets == 1 && same_writes(want, no, n + 2, no);
+}
+
 int main(void)
 {
     static wr_t wo[64], wn[64];
@@ -75,12 +90,12 @@ int main(void)
     check(oo == NULL && on == NULL, "absent: osc NULL", 0);
     check(Si5351a_IsPresent() == false && Pmr171Osc_IsPresent() == false, "absent: not present", 0);
 
-    /* answering: the same receive-state writes in the same order */
+    /* answering: the receive-state writes in the same order, after the two, and nothing of the TX clock but off */
     ready_rc = 0;
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
     check(no > 0, "present: the old driver writes", no);
-    check(same_writes(wo, no, wn, nn), "present: the same start-up writes", nn);
+    check(start_writes(wo, no, wn, nn), "present: the start-up writes", nn);
     check(oo == &osc_si5351a && on == &osc_pmr171, "present: osc set", 0);
     check(Si5351a_IsPresent() && Pmr171Osc_IsPresent(), "present", 0);
     check(oo->isPresent() == on->isPresent(), "isPresent", 0);
@@ -130,7 +145,7 @@ int main(void)
     /* a second start-up (after the PPM and changes) writes the same again */
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
-    check(same_writes(wo, no, wn, nn), "second start-up: the same writes", nn);
+    check(start_writes(wo, no, wn, nn), "second start-up: the start-up writes", nn);
 
     printf("osc-own: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

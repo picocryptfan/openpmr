@@ -1,4 +1,5 @@
 # hf-tx-plan: a TX test plan for every HF band, 160 m to 10 m (20 Dec 2026)
+Replaced in part (21 Dec 2026): `docs/reports/hf-survey-plan.md` replaces this plan's order (§3-5) and adds a harmonics map; §0-2 here still hold where it doesn't update them.
 
 Brief `~/.local/state/openpmr/briefs/hf-tx-plan.md` (the owner, 20 Dec: "come up with a safe tx testing plan for the whole HF band"). Branch `hf-tx-plan` from master dfd90147. Docs only: no code, no build, no radio. Ham bands only; the owner's antenna through a tuner, no dummy load. Sources: tx-plan §1-2, tuner-plan §2, stable-plan §2, hf-power, power-steps-16dec (P16), power-run-16dec (R16), hardware-unknowns (HU), pa-temp-limit, pa-safety §1-3, device-runs § TX rows, fm-10m, txlast-raw, and the code at dfd90147.
 

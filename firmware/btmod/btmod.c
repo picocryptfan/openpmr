@@ -136,6 +136,15 @@ static void unkey(bt_t *b)
     }
 }
 
+/* An unkey the mic didn't ask for: a mic held through it, which may repeat its press, keys nothing
+ * until it sends a release (bt-need-off; trip-flags). */
+static void unasked(bt_t *b)
+{
+    if (b->keyed)
+        b->need_rel = 1;
+    unkey(b);
+}
+
 static void mic_refuse(bt_t *b, uint32_t now)
 {
     b->mic_ok = BT_MIC_ASK;
@@ -153,6 +162,14 @@ void bt_link_lost(bt_t *b)
 {
     b->link = 0;
     bt_mic_drop(b);
+}
+
+void bt_line_error(bt_t *b) { b->near = BT_NEAR_BYTES; }
+
+void bt_line_broken(bt_t *b)
+{
+    bt_mic_drop(b);
+    b->ended = 1;              /* the link flag stays: the module may well still be connected */
 }
 
 int bt_mic_asking(const bt_t *b) { return b->mic_ok == BT_MIC_ASKED; }
@@ -270,16 +287,18 @@ static void ready_issue(bt_t *b, uint32_t now)
     }
 }
 
+static void line_done(bt_t *b);
+
 void bt_poll(bt_t *b, uint32_t now)
 {
     if (b->keyed && now - b->t_key >= b->tot_ms)
-        unkey(b);              /* no release within the time-out */
+        unasked(b);            /* no release within the time-out */
     if (b->keyed) {            /* a key-up refused (TX Lock, a protection) or TX ended */
         const int tx = b->ops->in_tx ? b->ops->in_tx(b->ops->u) : 0;
         if (tx)
             b->saw_tx = 1;
         else if (b->saw_tx || now - b->t_key >= BT_TX_WAIT_MS)
-            unkey(b);
+            unasked(b);
     }
     if (b->mic_ok == BT_MIC_ASKED && now - b->t_ask >= BT_MIC_PROMPT_MS)
         mic_refuse(b, now);    /* unanswered */
@@ -288,7 +307,7 @@ void bt_poll(bt_t *b, uint32_t now)
     else if ((b->split == SP_OPROTO || b->split == SP_CAT) && now - b->t_mic >= FRAME_IDLE_MS)
         b->split = SP_IDLE;
     else if (b->split == SP_LINE && now - b->t_mic >= LINE_IDLE_MS)
-        bt_rx(b, (const uint8_t *)"\n", 1, now);
+        line_done(b);          /* the text only: link_scan's place in a line stays */
 
     if (b->sub & WAITING) {
         const int timed_out = now - b->t_cmd >= BT_REPLY_MS;
@@ -336,7 +355,7 @@ static void line_done(bt_t *b)
     b->line[b->line_n] = '\0';
     b->line_n = 0;
     b->split = SP_IDLE;
-    if (strstr(b->line, "DISCONNECT"))   /* the module's link lines (guess for B's) */
+    if (strstr(b->line, "DISCONNECT"))   /* the lines read are link_scan's; this looser match is for another module's words */
         bt_link_lost(b);
     else if (strstr(b->line, "CONNECT")) {
         bt_mic_drop(b);        /* a new connection: a new sender, asked again */
@@ -349,27 +368,42 @@ static void line_done(bt_t *b)
     }
 }
 
+/* One question for one connection: the mic's first press, or the first CAT or KISS frame that changes or
+ * sends something (bt-cat-ask). Nothing asks again for BT_MIC_REFUSE_MS after a refusal. */
+static int ask(bt_t *b, uint32_t now)
+{
+    if (b->mic_ok == BT_MIC_ALLOWED)
+        return 1;
+    if (b->mic_ok == BT_MIC_ASK && !(b->refused && now - b->t_refused < BT_MIC_REFUSE_MS)) {
+        b->mic_ok = BT_MIC_ASKED;   /* the glue draws the prompt; nothing runs */
+        b->refused = b->shown = 0;
+        b->t_ask = now;
+    }
+    return 0;
+}
+
+int bt_allowed(bt_t *b) { return ask(b, b->t_now); }
+
 static void mic_frame(bt_t *b, uint8_t v, uint32_t now)
 {
     /* 04 00 00 press, 04 00 01 release (bt-modes, uart-trace: medium) */
-    if (v == 0 && !b->keyed) {
+    if (v == 0 && !b->keyed && !b->need_rel) {
 #ifdef PMR171_RX_ONLY
         (void)now;             /* the receive-only image: no prompt, no key-up */
 #else
-        if (b->ops->tx_check(b->ops->u) != 0)
-            return;            /* TX Lock or the TX range: nothing to ask */
-        if (b->mic_ok == BT_MIC_ALLOWED) {
+        if (b->ops->tx_check(b->ops->u) != 0) {
+            b->need_rel = 1;   /* TX Lock or the TX range: nothing to ask, and a held mic keys */
+            return;            /* only after a release, as after a trip (review-348 medium 1) */
+        }
+        if (ask(b, now)) {
             b->keyed = 1;
             b->saw_tx = 0;
             b->t_key = now;
             b->ops->ptt(b->ops->u, 1);
-        } else if (b->mic_ok == BT_MIC_ASK && !(b->refused && now - b->t_refused < BT_MIC_REFUSE_MS)) {
-            b->mic_ok = BT_MIC_ASKED;   /* the glue draws the prompt; nothing keys */
-            b->refused = b->shown = 0;
-            b->t_ask = now;
         }
 #endif
     } else if (v == 1) {
+        b->need_rel = 0;       /* a mic release frame, never a release found inside other data */
         unkey(b);
     }
 }
@@ -411,13 +445,67 @@ static void rel_scan(bt_t *b, uint8_t c)
     }
 }
 
+/* bt-cat-ask: the module's link lines, Bluetooth LE's and classic's serial service's (read from the radio, 24 Dec
+ * 2026), are looked for in every byte too, so no frame a device left unfinished and no long text hides them. Any
+ * one ends the allow and what came over Bluetooth keyed, also when the other kind is still connected. The bytes
+ * still go to the frame they are in. A device that sends the words can only end an allow. '+' is nowhere else in
+ * a line, so one count each is enough. A hands-free connection prints none. */
+static const struct { const char *s; uint8_t link; } link_lines[4] = {
+    { "+BLE_CONNECTED", 1 }, { "+BLE_DISCONNECTED", 0 }, { "+SPP_CONNECTED", 1 }, { "+SPP_DISCONNECTED", 0 } };
+
+static int link_line(uint8_t *at, const char *s, uint8_t c)
+{
+    if (c == (uint8_t)s[0])
+        *at = 1;
+    else if (*at && c == (uint8_t)s[*at])
+        ++*at;
+    else
+        *at = 0;
+    if (!*at || s[*at])
+        return 0;
+    *at = 0;
+    return 1;
+}
+
+/* 1 when the bytes so far end in s with one byte of it wrong or missing */
+static int near_line(const uint8_t *last, const char *s)
+{
+    const int n = (int)strlen(s);
+    int k = 0, m;              /* from the end: k bytes right, then the odd one */
+    while (k < n && last[-k] == (uint8_t)s[n - 1 - k])
+        k++;
+    for (m = k + 1; m < n && last[-m] == (uint8_t)s[n - 1 - m]; m++) ;
+    if (m >= n)
+        return 1;              /* one wrong */
+    for (m = k; m < n - 1 && last[-m] == (uint8_t)s[n - 2 - m]; m++) ;
+    return k > 0 && m == n - 1;    /* one missing; the last one missing is one wrong, at the byte behind it */
+}
+
+static void link_scan(bt_t *b, uint8_t c)
+{
+    const unsigned top = sizeof b->tail - 1u;
+    memmove(b->tail, b->tail + 1, top);
+    b->tail[top] = c;
+    const int near = b->near && b->near--;
+    for (unsigned i = 0; i < sizeof link_lines / sizeof link_lines[0]; i++)
+        if (link_line(&b->line_at[i], link_lines[i].s, c) || (near && near_line(&b->tail[top], link_lines[i].s))) {
+            memset(b->tail, 0, sizeof b->tail);
+            bt_mic_drop(b);
+            b->link = link_lines[i].link;
+            b->ended = 1;
+            b->line_n = 0;     /* read: after a pause in it, line_done would take "CONNECTED" out of a DISCONNECTED */
+        }
+}
+
 void bt_rx(bt_t *b, const uint8_t *buf, uint32_t n, uint32_t now)
 {
+    b->t_now = now;
     if (n && now - b->t_mic >= BT_MIC_IDLE_MS)
         b->rel_n = 0;          /* a mic frame comes whole: no match across a gap */
     for (uint32_t i = 0; i < n; i++) {
         const uint8_t c = buf[i];
         rel_scan(b, c);
+        link_scan(b, c);
         switch (b->split) {
         case SP_OPROTO:
             if (!b->ops->feed_oproto(b->ops->u, c))

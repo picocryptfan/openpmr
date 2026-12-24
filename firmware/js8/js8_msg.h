@@ -59,8 +59,27 @@ int js8_huff_decode(const uint8_t *bits, int n, char *out, int max);
 int js8_jsc_encode(const char *text, uint8_t *bits, int max, int *chars);
 int js8_jsc_decode(const uint8_t *bits, int n, char *out, int max);
 /* 0 when every character of text has a code in the submode's data frames;
- * else the first position that hasn't, plus one */
+ * else the first position that hasn't, plus one. One look-up a character */
 int js8_text_check(enum js8_sub s, const char *text);
+/* a message as js8_build would send it, with no frame built and no word looked up. NAMED: our callsign goes with it, in a
+ * heartbeat, compound or directed frame or in the text itself. NUM: a report's number outside SNR_MIN to SNR_MAX, which
+ * goes out as the nearer of the two */
+#define JS8_LOOK_NAMED 1u
+#define JS8_LOOK_NUM   2u
+#define JS8_SNR_MIN  (-30)
+#define JS8_SNR_MAX    31
+unsigned js8_text_look(enum js8_sub s, const char *mycall, const char *text);
+size_t js8_text_mine(const char *mycall, const char *text);   /* the characters js8_build takes off the front: our call and its space or colon */
+/* an upper-case word the radio's list holds whole: it goes as one code */
+bool js8_word_known(const char *w);
+/* predictive entry from the list the radio carries: the words of n (1-15) phone keys (key[i] 2-9), up to max (16 at
+ * most) of them, JS8Call's lowest index, the most used, first; stem: the first n letters of a longer one. How many */
+unsigned js8_words_keys(const uint8_t *key, unsigned n, char (*out)[16], unsigned max, bool stem);
+
+/* Texts here are Latin-1, JS8's own characters; the links and the screen are UTF-8. In: the length, or -1 for a character
+ * past Latin-1, bytes that aren't UTF-8 or a text too long for max. Out: the bytes, cut after a whole character to fit */
+int    js8_from_utf8(const uint8_t *in, size_t n, char *out, size_t max);
+size_t js8_to_utf8(const char *in, char *out, size_t max);
 
 /* a whole message to frames: "TO CMD [NUM] [TEXT]" goes as a directed frame
  * (with compound frames when a call needs one) and the text as data;
@@ -83,6 +102,8 @@ struct js8_join {
     struct { bool used; uint16_t hz; int64_t last; struct js8_msg m; } b[JS8_JOINS];
 };
 void js8_join_init(struct js8_join *j);
+/* who sends the message a frame of this slot belongs to, its own text without a callsign: NULL not known */
+const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, int8_t *snr);
 /* 1 with *m filled when a message is complete, else 0 */
 int  js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m);
 #endif

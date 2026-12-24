@@ -17,9 +17,13 @@
 #include "oproto.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_pttstop_glue.h"
+#include "pmr171_mainview_glue.h"   /* chan-draw: Pmr171MainView_Covered */
+#include "pmr171_uikeys_glue.h"     /* chan-draw-3: Pmr171UiKeys_TripUp */
 #include "pmr171_crypt_glue.h"
 #include "pmr171_hop_glue.h"
 #include "pmr171_ft8_glue.h"
+#include "pmr171_fdv.h"
 #include "arena.h"
 #include "sstv.h"
 #include "wefax.h"
@@ -121,7 +125,7 @@ static void wefax_draw(uint16_t row, const uint8_t *g, uint16_t w)
 {
     static uint16_t line[320];
     const UiArea_t *a = &ts.Layout->SpectrumWindow;
-    if (!a->w || !a->h || !w || ts.menu_mode) return;
+    if (!a->w || !a->h || !w || ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp()) return;
     const uint32_t dw = a->w > 320u ? 320u : a->w;
     if (row == 0u) UiLcdHy28_DrawFullRect(a->x, a->y, a->h, a->w, Black);
     const uint32_t y = (uint32_t)row * dw / w;
@@ -232,7 +236,7 @@ static void sstv_draw(const struct sstv_mode *m, uint16_t row, const uint16_t *p
 {
     static uint16_t line[320];
     const UiArea_t *a = &ts.Layout->SpectrumWindow;
-    if (!a->w || !a->h || ts.menu_mode) return;
+    if (!a->w || !a->h || ts.menu_mode || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp()) return;
     uint32_t dw = a->w, dh = (uint32_t)a->w * m->rows / m->width;
     if (dh > a->h) { dh = a->h; dw = (uint32_t)a->h * m->width / m->rows; }
     if (dw > 320u) dw = 320u;
@@ -298,8 +302,14 @@ static void dec_close(void)
     open_mode = 0;
 }
 
+/* the packet record already sent as KISS: once, however long the links wait */
+static const struct decrx_rec *kissed;
+/* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
+static const struct decrx_rec *opened;
+
 static void dec_open(uint8_t mode, uint32_t rate)
 {
+    kissed = opened = NULL;      /* the queue starts empty: its first record may be where a waiting one was */
     const bool ok = mode == DECRX_SSTV ? sstv_open(rate) : mode == DECRX_WEFAX ? wefax_open(rate) : decrx_open(&D, mode, rate, screen, NULL);
     if (!ok) { fail_mode = mode; fail_rate = rate; fail_cfg = wefax_cfg(); return; }   /* not tried again until either changes */
     fail_mode = 0;
@@ -311,10 +321,6 @@ static void dec_open(uint8_t mode, uint32_t rate)
     UiDriver_TextMsgClear();
 }
 
-/* the packet record already sent as KISS: once, however long the links wait */
-static const struct decrx_rec *kissed;
-/* the packet record opened (Crypt receive, the Target ID filter): once, so a wait isn't a replay */
-static const struct decrx_rec *opened;
 static uint8_t ob[328];                     /* OPROTO_PACKET_MAX */
 static uint16_t obn;
 static int opass;
@@ -328,7 +334,7 @@ static void push_rec(void)
     if (r->decoder == DECRX_DEC_PACKET) {   /* an AX.25 frame: PACKET (0x98), port, flags, the frame */
         m.type = OP_PACKET;
         m.u.packet.port = r->b[0];
-        m.u.packet.flags = r->b[1];
+        m.u.packet.flags = r->b[1] & OPROTO_PACKET_OWN;   /* DECRX_PKT_LOW_FEC stays on the radio: PACKET has no bit for it */
         if (opened != r) {
             Pmr171Hop_FrameRx(r->b + 2, (uint16_t)(r->len - 2u));   /* a sync burst on the rendezvous channel (receive only) */
             opass = Pmr171Crypt_Open(r->b + 2, (uint16_t)(r->len - 2u), ob, sizeof ob, &obn);
@@ -462,6 +468,14 @@ uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n)
 
 /* the session that armed a send ended (HELLO again on its port, BYE, DTR falling, the link lost): the send stops */
 void Pmr171Sstv_SessionEnd(int port) { if (port == t_port) t_gone = 1; }
+/* a picture on the air. One only armed goes out on the operator's or the link's TX, so a press then keys */
+_Bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
+void Pmr171Sstv_PttStop(void)
+{
+    if (t_state != OPROTO_SSTV_SENDING) return;
+    t_gone = 1;
+    RadioManagement_Request_TxOff();
+}
 
 /* each pass: the state from what the interrupt did, a stop on a mode, source, Crypt change, its session's end or
  * the arm's time limit, SSTV_TX on a change */
@@ -514,6 +528,10 @@ void Pmr171Dec_Tick(void)
     const uint8_t cfg = wefax_cfg();      /* WeFax: a new lpm or IOC opens it again */
     if (open_mode && (want != open_mode || rate != open_rate || (open_mode == DECRX_WEFAX && cfg != w_cfg))) dec_close();
     if (!want) fail_mode = 0;
+#ifdef USE_FREEDV
+    static uint32_t fdv_gave;
+    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* FreeDV 700D gave the arena back */
+#endif
     if (!open_mode && want && rate && !(want == fail_mode && rate == fail_rate && (want != DECRX_WEFAX || cfg == fail_cfg))) dec_open(want, rate);
     if (!open_mode) return;
 

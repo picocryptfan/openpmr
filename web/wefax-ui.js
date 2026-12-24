@@ -38,7 +38,7 @@
   // the menu's WEFAX LPM and WEFAX IOC items, by label, read once a connection
   async function setMenu(lpm, ioc) {
     if (!control()) throw new Error('Take control of the radio first.');
-    if (!items) items = (await session.request(T.MENU_READ, { first: 0, count: 0xFFFF }, [T.MENU_END], T.MENU_ITEM)).items;
+    if (!items) items = await O.menuRead(session);
     const find = l => items.find(i => String(i.label).toUpperCase() === l);
     const a = find('WEFAX LPM'), b = find('WEFAX IOC');
     if (!a || !b) throw new Error('This radio\'s menu has no WEFAX LPM or WEFAX IOC.');

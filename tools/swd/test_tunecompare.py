@@ -82,6 +82,14 @@ def mk(tmp_path, monkeypatch):
 TUNE = [{}, dict(state=2, reads=3), dict(state=1, reads=12, result=1, swr=250, best=130, byp=300)]
 
 
+@pytest.mark.parametrize("top,level,text", [(30, 24, "6"), (30, 29, "1"), (25, 24, "1"),
+                                            (None, 24, "not known (level 24; why not)")])
+def test_the_start_step_is_counted_from_the_images_top(monkeypatch, top, level, text):
+    """review-364, low 11: 25 - level read step 6 as 1 and step 1 as -4 on a 30-step image."""
+    monkeypatch.setattr(tc, "steps_top", lambda elf: (top, "why not"))
+    assert tc.step_text("x.elf", level) == text
+
+
 def test_2m_is_out_of_the_bands():
     assert all(hi <= 74000000 for lo, hi, n in tc.TX_BANDS)
     assert not [n for lo, hi, n in tc.TX_BANDS if lo <= 145000000 <= hi]

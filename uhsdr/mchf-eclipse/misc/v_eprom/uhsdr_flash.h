@@ -80,6 +80,20 @@ uint16_t Flash_UpdateVariable(uint16_t addr, uint16_t value);
 int Pmr171Flash_ChanProgram(uint32_t addr, const uint32_t* words);   /* one 32-byte flash word */
 int Pmr171Flash_ChanErase(uint32_t sector);
 uint32_t Pmr171Flash_FreeSlots(void);   /* pf2-fix: free variable slots in the settings page; 0 no valid page */
+void Pmr171Flash_CountBegin(void);       /* store-autosave: Flash_UpdateVariable counts what differs, writes nothing */
+uint32_t Pmr171Flash_CountEnd(void);     /* ends the count; returns the values that would have been written */
+/* store-autosave: one autosave. With fewer than `near` free slots, count() runs once in count mode,
+ * and the save is skipped when what it would write plus PMR171_AUTOSAVE_MARGIN doesn't fit; else
+ * save() runs (0 ok). The values index the autosave's counters. */
+#define PMR171_AUTOSAVE_MARGIN 16u   /* slots: a value that moves between the count and the save */
+typedef enum { PMR171_AUTOSAVE_OK = 0, PMR171_AUTOSAVE_FAILED = 1, PMR171_AUTOSAVE_SKIPPED = 2 } pmr171_autosave_t;
+pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), uint16_t (*save)(void));
+int Pmr171Flash_SaveTurns(uint16_t (*count)(void));   /* page-roll: 1: the save count() counts won't fit: it erases */
+int Pmr171Flash_StartFull(void);   /* page-roll: at a start: 1: the page has too few free slots left for the day */
+int Pmr171Flash_StartTurn(void);   /* and turns it over: 1 done */
+int Pmr171Flash_StartLeft(void);   /* before the store's init: 1: a turn-over was cut short, the init finishes it (an erase) */
+int Pmr171Flash_StartKept(void);   /* after a failed init or turn-over: 1: a page with the settings still reads */
+uint32_t Pmr171Flash_Erases(void);   /* erases since the start, sectors 10-13: each held the main loop */
 int Pmr171Flash_ChanReadable(uint32_t addr);   /* 1: the flash word reads without a bus fault or double ECC error */
 int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word in sectors 10-14 reads; read only */
 /* Key slots 0-3, a 48-byte record each (firmware/keyslot): Get 1 present, 0 empty,
@@ -87,6 +101,15 @@ int Pmr171Flash_Readable(uint32_t addr, uint32_t len);   /* 1: every flash word 
 int Pmr171Flash_KeyGet(uint8_t slot, uint8_t rec[48]);
 int Pmr171Flash_KeyPut(uint8_t slot, const uint8_t rec[48]);
 uint32_t Pmr171Flash_EccCount(void);           /* bank-2 ECC flags found and cleared */
+/* diag-link, DIAG section 2, read only: [0]-[3] pmr171_store_state; [4] page 0's state, page 1's << 8 (0 erased,
+ * 1 other, 2 receiving, 3 received, 4 valid), the page in use << 16 (0xFF none); [5] variable slots used in it,
+ * all it has << 16; [6] the ECC count. */
+#define PMR171_STORE_DIAG_WORDS 7u
+void Pmr171Flash_StoreDiag(uint32_t w[PMR171_STORE_DIAG_WORDS]);
+/* diag-link: one flash word of any sector, 0-15, under the store's guard: 1 read, 0 not (read only) */
+int Pmr171Flash_HashRead(uint32_t addr, uint32_t out[8]);
+/* programs and erases of a sector issued since the start; 0 for any but 10-13, the only ones written */
+uint32_t Pmr171Flash_Writes(uint32_t sector);
 #endif
 
 #endif /* __UHSDR_FLASH_H */

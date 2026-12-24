@@ -91,6 +91,21 @@ int si5351_rx_plan(uint32_t xtal_hz, si5351_plan_t *p)
     return 0;
 }
 
+int si5351_start_plan(uint32_t xtal_hz, si5351_plan_t *p)
+{
+    static const uint8_t rest[] = { 9, 15 };
+    si5351_plan_t rx;
+    p->n = 0;
+    if (si5351_rx_plan(xtal_hz, &rx) != 0) return -1;
+    for (unsigned i = 0; i < sizeof rest; i++) add(p, rest[i], 1)->val[0] = 0;
+    for (unsigned i = 0; i < rx.n; i++) {
+        si5351_write_t *w = &p->w[p->n++];
+        *w = rx.w[i];
+        if (w->reg == REG_PLL_RESET) w->val[0] = 0xA0; /* PLL A too */
+    }
+    return 0;
+}
+
 int si5351_tx_plan(uint32_t xtal_hz, uint32_t tx_if_hz, int32_t offset_hz,
                    si5351_plan_t *p, uint32_t *out_hz)
 {

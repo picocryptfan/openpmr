@@ -1,6 +1,6 @@
 # DMR on OpenPMR: the module and the plan
 
-Design only (dmr-1, 9 Dec 2026). Sources: a static reading of the stock V3.7.6 app from this unit's SWD backup (addresses below are in it), and the chip maker's public SCT3258 datasheet (v2.0) and CT3258 packet document, read but not copied. No device, no build. Confidence: high, medium or low on each finding; what is not known says so.
+Design only (dmr-1, 9 Dec 2026). Sources: a static reading of the stock V3.7.2 app from this unit's SWD backup (addresses below are in it), and the chip maker's public SCT3258 datasheet (v2.0) and CT3258 packet document, read but not copied. No device, no build. Confidence: high, medium or low on each finding; what is not known says so.
 
 ## The module
 
@@ -77,7 +77,7 @@ No sender was found for the own and called ids (0x50, 0x51, BCD 0x7D, 0x7E), the
 ## Audio, RF and key-up on the main board
 
 - Key-up (medium-high, static; dmr-static-2): the stock's keying routine `0x0804781C` calls the frequency set `0x08046FD4` (through `0x080473E8`); with DMR on (`0x2405E1EC` byte 1) it calls `0x08072BF4`(1), which reaches the dispatcher (`0x08084150`, `0x0808398C`, `0x080837B8`, `0x08083440`) and the key-up case above, then branches past the BK4819 tune (`0x0805F580`). With the module up it also drives the SPI4 PLL and expander 4 (`docs/reports/rf-switch.md`). Which TX relays, PA supply and power the main board sets for a DMR key-up, and whether the TX range and watt checks run on this path, were not traced (row 10).
-- Audio (medium): with the module up and `0x24016F8C` clear, the frequency set writes the DMR-on flag to bit 10 of expander object `0x24000B3C` (`0x08047326`), likely expander 5, whose bits select the receive audio source (radio-trace); what the bit switches is not known (row 59). PB9 and PB12 were not traced (row 38).
+- Audio (medium): with the module up and `0x24016F8C` clear, the frequency set writes the DMR-on flag to bit 10 of expander object `0x24000B3C` (`0x08047326`): expander 7, not expander 5 (the objects sit at `0x24000b20` + 4 x number, `docs/hardware-reference.md`; V3.7.6, static, row 59); what the bit switches is not known (row 59). PB9 and PB12 were not traced (row 38).
 - RF (not known): receive comes in on the module's u.FL "RX"; transmit leaves on a u.FL lead to `P3`, "DMR TX". The stock sends the module no frequency or power and doesn't tune the PB13 BK4819 at a DMR key-up, so how the module's frequency is set is still open (rows 16, 57); `P3`'s silkscreen reads "LO2=IF+FO".
 
 ## What DMR on OpenPMR does first

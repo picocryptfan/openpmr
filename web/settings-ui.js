@@ -24,6 +24,7 @@
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
     tr.dataset.item = i.item;
+    if (label) tr.dataset.label = label;
     const name = el('td', label ? { title: 'In the menu: ' + settings.path(i) } : {}, label || i.label);
     if (i.tx) name.append(' ', el('span', { className: 'tx-mark', title: 'TX-related: set only while not transmitting' }, 'TX'));
     if (i.restart) name.append(' ', el('span', { className: 'note' }, '(after a restart)'));
@@ -58,14 +59,23 @@
     for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
       tr.querySelector('[data-k=text]').textContent = i.value ? i.value.text : '';
       const inp = tr.querySelector('[data-act=value], [data-act=text], [data-act=choice]');
-      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = i.kind === 6 ? i.value.text : String(i.kind === 2 ? settings.shownValue(i, i.value.value) : i.value.value);
+      if (inp && i.value && (force || document.activeElement !== inp)) inp.value = settings.fieldValue(i);
+    }
+  }
+  // fix-344-4: the rows whose live range moved with the mode, drawn again from the range and choices read again
+  function redraw(list) {
+    for (const i of list || []) {
+      for (const tr of document.querySelectorAll('#set-tree tr[data-item="' + i.item + '"]')) {
+        const n = row(i, tr.dataset.label); n.title = tr.title; n.hidden = tr.hidden; tr.replaceWith(n);
+      }
+      showValue(i, true);
     }
   }
   const field = tr => tr.querySelector('[data-act=value], [data-act=choice]');
   // A select or typed value: sent on change, a TX row's by its Set button; a refusal puts the radio's value back.
   async function commit(i, raw, how) {
     if (!control()) { showValue(i, true); say('Ask for control first: changing a setting needs it.'); return; }
-    const r = await settings.change(session, i.item, raw, how);
+    const r = await settings.change(session, i.item, raw, how, t => window.confirm(settings.path(i) + ': ' + raw + ' is not one of its steps. Send the nearest, ' + t + '?'));
     if (r.wait) { say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
     showValue(i, true);   // the radio's answer, also a clamped value
     const now = i.value ? i.value.text : 'what it had';
@@ -110,6 +120,7 @@
     say('Reading the radio\'s menu...');
     try { await st.read(session); } catch (e) { say('Could not read the menu: ' + S.errorText(e) + '.'); return; }
     settings = st; draw(); enable();
+    st.rebound(session, session.state).then(redraw, () => {});   // fix-344-4: a mode changed while it read
     const n = st.items.filter(i => i.kind !== 0).length;
     say('Read ' + n + ' settings in ' + st.groups().length + ' groups. Changes need control; TX ones also need the radio not to be transmitting.');
   });
@@ -132,7 +143,12 @@
       if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
       else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
         if (!(await settings.run(session, id, t => window.confirm(i.label + ': ' + t + '. Go ahead?')))) { showValue(i); say(i.label + ': not run.'); return; }
-      } else await settings.step(session, id, b.dataset.act === 'up' ? 1 : -1);
+      } else {   // a TX row's step waits for Set, or asks first when it has no field (#77 round 4)
+        const f = field(b.closest('tr'));
+        const r = await settings.stepButton(session, id, b.dataset.act === 'up' ? 1 : -1, f ? f.value : '', t => window.confirm(settings.path(i) + ' is ' + t + ', a TX setting. Change it?'));
+        if (r.wait) { f.value = String(r.shown); say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
+        if (r.declined) { say(settings.path(i) + ': not changed; it holds ' + i.value.text + '.'); return; }
+      }
       showValue(i);
       say(settings.path(i) + ': ' + i.value.text + (i.restart ? '. This one takes effect after a restart.' : '.'));
     } catch (e) {   // show what the radio holds now, read again
@@ -157,19 +173,36 @@
     try { plan = settings.plan(S.readBackup(await file.text(), session.radio)); } catch (e) { say(e.message); return; }
     const list = $('set-plan-list');
     list.textContent = '';
-    for (const c of plan.changes) list.append(el('li', {}, c.label + ': ' + c.before + ' to ' + c.after + (c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '')));
+    $('set-plan-tx').checked = false;   // ticked for the last file, not for this one
+    const others = plan.changes.some(c => c.tx && !c.own);
+    $('set-plan-tx').parentNode.hidden = !others;
+    for (const c of plan.changes) {   // sec-fixes-3: a TX row has its own box, empty until ticked
+      const text = c.label + ': ' + c.before + ' to ' + c.after + (c.clamped !== null && c.clamped !== undefined ? ' (moved into the radio\'s range)' : '') +
+        (c.auto ? ' (TX: can transmit by itself, or when a program asks)' : c.crypt ? (c.value ? ' (another key for Crypt and Hop)' : ' (you will send in the clear)') : c.tx ? ' (TX)' : '') + (c.restart ? ' (after a restart)' : '');
+      const li = el('li', {}, c.tx ? undefined : text);
+      if (c.tx) {
+        const box = el('input', { type: 'checkbox' }), lab = el('label', {}, undefined);
+        box.addEventListener('change', () => { c.ticked = box.checked; });
+        c.box = box; lab.append(box, ' ' + text); li.append(lab);
+      }
+      list.append(li);
+    }
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
-      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : 'The radio already holds every setting in the file.';
+      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
+    $('set-plan-text').textContent += S.leftOut(plan);
+    const held = (plan.clamped || []).filter(c => !c.change);   // fix-214-lo-2: clamped to what the radio already holds
+    if (held.length) $('set-plan-text').textContent += ' Already at the radio\'s nearest value: ' + held.map(c => String(c.label).split(' / ').pop() + ' ' + c.saved + ', clamped to ' + c.to).join('; ') + '.';
     $('set-plan-go').disabled = !plan.changes.length;
     $('set-plan').hidden = false;
   });
+  // every other TX row at once; one that can transmit by itself, or turns Crypt off or changes its key, is ticked by its own box only
+  $('set-plan-tx').addEventListener('change', () => { for (const c of plan ? plan.changes : []) if (c.tx && !c.own) { c.ticked = c.box.checked = $('set-plan-tx').checked; } });
   $('set-plan-cancel').addEventListener('click', () => { $('set-plan').hidden = true; plan = null; say('Nothing was changed.'); });
   $('set-plan-go').addEventListener('click', async () => {
     if (!control()) { say('Ask for control first: a restore changes settings.'); return; }
-    const r = await settings.restore(session, plan, $('set-plan-tx').checked);
+    const r = await settings.restore(session, plan, c => !!c.ticked);
     $('set-plan').hidden = true; draw(); filter();
-    say('Set ' + r.done + (r.skipped ? '; left ' + r.skipped + ' TX settings as they were' : '') +
-      (r.errors.length ? '; refused: ' + r.errors.map(x => x.label + ' (' + x.error + ')').join(', ') : '') + '.');
+    say(S.restored(r));
   });
 
   // The front panel. A click presses the key; holding the button half a second holds it until let go. Each button
@@ -288,7 +321,8 @@
     connected(s) {
       buttons.letGoAll();   // before the old panel goes and the keys are drawn again: no timer or hold left behind
       session = s; settings = null; panel = new S.Panel(s); buttons.follow(s); $('set-tree').textContent = ''; drawPanel(s.radio);
-      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
+      s.on('state', f => { if (settings) settings.rebound(s, f).then(redraw, () => {}); });   // fix-344-4
+      s.on('setting', f => { const i = settings && settings.apply(f); if (i) { showValue(i); if (f.flags & O.SF.PUSHED) say(settings.path(i) + ' changed on the radio: ' + f.text + '.'); } });
       enable();
     },
     closed() { buttons.letGoAll(); session = null; enable(); },   // every timer stopped, every held key let go

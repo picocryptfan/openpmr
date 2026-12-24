@@ -7,7 +7,7 @@ Job: `docs/briefs/pin-map.md`. Branch `pin-map` (worktree base `d991ee1`, origin
 - `tools/pinmap/pinmap.py` lists every GPIO pin an STM32H7 image sets up (port, pin, mode, pull, speed, alternate function, the peripheral clock beside it, `__FILE__` of the setup function, code address) and the `BSRR`/`WritePin` writes with known port and pin. Pure Python on capstone; finds the GPIO HAL functions by structure, both the struct form and the LTO argument form of `HAL_GPIO_Init`.
 - `tools/pinmap/check.py`: on the OVI40 H7 reference ELF, 84 of 85 pins named in `UHSDR_UI_ovi40_config.h` come out with the right kind of setup: **98.8 %**; it exits 0 only at 98 % or more. The one miss: `IQ_CLOCK_DIV4_SIG` (PC9), only written in that build, never set up by a traced call. The RF config for OVI40 names no pins.
 - `tools/pinmap/table.py` makes the table in `docs/pin-map.md` from the stock and reference output.
-- `docs/pin-map.md`: 97 pins the stock V3.7.6 app sets up. Confidence: **43 two anchors, 22 one, 32 guess**. 33 the same as OVI40, 64 differ (marked per pin). 85 `HAL_GPIO_Init` calls, 82 resolved.
+- `docs/pin-map.md`: 97 pins the stock V3.7.2 app sets up (corrected 23 Dec 2026: the backup is V3.7.2). Confidence: **43 two anchors, 22 one, 32 guess**. 33 the same as OVI40, 64 differ (marked per pin). 85 `HAL_GPIO_Init` calls, 82 resolved.
 
 ## Commits
 

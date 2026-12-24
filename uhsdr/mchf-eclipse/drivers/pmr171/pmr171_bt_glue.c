@@ -14,6 +14,8 @@
 #include "btmod.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_pttstop_glue.h"
+#include "pmr171_aprs_glue.h"
 
 #ifndef USART_CR1_RXNEIE
 #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
@@ -32,6 +34,7 @@
 #endif
 #define BT_RX_SIZE 512u
 #define BT_TX_SIZE 1024u
+#define BT_ERR_PAIR_MS 20u   /* two errors this close: the line is broken, not one byte of it */
 #define BT_ERR_ICR (USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF | USART_ICR_PECF)
 
 uint8_t pmr171_bt_vol = PMR171_BT_VOL_DEFAULT;
@@ -42,8 +45,8 @@ static volatile uint8_t rx_buf[BT_RX_SIZE];
 static volatile uint32_t rx_head, rx_tail;        /* head: the interrupt; tail: main loop */
 static volatile uint8_t tx_buf[BT_TX_SIZE];
 static volatile uint32_t tx_head, tx_tail;        /* head: main loop; tail: the interrupt */
-static volatile uint32_t line_errors;
-static uint32_t errors_seen, baud_now;
+static volatile uint32_t line_errors, line_broken, err_ms;   /* the interrupt's: bytes flagged; two together, or bytes lost */
+static uint32_t errors_seen, broken_seen, baud_now;
 static bt_t bt;
 static uint8_t started, keyed, vol_now, mic_now, music_vol_now, link_was;
 
@@ -64,8 +67,13 @@ void USART1_IRQHandler(void)
 {
     const uint32_t isr = USART1->ISR;
     if (isr & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE | USART_ISR_PE)) {
+        /* framing or noise: parity is off, and with OVRDIS an overrun is never flagged */
+        const uint32_t t = HAL_GetTick();
         USART1->ICR = BT_ERR_ICR;
-        line_errors++;
+        if (line_errors && t - err_ms < BT_ERR_PAIR_MS)
+            line_broken++;
+        err_ms = t;
+        line_errors++;                            /* before its byte: line_check sees it first */
     }
     if (isr & USART_ISR_RXNE) {                   /* the receive buffer, nothing more */
         const uint8_t c = (uint8_t)USART1->RDR;
@@ -73,6 +81,8 @@ void USART1_IRQHandler(void)
         if (h != rx_tail) {
             rx_buf[rx_head] = c;
             rx_head = h;
+        } else {
+            line_broken++;                        /* the ring is full: lost, and nobody knows what */
         }
     }
     if ((USART1->CR1 & USART_CR1_TXEIE) && (isr & USART_ISR_TXE)) {
@@ -166,10 +176,19 @@ static int tx_check(void *u)
 
 static void ptt(void *u, int on)
 {
+    static uint8_t stopped;                       /* this press stopped a send: it keys nothing until let go */
     (void)u;
-    if (on && !keyed)
-        Pmr171Ptt_Press();                        /* the mic's PTT stops any automatic send first */
+    if (on && !keyed) {
+        stopped = Pmr171PttStop_Press() ? 1u : 0u;
+        if (!stopped)
+            Pmr171Ptt_Press();
+    }
     keyed = (uint8_t)(on != 0);
+    if (stopped) {
+        if (!on)
+            stopped = 0;
+        return;
+    }
     if (on)
         RadioManagement_Request_TxOn();           /* checked again in SwitchTxRx */
     else
@@ -179,11 +198,55 @@ static void ptt(void *u, int on)
 /* Our protocol: the oproto glue's Bluetooth port, with its own decoder. */
 static int feed_oproto(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtFeed(b); }
 static int feed_cat(void *u, uint8_t b) { (void)u; return Pmr171Cat_BtFeed(b); }
-static int feed_kiss(void *u, uint8_t b) { (void)u; return Pmr171Oproto_BtKiss(b); }
+static uint8_t kiss_feeding;                      /* the KISS decoder runs on a byte from Bluetooth */
+static int feed_kiss(void *u, uint8_t b)
+{
+    (void)u;
+    kiss_feeding = 1;
+    const int r = Pmr171Oproto_BtKiss(b);
+    kiss_feeding = 0;
+    return r;
+}
+/* bt-cat-ask: the owner's allow for this connection, asked for when there is none (btmod.h) */
+int Pmr171Bt_Allowed(void) { return started && bt_allowed(&bt); }
+int Pmr171Bt_KissHeld(void) { return kiss_feeding && !Pmr171Bt_Allowed(); }
 
-static int in_tx(void *u) { (void)u; return ts.txrx_mode == TRX_MODE_TX; }
+/* The allow's end ends what it let on the air, as it ends the mic's key-up: a CAT key-up, a KISS send */
+static void allow_poll(void)
+{
+    static uint8_t was;
+    const uint8_t ok = bt.mic_ok == BT_MIC_ALLOWED;
+    if (was && !ok) {
+        Pmr171Cat_BtGone();
+        Pmr171Aprs_KissClosed(1);
+    }
+    was = ok;
+}
+
+/* TX, or the radio holds the key-up's request (the tuner's relays, a scan's stop: fix-104-1 keeps ts.ptt_req):
+ * a hold is not a refusal, so the mic's press stays keyed through it and sets no block (txr8-lows L2). */
+static int in_tx(void *u) { (void)u; return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
 
 static const bt_ops_t ops = { send_cmd, set_baud, route, tx_check, ptt, feed_oproto, feed_cat, NULL, in_tx, feed_kiss };
+
+/* Errors on the module's line, which may have hit the line that says a device left. A flagged byte alone: the mic's
+ * key-up ends (its release has no check sum), and btmod reads a link line with one byte wrong. Two together or a full
+ * ring: the allow and all it let on the air end, keyed or not. */
+static void line_check(void)
+{
+    if (line_errors != errors_seen) {
+        errors_seen = line_errors;
+        bt_line_error(&bt);
+        if (keyed)
+            bt_link_lost(&bt);
+    }
+    if (line_broken != broken_seen) {
+        broken_seen = line_broken;
+        bt_line_broken(&bt);
+    }
+}
+
+int Pmr171Bt_RxEmpty(void) { return rx_head == rx_tail; }   /* page-roll */
 
 void Pmr171Bt_Poll(void)
 {
@@ -199,22 +262,25 @@ void Pmr171Bt_Poll(void)
     if (pmr171_bt_vol != vol_now)             { vol_now = pmr171_bt_vol; bt_set_volume(&bt, vol_now); }
     if (pmr171_bt_mic != mic_now)             { mic_now = pmr171_bt_mic; bt_set_mic(&bt, mic_now); }
     if (pmr171_bt_music_vol != music_vol_now) { music_vol_now = pmr171_bt_music_vol; bt_set_music_volume(&bt, music_vol_now); }
-    if (line_errors != errors_seen) {         /* a broken line ends a held key */
-        errors_seen = line_errors;
-        if (keyed)
-            bt_link_lost(&bt);
-    }
-    for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !Pmr171Oproto_BtHold(); n++) {
+    line_check();
+    /* the bytes behind a line that closes our session wait a pass, for the close: they are the next device's */
+    for (uint32_t n = 0; rx_tail != rx_head && n < 64u && !bt.ended && (bt.link || !link_was) && !Pmr171Oproto_BtHold(); n++) {
         uint8_t c = rx_buf[rx_tail];          /* a byte at a time: our link's frames stop at the pass cap */
+        rx_buf[rx_tail] = 0;                  /* a KEY_SET's key doesn't stay here */
         rx_tail = (rx_tail + 1u) % BT_RX_SIZE;
+        line_check();                         /* this byte's error, if it came since */
         bt_rx(&bt, &c, 1, now);
     }
     bt_poll(&bt, now);
-    if (link_was && !bt.link) {
-        Pmr171Oproto_BtClosed();              /* the module's DISCONNECT: our session there ends */
+    if ((link_was && !bt.link) || bt.ended) {
+        bt.ended = 0;
+        Pmr171Oproto_BtClosed();              /* the module's DISCONNECT, or a new connection: our session there ends */
         Pmr171Cat_BtGone();                   /* and a CAT key-up that came on Bluetooth */
     }
     link_was = bt.link;
+    if (bt.refused)
+        Pmr171Oproto_BtKissDrop();            /* until the next question */
+    allow_poll();
 }
 
 uint8_t Pmr171Bt_Family(void) { return bt_family(&bt); }

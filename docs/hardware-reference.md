@@ -45,12 +45,12 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   (`docs/reports/usb-update.md`). Our image stays in 1-9 (`tools/make-update.py`).
   Sectors 12-13 (`0x08180000`) are our channel store, sector 14's channels copied in at the first boot (`docs/reports/channels-store.md`).
   Layout rule: a sector header with our magic and a good CRC is never erased or imported over, whatever its layout, model or sizes. A store of another layout opens read only and refuses saves until a migration for it exists; each layout change ships one, with a host test that keeps every channel. The stock import runs only when neither sector holds our magic (`docs/reports/chanstore-fix.md`).
-  Nothing is linked in bank 2 (sectors 8-15): a program or erase there holds up the main loop (display, knobs, CAT, key-up), not code fetches; interrupts run on from bank 1. Bank 2 is not cacheable (MPU region 2).
+  Sectors 8-9, in bank 2 with the stores, hold tables, text and code that only the main loop reads and runs (`firmware/include/bank2.h`); nothing is linked in sectors 10-15. A program or erase in bank 2 holds up the main loop (display, knobs, CAT, key-up), which waits for it in bank 1; interrupts run on from bank 1. Sectors 10-15 are not cacheable (MPU region 2), 8-9 are.
 - **Calibration:** not in flash. The stock keeps it in UHSDR's config store on an I2C
   serial EEPROM (24xx class, probed by type at boot), one 16-bit value per UHSDR id:
   frequency reference (id 75), voltmeter (178), S-meter dBm offset (379), PA bias (7),
   RX/TX IQ gain and phase per band (17-20, 139-142, 168, 300-301, 358, 414-425), TX
-  power per band at 5 W and full (97-131), SWR coupling per band group (91-96, 311-312),
+  power per band at 5 W and full (97-131), SWR coupling per band (56-58, 91-96, 311-312),
   RTC (382). The ids match upstream 2.12.2. The flash dump can't show the values: an
   SWD read of the RAM cache (`0x2405d994`, 0x49A bytes) or of the EEPROM can.
 - **Calibration read (ours, `firmware/eepromcal/`):** once, at boot, while our setting
@@ -78,7 +78,7 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   strobe PG11, status PH14, reset PI10. It detects the module on PI9 (an input, apps-trace).
   At a DMR key-up the stock's frequency-set routine hands the key to the DMR stack and skips
   the BK4819 tune; with DMR on it sets bit 10 of the expander object at `0x24000B3C`
-  (expander 5 if the objects are 12 bytes apart: medium). USART1 still carries a packet
+  (expander 7: the objects are 4 bytes apart). USART1 still carries a packet
   server's and debug replies (dmr-trace); PB9 and PB12's DMR role is not traced.
 - **DMR module, fitted on this unit** (owner's photos, 30 Nov 2026, kept locally): a
   shielded board of its own, soldered to the main board by its edge pads. On it: an
@@ -445,8 +445,9 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   the last codes written, likely idle while the strobes are high; whether a strobe low drives
   the coil (enable) or latches it (edge) is not settled (guess: enable, since every relay has
   two codes and a group of 8 has no spare one). Exp 5 bits 9 and 13: the source code only.
-  Our firmware: the tuner glue's relay writes are held off unless built with
-  `PMR171_TUNER_RELAYS` (tuner-4): with them off it writes neither exp 5 nor exp 6 after
+  Our firmware: the tuner glue writes the relays when built with `PMR171_TUNER_RELAYS`,
+  which `tools/build-uhsdr.sh` sets for firmware-pmr171 (since #133; no relay has been seen
+  to move on a radio yet). Built without it, the glue writes neither exp 5 nor exp 6 after
   start-up, and no tune starts. Start-up runs the stock's relay sequence once (tuner-start,
   row 45): 5 ms, group 0 codes 1, 11, 8, 15, 5 ms, group 1 codes 1, 3, 5, 7, 13, 15, 9, 11,
   group 2 codes 0, 2, 4, 6, 12, 14, 8, 10, 10 ms after each, then group 0 codes 6 and 4 and

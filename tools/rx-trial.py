@@ -14,6 +14,9 @@ FT8_SEND, JS8_SEND, TEXT_SEND, a PACKET, a key press, a stock CAT frame, tune or
 the only two CAT frames check_out lets through, and only on a link opened with --cat. FT8, FT4 and JS8 go on
 by pmr171_ft8_mode alone, written in RAM by `tools/swd/run.py ft8-mode` (read back, put back after the row,
 then a CAT frequency change so a save follows, and read once more).
+
+A run holds the radio's lock (tools/radiolock.py) from start to end; the run.py it starts for ft8-mode goes
+ahead under it.
 """
 from __future__ import annotations
 
@@ -33,6 +36,8 @@ from collections import Counter, defaultdict
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "pmr171"))
 from pmr171.oproto import SYNC, Decoder, Stream, T, frame  # noqa: E402
 from pmr171.fwupdate import parse_hello_ack  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testguard  # noqa: E402
 
 SET_DESC, SET_DESC_R = 0x87, 0x88
 ALLOWED = {T.HELLO, T.BYE, T.PING, T.PONG, T.CONTROL, T.STATE_GET, T.STATE_SET, T.SUBSCRIBE, T.MENU_READ,
@@ -52,6 +57,21 @@ FT8_RAM = {"ft8": 1, "ft4": 2, "js8": 3}                 # pmr171_ft8_mode: 1 FT
 SWD_RUN = os.path.join(os.path.dirname(os.path.abspath(__file__)), "swd", "run.py")
 
 
+def load_radiolock():
+    """tools/radiolock.py: the one lock every program that talks to the radio holds."""
+    import importlib.util
+    if "openpmr_radiolock" not in sys.modules:
+        spec = importlib.util.spec_from_file_location("openpmr_radiolock", os.path.join(
+            os.path.dirname(os.path.abspath(__file__)), "radiolock.py"))
+        m = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(m)
+        sys.modules["openpmr_radiolock"] = m
+    return sys.modules["openpmr_radiolock"]
+
+
+RL = load_radiolock()
+
+
 class Refused(Exception):
     """The runner itself refused to send a frame."""
 
@@ -63,6 +83,7 @@ class LinkLost(Exception):
 class RadioRefused(Exception):
     def __init__(self, code, about, detail):
         super().__init__(f"ERROR code {code} to 0x{about:02X} detail {detail}")
+        self.code, self.about, self.detail = code, about, detail
 
 
 def cat_crc(b: bytes) -> int:
@@ -125,6 +146,10 @@ class Port:
     """The CDC ACM port, raw, without pyserial."""
 
     def __init__(self, path):
+        try:
+            path = testguard.port(path)
+        except testguard.Refused as e:
+            raise Refused(str(e))
         self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         tty.setraw(self.fd)
 
@@ -286,6 +311,7 @@ class Link:
         self.port, self.log, self.clock = port, log, clock
         self.dec, self.seq, self.inbox, self.stats = Decoder(), 0, [], Stats()
         self.decoder_item, self.t0, self.cat = None, clock(), False
+        self.last_out = self.t0   # the last frame of ours out: the radio closes a session silent for 5 s
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype,
@@ -297,6 +323,7 @@ class Link:
         check_out(data, self.decoder_item)
         self._note("out", mtype, self.seq, payload)
         self.port.write(data)
+        self.last_out = self.clock()
         return self.seq
 
     def send_cat(self, cmd: int, data: bytes) -> None:
@@ -461,12 +488,13 @@ def ft8_ram(elf, value=None) -> int:
 
 
 def collect(link, secs, clock_every=None):
-    end, ping, clk = link.clock() + secs, link.clock() + 2, link.clock() + (clock_every or 1e9)
+    # a PING 2 s after the last frame out, not 2 s into this call: short collects between other work (an SWD
+    # key press run as a subprocess) never pinged, and the radio closed the session after 5 s (link-oddities)
+    end, clk = link.clock() + secs, link.clock() + (clock_every or 1e9)
     while link.clock() < end:
-        link.pump(0.25)
-        if link.clock() >= ping:
+        if link.clock() - link.last_out >= 2:
             link.send(T.PING, struct.pack("<I", link.seq))
-            ping += 2
+        link.pump(0.25)
         if link.clock() >= clk:
             link.send(T.FT8_CLOCK, struct.pack("<I", utc_ms()))
             clk += clock_every
@@ -731,6 +759,18 @@ def parser():
 
 
 def main(argv=None) -> int:
+    av = sys.argv[1:] if argv is None else argv
+    if "-h" in av or "--help" in av:
+        return trial_main(av)
+    try:
+        with RL.hold("rx-trial.py " + " ".join(av)):
+            return trial_main(av)
+    except RL.Busy as e:
+        print(f"refused: {e}", flush=True)
+        return 2
+
+
+def trial_main(argv) -> int:
     ap = parser()
     a = ap.parse_args(argv)
     if a.row == "batch":

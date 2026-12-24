@@ -26,6 +26,7 @@ static inline void textrx_nco_step(struct textrx_nco *o)
 /* ---- CW: one tone, keyed; the speed tracked from 5 to 50 WPM ---- */
 #define CWRX_DEC 24u                    /* the envelope a step: 2 ms */
 #define CWRX_STEP_HZ (TEXTRX_FS / CWRX_DEC)
+#define CWRX_BLANK_RUN 96u              /* blanked samples in a row before the blanker looks again: 8 ms */
 #define CWRX_WPM_MIN 5u
 #define CWRX_WPM_MAX 50u
 #define CWRX_EL_MAX 7u                  /* elements a character, at most */
@@ -36,6 +37,7 @@ struct cwrx {
     float l1i, l1q, l2i, l2q, alpha;    /* two one-pole low passes, 40 Hz */
     float lvl;                          /* the input's mean size, for the blanker */
     uint8_t blank, warm;                /* samples still to blank; steps of the start-up */
+    float bi, bq, bt, be; uint16_t bn;   /* this run of blanked samples: its part at the pitch, its energy, its length */
     float nf, peak;                     /* noise floor (from the gaps) and the signal's level, amplitudes */
     bool raw, mark;                     /* above the threshold now; key down after the debounce */
     uint32_t run;                       /* steps in the current state */

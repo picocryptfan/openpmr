@@ -6,6 +6,8 @@
 
 /* Asks for the restart: shows the confirm and answers fu_answer, the reason in *why. */
 uint8_t Pmr171Update_Request(uint8_t *why);
+/* page-roll: may the main loop stop over a second for an erase: uitime.h's UITIME_MOMENT_ */
+int Pmr171Update_Moment(void);
 /* A key while the confirm is up: nonzero when it took the key (its key restarts, any other cancels). */
 int     Pmr171Update_Key(unsigned key, int is_long, int arg);
 /* The serial update's UPDATE_BEGIN from link port (0 USB, 1 Bluetooth): the checks (serupd.h), then the

@@ -38,6 +38,13 @@ def test_decode_status_fields():
     assert st.s_meter_db == 0        # S9 -> 0 dB
 
 
+def test_decode_status_vfo_b_in_use():
+    assert decode_status(_status_payload()).vfo_b_in_use is False
+    st = decode_status(_status_payload(chan=1))
+    assert st.vfo_b_in_use is True
+    assert st.on_memory_channel is True      # old name, same value
+
+
 def test_decode_status_rit_bias():
     st = decode_status(_status_payload(rit=60 + 5))
     assert st.rit_hz == 50

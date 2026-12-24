@@ -27,8 +27,14 @@ int txc_fm_hi(const txc_in_t *in)
     return in->mode == TXC_FM && !in->fm_5k && in->dial_hz >= TXC_FM_HI_HZ;
 }
 
+static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */
+{
+    return step > TXC_FMPL_STEPS && step <= TXC_FMPL_TOP ? (uint8_t)TXC_FMPL_STEPS : step;
+}
+
 float txc_fmpl_target_w(uint8_t step)
 {
+    step = fmpl_step_held(step);
     return step >= 1u && step <= TXC_FMPL_STEPS ? (float)step * 20.0f / (float)TXC_FMPL_STEPS : 0.0f;
 }
 
@@ -39,6 +45,11 @@ float txc_fmpl_meas_w(float fwd_w)
 
 uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
 {
+    return txc_fmpl_step_w(p, txc_fmpl_target_w(step), fwd_w, fresh);
+}
+
+uint16_t txc_fmpl_step_w(uint16_t p, float t, float fwd_w, int fresh)
+{
     if (p > 100u)
     {
         p = 100u;                              /* 0x0804d6d2(P, 0, 100) */
@@ -47,7 +58,10 @@ uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
     {
         return p;                              /* ours: missing or stale, hold */
     }
-    const float t = txc_fmpl_target_w(step);
+    if (t != t)
+    {
+        t = 0.0f;                              /* pwr-watts: no target, lowered as over */
+    }
     const float m = txc_fmpl_meas_w(fwd_w);
     const int over = t <= 0.0f || m >= t;      /* no target: lowered as over (ours) */
     if (t > 0.0f)
@@ -76,6 +90,7 @@ uint16_t txc_fmpl_step(uint16_t p, uint8_t step, float fwd_w, int fresh)
 
 uint16_t txc_fmpl_cap(uint8_t step)
 {
+    step = fmpl_step_held(step);
     if (step < 1u || step > TXC_FMPL_STEPS)
     {
         return TXC_FMPL_FLOOR;
@@ -89,6 +104,22 @@ uint16_t txc_fmpl_held(uint16_t p, uint8_t step_set, uint8_t step_now, float fwd
     const uint16_t q = txc_fmpl_step(p, step_set, fwd_w, fresh);
     const uint16_t cap = txc_fmpl_cap(step_now < step_set ? step_now : step_set);
     return q > cap ? cap : q;
+}
+
+uint16_t txc_fmpl_held_w(uint16_t p, float target_w, uint8_t cap_step, float fwd_w, int fresh)
+{
+    const uint16_t q = txc_fmpl_step_w(p, target_w, fwd_w, fresh);
+    const uint16_t cap = txc_fmpl_cap(cap_step);
+    return q > cap ? cap : q;
+}
+
+float txc_fmpl_reading(float fwd_w, float fit_w, int fit)
+{
+    if (!fit || !(fit_w >= 0.0f))
+    {
+        return fwd_w;
+    }
+    return fit_w / txc_fmpl_meas_w(1.0f);
 }
 
 uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)

@@ -42,9 +42,12 @@ row() {
     n=$((n + 1))
     local before; before=$(wc -l < "$OUT/sim.log")
     local got
-    got=$(timeout 30 rigctl -m "$MODEL" -r "$PTY" -s 115200 -vvvvv "$@" < /dev/null \
-          2> "$OUT/$n-$name.trace" | grep -v '^Opened rig model' | paste -sd '|' -)
-    local rc=${PIPESTATUS[0]}
+    # rigctl's exit read straight from it: PIPESTATUS after got=$(a | b) is the
+    # substitution's last command, so a failed open passed as exit 0
+    timeout 30 rigctl -m "$MODEL" -r "$PTY" -s 115200 -vvvvv "$@" < /dev/null \
+        > "$OUT/$n-$name.out" 2> "$OUT/$n-$name.trace"
+    local rc=$?
+    got=$(grep -v '^Opened rig model' "$OUT/$n-$name.out" | paste -sd '|' -)
     tail -n +"$((before + 1))" "$OUT/sim.log" > "$OUT/$n-$name.sim"
     local ok=1
     [ "$rc" = 0 ] || ok=0
@@ -63,12 +66,13 @@ row() {
 for f in 100000 1840000 14074000 56000000 98000000 145000000 433000000 470000000; do
     row "freq-$f" "$f" "FREQ $f " F "$f" f
 done
-# modes in Hamlib's table round-trip; the rest are sent as 0xFF (no entry in
-# the driver's table) and the radio keeps the mode it had
+# modes in Hamlib's table round-trip, but CW (0x03, CW-L) reads back as CW-R, the radio's one CW, and WFM, no mode of
+# the radio's, keeps the mode before it (AM); the rest are sent as 0xFF (no entry in the driver's table) and keep it too
 mode_id() { case $1 in USB) echo 0;; LSB) echo 1;; CWR) echo 2;; CW) echo 3;; AM) echo 4;;
     WFM) echo 5;; FM) echo 6;; PKTUSB) echo 7;; esac; }
 for m in USB LSB CWR CW AM WFM FM PKTUSB; do
-    row "mode-$m" "$m|0" "MODE $(mode_id "$m") " M "$m" 0 m
+    case $m in CW) got=CWR ;; WFM) got=AM ;; *) got=$m ;; esac
+    row "mode-$m" "$got|0" "MODE $(mode_id "$m") " M "$m" 0 m
 done
 for m in RTTY PKTLSB FM-D PSK PSKR; do
     row "mode-$m" "USB|0" "MODE 255 " M USB 0 M "$m" 0 m
@@ -77,16 +81,30 @@ row ptt-on "1" "PTT 1 keyed 14074000" F 14074000 M USB 0 T 1 t
 row ptt-off "0" "PTT 0" T 0 t
 row ptt-outside "0" "PTT 1 refused 160000000" F 160000000 T 1 t
 row ptt-back "0" "PTT 0" F 14074000 T 0 t
-# set_split_vfo sends 0x07 with data 0x1C: no handler on the stock, so no reply,
-# no key and no split change; Hamlib keeps split in its own cache only
-row split-on "1|VFOB" '!PTT|SPLIT' S 1 VFOB s
-row split-off "0|VFOA" '!PTT|SPLIT' S 0 VFOA s
+# The driver's levels: a rigctl built with tools/hamlib/pmr171-levels.patch
+# lists RFPOWER_METER among the levels it gets; 4.7.2's lists none.
+levels=0
+rigctl -m "$MODEL" -u < /dev/null 2> /dev/null | grep -q '^Get level:.*RFPOWER_METER' && levels=1
+if [ $levels = 1 ]; then
+    # set_split_vfo sends 0x1C, data 1 on, 0 off, and the radio echoes it
+    row split-on "1|VFOB" 'SPLIT 1' S 1 VFOB s
+    row split-off "0|VFOA" 'SPLIT 0' S 0 VFOA s
+else
+    # 4.7.2's set_split_vfo sends 0x07 with data 0x1C: no handler on the stock, so
+    # no reply, no key and no split change; Hamlib keeps split in its own cache only
+    row split-on "1|VFOB" '!PTT|SPLIT' S 1 VFOB s
+    row split-off "0|VFOA" '!PTT|SPLIT' S 0 VFOA s
+fi
 row split-freq "14080000" "FREQ 14074000 14080000" S 1 VFOB I 14080000 i
 row split-mode "LSB|0" "MODE " S 1 VFOB X LSB 0 x
 # 0x0B d11 is the VFO, 0 A and 1 B, as the stock (docs/reports/settings-trace-3.md
 # § 5) and as Hamlib reads it.
 row vfo-B "VFOB" "VFO 1" V VFOB v
 row vfo-A "VFOA" "VFO 0" V VFOA v
+# G TOGGLE (remote-ctl-plan gap 6): the caps list RIG_OP_TOGGLE but the driver
+# has no vfo_op, so Hamlib answers "Feature not available" and sends no frame
+# but status polls and the identify: any other command reaching the radio fails.
+row vfo-toggle "|Feature not available||VFOA" '!RX cmd (0[^B]|[1-9A-E].|F[^0])' G TOGGLE v
 # set_powerstat has no letter; rigctl takes its command byte 0x87
 row power-on "" "TX cmd 0C" $'\x87' 1
 row power-off "" "POWER_OFF" $'\x87' 0

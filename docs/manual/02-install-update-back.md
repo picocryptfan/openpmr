@@ -83,6 +83,32 @@ The bootloader doesn't check what it wrote. A flash write that failed shows no e
 
 <!-- source: docs/install.md, docs/tester-guide.md -->
 
+## Files for another model
+
+Our firmware files say which radio they are for. The app, `pmr171 fw update` and the radio refuse a file for another model. The stock firmware and our older releases don't say, so the app and the command warn you and ask first. The USB stick doesn't check: make sure the file is for your radio.
+
+## If the firmware keeps crashing: the rescue screen
+
+When the firmware crashes three times in a row, each time within 10 minutes of starting, the radio opens its updater by itself. The screen says OPENPMR RESCUE and "3 STARTS IN A ROW CRASHED". It doesn't transmit, and it has erased nothing.
+
+1. Connect the USB-C cable to your computer, start the app and press Connect radio. This takes the cable: over Bluetooth the radio only accepts a restart here.
+2. Press Update the radio and write a firmware file that worked before. The radio shows no notice this time: it starts to erase once the app sends a file it accepts. From a computer without the app: `pmr171 fw update FW-NEW.bin`, which makes no backup here.
+3. The radio restarts by itself with the new firmware.
+
+If no update starts within 5 minutes, the radio tries a normal start by itself. The screen and the app count down to it, and Start now in the app starts it at once. If that crashes too, it waits 5 minutes longer each time, up to an hour.
+
+After a start it made by itself, the radio doesn't transmit for the first 10 minutes. The main screen shows TX OFF and "TX off: crashed, turn off and on". Turn the radio off and on to transmit at once.
+
+To try a normal start yourself, hold POWER for 3 s to switch off, then turn the radio on, or run `pmr171 restart`. If it crashes again, the rescue screen comes back, after one to three starts. If the last line shows FAULT and a number, send a photo of it with your report.
+
+A radio that freezes restarts by itself after about 32 seconds, and that counts as a crash. Leave it alone three times in a row to get the rescue screen: if you switch it off sooner, the count starts over. Switching off, losing power, restarting from the app and updating don't count as crashes. After a crash, the app and `pmr171 fw update` skip the backup, because the radio may not run long enough for one.
+
+The radio must read 11.0 V or more to take the file. If the rescue screen never comes up, use the stick, as above.
+
+Not seen on a radio yet.
+
+<!-- source: docs/serial-update.md -->
+
 ## Recovery over the debug link (SWD)
 
 Developers flash and back up over SWD with an ST-Link V2 and openocd, on the board's `P6` header. Back up the whole flash before you write anything: it holds your radio's own calibration, and nobody else's backup can replace it. The steps are in `docs/device-runs.md`. Never power the radio from the probe.

@@ -4,7 +4,7 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 
 ## Items
 
-- 2 Chips, 8 keys, 9 runner, 4 restore drill, 5 first boot: chips named except SPI4 device, codecs, display chip, PHY (`board-chips`); matrix, encoder, runner built (`keys`, `encoder`, `swd-runner`). Left: power button, key names, close-up photos, the drill and first boot. Needs flash and owner OK.
+- 2 Chips, 8 keys, 9 runner, 4 restore drill, 5 first boot: chips named except SPI4 device, codecs, display chip, PHY (`board-chips`); the 15 and 16 Dec 2026 close-up photo sets (another unit, `board-photos-cam`, `board-photos-mic`) read an MSi001 at the SPI4 LO, a WM8731-family codec and a LAN8720 PHY, still to confirm on this unit; matrix, encoder, runner built (`keys`, `encoder`, `swd-runner`). Left: power button, key names, the drill and first boot. Needs flash and owner OK.
 - 7 Display driver: ST7789V and panelsim (`panel-ui`, `main-screen`). Left: confirm on the radio (`panel-diag-run`). Needs flash.
 - 10-12 Receive chain, audio, calibration: switching, PLL, SAI2, codec, 73-setting import built (`rx-switch`, `spi4-pll`, `audio-out`, `eeprom-import`). Left: PLL part name, mute and amp bits, first run, `eeprom-cache`. Needs receive only.
 - 13 IQ balance: not started. Left: stock calibration, then auto balance. Needs receive only.
@@ -14,7 +14,7 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 - 20 TX bound: 10 rows (`tx-bound`, `tx-policy`). Left: three widenings (`tx-bound-2`), band-pass override reads. Needs receive only.
 - 21 PTT and PA, 22 protection, 30 TX tests: key paths, trip, TOT built (`tx-protect`, `tx-fixes`, `protect-trace-4`). Left: PA enable and bias, real steps, CW offset, runs, range test. Needs TX, owner present.
 - 23 Lock and TX range, 24 region: built (`tx-policy`). Left: the three-way range setting (`tx-bound-2`), device run. Needs flash.
-- 25 Built-in tuner: planner, auto-tune core and glue built, relay writes held off (`tuner`, `setup-trace-5`). Left: SWD reads of the relay codes on exp 5 and 6, then `PMR171_TUNER_RELAYS` on and key-ups into a dummy load. Needs receive only, then TX.
+- 25 Built-in tuner: planner, auto-tune core and glue built, relay writes on in builds after test.11 (`tuner`, `setup-trace-5`, #133). Left: SWD reads of the relay codes on exp 5 and 6 and a relay seen to move on a radio, then tunes keyed up on the radio. Needs receive only, then TX.
 - 26 VSWR scan: sweep and screens built (`swr-sweep`, `swr-ui`). Left: saved sweeps, export, measured lowest power. Needs TX.
 - 27 CW keyer, split, fan: keyer, CW CAT, fan built (`cw-cat`, `settings-fork`). Left: TX EQ, compressor, monitor, presets. Needs nothing (host), then TX.
 - 28 Compatibility tests, 29 USB stick: stick update built, never run (`usb-update`, `install.md`). Left: a test per program, one stick run. Needs flash and TX.
@@ -26,12 +26,12 @@ Roadmap items not marked Done, from `docs/roadmap.md`, against `docs/reports/`. 
 - 41 FM broadcast: `firmware/fmchip`, seek, presets (`broadcast-fm`). Left: chip name, device run. Needs owner photo.
 - 42 Hopping, 43 encryption: designed, core, hop pattern, sealed packets, hop runner and sync built, seal-and-open and receive-hopping glue merged (`crypt-core`, `crypt-glue`, `hop-glue`, `hop-sync`). Left: ARM builds of the glue, Keys screen, TX hops and bursts, on-air test. Needs receive only, then TX.
 - 44 Q-CHAT, LoRa, ALE, Doppler: nothing to port; new work only if wanted. Needs owner.
-- 45 Bluetooth, 46 Ethernet: traced (`uart-trace`, `bt-link`). Left: baud test, SPP or BLE, PHY name, LAN page. Needs receive only and owner photos.
+- 45 Bluetooth, 46 Ethernet: traced (`uart-trace`, `bt-link`). Left: baud test, SPP or BLE, LAN page; the PHY reads LAN8720 on another unit's photos (`board-photos-mic`). Needs receive only.
 - 48 Stock settings, 50 VOX and power: traced and forked (`settings-trace-2`, `settings-fork`, `vox-fixes`). Left: last dialogs, device check. Needs receive only.
 - 51 Open protocol, 75 web app, 56 Hamlib: protocol, USB, settings, web app, `hamlib-check` built (`oproto-usb`, `settings-proto`, `web-app`). Left: Bluetooth and network carriers, LAN serving, flrig test. Needs nothing, then receive.
 - 52-54 Apps: native toolkit not designed. Left: design, Linux app, Android app. Needs nothing, then an Android phone.
 - 55 Internet remote: designed (`link-plan`). Left: pairing, WireGuard, Opus. Needs nothing (host).
-- 86 Spots: not started. Left: POTA, SOTA, cluster in the web app, after receive. Needs nothing.
+- 86 Spots: POTA and WWFF built in the web app, untested on the radio (`docs/coverage.md`). Left: the cluster, after receive. SOTA left out (the owner, 3 Dec 2026). Needs nothing.
 - 57 FreeDV, 76 mode arena, 58 FT8 and FT4, 59 JS8: arena, FT8 and JS8 engines, rx, tx, glue, screens, web built (`ft8-rx`, `ft8-tx`, `js8-rx`, `js8-tx`, `js8-web`). Left: FreeDV check and screen, RADE, FT2, device runs. Needs receive, then TX.
 - 60 APRS, 62 WSPR: modem, rx, tx, KISS, WSPR host, glue, screen built (`aprs-modem`, `aprs-tx`, `wspr-glue-2`, `wspr-screen`). Left: device runs, the M7 decode time (`pmr171_wspr_time`), WSPR beacon, map, GPS-timed beacon. Needs receive only, then TX.
 - 61 Data modes: codec2 modes, int16 LDPC decoder and ARQ session built on the host (`datac-host`, `datac-ldpc`, `arq-host`). Left: the radio's side, the app's transfer page. Needs nothing (host), then receive.

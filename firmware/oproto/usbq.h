@@ -22,6 +22,7 @@
 
 #define USBQ_RING 2048u   /* two whole frames */
 #define USBQ_PKT  64u     /* a full-speed packet; a longer run is handed over in pieces */
+#define USBQ_LATE_MS 500u /* a packet this long after the port asked again is late by itself (the frames' idle limit) */
 
 struct usbq {
     volatile uint8_t  buf[USBQ_RING];
@@ -31,6 +32,9 @@ struct usbq {
     /* review-264d M1: the port closed (DTR moved, the idle close) just before this slot: the drain
      * takes it as a BYE there, so a CAT packet after the close goes through the gate as fresh */
     volatile uint8_t  closed[USBQ_RING / 8u];
+    /* usbq-fall (cat-unkey-2 note 5b): DTR fell just before this slot (a fall only, not a rise or the
+     * idle close): the drain tells the CAT there, so the bytes it handed before count as before the fall */
+    volatile uint8_t  fell[USBQ_RING / 8u];
     volatile uint32_t overflows;             /* packets cut at a full ring */
     volatile uint32_t drops;                 /* review-264d M2: packets dropped whole at a full ring (put returned -1) */
     /* review-264b N2: each packet's arrival (the tick's low 16 bits) at its first slot, so every
@@ -38,6 +42,15 @@ struct usbq {
      * packet waits under 65.5 s behind the newest */
     volatile uint16_t at_ms[USBQ_RING];
     volatile uint32_t cat_waits;             /* passes the drain stopped at a CAT packet with no room */
+    /* usb-rx-flow: the port took no packets for want of room, then asked again at resumed_ms: the
+     * first packet after is marked, so the wait inside a frame doesn't count as the frame's idle time */
+    volatile uint8_t  late[USBQ_RING / 8u];
+    volatile uint32_t held_ms, resumed_ms;   /* the wait: from, to */
+    volatile uint32_t put_ms;                /* the last packet queued here: an open frame's last byte */
+    volatile bool resumed;                   /* no packet since */
+    /* fix-376: a new USB configuration not yet seen by the main loop: what is before new_head goes unread */
+    volatile bool renew;
+    volatile uint32_t new_head;
     volatile bool open;                      /* ours queued or open: every packet comes here */
     volatile bool byed;                      /* a BYE decoded: the queue no longer honours rts.hello (still set) */
     bool cut;                                /* main loop: the next byte starts a packet (behind the BYE) */
@@ -62,12 +75,24 @@ struct usbq_io {
     bool (*hold)(void *ctx);                 /* the main loop's per-pass cap: the rest waits */
     void (*cat_lost)(void *ctx);             /* CAT bytes behind a BYE were lost: the CAT side drops its cut command, only that */
     void (*cut)(void *ctx);                  /* bytes lost before a packet behind a BYE: the open KISS frame and our decoder's frame end */
+    void (*fall)(void *ctx);                 /* usbq-fall: the drain reached a DTR fall: the CAT's bytes handed so far came before it */
+    void (*resume)(void *ctx, uint32_t rx_ms);   /* usb-rx-flow: a marked packet, arrived at rx_ms, is next: an open frame's idle time starts there */
 };
 
 void usbq_init(struct usbq *q);
 /* USB interrupt: 1 when the packet is queued, 0 when it is the CAT's, -1 when the ring was full
  * at its first byte: none of it queued, counted in drops (review-264d M2). claimed: a HELLO since DTR rose. */
 int  usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_t n, bool claimed, uint32_t now_ms);
+/* Free bytes. The interrupt, or masked. */
+uint32_t usbq_room(const struct usbq *q);
+/* Main loop masked: packets are asked for again after a wait for room that began at held_ms (usb-rx-flow). */
+void usbq_resumed(struct usbq *q, uint32_t held_ms, uint32_t now_ms);
+/* USB interrupt, a new configuration (fix-376): the drain stops, and the next usbq_reset, which the
+ * main loop must call when renew is set, drops what was queued before this and keeps what came after,
+ * each packet judged as fresh. */
+void usbq_new(struct usbq *q);
+/* and the first of them can still be the open frame's rest */
+bool usbq_resuming(const struct usbq *q, uint32_t now_ms);
 /* Main loop: the queued bytes, as the cap allows. Each packet is judged and fed at its own
  * arrival (review-264 R1). rx_ms: when the last packet came (the interrupt's), read with the
  * head; returns it, for the idle close. */
@@ -80,6 +105,9 @@ void usbq_hello(struct usbq *q, const struct usbq_io *io);
 /* USB interrupt (DTR moved) or main loop masked (the idle close): the port closed without a BYE;
  * the packets after this point are drained as after a BYE (review-264d M1). */
 void usbq_close(struct usbq *q, const struct usbq_io *io);
+/* USB interrupt, DTR fell (after usbq_close): the CAT is told when the drain reaches this point,
+ * so a packet queued before the fall and handed to the CAT after it counts as before it (usbq-fall) */
+void usbq_fall(struct usbq *q, const struct usbq_io *io);
 /* Main loop masked, after usbq_pass in the same pass: the idle close, at the head that pass read
  * with rx_ms, so a packet that came after that read (an interrupt during the pass) is judged
  * fresh, as one a moment later (bye-simple-3) */

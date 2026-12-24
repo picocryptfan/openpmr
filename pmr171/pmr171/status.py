@@ -25,7 +25,7 @@ class Status:
     vfo_b_mode: int
     vfo_a_hz: int
     vfo_b_hz: int
-    on_memory_channel: bool
+    vfo_b_in_use: bool            # d[11]: 0 VFO A, 1 VFO B
     nr_nb: int                    # 0 off, 1 NR, 2 NB
     rit_raw: int                  # radio sends value+60 (signed)
     xit_raw: int
@@ -46,6 +46,13 @@ class Status:
     raw: bytes
 
     # --- convenience ---
+    @property
+    def on_memory_channel(self) -> bool:
+        """Same value as `vfo_b_in_use`.  The name was wrong: byte 11 is the
+        VFO in use (0 A, 1 B), not a memory-channel flag.  Kept read-only for
+        old programs; use `vfo_b_in_use`."""
+        return self.vfo_b_in_use
+
     @property
     def vfo_a(self) -> "Mode | int":
         try:
@@ -88,7 +95,7 @@ def decode_status(data: bytes) -> Status:
         tx=data[0] == 1,
         vfo_a_mode=data[1], vfo_b_mode=data[2],
         vfo_a_hz=be(3), vfo_b_hz=be(7),
-        on_memory_channel=bool(data[11]),
+        vfo_b_in_use=bool(data[11]),
         nr_nb=data[12],
         rit_raw=data[13], xit_raw=data[14],
         filter_bw_index=data[15],

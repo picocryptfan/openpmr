@@ -183,6 +183,77 @@ USBD_CDC_ItfTypeDef USBD_Interface_fops_FS =
 
 
 /* Private functions ---------------------------------------------------------*/
+#ifdef PMR171_CAT
+/* usb-rx-flow: no packet is asked for: the rings had no room for a whole one. Set by the interrupt
+ * after a packet and at the class's Init, cleared by whoever asks. The main loop looks at it on
+ * every pass (a level, not an event), so no order of the interrupt, a reset, a suspend and the
+ * drain can lose the request. */
+static volatile uint8_t CDC_Rx_Held;
+static volatile uint32_t CDC_Rx_HeldMs, CDC_Rx_AskMs;   /* since when; the last time one was asked for */
+#define CDC_RX_AGAIN_MS 1000u
+
+/* fix-376 L3, L4: no packet is asked for at the endpoint, and none is on its way through the
+ * interrupt: a request made as the bus woke was lost (the PHY clock, stopped by the suspend callback,
+ * runs again from the resume callback: usbd_conf.c), or ST's core dropped a packet that came with
+ * the suspend and so never asked for the next. By the endpoint's own enable bit, so a request that
+ * stands is never made twice. */
+static int CDC_Rx_Idle(void)
+{
+    USB_OTG_GlobalTypeDef *const USBx = ((PCD_HandleTypeDef *)hUsbDeviceFS.pData)->Instance;
+    return (USBx_OUTEP(CDC_OUT_EP)->DOEPCTL & USB_OTG_DOEPCTL_EPENA) == 0
+        && (USBx_OUTEP(CDC_OUT_EP)->DOEPINT & USB_OTG_DOEPINT_XFRC) == 0
+        && (USBx->GINTSTS & USB_OTG_GINTSTS_RXFLVL) == 0;
+}
+
+/* The USB interrupt, or the main loop with it masked. By the endpoint, never through pClassData:
+ * the composite device leaves that at whichever class the interrupt served last. */
+static void CDC_Rx_Next(void)
+{
+    const uint8_t was = CDC_Rx_Held;
+    CDC_Rx_Held = Pmr171Cat_UsbRoom() ? 0 : 1;
+    if (!CDC_Rx_Held)
+    {
+        CDC_Rx_AskMs = HAL_GetTick();
+        USBD_LL_PrepareReceive(&hUsbDeviceFS, CDC_OUT_EP, UserRxBufferFS, CDC_DATA_FS_OUT_PACKET_SIZE);
+    }
+    else if (!was)
+        CDC_Rx_HeldMs = HAL_GetTick();
+}
+
+void CDC_Rx_Start(void)
+{
+    CDC_Rx_Held = 0;
+    CDC_Rx_Next();
+}
+
+int CDC_Rx_IsHeld(void)
+{
+    return CDC_Rx_Held;
+}
+
+void CDC_Rx_Poll(void)
+{
+    if (!CDC_Rx_Held && HAL_GetTick() - CDC_Rx_AskMs < CDC_RX_AGAIN_MS)
+        return;
+    const uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    /* suspended (the PHY clock is off) or reset: held on; a later pass, or Init, asks */
+    if (hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED)
+    {
+        if (CDC_Rx_Held)
+        {
+            CDC_Rx_Next();
+            if (!CDC_Rx_Held)
+                Pmr171Cat_UsbResumed(CDC_Rx_HeldMs);
+        }
+        /* a lost request is made again, once a second at most */
+        else if (HAL_GetTick() - CDC_Rx_AskMs >= CDC_RX_AGAIN_MS && CDC_Rx_Idle())
+            CDC_Rx_Next();
+    }
+    __set_PRIMASK(primask);
+}
+#endif
+
 /**
   * @brief  CDC_Init_FS
   *         Initializes the CDC media low layer over the FS USB IP
@@ -195,6 +266,15 @@ static int8_t CDC_Init_FS(void)
   /* Set Application Buffers */
   USBD_CDC_SetTxBuffer(&hUsbDeviceFS, UserTxBufferFS, 0);
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, UserRxBufferFS);
+#ifdef PMR171_CAT
+  /* a packet to the computer in flight when the cable went never completes: without this the
+   * state stays "sending" and nothing is answered again until a restart */
+  CDC_Tx_State = 0;
+  CDC_Tx_Length = 0;
+  CDC_Tx_LastLen = 0;
+  CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+  Pmr171Cat_UsbNew();   /* fix-376: before the first packet is asked for (CDC_Rx_Start, after this) */
+#endif
   return (USBD_OK);
   /* USER CODE END 3 */ 
 }
@@ -281,6 +361,7 @@ static int8_t CDC_Control_FS  (uint8_t cmd, uint8_t* pbuf, uint16_t length)
       cdcvcp_ctrllines.rts = (wValue & 0x02)?1:0;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
       Pmr171Oproto_UsbLines(wValue); /* the RTS rule: pmr171_oproto_glue.h */
+      Pmr171Cat_UsbLines(wValue);    /* cat-unkey: DTR falling ends a USB CAT key-up */
 #endif
       break;
   }
@@ -318,6 +399,7 @@ static int8_t CDC_Receive_FS (uint8_t* Buf, uint32_t *Len)
   /* USER CODE BEGIN 6 */
 #ifdef PMR171_CAT
     Pmr171Cat_UsbReceive(Buf, *Len); /* sorted per packet, as the stock: pmr171_cat_glue.c */
+    memset(Buf, 0, *Len);            /* a KEY_SET's key doesn't stay here */
 #else
     for (uint32_t i = 0; i < *Len; i++)
     {
@@ -325,8 +407,12 @@ static int8_t CDC_Receive_FS (uint8_t* Buf, uint32_t *Len)
     }
 #endif
 
+#ifdef PMR171_CAT
+  CDC_Rx_Next();
+#else
   USBD_CDC_SetRxBuffer(&hUsbDeviceFS, &Buf[0]);
   USBD_CDC_ReceivePacket(&hUsbDeviceFS);
+#endif
   return (USBD_OK);
   /* USER CODE END 6 */ 
 }
@@ -351,6 +437,18 @@ uint32_t CDC_Tx_Free(void)
     const uint32_t used = (in + APP_TX_DATA_SIZE - out) % APP_TX_DATA_SIZE;
     const uint32_t room = APP_TX_DATA_SIZE - 1u - used;
     return room > CDC_DATA_FS_IN_PACKET_SIZE ? room - CDC_DATA_FS_IN_PACKET_SIZE : 0;
+}
+
+/* Main loop. The 20 ms start again only once half the ring is free, so a program that reads
+ * slowly or not at all holds its own commands back 20 ms, not for good. */
+#define CDC_TX_WAIT_MS 20u
+int CDC_Tx_Wait(void)
+{
+    static uint32_t roomy_ms;
+    const uint32_t room = CDC_Tx_Free(), now = HAL_GetTick();
+    if (room >= APP_TX_DATA_SIZE / 2u)
+        roomy_ms = now;
+    return room < APP_TX_DATA_SIZE / 4u && now - roomy_ms < CDC_TX_WAIT_MS;
 }
 #endif
 

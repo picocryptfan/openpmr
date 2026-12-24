@@ -23,14 +23,23 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 int32_t Pmr171UiApps_RowGet(unsigned row);
 void Pmr171UiApps_RowSet(unsigned row, int32_t v);
 int Pmr171UiApps_RowSetLink(unsigned row, int32_t v);
+/* fix-66-4 (Q10): the last RowSetLink's reason, taken (cleared): 1 power in watts over the watt protection,
+ * 2 the watt protection under the power, else 0; *note (may be NULL) its words. ERROR 3's detail on the link. */
+uint8_t Pmr171UiApps_LinkWhy(const char **note);
 unsigned Pmr171UiApps_AboutOffset(void);   /* panel simulator only: About's picked value, characters shifted left as drawn */
 unsigned Pmr171UiApps_AboutHidden(void);   /* panel simulator only: its characters cut off at the start (0: fits) */
 const char *Pmr171UiApps_SetSelLabel(void);   /* panel simulator only (PMR171_PANELSIM) */
 /* The link's SET_TEXT on a text row: 0, 7 (busy) or 3 (refused). */
 int Pmr171UiApps_TextSetLink(unsigned row, const char *t);
+/* #66 round 7: Save point from a link, as the page runs it: 0 stored or nothing changed, 7 (busy: TX on or asked
+ * for) or 3 (no table, watts not set); *msg its words. */
+int Pmr171UiApps_PointSaveLink(const char **msg);
+bool Pmr171UiApps_Note(const char *msg);   /* chan-draw: msg (kept by the caller) in the page's own line for its 5 s; false: this page has none */
+void Pmr171UiApps_AlertDraw(void);   /* chan-draw-2: the page's bottom line again: Pmr171UiKeys_AlertText, or its own */
 bool Pmr171UiApps_Up(void);      /* one of our screens covers the main view */
 bool Pmr171UiApps_Linked(void);  /* the linked view alone is up: a knob turn closes it and tunes (encoder-fix) */
 void Pmr171UiApps_AcallSlot(unsigned slot);   /* dead-keys: long 1-4, A-CALL's slot 0-3 */
+void Pmr171UiApps_Redraw(void);  /* screens-fix: the apps screen again whole (after a note over it); not the update or model question */
 void Pmr171UiApps_Open(void);    /* hold MENU on the main screen */
 /* A key while Up(): true when the linked view closed and the key does its main-screen job too. */
 bool Pmr171UiApps_Key(unsigned key, bool is_long, int arg);
@@ -42,6 +51,8 @@ void Pmr171UiApps_UpdateAsk(void);   /* the firmware update's question, a page o
 void Pmr171UiApps_UpdateGo(void);    /* its Yes: the last screen before the restart */
 void Pmr171UiApps_UpdateNotice(void);        /* a link's update: the notice, its 5 s and that a key cancels */
 void Pmr171UiApps_UpdateNoticeSerial(void);  /* the serial update's notice: its own lines */
+void Pmr171UiApps_UpdateSaving(void);   /* its save: a clear screen for the save's own text */
+void Pmr171UiApps_UpdateSaved(int ok);  /* the save's result under the notice's title, a second, then the writer */
 void Pmr171UiApps_UpdateAskSerial(void);   /* the serial update's question: the same page, its own lines */
 void Pmr171UiApps_Restore(void);     /* the question gone: the screen under it again */
 

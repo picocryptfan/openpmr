@@ -24,6 +24,7 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_fault.h"
+#include "pmr171_cpuload_glue.h"   // cpu-idle: Pmr171CpuLoad_Pass
 #define PMR171_HB_STAGE(s) Pmr171Hb_Stage(s)
 #define PMR171_HB_LOOP() Pmr171Hb_Loop()
 #else
@@ -408,6 +409,61 @@ void timeTest()
     }
 }
 #endif
+#ifdef PMR171_BOARD
+/* page-roll (review-366): a settings page nearly full is turned over here, before any key is taken, so the stop in use
+ * stays rare. Cut by the supply, it is finished at the next start (Flash_InitA), and a supply cut is no crash to the
+ * rescue's count. Not in the start after a crash: that one only has to get through; the autosave's own turn is left.
+ * One that fails says so (review-366-2 M2): the radio runs on the page that still reads and the next start tries again;
+ * with none, on defaults, with the store off so that no save writes them over the settings.
+ * For SWD: [0] turned over, [1] failed (one left by a cut and not finished too), [2] the last one's ms. */
+volatile uint32_t pmr171_startroll[3] __attribute__((used));
+static void Main_TidyLine(bool on)   // the start-up screen's last free row, on its own ground
+{
+    UiLcdHy28_DrawFullRect(8, 208, 16, 304, 0x0841);
+    if (on)
+    {
+        UiLcdHy28_PrintTextCentered(8, 208, 304, "Tidying the settings: leave it on", White, 0x0841, 0);
+    }
+}
+static void Main_SettingsStore(void)
+{
+    bool line = Pmr171Flash_StartLeft() != 0;
+    if (line)
+    {
+        Main_TidyLine(true);
+    }
+    ConfigStorage_Init();
+    bool failed = ts.configstore_in_use == CONFIGSTORE_IN_USE_ERROR && Pmr171Flash_StartKept();
+    if (failed)
+    {
+        pmr171_startroll[1]++;
+    }
+    else if (ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH && Pmr171Fault_BootFaults() == 0 && Pmr171Flash_StartFull())
+    {
+        line = true;
+        Main_TidyLine(true);
+        const uint32_t t0 = HAL_GetTick();
+        failed = Pmr171Flash_StartTurn() == 0;
+        pmr171_startroll[failed ? 1 : 0]++;
+        pmr171_startroll[2] = HAL_GetTick() - t0;
+    }
+    if (line)
+    {
+        Main_TidyLine(false);
+    }
+    if (failed)
+    {
+        const bool kept = Pmr171Flash_StartKept() != 0;
+        ts.configstore_in_use = kept ? CONFIGSTORE_IN_USE_FLASH : CONFIGSTORE_IN_USE_ERROR;
+        if (!kept)
+        {
+            ts.ee_init_stat = HAL_ERROR;   // the store's own row says "error"
+        }
+        UiDriver_StartupScreen_LogIfProblem(true, kept ? "Settings not tidied: tried again at the next start"
+                                                       : "Settings can't be read: defaults until the next start");
+    }
+}
+#endif
 // Power on
 int mchfMain(void)
 {
@@ -441,8 +497,10 @@ int mchfMain(void)
     Board_InitFull();
 
     PMR171_HB_STAGE(PMR171_HB_STAGE_STORE);
+#ifndef PMR171_BOARD
     ConfigStorage_Init();
-#ifdef PMR171_BOARD
+#else
+    Main_SettingsStore();
     Pmr171EepromCal_Import(); // the stock's calibration, read once from the serial EEPROM, never written
 #ifndef PMR171_RX_ONLY
     Pmr171EepromCal_LoadTx(); // the HF drive's inputs, read at every start-up as the stock does, never written
@@ -458,9 +516,6 @@ int mchfMain(void)
     Main_DetectSpecialBootloader();
 
     UiDriver_Init();
-#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-    Pmr171EepromCal_UseCoupling(); // tx-vu-3: the store's coupling factors win over UHSDR's saved ones loaded just above
-#endif
 
 
 #ifdef STM32F4
@@ -530,6 +585,9 @@ int mchfMain(void)
     for(;;)
     {
         PMR171_HB_LOOP();
+#ifdef PMR171_BOARD
+        Pmr171CpuLoad_Pass();   // cpu-idle: the pass count, the longest pass, the 1 s load window
+#endif
         // UI events processing
         UiDriver_TaskHandler_MainTasks();
     }

@@ -87,5 +87,6 @@ typedef struct aa_screen {
     int32_t lat, lon;          /* micro-degrees, when fix */
     uint32_t now, beacon_ago;  /* seconds */
     uint8_t fix, beacon_min, beacon_sent, rx_on;
+    const char *beacon_stop;   /* why a trip or a refusal turned the beacon off, or NULL */
 } aa_screen_t;
 #endif

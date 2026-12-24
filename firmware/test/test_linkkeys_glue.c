@@ -2,7 +2,8 @@
  * review-fixes-2: the link's keys in pmr171_oproto_glue.c (key_msg, link_keys_*, keydone_*),
  * taken out of the glue (Makefile) and run against stand-ins: KEY_DONE only after the scan and
  * the key queue have acted, no ERROR for the last session's key on HELLO, KEY_DONE (not ERROR 7)
- * for a key that acted when control ends, and a RELEASE of a key not held answered at once. */
+ * for a key that acted when control ends, a RELEASE of a key not held answered at once, and a
+ * second HOLD of a key whose first still runs answered ERROR busy. */
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -19,7 +20,7 @@ static int fails;
 struct op_port { struct oproto_link link; struct oproto_keydone kd; };
 static struct op_port ports[OP_PORTS];
 static struct op_port *P = &ports[0];
-static uint8_t lk_code = KEYS_NONE;
+static uint8_t lk_code = KEYS_NONE, lk_hold = KEYS_NONE;
 static uint32_t lk_until;
 static int32_t lk_turn;
 
@@ -52,7 +53,7 @@ static int key_code(uint8_t k) { return k >= OPKEY_MODE && k <= OPKEY_RIGHT ? k 
 static void reset(void)
 {
     memset(ports, 0, sizeof ports);
-    lk_code = KEYS_NONE; lk_until = 0; lk_turn = 0;
+    lk_code = lk_hold = KEYS_NONE; lk_until = 0; lk_turn = 0;
     s_scan = 0; s_update = 0; s_left = 0; s_queued = false; nsent = 0;
 }
 static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uint32_t now)
@@ -63,6 +64,7 @@ static void key(int port, uint8_t k, uint8_t act, int8_t steps, uint8_t seq, uin
     P = &ports[port];
     key_msg(&ports[port].link, seq, &m, now);
 }
+static bool busy(int i, int seq) { return i < nsent && sent[i].type == OP_ERROR && sent[i].code == 7 && sent[i].about == OP_KEY && sent[i].seq == seq; }
 static bool done(int i, int seq) { return i < nsent && sent[i].type == OP_KEY_DONE && sent[i].seq == seq; }
 
 int main(void)
@@ -91,6 +93,33 @@ int main(void)
     s_scan = PMR171_LINK_BUSY | PMR171_LINK_LONG;
     link_keys_poll(4010u, true);
     CHECK(nsent == 1 && done(0, 6), "hold: KEY_DONE at the scan's long");
+    /* a second HOLD of that key while the first runs: ERROR busy, and the first is left as it was */
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 20, 4500);
+    CHECK(nsent == 2 && busy(1, 20), "hold twice: the second busy, after the first's KEY_DONE");
+    link_keys_poll(5000u, true);
+    CHECK(lk_code == KEYS_NONE && nsent == 2, "hold twice: let go 5 s from the first, no KEY_DONE for the second");
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 21, 5001);
+    CHECK(nsent == 3 && busy(2, 21) && lk_code == KEYS_NONE, "hold again before the scan's release: busy");
+    s_scan = 0;
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 22, 5100);
+    CHECK(nsent == 3 && lk_code != KEYS_NONE && ports[0].kd.held, "hold again once the key is up: a hold of its own");
+    s_scan = PMR171_LINK_BUSY | PMR171_LINK_LONG;
+    link_keys_poll(6700u, true);
+    CHECK(nsent == 4 && done(3, 22), "and its own KEY_DONE");
+    reset();
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 23, 0);
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 24, 10);
+    CHECK(nsent == 1 && busy(0, 24) && ports[0].kd.held && ports[0].kd.seq == 23, "hold twice before the long: the first's KEY_DONE still owed");
+    s_scan = PMR171_LINK_BUSY | PMR171_LINK_LONG;
+    link_keys_poll(1600u, true);
+    CHECK(nsent == 2 && done(1, 23), "the first's KEY_DONE at its long");
+    key(0, OPKEY_BAND, OPKA_HOLD, 0, 25, 1700);
+    CHECK(nsent == 2 && ports[0].kd.held && ports[0].kd.key == OPKEY_BAND, "a hold of another key: taken, as before");
+    reset();
+    key(0, OPKEY_MENU, OPKA_PRESS, 0, 26, 0);
+    s_scan = PMR171_LINK_BUSY;
+    key(0, OPKEY_MENU, OPKA_HOLD, 0, 27, 20);
+    CHECK(nsent == 1 && done(0, 26) && ports[0].kd.seq == 27, "a hold after a press of the key: taken, as before");
     /* a turn the band list takes: its UK_TURN queued */
     reset();
     key(0, OPKEY_ENCODER, OPKA_TURN, 3, 7, 0);

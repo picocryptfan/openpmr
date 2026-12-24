@@ -1,7 +1,8 @@
 #!/bin/bash
 # Publishes a firmware release on our repository (public since 6 Dec 2026), for the app's update flow (web/fwlib.js):
 # a "testing" release is a GitHub pre-release, a "stable" one a release. Each carries FW-NEW.bin and manifest.json, and,
-# when R has them, the source archives and SHA256SUMS (out/), the app's packages (app/*.deb, app/*.AppImage, and the Windows installers app/*-setup.exe and app/*.msi, each only when the file is there) and the
+# when R has them, the source archives and SHA256SUMS (out/), the app's packages (app/*.deb, app/*.AppImage, and the Windows installers app/*-setup.exe and app/*.msi, each only when the file is there; with an installer the notes say
+# the installers are not signed) and the
 # tester zip (OpenPMR-*.zip). The tag goes on the main commit the source archive names (out/pmr171-open-source-<hash>).
 # Usage: tools/publish-firmware.sh R testing|stable [--dry-run]
 #   R: a release folder with out/FW-NEW.bin and out/manifest.json (name, version, file, size, sha256, model, variant).
@@ -39,8 +40,13 @@ vis=$("$GH" repo view "$REPO" --json visibility -q .visibility < /dev/null) || d
 [ "$vis" = PUBLIC ] || [ "$vis" = PRIVATE ] || die "$REPO is ${vis:-of unknown visibility}, not public or private"
 if "$GH" release view "$tag" -R "$REPO" < /dev/null > /dev/null 2>&1; then die "release $tag exists on $REPO"; fi
 if "$GH" api "repos/$REPO/git/ref/tags/$tag" < /dev/null > /dev/null 2>&1; then die "tag $tag exists on $REPO"; fi
-args=(release create "$tag" -R "$REPO" --title "OpenPMR $version ($ch)"
-      --notes "OpenPMR $version, $ch. FW-NEW.bin SHA-256 $(sha256sum "$bin" | cut -c1-64).")
+files=()
+for f in "$R"/out/*.tar.gz "$R"/out/SHA256SUMS "$R"/app/*.deb "$R"/app/*.AppImage "$R"/app/*-setup.exe "$R"/app/*.msi "$R"/OpenPMR-*.zip; do [ -f "$f" ] && files+=("$f"); done
+notes="OpenPMR $version, $ch. FW-NEW.bin SHA-256 $(sha256sum "$bin" | cut -c1-64)."
+win=0
+for f in "${files[@]}"; do case $f in *-setup.exe|*.msi) win=1;; esac; done
+[ $win = 0 ] || notes+=" The Windows installers are not signed."   # #82: nothing the workflow builds is signed
+args=(release create "$tag" -R "$REPO" --title "OpenPMR $version ($ch)" --notes "$notes")
 if [ "$ch" = testing ]; then args+=(--prerelease --latest=false); else args+=(--latest); fi
 src=$(ls "$R"/out/pmr171-open-source-*.tar.gz 2>/dev/null | head -1 || true)
 if [ -n "$src" ]; then
@@ -48,7 +54,6 @@ if [ -n "$src" ]; then
   full=$(git -C "$(dirname "$0")/.." rev-parse --verify --quiet "$h^{commit}") || die "the source archive names $h, which this repository doesn't have"
   args+=(--target "$full")
 fi
-args+=("$bin" "$man")
-for f in "$R"/out/*.tar.gz "$R"/out/SHA256SUMS "$R"/app/*.deb "$R"/app/*.AppImage "$R"/app/*-setup.exe "$R"/app/*.msi "$R"/OpenPMR-*.zip; do [ -f "$f" ] && args+=("$f"); done
+args+=("$bin" "$man" "${files[@]}")
 if [ $dry = 1 ]; then printf 'dry run, would run:'; printf ' %q' "$GH" "${args[@]}"; echo; exit 0; fi
 exec "$GH" "${args[@]}" < /dev/null

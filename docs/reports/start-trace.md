@@ -2,7 +2,7 @@
 
 Corrected 29 Nov 2026 by jt-recheck: the app list's selection switch is the tbb at `0x080592c4`, cases 0-11 in icon order; case 5 (MESSAGE) goes straight to the common exit, as radio-trace found.
 
-Brief: `docs/briefs/start-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's analysis folder; UHSDR read in the fork, unchanged. No device, no build, no code changed. Written 29 Nov 2026 UTC. `ts` = `0x2405d3a0`.
+Brief: `docs/briefs/start-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's analysis folder; UHSDR read in the fork, unchanged (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build, no code changed. Written 29 Nov 2026 UTC. `ts` = `0x2405d3a0`.
 
 ## Commits
 `4f1234b` this report (start state); `2893fe0` `docs/stock-firmware.md` (BW start path, RADIO's bus, MESSAGE's index, CAT 0x44 and 0x55-0x64 sub-bullets); then this report's updates.

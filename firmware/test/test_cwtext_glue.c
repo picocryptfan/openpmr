@@ -20,10 +20,17 @@ void Pmr171Olivia_TextState(struct oproto_msg *a) { memset(a, 0, sizeof *a); a->
 static int olv_push = -1;   /* the port of one Olivia push the next Poll returns */
 int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a) { (void)now; const int p = olv_push; olv_push = -1; if (p >= 0) Pmr171Olivia_TextState(a); return p; }
 void Pmr171Olivia_PttPress(void) { olv_presses++; }
+static int crypt, crypt_said;   /* Crypt on; the refusals shown on the strip */
+static const char *crypt_why = "";
+int Pmr171Crypt_ClearRefuse(const char *why) { if (!crypt) return 0; crypt_why = why; crypt_said++; return 1; }
 static int kyr_presses;
 void Pmr171Keyer_PttPress(void) { kyr_presses++; }   /* the voice keyer: what it does with a press, test_keyer_glue */
 #endif
 
+#ifndef PMR171_RX_ONLY
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
+#endif
 struct stub_ts ts;
 struct stub_df df;
 static uint32_t now_ms, tx_on, tx_off, aborts;
@@ -34,8 +41,16 @@ bool Board_PttDahLinePressed(void) { return op_line; }
 bool Board_DitLinePressed(void) { return false; }
 void RadioManagement_Request_TxOn(void) { ts.ptt_req = true; tx_on++; }
 void RadioManagement_Request_TxOff(void) { ts.ptt_req = false; ts.tx_stop_req = true; tx_off++; }
-void CwGen_AbortSending(void) { aborts++; }
-int Pmr171Oproto_InControl(int port) { (void)port; return ctl; }
+static bool macro_on;   /* a keyer button's text in UHSDR's own CW sender */
+void CwGen_AbortSending(void) { aborts++; macro_on = false; }
+bool CwGen_SenderBusy(void) { return macro_on; }
+void Pmr171PttStop_Program(void) { }
+#ifndef STUB_DIGI_MODE
+static bool digi_rtty;   /* the radio in RTTY, for a keyer button's text there */
+bool is_demod_rtty(void) { return digi_rtty; }
+bool is_demod_psk(void) { return false; }
+#endif
+int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1, A-CALL's) holds nothing */
 /* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
 uint32_t stub_primask;
 static int press_armed;
@@ -493,6 +508,211 @@ static void case_olv_push(void)
 }
 #endif
 
+#ifndef PMR171_RX_ONLY
+static void cy_clean(void)
+{
+    struct oproto_msg a;
+    crypt = 0;
+    Pmr171CwBeacon_Stop();
+    Pmr171CwText_Cancel();
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    ts.dmod_mode = DEMOD_CW; ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = ts.tx_stop_req = false;
+    macro_on = false; crypt_said = 0; crypt_why = "";
+}
+static int cy_send(int port, uint8_t flags, const char *s)
+{
+    return Pmr171CwText_Send(port, 1, flags, (const uint8_t *)s, (uint16_t)strlen(s));
+}
+/* the send asks TX and it comes up; then to its first key-down */
+static void cy_up(int port, const char *s)
+{
+    struct oproto_msg a;
+    CHECK(cy_send(port, OPROTO_TS_NOW, s) == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+}
+static bool cy_down(void)
+{
+    for (int i = 0; i < 400; i++) { now_ms++; if (Pmr171CwText_Tick() > 0) return true; }
+    return false;
+}
+
+/* the owner, 24 Dec 2026: with Crypt on, CW text typed in the app is refused, and one going stops when Crypt comes on.
+ * Hand keying, the CW beacon, the keyer's memories and A-CALL stay as they are */
+static void case_crypt(void)
+{
+    struct oproto_msg a;
+    uint32_t on, off, ab;
+    station = "VE1XYZ FN84";
+    /* refused, sent now or typed ahead; a stop is not */
+    cy_clean(); crypt = 1; on = tx_on;
+    CHECK(cy_send(0, OPROTO_TS_NOW, "CQ") == OPE_TX_REFUSED);
+    CHECK(cy_send(0, 0, "CQ") == OPE_TX_REFUSED);
+    CHECK(crypt_said == 2 && !strcmp(crypt_why, "Crypt: no text"));
+    CHECK(run_ms(200) == 0 && tx_on == on && !cwt_sending(&snd) && crypt_said == 2);
+    CHECK(cy_send(0, OPROTO_TS_CLEAR, "") == 0);
+    crypt = 0;
+    CHECK(cy_send(0, 0, "CQ") == 0);
+    /* typed ahead, no send asked: dropped, a keyer memory going out meanwhile left alone */
+    (void)run_ms(50); macro_on = true; off = tx_off; ab = aborts; crypt_said = 0;
+    crypt = 1; (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!cwt_sending(&snd) && snd.count == 0 && !ct_held && crypt_said == 1);
+    CHECK(macro_on && aborts == ab && tx_off == off && tx_on == on);
+    /* TX asked, not up: the request goes */
+    cy_clean(); off = tx_off;
+    CHECK(cy_send(0, OPROTO_TS_NOW, "CQ") == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req && ct_state == CT_WAIT);
+    crypt = 1; (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!ts.ptt_req && tx_off == off + 1 && !cwt_sending(&snd) && ct_state == CT_IDLE);
+    /* on the air, mid-element: the key up at the next block, the break timer ends TX */
+    cy_clean(); cy_up(0, "TEST TEST"); CHECK(cy_down());
+    off = tx_off; on = tx_on; crypt = 1; (void)Pmr171CwText_Poll(now_ms, &a); now_ms++;
+    CHECK(Pmr171CwText_Tick() == -1 && !cwt_sending(&snd) && snd.count == 0 && crypt_said == 1 && tx_off == off);
+    CHECK(run_ms(2000) == 0 && tx_on == on && crypt_said == 1);
+    /* on the air, nothing keyed yet: TX let go */
+    cy_clean(); cy_up(0, "   CQ"); CHECK(run_ms(50) == 0);
+    off = tx_off; crypt = 1; (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(tx_off == off + 1 && !cwt_sending(&snd));
+
+    /* A-CALL (port -1), the same sender: taken with Crypt on, and Crypt coming on doesn't stop it */
+    cy_clean(); crypt = 1; cy_up(-1, "TT"); CHECK(run_ms(5000) == 2 && crypt_said == 0);
+    cy_clean(); cy_up(-1, "TT"); CHECK(cy_down()); crypt = 1;
+    CHECK(run_ms(5000) == 2 && crypt_said == 0);
+    /* typed text added to its send, or going when it adds its own: the app's text stops */
+    for (int first = 0; first < 2; first++) {
+        cy_clean(); cy_up(first ? 0 : -1, "TEST"); CHECK(cy_send(first ? -1 : 0, OPROTO_TS_NOW, " CQ") == 0);
+        crypt = 1; (void)Pmr171CwText_Poll(now_ms, &a);
+        CHECK(!cwt_sending(&snd) && crypt_said == 1);
+        cy_clean(); crypt = 1; cy_up(-1, "T"); CHECK(run_ms(3000) == 1 && crypt_said == 0);   /* the next A-CALL is its own */
+    }
+    /* the CW beacon, the same sender, from the radio's menu and over the link */
+    const uint8_t mode = pmr171_cw_beacon_mode;
+    pmr171_cw_beacon_mode = 1;
+    for (int port = -1; port < 1; port++) {
+        cy_clean(); cy_up(0, "T"); (void)run_ms(3000); cy_clean();   /* typed text before it */
+        menu_port = port;
+        crypt = 1; CHECK(Pmr171CwBeacon_Start() == NULL);
+        (void)Pmr171CwText_Poll(now_ms, &a); CHECK(ts.ptt_req);
+        ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+        CHECK(run_ms(20000) > 0 && Pmr171CwBeacon_Running());
+        crypt = 0; (void)run_ms(100); crypt = 1;
+        CHECK(run_ms(20000) > 0 && Pmr171CwBeacon_Running() && crypt_said == 0);
+    }
+    menu_port = -1;
+    pmr171_cw_beacon_mode = mode;
+    /* a keyer memory, UHSDR's own sender: Crypt coming on leaves it and its TX */
+    cy_clean(); macro_on = true; ts.txrx_mode = TRX_MODE_TX; off = tx_off; ab = aborts; crypt = 1;
+    (void)run_ms(500);
+    CHECK(macro_on && aborts == ab && tx_off == off && Pmr171CwText_Sending() && crypt_said == 0);
+    /* hand keying: the operator's key and its TX */
+    cy_clean(); crypt = 1; ts.ptt_req = true; Pmr171Ptt_Press(); CHECK(ts.ptt_req);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX; op_line = 1; off = tx_off; ab = aborts;
+    (void)run_ms(200); op_line = 0; (void)run_ms(200);
+    CHECK(tx_off == off && aborts == ab && crypt_said == 0);
+    cy_clean();
+}
+
+static void cd_clean(uint8_t tg)
+{
+    crypt = 0;
+    (void)dsend(0, tg, OPROTO_TS_CLEAR, "");
+    dt_reset(DigitalMode_RTTY); dt_run(100);
+    dt_reset(tg == 2 ? DigitalMode_RTTY : DigitalMode_BPSK); db_t = db_h; memset(dt_out, 0, sizeof dt_out);
+    crypt_said = 0; crypt_why = "";
+}
+/* sent on its own TX and going, some of it out */
+static void cd_up(int port, uint8_t tg, const char *s)
+{
+    CHECK(dsend(port, tg, OPROTO_TS_NOW, s) == 0);
+    dt_run(100);
+    CHECK(ts.txrx_mode == TRX_MODE_TX && dt_sent > 0u && dt_sent < strlen(s));
+}
+/* Crypt came on: the text gone with one word on the strip and the drop's push, and nothing more out or keyed after it */
+static void cd_dropped(int line, uint32_t on, uint32_t off)
+{
+    const int f0 = fails;
+    const uint32_t n = dt_sent;
+    struct oproto_msg a;
+    CHECK(Pmr171CwText_Poll(now_ms, &a) >= 0 && a.type == OP_TEXT_STATE);   /* the main loop's next pass */
+    CHECK(a.u.text_state.queued == 0 && a.u.text_state.room == DT_ROOM);
+    dt_run(3000);
+    CHECK(!dt_on && dt_queued() == 0 && dt_state == CT_IDLE && dt_sent == n);
+    CHECK(tx_on == on && tx_off == off && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX);
+    CHECK(crypt_said == 1 && !strcmp(crypt_why, "Crypt: no digi"));
+    if (fails != f0) printf("  (from line %d)\n", line);
+}
+
+/* sec-fixes-24: RTTY and PSK text from the app, as typed CW: refused with Crypt on, and one going stops when Crypt comes
+ * on. A-CALL's own text and the operator's keying stay as they are */
+static void case_crypt_digi(uint8_t tg)
+{
+    struct oproto_msg a;
+    uint32_t on, off;
+    /* refused, sent now or typed ahead; a stop is not */
+    cd_clean(tg); crypt = 1; on = tx_on;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == OPE_TX_REFUSED);
+    CHECK(dsend(0, tg, 0, "CQ") == OPE_TX_REFUSED);
+    CHECK(dsend(0, tg, OPROTO_TS_NOW | OPROTO_TS_CLEAR, "CQ") == OPE_TX_REFUSED);
+    CHECK(crypt_said == 3 && !strcmp(crypt_why, "Crypt: no digi"));
+    CHECK(dsend(0, tg, OPROTO_TS_CLEAR, "") == 0);
+    dt_run(500);
+    CHECK(tx_on == on && dt_sent == 0u && !dt_on && crypt_said == 3);
+    /* typed ahead, no send asked; then the send asked in the same pass */
+    for (int now = 0; now < 2; now++) {
+        cd_clean(tg); CHECK(dsend(0, tg, 0, "HELD") == 0); dt_run(700);
+        on = tx_on; off = tx_off; crypt = 1;
+        if (now) CHECK(dsend(0, tg, OPROTO_TS_NOW, "") == 0);
+        cd_dropped(__LINE__, on, off);
+    }
+    /* sent, before TX is asked */
+    cd_clean(tg); on = tx_on; off = tx_off;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0); crypt = 1;
+    cd_dropped(__LINE__, on, off);
+    /* TX asked, not up: the request goes */
+    cd_clean(tg); ml_ok = 0; off = tx_off;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0); dt_run(50);
+    CHECK(ts.ptt_req && dt_state == CT_WAIT);
+    on = tx_on; crypt = 1; cd_dropped(__LINE__, on, off + 1u);
+    /* on the air: TX let go, and text added meanwhile is refused (the review's "AFTER CRYPT ON") */
+    cd_clean(tg); cd_up(0, tg, "RYRYRYRYRYRYRYRYRYRY");
+    on = tx_on; off = tx_off; crypt = 1;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "AFTER CRYPT ON") == OPE_TX_REFUSED); crypt_said = 0;
+    cd_dropped(__LINE__, on, off + 1u);
+    CHECK(!strchr(dt_out, 'A'));
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "AFTER") == OPE_TX_REFUSED);
+    /* text added before Crypt came on goes with the rest; Crypt off again, the next send goes */
+    cd_clean(tg); cd_up(0, tg, "RYRYRY"); CHECK(dsend(0, tg, OPROTO_TS_NOW, "ADDED") == 0);
+    on = tx_on; off = tx_off; crypt = 1; cd_dropped(__LINE__, on, off + 1u); CHECK(!strchr(dt_out, 'A'));
+    crypt = 0; dt_sent = 0; memset(dt_out, 0, sizeof dt_out);
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0); dt_run(1000); CHECK(!strcmp(dt_out, "CQ") && !dt_on);
+    /* Crypt comes on as its last character's TX ends: it went out, no drop */
+    cd_clean(tg); CHECK(dsend(0, tg, OPROTO_TS_NOW, "CQ") == 0);
+    for (int i = 0; i < 100 && !ts.tx_stop_req; i++) dt_run(10);
+    CHECK(ts.tx_stop_req && dt_on && !strcmp(dt_out, "CQ"));
+    ts.tx_stop_req = false; ts.txrx_mode = TRX_MODE_RX; off = tx_off; crypt = 1;
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!dt_on && !dt_drop && crypt_said == 0 && tx_off == off);
+    /* the operator's own PTT in the same pass: it keeps its TX */
+    cd_clean(tg); cd_up(0, tg, "RYRYRYRYRYRYRYRYRYRY"); off = tx_off; crypt = 1; op_line = 1; dt_run(100);
+    CHECK(!dt_on && tx_off == off && ts.txrx_mode == TRX_MODE_TX);
+    op_line = 0;
+
+    /* A-CALL (port -1), the same sender: taken with Crypt on, and Crypt coming on doesn't stop it here */
+    cd_clean(tg); crypt = 1; CHECK(dsend(-1, tg, OPROTO_TS_NOW, "CQ CQ") == 0); dt_run(1500);
+    CHECK(!strcmp(dt_out, "CQ CQ") && !dt_on && crypt_said == 0);
+    cd_clean(tg); cd_up(-1, tg, "CQ CQ CQ CQ"); crypt = 1;
+    CHECK(dsend(0, tg, OPROTO_TS_NOW, "APP") != 0);
+    dt_run(2000); CHECK(!strcmp(dt_out, "CQ CQ CQ CQ") && !dt_on && crypt_said == 0);
+    /* the operator's own over, with no app text in it */
+    cd_clean(tg); ts.txrx_mode = TRX_MODE_TX; op_line = 1; off = tx_off; crypt = 1; dt_run(500);
+    CHECK(tx_off == off && ts.txrx_mode == TRX_MODE_TX && crypt_said == 0);
+    op_line = 0;
+    cd_clean(tg);
+}
+#endif
+
 int main(void)
 {
     ts.dmod_mode = DEMOD_CW; ts.cw_keyer_speed = 20;
@@ -527,12 +747,38 @@ int main(void)
     for (int i = 0; i < 100; i++) { now_ms += 10; CHECK(Pmr171CwText_Tick() == -1); }
     (void)Pmr171CwText_Poll(now_ms, &a);
     CHECK(tx_on == 2);
+    /* ptt-stops-send: the mic's PTT as a stop, waiting for TX and mid-element; the text's own TX request goes too */
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    CHECK(!Pmr171CwText_Sending() && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0 && Pmr171CwText_Sending());
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(ts.ptt_req && tx_on == 3);
+    const int of = (int)tx_off;
+    Pmr171CwText_PttStop();
+    CHECK(!ts.ptt_req && (int)tx_off == of + 1 && !Pmr171CwText_Sending());
+    ts.tx_stop_req = false;
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0);
+    (void)Pmr171CwText_Poll(now_ms, &a);
+    ts.ptt_req = false; ts.txrx_mode = TRX_MODE_TX;
+    for (down = 0; !down;) { now_ms += 1; down = Pmr171CwText_Tick() == 1; }
+    Pmr171CwText_PttStop();
+    now_ms += 1;
+    CHECK(Pmr171CwText_Tick() == -1 && !Pmr171CwText_Sending());   /* key up at the next block; the break timer ends TX */
+    for (int i = 0; i < 100; i++) { now_ms += 10; (void)Pmr171CwText_Poll(now_ms, &a); }
+    CHECK(tx_on == 4);
+    ts.ptt_req = false; ts.tx_stop_req = false;
+    /* a keyer button's text, sent by UHSDR's own code */
+    macro_on = true;
+    CHECK(Pmr171CwText_Sending());
+    { const uint32_t o2 = tx_off; Pmr171CwText_PttStop(); CHECK(!macro_on && tx_off == o2 + 1 && !Pmr171CwText_Sending()); }
+    ts.tx_stop_req = false;
     /* a press with nothing sending changes nothing but the count */
+    { const uint32_t p0 = Pmr171Ptt_Presses(); CHECK(p0 == 5); }
+    kyr_presses += 3;                        /* the stop calls the voice keyer itself (pmr171_pttstop_glue.c) */
     ts.ptt_req = false;
     Pmr171Ptt_Press();
-    CHECK(!ts.ptt_req && aborts == ab + 1);
-    CHECK(Pmr171Ptt_Presses() == 3);
-    CHECK(kyr_presses == 3);                 /* each press reaches the voice keyer too */
+    CHECK(!ts.ptt_req && aborts == ab + 4);
+    CHECK(Pmr171Ptt_Presses() == 6);
+    CHECK(kyr_presses == 6);                 /* each press reaches the voice keyer too */
     /* the beacon: what refuses it */
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
     CHECK(strcmp(Pmr171CwBeacon_Start(), "MODE OFF") == 0);
@@ -699,6 +945,11 @@ int main(void)
     fk_tests();
     rf_tests();
     case_olv_push();
+    case_crypt();
+    case_crypt_digi(2);
+    case_crypt_digi(3);
+    cy_clean();
+    test_key_ups();
 #else
     Pmr171Ptt_Press();
     Pmr171Ptt_Press();
@@ -713,3 +964,48 @@ int main(void)
            checks, fails);
     return fails != 0;
 }
+
+#ifndef PMR171_RX_ONLY
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_CWTEXT
+#include "pttkey.h"
+static void ct_pass(void)
+{
+    struct oproto_msg a;
+    (void)Pmr171CwText_Tick();
+    (void)Pmr171CwText_Poll(now_ms, &a);
+}
+static bool ct_mode(uint8_t m, uint8_t dig)
+{
+    ts.dmod_mode = m; ts.digital_mode = dig;
+    ky_mode = m != DEMOD_DIGI ? 0 : dig == DigitalMode_RTTY ? 1 : 2;
+    policy = TXP_OK; ctl = 1; op_line = 0; station = "VE1XYZ FN84"; db_cons = RTTY; digi_rtty = false;
+    return true;
+}
+static bool st_cw(void) { return ct_mode(DEMOD_CW, 0) && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)"TEST TEST", 9) == 0; }
+static bool st_spaces(void) { return ct_mode(DEMOD_CW, 0) && Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, (const uint8_t *)"   TEST", 7) == 0; }
+static bool st_beacon(void) { pmr171_cw_beacon_mode = 1; return ct_mode(DEMOD_CW, 0) && Pmr171CwBeacon_Start() == NULL; }
+static bool st_rtty(void) { db_t = db_h; return ct_mode(DEMOD_DIGI, DigitalMode_RTTY) && dsend(0, 2, OPROTO_TS_NOW, "CQ CQ DE VE1XYZ") == 0; }
+static bool st_psk(void) { db_t = db_h; db_cons = BPSK; const bool ok = ct_mode(DEMOD_DIGI, DigitalMode_BPSK); db_cons = BPSK; return ok && dsend(0, 3, OPROTO_TS_NOW, "CQ CQ DE VE1XYZ") == 0; }
+static bool st_macro(void) { (void)ct_mode(DEMOD_CW, 0); macro_on = true; RadioManagement_Request_TxOn(); return true; }
+/* a keyer button's text while the app holds text it hasn't sent (L2) */
+static bool st_macro_held(void)
+{
+    (void)Pmr171CwText_Send(0, 2, OPROTO_TS_CLEAR, NULL, 0);
+    db_t = db_h;
+    if (!ct_mode(DEMOD_DIGI, DigitalMode_RTTY) || dsend(0, 2, 0, "HELD") != 0) return false;
+    macro_on = digi_rtty = true;
+    RadioManagement_Request_TxOn();
+    return true;
+}
+static void test_key_ups(void)
+{
+    ky_steps("typed CW", st_cw, ct_pass);
+    ky_steps("typed CW, spaces first", st_spaces, ct_pass);
+    ky_steps("the CW beacon", st_beacon, ct_pass);
+    ky_steps("RTTY text", st_rtty, ct_pass);
+    ky_steps("PSK text", st_psk, ct_pass);
+    ky_steps("a keyer button's text", st_macro, ct_pass);
+    ky_steps("a keyer button's text, the app's text held", st_macro_held, ct_pass);
+}
+#endif

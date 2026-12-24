@@ -1,6 +1,6 @@
 # bt-modes: the stock's two Bluetooth module families and their entries
 
-Trace lane, read only, on the stock image (V3.7.6 analysis in `~/Work/pmr171-ana-save-trigger`), 29 Nov 2026. No device calls. Marks: high (read in the code), medium (code plus one inference), guess. `S` = `0x2405D3A0`.
+Trace lane, read only, on the stock image (V3.7.2 analysis in `~/Work/pmr171-ana-save-trigger`), 29 Nov 2026 (corrected 23 Dec 2026: the backup is V3.7.2). No device calls. Marks: high (read in the code), medium (code plus one inference), guess. `S` = `0x2405D3A0`.
 
 Brief and code differ on one point: the stock keeps no RAM flag for the family. The choice lives in a register during set-up only; the one byte it leaves is `S`+0x45A ("module set up", both families). The family can still be told on the device from the module's replies (check 2).
 

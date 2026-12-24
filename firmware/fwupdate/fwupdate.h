@@ -64,6 +64,9 @@ uint8_t fu_enter(const fu_env_t *e, const fu_hooks_t *h);
  * next, that a key cancels), the key box and the seconds before it goes ahead. */
 #define FU_NOTICE_LINES 3u
 #define FU_NOTICE_LEFT_FMT "Goes ahead in %u s"
+/* The serial update's save, after the notice: its result, a second on screen before the writer's own */
+#define FU_SAVED     "Settings saved"
+#define FU_NOT_SAVED "Settings not saved: updating anyway"
 extern const char fu_notice_title[], fu_notice_key[];
 extern const char *const fu_notice_link_lines[FU_NOTICE_LINES];
 extern const char *const fu_notice_serial_lines[FU_NOTICE_LINES];

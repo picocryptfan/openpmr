@@ -11,11 +11,18 @@
 #include "uiapps.h"
 #include AGL_SRC
 
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
 struct stub_ts ts;
 struct stub_df df;
+uint32_t stub_primask;
+void stub_set_primask(uint32_t x) { stub_primask = x; }
+uint32_t stub_get_primask(void) { return stub_primask; }
 static uint32_t now_ms;
 uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
+bool Board_DitLinePressed(void) { return false; }
+uint32_t Pmr171Ptt_Presses(void) { return 0; }
 static txp_result_t policy = TXP_OK;
 static uint32_t policy_hz;   /* the frequency the last check saw (dead-keys: dial plus XIT) */
 static int32_t xit_hz;
@@ -29,16 +36,24 @@ volatile uint8_t pmr171_txr_last;
 volatile uint32_t pmr171_txpr_trip_count;
 volatile uint8_t pmr171_txpr_trip_last;
 static char sent[300];
+static int text_st;   /* the text sender in the key-up test: 1 a text to send, 2 TX asked */
 static unsigned sends, sent_target, clears;
+static int holds, on_air;   /* the sender has our text; its TX has come */
 int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
 {
     (void)port;
-    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; }
-    if (flags == OPROTO_TS_CLEAR) clears++;          /* the glue's unkey: the sender's queue emptied */
+    if (flags == OPROTO_TS_NOW) { memcpy(sent, text, len); sent[len] = 0; sent_target = target; sends++; text_st = 1; holds = 1; on_air = 0; }
+    if (flags == OPROTO_TS_CLEAR) { clears++; holds = 0; }          /* the glue's unkey: the sender's queue emptied */
     return 0;
 }
 void Pmr171CwText_Cancel(void) {}
-int Pmr171CwText_Busy(void) { return 0; }
+/* as the real one: from the send until its TX has come and gone, or it was cleared */
+int Pmr171CwText_Busy(void)
+{
+    if (ts.txrx_mode == TRX_MODE_TX) on_air = 1;
+    else if (on_air && !ts.ptt_req) on_air = holds = 0;
+    return holds;
+}
 static int drop;   /* the sender's tick saw TX go down under a send */
 int Pmr171CwText_TakeDrop(void) { const int d = drop; drop = 0; return d; }
 
@@ -215,6 +230,79 @@ int main(void)
         }
         ts.txrx_mode = TRX_MODE_RX;
     }
+    /* ptt-stops-send: the PTT ends the calls while one is on the air and in the wait between two; none follows */
+    CHECK(link_text(0x4000u + 686u + 32u, "CQ DE {CALL} K") == 0);
+    Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+    for (int st = 0; st < 2; st++) {
+        const unsigned s0 = sends;
+        ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; drop = 0;
+        CHECK(!Pmr171Acall_Sending());
+        Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+        CHECK(sends == s0 + 1 && Pmr171Acall_Sending());
+        for (int i = 0; i < 10; i++) { now_ms += 100; ts.txrx_mode = TRX_MODE_TX; (void)Pmr171Acall_Poll(1); }
+        if (st == 1) { ts.txrx_mode = TRX_MODE_RX; for (int i = 0; i < 10; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); } }
+        CHECK(Pmr171Acall_Sending() && sends == s0 + 1);
+        Pmr171Acall_PttStop();
+        ts.txrx_mode = TRX_MODE_RX; drop = st == 0;      /* the text sender let TX go in the same press */
+        (void)Pmr171Acall_Poll(1);
+        CHECK(!Pmr171Acall_Sending() && run.end == ACL_E_PTT);
+        for (int i = 0; i < 300; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); }
+        CHECK(sends == s0 + 1);
+    }
+    /* aram-407-fw: between two calls nothing of the run's goes out. What the sender has then is an app's: the run ends
+     * and that send goes on, whatever ends the run; a run ended during its own call still unkeys it */
+    for (int m = 0; m < 3; m++)                             /* CW, RTTY, PSK31 */
+        for (int why = 0; why < 6; why++)
+            for (int mid = 0; mid < 2; mid++) {
+                const unsigned s0 = sends, c0 = clears;
+                Pmr171Acall_Set(0, m); Pmr171Acall_Set(1, 3); Pmr171Acall_Set(2, 5);
+                ts.dmod_mode = m == 0 ? DEMOD_CW : DEMOD_DIGI;
+                df.tune_new = 7030000u;
+                ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; drop = 0;
+                Pmr171Acall_Ui(UA_ACL_SEND + 2, 0);
+                CHECK(sends == s0 + 1 && Pmr171Acall_Sending());
+                for (int i = 0; i < 10; i++) { now_ms += 100; ts.txrx_mode = TRX_MODE_TX; (void)Pmr171Acall_Poll(1); (void)Pmr171CwText_Busy(); }   /* the sender sees its TX */
+                if (!mid) {
+                    ts.txrx_mode = TRX_MODE_RX;
+                    for (int i = 0; i < 10; i++) { now_ms += 100; (void)Pmr171Acall_Poll(1); }
+                    CHECK(run.phase == ACL_P_WAIT && !holds);
+                    holds = 1; on_air = 0;                  /* the app's text is queued, and asks for TX */
+                }
+                if (why == 0) Pmr171Acall_Ui(UA_ACL_KEY, 0);                                    /* a key on the screen */
+                else if (why == 1) (void)Pmr171Acall_Poll(0);                                   /* the screen left */
+                else if (why == 2) { ts.ptt_req = true; if (mid) Pmr171Acall_PttStop(); (void)Pmr171Acall_Poll(1); }   /* its TX seen */
+                else if (why == 3) { df.tune_new = 14030000u; (void)Pmr171Acall_Poll(1); }      /* the band */
+                else if (why == 4) { drop = 1; (void)Pmr171Acall_Poll(1); }                     /* an app's Stop, then its send */
+                else { pmr171_txr_last = TXR_TX_LOCK; pmr171_txr_count++; (void)Pmr171Acall_Poll(1); }
+                CHECK(!Pmr171Acall_Sending());
+                CHECK(clears == c0 + (mid ? 1u : 0u) && holds == !mid);
+                if (clears != c0 + (mid ? 1u : 0u)) printf("  mode %d, end %d, %s\n", m, why, mid ? "in a call" : "between calls");
+                holds = on_air = 0;
+                ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; drop = 0;
+            }
+    Pmr171Acall_Set(0, 0);
+    ts.dmod_mode = DEMOD_CW;
+    df.tune_new = 7030000u;
+    test_key_ups();
     printf("test_acall_glue: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }
+
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+/* A-CALL's calls go out through the text sender, whose own key-up test_cwtext_glue steps */
+static void acl_off(void) { ts.ptt_req = false; ts.tx_stop_req = true; }
+#define KY_CWTEXT
+#define KY_ACALL
+static bool text_sending(void) { return text_st != 0; }
+static void text_stop(void) { if (text_st == 2) acl_off(); text_st = 0; }
+#include "pmr171_pttstop_glue.h"
+#define Pmr171CwText_Sending text_sending
+#define Pmr171CwText_PttStop text_stop
+#include "pttkey.h"
+static void acl_pass(void)
+{
+    if (text_st == 1 && ts.txrx_mode == TRX_MODE_RX) { ts.ptt_req = true; text_st = 2; }
+    (void)Pmr171Acall_Poll(1);
+}
+static bool st_acl(void) { text_st = 0; drop = 0; Pmr171Acall_Ui(UA_ACL_SEND + 2, 0); return Pmr171Acall_Sending() && text_st == 1; }
+static void test_key_ups(void) { text_st = 0; ky_steps("A-CALL", st_acl, acl_pass); }

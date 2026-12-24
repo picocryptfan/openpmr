@@ -1,6 +1,6 @@
 # settings-trace-3: Factory Reset, HAM_AERA's TX side, the VSWR scan, the PA steps and CAT 0x0B's byte 11
 
-Brief: `docs/briefs/settings-trace-3.md`. Stock V3.7.6 image from the SWD backup, read with `tools/stock-ana.sh` and a linear-sweep listing. Nothing built, no device.
+Brief: `docs/briefs/settings-trace-3.md`. Stock V3.7.2 image from the SWD backup, read with `tools/stock-ana.sh` and a linear-sweep listing (corrected 23 Dec 2026: the backup is V3.7.2). Nothing built, no device.
 
 ## 1. Factory Reset (row 20 of the SET list; medium)
 

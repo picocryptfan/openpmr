@@ -47,7 +47,7 @@ Both licences fit a GPLv3 fork and the web app. **Pick: ChaCha20-Poly1305.** The
 - The 96-bit nonce is a 64-bit session from the H743's true random number generator (datasheet; it has seed and clock fault flags) plus a 32-bit counter.
 - A new session at each key-up (voice) and each message (data). Nothing is stored, so a power-off, a restored backup or a failed flash write can't bring back an old nonce. Under one key, two sessions match by chance about once in 2^32 (birthday bound). An RNG fault refuses sealed TX, with a message.
 - Voice's counter is the codec frame number since key-up, checked by each late-entry block. A data message's counter starts at 0 (its chunk number when it spans frames).
-- Replays: a receiver keeps the last 64 sessions per key and drops a repeat; data frames also carry their send time (Formats). The RNG check refuses a session equal to any of the last 8.
+- Replays: a receiver keeps the last 64 sessions per key and drops a repeat; data frames also carry their send time (Formats). The list is in memory only, so it is empty after a restart, and 64 later messages push an entry out: from then on only the send time stops a repeat, and only when both radios had a trusted time. With both, a frame up to 10 minutes old is still taken after a restart; without, one of any age is. A repeat can't be changed or read by whoever sends it. The RNG check refuses a session equal to any of the last 8.
 - Voice is sealed but has no tag: 128 bits each 40 ms would be 3200 bit/s, more than the codec. Bits can be flipped (garbled audio); the speech can't be read. Data, text and the LAN session carry a tag on every frame; a frame that fails is dropped and counted.
 
 ### Formats

@@ -34,6 +34,7 @@ enum { MW_K_GROUP = 0, MW_K_LIST, MW_K_NUMBER, MW_K_ONOFF, MW_K_INFO, MW_K_ACTIO
 #define MW_SET_MAX   1000u      /* SET_VALUE: the most handler steps one request takes */
 #define MW_ERR_BAD   3          /* ERROR 3: unknown, read-only, out of range */
 #define MW_ERR_BUSY  7          /* ERROR 7: a TX-related item while TX is on or asked for */
+#define MW_ERR_LISTEN 4         /* ERROR 4 (OPE_LISTEN_ONLY): no control granted (mw_ee_write) */
 #define MW_PENDING   (-1)       /* SET_VALUE: more steps on a later pass, its reply then */
 #define MW_PASS_STEPS    250u   /* SET_VALUE handler steps one main-loop pass runs, all sets together */
 #define MW_PASS_STEPS_TX 16u    /* the same while TX is on or asked for: the SWR trip and timers tick between */
@@ -87,7 +88,8 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v);
  * the radio's own page runs on a second press. The first step asks (MW_ACT_ASK: SETTING with flag bit 2
  * and mw_action_text's question); a second +1 on the same row from the same port within MW_ARM_MS runs
  * it (MW_ACT_RUN). Any other step, row, port or a late one takes the question back. MW_ERR_BAD for
- * another action row or steps other than +1, MW_ERR_BUSY while TX is on or asked for. */
+ * another action row or steps other than +1, MW_ERR_BUSY while TX is on or asked for. #66 round 7: Save point
+ * (ST_R_PT_SAVE) runs on the first +1 (MW_ACT_RUN), as the radio's page runs it on one press; busy the same. */
 #define MW_ARM_MS   15000u
 #define MW_ACT_ASK  1
 #define MW_ACT_RUN  2
@@ -96,6 +98,16 @@ int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_
 const char *mw_action_text(unsigned row);   /* the question, at most 32 characters; "" for another row */
 /* SET_TEXT on a row: 0, MW_ERR_BAD (not a text row, or longer than 32) or MW_ERR_BUSY. */
 int mw_row_text(unsigned row, bool tx_busy, unsigned n);
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF (a store slot and a 16-bit value) on this model. Only a
+ * slot with a number, list or on/off row is written, and only as SET_VALUE writes it: mw_row_value's range, then
+ * set(row, v), the row's own set (the TX policy's refusals, UHSDR's side effects). 0 when set took it; else nonzero
+ * and nothing written: no grant (MW_ERR_LISTEN, any slot: granted is the link's own rule for a SET_VALUE, held or
+ * given with no prompt, opctl_grant_now), a row that decides what may
+ * transmit or which link may control even with the grant (the Transmit, Links and A-CALL pages, the APRS beacon,
+ * the KISS TNC), keyed or a PTT asked for (any row), a slot with no row on this model (calibration, the power
+ * tables and factors, the tuner's tunes), an action, info or text row, a range wider than 16 bits, or set's no. */
+typedef int (*mw_ee_set_fn)(unsigned row, int32_t v);
+int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set);
 
 /* mode-row-push part 2: a row one link changed (SET_VALUE, SET_STEP, SET_TEXT) is pushed to every other link, as a
  * change made on the radio is; the link that asked learns it from its reply. The rows owed, oldest first. */

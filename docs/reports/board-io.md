@@ -1,6 +1,6 @@
 # board-io: report
 
-Brief: `docs/briefs/board-io.md`. Branch `board-io`, from `origin/master` `5dca769`. Static analysis of the stock V3.7.6 app image only; no device, no openocd.
+Brief: `docs/briefs/board-io.md`. Branch `board-io`, from `origin/master` `5dca769`. Static analysis of the stock V3.7.2 app image only; no device, no openocd (corrected 23 Dec 2026: the backup is V3.7.2).
 
 ## Result
 

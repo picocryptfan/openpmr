@@ -12,6 +12,20 @@ void Pmr171ModeKey_CwStart(void);   /* ts.cw_lsb cleared: CW's one side, the upp
 int Pmr171ModeKey_CwLsb(void);       /* CW's side after a band change: the user's last pick, USB until one */
 void Pmr171ModeKey_SbLoad(void);      /* sb-poweroff: each mode's sideband pick back after the settings load */
 void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: the codec's own pick (RTTY, PSK, plain DIGI, FreeDV), as ts.digital_mode (#72, sb-digi) */
+uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);   /* sideband-auto: a band change's demod, FT8 and the like on their side */
+uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);   /* ssb-band-side: BandDemod into another band, voice SSB on its side */
+uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side: SideAt, voice SSB on the band's side */
+/* a decoder started past Set (the link's FT8_CTL and JS8_CTL, the FT8 and Decoder rows): was = Pmr171ModeKey_Now() before
+ * it, then this: the new mode goes at once on the user's last pick for it, else the band's recommended side */
+void Pmr171ModeKey_DecSide(unsigned was);
+void Pmr171ModeKey_Poll(void);        /* the main loop: voice's side back when a decoder was stopped during the over that ended */
+uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* sideband-auto-2: as BandDemod, for mode h taken before */
+uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);   /* sideband-auto-2: UHSDR's auto LSB/USB, from uk_sb_rows */
+void Pmr171ModeKey_DigiFlip(void);   /* sb-rtty: the DIGI side toggled, noted as the pick */
+void Pmr171ModeKey_NotPick(uint16_t ch);   /* the side in use was set by a channel (ch, 0xFFFF none) or a scan: no pick */
+void Pmr171ModeKey_OwnSave(void);    /* dec-chan: the VFO left for a channel or a scan, voice's side on it kept */
+void Pmr171ModeKey_OwnBack(void);    /* and back: voice on it when the decoder it was left with is gone */
+int Pmr171ModeKey_Back(unsigned mode);   /* Set for the end of a tile's mode: LSB and USB are voice, never a flip */
 unsigned Pmr171ModeKey_Now(void);     /* the uk_mode heard, UK_MODES for one not in the list */
 int Pmr171ModeKey_Set(unsigned mode); /* 0: refused (sending or tuning, as UHSDR's own MODE); 1 set;
                                         2 set, a digital mode with no usual frequency here: tuned as it was */

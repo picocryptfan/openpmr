@@ -1,6 +1,6 @@
 # bw-cat-trace: the BW key, the WFM check and the CAT commands still unread
 
-Brief: `docs/briefs/bw-cat-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts outside the repository; fork `pmr171` read only. No device, no build of the fork, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0 is the first data byte (`ts+0x51a`), d1 the second.
+Brief: `docs/briefs/bw-cat-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts outside the repository; fork `pmr171` read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build of the fork, no code changed. Written 29 Nov 2026 UTC. `ts` is the stock state struct `0x2405d3a0`; d0 is the first data byte (`ts+0x51a`), d1 the second.
 
 ## Commits
 `33666f8` `docs/stock-firmware.md` (BW bullet, CAT 0x28-0x37 sub-bullet); then the commit holding this report.
@@ -20,7 +20,7 @@ Not traced (budget). The rx-dsp finding stands: MODE long press toggles the 5 kH
 ## 3. CAT 0x28-0x37 (all echo the request unless said), high unless marked
 - 28 TX power (TX side): with power range `ts+0x128` = 1, `0x24017014+0x2de` = clamp(d0/10, 0, 10); with range 0 and the TX check `0x0804ee70` clear, `+0x2df` = clamp(d0/5, 0, 20); then the power label ("%u W") redraws. Medium on the units.
 - 29 RIT: `ts+4` (s16) = clamp(d0, 0, 120) - 60; on flag `ts+0xba` = (value != 0); `ts+0x282` = 1. 2A XIT: the same on `ts+6`. UHSDR's RIT/XIT values.
-- 2C (TX side): when d0 equals the power range `ts+0x128`, the lock `ts+0x5d` is clear and the TX check passes, calls `0x08056c1c` (guess: toggles the range). Medium.
+- 2C (TX side): when d0 equals the power range `ts+0x128`, the lock `ts+0x5d` is clear and the TX check passes, calls `0x08056c1c` (guess: toggles the range). Medium. V3.7.6: that call is the power range toggle, which also swaps the PRE PA Bias values (`stock-376-pa-bias`, static).
 - 2D meter (cat-fix). 2E: the parameter block, below. 2F-37: the CW_SET panel:
 - 2F KEY MODE: clamp(d0, 0, 2): 0 -> `ts+0x11a` = 1, `+0x11c` = 0 (AUTO-L); 1 -> 1, 1 (AUTO-R); 2 -> 2, 0 (KEY). BUG is on the panel only. UHSDR keyer mode (1 iambic A, 2 straight) and paddle reverse (medium).
 - 30 STG (sidetone gain): `ts+0x21` = clamp(d0, 0, 15). 31 STF: `ts+0x120` (u32) = clamp(10 d0, 400, 2000) Hz, UHSDR's sidetone frequency.

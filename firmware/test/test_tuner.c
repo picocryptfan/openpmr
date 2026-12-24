@@ -188,6 +188,38 @@ static void test_tune_power(void)
         CHECK(tun_tune_step(L, want[i].hz) == want[i].step, "tune step at %u Hz: %u, want %u",
               (unsigned)want[i].hz, tun_tune_step(L, want[i].hz), want[i].step);
     CHECK(tun_tune_step(NULL, 7100000u) == 1u, "no tuner: the lowest step");
+    /* tuner-floor: the floor is the tune step where measured, none elsewhere */
+    for (size_t i = 0; i < sizeof want / sizeof want[0]; i++)
+        CHECK(tun_floor_step(L, 2, 0, 50, want[i].hz) == (tun_tune_step_known(L, want[i].hz) ? want[i].step : 0u), "floor at %u Hz: %u",
+              (unsigned)want[i].hz, tun_floor_step(L, 2, 0, 50, want[i].hz));
+    CHECK(tun_floor_step(L, 2, 0, 50, 7100000u) == 14u && tun_floor_step(L, 2, 0, 50, 24940000u) == 0u && tun_floor_step(NULL, 2, 0, 50, 7100000u) == 0u,
+          "floor: 40 m 14, 12 m and no tuner none");
+    /* fix-364: only the board variant and the power range measured, and never over the user's Watt protection: the owner's
+     * meter at those steps, 16 Dec: 5.2, 5.0, 4.3, 5.4 and 6.3 W */
+    static const struct { uint32_t hz; uint8_t least_w; } lim[] = {
+        { 1850000u, 6 }, { 3600000u, 5 }, { 7100000u, 5 }, { 14200000u, 6 }, { 18100000u, 7 } };
+    for (size_t i = 0; i < sizeof lim / sizeof lim[0]; i++) {
+        for (unsigned w = 0; w <= 255; w++)
+            CHECK((tun_floor_step(L, 2, 0, (uint8_t)w, lim[i].hz) != 0u) == (w >= lim[i].least_w), "floor at %u Hz, limit %u W", (unsigned)lim[i].hz, w);
+        for (unsigned a = 0; a < 256; a++) for (unsigned r = 0; r < 256; r++)
+            CHECK((tun_floor_step(L, (uint8_t)a, (uint8_t)r, 50, lim[i].hz) != 0u) == (a == 2 && r == 0), "floor: variant %u range %u", a, r);
+    }
+    for (unsigned b = 0; b < TUN_BANDS; b++)
+        CHECK((L->tune_step[b] != 0) == (L->tune_dw[b] != 0), "band %u: a step read has its watts", b);
+    /* fix-364c: the limit a tune's step needs, in whole watts up; 0 it fits, or nothing measured there */
+    for (size_t i = 0; i < sizeof lim / sizeof lim[0]; i++)
+        for (unsigned w = 0; w <= 255; w++)
+            CHECK(tun_tune_needs_w(L, (uint8_t)w, lim[i].hz) == (w >= lim[i].least_w ? 0u : lim[i].least_w), "tune at %u Hz, limit %u W: needs %u",
+                  (unsigned)lim[i].hz, w, tun_tune_needs_w(L, (uint8_t)w, lim[i].hz));
+    CHECK(tun_tune_needs_w(L, 1, 24940000u) == 0u && tun_tune_needs_w(L, 1, 15000000u) == 0u && tun_tune_needs_w(NULL, 1, 7100000u) == 0u,
+          "12 m, 15 MHz, no tuner: nothing measured, nothing needed");
+    for (unsigned fl = 0; fl <= 30; fl++) for (unsigned set = 0; set <= 30; set++) for (unsigned cap = 0; cap <= 30; cap++) {
+        const unsigned got = tun_floor_use((uint8_t)fl, (uint8_t)set, (uint8_t)cap), up = set && set < fl ? fl : set;
+        CHECK(got == (cap && up > cap ? cap : up), "use: floor %u set %u cap %u gives %u", fl, set, cap, got);
+    }
+    CHECK(tun_floor_use(14, 5, 0) == 14 && tun_floor_use(14, 5, 1) == 1 && tun_floor_use(14, 5, 10) == 10 && tun_floor_use(14, 0, 0) == 0,
+          "use: raised to the floor, a protection's cap wins, not in steps 0");
+    CHECK(tun_floor_note(14, 13) && !tun_floor_note(14, 14) && !tun_floor_note(0, 1) && !tun_floor_note(14, 0), "the note under the floor only");
 }
 
 static void setup(tun_t *t, pctx_t *pc, const tun_cfg_t *c)
@@ -602,6 +634,103 @@ static void test_fm_hi(void)
     CHECK(!strcmp(tun_end_text(TUN_RES_LOW_POWER, 1, b, 9), "Bypassed"), "short buffer: %s", b);
 }
 
+/* The tune carrier's mode, in the glue's order (pmr171_tuner_glue.c): take the radio's mode and set
+ * CW, the TX check (tun_start), the tune, the mode back at its end.  Ways a tune ends: */
+enum { M_LSB, M_USB, M_CW, M_AM, M_FM, M_DIGI, M_N };
+enum { W_DONE, W_FAIL, W_RANGE, W_LOCK, W_KEYUP, W_TRIP, W_PTT, W_STOP, W_POWER, W_UNKEY, W_POWEROFF, W_N };
+static int same_radio(const tun_radio_t *a, const tun_radio_t *b)
+{
+    return a->mode == b->mode && a->cw_lsb == b->cw_lsb && a->digi_lsb == b->digi_lsb && a->digital == b->digital
+        && a->filter == b->filter && a->dial_hz == b->dial_hz;
+}
+static uint8_t range_out;
+static uint32_t hz_out;   /* a range and frequency the policy refuses (found in main) */
+static tun_result_t keep_case(const tun_radio_t *user, int way, const tun_cfg_t *cfg, int *keyed)
+{
+    static const sim_t s20 = { 14.2e6, 100.0 + I * 0, 1.0f }, none = { 0, 0, 0 }, hard = { 7.1e6, 600.0 + I * 300, 1.0f };
+    pctx_t pc;
+    tun_modekeep_t k;
+    memset(&k, 0, sizeof k);
+    setup(&T, &pc, cfg);
+    tun_radio_t before = *user, radio, set, back;
+    before.dial_hz = way == W_RANGE ? hz_out : way <= W_FAIL ? 14200000u : 7100000u;
+    radio = before;
+    if (way == W_RANGE) txp_set_tx_range(&pc.pol, range_out);
+    if (way == W_LOCK) txp_set_tx_lock(&pc.pol, 1);
+    tun_mode_arm(&k, &radio);
+    CHECK(same_radio(&radio, &before) && !tun_mode_cw_held(&k), "the start saves, the mode untouched");
+    *keyed = 0;
+    int took = 0;
+    tun_result_t r = tun_start(&T, radio.dial_hz);
+    if (r == TUN_RES_NONE) {
+        CHECK(tun_mode_take(&k, &radio, M_CW, &set) == 1 && tun_mode_cw_held(&k), "take at the key-up");   /* the key-up's tick */
+        took = 1;
+        radio = set;
+        CHECK(radio.mode == M_CW && radio.dial_hz == before.dial_hz && radio.filter == 0 && radio.cw_lsb == before.cw_lsb
+              && radio.digi_lsb == before.digi_lsb && radio.digital == before.digital, "CW at the same dial, sides kept");
+        CHECK(tun_mode_take(&k, &radio, M_CW, &set) == 0 && same_radio(&k.saved, &before) && set.mode == M_CW,
+              "a second take keeps the user's mode, not CW");
+        if (way == W_POWEROFF) {   /* power off in the middle: the glue gives the mode back before the save */
+            tun_in_t in; tun_out_t o;
+            memset(&in, 0, sizeof in);
+            in.dt_ms = 10; in.power_is_lowest = 1; in.tot_s = 61;
+            for (int i = 0; i < 5; i++) { tun_tick(&T, &in, &o); in.keyed = o.key; if (o.key) *keyed = 1; }
+            CHECK(T.state == TUN_TUNING, "still tuning at the power-off");
+        } else {
+            static const int ev[W_N] = { [W_KEYUP] = 6, [W_TRIP] = 1, [W_PTT] = 2, [W_STOP] = 3, [W_POWER] = 4, [W_UNKEY] = 5 };
+            const sim_t *s = way == W_DONE ? &s20 : way == W_FAIL ? &none : &hard;
+            run_t rr = run(&T, s, ev[way] == 6 ? 0 : 8, ev[way], TXPR_VSWR_HIGH, &pc);   /* tune-power: keyed tick 8, as master's stop test (7: a re-key) */
+            *keyed = rr.key_seen;
+            CHECK(T.state != TUN_TUNING, "way %d ended", way);
+        }
+        r = T.result;
+    }
+    CHECK(tun_mode_give(&k, &back) == took, "given back when CW was set");
+    if (took)
+        radio = back;
+    CHECK(same_radio(&radio, &before), "way %d: mode %u back (now %u)", way, before.mode, radio.mode);
+    CHECK(!tun_mode_give(&k, &back) && !k.held && !tun_mode_cw_held(&k), "given back once");
+    return r;
+}
+
+/* The review of PR #27: CW only in the key-up's tick, cancelled when the dial, band or mode moved
+ * since the start, PTT refused while CW is set, a PTT stop drops the request. */
+static void test_mode_gate(void)
+{
+    const tun_radio_t user = { .mode = M_CW + 1, .cw_lsb = 0, .digi_lsb = 0, .digital = 3, .filter = 2, .dial_hz = 14074000u };
+    tun_modekeep_t k;
+    tun_radio_t set, back, now;
+    memset(&k, 0, sizeof k);
+    set = user;
+    CHECK(tun_mode_take(&k, &user, M_CW, &set) == -1 && same_radio(&set, &user) && !tun_mode_cw_held(&k),
+          "no CW without the start's arm");
+    for (int c = 0; c < 6; c++) {   /* each change between the start and the key-up cancels it */
+        tun_mode_arm(&k, &user);
+        now = user;
+        switch (c) {
+        case 0: now.dial_hz += 1000u; break;        /* the dial */
+        case 1: now.dial_hz = 7074000u; break;      /* the band */
+        case 2: now.mode = M_CW; break;             /* the mode */
+        case 3: now.digital = 1; break;             /* FT8 to another digital mode */
+        case 4: now.digi_lsb = 1; break;            /* the side */
+        default: now.filter = 3; break;             /* the filter */
+        }
+        set = now;
+        CHECK(tun_mode_take(&k, &now, M_CW, &set) == -1 && same_radio(&set, &now), "change %d cancels the key-up", c);
+        CHECK(!tun_mode_cw_held(&k) && !k.held && tun_mode_give(&k, &back) == 0, "change %d: nothing to put back", c);
+    }
+    tun_mode_arm(&k, &user);
+    CHECK(!tun_mode_cw_held(&k), "PTT keys the user's mode before the key-up");
+    CHECK(tun_mode_give(&k, &back) == 0 && !k.held, "a tune ended before its key-up gives nothing back");
+    tun_mode_arm(&k, &user);
+    CHECK(tun_mode_take(&k, &user, M_CW, &set) == 1 && set.mode == M_CW && set.dial_hz == user.dial_hz, "unchanged: CW");
+    CHECK(tun_mode_cw_held(&k), "PTT refused while the tune's CW is set");
+    CHECK(tun_mode_give(&k, &back) == 1 && same_radio(&back, &user) && !tun_mode_cw_held(&k), "the user's mode back");
+    for (int r = 0; r < TUN_RES_COUNT; r++)
+        CHECK(tun_end_drops_ptt((tun_result_t)r) == (r == TUN_RES_PTT), "result %d: PTT request %s", r,
+              r == TUN_RES_PTT ? "dropped" : "kept");
+}
+
 /* relay-gate-2: the gate's probe of rows 5 and 6 */
 static int probe_ok, probes;
 static _Bool rly_probe_fn(void *ctx) { (void)ctx; probes++; return probe_ok != 0; }
@@ -650,6 +779,7 @@ static void test_rly_rows(void)
 
 int main(void)
 {
+    test_mode_gate();
     test_rly_rows();
     pctx_t pc;
     tun_cfg_t cfg;
@@ -1095,9 +1225,12 @@ int main(void)
         k.tx = 1; CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_SENDING, "no tune while sending"); k.tx = 0;
         k.sweep = 1; CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_SWEEP, "no tune in the SWR sweep"); k.sweep = 0;
         CHECK(tun_start(&T, 14200000u) == TUN_RES_NONE && tun_swr_trip_held(&T) && tun_icon(&T, 1) == TUN_ICON_ON, "the SWR trip held for the tune");
+        CHECK(tun_icon_tx(&T, 1, 1) == TUN_ICON_KEYED && tun_icon_tx(&T, 1, 0) == TUN_ICON_ON, "T: tuning keyed, the stock's keyed colour; unkeyed, on");
         CHECK(tun_key(&T, &k, 0, 14200000u) == TUN_KEY_STOP && tun_key(&T, &k, 1, 14200000u) == TUN_KEY_STOP, "any press stops a tune");
         run(&T, &s20, 0, 0, TXPR_OK, &pc);
         CHECK(!tun_swr_trip_held(&T) && tun_icon(&T, 1) == TUN_ICON_MATCHED && tun_icon(&T, 0) == TUN_ICON_OFF, "T green on a match, held no more");
+        CHECK(tun_icon_tx(&T, 1, 0) == TUN_ICON_MATCHED && tun_icon_tx(&T, 0, 0) == TUN_ICON_OFF && tun_icon_tx(&T, 0, 1) == TUN_ICON_KEYED,
+              "T idle: as tun_icon; keyed (a sweep's carrier): keyed, on or off");
         CHECK(tun_key(&T, &k, 1, 14200000u) == TUN_KEY_START, "long with the band's match in use: a new tune");
         tun_bypass(&T, &out);
         CHECK(tun_key(&T, &k, 1, 14100000u) == TUN_KEY_RECALL, "long: the band's stored match, no carrier");
@@ -1110,6 +1243,7 @@ int main(void)
         tun_recall(&T, 3600000u, &out);
         CHECK(tun_icon(&T, 1) == TUN_ICON_ON, "another band, none stored: white");
         tun_init(&T, NULL, NULL, NULL);
+        CHECK(tun_icon_tx(&T, 1, 1) == TUN_ICON_NONE, "no tuner: no T, keyed or not");
         CHECK(tun_icon(&T, 1) == TUN_ICON_NONE && tun_key(&T, &k, 0, 14200000u) == TUN_KEY_NO_TUNER, "no tuner: no T");
     }
 
@@ -1291,6 +1425,22 @@ int main(void)
         setup(&T, &pc, &c2);
         int a = auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
         tun_auto_restart(&T);   /* an unkey and a new key-up */
+        { /* tune-arms-auto: a held key-up never fires; the next key-up may */
+            tun_t H;
+            int fh;
+            setup(&H, &pc, &c2);
+            tun_auto_hold(&H);
+            CHECK(auto_feed(&H, 14200000u, 10.0f, 300, TUN_AUTO_RUN * 3, &fh) == 0, "a held key-up: no auto tune");
+            tun_auto_want(&H, 14200000u, 10.0f, 300);
+            CHECK(H.auto_held && H.auto_run == 0, "held: the run never counts");
+            setup(&H, &pc, &c2);
+            (void)auto_feed(&H, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &fh);
+            tun_auto_hold(&H);   /* a hold mid-run drops the run */
+            CHECK(!tun_auto_want(&H, 14200000u, 10.0f, 300), "a hold mid-run: no auto tune");
+            tun_auto_restart(&H);
+            CHECK(!H.auto_held && auto_feed(&H, 14200000u, 10.0f, 300, TUN_AUTO_RUN, &fh) == 1 && fh == TUN_AUTO_RUN - 1,
+                  "the next key-up: the hold ended, a run fires");
+        }
         a += auto_feed(&T, 14200000u, 10.0f, 300, TUN_AUTO_RUN - 1, &f);
         CHECK(a == 0 && tun_auto_want(&T, 14200000u, 10.0f, 300), "a new key-up starts the run again");
         setup(&T, &pc, &c2);
@@ -1688,6 +1838,37 @@ int main(void)
             CHECK(pulses == 0 && !tun_rly_busy(&R), "tuner %s: the first tick after start-up moves no relay (%d)",
                   on ? "on" : "off", pulses);
         }
+    }
+
+    {   /* the tune carrier in CW, as the stock; every mode back after every end */
+        int found = 0;
+        for (uint8_t rg = 0; rg < TXP_RANGE_COUNT && !found; rg++)
+            for (size_t i = 0; i < sizeof probe / sizeof probe[0] && !found; i++) {
+                txp_settings_t ps; txp_settings_default(&ps); txp_set_tx_range(&ps, rg);
+                if (tun_band(probe[i]) != TUN_NO_BAND && txp_check(&ps, probe[i], TXP_MODE_CW) != TXP_OK) {
+                    range_out = rg; hz_out = probe[i]; found = 1;
+                }
+            }
+        CHECK(found, "a frequency some TX range refuses, inside the tuner's bands");
+        static const tun_radio_t users[M_N] = {
+            { M_LSB, 1, 1, 0, 3, 0 }, { M_USB, 0, 0, 0, 4, 0 }, { M_CW, 1, 0, 0, 2, 0 },
+            { M_AM, 0, 1, 0, 6, 0 }, { M_FM, 1, 1, 0, 7, 0 }, { M_DIGI, 0, 1, 2, 5, 0 } };
+        for (int m = 0; m < M_N; m++)
+            for (int w = 0; w < W_N; w++) {
+                int keyed = 0;
+                const tun_result_t r = keep_case(&users[m], w, &cfg, &keyed);
+                if (w == W_DONE) CHECK(r == TUN_RES_MATCHED && keyed, "mode %d: done, matched", m);
+                if (w == W_FAIL) CHECK(r != TUN_RES_MATCHED && r != TUN_RES_NONE, "mode %d: failed (%d)", m, r);
+                if (w == W_RANGE || w == W_LOCK)
+                    CHECK(r == TUN_RES_POLICY && !keyed && T.state == TUN_BYPASSED, "mode %d way %d: never starts outside the TX range (%d)", m, w, r);
+                if (w == W_KEYUP) CHECK(r == TUN_RES_POLICY && !keyed, "mode %d: refused at the key-up", m);
+                if (w == W_TRIP) CHECK(r == TUN_RES_PROTECT && keyed, "mode %d: trip", m);
+                if (w == W_PTT) CHECK(r == TUN_RES_PTT, "mode %d: PTT", m);
+                if (w == W_STOP) CHECK(r == TUN_RES_STOP, "mode %d: stopped", m);
+                if (w == W_POWER) CHECK(r == TUN_RES_POWER, "mode %d: power up", m);
+                if (w == W_UNKEY) CHECK(r == TUN_RES_UNKEYED, "mode %d: unkeyed", m);
+                if (w == W_POWEROFF) CHECK(r == TUN_RES_NONE, "mode %d: power-off in the middle", m);
+            }
     }
 
     test_mem();

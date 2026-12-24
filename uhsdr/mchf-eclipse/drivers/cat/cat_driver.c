@@ -23,7 +23,11 @@
 #include "radio_management.h"
 #include "config_storage.h"
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
+#include "pmr171_cwtext_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"   // review-251b R2: a CAT frequency names no channel
+#else
+#define Pmr171PttStop_ProgramOff() ((void)0)
 #endif
 
 uint8_t limit_4bits(uint32_t in)
@@ -48,16 +52,25 @@ static void CatDriver_CatEnableTX(bool enable)
 {
     if (enable)
     {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        if (cat_driver.cat_ptt_active == false)
+        {
+            Pmr171Ptt_LinkPress(); // fix-368-2: the FT-817 command's PTT, or RTS's, stops any automatic send first, as CAT's own does
+        }
+#endif
         if(RadioManagement_IsTxDisabled() == false)
         {
-            RadioManagement_Request_TxOnCat();
-            cat_driver.cat_ptt_active = true;
+            cat_driver.cat_ptt_active = RadioManagement_Request_TxOnCat(); // a refused key-up holds nothing
         }
     }
     else
     {
         cat_driver.cat_ptt_active = false;
+#ifdef PMR171_BOARD
+        RadioManagement_Request_TxOffCmd();
+#else
         RadioManagement_Request_TxOff();
+#endif
     }
 }
 
@@ -105,12 +118,12 @@ CatInterfaceState CatDriver_GetInterfaceState()
 }
 
 
-#define CAT_BUFFER_SIZE 256
+#define CAT_BUFFER_SIZE 512   // usb-rx-flow: the commands of a held main loop, and room for a whole USB packet
 __IO uint8_t cat_buffer[CAT_BUFFER_SIZE];
 __IO int32_t cat_head = 0;
 __IO int32_t cat_tail = 0;
 
-static uint8_t CatDriver_InterfaceBufferHasData()
+static uint32_t CatDriver_InterfaceBufferHasData()
 {
     int32_t len = cat_head - cat_tail;
     return len < 0?len+CAT_BUFFER_SIZE:len;
@@ -164,7 +177,14 @@ static void cat_buffer_reset()
  * As there is a chance that buffers have received erroneous data
  * at least at startup or if the external program stops without completely sending the
  * request data, we expire old data in the request data buffer.
+ *
+ * usb-rx-flow: once commands are taken, only a cut command's bytes (under 5) can be old data: whole
+ * commands older than the timeout are there because the main loop was held (a settings save), and
+ * dropping them lost a PTT off without a word.
  */
+#ifdef PMR171_CAT
+bool Ft817Cat_PttLate(void);        // pmr171_ft817.c: this PTT on came too late to key (fix-376)
+#endif
 static void cat_driver_sync_data( void)
 {
     uint32_t bufsz = CatDriver_InterfaceBufferHasData();
@@ -172,7 +192,7 @@ static void cat_driver_sync_data( void)
     // this MUST BE DONE BEFORE find out how old the data is
     // otherwise a race condition  can occur and we throw away new data.
 
-    if (bufsz)
+    if (bufsz && bufsz < 5)
     {
         if ( ts.sysclock - CAT_DRIVER_TIMEOUT > cat_driver.lastbufferadd_time)
         {
@@ -217,241 +237,9 @@ static uint8_t CatDriver_InterfaceBufferPutData(uint8_t* Buf,uint32_t Len)
 }
 
 
-/*
-
-    DUPLEX = ["", "-", "+", "split"]
-    # narrow modes has to be at end
-    MODES = ["LSB", "USB", "CW", "CWR", "AM", "FM", "DIG", "PKT", "NCW",
-             "NCWR", "NFM"]
-    TMODES = ["", "Tone", "TSQL", "DTCS"]
-    STEPSFM = [5.0, 6.25, 10.0, 12.5, 15.0, 20.0, 25.0, 50.0]
-    STEPSAM = [2.5, 5.0, 9.0, 10.0, 12.5, 25.0]
-    STEPSSSB = [1.0, 2.5, 5.0]
-
-    # warning ranges has to be in this exact order
-    VALID_BANDS = [
-                    (100000, 33000000),  0  // USED
-                    (33000000, 56000000), 1
-                    (76000000, 108000000), 2  // NOT USED
-                    (108000000, 137000000), 3 // NOT USED
-                    (137000000, 154000000), 4
-                    (420000000, 470000000) 5
-                    ]
- */
-// based on CHIRP ft817.py, gcc needs reversal of allocations inside 8bit
-typedef struct {
-    uint8_t  mode:3, // LSB, USB, ...
-    unknown1:3,
-    tag_default:1, // do we show the automatically generate name CH-XXX
-    tag_on_off:1; // do we show the stored name?
-
-    uint8_t freq_range:3,
-    is_fm_narrow:1,
-    is_cwdig_narrow:1,
-    is_duplex:1, // is a duplex memory
-    duplex:2; // how to interpret the offset with relation to the freq entry
-    // 0 -> no offset / second freq
-    // 1 -> - RX is freq - offset
-    // 2 -> + RX is freq + offset
-    // 3 -> split frequency, offset is used to store second frequency
-    uint8_t unknown3:4,
-    att:1, // attenuator on, NOT USED
-    ipo:1, // IPO attenuator on, NOT USED
-    unknown2:1,
-    skip:1;
-
-    uint8_t  fm_step:3,
-        am_step:3,
-        ssb_step:2;
-
-    uint8_t tmode:2,
-    unknown4:6;
-
-    uint8_t tx_freq_range:3,  // VFO B?
-    tx_mode:3, // VFO B?
-    unknown5:2;
-
-    uint8_t tone:6,
-    unknown_toneflag:1,
-    unknown6:1;
-
-    uint8_t  dcs:7,
-    unknown7:1;
-
-    uint16_t rit; // ul16
-    uint32_t freq; // ul32 -> USED VFO A
-    uint32_t offset; // ul32 -> USED, VFO B
-    uint8_t  name[8];  // USED
-} __attribute__((packed)) ft817_memory_t ;
-
-typedef struct {
-    uint8_t  fst:1,
-        lock:1,
-        nb:1,
-        pbt:1,
-        unknownb:1,
-        dsp:1,
-        agc:2;
-    uint8_t  vox:1,
-        vlt:1,
-        bk:1,
-        kyr:1,
-        unknown5:1,
-        cw_paddle:1,
-        pwr_meter_mode:2;
-    uint8_t  vfob_band_select:4,
-        vfoa_band_select:4;
-    uint8_t  unknowna;
-    uint8_t  backlight:2,
-        color:2,
-        contrast:4;
-    uint8_t  beep_freq:1,
-        beep_volume:7;
-    uint8_t  arts_beep:2,
-        main_step:1,
-        cw_id:1,
-        scope:1,
-        pkt_rate:1,
-        resume_scan:2;
-    uint8_t  op_filter:2,
-        lock_mode:2,
-        cw_pitch:4;
-    uint8_t  sql_rf_gain:1,
-        ars_144:1,
-        ars_430:1,
-        cw_weight:5;
-    uint8_t  cw_delay;
-    uint8_t  unknown8:1,
-        sidetone:7;
-    uint8_t  batt_chg:2,
-        cw_speed:6;
-    uint8_t  disable_amfm_dial:1,
-        vox_gain:7;
-    uint8_t  cat_rate:2,
-        emergency:1,
-        vox_delay:5;
-    uint8_t  dig_mode:3,
-        mem_group:1,
-        unknown9:1,
-        apo_time:3;
-    uint8_t  dcs_inv:2,
-        unknown10:1,
-        tot_time:5;
-    uint8_t  mic_scan:1,
-        ssb_mic:7;
-    uint8_t  mic_key:1,
-        am_mic:7;
-    uint8_t  unknown11:1,
-        fm_mic:7;
-    uint8_t  unknown12:1,
-        dig_mic:7;
-    uint8_t  extended_menu:1,
-        pkt_mic:7;
-    uint8_t  unknown14:1,
-        pkt9600_mic:7;
-    int16_t dig_shift; // il16
-    int16_t dig_disp;  // il16
-    int8_t  r_lsb_car;
-    int8_t  r_usb_car;
-    int8_t  t_lsb_car;
-    int8_t  t_usb_car;
-    uint8_t  unknown15:2,
-        menu_item:6;
-    uint8_t  unknown16:4,
-        menu_sel:4;
-    uint16_t unknown17;
-    uint8_t  art:1,
-        scn_mode:2,
-        dw:1,
-        pri:1,
-        unknown18:1,
-        tx_power:2;
-    uint8_t  spl:1,
-        unknown:1,
-        uhf_antenna:1,
-        vhf_antenna:1,
-        air_antenna:1,
-        bc_antenna:1,
-        sixm_antenna:1,
-        hf_antenna:1;
-} __attribute__((packed)) ft871_settings_t ;
-
-typedef struct {
-    uint8_t len;
-    uint8_t count;
-} ft817_block_t;
-
-// FT817 (not ND!)
-const ft817_block_t cloneblock_len[] =
-{
-        {2,1},      //0  -> 2
-        {40,1},     // -> 42
-        {208,1},    // -> 250
-        {182,1},    // -> 432
-        {208,1},    // -> 640
-        {182,1},    // -> 822
-        {198,1},    // -> 1020
-        {53,1},     // -> 1073
-        {130,40},   // -> 6273 (+5200)
-        {118,1},    // -> 6391
-        {118,1}     // -> 6509
-};
-
-/*
-@0x4:
-    ft817_settings_t settings;
-@0x2A: -> @42 -> block [2]
-        struct mem_struct vfoa[15]; // block[2+3]
-        struct mem_struct vfob[15]; // block[4+5]
-        struct mem_struct home[4]; //  block[6]...
-        struct mem_struct qmb;
-        struct mem_struct mtqmb;
-        struct mem_struct mtune;   //  ...block[6]
-
-@0x3FD: @1021               // block[7]+1
-        uint8_t visible[25];
-        uint8_t pmsvisible;
-
-@0x417: @1047
-        uint8_t filled[25];      // block[7]+27
-        uint8_t pmsfilled;
-
-@0x431: @1073
-        struct mem_struct memory[200]; block[9]-block[48]
-        struct mem_struct pms[2]; block[49]
-
-@0x18cf: @6351
-        uint8_t callsign[7];
-
-@0x1979: @6521
-        struct mem_struct sixtymeterchannels[5]; // not FT817, only ND US
-
-*/
-
-typedef enum {
-    CLONEOUT_INIT = 0,
-    CLONEOUT_BLOCK_SEND,
-    CLONEOUT_BLOCK_ACK_WAIT,
-    CLONEOUT_BLOCK_ACK_NACK,
-    CLONEOUT_DONE
-
-} ft817_clone_out_st;
-// #define DEBUG_FT817
-typedef enum {
-    CLONEIN_INIT = 0,
-    CLONEIN_BLOCK_RECV,
-    CLONEIN_BLOCK_RECV_START,
-    CLONEIN_FINAL_PROCESSING,
-    CLONEIN_DONE
-
-} ft817_clone_in_st;
-
-
 typedef enum {
     CAT_INIT = 0,
-    CAT_CAT,
-    CAT_CLONEOUT,
-    CAT_CLONEIN
+    CAT_CAT
 } ft817_cat_st;
 
 
@@ -459,8 +247,6 @@ struct FT817
 {
     uint8_t req[5];
     ft817_cat_st state;
-    ft817_clone_out_st cloneout_state;
-    ft817_clone_in_st clonein_state;
 // #define DEBUG_FT817
 #ifdef DEBUG_FT817
 #define FT817_MAX_CMD 100
@@ -555,6 +341,12 @@ bool CatDriver_Ft817_EEPROM_RW_Func(bool readEEPROM, uint16_t addr, uint8_t* dat
         case 0x55:
         {
             uint8_t vfo_selection = data_p[0] & 0x81;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                break;
+            }
+#endif
             if (
                     (vfo_selection == 0x81 && is_vfo_b() == false)
                     ||
@@ -753,277 +545,17 @@ typedef enum
 struct FT817 ft817;
 
 
-uint8_t CatDriver_Clone_Checksum(uint8_t* buf, size_t len)
+// The PTT on command (fix-376): one that waited too long is answered as any and doesn't key.
+static void CatDriver_PttOnCommand(void)
 {
-    uint8_t retval = 0;
-    for (int idx = 0; idx < len; idx++)
+#ifdef PMR171_CAT
+    if (Ft817Cat_PttLate())
     {
-        retval += buf[idx];
+        return;
     }
-    return retval;
-}
-
-void CatDriver_BlockPrepare(uint8_t num, uint8_t idx, uint8_t rpt, uint8_t* buf, size_t maxlen)
-{
-    buf[0] = num;
-    if (num == 7)
-    {
-        buf[2] = 0x1; // Memory[0] visible;
-        buf[2+26] = 0x1; // Memory[0] filled;
-    }
-    if (num == 8)
-    {
-        ft817_memory_t* mem = (ft817_memory_t*)&buf[1];
-        mem->freq=__builtin_bswap32(700100); // need to convert big / little endian!!
-        mem->tag_on_off = 1;
-        mem->freq_range = 0;
-        mem->am_step = 1;
-        mem->ssb_step = 1;
-        mem->tone = 0x08;
-        memcpy(&mem->name[0],"A1234567",8);
-    }
-    buf[cloneblock_len[idx ].len+1] = CatDriver_Clone_Checksum(&buf[1],cloneblock_len[idx].len);
-}
-
-bool CatDriver_BlockRecv(uint8_t num, uint8_t idx, uint8_t rpt, uint8_t* buf, size_t len)
-{
-    bool retval = false;
-
-    if (buf[0] == num  && (buf[len - 1]  == CatDriver_Clone_Checksum(&buf[1],len-2)))
-    {
-        if (num == 8)
-        {
-            // we simply set the dial frequency here just for the show!
-            ft817_memory_t* mem = (ft817_memory_t*)&buf[1];
-            const uint32_t to = __builtin_bswap32(mem[0].freq) * 10;
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
-            Pmr171ChanUi_FreqMoved(df.tune_new, to); // review-251b R2
 #endif
-            df.tune_new = to;
-        }
-        retval = true;
-    }
-
-    return retval;
+    CatDriver_CatEnableTX(true);
 }
-
-#define CLONE_CMD_ACK (0x06)
-
-void CatDriver_CloneSendAck()
-{
-    uint8_t cmd_ack = CLONE_CMD_ACK;
-    CatDriver_InterfaceBufferPutData(&cmd_ack,1);
-}
-
-void CatDriver_BlockSend(uint8_t* buf, size_t len)
-{
-    CatDriver_InterfaceBufferPutData(buf,len);
-}
-
-
-bool CatDriver_BlockAck()
-{
-    bool retval = false;
-
-    while(CatDriver_InterfaceBufferHasData())
-    {
-        uint8_t c = 0;
-        if (CatDriver_InterfaceBufferGetData(&c,1))
-        {
-            retval =  c == CLONE_CMD_ACK;
-            break;
-        }
-    } 
-
-    return retval;
-}
-
-
-static void CatDriver_HandleCloneOut()
-{
-    static uint16_t blockIdx = 0;
-    static uint16_t blockRpt = 0;
-    static uint16_t blockNum = 0;
-    static uint8_t buf[256];
-    static uint32_t last_sysclk;
-
-    switch (ft817.cloneout_state)
-    {
-    case CLONEOUT_INIT:
-    {
-        blockIdx = 0;
-        blockRpt = 0;
-        blockNum = 0;
-        ft817.cloneout_state = CLONEOUT_BLOCK_SEND;
-        break;
-    }
-    case CLONEOUT_BLOCK_SEND:
-    {
-        CatDriver_BlockPrepare(blockNum,blockIdx,blockRpt,buf,256);
-        CatDriver_BlockSend(buf,cloneblock_len[blockIdx].len+2);
-        // +2 since we added blocknum and checksum, each 8bit.
-        ft817.cloneout_state = CLONEOUT_BLOCK_ACK_WAIT;
-        last_sysclk = ts.sysclock + 100;
-        break;
-    }
-    case CLONEOUT_BLOCK_ACK_WAIT:
-    {
-        if (CatDriver_BlockAck())
-        {
-            blockNum++;
-            blockRpt++;
-            if (blockRpt == cloneblock_len[blockIdx].count)
-            {
-               blockIdx++;
-               blockRpt = 0;
-            }
-
-            if (blockIdx == 11)
-            {
-                ft817.cloneout_state = CLONEOUT_DONE;
-            }
-            else
-            {
-                ft817.cloneout_state = CLONEOUT_BLOCK_SEND;
-            }
-        }
-        else
-        {
-            if (last_sysclk < ts.sysclock)
-            {
-                // after a while we will give up
-                ft817.cloneout_state = CLONEOUT_BLOCK_ACK_NACK;
-            }
-        }
-        break;
-    }
-    case CLONEOUT_BLOCK_ACK_NACK:
-    {
-        ft817.cloneout_state = CLONEOUT_DONE;
-        break;
-    }
-    case CLONEOUT_DONE:
-    {
-        // go back to normal CAT MODE and prepare for next round
-        ft817.cloneout_state = CLONEOUT_INIT;
-        ft817.state = CAT_INIT;
-        break;
-    }
-    }
-
-}
-
-static void CatDriver_HandleCloneIn()
-{
-    static uint16_t blockIdx = 0;
-    static uint16_t blockRpt = 0;
-    static uint16_t blockNum = 0;
-    static uint8_t buf[256];
-    static uint8_t blockWant = 0;
-    static uint32_t last_sysclk;
-
-    switch (ft817.clonein_state)
-    {
-    case CLONEIN_INIT:
-    {
-        blockIdx = 0;
-        blockRpt = 0;
-        blockNum = 0;
-        ft817.clonein_state = CLONEIN_BLOCK_RECV_START;
-        break;
-    }
-    case CLONEIN_BLOCK_RECV_START:
-    {
-        last_sysclk = ts.sysclock + 600; // that is 6s, enough to start the CAT clone transmit on the PC
-        blockWant = cloneblock_len[blockIdx].len + 2; // two more for blocknum and checksum
-        ft817.clonein_state = CLONEIN_BLOCK_RECV;
-        break;
-    }
-    case CLONEIN_BLOCK_RECV:
-    {
-        // we can ask for the full amount since our buffer will be able to hold all of the packets contents
-        if (CatDriver_InterfaceBufferGetData(buf,blockWant))
-        {
-            // analyse block
-            if (CatDriver_BlockRecv(blockNum,blockIdx,blockRpt,buf,blockWant))
-            {
-                // now continue
-                CatDriver_CloneSendAck();
-                blockNum++;
-                blockRpt++;
-                if (blockRpt == cloneblock_len[blockIdx].count)
-                {
-                    blockIdx++;
-                    blockRpt = 0;
-                }
-                if (blockIdx == 11)
-                {
-                    // we are done receiving, so now lets do the final data processing
-                    ft817.clonein_state = CLONEIN_FINAL_PROCESSING;
-                }
-                else
-                {
-                    ft817.clonein_state = CLONEIN_BLOCK_RECV_START;
-                }
-
-            }
-            else
-            {
-                ft817.clonein_state = CLONEIN_DONE;
-            }
-        }
-        else if (last_sysclk <= ts.sysclock)
-        {
-            // timeout
-            ft817.clonein_state = CLONEIN_DONE;
-        }
-        break;
-    }
-    case CLONEIN_FINAL_PROCESSING:
-    {
-        // TODO: Now that all infos have been received, do the processing of it
-        // TBW
-
-        // once done, get back to normal CAT operation
-        ft817.clonein_state = CLONEIN_DONE;
-        break;
-    }
-    case CLONEIN_DONE:
-    {
-        // go back to normal CAT MODE and prepare for next round
-        ft817.clonein_state = CLONEIN_INIT;
-        ft817.state = CAT_INIT;
-        break;
-    }
-    }
-
-}
-
-
-bool CatDriver_CloneOutStart()
-{
-    bool retval = false;
-    if (ft817.state == CAT_CAT)
-    {
-        retval = true;
-        ft817.state = CAT_CLONEOUT;
-        ft817.cloneout_state = CLONEOUT_INIT;
-    }
-    return retval;
-}
-
-bool CatDriver_CloneInStart()
-{
-    bool retval = false;
-    if (ft817.state == CAT_CAT)
-    {
-        retval = true;
-        ft817.state = CAT_CLONEIN;
-        ft817.clonein_state = CLONEIN_INIT;
-    }
-    return retval;
-}
-
 
 static void CatDriver_HandleCommands()
 {
@@ -1047,6 +579,14 @@ static void CatDriver_HandleCommands()
         {
         case FT817_SET_FREQ:
         {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
             ulong f = 0;
             ulong fdelta;
 
@@ -1069,9 +609,13 @@ static void CatDriver_HandleCommands()
             }
             f *= 10;
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            (void)Pmr171ChanUi_RemoteSet(f - fdelta); // scan-remote-stop: a running scan ends
             Pmr171ChanUi_FreqMoved(df.tune_new, f - fdelta); // review-251b R2
 #endif
             df.tune_new = f - fdelta;
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteApply();
+#endif
 
             resp[0] = 0;
             bc = 1;
@@ -1121,7 +665,11 @@ static void CatDriver_HandleCommands()
             resp[4] = 1;
             break;
         case DEMOD_CW:
+#ifdef PMR171_BOARD
+            resp[4] = 2;    // PMR-171: CW has no side, so CW always reads as CW (cw-r-cat)
+#else
             resp[4] = 2 + (ts.cw_lsb==true?1:0);
+#endif
             break;
             // return 3 if CW in LSB aka CW-R
         case DEMOD_SAM:
@@ -1140,6 +688,19 @@ static void CatDriver_HandleCommands()
         {
             resp[0] = 0; // ACK
             bc = 1;
+#ifdef PMR171_BOARD
+            if (ts.txrx_mode == TRX_MODE_TX
+#ifdef PMR171_CAT
+                    || Pmr171PttStop_OnAir()
+#endif
+               )
+            {
+                // cat-mode-keyed: no mode change while keyed, as stock CAT, the link, Bluetooth, the Mode key and the menu
+                // (a keyed USB to AM skipped the AM power cap, to FM widened past the TX range check, to CW moved the LO)
+                resp[0] = 0xFF; // NACK
+                break;
+            }
+#endif
 
             uint8_t new_mode = ts.dmod_mode;
             bool new_cwlsb = ts.cw_lsb;
@@ -1157,7 +718,11 @@ static void CatDriver_HandleCommands()
                 new_mode = DEMOD_CW;
                 break;
             case 3: // CW-R
+#ifdef PMR171_BOARD
+                new_cwlsb = false;  // PMR-171: CW has no side, CW-R is taken as CW (cw-r-cat)
+#else
                 new_cwlsb = true;
+#endif
                 new_mode = DEMOD_CW;
                 break;
             case 4: // AM
@@ -1180,6 +745,12 @@ static void CatDriver_HandleCommands()
             default:
                 resp[0] = 0xFF; // NACK
             }
+#ifdef PMR171_BOARD
+            if (resp[0] == 0)
+            {
+                (void)Pmr171ChanUi_RemoteSet(PMR171_REMOTE_MODE); // scan-remote-stop: a running scan ends; a NACK ends none
+            }
+#endif
             if  (new_mode != ts.dmod_mode || new_cwlsb != ts.cw_lsb || new_fmdev5khz != RadioManagement_FmDevIs5khz() )
             {
                 if(ts.flags1 & FLAGS1_CAT_IN_SANDBOX)           // if running in sandbox store active band
@@ -1197,7 +768,7 @@ static void CatDriver_HandleCommands()
             resp[0] = cat_driver.cat_ptt_active?0xF0:0x00;
             /* 0xF0 if PTT was already on */
 
-            CatDriver_CatEnableTX(true);
+            CatDriver_PttOnCommand();
 
             bc = 1;
             break;
@@ -1206,16 +777,46 @@ static void CatDriver_HandleCommands()
             bc = 1;
             break;
         case FT817_TOGGLE_VFO:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
             UiAction_ToggleVfoAB();
             resp[0] = 0;
             bc = 1;
             break;
         case FT817_SPLIT_ON:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteWill(PMR171_RK_SPLIT, 1); // fix-374-2: a running scan ends first
+#endif
             UiDriver_SetSplitMode(true);
             resp[0] = 0;
             bc = 1;
             break;
         case FT817_SPLIT_OFF:
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            if (Pmr171PttStop_OnAir())
+            {
+                resp[0] = 0xFF; // fix-368-4: NACK, as the mode's: not while TX or a carrier is up
+                bc = 1;
+                break;
+            }
+#endif
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+            Pmr171ChanUi_RemoteWill(PMR171_RK_SPLIT, 0); // fix-374-2: a running scan ends first
+#endif
             UiDriver_SetSplitMode(false);
             resp[0] = 0;
             bc = 1;
@@ -1277,7 +878,18 @@ static void CatDriver_HandleCommands()
             else if (ee_addr > 0x7FFF)
             {
                 uint16_t ee_value16 = (ft817.req[3] << 8) | ft817.req[2];
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+                /* ft817-ee-guard: a settings row's own set, never the raw store; NACK when refused */
+                if (Pmr171Cat_EeWrite(ee_addr & 0x7FFF, ee_value16, cat_driver.cat_ptt_active) != 0)
+                {
+                    resp[0] = 0xFF;
+                }
+#elif defined(PMR171_BOARD)
+                (void)ee_value16;   /* ft817-ee-guard: no settings table in this image: NACK */
+                resp[0] = 0xFF;
+#else
                 ConfigStorage_WriteVariable(ee_addr & 0x7FFF, ee_value16);
+#endif
             }
 
             break;
@@ -1355,15 +967,7 @@ void CatDriver_HandleProtocol()
     {
         switch(ft817.state)
         {
-        case CAT_CLONEOUT:
-            CatDriver_HandleCloneOut();
-            break;
-        case CAT_CLONEIN:
-            CatDriver_HandleCloneIn();
-            break;
         case CAT_INIT:
-            ft817.cloneout_state = CLONEOUT_INIT;
-            ft817.clonein_state = CLONEIN_INIT;
             ft817.state = CAT_CAT;
             /* fall through */  // this is for the compiler, the following comment is for Eclipse
             /* no break */
@@ -1390,6 +994,10 @@ void CatDriver_HandleProtocol()
             if (CatDriver_CatPttActive() == true)
             {
                 CatDriver_CatEnableTX(false);
+            }
+            else
+            {
+                Pmr171PttStop_ProgramOff(); // tune-cat-stop: RTS dropped with no key-up of its own: it still ends a tune, the sweep and TUNE
             }
         }
     }

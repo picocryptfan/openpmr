@@ -3,6 +3,7 @@
  *
  *  Licence: GNU GPLv3
  */
+#include <stdlib.h>
 #include <string.h>
 #include "uhsdr_board.h"
 #include "pmr171_oproto_glue.h"
@@ -14,6 +15,8 @@
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
 #include "js8_station.h"
+#include "js8_run.h"
+#include "uikeys.h"
 #include "pmr171_wspr_glue.h"
 #include "wspr.h"
 #include <stdio.h>
@@ -42,6 +45,7 @@ const struct keyslot_io *Pmr171Crypt_Io(void)
 uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in control, 4 asking */
 uint32_t sim_utc_ms = 12u * 3600000u + 34u * 60000u + 7500u;   /* 12:34:07.5, an even slot */
 
+int Pmr171Fault_TxHeld(void) { return 0; }   /* no rescue in the simulator */
 int Pmr171Oproto_LinkState(int port, const char **client) { if (client) *client = NULL; return sim_link_bits[port & 1]; }
 int sim_prompt, sim_pk_calls;   /* prompt-any: a link's prompt asking, and the panel keys the link code was given */
 int Pmr171Oproto_PanelKey(int allow) { (void)allow; sim_pk_calls++; return sim_prompt; }
@@ -131,10 +135,10 @@ int Pmr171Js8_Line(int i, char *out, size_t n) { if (i < 0 || i >= 6) return -1;
 static struct js8_station jst;
 const struct js8_station *Pmr171Js8_Station(uint32_t *msgs)
 {
-    static const struct { const char *c; int snr; } heard[] = { { "Q1ABC", -9 }, { "Q3GHI", -18 }, { "Q2DEF", -12 }, { "Q4JKL", -6 }, { "Q6PQR", -3 } };
+    static const struct { const char *c; int snr; const char *g; } heard[] = { { "Q1ABC", -9, "FN20" }, { "Q3GHI", -18, "EM12" }, { "Q2DEF", -12, "FN42" }, { "Q4JKL", -6, "" }, { "Q6PQR", -3, "JO62" } };
     memset(&jst, 0, sizeof jst);
     strcpy(jst.mycall, "Q9YOU");
-    for (int i = 0; i < 5; i++) { strcpy(jst.act[i].call, heard[i].c); jst.act[i].snr = (int8_t)heard[i].snr; jst.act[i].last_ms = i; }
+    for (int i = 0; i < 5; i++) { strcpy(jst.act[i].call, heard[i].c); strcpy(jst.act[i].grid, heard[i].g); jst.act[i].snr = (int8_t)heard[i].snr; jst.act[i].last_ms = i; jst.act[i].hz = (uint16_t)jmade[i == 0 ? 0 : i == 1 ? 2 : i == 2 ? 1 : i == 3 ? 3 : 5].hz; }
     jst.nact = 5;
     strcpy(jst.inbox[0].from, "Q7STU"); jst.inbox[0].cmd = -1; strcpy(jst.inbox[0].text, "QTH?");
     strcpy(jst.inbox[1].from, "Q2DEF"); jst.inbox[1].cmd = -1; strcpy(jst.inbox[1].text, "HOW COPY? 73");
@@ -142,7 +146,6 @@ const struct js8_station *Pmr171Js8_Station(uint32_t *msgs)
     if (msgs) *msgs = 2;
     return &jst;
 }
-const char *js8_cmd_name(int value) { (void)value; return NULL; }
 
 /* the key map's panels and SET's clock row */
 /* keys-ind-2: the speaker volume is kept, so volume 0 (muted) is only what a scene sets; it starts at
@@ -155,11 +158,64 @@ void Pmr171Cat_CwSet(int c, int32_t v) { (void)c; (void)v; }
 int UiDriver_Pmr171Action(int action) { (void)action; return 0; }
 uint8_t pmr171_gps_clock;
 
+/* ptt-stops-send: no PTT line here, so nothing is stopped or dropped */
+void Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
+_Bool Pmr171PttStop_Taken(void) { return 0; }
+_Bool Pmr171PttStop_Drops(void) { return 0; }
+int sim_ptt_note;   /* a fifth argument to sim_main.elf: any scene with the PTT stop's note up */
+const char *Pmr171PttStop_Note(void) { return sim_ptt_note ? "stopped: let go, then press to talk" : 0; }
+_Bool Pmr171PttStop_Carrier(void) { return 0; }
+void Pmr171PttStop_ProgramOff(void) { }
+_Bool Pmr171PttStop_ProgramStops(void) { return 0; }
 /* the js8tx scene: a three-frame message from the link, its second frame keyed; js8auto: the same as an automatic reply */
 int sim_js8_tx;
+const char *sim_js8_off;   /* the js8off scene: why the automatic replies stopped */
+const char *Pmr171Js8_AutoStop(void) { return sim_js8_off; }
+/* js8-keypad: a message written on the radio. The sending itself (pmr171_js8_glue.c) is stood in for: sim_js8_run is the
+ * run's state (0 none, 1 waiting for its slot, 3 keyed), sim_js8_refuse what refuses it */
+uint8_t sim_js8_run;
+const char *sim_js8_refuse;
+static char sim_js8_text[128];
+static const char *sim_js8_why;
+static uint8_t sim_js8_frames;
+void Pmr171Js8_Me(char call[12], char grid[5]) { strcpy(call, "Q9YOU"); strcpy(grid, "FN84"); }
+uint16_t pmr171_js8_info[15];   /* the store words, as pmr171_js8_glue.c has them */
+/* ptt-stops-send: no PTT line here, so nothing is stopped or dropped */
+void Pmr171Js8_InfoText(char *buf, size_t n) { if (n) buf[0] = 0; }
+int Pmr171Js8_SetInfo(const char *t) { (void)t; return 0; }
+const char *Pmr171Js8_From(int i, int8_t *snr) { (void)i; (void)snr; return NULL; }   /* each made frame has its callsign */
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
+{
+    (void)hz;
+    struct js8_air a[JS8R_FRAMES];
+    if (sim_js8_refuse) return sim_js8_refuse;
+    const int f = how == JS8R_TEXT ? js8_build(JS8_NORMAL, "Q9YOU", "FN84", text, a, (int)JS8R_FRAMES) : 1;
+    if (f <= 0) return "JS8 can't send this text";
+    snprintf(sim_js8_text, sizeof sim_js8_text, "%s", text);
+    sim_js8_frames = (uint8_t)f;
+    sim_js8_run = 1;
+    return NULL;
+}
+int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen)
+{
+    if (!sim_js8_run || (on_screen && !is_long && (key == UK_TURN || key == UK_UD || key == UK_LR))) return 0;
+    sim_js8_run = 0;
+    sim_js8_why = "Stopped";
+    return 1;
+}
+bool Pmr171Js8_PanelEnd(const char **why)
+{
+    *why = sim_js8_why;
+    sim_js8_why = NULL;
+    return *why != NULL;
+}
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
+    if (sim_js8_run) { *run = sim_js8_run; *frame = 1; *frames = sim_js8_frames; *text = sim_js8_text; *autoreply = false; return true; }
     if (!sim_js8_tx) return false;
     *run = 3; *frame = 2; *frames = 3; *text = "Q2DEF SNR -12 TNX FER CALL"; *autoreply = sim_js8_tx == 2;
     return true;
 }
+
+/* chan-draw: a recall asks this; the channels are chan.c's */
+uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }

@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Made by tools/settings-table.js from firmware/settings/settings.c: do not edit. The settings table as the
  * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,
- * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. */
+ * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. live: the rows whose range moves with the
+ * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. hioff: number rows whose top shows the zero text too; tenths:
+ * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes. */
 (function (root) {
   const api = {
   groups: [
@@ -63,12 +65,15 @@
     [17057,53251,2,3,"Watt protection",1,50,1,1," W","",null,"Always on: over this, TX stops. It acts at the shown watts or sooner. VHF/UHF: 6 W at most.",0],
     [17262,53251,2,3,"PA temp limit",40,70,1,1," C","",null,"At this, transmit stops. 5 C under it, power drops to step 1. Key-up again from 6 C under it.",0],
     [17372,53251,2,3,"Power meter scale",50,5000,10,1," %","",null,"The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept.",0],
+    [17373,53251,2,3,"Power in watts",0,500,5,1,"","steps",null,"1-50 W, from each band's power table. Steps, or a band not measured: the power step.",0],
+    [17380,53251,1,3,"Low power",0,1,1,1,"","",["off","on"],"On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured.",0],
     [4150,53251,2,3,"Power table band",0,16,1,1,"","",null,"Which band's measured points the rows below show: the drive's band index, 0-16.",0],
     [4151,53251,2,3,"Power table point",1,6,1,1,"","",null,"Which of the band's 6 measured points the rows below show.",0],
-    [4152,53251,2,3,"Point step",0,25,1,1,"","empty",null,"The power step the point was measured at, 1-25. Empty: the point is not used.",0],
-    [4153,53251,2,3,"Point watts",0,2047,1,1,"","",null,"The forward power an outside meter read at that step on FM.",0],
+    [4152,53251,2,3,"Point step",0,30,1,1,"","empty",null,"The power step the point was measured at, up to the radio's top step. Stored by Save point.",0],
+    [4153,53251,2,3,"Point watts",0,2047,1,1,"","",null,"In tenths of a watt (123: 12.3 W), as an outside meter read at that step on FM. Stored by Save point.",0],
+    [4156,53251,5,3,"Save point",0,0,1,1,"","",["press the knob"],"Stores the point's step and watts as shown above. Nothing is stored before this.",0],
     [16821,53251,2,3,"TX timer",40,61,1,1," s","off",null,"Transmit ends after this long, at every power level. Release PTT to key again.",0],
-    [16697,53251,1,3,"Tune power",0,25,1,1,"","",["25","24","23","22","21","20","19","18","17","16","15","14","13","12","11","10","9","8","7","6","5","4","3","2","1","as TX power"],"The power step a tune uses, 1-25 (25 the most). Steps are not watts: none is measured yet.",0],
+    [16697,53251,1,3,"Tune power",0,30,1,1,"","",["30","29","28","27","26","25","24","23","22","21","20","19","18","17","16","15","14","13","12","11","10","9","8","7","6","5","4","3","2","1","as TX power"],"The power step a tune uses, to the radio's top (red above 25). Steps are not watts: none is measured yet.",0],
     [16389,53251,1,3,"TX audio from",0,4,1,1,"","",["mic","line in left","line in right","USB audio","USB I/Q"],"Where transmit audio comes from, but in CW.",0],
     [16462,53251,2,3,"Mic gain",2,99,1,1,"","",null,"The mic's gain. The mode panel sets it too.",0],
     [16463,53251,2,3,"Line in gain",3,31,1,1,"","",null,"The line in jack's gain. With USB audio or USB I/Q, the computer's audio level sets TX.",0],
@@ -78,7 +83,7 @@
     [17036,53251,2,1,"TX EQ 500 Hz",-20,20,1,1," dB","",null,"A peak at 500 Hz in the transmit EQ: body.",0],
     [17037,53251,2,1,"TX EQ 1 kHz",-20,20,1,1," dB","",null,"A peak at 1 kHz in the transmit EQ.",0],
     [17038,53251,2,1,"TX EQ 2 kHz",-20,20,1,1," dB","",null,"A peak at 2 kHz in the transmit EQ: presence.",0],
-    [16890,53251,3,1,"VOX",0,1,1,1,"","",["off","on"],"Keys TX on USB audio, with TX audio from USB. After a stop: off, then on again.",0],
+    [16890,53251,3,1,"VOX",0,1,1,1,"","",["off","on"],"Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on.",0],
     [16891,53251,2,1,"VOX level",0,100,1,1," %","off",null,"The USB audio level that keys VOX, % of full scale. It drops 0.5 s after.",0],
     [16400,53251,1,3,"Mic type",0,1,1,1,"","",["electret","dynamic"],"Electret is recommended. Dynamic adds 14 dB: with an electret mic it distorts badly.",0],
     [16747,53251,1,3,"TX audio filter",0,3,1,1,"","",["standard","soprano","tenor","bass"],"The filter on SSB and AM TX audio. Stored 0 by default, which uses the soprano filter.",0],
@@ -143,6 +148,7 @@
     [17044,53253,1,1,"WeFax lines/min",0,3,1,1,"","",["60","90","120","240"],"Weather fax lines a minute, as the station's schedule lists.",0],
     [17045,53253,1,1,"WeFax IOC",0,1,1,1,"","",["576","288"],"Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists.",0],
     [16909,53253,6,3,"FT8 station",0,16,1,1,"","none",null,"Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes.",0],
+    [17381,53253,6,1,"JS8 INFO text",0,30,1,1,"","factory",null,"What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR.",0],
     [4127,53253,3,3,"CW beacon",0,1,1,1,"","",["off","on"],"On sends the station call as a QRSS or DFCW beacon, in the mode below, until turned off. It transmits.",0],
     [17046,53253,1,3,"Beacon mode",0,2,1,1,"","",["off","QRSS","DFCW"],"QRSS: slow CW. DFCW: dots and dashes on two tones. Off: the beacon will not start.",0],
     [17047,53253,2,3,"Beacon dot length",1,120,1,1," s","",null,"The beacon's dot length in seconds, 1 to 120.",0],
@@ -152,15 +158,12 @@
     [17050,53253,2,1,"Koch overall speed",0,60,1,1," wpm","none",null,"Farnsworth spacing: wider gaps between characters for this overall speed. None: no extra spacing.",0],
     [16559,53253,1,1,"LSB/USB auto",0,2,1,1,"","",["off","on","on, USB on 60m"],"SSB and FreeDV start on each band in its usual sideband, by its frequency.",0],
     [16795,53253,2,1,"CW decoder block",8,128,1,1,"","",null,"How fast the CW decoder follows: smaller is faster and wider. 88 by default.",0],
-    [16536,53253,3,1,"AM on Mode",0,1,1,1,"","",["off","on"],"Off by default: the Mode key skips AM. On: AM is one of its modes.",0],
-    [4130,53253,3,1,"CW on Mode",0,1,1,1,"","",["off","on"],"On by default. Off: the Mode key skips CW.",0],
-    [4131,53253,3,1,"Digital on Mode",0,1,1,1,"","",["off","on"],"On by default. Off: the Mode key skips the digital modes.",0],
+    [4130,53253,3,1,"CW on Mode",0,1,1,1,"","",["off","on"],"On by default. Off: the Mode key skips CW; CW channels still come back in CW.",0],
+    [4131,53253,3,1,"Digital on Mode",0,1,1,1,"","",["off","on"],"On by default. Off: the Mode key skips the digital modes; digital channels still come back in them.",0],
     [16814,53253,3,1,"CW noise cut",0,1,1,1,"","",["off","on"],"The CW decoder's noise canceller. On by default.",0],
     [4132,53253,1,1,"CW spike cut",0,2,1,1,"","",["off","spike","short"],"The CW decoder's spike canceller or short-pulse canceller. Off by default.",0],
     [4134,53253,3,1,"CW tune helper",0,1,1,1,"","",["off","on"],"Tune until the yellow line is in the centre of the green box: right on the CW signal. On by default.",0],
     [4135,53253,3,1,"CW decoder LED",0,1,1,1,"","",["off","on"],"Shows the CW decoder's signal LED. On by default.",0],
-    [4142,53253,3,1,"FM on Mode",0,1,1,1,"","",["off","on"],"Off by default: the Mode key skips FM, except on 10m with LSB/USB auto on. On: FM is one of its modes.",0],
-    [4143,53253,3,1,"SAM on Mode",0,1,1,1,"","",["off","on"],"Off by default: the Mode key skips SAM. On: SAM is one of its modes.",0],
     [16938,53254,1,1,"Scan range",0,2,1,1,"","",["the band","two channels","channels list"],"What a scan covers in VFO mode: the band, between the two channels below, or your channels list.",0],
     [16939,53254,2,1,"Scan from channel",1,1000,1,1,"","",null,"The first channel of a scan between two channels.",0],
     [16940,53254,2,1,"Scan to channel",1,1000,1,1,"","",null,"The last channel of a scan between two channels.",0],
@@ -191,8 +194,8 @@
     [17201,53256,1,1,"USB control",0,1,1,1,"","",["Ask on the radio","Allow"],"Allow: a program on the USB cable gets control at once. Bluetooth always asks.",0],
     [16882,53257,2,1,"Fan on at",30,70,1,1," C","",null,"The PA temperature the fan starts at, in degrees C.",0],
     [16883,53257,3,1,"Fan follows temp",0,1,1,1,"","",["off","on"],"On: the fan's speed follows the PA temperature. Off: it runs full once on.",0],
-    [16950,53257,3,3,"Antenna tuner",0,1,1,1,"","",["off","on"],"The radio's own tuner, off by default. Tunes are held off for now: its relays are untested.",0],
-    [16951,53257,1,3,"Auto tune at SWR",14,80,1,1,"","",["off","1.5","1.6","1.7","1.8","1.9","2.0","2.1","2.2","2.3","2.4","2.5","2.6","2.7","2.8","2.9","3.0","3.1","3.2","3.3","3.4","3.5","3.6","3.7","3.8","3.9","4.0","4.1","4.2","4.3","4.4","4.5","4.6","4.7","4.8","4.9","5.0","5.1","5.2","5.3","5.4","5.5","5.6","5.7","5.8","5.9","6.0","6.1","6.2","6.3","6.4","6.5","6.6","6.7","6.8","6.9","7.0","7.1","7.2","7.3","7.4","7.5","7.6","7.7","7.8","7.9","8.0"],"Off by default. Else the tuner tunes when the SWR goes above this, once tunes are allowed.",0],
+    [16950,53257,3,3,"Antenna tuner",0,1,1,1,"","",["off","on"],"Off by default. A short TUNE press turns it on or off, a hold tunes; on, it tunes over the Auto tune SWR.",0],
+    [16951,53257,1,3,"Auto tune at SWR",14,80,1,1,"","",["off","1.5","1.6","1.7","1.8","1.9","2.0","2.1","2.2","2.3","2.4","2.5","2.6","2.7","2.8","2.9","3.0","3.1","3.2","3.3","3.4","3.5","3.6","3.7","3.8","3.9","4.0","4.1","4.2","4.3","4.4","4.5","4.6","4.7","4.8","4.9","5.0","5.1","5.2","5.3","5.4","5.5","5.6","5.7","5.8","5.9","6.0","6.1","6.2","6.3","6.4","6.5","6.6","6.7","6.8","6.9","7.0","7.1","7.2","7.3","7.4","7.5","7.6","7.7","7.8","7.9","8.0"],"2.0 by default. Tuner on: a TX over this tunes after the unkey, never one by CAT, the app, data or beacon.",0],
     [16952,53257,1,3,"Tuner accepts SWR",15,80,1,1,"","",["1.5","1.6","1.7","1.8","1.9","2.0","2.1","2.2","2.3","2.4","2.5","2.6","2.7","2.8","2.9","3.0","3.1","3.2","3.3","3.4","3.5","3.6","3.7","3.8","3.9","4.0","4.1","4.2","4.3","4.4","4.5","4.6","4.7","4.8","4.9","5.0","5.1","5.2","5.3","5.4","5.5","5.6","5.7","5.8","5.9","6.0","6.1","6.2","6.3","6.4","6.5","6.6","6.7","6.8","6.9","7.0","7.1","7.2","7.3","7.4","7.5","7.6","7.7","7.8","7.9","8.0"],"The highest SWR a tune keeps as a match (5 % more with the stock search).",0],
     [17261,53257,1,3,"Tuner search",0,1,1,1,"","",["stock","long"],"Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2.",0],
     [16953,53257,2,3,"Tuner time limit",2,40,1,1," s","",null,"The longest a tune runs before it gives up.",0],
@@ -238,10 +241,9 @@
     [4115,53259,3,1,"Satellite tracking",0,1,1,1,"","",["off","on"],"Doppler tracking of the satellite sent from the app. Off stops it; on tracks the last one again.",0],
     [4116,53259,2,1,"Satellite",0,15,1,1,"","",null,"The satellites from the app, each with its next pass: rise time UTC and peak elevation, or now.",0],
     [4117,53259,5,1,"Track satellite",0,0,1,1,"","",["press the knob"],"Tracks the satellite shown above, on the dial's frequency.",0],
-    [16459,53259,2,3,"Freq. calibration",-1499,1499,1,1,"","",null,"The oscillator correction in tenths of a ppm. Zero-beat a known signal and adjust to match.",0],
     [16763,53259,2,1,"dBm calibration",-100,100,1,1," dB","",null,"An offset in dB added to the dBm and dBm/Hz readings.",0],
     [16562,53259,2,1,"Voltmeter cal.",0,200,1,1,"","",null,"Adjusts the supply voltage shown. 100 is no correction.",0],
-    [16558,53259,1,3,"Freq. translation",0,4,1,1,"","",["off","+6 kHz","-6 kHz","+12 kHz","-12 kHz"],"The LO sits 6 or 12 kHz off the receive frequency. Off is not allowed in AM and FM.",0],
+    [16558,53259,1,3,"Freq. translation",0,4,1,1,"","",["off","+6 kHz","-6 kHz","+12 kHz","-12 kHz"],"The LO sits 6 or 12 kHz off the receive frequency. AM, FM and CW turn it on at -12 kHz.",0],
     [16393,53259,2,1,"RX codec gain",0,9,1,1,"","auto",null,"The audio codec's receive input gain, 0 to 8, or auto.",0],
     [16681,53259,2,3,"TX start muting",0,25,1,10," ms","",null,"From RX to TX, audio and RF mute about this long, against clicks. Mic and line in: 40 ms anyway.",0],
     [16541,53259,2,3,"ALC release time",0,20,1,1,"","",null,"Compressor release. Set only at the panel's compressor CUS; acts only with TX compressor off.",0],
@@ -297,6 +299,10 @@
     [16897,53261,2,1,"FM station",8750,10800,10,10," kHz","",null,"The broadcast FM frequency, 87.5 to 108.0 MHz in 100 kHz steps.",0],
     [16898,53261,2,1,"FM volume",0,15,1,1,"","",null,"The broadcast FM receiver's volume, 0 to 15.",0],
   ],
+  live: [16697,4152],
+  hioff: [16821,16393],
+  tenths: [17373,4153],
+  glue: [16463,4116],
   };
   root.OprotoSettingsTable = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

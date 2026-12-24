@@ -9,7 +9,7 @@
 enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX };
 enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
-struct stub_ts { uint8_t dmod_mode, txrx_mode, tx_audio_source; bool ptt_req, tx_stop_req, tune; };
+struct stub_ts { uint8_t dmod_mode, txrx_mode, tx_audio_source; bool ptt_req, tx_stop_req, tune, cw_text_entry; };
 struct stub_df { uint32_t tune_new; };
 extern struct stub_ts ts;
 extern struct stub_df df;

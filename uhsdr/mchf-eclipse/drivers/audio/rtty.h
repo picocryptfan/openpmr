@@ -79,6 +79,7 @@ typedef struct
 extern rtty_ctrl_t rtty_ctrl_config;
 void Rtty_Modem_Init(uint32_t output_sample_rate);
 void Rtty_Demodulator_ProcessSample(float32_t sample);
+bool Rtty_Modulator_Sending(void);
 int16_t Rtty_Modulator_GenSample(void);
 
 #endif

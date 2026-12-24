@@ -31,7 +31,8 @@ struct keyslot_info {
 
 enum { KEYSLOT_OK = 0, KEYSLOT_BAD = -1, KEYSLOT_STORE = -2 };
 
-/* Stores a master in a slot; *id_out (may be NULL) gets its key id. */
+/* Stores a master in a slot and reads it back: KEYSLOT_STORE unless the slot holds what was given.
+ * *id_out (may be NULL) gets its key id. */
 int keyslot_set(const struct keyslot_io *io, uint8_t slot, const uint8_t *net, size_t net_len,
                 const uint8_t master[32], uint16_t *id_out);
 /* What a slot holds, without its master (empty on any error). */

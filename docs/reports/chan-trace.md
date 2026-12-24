@@ -1,6 +1,6 @@
 # chan-trace: the stock channel record, field by field, and the channel mode
 
-Brief: `docs/briefs/chan-trace.md`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's analysis folder (`~/Work/pmr171-ana/chan-trace`, local). No device, no fork build, nothing read from the sector-14 values. Written 29 Nov 2026 UTC.
+Brief: `docs/briefs/chan-trace.md`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small scripts in the job's analysis folder (`~/Work/pmr171-ana/chan-trace`, local) (corrected 23 Dec 2026: the backup is V3.7.2). No device, no fork build, nothing read from the sector-14 values. Written 29 Nov 2026 UTC.
 
 ## Commits
 - d2de5d7 docs: `docs/stock-firmware.md` § Channel record (the table) and a channel-mode line beside the Channels line.

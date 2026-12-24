@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """The serial transport opens with RTS low and never raises it (a stock radio with PTT by RTS keys
 while RTS is high, #161). pyserial is replaced by a stand-in that logs line states at open."""
+import errno
+import os
 import sys
 import types
 
@@ -73,3 +75,50 @@ def test_autodetect_probe_also_opens_with_rts_low(fake_serial, monkeypatch):
     monkeypatch.setattr(glob, "glob", lambda pat: ["/dev/ttyACM0"] if pat == "/dev/ttyACM*" else [])
     transport.SerialTransport.autodetect()
     assert opens(fake_serial) == [("open", "/dev/ttyACM0", "rts", False, "dtr", True)] * 2
+
+
+# --- in a test only a pty or a test's own fake port is opened (tools/testguard.py)
+def test_real_pyserial_opens_only_a_pty(tmp_path, monkeypatch):
+    serial = pytest.importorskip("serial")
+    f = tmp_path / "ttyACM0"                     # a made-up file, never a real port's name
+    f.write_bytes(b"")
+    (tmp_path / "link").symlink_to(f)
+    opened = []
+    real = serial.Serial.open
+    monkeypatch.setattr(serial.Serial, "open", lambda self: opened.append(self.port) or real(self))
+
+    class Passes(serial.Serial):
+        pass
+    for cls in (serial.Serial, Passes, lambda *a, **k: serial.Serial(*a, **k)):
+        monkeypatch.setattr(serial, "Serial", cls)
+        for port in (str(f), str(tmp_path / "link")):
+            with pytest.raises(transport.Refused, match="in a test"):
+                transport.SerialTransport(port)
+    assert opened == []
+    monkeypatch.setattr(serial, "Serial", Passes)
+    m, s = os.openpty()
+    try:
+        with pytest.raises(OSError) as e:        # let through and opened; then a pty has no RTS line to set
+            transport.SerialTransport(os.ttyname(s))
+        assert opened == [os.ttyname(s)] and e.value.errno == errno.ENOTTY
+    finally:
+        os.close(m)
+        os.close(s)
+
+
+def test_autodetect_in_a_test_says_why(tmp_path, monkeypatch):
+    pytest.importorskip("serial")
+    import glob
+    f = tmp_path / "ttyACM0"
+    f.write_bytes(b"")
+    monkeypatch.setattr(glob, "glob", lambda pat: [str(f)] if pat == "/dev/ttyACM*" else [])
+    with pytest.raises(transport.Refused, match="in a test"):
+        transport.SerialTransport.autodetect()
+
+
+def test_a_real_bleak_is_refused(monkeypatch):
+    client = type("BleakClient", (), {"__module__": "bleak"})
+    scanner = type("BleakScanner", (), {"__module__": "bleak"})
+    monkeypatch.setitem(sys.modules, "bleak", types.SimpleNamespace(BleakClient=client, BleakScanner=scanner))
+    with pytest.raises(transport.Refused, match="in a test"):
+        transport.BleTransport.connect(address="made-up")

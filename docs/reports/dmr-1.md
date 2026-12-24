@@ -1,6 +1,6 @@
 # dmr-1: DMR on OpenPMR, the module and the plan
 
-Brief `docs/briefs/dmr-1.md`. Static reading of the stock V3.7.6 app (SWD backup, `tools/stock-ana.sh` and small capstone scripts outside the repository) and the chip maker's public SCT3258 and CT3258 documents (read, not copied or committed). No code, no build, no device. Design: `docs/dmr-design.md`.
+Brief `docs/briefs/dmr-1.md`. Static reading of the stock V3.7.2 app (SWD backup, `tools/stock-ana.sh` and small capstone scripts outside the repository) and the chip maker's public SCT3258 and CT3258 documents (read, not copied or committed) (corrected 23 Dec 2026: the backup is V3.7.2). No code, no build, no device. Design: `docs/dmr-design.md`.
 
 ## Found
 - High: the module's chip is Wuxi Sicomm's SCT3258, a DMR and dPMR baseband with layers 1-3 and an AMBE+2 vocoder on chip; its host needs an 8-bit host port and must send 2048 bytes of boot code after every reset.

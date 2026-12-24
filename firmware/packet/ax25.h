@@ -91,5 +91,9 @@ bool   ax25_ui(struct ax25_frame *f, const char *dest, const char *src, const ch
                const uint8_t *info, size_t info_len);
 size_t ax25_encode(const struct ax25_frame *f, uint8_t *out, size_t max);  /* 0 on error */
 bool   ax25_decode(const uint8_t *p, size_t n, struct ax25_frame *f);
+/* a well-formed address field at the start of p: 2 to 10 addresses, the
+ * extension bit on the last only, callsigns of A-Z and 0-9 padded with
+ * trailing spaces, a control byte after them. Its length, or 0. */
+size_t ax25_addr_len(const uint8_t *p, size_t n);
 
 #endif

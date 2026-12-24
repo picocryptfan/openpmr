@@ -5,11 +5,15 @@
 #   timeout 590 tail --pid=<pid> -f /dev/null; cat build/job-checks.txt
 # The summary is build/job-checks.txt, the logs build/jc-*.log. Builds wait their turn (one at a time).
 # The build target "none" skips the builds (a job that changes no firmware). The venv is $OPENPMR_VENV (default ~/Work/.venv).
+# It doesn't start (exit 3) while a probe or the radio is on USB: it runs the worktree's own tests (tools/on-usb.sh).
+here=$(cd "$(dirname "$0")" && pwd) || exit 2
 cd "${1:-.}" || exit 2; [ $# -gt 0 ] && shift
 targets=${*:-firmware-pmr171 firmware-pmr171-rx}
 [ "$targets" = none ] && targets=
 mkdir -p build; out=build/job-checks.txt; : > $out
 say(){ echo "$*" | tee -a $out; }
+. "$here/on-usb.sh" || { say "job checks not started: no tools/on-usb.sh"; exit 3; }
+u=$(on_usb); [ -n "$u" ] && { say "job checks not started: on USB:$u; unplug it first"; exit 3; }
 py=${OPENPMR_VENV:-$HOME/Work/.venv}/bin/python
 say "start $(date -u +%H:%MZ) $(git log --oneline -1 | cut -c1-60)"
 $py -I tools/txtick/check.py >build/jc-txtick.log 2>&1; say "txtick check rc=$? $(tail -1 build/jc-txtick.log | cut -c1-120)"

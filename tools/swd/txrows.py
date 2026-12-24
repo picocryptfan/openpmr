@@ -1,8 +1,12 @@
 """tx-row: one call per TX radio row of the tx-plan's testing list (docs/device-runs.md, TX rows).
 
-Reached as `run.py tx-row N ELF`. The runner never keys and never writes: it reads the state, checks the
+Reached as `run.py tx-row N ELF`. The runner never keys and never writes over SWD: it reads the state, checks the
 guards, then waits for the owner's key-up (or prints the coordinator's key-up step, step 1 only), reads
 keyed, waits for the unkey and reads again. Every line goes to one file per row under build/tx-rows/.
+An image with the tuner floor needs its Low power row on, or a low step drives at the floor: with LINK_PORT set to
+the radio's USB serial port the runner turns it on over the link and puts it back at the end (lowpower.py), without
+it the row must be on already. The step in use is read on every pass up to the key-up, and the forward watts are
+held to what the step may show (steplimit.py); the runner can't unkey another source, so it says "unkey now".
 """
 
 import struct
@@ -26,11 +30,17 @@ if run is None:
     run = importlib.util.module_from_spec(_spec)
     sys.modules["pmr171_swd_run"] = run
     _spec.loader.exec_module(run)
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+import lowpower  # noqa: E402
+import steplimit  # noqa: E402
 
 DEFAULT_ROWS_DIR = os.path.join(run.REPO_ROOT, "build", "tx-rows")
 FM, USB, CW = 5, 0, 2
 HZ_40M = 7165000
-STEPS = 25                                   # PMR171_POWER_STEPS: the step is 25 - ts.power_level
+STEPS = None    # PMR171_POWER_STEPS, the image's top step: the step is STEPS - ts.power_level. Read from the ELF by
+                # set_steps_top() (25 on master, 30 from steps-30, #214) or named by --steps-top; never assumed (runner-30)
+STEPS_SYM, STEPS_LEVELS_SYM, STEPS_DESC_BYTES = "pmr171_step_levelsInfo", "pmr171_step_levels", 8
 # The bands the rows use, as allocated in all three IARU regions; a dial outside them is refused.
 TX_BANDS = ((7000000, 7200000, "40 m"), (14000000, 14350000, "20 m"), (144000000, 146000000, "2 m"))
 FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode",
@@ -42,8 +52,9 @@ FIELDS = {"step": "ts.power_level", "dial": "df.tune_new", "mode": "ts.dmod_mode
 CURVE_FIELDS = ("curve_rest", "curve_a", "curve_b")
 # meter-fit-4: the curve is an HF fit (aramder's 78 key-ups, 1.8 to 28.5 MHz); the firmware leaves it off at V/UHF
 HF_TOP_HZ = 30000000
+POWER_SYMS = {"low": ("pmr171_low_power", 1), "watts": ("pmr171_pwr_w", 2)}
 SPLIT_BIT = 0x80                             # VFO_MEM_MODE_SPLIT in ts.vfo_mem_mode
-TUNE_KEEP = 25                               # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level
+TUNE_KEEP = None   # PA_LEVEL_TUNE_KEEP_CURRENT: TUNE keeps ts.power_level; "past the PMR-171's N steps" (radio_management.h), so STEPS, set with it
 POLL_S = float(os.environ.get("PMR171_TXROW_POLL_S", "0.5"))
 WAIT_MAX_S = 600
 
@@ -145,6 +156,96 @@ def resolve(elf, rows_dir):
     return out
 
 
+def nm_sized(elf):
+    """{name: [(address, size)]} from the symbol table, or {} with no nm on PATH."""
+    nm = shutil.which("arm-none-eabi-nm")
+    if not nm:
+        return {}
+    p = subprocess.run([nm, "-S", elf], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                       stderr=subprocess.DEVNULL, text=True, timeout=120)
+    out = {}
+    for ln in p.stdout.splitlines():
+        w = ln.split()
+        if len(w) == 4 and re.fullmatch(r"[0-9a-fA-F]+", w[0] + w[1]):
+            out.setdefault(w[3], []).append((int(w[0], 16), int(w[1], 16)))
+    return out
+
+
+def elf_bytes_at(elf, addr, n):
+    """The n bytes an ELF32 (little-endian) loads at addr, from a PT_LOAD's file bytes; None when none holds them."""
+    with open(elf, "rb") as fh:
+        d = fh.read()
+    if len(d) < 52 or d[:4] != b"\x7fELF" or d[4] != 1 or d[5] != 1:
+        return None
+    phoff, = struct.unpack_from("<I", d, 28)
+    phentsize, phnum = struct.unpack_from("<HH", d, 42)
+    for i in range(phnum):
+        if phoff + (i + 1) * phentsize > len(d):
+            return None
+        t, off, va, _, fsz = struct.unpack_from("<5I", d, phoff + i * phentsize)
+        if t == 1 and va <= addr and addr + n <= va + fsz and off + fsz <= len(d):
+            return d[off + addr - va:off + addr - va + n]
+    return None
+
+
+def one_sym(syms, base):
+    """(address, size) of base, or of its one LTO copy base.lto_priv.N; None when there is none or more than one."""
+    hits = [v for k, vs in syms.items() if k == base or re.fullmatch(re.escape(base) + r"\.lto_priv\.\d+", k)
+            for v in vs]
+    return hits[0] if len(hits) == 1 else None
+
+
+def read_steps_top(elf):
+    """(top, how) from the image: pmr171_step_levelsInfo's count (radio_management.c: .count = PMR171_POWER_STEPS),
+    checked against pmr171_step_levels' address and size; (None, why) when it can't be read (runner-30)."""
+    syms = nm_sized(elf)
+    if not syms:
+        return None, "no symbol table read from it (arm-none-eabi-nm)"
+    info, lev = one_sym(syms, STEPS_SYM), one_sym(syms, STEPS_LEVELS_SYM)
+    if info is None or lev is None:
+        return None, "no single %s and %s in its symbol table" % (STEPS_SYM, STEPS_LEVELS_SYM)
+    b = elf_bytes_at(elf, info[0], 8) if info[1] == 8 else None
+    if b is None:
+        return None, "%s at 0x%08x, %d bytes: not 8 bytes the image loads" % (STEPS_SYM, info[0], info[1])
+    ptr, n = struct.unpack("<II", b)
+    if ptr != lev[0] or lev[1] != n * STEPS_DESC_BYTES or not 2 <= n <= 255:
+        return None, "%s gives %d steps at 0x%08x, but %s is %d bytes at 0x%08x" % (
+            STEPS_SYM, n, ptr, STEPS_LEVELS_SYM, lev[1], lev[0])
+    return n, "%s.count in the ELF, %s %d bytes" % (STEPS_SYM, STEPS_LEVELS_SYM, lev[1])
+
+
+def set_steps_top(elf, flag=None):
+    """Sets STEPS and TUNE_KEEP to the image's top step, or to --steps-top N (flag) when the image's can't be read;
+    refused when neither gives it, or when the two differ. Its line for the row file (runner-30)."""
+    global STEPS, TUNE_KEEP
+    n, how = read_steps_top(elf)
+    if flag is not None:
+        if not 2 <= flag <= 255:
+            raise Refused("--steps-top %d: 2-255" % flag)
+        if n is not None and n != flag:
+            raise Refused("--steps-top %d, but the image gives %d (%s)" % (flag, n, how))
+        n, how = flag, ("--steps-top, and the image agrees (%s)" % how if n is not None else
+                        "--steps-top; the image's could not be read (%s)" % how)
+    if n is None:
+        raise Refused("the image's top power step could not be read (%s): name it with --steps-top N; it is never "
+                      "assumed" % how)
+    STEPS = TUNE_KEEP = n
+    return "power steps 1-%d, level %d - step: %s" % (n, n, how)
+
+
+def power_fields(elf):
+    """{"low": pmr171_low_power, "watts": pmr171_pwr_w}, each (address, size), those the image has: what makes the
+    radio drive at another power than ts.power_level's step. A name that is there but not once is refused."""
+    syms, out = nm_sized(elf), {}
+    for k, (name, size) in POWER_SYMS.items():
+        if any(s == name or s.startswith(name + ".lto_priv.") for s in syms):
+            hit = one_sym(syms, name)
+            if hit is None or hit[1] != size:
+                raise Refused("%s is not one %d-byte symbol in the ELF: the step in use can't be known" % (name, size))
+            out[k] = hit
+    return out
+
+
 def field(reads, f):
     if f is None:
         return None
@@ -155,7 +256,7 @@ def field(reads, f):
 
 
 def adb(serial, *cmd):
-    exe = shutil.which("adb")
+    exe = run.probe_exe("adb")
     if not exe:
         raise Refused("adb not found on PATH, and --phone asks for the phone guard")
     try:
@@ -244,7 +345,7 @@ class Row:
 
 def txl_state(reads, txl, n=run.TXL_WORDS):
     w = run.words_at(reads, txl, n, 0)
-    if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_15):   # txlast-raw: TXL3 keeps TXL2's 15 words
+    if w is None or w[0] not in (run.TXL_MAGIC, run.TXL_MAGIC_20, run.TXL_MAGIC_15):   # TXL4 and TXL3 keep TXL2's 15 words
         raise run.RunError("the read of %s missing or without its magic" % run.TXL_SYM)
     return w
 
@@ -370,9 +471,37 @@ def against_lines(rows_dir, n, watts):
     return ["against row %d: %.2f W here, %.2f W there (%+.1f %%)" % (n, watts, other, (watts - other) / other * 100 if other else 0)]
 
 
+def settings_why(row, reads):
+    """Why the radio may drive at another power than its kept step (Low power off, or power in watts), or None."""
+    low, watts = (field(reads, row.pw.get(k)) for k in ("low", "watts"))
+    if "low" in row.pw and low != 1:
+        return ("the Low power row could not be read (pmr171_low_power)" if low is None else
+                "the Low power row is off: a step under the tuner's lowest drives at the tuner's lowest")
+    if "watts" in row.pw and watts != 0:
+        return ("the power in watts could not be read (pmr171_pwr_w)" if watts is None else
+                "the power is set to %.1f W, not as a step" % (watts / 10.0))
+    return None
+
+
+def step_why(row, reads, f):
+    """Why the step in use is, or may be, above the row's, or None."""
+    ks, src, v = row_step(row.spec, reads, f)
+    if ks is None or ks > row.spec["step"]:
+        return "the power step is %s (%s = %d), over the row's %d" % (ks, src, v, row.spec["step"])
+    return settings_why(row, reads)
+
+
+def watts_why(row, w):
+    """Why the key-up shows more forward power than the row's step may, or None (pmr171_txlast's peak and scale).
+    fix-364b: on a counts curve the record isn't scaled (meters.c), so no scale is taken out."""
+    return steplimit.over(row.spec["hz"], row.spec["step"], w[4], 100 if getattr(row, "curve", None) else w[10] >> 16)
+
+
 def row_step(sp, reads, f):
     """The step the row keys at: ts.power_level; TUNE's (row 16) ts.tune_power_level unless that keeps the
     current level. (step or None, the field read, its value); a field not read refuses."""
+    if STEPS is None:
+        raise Refused("the image's top power step is not set: set_steps_top() first (runner-30)")
     v, src = field(reads, f["step"]), FIELDS["step"]
     if v is None:
         raise Refused("the power step could not be read (%s)" % src)
@@ -426,7 +555,7 @@ def keyup(row, f, txl, exps, c0, extra):
     """Wait for the key-up, read keyed, wait for the unkey; never keys. Returns the last txlast words.
     Every warning prints at once; a check that fails goes in row.fails."""
     sp, a = row.spec, row.args
-    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) if f.get(k)]
+    pf = [f[k] for k in (("step", "tune") if sp.get("tune") else ("step",)) if f.get(k)] + list(row.pw.values())
     poll = (["init"] + ["mdb 0x%08x %d" % v for v in pf] + ["mdw 0x%08x %d" % (txl, row.txl_n)]
             + (["mdw 0x%08x %d" % (exps, run.EXPS_WORDS)] if exps is not None else []) + ["shutdown"])
     what = "%d Hz %s, step %d%s, keyed %d s at most, antenna: %s" % (
@@ -435,7 +564,8 @@ def keyup(row, f, txl, exps, c0, extra):
     if sp.get("set"):
         what += ", set first: %s" % sp["set"]
     if a.key_by == "coordinator":
-        line = "key-up step for the coordinator, with the owner's OK only: %s; %s; this call waits %d s" % (
+        line = "key-up step for the coordinator, with the owner's OK only: %s; %s; this call waits %d s; " \
+               "link.py ptt SECONDS 1 ends by itself on too much power" % (
             sp["key"], what, a.wait)
     else:
         line = "the owner keys now: %s; %s; this call waits %d s" % (sp["key"], what, a.wait)
@@ -448,6 +578,10 @@ def keyup(row, f, txl, exps, c0, extra):
             if w[1] > c0 or w[11] & 1:
                 keyed_at = time.monotonic()
                 break
+            why = step_why(row, rd, f)
+            if why:
+                row.fail("do not key up: %s; the row is not settled" % why)
+                return None
             time.sleep(POLL_S)
         if keyed_at is None:
             row.add("no key-up within %d s: nothing keyed, the row is not settled" % a.wait, show=True)
@@ -458,11 +592,15 @@ def keyup(row, f, txl, exps, c0, extra):
         ks, src, v = row_step(sp, rd, f)
         if ks != sp["step"]:
             row.fail("keyed at step %s (%s = %d), the row's is %d: unkey now" % (ks, src, v, sp["step"]))
-        c, _ = row.sub("diag keyed", ["diag", a.elf])
-        if c != 0:
-            row.fail("check: the keyed diag read: no (exit %d)" % c)
-        for s in extra:
-            row.sub("keyed %s" % s, ["symbol", a.elf, "--sym", s])
+        over = settings_why(row, rd) or watts_why(row, w)
+        if over:
+            row.fail("%s: unkey now" % over)          # said before the slower reads, which are left out
+        else:
+            c, _ = row.sub("diag keyed", ["diag", a.elf])
+            if c != 0:
+                row.fail("check: the keyed diag read: no (exit %d)" % c)
+            for s in extra:
+                row.sub("keyed %s" % s, ["symbol", a.elf, "--sym", s])
         e = exp_rows(rd, exps)
         if sp.get("exp0_bit3", "x") != "x" and e is not None:
             b = e[0] >> 3 & 1
@@ -473,6 +611,10 @@ def keyup(row, f, txl, exps, c0, extra):
         while time.monotonic() - keyed_at < cap:
             rd = row.session("poll", poll)
             w = txl_state(rd, txl, row.txl_n)
+            now = None if over else watts_why(row, w) or (settings_why(row, rd) if w[11] & 1 else None)
+            if now:
+                over = now
+                row.fail("%s%s" % (now, ": unkey now" if w[11] & 1 else ", read after the unkey"))
             if not w[11] & 1:
                 break
             time.sleep(POLL_S)
@@ -501,7 +643,7 @@ def checks(row, w, txl, exps):
     cv = getattr(row, "curve", None)
     if cv:                 # meter-fit-4: the curve's watts from the steady count, as the firmware shows them
         (rest, ca, cb), s = cv
-        n = w[17] & 0xFFFF if len(w) >= run.TXL_WORDS_RAW and w[0] == run.TXL_MAGIC else 0
+        n = w[17] & 0xFFFF if len(w) >= run.TXL_WORDS_RAW and w[0] in (run.TXL_MAGIC, run.TXL_MAGIC_20) else 0
         if n:
             cw = (ca + cb * max(n - rest, 0.0)) ** 2
             row.add("steady forward count: %d" % n, "curve forward W: %.3f" % cw)
@@ -536,10 +678,22 @@ def checks(row, w, txl, exps):
         row.add("then, no radio: run.py tx-row %d --owner-watts W --row-file %s" % (sp["n"], row.path), show=True)
 
 
+def after_guards(row, f, txl, exps, c0):
+    """The key-up and the reads after it; the last txlast words, None with nothing settled."""
+    w = keyup(row, f, txl, exps, c0, row.args.extra or [])
+    row.sub("diag after", ["diag", row.args.elf])
+    if w is not None:
+        checks(row, w, txl, exps)
+    return w
+
+
 def do_row(row):
     sp, a = row.spec, row.args
     row.add("tx-row %d: %s" % (sp["n"], sp["what"]), "settles: %s" % sp["settles"],
             "args: %r" % (a.argv,), "started %s" % run.utc("%Y-%m-%d %H:%M:%S UTC"))
+    if a.elf:
+        row.add(set_steps_top(a.elf, a.steps_top), show=True)
+        row.pw = power_fields(a.elf)
     if sp.get("serve"):
         raise Refused("row %d is not served over SWD: %s" % (sp["n"], sp["serve"]))
     if sp.get("khz") and a.swd_khz != sp["khz"]:
@@ -554,7 +708,7 @@ def do_row(row):
     f = resolve(a.elf, a.rows_dir)
     row.add("fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found") for k, v in f.items()))
     txl, row.txl_n = None, run.TXL_WORDS
-    for n in (run.TXL_WORDS_RAW, run.TXL_WORDS):     # meter-fit-4: TXL3's 20 words (the steady count), else 15
+    for n in (run.TXL_WORDS_SUPPLY, run.TXL_WORDS_RAW, run.TXL_WORDS):   # TXL4's 22 words, TXL3's 20 (the steady count), else 15
         try:
             txl, row.txl_n = run.diag_symbol(a.elf, run.TXL_SYM, n, need=False), n
             break
@@ -579,7 +733,7 @@ def do_row(row):
         return 0
     g, gl = run.run_guards(row.rec)
     row.add(gl, show=True)
-    cmds = ["init"] + ["mdb 0x%08x %d" % v for v in f.values() if v] + ["mdw 0x%08x %d" % (txl, row.txl_n), "shutdown"]
+    cmds = ["init"] + ["mdb 0x%08x %d" % v for v in [*f.values(), *row.pw.values()] if v] + ["mdw 0x%08x %d" % (txl, row.txl_n), "shutdown"]
     st = row.session("state", cmds)
     w0 = txl_state(st, txl, row.txl_n)
     if w0[11] & 1:
@@ -587,10 +741,33 @@ def do_row(row):
     guards(row, st, f)
     row.curve = curve_of(row, st, f)
     row.add(phone_guard(a))
-    w = keyup(row, f, txl, exps, w0[1], a.extra or [])
-    row.sub("diag after", ["diag", a.elf])
-    if w is not None:
-        checks(row, w, txl, exps)
+    say = lambda line: row.add(line, show=True)
+    port, w, lost = os.environ.get("LINK_PORT"), None, ""
+    if not port:
+        if lowpower.left_on():
+            say(lowpower.left_on())
+        why = step_why(row, st, f)
+        if why:
+            raise Refused(why + ("; set LINK_PORT, the radio's USB serial port, and this runner turns it on"
+                                 if field(st, row.pw.get("low")) == 0 else ""))
+        w = after_guards(row, f, txl, exps, w0[1])
+    else:
+        with lowpower.LowPower(port, "tx-row %d" % sp["n"], say) as low:
+            if low.has_row != ("low" in row.pw):
+                raise Refused("the radio has %s Low power row, the ELF %s: not the running image's ELF" % (
+                    ("a", "none") if low.has_row else ("no", "one")))
+            used = low.state().get("power_step")
+            if not used or not sp.get("tune") and used > sp["step"]:
+                raise Refused("the step in use is %s (the link's STATE), over the row's %d" % (used, sp["step"]))
+            st = row.session("state again", cmds)
+            guards(row, st, f)
+            why = step_why(row, st, f)
+            if why:
+                raise Refused(why)
+            w = after_guards(row, f, txl, exps, txl_state(st, txl, row.txl_n)[1])
+        lost = low.lost
+    if lost:
+        row.fails.append(lost)
     if row.fails:
         row.add("result: %d check%s failed: exit 3" % (len(row.fails), "" if len(row.fails) == 1 else "s"), show=True)
         return 3
@@ -617,6 +794,8 @@ def main(argv):
     ap.add_argument("--runs-dir", default=os.path.expanduser(run.DEFAULT_RUNS))
     ap.add_argument("--backup", help=argparse.SUPPRESS)
     ap.add_argument("--dry-run", action="store_true", help="resolve and cache the ELF's fields, nothing sent")
+    ap.add_argument("--steps-top", type=int, help="the image's top power step, only when the runner can't read it "
+                    "from the ELF (pmr171_step_levelsInfo); one that differs from the image's is refused")
     a = ap.parse_args(argv)
     a.argv, a.runs_dir = argv, os.path.expanduser(a.runs_dir)
     if not 1 <= a.wait <= WAIT_MAX_S:
@@ -631,6 +810,7 @@ def main(argv):
         if not a.elf:
             raise Refused("tx-row %d needs the running image's ELF" % a.n)
         if a.dry_run:
+            print("dry run, nothing sent; " + set_steps_top(a.elf, a.steps_top))
             f = resolve(a.elf, a.rows_dir)
             print("dry run, nothing sent; fields: " + ", ".join("%s %s" % (k, "0x%08x/%d" % v if v else "not found")
                                                                 for k, v in f.items()))
@@ -641,7 +821,7 @@ def main(argv):
     row = Row(a)
     try:
         code = do_row(row)
-    except (Refused, run.Refused) as e:
+    except (Refused, run.Refused, lowpower.Failed) as e:
         row.add("refused: %s" % e, show=True)
         code = 2
     except run.RunError as e:

@@ -19,7 +19,7 @@ Brief: `~/.local/state/openpmr/briefs/stock-restore.md`. Branch `stock-restore`,
   - Point 7: nothing the stock CAT gives tells stock from OpenPMR or reports a version: OpenPMR answers 0x53, 0x54, 0x2E, 0x41 and 0x44 too (`firmware/cat/cat_dispatch.c`, read, not run). The section's text and the summary say so (`KIND`).
   - Point 9: the mark keeps `ended` once the image was sent whole (cleared when the writer asks for it again or on Continue); "The stock firmware started" shows only then.
   - Point 10: the stock echoes set commands (`docs/stock-firmware.md`, CAT replies), so the whole echo is compared with what was sent; one that differs stops the job (`echo`), without a retry.
-  - Point 3: the FT-817 burst-length question is device step 4. "No TX command is sent" holds for what the page builds; whether the stock reads a 40-byte frame as 5-byte FT-817 commands is not known.
+  - Point 3: the FT-817 burst-length question is device step 4. "No TX command is sent" holds for what the page builds; whether the stock reads a 40-byte frame as 5-byte FT-817 commands is not known. Since 24 Dec 2026 0x40 goes out in 41 bytes, no multiple of 5.
 - `5bf3e3fd` (point 11): `web/stockbackup.js` added to `.github/CODEOWNERS` (not refused).
 - Not done: Aram's point 10 also says the plan comes from a read taken before the wait; the brief named only the echo, so the plan still uses the before file's read.
 - Failing before: the new tests were written with the change and not run on the old code.
@@ -42,6 +42,6 @@ Brief: `~/.local/state/openpmr/briefs/stock-restore.md`. Branch `stock-restore`,
 1. Back up twice and compare.
 2. Put back one spare channel with made-up values (open the page with `?stock-restore`), read it back, power off, read again; then when written channels reach the channel store.
 3. 0x43 below and above 256; the tone order; a name over 12 letters; a DMR channel through 0x40.
-4. The FT-817 burst question (`docs/stock-firmware.md` CAT): send one 40-byte 0x40 frame for a spare channel with TX-EN off, and check that the radio doesn't key and echoes the whole frame.
+4. The FT-817 burst question (`docs/stock-firmware.md` CAT): send one 0x40 frame as the page builds it (41 bytes, no multiple of 5) for a spare channel with TX-EN off, and check that the radio doesn't key and echoes the whole frame.
 5. How an unused stock channel reads and how one is cleared.
 6. A stock write with the link cut after its end, then "The stock firmware started"; one cut part-way must not offer it.

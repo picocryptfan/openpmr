@@ -1,6 +1,6 @@
 # compass: the stock's compass and motion sensor, found and driven
 
-Branch `compass` (main and fork). Written 9 Dec 2026 UTC. Stock: the V3.7.6 app from the SWD backup (`tools/stock-ana.sh`).
+Branch `compass` (main and fork). Written 9 Dec 2026 UTC. Stock: the V3.7.2 app from the SWD backup (`tools/stock-ana.sh`) (corrected 23 Dec 2026: the backup is V3.7.2).
 
 ## The stock (static trace; high unless marked)
 - Bus: the soft I2C on PH7/PH8 with the expanders (handle 0x240020A4). Probe 0x0805FD18 at start-up, in this order: WHO_AM_I (7-bit 0x68, reg 0x75) = 0x71/0x73 gives type 1; else an address-only probe (0x0806D950, soft path 0x0805DD5C) of 8-bit 0x32 (7-bit 0x19; the address is byte 5 of the table at RAM 0x24000B60, initialised 00 00 01 68 02 32 00 00) answering gives type 2; else WHO_AM_I = 0x68/0x69/0x98 gives type 3; else 0. This corrects `gps-trace.md`, which had types 2 and 3 the other way round and called type 2 an MPU-6050.

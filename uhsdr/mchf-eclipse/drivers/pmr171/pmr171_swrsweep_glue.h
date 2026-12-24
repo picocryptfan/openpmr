@@ -14,7 +14,12 @@
 const char  *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live);
 void         Pmr171SwrSweep_Tick(uint32_t ms);       /* the main loop, before txprotect's tick */
 void         Pmr171SwrSweep_Reading(float fwd_w, float rev_w);
+int          Pmr171SwrSweep_Running(void);           /* a sweep in hand, its gaps too */
 int          Pmr171SwrSweep_Scan(void);              /* txprotect's scan flag: keyed by the sweep */
+/* 1 while the sweep's carrier mode (CW) is set, from its first key-up to the user's mode back: PTT is
+ * refused (RadioManagement_HandlePttOnOff) and FT8's restore waits. */
+int          Pmr171SwrSweep_CwHeld(void);
+void         Pmr171SwrSweep_PowerOff(void);          /* before the power-off save: unkeyed, the mode back */
 _Bool        Pmr171SwrSweep_TakeChanged(void);
 const sws_t *Pmr171SwrSweep_State(void);             /* NULL in the receive image */
 

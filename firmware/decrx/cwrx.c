@@ -125,6 +125,27 @@ static void step(struct cwrx *d, float i, float q)
     }
 }
 
+/* One more blanked sample. After 8 ms in a row, longer than most crashes, the blanker looks at what it holds back: if a
+ * quarter of that energy lies within about 100 Hz of the pitch (a tone gives half, noise about a twentieth) it is a station
+ * coming up after a quiet spell, and the blanker lets go; if not, it goes on, 104 ms at most. Letting go sets the mean
+ * size to what the input is now. */
+static void blanked(struct cwrx *d, float v)
+{
+    d->bi += v * d->nco.c; d->bq -= v * d->nco.s; d->be += v * v;
+    d->blank--; d->bn++;
+    if (d->bn % (CWRX_BLANK_RUN / 2u) == 0u) { d->bt += d->bi * d->bi + d->bq * d->bq; d->bi = d->bq = 0.0f; }
+    if (d->bn % CWRX_BLANK_RUN == 0u) {
+        if (d->bt > 0.25f * (float)(CWRX_BLANK_RUN / 2u) * d->be || d->bn >= 13u * CWRX_BLANK_RUN) {   /* key: station */
+            const float now = 0.8f * sqrtf(d->be / (float)CWRX_BLANK_RUN);
+            if (now > 100.0f * d->lvl) d->warm = 0;               /* up from silence, not from noise: the floor is learned again */
+            d->lvl = fmaxf(d->lvl, now);
+            d->blank = 0;
+        }
+        d->bt = d->be = 0.0f;
+    }
+    if (!d->blank) { d->bn = 0; d->bi = d->bq = d->bt = d->be = 0.0f; }
+}
+
 void cwrx_feed(struct cwrx *d, const float *x, size_t n)
 {
     for (size_t j = 0; j < n; j++) {
@@ -134,7 +155,7 @@ void cwrx_feed(struct cwrx *d, const float *x, size_t n)
         if (d->lvl <= 0.0f) d->lvl = ax + 1e-30f;
         if (ax > 8.0f * d->lvl) d->blank = 24u;                   /* key: blank */
         float v = x[j];
-        if (d->blank) { d->blank--; v = 0.0f; }
+        if (d->blank) { blanked(d, v); v = 0.0f; }
         else d->lvl += (ax > d->lvl ? 1e-3f : 1e-4f) * (fminf(ax, 4.0f * d->lvl) - d->lvl);
         d->ai += v * d->nco.c; d->aq -= v * d->nco.s;
         textrx_nco_step(&d->nco);

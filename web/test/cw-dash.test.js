@@ -125,6 +125,17 @@ test('presets: the queue says no (no control, no text): nothing queued, the seri
   assert.ok(p.$('cw-presets').children.every(x => x.disabled), 'no control: every preset is off');
 });
 
+test('presets: a Stop while the slot is still being read: nothing is queued, however many presses', async () => {
+  const { Hub } = require('../txstop.js'), hub = new Hub({ timer: null }), p = await start();
+  p.$('cw-call').value = 'X1DEMO'; p.$('cw-grid').value = 'FN00';
+  hub.link = () => p.s;
+  const two = [p.window.pmrCw.fill(0), p.window.pmrCw.fill(0)];
+  hub.stop();
+  assert.deepEqual(await Promise.all(two), [false, false]);
+  assert.deepEqual(p.queued, []);
+  assert.equal(await p.window.pmrCw.fill(0), true, 'a press after the Stop sends');
+});
+
 test('Next serial moves on as a preset with {NR} is queued', async () => {
   const p = await start();
   let saved = 0;

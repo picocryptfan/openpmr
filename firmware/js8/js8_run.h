@@ -21,19 +21,22 @@
 enum js8r_run  { JS8R_IDLE = 0, JS8R_WAIT = 1, JS8R_KEYING = 2, JS8R_SENDING = 3 };
 enum js8r_how  { JS8R_STOP = 0, JS8R_TEXT = 1, JS8R_HB = 2, JS8R_CQ = 3 };
 enum js8r_stop { JS8R_S_NONE = 0, JS8R_S_LINK = 1, JS8R_S_REFUSED = 2, JS8R_S_ENDED = 3, JS8R_S_OTHER = 4,
-                 JS8R_S_LINK_LOST = 5, JS8R_S_WATCHDOG = 6, JS8R_S_LATE = 7, JS8R_S_DONE = 8, JS8R_S_MODE = 9 };
+                 JS8R_S_LINK_LOST = 5, JS8R_S_WATCHDOG = 6, JS8R_S_LATE = 7, JS8R_S_DONE = 8, JS8R_S_MODE = 9,
+                JS8R_S_PTT = 10 /* the PTT stopped it */ };
 enum js8r_act  { JS8R_NONE = 0, JS8R_KEY = 1, JS8R_AUDIO = 2, JS8R_UNKEY = 3 };
 enum js8r_err  { JS8R_OK = 0, JS8R_E_CALL = 1, JS8R_E_VALUE = 2 };
 
 struct js8_run {
     struct js8_air air[JS8R_FRAMES];
     uint8_t sub, run, stop, how, n, i, unkey, off_wait;
+    uint8_t held;              /* a flash erase dropped the request, or came before this frame's */
     uint8_t unkeyed;           /* the last tick returned JS8R_UNKEY: its pending is stale */
     uint8_t autoreply;         /* started by an automatic reply, not the link */
     uint16_t hz;
     uint32_t wd_ms, last_cmd;  /* the local clock (ms) of the operator's last command */
     int64_t slot, slot_seen;   /* the slot of the frame being sent (or the last sent); the last slot asked about */
     char text[JS8_TEXT_LEN];   /* the message on the air, or the last sent */
+    char call[12], grid[5];    /* who sends it, for a message built after its start (n is 0 until then) */
 };
 struct js8_run_in {
     int64_t  utc_ms;      /* JS8's slot clock */
@@ -41,8 +44,10 @@ struct js8_run_in {
     uint8_t  tx_on;       /* the radio transmits */
     uint8_t  pending;     /* a key-up waits for the TX check */
     uint8_t  audio_done;  /* the frame's samples are all out */
+    uint8_t  ptt;         /* a PTT press that stopped a send (Pmr171PttStop_Taken): said before other */
     uint8_t  other;       /* a key, PTT, CAT TX, the link's PTT, VOX or tune: anyone but this */
     uint8_t  link_up;     /* the link that started it still holds control (an automatic reply: 1) */
+    uint8_t  wait;        /* no key-up is taken for now, and one asked was dropped: a flash erase, not a refusal */
     uint8_t  other_tx;    /* another source holds TX: not a plain panel key */
 };
 
@@ -53,9 +58,12 @@ uint32_t js8_run_late_ms(uint8_t sub);
 bool js8_run_call_ok(const char *call);
 /* starts a message (JS8R_TEXT: text as js8_build takes it, "TO CMD [NUM] [TEXT]" directed, the rest data),
  * a heartbeat or a CQ; replaces what runs, unkeying first. JS8R_OK, JS8R_E_CALL with no valid callsign,
- * JS8R_E_VALUE for the rest (a submode, Hz or watchdog out of range, a text that doesn't build) */
+ * JS8R_E_VALUE for the rest (a submode, Hz or watchdog out of range, a text that doesn't build). Never builds a
+ * message while keyed (the text code's word search would hold up that pass's SWR and TX timer checks): with tx_on
+ * (the radio transmits or a key-up waits, whoever asked) or our own frame keyed, the tick builds it once TX is off,
+ * and a text that doesn't build then stops with JS8R_S_REFUSED */
 int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycall, const char *mygrid,
-                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms);
+                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms, bool tx_on);
 /* stops the message (why: enum js8r_stop); the next tick unkeys when it was keyed */
 void js8_run_stop(struct js8_run *r, uint8_t why);
 /* each pass: what to do now. JS8R_AUDIO: start js8_run_frame's samples with *lead_ms of silence first */

@@ -30,7 +30,7 @@ Gap: the `.deb` and AppImage install steps aren't in the sources for this draft.
 
 ## Connect
 
-Press Connect radio, with control. The radio asks "Allow control?". From test.10, USB control is allowed by default on USB with no question. Bluetooth and other links still ask. Settings › Links › USB control, "Ask on the radio", brings the question back.
+Press Connect radio, with control. The radio asks "Allow control?". From test.10, USB control is allowed by default on USB with no question. Bluetooth and other links still ask. Settings › Links › USB control, "Ask on the radio", brings the question back. A CAT or KISS program on Bluetooth asks on the radio too, before it can change anything or transmit; it can read the radio without an answer.
 
 To try the app with no radio, press Try the demo. The demo radio is in the page and answers with made-up signals. Nothing goes on the air. Press Ask for control, then Allow on the demo radio's screen.
 
@@ -57,7 +57,7 @@ Each line is built unless it says otherwise.
 - Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
 - CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
 - FT8 and FT4: a dashboard after WSJT-X's main window: the radio line, Band activity, RX frequency, an audio waterfall, and a Send box with Tx1 to Tx6, Next and Now, Auto sequence and Enable TX (standard and nonstandard messages, no free text from the page). A tap on a decode fills in the DX, the messages and the RX offset, and sends nothing, with Auto sequence on or off: Enable TX or a Now sends. The page never sends on its own. <!-- TX -->
-- JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. A message with a lost frame has Ask again (AGN?): it fills in the call and AGN?, and Send sends it. Automatic replies are off until you turn them on. <!-- TX -->
+- JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. Words the radio shows as "?" read whole here, if the app was connected when the message came in; the Inbox tab shows the radio's own text. A message with a lost frame has Ask again (AGN?): it fills in the call and AGN?, and Send sends it. Automatic replies are off until you turn them on. <!-- TX -->
 - Text modes: RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS on one page, with a switch for the mode, the text with the newest at the foot, a send line with macros (they fill the line; you press Send), and the APRS station list.
 - SSTV pictures and weather fax views.
 - NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
@@ -101,7 +101,15 @@ In open pull requests, not in any build:
 
 <!-- source: pull requests #81, #95, #96, #99 -->
 
+## Save a report for the developers
+
+If the radio crashed or restarted by itself, connect it before you turn it off, open Radio › Connection and press Save a report for the developers. You get a small text file to attach to your bug report; the page sends it nowhere. It holds the firmware's name and the model, why the radio last restarted, its uptime and last crash, the last transmission's length, step, watts, SWR, temperatures, supply and whole MHz, some counters, the receiver's mode, AGC, noise blanker and filter width, how full the settings memory is, and the time you saved the file. It has no calibration, callsign, position or keys. Turning the radio off loses the crash. Built, not yet tried on a radio; older firmware can't do it, and the page says so.
+
+<!-- source: docs/protocol.md, DIAG_GET -->
+
 ## The command line
+
+`pmr171 diag` prints what that file holds. `pmr171 diag --full` adds your radio's calibration words and the exact transmit frequency: don't post that one in public. `pmr171 diag --sector 14` prints the SHA-256 of one flash sector, worked out on the radio; sectors 14 and 15 hold your radio's own calibration, so their hashes are its alone. `pmr171 restart` saves the settings and restarts the radio, over the USB cable or Bluetooth; it refuses while the radio transmits or tunes. Over Bluetooth the radio first asks on its own screen, and the link drops with the restart: the command connects again and says whether the radio restarted. It never works for a guest or over a network. If the save fails, the radio doesn't restart; `--no-save` restarts it anyway. Built, not yet tried on a radio.
 
 `pmr171 fw update FW-NEW.bin` updates a radio from a computer without the app. It backs up first, then writes and checks, and it carries on where it stopped if the cable comes out. Works (seen on a radio, 6 and 7 Dec 2026).
 

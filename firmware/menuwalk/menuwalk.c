@@ -232,14 +232,49 @@ int mw_row_steps(unsigned row, bool tx_busy, int steps, int32_t *v)
     return r;
 }
 
+/* The rows an FT-817 write never sets, the grant or not (review of #347): one 5-byte command with no question asked, and
+ * some FT-817 programs write the EEPROM blind. The Transmit page (TX lock, TX range, Region, the SWR, watt and heat
+ * trips, the TX timer, VOX), the Links page (RS-232, PTT by RTS, the CAT sandbox, USB control), A-CALL, and the two
+ * other rows that make the radio send by itself or for a computer. A new row on those pages is refused too. */
+static bool mw_ee_never(unsigned row)
+{
+    const unsigned group = st_table[row].group;
+    return group == st_table[ST_R_TXLOCK].group || group == st_table[ST_R_USB_CONTROL].group
+        || group == st_table[ST_R_ACL_MODE].group || row == ST_R_APRS_INT || row == ST_R_KISS;
+}
+
+int mw_ee_write(unsigned model, uint16_t slot, uint16_t raw, bool keyed, bool granted, mw_ee_set_fn set)
+{
+    if (!granted)
+        return MW_ERR_LISTEN;
+    if (keyed)
+        return MW_ERR_BUSY;
+    if (slot >= ST_KEY_NONE)                    /* ST_KEY_NONE + n: a row with no store slot */
+        return MW_ERR_BAD;
+    for (unsigned i = 0; i < ST_ROWS; i++)
+    {
+        const st_entry_t *r = &st_table[i];
+        if (r->key != slot || !(r->models & model))
+            continue;
+        if (mw_ee_never(i))                     /* fix-347-2: USB control, the grant's own setting, first */
+            return MW_ERR_BAD;
+        if (r->lo < INT16_MIN || r->hi > (int32_t)UINT16_MAX)
+            return MW_ERR_BAD;
+        int32_t v = r->lo < 0 ? (int32_t)(int16_t)raw : (int32_t)raw;   /* a signed row is stored as int16 */
+        const int x = mw_row_value(i, keyed, &v);
+        return x ? x : set(i, v);
+    }
+    return MW_ERR_BAD;
+}
+
 int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_busy, uint32_t now_ms)
 {
     const bool asked = a->on && a->row == row && a->port == port && now_ms - a->at_ms <= MW_ARM_MS;
     a->on = 0;
-    if (row != ST_R_CHAN_IMPORT && row != ST_R_CHAN_SETS) return MW_ERR_BAD;   /* the others open a page */
+    if (row != ST_R_CHAN_IMPORT && row != ST_R_CHAN_SETS && row != ST_R_PT_SAVE) return MW_ERR_BAD;   /* the others open a page */
     if (steps != 1) return MW_ERR_BAD;
     if (tx_busy) return MW_ERR_BUSY;
-    if (asked) return MW_ACT_RUN;
+    if (asked || row == ST_R_PT_SAVE) return MW_ACT_RUN;   /* #66 round 7: Save point runs at once, as its page does */
     a->on = 1; a->port = (int8_t)port; a->row = (uint16_t)row; a->at_ms = now_ms;
     return MW_ACT_ASK;
 }

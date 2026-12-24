@@ -6,8 +6,19 @@
  * the PTT handler (here pass()) turns into TX. The TX audio is demodulated back to the frame.
  */
 #include <stdio.h>
+#include <sys/mman.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include GLUE_SRC
 
+#ifndef PMR171_RX_ONLY
+static int ky_on;                             /* the key-up test at the end: the radio's own Request_TxOff */
+static void test_key_ups(void);
+_Bool ky_taken(void);
+#else
+#define ky_on 0
+#define ky_taken() 0
+#endif
 struct stub_ts ts;
 static uint32_t now_ms = 1000;
 static int fails, checks, requests, refused, offs, pushes, other, busy, fix = 1, in_ctl = 1, fm_path = 1, no_audio;
@@ -16,19 +27,35 @@ static uint8_t pushed[OPROTO_PACKET_MAX];
 static uint16_t pushed_n;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+volatile uint32_t pmr171_txpr_trip_count, pmr171_txr_count;   /* trip-beacons: the protection's trips and the refusals noted */
+volatile uint8_t pmr171_txpr_trip_last, pmr171_txr_last;
+static int refuse_next __attribute__((unused));   /* the next key-up refused by the TX check, noted as SwitchTxRx does */
 uint32_t HAL_GetTick(void) { return now_ms; }
-bool RadioManagement_IsTxDisabled(void) { return ts.tx_disable != 0; }
+/* fix-366-3: a flash erase held the main loop for ms: the requests asked before its end are dropped, and for `settle` ms
+ * more none is taken (radio_management.c's TxStale and TxWait; test_stopkeys has their own text) */
+static uint32_t erases, settle_t0, settle;
+bool RadioManagement_TxStale(void) { return now_ms - settle_t0 < settle; }
+bool RadioManagement_TxWait(uint32_t *seen) { const int s = erases != *seen; *seen = erases; return RadioManagement_TxStale() || s; }
+__attribute__((unused)) static void stop_for(uint32_t ms, uint32_t more)
+{
+    now_ms += ms; erases++; settle_t0 = now_ms; settle = more;
+    if (ts.txrx_mode != TRX_MODE_TX) ts.ptt_req = 0;
+}
+bool RadioManagement_IsTxDisabled(void) { return RadioManagement_TxStale() || ts.tx_disable != 0; }
 void RadioManagement_Request_TxOn(void)
 {
     requests++;
 #ifdef PMR171_RX_ONLY
     refused++;
 #else
+    if (refuse_next) { refuse_next = 0; pmr171_txr_last = TXR_TX_LOCK; pmr171_txr_count++; return; }
     ts.ptt_req = true;
 #endif
 }
-void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; }
+void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; if (ky_on) ts.tx_stop_req = true; else ts.txrx_mode = TRX_MODE_RX; }
 bool env_other(void) { return other != 0; }
+static int mic;                                 /* the operator's PTT held after it stopped a send */
+_Bool Pmr171PttStop_Taken(void) { return mic != 0 || (ky_on && ky_taken()); }
 bool env_busy(void) { return busy != 0; }
 bool env_fix(int32_t *lat, int32_t *lon) { *lat = 455000000; *lon = -732500000; return fix != 0; }
 void env_call(char *call, size_t cap) { snprintf(call, cap, "N0CALL"); }
@@ -39,8 +66,26 @@ uint32_t env_tot_ms(void) { return tot_ms; }
 void env_push(const uint8_t *f, uint16_t n) { pushes++; memcpy(pushed, f, n); pushed_n = n; }
 bool env_fm_path(void) { return fm_path != 0; }
 uint32_t env_freq(void) { return freq; }
+static int bt_ok = 1, bt_asks, kiss_bt;         /* bt-cat-ask: the owner's allow; a KISS byte from Bluetooth runs */
+int Pmr171Bt_Allowed(void) { bt_asks += !bt_ok; return bt_ok; }
+int Pmr171Bt_KissHeld(void) { return kiss_bt && !Pmr171Bt_Allowed(); }
 static int refusals, refused_port = -1, refused_seq = -1;
 void env_refused(int port, uint8_t seq) { refusals++; refused_port = port; refused_seq = seq; }
+/* what a reset leaves: the TX mark in RAM and the setting as saved. The save runs as UiDriver_AutoSave's does:
+ * asked for, in RX with no request, when the store has room (save_ok) */
+static struct kept { uint32_t mark; uint8_t stored; int save_ok, asks, saves, requests, checks; } *K;
+static bool save_wait;
+uint32_t env_mark(void) { return K->mark; }
+void env_mark_set(uint32_t what) { K->mark = what; }
+void env_save_ask(void) { K->asks++; save_wait = true; }
+bool env_save_waits(void) { return save_wait; }
+static void autosave(void)
+{
+    if (!save_wait || !K->save_ok || ts.txrx_mode != TRX_MODE_RX || ts.ptt_req) return;
+    K->stored = pmr171_aprs_int;
+    K->saves++;
+    save_wait = false;
+}
 static int seal_refuse;                         /* Crypt on and the seal refused (no key, RNG fault) */
 uint16_t Pmr171Crypt_Seal(const uint8_t *f, uint16_t n, uint8_t *out, uint16_t max, uint8_t *err)
 {
@@ -72,6 +117,7 @@ static void pass(int ms)
                 const int b = afsk_demod_feed(&D, (float)a[i].l / 32768.0f);
                 if (b >= 0) hdlc_rx_bit(&H, b, got, NULL);
             }
+        autosave();
         now_ms += 10;
     }
 }
@@ -110,9 +156,146 @@ static void fresh(void)
     heard_n = 0;
 }
 
+#ifndef PMR171_RX_ONLY
+/* A boot: run() in a child process with everything but K fresh, as a reset leaves it; its return is the next reset. */
+static void boot(void (*run)(void))
+{
+    fflush(stdout);
+    const pid_t p = fork();
+    if (p == 0) {
+        fails = checks = 0;
+        ts.dmod_mode = DEMOD_FM;
+        pmr171_aprs_int = K->stored;
+        fresh();
+        run();
+        K->checks = checks;
+        fflush(stdout);
+        _exit(fails > 100 ? 100 : fails);
+    }
+    int s = 0;
+    K->requests = 0;
+    waitpid(p, &s, 0);
+    fails += WIFEXITED(s) ? WEXITSTATUS(s) : 1;
+    checks += K->checks;
+}
+static const char *note(void) { const char *t = Pmr171Aprs_BeaconStop(); return t ? t : "-"; }
+/* the boots' runs: each ends where the reset comes */
+static void b_on_air(void) { CHECK(until_keyed(31000) && why == W_BEACON, "boot: a beacon on the air"); pass(200); }
+static void b_keying(void)
+{
+    for (int t = 0; t < 31000 && st != A_KEY; t += 10) pass(10);
+    CHECK(st == A_KEY && ts.txrx_mode != TRX_MODE_TX, "boot: a beacon asked for TX, TX not on yet");
+}
+static void b_between(void)
+{
+    CHECK(until_keyed(31000), "boot: a beacon on the air");
+    pass(1500);
+    CHECK(last_stop == APRS_S_DONE && ts.txrx_mode == TRX_MODE_RX, "boot: sent and over (stop %d)", last_stop);
+}
+static void b_link(void)
+{
+    CHECK(Pmr171Aprs_SendFrame(2, 5, (const uint8_t *)pushed, pushed_n) == 0 && until_keyed(100) && why == W_LINK, "boot: a link's frame on the air");
+}
+static void b_taken(void)
+{
+    CHECK(until_keyed(31000), "boot: a beacon on the air");
+    other = 1;
+    pass(100);
+    CHECK(last_stop == APRS_S_OTHER && ts.txrx_mode == TRX_MODE_TX, "boot: the mic took TX over");
+}
+static void b_tripped(void)
+{
+    b_on_air();
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;
+    pass(1000);
+    CHECK(pmr171_aprs_int == 0 && K->stored == 1, "boot: tripped, off, its save held up");
+}
+static void b_off(void)
+{
+    pass(10);
+    CHECK(pmr171_aprs_int == 0 && strcmp(note(), "Restarted in TX") == 0, "cut short by a reset: off, told (%s)", note());
+    pass(130000);
+    CHECK(requests == 0, "cut short by a reset: no key-up in 130 s (%d)", requests);
+}
+static void b_off_trip(void)
+{
+    pass(130000);
+    CHECK(pmr171_aprs_int == 0 && requests == 0 && strcmp(note(), txr_text(TXR_VSWR_HIGH)) == 0, "a stop not saved before the reset: off, its own reason (%s)", note());
+}
+static void b_off_plain(void)
+{
+    pass(130000);
+    CHECK(pmr171_aprs_int == 0 && requests == 0 && Pmr171Aprs_BeaconStop() == NULL, "off as saved, no note (%s)", note());
+}
+static void b_stays(void)
+{
+    pass(10);
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL && K->asks == 0, "nothing of the beacon's cut short: on as saved (%s)", note());
+    CHECK(until_keyed(31000) && why == W_BEACON, "and it beacons");
+    pass(1500);
+}
+static void b_on_again(void)
+{
+    pass(10);
+    CHECK(pmr171_aprs_int == 0, "off after the reset");
+    pmr171_aprs_int = 1;                          /* the operator, in the menu, before the save could run */
+    pass(20);
+    CHECK(Pmr171Aprs_BeaconStop() == NULL && K->mark == 0 && pmr171_aprs_int == 1, "on again: the note and the mark go");
+    K->save_ok = 1;
+    pass(20);
+    CHECK(K->stored == 1, "on again: saved on");
+}
+static void kept(uint8_t stored, uint32_t mark, int save_ok)
+{
+    K->stored = stored; K->mark = mark; K->save_ok = save_ok; K->asks = K->saves = 0;
+}
+/* fix-349-3: a reset while a beacon's own transmission runs leaves the beacon off, saved, with the reason */
+static void test_boots(void)
+{
+    kept(1, 0, 1);
+    boot(b_on_air);                               /* the stall guard or the watchdog, TX on */
+    CHECK(K->stored == 1 && K->mark != 0 && K->saves == 0, "on the air: the mark set, nothing saved");
+    const uint32_t cut = K->mark;
+    boot(b_off);
+    CHECK(K->stored == 0 && K->mark == 0 && K->saves == 1, "saved off once, the mark gone (%d)", K->saves);
+    boot(b_off_plain);
+    kept(1, 0, 1); boot(b_keying); boot(b_off);   /* during the key-up */
+    kept(1, 0, 1); boot(b_between);               /* a normal end, then a reset between beacons */
+    CHECK(K->mark == 0, "a normal end: no mark");
+    boot(b_stays);
+    kept(1, 0, 1); boot(b_link); boot(b_stays);   /* another key-up's reset: the beacon's own only */
+    kept(1, 0, 1); boot(b_taken); boot(b_stays);
+    static const uint32_t rnd[] = { 0xFFFFFFFFu, 0xDEADBEEFu, 5u, 0x00010004u, 0x0000FF01u, 0x80000001u, 0x100u };
+    for (unsigned i = 0; i < sizeof rnd / sizeof rnd[0]; i++) { kept(1, rnd[i], 1); boot(b_stays); }
+    /* two resets in a row, the first before the setting could be saved */
+    kept(1, 0, 0); boot(b_on_air); boot(b_off);
+    CHECK(K->stored == 1 && K->mark == cut, "not saved yet: the mark stands");
+    K->save_ok = 1; boot(b_off);
+    CHECK(K->stored == 0 && K->mark == 0, "saved at the second start");
+    boot(b_off_plain);
+    /* the first start's beacon turned on again, and cut short once more */
+    kept(1, 0, 0); boot(b_on_air); boot(b_on_again); boot(b_on_air); boot(b_off);
+    /* a stop whose save a reset came before */
+    kept(1, 0, 0); boot(b_tripped); K->save_ok = 1; boot(b_off_trip);
+    CHECK(K->stored == 0 && K->mark == 0, "a stop's save made up for");
+    kept(0, cut, 1); boot(b_off_plain);           /* off already */
+    CHECK(K->asks == 0 && K->mark == 0, "off already: nothing to save, the mark goes");
+}
+#endif
+
 int main(void)
 {
     (void)refused;
+    K = mmap(NULL, sizeof *K, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (K == MAP_FAILED) return 2;
+    K->save_ok = 1;
+#ifndef PMR171_RX_ONLY
+    pushed_n = (uint16_t)bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, pushed, sizeof pushed);
+    test_boots();
+    pushed_n = 0;
+#endif
     ts.dmod_mode = DEMOD_FM;
     uint8_t want[OPROTO_PACKET_MAX];
     const size_t wn = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, want, sizeof want);
@@ -142,6 +325,24 @@ int main(void)
     Pmr171Aprs_TxAudio(a, 4);
     CHECK(a[0].l == 7, "the mic back after");
 
+    /* ptt-stops-send: the operator's PTT on the air ends the packet at once; the next beacon comes at its interval */
+    {
+        const int q0 = requests;
+        while (requests == q0) pass(10);
+        pass(200);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && Pmr171Aprs_Sending(), "a beacon on the air");
+        const int o0 = offs, p0 = pushes;
+        mic = 1;
+        pass(10);
+        CHECK(offs == o0 + 1 && ts.txrx_mode == TRX_MODE_RX && !Pmr171Aprs_Sending() && last_stop == APRS_S_STOP && pushes == p0, "PTT: ended at once, stop %u", last_stop);
+        pass(90000);
+        CHECK(requests == q0 + 1 && pmr171_aprs_int == 1u, "no beacon while it's held, and the beacon stays on");
+        mic = 0;
+        pass(61000);
+        CHECK(requests > q0 + 1, "the next beacon follows once it's let go");
+        pass(3000);
+        while (requests == q0 + 2 || Pmr171Aprs_Sending()) pass(10);
+    }
     /* refused: TX disabled, so no request; ends, not retried this turn */
     ts.tx_disable = 1;
     const int r0 = requests;
@@ -150,6 +351,14 @@ int main(void)
     pass(30000);
     CHECK(requests == r0 && ts.txrx_mode == TRX_MODE_RX, "refused: not retried");
     ts.tx_disable = 0;
+    /* trip-beacons: the refusal turned APRS BEACON off and says why; nothing more until it's turned on again */
+    CHECK(pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), "TX refused") == 0,
+          "refused: the beacon off, told (%s)", Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    pass(61000);
+    CHECK(requests == r0, "refused: nothing at the next interval with TX back");
+    pmr171_aprs_int = 1;
+    pass(10);
+    CHECK(Pmr171Aprs_BeaconStop() == NULL, "on again: the note goes");
 
     /* a trip mid-send */
     CHECK(until_keyed(61000), "keyed again on the next turn");
@@ -157,6 +366,9 @@ int main(void)
     const int o0 = offs;
     pass(20);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_ENDED && offs == o0, "a trip ends it (stop %u)", last_stop);
+    CHECK(pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop() && strcmp(Pmr171Aprs_BeaconStop(), "TX dropped") == 0,
+          "TX dropped under it: the beacon off, told");
+    pmr171_aprs_int = 1;                        /* the operator turns it on again */
 
     /* the mode changed, the beacon turned off, another's key: each ends it at once */
     CHECK(until_keyed(61000), "keyed again");
@@ -227,6 +439,23 @@ int main(void)
     pass(150);
     CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_TIME && offs == o2 + 1 && ts.txrx_mode == TRX_MODE_RX
           && pushes == p1 && now_ms - k0 <= send_ms + 50u, "no audio: ended by the bound (stop %u)", last_stop);
+    /* a beacon of the radio's own that ends that way turns itself off, else it would key again each interval */
+    const uint8_t int0 = pmr171_aprs_int;
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(130000) && why == W_BEACON, "no audio: a beacon keyed");
+    pass(8000);
+    CHECK(!Pmr171Aprs_Holding() && last_stop == APRS_S_TIME && pmr171_aprs_int == 0 && !strcmp(note(), "TX dropped"),
+          "no audio: the beacon off, told (stop %u, %s)", last_stop, note());
+    {
+        const int r9 = requests;
+        pass(130000);
+        CHECK(requests == r9, "no audio: no more beacons");
+    }
+    pmr171_aprs_int = 1;                          /* on again: the note and the mark go */
+    pass(10);
+    CHECK(Pmr171Aprs_BeaconStop() == NULL, "on again: the note goes (%s)", note());
+    pmr171_aprs_int = int0;
+    pass(10);
     no_audio = 0;
     pass(20);
 
@@ -344,6 +573,35 @@ int main(void)
     CHECK(requests == r7 && kq_n == 0 && kiss_ctl_drops == 3, "control: taken before the key-up, dropped there");
     ctl_port = -1;
 
+    /* bt-cat-ask: a frame or a setting from Bluetooth waits for the owner's allow; USB's never does */
+    bt_ok = 0;
+    bt_asks = 0;
+    const uint16_t pre_was = acc_pre;
+    struct kiss_settings kb = { .txdelay = (uint8_t)(acc.txdelay == 20 ? 30 : 20), .persist = 63, .slottime = 10, .txtail = 0, .duplex = 0 };
+    const struct kiss_settings acc_was = acc;
+    kiss_bt = 1;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 1, "bluetooth: a KISS setting is held");
+    CHECK(bt_asks == 1 && acc_pre == pre_was && !memcmp(&acc, &acc_was, sizeof acc), "bluetooth: a KISS setting asks and sets nothing");
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_LISTEN_ONLY && kq_n == 0 && bt_asks == 2, "bluetooth: a KISS frame asks and queues nothing");
+    pmr171_kiss_tnc = 0;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 0, "bluetooth: KISS TNC off, a setting is dropped, not held");
+    CHECK(Pmr171Aprs_SendKiss(1, want, (uint16_t)wn) == OPE_TX_REFUSED && bt_asks == 2, "bluetooth: KISS TNC off, nothing to ask");
+    pmr171_kiss_tnc = 1;
+    kiss_bt = 0;
+    pass(1000);
+    CHECK(requests == r7, "bluetooth: nothing keyed");
+    busy = 1;
+    CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0 && bt_asks == 2, "bluetooth: USB's frame is taken with no question");
+    Pmr171Aprs_KissClosed(0);
+    const uint32_t cd = kiss_close_drops;
+    kiss_close_drops = 0;
+    CHECK(cd == 1 && kq_n == 0, "bluetooth: USB's frame gone again");
+    bt_ok = 1;
+    kiss_bt = 1;
+    CHECK(Pmr171Aprs_KissAccess(&kb) == 0 && acc.txdelay == kb.txdelay, "bluetooth: allowed, the setting is taken");
+    CHECK(Pmr171Aprs_KissAccess(&acc_was) == 0 && !memcmp(&acc, &acc_was, sizeof acc) && acc_pre == pre_was, "bluetooth: and put back");
+    kiss_bt = 0;
+
     /* finding 2: a port closing (the glue's port_closed: DTR, USB gone, the idle drop, Bluetooth's
      * DISCONNECT) drops its queued frame and ends its send; another port's are left alone */
     busy = 1;
@@ -408,7 +666,200 @@ int main(void)
     kiss_run(want, (uint16_t)wn, 10000);
     CHECK(last_stop == APRS_S_HOLD, "hold: the cap follows the TOT");
     tot_ms = KISS_HOLD_NO_TOT_MS;
+
+    /* trip-beacons: a trip at a beacon (1 min) turns it off: no key-up for two intervals; a refused key-up the
+     * same; turned on again, the next goes through the whole chain: asked, keyed, the frame on the air, pushed */
+    pmr171_kiss_tnc = 0;
+    pmr171_aprs_int = 0;
+    pass(20);
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(61000) && why == W_BEACON, "trip: a beacon keyed");
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;                   /* the protection takes TX down */
+    pass(20);
+    const char *ws = txr_text(txr_from_txpr(TXPR_VSWR_HIGH));
+    CHECK(!Pmr171Aprs_Holding() && pmr171_aprs_int == 0 && ws[0] && Pmr171Aprs_BeaconStop()
+          && strcmp(Pmr171Aprs_BeaconStop(), ws) == 0, "trip: the beacon off, told why (%s)", Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    const int rtb = requests;
+    pass(130000);
+    CHECK(requests == rtb && ts.txrx_mode == TRX_MODE_RX, "trip: no key-up asked in 130 s (%d)", requests - rtb);
+    pmr171_aprs_int = 1;
+    refuse_next = 1;
+    for (int t = 0; t < 31000 && requests == rtb; t += 10) pass(10);
+    pass(20);
+    CHECK(requests == rtb + 1 && last_stop == APRS_S_REFUSED && pmr171_aprs_int == 0 && Pmr171Aprs_BeaconStop()
+          && strcmp(Pmr171Aprs_BeaconStop(), txr_text(TXR_TX_LOCK)) == 0, "refused key-up: the beacon off, told why");
+    pass(130000);
+    CHECK(requests == rtb + 1 && ts.txrx_mode == TRX_MODE_RX, "refused: no key-up asked in 130 s (%d)", requests - rtb - 1);
+    pmr171_aprs_int = 1;
+    fresh();
+    const int rtb2 = requests, ptb = pushes;
+    CHECK(until_keyed(31000) && why == W_BEACON && requests == rtb2 + 1 && Pmr171Aprs_BeaconStop() == NULL, "on again: keyed");
+    pass(1500);
+    CHECK(pushes == ptb + 1 && heard_n == wn && memcmp(heard, want, wn) == 0 && last_stop == APRS_S_DONE
+          && ts.txrx_mode == TRX_MODE_RX, "on again: the frame on the air and pushed");
+    CHECK(until_keyed(61000) && requests == rtb2 + 2, "on again: the next at its interval");
+    pass(1500);
+
+    /* q118-own-trip: only the beacon's own key-up stops it. A trip or a refusal of another source's key-up
+     * between beacons (the mic, TUNE, CAT, the link, another app) and CAT's idle unkey (noted as a refusal)
+     * leave it on, and the next beacon keys at its interval; a refusal noted on another key-up while a
+     * beacon is on the air leaves it on too. */
+    const int rtb3 = requests;
+    pmr171_txpr_trip_last = TXPR_VSWR_HIGH;
+    pmr171_txpr_trip_count++;                     /* the mic keyed into a fault and tripped, between beacons */
+    pass(20);
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "a trip on another key-up: the beacon stays on (%s)",
+          Pmr171Aprs_BeaconStop() ? Pmr171Aprs_BeaconStop() : "-");
+    pmr171_txpr_trip_count++;                     /* TUNE tripped */
+    pass(20);
+    pmr171_txr_last = TXR_TX_LOCK;
+    pmr171_txr_count++;                           /* a CAT key-up refused */
+    pass(20);
+    pmr171_txr_count++;                           /* a link's key-up refused */
+    pass(20);
+    pmr171_txr_count++;                           /* CAT's idle unkey, noted as a refusal */
+    pass(20);
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "refusals and CAT's idle unkey on other key-ups: the beacon stays on");
+    fresh();
+    CHECK(until_keyed(61000) && why == W_BEACON && requests == rtb3 + 1, "the next beacon keys at its interval (%d)", requests - rtb3);
+    pmr171_txr_count++;                           /* another source's key-up refused while the beacon is on the air */
+    pass(1500);
+    CHECK(last_stop == APRS_S_DONE && pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL,
+          "a refusal on another key-up during a beacon: sent, the beacon stays on (stop %d)", last_stop);
+    CHECK(until_keyed(61000) && requests == rtb3 + 2, "and the next keys too");
+    pass(1500);
+
+    /* fix-349-3, the review's A1: tripped and unkeyed before the glue saw TX on */
+    const char *const swr = txr_text(TXR_VSWR_HIGH);
+    for (int t = 0; t < 61000 && st != A_KEY; t += 10) pass(10);
+    CHECK(st == A_KEY && why == W_BEACON, "A1: a beacon asked for TX");
+    ts.ptt_req = false;
+    pmr171_txpr_trip_count++;
+    pass(20);
+    CHECK(pmr171_aprs_int == 0 && strcmp(note(), swr) == 0 && K->stored == 0, "A1: a trip before TX was seen: off, told, saved (%s)", note());
+    /* A2: tripped, then another source takes TX in the same pass */
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(61000) && why == W_BEACON, "A2: a beacon keyed");
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;
+    other = 1;
+    pass(20);
+    CHECK(last_stop == APRS_S_OTHER && pmr171_aprs_int == 0 && strcmp(note(), swr) == 0, "A2: a trip before the takeover is the beacon's (%s)", note());
+    other = 0;
+    /* A4: another source takes TX, then trips */
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(61000) && why == W_BEACON, "A4: a beacon keyed");
+    other = 1;
+    pass(20);
+    pmr171_txpr_trip_count++;
+    ts.txrx_mode = TRX_MODE_RX;
+    other = 0;
+    const int ra4 = requests;
+    pass(20);
+    CHECK(pmr171_aprs_int == 1 && Pmr171Aprs_BeaconStop() == NULL, "A4: a trip after the takeover isn't (%s)", note());
+    CHECK(until_keyed(61000) && requests == ra4 + 1, "A4: and the next keys");
+    /* A9: another key-up refused while it is on the air, then TX drops: not that refusal's reason */
+    pass(100);
+    pmr171_txr_last = TXR_TX_LOCK;
+    pmr171_txr_count++;
+    pass(100);
+    ts.txrx_mode = TRX_MODE_RX;
+    pass(20);
+    CHECK(pmr171_aprs_int == 0 && strcmp(note(), "TX dropped") == 0, "A9: the drop's own reason (%s)", note());
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(61000), "a beacon keyed");
+    pass(100);
+    pmr171_txr_last = TXR_PATH_MISMATCH;          /* its own TX taken down, noted with it */
+    pmr171_txr_count++;
+    ts.txrx_mode = TRX_MODE_RX;
+    pass(20);
+    CHECK(pmr171_aprs_int == 0 && strcmp(note(), txr_text(TXR_PATH_MISMATCH)) == 0, "a drop noted as it happens: its reason (%s)", note());
+    /* TX disabled: the beacon never asks, so a refusal noted in that pass is another's */
+    pmr171_aprs_int = 1;
+    ts.tx_disable = 1;
+    for (int t = 0; t < 61000 && st != A_KEY; t += 10) pass(10);
+    CHECK(st == A_KEY && K->mark == 0, "TX disabled: no request, no mark");
+    pmr171_txr_count++;
+    pass(20);
+    ts.tx_disable = 0;
+    CHECK(pmr171_aprs_int == 0 && strcmp(note(), "TX refused") == 0, "TX disabled: refused, not another's reason (%s)", note());
+    /* A6: Crypt on and the beacon not sealed: refused as any, off and told */
+    pmr171_aprs_int = 1;
+    seal_refuse = 1;
+    const int ra6 = requests;
+    pass(65000);
+    CHECK(requests == ra6 && pmr171_aprs_int == 0 && strcmp(note(), "Crypt couldn't seal it") == 0 && K->stored == 0,
+          "A6: not sealed: off, told, saved (%s)", note());
+    seal_refuse = 0;
+    pmr171_aprs_int = 1;
+    CHECK(until_keyed(61000) && Pmr171Aprs_BeaconStop() == NULL, "on again: keyed");
+    pass(1500);
+    CHECK(last_stop == APRS_S_DONE && K->mark == 0, "sent, no mark left");
+#endif
+#ifndef PMR171_RX_ONLY
+    test_key_ups();
+    /* fix-366-3: a beacon or a KISS frame due as a flash erase holds the main loop waits for its end and goes out;
+     * a link's frame taken before it too, one asked in it is refused to the app at once, never sent later */
+    kiss_idle();
+    pass(KISS_REST_MS + 1000);
+    for (int w = 0; w < 3; w++) for (int asked = w == 2; asked < 2; asked++) for (int more = 0; more <= 2000; more = more == 0 ? 5 : more == 5 ? 50 : more == 50 ? 2000 : 9999) {
+        const int q0 = requests, e0 = refusals;
+        pmr171_aprs_int = w == 0;
+        pass(10);
+        if (w == 0) B.next_ms = now_ms;
+        if (w == 1) CHECK(Pmr171Aprs_SendKiss(0, want, (uint16_t)wn) == 0, "a stop: a KISS frame taken");
+        if (w == 2) CHECK(Pmr171Aprs_SendFrame(2, 7, want, (uint16_t)wn) == 0, "a stop: a link's frame taken");
+        for (int k = 0; asked && requests == q0 && k < 3000; k++) pass(10);
+        CHECK(requests == q0 + asked && ts.txrx_mode == TRX_MODE_RX, "a stop %d %d %d: asked %d", w, asked, more, requests - q0);
+        stop_for(1200, (uint32_t)more);
+        pass(more);
+        CHECK(requests == q0 + asked && (!asked || Pmr171Aprs_Holding()), "a stop %d %d %d: waits, stop %d", w, asked, more, last_stop);
+        last_stop = 99;
+        CHECK(until_keyed(8000), "a stop %d %d %d: goes out, stop %d", w, asked, more, last_stop);
+        kiss_idle();
+        CHECK(requests == q0 + asked + 1 && last_stop == APRS_S_DONE && refusals == e0, "a stop %d %d %d: whole, stop %d", w, asked, more, last_stop);
+    }
+    pmr171_aprs_int = 0;
+    pass(10);
+    stop_for(1200, 50);
+    CHECK(Pmr171Aprs_SendFrame(2, 8, want, (uint16_t)wn) == OPE_TX_REFUSED && !Pmr171Aprs_Holding(), "a link's frame queued in the stop: refused");
+    pass(100);
+    stop_for(1200, 50);
+    ts.tx_disable = 1;
+    pass(100);
+    CHECK(Pmr171Aprs_SendFrame(2, 9, want, (uint16_t)wn) == 0, "TX disabled: taken");
+    pass(50);
+    CHECK(last_stop == APRS_S_REFUSED && !Pmr171Aprs_Holding(), "a refusal after a stop is still one");
+    ts.tx_disable = 0;
 #endif
     printf("test_aprs_glue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }
+
+#ifndef PMR171_RX_ONLY
+/* fix-363-2: the PTT pressed at every moment of the send's own key-up (pttkey.h) */
+#define KY_APRS
+#include "pttkey.h"
+static void aprs_pass(void)
+{
+    static uint32_t t;
+    AudioSample_t a[480];
+    Pmr171Aprs_Tick();
+    if (now_ms - t >= 10u) { t = now_ms; Pmr171Aprs_TxAudio(a, 480); }
+}
+static bool st_kiss(void)
+{
+    static uint8_t f[OPROTO_PACKET_MAX];
+    const size_t n = bcn_frame("N0CALL", 9, 1, 0, 455000000, -732500000, f, sizeof f);
+    pmr171_aprs_int = 0;
+    pmr171_kiss_tnc = 1;
+    kiss_rest = false;                       /* the cap the last test ran into */
+    kiss_held = 0;
+    ts.dmod_mode = DEMOD_FM;
+    ts.tx_disable = 0;
+    return Pmr171Aprs_SendKiss(0, f, (uint16_t)n) == 0;
+}
+static void test_key_ups(void) { ky_steps("APRS, a KISS packet", st_kiss, aprs_pass); }
+#endif

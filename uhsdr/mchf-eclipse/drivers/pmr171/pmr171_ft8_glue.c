@@ -14,6 +14,7 @@
 #include "radio_management.h"
 #include "cat_driver.h"
 #include "arena.h"
+#include "js8.h"
 #include "fx.h"
 #include "fx_ring.h"
 #include "fx_clock.h"
@@ -24,12 +25,14 @@
 #ifndef PMR171_RX_ONLY
 #include "audio_driver.h"
 #include "fx_run.h"
-#include "pmr171_keys_glue.h"
 #include "pmr171_vox_glue.h"
 #endif
+#include "pmr171_keys_glue.h"   /* ft8-stall-3: pmr171_linkdiag, the RX-only build's too */
 #include "pmr171_js8_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
 #include "pmr171_dec_glue.h"
+#include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
@@ -58,6 +61,7 @@ static struct { uint8_t run, step, stop; uint16_t wd_min; char text[FX_TEXT_LEN]
 
 /* the mode arena: one region, one owner at a time (firmware/arena) */
 uint8_t pmr171_fx_arena[256u * 1024u] __attribute__((section(".fxarena"), aligned(32)));
+_Static_assert(sizeof pmr171_fx_arena == JS8_ARENA_BYTES, "js8_modem.c checks its size against JS8_ARENA_BYTES");
 static struct arena A;
 static bool a_ok;
 
@@ -304,11 +308,12 @@ static bool other_holds(void)
     return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding();
 }
 
-/* TX or a key-up not ours: a panel key (any key stops a send), or another source */
+/* TX or a key-up not ours: a panel key or the PTT (either stops a send), or another source */
 static bool other_tx(void)
 {
-    return Pmr171Keys_Physical() != 0u || other_holds();
+    return Pmr171Keys_Physical() != 0u || Pmr171PttStop_Taken() || other_holds();
 }
+_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE; }
 
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
@@ -324,9 +329,12 @@ static void send_tick(uint32_t now, int64_t utc)
                                 || (ts.dmod_mode == DEMOD_LSB) != run_lsb || ts.tx_audio_source != TX_AUDIO_DIG
                                 || RUN.mode != (open_mode == 2u ? FX_FT4 : FX_FT8)))
         fx_run_stop(&RUN, FXR_S_MODE);
+    static uint32_t erases;
+    const bool wait = RadioManagement_TxWait(&erases);   /* first: it drops a request from before an erase's end */
     const struct fx_run_in in = {
+        .wait = wait,
         .utc_ms = utc, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req, .audio_done = tx_done,
-        .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
+        .ptt = Pmr171PttStop_Taken(), .other = other_tx(), .link_up = (uint8_t)(run_port < 0 || Pmr171Oproto_InControl(run_port)), .decoding = dec_busy,
         .other_tx = other_holds(),
     };
     uint32_t lead = 0;
@@ -335,7 +343,8 @@ static void send_tick(uint32_t now, int64_t utc)
         tx_done = 0;
         tx_buf = NULL;
         tx_audio = 1;                               /* silence, not the PC's audio, while keyed for a send */
-        if (!RadioManagement_IsTxDisabled())        /* as CAT TX; otherwise no TX shows and fx_run stops, refused */
+        if (!RadioManagement_IsTxDisabled()         /* as CAT TX; otherwise no TX shows and fx_run stops, refused */
+            && !(RUN.how == FXR_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)))   /* Crypt turned on since */
             RadioManagement_Request_TxOn();         /* the TX check again in RadioManagement_SwitchTxRx */
         break;
     case FXR_AUDIO: {
@@ -472,6 +481,9 @@ static void push_part(void)
     if (r > 0) { list_i = k; list_pending = k < n; }
 }
 
+/* page-roll: a mode holds the shared RAM (FT8, FT4, JS8, WSPR, Olivia, SSTV, WEFAX, FreeDV): it is receiving or sending */
+int Pmr171Ft8_ArenaUsed(void) { return a_ok && A.owner != ARENA_FREE; }
+
 void Pmr171Ft8_Tick(void)
 {
     const uint32_t now = HAL_GetTick();
@@ -485,7 +497,13 @@ void Pmr171Ft8_Tick(void)
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
         if (!a_ok) return;
     }
+#ifdef USE_FREEDV
+    static uint32_t fdv_gave;
+    Pmr171Fdv700_Tick(&A);                          /* first: 700D left this pass gives the arena to the mode after it */
+    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* one it refused: again */
+#endif
     clock_tick(now);
+    const uint32_t t_sw = HAL_GetTick();   /* ft8-stall-3: the decoder's close and open below */
     const uint8_t want = pmr171_ft8_mode <= FT8_MODE_MAX ? pmr171_ft8_mode : 0u;
     const uint32_t rate = tap_seen ? tap_seen : FX_RATE;
     if (E && (want != open_mode || rate != open_rate)) ft8_close();
@@ -497,6 +515,7 @@ void Pmr171Ft8_Tick(void)
     {
         if (want == OLIVIA_MODE) olivia_start(rate); else if (want == WSPR_MODE) wspr_start(rate); else if (want >= JS8_MODE_FIRST) js8_start(want, rate); else ft8_open(want, rate);
     }
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.fx_switch_ms, &pmr171_linkdiag.fx_switch_n, t_sw);
     if (pushed_mode != pmr171_ft8_mode) {          /* the menu's change too */
         struct oproto_msg m;
         Pmr171Ft8_StateMsg(&m);

@@ -1,6 +1,7 @@
 /* NavTex, DSC and Feld Hell receive on the radio: see decrx.h */
 #include <string.h>
 #include "decrx.h"
+#include "pktrx.h"
 
 void decrx_ring_init(struct decrx_ring *r) { r->head = r->tail = 0; r->overruns = 0; }
 
@@ -237,18 +238,26 @@ size_t decrx_aprs_line(const struct ax25_frame *f, char *out, size_t max)
 /* a good frame: one PACKET record, and its line to the screen (not a DECODE text record) */
 void decrx_packet_frame(void *user, const uint8_t *frame, size_t len)
 {
+    decrx_packet_rx(user, frame, len, 0u);
+}
+
+void decrx_packet_rx(void *user, const uint8_t *frame, size_t len, unsigned flags)
+{
     struct decrx *d = user;
     static struct ax25_frame f;         /* 352 bytes: off the main loop's stack */
     if (len > AX25_FRAME_MAX || !ax25_decode(frame, len, &f)) return;
     decrx_flush(d);
     d->cur.decoder = (uint8_t)DECRX_DEC_PACKET; d->cur.kind = 0;
-    d->cur.b[0] = 0; d->cur.b[1] = 0;   /* port 0 (RF), heard */
+    d->cur.b[0] = 0;                    /* port 0 (RF), heard */
+    d->cur.b[1] = (flags & PK_RX_LOW_FEC) ? (uint8_t)DECRX_PKT_LOW_FEC : 0u;
     memcpy(d->cur.b + 2, frame, len);
     d->cur.len = (uint16_t)(2u + len);
     decrx_flush(d);
     if (!d->text) return;
     char line[DECRX_APRS_LINE + 1u];
-    const size_t n = decrx_aprs_line(&f, line, sizeof line);
+    size_t n = 0;
+    if (flags & PK_RX_LOW_FEC) put(line, &n, sizeof line, "[low FEC] ");   /* no CRC: may be wrong */
+    n += decrx_aprs_line(&f, line + n, sizeof line - n);
     for (size_t i = 0; i < n; i++) d->text(d->user, line[i]);
     d->text(d->user, '\n');
 }

@@ -1,6 +1,6 @@
 # hold-trace: what the stock did when keys were held on 30 Nov 2026
 
-Job of 30 Nov 2026 (brief `docs/briefs/hold-trace.md`), branch `hold-trace`. Static reading of the V3.7.6 image (`~/Work/pmr171-ana-save-trigger`) and the three key records; no device, no code changes, no stored values. Confidence: high, medium, guess.
+Job of 30 Nov 2026 (brief `docs/briefs/hold-trace.md`), branch `hold-trace`. Static reading of the V3.7.2 image (`~/Work/pmr171-ana-save-trigger`) and the three key records; no device, no code changes, no stored values (corrected 23 Dec 2026: the backup is V3.7.2). Confidence: high, medium, guess.
 
 ## 1. The holds, in order
 - Holds were longer than asked: 3.8 to 4.5 s each (record 035626Z), so every one passed the stock's long-press mark (1500 ticks, `docs/reports/keys.md`) with time to spare.

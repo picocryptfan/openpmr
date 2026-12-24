@@ -127,27 +127,37 @@ extern const uint16_t eepromcal_fwd_ids[EEPROMCAL_FWD_SLOTS];
 extern const uint16_t eepromcal_swr_ids[EEPROMCAL_SWR_SLOTS];
 extern const uint16_t eepromcal_bias_ids[EEPROMCAL_BIAS_SLOTS];
 
-/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100) is UHSDR's, one per band
- * of its table (radio_management.c mchf_rf_coupling, in COUPLING_2200M ... COUPLING_6M order), and
- * the store holds it under the same ids: 91, 92, 311, 93-96, 312. The table ends at 60 MHz. */
-#define EEPROMCAL_CPL_BANDS 8u
+/* tx-vu-2: the meter's coupling factor (reflected power, dB x10 + 100). stock-cpl: the stock keeps
+ * one per band index (0-10, 160 m ... 6 m; its meter reads the byte at 0x240185d8 + 0x2c + index),
+ * not UHSDR's 8: ids 311, 93, 58, 94, 57, 95, 56, 96, 91, 92, 312 (91 and 92, UHSDR's 2200 m and
+ * 630 m, hold its 12 m and 10 m; docs/reports/stock-cpl.md). The table ends at 60 MHz. */
+#define EEPROMCAL_CPL_BANDS 11u
 #define EEPROMCAL_CPL_NONE  0xFFu
 extern const uint16_t eepromcal_cpl_ids[EEPROMCAL_CPL_BANDS];
-/* The coupling band for freq_hz: 0-7, EEPROMCAL_CPL_NONE from 60 MHz. */
+/* The coupling band for freq_hz: the stock's HF band index 0-10, the nearest band between bands,
+ * EEPROMCAL_CPL_NONE from 60 MHz. */
 uint8_t eepromcal_cpl_band(uint32_t freq_hz);
-/* 1 and *raw when v (from eepromcal_import) holds the band's factor in range; 0 otherwise.
- * A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
-int eepromcal_cpl_held(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t cpl_band, uint8_t *raw);
+/* The stock's range for a factor (each a u16 in the image). */
+#define EEPROMCAL_CPL_MIN 1u
+#define EEPROMCAL_CPL_MAX 250u
+/* 1 and *raw when the chip's image passes eepromcal_check_board and holds the band's factor in the stock's
+ * range; 0 otherwise. A key-up where the band's factor isn't the unit's own is refused (TXR_PWR_CAL_UNKNOWN). */
+int eepromcal_cpl_held(const uint8_t *img, size_t len, uint8_t model, uint8_t variant, uint8_t cpl_band, uint8_t *raw);
 /* The factors the meter may take: UHSDR's own range (SWR_COUPLING_MIN/MAX); below 50 the meter
  * would read reflected power low and loosen the SWR trip. */
 #define EEPROMCAL_CPL_USE_MIN 50u
 #define EEPROMCAL_CPL_USE_MAX 150u
-/* Each band whose factor v holds in 50-150: its bit in the result and its factor in calc[band];
- * every other band's calc[] is left as it was (UHSDR's saved factor) and its bit clear. */
 /* The meter's coupling factor for a key-up at tx_hz, the TX dial: calc[] of the band refusal 59
  * checks (eepromcal_cpl_band of the same frequency), dflt from 60 MHz. */
 uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt);
-uint8_t eepromcal_cpl_take(const eepromcal_value_t v[EEPROMCAL_COUNT], uint8_t calc[EEPROMCAL_CPL_BANDS]);
+/* Each band whose factor the image holds in 50-150: its bit in the result and its factor in calc[band];
+ * every other band's calc[] is left as it was and its bit clear. */
+uint16_t eepromcal_cpl_take(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                            uint8_t calc[EEPROMCAL_CPL_BANDS]);
+/* The trims and TX levels for the start-up's TX load, with eepromcal_import's checks but one: on a chip with a
+ * blank type byte a coupling factor out of range doesn't refuse the load (its own band is refused, 59). */
+eepromcal_status_t eepromcal_tx_levels(const uint8_t *img, size_t len, uint8_t model, uint8_t variant,
+                                       eepromcal_bands_t *bands);
 /* Every slot at its default: trims x1, no TX level. */
 void eepromcal_bands_default(eepromcal_bands_t *b);
 /* Fills *out from a checked image; a value outside its range keeps the default
@@ -221,6 +231,8 @@ eepromcal_status_t eepromcal_extract_txcal(const uint8_t *img, size_t len, uint8
  * which our rfp_board a reads from the same pins as the same numbers):
  *   A 0-2:      f = row[i] / 100 x 0.55, and on A 2 also x S / 20 (range 0) or S / 10 (range 1);
  *   A 3 and up: f = B[i][max(S - 1, 0)] / 100 x 0.55;
+ * (ours, variant-drive: A 0 and 1 also x step / 25 as A 2, never above the stock's drive; the rule
+ * per model and variant is the table hfp_rows in eepromcal.c)
  * then f = min(f, 0.55). row: the u16 at 0x24017014 + 0x286 + 2i, store ids 510-520, 524, none,
  * none, 525, 526, none (the descriptors at 0x080e6464: 0-250; defaults 50 for 510-519, 100 for
  * 520, 524, 525 and 526; ours uses no default, a value not loaded refuses). B: the byte at 0x154 + 20i + k of
@@ -288,6 +300,31 @@ uint8_t eepromcal_hfp_sdiv(uint8_t range);
 /* power-steps-3: on the PMR-171 family the power setting is a step 1-25 (25 the most, the stock's
  * top drive), never watts (the owner, 9 Dec 2026: "Do one to 25"). */
 #define EEPROMCAL_POWER_STEPS 25u
+/* steps-30 (the owner, 21 Dec 2026): the steps a user picks, 1-30; above EEPROMCAL_POWER_STEPS (the stock's top)
+ * only where the variant's rule goes on (eepromcal_hfp_top), else held at 25 */
+#define EEPROMCAL_STEPS_TOP 30u
+/* steps-30-fix (L2, L3): the power steps by the model id and board variant A, as the receive filters are.
+ * stock: the stock's top drive (a step above it is drawn red); top: the highest step that raises the drive
+ * above the step below it, where the step picker stops. The store keeps every step as level
+ * EEPROMCAL_STEPS_TOP - step on every row (TXPR_POWER_STEPS, PMR171_POWER_STEPS), so no row's top is above
+ * EEPROMCAL_STEPS_TOP and a store moves between boards unchanged. */
+typedef struct { uint8_t model, variant, stock, top; } eepromcal_steps_t;
+/* The row for the model and variant (a row's variant EEPROMCAL_ANY_VARIANT takes any); never NULL: a model
+ * with no row gets the family's, stock and top at EEPROMCAL_POWER_STEPS. */
+const eepromcal_steps_t *eepromcal_steps(uint8_t model, uint8_t variant);
+/* The step picker's top: the row's top, its stock top in FM (the FM drive ends at 25 on every variant:
+ * txcarrier's fmpl_step_held). */
+uint8_t eepromcal_step_top(uint8_t model, uint8_t variant, int fm);
+/* steps-30: the highest step the range takes on variant A. A 2's rule (row / 100 x 0.55 x step / 25, capped
+ * at 0.55) goes on to 30; A 0 and 1 have the same rule since variant-drive and end at 25, the stock's drive, and A 3 and up B's columns, which end at the
+ * stock's top S: 25 there. 0 for a range not 0 or 1. */
+uint8_t eepromcal_hfp_top(uint8_t model, uint8_t range, uint8_t variant);   /* steps-30-fix: the steps table's top */
+/* steps-30: the step in effect, as eepromcal_hfp_step but held to eepromcal_hfp_top */
+uint8_t eepromcal_hfp_step_v(uint8_t step, uint8_t model, uint8_t range, uint8_t variant);
+/* steps-30-fix-3 (#214 review point 1): the step the drive uses, eepromcal_hfp_step_v also held to
+ * eepromcal_step_top(model, variant, fm), so FM at a kept step above FM's top drives at that top; 0 as
+ * eepromcal_hfp_step_v. The step saved is not changed. */
+uint8_t eepromcal_step_in_effect(uint8_t step, uint8_t model, uint8_t range, uint8_t variant, int fm);
 /* The highest step the range takes: 25 for 0 and 1, 0 for any other. range-1-hold (issue #15): the
  * stock's range 1 runs S1 to 10 of /10 (CAT 0x28 at 0x08058416 clamps d0 / 10 to 0-10), so S1 10 gives
  * row x 0.55, as S0 20 on range 0: on variants 0-2 step 25 is that top on both ranges. On variant 3
@@ -301,15 +338,29 @@ int     eepromcal_power_steps(uint8_t model);
 /* The step in effect: the step kept within 1 and eepromcal_hfp_stepmax(range); 0 for a range not
  * 0 or 1. */
 uint8_t eepromcal_hfp_step(uint8_t step, uint8_t range);
-/* 1 and *f from the rule above with s our step 1-25 (A 2: row / 100 x 0.55 x step / 25, the step
+/* 1 and *f from the rule above with s our step 1-25 (A 0-2: row / 100 x 0.55 x step / 25, the step
  * first held to eepromcal_hfp_stepmax; A 3 and up: B at the stock's S = step x sdiv / 25 rounded
  * down, 1 at least); 0 (TX values not known) for a model not traced, a range not 0 or 1, a step 0
- * or past 25, a band index with no slot, or the slot's value not loaded. */
+ * or past 25, a band index with no slot, or the slot's value not loaded. The factor is then
+ * scaled by eepromcal_drive_cap (cap-80m). */
 /* tx-vu-4: the power factor after a move while keyed: never above what a key-up at the new frequency
  * gets. ret and at_new are the HF rule's answer there (1 with its factor, -1 not known: 0, no drive;
  * 0 not that rule: keyed as it is); the lower of keyed and at_new, never raised. */
 float eepromcal_hfp_move(float keyed, int ret, float at_new);
 int eepromcal_hfp_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t band_index,
                          uint8_t range, uint8_t s, float *f);
+/* cap-80m: the per-band drive cap, keyed by the model id and board variant as the filters' tables are:
+ * eepromcal_hfp_factor's answer, after its 0.55 ceiling, times this scale, on every mode and step. 1 (no
+ * cap) for every band, model and variant not in the table; never above 1 and never below 0, so the cap
+ * can only lower the drive. The PMR-171's one entry: band index 1, the 80 m slot of every plan (in the
+ * ALL plan that slot runs 3.5-5.3515 MHz), sized for the strongest mode: sqrt(20 / 27) x 0.875 / 1.037.
+ * Step 25 gave 27 W on 80 m FM (docs/reports/power-run-16dec.md); SSB, the digital modes and TUNE peak
+ * at 1.037 against FM's 0.875 at the ALC knee (docs/reports/tx-power-b.md, +1.48 dB), so about 20 W
+ * there and about 14 W on FM, taking power as the square of the drive (an assumption, not measured: the
+ * radio rows in docs/reports/cap-80m.md check it). Held until photos show this unit's HF finals (the
+ * owner, 16 Dec 2026; docs/reports/pa-safety.md). */
+#define EEPROMCAL_BI_80M      1u
+#define EEPROMCAL_CAP_80M     0.7262f   /* sqrt(20 / 27) x 0.875 / 1.037 = 0.72621 (fix-cap-80m) */
+float eepromcal_drive_cap(uint8_t model, uint8_t variant, uint8_t band_index);
 
 #endif

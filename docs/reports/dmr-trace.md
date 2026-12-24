@@ -2,7 +2,7 @@
 
 > Correction, 9 Dec 2026 (dmr-1, dmr-static-2): "bus and chip: none" below is wrong. The DMR stack drives the module's SCT3258 through its 8-bit host port, bit-banged on GPIOs (PH9-PH12, PC9-PC12, PH15, PI0, PG11, PH14, PI10), which is why no peripheral address turned up. USART1 carries a packet server's and debug replies, not the module link. See `docs/dmr-design.md`. The text below is kept as written.
 
-Static reading of the V3.7.6 app image (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small capstone helpers outside the repository. No device, no build, no code changed. Brief: `docs/briefs/dmr-trace.md`. Call budget 50: spent mostly on DMR (about 30), so RADIO and MESSAGE are shallower than planned.
+Static reading of the V3.7.2 app image (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small capstone helpers outside the repository (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build, no code changed. Brief: `docs/briefs/dmr-trace.md`. Call budget 50: spent mostly on DMR (about 30), so RADIO and MESSAGE are shallower than planned.
 
 ## Commits
 - `67289e4`: this report and the `docs/stock-firmware.md` DMR, HFSS, RADIO and MESSAGE rows (docs only).

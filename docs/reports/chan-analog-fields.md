@@ -1,5 +1,7 @@
 # chan-analog-fields: the analog channel record, from the CAT 0x40/0x41 handlers (static)
 
+Code addresses here are running addresses of the V3.7.6 image, which is written at `0x08020000`. Before 23 Dec 2026 this report gave them 0x20000 lower (file offset + `0x08000000`); RAM addresses were right.
+
 Independent static RE of a stock PMR-171 image (UHSDR ForQ900-H7-V6-171,
 version string **V3.7.6** - the same image family as `docs/reports/chan-trace.md`),
 contributed from outside the project. It confirms several fields that
@@ -7,10 +9,10 @@ contributed from outside the project. It confirms several fields that
 `docs/stock-firmware.md` had as "unknown". Offsets below are **record-relative**
 (record start = sector-14 block + 0x24 + 0x74 n), matching `stock-firmware.md`.
 
-Handlers read: analog `CHANNEL_WRITE` 0x40 `0x08036574`, `CHANNEL_READ` 0x41
-`0x0802e830`, `CHANNEL_MODE` 0x42 `0x080364a0`. (Dispatcher `0x08038380`; this
+Handlers read: analog `CHANNEL_WRITE` 0x40 `0x08056574`, `CHANNEL_READ` 0x41
+`0x0804e830`, `CHANNEL_MODE` 0x42 `0x080564a0`. (Dispatcher `0x08058380`; this
 image's `ts` = `0x2403e784`, so addresses differ from the V3.7.2 backup in
-`cat-unknown.md`.) Big-endian u32 read/writer helpers `0x0801c358` / `0x0801c380`.
+`cat-unknown.md`.) Big-endian u32 read/writer helpers `0x0803c358` / `0x0803c380`.
 
 ## Confirmed (were "guess" in calib.h)
 - **0x18 = RX frequency**, **0x1C = TX frequency** (Hz, u32). 0x40 writes VFO A -> 0x18,
@@ -38,7 +40,7 @@ image's `ts` = `0x2403e784`, so addresses differ from the V3.7.2 backup in
 (0x21 RX, 0x22 TX) and the band index (0x4B, recomputed from the frequency). It
 does **not** touch 0x23, 0x3E (the "DCS" guess), 0x41/0x43-0x46, the DMR-defaults
 copy 0x4C-0x65 (own-vs-call id order), or 0x66-0x73. Those are written by the
-store-VFO routine `0x08050df0`, not this CAT path, so settling them needs that
+store-VFO routine `0x08051604`, not this CAT path, so settling them needs that
 routine traced - out of scope here.
 
 ## Cross-references

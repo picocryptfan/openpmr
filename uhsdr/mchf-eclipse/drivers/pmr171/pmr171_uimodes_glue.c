@@ -20,10 +20,14 @@
 #include "pmr171_uikeys_glue.h"
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_uimodes_glue.h"
+#include "pmr171_keys_glue.h"   /* ft8-stall-2: pmr171_linkdiag */
+#include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
 #include "pmr171_ft8_glue.h"
+#include "pmr171_js8_glue.h"   /* Pmr171Js8_TxView */
 #include "pmr171_js8_ui.h"
 #include "pmr171_wspr_ui.h"
 #include "pmr171_font.h"
+#include "pmr171_tuner_glue.h"
 #include "mainview.h"
 #include "uikeys.h"
 #include "uimodes.h"
@@ -53,8 +57,9 @@ static bool ready, up, bar_on;
 static uint32_t bar_ms, last_ms, shown_hz, ft_gen, tick_ms;
 static uint8_t mode_was = 0xFFu, shown_s = 0xFFu, shown_sm = 0xFFu;
 static uint16_t shown_bar = 0xFFFFu;
-static char shown_stats[48], shown_strip[48];
+static char shown_stats[48], shown_strip[64], shown_ftsig[24];
 static bool msg_shown, js8_was, wspr_was;
+static uint8_t ft_row_next = FT_ROWS;   /* ft8-stall-2: the staged list redraw's next row, one a pass; FT_ROWS none */
 static const char *pend_msg;   /* owner-asks: a note for the mode's screen, shown when it opens (Pmr171UiModes_Note) */
 static um_fdv_t fdv;          /* FreeDV: the text channel's messages and who was heard */
 static pmr171_fdv_t fdv_now;  /* FreeDV: sync, SNR, BER, sending, the submode */
@@ -104,8 +109,18 @@ static uint8_t mode_now(void)
 #ifdef USE_FREEDV
     if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_FreeDV) return UM_M_FDV;
 #endif
-    if (ts.dmod_mode == DEMOD_USB && pmr171_ft8_mode != 0) return UM_M_FT8;   /* FT8 or FT4 decoding on */
+    if ((ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && pmr171_ft8_mode != 0) return UM_M_FT8;   /* a decoder on, on either sideband (uk_mode_of) */
     return UM_M_OTHER;
+}
+const char *Pmr171UiModes_Side(void)
+{
+    switch (ts.dmod_mode)
+    {
+    case DEMOD_DIGI: return um_side(ts.digi_lsb);
+    case DEMOD_LSB:  return um_side(1);
+    case DEMOD_USB:  return um_side(0);
+    default:         return "";
+    }
 }
 static const char *mode_name(void)
 {
@@ -130,10 +145,11 @@ static void msg_draw(void)
 {
     const mv_colours_t *c = C();
     const int y = wspr_view() ? 22 : 208;   /* owner-asks-3: on WSPR over its column names, so its status line stays clear */
-    if (s.msg)
+    const char *al = Pmr171UiKeys_AlertText(), *m = al ? al : s.msg;   /* chan-draw-2: a trip before a key's message */
+    if (m)
     {
         rect(0, y, W, 16, col(c->strip));
-        text(4, y + 13, s.msg, col(c->amb), col(c->strip), F11, 0, W - 8);
+        text(4, y + 13, m, col(al ? c->red : c->amb), col(c->strip), F11, 0, W - 8);
         msg_shown = true;
     }
     else if (msg_shown)
@@ -151,6 +167,35 @@ static int strip_clock(const char *ck, uint16_t bg)
     (void)x;
     return W - 4 - Pmr171Font_Width(ck, F11) - 7;
 }
+/* screens-fix: the main view strip's right side (pmr171_mainview_glue.c strip_right) on a mode screen: the supply
+   volts, then the tune's T while its icon is not off, right to left from end; returns where items stop */
+int Pmr171UiModes_StripRight(int end, uint16_t bg)
+{
+    char v[12];
+    uint16_t vc = 0;
+    Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
+    int x = end;
+    if (v[0])
+    {
+        (void)text(x, SB, v, vc, bg, F11, 2, W);
+        x -= Pmr171Font_Width(v, F11) + 7;
+    }
+    const int ti = Pmr171Tuner_Icon();
+    if (ti != 0)
+    {
+        (void)text(x, SB, "T", col(mv_tuner_rgb((unsigned)ti)), bg, F11, 2, W);
+        x -= Pmr171Font_Width("T", F11) + 7;
+    }
+    return x;
+}
+/* what StripRight shows, the keyed state and the sideband: a strip's change signature */
+void Pmr171UiModes_StripSig(char *b, size_t n)
+{
+    char v[12];
+    uint16_t vc = 0;
+    Pmr171MainView_VoltsColour(v, sizeof v, &vc);   /* not VoltsText: its bool* is int* here, _Bool* below */
+    snprintf(b, n, "%s|%u|%d|%d%s", v, (unsigned)vc, Pmr171Tuner_Icon(), ts.txrx_mode == TRX_MODE_TX ? 1 : 0, Pmr171UiModes_Side());
+}
 static int bar_end(const um_pair_t *p, size_t n, int gap, int kw)
 {
     int x = 4;
@@ -162,7 +207,7 @@ static void bar_draw(void)
 {
     const mv_colours_t *c = C();
     msg_draw();
-    if (!bar_on && !pmr171_key_labels)
+    if (!bar_on && !pmr171_key_labels && !(s.home == UM_H_FT8 && Pmr171Js8Ui_On() && Pmr171Js8Ui_BarStays()))
     {
         rect(0, 224, W, 16, col(c->bg));
         return;
@@ -189,36 +234,51 @@ static void bar_draw(void)
 }
 
 /* ---- the text screen (vDec) ---- */
-static void seg(int *x, int end, const char *t, uint16_t fg, uint16_t bg)
+typedef struct { const char *t; uint16_t fg; const char *wide; } item_t;   /* wide: the widest it gets, so the others keep their places */
+/* sb-mark: the strip's items from x 4 to end, closer together when they need it; past that, drop's leave whole, in its order */
+static uint32_t items(const item_t *it, unsigned n, const uint8_t *drop, unsigned nd, int end, uint16_t bg, bool draw)
 {
-    if (t[0] && *x >= end)
-        pmr171_text_lost++;   /* a part left out */
-    else if (t[0])
-        *x = text(*x, SB, t, fg, bg, F11, 0, end - *x) + 7;
+    int w[8], x = 4;
+    uint32_t keep;
+    for (unsigned i = 0; i < n; i++)
+        w[i] = it[i].t[0] ? (int)Pmr171Font_Width(it[i].wide ? it[i].wide : it[i].t, F11) : 0;
+    const int gap = um_strip_fit(w, n, drop, nd, end - 4, &keep);
+    for (unsigned i = 0; draw && i < n; i++)
+        if (keep & (1u << i))
+        {
+            (void)text(x, SB, it[i].t, it[i].fg, bg, F11, 0, end - x);
+            x += w[i] + gap;
+        }
+    return keep;
 }
 /* the mockup's strip: VFO, mode, filter width, AFC, NR/NB, the clock; redrawn when one changes */
 static void dec_strip(bool force)
 {
     const mv_colours_t *c = C();
-    char wd[16] = "", ck[6], sig[sizeof shown_strip];
+    char wd[16] = "", ck[6], st[24], sig[sizeof shown_strip], md[12];
     if (ts.filters_p)
         mv_fmt_width(FilterInfo[ts.filters_p->id].width, wd);
     Pmr171MainView_ClockText(ck, sizeof ck);
     const bool nr = (ts.dsp.active & DSP_NR_ENABLE) != 0, nb = (ts.dsp.active & DSP_NB_ENABLE) != 0;
     const char *nx = nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "";
-    snprintf(sig, sizeof sig, "%d%s|%s|%s|%s", is_vfo_b(), mode_name(), wd, nx, ck);
+    Pmr171UiModes_StripSig(st, sizeof st);
+    snprintf(sig, sizeof sig, "%d%s|%s|%s|%s|%s", is_vfo_b(), mode_name(), wd, nx, ck, st);
     if (!force && strcmp(sig, shown_strip) == 0)
         return;
     memcpy(shown_strip, sig, sizeof sig);
     const uint16_t bg = col(c->strip);
     rect(0, 0, W, 20, bg);
-    const int end = strip_clock(ck, bg);
-    int x = 4;
-    seg(&x, end, is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), bg);
-    seg(&x, end, mode_name(), col(c->amb), bg);
-    seg(&x, end, wd, col(c->fg), bg);
-    seg(&x, end, "AFC off", col(c->dim), bg);   /* UHSDR has no AFC: the mockup's "AFC +0 Hz" would be made up */
-    seg(&x, end, nx, col(c->dim), bg);
+    const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);
+    snprintf(md, sizeof md, "%s%s", mode_name(), Pmr171UiModes_Side());
+    const item_t it[] = {
+        { ts.txrx_mode == TRX_MODE_TX ? "TX" : "", col(c->red), NULL },   /* screens-fix: red TX first while keyed, as the main view's */
+        { is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), NULL },
+        { md, col(c->amb), NULL },
+        { wd, col(c->fg), NULL },
+        { "AFC off", col(c->dim), NULL },   /* UHSDR has no AFC: the mockup's "AFC +0 Hz" would be made up */
+        { nx, col(c->dim), NULL } };
+    static const uint8_t drop[] = { 4, 5 };
+    (void)items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, true);
 }
 /* the VFO line's right: the S-label (sLabel), from UHSDR's S count as the main view's */
 static void dec_sm(bool force)
@@ -308,7 +368,7 @@ static void ft_send(uint8_t what)
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
     const int e = Pmr171Ft8_Send(-1, act, s.odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
-    s.msg = e ? "Send refused: FT8 or FT4 in USB with DIG audio needed"
+    s.msg = e ? "Send refused: FT8 or FT4 with DIG audio needed"
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
 }
 #endif
@@ -321,21 +381,26 @@ static const char *fdv_sub(void) { return fdv_now.sub == 1u ? "700D" : "1600"; }
 static void fdv_strip(bool force)
 {
     const mv_colours_t *c = C();
-    char ck[6], sig[sizeof shown_strip];
+    char ck[6], st[24], sig[sizeof shown_strip];
     Pmr171MainView_ClockText(ck, sizeof ck);
-    const unsigned st3 = fdv_now.tx ? 2u : fdv_now.sync ? 1u : 0u;
-    snprintf(sig, sizeof sig, "F%d%u%u|%s", is_vfo_b(), (unsigned)fdv_now.sub, st3, ck);
+    Pmr171UiModes_StripSig(st, sizeof st);
+    const unsigned st3 = fdv_now.tx || ts.txrx_mode == TRX_MODE_TX ? 2u : fdv_now.sync ? 1u : 0u;   /* screens-fix: TX on any key-up */
+    snprintf(sig, sizeof sig, "F%d%u%u|%s|%s", is_vfo_b(), (unsigned)fdv_now.sub, st3, ck, st);
     if (!force && strcmp(sig, shown_strip) == 0)
         return;
     memcpy(shown_strip, sig, sizeof sig);
     const uint16_t bg = col(c->strip);
     rect(0, 0, W, 20, bg);
-    const int end = strip_clock(ck, bg);
-    int x = 4;
-    seg(&x, end, is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), bg);
-    seg(&x, end, "FreeDV", col(c->amb), bg);
-    seg(&x, end, fdv_sub(), col(c->amb), bg);
-    seg(&x, end, st3 == 2u ? "TX" : st3 ? "SYNC" : "no sync", st3 == 2u ? col(c->red) : st3 ? col(0x5fd16aU) : col(c->dim), bg);
+    const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);
+    char md[12];
+    snprintf(md, sizeof md, "FreeDV%s", Pmr171UiModes_Side());
+    const item_t it[] = {
+        { is_vfo_b() ? "VFO B" : "VFO A", col(c->fg), NULL },
+        { md, col(c->amb), NULL },
+        { fdv_sub(), col(c->amb), NULL },
+        { st3 == 2u ? "TX" : st3 ? "SYNC" : "no sync", st3 == 2u ? col(c->red) : st3 ? col(0x5fd16aU) : col(c->dim), "no sync" } };
+    static const uint8_t drop[] = { 2 };   /* the submode: the status line has it too */
+    (void)items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, true);
 }
 static void fdv_status(bool force)
 {
@@ -343,6 +408,8 @@ static void fdv_status(bool force)
     char b[40], sig[sizeof shown_stats];
     if (fdv_now.tx)
         snprintf(b, sizeof b, "TX  %s  mic", fdv_sub());
+    else if (fdv_now.shut)
+        snprintf(b, sizeof b, "%s can't open: %s", fdv_sub(), fdv_now.shut);
     else
         snprintf(b, sizeof b, "SNR %d dB  BER %u.%02u  %s", fdv_now.snr, fdv_now.ber_x100 / 100u, fdv_now.ber_x100 % 100u, fdv_sub());
     snprintf(sig, sizeof sig, "%u%u%s", (unsigned)fdv_now.sync, (unsigned)s.scroll, b);
@@ -429,18 +496,26 @@ static void ft_strip(const um_slot_t *sl)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->strip);
-    char b[24], ck[6];
+    char b[24], ck[6], md[12], sec[8];
     Pmr171MainView_ClockText(ck, sizeof ck);
     rect(0, 0, W, 20, bg);
-    const int end = strip_clock(ck, bg);   /* the clock at the right; the sort shows in the list's order */
-    int x = 4;
-    seg(&x, end, mode_name(), col(c->amb), bg);
-    fmt_hz(b, sizeof b, (uint32_t)df.tune_new);
-    seg(&x, end, b, col(c->fg), bg);
-    seg(&x, end, "RX", col(c->fg), bg);
-    seg(&x, end, sl->odd ? "odd" : "even", col(c->dim), bg);
-    snprintf(b, sizeof b, "%u s", (unsigned)sl->left_s);
-    seg(&x, end, b, col(c->dim), bg);
+    const int end = Pmr171UiModes_StripRight(strip_clock(ck, bg), bg);   /* the clock at the right, then the volts and the T; the sort shows in the list's order */
+    Pmr171UiModes_StripSig(shown_ftsig, sizeof shown_ftsig);
+    const bool keyed = ts.txrx_mode == TRX_MODE_TX;
+    const uint32_t hz = (uint32_t)df.tune_new;
+    snprintf(md, sizeof md, "%s%s", mode_name(), Pmr171UiModes_Side());
+    snprintf(sec, sizeof sec, "%u s", (unsigned)sl->left_s);
+    fmt_hz(b, sizeof b, hz);
+    const item_t it[] = {
+        { md, col(c->amb), NULL },
+        { b, col(c->fg), NULL },
+        { keyed ? "TX" : "RX", keyed ? col(c->red) : col(c->fg), NULL },   /* screens-fix: TX while the panel sends */
+        { sl->odd ? "odd" : "even", col(c->dim), "even" },
+        { sec, col(c->dim), "15 s" } };
+    static const uint8_t drop[] = { 4, 3 };   /* the bar under the strip shows the slot's time too */
+    if (hz % 1000u == 0u && items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, false) != 0x1Fu)
+        snprintf(b, sizeof b, "%lu.%03lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz / 1000u % 1000u));   /* a whole kHz: without its .000, as JS8's */
+    (void)items(it, sizeof it / sizeof it[0], drop, sizeof drop, end, bg, true);
     shown_s = sl->left_s;
 }
 static void ft_bar(const um_slot_t *sl)
@@ -468,28 +543,40 @@ static void ft_load(void)
     s.lines = ft_n;
     if (s.sel >= ft_n) s.sel = ft_n ? (uint8_t)(ft_n - 1u) : 0u;
 }
-static void ft_list(void)
+static void ft_row(unsigned i)
 {
     const mv_colours_t *c = C();
     const uint16_t bg = col(c->bg);
     const unsigned first = s.sel >= FT_ROWS ? s.sel - (FT_ROWS - 1u) : 0u;
     char b[64];
-    for (unsigned i = 0; i < FT_ROWS; i++)
+    const int y = 38 + (int)i * 16;
+    const unsigned k = first + i;
+    const bool sel = k == s.sel && k < ft_n;
+    rect(0, y, 216, 16, sel ? col(c->amb) : bg);
+    if (k >= ft_n)
     {
-        const int y = 38 + (int)i * 16;
-        const unsigned k = first + i;
-        const bool sel = k == s.sel && k < ft_n;
-        rect(0, y, 216, 16, sel ? col(c->amb) : bg);
-        if (k >= ft_n)
-        {
-            if (k == 0) text(4, y + 13, "No decodes yet", col(c->dim), bg, F11, 0, 210);
-            continue;
-        }
-        const um_ft8_line_t *l = &ft_l[ft_idx[k]];
-        um_ft8_row(b, sizeof b, l);
-        const uint16_t fg = sel ? bg : strncmp(l->text, "CQ ", 3) == 0 ? col(c->amb) : col(c->fg);
-        text(4, y + 13, b, fg, sel ? col(c->amb) : bg, sel ? F11B : F11, 0, 210);
+        if (k == 0) text(4, y + 13, "No decodes yet", col(c->dim), bg, F11, 0, 210);
+        return;
     }
+    const um_ft8_line_t *l = &ft_l[ft_idx[k]];
+    um_ft8_row(b, sizeof b, l);
+    const uint16_t fg = sel ? bg : strncmp(l->text, "CQ ", 3) == 0 ? col(c->amb) : col(c->fg);
+    text(4, y + 13, b, fg, sel ? col(c->amb) : bg, sel ? F11B : F11, 0, 210);
+}
+static void ft_list(void)
+{
+    const uint32_t t0 = HAL_GetTick();
+    for (unsigned i = 0; i < FT_ROWS; i++)
+        ft_row(i);
+    ft_row_next = FT_ROWS;   /* all drawn: any staged redraw is done */
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_list_ms, &pmr171_linkdiag.ft_list_n, t0);
+}
+/* ft8-stall-2: a list redraw a row a pass (Pmr171UiModes_Poll), so no pass while keyed draws all ten. New decodes
+ * always; a key's move only while keyed or tuning, in receive it draws at once as before */
+static void ft_list_staged(void) { ft_row_next = 0; }
+static void ft_list_key(void)
+{
+    if (Pmr171TxRefuse_Keyed()) ft_list_staged(); else ft_list();
 }
 static void ft_tx(void)
 {
@@ -519,9 +606,12 @@ static void draw(void)
     const mv_colours_t *c = C();
     if (c == NULL)
         return;
+    const uint32_t t0 = HAL_GetTick();
+    ft_row_next = FT_ROWS;   /* ft8-stall-2: the whole screen, so no staged rows over another mode's screen */
     rect(0, 0, W, 240, col(c->bg));
     if (s.home == UM_H_TEXT) draw_dec(); else if (s.home == UM_H_FDV) draw_fdv(); else if (Pmr171Js8Ui_On()) Pmr171Js8Ui_Draw(s.sel, s.sort); else if (Pmr171WsprUi_On()) Pmr171WsprUi_Draw(s.sel); else draw_ft8();
     bar_draw();
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_draw_ms, &pmr171_linkdiag.ft_draw_n, t0);
 }
 static void open_screen(void)
 {
@@ -532,12 +622,17 @@ static void open_screen(void)
     bar_on = true;   /* labelsOn: the key line for 5 s from the key that opened it */
     bar_ms = UK_BAR_MS;
     if (pend_msg != NULL) { s.msg = pend_msg; pend_msg = NULL; }   /* owner-asks: the pick's note, seen over the screen */
+    const uint32_t t0 = HAL_GetTick();
     draw();   /* its first fill waits out any panel DMA run (the driver's CS wait) */
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_open_ms, &pmr171_linkdiag.ft_open_n, t0);
 }
 static void close_screen(void)
 {
+    const uint32_t t0 = HAL_GetTick();
     up = false;
+    ft_row_next = FT_ROWS;
     Pmr171UiKeys_UncoverClear(0, (uint16_t)W);   /* linked-off-2: the clear and the main view's parts a pass each */
+    Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_close_ms, &pmr171_linkdiag.ft_close_n, t0);
 }
 void Pmr171UiModes_Cover(void)
 {
@@ -569,7 +664,16 @@ void Pmr171UiModes_Char(char c)
     rq_h = n;
 }
 bool Pmr171UiModes_Up(void) { return up; }
+void Pmr171UiModes_AlertDraw(void) { if (up && C() != NULL) msg_draw(); }
+bool Pmr171UiModes_ShowsTx(void)
+{
+    uint8_t r, f, n;
+    const char *t;
+    bool a;
+    return s.home == UM_H_FDV ? fdv_now.tx : Pmr171Js8Ui_On() && Pmr171Js8_TxView(&r, &f, &n, &t, &a);
+}
 void Pmr171UiModes_Note(const char *msg) { pend_msg = msg; }
+void Pmr171UiModes_Redraw(void) { if (up) draw(); }   /* screens-fix: after a note over it */
 const char *Pmr171UiModes_Msg(void) { return s.msg; }
 bool Pmr171UiModes_TakesTurn(void) { return up && s.home == UM_H_FT8 && !Pmr171UiApps_Up(); }
 
@@ -586,6 +690,20 @@ bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
     if (s.home == UM_H_FDV) s.max_scroll = fdv.n > FDV_ROWS ? (uint8_t)(fdv.n - FDV_ROWS) : 0u;
     s.lines = Pmr171Js8Ui_On() ? (uint8_t)Pmr171Js8Ui_Lines() : Pmr171WsprUi_On() ? (uint8_t)Pmr171WsprUi_Lines() : ft_n;   /* WSPR: sel is the top row shown */
     s.knob_tunes = (uint8_t)(s.home == UM_H_FT8 && Pmr171WsprUi_On());
+#ifndef PMR171_RX_ONLY
+    if (s.home == UM_H_FT8 && Pmr171Js8Ui_On())   /* js8-keypad: writing and sending on the radio */
+    {
+        const char *m = NULL;
+        if (Pmr171Js8Ui_Key(key, is_long, arg, s.sel, s.sort, &m))
+        {
+            s.msg = m;
+            bar_on = true;
+            bar_ms = UK_BAR_MS;
+            bar_draw();
+            return false;
+        }
+    }
+#endif
     const uint8_t sort_was = s.sort, odd_was = s.odd;
     const um_out_t o = um_press(&s, key, is_long, arg);
     if (s.odd != odd_was && Pmr171Js8Ui_On()) { s.odd = odd_was; s.msg = "JS8 has no even or odd slots"; }   /* A/B: FT8's */
@@ -604,9 +722,9 @@ bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
     case UM_A_LIST: case UM_A_SEL:
         if (s.home == UM_H_FT8 && Pmr171Js8Ui_On()) { Pmr171Js8Ui_List(s.sel, s.sort); break; }
         if (s.home == UM_H_FT8 && Pmr171WsprUi_On()) { Pmr171WsprUi_List(s.sel); break; }
-        if (o.act == UM_A_SEL) { ft_list(); break; }
+        if (o.act == UM_A_SEL) { ft_list_key(); break; }
         if (s.sort != sort_was) { um_ft8_order(ft_l, ft_n, s.sort, ft_idx); const um_slot_t sl = slot_now(); ft_strip(&sl); }
-        ft_list();
+        ft_list_key();
         break;
 #ifndef PMR171_RX_ONLY
     case UM_A_SEND: ft_send(o.send); break;
@@ -668,6 +786,7 @@ void Pmr171UiModes_Poll(bool home_free)
     if (m != mode_was || Pmr171Js8Ui_On() != js8_was || Pmr171WsprUi_On() != wspr_was)
     {
         mode_was = m;
+        if (js8_was && !Pmr171Js8Ui_On()) Pmr171Js8Ui_Closed();   /* an app or MODE turned JS8 off with a message being written */
         js8_was = Pmr171Js8Ui_On();
         wspr_was = Pmr171WsprUi_On();
         um_set_mode(&s, m);
@@ -676,16 +795,28 @@ void Pmr171UiModes_Poll(bool home_free)
         shown_stats[0] = 0;
         if (up)
         {
-            if (s.home == UM_H_MAIN) close_screen(); else draw();
+            if (s.home == UM_H_MAIN || Pmr171TxRefuse_Keyed()) close_screen(); else draw();   /* ft8-stall-3: keyed, no whole-screen draw; the open below draws it at receive */
         }
     }
     drain();
-    if (!up && s.home != UM_H_MAIN && home_free && C() != NULL)
-        open_screen();   /* the mode's home: at a mode change, and back from the apps or a list */
+    if (!up && s.home != UM_H_MAIN && home_free && C() != NULL && !Pmr171TxRefuse_Keyed())
+        open_screen();   /* ft8-stall-2: never while keyed (back from the apps during a send): its whole-screen draw waits for receive */   /* the mode's home: at a mode change, and back from the apps or a list */
     if (!up && s.home == UM_H_MAIN)
         pend_msg = NULL;   /* no screen of its own: the main view's key line said it */
     if (!up)
         return;
+    if (ft_row_next < FT_ROWS)   /* ft8-stall-2: the staged list redraw, a row a pass, on the FT8 list only (JS8's: Pmr171Js8Ui_Step) */
+    {
+        if (s.home == UM_H_FT8 && !Pmr171Js8Ui_On() && !Pmr171WsprUi_On())
+        {
+            const uint32_t t0 = HAL_GetTick();
+            ft_row(um_stage_row(ft_row_next++, s.sel >= FT_ROWS ? FT_ROWS - 1u : s.sel, FT_ROWS));   /* ft8-stall-5: the selected row first, so the row ENC answers shows on the first pass */
+            Pmr171LinkDiag_Span(&pmr171_linkdiag.ft_list_ms, &pmr171_linkdiag.ft_list_n, t0);
+        }
+        else
+            ft_row_next = FT_ROWS;
+    }
+    Pmr171Js8Ui_Step(s.home == UM_H_FT8 && Pmr171Js8Ui_On());   /* ft8-stall-5: JS8's staged list, a row a pass */
     if (pend_msg != NULL)   /* the screen was up already (the same mode picked again) */
     {
         s.msg = pend_msg;
@@ -745,11 +876,14 @@ void Pmr171UiModes_Poll(bool home_free)
     {
         const uint16_t ln = Pmr171Js8Ui_LineN();
         (void)Pmr171Js8Ui_Tick(s.sel, s.sort);
-        if (s.msg && Pmr171Js8Ui_LineN() != ln) msg_draw();   /* new decodes or a TX change redrew the line under a key's message: the message stays its time */
+        if (Pmr171Js8Ui_BarStale()) bar_draw();   /* js8-keypad: a message started, went on or ended */
+        if (msg_shown && Pmr171Js8Ui_LineN() != ln) msg_draw();   /* new decodes or a TX change redrew the line under a key's message: the message stays its time */
         return;
     }
     const um_slot_t sl = slot_now();
-    if (sl.left_s != shown_s) ft_strip(&sl);
+    char st[24];
+    Pmr171UiModes_StripSig(st, sizeof st);
+    if (sl.left_s != shown_s || strcmp(st, shown_ftsig) != 0) ft_strip(&sl);
     if ((uint16_t)(W * sl.permille / 1000) != shown_bar) ft_bar(&sl);
     int n;
     uint32_t gen;
@@ -757,6 +891,6 @@ void Pmr171UiModes_Poll(bool home_free)
     if (gen != ft_gen)
     {
         ft_load();
-        ft_list();
+        ft_list_staged();   /* ft8-stall-2: a row a pass from the next, not all ten in this one */
     }
 }

@@ -287,7 +287,7 @@ static const p171_glyph_t p171_font_13_glyph[102] P171_FONT_BANK2 =
     { 0, 3, 8, 8, 2729 },   /* U+25C0 */
 };
 static const uint16_t p171_font_13_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_13 = { 14, 11, 125, 32, 95, 7, p171_font_13_extra, p171_font_13_glyph, p171_font_13_data };
+static const p171_font_t p171_font_13 = { 14, 11, 125, 32, 95, 7, 0, p171_font_13_extra, p171_font_13_glyph, p171_font_13_data };
 
 /* 14 px, weight 400: cell 16 rows, advance 8.375 px */
 static const uint8_t p171_font_14_data[3485] P171_FONT_BANK2 =
@@ -617,7 +617,7 @@ static const p171_glyph_t p171_font_14_glyph[102] P171_FONT_BANK2 =
     { 0, 5, 8, 8, 3453 },   /* U+25C0 */
 };
 static const uint16_t p171_font_14_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_14 = { 16, 13, 134, 32, 95, 7, p171_font_14_extra, p171_font_14_glyph, p171_font_14_data };
+static const p171_font_t p171_font_14 = { 16, 13, 134, 32, 95, 7, 0, p171_font_14_extra, p171_font_14_glyph, p171_font_14_data };
 
 /* 14 px, weight 600: cell 15 rows, advance 8.375 px */
 static const uint8_t p171_font_14b_data[3659] P171_FONT_BANK2 =
@@ -958,8 +958,9 @@ static const p171_glyph_t p171_font_14b_glyph[102] P171_FONT_BANK2 =
     { 0, 4, 8, 8, 3627 },   /* U+25C0 */
 };
 static const uint16_t p171_font_14b_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_14b = { 15, 12, 134, 32, 95, 7, p171_font_14b_extra, p171_font_14b_glyph, p171_font_14b_data };
+static const p171_font_t p171_font_14b = { 15, 12, 134, 32, 95, 7, 0, p171_font_14b_extra, p171_font_14b_glyph, p171_font_14b_data };
 
+#ifdef P171_FONT_RAW   /* the source of pmr171_font_big.c (tools/fonts/pack_big_fonts.py) */
 /* 28 px, weight 600: cell 30 rows, advance 16.8125 px */
 static const uint8_t p171_font_28b_data[12847] P171_FONT_BANK2 =
 {
@@ -1873,7 +1874,8 @@ static const p171_glyph_t p171_font_28b_glyph[102] P171_FONT_BANK2 =
     { 0, 7, 17, 17, 12702 },   /* U+25C0 */
 };
 static const uint16_t p171_font_28b_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_28b = { 30, 24, 269, 32, 95, 7, p171_font_28b_extra, p171_font_28b_glyph, p171_font_28b_data };
+const p171_font_t p171_font_28b_raw = { 30, 24, 269, 32, 95, 7, 0, p171_font_28b_extra, p171_font_28b_glyph, p171_font_28b_data };
+#endif
 
 /* 17 px, weight 600: cell 17 rows, advance 10.1875 px */
 static const uint8_t p171_font_17b_data[4846] P171_FONT_BANK2 =
@@ -2288,8 +2290,9 @@ static const p171_glyph_t p171_font_17b_glyph[102] P171_FONT_BANK2 =
     { 0, 4, 10, 10, 4796 },   /* U+25C0 */
 };
 static const uint16_t p171_font_17b_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_17b = { 17, 14, 163, 32, 95, 7, p171_font_17b_extra, p171_font_17b_glyph, p171_font_17b_data };
+static const p171_font_t p171_font_17b = { 17, 14, 163, 32, 95, 7, 0, p171_font_17b_extra, p171_font_17b_glyph, p171_font_17b_data };
 
+#ifdef P171_FONT_RAW   /* the source of pmr171_font_big.c (tools/fonts/pack_big_fonts.py) */
 /* 53 px, weight 600: cell 51 rows, advance 31.8125 px */
 static const uint8_t p171_font_53b_data[12631] P171_FONT_BANK2 =
 {
@@ -3120,7 +3123,8 @@ static const p171_glyph_t p171_font_53b_glyph[32] P171_FONT_BANK2 =
     { 3, 5, 25, 39, 12143 },   /* '?' */
 };
 static const uint16_t p171_font_53b_extra[1] = { 0 };
-static const p171_font_t p171_font_53b = { 51, 43, 509, 32, 32, 0, p171_font_53b_extra, p171_font_53b_glyph, p171_font_53b_data };
+const p171_font_t p171_font_53b_raw = { 51, 43, 509, 32, 32, 0, 0, p171_font_53b_extra, p171_font_53b_glyph, p171_font_53b_data };
+#endif
 
 /* 16 px, weight 400: cell 18 rows, advance 9.625 px */
 static const uint8_t p171_font_16_data[4346] P171_FONT_BANK2 =
@@ -3504,7 +3508,7 @@ static const p171_glyph_t p171_font_16_glyph[102] P171_FONT_BANK2 =
     { 0, 4, 10, 10, 4296 },   /* U+25C0 */
 };
 static const uint16_t p171_font_16_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_16 = { 18, 14, 154, 32, 95, 7, p171_font_16_extra, p171_font_16_glyph, p171_font_16_data };
+static const p171_font_t p171_font_16 = { 18, 14, 154, 32, 95, 7, 0, p171_font_16_extra, p171_font_16_glyph, p171_font_16_data };
 
 /* 16 px, weight 600: cell 17 rows, advance 9.625 px */
 static const uint8_t p171_font_16b_data[4632] P171_FONT_BANK2 =
@@ -3906,7 +3910,7 @@ static const p171_glyph_t p171_font_16b_glyph[102] P171_FONT_BANK2 =
     { 0, 4, 10, 10, 4582 },   /* U+25C0 */
 };
 static const uint16_t p171_font_16b_extra[7] = { 0x2014, 0x2026, 0x203A, 0x25B2, 0x25B6, 0x25BC, 0x25C0 };
-static const p171_font_t p171_font_16b = { 17, 14, 154, 32, 95, 7, p171_font_16b_extra, p171_font_16b_glyph, p171_font_16b_data };
+static const p171_font_t p171_font_16b = { 17, 14, 154, 32, 95, 7, 0, p171_font_16b_extra, p171_font_16b_glyph, p171_font_16b_data };
 
 const p171_font_t* const p171_fonts[P171_FONT_COUNT] =
 {

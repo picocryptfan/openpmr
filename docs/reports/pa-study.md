@@ -4,7 +4,7 @@ Brief `docs/briefs/pa-study.md`. Static only: the SWD dump's app through `tools/
 ## 1. The stock's logic, per band
 - New here, the stock's own labels. Menu descriptors (16 bytes: parent, kind, number, id, label; label pointers at `0x080e522c`, `0x080e525c`, `0x080e526c`): 132 "CW PA Bias (If >0 )", 133 "PA Bias", 134 "PRE PA Bias". The menu switch `0x08040280` (cases 0-253) sends 133 to `0x08042780`: edits `ts+0x22` (`0x2405d3c2`) 0-70, marks it under 20, re-runs the channel 1 routine `0x08045590` on a change. 134 goes to `0x080427e4`: edits `ts+0x23` (`0x2405d3c3`) 0-50, marks it under 20, re-runs the HF channel 2 routine `0x08045f54`. Both are editable only keyed or tuning (`ts+0xaf` = 1 or `ts+0x5a`), as UHSDR's PA bias item (fork `ui_menu.c:2277`, max 115, mark under 20). High for the code; that the descriptor number is the case number: medium (UHSDR's design, and case 133 matches UHSDR's PA bias item).
 - So HF DAC1 channel 2 (PA5) follows the byte the stock names "PRE PA Bias". The name is the stock's; whether PA5 reaches a gate is not known.
-- "PA Bias" `ts+0x22`: the decoded channel 1 rule reads no `ts+0x22` (no `ldrb #0x22` in `0x08045000`-`0x08047800`; `0x08045590` reads `ts+0x27` only). Its reader and its loader: not traced. UHSDR loads its PA bias from id 7.
+- "PA Bias" `ts+0x22`: the decoded channel 1 rule reads no `ts+0x22` (no `ldrb #0x22` in `0x08045000`-`0x08047800`; `0x08045590` reads `ts+0x27` only). Its reader and its loader: not traced here. UHSDR loads its PA bias from id 7; V3.7.6 does too, sets it to 40 in the start-up defaults and from PRE PA Bias at each range switch, and reads it only in menu 133 (`stock-376-pa-bias.md`).
 
 | Input | Where, from | Range |
 |---|---|---|
@@ -50,7 +50,7 @@ Brief `docs/briefs/pa-study.md`. Static only: the SWD dump's app through `tools/
 | DAC formula and inputs | known, static (high) | a keyed VHF/UHF read (tx-cal-2) |
 | HF ch2 follows "PRE PA Bias" | known for the code; mapping medium | none needed for the code |
 | Role of each DAC channel at the PA | not known | forward watts at two values |
-| `ts+0x22` "PA Bias" reader, loader | not known | static trace (one job) |
+| `ts+0x22` "PA Bias" reader, loader | V3.7.6, static: store id 7; read only by menu 133 (`stock-376-pa-bias.md`) | none needed for the code |
 | PA parts | HF: an RD06HHF1 driving a push-pull RD15HVF1 pair, known from the photos we have (a collaborator's unit, 16 Dec 2026; the corrected teardown); VHF/UHF finals not known | done for HF (the owner, 21 Dec 2026: no more PA photos) |
 | Datasheet figures | not known | the PDFs saved by hand |
 | PA supply | not known | meter at the drain feed, receive only |
@@ -61,7 +61,7 @@ Brief `docs/briefs/pa-study.md`. Static only: the SWD dump's app through `tools/
 | Filter and relay ratings | not known | photos of relays and toroids; datasheets |
 
 ## 6. Recommendation: the user PA bias settings' bounds
-Start from the radio's own EEPROM values and keep the stock's ranges: PRE PA Bias 0-50 on range 0 and 0-30 on range 1; T[i] 0-220; L[i] 0-100; `ts+0x27` 33-38; the DAC caps 250 (200 on range 1); f at most 0.55. Leave "PA Bias" (`ts+0x22`) read-only until its reader is traced. Nothing past the stock's ranges until §5's photos and datasheets settle the parts. The watt limit and every protection hold in every case.
+Start from the radio's own EEPROM values and keep the stock's ranges: PRE PA Bias 0-50 on range 0 and 0-30 on range 1; T[i] 0-220; L[i] 0-100; `ts+0x27` 33-38; the DAC caps 250 (200 on range 1); f at most 0.55. Leave "PA Bias" (`ts+0x22`) read-only: in V3.7.6 only menu 133 reads it (`stock-376-pa-bias.md`). Nothing past the stock's ranges until §5's photos and datasheets settle the parts. The watt limit and every protection hold in every case.
 
 ## Next
-The datasheet PDFs saved by hand, then a static job for `ts+0x22` (row 54).
+The datasheet PDFs saved by hand (the static job for `ts+0x22`, row 54, is done: `stock-376-pa-bias.md`).

@@ -44,7 +44,7 @@ The rule over every choice here (the owner, 5 Dec 2026): "Make it seamless for t
 | 64 | TCI for SDR programs (compatibility) | a page can't listen on a port | a TCI server in the app, later; not on the route to done |
 | none | the phone as microphone or GPS over the LAN | no secure context on `http://` | the app's page is a secure context and reaches the radio through native code |
 
-- CORS fallback: rows 16 (WSPRnet upload), 41 (TLEs), 49 (solar data), 52 (POTA, SOTA, WWFF), 54 (Open Repeater) and reading spots in 46 run in the page where the site allows it, and through the app's fetch where it doesn't.
+- CORS fallback: rows 16 (WSPRnet upload), 41 (TLEs), 49 (solar data), 52 (POTA, WWFF; SOTA left out), 54 (Open Repeater) and reading spots in 46 run in the page where the site allows it, and through the app's fetch where it doesn't.
 - Row 35 (Winlink) needs the app only for the internet route to Winlink's servers, which is telnet (M); its radio route is a page's. Row 28 names iOS by our app: it waits, since iOS uses the LAN page (roadmap 52).
 - A page alone is enough for every other `radio + web app` row, on a Web Serial browser or the LAN page: 5, 10, 14, 15, 20, 23, 26, 28, 35, 37, 38, 40, 43, 47, 58 (Web Serial, desktop), 62, 63, 68, 71, and 41, 49, 52, 54 where CORS allows. Built so far: 63 (untested on the radio); 54 and 71 are in progress. The status column is the record.
 

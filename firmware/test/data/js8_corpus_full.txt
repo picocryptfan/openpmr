@@ -32,7 +32,7 @@
 3	189	1:-+1eM8ud05++	0:yZkQe0eR8WM1	2:tURTkuFNZJF+
 2	125	1:r076Kj3Rhd2+	2:yuEsUhyw5CV+
 2	113	1:+eksSJW2e0eQ	2:xiOZl72V++++
-4	209	1:usKrVdGlS78d	0:fw7vnUNIGJkF	0:xhs6L3Oih+++	2:usuK++++++++
+3	185	1:usKrVdGlS78d	0:mOHuvreM++++	2:tcNXKDYonjmf
 3	150	1:tf+53Vqxt8t+	0:ye-Puo3i5mf+	2:wNFaV+++++++
 3	148	1:qxgIrPu4AJOP	0:y9OSi9Ntql++	2:tlRG++++++++
 3	153	1:wqA6mzbwbGr+	0:tYdF3kbuykM5	2:thnF++++++++
@@ -53,12 +53,12 @@
 3	159	1:ztvEv44P3MF+	0:tUe7TDUPV1WM	2:tZwSp+++++++
 3	184	1:tlje4DfWMEf3	0:sbVEyqDcOMf+	2:vXO63U+f3+++
 4	234	1:ucSr8YGI6z17	0:qBwLeODmFHeQ	0:wmxnSaXhaSp+	2:xCySwd++++++
-3	190	1:+eksSJW3diXh	0:eOK+EBoxvC6B	2:uTHb4Xjs9+++
+3	166	1:+eksSJW3diXh	0:m4jZnphGj+++	2:xhiH3RiJ++++
 3	152	1:udAmQ6bgAA++	0:tyqDYUQPOd05	2:tYxC++++++++
 4	217	1:tVAnA6xeNY3l	0:qtsoNEormzWV	0:uQ83XUzjA6l+	2:tnyK++++++++
 3	157	1:tZWn9fYPeA6l	0:tXyy9N+Hry0V	2:uRyaV+++++++
 2	115	1:xVvaS+GNvpGr	2:-ilEVgWZ++++
-3	186	1:Y-Pk9vveVxND	0:o20ueQxrYUfJ	2:uRF90sx4++++
+3	164	1:u0XplSZ+nl++	0:uYGGrth4zIeQ	2:vv86tOd+++++
 3	165	1:uWCmg6ppN4mR	0:tWaDh3kyUo6l	2:-bO78+++++++
 2	114	1:vvCGMhQ1js9+	2:uR63Va+8d+++
 3	150	1:vaTO26ppPj3N	0:yixktU93QmR+	2:uUoF++++++++
@@ -81,11 +81,11 @@
 2	139	1:+yhtphdSRqK9	2:uQe-nEb8DuuJ
 3	144	1:ubrn6ZGqHZl+	0:tloGsTfed05+	2:uwpF++++++++
 3	158	1:-beZl4GM7X3+	0:uQHpEb3Qs3YC	2:plZiV+++++++
-4	222	1:gJNHnxuUQI2F	0:ulgWeZugGKf+	0:yLXeQyurykXl	2:x1T0V+++++++
+4	208	1:s069m1UOqx++	0:tru28-Aa5AnJ	0:yD3Nd6lbqEmF	2:xe3+++++++++
 3	168	1:tlTIXhyuyuB+	0:xFUGQ6zXSdkI	2:+uQXGX++++++
 3	190	1:+yj+dDGsDbB+	0:yuDWa61l8D3N	2:wlpYS0NlTG++
 3	138	1:tZWp7jUzrB++	0:tYKpbiXlKj++	2:yhO4++++++++
-4	217	1:j06wED+WhFDe	0:ulFzaDlPIXed	0:p7UBTksVwM++	2:zUoF++++++++
+3	191	1:tkaYS0ShWl++	0:zZnGszbA6YCT	2:tYtRjd-bwzaV
 3	140	1:xkiRBXGtT2++	0:ziyRvUSxvN1V	2:-iZ+++++++++
 2	124	1:+lrouNrpxmt+	2:+uV-MiIyKvd+
 3	172	1:-ShgQzqdAEPR	0:+lrGrEKttrh+	2:+yRzqo9+++++
@@ -114,13 +114,13 @@
 3	175	1:-omxBgXh7PW7	0:tZdL3OiisygV	2:uRMStU8+++++
 2	133	1:tc92PmMPuvrl	2:ulHl5mlB3TYV
 4	218	1:tUuQvYM1uvrF	0:uR5bcubaDV++	0:twVfCT9zmR++	2:tZWzNkP+++++
-3	179	1:Xm4UKRJ2r0n2	0:qBkkraDYol++	2:vsx53NYuK+++
+3	181	1:zug6kebiV+++	0:tURTg5tNQo6l	2:uiixTYXhnSAV
 3	187	1:tbyJikg6kPrF	0:xCxpRiXiML++	2:uvy93Phrxn7+
 4	216	1:zh2mY3MPtctO	0:uR5bZgWaDV++	0:--VH3N0OUM5+	2:tZkWZ+++++++
 4	208	1:thkEw0MnuvrF	0:uR5bZ7XKDV++	0:zkV13QpKYE++	2:-XF-9+++++++
 3	190	1:vrnqG5WUETJ+	0:uR5bYdWaDdN6	2:uVZGrm6Sn7++
 4	225	1:tnvQw3MPuvrF	0:uR5bYfyKDV++	0:-pt93NYuNk34	2:t07ef3++++++
-3	193	1:YXrdp4tm32L7	0:uDQeR5bZDTJ+	2:uRdPRSiEVvd+
+3	182	1:tvzFY8DW7+++	0:tURTaDYonckf	2:uRdPRSiEVvd+
 4	211	1:tVQIzPev92C4	0:tZdL3OiiPzaV	0:uRaqv+SQ6l++	2:tkLF++++++++
 3	191	1:ugnoAIO9tctO	0:uR5bjxSaDV++	2:xxi13TsA3l4V
 3	157	1:-eTpfxKvhO++	0:tZdL3Oijoz6V	2:uRlN37++++++
@@ -140,24 +140,24 @@
 2	123	1:tYuM+5XoGr++	2:vpacM9m1pS0+
 2	75	1:qDdEIPVqj+++	2:tru0++++++++
 2	114	1:tru2XineeQ++	2:zbrlnJBTmF++
-3	145	1:iI3YGUuvOHFo	0:tH3OiiRTcXh+	2:v8++++++++++
-3	142	1:iI3tKUuv29-N	0:tH3OiiRN6Xh+	2:v8++++++++++
-3	168	1:iI3x+flSImfl	0:tfaDGikHveQ+	2:uiiR7CV+++++
-3	200	1:iI3J-cznkLnD	0:iy-hs+kwEDBN	2:y+6GsBB4V0d+
+3	150	1:tuhyL-R8WM1+	0:tZdL3OiiRTcV	2:uR97++++++++
+3	145	1:tuiEL-R9B0++	0:tZdL3OiiRN6V	2:uR97++++++++
+3	178	1:tuioOHNvi0jZ	0:tZdL3KBBaUP+	2:uR5bZOvZ++++
+3	194	1:tuh32A+DLId+	0:tkHQ24cM9m1V	2:xhlL3OiiHy2V
 3	144	1:tuhwj-Qv7DO7	0:tURTaDdEI+++	2:tVDO++++++++
 3	156	1:t12eR-OuzmR+	0:ii8dvnHGSxIN	2:rOR1F+++++++
 3	195	1:zbro85WUETJ+	0:uR8WM1uvrGr+	2:+fQ6m2pEysx7
-3	172	1:YnDGCGznomYR	0:tfaD+nvPtwNQ	2:yiCned++++++
-3	174	1:ii8dvnUubYQZ	0:uDQeRz4Xl-D+	2:yixmFU8+++++
+3	192	1:u1PdURThysHF	0:mM1uvrGt+6++	2:yixzBjomp6YV
+3	189	1:v42mF7Ej-R07	0:xCxpRiXlqI6l	2:+yUMTu7l4V++
 3	148	1:wScWmRw+dt1l	0:vZbppgXiVwN+	2:u+bF++++++++
 2	131	1:u+qn+BgyN9B0	2:oxPnE0DvbYV+
 3	187	1:yZpcM9m1YfA+	0:tvpGsILvBPWt	2:qBUluT+tAV++
 3	195	1:xhlMPOd06AaZ	0:uQGTckWllIP+	2:uRMStB3yFwd+
 2	130	1:twjN+3BM9xIl	2:yi9RWiKxQTZ+
 3	193	1:-aA5YS0OV6Gr	0:v42mF7EhGEn+	2:uRVrYn7Uu4++
-3	206	1:yZkRqWXiY1O7	0:ZyuzLTR-wQJ7	2:xhNraDYonjsX
+3	198	1:yZkRqWXiY1O7	0:tZdLeAd4cML+	2:xpy53OiiRTeV
 3	161	1:xj+Rk3Baqiot	0:nE0Dxc2XlIj3	2:s++2V+++++++
-3	187	1:iJyykykwE9Vt	0:pEHaDKU7XB++	2:vXrGthBTPW7+
+3	173	1:xge6XOd05+++	0:thCL3L7XuI++	2:vXrGthBTPW7+
 3	149	1:up0vPwjqrTAV	0:uQmwSffbYS0N	2:-qZ+++++++++
 3	147	1:tZWnldYz7ToT	0:qDg8H3Tr8ZmH	2:pF++++++++++
 3	151	1:uUrYE-yo6l++	0:gmtluhUJkYQM	2:oEQIF+++++++
@@ -189,7 +189,7 @@
 3	145	1:tnnb+9ui8I++	0:+uRkA6+Wudcl	2:uU4F++++++++
 2	123	1:vt6rk7djAXfN	2:tYdCXKbdnF++
 3	146	1:tGGSPI-pLxPN	0:+uOd06loyM++	2:-c4F++++++++
-3	159	1:j77tM18zP5vH	0:+GNDm+QI6fV+	2:td0e4+++++++
+3	163	1:nE0Bzx-smOf+	0:x2XfSt3zf8Qb	2:td0e4+++++++
 3	183	1:-eSJZTTuMPR+	0:tZWltlxR1Yh0	2:uQ-lvtp3F+++
 3	158	1:tgv69m1wXl++	0:zTuL3NSBl6Ir	2:qDVNyp++++++
 2	127	1:tYs+utU+Bq5C	2:rYS0N+Hzf7++
@@ -241,12 +241,12 @@
 2	132	1:u1W7ZdMXhkr+	2:zuaDZVAXTQvd
 2	126	1:u1W7ZdMXfVmR	2:utol5EUgnZ++
 3	161	1:tdZxPrOXuvrF	0:uQu0eQPTmL++	2:ttfFrAV+++++
-3	143	1:jcURbWK+EBet	0:o3J5mjva4DV+	2:+eZ+++++++++
+3	145	1:tgbo85iUETR+	0:tVofYuMyo26l	2:+eZ+++++++++
 3	141	1:zW+-Fd69m1V+	0:tmlM4JW2e0t+	2:uobF++++++++
 3	151	1:r076Kj3P42mF	0:r053VuPOtol+	2:tYdC++++++++
 3	187	1:t0bm8XltxN++	0:txpGruuBe8DZ	2:o3CiJW2xlOd+
 3	165	1:ujaD4u0lhyj+	0:tgS6zUD2nE0B	2:xlrvHd++++++
-3	162	1:i+vkZFNb4qcr	0:rAWxzveRz5V+	2:zi-nQd++++++
+3	145	1:td7Ex-L3Il++	0:+lsltcXlqNRE	2:zYrF++++++++
 2	116	1:t0Hm4XgTo7An	2:pniCXlqH++++
 2	123	1:yUy13K-wHE0B	2:voslX8RyaV++
 2	112	1:+akILtyaDUE2	2:zsLGsx4+++++
@@ -268,7 +268,7 @@
 2	117	1:uU4xEd4Uu6++	2:wSqDUwB6-H++
 2	134	1:tnnsUdFraXh+	2:tYdEXhtHT-RG
 3	133	1:v+Kmy9GsvM++	0:wSqDU8Edy2++	2:xWZ+++++++++
-3	163	1:Yuc29wYIhNDZ	0:t4o6s31I2bOf	2:yFFYV+++++++
+3	153	1:u07BEGTmL+++	0:ttfD3R1Wf1Id	2:yLXvyJ++++++
 2	128	1:-b8Zt2ttfD3N	2:yL8ALYiFFYV+
 2	127	1:-b8Zt1ttfD3N	2:xWKWi5mUV4++
 3	139	1:-b8Zs35llIP+	0:uROCD8BWM3V+	2:vyJ+++++++++
@@ -280,7 +280,7 @@
 2	128	1:-b8ZubzwJGr+	2:xXaWjbWmy-9+
 2	121	1:xqhxqd-BQ8x+	2:uxMGrvgi21++
 2	120	1:mDGs9nfbub++	2:ttfD3UWVL17+
-3	202	1:Zj1y1lxkZYFx	0:t5TPfeR9Nkg2	2:yH3NTyBVp87+
+3	176	1:ycN6POd05+++	0:xgy53PAzrGSG	2:uQxlXR-P0+++
 2	103	1:t-tilRAeRFq5	2:t10yz3++++++
 2	119	1:tnwBsoj-SqDV	2:tTyBbddi0+++
 2	129	1:zqCEL-SqDbt0	2:uR5MFB36Sf++
@@ -312,7 +312,7 @@
 3	136	1:+yhnJdxceQ++	0:tY8FWNy4DV++	2:tVhC++++++++
 2	128	1:+yUMV9Y5t1N+	2:ty4DTwilx5WV
 2	99	1:vmEJ4BmqDwVA	2:-iDQ1+++++++
-3	147	1:WvHuWXzeVxMj	0:qATJRWKDKT++	2:tpcF++++++++
+3	128	1:t-5fYQR+ZV++	0:yc8NS2XgZl++	2:tpcF++++++++
 2	120	1:vqlGsmsUsuD+	2:y3YSNXyBId++
 3	152	1:yxo+BjxvI+++	0:-gwEzoiJW2++	2:ysv7Jm9+++++
 3	150	1:nE0ETvVbsl++	0:--KGsx7k3W3+	2:x0ySwd++++++
@@ -323,7 +323,7 @@
 2	128	1:tYuNb6XgSfh+	2:th1cM9m1Yf8+
 3	176	1:tYuNk34u0l++	0:vZbGsiEXh+++	2:uTyj4DoOXTmP
 3	173	1:tYuNk34u0l++	0:vlJGsiEXkp17	2:uQyH1xDXd+++
-3	179	1:XpFFwI3zReun	0:oC6zQu8R5bV+	2:ush93TYsF+++
+3	166	1:tYuNk34u0l++	0:v+ZlMk26nPN+	2:ush93TYsF+++
 3	181	1:tYuNk34u0l++	0:vpmlMk26nPN+	2:uUy53M4NNUX+
 3	157	1:tYuNk34u0l++	0:tkPvKDYonBuH	2:uRzmwd++++++
 3	153	1:tYuNk34u0l++	0:xUozONte93N+	2:xxsmxcV+++++

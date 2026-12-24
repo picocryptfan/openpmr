@@ -29,9 +29,12 @@ int keyslot_set(const struct keyslot_io *io, uint8_t slot, const uint8_t *net, s
     if (net_len)
         memcpy(rec + 4, net, net_len);
     memcpy(rec + 16, master, 32);
-    const int r = io->put(io->ctx, slot, rec);
+    uint8_t back[KEYSLOT_REC];               /* stored only when it reads back as given (sec-fixes-1) */
+    const bool ok = io->put(io->ctx, slot, rec) == 0 && io->get(io->ctx, slot, back) == 1
+                    && memcmp(back, rec, sizeof rec) == 0;
     crypt_wipe(rec, sizeof rec);
-    if (r != 0)
+    crypt_wipe(back, sizeof back);
+    if (!ok)
         return KEYSLOT_STORE;
     if (id_out)
         *id_out = id;

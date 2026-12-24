@@ -23,6 +23,7 @@ enum {
     KEY_RF = 0, KEY_PA = 1, KEY_BAND = 3, KEY_BW = 4, KEY_RIGHT = 6, KEY_LEFT = 7,
     KEY_AF = 8, KEY_MENU = 10, KEY_AB = 12, KEY_MODE = 15, KEY_UP = 17, KEY_DOWN = 18,
     KEY_DIGIT0 = 19, /* digits 0-9 are codes 19-28 */
+    KEY_PTT = 30,     /* the front panel's PTT, PD13-PH6: keys TX as the mic PTT (pttpin), no key map action */
     KEY_KNOB = 31     /* the knob press, PG9: the stock gives it MENU's 10, ours its own code */
 };
 
@@ -107,6 +108,16 @@ int keys_from_panel(const keys_state_t *s, uint8_t code);
  * firmware update's question is up, a link's key reaches nothing, even one pressed before. */
 keys_event_t keys_panel_only(const keys_state_t *s, keys_event_t ev);
 
+/* Released first (held-at-boot), as the panel PTT's (pttpin_panel_step) and the power key's: a key
+ * counts only once it has been seen released for t->debounce_ms since keys_held_init. The scan's
+ * keys go through keys_held_first before keys_step: a key held or stuck at power-on reads released
+ * until it is let go and pressed again, so it gives no short, long or repeat (a long 1-4 starts an
+ * A-CALL send, a long TUNE a tune), and holds back only itself. Scan gaps are not gated: a key
+ * held across one was seen pressed while scans ran, and keys_step gives no new press for it. */
+typedef struct { uint32_t up, last; uint16_t same_ms; } keys_held_t;
+void keys_held_init(keys_held_t *h);
+uint32_t keys_held_first(keys_held_t *h, const keys_timing_t *t, uint32_t raw, uint16_t dt_ms);
+
 /* The SWD key, for scripted device runs (tools/swd/run.py row key): one RAM word, KEYS_SWD_MAGIC
  * in the top half, the key code in bits 0-7 and the kind in bits 8-15 (KEYS_SWD_PRESS or
  * KEYS_SWD_LONG). keys_swd_step is given the word once a scan: a good word, with no SWD key
@@ -145,6 +156,9 @@ typedef struct { uint32_t taken, held, drop_fast; } keys_tapscan_t;
 void keys_tap_init(keys_tap_t *t, int down);
 void keys_tap_poll(keys_tap_t *t, int down, uint16_t debounce_ms);
 int keys_tap_level(keys_tapscan_t *k, uint32_t seen, int level, int stable_down);
+/* fix-359-2: the knob held at power-on, as keys_held_first's keys: *wait starts as the level at start-up; 1 while
+ * it is still held (the scan gives it up), and its press is dropped. */
+int keys_tap_held0(uint8_t *wait, keys_tapscan_t *k, uint32_t seen, int level);
 void keys_tap_took(keys_tapscan_t *k, int rose, int level);
 
 /* The tuning encoder, full-state. A detent is one whole cycle of four states from

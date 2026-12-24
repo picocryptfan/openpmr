@@ -86,6 +86,15 @@ extern __IO CdcVcp_CtrlLines_t  cdcvcp_ctrllines;
 #ifdef PMR171_CAT
 /* Bytes CDC_Transmit_FS can take now without overwriting what is queued. */
 uint32_t CDC_Tx_Free(void);
+/* The computer isn't collecting what is queued to it now (nothing taken for 20 ms), or nothing is
+ * queued near the ring's end: 0. Else 1, and the main loop can let the answers go first. */
+int CDC_Tx_Wait(void);
+/* usb-rx-flow: the next packet is asked for only when every reader's ring has room for a whole one;
+ * until then the endpoint answers NAK and the computer waits. Start: the class's Init (the USB
+ * interrupt). Poll: the main loop, after each reader's pass. */
+void CDC_Rx_Start(void);
+void CDC_Rx_Poll(void);
+int  CDC_Rx_IsHeld(void);
 #endif
 /* USER CODE END EXPORTED_TYPES */
 

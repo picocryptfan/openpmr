@@ -34,6 +34,10 @@ static void state_msg(const fwp_t *p, struct oproto_msg *m)
     m->u.upd_state.erased = st.erased;
     m->u.upd_state.to_erase = st.to_erase;
     m->u.upd_state.held = st.held;
+    if (st.state == FW_S_IDLE && p->rescue_wait_ms) {   /* a rescue: the seconds until it starts the radio by itself */
+        const uint32_t quiet = p->now_ms - p->offered_ms;
+        m->u.upd_state.next = quiet < p->rescue_wait_ms ? (p->rescue_wait_ms - quiet + 999u) / 1000u : 0u;
+    }
 }
 
 void fwp_push_state(fwp_t *p)
@@ -106,6 +110,10 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
     }
     p->seq[link] = seq;
     memset(&r, 0, sizeof r);
+    if (p->rescue && link == FW_LINK_BT && (type == OP_UPDATE_BEGIN || type == OP_FLASH_READ)) {
+        send_error(p, link, OPE_BUSY, type, seq);         /* no confirm in a rescue: writing takes the cable */
+        return;
+    }
     switch (type) {
     case OP_HELLO:
         on_hello(p, link, seq);
@@ -119,6 +127,13 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
     case OP_BYE:
         fwp_link_lost(p, link);
         return;
+    case OP_RESTART:
+        if (!p->rescue || p->fw.state != FW_S_IDLE) break;
+        r.type = OP_RESTART;
+        r.u.restart.how = OPROTO_RESTART_UNSAVED;         /* the writer holds no settings to save */
+        send_msg(p, link, &r, seq);
+        p->restart = 1;
+        return;
     case OP_UPDATE_BEGIN: {
         fw_begin_t b;
         b.size = m.u.upd_begin.size;
@@ -129,6 +144,7 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         memcpy(b.first, m.u.upd_begin.first, 32);
         rc = fw_begin(&p->fw, link, &b, p->battery_mv);
         if (rc == FW_BUSY) break;
+        p->offered_ms = p->now_ms;
         state_msg(p, &r);
         if (rc > 0) { r.u.upd_state.state = FW_S_REFUSED; r.u.upd_state.reason = (uint8_t)rc; }
         send_msg(p, link, &r, seq);

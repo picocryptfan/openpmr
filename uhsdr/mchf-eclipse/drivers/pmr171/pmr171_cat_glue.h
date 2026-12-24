@@ -30,8 +30,22 @@ uint8_t Pmr171Cat_Ft817Send(uint8_t *buf, uint16_t len);
 
 /* The USB CDC receive interrupt (usbd_cdc_if.c): one OUT packet. */
 void Pmr171Cat_UsbReceive(const uint8_t *buf, uint32_t len);
+/* usb-rx-flow (usbd_cdc_if.c), the USB interrupt or masked: every ring a packet can go to has room
+ * for a whole one; and: packets are asked for again after a wait. */
+#define PMR171_USB_PKT 64u
+int  Pmr171Cat_UsbRoom(void);
+void Pmr171Cat_UsbResumed(uint32_t held_ms);   /* held_ms: when the wait began */
+/* fix-376, the USB interrupt: the class's Init (a new configuration): nothing from before it is acted on. */
+void Pmr171Cat_UsbNew(void);
+/* fix-376, main loop: 1 when a CAT PTT on whose last byte came at at_ms is too late to key; the refusal
+ * is noted then. fell: it came before a DTR fall; keyed: this driver keys already. */
+int  Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
+/* cat-unkey: each CDC SET_CONTROL_LINE_STATE request (USB interrupt): DTR falling ends a CAT
+ * key-up asked for on USB before it. */
+void Pmr171Cat_UsbLines(uint16_t wValue);
 int  Pmr171Cat_UsbLinkMay(void);                              /* bye-simple: main loop, behind a BYE */
-int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len);   /* a packet behind a BYE that isn't ours; 0: no room */
+int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms);   /* a packet behind a BYE that isn't ours; 0: no room */
+void Pmr171Cat_UsbFall(void);                                  /* usbq-fall: the drain reached a DTR fall */
 void Pmr171Cat_UsbLost(void);                                  /* USB bytes behind a BYE were lost */
 void Pmr171Cat_ServiceMid(void);   /* parity-fix-2: USB CAT bytes answered mid-pass (main loop only) */
 /* The current display spectrum, `points` (1-512) bytes picked from UHSDR's
@@ -59,11 +73,14 @@ extern uint8_t pmr171_hvol;  /* the AF panel's HVOL: the handset's level, codec 
 /* The TX backstop and the link's take-back: both CAT drivers' PTT flags clear, so
  * HandlePttOnOff's release runs and no CAT key-up outlives them. The program's next
  * PTT on keys again only through the TX check. */
+int Pmr171Cat_RxEmpty(void);       /* page-roll: 1: nothing from USB or Bluetooth waits for the main loop */
+uint32_t Pmr171Cat_QuietMs(void);  /* page-roll: since a program last sent CAT */
 void CatDriver_DropPtt(void);
 /* cat-modes: the mode rule CAT 0x0A and the link's STATE_SET share (cat_dispatch.h's cat_rsel) */
 struct cat_rsel;
 void Pmr171Cat_ModeNow(uint8_t dmod, struct cat_rsel *s);   /* UHSDR's demod mode, with ts's CW and DIGI sides */
 uint8_t Pmr171Cat_ModeDemod(uint8_t rm);                    /* enum cat_rmode to UHSDR's demod mode */
+int Pmr171Cat_ModeTaken(const struct cat_rsel *want);   /* 0: refused, ModeApply would change nothing */
 int Pmr171Cat_ModeApply(const struct cat_rsel *want, int digi_named);   /* in RX only: 1 when the mode moved */
 /* The quick panels: a receive panel control (rxp_ctl_t) or CW panel control (cwp_ctl_t:
  * KEY, STF and SPEED only) read as CAT reads it and set as CAT sets it. */
@@ -71,5 +88,13 @@ int32_t Pmr171Cat_RxGet(int c);
 void Pmr171Cat_RxSet(int c, int32_t v);
 int32_t Pmr171Cat_CwGet(int c);
 void Pmr171Cat_CwSet(int c, int32_t v);
+/* cat-cal-ram: a save or the settings hash sees the stored power calibration between
+ * Pmr171Cat_CalSaveView(true) and (false); the menu's own pwr_adj change is let go of the hold. */
+void Pmr171Cat_CalSaveView(int saving);   /* int: UHSDR's bool is int, the glue's is _Bool */
+void Pmr171Cat_CalDrop(volatile uint8_t *cell);
 void Pmr171Cat_SetSplit(int on);   /* dead-keys: the SPLIT key, through glue_set_split */
+/* ft817-ee-guard: UHSDR's FT-817 EEPROM write above 0x7FFF (cat_driver.c): 0 when a settings row's own set took
+ * it, else nonzero (NACK) and nothing written (mw_ee_write). cat_ptt: the FT-817 driver's own PTT. */
+int Pmr171Cat_EeWrite(uint16_t slot, uint16_t value, int cat_ptt);
+#define FT817_PORT_MIXED 0xFFu   /* Ft817Cat_CmdPort: the command's five bytes came on more than one link */
 #endif /* PMR171_CAT_GLUE_H */

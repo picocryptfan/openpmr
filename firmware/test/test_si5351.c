@@ -69,6 +69,31 @@ static int exact(const uint8_t *g, int pll, int ms, uint64_t want)
     return x % y == 0 && t == want;
 }
 
+/* rx-lines: register 2 is in no plan. Its bits 2-0 are reserved, and it read 0x02 on a radio, not 0. */
+static void no_reg2(const si5351_plan_t *p, const char *what, uint32_t f)
+{
+    check(p->n > 0 && p->n <= SI5351_PLAN_MAX, what, f);
+    for (uint8_t k = 0; k < p->n; k++)
+        check(p->w[k].len > 0 && (p->w[k].reg > 2 || p->w[k].reg + p->w[k].len <= 2), what, f);
+}
+
+static void t_no_reg2(void)
+{
+    static const uint32_t xtal[] = { 25000000, 25999000, 26000000, 26001000, 27000000 };
+    si5351_plan_t p;
+    uint32_t out;
+    for (size_t i = 0; i < sizeof xtal / sizeof xtal[0]; i++) {
+        check(si5351_rx_plan(xtal[i], &p) == 0, "rx plan", xtal[i]);
+        no_reg2(&p, "rx plan leaves register 2 alone", xtal[i]);
+        check(si5351_start_plan(xtal[i], &p) == 0, "start plan", xtal[i]);
+        no_reg2(&p, "start plan leaves register 2 alone", xtal[i]);
+        unsigned made = 0;
+        for (uint32_t f = 100000; f < 250000000; f += 700000)
+            if (si5351_tx_plan(xtal[i], f, 0, &p, &out) == 0) { made++; no_reg2(&p, "tx plan leaves register 2 alone", f); }
+        check(made > 100, "tx plans made", made);
+    }
+}
+
 int main(void)
 {
     uint64_t n;
@@ -128,6 +153,7 @@ int main(void)
               && g[SI5351_CLK0_CONTROL] == before[SI5351_CLK0_CONTROL]
               && g[SI5351_CLK1_CONTROL] == before[SI5351_CLK1_CONTROL], "CLK0, CLK1 kept", f);
     }
+    t_no_reg2();
     /* the fraction finder: exact when it fits, else within 1/c^2 */
     uint32_t a, b, c;
     check(si5351_frac(832, 22, &a, &b, &c) == 1 && a == 37 && b == 9 && c == 11, "37 + 9/11", 0);

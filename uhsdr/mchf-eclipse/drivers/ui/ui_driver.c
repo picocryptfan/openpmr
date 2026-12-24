@@ -575,7 +575,16 @@ static void UiDriver_DisplayMessageStop()
     else
 #endif
     {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        // screens-fix: the note lay over what held the spectrum's place; that drawn again, not the spectrum over it
+        if (Pmr171UiApps_Up()) { Pmr171UiApps_Redraw(); return; }
+        if (Pmr171UiModes_Up()) { Pmr171UiModes_Redraw(); return; }
+#endif
         UiSpectrum_Init();          // not in menu mode, redraw spectrum scope
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+        extern void Pmr171UiKeys_Redraw(void);   // pmr171_uikeys_glue.h, included further down
+        Pmr171UiKeys_Redraw();      // screens-fix: a panel open over the spectrum, drawn again on it
+#endif
     }
 }
 
@@ -583,8 +592,10 @@ static void UiDriver_DisplayMessageStop()
 /**
  * @brief restarts lcd blanking timer, called in all functions which detect user interaction with the device
  */
+static volatile uint32_t ui_input_ms;   // page-roll: the last key or knob turn, for the settings page's turn-over
 void UiDriver_LcdBlankingStartTimer()
 {
+	ui_input_ms = HAL_GetTick();
 	if(ts.lcd_backlight_blanking & LCD_BLANKING_ENABLE)     // is LCD blanking enabled?
 	{
 		uint32_t ltemp = (ulong)(ts.lcd_backlight_blanking & LCD_BLANKING_TIMEMASK);      // get setting of LCD blanking timing
@@ -597,6 +608,17 @@ void UiDriver_LcdBlankingStartTimer()
 		ts.lcd_blanking_flag = false;       // clear flag to make LCD turn on
 	}
 }
+
+#ifdef PMR171_BOARD
+// review-362 M1: lights a screen AUTO-SLEEP darkened, for a message (the backlight follows the flag from the audio
+// interrupt, at power off too). Not a key: ui_input_ms stays.
+static void UiDriver_LightForNote(void)
+{
+	const uint32_t was = ui_input_ms;
+	UiDriver_LcdBlankingStartTimer();
+	ui_input_ms = was;
+}
+#endif
 
 static void   UiDriver_LcdBlankingProcessTimer()
 {
@@ -1321,10 +1343,22 @@ void UiDriver_DisplaySplitFreqLabels()
 #endif
 }
 
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+/* review-260j R1: pmr171_chanui_glue.h's, used before its include below */
+int Pmr171ChanUi_SwapAB(void);
+int Pmr171ChanUi_CopyAB(void);
+#endif
+
 /* cat-fill-2: the copy without the 3 s note, for CAT 0x1B: the stock's A=B (0x080512d4) has no wait */
 void UiAction_CopyVfoABQuiet(void)
 {
 	// Make VFO A = VFO B or VFO B = VFO A, as appropriate
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	if (Pmr171ChanUi_CopyAB())
+	{
+		return;   // recall-keyed-15 (review-260j R2a): on a channel, channel mode is left first and the copy done after its RESTORE
+	}
+#endif
 	VfoReg* vfo_store = &vfo[is_vfo_b()? VFO_A : VFO_B].band[ts.band->band_mode];
 
 	vfo_store->dial_value = df.tune_new;
@@ -1339,7 +1373,7 @@ void UiAction_CopyVfoABQuiet(void)
 #include "pmr171_oproto_glue.h"
 #include "pmr171_bt_glue.h"
 #endif
-static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s
+static void UiDriver_ShowTxProtect(const char *txt);   // the message line; the main loop clears it after 1 s (a trip's: UiDriver_ShowTrip)
 /* ab-copy-keyed: keyed or tuning, by any route.  The same test as Pmr171TxRefuse_Keyed
  * (pmr171_txrefuse_glue.c on #176's branch): swap this for it once that is on master. */
 static bool UiDriver_AbCopyKeyed(void)
@@ -1392,6 +1426,12 @@ void UiAction_ToggleVfoAB()
 	{
 		return;   // tx-vu-3: no swap while keyed, by any route (CAT 0x1B, the A/B key, the link's keys): the mode and frequency would change with no TX check
 	}
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	if (Pmr171ChanUi_SwapAB())
+	{
+		return;   // recall-keyed-14 (review-260i 1): on a channel, channel mode is left first and the swap done after its RESTORE
+	}
+#endif
 
 	uint32_t old_dmod_mode = ts.dmod_mode;
 
@@ -3012,11 +3052,13 @@ void UiDriver_ChangeTuningStep(uchar is_up)
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_swrsweep_glue.h"
+#include "pmr171_fwupdate_glue.h"   /* page-roll: Pmr171Update_Moment */
 #include "uitime.h"
 void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 #include "uhsdr_flash.h"   // Pmr171Flash_FreeSlots (pf2-fix)
 #include "pmr171_keys_glue.h"
 #include "pmr171_tuner_glue.h"
+#include "pmr171_pttstop_glue.h"
 #include "pmr171_sat_glue.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
@@ -3029,43 +3071,142 @@ void Pmr171Cat_ServiceMid(void);   // pmr171_cat_glue.c (parity-fix-2)
 // HIGH_VOLTAGE, TOT-TIMER, NO TX: ...), shown as UHSDR shows its TX errors.
 // parity-fix: held 1 s from the main loop's SysTick block (ui_note), not a blocking wait,
 // so keys, the knob and a PTT release go on while it shows. The spectrum waits for it.
+// chan-draw-3: a trip's or a refusal's note stays until a key or the next key-up instead (UiDriver_TripNote).
 static uitime_note_t ui_note;
 
 // parity-fix-2: the settings saved once they have stood 10 s unchanged, in RX only, so a pulled
 // battery or a crash keeps them. Looked at every 500 ms; a save writes only the values that
 // differ from the store (Flash_UpdateVariable). Word: [0] saves done, [1] saves failed,
-// [2] saves skipped (pf2-fix): fewer free slots in the store's page than values (MAX_VAR_ADDR), so
-// the save might start a page transfer (about 2 s of erase in use); left for the power-off save or
-// a menu save, and tried again after 60 s. A battery pulled meanwhile loses what changed since the last save.
-volatile uint32_t pmr171_autosave[3] __attribute__((used));
+// [2] saves skipped (pf2-fix): the save might start a page transfer (an erase, over a second), so it
+// waits for a quiet moment (page-roll, uitime_roll_*), looked at again after 60 s too. store-autosave: with
+// fewer free slots than MAX_VAR_ADDR, a first pass counts the values that differ from the store and
+// writes nothing; the save is skipped only when they and a margin don't fit, not for the last
+// MAX_VAR_ADDR slots of each page's life (994 of 4094 since EEPROM_FIRST_UNUSED reached 995).
+// The decision is Pmr171Flash_AutoSave (uhsdr_flash.c, tested in test_flash_store).
+volatile uint32_t pmr171_autosave[3] __attribute__((used));   // indexed by pmr171_autosave_t
+// fix-340: the count pass. The save copies the dial and mode into the active band's memory before
+// writing it; the count needs that copy to compare what the write will, and this puts back what
+// was there, so a count changes nothing in RAM (nor the settings hash) when the save is skipped.
+static uint16_t UiDriver_AutoSaveCount(void)
+{
+    VfoReg *const mem = RadioManagement_IsGenericBand(ts.band) == false && ts.cat_band_index == 255
+            ? &vfo[get_active_vfo()].band[ts.band->band_mode] : NULL;
+    const VfoReg was = mem != NULL ? *mem : (VfoReg){ 0 };
+    const uint16_t r = UiConfiguration_SaveEepromValues();
+    if (mem != NULL)
+    {
+        *mem = was;
+    }
+    return r;
+}
+static uitime_save_t autosave_st;
+// fix-349-3: a save as soon as one may run, without the 10 s (the APRS beacon's stop)
+void UiDriver_SaveAsk(void) { uitime_save_ask(&autosave_st); }
+bool UiDriver_SaveAsked(void) { return autosave_st.asked; }
+// save-result: tries that fail are 60 s apart, then one a day (uitime_cap_*), and the screen says so once
+static uitime_cap_t autosave_cap;
+#define UI_NOTE_SAVE_MS 4000u
+// review-362 M1: shown on a screen that was dark till then, the message is shown again at the next key
+static bool autosave_owed;
+static uint32_t autosave_owed_input;
+static void UiDriver_AutoSaveNotSaved(void)
+{
+    autosave_owed = ts.lcd_blanking_flag;
+    autosave_owed_input = ui_input_ms;
+    UiDriver_LightForNote();
+    UiDriver_ShowTxProtect("Settings are not being saved\nTurn off with the power key");
+    uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+}
+// page-roll: a radio switched off by its supply has no power-off save, so the autosave turns the page over itself, in
+// receive at a quiet moment. For SWD: [0] turn-overs, [1] the last one's ms, the main loop held (keys, screen, CAT);
+// interrupts (audio, the PTT line, USB) run on.
+volatile uint32_t pmr171_autoroll[2] __attribute__((used));
+static uitime_roll_t autosave_roll;
+static uint16_t UiDriver_AutoSaveTurn(void)
+{
+    const bool turns = Pmr171Flash_SaveTurns(UiDriver_AutoSaveCount) != 0;
+    if (turns)
+    {
+        UiDriver_ShowTxProtect("Saving settings\nKeys wait a few seconds");   // a dark screen stays dark
+    }
+    const uint32_t t0 = HAL_GetTick();
+    const uint16_t r = UiConfiguration_SaveEepromValues();
+    if (turns)
+    {
+        pmr171_autoroll[1] = HAL_GetTick() - t0;
+        pmr171_autoroll[0]++;
+        uitime_note_show(&ui_note, HAL_GetTick(), 500u);
+        (void)RadioManagement_TxStale();   // every key-up asked in the stop dropped now
+    }
+    return r;
+}
 static void UiDriver_AutoSave(void)
 {
-    static uitime_save_t sv;
-    static uint32_t last_ms;
+    static uint32_t last_ms, tx_ms;
     const uint32_t ms = HAL_GetTick();
     if (ms - last_ms < 500u)
     {
         return;
     }
     last_ms = ms;
+    if (ts.txrx_mode != TRX_MODE_RX || ts.ptt_req)
+    {
+        tx_ms = ms;
+    }
+    else if (autosave_owed && ui_input_ms != autosave_owed_input)
+    {
+        UiDriver_AutoSaveNotSaved();
+    }
     // the save resets a CAT band sandbox (cat_band_index): none while one is up
     const bool may = ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down
-            && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH;
-    if (uitime_save_due(&sv, ms, UiConfiguration_SettingsHash(), may))
+            && ts.cat_band_index == 255 && ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH
+            && uitime_cap_may(&autosave_cap, ms);
+    // on a channel or in a scan the save runs too, with the VFO's own in their place (Pmr171ChanUi_SaveOwn, review-260g 2)
+    const uint32_t hash = UiConfiguration_SettingsHash();
+    const bool due = uitime_save_due(&autosave_st, ms, hash, may);
+    const uint32_t input_ms = ms - ui_input_ms < ms - tx_ms ? ui_input_ms : tx_ms;
+    const bool turn = uitime_roll_due(&autosave_roll, ms, hash, autosave_st.asked || autosave_st.seen != autosave_st.saved, input_ms,
+            may ? uitime_roll_moment(Pmr171Update_Moment(), ms - tx_ms) : UITIME_MOMENT_NEVER);
+    if (!turn && uitime_roll_tell(&autosave_roll, ms, ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !ts.powering_down))   // review-366 M3, L3: no quiet moment yet, or never one
     {
-        if (Pmr171Flash_FreeSlots() < MAX_VAR_ADDR)
+        UiDriver_LightForNote();
+        UiDriver_ShowTxProtect("Settings page full: turn the\nradio off with the power key and on");
+        uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_SAVE_MS);
+    }
+    if (due || turn)
+    {
+        const pmr171_autosave_t r = !turn ? Pmr171Flash_AutoSave(MAX_VAR_ADDR, UiDriver_AutoSaveCount,
+                UiConfiguration_SaveEepromValues)
+                : UiDriver_AutoSaveTurn() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
+        // skipped: not saved, retried after 60 s, as a failure is
+        uitime_save_done(&autosave_st, r == PMR171_AUTOSAVE_SKIPPED ? ms : HAL_GetTick(), r == PMR171_AUTOSAVE_OK);
+        pmr171_autosave[r]++;
+        if (r == PMR171_AUTOSAVE_FAILED)
         {
-            uitime_save_done(&sv, ms, false);   // not saved: retried after 60 s, as a failure is
-            pmr171_autosave[2]++;
+            uitime_save_partial(&autosave_st);
+        }
+        if (r == PMR171_AUTOSAVE_SKIPPED)
+        {
+            uitime_roll_want(&autosave_roll, ms);   // no failure: the turn-over makes the room
             return;
         }
-        const bool ok = UiConfiguration_SaveEepromValues() == 0;
-        uitime_save_done(&sv, HAL_GetTick(), ok);
-        pmr171_autosave[ok ? 0 : 1]++;
+        uitime_roll_done(&autosave_roll, r == PMR171_AUTOSAVE_OK);
+        if (uitime_cap_done(&autosave_cap, HAL_GetTick(), r == PMR171_AUTOSAVE_OK ? UITIME_TRY_OK : UITIME_TRY_FAILED))
+        {
+            UiDriver_AutoSaveNotSaved();
+        }
+        if (r == PMR171_AUTOSAVE_OK)
+        {
+            autosave_owed = false;
+        }
     }
 }
 #define UI_NOTE_HOLD_MS 1000u
-static void UiDriver_ShowTxProtect(const char *txt)
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+#include "pmr171_uikeys_glue.h"
+#include "alertline.h"
+#endif
+static void UiDriver_DrawNote(const char *txt)
 {
     UiDriver_DisplayMessageStart();
     const uint16_t scope_middle_y = sd.Slayout->full.h/2+sd.Slayout->full.y;
@@ -3084,7 +3225,68 @@ static void UiDriver_ShowTxProtect(const char *txt)
     {
         UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, scope_middle_y-6, sd.Slayout->full.w,txt,Red,Black,0);
     }
+}
+static void UiDriver_ShowTxProtect(const char *txt)
+{
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    if (Pmr171UiKeys_PageNote(txt)) { return; }   // chan-draw: a list, panel or page is up: its own line, or later
+#endif
+    UiDriver_DrawNote(txt);
     uitime_note_show(&ui_note, HAL_GetTick(), UI_NOTE_HOLD_MS);
+}
+// fix-364c: a note that is no protection's: on the key line while a panel is open (over the spectrum it would cut the panel)
+// at once; while a trip, a refusal or "TX is on" has that line it waits for the main screen instead (PageNote)
+static void UiDriver_ShowNote(const char *txt)
+{
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    if (ts.txrx_mode != TRX_MODE_TX && !Pmr171UiKeys_TripOn() && Pmr171UiKeys_PanelNote(txt)) { return; }
+#endif
+    UiDriver_ShowTxProtect(txt);
+}
+// chan-draw-2: a protection's trip or a refused key-up: at once in the open page's line, or the main screen's note,
+// until a key or the next key-up (firmware/uikeys/alertline.h)
+static void UiDriver_ShowTrip(const char *txt)
+{
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    Pmr171UiKeys_Alert(txt);
+#else
+    UiDriver_ShowTxProtect(txt);
+#endif
+}
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+// chan-draw-3: the main screen's part of it, each pass: drawn once, again after the spectrum was started under it
+static void UiDriver_TripNote(void)
+{
+    const char *txt;
+    if (ts.powering_down) { return; }   // the power-off text has the window
+    const int what = Pmr171UiKeys_MainAlert(&txt);
+    if (what == UK_AM_DRAW)
+    {
+        ui_note.up = 0;   // a 1 s note under it is gone
+        UiDriver_DrawNote(txt);
+    }
+    else if (what == UK_AM_GONE && !ui_note.up && !Pmr171MainView_Covered())   // a page over it: its close draws the spectrum
+    {
+        UiDriver_DisplayMessageStop();   // the spectrum back
+    }
+}
+#endif
+// ptt-stops-send: a refusal said as long as its cause lasts (a PTT held after it stopped a send): a trip's text waits
+// for a key, then this again. Let go, it goes as any refusal: with a key or the next key-up
+static void UiDriver_HoldNote(const char *txt)
+{
+    static const char *was;
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+    if (txt != NULL && Pmr171UiKeys_PanelHold(txt)) { return; }   // review-next-image L2: another note on an open panel's key line runs its time out first
+    const bool up = Pmr171UiKeys_TripOn();
+#else
+    const bool up = ui_note.up;
+#endif
+    if (txt != NULL && (txt != was || !up))
+    {
+        UiDriver_ShowTrip(txt);
+    }
+    was = txt;
 }
 // parity-fix: audio half-transfers seen to stop (ts.sysclock still for 100 ms) and the
 // audio path restarted through the codec's restart and its retry; read by the symbol row
@@ -3643,6 +3845,12 @@ static void UiDriver_ChangeToNextDemodMode(bool select_alternative_mode)
 	else
 	{
 		new_mode = RadioManagement_NextNormalDemodMode(new_mode);
+#ifdef PMR171_BOARD
+		if (new_mode == DEMOD_DIGI && ts.dmod_mode != DEMOD_DIGI)
+		{
+			Pmr171ModeKey_DigiStart();   // the codec's own side, not the one left in ts.digi_lsb, and no pick
+		}
+#endif
 	}
 
 	// TODO: We call this always, since we may have switched sidebands or the digital mode
@@ -3673,9 +3881,18 @@ void UiDriver_SelectBandMemory(uint16_t vfo_sel, uint8_t new_band_index)
 
 		uint16_t new_dmod_mode = vfo[vfo_sel].band[new_band_index].decod_mode;
 		uint16_t new_digital_mode = vfo[vfo_sel].band[new_band_index].digital_mode;
+#ifdef PMR171_BOARD
+		// sideband-auto: FT8, SSTV and the like on their side for the new band; ssb-band-side: voice SSB on the
+		// band's recommended side when the band changes, a hand pick kept when it doesn't
+		new_dmod_mode = new_band_index != ts.band->band_mode ? Pmr171ModeKey_BandNew(new_dmod_mode, df.tune_new)
+		              : Pmr171ModeKey_BandDemod(new_dmod_mode, df.tune_new);
+#endif
 
 		bool isNewDigitalMode = ts.digital_mode != new_digital_mode && new_dmod_mode == DEMOD_DIGI;
-
+#ifdef PMR171_BOARD
+		// sb-rtty: the same codec on another band starts again: RTTY's side differs by band (LSB on HF, USB from 6 m)
+		isNewDigitalMode = isNewDigitalMode || (new_dmod_mode == DEMOD_DIGI && new_band_index != ts.band->band_mode);
+#endif
 
 		// we need to mute here since changing bands may cause audible click/pops
 		RadioManagement_MuteTemporarilyRxAudio();
@@ -3723,9 +3940,18 @@ static void UiDriver_ChangeBand(bool is_up)
 		if(curr_band_index < (MAX_BANDS) && ts.cat_band_index == 255)
 		{
 			// Save dial, but only if we are not in "CAT mode"
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+			uint32_t own_hz = df.tune_old;
+			uint8_t own_dm = ts.dmod_mode, own_dg = ts.digital_mode;
+			Pmr171ChanUi_BandSlot(&own_hz, &own_dm, &own_dg); // review-260h 2: on a channel the VFO's own, not the channel's
+			vfo[vfo_sel].band[curr_band_index].dial_value = own_hz;
+			vfo[vfo_sel].band[curr_band_index].decod_mode = own_dm;
+			vfo[vfo_sel].band[curr_band_index].digital_mode = own_dg;
+#else
 			vfo[vfo_sel].band[curr_band_index].dial_value = df.tune_old;
 			vfo[vfo_sel].band[curr_band_index].decod_mode = ts.dmod_mode;
 			vfo[vfo_sel].band[curr_band_index].digital_mode = ts.digital_mode;
+#endif
 		}
 		else
 		{
@@ -5171,7 +5397,7 @@ static void UiDriver_HandleSMeter()
 			// find corresponding signal level
 			for (
 					s_count = 1;
-					(sm.dbm >= S_Meter_Cal_Ptr[s_count]) && (s_count < S_Meter_Cal_Size);
+					(s_count < S_Meter_Cal_Size) && (sm.dbm >= S_Meter_Cal_Ptr[s_count]); // bound first: no read past the table
 					s_count++)
 			{
 				// nothing to do here
@@ -5392,8 +5618,16 @@ static bool UiDriver_SaveConfiguration()
 
 	if (savedConfiguration)
 	{
-		// save settings
-		if (UiConfiguration_SaveEepromValues() == 0)
+		// save settings; save-result: a failed save is tried once more, as nothing may come after it
+		// each save ends a CAT band, and the next would store its frequency as the VFO's own: put back after each
+		const uint8_t cat_band = ts.cat_band_index;
+		bool ok = false;
+		for (int n = 0; !ok && n < 2; n++)
+		{
+			ok = UiConfiguration_SaveEepromValues() == 0;
+			ts.cat_band_index = cat_band;
+		}
+		if (ok)
 		{
 			txp = "Saving settings finished";
 			txc = Green;
@@ -5413,19 +5647,71 @@ static bool UiDriver_SaveConfiguration()
 /*
  * @brief displays the visual information that power down is being executed and saves EEPROM if requested
  */
-/* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
-void UiDriver_SaveForRestart(void)
+#ifdef PMR171_BOARD
+// save-result: time to read that the settings weren't saved, on a lit screen (review-362 M1, L1)
+static void UiDriver_TellNotSaved(void)
 {
-	UiDriver_SaveConfiguration();
-	UiConfiguration_SaveEepromValues();
-#if defined(PMR171_BOARD) && defined(PMR171_CAT)
-	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
-#endif
+	UiDriver_LightForNote();
+	UiLcdHy28_PrintTextCentered(60,176,260,"Settings were not saved",Red,Black,0);
+	UiLcdHy28_PrintTextCentered(60,188,260,"Check them at the next start",Red,Black,0);
+	HAL_Delay(3000);
 }
+#endif
+/* The settings as the power-off save writes them, for a restart that skips it (pmr171_fwupdate_glue.c). */
+bool UiDriver_SaveForRestart(void)
+{
+#ifdef PMR171_BOARD
+	Pmr171Tuner_PowerOff();    // a tune in the middle: ended, the user's mode back before the save
+#endif
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+	Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
+#endif
+	UiDriver_SaveConfiguration();
+	// restart-save-twice: each save ends a CAT band; put back, so running this again can't store its frequency as the VFO's own
+	const uint8_t cat_band = ts.cat_band_index;
+	bool ok = UiConfiguration_SaveEepromValues() == 0;   // the last full save tells: it writes what an earlier one lost
+	ts.cat_band_index = cat_band;
+#ifdef PMR171_BOARD
+	if (!ok)
+	{
+		UiDriver_TellNotSaved();
+	}
+#endif
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+	ok = Pmr171Chan_PowerOff() != 0 && ok;     // a channel save still waiting, and a waiting erase
+#endif
+	return ok;
+}
+
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+/* fix-358 (review-358 M1): the same save for the link's RESTART, which may still not happen (the save fails, PTT is
+ * pressed), so the radio stays as it is: a channel stays applied with its TX-off, the save taking the VFO's own from
+ * Pmr171ChanUi_SaveOwn as the autosave does; a tune or a sweep is refused before it; a CAT band stays one.
+ * fix-358-2 (review-362 M2): each save ends a CAT band, and the next would store the CAT frequency as the VFO's own, so
+ * the band is put back after each. Its own two tries: UiDriver_SaveConfiguration may save twice with none between. */
+bool UiDriver_SaveForReset(void)
+{
+	const uint8_t cat_band = ts.cat_band_index;
+	const bool store = ts.configstore_in_use == CONFIGSTORE_IN_USE_FLASH || ts.configstore_in_use == CONFIGSTORE_IN_USE_I2C;
+	bool ok = false;
+	UiLcdHy28_PrintTextCentered(sd.Slayout->full.x, sd.Slayout->full.h/2+sd.Slayout->full.y-6, sd.Slayout->full.w,
+			store ? "Saving settings to Flash Memory" : "Detected problems: Not saving",Blue,Black,0);
+	for (int n = 0; store && !ok && n < 2; n++)
+	{
+		ok = UiConfiguration_SaveEepromValues() == 0;
+		ts.cat_band_index = cat_band;
+	}
+	ok = Pmr171Chan_PowerOff() != 0 && ok;
+	return ok;
+}
+#endif
 
 static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 {
 	const char* txp;
+#ifdef PMR171_BOARD
+	bool saved = true;
+#endif
 	// Power off all - high to disable main regulator
 
 	ts.powering_down = 1;   // indicate that we should be powering down
@@ -5441,8 +5727,14 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 	UiLcdHy28_PrintTextCentered(60,156,240,"Powering off...",Blue2,Black,0);
 	UiLcdHy28_PrintTextCentered(60,168,240,txp,Blue2,Black,0);
 
+#ifdef PMR171_BOARD
+	Pmr171Tuner_PowerOff();    // a tune in the middle: ended, the user's mode back before the save
+#endif
 	if (saveConfiguration)
 	{
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+		Pmr171ChanUi_PowerOff();   // recall-keyed-8: never a channel's settings saved as the VFO's
+#endif
 		UiDriver_SaveConfiguration();
 	}
 	else
@@ -5453,7 +5745,11 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 	if(saveConfiguration)
 	{
+#ifdef PMR171_BOARD
+		saved = UiConfiguration_SaveEepromValues() == 0;     // save EEPROM values
+#else
 		UiConfiguration_SaveEepromValues();     // save EEPROM values
+#endif
 	}
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 	Pmr171Chan_PowerOff();     // a channel save still waiting, and a waiting erase
@@ -5461,6 +5757,10 @@ static void UiDriver_PowerDownCleanup(bool saveConfiguration)
 
 #ifdef PMR171_BOARD
 	HAL_Delay(300);   // parity-fix: the save and erase above are done when they return; 0.3 s for the note (was 3 s)
+	if (!saved)
+	{
+		UiDriver_TellNotSaved();
+	}
 #else
 	HAL_Delay(3000);
 #endif
@@ -6474,7 +6774,7 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 	DrawCross(cross,clr_fg);
 
 	char txt_buf[40];
-	uchar datavalid = 0, samples = 0;
+	uchar datavalid = 0;
 
 	int16_t* xt_corr=&cross[2];
 	int16_t* yt_corr=&cross[3];
@@ -6499,9 +6799,8 @@ void UiDriver_DoCrossCheck(int16_t cross[])
 			else
 			{
 				clr_fg = Red;
-				snprintf(txt_buf,40,"Try (%d) BIG error: x = %+d / y = %+d",samples,ts.tp->hr_x-cross[0],ts.tp->hr_y-cross[1]);	//show misajustments
+				snprintf(txt_buf,40,"BIG error: x = %+d / y = %+d",ts.tp->hr_x-cross[0],ts.tp->hr_y-cross[1]);	//show misajustments
 			}*/
-			samples++;
 			UiLcdHy28_PrintTextCentered(2,70,MAX_X-4,txt_buf,clr_fg,clr_bg,0);
 
 			snprintf(txt_buf,40,"RAW: x = %+d / y = %+d",ts.tp->xraw,ts.tp->yraw);	//show misajustments
@@ -6678,7 +6977,7 @@ static void Pmr171_StartupChecks(void)
     Pmr171_StartupSet(SU_PA, "receive only", SU_DIM);
 #else
     /* the TX calibration the read gave (TX power per band; the PA bias is our power glue's, firmware/txswitch) */
-    if (RadioManagement_IsTxDisabled()) { Pmr171_StartupSet(SU_PA, "TX off", SU_DIM); }
+    if (ts.tx_disable > 0) { Pmr171_StartupSet(SU_PA, "TX off", SU_DIM); }   /* not the few ms after a start's erase (review-366-2 L1) */
     else if (!Pmr171EepromCal_Loaded()) { Pmr171_StartupSet(SU_PA, "none: TX off", SU_RED); }   /* TX refused: TXP_REFUSED_NO_CALIB */
     else
     {   /* the store's imported flag is from an earlier boot: ok only when this boot's drive read
@@ -6914,7 +7213,7 @@ void UiDriver_StartUpScreenFinish()
 	        HAL_Delay(10);
 	        if (!su_warn) { continue; }
 	        (void)Pmr171Keys_Scan(&raw);
-	        const bool down = Pmr171Keys_Physical() != 0u;
+	        const bool down = Pmr171Keys_AnyDown();
 	        pressed = all_up && down;
 	        all_up = all_up || !down;
 	    }
@@ -6923,7 +7222,7 @@ void UiDriver_StartUpScreenFinish()
 	        uint32_t raw;
 	        HAL_Delay(10);
 	        (void)Pmr171Keys_Scan(&raw);
-	        pressed = Pmr171Keys_Physical() != 0u;
+	        pressed = Pmr171Keys_AnyDown();
 	    }
 	}
 #else
@@ -7149,7 +7448,28 @@ static void UiAction_ChangeDemodModeToAlternativeMode()
 void UiAction_ChangePowerLevel()
 {
     uint8_t pl = ts.power_level;
-    incr_wrap_uint8(&pl,0,RadioManagement_PowerLevelMin());   // power-steps: the PMR-171's 20 steps
+    uint8_t first = 0;
+#ifdef PMR171_BOARD
+    const uint8_t top = RadioManagement_PowerStepTop();   // steps-30-fix (L3): the picker stops at the top, 25 where 26-30 add no drive
+    if (top != 0 && top <= PMR171_POWER_STEPS)
+    {
+        first = (uint8_t)(PMR171_POWER_STEPS - top);
+        if (pl < first) pl = first;   // a step above the top is shown as the top: the next press goes on from there
+    }
+#endif
+    uint8_t last = RadioManagement_PowerLevelMin();
+#ifdef PMR171_BOARD
+    const uint8_t fl = Pmr171Tuner_PowerFloor();   // tuner-floor: wraps at the tuner's lowest step
+    if (top != 0 && fl != 0 && fl <= top)
+    {
+        last = (uint8_t)(PMR171_POWER_STEPS - fl);
+        if (pl > last) pl = last;   // a kept step under the floor is in use as the floor
+    }
+#endif
+    incr_wrap_uint8(&pl,first,last);   // power-steps: the PMR-171's 30 steps
+#ifdef PMR171_BOARD
+    if (pl == last) pl = RadioManagement_PowerLevelMin();   // fix-364: "the lowest" kept, each band's own
+#endif
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);
 
 }
@@ -8058,6 +8378,29 @@ bool UiDriver_TimerExpireAndRewind(SysClockTimers sct,uint32_t now, uint32_t div
 #include "usbh_core.h"
 #include "usbh_hid_keybd.h"
 extern USBH_HandleTypeDef hUsbHostHS;
+
+#ifdef PMR171_BOARD
+#include "pmr171_txrefuse_glue.h"
+#include "pmr171_txswitch_glue.h"
+#endif
+
+// usb-keyed: ST's host waits inside its own steps, and the main loop with it: 300 ms when anything is plugged in (200 ms and
+// the port's reset, 100 ms), 100 ms more once the reset is over, 2 ms in the reading. An unkey would be late by that, and the
+// SWR check would find no fresh reading. So while keyed, or while an unkey isn't done, no step runs: a plug is taken after it.
+// Two steps go on, as neither waits: a keyboard already in use, whose F2 ends the over its F1 began, and a pull. ST's host
+// takes a new plug only once the pull is done, so a device that drops and comes back in one over would stay dead. A key-up
+// can't fall inside a wait begun in receive, as the main loop alone keys this radio: it comes after the wait.
+static void UiDriver_UsbHost(void)
+{
+#ifdef PMR171_BOARD
+    if (hUsbHostHS.gState != HOST_CLASS && hUsbHostHS.gState != HOST_DEV_DISCONNECTED
+        && (Pmr171TxRefuse_Keyed() || Pmr171TxSwitch_Keyed() || ts.tx_stop_req))
+    {
+        return;
+    }
+#endif
+    MX_USB_HOST_Process();
+}
 #endif
 
 /**
@@ -8231,7 +8574,11 @@ static void UiDriver_HandleUSB_Keyboard()
                         UiDriver_TextMsgClear();
                       break;
                     case KEY_F1:
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+                      RadioManagement_Request_TxOnKeyboard();
+#else
                       RadioManagement_Request_TxOn();
+#endif
                       break;
                     case KEY_F2:
                       RadioManagement_Request_TxOff();
@@ -8299,6 +8646,12 @@ static void UiDriver_HandleUSB_Keyboard()
             memcpy( keys_buffer, k_pinfo->keys, sizeof(k_pinfo->keys));
         }
     }
+#if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
+    else if (RadioManagement_KeyboardLetGo())
+    {
+        RadioManagement_Request_TxOff();   // as KEY_F2
+    }
+#endif
 #endif // USE_USBKEYBOARD
 }
 
@@ -8306,6 +8659,10 @@ void UiDriver_TaskHandler_MainTasks()
 {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 	Pmr171LinkDiag_Pass();   // encoder-first: the longest main-loop pass (counts only)
+	{
+	    void UiLcdHy28_Pmr171_HoldTick(void);   // ui_lcd_hy28.c: the probe's screen hold
+	    UiLcdHy28_Pmr171_HoldTick();
+	}
 #endif
 
 #ifdef PMR171_BOARD
@@ -8342,6 +8699,9 @@ void UiDriver_TaskHandler_MainTasks()
 	Pmr171Dec_Tick();   // NavTex, DSC, Feld Hell: a bounded slice of the audio ring into the decoder, one DECODE out
 #endif
 #ifdef PMR171_BOARD
+	Pmr171PttStop_Tick(HAL_GetTick());   // after the senders: a PTT press that stopped one counts as let go only once it is
+#endif
+#ifdef PMR171_BOARD
 	// PMR-171: the PTT release timer and the TX protection run on SysTick, every 10 ms,
 	// so a stopped audio DMA (ts.sysclock) can't stop them (tx-review finding 2)
 	{
@@ -8359,7 +8719,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *tt = Pmr171Tuner_Tick(ms);   // the tuner: its relays, its tune's key-up and ends
 	            if (tt != NULL)
 	            {
-	                UiDriver_ShowTxProtect(tt);   // a tune's end, in plain words, where the notes show
+	                UiDriver_ShowNote(tt);   // a tune's end, in plain words, where the notes show
 	            }
 	        }
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_sat_glue.c is in the CAT list
@@ -8367,7 +8727,7 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *st = Pmr171Sat_Tick(ms);   // satellite tracking: Doppler on receive and the split TX, every 250 ms
 	            if (st != NULL)
 	            {
-	                UiDriver_ShowTxProtect(st);   // why tracking stopped
+	                UiDriver_ShowNote(st);   // why tracking stopped
 	            }
 	        }
 #endif
@@ -8375,15 +8735,16 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayVoltage();
 	        }
+	        UiDriver_HoldNote(Pmr171PttStop_Note());    // the PTT pressed stopped a send and keys nothing: said while it's held
 	        const char *txt = Pmr171TxProtect_Tick(ms); // SWR, PA temperature, battery, TX timer, watchdogs
 	        if (txt != NULL)
 	        {
-	            UiDriver_ShowTxProtect(txt);
+	            UiDriver_ShowTrip(txt);
 	        }
 	        const char *why = Pmr171TxRefuse_Tick(); // tx-indicator: a refused key-up's reason, PTT_STATE to the links
 	        if (why != NULL)
 	        {
-	            UiDriver_ShowTxProtect(why);
+	            UiDriver_ShowTrip(why);
 	        }
 #ifdef PMR171_CAT // the channel store comes with the PMR-171 CAT
 	        if (ts.txrx_mode != TRX_MODE_TX)   // the note's 1 s display waits for RX
@@ -8391,7 +8752,17 @@ void UiDriver_TaskHandler_MainTasks()
 	            const char *note = Pmr171Chan_Note();   // a save refused, the store read only or closed
 	            if (note != NULL)
 	            {
-	                UiDriver_ShowTxProtect(note);
+	                UiDriver_ShowNote(note);
+	            }
+	        }
+#endif
+#if defined(PMR171_BOARD) && (defined(PMR171_CAT) || defined(PMR171_PANELSIM))
+	        UiDriver_TripNote();
+	        {
+	            const char *held = Pmr171UiKeys_HeldNote();   // chan-draw: a note from under a panel, a page or a trip, now gone
+	            if (held != NULL)
+	            {
+	                UiDriver_ShowTxProtect(held);
 	            }
 	        }
 #endif
@@ -8399,8 +8770,18 @@ void UiDriver_TaskHandler_MainTasks()
 	        {
 	            UiDriver_DisplayMessageStop();   // the note's 1 s is up: the spectrum or menu back
 	        }
+#if defined(PMR171_CAT)
+	        if (ui_note.up == false && ts.txrx_mode != TRX_MODE_TX)   // after a trip's or a refusal's own note, not over it
+	        {
+	            const char *vn = Pmr171Vox_Note();   // VOX locked, and how to open it: once for each lock
+	            if (vn != NULL)
+	            {
+	                UiDriver_ShowTxProtect(vn);
+	            }
+	        }
+#endif
 	        if (!ts.powering_down
-	            && uitime_stall(&audio_stall, ms, ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))
+	            && uitime_stall(&audio_stall, HAL_GetTick(), ts.sysclock, UITIME_STALL_MS, UITIME_STALL_RETRY_MS))   // tune-fix: timed at the read
 	        {
 	            pmr171_audio_stall_restarts++;
 	            Codec_RestartI2S();   // tried again from the 10 ms block if the bus is busy
@@ -8414,7 +8795,7 @@ void UiDriver_TaskHandler_MainTasks()
 	// END CALLED AS OFTEN AS POSSIBLE
 
 #ifdef USE_USBHOST
-    MX_USB_HOST_Process();
+    UiDriver_UsbHost();
 #endif // USE_USBHOST
 
 	// BELOW ALL CALLING IS BASED ON SYSCLOCK 10ms clock

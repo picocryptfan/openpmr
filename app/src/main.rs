@@ -37,24 +37,52 @@ fn stick_list() -> Result<Vec<StickDrive>, String> {
     Err("Making the stick from the app works on Linux only for now: use the steps in docs/install.md.".into())
 }
 
-/// The page's confirm step for a format: the drive must still be listed with that key and a "format" plan; the
-/// answer is a one-time token for that drive, which stick_make needs to format (stick::Confirm).
-#[tauri::command(async)]
-fn stick_confirm(confirm: tauri::State<'_, stick::Confirm>, key: String) -> Result<String, String> {
-    #[cfg(target_os = "linux")]
-    {
-        stick::choose(stick::device::list()?, |x| x.key == key, "format")?;
-        return Ok(confirm.issue(&key, stick::device::token()?, stick::now_secs()));
+/// The app's own format dialog, over the main window: a native dialog the page can't answer (tauri-plugin-dialog,
+/// whose commands the page has no permission for in capabilities/default.json).
+#[cfg(target_os = "linux")]
+struct DialogAsk(tauri::WebviewWindow);
+
+#[cfg(target_os = "linux")]
+impl stick::Ask for DialogAsk {
+    fn ask(&self, title: &str, text: &str) -> stick::Answer {
+        use std::sync::mpsc::RecvTimeoutError;
+        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.0
+            .dialog()
+            .message(text)
+            .title(title)
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom(stick::ASK_ERASE.into(), stick::ASK_LEAVE.into()))
+            .parent(&self.0)
+            .show_with_result(move |r| {
+                let _ = tx.send(r);
+            });
+        // only the Erase button's own result is an Erase; anything else leaves the drive alone
+        match rx.recv_timeout(std::time::Duration::from_secs(stick::ASK_SECS)) {
+            Ok(MessageDialogResult::Custom(b)) if b == stick::ASK_ERASE => stick::Answer::Erase,
+            Ok(_) => stick::Answer::Leave,
+            Err(RecvTimeoutError::Timeout) => stick::Answer::TimedOut,
+            Err(RecvTimeoutError::Disconnected) => stick::Answer::Closed,
+        }
     }
+}
+
+/// A format's confirmation: the app's own dialog names the drive (it must still be listed with that key and a
+/// "format" plan), and only its Erase click gives the one-time token stick_make needs to format (stick::confirm_format).
+#[tauri::command(async)]
+fn stick_confirm(window: tauri::WebviewWindow, confirm: tauri::State<'_, stick::Confirm>, key: String) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return stick::confirm_format(&confirm, stick::device::list, &key, &DialogAsk(window), stick::device::token, stick::now_secs);
     #[cfg(not(target_os = "linux"))]
     {
-        let _ = (confirm, key);
+        let _ = (window, confirm, key);
         Err("Making the stick from the app works on Linux only for now.".into())
     }
 }
 
 /// Writes FW-NEW.bin (made as tools/make-update.py makes it) to the drive picked, formatting it first only with the
-/// token of the page's confirm step for that drive (stick_confirm). The drive must still be listed with the same key
+/// token from the app's format dialog for that drive (stick_confirm). The drive must still be listed with the same key
 /// (serial, path, model, size and layout) and plan, or nothing is written.
 #[tauri::command(async)]
 fn stick_make(confirm: tauri::State<'_, stick::Confirm>, key: String, image: Vec<u8>, format: bool, token: Option<String>) -> Result<String, String> {
@@ -93,6 +121,7 @@ fn main() {
                 let _ = w.set_focus();
             }
         }))
+        .plugin(tauri_plugin_dialog::init())
         .manage(hub::Hubs::default())
         .manage(rigctld::Rigctld::default())
         .manage(stick::Confirm::default())

@@ -57,7 +57,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         : ts.fm_subaudible_tone_gen_select < sizeof fm_subaudible_tone_table / sizeof fm_subaudible_tone_table[0]
         ? (uint16_t)(fm_subaudible_tone_table[ts.fm_subaudible_tone_gen_select] * 10.0f + 0.5f) : 0xFFFFu;
     in->cw_offset_mode = ts.cw_offset_mode;   /* the stock's 0x080454a8 inputs: ts+0x1f4, +0x1f5, +0x142, +0x120 */
-    in->cw_lsb = ts.cw_lsb ? 1u : 0u;
+    in->cw_lsb = 0u;   /* CW has no side (cw-r-cat): ts.cw_lsb never moves the carrier */
     in->tune = (ts.tune || txc_tune_keyup) ? 1u : 0u;
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
@@ -98,6 +98,11 @@ void Pmr171TxCarrier_TuneKeyUp(int on)
     txc_tune_keyup = on != 0;
 }
 int Pmr171TxCarrier_TuneKeyingUp(void) { return txc_tune_keyup; }   /* band-drive-3: for txprotect's held key-up */
+
+int Pmr171TxCarrier_TuneKeyUpOn(void)
+{
+    return txc_tune_keyup;
+}
 
 _Static_assert(EEPROMCAL_TX_IF_MIN == TXC_TX_IF_MIN && EEPROMCAL_TX_IF_MAX == TXC_TX_IF_MAX, "the TX IF's range");
 /* bandpath-fix part 3: the TX carrier's offset from the dial (CW's shift modes), the filters' signal */
@@ -273,14 +278,19 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 /* txc-fm-digi-2: a new forward reading (the meters glue, the UI loop): keyed FM from 28 MHz, one step of the
  * stock's loop on the power step set now, and 0x36 rewritten when its value changes (the stock's 0x08048c64).
  * A write that fails keeps P and 0x36 as they were, so the next reading tries again. */
-void Pmr171TxCarrier_Reading(float fwd_w)
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
     if (!txc_keyed || !txc_fmpl_on)
     {
         return;
     }
-    /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1) */
-    const uint16_t p = txc_fmpl_held(txc_fmpl_p, RadioManagement_PowerStepSet(), RadioManagement_PowerStep(), fwd_w, 1);
+    /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
+     * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
+    const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), now = RadioManagement_PowerStep();
+    const uint16_t p = txc_fmpl_held_w(txc_fmpl_p, Pmr171EepromCal_LoopTargetW(txc_fmpl_target_w(set),
+                                                     txc_fmpl_target_w(TXC_FMPL_STEPS)),
+                                       Pmr171EepromCal_LoopCapStep(now < set ? now : set),
+                                       txc_fmpl_reading(fwd_w, fit_w, Pmr171EepromCal_LoopFit()), 1);   /* pwr-watts-up-2 */
     const int32_t v = txc_fm_pa36(txc_fmpl_lvl, p, txc_fmpl_b, txc_fmpl_itu);
     if (v < 0)
     {

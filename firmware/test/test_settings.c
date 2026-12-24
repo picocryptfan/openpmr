@@ -29,9 +29,9 @@ static void test_table(void)
         for (unsigned i = 1; i < n; i++)
             CHECK(idx[i] > idx[i - 1], "group %u in table order", g);
     }
-    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset */
+    unsigned hidden = 0;   /* decoders-mode: 523 and 540 on no page, their store ids kept; decoders-own: 410 and the 3 Goertzel row; fix-130-2: 173, CW offset; mode-rows: SAM on Mode; fm-recall: FM on Mode; am-fm-always: AM on Mode; freqcal-hide: 75 */
     for (unsigned r = 0; r < ST_ROWS; r++) hidden += st_table[r].models == ST_M_NONE;
-    CHECK(hidden == 5u && in_groups == ST_ROWS - hidden, "every row but the five kept ids in a group on the PMR-171: %u", in_groups);
+    CHECK(hidden == 9u && in_groups == ST_ROWS - hidden, "every row but the nine kept ids in a group on the PMR-171: %u", in_groups);
     for (unsigned r = 0; r < ST_ROWS; r++) {
         const st_entry_t *e = &st_table[r];
         CHECK(e->label && e->unit && e->zero && e->help && strlen(e->label) < ST_LABEL_W && strlen(e->unit) < ST_UNIT_W
@@ -42,10 +42,12 @@ static void test_table(void)
             CHECK(e->helps[v - e->lo] && strlen(e->helps[v - e->lo]) < ST_HELP_W, "row %u choice %ld help under %u bytes", r, (long)v, ST_HELP_W);
         CHECK(e->label[0], "row %u label", r);
         CHECK(st_find(e->key) == (int)r, "row %u: key %u its own", r, e->key);
-        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
+        CHECK((e->key < 879u && e->key != 876u) || e->key == 988u || e->key == 989u || e->key == 996u /* tuner-floor */ || e->key == 997u /* js8-keypad: JS8 INFO text */ ||   /* acall: 675-813; usb-control: 817; small-fixes: 874-875; meter-fit-2: 988 the meter scale (876 not read); tuner-stock-search: 877; pa-temp-limit: 878; pwr-watts: 989 */ (e->key > ST_KEY_NONE && e->key < ST_KEY_NONE + 0x100u), "row %u: a store id or 0x1000 + n", r);
         CHECK(e->group < ST_GROUPS && (r == 0 || e->group >= st_table[r - 1].group), "row %u group in order", r);
         CHECK(e->key != ST_KEY_NONE + 50u || !strcmp(e->label, "Reset store"), "row %u: 0x1000 + 50 is store-v3's Reset store (PR #6)", r);
-        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u)), "row %u on every model", r);
+        CHECK((e->key != ST_KEY_NONE + 58u || !strcmp(e->label, "Volume")) && (e->key != ST_KEY_NONE + 59u || !strcmp(e->label, "RF gain")),
+              "row %u: 0x1000 + 58 and 59 are ctl-rx's Volume and RF gain (PR #78)", r);   /* fix-66-9 */
+        CHECK((e->models & ST_M_ALL) == ST_M_ALL || (e->models == ST_M_NONE && (e->key == 523u || e->key == 540u || e->key == 410u || e->key == ST_KEY_NONE + 37u || e->key == 173u || e->key == ST_KEY_NONE + 47u || e->key == ST_KEY_NONE + 46u || e->key == 152u || e->key == 75u)), "row %u on every model", r);   /* am-fm-always: 152 AM on Mode */
         CHECK(e->step >= 1 && e->mul >= 1, "row %u step and multiplier", r);
         CHECK(e->kind <= ST_INFO, "row %u kind", r);
         if (e->kind == ST_ACTION || e->kind == ST_INFO)   /* settings-move-8: an info row shows its one choice */
@@ -146,11 +148,11 @@ static void test_text_kind(void)
 static void test_tx(void)
 {
     for (unsigned r = 0; r < ST_ROWS; r++) {
-        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR
+        const int tx = r == ST_R_TXLOCK || r == ST_R_TXRANGE || r == ST_R_REGION || r == ST_R_SWR || r == ST_R_TOT || r == ST_R_TUNE_PWR || r == ST_R_LOW_POWER
                        || r == ST_R_WATT   /* power-limit, watt-protect */
                        || r == ST_R_METER_SCALE   /* tx-meter */
+                       || (r >= ST_R_PT_SLOT && r <= ST_R_PT_SAVE) || r == ST_R_PWR_W   /* pwr-table: the power table's rows; pwr-watts */
                        || r == ST_R_PA_TEMP   /* pa-temp-limit */
-                       || (r >= ST_R_PT_SLOT && r <= ST_R_PT_WATTS)   /* pwr-table: the power table's rows */
                        || r == ST_R_MIC_SRC || r == ST_R_MIC_GAIN || r == ST_R_LINE_GAIN
                        || r == ST_R_RX_MODEL || r == ST_R_CW_PITCH || r == ST_R_CW_DELAY
                        || r == ST_R_FM_DEV || r == ST_R_FM_TONE_TX || r == ST_R_FM_BURST
@@ -284,8 +286,9 @@ static void test_fork(void)
         { ST_R_EQ2K, "EEPROM_PMR171_EQ_RX_2K", -20, 20, 1, 0, "" }, { ST_R_BT_VOL, "EEPROM_PMR171_BT_VOL", 0, 15, 1, 0, "" },
         { ST_R_BT_MIC, "EEPROM_PMR171_BT_MIC", 0, 15, 1, 0, "" }, { ST_R_BT_MUSIC, "EEPROM_PMR171_BT_MUSIC_VOL", 0, 15, 1, 0, "" },
         { ST_R_TOT, "EEPROM_PMR171_TOT_TIMER", 40, 61, 1, 0, "off" },
+        { ST_R_LOW_POWER, "EEPROM_PMR171_LOW_POWER", 0, 1, 1, 0, "" },
         { ST_R_WATT, "EEPROM_PMR171_WATT", 1, 50, 1, 0, "" },
-        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" },   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 25, 1, 0, "" },
+        { ST_R_PA_TEMP, "EEPROM_PMR171_PA_TEMP_LIMIT", 40, 70, 1, 0, "" }, { ST_R_METER_SCALE, "EEPROM_PMR171_METER_SCALE", 50, 5000, 1, 0, "" }, { ST_R_PWR_W, "EEPROM_PMR171_PWR_W", 0, 500, 1, 0, "steps" },   /* pwr-watts */   /* power-limit */ { ST_R_TUNE_PWR, "EEPROM_TUNE_POWER_LEVEL", 0, 30, 1, 0, "" },
         { ST_R_MIC_SRC, "EEPROM_TX_AUDIO_SRC", 0, 4, 1, 0, "" }, { ST_R_MIC_GAIN, "EEPROM_MIC_GAIN", 2, 99, 1, 0, "" },
         { ST_R_LINE_GAIN, "EEPROM_LINE_GAIN", 3, 31, 1, 0, "" }, { ST_R_TX_COMP, "EEPROM_PMR171_TX_COMP", 0, 10, 1, 0, "off" },
         { ST_R_TX_BASS, "EEPROM_TX_BASS_GAIN", -20, 5, 1, 0, "" }, { ST_R_TX_TREBLE, "EEPROM_TX_TREBLE_GAIN", -20, 5, 1, 0, "" },
@@ -313,6 +316,7 @@ static void test_fork(void)
         { ST_R_WEFAX_IOC, "EEPROM_PMR171_WEFAX_IOC", 0, 1, 1, 0, "" },
         { ST_R_CW_PRACTICE, "EEPROM_PMR171_CW_PRACTICE", 0, 1, 1, 0, "" }, { ST_R_FDV_SQL, "EEPROM_PMR171_FDV_SQL", 0, 1, 1, 0, "" },   /* settings-move-8 */
         { ST_R_FT8_STATION, "EEPROM_PMR171_FT8_STATION", 0, 16, 1, 0, "none" },
+        { ST_R_JS8_INFO, "EEPROM_PMR171_JS8_INFO", 0, 30, 1, 0, "factory" },   /* js8-keypad */
         { ST_R_METER, "EEPROM_PMR171_METER", 0, 2, 1, 0, "" }, { ST_R_TZ, "EEPROM_PMR171_TZ", -48, 56, 15, 0, "UTC" },   /* settings-finish */
         { ST_R_DST, "EEPROM_PMR171_DST", 0, 1, 1, 0, "" }, { ST_R_SECS, "EEPROM_PMR171_CLOCK_SECS", 0, 1, 1, 0, "" },   /* small-fixes */
         { ST_R_USB_SDR, "EEPROM_PMR171_USB_SDR", 0, 1, 1, 0, "" }, { ST_R_RS232, "EEPROM_PMR171_RS232", 0, 7, 1, 0, "" },   /* settings-g89 */
@@ -465,9 +469,9 @@ static void test_fork(void)
           "Auto tune at SWR: the store's default is PMR171_TUNER_AUTO_DEFAULT, 14-80");
     char *tg = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.h");
     char *tgc = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_tuner_glue.c");
-    CHECK(tg && define_of(tg, "PMR171_TUNER_AUTO_OFF") == 14 && strstr(tg, "#define PMR171_TUNER_AUTO_DEFAULT PMR171_TUNER_AUTO_OFF ") != NULL
+    CHECK(tg && define_of(tg, "PMR171_TUNER_AUTO_OFF") == 14 && define_of(tg, "PMR171_TUNER_AUTO_DEFAULT") == 20
           && tgc && strstr(tgc, "uint8_t pmr171_tuner_auto = PMR171_TUNER_AUTO_DEFAULT;") != NULL,
-          "Auto tune at SWR: off by default, in the store and at start-up (review of #135)");
+          "Auto tune at SWR: 2.0 by default, in the store and at start-up (tune-arms-auto)");
     free(tg);
     free(tgc);
     char *rel = slurp("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h");
@@ -588,18 +592,20 @@ static void test_transmit(void)   /* settings-move-2: group 3 */
     CHECK(st_step(ST_R_NR, 0, -1) == 1 && st_step(ST_R_NR, 1, 1) == 2 && st_step(ST_R_NR, 10, 1) == 15 && st_step(ST_R_NR, 15, -1) == 10
           && st_step(ST_R_NR, 185, 1) == 190 && st_step(ST_R_NR, 190, -1) == 185 && st_step(ST_R_NR, 195, 1) == 196
           && st_step(ST_R_NR, 200, 1) == 200 && st_step(ST_R_NR, 12, 1) == 17, "NR strength: UHSDR's range and steps");
-    CHECK(tx == 16, "TX rows: lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, the power table's four rows, tune power, audio source, mic and line gain: %u", tx);
+    CHECK(tx == 19, "TX rows: Low power (tuner-floor), lock, range, region, SWR, timer, the watt protection (watt-protect: one row), the PA temp limit, the meter scale, power in watts, the power table's five rows (#66: Save point), tune power, audio source, mic and line gain: %u", tx);
     st_text(ST_R_TOT, 61, t, sizeof t);
     CHECK(!strcmp(t, "off"), "TX timer: 61 is off: '%s'", t);
     st_text(ST_R_TOT, 60, t, sizeof t);
     CHECK(!strcmp(t, "60 s") && st_clamp(ST_R_TOT, 0) == 40 && st_step(ST_R_TOT, 60, 1) == 61, "TX timer: 40-60 s, then off: '%s'", t);
-    st_text(ST_R_TUNE_PWR, 25, t, sizeof t);
-    CHECK(!strcmp(t, "as TX power"), "tune power: 25 keeps the TX power: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 30, t, sizeof t);   /* steps-30: level 30 - step */
+    CHECK(!strcmp(t, "as TX power"), "tune power: 30 keeps the TX power: '%s'", t);
     st_text(ST_R_TUNE_PWR, 0, t, sizeof t);   /* power-steps: steps, never watts */
-    CHECK(!strcmp(t, "25"), "tune power: 0 is step 25: '%s'", t);
-    st_text(ST_R_TUNE_PWR, 24, t, sizeof t);
-    CHECK(!strcmp(t, "1"), "tune power: 24 is step 1: '%s'", t);
-    CHECK(st_table[ST_R_TUNE_PWR].hi == 25, "tune power: 0-25");
+    CHECK(!strcmp(t, "30"), "tune power: 0 is step 30: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 5, t, sizeof t);
+    CHECK(!strcmp(t, "25"), "tune power: 5 is step 25: '%s'", t);
+    st_text(ST_R_TUNE_PWR, 29, t, sizeof t);
+    CHECK(!strcmp(t, "1"), "tune power: 29 is step 1: '%s'", t);
+    CHECK(st_table[ST_R_TUNE_PWR].hi == 30, "tune power: 0-30");
     /* power-steps-3: the watt limit right after the SWR trip, in its group, ids kept */
     /* watt-protect: one row beside the SWR trip, on the old HF limit's id 673, so an old store loads with its
      * HF value; no on/off (672, Q5) and no VHF/UHF row (674, Q6: a cap in the model table) */
@@ -678,6 +684,29 @@ static void test_rownext(void)
     }
 }
 
+/* mode-rows (the owner's Q108 and Q111, 22 Dec 2026): SAM on Mode on no page of the PMR-171 (SAM is reached by
+   holding MODE in AM, which doesn't read it), its bit kept; fm-recall (the owner's Q114): FM on Mode on no page either, its bit kept (channel recall
+   into FM no longer reads it); AM on Mode on in a fresh store */
+static void test_moderows(void)
+{
+    int sam = -1, fm = -1, am = -1;
+    for (unsigned j = 0; j < ST_ROWS; j++) {
+        if (strcmp(st_table[j].label, "AM on Mode") == 0) am = (int)j;   /* am-fm-always (the owner, 22 Dec 2026) */
+        if (strcmp(st_table[j].label, "SAM on Mode") == 0) sam = (int)j;
+        if (strcmp(st_table[j].label, "FM on Mode") == 0) fm = (int)j;
+    }
+    CHECK(sam >= 0 && st_table[sam].models == ST_M_NONE, "SAM on Mode on no model's page");
+    CHECK(fm >= 0 && st_table[fm].models == ST_M_NONE, "FM on Mode on no model's page");
+    CHECK(am >= 0 && st_table[am].models == ST_M_NONE, "AM on Mode on no model's page");
+    uint16_t idx[ST_ROWS];
+    const unsigned n = st_rows(4, ST_M_PMR171, idx, ST_ROWS);
+    for (unsigned i = 0; i < n; i++)
+        CHECK((int)idx[i] != sam && (int)idx[i] != fm && (int)idx[i] != am, "SAM, FM and AM on Mode not in the Modes group's rows: %u", i);
+    char *c = slurp("../uhsdr/mchf-eclipse/drivers/ui/ui_configuration.c");
+    CHECK(c && strstr(c, "EEPROM_AM_MODE_DISABLE,&ts.demod_mode_disable,0,0,7}") != NULL,
+          "the store's mode bits default to 0: AM, CW and Digital on Mode on");
+}
+
 /* menu-out-fix-7: FLAGS1, FLAGS2 and EXPFLAGS1 bits the image reads, a row each, found by label: store id (0: none of its own),
    group, on/off, TX flag, help */
 static void test_flagrows(void)
@@ -754,9 +783,127 @@ static void test_usb_line_gain(void)
     CHECK(st_table[ST_R_LINE_GAIN].lo == 3 && st_table[ST_R_LINE_GAIN].hi == 31, "Line in gain: the codec's range");
 }
 
+static int32_t test_top;
+int32_t st_step_top(void) { return test_top; }   /* steps-30-fix-4: the glue's hook */
+
+/* steps-30-fix-4 (#214 review point 6): Tune power offers steps up to the board's top only */
+static void test_tune_top(void)
+{
+    test_top = 25;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 5 && st_step(ST_R_TUNE_PWR, 5, -1) == 30 && st_clamp(ST_R_TUNE_PWR, 2) == 5,
+          "tune power held at a top of 25");
+    test_top = 30;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0 && st_clamp(ST_R_TUNE_PWR, 2) == 2, "tune power to 30");
+    test_top = 0;
+    CHECK(st_step(ST_R_TUNE_PWR, 30, 1) == 0, "tune power, no top");
+    /* fix-214-lo: the advertised range is the one st_clamp keeps; FM's top of 25 on a top-30 board advertises 5-30 */
+    test_top = 25;
+    CHECK(st_lo(ST_R_TUNE_PWR) == 5 && st_hi(ST_R_TUNE_PWR) == 30 && st_clamp(ST_R_TUNE_PWR, 0) == 5,
+          "tune power in FM: advertised 5-30, a set of 0 reads 5");
+    test_top = 30;
+    CHECK(st_lo(ST_R_TUNE_PWR) == 0 && st_hi(ST_R_TUNE_PWR) == 30 && st_clamp(ST_R_TUNE_PWR, 0) == 0,
+          "tune power outside FM on a top-30 board: advertised 0-30");
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+        test_top = tops[t];
+        for (unsigned row = 0; row < ST_ROWS; row++)
+            CHECK(st_clamp(row, INT32_MIN / 2) == st_lo(row) && st_clamp(row, INT32_MAX / 2) == st_hi(row)
+                  && st_lo(row) <= st_hi(row), "row %u: advertised range is the clamp's at top %d", row, (int)tops[t]);
+    }
+    test_top = 0;
+    CHECK(st_lo(ST_ROWS) == 0 && st_hi(ST_ROWS) == 0, "no row, no range");
+}
+
+/* pwr-watts-top30: the power table's point step stops at the board's top */
+static int32_t test_pt_top;
+int32_t st_point_step_top(void) { return test_pt_top; }
+static void test_point_step_top(void)
+{
+    test_pt_top = 25;
+    CHECK(st_clamp(ST_R_PT_STEP, 30) == 25 && st_step(ST_R_PT_STEP, 25, 1) == 25, "point step held at 25");
+    test_pt_top = 30;
+    CHECK(st_clamp(ST_R_PT_STEP, 30) == 30 && st_step(ST_R_PT_STEP, 30, 1) == 30 && st_clamp(ST_R_PT_STEP, 31) == 30,
+          "point step to 30");
+    /* fix-214-lo-2: Point step's reported top is the one st_clamp keeps (the SETTING reply's max) */
+    test_pt_top = 25;
+    CHECK(st_lo(ST_R_PT_STEP) == st_clamp(ST_R_PT_STEP, INT32_MIN / 2) && st_hi(ST_R_PT_STEP) == 25,
+          "point step on a top-25 board: reported top 25");
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned p = 0; p < sizeof tops / sizeof tops[0]; p++)
+        for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+            test_pt_top = tops[p];
+            test_top = tops[t];
+            for (unsigned row = 0; row < ST_ROWS; row++)
+                CHECK(st_clamp(row, INT32_MIN / 2) == st_lo(row) && st_clamp(row, INT32_MAX / 2) == st_hi(row)
+                      && st_lo(row) <= st_hi(row), "row %u: reported range is the clamp's at point top %d, step top %d",
+                      row, (int)tops[p], (int)tops[t]);
+        }
+    test_pt_top = 0;
+    test_top = 0;
+}
+
+/* fix-344-3: SET_DESC's choices are the SETTING reply's range, st_lo to st_hi, so a client's choice n is the value
+ * st_lo + n and its name is that value's own (Tune power in FM on a top-30 board: 5-30, choice 0 "25") */
+static void test_desc_live(void)
+{
+    static const int32_t tops[] = { 0, 25, 30 };
+    for (unsigned p = 0; p < sizeof tops / sizeof tops[0]; p++)
+        for (unsigned t = 0; t < sizeof tops / sizeof tops[0]; t++) {
+            test_pt_top = tops[p];
+            test_top = tops[t];
+            for (unsigned row = 0; row < ST_ROWS; row++) {
+                const st_entry_t *e = &st_table[row];
+                if (!e->opt)
+                    continue;
+                const int32_t lo = st_lo(row), want = st_hi(row) - lo + 1;
+                unsigned from = 0, rounds = 0, count = 0;
+                do {
+                    struct st_desc d;
+                    st_desc(row, lo, from, 64, &d);
+                    count = d.count;
+                    unsigned k = 0;
+                    for (unsigned i = 0; i < d.names_len; i += 1u + d.names[i], k++) {
+                        const char *name = e->opt[lo - e->lo + (int32_t)(from + k)];
+                        CHECK(d.names[i] == strlen(name) && memcmp(d.names + i + 1, name, d.names[i]) == 0,
+                              "row %u, tops %d/%d: choice %u is value %ld's name %s", row, (int)tops[p], (int)tops[t],
+                              from + k, (long)(lo + (int32_t)(from + k)), name);
+                    }
+                    if (k == 0)
+                        break;
+                    from += k;
+                } while (from < count && ++rounds < 64);
+                CHECK((int32_t)count == want && from == count, "row %u, tops %d/%d: %u choices of %ld, %u sent", row,
+                      (int)tops[p], (int)tops[t], count, (long)want, from);
+            }
+        }
+    /* Tune power by name, as the radio shows each value: in FM (top 25) and outside it (top 30) */
+    for (unsigned t = 1; t < sizeof tops / sizeof tops[0]; t++) {
+        test_top = tops[t];
+        struct st_desc d;
+        st_desc(ST_R_TUNE_PWR, 10, 0, 1024, &d);
+        const int32_t lo = st_lo(ST_R_TUNE_PWR);
+        CHECK(d.count == st_hi(ST_R_TUNE_PWR) - lo + 1 && lo == 30 - tops[t], "tune power at top %d: %u choices from %ld",
+              (int)tops[t], d.count, (long)lo);
+        unsigned k = 0;
+        for (unsigned i = 0; i < d.names_len; i += 1u + d.names[i], k++) {
+            char shown[40];
+            st_text(ST_R_TUNE_PWR, lo + (int32_t)k, shown, sizeof shown);
+            CHECK(d.names[i] == strlen(shown) && memcmp(d.names + i + 1, shown, d.names[i]) == 0,
+                  "tune power at top %d: choice %u is value %ld, shown %s", (int)tops[t], k, (long)(lo + (int32_t)k), shown);
+        }
+        CHECK(k == d.count && d.names[0] == strlen(tops[t] == 25 ? "25" : "30")
+              && memcmp(d.names + 1, tops[t] == 25 ? "25" : "30", d.names[0]) == 0,
+              "tune power at top %d: all %u choices, the first the live lowest's", (int)tops[t], k);
+    }
+    test_top = 0;
+}
+
 int main(void)
 {
+    test_desc_live();
     test_usb_line_gain();
+    test_tune_top();
+    test_point_step_top();
     test_clock_rows();
     test_uk_set_rows();
     test_time();
@@ -767,6 +914,7 @@ int main(void)
     test_display();
     test_rownext();
     test_flagrows();
+    test_moderows();
     test_desc();
     test_table();
     test_text();

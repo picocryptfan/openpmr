@@ -178,6 +178,19 @@ static void boot_pin(GPIO_TypeDef* port, uint32_t pin, uint32_t mode, uint32_t p
     HAL_GPIO_Init(port, &g);
 }
 
+/* the receive chip's lines at rest, each level before its pin drives, the select first */
+static void __attribute__((noinline)) boot_rx_lines(void)
+{
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_GPIOE_CLK_ENABLE();
+    HAL_GPIO_WritePin(PMR171_BOOT_RXCHIP_SEL_PORT, PMR171_BOOT_RXCHIP_SEL_PIN, GPIO_PIN_SET);
+    boot_pin(PMR171_BOOT_RXCHIP_SEL_PORT, PMR171_BOOT_RXCHIP_SEL_PIN, GPIO_MODE_OUTPUT_PP, GPIO_PULLUP, 0);
+    HAL_GPIO_WritePin(PMR171_BOOT_RXCHIP_SCK_PORT, PMR171_BOOT_RXCHIP_SCK_PIN, GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(PMR171_BOOT_RXCHIP_MOSI_PORT, PMR171_BOOT_RXCHIP_MOSI_PIN, GPIO_PIN_RESET);
+    boot_pin(PMR171_BOOT_RXCHIP_SCK_PORT, PMR171_BOOT_RXCHIP_SCK_PIN, GPIO_MODE_OUTPUT_PP, GPIO_PULLDOWN, 0);
+    boot_pin(PMR171_BOOT_RXCHIP_MOSI_PORT, PMR171_BOOT_RXCHIP_MOSI_PIN, GPIO_MODE_OUTPUT_PP, GPIO_PULLDOWN, 0);
+}
+
 /* not inlined: inside main the compiler kept pin numbers in registers set long
  * before the stores, which tools/pinmap's forward pass does not follow */
 static void __attribute__((noinline)) boot_pins(void)
@@ -300,6 +313,7 @@ int main(void)
     __HAL_RCC_GPIOC_CLK_ENABLE();
     HAL_GPIO_WritePin(PMR171_BOOT_POWER_HOLD_PORT, PMR171_BOOT_POWER_HOLD_PIN, GPIO_PIN_SET);
     boot_pin(PMR171_BOOT_POWER_HOLD_PORT, PMR171_BOOT_POWER_HOLD_PIN, GPIO_MODE_OUTPUT_PP, GPIO_PULLUP, 0);
+    boot_rx_lines();
 
     pmr171_hb.magic = PMR171_HB_MAGIC;
     pmr171_hb.stage = PMR171_STAGE_POWER_HOLD;

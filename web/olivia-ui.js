@@ -50,7 +50,7 @@
       tx.add(V.TARGET, text); $('olivia-text').value = '';
       tx.state(a);
       txSay('Sending in ' + V.pairName(Number($('olivia-pair').value)) + '.');
-    } catch (e) { txSay(V.sendError(e && e.code)); }
+    } catch (e) { txSay(e && e.takenBack ? e.message : V.sendError(e && e.code)); }
     txShow();
   }
   $('olivia-form').addEventListener('submit', e => { e.preventDefault(); txSend(); });
@@ -78,7 +78,7 @@
         else if (k === 'notice') say('Not running: ' + rx.notice.toLowerCase() + '.');
       });
       try {
-        const got = await s.request(O.T.MENU_READ, { first: 0, count: 0xFFFF }, [O.T.MENU_END], O.T.MENU_ITEM);
+        const got = { items: await O.menuRead(s) };
         items = V.find(got.items);
         if (!items.pair || !items.centre) { say("This radio's firmware has no Olivia receiver."); return; }
         $('olivia-pair').value = (await s.request(O.T.SET_GET, { item: items.pair.item }, [O.T.SETTING])).value;

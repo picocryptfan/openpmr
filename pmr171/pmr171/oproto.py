@@ -68,6 +68,9 @@ CAP_TUNER = 1 << 23                               # TUNER_STATE
 CAP_NOISE = 1 << 24                               # NOISE_STATE
 CAP_WEFAX = 1 << 27                               # WEFAX_LINE, WEFAX_STATE (1.4)
 CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF (1.5)
+CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
+DIAG_START, DIAG_KEYUP, DIAG_STORE, DIAG_SECTOR = 0, 1, 2, 3   # DIAG_GET's sections
+RESTART_SAVE, RESTART_UNSAVED, RESTART_NOT_SAVED = 0, 1, 2     # RESTART's how; 2 only from the radio: no restart
 KEY_SLOTS, KEY_NET_MAX, KEY_ALL, KEY_MASTER = 4, 12, 255, 32
 HOP_CH_MAX, HOP_RATE_MAX, HOP_TIME_MAX, CRYPT_RX_MAX = 1000, 50, 4, 6
 HOP_RATES = (1, 2, 4, 5, 8, 10, 20, 25, 40, 50)   # hops a second: the divisors of 1000 up to HOP_RATE_MAX
@@ -130,6 +133,7 @@ class T(enum.IntEnum):
     SUBSCRIBED = 0x25
     PTT = 0x30
     PTT_STATE = 0x31
+    TX_STATE = 0x34      # power-limit: our TX state while keyed, at 5 Hz on the METERS stream
     SPECTRUM = 0x40
     TEXT = 0x50
     TEXT_SEND = 0x51
@@ -203,6 +207,9 @@ class T(enum.IntEnum):
     FLASH_READ = 0xBD
     FLASH_DATA = 0xBE
     UPDATE_GET = 0xBF
+    DIAG_GET = 0xD0
+    DIAG = 0xD1
+    RESTART = 0xD2
 
 
 class Err(enum.IntEnum):
@@ -216,6 +223,7 @@ class Err(enum.IntEnum):
     WRONG_SIDE = 8
     TX_REFUSED = 9
     RX_ONLY = 14
+    LINK_REFUSED = 15
 
 
 class Link(enum.IntEnum):
@@ -257,6 +265,8 @@ _LAYOUT = {
     T.SUBSCRIBED: ("BBH", ("stream", "rate", "points"), None),
     T.PTT: ("B", ("on",), None),
     T.PTT_STATE: ("BBB", ("on", "reason", "txcheck"), None),
+    T.TX_STATE: ("BBHHHHHHhHIBB", ("band", "pins", "dac1", "dac2", "factor_x1000", "fwd_dw", "rev_dw", "swr_x100",
+                                   "pa_temp_x10", "supply_mv", "tx_hz", "mode", "watt_limit"), None),   # 24 bytes; pa_temp_x10 -32768: no reading
     T.SPECTRUM: ("HIIhBH", ("frame", "centre_hz", "span_hz", "floor_dbm_x10", "step_x10", "_n"),
                  ("points", "n16", SRC_POINTS, False)),
     T.TEXT: ("BB", ("source", "flags"), ("text", "rest", None, True)),
@@ -323,7 +333,7 @@ CONTROL_TYPES = {T.STATE_SET, T.TEXT_SEND, T.MEM_SET, T.CHAN_SET, T.LOG_ADD, T.A
                  T.SET_STEP, T.SET_VALUE, T.KEY, T.FT8_CTL, T.FT8_CLOCK, T.JS8_CTL, T.JS8_SEND,
                  T.FT8_STATION, T.FT8_SEND, T.PACKET, T.SAT_SET, T.SAT_CLEAR, T.TUNER_MEM_CLEAR, T.SSTV_PUT,
                  T.KEY_SET, T.KEY_CLEAR, T.TIME_SET,
-                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ}   # and PTT on; PACKET from a client sends it
+                 T.UPDATE_BEGIN, T.UPDATE_CHUNK, T.UPDATE_END, T.FLASH_READ, T.RESTART}   # and PTT on; PACKET from a client sends it
 
 
 DECODE_KINDS = {1: (0, 1, 2), 2: (0, 3), 3: (4,)}   # NavTex text, start, end; DSC text, call; Hell columns
@@ -360,7 +370,38 @@ def _decode_check(decoder: int, kind: int, raw: bytes) -> None:
         raise OprotoError(Err.BAD_LENGTH, f"DECODE Hell columns: {n} bytes")
 
 
+def _diag_decode(mtype: "T", p: bytes) -> dict:
+    """DIAG_GET, DIAG and RESTART, with the radio's length and value checks (as firmware/oproto)."""
+    ok = {T.DIAG_GET: len(p) == 2, T.RESTART: len(p) == 1}.get(mtype, len(p) > 2)
+    if mtype == T.DIAG and ok:
+        ok = len(p) == 34 if p[0] == DIAG_SECTOR else len(p) % 4 == 2 and len(p) <= 1022
+    if not ok:
+        raise OprotoError(Err.BAD_LENGTH, f"{mtype.name}: {len(p)} bytes")
+    if mtype == T.RESTART:
+        if p[0] > RESTART_NOT_SAVED:
+            raise OprotoError(Err.BAD_VALUE, f"RESTART: {p[0]}")
+        return {"how": p[0]}
+    if p[0] > DIAG_SECTOR or p[1] > (15 if p[0] == DIAG_SECTOR else 0):
+        raise OprotoError(Err.BAD_VALUE, f"{mtype.name}: section {p[0]}, {p[1]}")
+    out = {"section": p[0], "arg": p[1]}
+    return out if mtype == T.DIAG_GET else dict(out, data=p[2:])
+
+
+def _diag_encode(mtype: "T", f: dict) -> bytes:
+    p = bytes((f["how"],)) if mtype == T.RESTART else bytes((f["section"], f.get("arg", 0))) + bytes(f.get("data", b""))
+    _diag_decode(mtype, p)
+    return p
+
+
 def encode_payload(mtype: int, fields: dict) -> bytes:
+    if mtype in (T.DIAG_GET, T.DIAG, T.RESTART):
+        return _diag_encode(T(mtype), fields)
+    if mtype == T.HELLO_ACK and "release" in fields:   # 1.3: the release name; then the second capability word
+        rel = fields["release"].encode()
+        if len(rel) > NAME_MAX:
+            raise OprotoError(Err.BAD_VALUE, f"release: {len(rel)} bytes")
+        out = encode_payload(mtype, {k: v for k, v in fields.items() if k not in ("release", "caps2")})
+        return out + bytes((len(rel),)) + rel + (struct.pack("<I", fields["caps2"]) if fields.get("caps2") else b"")
     offs = ("rit_hz", "xit_hz")
     if mtype == T.STATE and ("power_step" in fields or any(k in fields for k in offs)):   # 1.6: a radio in steps adds u8 power step
         rest = {k: v for k, v in fields.items() if k != "power_step" and k not in offs}
@@ -422,6 +463,17 @@ def encode_payload(mtype: int, fields: dict) -> bytes:
 
 
 def decode_payload(mtype: int, p: bytes) -> dict:
+    if mtype in (T.DIAG_GET, T.DIAG, T.RESTART):
+        return _diag_decode(T(mtype), bytes(p))
+    if mtype == T.HELLO_ACK and len(p) > 11:   # 1.3: the release name; then the second capability word; the rest ignored
+        end = 12 + p[11]
+        if p[11] > NAME_MAX or end > len(p):
+            raise OprotoError(Err.BAD_VALUE if p[11] > NAME_MAX else Err.BAD_LENGTH, f"release: {p[11]}")
+        out = decode_payload(mtype, p[:11])
+        out["release"] = bytes(p[12:end]).decode("utf-8", "replace")
+        if len(p) >= end + 4:
+            out["caps2"] = struct.unpack_from("<I", p, end)[0]
+        return out
     if mtype == T.STATE and len(p) > 14:   # 1.6: then u8 power step; vfo-keep: then i16 RIT, i16 XIT (Hz); the rest ignored
         out = decode_payload(mtype, p[:14])
         out["power_step"] = p[14]
@@ -1098,7 +1150,8 @@ UPD_READ_MAX = PAYLOAD_MAX - 4
 UPD_BEGIN_LEN, UPD_STATE_LEN = 72, 46
 UPD_STATES = ("idle", "confirm up", "refused", "erasing", "receiving", "checking", "vectors", "done", "failed", "waiting")
 UPD_REASONS = ("none", "transmitting", "a TX request waits", "battery under the warning level",
-               "battery under the floor", "model", "image checks", "flash error", "SHA-256")
+               "battery under the floor", "model", "image checks", "flash error", "SHA-256",
+               "settings not saved")
 UPD_ACKS = ("OK", "bad CRC", "not the next offset", "flash error")
 _UPD_TYPES = {T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ, T.FLASH_DATA,
               T.UPDATE_GET}

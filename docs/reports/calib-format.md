@@ -1,6 +1,6 @@
 # calib-format: the stock's flash sectors 14-15 and where its calibration lives
 
-Job of 28 Nov 2026 (brief `docs/briefs/calib-format.md`), branch `calib-format`, from the V3.7.6 image in the local backup. Static reading only: no device, no `openocd`. No value from this unit's sectors 14-15 is in this report or any commit.
+Job of 28 Nov 2026 (brief `docs/briefs/calib-format.md`), branch `calib-format`, from the V3.7.2 image in the local backup (corrected 23 Dec 2026: the backup is V3.7.2). Static reading only: no device, no `openocd`. No value from this unit's sectors 14-15 is in this report or any commit.
 
 **The brief and the code disagree:** the brief expects the factory calibration in sectors 14-15. It is not there. Sector 14 holds the stock's own user store (channels, APRS, DMR, network). The calibration is in UHSDR's config store on an I2C serial EEPROM, under UHSDR's own ids. The job followed the code: it maps the flash block in full and lists the calibration ids.
 

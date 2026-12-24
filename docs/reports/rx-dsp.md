@@ -1,6 +1,6 @@
 # rx-dsp: the stock's receive DSP and WFM, set against UHSDR's
 
-Job: `docs/briefs/rx-dsp.md`. Branch `rx-dsp`. Static reading of the V3.7.6 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts; fork `pmr171` read only. No device, no build. Written 29 Nov 2026 UTC.
+Job: `docs/briefs/rx-dsp.md`. Branch `rx-dsp`. Static reading of the V3.7.2 app (SWD backup from 0x20000, linked at 0x08020000) with `tools/stock-ana.sh` and small local scripts; fork `pmr171` read only (corrected 23 Dec 2026: the backup is V3.7.2). No device, no build. Written 29 Nov 2026 UTC.
 
 ## Main finding
 

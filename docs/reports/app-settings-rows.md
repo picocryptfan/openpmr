@@ -36,7 +36,6 @@ TX checkbox. The demo's TX rows carry the TX flag from `settings.c` (68 rows) an
 ## Tests on b5a61136
 `node --test web/test/`: 304 pass, 0 fail. `node tools/page-load.js`: pass. `node tools/layout-check.js`: pass in 152
 cases, 4 known failures (front panel keys on a phone, review job 5). No firmware build, no radio. No screenshot made.
-
 ## Round 2: A-9, one control per row (brief `app-settings-rows-2.md`)
 - `6f392a30`: `web/settings.js` gains `controlOf(row)` and `change(session, item, raw, how)`, and `wheelGuard`.
   A table list row with its choices gets a select (option value min + index); a number row gets the − and + steps
@@ -59,15 +58,9 @@ cases, 4 known failures (front panel keys on a phone, review job 5). No firmware
   value set on change and show the radio's answer (clamp included); a refused (101) or unreadable value goes back; a
   TX select and number row send nothing on change, get ERROR 7 and their value back while keyed, set by Set; the
   wheel guard. They call functions 74094ce9 lacks, so they cannot pass there (not run there).
-
-## Tests, round 2
-On `6f392a30`: `node --test web/test/` 309 pass, 0 fail; `node tools/page-load.js` pass. `node tools/layout-check.js`:
+Round 2 tests, on `6f392a30`: `node --test web/test/` 309 pass, 0 fail; `node tools/page-load.js` pass. `node tools/layout-check.js`:
 pass in 152 cases, 4 known failures (front panel keys on a phone, review job 5), run on the worktree just before that
 commit with no change after. No firmware build, no radio, no hand test with a keyboard or screen reader.
-
-## For review
-- One layout run timed out at 270 s with `--shots` while another job's layout check ran at the same time.
-
 ## Round 3: a typed number is the value as shown (brief `app-settings-rows-3.md`)
 - `7fe4604c` merges `origin/master`, no conflicts. No row stores tenths of a watt (the brief's example); 7 rows have a
   multiplier, Screen sleep to FM station. `893ebc8a`: `shownValue` in settings.js, both ways, rounded to the row's
@@ -77,3 +70,11 @@ commit with no change after. No firmware build, no radio, no hand test with a ke
   cases for Screen sleep, FM station and TX to RX delay (a TX row). Not done: Brightness and LED brightness
   (ST_F_REV) show hi minus the value; the table lacks the flag, so their field takes the stored value (next review).
 - On `893ebc8a`: `node --test web/test/` 311 pass, 0 fail; page-load pass; layout pass in 152 cases, 4 known failures.
+## Round 4: Aram's review of 16 Dec (brief `fix-77-1.md`)
+- `1862a427` merges master (79 commits, no conflicts); `5a0d9536` remakes the table. `7e2c6d34`: a TX row's - and +
+  move its field and send nothing (Set sends), or ask first with no field (TX lock); a stored value stays in range (NR
+  200 stays 200); a typed value off the steps (Time zone 100) is sent only after a confirm shows the nearest (105 min).
+  `838949b8`: drift check reads CRLF as LF. Not done: a multiplier version check. On `838949b8`: web 314 pass, 0 fail.
+- Carry (22 Dec, brief `carry-g.md`): merges base 3155ab50 (clean), #78's approved head 117d8eab (settings.js: #78's
+  reversed rows with #77's range clamp; the table made again) and #66's 145b00eb (clean; table made again). Web
+  481 pass, 1 fail: round 4's Brightness step picks its direction from the stored value, wrong for a reversed row.

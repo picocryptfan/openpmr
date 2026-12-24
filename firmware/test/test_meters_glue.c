@@ -50,13 +50,16 @@ uint32_t HAL_GetTick(void) { return now_ms; }
 /* The rest of the radio, as far as these two glue files reach */
 static unsigned unkeys, pa_offs;
 static int sweep_scan, tuner_held;
-uint32_t RadioManagement_GetTXDialFrequency(void) { return 14200000u; }
+static uint32_t dial_hz = 14200000u;
+uint32_t RadioManagement_GetTXDialFrequency(void) { return dial_hz; }
 bool RadioManagement_Tune(bool on) { return on; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
 void RadioManagement_SwitchTxRx(uint8_t mode, bool tune) { (void)tune; ts.txrx_mode = mode; unkeys++; }
 bool RadioManagement_SetPowerLevel(uint8_t band, uint8_t level) { (void)band; (void)level; return true; }
 uint8_t RadioManagement_GetBand(uint32_t hz) { (void)hz; return 0; }
 uint8_t RadioManagement_PowerLevelMin(void) { return 0; }
+uint8_t Pmr171Tuner_PowerFloor(void) { return 0; }   /* tuner-floor: none here */
+uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }
 uint8_t RadioManagement_PowerStepSet(void) { return 0; }   /* no power step set: txprotect's lowest_step off */
 void Pmr171TxRefuse_Trip(uint8_t txpr_reason) { (void)txpr_reason; }   /* master's trip-push: the links, not tested here */
 void Board_SetPaBiasValue(uint32_t v) { (void)v; pa_offs++; }
@@ -65,6 +68,7 @@ bool Board_PttDahLinePressed(void) { return false; }
 bool CatDriver_CatPttActive(void) { return false; }
 bool CwGen_SenderBusy(void) { return false; }
 void CwGen_AbortSending(void) {}
+void CwGen_DropKept(void) {}
 bool expander_set_bit(stub_expanders_t *e, uint8_t chip, uint8_t bit, uint8_t on) { (void)e; (void)chip; (void)bit; (void)on; return true; }
 void Pmr171TxSwitch_PinsLow(void) {}
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
@@ -73,12 +77,19 @@ void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
-void Pmr171TxCarrier_Reading(float fwd_w) { (void)fwd_w; }
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
 int Pmr171TxCarrier_TuneKeyingUp(void) { return 0; }   /* band-drive-3: no tune key-up running */
 uint8_t Pmr171EepromCal_BandIndex(uint32_t freq_hz) { (void)freq_hz; return 0xff; }
 void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other) { (void)freq_hz; *drive = *other = 100; }
-uint8_t eepromcal_cpl_factor(uint32_t tx_hz, const uint8_t calc[EEPROMCAL_CPL_BANDS], uint8_t dflt) { (void)tx_hz; (void)calc; return dflt; }
+int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }        /* power in steps */
+int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }       /* no hidden 0.1-0.9 W */
+int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }   /* no power table refused */
+/* fix-406: the default at 14.2 MHz, where the other tests sit; another factor at each other frequency */
+uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz)
+{
+    return tx_hz == 14200000u ? SWR_COUPLING_DEFAULT : tx_hz == 7100000u ? 85u : tx_hz == 24940000u ? 115u : 150u;
+}
 uint16_t eepromcal_swr_trim(const eepromcal_bands_t *b, uint8_t band_index) { (void)b; (void)band_index; return 0; }
 float eepromcal_swr_trimmed(float swr, uint16_t trim, uint8_t band_index) { (void)trim; (void)band_index; return swr; }
 
@@ -212,6 +223,29 @@ static void t_scan_lift(void)
     }
 }
 
+/* fix-406: reflected takes the coupling factor of the TX dial, forward none of it */
+static void t_coupling(void)
+{
+    static const struct { uint32_t hz; uint8_t f; } c[] = { { 14200000u, SWR_COUPLING_DEFAULT }, { 7100000u, 85u }, { 24940000u, 115u } };
+    ts.txrx_mode = TRX_MODE_TX;
+    set_pwr(2000, 1000);
+    for (unsigned k = 0; k < sizeof c / sizeof c[0]; k++) {
+        meters_t r;
+        meters_init(&r, METERS_PMR171, METERS_ANY_VARIANT);
+        r.meter_scale = pmr171_meter_scale;
+        for (unsigned i = 0; i < 5u; i++)
+            (void)meters_feed_pwr_trip(&r, 2000, 1000, swrm.sensor_null, c[k].f, 100, 100);
+        dial_hz = c[k].hz;
+        Pmr171Meters_PwrRestart();
+        CHECK(updates(5) == 5, "%u Hz: no result", (unsigned)dial_hz);
+        CHECK(swrm.rev_pwr == r.pwr.rev_w && swrm.fwd_pwr == r.pwr.shown_w, "%u Hz: %.4f W reflected, want %.4f W (factor %u)",
+              (unsigned)dial_hz, swrm.rev_pwr, r.pwr.rev_w, c[k].f);
+    }
+    dial_hz = 14200000u;
+    Pmr171Meters_PwrRestart();
+    ts.txrx_mode = TRX_MODE_RX;
+}
+
 int main(void)
 {
     ts.voltmeter_calibrate = 100;
@@ -222,6 +256,7 @@ int main(void)
     t_startup_row();
     t_key();
     t_restart();
+    t_coupling();
     t_scan_lift();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;

@@ -22,6 +22,27 @@
     }
   }
 
+  // stop-takes-back: what a message starts, by the one stop's source names (txstop.js): { id, shown (it sends by itself,
+  // so the transmit button shows it), stopped (its source's own stop doesn't end it) }, or null for anything else.
+  // opts.start names a start the message alone doesn't tell (settings.js, a beacon switched on).
+  const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia' };
+  function startOf(type, f) {
+    if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true };
+    if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, stopped: true } : null;   // automatic replies
+    if (type === T.JS8_SEND && f.action !== 0) return { id: 'js8', shown: true };
+    if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW) };
+    if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true };
+    return null;
+  }
+  // the source a message stops, 'all' for control given back, or null
+  function stopOf(type, f) {
+    if (type === T.CONTROL) return f.want ? null : 'all';
+    if (type === T.FT8_SEND || type === T.SSTV_SEND || type === T.JS8_SEND) {
+      return f.action !== 0 ? null : type === T.FT8_SEND ? 'ft8' : type === T.JS8_SEND ? 'js8' : 'sstv';
+    }
+    return type === T.TEXT_SEND && f.flags === O.TS.CLEAR && !f.text ? TEXT_IDS[f.target] : null;
+  }
+
   class Session extends Emitter {
     constructor(transport, opts) {
       super();
@@ -32,12 +53,14 @@
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
       this.timeAt = null; // when TIME_SET last went
-      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; // the latest CRYPT_STATE and HOP_STATE
+      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; this.tuner = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
       this.pending = null;
       this.queue = Promise.resolve();
+      this.starts = []; // stop-takes-back: the starts asked for and not answered yet, waiting (not sent) or on the wire
+      this.stops = 0; // how often everything was taken back: a page that reads before it starts compares it
       this.connected = false;
       this.radio = null;
       this.access = O.Access.LISTEN;
@@ -85,21 +108,41 @@
     }
 
     has(cap) { return !!(this.radio && (this.radio.caps & cap)); }
+    has2(cap) { return !!(this.radio && (this.radio.caps2 & cap)); }   // HELLO_ACK's second word: 0 from an older radio
     nextSeq() { this.seq = (this.seq + 1) & 0xFF; return this.seq; }
     send(type, fields) {
       if (!this.connected) return -1;
+      const id = stopOf(type, fields);   // a stop goes ahead of the queue, so what it stops must not follow it
+      if (id) this.takeBack(id === 'all' ? undefined : id);
       const seq = this.nextSeq();
       this.t.write(O.encode(type, seq, fields));
+      if (id) for (const x of this.starts) if (x.id === id || id === 'all') x.stopped = true;
       return seq;
+    }
+
+    // stop-takes-back: every start still waiting in the queue, of one source or of all, is never sent: its promise ends
+    // now with "Cancelled before it was sent." and e.takenBack. One already on the wire stays (its stop follows it).
+    // Settings, the frequency and stops keep their turn. Returns the sources taken back.
+    takeBack(id) {
+      if (!id) this.stops++;
+      const back = this.starts.filter(x => !x.sent && (!id || x.id === id));
+      if (!back.length) return [];
+      this.starts = this.starts.filter(x => !back.includes(x));
+      for (const x of back) { x.back = true; x.reject(Object.assign(new Error('Cancelled before it was sent.'), { takenBack: true })); }
+      this.emit('starts', {});
+      return [...new Set(back.map(x => x.id))];
     }
 
     // One request at a time; its reply (same sequence) or its ERROR settles it, else 1 s passes.
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
     // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
     // out only while tag.cancelled is unset, sets tag.sent when it goes, and is this.pending.tag while unanswered.
+    // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts.
     request(type, fields, replies, item, opts) {
       const ms = (opts && opts.ms) || this.replyMs, tag = opts && opts.tag;
+      const start = opts && opts.start ? { id: opts.start, shown: false } : startOf(type, fields);
       const run = () => new Promise((resolve, reject) => {
+        if (start && start.back) { resolve(null); return; }   // its own promise has ended already
         if (tag && tag.cancelled) { reject(new Error('Cancelled before it was sent.')); return; }
         if (!this.connected) { reject(new Error('Not connected.')); return; }
         const seq = this.nextSeq();
@@ -110,11 +153,23 @@
         const timer = setTimeout(late, ms);
         this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag };
         if (tag) tag.sent = true;
+        if (start) start.sent = true;
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
       this.queue = p.catch(() => {});
-      return p;
+      if (!start) return p;
+      return new Promise((resolve, reject) => {
+        start.reject = reject;
+        this.starts.push(start);
+        const end = e => {
+          if (start.back) return;
+          this.starts = this.starts.filter(x => x !== start);
+          this.emit('starts', { id: start.id, refused: !!(e && e.code !== undefined) });
+        };
+        p.then(v => { end(); resolve(v); }, e => { end(e); reject(e); });
+        this.emit('starts', {});
+      });
     }
     settle(ok, value) {
       const p = this.pending;
@@ -131,7 +186,12 @@
         if (p && p.item === fr.type && fr.seq === p.seq) {
           p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, p.ms); continue;
         }
-        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) this.settle(true, f);
+        if (p && fr.seq === p.seq && p.replies.includes(fr.type)) {
+          this.settle(true, f);
+          // a SETTING answering this client's own request goes out too (without the pushed flag), so every view
+          // that shows the item follows a change made in another
+          if (fr.type === T.SETTING) this.emit('setting', f);
+        }
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
           const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
           e.detail = f.detail;
@@ -154,7 +214,7 @@
           break;
         case T.ACCESS:
           this.access = f.access;
-          if (f.access !== O.Access.CONTROL) this.keep.drop();
+          if (f.access !== O.Access.CONTROL) { this.keep.drop(); this.takeBack(); }
           this.emit('access', f);
           this.timeTick(true);
           break;
@@ -224,6 +284,8 @@
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
     pttOn() { return this.connected && this.has(O.Cap.PTT) && this.keep.press(this.now()); }
     pttOff() { return this.keep.release(); }
+    // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
+    pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();
@@ -256,6 +318,7 @@
     async close(o) {
       if (!this.connected) return;
       this.keep.release();
+      this.takeBack();
       if (!(o && o.bye === false)) this.send(T.BYE, {});
       this.connected = false;
       if (this.pending) this.settle(false, new Error('Closed.'));
@@ -265,6 +328,7 @@
       if (!this.connected) return;
       this.connected = false;
       this.keep.drop();
+      this.takeBack();
       if (this.pending) this.settle(false, new Error('The link dropped.'));
       this.emit('close', { why: why || 'lost' });
     }
@@ -338,7 +402,7 @@
       const b = this.bridge, data = new b.Channel(), events = new b.Channel();
       data.onmessage = m => { if (!this.closing && this.onData) this.onData(m instanceof ArrayBuffer ? new Uint8Array(m) : Uint8Array.from(m)); };
       events.onmessage = e => { if (e && e.kind === 'lost') this.lost(); };
-      this.closing = false;
+      this.closing = this.gone = false; this.sent = Promise.resolve();
       this.id = await b.invoke('hub_open', { path: this.port.path, baud: this.baudRate, dtr: true, rts: false, data, events });
     }
     lost() {
@@ -348,11 +412,18 @@
     }
     write(bytes) {
       if (this.id === undefined || this.closing) return Promise.resolve();
-      return this.bridge.invoke('hub_write', { port: this.id, data: Array.from(bytes) }).catch(() => this.lost());
+      // One call at a time: the app may handle two that overlap in either order, and frames must reach the radio as sent
+      const data = Array.from(bytes);
+      this.sent = this.sent.then(() => this.gone ? null : this.bridge.invoke('hub_write', { port: this.id, data }))
+        .catch(() => { this.gone = true; this.lost(); });
+      return this.sent;
     }
     async close() {
       const first = !this.closing;
       this.closing = true;
+      if (first && this.id !== undefined && !this.gone) { // what was written before the close goes first; a stuck call holds it up 500 ms at most
+        let cap; await Promise.race([this.sent, new Promise(r => { cap = setTimeout(r, 500); })]); clearTimeout(cap); this.gone = true;
+      }
       if (first && this.id !== undefined) { try { await this.bridge.invoke('hub_close', { id: this.id }); } catch (e) { /* port gone */ } }
     }
   }

@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "txpolicy.h"
+#include "txprotect.h"
 #include "rfp_board.h"
 #include "rfpath.h"
 
@@ -481,12 +482,142 @@ static void test_xit(void)
     CHECK(txp_check(&s, txp_tx_hz(14000600u, -1200), TXP_MODE_CW) != TXP_OK);    /* below 14.000: refused */
 }
 
+/* txrange-check (1.0 item 27): each region's ham band edges, pinned, under each TX range.
+ * Regional and Filters allow the band's lowest and highest dial for every mode (the mode's span
+ * inside the band) when the band sits inside the hardware bound; one hertz past either edge,
+ * Regional refuses and Filters answers as the bound does.  Wide open allows every edge. */
+#define KH(x) ((uint32_t)(x) * 1000u)
+#define MH(x) ((uint32_t)(x) * 1000000u)
+#define PIN_HF6 { KH(10100), KH(10150) }, { KH(14000), KH(14350) }, { KH(18068), KH(18168) }, \
+                { KH(21000), KH(21450) }, { KH(24890), KH(24990) }, { KH(28000), KH(29700) }
+#define PIN_60ITU { 5351500u, 5366500u }
+#define PIN_60CH { 5330600u, 5333400u }, { 5346600u, 5349400u }, { 5357100u, 5359900u }, \
+                 { 5371600u, 5374400u }, { 5403600u, 5406400u }
+typedef struct { uint32_t lo, hi; } pin_t;
+static const pin_t pin_itu1[] = { { KH(1810), KH(2000) }, { KH(3500), KH(3800) }, PIN_60ITU, { KH(7000), KH(7200) },
+    PIN_HF6, { MH(50), MH(52) }, { MH(144), MH(146) }, { MH(430), MH(440) } };
+static const pin_t pin_itu2[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60ITU, { KH(7000), KH(7300) },
+    PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(220), MH(225) }, { MH(430), MH(440) } };
+static const pin_t pin_itu3[] = { { KH(1800), KH(2000) }, { KH(3500), KH(3900) }, PIN_60ITU, { KH(7000), KH(7300) },
+    PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(430), MH(440) } };
+static const pin_t pin_canada[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60CH, { KH(7000), KH(7300) },
+    PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(220), MH(225) }, { MH(430), MH(450) } };
+static const pin_t pin_us[] = { { KH(1800), KH(2000) }, { KH(3500), KH(4000) }, PIN_60CH, { KH(7000), KH(7300) },
+    PIN_HF6, { MH(50), MH(54) }, { MH(144), MH(148) }, { MH(219), MH(220) }, { MH(222), MH(225) }, { MH(420), MH(450) } };
+#define PINS(a) { a, sizeof a / sizeof a[0] }
+static const struct { const pin_t *p; size_t n; } pins[TXP_REGION_COUNT] = {
+    [TXP_REGION_ITU1] = PINS(pin_itu1), [TXP_REGION_ITU2] = PINS(pin_itu2), [TXP_REGION_ITU3] = PINS(pin_itu3),
+    [TXP_REGION_CANADA] = PINS(pin_canada), [TXP_REGION_US] = PINS(pin_us),
+};
+
+static txp_settings_t range_set(uint8_t range, uint8_t region)
+{
+    txp_settings_t s;
+    txp_settings_default(&s);
+    CHECK(txp_set_region(&s, region) == TXP_OK);
+    CHECK(txp_set_tx_range(&s, range) == TXP_OK && s.tx_range == range);
+    return s;
+}
+
+static void t_band_edges(void)
+{
+    unsigned outside_bound = 0, edges = 0;
+    for (uint8_t r = TXP_REGION_ITU1; r < TXP_REGION_COUNT; r++) {
+        const txp_plan_t *pl = &txp_plans[r];
+        CHECK(pins[r].p && pl->count == pins[r].n);
+        if (!pins[r].p || pl->count != pins[r].n) continue;
+        const txp_settings_t reg = range_set(TXP_RANGE_REGIONAL, r), fil = range_set(TXP_RANGE_FILTERS, r),
+                             wide = range_set(TXP_RANGE_WIDE, r);
+        for (size_t i = 0; i < pl->count; i++) {
+            const uint32_t lo = pins[r].p[i].lo, hi = pins[r].p[i].hi;
+            CHECK(pl->ranges[i].lo_hz == lo && pl->ranges[i].hi_hz == hi);
+            const bool in_bound = txp_span_in(txp_hw_bound, txp_hw_bound_count, lo, hi);
+            if (!in_bound) {   /* the filters don't cover it: refused in Regional and Filters alike */
+                outside_bound++;
+                CHECK(strncmp(pl->ranges[i].name, "1.25 m", 6) == 0);
+            }
+            const txp_result_t want = in_bound ? TXP_OK : TXP_REFUSED_HW_BOUND;
+            for (int m = 0; m < TXP_MODE_COUNT; m++) {
+                const txp_span_t w = txp_mode_span[m];
+                if (hi - lo < w.below_hz + w.above_hz) continue;   /* a 60 m channel narrower than the mode */
+                const uint32_t e_lo = lo + w.below_hz, e_hi = hi - w.above_hz;
+                const uint32_t in_f[3] = { e_lo, e_lo + (e_hi - e_lo) / 2u, e_hi };
+                for (int k = 0; k < 3; k++) {
+                    edges++;
+                    CHECK(txp_check(&reg, in_f[k], (txp_mode_t)m) == want);
+                    CHECK(txp_check(&fil, in_f[k], (txp_mode_t)m) == want);
+                    CHECK(txp_check(&wide, in_f[k], (txp_mode_t)m) == TXP_OK);
+                }
+                const uint32_t out_f[2] = { e_lo - 1u, e_hi + 1u };
+                for (int k = 0; k < 2; k++) {
+                    const txp_result_t rr = txp_check(&reg, out_f[k], (txp_mode_t)m);
+                    CHECK(rr == TXP_REFUSED_REGION_BAND || rr == TXP_REFUSED_HW_BOUND);
+                    const bool b = txp_span_in(txp_hw_bound, txp_hw_bound_count,
+                                               out_f[k] - w.below_hz, out_f[k] + w.above_hz);
+                    CHECK(txp_check(&fil, out_f[k], (txp_mode_t)m) == (b ? TXP_OK : TXP_REFUSED_HW_BOUND));
+                }
+            }
+        }
+    }
+    CHECK(outside_bound == 4);   /* 1.25 m in ITU 2 and Canada, and the US's two 1.25 m rows */
+    CHECK(edges > 0);
+}
+
+/* The SWR trip, temperature, voltage and watt protections take no TX range: at a frequency
+ * each choice lets key, each still refuses or trips.  TX lock, an unknown board and a missing
+ * calibration refuse in all three too. */
+static txpr_t pr;
+static txpr_in_t pr_in;
+static txpr_out_t pr_out;
+static void pr_fresh(uint32_t hz)
+{
+    txpr_init(&pr, TXPR_PMR171, TXPR_ANY_VARIANT);
+    pr_in = (txpr_in_t){ .temp_known = 1, .temp_c = 30, .bat_known = 1, .bat_10mv = 1380, .freq_hz = hz,
+                         .swr_threshold = 3, .tot_s = 60, .temp_limit_c = 70, .dt_ms = 10,
+                         .watt_w = TXPR_WATT_HF_DEFAULT, .swr_fwd_w = 1.0f };
+}
+static txpr_reason_t pr_tick(void) { pr_in.clock++; txpr_tick(&pr, &pr_in, &pr_out); return pr_out.keyup; }
+/* keyed, up to n SWR results of swr at fwd W: the trip seen, TXPR_OK when none */
+static txpr_reason_t pr_keyed(float swr, float fwd, unsigned n)
+{
+    pr_in.keyed = 1; pr_in.key_req = 1;
+    for (unsigned i = 0; i < n; i++) {
+        pr_in.swr_new = 1; pr_in.swr = swr; pr_in.fwd_w = pr_in.shown_w = fwd;
+        pr_tick();
+        if (pr_out.tripped != TXPR_OK) return pr_out.tripped;
+    }
+    return TXPR_OK;
+}
+
+static void t_protect_all_ranges(void)
+{
+    static const struct { uint32_t hz; txp_mode_t m; } at[] = { { 14200000u, TXP_MODE_USB }, { 145000000u, TXP_MODE_FM } };
+    for (uint8_t c = 0; c < TXP_RANGE_COUNT; c++)
+        for (unsigned i = 0; i < sizeof at / sizeof at[0]; i++) {
+            const txp_settings_t s = range_set(c, TXP_REGION_US);
+            CHECK(txp_check(&s, at[i].hz, at[i].m) == TXP_OK);
+            txp_settings_t l = s;
+            CHECK(txp_set_tx_lock(&l, true) == TXP_OK && txp_check(&l, at[i].hz, at[i].m) == TXP_REFUSED_TX_LOCK);
+            CHECK(txp_check_tx_cal(0, 1, &s, at[i].hz, at[i].m, NULL, NULL) == TXP_REFUSED_BOARD_UNKNOWN);
+            CHECK(txp_check_tx_cal(1, 0, &s, at[i].hz, at[i].m, NULL, NULL) == TXP_REFUSED_NO_CALIB);
+            pr_fresh(at[i].hz); CHECK(pr_tick() == TXPR_OK);
+            pr_in.temp_c = 70; CHECK(pr_tick() == TXPR_HIGH_TEMP);
+            pr_fresh(at[i].hz); pr_in.bat_10mv = 550; CHECK(pr_tick() == TXPR_LOW_VOLTAGE);
+            pr_fresh(at[i].hz); pr_in.bat_10mv = 1801; CHECK(pr_tick() == TXPR_HIGH_VOLTAGE);
+            pr_fresh(at[i].hz); CHECK(pr_tick() == TXPR_OK && pr_keyed(3.5f, 1.0f, 100) == TXPR_VSWR_HIGH);
+            CHECK(pr_out.unkey && pr_out.pa_off);
+            pr_fresh(at[i].hz); CHECK(pr_tick() == TXPR_OK && pr_keyed(1.0f, 30.0f, 100) == TXPR_WATT_HIGH);
+            CHECK(pr_out.unkey && pr_out.pa_off);
+        }
+}
+
 int main(void)
 {
     test_xit();
     t_settings_same(); t_board_unknown(); t_board_saved_other();
     t_defaults(); t_hw_bound(); t_tx_lock(); t_region_setters();
     t_region_lock(); t_bad_mode(); t_tables(); t_dmr(); t_tx_range(); t_services();
+    t_band_edges(); t_protect_all_ranges();
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/txpolicy self-tests passed\n");
     return 0;

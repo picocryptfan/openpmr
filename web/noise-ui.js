@@ -36,7 +36,7 @@
       if (s.noise) { last = s.noise; draw(); }
       say('Reading the DSP menu items...');
       try {
-        const got = await s.request(O.T.MENU_READ, { first: 0, count: 0xFFFF }, [O.T.MENU_END], O.T.MENU_ITEM);
+        const got = { items: await O.menuRead(s) };
         items = N.find(got.items);
         for (const k of ['gain', 'tc']) if (items[k]) $('dsp-' + k).value = (await s.request(O.T.SET_GET, { item: items[k].item }, [O.T.SETTING])).value;
         const missing = Object.keys(N.LABELS).filter(k => !items[k]).map(k => N.LABELS[k]);

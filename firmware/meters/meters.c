@@ -59,7 +59,7 @@ bool meters_temp_c(const meters_board_t *b, float avg_count, int16_t *deg_c)
     if (!(u > 0.0f) || !(u < vref))
         return false;
     double r = b->ntc_pullup_ohm * ((double)u / (vref - (double)u));
-    float lnr = (float)log((double)(float)(r / b->ntc_r25_ohm));
+    float lnr = logf((float)(r / b->ntc_r25_ohm));   /* within 0.0001 degC of the double log (test_meters) */
     float inv_t = lnr / b->ntc_beta + (float)(1.0 / 298.15);
     float t = 1.0f / inv_t - 273.15f;
     if (!(t >= b->temp_min_c) || !(t <= b->temp_max_c))
@@ -229,6 +229,8 @@ bool meters_feed_adc1(meters_t *m, uint16_t bat_count, uint16_t temp_count, uint
         return news;
     }
     m->bat_sum += bat_count;
+    m->bat_last = bat_count;
+    m->bat_reads++;
     m->temp_sum += temp_count;
     if (!m->temp_tried && m->bat_n + 1u == METERS_TEMP_FIRST) {
         /* the first reading early, so the fan rule starts within a second of start-up */
@@ -316,13 +318,15 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         b = &nb;
     }
     meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
+    /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts; pwr-watts-up-2: and, for power in watts, the
+     * curve's watts at x1 (meter-fit without the user's meter scale), NaN where the row has no curve */
+    meters_power_t ld;
     if (m->meter_scale == METERS_SCALE_DEFAULT)
-        m->loop_fwd_w = m->pwr.fwd_w;
-    else {
-        meters_power_t x1;         /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts */
-        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &x1);
-        m->loop_fwd_w = x1.fwd_w;
-    }
+        ld = m->pwr;
+    else
+        meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, &ld);
+    m->loop_fwd_w = ld.fwd_w;
+    m->loop_fit_w = b->fwd_curve_a > 0.0f ? ld.shown_w : NAN;
     if (other_scale != fwd_scale)
         meters_power_scaled(b, fa, ra, sensor_null, coupling, other_scale, m->meter_scale, &m->pwr_other);
     else
@@ -394,7 +398,9 @@ void meters_txlast_key(meters_txlast_t *r, bool keyed, uint32_t now_ms, uint32_t
     const bool was = (r->flags & METERS_TXL_KEYED) != 0;
     if (keyed && !was) {
         const uint32_t n = r->keyups + 1u, rest = r->rest_next, now = r->now;
+        const uint32_t rx = r->rx_n ? r->rx_sum / r->rx_n : 0u;   /* pa-record: before the wipe */
         meters_txlast_init(r);
+        r->supply = rx;
         r->keyups = n;
         r->rest = rest;       /* txlast-raw: the rest level just before the key-up */
         r->rest_next = rest;
@@ -489,6 +495,25 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
         if (s > r->swr_x100)
             r->swr_x100 = s;
     }
+}
+
+void meters_txlast_supply(meters_txlast_t *r, uint32_t v)
+{
+    if (v > 0xFFFFu)
+        v = 0xFFFFu;
+    if (!(r->flags & METERS_TXL_KEYED)) {   /* receive: a mean of the reads, then a 1/16 running one */
+        if (r->rx_n < METERS_TXL_RX_READS) {
+            r->rx_sum += v;
+            r->rx_n++;
+        } else
+            r->rx_sum = r->rx_sum - r->rx_sum / METERS_TXL_RX_READS + v;
+        return;
+    }
+    const uint32_t lo = r->supply_lo & 0xFFFFu;
+    r->tx_sum += v;
+    r->tx_n++;
+    r->supply_lo = (r->tx_n == 1u || v < lo ? v : lo) | (r->tx_n < 0xFFFFu ? r->tx_n : 0xFFFFu) << 16;
+    r->supply = (r->supply & 0xFFFFu) | (r->tx_sum / r->tx_n) << 16;
 }
 
 void meters_txlast_trip(meters_txlast_t *r, uint8_t reason, bool watt, bool swr, bool heat)

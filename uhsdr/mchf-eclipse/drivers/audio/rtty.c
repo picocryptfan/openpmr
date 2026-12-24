@@ -804,6 +804,9 @@ void Rtty_Modulator_Code2Bits(uint8_t baudot_info)
 	Rtty_BaudotAdd(baudot_info & ~RTTY_CODE_MODE_MASK);
 }
 
+static volatile bool rtty_tx_char; // a character from the queue is going out, not the idle code (above textrx.h, whose stdbool.h changes bool)
+bool Rtty_Modulator_Sending(void) { return rtty_tx_char; }
+
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 #include "textrx.h"
 // sideband-free round 4: tx_dds[0] is space's tone, the higher audio one, tx_dds[1] mark's; mark goes out as the
@@ -850,7 +853,10 @@ int16_t Rtty_Modulator_GenSample()
 			    {
 			        if (current_ascii == 0x04 ) //EOT
 			        {
-			            RadioManagement_Request_TxOff();
+			            if (DigiModes_TxBufferHasDataFor(RTTY) == 0) // fix-368-4: another text after it goes out too
+			            {
+			                RadioManagement_Request_TxOff();
+			            }
 			        }
 			        else
 			        {
@@ -864,6 +870,7 @@ int16_t Rtty_Modulator_GenSample()
 			    }
 			}
 
+			rtty_tx_char = bitsFilled;
 			if (bitsFilled == false)
 			{
 				// IDLE

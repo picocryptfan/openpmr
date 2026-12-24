@@ -23,6 +23,75 @@ static uint32_t point_hz(const sws_cfg_t *c, uint16_t i)
     return c->lo_hz + (uint32_t)((uint64_t)(c->hi_hz - c->lo_hz) * i / (c->points - 1u));
 }
 
+uint32_t sws_cw_margin_hz(uint32_t sidetone_hz)
+{
+    const txp_span_t w = txp_mode_span[TXP_MODE_CW];
+    return (sidetone_hz > SWS_CW_TUNE_HZ ? sidetone_hz : SWS_CW_TUNE_HZ) + (w.below_hz > w.above_hz ? w.below_hz : w.above_hz);
+}
+
+sws_err_t sws_cfg_inset(sws_cfg_t *c, uint32_t margin_hz)
+{
+    if (c->hi_hz <= c->lo_hz || c->hi_hz - c->lo_hz <= 2u * (uint64_t)margin_hz) return SWS_ERR_RANGE;
+    c->lo_hz += margin_hz;
+    c->hi_hz -= margin_hz;
+    return SWS_OK;
+}
+
+static _Bool fit_ok(const sws_port_t *p, uint32_t hz) { return p->check(p->ctx, hz) == TXP_OK; }
+
+/* refused and allowed differ in the policy's answer: the allowed frequency at the edge between them */
+static uint32_t fit_edge(const sws_port_t *p, uint32_t refused, uint32_t allowed)
+{
+    while (refused + 1u != allowed && allowed + 1u != refused)
+    {
+        const uint32_t mid = refused < allowed ? refused + (allowed - refused) / 2u
+                                               : allowed + (refused - allowed) / 2u;
+        if (fit_ok(p, mid)) allowed = mid; else refused = mid;
+    }
+    return allowed;
+}
+
+sws_err_t sws_cfg_fit(sws_cfg_t *c, const sws_port_t *port)
+{
+    if (!port || !port->check) return SWS_ERR_PORT;
+    if (c->hi_hz <= c->lo_hz) return SWS_ERR_RANGE;
+    const uint32_t span = c->hi_hz - c->lo_hz;
+    const uint32_t step = span / SWS_FIT_STEPS ? span / SWS_FIT_STEPS : 1u;
+    uint32_t hz = c->lo_hz, prev = 0, lo = 0, hi = 0;
+    _Bool found = 0;
+    for (;;)
+    {
+        const _Bool ok = fit_ok(port, hz);
+        if (!found && ok)
+        {
+            lo = hz == c->lo_hz ? hz : fit_edge(port, prev, hz);
+            found = 1;
+        }
+        else if (found && !ok)
+        {
+            hi = fit_edge(port, hz, prev);
+            break;
+        }
+        if (hz == c->hi_hz)
+        {
+            hi = hz;   /* allowed to the end (unused when nothing was found) */
+            break;
+        }
+        prev = hz;
+        hz = c->hi_hz - hz > step ? hz + step : c->hi_hz;
+    }
+    if (!found || hi <= lo) return SWS_ERR_RANGE;
+    c->lo_hz = lo;
+    c->hi_hz = hi;
+    return SWS_OK;
+}
+
+sws_err_t sws_may_start(const sws_t *s, _Bool tx)
+{
+    if (tx) return SWS_ERR_TX;
+    return sws_running(s) ? SWS_ERR_BUSY : SWS_OK;
+}
+
 sws_err_t sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port)
 {
     if (!port || !port->check || !port->select) return SWS_ERR_PORT;
@@ -108,6 +177,13 @@ static void stop(sws_t *s, sws_stop_t why, sws_out_t *o)
     o->changed = 1;
 }
 
+void sws_halt(sws_t *s)
+{
+    sws_out_t o;
+    memset(&o, 0, sizeof o);
+    if (sws_running(s)) stop(s, SWS_STOP_KEY, &o);
+}
+
 /* Ask the policy for point idx; tune it when allowed.  0: stopped. */
 static int tune(sws_t *s, sws_out_t *o)
 {
@@ -156,7 +232,9 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     o->power_lowest = 1;
 
     if (in->stop_key) { stop(s, SWS_STOP_KEY, o); return; }
-    if (in->ptt) { stop(s, SWS_STOP_PTT, o); return; }
+    /* PTT, or TX the sweep didn't key (VOX or a beacon between Start and the first key-up): a key-up
+     * now would ride that TX at the user's power (Aram's review of #74, d23951bc) */
+    if (in->ptt || in->tx_other) { stop(s, SWS_STOP_PTT, o); return; }
     if (in->tripped != TXPR_OK && in->tripped != TXPR_VSWR_HIGH)
     {
         s->tripped = in->tripped;
@@ -175,10 +253,16 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     switch (s->phase)
     {
     case PH_TUNE:   /* tune point 0 and ask for the lowest power, unkeyed */
-        if (tune(s, o)) { s->phase = PH_KEY; o->changed = 1; }
+        if (tune(s, o)) { s->phase = PH_KEY; s->phase_ms = 0; o->changed = 1; }
         return;
     case PH_KEY:    /* key only at the lowest power, and only once the radio is on point 0 */
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
+        if (in->hold)   /* review-260f 5: a key-up now would be refused and the next tick stop unkeyed: wait */
+        {
+            s->phase_ms += in->dt_ms;
+            if (s->phase_ms >= SWS_HOLD_MAX_MS) stop(s, SWS_STOP_UNKEYED, o);
+            return;
+        }
         if (!on_point(s, in)) { (void)wait_land(s, o); return; }
         s->phase = PH_SETTLE;
         s->phase_ms = 0;
@@ -252,7 +336,7 @@ const char *sws_err_text(sws_err_t e)
 {
     static const char *const t[SWS_ERR_COUNT] = {
         "OK", "Bad range", "Bad points", "Bad settle", "Bad dwell",
-        "Crosses a filter edge", "Not wired", "Sweep running",
+        "Crosses a filter edge", "Not wired", "Sweep running", "Radio in TX",
     };
     return (unsigned)e < SWS_ERR_COUNT ? t[e] : "?";
 }
@@ -265,4 +349,18 @@ const char *sws_stop_text(sws_stop_t r)
         "Retune failed", "No meter reading",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
+}
+
+sws_cw_t sws_cw_step(const sws_t *s, uint8_t *cw, _Bool key_up, _Bool tx)
+{
+    const _Bool run = sws_running(s);
+    if (key_up && run && !*cw) {
+        *cw = 1;
+        return SWS_CW_SET;
+    }
+    if (*cw && !run && !tx) {
+        *cw = 0;
+        return SWS_CW_BACK;
+    }
+    return SWS_CW_KEEP;
 }

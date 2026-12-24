@@ -2,7 +2,7 @@
 
 ## Open and use
 
-1. Hold the knob or MENU for the Apps grid, then press 8, or turn to the Settings tile and press.
+1. Press MENU or hold the knob for the Apps grid, then press 8, or turn to the Settings tile and press.
 2. The first screen lists the groups: Display, Sound, Transmit, Receive, Modes, Scan, Position and time, Links, Radio, Crypt and hopping, System, A-CALL, Broadcast FM (13 groups). Turn the knob to move, press ▶ or the knob to open one, or press its number (1 to 9 for the first nine).
 3. Inside a group, turn the knob to pick a setting. Its help text shows under the list.
 4. Press the knob (or ▶) to change it, turn to change the value, and press to keep it. Hold to put back the value from before. ◀ goes back to the groups.
@@ -10,13 +10,21 @@
 
 A change takes effect as you turn. It is saved about 10 s after the last change, while the radio is receiving.
 
+A change is saved 10 seconds after you make it, while receiving. If you turn the radio off with its supply, as in a truck, wait 15 seconds after your last change.
+
+Once in many hundreds of changes the radio has to make room for more. It does that as it starts: the start takes a second or two longer and shows "Tidying the settings: leave it on". If the supply is cut then, the next start finishes the job and no setting is lost. "Settings not tidied: tried again at the next start" means the settings memory gave an error: your settings are in use, but a change you make now may not be kept, so turn the radio off with the power key and on again.
+
+A radio left on for weeks may have to make room while in use. It waits until you have left the keys, the knob and the PTT alone for 30 seconds, and never does it during FT8, JS8, WSPR or another digital mode, a tune or a sweep. Then it shows "Saving settings", and the keys and the screen stop for a few seconds. A key or PTT you press in that time does nothing, even if you hold it: let go and press again. If 10 minutes pass without such a moment, it shows "Settings page full: turn the radio off with the power key and on" once. The power key saves your changes first; cutting the supply loses them. A program that keeps reading the radio over CAT, such as a logger, holds it off for an hour at most, or a day in DIGI, counted from the first change that found no room.
+
+If the radio can't save, it tries again every minute and, after five tries, shows "Settings are not being saved" once. If the screen was dark, it shows it again at your next key. Turn it off with the power key, which saves too. If it then shows "Settings were not saved", the changes are lost: check your settings at the next start.
+
 Amber settings are the ones that change what goes out: TX lock, TX range, region, TX timer, SWR trip and the like. They are refused while the radio is transmitting, and the help line says "Not while transmitting". VOX can still be turned off or down then. Change the others between transmissions.
 
 <!-- source: docs/tester-guide.md, docs/settings-app.md §1 -->
 
 ## The same list in the app
 
-Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds.
+Connect the cable in the app and open Settings, then Read settings. It shows the same groups, names and help texts, from the radio's own list, with the same refusals. Back up saves every setting to a file, and Restore puts it back, including files from older builds. Restore lists each change first, with the value that will be set, and changes a TX setting only when you tick it. "Tick the other TX settings too" ticks them together, except the ones that let the radio transmit by itself or when a program asks, such as VOX, the beacons, KISS TNC and USB control: tick those one by one. Turning Crypt off or changing its key slot needs its own tick too, and without it stays as it is on the radio. A line whose words don't match its value is refused. A setting that an older build numbered otherwise (Tune power to test.12, Linked view and Tuning step to test.10) is left out and named when its number means something else now: set it by hand.
 
 <!-- source: docs/tester-guide.md -->
 
@@ -75,11 +83,11 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
 | SWR trip | 2-10, never off | 3 |
-| Tune power | steps 25 down to 1, or as TX power | as TX power |
+| Tune power | steps 30 down to 1 (26-30 show red), or as TX power | as TX power |
 | Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
 | TX compressor | off, 1-10 | off |
 | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
-| VOX; VOX level | off, on; 0 (off) to 100 % | off; 10 |
+| VOX; VOX level ([how to set it](05-transmitting.md#set-the-vox-level)) | off, on; 0 (off) to 100 % | off; 10 |
 | Mic type | electret, dynamic | electret |
 | TX audio filter | standard, soprano, tenor, bass | standard |
 | SSB TX filter; AM TX filter | off, on | on |
@@ -115,16 +123,17 @@ The Power meter scale and PA temp limit rows are not in the design. Power meter 
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
 | FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
+| JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
 | WeFax: lines a minute, IOC | 60, 90, 120, 240; 576, 288 | 120; 576 |
 | CW offset | TX, RX, shift | TX |
 | CW beacon: on, mode, dot length | off, on; off, QRSS, DFCW; 1-120 s | off; off; 3 s |
 | Koch trainer: on, lesson, speed, overall speed | off, on; 1-39; 5-60 wpm; none, 1-60 | off; 1; 20; none |
 | LSB/USB auto | off, on, on with USB on 60m | on with USB on 60m |
-| AM on Mode; CW on Mode; Digital on Mode; FM on Mode; SAM on Mode | off means the MODE key skips that mode | off, on, on, off, off |
+| CW on Mode; Digital on Mode | off leaves that mode out of the MODE key's list (Digital: DIGI, RTTY, PSK31 and FreeDV), except the mode in use. A channel stored in that mode still comes back in it, and USB CAT and the app can still set it. AM and FM are always in the list; picking AM, FM or CW, or recalling a channel in one, turns Freq. translation on if it was off | on, on |
 | CW decoder: noise cut, spike cut, 3 Goertzel, tune helper, LED | off, on | on, off, off, on, on |
 
-Sideband is your choice in every mode, digital modes too. USB is the default. The sideband you pick for each digital mode is lost at power-off.
+Sideband is your choice in every mode, digital modes too. Each mode starts on the recommended side for the band, and the side you pick for a digital mode is kept, through power-off too ([chapter 7](07-modes-and-apps.md)).
 
 ### 6 Scan
 
@@ -151,9 +160,11 @@ USB to the PC (receive audio, the default, or I/Q for SDR), RS-232 CAT (off, sto
 
 USB control: "Allow" by default on USB only. Bluetooth and other links still ask. "Ask on the radio" brings the question back.
 
+A TX power calibration set from a computer over CAT (the stock commands 0x55 to 0x64, TX power table 0x56) lasts only until the radio is powered off. The stock firmware saves it; OpenPMR does not, so a program can't change your saved power calibration. Set it in the power menu to keep it.
+
 ### 9 Radio
 
-Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; its tunes are held off while the relays are untested), Auto tune at SWR (off by default; SWR 1.5 to 8.0), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 keeps Auto tune at SWR off by default and makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one. It is a draft, not in any build.
+Fan on at (30-70 °C, default 45) and fan follows temperature (default on). Antenna tuner (off by default; a short TUNE press turns it on or off), Auto tune at SWR (off, or SWR 1.5 to 8.0; 2.0 by default in builds after test.11), Tuner accepts SWR (1.5 to 8.0), Tuner search (the stock's, which stops at the first match, or a longer one that goes on towards 1.2), Tuner time limit (2 to 40 s), Tuner readings, and Tuner state (read only). Low voltage cutoff (off by default: on, the radio turns itself off when the supply falls below the next row's voltage) and Low voltage at (3.0 to 15.6 V, the voltage the cutoff acts at). Until Low voltage cutoff is on, nothing here protects the battery. Coming: pull request #135 makes an auto tune start only from a reading of at least 0.25 W forward, so a pause in SSB no longer starts one, and #233 makes Auto tune at SWR 2.0 by default, so a short TUNE press that turns the tuner on also arms auto tune, as on the stock firmware; a transmission keyed by CAT, the app, a digital mode, the computer's audio, a text sender or the beacon never starts one. They are drafts, not in any build.
 
 ### 10 Crypt and hopping
 
@@ -188,12 +199,12 @@ Some of UHSDR's and the stock's settings are left out on purpose. Each is listed
 | What | Why |
 |---|---|
 | The SWR trip's off position | A trip that can be turned off protects nothing. The lowest setting is 2. |
-| PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration. |
+| PA bias, power sensor zero, coupling per band, low and high band bias reduce | Wrong values weaken a protection or raise the drive. The radio keeps whatever was saved or imported from your calibration, and reads the coupling from the calibration chip at every start. |
 | Calibration editing | Wrong values spoil frequency, power readings or the drive. Shown read only in System. |
 | The stock's TX IF | It is your radio's own value, read at start-up. Missing or out of range, every key-up that uses it is refused ("TX IF not known"). |
-| UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 25 instead. |
+| UHSDR's five power levels (full, 5 W, 2 W, 1 W, 0.5 W) | Never measured on this radio. The power is a step from 1 to 30 instead. |
 | Watt limit on or off, and the VHF/UHF watt limit | Removed. The watt protection is always on, as the SWR trip is, with one limit for every band. |
-| The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 25. |
+| The PA key panel's Range and Drive rows | Removed. Nothing on the radio read them. The panel's row is the real power step, 1 to 30. |
 | FT817 clone, TX audio via USB | Test aids or EEPROM writers. The link, CAT and the app's backup do the job. |
 | Touchscreen, SI570, TCXO and the other parts this board doesn't have | Not on this board. |
 | Frequency font | Removed. Our screen draws the frequency in one font. |

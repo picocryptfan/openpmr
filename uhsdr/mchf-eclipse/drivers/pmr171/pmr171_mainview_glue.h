@@ -47,7 +47,8 @@ const char* Pmr171MainView_DisplayName(uint8_t d);
 typedef struct { uint16_t bg, fill, top, passband, grid, centre, tx; } pmr171_mv_scope_t;
 const pmr171_mv_scope_t* Pmr171MainView_Scope(void);
 void Pmr171MainView_Alert(const char* s, uint16_t colour, int cur);   /* the alert line over the spectrum; "" clears; cur: a cursor's character or -1 */
-void Pmr171MainView_AlertDraw(bool scope_pass);                       /* after a scope (true) or waterfall (false) update */
+void Pmr171MainView_AlertDraw(bool scope_pass);
+void Pmr171MainView_AlertClear(void);   /* fix-359-2: before a list or panel is drawn over it */                       /* after a scope (true) or waterfall (false) update */
 void UiSpectrum_Pmr171Repaint(uint16_t x, uint16_t y, uint16_t w, uint16_t h);   /* ui_spectrum.c: background, grid and centre line in a box */
 /* The waterfall's n colours from the row's palette (the mockup's PAL). */
 void Pmr171MainView_WaterfallPalette(uint16_t* out, size_t n);
@@ -63,6 +64,8 @@ void Pmr171MainView_DbmHz(int dbm);   /* dead-settings: sm.dbmhz, for Signal in 
 bool Pmr171MainView_Active(void);
 void Pmr171MainView_Popup(bool on);  /* a popup is up: no part draws (it would cover the popup) but the key bar */
 void Pmr171MainView_Hide(bool on);   /* an apps screen covers the main view: its draws stop */
+void Pmr171MainView_AlertLine(uint16_t y, uint16_t h, const char* txt);   /* chan-draw-2: txt in red over a page's bottom line */
+int Pmr171MainView_Covered(void);   /* chan-draw: a full-screen list, panel or page is up: nothing of the main screen draws (int: UHSDR files ask) */
 unsigned Pmr171MainView_Covers(void);   /* linked-off-2: counts each Hide or Popup on */
 uint16_t Pmr171MainView_Amber(void);
 uint16_t Pmr171MainView_Dim(void);
@@ -82,6 +85,9 @@ bool Pmr171MainView_TunerBox(mv_box_t* b);
 /* tx-indicator: the strip's red TX mark, its box as last drawn (or where it would be); true while drawn. */
 bool Pmr171MainView_TxMark(mv_box_t* b);
 void Pmr171MainView_VoltsText(char* out, size_t n, bool* warn, uint16_t* colour);   /* "13.8 V", "" before a reading; colour: green, yellow or red by mv_bat_level, dim with none; warn: red */
+/* VoltsText without its warn and with no bool in the prototype: for a file where bool is int where this header
+   is read and _Bool in its body (a <stdbool.h> read after this header) */
+void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour);
 bool Pmr171MainView_ClockText(char* out, size_t n);   /* the clock shown, "hh:mm:ss" or "hh:mm" (zone, daylight and seconds rows; st_clock_text), cut to n, while a running RTC gives a real time, else false */
 uint8_t Pmr171MainView_SCount(void);        /* the last S-meter count, also while hidden */
 const char* Pmr171MainView_ModeName(void);  /* the strip's mode text */

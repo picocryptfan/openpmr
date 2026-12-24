@@ -354,6 +354,50 @@ fn replies_go_to_their_own_client_with_its_own_sequence() {
 }
 
 #[test]
+fn a_guest_with_the_lend_never_restarts_the_radio_and_the_page_still_reads_its_record() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let remote = Got::attach(&hub, Role::Remote);
+    remote.send(&hub, t::CONTROL, 1, &[1]);
+    remote.send(&hub, t::RESTART, 2, &[1]);
+    page.send(&hub, t::DIAG_GET, 3, &[0, 0]);
+    radio.serve(&hub);
+    assert_eq!(remote.last(t::ERROR).map(|f| f.payload), Some(vec![ERR_LINK_REFUSED, t::RESTART, 2, WHY_NOT_NEAR]));
+    assert_eq!(radio.count(t::RESTART, None), 0);
+    assert_eq!(radio.count(t::DIAG_GET, None), 1);
+    page.send(&hub, t::CONTROL, 4, &[1]);
+    page.send(&hub, t::RESTART, 5, &[0]);
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::RESTART, None), 1);
+}
+
+#[test]
+fn a_guest_reads_the_radios_record_only_with_the_lend_and_the_policys_yes() {
+    let (_c, hub, mut radio, page) = setup(CONTROL, Box::new(allow_all));
+    let remote = Got::attach(&hub, Role::Remote);
+    for (i, section) in [0u8, 1, 2, 3].into_iter().enumerate() {
+        let seq = i as u8 + 1;
+        remote.send(&hub, t::DIAG_GET, seq, &[section, 0]);
+        radio.serve(&hub);
+        assert_eq!(remote.last(t::ERROR).map(|f| f.payload), Some(vec![ERR_LISTEN_ONLY, t::DIAG_GET, seq, 0]));
+    }
+    assert_eq!(radio.count(t::DIAG_GET, None), 0);
+    remote.send(&hub, t::CONTROL, 5, &[1]);
+    radio.serve(&hub);
+    remote.send(&hub, t::DIAG_GET, 6, &[0, 0]);
+    page.send(&hub, t::DIAG_GET, 7, &[0, 0]);   // the page reads it whoever holds the lend
+    radio.serve(&hub);
+    assert_eq!(radio.count(t::DIAG_GET, None), 2);
+    let policy: Policy = Box::new(|role, ty, _| (role == Role::Remote && ty == t::DIAG_GET).then_some(3));
+    let (_c, hub, mut radio, _page) = setup(CONTROL, policy);
+    let remote = Got::attach(&hub, Role::Remote);
+    remote.send(&hub, t::CONTROL, 1, &[1]);
+    remote.send(&hub, t::DIAG_GET, 2, &[0, 0]);
+    radio.serve(&hub);
+    assert_eq!(remote.last(t::ERROR).map(|f| f.payload), Some(vec![3, t::DIAG_GET, 2, 0]));
+    assert_eq!(radio.count(t::DIAG_GET, None), 0);
+}
+
+#[test]
 fn the_role_hook_refuses_before_the_radio_sees_it() {
     let policy: Policy = Box::new(|role, ty, _| (role == Role::Remote && ty == t::STATE_SET).then_some(3));
     let (_c, hub, mut radio, page) = setup(CONTROL, policy);

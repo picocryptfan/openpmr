@@ -232,7 +232,7 @@ static void test_set(void)
         }
         CHECK(n == 0 || s.row == n - 1, "group %u: the knob stops at the last row", g);
     }
-    CHECK(seen == ST_ROWS - 5u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2) on a page: %u", seen);
+    CHECK(seen == ST_ROWS - 9u, "every row but 523 and 540 (decoders-mode), 410 and the 3 Goertzel row (decoders-own), 173 CW offset (fix-130-2), SAM on Mode (mode-rows), FM on Mode (fm-recall), AM on Mode (am-fm-always), 75 Freq. calibration (freqcal-hide) on a page: %u", seen);
     {   /* settings-time: with the clock from GPS the Time rows leave group 7's page, the rest kept */
         uint16_t ix[ST_ROWS], all[ST_ROWS]; unsigned hid = 0;
         ua_clock = 0; ua_init(&s); s.group = 6;
@@ -580,17 +580,17 @@ static void test_about(void)
     CHECK(!strcmp(r[0].label, "Version") && !strcmp(r[0].value, "1.0-beta1-test.6"), "about: version %s", r[0].value);
     CHECK(!strcmp(r[1].value, "22f9adf8") && !strcmp(r[2].value, "not known"), "about: commits %s %s", r[1].value, r[2].value);
     CHECK(!strcmp(r[3].value, "Dec 7 2026 15:40:00"), "about: built, one space: %s", r[3].value);
-    CHECK(!strcmp(r[4].value, "unknown: receive only"), "about: no board %s", r[4].value);
+    CHECK(!strcmp(r[4].value, "not known: receive only"), "about: no board %s", r[4].value);
     CHECK(!strcmp(r[5].label, "Serial number") && !strcmp(r[5].value, "003900213438510A30363630"), "about: serial %s", r[5].value);
     CHECK(!strcmp(r[6].value, "stock, serial EEPROM") && !strcmp(r[7].value, "kept from an earlier start"), "about: cal %s / %s", r[6].value, r[7].value);
     CHECK(!strcmp(r[8].value, "github.com/picocryptfan/openpmr") && !strcmp(r[9].value, "GPL-3.0-or-later; based on UHSDR"), "about: source and licence");
     for (unsigned i = 0; i < UA_ABOUT_ROWS; i++)
         CHECK(r[i].label && r[i].label[0] && strlen(r[i].value) > 0 && strlen(r[i].value) <= 32, "about: row %u fits", i);
-    in.board = "PMR-171 (A)";
+    in.board = "PMR-171, board variant A 2";
     in.release = NULL;
     in.built = "";
     ua_about_rows(&in, r);
-    CHECK(!strcmp(r[4].value, "PMR-171 (A)") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
+    CHECK(!strcmp(r[4].value, "PMR-171, board variant A 2") && !strcmp(r[0].value, "not known") && !strcmp(r[3].value, "not known"), "about: board and the not-known values");
     /* every state: the unit's own only once imported or kept, a word for each, and one past the end */
     for (unsigned c = 0; c <= UA_CAL_CHECK_FAILED + 1u; c++) {
         const char *src, *st;
@@ -674,9 +674,24 @@ static void test_ft8(void)
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && m == UK_MD_LSB && hz == 7150000 && !t.on, "ft8: MENU puts the mode and dial back");
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz), "ft8: only once");
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
-    CHECK(ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 7150000, "ft8: a mode picked stays, the dial goes back");
+    CHECK(!ua_ft8_end(&t, UK_MD_CW, 7074000, &m, &hz) && m == UK_MODES && hz == 0 && !t.on, "ft8: a mode picked keeps the frequency too (the owner)");
+    CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7074000, &m, &hz) && hz == 0, "ft8: and the old dial is forgotten");
+    for (unsigned k = 0; k < UK_MODES; k++) {
+        ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+        const int back = ua_ft8_end(&t, k, 7074000, &m, &hz);
+        CHECK(k == UK_MD_FT8 ? back && m == UK_MD_LSB && hz == 7150000 : !back && m == UK_MODES && hz == 0, "ft8: mode %u picked", k);
+    }
     ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
     CHECK(!ua_ft8_end(&t, UK_MD_FT8, 7076000, &m, &hz) && m == UK_MODES && hz == 0, "ft8: tuned in FT8, nothing put back");
+    /* fix-359-2: a mode picked on the dial the tile moved to: the screen says the dial stays, once */
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: not in FT8, nothing to say");
+    ua_ft8_begin(&t, UK_MD_LSB, 7150000, 7074000);
+    CHECK(ua_ft8_stays(&t, UK_MD_USB, 7074000) && ua_ft8_stays(&t, UK_MD_FM, 7074000) && ua_ft8_stays(&t, UK_MD_CW, 7074000), "stays: a voice mode and CW say so");
+    CHECK(!ua_ft8_stays(&t, UK_MD_FT8, 7074000), "stays: MENU held, the dial goes back");
+    CHECK(!ua_ft8_stays(&t, UK_MD_RTTY, 7080000), "stays: a mode with a dial of its own, or tuned since");
+    CHECK(!ua_ft8_end(&t, UK_MD_USB, 7074000, &m, &hz) && hz == 0 && !ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: said once");
+    ua_ft8_begin(&t, UK_MD_LSB, 7074000, 7074000);
+    CHECK(!ua_ft8_stays(&t, UK_MD_USB, 7074000), "stays: the tile did not move the dial");
     ua_ft8_begin(&t, UK_MD_USB, 9000000, 9000000);
     CHECK(ua_ft8_end(&t, UK_MD_FT8, 9000000, &m, &hz) && m == UK_MD_USB && hz == 0, "ft8: no band dial, only the mode back");
     ua_ft8_begin(&t, UK_MD_FT8, 14074000, 14074000);

@@ -3,7 +3,9 @@
  * hardware calls recorded; tx-carrier-2, the fixes of tx-review-4's findings 1, 2, 5, 6;
  * tx-carrier-3, tx-review-5's findings 1, 3, 4).
  */
+#include <math.h>
 #include <stdio.h>
+static inline void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* test_pttover has it */
 #include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC
@@ -28,8 +30,14 @@ uint8_t Pmr171EepromCal_Plan(void) { return plan_v; }
 uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return (uint8_t)(20u + hz / 100000000u); }
 int Pmr171EepromCal_FmPaLevel(uint8_t band) { return fm_lvl[band]; }
 uint8_t RadioManagement_PowerStepSet(void) { return pwr_step; }
+uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }   /* tuner-floor: no floor here */
 static uint8_t pwr_now;   /* fm-10m: the step in effect, 0 none (then the step set, as radio_management.c) */
 uint8_t RadioManagement_PowerStep(void) { return pwr_now ? pwr_now : pwr_step; }
+static float w_target = -1.0f;   /* fix-66-2: power in watts' loop target, -1 steps (then step_w) */
+static uint8_t w_cap;            /* and the cap step pwrtab worked out, 0 steps (then step_cap) */
+float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return w_target >= 0.0f ? w_target : step_w; }
+uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return w_cap ? w_cap : step_cap; }
+int Pmr171EepromCal_LoopFit(void) { return w_target >= 0.0f; }   /* pwr-watts-up-2: the table's watts, the fit's reading */
 static int if_ok = 1;
 static uint32_t if_hz = 58500000u;  /* made up: the imported TX IF */
 int Pmr171EepromCal_TxIf(uint32_t *hz) { if (!if_ok) return -1; *hz = if_hz; return 0; }
@@ -142,11 +150,15 @@ static void t_lineout(void)
 #define TRX_MODE_RX 0
 #define TRX_MODE_TX 1
 #define DEMOD_SAM 6
-#define PA_LEVEL_TUNE_KEEP_CURRENT 25
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30   /* steps-30-fix (L4): radio_management.h's, past the 30 steps */
+#include "txprotect.h"
+_Static_assert(PA_LEVEL_TUNE_KEEP_CURRENT == TXPR_TUNE_AS_TX, "steps-30-fix (L4): the stub's tune level is the firmware's");
 typedef struct BandInfo BandInfo;
 static struct { uint32_t tune_new; } df = { 28400000u };
 static int tx_disabled, sw_tune_seen = -1;
 static bool RadioManagement_FmRefuse(void) { return false; }
+static int chan_wait;   /* recall-keyed-8: Pmr171ChanUi_KeyUpWait, a scan or a channel request not yet applied */
+static int Pmr171ChanUi_KeyUpWait(void) { return chan_wait; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled != 0; }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (void)b; ts.power_level = lvl; return true; }
@@ -398,8 +410,17 @@ int main(void)
         ts.dmod_mode = DEMOD_CW;
         ts.cw_offset_mode = 7; ts.cw_lsb = 1; ts.tune = 1; ts.cw_sidetone_freq = 650;
         (void)txc_fill(&in, 7030000u);
-        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 1 && in.tune == 1 && in.cw_sidetone_hz == 650,
+        CHECK(in.mode == TXC_CW && in.cw_offset_mode == 7 && in.cw_lsb == 0 && in.tune == 1 && in.cw_sidetone_hz == 650,
               "CW inputs: %u %u %u %u", in.cw_offset_mode, in.cw_lsb, in.tune, (unsigned)in.cw_sidetone_hz);
+        {   /* cw-r-cat: CW has no side: ts.cw_lsb never moves the carrier, offset modes 0-5 and SHIFT 6-8 */
+            int m, t;
+            for (m = 0; m <= 8; m++) for (t = 0; t <= 1; t++) {
+                int32_t a, b;
+                ts.cw_offset_mode = m; ts.tune = t; ts.cw_lsb = 0; (void)txc_fill(&in, 7030000u); a = txc_cw_offset(&in);
+                ts.cw_lsb = 1; (void)txc_fill(&in, 7030000u); b = txc_cw_offset(&in);
+                CHECK(a == b, "CW carrier moved with cw_lsb: offset mode %d tune %d: %ld Hz, %ld Hz", m, t, (long)a, (long)b);
+            }
+        }
         /* fix-130-1: the receiver a pitch below the dial in CW-U and above it in CW-L, the screen on the dial, every mode */
         for (uint8_t om = 0; om <= 8; om++)
             for (uint8_t side = 0; side < 2; side++)
@@ -468,7 +489,7 @@ int main(void)
             unsigned over = 0;
             for (unsigned i = 0; i < 200u; i++)
             {
-                Pmr171TxCarrier_Reading(0.01f);
+                Pmr171TxCarrier_Reading(0.01f, 0.01f);
                 over += txc_fmpl_p > txc_fmpl_cap(eff);
             }
             const int w36 = find(EV_BK, 0x36, txc_fm_pa36(7, txc_fmpl_cap(eff), 6, 0) & 0xFFFFu, 0);
@@ -477,6 +498,66 @@ int main(void)
                   c[k].set, c[k].now, key, txc_fmpl_p, txc_fmpl_cap(eff), over, w36);
             Pmr171TxCarrier_Abort(rx_tune);
         }
+        /* fix-66-2 (review-protect finding 1): power in watts set, the step set 1 or 25: a meter that can't see
+         * the carrier climbs P to the cap of the step worked out for the watts, never to the band's full level */
+        static const struct { float w; uint8_t cap, set; } wc[3] = { { 2.0f, 3, 1 }, { 2.0f, 3, 25 }, { 20.0f, 10, 25 } };
+        for (unsigned k = 0; k < 3u; k++)
+        {
+            for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+            ts.dmod_mode = DEMOD_FM;
+            ts.tune = 0;
+            var_a = 2;
+            var_b = 6;
+            pwr_step = wc[k].set;
+            pwr_now = 0;
+            w_target = wc[k].w;
+            w_cap = wc[k].cap;
+            nev = 0;
+            const int key = Pmr171TxCarrier_Key(28500000u);
+            unsigned over = 0;
+            for (unsigned i = 0; i < 200u; i++)
+            {
+                Pmr171TxCarrier_Reading(0.01f, NAN);   /* pwr-watts-up-2: no curve, the stock's F floor: P climbs */
+                over += txc_fmpl_p > txc_fmpl_cap(wc[k].cap);
+            }
+            CHECK(key == 0 && txc_fmpl_on && over == 0 && txc_fmpl_p == txc_fmpl_cap(wc[k].cap),
+                  "FM 28.5 MHz, %.0f W set (cap step %u, step set %u), meter blind: key %d, P %u (cap %u), %u over",
+                  (double)wc[k].w, wc[k].cap, wc[k].set, key, txc_fmpl_p, txc_fmpl_cap(wc[k].cap), over);
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
+        /* pwr-watts-up-2: with power in watts the loop reads meter-fit's watts at x1, not the stock's F. A made-up
+         * drive: the fit reads 12 W where the stock's F reads 0.5 (7.06 W by its x 14.12). 12 W set: the fit's
+         * reading holds P, the stock's would climb it; steps (20 W at step 25): the fit is not read, P climbs.
+         * The fit's no-carrier floor (0.01 W, as the strip shows) is under the loop's 0.1 W: P holds, never climbs */
+        {
+            static const struct { float w, fit; } fc[4] = { { 12.0f, 12.0f }, { 12.0f, NAN }, { -1.0f, 20.0f }, { 12.0f, 0.01f } };
+            uint16_t p0[4], p1[4];
+            int key = 0;
+            for (unsigned k = 0; k < 4u; k++)
+            {
+                for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 7;
+                ts.dmod_mode = DEMOD_FM;
+                ts.tune = 0;
+                var_a = 2;
+                var_b = 6;
+                pwr_step = 25;
+                pwr_now = 0;
+                w_target = fc[k].w;
+                w_cap = fc[k].w >= 0.0f ? 25 : 0;
+                nev = 0;
+                key |= Pmr171TxCarrier_Key(28500000u);
+                p0[k] = txc_fmpl_p;
+                for (unsigned i = 0; i < 20u; i++)
+                    Pmr171TxCarrier_Reading(0.5f, fc[k].fit);
+                p1[k] = txc_fmpl_p;
+                Pmr171TxCarrier_Abort(rx_tune);
+            }
+            CHECK(key == 0 && p1[0] == p0[0] && p1[1] > p0[1] && p1[2] > p0[2] && p1[3] == p0[3],
+                  "FM 28.5 MHz loop: 12 W set, fit 12 W: P %u to %u (want held); no fit: %u to %u, steps: %u to %u (want up); "
+                  "fit floor: %u to %u (want held)", p0[0], p1[0], p0[1], p1[1], p0[2], p1[2], p0[3], p1[3]);
+        }
+        w_target = -1.0f;
+        w_cap = 0;
         pwr_step = 5;
         pwr_now = 0;
         var_a = 1;
@@ -499,6 +580,13 @@ int main(void)
         const int ptt = Pmr171TxCarrier_Key(df.tune_new);
         CHECK(ptt == 0, "FM 28.4 MHz, a key-up that isn't a tune: keyed as before (%d)", ptt);
         Pmr171TxCarrier_Abort(rx_tune);
+        chan_wait = 1;   /* recall-keyed-8: a tune while a channel request waits: refused before the switch */
+        sw_tune_seen = -1;
+        ts.dmod_mode = DEMOD_USB;
+        ts.tune = RadioManagement_Tune(true);
+        CHECK(!ts.tune && sw_tune_seen == -1 && ts.txrx_mode == TRX_MODE_RX,
+              "a tune with a channel request waiting: refused (tune %d, seen %d)", ts.tune, sw_tune_seen);
+        chan_wait = 0;
         static const struct { uint8_t mode; int lock; const char *name; } c[3] = {
             { DEMOD_FM, 0, "FM" }, { DEMOD_USB, 0, "USB" }, { DEMOD_USB, 1, "USB, TX lock" } };
         for (unsigned k = 0; k < 3u; k++)

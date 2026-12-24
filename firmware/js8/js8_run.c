@@ -24,8 +24,15 @@ bool js8_run_call_ok(const char *c)
     return digit && c[0] != '/' && c[n - 1] != '/';
 }
 
+/* the message's frames: how many, 0 or less when it doesn't build */
+static int build(uint8_t sub, uint8_t how, const char *call, const char *grid, const char *text, struct js8_air *air)
+{
+    if (how == JS8R_TEXT) return js8_build((enum js8_sub)sub, call, grid, text, air, (int)JS8R_FRAMES);
+    return js8_pack_heartbeat(call, grid, how == JS8R_CQ, 0, JS8_I3_FIRST | JS8_I3_LAST, &air[0]) ? -1 : 1;
+}
+
 int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycall, const char *mygrid,
-                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms)
+                  uint16_t hz, const char *text, uint8_t wd_min, uint32_t ms, bool tx_on)
 {
     if (!mycall || !js8_run_call_ok(mycall)) return JS8R_E_CALL;
     if (!mygrid) mygrid = "";
@@ -33,20 +40,23 @@ int js8_run_start(struct js8_run *r, uint8_t sub, uint8_t how, const char *mycal
         || wd_min < JS8R_WD_MIN || wd_min > JS8R_WD_MAX || strlen(mygrid) > 4) return JS8R_E_VALUE;
     struct js8_air air[JS8R_FRAMES];
     char t[JS8_TEXT_LEN];
-    int n;
+    int n = 0;
+    const uint8_t keyed = r->run >= JS8R_KEYING || r->unkey;
     if (how == JS8R_TEXT) {
         if (!text || !text[0] || strlen(text) >= JS8_TEXT_LEN) return JS8R_E_VALUE;
-        n = js8_build((enum js8_sub)sub, mycall, mygrid, text, air, (int)JS8R_FRAMES);
         snprintf(t, sizeof t, "%s", text);
+        /* a character JS8 has no code for: refused here, keyed too, before what sends is touched. A look-up in 32
+         * bytes, not a build */
+        if (js8_text_check((enum js8_sub)sub, t)) return JS8R_E_VALUE;
     } else {
-        n = js8_pack_heartbeat(mycall, mygrid, how == JS8R_CQ, 0, JS8_I3_FIRST | JS8_I3_LAST, &air[0]) ? -1 : 1;
         snprintf(t, sizeof t, "%s%s%s", how == JS8R_CQ ? "CQ CQ CQ" : "HEARTBEAT", mygrid[0] ? " " : "", mygrid);
     }
-    if (n <= 0) return JS8R_E_VALUE;
-    const uint8_t keyed = r->run >= JS8R_KEYING || r->unkey;
+    if (!keyed && !tx_on && (n = build(sub, how, mycall, mygrid, t, air)) <= 0) return JS8R_E_VALUE;
     js8_run_init(r);
     memcpy(r->air, air, (size_t)n * sizeof air[0]);
     memcpy(r->text, t, sizeof t);
+    snprintf(r->call, sizeof r->call, "%s", mycall);
+    snprintf(r->grid, sizeof r->grid, "%s", mygrid);
     r->n = (uint8_t)n;
     r->sub = sub;
     r->how = how;
@@ -81,35 +91,57 @@ static enum js8r_act tick(struct js8_run *r, const struct js8_run_in *in, uint32
     if (r->run == JS8R_IDLE) return JS8R_NONE;
     if (!in->link_up) return halt(r, JS8R_S_LINK_LOST);
     if (in->ms - r->last_cmd >= r->wd_ms) return halt(r, JS8R_S_WATCHDOG);
+    if (in->ptt) return halt(r, JS8R_S_PTT);
     if (in->other) return halt(r, JS8R_S_OTHER);
     const struct js8_sub_info *si = js8_sub((enum js8_sub)r->sub);
     const int64_t slot = js8_slot_of((enum js8_sub)r->sub, in->utc_ms);
     const uint32_t into = (uint32_t)(in->utc_ms - slot * (int64_t)si->period_ms), late = js8_run_late_ms(r->sub);
+    if (in->wait && !in->tx_on && !in->pending && r->run != JS8R_SENDING) r->held = 1;
     switch (r->run) {
     case JS8R_WAIT:
-        if (r->i > 0 && (slot > r->slot + 1 || (slot == r->slot + 1 && into > late)))
-            return halt(r, JS8R_S_LATE);   /* the next frame missed its slot: the message would break */
+        if (r->i > 0 && (slot > r->slot + 1 || (slot == r->slot + 1 && into > late))) {
+            if (!r->held) return halt(r, JS8R_S_LATE);   /* the next frame missed its slot: the message would break */
+            r->i = 0;                     /* for a flash erase: the message again from its first frame */
+        }
         if (r->off_wait) {                /* our own unkey, or the one before a restart */
             if (in->tx_on || in->pending) return JS8R_NONE;
             r->off_wait = 0;
         }
         if (in->tx_on || in->pending) return halt(r, JS8R_S_OTHER);
+        if (!r->n) {                      /* started while keyed: built here, TX off; its slot from the next pass */
+            const int n = build(r->sub, r->how, r->call, r->grid, r->text, r->air);
+            if (n <= 0) return halt(r, JS8R_S_REFUSED);
+            r->n = (uint8_t)n;
+            return JS8R_NONE;
+        }
         if (r->i > 0) {
             if (slot != r->slot + 1) return JS8R_NONE;
         } else {
             if (slot == r->slot_seen) return JS8R_NONE;
             if (into > late) { r->slot_seen = slot; return JS8R_NONE; }   /* too late in this one: the next */
         }
+        if (in->wait) return JS8R_NONE;   /* this slot if it still allows it after the stop, else the next */
+        r->held = 0;
         r->slot_seen = slot;
         r->slot = slot;
         r->run = JS8R_KEYING;
         return JS8R_KEY;
     case JS8R_KEYING:
-        if (slot != r->slot || into > late) return halt(r, JS8R_S_LATE);
+        if (slot != r->slot || into > late) {
+            if (!r->held || in->tx_on) return halt(r, JS8R_S_LATE);
+            r->i = 0;                     /* the stop took this slot: the message from its first frame in the next */
+            r->run = JS8R_WAIT;
+            return JS8R_NONE;
+        }
         if (in->tx_on) {
             *lead_ms = into < si->start_ms ? si->start_ms - into : 0u;
             r->run = JS8R_SENDING;
             return JS8R_AUDIO;
+        }
+        if (r->held) {
+            if (in->wait) return JS8R_NONE;
+            r->held = 0;
+            return JS8R_KEY;
         }
         if (!in->pending) return halt(r, JS8R_S_REFUSED);
         return JS8R_NONE;

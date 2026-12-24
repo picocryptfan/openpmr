@@ -10,7 +10,10 @@
 #define FW_HANDOFF_ADDR     0x20000000u      /* DTCM's base; the writer's own data starts at 0x20001000 */
 #define FW_HANDOFF_SPACE    0x1000u          /* bytes reserved for the block */
 #define FW_HANDOFF_MAGIC    0x4D50464Fu      /* "OFPM" */
-#define FW_HANDOFF_VERSION  1u
+#define FW_HANDOFF_VERSION  3u               /* 3: the rescue; #331's stock flag, 2 on its branch, joins it at the merge */
+#define FW_HANDOFF_PINS     4u               /* the two PTT lines, the PA's bias and drive */
+#define FW_HANDOFF_LO_LINES 3u               /* the receive chip's select, clock and data */
+#define FW_HANDOFF_HB       11u              /* pmr171_fault.h's words at the same address */
 #define FW_HANDOFF_DESC_MAX 16u              /* descriptors handed over */
 #define FW_HANDOFF_DESC_BYTES 2048u
 
@@ -35,6 +38,17 @@ typedef struct {
     uint16_t chunk;                          /* UPDATE_BEGIN's chunk size */
     uint16_t battery_mv;                     /* the app's last battery reading; the writer doesn't measure */
     uint16_t floor_mv;                       /* the battery floor (0 refuses every BEGIN) */
+    uint8_t rescue;                          /* boot-rescue: 1, opened by the start-up code: no update to begin (image_* 0) */
+    uint8_t openings;                        /* with rescue: how many in a row this is, 1 to SC_OPENINGS */
+    uint8_t n_rx_pins;                       /* with rescue: the TX lines the writer holds low, from its first step; */
+                                             /*   none for a board the TX table doesn't know */
+    uint8_t n_lo_lines;                      /* the receive chip's lines, held from the writer's first step, rescue or not; */
+                                             /*   none for a board firmware/spipll/rxlines.h doesn't know */
+    struct { uint8_t port, pin; } rx_pins[FW_HANDOFF_PINS];   /* port 0 = A */
+    struct { uint8_t port, pin, high, pad; } lo_lines[FW_HANDOFF_LO_LINES];
+    uint32_t fault_pc;                       /* with rescue: where the last fault was, 0 not recorded */
+    uint32_t hb[FW_HANDOFF_HB];              /* with rescue: the app's heartbeat and fault record, which this block covers: */
+                                             /*   the writer puts them back when it leaves */
     /* filled by Pmr171Update_Handoff */
     uint8_t n_desc, pad0;
     uint16_t desc_used;
@@ -48,5 +62,9 @@ _Static_assert(sizeof(fw_handoff_t) <= FW_HANDOFF_SPACE, "fw_handoff_t outgrew i
 
 /* The app's hook (the fork's pmr171_fwprog.c): never returns. */
 void Pmr171Update_Handoff(const fw_handoff_t *h);
+int Pmr171Update_HasWriter(void);   /* nonzero when this image carries the writer, so the handoff goes */
+/* boot-rescue: the writer with no update, waiting on USB; from main() before HAL_Init, once
+ * Pmr171Fault_StartCount says so. Returns only when this image carries no writer. */
+void Pmr171Rescue_Open(void);
 
 #endif

@@ -446,8 +446,13 @@ int main(void)
         refused("FM 29.6, the level not held", &f, TXC_NK_FM_PA);
         /* txc-fm-digi-2: the power loop on made-up readings; plant: forward W = k x P */
         CHECK(txc_fmpl_target_w(1) == 0.8f && txc_fmpl_target_w(25) == 20.0f && txc_fmpl_target_w(0) == 0.0f
-              && txc_fmpl_target_w(26) == 0.0f, "loop: target W from the step");
+              && txc_fmpl_target_w(26) == 20.0f && txc_fmpl_target_w(30) == 20.0f && txc_fmpl_target_w(31) == 0.0f, "loop: target W from the step, 26-30 as 25 (steps-30)");
+        CHECK(txc_fmpl_cap(30) == txc_fmpl_cap(25) && txc_fmpl_cap(26) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR, "cap: 26-30 as 25 (steps-30)");
         CHECK(txc_fmpl_meas_w(3.4f) > 47.99f && txc_fmpl_meas_w(3.4f) < 48.01f, "loop: measured x 16 x 30 / 34");
+        /* pwr-watts-up-2: with the table's watts, the loop measures meter-fit's watts; else the stock's F */
+        CHECK(fabsf(txc_fmpl_meas_w(txc_fmpl_reading(0.5f, 12.0f, 1)) - 12.0f) < 1e-3f && txc_fmpl_reading(0.5f, 12.0f, 0) == 0.5f
+              && txc_fmpl_reading(0.5f, NAN, 1) == 0.5f && txc_fmpl_reading(0.5f, -1.0f, 1) == 0.5f,
+              "loop: the reading, fit or the stock's F");
         for (uint16_t from = TXC_FMPL_START; from <= 100u; from += 90u)   /* from below and from above */
         {
             uint16_t p = from, last = 0;
@@ -518,7 +523,7 @@ int main(void)
         CHECK(bad == 0 && badlow == 0 && badblind == 0, "fm-10m: guarded loop: %u over the cap, %u steps 1-2 off level 0, %u blind not at the cap",
               bad, badlow, badblind);
         CHECK(txc_fmpl_cap(0) == TXC_FMPL_FLOOR && txc_fmpl_cap(1) == TXC_FMPL_FLOOR && txc_fmpl_cap(2) == TXC_FMPL_FLOOR
-              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(26) == TXC_FMPL_FLOOR,
+              && txc_fmpl_cap(3) == 12u && txc_fmpl_cap(13) == 52u && txc_fmpl_cap(25) == 100u && txc_fmpl_cap(31) == TXC_FMPL_FLOOR,   /* steps-30: 26-30 as 25 */
               "fm-10m: the cap, 100 x step / 25, at least the floor");
         /* must move: where the loop's measure is the real W, every step under its cap settles within 20 %%,
          * and on the very same readings as the stock's loop */
@@ -817,3 +822,6 @@ int main(void)
     }
     return fails != 0;
 }
+/* steps-30-fix: the FM hold's bound is the steps table's bound, not a PMR-171 number */
+#include "eepromcal.h"
+_Static_assert(TXC_FMPL_TOP == EEPROMCAL_STEPS_TOP, "TXC_FMPL_TOP is EEPROMCAL_STEPS_TOP");

@@ -61,13 +61,23 @@ Everything reaches `master` through a pull request.
 1. Open it early, as a draft, so others can see what's in progress. Fill in the template.
 2. Link the issue with `Fixes #42` (or `Part of #42`).
 3. Before merging, the checks (below) run once on the merge of `master` and the branch's head: the tree GitHub's merge commit puts on `master`. Merging `master` into the branch first is not needed: `tools/pr-check-prep.sh <number>` makes that merge locally, in a worktree of its own, without pushing anything, so an approval of the head still stands when `master` moves. Paste the checks' summary into the pull request. At merge time `tools/pr-merge.sh` works the merge out again from the current `master`, and needs a passing check record for that tree and, for each code-owned path the pull request changes, a code owner's approval of the head commit itself. It refuses when the head doesn't merge cleanly with `master`, or when the head and `master` both changed a code-owned path (`.github/CODEOWNERS`) since their merge base, because no review saw the merged file. Only then merge `master` into the branch (`git merge origin/master`; never rebase a pushed branch, which needs a force-push), push, and get a code owner's approval of that new head; a check record of the same tree still counts. Merging `master` in at other times still works.
-4. Merge with a merge commit: the "Create a merge commit" button, or `gh pr merge <number> --merge`. Never squash or rebase-merge. Merge one pull request at a time. After a merge, other open pull requests need their checks run again on the merge with the new `master`, unless the new merge differs from the checked one only in docs-only files.
+4. Merge with `tools/pr-merge.sh <number>`, never GitHub's merge button or a bare `gh pr merge`; it merges as a merge commit. Never squash or rebase-merge: the `master` ruleset allows only merge commits (`docs/working.md`, Pull requests and merges). Merge one pull request at a time. After a merge, other open pull requests need their checks run again on the merge with the new `master`, unless the new merge differs from the checked one only in docs-only files.
+
+### Credit
+
+Whoever did the work is named, by their GitHub login or the name they ask for:
+
+- The changelog line of a change by anyone but @picocryptfan ends with "By @login" and the pull request's number. The person merging adds it if it's missing.
+- A first merged contribution adds a row to the README's Contributors, and later ones keep it up to date.
+- The release notes' Thanks names everyone whose work is in that release.
+- A finding, a measurement or a bug report that a change rests on is credited where it is used, with a link to where it was posted.
+- Commits keep their author: a contributor's branch goes in as it is, by a merge commit.
 
 ### Who may merge
 
 - You may merge your own pull request when its checks pass and it touches nothing listed in [.github/CODEOWNERS](.github/CODEOWNERS).
 - If it touches a CODEOWNERS path, another maintainer has to approve it first. GitHub never counts an author's own approval. Those paths are the safety-critical ones: TX switching, policy and protections, PTT and the RF path, the meters and the tuner, TX range and TX lock, flash, EEPROM and NOR writes, firmware update, calibration, the bootloader and linker layout, the checks that guard the hardware and the merges, and the rules files themselves.
-- Pull requests from outside contributors are merged by a maintainer.
+- Pull requests from outside contributors are merged by a maintainer (Contributing from a fork, below).
 
 ## Checks
 
@@ -94,3 +104,12 @@ AI agents follow this file and `CLAUDE.md`, and also:
 - An agent may open pull requests, and may merge one only for work its maintainer asked for, under the rules above. An agent approves a pull request only when its maintainer tells it to, for that pull request.
 - An agent never bypasses a review, the branch ruleset or a check. When a force-push, history rewrite or delete is needed, it gives the exact command to its maintainer.
 - Each maintainer's own rules (git identity, time zone, their radio, what their agents may do without asking) live in `docs/maintainers/<github-name>.md`, which `CLAUDE.md` imports. An agent follows only its own maintainer's file; [docs/maintainers/README.md](docs/maintainers/README.md) explains how an agent knows which one that is. With no maintainer file loaded, an agent never keys TX.
+
+## Contributing from a fork
+
+For people, and their agents, with no maintainer file here: fork the repository, work on a branch named as above, and open the pull request from your fork. Everything above applies, and also:
+
+- A maintainer runs the merge check and the merge. Run what you can and say in the pull request what you ran and on which system (Checks); a maintainer runs `tools/merge-check.sh` on the merge of `master` and your branch (Pull requests, step 3) and merges it with `tools/pr-merge.sh` (Who may merge). When that merge needs `master` merged into your branch first, they may ask you to do it, since they don't push to your branch without asking (Branches).
+- Your contribution is under the license of the files it changes: GPLv3 or later for this repository ([LICENSE](LICENSE), README.md's Licence and sources), and GPLv3 for the UHSDR code under `uhsdr/` (Ground rules). Opening the pull request offers it under that license. No sign-off line or contributor agreement is asked for; commit with your own git identity and no trailers (Commits).
+- A claim about the stock firmware or the hardware comes with what it rests on: the log, SWD read, capture or photo it came from, or the radio test (whose radio, band, mode, power step and what the meters read), and which unit it was. What we take from the stock is checked against measurement (`docs/project-rules.md`); a finding from another unit goes on `docs/hardware-unknowns.md` marked as such, with how it was found, until ours is checked. The evidence follows the Ground rules too: describe the stock in your own words, and never post `.bin` files, dumps or a unit's calibration.
+- Your agents follow `CLAUDE.md` and the Agents section like anyone's. Without a maintainer file of yours loaded, the fail-safe applies: they act as if every permission were "no", and never key TX (`CLAUDE.md`, `docs/maintainers/README.md`). TX tests happen only on your own radio, inside the ham bands, with a person at it giving their OK for each key-up (Checks), and the TX protections stay on in every TX range (Ground rules).

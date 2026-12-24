@@ -20,6 +20,11 @@
 int  Pmr171Oproto_UsbReceive(const uint8_t *buf, uint32_t len);
 /* bye-simple: packets of ours are queued (or a BYE's drain runs): every packet queues behind them */
 int  Pmr171Oproto_UsbQueued(void);
+/* usb-rx-flow: free bytes in its ring; packets are asked for again after a wait (masked). */
+uint32_t Pmr171Oproto_UsbRoom(void);
+void Pmr171Oproto_UsbResumed(uint32_t held_ms);
+/* fix-376, USB interrupt: a new configuration: nothing queued before it is acted on. */
+void Pmr171Oproto_UsbNew(void);
 /* USB interrupt: a SET_CONTROL_LINE_STATE request's wValue. */
 void Pmr171Oproto_UsbLines(uint16_t wValue);
 /* The lines as UHSDR's FT-817 driver sees them: DTR as sent, RTS as the rule keys. */
@@ -36,6 +41,7 @@ int  Pmr171Oproto_AskPort(void);         /* mode-row-push: the port whose SET_VA
 int  Pmr171Oproto_MenuPort(void);        /* the port whose SET_VALUE or SET_STEP is running a menu row now, else -1 */
 /* A HELLO came since DTR rose: the port is ours, so DTR is no CW key and RTS no PTT. */
 int  Pmr171Oproto_PortClaimed(void);
+int  Pmr171Oproto_UsbGrantNow(void);   /* fix-347-2: the USB port holds control or would get it with no prompt (opctl_grant_now) */
 /* TX left the TX policy's bound after the key-up (RadioManagement_ChangeFrequency): the link's key-up ends. */
 void Pmr171Oproto_TxRefused(uint8_t txcheck);
 /* tx-indicator: a refused key-up from any source.  A keyed port is released as
@@ -43,6 +49,7 @@ void Pmr171Oproto_TxRefused(uint8_t txcheck);
  * PTT_STATE off, reason 1 (the TX check), with txcheck. */
 void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners);
 /* Bluetooth (pmr171_bt_glue.c, main loop): a byte of ours from USART1, 1 while a frame is open. */
+int  Pmr171Oproto_RxEmpty(void);  /* page-roll: 1: nothing from either link waits */
 int  Pmr171Oproto_BtHold(void);   /* our Bluetooth link is at its pass cap: leave the bytes in the ring */
 int  Pmr171Oproto_BtFeed(uint8_t b);
 /* KISS on USART1 from btmod: 1 in a frame, 0 it ended, -1 not KISS's */
@@ -51,10 +58,12 @@ int  Pmr171Oproto_BtKiss(uint8_t b);
 void Pmr171Oproto_KissOut(const uint8_t *frame, uint16_t len);
 /* Bluetooth: the module's link dropped; the port's session ends as USB's does on close. */
 void Pmr171Oproto_BtClosed(void);
+void Pmr171Oproto_BtKissDrop(void);   /* the device was refused: its held KISS settings go */
 /* The keyboard: 1 when the accept prompt took this UHSDR button. */
 int  Pmr171Oproto_Key(uint32_t button);
 int  Pmr171Oproto_LinkState(int port, const char **client);   /* 1 a session, 2 in control, 4 asking (port 0 USB, 1 Bluetooth) */
 int  Pmr171Oproto_PushTuner(void);       /* TUNER_STATE to every session: -1 none, 0 not taken, 1 taken */
+uint32_t Pmr171Oproto_WorkedMs(void);   /* page-roll: since an app last wrote, read channels or a backup, or keyed */
 int  Pmr171Oproto_Asking(void);      /* a port's or the mic's prompt is up: RIGHT and LEFT go to it first */
 int  Pmr171Oproto_PanelKey(int allow);   /* a short RIGHT or LEFT from our key glue: 1 when the link code used it */
 /* FT8_LIST pushes (pmr171_ft8_glue.c): -1 when no port wants them, else whether one took it. */

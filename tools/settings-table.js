@@ -41,6 +41,51 @@ function number(expr, defs, seen) {   // a constant expression of numbers, macro
   return Number(Function('"use strict"; return (' + t + ');')());
 }
 
+function rowIndex(hdr) {   // enum st_row: each ST_R_ name to its row of st_table
+  const m = hdr.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '').match(/enum\s+st_row\s*\{([^}]*)\}/);
+  if (!m) throw new Error('settings-table: no enum st_row in settings.h');
+  const at = {};
+  let n = 0;
+  for (const part of m[1].split(',')) {
+    const [name, val] = part.split('=').map(x => x.trim());
+    if (!name) continue;
+    if (val !== undefined) n = Number(val);
+    at[name] = n++;
+  }
+  return at;
+}
+// fix-344-5: the rows whose range is live on the radio (it moves with the mode or the board): each `row == ST_R_X` in
+// settings.c's row_lo and row_hi. st_lo and st_hi must be those two and nothing else, and any other use of the row or
+// of the entry in them throws, so a live range this tool can't read fails the table's --check, never goes unmarked.
+function liveNames(tk) {
+  const body = (fn, ret) => {
+    const k = tk.findIndex((t, j) => t === fn && tk[j - 1] === 'int32_t' && tk[j + 1] === '(');
+    if (k < 0) throw new Error('settings-table: no ' + fn + ' in settings.c to read the live ranges from');
+    const close = tk.indexOf(')', k), params = [];
+    for (let j = k + 2; j <= close; j++) if (tk[j] === ',' || tk[j] === ')') params.push(tk[j - 1]);
+    let j = tk.indexOf('{', close) + 1;
+    const from = j;
+    for (let d = 1; d; j++) d += tk[j] === '{' ? 1 : tk[j] === '}' ? -1 : 0;
+    return { params, tk: tk.slice(from, j - 1), ret };
+  };
+  for (const [fn, inner] of [['st_lo', 'row_lo'], ['st_hi', 'row_hi']]) {
+    const b = body(fn);
+    if (b.tk.join(' ') !== 'return row < ST_ROWS ? ' + inner + ' ( row , & st_table [ row ] ) : 0 ;') throw new Error('settings-table: ' + fn + ' is not only ' + inner + ': mark its live range here');
+  }
+  const names = [];
+  for (const fn of ['row_lo', 'row_hi']) {
+    const { params: [row, ent], tk: b } = body(fn), bad = j => { throw new Error('settings-table: ' + fn + ' reads a live range this tool can\'t mark: ' + b.slice(Math.max(0, j - 3), j + 5).join(' ')); };
+    for (let j = 0; j < b.length; j++) {
+      if (b[j] === row) {
+        if (b[j + 1] === '=' && b[j + 2] === '=' && /^ST_R_\w+$/.test(b[j + 3])) names.push(b[j + 3]);
+        else if (b[j - 1] === '=' && b[j - 2] === '=' && /^ST_R_\w+$/.test(b[j - 3])) names.push(b[j - 3]);
+        else bad(j);
+      } else if (b[j] === ent && !(b[j + 1] === '-' && b[j + 2] === '>' && (b[j + 3] === 'lo' || b[j + 3] === 'hi'))) bad(j);
+    }
+  }
+  return names;
+}
+
 function generate(src, hdr) {
   const defs = defines(src, defines(hdr, {})), tk = tokens(src), opts = {};
   for (let i = 0; i < tk.length; i++) {   // static const st_opt_t NAME[] ST_BANK2 = { "..", .. };
@@ -66,8 +111,9 @@ function generate(src, hdr) {
     if (depth === 1 && t === ',') { fields.push(field); field = []; } else field.push(t);
   }
   const text = f => f.every(t => t[0] === '"') ? f.map(str).join('') : f.join(' ') === 'NULL' ? null : (() => { throw new Error('settings-table: not a string: ' + f.join(' ')); })();
-  const groups = [], out = [];
-  for (const f of rows) {
+  const groups = [], out = [], idOf = [], hioff = [], glue = [], tenths = [], rowAt = rowIndex(hdr);
+  if (rowAt.ST_ROWS !== rows.length) throw new Error('settings-table: enum st_row has ' + rowAt.ST_ROWS + ' rows, st_table ' + rows.length);
+  for (const [ri, f] of rows.entries()) {
     if (f.length !== 15) throw new Error('settings-table: a row of ' + f.length + ' fields: ' + f.flat().join(' ').slice(0, 80));
     const n = i => number(f[i].join(' '), defs);
     const [key, group, kind, flags, models, mul, lo, hi, step] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(n);
@@ -77,22 +123,30 @@ function generate(src, hdr) {
     if (choices === undefined) throw new Error('settings-table: no choices named ' + optName);
     const gid = 0xD000 + group + 1;
     if (!groups.includes(gid)) groups.push(gid);
+    idOf[ri] = key >= 0x1000 ? key : 0x4000 + key;
+    if (flags & 16) hioff.push(idOf[ri]);   // ST_F_HIOFF
+    if (flags & 32) (/ watts$/.test(label) ? tenths : glue).push(idOf[ri]);   // ST_F_GLUE: st_row_text, pmr171_uiapps_glue.c
     out.push([key >= 0x1000 ? key : 0x4000 + key, gid, KIND[kind], 1 | (flags & 1 ? 2 : 0) | (flags & 2 ? 4 : 0), label, lo, hi, step, mul, unit, zero, choices, help, flags & 8 ? 1 : 0]);
   }
+  const live = [...new Set(liveNames(tk).map(n => { if (!(n in rowAt)) throw new Error('settings-table: no row ' + n); return idOf[rowAt[n]]; }))].filter(x => x !== undefined);
   const gnames = [...src.matchAll(/^\s*\{\s*"([^"]*)",\s*"[^"]*"\s*\},/gm)].map(m => m[1]);
   const lines = groups.map(g => '    [' + g + ', ' + JSON.stringify(gnames[g - 0xD001]) + '],');
   return '/* SPDX-License-Identifier: GPL-3.0-or-later\n * Made by tools/settings-table.js from firmware/settings/settings.c: do not edit. The settings table as the\n' +
     ' * PMR-171 lists it on the link. groups: [id, name]; rows: [id, group id, kind, MENU_ITEM flags, label, lo, hi, step,\n' +
-    ' * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. */\n(function (root) {\n  const api = {\n  groups: [\n' + lines.join('\n') +
-    '\n  ],\n  rows: [\n' + out.map(r => '    ' + JSON.stringify(r) + ',').join('\n') + '\n  ],\n  };\n' +
+    ' * mul, unit, zero text, choices or null, help, rev (1: shown as hi - stored)]. live: the rows whose range moves with the\n' +
+    ' * mode or the board (settings.c row_lo, row_hi), read again when the mode or the step tops change. hioff: number rows whose top shows the zero text too; tenths:\n * rows stored in 0.1 W and shown as "12.3 W"; glue: rows whose text the radio may make up as it goes. */\n(function (root) {\n  const api = {\n  groups: [\n' + lines.join('\n') +
+    '\n  ],\n  rows: [\n' + out.map(r => '    ' + JSON.stringify(r) + ',').join('\n') + '\n  ],\n  live: ' + JSON.stringify(live) + ',\n  hioff: ' + JSON.stringify(hioff) + ',\n  tenths: ' + JSON.stringify(tenths) + ',\n  glue: ' + JSON.stringify(glue) + ',\n  };\n' +
     '  root.OprotoSettingsTable = api;\n  if (typeof module !== \'undefined\' && module.exports) module.exports = api;\n})(typeof window !== \'undefined\' ? window : globalThis);\n';
 }
-const build = () => generate(fs.readFileSync(SRC, 'utf8'), fs.readFileSync(HDR, 'utf8'));
-module.exports = { generate, build, OUT };
+// A checkout with CRLF line endings (Windows, core.autocrlf) reads the same as one with LF (#77 round 4).
+const lf = s => s.replace(/\r\n/g, '\n');
+const build = () => generate(lf(fs.readFileSync(SRC, 'utf8')), lf(fs.readFileSync(HDR, 'utf8')));
+const upToDate = (text, want) => lf(text) === (want === undefined ? build() : want);
+module.exports = { generate, build, upToDate, OUT };
 if (require.main === module) {
   const want = build();
   if (process.argv.includes('--check')) {
-    const ok = fs.existsSync(OUT) && fs.readFileSync(OUT, 'utf8') === want;
+    const ok = fs.existsSync(OUT) && upToDate(fs.readFileSync(OUT, 'utf8'), want);
     console.log(ok ? 'settings-table: up to date' : 'settings-table: web/settings-table.js is out of date; run node tools/settings-table.js');
     process.exit(ok ? 0 : 1);
   }

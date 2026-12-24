@@ -130,6 +130,32 @@ int main(void)
     cryptlink_config(&b, &cb);
     CHECK(cryptlink_recv(&b, fr, nc, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_CLEAR_DROPPED, "sealed only: clear dropped");
     CHECK(cryptlink_recv(&b, fr, 3, o, sizeof o, &on, &kind) == CL_RX_DROP, "sealed only: a broken frame dropped");
+    /* sec-fixes-2: sealed only hands on nothing it didn't open with a held key */
+    CHECK(cryptlink_recv(&b, s, (size_t)ns, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_UNKNOWN && on == 0u,
+          "sealed only: a key not held dropped");
+    const size_t np = mk(fr, "APZ171", "N0CALL-2", "WIDE1-1", "!4903.50N/07201.75W-a made-up position report");
+    CHECK(cryptlink_recv(&b, fr, np, o, sizeof o, &on, &kind) == CL_RX_DROP && on == 0u, "sealed only: a clear position report dropped");
+    for (unsigned v = 0; v < 256u; v++) {           /* whatever a clear text starts with, and however long */
+        for (size_t l = 1; l <= 256u; l += 15u) {
+            static uint8_t inf[AX25_INFO_MAX];
+            memset(inf, 'x', sizeof inf);
+            inf[0] = (uint8_t)v;
+            struct ax25_frame cl;
+            uint8_t cf8[400];
+            CHECK(ax25_ui(&cl, "CQ", "N0CALL-2", NULL, inf, l), "sweep: a frame");
+            const size_t cn = ax25_encode(&cl, cf8, sizeof cf8);
+            CHECK(cn && cryptlink_recv(&b, cf8, cn, o, sizeof o, &on, &kind) == CL_RX_DROP && on == 0u,
+                  "sealed only: a clear frame starting %02X, %u bytes, dropped", v, (unsigned)l);
+        }
+    }
+    (void)mk(fr, "CQ", "N0CALL-2", NULL, "clear one");
+    cf.slot = 1;
+    cryptlink_config(&a, &cf);
+    const int nh = cryptlink_send(&a, fr, nc, o, sizeof o);
+    CHECK(nh > 0 && cryptlink_recv(&b, o, (size_t)nh, o, sizeof o, &on, &kind) == CL_RX_PASS && kind == CD_RX_SEALED
+          && info_is(o, on, "clear one"), "sealed only: a held key's frame opened");
+    cf.slot = 3;
+    cryptlink_config(&a, &cf);
     b.keys.k[2].present = 1;                       /* glue-fix finding 8: Crypt off means all clear */
     s[ns - 1] ^= 1u;                               /* a held key, a failed tag */
     cb.on = 1;
@@ -146,6 +172,28 @@ int main(void)
 
     CHECK(cryptlink_minutes(1767225600000ull) == 1u && cryptlink_minutes(1767225600000ull + 120000u) == 2u
           && cryptlink_minutes(1767225599999ull) == 0u, "minutes since the hop epoch");
+    /* sec-fixes-24: a sealed frame is opened with the time on both radios, one or neither, and its words are the same: the
+     * strip has no room for more, so nothing says its age wasn't checked */
+    {
+        struct cryptlink_state u;
+        char ul[16], ur[48], uw[48];
+        b.keys.k[2].present = 1;
+        const uint64_t t = 1767225600000ull + 7200000u;
+        for (int v = 0; v < 4; v++) {
+            cryptlink_clock(&a, v & 1, t);
+            cryptlink_clock(&b, v >> 1, t);
+            const int nu = cryptlink_send(&a, fr, nc, s, sizeof s);
+            CHECK(nu > 0 && cryptlink_recv(&b, s, (size_t)nu, o, sizeof o, &on, &kind) == CL_RX_PASS && kind == CD_RX_SEALED, "age: opened (%d)", v);
+            cryptlink_state(&b, &u);
+            cryptlink_words(&u, ul, sizeof ul, ur, sizeof ur);
+            snprintf(uw, sizeof uw, "sealed %04X, OWN %u", (unsigned)u.last_id, (unsigned)u.last_own);
+            CHECK(u.last == CD_RX_SEALED && !strncmp(ur, uw, strlen(uw)) && !strstr(ur, "age"), "age: sender's clock %d, ours %d: %s", v & 1, v >> 1, ur);
+        }
+        cryptlink_clock(&a, 0, t);
+        const int nr = cryptlink_send(&a, fr, nc, s, sizeof s);
+        CHECK(cryptlink_recv(&b, s, (size_t)nr, o, sizeof o, &on, &kind) == CL_RX_PASS, "age: one more with no send time");
+        CHECK(cryptlink_recv(&b, s, (size_t)nr, o, sizeof o, &on, &kind) == CL_RX_DROP && kind == CD_RX_REPLAY, "age: again, a replay");
+    }
     cryptlink_clock(&a, 0, 1767225600000ull + 3600000u);
     CHECK(a.tx.now_min == 0u && a.rx.now_min == 0u, "no trusted time: 0, the window alone");
     cryptlink_clock(&a, 1, 1767225600000ull + 3600000u);
@@ -169,10 +217,14 @@ int main(void)
     CHECK(a.cfg.slot == 1u && a.cfg.own == 1u, "slot 0 and OWN 0 fall back to the defaults");
 
     {
-        struct cryptlink_state w = { 1, 2, 0x3F2A, 2, 0x3F2A, 12, 0, 0 };
+        struct cryptlink_state w = { .on = 1, .slot = 2, .id = 0x3F2A, .last = 2, .last_id = 0x3F2A, .last_own = 12 };
         char lk[16], rl[40];
         cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
         CHECK(!strcmp(lk, "Crypt 3F2A") && !strcmp(rl, "sealed 3F2A, OWN 12"), "words: the lock and a sealed receive");
+        w.last_own = 255; w.bad_tags = 2;
+        cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
+        CHECK(!strcmp(rl, "sealed 3F2A, OWN 255, 2 failed tags"), "words: a sealed receive and the failed tags: %s", rl);
+        w.last_own = 12; w.bad_tags = 0;
         w.last = 3; w.last_id = 0x00AB; w.bad_tags = 2;
         cryptlink_words(&w, lk, sizeof lk, rl, sizeof rl);
         CHECK(!strcmp(rl, "key 00AB not held, 2 failed tags"), "words: key not held and the failed tags");

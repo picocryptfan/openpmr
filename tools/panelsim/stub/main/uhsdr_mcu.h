@@ -58,4 +58,9 @@ void GPIO_SetBits(GPIO_TypeDef *PORT, uint32_t PINS);
 void GPIO_ResetBits(GPIO_TypeDef *PORT, uint32_t PINS);
 void GPIO_ToggleBits(GPIO_TypeDef *PORT, uint32_t PINS);
 
+/* page-roll: no interrupt in a scene, and qemu runs it in user mode, where reading IPSR is an illegal instruction */
+#define __get_IPSR() 0u
+/* the interrupt mask can't be read in a Linux program (SIGILL under qemu); a scene has no interrupts */
+#define __get_PRIMASK() 0u
+#define __set_PRIMASK(x) ((void)(x))
 #endif

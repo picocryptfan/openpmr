@@ -678,7 +678,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_LMS_GAIN                      564     // PMR-171 LMS NR: two_mu in millionths, 1-1000 (50; UHSDR had 100)
 #define EEPROM_PMR171_NB_TC                         565     // PMR-171 NB: time constant of the level its threshold scales from, ms, 0-1000 (0 = per frame, as UHSDR)
 #define EEPROM_PMR171_TUNER_ON                      566     // PMR-171 tuner: 0 off (default), 1 on
-#define EEPROM_PMR171_TUNER_AUTO                    567     // PMR-171 tuner: auto trigger SWR x10, 14 off (default), 15-80
+#define EEPROM_PMR171_TUNER_AUTO                    567     // PMR-171 tuner: auto trigger SWR x10, 14 off, 15-80, 20 (default)
 #define EEPROM_PMR171_TUNER_ACCEPT                  568     // PMR-171 tuner: VSWR-TUNER x10, 15-80 (30)
 #define EEPROM_PMR171_TUNER_TIME                    569     // PMR-171 tuner: time limit, 2-40 s (20)
 #define EEPROM_PMR171_TUNER_STEPS                   570     // PMR-171 tuner: readings / 10, 2-100 (16)
@@ -751,10 +751,25 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
 #define EEPROM_PMR171_METER_SCALE                   988     // PMR-171 meter-fit-2: the power meter scale, % of the shown watts (on a row with a counts curve, the curve's trim only), 50-5000, default 100; it was 876, where a scale set for the old low meter multiplied the curve
+#define EEPROM_PMR171_PWR_W                         989     // PMR-171 pwr-watts: the power setting in watts, 0.1 W, 0 steps (off), 10-500; 964-987 are the tuner's (tuner-memory, #83), 988 the meter scale (#107)
 #define EEPROM_PMR171_APP_USE_7                     991     // PMR-171 keyer-ui-2: apps 14 and 15 use counts (KEYER is 14; Apps shown, used ones first); 989-990 claimed by open branches
 #define EEPROM_PMR171_SB_KEEP                       992     // PMR-171 sb-poweroff: 992-994 each mode's last sideband, 2 bits a mode (firmware/uikeys uk_sb_keep), 0 none; 964-991 claimed by open branches
 #define PMR171_SB_KEEP_IDS                          3
-#define EEPROM_FIRST_UNUSED                         995		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_LOW_POWER                     996     // PMR-171 tuner-floor: 1 allows power steps under the tuner's lowest, 0 (the default) not; 995 is #318's
+#define EEPROM_PMR171_JS8_INFO                      997     // PMR-171 js8-keypad: 997-1011 JS8's INFO text, 15 ids, 2 characters an id, low byte first (empty: the model and OPENPMR)
+#define PMR171_JS8_INFO_IDS                         15
+#define EEPROM_FIRST_UNUSED                         1012		// change this if new value ids are introduced, must be correct at any time
+/* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
+ * and an id past it fails nothing else at build time. The power table, the tuner memory's SWR ids and the sideband ids are checked
+ * where they are used; a clash between two ids is caught by tools/check-store-ids.py (make test, run-storeids). */
+#if EEPROM_PMR171_METER_SCALE >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_APP_USE_7 >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_LOW_POWER >= EEPROM_FIRST_UNUSED
+#error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
+#endif
+#if EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24
+#error "EEPROM_PMR171_METER_SCALE inside the tuner memory's 24 SWR ids"
+#endif
 #else
 #define EEPROM_FIRST_UNUSED                         432		// change this if new value ids are introduced, must be correct at any time
 #endif

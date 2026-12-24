@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const B = require('../stockbackup.js');
 const R = require('../stockrestore.js');
+const { crc32 } = require('../channels.js');
 
 let current = null, clockOn = null;
 test.beforeEach(t => { current = t; });
@@ -85,7 +86,7 @@ function onlyListed(radio) {
     if (f.cmd === 0x53 || f.cmd === 0x2E) assert.deepEqual(d, []);
     else if (f.cmd === 0x54) assert.deepEqual(d, [0], 'the region is only read');
     else if (f.cmd === 0x41 || f.cmd === 0x44) assert.ok(d.length === 2 && chanOf(f) < 1000);
-    else if (f.cmd === 0x40) assert.ok(d.length === 32 && chanOf(f) < 1000);
+    else if (f.cmd === 0x40) assert.ok(d.length === 33 && chanOf(f) < 1000);
     else if (f.cmd === 0x43) assert.ok(d.length === 26 && d[0] === 0 && d[1] <= 255);
     else assert.fail('sent 0x' + f.cmd.toString(16));
   }
@@ -198,6 +199,54 @@ test('0x43 never goes above channel 255: those DMR fields are left as they are a
   assert.ok(R.summary(out).some(l => /above 255.*300/.test(l)));
   assert.throws(() => R.request(0x43, 256, '00'.repeat(24)), /above 255/);
   onlyListed(radio);
+});
+
+test('no write is a multiple of 5 bytes long: the stock tells FT-817 commands by the length of a burst', () => {
+  for (const cmd of Object.keys(R.WRITES).map(Number)) assert.notEqual(R.request(cmd, 1, '00'.repeat(24)).length % 5, 0, '0x' + cmd.toString(16));
+});
+
+// A file with one field changed and its checksum worked out again, as anyone can.
+const resum = doc => { const { checksum, ...body } = doc; return Object.assign(body, { checksum: crc32(JSON.stringify(body)) }); };
+test('a backup whose shown fields are not what its bytes hold is refused when it is opened, and by the write itself', async () => {
+  const good = await fileFrom(8);
+  assert.equal(B.openBackup(B.toText(resum(good))).channels.length, 8, 'the same file with its checksum made again opens');
+  for (const [k, v] of [['rx_hz', 146520000], ['tx_hz', 146520000], ['name', 'HOME'], ['rx_mode', 1], ['tx_mode', 1], ['tone_d12', 3], ['tone_d13', 3], ['dmr_id_50', 7]]) {
+    const doc = JSON.parse(B.toText(good));
+    doc.channels[3][k] = v;
+    assert.throws(() => B.openBackup(B.toText(resum(doc))), /channel 3 .*doesn't match/, k);
+    const { radio, link } = linked();
+    await assert.rejects(R.restore(link, resum(doc), { now, saveBefore: async () => {} }), /channel 3 .*doesn't match/, k);
+    assert.equal(radio.got.length, 0, k + ': nothing sent');
+  }
+  for (const raw of ['zz'.repeat(24), '00'.repeat(23), undefined]) {
+    const doc = JSON.parse(B.toText(good));
+    doc.channels[3].raw41 = raw;
+    assert.throws(() => B.openBackup(B.toText(resum(doc))), /channel 3 /);
+  }
+});
+
+test('a channel with a mode, tone or frequency out of range is refused before anything is sent', async () => {
+  const F = 146520000, bad = [
+    ['mode', rec41(F, F, [10, 6], [0, 0], 'X')], ['mode', rec41(F, F, [6, 255], [0, 0], 'X')],
+    ['tone', rec41(F, F, [6, 6], [56, 0], 'X')], ['tone', rec41(F, F, [6, 6], [0, 255], 'X')],
+    ['frequency', rec41(99999, F, [6, 6], [0, 0], 'X')], ['frequency', rec41(F, 2000000001, [6, 6], [0, 0], 'X')], ['frequency', rec41(F, 0, [6, 6], [0, 0], 'X')]];
+  for (const [what, rec] of bad) {
+    const file = await fileFrom(8, r => { r.c41[4] = rec; }), { radio, link } = linked();
+    await assert.rejects(R.restore(link, file, { now, saveBefore: async () => {} }), new RegExp('channel 4 .*' + what), what);
+    assert.equal(radio.got.length, 0, 'nothing sent');
+  }
+  const { radio, link } = linked();                       // the ends of each range go through
+  const ends = await fileFrom(8, r => { r.c41[4] = rec41(100000, 2000000000, [0, 9], [55, 0], 'ENDS'); });
+  assert.deepEqual((await R.restore(link, ends, { now, saveBefore: async () => {} })).channels, [4]);
+  const odd = await fileFrom(8, r => { r.c41[5] = rec41(0xFFFFFFFF, 0xFFFFFFFF, [255, 255], [255, 255], ''); });
+  assert.deepEqual((await R.restore(linked().link, odd, { now, saveBefore: async () => {} })).skipped, [5], 'an empty slot is never written, whatever it holds');
+});
+
+test('page: a backup with a channel out of range is refused when it is opened', async () => {
+  const { radio, p } = await opened(r => { r.c41[4] = rec41(146520000, 146520000, [6, 6], [200, 0], 'X'); });
+  assert.match(p.el['sr-say'].textContent, /channel 4 .*tone/);
+  assert.equal(p.el['sr-start'].disabled, true);
+  assert.equal(radio.got.length, 0);
 });
 
 test('no calibration, model, factory, TX or setting frame can be built', () => {

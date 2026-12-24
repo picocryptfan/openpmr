@@ -100,6 +100,7 @@ uint8_t pmr171_key_led, pmr171_led_level, pmr171_bt_vol, pmr171_bt_mic, pmr171_b
 int16_t pmr171_eq_rx[PMR171_EQ_PEAKS];
 int16_t pmr171_eq_tx[PMR171_EQ_PEAKS];   /* the Transmit rows (settings-move-2): the values alone */
 uint8_t pmr171_tx_comp, pmr171_vox_en, pmr171_vox_threshold;
+int Pmr171Vox_Locked(void) { return 0; }
 void AudioManagement_SetSidetoneForDemodMode(uint8_t dmod_mode, bool tune_mode) { }
 void AudioNr_HandleNoiseReduction(void) { }
 void AudioNr_Prepare(void) { }
@@ -110,6 +111,7 @@ void Board_HandlePowerDown(void) { }
 void Board_PostInit(void) { }
 void Board_Powerdown(void) { }
 bool Board_PttDahLinePressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
+bool Board_DitLinePressed(void) { bool r; memset(&r, 0, sizeof r); return r; }   /* tune-arms-auto: the tuner glue */
 void Board_Reboot(void) { }
 int sim_n_redled;   /* counted for the "set" scene's CW decoder row */
 void Board_RedLed(ledstate_t state) { (void)state; sim_n_redled++; }
@@ -136,6 +138,18 @@ void CwDecoder_WpmDisplayClearOrPrepare(bool prepare) { }
 void CwDecoder_WpmDisplayUpdate(bool force_update) { }
 int sim_n_cwspeed, sim_n_dds, sim_n_cwdec;   /* counted for the "set" scene's CW rows */
 void CwGen_SetSpeed(void) { sim_n_cwspeed++; }
+void CwGen_DropKept(void) { }
+bool CwGen_KeysKept(void) { return false; }
+bool CwGen_KeptMoved(void) { return false; }
+void CwGen_TxEnds(void) { }
+void CwGen_TxOff(void) { }
+/* fix-368-4: the end of an RTTY or PSK over: nothing is keyed in a scene */
+void CwGen_Over(cwgen_over_t at) { (void)at; }
+bool CwGen_TypedBusy(void) { return false; }
+bool CwGen_TypedNext(bool asked) { (void)asked; return false; }
+void CwGen_PaddleTap(bool dah_line) { (void)dah_line; }
+bool Rtty_Modulator_Sending(void) { return false; }
+void CwGen_AbortSending(void) { }   /* the keyed move's unkey (#308): nothing is sending in a scene */
 void softdds_configRunIQ(float32_t freq[2], uint32_t samp_rate, uint8_t smooth) { (void)freq; (void)samp_rate; (void)smooth; sim_n_dds++; }
 void CwDecode_Filter_Set(void) { sim_n_cwdec++; }
 /* settings-move-6: the glue's calls counted for the "set" scene (mainbuild.py renames them in the glue alone), then made */
@@ -197,9 +211,12 @@ uint8_t pmr171_olivia_pair = 6;
 uint8_t pmr171_ft8_wd = 6, pmr171_decoder, pmr171_wefax_lpm = 2, pmr171_wefax_ioc;   /* settings-move-7: the table's rows, their defaults */
 uint16_t pmr171_olivia_centre = 1500;
 void Pmr171Olivia_Name(uint8_t pair, char *out, uint32_t cap) { (void)pair; if (cap) { strncpy(out, "OLIVIA 32/1000", cap - 1u); out[cap - 1u] = 0; } }
-volatile pmr171_linkdiag_t pmr171_linkdiag;   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
+volatile pmr171_linkdiag_t pmr171_linkdiag;
+void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0) { (void)max; (void)t0; }   /* ft8-stall-4: the glue's timers, not timed here */
+void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0) { (void)max; (void)t0; *calls += 1u; }   /* linked-off: the uiapps glue times its staged draws here (pmr171_keys_glue.c is not in panelsim) */
 volatile pmr171_knobdiag_t pmr171_knobdiag;   /* enc-step: the uikeys glue counts knob presses here */
-uint32_t Pmr171Keys_Physical(void) { return 0u; }  /* no panel key held: start-up warnings run their full time */
+uint32_t Pmr171Keys_Physical(void) { return 0u; }
+_Bool Pmr171Keys_AnyDown(void) { return 0; }       /* no panel key held: start-up warnings run their full time */
 uint32_t Pmr171Keys_Scan(uint32_t *raw) { if (raw) { *raw = 0u; } return 0u; }
 int32_t Pmr171Keys_DialSteps(void) { return 0; }   /* dial-own: no knob turned */
 void Pmr171Keys_DialDone(int lo_written) { (void)lo_written; }
@@ -242,7 +259,9 @@ void Pmr171Meters_PwrRestart(void) { }   /* meter-reads: the sweep pass restarts
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txrefuse_glue.h"
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }   /* tx-indicator: nothing to tell in a scene */
-const char *Pmr171TxRefuse_Tick(void) { return NULL; }
+const char *sim_refused, *sim_tripped;   /* chan-draw-2: a refusal's and a trip's text, each given once */
+const char *Pmr171TxRefuse_Tick(void) { const char *t = sim_refused; sim_refused = NULL; return t; }
+int Pmr171TxRefuse_Keyed(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req || ts.tune; }   /* ft8-stall-3: a scene keys by setting these */
 /* the TX protection: the sim never keys, and shows no status text */
 uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
@@ -252,9 +271,10 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf: taken as HF */
 unsigned Pmr171TxSwitch_KeyOps(void *ops, int by) { (void)ops; (void)by; return 0; }
 unsigned Pmr171TxSwitch_DriveOps(void *ops) { (void)ops; return 0; }
+int Pmr171TxSwitch_Keyed(void) { return 0; }   /* usb-keyed: ui_driver.c asks it before the USB host's step */
+void Pmr171TxSwitch_Ran(void) {}   /* stall guard: txswitch_glue.h's inline Run calls it; the tuner glue includes that header */
 unsigned Pmr171TxSwitch_UnkeyOps(void *ops) { (void)ops; return 0; }
 int Pmr171TxSwitch_Other(const void *o) { (void)o; return 0; }   /* 0: done (tx-fix-2) */
-void Pmr171TxSwitch_Ran(void) {}   /* stall guard (#238): Run's end, through the header's inline unkey */
 int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; return 0; }     /* 0: done (tx-carrier) */
 void Pmr171TxCarrier_Unkey(int part) { (void)part; }
 int Pmr171TxCarrier_Faulted(void) { return 0; }                  /* tx-carrier-2: no unkey fault */
@@ -263,11 +283,12 @@ int32_t Pmr171TxCarrier_CwRxOffset(void) { return 0; }      /* fix-130-1: the re
 int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the screen shows the dial */
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
-void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
-void Pmr171EepromCal_UseCoupling(void) { }   /* tx-vu-3 */
+static int tune_keyup;
+void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
+int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
 int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }   /* tx-vu-2: the store's coupling factors taken as held */
 int Pmr171TxCarrier_Move(uint32_t hz) { (void)hz; return 0; }
-void Pmr171TxCarrier_Reading(float fwd_w) { (void)fwd_w; }        /* txc-fm-digi-2: the FM power loop */
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }        /* txc-fm-digi-2: the FM power loop */
 int Pmr171TxCarrier_CwSignal(void) { return 1; }                  /* cw-meter: the steady counts take every result */
 int Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return 0; }
 void Pmr171TxCarrier_Abort(void (*rx_tune)(void)) { rx_tune(); }
@@ -279,9 +300,10 @@ volatile unsigned short pmr171_txsw_unkey_fails;
 unsigned char pmr171_watt_w = 21;
 unsigned char pmr171_pa_temp_limit = 70;   /* pa-temp-limit */
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w) { (void)swr; (void)fwd_w; (void)fwd_x1_w; (void)shown_w; }
-const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; return NULL; }
+const char *Pmr171TxProtect_Tick(uint32_t ms) { (void)ms; const char *t = sim_tripped; sim_tripped = NULL; return t; }
+int Pmr171TxProtect_RestorePending(void) { return 0; }   /* chan-draw: the channel glue asks before a recall */
 int Pmr171TxProtect_LevelHeld(void) { return 0; }   /* band-drive-2: no hot PA in the simulator */
-void Pmr171TxProtect_HoldStart(void) {}               /* band-drive-3 */
+void Pmr171TxProtect_HoldStart(uint8_t asked) { (void)asked; }   /* band-drive-3 */
 float Pmr171TxProtect_SwrLast(void) { return 1.0f; }   /* tx-readout: ui_driver.c reads it in transmit; the scenes hand TxInfo their own */
 void Pmr171TxProtect_DriveOn(void) { }   /* txprotect-trips: the SWR watchdog's start */
 int Pmr171Power_Poll(void) { return 0; }  /* no power key in the simulator */
@@ -372,22 +394,31 @@ int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr
 volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
-float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed) { (void)hz; (void)step; return keyed; }   /* tx-vu-4: as the HF rule's 0 above */
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; (void)pf; return 0; }   /* pwr-watts: as the HF rule's above */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return 0; }   /* fix-66-4: no board here, the step as before */
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed) { (void)hz; (void)step; (void)cap; return keyed; }
+int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: as the HF rule's 0 above */
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }   /* pwr-table: no store here; the rows show 0 */
 int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */
-uint8_t Pmr171EepromCal_StepInEffect(uint8_t step) { return step; }
+uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return step; }
+uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
+uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
+const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
+const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
+int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
+uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am) { return am; }   /* pwr-hold-20: as pwrtab_am_hold_step with power in watts off */
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
 extern uint8_t pmr171_ft8_mode;
 void Pmr171Ft8_SetMode(uint8_t mode) { pmr171_ft8_mode = mode <= 8u ? mode : 0u; }
 
-/* The channel and scan glue isn't built here: its settings (ids 491, 554-560) and its key entry. */
+/* The channel and scan glue is built (chan-draw) through chan.c, which has its channels. */
 #include "pmr171_chanui_glue.h"
 volatile uint32_t pmr171_nb_pulses;    /* pmr171_nb.c, not built here: the DSP pop-up shows 0 pulses */
-uint8_t pmr171_scan_slevel = PMR171_SCAN_SLEVEL_DEFAULT;
 const char *Pmr171Sat_Tick(uint32_t ms) { (void)ms; return NULL; }   /* pmr171_sat_glue.c, not built here: no tracking on the panel */
 uint8_t Pmr171Sat_Count(void) { return 0; }   /* SAT LIST: no sets on the panel */
 void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
@@ -399,12 +430,6 @@ void Pmr171Sat_RowText(uint8_t row, char *buf, uint8_t n) {
     buf[k] = 0;
 }
 void Pmr171Sat_Pick(uint8_t row) { (void)row; }
-uint8_t pmr171_scan_range, pmr171_scan_on_sig, pmr171_scan_wait = 2, pmr171_scan_time = 5;
-uint16_t pmr171_scan_from = 1, pmr171_scan_to = 1000, pmr171_scan_prio;
-void Pmr171ChanUi_KeyEvent(uint8_t kind, uint8_t code) { (void)kind; (void)code; }
-void Pmr171ChanUi_CatMode(uint8_t chan) { (void)chan; }
-int Pmr171ChanUi_TxOff(void) { return 0; }
-void Pmr171ChanUi_FreqMoved(uint32_t from_hz, uint32_t to_hz) { (void)from_hz; (void)to_hz; }
 /* pmr171_menu_glue.c: the mode panels' UHSDR rows (modes-set) */
 int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
@@ -467,7 +492,7 @@ unsigned sim_pulse_n, sim_pulse_cc;
 char sim_pulse_log[64];
 void Pmr171Expander_WaitMs(unsigned ms) { }
 static const exp_relay_wiring_t sim_wiring = { EXP_PMR171, 0u, 3u, { { 0u, EXP_STROBE_LOW_NIBBLE, EXP_LATCH_SEL(0), 0u, 1u },
-    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u };   /* expander.c's row (no start-up here) */
+    { 4u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(1), 1u, 0u }, { 8u, EXP_STROBE_HIGH_NIBBLE, EXP_LATCH_SEL(2), 0u, 0u } }, NULL, 0u, 0u, EXP_STROBE_LOW_NIBBLE };   /* expander.c's row (no start-up here) */
 const exp_relay_wiring_t *expander_relay_wiring(uint8_t model, uint8_t variant) { (void)variant; return model == EXP_PMR171 ? &sim_wiring : NULL; }
 expander_status_t expander_relay_pulse(expander_t *ex, const exp_relay_wiring_t *w, unsigned g, uint8_t code, void (*wait_ms)(unsigned ms))
 {
@@ -490,6 +515,13 @@ expander_status_t expander_relay_restart(expander_t *ex)   /* relay-gate-2: the 
     if (!ex) return EXP_BADARG;
     if (!sim_i2c_fail) ex->started |= both;
     return (ex->started & both) == both ? EXP_OK : EXP_IO;
+}
+expander_status_t expander_relay_check(expander_t *ex) { return ex && !sim_i2c_fail ? EXP_OK : EXP_IO; }   /* relay-follow */
+int expander_relay_mismatch(const expander_t *ex) { (void)ex; return 0; }   /* relay-follow-2: the sim's rows read back */
+int expander_relay_rows(const expander_t *ex)   /* relay-follow: expander.c's */
+{
+    const uint8_t both = (uint8_t)(1u << EXP_ROW_STROBE | 1u << EXP_ROW_LATCH);
+    return ex && (ex->started & both) == both;
 }
 #endif
 uint16_t expander_output(const expander_t *ex, unsigned n) { return n < 16u ? sim_exp_out[n] : 0u; }
@@ -561,7 +593,14 @@ void Pmr171Update_Poll(void)
 /* pf2-fix: the settings page's free slots (uhsdr_flash.c is not linked here): room for a save, so the
  * autosave runs as it did before the check. */
 #include "uhsdr_flash.h"
-uint32_t Pmr171Flash_FreeSlots(void) { return 0xFFFFu; }
+pmr171_autosave_t Pmr171Flash_AutoSave(uint32_t near, uint16_t (*count)(void), uint16_t (*save)(void))
+{
+    (void)near; (void)count;
+    return save() == 0 ? PMR171_AUTOSAVE_OK : PMR171_AUTOSAVE_FAILED;
+}
+
+int Pmr171Flash_SaveTurns(uint16_t (*count)(void)) { (void)count; return 0; }   /* page-roll: never a page to turn over here */
+int Pmr171Update_Moment(void) { return 2; }
 
 /* smeter-fix: the S-meter offset lives in pmr171_rfpath_glue.c, which the sim does not build */
 #include <stdint.h>
@@ -703,6 +742,18 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
 { (void)port; (void)target; (void)flags; (void)text; (void)len; return 0; }
 void Pmr171CwText_Cancel(void) { }
 int Pmr171CwText_Busy(void) { return 0; }
+void Pmr171PttStop_TuneKeyUp(_Bool on) { (void)on; }   /* fix-368-3: no PTT in a scene */
+/* page-roll: RadioManagement_TxStale: no flash erase holds a scene up, so nothing is dropped */
+uint32_t Pmr171Flash_Erases(void) { return 0u; }
+int Pmr171Cat_RxEmpty(void) { return 1; }
+void Pmr171PttPin_Drop(void) { }
+void Pmr171PttPin_Look(void) { }
+void Pmr171Keys_Drop(void) { }
+void CwGen_DropKeys(void) { }
+void CatDriver_DropPtt(void) { }
+_Bool Pmr171Olivia_Keyed(void) { return 0; }   /* tune-arms-auto */
+int Pmr171Aprs_Holding(void) { return 0; }
+int Pmr171Keyer_Holding(void) { return 0; }   /* refusal-ends-tune: the tuner glue's auto_source_held */
 int Pmr171CwText_TakeDrop(void) { return 0; }
 int Pmr171Gps_Grid(char *out, int chars) { if (chars > 0) out[0] = 0; return 0; }
 int Pmr171Gps_UtcMs(uint32_t *ms) { (void)ms; return 0; }

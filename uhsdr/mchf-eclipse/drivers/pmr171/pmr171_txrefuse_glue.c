@@ -2,9 +2,31 @@
  * PMR-171 open firmware: a refused key-up says why (pmr171_txrefuse_glue.h). */
 #include "uhsdr_board.h"
 #include "pmr171_txrefuse_glue.h"
+#ifdef USE_FREEDV
+#include "pmr171_fdv.h"
+#endif
+#ifndef PMR171_RX_ONLY
+#include "cw_gen.h"
+#endif
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
+#include "cat_driver.h"
+#include "pmr171_bt_glue.h"
+#include "pmr171_vox_glue.h"
+#include "pmr171_keyer_glue.h"
 #endif
+
+int Pmr171TxRefuse_Keyed(void)
+{
+    const txr_keyed_t k = {
+        .tx = ts.txrx_mode == TRX_MODE_TX, .ptt_req = ts.ptt_req != 0, .tune = ts.tune != 0,
+#ifdef PMR171_CAT
+        .cat_ptt = CatDriver_CatPttActive() != 0, .link_ptt = Pmr171Oproto_PttActive() != 0,
+        .bt_ptt = Pmr171Bt_PttActive() != 0, .vox = Pmr171Vox_Holding() != 0, .keyer = Pmr171Keyer_Holding() != 0,
+#endif
+    };
+    return txr_keyed(&k);
+}
 
 volatile uint32_t pmr171_txr_count;
 volatile uint8_t  pmr171_txr_last;
@@ -21,6 +43,9 @@ void Pmr171TxRefuse_Note(uint8_t reason)
     pending = reason;
     pmr171_txr_last = reason;
     pmr171_txr_count++;
+#ifndef PMR171_RX_ONLY
+    CwGen_AbortSending();   /* refusal-ends-send: the refused send ends; a press starts a new one */
+#endif
 }
 
 void Pmr171TxRefuse_Trip(uint8_t txpr_reason)
@@ -67,6 +92,10 @@ const char *Pmr171TxRefuse_Tick(void)
     }
 #ifdef PMR171_CAT
     Pmr171Oproto_TxRefusedAll(txr_wire((txr_reason_t)r), !again);
+#endif
+#ifdef USE_FREEDV
+    if (!again && r == TXR_FDV_SHUT && Pmr171Fdv700_TxText() != NULL)
+        return Pmr171Fdv700_TxText();   /* flash-700d: which mode to turn off */
 #endif
     return (!again && txr_screen((txr_reason_t)r)) ? txr_text((txr_reason_t)r) : shown;
 }

@@ -15,6 +15,7 @@ Run (FreeType through freetype-py 2.5.1 in a venv of its own):
 """
 import hashlib
 import pathlib
+import subprocess
 import sys
 import urllib.request
 import zipfile
@@ -42,6 +43,9 @@ FONTS = [("P171_FONT_13", 13, 400),   # was 10: S-meter scale, spectrum labels
          ("P171_FONT_53B", 53, 600, 63),  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
          ("P171_FONT_16", 16, 400),   # layouts-3 (2 Dec 2026, the owner): the main view's top panel, a step up from 14
          ("P171_FONT_16B", 16, 600)]  # the VFO line's right at that size  # the linked view's frequency: ASCII 32-63 only (digits, '.', '?')
+# the two big ones are packed for the radio (pack_big_fonts.py, run after this): here their plain tables, the source,
+# are built only with P171_FONT_RAW (the font test)
+PACKED = ("P171_FONT_28B", "P171_FONT_53B")
 EXTRA = "—…›▲▶▼◀"   # the symbols the mockup draws, after ASCII 32-126
 LIMIT = 64 * 1024
 
@@ -152,14 +156,24 @@ def emit(fonts, licence_first):
                "    uint8_t height, ascent;   /* the cell's rows, baseline at ascent */",
                "    uint16_t adv16;           /* advance in 1/16 px */",
                "    uint8_t first, count;     /* ASCII first .. first + count - 1 */",
-               "    uint8_t n_extra;", "    const uint16_t* extra;    /* the symbols after ASCII, as code points */",
-               "    const p171_glyph_t* glyph;", "    const uint8_t* data;   /* two pixels a byte, high nibble first, rows packed */",
+               "    uint8_t n_extra, packed;  /* packed: data as tools/fonts/pack_big_fonts.py packs it */", "    const uint16_t* extra;    /* the symbols after ASCII, as code points */",
+               "    const p171_glyph_t* glyph;", "    const uint8_t* data;   /* two pixels a byte, high nibble first, no gap between rows */",
                "} p171_font_t;", "", "enum", "{"]
     h += [f"    {f['id']}," for f in fonts] + ["    P171_FONT_COUNT", "};", "",
-          "extern const p171_font_t* const p171_fonts[P171_FONT_COUNT];", "", "#endif", ""]
+          "extern const p171_font_t* const p171_fonts[P171_FONT_COUNT];", "",
+          "/* the packed ones and their codes (pmr171_font_big.c) */",
+          "#define P171_PACK_CODES 14u", "#define P171_PACK_BITS 12u", "#define P171_PACK_W 32u   /* the widest glyph */",
+          "extern const uint8_t p171_pack_count[P171_PACK_CODES][P171_PACK_BITS], p171_pack_at[P171_PACK_CODES],",
+          "                     p171_pack_fast[P171_PACK_CODES][16], p171_pack_sym[];"]
+    h += [f"extern const p171_font_t {c_name(i)};" for i in PACKED]
+    h += ["#ifdef P171_FONT_RAW   /* the same two unpacked, for the font test */"]
+    h += [f"extern const p171_font_t {c_name(i)}_raw;" for i in PACKED] + ["#endif", "", "#endif", ""]
     c = hdr + ['#include "pmr171_font_tables.h"', ""]
     for f in fonts:
         n = c_name(f["id"])
+        raw = f["id"] in PACKED
+        if raw:
+            c.append("#ifdef P171_FONT_RAW   /* the source of pmr171_font_big.c (tools/fonts/pack_big_fonts.py) */")
         c.append(f"/* {f['px']} px, weight {f['wt']}: cell {f['h']} rows, advance {f['adv16'] / 16:g} px */")
         c.append(f"static const uint8_t {n}_data[{len(f['data'])}] P171_FONT_BANK2 =\n{{")
         d = f["data"]
@@ -172,9 +186,10 @@ def emit(fonts, licence_first):
         c.append("};")
         ex = ", ".join(f"0x{ord(ch):04X}" for ch in f["extra"])
         c.append(f"static const uint16_t {n}_extra[{max(1, len(f['extra']))}] = {{ {ex or '0'} }};")
-        c.append(f"static const p171_font_t {n} = {{ {f['h']}, {f['asc']}, {f['adv16']}, 32, {f['count']}, {len(f['extra'])}, "
+        c.append(f"{'' if raw else 'static '}const p171_font_t {n}{'_raw' if raw else ''} = {{ "
+                 f"{f['h']}, {f['asc']}, {f['adv16']}, 32, {f['count']}, {len(f['extra'])}, 0, "
                  f"{n}_extra, {n}_glyph, {n}_data }};")
-        c.append("")
+        c += ["#endif", ""] if raw else [""]
     c.append("const p171_font_t* const p171_fonts[P171_FONT_COUNT] =\n{")
     c += [f"    &{c_name(f['id'])}," for f in fonts] + ["};", ""]
     (OUT / "pmr171_font_tables.h").write_text("\n".join(h))
@@ -191,13 +206,14 @@ def main():
         "pmr171_font_tables.c holds \"P171 Mono\", bitmap glyph tables rendered from IBM Plex Mono 1.1.0\n"
         "(https://github.com/IBM/plex) by tools/fonts/make_font_tables.py in pmr171-open-source.\n"
         "\"Plex\" is a Reserved Font Name, so the tables carry a name of their own.\n\n" + lic)
+    subprocess.run([sys.executable, "-I", str(ROOT / "tools" / "fonts" / "pack_big_fonts.py")], check=True)
     total = 0
     for f in fonts:
         size = len(f["data"]) + 6 * len(f["recs"]) + 2 * max(1, len(f["extra"])) + 16
         total += size
         miss = f" (not in the font: {' '.join('U+%04X' % ord(m) for m in f['missing'])})" if f["missing"] else ""
         print(f"{f['id']}: {f['px']} px {f['wt']}, cell {f['h']} rows, advance {f['adv16'] / 16:g} px, {size} bytes{miss}")
-    print(f"total {total} bytes of flash (limit {LIMIT})")
+    print(f"total {total} bytes of flash before the two big ones are packed (limit {LIMIT})")
     return 0 if total <= LIMIT else 1
 
 

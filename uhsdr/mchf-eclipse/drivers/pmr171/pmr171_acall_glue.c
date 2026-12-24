@@ -33,9 +33,15 @@ static uint32_t txr_at, trip_at, drawn_ms;
 static uint8_t at_mode, at_dig;
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
+#ifndef PMR171_RX_ONLY
+static uint8_t sent_to = 1;              /* the text sender's target the run's text went to: the Mode row can change meanwhile */
+#endif
 /* acall-2: a slot's text typed on the keypad (t9), opened by the right arrow on the slot; -1 none open */
-static t9_t ed;
+t9_t pmr171_t9_entry;   /* the JS8 screen's too (pmr171_js8_ui.c): never on the screen together, and each copies its text out */
+#define ed pmr171_t9_entry
 static int8_t ed_slot = -1;
+static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
+static uint32_t presses;                 /* Pmr171Ptt_Presses at the run's start: a press since ends it, a tap between two polls too */
 static uint16_t ed_seen;
 _Static_assert((int)T9_KNEXT == (int)UA_T9_NEXT && (int)T9_KACCEPT == (int)UA_T9_ACCEPT && (int)T9_KDEL == (int)UA_T9_DEL
                && (int)T9_KMODE == (int)UA_T9_MODE && (int)T9_KPHRASE == (int)UA_T9_PHRASE, "uiapps' A-CALL entry codes are t9's keys");
@@ -136,15 +142,17 @@ static int band_now(void)
 static void unkey(void)
 {
 #ifndef PMR171_RX_ONLY
+    if (!Pmr171CwText_Busy()) return;   /* nothing of ours goes out: the keyer's elements are the operator's now */
     Pmr171CwText_Cancel();
     static const uint8_t none = 0;
-    (void)Pmr171CwText_Send(-1, (uint8_t)(cfg.mode == ACL_CW ? 1u : cfg.mode == ACL_RTTY ? 2u : 3u), OPROTO_TS_CLEAR, &none, 0);
+    (void)Pmr171CwText_Send(-1, sent_to, OPROTO_TS_CLEAR, &none, 0);
 #endif
 }
 
 static void stop(enum acl_end why)
 {
-    if (acl_stop(&run, why) == ACL_A_STOP) unkey();
+    const bool ours = run.phase == ACL_P_SEND;   /* between calls what the sender has is an app's: it goes on */
+    if (acl_stop(&run, why) == ACL_A_STOP && ours) unkey();
 }
 
 /* r->text through the TEXT screen's sender, after the TX policy check */
@@ -173,6 +181,7 @@ static void send(void)
         note = "The sender is busy";
         return;
     }
+    sent_to = target;
     (void)acl_sent(&run, 0, &fl);
     serial = fl.serial;
     txr_at = pmr171_txr_count;
@@ -247,6 +256,8 @@ int Pmr171Acall_Ui(int code, unsigned row)
             note = "No UTC time yet: GPS has not set the clock";
             return 0;
         }
+        ptt_stop = 0;
+        presses = Pmr171Ptt_Presses();
         const enum acl_end e = acl_start(&run, &cfg, (unsigned)(code - 0x10), &fl);
         if (e != ACL_E_NONE) return 0;   /* the state line says why */
         at_mode = ts.dmod_mode;
@@ -266,7 +277,22 @@ int Pmr171Acall_Ui(int code, unsigned row)
     return 0;
 }
 
+const char *Pmr171Acall_Fill(unsigned slot, char *out, size_t n)
+{
+    char t[2 * PMR171_ACL_TEXT_IDS + 1];
+    uint32_t ms;
+    bool nr;
+    Pmr171Acall_Text(slot, t, sizeof t);
+    if (!t[0]) return "That A-CALL text is empty";
+    if (strstr(t, "{NR}")) return "{NR} counts in A-CALL only";
+    if (strstr(t, "{UTC}") && !Pmr171Gps_UtcMs(&ms)) return "No UTC time yet: no GPS clock";
+    load();
+    return cwt_expand(t, &fl, out, n, &nr) < 0 ? "Too long for JS8" : NULL;
+}
+
 int Pmr171Acall_Running(void) { return acl_running(&run); }
+_Bool Pmr171Acall_Sending(void) { return acl_running(&run) != 0; }
+void Pmr171Acall_PttStop(void) { ptt_stop = 1; }
 
 int Pmr171Acall_Poll(int on_screen)
 {
@@ -278,6 +304,8 @@ int Pmr171Acall_Poll(int on_screen)
         const int dropped = 0;
 #endif
         const int tx = ts.txrx_mode == TRX_MODE_TX || ts.ptt_req;
+        /* the operator's PTT, key or paddle, or a program's PTT: they own TX now, and no call follows */
+        const int pressed = ptt_stop || Pmr171Ptt_Presses() != presses || Board_PttDahLinePressed() || Board_DitLinePressed();
         if (!on_screen) stop(ACL_E_LEAVE);
         else if (pmr171_txpr_trip_count != trip_at || pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down, or a key-up was refused */
             const txr_reason_t why = pmr171_txpr_trip_count != trip_at ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last)
@@ -285,8 +313,8 @@ int Pmr171Acall_Poll(int on_screen)
             stop(why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
             note = txr_text(why);
         }
-        else if (dropped) stop(ACL_E_DROP);
-        else if (Board_PttDahLinePressed() || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
+        else if (dropped && !pressed) stop(ACL_E_DROP);
+        else if (pressed || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
         else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig) stop(ACL_E_MODE);
         else if (band_now() != at_band) stop(ACL_E_BAND);
         else {

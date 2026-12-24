@@ -146,10 +146,19 @@ static void Pmr171Nor_Snapshot(void)
     static GPIO_TypeDef *const pp[8] = { GPIOG, GPIOI, GPIOI, GPIOI, GPIOD, GPIOB, GPIOD, GPIOG };
     static const uint8_t pn[8] = { 3, 1, 2, 3, 7, 13, 6, 7 };
     volatile pmr171_nor_t *n = &pmr171_nor;
-    const uint32_t cfg1 = SPI2->CFG1;
-    n->snap_cfg1 = cfg1;
+    n->snap_cfg1 = SPI2->CFG1;   /* as found: a pixel run in flight shows TXDMAEN on */
     n->snap_cfg2 = SPI2->CFG2;
     n->snap_sr = SPI2->SR;
+    /* small-fixes-1: the CFG1 put back at the end is read once the panel's pixel run is
+     * over, so the TXDMAEN that Pmr171Dma_Finish clears is never turned back on. A wait, not
+     * a masked bit: with every frame refused before its own wait, a run can still be in
+     * flight at the end, and a changed CFG1 is written with SPE off, which would cut that
+     * run short. From an interrupt (every frame refused) nothing waits and nothing changes. */
+    if (__get_IPSR() == 0)
+    {
+        UiLcdHy28_Pmr171_SpiIdle();
+    }
+    const uint32_t cfg1 = SPI2->CFG1;
     for (unsigned i = 0; i < 8u; i++)
     {
         n->snap_pins[i] = Pmr171Nor_Pin(pp[i], pn[i]);

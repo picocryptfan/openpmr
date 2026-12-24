@@ -188,6 +188,10 @@ test('publish-firmware.sh --dry-run: prints the command, takes a public reposito
     fs.mkdirSync(path.join(R, 'app')); fs.writeFileSync(path.join(R, 'app', 'OpenPMR_0.1.0_amd64.deb'), 'x');
     r = run({ FAKE_VIS: 'PUBLIC' }, 'testing', '--dry-run'); assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, new RegExp('--target ' + head + ' .*FW-NEW\\.bin .*manifest\\.json .*pmr171-open-source-.*\\.tar\\.gz .*OpenPMR_0\\.1\\.0_amd64\\.deb'));
+    assert.doesNotMatch(r.stdout, /not\\ signed/);
+    fs.writeFileSync(path.join(R, 'app', 'OpenPMR_0.1.0_x64-setup.exe'), 'x');   // #82: a Windows installer: the notes say it isn't signed
+    r = run({ FAKE_VIS: 'PUBLIC' }, 'testing', '--dry-run'); assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /installers\\ are\\ not\\ signed\. .*OpenPMR_0\.1\.0_x64-setup\.exe/);
     fs.renameSync(path.join(out, 'pmr171-open-source-' + head.slice(0, 10) + '.tar.gz'), path.join(out, 'pmr171-open-source-0000000000.tar.gz'));
     assert.match(run({}, 'testing', '--dry-run').stderr, /names 0000000000/);
     fs.rmSync(path.join(out, 'pmr171-open-source-0000000000.tar.gz'));

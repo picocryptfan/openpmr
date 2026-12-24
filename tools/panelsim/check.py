@@ -36,9 +36,11 @@ FORK = ROOT / "uhsdr" / "mchf-eclipse"
 OUT = ROOT / "build" / "panelsim"
 W, H = 320, 240
 SCENES = ("boot", "test")
+# fix-338: the settings walk runs as this many scenes (sim_main.c's SETWALK_PARTS), each in its own record
+SETWALK_PARTS = int(re.search(r"#define SETWALK_PARTS (\d+)u", (SIM / "main" / "sim_main.c").read_text()).group(1))
 RELAY_SCENES = ("rlykeys", "rlyauto", "rlyfail", "rlywait", "rlystrobe")   # relays-on-2: main-relays/sim_main.elf (PMR171_TUNER_RELAYS)
 MAIN_SCENES = ("main", "lsb", "lsbtr", "battery", "batgreen", "batyellow", "fm", "strong", "split", "cwdec", "spec", "wf", "zoom", "l25", "l12", "startup", "startfail",
-               "pickft8", "pickwspr60", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "wspr", "wsprfull", "modes", "modesdigi", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass")
+               "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", *(f"setwalk{k}" for k in range(1, SETWALK_PARTS + 1)), "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "tunoff", "tunon", "tunmatch", "tunfail", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "txpwr", "pwrstep", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "promptup", "promptgone", "aboutpick", "aboutscroll", "gpscompass")
 # warnings the firmware build itself gives for the same files (build/uhsdr/firmware-pmr171.log)
 # (file, message): no line numbers, which move whenever the fork adds code above them
 KNOWN_FORK_WARNINGS = (("ui_driver.c:", "warning: variable 'samples' set but not used"),)
@@ -53,7 +55,7 @@ covers = set()
 def build():
     srcs = [SIM / "sim.c"] + [FORK / p for p in (
         "drivers/ui/lcd/ui_lcd_hy28.c", "drivers/ui/lcd/ui_lcd_st7789.c",
-        "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c")]
+        "drivers/ui/lcd/ui_lcd_hy28_fonts.c", "drivers/pmr171/pmr171_font.c", "drivers/pmr171/pmr171_font_tables.c", "drivers/pmr171/pmr171_font_big.c")]
     inc = ["-I" + str(d) for d in (SIM / "stub", FORK / "hardware", FORK / "drivers/ui/lcd", FORK / "drivers/pmr171")]
     cmd = ["cc", "-std=gnu11", "-O1", "-Wall", "-Wno-unused-function", "-DPMR171_BOARD", *inc,
            *map(str, srcs), "-o", str(OUT / "sim")]
@@ -648,6 +650,46 @@ def check_about_scroll(frames):
     return not ok or not hi
 
 
+# chan-draw-2: over each kind of page a trip's line (al<page>1) and "TX is on" (3) change its own rows alone, and after
+# a key the page is as with none (2 against 0). Held notes: red over the main view's scope, then gone
+AL_PAGES = {"panel": (224, 240), "linked": (224, 240), "fu": (208, 240), "list": (214, 240), "set": (224, 240), "ft8": (208, 224)}
+AL_NOTE = {"alheld": 5, "alheldgone": 0, "alself": 100, "almain1": 100, "almain2": 0, "almain3": 0}   # the red pixels a scene ends with, at least; 0: none
+
+
+def check_alerts(frames):
+    bad = 0
+    def rows(a, b):
+        return [y for y in range(H) if frames[a][y * W:(y + 1) * W] != frames[b][y * W:(y + 1) * W]]
+    for p, (y0, y1) in AL_PAGES.items():
+        n = [f"al{p}{k}" for k in range(4)]
+        if any(x not in frames for x in n[:3]):
+            continue
+        for x in [x for x in (n[1], n[3]) if x in frames]:   # the list closes at a key-up
+            r = rows(x, n[0])
+            if x == "alft83":        # a mode's screen shows its own TX in the strip while keyed
+                if not [y for y in r if y < 16]:
+                    print("alft83: no TX in the strip")
+                    bad += 1
+                r = [y for y in r if y >= 16]
+            if not [y for y in r if y0 <= y < y1] or [y for y in r if not y0 <= y < y1]:
+                print(f"{x}: rows {r[:3]}..{r[-3:]} differ from the page alone, want some of {y0} to {y1 - 1} and no others")
+                bad += 1
+        r = rows(n[2], n[0])
+        if r:
+            print(f"{n[2]}: {len(r)} rows from {r[0]} not as with no trip")
+            bad += 1
+    if "alfulist" in frames and "alfulistref" in frames and rows("alfulist", "alfulistref"):
+        print("alfulist: the list is not back whole after the question")
+        bad += 1
+    for x, want in AL_NOTE.items():
+        if x in frames:
+            red = sum(1 for v in frames[x][80 * W:224 * W] if v == 0xF9C7)   # ui_lcd_hy28.h's Red
+            if red < want or (not want and red):
+                print(f"{x}: {red} red pixels over the scope, want {'the note' if want else 'none'}")
+                bad += 1
+    return bad
+
+
 def check_fu(frames):
     bad = 0
     for a, b, (x, y, w, h), what in FU_SAME:
@@ -744,6 +786,7 @@ def main():
     failed += check_grid_clean(frames)
     failed += check_apps_grid(frames)
     failed += check_fu(frames)
+    failed += check_alerts(frames)
     failed += check_about_scroll(frames)
     n = len(SCENES) + len(MAIN_SCENES) + len(RELAY_SCENES)
     if covers:

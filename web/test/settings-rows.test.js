@@ -107,7 +107,11 @@ test('a row with a multiplier: typed and stepped as shown, both ways', async () 
   assert.ok((await st.change(s, sleep.item, '20', 'change')).ok);
   assert.equal(held(radio, sleep), 2, 'typed 20 s is stored 2');
   assert.deepEqual([sleep.value.text, st.shownValue(sleep, sleep.value.value)], ['20 s', 20]);
-  assert.ok((await st.change(s, sleep.item, '24', 'change')).ok);
+  const r24 = await st.change(s, sleep.item, '24', 'change');
+  assert.deepEqual([r24.sent, r24.ok, r24.rounded], [false, false, 20], 'off its steps: shown rounded, not sent');
+  let asked = null;
+  assert.ok((await st.change(s, sleep.item, '24', 'change', t => { asked = t; return true; })).ok);
+  assert.equal(asked, '20 s', 'the rounded value is shown before sending');
   assert.equal(held(radio, sleep), 2, 'rounded to the row\'s step');
   await st.step(s, sleep.item, 1);
   assert.deepEqual([held(radio, sleep), st.shownValue(sleep, sleep.value.value), sleep.value.text], [3, 30, '30 s'], 'a step up is one shown step');
@@ -115,7 +119,7 @@ test('a row with a multiplier: typed and stepped as shown, both ways', async () 
   assert.equal(st.shownValue(sleep, sleep.value.value), 20);
   const fm = st.byId.get(16897);   // FM station: stored 8750..10800 by 10, shown x10 kHz
   assert.deepEqual([st.controlOf(fm).min, st.controlOf(fm).max, st.controlOf(fm).step], [87500, 108000, 100]);
-  assert.ok((await st.change(s, fm.item, '100140', 'change')).ok);
+  assert.ok((await st.change(s, fm.item, '100140', 'change', () => true)).ok);
   assert.deepEqual([held(radio, fm), fm.value.text], [10010, '100100 kHz'], 'rounded to the 100 kHz step');
   assert.equal(st.shownValue(fm, 100100, true), 10010);
   const before = held(radio, sleep);
@@ -139,4 +143,58 @@ test('a TX row with a multiplier waits for Set, takes the value as shown, refuse
   const r = await st.change(s, d.item, '510', 'set');
   assert.deepEqual([r.sent, r.ok, r.error], [false, false, 'out of range: 0 to 500 ms']);
   assert.equal(held(radio, d), to / 10);
+});
+
+test('#77 round 4: a TX row\'s - and + buttons send nothing; a select or number waits for Set, the others ask', async () => {
+  const { radio, s, st } = await ready();
+  let fields = 0, plain = 0;
+  for (const i of st.items.filter(x => x.tx && x.value && x.value.max > x.value.min)) {
+    const c = st.controlOf(i), before = held(radio, i), dir = i.value.value === i.value.max ? -1 : 1;
+    if (c.kind === 'select' || c.kind === 'number') {
+      fields++;
+      const r = await st.stepButton(s, i.item, dir, '', () => { throw new Error('no question for a row with a field'); });
+      assert.deepEqual([r.sent, r.wait], [false, true], i.label);
+      assert.equal(held(radio, i), before, i.label + ': nothing sent');
+      const want = c.kind === 'number' ? st.shownValue(i, before + dir * ((i.desc && i.desc.step) || 1)) : before + dir;
+      assert.equal(r.shown, want, i.label + ': the field moves one step');
+      const again = await st.stepButton(s, i.item, dir, String(r.shown));
+      assert.equal(held(radio, i), before, i.label + ': a second press sends nothing either');
+      assert.notEqual(again.shown, undefined);
+      assert.ok((await st.change(s, i.item, String(r.shown), 'set')).ok, i.label);
+      assert.equal(held(radio, i), c.kind === 'number' ? st.shownValue(i, r.shown, true) : r.shown, i.label + ': sent by Set');
+    } else if (c.kind === 'steps') {
+      plain++;
+      let asked = null;
+      const no = await st.stepButton(s, i.item, dir, '', t => { asked = t; return false; });
+      assert.deepEqual([no.sent, no.declined, asked], [false, true, i.value.text], i.label);
+      assert.equal(held(radio, i), before, i.label + ': not stepped when declined');
+      assert.equal((await st.stepButton(s, i.item, dir, '')).declined, true, i.label + ': no question, no step');
+      assert.ok((await st.stepButton(s, i.item, dir, '', () => true)).sent);
+      assert.notEqual(held(radio, i), before, i.label + ': stepped once confirmed');
+    }
+  }
+  assert.ok(fields > 3 && plain > 0, 'TX rows of both sorts: ' + fields + ', ' + plain);
+  assert.equal(st.controlOf(st.byId.get(16553)).needsSet, true, 'TX lock asks');
+  const b = st.byId.get(16881), b0 = held(radio, b);   // Brightness, not a TX row: steps at once
+  // A reversed row (#78) steps up as shown (settings.c, ST_F_REV): its shown top is its stored bottom.
+  const rev = !!require('../settings-table.js').rows.find(r => r[0] === b.item)[13];
+  assert.ok((await st.stepButton(s, b.item, b0 === (rev ? b.value.min : b.value.max) ? -1 : 1, '')).sent);
+  assert.notEqual(held(radio, b), b0);
+});
+
+test('#77 round 4: a number row\'s top stays reachable, and a rounded value is shown before it is sent', async () => {
+  const { radio, s, st } = await ready();
+  const nr = st.byId.get(16545);   // NR strength: 1..200 by 5
+  assert.ok((await st.change(s, nr.item, '200', 'change')).ok);
+  assert.equal(held(radio, nr), 200, '200 is 200, not 201');
+  assert.equal(st.shownValue(nr, 199, true), 200);
+  const tz = st.byId.get(17053), tz0 = held(radio, tz);   // Time zone: stored -48..56, shown x15 min
+  const r = await st.change(s, tz.item, '100', 'change');
+  assert.deepEqual([r.sent, r.ok, r.rounded, r.error], [false, false, 105, 'not one of its steps: the nearest is 105 min']);
+  assert.equal(held(radio, tz), tz0, 'nothing sent');
+  assert.equal((await st.change(s, tz.item, '100', 'change', () => false)).sent, false, 'declined: not sent');
+  assert.ok((await st.change(s, tz.item, '100', 'change', () => true)).ok);
+  assert.equal(held(radio, tz), 7);
+  assert.ok((await st.change(s, tz.item, '840', 'change')).ok, 'its top, on its steps, sent as typed');
+  assert.equal(held(radio, tz), 56);
 });

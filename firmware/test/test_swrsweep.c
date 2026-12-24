@@ -5,21 +5,30 @@
 #include <string.h>
 #include <math.h>
 #include "swrsweep.h"
+#include "uikeys.h"
+
+extern const unsigned uk_band_count;
 #include "meters.h"
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ---- a fake port: the policy refuses from refuse_hz up; one relay edge at edge_hz ---- */
-typedef struct { uint32_t refuse_hz, edge_hz; int checked; txp_settings_t pol; int real; } port_ctx_t;
+typedef struct { uint32_t refuse_hz, edge_hz; int checked; txp_settings_t pol; int real; int own_sel; txp_sel_t sel; } port_ctx_t;
 static txp_result_t f_check(void *ctx, uint32_t hz)
 {
     port_ctx_t *p = ctx;
     p->checked++;
     if (p->real)
     {
-        const txp_sel_t sel = { 4, 3 };
-        return txp_check_tx(&p->pol, hz, TXP_MODE_CW, &sel, NULL);
+        const txp_sel_t sel = p->own_sel ? p->sel : (txp_sel_t){ 4, 3 };
+        txp_result_t r = txp_check_tx(&p->pol, hz, TXP_MODE_CW, &sel, NULL);
+        /* real 2: as the glue's Pmr171TxPolicy_CheckTx in CW, also the dial plus and minus a 600 Hz
+         * sidetone and plus and minus 750 Hz */
+        static const int32_t off[4] = { 600, -600, (int32_t)SWS_CW_TUNE_HZ, -(int32_t)SWS_CW_TUNE_HZ };
+        for (unsigned i = 0; p->real == 2 && i < 4u && r == TXP_OK; i++)
+            r = txp_check_tx(&p->pol, txp_tx_hz(hz, off[i]), TXP_MODE_CW, &sel, NULL);
+        return r;
     }
     return p->refuse_hz && hz >= p->refuse_hz ? TXP_REFUSED_HW_BOUND : TXP_OK;
 }
@@ -36,6 +45,7 @@ typedef struct {
     uint32_t hz, tuned[1200];
     int ntuned, keyed, power_low, force_high, keyed_ticks;
     int bad_scan, bad_power, tuned_keyed_refused;
+    int refuse_n, asks;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; key-ups asked */
     float fwd;            /* forward power; under 0.25 W reads unread */
     uint32_t res_hz;      /* the antenna's best match */
     uint32_t on_hz;       /* the frequency the radio is on (hz once the retune lands) */
@@ -78,7 +88,12 @@ static sws_out_t tick(sws_t *s, rig_t *r)
     if ((!r->stuck_from || r->hz < r->stuck_from) && (r->land_every <= 1 || r->nt % r->land_every == 0))
         r->on_hz = r->hz;
     r->nt++;
-    r->keyed = o.key;
+    if (o.key && !r->keyed) {   /* the glue: RadioManagement_Tune(true) when asked to key and not keyed */
+        r->asks++;
+        r->keyed = r->refuse_n ? (r->refuse_n--, 0) : 1;
+    } else {
+        r->keyed = o.key;
+    }
     r->power_low = o.power_lowest;
     if (o.key) r->keyed_ticks++;
     r->in.stop_key = r->in.ptt = 0;
@@ -232,6 +247,12 @@ static void test_stops(void)
     start_mid(&s, &r, &pc, 0);
     r.keyed = 0; o = tick(&s, &r);
     CHECK(s.stop == SWS_STOP_UNKEYED && !o.key, "dropped TX stops");
+
+    /* refusal-ends-tune (tx-integration-review-2, M1): a key-up refused for any reason ends the sweep at the
+     * next tick; it is never asked again, so it can't key once the refusal's condition clears */
+    sws_init(&s); rig_reset(&r); r.refuse_n = 1; sws_start(&s, &c, &p);
+    for (int i = 0; i < 400 && sws_running(&s); i++) tick(&s, &r);
+    CHECK(s.stop == SWS_STOP_UNKEYED && r.asks == 1 && !r.keyed, "a refused key-up stops the sweep: asked once (%d)", r.asks);
 }
 
 static void test_policy_mid(void)
@@ -266,6 +287,124 @@ static void test_policy_mid(void)
     CHECK(s.stop == SWS_STOP_POLICY && s.refused == TXP_REFUSED_TX_LOCK && r.keyed_ticks == 0 && r.ntuned == 0, "TX lock: refused at point 0, never keyed");
 }
 
+/* Aram's review of #74 (ba5be6af): a CW sweep over a band's edges, the TX refusal, the power-off */
+static void run_edges(port_ctx_t *pc, uint32_t lo, uint32_t hi, int inset, sws_t *s, rig_t *r)
+{
+    sws_port_t p = port_of(pc);
+    sws_cfg_t c; sws_cfg_default(&c, lo, hi);
+    if (inset) CHECK(sws_cfg_inset(&c, sws_cw_margin_hz(600)) == SWS_OK, "inset");
+    sws_init(s); rig_reset(r);
+    CHECK(sws_start(s, &c, &p) == SWS_OK, "start");
+    run_until_idle(s, r, 100000);
+}
+
+static void test_edges(void)
+{
+    CHECK(sws_cw_margin_hz(600) == 950u && sws_cw_margin_hz(900) == 1100u, "margin: the larger of the sidetone and 750 Hz, plus CW's 200 Hz span");
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(sws_cfg_inset(&c, 750u) == SWS_OK && c.lo_hz == 14000750u && c.hi_hz == 14349250u, "inset: both ends inward");
+    sws_cfg_default(&c, 14000000u, 14001500u);
+    CHECK(sws_cfg_inset(&c, 750u) == SWS_ERR_RANGE && c.lo_hz == 14000000u && c.hi_hz == 14001500u, "inset: nothing left, unchanged");
+
+    sws_t s; rig_t r;
+    port_ctx_t real = { 0 };
+    real.real = 2;
+    txp_settings_default(&real.pol);
+    txp_set_region(&real.pol, TXP_REGION_US);
+    txp_set_tx_range(&real.pol, TXP_RANGE_REGIONAL);
+    run_edges(&real, 14000000u, 14350000u, 0, &s, &r);
+    CHECK(s.stop == SWS_STOP_POLICY && r.ntuned == 0, "US, regional, 20 m edges as CW: refused at point 0 (ba5be6af): stop %d", s.stop);
+    run_edges(&real, 14000000u, 14350000u, 1, &s, &r);
+    CHECK(s.stop == SWS_STOP_DONE && r.ntuned == SWS_POINTS_DEFAULT && r.tuned[0] == 14000950u && r.tuned[r.ntuned - 1] == 14349050u,
+          "US, regional, 20 m inset by the CW margin: every point swept: stop %d refused %d tuned %d", s.stop, s.refused, r.ntuned);
+
+    /* the radio already in TX (VOX, a beacon): never starts */
+    sws_init(&s);
+    CHECK(sws_may_start(&s, 1) == SWS_ERR_TX && strcmp(sws_err_text(SWS_ERR_TX), "Radio in TX") == 0, "in TX: refused");
+    CHECK(sws_may_start(&s, 0) == SWS_OK, "in RX, idle: allowed");
+
+    /* power-off: the engine idle, so a later start isn't "Sweep running" */
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_init(&s); rig_reset(&r);
+    sws_start(&s, &c, &p);
+    tick(&s, &r); tick(&s, &r);
+    CHECK(sws_running(&s) && sws_may_start(&s, 0) == SWS_ERR_BUSY, "running: busy");
+    sws_halt(&s);
+    CHECK(!sws_running(&s) && s.stop == SWS_STOP_KEY && sws_may_start(&s, 0) == SWS_OK && sws_start(&s, &c, &p) == SWS_OK,
+          "halted: idle, a new start allowed");
+}
+
+/* Aram's review of #74 (d23951bc): 1. TX the sweep didn't key (VOX, a beacon) between Start and the
+ * first key-up; 2. bands whose list edges sit outside what the TX settings allow */
+static void test_review2(void)
+{
+    sws_t s; rig_t r; sws_out_t o; sws_cfg_t c;
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    for (int at = 0; at < 2; at++)   /* 0: the tune tick, 1: the key-up tick */
+    {
+        sws_cfg_default(&c, 14000000u, 14350000u);
+        sws_init(&s); rig_reset(&r);
+        CHECK(sws_start(&s, &c, &p) == SWS_OK, "start");
+        if (at) { o = tick(&s, &r); CHECK(!o.key && o.freq_hz == 14000000u, "tick 1: point 0 tuned, unkeyed"); }
+        r.in.tx_other = 1;
+        o = tick(&s, &r);
+        CHECK(!sws_running(&s) && s.stop == SWS_STOP_PTT && !o.key && !o.swr_scan && r.keyed_ticks == 0,
+              "TX by another source at tick %d: the sweep ends, no key-up: stop %d key %d", at + 1, s.stop, o.key);
+    }
+    sws_init(&s); rig_reset(&r);
+    sws_start(&s, &c, &p);
+    tick(&s, &r);
+    o = tick(&s, &r);
+    CHECK(sws_running(&s) && o.key, "no other TX: keys at tick 2");
+
+    /* fit: to the hertz at each end; nothing allowed leaves the range as it was */
+    pc.refuse_hz = 14100000u;
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(sws_cfg_fit(&c, &p) == SWS_OK && c.lo_hz == 14000000u && c.hi_hz == 14099999u, "fit: hi %u", c.hi_hz);
+    pc.refuse_hz = 1u;
+    sws_cfg_default(&c, 14000000u, 14350000u);
+    CHECK(sws_cfg_fit(&c, &p) == SWS_ERR_RANGE && c.lo_hz == 14000000u && c.hi_hz == 14350000u, "fit: none allowed, unchanged");
+
+    /* every band of the list, every region and TX range, as the glue starts it: inset, fit, start */
+    port_ctx_t real = { 0 };
+    real.real = 2;
+    sws_port_t rp = port_of(&real);
+    int n = 0;
+    for (int reg = 0; reg < TXP_REGION_COUNT; reg++)
+        for (int rg = 0; rg < TXP_RANGE_COUNT; rg++)
+            for (unsigned b = 0; b < uk_band_count; b++)
+            {
+                /* the selection the policy's own filter row ties to the band's middle, as the switch picks it */
+                txp_settings_t d; txp_settings_default(&d);
+                const uint32_t mid = uk_bands[b].lo / 2u + uk_bands[b].hi / 2u;
+                real.own_sel = 0;
+                for (unsigned e = 0; e < 16u && !real.own_sel; e++)
+                    for (unsigned l = 0; l <= 8u && !real.own_sel; l++)
+                    {
+                        real.sel = (txp_sel_t){ (uint8_t)e, l == 8u ? TXP_LPF_NONE : (uint8_t)l };
+                        real.own_sel = txp_check_tx(&d, mid, TXP_MODE_CW, &real.sel, NULL) == TXP_OK;
+                    }
+                CHECK(real.own_sel, "%s: a filter row's selection", uk_bands[b].name);
+                txp_settings_default(&real.pol);
+                txp_set_region(&real.pol, reg);
+                txp_set_tx_range(&real.pol, rg);
+                sws_cfg_default(&c, uk_bands[b].lo, uk_bands[b].hi);
+                const sws_err_t ei = sws_cfg_inset(&c, sws_cw_margin_hz(600));
+                const sws_err_t ef = sws_cfg_fit(&c, &rp);
+                sws_init(&s); rig_reset(&r);
+                const sws_err_t es = sws_start(&s, &c, &rp);
+                if (es == SWS_OK) run_until_idle(&s, &r, 100000);
+                n++;
+                CHECK(ei == SWS_OK && ef == SWS_OK && es == SWS_OK && s.stop == SWS_STOP_DONE && r.ntuned == c.points,
+                      "region %d range %d %s: fit %d [%u, %u] start %d: stop %d refused %d, %d of %u points",
+                      reg, rg, uk_bands[b].name, ef, c.lo_hz, c.hi_hz, es, s.stop, s.refused, r.ntuned, c.points);
+            }
+    CHECK(n == TXP_REGION_COUNT * TXP_RANGE_COUNT * 13, "every band: %d sweeps", n);
+}
+
 static void test_tot_live(void)
 {
     sws_t s; rig_t r; port_ctx_t pc = { 0 };
@@ -296,6 +435,103 @@ static void test_tot_live(void)
     sws_start(&s, &c, &p);
     run_until_idle(&s, &r, 1000000);
     CHECK(s.stop == SWS_STOP_TOT && s.sweeps == 0, "a long single sweep stops at TOT");
+}
+
+/* The glue's order each tick (pmr171_swrsweep_glue.c): the carrier's mode beside the engine, as the
+ * stock's helper (tune-ui).  mode: the radio's (1 the user's USB, 2 CW); tx: the radio still in TX. */
+typedef struct { int mode, sets, backs, keyed_not_cw, tx; uint8_t cw; } cwm_t;
+
+static void cw_tick(sws_t *s, rig_t *r, cwm_t *m)
+{
+    const int active = sws_running(s), was = r->keyed;
+    if (!active) {
+        if (sws_cw_step(s, &m->cw, 0, m->tx != 0) == SWS_CW_BACK) { m->mode = 1; m->backs++; }
+        return;
+    }
+    const sws_out_t o = tick(s, r);
+    if (o.key && !was && sws_cw_step(s, &m->cw, 1, m->tx != 0) == SWS_CW_SET) { m->mode = 2; m->sets++; }
+    if (r->keyed && m->mode != 2) m->keyed_not_cw++;   /* the TX switch's cw: the strobe held low only in CW */
+    if (!sws_running(s) && sws_cw_step(s, &m->cw, 0, m->tx != 0) == SWS_CW_BACK) { m->mode = 1; m->backs++; }
+}
+
+static void cw_start(sws_t *s, rig_t *r, port_ctx_t *pc, cwm_t *m, _Bool fresh)
+{
+    sws_port_t p = port_of(pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_init(s); rig_reset(r); r->res_hz = 14100000u;
+    if (fresh) { memset(m, 0, sizeof *m); m->mode = 1; }
+    sws_start(s, &c, &p);
+    for (int i = 0; i < 40; i++) cw_tick(s, r, m);
+}
+
+static void test_cw_mode(void)
+{
+    sws_t s; rig_t r; port_ctx_t pc = { 0 }; cwm_t m;
+    cw_start(&s, &r, &pc, &m, 1);
+    CHECK(r.keyed && m.mode == 2 && m.cw && m.sets == 1, "keyed in CW, the mode set once");
+    for (int i = 0; i < 5000 && sws_running(&s); i++) cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_DONE && m.mode == 1 && !m.cw && m.sets == 1 && m.backs == 1 && m.keyed_not_cw == 0,
+          "a whole sweep: every keyed tick in CW (strobe low), the mode back once at the end: stop %d sets %d backs %d", s.stop, m.sets, m.backs);
+    cw_tick(&s, &r, &m);
+    CHECK(m.mode == 1 && m.backs == 1, "nothing more after the end");
+
+    cw_start(&s, &r, &pc, &m, 1);
+    r.in.tripped = TXPR_VSWR_HIGH; cw_tick(&s, &r, &m);
+    CHECK(sws_running(&s) && r.keyed && m.mode == 2 && m.cw, "an SWR trip report: still keyed in CW (the trip held for the sweep)");
+    r.in.tripped = TXPR_WATT_HIGH; cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_PROTECT && !r.keyed && m.mode == 1 && !m.cw && m.keyed_not_cw == 0, "the watt trip stops it: the mode back");
+    cw_start(&s, &r, &pc, &m, 1);
+    r.in.tripped = TXPR_HIGH_TEMP; cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_PROTECT && m.mode == 1 && !m.cw, "the temperature trip: the mode back");
+
+    cw_start(&s, &r, &pc, &m, 1);
+    m.tx = 1; r.in.ptt = 1; cw_tick(&s, &r, &m);
+    CHECK(s.stop == SWS_STOP_PTT && !r.keyed && m.mode == 2 && m.cw, "PTT stops it; still in TX: CW held (PTT refused)");
+    cw_tick(&s, &r, &m);
+    CHECK(m.mode == 2 && m.cw && m.backs == 0, "not back while in TX");
+    m.tx = 0; cw_tick(&s, &r, &m);
+    CHECK(m.mode == 1 && !m.cw && m.backs == 1 && m.keyed_not_cw == 0, "back on the first tick in RX");
+
+    cw_start(&s, &r, &pc, &m, 1);
+    m.tx = 1; r.in.stop_key = 1; cw_tick(&s, &r, &m);
+    cw_start(&s, &r, &pc, &m, 0);   /* a new sweep before the mode came back: the user's mode stays kept */
+    CHECK(m.mode == 2 && m.sets == 1 && r.keyed, "a second sweep keeps the first's saved mode, never saves CW");
+    m.tx = 0; r.in.stop_key = 1; cw_tick(&s, &r, &m);
+    CHECK(m.mode == 1 && m.backs == 1 && !m.cw && m.keyed_not_cw == 0, "one mode back, the user's");
+}
+
+static void test_first_key(void)   /* review-260f 5: point 0's key-up from a channel, its apply waiting */
+{
+    sws_t s; rig_t r; port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    for (int held = 0; held < 3; held++)
+    {
+        sws_init(&s); rig_reset(&r); r.res_hz = 14100000u;
+        sws_start(&s, &c, &p);
+        sws_out_t o = tick(&s, &r);
+        CHECK(sws_running(&s) && o.freq_hz != 0 && !o.key, "point 0 tuned unkeyed");
+        if (held == 0)   /* no hold: the key-up refused (the apply not taken), the next tick stops unkeyed */
+        {
+            o = tick(&s, &r); CHECK(o.key, "point 0 keys");
+            r.keyed = 0;
+            o = tick(&s, &r);
+            CHECK(!sws_running(&s) && s.stop == SWS_STOP_UNKEYED, "a refused first key-up stops the sweep");
+            continue;
+        }
+        r.in.hold = 1;
+        const int n = held == 1 ? 3 : (int)(SWS_HOLD_MAX_MS / r.in.dt_ms);
+        for (int i = 0; i < n; i++) o = tick(&s, &r);
+        if (held == 2)
+        {
+            CHECK(!sws_running(&s) && s.stop == SWS_STOP_UNKEYED && !o.key, "a hold past SWS_HOLD_MAX_MS stops unkeyed");
+            continue;
+        }
+        CHECK(sws_running(&s) && !o.key, "held: unkeyed, still running");
+        r.in.hold = 0;
+        o = tick(&s, &r); CHECK(o.key, "the apply taken: point 0 keys");
+        o = tick(&s, &r); CHECK(sws_running(&s) && o.key, "and stays keyed");
+    }
 }
 
 /* meter-reads: the meters' 5-read average in the loop, as the glue runs it: 10 ms ticks, the sweep's tick first,
@@ -483,6 +719,10 @@ int main(void)
     test_stops();
     test_policy_mid();
     test_tot_live();
+    test_cw_mode();
+    test_edges();
+    test_review2();
+    test_first_key();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

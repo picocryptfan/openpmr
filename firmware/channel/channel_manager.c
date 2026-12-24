@@ -83,7 +83,8 @@ int chan_read_wire(uint16_t idx, uint8_t out24[24])
  *   [12] txCTCSS  [13] rxCTCSS   [14..25] name (12) */
 int chan_write_wire(uint16_t idx, const uint8_t p[32])
 {
-    idx = clamp_idx(idx);
+    if (idx >= CHAN_COUNT)
+        return -1;                     /* refused, never written over the last channel */
     chan_record_t *r = fetch(idx);
 
     r->rx_mode = p[2];

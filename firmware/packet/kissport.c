@@ -8,7 +8,7 @@ void kiss_port_init(struct kiss_port *k)
 {
     memset(k, 0, sizeof *k);
     kiss_dec_init(&k->dec);
-    k->seen = k->dec.set;
+    k->seen = k->taken = k->dec.set;
 }
 
 static bool held(const struct kiss_port *k) { return k->dec.len || k->dec.esc || k->dec.bad; }
@@ -65,6 +65,12 @@ void kiss_port_close(struct kiss_port *k)
 {
     if (k->in) cut(k);
     k->heard = false;
+}
+
+void kiss_port_unset(struct kiss_port *k)
+{
+    k->dec.set = k->seen = k->taken;
+    k->set_new = false;
 }
 
 void kiss_port_cut(struct kiss_port *k)

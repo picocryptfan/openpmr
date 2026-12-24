@@ -682,10 +682,60 @@ static void test_knob_tap(void)
     /* a press held from the start counts once, as the scan has it */
     keys_tap_init(&t, 1);
     CHECK(t.seen == 1 && t.level == 1);
+    /* fix-359-2 (#306's rule for the knob): held from the start it is up to the scan until let go, and the
+     * press it began with is dropped, not given late; the next press counts */
+    uint8_t wait = t.level;
+    k = (keys_tapscan_t){0, 0, 0};
+    for (int ms = 0; ms < 2000; ms++) keys_tap_poll(&t, 1, 20);
+    CHECK(keys_tap_held0(&wait, &k, t.seen, t.level) == 1 && wait == 1);
+    for (int ms = 0; ms < 30; ms++) keys_tap_poll(&t, 0, 20);
+    CHECK(keys_tap_held0(&wait, &k, t.seen, t.level) == 0 && keys_tap_level(&k, t.seen, t.level, 0) == 0);
+    for (int ms = 0; ms < 30; ms++) keys_tap_poll(&t, 1, 20);
+    CHECK(keys_tap_held0(&wait, &k, t.seen, t.level) == 0 && keys_tap_level(&k, t.seen, t.level, 0) == 1);
+}
+
+/* held-at-boot: a key held from start-up gives nothing, its long (A-CALL's on 1-4) included, until it
+ * is seen released for the debounce time and pressed again; one stuck from start-up holds back only itself. */
+static int held_run(keys_state_t *s, keys_held_t *h, uint32_t raw, unsigned ms, keys_event_t *last)
+{
+    int n = 0;
+    for (unsigned t = 0; t < ms; t += 10) {
+        const keys_event_t e = keys_step(s, &keys_default_timing, keys_held_first(h, &keys_default_timing, raw, 10), 10);
+        if (e.kind != KEYS_EV_NONE) { n++; *last = e; }
+    }
+    return n;
+}
+
+static void test_held_first(void)
+{
+    keys_state_t s;
+    keys_held_t h;
+    keys_event_t last = { KEYS_EV_NONE, KEYS_NONE };
+    const uint32_t d1 = 1ul << (KEY_DIGIT0 + 1), af = 1ul << KEY_AF, mo = 1ul << KEY_MODE;
+    keys_init(&s); keys_held_init(&h);
+    CHECK(held_run(&s, &h, d1, 3000, &last) == 0);            /* 1 held from start-up: no long */
+    CHECK(held_run(&s, &h, 0, 100, &last) == 0);              /* its release: no short */
+    CHECK(held_run(&s, &h, d1, 2000, &last) == 1 && last.kind == KEYS_EV_LONG && last.code == KEY_DIGIT0 + 1);
+    CHECK(held_run(&s, &h, 0, 100, &last) == 0);
+    CHECK(held_run(&s, &h, d1, 300, &last) == 0);
+    CHECK(held_run(&s, &h, 0, 100, &last) == 1 && last.kind == KEYS_EV_SHORT && last.code == KEY_DIGIT0 + 1);
+    keys_init(&s); keys_held_init(&h);                        /* a tap from start-up: no short either */
+    CHECK(held_run(&s, &h, d1, 300, &last) == 0 && held_run(&s, &h, 0, 100, &last) == 0);
+    keys_init(&s); keys_held_init(&h);                        /* AF stuck from start-up: MODE still counts */
+    CHECK(held_run(&s, &h, af, 100, &last) == 0);
+    CHECK(held_run(&s, &h, af | mo, 300, &last) == 0);
+    CHECK(held_run(&s, &h, af, 100, &last) == 1 && last.kind == KEYS_EV_SHORT && last.code == KEY_MODE);
+    CHECK(held_run(&s, &h, af, 3000, &last) == 0);
+    keys_init(&s); keys_held_init(&h);                        /* one released scan is not the debounce time */
+    CHECK(held_run(&s, &h, 0, 10, &last) == 0 && held_run(&s, &h, d1, 3000, &last) == 0);
+    keys_init(&s); keys_held_init(&h);                        /* released 30 ms, then held: its long */
+    CHECK(held_run(&s, &h, 0, 30, &last) == 0);
+    CHECK(held_run(&s, &h, d1, 2000, &last) == 1 && last.kind == KEYS_EV_LONG);
 }
 
 int main(void)
 {
+    test_held_first();
     test_knob_tap();
     test_tap_once();
     test_source();

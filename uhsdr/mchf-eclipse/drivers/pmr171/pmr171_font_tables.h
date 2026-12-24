@@ -22,10 +22,10 @@ typedef struct
     uint8_t height, ascent;   /* the cell's rows, baseline at ascent */
     uint16_t adv16;           /* advance in 1/16 px */
     uint8_t first, count;     /* ASCII first .. first + count - 1 */
-    uint8_t n_extra;
+    uint8_t n_extra, packed;  /* packed: data as tools/fonts/pack_big_fonts.py packs it */
     const uint16_t* extra;    /* the symbols after ASCII, as code points */
     const p171_glyph_t* glyph;
-    const uint8_t* data;   /* two pixels a byte, high nibble first, rows packed */
+    const uint8_t* data;   /* two pixels a byte, high nibble first, no gap between rows */
 } p171_font_t;
 
 enum
@@ -42,5 +42,18 @@ enum
 };
 
 extern const p171_font_t* const p171_fonts[P171_FONT_COUNT];
+
+/* the packed ones and their codes (pmr171_font_big.c) */
+#define P171_PACK_CODES 14u
+#define P171_PACK_BITS 12u
+#define P171_PACK_W 32u   /* the widest glyph */
+extern const uint8_t p171_pack_count[P171_PACK_CODES][P171_PACK_BITS], p171_pack_at[P171_PACK_CODES],
+                     p171_pack_fast[P171_PACK_CODES][16], p171_pack_sym[];
+extern const p171_font_t p171_font_28b;
+extern const p171_font_t p171_font_53b;
+#ifdef P171_FONT_RAW   /* the same two unpacked, for the font test */
+extern const p171_font_t p171_font_28b_raw;
+extern const p171_font_t p171_font_53b_raw;
+#endif
 
 #endif

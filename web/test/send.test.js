@@ -110,7 +110,15 @@ test('against the demo radio: station, a CQ walked to the end, stop and the refu
   f = await F.send(s, O.Ft8Send.ANSWER, 1, 1200, 'CQ X2TEST EM12');
   await run(15000 * 2);
   assert.equal(tx[tx.length - 1].text, 'X2TEST X1DEMO FN74');
-  f = await F.stop(s, 1, 1200);
+  // the stop goes out at once, ahead of the requests that wait for their answers
+  const sent = [], write = s.t.write.bind(s.t); s.t.write = b => { sent.push(b[3]); return write(b); };
+  const slow = [F.setClock(s, 0), F.setClock(s, 0), F.setClock(s, 0)];
+  assert.ok(F.stop(s, 1, 1200) >= 0, 'sent at once');
+  const before = sent.length;
+  await Promise.all(slow); await flush();
+  s.t.write = write;
+  assert.ok(before <= 2, 'nothing but the first request went before it: ' + before);
+  f = tx[tx.length - 1];
   assert.deepEqual([f.run, f.step, f.stop], [0, 9, 1]);
   await assert.rejects(F.send(s, O.Ft8Send.TEXT, 0, 1500, 'good day, friend!'), e => e.code === O.Err.BAD_VALUE, 'free text');
   const ro = await demo({ rxOnly: true });

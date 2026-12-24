@@ -50,7 +50,9 @@
     }
     return s.request(T.FT8_SEND, { action, parity: parity ? 1 : 0, hz: Math.round(hz) || 0, text: action === O.Ft8Send.STOP ? '' : text }, [T.FT8_TX]);
   }
-  function stop(s, parity, hz) { return send(s, O.Ft8Send.STOP, parity || 0, hz || 0, ''); }
+  // Stop: sent at once, waits on nothing and needs no control; the state comes back as an 'ft8tx' event.
+  // The sequence number, or -1 when not connected.
+  function stop(s, parity, hz) { return s.send(T.FT8_SEND, { action: O.Ft8Send.STOP, parity: parity ? 1 : 0, hz: Math.round(hz) || 0, text: '' }); }
   // FT8_TX as one line: the run, the step, the watchdog and why the last one stopped
   function txLine(f) {
     const mmss = n => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');

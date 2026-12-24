@@ -12,8 +12,9 @@ so this check, which is on a CODEOWNERS path, guards the chain instead. For the 
   - mchfMain() to hold a for(;;) or while (1) loop at its top level whose body calls
     UiDriver_TaskHandler_MainTasks(); as a statement of its own at the loop's top level (not under an if,
     an else, a label or a nested block);
-  - UiDriver_TaskHandler_MainTasks defined once in ui_driver.c, with no return at its top level before its
-    call of Pmr171TxProtect_Tick(;
+  - UiDriver_TaskHandler_MainTasks defined once in ui_driver.c, with no return anywhere before its call of
+    Pmr171TxProtect_Tick(, at any depth: a return nested in a block before the call, the 10 ms block included,
+    skips the protection on that pass as surely as one at the top level;
   - Pmr171TxProtect_Tick defined in pmr171_txprotect_glue.c;
   - every line of that chain under preprocessor conditions the check can settle: it knows only
     PMR171_BOARD, PMR171_CAT, PMR171_RX_ONLY, BOOTLOADER_BUILD and numbers, so a line under any other macro fails.
@@ -335,9 +336,9 @@ def check(root):
     if not tick:
         return False, "UiDriver_TaskHandler_MainTasks no longer calls Pmr171TxProtect_Tick in the full image (%s)" % UI
     t = f0 + tick.start()
-    for r in re.finditer(r"\breturn\b", up[f0:t]):
-        if _depth(up, f0, f0 + r.start()) == 1:
-            return False, "%s:%d: a return at UiDriver_TaskHandler_MainTasks' top level comes before the protection's call" % (UI, _line(up, f0 + r.start()))
+    r = re.search(r"\breturn\b", up[f0:t])
+    if r:
+        return False, "%s:%d: a return in UiDriver_TaskHandler_MainTasks comes before the protection's call" % (UI, _line(up, f0 + r.start()))
     got = around(up, f0, t)
     if got != PINNED:
         return False, "%s:%d: the blocks around the Pmr171TxProtect_Tick call changed: %r, want %r" % (UI, _line(up, t), got, PINNED)

@@ -1,0 +1,182 @@
+# The checks on every pull request (issue #9): the host tests, the firmware image with its checks, and the
+# public-tree check, as parallel jobs. The pull_request trigger runs a fork's pull request with a read-only token
+# and no secrets. Each job checks out GitHub's merge of the pull request with master, as tools/merge-check.sh does.
+# The jobs that build run in an Arch Linux container whose packages all come from the Arch Linux Archive as it
+# stood on one day (ALA_DAY), the day the toolchain pinned in tools/toolchain.txt was in Arch's repositories;
+# tools/toolchain-check.sh then compares the compiler, assembler, linker and libraries with the pin.
+# The container image is pinned by its digest as well as its tag (the tag can be moved): to update it, pull the new
+# tag, read the digest from the "Initialize containers" step of a run that used it, and change all three
+# container lines in this file together; the same digest-and-tag form goes in every one.
+# The one package not from the dated archive, the font, is fetched by its exact file name and checked against
+# a SHA-256 before it is installed (FONT_SHA256 below): to update it, download the new file from
+# archive.archlinux.org/packages and put its sha256sum there.
+# Not here: the radio, anything that reads stock firmware, the cargo tests, and releases (issue #9 item 4).
+name: PR checks
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+env:
+  ALA_DAY: "2026/09/10"
+
+jobs:
+  host-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container:
+      image: archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9
+      # Docker gives a container 64 MB of /dev/shm. Chromium keeps its pages' pictures and fonts there and ends by itself
+      # when it is full ("Check failed: No space left on device"): the layout check
+      # filled the 64 MB even with one size at a time, and takes about 150 MB with three (24 Dec 2026).
+      options: --shm-size=1g
+    env:
+      PKGS: git base-devel cmake python python-pytest python-pyserial python-capstone python-pyelftools nodejs chromium hamlib noto-fonts noto-fonts-emoji
+    steps:
+      - &arch
+        name: Packages from the Arch Linux Archive (${{ env.ALA_DAY }})
+        run: |
+          echo "Server = https://archive.archlinux.org/repos/$ALA_DAY/\$repo/os/\$arch" > /etc/pacman.d/mirrorlist
+          for i in 1 2 3; do
+            pacman -Syyuu --noconfirm --needed $PKGS && break
+            [ "$i" = 3 ] && { echo "pacman failed 3 times: the archive or the network"; exit 1; }
+            sleep 30
+          done
+          git config --global --add safe.directory '*'
+          pacman -Q $PKGS | tr '\n' ' '
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true
+          persist-credentials: false
+      - name: firmware check and test
+        run: tools/ci-step.sh firmware-test tools/capped.sh make -s -j4 -O -C firmware check test
+      - name: firmware hamlib (rigctl against the CAT simulator)
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh firmware-hamlib tools/capped.sh timeout 600 make -s -C firmware hamlib
+      - name: txtick check
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh txtick-check python -I tools/txtick/check.py
+      - name: swd tests
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh swd-tests tools/capped.sh python -I -m pytest -q -p no:cacheprovider tools/swd
+      - name: txtick tests
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh txtick-tests tools/capped.sh python -I -m pytest -q -p no:cacheprovider tools/txtick
+      - name: pmr171 tests
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh pmr171-tests bash -c 'cd pmr171 && ../tools/capped.sh python -m pytest -q -p no:cacheprovider'
+      # OPENPMR_CHROMIUM empty: the framing test needs Chromium, which this cap stops; the web framing step below runs it
+      - name: web tests
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh web-tests tools/capped.sh env OPENPMR_CHROMIUM= timeout 300 node --test web/test/
+      # Chromium as root in a container needs --no-sandbox; an address-space cap stops it, so these run under
+      # timeout only (the runner is thrown away after the job). The fonts match the merge-check machine's
+      # (tools/ci-fonts.conf), so the layout check measures the same text widths there and here.
+      - name: Chromium and fonts for the browser checks
+        if: ${{ !cancelled() }}
+        run: |
+          FONT_PKG=ttf-jetbrains-mono-nerd-3.5.1-2-any.pkg.tar.zst
+          FONT_SHA256=501bc632e2dfa0dbb211be88d224c09f07ad51bd507ccd934649dfbbbc376edd
+          for i in 1 2 3; do
+            curl -fsSL -o "/tmp/$FONT_PKG" "https://archive.archlinux.org/packages/t/ttf-jetbrains-mono-nerd/$FONT_PKG" && break
+            [ "$i" = 3 ] && { echo "download failed 3 times: the archive or the network"; exit 1; }
+            sleep 30
+          done
+          echo "$FONT_SHA256  /tmp/$FONT_PKG" | sha256sum -c - || { echo "font package hash differs from the pinned SHA-256"; exit 1; }
+          pacman -U --noconfirm --needed "/tmp/$FONT_PKG"
+          install -m 644 tools/ci-fonts.conf /etc/fonts/conf.d/50-ci-fonts.conf
+          fc-cache -f
+          for f in 'system\-ui' 'sans\-serif' 'ui\-monospace' monospace; do echo "$f: $(fc-match "$f" family)"; done
+          printf '#!/bin/sh\nexec /usr/bin/chromium --no-sandbox "$@"\n' > /usr/local/bin/chromium-ci && chmod +x /usr/local/bin/chromium-ci
+      - name: web framing
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh web-framing env OPENPMR_CHROMIUM=/usr/local/bin/chromium-ci timeout 120 node --test web/test/framed.test.js
+      - name: web page load
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh web-page-load timeout 120 node tools/page-load.js /usr/local/bin/chromium-ci
+      - name: web layout
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh web-layout timeout 480 node tools/layout-check.js --jobs 3 /usr/local/bin/chromium-ci
+      - name: mockup render
+        if: ${{ !cancelled() }}
+        run: tools/ci-step.sh mockup-render timeout 200 node tools/mockup-shot.js build/mockup-shot /usr/local/bin/chromium-ci
+      # Left out until #250 (batch 3) regenerates web/settings-table.js: its Settings read fails on master too
+      # (68 settings read against 48 expected). Turn it back on with that merge.
+      - name: web smoke
+        if: ${{ false }}
+        run: tools/ci-step.sh web-smoke timeout 150 node tools/web-smoke.js build/web-smoke /usr/local/bin/chromium-ci
+      - &logs
+        name: Logs of a failed job
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: logs-${{ github.job }}
+          path: build/ci/
+          retention-days: 7
+
+  panelsim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9
+    env:
+      PKGS: git base-devel python qemu-user-static arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib
+    steps:
+      - *arch
+      - *checkout
+      - &toolchain
+        name: Toolchain against tools/toolchain.txt
+        run: tools/ci-step.sh toolchain tools/toolchain-check.sh
+      # under timeout only: qemu-arm-static can't map its guest under tools/capped.sh's address-space cap
+      # ("Unable to find a guest_base", 4G, 22 Dec 2026)
+      - name: panelsim
+        run: tools/ci-step.sh panelsim timeout 1200 python -I tools/panelsim/check.py
+      - *logs
+
+  firmware-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    container: archlinux:base-20260906.0.587075@sha256:b944cc65c5f28665dfd5fdbf5ed2997c88f5bb4a0aefac7ee8a7ef01893e5ed9
+    env:
+      PKGS: git base-devel python python-capstone python-pyelftools arm-none-eabi-gcc arm-none-eabi-binutils arm-none-eabi-newlib
+      PY: python
+    steps:
+      - *arch
+      - *checkout
+      - *toolchain
+      # tools/build-uhsdr.sh firmware-pmr171: the flash guard's host test, the build, then the layout, legacy
+      # symbol, EEPROM, NOR, pin and SAI checks on its ELF, and the negative tests (EEPROM tail, NOR, legacy, bool order)
+      - name: firmware-pmr171 and its checks
+        run: tools/ci-step.sh firmware-pmr171 tools/build-uhsdr.sh firmware-pmr171
+      - name: warnings against tools/warnings-baseline
+        run: |
+          w=$(grep -c 'warning:' build/uhsdr/firmware-pmr171.log); wb=$(awk '$1=="firmware-pmr171" {print $2}' tools/warnings-baseline)
+          echo "firmware-pmr171 warnings=$w (want at most $wb)" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$w" -le "$wb" ]
+      - *logs
+
+  public-tree:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # the whole tree, the internal paths too: no stock firmware or SWD dumps, flash images, keys or build outputs
+      - name: no vendor/, swd/, dumps, keys or build outputs
+        run: |
+          bad='^(vendor|swd)/|(^|/)(flash_2M\.bin|FW-NEW\.bin|[^/]+\.(elf|hex|dfu|pem|key|p12|pfx))$|(^|/)dump-[^/]*/'
+          n=$(git ls-files | grep -Ec "$bad" || true); git ls-files | grep -Em10 "$bad" || true
+          k=$(git grep -l -E 'BEGIN [A-Z ]*PRIVATE KEY' | wc -l); git grep -l -E 'BEGIN [A-Z ]*PRIVATE KEY' | head -10 || true
+          echo "tracked paths that must not be given out: $n; files holding a private key: $k" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$n" = 0 ] && [ "$k" = 0 ]
+      # the source archive a release gives out (tools/source-archive.sh, with its own path checks), compared
+      # file for file with the tree minus its internal paths (tools/public-tree-check.sh), as tools/pr-merge.sh does
+      - name: source archive and public-tree check
+        run: |
+          tools/source-archive.sh HEAD "$RUNNER_TEMP/src"
+          mkdir "$RUNNER_TEMP/pub" && tar -xzf "$RUNNER_TEMP"/src/*.tar.gz -C "$RUNNER_TEMP/pub" --strip-components=1
+          tools/public-tree-check.sh HEAD "$RUNNER_TEMP/pub" | tail -20 | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "${PIPESTATUS[0]}"

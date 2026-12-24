@@ -61,4 +61,8 @@ extern volatile pmr171_lcdlog_t pmr171_lcdlog;
 void Pmr171Power_HoldEarly(void);  /* main(), before HAL_Init: PC13 high */
 int  Pmr171Power_Poll(void);       /* each main loop pass: 1 when a 3 s hold asks for off */
 void Pmr171Power_DimTick(void);    /* the dimming handler, each audio interrupt */
+/* keys-fix: the Power key (PC8) down for the key scan: 0 until set up and until the
+ * press that powered the radio on is released, so it gives no short press. */
+int Pmr171Power_KeyDown(void);
+
 #endif

@@ -94,3 +94,49 @@ test('a failed write is the port going; a close asked for is not', async () => {
 test('outside the app there is no bridge, so the page keeps Web Serial', () => {
   assert.equal(NativeTransport.supported(), false);
 });
+
+test('writes reach the app one at a time, in order, and before the close', async () => {
+  const b = fakeBridge([RADIO]), t = await NativeTransport.pick(noChooser, b), plain = b.invoke, done = [];
+  let busy = 0, most = 0;
+  b.invoke = async (cmd, args, opts) => {   // the app's side: each later call is quicker, so overlapping ones would swap
+    if (cmd === 'hub_write') {
+      most = Math.max(most, ++busy);
+      await new Promise(r => setTimeout(r, 12 - 4 * args.data[0]));
+      busy--;
+    }
+    const r = await plain(cmd, args, opts);
+    if (cmd !== 'hub_open') done.push(cmd === 'hub_write' ? args.data[0] : cmd);
+    return r;
+  };
+  await t.open();
+  const buf = new Uint8Array([1]);
+  t.write(buf); buf[0] = 9;   // the bytes are taken when write is called
+  t.write(new Uint8Array([2])); t.write(new Uint8Array([3]));
+  await t.close();
+  assert.deepEqual(done, [1, 2, 3, 'hub_close']);
+  assert.equal(most, 1);
+});
+
+test('a write that never ends does not keep the port: the close goes after 500 ms, and nothing after it', async () => {
+  const b = fakeBridge([RADIO]), t = await NativeTransport.pick(noChooser, b), plain = b.invoke;
+  let free;
+  b.invoke = (cmd, args, opts) => cmd === 'hub_write' && args.data[0] === 1 ? new Promise(r => { free = r; }) : plain(cmd, args, opts);
+  await t.open();
+  t.write(new Uint8Array([1])); t.write(new Uint8Array([2]));
+  const t0 = Date.now();
+  await t.close();
+  assert.ok(Date.now() - t0 >= 450);
+  free(null); await new Promise(r => setImmediate(r));
+  assert.deepEqual(b.calls.map(c => c.cmd), ['serial_find', 'hub_open', 'hub_close']);
+});
+
+test('a failed write: lost once, the writes behind it are dropped, the port is freed', async () => {
+  const b = fakeBridge([RADIO]), t = await NativeTransport.pick(noChooser, b), why = [];
+  t.onClose = w => why.push(w);
+  await t.open();
+  b.failWrites = true;
+  await Promise.all([t.write(new Uint8Array([1])), t.write(new Uint8Array([2]))]);
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(why, ['lost']);
+  assert.deepEqual(b.calls.map(c => c.cmd), ['serial_find', 'hub_open', 'hub_write', 'hub_close']);
+});

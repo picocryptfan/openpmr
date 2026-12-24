@@ -264,10 +264,7 @@
     window.pmrLog.fromSpot({ call: dx, hz: st ? st.rx_hz : 0, mode: ft8 && ft8.mode ? F.modeName(ft8.mode) : 'FT8' });
     window.location.hash = 'log/log';
   };
-  window.pmrTxStop.source('ft8', async () => {   // the one stop (txstop.js)
-    if (!session) return false;
-    try { showTx(await F.stop(session, parity(), txHz())); return true; } catch (e) { sayTx(e.message); return false; }
-  });
+  window.pmrTxStop.source('ft8', () => { if (!session || F.stop(session, parity(), txHz()) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop: FT8_TX confirms it
   if (window.setInterval) window.setInterval(tick, 250);
 
   const views = window.pmrViews || {};

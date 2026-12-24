@@ -12,6 +12,7 @@ MEMORY
 	sram1 (rw)  : ORIGIN = 0x30000000, LENGTH = 32k
 	fxarena (rw) : ORIGIN = 0x30008000, LENGTH = 256k  /* SRAM1 from 32k, SRAM2, SRAM3: the mode arena alone */
 	keyerclip (rw) : ORIGIN = 0x20001000, LENGTH = 0x1E000  /* DTCM 0x20001000-0x2001efff: the keyer's clips alone */
+	scrhold (rw) : ORIGIN = 0x2001F000, LENGTH = 32  /* DTCM: the probe's screen hold (pmr171_scrhold) */
 }
 
 _estack = ORIGIN(ram) + LENGTH(ram) -8;  /* -8 keeps older DF8OE bootloaders (before 2.0.2-HAL) happy */
@@ -190,6 +191,18 @@ SECTIONS
 		. = ALIGN(4);
 		_ekeyerclip = .;
 	}>keyerclip
+
+	/* PMR-171: the probe's screen hold (firmware/scrhold, tools/swd/screen.py), at the start of
+	 * the margin above the clips. In DTCM because the D-cache doesn't cover it: the probe writes
+	 * the request and reads the idle word over SWD while the core runs. Not cleared by the
+	 * start-up code: UiLcdHy28_Pmr171_HoldTick clears it before its first use. */
+	.scrhold (NOLOAD) : {
+		*(.scrhold)
+	}>scrhold
+	/* the probe takes the hold's address from the ELF, and the fault words (pmr171_fault.c,
+	 * tools/swd/run.py) sit at 0x2001FF00 outside any region: keep the three apart */
+	ASSERT(ORIGIN(keyerclip) + LENGTH(keyerclip) <= ORIGIN(scrhold), "the keyer's clips run into the screen hold")
+	ASSERT(ORIGIN(scrhold) + LENGTH(scrhold) <= 0x2001FF00, "the screen hold runs into the fault words at 0x2001FF00")
 	
 
 	
@@ -203,4 +216,6 @@ SECTIONS
 	ASSERT(__StackLimit >= __HeapLimit, "region ram  overflowed with stack")
 	/* bank 2 holds the stores and is not cacheable; a bank-2 erase would stall code there */
 	ASSERT(LOADADDR(.data) + SIZEOF(.data) <= 0x08100000, "the image runs into flash bank 2 (0x08100000)")
+	/* the top 4 KB of DTCM hold the words at fixed addresses (firmware/fwwriter/keepram.h) */
+	ASSERT(ORIGIN(keyerclip) + LENGTH(keyerclip) <= 0x2001F000, "the keyer's clips run into the fixed words (keepram.h)")
 }

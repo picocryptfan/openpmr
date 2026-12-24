@@ -11,6 +11,7 @@
 #include "pmr171_ft8_glue.h"
 #include "pmr171_wspr_glue.h"
 #include "pmr171_wspr_ui.h"
+#include "pmr171_uimodes_glue.h"
 #include "pmr171_font.h"
 #include "mainview.h"
 #include "wspr.h"
@@ -129,7 +130,7 @@ static void strip(bool force)
     char ck[6], b[40];
     const uint32_t hz = (uint32_t)df.tune_new;
     Pmr171MainView_ClockText(ck, sizeof ck);
-    snprintf(b, sizeof b, "%lu.%06lu %s", (unsigned long)(hz / 1000000u), (unsigned long)(hz % 1000000u), ck);
+    snprintf(b, sizeof b, "%lu.%06lu %s%s", (unsigned long)(hz / 1000000u), (unsigned long)(hz % 1000000u), ck, Pmr171UiModes_Side());
     if (!force && strcmp(b, shown_strip) == 0)
         return;
     snprintf(shown_strip, sizeof shown_strip, "%s", b);
@@ -140,7 +141,8 @@ static void strip(bool force)
         (void)text(W - 4, 14, ck, col(c->dim), bg, F11, 2, W);
         end = W - 4 - Pmr171Font_Width(ck, F11) - 7;
     }
-    int x = text(4, 14, "WSPR", col(c->amb), bg, F11, 0, end - 4) + 7;
+    snprintf(b, sizeof b, "WSPR%s", Pmr171UiModes_Side());   /* sb-mark: the sideband in use */
+    int x = text(4, 14, b, col(c->amb), bg, F11, 0, end - 4) + 7;
     snprintf(b, sizeof b, "%lu.%06lu", (unsigned long)(hz / 1000000u), (unsigned long)(hz % 1000000u));   /* the dial, to the Hz */
     if (x < end) x = text(x, 14, b, col(c->fg), bg, F11, 0, end - x) + 7;
     if (x < end) (void)text(x, 14, "RX", col(c->fg), bg, F11, 0, end - x);

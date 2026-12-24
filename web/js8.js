@@ -1,6 +1,8 @@
 /* JS8 over the open protocol (JS8_LIST, JS8_MSG, JS8_TABLE and JS8_CTL in docs/protocol.md, cap bit 17), receive only:
  * the submode and the slot clock's offset, the frames heard each slot, the messages joined from them, and the activity,
- * heartbeat and inbox tables the radio keeps; JS8_SEND and JS8_TX (cap bit 18) for sending. No outside code. */
+ * heartbeat and inbox tables the radio keeps; JS8_SEND and JS8_TX (cap bit 18) for sending. The radio shows "?" for a
+ * word it doesn't hold; Joiner and whole() read it from the frames with JS8Call's full list (js8-words.js, the only
+ * outside data). */
 (function (root) {
   'use strict';
   const O = root.Oproto || require('./oproto.js');
@@ -65,6 +67,105 @@
     clear() { this.list = []; }
   }
 
+  // --- whole messages: the frames' own words, read with the full list -------------------------------------------
+  const A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-+', I3 = { FIRST: 1, LAST: 2, DATA: 4 };
+  const FRAME_CHARS = 12, CODE_S = 7, CODE_C = 9, JOINS = 8, NEAR_HZ = 10, KEEP_DONE = 32, WORDS = 262144;
+  const CQS = ['CQ CQ CQ', 'CQ DX', 'CQ QRP', 'CQ CONTEST', 'CQ FIELD', 'CQ FD', 'CQ CQ', 'CQ'];   // JS8_MSG flags bits 4-6
+  // js8-words.js (made by tools/js8/gen_web_words.py) as { n, huff, word(number) }
+  function wordList(d) {
+    const lines = d.lines.split('\n'), { at, fields } = d.grids, run = fields.length * 50;   // two letters, 100 squares
+    return { n: d.n, huff: d.huff, word(i) {
+      if (d.odd[i] !== undefined) return d.odd[i];
+      const g = i - at;
+      if (g >= 0 && g < run) { const f = 2 * Math.floor(g / 100); return fields.slice(f, f + 2) + p2(g % 100); }
+      if (g >= 0) i -= run;
+      return lines[i >> 4].split(' ')[i & 15];
+    } };
+  }
+  // word codes (firmware/js8/js8_msg.c, js8_jsc_decode): [{ i: the word's number, sep: a space follows }], null when bad
+  function codes(b) {
+    const out = [];
+    for (let p = 0, j = 0, k = 0, base = 0, m = CODE_S; p + 4 <= b.length;) {
+      const v = parseInt(b.slice(p, p + 4), 2);
+      p += 4;
+      if (v >= CODE_S) { j = j * CODE_C + v - CODE_S; base += m; m *= CODE_C; if (++k > 7) return null; continue; }
+      const i = j * CODE_S + v + base;
+      if (i >= WORDS) return null;
+      out.push({ i, sep: b[p++] === '1' });
+      j = k = base = 0; m = CODE_S;
+    }
+    return out;
+  }
+  // what a frame adds to its message's text: codes, { huff: bits }, { head: true } for a heartbeat, [] for a frame of
+  // callsigns; null when it can't be read (the radio joins no such frame)
+  function frameParts(text, bits) {
+    const at = [...text].map(c => A64.indexOf(c));
+    if (at.length !== FRAME_CHARS || at.includes(-1)) return null;
+    const b = at.map(v => v.toString(2).padStart(6, '0')).join(''), end = b.lastIndexOf('0');
+    if (bits & I3.DATA) return codes(b.slice(0, Math.max(0, end)));
+    if (b[0] === '1') return b[1] === '1' ? codes(b.slice(2, Math.max(2, end))) : [{ huff: b.slice(2, Math.max(2, end)) }];
+    return b.startsWith('000') ? [{ head: true }] : [];
+  }
+  // The frames of each JS8_LIST joined by offset and slot exactly as the radio joins them (js8_join_add), so that
+  // take(JS8_MSG) finds the parts of that message by its submode, first slot and offset; null when they aren't here, or
+  // when two messages share all three: nothing says which is which, so the radio's text stands for both.
+  class Joiner {
+    constructor() { this.clear(); }
+    clear() { this.open = []; this.done = []; this.sub = -1; this.slot = -1; this.age = 0; }
+    add(list) {
+      if (list.sub !== this.sub) { this.open = []; this.sub = list.sub; }
+      if (list.slot !== this.slot) { this.slot = list.slot; this.age++; }
+      const perDay = O.FT8_DAY_MS / SLOT_MS[list.sub];
+      for (const l of list.lines) {
+        const parts = frameParts(l.text, l.bits);
+        if (!parts) continue;
+        let k = -1;
+        for (let i = 0; i < JOINS; i++) if (this.open[i] && Math.abs(this.open[i].hz - l.hz) <= NEAR_HZ) k = i;
+        if (l.bits & I3.FIRST || k < 0) {
+          for (let i = 0; i < JOINS && k < 0; i++) if (!this.open[i]) k = i;
+          if (k < 0) { k = 0; for (let i = 1; i < JOINS; i++) if (this.open[i].age < this.open[k].age) k = i; }
+          this.open[k] = { sub: list.sub, slot: list.slot, hz: l.hz, parts: [] };
+        } else if (list.slot !== (this.open[k].last + 1) % perDay) this.open[k].parts.push('...');
+        const o = this.open[k];
+        o.last = list.slot; o.age = this.age;
+        if (parts.length && parts[0].head) o.parts = parts;   // its text starts the message's afresh
+        else o.parts.push(...parts);
+        if (l.bits & I3.LAST) { this.open[k] = undefined; this.done.unshift(o); if (this.done.length > KEEP_DONE) this.done.pop(); }
+      }
+    }
+    take(m) {
+      const its = o => o.sub === m.sub && o.slot === m.slot && o.hz === m.hz, got = this.done.filter(its);
+      this.done = this.done.filter(o => !its(o));
+      return got.length === 1 ? got[0].parts : null;
+    }
+  }
+  function letters(b, huff) {
+    let out = '', from = 0;
+    for (let p = 1; p <= b.length; p++) { const c = huff[b.slice(from, p)]; if (c !== undefined) { out += c; from = p; } }
+    return out;
+  }
+  // JS8_MSG's text with every word: the parts read with the full list, when they are what the radio's text says with
+  // "?" for any word it doesn't hold; else null, and the radio's text stands.
+  function whole(parts, m, words) {
+    // the radio stops at 159 bytes, after a whole character: an accented letter is two in UTF-8 (an older radio sent it
+    // as one byte that isn't UTF-8, read as U+FFFD)
+    const heard = m.text, cut = heard.replace(/[\x80-\xff]/g, '**').length >= O.JS8_TEXT_MAX - 1;
+    const head = (m.flags & O.Js8Flag.CQ ? CQS[m.flags >> 4 & 7] : 'HEARTBEAT') + (m.grid ? ' ' + m.grid : '');
+    let text = '', at = new Set([0]);
+    for (const x of parts) {
+      if (x === '...' && !(m.flags & O.Js8Flag.LOST)) return null;   // the radio lost no frame: the app did, past the cut
+      const sep = x.sep ? ' ' : '', t = x === '...' ? x : x.head ? head : x.huff !== undefined ? letters(x.huff, words.huff) : words.word(x.i) + sep;
+      const forms = [t, t.replace(/[\x80-\xff]/g, '\ufffd')].concat(x.i === undefined ? [] : ['?' + sep]), next = new Set();
+      for (const p of at) for (const f of forms) {
+        if (heard.startsWith(f, p)) next.add(p + f.length);
+        else if (cut && p + f.length > heard.length && f.startsWith(heard.slice(p))) next.add(heard.length);
+      }
+      if (!next.size) return null;
+      text += t; at = next;
+    }
+    return at.has(heard.length) ? text : null;
+  }
+
   // The tables, each gathered from its parts: a part after the last one starts the table afresh, and rows show
   // once the last part comes. tables[t] is { rows, done }.
   class Tables {
@@ -90,9 +191,10 @@
   // answered by JS8_TX. Needs control; the radio's TX check decides each key-up.
   function send(s, action, hz, text) {
     if (!(action >= Js8Send.MSG && action <= Js8Send.CQ)) return Promise.reject(new Error('No JS8 send action ' + action + '.'));
-    text = action === Js8Send.MSG ? String(text || '').trim().replace(/\s+/g, ' ').toUpperCase() : '';
+    text = action === Js8Send.MSG ? String(text || '').normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase() : '';
     if (action === Js8Send.MSG && !text) return Promise.reject(new Error('No message to send.'));
-    if (text.length > O.JS8_TEXT_MAX) return Promise.reject(new Error('A message is ' + O.JS8_TEXT_MAX + ' characters at most.'));
+    if (new TextEncoder().encode(text).length > O.JS8_TEXT_MAX)   // the link's bytes, UTF-8
+      return Promise.reject(new Error('A message is ' + O.JS8_TEXT_MAX + ' characters at most, and an accented letter counts as two.'));
     const v = Math.round(+hz);
     if (!(v >= HZ_MIN && v <= HZ_MAX)) return Promise.reject(new Error('The audio offset is ' + HZ_MIN + ' to ' + HZ_MAX + ' Hz.'));
     return s.request(T.JS8_SEND, { action, value: v, text }, [T.JS8_TX]);
@@ -115,7 +217,7 @@
     if (f.text) parts.push((f.run ? 'On the air: ' : 'Last sent: ') + f.text);
     return parts.join(' ');
   }
-  const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables,
+  const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables, wordList, Joiner, whole,
     Js8Send, JS8_AUTO_ALL, JS8_TX_AUTO, HZ_MIN, HZ_MAX, send, stop, setAuto, autoBits, txLine };
   root.OprotoJs8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

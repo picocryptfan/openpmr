@@ -28,8 +28,17 @@ FORBIDDEN = ("halt", "reset", "write", "erase", "mww", "mwb", "mwh", "load_image
              "program", "resume", "step", "flash", "verify_image")
 
 
+VT = struct.pack("<2I", 0x2407FFF8, 0x08020021)      # a valid vector table's start: stack pointer, reset vector
+
+
+def app(n, fill=b"\x01"):
+    """A fake app image of n bytes that starts with a valid vector table."""
+    return VT + fill * (n - len(VT))
+
+
 def pattern(seed):
-    return b"".join(bytes([(17 * n + seed) & 0xFF]) * S for n in range(16))
+    d = b"".join(bytes([(17 * n + seed) & 0xFF]) * S for n in range(16))
+    return d[:S] + VT + d[S + len(VT):]
 
 
 def sector(data, n):
@@ -63,6 +72,13 @@ class Rig:
         oc.write_text("#!/bin/sh\nexec %s -I %s \"$@\"\n"
                       % (shlex.quote(sys.executable), shlex.quote(str(STANDIN))))
         oc.chmod(0o755)
+        self.path = tmp / "path"
+        self.path.mkdir()
+        for t in self.tools:            # wrappers, so PATH holds nothing else (never /usr/bin's openocd)
+            real = shutil.which(t)
+            if real:
+                (self.path / t).write_text("#!/bin/sh\nexec %s \"$@\"\n" % shlex.quote(real))
+                (self.path / t).chmod(0o755)
         self.bindir, self.proc = bindir, tmp / "proc"
         self.proc.mkdir()
         self.runs, self.log, self.memf = tmp / "runs", tmp / "openocd.log", tmp / "mem.json"
@@ -73,6 +89,7 @@ class Rig:
         self.flash.write_bytes(pattern(0x5A))
         self.env = {}
 
+    tools = ("jimsh", "timeout", "arm-none-eabi-nm", "arm-none-eabi-addr2line")   # what the rows and stand-ins run
     stock = "V3.7.2"      # the build the rows that read stock RAM are run for; None: no flag
 
     def run(self, *args):
@@ -90,9 +107,12 @@ class Rig:
 
     def environ(self):
         self.memf.write_text(json.dumps(self.mem))
-        return dict(os.environ, PATH="%s:%s" % (self.bindir, os.environ["PATH"]),
-                    PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
-                    STANDIN_MEM=str(self.memf), STANDIN_FLASH=str(self.flash), **self.env)
+        env = dict(os.environ, PATH="%s:%s" % (self.bindir, self.path), OPENPMR_TEST="1",
+                   OPENPMR_TEST_OPENOCD=str(self.bindir / "openocd"),
+                   PMR171_SWD_PROC=str(self.proc), STANDIN_LOG=str(self.log),
+                   STANDIN_MEM=str(self.memf), STANDIN_FLASH=str(self.flash))
+        env.update(self.env)
+        return env
 
     def calls(self):
         if not self.log.exists():
@@ -190,7 +210,7 @@ def test_dry_run_write_rows(rig):
         "dump_image {<tmp>/readback-1.bin} 0x08100000 0x40000",
         "reset run", "shutdown"]
     assert dry(p, "reads before the write: ") == WRITE_READS
-    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 10836), (0x20000000, 40)])
+    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, app(10836)), (0x20000000, 40)])
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
@@ -280,7 +300,7 @@ def record_hash(rig):
 
 def test_write_rows_need_write(rig):
     record_hash(rig)
-    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 64)])
+    elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, app(64))])
     for args in (["restore-app"], ["flash-boot-test", str(elf)]):
         p = rig.run(*args)
         assert p.returncode == 2 and "it needs --write" in p.stdout, p.stdout
@@ -373,7 +393,7 @@ def test_restore_verify_failure(rig):
 def test_flash_boot_test(rig):
     record_hash(rig)
     before = rig.flash.read_bytes()
-    code = bytes(range(256)) * 42 + b"\xab" * 84
+    code = VT + (bytes(range(256)) * 42 + b"\xab" * 84)[len(VT):]
     elf = make_elf(rig.tmp / "boot.elf", [(0x08020000, code[:10824]),
                                           (0x08020000 + 10824, code[10824:]),
                                           (0x20000000, 40)])
@@ -396,7 +416,7 @@ WRITE_READS = ["init", "mdw 0x20000000 11", "mdw 0x2001ff00 4", "mdw 0x580244d0"
 def write_args(rig, row):
     if row != "flash-boot-test":
         return [row, "--write"]
-    return [row, str(make_elf(rig.tmp / "boot.elf", [(0x08020000, b"\x01" * 100)])), "--write"]
+    return [row, str(make_elf(rig.tmp / "boot.elf", [(0x08020000, app(100))])), "--write"]
 
 
 @pytest.mark.parametrize("row", ["restore-app", "restore-store", "flash-boot-test"])
@@ -1378,6 +1398,7 @@ def test_watch_encoder_counts(rig):
     assert "count +4 detents A-first 0 B-first 2" in p.stdout, p.stdout
 
 
+@need_jimsh
 def test_watch_encoder_reversals_and_short_detents(rig):
     """A turn that goes back before rest is no detent, a bounce cancels, a missed state
     loses only its own detent, and a 40 ms detent is an event, not a blip (--min-ms 10)."""
@@ -1556,7 +1577,7 @@ def test_restore_store_and_full_image_rows(rig):
         "dump_image {<tmp>/readback-0.bin} 0x08140000 0x80000",
         "reset run", "shutdown"]
     assert "needs --write" in rig.run("restore-store").stdout
-    elf = make_elf(rig.tmp / "full.elf", [(0x08020000, b"\x02" * 0x100000), (0x24000000, 4096)])
+    elf = make_elf(rig.tmp / "full.elf", [(0x08020000, app(0x100000, b"\x02")), (0x24000000, 4096)])
     p = rig.run("flash-boot-test", str(elf), "--dry-run")
     assert p.returncode == 0, p.stdout
     assert dry(p, "row flash-boot-test: ") == [
@@ -1655,6 +1676,7 @@ def test_restore_all_needs_write_and_names_itself(rig):
 
 
 DIAG = 0x2400219C
+HB_RD = ["mdw 0x20000000 11", "mdw 0x2001ff00 3"]   # diag's heartbeat and boot-fault count (issue #153)
 
 
 def diag_rig(rig, line="2400219c 00000040 B pmr171_diag"):
@@ -1680,7 +1702,7 @@ def test_diag_decodes_two_reads(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, *HB_RD, "shutdown"]
     for line in ("diag: magic ok at 0x2400219c",
                  "reset cause RCC_RSR 0x04600000 at main: BORRSTF, PINRSTF, IWDG1RSTF",
                  "dim_ticks 1000 -> 2500: moving, 1500 in 1 s",
@@ -1746,6 +1768,27 @@ def test_diag_knob(rig):
     p = rig.run("diag", old)                                     # an image before enc-step: no knob line
     assert p.returncode == 0 and "knob:" not in p.stdout, p.stdout
 
+
+def test_diag_js8(rig):
+    """fix-370: the JS8 slots lost and why; TX's and the slot it was turned on in are no problem, any other is."""
+    at = 0x24003800
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_js8diag" % (at, 4 * 12))
+    diag_mem(rig)
+    w = [0x4A533831, 1, 61, 56, 4, 1, 0, 3, 0, 0, 2, 6100000]
+    for lost, short, line, bad in ((4, 0, "0 dropped, 0 short, 0 with no sample, 0 with no reason; 2 decodes hurried", False),
+                                   (6, 1, "0 dropped, 1 short, 0 with no sample, 1 with no reason; 2 decodes hurried", True)):
+        w[4], w[8] = lost, short
+        rig.mem["words"].update({"0x%08x" % (at + 4 * i): v for i, v in enumerate(w)})
+        p = rig.run("diag", elf)
+        assert p.returncode == 0, p.stdout
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+        assert "js8 Fast: 61 slots, 56 decoded, %d lost, %d in hand; longest slice 6100000 cycles" % (lost, 5 - lost if lost < 5 else 0) in rec, rec
+        assert "js8 lost: 3 by TX, 1 late (one: it was turned on in that slot), " + line in rec, rec
+        assert ("js8 slots lost, not by TX 2" in rec) == bad, rec
+    p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))       # an image before fix-370: no JS8 line
+    assert p.returncode == 0 and "js8 " not in p.stdout, p.stdout
+
+
 def test_diag_txlast(rig):
     """tx-meter: pmr171_txlast, the last key-up's peaks, drive and trips, read with the diag block."""
     txl = 0x24003400
@@ -1786,8 +1829,9 @@ def test_diag_txlast_raw(rig):
     rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    assert "mdw 0x%08x 20" % txl in rig.calls()[1]
+    assert "mdw 0x%08x 22" % txl in rig.calls()[1]    # pa-record-2: the symbol holds TXL4's 22 words; the magic says TXL3
     rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "key-up supply" not in rec, rec           # pa-record-2: no supply line from a TXL3 record
     for line in ("raw counts at the forward peak: forward 1002, reflected 122",
                  "last key-up detector counts (5-read averages, forward/reflected): rest before the key-up 64/62, "
                  "first 200/30, steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
@@ -1805,6 +1849,101 @@ def test_diag_txlast_raw(rig):
     assert "raw counts at the forward peak" in rec and "detector counts" not in rec, rec
 
 
+def test_diag_txlast_supply(rig):
+    """pa-record-2: a TXL4 record, 22 words: TXL3's, then the supply before the key-up and while keyed, and the drop."""
+    txl = 0x24003400
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 46))
+    diag_mem(rig)
+    w = [0x54584C34, 3, 7165000, 3010, 23000, 2150, 190, 25, 1000 | 2000 << 16, 1500, 100 | 2300 << 16, 0, 31 | 45 << 16, 0x8000,
+         1234 | 57 << 16, 64 | 62 << 16, 200 | 30 << 16, 1001 | 121 << 16, 5 | 8 << 8 | 12 << 16, 65 | 63 << 16,
+         1380 | 1320 << 16, 1310 | 12 << 16]
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 22" % txl in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    line = ("last key-up supply: receive before the key-up 13.80 V, keyed mean 13.20 V, keyed low 13.10 V (12 reads); "
+            "drop 0.60 V mean, 0.70 V at the low")
+    for want in (line, "raw counts at the forward peak: forward 1234, reflected 57",
+                 "steady 1001/121 (the last 8 of 12 results), now 65/63; step 5 at the first result"):
+        assert want in rec, (want, rec)
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 20): 1380, "0x%08x" % (txl + 4 * 21): 0})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "last key-up supply: receive before the key-up 13.80 V; no keyed read" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (txl + 4 * 20): 1320 << 16, "0x%08x" % (txl + 4 * 21): 1310 | 12 << 16})
+    rec = open(rig.run("diag", elf).stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert ("last key-up supply: receive before the key-up not read, keyed mean 13.20 V, keyed low 13.10 V (12 reads)\n"
+            in rec + "\n" and "drop" not in rec), rec
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_txlast" % (txl, 4 * 20))
+    p = rig.run("diag", elf)                         # a TXL4 record in a 20-word symbol: the ELF is not the image's
+    rec = p.stdout + open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "pmr171_txlast magic 0x54584c34 in a 20-word symbol, not 22" in rec and "key-up supply" not in rec, rec
+
+
+def test_diag_cpuload(rig):
+    """cpu-idle: pmr171_cpuload, the last 1 s window's free time and handler shares and the peaks,
+    read with the diag block; an image before it, or built with PMR171_CPULOAD=0, has none."""
+    cpu = 0x24003800
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_cpuload" % (cpu, 4 * 19))
+    diag_mem(rig)
+    hz = 400000000
+    w = [0x43505531, hz, 42, hz, 60000000, 4000000, 1500, 1500, 23456, 1500, 100, 8400,
+         2275, 150, 2410, 52000, 8000, 40000000, 0]
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 19" % cpu in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()   # stdout is capped at SUMMARY_MAX
+    for line in ("cpu: free 84.00 % in the last 1000.0 ms (window 42): audio handler 15.00 % in 1500 blocks, "
+                 "PendSV 1.00 % in 1500 entries; 23456 main-loop passes",
+                 "cpu peaks since boot: audio 22.75 %, PendSV 1.50 %, both 24.10 %; longest audio block 130.0 us, "
+                 "longest PendSV 20.0 us, longest main-loop pass 100.0 ms"):
+        assert line in rec, (line, rec)
+    assert "cpu audio blocks" not in rec, rec                 # 19 words: an image before audio-late
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * 17): 0xFFFFFFFF, "0x%08x" % (cpu + 4 * 18): 2})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "main-loop passes; 2 windows over 8 s dropped" in rec and "longest main-loop pass over 8 s" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (cpu + 8): 0, "0x%08x" % (cpu + 4 * 18): 0})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "cpu: 400 MHz, the first window still open\n" in rec, rec
+    rig.mem["words"].update({"0x%08x" % cpu: 0})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "cpu: pmr171_cpuload magic 0x00000000, not 0x43505531" in rec, rec
+    p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))   # an image before cpu-idle
+    assert p.returncode == 0 and "cpu:" not in p.stdout, p.stdout
+
+
+def test_diag_cpuload_blocks(rig):
+    """audio-late (issue #153): pmr171_cpuload's 23-word layout adds the audio blocks' period,
+    late and missed counts and the longest gap, on a line of their own."""
+    cpu = 0x24003800
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_cpuload" % (cpu, 4 * 23))
+    diag_mem(rig)
+    hz = 400000000
+    w = [0x43505531, hz, 42, hz, 60000000, 4000000, 1500, 1500, 23456, 1500, 100, 8400,
+         2275, 150, 2410, 52000, 8000, 40000000, 0, 266667, 3, 5, 1066668]
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * i): v for i, v in enumerate(w)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "mdw 0x%08x 23" % cpu in rig.calls()[1]
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    for line in ("cpu: free 84.00 % in the last 1000.0 ms (window 42)",
+                 "cpu audio blocks since boot: 3 late (a gap over 1.5 periods of 666.7 us), 5 missed; "
+                 "longest gap 2666.7 us"):
+        assert line in rec, (line, rec)
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * 20): 0xFFFFFFFF, "0x%08x" % (cpu + 4 * 21): 0xFFFFFFFF})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "4294967295 or more late" in rec and "4294967295 or more missed" in rec, rec
+    rig.mem["words"].update({"0x%08x" % (cpu + 4 * 19): 0})
+    p = rig.run("diag", elf)
+    rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+    assert "cpu audio blocks since boot: not timed yet" in rec, rec
+
+
 KEYLOG = 0x24001230
 
 
@@ -1815,7 +1954,7 @@ def test_diag_decodes_rx_settings(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 18"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "shutdown"]
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, *HB_RD, "shutdown"]
     for line in ("rx settings 0x00020901: mode LSB, DSP active 0x09 (NR 1, NB 1), AGC slow, NB setting 0",
                  "rx store 0xff02012c: filter 300 Hz, store flash, no record of ours: every setting at its default"):
         assert line in p.stdout, (line, p.stdout)
@@ -1834,9 +1973,9 @@ def test_key_code_names_the_last_press(rig):
     assert p.returncode == 0, p.stdout
     assert rig.calls()[1] == ["init", "mdw 0x24001230 4", "shutdown"]
     for line in ("key-code: magic ok at 0x24001230",
-                 "last key: code 30, short press, from the panel or mic: unnamed",
+                 'last key: code 30, short press, from the panel or mic: "PTT" (likely)',
                  "key events since start: 3",
-                 'codes seen: 16 unnamed (PC8, power button candidate), 26 "7" (guess), 30 unnamed'):
+                 'codes seen: 16 unnamed (PC8, power button candidate), 26 "7" (guess), 30 "PTT" (likely)'):
         assert line in p.stdout, (line, p.stdout)
 
 
@@ -1889,6 +2028,69 @@ def test_diag_stopped_and_no_magic(rig):
     diag_mem(rig, w0=[0x44494147, 0xFFFFFFFF])
     p = rig.run("diag", elf)
     assert p.returncode == 3 and "diag: no magic in read 2" in p.stdout, p.stdout
+    assert "heartbeat: no magic (0x00000000), no uptime or fault record" in p.stdout, p.stdout
+
+
+def boot_count(rig, n, inv=None):
+    rig.mem["words"].update({"0x2001ff00": 0x464C5431, "0x2001ff04": n,
+                             "0x2001ff08": ~n & 0xFFFFFFFF if inv is None else inv})
+
+
+def test_diag_heartbeat_no_fault(rig):
+    """Issue #153: diag reads the heartbeat once, after the diag block's second read."""
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    hb(rig, **{"0x20000004": 0x15, "0x2000000c": 3723456})
+    boot_count(rig, 0)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert ("heartbeat: stage 0x15 main loop running, loops 100, uptime 1 h 02 min 03 s (tick 3723456 ms "
+            "at the last loop pass); last fault since power-on: none; boot faults: 0 in a row (count valid)"
+            in p.stdout), p.stdout
+    prob = [ln for ln in p.stdout.splitlines() if ln.startswith("problems: ")][0]
+    assert "fault since power-on" not in prob and "boot faults" not in prob, prob
+
+
+def test_diag_heartbeat_fault_and_boot_faults(rig):
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    hb(rig, **{"0x20000004": 0x18, "0x20000008": 0, "0x20000010": 0xFA17FA17, "0x20000014": 0x08020ABC,
+               "0x20000018": 0x080201F3, "0x2000001c": 0x00000400, "0x20000020": 0x40000000,
+               "0x20000028": 3})
+    boot_count(rig, 2)
+    p = rig.run("diag", elf)
+    assert ("heartbeat: stage 0x18 config and channel stores, loops 0, no main loop pass yet; "
+            "last fault since power-on: PC 0x08020abc LR 0x080201f3 CFSR 0x00000400 HFSR 0x40000000 "
+            "BFAR 0x00000000, exception 3 HardFault; boot faults: 2 in a row (count valid)" in p.stdout), p.stdout
+    prob = [ln for ln in p.stdout.splitlines() if ln.startswith("problems: ")][0]
+    assert "fault since power-on: PC 0x08020abc" in prob and "boot faults 2" in prob, prob
+    rig.mem["words"]["0x20000028"] = 15        # the stall guard's mark (#238), or SysTick before it
+    boot_count(rig, 3)
+    p = rig.run("diag", elf)
+    assert "exception 15 SysTick" in p.stdout and "15 unknown" not in p.stdout, p.stdout
+    assert "boot faults: 3 in a row (count valid, the channel store stays closed)" in p.stdout, p.stdout
+
+
+@pytest.mark.parametrize("words,why", [
+    ((0x464C5431, 2, 0), "magic 0x464c5431, n 0x00000002, ~n 0x00000000"),
+    ((0x464C5431, 100, ~100 & 0xFFFFFFFF), "magic 0x464c5431, n 0x00000064, ~n 0xffffff9b"),
+    ((0, 0, 0), "magic 0x00000000, n 0x00000000, ~n 0x00000000")])
+def test_diag_boot_faults_invalid(rig, words, why):
+    elf = diag_rig(rig)
+    diag_mem(rig)
+    hb(rig)
+    rig.mem["words"].update({"0x%08x" % (0x2001FF00 + 4 * i): w for i, w in enumerate(words)})
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "boot faults: no valid count (%s), the image reads 0" % why in p.stdout, p.stdout
+
+
+def test_diag_heartbeat_reads_missing():
+    """An openocd output without the two reads: a line says so, nothing raises."""
+    class R:
+        def add(self, *a):
+            raise AssertionError("nothing read, nothing recorded")
+    assert run_mod.hb_diag_line([], R()) == "heartbeat: not read; boot faults: not read"
 
 
 @pytest.mark.parametrize("line,why", [
@@ -1991,7 +2193,7 @@ def test_diag_reads_and_decodes_the_command_log(rig):
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
-    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24002400 232", "shutdown"]
+    assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24002400 232", *HB_RD, "shutdown"]
     out = flat(p.stdout)
     for line in ("lcdlog: 4 commands, 1 through WriteIndexSpi; first 4:",
                  "0 100 ms 0x01 SWRESET bus data 0",
@@ -2040,7 +2242,7 @@ def test_diag_reads_the_band_path_variant(rig):
         [91, 0, 0, 145018000, 0x06FF0201])})
     p = rig.run("diag", elf)
     assert p.returncode == 0, p.stdout
-    assert rig.calls()[1][-2] == "mdw 0x24000cb0 5", rig.calls()
+    assert rig.calls()[1][-4] == "mdw 0x24000cb0 5", rig.calls()
     out = flat(p.stdout)
     for line in ("band path: 91 calls, 0 variant reads failed, last apply 0 (OK) at 145018000 Hz",
                  "band path variant: row 0 read, A 2, model setting 0xff, model used 6"):
@@ -2063,7 +2265,7 @@ def test_diag_reads_the_band_path(rig):
     assert p.returncode == 0, p.stdout
     rd = "mdw 0x2400219c 16"
     assert rig.calls()[1] == ["init", rd, "sleep 1000", rd, "mdw 0x24016548 7",
-                              "mdw 0x24000cb0 4", "shutdown"]
+                              "mdw 0x24000cb0 4", *HB_RD, "shutdown"]
     out = flat(p.stdout)
     for line in ("expanders: started 0xff, FM audio 0, FM moves refused 2; outputs 0:0x0028 "
                  "1:0x408e 2:0x1840 3:0x0c00 4:0x1080 5:0x4400 6:0x5ab4 7:0x0803",
@@ -2977,6 +3179,56 @@ def test_symbol_refuses_past_ram(rig):
     assert rig.calls() == []
 
 
+# fix-342-5: any byte range, read as the aligned words that cover it (pmr171_rfpath_model: 18 bytes)
+def test_symbol_reads_an_unaligned_odd_sized_symbol_whole(rig):
+    elf = symbol_rig(rig, "24001002 00000012 B rf")           # 18 bytes, 2 past a word
+    for i in range(5):
+        rig.mem["words"]["0x%08x" % (0x24001000 + 4 * i)] = 0x03020100 + 0x04040404 * i
+    p = rig.run("symbol", elf, "--sym", "rf")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001000 5"] * 2
+    assert "symbol: rf at 0x24001002, 18 bytes (read as 5 words from 0x24001000)" in p.stdout, p.stdout
+    assert "+000: 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f 10 11" in p.stdout, p.stdout
+    assert "+010: 12 13" in p.stdout and "+010: 12 13 " not in p.stdout, p.stdout
+
+
+def test_symbol_reads_a_byte_range_from_an_unaligned_offset(rig):
+    elf = symbol_rig(rig)
+    rig.mem["words"]["0x24001004"] = 0x44332211
+    rig.mem["words"]["0x24001008"] = 0x88776655
+    p = rig.run("symbol", elf, "--sym", "ts", "--offset", "5", "--bytes", "5")
+    assert p.returncode == 0, p.stdout
+    assert symbol_reads(rig) == ["mdw 0x24001004 2"] * 2
+    assert "symbol: ts+0x5 at 0x24001005, 5 bytes" in p.stdout and "+005: 22 33 44 55 66" in p.stdout, p.stdout
+
+
+def test_symbol_bytes_covers_a_range_across_a_word_edge():
+    # review-342-2: hi_w as lo_w plus n_b rounded up misses the last word of bytes 7-8
+    run = load_run()
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 7, 2) == (0x24001004, 2, 3, 2)
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 3, 2) == (0x24001000, 2, 3, 2)
+    assert run.symbol_bytes("ts", 0x24001000, 1024, 4, 4) == (0x24001004, 1, 0, 4)
+
+
+def test_symbol_of_size_0_is_refused(rig):
+    elf = symbol_rig(rig, "24001000 00000000 B ts")
+    p = rig.run("symbol", elf, "--sym", "ts")
+    assert p.returncode == 2 and "ts has size 0" in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
+@pytest.mark.parametrize("args,why", [
+    (("--offset", "0x3ff", "--bytes", "2"), "--bytes 2: 1 to 1"),
+    (("--offset", "0x400", "--bytes", "1"), "inside ts's 1024 bytes"),
+    (("--bytes", "4", "--words", "1"), "--bytes or --words, not both"),
+    (("--bytes", "0"), "--bytes 0: 1 to 1024")])
+def test_symbol_refuses_a_bad_byte_range(rig, args, why):
+    elf = symbol_rig(rig)
+    p = rig.run("symbol", elf, "--sym", "ts", *args)
+    assert p.returncode == 2 and why in p.stdout, p.stdout
+    assert rig.calls() == []
+
+
 # settings-check: settings-read judges sectors 10-11 by the fork's store code (uhsdr_flash.c,
 # keyslot.c) and prints a key slot's state only, never its bytes. Made-up sectors.
 SR_RECV = struct.pack("<8I", 0x31373150, 0x726F7473, 0x76636572, 1,
@@ -3200,6 +3452,8 @@ def test_swd_khz_sets_adapter_speed(rig):
 
 # tx-rows: run.py tx-row N, one call per TX radio row; the stand-in openocd, a stand-in gdb, never a key-up
 TXL, EXPS = 0x24000804, 0x24003000
+STEPS_INFO, STEPS_LEVELS = 0x080C5680, 0x080C1FCC   # runner-30: as in the sitting-22dec image
+LOWP, PWRW = 0x2400B001, 0x2400B010                 # tuner-floor: pmr171_low_power, pmr171_pwr_w
 TXF = {"ts.power_level": (0x2400940C, 1), "ts.txrx_mode": (0x2400938A, 1), "df.tune_new": (0x2400BD38, 4),
        "ts.dmod_mode": (0x24009394, 1), "ts.cw_sidetone_freq": (0x240093A0, 2), "ts.vfo_mem_mode": (0x24009390, 1),
        "ts.tune_power_level": (0x2400940D, 1)}
@@ -3226,13 +3480,26 @@ for i, x in enumerate(a[:-1]):
 
 
 def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1, 1, 1, 1, 1),
-           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=25, txl3=None, curve=None, scale=100):
+           flags=(0, 0, 1, 1, 0, 0, 0, 0), ms=3010, exp2=0x1848, fields=TXF, syms=True, split=0, tune=None, txl3=None, curve=None, scale=100, txl4=None,
+           top=30, low=None, watts=None):
     """A diag image with pmr171_txlast and pmr171_expanders; the key-up's words change across sessions."""
     nm = "2400219c 00000040 B pmr171_diag"
     if syms:
         nm += "\n%08x %08x D pmr171_txlast\n%08x 0000001c B pmr171_expanders\n240030be 00000001 B " \
-              "pmr171_eepromcal_result" % (TXL, 0x50 if txl3 else 0x3c, EXPS)
+              "pmr171_eepromcal_result" % (TXL, 0x58 if txl4 else 0x50 if txl3 else 0x3c, EXPS)
+    if top is not None:   # runner-30: the image's top step, pmr171_step_levelsInfo's count; None: an image without it
+        nm += "\n%08x 00000008 T pmr171_step_levelsInfo.lto_priv.0\n%08x %08x T pmr171_step_levels.lto_priv.0" % (
+            STEPS_INFO, STEPS_LEVELS, 8 * top)
+    if low is not None:   # tuner-floor's row, 0 or 1
+        nm += "\n%08x 00000001 B pmr171_low_power" % LOWP
+        rig.mem["bytes"]["0x%08x" % LOWP] = low
+    if watts is not None:
+        nm += "\n%08x 00000002 B pmr171_pwr_w" % PWRW
+        rig.mem["bytes"].update({"0x%08x" % (PWRW + i): watts >> 8 * i & 0xFF for i in range(2)})
     elf = diag_rig(rig, nm)
+    if top is not None:
+        make_elf(rig.tmp / "rx.elf", [(0x08020000, b"\x01" * 100), (STEPS_INFO, struct.pack("<II", STEPS_LEVELS, top))])
+    kt = top or 25
     diag_mem(rig)
     g = rig.bindir / "arm-none-eabi-gdb"
     g.write_text("#!/bin/sh\nexec %s -I -c %s \"$@\"\n" % (shlex.quote(sys.executable), shlex.quote(FAKE_GDB)))
@@ -3243,15 +3510,18 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
     rig.env.update(STANDIN_GDB=json.dumps({k: list(v) for k, v in fields.items()}),
                    STANDIN_GDB_LOG=str(rig.tmp / "gdb.log"), PMR171_TXROW_POLL_S="0")
     b = rig.mem["bytes"]
-    b.update({"0x%08x" % TXF["ts.power_level"][0]: 25 - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
+    b.update({"0x%08x" % TXF["ts.power_level"][0]: kt - step, "0x%08x" % TXF["ts.txrx_mode"][0]: txrx,
               "0x%08x" % TXF["ts.dmod_mode"][0]: mode, "0x240030be": 1,
-              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: tune})
+              "0x%08x" % TXF["ts.vfo_mem_mode"][0]: split, "0x%08x" % TXF["ts.tune_power_level"][0]: kt if tune is None else tune})
     b.update({"0x%08x" % (TXF["df.tune_new"][0] + i): hz >> 8 * i & 0xFF for i in range(4)})
     b.update({"0x%08x" % (TXF["ts.cw_sidetone_freq"][0] + i): pitch >> 8 * i & 0xFF for i in range(2)})
-    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 2300 << 16, 0, 31, 0, 0]   # TXL2, 15 words
+    w = [0x54584C32, 0, 7165000, ms, 5000, 100, 110, step, 1000, 1000, 100 | 5000 << 16, 0, 31, 0, 0]   # TXL2, 15 words; 0.1 W uncorrected, a low step's
     if txl3:
         w = [0x54584C33] + w[1:] + list(txl3)                                                    # TXL3, 20 words
+    if txl4:
+        w = [0x54584C34] + w[1:] + list(txl4)                                    # pa-record-2: TXL4, 22 words (txl3 too)
     if curve is not None:
+        w[4], w[10] = 100, 100 | scale << 16   # fix-364b: a curve image's record isn't scaled (meters.c): 0.1 W is 0.1 W
         raw = struct.pack("<3fH", *curve, scale)
         b.update({"0x%08x" % (CURVE_AT + i): raw[i] for i in range(len(raw))})
     rig.mem["words"].update({"0x%08x" % (TXL + 4 * i): v for i, v in enumerate(w)})
@@ -3267,6 +3537,14 @@ def tx_rig(rig, step=5, hz=7165000, mode=5, txrx=0, pitch=600, count=(0, 0, 1, 1
 CURVE_AT = 0x24010000
 # meter-fit-4: aramder's 7.200 MHz USB step 25 key-up (#198): counts at rest, first, steady, now; his meter 18.46 W
 TXL3_RAW = [62 | 60 << 16, 1900 | 58 << 16, 1933 | 58 << 16, 10 << 8 | 20 << 16 | 25, 1933 | 58 << 16]
+
+
+def test_tx_row_curve_txl4(rig):
+    """pa-record-2: a TXL4 image's record reads as TXL3's: the curve's watts from the steady count."""
+    elf = tx_rig(rig, step=5, txl3=TXL3_RAW, txl4=[1380 | 1320 << 16, 1310 | 12 << 16], curve=(62.0, 0.343, 0.002125))
+    p = tx_run(rig, "5", elf)
+    assert p.returncode == 0, p.stdout
+    assert "curve forward 18.65 W from the steady count 1933, shown 18.65 W at meter scale 100" in p.stdout, p.stdout
 
 
 def test_tx_row_curve_scale_advice(rig):
@@ -3313,7 +3591,7 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     elf = tx_rig(rig)
     p = tx_run(rig, "5", elf)
     assert p.returncode == 0, p.stdout
-    for line in ("power step read back: 5 (ts.power_level = 20)", "dial 7165000 Hz (40 m)",
+    for line in ("power step read back: 5 (ts.power_level = 25)", "dial 7165000 Hz (40 m)",
                  "the owner keys now: PTT on the mic, 3 s; 7165000 Hz FM, step 5, keyed 3 s at most, antenna: dummy load; "
                  "this call waits 120 s", "keyed: key-up 1 since start, at 7165000 Hz",
                  "unkeyed: 3010 ms keyed", "exp 2 after the unkey: 0x1848, the row needs 0x1848: yes",
@@ -3343,7 +3621,13 @@ def test_tx_row_waits_for_the_owner_reads_keyed_and_after(rig):
     ("5", dict(fields={}), (), "the power step could not be read"),
     ("5", dict(split=0x80), (), "split is on (ts.vfo_mem_mode = 0x80): the row keys on the dial"),
     ("5", dict(fields={k: v for k, v in TXF.items() if k != "ts.vfo_mem_mode"}), (), "split could not be read"),
-    ("16", dict(step=25, tune=24), (), "power step 1, the row needs step 25"),
+    ("16", dict(step=25, top=25, tune=24), (), "power step 1, the row needs step 25"),
+    ("16", dict(step=25, tune=29), (), "power step 1, the row needs step 25"),
+    ("5", dict(step=4, top=25), (), "power step 4, the row needs step 5: set it first"),
+    ("5", dict(top=None), (), "the image's top power step could not be read (no single pmr171_step_levelsInfo"),
+    ("5", dict(), ("--steps-top", "25"), "--steps-top 25, but the image gives 30"),
+    ("5", dict(low=0), (), "the Low power row is off: a step under the tuner's lowest drives at the tuner's lowest; set LINK_PORT"),
+    ("5", dict(low=1, watts=40), (), "the power is set to 4.0 W, not as a step"),
 ])
 def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
     if n == "2" and kw.get("step") == 1 and "--swd-khz" in extra:
@@ -3364,6 +3648,7 @@ def test_tx_row_guards_refuse_before_any_key_up(rig, n, kw, extra, why):
 def test_tx_row_phone_guard(rig, focus, calls, why):
     elf = tx_rig(rig)
     adb = rig.bindir / "adb"
+    rig.env["OPENPMR_TEST_ADB"] = str(adb)
     adb.write_text("#!/bin/sh\ncase \"$*\" in *window*) echo %s;; *) printf '%%s\\n' %s;; esac\n"
                    % (shlex.quote(focus), shlex.quote(calls)))
     adb.chmod(0o755)
@@ -3485,10 +3770,10 @@ def test_tx_row_keyed_off_the_row_says_unkey_now(rig):
     assert p.returncode == 3, p.stdout
     assert "the keyed frequency 7100000 Hz is not the row's 7165000 Hz: unkey now" in p.stdout, p.stdout
     elf = tx_rig(rig)
-    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [20, 24]
+    rig.mem["persist"]["0x%08x" % TXF["ts.power_level"][0]] = [25, 29]
     p = tx_run(rig, "5", elf)
     assert p.returncode == 3, p.stdout
-    assert "keyed at step 1 (ts.power_level = 24), the row's is 5: unkey now" in p.stdout, p.stdout
+    assert "keyed at step 1 (ts.power_level = 29), the row's is 5: unkey now" in p.stdout, p.stdout
     elf = tx_rig(rig)
     rig.mem["persist"]["0x%08x" % TXL] = [0x54584C32, 0x54584C32, 0x54584C32, 0]
     p = tx_run(rig, "5", elf)
@@ -3503,13 +3788,13 @@ def test_tx_row_key_up_needs_the_antenna(rig):
 
 
 def test_tx_row_tune_reads_the_tune_power_level(rig):
-    elf = tx_rig(rig, step=1, tune=0)
+    elf = tx_rig(rig, step=1, tune=5)
     rig.mem["words"]["0x%08x" % (TXL + 28)] = 25
     p = tx_run(rig, "16", elf)
-    assert p.returncode == 0 and "power step read back: 25 (ts.tune_power_level = 0)" in p.stdout, p.stdout
+    assert p.returncode == 0 and "power step read back: 25 (ts.tune_power_level = 5)" in p.stdout, p.stdout
     elf = tx_rig(rig, step=25)
     p = tx_run(rig, "16", elf)
-    assert p.returncode == 0 and "power step read back: 25 (ts.power_level = 0)" in p.stdout, p.stdout
+    assert p.returncode == 0 and "power step read back: 25 (ts.power_level = 5)" in p.stdout, p.stdout
 def test_probe_type_default_is_stlink(rig):
     p = rig.run("probe", "--dry-run")
     assert p.returncode == 0, p.stdout
@@ -3724,3 +4009,77 @@ def test_relay_start_symbol_missing_or_old_refused(rig):
         p = rig.run("relay-start", elf)
         assert p.returncode == 2 and want in p.stdout, (want, p.stdout)
         assert len(rig.calls()) <= n + 1 and "mdw" not in str(rig.calls()[n + 1:]), rig.calls()[n:]
+
+
+def test_screen_hold_found_by_symbol_or_the_halts_as_before(tmp_path):
+    run = load_run()
+    assert run.screen_hold(None, "pmr171_scrhold")[0] is None
+    if not shutil.which("arm-none-eabi-nm"):
+        pytest.skip("arm-none-eabi-nm not on PATH")
+    real, run.nm_symbol = run.nm_symbol, lambda elf, sym: (0x2001F000, 32, 0)   # the image's nm, as the firmware links it
+    addr, line = run.screen_hold("fw.elf", "pmr171_scrhold")
+    run.nm_symbol = real
+    assert addr == 0x2001F000 and "0x2001f000" in line
+    old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
+    addr, line = run.screen_hold(str(old), "pmr171_scrhold")
+    assert addr is None and "has no pmr171_scrhold" in line
+
+
+
+def test_screen_needs_the_tx_state_to_halt(tmp_path):
+    # fix-342-6: every halt reads the TX state first, so a read with no TX_SYM is refused
+    run = load_run()
+    with pytest.raises(run.Refused, match="reads the TX state .* first: name the running image's ELF"):
+        run.screen_tx(None, "pmr171_txlast")
+    if not shutil.which("arm-none-eabi-nm"):
+        pytest.skip("arm-none-eabi-nm not on PATH")
+    real, run.nm_symbol = run.nm_symbol, lambda elf, sym: (0x24001000, 80, 0)
+    try:
+        assert run.screen_tx("fw.elf", "pmr171_txlast") == 0x24001000
+    finally:
+        run.nm_symbol = real
+    old = make_sym_elf(tmp_path / "old.elf", [("uwTick", 0x20000100, 4, 1)])
+    with pytest.raises(run.Refused, match="has no pmr171_txlast"):
+        run.screen_tx(str(old), "pmr171_txlast")
+
+
+def test_screen_hold_only_in_the_image_the_elf_names():
+    run = load_run()
+    img = bytearray(range(256)) * 2   # 512 bytes: the first and the last 16 words are read, and the date-times
+    img[201:221], img[301:323] = b"Dec 22 2026 23:41:07", b"Dec 22 2026 - 23:41:09"
+    img = bytes(img)
+
+    class Bus:
+        def __init__(self, flash):
+            self.flash, self.reads = flash, []
+
+        def exec(self, ops):
+            self.reads += [op[1] for op in ops]
+            assert all(op[0] == "r" for op in ops)   # nothing written
+            return [struct.unpack_from("<I", self.flash, op[1] - run.APP_LO)[0] for op in ops]
+
+    sc = run.load_screen()
+    real, run.elf_image = run.elf_image, lambda elf: (run.APP_LO, img, [])
+    try:
+        bus = Bus(img)
+        assert run.image_differs(bus, sc, "fw.elf") is None
+        assert len(bus.reads) == 32 + 6 + 6 and run.APP_LO in bus.reads and run.APP_LO + 508 in bus.reads
+        other = img[:500] + b"\x00" * 12   # another build: its end differs
+        why = run.image_differs(Bus(other), sc, "fw.elf")
+        assert why and "differs from fw.elf at 0x%08x" % (run.APP_LO + 500) in why
+        for at, was in ((220, b"7"), (322, b"9")):   # the same ends, built at another second (review-342-4 medium 2)
+            assert img[at:at + 1] == was
+            why = run.image_differs(Bus(img[:at] + b"8" + img[at + 1:]), sc, "fw.elf")
+            assert why and "build date-time" in why, why
+        img = img[:201] + bytes(20) + img[221:301] + bytes(22) + img[323:]
+        assert "no build date-time" in run.image_differs(Bus(img), sc, "fw.elf")
+    finally:
+        run.elf_image = real
+
+    def refuse(elf):
+        raise run.Refused("not an ELF")
+    run.elf_image = refuse
+    try:
+        assert "can't check" in run.image_differs(Bus(img), sc, "x.elf")
+    finally:
+        run.elf_image = real

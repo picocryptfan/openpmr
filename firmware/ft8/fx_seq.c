@@ -55,6 +55,16 @@ static void missed(struct fx_seq *s)
     if (++s->misses > s->cfg.retries) s->state = FXS_GAVE_UP;
 }
 
+/* sec-fixes-3: a sender a CQ run can answer: not nobody, not a call that is only a hash not heard yet ("<...>", which
+ * can't be sent back), and not our own call, with or without a hash's brackets. */
+static bool answerable(const struct fx_seq *s, const char *de)
+{
+    const size_t n = strlen(s->cfg.mycall);
+    if (!de[0] || !strcmp(de, "<...>")) return false;
+    if (de[0] == '<') return !(strncmp(de + 1, s->cfg.mycall, n) == 0 && de[1 + n] == '>');
+    return strcmp(de, s->cfg.mycall) != 0;
+}
+
 void fx_seq_rx(struct fx_seq *s, const struct fx_decode *list, int n)
 {
     if (s->state == FXS_CQ) {
@@ -62,6 +72,7 @@ void fx_seq_rx(struct fx_seq *s, const struct fx_decode *list, int n)
         for (int i = 0; i < n; i++) {
             const struct fx_decode *d = &list[i];
             if (strcmp(d->call_to, s->cfg.mycall) || !(d->kind == FX_K_GRID || d->kind == FX_K_CALL || d->kind == FX_K_REPORT)) continue;
+            if (!answerable(s, d->call_de)) continue;
             if (!best || d->snr > best->snr) best = d;
         }
         if (best) {

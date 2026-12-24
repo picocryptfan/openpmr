@@ -33,6 +33,9 @@
 #include "cw_decoder.h"
 #include "audio_nr.h"
 #include "psk.h"
+#ifdef PMR171_BOARD
+#include "meters_rxwin.h"
+#endif
 #include "uhsdr_math.h"
 /*
 #if defined(USE_DISP_480_320) || defined(USE_EXPERIMENTAL_MULTIRES)
@@ -409,12 +412,14 @@ static void UiSpectrum_FFTWindowFunction(char mode)
     {
     case FFT_WINDOW_RECTANGULAR:	// No processing at all
         break;
+#ifndef PMR171_BOARD // nothing chooses these three (the call is always Hann), and their terms are wrong: (len) - 1 for (len - 1)
     case FFT_WINDOW_COSINE:			// Sine window function (a.k.a. "Cosine Window").  Kind of wide...
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
             sd.FFT_Samples[i] = arm_sin_f32((PI * (float32_t)i)/sd.fft_iq_len - 1) * sd.FFT_Samples[i];
         }
         break;
+#endif
     case FFT_WINDOW_BARTLETT:		// a.k.a. "Triangular" window - Bartlett (or Fej?r) window is special case where demonimator is "N-1". Somewhat better-behaved than Rectangular
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
@@ -451,6 +456,7 @@ static void UiSpectrum_FFTWindowFunction(char mode)
             sd.FFT_Samples[i] = (0.53836 - (0.46164 * arm_cos_f32(PI*2 * (float32_t)i / (float32_t)(sd.fft_iq_len-1)))) * sd.FFT_Samples[i];
         }
         break;
+#ifndef PMR171_BOARD // as the cosine window above
     case FFT_WINDOW_BLACKMAN:		// Approx. same "narrowness" as Hamming but not as good sidelobe rejection - probably best for "default" use.
         for(int i = 0; i < sd.fft_iq_len; i++)
         {
@@ -463,6 +469,7 @@ static void UiSpectrum_FFTWindowFunction(char mode)
             sd.FFT_Samples[i] = (0.355768 - (0.487396*arm_cos_f32((2*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) + (0.144232*arm_cos_f32((4*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1)) - (0.012604*arm_cos_f32((6*PI*(float32_t)i)/(float32_t)sd.fft_iq_len-1))) * sd.FFT_Samples[i];
         }
         break;
+#endif
     }
 
     float32_t gcalc = 1.0/ads.codec_gain_calc;                // Get gain setting of codec and convert to multiplier factor
@@ -723,6 +730,9 @@ static void UiSpectrum_CreateDrawArea()
 
 void UiSpectrum_Clear()
 {
+#ifdef PMR171_BOARD
+    if (Pmr171MainView_Covered() && !ts.powering_down) { ts.VirtualKeysShown_flag = false; return; }   // chan-draw: a list, panel or page is over it
+#endif
     UiLcdHy28_DrawFullRect(slayout.full.x, slayout.full.y, slayout.full.h, slayout.full.w, Black);
 #ifdef PMR171_BOARD
     UiLcdHy28_DrawFullRect(slayout.scope.x, slayout.scope.y, slayout.scope.h, slayout.scope.w, SCOPE_BG);
@@ -1502,6 +1512,7 @@ static void UiSpectrum_DrawWaterfall()
  * db_scale carries the downscale's gain (scope width / FFT bins), taken back
  * out here.  Display order as UiSpectrum_ScaleFFT.  No cat_dispatch.h here:
  * its stdbool.h would retype this file's bool. */
+__attribute__((optimize("O2")))   /* flash-os: this file is -Os, but CAT and the app read this while keyed too */
 uint16_t UiSpectrum_Pmr171Bins(uint8_t out[PMR171_SPEC_BINS])
 {
     const uint16_t n = sd.spec_len;
@@ -1526,6 +1537,7 @@ uint16_t UiSpectrum_Pmr171Bins(uint8_t out[PMR171_SPEC_BINS])
 /* The scale of the bins above.  A bin's value is (offset + log10(m) x db_scale) x gain for the
  * FFT magnitude m, so value 0 is 20 log10(m) = -20 offset / db_scale dB and one step is
  * 20 / (db_scale x gain) dB.  The offset is the scope's own sliding level, so the floor moves. */
+__attribute__((optimize("O2")))   /* flash-os: this file is -Os, but CAT and the app read this while keyed too */
 void UiSpectrum_Pmr171Scale(int16_t *floor_x10, uint8_t *step_x10)
 {
     *floor_x10 = 0;
@@ -1915,6 +1927,10 @@ static void UiSpectrum_RedrawSpectrum()
  */
 void UiSpectrum_Init()
 {
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    void Pmr171UiKeys_SpectrumStarted(void);
+    Pmr171UiKeys_SpectrumStarted();   // chan-draw-3: a trip's text held here is drawn again after it
+#endif
 
 #ifdef USE_EXPERIMENTAL_MULTIRES
     if (disp_resolution == RESOLUTION_480_320)
@@ -1951,6 +1967,7 @@ void UiSpectrum_Init()
     }
   */
 #ifdef PMR171_SCOPE_NEW
+    if (Pmr171MainView_Covered()) { (void)UiSpectrum_InitStart(); return; }   // chan-draw: the layout and the data alone; the uncover draws it
     Pmr171Scope_ClearRows(0, UiSpectrum_InitStart());   // linked-off-3: the parts a staged uncover steps a pass each
     Pmr171Scope_ClearEnd();
     UiSpectrum_InitEnd();
@@ -2193,12 +2210,13 @@ static void UiSpectrum_DrawFrequencyBar()
 bool Pmr171UiKeys_Covers(void);   // pmr171_uikeys_glue.c
 int Pmr171UiKeys_Uncovering(void);   // pmr171_uikeys_glue.c: a staged uncover (linked-off-2), the spectrum's init its last parts; int both sides (linked-off-3: _Bool here against UHSDR's int bool there was an LTO type warning)
 _Bool Pmr171UiModes_Up(void);     // pmr171_uimodes_glue.c (_Bool as its header: bool is int in UHSDR files)
+int Pmr171UiKeys_TripUp(void);    // pmr171_uikeys_glue.c: a trip's or a refusal's text is in the spectrum's place until a key
 #endif
 void UiSpectrum_Redraw()
 {
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
     if (Pmr171UiKeys_Covers() || Pmr171UiKeys_Uncovering()) { return; }   // the band list is over the spectrum; or the main view is coming back
-    pmr171_data_only = Pmr171UiModes_Up();   // the text or FT8 screen: the data work runs (the small spectrum, the S-meter), no draws
+    pmr171_data_only = Pmr171UiModes_Up() || Pmr171MainView_Covered() || Pmr171UiKeys_TripUp();   // a mode's screen, the channels list (chan-draw) or a trip's text: the data work runs (the small spectrum, the S-meter), no draws
 #endif
 #ifdef PMR171_BOARD
     extern uint8_t Pmr171Dec_Covers(void);   // pmr171_dec_glue.h
@@ -2507,6 +2525,14 @@ static void UiSpectrum_CalculateDBm()
         //	determine Lbin and Ubin from ts.dmod_mode and FilterInfo.width
         //	= determine bandwith separately for lower and upper sideband
 
+#ifdef PMR171_BOARD
+        // the meter reads the filter passband in every mode, PSK too; SNAP of BPSK carriers keeps its own window
+        // (PSK_OFFSET +/- PSK_SNAP_RANGE), which the meter read in PSK before
+        const meters_rx_window_t win = meters_rx_window(RadioManagement_UsesBothSidebands(ts.dmod_mode), RadioManagement_LSBActive(ts.dmod_mode),
+                                                        is_demod_psk(), lf_freq, uf_freq, PSK_OFFSET, PSK_SNAP_RANGE);
+        const float32_t bw_LOWER = win.lo;
+        const float32_t bw_UPPER = win.hi;
+#else
         float32_t bw_LOWER = 0.0;
         float32_t bw_UPPER = 0.0;
 
@@ -2530,6 +2556,7 @@ static void UiSpectrum_CalculateDBm()
             bw_UPPER = uf_freq;
             bw_LOWER = lf_freq;
         }
+#endif
 
 
         //  determine posbin (where we receive at the moment) from ts.iq_freq_mode
@@ -2562,6 +2589,16 @@ static void UiSpectrum_CalculateDBm()
             Ubin = sd.spec_len-1;
         }
 
+        float32_t snap_Lbin = Lbin;
+        float32_t snap_Ubin = Ubin;
+#ifdef PMR171_BOARD
+        if (win.snap)
+        {
+            snap_Lbin = fmaxf(0.0f, (float32_t)posbin + roundf(win.snap_lo / bin_BW));
+            snap_Ubin = fminf((float32_t)(sd.spec_len - 1), (float32_t)posbin + roundf(win.snap_hi / bin_BW));
+        }
+#endif
+
         for(int32_t i = 0; i < (buff_len_int/4); i++)
         {
             sd.FFT_Samples[sd.spec_len - i - 1] = sd.FFT_MagData[i + buff_len_int/4] * SCOPE_PREAMP_GAIN;	// get data
@@ -2574,7 +2611,7 @@ static void UiSpectrum_CalculateDBm()
         // here would be the right place to start with the SNAP mode!
         if(cw_decoder_config.snap_enable && (ts.dmod_mode == DEMOD_CW || ts.dmod_mode == DEMOD_AM || ts.dmod_mode == DEMOD_SAM || (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_BPSK)))
         {
-            UiSpectrum_CalculateSnap(Lbin, Ubin, posbin, bin_BW);
+            UiSpectrum_CalculateSnap(snap_Lbin, snap_Ubin, posbin, bin_BW);
         }
 
         float32_t sum_db = 0.0;

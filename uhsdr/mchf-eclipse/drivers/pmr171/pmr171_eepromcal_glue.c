@@ -7,11 +7,15 @@
 #include "ui_configuration.h"
 #include "eepromcal.h"
 #include "radio_management.h"
+#include "ui_driver.h"          /* stock-cpl: SWR_COUPLING_DEFAULT */
 #include "rfp_board.h"
 #include "pmr171_expander_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_rfpath_glue.h"
+#include "pmr171_tuner_glue.h"      /* tuner-floor */
+#include "pmr171_txprotect_glue.h"  /* pmr171_watt_w */
+#include "txprotect.h"
 #include "radio_management.h"
 
 volatile uint8_t pmr171_eepromcal_result = PMR171_EEPROMCAL_NOT_RUN;
@@ -90,10 +94,29 @@ int Pmr171EepromCal_PowerSteps(void)
     return eepromcal_power_steps(known ? pmr171_board.model : pmr171_rfpath_model);   /* power-steps-3: by the model table, a model not read too */
 }
 
-uint8_t Pmr171EepromCal_StepInEffect(uint8_t step)
+_Static_assert(PMR171_POWER_STEPS == EEPROMCAL_STEPS_TOP, "steps-30-fix (L2): the store's steps are the steps table's bound");
+static uint8_t steps_model(void)
 {
-    const uint8_t s = pmr171_txcal.ok ? eepromcal_hfp_step(step, pmr171_txcal.range) : 0u;
-    return s != 0u ? s : step;
+    return rfp_board_known(&pmr171_board) ? rfp_board_steps_model(&pmr171_board_in, pmr171_model_ask, &pmr171_board)
+                                          : pmr171_rfpath_model;   /* steps-30-fix-3: own risk, the saved model's */
+}
+
+uint8_t Pmr171EepromCal_StepTop(int fm)
+{
+    return eepromcal_step_top(steps_model(), pmr171_board.a, fm);   /* steps-30-fix (L3) */
+}
+
+uint8_t Pmr171EepromCal_StepStock(void)
+{
+    return eepromcal_steps(steps_model(), pmr171_board.a)->stock;   /* steps-30-fix: red above it */
+}
+
+uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm)
+{
+    /* steps-30-fix-3 (#214 review point 1): the mode's top too, so FM at a kept 26-30 drives at FM's top */
+    const uint8_t top = Pmr171EepromCal_StepTop(fm);
+    const uint8_t s = pmr171_txcal.ok ? eepromcal_step_in_effect(step, steps_model(), pmr171_txcal.range, pmr171_board.a, fm) : 0u;
+    return s != 0u ? s : step > top ? top : step;
 }
 
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point)
@@ -118,7 +141,7 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
     float f = 0, fo = 0;
     uint8_t other;   /* tx-vu-3: between bands, the nearest band's row, never above the other neighbour's */
     const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
-    const uint8_t s = eepromcal_hfp_step(step, pmr171_txcal.range);
+    const uint8_t s = eepromcal_hfp_step_v(step, steps_model(), pmr171_txcal.range, pmr171_board.a);   /* steps-30 */
     if (!pmr171_txcal.ok || !eepromcal_hfp_factor(pmr171_board.model, pmr171_board.a, &pmr171_hfp,
                                                   bi, pmr171_txcal.range, s, &f))
         return -1;
@@ -128,6 +151,180 @@ int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf)
     if (pf)
         *pf = f;
     return 1;
+}
+
+static pwrtab_drive_t pmr171_pwr_last;   /* pwr-watts: the key-up band's drive, for the FM loop's target */
+static uint16_t pmr171_pwr_last_set;     /* fix-66-8: the figure that band ran on, 0 steps */
+
+/* review-66 finding 3: the kind's drive ratio (pwrtab's model table). pwr-watts-top30: FM, and a tune key-up in
+ * FM, take kinds of their own, which the drive holds to FM's step top (eepromcal_step_top(model, variant, 1)) */
+static pwrtab_kind_t tx_kind(void)
+{
+    const int fm = ts.dmod_mode == DEMOD_FM;
+    return ts.dmod_mode == DEMOD_AM ? PWRTAB_K_AM
+         : RadioManagement_Tuning() ? (fm ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE)
+         : (ts.dmod_mode == DEMOD_LSB || ts.dmod_mode == DEMOD_USB) ? PWRTAB_K_SSB
+         : ts.dmod_mode == DEMOD_CW ? PWRTAB_K_CW
+         : ts.dmod_mode == DEMOD_DIGI ? PWRTAB_K_DIGI : fm ? PWRTAB_K_FM : PWRTAB_K_STEADY;
+}
+
+/* tuner-floor: the tuner's lowest step floor in watts (0.1 W, tx_kind's figure) by the band's points; 0 none: no points,
+ * no watts on this band, or a figure the watt protection or the model's hold would refuse as a setting */
+static uint16_t floor_dw(uint8_t mid, uint8_t bi, pwrtab_kind_t kind, uint8_t floor)
+{
+    char buf[48];
+    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
+    const int r = pwrtab_row(m, bi);
+    if (floor == 0u || r < 0 || m->store_first != EEPROM_PMR171_PWRTAB)
+        return 0u;
+    const uint16_t dw = pwrtab_floor_dw(mid, pmr171_board.a, bi, pmr171_pwrtab[r], kind, floor);
+    return dw == 0u || pwrtab_watts_set(mid, pmr171_board.a, bi, dw) != dw || txpr_pwr_w_refused(dw, pmr171_watt_w, buf, sizeof buf)
+           || pwrtab_hold_refused(m, PWRTAB_CURRENT_READ, dw, buf, sizeof buf) ? 0u : dw;
+}
+
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor)
+{
+    uint8_t other;
+    return Pmr171EepromCal_PwrWOn(hz) ? floor_dw(rfp_board_known(&pmr171_board) ? pmr171_board.model : pmr171_rfpath_model,
+                                                Pmr171EepromCal_TxBandIndex(hz, &other), tx_kind(), floor) : 0u;
+}
+
+static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_drive_t *d, uint16_t *set_out)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    const int path = eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model,
+                                        r != NULL && txsw_band(r, hz) == TXSW_HF);
+    memset(d, 0, sizeof *d);
+    *set_out = 0;
+    if (path <= 0)
+        return path;                    /* as Pmr171EepromCal_HfFactor: V/UHF and other models keep UHSDR's */
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    uint8_t other;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    /* fix-66-8: steps on a band whose watts top is 0 (not measured), the figure at most the top elsewhere */
+    uint16_t set = m != NULL && m->store_first == EEPROM_PMR171_PWRTAB
+                       ? pwrtab_watts_set(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a, bi, pmr171_pwr_w) : 0u;
+    const pwrtab_kind_t kind = tx_kind();
+    if (set != 0u && cap == 0u)   /* tuner-floor: a lower step asked for (a tune, a protection) wins */
+    {
+        const uint16_t fl = floor_dw(known ? pmr171_board.model : pmr171_rfpath_model, bi, kind, Pmr171Tuner_PowerFloor());
+        if (fl > set) set = fl;
+    }
+    *set_out = set;
+    float f = 0;
+    /* pwr-hold-20: held to the model's hold (20 W) until a supply current reading exists */
+    if (!pmr171_txcal.ok || !pwrtab_tx_factor_held(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
+                                                   (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, other, kind,
+                                                   set, step, cap, PWRTAB_CURRENT_READ, &f, d))
+        return -1;
+    if (pf)
+        *pf = f;
+    return 1;
+}
+
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf)
+{
+    return tx_factor(hz, step, cap, pf, &pmr171_pwr_last, &pmr171_pwr_last_set);
+}
+
+/* fix-66-8: the figure power in watts runs on at hz, 0 for the steps: V/UHF, other models, a band with top 0 */
+static uint16_t pwr_set_at(uint32_t hz)
+{
+    if (pmr171_pwr_w == 0u)
+        return 0u;
+    const int known = rfp_board_known(&pmr171_board);
+    const uint8_t mid = known ? pmr171_board.model : pmr171_rfpath_model;
+    const txsw_row_t *r = txsw_row(mid, TXSW_ANY_VARIANT);
+    if (eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model, r != NULL && txsw_band(r, hz) == TXSW_HF) <= 0)
+        return 0u;
+    const pwrtab_model_t *m = pwrtab_model(mid, pmr171_board.a);
+    if (m == NULL || m->store_first != EEPROM_PMR171_PWRTAB)
+        return 0u;
+    uint8_t other;
+    return pwrtab_watts_set(mid, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other), pmr171_pwr_w);
+}
+
+int Pmr171EepromCal_PwrWOn(uint32_t hz)
+{
+    return pwr_set_at(hz) != 0u;
+}
+
+const char *Pmr171EepromCal_PwrWNote(uint32_t hz)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    uint8_t other;
+    return pwrtab_watts_note(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a,
+                             Pmr171EepromCal_TxBandIndex(hz, &other));
+}
+
+/* fix-66-4 (Q2): the step in use (after the temperature step-down), the one place that picks it: the
+ * set step instead would be RadioManagement_PowerStepSet() here. */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void)
+{
+    if (pmr171_pwr_w == 0u)
+        return 0;
+    const uint8_t step = RadioManagement_PowerStep();
+    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    pwrtab_drive_t d;
+    uint16_t set;
+    const int unmeasured = tx_factor(hz, step, 0, NULL, &d, &set) == 1 && set != 0u && !d.measured;
+    const int known = rfp_board_known(&pmr171_board);
+    uint8_t other;   /* fix-66-9: a band with top 0 (6 m, 2 m, 70 cm) runs on steps: shown there too */
+    return pwrtab_unmeasured_step(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a,
+                                  Pmr171EepromCal_TxBandIndex(hz, &other), pmr171_pwr_w, step, unmeasured);
+}
+
+const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    return m != NULL && m->store_first == EEPROM_PMR171_PWRTAB ? pwrtab_hold_refused(m, PWRTAB_CURRENT_READ, dw, buf, n)
+                                                               : NULL;
+}
+
+uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am)
+{
+    return pwrtab_am_hold_step(pmr171_pwr_w, am);
+}
+
+int Pmr171EepromCal_PwrTableBad(uint32_t hz)
+{
+    const uint16_t set = pwr_set_at(hz);   /* fix-66-8: steps on a band with top 0: no table read */
+    if (set == 0u)
+        return 0;
+    const int known = rfp_board_known(&pmr171_board);
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    if (eepromcal_hfp_path(known, pmr171_board.model, pmr171_rfpath_model, r != NULL && txsw_band(r, hz) == TXSW_HF) <= 0)
+        return 0;                       /* V/UHF and other models: no table read */
+    const pwrtab_model_t *m = pwrtab_model(known ? pmr171_board.model : pmr171_rfpath_model, pmr171_board.a);
+    if (m == NULL || m->store_first != EEPROM_PMR171_PWRTAB)
+        return 0;
+    uint8_t other;
+    const uint8_t bi = Pmr171EepromCal_TxBandIndex(hz, &other);
+    return (int)pwrtab_tx_refused(pmr171_board.model, pmr171_board.a, &pmr171_hfp, pmr171_txcal.range,
+                                  (const uint16_t (*)[PWRTAB_POINTS])pmr171_pwrtab, bi, tx_kind(), set,
+                                  RadioManagement_PowerStep(), PWRTAB_CURRENT_READ);
+}
+
+int Pmr171EepromCal_PwrWBad(uint32_t hz)
+{
+    return pmr171_pwr_w != 0u && pmr171_pwr_w < 10u && pwr_set_at(hz) != 0u;   /* fix-66-8: not on a band with top 0 */
+}
+
+float Pmr171EepromCal_LoopTargetW(float step_w, float max_w)
+{
+    return pwrtab_loop_target_w(&pmr171_pwr_last, pmr171_pwr_last_set, step_w, max_w);
+}
+
+int Pmr171EepromCal_LoopFit(void)
+{
+    return pwrtab_loop_fit(&pmr171_pwr_last, pmr171_pwr_last_set);
+}
+
+uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap)
+{
+    return pwrtab_loop_cap_step(&pmr171_pwr_last, pmr171_pwr_last_set, step_cap);
 }
 
 /* power-steps: the factor at steps 1, 5, 10, 15 and 20, -1 where refused or not the rule */
@@ -161,16 +358,16 @@ static void check_fill(uint8_t st)
 }
 _Static_assert(EEPROMCAL_TX_SLOTS == TXSW_CAL_SLOTS && EEPROMCAL_BIAS_SLOTS == TXSW_LEVEL_SLOTS
                && EEPROMCAL_BIAS_MAX == TXSW_LEVEL_MAX, "the drive's inputs: the import's slots");
-/* tx-vu-2: bit k, the store gave coupling band k's factor (COUPLING_2200M + k) at start-up */
-static uint8_t pmr171_cpl_held;
-/* tx-vu-3: the store's factors, put in place by Pmr171EepromCal_UseCoupling after UHSDR's config load */
+/* tx-vu-2: bit k, the chip gave the factor of the stock's band index k at start-up */
+static uint16_t pmr171_cpl_held;
+/* stock-cpl: the chip's factors by the stock's band index (UHSDR's 8 slots don't match them); the
+ * meter takes them from here, SWR_COUPLING_DEFAULT where none is held (a key-up there is refused, 59) */
 static uint8_t pmr171_cpl_raw[EEPROMCAL_CPL_BANDS];
-_Static_assert(COUPLING_2200M == 0 && COUPLING_160M == 2 && COUPLING_6M == EEPROMCAL_CPL_BANDS - 1,
-               "eepromcal_cpl_ids follows UHSDR's coupling band order");
 
 void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
 {
     pmr171_cpl_held = 0;   /* tx-vu-2: nothing held until this load gives it */
+    memset(pmr171_cpl_raw, SWR_COUPLING_DEFAULT, sizeof pmr171_cpl_raw);
     /* the stock loads them from this chip at every start-up: so do we, read only; the TX level
      * from the same read (ids 547-562).  Anything not loaded leaves ok 0. */
     const uint8_t model = pmr171_board.model, variant = pmr171_board.a;
@@ -178,10 +375,7 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     memset(pmr171_eepromcal_img, 0xFF, sizeof pmr171_eepromcal_img);
     const size_t got = Pmr171I2c_EepromRead(pmr171_eepromcal_img, sizeof pmr171_eepromcal_img);
     eepromcal_txcal_t t;
-    eepromcal_value_t v[EEPROMCAL_COUNT];
     eepromcal_bands_t b;
-    unsigned flagged = 0;
-    uint16_t bad_id = 0;
     eepromcal_status_t st = eepromcal_extract_txcal(pmr171_eepromcal_img, got, model, variant, &t);
     /* hf-power: the HF power row (ids 510-526) from the same image, table B from the stock's
      * block at chip address 0x1000; read only. Not loaded: HF key-ups refused as not known. */
@@ -195,7 +389,14 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     memset(pmr171_hfp_blk, 0, sizeof pmr171_hfp_blk);
     if (st == EEPROMCAL_OK && t.ok)
     {
-        st = eepromcal_import(pmr171_eepromcal_img, got, model, variant, v, &b, &flagged, &bad_id);
+        st = eepromcal_tx_levels(pmr171_eepromcal_img, got, model, variant, &b);
+    }
+    if (st == EEPROMCAL_OK && t.ok)
+    {
+        /* tx-vu-3: only a factor in 50-150 is held (59 refuses the rest); the meter reads it through
+         * Pmr171EepromCal_CouplingFactor (stock-cpl). fix-406: from the image, not the settings store, so
+         * one that is missing or out of range costs its own band only */
+        pmr171_cpl_held = eepromcal_cpl_take(pmr171_eepromcal_img, got, model, variant, pmr171_cpl_raw);
     }
     memset(pmr171_eepromcal_img, 0, sizeof pmr171_eepromcal_img);
     pmr171_txcal_status = (uint8_t)st;
@@ -204,9 +405,6 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
         check_fill((uint8_t)st);
         return;
     }
-    /* tx-vu-3: only a factor in 50-150 is held (59 refuses the rest); it goes into the meter
-     * after UiDriver_Init, which loads UHSDR's saved factors (Pmr171EepromCal_UseCoupling) */
-    pmr171_cpl_held = eepromcal_cpl_take(v, pmr171_cpl_raw);
     pmr171_txcal.range = t.range;
     pmr171_txcal.hf_power = t.hf_power;
     for (unsigned k = 0; k < TXSW_CAL_SLOTS; k++)
@@ -223,11 +421,9 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
     check_fill((uint8_t)st);
 }
 
-void Pmr171EepromCal_UseCoupling(void)
+uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz)
 {
-    for (uint8_t k = 0; k < EEPROMCAL_CPL_BANDS; k++)
-        if (pmr171_cpl_held & (1u << k))
-            swrm.coupling_calc[k] = pmr171_cpl_raw[k];   /* the unit's own factor wins over UHSDR's saved one */
+    return eepromcal_cpl_factor(tx_hz, pmr171_cpl_raw, SWR_COUPLING_DEFAULT);
 }
 
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz)
@@ -267,10 +463,10 @@ void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *oth
     eepromcal_fwd_trims_tx(model, EEPROMCAL_ANY_VARIANT, Pmr171EepromCal_Plan(), &pmr171_cal_bands, freq_hz, drive, other);
 }
 
-float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed)
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed)
 {
     float pf = 0;
-    const int r = Pmr171EepromCal_HfFactor(hz, step, &pf);
+    const int r = Pmr171EepromCal_TxFactor(hz, step, cap, &pf);   /* pwr-watts: the setting's drive */
     return eepromcal_hfp_move(keyed, r, pf);
 }
 

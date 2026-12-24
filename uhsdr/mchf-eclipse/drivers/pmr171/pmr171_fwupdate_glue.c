@@ -3,15 +3,32 @@
  * reads 0x99 at SRAM2_BASE first thing after the reset and jumps to the ROM (bootloader_main.c).
  * Nothing here writes flash. */
 #include "uhsdr_board.h"
+#include "pmr171_fault.h"
 #include "pmr171_fwupdate_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "adc.h"
 #include "ui_driver.h"
+#include "pmr171_uiapps_glue.h"   /* before the portable headers: their <stdbool.h> would change its bool */
 #include "radio_management.h"
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_tuner_glue.h"
 #include "pmr171_eepromcal_glue.h"
+#include "pmr171_uimodes_glue.h"
+#include "pmr171_ft8_glue.h"
+#include "pmr171_vox_glue.h"
+#include "pmr171_keyer_glue.h"
+#include "pmr171_aprs_glue.h"
+#include "pmr171_hop_glue.h"
+#if defined(PMR171_CAT)
+#include "pmr171_chanui_glue.h"
+#include "pmr171_cwtext_glue.h"
+#include "pmr171_dec_glue.h"
+#include "pmr171_cat_glue.h"
+#endif
+#include "cw_gen.h"
+#include "cat_driver.h"
+#include "uitime.h"
 #include "meters.h"
 #include "ui_driver.h"
 #include "uikeys.h"
@@ -20,7 +37,6 @@
 #include "oproto.h"
 #include "pmr171_rfpath_glue.h"
 #include "meters.h"
-#include "pmr171_uiapps_glue.h"
 #if defined(PMR171_CAT)
 #include "pmr171_oproto_glue.h"
 #endif
@@ -42,13 +58,28 @@ static void su_tell(uint8_t state, uint8_t why)
 #endif
 }
 
-/* The confirm's Yes: the writer's block from the BEGIN, then the writer (pmr171_fwprog.c). Port 0 is USB,
- * 1 Bluetooth. Returns only when this image carries no writer: refused, no reason to give. */
+static int go_ready(void *x) { (void)x; return Pmr171Update_HasWriter(); }
+/* the power-off save, its text on a clear screen, not over the notice */
+static int go_save(void *x) { (void)x; Pmr171UiApps_UpdateSaving(); return UiDriver_SaveForRestart() ? 0 : 1; }
+/* the save's result on screen; a failed one told to the link too (it goes out during the second) */
+static void go_saved(void *x, int ok)
+{
+    (void)x;
+    Pmr171UiApps_UpdateSaved(ok);
+    if (!ok) su_tell(OPROTO_UPD_CONFIRM, FW_R_NOT_SAVED);
+    HAL_Delay(1000);   /* then the writer's screen */
+}
+static void go_handoff(void *x) { Pmr171Update_Handoff(x); }
+
+/* The confirm's Yes: the writer's block from the BEGIN, then su_yes: the power-off save, then the writer
+ * (pmr171_fwprog.c). Port 0 is USB, 1 Bluetooth. Returns only when this image carries no writer: refused, no
+ * reason to give. This image's BEGIN has no stock mode (#331 adds it: its stock flag goes in su_yes's first). */
 uint8_t Pmr171Update_SerialGo(const void *b, uint8_t port)
 {
     static fw_handoff_t h;   /* 2 KB and more: not on the stack */
     su_handoff_fill(&h, b, port == 1 ? FW_LINK_BT : FW_LINK_USB, pmr171_rfpath_model, 0, battery_mv());
-    Pmr171Update_Handoff(&h);
+    const su_yes_hooks_t k = { go_ready, go_save, go_saved, go_handoff, &h };
+    su_yes(0, &k);
     return FW_R_NONE;
 }
 
@@ -65,11 +96,45 @@ static void env(fu_env_t *e)
     e->battery_low = pwmt.voltage > 0 && meters_low_battery(pwmt.voltage, ts.low_power_config);
 }
 
+/* page-roll: the autosave turning the settings page over holds the main loop for over a second (an erase). Never while
+ * keyed, with a key-up asked by anything, in a tune, a sweep or an update; only safe with a screen or menu open, a mode
+ * receiving, a scan, a send between its parts, or an app at work in the last 30 s. review-366 M3, M4: never while a mode
+ * holds the shared RAM (FT8, JS8 and WSPR keep slots of their own); NavTex, DSC, Hell and APRS receive, and a program on
+ * either CAT, are at work too. */
+int Pmr171Update_Moment(void)
+{
+    fu_env_t e;
+    env(&e);
+    if (e.tx || e.tx_pending || ts.tune || su_up || Pmr171Update_Up() || CatDriver_CatPttActive() || Pmr171Ft8_ArenaUsed()
+        || CwGen_SenderBusy())
+        return UITIME_MOMENT_NEVER;
+#if defined(PMR171_CAT) && !defined(PMR171_RX_ONLY)
+    if (Pmr171Tuner_Busy() || Pmr171SwrSweep_Scan() || Pmr171SwrSweep_CwHeld() || Pmr171Vox_Holding()
+        || Pmr171Keyer_Holding() || Pmr171Ft8_Holding() || Pmr171Aprs_Holding())
+        return UITIME_MOMENT_NEVER;
+    if (Pmr171CwText_Busy() || Pmr171CwBeacon_Running() || Pmr171Keyer_Recording())
+        return UITIME_MOMENT_SAFE;
+#endif
+#if defined(PMR171_CAT)
+    if (pmr171_decoder != 0)
+        return UITIME_MOMENT_SAFE;
+    if (Pmr171Oproto_Asking() || Pmr171ChanUi_Scanning() || Pmr171Oproto_WorkedMs() < UITIME_ROLL_QUIET_MS)
+        return UITIME_MOMENT_SAFE;
+#endif
+    if (ts.menu_mode || Pmr171UiApps_Up() || Pmr171UiModes_Up() || Pmr171Hop_Running())
+        return UITIME_MOMENT_SAFE;
+#if defined(PMR171_CAT)
+    if (Pmr171Cat_QuietMs() < UITIME_ROLL_QUIET_MS)   /* a program polls CAT: an hour, a day in the data mode */
+        return ts.dmod_mode == DEMOD_DIGI ? UITIME_MOMENT_SAFE : UITIME_MOMENT_POLLED;
+#endif
+    return UITIME_MOMENT_QUIET;
+}
+
 static void h_save(void *x) { (void)x; UiDriver_SaveForRestart(); }
 static void h_word(void *x, uint32_t v) { (void)x; *(__IO uint32_t *)(SRAM2_BASE) = v; }
 static void h_dsb(void *x) { (void)x; __DSB(); }
 static void h_clean(void *x) { (void)x; SCB_CleanDCache(); }
-static void h_reset(void *x) { (void)x; NVIC_SystemReset(); }
+static void h_reset(void *x) { (void)x; Pmr171Fault_StartsClear(); NVIC_SystemReset(); }
 static const fu_hooks_t hooks = { h_save, h_word, h_dsb, h_clean, h_reset, NULL };
 
 uint8_t Pmr171Update_EnterRom(void)

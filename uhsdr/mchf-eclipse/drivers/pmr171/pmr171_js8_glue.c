@@ -5,14 +5,26 @@
  * Sending (js8_run): JS8_SEND's messages and, when set, the automatic replies, each key-up through the
  * TX check as FT8's; the TX audio and PTT hold go through the FT8 glue. Each slot's frames go to the links as JS8_LIST,
  * each joined message as JS8_MSG; a TX in a slot drops it (js8_cut), as FT8's fx_cut.
+ * While the automatic replies are on, a trip (any protection or the TX timer), a refused key-up, or a
+ * JS8 send ended by a refusal or TX dropping turns them off, and stops a reply waiting or on the air:
+ * none is sent until the link turns them on again (JS8_SEND action 4), and the JS8 screen's bottom line
+ * says why until then (when it isn't showing the selected row's full text).
  *
  * Licence: GNU GPLv3 */
 #include <stdio.h>
 #include <string.h>
 #include "uhsdr_board.h"
+#include "ui_configuration.h"   /* PMR171_JS8_INFO_IDS */
 #ifndef PMR171_RX_ONLY
 #include "radio_management.h"
 #include "audio_driver.h"
+#include "txrefuse.h"
+#include "pmr171_txprotect_glue.h"   /* the trip count: a trip turns the automatic replies off */
+#include "pmr171_txrefuse_glue.h"    /* the refusal count */
+static uint32_t ar_trip_at, ar_txr_at;     /* the counts at an automatic reply's own key-up; the refusals' then at each check on the air */
+static bool ar_asked;                      /* that key-up asked for TX: a refusal noted then is its own */
+static uint8_t ar_off, ar_why, ar_ref, ar_prev;   /* turned off by a stop: its txr_reason_t, refused (or AR_PTT); RUN.run at the last check */
+#define AR_PTT 2u
 #endif
 #include "arena.h"
 #include "js8.h"
@@ -23,9 +35,17 @@
 #include "pmr171_oproto_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_js8_glue.h"
+#include "pmr171_pttstop_glue.h"
+#include "pmr171_keys_glue.h"
 #include "pmr171_crypt_clear.h"
 #ifndef PMR171_RX_ONLY
 #include "js8_run.h"
+#include "uikeys.h"
+#include "txrefuse.h"
+#include "pmr171_txrefuse_glue.h"
+#include "pmr171_txprotect_glue.h"
+#include "pmr171_txpolicy_glue.h"
+int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
 #endif
 
 #define JS8_ROWS 4u     /* search rows a slice (test_js8 test_sliced) */
@@ -49,18 +69,62 @@ static bool list_pending;
 static struct js8_msg q[JS8_QMSG];
 static int qn;
 static uint32_t q_lost;
+volatile pmr171_js8diag_t pmr171_js8diag __attribute__((used)) = { .magic = PMR171_JS8DIAG_MAGIC };
 #ifndef PMR171_RX_ONLY
 static struct js8_run RUN;
 static int run_port = -1, auto_port = -1;   /* the link that started the message; the one that set the automatic replies */
 static uint8_t auto_bits;                   /* JS8_SEND action 4: held until the radio restarts */
 static uint16_t last_hz = 1500u;            /* the last action 1-3's Hz: an automatic reply's */
 static uint32_t op_ms;                      /* the operator's last JS8_SEND: the watchdog of an automatic reply */
+#ifndef PMR171_RX_ONLY
+static uint32_t op_before;                  /* what it was before a send taken while keyed, whose text isn't built yet */
+static bool op_unbuilt;
+#endif
 static struct js8_tx tx;
+static bool panel;                          /* the message under way, or the last, was written on the radio */
+static bool panel_cut;                      /* an app's send took its place while it was under way */
+static uint32_t panel_txr, panel_trip;      /* the refusal and trip counts at its start: a later one is why it ended */
 static volatile uint8_t tx_audio;           /* 0 off, 1 keyed for a send: silence, 2 the samples */
 static volatile uint8_t tx_done;            /* the frame's samples are all out */
 static struct { uint8_t run, i, n, stop, autob; uint16_t wd_min; char text[JS8_TEXT_LEN]; } pushed_tx;
-static void auto_reply(const char *reply, uint32_t now);
+static struct js8_replied ar_sent;           /* whom the automatic replies answered in the last 5 minutes; kept over a new start of JS8 */
+static void heard_reply(const char *from, const char *reply, uint32_t now);
 #endif
+
+/* js8-keypad: INFO's text, the operator's own; empty: the model and OPENPMR (pmr171_js8_ui.c) */
+uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];
+void Pmr171Js8_InfoText(char *buf, size_t n)
+{
+    size_t k = 0;
+    for (unsigned i = 0; i < 2u * PMR171_JS8_INFO_IDS && k + 1u < n; i++) {
+        const uint8_t c = (uint8_t)(pmr171_js8_info[i / 2u] >> ((i & 1u) ? 8 : 0));
+        if (c < 0x20u || c >= 0x7Fu) break;
+        buf[k++] = (char)c;
+    }
+    if (n) buf[k] = 0;
+}
+int Pmr171Js8_SetInfo(const char *t)
+{
+    while (*t == ' ') t++;
+    size_t n = strlen(t);
+    while (n && t[n - 1u] == ' ') n--;
+    if (n > 2u * PMR171_JS8_INFO_IDS || js8_text_check(JS8_NORMAL, t)) return 1;
+    uint16_t w[PMR171_JS8_INFO_IDS] = { 0 };
+    for (size_t i = 0; i < n; i++) {
+        const char c = t[i] >= 'a' && t[i] <= 'z' ? (char)(t[i] - 32) : t[i];   /* as it goes on the air */
+        if (c < 0x20 || c >= 0x7F) return 1;
+        w[i / 2u] |= (uint16_t)((uint8_t)c << ((i & 1u) ? 8 : 0));
+    }
+    memcpy(pmr171_js8_info, w, sizeof w);
+    return 0;
+}
+
+/* a message heard; the automatic INFO? reply sends the operator's text as it is now, and none written: no reply */
+static int heard(const struct js8_msg *m, int64_t t_ms, char *reply, size_t n)
+{
+    Pmr171Js8_InfoText(st.set.info, sizeof st.set.info);
+    return js8_station_heard(&st, m, t_ms, reply, n);
+}
 
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
@@ -129,6 +193,20 @@ static uint16_t slot_of_day(int64_t s)
     return (uint16_t)(s < 0 ? s + per_day : s);
 }
 
+/* a text of JS8's (Latin-1) for a link or the screen (UTF-8), one that doesn't fit cut after a whole character and
+ * ended in "..."; good until the next call: the main loop only */
+static const char *utf8(const char *s)
+{
+    static char b[OPROTO_JS8_TEXT_MAX + 1u];
+    size_t n = js8_to_utf8(s, b, sizeof b), want = 0;
+    for (const char *p = s; *p; p++) want += (uint8_t)*p < 0x80u ? 1u : 2u;
+    if (want > n) {
+        while (n > OPROTO_JS8_TEXT_MAX - 3u || ((uint8_t)b[n] & 0xC0u) == 0x80u) n--;
+        memcpy(b + n, "...", 4);
+    }
+    return b;
+}
+
 /* the last slot's frames as one JS8_LIST (the lines past one payload are left out); dropped when no link wants it */
 static void push_list(void)
 {
@@ -167,16 +245,35 @@ static void push_msg(void)
     m.u.js8_msg.nfrom = (uint8_t)slen(x->from, OPROTO_JS8_CALL_MAX); m.u.js8_msg.from = (const uint8_t *)x->from;
     m.u.js8_msg.nto = (uint8_t)slen(x->to, OPROTO_JS8_CALL_MAX); m.u.js8_msg.to = (const uint8_t *)x->to;
     m.u.js8_msg.ngrid = (uint8_t)slen(x->grid, OPROTO_JS8_GRID_MAX); m.u.js8_msg.grid = (const uint8_t *)x->grid;
-    m.u.js8_msg.len = (uint16_t)slen(x->text, OPROTO_JS8_TEXT_MAX); m.u.js8_msg.text = (const uint8_t *)x->text;
+    const char *t = utf8(x->text);
+    m.u.js8_msg.len = (uint16_t)slen(t, OPROTO_JS8_TEXT_MAX); m.u.js8_msg.text = (const uint8_t *)t;
     if (Pmr171Oproto_PushFt8(&m) == 0) return;      /* no room: the next pass */
     qn--;
     memmove(q, q + 1, (size_t)qn * sizeof q[0]);
+}
+
+static void diag_tick(void)
+{
+    struct js8_stats s;
+    js8_stats(J, &s);
+    pmr171_js8diag.sub = sub;
+    pmr171_js8diag.slots = s.slots + s.missed_slots;
+    pmr171_js8diag.decoded = s.decoded_slots;
+    pmr171_js8diag.lost = s.lost_slots;
+    pmr171_js8diag.late = s.late_slots;
+    pmr171_js8diag.dropped = s.dropped_slots;
+    pmr171_js8diag.cut = s.cut_slots;
+    pmr171_js8diag.shorted = s.short_slots;
+    pmr171_js8diag.missed = s.missed_slots;
+    pmr171_js8diag.hurried = s.hurried_slots;
+    pmr171_js8diag.slice_max = slice_max;
 }
 
 void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
 {
     if (!J) return;
     js8_set_offset(J, off + drift);
+    diag_tick();
     t_now = (int64_t)now + off + drift;
     if (tx) js8_cut(J, (int64_t)now);              /* TX in a slot: it is dropped, not decoded short */
     if (list_pending) push_list();                  /* one push a pass: the list, then the messages */
@@ -204,9 +301,9 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         struct js8_msg m;
         if (js8_frame_unpack(&a, &f) != 0 || js8_join_add(&join, &f, &l[i], &m) <= 0) continue;
         char reply[JS8_TEXT_LEN];
-        const int ar = js8_station_heard(&st, &m, (int64_t)now + off, reply, sizeof reply);
+        const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
-        if (ar == 1 && reply[0]) auto_reply(reply, now);   /* one at most: the rest find it busy */
+        if (ar == 1 && reply[0]) heard_reply(m.from, reply, now);   /* one at most: the rest find it busy */
 #else
         (void)ar;
 #endif
@@ -228,7 +325,7 @@ const struct js8_station *Pmr171Js8_Station(uint32_t *m)
     return J ? &st : NULL;
 }
 
-/* the screen's decode list: a frame as JS8Call shows it, the raw air text when it won't unpack */
+/* the screen's decode list, UTF-8: a frame as JS8Call shows it, the raw air text when it won't unpack */
 int Pmr171Js8_Line(int i, char *out, size_t n)
 {
     if (!J || i < 0 || i >= nlist) return -1;
@@ -237,8 +334,16 @@ int Pmr171Js8_Line(int i, char *out, size_t n)
     a.i3 = list[i].i3;
     struct js8_frame f;
     if (js8_frame_unpack(&a, &f) != 0) { snprintf(out, n, "%s", list[i].text); return 0; }
-    js8_frame_line(&f, out, n);
+    char t[64];
+    js8_frame_line(&f, t, sizeof t);
+    (void)js8_to_utf8(t, out, n);
     return 0;
+}
+
+/* who sent frame i of the list, from the frames before it: a later frame's own text has no callsign. NULL not known */
+const char *Pmr171Js8_From(int i, int8_t *snr)
+{
+    return J && i >= 0 && i < nlist ? js8_join_from(&join, list[i].hz, list[i].slot, snr) : NULL;
 }
 
 uint32_t Pmr171Js8_SliceMax(void) { return slice_max; }
@@ -276,7 +381,7 @@ uint8_t Pmr171Js8_TablePart(uint8_t table, int *at, uint8_t *rows, size_t cap, u
         } else {
             const struct js8_mail *b = &st.inbox[*at];
             x.cmd = b->cmd < 0 || b->cmd > 254 ? OPROTO_JS8_NO_CMD : (uint8_t)b->cmd;
-            x.flags = b->lost ? 1u : 0u; x.call = b->from; x.text = b->text; t = b->t_ms;
+            x.flags = b->lost ? 1u : 0u; x.call = b->from; x.text = utf8(b->text); t = b->t_ms;
         }
         x.ncall = (uint8_t)slen(x.call, OPROTO_JS8_CALL_MAX);
         x.ntext = (uint8_t)slen(x.text, OPROTO_JS8_TEXT_MAX);
@@ -291,6 +396,7 @@ uint8_t Pmr171Js8_TablePart(uint8_t table, int *at, uint8_t *rows, size_t cap, u
 }
 
 #ifdef PMR171_RX_ONLY
+const char *Pmr171Js8_AutoStop(void) { return NULL; }
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     (void)run; (void)frame; (void)frames; (void)text; (void)autoreply;
@@ -317,41 +423,180 @@ static bool usb_dig(void)
     return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG;
 }
 
+/* TX on, or a key-up waiting, whoever asked: a message started now is built once TX is off (js8_run_start) */
+static bool keyed_now(void) { return ts.txrx_mode == TRX_MODE_TX || ts.ptt_req; }
+static void ar_check(void);
+
 int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, uint16_t n)
 {
+    ar_check();                                 /* first: a stop or a new send would hide a reply's trip or drop */
     if (action == OPROTO_JS8_STOP) { js8_run_stop(&RUN, JS8R_S_LINK); return 0; }
-    op_ms = HAL_GetTick();
+    const uint32_t now = HAL_GetTick();   /* the operator's last, once it is taken: a refused one leaves the watchdog */
     if (action == OPROTO_JS8_AUTO) {
         if (value > OPROTO_JS8_AUTO_MAX) return OPE_BAD_VALUE;
         auto_bits = (uint8_t)value;
         auto_port = port;
+        if (value) {   /* the run as it is now: a send that ended before this is no drop */
+            ar_off = 0; ar_prev = RUN.run;
+        }
         st.set.autoreply = auto_bits;
+        op_ms = op_before = now;
         return 0;
     }
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
     if (!usb_dig()) return OPE_TX_REFUSED;
     char text[JS8_TEXT_LEN], call[12], grid[5];
-    if (n >= sizeof text) return OPE_BAD_VALUE;
-    memcpy(text, t, n);
-    text[n] = 0;
+    const bool cut = panel && !RUN.autoreply && RUN.run != JS8R_IDLE;
+    if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
     station(call, grid);
-    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, op_ms) != JS8R_OK) return OPE_BAD_VALUE;
+    if (js8_run_start(&RUN, sub, action, call, grid, value, text, pmr171_ft8_wd, now, keyed_now()) != JS8R_OK) return OPE_BAD_VALUE;
+    if (!op_unbuilt) op_before = op_ms;
+    op_unbuilt = !RUN.n;
+    op_ms = now;
     run_lsb = ts.dmod_mode == DEMOD_LSB;
     run_port = port;
+    panel = port < 0;
+    panel_cut = cut && !panel;
     last_hz = value;
     return 0;
 }
 
-/* a reply js8_station_heard made: only while the setting is on, the link that set it holds control, the operator's
- * watchdog has time left and nothing sends; the same start, TX check and stops as the link's, never queued or retried */
-static void auto_reply(const char *reply, uint32_t now)
+void Pmr171Js8_Me(char call[12], char grid[5]) { station(call, grid); }
+
+/* the dial a key-up would use, without XIT: RadioManagement_SwitchTxRx's, the other VFO's on split */
+static uint32_t tx_dial(void)
 {
-    if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
-        || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return;
+    return is_splitmode() ? vfo[is_vfo_b() ? VFO_A : VFO_B].band[ts.band->band_mode].dial_value : df.tune_new;
+}
+
+const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
+{
     char call[12], grid[5];
     station(call, grid);
-    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms) == JS8R_OK) { RUN.autoreply = 1; run_lsb = ts.dmod_mode == DEMOD_LSB; }
+    if (!js8_run_call_ok(call)) return "No callsign: Settings, FT8 station";
+    if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
+    if (!usb_dig()) return "Needs USB or LSB with DIG audio";
+    /* now, not at the slot; the key-up asks each again */
+    const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(tx_dial(), Pmr171UiKeys_XitHz()), ts.dmod_mode);
+    if (RadioManagement_IsTxDisabled()) return txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
+    if (p != TXP_OK) return txr_text(txr_from_txp(p));
+    const txpr_reason_t held = (txpr_reason_t)Pmr171TxProtect_KeyUpAnswer();   /* a trip's hold, a hot PA: nothing marked */
+    if (held != TXPR_OK) return txr_text(txr_from_txpr(held));
+    panel_txr = pmr171_txr_count;
+    panel_trip = pmr171_txpr_trip_count;
+    const int e = Pmr171Js8_Send(-1, how, hz, (const uint8_t *)text, (uint16_t)strlen(text));
+    return e == 0 ? NULL : e == OPE_TX_REFUSED ? "Not with Crypt on" : "JS8 can't send this text";
+}
+
+/* fix-363 M1: a finger on a key ends a send at press-down (Pmr171Ft8_Others), and that key's own event comes at its
+ * hold or its release, with nothing running any more: it was the stop, so it's taken here and does nothing else */
+#define KEY_EVENT_MS 300u                       /* after the release: the event has come by then */
+static bool key_ate, key_own;                   /* a key ended a send; one written on the radio */
+static uint32_t key_ms;
+static void key_ends(uint32_t now, bool was, bool own)
+{
+    const bool down = Pmr171Keys_Physical() != 0u;
+    if (was && RUN.run == JS8R_IDLE && (RUN.stop == JS8R_S_OTHER || RUN.stop == JS8R_S_PTT) && down) { key_ate = true; key_own = own; }
+    if (down) key_ms = now;
+    else if (key_ate && now - key_ms >= KEY_EVENT_MS) key_ate = false;
+}
+
+int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen)
+{
+    if (key_ate && key != UK_TURN && (key_own || (on_screen && key == UK_MENU))) {
+        if (!is_long) key_ate = false;          /* a hold's event: its release may bring another */
+        return key != UK_PWR;
+    }
+    if (RUN.run == JS8R_IDLE) return false;
+    const bool own = panel && !RUN.autoreply;
+    const bool pick = on_screen && !is_long && (key == UK_TURN || key == UK_UD || key == UK_LR);
+    if (own ? pick : !(on_screen && key == UK_MENU && !is_long)) return false;
+    ar_check();                                 /* first: this stop would hide a reply's trip (review-363 L4) */
+    js8_run_stop(&RUN, JS8R_S_LINK);
+    return key != UK_PWR;               /* the power key stops it and still does its job */
+}
+
+bool Pmr171Js8_PanelEnd(const char **why)
+{
+    if (panel_cut) {
+        panel_cut = false;
+        *why = "Stopped: the app sent its own";
+        return true;
+    }
+    if (!panel || RUN.run != JS8R_IDLE) return false;
+    panel = false;
+    const char *t = NULL;
+    if (pmr171_txpr_trip_count != panel_trip) t = txr_text(txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last));
+    else if (pmr171_txr_count != panel_txr) t = txr_text((txr_reason_t)pmr171_txr_last);
+    switch (RUN.stop) {
+    case JS8R_S_DONE:     *why = NULL; break;
+    case JS8R_S_REFUSED:  *why = t && t[0] ? t : "TX refused"; break;
+    case JS8R_S_ENDED:    *why = t && t[0] ? t : "TX dropped"; break;
+    case JS8R_S_PTT:
+    case JS8R_S_OTHER:    *why = "Stopped by PTT or a key"; break;
+    case JS8R_S_WATCHDOG: *why = "Stopped: the TX watchdog"; break;
+    case JS8R_S_LATE:     *why = "Stopped: missed its slot"; break;
+    case JS8R_S_MODE:     *why = "Stopped: the mode changed"; break;
+    default:              *why = "Stopped"; break;
+    }
+    return true;
+}
+
+/* a reply js8_station_heard made: only while the setting is on, the link that set it holds control, the operator's
+ * watchdog has time left and nothing sends; the same start, TX check and stops as the link's, never queued or retried */
+/* an automatic reply's own key-up tripped (a trip counted since it), or its send refused or dropped: the automatic
+ * replies off. Another source's trip or refusal, the link's own JS8 sends, CAT's idle unkey and a trip while a reply
+ * waits for its slot leave them on (the owner's Q118). A refusal only names the reason, and only the reply's own: noted
+ * since its key-up when that was refused, or in the pass TX dropped, not one of another key-up before it */
+static void ar_check(void)
+{
+    const uint8_t was = ar_prev;
+    ar_prev = RUN.run;
+    /* the operator's PTT stopped a reply, waiting ones too: not a trip, but the next query heard would key again. The
+     * press may land after this check, and the send tick end the reply: the next check finds it ended in that pass */
+    if (auto_bits && RUN.autoreply && (RUN.run != JS8R_IDLE || was != JS8R_IDLE) && Pmr171PttStop_Taken()) {
+        ar_why = TXR_NONE;
+        ar_ref = AR_PTT;
+        ar_off = 1;
+        auto_bits = 0;
+        st.set.autoreply = 0;
+        if (RUN.run != JS8R_IDLE) js8_run_stop(&RUN, JS8R_S_OTHER);
+        ar_prev = JS8R_IDLE;
+        return;
+    }
+    if (!auto_bits || !RUN.autoreply || (was < JS8R_KEYING && RUN.run < JS8R_KEYING)) return;
+    if (RUN.run == JS8R_SENDING && ts.txrx_mode == TRX_MODE_TX) ar_txr_at = pmr171_txr_count;   /* TX still on: another's */
+    const bool trip = pmr171_txpr_trip_count != ar_trip_at, ref = ar_asked && pmr171_txr_count != ar_txr_at;
+    const bool drop = RUN.run == JS8R_IDLE && (RUN.stop == JS8R_S_REFUSED || RUN.stop == JS8R_S_ENDED);
+    if (!(trip && RUN.run >= JS8R_KEYING) && !drop) return;   /* a trip after the reply ended isn't its own */
+    ar_why = (uint8_t)(trip ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last) : ref ? (txr_reason_t)pmr171_txr_last : TXR_NONE);
+    ar_ref = !trip && (ref || RUN.stop == JS8R_S_REFUSED);
+    ar_off = 1;
+    auto_bits = 0;
+    st.set.autoreply = 0;
+    if (RUN.run != JS8R_IDLE && RUN.autoreply) {   /* a reply waiting for its slot or on the air stops too */
+        js8_run_stop(&RUN, ar_ref ? JS8R_S_REFUSED : JS8R_S_ENDED);
+        ar_prev = JS8R_IDLE;                        /* its stop is this one, not a drop for the next check */
+    }
+}
+
+static bool auto_reply(const char *reply, uint32_t now)   /* true: it started */
+{
+    ar_check();
+    if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
+        || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return false;
+    char call[12], grid[5];
+    station(call, grid);
+    if (js8_run_start(&RUN, sub, JS8R_TEXT, call, grid, last_hz, reply, pmr171_ft8_wd, op_ms, keyed_now()) != JS8R_OK) return false;
+    RUN.autoreply = 1; panel = false; run_lsb = ts.dmod_mode == DEMOD_LSB;
+    return true;
+}
+
+/* the reply to a message heard from from: one a station in 5 minutes, counted when it starts */
+static void heard_reply(const char *from, const char *reply, uint32_t now)
+{
+    if (js8_reply_ok(&ar_sent, from, now) && auto_reply(reply, now)) js8_reply_sent(&ar_sent, from, now);
 }
 
 int Pmr171Js8_TxMsg(struct oproto_msg *m)
@@ -364,12 +609,14 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
     m->u.js8_tx.flags = (uint8_t)((RUN.autoreply ? OPROTO_JS8_TX_AUTO : 0u) | ((unsigned)auto_bits << OPROTO_JS8_TX_AUTO_SHIFT));
     m->u.js8_tx.hz = RUN.hz;
     m->u.js8_tx.wd_s = (uint16_t)js8_run_wd_left(&RUN, HAL_GetTick());
-    m->u.js8_tx.len = (uint16_t)slen(RUN.text, OPROTO_JS8_TEXT_MAX);
-    m->u.js8_tx.text = (const uint8_t *)RUN.text;
+    const char *t = utf8(RUN.text);
+    m->u.js8_tx.len = (uint16_t)slen(t, OPROTO_JS8_TEXT_MAX);
+    m->u.js8_tx.text = (const uint8_t *)t;
     return true;
 }
 
 bool Pmr171Js8_Keyed(void) { return js8_run_keyed(&RUN); }
+_Bool Pmr171Js8_Sending(void) { return RUN.run != JS8R_IDLE; }
 uint8_t Pmr171Js8_TxAudio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
 uint32_t Pmr171Js8_TxFill(float *out, uint32_t n)
 {
@@ -378,13 +625,20 @@ uint32_t Pmr171Js8_TxFill(float *out, uint32_t n)
     return got;
 }
 
+const char *Pmr171Js8_AutoStop(void)
+{
+    if (!ar_off) return NULL;
+    const char *t = txr_text((txr_reason_t)ar_why);
+    return t[0] ? t : ar_ref == AR_PTT ? "PTT stopped one" : ar_ref ? "TX refused" : "TX dropped";
+}
+
 bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char **text, bool *autoreply)
 {
     if (RUN.run == JS8R_IDLE || !RUN.n) return false;
     *run = RUN.run;
     *frame = (uint8_t)(RUN.i + 1u);
     *frames = RUN.n;
-    *text = RUN.text;
+    *text = utf8(RUN.text);
     *autoreply = RUN.autoreply != 0;
     return true;
 }
@@ -392,20 +646,35 @@ bool Pmr171Js8_TxView(uint8_t *run, uint8_t *frame, uint8_t *frames, const char 
 /* as the FT8 glue's send_tick: the key-up asked through the TX check, the samples at the TX path's rate */
 void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
+    ar_check();
     if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
+    const bool was = RUN.run != JS8R_IDLE, own = panel && !RUN.autoreply;
     const uint8_t o = Pmr171Ft8_Others();
+    static uint32_t erases;
+    const bool wait = RadioManagement_TxWait(&erases);   /* first: it drops a request from before an erase's end */
     const struct js8_run_in in = {
+        .wait = wait,
         .utc_ms = (int64_t)now + off + drift, .ms = now, .tx_on = ts.txrx_mode == TRX_MODE_TX, .pending = ts.ptt_req,
-        .audio_done = tx_done, .other = (o & 1u) != 0u,
-        .link_up = (uint8_t)Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port), .other_tx = (o & 2u) != 0u,
+        .audio_done = tx_done, .ptt = Pmr171PttStop_Taken(), .other = (o & 1u) != 0u,
+        .link_up = (uint8_t)((panel && !RUN.autoreply) || Pmr171Oproto_InControl(RUN.autoreply ? auto_port : run_port)), .other_tx = (o & 2u) != 0u,
     };
     uint32_t lead = 0;
-    switch (js8_run_tick(&RUN, &in, &lead)) {
+    const enum js8r_act act = js8_run_tick(&RUN, &in, &lead);
+    if (op_unbuilt && (RUN.n || RUN.run == JS8R_IDLE)) {   /* a text that didn't build leaves the watchdog, as one refused at once */
+        if (!RUN.n && RUN.stop == JS8R_S_REFUSED) op_ms = op_before;
+        op_unbuilt = false;
+    }
+    switch (act) {
     case JS8R_KEY:
         tx_done = 0;
         tx_audio = 1;                               /* silence, not the PC's audio, while keyed for a send */
-        if (!RadioManagement_IsTxDisabled()         /* as CAT TX; otherwise no TX shows and js8_run stops, refused */
-                && !Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8))   /* Crypt on: automatic replies too */
+        if (RUN.autoreply) {                        /* a reply's counts start at its own key-up (q118-own-trip) */
+            ar_trip_at = pmr171_txpr_trip_count;
+            ar_txr_at = pmr171_txr_count;
+        }
+        ar_asked = !RadioManagement_IsTxDisabled()  /* as CAT TX; otherwise no TX shows and js8_run stops, refused */
+                && !Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8);   /* Crypt on: automatic replies too */
+        if (ar_asked)
             RadioManagement_Request_TxOn();         /* the TX check again in RadioManagement_SwitchTxRx */
         break;
     case JS8R_AUDIO: {
@@ -426,6 +695,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
         break;
     }
     if (js8_run_audio_free(&RUN, &in)) tx_audio = 0;
+    key_ends(now, was, own);
     /* JS8_TX to the links when it changes (the watchdog by the minute, the automatic reply bits too) */
     const uint16_t wd_min = (uint16_t)((js8_run_wd_left(&RUN, now) + 59u) / 60u);
     if (pushed_tx.run != RUN.run || pushed_tx.i != RUN.i || pushed_tx.n != RUN.n || pushed_tx.stop != RUN.stop

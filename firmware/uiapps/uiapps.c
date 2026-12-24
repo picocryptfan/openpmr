@@ -845,7 +845,7 @@ unsigned ua_about_rows(const ua_about_t *in, ua_about_row_t *o)
     about_put(&o[1], "OpenPMR commit", in->main_commit);
     about_put(&o[2], "UHSDR fork commit", in->fork_commit);
     about_put(&o[3], "Built", in->built);
-    about_put(&o[4], "Board", in->board ? in->board : "unknown: receive only");
+    about_put(&o[4], "Board", in->board ? in->board : "not known: receive only");
     about_put(&o[5], "Serial number", uid);
     about_put(&o[6], "Calibration from", src);
     about_put(&o[7], "Calibration", state);
@@ -950,13 +950,18 @@ int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, 
     if (!t->on)
         return 0;
     t->on = 0;
-    if (hz_now != t->set)
-        return 0;   /* tuned in FT8: the radio is the operator's now */
-    if (mode_now == t->to && t->mode != t->to)
+    if (hz_now != t->set || mode_now != t->to)
+        return 0;   /* tuned in FT8, or a mode picked (the owner, 23 Dec 2026): the radio is the operator's now, the frequency stays */
+    if (t->mode != t->to)
         *mode = t->mode;   /* MENU: the mode back (UK_MODES, one not in the list, stays) */
     if (t->hz != hz_now)
         *hz = t->hz;
     return *mode < UK_MODES || *hz != 0;
+}
+
+int ua_ft8_stays(const ua_ft8_t *t, unsigned mode_now, uint32_t hz_now)
+{
+    return t->on && mode_now != t->to && hz_now == t->set && t->hz != t->set;
 }
 
 unsigned ua_text_mode(unsigned last)

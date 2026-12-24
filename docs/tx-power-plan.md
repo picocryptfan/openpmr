@@ -37,7 +37,7 @@ For the owner. Brief `docs/briefs/tx-power-plan.md`. Static only: no device, bui
 - Inference from that formula: with `ts+0x27` at 33-38, ch1 is 0 whenever T[i] is about 62-71 or under, so a low table entry keys with no V/UHF bias. This unit's T values: not read here.
 - Whether V/UHF output passes the forward bridge, and its coupling factor: not known (HUR 47). If it doesn't, the radio's meter reads nothing on 2 m and 70 cm with RF present (inference).
 - CAT 0x28 sets no power on 2 m and 70 cm (sit §1).
-- This unit's stock (V3.7.6, `docs/dmr-design.md` line 3) has never been keyed on V/UHF. The users' reports: their version, and whether "not transmitting" meant no RF or no meter reading, not known.
+- This unit's stock (V3.7.2, `docs/dmr-design.md` line 3) has never been keyed on V/UHF. The users' reports: their version, and whether "not transmitting" meant no RF or no meter reading, not known.
 - Ours refuses V/UHF: reason 57, "V/UHF drive not known" (`docs/reports/tx-vu.md`), until keyed DAC reads fill it (`docs/reports/tx-drive.md`, the fill table).
 
 ## 2. Every avenue, cheapest decisive test first
@@ -61,7 +61,7 @@ Needs: **S** static work; **L** an SWD read with the ST-Link on, key-ups at 0.3 
 | 14 | The stock's "PA Bias" `ts+0x22` is never applied (HUR 54) | Static trace of its reader | S; part of job B | Reaches a gate unloaded: the stock's own HF bias left low, which ours copies |
 | 15 | Open-loop power can't give labelled watts on every unit | Design: power steps closed on the forward bridge (an ALC), once 2, 7 and 8 have checked the meter | S; job E | A fix whatever 1-14 find; not an explanation |
 | 16 | The stock's V/UHF values on this unit give no drive: ch1 0 or a PA word of 0 | Read T[i] for bands 12-13 on both ranges, `ts+0x27`, L[i], the 0x36 bytes and the region list in receive (sit §3, R5-R6); compute both channels and the word | L, receive; sitting 1 + job B | A zero: the stock keys with no V/UHF drive by its own values. Non-zero: look at 9 and 17 |
-| 17 | A newer stock broke V/UHF | The latest stock image against V3.7.6 on the V/UHF key path (`0x08045590`, `0x0804ee70`, the region lists) | S, after you download it (kept under `vendor/`, never committed); job F | A changed rule: users' cause found; ours copies V3.7.6's |
+| 17 | A newer stock broke V/UHF | The latest stock image against V3.7.2 on the V/UHF key path (`0x08045590`, `0x0804ee70`, the region lists) | S, after you download it (kept under `vendor/`, never committed); job F | A changed rule: users' cause found; ours copies V3.7.2's |
 | 18 | Ours can't key V/UHF until its drive is known (reason 57) | DOR1/DOR2 keyed on 2 m and 70 cm at two settings on the stock, or computed from 16 and confirmed by one keyed read | L if the output stays under 0.3 W, else O; sitting 1 or 2 | Fills the V/UHF row; then ours keys V/UHF |
 
 Ruled out already: PA9, PB9, exp 1's code, the IF filter's skirt, the 14 stock-driven outputs set before a key-up, de-emphasis, the DSP rule, BK4819 and Si5351 settings, WM8731 writes, DAC DOR (self 4-10, rf-pa §4).

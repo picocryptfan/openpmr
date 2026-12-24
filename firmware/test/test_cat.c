@@ -178,6 +178,8 @@ static void k_reset(void)
     k.tx_hz = 14074000u;
 }
 
+static int bt_yes(void) { return 1; }          /* bt-cat-ask: the owner allowed the Bluetooth connection */
+
 static void t_echo(void)
 {
     k_reset();
@@ -306,7 +308,14 @@ static void t_badcrc_port(void)
     /* each reply goes out on its own frame's interface */
     CHECK(send1(CAT_IF_USB, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_USB);
     CHECK(send1(CAT_IF_RS232, CAT_MODEL_INFO, NULL, 0) == 1 && sent_if == CAT_IF_RS232);
+    CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 0);   /* bt-cat-ask: a set from Bluetooth needs the owner's allow (test_btcat) */
+    CHECK(send1(CAT_IF_BLE, CAT_SPK_VOL, D(3)) == 0);
+    const struct cat_radio_ops *const was = kc.ops;
+    struct cat_radio_ops allowed = *was;
+    allowed.bt_allowed = bt_yes;
+    kc.ops = &allowed;
     CHECK(send1(CAT_IF_BT, CAT_SPK_VOL, D(3)) == 1 && sent_if == CAT_IF_BT && is_echo());
+    kc.ops = was;
     CHECK(send1(CAT_IF_USB, CAT_STATUS, NULL, 0) == 1 && sent_if == CAT_IF_USB);
 }
 
@@ -343,6 +352,11 @@ static void t_channel_refused(void)
     const int refused_replies = send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32);
     be_refuse = 0;
     CHECK(refused_replies == 0);
+    /* a number past 999 is refused with no reply, never written over channel 999 (bt-cat-ask) */
+    CHECK(chan_write_wire(CHAN_COUNT, w) == -1 && chan_write_wire(0xFFFF, w) == -1 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = CHAN_COUNT >> 8; w[1] = CHAN_COUNT & 0xFF;
+    CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 0 && !memcmp(&store_cell, &was, sizeof was));
+    w[0] = 0; w[1] = 42;
     CHECK(send1(CAT_IF_USB, CAT_CHAN_WRITE, w, 32) == 1 && is_echo());
 }
 
@@ -766,14 +780,16 @@ static void t_spectrum_reply(void)
 /* tx-vu: a CAT mode set applies LSB and USB on any frequency; the others as the radio's enable says */
 static void t_cat_mode(void)
 {
-    CHECK(cat_mode_applies(CAT_M_USB, 0, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0, 0) == 1);
-    CHECK(cat_mode_applies(CAT_M_USB, 1, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 0) == 1 && cat_mode_applies(CAT_M_LSB, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_USB, 1) == 1);
     /* cat-modes (tx-review-7 item 4): AM applies with UHSDR's AM enable off, its default */
-    CHECK(cat_mode_applies(CAT_M_AM, 0, 1) == 1 && cat_mode_applies(CAT_M_CWR, 0, 1) == 0);
-    CHECK(cat_mode_applies(CAT_M_AM, 1, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 1, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_AM, 1) == 1 && cat_mode_applies(CAT_M_CWR, 1) == 1);
+    /* mode-hidden-cat (the owner, 22 Dec 2026): CW and DIGI hidden from the Mode key still apply */
+    CHECK(cat_mode_applies(CAT_M_CWR, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 0) == 1);
+    CHECK(cat_mode_applies(CAT_M_AM, 0) == 1 && cat_mode_applies(CAT_M_DIGI, 0) == 1);
     /* tx-vu-2: NFM at 7.165 MHz with "FM on Mode" off (its default): applies; without the FM path, not */
-    CHECK(cat_mode_applies(CAT_M_NFM, 0, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1, 1) == 1);
-    CHECK(cat_mode_applies(CAT_M_NFM, 1, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0, 0) == 0);
+    CHECK(cat_mode_applies(CAT_M_NFM, 1) == 1 && cat_mode_applies(CAT_M_NFM, 1) == 1);
+    CHECK(cat_mode_applies(CAT_M_NFM, 0) == 0 && cat_mode_applies(CAT_M_NFM, 0) == 0);
 }
 
 /* tx-vu-2 (tx-review-6 finding 1): a 0x0A while keyed changes nothing; the echo still goes */
@@ -850,6 +866,8 @@ static int cf_off, cf_copy_echoed, cf_off_echoed;
 static void cf_vfo_copy(void) { cf_copy++; cf_copy_echoed = is_echo(); }   /* cat-fill-2: echo first */
 static void cf_power_off(void) { cf_off++; cf_off_echoed = is_echo(); }
 static void cf_select(bool b) { cf_sel = b; }
+static int cf_busy;
+static int cf_ab_busy(uint8_t d0) { (void)d0; return cf_busy; }   /* recall-keyed-17 */
 static void cf_set_clock(const uint8_t t[6]) { memcpy(cf_clock, t, 6); cf_clock_n++; }
 static bool cf_in_tx(void) { return cf_tx; }
 static void cf_level(uint8_t cmd, int32_t v) { cf_lcmd = cmd; cf_lv = v; }
@@ -882,7 +900,7 @@ static void t_cat_fill(void)
     cat_status_encode(&s, o);
     CHECK(o[22] == (0x80 | 0x15) && o[23] == ((2 << 6) | 0x3F) && o[14] == 120 && o[16] == 0);
 
-    struct cat_ctl_set m[2];
+    struct cat_ctl_set m[3];
     CHECK(cat_ctl_map(CAT_COMPRESSION, 0, m) == 1 && m[0].ctl == CAT_CTL_COMP && m[0].v == -1);
     CHECK(cat_ctl_map(CAT_COMPRESSION, 14, m) == 1 && m[0].v == 13);
     CHECK(cat_ctl_map(CAT_FILTER, 40, m) == 1 && m[0].ctl == CAT_CTL_FILTER && m[0].v == 40);
@@ -919,13 +937,14 @@ static void t_cat_fill(void)
     CHECK(cat_ctl_map(CAT_XIT, -7, m) == 1 && m[0].ctl == CAT_CTL_XIT && m[0].v == -7);
     CHECK(cat_ctl_map(CAT_ATU, 1, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 0);
     CHECK(cat_ctl_map(CAT_ATU, 2, m) == 1 && m[0].ctl == CAT_CTL_TUNE && m[0].v == 1);
-    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 2 && m[0].ctl == CAT_CTL_TONE_TX
-          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7);
+    CHECK(cat_ctl_map(CAT_CTCSS, 5 | (7 << 8) | (1 << 16), m) == 3 && m[0].ctl == CAT_CTL_TONE_TX
+          && m[0].v == 5 && m[1].ctl == CAT_CTL_TONE_RX && m[1].v == 7
+          && m[2].ctl == CAT_CTL_TONE_BURST && m[2].v == 1);
     CHECK(cat_ctl_map(CAT_REF_LEVEL, 5, m) == 0);
 
     static struct cat_radio_ops fo;
     memset(&fo, 0, sizeof fo);
-    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.set_clock = cf_set_clock;
+    fo.vfo_copy = cf_vfo_copy; fo.select_vfo = cf_select; fo.vfo_ab_busy = cf_ab_busy; fo.set_clock = cf_set_clock;
     fo.in_tx = cf_in_tx; fo.set_level = cf_level; fo.power_off = cf_power_off;
     fo.chan_mode = cf_chan_mode;
     fo.spec_type = cf_spec_type;
@@ -943,6 +962,10 @@ static void t_cat_fill(void)
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(30)) == 1 && cf_lv == 30);
     CHECK(send1(CAT_IF_USB, CAT_SPEC_RATE, D(255)) == 1 && cf_lv == 30);
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(1)) == 1 && cf_sel == 1 && cf_copy == 1);
+    cf_busy = 1;                            /* recall-keyed-17: a swap or A=B refused: no reply, nothing done */
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(0)) == 0 && cf_sel == 1);
+    CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 0 && cf_copy == 1);
+    cf_busy = 0;
     cf_tx = true;
     CHECK(send1(CAT_IF_USB, CAT_VFO_AB, D(2)) == 1 && cf_copy == 1);   /* never in TX */
     cf_tx = false;

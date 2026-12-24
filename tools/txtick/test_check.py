@@ -76,7 +76,23 @@ def test_an_early_return_fails(tmp_path):
     open(p, "w", encoding="latin-1").write(s)
     assert not C.check(t)[0]
     t2 = tree(tmp_path / "b", (C.UI, TICK, "return;\n" + TICK))
-    assert C.check(t2)[0]          # a return nested in a block (the 10 ms cadence) is not at the top level
+    assert not C.check(t2)[0]      # a return nested in the 10 ms block, right before the call, skips it too
+
+
+@pytest.mark.parametrize("old, new", [
+    (TICK, "return;\n" + TICK),                                                    # in the 10 ms block
+    (TICK, "if (ts.txrx_mode == TRX_MODE_TX) { return; }\n" + TICK),               # in an if inside it
+    ("Pmr171TxPolicy_Tick();", "Pmr171TxPolicy_Tick(); if (ts.txrx_mode) { return; }"),   # in a closed block before it
+])
+def test_a_nested_return_before_the_tick_fails(tmp_path, old, new):
+    ok, msg = C.check(tree(tmp_path, (C.UI, old, new)))
+    assert not ok and "a return in UiDriver_TaskHandler_MainTasks" in msg, msg
+
+
+def test_a_return_after_the_tick_passes(tmp_path):
+    t = tree(tmp_path, (C.UI, "UiDriver_ShowTrip(why);", "UiDriver_ShowTrip(why); return;"))
+    ok, msg = C.check(t)
+    assert ok, msg
 
 
 def test_a_second_definition_fails(tmp_path):

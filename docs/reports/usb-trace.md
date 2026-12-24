@@ -1,6 +1,6 @@
 # usb-trace: the stock's USB-C device, traced against UHSDR's
 
-Brief `docs/briefs/usb-trace.md`. Stock: the SWD backup's app (V3.7.6, linked at `0x08020000`) through `tools/stock-ana.sh`; every address below is in that image. Fork `pmr171` at `f333c603`, read only. Nothing built, no device.
+Brief `docs/briefs/usb-trace.md`. Stock: the SWD backup's app (V3.7.2, linked at `0x08020000`) through `tools/stock-ana.sh`; every address below is in that image (corrected 23 Dec 2026: the backup is V3.7.2). Fork `pmr171` at `f333c603`, read only. Nothing built, no device.
 
 ## Commits
 - `2dd7810` first record; `1b30b47` `docs/stock-firmware.md` § 4, the USB-C device in our words; this report after.

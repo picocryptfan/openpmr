@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "meters.h"
+#include "meters_rxwin.h"
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -708,8 +709,8 @@ static void test_txlast_raw(void)
 {
     meters_txlast_t r;
     meters_txlast_init(&r);
-    CHECK(r.magic == 0x54584C33u && METERS_TXLAST_WORDS == 20u && offsetof(meters_txlast_t, rest) == 15u * 4u
-          && offsetof(meters_txlast_t, now) == 19u * 4u, "layout: TXL3, rest at word 15, now at word 19");
+    CHECK(r.magic == 0x54584C34u && METERS_TXLAST_WORDS == 22u && offsetof(meters_txlast_t, rest) == 15u * 4u
+          && offsetof(meters_txlast_t, now) == 19u * 4u, "layout: TXL4 (pa-record-2), rest at word 15, now at word 19");
     meters_drive_t d = { .step = 5 };
     meters_power_t p = { .fwd_count = 63.0f, .rev_count = 61.6f };
     meters_txlast_idle(&r, &p);
@@ -784,11 +785,75 @@ static void test_meter_fit4(void)
         else
             CHECK(fabsf(m.pwr.shown_w - v * v) <= 1e-3f, "HF: shown %.3f W, want the curve's %.3f W", m.pwr.shown_w, v * v);
     }
+    /* pwr-watts-up-2: the FM loop's fitted watts are the curve's at x1 at any meter scale (the strip's are scaled);
+     * none at V/UHF, where the loop keeps the stock's F */
+    for (int vu = 0; vu <= 1; vu++) {
+        meters_init(&m, METERS_PMR171, 0);
+        m.vu = vu;
+        m.meter_scale = 200;
+        bool done = false;
+        for (unsigned i = 0; i < 64 && !done; i++)
+            done = meters_feed_pwr_trip(&m, 1933, 62, 100, 100, 100, 100);
+        const float v = 0.343f + 0.002125f * (1933.0f - 62.0f);
+        const int ok = vu ? m.loop_fit_w != m.loop_fit_w
+                          : fabsf(m.loop_fit_w - v * v) <= 1e-3f && fabsf(m.pwr.shown_w - 2.0f * v * v) <= 1e-2f;
+        CHECK(done && ok, "vu %d, scale 200: the loop's fitted %.3f W (shown %.3f W), want %s", vu, m.loop_fit_w,
+              m.pwr.shown_w, vu ? "none" : "the curve's at x1");
+    }
 }
 
 /* cw-meter: the same carrier counts in CW and FM. A CW key-up stays in TX for the break-in time after its last
  * element, with the carrier off: those results read rest. Fed as carrier on (master's glue), they pull the steady
  * count down; marked carrier_off, they stay out, and CW's steady equals FM's. */
+/* pa-record: the supply before and while keyed, from single battery reads (TXL4: words 20 and 21) */
+static void test_txlast_supply(void)
+{
+    meters_txlast_t r;
+    meters_txlast_init(&r);
+    CHECK(METERS_TXLAST_MAGIC == 0x54584C34u && METERS_TXLAST_WORDS == 22u && offsetof(meters_txlast_t, supply) == 20u * 4u
+          && offsetof(meters_txlast_t, supply_lo) == 21u * 4u, "layout: TXL4, supply at word 20, its low at word 21");
+    const uint32_t rx[] = { 1380, 1384, 1376, 1380 };
+    for (unsigned i = 0; i < 4; i++)
+        meters_txlast_supply(&r, rx[i]);
+    CHECK(r.supply == 0 && r.supply_lo == 0, "a receive read recorded before the key-up: 0x%08x", r.supply);
+    meters_txlast_key(&r, true, 1000, 7165000, 31);
+    CHECK(r.supply == 1380u && r.supply_lo == 0, "receive before the key-up 0x%08x, want 1380", r.supply);
+    const uint32_t tx[] = { 1330, 1310, 1320 };
+    for (unsigned i = 0; i < 3; i++)
+        meters_txlast_supply(&r, tx[i]);
+    CHECK(r.supply == (1380u | 1320u << 16) && r.supply_lo == (1310u | 3u << 16),
+          "keyed 0x%08x 0x%08x, want mean 1320, low 1310, 3 reads", r.supply, r.supply_lo);
+    meters_txlast_key(&r, false, 1300, 7165000, 31);
+    for (unsigned i = 0; i < 20; i++)
+        meters_txlast_supply(&r, 1200);
+    for (unsigned i = 0; i < 100; i++)
+        meters_txlast_supply(&r, 1390);
+    CHECK(r.supply == (1380u | 1320u << 16) && r.supply_lo == (1310u | 3u << 16), "a receive read changed the record");
+    meters_txlast_key(&r, true, 9000, 14200000, 31);
+    const uint32_t m = r.supply & 0xFFFFu;
+    CHECK(m >= 1389u && m <= 1390u, "receive mean %u, want 1389-1390: the old reads did not fade", m);
+    CHECK(r.supply_lo == 0 && r.supply >> 16 == 0, "the next key-up not fresh 0x%08x", r.supply_lo);
+    meters_txlast_supply(&r, 1250);
+    CHECK(r.supply_lo == (1250u | 1u << 16) && r.supply >> 16 == 1250u, "one keyed read 0x%08x", r.supply_lo);
+    meters_txlast_supply(&r, 70000);   /* clamped to 16 bits, never wrapped */
+    CHECK(r.supply_lo == (1250u | 2u << 16) && r.supply >> 16 == (1250u + 65535u) / 2u, "a large read 0x%08x", r.supply);
+
+    meters_t mt;
+    meters_init(&mt, METERS_PMR171, METERS_ANY_VARIANT);
+    meters_feed_adc1(&mt, 1077, 2000, 100);
+    meters_feed_adc1(&mt, 1081, 2000, 100);
+    CHECK(mt.bat_last == 1081 && mt.bat_reads == 2, "the last battery read %u, reads %u", mt.bat_last, mt.bat_reads);
+    /* pa-record-2: a failed pair (meter-reads) is no battery read for the supply record, nor is a good
+     * battery count beside a failed NTC read (the pair is dropped from the battery average too) */
+    meters_feed_adc1(&mt, METERS_READ_FAILED, 2000, 100);
+    meters_feed_adc1(&mt, 1090, METERS_READ_FAILED, 100);
+    CHECK(mt.bat_last == 1081 && mt.bat_reads == 2, "a failed read reached the supply: last %u, reads %u",
+          mt.bat_last, mt.bat_reads);
+    meters_feed_adc1(&mt, 1085, 2000, 100);
+    CHECK(mt.bat_last == 1085 && mt.bat_reads == 3, "a good read after the failed ones: last %u, reads %u",
+          mt.bat_last, mt.bat_reads);
+}
+
 static void test_txlast_cw_hang(void)
 {
     uint32_t steady[3], info[3];
@@ -822,8 +887,25 @@ static void test_txlast_cw_hang(void)
           steady[2] & 0xFFFFu);
 }
 
+/* js8-slots: in PSK the S-meter reads the filter passband as in USB; SNAP keeps 500 +/- 100 Hz */
+static void test_rx_window(void)
+{
+    const meters_rx_window_t usb = meters_rx_window(false, false, false, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t psk = meters_rx_window(false, false, true, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t lsb = meters_rx_window(false, true, true, 150.0f, 2850.0f, 500.0f, 100.0f);
+    const meters_rx_window_t two = meters_rx_window(true, false, false, 150.0f, 2850.0f, 500.0f, 100.0f);
+    CHECK(usb.lo == 150.0f && usb.hi == 2850.0f && !usb.snap && usb.snap_lo == 150.0f && usb.snap_hi == 2850.0f,
+          "USB: meter %g..%g, snap %d %g..%g", usb.lo, usb.hi, usb.snap, usb.snap_lo, usb.snap_hi);
+    CHECK(psk.lo == usb.lo && psk.hi == usb.hi, "PSK meter %g..%g, USB's %g..%g", psk.lo, psk.hi, usb.lo, usb.hi);
+    CHECK(psk.snap && psk.snap_lo == 400.0f && psk.snap_hi == 600.0f, "PSK snap %d %g..%g", psk.snap, psk.snap_lo, psk.snap_hi);
+    CHECK(lsb.lo == -2850.0f && lsb.hi == -150.0f && !lsb.snap && lsb.snap_lo == lsb.lo && lsb.snap_hi == lsb.hi,
+          "PSK on LSB: meter %g..%g, snap %d", lsb.lo, lsb.hi, lsb.snap);
+    CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
+}
+
 int main(void)
 {
+    test_rx_window();
     test_temp_row();
     test_tick();
     test_meter_scale();
@@ -839,6 +921,7 @@ int main(void)
     test_reads_adc1();
     test_reads_mixed();
     test_txlast_raw();
+    test_txlast_supply();
     test_txlast_cw_hang();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
@@ -865,6 +948,21 @@ int main(void)
         bool ok = meters_temp_c(b, (float)ntc_count(temps[i] + 0.5), &t);
         CHECK(ok && (t == temps[i] || t == temps[i] + 1 || (temps[i] < 0 && t == temps[i] + 1)),
               "temp %d: %d (%d)", temps[i], t, ok);
+    }
+    /* every average the meter can take (4 reads, then 32): the whole degree the double logarithm gives */
+    for (unsigned d = METERS_TEMP_FIRST; d <= METERS_BAT_SAMPLES; d += METERS_BAT_SAMPLES - METERS_TEMP_FIRST) {
+        unsigned known = 0;
+        for (unsigned k = 1; k <= 4095u * d; k++) {
+            const float a = (float)k / (float)d, u = a / 4096.0f * 2.5f;
+            const float lnr = (float)log((double)(float)(2000.0 * ((double)u / (2.5 - (double)u)) / 10000.0));
+            const float w = 1.0f / (lnr / 3435.0f + (float)(1.0 / 298.15)) - 273.15f;
+            const bool want = w >= -40.0f && w <= 125.0f;
+            int16_t g = -999;
+            const bool ok = meters_temp_c(b, a, &g);
+            known += ok;
+            CHECK(ok == want && (!ok || g == (int16_t)w), "sum %u of %u: %d (%d), %.5f", k, d, g, ok, (double)w);
+        }
+        CHECK(known > 3000u * d, "%u averages of %u in range", known, d);
     }
     int16_t t = 0;
     CHECK(!meters_temp_c(b, 0.0f, &t), "count 0 is unknown");

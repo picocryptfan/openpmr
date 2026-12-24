@@ -162,9 +162,11 @@ ua_out_t ua_press(ua_state_t *s, unsigned key, int is_long, int arg, const ua_io
 typedef struct { uint8_t on, mode, to; uint32_t hz, set; } ua_ft8_t;   /* to: the mode the tile set (FT8, or TEXT's) */
 void ua_ft8_begin(ua_ft8_t *t, unsigned mode, uint32_t hz, uint32_t set);
 /* Leaving FT8 (or TEXT's mode), mode_now the uk_mode heard (still t->to when MENU opened the apps) and hz_now the dial.
- * Tuned in FT8 (hz_now not the dial the tile set): nothing put back. Else MENU puts the mode back, a mode
- * the operator picked stays, and the dial goes back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
+ * Tuned in FT8 (hz_now not the dial the tile set), or a mode picked: nothing put back, the frequency stays.
+ * Else (MENU) the mode and the dial go back. *mode UK_MODES and *hz 0 leave each; 0: nothing to do. */
 int ua_ft8_end(ua_ft8_t *t, unsigned mode_now, uint32_t hz_now, unsigned *mode, uint32_t *hz);
+/* fix-359-2: asked before ua_ft8_end: 1 when a mode was picked on the dial the tile moved to, which stays: the screen says so. */
+int ua_ft8_stays(const ua_ft8_t *t, unsigned mode_now, uint32_t hz_now);
 /* The TEXT tile (app-text): the text mode it sets, last (a uk_mode) if CW, RTTY or PSK31, else CW. */
 unsigned ua_text_mode(unsigned last);
 /* The TEXT tile set mode to, from mode at dial hz (the dial stays): ua_ft8_end puts it back as FT8's. */
@@ -178,7 +180,7 @@ size_t ua_bar(const ua_state_t *s, const ua_pair_t **out);
 enum ua_cal { UA_CAL_NOT_RUN = 0, UA_CAL_IMPORTED, UA_CAL_KEPT, UA_CAL_NO_STORE, UA_CAL_STORE_FAILED, UA_CAL_CHECK_FAILED };
 typedef struct {
     const char *release, *main_commit, *fork_commit, *built;   /* "" or NULL: not known */
-    const char *board;      /* rfp_board_name: NULL when no board was found */
+    const char *board;      /* rfp_board_label: NULL when no board was found ("not known") */
     uint32_t uid[3];        /* the MCU's 96-bit unique id, word 0 first */
     uint8_t cal;            /* ua_cal */
 } ua_about_t;

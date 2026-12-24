@@ -73,6 +73,19 @@ static void test_stats(void)
     CHECK(b[0] == 0, "none for other modes");
 }
 
+static void test_stage(void)
+{
+    for (unsigned sel = 0; sel < 10u; sel++)
+    {
+        unsigned seen = 0;
+        CHECK(um_stage_row(0, sel, 10) == sel, "the selected row first (%u)", sel);
+        for (unsigned k = 0; k < 10u; k++) seen |= 1u << um_stage_row(k, sel, 10);
+        CHECK(seen == 0x3FFu, "each row once (%u)", sel);
+    }
+    CHECK(um_stage_row(1, 3, 10) == 0 && um_stage_row(3, 3, 10) == 2 && um_stage_row(4, 3, 10) == 4, "the rest top down");
+    CHECK(um_stage_row(0, 12, 10) == 0 && um_stage_row(9, 12, 10) == 9, "a selection off the rows: top down");
+}
+
 static void test_ft8(void)
 {
     um_slot_t sl = um_ft8_slot(0, 15000);
@@ -118,6 +131,8 @@ static void test_keys(void)
 #endif
     o = um_press(&s, UK_MENU, 1, 0);
     CHECK(o.act == UM_A_PASS && o.covers && !o.tx && !s.msg, "hold MENU: the apps, over the screen");
+    o = um_press(&s, UK_BAND, 1, 0);
+    CHECK(o.act == UM_A_PASS && o.covers && !o.tx, "hold BAND: the channels list, over the screen");   /* fix-359-2 */
     o = um_press(&s, UK_TURN, 0, 1);
     CHECK(o.act == UM_A_PASS && !o.covers, "the knob tunes on the text screen");
     o = um_press(&s, UK_MODE, 0, 0);
@@ -402,8 +417,26 @@ static void test_dial(void)
         if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
 }
 
+static void test_strip_fit(void)
+{
+    static const uint8_t drop[] = { 4, 3 };
+    const int w[] = { 42, 84, 17, 34, 34 };   /* FT8-U 14.074.000 RX even 15 s: 211 px */
+    uint32_t k;
+    CHECK(um_strip_fit(w, 5, drop, 2, 239, &k) == 7 && k == 0x1Fu, "all, 7 px apart");
+    CHECK(um_strip_fit(w, 5, drop, 2, 400, &k) == 7 && k == 0x1Fu, "never wider than 7");
+    CHECK(um_strip_fit(w, 5, drop, 2, 223, &k) == 3 && k == 0x1Fu, "all, 3 px apart");
+    CHECK(um_strip_fit(w, 5, drop, 2, 222, &k) == 7 && k == 0x0Fu, "one px less: the first of drop leaves, whole");
+    CHECK(um_strip_fit(w, 5, drop, 2, 185, &k) == 7 && k == 0x07u, "then the second");
+    CHECK(um_strip_fit(w, 5, drop, 2, 100, &k) == 3 && k == 0x07u, "nothing more may leave");
+    const int e[] = { 42, 0, 17 };
+    CHECK(um_strip_fit(e, 3, NULL, 0, 66, &k) == 7 && k == 0x05u, "an empty item takes no gap");
+    CHECK(um_strip_fit(w, 1, NULL, 0, 42, &k) == 7 && k == 1u, "one item");
+    CHECK(!strcmp(um_side(1), "-L") && !strcmp(um_side(0), "-U"), "the side's mark");
+}
+
 int main(void)
 {
+    test_strip_fit();
     test_exit();
     test_dial();
     test_dial_keep();
@@ -412,6 +445,7 @@ int main(void)
     test_text();
     test_stats();
     test_ft8();
+    test_stage();
     test_keys();
     test_wrap();
     printf("test_uimodes: %d checks, %d failed\n", checks, failed);

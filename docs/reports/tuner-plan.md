@@ -61,7 +61,7 @@ Each key-up told to the owner first, with their OK and them there; the lowest po
 78. The relay part: operate time, contact rating while switching under RF (hot switching).
 79. The coil driver parts between expanders 5/6 and the relays (decides enable or edge, row 3).
 80. Whether the tuner is in the receive path.
-81. Exp 5 bit 10: the group 1/2 strobe and the DMR-on write of row 59 on the same bit.
+81. Exp 5 bit 10: the group 1/2 strobe; the DMR-on write of row 59 is expander 7's bit 10, not this one (V3.7.6, static).
 82. The TBR-119 and Q900 tuners: relay count, code table and values (ours keys the layout by model, the code table is shared; tuner-start part 2).
 
 ## Questions for the owner (recommendation; if nothing is said)

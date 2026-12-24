@@ -42,6 +42,7 @@ struct opctl {
 struct opctl_radio {
     bool tx;                  /* in TX */
     bool tx_req;              /* a key-up asked for, not yet done (ts.ptt_req) */
+    bool on_air;              /* any TX or carrier, the TUNE, tune or sweep a PTT may take over included: no retune */
     bool tx_disabled;
     bool split;
     uint32_t rx_hz, tx_hz;
@@ -57,6 +58,10 @@ void    opctl_share(struct opctl *c, const struct opctl *const *ports, uint8_t n
 /* The port's kind and the "USB control" setting: with usb and OPCTL_USB_ALLOW a CONTROL is granted
  * without the prompt (still one port at a time, still the refusal's hold-off).  Call it each pass. */
 void    opctl_usb_control(struct opctl *c, bool usb, uint8_t setting);
+/* fix-347-2: whether this port holds control now, or a CONTROL on it would be granted now with no prompt (as
+ * opctl_msg grants it: "USB control" Allow on the cable, no port engaged, no refusal's hold-off). A client that can't
+ * wait on the prompt (UHSDR's FT-817 EEPROM write) goes on only then. */
+bool    opctl_grant_now(const struct opctl *c, uint32_t now);
 /* Whether this port holds control, waits on the prompt or keys. */
 bool    opctl_engaged(const struct opctl *c);
 /* Whether this port holds control now: a SET_VALUE or SET_STEP in progress goes on only

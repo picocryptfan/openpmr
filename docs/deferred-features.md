@@ -41,7 +41,7 @@ Every feature left out for now, one line each: what it is, where it was decided,
 
 ## App
 
-- **SOTA spots**: left out, 3 Dec 2026 15:29 UTC, `STATUS.md:77` (the owner: "Yeah leave sota out"). Not settled: `docs/coverage.md:66` and `docs/roadmap.md:104` (item 86) still list SOTA as planned ("SOTA's API terms need the owner"). Back: the owner's word.
+- **SOTA spots**: left out, 3 Dec 2026 15:29 UTC, `STATUS.md:77` (the owner: "Yeah leave sota out"). `docs/coverage.md`, `docs/roadmap.md` (item 86), `docs/next-jobs.md` and `docs/app-design.md` say so since the docs sweep of 21 Dec 2026 (`docs/reports/docs-sweep.md`). Back: the owner's word.
 - **Flight and boat tracking** (AIS boats, ACARS aircraft, or internet feeds): at a later date, the owner, 29 Nov 2026, `docs/roadmap.md:145` (item 85), `docs/coverage.md:88`. Back: the owner's word; the VHF path passing 9600 baud to check.
 - **TCI server for SDR programs**: later, "not on the route to done". `docs/app-design.md:44`, `docs/coverage.md:78`. Back: after the route to done, or a user asking.
 - **Propagation, solar data and NCDXF beacons**: status "not planned". `docs/coverage.md:63`. Back: the owner's word.

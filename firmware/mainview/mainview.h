@@ -80,11 +80,24 @@ const char *mv_fmt_pa(int high, uint32_t mw, char *out);
 /* power-steps: the PMR-171's power step, "PA H 20"; the step in effect, then the step set in brackets
  * when the range holds it lower ("PA L 10 (15)"). Never watts. */
 const char *mv_fmt_pstep(int high, uint8_t step, uint8_t set, char *out);
+/* pwr-watts Q2: power in watts set on a band with no table, which keys at the step: "STEP n, NOT MEASURED"
+ * (out: 24 bytes) */
+const char *mv_fmt_unmeasured(uint8_t step, char *out);
+/* steps-30 (the owner, 21 Dec 2026): a power step above the stock's top drive, 25, is drawn red wherever it shows */
+/* steps-30-fix: stock is the board's stock top (eepromcal_steps, RadioManagement_PowerStepStock), no longer fixed */
+int mv_pstep_red(unsigned step, unsigned stock);
 
 /* The strip's T, as the stock's (tuner.h's tun_icon_t): 1 off, dim grey; 2 on, white; 3 matched,
  * green; 4 a failed tune, grey; 0 (no tuner) and anything else 0, not drawn. */
 enum { MV_TUN_OFF = 0x55524b, MV_TUN_MATCHED = 0x5fd35f };
+/* The T while a tune or sweep carrier is keyed: the stock's own value at 0x08050d00, 0x0000ff, word for
+ * word.  Its order in the stock's emWin build is not settled (tune-ui): read as ours' 0xRRGGBB it is blue;
+ * in emWin's default 0xBBGGRR it is red.  The one place to change once a photo or the conversion settles it. */
+enum { MV_TUN_KEYED = 0x0000ff };
 uint32_t mv_tuner_rgb(unsigned icon);
+/* The tuner's letters (Aram's review of #233, point 6): "AT" while auto tune is armed, else "T"; the colour above
+ * still says off, on, matched or failed. */
+const char *mv_tuner_text(unsigned armed);
 
 /* "14.074.000", right-aligned in 10 characters as the mockup's fmtF; 100 MHz up all 11 or 12
  * ("146.520.001", vhf-ui); out holds 13. */
@@ -129,6 +142,10 @@ const mv_key_t *mv_keys(enum mv_view v, size_t *n);
 /* How many of n labels fit in width px with char_w px per character, key gap 4 and item
  * gap 10 (the mockup's), starting at pad. */
 size_t mv_keys_fit(const mv_key_t *k, size_t n, unsigned char_w, unsigned pad, unsigned width);
+
+/* fix-364c: s into out (n bytes), cut at a word until width (the font's own) puts it in max_w px; one word too long is
+ * cut where it stops fitting. */
+void mv_fit_words(char *out, size_t n, const char *s, unsigned max_w, uint8_t font, uint16_t (*width)(const char *s, uint8_t font));
 
 /* The widest item gap from 10 down to 4 px at which all n labels fit (mv_keys_fit's
  * terms), or 0 when even 4 px is too wide. */

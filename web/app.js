@@ -131,6 +131,8 @@
     const n = parseInt(window.prompt('Radios on USB:\n' + list + '\nConnect to which one?', '1'), 10);
     return ports[n - 1];
   }
+  let look = null, dropped = null; // fix-358-2: when this session's radio started, and the look and port of one whose link dropped
+  let cameBack = '';   // ' restarted and is' when the radio did while its link was down
   let lastPort = null; // the serial port last used (its USB ids and serial number), so the page finds it again after a restart
   // opts.quiet (a reconnect after a restart): no "Connecting" and no failure line; the failure is kept for why()
   async function connect(useDemo, port, opts = {}) {
@@ -165,6 +167,7 @@
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); rxShow(f); })
       .on('ptt', showPtt)
+      .on('starts', e => txHub.changed(e))
       .on('tuner', f => txHub.report('tune', f.state === 2))
       .on('drops', showDrops)
       .on('crypt', showSecure)
@@ -189,10 +192,20 @@
         if (window.pmrViews) window.pmrViews.connected(session);
         if (demo && DEMO_STARTS_WITH_CONTROL) { demo.acceptNext = true; await session.askControl(); }
       });
-      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.'
-        : 'Connected to the radio\'s updater on the ' + transport.label + '. The update carries on.');
+      const s = session, port = transport.port || null;
+      look = app && !demo ? await R.startLook(s) : null;
+      if (session !== s) return;   // dropped meanwhile: closed() has said so
+      cameBack = dropped && look && (port === dropped.port || R.same(dropped.port, port)) && R.restarted(dropped.look, look) ? ' restarted and is' : '';
+      if (look) { look.port = port; dropped = null; }
+      say(app ? 'Connected to the ' + transport.label + ', ' + O.helloText(ack) + '.' + (cameBack && ' The radio restarted while the link was down.')
+        : 'Connected to the radio\'s updater on the ' + transport.label + '. An update that was under way carries on. If the radio shows OPENPMR RESCUE, press Update the radio.');
       ui.connect.hidden = ui.demo.hidden = true;
       ui.disconnect.hidden = false;
+      if (!app) {                                              // fix-361-2: a rescue's count, and its way out
+        const at = id => document.getElementById(id);
+        at('rescue-start').onclick = () => R.startNow(s).then(() => say('The radio is starting.'), e => say('The radio didn\'t start: ' + e.message));
+        R.watchRescue({ session: s, show: t => { at('rescue').hidden = !t; at('rescue-say').textContent = t; } });
+      }
       chLink(ack);
       if (app && window.pmrFwNotice) window.pmrFwNotice.connected(ack, !!demo);   // release-notice
     } catch (e) {
@@ -222,12 +235,16 @@
   }
   // In a cable update the radio hands over to its writer, then restarts into the new firmware, and each time its
   // serial port comes back with the same USB ids: connect to it again with no picker (the browser remembers the
-  // permission). Resolves true once connected.
-  function reconnect() {
+  // permission). Resolves true once connected. One at a time: the update's link and rejoin share a try (R.once).
+  const listPorts = () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []);
+  const reconnect = R.once(() => {
     quietWhy = '';
-    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o),
-      ports: () => (native ? NativeTransport.find() : navigator.serial ? navigator.serial.getPorts() : []) });
-  }
+    return R.reconnect({ last: lastPort, session: () => session, connect: (port, o) => connect(false, port, o), ports: listPorts });
+  });
+  // app-replug: after a dropped link, the page reconnects by itself (R.rejoin) until the radio is back or the user
+  // presses Disconnect, Connect or Demo; auto is that wait ({ stopped }) while it runs
+  let auto = null;
+  const stopAuto = () => { if (auto) auto.stopped = true; };
   let hush = false;
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy };
@@ -235,7 +252,10 @@
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
     txHub.unkeyed();   // no more TX_STATE: Keyed elsewhere ends, and an end held for the radio to unkey goes through
-    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin below
+    const had = control() && !demo;   // usb-control: held control as the link dropped: rejoin asks for it again
+    const again = why === 'lost' && !hush && !demo && R.findable(lastPort);   // app-replug: back by itself when the radio is back
+    if (why === 'lost' && look) dropped = { look, port: look.port };
+    look = null;
     stopTicker();
     if (window.pmrFwNotice) window.pmrFwNotice.closed();
     ui.drops.textContent = ''; ui.drops.hidden = true;
@@ -250,15 +270,28 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1;
     enableControls();
-    if (!hush) say(why === 'lost' ? 'The link to the radio dropped. Transmit was stopped. Connect again when it is back.' : 'Disconnected.');
-    if (had && why === 'lost') {      // usb-control: a restart or a pulled cable: back on its own, control asked again
-      R.rejoin({ had, why, reconnect, session: () => session, open: () => !!(session && session.connected), capMs: 60000 })
-        .then(r => { if (r === 'asked') say('The radio is back. Control asked for again.'); });
+    if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
+    if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
+      const me = auto = { stopped: false };
+      R.rejoin({ had, why, reconnect, last: lastPort, ports: listPorts, session: () => session,
+        open: () => !!(session && session.connected), capMs: 60000, stop: () => me.stopped })
+        .then(r => {
+          if (r === 'asked') say('The radio' + (cameBack || ' is') + ' back. Control asked for again.');
+          if (auto === me) auto = null;
+          if (!session) ui.disconnect.hidden = true;
+        });
     }
+    ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
   }
-  ui.connect.onclick = () => { R.free(); connect(false); };   // by hand: the only way back to a port after a stock write
-  ui.demo.onclick = () => connect(true);
-  ui.disconnect.onclick = () => session && session.close();
+  // the buttons first end a running automatic try and close what it opened (R.userTakes); Connect by hand is also
+  // the only way back to a port after a stock write (R.free)
+  const take = act => R.userTakes({ stop: stopAuto, reconnect, session: () => session, act });
+  ui.connect.onclick = () => take(() => { R.free(); return connect(false); });
+  ui.demo.onclick = () => take(() => connect(true));
+  ui.disconnect.onclick = () => {
+    const waiting = auto && !auto.stopped;
+    take().then(() => { if (waiting) { ui.disconnect.hidden = true; say('Disconnected. It won\'t reconnect by itself.'); } });
+  };
   window.addEventListener('pagehide', () => { if (session) session.close(); });
 
   // --- access ------------------------------------------------------------------------------------------
@@ -318,14 +351,26 @@
     list.sort((a, b) => a - b);
     ui.filter.replaceChildren(...list.map(hz => new Option(hz >= 1000 ? (hz / 1000) + ' kHz' : hz + ' Hz', hz)));
     ui.filter.value = state.filter_hz;
-    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-25, never watts
+    powerSteps = state.power_step > 0; // power-steps: the PMR-171's step 1-30, never watts
     const pl = document.getElementById('power-label');
-    if (pl) pl.textContent = powerSteps ? 'Power step, 1-25' : 'Power, W';
-    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? 25 : 20; ui.power.step = powerSteps ? 1 : 0.5;
+    if (pl) pl.textContent = powerSteps ? 'Power step, 1-' + O.stepTop(state, state.mode === 5) : 'Power, W';
+    ui.power.min = powerSteps ? 1 : 0.1; ui.power.max = powerSteps ? O.stepTop(state, state.mode === 5) : 20; ui.power.step = powerSteps ? 1 : 0.5;
     if (document.activeElement !== ui.power) ui.power.value = powerSteps ? String(state.power_step) : (state.power_dw / 10).toFixed(1);
+    ui.power.style.color = powerSteps && O.powerStepRed(state.power_step, O.stepStock(state)) ? 'var(--tx)' : ''; // steps-30: red above the stock's top, as the radio draws it
     enableControls();
   }
   // Settings go one request at a time; a newer wish replaces an older one still waiting.
+  // fix-364b: the status line says why the radio runs at a higher power step than the page, or a program on the
+  // rigctld server, asked for; the next step taken as asked replaces that line.
+  let powerSaid = '';
+  function sayPower(asked, st) {
+    if (!asked || !(asked.power_step > 0)) return;
+    const why = O.powerWhy(asked, st);
+    if (why) say(why);
+    else if (powerSaid && ui.status.textContent === powerSaid) say('Power step ' + st.power_step + '.');
+    powerSaid = why || '';
+  }
+  let stepDown = 0; // fix-364c: the step the power box's arrows went down to, 0 for a typed one
   function setState(fields) {
     if (!control()) return;
     wanted = Object.assign(wanted || {}, fields);
@@ -334,7 +379,11 @@
     const go = async () => {
       while (wanted && session) {
         const f = wanted; wanted = null;
-        try { state = await session.setState(f); showState(); } catch (e) { say(e.message); }
+        try { state = await session.setState(f); showState(); sayPower(f, state);
+          const low = O.stepLowest(stepDown, f, state);
+          if (f.power_step && !(wanted && wanted.power_step)) stepDown = 0; // fix-364d: a newer press waiting keeps its own
+          if (low && !(wanted && wanted.power_step)) wanted = Object.assign({ power_step: 1 }, wanted);
+        } catch (e) { say(e.message); }
       }
       busy = false;
     };
@@ -360,13 +409,16 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
+  ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
-    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= 25) setState({ power_step: n }); return; } // power-steps
+    if (powerSteps) { const n = Math.round(parseFloat(ui.power.value)); if (n >= 1 && n <= O.stepTop(state, state.mode === 5)) { stepDown = arrows && n < state.power_step ? n : 0; setState({ power_step: n }); } return; } // power-steps, steps-30
     const w = parseFloat(ui.power.value); if (w > 0) setState({ power_dw: Math.round(w * 10) });
   };
   // rigctl.js: other programs through the app's rigctld server, keyed through the same PTT path as the button
-  window.pmrRig = { session: () => session, control: () => !!control(),
-    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; } };
+  window.pmrRig = { session: () => session, control: () => !!control(), sayPower,
+    ptt: on => { if (on) { pressPtt(); pttClient = true; } else releasePtt(); return !!(session && session.keep.held) === on; },
+    stop: () => { const sent = !!session && session.pttStop(); releasePtt(); return sent; } };   // a program's own unkey: the radio is told even when no key-up is held here
   window.pmrTune = { may: () => !!control(), set: f => setState(f), now: () => (state ? { hz: state.rx_hz, mode: state.mode } : null) };   // spots and tune links (spots-ui.js): only with control, never PTT
   ui.up.onclick = () => tune(1);
   ui.down.onclick = () => tune(-1);
@@ -507,6 +559,7 @@
     if (said) ui['ptt-why'].textContent = said;
   }
   txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
+  txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
   function oneStop() { txHub.stop(); releasePtt(); }
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
@@ -528,7 +581,7 @@
     txHub.report('ptt', !!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
     else {
-      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + (O.TX_CHECKS[p.txcheck] || O.TX_CHECKS_MORE[p.txcheck] || 'check ' + p.txcheck) + ').' : '.') : 'Not transmitting.';
+      ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + O.txCheckText(p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
   // Esc from any box; Space or Enter on #ptt or the panel's PTT key only ever stops what sends, and never keys
@@ -597,6 +650,8 @@
   const toneText = t => t ? (t / 10).toFixed(1) : '';
   function toneIn(t) { t = String(t).trim(); if (!t || t === '0') return 0; const v = Math.round(Number(t) * 10); return O.TONES.includes(v) ? v : NaN; }
   const label = c => C.inUse(c) ? (c.name ? c.name + ', ' : '') + M.mhz(c.rx_hz) + ' MHz ' + O.CHAN_MODES[c.mode || 0] : 'empty';
+  // sec-fixes-3: a list to check before a write says where a channel transmits too, the old beside the new
+  const becomes = (a, b) => { const more = C.changeText(a, b, chInfo); return label(a) + ' becomes ' + label(b) + (more ? ' (' + more + ')' : ''); };
   for (const t of O.TONES) ch.tones.append(new Option((t / 10).toFixed(1)));
   ch.fmode.add(new Option('any', ''));
   O.CHAN_MODES.forEach((m, i) => ch.fmode.add(new Option(m, i)));
@@ -627,7 +682,7 @@
       if (k === 'mode' || k === 'power') {
         el = document.createElement('select');
         if (k === 'mode') O.CHAN_MODES.forEach((m, n) => el.add(new Option(m, n)));
-        else C.powerOptions(chInfo).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
+        else C.powerOptions(chInfo, O.stepTop(state, c.mode === 5 || c.mode === 8)).forEach(([t, n]) => el.add(new Option(t, n))); // chan-steps: steps, or the model's watts
         el.value = k === 'mode' ? (c.mode === undefined ? 5 : c.mode) : C.steps(chInfo) ? (c.power_step === undefined ? 0 : c.power_step)
           : c.power === undefined ? '' : c.power;
       } else if (k === 'skip' || k === 'txoff') {
@@ -675,7 +730,7 @@
     try {
       const r = await C.readAll(session, i => { if (i % 50 === 0) chSay('Reading memory ' + i + '...'); });
       chProto = r.proto; chInfo = r.info; chStored = r.chans; chWork = r.chans.map(clone); chSel.clear(); chErrors([]);
-      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo);
+      ch['bulk-k'].querySelector('option[value="power"]').textContent = C.bulkPowerLabel(chInfo, O.stepTop(state, false));
       chShow();
       const used = chWork.filter(C.inUse).length;
       chSay(full() ? 'Read ' + chWork.length + ' channels, ' + used + ' in use. Edit in the table; Write changes sends only what changed.'
@@ -760,7 +815,7 @@
       if (!(s > 0)) { chSay('Type the step in kHz, such as 12.5.'); return; }
       f = { step_hz: s };
     } else {
-      f = C.bulkPower(v, chInfo); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
+      f = C.bulkPower(v, chInfo, O.stepTop(state, false)); // chan-steps: a step 1-25 on a radio in steps, else watts to the nearest level
       if (f.error) { chSay(f.error); return; }
     }
     if (f) for (const i of list) chWork[i] = clone(chWork[i]);
@@ -785,7 +840,7 @@
   ch.write.addEventListener('click', () => {
     const list = C.changed(chStored, chWork);
     showPlan('Writing sends these ' + list.length + ' channels to the radio:',
-      list.map(c => 'Channel ' + c.index + ': ' + label(chStored[c.index]) + ' becomes ' + label(c)), chWrite);
+      list.map(c => 'Channel ' + c.index + ': ' + becomes(chStored[c.index], c)), chWrite);
   });
   ch['plan-go'].addEventListener('click', async () => {
     if (!control()) { chSay('Ask for control first: writing channels changes the radio.'); return; }
@@ -815,7 +870,7 @@
     const file = ch.import.files[0];
     ch.import.value = '';
     if (!file) return;
-    const rows = C.parseCsv(await file.text(), chInfo), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
+    const rows = C.parseCsv(await file.text(), chInfo, state), good = rows.filter(r => r.chan), bad = rows.filter(r => r.error);
     for (const r of good) chWork[r.chan.index] = r.chan;
     chErrors(bad.map(r => 'Line ' + r.line + ': ' + r.error));
     chShow();
@@ -827,10 +882,11 @@
     ch.restore.value = '';
     if (!file) return;
     let plan;
-    try { plan = C.restorePlan(await file.text(), chStored, chRadio); } catch (e) { chSay(e.message); return; }
-    if (!plan.length) { chSay('The radio already holds what this backup holds: nothing to write.'); return; }
+    try { plan = C.restorePlan(await file.text(), chStored, chRadio, chInfo, state); } catch (e) { chSay(e.message); return; }
+    chErrors(plan.refused.map(r => 'Channel ' + r.index + ' stays as it is: ' + r.error));
+    if (!plan.length) { chSay(plan.refused.length ? 'Nothing to write: the backup\'s channels that differ were refused, listed with the reason.' : 'The radio already holds what this backup holds: nothing to write.'); return; }
     showPlan('Restoring this backup writes these ' + plan.length + ' channels; edits in the table not yet written are dropped:',
-      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + label(p.before) + ' becomes ' + label(p.after)), async () => {
+      plan.map(p => 'Channel ' + p.index + ', ' + p.what + ': ' + becomes(p.before, p.after)), async () => {
         chWork = chStored.map(clone);
         for (const p of plan) chWork[p.index] = Object.assign(clone(p.after), { index: p.index });
         await chWrite();

@@ -27,13 +27,22 @@ struct js8_station {
     struct js8_heard act[JS8_ACT_N]; int nact;
     struct js8_heard hb[JS8_HB_N];   int nhb;
     struct js8_mail inbox[JS8_INBOX_N]; int ninbox;
-    uint32_t inbox_refused;          /* full: the oldest are kept, and this counts the rest */
+    uint32_t inbox_dropped;          /* full: the oldest message goes, counted here */
     int64_t last_hb_ms;
 };
 void js8_station_init(struct js8_station *st, const char *mycall, const char *mygrid);
 /* a joined message heard at t_ms; 1 with a reply text in reply when an
  * automatic reply is set for it, else 0 */
 int  js8_station_heard(struct js8_station *st, const struct js8_msg *m, int64_t t_ms, char *reply, size_t rmax);
+/* whom an automatic reply went to in the last 5 minutes (sec-fixes-1). Kept apart from the station, which every
+ * start of JS8 clears. ok: no reply went to call in that time and there is room to remember one; a full table
+ * says no, and forgets nobody early. sent: one goes to call now. ms: a tick that only goes on. The operator's
+ * own sends never ask. Kept by base call: K1ABC, K1ABC/P and VE3/K1ABC are one station (aram-407-fw). */
+#define JS8_REPLIED_N  16
+#define JS8_REPLIED_MS 300000u
+struct js8_replied { struct { char call[JS8_CALL_LEN]; uint32_t ms; } b[JS8_REPLIED_N]; };
+bool js8_reply_ok(struct js8_replied *r, const char *call, uint32_t ms);
+void js8_reply_sent(struct js8_replied *r, const char *call, uint32_t ms);
 /* 1 with the heartbeat's frame when one is due and set, else 0 */
 int  js8_station_hb_due(struct js8_station *st, int64_t t_ms, struct js8_air *a);
 #endif

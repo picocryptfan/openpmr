@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="script-src 'self'; worker-src 'self' blob:; connect-src https://celestrak.org https://api.pota.app https://spots.wwff.co https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; font-src 'none'; frame-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+<script src="framed.js"></script>
 <title>OpenPMR</title>
 <style>
 /* Warm paper and ink, with one accent: the amber of an old receiver's dial lamp. It marks the
@@ -287,6 +288,12 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 .view .controls label { flex-direction: row; font-size: inherit; color: inherit; }
 .view dl.gps-now { display: grid; grid-template-columns: min(11rem, 40%) minmax(0, 1fr); column-gap: var(--s3); row-gap: var(--s2); }
 .view dl.gps-now dd { margin: 0; }
+/* the tuner's T, as the radio's strip shows it: off dim, on in ink, matched green, failed grey, tuning in the accent */
+#tun-t { font-family: var(--mono); padding: 0 var(--s2); border: 1px solid var(--line); border-radius: 3px; }
+#tun-t[data-t="off"], #tun-t[data-t="unknown"] { color: var(--muted); opacity: 0.6; }
+#tun-t[data-t="matched"] { color: var(--ok); border-color: var(--ok); }
+#tun-t[data-t="failed"] { color: var(--muted); }
+#tun-t[data-t="tuning"] { color: var(--accent); border-color: var(--accent); }
 #dsp-ctl { border: 0; padding: 0; margin: 0; min-width: 0; }
 #dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
 /* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
@@ -939,6 +946,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </section>
 </div>
 <p id="status" role="status" aria-live="polite">Not connected.</p>
+<p id="rescue" hidden><span id="rescue-say"></span> <button id="rescue-start" type="button">Start now</button></p>
 <p id="drops" class="hint" hidden></p>
 <p id="secure" class="hint" hidden></p>
 
@@ -1100,6 +1108,16 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
   <div id="pn-keys"></div>
   <div class="row" id="pn-turn" hidden><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
+</section>
+<section id="tuner" aria-label="Antenna tuner" hidden>
+  <h2>Antenna tuner</h2>
+  <p id="tun-note" role="status" aria-live="polite"></p>
+  <p class="tun-now">T <strong id="tun-t" data-t="unknown" aria-live="polite">-</strong></p>
+  <label><input type="checkbox" id="tun-on" disabled> Tuner on</label>
+  <dl class="gps-now"><dt>Relays</dt><dd id="tun-state">-</dd><dt>Band</dt><dd id="tun-band">-</dd>
+    <dt>Last SWR</dt><dd id="tun-swr">-</dd><dt>Readings</dt><dd id="tun-reads">-</dd>
+    <dt>Last tune ended</dt><dd id="tun-end">-</dd><dt>Accepts SWR up to</dt><dd id="tun-accept">-</dd></dl>
+  <p class="hint">To tune, hold TUNE on the radio. The app can't start a tune: the link has no message for it yet.</p>
 </section>
 </div>
 
@@ -1527,7 +1545,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <div id="set-plan" hidden>
     <p id="set-plan-text"></p>
     <ul id="set-plan-list"></ul>
-    <label><input id="set-plan-tx" type="checkbox"> Set the TX settings too</label>
+    <label><input id="set-plan-tx" type="checkbox"> Tick the other TX settings too</label>
     <button id="set-plan-go" class="main">Set on the radio</button>
     <button id="set-plan-cancel">Cancel</button>
   </div>
@@ -1592,6 +1610,14 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <section id="no-secure" class="notice" hidden>
   <p>The browser doesn't treat this page as a secure context, so Web Serial is off. Open it from disk (a <code>file://</code> address) or from <code>http://localhost</code>.</p>
 </section>
+<section id="report" aria-label="A report for the developers">
+  <h3>If something went wrong</h3>
+  <p class="hint">This saves a small text file from the connected radio, for you to attach to a bug report. The page sends it nowhere.</p>
+  <p class="hint">In it: the firmware's name and the radio's model; why the radio last restarted, how long it has been on and the last crash; the last transmission's length, power step, watts, SWR, temperatures, supply voltage and frequency to the whole MHz; the screen's and buttons' counters; the receiver's mode, AGC, noise blanker and filter width; how full the settings memory is; and the time you saved it. There is no calibration, callsign, position or keys in it.</p>
+  <div class="row"><button id="report-save" type="button">Save a report for the developers</button></div>
+  <p id="report-say" role="status" aria-live="polite"></p>
+</section>
+<p class="hint">OpenPMR is free software, GPLv3 or later. The JS8 word list is from <a href="https://github.com/js8call/js8call" target="_blank" rel="noopener">JS8Call</a>, © 2018 Jordan Sherer, GPLv3 or later.</p>
 </section>
 </div>
 
@@ -1684,8 +1710,6 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <p id="stick-say" role="status" aria-live="polite"></p>
     <div class="row">
       <button id="stick-write" type="button" class="main" hidden></button>
-      <button id="stick-yes" type="button" hidden>Yes, erase and format it</button>
-      <button id="stick-no" type="button" hidden>No, leave it</button>
     </div>
     <ol id="stick-next" hidden></ol>
   </div>
@@ -1785,6 +1809,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="rigctl.js"></script>
 <script src="settings-ui.js"></script>
 <script src="tuner-mem-ui.js"></script>
+<script src="devreport.js"></script>
 <script src="ft8-ui.js"></script>
 <script src="js8-ui.js"></script>
 <script src="decoders-ui.js"></script>
@@ -1792,6 +1817,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="gps-ui.js"></script>
 <script src="noise.js"></script>
 <script src="noise-ui.js"></script>
+<script src="tuner.js"></script>
+<script src="tuner-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="text-ui.js"></script>

@@ -36,7 +36,7 @@
  * no row in the band table: step 1, fix-133-10), keyed through the radio's normal key-up (txprotect
  * included); the SWR trip acts only over the board's tune limit (tun_swr_trip_held).  Relays move only unkeyed
  * (tune-power): each new set drops the key, moves, settles, keys again and reads.
- * Any trip, the stop key, PTT, power not the tune's step, the radio leaving TX in
+ * Any trip, a refused key-up (never asked again), the stop key, PTT, power not the tune's step, the radio leaving TX in
  * a reading, the step limit, the time limit (the tune's whole time, relay busy
  * time included) or TOT (its keyed time) ends the tune; it then bypasses unless the best so far is within
  * the accept limit and the end was a limit (steps or time). */
@@ -100,6 +100,9 @@ typedef struct {
     uint16_t reach_ppm;             /* a stored match holds within this of its frequency (tuner-memory: radio row 1 sets it) */
     uint8_t  tune_step[TUN_BANDS];  /* tune-power: per band (tun_band), the lowest power step measured to give our meter's
                                      * TUN_MIN_CALC_W; 0 no row: a tune there keys at step 1 (fix-133-10) */
+    uint8_t  floor_variant, floor_range;   /* fix-364: the board variant and the stock's power range tune_step was
+                                     * read on: tune_step is the floor there only (tun_floor_step) */
+    uint8_t  tune_dw[TUN_BANDS];    /* fix-364: the owner's watt meter at tune_step, 0.1 W */
     const tun_rlymap_t *rly;        /* fix-26-5: the relays' coil codes, groups and start; NULL: none driven */
 } tun_layout_t;
 
@@ -177,6 +180,7 @@ typedef struct {
     uint32_t      busy_ms;          /* tune-timestop: time passed with relays moving (dt_ms 0 then): the tune's time and keyed time only */
     _Bool         stop_key, ptt;    /* pressed since the last tick */
     _Bool         keyed;            /* the radio is in TX now */
+    _Bool         key_refused;      /* refusal-ends-tune: the glue asked for the key-up and TX didn't come up: ends (TUN_RES_UNKEYED) */
     _Bool         power_is_lowest;  /* the power is the tune's step (tun_tune_step; the lowest without data) */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
     uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
@@ -242,6 +246,7 @@ typedef struct {
     uint32_t      auto_hz;
     uint8_t       auto_run;         /* results in a row over the auto setting, this key-up */
     uint8_t       auto_run_band;    /* the band of that run */
+    uint8_t       auto_held;        /* tune-arms-auto: this key-up never starts an auto tune */
     uint8_t       failed;           /* the last tune ended with no match (the stock's grey T) */
 } tun_t;
 
@@ -255,6 +260,19 @@ void         tun_init(tun_t *t, const tun_layout_t *lay, const tun_cfg_t *c, con
 uint8_t      tun_band(uint32_t hz);                 /* TUN_NO_BAND outside the bands */
 uint8_t      tun_tune_step(const tun_layout_t *lay, uint32_t hz);   /* tune-power: the tune's power step, 1 without data */
 _Bool        tun_tune_step_known(const tun_layout_t *lay, uint32_t hz);   /* fix-133-tune: a measured step for hz's band */
+/* tuner-floor: the lowest power step the tuner can work with at hz: tune_step, the one table (a band's reading goes
+ * there, with tune_dw's). 0, no floor: not measured, another board variant or power range than the one read, or (fix-364)
+ * a step that gives more than the user's Watt protection, watt_w. */
+uint8_t      tun_floor_step(const tun_layout_t *lay, uint8_t variant, uint8_t range, uint8_t watt_w, uint32_t hz);
+/* fix-364c: the Watt protection (whole watts) the band's tune step needs when the limit, watt_w, is under what that step
+ * gave (tune_dw); 0: it fits, or no reading there. The figures are one radio's; on another board or range its own watts
+ * are not known, so they stand in there too. */
+uint8_t      tun_tune_needs_w(const tun_layout_t *lay, uint8_t watt_w, uint32_t hz);
+/* The step in use for a kept step set (0 not in steps): raised to the floor, then held to a protection's cap (0 none),
+ * which always wins. */
+uint8_t      tun_floor_use(uint8_t floor, uint8_t set, uint8_t cap);
+/* What a step under the floor costs, for the screen; NULL at the floor or over it, or with no floor. */
+const char  *tun_floor_note(uint8_t floor, uint8_t step);
 tun_result_t tun_start(tun_t *t, uint32_t hz);      /* TUN_RES_NONE: started */
 tun_result_t tun_start_check(tun_t *t, uint32_t hz);   /* fix-133-3: tun_start's refusals, nothing started or moved
                                                           (only tun_t.refused set): TUN_RES_NONE, it would start */
@@ -270,8 +288,11 @@ _Bool        tun_trim_applies(const tun_t *t, _Bool keyed);
  * at least TUN_MIN_CALC_W forward; a result under either, or TUN_SWR_FAILED,
  * starts the run again.  The glue starts the tune after the unkey. */
 _Bool        tun_auto_want(tun_t *t, uint32_t hz, float fwd_w, uint16_t swr_x100);
-/* A key-up (the glue calls it in RX): the auto trigger's run starts again. */
+/* A key-up (the glue calls it in RX): the auto trigger's run starts again, and a hold ends. */
 void         tun_auto_restart(tun_t *t);
+/* tune-arms-auto: this key-up came from CAT, the app, a digital mode or the beacon: tun_auto_want
+ * says no until tun_auto_restart. */
+void         tun_auto_hold(tun_t *t);
 uint32_t     tun_pattern(const tun_layout_t *lay, uint8_t side, uint8_t l_mask, uint8_t c_mask);
 _Bool        tun_decode(const tun_layout_t *lay, uint32_t relays, uint8_t *side,
                         uint8_t *l_mask, uint8_t *c_mask);   /* 0: bypassed */
@@ -324,12 +345,38 @@ tun_key_t    tun_key(const tun_t *t, const tun_key_in_t *k, int is_long, uint32_
 const char  *tun_key_text(tun_key_t k);
 /* The main view's T, as the stock's: off dim grey, on white, matched (state 1) green, a failed
  * tune grey; none with no tuner. */
-typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED } tun_icon_t;
+typedef enum { TUN_ICON_NONE, TUN_ICON_OFF, TUN_ICON_ON, TUN_ICON_MATCHED, TUN_ICON_FAILED, TUN_ICON_KEYED } tun_icon_t;
 tun_icon_t   tun_icon(const tun_t *t, int on);
+/* As tun_icon, and keyed 1 while a tune or SWR sweep carrier is keyed (the stock's ts+0x142, UHSDR's
+ * ts.tune, in TX): TUN_ICON_KEYED whatever on is, as the stock's 0x08050d00 (tune-ui); none with no tuner. */
+tun_icon_t   tun_icon_tx(const tun_t *t, int on, int keyed);
 /* 1 while a tune runs: txprotect's swr_tune.  The stock skips its SWR trip for the whole tune; ours
  * trips only over the board's tune limit (txpr_board_t.swr_tune_max, fix-133-tune), its count kept
  * across the tune's key-ups.  The TX timer and every other protection still hold. */
 _Bool        tun_swr_trip_held(const tun_t *t);
+
+/* ---- the tune carrier's mode (the stock's key helper, docs/stock-firmware.md tuner bullet) ----
+ * The stock saves the mode, sets CW for the tune carrier and puts the mode back after it.  The glue
+ * takes the radio's mode here before the tune's TX check (so the check is CW's), sets what take
+ * returns, and gives it back at every end: done, failed, refused, stopped, a protection trip, and
+ * the power-off save (so the next start-up has the user's mode).  mode and digital are the glue's
+ * own numbers; filter 0 is the mode's own (last used) filter. */
+typedef struct { uint8_t mode, cw_lsb, digi_lsb, digital; uint16_t filter; uint32_t dial_hz; } tun_radio_t;
+typedef struct { tun_radio_t saved; uint8_t held, cw; } tun_modekeep_t;
+/* At the tune's start: saves *now; the mode is left as it is until the key-up (no gap in CW while in
+ * receive, for PTT or FT8's restore to act in). */
+void         tun_mode_arm(tun_modekeep_t *k, const tun_radio_t *now);
+/* In the key-up's own tick, the relays settled: 1, *set is cw_mode at the same dial, the sidebands and
+ * digital mode as they are, the CW mode's own filter (set it, then key).  0: CW is set already, *set
+ * untouched.  -1: not armed, or the dial, band, mode, sides or filter moved since the arm: no key-up,
+ * the keeper is empty and nothing needs putting back. */
+int          tun_mode_take(tun_modekeep_t *k, const tun_radio_t *now, uint8_t cw_mode, tun_radio_t *set);
+/* 1 once per take: *back is the saved radio.  0 when CW was never set.  The keeper is empty after. */
+int          tun_mode_give(tun_modekeep_t *k, tun_radio_t *back);
+/* 1 while the tune's CW is set: PTT is refused, FT8's restore waits. */
+int          tun_mode_cw_held(const tun_modekeep_t *k);
+/* 1 when a tune's end must drop the PTT request: the PTT or paddle press that stopped it keys nothing after. */
+int          tun_end_drops_ptt(tun_result_t r);
 
 /* ---- the relay planner (the glue drives the expanders) ----------------------
  * A model's latching relays, from its layout's row (tun_rlymap_t; fix-26-5).  The PMR-171's: 20, two coil codes

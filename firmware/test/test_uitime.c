@@ -41,6 +41,33 @@ int main(void)
     CHECK(uitime_stall(&s, 3200u, c, UITIME_STALL_MS, UITIME_STALL_RETRY_MS));   /* still 100 ms after 3100 */
 
     /* settings saved on change (parity-fix-2) */
+    /* fix-349-3: a save asked for: at once when it may run, held while keyed, changed or not, until one goes through */
+    {
+        uitime_save_t a = {0};
+        uitime_save_ask(&a);                                        /* before the first look: a change made at start-up */
+        CHECK(!uitime_save_due(&a, 500u, 7u, 0) && a.asked);        /* not in RX: held */
+        CHECK(uitime_save_due(&a, 1000u, 7u, 1));
+        uitime_save_done(&a, 1000u, 0);                             /* failed: again after the retry time, not each look */
+        CHECK(!uitime_save_due(&a, 1500u, 7u, 1) && a.asked);
+        CHECK(!uitime_save_due(&a, 1000u + UITIME_SAVE_RETRY_MS - 1u, 7u, 1));
+        CHECK(uitime_save_due(&a, 1000u + UITIME_SAVE_RETRY_MS, 7u, 1));
+        uitime_save_done(&a, 1000u + UITIME_SAVE_RETRY_MS, 1);
+        CHECK(!a.asked && !uitime_save_due(&a, 200000u, 7u, 1));    /* done: the 10 s rule again */
+        CHECK(!uitime_save_due(&a, 200500u, 8u, 1) && !uitime_save_due(&a, 201000u, 8u, 1));
+        uitime_save_ask(&a);
+        CHECK(uitime_save_due(&a, 201500u, 8u, 1));
+        uitime_save_t b = {0};
+        uitime_save_ask(&b);
+        CHECK(uitime_save_due(&b, 500u, 7u, 1));                    /* asked, the first look in RX */
+        /* review-next-image L3: asked for and skipped or failed, then the knob turned: no try at each look */
+        uitime_save_done(&b, 500u, 0);
+        unsigned tries = 0;
+        for (uint32_t t = 1000u; t < 500u + UITIME_SAVE_RETRY_MS; t += 500u) tries += uitime_save_due(&b, t, t, 1);
+        CHECK(tries == 0);
+        CHECK(uitime_save_due(&b, 500u + UITIME_SAVE_RETRY_MS, 9u, 1));
+        uitime_save_done(&b, 500u + UITIME_SAVE_RETRY_MS, 1);
+        CHECK(!b.asked && b.saved == 9u);
+    }
     uitime_save_t sv = {0};
     const uint32_t h0 = uitime_hash(2166136261u, "abc", 3u), h1 = uitime_hash(2166136261u, "abd", 3u);
     CHECK(h0 != h1);

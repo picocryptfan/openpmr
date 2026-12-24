@@ -43,6 +43,7 @@ enum bt_family {
 #define BT_MIC_PROMPT_MS 60000u /* an unanswered prompt refuses                  */
 #define BT_MIC_GUARD_MS  300u   /* a key press must begin this long after the drawing */
 #define BT_MIC_REFUSE_MS 10000u /* after a refusal, presses are dropped this long */
+#define BT_NEAR_BYTES    600u   /* after an error on the line: the glue's ring (512) and a link line, whole */
 #define BT_TX_WAIT_MS    500u   /* a key-up not seen in TX by then was refused   */
 enum bt_mic_ok { BT_MIC_ASK = 0, BT_MIC_ASKED, BT_MIC_ALLOWED };
 
@@ -83,7 +84,7 @@ typedef struct {
     int  (*feed_oproto)(void *u, uint8_t b); /* 1 while its decoder is in a frame */
     int  (*feed_cat)(void *u, uint8_t b);    /* 1 while the A5 parser is in a frame */
     void *u;
-    int  (*in_tx)(void *u);          /* 1 while the radio is in TX            */
+    int  (*in_tx)(void *u);          /* 1 in TX, or while the radio holds the key-up's request */
     int  (*feed_kiss)(void *u, uint8_t b);   /* KISS: 1 in a frame, 0 it ended, -1 not KISS's */
 } bt_ops_t;
 
@@ -97,7 +98,13 @@ typedef struct {
     uint8_t link;              /* the module reported a connection               */
     uint8_t keyed;             /* the mic frame keyed the radio                  */
     uint8_t saw_tx;            /* TX seen since that key-up                      */
+    uint8_t need_rel;          /* an unkey the mic didn't ask for (a trip, a refusal, the time-out):
+                                  a press keys nothing until a release frame, as opctl's need_off */
     uint8_t rel_n;             /* bytes of 04 00 01 seen, in any frame           */
+    uint8_t line_at[4];        /* bytes of each of the module's link lines seen, in any frame */
+    uint8_t tail[17];          /* the last bytes, as long as the longest of those lines */
+    uint16_t near;             /* bytes left in which a line with one byte wrong or lost is one too */
+    uint8_t ended;             /* one of them came: what the last device keyed ends (the glue clears it) */
     uint8_t mic_ok;            /* enum bt_mic_ok: the owner's answer this connection */
     uint8_t shown, refused;    /* the prompt drawn; a refusal's window open      */
     uint8_t split;             /* who holds the stream (btmod.c)                 */
@@ -109,6 +116,7 @@ typedef struct {
     char line[BT_LINE_MAX]; uint8_t line_n;
     uint32_t t_cmd, t_mic, t_key, tot_ms;
     uint32_t t_ask, t_shown, t_refused;
+    uint32_t t_now;            /* bt_rx's time, for a frame its decoder runs (bt_allowed) */
 } bt_t;
 
 /* Boot: the route out (off at boot), the probe starts at the next poll. */
@@ -129,6 +137,12 @@ void bt_set_music_volume(bt_t *b, uint8_t v);
 int  bt_music(bt_t *b, int open);
 /* The link dropped (the glue's own sign, a line error or the port closing). */
 void bt_link_lost(bt_t *b);
+/* The UART flagged a byte (a framing error or noise), told before that byte's bt_rx. One such byte ends nothing by
+ * itself: a good link has them too. But it may have hit the module's link line, so for BT_NEAR_BYTES a line with one
+ * byte wrong or lost ends the allow as the whole line does. */
+void bt_line_error(bt_t *b);
+/* Bytes went missing uncounted, or errors came together: the link line may have been among them, so it counts as read. */
+void bt_line_broken(bt_t *b);
 
 /* The mic PTT ends and needs the owner's accept again (our protocol's Bluetooth
  * port closed by the 5 s silence rule, a new connection). */
@@ -140,6 +154,11 @@ void bt_mic_drop(bt_t *b);
 int  bt_mic_asking(const bt_t *b);
 void bt_mic_shown(bt_t *b, uint32_t now_ms);
 int  bt_mic_answer(bt_t *b, int allow, uint32_t press_ms, int hold, uint32_t now_ms);
+
+/* bt-cat-ask: the same accept, for a CAT or KISS frame from this connection that changes or sends something,
+ * asked by its decoder from inside bt_rx: 1 allowed; 0 not, and the prompt goes up as for the mic's press.
+ * The receive-only image asks too: such a frame can tune or switch off. */
+int  bt_allowed(bt_t *b);
 
 uint8_t bt_family(const bt_t *b);
 

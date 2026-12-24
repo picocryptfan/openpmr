@@ -4,8 +4,8 @@
 
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXP_REFUSED_NO_CALIB + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
-_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_REASON_COUNT,
-               "every TX protection reason has its txr reason");
+_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_PA_DUTY + 1 == TXPR_REASON_COUNT,
+               "every TX protection reason has its txr reason (pa-derate: TXPR_PA_DUTY's is TXR_PA_DUTY)");
 
 static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_NONE]            = { "", 0 },
@@ -57,7 +57,14 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_TUNER_WAIT]      = { "TX off: tuner relays busy", 1 },
     [TXR_TUNER_RELAYS]    = { "TX off: tuner relays unknown", 1 },
     [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
+    [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
+    [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
+    [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
+    [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
+    [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
+    [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
 };
+_Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
 txr_reason_t txr_from_txp(txp_result_t r)
 {
@@ -66,7 +73,9 @@ txr_reason_t txr_from_txp(txp_result_t r)
 
 txr_reason_t txr_from_txpr(txpr_reason_t r)
 {
-    return (r > TXPR_OK && r < TXPR_REASON_COUNT) ? (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1) : TXR_NONE;
+    if (r > TXPR_OK && r <= TXPR_WATT_HIGH)
+        return (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1);
+    return r == TXPR_PA_DUTY ? TXR_PA_DUTY : TXR_NONE;   /* pa-derate: 33-47 are full, so it takes 66 */
 }
 
 const char *txr_text(txr_reason_t r)
@@ -78,8 +87,12 @@ uint8_t txr_wire(txr_reason_t r)
 {
     if (r <= TXR_NONE || r >= TXR_COUNT)
         return 0;
+    if (!tab[r].text)
+        return 0;   /* a gap, a code another branch holds */
     if (r <= TXR_NO_CALIB)
         return (uint8_t)r;
+    if (!tab[r].text)
+        return 0;   /* fix-328: a gap, a code another branch holds */
     if (r <= TXR_WATT_HIGH)
         return (uint8_t)(TXR_WIRE_PROTECT + 1u + (unsigned)(r - TXR_VSWR_HIGH));
     return (uint8_t)(TXR_WIRE_OTHER + (unsigned)(r - TXR_FM_OPEN));
@@ -88,4 +101,19 @@ uint8_t txr_wire(txr_reason_t r)
 int txr_screen(txr_reason_t r)
 {
     return ((unsigned)r < TXR_COUNT) ? tab[r].screen : 0;
+}
+
+int txr_keyed(const txr_keyed_t *k)
+{
+    return k->tx || k->ptt_req || k->cat_ptt || k->link_ptt || k->bt_ptt || k->vox || k->keyer || k->tune;
+}
+
+int txr_mode_busy(int keyed, unsigned want, unsigned now)
+{
+    return keyed && want != 0u && want != now;
+}
+
+int txr_band_busy(int keyed, int same_band)
+{
+    return keyed && !same_band;
 }

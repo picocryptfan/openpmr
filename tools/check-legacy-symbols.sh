@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Fails when a symbol named in tools/legacy-symbols.txt is linked into the PMR-171 image: old UHSDR
 # code we removed must not come back by any route (a merge that drops an #ifdef, a new call from
-# glue, a file put back in the build). Names are matched whole, after dropping a GCC/LTO suffix
+# glue, a file put back in the build), nor the C library's strtod and double pow, log and log10
+# (their last part, L1). Names are matched whole, after dropping a GCC/LTO suffix
 # (.lto_priv.0, .part.0, .isra.0, .constprop.0), so a static that LTO renamed is still caught.
 # Usage: tools/check-legacy-symbols.sh ELF [LIST]. PMR171_CHECK_NM overrides nm (for its own test).
 set -u -o pipefail
@@ -16,8 +17,8 @@ bad=$(awk 'NR==FNR { w[$1] = 1; next } { s = $1; sub(/(\.(lto_priv|part|isra|con
       <(printf '%s\n' "$want") <(printf '%s\n' "$names") | sort -u)
 n=$(printf '%s\n' "$want" | grep -c .)
 if [ -n "$bad" ]; then
-  echo "legacy check FAIL: $(printf '%s\n' "$bad" | grep -c .) of the $n listed old UHSDR symbols are linked:"
+  echo "legacy check FAIL: $(printf '%s\n' "$bad" | grep -c .) of the $n listed symbols are linked:"
   printf '%s\n' "$bad" | head -40 | sed 's/^/  /'
   exit 1
 fi
-echo "legacy check ok: none of the $n listed old UHSDR symbols is linked"
+echo "legacy check ok: none of the $n listed symbols is linked"

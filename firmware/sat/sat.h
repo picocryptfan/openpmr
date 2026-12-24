@@ -43,6 +43,10 @@ struct sat_sgp4 {
            xlcof, xmcof, nodecf;
 };
 
+/* A number as strtod reads it, for [+-]digits[.digits] of 15 digits or fewer (the widest field has 12): the
+ * same double to the last bit, and the same end. *end is the first character not read, s itself when there is no
+ * number. No spaces, exponent, hex, inf or nan, and it stops at a 16th digit. Not strtod: 7.7 KB of flash. */
+double sat_num(const char *s, const char **end);
 /* the checksum digit of a line's first 68 columns (digits summed, '-' as 1, mod 10) */
 int sat_tle_sum(const char *line);
 /* both lines, NUL-terminated, 69 columns (a trailing CR or LF allowed); 0 or a sat_err */

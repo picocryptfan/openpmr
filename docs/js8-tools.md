@@ -68,3 +68,19 @@ JS8-Tactical is an Android app in Kotlin and C++; our app is JavaScript, so its 
 6. `upstream-check` (Sonnet, 15): the pin file, `tools/upstream-check.sh`, credits in README and About.
 7. `subspace-study` (Opus xhigh, 40): read their whitepaper, protocol comparison, JTTY reference and API extensions; the frame layouts of HAIL, ARQ, routes; cost of the FT2 decoder on the radio against the app; a design.
 8. Subspace build: sized by job 7.
+
+## Measuring our decoder
+`tools/js8/rx_truth.py` runs JS8Call's own decoder (built from the submodule, without its screens) and ours over the same recording, or over a synthetic mix at known SNRs, and prints how many frames each found. Its help text has the options. It needs Qt 6 Core, FFTW and Boost's headers on the computer; what was received stays in the work folder, which must be in no git work tree and open to you only. JS8Call's reported SNR and the SNR of the mix are different scales: at -15 dB in 2500 Hz of white noise JS8Call reports about -22, ours about -18.
+
+What it and a second harness measured on the computer on 23 Dec 2026, against JS8Call's decoder at the same depth, on steady frames in white noise:
+- **Normal:** half the frames are found at -19.4 dB, JS8Call's at -19.5 dB, ours before #370 at -18.9 dB. With two paths 1 ms apart and 0.5 Hz of spread: -16.9, -16.6 and -15.8 dB.
+- **Slow:** about 1 dB behind JS8Call before its own window (the first figure, 1.5 to 2 dB, came from 50 frames a cell). Slow has one spectrogram bin a tone, as two don't fit the RAM. The window of 0.75 - 0.25 cos gives back a little under 0.3 dB: of 750 frames at -22, -21.5 and -21 dB, 223, 355 and 481 found, against 154, 281 and 413.
+- **Fast:** ours found more than JS8Call's (102 of 150 at -17 dB, against 59), so there JS8Call is a comparison, not the truth.
+- **False frames:** none, from either, in an hour of noise.
+
+### Slots lost, and a full band
+The radio stamps its audio to the millisecond, and Fast and Turbo have a row for every sample of their slot. A slot that began a millisecond into its first block never filled, so about 4 slots in 10 were lost, and no counter showed it. The engine now counts samples from the slot's start and puts each row at its own time, as FT8 and FT4 do. Samples that never came are silence, and a slot missing more than a tenth of them is given up. A slot keeps the clock it started with, so a small clock step or midnight loses none.
+
+`tools/swd/run.py diag` prints the slots since the submode was turned on, those decoded, and those lost with their cause: TX, late, dropped (the last decode ran on), short (samples missing, or a new clock) and no sample at all. The lost count is what is left over, so a cause nobody thought of shows as "no reason".
+
+The candidate list holds 250, where 60 let a full band's strong frames keep the weak ones out. On the radio Normal then takes 261,776 of the mode arena's 262,128 bytes, so 352 are left. A build that doesn't fit stops.

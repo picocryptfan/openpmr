@@ -277,7 +277,13 @@ void Pmr171Hop_FrameRx(const uint8_t *f, uint16_t n)
 {
     if (!running || run.ch != rdv) return;      /* receive only: bursts heard on the rendezvous channel */
     const uint64_t now = Pmr171Crypt_TickUs();
+    /* The tag's HMAC runs on a copy, interrupts on. Only the main loop writes the clock (here, TIME_SET, the RTC,
+     * Pmr171Hop_Changed) and the retune interrupt only reads it, so the clock can't change between the copy and its
+     * return; interrupts are off for the return, so that interrupt never reads half of it. A write from an
+     * interrupt, should one come (a GPS pulse), would be lost here: it must go through the main loop. */
+    hs_clock_t c = *run.clk;
+    (void)hs_burst_rx(&c, rkey, kid, f, n, now);
     __disable_irq();
-    (void)hs_burst_rx(run.clk, rkey, kid, f, n, now);
+    *run.clk = c;
     __enable_irq();
 }

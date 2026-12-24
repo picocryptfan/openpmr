@@ -30,6 +30,7 @@ enum decrx_mode { DECRX_OFF = 0, DECRX_NAVTEX = 1, DECRX_DSC_HF = 2, DECRX_DSC_V
 enum { DECRX_DEC_NAVTEX = 1, DECRX_DEC_DSC = 2, DECRX_DEC_HELL = 3 };
 /* an AX.25 frame: not a DECODE but the payload of PACKET (0x98): u8 port (0 RF), u8 flags, the frame without its FCS */
 #define DECRX_DEC_PACKET 0x98u
+#define DECRX_PKT_LOW_FEC 0x02u         /* PACKET record flags (b[1]): IL2P at the lower FEC level; stays on the radio */
 #define DECRX_APRS_LINE 64u             /* characters of a frame's screen line, SRC>DEST,PATH:info cut to fit */
 enum { DECRX_K_TEXT = 0, DECRX_K_MSG_START = 1, DECRX_K_MSG_END = 2, DECRX_K_DSC_CALL = 3, DECRX_K_HELL = 4 };
 #define DECRX_TEXT_MAX  64u             /* characters a text record */
@@ -91,6 +92,8 @@ void decrx_navtex_ev(void *user, enum navtex_ev ev, char c, const struct navtex_
 void decrx_dsc_call(void *user, const struct dsc_call *c);
 void decrx_hell_col(void *user, uint32_t col, const uint8_t px[HELL_ROWS]);
 void decrx_packet_frame(void *user, const uint8_t *frame, size_t len);   /* FCS checked and cut */
+/* the same from pk_rx (pk_frame_cb): PK_RX_LOW_FEC marks the record and starts its line "[low FEC] " */
+void decrx_packet_rx(void *user, const uint8_t *frame, size_t len, unsigned flags);
 /* "SRC>DEST,PATH:info", unprintable bytes as dots, cut to max - 1; NUL ended, its length */
 size_t decrx_aprs_line(const struct ax25_frame *f, char *out, size_t max);
 #endif

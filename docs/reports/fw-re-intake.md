@@ -1,6 +1,6 @@
 # fw-re-intake: a collaborating project's TX findings, checked against ours (15 Dec 2026)
 
-Source: a TX hand-off written for us on 15 Dec 2026 by Aram (aramder), author of the PMR-171 teardown credited in README.md, shared privately, read the same day. Their unit, their V3.7.2 image; ours runs V3.7.6 (`docs/tx-power-plan.md:40`). Labels are theirs: M measured, D disassembly, T teardown, I inference. Ours as file:line at 23936cf4; HWR `docs/hardware-reference.md`, HUR `docs/hardware-unknowns.md`.
+Source: a TX hand-off written for us on 15 Dec 2026 by Aram (aramder), author of the PMR-171 teardown credited in README.md, shared privately, read the same day. Their unit, their V3.7.2 image; ours runs V3.7.2 (`docs/tx-power-plan.md:40`) (corrected 23 Dec 2026: the backup is V3.7.2). Labels are theirs: M measured, D disassembly, T teardown, I inference. Ours as file:line at 23936cf4; HWR `docs/hardware-reference.md`, HUR `docs/hardware-unknowns.md`.
 
 | # | Their point (label) | Ours | Verdict |
 |---|---|---|---|

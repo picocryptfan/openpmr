@@ -32,6 +32,22 @@ int main(void)
     CHECK(b.model == 6 && b.a == 2 && rfp_board_known(&b));
     CHECK(rfp_board_name(&b) && strcmp(rfp_board_name(&b), "PMR-171") == 0);
     CHECK(rfp_board_row_count == 1);
+    /* About's board line (known issue 25): the matched row's name and its variant A, from the
+     * board the power tables use, never a fixed hardware version; nothing for a board not settled */
+    {
+        char lab[40];
+        rfp_board_t u = { RFP_BOARD_UNKNOWN, RFP_BOARD_UNKNOWN }, other = { 6u, 3u };
+        CHECK(rfp_board_label(&b, lab, sizeof lab) == strlen("PMR-171, board variant A 2"));
+        CHECK(strcmp(lab, "PMR-171, board variant A 2") == 0);
+        CHECK(rfp_board_label(&b, lab, 8) == 0 && lab[0] == '\0');   /* too small: nothing cut short */
+        strcpy(lab, "x");
+        CHECK(rfp_board_label(&u, lab, sizeof lab) == 0 && lab[0] == '\0');
+        strcpy(lab, "x");
+        CHECK(rfp_board_label(&other, lab, sizeof lab) == 0 && lab[0] == '\0');   /* no row for A 3 */
+        strcpy(lab, "x");
+        CHECK(rfp_board_label(NULL, lab, sizeof lab) == 0 && lab[0] == '\0');
+        CHECK(rfp_board_label(&b, NULL, 0) == 0);
+    }
     /* every other A and expander mask: unknown */
     for (unsigned a = 0; a < 256; a++)
         for (unsigned m = 0; m < 256; m++) {
@@ -103,6 +119,18 @@ int main(void)
         CHECK(rfp_board_mismatch(NULL) == 0 && rfp_board_apply(NULL, RFP_ASK_IS171, &b) == 0 && is_unknown(&b));
         CHECK(rfp_board_apply(&q, RFP_ASK_IS171, NULL) == 0);
     }
+    /* steps-30-fix-3 (#214 review point 2): an own-risk radio takes its saved model's steps, a yes-PMR-171
+     * or a matching (or unread) saved model the board's */
+    for (unsigned sm = 0; sm <= 0xFFu; sm++) {
+        rfp_board_inputs_t in = { RFP_OK, 2u, 0u, (uint8_t)sm };
+        const int other = sm <= 7u && sm != 6u;
+        for (unsigned ans = 0; ans < RFP_ASK_CHOICES; ans++) {
+            if (!rfp_board_apply(&in, (uint8_t)ans, &b))
+                continue;
+            CHECK(rfp_board_steps_model(&in, (uint8_t)ans, &b) == ((other && ans == RFP_ASK_OWNRISK) ? sm : 6u));
+        }
+    }
+    CHECK(rfp_board_steps_model(NULL, RFP_ASK_OWNRISK, NULL) == RFP_BOARD_UNKNOWN);
     if (fails) { printf("%d CHECK(s) failed\n", fails); return 1; }
     printf("all firmware/rfpath board identity self-tests passed\n");
     return 0;

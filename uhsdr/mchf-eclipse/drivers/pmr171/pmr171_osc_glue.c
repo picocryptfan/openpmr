@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * The PMR-171's Si5351 behind UHSDR's oscillator interface, ours in place of UHSDR's
- * osc_si5351a.c (docs/reports/kept-parts.md, row H5), with the same register writes.
+ * osc_si5351a.c (docs/reports/kept-parts.md, row H5), with the same register writes, after
+ * 2, 9 and 15, which that driver never wrote, and with both PLLs reset (rx-lines).
  *
  * On this radio the Si5351 is not the LO and is never retuned: at start-up it gets the
  * stock's receive state, CLK0 26 MHz and CLK1 22 MHz from PLL B, CLK2 powered down
@@ -81,7 +82,7 @@ void Pmr171Osc_Init(void)
 {
     si5351_plan_t plan;
     pmr171_osc_present = Pmr171Si5351_Ready() == 0;
-    if (pmr171_osc_present && si5351_rx_plan(PMR171_SI5351_XTAL_HZ, &plan) == 0)
+    if (pmr171_osc_present && si5351_start_plan(PMR171_SI5351_XTAL_HZ, &plan) == 0)
     {
         for (uint8_t i = 0; i < plan.n; i++)
         {

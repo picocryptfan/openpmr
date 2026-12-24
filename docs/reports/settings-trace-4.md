@@ -1,6 +1,6 @@
 # settings-trace-4: the band lists, the TX gate, TX-EN's date stamp
 
-Brief: `docs/briefs/settings-trace-4.md`. Stock V3.7.6 app from the SWD backup, read with `tools/stock-ana.sh` (`xref`, `jt`, `who`, `str`) and settings-trace-3's linear listing in STOCK_ANA_DIR. Nothing built, no device. `ts` is `0x2405d3a0`.
+Brief: `docs/briefs/settings-trace-4.md`. Stock V3.7.2 app from the SWD backup, read with `tools/stock-ana.sh` (`xref`, `jt`, `who`, `str`) and settings-trace-3's linear listing in STOCK_ANA_DIR (corrected 23 Dec 2026: the backup is V3.7.2). Nothing built, no device. `ts` is `0x2405d3a0`.
 
 ## 1. HAM_AERA's band lists and the TX gate (TX side, described only)
 

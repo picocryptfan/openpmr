@@ -5,6 +5,7 @@
 #include "rxpanel.h"
 #include "cwpanel.h"
 #include <stdio.h>
+#include <string.h>
 
 #define E(s_, sp_, l_, lp_, tx_, st_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_NONE }
 #define ED(s_, sp_, l_, lp_, tx_, st_, d_) { UK_A_##s_, UK_A_##l_, UK_P_##sp_, UK_P_##lp_, tx_, st_, UK_A_##d_ }
@@ -14,7 +15,7 @@
 static const uk_entry_t map_main[UK_KEYS] = {
     [UK_TURN]  = E(TUNE,        NONE,  TUNE,        NONE,  0, 1),
     [UK_ENC]   = E(NEXT_STEP,   NONE,  APPS,        NONE,  0, 0),  /* short: the mockup's; long: the stock's menu */
-    [UK_MENU]  = E(NONE,        NONE,  APPS,        NONE,  0, 1),  /* short confirms: nothing to confirm here */
+    [UK_MENU]  = E(APPS,        NONE,  PANEL,       KEYDIR, 0, 0), /* menus-fix (the owner, 21 Dec 2026): short the menu (the Apps grid), held what every key does */
     [UK_UD]    = E(TUNE10,      NONE,  TUNE10,      NONE,  0, 0),  /* hold: 10 steps each repeat while held (keys' repeat) */
     [UK_LR]    = E(TUNE,        NONE,  SCAN,        NONE,  0, 0),  /* press: one step, as the stock; hold: scan (the owner's) */
     [UK_NUM]   = E(ENTRY,       NONE,  AUTOCALL,    NONE,  1, 1),
@@ -30,7 +31,7 @@ static const uk_entry_t map_main[UK_KEYS] = {
     [UK_DSP]   = E(PANEL,       DSP,   NR_OFF,      NONE,  0, 1),
     [UK_PA]    = E(PANEL,       PA,    TX_LOCK,     NONE,  0, 1),  /* hold: TX off or on, the TX lock setting (keys-ind, the owner 15 Dec 2026) */
     [UK_TUNE]  = E(TUNER,       NONE,  TUNE_TX,     NONE,  1, 1),
-    [UK_DOT]   = E(DMR,         NONE,  CARRIER,     NONE,  1, 1),
+    [UK_DOT]   = E(DMR,         NONE,  NONE,        NONE,  0, 1),  /* hold: nothing; no carrier (the owner, 21 Dec 2026: TUNE gives one) */
     [UK_PWR]   = E(METER,       NONE,  POWER_OFF,   NONE,  0, 1),
 };
 
@@ -47,9 +48,9 @@ static const char *const o_usbfmt[] = {"receive audio", "I/Q for SDR"};   /* Set
 static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
 static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};
-/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 25 - step) */
+/* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 30 - step, steps-30) */
 static const char *const o_txrange[] = {"filters", "regional", "wide open"};
-static const char *const o_tunepwr[] = {"25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
+static const char *const o_tunepwr[] = {"30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
     "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "as TX power"};   /* 700E: not in the fork's codec2 */
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
@@ -61,64 +62,73 @@ static const char *const o_tunepwr[] = {"25", "24", "23", "22", "21", "20", "19"
 #else
 #define UK_BANK2
 #endif
+/* A panel's rows are an array of their own, as long as its count: the table held 10 rows a panel, 3 in 4 empty. */
+#define UK_ROWS(n) n, (const uk_row_t[(n) <= UK_ROWS_MAX ? (n) : -1])
 static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
-    [UK_P_AF] = { "Audio", UK_AF, 4, {   /* dead-keys: Speaker removed (development/hidden-settings.md) */
+    [UK_P_AF] = { "Audio", UK_AF, UK_ROWS(4) {   /* dead-keys: Speaker removed (development/hidden-settings.md) */
         NUM("Volume", "", 0, 30, 1, 16, RX, RXP_SVOL),
         NUM("Line out", "", 1, 80, 1, 1, SET, UK_SET_LINE_OUT),   /* Settings' Line out level, its range */
         NUM("Treble", " dB", -20, 20, 2, 0, RX, RXP_TRB), NUM("Bass", " dB", -20, 20, 2, 2, RX, RXP_BAS) } },
-    [UK_P_RF] = { "RF and IF", UK_RF, 5, {   /* dead-keys: Attenuator removed (development/hidden-settings.md) */
+    [UK_P_RF] = { "RF and IF", UK_RF, UK_ROWS(5) {   /* dead-keys: Attenuator removed (development/hidden-settings.md) */
         NUM("RF gain", "", 0, 100, 2, 40, RX, RXP_RFG), OPT("AGC", o_agc, 2, RX, RXP_AGC),
         { "IF gain", "", NULL, -20, 60, 5, 20, 20, 0, UK_SRC_RX, RXP_IFG },
         NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Preamp A/B", o_ab, 0, RX, RXP_AMP) } },
-    [UK_P_SPAN] = { "Spectrum", UK_BW, 3, {   /* UHSDR's scope sets its own level: no fixed reference */
+    [UK_P_SPAN] = { "Spectrum", UK_BW, UK_ROWS(3) {   /* UHSDR's scope sets its own level: no fixed reference */
         OPT("Span", o_span, 0, SPEC, UK_SPEC_SPAN), OPT("Range", o_range, 4, SPEC, UK_SPEC_RANGE),
         OPT("Waterfall speed", o_wfs, 1, SPEC, UK_SPEC_WFSPEED) } },
-    [UK_P_DSP] = { "DSP", UK_DSP, 10, {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
+    [UK_P_DSP] = { "DSP", UK_DSP, UK_ROWS(10) {   /* the noise tools' menu items; the mockup's AFC has no setting yet */
         OPT("NR", o_onoff, 0, MENU, UK_MENU_NR), OPT("NR type", o_nrt, 0, MENU, UK_MENU_NR_TYPE), NUM("NR strength", "", 1, 200, 5, 160, RX, RXP_NR),
         OPT("NB", o_onoff, 0, MENU, UK_MENU_NB_ON), NUM("NB threshold", "", 0, 15, 1, 0, RX, RXP_NB),
         OPT("Auto notch", o_onoff, 0, MENU, UK_MENU_ANOTCH), OPT("Manual notch", o_onoff, 0, MENU, UK_MENU_MNOTCH),
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, 4, {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
-        NUM("Power step", "", 1, 25, 1, 5, PWR, UK_PWR_STEP),
+    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(11) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+        NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
-        OPT("Tune power", o_tunepwr, 25, SET, UK_SET_TUNE_PWR) } },
-    [UK_P_CW] = { "CW keyer", UK_BAND, 4, {
+        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR), OPT("Low power", o_onoff, 0, SET, UK_SET_LOW_POWER),   /* tuner-floor: 996 */
+        /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows themselves (one config id each,
+         * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
+         * before the panel first reads the rows: the Settings value replaces it at each open. */
+        NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 61, 1, 61, SET, UK_SET_TX_TIMER),
+        NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
+        NUM("Auto tune at SWR", "", 14, 80, 1, 14, SET, UK_SET_ATU_AUTO), NUM("Tuner accepts SWR", "", 15, 80, 1, 15, SET, UK_SET_ATU_ACCEPT) } },
+    [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {
         NUM("Speed", " WPM", 5, 48, 1, 22, CW, CWP_SPEED), OPT("Keyer", o_key, 0, CW, CWP_KEY),
         NUM("Pitch", " Hz", 400, 2000, 10, 600, CW, CWP_STF), OPT("Break-in", o_bkin, 0, NONE, 0) } },
     /* dead-keys: SPLIT held, the stock's T-CTSS, R-CTSS and L-Voice: the FM panel's tone items and
      * Settings' FM tone burst; the stock's L-Time has nothing behind it (UHSDR's burst is a fixed 1 s) */
-    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, 3, {
+    [UK_P_CTCSS] = { "CTCSS", UK_SPLIT, UK_ROWS(3) {
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
         OPT("Tone burst", o_burst, 0, SET, UK_SET_BURST) } },
-    /* dead-keys: RF held, the stock's USB or SDR; the TX gain from USB is the line in gain (Settings 79) */
-    [UK_P_USBA] = { "USB audio", UK_RF, 2, {
-        OPT("Format", o_usbfmt, 0, SET, UK_SET_USB_FMT), NUM("USB/line in gain", "", 3, 31, 1, 3, SET, UK_SET_LINE_IN) } },
+    /* dead-keys: RF held, the stock's USB or SDR; the line in jack's gain (Settings 79): since usb-gain-fix USB TX
+     * takes the computer's level, so the row is the line in gain alone (settings-app-fix) */
+    [UK_P_USBA] = { "USB audio", UK_RF, UK_ROWS(2) {
+        OPT("Format", o_usbfmt, 0, SET, UK_SET_USB_FMT), NUM("Line in gain", "", 3, 31, 1, 3, SET, UK_SET_LINE_IN) } },
     /* dead-keys: R/X held, the stock's RIT and XIT offsets (value x 20 Hz, -60..60) */
-    [UK_P_RIT] = { "RIT and XIT", UK_RX, 2, {
+    [UK_P_RIT] = { "RIT and XIT", UK_RX, UK_ROWS(2) {
         NUM("RIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_RIT), NUM("XIT", " Hz", -1200, 1200, 20, 0, RXO, UK_RXO_XIT) } },
     /* each mode's own settings, right on its Modes row; the UHSDR rows take ui_menu.c's ranges */
-    [UK_P_M_SSB] = { "LSB and USB", UK_BAND, 3, {
+    [UK_P_M_SSB] = { "LSB and USB", UK_BAND, UK_ROWS(3) {
         OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Compressor", "", -1, 13, 1, 2, MENU, UK_MENU_COMP),
         NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
-    [UK_P_M_AM] = { "AM", UK_BAND, 2, {
+    [UK_P_M_AM] = { "AM", UK_BAND, UK_ROWS(2) {
         OPT("AGC", o_agc, 2, RX, RXP_AGC), NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
-    [UK_P_M_FM] = { "FM", UK_BAND, 5, {
+    [UK_P_M_FM] = { "FM", UK_BAND, UK_ROWS(5) {
         NUM("Squelch", "", 0, 20, 1, 12, RX, RXP_SQL), OPT("Deviation", o_fmdev, 1, MENU, UK_MENU_FMDEV),
         NUM("TX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_TX), NUM("RX tone", "", 0, 56, 1, 0, MENU, UK_MENU_TONE_RX),
         NUM("Mic gain", "", 2, 99, 1, 15, MENU, UK_MENU_MIC) } },
-    [UK_P_M_RTTY] = { "RTTY", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_PSK] = { "PSK31", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_FT8] = { "FT8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_JS8] = { "JS8", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_WSPR] = { "WSPR", UK_BAND, 1, { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_FDV] = { "FreeDV", UK_BAND, 5, {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
+    [UK_P_M_RTTY] = { "RTTY", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_PSK] = { "PSK31", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_FT8] = { "FT8", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_JS8] = { "JS8", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_WSPR] = { "WSPR", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
+    [UK_P_M_FDV] = { "FreeDV", UK_BAND, UK_ROWS(5) {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
         OPT("Submode", o_fdv, 0, FDV, UK_FDV_SUB), OPT("Squelch", o_offon, 1, FDV, UK_FDV_SQL),
         NUM("Squelch level", " dB", -2, 10, 1, -2, FDV, UK_FDV_LVL), OPT("Text sent", o_sent, 0, NONE, 0),
         OPT("Clip", o_offon, 1, NONE, 0) } },
-    [UK_P_M_DIGI] = { "DIGI", UK_BAND, 2, {   /* UHSDR's DIGI with no decoder: its sideband (ts.digi_lsb, USB first) and AGC */
+    [UK_P_M_DIGI] = { "DIGI", UK_BAND, UK_ROWS(2) {   /* UHSDR's DIGI with no decoder: its sideband (ts.digi_lsb, USB first) and AGC */
         OPT("Sideband", o_side, 0, MENU, UK_MENU_DIGI_SB), OPT("AGC", o_agc, 2, RX, RXP_AGC) } },
 };
 
@@ -147,8 +157,9 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
-                                                                    * keys-ind: Watt protection (watt-protect), TX range, Tune power */
+    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568, 996 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
+                                                                    * keys-ind: Watt protection (watt-protect), TX range, Tune power;
+                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR; tuner-floor: Low power */
     return ctl < UK_SETS ? key[ctl] : 0u;
 }
 
@@ -201,6 +212,7 @@ void uk_row_text(const uk_row_t *r, int32_t v, char *buf, size_t n)
 static const uk_entry_t map_chan[UK_KEYS] = {
     [UK_MODE]  = E(NEXT_MODE,   NONE,  SIDEBAND,    NONE,  0, 0),
     [UK_BW]    = E(NEXT_FILTER, NONE,  TONE_BURST,  NONE,  0, 0),
+    [UK_PWR]   = E(METER,       NONE,  NONE,        NONE,  0, 0),   /* fix-359-2: held, the power glue's */
 };
 
 static const uk_entry_t *const maps[UK_SCREENS] = { [UK_SCR_MAIN] = map_main, [UK_SCR_CHAN] = map_chan };
@@ -334,17 +346,14 @@ const uk_bmode_row_t uk_bmode_rows[] = {
     { UK_BM_ANY, UK_BM_ANY, 148000001u, 174000000u, UK_BM_FM },
     { UK_BM_ANY, UK_BM_ANY, 219000000u, 225000000u, UK_BM_FM },
     { UK_BM_ANY, UK_BM_ANY, 450000001u, 470000000u, UK_BM_FM },
-    { UK_BM_ANY, UK_BM_ANY,   5250000u,   5450000u, UK_BM_USB },  /* vhf-ui: 60 m is USB by convention */
     { UK_BM_ANY, UK_BM_ANY, 118000000u, 137000000u, UK_BM_AM },   /* the air band */
-    { UK_BM_ANY, UK_BM_ANY,          0u,   9999999u, UK_BM_LSB },
-    { UK_BM_ANY, UK_BM_ANY,   10000000u, 0xFFFFFFFFu, UK_BM_USB },
 };
 const unsigned uk_bmode_row_count = sizeof uk_bmode_rows / sizeof uk_bmode_rows[0];
 
 uint8_t uk_band_mode(uint8_t model, uint8_t a, uint32_t hz)
 {
     int best = 0;
-    uint8_t mode = hz < 10000000u ? UK_BM_LSB : UK_BM_USB;
+    uint8_t mode = uk_sb_rec(UK_MD_USB, hz) == 1 ? UK_BM_LSB : UK_BM_USB;   /* sideband-auto: SSB's side, uk_sb_rows */
     for (unsigned i = 0; i < uk_bmode_row_count; i++) {
         const uk_bmode_row_t *r = &uk_bmode_rows[i];
         if (hz < r->lo || hz > r->hi) continue;
@@ -485,6 +494,37 @@ int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
     return lsb == !!lsb_now ? -1 : lsb;
 }
 
+#define SBM(m) (1ul << UK_MD_##m)
+_Static_assert(UK_MODES <= 32u, "a bit per mode in uk_sb_rows");
+/* sideband-auto: SSB voice and SSTV (sent in the voice segments) follow the IARU Region 1 HF band plan's
+ * "Sideband usage"; the data modes are USB on every band (WSJT-X's guide, PSK31's and FreeDV's practice) */
+const uk_sb_row_t uk_sb_rows[] = {
+    { SBM(LSB) | SBM(USB) | SBM(SSTV),   5250000u,    5450000u, 0 },   /* 60 m: USB, the plan's exception */
+    { SBM(LSB) | SBM(USB) | SBM(SSTV),         0u,    9999999u, 1 },   /* below 10 MHz: LSB */
+    { SBM(LSB) | SBM(USB) | SBM(SSTV),  10000000u, 0xFFFFFFFFu, 0 },   /* 10 MHz and up: USB */
+    { SBM(RTTY),                         1800000u,   29999999u, 1 },   /* sb-rtty (the owner, 22 Dec 2026, Q100): LSB on 160 m to 10 m */
+    { SBM(RTTY),                               0u, 0xFFFFFFFFu, 0 },   /* and USB from 6 m up */
+    { SBM(FT8) | SBM(FT4) | SBM(JS8) | SBM(WSPR) | SBM(OLIVIA) | SBM(PSK) | SBM(DIGI) | SBM(FDV)
+      | SBM(NAVTEX) | SBM(DSC) | SBM(HELL) | SBM(WEFAX),     0u, 0xFFFFFFFFu, 0 },   /* data: USB */
+};
+const unsigned uk_sb_row_count = sizeof uk_sb_rows / sizeof uk_sb_rows[0];
+
+int uk_sb_rec(unsigned m, uint32_t hz)
+{
+    if (m >= UK_MODES) return -1;
+    for (unsigned i = 0; i < uk_sb_row_count; i++) {
+        const uk_sb_row_t *r = &uk_sb_rows[i];
+        if ((r->modes >> m & 1u) && hz >= r->lo && hz <= r->hi) return r->lsb;
+    }
+    return -1;
+}
+
+int uk_sb_side(const uint8_t *mem, unsigned m, uint32_t hz)
+{
+    if (m < UK_MODES && (mem[m] == 1u || mem[m] == 2u)) return mem[m] == 2u;
+    return uk_sb_rec(m, hz) == 1;
+}
+
 uint8_t uk_mode_dec(unsigned mode, uint32_t hz)
 {
     switch (mode) {
@@ -512,10 +552,27 @@ int uk_turn_taken(const uk_state_t *s, int apps_up, int linked, int modes)
     return s->bw_open || s->panel != UK_P_NONE || (apps_up && !linked) || modes;
 }
 
+uint32_t uk_mode_hidden(int cw_on, int digi_on)
+{
+    uint32_t h = 0;   /* am-fm-always (the owner, 22 Dec 2026): AM and FM never hidden */
+    if (!cw_on) h |= 1u << UK_MD_CW;
+    if (!digi_on) h |= 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK | 1u << UK_MD_FDV;   /* UHSDR's DIGI */
+    return h;
+}
+
 void uk_modes_open(uk_state_t *s)
 {
     s->panel = UK_P_MODES;
-    s->row = (uint8_t)(s->mode_now < UK_MODES ? uk_mode_row(s->mode_now) : 0);
+    s->nm = 0;
+    s->row = 0;
+    for (unsigned r = 0; r < UK_MODES; r++) {   /* mode-list-hide: the hidden left out, but never the mode heard */
+        const unsigned m = uk_mode_list[r];
+        if (m != s->mode_now && ((s->mode_hide >> m) & 1u))
+            continue;
+        if (m == s->mode_now)
+            s->row = s->nm;
+        s->md[s->nm++] = (uint8_t)m;
+    }
     s->bar_ms = UK_BAR_MS;
 }
 
@@ -531,23 +588,29 @@ void uk_panel_open(uk_state_t *s, unsigned panel)
         return;
     s->panel = (uint8_t)panel;
     s->row = 0;
+    s->edit = 0;
+    s->back = UK_P_NONE;
     s->bar_ms = UK_BAR_MS;
 }
 
 /* The press list view's keys: 1 when the key was the view's. */
 static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
-    const unsigned md = uk_mode_list[s->row < UK_MODES ? s->row : 0];   /* the row's mode */
+    const int n = s->nm ? s->nm : 1;   /* the rows shown (uk_modes_open) */
+    const unsigned md = s->nm ? s->md[s->row < s->nm ? s->row : 0] : uk_mode_list[0];   /* the row's mode */
     const unsigned mp = uk_mode_panel(md);
     if (k == UK_LR && a > 0 && uk_panel(mp) != NULL) {   /* right on a mode: its own settings, as on CW (the owner, 2 Dec 2026) */
+        const uint8_t row = s->row;
         uk_panel_open(s, mp);
+        s->back = UK_P_MODES;   /* menus-fix: its hold goes back to this row of the Modes list */
+        s->back_row = row;
         o->act = UK_A_PANEL;
         o->panel = (uint8_t)mp;
         o->closed = 1;
         return 1;
     }
     if (k == UK_TURN || k == UK_LR || k == UK_UD) {
-        s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, UK_MODES - 1);
+        s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, n - 1);
         o->act = UK_A_LIST_ROW;
         o->arg = s->row;
         return 1;
@@ -578,6 +641,7 @@ static void open_list(uk_state_t *s, uk_out_t *o)
         if (s->hz_now >= uk_bands[s->band[i]].lo && s->hz_now <= uk_bands[s->band[i]].hi)
             s->row = (uint8_t)i;
     s->panel = UK_P_BAND;
+    s->band_tip = s->band_tip ? 2 : 1;
 }
 
 /* The mockup's popKey for the list: 1 when the key was the list's. */
@@ -606,18 +670,29 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     return 0;
 }
 
+__attribute__((weak)) uint8_t uk_step_top(void) { return 0; }
+
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
 {
     (void)s;   /* pa-panel: no row's range hangs on another row's value now (was the PA range) */
     const uk_panel_t *p = uk_panel(panel);
     if (p == NULL || row >= p->nrows) return v;
     const uk_row_t *r = &p->row[row];
-    int32_t hi = r->hi;
-    const int32_t n = hi - r->lo + 1;
-    if (r->opt) return r->lo + (((v - r->lo + dir) % n) + n) % n;
+    int32_t lo = r->lo, hi = r->hi;
+    /* steps-30-fix-4 (#214 review point 6): the step row and Tune power stop at the board's top step for its
+     * variant and mode (uk_step_top); Tune power's level is 30 - step, its 30 "as TX power" */
+    const int32_t top = uk_step_top();
+    const int step_row = r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP;
+    const int tune_row = r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR;
+    if (top > 0 && ((step_row && top < hi) || (tune_row && hi - top > lo))) {
+        if (step_row) hi = top; else lo = hi - top;
+        v = v < lo ? lo : v > hi ? hi : v;
+    }
+    const int32_t n = hi - lo + 1;
+    if (r->opt) return lo + (((v - lo + dir) % n) + n) % n;
     int32_t w = v + (int32_t)dir * r->step;
-    if (r->wrap && dir != 0) return w > hi ? r->lo : w < r->lo ? hi : w;
-    return w > hi ? hi : w < r->lo ? r->lo : w;
+    if (r->wrap && dir != 0) return w > hi ? lo : w < lo ? hi : w;
+    return w > hi ? hi : w < lo ? lo : w;
 }
 
 /* The mockup's popKey for a panel: 1 when the key was the panel's. */
@@ -625,6 +700,36 @@ static int panel_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 {
     const uk_panel_t *p = uk_panel(s->panel);
     o->panel = s->panel;
+    /* menus-fix (the owner, 21 Dec 2026): turning moves between rows; a press enters the row and turning
+     * then steps its value; another press leaves it; a hold goes back a page (the Modes list it came from,
+     * else the main screen). ◀ ▶ still step the value and ▲ ▼ still move between rows. */
+    if ((k == UK_ENC || k == UK_MENU) && !is_long) {
+        s->edit = !s->edit;
+        o->act = UK_A_PANEL_EDIT;
+        o->arg = s->row;
+        return 1;
+    }
+    if ((k == UK_ENC || k == UK_MENU) && is_long) {
+        s->edit = 0;
+        o->closed = 3;
+        if (s->back == UK_P_MODES) {
+            const uint8_t row = s->back_row;
+            uk_modes_open(s);
+            s->row = row < s->nm ? row : s->row;   /* the list may be shorter now (mode-list-hide) */
+            o->act = UK_A_MODE_LIST;
+            o->panel = UK_P_MODES;
+            return 1;
+        }
+        s->panel = UK_P_NONE;
+        o->act = UK_A_CLOSE;
+        return 1;
+    }
+    if (k == UK_TURN && !s->edit) {
+        s->row = (uint8_t)clampi((int)s->row + a, 0, p->nrows - 1);
+        o->act = UK_A_PANEL_ROW;
+        o->arg = s->row;
+        return 1;
+    }
     if (k == UK_TURN || k == UK_LR) {
         int16_t *v = &s->val[s->panel][s->row];
         *v = (int16_t)uk_row_step(s, s->panel, s->row, *v, a);
@@ -635,14 +740,35 @@ static int panel_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
     }
     if (k == UK_UD) {
         s->row = (uint8_t)clampi((int)s->row - a, 0, p->nrows - 1);
+        s->edit = 0;
         o->act = UK_A_PANEL_ROW;
         o->arg = s->row;
         return 1;
     }
     s->panel = UK_P_NONE;
-    if (k == UK_MENU || k == UK_ENC || (k == p->key && !is_long)) {
+    s->edit = 0;
+    if (k == p->key && !is_long) {
         o->act = UK_A_CLOSE;
         o->closed = 3;
+        return 1;
+    }
+    return 0;
+}
+
+/* menus-fix: the key directory (MENU held): the knob and ▲ ▼ move, MENU or the knob closes it. */
+static int keydir_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
+{
+    (void)is_long;
+    if (k == UK_TURN || k == UK_UD) {
+        s->row = (uint8_t)clampi((int)s->row + (k == UK_UD ? -a : a), 0, (int)uk_keydir_count - 1);
+        o->act = UK_A_LIST_ROW;
+        o->arg = s->row;
+        return 1;
+    }
+    s->panel = UK_P_NONE;
+    if (k == UK_MENU || k == UK_ENC) {
+        o->act = UK_A_CLOSE;
+        o->closed = 1;
         return 1;
     }
     return 0;
@@ -691,6 +817,7 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     }
     if (s->panel == UK_P_BAND) { if (list_key(s, key, is_long, arg, &o)) return o; o.closed = 1; }
     else if (s->panel == UK_P_MODES) { if (modes_key(s, key, is_long, arg, &o)) return o; o.closed = 1; }
+    else if (s->panel == UK_P_KEYDIR) { if (keydir_key(s, key, is_long, arg, &o)) return o; o.closed = 1; }
     else if (s->panel != UK_P_NONE) { if (panel_key(s, key, is_long, arg, &o)) return o; o.closed = 3; o.panel = 0; }
     if (s->entry_on) { if (entry_key(s, key, is_long, arg, &o)) return o; o.closed = 2; }
     const uk_entry_t *e = uk_map(s->screen, key);
@@ -722,7 +849,8 @@ uk_out_t uk_press(uk_state_t *s, unsigned key, int is_long, int arg)
     case UK_A_ENTRY: s->entry_on = 1; s->entry[0] = (char)('0' + arg); s->entry[1] = 0; break;
     case UK_A_PANEL:
         if (o.panel == UK_P_BAND) open_list(s, &o);
-        else if (uk_panel(o.panel)) { s->panel = o.panel; s->row = 0; }
+        else if (o.panel == UK_P_KEYDIR) { s->panel = UK_P_KEYDIR; s->row = 0; }
+        else if (uk_panel(o.panel)) { s->panel = o.panel; s->row = 0; s->edit = 0; s->back = UK_P_NONE; }
         break;
     default: break;
     }
@@ -759,16 +887,38 @@ uk_out_t uk_double(uk_state_t *s, unsigned key, int arg)
     return o;
 }
 
-static const uk_pair_t bar_main[] = {{"MENU", "hold: apps"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
+static const uk_pair_t bar_main[] = {{"MENU", "hold: keys"}, {"knob", "tune"}, {"press", "step"}, {"BAND", "bands"}};
 static const uk_pair_t bar_bw[] = {{"knob", "width"}, {"BW", "close"}};
-static const uk_pair_t bar_list[] = {{"knob", "value"}, {"▲▼", "row"}, {"MENU", "close"}};
-static const uk_pair_t bar_modes[] = {{"knob", "move"}, {"▶", "settings"}, {"MENU", "pick"}};
+static const uk_pair_t bar_list[] = {{"knob", "row"}, {"press", "edit"}, {"hold", "back"}};   /* menus-fix */
+static const uk_pair_t bar_band[] = {{"knob", "row"}, {"press", "go"}, {"hold", "back"}};   /* fix-359-2: a press goes to the band */
+static const uk_pair_t bar_band_tip[] = {{"press", "go"}, {"hold", "back"}, {"hold BAND", "channels"}};   /* fix-359: the first Band list; 32 bytes fit */
+static const uk_pair_t bar_edit[] = {{"knob", "value"}, {"press", "done"}, {"hold", "back"}};
+static const uk_pair_t bar_keydir[] = {{"knob", "move"}, {"MENU", "close"}};
+/* menus-fix: MENU held, a row per key, short ; held (docs/manual/03-keys-and-screens.md) */
+const uk_pair_t uk_keydir[] = {
+    {"Knob", "step; hold: Apps"}, {"MENU", "Apps; hold: this list"}, {"Up Down", "tune; hold: x10"},
+    {"Left Right", "1 step; hold: scan"}, {"0-9", "freq; hold 1-4: TX A-CALL"}, {"MODE", "Modes; hold: its page"},
+    {"BAND", "bands; hold: channels"}, {"BW", "width; hold: Spectrum"}, {"A/B", "swap; hold: A to B"},
+    {"SPLIT", "split; hold: CTCSS"}, {"AF", "Audio; hold: mute"}, {"RF", "RF, IF; hold: USB audio"},
+    {"R/X", "RIT, XIT; hold: offsets"}, {"NR", "NR; hold: display"}, {"DSP", "DSP; hold: DSP off, on"},
+    {"PA", "Power; hold: TX lock"}, {"PTT", "TX while held"}, {"TUNE", "tuner; hold: TX to tune"}, {".", "DMR; hold: nothing"},
+    {"Power", "meter; hold: off"}, {"Channels", "A/B: back to the VFO"}, {"Menus", "turn row, press edit"}, {"", "hold: back a page"} };
+const unsigned uk_keydir_count = sizeof uk_keydir / sizeof uk_keydir[0];
+static const uk_pair_t bar_modes[] = {{"▶", "settings"}, {"MENU", "pick"}, {"hold", "back"}};   /* fix-359-2: the way out */
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
+
+/* menus: over a mode's own screen (FT8, JS8, WSPR, text, FreeDV) MENU held stays the Apps grid, as its key line
+ * says and as the knob held: there a short MENU is the screen's own key, so the hold is its way to the grid. */
+unsigned uk_over_mode(unsigned key, int is_long) { return key == UK_MENU && is_long ? (unsigned)UK_ENC : key; }
 
 size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 {
     if (s->bw_open) { *out = bar_bw; return sizeof bar_bw / sizeof bar_bw[0]; }
     if (s->panel == UK_P_MODES) { *out = bar_modes; return sizeof bar_modes / sizeof bar_modes[0]; }
+    if (s->panel == UK_P_KEYDIR) { *out = bar_keydir; return sizeof bar_keydir / sizeof bar_keydir[0]; }
+    if (s->panel != UK_P_NONE && s->edit) { *out = bar_edit; return sizeof bar_edit / sizeof bar_edit[0]; }
+    if (s->panel == UK_P_BAND && s->band_tip == 1) { *out = bar_band_tip; return sizeof bar_band_tip / sizeof bar_band_tip[0]; }
+    if (s->panel == UK_P_BAND) { *out = bar_band; return sizeof bar_band / sizeof bar_band[0]; }
     if (s->panel != UK_P_NONE) { *out = bar_list; return sizeof bar_list / sizeof bar_list[0]; }
     if (s->entry_on) { *out = bar_entry; return sizeof bar_entry / sizeof bar_entry[0]; }
     *out = bar_main;
@@ -776,6 +926,15 @@ size_t uk_bar(const uk_state_t *s, const uk_pair_t **out)
 }
 
 int uk_bar_on(const uk_state_t *s) { return s->bar_always || s->bar_ms > 0; }
+
+int uk_note_new(const uk_state_t *s, char *last, size_t n)
+{
+    const char *t = s->panel != UK_P_NONE && s->msg != NULL ? s->msg : "";
+    if (strncmp(t, last, n - 1) == 0)
+        return 0;
+    snprintf(last, n, "%s", t);
+    return 1;
+}
 
 void uk_vol_seen(uk_state_t *s, int32_t vol)
 {
@@ -831,9 +990,7 @@ unsigned uk_route(unsigned who, uint8_t code, int is_long)
     const uint32_t bit = 1ul << code;
     int a = 0;
     switch (who) {
-    case UK_S_MAIN:
-        if (code == KEY_BAND && is_long)
-            return UK_R_CHAN;   /* BAND held: channel mode (the owner, 2 Dec) */
+    case UK_S_MAIN:   /* BAND held too (fix-359-2): what is open closes first, then UK_A_CHANNELS */
         return uk_key_of_code(code, &a) < UK_KEYS ? UK_R_OURS : UK_R_NONE;
     case UK_S_CHAN:
         if (bit & uk_chan_codes())

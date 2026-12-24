@@ -10,8 +10,10 @@ void     Pmr171Keys_Init(void);
 int      Pmr171Keys_MenuHeldAtStart(void);   /* MENU held at power-on (rx-waterfall-2) */
 /* One scan, debounced: UHSDR button bits (1 << BUTTON_*_PRESSED); raw gets the
  * debounced stock key codes. */
+void Pmr171Keys_Drop(void);   /* page-roll: after a stop: what is down or was let go does nothing */
 uint32_t Pmr171Keys_Scan(uint32_t *raw);
-uint32_t Pmr171Keys_Physical(void);   /* the last scan's panel keys, without the link's */
+uint32_t Pmr171Keys_Physical(void);   /* the last scan's panel keys, without the link's and the PTT key */
+_Bool Pmr171Keys_AnyDown(void);       /* the same with the PTT key: the start-up screen's "any key" */
 int Pmr171Keys_FromPanel(uint8_t code); /* the key's latest press was the panel's (marked as it began) */
 int Pmr171Keys_Began(uint8_t code, uint32_t *ms); /* when the key's latest press began; 0 when none is on record */
 /* The main tuning encoder: set up PD4/PD5 and EXTI 4; the edge handler; the count
@@ -80,12 +82,33 @@ typedef struct {
     uint32_t dial_last_ms;   /* the last: ms from its first detent (SysTick poll) to its LO write */
     uint32_t dial_max_ms;    /* the longest of those */
     uint32_t boot_pass_ms;   /* the longest time between two main-loop passes since boot */
+    /* ft8-stall-2: the parts of a mode, band or FT8 screen change, each the longest since boot (kept by the clear) */
+    uint32_t mode_set_ms;    /* Pmr171ModeKey_Set, all of it */
+    uint32_t demod_ms;       /* its UiDriver_SetDemodMode */
+    uint32_t freq_set_ms;    /* its LO update, and band_to (ft8-stall-4: every band or typed frequency move, keys, CAT and the link) */
+    uint32_t ft_open_ms;     /* the mode screen's open_screen (its first draw) */
+    uint32_t ft_close_ms;    /* its close_screen (the staged uncover's start) */
+    uint32_t ft_draw_ms;     /* its draw(): the whole screen */
+    uint32_t ft_list_ms;     /* one FT8 list redraw pass: a row while staged, all ten from a key in receive */
+    uint32_t fx_switch_ms;   /* ft8-stall-3, word 55: Pmr171Ft8_Tick's decoder close and open (a stop, a mode change) */
+    /* ft8-stall-4, words 56-63: the calls of words 48-55, in order (a 0 there with calls here: each under a tick) */
+    uint32_t mode_set_n, demod_n, freq_set_n, ft_open_n, ft_close_n, ft_draw_n, ft_list_n, fx_switch_n;
+    /* ft8-stall-4, words 64-78: the key poll's list, panel and apps grid open and close, each the longest ms and its calls */
+    uint32_t kp_open_ms, kp_open_n;       /* 64: a key that covered the main screen (list, panel or apps grid), all of it */
+    uint32_t kp_close_ms, kp_close_n;     /* 66: a key that uncovered it, all of it */
+    uint32_t kp_list_ms, kp_list_n;       /* 68: draw_list's whole list (BAND, Modes) */
+    uint32_t kp_panel_ms, kp_panel_n;     /* 70: panel_load and draw_panel(-1), the whole panel */
+    uint32_t kp_apps_ms, kp_apps_n;       /* 72: Pmr171UiApps_Open */
+    uint32_t kp_uncover_ms, kp_uncover_n; /* 74: apply's uncover() (the staged uncover's start) */
+    uint32_t kp_cover_ms, kp_cover_n;     /* 76: Pmr171UiModes_Cover (a mode's screen closing under a list) */
+    uint32_t kp_refused;                  /* 78: not counted since ft8-stall-5 (lists and panels open while keyed again); kept so the offsets after it hold */
 } pmr171_linkdiag_t;
 extern volatile pmr171_linkdiag_t pmr171_linkdiag;
 void Pmr171LinkDiag_Clear(void);
 void Pmr171LinkDiag_Pass(void);
 void Pmr171LinkDiag_Block(unsigned phase, uint32_t tune_new, uint32_t tune_old, uint32_t ms);   /* 0 start, 1 after the dial, 2 end */
 void Pmr171LinkDiag_Max(volatile uint32_t *max, uint32_t t0);   /* *max at least HAL_GetTick() - t0 */
+void Pmr171LinkDiag_Span(volatile uint32_t *max, volatile uint32_t *calls, uint32_t t0);   /* Max, and *calls + 1 */
 
 /* Read over SWD by symbol (`pmr171_keylog`, tools/swd/run.py's key-code row), so the
  * keys with no name yet are named on the radio. Written only by Pmr171Keys_Scan. */

@@ -240,6 +240,39 @@ static void test_seq(void)
     CHECK(fx_parse("W9XYZ K1ABC RRR", &d) == 0 && d.kind == FX_K_RRR);
     CHECK(fx_parse("CQ K1ABC", &d) == 0 && d.kind == FX_K_CQ && !d.grid[0]);
 
+    /* sec-fixes-3: in a CQ run, a message to us from our own call or from a call that is only a hash not heard yet
+     * (ft8_lib's "<...>") is not an answer: the run goes on as if it had not come, whatever its kind and strength */
+    static const char *const junk[] = { "VE1ABC", "<VE1ABC>", "<...>", "" };
+    static const uint8_t kinds[] = { FX_K_GRID, FX_K_CALL, FX_K_REPORT };
+    struct fx_seq_cfg c4 = { "VE1ABC", "FN74", 1, 4 };
+    for (unsigned j = 0; j < 4; j++) for (unsigned k = 0; k < 3; k++) {
+        struct fx_decode l[2];
+        CHECK(fx_parse("VE1ABC K1ABC FN42", &l[0]) == 0);
+        l[0].slot = 7; l[0].snr = 20; l[0].kind = kinds[k];
+        snprintf(l[0].call_de, sizeof l[0].call_de, "%s", junk[j]);
+        fx_seq_init(&q, &c4); fx_seq_cq(&q, 0);
+        for (int s = 0; s < 3; s++) {
+            CHECK(fx_seq_tx(&q, 2 * s, t) && !strcmp(t, "CQ VE1ABC FN74"));
+            fx_seq_rx(&q, l, 1);
+            CHECK(q.state == FXS_CQ && !q.their[0]);
+        }
+        CHECK(fx_parse("VE1ABC K1ABC FN42", &l[1]) == 0);   /* a weaker real one in the same slot is answered */
+        l[1].slot = 7; l[1].snr = -20;
+        fx_seq_rx(&q, l, 2);
+        CHECK(q.state == FXS_REPORT && !strcmp(q.tx, "K1ABC VE1ABC -20"));
+    }
+    {   /* a hash that has been heard is a call: still answered; and the limit on CQs still ends the run */
+        struct fx_decode l;
+        CHECK(fx_parse("VE1ABC K1ABC FN42", &l) == 0);
+        snprintf(l.call_de, sizeof l.call_de, "%s", "<PJ4/K1ABC>");
+        fx_seq_init(&q, &c4); fx_seq_cq(&q, 0); fx_seq_rx(&q, &l, 1);
+        CHECK(q.state == FXS_REPORT && !strcmp(q.their, "<PJ4/K1ABC>"));
+        snprintf(l.call_de, sizeof l.call_de, "%s", "<...>");
+        fx_seq_init(&q, &c4); fx_seq_cq(&q, 0);
+        for (int s = 0; s < 4; s++) { CHECK(fx_seq_tx(&q, 2 * s, t)); fx_seq_rx(&q, &l, 1); }
+        CHECK(q.state == FXS_GAVE_UP);
+    }
+
     /* the whole QSO through the audio path: 48 kHz in, 12 dB under the noise */
     memset(drop, 0, sizeof drop);
     used = qso(&a, &b, drop, 24, true);

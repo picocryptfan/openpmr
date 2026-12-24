@@ -1,7 +1,10 @@
 /* firmware/sat: TLE parsing (checksums, bad lines, the epoch year's century), SGP4 against
- * the published verification case for a near-earth satellite, deep space refused. */
+ * the published verification case for a near-earth satellite, deep space refused; the number
+ * reader against strtod. */
 #include <math.h>
+#include <stdbool.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "sat.h"
 
@@ -235,8 +238,102 @@ static void t_row(void)   /* SAT LIST's row text on the radio */
     CHECK(sat_row_text(b, 0, nm, 11, SAT_ROW_PASS, &p, 0) == 0 && sat_row_text(b, sizeof b, "X", 1, 99, &p, 0) == 3 && !strcmp(b, "X ?"), "edges");
 }
 
+/* sat_num against the PC's strtod: the same bits and the same end */
+static uint32_t rnd_s = 171;
+static uint32_t rnd(uint32_t n) { rnd_s ^= rnd_s << 13; rnd_s ^= rnd_s >> 17; rnd_s ^= rnd_s << 5; return rnd_s % n; }
+static long num_n;
+static void num_same(const char *s)
+{
+    const char *e;
+    char *w;
+    const double a = sat_num(s, &e), b = strtod(s, &w);
+    num_n++;
+    if (memcmp(&a, &b, sizeof a) || e != w)
+        CHECK(0, "sat_num(\"%s\") = %a, %d read; strtod %a, %d read", s, a, (int)(e - s), b, (int)(w - s));
+}
+
+static void t_num(void)
+{
+    static const char ch[] = "0123456789.-+";       /* what num() lets through */
+    char s[24];
+    /* every string of up to 5 of those characters */
+    for (int len = 0; len <= 5; len++) {
+        long all = 1;
+        for (int i = 0; i < len; i++) all *= 13;
+        for (long k = 0; k < all; k++) {
+            long v = k;
+            for (int i = 0; i < len; i++, v /= 13) s[i] = ch[v % 13];
+            s[len] = 0;
+            num_same(s);
+        }
+    }
+    /* any of them, up to 15 long */
+    for (int k = 0; k < 1000000; k++) {
+        const int len = 1 + (int)rnd(15);
+        for (int i = 0; i < len; i++) s[i] = ch[rnd(13)];
+        s[len] = 0;
+        num_same(s);
+    }
+    /* numbers: a sign or none, 1 to 15 digits, the point anywhere or nowhere */
+    for (int k = 0; k < 2000000; k++) {
+        const int digits = 1 + (int)rnd(15), point = (int)rnd((uint32_t)digits + 2), sg = (int)rnd(3);
+        int n = 0;
+        if (sg) s[n++] = sg == 1 ? '-' : '+';
+        for (int i = 0; i < digits; i++) { if (i == point) s[n++] = '.'; s[n++] = (char)('0' + rnd(10)); }
+        if (point == digits) s[n++] = '.';
+        s[n] = 0;
+        num_same(s);
+    }
+    /* the fields as the data writes them: angles, eccentricities, days, mean motions and their rates */
+    for (long k = 0; k < 3600000; k += 7) { snprintf(s, sizeof s, "%ld.%04ld", k / 10000, k % 10000); num_same(s); }
+    for (long k = 0; k < 10000000; k += 13) { snprintf(s, sizeof s, "0.%07ld", k); num_same(s); }
+    for (int k = 0; k < 500000; k++) { snprintf(s, sizeof s, "%03u.%08u", rnd(367), rnd(100000000)); num_same(s); }
+    for (int k = 0; k < 500000; k++) { snprintf(s, sizeof s, "%s.%08u", rnd(2) ? "-" : "", rnd(100000000)); num_same(s); }
+    for (int k = 0; k < 500000; k++) { snprintf(s, sizeof s, "%2u.%08u", 10 + rnd(8), rnd(100000000)); num_same(s); }
+    CHECK(num_n > 5500000, "%ld strings", num_n);
+    /* a 16th digit is not read, so num() refuses the field: no field is that wide */
+    const char *e;
+    CHECK(sat_num("1234567890123456", &e) == 123456789012345.0 && *e == '6', "16 digits stop at 15");
+    CHECK(sat_num("0.1234567890123456", &e) == 0.12345678901234 && !strcmp(e, "56"), "16 with the point: %s", e);
+    /* what strtod would take and a field must not hold */
+    static const char *const no[] = { "1e5", "0x10", "inf", "nan", "NAN", " 12", "", "abc", "e5", "(1)" };
+    static const int rd[] = { 1, 1, 0, 0, 0, 0, 0, 0, 0, 0 };
+    for (size_t i = 0; i < sizeof no / sizeof no[0]; i++) {
+        sat_num(no[i], &e);
+        CHECK(e - no[i] == rd[i], "\"%s\": %d read", no[i], (int)(e - no[i]));
+    }
+}
+
+/* every number field of the two lines: bad text refused, good text read as strtod reads it */
+static void t_fields(void)
+{
+    static const struct { int line, c0, c1; } f[] = {
+        { 1, 21, 32 }, { 1, 34, 43 }, { 2, 9, 16 }, { 2, 18, 25 }, { 2, 35, 42 }, { 2, 44, 51 }, { 2, 53, 63 },
+    };
+    static const char *const bad[] = { "", ".", "-", "+", "-.", "1.2.3", "1-2", "--1", "+-1", "1e2", "0x1F", "inf", "nan", "1 2", "1,5", "12a" };
+    static const char *const good[] = { "1", "12.5", "+7", ".5", "9.", "008.1", "1.234567", "00000001" };
+    for (size_t i = 0; i < sizeof f / sizeof f[0]; i++)
+        for (size_t k = 0; k < sizeof bad / sizeof bad[0] + sizeof good / sizeof good[0]; k++) {
+            const bool is_bad = k < sizeof bad / sizeof bad[0];
+            const char *w = is_bad ? bad[k] : good[k - sizeof bad / sizeof bad[0]];
+            char a[80], b[80], *l = f[i].line == 1 ? a : b;
+            struct sat_tle t;
+            strcpy(a, V1); strcpy(b, V2);
+            memset(l + f[i].c0 - 1, ' ', (size_t)(f[i].c1 - f[i].c0 + 1));
+            memcpy(l + f[i].c1 - (int)strlen(w), w, strlen(w));
+            l[68] = (char)('0' + sat_tle_sum(l));
+            const int r = sat_tle_parse(a, b, &t);
+            if (is_bad) { CHECK(r == SAT_EFIELD, "line %d column %d \"%s\": %d", f[i].line, f[i].c0, w, r); continue; }
+            const double got[] = { t.day, t.ndot, t.incl, t.raan, t.argp, t.ma, t.n };
+            CHECK((r == SAT_OK || r == SAT_EELEM) && got[i] == strtod(w, NULL),
+                  "line %d column %d \"%s\": %d, %.9g", f[i].line, f[i].c0, w, r, got[i]);
+        }
+}
+
 int main(void)
 {
+    t_num();
+    t_fields();
     t_row();
     t_geometry();
     t_doppler();

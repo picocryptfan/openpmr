@@ -1,6 +1,6 @@
 # settings-trace-5: OUT-BAND-EN, VOX, the VSWR scan's drive, GPS_TRANS
 
-Brief: `docs/briefs/settings-trace-5.md`. Stock V3.7.6 app from the SWD backup, read with `tools/stock-ana.sh` and gps-trace's listing in STOCK_ANA_DIR. Nothing built, no device. `ts` is `0x2405d3a0`.
+Brief: `docs/briefs/settings-trace-5.md`. Stock V3.7.2 app from the SWD backup, read with `tools/stock-ana.sh` and gps-trace's listing in STOCK_ANA_DIR (corrected 23 Dec 2026: the backup is V3.7.2). Nothing built, no device. `ts` is `0x2405d3a0`.
 
 ## 0. The SET list's row order (high)
 

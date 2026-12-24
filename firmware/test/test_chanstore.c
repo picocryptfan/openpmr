@@ -437,6 +437,60 @@ static void t_import_range(void)
     CHECK(im.skipped == 2 && chanstore_get(&st, 0) && !chanstore_get(&st, 1) && !chanstore_get(&st, 2));
 }
 
+/* scan-remote-stop: the record the stock writes when a channel never stored is stepped onto (its fields, made up here
+ * from the disassembly at 0x080556D0): skipped, not counted. Anything the user changed in it, and it is kept. */
+static void stock_empty(uint8_t *rr, uint16_t ch)
+{
+    const uint32_t f = 100000u;
+    memset(rr, 0, CALIB_CHANNEL_SIZE);
+    memcpy(rr, &ch, 2);
+    memcpy(rr + 0x03, "RENAME", 6);
+    memcpy(rr + 0x18, &f, 4); memcpy(rr + 0x1C, &f, 4);
+    rr[0x21] = rr[0x22] = 5;                                  /* WFM */
+    rr[0x24] = 0x80; rr[0x2F] = 4; rr[0x30] = 2; rr[0x3E] = 50;
+    rr[0x40] = 0x36; rr[0x45] = 12; rr[0x4B] = 0x11;          /* from the radio's state: any value */
+}
+static void t_import_empty(void)
+{
+    memset(blk, 0, sizeof blk);
+    blk[0] = 1;
+#define RR(c) (blk + CALIB_CHANNEL_BASE + (c) * CALIB_CHANNEL_SIZE)
+    for (uint16_t c = 0; c < 16; c++) stock_empty(RR(c), c);
+    RR(1)[0x40] = 0x11; RR(1)[0x45] = 3; RR(1)[0x4B] = 5;     /* another squelch, gain and band: still the stock's */
+    const uint32_t vhf = 145500000u, lw = 198000u, tone = 12;
+    memcpy(RR(2) + 0x18, &vhf, 4); memcpy(RR(2) + 0x1C, &vhf, 4);   /* a station under the name RENAME */
+    memcpy(RR(3) + 0x18, &lw, 4);                             /* RX moved */
+    memcpy(RR(4) + 0x1C, &vhf, 4);                             /* TX moved */
+    memcpy(RR(5) + 0x03, "RENAMED", 7);                       /* a name of the user's */
+    memset(RR(6) + 0x03, 0, 6);                               /* no name */
+    RR(7)[0x21] = 2;                                          /* RX mode */
+    RR(8)[0x22] = 6;                                          /* TX mode */
+    memcpy(RR(9) + 0x34, &tone, 4);                           /* TX tone */
+    memcpy(RR(10) + 0x38, &tone, 4);                          /* RX tone */
+    RR(11)[0x02] = 1;                                         /* DMR */
+    RR(12)[0x24] = 0x81;                                      /* another flag */
+    RR(13)[0x00] = 99;                                        /* another channel's number */
+    struct chanimport im = { blk, sizeof blk, 100000u, 480000000u, 9, 0 };
+    wipe(); boot();
+    CHECK(chanstore_rebuild(&st, chanimport_src, &im, true) == CHS_OK);
+    boot();
+    for (uint16_t c = 0; c < 16; c++) {
+        const int kept = c >= 2 && c <= 13;
+        if (!!chanstore_get(&st, c) != kept) printf("import empty: channel %u\n", c);
+        CHECK(!!chanstore_get(&st, c) == kept);
+    }
+    CHECK(im.skipped == 0);
+    /* nothing else stored: the store is made all the same, and the next start doesn't import again */
+    memset(blk, 0, sizeof blk);
+    blk[0] = 1;
+    for (uint16_t c = 0; c < 34; c++) stock_empty(RR(c), c);
+    wipe(); boot();
+    CHECK(chanstore_rebuild(&st, chanimport_src, &im, true) == CHS_OK);
+    boot();
+    CHECK(!chanstore_import_ok(&st) && !chanstore_get(&st, 0) && !chanstore_get(&st, 33));
+#undef RR
+}
+
 /* One channel set from the stock record's own layout (docs/stock-firmware.md
  * § Channel record, offsets from the record's start), read back by field. */
 static void t_import_fields(void)
@@ -753,6 +807,7 @@ int main(void)
     t_same();
     t_layout();
     t_import_range();
+    t_import_empty();
     t_wear_ext();
     t_failed_copy();
     t_erase_cap();

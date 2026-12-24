@@ -1,6 +1,6 @@
 # jt-recheck: switch case and row numbers in the stock docs, in table order
 
-Brief: `docs/briefs/jt-recheck.md`. Static reading of the V3.7.6 app with `tools/stock-ana.sh cases` and the linear listing in STOCK_ANA_DIR (outside the repository). Docs and `tools/stockana/graph.py` only; no device, no build. Written 29 Nov 2026 UTC.
+Brief: `docs/briefs/jt-recheck.md`. Static reading of the V3.7.2 app with `tools/stock-ana.sh cases` and the linear listing in STOCK_ANA_DIR (outside the repository) (corrected 23 Dec 2026: the backup is V3.7.2). Docs and `tools/stockana/graph.py` only; no device, no build. Written 29 Nov 2026 UTC.
 
 ## Result
 

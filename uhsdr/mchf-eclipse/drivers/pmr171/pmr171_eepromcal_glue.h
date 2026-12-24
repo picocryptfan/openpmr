@@ -59,10 +59,43 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
+/* pwr-watts: the power setting in watts, 0.1 W; 0 steps (off: the step alone, as before) */
+extern uint16_t pmr171_pwr_w;
+/* tuner-floor: the watts (0.1 W) of the tuner's step floor at hz in the mode now, by the band's points; 0 none, or steps there */
+uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
+/* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
+ * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
+int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);   /* cap: a lower step asked for, 0 none (review-66) */
+/* review-66 note 6: 1 when the power in watts holds 0.1-0.9 W (only a restore can store it) and hz is on the
+ * HF path that reads it: the key-up is refused, with a message naming the setting (fails safe: read as
+ * steps, it would key at the hidden step, up to step 25). */
+int Pmr171EepromCal_PwrWBad(uint32_t hz);
+/* review of 0c30e230 on #66, blocking 1: power in watts set, hz on the HF path and its band's power table refused
+ * (pwrtab_tx_refused): its pwrtab_status_t (PWRTAB_FALLING, ...), and the key-up is refused naming the table; else 0 */
+int Pmr171EepromCal_PwrTableBad(uint32_t hz);
+/* fix-66-8: 1 when power in watts drives at hz (set, the HF path, the band's watts top not 0), else 0: the steps */
+int Pmr171EepromCal_PwrWOn(uint32_t hz);
+/* fix-66-8: the power in watts setting's help where watts mode isn't used on hz's band yet, else NULL */
+const char *Pmr171EepromCal_PwrWNote(uint32_t hz);
+/* pwr-hold-20: the power in watts setting's refusal over the hold (pwrtab_hold_refused), NULL when taken */
+const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
+/* pwr-hold-20: AM's cap step from its hold am (pwrtab_am_hold_step): am in steps, 0 with power in watts */
+uint8_t Pmr171EepromCal_AmHoldStep(uint8_t am);
+/* fix-66-4 (Q2): power in watts set and this band's table not measured: the step it keys at, else 0 */
+uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
+/* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
+float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
+/* fix-66-2: the 28 MHz FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
+uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
+/* pwr-watts-up-2: 1 when the loop's target is the table's watts (pwrtab_loop_fit): the loop reads meter-fit's watts */
+int Pmr171EepromCal_LoopFit(void);
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */
-uint8_t Pmr171EepromCal_StepInEffect(uint8_t step);
+uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm);   /* steps-30-fix-3: held to the mode's top too */
+/* steps-30-fix (L3): the step picker's top for the board, the stock's top in FM (eepromcal_step_top) */
+uint8_t Pmr171EepromCal_StepTop(int fm);
+uint8_t Pmr171EepromCal_StepStock(void);   /* steps-30-fix: the stock's top drive for the board (eepromcal_steps) */
 
 void Pmr171EepromCal_Import(void);
 /* import-boot: 1 gives id its default at a settings load; a defaults load reads the ids the import
@@ -84,9 +117,9 @@ uint8_t Pmr171EepromCal_TxBandIndex(uint32_t freq_hz, uint8_t *other);
 /* tx-vu-4: the meter's forward trims at freq_hz (eepromcal_fwd_trims_tx): the drive's band, the other neighbour */
 void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other);
 /* tx-vu-4: the power factor after a move keyed to hz at our step: never above a key-up's there (eepromcal_hfp_move) */
-float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, float keyed);
-void Pmr171EepromCal_UseCoupling(void);   /* tx-vu-3: the held factors (50-150) into the meter; after UiDriver_Init */
-int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the store gave the frequency's coupling factor at start-up (none from 60 MHz) */
+float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed);
+uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz);   /* stock-cpl: the meter's factor at tx_hz, the chip's (50-150) or the default */
+int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the chip gave the frequency's coupling factor at start-up (none from 60 MHz) */
 int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.1 ppm) loaded, in range */
 int Pmr171EepromCal_FmPaLevel(uint8_t band); /* txc-fm-digi: the band's FM PA level 0-7 (ids 521-523, 532-544), -1 not held */
 int Pmr171EepromCal_TxIf(uint32_t *hz); /* 0: the TX IF (ids 74, 73, Hz) loaded, 45-200 MHz (txif-import) */
