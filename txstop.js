@@ -9,12 +9,15 @@
  * line saying which source ended, for the reason line beside the button.
  * A stop is "Stopped" only once the source itself reports its send ended (the radio's FT8_TX, JS8_TX or SSTV_TX, or the
  * page's own queue emptied); a stop sent but not yet confirmed says so, and after CONFIRM_MS says it was not confirmed.
- * Each source's stop returns true when it sent its stop (or a promise of that), anything else is a failed stop. */
+ * Each source's stop returns true when it sent its stop (or a promise of that), anything else is a failed stop.
+ * stop-takes-back: a start counts from the press, not from the radio's answer. link() gives the page's session; a start
+ * still waiting in its queue is taken back by the stop and never sent, one on the wire gets its source's stop. */
 (function (root) {
   'use strict';
   const NAMES = { ptt: 'PTT', ft8: 'FT8', ft4: 'FT4', js8: 'JS8', cw: 'CW', olivia: 'Olivia', text: 'RTTY or PSK', nbems: 'NBEMS',
-    sstv: 'SSTV', tune: 'the tune', remote: 'keyed elsewhere' };
-  const NO_STOP = new Set(['tune', 'remote']);   // nothing the page sends ends these
+    sstv: 'SSTV', tune: 'the tune', remote: 'keyed elsewhere', beacon: 'the beacon' };
+  const NO_STOP = new Set(['tune', 'remote', 'beacon']);   // nothing the page sends ends these
+  const askedName = id => (id === 'ft8' ? 'FT8 or FT4' : NAMES[id]);   // FT8_SEND goes for both
   const QUIET_MS = 1000;   // TX_STATE this soon after the page's own send ended is its tail, not another sender
   // #276 review item 4: these read off once the radio holds all their text, while it still keys it out. An end they
   // report while the radio is keyed (TX_STATE) waits for the radio to unkey, so the button stays their stop.
@@ -28,6 +31,8 @@
       this.asked = new Map();   // id -> when its stop was sent, until the source confirms it
       this.dropped = new Set();   // stops the link closed on before a confirmation: their end says nothing more
       this.held = new Set(); this.radioKeyed = false;   // TAIL ends that wait for the radio to unkey
+      this.link = null;   // () => the page's session (link.js), for the starts not answered yet
+      this.early = new Set();   // stops sent for a start the radio had not answered: not on yet, still to be confirmed
       this.timer = opts && 'timer' in opts ? opts.timer : typeof setTimeout === 'function' ? setTimeout : null;
     }
     // a sender hands over its stop once: fn() ends its send (sends the radio's stop, clears its queue)
@@ -35,6 +40,19 @@
     listen(fn) { this.fns.push(fn); return this; }
     // also(fn): run on every one stop, whatever sends (JS8's automatic replies, which key the radio later, go off)
     also(fn) { (this.alls = this.alls || []).push(fn); return this; }
+    starts() { const s = this.link && this.link(); return (s && s.starts) || []; }
+    // the session's starts changed. A start the radio refused after its stop went out has nothing left to stop.
+    changed(e) {
+      if (e && e.refused && !this.on.has(e.id)) this.confirmEarly(e.id);
+      this.fns.forEach(f => f(this));
+    }
+    confirmEarly(id) {
+      if (this.stopping || !this.early.has(id) || this.starts().some(x => x.id === id)) return false;
+      this.early.delete(id);
+      if (!this.asked.delete(id)) return false;
+      this.said = 'Stopped ' + NAMES[id] + '.';
+      return true;
+    }
     // a sender's state: on while it sends; name overrides the shown name (FT4 on the FT8 panel)
     report(id, on, name, now) {
       if (!(id in NAMES)) throw new Error('no such source: ' + id);
@@ -45,9 +63,9 @@
         if (id !== 'remote') this.on.delete('remote');
         this.dropped.delete(id); this.held.delete(id);
       } else {
-        if (!was) return false;
+        if (!was) { if (this.confirmEarly(id)) this.fns.forEach(f => f(this)); return false; }
         if (TAIL.has(id) && this.radioKeyed) { this.held.add(id); return false; }   // on until the radio unkeys
-        this.on.delete(id);
+        this.on.delete(id); this.early.delete(id);
         if (id !== 'remote') this.endedAt = now === undefined ? Date.now() : now;
         if (this.asked.delete(id)) this.said = 'Stopped ' + was.name + '.';   // the source's own end confirms the stop
         else if (this.dropped.delete(id)) { /* lost() said the stop was not confirmed */ }
@@ -71,13 +89,15 @@
       for (const id of [...this.held]) { this.held.delete(id); changed = this.report(id, false, null, now) || changed; }
       return this.report('remote', false, null, now) || changed;
     }
-    // the source the button names: the one started last
+    // the source the button names: the one started last, else a start asked for and not answered yet
     current() {
       let best = null;
       for (const [id, v] of this.on) if (!best || v.seq > best.seq) best = { id, name: v.name, seq: v.seq };
-      return best && { id: best.id, name: best.name, stoppable: !NO_STOP.has(best.id) };
+      if (best) return { id: best.id, name: best.name, stoppable: !NO_STOP.has(best.id) };
+      const x = this.starts().filter(s => s.shown).pop();
+      return x ? { id: x.id, name: askedName(x.id), stoppable: true } : null;
     }
-    sending() { return this.on.size > 0; }
+    sending() { return this.on.size > 0 || this.starts().some(x => x.shown); }
     label() {
       const c = this.current();
       if (!c) return 'Hold to transmit';
@@ -89,12 +109,19 @@
     // the one stop: calls the stop of every source that sends. Returns { stopped, sent, cannot, failed } (ids): stopped,
     // the source reported its end at once; sent, its stop went out and the source is still on until it confirms; failed,
     // its stop threw or did not return true, and it stays on. Nothing is shown as stopped that its source has not ended.
+    // back: starts taken back from the queue, before anything else, so none can follow the stops.
     stop(now) {
       const t = now === undefined ? Date.now() : now;
-      const out = { stopped: [], sent: [], cannot: [], failed: [] };
+      const s = this.link && this.link();
+      const out = { stopped: [], sent: [], cannot: [], failed: [] }, back = s && s.takeBack ? s.takeBack() : [];
+      if (back.length) out.back = back;
       this.stopping = true;
       try {
-        for (const id of [...this.on.keys()]) {
+        // those that send, then a start on the wire that none of their stops covered (NBEMS's text is one of 'text')
+        const ids = [...this.on.keys()];
+        for (let n = 0; ; n++) {
+          if (n === ids.length) { const x = this.starts().find(y => y.sent && !y.stopped && !ids.includes(y.id)); if (!x) break; ids.push(x.id); }
+          const id = ids[n], early = !this.on.has(id);
           const fn = this.stops.get(id);
           if (!fn) { out.cannot.push(id); continue; }
           let r;
@@ -103,7 +130,7 @@
             this.asked.set(id, t); out.sent.push(id);
             r.then(ok => this.settle(id, ok === true), () => this.settle(id, false));
           } else if (r !== true) out.failed.push(id);
-          else if (this.on.has(id)) { this.asked.set(id, t); out.sent.push(id); }
+          else if (this.on.has(id) || early) { this.asked.set(id, t); out.sent.push(id); if (early) this.early.add(id); }
           else out.stopped.push(id);
         }
       } finally { this.stopping = false; }
@@ -112,7 +139,8 @@
       this.said = out.failed.length ? 'The stop of ' + names(out.failed) + ' failed: stop it at the radio.'
         : out.cannot.length ? 'The page has no stop for ' + names(out.cannot) + ': stop it at the radio.'
           : out.sent.length ? 'Stop sent to ' + names(out.sent) + ', waiting for the radio.'
-            : out.stopped.length ? 'Stopped ' + names(out.stopped) + '.' : '';
+            : out.stopped.length ? 'Stopped ' + names(out.stopped) + '.'
+              : back.length ? 'Cancelled before it was sent: ' + back.map(askedName).join(', ') + '.' : '';
       if (out.sent.length && this.timer) { const h = this.timer(() => this.expire(), CONFIRM_MS); if (h && h.unref) h.unref(); }
       this.fns.forEach(f => f(this));
       return out;
@@ -129,8 +157,8 @@
     expire(now) {
       const t = now === undefined ? Date.now() : now, late = [];
       for (const [id, at] of [...this.asked]) {
-        if (!this.on.has(id)) { this.asked.delete(id); continue; }
-        if (t - at >= CONFIRM_MS) { this.asked.delete(id); late.push(id); }
+        if (!this.on.has(id) && !this.early.has(id)) { this.asked.delete(id); continue; }
+        if (t - at >= CONFIRM_MS) { this.asked.delete(id); this.early.delete(id); late.push(id); }
       }
       if (!late.length) return late;
       this.said = 'Stop sent to ' + late.map(i => NAMES[i]).join(', ') + ', not confirmed: check the radio.';
@@ -141,7 +169,7 @@
     lost() {
       if (!this.asked.size) return;
       const ids = [...this.asked.keys()];
-      this.asked.clear();
+      this.asked.clear(); this.early.clear();
       ids.forEach(id => this.dropped.add(id));
       this.said = 'The link closed before the radio confirmed the stop of ' + ids.map(i => NAMES[i]).join(', ') + ': check the radio.';
       this.fns.forEach(f => f(this));

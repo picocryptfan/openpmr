@@ -167,6 +167,7 @@
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); rxShow(f); })
       .on('ptt', showPtt)
+      .on('starts', e => txHub.changed(e))
       .on('tuner', f => txHub.report('tune', f.state === 2))
       .on('drops', showDrops)
       .on('crypt', showSecure)
@@ -558,6 +559,7 @@
     if (said) ui['ptt-why'].textContent = said;
   }
   txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
+  txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
   function oneStop() { txHub.stop(); releasePtt(); }
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.

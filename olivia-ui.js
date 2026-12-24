@@ -50,7 +50,7 @@
       tx.add(V.TARGET, text); $('olivia-text').value = '';
       tx.state(a);
       txSay('Sending in ' + V.pairName(Number($('olivia-pair').value)) + '.');
-    } catch (e) { txSay(V.sendError(e && e.code)); }
+    } catch (e) { txSay(e && e.takenBack ? e.message : V.sendError(e && e.code)); }
     txShow();
   }
   $('olivia-form').addEventListener('submit', e => { e.preventDefault(); txSend(); });

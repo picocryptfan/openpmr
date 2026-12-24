@@ -261,7 +261,12 @@
       return [...moved.values()];
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
-    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING]).then(s => this.apply(s), setWhy); }
+    // stop-takes-back: a beacon switched on from off sends by itself, so the one stop takes the change back while it waits
+    beacon(item, on) {
+      const i = this.byId.get(item);
+      return on && BEACONS.has(item) && i && i.value && i.value.value === 0 ? { start: 'beacon' } : undefined;
+    }
+    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING], undefined, this.beacon(item, steps > 0)).then(s => this.apply(s), setWhy); }
     // An action row (kind 5, link-fix): a step runs it, or the radio asks first (SETTING flag ASK, its text
     // what the action does, such as Import channels replacing every channel); confirm(text) decides, and
     // a second step within 15 s runs it. Null when not confirmed.
@@ -279,7 +284,7 @@
       if (i.kind === 6) return v.text;
       return String(i.kind === 2 ? shownValue(i, v.value) : i.kind === 1 ? Math.min(v.max, Math.max(v.min, v.value)) : v.value);
     }
-    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING]).then(s => this.apply(s), setWhy); }
+    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING], undefined, this.beacon(item, !!value)).then(s => this.apply(s), setWhy); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
     // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
@@ -431,6 +436,7 @@
   }
   // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
   const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
+  const BEACONS = new Set([0x101F, 0x4220]);   // CW beacon and APRS beacon (settings-table.js)
   function setWhy(e) { if (e && e.code === 3 && SET_WHY[e.detail]) e.why = SET_WHY[e.detail]; throw e; }
   // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
   function wheelGuard(ev, active) {
