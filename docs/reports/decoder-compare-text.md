@@ -21,6 +21,7 @@ Single points, share right (points at half length: 300 characters of CW, 200 of 
 | CW 20 WPM, +30 dB | **0.188** | 0.974 | 0.987 |
 | PSK31 fading, -10 dB | 0.358 | 0.449 | 0.724 |
 | Olivia 8/250, +30 dB | 1.000 | 0.000 (squelch) | 0.965 |
+| Olivia 8/250, -12 dB | 1.000 | 0.000 (0.010 at -10, 0.921 at -8) | 0.960 |
 
 - Hell: ours reads 1.000 at +30, +3, 0 and -2 dB. fldigi's figure is not known: my hook on its picture caught nothing, and the 0.000 in `hell.jsonl` is that fault, not fldigi's.
 - WeFax: not measured. Two starts failed on faults in my script; both are fixed, neither fix has been run.
