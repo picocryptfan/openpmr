@@ -36,6 +36,7 @@ int __attribute__((noinline, used)) Pmr171VuBench_TestImage(void)
 
 const vub_band_t *vub_band(uint8_t model, uint8_t variant, uint32_t hz)
 {
+    if (!Pmr171VuBench_TestImage()) return NULL;   /* called, so that the linker keeps the text the update tools refuse */
     for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
         if (rows[i].model == model && rows[i].variant == variant)
             for (unsigned b = 0; b < VUB_BANDS; b++)
