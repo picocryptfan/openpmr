@@ -24,6 +24,7 @@ const SP_LOW: u32 = 0x2400_0000;
 const SP_HIGH: u32 = 0x2410_0000;
 const BOOT_MAX: usize = 0x1E_0000;
 const UNKNOWN_MARK: &[u8] = b"PMR171 UNKNOWN BOARD TEST IMAGE"; // firmware-pmr171-unknown only: never on a stick
+const VUB_MARK: &[u8] = b"PMR171 VUHF BENCH TEST IMAGE"; // firmware-pmr171-vubench only: never on a stick
 
 fn u16le(b: &[u8], o: usize) -> u32 {
     u16::from_le_bytes([b[o], b[o + 1]]) as u32
@@ -50,6 +51,9 @@ pub fn update_file(img: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     }
     if img.windows(UNKNOWN_MARK.len()).any(|w| w == UNKNOWN_MARK) {
         errs.push("this is the unknown-board test image: receive only on every radio, never a release".into());
+    }
+    if img.windows(VUB_MARK.len()).any(|w| w == VUB_MARK) {
+        errs.push("this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release".into());
     }
     let mut padded = img.to_vec();
     padded.resize(img.len() + (FLASH_WORD - img.len() % FLASH_WORD) % FLASH_WORD, 0xFF);

@@ -11,14 +11,15 @@
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
 # Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test]}
-noflash=0 crash=0 unknown=0
+elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test|--vu-bench-test]}
+noflash=0 crash=0 unknown=0 vubench=0
 case ${2:-} in
   '') ;;
   --no-flash-writes) noflash=1 ;;
   --crash-test) crash=1 ;;
   --unknown-board-test) unknown=1 ;;
-  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test]"; exit 2 ;;
+  --vu-bench-test) vubench=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test|--vu-bench-test]"; exit 2 ;;
 esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
@@ -305,6 +306,11 @@ crashfn=$($NM "$elf" | awk '$3 ~ /^Pmr171Crash_TestImage/ { print $3 }')
 unkfn=$($NM "$elf" | awk '$3 ~ /^Pmr171UnknownBoard_TestImage/ { print $3 }')
 [ -z "$unkfn" ] || [ $unknown -eq 1 ] || bad "an unknown-board test image (Pmr171UnknownBoard_TestImage): never a release"
 [ -n "$unkfn" ] || [ $unknown -eq 0 ] || bad "--unknown-board-test, but the image has no Pmr171UnknownBoard_TestImage"
+# vu-bench: an image that may key 2 m and 70 cm for the bench is only ever the V/UHF bench image
+vubfn=$($NM "$elf" | awk '$3 ~ /^Pmr171VuBench_/ { print $3 }' | head -1)
+vubimg=$($NM "$elf" | awk '$3 ~ /^Pmr171VuBench_TestImage/ { print $3 }')
+[ -z "$vubfn" ] || [ $vubench -eq 1 ] || bad "the V/UHF bench image ($vubfn): never a release"
+[ -n "$vubimg" ] || [ $vubench -eq 0 ] || bad "--vu-bench-test, but the image has no Pmr171VuBench_TestImage"
 blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
 blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
 if [ $noflash -eq 1 ]; then

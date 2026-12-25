@@ -202,6 +202,8 @@ test('a bad image is refused before anything is erased, with make-update.py\'s r
   }
   const unk = image(4096); unk.set(Buffer.from('PMR171 UNKNOWN BOARD TEST IMAGE'), 2001);   // test row A9's image
   assert.deepEqual(D.checkImage(unk).errs, ['this is the unknown-board test image: receive only on every radio, never a release']);
+  const vub = image(4096); vub.set(Buffer.from('PMR171 VUHF BENCH TEST IMAGE'), 2001);   // the bench-only V/UHF image
+  assert.deepEqual(D.checkImage(vub).errs, ['this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release']);
   const ok = D.checkImage(image(1000));
   assert.ok(ok.ok); assert.equal(ok.padded.length, 1024); assert.equal(ok.padded[1000], 0xFF);
   assert.equal(D.checkImage(image(0x08140000 - 0x08020000)).ok, true);

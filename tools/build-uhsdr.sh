@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
-# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-boot]   (default: both)
+# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-vubench|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
 # pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
@@ -20,6 +20,9 @@
 # firmware-pmr171-unknown: the test-only image of test row A9: firmware-pmr171's flags and -DPMR171_TEST_UNKNOWN_BOARD, so
 # the board check (firmware/rfpath/rfp_board.c) finds no board whatever the radio is, and all else is the release's code:
 # receive only. Its version is "unknown-board-<commit>"; the update tools and the release scripts refuse the file.
+# firmware-pmr171-vubench: the bench-only image that may key FM on 2 m and 70 cm (firmware/vubench, docs/reports/vu-bench.md):
+# firmware-pmr171's flags and -DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE, its checks, and tools/test-vubench-refused.sh on
+# the image itself. Its version is "V/UHF bench <commit>". Installed by probe, on the bench radio only, with the owner's yes.
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -239,8 +242,8 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
 }
 
 case $what in
-  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown) ;;
-  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown]"; exit 2 ;;
+  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-vubench) ;;
+  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-vubench]"; exit 2 ;;
 esac
 rc=0
 case $what in
@@ -324,6 +327,17 @@ case $what in
                        echo "unknown-board refusal ok: the layout check and make-update.py refuse the image"
                      else echo "unknown-board refusal FAIL: make-update.py takes it"; rc=1; fi
                    fi ;;
+  firmware-pmr171-vubench)  # the bench-only V/UHF image: the release's flags and checks, and firmware/vubench switched on
+                   guardtest || rc=1
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE" firmware-pmr171-vubench &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-vubench.elf" --vu-bench-test &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-vubench.elf" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-vubench.elf" &&
+                     "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171-vubench.elf" &&
+                     ft817guard &&
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171-vubench.elf" &&
+                     "$PY" -I "$ROOT/tools/saicheck/check.py" &&
+                     "$ROOT/tools/test-vubench-refused.sh" "$OUT/fw-i40h7-pmr171-vubench" || rc=1 ;;
   firmware-pmr171-boot)
                    one firmware "$BOOTFLAGS" firmware-pmr171-boot &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-boot.elf" --no-flash-writes &&

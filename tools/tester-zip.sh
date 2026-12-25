@@ -21,6 +21,7 @@ zip_path="$r/$name.zip"
 out="$r/out"
 [ -f "$out/FW-NEW.bin" ] && [ -f "$out/SHA256SUMS" ] || die "no FW-NEW.bin and SHA256SUMS in $out"
 ! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$out/FW-NEW.bin" || die "refused: FW-NEW.bin is the unknown-board test image (test row A9), never a release"
+! LC_ALL=C grep -qaF 'PMR171 VUHF BENCH TEST IMAGE' "$out/FW-NEW.bin" || die "refused: FW-NEW.bin is the V/UHF bench image, never a release"
 mapfile -t arch < <(cd "$out" && ls *.tar.gz 2>/dev/null)
 [ ${#arch[@]} -eq 1 ] || die "expected one source archive in $out, found ${#arch[@]}"
 command -v zip >/dev/null || die "zip is not installed"

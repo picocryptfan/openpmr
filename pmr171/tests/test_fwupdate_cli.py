@@ -251,6 +251,12 @@ def test_unknown_board_test_image_refused():
     assert not ok and errs == ["this is the unknown-board test image: receive only on every radio, never a release"]
 
 
+def test_vu_bench_image_refused():
+    """The bench-only V/UHF image (firmware-pmr171-vubench) installs by probe only: never sent as an update."""
+    ok, _, errs, _ = fu.check_image(image(4096) + b"PMR171 VUHF BENCH TEST IMAGE\0")
+    assert not ok and errs == ["this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release"]
+
+
 # ---- the whole update: the order, the window, the restart and its check ----
 def test_update_in_order():
     radio, u, said = setup(held=(1, 3))

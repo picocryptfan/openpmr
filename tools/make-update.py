@@ -22,6 +22,7 @@ APP_BASE = 0x08020000
 APP_END = 0x08180000          # end of sector 11 (layout-11); sectors 12-15 are never ours to erase by stick
 CRASH_MARK = b"PMR171 CRASH TEST IMAGE"   # firmware-pmr171-crash only (pmr171_fault.c)
 UNKNOWN_MARK = b"PMR171 UNKNOWN BOARD TEST IMAGE"   # firmware-pmr171-unknown only (firmware/rfpath/rfp_board.c)
+VUB_MARK = b"PMR171 VUHF BENCH TEST IMAGE"   # firmware-pmr171-vubench only (firmware/vubench/vubench.c)
 OLD_SETTINGS = 0x08140000     # sector 10: releases to 1.0-beta1-test.13 kept settings and keys in 10-11
 NOTE = ("note: this file reaches sector %d, where releases up to 1.0-beta1-test.13 keep the settings and keys, and a stick\n"
         "writes without looking. Over one of those they are lost. The release notes must say: install the release that moves the\n"
@@ -39,6 +40,8 @@ def check(img, past_9=False):
         errs.append("this is the crash test image: it stops at start-up on purpose")
     if UNKNOWN_MARK in img:
         errs.append("this is the unknown-board test image: receive only on every radio, never a release")
+    if VUB_MARK in img:
+        errs.append("this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release")
     if len(img) < 8:
         return img, ["image too short for a vector table (%d bytes)" % len(img)]
     sp, reset = struct.unpack_from("<II", img, 0)

@@ -5,7 +5,7 @@
 # `sha256sum -c` there. Refuses: R inside a repository, R/out already there, FW-NEW.bin missing or
 # over 1,441,792 bytes (past sector 11), or over 1,179,648 (past sector 9) without --past-9, anything but one
 # pmr171-open-source-*.tar.gz (and the archive script's SHA256SUMS) in
-# R/source, and the unknown-board test image. Nothing is written on a refusal; on a later failure R/out is removed.
+# R/source, the unknown-board test image and the V/UHF bench image. Nothing is written on a refusal; on a later failure R/out is removed.
 set -euo pipefail
 unset GIT_DIR GIT_WORK_TREE GIT_CEILING_DIRECTORIES
 die() { echo "$1" >&2; exit 2; }
@@ -21,6 +21,7 @@ size=$(stat -c %s "$r/FW-NEW.bin")
 [ "$size" -le 1441792 ] || die "refused: FW-NEW.bin is $size bytes, over 1,441,792: past sector 11, and the stock loader would erase sector 12 on (docs/reports/stock-377-8.md)"
 [ "$size" -le 1179648 ] || [ $past9 = 1 ] || die "refused: FW-NEW.bin is $size bytes, over 1,179,648: past sector 9, where no release goes yet (PAST_9 in tools/check-pmr171-layout.sh); --past-9 allows it"
 ! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the unknown-board test image (test row A9), never a release"
+! LC_ALL=C grep -qaF 'PMR171 VUHF BENCH TEST IMAGE' "$r/FW-NEW.bin" || die "refused: FW-NEW.bin is the V/UHF bench image, never a release"
 [ -d "$r/source" ] || die "refused: $r/source is missing"
 mapfile -t files < <(ls -A -- "$r/source")
 main=()

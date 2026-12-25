@@ -52,6 +52,7 @@ def main():
             ("stock size, inside 1-11 since layout-11", image(1370000), 0, lambda o: len(o) == 1370016, 1),
             ("empty", b"", 1, lambda o: o is None),
             ("unknown-board test image", good + b"PMR171 UNKNOWN BOARD TEST IMAGE\0", 1, lambda o: o is None),
+            ("VUHF bench image", good + b"PMR171 VUHF BENCH TEST IMAGE\0", 1, lambda o: o is None),
         ]
         for name, img, want, ok, *past in cases:
             code, out, err = run(tmp, name.replace(" ", "-"), img, ["--past-9"] if past else [])

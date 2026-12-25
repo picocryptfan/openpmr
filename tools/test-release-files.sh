@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test of tools/release-files.sh under $CLAUDE_JOB_DIR/tmp/rt-files: 2 passes, 9 refusals, and 2 refusals writing nothing.
+# Test of tools/release-files.sh under $CLAUDE_JOB_DIR/tmp/rt-files: 2 passes, 10 refusals, and 2 refusals writing nothing.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd -P)
 T="${CLAUDE_JOB_DIR:?}/tmp/rt-files"; rm -rf "${T:?}"; mkdir -p "$T"
@@ -17,6 +17,7 @@ mk d; head -c 1441793 /dev/zero > "$T/d/FW-NEW.bin"; "$S" --past-9 "$T/d" >/dev/
 [ ! -e "$T/d/out" ] && ck ok || ck no "refusal left out/"
 "$S" "$ROOT/rt-inside-repo" >/dev/null 2>&1 && ck no "inside repo accepted" || ck ok
 mk h; printf 'PMR171 UNKNOWN BOARD TEST IMAGE\0' >> "$T/h/FW-NEW.bin"; "$S" "$T/h" 2>&1 | grep -q 'unknown-board test image' && [ ! -e "$T/h/out" ] && ck ok || ck no "the unknown-board test image accepted"
+mk i; printf 'PMR171 VUHF BENCH TEST IMAGE\0' >> "$T/i/FW-NEW.bin"; "$S" "$T/i" 2>&1 | grep -q 'V/UHF bench image' && [ ! -e "$T/i/out" ] && ck ok || ck no "the V/UHF bench image accepted"
 mk g; head -c 1179649 /dev/zero > "$T/g/FW-NEW.bin"; o=$("$S" "$T/g" 2>&1) && ck no "past sector 9 without --past-9" || { grep -q "past sector 9" <<<"$o" && ck ok || ck no "past sector 9: another reason"; }
 [ ! -e "$T/g/out" ] && ck ok || ck no "the sector-9 refusal left out/"
 mk e; head -c 1441792 /dev/zero > "$T/e/FW-NEW.bin"; o=$("$S" --past-9 "$T/e" 2>&1) && grep -q "needs the release that moves its settings first" <<<"$o" && ck ok || ck no "1441792 refused, or no word on old settings"

@@ -22,6 +22,7 @@ bin=$R/out/FW-NEW.bin man=$R/out/manifest.json
 [ -f "$bin" ] || die "no $bin"
 [ -f "$man" ] || die "no $man"
 ! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$bin" || die "$bin is the unknown-board test image (test row A9), never a release"
+! LC_ALL=C grep -qaF 'PMR171 VUHF BENCH TEST IMAGE' "$bin" || die "$bin is the V/UHF bench image, never a release"
 version=$(python3 -I - "$bin" "$man" <<'PY'
 import hashlib, json, re, sys
 b = open(sys.argv[1], 'rb').read()

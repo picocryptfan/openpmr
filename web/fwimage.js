@@ -16,6 +16,7 @@
 
   // the unknown-board test image's text (firmware/rfpath/rfp_board.c; test row A9): installed by probe only, never sent
   const UNKNOWN_MARK = 'PMR171 UNKNOWN BOARD TEST IMAGE';
+  const VUB_MARK = 'PMR171 VUHF BENCH TEST IMAGE';   // firmware/vubench/vubench.c: by probe on one bench only
   function hasText(img, text) {
     const t = Array.from(text, c => c.charCodeAt(0));
     for (let i = img.indexOf(t[0]); i >= 0; i = img.indexOf(t[0], i + 1)) if (t.every((c, k) => img[i + k] === c)) return true;
@@ -49,6 +50,7 @@
     const keep = Math.min(padded.length, Math.max(SECTOR, Math.ceil(used / SECTOR) * SECTOR));
     info.blankTail = padded.length - keep;
     if (hasText(img, UNKNOWN_MARK)) errs.push('this is the unknown-board test image: receive only on every radio, never a release');
+    if (hasText(img, VUB_MARK)) errs.push('this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release');
     if (!(sp > SP_LOW && sp < SP_HIGH)) errs.push('stack pointer ' + hex(sp) + ' outside ' + hex(SP_LOW) + '-' + hex(SP_HIGH));
     if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
     else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + Math.min(img.length, keep)))

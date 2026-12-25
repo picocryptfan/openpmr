@@ -20,6 +20,7 @@ FLASH_WORD = 32
 SP_LOW, SP_HIGH = 0x24000000, 0x24100000             # the bootloader's stack check, strictly inside
 BOOT_MAX = 0x1E0000
 UNKNOWN_MARK = b"PMR171 UNKNOWN BOARD TEST IMAGE"    # tools/make-update.py's: a test image, never sent
+VUB_MARK = b"PMR171 VUHF BENCH TEST IMAGE"           # and its V/UHF bench image
 ALL = 0x3FE                                          # UPDATE_STATE held: bit n is sector n
 ALL_11 = 0xFFE                                       # the same over sectors 1-11
 CHUNK, WINDOW, TRIES, UPDATER = 992, {"usb": 16, "bluetooth": 4}, 5, "updater"
@@ -89,6 +90,8 @@ def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     info["blank_tail"] = len(padded) - keep
     if UNKNOWN_MARK in img:
         errs.append("this is the unknown-board test image: receive only on every radio, never a release")
+    if VUB_MARK in img:
+        errs.append("this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release")
     if not SP_LOW < sp < SP_HIGH:
         errs.append(f"stack pointer 0x{sp:08X} outside 0x{SP_LOW:08X}-0x{SP_HIGH:08X}")
     top = APP_BASE + min(len(img), keep)
