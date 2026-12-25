@@ -386,6 +386,50 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     txc_fmpl_p = p;
 }
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* V/UHF: the carrier down first at an unkey, before the receive tune changes the path; the stock's own writes follow in
+ * its order, this same one among them (txc_unkey) */
+static const txc_op_t txc_off = { TXC_OP_BK, 0x30, 0, 0, 0x0000 };
+static uint8_t  txc_left;        /* that write never went out: 1 since the unkey, 2 being tried, 3 given up */
+static uint32_t txc_left_ms;     /* the first try after the unkey */
+
+/* The carrier off, then the unkey's other BK4819 writes, so receive comes back; not its Si5351 and expander writes, which
+ * have a bus and tries of their own.  Key-ups stay refused either way (txc_fault), until a restart. */
+int Pmr171TxCarrier_LeftTick(uint32_t now)
+{
+    if (txc_left == 0u || txc_left == 3u || txc_keyed)
+    {
+        return txc_left == 3u ? 2 : 0;
+    }
+    if (txc_left == 1u)
+    {
+        txc_left = 2u;
+        txc_left_ms = now;
+    }
+    txc_in_t in;
+    int bad = txc_once(&txc_off, 0);
+    (void)txc_fill(&in, txc_key_hz);
+    if (bad == 0 && txc_unkey(&in, &txc_seq) == 0)
+    {
+        for (unsigned i = 0; i < txc_seq.n && bad == 0; i++)
+        {
+            bad = txc_seq.op[i].kind == TXC_OP_BK && txc_once(&txc_seq.op[i], 0) != 0;
+        }
+    }
+    if (bad == 0)
+    {
+        txc_left = 0u;
+        return 0;
+    }
+    if (now - txc_left_ms >= VUB_LEFT_MS)
+    {
+        txc_left = 3u;
+        return 2;
+    }
+    return 1;
+}
+#endif
+
 void Pmr171TxCarrier_Unkey(int part)
 {
     txc_in_t in;
@@ -398,11 +442,9 @@ void Pmr171TxCarrier_Unkey(int part)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     if (part == 0 && Pmr171TxSwitch_VuPath(txc_key_hz))
     {
-        /* V/UHF: the carrier down first, before the receive tune changes the path; the stock's own writes follow in
-         * its order, this same one among them (txc_unkey) */
-        static const txc_op_t off = { TXC_OP_BK, 0x30, 0, 0, 0x0000 };
-        if (txc_unkey_op(&off) != 0)
+        if (txc_unkey_op(&txc_off) != 0)
         {
+            txc_left = 1u;      /* the main loop goes on trying: Pmr171TxCarrier_LeftTick */
             pmr171_txc_fails++;
         }
     }

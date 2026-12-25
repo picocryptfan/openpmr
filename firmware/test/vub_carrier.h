@@ -8,13 +8,14 @@
 static uint16_t bk[128];             /* the BK4819's registers */
 static int bk_n, bk_fail = -1;       /* a key-up's writes so far; the one that fails, from 0 */
 static bool bk_dead;                 /* every write fails */
+static int bk_lost;                  /* the n-th write from here fails, once */
 static unsigned bk_writes, bk_late;  /* all writes; a key-up's begun with SysTick's cut already in */
 static bool bk_tx(void) { return (bk[0x30] & BK4819_REG_30_TX_BITS) != 0u; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 {
     if (keyed) bk_late += CARRIER_CUT();
     TXRX_IRQ();
-    if (bk_dead || (keyed && bk_n++ == bk_fail)) { step("bk%02x:fail ", reg); return 1; }
+    if (bk_dead || (bk_lost && --bk_lost == 0) || (keyed && bk_n++ == bk_fail)) { step("bk%02x:fail ", reg); return 1; }
     CHECK(!bk4819_write_is_tx(reg, v) || (keyed && bk4819_tx_value_is_stock(reg, v)), "0x%02x: %04x turns TX on and is not the stock's", reg, v);
     bk[reg & 127u] = v;
     bk_writes++;

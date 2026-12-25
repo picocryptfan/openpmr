@@ -112,8 +112,12 @@ static void rules(void)
     CHECK(vub_pa_level(5, 3u) == 3 && vub_pa_level(5, 5u) == 5 && vub_pa_level(5, 7u) == 5 && vub_pa_level(3, 5u) == 3
           && vub_pa_level(0, 7u) == 0, "and goes up to the band's own level, no further");
     CHECK(vub_pa_level(-1, 0u) == -1 && vub_pa_level(-1, 0xffu) == -1, "the band's own level not known: refused");
-    CHECK(vub_ch1(100u, 1u) == 50u && vub_ch1(100u, 2u) == 25u && vub_ch1(100u, 0u) == 100u && vub_ch1(100u, 3u) == 100u
-          && vub_ch1(100u, 0xffu) == 100u, "channel 1 only goes down, to the stock's ramp values");
+    const vub_band_t *two = vub_band(6u, 2u, TWO), *sevn = vub_band(6u, 2u, SEVN);
+    for (unsigned s = 0; s < 256u; s++)
+        CHECK(vub_ch1(two, 100u, (uint8_t)s) == (s == 0u ? 100u : s == 1u ? 50u : 25u) && vub_ch1(sevn, 100u, (uint8_t)s) == 100u
+              && vub_ch1(NULL, 100u, (uint8_t)s) == 0u, "channel 1 with %u: 2 m a quarter unless 0 or 1, 70 cm its own", s);
+    const vub_knobs_t rest = VUB_KNOBS_OFF;
+    CHECK(rest.pa_level == 0xffu && rest.ch1_shift == 2u && pmr171_vub_knobs.ch1_shift == 2u, "a start gives 2");
 }
 
 static void cut(uint32_t hz, uint32_t limit)
@@ -221,6 +225,12 @@ static uint8_t press(uint32_t hz)        /* rested, then keyed in FM and left ke
     run(TRX_MODE_TX, false, NULL);
     return ts.txrx_mode == TRX_MODE_TX ? 0u : noted;
 }
+static uint8_t why_hf(void)     /* a key-up asked for on HF, whatever the BK4819's stand-in was left with */
+{
+    df.tune_new = 7100000u; ts.dmod_mode = DEMOD_USB;
+    run(TRX_MODE_TX, false, NULL);
+    return ts.txrx_mode == TRX_MODE_TX ? 0u : noted;
+}
 static void release(void) { run(TRX_MODE_RX, false, NULL); ticks(1u); }
 static uint16_t level36(uint32_t hz, uint8_t knob)     /* what a key-up with the knob there writes to 0x36 */
 {
@@ -284,6 +294,37 @@ static void carrier(uint32_t hz)
     CHECK(Pmr171TxCarrier_Key(hz) == 0, "%u: nothing keyed: no step 8", hz);
     CHECK(bk_writes == n && !txc_keyed, "%u: and none of them began", hz);
 }
+/* after an unkey the BK4819 did not hear: the main loop's tries (Pmr171TxProtect_Tick's call, each 10 ms) */
+static void left(uint32_t hz)
+{
+    uint32_t t = 0xFFFFFE00u;        /* over the counter's end */
+    for (unsigned n = 0; n < 2u; n++)
+    {
+        txc_fault = 0u; bk[0x30] = 0u;
+        CHECK(press(hz) == 0u && bk_tx() && Pmr171TxCarrier_LeftTick(t) == 0 && bk_tx(), "%u: keyed, nothing to try", hz);
+        bk_dead = true; release();
+        CHECK(tx_dead() && bk_tx(), "%u: PA9 and the DACs down, the chip's own carrier left", hz);
+        const uint32_t t0 = t;
+        unsigned w = 0;
+        while (t - t0 < (n ? 5000u : 1500u)) { const int r = Pmr171TxCarrier_LeftTick(t); w += r == 1; CHECK(r == (t - t0 < VUB_LEFT_MS ? 1 : 2), "%u: %d at %u ms", hz, r, t - t0); t += 10u; }
+        CHECK(w == (n ? VUB_LEFT_MS / 10u : 150u), "%u: %u tries", hz, w);
+        bk_dead = false;
+        const int r = Pmr171TxCarrier_LeftTick(t);
+        CHECK(n ? r == 2 && bk_tx() : r == 0 && !bk_tx() && bk[0x30] == 0xBFF1u && bk[0x37] == 0x1F0Fu, "%u: %s", hz, n ? "given up for good" : "the bus back: off, and receive on");
+        const unsigned b0 = bk_writes;
+        CHECK(Pmr171TxCarrier_LeftTick(t + 10u) == r && bk_writes == b0, "%u: and nothing more written", hz);
+        CHECK(press(hz) == TXR_UNKEY_FAILED && why_hf() == TXR_UNKEY_FAILED, "%u: no key-up on any band until a restart (%u)", hz, noted);
+        txc_left = 0u;               /* the restart */
+    }
+    /* the first of the round's writes out and a later one not: tried again, with the carrier down from the first */
+    txc_fault = 0u; bk[0x30] = 0u;
+    CHECK(press(hz) == 0u, "%u: keyed (%u)", hz, noted);
+    bk_dead = true; release(); bk_dead = false;
+    bk_lost = 2;
+    CHECK(Pmr171TxCarrier_LeftTick(t) == 1 && !bk_tx(), "%u: the second write lost", hz);
+    CHECK(Pmr171TxCarrier_LeftTick(t + 10u) == 0 && bk[0x30] == 0xBFF1u, "%u: then all of them", hz);
+    CHECK(strlen(VUB_LEFT_TEXT) <= 47u, "the text fits the strip");
+}
 /* each of the key-up's BK4819 writes failing in turn: unkeyed at once, and latched until a restart, HF too */
 static void carrier_fails(uint32_t hz)
 {
@@ -313,6 +354,7 @@ static void carrier_fails(uint32_t hz)
     bk_dead = true; release(); bk_dead = false;
     CHECK(tx_dead() && Pmr171TxCarrier_Faulted(), "%u: an unkey with the BK4819 not answering", hz);
     CHECK(press(hz) == TXR_UNKEY_FAILED, "%u: refused after it (%u)", hz, noted);
+    left(hz);
     txc_fault = 0u; bk[0x30] = 0u;
     /* HF as before: a key-up's failed write unkeys, and does not latch */
     bk_n = 0; bk_fail = 3;
@@ -379,16 +421,22 @@ static void image(void)
     CHECK(hw.pb1 && hw.dac[2] && !Pmr171VuBench_Cut(), "HF has no cut");
     run(TRX_MODE_RX, false, NULL);
 
-    /* the two knobs: channel 1 halved, channel 2 as it was, and off again */
-    ticks(VUB_REST_MS + 1u);
+    /* channel 1's knob: 2 m by what is written there, 70 cm its own, channel 2 as it was */
+    static const struct { uint8_t s; uint16_t two; } kn[] = { { 2u, 0x19u }, { 1u, 0x32u }, { 0u, 0x64u }, { 3u, 0x19u }, { 0xffu, 0x19u } };
+    CHECK(pmr171_vub_knobs.ch1_shift == 2u, "at rest: 2");
+    for (unsigned i = 0; i < sizeof kn / sizeof kn[0]; i++)
+    {
+        pmr171_vub_knobs.ch1_shift = kn[i].s;
+        CHECK(press(TWO) == 0u && hw.dac[1] == kn[i].two && hw.dac[2] == 0x8Cu, "2 m, %u: %x %x", kn[i].s, hw.dac[1], hw.dac[2]);
+        release();
+        CHECK(press(SEVN) == 0u && hw.dac[1] == (pmr171_txcal.range ? 0x18u : 0x1Cu) && hw.dac[2] == 0x64u, "70 cm, %u: %x %x", kn[i].s, hw.dac[1], hw.dac[2]);
+        release();
+    }
     pmr171_vub_knobs.ch1_shift = 1u;
-    df.tune_new = TWO; ts.dmod_mode = DEMOD_FM; run(TRX_MODE_TX, false, NULL);
-    CHECK(hw.dac[1] == 0x32u && hw.dac[2] == 0x8Cu, "channel 1 halved: %x %x", hw.dac[1], hw.dac[2]);
-    run(TRX_MODE_RX, false, NULL);
     df.tune_new = 7100000u; ts.dmod_mode = DEMOD_USB; run(TRX_MODE_TX, false, NULL);
     const unsigned hf = hw.dac[1];
     run(TRX_MODE_RX, false, NULL);
-    pmr171_vub_knobs.ch1_shift = 0u;
+    pmr171_vub_knobs.ch1_shift = 2u;
     run(TRX_MODE_TX, false, NULL);
     CHECK(hw.dac[1] == hf, "the knob leaves HF alone");
     run(TRX_MODE_RX, false, NULL);

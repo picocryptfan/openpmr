@@ -263,11 +263,12 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
         }
         const unsigned n = txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops);
         const uint8_t shift = pmr171_vub_knobs.ch1_shift;
+        const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, latch.key_hz);
         for (unsigned i = 0; i < n; i++)
         {
             if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 1u)
             {
-                ops[i].v = vub_ch1(ops[i].v, shift);
+                ops[i].v = vub_ch1(b, ops[i].v, shift);
             }
         }
         return n;

@@ -20,8 +20,8 @@
 
 static const vub_row_t rows[] = {
     { TXSW_PMR171, 2u, {
-        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS },
-        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS } } },
+        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS, VUB_CH1_REST },
+        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS, 0u } } },
 };
 
 /* The release scripts and the update tools refuse a file with this text in it */
@@ -88,9 +88,11 @@ int vub_pa_level(int own, uint8_t knob)
     return knob > VUB_PA_LEVEL_MAX ? 0 : (int)knob < own ? (int)knob : own;
 }
 
-uint16_t vub_ch1(uint16_t own, uint8_t shift)
+uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift)
 {
-    return shift == 1u || shift == 2u ? (uint16_t)(own >> shift) : own;
+    if (b == NULL)
+        return 0u;
+    return (uint16_t)(own >> (shift < b->ch1_rest ? shift : b->ch1_rest));
 }
 
 int vub_tick(vub_timer_t *t, int keyed, int held, uint32_t limit_ms)

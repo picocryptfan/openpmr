@@ -14,6 +14,9 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#include "vubench.h"
+#endif
 #include "txprotect.h"
 #include "txrefuse.h"
 #include "pmr171_txrefuse_glue.h"
@@ -243,6 +246,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
     {
         Pmr171TxProtect_Unkey();        /* SysTick has the PA off already */
     }
+    const int left = Pmr171TxCarrier_LeftTick(HAL_GetTick());   /* after it: the unkey's own tries come first */
 #endif
     // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
     // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall
@@ -385,6 +389,16 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         shown = 1;
         return txt;
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    static uint32_t left_ms;
+    static uint8_t left_shown;
+    if (left == 2 && (!left_shown || ms - left_ms >= 900u))
+    {
+        left_shown = 1;                 // to the restart: given again, so a key press or a refused key-up's text can't take it away
+        left_ms = ms;
+        return VUB_LEFT_TEXT;
+    }
+#endif
     // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: given
     // again each 900 ms, drawn once and held to the key-up's end (firmware/uikeys/alertline.h)
     // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, given again and held

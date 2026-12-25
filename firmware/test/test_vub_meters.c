@@ -12,6 +12,8 @@ rfp_board_t pmr171_board;
 
 static int bench_cut;
 int Pmr171VuBench_Cut(void) { return bench_cut; }
+static int bench_left;
+int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return bench_left; }
 
 /* the row's V/UHF factor the glue has in use at hz, and the forward watts Watt protection got at a fixed reading */
 static uint16_t factor(uint32_t hz)
@@ -126,6 +128,20 @@ static void t_cut(void)
     bench_cut = 0;
 }
 
+/* a carrier the unkey could not take down: nothing said while it is tried, then the words, again and again */
+static void t_left(void)
+{
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tune = false;
+    unsigned said = 0;
+    for (unsigned i = 0; i < 200u; i++) { bench_left = i & 1u; tick(); const char *t = Pmr171TxProtect_Tick(now_ms); said += t != NULL; }
+    CHECK(said == 0u, "%u texts while it is tried", said);
+    bench_left = 2;
+    const uint32_t t0 = now_ms;
+    for (unsigned i = 0; i < 1000u; i++) { tick(); const char *t = Pmr171TxProtect_Tick(now_ms); if (t) { CHECK(strstr(t, "CARRIER MAY STILL BE ON") != NULL, "%s", t); said++; } }
+    CHECK(said >= (now_ms - t0) / 1000u && said >= 2u, "said %u times in %u ms", said, (unsigned)(now_ms - t0));
+    bench_left = 0;
+}
+
 int main(void)
 {
     ts.voltmeter_calibrate = 100;
@@ -139,6 +155,7 @@ int main(void)
     t_factor();
     t_limit();
     t_cut();
+    t_left();
 #ifndef VUB_FILLED
     t_cap();
 #endif

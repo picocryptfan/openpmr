@@ -32,6 +32,11 @@ int      Pmr171TxCarrier_TuneKeyingUp(void);  /* band-drive-3: 1 while that key-
  * state), part 1 after it (the BK4819 receive-on, the exp 7 code). */
 void     Pmr171TxCarrier_Unkey(int part);
 int      Pmr171TxCarrier_Faulted(void);          /* an unkey BK4819 write failed: no key-up until a restart */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* The bench image, each main loop turn: a V/UHF unkey whose BK4819 write never went out is tried again, one round a turn, for
+ * VUB_LEFT_MS.  0 nothing left, 1 being tried, 2 given up: the carrier may still be on, and at what level is not known. */
+int      Pmr171TxCarrier_LeftTick(uint32_t now);
+#endif
 /* keyed TX move: the frequency set again; 1 failed, and every move is refused until the unkey */
 int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM from 28 MHz, the power loop;

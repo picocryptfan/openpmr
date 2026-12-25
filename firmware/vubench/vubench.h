@@ -34,7 +34,7 @@
 /* The meter on V/UHF, 0: not known.  coupling: the SWR coupling factor, 100 is x1.  counts_w: the forward detector's
  * counts a watt over its rest, a straight line. */
 #define VUB_REST_COUNT 60.0f   /* the detector's rest: 56-64 on the stock */
-typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; } vub_band_t;
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; uint8_t ch1_rest; } vub_band_t;
 typedef struct { uint8_t model, variant; vub_band_t band[VUB_BANDS]; } vub_row_t;
 
 /* The row's band at hz, VUB_EDGE_HZ inside its ends; NULL: another model, variant or frequency.  Variant: the stock's
@@ -56,13 +56,19 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
 
 /* For one row of the bench at a time, set over SWD in receive, taken at the key-up.  pa_level: register 0x36's level,
  * which starts at 0, the lowest; 1-7 raises it, never over the band's own level, the most the stock's code writes
- * there on that unit; anything else is 0.  ch1_shift: DAC channel 1 halved once or twice, the two values the stock's
- * own ramp passes at each key-up (v>>1, v>>2); it can only lower. */
+ * there on that unit; anything else is 0.  ch1_shift, on 2 m only: DAC channel 1 halved once or twice, the two values the
+ * stock's own ramp passes at each key-up (v>>1, v>>2).  2, the lowest, at every start; only a 1 or a 0 written there gives
+ * more, and any other value counts as 2.  70 cm always has the unit's own channel 1. */
 #define VUB_PA_LEVEL_MAX 7u
 typedef struct { uint8_t pa_level, ch1_shift, pad[2]; } vub_knobs_t;
-#define VUB_KNOBS_OFF { 0xffu, 0u, { 0u, 0u } }
+#define VUB_CH1_REST  2u
+#define VUB_KNOBS_OFF { 0xffu, VUB_CH1_REST, { 0u, 0u } }
 int      vub_pa_level(int own, uint8_t knob);
-uint16_t vub_ch1(uint16_t own, uint8_t shift);
+uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift);   /* b NULL: 0 */
+
+/* An unkey the BK4819 did not hear: how long the main loop tries again, then what the screen says until a restart */
+#define VUB_LEFT_MS 2000u
+#define VUB_LEFT_TEXT "CARRIER MAY STILL BE ON\nTAKE THE SUPPLY OFF"   /* UK_ALERT_MAX, 47, is the longest */
 
 /* The cut and the pause, once a millisecond from SysTick.  Starts resting, so a restart is no way round the pause. */
 typedef struct { volatile uint32_t on_ms, rest_ms; volatile uint8_t cut; } vub_timer_t;

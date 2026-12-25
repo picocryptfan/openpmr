@@ -47,6 +47,28 @@ void     Pmr171TxSwitch_PinsLow(void);         /* PB1 and PA9 low once set up: t
 int      Pmr171TxSwitch_MoveRefused(uint32_t hz);
 
 #ifndef PMR171_RX_ONLY
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH && defined(__arm__)
+/* The bench image: HAL_GPIO_WritePin's own store (BSRRL sets, BSRRH clears), with the port and the pin loaded right before
+ * it. With the cut's check in the loop the compiler kept PA9's mask in a register from far above, and
+ * tools/check-pmr171-pins.py, which reads line by line, could not say which pin went high (build of fb5c5e0d6). */
+#define PMR171_TXSW_STORE(half) \
+    __asm__ volatile ("movw %0, %2\n\tmovt %0, %3\n\tmovw %1, %4\n\tstrh %1, [%0, %5]" : "=&r" (p), "=&r" (v) \
+                      : "i" ((uint32_t)port & 0xFFFFu), "i" ((uint32_t)port >> 16), "i" (pin), "i" (half) : "memory")
+static inline __attribute__((always_inline)) void Pmr171TxSwitch_Out(GPIO_TypeDef *port, uint32_t pin, uint16_t level)
+{
+    uint32_t p, v;
+    if (level)
+    {
+        PMR171_TXSW_STORE(0x18);
+    }
+    else
+    {
+        PMR171_TXSW_STORE(0x1A);
+    }
+}
+#else
+#define Pmr171TxSwitch_Out(port, pin, level) HAL_GPIO_WritePin(port, pin, (level) ? GPIO_PIN_SET : GPIO_PIN_RESET)
+#endif
 static inline __attribute__((always_inline)) void Pmr171TxSwitch_Pin(GPIO_TypeDef *port, uint32_t pin, uint16_t level)
 {
     if (!pmr171_txsw_pins_up)
@@ -57,7 +79,7 @@ static inline __attribute__((always_inline)) void Pmr171TxSwitch_Pin(GPIO_TypeDe
         }
         Pmr171TxSwitch_PinsInit();               /* PB1 and PA9 as outputs, low */
     }
-    HAL_GPIO_WritePin(port, pin, level ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    Pmr171TxSwitch_Out(port, pin, level);
 }
 #endif
 
