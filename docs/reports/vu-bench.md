@@ -68,6 +68,6 @@ The low-pass relays are HF's: above 108 MHz the stock leaves them and so do we. 
 5. The refusals go to `master` by a branch of their own, `vubench-refusals`.
 
 ## Next
-1. The build of this commit, queued: `sh ../vu-bench-3/vubench-build.sh`, log `~/.cache/tmp/vu-bench-3/build-vubench.log`. Its pins check is the proof of mend 1.
+1. The bench build of 9f549835f passed, 09:35 UTC, the pins check included: `build/uhsdr/fw-i40h7-pmr171-vubench.bin`, sha256 `e51729c8d7a8d25a8ca49fb737f0b17aa186c9e4bbe7731059e892021b94fee5`. It holds the bench text and no release name; the refusals test on it: 17 passed. Nothing has keyed it. Later commits here are docs only.
 2. For the coordinator: whether `pa_level` should go past the unit's own level (it can't now).
 3. The bench sheet is `~/.local/state/openpmr/vu-bench/rows.md`.
