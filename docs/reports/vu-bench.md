@@ -1,39 +1,58 @@
 # vu-bench: a bench-only image that may key 2 m and 70 cm
 
-Brief: `vu-bench` (25 Dec 2026). Branch `vu-bench`, from `batch-12a` at `b7e8a5950`. Bench only: never merged as it is, no pull request. No radio, no key-up. **Not finished: only step 1 is done. No bench switch exists yet, and every V/UHF key-up is still refused with 57.**
+Briefs: `vu-bench` and `vu-bench-2` (25 Dec 2026). Branch `vu-bench`, from `batch-12a` at `b7e8a5950`. Bench only: never merged as it is, no pull request. No radio, no key-up. **Not finished: the switch and its holds are in, but nothing can build the image yet (no build target), and no TX review has been done. Nobody keys it before both.**
+
+G is `uhsdr/mchf-eclipse/drivers/pmr171/`, RM is `uhsdr/mchf-eclipse/drivers/ui/radio_management.c`.
 
 ## Done
-- `082fa2de5`: `vu-pra` (#333, `2bf739e2c`) merged, 27 files in conflict. Rules used: refusal codes 70 and 71 sit before 72 in `txrefuse.h`, so `TXR_COUNT` still follows the highest code; the sweep keeps "SWR over 10" and gains "Split turned on"; the TX-disabled note asks at `Pmr171UiKeys_KeyUpHz`; the red key's `carrier()` stays removed, as on batch-12a.
-- The merge also needed stubs in tests with no conflict: `test_txrxswitch`, `test_tuneoff`, `tunerglue_stub/radio_management.h`, and `test_pttrefuse` (`23cca27f2`; it did not build on the merge commit).
-- Host tests: the last section. ARM syntax check, plain image, files changed since batch-12a: 170 files, 0 errors, on `082fa2de5`.
+- `082fa2de5`, `23cca27f2`: `vu-pra` (#333) merged (the first job; its test list is in this file at `bad223c9e`).
+- `c8afdae55`: `firmware/vubench/`, the glue behind `PMR171_VU_BENCH` (0 by default), and `firmware/test/test_vubench.c`. With the switch on, this commit did not pass the ARM syntax check (2 mistakes), and `test_fault` failed on it.
+- `cf47eecdf`: both mended. The guard's block in `KeyOps` is again as `test_fault` reads it.
 
-## Design for steps 2 and 3 (read from the code, none of it written)
-G is `uhsdr/mchf-eclipse/drivers/pmr171/`, RM is `uhsdr/mchf-eclipse/drivers/ui/radio_management.c`. Lines are at `082fa2de5`.
-1. New `firmware/vubench/vubench.{c,h}`, plain C. `PMR171_VU_BENCH` is 0 by default. One table row by model and variant: the two bands (144-148 and 430-450 MHz), the coupling and the watt factor, 0 meaning not known.
-2. `vub_open(model, variant, hz, check block)`: 1 only in a row's band and when `txsw_vu_ref_match` gives 1 for the unit's own computed DAC values (range 1 is `TXSW_VU_SET_LOW`, range 0 `TXSW_VU_SET_HIGH`). A unit whose calibration gives other values stays refused. Which variant number (`rfp_variant_t.a`) "board variant 1" is must be checked first.
-3. Gate c: `PMR171_VU_CONFIRM` (`firmware/txswitch/txswitch.c:35`) follows the switch, which opens every V/UHF path in the table. So `Pmr171TxSwitch_VuRefused` (`G/pmr171_txswitch_glue.c:87`) must refuse with 57 whatever `vub_open` doesn't allow, and `KeyUpRefused` (:107) and `DriveOps` must ask it too (gate f).
-4. A keyed move: `Pmr171TxSwitch_MoveRefused` (:168) checks the path and the band index, so 146 to 160 MHz would pass. On the bench image it must refuse a move to anything `vub_open` doesn't allow.
-5. Gate e: `Pmr171EepromCal_CouplingHeld` (`G/pmr171_eepromcal_glue.c:438`) answers 1 where `vub_open` does. The row's coupling goes in at `G/pmr171_meters_glue.c:128`.
-6. Gate i: the watt factor is `limit_x100[1]` of the meters row, a const table (`firmware/meters/meters.c`, `meters_vu_uncal` at :354). The bench image needs a RAM copy of the row with the bench factor. While it is 0, `txprotect.c:419` lets an unknown reading pass for 5 s from the key-up, at the lowest step, with the TX timer on and TUNE off.
-7. Lowest step while not known: refuse any other step at the key-up, and clamp the step given to `Pmr171EepromCal_VuFactor` (RM:620), so a step changed while keyed can't raise the drive.
-8. The 3 s cut: `SysTick_Handler` (`uhsdr/mchf-eclipse/basesw/ovi40-h7/Src/stm32h7xx_it.c:218`, beside `Pmr171Stall_Tick`) counts while `guard_keyed` is set on a V/UHF path. `KeyOps` sets the path flag before `guard_keyed` (:154). At 3,000 ms: PB1 and PA9 low and the PA bias DAC at 0, again every ms until the unkey has run, so a late key-up step can't raise them; no I2C from the interrupt. The main loop then unkeys through `Pmr171TxProtect_Unkey`.
-9. The 30 s pause: a count set to 30,000 on every keyed tick and run down in SysTick once unkeyed; the key-up is refused while it isn't 0. Suggested codes, no new ones: 51 (busy) for the pause, the protection's `TXPR_BAD_SETTING` for the step.
-10. The image: a new target `firmware-pmr171-vubench` in `tools/build-uhsdr.sh`, modelled on `firmware-pmr171-unknown` (:313). The unknown-board image is refused by a marker string in `check-pmr171-layout.sh`, `make-update.py`, `publish-firmware.sh`, `release-files.sh`, `tester-zip.sh`, `pmr171/pmr171/fwupdate.py` and `app/src/stick.rs`: the bench image needs its own marker in each release script. Whether the update tools must still take it for the bench is to be decided. An `#error` stops the build when the switch is set without that target, or with the receive-only, dev or other test images.
+## The bench radio's variant: 2
+The stock's own byte on Aram's radio read 2 on 16 Dec (`docs/reports/status-done-2026-12-23.md:506`), and Aram's 78 key-ups are marked variant 2 (`tools/watts/keyups-20dec.txt`). The "variant 1" in #333's comment of 22 Dec was the number given to a host program. The tables it asked (`vu_refs`, `vup_rows`) take any variant, so any number would have passed. The bench row takes model 6, variant 2 only.
 
-## What the stock's 11.3 W on 2 m means
-The stock's keyed DAC values gave 11.31 to 11.34 W on 2 m at every setting, and 5.60 to 6.72 W on 70 cm (`docs/reports/vuhf-stock-readings.md`). If ours put out the same, the lowest step on 2 m is about 11 W, not low power, and once the watt factor is known every 2 m key-up goes over the 6 W cap and trips. No step reaches the cap from below until something that lowers the 2 m output is measured. Which control does that (the channel 1 DAC, BK4819 register 0x36 or the I/Q factor) is not known.
+## What the bench image does (switch on)
+- Opens: FM at 144.010-147.990 and 430.010-449.990 MHz, on model 6, variant 2, when the unit's computed DAC values equal the stock's keyed ones for its range. The 10 kHz at each end is my choice: a 16 kHz wide FM signal then stays inside the band.
+- Everything else on V/UHF: 57 as before, other modes 70. HF as before.
+- While the coupling and the watt factor are 0 (not known): step 1 only, and a step raised while keyed raises no drive. 2 m is cut at 1 s, 70 cm at 3 s, counted from the switch to TX, so the RF is a little shorter.
+- The cut is in SysTick: PB1, PA9 and both DACs low, again each ms until the main loop has unkeyed. The next V/UHF key-up waits 30 s, also after a start. PTT held during the wait starts it over. The refusal is 51 (busy).
+- No move at all while keyed on V/UHF, so 146 to 160 MHz is refused too.
+- The FM power loop is off on V/UHF. It sets register 0x36 from HF's watts, so with an unknown V/UHF reading it could have raised the PA level by itself. The stock's loop may run there, so 0x36 can differ from the stock's while keyed.
+- With the numbers in (four macros in `vubench.c`): steps open, 2 m gets 3 s, and Watt protection uses the band's own factor under the 6 W cap.
 
-## Not started
-Steps 2 to 6: the switch, gates c, e, f, i and j, the boot screen's text, the harmonics question, the tests with the switch on and off, the bench sheet, the firmware build. Also not run: the syntax check for dev and rx, panelsim. Aram's ADC3 counts had not reached this job.
+## Lowering 2 m
+The stock gave 11.3 W on 2 m at every setting. If ours does the same, step 1 is not low power, and with the factor known every 2 m key-up goes over the 6 W cap and trips. Two knobs, set over SWD in receive and taken at the key-up, can only lower:
+- `pmr171_vub_knobs.pa_level` 0-7: register 0x36's level. 0-7 is the range the stock clamps to (`txc_fm_pa36`), and it writes level 0 on HF.
+- `pmr171_vub_knobs.ch1_shift` 1 or 2: DAC channel 1 at 0x32 or 0x19 instead of 0x64. The stock's ramp passes both at each key-up (`txsw_drive_cal`). How long it stays there is not known.
+- Expander 2: no row. Its bits 3 and 4 choose the 2 m or the 70 cm branch, and on 2 m the stock uses one setting only.
+
+What either knob does to the watts is not known until Aram measures it.
+
+## Harmonics (point 4, part done)
+Our key-up sets PA9, the source code 7 (expander 6 bits 0-3, strobe expander 5 bit 14) and expander 2 bits 3 and 4 (bit 3 high up to 174 MHz, bit 4 above: `txsw_exp2_stock`). The expander 2 rule comes from reading the stock's code. No keyed read confirms it, so a difference from the stock can't be excluded. The stock's keyed expander 2 word on both bands settles it. Whether the low-pass code in `firmware/rfpath` acts on V/UHF was not read.
+
+## Tests, on `cf47eecdf`
+- test_vubench: 250 checks, 0 failed. With made-up meter numbers (test_vubench_fill): 245, 0. With the switch off (test_vubench_off): 995, 0, every whole MHz of 118-225 and 300-520 MHz refused with 57.
+- 18 broken copies of the bench code: 17 caught. The one not caught takes out `rfp_board_known`; an unknown board has no bench row either, so it is refused all the same.
+- Switch off: the 8 changed C files of the firmware give the same text as `bad223c9e` through the ARM preprocessor, and `vubench.c` is empty.
+- test_fault 22/22 and test_txrxswitch 815 checks, 0 failed.
+- ARM syntax, 18 files changed since `bad223c9e`: bench, plain and dev 0 errors; **receive only 1 error, not from this job**: `G/pmr171_oproto_glue.c:445` calls `Pmr171TxSwitch_VuModeRefused` with no declaration in that build. The call came with #333 (`582e94dbe`), and the same lines are on `vu-pra` at `2bf739e2c`, so #333 needs the mend. Not mended here.
+- Run just before the guard's block moved, not again: test_txswitch, test_txswitch_fill, test_txc_glue, test_tuner_glue, test_txchain, test_unknown_board, test_eepromcal, test_pttrefuse and test_txprotect, each exit 0.
+- Not run: panelsim, any firmware build, the full suite.
+- No host test covers the bench lines in the calibration, meters, TX carrier and TX protection glue, or SysTick's call: syntax check only.
 
 ## Next
-Write `firmware/vubench/` with its host test (design 1, 2, 8 and 9), then the glue. `test_txrxswitch.c` runs the real TX switch over the whole switch glue, and `test_unknown_board.c` includes it: the bench tests can do the same, built with the switch at 0 and at 1. For "no byte changes", compare the ARM objects of each changed file with the switch off against `082fa2de5`.
+1. `firmware-pmr171-vubench` in `tools/build-uhsdr.sh`, modelled on `firmware-pmr171-unknown` (:311), with `-DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE` added to its flags in place of the unknown-board one. Without the second define the build stops (`vubench.h`).
+2. The text `PMR171 VUHF BENCH TEST IMAGE` (function `Pmr171VuBench_TestImage`) refused in `check-pmr171-layout.sh`, `make-update.py`, `publish-firmware.sh`, `release-files.sh`, `tester-zip.sh`, `pmr171/pmr171/fwupdate.py` and `app/src/stick.rs`, as the unknown-board text is. None refuses it yet. I suggest all of them do; whether Aram's bench needs `make-update.py` to take the file is for the coordinator to ask.
+3. Host tests for the four glue files above, each failing without its line.
+4. Panelsim, then the build through the queue. The low-pass question above. Aram's ADC3 counts into the four macros when they come.
+5. The TX review, then the bench sheet (`~/.local/state/openpmr/vu-bench/rows.md`, a draft; its stop limits of 15 W and 5 A are my choices).
 
-## For the TX review
-Nothing to review yet beyond the merge. In the key-up chain the merge brought #333's check for 70 (RM:1906) and `VuFactor` in `KeyUpRefused` (`G/pmr171_txswitch_glue.c:116`); 57 comes before both (RM:1897).
-
-## Host tests run
-Each exits 0 with no FAIL line. Run just before `082fa2de5` was committed, on the merge's tree as it stood then (later edits were only to the tuner, tune-off and TX switch tests and one stub header, each run again after its last edit): test_txswitch, test_txswitch_fill, test_tuner, test_eepromcal, test_pwrtab, test_vupower, test_vufactor, test_cwtext_glue, test_txchain (168 pairs), test_txrefuse, test_swrsweep (952 checks), test_vumode_pre, test_send_glue (4,011), test_send_glue_rx (1,010), test_pttwait, test_olivia_glue (406), test_modekey_glue, test_modeset_glue, test_chanui_keyed, test_banddrive, test_acall_glue (305), test_txrxswitch (815, 2 of 7 frequencies refused: 145 and 435 MHz), test_unknown_board (235,199), test_tuneoff (1,225), test_tuner_glue (12,106).
-On `082fa2de5`: test_keyer_glue (504), test_refusal_send (313), test_txc_glue, test_ft817mode, test_linkkeys_glue, test_setstate_glue, test_usbq (419).
-On `23cca27f2`'s content: test_pttrefuse (2,493) and `web/test/oproto.test.js` (23 pass, 0 fail).
-Not run: test_uikeys, the full suite, any firmware build.
+## For the TX review, in this order
+1. `Pmr171VuBench_Tick` and `vub_refused` (G/pmr171_txswitch_glue.c): SysTick writes the pins and the DACs while the main loop may be running a key-up step.
+2. The order in `KeyOps`: `vub_limit` and `vub_keyed` before `guard_keyed`. `Ran` clears `vub_keyed` after the unkey's steps.
+3. RM: the pause's branch, after 57 and 70 and before 58. The start of `Pmr171TxProtect_Tick`: the unkey after a cut.
+4. `DriveOps`: no drive once cut, and channel 1's knob. `VuFactor` and `CouplingHeld` (G/pmr171_eepromcal_glue.c).
+5. `vub_row` (G/pmr171_meters_glue.c): the meters' row as a RAM copy, written again at each reading. While the factor is 0, an unknown reading passes for up to 5 s at step 1 (`txprotect.c`), so on V/UHF the cut ends the key-up before Watt protection can.
+6. The loop's early return and the 0x36 level (G/pmr171_txcarrier_glue.c).
