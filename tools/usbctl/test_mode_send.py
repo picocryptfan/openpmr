@@ -1682,6 +1682,21 @@ def test_watts_the_settings_row_alone_shows_key_nothing(rig, n):
 
 
 @WATTS
+@pytest.mark.parametrize("n,seven,watts,why", [(3, True, 100, "still the carrier's"), (2, False, 100, "may not go out"), (2, True, 0, "may not go out")])
+def test_a_fault_here_that_swaps_the_powers_keys_nothing(rig, monkeypatch, n, seven, watts, why):
+    """The second ready() is the carrier's, the third the test's."""
+    tuner(rig, [110], first=9, seven=seven, raw=440)
+    real, calls = M.Sender.ready, []
+
+    def ready(self, m, step, **kw):
+        calls.append(m)
+        real(self, m, step, **kw | ({"watts": watts} if len(calls) == n - 1 else {}))
+    monkeypatch.setattr(M.Sender, "ready", ready)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and why in rig.line and len(rig.ups) == n - 1, rig.line
+    assert back(rig) and rig.items[M.WATTS] == 0
+
+
+@WATTS
 def test_a_radio_that_wont_take_10_w_is_no_send(rig):
     tuner(rig, [110], first=9, seven=True)
     rig.most_dw = 60
@@ -1721,4 +1736,4 @@ def test_a_stop_in_the_7_w_carrier_says_what_the_power_is(rig, how):
 def test_watts_set_by_a_hand_between_the_key_ups_stop_the_run(rig):
     tuner(rig, [110], first=9, raw=440, seven=True)
     rig.at_key[8] = lambda: rig.at.append((2.0, lambda r: r.items.__setitem__(M.WATTS, 50)))
-    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "power_dw" in rig.line and len(rig.ups) == 3, rig.line
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "power_dw" in rig.line and len(rig.ups) == 3 and "THE POWER" not in rig.line, rig.line
