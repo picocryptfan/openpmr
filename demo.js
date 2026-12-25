@@ -467,7 +467,7 @@
     // the radio's own words (pmr171_wspr_glue.c not_now, txrefuse.c). Its meter readings are made up; nothing is on the air.
     wsprNo() {
       const W = globalThis.OprotoWspr || require('./wspr.js'), row = i => (this.menu.find(x => x.item === i) || {}).value;
-      if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB with DIG audio';
+      if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB';
       if (!this.ft8.clock) return 'Clock not set: GPS or the app sets it';
       if (!this.station.call) return 'No call sign or grid: see FT8 station';
       if (!W.DIALS.some(d => Math.abs(this.state.tx_hz - d[1]) <= 200)) return 'Outside the WSPR windows';
