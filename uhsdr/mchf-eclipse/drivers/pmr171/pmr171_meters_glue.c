@@ -16,6 +16,7 @@
 #include "pmr171_txcarrier_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "meters.h"
+#include "rfpath.h"   /* vu-drive: rfp_variant_t */
 #include "eepromcal.h"
 #include "rxvolts.h"
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
@@ -132,6 +133,19 @@ int Pmr171Meters_VuUncal(void)
     return meters_vu_uncal(Pmr171Meters_State()->b);
 }
 
+int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
+/* vu-drive: the board's own row above 60 MHz; NULL while the board is not known */
+static const meters_vu_t *vu_row(uint32_t hz)
+{
+    rfp_variant_t v;
+    return Pmr171RfPath_GetVariant(&v) ? meters_vu_band(pmr171_rfpath_model, v.a, hz) : NULL;
+}
+
+int Pmr171Meters_VuKnown(uint32_t hz)
+{
+    return meters_vu_known(vu_row(hz));
+}
+
 float Pmr171Meters_SwrGateW(void)
 {
     return meters_swr_gate_w(&Pmr171Meters_State()->pwr);
@@ -193,6 +207,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
      * Pmr171TxProtect_Band() guards) reads as V/UHF, whose factor is not known: the limit reads NaN, as over */
     const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
+    m->vu_row = m->vu ? vu_row(tx_hz) : NULL;   /* vu-drive: NULL keeps the stock's path, whose limit reads as over */
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     const int steady = !broken;

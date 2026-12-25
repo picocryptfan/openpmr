@@ -666,11 +666,11 @@ TXRX_T = $(if $(wildcard $(RM_SRC)),build/test_txrxswitch)
 test: run-txrxswitch
 run-txrxswitch: $(TXRX_T)
 	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch,@echo "txrxswitch: skipped, no $(RM_SRC)")
-build/test_txrxswitch: build/tx_source.h test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
+build/test_txrxswitch: build/tx_source.h test/test_txrxswitch.c txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
 	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
 	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
 	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
-	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # bias-offset: the bias rule with the table as the firmware has it and with something in it; the whole key-up with the
 # bench image's developer row; that row in the settings table of that image, and its words in no other
 .PHONY: run-biasoff
@@ -689,7 +689,7 @@ build/test_biasoff_set: $(TXSW) txswitch/txswitch.h $(EEC) softi2c/softi2c.c tes
 build/test_biasrow: settings/settings.c settings/settings.h $(UIM) uikeys/uikeys.c test/test_biasrow.c | build
 	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS $(filter %.c,$^) -o $@
 build/test_txrxswitch_dev: build/test_txrxswitch
-	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # unknown-board (test row A9): the board check forced to unknown and real unknown boards, every TX source through the
 # requests, the tune and the TX switch as built, over the real policy glue. UNKB_SRC: every file that asks for TX and how;
 # the two counts: only the PTT handler and the tune switch to TX, only Request_TxOn sets the PTT request.
@@ -699,7 +699,7 @@ UNKB_F = ../uhsdr/mchf-eclipse
 test: run-unknown-board
 run-unknown-board: $(UNKB_T)
 	$(if $(UNKB_T),timeout 300 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
-build/test_unknown_board: build/tx_source.h test/test_unknown_board.c test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
+build/test_unknown_board: build/tx_source.h test/test_unknown_board.c txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
 	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/unkboard_rm.c
 	awk '/^static (bool tx_refused|volatile uint32_t tx_offs);/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
 	@test "$$(grep -rhoE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'SwitchTxRx\(TRX_MODE_TX' $(RM_SRC))" = "2 2" || { echo "unknown board: a new caller switches to TX: add it to the test"; exit 1; }
@@ -709,7 +709,7 @@ build/test_unknown_board: build/tx_source.h test/test_unknown_board.c test/unkbo
 	sed '/^#include/d' $(TXRX_G).c > build/unkboard_glue.c
 	cp $(TXPG_SRC) build/unkboard_policy_src.c
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/unkboard_policy_src.c)"' -c test/unkboard_policy.c -o build/unkboard_policy.o
-	$(CC) $(CFLAGS) -Itest -Ipttpin -DTXRX_POLICY -DSWITCH='"$(abspath build/unkboard_rm.c)"' -DASK='"$(abspath build/unkboard_ask.c)"' -DSOURCES='"$(abspath build/unkboard_src.h)"' -DGLUEH='"$(abspath build/unkboard_glue.h)"' -DGLUE='"$(abspath build/unkboard_glue.c)"' test/test_unknown_board.c build/unkboard_policy.o test/unkboard_forced.c $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -Itest -Ipttpin -DTXRX_POLICY -DSWITCH='"$(abspath build/unkboard_rm.c)"' -DASK='"$(abspath build/unkboard_ask.c)"' -DSOURCES='"$(abspath build/unkboard_src.h)"' -DGLUEH='"$(abspath build/unkboard_glue.h)"' -DGLUE='"$(abspath build/unkboard_glue.c)"' -Itxcarrier test/test_unknown_board.c txcarrier/txcarrier.c $(BK) $(SIP) build/unkboard_policy.o test/unkboard_forced.c $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
 .PHONY: FORCE_UNKB
 FORCE_UNKB:
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate

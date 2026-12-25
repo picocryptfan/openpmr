@@ -1307,7 +1307,9 @@ uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz)
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz)
 {
     const uint8_t k = eepromcal_cpl_band(freq_hz);
-    return k < EEPROMCAL_CPL_BANDS && (pmr171_cpl_held & (1u << k)) != 0;
+    if (k >= EEPROMCAL_CPL_BANDS)
+        return Pmr171Meters_VuKnown(freq_hz);   /* vu-drive: above 60 MHz the meter's own table */
+    return (pmr171_cpl_held & (1u << k)) != 0;
 }
 
 uint8_t Pmr171EepromCal_Plan(void)

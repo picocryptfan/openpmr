@@ -61,6 +61,8 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 }
 static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or trip upstream) */
 uint8_t Pmr171TxSwitch_Model(void) { return var_b; }   /* fix-318: the model the switch glue keys its row by */
+static int sw_vu;   /* vu-drive: the switch keyed V/UHF (its confirm switch on) */
+int Pmr171TxSwitch_VuKeyed(uint32_t hz) { return sw_vu && hz >= 118000000u; }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return !sw_no_hf && hz < 74000000u; }   /* the PMR-171 row's HF path */
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { if (exp_fail) { exp_fail--; return 1; } ev(EV_EXP, o->a, o->v); return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 3u; }

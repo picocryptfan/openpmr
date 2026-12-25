@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: the stock's TX frequency set and its undo (txcarrier.h). */
+#include <stddef.h>
 #include "txcarrier.h"
 #include <math.h>
 #include "bk4819.h"
@@ -130,6 +131,65 @@ uint16_t txc_fmpl_seen(uint16_t was, uint16_t next, float fwd_w)
 uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
 {
     return txc_fmpl_held(p, step, step, fwd_w, fresh);
+}
+
+/* vu-drive: 2 m gave 10.4-11.4 W at the least level, whatever DAC channel 1 had, so its level is no control */
+static const txc_vu_t vu_bands[] = {
+    { 6u, 2u, 144000000u, 148000000u, 0u },     /* 6: the PMR-171 (TXSW_PMR171) */
+    { 6u, 2u, 430000000u, 450000000u, 1u },
+};
+
+const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (size_t i = 0; i < sizeof vu_bands / sizeof vu_bands[0]; i++)
+        if (vu_bands[i].model == model && vu_bands[i].variant == variant && hz >= vu_bands[i].lo_hz && hz <= vu_bands[i].hi_hz)
+            return &vu_bands[i];
+    return NULL;
+}
+
+int txc_vu_ready(const txc_vu_t *b)
+{
+    return b != NULL && b->by_level != 0u;
+}
+
+float txc_vu_target_w(uint8_t step)
+{
+    step = fmpl_step_held(step);
+    if (step < 1u || step > TXC_FMPL_STEPS)
+        return 0.0f;
+    return TXC_VU_LOW_W + (TXC_VU_TOP_W - TXC_VU_LOW_W) * (float)(step - 1u) / (float)(TXC_FMPL_STEPS - 1u);
+}
+
+void txc_vu_start(txc_vu_loop_t *l, int own)
+{
+    const uint8_t o = own >= 0 && own <= 7 ? (uint8_t)own : 0u;
+    *l = (txc_vu_loop_t){ .level = 0u, .top = o, .own = o };
+}
+
+uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
+{
+    if (!(target_w <= TXC_VU_TOP_W))                /* not a number too */
+        target_w = TXC_VU_TOP_W;
+    if (target_w > l->target_w && !l->capped)       /* the user asked for more: the way up is open again */
+        l->top = l->own;
+    l->target_w = target_w;
+    if (fwd_w >= TXC_VU_CAP_W) {
+        l->capped = 1u;
+        l->level = l->top = l->n = 0u;
+    } else if (!(fwd_w >= TXC_VU_SEEN_W)) {
+        l->n = 0u;
+    } else if (fwd_w > target_w * TXC_VU_DOWN) {
+        l->n = 0u;
+        if (l->level > 0u)
+            l->top = --l->level;                    /* no way back up to what was too much */
+    } else if (l->level < l->top && fwd_w * TXC_VU_UP <= target_w) {
+        if (++l->n >= TXC_VU_SETTLE) {
+            l->n = 0u;
+            l->level++;
+        }
+    } else
+        l->n = 0u;
+    return l->level;
 }
 
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)

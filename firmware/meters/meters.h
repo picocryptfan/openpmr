@@ -55,6 +55,21 @@ typedef struct {
     uint16_t fwd_none_count;   /* tx-guards: an average forward count under this is no power, whatever the band trim; 0: not known */
 } meters_board_t;
 
+/* vu-drive: the two detectors above 60 MHz, by model and the stock's variant A, no "any" row: another board's are not
+ * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest. */
+#define METERS_VU_REST       60.0f   /* both detectors at rest, 56-64 */
+#define METERS_VU_REV_REST   66.0f   /* reflected at or under this is the rest and its noise: none */
+#define METERS_VU_SWR_MIN_W  0.5f    /* forward under this gives no SWR */
+#define METERS_VU_FAULT_W    1.0f    /* reflected from here up with forward under METERS_VU_SWR_MIN_W: a fault, the most */
+typedef struct {
+    uint8_t  model, variant;
+    uint32_t lo_hz, hi_hz;
+    float    fwd_counts_w;           /* counts a watt */
+    float    rev_counts_w;           /* 0: not measured, read at forward's, and the band is not known (meters_vu_known) */
+} meters_vu_t;
+const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
+
 /* The row for (model, variant): an exact one, then the model's any-variant row,
  * then the PMR-171 row. Never NULL. */
 const meters_board_t *meters_board(uint8_t model, uint8_t variant);
@@ -90,6 +105,9 @@ typedef struct {
 
 /* watts-screen: the shown watts, at scale x1, where forward reaches x1_w of the stock's own watts, the figure the
  * protections' floors are in; 0: not known (a row with no curve, or never reached) */
+/* vu-drive: p from the two average counts by the row: true watts in every field, never the stock's curve, the band's
+ * forward trim or the user's meter scale.  Both detectors' rest comes off first, so a rest never reads as reflected power */
+void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float rev_avg, meters_power_t *p);
 float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w);
 
 /* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
@@ -212,6 +230,7 @@ typedef struct {
     int16_t temp_c;
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
+    const meters_vu_t *vu_row;     /* vu-drive: the TX dial's row above 60 MHz, set by the glue with vu; NULL: none, the stock's path */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
     float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */

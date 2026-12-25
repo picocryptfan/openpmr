@@ -20,6 +20,9 @@ DAC_HandleTypeDef hdac;
 stub_expanders_t pmr171_expanders;
 eepromcal_bands_t pmr171_cal_bands;
 uint8_t pmr171_rfpath_model = METERS_PMR171;
+static rfp_variant_t board = { .a = 2 };
+static int board_known = 1;
+int Pmr171RfPath_GetVariant(rfp_variant_t *v) { *v = board; return board_known; }
 
 static int fails;
 #define CHECK(x, ...) do { if (!(x)) { printf("FAIL %s:%d  ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
@@ -642,6 +645,47 @@ static void t_long_note(void)
     pmr171_tot_timer = tot;
 }
 
+/* vu-drive: through the glue, 2 m at 10 W with reflected at its rest: the key-up's record has no false SWR and the limit
+ * reads the watts; another variant, another model or a board not known gets no row, and its limit reads as over */
+static void t_vu_rows(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode;
+    const uint16_t scale = pmr171_meter_scale;
+    meters_t *m = Pmr171Meters_State();
+    for (unsigned c = 0; c < 4; c++) {
+        dial_hz = 146520000u;
+        board.a = c == 1 ? 3 : 2;
+        pmr171_rfpath_model = c == 2 ? 3u : METERS_PMR171;
+        board_known = c != 3;
+        pmr171_meter_scale = 200;
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        meters_txlast_key(&pmr171_txlast, true, 1000, dial_hz, 25);
+        /* the rise, then 10.4 W; a result can hold reads of both */
+        for (uint16_t f = 60; f <= 200; f += 3) {
+            set_pwr(f, 62);
+            (void)updates(METERS_PWR_SAMPLES);
+        }
+        set_pwr(599, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        CHECK(m->vu && (m->vu_row != NULL) == (c == 0), "case %u: the row", c);
+        if (c == 0) {
+            CHECK(pmr171_txlast.swr_x100 == 100u, "the key-up's record reads SWR %u.%02u", (unsigned)pmr171_txlast.swr_x100 / 100u, (unsigned)pmr171_txlast.swr_x100 % 100u);
+            CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->trip_fwd_w && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
+        } else
+            CHECK(m->trip_fwd_w != m->trip_fwd_w && pmr171_txlast.swr_x100 > 200u, "case %u: %f W, SWR %u", c, (double)m->trip_fwd_w, (unsigned)pmr171_txlast.swr_x100);
+        CHECK(!Pmr171Meters_VuKnown(146520000u) && !Pmr171Meters_VuKnown(446000000u) && !Pmr171Meters_VuKnown(222000000u), "case %u: a key-up allowed with reflected not measured", c);
+        meters_txlast_key(&pmr171_txlast, false, 3000, dial_hz, 25);
+    }
+    board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171, dial_hz = was, ts.txrx_mode = mode, pmr171_meter_scale = scale;
+    set_pwr(60, 60);
+    (void)updates(2 * METERS_PWR_SAMPLES);
+    meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -665,6 +709,7 @@ int main(void)
     t_rx_volts();
     t_send_limit();
     t_long_note();
+    t_vu_rows();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

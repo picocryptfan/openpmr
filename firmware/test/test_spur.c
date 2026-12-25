@@ -39,6 +39,7 @@ void HAL_Delay(uint32_t ms) { (void)ms; }
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)reg; (void)val; (void)len; return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v; (void)keyed; return 0; }
 uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
+int Pmr171TxSwitch_VuKeyed(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return hz < 60000000u; }
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { (void)o; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 0; }

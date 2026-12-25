@@ -16,6 +16,7 @@
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#include "txcarrier.h"   /* vu-drive: txc_vu_band */
 #include "pmr171_fault.h"
 #ifdef PMR171_CAT
 #include "cat_driver.h"
@@ -42,6 +43,12 @@ static const txsw_row_t *row(void)
 }
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
+/* vu-drive: 1 when this very board (its model and variant A, not the TX row's setting) has a V/UHF drive rule at hz */
+static int vu_ready(uint32_t hz)
+{
+    rfp_variant_t v;
+    return Pmr171RfPath_GetVariant(&v) && txc_vu_ready(txc_vu_band(pmr171_rfpath_model, v.a, hz));
+}
 extern int pmr171_rfpath_exp2_rx;                /* tx-dots: the last receive exp 2 band bits, rfpath glue */
 
 /* vu-exp2: the exp 2 bits the stock writes at a key-up, on every band (txsw_exp2_stock: B the stock's id 63, A its
@@ -91,7 +98,8 @@ int Pmr171TxSwitch_SpkMayOn(void)
 
 int Pmr171TxSwitch_VuRefused(uint32_t hz)
 {
-    return txsw_vu_unknown(row(), hz) != 0u;
+    /* vu-drive: past the confirm switch, a band whose power control isn't known, or another board, stays refused */
+    return txsw_vu_unknown(row(), hz) != 0u || (txsw_band(row(), hz) == TXSW_VU && !vu_ready(hz));
 }
 
 int Pmr171TxSwitch_VuPath(uint32_t hz)
@@ -201,6 +209,13 @@ int Pmr171TxSwitch_MoveRefused(uint32_t hz)
 int Pmr171TxSwitch_Keyed(void)
 {
     return guard_keyed;                 /* read from SysTick (the stall guard) */
+}
+
+/* vu-drive: 1 when the switch keyed a V/UHF path at hz whose drive rule may run: never while PMR171_VU_CONFIRM is 0 */
+int Pmr171TxSwitch_VuKeyed(uint32_t hz)
+{
+    return latch.keyed && latch.key_hz == hz && txsw_refused(row(), hz) == TXSW_MAY_KEY
+        && txsw_band(row(), hz) == TXSW_VU && !txsw_vu_unknown(row(), hz) && vu_ready(hz);
 }
 
 int Pmr171TxSwitch_HfKeyed(uint32_t hz)

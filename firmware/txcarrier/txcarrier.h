@@ -106,6 +106,27 @@ int txc_fm_hi(const txc_in_t *in);
  * / 100) & 0xFF, 0, 7) | 0x38 when model B (ts+0x5a2) is 0-3 and the region (ts+0x5bd) ITU 1-3, else | 0x10.
  * level: the band's store +0x2a8 + k (eepromcal_fm_pa_levels), pct: +0x2e0. -1 for a level outside 0-7. */
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
+/* vu-drive: the drive on 2 m and 70 cm, FM, by model and variant A (docs/reports/vu-drive.md).  The power step sets a
+ * target in watts, 1 W at step 1 to 5 W at step 25 (26-30 as 25), under the 6 W cap.  The BK4819's level starts at 0,
+ * the least, at each key-up and climbs while the meter reads well under the target, never over the unit's own level. */
+#define TXC_VU_LOW_W   1.0f
+#define TXC_VU_TOP_W   5.0f
+#define TXC_VU_CAP_W   6.0f    /* txprotect's vu_watt_cap_w: from here the level drops to 0 and stays there until the next key-up */
+#define TXC_VU_SEEN_W  0.5f    /* METERS_VU_SWR_MIN_W: under it no power is read, and nothing climbs */
+#define TXC_VU_UP      1.85f   /* one level up gave at most x1.81 (70 cm, 0 to 1): it climbs only when that still fits */
+#define TXC_VU_DOWN    1.1f    /* down a level from this much over the target */
+#define TXC_VU_SETTLE  2u      /* results in a row before a climb: the first can hold reads from before the last change */
+typedef struct {
+    uint8_t  model, variant;
+    uint32_t lo_hz, hi_hz;
+    uint8_t  by_level;         /* 1: the BK4819's level sets the watts (measured); 0: what sets them is not known */
+} txc_vu_t;
+typedef struct { uint8_t level, top, own, n, capped; float target_w; } txc_vu_loop_t;
+const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+int     txc_vu_ready(const txc_vu_t *b);                /* 1: its drive rule may key; 0 without a row too */
+float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP */
+void    txc_vu_start(txc_vu_loop_t *l, int own);        /* at the key-up: own, the unit's level, 0-7; else 0 */
+uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w);   /* one meter result: the level to write */
 /* txc-fm-digi-2: the stock's power loop (0x08048558), its FM branch (0x08048a2e, modes 2, 5, 6) on HF (0x0804ee70
  * false, so 10 m and 6 m) and the 20 W range (ts+0x128 0), one new forward reading:
  *   target W = the setting +0x2df (0x080485a6); ours: step x 20 / 25 (txc_fmpl_target_w)
