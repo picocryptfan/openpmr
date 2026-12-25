@@ -85,7 +85,7 @@ def send(d, how, where):
         M.UNKEY_S = 1.5
     if how.startswith("stalled"):                        # the guard with a disk that takes 6 s a sync
         M.guard_run = lambda unit: ["setsid", "-f", sys.executable, os.path.abspath(__file__), "stalled"]
-        how = how.split()[1]
+        how, M.GUARD_START_S = how.split()[1], 40.0      # this one loads pytest too: over 8 s on a busy computer
     if how == "slowguard":
         M.GUARD_START_S, M.guard_run = 1.0, lambda unit: ["true"]
 
@@ -242,7 +242,7 @@ def test_a_stalled_disk_and_a_held_lock_do_not_hold_the_unkey_up(tmp_path, monke
     with M.rx.RL.hold("the test"):
         r = Run(tmp_path, "stalled " + how, "keyed")
         try:
-            assert r.until(lambda: os.path.exists(r.path("hit")), 25), open(r.path("send.log")).read()[-300:]
+            assert r.until(lambda: os.path.exists(r.path("hit")), 60), open(r.path("send.log")).read()[-300:]
             t = time.monotonic()
             assert r.until(lambda: not r.state()["on"] and r.state()["lock"] == 1, 3.0), r.state()
             assert time.monotonic() - t < 3.0 and "mode_send, pid" in r.stop()               # no file yet, the key-up's own is there
