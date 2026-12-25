@@ -89,7 +89,7 @@ test('a stored match: said, nothing shown as sending after the answer', () => {
 test('every refusal in words, and the button is free again', () => {
   const says = [[7, 1, /transmitting/], [7, 2, /sweep/], [7, 3, /scan/], [7, 4, /change/], [9, 2, /TX lock on/], [9, 50, /TX disabled/],
     [9, 33, /SWR too high/], [9, 64, /channel/], [9, 129, /relays failed/], [9, 130, /not tested/], [9, 131, /range/], [9, 132, /28 MHz/],
-    [9, 133, /Watt protection/], [9, 134, /setting/], [14, 0, /receive-only/], [4, 0, /no control/], [7, 0, /busy/]];
+    [9, 133, /Watt protection/], [9, 134, /setting/], [9, 136, /PA cools/], [14, 0, /receive-only/], [4, 0, /no control/], [7, 0, /busy/]];
   for (const [code, detail, want] of says) {
     const r = rig();
     r.c.press();

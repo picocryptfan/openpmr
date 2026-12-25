@@ -257,6 +257,67 @@ static void t_chan(void)
 
 /* chan-steps: POWER_STEP on a radio in steps only; 0-25 stored in our extension, 26 refused with nothing
  * written; an extension with byte 5 at 0 (any build before) reads as the step its level recalls as. */
+/* watts-app: tag 0x0E. The stand-in's rule: whole watts to 20, step 2 (level 3) beside 1-4 W, step 6 (level 4) from 5 W */
+static uint8_t w_byte(uint16_t dw, uint8_t *lv)
+{
+    if (dw < 10u || dw > 200u) return 0;
+    *lv = dw < 50u ? 3u : 4u;
+    return (uint8_t)(0x80u + dw / 10u);
+}
+static uint16_t w_dw(uint8_t b) { return (uint16_t)((b & 0x7Fu) * 10u); }
+static void t_watts(void)
+{
+    static uint8_t buf[1024];
+    struct oproto_msg a;
+    struct oproto_chan_info ci;
+    const uint32_t S = OPROTO_TAG_BIT(OPT_POWER_STEP), W = OPROTO_TAG_BIT(OPT_WATTS), RX = OPROTO_TAG_BIT(OPT_RX_HZ);
+    struct oproto_chan k = { .have = RX | W, .rx_hz = 14200000, .watts_dw = 50 };
+    memmap_chan_info(&CL, &ci);                                       /* no figures: not listed, ignored, not told */
+    CHECK(!(ci.fields & W) && chan_set(12, &k, &a, buf) == OPE_OK && !(got(&a).have & W) && chanui_ext_step(12) == 0);
+    chanui_watts_set(w_byte, w_dw);
+    memmap_chan_info(&CL, &ci);
+    CHECK((ci.fields & W) && (ci.fields & (1u << 14)) && OPT_WATTS == 0x0E);
+    CHECK(chan_set(12, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 50 && got(&a).power_step == 6);     /* watts alone */
+    CHECK(EXT[12][CHANUI_EXT_STEP] == 0x85 && EXT[12][CHANUI_EXT_POWER] == 4);
+    k.have = RX | S | W; k.power_step = 6;                            /* sent back whole, by an app that knows the tag or not */
+    CHECK(chan_set(12, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 50);
+    CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 50);                                /* copied to an empty one */
+    k.power_step = 2;                                                 /* an older app's new step, the watts sent back unread */
+    CHECK(chan_set(12, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 0 && got(&a).power_step == 2);
+    CHECK(chan_set(14, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 0 && got(&a).power_step == 2);      /* on an empty one too */
+    k.have = RX | S; k.power_step = 6;                                /* an older app's file, no tag: the step it kept stays watts */
+    CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 50);
+    k.have = RX | S | W; k.watts_dw = 0;                              /* this app: by step, that step */
+    CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 0 && got(&a).power_step == 6);
+    k.have = RX | W; k.watts_dw = 30;
+    CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 30 && got(&a).power_step == 2);
+    k.watts_dw = 0;                                                   /* 0 alone sets nothing */
+    CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 30);
+    k.watts_dw = 210;                                                 /* over 20 W: refused whole */
+    k.rx_hz = 14300000;
+    CHECK(chan_set(13, &k, &a, buf) == OPE_BAD_VALUE && chan_get(13)->rx_hz == 14200000 && chanui_ext_dw(13) == 30);
+    k.watts_dw = 5;                                                   /* no figure for it: refused, never more */
+    CHECK(chan_set(13, &k, &a, buf) == OPE_BAD_VALUE && chanui_ext_dw(13) == 30);
+    uint8_t x[CHAN_EXT_SIZE];                                         /* a level another table gave: sent back whole, kept */
+    CHECK(chan_get_ext(13, x) == 0);
+    x[CHANUI_EXT_POWER] = 1;
+    CHECK(chan_set_ext(13, x) == 0 && memmap_chan_get(13, buf, 1022, &a) == OPE_OK && got(&a).power_step == 1);
+    k = (struct oproto_chan){ .have = RX | S | W, .rx_hz = 14200000, .watts_dw = 30, .power_step = 1 };
+    CHECK(chan_set(13, &k, &a, buf) == OPE_OK && got(&a).watts_dw == 30 && got(&a).power_step == 1);
+    CHECK(chanui_ext_power_next(13, false, 31, 50, x) == -1);         /* a step over the top, watts or not */
+    memset(EXT[15], 0x77, CHAN_EXT_SIZE); EXT[15][0] = CHANUI_EXT_VERSION; has_ext[15] = 1;     /* a slot not in use: what it held doesn't stay */
+    CHECK(chanui_ext_power_next(15, true, -1, 50, x) == 1);
+    for (unsigned i = 1; i < CHAN_EXT_SIZE; i++)
+        CHECK(x[i] == (i == CHANUI_EXT_STEP ? 0x85 : i == CHANUI_EXT_POWER ? 4 : 0));
+    memset(EXT[15], 0, CHAN_EXT_SIZE); has_ext[15] = 0;
+    chanui_power_steps(false);
+    CHECK(!chanui_watts_on());                                        /* UHSDR's levels: no watts either */
+    chanui_power_steps(true);
+    k.rx_hz = 0;
+    for (uint16_t i = 12; i < 15; i++) CHECK(chan_set(i, &k, &a, buf) == OPE_OK);
+    chanui_watts_set(NULL, NULL);
+}
+
 static void t_steps(void)
 {
     static uint8_t buf[1024];
@@ -307,6 +368,7 @@ static void t_steps(void)
     k.have |= OPROTO_TAG_BIT(OPT_POWER_STEP); k.power_step = 3; k.rx_hz = 146520000;     /* made again, 0x0D */
     CHECK(chan_set(9, &k, &a, buf) == OPE_OK && got(&a).power_step == 3 && chanui_ext_step(9) == 3);
     CHECK(!EXT[9][CHANUI_EXT_DCS] && !EXT[9][CHANUI_EXT_DCS_INV]);
+    t_watts();
     chanui_power_steps(false);
     k.have = OPROTO_TAG_BIT(OPT_RX_HZ); k.rx_hz = 0;
     CHECK(chan_set_ext(9, x) == 0 && chan_set(9, &k, &a, buf) == OPE_OK);

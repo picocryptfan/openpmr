@@ -70,6 +70,18 @@ static bool sector_blank(const struct chs2 *s, int i)
     return true;
 }
 
+/* stock-back-4: the sector's first word reads, and is neither blank, nor an erase cut part way (zeros), nor ours or an
+ * older build's: something else wrote there */
+static bool foreign(const struct chs2 *s, int i)
+{
+    const uint8_t *h = smap(s, i);
+    if (!rdok(s, i, 0) || blank(h, FW) || rd32(h) == CHANSTORE_MAGIC)
+        return false;
+    for (unsigned k = 0; k < FW; k++)
+        if (h[k])
+            return true;
+    return false;
+}
 static int prog(struct chs2 *s, int i, uint32_t word, const uint8_t w[FW])
 {
     if (s->readonly)
@@ -511,6 +523,11 @@ int chs2_open(struct chs2 *s, const struct chanstore_flash *fl, unsigned sector_
      * read at every start until the next copy */
     for (int i = 0; i < 2; i++)
         s->dirty[i] = (s->active < 0 ? i != s->v1 : k[i] == H_NONE) && !sector_blank(s, i);
+    const int in = cur(s), o = 1 - in;
+    if (in >= 0 && k[o] != H_V2 && k[o] != H_V1) {
+        const bool had = s->active >= 0 && s->gen >= 2u;   /* a second copy was made: there were two */
+        s->alone = foreign(s, o) || (had && sector_blank(s, o)) ? 2u : had ? 1u : 0u;
+    }
     index_store(s);
     return CHS_OK;
 }
@@ -558,6 +575,7 @@ bool chs2_blank(const struct chs2 *s) { return cur(s) < 0; }
 bool chs2_import_ok(const struct chs2 *s) { return cur(s) < 0 && !s->magic[0] && !s->magic[1]; }
 bool chs2_readonly(const struct chs2 *s) { return s->readonly; }
 bool chs2_damaged(const struct chs2 *s) { return s->damaged; }
+unsigned chs2_alone(const struct chs2 *s) { return s ? s->alone : 0u; }
 unsigned chs2_passed(const struct chs2 *s) { return s ? s->passed : 0u; }
 bool chs2_in_use(const struct chs2 *s) { return s && s->active >= 0; }
 unsigned chs2_lost(const struct chs2 *s) { return s ? s->lost : 0u; }
@@ -857,6 +875,7 @@ static int copy(struct chs2 *s, chanstore_src src, void *ctx, bool may_erase)
     s->copy_fails = 0;                            /* b11-fix: only tries in a row count (Aram, #421) */
     s->v1 = -1;
     s->dirty[t] = false;
+    s->alone = 0;
     s->src = NULL;
     index_store(s);
     put_gen(s);

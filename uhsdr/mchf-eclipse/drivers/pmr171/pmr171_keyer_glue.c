@@ -211,8 +211,7 @@ int Pmr171Keyer_Fill(unsigned slot, const int16_t *pcm, uint32_t n)
 /* the TX timer's limit on a clip, ms (0 off); asked again before every send of a loop (keyer.c, begin) */
 static uint32_t tot_ms(void)
 {
-    const uint8_t tot = env_tot_s();
-    return tot >= TXPR_TOT_MIN && tot <= TXPR_TOT_MAX ? (uint32_t)tot * 1000u : 0u;
+    return txpr_tot_short_s(env_tot_s()) * 1000u;   /* tx-timer-long: 60 s at most; the clip area holds 30.7 s */
 }
 
 int Pmr171Keyer_Send(unsigned slot, unsigned loop)

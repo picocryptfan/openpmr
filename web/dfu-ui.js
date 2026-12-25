@@ -175,7 +175,6 @@
   const serialPath = () => S.pathFor(session) === 'serial';
   const serialReady = () => !!upd && (serialPath() || (upd.waiting() && serialOpen()));
   const bluetooth = s => { const p = s && s.t && s.t.port, i = p && p.getInfo ? p.getInfo() : null; return !!i && !i.usbVendorId; };
-  const STUCK = 'The radio\'s updater refused the update that was waiting. ' + window.PmrImage.OTHER;
   const updSay = t => { $('upd-why').textContent = t; };
   const UPD_WORDS = {
     backup: 'Step 1 of 3. The page is backing up what is on the radio. The backup is kept in this browser and saved ' +
@@ -214,7 +213,7 @@
   }
   const onStep = p => {
     if (p.total) updProgress(STEP_WORDS[p.step], p.done, p.total);
-    else { $('upd-progress').hidden = true; updSay(STEP_WORDS[p.step]); }
+    else { $('upd-progress').hidden = true; updSay(p.step === 'confirm' && upd.job && upd.job.stock ? STOCK_CONFIRM : STEP_WORDS[p.step]); }
   };
   async function updRun(work) { updBusy = true; updDraw(); try { await work(); } finally { updBusy = false; update(); } }
   async function updBackup() {
@@ -241,7 +240,7 @@
     reset(); updShow(true);
     if (upd.waiting()) {
       updStep = 'write';
-      updSay(upd.stuck() ? STUCK : 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
+      updSay(upd.refusedWords() || 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: press "Continue the update".');
       updDraw();
       return;
     }
@@ -271,9 +270,8 @@
   });
 
   // ---- back to the stock firmware: the maker's file, recognised by stockimage.js, written by the same writer ----
-  const STOCK_ASK = 'Write the stock firmware to the radio? It replaces OpenPMR. The radio checks the whole file, then ' +
-    'restarts into the stock firmware. This page can\'t write to the stock firmware, so the way back to OpenPMR is the ' +
-    'USB stick (see the install guide).';
+  const STOCK_CONFIRM = 'The radio asks on its own screen: press \u25B6 on it for yes within 30 seconds. Any other key, or no ' +
+    'answer, means no, and nothing changes.';
   const STOCK_DONE = 'Done. The radio checked the stock firmware and restarted into it. The stock firmware doesn\'t answer ' +
     'this page, so the page closed the link and leaves the port alone until you press Connect. OpenPMR never writes the ' +
     'flash sector where the stock keeps its channels and settings (an ST-Link install may have).';
@@ -284,6 +282,7 @@
       !(stockFw && stockFw.ok) ? 'Pick the stock firmware file first.' : !upd.backupId ? 'Back up the radio first.' :
       upd.waiting() ? 'Finish the update that is waiting first.' : '';
     b.disabled = updBusy || !!why || updStep !== 'write'; b.title = why;
+    $('upd-stock-erase').disabled = updBusy;
   }
   $('upd-stock-file').addEventListener('change', async ev => {
     const f = ev.target.files && ev.target.files[0];
@@ -295,10 +294,17 @@
     }
     updDraw();
   });
+  // what the tick erases, saved with the same buttons as on the Channels and Settings pages
+  for (const [id, from, where] of [['upd-stock-ch', 'ch-backup', 'Channels'], ['upd-stock-set', 'set-backup', 'Settings']])
+    $(id).addEventListener('click', () => {
+      const b = $(from);
+      if (b.disabled) { $('upd-stock-why').textContent = 'The page hasn\'t read them from the radio yet: open ' + where + ', let it read, then come back.'; return; }
+      b.click();
+    });
   $('upd-stock-write').addEventListener('click', () => {
-    const s = stockFw;
-    if (!s || !window.confirm(STOCK_ASK)) return;
-    updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true })));
+    const s = stockFw, erase = $('upd-stock-erase').checked;
+    if (!s || !window.confirm(S.stockAsk(s.image, erase, S.storeHere(session)))) return;
+    updRun(() => updWrite(() => upd.write(s.image, onStep, { model: s.model, variant: s.variant, release: s.name, stock: true, erase })));
   });
 
   $('dfu-start').addEventListener('click', async () => {
@@ -408,7 +414,7 @@
       if (views.connected) views.connected(s);
       session = s; s.on('access', update);
       if (upd && upd.waiting() && !updBusy && s.radio && s.radio.release === S.UPDATER) {
-        updShow(true); updStep = 'write'; updSay(upd.stuck() ? STUCK : 'The radio is waiting for the rest of the update: press "Continue the update".');
+        updShow(true); updStep = 'write'; updSay(upd.refusedWords() || 'The radio is waiting for the rest of the update: press "Continue the update".');
       }
       update();
     },
@@ -459,7 +465,7 @@
     await drawKept();                                    // the kept backups survive a closed tab
     if (upd.waiting()) {
       updShow(true); updStep = 'write';
-      updSay(upd.stuck() ? STUCK : 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
+      updSay(upd.refusedWords() || 'An update started ' + when(upd.mark.time) + ' didn\'t finish. The radio is waiting: connect it (Connect, at the ' +
         'top of the page), then press "Continue the update".');
     } else if (flow.mark) {
       show(true); $('dfu-details').open = true; skipRestart = true;

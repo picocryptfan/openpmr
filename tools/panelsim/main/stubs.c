@@ -289,7 +289,10 @@ int32_t Pmr171TxCarrier_CwShownOffset(void) { return 0; }   /* fix-130-1: the sc
 int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }   /* txif-import: the TX IF taken as loaded */
 uint8_t pmr171_spur_tx;   /* spur-guard: off, as the radio's default */
 int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return !pmr171_spur_tx && txr_spur(hz); }
+int Pmr171TxCarrier_NarrowFmByChip(uint32_t hz) { return hz >= 30000000u; }   /* the mic, the sim's source; the PMR-171's edge (txsw_fm_hi_hz) */
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: FM from 28 MHz taken as known */
+int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4: no carrier here */
+int Pmr171TxCarrier_PathMoved(uint32_t hz) { (void)hz; return 0; }   /* fix-318-3 */
 static int tune_keyup;
 void Pmr171TxCarrier_TuneKeyUp(int on) { tune_keyup = on; }   /* tune-fm28: the tune flag around RadioManagement_Tune's key-up */
 int Pmr171TxCarrier_TuneKeyUpOn(void) { return tune_keyup; }   /* pwr-watts: kept as the radio's (review-345-adds) */
@@ -421,6 +424,8 @@ _Bool Pmr171Expander_ModelAsk(void) { return sim_ma && pmr171_model_ask == 0; }
 volatile uint8_t pmr171_eepromcal_result = 0x02;   /* PMR171_EEPROMCAL_ALREADY: the start-up view's EEPROM row says ok */
 int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr171_eepromcal_result == 0x02; }   /* as pmr171_eepromcal_glue.c */
 #include "txswitch.h"
+#include "pmr171_tuner_glue.h"
+#include "pmr171_eepromcal_glue.h"   /* watts-screen: the real prototypes, and wattset's words */
 volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
@@ -431,14 +436,76 @@ int Pmr171TxProtect_Stepped(void) { return 0; }   /* review-66 */   /* tx-vu-4: 
 int sim_power_steps;   /* power-steps: 1 in the pwrstep scene, the PMR-171's steps; else UHSDR's levels */
 int Pmr171EepromCal_PowerSteps(void) { return sim_power_steps; }
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }   /* pwr-table: no store here; the rows show 0 */
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point) { (void)slot; (void)point; }   /* fix-318-3: no store here */
+int Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point) { (void)slot; (void)point; return 0; }
+void Pmr171EepromCal_PwrTabMark(void) { }   /* fix-318-3: no power table in the sim */
 int Pmr171EepromCal_LoadDefault(uint16_t id, int load_default, int marked) { (void)id; (void)marked; return load_default != 0; }   /* import-boot: no import here */
 uint8_t Pmr171EepromCal_StepInEffect(uint8_t step, int fm) { (void)fm; return step; }
 uint8_t Pmr171EepromCal_StepTop(int fm) { return fm ? 25u : 30u; }
 uint8_t Pmr171EepromCal_StepStock(void) { return 25u; }
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz) { (void)hz; return NULL; }   /* fix-66-8: no board here, no note */
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n) { (void)dw; (void)buf; (void)n; return NULL; }   /* pwr-hold-20: taken */
+extern uint16_t pmr171_pwr_w;
+const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n) { (void)buf; (void)n; pmr171_pwr_w = dw; pmr171_low_power = 1u; return NULL; }   /* watts-power: taken */
+void Pmr171EepromCal_StepForm(void) { pmr171_pwr_w = 0; pmr171_low_power = 1u; }   /* watts-power: a step set by hand; watts-screen: keyed as set */
+void Pmr171EepromCal_PwrStoreRead(void) { }
+/* watts-power-3: no drive here: the level alone, and no channel in watts */
+const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { pmr171_pwr_w = dw; return NULL; }
+int Pmr171EepromCal_PctOn(void) { return 0; }
+void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { (void)store; RadioManagement_SetPowerLevel(ts.band, (power_level_t)level); }
+void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)watts; (void)own; Pmr171EepromCal_PutForm((uint8_t)(PMR171_POWER_STEPS - step), 0); }
+uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under) { *under = 0; return 0; }
+int Pmr171EepromCal_WattsHere(void) { return 0; }                     /* watts-app: CHAN's watts, not in the simulator */
+uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level) { (void) dw; *level = 0; return 0; }
+uint16_t Pmr171EepromCal_ChanDw(uint8_t byte) { (void) byte; return 0; }
+int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store) { (void)hz; (void)store; return level > ts.power_level; }
+int Pmr171EepromCal_PwrWBuilt(uint32_t hz) { (void)hz; return 0; }
+/* watts-screen: no board here, so power is in steps, till a scene sets sim_watts: then a figure set is shown as set and a
+ * step as about a fifth of it in watts, made up for the picture, and the knob has the real stops. sim_most_dw: the most the
+ * band gives; sim_no_watts: why it has none */
+int sim_watts;
+uint16_t sim_most_dw;
+const char *sim_no_watts;
+#include "wattstab.h"
+#include "pmr171_uikeys_glue.h"
+int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
+/* watts-screen: the tuner glue asks this: the SWR trip acts from 0.9 W, as on the measured radio */
+uint16_t Pmr171Meters_TripFloorDw(uint32_t hz) { (void)hz; return 9u; }
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most) 
+{
+    (void)hz;
+    *most = sim_watts && sim_most_dw != 0u && pmr171_pwr_w > sim_most_dw;
+    return !sim_watts ? 0u : *most ? sim_most_dw : pmr171_pwr_w ? pmr171_pwr_w : (uint16_t)(RadioManagement_PowerStepSet() * 2u);
+}
+int Pmr171EepromCal_ByWatts(uint32_t hz) { (void)hz; return sim_watts && !pmr171_pwr_by; }
+const char *Pmr171EepromCal_NoWatts(uint32_t hz) { (void)hz; return sim_no_watts; }
+uint16_t Pmr171EepromCal_PwrNext(int dir) { uint8_t m; return wattset_stop(Pmr171EepromCal_KeyedDw(0, &m), dir); }
+uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step) { (void)hz; (void)kind; return sim_watts ? (uint16_t)(step * 2u) : 0u; }
+/* watts-about: the measured board's bands, on power range 1, which was read on all of them, in receive */
+int Pmr171EepromCal_WattsRead(uint32_t hz) { return wattstab_measured(EEPROMCAL_MODEL_PMR171, 2u, 1u, hz); }
+int Pmr171EepromCal_PwrRead(void) { return Pmr171EepromCal_WattsRead(RadioManagement_GetTXDialFrequency() + (uint32_t)Pmr171UiKeys_XitHz()); }
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked)
+{
+    uint8_t m;
+    *asked = 0;
+    *dw = Pmr171EepromCal_KeyedDw(hz, &m);
+    return *dw == 0u || (pmr171_pwr_w == 0u && pmr171_pwr_by) ? WATTSET_SHOW_STEP : !pmr171_pwr_w ? WATTSET_SHOW_ABOUT
+         : wattset_show_at(m ? WATTSET_SHOW_MOST : WATTSET_SHOW_SET, Pmr171EepromCal_PwrRead());
+}
+const char *Pmr171EepromCal_PwrText(char *out, size_t n)
+{
+    uint16_t dw, asked;
+    const wattset_show_t k = Pmr171EepromCal_PwrShow(0, &dw, &asked);
+    return k == WATTSET_SHOW_STEP ? NULL : wattset_text(k, dw, asked, out, (unsigned)n);
+}
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{ (void)hz; (void)kind; (void)chip; (void)watts; (void)step; (void)delta; (void)under; return 0xFFu; }
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, char *out, size_t n)
+{ (void)hz; (void)kind; (void)chip; (void)watts; (void)step; (void)out; (void)n; return NULL; }
+uint8_t Pmr171EepromCal_FreshW(uint16_t dw) { (void)dw; return 0; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }   /* tuner-floor: power in steps here */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor) { (void)hz; (void)floor; return 0; }
+uint16_t Pmr171EepromCal_PwrWTune(uint32_t hz, uint8_t step) { (void)hz; (void)step; return 0; }
 
 /* The MODE key sets FT8, JS8 or WSPR (id 523) through the FT8 glue, which panelsim doesn't build: the
  * glue's own store, so a pick from the mode list turns the decoder off here as on the radio. */
@@ -591,6 +658,13 @@ void sim_su_begin(void)
     const fu_env_t e = { 0 };
     uint8_t w = 0;
     if (fu_notice(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateNoticeSerial(); }
+}
+/* Back to the stock firmware: always the question. */
+void sim_su_stock(int goes)
+{
+    const fu_env_t e = { 0 };
+    uint8_t w = 0;
+    if (fu_request(&sim_fu, &e, HAL_GetTick(), &w) == FU_OK) { Pmr171UiApps_UpdateAskStock(goes); }
 }
 uint8_t Pmr171Update_Request(uint8_t *why)
 {

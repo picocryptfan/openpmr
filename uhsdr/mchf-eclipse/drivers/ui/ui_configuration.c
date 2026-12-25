@@ -95,8 +95,13 @@ uint8_t pmr171_cw_practice; // EEPROM_PMR171_CW_PRACTICE: the CW_SET panel's TRA
 uint8_t pmr171_usb_sdr = PMR171_USB_SDR_AUDIO; // EEPROM_PMR171_USB_SDR: what the USB audio stream carries in receive
 uint8_t pmr171_swr_step; // EEPROM_PMR171_SWR_STEP: the one-time VSWR-THRESHOLD step done
 uint8_t pmr171_pwr_steps; // EEPROM_PMR171_PWR_STEPS: the store holds the power as steps (power-steps-2)
-uint16_t pmr171_pwr_w; // EEPROM_PMR171_PWR_W: the power setting in watts, 0.1 W, 0 steps (pwr-watts)
+uint16_t pmr171_pwr_store; // EEPROM_PMR171_PWR_W as stored (watts-power)
+uint16_t pmr171_pwr_w; // the power setting in watts from it, 0.1 W, 0 steps (pwr-watts)
+uint8_t pmr171_pwr_built; // from it: 1 watts set by this build (watts-power)
+uint8_t pmr171_pwr_pct; // EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W
+uint8_t pmr171_pwr_by; // EEPROM_PMR171_PWR_BY: 0 the screens and the knob set watts, 1 steps
 uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS]; // EEPROM_PMR171_PWRTAB: the power table (pwr-table)
+uint16_t pmr171_pwrtab_mark; // EEPROM_PMR171_PWRTAB_MARK: 10 m's points to be measured again (fix-318-3)
 #if EEPROM_PMR171_PWRTAB + PWRTAB_ROWS * PWRTAB_POINTS > EEPROM_FIRST_UNUSED || PWRTAB_ROWS * PWRTAB_POINTS != 84
 #error "pwr-table: the power table's store ids"
 #endif
@@ -638,7 +643,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_REGION, &pmr171_region, TXP_REGION_NONE, 0, TXP_REGION_COUNT - 1},
     { ConfigEntry_UInt8, EEPROM_PMR171_RFPATH_MODEL, &pmr171_rfpath_model, PMR171_RFPATH_MODEL_DEFAULT, 0, PMR171_RFPATH_MODEL_UNSET},
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_CALIB_IMPORTED, &pmr171_calib_imported, 0, 0, 1},
-    { ConfigEntry_UInt8, EEPROM_PMR171_TOT_TIMER, &pmr171_tot_timer, PMR171_TOT_DEFAULT, 40, 61},
+    { ConfigEntry_UInt8, EEPROM_PMR171_TOT_TIMER, &pmr171_tot_timer, PMR171_TOT_DEFAULT, 40, 65},
     { ConfigEntry_UInt8, EEPROM_PMR171_WATT, &pmr171_watt_w, TXPR_WATT_HF_DEFAULT, TXPR_WATT_MIN, TXPR_WATT_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_METER_SCALE, &pmr171_meter_scale, 100, 50, 5000},   /* tx-meter: METERS_SCALE_DEFAULT, _MIN, _MAX (meters.h) */
     { ConfigEntry_UInt8, EEPROM_PMR171_PA_TEMP_LIMIT, &pmr171_pa_temp_limit, TXPR_TEMP_DEFAULT, TXPR_TEMP_MIN, TXPR_TEMP_MAX},   /* pa-temp-limit */
@@ -734,10 +739,12 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 45, &pmr171_dial_keep[45], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 46, &pmr171_dial_keep[46], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_DIAL_KEEP + 47, &pmr171_dial_keep[47], 0, 0, 0xffff},
-    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 0, 0, 1},   /* tuner-floor: off, the tuner's lowest step holds */
+    { ConfigEntry_UInt8, EEPROM_PMR171_LOW_POWER, &pmr171_low_power, 1, 0, 1},   /* watts-screen: no row since the owner's yes of 24 Dec 2026. 0, stored by an older build: its power keeps the tuner's lowest step until it is next set; no row, or any power set here: 1, which an older build reads as on */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PWR_BY, &pmr171_pwr_by, 0, 0, 1},   /* watts-screen: watts first */
+    { ConfigEntry_UInt8, EEPROM_PMR171_PWR_PCT, &pmr171_pwr_pct, 0, 0, 1},   /* watts-power: off, CAT's percent is the stock's step */
     { ConfigEntry_UInt8, EEPROM_PMR171_TUNE_HOLD, &pmr171_tune_hold, 0, 0, 1},   /* tune-outside: a held TUNE works the radio's own tuner */
     { ConfigEntry_UInt8, EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1},   /* spur-guard: off, no TX on 10 m or 6 m */
-    { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_w, 0, 0, 500},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W) */
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWR_W, &pmr171_pwr_store, 0, 0, PMR171_PWR_W_STORE_MAX},   /* pwr-watts: 0 steps (off), else 10-500 (0.1 W); watts-power: or bit 15 and 1-200 */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 0, &pmr171_sb_keep[0], 0, 0, 0xffff},   /* sb-poweroff: each mode's last sideband */
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 1, &pmr171_sb_keep[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_SB_KEEP + 2, &pmr171_sb_keep[2], 0, 0, 0xffff},
@@ -840,6 +847,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 81, &pmr171_pwrtab[13][3], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 82, &pmr171_pwrtab[13][4], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB + 83, &pmr171_pwrtab[13][5], 0, 0, 0xffff},
+    { ConfigEntry_UInt16, EEPROM_PMR171_PWRTAB_MARK, &pmr171_pwrtab_mark, 0, 0, 0xffff},   /* fix-318-3: 0 absent (not marked yet) */
     { ConfigEntry_UInt8, EEPROM_PMR171_CW_PRACTICE, &pmr171_cw_practice, 0, 0, 1},
     // the stock's per-band trims and TX level, written once by Pmr171EepromCal_Import
     { ConfigEntry_UInt8 | Calib_Val, EEPROM_PMR171_FWD_TRIM + 0, &pmr171_cal_bands.fwd[0], EEPROMCAL_TRIM_X1, 0, EEPROMCAL_TRIM_MAX},
@@ -1454,11 +1462,13 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
 static uint16_t UiConfiguration_WriteOwn(const ConfigEntryDescriptor* ced_ptr)
 {
     uint8_t u8;
+    uint16_t u16;
     uint32_t u32;
     ConfigEntryDescriptor d = *ced_ptr;
     switch (ced_ptr->id)
     {
     case EEPROM_TX_POWER_LEVEL:         u8 = save_own.power; d.val_ptr = &u8; break;
+    case EEPROM_PMR171_PWR_W:           u16 = save_own.pwr; d.val_ptr = &u16; break;   // watts-power: watts or a step, with that level
     case EEPROM_DIGI_MODE_CONF:         u8 = save_own.digital; d.val_ptr = &u8; break;   // recall-keyed-13 (review-260h 3)
     case EEPROM_FREQ_CONV_MODE:         u32 = save_own.iq; d.val_ptr = &u32; break;   // recall-keyed-14 (review-260i 4)
     case EEPROM_FM_SUBAUDIBLE_TONE_GEN: u32 = save_own.gen; d.val_ptr = &u32; break;
@@ -1679,6 +1689,7 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
 
     UiConfiguration_ReadConfigEntries(load_eeprom_defaults, UiConfiguration_NeedsDefaultIndex());
 #ifdef PMR171_BOARD
+    Pmr171EepromCal_PwrStoreRead();   /* watts-power: watts or a step, from id 989 just read */
     /* review-fixes-2: the model question's answer (setting 671), just read, before the dial
      * loads below check each frequency against the board's range (Pmr171Tune_Clamp) */
     Pmr171Expander_ApplyAnswer();
@@ -1695,10 +1706,14 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         _Static_assert(TXPR_POWER_STEPS == PMR171_POWER_STEPS && TXPR_TUNE_AS_TX == PA_LEVEL_TUNE_KEEP_CURRENT,
                        "txprotect's step constants are radio_management's");
         const int steps = Pmr171EepromCal_PowerSteps();
-        if (load_eeprom_defaults)   /* a fresh store: step 5 in steps (power-steps-3), else UHSDR's default */
+        if (load_eeprom_defaults)   /* a fresh store: 5 W (watts-screen), step 5 on a board with no table (power-steps-3), else UHSDR's default */
         {
             uint8_t lvl = ts.power_level;   /* ts is volatile */
-            if (txpr_power_fresh(&lvl, &pmr171_pwr_steps, steps)) { ts.power_level = lvl; }
+            if (txpr_power_fresh(&lvl, &pmr171_pwr_steps, steps))
+            {
+                const uint8_t under = Pmr171EepromCal_FreshW(50);
+                ts.power_level = under != 0u ? (uint8_t)(PMR171_POWER_STEPS - under) : lvl;
+            }
         }
         else
         {
@@ -1716,6 +1731,8 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         }
         ts.power_level = txpr_level_held(ts.power_level, steps);   /* tx-review-5 finding 5: a stored 25 is step 1 in steps */
     }
+    // fix-318-3: 10 m's power table points from before #318 (FM there on the direct path) marked once to be measured again
+    Pmr171EepromCal_PwrTabMark();
     // dead-settings-2: a store from before HVOL drove the handset loads it once as 64 (no handset gets louder)
     spkvol_hvol_load(&pmr171_hvol, &pmr171_hvol_mark);
     // KEY-VOLUME: the key beep is on whenever its volume is above 0, as the stock's

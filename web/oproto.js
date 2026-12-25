@@ -19,6 +19,37 @@
   const POWER_STEP_STOCK = 25; // the stock's top drive: a step above it is drawn red, as on the radio
   // steps-30-fix-4 (#214 review point 8): the radio's stock top, which it sends as FM's top (step_fm_top); 25 when not sent
   const stepStock = state => (state && state.step_fm_top) || POWER_STEP_STOCK;
+  // watts-app: a radio with Cap2.WATTS takes its power in watts, 0.1 to 20; a channel holds one of 46 figures (docs/protocol.md).
+  // POWER_BY is the radio's own row "Power set by" (0 Watts, 1 Steps); a radio without the row is set in watts.
+  const WATTS_MAX_DW = 200, POWER_BY = 0x4000 + 1015;
+  const WATT_FIGURES = [...Array.from({ length: 20 }, (_, n) => n + 1), ...Array.from({ length: 16 }, (_, n) => 25 + 5 * n), ...Array.from({ length: 10 }, (_, n) => 110 + 10 * n)];
+  const wattFigure = dw => WATT_FIGURES.reduce((best, w) => (w <= dw ? w : best), 0); // the one at or under dw, 0 under 0.1 W
+  const wattsText = dw => dw / 10 + ' W';
+  const STATE_ABOUT = 0x40; // watts-join: STATE's flag for "about": the watts on the TX frequency are a guess, not measured there
+  // What the power box's text asks for, in watts or in steps up to top: { fields } to send, or { why } it isn't sent
+  function powerTyped(text, byWatts, top) {
+    const v = parseFloat(text), n = Math.round(byWatts ? v * 10 : v);
+    if (n >= 1 && n <= (byWatts ? WATTS_MAX_DW : top)) return { fields: byWatts ? { power_dw: n } : { power_step: n } };
+    return { why: byWatts ? 'Not sent: the power is 0.1 to ' + wattsText(WATTS_MAX_DW) + '.' : 'Not sent: the step here is 1 to ' + top + '.' };
+  }
+  // The radio's own line, word for word (tun_power_note, firmware/tuner/tuner.c): what the power in use is too low for here; '' for nothing to say
+  function powerLow(state) {
+    const dw = state.drive_dw || 0, trip = state.trip_dw || 0, tune = state.tune_dw || 0, w = v => (v / 10).toFixed(1);
+    if (!dw) return '';
+    return dw < trip ? 'Under ' + w(trip) + ' W: no SWR trip' + (dw < tune ? ' or auto tune' : '') : dw < tune ? 'Under ' + w(tune) + ' W: no auto tune' : '';
+  }
+  // The power box of a radio that takes watts: what it holds and the line under it. byStep: the radio's row says steps.
+  function wattsView(state, byStep, fm) {
+    const dw = state.power_dw || 0, use = state.drive_dw || 0, top = state.top_dw || 0, step = state.power_step, about = !!(state.flags & STATE_ABOUT);
+    const set = byStep ? { label: 'Power step, 1-' + stepTop(state, fm), min: 1, max: stepTop(state, fm), step: 1, value: String(step), steps: true }
+      : { label: 'Power, W', min: 0.1, max: WATTS_MAX_DW / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
+    set.note = dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
+      : dw && byStep ? wattsText(dw) + ' is set; a step here takes its place.'
+        : !dw ? 'Step ' + step + ' is set' + (use ? ', about ' + wattsText(use) + '.' : '.')
+          : about ? 'Gives about ' + wattsText(use || dw) + ' here: a guess, not measured.' : '';
+    set.low = powerLow(state);
+    return set;
+  }
   const powerStepRed = (n, stock) => n > (stock || POWER_STEP_STOCK);
   // fix-364b: why the step in use (STATE's) is over the one just asked for, or null: only the tuner's lowest step
   // raises one. For the page's own power field and for the programs on the app's rigctld server.
@@ -44,7 +75,7 @@
   // channel tags: tag -> [field, format; 's' text, 'b' bytes]
   const TAGS = { 0x01: ['rx_hz', 'I'], 0x02: ['tx_hz', 'I'], 0x03: ['mode', 'B'], 0x04: ['rx_tone', 'H'], 0x05: ['tx_tone', 'H'],
     0x06: ['rx_dcs', 'H'], 0x07: ['tx_dcs', 'H'], 0x08: ['name', 's'], 0x09: ['power', 'B'], 0x0A: ['step_hz', 'I'],
-    0x0B: ['offset_hz', 'i'], 0x0C: ['flags', 'B'], 0x0D: ['power_step', 'B'], 0x10: ['dmr_own', 'I'], 0x11: ['dmr_call', 'I'], 0x12: ['dmr_type', 'B'],
+    0x0B: ['offset_hz', 'i'], 0x0C: ['flags', 'B'], 0x0D: ['power_step', 'B'], 0x0E: ['watts_dw', 'H'], 0x10: ['dmr_own', 'I'], 0x11: ['dmr_call', 'I'], 0x12: ['dmr_type', 'B'],
     0x13: ['dmr_cc', 'B'], 0x14: ['dmr_slot', 'B'], 0x7F: ['raw', 'b'] };
   const TAG_OF = {};
   for (const t in TAGS) TAG_OF[TAGS[t][0]] = Number(t);
@@ -65,6 +96,7 @@
     HOP_STATE: 0xA4, CRYPT_STATE: 0xA5,
     TIME_SET: 0xA6, VFO_CTL: 0xA3, TUNER_CTL: 0xD7,
     TUNER_MEM: 0xA7, TUNER_MEM_CLEAR: 0xAF, TUNER_STATE: 0xA8, NOISE_STATE: 0xA9, SCAN_CTL: 0xD8, SCAN_STATE: 0xD9,   // ctl-scan
+    WSPR_CTL: 0xDA, WSPR_STATE: 0xDB,   // wspr-send-3
     SAT_LIST: 0xAA, SAT_SET: 0xAB, SAT_CLEAR: 0xAC, SAT_CTL: 0xAD, SAT_STATE: 0xAE,
     SSTV_ROW: 0xB0, SSTV_SEND: 0xB1, SSTV_PUT: 0xB2, SSTV_TX: 0xB3, WEFAX_LINE: 0xB4, WEFAX_STATE: 0xB5,
     FW_UPDATE: 0xB6, FW_UPDATE_STATE: 0xB7,
@@ -86,9 +118,9 @@
   const Cap = { STATE: 1, METERS: 2, PTT: 4, SPECTRUM: 8, TEXT: 16, TEXT_SEND: 32, MEMORIES: 64, LOG: 128, AUDIO: 256, CHANNELS: 512,
     SETTINGS: 1024, KEYS: 2048, TEXT_STATE: 4096, FT8: 8192, FT8_TX: 16384, PACKET: 1 << 15, GPS: 65536, JS8: 1 << 17, JS8_TX: 1 << 18,
     CRYPT: 1 << 19, HOP: 1 << 20, VFO: 1 << 21, SCAN: 1 << 22, TUNER: 1 << 23, NOISE: 1 << 24, SAT: 1 << 25, SSTV: 1 << 26, WEFAX: 1 << 27, UPDATE: 1 << 28, SETTAB: 1 << 29, CHS2: 1 << 30, UPD11: 2 ** 31 };
-  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
+  const Cap2 = { DIAG: 1, TUNE: 1 << 3, STORE: 1 << 4, WATTS: 1 << 5, WSPR: 1 << 6 };   // HELLO_ACK's second word, after the release name: DIAG_GET, DIAG, RESTART; TUNER_CTL; the new store is there, open or not
   // FT8 and FT4 (1.2): modes, clock sources and the decode kinds (firmware/ft8 enum fx_kind), by their numbers
-  const FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
+  const WSPR_TEXT_MAX = 64, FT8_TEXT_MAX = 35, FT8_LINE_HEAD = 7, FT8_DAY_MS = 86400000, FT8_LAST = 1;
   const FT8_MODES = ['off', 'FT8', 'FT4'];
   const FT8_OLIVIA = 8;   // FT8_CTL mode: Olivia or Contestia (FT8_CTL takes 0, 1, 2 and 8)
   const FT8_CLOCKS = ["the radio's own count", "the radio's clock", 'set from a phone or laptop', 'GPS'];
@@ -139,6 +171,8 @@
     'Crypt can\'t seal this mode', 'a TX switching step failed',
     'a write at the last unkey failed: restart the radio', 'TX IF not known'].forEach((t, i) => { TX_CHECKS_MORE[48 + i] = t; });
   TX_CHECKS_MORE[61] = 'band filter not set for the TX frequency'; // bandpath-fix (firmware/txrefuse)
+  TX_CHECKS_MORE[67] = 'FM path changes here: TX stopped'; // fix-318-3: a keyed FM move across the direct-FM edge
+  TX_CHECKS_MORE[68] = 'FM IF path not known on this board'; // fix-318-4
   // 57-60 and 62 are on master (docs/protocol.md); 63 is #255, 64 #251, 65 #283, 66 #299: a text for a code the
   // firmware doesn't send yet is harmless (refusal-texts)
   TX_CHECKS_MORE[57] = 'VHF/UHF drive values not confirmed yet';
@@ -154,6 +188,8 @@
   TX_CHECKS_MORE[69] = 'no CAT poll from the computer for 120 s'; // cat-tx-idle (firmware/txrefuse)
   TX_CHECKS_MORE[75] = 'FreeDV 700D is shut: turn off FT8 or the other digital mode that is on, or use 1600';
   TX_CHECKS_MORE[76] = '10 m and 6 m TX is off because of stray signals: it is in Settings, Transmit'; // spur-guard (firmware/txrefuse)
+  TX_CHECKS_MORE[77] = 'the radio measured no power at its output while sending a carrier: a filter, a cable or its power meter may be faulty'; // tx-guards (firmware/txrefuse)
+  TX_CHECKS_MORE[78] = 'the firmware in the radio is not complete: write it again'; // join-6 (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
@@ -261,6 +297,9 @@
     [T.NOISE_STATE]: ['BBIHH', ['flags', 'nr_type', 'nb_pulses', 'notch_hz', 'notch_bw_hz']],   // noise.js reads it
     [T.SCAN_CTL]: ['BBB', ['action', 'kind', 'dir']],   // ctl-scan: 0 stop (no control needed), 1 start, 2 skip; kind 0 as the keys, 1 band, 2 channels; dir 0 up, 1 down
     [T.SCAN_STATE]: ['BBBBHI', ['state', 'kind', 'stop', 'flags', 'mem', 'hz']],
+    [T.WSPR_CTL]: ['BBBHH', ['action', 'every', 'hours', 'dw', 'tone']],   // wspr-send-3: 0 stop (no control needed), 1 start, 2 one beacon
+    [T.WSPR_STATE]: ['BBBBBHHHHHHHHI', ['run', 'flags', 'every', 'hours', 'stop', 'dw', 'gives_dw', 'last_dw', 'last_swr', 'tone', 'air_hz', 'sent',
+      'next_s', 'end_s'], ['text', 'rest', WSPR_TEXT_MAX, true]],
     [T.KEY_LIST]: ['', [], ['raw', 'rest', null, false]], // keys.js keyListParse reads the radio's list
     [T.KEY_SET]: ['', [], ['raw', 'rest', null, false]],  // keys.js keySetPayload
     [T.KEY_CLEAR]: ['B', ['slot']],
@@ -297,17 +336,19 @@
     T.SPECTRUM, T.TEXT, T.MEM, T.LOG_REC, T.LOG_END, T.CHAN_INFO, T.CHAN, T.CHAN_END,
     T.KEY_DONE, T.TEXT_STATE, T.MENU_ITEM, T.MENU_END, T.SETTING, T.SET_DESC_R, T.FT8_LIST, T.FT8_STATE, T.DECODE, T.FT8_TX, T.GPS, T.JS8_LIST, T.JS8_MSG, T.JS8_TX,
     T.CRYPT_STATE, T.HOP_STATE,
-    T.TUNER_STATE, T.NOISE_STATE, T.SCAN_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
+    T.TUNER_STATE, T.NOISE_STATE, T.SCAN_STATE, T.WSPR_STATE, T.SAT_STATE, T.SSTV_ROW, T.SSTV_TX, T.WEFAX_LINE, T.WEFAX_STATE, T.FW_UPDATE_STATE,
     T.UPDATE_STATE, T.UPDATE_ACK, T.FLASH_DATA, T.DIAG]);   // PACKET, JS8_TABLE, JS8_CTL and RESTART go both ways
 
   // The serial update (1.5, cap bit 28; docs/serial-update.md §4). Offsets count from 0x08020000 (sector 1). Each
   // payload has an exact length, so a short or long one is refused, as firmware/oproto and pmr171/oproto.py do.
   const UPD_BASE = 0x08020000, UPD_END = 0x160000, UPD_ALIGN = 32, UPD_CHUNK_MIN = 32, UPD_CHUNK_MAX = 992;
   const UPD_READ_MAX = PAYLOAD_MAX - 4, UPD_BEGIN_LEN = 72, UPD_STATE_LEN = 46;
+  // UPDATE_BEGIN's flags byte, sent only when set: the maker's firmware, which may reach the end of sector 11
+  const UPD_FLAG_STOCK = 0x01, UPD_FLAG_ERASE = 0x02, UPD_STOCK_END = 0x160000;
   const UPD_STATES = ['idle', 'confirm up', 'refused', 'erasing', 'receiving', 'checking', 'vectors', 'done', 'failed', 'waiting'];
   const UPD_REASONS = ['none', 'transmitting', 'a TX request waits', 'battery under the warning level',
     'battery under the floor', 'model', 'image checks', 'flash error', 'SHA-256',
-    'settings not saved'];
+    'settings not saved', 'a stock file without the stock flag'];
   const UPD_ACKS = ['OK', 'bad CRC', 'not the next offset', 'flash error'];
   const UPD_TYPES = new Set([T.UPDATE_BEGIN, T.UPDATE_STATE, T.UPDATE_CHUNK, T.UPDATE_ACK, T.UPDATE_END, T.FLASH_READ,
     T.FLASH_DATA, T.UPDATE_GET]);
@@ -322,13 +363,16 @@
     const dv = new DataView(p.buffer, p.byteOffset, p.byteLength), name = NAMES[type], u32 = at => dv.getUint32(at, true);
     const length = ok => { if (!ok) throw new OprotoError(Err.BAD_LENGTH, name + ': ' + p.length + ' bytes'); };
     const value = (ok, what) => { if (!ok) throw new OprotoError(Err.BAD_VALUE, name + ': ' + what); };
-    const span = (off, n) => value(off <= UPD_END && n <= UPD_END - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-11');
+    const span = (off, n, end = UPD_END) => value(off <= end && n <= end - off, n + ' bytes at 0x' + off.toString(16) + ' leave sectors 1-11');
     switch (type) {
       case T.UPDATE_BEGIN: {
-        length(p.length === UPD_BEGIN_LEN);
+        const flags = p.length === UPD_BEGIN_LEN + 1 ? p[UPD_BEGIN_LEN] : 0;
+        length(p.length === UPD_BEGIN_LEN || (p.length === UPD_BEGIN_LEN + 1 && flags !== 0));   // no flag: 72 bytes
+        value(flags === 0 || (flags & ~UPD_FLAG_ERASE) === UPD_FLAG_STOCK, 'flags ' + flags);
         const f = { size: u32(0), sha256: p.slice(4, 36), model: p[36], variant: p[37], chunk: dv.getUint16(38, true), first: p.slice(40, 72) };
-        value(f.size >= 1 && f.size <= UPD_END, 'size ' + f.size);
+        value(f.size >= 1 && f.size <= (flags ? UPD_STOCK_END : UPD_END), 'size ' + f.size);
         value(updChunkOk(f.chunk), 'chunk ' + f.chunk);
+        if (flags) f.flags = flags;
         return f;
       }
       case T.UPDATE_STATE: {
@@ -342,7 +386,7 @@
         length(p.length >= 8 && updChunkOk(p.length - 8));
         const f = { offset: u32(0), crc: u32(4), data: p.slice(8) };
         value(f.offset % UPD_ALIGN === 0, 'offset ' + f.offset);
-        span(f.offset, f.data.length);
+        span(f.offset, f.data.length, UPD_STOCK_END);
         return f;
       }
       case T.UPDATE_ACK: {
@@ -384,12 +428,13 @@
     const make = n => { p = new Uint8Array(n); return new DataView(p.buffer); };
     switch (type) {
       case T.UPDATE_BEGIN: {
-        const dv = make(UPD_BEGIN_LEN);
+        const dv = make(f.flags ? UPD_BEGIN_LEN + 1 : UPD_BEGIN_LEN);   // the flags byte only when set
         // model and variant are u8 ids; anything else (a manifest's name such as "PMR-171") goes as not stated (0xFF): a
         // name written as is became 0, which the radio refused as another model's firmware (6 Dec 2026)
         const id = v => (Number.isInteger(v) && v >= 0 && v <= 0xFF ? v : 0xFF);
         dv.setUint32(0, f.size, true); p.set(f.sha256, 4); p[36] = id(f.model);
         p[37] = id(f.variant); dv.setUint16(38, f.chunk, true); p.set(f.first, 40);
+        if (f.flags) p[UPD_BEGIN_LEN] = f.flags;
         break;
       }
       case T.UPDATE_STATE: {
@@ -462,7 +507,7 @@
       const name = out.name || '';
       const bad = (out.mode || 0) > CHAN_MODE_MAX || name.length > CHAN_NAME_MAX || /[^\x20-\x7e]/.test(name)
         || ((out.rx_dcs || 0) & 0x7E00) || ((out.tx_dcs || 0) & 0x7E00) || ((out.flags || 0) & ~(CF_SKIP | CF_TX_OFF))
-        || (out.power_step || 0) > CHAN_STEP_MAX || (out.dmr_type || 0) > 2 || (out.dmr_cc || 0) > 15 || (out.dmr_slot !== undefined && out.dmr_slot !== 1 && out.dmr_slot !== 2);
+        || (out.power_step || 0) > CHAN_STEP_MAX || (out.watts_dw || 0) > WATTS_MAX_DW || (out.dmr_type || 0) > 2 || (out.dmr_cc || 0) > 15 || (out.dmr_slot !== undefined && out.dmr_slot !== 1 && out.dmr_slot !== 2);
       if (bad) throw new OprotoError(Err.BAD_VALUE, 'CHAN_SET: ' + JSON.stringify(out));
     }
     return out;
@@ -708,7 +753,11 @@
     if (type === T.STATE && fields.power_step && fields.step_top) { // steps-30-fix: the step tops, after RIT and XIT
       const t = new Uint8Array(7), d = new DataView(t.buffer);
       t[0] = fields.power_step; d.setInt16(1, fields.rit_hz || 0, true); d.setInt16(3, fields.xit_hz || 0, true);
-      t[5] = fields.step_top; t[6] = fields.step_fm_top || 0; return concat([out, t]);
+      t[5] = fields.step_top; t[6] = fields.step_fm_top || 0;
+      const lims = fields.trip_dw || fields.tune_dw;
+      if (!fields.drive_dw && !fields.top_dw && !lims) return concat([out, t]);
+      const w = new Uint8Array(lims ? 8 : 4), dw = new DataView(w.buffer); // watts-app: what the power gives, the band's most, and the two limits
+      ['drive_dw', 'top_dw', 'trip_dw', 'tune_dw'].slice(0, w.length / 2).forEach((k, i) => dw.setUint16(2 * i, fields[k] || 0, true)); return concat([out, t, w]);
     }
     if (type === T.STATE && fields.power_step) return concat([out, Uint8Array.of(fields.power_step)]); // 1.6: a radio in steps
     if (type === T.PONG && fields.too_big !== undefined) { // 1.2: the link's drop counts
@@ -742,6 +791,9 @@
       || (type === T.KEY && (f.action > KeyAction.TURN || (f.action === KeyAction.TURN && f.steps === 0)))
       || (type === T.TUNER_CTL && f.action > 1)
       || (type === T.SCAN_CTL && (f.action > 2 || f.kind > 2 || f.dir > 1))
+      || (type === T.WSPR_CTL && (f.action > 2 || (f.action === 1 && ![2, 3, 5, 10].includes(f.every)) || (f.action > 0
+        && (![1, 2, 4, 8, 24].includes(f.hours) || ![2, 5, 10, 20, 50].includes(f.dw) || (f.tone !== 0 && (f.tone < 1410 || f.tone > 1590))))))
+      || (type === T.WSPR_STATE && f.run > 3)
       || (type === T.SCAN_STATE && (f.state > 2 || f.kind > 1 || f.stop > 4 || (f.flags & ~1) !== 0));
     if (bad) throw new OprotoError(Err.BAD_VALUE, NAMES[type] + ': ' + JSON.stringify(f));
   }
@@ -798,6 +850,8 @@
       out[tname] = asText ? fromUtf8.decode(data) : Uint8Array.from(data);
       if (type === T.SPECTRUM && p.length > size + data.length) out.scale = p[size + data.length];
     }
+    if (type === T.STATE && p.length >= size + 15) { out.trip_dw = dv.getUint16(size + 11, true); out.tune_dw = dv.getUint16(size + 13, true); } // watts-app: under these no SWR trip, no auto tune
+    if (type === T.STATE && p.length >= size + 11) { out.drive_dw = dv.getUint16(size + 7, true); out.top_dw = dv.getUint16(size + 9, true); } // watts-app: 0.1 W, by the radio's tables
     if (type === T.STATE && p.length >= size + 7) { out.step_top = p[size + 5]; out.step_fm_top = p[size + 6]; } // steps-30-fix: after RIT and XIT
     if (type === T.STATE && p.length >= size + 5) { out.rit_hz = dv.getInt16(size + 1, true); out.xit_hz = dv.getInt16(size + 3, true); } // vfo-keep: an older radio leaves them out when both are 0
     if (type === T.STATE && p.length > size) out.power_step = p[size]; // 1.6 (power-steps): the step 1-30 (1-25 before steps-30), only from a radio in steps
@@ -863,7 +917,7 @@
   }
   function encode(type, seq, fields) { return frame(type, seq, encodePayload(type, fields)); }
   function needsControl(type, fields) {
-    if (type === T.SCAN_CTL || type === T.TUNER_CTL) return !!(fields && fields.action);   // ctl-scan: a stop needs no control
+    if (type === T.SCAN_CTL || type === T.TUNER_CTL || type === T.WSPR_CTL) return !!(fields && fields.action);   // ctl-scan: a stop needs no control
     return CONTROL_TYPES.has(type) || (type === T.PTT && !!(fields && fields.on));
   }
 
@@ -983,9 +1037,9 @@
     JS8_SUBS, JS8_MODES, JS8_TABLES, JS8_FRAME_MAX, JS8_CALL_MAX, JS8_GRID_MAX, JS8_TEXT_MAX, JS8_OFFSET_MAX, JS8_NO_CMD, Js8Flag, JS8_ROW_LOST, Js8Table,
     Dec, DecKind, DEC_DSC_FIELDS, DEC_DSC_INFO, DEC_HELL_ROWS, decodeCheck, CAP_PACKET, PACKET_MIN, PACKET_MAX, packetCheck, TX_CHECKS, TX_CHECKS_MORE, txStateRows, ERRORS, RADIO_TYPES, OprotoError, crc16, encodePayload, decodePayload, frame,
     Vfo, VFO_OFFSET_MAX, encode, needsControl, Decoder, reducePoints, streamClamp, PttKeepAlive, toHex, fromHex,
-    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, powerStepRed, powerWhy, stepLowest, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
+    CHAN_MODE_MAX, CHAN_NAME_MAX, CHAN_STEP_MAX, POWER_STEP_MAX, POWER_STEP_STOCK, WATTS_MAX_DW, POWER_BY, WATT_FIGURES, wattFigure, wattsText, STATE_ABOUT, powerTyped, powerLow, wattsView, powerStepRed, powerWhy, stepLowest, stepStock, STEP_TOP_OLD, stepTop, CHAN_MODES, CF_SKIP, CF_TX_OFF, DCS_INVERT, TONES, DCS, TAGS, TAG_OF, chanTags, chanParse,
     bitmap, bitsOf, LABEL_MAX, MENU_KINDS, MF, SF, KeyAction, KEYS, TS, SCALE_DBM,
-    UPD_BASE, UPD_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
+    UPD_BASE, UPD_END, UPD_FLAG_STOCK, UPD_FLAG_ERASE, UPD_STOCK_END, UPD_ALIGN, UPD_CHUNK_MIN, UPD_CHUNK_MAX, UPD_READ_MAX, UPD_STATES, UPD_REASONS, UPD_ACKS, crc32 };
   root.Oproto = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

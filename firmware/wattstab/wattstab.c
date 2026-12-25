@@ -14,6 +14,7 @@ typedef struct {
     uint8_t pos[WATTSTAB_POINTS];       /* at each figure of wattstab_set_cw; 0 over the band's top */
     uint8_t top_pos;
     uint16_t top_cw;                    /* the band's top, 0.01 W */
+    uint8_t read;                       /* 1: read on this range and supply; 0: worked out from other readings */
 } wattstab_band_t;
 
 #include "wattstab_data.h"
@@ -26,6 +27,60 @@ static const struct { uint8_t model, variant, range, row[2]; } boards[] = {
     { EEPROMCAL_MODEL_PMR171, 2u, 1u, { 0u, 1u } },
     { EEPROMCAL_MODEL_PMR171, 2u, 0u, { 2u, 2u } },
 };
+
+/* The bands the readings are from, by board, whatever the region: 60 m from the first channel's dial to the last one's
+ * upper edge, as txpolicy's, with both readings (5.3320 and 5.3585 MHz) in it. */
+typedef struct { uint32_t lo, hi; } hz_span_t;
+static const hz_span_t pmr171_v2_bands[] = {
+    { 1800000u, 2000000u }, { 3500000u, 4000000u }, { 5330500u, 5406500u }, { 7000000u, 7300000u },
+    { 10100000u, 10150000u }, { 14000000u, 14350000u }, { 18068000u, 18168000u }, { 21000000u, 21450000u },
+    { 24890000u, 24990000u }, { 28000000u, 29700000u },
+};
+static const struct { uint8_t model, variant, n; const hz_span_t *span; } measured[] = {
+    { EEPROMCAL_MODEL_PMR171, 2u, sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0], pmr171_v2_bands },
+};
+
+_Static_assert(sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0] == WATTSTAB_BANDS, "a span for each of the table's bands, in its order");
+
+/* join-5: a row's points under its top, or 0 for one that isn't a power table (blank flash, a cut write): positions of
+ * 0.1 to 25.0 that never fall, and a top between the figures it lies between (so none is left out before it). Nothing is
+ * worked out from such a row: a blank one would ask for full drive at any figure */
+static unsigned row_points(const wattstab_band_t *b)
+{
+    unsigned n = 0, last = 1u;
+    for (; n < WATTSTAB_POINTS && b->pos[n]; last = b->pos[n++])
+        if (b->pos[n] < last)
+            return 0;
+    return n != 0u && b->top_pos >= last && b->top_pos <= WATTSTAB_POS_MAX * WATTSTAB_UNIT
+           && b->top_cw >= wattstab_set_cw[n - 1u] && (n == WATTSTAB_POINTS || b->top_cw <= wattstab_set_cw[n]) ? n : 0u;
+}
+
+/* 1 when the band was read on the range, at either supply */
+static int row_read(uint8_t model, uint8_t variant, uint8_t range, unsigned band)
+{
+    for (unsigned i = 0; i < sizeof boards / sizeof boards[0]; i++)
+        if (boards[i].model == model && boards[i].variant == variant && boards[i].range == range)
+        {
+            const wattstab_band_t *a = &wattstab_rows[boards[i].row[0]][band], *b = &wattstab_rows[boards[i].row[1]][band];
+            return row_points(a) && row_points(b) && (a->read || b->read);
+        }
+    return 0;
+}
+
+int wattstab_band_at(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (unsigned i = 0; i < sizeof measured / sizeof measured[0]; i++)
+        for (unsigned k = 0; measured[i].model == model && measured[i].variant == variant && k < measured[i].n; k++)
+            if (hz >= measured[i].span[k].lo && hz <= measured[i].span[k].hi)
+                return (int)k;
+    return -1;
+}
+
+int wattstab_measured(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz)
+{
+    const int k = wattstab_band_at(model, variant, hz);
+    return k >= 0 && row_read(model, variant, range, (unsigned)k);
+}
 
 /* Each kind's level at one drive against CW's (docs/reports/tx-power-b.md): SSB's and AM's at their peaks, AM's the
  * drive itself since firmware/amlin makes its envelope. */
@@ -50,8 +105,11 @@ static int load(wattstab_key_t key, float volts, curve_t *c)
         return 0;
     for (unsigned r = 0; r < 2u; r++) {
         const wattstab_band_t *b = &wattstab_rows[boards[i].row[r]][key.band];
+        const unsigned end = row_points(b);
         unsigned n = 0;
-        for (; n < WATTSTAB_POINTS && b->pos[n]; n++) {
+        if (end == 0u)
+            return 0;               /* no table here: the step kept beside the watts is used */
+        for (; n < end; n++) {
             c->p[r][n] = logf((float)b->pos[n] / (float)WATTSTAB_UNIT);
             c->w[r][n] = logf((float)wattstab_set_cw[n] / 100.0f);
         }

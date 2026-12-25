@@ -105,7 +105,7 @@ typedef struct {
     _Bool         power_is_lowest;  /* the power level is the one asked for now (the lowest step plus sws_out_t.rise) */
     _Bool         no_rise;          /* a protection holds the power down: no step up */
     txpr_reason_t tripped;          /* txprotect: a trip, its latch, or its key-up refusal */
-    uint8_t       tot_s;            /* TOT-TIMER: 40-60, 61 off */
+    uint8_t       tot_s;            /* TOT-TIMER as stored (txpr_tot_short_s) */
     _Bool         reading;          /* a new forward and reflected reading this tick */
     uint32_t      tuned_hz;         /* the frequency the radio is on now (df.tune_old once it equals df.tune_new);
                                      * 0: a retune is pending.  A point is settled and read only on its own. */

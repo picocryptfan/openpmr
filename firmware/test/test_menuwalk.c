@@ -279,7 +279,7 @@ static void test_audio_items(void)
         snprintf(want, sizeof want, "case %s:", tx_gone[i]);
         CHECK((strstr(mn, want) != NULL) == (i == 0));
     }
-    CHECK(strstr(tb, "{ 437, 2, ST_NUM") && strstr(tb, "{ 652, 2, ST_NUM") && strstr(tb, "{ 655, 2, ST_NUM") && strstr(tb, "{ 506, 2, ST_ONOFF"));
+    CHECK(strstr(tb, "{ 437, 2, ST_LIST") && strstr(tb, "{ 652, 2, ST_NUM") && strstr(tb, "{ 655, 2, ST_NUM") && strstr(tb, "{ 506, 2, ST_ONOFF"));
     /* settings-move-7 review finding 1: the CW threshold (to 50000) is saved unsigned, or a value over 32767
      * comes back as 32000 at the next boot */
     CHECK(strstr(cf, "{ ConfigEntry_UInt32_16, EEPROM_CW_DECODER_THRESH,") != NULL);

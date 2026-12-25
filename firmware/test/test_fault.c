@@ -5,11 +5,15 @@
  * mapped at their real address. */
 #define _GNU_SOURCE
 #include <setjmp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include "uhsdr_board.h"
+#include "pmr171_fault.h"
+static volatile uint32_t *image_end_word;   /* the linker script's pmr171_image_end, in a page of its own */
+#define IMAGE_END_WORD image_end_word[0]
 #include FAULT_SRC
 
 stub_iwdg_t stub_iwdg;
@@ -572,6 +576,60 @@ static void t_start_count(void)
     CHECK(next_start(POWER) == 0 && !Pmr171Fault_TxHeld());
 }
 
+/* join-6: an image whose last word is blank (a stick's write that stopped) never transmits, whatever else ends */
+static void t_image_cut(void)
+{
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == 0);
+    image_end_word[0] = 0xFFFFFFFFu;
+    CHECK(Pmr171Fault_TxHeld() == 0);                        /* read at the start alone */
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);
+    Pmr171Fault_LoopRan(4000u); Pmr171Fault_LoopRan(4000u + SC_RUN_MS);
+    CHECK(Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);        /* a finished start doesn't end it */
+    image_end_word[0] = 0xDEADFFFFu;
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE);
+    image_end_word[0] = PMR171_IMAGE_LAST;
+    CHECK(next_start(SOFT) == 0 && Pmr171Fault_TxHeld() == 0);
+}
+
+/* join-7: the last word can't be read (its write was cut by the power): a read of its page faults. With BFHFNMIGN set the
+ * load goes on, with a value that isn't the mark; without, the radio restarts, here a jump out */
+static unsigned bad_reads;
+static sigjmp_buf bad_jb;
+static void bad_read(int sig, siginfo_t *si, void *c)
+{
+    (void)c;
+    if (si->si_addr != (void *)image_end_word) { signal(sig, SIG_DFL); return; }
+    if (!(stub_scb.CCR & SCB_CCR_BFHFNMIGN_Msk)) siglongjmp(bad_jb, 1);
+    bad_reads++;
+    mprotect((void *)image_end_word, 4096, PROT_READ | PROT_WRITE);
+    image_end_word[0] = 0x5A5A5A5Au;
+}
+static int bad_start(uint32_t rsr)   /* a start with the word unreadable: next_start's answer, -1 the start faulted */
+{
+    mprotect((void *)image_end_word, 4096, PROT_NONE);
+    if (sigsetjmp(bad_jb, 1)) { mprotect((void *)image_end_word, 4096, PROT_READ | PROT_WRITE); return -1; }
+    return next_start(rsr);
+}
+static void t_image_unreadable(void)
+{
+    struct sigaction sa = { .sa_sigaction = bad_read, .sa_flags = SA_SIGINFO }, was;
+    sigaction(SIGSEGV, &sa, &was);
+    words_clear(0);
+    const int first = bad_start(POWER);
+    const int held = Pmr171Fault_TxHeld();
+    int open[3];
+    for (unsigned i = 0; i < 3u; i++) open[i] = bad_start(IWDG);   /* three starts in a row that ended in a hang */
+    const int still = Pmr171Fault_TxHeld();
+    sigaction(SIGSEGV, &was, NULL);
+    image_end_word[0] = PMR171_IMAGE_LAST;
+    CHECK(first == 0 && held == PMR171_HELD_IMAGE);          /* the start goes on, with no TX */
+    CHECK(open[0] == 0 && open[1] == 0 && open[2] == 1);     /* and the rescue opens as with any image */
+    CHECK(still == PMR171_HELD_IMAGE && bad_reads == 4u);
+    words_clear(0);
+    CHECK(next_start(POWER) == 0 && Pmr171Fault_TxHeld() == 0);
+}
+
 /* review-361 M1: a crash late in the run counts for 10 minutes; what the user ends never does */
 static void t_late_crash(void)
 {
@@ -658,6 +716,10 @@ int main(void)
     if (m != (void*)0x2001F000u) { printf("fault: can't map 0x2001F000\n"); return 2; }
     void* h = mmap((void*)0x20000000u, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     if (h != (void*)0x20000000u) { printf("fault: can't map 0x20000000\n"); return 2; }
+    void* e = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (e == MAP_FAILED) { printf("fault: no page for the last word\n"); return 2; }
+    image_end_word = e;
+    image_end_word[0] = PMR171_IMAGE_LAST;
     t_only_own_words();
     t_tx_off_first();
     t_store_faults();
@@ -677,7 +739,7 @@ int main(void)
     t_keyed_until_run();
     t_tx_mark();
     t_keyed_marks();
-    t_start_count();
+    t_start_count(); t_image_cut(); t_image_unreadable();
     t_late_crash();
     t_start_finished();
     t_audio_restart();

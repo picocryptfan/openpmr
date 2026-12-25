@@ -50,4 +50,11 @@ wattstab_drive_t wattstab_drive(wattstab_key_t key, pwrtab_kind_t kind, float vo
  * with no table, an unknown kind or a position not a number. */
 float wattstab_watts(wattstab_key_t key, pwrtab_kind_t kind, float volts, float pos);
 
+/* watts-about: 1 when hz is inside a band the board's table was measured on, both edges in, with the radio on that power
+ * range (watts-join); 0 between them, where the drive takes the nearest band's row, on a band whose row is worked out
+ * from the other range (range 0's 60, 30, 15, 12 and 10 m), and on a board or range with no table. */
+int wattstab_measured(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz);
+/* The band of those hz is inside, 0-9 (160 to 10 m), whatever the range; -1 between them or on another board. */
+int wattstab_band_at(uint8_t model, uint8_t variant, uint32_t hz);
+
 #endif

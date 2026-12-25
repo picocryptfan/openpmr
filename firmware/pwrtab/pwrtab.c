@@ -12,7 +12,8 @@ static const pwrtab_model_t models[] = {
      * digital modes and TUNE peak at 1.037 against FM's 0.875 at one factor (docs/reports/tx-power-b.md,
      * the figure EEPROMCAL_CAP_80M uses), so they take 0.875 / 1.037 of the table's drive, the set figure
      * then their peak, taking power as the square of the drive: from tx-power-b, not measured on air here.
-     * AM: FM's, read at a quarter of the set peak. In steps it runs on the step set, as every mode (am-level).
+     * AM: its envelope peaks at the drive itself (firmware/amlin), 1.000 as CW's, so 0.875 puts the peak at the set
+     * figure and the carrier at about a quarter of it. In steps it runs on the step set, as every mode (am-level).
      * CW: 0.875 until cw-drive-2 measures it (review of 0c30e230 on #66): tx-power-b gives CW 1.000 against
      * FM's 0.875 at one factor, so FM's drive would give CW about 26 W at 20 W set (calculated, power as the
      * square of the drive); 0.875 keeps it at or under the set figure. power-watts.md §1 measured CW under it
@@ -23,7 +24,7 @@ static const pwrtab_model_t models[] = {
      * this figure only, the setting's note follows it. */
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, eepromcal_hfp_row_ids, 880u, 1u,
       10u, 500u, 20u, 1072u,
-      { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 10000u,
+      { [PWRTAB_K_STEADY] = 10000u, [PWRTAB_K_SSB] = 8438u, [PWRTAB_K_AM] = 8750u,
         [PWRTAB_K_CW] = 8750u, [PWRTAB_K_DIGI] = 8438u, [PWRTAB_K_TUNE] = 8438u,
         [PWRTAB_K_FM] = 10000u, [PWRTAB_K_FM_TUNE] = 8438u },
       200u, 1u },
@@ -42,6 +43,7 @@ static const pwrtab_top_t tops[] = {
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 13u, 0u },
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 14u, 0u },  { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 15u, 200u },
     { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 16u, 200u },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, PWRTAB_SLOT_4M, 0u },   /* 4 m: 6 m's slot, not its figure */
 };
 
 uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band)
@@ -293,9 +295,9 @@ void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[P
     out->st = PWRTAB_OK;
 }
 
-float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw)
+float pwrtab_carrier_dw(pwrtab_kind_t kind, float peak_dw)
 {
-    return kind == PWRTAB_K_AM ? set_dw / 4.0f : set_dw;
+    return kind == PWRTAB_K_SSB ? 0.0f : kind == PWRTAB_K_AM ? peak_dw / 4.0f : peak_dw;
 }
 
 uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
@@ -315,12 +317,12 @@ uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uin
     const float s1 = (float)c.step[i], r1 = sqrtf((float)c.dw[i]);
     const float s0 = i ? (float)c.step[i - 1u] : 0.0f, r0 = i ? sqrtf((float)c.dw[i - 1u]) : 0.0f;
     const float r = r0 + (r1 - r0) * ((float)floor_step - s0) / (s1 - s0);
-    const float w = ceilf(r * r / pwrtab_table_dw(kind, 1.0f) - 0.001f);   /* AM: the set peak is 4 x the carrier */
+    const float w = ceilf(r * r - 0.001f);
     return w < (float)m->set_min_dw ? m->set_min_dw : w > (float)m->set_max_dw ? m->set_max_dw : (uint16_t)w;
 }
 
 /* The factor at fractional step s: between the whole steps' factors. 0 when not known. */
-static int factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
+int pwrtab_factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
                      float s, float *f)
 {
     const uint8_t k = (uint8_t)floorf(s);
@@ -413,9 +415,9 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
             peak = (float)out->top_dw;  /* Q1: the slot's top and its watts */
             st = PWRTAB_MAX;
         }
-        const float p = pwrtab_table_dw(kind, peak);
+        const float p = peak;           /* every kind's figure is its peak; drive_x10000 sets the kinds apart */
         out->peak_dw = peak;
-        out->carrier_dw = kind == PWRTAB_K_SSB ? 0.0f : p;
+        out->carrier_dw = pwrtab_carrier_dw(kind, peak);
         if (p >= (float)out->top_dw) {
             s = (float)out->top_step;
         } else if (p <= (float)c.dw[0]) {
@@ -433,7 +435,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
     if (s > (float)mt)
         s = (float)mt;                 /* tx-integration-review item 2: never past the mode's top */
     float f;
-    if (s <= 0.0f || !factor_at(model, variant, t, slot, range, s, &f)) {
+    if (s <= 0.0f || !pwrtab_factor_at(model, variant, t, slot, range, s, &f)) {
         out->peak_dw = out->carrier_dw = 0.0f;
         return out->st = PWRTAB_NOFACTOR;
     }
@@ -628,4 +630,44 @@ pwrtab_status_t pwrtab_tx_refused(uint8_t model, uint8_t variant, const eepromca
     const pwrtab_status_t st = pwrtab_drive(model, variant, t, slot, range, tab[r], kind,
                                             h != 0u && set_dw > h ? h : set_dw, user_step, &d);
     return st == PWRTAB_FALLING || st == PWRTAB_NOFACTOR || st == PWRTAB_BADARG ? st : PWRTAB_OK;
+}
+
+int pwrtab_remeasure_mark(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t *mark)
+{
+    if (!mark || (*mark & PWRTAB_REMEASURE_DONE))
+        return 0;
+    uint16_t v = PWRTAB_REMEASURE_DONE;
+    const int r = m && tab ? pwrtab_row(m, PWRTAB_REMEASURE_SLOT) : -1;
+    if (r >= 0 && (unsigned)r < PWRTAB_ROWS)
+        for (unsigned i = 0; i < PWRTAB_POINTS; i++)
+            if (pwrtab_unpack(tab[r][i], NULL, NULL))
+                v = (uint16_t)(v | 1u << i);
+    *mark = v;
+    return 1;
+}
+
+int pwrtab_remeasure(uint16_t mark, uint8_t slot, uint8_t point)
+{
+    return slot == PWRTAB_REMEASURE_SLOT && point < PWRTAB_POINTS && (mark >> point & 1u) != 0u;
+}
+
+void pwrtab_remeasure_clear(uint16_t *mark, uint8_t slot, uint8_t point)
+{
+    if (mark && slot == PWRTAB_REMEASURE_SLOT && point < PWRTAB_POINTS)
+        *mark = (uint16_t)(*mark & ~(1u << point));
+}
+
+void pwrtab_in_use(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t mark,
+                   uint16_t out[PWRTAB_ROWS][PWRTAB_POINTS])
+{
+    if (!out)
+        return;
+    if (!tab) {
+        memset(out, 0xFF, sizeof(uint16_t) * PWRTAB_ROWS * PWRTAB_POINTS);
+        return;
+    }
+    const int r = m ? pwrtab_row(m, PWRTAB_REMEASURE_SLOT) : -1;
+    for (int b = 0; b < (int)PWRTAB_ROWS; b++)
+        for (uint8_t i = 0; i < PWRTAB_POINTS; i++)
+            out[b][i] = b == r && pwrtab_remeasure(mark, PWRTAB_REMEASURE_SLOT, i) ? 0xFFFFu : tab[b][i];
 }

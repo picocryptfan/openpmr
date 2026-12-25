@@ -79,6 +79,10 @@ static const txsw_row_t rows[] = {
                 { 300000000u, 520000000u, TXSW_VU } },
       .dac_bias_ch = F1(PMR171_DAC_ROLES), .dac_drive_ch = F2(PMR171_DAC_ROLES),
       .dac_step_ch = { 2u, 1u },
+      /* fix-15-fm28 (issue #15, fm28-analysis): the direct FM path's lowest 0x36 (0xFF90) gave about 14.5 W at
+       * 28.5 MHz at every step (Aram, 20 Dec 2026); the IF path follows the step on 10 m in USB and on FM below
+       * 28 MHz. FM at 2.5 kHz takes the IF path to 30 MHz: all of 10 m. 6 m stays direct (not measured on the IF path). */
+      .fm_hi_hz = 30000000u,
       .dac_bias = { F1(PMR171_DAC_HF), F1(PMR171_DAC_VU) },
       .dac_drive = { F2(PMR171_DAC_HF), F2(PMR171_DAC_VU) },
       .known = KN(TXSW_K_DAC_ROLES, PMR171_DAC_ROLES) | KN(TXSW_K_DAC_HF, PMR171_DAC_HF)
@@ -93,6 +97,12 @@ const txsw_row_t *txsw_row(uint8_t model, uint8_t variant)
                 && (rows[i].variant == TXSW_ANY_VARIANT || rows[i].variant == variant))
             return &rows[i];
     return NULL;
+}
+
+uint32_t txsw_fm_hi_hz(uint8_t model)
+{
+    const txsw_row_t *r = txsw_row(model, TXSW_ANY_VARIANT);
+    return r != NULL && r->fm_hi_hz != 0u ? r->fm_hi_hz : TXSW_FM_HI_DEFAULT;
 }
 
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz)
@@ -472,21 +482,80 @@ unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, 
         return (!r->vu_confirm || vu_cal(r, band_index, c, v) < 0) ? 1u : 0u;
     return 0u;
 }
-unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
-                        txsw_op_t *ops)
+/* step 10's two values at hz: v[0] channel 1, v[1] channel 2; -1 refused */
+static int drive_vals(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t v[2])
 {
     const txsw_band_t b = txsw_band(r, hz);
-    uint8_t v[2];
     if (b >= TXSW_BANDS || txsw_refused(r, hz) != TXSW_MAY_KEY || txsw_cal_refused(r, hz, band_index, c))
-        return 0u;
-    if ((b == TXSW_HF ? txsw_hf_cal(r, band_index, c, v) : vu_cal(r, band_index, c, v)) < 0)
-        return 0u;
+        return -1;
+    return b == TXSW_HF ? txsw_hf_cal(r, band_index, c, v) : vu_cal(r, band_index, c, v);
+}
+static unsigned drive_put(const uint8_t v[2], txsw_op_t *ops)
+{
     unsigned n = 0;
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 2));    /* 0x0806cf28: v>>2, v>>1, v */
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 1));
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v[0]);
     n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v[1]);                     /* 0x0806cf58 */
     return n;
+}
+unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
+                        txsw_op_t *ops)
+{
+    uint8_t v[2];
+    return drive_vals(r, hz, band_index, c, v) < 0 ? 0u : drive_put(v, ops);
+}
+
+/* bias-offset: the percent of the way to the unit's own 80 m value, one line a band. 0, the stock's bias, until the
+ * owner says so; read on one PMR-171 of variant 2, range 1, so no other has a row. A host test build sets them with -D. */
+#ifndef PMR171_BIAS_PCT_17M
+#define PMR171_BIAS_PCT_17M 0u
+#endif
+#ifndef PMR171_BIAS_PCT_10M
+#define PMR171_BIAS_PCT_10M 0u
+#endif
+static const txsw_bias_t bias_rows[] = {
+    { TXSW_PMR171, 2u, 1u, 6u, PMR171_BIAS_PCT_17M },   /* 17 m */
+    { TXSW_PMR171, 2u, 1u, 9u, PMR171_BIAS_PCT_10M },   /* 10 m */
+};
+_Static_assert(PMR171_BIAS_PCT_17M <= 100u && PMR171_BIAS_PCT_10M <= 100u, "bias-offset: at most the 80 m value");
+
+uint8_t txsw_bias_pct(uint8_t model, uint8_t variant, uint8_t range, uint8_t band_index, uint8_t pick)
+{
+    for (unsigned i = 0; i < sizeof bias_rows / sizeof bias_rows[0]; i++) {
+        const txsw_bias_t *b = &bias_rows[i];
+        if (b->model != model || b->variant != variant || b->range != range || b->band_index != band_index)
+            continue;
+        const uint8_t pct = pick != 0u ? pick : b->pct;
+        return pct > 100u ? 100u : pct;
+    }
+    return 0u;
+}
+
+uint8_t txsw_bias_lift(uint8_t own, uint8_t top, uint8_t pct)
+{
+    if (top <= own)
+        return own;
+    return (uint8_t)(own + (unsigned)(top - own) * (pct > 100u ? 100u : pct) / 100u);
+}
+
+unsigned txsw_drive_bias(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t variant,
+                         uint8_t pick, txsw_op_t *ops)
+{
+    uint8_t v[2], w[2];
+    if (drive_vals(r, hz, band_index, c, v) < 0)
+        return 0u;
+    const uint8_t pct = txsw_band(r, hz) == TXSW_HF ? txsw_bias_pct(r->model, variant, c->range, band_index, pick) : 0u;
+    if (pct != 0u && txsw_hf_cal(r, TXSW_BI_80M, c, w) == 0) {   /* 80 m's own not known: the band's own */
+        const unsigned ch = r->dac_step_ch[TXSW_HF] == 1u ? 0u : 1u;
+        const unsigned cap = c->range == 1u && band_index > 3u ? 200u : 250u;   /* txsw_stock_drive's for the index */
+        const unsigned twice = 2u * v[ch];    /* one wrong 80 m trim can't take another band past the stock's own doubling */
+        unsigned top = w[ch] < cap ? w[ch] : cap;
+        if (top > twice)
+            top = twice;
+        v[ch] = txsw_bias_lift(v[ch], (uint8_t)top, pct);
+    }
+    return drive_put(v, ops);
 }
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status)

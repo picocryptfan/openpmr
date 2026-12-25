@@ -34,6 +34,7 @@ extern uint16_t fpr_ex_pins[8];  /* the expanders' pins as read back once at the
 extern uint8_t fpr_ex_read;      /* bit n: expander n's were read */
 int fpr_tx_off(void);            /* all eight expanders took their start-up levels and expander 2's TX bits read low */
 void fpr_light(void);            /* the backlight on */
+void fpr_update_adc(void);       /* an update: ADC1 as fpr_start leaves it, for fpr_supply_mv */
 uint16_t fpr_supply_mv(void);    /* 0: no reading */
 int fpr_off_asked(void);         /* polled: 1 once the power key was held 3 s */
 void fpr_off(void) __attribute__((noreturn));

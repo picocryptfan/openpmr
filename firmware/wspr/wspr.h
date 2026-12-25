@@ -134,6 +134,8 @@ struct wspr_rx {
         int32_t lag, bl, rl;  /* rl: the blocks' reference lag */
         struct wspr_fano_st fano;
     } q;
+    float pk[WSPR_MAX_CAND];  /* the first search's peaks, audio Hz, read or not: what a beacon's tone keeps clear of */
+    uint8_t npk;
     uint32_t most[4];         /* last decode, the most in one slice: spectra, coarse columns, fine trials, Fano cycles */
     struct wspr_calls calls;  /* filled from type 1 and 2, cleared at open */
 };

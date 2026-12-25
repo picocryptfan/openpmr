@@ -22,12 +22,12 @@ Press MODE for the Modes list. Picking a mode turns its decoder on and tunes to 
 | PSK31 | in part. Built; a decode did not show when chosen from a client. Sending (A-CALL, TEXT) is built. <!-- TX --> |
 | FT8, FT4 | built: decoding, free text, directed CQs, compound calls, and the CQ call. Receive decoded real signals on the radio on 10 Dec 2026: FT8 on 40 m (165 decodes) and 80 m (53), FT4 on 40 m (44). That run was receive only; sending these on the radio has not been tried, and no later run is recorded. From test.14 the decoder reads much weaker stations (about 4 dB in FT8 and 5 dB in FT4 on a fading signal, on a computer), and the list comes in two parts: the strongest first, in time for a reply, and the weaker ones up to about 5 seconds into the next slot. <!-- TX --> |
 | JS8 | built. Receive decoded a real signal on the radio on 10 Dec 2026: 7 messages on 40 m, receive only. Sending JS8 on the radio has not been tried. Free text keeps its first word. Its word list holds 15,600 of JS8Call's words, chosen for what hams talk about, and every grid square JS8Call's list has. A word outside it shows as "?" on the radio, and the app shows the word (chapter 8): in my two sets of made-up messages 1.9% and 1.8% of words did, and 16.5% and 12.7% of lines had one. Of 200 callsigns drawn by rule, 17% show one. Accented letters are sent and passed to the phone or laptop right; the radio's screen shows them as "?". From test.14 it hears weaker stations, most of all on Slow (about 2 dB, about 1 dB ahead of JS8Call on made-up signals), keeps two stations within 10 Hz apart, follows 30 messages at once and keeps MSG and QUERY messages whole for JS8Call. Those were tested on a computer. |
-| WSPR | built. |
+| WSPR | built. Receiving, and sending beacons from the radio itself ([WSPR beacons](#wspr-beacons)), tested on a computer. Sending has not been tried on the radio. <!-- TX --> |
 | Olivia, Contestia | built: receive on the radio, and sending text from the app, tested on a computer. Not yet seen decoding a real signal on the radio. |
 | Hellschreiber, DSC, SSTV, WeFax | built. The modes list has them. |
 | NAVTEX | in part. Built; a decode did not show when chosen from a client. |
 | APRS, KISS TNC (1200 baud) | in part. The APRS tile is receive only. A decode did not show when APRS was chosen from a client on 10 Dec 2026. Mic-E, object, item and weather positions show as "no position". From test.13 the packet receiver measures each tone's amplitude with its own detector and runs three slicers at once (level, and the lower tone weighted +3 dB and -3 dB, to undo the audio's twist), and a frame the slicers decode twice shows once (pull request #187, tested on a computer only). KISS TNC stays on over a restart, so a program left running on the computer keys the radio again with its next frame. From test.14 it hears packets 1.3 to 1.9 dB weaker in white noise, tested on a computer. <!-- TX --> |
-| FreeDV | built. |
+| FreeDV | built: 1600 and 700D, on USB or LSB. From the build after test.14 both work with FreeDV's own code in each direction and on each sideband, tested on a computer, not on the air. Up to test.14 the radio sent FreeDV on the other sideband, and its 700D was 55.6 Hz off, so neither this build nor another FreeDV program can work with it in 700D. <!-- TX --> |
 | DMR | later. Groundwork only, tested on a computer; the screen says "TX off: DMR TX not traced yet". |
 | WFM | not a mode. The broadcast FM receiver is the RADIO app. |
 
@@ -80,3 +80,33 @@ Left out for now, with nothing built: ATAK output, a mesh dashboard and the JS8C
 Winlink over VARA and a few other closed or unspecified modes aren't planned. `docs/coverage.md` names each and says why.
 
 <!-- source: README.md, docs/coverage.md -->
+
+## WSPR beacons
+
+<!-- TX -->
+A beacon sends your call sign, grid and power in one transmission of 1 min 51 s, starting one second into an even minute. Other stations report who heard it. On the WSPR page, press MENU:
+
+| Row | What it does |
+|---|---|
+| Send | Off, or one slot in 2, 3, 5 or 10. The slot is picked at random in each group, so you don't fall in step with another station. At least one slot stays free after every beacon, and the radio receives in the free ones. A new choice starts when you press MENU or leave the row; off is at once. Off again each time the radio is turned on. |
+| For | How long it goes on: 1, 2, 4, 8 or 24 hours, 2 to start with. Then Send goes off and the status line says so. While it runs, the row shows the time left. |
+| Power | The beacon's own power: 0.2, 0.5, 1, 2 or 5 W, 1 W to start with. The beacon goes out at this power whatever power the radio is set to, and your own setting is back when it ends. The dBm beside it goes in the message. Where the band or a protection holds the power lower, the row shows both: "5 W, 3.2 here: 35 dBm". With no power figures for the band the beacon is refused. |
+| Tone | Where in the 200 Hz window the beacon goes: "a free one", clear of what the receiver last heard, or your own from 1410 to 1590 Hz. |
+| Send next | MENU here sends one beacon in the next slot. |
+
+The up and down arrows pick the row; the left and right arrows or the knob change it. The line under the rows says what is missing:
+
+- Your call sign and grid, from Settings, FT8 station.
+- The clock. GPS or the app must have set it in the last 12 hours. A time set by hand isn't close enough.
+- The dial. It has to be on a WSPR frequency, for example 14.0956 MHz on USB. There is no WSPR window on 60 m or 70 cm in the radio's list.
+- One clock. With GPS on, the app's time has to be within 1 second of it.
+- A call sign that fits one WSPR message. One with a stroke, like K1ABC/P, needs two and is refused.
+- The last beacon's power. If the radio's meter read 25 % or more over the Power row, the next one doesn't start until you change the row.
+- This beacon's power. If the meter reads over 1.5 times the Power row, and at least 0.5 W over it, for one second, the beacon ends at once and the schedule stops.
+- The band. A schedule stays on the band you started it on. If the dial goes to another band while it waits, the schedule ends.
+
+PTT, any key or a turn of the knob ends a beacon at once and turns Send off. So does a protection trip, a refused transmission, TX lock, another program keying the radio, or a program's PTT off or stop. Leaving the WSPR page for 10 seconds turns Send off too, and a menu, a list or an app opened over it counts as leaving. Unplugging USB doesn't. The status line keeps the reason until you press a key. While Send waits for its slot you can still scroll the list; a PTT press then transmits at once, as it does with no beacon on, and turns Send off.
+
+A program with control can start and stop beacons too, over USB or Bluetooth (WSPR_CTL in `docs/protocol.md`). A beacon it started goes on with the page closed, and ends when the program leaves or loses control. With the page closed, the screen says "WSPR beacon in 10 s: Send off stops it" before each one: open the WSPR page, press MENU and turn Send to off. PTT before it starts transmits at once, and turns the beacon off too. The app has no button for it yet.
+
+A beacon is 1 min 51 s of steady carrier. If the TX protection would cut its power part-way, because the radio has sent a lot in the last 5 minutes, it waits for a later slot.

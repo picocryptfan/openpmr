@@ -71,7 +71,7 @@
 #define APRS_TAIL_MAX   15u         /* a KISS TX tail of 100 ms */
 #define KISS_WAIT_MS    10000u      /* a KISS frame not sent this long (a busy channel): dropped */
 /* KISS's hold of the channel: keyed time adds up across KISS sends while the gaps between them are
- * under KISS_HOLD_GAP_MS; at the TX timer's time (KISS_HOLD_NO_TOT_MS with it off) KISS sends stop
+ * under KISS_HOLD_GAP_MS; at the TX timer's time (60 s at most, KISS_HOLD_NO_TOT_MS with it off) KISS sends stop
  * for KISS_REST_MS and frames in that time are dropped. Beacons, links and FT8 don't count. */
 #define KISS_HOLD_GAP_MS    2000u
 #define KISS_HOLD_NO_TOT_MS 30000u
@@ -173,8 +173,8 @@ static bool env_save_waits(void) { return UiDriver_SaveAsked(); }
 /* the TX timer's time, KISS's cap on its hold of the channel */
 static uint32_t env_tot_ms(void)
 {
-    const uint8_t s = pmr171_tot_timer;
-    return s >= TXPR_TOT_MIN && s <= TXPR_TOT_MAX ? s * 1000u : KISS_HOLD_NO_TOT_MS;
+    const uint32_t s = txpr_tot_short_s(pmr171_tot_timer);   /* tx-timer-long: never over 60 s */
+    return s ? s * 1000u : KISS_HOLD_NO_TOT_MS;
 }
 #endif
 

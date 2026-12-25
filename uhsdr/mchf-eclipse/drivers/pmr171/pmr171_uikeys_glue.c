@@ -45,6 +45,7 @@ _Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int
 #include <string.h>
 
 #ifndef PMR171_RX_ONLY
+int Pmr171WsprTx_PanelKey(unsigned key, int is_long, int on_screen);   /* pmr171_wsprtx_glue.h */
 int Pmr171Js8_PanelKey(unsigned key, int is_long, int on_screen);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
 #endif
 
@@ -56,6 +57,7 @@ static bool ready, uhsdr_has, bar_shown;
 static uint32_t last_tick;
 static struct { uint8_t key, is_long; int8_t arg; uint8_t link, kbd, row, slot; } q[8];   /* link: the press was a link's; row, slot: Pmr171UiKeys_Kbd */
 static uint8_t kbd_row, kbd_slot;
+static bool link_now;           /* the key a screen has is an app's */
 static bool kbd_key, kbd_now;   /* the key going in, and the one a screen has, is a USB keyboard's */
 static bool key_hand;   /* tune-outside: the press apply() works on is a hand's on the radio, so its let-go is seen */
 static bool uk_link;   /* is_long: 0 short, 1 long, 2 double */
@@ -89,6 +91,7 @@ void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot)
 }
 
 int Pmr171UiKeys_KbdNoTx(void) { return kbd_now ? 1 : 0; }
+int Pmr171UiKeys_KeyLink(void) { return link_now ? 1 : 0; }
 
 void Pmr171UiKeys_FromLink(bool link)
 {
@@ -105,6 +108,8 @@ static void limits(void)
     const rfp_tune_limits_t l = Pmr171Tune_Limits();
     st.lo = l.lo_hz;
     st.hi = l.hi_hz;
+    const txp_plan_t* p = &txp_plans[pmr171_region < TXP_REGION_COUNT ? pmr171_region : TXP_REGION_NONE];
+    st.band_4m = txp_span_in(p->ranges, p->count, UK_4M_LO_HZ, UK_4M_LO_HZ + 1u);   /* band-4m: only where the region has it */
 }
 
 static void init_once(void)
@@ -561,11 +566,82 @@ static void pop_frame(const mv_colours_t* c, int n, int rh, const char* title, c
 /* steps-30-fix-4 (#214 review point 6): the PA panel's step row and Tune power, here and in Settings, offer
  * steps up to the board's top for its variant and mode only */
 uint8_t uk_step_top(void) { return RadioManagement_PowerStepTop(); }
+/* watts-screen: the power row in watts */
+int uk_pwr_watts(void) { return Pmr171EepromCal_ByWatts(RadioManagement_GetTXDialFrequency()); }
+int32_t uk_pwr_next(int dir) { return Pmr171EepromCal_PwrNext(dir); }
+
+/* What the row shows, as one number: a change of it draws the row again */
+static int16_t pwr_shown(void)
+{
+    uint16_t dw, asked;
+    const wattset_show_t k = Pmr171EepromCal_PwrShow(RadioManagement_GetTXDialFrequency(), &dw, &asked);
+    return k == WATTSET_SHOW_STEP ? 0 : (int16_t)((unsigned)k << 12 | (asked != 0u ? 0x800u : 0u) | (wattset_shown(k, dw) & 0x7FFu));
+}
+
+static int16_t pwr_seen;    /* pwr_shown at the last load */
+static int16_t pwr_load(unsigned i)
+{
+    pwr_seen = pwr_shown();
+    return uk_pwr_watts() ? pwr_seen : (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
+}
+
+/* The power's words on the main screen, the Power panel and in Settings: "5W, no TX" where a key-up is refused for it */
+const char* Pmr171UiKeys_PwrText(char* t, size_t n)
+{
+    if (Pmr171EepromCal_PwrText(t, n) != NULL)
+        return t;
+    return Pmr171EepromCal_PwrWBad(RadioManagement_GetTXDialFrequency()) == 0 ? NULL
+         : wattset_text(WATTSET_SHOW_NOTX, pmr171_pwr_w, 0, t, (unsigned)n);
+}
+
+/* The row's words: watts, or the step and why the band has no watts */
+static const char* pwr_text(const uk_row_t* r, int32_t v, char* t, size_t n)
+{
+    if (Pmr171UiKeys_PwrText(t, n) != NULL)
+        return "Power";
+    const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2): watts set, a step in use */
+    if (pmr171_pwr_by && unm == 0u)
+    {
+        uk_row_text(r, v, t, n);
+        return r->label;
+    }
+    const char* why = Pmr171EepromCal_NoWatts(RadioManagement_GetTXDialFrequency());
+    if (why == NULL && unm != 0u) why = "not measured";
+    snprintf(t, n, "step %u%s%s", unm != 0u ? unm : uk_pwr_watts() ? RadioManagement_PowerStepShown() : (unsigned)v,
+             why != NULL ? ", " : "", why != NULL ? why : "");
+    return "Power";
+}
+
+/* Under the protections' limits: said when the power set changed (the panel, the POWER key, CAT) */
+void Pmr171UiKeys_PowerNote(void)
+{
+    static uint16_t last;
+    uint8_t most;
+    const uint16_t dw = Pmr171EepromCal_KeyedDw(RadioManagement_GetTXDialFrequency(), &most);
+    if (dw != last) Pmr171UiKeys_Note(Pmr171Tuner_PowerNote());
+    last = dw;
+}
+
+/* The POWER key in watts: a stop down, from the lowest round to the most. 0: in steps, the caller's */
+int Pmr171UiKeys_PowerKey(void)
+{
+    static char no[48];
+    if (!uk_pwr_watts())
+        return 0;
+    uint16_t dw = Pmr171EepromCal_PwrNext(-1);
+    if (dw == 0u) dw = Pmr171EepromCal_PwrNext(99);
+    const char* why = dw != 0u ? Pmr171EepromCal_SetPwrW(dw, no, sizeof no) : NULL;
+    if (why != NULL) Pmr171UiKeys_Note(why);
+    else Pmr171UiKeys_PowerNote();
+    return 1;
+}
 int32_t st_step_top(void) { return RadioManagement_PowerStepTop(); }
 
 /* steps-30: the Power step row above 25, and the Tune power row at a step above 25, drawn red */
 static int step_red(const uk_row_t* r, int32_t v)
 {
+    if (r->src == UK_SRC_PWR && uk_pwr_watts())   /* watts-screen: a saved step above 25 keeps its drive, and its red */
+        return pmr171_pwr_w == 0u && mv_pstep_red(RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock());
     if (r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP)
         return v > 0 && mv_pstep_red((unsigned)v, RadioManagement_PowerStepStock());
     if (r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR)
@@ -578,14 +654,15 @@ static int step_red(const uk_row_t* r, int32_t v)
 static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
 {
     char t[36];
-    if (p->row[i].src == UK_SRC_MENU)
+    const char* label = p->row[i].label;
+    if (p->row[i].src == UK_SRC_PWR)
+        label = pwr_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
+    else if (p->row[i].src == UK_SRC_MENU)
         Pmr171Menu_ModeText(p->row[i].ctl, t, sizeof t - 2);   /* UHSDR's own words (SV, the tone in Hz) */
     else if (p->row[i].src == UK_SRC_SET && st_find(uk_set_key(p->row[i].ctl)) >= 0)   /* menus-fix: the Settings row's own words ("off", 1.5) */
         st_text((unsigned)st_find(uk_set_key(p->row[i].ctl)), st.val[st.panel][i], t, sizeof t - 2);
     else
         uk_row_text(&p->row[i], st.val[st.panel][i], t, sizeof t - 2);
-    if (p->row[i].src == UK_SRC_PWR && Pmr171EepromCal_PwrUnmeasuredStep())   /* fix-66-4 (Q2) */
-        (void)mv_fmt_unmeasured(Pmr171EepromCal_PwrUnmeasuredStep(), t);
     if (st.panel == UK_P_DSP && p->row[i].src == UK_SRC_RX && p->row[i].ctl == RXP_NB)
     {   /* the NB's live pulse count beside its threshold */
         const size_t l = strlen(t);
@@ -599,7 +676,7 @@ static void panel_row(const mv_colours_t* c, const uk_panel_t* p, int i, int y)
         snprintf(e, sizeof e, "< %s >", t);
         snprintf(t, sizeof t, "%s", e);
     }
-    pop_row(c, i, 24, y, 272, PANEL_RH, p->row[i].label, t, step_red(&p->row[i], st.val[st.panel][i]));
+    pop_row(c, i, 24, y, 272, PANEL_RH, label, t, step_red(&p->row[i], st.val[st.panel][i]));
 }
 
 /* A panel, as the mockup's drawPop. Opened: the whole panel; then only the row whose
@@ -711,9 +788,7 @@ static void panel_load(void)
         }
         else if (r->src == UK_SRC_PWR)   /* pa-panel: the step in use (0, not in steps, shows as 1) */
         {
-            st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
-            const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor: a saved step under the tuner's */
-            if (low != NULL) st.msg = low;
+            st.val[st.panel][i] = pwr_load(i);
         }
         else if (r->src == UK_SRC_RXO)   /* dead-keys: the RIT or XIT offset */
         {
@@ -749,17 +824,14 @@ static bool panel_set(unsigned i)
     }
     else if (r->src == UK_SRC_PWR)
     {   /* pa-panel: the link's STATE_SET setter, then what the radio took */
-        const uint8_t ask = (uint8_t)st.val[st.panel][i];
-        const bool under = RadioManagement_PowerStepUse(ask) > ask;   /* fix-364: turned down at the tuner's lowest: */
-        (void)RadioManagement_SetPowerStep(under ? 1u : ask);         /* "the lowest" kept, each band's own */
-        st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, RadioManagement_PowerStepShown(), 0);
-        const char *low = Pmr171Tuner_LowPowerNote();   /* tuner-floor */
-        if (low != NULL) st.msg = low;
-        else if (under)
-        {
-            st.msg = "Tuner's lowest; see Low power";
-            Pmr171Tuner_RaisedSaid();   /* fix-364c: said here, so the tuner's own note doesn't take its place */
-        }
+        static char no[48];
+        const int16_t ask = st.val[st.panel][i];
+        const char *why = NULL;
+        if (!uk_pwr_watts()) (void)RadioManagement_SetPowerStep((uint8_t)ask);
+        else if (ask > 0) why = Pmr171EepromCal_SetPwrW((uint16_t)ask, no, sizeof no);   /* 0: no stop that way */
+        st.val[st.panel][i] = pwr_load(i);
+        if (why == NULL) why = Pmr171Tuner_PowerNote();   /* watts-screen: too low for the protections */
+        if (why != NULL) st.msg = why;
     }
     else if (r->src == UK_SRC_RXO)
     {   /* dead-keys: the offset, to 20 Hz; RIT heard at once, XIT at the next key-up (every TX check sees it) */
@@ -780,8 +852,6 @@ static bool panel_set(unsigned i)
             if (Pmr171UiApps_RowSetLink((unsigned)row, st.val[st.panel][i]) != 0 && Pmr171UiApps_LinkWhy(&note))
                 st.msg = note;   /* fix-66-4 (Q10): why the watts were refused, on the key line */
         }
-        const char *low = r->ctl == UK_SET_LOW_POWER ? Pmr171Tuner_LowPowerNote() : NULL;   /* tuner-floor */
-        if (low != NULL) st.msg = low;
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
 #ifdef USE_FREEDV
@@ -905,8 +975,8 @@ static void pwr_poll(void)
     {
         if (p->row[i].src != UK_SRC_PWR)
             continue;
-        const int16_t v = (int16_t)uk_row_step(&st, st.panel, (unsigned)i, RadioManagement_PowerStepShown(), 0);
-        if (v != st.val[st.panel][i])
+        const int16_t was = pwr_seen, v = pwr_load((unsigned)i);
+        if (v != st.val[st.panel][i] || was != pwr_seen)
         {
             st.val[st.panel][i] = v;
             draw_panel(i);
@@ -978,6 +1048,11 @@ static void uncover_part(void)
 static void uncover_from(int clear, uint16_t x, uint16_t w)
 {
     list_drawn = -1;
+    if (Pmr171Update_Up())   /* stock-back-4: what closes under the update's question draws nothing over it; the question's end uncovers */
+    {
+        uc.part = UK_UC_NONE;
+        return;
+    }
     if (Pmr171ChanUi_ListUp())   /* chan-draw: a page over the channels list closed (a mode's screen, the update's question): the list again, not the main view */
     {
         uc.part = UK_UC_NONE;
@@ -1006,6 +1081,15 @@ static void uncover_flush(void)
 }
 
 void Pmr171UiKeys_Uncover(void) { uncover(); }
+/* stock-back-4: the update's question is coming up: a panel, a list or a typed frequency closes, and a mode's screen, which
+ * draws by itself, too (it opens again when the main view is back). The channels list stays under it (pmr171_chanui_glue.c). */
+void Pmr171UiKeys_Yield(void)
+{
+    st.panel = UK_P_NONE;
+    st.edit = 0;
+    st.entry_on = 0;
+    Pmr171UiModes_Cover();
+}
 void Pmr171UiKeys_Redraw(void)   /* screens-fix: after a note over it; menus: the lists (Band, Modes, the key directory) too */
 {
     if (!ready || st.panel == UK_P_NONE || Pmr171UiApps_Up())
@@ -1048,7 +1132,8 @@ static void alert_poll(void)
 void Pmr171UiKeys_Alert(const char *txt)
 {
     char line[UK_ALERT_MAX + 1];
-    const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0 || strcmp(txt, TXPR_HOT_MIN_TEXT) == 0;   /* the texts given while keyed, again and again */
+    const bool warn = strcmp(txt, TXPR_WATT_PASS_TEXT) == 0 || strcmp(txt, TXPR_HOT_MIN_TEXT) == 0
+                      || strncmp(txt, TXPR_LONG_TX, sizeof TXPR_LONG_TX - 1u) == 0;   /* the texts given while keyed, again and again */
     if (strcmp(txt, UK_ALERT_LOST) == 0)
         snprintf(line, sizeof line, "%s", UK_ALERT_LOST_LINE);
     else
@@ -1335,6 +1420,7 @@ void Pmr171UiKeys_Poll(void)
         const bool from_link = q[qt].link != 0;
         const uint8_t row = q[qt].row, slot = q[qt].slot;
         kbd_now = q[qt].kbd != 0;
+        link_now = from_link;
         qt = (uint8_t)((qt + 1u) & 7u);
 #ifndef PMR171_RX_ONLY
         if (tx_watch(0u, true))
@@ -1343,6 +1429,12 @@ void Pmr171UiKeys_Poll(void)
             if (k == UK_ENC && !from_link)
                 pmr171_knobdiag.stop++;   /* enc-step */
             continue;   /* the key was the stop */
+        }
+        if (Pmr171WsprTx_PanelKey(k, l, Pmr171UiModes_Up() && !Pmr171UiApps_Up()))
+        {
+            pressed = true;
+            st.msg = "WSPR beacon stopped";
+            continue;
         }
         if (Pmr171Js8_PanelKey(k, l, Pmr171UiModes_Up() && !Pmr171UiApps_Up()))   /* js8-keypad: before the wake, a screen or a panel */
         {
@@ -1401,7 +1493,7 @@ void Pmr171UiKeys_Poll(void)
             Pmr171UiModes_Cover();   /* the list or panel the key opened shows over a mode's screen, and takes its keys */
         pressed = true;
     }
-    kbd_now = false;
+    kbd_now = link_now = false;
     st.bar_always = pmr171_key_labels;
     nb_count_poll();
     pwr_poll();

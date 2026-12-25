@@ -621,7 +621,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_RFPATH_MODEL                  434     // PMR-171 receive filters: the stock's model identity 0-7, not set by default
 #define EEPROM_PMR171_CALIB_IMPORTED                435     // PMR-171: the stock's calibration imported from the serial EEPROM, unset by default
 #define EEPROM_PMR171_USB_SDR                       436     // PMR-171 USB/SDR: receive audio (0, the default) or I/Q (1) to the PC over USB
-#define EEPROM_PMR171_TOT_TIMER                     437     // PMR-171 TX protection: TOT-TIMER 40-60 s, 61 off (60 by default)
+#define EEPROM_PMR171_TOT_TIMER                     437     // PMR-171 TX protection: TOT-TIMER 40-60 s, 61 off, 62-65 2, 3, 5, 10 min (60 by default)
 #define EEPROM_PMR171_RS232                         438     // PMR-171 RS-232 CAT on UART7: 0 off, 1 the stock baud (9600, the default), 2-7 4800-115200
 #define EEPROM_PMR171_SWR_STEP                      439     // PMR-171: VSWR-THRESHOLD's one-time step from 1 (OFF) to 3 done (0 not yet)
 #define EEPROM_PMR171_FWD_TRIM                      440     // PMR-171: 440-455, the stock's forward trim per band index 0-15 (100 = x1 by default)
@@ -751,23 +751,29 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_PWRTAB                        880     // PMR-171 pwr-table: 880-963 the power table, 6 points per drive slot with a row (firmware/pwrtab), one u16 each: step in bits 15-11, 0.1 W in 10-0; 0 empty
 #define EEPROM_PMR171_TUNER_SWR                     964     // PMR-171 tuner memory: 964-987 each match's SWR x100 (bits 9-0) and check (15-10), slot k at 964+k (firmware/tuner)
 #define EEPROM_PMR171_METER_SCALE                   988     // PMR-171 meter-fit-2: the power meter scale, % of the shown watts (on a row with a counts curve, the curve's trim only), 50-5000, default 100; it was 876, where a scale set for the old low meter multiplied the curve
+#define PMR171_PWR_W_STORE_MAX                      0x80C8  // watts-power: bit 15 and up to 200 (0.1 W), set by this build (wattset.h)
 #define EEPROM_PMR171_PWR_W                         989     // PMR-171 pwr-watts: the power setting in watts, 0.1 W, 0 steps (off), 10-500; 964-987 are the tuner's (tuner-memory, #83), 988 the meter scale (#107)
 #define EEPROM_PMR171_APP_USE_7                     991     // PMR-171 keyer-ui-2: apps 14 and 15 use counts (KEYER is 14; Apps shown, used ones first); 989-990 claimed by open branches
 #define EEPROM_PMR171_SB_KEEP                       992     // PMR-171 sb-poweroff: 992-994 each mode's last sideband, 2 bits a mode (firmware/uikeys uk_sb_keep), 0 none; 964-991 claimed by open branches
 #define PMR171_SB_KEEP_IDS                          3
-#define EEPROM_PMR171_LOW_POWER                     996     // PMR-171 tuner-floor: 1 allows power steps under the tuner's lowest, 0 (the default) not; 995 is #318's
+#define EEPROM_PMR171_PWRTAB_MARK                   995     // PMR-171 fix-318-3: 0x8000 once 10 m's power table points from before #318 were marked, bit i: point i of band index 9 to be measured again (firmware/pwrtab)
+#define EEPROM_PMR171_LOW_POWER                     996     // PMR-171 tuner-floor: 1 allows power steps under the tuner's lowest, 0 (the default) not
 #define EEPROM_PMR171_JS8_INFO                      997     // PMR-171 js8-keypad: 997-1011 JS8's INFO text, 15 ids, 2 characters an id, low byte first (empty: the model and OPENPMR)
 #define PMR171_JS8_INFO_IDS                         15
 #define EEPROM_PMR171_SPUR_TX                       1012    // PMR-171 spur-guard: 1 allows TX on 10 m and 6 m, 0 (the default) not
 #define EEPROM_PMR171_TUNE_HOLD                     1013    // PMR-171 tune-outside: "Hold TUNE", 0 the radio's own tuner (the default), 1 a carrier for an outside one
-#define EEPROM_FIRST_UNUSED                         1014		// change this if new value ids are introduced, must be correct at any time
+#define EEPROM_PMR171_PWR_BY                        1015    // PMR-171 watts-screen: "Power set by", 0 watts (the default), 1 steps
+#define EEPROM_PMR171_PWR_PCT                       1014    // PMR-171 watts-power: "100 % means 20 W", 1: a program's 0-100 % is 0.2 W each; 0 (the default): the stock's step
+#define EEPROM_FIRST_UNUSED                         1016		// change this if new value ids are introduced, must be correct at any time
 /* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
  * and an id past it fails nothing else at build time. The power table, the tuner memory's SWR ids and the sideband ids are checked
  * where they are used; a clash between two ids is caught by tools/check-store-ids.py (make test, run-storeids). */
 #if EEPROM_PMR171_METER_SCALE >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_APP_USE_7 >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_TUNER_SEARCH >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PA_TEMP_LIMIT >= EEPROM_FIRST_UNUSED \
     || EEPROM_PMR171_TUNER_MEM >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_LOW_POWER >= EEPROM_FIRST_UNUSED \
-    || EEPROM_PMR171_SPUR_TX >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_TUNE_HOLD >= EEPROM_FIRST_UNUSED
+    || EEPROM_PMR171_SPUR_TX >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_TUNE_HOLD >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_PWR_PCT >= EEPROM_FIRST_UNUSED || EEPROM_PMR171_PWR_BY >= EEPROM_FIRST_UNUSED \
+    || EEPROM_PMR171_PWRTAB_MARK >= EEPROM_FIRST_UNUSED
 #error "a PMR-171 store id at or above EEPROM_FIRST_UNUSED"
 #endif
 #if EEPROM_PMR171_METER_SCALE >= EEPROM_PMR171_TUNER_SWR && EEPROM_PMR171_METER_SCALE < EEPROM_PMR171_TUNER_SWR + 24

@@ -31,6 +31,7 @@
   }
 
   // ---- the image: tools/make-update.py's checks, ported ----
+  // end: the image's limit, the end of sector 11 unless given; stock mode gives its model's (stockimage.js stockEnd)
   function checkImage(bytes, end) {
     end = end || APP_END_11;
     const img = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
@@ -150,6 +151,7 @@
       'Put a smaller release on it first (the release notes name it), start it once, then write this one.';
   // the updater refused the update that is waiting: the way on (serial-update.js stuck)
   const OTHER = 'To go on now, choose a smaller release or a backup under "Firmware to write", then press "Write".';
+  const ANOTHER = OTHER.replace('a smaller', 'another');   // its size isn't why
   // Before a USB stick: the stock updater erases and writes without a look, so the page asks. '' for an image in 1-9.
   function stickAsk(img) {
     return past9(img.length) ? 'This file covers the part of the flash where OpenPMR releases up to 1.0-beta1-test.13 keep the settings and ' +
@@ -246,7 +248,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, checkFile, KEPT, OTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, checkFile, KEPT, OTHER, ANOTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

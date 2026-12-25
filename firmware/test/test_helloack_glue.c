@@ -14,6 +14,8 @@ static struct op_port { struct oproto_link link; } port;
 static int tuner, new_store, chs2;
 static int Pmr171Tuner_Present(void) { return tuner; }
 static int Pmr171Chan_NewStore(void) { return new_store; }
+static int watts_here;
+static int Pmr171EepromCal_WattsHere(void) { return watts_here; }
 static int Pmr171Chan_IsChs2(void) { return chs2; }
 static uint8_t sent[1024];
 static size_t sn;
@@ -61,11 +63,14 @@ int main(void)
 #ifdef PMR171_RX_ONLY
         const uint32_t tune = 0u;                    /* the receive-only image: never offered */
 #else
-        const uint32_t tune = tuner ? OPROTO_CAP2_TUNE : 0u;
+        const uint32_t tune = OPROTO_CAP2_WSPR | (tuner ? OPROTO_CAP2_TUNE : 0u);   /* and the WSPR beacons */
 #endif
         for (int again = 0; again < 2; again++) {    /* and at a second HELLO of the same start */
             hello(seq++);
             CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
+            watts_here = 1;                 /* watts-app */
+            CHECK(caps2_now() == (ack_caps2 | OPROTO_CAP2_WATTS) && OPROTO_CAP2_WATTS == 32u);
+            watts_here = 0;
             CHECK((ack_caps & OPROTO_CAP_CHS2) == (chs2 ? OPROTO_CAP_CHS2 : 0u) && (ack_caps & 0x1FFu) == 0x1FFu);
             CHECK(ack_caps & OPROTO_CAP_UPD11);          /* layout-11: the writer takes sectors 1-11, at every HELLO */
         }

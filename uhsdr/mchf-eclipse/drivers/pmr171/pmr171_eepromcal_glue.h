@@ -17,6 +17,7 @@
 #include "eepromcal.h"
 #include "txswitch.h"
 #include "pwrtab.h"
+#include "wattset.h"
 
 /* pmr171_eepromcal_result, for an SWD read */
 #define PMR171_EEPROMCAL_NOT_RUN      0x00
@@ -58,34 +59,104 @@ extern uint16_t pmr171_pwrtab[PWRTAB_ROWS][PWRTAB_POINTS];
 /* The point (0-5) of drive slot slot (the band index 0-16) for this board's model, or NULL: a slot with
  * no row, a model not in pwrtab's table. */
 uint16_t *Pmr171EepromCal_PwrPoint(uint8_t slot, uint8_t point);
+/* fix-318-3: 10 m's points from before #318 marked to be measured again (pwrtab_remeasure_mark), once, at the load */
+extern uint16_t pmr171_pwrtab_mark;
+void Pmr171EepromCal_PwrTabMark(void);
+int  Pmr171EepromCal_PwrPointRemeasure(uint8_t slot, uint8_t point);   /* 1: marked, not used until saved again */
+void Pmr171EepromCal_PwrPointSaved(uint8_t slot, uint8_t point);       /* Save point stored it: the mark goes */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf);   /* power-steps: our step 1-25 */
 /* pwr-watts: the power setting in watts, 0.1 W; 0 steps (off: the step alone, as before) */
 extern uint16_t pmr171_pwr_w;
+/* watts-power: the power is watts or a step, whichever was set last. pmr171_pwr_built: 1, watts set by this build (the
+ * built-in table where the user's own is empty, the step at or under them kept in ts.power_level); 0 with watts an older
+ * build set. pmr171_pwr_store: both as id 989 holds them (wattset_pack). Only the calls below write the three. */
+extern uint8_t pmr171_pwr_built;
+extern uint16_t pmr171_pwr_store;
+void Pmr171EepromCal_PwrStoreRead(void);    /* after a settings load: the two from pmr171_pwr_store */
+/* The one setter for watts, 0.1 W, 0 steps (the step in use stays): NULL taken, else why not (buf may hold it) */
+const char *Pmr171EepromCal_SetPwrW(uint16_t dw, char *buf, size_t n);
+const char *Pmr171EepromCal_RemotePwrW(uint16_t dw);   /* watts-power-3: the same for the link and CAT; a scan ends first */
+extern uint8_t pmr171_pwr_pct;              /* EEPROM_PMR171_PWR_PCT: 1, CAT 0x28's 100 % is 20 W; 0, the stock's step */
+int Pmr171EepromCal_PctOn(void);            /* that, on a board with a built-in table */
+/* A power kept whole: ts.power_level and the form beside it, as pmr171_pwr_store holds it. PutForm sets both; PutChan a
+ * channel's: its watts byte (0 none), else its step, with own the VFO's form; ChanWatts: the byte for the power set now,
+ * 0 not watts, and the step under it on either range; FormLess: 1 when that power drives strictly less at hz than now's */
+void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store);
+void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own);
+uint8_t Pmr171EepromCal_ChanWatts(uint8_t *under);
+/* watts-app, for the link. WattsHere: this board has the built-in table. LinkDw: KeyedDw's figure for hz in the mode now
+ * and the most 20 W set would give there, under the hold and the watt protection, by the tables, 0.1 W (the peak in SSB and
+ * AM); 0 not known. ChanByte: a channel's byte for dw and the level under it, 0 none. */
+int Pmr171EepromCal_WattsHere(void);
+void Pmr171EepromCal_LinkDw(uint32_t hz, uint16_t *drive, uint16_t *top);
+uint8_t Pmr171EepromCal_ChanByte(uint16_t dw, uint8_t *level);
+uint16_t Pmr171EepromCal_ChanDw(uint8_t byte);
+int Pmr171EepromCal_FormLess(uint32_t hz, uint8_t level, uint16_t store);
+/* A step is about to be set by the user, a program or a link (RadioManagement_SetPowerStep, the power key): steps from
+ * now on. Never from RadioManagement_SetPowerLevel, which the protections, a tune and a band change call. */
+void Pmr171EepromCal_StepForm(void);
 /* tuner-floor: the watts (0.1 W) of the tuner's step floor at hz in the mode now, by the band's points; 0 none, or steps there */
 uint16_t Pmr171EepromCal_PwrWFloor(uint32_t hz, uint8_t floor);
+/* watts-fix: the same for a step keyed as a tune's carrier, whatever the mode: a sweep's, an outside tuner's */
+uint16_t Pmr171EepromCal_PwrWTune(uint32_t hz, uint8_t step);
+/* watts-screen: what the power set gives at hz now, 0.1 W; *most 1: the band's most, under the figure set; 0 not known */
+uint16_t Pmr171EepromCal_KeyedDw(uint32_t hz, uint8_t *most);
+extern uint8_t pmr171_pwr_by;               /* EEPROM_PMR171_PWR_BY, "Power set by": 0 watts, 1 steps. The screens and the knob only, no drive */
+/* watts-screen: the TX power as the screens show it now: *dw the watts in use, *asked the figure a protection holds it
+ * under, 0 none. WATTSET_SHOW_STEP: as a step (no watts known here, or a step set with "Power set by" on Steps) */
+wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *asked);
+/* watts-about: 1 when hz is inside a band the power table was measured on at this radio's power range (wattstab_measured),
+ * 0 where the watts are worked out from another band or range, and the screens say "about". PwrRead: at the next key-up's frequency, split and XIT in it. No drive */
+int Pmr171EepromCal_WattsRead(uint32_t hz);
+int Pmr171EepromCal_PwrRead(void);
+const char *Pmr171EepromCal_PwrText(char *out, size_t n);  /* its words on the TX band, NULL for a step */
+int Pmr171EepromCal_ByWatts(uint32_t hz);   /* 1: the knob and the keys set watts at hz */
+const char *Pmr171EepromCal_NoWatts(uint32_t hz);   /* why hz has no watts, NULL when it has */
+/* The knob's figure |dir| stops up or down on the TX band; one that will be refused when only those are left; 0 none */
+uint16_t Pmr171EepromCal_PwrNext(int dir);
+uint16_t Pmr171EepromCal_StepWatts(uint32_t hz, pwrtab_kind_t kind, uint8_t step);     /* what a step gives, 0 not known */
+/* A channel's power by the stops: watts its byte (0: step) on hz; the new byte, 0 as the VFO, 0xFF in steps here.
+ * *under the step that goes beside it. ChanText: its words, NULL for a step. chip: its FM is the BK4819's
+ * (Pmr171TxCarrier_NarrowFmByChip) */
+uint8_t Pmr171EepromCal_ChanTurn(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, int delta, uint8_t *under);
+const char *Pmr171EepromCal_ChanText(uint32_t hz, pwrtab_kind_t kind, int chip, uint8_t watts, uint8_t step, char *out, size_t n);
+uint8_t Pmr171EepromCal_FreshW(uint16_t dw);    /* a new store starts at dw: the step beside it, 0 nothing set */
 /* tune-outside: step's power as a tune's carrier at hz by the radio's own power table, 0.1 W, in steps too; 0 no points */
 uint16_t Pmr171EepromCal_StepDw(uint32_t hz, uint8_t step);
+/* wspr-send-2: a beacon's own power, dw at most (0.1 W), whatever power is set. It stands beside the power set, which
+ * nothing here changes or saves, so there is nothing to put back: SendEnd, a crash or a restart ends it.
+ * SendGives: what a key-up at hz in the mode now gives, by the band's power table, else at the highest step read on a
+ * watt meter that gives no more; under a hot PA's hold, that. 0: not known, and no beacon goes. No change.
+ * SendStart: the same, and every key-up is at it from here to SendEnd (0: nothing started).
+ * SendCut: 1 when the step cap would hold it lower. Main loop only. */
+uint16_t Pmr171EepromCal_SendGives(uint32_t hz, uint16_t dw);
+uint16_t Pmr171EepromCal_SendStart(uint32_t hz, uint16_t dw);
+void Pmr171EepromCal_SendEnd(void);
+int Pmr171EepromCal_SendCut(uint32_t hz, uint16_t dw, uint8_t cap);
 /* pwr-watts: as Pmr171EepromCal_HfFactor, the factor for the key-up: with pmr171_pwr_w set, the band's
  * power table's drive for it (pwrtab_tx_factor), the mode from ts.dmod_mode; a band not measured, step. */
+float Pmr171EepromCal_CarrierW(uint32_t hz);   /* tx-guards */
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf);   /* cap: a lower step asked for, 0 none (review-66) */
 /* review-66 note 6: 1 when the power in watts holds 0.1-0.9 W (only a restore can store it) and hz is on the
  * HF path that reads it: the key-up is refused, with a message naming the setting (fails safe: read as
  * steps, it would key at the hidden step, up to step 25). */
-int Pmr171EepromCal_PwrWBad(uint32_t hz);
+int Pmr171EepromCal_PwrWBad(uint32_t hz);   /* watts-power: 2, watts under 15 W for FM on 10 m (WATTSET_FM10_NOTE) */
 /* review of 0c30e230 on #66, blocking 1: power in watts set, hz on the HF path and its band's power table refused
  * (pwrtab_tx_refused): its pwrtab_status_t (PWRTAB_FALLING, ...), and the key-up is refused naming the table; else 0 */
 int Pmr171EepromCal_PwrTableBad(uint32_t hz);
 /* fix-66-8: 1 when power in watts drives at hz (set, the HF path, the band's watts top not 0), else 0: the steps */
 int Pmr171EepromCal_PwrWOn(uint32_t hz);
+/* watts-power: 1 when that is by the built-in table: any figure from 0.1 W, no tuner's lowest step under it */
+int Pmr171EepromCal_PwrWBuilt(uint32_t hz);
 /* fix-66-8: the power in watts setting's help where watts mode isn't used on hz's band yet, else NULL */
 const char *Pmr171EepromCal_PwrWNote(uint32_t hz);
 /* pwr-hold-20: the power in watts setting's refusal over the hold (pwrtab_hold_refused), NULL when taken */
 const char *Pmr171EepromCal_PwrWHoldRefused(uint16_t dw, char *buf, size_t n);
 /* fix-66-4 (Q2): power in watts set and this band's table not measured: the step it keys at, else 0 */
 uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void);
-/* pwr-watts: the 28 MHz FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
+/* pwr-watts: the direct-FM loop's target in watts from the last Pmr171EepromCal_TxFactor (pwrtab_loop_target_w) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
-/* fix-66-2: the 28 MHz FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
+/* fix-66-2: the direct-FM loop's cap step, pwrtab_loop_cap_step on the last drive worked out */
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
 /* pwr-watts-up-2: 1 when the loop's target is the table's watts (pwrtab_loop_fit): the loop reads meter-fit's watts */
 int Pmr171EepromCal_LoopFit(void);

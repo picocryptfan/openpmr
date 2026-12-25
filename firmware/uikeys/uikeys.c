@@ -84,15 +84,15 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
         NUM("Notch", " Hz", 200, 5000, 5, 800, MENU, UK_MENU_NOTCH_F),          /* the menu's bounds and step */
         NUM("Notch width", " Hz", 10, 600, 10, 80, MENU, UK_MENU_NOTCH_W),
         OPT("TONE", o_onoff, 0, MENU, UK_MENU_PEAK) } },
-    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(11) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
+    [UK_P_PA] = { "Power", UK_PA, UK_ROWS(10) {   /* pa-panel: the real step, as the app's; Range and Drive had nothing behind them */
         NUM("Power step", "", 1, 30, 1, 5, PWR, UK_PWR_STEP),
         /* keys-ind: the Transmit group's power rows, their ranges and defaults (settings.c 673, 490, 313); watt-protect: one watt row */
         NUM("Watt protection", " W", 1, 50, 1, 20, SET, UK_SET_WATT), OPT("TX range", o_txrange, 0, SET, UK_SET_TX_RANGE),
-        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR), OPT("Low power", o_onoff, 0, SET, UK_SET_LOW_POWER),   /* tuner-floor: 996 */
+        OPT("Tune power", o_tunepwr, 30, SET, UK_SET_TUNE_PWR),
         /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows themselves (one config id each,
          * settings.c 426, 437, 878, 566-568, their stored ranges, shown in their own words by the glue). def is only what shows
          * before the panel first reads the rows: the Settings value replaces it at each open. */
-        NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 61, 1, 61, SET, UK_SET_TX_TIMER),
+        NUM("SWR trip", ":1", 2, 10, 1, 2, SET, UK_SET_SWR_TRIP), NUM("TX timer", " s", 40, 65, 1, 61, SET, UK_SET_TX_TIMER),
         NUM("PA temp limit", " C", 40, 70, 1, 40, SET, UK_SET_PA_TEMP), OPT("Antenna tuner", o_offon, 0, SET, UK_SET_ATU),
         NUM("Auto tune at SWR", "", 14, 80, 1, 14, SET, UK_SET_ATU_AUTO), NUM("Tuner accepts SWR", "", 15, 80, 1, 15, SET, UK_SET_ATU_ACCEPT) } },
     [UK_P_CW] = { "CW keyer", UK_BAND, UK_ROWS(4) {
@@ -158,9 +158,9 @@ int32_t uk_spec_from_uhsdr(unsigned ctl, int32_t u)
 
 unsigned uk_set_key(unsigned ctl)
 {
-    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568, 996 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
+    static const uint16_t key[UK_SETS] = { 372, 303, 436, 79, 673, 490, 313, 426, 437, 878, 566, 567, 568 };   /* Line out level, FM tone burst, USB to the PC, Line in gain;
                                                                     * keys-ind: Watt protection (watt-protect), TX range, Tune power;
-                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR; tuner-floor: Low power */
+                                                                    * menus-fix: SWR trip, TX timer, PA temp limit, Antenna tuner, Auto tune at SWR, Tuner accepts SWR */
     return ctl < UK_SETS ? key[ctl] : 0u;
 }
 
@@ -267,19 +267,20 @@ const uk_band_t uk_bands[] = {
     {"30m",   10136000,  10100000,  10150000}, {"20m",   14074000,  14000000,  14350000},
     {"17m",   18100000,  18068000,  18168000}, {"15m",   21074000,  21000000,  21450000},
     {"12m",   24915000,  24890000,  24990000}, {"10m",   28074000,  28000000,  29700000},
-    {"6m",    50313000,  50000000,  54000000}, {"2m",   145000000, 144000000, 148000000},
+    {"6m",    50313000,  50000000,  54000000}, {"4m",    70154000,  70000000,  70500000},
+    {"2m",   145000000, 144000000, 148000000},
     {"70cm", 433000000, 420000000, 450000000},
 };
 const unsigned uk_band_count = sizeof uk_bands / sizeof uk_bands[0];
 /* WSJT-X's WSPR dials; 60 m's 5287.2 kHz is outside the list's 60 m, so none there */
 const uint32_t uk_wspr_dial_hz[] = {
     1836600, 3568600, 0, 7038600, 10138700, 14095600, 18104600, 21094600, 24924600, 28124600,
-    50293000, 144489000, 0,
+    50293000, 70091000, 144489000, 0,
 };
 _Static_assert(sizeof uk_wspr_dial_hz / sizeof uk_wspr_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "a WSPR dial per band");
 const uint32_t uk_ft8_dial_hz[] = {
     1840000, 3573000, 5357000, 7074000, 10136000, 14074000, 18100000, 21074000, 24915000, 28074000,
-    50313000, 144174000, 0,
+    50313000, 70154000, 144174000, 0,
 };
 _Static_assert(sizeof uk_ft8_dial_hz / sizeof uk_ft8_dial_hz[0] == sizeof uk_bands / sizeof uk_bands[0], "an FT8 dial per band");
 uint32_t uk_ft8_dial(uint32_t hz)
@@ -646,6 +647,12 @@ static int modes_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 static void open_list(uk_state_t *s, uk_out_t *o)
 {
     s->nb = (uint8_t)uk_band_list(s->lo, s->hi, s->band, UK_LIST_MAX);
+    if (!s->band_4m) {   /* band-4m: listed only where the region's plan has it */
+        unsigned n = 0;
+        for (unsigned i = 0; i < s->nb; i++)
+            if (uk_bands[s->band[i]].lo != UK_4M_LO_HZ) s->band[n++] = s->band[i];
+        s->nb = (uint8_t)n;
+    }
     if (s->nb == 0) { o->act = UK_A_NONE; s->msg = UK_MSG_NONE; return; }
     s->row = 0;
     for (unsigned i = 0; i < s->nb; i++)
@@ -682,6 +689,8 @@ static int list_key(uk_state_t *s, unsigned k, int is_long, int a, uk_out_t *o)
 }
 
 __attribute__((weak)) uint8_t uk_step_top(void) { return 0; }
+__attribute__((weak)) int uk_pwr_watts(void) { return 0; }
+__attribute__((weak)) int32_t uk_pwr_next(int dir) { (void)dir; return 0; }
 
 int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v, int dir)
 {
@@ -695,6 +704,7 @@ int32_t uk_row_step(const uk_state_t *s, unsigned panel, unsigned row, int32_t v
     const int32_t top = uk_step_top();
     const int step_row = r->src == UK_SRC_PWR && r->ctl == UK_PWR_STEP;
     const int tune_row = r->src == UK_SRC_SET && r->ctl == UK_SET_TUNE_PWR;
+    if (step_row && uk_pwr_watts()) return dir != 0 ? uk_pwr_next(dir) : v;
     if (top > 0 && ((step_row && top < hi) || (tune_row && hi - top > lo))) {
         if (step_row) hi = top; else lo = hi - top;
         v = v < lo ? lo : v > hi ? hi : v;

@@ -315,11 +315,99 @@ static void case_reset_moved_v1(void)
     erase_fail = 0; n_erase = 0;
     CHECK(Pmr171Chan_ResetStore() == 1 && n_erase == 2 && erase_log[0] == tgt && erase_log[1] == old && cleared == 1);
 }
+/* stock-back: the copy in use goes last, so a failed erase of the other leaves it whole; the store is closed after
+ * either, so no save lands in an erased sector */
+static void case_erase_for_stock(void)
+{
+    const uint16_t id = 63, v = 6;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPutN(&id, &v, 1) == 0);
+    CHECK(Pmr171Store_Turn() == 0);              /* the other sector now holds the copy in use */
+    const unsigned used = chs2_used_sector(&cs);
+    CHECK(used == 1u || used == 2u);
+    const unsigned last = used == 1u ? CHANSTORE_SECTOR_A : CHANSTORE_SECTOR_B, first = used == 1u ? CHANSTORE_SECTOR_B : CHANSTORE_SECTOR_A;
+    const uint8_t* p = (const uint8_t*)(uintptr_t)(0x08000000u + last * CHANSTORE_SECTOR_SIZE);
+    ts.txrx_mode = TRX_MODE_TX; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() != 0 && n_erase == 0 && Pmr171Store_Up());   /* never in TX, and the store stays open */
+    ts.txrx_mode = TRX_MODE_RX;
+    erase_fail = 1u << first; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() != 0 && n_erase == 1 && erase_log[0] == first && p[0] != 0xFF);
+    CHECK(!Pmr171Store_Up() && Pmr171Store_SetPutN(&id, &v, 1) != 0);
+    erase_fail = 0; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() == 0 && n_erase == 2 && erase_log[0] == first && erase_log[1] == last);
+    n_prog = 0;
+    CHECK(!Pmr171Store_Up() && Pmr171Store_SetPutN(&id, &v, 1) != 0 && Pmr171Chan_PowerOff() == 1 && n_prog == 0);
+    for (uint32_t i = 0; i < CHANSTORE_SECTOR_SIZE; i++) if (p[i] != 0xFF) { CHECK(0); break; }
+}
+/* going back with the store kept, then OpenPMR again: sectors 12-13 as they were left, the stock's channels in 14
+ * changed meanwhile and something else in the old settings page. The start finds its settings and channel as saved,
+ * takes nothing from either and erases nothing. */
+static void case_back_from_stock(void)
+{
+    chan_record_t r;
+    rec_fill(&r, 0x33);
+    const uint16_t id = 63, v = 6;
+    uint16_t w = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetPutN(&id, &v, 1) == 0);
+    CHECK(wait_save(5, &r) == 0 && Pmr171Chan_PowerOff() == 1 && n_waiting == 0);      /* the yes's save */
+    static uint8_t was[2u * CHANSTORE_SECTOR_SIZE];
+    const uint8_t* const s12 = (const uint8_t*)(uintptr_t)WIN;
+    memcpy(was, s12, sizeof was);
+    uint8_t* s14 = (uint8_t*)(uintptr_t)CALIB_STORE_ADDR;
+    const uint32_t hz = 145500000u;
+    s14[0] = 1; memcpy(s14 + CALIB_CHANNEL_BASE + 0x18, &hz, 4);
+    v1_id = 63; v1_val = 999;
+    next_boot(); n_erase = 0; n_prog = 0;
+    CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && Pmr171Chan_NewStore() == 1);
+    CHECK(Pmr171Store_SetGet(63, &w) == 1 && w == 6 && chs2_get(&cs, 5) && !chs2_get(&cs, 0) && n_erase == 0 && n_prog == 0 && !memcmp(was, s12, sizeof was));
+}
+/* stock-back-4 (review 2, finding 4): the stock firmware erased or wrote over one of the two sectors meanwhile. OpenPMR
+ * opens the other, says in one line that it may be old, and makes the second copy again, so it is said once. With the
+ * copy the yes makes, the one left has all that was saved; without it (the USB stick) it is the older one. */
+static const uint8_t *sec_at(unsigned sec) { return (const uint8_t*)(uintptr_t)(0x08000000u + sec * CHANSTORE_SECTOR_SIZE); }
+static void hurt(unsigned sec, int how)
+{
+    uint8_t* p = (uint8_t*)(uintptr_t)(0x08000000u + sec * CHANSTORE_SECTOR_SIZE);
+    if (how == 0) memset(p, 0xFF, CHANSTORE_SECTOR_SIZE);
+    else for (unsigned i = 0; i < (how == 1 ? 4096u : (unsigned)CHANSTORE_SECTOR_SIZE); i++) p[i] = (uint8_t)(i * 7u + 1u);
+}
+static void case_back_one_gone(void)
+{
+    for (int k = 0; k < 12; k++) {
+        const int how = k % 3, in_use = k / 3 % 2, stick = k >= 6;   /* erased, its first 4 KB or all of it written over */
+        const uint16_t want = stick && in_use ? 6 : 7;
+        uint16_t v = 0;
+        memset((void*)(uintptr_t)WIN, 0xFF, 2u * CHANSTORE_SECTOR_SIZE);
+        next_boot();
+        CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && Pmr171Store_StartFull() == 0);   /* one copy, never two: nothing to say */
+        CHECK(Pmr171Store_SetPut(63, 6) == 0 && Pmr171Store_Turn() == 0);
+        if (stick) CHECK(Pmr171Store_Turn() == 0);           /* the very first copy left alone looks like a new store: not told */
+        CHECK(Pmr171Store_SetPut(63, 7) == 0);
+        if (!stick) CHECK(Pmr171Store_Turn() == 0);          /* the yes's */
+        next_boot();
+        CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && Pmr171Store_StartFull() == 0);   /* both there: found as it was */
+        hurt(cs.sector[in_use ? cs.active : 1 - cs.active], how);
+        next_boot();
+        CHECK(Pmr171Store_Open() == 0 && Pmr171Store_SetGet(63, &v) == 1 && v == want);
+        const char* n = Pmr171Chan_Note();
+        CHECK(n && strstr(n, "MAY BE OLD") && !strchr(n, '\n') && strlen(n) <= 32);
+        CHECK(Pmr171Store_StartFull() == 1 && Pmr171Store_Turn() == 0 && Pmr171Store_StartFull() == 0);
+        if (fails) { printf("  case %d\n", k); return; }
+        next_boot();
+        CHECK(Pmr171Store_Open() == 0 && Pmr171Chan_Note() == NULL && Pmr171Store_StartFull() == 0 && Pmr171Store_SetGet(63, &v) == 1 && v == want);
+    }
+    /* written over with the header left: not trusted at all */
+    uint8_t* p = (uint8_t*)(uintptr_t)sec_at(cs.sector[cs.active]);
+    memset(p + 64, 0x5A, 1024);
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0);
+    const char* n = Pmr171Chan_Note();
+    CHECK(n && strstr(n, "DAMAGED") && strstr(n, "TX OFF"));
+}
 /* review of #123: two good CHS1 copies (test.11 failed to erase its older one) and the move fails. Both
  * sectors are good, but only the newer copy is in use: the older one, the move's target, is erased first,
  * and a failed erase there stops with the newer channels whole. The newer copy is in sector 12, so
  * erasing every good sector in sector order would take it first. */
-static void case_reset_two_v1(void)
+static void two_v1(void)
 {
     static struct chanstore c1;
     chan_record_t r;
@@ -338,6 +426,22 @@ static void case_reset_two_v1(void)
     CHECK(Pmr171Store_Open() != 0 && Pmr171Chan_Closed() == 0 && cs.v1 == 0 && cs.active < 0);
     prog_fail = 0;
     CHECK(chs2_good_sectors(&cs) == 3u && chs2_used_sector(&cs) == 1u && Pmr171Chan_ResetOffer() == 3);
+}
+/* the same store on the way back to the stock, the erase asked for: the copy in use last here too */
+static void case_erase_for_stock_v1(void)
+{
+    two_v1();
+    const uint8_t* const sa = (const uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);
+    erase_fail = 1u << CHANSTORE_SECTOR_B; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() != 0 && n_erase == 1 && erase_log[0] == CHANSTORE_SECTOR_B && sa[0] != 0xFF);
+    erase_fail = 0; n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() == 0 && n_erase == 2 && erase_log[0] == CHANSTORE_SECTOR_B
+          && erase_log[1] == CHANSTORE_SECTOR_A);
+}
+static void case_reset_two_v1(void)
+{
+    two_v1();
+    const uint8_t* const sa = (const uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_A * CHANSTORE_SECTOR_SIZE);
     erase_fail = 1u << CHANSTORE_SECTOR_B; erased = 0; n_erase = 0;
     CHECK(Pmr171Chan_ResetStore() == 0 && n_erase == 1 && erase_log[0] == CHANSTORE_SECTOR_B && sa[0] != 0xFF);
     erase_fail = 0; n_erase = 0;
@@ -495,6 +599,21 @@ static void case_reset_damaged(void)
     CHECK(Pmr171Chan_ResetOffer() == 4);             /* store-next-4: its confirm says the good copy is kept */
     CHECK(Pmr171Chan_ResetStore() == 1 && erased == 1u << a && po[0] != 0xFF && pa[0] == 0xFF);
 }
+/* the way back to the stock over a damaged store: the good copy beside, in sector 12, is erased last */
+static void case_erase_for_stock_damaged(void)
+{
+    static struct chs2 t;
+    const uint16_t id = 63, v = 5;
+    CHECK(Pmr171Store_Open() == 0);
+    while (cs.sector[cs.active] != CHANSTORE_SECTOR_A && !fails) CHECK(Pmr171Store_Turn() == 0);
+    CHECK(chs2_open(&t, &flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B, CHANSTORE_MODEL_PMR171) == CHS_OK);
+    CHECK(chs2_turn(&t, true) == CHS_OK && t.sector[t.active] == CHANSTORE_SECTOR_B && chs2_set_put(&t, &id, &v, 1, true) == CHS_OK);
+    ((uint8_t*)(uintptr_t)(0x08000000u + CHANSTORE_SECTOR_B * CHANSTORE_SECTOR_SIZE))[28] ^= 1;
+    next_boot();
+    CHECK(Pmr171Store_Open() != 0 && chs2_used_sector(&cs) == 0u && chs2_good_sectors(&cs) == 1u);
+    n_erase = 0;
+    CHECK(Pmr171Chan_EraseForStock() == 0 && n_erase == 2 && erase_log[0] == CHANSTORE_SECTOR_B && erase_log[1] == CHANSTORE_SECTOR_A);
+}
 /* store-next-5 (review-store-fixes F1): the good copy beside is the older build's, as on every updated radio until our first
  * copy: Reset store keeps it, but goes back to before the move, so the confirm says so (offer 5) */
 static void case_reset_damaged_older(void)
@@ -623,6 +742,7 @@ static void case_old_erase_cut(void)
     CHECK(!memcmp(&r, &back, sizeof r));
     Pmr171Store_Diag(&sector, &used, &all);
     CHECK(sector == (in_use | old << 8));
+    CHECK(Pmr171Store_StartFull() == 1 && Pmr171Store_Turn() == 0 && Pmr171Store_StartFull() == 0);   /* stock-back-4: two copies again */
 }
 /* store-next (review-366 L4): a wait for the bank that ran out during the open looks like no store: not opened, nothing
  * moved over it, no Reset store */
@@ -699,6 +819,11 @@ static const struct { const char* name; void (*fn)(void); } cases[] = {
     { "fix-123-1 1: not moved: failed target first, test.11's channels kept", case_reset_moved_v1 },
     { "fix-123-1 2: a save after not moved ends the offer", case_reset_moved_then_saved },
     { "review of #123: two CHS1 copies, the one in use erased last", case_reset_two_v1 },
+    { "back to the stock: the store erased, the copy in use last, then closed", case_erase_for_stock },
+    { "back to the stock over a damaged store: the good copy erased last", case_erase_for_stock_damaged },
+    { "back to the stock over two CHS1 copies: the one in use erased last", case_erase_for_stock_v1 },
+    { "back from the stock with the store kept: found as it was", case_back_from_stock },
+    { "back from the stock, one of the two copies gone: said once, and made again", case_back_one_gone },
     { "store-next-3: an older build's cut copy passed over, no note", case_old_cut_copy },
     { "layout-11: old settings gone under the image: said once", case_old_settings_lost },
     { "fix-123-1 4: id 170 holds several settings: none named", case_lost_shared_id },

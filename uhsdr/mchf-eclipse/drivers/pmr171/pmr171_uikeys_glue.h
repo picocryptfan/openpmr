@@ -52,11 +52,14 @@ const char *Pmr171UiKeys_HeldNote(void);       /* a note that waited, once the m
 bool Pmr171UiKeys_Covers(void);
 void Pmr171UiKeys_Redraw(void);   /* screens-fix: an open panel drawn again whole (after a note over it) */
 void Pmr171UiKeys_SetStep(unsigned i);   /* SET's step row: uk_steps index */
+void Pmr171UiKeys_Yield(void);           /* the update's question comes up: what draws by itself under it closes */
 void Pmr171UiKeys_Uncover(void);         /* the main view drawn again whole, a part a main-loop pass (linked-off-2) */
 void Pmr171UiKeys_UncoverClear(uint16_t x, uint16_t w);   /* the same after a clear of columns x..x+w, a band a pass; hidden till then */
 int Pmr171UiKeys_Uncovering(void);       /* a staged uncover not yet done (int: ui_spectrum.c declares it so) */
 /* The key line: a message, or NULL and the pairs. */
 void Pmr171UiKeys_Stays(uint32_t hz);   /* fix-359-2: the note that a picked mode keeps the dial */
+void Pmr171UiKeys_PowerNote(void);   /* watts-screen: the power just set is under the SWR trip's or an auto tune's limit */
+int Pmr171UiKeys_PowerKey(void);     /* watts-screen: the POWER key in watts; 0 in steps, nothing done */
 const char* Pmr171UiKeys_Message(void);
 /* fix-364c: with a panel open, s (copied; a line break read as a space) is its note, on the key hints' line for 5 s or till
  * the next key: true. No panel: false, the caller shows it. */
@@ -81,6 +84,7 @@ void Pmr171UiKeys_Kbd(bool key, uint8_t row, uint8_t slot);
 /* The key a screen has now is a USB keyboard's: it stops a send, and starts none (FT8's CQ, the SWR sweep, the CW
  * beacon's row): on the keyboard only TAB and ALT+F1-F5 transmit (pmr171_usbkbd_glue.c). */
 #define PMR171_KBD_NO_TX "Only the radio's own keys start this"
+int Pmr171UiKeys_KeyLink(void);         /* the key a screen has is an app's KEY: what it starts ends with that app (Pmr171Oproto_KeyPort) */
 int Pmr171UiKeys_KbdNoTx(void);   /* 1 or 0; not bool: UHSDR's is an int, <stdbool.h>'s (pmr171_js8_ui.c) is not */
 bool Pmr171UiKeys_TextOpen(void);  /* an input screen that takes text is up: the typed frequency, a JS8 message, or an apps screen's entry */
 void Pmr171UiKeys_Char(char c);    /* a USB keyboard's character into it; '\b' deletes */
@@ -88,6 +92,7 @@ bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr
 int32_t Pmr171UiKeys_XitHz(void);                    /* dead-keys: R/X's XIT in Hz, 0 unless picked */
 void Pmr171UiKeys_RxText(char* buf, size_t n);        /* dead-keys: "RIT +120", "XIT -200" or "" */
 void Pmr171UiKeys_SetXit(int16_t steps);              /* cat-fill: CAT's XIT, 20 Hz steps */
+const char* Pmr171UiKeys_PwrText(char* t, size_t n);  /* watts-screen: the power's words, the same on every screen; NULL in steps */
 void Pmr171UiKeys_SetRit(int16_t steps);              /* dead-keys: CAT's RIT, 20 Hz steps */
 
 #endif

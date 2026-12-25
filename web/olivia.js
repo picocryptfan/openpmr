@@ -57,7 +57,7 @@
   // Sending: TEXT_SEND target 4 keys one burst with the text in the pair and centre set for receive. The radio
   // takes a burst's text whole, so more text while one is on air is BUSY (room 0).
   const D = root.OprotoDecoders || require('./decoders.js');
-  const TARGET = 4, ROOM = 255, LEAD = 1, RATE = 8000, TOT_LABEL = 'TOT-TIMER', TOT_MAX = 60;
+  const TARGET = 4, ROOM = 255, LEAD = 1, RATE = 8000, TOT_LABEL = 'TOT-TIMER', TOT_MAX = 60, TOT_LONG = { 62: 120, 63: 180, 64: 300, 65: 600 };
   // a burst's seconds on air for the pair and the number of characters, as the sender counts its 8 kHz samples
   // (firmware/olivia ol_tx_total): one nul block, the text's blocks (a character per bit of the symbol), one
   // more block, and half a symbol; 0 for no text
@@ -68,8 +68,9 @@
     return ((LEAD + Math.ceil(chars / bits) + 1) * spb + 1) * symsep / RATE;
   }
   const minSec = s => { s = Math.round(s); return s < 60 ? s + ' s' : Math.floor(s / 60) + ' min ' + (s % 60) + ' s'; };
-  // the TX timer's setting (40-60 s, above 60 off) as seconds, 0 for off or unknown
-  const totSeconds = v => (Number.isInteger(v) && v > 0 && v <= TOT_MAX ? v : 0);
+  // the TX timer's setting as seconds, as the radio's txpr_tot_s: 40-60 s, 61 off, 62 to 65 2, 3, 5 and 10 min; 0 for
+  // off or unknown. The one place the app turns that value into a time
+  const totSeconds = v => (Number.isInteger(v) && v > 0 && v <= TOT_MAX ? v : TOT_LONG[v] || 0);
   // by its stable id (0x4000 + store id 437, the settings table's "TX timer"), or by UHSDR's old label on older builds
   const TOT_ID = 0x4000 + 437;
   const findTot = items => items.find(x => x.kind !== 0 && x.item === TOT_ID)
@@ -79,7 +80,7 @@
     if (!(chars > 0)) return '';
     const s = airTime(pair, chars);
     const line = 'About ' + minSec(s) + ' on air in ' + pairName(pair) + ' for ' + chars + (chars === 1 ? ' character.' : ' characters.');
-    if (tot > 0 && s > tot) return line + ' Warning: the TX timer (' + tot + ' s) ends TX first and the rest is not sent. Shorten the text, pick a faster pair, or turn the TX timer off.';
+    if (tot > 0 && s > tot) return line + ' Warning: the TX timer (' + (tot > TOT_MAX ? tot / 60 + ' min' : tot + ' s') + ') ends TX first and the rest is not sent. Shorten the text, pick a faster pair, or set the TX timer longer or off.';
     return line;
   }
   // the send box's state by the RTTY and PSK box's rules (decoders.js TextSend: the echo is only what the radio

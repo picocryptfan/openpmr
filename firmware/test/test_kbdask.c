@@ -98,10 +98,11 @@ static bool key_in(uint8_t key, uint32_t began, bool hold, uint32_t now) { (void
 /* ---- the key queue and its rules, from pmr171_uikeys_glue.c ---- */
 #define mv_key_t int
 #include KA_QUEUE
-static int got_n, got_kbd, got_long;       /* the keys a screen was given */
+static int got_n, got_kbd, got_long, got_link;   /* the keys a screen was given */
 static unsigned got_k; static int got_a;
 static struct { const char *msg; } st;
 static bool tx_watch(uint32_t dt, bool key) { (void)dt; (void)key; return false; }
+static bool Pmr171WsprTx_PanelKey(unsigned k, bool l, bool up) { (void)k; (void)l; (void)up; return false; }
 static bool Pmr171Js8_PanelKey(unsigned k, bool l, bool up) { (void)k; (void)l; (void)up; return false; }
 static bool Pmr171UiModes_Up(void) { return false; }
 static bool apps_up(void) { return q_up == Q_RESET; }
@@ -111,7 +112,7 @@ static void screens(unsigned k, bool l, int a, uint8_t row, uint8_t slot)
     (void)row;
     if (q_up == Q_RESET) { answer(k == UK_LR && !l && a > 0); return; }    /* pmr171_uiapps_glue.c: a short RIGHT yes, any other key no */
     if (q_up == Q_BOARD) { answer(k == UK_MENU || k == UK_ENC); return; }  /* the board question: MENU gives the answer picked; "no" is any other key, which moves the pick */
-    got_n++; got_kbd += kbd_now || slot != 0u; got_long += l; got_k = k; got_a = a;
+    got_n++; got_kbd += kbd_now || slot != 0u; got_long += l; got_link += Pmr171UiKeys_KeyLink(); got_k = k; got_a = a;
 }
 static void queue_poll(void)
 {
@@ -160,7 +161,7 @@ bool Pmr171UiApps_TextOpen(void);
 #undef s
 
 static void pass(int ms) { for (; ms > 0; ms -= 10) { now_ms += 10; (void)Pmr171UsbKbd_Poll(); (void)Pmr171Keys_Scan(NULL); queue_poll(); } }
-static void zero(void) { yes = no = got_n = got_kbd = got_long = typed = 0; }
+static void zero(void) { yes = no = got_n = got_kbd = got_long = got_link = typed = 0; }
 static void start(void)
 {
     q_up = Q_NONE; front = 0; kb_in = false; dbl_codes = 0; memset(&kb, 0, sizeof kb); pass(200);
@@ -351,6 +352,18 @@ static void covered(void)
     }
 }
 
+/* 6a of review-tx-mends: a screen can tell an app's key from the radio's own (a WSPR beacon an app's key starts ends with the app) */
+static void apps_key(void)
+{
+    start();
+    Pmr171UiKeys_FromLink(true); push(UK_MENU, 0, 0); Pmr171UiKeys_FromLink(false); queue_poll();
+    CHECK(got_n == 1 && got_link == 1, "an app's key: %d given, %d as an app's", got_n, got_link);
+    zero(); push(UK_MENU, 0, 0); queue_poll();
+    CHECK(got_n == 1 && got_link == 0, "the radio's own after it: %d given, %d as an app's", got_n, got_link);
+    zero(); push(UK_MENU, 0, 0); Pmr171UiKeys_FromLink(true); push(UK_MENU, 0, 0); Pmr171UiKeys_FromLink(false); push(UK_MENU, 0, 0); queue_poll();
+    CHECK(got_n == 3 && got_link == 1, "one of three in one pass: %d given, %d as an app's", got_n, got_link);
+}
+
 int main(void)
 {
     keys_init(&km_state); keys_held_init(&km_held);
@@ -362,6 +375,7 @@ int main(void)
     pulled();
     plugged();
     covered();
+    apps_key();
     printf("kbdask: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

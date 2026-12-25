@@ -8,8 +8,24 @@
 #define main digsend_main
 enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };   /* freedv_uhsdr.h (freedv-tail) */
 #define FDV_TAIL_REST 8
+#include <stddef.h>
+#include <string.h>
+/* what a key-up clears, and how often (once()) */
+static struct { const void *p; unsigned n; } wiped[64];
+static unsigned wipes, wiping;
+static void *wipe(void *p, int v, size_t n)
+{
+    unsigned i = 0;
+    while (wiping && i < wipes && wiped[i].p != p) i++;
+    if (wiping && i == wipes && wipes < 64u) wiped[wipes++].p = p;
+    if (wiping && i < 64u) wiped[i].n++;
+    return memset(p, v, n);
+}
+#define memset wipe
 #include "test_digsend.c"
 #undef main
+#include "txcarrier.h"
+#include "txswitch.h"
 #include "freedv_api.h"
 #include "pmr171_fdv_cb.h"
 #undef I                          /* complex.h's, by way of the codec */
@@ -531,6 +547,7 @@ static void variable(void)
 }
 
 /* --- FreeDV 700D: the codec's own test frames through the radio's branch, and read back in noise --- */
+#define FDV_RUNS 20                 /* runs of noise read together: one alone moves by as much as the limiter does (docs/reports/fdv-mend.md) */
 static float fdv_run(float ceiling, double noise, double *top, double *rms, double *wide, int *synced)
 {
     static float Z[2][LEN];
@@ -540,8 +557,6 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
     struct freedv *f = freedv_open(FREEDV_MODE_700D), *g = freedv_open(FREEDV_MODE_700D);
     if (!f || !g) abort();
     freedv_set_test_frames(f, 1);
-    freedv_set_test_frames(g, 1);
-    freedv_set_squelch_en(g, 0);
     const int nm = freedv_get_n_nom_modem_samples(f);
     COMP iq[nm];
     short sp[freedv_get_n_speech_samples(f) + 4], out[freedv_get_n_max_modem_samples(g) + 4], in[freedv_get_n_max_modem_samples(g)];
@@ -568,7 +583,12 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
     for (int j = 0; j < W; j++) { all += sum[j]; if ((j <= W / 2 ? j : W - j) * 48000.0 / W > 3500) w += sum[j]; }
     *wide = 10 * log10(w / all + 1e-20);
     *synced = 0;
-    uint32_t r = 99;
+    long wrong = 0, bits = 0;
+    for (int run = 0; run < (noise > 0 ? FDV_RUNS : 1); run++) {
+    if (run) { freedv_close(g); g = freedv_open(FREEDV_MODE_700D); if (!g) abort(); }
+    freedv_set_test_frames(g, 1);
+    freedv_set_squelch_en(g, 0);
+    uint32_t r = 99u + 7919u * (uint32_t)run;
     for (int at = 3; ; ) {                                     /* the receiver: every sixth sample, noise added */
         const int n = freedv_nin(g);
         if (at + n * 6 >= LEN) break;
@@ -580,7 +600,10 @@ static float fdv_run(float ceiling, double noise, double *top, double *rms, doub
         (void)freedv_rx(g, out, in);
         *synced += freedv_get_sync(g) != 0;
     }
-    const float ber = (float)freedv_get_total_bit_errors(g) / (float)(freedv_get_total_bits(g) ? freedv_get_total_bits(g) : 1);
+    wrong += freedv_get_total_bit_errors(g);
+    bits += freedv_get_total_bits(g);
+    }
+    const float ber = (float)wrong / (float)(bits ? bits : 1);
     freedv_close(f);
     freedv_close(g);
     Pmr171FdvCb_Set(NULL);
@@ -604,8 +627,73 @@ static void freedv(void)
         int q;
         const float low = fdv_run(OPEN, noise[n] * t[0] / CEIL, &z[0], &z[1], &z[2], &q);
         if (verbose) printf("              open at the held one's peak: bits wrong %.4f\n", low);
-        CHECK(s[1] >= s[0] - 1 && s[0] > 5 && (n ? h < low : h == 0), "FreeDV in noise %.1f: %.4f of the bits wrong, %.4f at a drive as much lower; in step %d and %d", noise[n], h, low, s[1], s[0]);
+        /* in noise the bits of all runs together; the frames in step only where there is none */
+        CHECK(s[0] > 5 && (n ? h < low : h == 0 && s[1] >= s[0] - 1), "FreeDV in noise %.1f: %.4f of the bits wrong, %.4f at a drive as much lower; in step %d and %d", noise[n], h, low, s[1], s[0]);
     }
+}
+
+/* batch-12: joined from branches that each cleared their own at a key-up: now every filter once, FM's low-pass among them */
+static unsigned wiped_n(const void *p) { for (unsigned i = 0; i < wipes; i++) if (wiped[i].p == p) return wiped[i].n; return 0; }
+static void once(void)
+{
+    wiping = 1;
+    TxProcessor_PrepareRun();
+    wiping = 0;
+    CHECK(wiped_n(fm_lpf.pState) == 1 && wiped_n(iir_tx_state) == 1 && wiped_n(Fir_Tx_Hilbert_I.pState) == 1 && wiped_n(Fir_Tx_Hilbert_Q.pState) == 1,
+          "a key-up clears FM's low-pass %u times, the voice filter %u", wiped_n(fm_lpf.pState), wiped_n(iir_tx_state));
+    for (unsigned i = 0; i < wipes; i++) CHECK(wiped[i].n == 1, "a key-up clears one filter %u times", wiped[i].n);
+}
+
+/* #318: narrow FM on 10 m from the mic takes the IF path on the PMR-171, where the I and Q made here are what goes out.
+ * So the mic's own samples have to be in them: how far a 1 kHz tone into the mic swings them, Hz, read off the I and Q */
+static double mic_swing(uint8_t from, double mic_amp, double usb_amp)
+{
+    double re = 0, im = 0;
+    float last_i = 0, last_q = 0;
+    mode_to(3);
+    fm_wide = 0;
+    ts.tx_audio_source = from;
+    ads.fm_conf.tone_burst_active = false;
+    ads.fm_conf.subaudible_tone_gen_freq = 0;
+    key_up(-1, 0);
+    for (int b = 0; b < 600; b++) {
+        AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
+        IqSample_t dst[IQ_BLOCK_SIZE];
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+            const double v = sin(2 * M_PI * (b * IQ_BLOCK_SIZE + j) / 48);
+            mic[j].l = mic[j].r = (int32_t)(mic_amp * v / 12.5 * 2147483000.0);
+            for (int ch = 0; ch < 2; ch++) audio_out_put_buffer((int16_t)(usb_amp * v * 32000));
+        }
+        TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, b < MUTE);
+        if (from != TX_AUDIO_DIG) out_buffer_tail = (uint16_t)((out_buffer_tail + 64) % USB_AUDIO_OUT_BUF_SIZE);
+        for (int j = 0; j < IQ_BLOCK_SIZE; j++) {
+            const float i = (float)dst[j].l, q = (float)dst[j].r;
+            if (b >= 300) {                 /* the last 200 ms: 200 whole turns of the tone */
+                const double hz = remainder(atan2(i, q) - atan2(last_i, last_q) - 2 * M_PI * AudioDriver_GetTranslateFreq() / 48000, 2 * M_PI) * 48000 / (2 * M_PI);
+                const double w = 2 * M_PI * (b * IQ_BLOCK_SIZE + j) / 48;
+                re += hz * cos(w); im += hz * sin(w);
+            }
+            last_i = i; last_q = q;
+        }
+    }
+    return 2 * hypot(re, im) / (300 * IQ_BLOCK_SIZE);
+}
+static void ten_metres(void)
+{
+    static const uint32_t dial[] = { 28000000u, 28500000u, 29600000u, 29699999u };
+    for (unsigned k = 0; k < 4; k++) {
+        const txc_in_t in = { .dial_hz = dial[k], .mode = TXC_FM, .fm_hi_hz = txsw_fm_hi_hz(TXSW_PMR171) };
+        CHECK(!txc_fm_hi(&in), "%u Hz: the mic's narrow FM by the BK4819, past the I and Q", (unsigned)dial[k]);
+    }
+    const txc_in_t six = { .dial_hz = 50000000u, .mode = TXC_FM, .fm_hi_hz = txsw_fm_hi_hz(TXSW_PMR171) };
+    CHECK(txc_fm_hi(&six), "6 m: the mic's narrow FM not by the BK4819");
+    tx_voice_ceiling = CEIL;
+    const double loud = mic_swing(TX_AUDIO_MIC, 1, 0), soft = mic_swing(TX_AUDIO_MIC, 0.1, 0), half = mic_swing(TX_AUDIO_MIC, 0.05, 0);
+    const double none = mic_swing(TX_AUDIO_MIC, 0, 1), usb = mic_swing(TX_AUDIO_DIG, 1, 0);
+    if (verbose) printf("narrow FM, 1 kHz into the mic: %.0f Hz loud, %.1f at a tenth, %.1f at a twentieth; a silent mic %.2f, USB sound %.2f\n", loud, soft, half, none, usb);
+    CHECK(loud > 1000 && loud < 2500, "a loud mic swings it %.0f Hz", loud);
+    CHECK(soft > 20 && fabs(soft / half - 2) < 0.1, "a quiet mic %.1f Hz, half of it %.1f", soft, half);
+    CHECK(none < 1 && usb < 1, "a silent mic with sound on USB %.2f Hz, a silent USB with sound in the mic %.2f", none, usb);
 }
 
 int main(int argc, char **argv)
@@ -618,6 +706,8 @@ int main(int argc, char **argv)
     ptt();
     rest();
     fm_keyup();
+    ten_metres();
+    once();     /* after a real key-up: the Hilbert pair and FreeDV have their own state by now */
     start();
     if (argc > 1 && strchr(argv[1], 'r')) { printf("voicelim -r: %d checks, %d failed\n", checks, fails); return fails != 0; }
     who();

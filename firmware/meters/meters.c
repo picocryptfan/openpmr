@@ -12,7 +12,7 @@ static const meters_board_t rows[] = {
      * -2 % to +4 %), not checked on a second radio yet */
     { METERS_PMR171, METERS_ANY_VARIANT, 1, { 1, 3, 1, 9, 3, 1, 3, 2 },
       2500, 210, 2000, 10000, 3435, -40, 125, 25, 14.0f,
-      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
+      { METERS_LIMIT_X100, 0 }, 0, 62u, 0.343f, 0.002125f, 100u },   /* V/UHF's factor not known (stock-meter.md: its own k, not traced); not measured on this model */
 };
 
 __attribute__((used)) float pmr171_meter_curve_live[3];   /* meter-fit-4: read over SWD (meters.h); used: only written here, so LTO would drop it (review of #198, 20 Dec) */
@@ -92,6 +92,18 @@ void meters_power(const meters_board_t *b, float fwd_avg, float rev_avg,
                   meters_power_t *p)
 {
     meters_power_scaled(b, fwd_avg, rev_avg, sensor_null, coupling, fwd_scale, METERS_SCALE_DEFAULT, p);
+}
+
+bool meters_fwd_none(const meters_board_t *b, float fwd_count)
+{
+    return fwd_count < (float)b->fwd_none_count;   /* at rest 45 to 68 on two radios; 100 is about 0.18 W on the curve */
+}
+
+bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count)
+{
+    float w, dbm;
+    power_from_adc(b, rev_count, (float)((sensor_null - 100.0) / 1000.0), 0.0f, &w, &dbm);
+    return w >= METERS_REV_FAULT_W;
 }
 
 void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
@@ -181,6 +193,21 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
         const float v = b->fwd_curve_a + b->fwd_curve_b * n;
         p->shown_w = v * v * (meter_scale / 100.0f);
     }
+}
+
+float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w)
+{
+    meters_power_t p = { 0 };
+    uint16_t lo = 0, hi = 4095;     /* forward never falls as its count rises */
+    if (b == NULL || !(b->fwd_curve_a > 0.0f))
+        return 0.0f;
+    while (lo < hi) {
+        const uint16_t mid = (uint16_t)((lo + hi) / 2u);
+        meters_power(b, mid, 0.0f, sensor_null, 100, fwd_trim, &p);
+        if (p.fwd_x1_w >= x1_w) hi = mid; else lo = (uint16_t)(mid + 1u);
+    }
+    meters_power(b, lo, 0.0f, sensor_null, 100, fwd_trim, &p);
+    return p.fwd_x1_w >= x1_w ? p.shown_w : 0.0f;
 }
 
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config)

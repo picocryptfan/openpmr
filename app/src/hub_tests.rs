@@ -117,6 +117,7 @@ impl Radio {
                     }
                     Some((t::JS8_TX, vec![self.js8, 0, 0, 0, self.auto << 1, 0xE8, 3, 0, 0]))
                 }
+                t::WSPR_CTL => Some((t::WSPR_STATE, [vec![(p[0] != 0) as u8], vec![0; 24]].concat())),
                 t::SSTV_SEND => Some((t::SSTV_TX, vec![if p[0] != 0 { 1 } else { 4 }, p[1], 0, 0, 0, 0, 0, 0])),
                 t::TEXT_SEND => Some((0x52, vec![p[0], 20, (p.len() - 2) as u8, 0, 200, 0])),
                 t::PTT if p[0] != 0 && self.latched => None,
@@ -931,12 +932,13 @@ fn an_idle_rigctld_link_queues_no_meters() {
     assert_eq!(lock(&l.link.mine).as_ref().unwrap().rx.try_iter().count(), 0);
 }
 
-/// Every send a client can start: FT8, a JS8 message, JS8's automatic replies, SSTV, CW and RTTY text.
+/// Every send a client can start: FT8, a JS8 message, JS8's automatic replies, SSTV, WSPR beacons, CW and RTTY text.
 const SENDS: &[(u8, &[u8])] = &[
     (t::FT8_SEND, &[1, 0, 0xE8, 3]),
     (t::JS8_SEND, &[1, 0xE8, 3, b'H', b'I']),
     (t::JS8_SEND, &[4, 0x7F, 0]),
     (t::SSTV_SEND, &[1, 8]),
+    (t::WSPR_CTL, &[1, 10, 2, 10, 0, 0, 0]),
     (t::TEXT_SEND, &[1, 1, b'C', b'Q']),
     (t::TEXT_SEND, &[2, 1, b'C', b'Q']),
 ];
@@ -947,6 +949,7 @@ fn ends() -> Vec<(u8, Vec<u8>)> {
         (t::JS8_SEND, vec![0, 0, 0]),
         (t::JS8_SEND, vec![4, 0, 0]),
         (t::SSTV_SEND, vec![0, 0]),
+        (t::WSPR_CTL, vec![0; 7]),
         (t::TEXT_SEND, vec![1, 2]),
         (t::TEXT_SEND, vec![2, 2]),
     ];
@@ -1065,7 +1068,7 @@ fn any_client_stops_a_guests_sends_with_no_lend() {
     let other = Got::attach(&hub, Role::Remote);
     let stops: &[(u8, &[u8])] = &[
         (t::PTT, &[0]), (t::TUNER_CTL, &[0]), (t::SCAN_CTL, &[0, 0, 0]), (t::SAT_CTL, &[0; 23]), (t::FT8_SEND, &[0, 0, 0, 0]),
-        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]),
+        (t::JS8_SEND, &[0, 0, 0]), (t::SSTV_SEND, &[0, 0]), (t::WSPR_CTL, &[0; 7]), (t::TEXT_SEND, &[1, 2]), (t::TEXT_SEND, &[4, 2]),
     ];
     lock(&hub.inner).holder = Some(Holder::Remote(99));   // some other guest has the lend
     for c in [&page, &other] {
@@ -1595,4 +1598,28 @@ fn a_guest_whose_grant_crosses_the_pages_take_is_told_it_has_none() {
     assert_eq!(a.last(t::ACCESS).map(|f| (f.seq, f.payload)), Some((5, vec![LISTEN, REASON_OTHER])));
     assert_eq!(page.last(t::ACCESS).map(|f| (f.seq, f.payload[0])), Some((6, CONTROL)));
     assert!(!hub.has_control(a.id) && hub.has_control(page.id));
+}
+
+/// watts-app: STATE as each firmware sends it: the step, the watts set and the watts in use, whatever follows them.
+#[test]
+fn state_with_watts() {
+    let mut p = vec![0u8; 14];
+    p[..4].copy_from_slice(&14_200_000u32.to_le_bytes());
+    p[4..8].copy_from_slice(&14_200_000u32.to_le_bytes());
+    let read = |p: &[u8]| state_answer(p).map(|a| (a.power_step, a.power_dw, a.drive_dw)).ok();
+    assert_eq!(read(&p), Some((None, None, None))); // no steps, no watts
+    p[12] = 50;
+    p.extend([10, 0, 0, 0, 0, 30, 25]);
+    assert_eq!(read(&p), Some((Some(10), Some(50), None))); // before watts-app
+    p.extend([48, 1, 145, 0]);
+    assert_eq!(read(&p), Some((Some(10), Some(50), Some(304))));
+    p.extend([13, 0, 24, 0]);
+    assert_eq!(read(&p), Some((Some(10), Some(50), Some(304)))); // the two limits after them
+    p[9] = 0x49; // watts-join: "about" (0x40) beside transmitting and TX lock: the flags pass as sent, the watts the same
+    assert_eq!(state_answer(&p).ok().and_then(|a| a.flags), Some(0x49));
+    assert_eq!(read(&p), Some((Some(10), Some(50), Some(304))));
+    p[12] = 0;
+    p[21..23].fill(0);
+    assert_eq!(read(&p), Some((Some(10), None, None))); // 0: a step set, the watts not known
+    assert_eq!(state_set(&SetFields { power_dw: Some(50), ..Default::default() }), [0x10, 50, 0]); // and 5 W set
 }

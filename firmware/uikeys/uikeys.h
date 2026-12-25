@@ -100,6 +100,7 @@ unsigned uk_menu_key(unsigned key, int is_long, int arg, int *d);
 
 typedef struct { const char *name; uint32_t hz, lo, hi; } uk_band_t;
 extern const uk_band_t uk_bands[];
+#define UK_4M_LO_HZ 70000000u   /* 4 m's row in uk_bands */
 extern const unsigned uk_band_count;
 /* The bands whose edges lie inside [lo, hi] (the model's tuning limits): their indexes
  * into idx, at most max; returns the count. */
@@ -157,7 +158,6 @@ enum uk_rxo_ctl { UK_RXO_RIT = 0, UK_RXO_XIT };
 enum uk_set_ctl { UK_SET_LINE_OUT = 0, UK_SET_BURST, UK_SET_USB_FMT, UK_SET_LINE_IN,
     UK_SET_WATT, UK_SET_TX_RANGE, UK_SET_TUNE_PWR,   /* keys-ind: the PA panel's */
     UK_SET_SWR_TRIP, UK_SET_TX_TIMER, UK_SET_PA_TEMP, UK_SET_ATU, UK_SET_ATU_AUTO, UK_SET_ATU_ACCEPT,   /* menus-fix: the PA panel's too */
-    UK_SET_LOW_POWER,   /* tuner-floor: the PA panel's too */
     UK_SETS };
 unsigned uk_set_key(unsigned ctl);   /* the config id, 0 for none */
 /* R/X (dead-keys): RIT, XIT or off, the stock's R/X press; the two offsets kept apart (the stock's
@@ -172,6 +172,10 @@ int16_t  uk_rx_hz(int32_t hz);                   /* to the nearest 20 Hz, held t
 int16_t  uk_rx_rit_steps(const uk_rx_t *r);      /* UHSDR's ts.rit_value (20 Hz steps): 0 unless RIT is picked */
 int32_t  uk_rx_xit_hz(const uk_rx_t *r);         /* the TX shift in Hz: 0 unless XIT is picked */
 void     uk_rx_text(const uk_rx_t *r, char *buf, size_t n);   /* "RIT +120", "XIT -200", "" when off */
+/* watts-screen: the power row in watts ("Power set by": Watts, and the band has watts): uk_pwr_watts 1, and a turn's
+ * value is uk_pwr_next's figure, 0.1 W, 0 for no stop that way; the glue sets it and loads what the radio took. */
+int uk_pwr_watts(void);
+int32_t uk_pwr_next(int dir);
 /* UK_SRC_PWR rows: the TX power step 1-25 (docs/reports/power-steps.md), read with
  * RadioManagement_PowerStepSet and set with RadioManagement_SetPowerStep, the setter the
  * link's STATE_SET uses: every TX rule and protection applies as to a change from the app. */
@@ -304,6 +308,7 @@ unsigned uk_over_mode(unsigned key, int is_long);   /* menus: the key as a mode'
 typedef struct {
     uint8_t screen, step, panel, row, asleep, bar_always, entry_on;
     uint8_t nb, band[UK_LIST_MAX];  /* the band list shown: indexes into uk_bands */
+    uint8_t band_4m;                /* 1: the region's plan has 4 m, so the band list shows it (the glue sets it) */
     char entry[UK_ENTRY_MAX + 2];
     uint32_t bar_ms;                /* the key line's time left */
     uint32_t lo, hi;                /* tuning limits */

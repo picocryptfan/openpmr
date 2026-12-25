@@ -26,7 +26,12 @@ uint32_t Pmr171Fault_BootFaults(void);
 int Pmr171Fault_StartCount(uint32_t rcc_rsr) __attribute__((noinline));   /* its call stays in the image: tools/check-romtab.py */
 void Pmr171Fault_LoopRan(uint32_t ms);
 void Pmr171Fault_StartsClear(void);
-/* 1: the rescue started the radio by itself, with nobody there: no key-up until this start has finished. */
+/* PMR171_HELD_RESCUE: the rescue started the radio by itself, with nobody there: no key-up until this start has finished.
+ * PMR171_HELD_IMAGE (join-6): the image's last word (pmr171_image_end, the linker script) isn't there, so a write of it
+ * stopped part-way, by a USB stick, which nothing else checks: no key-up at all with this image. What it can't see is a
+ * spot before the end that was written wrong. 0: neither. */
+#define PMR171_IMAGE_LAST 0xDEADBEEFu
+enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2 };
 int Pmr171Fault_TxHeld(void);
 /* How the start before ended (DIAG section 0's last word): anything else, a fault, the watchdog, or the rescue in between. */
 enum { PMR171_END_OTHER = 0, PMR171_END_FAULT = 1, PMR171_END_WATCHDOG = 2, PMR171_END_RESCUE = 3 };

@@ -12,9 +12,13 @@
 #include "oproto.h"
 #include "opctl_usb.h"   /* the "USB control" setting's values and default */
 
+
 #define OPCTL_TX_WAIT_MS   500u    /* a key-up not seen in TX by then was refused by the TX check */
 #define OPCTL_PROMPT_MS    60000u  /* an unanswered prompt refuses */
+/* A press that may answer a question on the screen (the control prompt, the way back to the stock): begun
+ * OPCTL_KEY_GUARD_MS or later after it was drawn, across the tick's wrap. */
 #define OPCTL_KEY_GUARD_MS 300u    /* a press must begin this long after the prompt was drawn */
+static inline bool opctl_press_counts(uint32_t press_ms, uint32_t shown_ms) { return (int32_t)(press_ms - shown_ms) >= (int32_t)OPCTL_KEY_GUARD_MS; }
 #define OPCTL_REFUSE_MS    10000u  /* after a refusal, CONTROL is refused at once for this long */
 
 enum opctl_tx { OPCTL_TX_KEEP = 0, OPCTL_TX_ON = 1, OPCTL_TX_OFF = 2 };

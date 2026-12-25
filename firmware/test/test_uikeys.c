@@ -45,10 +45,10 @@ static void test_keys_ind(void)
 {
     static const struct { const char *label; unsigned ctl; unsigned key; int lo, hi, def; } want[] = {
         {"Watt protection", UK_SET_WATT, 673, 1, 50, 20}, {"TX range", UK_SET_TX_RANGE, 490, 0, 2, 0},   /* watt-protect: one watt row */
-        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 30, 30}, {"Low power", UK_SET_LOW_POWER, 996, 0, 1, 0} };   /* steps-30 */   /* settings.c's Transmit rows */
+        {"Tune power", UK_SET_TUNE_PWR, 313, 0, 30, 30} };   /* steps-30 */   /* settings.c's Transmit rows */
     const uk_panel_t *pp = uk_panel(UK_P_PA);
-    CHECK(pp != NULL && pp->nrows == 11 && pp->row[0].src == UK_SRC_PWR);
-    for (unsigned i = 0; pp != NULL && i < 4; i++) {
+    CHECK(pp != NULL && pp->nrows == 10 && pp->row[0].src == UK_SRC_PWR);
+    for (unsigned i = 0; pp != NULL && i < 3; i++) {
         const uk_row_t *r = &pp->row[i + 1];
         CHECK(r->label != NULL && strcmp(r->label, want[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == want[i].ctl
               && uk_set_key(r->ctl) == want[i].key && r->lo == want[i].lo && r->hi == want[i].hi && r->def == want[i].def);
@@ -56,11 +56,11 @@ static void test_keys_ind(void)
     CHECK(pp != NULL && pp->row[1].def == 20 && pp->row[1].def == TXPR_WATT_HF_DEFAULT);
     {   /* menus-fix (the owner, 21 Dec 2026): the protections and the tuner, the Settings rows' own config ids and ranges */
         static const struct { const char *label; unsigned ctl, key; int lo, hi; } add[] = {
-            {"SWR trip", UK_SET_SWR_TRIP, 426, 2, 10}, {"TX timer", UK_SET_TX_TIMER, 437, 40, 61},
+            {"SWR trip", UK_SET_SWR_TRIP, 426, 2, 10}, {"TX timer", UK_SET_TX_TIMER, 437, 40, 65},
             {"PA temp limit", UK_SET_PA_TEMP, 878, 40, 70}, {"Antenna tuner", UK_SET_ATU, 566, 0, 1},
             {"Auto tune at SWR", UK_SET_ATU_AUTO, 567, 14, 80}, {"Tuner accepts SWR", UK_SET_ATU_ACCEPT, 568, 15, 80} };
         for (unsigned i = 0; pp != NULL && i < 6; i++) {
-            const uk_row_t *r = &pp->row[i + 5];
+            const uk_row_t *r = &pp->row[i + 4];
             CHECK(strcmp(r->label, add[i].label) == 0 && r->src == UK_SRC_SET && r->ctl == add[i].ctl && uk_set_key(r->ctl) == add[i].key
                   && r->lo == add[i].lo && r->hi == add[i].hi && r->lo <= r->def && r->def <= r->hi);
         }
@@ -250,7 +250,7 @@ static void test_bands(void)
     unsigned n = uk_band_list(100000, 2000000000u, idx, UK_LIST_MAX);
     CHECK(n == uk_band_count);
     n = uk_band_list(100000, 74000000, idx, UK_LIST_MAX);   /* an HF-only model */
-    CHECK(n == 11 && idx[10] == 10);
+    CHECK(n == 12 && idx[11] == 11);   /* band-4m: 4 m is the table's twelfth row */
     uk_state_t s;
     uk_init(&s, 100000, 2000000000u);
     s.hz_now = 14074000;
@@ -261,7 +261,7 @@ static void test_bands(void)
     o = uk_press(&s, UK_UD, 0, 1);   /* up: one row back */
     CHECK(o.act == UK_A_LIST_ROW && s.row == 6);
     o = uk_press(&s, UK_TURN, 0, 100);
-    CHECK(s.row == uk_band_count - 1);
+    CHECK(s.row == s.nb - 1 && s.nb == uk_band_count - 1);   /* band-4m: 4 m not listed without the region */
     o = uk_press(&s, UK_TURN, 0, -100);
     CHECK(s.row == 0);
     o = uk_press(&s, UK_ENC, 0, 0);
@@ -586,7 +586,7 @@ static void test_panels(void)
     static const struct { uint8_t p, key, rows, open_key, open_long; } want[] = {
         { UK_P_AF, UK_AF, 4, UK_AF, 0 },    { UK_P_RF, UK_RF, 5, UK_RF, 0 },
         { UK_P_SPAN, UK_BW, 3, UK_BW, 1 },  { UK_P_DSP, UK_DSP, 10, UK_DSP, 0 },
-        { UK_P_PA, UK_PA, 11, UK_PA, 0 },   { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
+        { UK_P_PA, UK_PA, 10, UK_PA, 0 },   { UK_P_CW, UK_BAND, 4, UK_LR, 0 },   /* right on CW in the Modes list (open_panel) */
         { UK_P_CTCSS, UK_SPLIT, 3, UK_SPLIT, 1 }, { UK_P_USBA, UK_RF, 2, UK_RF, 1 },
         { UK_P_RIT, UK_RX, 2, UK_RX, 1 },
         { UK_P_M_SSB, UK_BAND, 3, UK_LR, 0 }, { UK_P_M_AM, UK_BAND, 2, UK_LR, 0 }, { UK_P_M_FM, UK_BAND, 5, UK_LR, 0 },
@@ -733,7 +733,7 @@ static void test_panels(void)
      * link's STATE_SET), starting at a fresh store's step 5; each turn applied, never "stored only" */
     {
         const uk_panel_t *pp = uk_panel(UK_P_PA);
-        CHECK(pp != NULL && pp->nrows == 11 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
+        CHECK(pp != NULL && pp->nrows == 10 && strcmp(pp->row[0].label, "Power step") == 0 && pp->row[0].src == UK_SRC_PWR
               && pp->row[0].ctl == UK_PWR_STEP && pp->row[0].lo == 1 && pp->row[0].hi == 30 && pp->row[0].step == 1 && !pp->row[0].wrap);
         char t[24];
         uk_row_text(&pp->row[0], 17, t, sizeof t);
@@ -1564,6 +1564,39 @@ static void test_step_top_rows(void)
 #include <stdbool.h>
 #include "alertline.h"
 /* chan-draw-2: a trip's text on an open page stays until a key or the next key-up; "TX is on" while keyed */
+/* watts-screen: the power row in watts: a turn's value is the glue's next stop, 0 for none, whatever the steps' range is */
+static int test_watts, asked_dir;
+static int32_t test_next;
+int uk_pwr_watts(void) { return test_watts; }
+int32_t uk_pwr_next(int dir) { asked_dir = dir; return test_next; }
+static void test_watts_row(void)
+{
+    uk_state_t s;
+    uk_init(&s, 0, 0);
+    uk_press(&s, UK_PA, 0, 0);
+    uk_press(&s, UK_ENC, 0, 0);
+    CHECK(s.panel == UK_P_PA && s.edit == 1 && s.row == 0);
+    test_watts = 1; test_top = 25;
+    s.val[UK_P_PA][0] = 0x1032;                        /* the glue's own number for "5W", no step */
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 0x1032, 0) == 0x1032);   /* shown as loaded, not held to the steps' range */
+    test_next = 200;
+    uk_out_t o = uk_press(&s, UK_TURN, 0, 3);
+    CHECK(o.act == UK_A_PANEL_SET && o.arg == 0 && s.val[UK_P_PA][0] == 200 && asked_dir == 3 && s.msg == NULL);
+    test_next = 0;
+    o = uk_press(&s, UK_TURN, 0, -1);
+    CHECK(o.act == UK_A_PANEL_SET && s.val[UK_P_PA][0] == 0 && asked_dir == -1);
+    /* the panel's other rows keep their own steps */
+    test_next = 77;
+    for (unsigned i = 1; i < uk_panel(UK_P_PA)->nrows; i++) {
+        const uk_row_t *r = &uk_panel(UK_P_PA)->row[i];
+        const int32_t v = uk_row_step(&s, UK_P_PA, i, r->lo, 1);
+        CHECK(v >= r->lo && v <= r->hi && v != 77);
+    }
+    test_watts = 0;                                     /* in steps again: the steps' range */
+    CHECK(uk_row_step(&s, UK_P_PA, 0, 24, 3) == 25);
+    test_top = 0;
+}
+
 static void test_alertline(void)
 {
     uk_alert_t a = { 0 };
@@ -1635,6 +1668,7 @@ int main(void)
     test_alertline();
     test_alert_main();
     test_step_default();
+    test_watts_row();
     test_step_top_rows();
     bw_knob_tests();
     test_turn_taken();

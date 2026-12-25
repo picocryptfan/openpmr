@@ -13,6 +13,9 @@
  */
 #include <stdio.h>
 #include <string.h>
+#ifndef PMR171_RX_ONLY
+static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_fdvtail.c */
+#endif
 #include GLUE_SRC
 #define Pmr171PttStop_ProgramOff() ((void)0)   /* a carrier's end by the app's PTT off: test_tuneoff */
 #pragma GCC diagnostic push

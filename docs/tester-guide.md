@@ -43,16 +43,16 @@ Treat it as the test. Use an antenna matched for the band, or a dummy load rated
 
 Low steps can give more power than in test.11: <!-- TX -->
 
-- With Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W on my meter on 16 Dec 2026. If you had step 5 set, you now transmit at the higher one. If the Power panel offers steps up to 30 outside FM, yours is variant 2. Other radios still go down to step 1. <!-- TX -->
+- In test.13 and test.14, with Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W in FM on my meter on 16 Dec 2026. CW and SSB give more at the same step, about 12 W on 20 and 17 m by our own sums. Later builds have no Low power row and use the power you set. <!-- TX -->
 - Power range 1 now reaches full power. A step from 13 to 25 that you set on such a radio, or saved in a channel, gives far more at the first key-up: in FM on 40 m my outside meter read 1.8 W at step 12 and 23 W at step 25. <!-- TX -->
-- FM on 10 m from 28 MHz puts out about 15 W or more at any step. <!-- TX -->
+- Up to test.15, voice in narrow FM on 10 m from 28 MHz, from the microphone, puts out about 15 W or more at any step. Later builds follow the power you set. <!-- TX -->
 
 Then:
 
-1. Press PA for the Power panel, turn Low power on and set the power step to 1. In Settings › Transmit, set Tune power to step 1 (not "as TX power") and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
+1. In Settings › Transmit, set Power set by to Steps (Low power on, up to test.14). Press PA for the Power panel and set the power step to 1. In Settings › Transmit, set Tune power to step 1 (not "as TX power") and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
 2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
 3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 gave no power on 40, 20 and 17 m, and power hardly rises above step 20, so choose steps by the outside meter, not by the number. Stay at step 25 or below: steps 26 to 30 are barely tested. <!-- TX -->
-4. This build refuses TX on 10 m and 6 m ("TX off: stray signals, 10/6 m"), because the radio can send weaker signals there, away from your frequency. Settings › Transmit › 10 m and 6 m TX allows it: use it only into a dummy load. In FM on 10 m step 1 isn't low power then: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
+4. This build refuses TX on 10 m and 6 m ("TX off: stray signals, 10/6 m"), because the radio can send weaker signals there, away from your frequency. Settings › Transmit › 10 m and 6 m TX allows it: use it only into a dummy load. Up to test.15, step 1 isn't low power in FM on 10 m then: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
 
 Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
@@ -168,7 +168,7 @@ New in test.14: are your settings, channels and key slots as they were before th
 
 If you have an outside wattmeter, and an antenna matched on the band:
 
-5. Turn on Low power and turn TX lock off. In FM, key for 3 s at steps 5, 10, 15, 20 and 25, and note the outside watts and the radio's each time. Stop at what your antenna, meter and supply are rated for. <!-- TX -->
+5. Set Power set by to Steps (Low power on, up to test.14) and turn TX lock off. In FM, key for 3 s at steps 5, 10, 15, 20 and 25, and note the outside watts and the radio's each time. Stop at what your antenna, meter and supply are rated for. <!-- TX -->
 6. Do the same in CW at step 25. <!-- TX -->
 7. The front panel's PTT key: it should transmit while held and stop when you let go. <!-- TX -->
 8. Start an FT8 CQ, then press PTT: it should stop, and not transmit until you press again. <!-- TX -->

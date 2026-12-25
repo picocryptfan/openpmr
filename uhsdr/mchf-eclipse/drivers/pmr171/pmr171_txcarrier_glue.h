@@ -9,6 +9,7 @@
 /* Non-zero while a value step 8 needs at hz in the current mode is not known (the
  * txc_refuse_t, or 0x100 with the board variant not read): the key-up is refused. */
 unsigned Pmr171TxCarrier_Refused(uint32_t hz);
+int      Pmr171TxCarrier_PathMoved(uint32_t hz);   /* fix-318-3: keyed, 1 when FM at hz takes the other path (direct or the IF) than the key-up's */
 /* txif-import: 1 when a key-up at hz in the current mode uses the TX IF and the unit's is not loaded or
  * out of range (TXR_TX_IF_UNKNOWN); 0 otherwise. */
 int      Pmr171TxCarrier_IfRefused(uint32_t hz);
@@ -21,7 +22,12 @@ int32_t  Pmr171TxCarrier_CwShownOffset(void);   /* fix-130-1: the screen's CW of
 void     Pmr171TxCarrier_CwEnvelope(float *i, float *q, uint16_t n);
 uint16_t Pmr171TxCarrier_LineOutReg(uint8_t txrx_mode, uint16_t lov);   /* fix-130-4: register 3, 0 in CW TX */
 void     Pmr171TxCarrier_CwTx(float *i, float *q, uint16_t n, int signal_active, uint8_t dmod_mode, uint8_t digital_mode);   /* fix-130-2: TxProcessor_CW's block */   /* cw-fix: CW's envelope on 0 Hz (txc_cw_envelope) */
-int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from 28 MHz with a BK4819 direct value not known */
+/* batch-12: which path makes FM at hz, a key-up now or the one going out: 1 the BK4819, about 15 W or more at any power
+ * (the mic in narrow FM from the model's direct-FM edge, txsw_fm_hi_hz: 30 MHz on the PMR-171), 0 the IF path, which follows the drive. Narrow: a channel's narrow FM, any mode now */
+int      Pmr171TxCarrier_FmByChip(uint32_t hz);
+int      Pmr171TxCarrier_NarrowFmByChip(uint32_t hz);
+int      Pmr171TxCarrier_FmIqRefused(uint32_t hz);   /* fix-318-4: 1 for FM on the IF path with the board's I/Q row not known (txc_fm_iq_unknown) */
+int      Pmr171TxCarrier_FmHiRefused(uint32_t hz);   /* tx-vu: 1 for FM from the model's direct-FM edge (txsw_fm_hi_hz) with a BK4819 direct value not known */
 /* Step 8 after the switch keyed an HF path (none otherwise): 0 done or not needed,
  * 1 refused or a write failed (the caller unkeys). */
 int      Pmr171TxCarrier_Key(uint32_t hz);
@@ -34,8 +40,10 @@ void     Pmr171TxCarrier_Unkey(int part);
 int      Pmr171TxCarrier_Faulted(void);          /* an unkey BK4819 write failed: no key-up until a restart */
 /* keyed TX move: the frequency set again; 1 failed, and every move is refused until the unkey */
 int      Pmr171TxCarrier_Move(uint32_t hz);
-void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM from 28 MHz, the power loop;
+void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM on the direct path, the power loop;
                                                                 * pwr-watts-up-2: fit_w meter-fit's watts at x1, read with power in watts */
+int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
+float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */
 int      Pmr171TxCarrier_InvertSb(void);         /* keyed on a plain exciter: UHSDR's SSB sideband inverted */
 int      Pmr171TxCarrier_MoveRefused(uint32_t hz); /* keyed: step 8 can't be set at hz, or a move failed */

@@ -35,6 +35,7 @@
 #include "pmr171_dec_glue.h"
 #include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_wsprtx_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
 #define FT8_SLICE   (2u * 400000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 2 ms at 400 MHz, then the one under way ends */
@@ -88,6 +89,8 @@ static uint32_t list_gen;   /* lists done: the FT8 screen redraws on a new one *
 static bool rtc_ok, link_ok, rtc_seen;
 static int64_t rtc_off, link_off;
 static uint32_t rtc_tr;
+static uint32_t link_at, gps_at;        /* the ticks of the last time each set */
+static bool gps_was;
 static uint8_t rtc_edges;
 static struct fx_clock clk;
 _Static_assert(FX_CLOCK_GPS == (int)OPROTO_FT8_CLOCK_GPS && FX_CLOCK_LINK == (int)OPROTO_FT8_CLOCK_LINK, "the clock ids");
@@ -158,9 +161,11 @@ static uint8_t clock_src(int64_t *off)
     static int64_t last;
     const uint32_t now = tick_now();                /* first: it moves the offsets read below */
     uint32_t g_utc, g_at;
-    struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off };
+    struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off, .hold = Pmr171WsprTx_Sending() };
     if (Pmr171Gps_ClockSync(&g_utc, &g_at)) {
         in.gps_ok = 1;
+        gps_was = true;
+        gps_at = now;
         in.gps_off = (int64_t)g_utc + (int32_t)(now - g_at) - (int64_t)now;   /* its tick may be from before the wrap */
     }
     const uint8_t src = fx_clock_pick(&clk, &in, now, off);
@@ -176,6 +181,34 @@ void Pmr171Ft8_SetUtc(uint32_t utc_ms_of_day)
 {
     link_off = (int64_t)utc_ms_of_day - (int64_t)tick_now();
     link_ok = true;
+    link_at = tick_last;
+}
+
+int64_t Pmr171Ft8_Utc(void)
+{
+    int64_t off;
+    (void)clock_src(&off);
+    return (int64_t)tick_last + off;
+}
+
+/* wspr-send-2: 1 while GPS has the time and the app's is over 1 s from it: one of them is wrong, and nothing says which */
+int Pmr171Ft8_ClocksPart(void)
+{
+    uint32_t g_utc, g_at;
+    const uint32_t now = tick_now();
+    if (!link_ok || !Pmr171Gps_ClockSync(&g_utc, &g_at)) return 0;
+    int64_t d = (link_off - ((int64_t)g_utc + (int32_t)(now - g_at) - (int64_t)now)) % (int64_t)FX_CLOCK_DAY_MS;
+    if (d > (int64_t)FX_CLOCK_DAY_MS / 2) d -= FX_CLOCK_DAY_MS;
+    if (d < -(int64_t)FX_CLOCK_DAY_MS / 2) d += FX_CLOCK_DAY_MS;
+    return d > 1000 || d < -1000;
+}
+/* set by the app or GPS in the last hours: the app's time is the one in use once it has set one (fx_clock_pick), and with
+ * GPS there it is good while the two agree */
+int Pmr171Ft8_ClockGood(void)
+{
+    const uint32_t now = HAL_GetTick();
+    if (Pmr171Ft8_ClocksPart()) return 0;
+    return (link_ok && now - link_at < FT8_CLOCK_KEEP_MS) || (gps_was && now - gps_at < FT8_CLOCK_KEEP_MS);
 }
 
 uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice_cycles)
@@ -308,21 +341,22 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
      * no key-up counted, the tune tone goes out */
     const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
-    if (!tx_audio && !js && !sv && !ov) return false;
+    const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
+    if (!tx_audio && !js && !sv && !ov && !wv) return false;
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
     /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
-    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;
-            const uint32_t got = sv ? Pmr171Sstv_TxFill(f, k) : ov ? Pmr171Olivia_TxFill(f, k) : js ? Pmr171Js8_TxFill(f, k) : fx_tx_fill(t, f, k);
+            const uint32_t got = sv ? Pmr171Sstv_TxFill(f, k) : ov ? Pmr171Olivia_TxFill(f, k) : wv ? Pmr171WsprTx_Fill(f, k) : js ? Pmr171Js8_TxFill(f, k) : fx_tx_fill(t, f, k);
             for (uint32_t j = 0; j < got; j++) {
                 const float v = f[j] * FT8_TX_LEVEL;
                 a[i + j].l = a[i + j].r = (__typeof__(a->l))v;
             }
             i += (uint16_t)got;
-            if (got < k) { if (!js && !sv && !ov) tx_done = 1; break; }
+            if (got < k) { if (!js && !sv && !ov && !wv) tx_done = 1; break; }
         }
     }
     for (; i < n; i++) a[i].l = a[i].r = 0;
@@ -341,12 +375,12 @@ static bool other_tx(void)
 {
     return Pmr171Keys_Physical() != 0u || Pmr171PttStop_Taken() || other_holds();
 }
-_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE; }
+_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE || Pmr171WsprTx_Keyed(); }   /* a WSPR beacon too; while it only waits, up to 20 min, PTT sends at once and turns it off */
 
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
 {
-    return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed();
+    return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171WsprTx_Keyed();
 }
 
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }
@@ -573,6 +607,7 @@ void Pmr171Ft8_Tick(void)
 #ifndef PMR171_RX_ONLY
     if (!E) dec_busy = false;
     send_tick(now, (int64_t)now + off);
+    Pmr171WsprTx_Tick(now, off);                    /* a WSPR beacon's, the same */
     Pmr171Js8_SendTick(now, off);                   /* JS8's send: ticked when closed too, so a mode change unkeys */
 #endif
     if (Pmr171Olivia_IsOpen())

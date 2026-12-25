@@ -11,7 +11,8 @@ import zlib
 import pytest
 
 from pmr171 import cli, fwupdate as fu
-from pmr171.oproto import T, Err, Decoder, CAP_UPDATE, CAP_CHS2, CAP_UPD11, CAP2_DIAG, CAP2_STORE, encode, frame, decode_payload, UPD_END
+from pmr171.oproto import (T, Err, Decoder, CAP_UPDATE, CAP_CHS2, CAP_UPD11, CAP2_DIAG, CAP2_STORE, encode, frame, decode_payload, UPD_END,
+                           UPD_STOCK_END)
 
 SECTOR = fu.SECTOR
 
@@ -32,7 +33,9 @@ class FakeRadio:
         self.caps2 = caps2
         self.clock, self.caps, self.refuse, self.press_s, self.max_payload = clock, caps, refuse, press_s, max_payload
         self.accept = accept                                 # the operator's answer to CONTROL: True, False or None
-        self.flash = bytearray(b"\xff" * UPD_END)
+        self.flash = bytearray(b"\xff" * UPD_STOCK_END)      # sectors 1-11, as far as a stock file may reach
+        self.begin, self.stock, self.to_stock = None, False, 0   # UPDATE_BEGIN's fields; the stock firmware after a write; bytes it got
+        self.checking_first = self.miss_done = False
         for n in held:
             self.flash[(n - 1) * SECTOR:n * SECTOR] = bytes([n]) * SECTOR
         self.held = sum(1 << n for n in held)
@@ -42,6 +45,7 @@ class FakeRadio:
         self.gen, self.back_at, self.on_back, self.press_at, self.restart = 0, None, None, None, False
         self.out, self.dec, self.log, self.chunks = bytearray(), Decoder(), [], []
         self.pending = self.max_pending = self.opens = 0
+        self.held_size = 0
         self.bad_crc, self.lose, self.drop_at, self.corrupt = {}, set(), set(), False
 
     # ---- the port ----
@@ -85,17 +89,20 @@ class FakeRadio:
     def become_writer(self):
         self.mode, self.release, self.caps = "writer", fu.UPDATER, CAP_UPDATE
         self.state, self.erased, self.to_erase = fu.ERASING, 0, 2
-        self.flash[:] = b"\xff" * UPD_END
+        self.flash[:] = b"\xff" * len(self.flash)
         self.held = 0
 
     def back_waiting(self):
         self.state = fu.WAITING
 
     def become_new_app(self):
-        self.mode, self.release, self.state = "app", "1.5.1", fu.IDLE
+        self.mode, self.release, self.state = "stock" if self.stock else "app", "1.5.1", fu.IDLE
 
     # ---- the messages ----
     def feed(self, data):
+        if self.mode == "stock":                             # no open protocol: nothing comes back
+            self.to_stock += len(data)
+            return
         for mtype, seq, p in self.dec.feed(data, int(self.clock.now() * 1000)):
             f = {} if mtype == T.HELLO else decode_payload(mtype, p)
             self.log.append((self.mode, T(mtype)))
@@ -124,7 +131,11 @@ class FakeRadio:
         elif m == T.FLASH_READ:
             self.reply(T.FLASH_DATA, seq, {"offset": f["offset"], "data": self.flash[f["offset"]:f["offset"] + f["length"]]})
         elif m == T.UPDATE_BEGIN:
-            self.size, self.sha = f["size"], f["sha256"]
+            self.size, self.sha, self.begin = f["size"], f["sha256"], f
+            if self.mode == "writer" and self.refuse:        # the updater holds another file, or none
+                self.state, self.reason, self.size = fu.REFUSED, self.refuse, self.held_size
+                self.state_msg(seq)
+                return
             if self.refuse:
                 self.state, self.reason = fu.REFUSED, self.refuse
             elif self.mode == "app":
@@ -153,11 +164,15 @@ class FakeRadio:
                 self.drop_at.discard(off)
                 self.vanish(3.0, self.back_waiting)
         elif m == T.UPDATE_END and self.mode == "writer":
+            if self.checking_first:                          # both pushes in one read, then the restart
+                self.state = fu.CHECKING
+                self.state_msg(0)
             if self.next >= self.size and hashlib.sha256(self.flash[:self.size]).digest() == self.sha:
                 self.state, self.restart = fu.DONE, True
             else:
                 self.state, self.reason = fu.FAILED, 8
-            self.state_msg(seq)
+            if not self.miss_done:
+                self.state_msg(seq)
 
 
 class FakePort:
@@ -363,6 +378,17 @@ def test_writer_check_failed_stops():
     with pytest.raises(fu.UpdateError, match="didn't arrive whole") as e:
         run_update(u, image())
     assert e.value.kind == "stopped"
+
+
+def test_after_the_writer_failed_the_same_command_begins_again():
+    radio, u, _ = setup()
+    radio.corrupt = True
+    with pytest.raises(fu.UpdateError, match="stopped"):
+        run_update(u, image())
+    radio.corrupt, radio.begin = False, None
+    link = u.link or u.connect()
+    assert u.failed(link) and not u.resumable(link)
+    assert u.write(u.resumable(link))["matches"] and radio.begin is not None and written(radio, image())
 
 
 def test_bad_image_refused_before_the_radio():
@@ -689,3 +715,177 @@ def test_layout11_a_file_with_only_part_of_a_firmware_is_refused():
         assert e.value.kind == "refused" and begins(radio) == 0
     for whole in (big + blank * (11 * SECTOR - len(big)), big[:9 * SECTOR - 32] + blank * 32, big[:9 * SECTOR - 32] + blank * (2 * SECTOR + 32)):
         setup()[1].prepare(whole)
+
+
+# ---- back to the stock firmware: made-up files, never the maker's, in a list of the test's own: one of V3.7.7's size,
+# which reaches sector 11, and a small one for V3.7.2, so the tests stay quick ----
+def stock_file(n, seed=5):
+    b = bytearray((i * 13 + seed) & 0xFF for i in range(256)) * (n // 256 + 1)
+    struct.pack_into("<II", b, 0, 0x24080000, fu.APP_BASE + 0x401)
+    return bytes(b[:n])
+
+
+S372, S377 = stock_file(140000), stock_file(1369200, 6)
+
+
+@pytest.fixture
+def listed(monkeypatch):
+    monkeypatch.setattr(fu, "STOCK_KNOWN", tuple((6, name, len(b), hashlib.sha256(b).hexdigest())
+                                                 for name, b in (("made-up V3.7.2", S372), ("made-up V3.7.7", S377))))
+
+
+def test_the_stock_list_is_the_apps():
+    js = (pathlib.Path(__file__).parents[2] / "web" / "stockimage.js").read_text()
+    part = js[js.index("const KNOWN = "):js.index("]);", js.index("const KNOWN = "))]
+    rows = re.findall(r"model: PMR171, name: '([^']+)', size: (\d+),\s*sha256: '([0-9a-f]{64})'", part)
+    assert len(rows) == 3 == part.count("model:")
+    assert fu.STOCK_KNOWN == tuple((6, n, int(z), h) for n, z, h in rows)
+    assert "const PMR171 = 6;" in js and "STOCK_LAST = Object.freeze({ [PMR171]: 11 })" in js and fu.STOCK_LAST == {6: 11}
+
+
+def test_stock_match_and_the_last_sector(listed):
+    assert fu.stock_match(S377) == (6, "made-up V3.7.7", S377)
+    assert fu.stock_match(S372 + b"\xff" * (9 * SECTOR - len(S372)))[1] == "made-up V3.7.2"     # a copy of sectors 1-9
+    assert fu.stock_match(b"\0" * SECTOR + S372 + b"\xff" * (fu.DUMP - SECTOR - len(S372)))[2] == S372   # a whole flash read
+    assert fu.stock_match(S372[:-1]) is None and fu.stock_match(S372[:-1] + bytes([S372[-1] ^ 1])) is None and fu.stock_match(image()) is None
+    assert not fu.check_image(S377, fu.APP_END)[0] and "past sector 9" in fu.check_image(S377, fu.APP_END)[2][0]
+    assert fu.check_image(S377, fu.stock_end(6))[0] and fu.stock_end(6) == 0x08180000 and fu.stock_end(3) == fu.APP_END
+    over = fu.check_image(stock_file(11 * SECTOR + 32), fu.stock_end(6))
+    assert not over[0] and "past sector 11" in over[2][0]
+
+
+def cli_stock(box, tmp_path, monkeypatch, data, answers, *more, **kw):
+    """`fw update` with a stock file; answers to its questions in order (None: no terminal). (exit, radio, questions)"""
+    f, asked = tmp_path / "FW-NEW.bin", []
+    f.write_bytes(data)
+    left = list(answers)
+
+    def _input(q):
+        asked.append(q)
+        if left[0] is None:
+            raise EOFError
+        return left.pop(0)
+    monkeypatch.setattr("builtins.input", _input)
+    after = {k: kw.pop(k) for k in ("stock", "checking_first", "miss_done") if k in kw}
+    make = cli._fw_updater
+
+    def made(a):
+        u = make(a)
+        for k, v in {"stock": True, **after}.items():
+            setattr(box["radio"], k, v)
+        return u
+    box["kw"] = {k: v for k, v in kw.items()}
+    with monkeypatch.context() as m:
+        m.setattr(cli, "_fw_updater", made)
+        r = cli.main(["fw", "update", str(f), "--no-backup", *more])
+    return r, box["radio"], asked
+
+
+def test_cli_stock_asks_then_writes_with_the_flag(listed, fake_cli, tmp_path, capsys, monkeypatch):
+    for data, answers, more, flags, says in (
+            (S372, ["", "yes"], (), 1, "keys stay on the radio"),
+            (S377, ["yes", "yes"], (), 3, "are erased"),
+            (S372, ["yes"], ("--erase-openpmr",), 3, "are erased"),
+            (S377, [], ("--to-stock",), 1, "those are erased without --erase-openpmr too"),
+            (S372, [], ("--to-stock", "--erase-openpmr"), 3, "are erased")):
+        r, radio, asked = cli_stock(fake_cli, tmp_path, monkeypatch, data, answers, *more)
+        out = capsys.readouterr().out
+        assert r == 0 and says in out and "written: the radio restarts into made-up V3.7." in out and len(asked) == len(answers)
+        assert radio.begin["flags"] == flags and radio.begin["model"] == 6 and "press ▶" in out
+        padded = data + b"\xff" * (-len(data) % 32)
+        assert bytes(radio.flash[:len(padded)]) == padded and radio.begin["size"] == len(padded)
+        assert radio.to_stock == 0, "nothing sent to the stock firmware"
+
+
+def test_cli_stock_a_no_writes_nothing(listed, fake_cli, tmp_path, capsys, monkeypatch):
+    for answers in (["", ""], ["", "no"], ["yes", "no"], [None]):
+        r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S372, answers)
+        assert r == 1 and radio.begin is None and "nothing was written" in capsys.readouterr().err
+    for more in ("--to-stock", "--erase-openpmr"):           # a file it doesn't know as stock
+        r, radio, asked = cli_stock(fake_cli, tmp_path, monkeypatch, image(), [], more)
+        assert r == 1 and not asked and "isn't a stock firmware file this tool knows" in capsys.readouterr().err
+
+
+def test_cli_stock_keeps_the_new_stores_words(listed, fake_cli, tmp_path, capsys, monkeypatch):
+    r, _, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S377, [], "--to-stock", caps=CAP_UPDATE | CAP_CHS2, press_s=None)
+    assert r == 1 and "keys stay on the radio" in capsys.readouterr().out
+
+
+def test_cli_stock_ends_well_and_leaves_the_port_alone(listed, fake_cli, tmp_path, capsys, monkeypatch):
+    r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S372, [], "--to-stock", checking_first=True)
+    assert r == 0 and "written: the radio restarts" in capsys.readouterr().out and radio.opens == 2 and radio.to_stock == 0
+    r, radio, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S372, [], "--to-stock", miss_done=True)
+    err = capsys.readouterr().err
+    assert r == 1 and "it is done" in err and "WAITING FOR THE APP" in err and radio.opens == 2 and radio.to_stock == 0
+
+
+def test_cli_stock_refusals(listed, fake_cli, tmp_path, capsys, monkeypatch):
+    for kw, says, never in (({"refuse": 5}, "couldn't confirm it is a PMR-171", "another model"),
+                            ({"refuse": 6}, "doesn't know this file as a stock release", "part-way"),
+                            ({"press_s": None}, "didn't go ahead", "part-way")):
+        r, _, _ = cli_stock(fake_cli, tmp_path, monkeypatch, S372, [], "--to-stock", **kw)
+        err = capsys.readouterr().err
+        assert r == 1 and says in err and never not in err
+    st = {"state": fu.REFUSED, "reason": 6, "size": 1127552}
+    assert "part-way through another file" in fu.stock_words(st, False, True) and "Start OpenPMR" not in fu.stock_words(st, False, True)
+    assert "may be gone" in fu.stock_words({**st, "reason": 7}, True, False)
+    assert "may be gone" not in fu.stock_words({**st, "reason": 7}, False, False)
+    assert "cancelled on the radio" in fu.stock_words({**st, "state": fu.IDLE}, False, False)
+
+
+def test_layout11_refusals_are_not_for_a_stock_file(monkeypatch):   # L4
+    j = {"image": stock_file(1369200), "stock": "V3.7.7", "erase": False, "size": 1369200, "sha": bytes(32), "model": 6}
+    asked = []
+
+    class Link:
+        release, radio = "OpenPMR", {"caps": CAP_UPDATE, "model": 6}
+
+        def request(self, t, f, reply):
+            asked.append(f)
+            return {"state": fu.REFUSED, "reason": 6, "size": 0}
+    _, u, _ = setup()
+    monkeypatch.setattr(u, "check_model", lambda link: "")
+    for stock in (True, False):
+        u.job = {**j, "stock": j["stock"] if stock else ""}
+        with pytest.raises(fu.UpdateError) as e:
+            u.begin(Link())
+        assert ("too big for the one on the radio" in str(e.value)) is not stock and len(asked) == 1
+        if stock:
+            assert "doesn't know this file as a stock release" in str(e.value) and "test.13" not in str(e.value)
+
+
+def test_words_after_failed_and_after_a_cut_with_the_erase():
+    st = {"state": fu.FAILED, "reason": 8, "size": 0}
+    for f in (fu.state_words(st), fu.stock_words(st, True, True)):
+        assert "Leave the radio on and don't take its battery out" in f and "Run the same command again" in f
+    low = {"state": fu.REFUSED, "reason": 4, "size": 0}
+    for f in (fu.state_words(low, True), fu.stock_words(low, False, True)):
+        assert "12 V power to its DC input (not the charger jack)" in f and "Leave the radio on" in f and "harge it" not in f
+    assert "Charge it" in fu.state_words(low, False)
+    idle = {"state": fu.IDLE, "reason": 0, "size": 0}
+    assert "may already be erased" in fu.stock_words(idle, True, False) and "Nothing changed" not in fu.stock_words(idle, True, False)
+    assert "Nothing changed" in fu.stock_words(idle, False, False)
+    # after a cut with the erase asked for, an older layout's settings can come back: said before the start and after
+    old = "old settings and keys from an earlier"
+    assert old in fu.stock_ask(1000, True, True) and "TX lock as it was then" in fu.stock_ask(1000, True, True)
+    assert old not in fu.stock_ask(1000, False, True) + fu.stock_ask(1369200, False, False)
+    assert old in fu.stock_words(idle, True, False) and "gone or old" in fu.stock_words(idle, True, False)
+    assert old in fu.stock_words({**low, "reason": 7}, True, False) and old not in fu.stock_words(idle, False, False)
+    for reason in (5, 6):
+        assert "may already be erased" in fu.stock_words({**low, "reason": reason}, True, False)
+        assert "may already be erased" not in fu.stock_words({**low, "reason": reason}, False, False)
+
+
+def test_the_updater_refuses_a_stock_file_it_never_held(listed):
+    radio, u, _ = setup()
+    radio.mode, radio.release, radio.refuse, radio.held_size = "writer", fu.UPDATER, 6, 1127552
+    with pytest.raises(fu.UpdateError, match="part-way through another file"):
+        run_update(u, S377)
+
+
+def test_a_stock_file_for_another_model_is_refused(listed, monkeypatch):
+    radio, u, _ = setup()
+    monkeypatch.setattr(fu, "STOCK_KNOWN", ((3, "made-up TBR-119", len(S372), hashlib.sha256(S372).hexdigest()),))
+    with pytest.raises(fu.UpdateError, match="for another model of radio"):
+        run_update(u, S372)
+    assert radio.begin is None

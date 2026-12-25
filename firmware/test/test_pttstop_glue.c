@@ -3,6 +3,9 @@
  * the PTT handler's gate cut out of radio_management.c (the Makefile), eight senders of one flag each. What each
  * real sender does with the stop is in its own glue's test. */
 #include <stdio.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "pmr171_pttpin_glue.h"
@@ -352,6 +355,8 @@ int main(void)
     for (int i = 0; i < 9; i++) stub_gpio[i].IDR = 0xFFFFu;
     pmr171_rfpath_model = PTTPIN_PMR171;
     Pmr171PttPin_Init();
+    Pmr171PttStop_ProgramOff();
+    CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
     line(true);
     CHECK(held() && asks == 1 && presses == 1, "nothing sent: the PTT keys (asks %d, presses %d); model row found", asks, presses);
     for (int s = 0; s < 8; s++) {

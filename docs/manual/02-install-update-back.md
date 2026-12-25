@@ -46,18 +46,28 @@ Your stock channels, settings and calibration stay on the radio while OpenPMR ru
 
 Use the version your radio ran before if you have its file. Going back by stick has been checked with V3.7.2, the version the test radio came with, byte for byte against its original backup (7 Dec 2026). If you don't have your own version's file, V3.7.6 (1,134,380 bytes) is the other choice; going back to it is not recorded as checked. Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so your own version is the safest way back.
 
-V3.7.7 is about 1.37 MB. It reaches flash sector 11 and erases OpenPMR's settings along with the app, so they start from defaults if you come back. Go back to V3.7.7 by stick: the app's cable update writes only up to sector 9.
+V3.7.7 is about 1.37 MB and reaches flash sector 11. It doesn't reach the settings, keys and channels that OpenPMR keeps in sectors 12-13. An older OpenPMR kept its settings and keys in 10-11, and those are erased.
 
 To go back to the last working OpenPMR, install its `FW-NEW.bin` by stick or by cable.
 
-Neither way touches the bootloader. Keep the stock file and a good stick where you can find them.
+After test.13, built and not tried on a radio yet: the app can go back over the cable, with no stick.
+
+1. In the app, connect, press "Update the radio" and let it back up. Open "Go back to the stock firmware".
+2. Decide what happens to OpenPMR's channels, settings and keys. With the box "Also erase OpenPMR's channels, settings and keys" off, they stay on the radio. Whether a stock version writes over them isn't known, so save them to files first with the two buttons there. If you put OpenPMR back and it says "STORE MAY BE OLD: CHECK SETTINGS", part of them was gone: check your TX lock and settings, or restore the files. Someone with a debug probe can read them there, the keys too. Tick the box before you sell or lend the radio. If you tick it, first save what you want again to files with the two buttons there, and note your crypt keys, which no file holds. If the power goes before the radio says it is done, the erase may not be complete.
+3. Pick the stock file, the version your radio had before OpenPMR. The app takes Guohetec's V3.7.2, V3.7.6 and V3.7.7 for the PMR-171 and refuses anything else. With V3.7.7, on a radio that still keeps OpenPMR's settings in sectors 10-11, the settings and keys are erased even with the box off. The app and the radio both say so before anything is written.
+4. Press "Write the stock firmware". The radio asks on its own screen: press ▶ within 30 seconds. Any other key means no. The question goes away by itself if the cable comes out.
+5. Leave the cable and the battery in until the radio restarts. If the cable comes out, connect again and press "Continue the update". If the radio says FAILED, leave it on and don't take its battery out: if it goes off then, it may start only from the USB stick. "Continue the update" writes the file again. If the app says the battery is too low (under 11.0 V), connect 12 V power to the radio's DC input, not to the charger jack, and press it again. If the radio lost power and won't start, use the stick.
+
+From a computer without the app: `pmr171 fw update FW-NEW.bin` with the stock file. It says what goes and what stays, offers to erase OpenPMR's channels, settings and keys, asks, then backs up and writes. The radio asks too.
+
+No way back touches the bootloader. Keep the stock file and a good stick where you can find them.
 
 ### What each way keeps
 
 | | OpenPMR installed over stock | Stock installed over OpenPMR |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| OpenPMR's settings, key slots and channels (flash sectors 12-13) | settings start from defaults, the stock's channels copied in once | kept; the stock doesn't read them |
+| OpenPMR's settings, key slots and channels (flash sectors 12-13) | settings start from defaults, the stock's channels copied in once | left by the write, unless you tick the erase box in the app; whether the stock firmware writes there while it runs isn't known |
 | The settings of an OpenPMR from before they moved to sectors 12-13 (sectors 10-11) | - | erased by a stock file of about 1.37 MB (V3.7.7); a 1,134,380-byte one (V3.7.6) leaves them |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read | kept |
 | Stock settings and calibration (serial EEPROM) | kept | kept as the stock left them |

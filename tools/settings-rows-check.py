@@ -81,6 +81,8 @@ INTERNAL = [
     'TScal0_High', 'TScal1_High', 'TScal2_High', 'TScal3_High', 'TScal4_High', 'TScal5_High',
     # power-steps-3: the one-time marker of how the store holds the power (0 levels, 1 steps 1-20, 2 steps 1-25)
     'PMR171_PWR_STEPS',
+    # fix-318-3: which of 10 m's power table points are to be measured again, a mark the radio sets once and clears itself
+    'PMR171_PWRTAB_MARK',
     'PMR171_HVOL_MARK',
     'Freq_Display_Font',
     'PMR171_APP_USE_0',
@@ -91,6 +93,7 @@ INTERNAL = [
     'PMR171_APP_USE_5',
     'PMR171_APP_USE_6',
     'PMR171_APP_USE_7',
+    'PMR171_LOW_POWER',   # watts-screen: the row is gone by the owner's word, the id kept for older builds (development/hidden-settings.md)
     # menu-out-fix-2: set by the panel's span and range keys (pmr171_uikeys_glue.c), the main view's layout at start
     # (pmr171_mainview_glue.c), the panel's compressor item (pmr171_menu_glue.c), the mode keys and apps (ts.digital_mode);
     # the TX range's Regional mirror and the one-time SWR step flag (ui_configuration.c); the notch buffer and taps, whose

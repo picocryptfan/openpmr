@@ -97,6 +97,8 @@ void chanui_name_done(const struct chanui_name *n, char out[CHAN_NAME_LEN])
     memcpy(out, n->c, len);
 }
 
+static bool is_watts(uint8_t b) { return (b & CHANUI_WATTS_BIT) != 0u && (b & 0x7Fu) < CHANUI_WATTS_N; }
+
 /* ---- the store ---------------------------------------------------------------------- */
 int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN])
 {
@@ -122,6 +124,10 @@ int chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[C
     const bool st = v->step && v->step <= CHANUI_STEPS;          /* chan-steps: the VFO's step as it is */
     x[CHANUI_EXT_STEP] = st ? v->step : chanui_power_step(lv);
     x[CHANUI_EXT_POWER] = st ? chanui_power_from_step(v->step) : lv;
+    if (is_watts(v->watts) && lv) {                  /* watts-power: the watts, over a level at or under them */
+        x[CHANUI_EXT_STEP] = v->watts;
+        x[CHANUI_EXT_POWER] = lv;
+    }
     /* chan-capacity: the record and a changed ext stored together, or neither */
     return memcmp(o, x, sizeof x) ? chan_write_record_ext(idx, &r, x) : chan_write_record(idx, &r);
 }
@@ -169,6 +175,17 @@ static const uint8_t power_step_of[CHANUI_POWERS + 1] = { 0, 1, 1, 2, 6, 25 };  
 void chanui_power_steps(bool on) { power_steps = on; }
 static uint8_t step_top = 25u, step_fm_top = 25u;   /* steps-30-fix: the stock's top until the glue sets the board's */
 void chanui_step_tops(uint8_t top, uint8_t fm_top) { step_top = top; step_fm_top = fm_top; }
+__attribute__((weak)) uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, int delta, uint8_t *under)
+{
+    (void)tx_hz; (void)rx_mode; (void)watts; (void)step; (void)delta; (void)under;
+    return CHANUI_IN_STEPS;
+}
+__attribute__((weak)) const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n)
+{
+    (void)tx_hz; (void)rx_mode; (void)watts; (void)step; (void)b; (void)n;
+    return NULL;
+}
+__attribute__((weak)) const char *chanui_watts_why(uint32_t tx_hz) { (void)tx_hz; return NULL; }
 /* The top for a channel's mode, as the glue set it from the drive path's (eepromcal_step_top) */
 static uint8_t mode_top(const chan_record_t *r)
 {
@@ -199,7 +216,14 @@ uint8_t chanui_ext_step(uint16_t idx)
 {
     uint8_t e[CHAN_EXT_SIZE];
     ext_read(idx, e);
-    return e[CHANUI_EXT_STEP];
+    return is_watts(e[CHANUI_EXT_STEP]) ? chanui_power_step(e[CHANUI_EXT_POWER]) : e[CHANUI_EXT_STEP];
+}
+
+uint8_t chanui_ext_watts(uint16_t idx)
+{
+    uint8_t e[CHAN_EXT_SIZE];
+    ext_read(idx, e);
+    return is_watts(e[CHANUI_EXT_STEP]) ? e[CHANUI_EXT_STEP] : 0u;
 }
 
 int chanui_set_step(uint16_t idx, uint8_t step) { return chanui_link_ext(idx, false, step); }
@@ -212,6 +236,43 @@ int chanui_link_ext(uint16_t idx, bool fresh, int step)
     return n > 0 ? chan_set_ext(idx, e) : n;
 }
 
+static uint8_t (*watts_byte_of)(uint16_t dw, uint8_t *level);
+static uint16_t (*watts_dw_of)(uint8_t byte);
+void chanui_watts_set(uint8_t (*byte_of)(uint16_t dw, uint8_t *level), uint16_t (*dw_of)(uint8_t byte))
+{
+    watts_byte_of = byte_of;
+    watts_dw_of = dw_of;
+}
+bool chanui_watts_on(void) { return power_steps && watts_byte_of && watts_dw_of; }
+
+uint16_t chanui_ext_dw(uint16_t idx)
+{
+    const uint8_t b = chanui_watts_on() ? chanui_ext_watts(idx) : 0u;
+    return b ? watts_dw_of(b) : 0u;
+}
+
+int chanui_ext_power_next(uint16_t idx, bool fresh, int step, int dw, uint8_t e[CHAN_EXT_SIZE])
+{
+    if (dw < 0 || !chanui_watts_on()) return chanui_ext_next(idx, fresh, step, e);
+    if (step > (int)CHANUI_STEPS) return -1;
+    uint8_t o[CHAN_EXT_SIZE], lv = 0;
+    const uint8_t b = dw ? watts_byte_of(dw > 0xFFFF ? 0xFFFFu : (uint16_t)dw, &lv) : 0u;
+    if (dw && (!is_watts(b) || !lv || lv > CHANUI_POWERS)) return -1;
+    ext_read(idx, e);
+    memcpy(o, e, sizeof o);
+    if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);
+    const int kept = chanui_power_step(o[CHANUI_EXT_POWER]);
+    if (dw && !fresh && o[CHANUI_EXT_STEP] == b && (step < 0 || step == kept)) return 0;   /* as it has them */
+    if (dw && (step < 0 || step == (int)chanui_power_step(lv))) {
+        e[CHANUI_EXT_STEP] = b;
+        e[CHANUI_EXT_POWER] = lv;
+    } else if (step >= 0) {
+        e[CHANUI_EXT_STEP] = (uint8_t)step;
+        e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
+    }
+    return memcmp(o, e, CHAN_EXT_SIZE) != 0;
+}
+
 int chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_SIZE])
 {
     if (step > (int)CHANUI_STEPS) return -1;
@@ -219,7 +280,9 @@ int chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_SIZE]
     ext_read(idx, e);
     memcpy(o, e, sizeof o);
     if (fresh) memset(e + 1, 0, CHAN_EXT_SIZE - 1);              /* chan-steps-3: as chanui_store_vfo */
-    if (step >= 0) {
+    /* watts-power: the step CHAN told for a channel in watts, sent back with the rest: the watts stay */
+    const bool told = is_watts(e[CHANUI_EXT_STEP]) && step == (int)chanui_power_step(e[CHANUI_EXT_POWER]);
+    if (step >= 0 && !told) {
         e[CHANUI_EXT_STEP] = (uint8_t)step;
         e[CHANUI_EXT_POWER] = step ? chanui_power_from_step((uint8_t)step) : 0;
     }
@@ -238,9 +301,10 @@ static void ext_read(uint16_t idx, uint8_t e[CHAN_EXT_SIZE])
         memset(e, 0, CHAN_EXT_SIZE);
     if (e[CHANUI_EXT_POWER] > CHANUI_POWERS) e[CHANUI_EXT_POWER] = 0;
     const uint8_t s = e[CHANUI_EXT_STEP];
+    e[0] = CHANUI_EXT_VERSION;
+    if (is_watts(s) && e[CHANUI_EXT_POWER]) return;      /* watts-power: kept as they are, for a write of another byte too */
     const bool kept = s >= 1 && s <= CHANUI_STEPS && chanui_power_from_step(s) == e[CHANUI_EXT_POWER];
     e[CHANUI_EXT_STEP] = kept ? s : chanui_power_step(e[CHANUI_EXT_POWER]);
-    e[0] = CHANUI_EXT_VERSION;
 }
 
 int chanui_edit(uint16_t idx, uint8_t item, int delta)
@@ -278,7 +342,15 @@ int chanui_edit(uint16_t idx, uint8_t item, int delta)
     }
     case CUI_I_POWER:
         if (power_steps) {   /* chan-steps: a step to the radio's top for the channel's mode (steps-30-fix), 0 as the VFO */
-            const uint8_t top = mode_top(&r);
+            const uint8_t top = mode_top(&r), w5 = e[CHANUI_EXT_STEP];
+            uint8_t under = 0;
+            const uint8_t w = chanui_watts_turn(r.tx_hz, r.rx_mode, is_watts(w5) ? w5 : 0u, is_watts(w5) ? 0u : w5, delta, &under);
+            if (w != CHANUI_IN_STEPS) {
+                e[CHANUI_EXT_STEP] = w;
+                e[CHANUI_EXT_POWER] = w ? chanui_power_from_step(under) : 0;
+                return chan_set_ext(idx, e);
+            }
+            if (is_watts(e[CHANUI_EXT_STEP])) e[CHANUI_EXT_STEP] = chanui_power_step(e[CHANUI_EXT_POWER]);   /* watts-power: on from the step under them */
             const uint8_t s = e[CHANUI_EXT_STEP] > top ? top : e[CHANUI_EXT_STEP];   /* a step above it goes on from the top */
             e[CHANUI_EXT_STEP] = (uint8_t)wrap(s + delta, top + 1);
             e[CHANUI_EXT_POWER] = e[CHANUI_EXT_STEP] ? chanui_power_from_step(e[CHANUI_EXT_STEP]) : 0;
@@ -600,9 +672,17 @@ static void value_text(uint16_t idx, uint8_t item, char *b, size_t n)
     case CUI_I_POWER: {
         const uint8_t p = e[CHANUI_EXT_POWER];
         const unsigned s = e[CHANUI_EXT_STEP], top = mode_top(r);
+        const uint8_t w5 = is_watts((uint8_t)s) ? (uint8_t)s : 0u;
+        if (power_steps && s && chanui_watts_text(r->tx_hz, r->rx_mode, w5, w5 ? 0u : (uint8_t)s, b, n) != NULL)
+            break;                                       /* watts-screen: "5W", "15W MAX", "~3W" */
+        const char *no = power_steps && s ? chanui_watts_why(r->tx_hz) : NULL, *sep = no ? ", " : "", *why = no ? no : "";
+        if (power_steps && w5) {                         /* watts on a band with none: keyed at the step under them */
+            snprintf(b, n, "step %u%s%s", chanui_power_step(p), sep, why);
+            break;
+        }
         /* chan-step-mark: a kept step above the mode's top drives at the top; shown as the main view does */
-        if (power_steps && s > top) snprintf(b, n, "step %u (%u)", top, s);
-        else if (power_steps && s) snprintf(b, n, "step %u", s);
+        if (power_steps && s > top) snprintf(b, n, "step %u (%u)%s%s", top, s, sep, why);
+        else if (power_steps && s) snprintf(b, n, "step %u%s%s", s, sep, why);
         else snprintf(b, n, "%s", power_names[power_steps ? 0 : p]);
         break;
     }

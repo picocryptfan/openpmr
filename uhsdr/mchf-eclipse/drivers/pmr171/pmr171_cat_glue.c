@@ -8,6 +8,8 @@
 #include "codec.h"   /* Codec_VolumeLineOut: HVOL (dead-settings) */
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_chanui_glue.h"
+#include "wattset.h"
+#include "pmr171_eepromcal_glue.h"   /* watts-power: the percent as watts */
 #include "pmr171_cat_glue.h"
 #include "pmr171_modekey_glue.h"   /* sb-digi: Pmr171ModeKey_DigiStart */
 #include "pmr171_cwtext_glue.h"
@@ -112,8 +114,8 @@ static uint32_t cat_ptt_at;                            /* rx_out when our USB ke
  * doesn't hold TX until the TX timer. The 120 s runs only once a CAT byte has come 10 s or more
  * into that key-up (#328, the owner's option A and Q109): Hamlib's FT-817 driver reads the TX
  * status right after each key-up it sends (ft817.c), so bytes in the first 10 s don't count; each
- * PTT on, a re-key included, starts its own 10 s. With the TX timer on (40-60 s) the timer ends a CAT
- * key-up first; with it off, this rule ends it 120 s after the last CAT byte that came 10 s or more
+ * PTT on, a re-key included, starts its own 10 s. With the TX timer at 40 s to 2 min the timer ends a CAT
+ * key-up first; with it longer or off, this rule ends it 120 s after the last CAT byte that came 10 s or more
  * into it. A protection trip drops the CAT flags (Pmr171TxProtect_Unkey), so the rule never acts on
  * a key-up that has already ended. Both times here only (Q110). */
 #define PMR171_CAT_IDLE_MS       120000u   /* the quiet time that ends a USB CAT key-up */
@@ -923,9 +925,16 @@ static void glue_set_level(uint8_t cmd, int32_t v)
          * the levels table, never a UHSDR level there (a step 0 is held to step 1 by SetPowerLevel) */
         if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
         {   /* tuner-floor: the link's and the panel's setter; fix-374-2: a running scan ends first, as for the link's */
+            if (Pmr171EepromCal_PctOn())   /* watts-power: "100 % means 20 W": 0.2 W each; refused, the power stays */
+            {
+                (void)Pmr171EepromCal_RemotePwrW(wattset_percent_dw((uint8_t)(v < 0 ? 0 : v > 100 ? 100 : v)));
+                Pmr171UiKeys_PowerNote();
+                break;
+            }
             const uint8_t st = cat_power_step(pmr171_pwr_range, (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v));
             Pmr171ChanUi_RemoteWill(PMR171_RK_POWER, (uint8_t)(PMR171_POWER_STEPS - st));
             (void)RadioManagement_SetPowerStep(st);
+            Pmr171UiKeys_PowerNote();
         }
         else
         cat_power(percent_to_level(cat_power_percent(

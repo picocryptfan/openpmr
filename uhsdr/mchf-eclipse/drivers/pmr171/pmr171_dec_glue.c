@@ -25,6 +25,7 @@
 #include "pmr171_ft8_glue.h"
 #include "pmr171_fdv.h"
 #include "arena.h"
+#include "bank2.h"   /* BANK2_CODE: the receive side of the tick, in the main loop only */
 #include "sstv.h"
 #include "wefax.h"
 #include "pmr171_aprs_glue.h"   /* the APRS app: frames heard */
@@ -348,6 +349,7 @@ static uint16_t obn;
 static int opass;
 
 /* one record a pass: sent, or dropped when no session wants it; kept when the link has no room */
+static BANK2_CODE void push_rec(void);
 static void push_rec(void)
 {
     const struct decrx_rec *r = decrx_peek(&D);
@@ -541,9 +543,9 @@ static bool dec_flip(float *x, uint32_t n, bool lsb)
     return true;
 }
 
-void Pmr171Dec_Tick(void)
+/* flash-room: in bank 2 (bank2.h), with what it calls inlined. SSTV's send is not: sstv_send_tick ends a key-up */
+static BANK2_CODE void dec_rx_tick(void)
 {
-    sstv_send_tick();
     const uint8_t want = pmr171_decoder <= DECODER_MAX ? pmr171_decoder : 0u;
     const bool fm = want == DECRX_DSC_VHF || want == DECRX_APRS;
     const uint32_t rate = fm ? seen_fm : seen_ssb;
@@ -576,4 +578,10 @@ void Pmr171Dec_Tick(void)
     push_rec();
     if (open_mode == DECRX_SSTV) sstv_push();
     if (open_mode == DECRX_WEFAX) { wefax_tick(); wefax_state_push(); wefax_push(); }
+}
+
+void Pmr171Dec_Tick(void)
+{
+    sstv_send_tick();
+    dec_rx_tick();
 }

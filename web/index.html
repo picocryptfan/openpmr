@@ -183,6 +183,29 @@ table.chans tr.changed td:first-child { box-shadow: inset 4px 0 0 var(--accent);
 #ch-plan ul { max-height: 16rem; overflow: auto; }
 .hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 #ch-errors li { color: var(--tx); }
+#ch-world { border: 1px solid var(--line); padding: var(--s3); margin-top: var(--s2); }
+#ch-world .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+#ch-world h3, #ch-world h4 { font-size: 1rem; margin: var(--s3) 0 var(--s1); font-weight: 650; }
+#ch-world h4 { font-size: 0.9rem; }
+#ch-world button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 650; }
+#ch-world ul { list-style: none; margin: 0; padding: 0; }
+#ch-world .w-area { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); margin-top: var(--s4); border-bottom: 2px solid var(--line); }
+#ch-world .w-area small { font-weight: 400; color: var(--muted); }
+.view:has(#ch-world:not([hidden])) { overflow: visible; }   /* or .view holds the sticky foot, not the column that scrolls */
+#ch-world .w-tick { display: inline-flex; margin: 0; width: auto; gap: var(--s2); align-items: center; min-height: 44px; min-width: 0; cursor: pointer; }
+#ch-world .w-tick input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.w-list { border-bottom: 1px solid var(--line); padding: var(--s1) 0 var(--s2); }
+.w-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.w-head button { flex: none; font-variant-numeric: tabular-nums; font-size: 0.9rem; min-width: 8rem; min-height: 44px; }
+.w-about { color: var(--muted); font-size: 0.9rem; margin: 0; }
+#ch-world .w-list > .w-about { padding-left: calc(20px + var(--s2)); }
+#ch-world .w-rows { max-height: 24rem; overflow: auto; margin: var(--s1) 0 0 calc(20px + var(--s2)); }
+.w-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); font-variant-numeric: tabular-nums; }
+#ch-world .w-rows .w-tick { min-width: 11rem; white-space: pre; }
+#ch-world .w-foot { position: sticky; bottom: calc(-1 * var(--s6)); z-index: 1; background: var(--paper); border-top: 1px solid var(--line); padding: var(--s2) 0; margin-top: var(--s3); }
+.w-foot p { margin: 0 0 var(--s2); }
+@media (min-width: 40.0625rem) { #ch-world .w-rows li { flex-wrap: nowrap; } #ch-world .w-rows .w-tick { flex: 0 0 13rem; } }
+@media (max-width: 40rem) { #ch-world .w-foot { bottom: calc(-1 * var(--s4)); } #ch-world .w-rows .w-about { flex-basis: 100%; margin: calc(-1 * var(--s2)) 0 var(--s1); } }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
 .nbems-fields label { display: block; margin: var(--s1) 0; } .nbems-fields textarea { width: 100%; } .nbems-msg dd { white-space: pre-wrap; }
@@ -909,6 +932,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <div id="sheet-power" class="sheet" role="group" aria-label="Power">
     <p class="sheet-head">Power</p>
     <label class="lab"><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
+    <p id="power-note" class="hint" role="status" hidden></p>
+    <p id="power-low" class="hint" role="status" hidden></p>
   </div>
   <div class="strip-meters" role="group" aria-label="Meters">
     <div class="m sig"><span>Signal</span><b id="m-sig">&ndash;</b><meter id="m-bar" min="0" max="100" value="0" aria-label="Signal"></meter></div>
@@ -1442,12 +1467,27 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <button id="ch-write" class="main" disabled>Write changes</button>
     <button id="ch-export" disabled>Export CSV</button>
     <button id="ch-chirp" disabled>Export for CHIRP</button>
+    <button type="button" id="ch-world-open" aria-expanded="false" aria-controls="ch-world">Channels by region</button>
     <label class="button-like">Import CSV <input id="ch-import" type="file" accept=".csv,text/csv" disabled></label>
     <label class="button-like">Import repeater list <input id="ch-rep-file" type="file" accept=".json,.geojson,.csv,application/json,text/csv"></label>
     <button id="ch-backup" disabled>Back up</button>
     <label class="button-like">Restore <input id="ch-restore" type="file" accept=".json,application/json" disabled></label>
   </div>
   <p id="ch-why" role="status" aria-live="polite">Channels show here once you read them. Writing needs control.</p>
+  <div id="ch-world" hidden>
+    <div class="row" role="group" aria-label="Group the lists">
+      <button type="button" id="ch-world-region" aria-pressed="true">By region</button>
+      <button type="button" id="ch-world-type" aria-pressed="false">By type</button>
+    </div>
+    <div id="ch-world-where"><h3 id="ch-world-ask">Where will you use the radio?</h3><div id="ch-world-areas" class="row" role="group" aria-labelledby="ch-world-ask"></div></div>
+    <p><label for="ch-world-find">Find by name or MHz</label> <input id="ch-world-find" type="search" autocomplete="off" placeholder="156.8"></p>
+    <div id="ch-world-lists"></div>
+    <div class="w-foot">
+      <p id="ch-world-count" role="status" aria-live="polite"></p>
+      <button type="button" id="ch-world-add" class="main" disabled>Add to empty places</button>
+      <button type="button" id="ch-world-none" disabled>Untick all</button>
+    </div>
+  </div>
   <div id="ch-rep" hidden>
     <p id="ch-rep-what"></p>
     <div class="row">
@@ -1733,7 +1773,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     </div>
     <details id="upd-stock">
       <summary>Go back to the stock firmware</summary>
-      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model: for the PMR-171, V3.7.2, V3.7.6 and V3.7.7. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">What stays: the stock's own channels, settings and calibration, as they were. OpenPMR's channels, settings and keys stay on the radio unless you tick the box below. Whether a stock version writes over them isn't known, so save them to files first. Someone with a debug probe can read them, the keys too, so tick it before you sell or lend the radio.</p>
+      <p class="hint">Take the version your radio had before OpenPMR. One owner's radio lost VHF/UHF power and saved settings after moving between stock versions.</p>
+      <p class="hint">V3.7.7 is a bigger file: on a radio that still keeps OpenPMR's settings in their older place it erases the settings and keys even with the box off. The page says so before it writes.</p>
+      <p><label><input id="upd-stock-erase" type="checkbox" autocomplete="off"> Also erase OpenPMR's channels, settings and keys</label></p>
+      <p class="hint">If the power goes during the erase, OpenPMR may start with old settings and keys from an earlier version, the TX lock as it was then too. Pick the stock file again to finish the erase.</p>
+      <p class="hint">Save to files first what you want again. The backup in step 1 is OpenPMR's firmware, not your channels. Crypt keys aren't in either file: note them yourself.</p>
+      <p class="row"><button id="upd-stock-ch" type="button">Save my channels</button> <button id="upd-stock-set" type="button">Save my settings</button></p>
+      <p class="hint">The radio then asks on its own screen, and only a yes there starts it. Keep the cable in and the battery charged until it's done. If it's cut off part-way, connect again and press "Continue the update". If the radio won't start, the USB stick with the same file brings it back.</p>
       <p><input id="upd-stock-file" type="file" accept=".bin"></p>
       <p id="upd-stock-why" role="status" aria-live="polite"></p>
       <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
@@ -1837,6 +1885,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="memories.js"></script>
 <script src="channels.js"></script>
 <script src="repeaters.js"></script>
+<script src="world-channels.js"></script>
+<script src="world.js"></script>
 <script src="settings.js"></script>
 <script src="cw.js"></script>
 <script src="ft8.js"></script>
@@ -1890,6 +1940,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>
 <script src="repeaters-ui.js"></script>
+<script src="world-ui.js"></script>
 <script src="fwimage.js"></script>
 <script src="serial-update.js"></script>
 <script src="stockimage.js"></script>

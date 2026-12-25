@@ -28,7 +28,8 @@
 #include "si5351_plan.h"
 
 #define TXC_MAX_OPS        32u
-#define TXC_FM_HI_HZ       28000000u  /* V3.7.7's FM test, f >= 28 000 000 Hz (0x0805f696; V3.7.2: 17 MHz) */
+#define TXC_FM_HI_HZ       28000000u  /* V3.7.7's FM test, f >= 28 000 000 Hz (0x0805f696; V3.7.2: 17 MHz); a model
+                                          row may move it (txc_in_t.fm_hi_hz, txsw_row_t.fm_hi_hz) */
 #define TXC_TX_IF_DEFAULT  45000000u  /* settings +0x4c, the stock's reset value: never used for a key-up (txif-import) */
 #define TXC_TX_IF_MIN      45000000u  /* the stock's menu clamp: an IF outside refuses (TXC_NK_IF) */
 #define TXC_TX_IF_MAX      200000000u
@@ -94,9 +95,10 @@ typedef struct {
     uint8_t  iq_path;     /* txc_iq_t, from the model table (txc_iq_path) */
     int32_t  pa36_fm_hi;  /* FM from 28 MHz: 0x36's value, -1 not known */
     int32_t  bw43_fm_hi;  /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
+    uint32_t fm_hi_hz;    /* fix-15-fm28: the model row's direct-FM edge (txsw_row_t.fm_hi_hz); 0 TXC_FM_HI_HZ */
 } txc_in_t;
 
-/* no IF: FM from 28 MHz, 2.5 kHz deviation, the mic's sound. The BK4819 then makes the FM from its own audio input, while
+/* no IF: FM from the edge (fm_hi_hz, else 28 MHz), 2.5 kHz deviation, the mic's sound. The BK4819 then makes the FM from its own audio input, while
  * the codec gets our FM as I/Q 12 kHz off (the stock's too), so nothing the DSP makes reaches the air: about 30 Hz of a
  * packet's 2.5 kHz on the bench (docs/reports/packet-bench-2.md). Such sound takes the IF path, our own modulator's. */
 int txc_fm_hi(const txc_in_t *in);
@@ -147,6 +149,7 @@ float    txc_fmpl_reading(float fwd_w, float fit_w, int fit);
  * meter's floor: no power read is no reason for more. Lowering goes on as before, and the climb from the first real
  * reading. The stock climbs there. Level 0, where P starts, gave 14.5 W on 10 m, far over the floor (fm10-power.md) */
 #define TXC_FMPL_SEEN_W  0.08f      /* METERS_SWR_FWD_MIN_W */
+#define TXC_FMPL_LOW_W   14.5f      /* 10 m FM's watts at level 0, measured on one PMR-171 */
 uint16_t txc_fmpl_seen(uint16_t was, uint16_t next, float fwd_w);
 /* The CW carrier offset added to the BK4819's TX frequency, the stock's 0x080454a8(1). The stock shifts by the
  * sidetone in the SHIFT modes (cw_offset_mode 6-8); cw-fix: 0 in every mode, the carrier on the dial (the
@@ -174,6 +177,9 @@ txc_refuse_t txc_refused(const txc_in_t *in);
 /* tx-vu: 1 when the key-up is FM from 28 MHz (the BK4819 direct) and refused for a value of that path not
  * known (TXC_NK_TONE, TXC_NK_FM_PA, TXC_NK_FM_BW): its own reason, txrefuse's TXR_FM_HI_UNKNOWN. */
 int txc_fm_hi_unknown(const txc_in_t *in);
+/* fix-318-4 (review-318 low 3): 1 when the key-up is FM below the direct-FM edge (the IF path) and refused for the
+ * board's I/Q row not known (TXC_NK_IQ; txc_iq_path knows only the PMR-171 on A 2): txrefuse's TXR_FM_IQ_UNKNOWN. */
+int txc_fm_iq_unknown(const txc_in_t *in);
 /* The key-up's writes in the stock's order; none (n 0) when refused. */
 txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s);
 /* The unkey's: Si5351 receive state, TUNE, BK4819 receive-on, exp 7 code. -1: no plan. */

@@ -1,0 +1,1602 @@
+list	number	name	rx_hz	second_hz	mode	tone	place	note	data	source	sure
+cb-40	1	CB 01	26965000		AM	-				1,2,3,4	yes
+cb-40	2	CB 02	26975000		AM	-				1,2,3,4	yes
+cb-40	3	CB 03	26985000		AM	-				1,2,3,4	yes
+cb-40	4	CB 04	27005000		AM	-				1,2,3,4	yes
+cb-40	5	CB 05	27015000		AM	-				1,2,3,4	yes
+cb-40	6	CB 06	27025000		AM	-				1,2,3,4	yes
+cb-40	7	CB 07	27035000		AM	-				1,2,3,4	yes
+cb-40	8	CB 08	27055000		AM	-				1,2,3,4	yes
+cb-40	9	CB 09	27065000		AM	-				1,2,3,4	yes
+cb-40	10	CB 10	27075000		AM	-				1,2,3,4	yes
+cb-40	11	CB 11	27085000		AM	-				1,2,3,4	yes
+cb-40	12	CB 12	27105000		AM	-				1,2,3,4	yes
+cb-40	13	CB 13	27115000		AM	-				1,2,3,4	yes
+cb-40	14	CB 14	27125000		AM	-				1,2,3,4	yes
+cb-40	15	CB 15	27135000		AM	-				1,2,3,4	yes
+cb-40	16	CB 16	27155000		AM	-				1,2,3,4	yes
+cb-40	17	CB 17	27165000		AM	-				1,2,3,4	yes
+cb-40	18	CB 18	27175000		AM	-				1,2,3,4	yes
+cb-40	19	CB 19	27185000		AM	-				1,2,3,4	yes
+cb-40	20	CB 20	27205000		AM	-				1,2,3,4	yes
+cb-40	21	CB 21	27215000		AM	-				1,2,3,4	yes
+cb-40	22	CB 22	27225000		AM	-				1,2,3,4	yes
+cb-40	23	CB 23	27255000		AM	-				1,2,3,4	yes
+cb-40	24	CB 24	27235000		AM	-				1,2,3,4	yes
+cb-40	25	CB 25	27245000		AM	-				1,2,3,4	yes
+cb-40	26	CB 26	27265000		AM	-				1,2,3,4	yes
+cb-40	27	CB 27	27275000		AM	-				1,2,3,4	yes
+cb-40	28	CB 28	27285000		AM	-				1,2,3,4	yes
+cb-40	29	CB 29	27295000		AM	-				1,2,3,4	yes
+cb-40	30	CB 30	27305000		AM	-				1,2,3,4	yes
+cb-40	31	CB 31	27315000		AM	-				1,2,3,4	yes
+cb-40	32	CB 32	27325000		AM	-				1,2,3,4	yes
+cb-40	33	CB 33	27335000		AM	-				1,2,3,4	yes
+cb-40	34	CB 34	27345000		AM	-				1,2,3,4	yes
+cb-40	35	CB 35	27355000		AM	-				1,2,3,4	yes
+cb-40	36	CB 36	27365000		AM	-				1,2,3,4	yes
+cb-40	37	CB 37	27375000		AM	-				1,2,3,4	yes
+cb-40	38	CB 38	27385000		AM	-				1,2,3,4	yes
+cb-40	39	CB 39	27395000		AM	-				1,2,3,4	yes
+cb-40	40	CB 40	27405000		AM	-				1,2,3,4	yes
+cb-lower	41	CB DE 41	26565000		NFM	-				6,7	yes
+cb-lower	42	CB DE 42	26575000		NFM	-				6,7	yes
+cb-lower	43	CB DE 43	26585000		NFM	-				6,7	yes
+cb-lower	44	CB DE 44	26595000		NFM	-	Germany, Czechia			7,6	yes
+cb-lower	45	CB DE 45	26605000		NFM	-				6,7	yes
+cb-lower	46	CB DE 46	26615000		NFM	-				6,7	yes
+cb-lower	47	CB DE 47	26625000		NFM	-				6,7	yes
+cb-lower	48	CB DE 48	26635000		NFM	-				6,7	yes
+cb-lower	49	CB DE 49	26645000		NFM	-	Germany, Czechia			7,6	yes
+cb-lower	50	CB DE 50	26655000		NFM	-				6,7	yes
+cb-lower	51	CB DE 51	26665000		NFM	-				6,7	yes
+cb-lower	52	CB DE 52	26675000		NFM	-				6,7	yes
+cb-lower	53	CB DE 53	26685000		NFM	-				6,7	yes
+cb-lower	54	CB DE 54	26695000		NFM	-	Germany, Czechia			7,6	yes
+cb-lower	55	CB DE 55	26705000		NFM	-				6,7	yes
+cb-lower	56	CB DE 56	26715000		NFM	-				6,7	yes
+cb-lower	57	CB DE 57	26725000		NFM	-				6,7	yes
+cb-lower	58	CB DE 58	26735000		NFM	-				6,7	yes
+cb-lower	59	CB DE 59	26745000		NFM	-	Germany, Czechia			7,6	yes
+cb-lower	60	CB DE 60	26755000		NFM	-				6,7	yes
+cb-lower	61	CB DE 61	26765000		NFM	-				6,7	yes
+cb-lower	62	CB DE 62	26775000		NFM	-				6,7	yes
+cb-lower	63	CB DE 63	26785000		NFM	-				6,7	yes
+cb-lower	64	CB DE 64	26795000		NFM	-				6,7	yes
+cb-lower	65	CB DE 65	26805000		NFM	-				6,7	yes
+cb-lower	66	CB DE 66	26815000		NFM	-				6,7	yes
+cb-lower	67	CB DE 67	26825000		NFM	-				6,7	yes
+cb-lower	68	CB DE 68	26835000		NFM	-				6,7	yes
+cb-lower	69	CB DE 69	26845000		NFM	-				6,7	yes
+cb-lower	70	CB DE 70	26855000		NFM	-				6,7	yes
+cb-lower	71	CB DE 71	26865000		NFM	-				6,7	yes
+cb-lower	72	CB DE 72	26875000		NFM	-				6,7,12	yes
+cb-lower	73	CB DE 73	26885000		NFM	-				6,7,12	yes
+cb-lower	74	CB DE 74	26895000		NFM	-				6,7,12	yes
+cb-lower	75	CB DE 75	26905000		NFM	-				6,7,12	yes
+cb-lower	76	CB DE 76	26915000		NFM	-				6,7,12	yes
+cb-lower	77	CB DE 77	26925000		NFM	-				6,7,12	yes
+cb-lower	78	CB DE 78	26935000		NFM	-				6,7,12	yes
+cb-lower	79	CB DE 79	26945000		NFM	-				6,7,12	yes
+cb-lower	80	CB DE 80	26955000		NFM	-				6,7,12	yes
+cb-lower	1	CB B01E	26515000		NFM	-	Russia			6	no
+cb-lower	2	CB B02E	26525000		NFM	-	Russia			6	no
+cb-lower	3	CB B03E	26535000		NFM	-	Russia			6	no
+cb-lower	4	CB B04E	26555000		NFM	-	Russia			6	no
+cb-upper	41	CB BR 41	27415000		AM	-				10,6	yes
+cb-upper	42	CB BR 42	27425000		AM	-				10,6	yes
+cb-upper	43	CB BR 43	27435000		AM	-				10,6	yes
+cb-upper	44	CB BR 44	27455000		AM	-				10,6	yes
+cb-upper	45	CB BR 45	27465000		AM	-				10,6	yes
+cb-upper	46	CB BR 46	27475000		AM	-				10,6	yes
+cb-upper	47	CB BR 47	27485000		AM	-				10,6	yes
+cb-upper	48	CB BR 48	27505000		AM	-				10,6	yes
+cb-upper	49	CB BR 49	27515000		AM	-				10,6	yes
+cb-upper	50	CB BR 50	27525000		AM	-				10,6	yes
+cb-upper	51	CB BR 51	27535000		AM	-				10,6	yes
+cb-upper	52	CB BR 52	27555000		AM	-				10,6	yes
+cb-upper	53	CB BR 53	27565000		AM	-				10,6	yes
+cb-upper	54	CB BR 54	27575000		AM	-				10,6	yes
+cb-upper	55	CB BR 55	27585000		AM	-				10,6	yes
+cb-upper	56	CB BR 56	27605000		AM	-				10,6	yes
+cb-upper	57	CB BR 57	27615000		AM	-				10,6	yes
+cb-upper	58	CB BR 58	27625000		AM	-				10,6	yes
+cb-upper	59	CB BR 59	27635000		AM	-				10,6	yes
+cb-upper	60	CB BR 60	27655000		AM	-				10,6	yes
+cb-upper	61	CB BR 61	27665000		AM	-				10,6	yes
+cb-upper	62	CB BR 62	27675000		AM	-				10,6	yes
+cb-upper	63	CB BR 63	27705000		AM	-				10,6	yes
+cb-upper	64	CB BR 64	27685000		AM	-				10,6	yes
+cb-upper	65	CB BR 65	27695000		AM	-				10,6	yes
+cb-upper	66	CB BR 66	27715000		AM	-				10,6	yes
+cb-upper	67	CB BR 67	27725000		AM	-				10,6	yes
+cb-upper	68	CB BR 68	27735000		AM	-				10,6	yes
+cb-upper	69	CB BR 69	27745000		AM	-				10,6	yes
+cb-upper	70	CB BR 70	27755000		AM	-				10,6	yes
+cb-upper	71	CB BR 71	27765000		AM	-				10,6	yes
+cb-upper	72	CB BR 72	27775000		AM	-				10,6	yes
+cb-upper	73	CB BR 73	27785000		AM	-				10,6	yes
+cb-upper	74	CB BR 74	27795000		AM	-				10,6	yes
+cb-upper	75	CB BR 75	27805000		AM	-				10,6	yes
+cb-upper	76	CB BR 76	27815000		AM	-				10,6	yes
+cb-upper	77	CB BR 77	27825000		AM	-				10,6	yes
+cb-upper	78	CB BR 78	27835000		AM	-				10,6	yes
+cb-upper	79	CB BR 79	27845000		AM	-				10,6	yes
+cb-upper	80	CB BR 80	27855000		AM	-				10,6	yes
+cb-uk	1	CB UK 01	27601250		NFM	-				5,6	yes
+cb-uk	2	CB UK 02	27611250		NFM	-				5,6	yes
+cb-uk	3	CB UK 03	27621250		NFM	-				5,6	yes
+cb-uk	4	CB UK 04	27631250		NFM	-				5,6	yes
+cb-uk	5	CB UK 05	27641250		NFM	-				5,6	yes
+cb-uk	6	CB UK 06	27651250		NFM	-				5,6	yes
+cb-uk	7	CB UK 07	27661250		NFM	-				5,6	yes
+cb-uk	8	CB UK 08	27671250		NFM	-				5,6	yes
+cb-uk	9	CB UK 09	27681250		NFM	-				5,6	yes
+cb-uk	10	CB UK 10	27691250		NFM	-				5,6	yes
+cb-uk	11	CB UK 11	27701250		NFM	-				5,6	yes
+cb-uk	12	CB UK 12	27711250		NFM	-				5,6	yes
+cb-uk	13	CB UK 13	27721250		NFM	-				5,6	yes
+cb-uk	14	CB UK 14	27731250		NFM	-				5,6	yes
+cb-uk	15	CB UK 15	27741250		NFM	-				5,6	yes
+cb-uk	16	CB UK 16	27751250		NFM	-				5,6	yes
+cb-uk	17	CB UK 17	27761250		NFM	-				5,6	yes
+cb-uk	18	CB UK 18	27771250		NFM	-				5,6	yes
+cb-uk	19	CB UK 19	27781250		NFM	-				5,6	yes
+cb-uk	20	CB UK 20	27791250		NFM	-				5,6	yes
+cb-uk	21	CB UK 21	27801250		NFM	-				5,6	yes
+cb-uk	22	CB UK 22	27811250		NFM	-				5,6	yes
+cb-uk	23	CB UK 23	27821250		NFM	-				5,6	yes
+cb-uk	24	CB UK 24	27831250		NFM	-				5,6	yes
+cb-uk	25	CB UK 25	27841250		NFM	-				5,6	yes
+cb-uk	26	CB UK 26	27851250		NFM	-				5,6	yes
+cb-uk	27	CB UK 27	27861250		NFM	-				5,6	yes
+cb-uk	28	CB UK 28	27871250		NFM	-				5,6	yes
+cb-uk	29	CB UK 29	27881250		NFM	-				5,6	yes
+cb-uk	30	CB UK 30	27891250		NFM	-				5,6	yes
+cb-uk	31	CB UK 31	27901250		NFM	-				5,6	yes
+cb-uk	32	CB UK 32	27911250		NFM	-				5,6	yes
+cb-uk	33	CB UK 33	27921250		NFM	-				5,6	yes
+cb-uk	34	CB UK 34	27931250		NFM	-				5,6	yes
+cb-uk	35	CB UK 35	27941250		NFM	-				5,6	yes
+cb-uk	36	CB UK 36	27951250		NFM	-				5,6	yes
+cb-uk	37	CB UK 37	27961250		NFM	-				5,6	yes
+cb-uk	38	CB UK 38	27971250		NFM	-				5,6	yes
+cb-uk	39	CB UK 39	27981250		NFM	-				5,6	yes
+cb-uk	40	CB UK 40	27991250		NFM	-				5,6	yes
+cb-zeros	1	CB PL 01	26960000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	2	CB PL 02	26970000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	3	CB PL 03	26980000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	4	CB PL 04	27000000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	5	CB PL 05	27010000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	6	CB PL 06	27020000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	7	CB PL 07	27030000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	8	CB PL 08	27050000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	9	CB PL 09	27060000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	10	CB PL 10	27070000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	11	CB PL 11	27080000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	12	CB PL 12	27100000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	13	CB PL 13	27110000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	14	CB PL 14	27120000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	15	CB PL 15	27130000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	16	CB PL 16	27150000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	17	CB PL 17	27160000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	18	CB PL 18	27170000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	19	CB PL 19	27180000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	20	CB PL 20	27200000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	21	CB PL 21	27210000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	22	CB PL 22	27220000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	23	CB PL 23	27250000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	24	CB PL 24	27230000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	25	CB PL 25	27240000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	26	CB PL 26	27260000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	27	CB PL 27	27270000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	28	CB PL 28	27280000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	29	CB PL 29	27290000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	30	CB PL 30	27300000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	31	CB PL 31	27310000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	32	CB PL 32	27320000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	33	CB PL 33	27330000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	34	CB PL 34	27340000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	35	CB PL 35	27350000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	36	CB PL 36	27360000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	37	CB PL 37	27370000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	38	CB PL 38	27380000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	39	CB PL 39	27390000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	40	CB PL 40	27400000		AM	-	Poland, Russia			9,6	yes
+cb-zeros	1	CB B01R	26510000		NFM	-	Russia, grid B			6	no
+cb-zeros	2	CB B02R	26520000		NFM	-	Russia, grid B			6	no
+cb-zeros	3	CB B03R	26530000		NFM	-	Russia, grid B			6	no
+cb-zeros	4	CB B04R	26550000		NFM	-	Russia, grid B			6	no
+cb-zeros	5	CB B05R	26560000		NFM	-	Russia, grid B			6	no
+cb-zeros	6	CB B06R	26570000		NFM	-	Russia, grid B			6	no
+cb-zeros	7	CB B07R	26580000		NFM	-	Russia, grid B			6	no
+cb-zeros	8	CB B08R	26600000		NFM	-	Russia, grid B			6	no
+cb-zeros	9	CB B09R	26610000		NFM	-	Russia, grid B			6	no
+cb-zeros	10	CB B10R	26620000		NFM	-	Russia, grid B			6	no
+cb-zeros	11	CB B11R	26630000		NFM	-	Russia, grid B			6	no
+cb-zeros	12	CB B12R	26650000		NFM	-	Russia, grid B			6	no
+cb-zeros	13	CB B13R	26660000		NFM	-	Russia, grid B			6	no
+cb-zeros	14	CB B14R	26670000		NFM	-	Russia, grid B			6	no
+cb-zeros	15	CB B15R	26680000		NFM	-	Russia, grid B			6	no
+cb-zeros	16	CB B16R	26700000		NFM	-	Russia, grid B			6	no
+cb-zeros	17	CB B17R	26710000		NFM	-	Russia, grid B			6	no
+cb-zeros	18	CB B18R	26720000		NFM	-	Russia, grid B			6	no
+cb-zeros	19	CB B19R	26730000		NFM	-	Russia, grid B			6	no
+cb-zeros	20	CB B20R	26750000		NFM	-	Russia, grid B			6	no
+cb-zeros	21	CB B21R	26760000		NFM	-	Russia, grid B			6	no
+cb-zeros	22	CB B22R	26770000		NFM	-	Russia, grid B			6	no
+cb-zeros	23	CB B23R	26800000		NFM	-	Russia, grid B			6	no
+cb-zeros	24	CB B24R	26780000		NFM	-	Russia, grid B			6	no
+cb-zeros	25	CB B25R	26790000		NFM	-	Russia, grid B			6	no
+cb-zeros	26	CB B26R	26810000		NFM	-	Russia, grid B			6	no
+cb-zeros	27	CB B27R	26820000		NFM	-	Russia, grid B			6	no
+cb-zeros	28	CB B28R	26830000		NFM	-	Russia, grid B			6	no
+cb-zeros	29	CB B29R	26840000		NFM	-	Russia, grid B			6	no
+cb-zeros	30	CB B30R	26850000		NFM	-	Russia, grid B			6	no
+cb-zeros	31	CB B31R	26860000		NFM	-	Russia, grid B			6	no
+cb-zeros	32	CB B32R	26870000		NFM	-	Russia, grid B			6	no
+cb-zeros	33	CB B33R	26880000		NFM	-	Russia, grid B			6	no
+cb-zeros	34	CB B34R	26890000		NFM	-	Russia, grid B			6	no
+cb-zeros	35	CB B35R	26900000		NFM	-	Russia, grid B			6	no
+cb-zeros	36	CB B36R	26910000		NFM	-	Russia, grid B			6	no
+cb-zeros	37	CB B37R	26920000		NFM	-	Russia, grid B			6	no
+cb-zeros	38	CB B38R	26930000		NFM	-	Russia, grid B			6	no
+cb-zeros	39	CB B39R	26940000		NFM	-	Russia, grid B			6	no
+cb-zeros	40	CB B40R	26950000		NFM	-	Russia, grid B			6	no
+cb-zeros	1	CB D01R	27410000		NFM	-	Russia, grid D			6	no
+cb-zeros	2	CB D02R	27420000		NFM	-	Russia, grid D			6	no
+cb-zeros	3	CB D03R	27430000		NFM	-	Russia, grid D			6	no
+cb-zeros	4	CB D04R	27450000		NFM	-	Russia, grid D			6	no
+cb-zeros	5	CB D05R	27460000		NFM	-	Russia, grid D			6	no
+cb-zeros	6	CB D06R	27470000		NFM	-	Russia, grid D			6	no
+cb-zeros	7	CB D07R	27480000		NFM	-	Russia, grid D			6	no
+cb-zeros	8	CB D08R	27500000		NFM	-	Russia, grid D			6	no
+cb-zeros	9	CB D09R	27510000		NFM	-	Russia, grid D			6	no
+cb-zeros	10	CB D10R	27520000		NFM	-	Russia, grid D			6	no
+cb-zeros	11	CB D11R	27530000		NFM	-	Russia, grid D			6	no
+cb-zeros	12	CB D12R	27550000		NFM	-	Russia, grid D			6	no
+cb-zeros	13	CB D13R	27560000		NFM	-	Russia, grid D			6	no
+cb-zeros	14	CB D14R	27570000		NFM	-	Russia, grid D			6	no
+cb-zeros	15	CB D15R	27580000		NFM	-	Russia, grid D			6	no
+cb-zeros	16	CB D16R	27600000		NFM	-	Russia, grid D			6	no
+cb-zeros	17	CB D17R	27610000		NFM	-	Russia, grid D			6	no
+cb-zeros	18	CB D18R	27620000		NFM	-	Russia, grid D			6	no
+cb-zeros	19	CB D19R	27630000		NFM	-	Russia, grid D			6	no
+cb-zeros	20	CB D20R	27650000		NFM	-	Russia, grid D			6	no
+cb-zeros	21	CB D21R	27660000		NFM	-	Russia, grid D			6	no
+cb-zeros	22	CB D22R	27670000		NFM	-	Russia, grid D			6	no
+cb-zeros	23	CB D23R	27700000		NFM	-	Russia, grid D			6	no
+cb-zeros	24	CB D24R	27680000		NFM	-	Russia, grid D			6	no
+cb-zeros	25	CB D25R	27690000		NFM	-	Russia, grid D			6	no
+cb-zeros	26	CB D26R	27710000		NFM	-	Russia, grid D			6	no
+cb-zeros	27	CB D27R	27720000		NFM	-	Russia, grid D			6	no
+cb-zeros	28	CB D28R	27730000		NFM	-	Russia, grid D			6	no
+cb-zeros	29	CB D29R	27740000		NFM	-	Russia, grid D			6	no
+cb-zeros	30	CB D30R	27750000		NFM	-	Russia, grid D			6	no
+cb-zeros	31	CB D31R	27760000		NFM	-	Russia, grid D			6	no
+cb-zeros	32	CB D32R	27770000		NFM	-	Russia, grid D			6	no
+cb-zeros	33	CB D33R	27780000		NFM	-	Russia, grid D			6	no
+cb-zeros	34	CB D34R	27790000		NFM	-	Russia, grid D			6	no
+cb-zeros	35	CB D35R	27800000		NFM	-	Russia, grid D			6	no
+cb-zeros	36	CB D36R	27810000		NFM	-	Russia, grid D			6	no
+cb-zeros	37	CB D37R	27820000		NFM	-	Russia, grid D			6	no
+cb-zeros	38	CB D38R	27830000		NFM	-	Russia, grid D			6	no
+cb-zeros	39	CB D39R	27840000		NFM	-	Russia, grid D			6	no
+cb-zeros	40	CB D40R	27850000		NFM	-	Russia, grid D			6	no
+cb-it43	1	IT43 01	43300000		NFM	-				13,12	yes
+cb-it43	2	IT43 02	43312500		NFM	-				13,12	yes
+cb-it43	3	IT43 03	43325000		NFM	-				13,12	yes
+cb-it43	4	IT43 04	43337500		NFM	-				13,12	yes
+cb-it43	5	IT43 05	43350000		NFM	-				13,12	yes
+cb-it43	6	IT43 06	43362500		NFM	-				13,12	yes
+cb-it43	7	IT43 07	43375000		NFM	-				13,12	yes
+cb-it43	8	IT43 08	43387500		NFM	-				13,12	yes
+cb-it43	9	IT43 09	43400000		NFM	-				13,12	yes
+cb-it43	10	IT43 10	43412500		NFM	-				13,12	yes
+cb-it43	11	IT43 11	43425000		NFM	-				13,12	yes
+cb-it43	12	IT43 12	43437500		NFM	-				13,12	yes
+cb-it43	13	IT43 13	43450000		NFM	-				13,12	yes
+cb-it43	14	IT43 14	43462500		NFM	-				13,12	yes
+cb-it43	15	IT43 15	43475000		NFM	-				13,12	yes
+cb-it43	16	IT43 16	43487500		NFM	-				13,12	yes
+cb-it43	17	IT43 17	43500000		NFM	-				13,12	yes
+cb-it43	18	IT43 18	43512500		NFM	-				13,12	yes
+cb-it43	19	IT43 19	43525000		NFM	-				13,12	yes
+cb-it43	20	IT43 20	43537500		NFM	-				13,12	yes
+cb-it43	21	IT43 21	43550000		NFM	-				13,12	yes
+cb-it43	22	IT43 22	43562500		NFM	-				13,12	yes
+cb-it43	23	IT43 23	43575000		NFM	-				13,12	yes
+cb-it43	24	IT43 24	43587500		NFM	-				13,12	yes
+cb-nz	1	CB NZ 01	26330000		AM	-				8	yes
+cb-nz	2	CB NZ 02	26340000		AM	-				8	yes
+cb-nz	3	CB NZ 03	26350000		AM	-				8	yes
+cb-nz	4	CB NZ 04	26370000		AM	-				8	yes
+cb-nz	5	CB NZ 05	26380000		AM	-				8	yes
+cb-nz	6	CB NZ 06	26390000		AM	-				8	yes
+cb-nz	7	CB NZ 07	26400000		AM	-				8	yes
+cb-nz	8	CB NZ 08	26420000		AM	-				8	yes
+cb-nz	9	CB NZ 09	26430000		AM	-				8	yes
+cb-nz	10	CB NZ 10	26440000		AM	-				8	yes
+cb-nz	11	CB NZ 11	26450000		AM	-				8	yes
+cb-nz	12	CB NZ 12	26470000		AM	-				8	yes
+cb-nz	13	CB NZ 13	26480000		AM	-				8	yes
+cb-nz	14	CB NZ 14	26490000		AM	-				8	yes
+cb-nz	15	CB NZ 15	26500000		AM	-				8	yes
+cb-nz	16	CB NZ 16	26520000		AM	-				8	yes
+cb-nz	17	CB NZ 17	26530000		AM	-				8	yes
+cb-nz	18	CB NZ 18	26540000		AM	-				8	yes
+cb-nz	19	CB NZ 19	26550000		AM	-				8	yes
+cb-nz	20	CB NZ 20	26570000		AM	-				8	yes
+cb-nz	21	CB NZ 21	26580000		AM	-				8	yes
+cb-nz	22	CB NZ 22	26590000		AM	-				8	yes
+cb-nz	23	CB NZ 23	26620000		AM	-				8	yes
+cb-nz	24	CB NZ 24	26600000		AM	-				8	yes
+cb-nz	25	CB NZ 25	26610000		AM	-				8	yes
+cb-nz	26	CB NZ 26	26630000		AM	-				8	yes
+cb-nz	27	CB NZ 27	26640000		AM	-				8	yes
+cb-nz	28	CB NZ 28	26650000		AM	-				8	yes
+cb-nz	29	CB NZ 29	26660000		AM	-				8	yes
+cb-nz	30	CB NZ 30	26670000		AM	-				8	yes
+cb-nz	31	CB NZ 31	26680000		AM	-				8	yes
+cb-nz	32	CB NZ 32	26690000		AM	-				8	yes
+cb-nz	33	CB NZ 33	26700000		AM	-				8	yes
+cb-nz	34	CB NZ 34	26710000		AM	-				8	yes
+cb-nz	35	CB NZ 35	26720000		AM	-				8	yes
+cb-nz	36	CB NZ 36	26730000		AM	-				8	yes
+cb-nz	37	CB NZ 37	26740000		AM	-				8	yes
+cb-nz	38	CB NZ 38	26750000		AM	-				8	yes
+cb-nz	39	CB NZ 39	26760000		AM	-				8	yes
+cb-nz	40	CB NZ 40	26770000		AM	-				8	yes
+cb-jp	1	CB JP 1	26968000		AM	-				11,6	yes
+cb-jp	2	CB JP 2	26976000		AM	-				11,6	yes
+cb-jp	3	CB JP 3	27040000		AM	-				11,6	yes
+cb-jp	4	CB JP 4	27080000		AM	-				11,6	yes
+cb-jp	5	CB JP 5	27088000		AM	-				11,6	yes
+cb-jp	6	CB JP 6	27112000		AM	-				11,6	yes
+cb-jp	7	CB JP 7	27120000		AM	-				11,6	yes
+cb-jp	8	CB JP 8	27144000		AM	-				11,6	yes
+cb-th78	1	TH78 01	78000000		NFM	-				14,13	yes
+cb-th78	2	TH78 02	78012500		NFM	-				14,13	yes
+cb-th78	3	TH78 03	78025000		NFM	-				14,13	yes
+cb-th78	4	TH78 04	78037500		NFM	-				14,13	yes
+cb-th78	5	TH78 05	78050000		NFM	-				14,13	yes
+cb-th78	6	TH78 06	78062500		NFM	-				14,13	yes
+cb-th78	7	TH78 07	78075000		NFM	-				14,13	yes
+cb-th78	8	TH78 08	78087500		NFM	-				14,13	yes
+cb-th78	9	TH78 09	78100000		NFM	-				14,13	yes
+cb-th78	10	TH78 10	78112500		NFM	-				14,13	yes
+cb-th78	11	TH78 11	78125000		NFM	-				14,13	yes
+cb-th78	12	TH78 12	78137500		NFM	-				14,13	yes
+cb-th78	13	TH78 13	78150000		NFM	-				14,13	yes
+cb-th78	14	TH78 14	78162500		NFM	-				14,13	yes
+cb-th78	15	TH78 15	78175000		NFM	-				14,13	yes
+cb-th78	16	TH78 16	78187500		NFM	-				14,13	yes
+cb-th78	17	TH78 17	78200000		NFM	-				14,13	yes
+cb-th78	18	TH78 18	78212500		NFM	-				14,13	yes
+cb-th78	19	TH78 19	78225000		NFM	-				14,13	yes
+cb-th78	20	TH78 20	78237500		NFM	-				14,13	yes
+cb-th78	21	TH78 21	78250000		NFM	-				14,13	yes
+cb-th78	22	TH78 22	78262500		NFM	-				14,13	yes
+cb-th78	23	TH78 23	78275000		NFM	-				14,13	yes
+cb-th78	24	TH78 24	78287500		NFM	-				14,13	yes
+cb-th78	25	TH78 25	78300000		NFM	-				14,13	yes
+cb-th78	26	TH78 26	78312500		NFM	-				14,13	yes
+cb-th78	27	TH78 27	78325000		NFM	-				14,13	yes
+cb-th78	28	TH78 28	78337500		NFM	-				14,13	yes
+cb-th78	29	TH78 29	78350000		NFM	-				14,13	yes
+cb-th78	30	TH78 30	78362500		NFM	-				14,13	yes
+cb-th78	31	TH78 31	78375000		NFM	-				14,13	yes
+cb-th78	32	TH78 32	78387500		NFM	-				14,13	yes
+cb-th78	33	TH78 33	78400000		NFM	-				14,13	yes
+cb-th78	34	TH78 34	78412500		NFM	-				14,13	yes
+cb-th78	35	TH78 35	78425000		NFM	-				14,13	yes
+cb-th78	36	TH78 36	78437500		NFM	-				14,13	yes
+cb-th78	37	TH78 37	78450000		NFM	-				14,13	yes
+cb-th78	38	TH78 38	78462500		NFM	-				14,13	yes
+cb-th78	39	TH78 39	78475000		NFM	-				14,13	yes
+cb-th78	40	TH78 40	78487500		NFM	-				14,13	yes
+cb-th78	41	TH78 41	78500000		NFM	-				14,13	yes
+cb-th78	42	TH78 42	78512500		NFM	-				14,13	yes
+cb-th78	43	TH78 43	78525000		NFM	-				14,13	yes
+cb-th78	44	TH78 44	78537500		NFM	-				14,13	yes
+cb-th78	45	TH78 45	78550000		NFM	-				14,13	yes
+cb-th78	46	TH78 46	78562500		NFM	-				14,13	yes
+cb-th78	47	TH78 47	78575000		NFM	-				14,13	yes
+cb-th78	48	TH78 48	78587500		NFM	-				14,13	yes
+cb-th78	49	TH78 49	78600000		NFM	-				14,13	yes
+cb-th78	50	TH78 50	78612500		NFM	-				14,13	yes
+cb-th78	51	TH78 51	78625000		NFM	-				14,13	yes
+cb-th78	52	TH78 52	78637500		NFM	-				14,13	yes
+cb-th78	53	TH78 53	78650000		NFM	-				14,13	yes
+cb-th78	54	TH78 54	78662500		NFM	-				14,13	yes
+cb-th78	55	TH78 55	78675000		NFM	-				14,13	yes
+cb-th78	56	TH78 56	78687500		NFM	-				14,13	yes
+cb-th78	57	TH78 57	78700000		NFM	-				14,13	yes
+cb-th78	58	TH78 58	78712500		NFM	-				14,13	yes
+cb-th78	59	TH78 59	78725000		NFM	-				14,13	yes
+cb-th78	60	TH78 60	78737500		NFM	-				14,13	yes
+cb-th78	61	TH78 61	78750000		NFM	-				14,13	yes
+cb-th78	62	TH78 62	78762500		NFM	-				14,13	yes
+cb-th78	63	TH78 63	78775000		NFM	-				14,13	yes
+cb-th78	64	TH78 64	78787500		NFM	-				14,13	yes
+cb-th78	65	TH78 65	78800000		NFM	-				14,13	yes
+cb-th78	66	TH78 66	78812500		NFM	-				14,13	yes
+cb-th78	67	TH78 67	78825000		NFM	-				14,13	yes
+cb-th78	68	TH78 68	78837500		NFM	-				14,13	yes
+cb-th78	69	TH78 69	78850000		NFM	-				14,13	yes
+cb-th78	70	TH78 70	78862500		NFM	-				14,13	yes
+cb-th78	71	TH78 71	78875000		NFM	-				14,13	yes
+cb-th78	72	TH78 72	78887500		NFM	-				14,13	yes
+cb-th78	73	TH78 73	78900000		NFM	-				14,13	yes
+cb-th78	74	TH78 74	78912500		NFM	-				14,13	yes
+cb-th78	75	TH78 75	78925000		NFM	-				14,13	yes
+cb-th78	76	TH78 76	78937500		NFM	-				14,13	yes
+cb-th78	77	TH78 77	78950000		NFM	-				14,13	yes
+cb-th78	78	TH78 78	78962500		NFM	-				14,13	yes
+cb-th78	79	TH78 79	78975000		NFM	-				14,13	yes
+cb-th78	80	TH78 80	78987500		NFM	-				14,13	yes
+cb-th245	1	TH245 001	245000000		NFM	-				14,13	yes
+cb-th245	2	TH245 002	245012500		NFM	-				14,13	yes
+cb-th245	3	TH245 003	245025000		NFM	-				14,13	yes
+cb-th245	4	TH245 004	245037500		NFM	-				14,13	yes
+cb-th245	5	TH245 005	245050000		NFM	-				14,13	yes
+cb-th245	6	TH245 006	245062500		NFM	-				14,13	yes
+cb-th245	7	TH245 007	245075000		NFM	-				14,13	yes
+cb-th245	8	TH245 008	245087500		NFM	-				14,13	yes
+cb-th245	9	TH245 009	245100000		NFM	-				14,13	yes
+cb-th245	10	TH245 010	245112500		NFM	-				14,13	yes
+cb-th245	11	TH245 011	245125000		NFM	-				14,13	yes
+cb-th245	12	TH245 012	245137500		NFM	-				14,13	yes
+cb-th245	13	TH245 013	245150000		NFM	-				14,13	yes
+cb-th245	14	TH245 014	245162500		NFM	-				14,13	yes
+cb-th245	15	TH245 015	245175000		NFM	-				14,13	yes
+cb-th245	16	TH245 016	245187500		NFM	-				14,13	yes
+cb-th245	17	TH245 017	245200000		NFM	-				14,13	yes
+cb-th245	18	TH245 018	245212500		NFM	-				14,13	yes
+cb-th245	19	TH245 019	245225000		NFM	-				14,13	yes
+cb-th245	20	TH245 020	245237500		NFM	-				14,13	yes
+cb-th245	21	TH245 021	245250000		NFM	-				14,13	yes
+cb-th245	22	TH245 022	245262500		NFM	-				14,13	yes
+cb-th245	23	TH245 023	245275000		NFM	-				14,13	yes
+cb-th245	24	TH245 024	245287500		NFM	-				14,13	yes
+cb-th245	25	TH245 025	245300000		NFM	-				14,13	yes
+cb-th245	26	TH245 026	245312500		NFM	-				14,13	yes
+cb-th245	27	TH245 027	245325000		NFM	-				14,13	yes
+cb-th245	28	TH245 028	245337500		NFM	-				14,13	yes
+cb-th245	29	TH245 029	245350000		NFM	-				14,13	yes
+cb-th245	30	TH245 030	245362500		NFM	-				14,13	yes
+cb-th245	31	TH245 031	245375000		NFM	-				14,13	yes
+cb-th245	32	TH245 032	245387500		NFM	-				14,13	yes
+cb-th245	33	TH245 033	245400000		NFM	-				14,13	yes
+cb-th245	34	TH245 034	245412500		NFM	-				14,13	yes
+cb-th245	35	TH245 035	245425000		NFM	-				14,13	yes
+cb-th245	36	TH245 036	245437500		NFM	-				14,13	yes
+cb-th245	37	TH245 037	245450000		NFM	-				14,13	yes
+cb-th245	38	TH245 038	245462500		NFM	-				14,13	yes
+cb-th245	39	TH245 039	245475000		NFM	-				14,13	yes
+cb-th245	40	TH245 040	245487500		NFM	-				14,13	yes
+cb-th245	41	TH245 041	245500000		NFM	-				14,13	yes
+cb-th245	42	TH245 042	245512500		NFM	-				14,13	yes
+cb-th245	43	TH245 043	245525000		NFM	-				14,13	yes
+cb-th245	44	TH245 044	245537500		NFM	-				14,13	yes
+cb-th245	45	TH245 045	245550000		NFM	-				14,13	yes
+cb-th245	46	TH245 046	245562500		NFM	-				14,13	yes
+cb-th245	47	TH245 047	245575000		NFM	-				14,13	yes
+cb-th245	48	TH245 048	245587500		NFM	-				14,13	yes
+cb-th245	49	TH245 049	245600000		NFM	-				14,13	yes
+cb-th245	50	TH245 050	245612500		NFM	-				14,13	yes
+cb-th245	51	TH245 051	245625000		NFM	-				14,13	yes
+cb-th245	52	TH245 052	245637500		NFM	-				14,13	yes
+cb-th245	53	TH245 053	245650000		NFM	-				14,13	yes
+cb-th245	54	TH245 054	245662500		NFM	-				14,13	yes
+cb-th245	55	TH245 055	245675000		NFM	-				14,13	yes
+cb-th245	56	TH245 056	245687500		NFM	-				14,13	yes
+cb-th245	57	TH245 057	245700000		NFM	-				14,13	yes
+cb-th245	58	TH245 058	245712500		NFM	-				14,13	yes
+cb-th245	59	TH245 059	245725000		NFM	-				14,13	yes
+cb-th245	60	TH245 060	245737500		NFM	-				14,13	yes
+cb-th245	61	TH245 061	245750000		NFM	-				14,13	yes
+cb-th245	62	TH245 062	245762500		NFM	-				14,13	yes
+cb-th245	63	TH245 063	245775000		NFM	-				14,13	yes
+cb-th245	64	TH245 064	245787500		NFM	-				14,13	yes
+cb-th245	65	TH245 065	245800000		NFM	-				14,13	yes
+cb-th245	66	TH245 066	245812500		NFM	-				14,13	yes
+cb-th245	67	TH245 067	245825000		NFM	-				14,13	yes
+cb-th245	68	TH245 068	245837500		NFM	-				14,13	yes
+cb-th245	69	TH245 069	245850000		NFM	-				14,13	yes
+cb-th245	70	TH245 070	245862500		NFM	-				14,13	yes
+cb-th245	71	TH245 071	245875000		NFM	-				14,13	yes
+cb-th245	72	TH245 072	245887500		NFM	-				14,13	yes
+cb-th245	73	TH245 073	245900000		NFM	-				14,13	yes
+cb-th245	74	TH245 074	245912500		NFM	-				14,13	yes
+cb-th245	75	TH245 075	245925000		NFM	-				14,13	yes
+cb-th245	76	TH245 076	245937500		NFM	-				14,13	yes
+cb-th245	77	TH245 077	245950000		NFM	-				14,13	yes
+cb-th245	78	TH245 078	245962500		NFM	-				14,13	yes
+cb-th245	79	TH245 079	245975000		NFM	-				14,13	yes
+cb-th245	80	TH245 080	245987500		NFM	-				14,13	yes
+cb-th245	81	TH245 081	246000000		NFM	-				14,13	yes
+cb-th245	82	TH245 082	246012500		NFM	-				14,13	yes
+cb-th245	83	TH245 083	246025000		NFM	-				14,13	yes
+cb-th245	84	TH245 084	246037500		NFM	-				14,13	yes
+cb-th245	85	TH245 085	246050000		NFM	-				14,13	yes
+cb-th245	86	TH245 086	246062500		NFM	-				14,13	yes
+cb-th245	87	TH245 087	246075000		NFM	-				14,13	yes
+cb-th245	88	TH245 088	246087500		NFM	-				14,13	yes
+cb-th245	89	TH245 089	246100000		NFM	-				14,13	yes
+cb-th245	90	TH245 090	246112500		NFM	-				14,13	yes
+cb-th245	91	TH245 091	246125000		NFM	-				14,13	yes
+cb-th245	92	TH245 092	246137500		NFM	-				14,13	yes
+cb-th245	93	TH245 093	246150000		NFM	-				14,13	yes
+cb-th245	94	TH245 094	246162500		NFM	-				14,13	yes
+cb-th245	95	TH245 095	246175000		NFM	-				14,13	yes
+cb-th245	96	TH245 096	246187500		NFM	-				14,13	yes
+cb-th245	97	TH245 097	246200000		NFM	-				14,13	yes
+cb-th245	98	TH245 098	246212500		NFM	-				14,13	yes
+cb-th245	99	TH245 099	246225000		NFM	-				14,13	yes
+cb-th245	100	TH245 100	246237500		NFM	-				14,13	yes
+cb-th245	101	TH245 101	246250000		NFM	-				14,13	yes
+cb-th245	102	TH245 102	246262500		NFM	-				14,13	yes
+cb-th245	103	TH245 103	246275000		NFM	-				14,13	yes
+cb-th245	104	TH245 104	246287500		NFM	-				14,13	yes
+cb-th245	105	TH245 105	246300000		NFM	-				14,13	yes
+cb-th245	106	TH245 106	246312500		NFM	-				14,13	yes
+cb-th245	107	TH245 107	246325000		NFM	-				14,13	yes
+cb-th245	108	TH245 108	246337500		NFM	-				14,13	yes
+cb-th245	109	TH245 109	246350000		NFM	-				14,13	yes
+cb-th245	110	TH245 110	246362500		NFM	-				14,13	yes
+cb-th245	111	TH245 111	246375000		NFM	-				14,13	yes
+cb-th245	112	TH245 112	246387500		NFM	-				14,13	yes
+cb-th245	113	TH245 113	246400000		NFM	-				14,13	yes
+cb-th245	114	TH245 114	246412500		NFM	-				14,13	yes
+cb-th245	115	TH245 115	246425000		NFM	-				14,13	yes
+cb-th245	116	TH245 116	246437500		NFM	-				14,13	yes
+cb-th245	117	TH245 117	246450000		NFM	-				14,13	yes
+cb-th245	118	TH245 118	246462500		NFM	-				14,13	yes
+cb-th245	119	TH245 119	246475000		NFM	-				14,13	yes
+cb-th245	120	TH245 120	246487500		NFM	-				14,13	yes
+cb-th245	121	TH245 121	246500000		NFM	-				14,13	yes
+cb-th245	122	TH245 122	246512500		NFM	-				14,13	yes
+cb-th245	123	TH245 123	246525000		NFM	-				14,13	yes
+cb-th245	124	TH245 124	246537500		NFM	-				14,13	yes
+cb-th245	125	TH245 125	246550000		NFM	-				14,13	yes
+cb-th245	126	TH245 126	246562500		NFM	-				14,13	yes
+cb-th245	127	TH245 127	246575000		NFM	-				14,13	yes
+cb-th245	128	TH245 128	246587500		NFM	-				14,13	yes
+cb-th245	129	TH245 129	246600000		NFM	-				14,13	yes
+cb-th245	130	TH245 130	246612500		NFM	-				14,13	yes
+cb-th245	131	TH245 131	246625000		NFM	-				14,13	yes
+cb-th245	132	TH245 132	246637500		NFM	-				14,13	yes
+cb-th245	133	TH245 133	246650000		NFM	-				14,13	yes
+cb-th245	134	TH245 134	246662500		NFM	-				14,13	yes
+cb-th245	135	TH245 135	246675000		NFM	-				14,13	yes
+cb-th245	136	TH245 136	246687500		NFM	-				14,13	yes
+cb-th245	137	TH245 137	246700000		NFM	-				14,13	yes
+cb-th245	138	TH245 138	246712500		NFM	-				14,13	yes
+cb-th245	139	TH245 139	246725000		NFM	-				14,13	yes
+cb-th245	140	TH245 140	246737500		NFM	-				14,13	yes
+cb-th245	141	TH245 141	246750000		NFM	-				14,13	yes
+cb-th245	142	TH245 142	246762500		NFM	-				14,13	yes
+cb-th245	143	TH245 143	246775000		NFM	-				14,13	yes
+cb-th245	144	TH245 144	246787500		NFM	-				14,13	yes
+cb-th245	145	TH245 145	246800000		NFM	-				14,13	yes
+cb-th245	146	TH245 146	246812500		NFM	-				14,13	yes
+cb-th245	147	TH245 147	246825000		NFM	-				14,13	yes
+cb-th245	148	TH245 148	246837500		NFM	-				14,13	yes
+cb-th245	149	TH245 149	246850000		NFM	-				14,13	yes
+cb-th245	150	TH245 150	246862500		NFM	-				14,13	yes
+cb-th245	151	TH245 151	246875000		NFM	-				14,13	yes
+cb-th245	152	TH245 152	246887500		NFM	-				14,13	yes
+cb-th245	153	TH245 153	246900000		NFM	-				14,13	yes
+cb-th245	154	TH245 154	246912500		NFM	-				14,13	yes
+cb-th245	155	TH245 155	246925000		NFM	-				14,13	yes
+cb-th245	156	TH245 156	246937500		NFM	-				14,13	yes
+cb-th245	157	TH245 157	246950000		NFM	-				14,13	yes
+cb-th245	158	TH245 158	246962500		NFM	-				14,13	yes
+cb-th245	159	TH245 159	246975000		NFM	-				14,13	yes
+cb-th245	160	TH245 160	246987500		NFM	-				14,13	yes
+cb-za	1	CB ZA 01	29710000		AM	-				13	no
+cb-za	2	CB ZA 02	29722500		AM	-				13	no
+cb-za	3	CB ZA 03	29735000		AM	-				13	no
+cb-za	4	CB ZA 04	29747500		AM	-				13	no
+cb-za	5	CB ZA 05	29760000		AM	-				13	no
+cb-za	6	CB ZA 06	29772500		AM	-				13	no
+cb-za	7	CB ZA 07	29785000		AM	-				13	no
+cb-za	8	CB ZA 08	29797500		AM	-				13	no
+cb-za	9	CB ZA 09	29810000		AM	-				13	no
+cb-za	10	CB ZA 10	29822500		AM	-				13	no
+cb-za	11	CB ZA 11	29835000		AM	-				13	no
+cb-za	12	CB ZA 12	29847500		AM	-				13	no
+cb-za	13	CB ZA 13	29860000		AM	-				13	no
+cb-za	14	CB ZA 14	29872500		AM	-				13	no
+cb-za	15	CB ZA 15	29885000		AM	-				13	no
+cb-za	16	CB ZA 16	29897500		AM	-				13	no
+cb-za	17	CB ZA 17	29910000		AM	-				13	no
+cb-za	18	CB ZA 18	29922500		AM	-				13	no
+cb-za	19	CB ZA 19	29935000		AM	-				13	no
+cb-za	20	CB ZA 20	29947500		AM	-				13	no
+cb-za	21	CB ZA 21	29960000		AM	-				13	no
+cb-za	22	CB ZA 22	29972500		AM	-				13	no
+cb-za	23	CB ZA 23	29985000		AM	-				13	no
+frs	1	FRS 01	462562500		NFM	-				22,23,24	yes
+frs	2	FRS 02	462587500		NFM	-				22,23,24	yes
+frs	3	FRS 03	462612500		NFM	-				22,23,24	yes
+frs	4	FRS 04	462637500		NFM	-				22,23,24	yes
+frs	5	FRS 05	462662500		NFM	-				22,23,24	yes
+frs	6	FRS 06	462687500		NFM	-				22,23,24	yes
+frs	7	FRS 07	462712500		NFM	-				22,23,24	yes
+frs	8	FRS 08	467562500		NFM	-				22,23,24	yes
+frs	9	FRS 09	467587500		NFM	-				22,23,24	yes
+frs	10	FRS 10	467612500		NFM	-				22,23,24	yes
+frs	11	FRS 11	467637500		NFM	-				22,23,24	yes
+frs	12	FRS 12	467662500		NFM	-				22,23,24	yes
+frs	13	FRS 13	467687500		NFM	-				22,23,24	yes
+frs	14	FRS 14	467712500		NFM	-				22,23,24	yes
+frs	15	FRS 15	462550000		NFM	-				22,23,24	yes
+frs	16	FRS 16	462575000		NFM	-				22,23,24	yes
+frs	17	FRS 17	462600000		NFM	-				22,23,24	yes
+frs	18	FRS 18	462625000		NFM	-				22,23,24	yes
+frs	19	FRS 19	462650000		NFM	-				22,23,24	yes
+frs	20	FRS 20	462675000		NFM	-				22,23,24	yes
+frs	21	FRS 21	462700000		NFM	-				22,23,24	yes
+frs	22	FRS 22	462725000		NFM	-				22,23,24	yes
+frs	15R	GMRS 15R	462550000	467550000	FM	-	US only			23	yes
+frs	16R	GMRS 16R	462575000	467575000	FM	-	US only			23	yes
+frs	17R	GMRS 17R	462600000	467600000	FM	-	US only			23	yes
+frs	18R	GMRS 18R	462625000	467625000	FM	-	US only			23	yes
+frs	19R	GMRS 19R	462650000	467650000	FM	-	US only			23	yes
+frs	20R	GMRS 20R	462675000	467675000	FM	-	US only			23	yes
+frs	21R	GMRS 21R	462700000	467700000	FM	-	US only			23	yes
+frs	22R	GMRS 22R	462725000	467725000	FM	-	US only			23	yes
+murs	1	MURS 1	151820000		NFM	-				25	yes
+murs	2	MURS 2	151880000		NFM	-				25	yes
+murs	3	MURS 3	151940000		NFM	-				25	yes
+murs	4	MURS 4	154570000		FM	-				25	yes
+murs	5	MURS 5	154600000		FM	-				25	yes
+pmr	1	PMR 01	446006250		NFM	-				21,13	yes
+pmr	2	PMR 02	446018750		NFM	-				21,13	yes
+pmr	3	PMR 03	446031250		NFM	-				21,13	yes
+pmr	4	PMR 04	446043750		NFM	-				21,13	yes
+pmr	5	PMR 05	446056250		NFM	-				21,13	yes
+pmr	6	PMR 06	446068750		NFM	-				21,13	yes
+pmr	7	PMR 07	446081250		NFM	-				21,13	yes
+pmr	8	PMR 08	446093750		NFM	-				21,13	yes
+pmr	9	PMR 09	446106250		NFM	-				21,13	yes
+pmr	10	PMR 10	446118750		NFM	-				21,13	yes
+pmr	11	PMR 11	446131250		NFM	-				21,13	yes
+pmr	12	PMR 12	446143750		NFM	-				21,13	yes
+pmr	13	PMR 13	446156250		NFM	-				21,13	yes
+pmr	14	PMR 14	446168750		NFM	-				21,13	yes
+pmr	15	PMR 15	446181250		NFM	-				21,13	yes
+pmr	16	PMR 16	446193750		NFM	-				21,13	yes
+lpd	1	LPD 01	433075000		NFM	-				26	no
+lpd	2	LPD 02	433100000		NFM	-				26	no
+lpd	3	LPD 03	433125000		NFM	-				26	no
+lpd	4	LPD 04	433150000		NFM	-				26	no
+lpd	5	LPD 05	433175000		NFM	-				26	no
+lpd	6	LPD 06	433200000		NFM	-				26	no
+lpd	7	LPD 07	433225000		NFM	-				26	no
+lpd	8	LPD 08	433250000		NFM	-				26	no
+lpd	9	LPD 09	433275000		NFM	-				26	no
+lpd	10	LPD 10	433300000		NFM	-				26	no
+lpd	11	LPD 11	433325000		NFM	-				26	no
+lpd	12	LPD 12	433350000		NFM	-				26	no
+lpd	13	LPD 13	433375000		NFM	-				26	no
+lpd	14	LPD 14	433400000		NFM	-				26	no
+lpd	15	LPD 15	433425000		NFM	-				26	no
+lpd	16	LPD 16	433450000		NFM	-				26	no
+lpd	17	LPD 17	433475000		NFM	-				26	no
+lpd	18	LPD 18	433500000		NFM	-				26	no
+lpd	19	LPD 19	433525000		NFM	-				26	no
+lpd	20	LPD 20	433550000		NFM	-				26	no
+lpd	21	LPD 21	433575000		NFM	-				26	no
+lpd	22	LPD 22	433600000		NFM	-				26	no
+lpd	23	LPD 23	433625000		NFM	-				26	no
+lpd	24	LPD 24	433650000		NFM	-				26	no
+lpd	25	LPD 25	433675000		NFM	-				26	no
+lpd	26	LPD 26	433700000		NFM	-				26	no
+lpd	27	LPD 27	433725000		NFM	-				26	no
+lpd	28	LPD 28	433750000		NFM	-				26	no
+lpd	29	LPD 29	433775000		NFM	-				26	no
+lpd	30	LPD 30	433800000		NFM	-				26	no
+lpd	31	LPD 31	433825000		NFM	-				26	no
+lpd	32	LPD 32	433850000		NFM	-				26	no
+lpd	33	LPD 33	433875000		NFM	-				26	no
+lpd	34	LPD 34	433900000		NFM	-				26	no
+lpd	35	LPD 35	433925000		NFM	-				26	no
+lpd	36	LPD 36	433950000		NFM	-				26	no
+lpd	37	LPD 37	433975000		NFM	-				26	no
+lpd	38	LPD 38	434000000		NFM	-				26	no
+lpd	39	LPD 39	434025000		NFM	-				26	no
+lpd	40	LPD 40	434050000		NFM	-				26	no
+lpd	41	LPD 41	434075000		NFM	-				26	no
+lpd	42	LPD 42	434100000		NFM	-				26	no
+lpd	43	LPD 43	434125000		NFM	-				26	no
+lpd	44	LPD 44	434150000		NFM	-				26	no
+lpd	45	LPD 45	434175000		NFM	-				26	no
+lpd	46	LPD 46	434200000		NFM	-				26	no
+lpd	47	LPD 47	434225000		NFM	-				26	no
+lpd	48	LPD 48	434250000		NFM	-				26	no
+lpd	49	LPD 49	434275000		NFM	-				26	no
+lpd	50	LPD 50	434300000		NFM	-				26	no
+lpd	51	LPD 51	434325000		NFM	-				26	no
+lpd	52	LPD 52	434350000		NFM	-				26	no
+lpd	53	LPD 53	434375000		NFM	-				26	no
+lpd	54	LPD 54	434400000		NFM	-				26	no
+lpd	55	LPD 55	434425000		NFM	-				26	no
+lpd	56	LPD 56	434450000		NFM	-				26	no
+lpd	57	LPD 57	434475000		NFM	-				26	no
+lpd	58	LPD 58	434500000		NFM	-				26	no
+lpd	59	LPD 59	434525000		NFM	-				26	no
+lpd	60	LPD 60	434550000		NFM	-				26	no
+lpd	61	LPD 61	434575000		NFM	-				26	no
+lpd	62	LPD 62	434600000		NFM	-				26	no
+lpd	63	LPD 63	434625000		NFM	-				26	no
+lpd	64	LPD 64	434650000		NFM	-				26	no
+lpd	65	LPD 65	434675000		NFM	-				26	no
+lpd	66	LPD 66	434700000		NFM	-				26	no
+lpd	67	LPD 67	434725000		NFM	-				26	no
+lpd	68	LPD 68	434750000		NFM	-				26	no
+lpd	69	LPD 69	434775000		NFM	-				26	no
+freenet	1	FREENET 01	149025000		NFM	-				27,13	yes
+freenet	2	FREENET 02	149037500		NFM	-				27,13	yes
+freenet	3	FREENET 03	149050000		NFM	-				27,13	yes
+freenet	4	FREENET 04	149087500		NFM	-				27,13	yes
+freenet	5	FREENET 05	149100000		NFM	-				27,13	yes
+freenet	6	FREENET 06	149112500		NFM	-				27,13	yes
+nordic	1	SE 155.400	155400000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	2	SE 155.425	155425000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	3	SE 155.450	155450000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	4	SE 155.475	155475000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	5	SE 155.500	155500000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	6	SE 155.525	155525000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	7	SE 156.000	156000000		NFM	-	Sweden, 155 MHz			28,13	yes
+nordic	1	SE 30.930	30930000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	2	SE 30.940	30940000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	3	SE 30.950	30950000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	4	SE 30.960	30960000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	5	SE 30.970	30970000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	6	SE 31.030	31030000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	7	SE 31.040	31040000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	8	SE 31.050	31050000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	9	SE 31.060	31060000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	10	SE 31.070	31070000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	11	SE 31.080	31080000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	12	SE 31.090	31090000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	13	SE 31.100	31100000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	14	SE 31.110	31110000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	15	SE 31.120	31120000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	16	SE 31.130	31130000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	17	SE 31.140	31140000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	18	SE 31.150	31150000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	19	SE 31.160	31160000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	20	SE 31.170	31170000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	21	SE 31.180	31180000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	22	SE 31.190	31190000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	23	SE 31.200	31200000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	24	SE 31.210	31210000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	25	SE 31.220	31220000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	26	SE 31.230	31230000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	27	SE 31.240	31240000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	28	SE 31.250	31250000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	29	SE 31.260	31260000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	30	SE 31.270	31270000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	31	SE 31.280	31280000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	32	SE 31.290	31290000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	33	SE 31.300	31300000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	34	SE 31.310	31310000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	35	SE 31.320	31320000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	36	SE 31.330	31330000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	37	SE 31.340	31340000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	38	SE 31.350	31350000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	39	SE 31.360	31360000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	40	SE 31.370	31370000		NFM	-	Sweden, 31 MHz			28,13	yes
+nordic	1	SE69 A1	69012500		NFM	-	Sweden, 25 W			28	no
+nordic	2	SE69 A2	69037500		NFM	-	Sweden, 25 W			28	no
+nordic	3	SE69 A3	69062500		NFM	-	Sweden, 25 W			28	no
+nordic	4	SE69 A4	69087500		NFM	-	Sweden, 25 W			28	no
+nordic	5	SE69 A5	69112500		NFM	-	Sweden, 25 W			28	no
+nordic	6	SE69 A6	69137500		NFM	-	Sweden, 25 W			28	no
+nordic	7	SE69 A7	69162500		NFM	-	Sweden, 25 W			28	no
+nordic	8	SE69 A8	69187500		NFM	-	Sweden, 25 W			28	no
+nordic	1	SE69 B01	69606250		NFM	-	Sweden, 5 W			28	no
+nordic	2	SE69 B02	69618750		NFM	-	Sweden, 5 W			28	no
+nordic	3	SE69 B03	69631250		NFM	-	Sweden, 5 W			28	no
+nordic	4	SE69 B04	69643750		NFM	-	Sweden, 5 W			28	no
+nordic	5	SE69 B05	69656250		NFM	-	Sweden, 5 W			28	no
+nordic	6	SE69 B06	69668750		NFM	-	Sweden, 5 W			28	no
+nordic	7	SE69 B07	69681250		NFM	-	Sweden, 5 W			28	no
+nordic	8	SE69 B08	69693750		NFM	-	Sweden, 5 W			28	no
+nordic	9	SE69 B09	69706250		NFM	-	Sweden, 5 W			28	no
+nordic	10	SE69 B10	69718750		NFM	-	Sweden, 5 W			28	no
+nordic	1	KDR 01	444600000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	2	KDR 02	444650000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	3	KDR 03	444800000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	4	KDR 04	444825000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	5	KDR 05	444850000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	6	KDR 06	444875000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	7	KDR 07	444925000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	8	KDR 08	444975000		NFM	-	Sweden, Norway			29,28,30	yes
+nordic	1	NO JAKT 01	143900000		NFM	-	Norway			13	no
+nordic	2	NO JAKT 02	139400000		NFM	-	Norway			13	no
+nordic	3	NO JAKT 03	143350000		NFM	-	Norway			13	no
+nordic	4	NO JAKT 04	138850000		NFM	-	Norway			13	no
+nordic	5	NO JAKT 05	143250000		NFM	-	Norway			13	no
+nordic	6	NO JAKT 06	138750000		NFM	-	Norway			13	no
+nordic	1	RHA68 01	68100000		NFM	-	Finland			13,31	yes
+nordic	2	RHA68 02	68300000		NFM	-	Finland			13,31	yes
+nordic	3	RHA68 03	68425000		NFM	-	Finland			13,31	yes
+nordic	4	RHA68 04	68525000		NFM	-	Finland			13,31	yes
+nordic	5	RHA68 05	68050000		NFM	-	Finland			13,31	yes
+nordic	6	RHA68 06	68575000		NFM	-	Finland			13,31	yes
+nordic	7	RHA68 07	68175000		NFM	-	Finland			13,31	yes
+nordic	8	RHA68 08	67500000		NFM	-	Finland			13,31	yes
+nordic	9	RHA68 09	71375000		NFM	-	Finland			13,31	yes
+nordic	10	RHA68 10	71425000		NFM	-	Finland			13,31	yes
+nordic	11	RHA68 11	71475000		NFM	-	Finland			13,31	yes
+nordic	12	RHA68 12	71625000		NFM	-	Finland			13,31	yes
+nordic	13	RHA68 13	70200000		NFM	-	Finland			13,31	yes
+nordic	14	RHA68 14	71025000		NFM	-	Finland			13,31	yes
+nordic	15	RHA68 15	71050000		NFM	-	Finland			13,31	yes
+nordic	16	RHA68 16	71100000		NFM	-	Finland			13,31	yes
+nordic	17	RHA68 17	68225000		NFM	-	Finland			13,31	yes
+nordic	18	RHA68 18	68375000		NFM	-	Finland			13,31	yes
+nordic	19	RHA68 19	71175000		NFM	-	Finland			13,31	yes
+nordic	20	RHA68 20	71750000		NFM	-	Finland			13,31	yes
+nordic	21	RHA68 21	71900000		NFM	-	Finland			13,31	yes
+nordic	22	RHA68 22	71350000		NFM	-	Finland			13,31	yes
+nordic	23	RHA68 23	71550000		NFM	-	Finland			13,31	yes
+nordic	24	RHA68 24	71575000		NFM	-	Finland			13,31	yes
+nordic	25	RHA68 25	71600000		NFM	-	Finland			13,31	yes
+nordic	26	RHA68 26	72325000		NFM	-	Finland			13,31	yes
+uhfcb	1	UHF 01	476425000		NFM	-				4,8,15	yes
+uhfcb	2	UHF 02	476450000		NFM	-				4,8,15	yes
+uhfcb	3	UHF 03	476475000		NFM	-				4,8,15	yes
+uhfcb	4	UHF 04	476500000		NFM	-				4,8,15	yes
+uhfcb	5	UHF 05 EMERG	476525000		NFM	-				4,8,15	yes
+uhfcb	6	UHF 06	476550000		NFM	-				4,8,15	yes
+uhfcb	7	UHF 07	476575000		NFM	-				4,8,15	yes
+uhfcb	8	UHF 08	476600000		NFM	-				4,8,15	yes
+uhfcb	9	UHF 09	476625000		NFM	-				4,8,15	yes
+uhfcb	10	UHF 10	476650000		NFM	-				4,8,15	yes
+uhfcb	11	UHF 11 CALL	476675000		NFM	-				4,8,15	yes
+uhfcb	12	UHF 12	476700000		NFM	-				4,8,15	yes
+uhfcb	13	UHF 13	476725000		NFM	-				4,8,15	yes
+uhfcb	14	UHF 14	476750000		NFM	-				4,8,15	yes
+uhfcb	15	UHF 15	476775000		NFM	-				4,8,15	yes
+uhfcb	16	UHF 16	476800000		NFM	-				4,8,15	yes
+uhfcb	17	UHF 17	476825000		NFM	-				4,8,15	yes
+uhfcb	18	UHF 18	476850000		NFM	-				4,8,15	yes
+uhfcb	19	UHF 19	476875000		NFM	-				4,8,15	yes
+uhfcb	20	UHF 20	476900000		NFM	-				4,8,15	yes
+uhfcb	21	UHF 21	476925000		NFM	-				4,8,15	yes
+uhfcb	22	UHF 22 DATA	476950000		NFM	-			yes	4,8,15	yes
+uhfcb	23	UHF 23 DATA	476975000		NFM	-			yes	4,8,15	yes
+uhfcb	24	UHF 24	477000000		NFM	-				4,8,15	yes
+uhfcb	25	UHF 25	477025000		NFM	-				4,8,15	yes
+uhfcb	26	UHF 26	477050000		NFM	-				4,8,15	yes
+uhfcb	27	UHF 27	477075000		NFM	-				4,8,15	yes
+uhfcb	28	UHF 28	477100000		NFM	-				4,8,15	yes
+uhfcb	29	UHF 29	477125000		NFM	-				4,8,15	yes
+uhfcb	30	UHF 30	477150000		NFM	-				4,8,15	yes
+uhfcb	31	UHF 31	477175000		NFM	-				4,8,15	yes
+uhfcb	32	UHF 32	477200000		NFM	-				4,8,15	yes
+uhfcb	33	UHF 33	477225000		NFM	-				4,8,15	yes
+uhfcb	34	UHF 34	477250000		NFM	-				4,8,15	yes
+uhfcb	35	UHF 35 EMERG	477275000		NFM	-				4,8,15	yes
+uhfcb	36	UHF 36	477300000		NFM	-				4,8,15	yes
+uhfcb	37	UHF 37	477325000		NFM	-				4,8,15	yes
+uhfcb	38	UHF 38	477350000		NFM	-				4,8,15	yes
+uhfcb	39	UHF 39	477375000		NFM	-				4,8,15	yes
+uhfcb	40	UHF 40 ROAD	477400000		NFM	-				4,8,15	yes
+uhfcb	41	UHF 41	476437500		NFM	-				4,8,15	yes
+uhfcb	42	UHF 42	476462500		NFM	-				4,8,15	yes
+uhfcb	43	UHF 43	476487500		NFM	-				4,8,15	yes
+uhfcb	44	UHF 44	476512500		NFM	-				4,8,15	yes
+uhfcb	45	UHF 45	476537500		NFM	-				4,8,15	yes
+uhfcb	46	UHF 46	476562500		NFM	-				4,8,15	yes
+uhfcb	47	UHF 47	476587500		NFM	-				4,8,15	yes
+uhfcb	48	UHF 48	476612500		NFM	-				4,8,15	yes
+uhfcb	49	UHF 49	476637500		NFM	-				4,8,15	yes
+uhfcb	50	UHF 50	476662500		NFM	-				4,8,15	yes
+uhfcb	51	UHF 51	476687500		NFM	-				4,8,15	yes
+uhfcb	52	UHF 52	476712500		NFM	-				4,8,15	yes
+uhfcb	53	UHF 53	476737500		NFM	-				4,8,15	yes
+uhfcb	54	UHF 54	476762500		NFM	-				4,8,15	yes
+uhfcb	55	UHF 55	476787500		NFM	-				4,8,15	yes
+uhfcb	56	UHF 56	476812500		NFM	-				4,8,15	yes
+uhfcb	57	UHF 57	476837500		NFM	-				4,8,15	yes
+uhfcb	58	UHF 58	476862500		NFM	-				4,8,15	yes
+uhfcb	59	UHF 59	476887500		NFM	-				4,8,15	yes
+uhfcb	60	UHF 60	476912500		NFM	-				4,8,15	yes
+uhfcb	64	UHF 64	477012500		NFM	-				4,8,15	yes
+uhfcb	65	UHF 65	477037500		NFM	-				4,8,15	yes
+uhfcb	66	UHF 66	477062500		NFM	-				4,8,15	yes
+uhfcb	67	UHF 67	477087500		NFM	-				4,8,15	yes
+uhfcb	68	UHF 68	477112500		NFM	-				4,8,15	yes
+uhfcb	69	UHF 69	477137500		NFM	-				4,8,15	yes
+uhfcb	70	UHF 70	477162500		NFM	-				4,8,15	yes
+uhfcb	71	UHF 71	477187500		NFM	-				4,8,15	yes
+uhfcb	72	UHF 72	477212500		NFM	-				4,8,15	yes
+uhfcb	73	UHF 73	477237500		NFM	-				4,8,15	yes
+uhfcb	74	UHF 74	477262500		NFM	-				4,8,15	yes
+uhfcb	75	UHF 75	477287500		NFM	-				4,8,15	yes
+uhfcb	76	UHF 76	477312500		NFM	-				4,8,15	yes
+uhfcb	77	UHF 77	477337500		NFM	-				4,8,15	yes
+uhfcb	78	UHF 78	477362500		NFM	-				4,8,15	yes
+uhfcb	79	UHF 79	477387500		NFM	-				4,8,15	yes
+uhfcb	80	UHF 80	477412500		NFM	-				4,8,15	yes
+uhfcb	1R	UHF 01 RPT	476425000	477175000	NFM	-	repeater			4,8,15	yes
+uhfcb	2R	UHF 02 RPT	476450000	477200000	NFM	-	repeater			4,8,15	yes
+uhfcb	3R	UHF 03 RPT	476475000	477225000	NFM	-	repeater			4,8,15	yes
+uhfcb	4R	UHF 04 RPT	476500000	477250000	NFM	-	repeater			4,8,15	yes
+uhfcb	5R	UHF 05 RPT	476525000	477275000	NFM	-	repeater			4,8,15	yes
+uhfcb	6R	UHF 06 RPT	476550000	477300000	NFM	-	repeater			4,8,15	yes
+uhfcb	7R	UHF 07 RPT	476575000	477325000	NFM	-	repeater			4,8,15	yes
+uhfcb	8R	UHF 08 RPT	476600000	477350000	NFM	-	repeater			4,8,15	yes
+uhfcb	41R	UHF 41 RPT	476437500	477187500	NFM	-	repeater			4,8,15	yes
+uhfcb	42R	UHF 42 RPT	476462500	477212500	NFM	-	repeater			4,8,15	yes
+uhfcb	43R	UHF 43 RPT	476487500	477237500	NFM	-	repeater			4,8,15	yes
+uhfcb	44R	UHF 44 RPT	476512500	477262500	NFM	-	repeater			4,8,15	yes
+uhfcb	45R	UHF 45 RPT	476537500	477287500	NFM	-	repeater			4,8,15	yes
+uhfcb	46R	UHF 46 RPT	476562500	477312500	NFM	-	repeater			4,8,15	yes
+uhfcb	47R	UHF 47 RPT	476587500	477337500	NFM	-	repeater			4,8,15	yes
+uhfcb	48R	UHF 48 RPT	476612500	477362500	NFM	-	repeater			4,8,15	yes
+jp	1	JP LP 01	422050000		NFM	-				32,13	yes
+jp	2	JP LP 02	422062500		NFM	-				32,13	yes
+jp	3	JP LP 03	422075000		NFM	-				32,13	yes
+jp	4	JP LP 04	422087500		NFM	-				32,13	yes
+jp	5	JP LP 05	422100000		NFM	-				32,13	yes
+jp	6	JP LP 06	422112500		NFM	-				32,13	yes
+jp	7	JP LP 07	422125000		NFM	-				32,13	yes
+jp	8	JP LP 08	422137500		NFM	-				32,13	yes
+jp	9	JP LP 09	422150000		NFM	-				32,13	yes
+jp	10	JP LP 10	422162500		NFM	-				32,13	yes
+jp	11	JP LP 11	422175000		NFM	-				32,13	yes
+jp	12	JP LP 12	422200000		NFM	-				32,13	yes
+jp	13	JP LP 13	422212500		NFM	-				32,13	yes
+jp	14	JP LP 14	422225000		NFM	-				32,13	yes
+jp	15	JP LP 15	422237500		NFM	-				32,13	yes
+jp	16	JP LP 16	422250000		NFM	-				32,13	yes
+jp	17	JP LP 17	422262500		NFM	-				32,13	yes
+jp	18	JP LP 18	422275000		NFM	-				32,13	yes
+jp	19	JP LP 19	422287500		NFM	-				32,13	yes
+jp	20	JP LP 20	422300000		NFM	-				32,13	yes
+jp	1R	JP LP 01R	421575000	440025000	NFM	-	repeater			32,13	yes
+jp	2R	JP LP 02R	421587500	440037500	NFM	-	repeater			32,13	yes
+jp	3R	JP LP 03R	421600000	440050000	NFM	-	repeater			32,13	yes
+jp	4R	JP LP 04R	421612500	440062500	NFM	-	repeater			32,13	yes
+jp	5R	JP LP 05R	421625000	440075000	NFM	-	repeater			32,13	yes
+jp	6R	JP LP 06R	421637500	440087500	NFM	-	repeater			32,13	yes
+jp	7R	JP LP 07R	421650000	440100000	NFM	-	repeater			32,13	yes
+jp	8R	JP LP 08R	421662500	440112500	NFM	-	repeater			32,13	yes
+jp	9R	JP LP 09R	421675000	440125000	NFM	-	repeater			32,13	yes
+jp	10R	JP LP 10R	421687500	440137500	NFM	-	repeater			32,13	yes
+jp	11R	JP LP 11R	421700000	440150000	NFM	-	repeater			32,13	yes
+jp	12R	JP LP 12R	421712500	440162500	NFM	-	repeater			32,13	yes
+jp	13R	JP LP 13R	421725000	440175000	NFM	-	repeater			32,13	yes
+jp	14R	JP LP 14R	421737500	440187500	NFM	-	repeater			32,13	yes
+jp	15R	JP LP 15R	421750000	440200000	NFM	-	repeater			32,13	yes
+jp	16R	JP LP 16R	421762500	440212500	NFM	-	repeater			32,13	yes
+jp	17R	JP LP 17R	421775000	440225000	NFM	-	repeater			32,13	yes
+jp	18R	JP LP 18R	421787500	440237500	NFM	-	repeater			32,13	yes
+jp	19R	JP LP 19R	421800000	440250000	NFM	-	repeater			32,13	yes
+jp	20R	JP LP 20R	421812500	440262500	NFM	-	repeater			32,13	yes
+jp	21R	JP LP 21R	421825000	440275000	NFM	-	repeater			32,13	yes
+jp	22R	JP LP 22R	421837500	440287500	NFM	-	repeater			32,13	yes
+jp	23R	JP LP 23R	421850000	440300000	NFM	-	repeater			32,13	yes
+jp	24R	JP LP 24R	421862500	440312500	NFM	-	repeater			32,13	yes
+jp	25R	JP LP 25R	421875000	440325000	NFM	-	repeater			32,13	yes
+jp	26R	JP LP 26R	421887500	440337500	NFM	-	repeater			32,13	yes
+jp	27R	JP LP 27R	421900000	440350000	NFM	-	repeater			32,13	yes
+cn	1	CN 01	409750000		NFM	-				34,35	yes
+cn	2	CN 02	409762500		NFM	-				34,35	yes
+cn	3	CN 03	409775000		NFM	-				34,35	yes
+cn	4	CN 04	409787500		NFM	-				34,35	yes
+cn	5	CN 05	409800000		NFM	-				34,35	yes
+cn	6	CN 06	409812500		NFM	-				34,35	yes
+cn	7	CN 07	409825000		NFM	-				34,35	yes
+cn	8	CN 08	409837500		NFM	-				34,35	yes
+cn	9	CN 09	409850000		NFM	-				34,35	yes
+cn	10	CN 10	409862500		NFM	-				34,35	yes
+cn	11	CN 11	409875000		NFM	-				34,35	yes
+cn	12	CN 12	409887500		NFM	-				34,35	yes
+cn	13	CN 13	409900000		NFM	-				34,35	yes
+cn	14	CN 14	409912500		NFM	-				34,35	yes
+cn	15	CN 15	409925000		NFM	-				34,35	yes
+cn	16	CN 16	409937500		NFM	-				34,35	yes
+cn	17	CN 17	409950000		NFM	-				34,35	yes
+cn	18	CN 18	409962500		NFM	-				34,35	yes
+cn	19	CN 19	409975000		NFM	-				34,35	yes
+cn	20	CN 20	409987500		NFM	-				34,35	yes
+tw	1	TW 01	467512500		NFM	-				13	no
+tw	2	TW 02	467525000		NFM	-				13	no
+tw	3	TW 03	467537500		NFM	-				13	no
+tw	4	TW 04	467550000		NFM	-				13	no
+tw	5	TW 05	467562500		NFM	-				13	no
+tw	6	TW 06	467575000		NFM	-				13	no
+tw	7	TW 07	467587500		NFM	-				13	no
+tw	8	TW 08	467600000		NFM	-				13	no
+tw	9	TW 09	467612500		NFM	-				13	no
+tw	10	TW 10	467625000		NFM	-				13	no
+tw	11	TW 11	467637500		NFM	-				13	no
+tw	12	TW 12	467650000		NFM	-				13	no
+tw	13	TW 13	467662500		NFM	-				13	no
+tw	14	TW 14	467675000		NFM	-				13	no
+ph	1	PH 01	325000000		NFM	-				36	yes
+ph	2	PH 02	325012500		NFM	-				36	yes
+ph	3	PH 03	325025000		NFM	-				36	yes
+ph	4	PH 04	325037500		NFM	-				36	yes
+ph	5	PH 05	325050000		NFM	-				36	yes
+ph	6	PH 06	325062500		NFM	-				36	yes
+ph	7	PH 07	325075000		NFM	-				36	yes
+ph	8	PH 08	325087500		NFM	-				36	yes
+ph	9	PH 09	325100000		NFM	-				36	yes
+ph	10	PH 10	325112500		NFM	-				36	yes
+ph	11	PH 11	325125000		NFM	-				36	yes
+ph	12	PH 12	325137500		NFM	-				36	yes
+ph	13	PH 13	325150000		NFM	-				36	yes
+ph	14	PH 14	325162500		NFM	-				36	yes
+ph	15	PH 15	325175000		NFM	-				36	yes
+ph	16	PH 16	325187500		NFM	-				36	yes
+ph	17	PH 17	325200000		NFM	-				36	yes
+ph	18	PH 18	325212500		NFM	-				36	yes
+ph	19	PH 19	325225000		NFM	-				36	yes
+ph	20	PH 20	325237500		NFM	-				36	yes
+ph	21	PH 21	325250000		NFM	-				36	yes
+ph	22	PH 22	325262500		NFM	-				36	yes
+ph	23	PH 23	325275000		NFM	-				36	yes
+ph	24	PH 24	325287500		NFM	-				36	yes
+ph	25	PH 25	325300000		NFM	-				36	yes
+ph	26	PH 26	325312500		NFM	-				36	yes
+ph	27	PH 27	325325000		NFM	-				36	yes
+ph	28	PH 28	325337500		NFM	-				36	yes
+ph	29	PH 29	325350000		NFM	-				36	yes
+ph	30	PH 30	325362500		NFM	-				36	yes
+ph	31	PH 31	325375000		NFM	-				36	yes
+ph	32	PH 32	325387500		NFM	-				36	yes
+ph	33	PH 33	325400000		NFM	-				36	yes
+ph	34	PH 34	325412500		NFM	-				36	yes
+ph	35	PH 35	325425000		NFM	-				36	yes
+ph	36	PH 36	325437500		NFM	-				36	yes
+ph	37	PH 37	325450000		NFM	-				36	yes
+ph	38	PH 38	325462500		NFM	-				36	yes
+ph	39	PH 39	325475000		NFM	-				36	yes
+ph	40	PH 40	325487500		NFM	-				36	yes
+in	1	IN 01	350225000		NFM	-				13	no
+in	2	IN 02	350262500		NFM	-				13	no
+in	3	IN 03	350275000		NFM	-				13	no
+in	4	IN 04	350287500		NFM	-				13	no
+in	5	IN 05	350300000		NFM	-				13	no
+in	6	IN 06	350312500		NFM	-				13	no
+in	7	IN 07	350325000		NFM	-				13	no
+in	8	IN 08	350337500		NFM	-				13	no
+in	9	IN 09	350350000		NFM	-				13	no
+in	10	IN 10	350362500		NFM	-				13	no
+in	11	IN 11	350375000		NFM	-				13	no
+in	12	IN 12	350387500		NFM	-				13	no
+in	13	IN 13	350400000		NFM	-				13	no
+za	1	ZA 01	463975000		NFM	-				37	yes
+za	2	ZA 02	464125000		NFM	-				37	yes
+za	3	ZA 03	464175000		NFM	-				37	yes
+za	4	ZA 04	464325000		NFM	-				37	yes
+za	5	ZA 05	464375000		NFM	-				37	yes
+kr-old	1	KR 01	448750000		NFM	-				33	yes
+kr-old	2	KR 02	448762500		NFM	-				33	yes
+kr-old	3	KR 03	448775000		NFM	-				33	yes
+kr-old	4	KR 04	448787500		NFM	-				33	yes
+kr-old	5	KR 05	448800000		NFM	-				33	yes
+kr-old	6	KR 06	448812500		NFM	-				33	yes
+kr-old	7	KR 07	448825000		NFM	-				33	yes
+kr-old	8	KR 08	448837500		NFM	-				33	yes
+kr-old	9	KR 09	448850000		NFM	-				33	yes
+kr-old	10	KR 10	448862500		NFM	-				33	yes
+kr-old	11	KR 11	448875000		NFM	-				33	yes
+kr-old	12	KR 12	448887500		NFM	-				33	yes
+kr-old	13	KR 13	448900000		NFM	-				33	yes
+kr-old	14	KR 14	448912500		NFM	-				33	yes
+kr-old	15	KR 15	448925000		NFM	-				33	yes
+kr-old	16	KR 16	449150000		NFM	-				33	yes
+kr-old	17	KR 17	449162500		NFM	-				33	yes
+kr-old	18	KR 18	449175000		NFM	-				33	yes
+kr-old	19	KR 19	449187500		NFM	-				33	yes
+kr-old	20	KR 20	449200000		NFM	-				33	yes
+kr-old	21	KR 21	449212500		NFM	-				33	yes
+kr-old	22	KR 22	449225000		NFM	-				33	yes
+kr-old	23	KR 23	449237500		NFM	-				33	yes
+kr-old	24	KR 24	449250000		NFM	-				33	yes
+kr-old	25	KR 25	449262500		NFM	-				33	yes
+kr-old	26	KR 26	448737500		NFM	-				33	yes
+kr-old	27	KR 27	449137500		NFM	-				33	yes
+kr-dig	1	KR D 01	424137500		NFM	-			yes	33	yes
+kr-dig	2	KR D 02	424150000		NFM	-			yes	33	yes
+kr-dig	3	KR D 03	424162500		NFM	-			yes	33	yes
+kr-dig	4	KR D 04	424175000		NFM	-			yes	33	yes
+kr-dig	5	KR D 05	424187500		NFM	-			yes	33	yes
+kr-dig	6	KR D 06	424200000		NFM	-			yes	33	yes
+kr-dig	7	KR D 07	424212500		NFM	-			yes	33	yes
+kr-dig	8	KR D 08	424225000		NFM	-			yes	33	yes
+kr-dig	9	KR D 09	424237500		NFM	-			yes	33	yes
+kr-dig	10	KR D 10	424250000		NFM	-			yes	33	yes
+kr-dig	11	KR D 11	424262500		NFM	-			yes	33	yes
+kr-dig	12	KR D 12	448737500		NFM	-			yes	33	yes
+kr-dig	13	KR D 13	448750000		NFM	-			yes	33	yes
+kr-dig	14	KR D 14	448762500		NFM	-			yes	33	yes
+kr-dig	15	KR D 15	448775000		NFM	-			yes	33	yes
+kr-dig	16	KR D 16	448787500		NFM	-			yes	33	yes
+kr-dig	17	KR D 17	448800000		NFM	-			yes	33	yes
+kr-dig	18	KR D 18	448812500		NFM	-			yes	33	yes
+kr-dig	19	KR D 19	448825000		NFM	-			yes	33	yes
+kr-dig	20	KR D 20	448837500		NFM	-			yes	33	yes
+kr-dig	21	KR D 21	448850000		NFM	-			yes	33	yes
+kr-dig	22	KR D 22	448862500		NFM	-			yes	33	yes
+kr-dig	23	KR D 23	448875000		NFM	-			yes	33	yes
+kr-dig	24	KR D 24	448887500		NFM	-			yes	33	yes
+kr-dig	25	KR D 25	448900000		NFM	-			yes	33	yes
+kr-dig	26	KR D 26	448912500		NFM	-			yes	33	yes
+kr-dig	27	KR D 27	448925000		NFM	-			yes	33	yes
+pmr-dig	1	dPMR 01	446003125		NFM	-			yes	21,13	yes
+pmr-dig	2	dPMR 02	446009375		NFM	-			yes	21,13	yes
+pmr-dig	3	dPMR 03	446015625		NFM	-			yes	21,13	yes
+pmr-dig	4	dPMR 04	446021875		NFM	-			yes	21,13	yes
+pmr-dig	5	dPMR 05	446028125		NFM	-			yes	21,13	yes
+pmr-dig	6	dPMR 06	446034375		NFM	-			yes	21,13	yes
+pmr-dig	7	dPMR 07	446040625		NFM	-			yes	21,13	yes
+pmr-dig	8	dPMR 08	446046875		NFM	-			yes	21,13	yes
+pmr-dig	9	dPMR 09	446053125		NFM	-			yes	21,13	yes
+pmr-dig	10	dPMR 10	446059375		NFM	-			yes	21,13	yes
+pmr-dig	11	dPMR 11	446065625		NFM	-			yes	21,13	yes
+pmr-dig	12	dPMR 12	446071875		NFM	-			yes	21,13	yes
+pmr-dig	13	dPMR 13	446078125		NFM	-			yes	21,13	yes
+pmr-dig	14	dPMR 14	446084375		NFM	-			yes	21,13	yes
+pmr-dig	15	dPMR 15	446090625		NFM	-			yes	21,13	yes
+pmr-dig	16	dPMR 16	446096875		NFM	-			yes	21,13	yes
+pmr-dig	17	dPMR 17	446103125		NFM	-			yes	21,13	yes
+pmr-dig	18	dPMR 18	446109375		NFM	-			yes	21,13	yes
+pmr-dig	19	dPMR 19	446115625		NFM	-			yes	21,13	yes
+pmr-dig	20	dPMR 20	446121875		NFM	-			yes	21,13	yes
+pmr-dig	21	dPMR 21	446128125		NFM	-			yes	21,13	yes
+pmr-dig	22	dPMR 22	446134375		NFM	-			yes	21,13	yes
+pmr-dig	23	dPMR 23	446140625		NFM	-			yes	21,13	yes
+pmr-dig	24	dPMR 24	446146875		NFM	-			yes	21,13	yes
+pmr-dig	25	dPMR 25	446153125		NFM	-			yes	21,13	yes
+pmr-dig	26	dPMR 26	446159375		NFM	-			yes	21,13	yes
+pmr-dig	27	dPMR 27	446165625		NFM	-			yes	21,13	yes
+pmr-dig	28	dPMR 28	446171875		NFM	-			yes	21,13	yes
+pmr-dig	29	dPMR 29	446178125		NFM	-			yes	21,13	yes
+pmr-dig	30	dPMR 30	446184375		NFM	-			yes	21,13	yes
+pmr-dig	31	dPMR 31	446190625		NFM	-			yes	21,13	yes
+pmr-dig	32	dPMR 32	446196875		NFM	-			yes	21,13	yes
+sea-na	01	MARINE 01	160650000	156050000	FM	-	Canada only			18,61	yes
+sea-na	1001	MARINE 01A	156050000		FM	-	US only			17,19	yes
+sea-na	02	MARINE 02	160700000	156100000	FM	-	Canada only			18,61	yes
+sea-na	03	MARINE 03	160750000	156150000	FM	-	Canada only			18,61	yes
+sea-na	04A	MARINE 04A	156200000		FM	-	Canada only			18,61	yes
+sea-na	05A	MARINE 05A	156250000		FM	-		1005 in the US		17,18,19,61	yes
+sea-na	06	MARINE 06	156300000		FM	-				17,18,19,61	yes
+sea-na	2006	MARINE 2006	160900000		FM	-	Canada only	experimental AIS	yes	61	yes
+sea-na	07A	MARINE 07A	156350000		FM	-		1007 in the US		17,18,19,61	yes
+sea-na	08	MARINE 08	156400000		FM	-				17,18,19,61	yes
+sea-na	09	MARINE 09	156450000		FM	-				17,18,19,61	yes
+sea-na	10	MARINE 10	156500000		FM	-				17,18,19,61	yes
+sea-na	11	MARINE 11	156550000		FM	-				17,18,19,61	yes
+sea-na	12	MARINE 12	156600000		FM	-				17,18,19,61	yes
+sea-na	13	MARINE 13	156650000		FM	-				17,18,19,61	yes
+sea-na	14	MARINE 14	156700000		FM	-				17,18,19,61	yes
+sea-na	15	MARINE 15	156750000		FM	-				17,18,19,61	yes
+sea-na	16	MARINE 16	156800000		FM	-				17,18,19,61	yes
+sea-na	17	MARINE 17	156850000		FM	-				17,18,19,61	yes
+sea-na	18A	MARINE 18A	156900000		FM	-		1018 in the US		17,18,19,61	yes
+sea-na	19A	MARINE 19A	156950000		FM	-		1019 in the US		17,18,19,61	yes
+sea-na	1020	MARINE 20A	157000000		FM	-	US only			17,19	yes
+sea-na	20	MARINE 20	161600000	157000000	FM	-				17,18,19,61	yes
+sea-na	21A	MARINE 21A	157050000		FM	-		1021 in the US		17,18,19,61	yes
+sea-na	21B	MARINE 21B	161650000		FM	-	Canada only			18,61	yes
+sea-na	22A	MARINE 22A	157100000		FM	-		1022 in the US		17,18,19,61	yes
+sea-na	1023	MARINE 23A	157150000		FM	-	US only			17,19	yes
+sea-na	23	MARINE 23	161750000	157150000	FM	-	Canada only			18,61	yes
+sea-na	23B	MARINE 23B	161750000		FM	-	Canada only			18,61	yes
+sea-na	24	MARINE 24	161800000	157200000	FM	-				17,18,19,61	yes
+sea-na	24A	MARINE 24A	157200000		FM	-	Canada only			61	yes
+sea-na	25	MARINE 25	161850000	157250000	FM	-				17,18,19,61	yes
+sea-na	25B	MARINE 25B	161850000		FM	-	Canada only			18,61	yes
+sea-na	26	MARINE 26	161900000	157300000	FM	-				17,18,19,61	yes
+sea-na	27	MARINE 27	161950000	157350000	FM	-				17,18,19,61	yes
+sea-na	28	MARINE 28	162000000	157400000	FM	-				17,18,19,61	yes
+sea-na	28B	MARINE 28B	162000000		FM	-	Canada only			18,61	yes
+sea-na	60	MARINE 60	160625000	156025000	FM	-	Canada only			18,61	yes
+sea-na	61A	MARINE 61A	156075000		FM	-	Canada only			18,61	yes
+sea-na	62A	MARINE 62A	156125000		FM	-	Canada only			18,61	yes
+sea-na	63A	MARINE 63A	156175000		FM	-		1063 in the US		17,18,19,61	yes
+sea-na	64	MARINE 64	160825000	156225000	FM	-	Canada only			18,61	yes
+sea-na	64A	MARINE 64A	156225000		FM	-	Canada only			18,61	yes
+sea-na	65A	MARINE 65A	156275000		FM	-		1065 in the US		17,18,19,61	yes
+sea-na	66A	MARINE 66A	156325000		FM	-		1066 in the US		17,18,19,61	yes
+sea-na	67	MARINE 67	156375000		FM	-				17,18,19,61	yes
+sea-na	68	MARINE 68	156425000		FM	-				17,18,19,61	yes
+sea-na	69	MARINE 69	156475000		FM	-				17,18,19,61	yes
+sea-na	70	MARINE 70DSC	156525000		FM	-			yes	17,18,19,61	yes
+sea-na	71	MARINE 71	156575000		FM	-				17,18,19,61	yes
+sea-na	72	MARINE 72	156625000		FM	-				17,18,19,61	yes
+sea-na	73	MARINE 73	156675000		FM	-				17,18,19,61	yes
+sea-na	74	MARINE 74	156725000		FM	-				17,18,19,61	yes
+sea-na	75	MARINE 75	156775000		FM	-	Canada only			18,61	yes
+sea-na	76	MARINE 76	156825000		FM	-	Canada only			18,61	yes
+sea-na	77	MARINE 77	156875000		FM	-				17,18,19,61	yes
+sea-na	78A	MARINE 78A	156925000		FM	-		1078 in the US		17,18,19,61	yes
+sea-na	79A	MARINE 79A	156975000		FM	-		1079 in the US		17,18,19,61	yes
+sea-na	80A	MARINE 80A	157025000		FM	-		1080 in the US		17,18,19,61	yes
+sea-na	81A	MARINE 81A	157075000		FM	-		1081 in the US		17,18,19,61	yes
+sea-na	82A	MARINE 82A	157125000		FM	-		1082 in the US		17,18,19,61	yes
+sea-na	83A	MARINE 83A	157175000		FM	-		1083 in the US		17,18,19,61	yes
+sea-na	83B	MARINE 83B	161775000		FM	-	Canada only			18,61	yes
+sea-na	84	MARINE 84	161825000	157225000	FM	-				17,18,19,61	yes
+sea-na	85	MARINE 85	161875000	157275000	FM	-				17,18,19,61	yes
+sea-na	86	MARINE 86	161925000	157325000	FM	-				17,18,19,61	yes
+sea-na	87	MARINE 87	157375000		FM	-				17,18,19,61	yes
+sea-na	87B	MARINE 87B	161975000		FM	-		AIS 1	yes	17,18,19,61	yes
+sea-na	88	MARINE 88	157425000		FM	-				17,18,19,61	yes
+sea-na	88B	MARINE 88B	162025000		FM	-		AIS 2	yes	17,18,19,61	yes
+sea-int	01	MARINE 01	160650000	156050000	FM	-				16	yes
+sea-int	02	MARINE 02	160700000	156100000	FM	-				16	yes
+sea-int	03	MARINE 03	160750000	156150000	FM	-				16	yes
+sea-int	04	MARINE 04	160800000	156200000	FM	-				16	yes
+sea-int	05	MARINE 05	160850000	156250000	FM	-				16	yes
+sea-int	06	MARINE 06	156300000		FM	-				16	yes
+sea-int	07	MARINE 07	160950000	156350000	FM	-				16	yes
+sea-int	08	MARINE 08	156400000		FM	-				16	yes
+sea-int	09	MARINE 09	156450000		FM	-				16	yes
+sea-int	10	MARINE 10	156500000		FM	-				16	yes
+sea-int	11	MARINE 11	156550000		FM	-				16	yes
+sea-int	12	MARINE 12	156600000		FM	-				16	yes
+sea-int	13	MARINE 13	156650000		FM	-				16	yes
+sea-int	14	MARINE 14	156700000		FM	-				16	yes
+sea-int	15	MARINE 15	156750000		FM	-				16	yes
+sea-int	16	MARINE 16	156800000		FM	-				16	yes
+sea-int	17	MARINE 17	156850000		FM	-				16	yes
+sea-int	18	MARINE 18	161500000	156900000	FM	-				16	yes
+sea-int	19	MARINE 19	161550000	156950000	FM	-				16	yes
+sea-int	20	MARINE 20	161600000	157000000	FM	-				16	yes
+sea-int	21	MARINE 21	161650000	157050000	FM	-				16	yes
+sea-int	22	MARINE 22	161700000	157100000	FM	-				16	yes
+sea-int	23	MARINE 23	161750000	157150000	FM	-				16	yes
+sea-int	24	MARINE 24	161800000	157200000	FM	-				16	yes
+sea-int	25	MARINE 25	161850000	157250000	FM	-				16	yes
+sea-int	26	MARINE 26	161900000	157300000	FM	-				16	yes
+sea-int	1027	MARINE 1027	157350000		FM	-				16	yes
+sea-int	1028	MARINE 1028	157400000		FM	-				16	yes
+sea-int	60	MARINE 60	160625000	156025000	FM	-				16	yes
+sea-int	61	MARINE 61	160675000	156075000	FM	-				16	yes
+sea-int	62	MARINE 62	160725000	156125000	FM	-				16	yes
+sea-int	63	MARINE 63	160775000	156175000	FM	-				16	yes
+sea-int	64	MARINE 64	160825000	156225000	FM	-				16	yes
+sea-int	65	MARINE 65	160875000	156275000	FM	-				16	yes
+sea-int	66	MARINE 66	160925000	156325000	FM	-				16	yes
+sea-int	67	MARINE 67	156375000		FM	-				16	yes
+sea-int	68	MARINE 68	156425000		FM	-				16	yes
+sea-int	69	MARINE 69	156475000		FM	-				16	yes
+sea-int	70	MARINE 70DSC	156525000		FM	-			yes	16	yes
+sea-int	71	MARINE 71	156575000		FM	-				16	yes
+sea-int	72	MARINE 72	156625000		FM	-				16	yes
+sea-int	73	MARINE 73	156675000		FM	-				16	yes
+sea-int	74	MARINE 74	156725000		FM	-				16	yes
+sea-int	75	MARINE 75	156775000		FM	-				16	yes
+sea-int	76	MARINE 76	156825000		FM	-				16	yes
+sea-int	77	MARINE 77	156875000		FM	-				16	yes
+sea-int	78	MARINE 78	161525000	156925000	FM	-				16	yes
+sea-int	79	MARINE 79	161575000	156975000	FM	-				16	yes
+sea-int	80	MARINE 80	161625000	157025000	FM	-				16	yes
+sea-int	81	MARINE 81	161675000	157075000	FM	-				16	yes
+sea-int	82	MARINE 82	161725000	157125000	FM	-				16	yes
+sea-int	83	MARINE 83	161775000	157175000	FM	-				16	yes
+sea-int	84	MARINE 84	161825000	157225000	FM	-				16	yes
+sea-int	85	MARINE 85	161875000	157275000	FM	-				16	yes
+sea-int	86	MARINE 86	161925000	157325000	FM	-				16	yes
+sea-int	87	MARINE 87	157375000		FM	-				16	yes
+sea-int	88	MARINE 88	157425000		FM	-				16	yes
+sea-int	1019	MARINE 1019	156950000		FM	-				16	yes
+sea-int	1020	MARINE 1020	157000000		FM	-				16	yes
+sea-int	1078	MARINE 1078	156925000		FM	-				16	yes
+sea-int	1079	MARINE 1079	156975000		FM	-				16	yes
+sea-int	2019	MARINE 2019	161550000		FM	-				16	yes
+sea-int	2020	MARINE 2020	161600000		FM	-				16	yes
+sea-int	2078	MARINE 2078	161525000		FM	-				16	yes
+sea-int	2079	MARINE 2079	161575000		FM	-				16	yes
+sea-int	ASM1	ASM 1	161950000		FM	-			yes	16	yes
+sea-int	ASM2	ASM 2	162000000		FM	-			yes	16	yes
+sea-int	AIS1	AIS 1	161975000		FM	-			yes	16	yes
+sea-int	AIS2	AIS 2	162025000		FM	-			yes	16	yes
+sea-uk	M	MARINE M1	157850000		FM	-				19	no
+sea-uk	M2	MARINE M2	161425000		FM	-				19	no
+sea-au	68	MAR27 68	27680000		AM	-				20	yes
+sea-au	72	MAR27 72	27720000		AM	-				20	yes
+sea-au	82	MAR27 82	27820000		AM	-				20	yes
+sea-au	86	MAR27 86	27860000		AM	-				20	yes
+sea-au	88	MAR27 88 SOS	27880000		AM	-				20	yes
+sea-au	90	MAR27 90	27900000		AM	-				20	yes
+sea-au	91	MAR27 91	27910000		AM	-				20	yes
+sea-au	94	MAR27 94	27940000		AM	-				20	yes
+sea-au	96	MAR27 96	27960000		AM	-				20	yes
+sea-au	98	MAR27 98	27980000		AM	-				20	yes
+sea-hf	1	SOS 2182	2182000		USB	-				16	yes
+sea-hf	2	SOS 4125	4125000		USB	-				16	yes
+sea-hf	3	SOS 6215	6215000		USB	-				16	yes
+sea-hf	4	SOS 8291	8291000		USB	-				16	yes
+sea-hf	5	SOS 12290	12290000		USB	-				16	yes
+sea-hf	6	SOS 16420	16420000		USB	-				16	yes
+sea-text	1	NAVTX 490	490000		USB	-			yes	16	yes
+sea-text	2	NAVTX 518	518000		USB	-			yes	16	yes
+sea-text	3	NAVTX 4209.5	4209500		USB	-			yes	16	yes
+sea-text	4	MSI 4210	4210000		USB	-			yes	16	yes
+sea-text	5	MSI 6314	6314000		USB	-			yes	16	yes
+sea-text	6	MSI 8416.5	8416500		USB	-			yes	16	yes
+sea-text	7	MSI 12579	12579000		USB	-			yes	16	yes
+sea-text	8	MSI 16806.5	16806500		USB	-			yes	16	yes
+sea-text	9	MSI 19680.5	19680500		USB	-			yes	16	yes
+sea-text	10	MSI 22376	22376000		USB	-			yes	16	yes
+sea-text	11	MSI 26100.5	26100500		USB	-			yes	16	yes
+sea-text	12	DSC 2187.5	2187500		USB	-			yes	16	yes
+sea-text	13	DSC 4207.5	4207500		USB	-			yes	16	yes
+sea-text	14	DSC 6312	6312000		USB	-			yes	16	yes
+sea-text	15	DSC 8414.5	8414500		USB	-			yes	16	yes
+sea-text	16	DSC 12577	12577000		USB	-			yes	16	yes
+sea-text	17	DSC 16804.5	16804500		USB	-			yes	16	yes
+wx	WX1	WX1	162550000		FM	-				17,38,61	yes
+wx	WX2	WX2	162400000		FM	-				17,38,61	yes
+wx	WX3	WX3	162475000		FM	-				17,38,61	yes
+wx	WX4	WX4	162425000		FM	-				17,38	yes
+wx	WX5	WX5	162450000		FM	-				17,38	yes
+wx	WX6	WX6	162500000		FM	-				17,38	yes
+wx	WX7	WX7	162525000		FM	-				17,38	yes
+vol-na	1	NY/GAN 3485	3485000		USB	-				42	no
+vol-na	2	NY/GAN 6604	6604000		USB	-				42,43	yes
+vol-na	3	TRENTON 6754	6754000		USB	-				42	no
+vol-na	4	NY/GAN 10051	10051000		USB	-				42	no
+vol-na	5	NY/GAN 13270	13270000		USB	-				42	no
+vol-na	6	TRENTO 15034	15034000		USB	-				42	no
+vol-eu	1	RUSSIA 2869	2869000		USB	-				42	no
+vol-eu	2	ROSTOV 2941	2941000		USB	-				42	no
+vol-eu	3	SHANNON 3413	3413000		USB	-				42	no
+vol-eu	4	KHANTY 3450	3450000		USB	-				42	no
+vol-eu	5	RAF 5450	5450000		USB	-				42,43	yes
+vol-eu	6	SHANNON 5505	5505000		USB	-				42,43	yes
+vol-eu	7	KHANTY 5650	5650000		USB	-				42	no
+vol-eu	8	RUSSIA 6617	6617000		USB	-				42,43	yes
+vol-eu	9	RUSSIA 6693	6693000		USB	-				42	no
+vol-eu	10	RUSSIA 8888	8888000		USB	-				42	no
+vol-eu	11	RUSSIA 8939	8939000		USB	-				42	no
+vol-eu	12	SHANNON 8957	8957000		USB	-				42	no
+vol-eu	13	RAF 11253	11253000		USB	-				42	no
+vol-eu	14	ROSTOV 11297	11297000		USB	-				42	no
+vol-eu	15	RUSSIA 11318	11318000		USB	-				42	no
+vol-eu	16	SHANNO 13264	13264000		USB	-				42	no
+vol-as	1	IRAN 2956	2956000		USB	-				42	no
+vol-as	2	S ASIA 2965	2965000		USB	-				42	no
+vol-as	3	CHINA 3458	3458000		USB	-				42	no
+vol-as	4	TASHKT 4663	4663000		USB	-				42	no
+vol-as	5	IRAN 5589	5589000		USB	-				42	no
+vol-as	6	CHINA 5673	5673000		USB	-				42	no
+vol-as	7	S ASIA 6676	6676000		USB	-				42	no
+vol-as	8	CHINA 8849	8849000		USB	-				42	no
+vol-as	9	IRAN 8945	8945000		USB	-				42	no
+vol-as	10	TASHKT 10090	10090000		USB	-				42	no
+vol-as	11	S ASIA 11387	11387000		USB	-				42	no
+vol-as	12	TASHKT 13279	13279000		USB	-				42	no
+vol-as	13	CHINA 13285	13285000		USB	-				42	no
+vol-oc	1	PACIF 2863	2863000		USB	-				42	no
+vol-oc	2	PACIF 6679	6679000		USB	-				42	no
+vol-oc	3	PACIF 8828	8828000		USB	-				42	no
+vol-oc	4	PACIF 13282	13282000		USB	-				42	no
+vol-sa	1	EZEIZA 2881	2881000		USB	-				42	no
+vol-sa	2	CRIVAD 2899	2899000		USB	-				42	no
+vol-sa	3	RESIST 2971	2971000		USB	-				42	no
+vol-sa	4	CORDOB 3434	3434000		USB	-				42	no
+vol-sa	5	CRIVAD 4657	4657000		USB	-				42	no
+vol-sa	6	RESIST 4675	4675000		USB	-				42	no
+vol-sa	7	CORDOB 5475	5475000		USB	-				42	no
+vol-sa	8	EZEIZA 5601	5601000		USB	-				42	no
+vol-sa	9	LA PAZ 8070	8070000		USB	-				42	no
+vol-sa	10	CRIVAD 8825	8825000		USB	-				42	no
+vol-sa	11	RESIST 8900	8900000		USB	-				42	no
+vol-sa	12	CORDOB 8906	8906000		USB	-				42	no
+vol-sa	13	EZEIZA 11369	11369000		USB	-				42	no
+vol-af	1	ANTANA 5499	5499000		USB	-				42	no
+vol-af	2	LUANDA 6884	6884000		USB	-				42	no
+vol-af	3	BRAZZA 10057	10057000		USB	-				42	no
+time	1	WWV BPM 2.5	2500000		AM	-				40,39	yes
+time	2	WWV BPM 5	5000000		AM	-				40,39	yes
+time	3	WWV BPM 10	10000000		AM	-				40,39	yes
+time	4	WWV BPM 15	15000000		AM	-				40,39	yes
+time	5	WWV 20	20000000		AM	-				40,39	yes
+time	6	WWV 25	25000000		AM	-				40,39	yes
+time	7	RWM 4996	4996000		CW	-				39,41	yes
+time	8	RWM 9996	9996000		CW	-				39,41	yes
+time	9	RWM 14996	14996000		CW	-				39,41	yes
+time	10	EBC 4998	4998000		AM	-				39	no
+time	11	EBC 15006	15006000		AM	-				39	no
+ham-na	1	50.125 SSB	50125000		USB	-				52	yes
+ham-na	2	52.525 CALL	52525000		FM	-				52	yes
+ham-na	3	144.200 SSB	144200000		USB	-				52	yes
+ham-na	4	432.100 SSB	432100000		USB	-				52	yes
+ham-na	5	146.520 CALL	146520000		FM	-				52	yes
+ham-na	6	446.000 CALL	446000000		FM	-				52	yes
+ham-na	7	222.100 SSB	222100000		USB	-				52	yes
+ham-na	8	927.500 CALL	927500000		FM	-				52	yes
+ham-na	9	1296.100 SSB	1296100000		USB	-				52	yes
+ham-na	10	1294.500 FM	1294500000		FM	-				52	yes
+ham-na	11	APRS 144.390	144390000		FM	-		North America and others		56	yes
+ham-r1	1	50.110 DX	50110000		USB	-				51	yes
+ham-r1	2	50.150 SSB	50150000		USB	-				51	yes
+ham-r1	3	51.510 CALL	51510000		FM	-				51	yes
+ham-r1	4	70.200 SSB	70200000		USB	-				51	yes
+ham-r1	5	70.260 CALL	70260000		FM	-				51	yes
+ham-r1	6	70.450 CALL	70450000		FM	-				51	yes
+ham-r1	7	144.050 CW	144050000		CW	-				51	yes
+ham-r1	8	144.300 SSB	144300000		USB	-				51	yes
+ham-r1	9	145.375 DV	145375000		NFM	-				51	yes
+ham-r1	10	145.500 CALL	145500000		NFM	-				51	yes
+ham-r1	11	432.050 CW	432050000		CW	-				51	yes
+ham-r1	12	432.200 SSB	432200000		USB	-				51	yes
+ham-r1	13	433.450 DV	433450000		NFM	-				51	yes
+ham-r1	14	433.500 CALL	433500000		NFM	-				51	yes
+ham-r1	15	1296.200 SSB	1296200000		USB	-				51	yes
+ham-r1	16	1297.500 FM	1297500000		FM	-				51	yes
+ham-r1	17	1297.725 DV	1297725000		NFM	-				51	yes
+ham-r1	18	APRS 144.800	144800000		FM	-		Region 1		56,51	yes
+ham-r1	19	APRS 432.500	432500000		FM	-		Region 1, 70 cm		56,51	yes
+ham-as	1	144.100 DX	144100000		USB	-				50	yes
+ham-as	2	APRS 144.640	144640000		FM	-		China, Taiwan		56,50	yes
+ham-as	3	APRS 144.660	144660000		FM	-		Japan		56,63	yes
+ham-oc	1	144.100 DX	144100000		USB	-				50	yes
+ham-oc	2	APRS 144.575	144575000		FM	-		New Zealand		56,63	yes
+ham-oc	3	APRS 145.175	145175000		FM	-		Australia		56,63	yes
+ham-sa	1	APRS 144.930	144930000		FM	-		Uruguay, Panama		56,63	yes
+ham-sa	2	APRS 145.570	145570000		FM	-		Brazil		56,63	yes
+em-r2	1	EMCOM 3.750	3750000		LSB	-				49	yes
+em-r2	2	EMCOM 3.985	3985000		LSB	-				49	yes
+em-r2	3	EMCOM 7.060	7060000		LSB	-				49	yes
+em-r2	4	EMCOM 7.240	7240000		LSB	-				49	yes
+em-r2	5	EMCOM 7.275	7275000		LSB	-				49	yes
+em-r2	6	EMCOM 14.300	14300000		USB	-				49	yes
+em-r2	7	EMCOM 18.160	18160000		USB	-				49	yes
+em-r2	8	EMCOM 21.360	21360000		USB	-				49	yes
+em-r1	1	EMCOM 3.760	3760000		LSB	-				48	yes
+em-r1	2	EMCOM 7.110	7110000		LSB	-				48	yes
+em-r1	3	EMCOM 14.300	14300000		USB	-				48	yes
+em-r1	4	EMCOM 18.160	18160000		USB	-				48	yes
+em-r1	5	EMCOM 21.360	21360000		USB	-				48	yes
+em-r3	1	EMCOM 3.600	3600000		LSB	-				50	yes
+em-r3	2	EMCOM 7.110	7110000		LSB	-				50	yes
+em-r3	3	EMCOM 14.300	14300000		USB	-				50	yes
+em-r3	4	EMCOM 18.160	18160000		USB	-				50	yes
+em-r3	5	EMCOM 21.360	21360000		USB	-				50	yes
+60-na	1	60M 5.330	5330500		USB	-				54,55,64	yes
+60-na	2	60M 5.346	5346500		USB	-				54,55,64	yes
+60-na	3	60M 5.357	5357000		USB	-				55	no
+60-na	4	60M 5.372	5371500		USB	-				54,55,64	yes
+60-na	5	60M 5.404	5403500		USB	-				54,55,64	yes
+60-ie	1	60M 5.279	5278500		USB	-				55	no
+60-ie	2	60M 5.298	5298500		USB	-				55	no
+60-ie	3	60M 5.330	5330500		USB	-				55	no
+60-ie	4	60M 5.346	5346500		USB	-				55	no
+60-ie	5	60M 5.399	5398500		USB	-				55	no
+60-ie	6	60M 5.404	5403500		USB	-				55	no
+60-bh	1	60M 5.357	5357500		USB	-				55	no
+60-bh	2	60M 5.364	5363500		USB	-				55	no
+sat	1	ISS VOICE R1	145800000	145200000	FM	-		for Region 1		58	yes
+sat	2	ISS VOICE 23	145800000	144490000	FM	-		for Regions 2 and 3		58	yes
+sat	3	ISS REPEATER	437800000	145990000	FM	67.0				57,58	yes
+sat	4	ISS SSTV	437550000		FM	-				58	yes
+sat	5	ISS PACKET	437825000		FM	-				58	yes
+sat	6	AO-91	145960000	435250000	FM	-				57	yes
+sat	7	AO-123	435400000	145850000	FM	67.0				57	yes
+sat	8	IO-86	435880000	145880000	FM	88.5				57	yes
+sat	9	PO-101	145900000	437500000	FM	141.3				57	yes
+sat	10	SO-50	436795000	145850000	FM	67.0				57	yes
+sat	11	SO-50 ARM	436795000	145850000	FM	74.4		its 74.4 Hz tone starts the timer		57	yes
+sat	12	RS95S	436950000	145920000	FM	67.0				57	yes
+sat	13	CAS-3H	437200000	144350000	FM	-				57	yes
+sat	14	SO-131	436888000	145925000	FM	-				57	yes
+sat	15	SO-132	436665000	29472000	FM	-				57	yes
+sat	16	TEVEL2	436400000	145970000	FM	-				57	yes
+sat	17	APRS 145.825	145825000		FM	-		Satellites		56,50	yes
+ft8	1	FT8 1.840	1840000		USB	-				44	yes
+ft8	2	FT8 3.573	3573000		USB	-				44	yes
+ft8	3	FT8 7.074	7074000		USB	-				44	yes
+ft8	4	FT8 10.136	10136000		USB	-				44	yes
+ft8	5	FT8 14.074	14074000		USB	-				44	yes
+ft8	6	FT8 18.100	18100000		USB	-				44	yes
+ft8	7	FT8 21.074	21074000		USB	-				44	yes
+ft8	8	FT8 24.915	24915000		USB	-				44	yes
+ft8	9	FT8 28.074	28074000		USB	-				44	yes
+ft8	10	FT8 50.313	50313000		USB	-				44	yes
+ft8	11	FT8 50.323	50323000		USB	-				44	yes
+ft8	12	FT8 70.154	70154000		USB	-				44	yes
+ft8	13	FT8 144.174	144174000		USB	-				44	yes
+ft4	1	FT4 3.575	3575000		USB	-				44	yes
+ft4	2	FT4 7.048	7047500		USB	-				44	yes
+ft4	3	FT4 10.140	10140000		USB	-				44	yes
+ft4	4	FT4 14.080	14080000		USB	-				44	yes
+ft4	5	FT4 18.104	18104000		USB	-				44	yes
+ft4	6	FT4 21.140	21140000		USB	-				44	yes
+ft4	7	FT4 24.919	24919000		USB	-				44	yes
+ft4	8	FT4 28.180	28180000		USB	-				44	yes
+ft4	9	FT4 50.318	50318000		USB	-				44	yes
+ft4	10	FT4 144.170	144170000		USB	-				44	yes
+ft4	11	FT4 J 3.568	3568000		USB	-				44	yes
+js8	1	JS8 1.842	1842000		USB	-				45	yes
+js8	2	JS8 3.578	3578000		USB	-				45	yes
+js8	3	JS8 7.078	7078000		USB	-				45	yes
+js8	4	JS8 10.130	10130000		USB	-				45	yes
+js8	5	JS8 14.078	14078000		USB	-				45	yes
+js8	6	JS8 18.104	18104000		USB	-				45	yes
+js8	7	JS8 21.078	21078000		USB	-				45	yes
+js8	8	JS8 24.922	24922000		USB	-				45	yes
+js8	9	JS8 28.078	28078000		USB	-				45	yes
+js8	10	JS8 50.318	50318000		USB	-				45	yes
+js8	11	JS8 144.178	144178000		USB	-				45	yes
+wspr	1	WSPR 0.136	136000		USB	-				46,44	yes
+wspr	2	WSPR 0.474	474200		USB	-				46,44	yes
+wspr	3	WSPR 1.837	1836600		USB	-				46,44	yes
+wspr	4	WSPR 3.569	3568600		USB	-				46,44	yes
+wspr	5	WSPR 5.287	5287200		USB	-				46	no
+wspr	6	WSPR 5.365	5364700		USB	-				46	no
+wspr	7	WSPR 7.039	7038600		USB	-				46,44	yes
+wspr	8	WSPR 10.139	10138700		USB	-				46,44	yes
+wspr	9	WSPR 14.096	14095600		USB	-				46,44	yes
+wspr	10	WSPR 18.105	18104600		USB	-				46,44	yes
+wspr	11	WSPR 21.095	21094600		USB	-				46,44	yes
+wspr	12	WSPR 24.925	24924600		USB	-				46,44	yes
+wspr	13	WSPR 28.125	28124600		USB	-				46,44	yes
+wspr	14	WSPR 50.293	50293000		USB	-				46,44	yes
+wspr	15	WSPR 70.091	70091000		USB	-				46,44	yes
+wspr	16	WSPR 144.489	144489000		USB	-				46,44	yes
+wspr	17	WSPR 432.300	432300000		USB	-				46,44	yes
+wspr	18	WSPR 1296.5	1296500000		USB	-				46,44	yes
+psk31	1	PSK 1.838	1838000		USB	-				47,62	yes
+psk31	2	PSK 3.580	3580000		USB	-				47,62	yes
+psk31	3	PSK 7.035	7035000		USB	-				47,62	yes
+psk31	4	PSK 7.040	7040000		USB	-				47,62	yes
+psk31	5	PSK 10.142	10142000		USB	-				47,62	yes
+psk31	6	PSK 14.070	14070000		USB	-				47,62	yes
+psk31	7	PSK 18.100	18100000		USB	-				47,62	yes
+psk31	8	PSK 21.080	21080000		USB	-				47,62	yes
+psk31	9	PSK 24.920	24920000		USB	-				47,62	yes
+psk31	10	PSK 28.120	28120000		USB	-				47,62	yes
+ham-more	1	RTTY 3.590	3590000		LSB	-				52	yes
+ham-more	2	RTTY 7.040	7040000		LSB	-				52	yes
+ham-more	3	SSTV 3.735	3735000		LSB	-				48,49	yes
+ham-more	4	SSTV 7.165	7165000		LSB	-				48,49	yes
+ham-more	5	SSTV 14.230	14230000		USB	-				48,49	yes
+ham-more	6	SSTV 21.340	21340000		USB	-				48,49	yes
+ham-more	7	SSTV 28.680	28680000		USB	-				48,49	yes
+ham-more	8	QRP 1.836	1836000		CW	-				48	yes
+ham-more	9	QRP 3.560	3560000		CW	-				48	yes
+ham-more	10	QRP 7.030	7030000		CW	-				48	yes
+ham-more	11	QRP 10.116	10116000		CW	-				48	yes
+ham-more	12	QRP 14.060	14060000		CW	-				48	yes
+ham-more	13	QRP 18.086	18086000		CW	-				48	yes
+ham-more	14	QRP 21.060	21060000		CW	-				48	yes
+ham-more	15	QRP 24.906	24906000		CW	-				48	yes
+ham-more	16	QRP 28.060	28060000		CW	-				48	yes
+ham-more	17	QRP 3.690	3690000		LSB	-				48	yes
+ham-more	18	QRP 7.090	7090000		LSB	-				48	yes
+ham-more	19	QRP 14.285	14285000		USB	-				48	yes
+ham-more	20	QRP 18.130	18130000		USB	-				48	yes
+ham-more	21	QRP 21.285	21285000		USB	-				48	yes
+ham-more	22	QRP 24.950	24950000		USB	-				48	yes
+ham-more	23	QRP 28.360	28360000		USB	-				48	yes
+ham-more	24	29.600 FM	29600000		FM	-				49,50	yes
+beacon	1	BCN 14.100	14100000		CW	-				53,48	yes
+beacon	2	BCN 18.110	18110000		CW	-				53,48	yes
+beacon	3	BCN 21.150	21150000		CW	-				53,48	yes
+beacon	4	BCN 24.930	24930000		CW	-				53,48	yes
+beacon	5	BCN 28.200	28200000		CW	-				53,48	yes
+air	1	AIR EMERG	121500000		AM	-				59,16	yes
+air	2	AIR SAR	123100000		AM	-				59,16	yes
+air	3	MIL EMERG	243000000		AM	-				59	yes
+air	4	AIR-AIR OCN	123450000		AM	-				60	yes
+air	5	SAR 3023	3023000		USB	-				59,16	yes
+air	6	SAR 5680	5680000		USB	-				59,16	yes
+air-na	1	AIR-AIR US	122750000		AM	-				60,59	yes
+air-na	2	MULTICOM US	122900000		AM	-				60,59	yes

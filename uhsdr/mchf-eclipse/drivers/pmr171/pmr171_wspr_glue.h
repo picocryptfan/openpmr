@@ -24,5 +24,7 @@ bool Pmr171Wspr_IsOpen(void);
 void Pmr171Wspr_Feed(const float *x, uint32_t n, int64_t utc_ms);  /* the tap's samples, the first at UTC ms of day */
 void Pmr171Wspr_Run(bool tx);                          /* each main-loop pass: one decode slice at most, none while TX */
 const struct wspr_hit *Pmr171Wspr_Decodes(int *n, uint32_t *gen);  /* the last slot's, by frequency; gen counts them */
+unsigned Pmr171Wspr_Heard(const float **hz);           /* audio Hz of what the last decode found, read or not */
+void Pmr171Wspr_Skip(void);                            /* a beacon of ours takes this slot: its window is dropped */
 void Pmr171Wspr_StatusText(char *out, size_t cap);      /* "decode 3.2 s", "decoding", "listening" */
 #endif

@@ -108,7 +108,9 @@ static int ky_tx_by;
 #define PMR171_CAT 1
 #define PMR171_BOARD 1
 bool RadioManagement_KeyboardHolds();   /* KY_HANDLER's: a USB keyboard's TAB holds TX */
+#define Pmr171WsprTx_Stop() ((void)0)   /* its own test: test_pttstop_glue.c */
 #include KY_STOP
+#undef Pmr171WsprTx_Stop
 #undef taken
 #undef up_ms
 #undef sent_ms

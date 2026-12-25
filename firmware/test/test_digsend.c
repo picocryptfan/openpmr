@@ -83,12 +83,15 @@ static bool is_demod_psk(void) { return false; }
 static bool RadioManagement_IsTxAtZeroIF(uint8_t m, uint8_t d) { (void)m; (void)d; return false; }
 static bool fm_wide;
 static bool RadioManagement_FmDevIs5khz(void) { return fm_wide; }
-static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB; }
+static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB || (m == DEMOD_DIGI && ts.digi_lsb); }
 static bool __attribute__((unused)) RadioManagement_UsesTxSidetone(void) { return false; }
-static int32_t AudioDriver_GetTranslateFreq(void) { return 0; }   /* the shift only turns I and Q */
+static int32_t tx_shift;           /* 0 but in test_fdvair: the shift only turns I and Q */
+static int32_t AudioDriver_GetTranslateFreq(void) { return tx_shift; }
 static void AudioDriver_IQPhaseAdjust(uint16_t m, float32_t *i, float32_t *q, uint16_t n) { (void)m; (void)i; (void)q; (void)n; }
-static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { (void)i; (void)q; (void)n; (void)hz; }
-static int Pmr171TxCarrier_InvertSb(void) { return 0; }
+static void (*freq_shift)(float32_t *i, float32_t *q, size_t n, int32_t hz);     /* test_fdvair: freq_shift.c's */
+static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { if (freq_shift) freq_shift(i, q, (size_t)n, hz); }
+static bool invert_sb;             /* the exciter's path is plain (txc_invert_sb) */
+static int Pmr171TxCarrier_InvertSb(void) { return invert_sb; }
 static void Pmr171TxCarrier_CwTx(float32_t *i, float32_t *q, uint16_t n, bool on, uint8_t m, uint8_t d) { (void)i; (void)q; (void)n; (void)on; (void)m; (void)d; }
 static void UsbdAudio_PutSample(int16_t s) { (void)s; }
 static void CwGen_Init(void) { }
@@ -266,6 +269,9 @@ static volatile uint8_t ov_audio, ov_done;
 static uint8_t ov_oi, ov_on_n;
 static float ov_o[32];
 static volatile uint32_t pmr171_olivia_fill_cyc;
+/* a WSPR beacon (pmr171_wspr_glue.c): none here, test_send_glue --wspr has it */
+uint8_t Pmr171WsprTx_Audio(void) { return 0; }
+uint32_t Pmr171WsprTx_Fill(float *out, uint32_t n) { (void)out; return n; }
 uint8_t Pmr171Olivia_TxAudio(void);
 uint32_t Pmr171Olivia_TxFill(float *out, uint32_t n);
 #define T ov_t

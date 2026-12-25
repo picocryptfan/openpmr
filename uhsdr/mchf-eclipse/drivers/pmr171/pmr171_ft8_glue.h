@@ -36,6 +36,10 @@ uint8_t Pmr171Ft8_Others(void);                                     /* bit 0 a k
 #endif                                          /* the main loop, each pass */
 void Pmr171Ft8_AudioTap(const float *x, uint16_t n, uint32_t rate); /* the audio interrupt, USB RX: a copy only */
 void Pmr171Ft8_SetMode(uint8_t mode);                               /* the link's FT8_CTL */
+int Pmr171Ft8_ClocksPart(void);                                     /* 1: GPS's time and the app's are over 1 s apart */
+int Pmr171Ft8_ClockGood(void);                                      /* 1: GPS or the app set the clock in the last FT8_CLOCK_KEEP_MS */
+int64_t Pmr171Ft8_Utc(void);                                        /* the slots' clock now, ms: UTC's time of day, days added on */
+#define FT8_CLOCK_KEEP_MS (12u * 3600000u)                          /* the radio's own count since: 20 ppm is 0.9 s in it */
 void Pmr171Ft8_SetUtc(uint32_t utc_ms_of_day);                      /* the link's FT8_CLOCK */
 uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice_cycles);  /* the mode, the clock's source, UTC now,
                                                                     the longest decode slice in DWT cycles */

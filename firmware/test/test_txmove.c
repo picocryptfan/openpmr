@@ -23,7 +23,10 @@ static int drops, refused, to_rx, stops, fails;
 
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return pol; }
 static bool Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return sw_ref; }
-static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return car_ref; }
+/* fix-318-4 (review-318 low 7): keyed FM, the key-up at df.tune_old; the PMR-171's direct-FM edge, 30 MHz */
+static bool fm;
+static int Pmr171TxCarrier_PathMoved(uint32_t hz) { return fm && (hz >= 30000000u) != (df.tune_old >= 30000000u); }
+static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { return car_ref || Pmr171TxCarrier_PathMoved(hz); }
 static int Pmr171ChanUi_TxOff(void) { return chan_off; }
 static uint32_t spur_hz;   /* spur-guard: 10 m from here, the row off */
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return spur_hz != 0 && hz >= spur_hz; }
@@ -69,7 +72,7 @@ static void setup(void)
 {
     ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = true; ts.tune = false; ts.tx_stop_req = false; ts.dmod_mode = 0;
     df.tune_old = df.tune_new = 145500000u;
-    pol = TXP_OK; sw_ref = car_ref = chan_off = split = false; possible = true;
+    pol = TXP_OK; sw_ref = car_ref = chan_off = split = fm = false; possible = true;
     drops = refused = to_rx = stops = 0; tx_offs = 0;
     radioManagement_SwitchTxRx_running = would = false; seq = taken_n = taken_at = factor_at = 0; taken_hz = 0; taken_ok = taken_back = false;
 }
@@ -117,6 +120,22 @@ int main(void)
     CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && taken_back && df.tune_new == 145500000u);
     setup(); radioManagement_SwitchTxRx_running = true;
     CHECK(!keyed_move(146520000u) && taken_n == 0 && factor_at == 0);
+    /* fix-318-4 (review-318 low 7): keyed FM across the direct-FM edge: off_band unkeys, 67 to the links and its
+     * text on screen, and the dial moves on in RX; 30.000000 MHz is the direct path's first hertz */
+    setup(); fm = true; df.tune_old = df.tune_new = 29990000u; noted = -1;
+    CHECK(keyed_move(30000000u) && noted == TXR_FM_PATH_MOVE && txr_wire((txr_reason_t)noted) == 67);
+    CHECK(!ts.ptt_req && drops == 1 && refused == 0 && to_rx == 1 && ts.txrx_mode == TRX_MODE_RX && df.tune_new == 30000000u);
+    CHECK(taken_n == 1 && !taken_ok && !taken_back);
+    setup(); fm = true; df.tune_old = df.tune_new = 30000000u; noted = -1;   /* and back down */
+    CHECK(keyed_move(29999999u) && noted == TXR_FM_PATH_MOVE && df.tune_new == 29999999u);
+    setup(); fm = true; df.tune_old = df.tune_new = 29900000u; noted = -1;   /* one side of the edge: stays keyed */
+    CHECK(!keyed_move(29999999u) && noted == -1 && ts.ptt_req && to_rx == 0);
+    setup(); fm = true; df.tune_old = df.tune_new = 30000000u; noted = -1;
+    CHECK(!keyed_move(30010000u) && noted == -1 && ts.ptt_req && to_rx == 0);
+    setup(); car_ref = true; noted = -1;                                  /* another carrier refusal: no reason, as before */
+    CHECK(keyed_move(146520000u) && noted == -1 && !ts.ptt_req);
+    setup(); fm = true; df.tune_old = df.tune_new = 29990000u; chan_off = true; noted = -1;   /* the move first */
+    CHECK(keyed_move(30000000u) && noted == TXR_FM_PATH_MOVE);
     printf("test_txmove: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

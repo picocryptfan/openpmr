@@ -1,5 +1,5 @@
 /* PMR-171: WSPR's own screen, in place of the FT8 view when the mode setting is WSPR
- * (523 value 7). Receive only: nothing here keys. The modes glue keeps the key line
+ * (523 value 7), and its beacon panel (pmr171_wsprtx_glue.h). The modes glue keeps the key line
  * and the key's message line; this draws the rest. */
 #ifndef PMR171_WSPR_UI_H
 #define PMR171_WSPR_UI_H
@@ -15,5 +15,7 @@ void Pmr171WsprUi_Head(void);                  /* the column names, 22 to 38: a 
 void Pmr171WsprUi_Line(void);                  /* the status line, 208 to 224 */
 uint16_t Pmr171WsprUi_LineN(void);             /* times the status line was drawn: a key's message over it needs drawing again */
 unsigned Pmr171WsprUi_Lines(void);             /* the places the list can scroll to: 1 while it fits */
+/* a key on the page: true when it was the beacon panel's (MENU opens it); *msg the key line's message, or NULL */
+bool Pmr171WsprUi_Key(unsigned key, bool is_long, int arg, const char **msg);
 size_t Pmr171WsprUi_Bar(const um_pair_t **p);  /* the key line's pairs */
 #endif

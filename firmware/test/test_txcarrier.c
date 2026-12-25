@@ -315,6 +315,35 @@ int main(void)
         in.fm_5k = 1;       /* 5 kHz deviation: the IF path at any frequency */
         const want_t t5[] = HF_TAIL(74600000u, 2);
         key_if("FM 29.6 5 kHz", &in, 74600000u, t5, sizeof t5 / sizeof t5[0]);
+        /* fix-15-fm28 (issue #15): the edge from the model's row (fm_hi_hz), 0 the stock's 28 MHz. At the PMR-171's
+         * 30 MHz, FM at 2.5 kHz on 10 m keys the IF path, the same sequence as at 5 kHz: 0x36 is the IF path's, never
+         * pa36_fm_hi (the direct path's floor, 0xFF90, here as a marker) */
+        in = base(28500000u, TXC_FM);
+        in.fm_hi_hz = 30000000u;
+        in.pa36_fm_hi = 0xFF90;
+        CHECK(!txc_fm_hi(&in) && txc_bk_hz(&in) == 73500000u, "PMR-171 FM 28.5 2.5 kHz taken as direct");
+        const want_t t285[] = HF_TAIL(73500000u, 2);
+        key_if("PMR-171 FM 28.5 2.5 kHz", &in, 73500000u, t285, sizeof t285 / sizeof t285[0]);
+        in = base(29600000u, TXC_FM);
+        in.fm_hi_hz = 30000000u;
+        in.pa36_fm_hi = 0xFF90;
+        CHECK(!txc_fm_hi(&in), "PMR-171 FM 29.6 2.5 kHz taken as direct");
+        key_if("PMR-171 FM 29.6 2.5 kHz", &in, 74600000u, t5, sizeof t5 / sizeof t5[0]);
+        in.fm_5k = 1;
+        key_if("PMR-171 FM 29.6 5 kHz", &in, 74600000u, t5, sizeof t5 / sizeof t5[0]);
+        static const struct { uint32_t edge, hz; int hi; } e[] = {
+            { 30000000u, 29999999u, 0 }, { 30000000u, 30000000u, 1 }, { 30000000u, 50500000u, 1 },   /* 6 m: direct */
+            { 0u, 27999999u, 0 }, { 0u, 28000000u, 1 }, { 0u, 28500000u, 1 },   /* no row's edge: the stock's 28 MHz */
+            { 28000000u, 28500000u, 1 },                                         /* a row whose field says 28 MHz */
+        };
+        for (unsigned i = 0; i < sizeof e / sizeof e[0]; i++)
+        {
+            in = base(e[i].hz, TXC_FM);
+            in.fm_hi_hz = e[i].edge;
+            CHECK(txc_fm_hi(&in) == e[i].hi, "edge %u, FM %u: direct %d", (unsigned)e[i].edge, (unsigned)e[i].hz, txc_fm_hi(&in));
+            in.fm_5k = 1;
+            CHECK(!txc_fm_hi(&in), "edge %u, FM %u 5 kHz: direct", (unsigned)e[i].edge, (unsigned)e[i].hz);
+        }
     }
     /* FM at 29.6 MHz: no Si5351 write, BK4819 at the dial, the FM transmit-on, exp 7 bit 15 low */
     {

@@ -6,6 +6,13 @@
 #include <string.h>
 #include "defines.h"            /* codec2's: struct lsp_codebook, newamp1vq_cb */
 #include "pmr171_fdv_cb.h"
+/* On the radio in flash sectors 8-11 (.bank2_ro, layout check 5): read only by Pmr171FdvCb_Unpack, in the main loop
+ * (Pmr171Fdv700_Tick); the audio interrupt reads the unpacked books in RAM. */
+#if defined(PMR171_BOARD) && defined(__arm__)
+#define FDV_CB_BANK2 __attribute__((section(".bank2_ro.fdvcb")))
+#else
+#define FDV_CB_BANK2
+#endif
 #include "pmr171_fdv_cb_data.h"
 
 #define CB_K 20

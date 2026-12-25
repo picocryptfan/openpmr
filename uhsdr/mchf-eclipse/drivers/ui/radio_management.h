@@ -135,6 +135,7 @@ bool RadioManagement_PowerIsHigh(void);   /* steps-30-fix-4: H, the board's top 
 uint8_t RadioManagement_PowerStepTopIn(int fm);   /* steps-30-fix: the top outside FM (0) or in FM (1), 0 not in steps */
 uint8_t RadioManagement_PowerStepStock(void);     /* steps-30-fix: the stock's top drive, a step above it drawn red */
 uint8_t RadioManagement_PowerStepShown(void);
+uint8_t RadioManagement_PowerCap(void);   /* watts-screen: the step a protection holds the power to while keyed, 0 none */
 bool RadioManagement_SetPowerStep(uint8_t step);   /* pa-panel: the link's STATE_SET and the PA panel; false when not in steps */
 uint8_t RadioManagement_PowerStep(void);
 uint8_t RadioManagement_PowerStepUse(uint8_t set);     /* tuner-floor: the step in use for a kept one, raised to the tuner's floor */

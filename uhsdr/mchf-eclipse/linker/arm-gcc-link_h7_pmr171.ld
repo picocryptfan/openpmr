@@ -83,6 +83,10 @@ SECTIONS
 		. = ALIGN(4);
 		*(.bank2_text*)
 		. = ALIGN(4);
+		/* join-6: the image's last word (pmr171_fault.h PMR171_IMAGE_LAST). A USB stick is written upwards after the
+		   whole erase, so one that stopped part-way leaves this blank: no TX (Pmr171Fault_TxHeld) */
+		pmr171_image_end = .;
+		LONG(0xDEADBEEF)
 	} > rom2
 	_ebank2 = ADDR(.bank2_text) + SIZEOF(.bank2_text);   /* the image's end in bank 2: past it, sectors 10-11 may hold old settings */
 	

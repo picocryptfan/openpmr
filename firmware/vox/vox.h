@@ -54,7 +54,7 @@
 #define VOX_HANG              500u  /* ms of quiet before release */
 #define VOX_STALL             50u   /* ms with no packet: the stream stopped */
 #define VOX_TAIL              200u  /* ms for VOX's own unkey to finish; TX after that is another path's */
-#define VOX_RUN_MS            180000u  /* VOX's longest sending; the TX timer's longest is 60 s, so this ends one only with it off */
+#define VOX_RUN_MS            180000u  /* VOX's longest sending; whatever the TX timer: it ends one with the timer off or over 3 min */
 #define VOX_RUN_GAP           1500u /* ms of quiet that start VOX_RUN_MS again; JS8's frames are 2 s apart */
 #define VOX_STOP_MS           10000u /* ms after VOX's own TX in which a TX-off in receive is a stop of it (the coordinator, 23 Dec 2026) */
 #define VOX_START_QUIET       3000u /* ms of quiet that open VOX_LOCK_START and _RUN; a choice, not measured */

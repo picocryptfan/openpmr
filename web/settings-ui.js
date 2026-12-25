@@ -205,7 +205,7 @@
       list.append(li);
     }
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
-      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
+      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length || plan.older.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
     $('set-plan-text').textContent += S.leftOut(plan);
     const held = (plan.clamped || []).filter(c => !c.change);   // fix-214-lo-2: clamped to what the radio already holds
     if (held.length) $('set-plan-text').textContent += ' Already at the radio\'s nearest value: ' + held.map(c => String(c.label).split(' / ').pop() + ' ' + c.saved + ', clamped to ' + c.to).join('; ') + '.';

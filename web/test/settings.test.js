@@ -191,6 +191,19 @@ test('a restore turns VOX on only with the TX settings (review-353-2 M2)', async
   assert.deepEqual([sent, r.skipped], [[], 1]);
 });
 
+test('watts-app: watts under 1 W in a file are left out on a radio that would store them and refuse to key', () => {
+  const st = new S.Settings(), item = 0x4000 + 989, pct = 0x4000 + 1014;
+  const row = (i, label, value, max) => ({ kind: 2, item: i, parent: 0xD004, label, tx: true, value: { item: i, min: 0, max, value, text: String(value) } });
+  const plan = (rows, value) => {
+    st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' }, ...rows]; st.byId = new Map(st.items.map(i => [i.item, i]));
+    const p = st.plan([{ item, label: 'TX / Power in watts', value, text: String(value) }]);
+    return [p.changes.map(c => c.value), p.missing.length];
+  };
+  const old = [row(item, 'Power in watts', 50, 200)], now = [...old, row(pct, '100 % means 20 W', 0, 1)];
+  assert.deepEqual([plan(old, 5), plan(old, 10), plan(old, 0)], [[[], 1], [[10], 0], [[0], 0]]);
+  assert.deepEqual([plan(now, 5), plan(now, 1)], [[[5], 0], [[1], 0]]);
+});
+
 test('fix-214-lo-2: a restored value outside the live range is sent clamped and reported as clamped, not missing', () => {
   const st = new S.Settings();
   const row = (key, label, min, max, value) =>
@@ -252,6 +265,13 @@ test('review-n9-c 6: a TX timer above the row\'s top is left out, never clamped 
   st.byId = new Map(st.items.map(i => [i.item, i]));
   const p = v => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text: v + ' s' }]); return [q.changes.map(c => c.value), q.missing.length]; };
   assert.deepEqual([p(120), p(62), p(61), p(45), p(10)], [[[], 1], [[], 1], [[61], 0], [[45], 0], [[40], 0]]);
+  // tx-timer-long: a file's words, onto a radio to test.14 and onto one with the longer choices
+  const w = (v, text) => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text }]); return [q.changes.map(c => [c.value, c.after]), q.missing.length, (q.refused || []).length]; };
+  assert.deepEqual([w(64, '5 min'), w(61, 'off'), w(45, '45 s')], [[[], 1, 0], [[[61, 'off']], 0, 0], [[[45, '45 s']], 0, 0]]);
+  const choices = [...Array.from({ length: 21 }, (_, n) => 40 + n + ' s'), 'off', '2 min', '3 min', '5 min', '10 min'];
+  st.items[1] = { kind: 1, item, parent: 0xD003, label: 'TX timer', tx: true, desc: { choices, step: 1, unit: '', help: '' }, value: { item, min: 40, max: 65, value: 60, text: '60 s' } };
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  assert.deepEqual([w(64, '5 min'), w(61, 'off'), w(45, '45 s'), w(66, '20 min')], [[[[64, '5 min']], 0, 0], [[[61, 'off']], 0, 0], [[[45, '45 s']], 0, 0], [[], 1, 0]]);
 });
 
 test('a lost SET_DESC reply after a range change: the choices are read again, never old names on the new range', async () => {

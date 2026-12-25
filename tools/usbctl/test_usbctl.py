@@ -289,6 +289,8 @@ class FakeRadio:
         return (struct.pack("<HBBIBBIBBB", i, 1, 4, c[0], 2, 4, c[1], 3, 1, c[2]) + bytes([8, len(c[3])]) + c[3]
                 + bytes([12, 1, c[4]]))
 
+    watts_max, step_ends_watts = 200, True          # the watt protection; False: an image before watts-power
+
     def state(self):
         return struct.pack("<IIBBHHBhh", self.fa, self.fb if self.split else self.fa, U.CAT_TO_LINK.get(self.ma, 6),
                            self.split << 1, 2400, 0, self.step,
@@ -318,7 +320,13 @@ class FakeRadio:
                         self.fa = v
                     elif name == "mode":
                         self.ma = U.CAT_READS.get(U.LINK_TO_CAT.get(v), self.ma)
+                    elif name == "p" and U.POWER_WATTS in self.settings:
+                        if v > self.watts_max:
+                            return r(T.ERROR, bytes([3, m, seq, 0]))
+                        self.settings[U.POWER_WATTS][0] = v
                     elif name == "step":
+                        if U.POWER_WATTS in self.settings and self.step_ends_watts:
+                            self.settings[U.POWER_WATTS][0] = 0          # watts-power: the last one set is the power
                         fm = self.fm_top is not None and self.ma == U.CAT_FM
                         self.step = min(self.fm_top if fm else self.top, max(1, v))
             r(T.STATE, self.state())
@@ -1562,6 +1570,41 @@ def test_r4_fm_put_back_when_the_mode_change_gets_no_answer(rig, monkeypatch):
     assert radio.ma == U.CAT_FM, out
 
 
+@pytest.mark.parametrize("ends", [True, False])
+@pytest.mark.parametrize("row,paths", [("R4", "link"), ("R4", "cat,link"), ("R10", "cat,link,rig")])
+def test_power_found_in_watts_is_put_back_in_watts(rig, row, paths, ends):
+    """watts-app: the step a row sets ends watts, so the step alone put back left the radio at another power"""
+    radio, run = rig
+    radio.settings[U.POWER_WATTS], radio.step, radio.step_ends_watts = [55, 0, 200], 7, ends
+    code, out = run(row, "--paths", paths)
+    assert code == 0, out
+    assert radio.settings[U.POWER_WATTS][0] == 55 and radio.step == 7, out
+
+
+@pytest.mark.parametrize("row,paths", [("R4", "link"), ("R10", "cat,link,rig")])
+def test_watts_the_radio_wont_take_back_fail_loudly(rig, row, paths):
+    radio, run = rig
+    radio.settings[U.POWER_WATTS], radio.watts_max = [55, 0, 200], 40       # the watt protection lowered meanwhile
+    code, out = run(row, "--paths", paths)
+    assert code == 1 and "THE POWER IS NOT AS FOUND, it was 5.5 W" in out, out
+
+
+@pytest.mark.parametrize("row,paths", [("R4", "link"), ("R10", "cat,link,rig")])
+def test_watts_that_cant_be_read_set_nothing(rig, row, paths):
+    radio, run = rig
+    radio.settings[U.POWER_WATTS], radio.step = [55, 0, 200], 7
+    radio.noval.add(U.POWER_WATTS)
+    code, out = run(row, "--paths", paths)
+    assert code == 3 and "could not be put back" in out and radio.step == 7, out
+
+
+def test_R10_skips_when_100_percent_means_20_w(rig):
+    radio, run = rig
+    radio.settings[U.PCT_WATTS], radio.step = [1, 0, 1], 7
+    code, out = run("R10", "--paths", "cat,link,rig")
+    assert code == 4 and "100 % means 20 W" in out and radio.step == 7, out
+
+
 def test_r4_without_the_image_is_refused(rig):
     radio, run = rig
     code, out = run("R4", "--paths", "cat,link", probe=False)
@@ -2592,6 +2635,28 @@ def test_tot_under_the_tx_timer_refused(trig, tot):
     radio.settings[437][0] = 60
     code, out = run("T2", "--paths", "cat", "--tx", "--count", "1", "--tot", tot)
     assert code == 3 and radio.keyups == 0, out
+
+
+def test_the_long_timers_are_read_as_the_radio_reads_them():
+    """tx-timer-long: every stored value against the firmware's own list of words (settings.c o_tot)."""
+    import re
+    src = open(os.path.join(os.path.dirname(U.__file__), "../../firmware/settings/settings.c"), encoding="utf-8").read()
+    words = re.findall(r'"([^"]*)"', re.search(r"o_tot\[\] ST_BANK2 = \{(.*?)\};", src, re.S).group(1))[:-1]
+    assert len(words) == 26
+    for v, w in enumerate(words, 40):
+        n, unit = (w.split() + [""])[:2]
+        assert U.tot_seconds(v) == (0 if w == "off" else int(n) * (60 if unit == "min" else 1)), (v, w)
+    assert U.tot_seconds(39) == U.tot_seconds(66) == U.tot_seconds("62 (no value)") == 0
+    assert U.tot_seen(40) == 40 and U.tot_seen(60) == 60 and U.tot_seen(61) == "61 (off or out)"
+    assert U.tot_seen(64) == "64 (300 s, over 60)" and U.tot_wait(64) == 300.0 and U.tot_wait(61) == 61.0
+
+
+@pytest.mark.parametrize("code", [61, 62, 65])
+def test_a_keyed_row_wants_a_timer_of_60_s_at_most(trig, code):
+    radio, run = trig
+    radio.settings[437] = [code, 40, 65]
+    rc, out = run("T2", "--paths", "cat", "--tx", "--count", "1", "--tot", "600")
+    assert rc == 3 and radio.keyups == 0, out
 
 
 def test_gap_after_an_on_mark_waits_the_larger_timer(tmp_path, monkeypatch):
@@ -4475,3 +4540,14 @@ def test_a_dry_run_measures_the_probe_for_10_s(xrig):
     code, out = run("--max-step", "2", "--dry", "--swr-blind-ok", "40m")
     lines = [x for x in out.splitlines() if x.startswith("DRY X: watch held 10.")]
     assert code == 0 and len(lines) == 1 and "10.0 a second, 100 ms apart (longest 100 ms)" in lines[0], out
+
+
+def test_ptt_why_no_power():
+    """The no-power trip's number, 77, comes with its words, as 76 does."""
+    assert "check 77: no power measured" in U.ptt_why(bytes([0, 1, 77]))
+    assert U.ptt_why(bytes([0, 1, 79])).endswith("check 79)")
+
+
+def test_ptt_why_image_cut():
+    """An image whose end is missing, 78, says so and what to do."""
+    assert "check 78: the firmware in the radio is not complete: write it again)" in U.ptt_why(bytes([0, 1, 78]))

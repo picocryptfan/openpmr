@@ -255,9 +255,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     }
     if (keyed_phase)
     {
-        const uint8_t tot = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX
-                            ? in->tot_s : SWS_KEY_CAP_S;
-        if (s->keyed_ms >= (uint32_t)tot * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
+        const uint32_t short_s = txpr_tot_short_s(in->tot_s);   /* tx-timer-long: never over 60 s */
+        if (s->keyed_ms >= (short_s ? short_s : SWS_KEY_CAP_S) * 1000u) { stop(s, SWS_STOP_TOT, o); return; }
         if (!in->keyed) { stop(s, SWS_STOP_UNKEYED, o); return; }
         if (!in->power_is_lowest) { stop(s, SWS_STOP_POWER, o); return; }
     }

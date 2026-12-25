@@ -210,7 +210,9 @@ LOW_POWER = 996                  # tuner-floor's "Low power" row: 0, a step unde
                                  # floor; 1, steps down to 1 as set. Images before it have no such row
 
 
-POWER_WATTS = 989                # the "Power in watts" row, 0.1 W, 0 at steps (settings.c): on, the step doesn't set the drive
+PCT_WATTS = 1014                 # the "100 % means 20 W" row: on, CAT 0x28 and Hamlib's RFPOWER set watts, not a step
+POWER_WATTS = 989                # the "Power in watts" row, 0.1 W, 0 at steps (settings.c): on, the watts set the drive until a step is set
+                                 # (watts-power; on a build before it the step doesn't set the drive)
 
 
 def link_guard(data: bytes, tx: bool, spare=frozenset(), text=b"") -> int:
@@ -439,9 +441,10 @@ class Link(rx.Link):
         p = self.request(T.STATE_GET, b"", {T.STATE})
         return parse_state(p)
 
-    def state_set(self, hz=None, mode=None, step=None):
+    def state_set(self, hz=None, mode=None, step=None, watts=None):
+        """watts: in 0.1 W, only to put back watts a row found (power_back)."""
         mask, body = 0, b""
-        for bit, v, fmt in ((0x01, hz, "<I"), (0x04, mode, "<B"), (0x20, step, "<B")):
+        for bit, v, fmt in ((0x01, hz, "<I"), (0x04, mode, "<B"), (0x10, watts, "<H"), (0x20, step, "<B")):
             if v is not None:
                 mask, body = mask | bit, body + struct.pack(fmt, v)
         return parse_state(self.request(T.STATE_SET, bytes([mask]) + body, {T.STATE}))
@@ -1219,7 +1222,8 @@ def row_R4(ctx):
     low_on(ctx)                                      # before the start step is read: STATE gives the raised one with it off
     with ctx.link() as k:
         s0 = k.state()
-    st0, mode0 = s0["power_step"], s0["mode"]
+        st0, w0 = power_found(k)
+    mode0 = s0["mode"]
     top = STEPS if s0["step_top"] is None else s0["step_top"]    # older frames carry no tops: every step expected back
     fm_top = top if s0["step_fm_top"] is None else s0["step_fm_top"]
     moved = False
@@ -1254,11 +1258,35 @@ def row_R4(ctx):
         if moved:
             with ctx.link() as k:
                 k.state_set(mode=mode0)
-        if st0:
-            with ctx.link() as k:
-                k.state_set(step=st0)
-    return ok == n and tops_ok, (f"{ok}/{n} steps read back" + ("" if tops_ok else ", STATE's tops wrong") + (f", {held} held at the mode's top" if held else "")
+        kept = power_back(ctx, st0, w0)
+    return ok == n and tops_ok and kept, (f"{ok}/{n} steps read back" + ("" if tops_ok else ", STATE's tops wrong") + (f", {held} held at the mode's top" if held else "")
                      + ("" if ctx.probe else " (no probe: STATE only)"))
+
+
+def power_found(k):
+    """The power as found, (step, watts in 0.1 W or 0), for power_back. Refused when the watts can't be read: the step
+    a row sets ends them, and they could not be put back."""
+    step, watts = k.state()["power_step"], k.power_watts()
+    if not isinstance(watts, int):
+        raise Refused(f"the Power in watts row could not be read ({watts}), so it could not be put back: nothing set")
+    return step, watts
+
+
+def power_back(ctx, step, watts):
+    """Puts back what power_found read: the step, then the watts when the power was set in watts, read back."""
+    with ctx.link() as k:
+        now = k.state_set(step=step)["power_step"] if step else None
+        ok = ctx.rec("link", "step restored", step, now, now == step) if step and not watts else True
+        if watts:
+            try:
+                k.state_set(watts=watts)
+            except rx.RadioRefused as e:
+                ctx.rec("link", "watts put back by STATE_SET", watts, str(e), None)
+            got = k.power_watts()
+            ok = ctx.rec("link", "power put back in watts, SET_GET (0.1 W)", watts, got, got == watts)
+    if not ok:
+        ctx.notes.append(loud(ctx, "THE POWER IS NOT AS FOUND, it was " + (f"{watts / 10:g} W" if watts else f"step {step}")))
+    return bool(ok)
 
 
 def r7_record():
@@ -1317,6 +1345,28 @@ def prot_seen(n, reply):
     if not flags & 1:
         return f"{v} (no value: the reply's value flag is clear)"
     return v if prot_on(n, v, lo, hi, flags) else f"{v} (off or out)"
+
+
+TOT_LONG = {62: 120, 63: 180, 64: 300, 65: 600}
+
+
+def tot_seconds(v):
+    """The TX timer's stored value (setting 437) in seconds, as the radio's txpr_tot_s reads it: 40 to 600; 0 for off
+    or a value it doesn't take. The one place this tool turns that value into a time."""
+    if not isinstance(v, int):
+        return 0
+    return v if 40 <= v <= 60 else TOT_LONG.get(v, 0)
+
+
+def tot_seen(v):
+    """The pre-key check's reading of the timer: its value when 40 to 60 s, else words that fail the check."""
+    s = tot_seconds(v)
+    return v if not isinstance(v, int) or 40 <= s <= 60 else f"{v} ({s} s, over 60)" if s else f"{v} (off or out)"
+
+
+def tot_wait(v):
+    """A key-up's timer in seconds for the wait after a run that stopped keyed; a value that names no time as it is."""
+    return float(tot_seconds(v) or v)
 
 
 def valued(reply):
@@ -2249,7 +2299,7 @@ def pre_key(ctx, lock_want):
     w = ctx.probe.txlast()
     checks = [("TX off, CAT 0x0B d0", 0, s["tx"]), ("TX off, probe txrx_mode", 0, txrx),
               ("TX off, txlast keyed-now flag", 0, w[11] & 1),
-              ("TX timer on, 40-60 s", "40-60", timer if not isinstance(timer, int) or 40 <= timer <= 60 else f"{timer} (off or out)"),
+              ("TX timer on, 40-60 s", "40-60", tot_seen(timer)),
               ("TX lock", lock_want, lock),
               ("step, link STATE", a.step, st["power_step"]), (f"step, probe {STEPS} - power_level", a.step, STEPS - lvl),
               ("frequency, CAT 0x0B", a.hz, s["fa"]), ("frequency, link STATE", a.hz, st["rx_hz"]),
@@ -2360,7 +2410,9 @@ def t_keyed(ctx, lock_want=0):
 
 PTT_WHY = {1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive lapsed", 4: "another source is keying",
            5: "the link closed", 6: "the operator unkeyed"}      # PTT_STATE's reasons (docs/protocol.md 5)
-CHECK_WHY = {76: "10 m and 6 m TX is off because of stray signals: Settings, Transmit"}   # the TX check's, where the number needs words
+CHECK_WHY = {76: "10 m and 6 m TX is off because of stray signals: Settings, Transmit",
+             77: "no power measured at the output: a filter, a cable or the power meter may be faulty",
+             78: "the firmware in the radio is not complete: write it again"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):
@@ -3118,7 +3170,7 @@ def gap_mark(ctx, on):
     "off" after each unkey. Every keyed row, retry and run waits its gap from them, after a crash too."""
     extra, timer = "", getattr(ctx, "tx_timer", None)
     if on and isinstance(timer, (int, float)) and isinstance(ctx.a.tot, (int, float)):
-        extra = f" {float(timer):.0f} {float(ctx.a.tot):.3f}"   # review-keyed-5 Q: the next run waits from these
+        extra = f" {tot_wait(timer):.0f} {float(ctx.a.tot):.3f}"   # review-keyed-5 Q: the next run waits from these
     line = f"{ctx.wall():.3f} {ctx.boot():.3f} {'on' if on else 'off'}{extra}\n"
     if is_dry(ctx):
         return                               # nothing was keyed: the real last key-up's mark stays
@@ -3141,7 +3193,7 @@ def gap_left(ctx, wait, waited=0.0):
     worst, seen = 0.0, []
     for f in gap_files(ctx):
         since = None                         # Aram's low 5: a mark not read waits the longest timer too
-        need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), float(getattr(ctx, "tx_timer", None) or 0))
+        need = wait + max(TIMER_LONGEST_S, float(ctx.a.tot), tot_wait(getattr(ctx, "tx_timer", None) or 0))
         try:
             with open(f) as fh:
                 parts = fh.read().split()
@@ -5064,9 +5116,19 @@ def row_R10(ctx):
         ok, n = ok + bool(ctx.rec("rig", "l STRENGTH RAWSTR RFPOWER_METER SWR, t; CAT 0x2D d0; probe txrx", "",
                                   f"{st} {raw} {po} {swr} {ptt}; {d0}; {txrx}", good,
                                   "RAWSTR and 0x2D are read apart: each in range, not compared")), n + 1
+    with ctx.link(control=False) as k:
+        try:
+            pct = valued(k.setting(PCT_WATTS))
+        except rx.RadioRefused as e:
+            if not str(e).startswith("ERROR code 3 "):       # 3: no such item, an image before watts-power
+                raise
+            pct = 0
+    if pct != 0:
+        raise Skipped(f"the radio's \"100 % means 20 W\" row is on ({pct}), so RFPOWER sets watts and not the steps this "
+                      "row checks; nothing set")
     low_on(ctx)
     with ctx.link(control=False) as k:
-        st0 = k.state()["power_step"]
+        st0, w0 = power_found(k)
     try:
         for v in RFPOWER_SETS:
             back = float(ctx.rig("L", "RFPOWER", v, "l", "RFPOWER")[-1])
@@ -5079,11 +5141,8 @@ def row_R10(ctx):
                                       f"{back}; {got}; {'' if lvl is None else STEPS - lvl}", good,
                                       f"want step in {sorted(want)}")), n + 1
     finally:
-        if st0:
-            with ctx.link() as k:
-                back = k.state_set(step=st0)["power_step"]
-            ctx.rec("link", "step restored", st0, back, back == st0)
-    return ok == n and ctx.fails == 0, f"{ok}/{n} level reads and RFPOWER sets, step restored"
+        kept = power_back(ctx, st0, w0)
+    return ok == n and ctx.fails == 0 and kept, f"{ok}/{n} level reads and RFPOWER sets, power {'' if kept else 'NOT '}restored"
 
 
 def tuner_bit(c):

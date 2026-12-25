@@ -43,7 +43,7 @@ typedef enum {
     TXR_UNKEY_FAILED,   /* a BK4819 write at an unkey never went out: no key-up until a restart, 55 */
     TXR_TX_IF_UNKNOWN,  /* txif-import: a key-up that uses the IF with the unit's TX IF not loaded or out of range, 56 */
     TXR_VU_UNKNOWN,     /* tx-vu: VHF/UHF's drive values not confirmed (txsw_vu_unknown), 57 */
-    TXR_FM_HI_UNKNOWN,  /* tx-vu: FM from 28 MHz, a BK4819 direct value not known (txc_fm_hi_unknown), 58 */
+    TXR_FM_HI_UNKNOWN,  /* tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known (txc_fm_hi_unknown), 58 */
     TXR_PWR_CAL_UNKNOWN,/* tx-vu-2: the band's coupling factor not from the unit's chip, or above 60 MHz (eepromcal_cpl_held), 59 */
     TXR_PRACTICE,       /* dead-settings: CW practice on (the stock's TRAINING): no TX at all, 60 */
     TXR_PATH_MISMATCH,  /* bandpath-fix: the band path is not the TX frequency's (bandfollow): nothing keys, 61 */
@@ -52,11 +52,15 @@ typedef enum {
     TXR_CHAN_TX_OFF = TXR_AT(64), /* chan-txoff: the channel in use has its TX row off (the channel programmer): 64 */
     TXR_TUNER_PINS,     /* relay-follow-2: as 63, and the relay rows keep reading back wrong (expander_relay_mismatch), 65 */
     TXR_PA_DUTY,        /* pa-derate: the duty budget spent (TXPR_PA_DUTY): the next key-up refused, 66 */
+    TXR_FM_PATH_MOVE = TXR_AT(67), /* fix-318-3: keyed, a move across the direct-FM edge (txsw_fm_hi_hz): FM takes the other path there, so TX stops, 67 */
+    TXR_FM_IQ_UNKNOWN = TXR_AT(68), /* fix-318-4: FM below the direct-FM edge (the IF path) with the board's I/Q row not known (txc_fm_iq_unknown), 68 */
     TXR_CAT_IDLE = TXR_AT(69), /* cat-tx-idle: a USB CAT key-up (FT-817 or ours) unkeyed 120 s after the PC's last CAT byte, once one came 10 s or more into it: 69 */
     TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
     TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
     TXR_FDV_SHUT = TXR_AT(75), /* flash-700d: FreeDV 700D is shut: another mode has its memory, or its tables are bad: 75 */
     TXR_SPUR = TXR_AT(76), /* spur-guard: 10 m or 6 m, with the "10 m and 6 m TX" row off (txr_spur): 76 */
+    TXR_NO_POWER = TXR_AT(77), /* tx-guards: a steady carrier unkeyed, no power read at the output (TXPR_NO_POWER): 77 */
+    TXR_IMAGE_CUT = TXR_AT(78), /* join-6: the firmware's last word isn't there (PMR171_HELD_IMAGE): its write stopped part-way, 78 */
     TXR_COUNT
 } txr_reason_t;
 

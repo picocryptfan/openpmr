@@ -55,6 +55,8 @@ static bool Pmr171TxProtect_Stepped(void) { return stepped != 0; }
 static int steps_on = 1;
 static uint8_t model = EEPROMCAL_MODEL_PMR171, variant = 2, range = 0;
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return steps_on ? &pmr171_step_levelsInfo : &mchf_power_levelsInfo; }
+static int step_forms;   /* watts-power: a step set last clears the watts; a level never does */
+static void Pmr171EepromCal_StepForm(void) { step_forms++; }
 static uint8_t Pmr171EepromCal_StepTop(int fm) { return eepromcal_step_top(model, variant, fm); }
 static uint8_t Pmr171EepromCal_StepInEffect(uint8_t st, int fm) { return eepromcal_step_in_effect(st, model, range, variant, fm); }
 static bool RadioManagement_SetBandPowerFactor(const BandInfo *b, int32_t p) { (void)b; (void)p; return false; }
@@ -214,7 +216,7 @@ int main(void)
     CHECK(RadioManagement_SetPowerStep(3) && pmr171_step_now == 9);
     tun_floor = 14;                                       /* a split onto the first band, no SetPowerLevel call: 14 at once */
     CHECK(RadioManagement_PowerStep() == 14);
-    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 3);    /* STATE's step put back: 3 still kept */
+    CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);   /* watts-screen: a step set is kept as asked */
     CHECK(RadioManagement_SetPowerStep(15) && RadioManagement_PowerStepSet() == 15 && pmr171_step_now == 15);   /* up from the step in use */
     CHECK(RadioManagement_SetPowerStep(14) && RadioManagement_PowerStepSet() == 14);   /* down to it: kept as 14 */
     CHECK(RadioManagement_SetPowerStep(0) && RadioManagement_PowerStepSet() == 1);

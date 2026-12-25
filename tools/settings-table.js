@@ -86,7 +86,10 @@ function liveNames(tk) {
   return names;
 }
 
+// bias-offset: a row between #ifdef PMR171_DEV_... and #endif is in a test image alone, never in the table
+const released = s => s.replace(/^#ifdef PMR171_DEV_\w+[^\n]*\n[\s\S]*?^#endif[^\n]*\n/gm, '');
 function generate(src, hdr) {
+  src = released(src); hdr = released(hdr);
   const defs = defines(src, defines(hdr, {})), tk = tokens(src), opts = {};
   for (let i = 0; i < tk.length; i++) {   // static const st_opt_t NAME[] ST_BANK2 = { "..", .. };
     if (tk[i] !== 'st_opt_t' || tk[i + 2] !== '[') continue;

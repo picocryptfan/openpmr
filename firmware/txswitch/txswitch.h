@@ -66,6 +66,8 @@ typedef struct {
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
     uint8_t    dac_step_ch[TXSW_BANDS]; /* the channel the stock's power step drives: HF 2 (0x08045f54), VHF/UHF 1 (0x08045590) */
+    uint32_t   fm_hi_hz;                /* fix-15-fm28: FM at 2.5 kHz deviation keys the BK4819 direct, no IF, from
+                                           here up (txc_fm_hi); 0: the stock's TXC_FM_HI_HZ, 28 MHz */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
@@ -77,6 +79,9 @@ typedef struct {
 } txsw_op_t;
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
+#define TXSW_FM_HI_DEFAULT 28000000u      /* the stock's direct-FM edge (V3.7.7; txcarrier's TXC_FM_HI_HZ) */
+uint32_t txsw_fm_hi_hz(uint8_t model);    /* fix-318: the one record of the direct-FM edge, read by txcarrier and hop:
+                                             the model row's fm_hi_hz, else TXSW_FM_HI_DEFAULT */
 /* The band of the path this frequency keys; TXSW_BANDS when none is known for it. */
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
 /* The known bits this frequency's band needs and lacks; all bits with no row.  0: may key. */
@@ -241,6 +246,26 @@ unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, 
  * step is an input (docs/reports/drive-gate.md). */
 unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
                         txsw_op_t *ops);
+
+/* ---- bias-offset: more pre-PA bias on a few bands ----
+ * 10 and 17 m send a signal at half the carrier's frequency at some drive levels, and more bias on the HF step channel
+ * (the stock's "PRE PA Bias", channel 2 on the PMR-171) shrinks it. A rule, never a value: on the bands of the table in
+ * txswitch.c (model, board variant A, power range, the stock's band index) that channel keys at a fraction, in percent,
+ * of the way from the band's own value to the unit's own 80 m value, both from the unit's calibration. Never below the
+ * band's own, never above 80 m's, twice the band's own (the stock's doubling on band indexes 0 to 3) or the stock's cap
+ * for the band, whichever is lowest; a unit whose 80 m value isn't higher, or can't be worked out, keys at the band's
+ * own. Every row is 0 percent, the stock's bias, until the owner says so. */
+#define TXSW_BI_80M 1u               /* the stock's band index of 80 m, on every band list */
+typedef struct { uint8_t model, variant, range, band_index, pct; } txsw_bias_t;
+/* The percent for a key-up: 0 for a band with no row; else pick when it isn't 0 (the developer row, a test image only),
+ * else the row's. 100 at most. */
+uint8_t txsw_bias_pct(uint8_t model, uint8_t variant, uint8_t range, uint8_t band_index, uint8_t pick);
+/* own + pct percent of the way to top, rounded down; own when top isn't higher */
+uint8_t txsw_bias_lift(uint8_t own, uint8_t top, uint8_t pct);
+/* txsw_drive_cal with the rule: the same steps, the HF step channel's value lifted; the same refusals. variant: the
+ * board's A, TXSW_ANY_VARIANT when not known (no row, so the band's own). */
+unsigned txsw_drive_bias(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t variant,
+                         uint8_t pick, txsw_op_t *ops);
 
 /* The check without TX (tx-cal-2): the inputs loaded and the values at hz, read over SWD in
  * receive against the stock's live ones.  Fixed layout, byte offsets in the comments. */

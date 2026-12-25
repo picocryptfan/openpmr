@@ -16,7 +16,8 @@
 #include <stdint.h>
 #include "txprotect.h"
 
-/* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off; 60 by default */
+/* EEPROM_PMR171_TOT_TIMER: TOT-TIMER, 40-60 s, 61 off, 62-65 2, 3, 5, 10 min; 60 by default. Read only through
+ * txpr_tot_s and txpr_tot_short_s (txprotect.h) */
 extern uint8_t pmr171_tot_timer;
 #define PMR171_TOT_DEFAULT 60u
 /* EEPROM_PMR171_WATT: the watt protection (watt-protect), every band, always on, 25 W by default */
@@ -34,6 +35,7 @@ extern volatile uint8_t  pmr171_txpr_trip_last;
 int         Pmr171TxProtect_KeyUp(void);
 void        Pmr171TxProtect_DriveOn(void);   /* the key-up's drive went on (step 10): the SWR watchdog's start */
 /* A new SWR result (from the meters glue). */
+void        Pmr171TxProtect_Carrier(int due, int fwd_none, int rev_seen);   /* tx-guards */
 void        Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w);   /* its forward power, W, in the stock's own watts
                                                                                      (the larger trim: the SWR time's floor) and the shown trim's (the tune floor's) */
 /* For the link's TX_STATE (power-limit): the last result's untrimmed SWR, and the watt limit at hz
@@ -45,6 +47,18 @@ uint8_t     Pmr171TxProtect_Band(uint32_t hz);
  * actions.  Returns a status text to show in the TX status area, or NULL. */
 const char *Pmr171TxProtect_Tick(uint32_t ms);
 uint32_t    Pmr171TxProtect_DriveMs(void);   /* tune-outside: HAL_GetTick() when the last key-up's drive went on */
+
+/* tx-timer-long: a send's own limit, for a send that is long by its nature: WSPR's 110.6 s, and nothing else. The
+ * makefile's test_txprotect rule fails when a file other than the WSPR sender's calls it.
+ * Call it with the limit in ms (115000 at most, TXPR_SEND_MAX_MS) in the same pass as, and right before, the send's own
+ * RadioManagement_Request_TxOn(). 1: taken: the next key-up, if it starts within 1.5 s, ends at that limit whatever the
+ * TX timer is set to (shorter, longer or off), with the TX timer's trip and text. 0: refused (0 or over the most,
+ * the radio already in TX, or PTT, CAT PTT or a tune on): don't key.
+ * It is for that key-up only: a re-key needs a new call. PTT, CAT PTT or a tune coming on during the send puts the
+ * user's own timer back, counted from the key-up. Every other protection, the duty budget's caps too, acts as always.
+ * Call it with 0 when the send is dropped before it keys: that takes the ask back (and returns 0). */
+int         Pmr171TxProtect_SendLimit(uint32_t ms);
+uint8_t     Pmr171TxProtect_DutyAhead(uint32_t ms);   /* wspr-send-2: txpr_duty_ahead */
 
 /* The fault handlers' TX-off: PaOff's steps, no tick needed. */
 void Pmr171TxProtect_FaultOff(void);

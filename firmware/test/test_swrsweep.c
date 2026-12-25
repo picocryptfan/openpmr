@@ -405,6 +405,11 @@ static void test_review2(void)
                         real.sel = (txp_sel_t){ (uint8_t)e, l == 8u ? TXP_LPF_NONE : (uint8_t)l };
                         real.own_sel = txp_check_tx(&d, mid, TXP_MODE_CW, &real.sel, NULL) == TXP_OK;
                     }
+                if (!TXP_4M_TX && uk_bands[b].lo == UK_4M_LO_HZ)
+                {   /* band-4m: held until measured, so no selection lets the default range send there */
+                    CHECK(!real.own_sel && txp_check(&d, mid, TXP_MODE_CW) == TXP_REFUSED_HW_BOUND, "4m: held");
+                    continue;
+                }
                 CHECK(real.own_sel, "%s: a filter row's selection", uk_bands[b].name);
                 txp_settings_default(&real.pol);
                 txp_set_region(&real.pol, reg);
@@ -444,11 +449,17 @@ static void test_tot_live(void)
     start_mid(&s, &r, &pc, 1);
     run_until_idle(&s, &r, 1000000);
     CHECK(s.stop == SWS_STOP_TOT && r.keyed_ticks * 5 <= (int)SWS_KEY_CAP_S * 1000 + 10 && r.keyed_ticks * 5 >= (int)SWS_KEY_CAP_S * 1000, "TOT off: capped at %d s", (int)SWS_KEY_CAP_S);
+    /* tx-timer-long: at 10 min the sweep keeps to its 60 s */
+    start_mid(&s, &r, &pc, 1);
+    r.in.tot_s = TXPR_TOT_10MIN;
+    run_until_idle(&s, &r, 1000000);
+    CHECK(s.stop == SWS_STOP_TOT && !r.keyed && r.keyed_ticks * 5 >= 60000 && r.keyed_ticks * 5 <= 60010, "live: TX timer 10 min, keyed %d ms", r.keyed_ticks * 5);
     /* a single sweep past TOT: 256 points, long dwell */
     port_ctx_t pc2 = { 0 };
     sws_port_t p = port_of(&pc2);
     sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
     c.points = 256; c.dwell_ms = 200;
+    CHECK(SWS_KEY_CAP_S == TXPR_TOT_MAX && txpr_tot_short_s(TXPR_TOT_10MIN) == TXPR_TOT_MAX, "a longer TX timer: 60 s all the same");
     sws_init(&s); rig_reset(&r); r.in.tot_s = 40;
     sws_start(&s, &c, &p);
     run_until_idle(&s, &r, 1000000);

@@ -256,8 +256,9 @@ void Pmr171Bt_Poll(void)
 {
     const uint32_t now = HAL_GetTick();
     if (!started) {
-        /* the radio's TOT in seconds (txprotect); 61 and over: off, so btmod's cap */
-        const uint32_t tot = pmr171_tot_timer >= 61u ? 0u : pmr171_tot_timer * 1000u;
+        /* the TX timer; off, or longer than btmod's own cap (tx-timer-long): that cap */
+        const uint32_t tot_ms = txpr_tot_s(pmr171_tot_timer) * 1000u;
+        const uint32_t tot = tot_ms > BT_TOT_CAP_MS ? BT_TOT_CAP_MS : tot_ms;
         vol_now = pmr171_bt_vol; mic_now = pmr171_bt_mic; music_vol_now = pmr171_bt_music_vol;
         bt_init(&bt, &ops, bt_model_for(pmr171_rfpath_model, BT_MODEL_ANY),
                 vol_now, mic_now, music_vol_now, tot);

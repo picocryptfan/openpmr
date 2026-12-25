@@ -75,6 +75,14 @@ static bool upd_chunk_ok(uint32_t c) { return c >= OPROTO_UPD_CHUNK_MIN && c <= 
 static bool diag_arg_ok(uint8_t section, uint8_t arg) { return section < OPROTO_DIAG_SECTOR ? arg == 0u : section == OPROTO_DIAG_SECTOR && arg < 16u; }
 static bool diag_len_ok(uint8_t section, size_t n) { return section == OPROTO_DIAG_SECTOR ? n == 32u : n != 0u && n % 4u == 0u && n <= OPROTO_DIAG_MAX; }
 static bool upd_span_ok(uint32_t off, uint32_t len) { return off <= OPROTO_UPD_END && len <= OPROTO_UPD_END - off; }
+/* a chunk may reach the end of sector 11 (stock mode); the writer holds it to its own image and guard */
+static bool upd_chunk_span_ok(uint32_t off, uint32_t len) { return off <= OPROTO_UPD_STOCK_END && len <= OPROTO_UPD_STOCK_END - off; }
+/* BEGIN's flags: none, the stock flag, or it with the erase flag; a stock image may reach sector 11 */
+static bool upd_begin_ok(uint32_t size, uint8_t flags)
+{
+    if (flags != 0u && flags != OPROTO_UPD_FLAG_STOCK && flags != (OPROTO_UPD_FLAG_STOCK | OPROTO_UPD_FLAG_ERASE)) return false;
+    return size >= 1u && size <= (flags ? OPROTO_UPD_STOCK_END : OPROTO_UPD_END);
+}
 
 int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
 {
@@ -121,6 +129,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
             if (m->u.state.power_step || offs || tops) w8(&w, m->u.state.power_step);   /* 1.6 (power-steps): only a radio in steps */
             if (offs || tops) { w16(&w, (uint16_t)m->u.state.rit_hz); w16(&w, (uint16_t)m->u.state.xit_hz); }
             if (tops) { w8(&w, m->u.state.step_top); w8(&w, m->u.state.step_fm_top); }
+            const int lims = m->u.state.trip_dw != 0 || m->u.state.tune_dw != 0;
+            if (tops && (m->u.state.drive_dw || m->u.state.top_dw || lims)) { w16(&w, m->u.state.drive_dw); w16(&w, m->u.state.top_dw); }   /* watts-app */
+            if (tops && lims) { w16(&w, m->u.state.trip_dw); w16(&w, m->u.state.tune_dw); }
         }
         break;
     case OP_STATE_SET: {
@@ -445,6 +456,18 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.scan_state.state); w8(&w, m->u.scan_state.kind); w8(&w, m->u.scan_state.stop); w8(&w, m->u.scan_state.flags);
         w16(&w, m->u.scan_state.mem); w32(&w, m->u.scan_state.hz);
         break;
+    case OP_WSPR_CTL:
+        w8(&w, m->u.wspr_ctl.action); w8(&w, m->u.wspr_ctl.every); w8(&w, m->u.wspr_ctl.hours);
+        w16(&w, m->u.wspr_ctl.dw); w16(&w, m->u.wspr_ctl.tone);
+        break;
+    case OP_WSPR_STATE:
+        if (m->u.wspr_state.len > OPROTO_WSPR_TEXT_MAX) return -1;
+        w8(&w, m->u.wspr_state.run); w8(&w, m->u.wspr_state.flags); w8(&w, m->u.wspr_state.every); w8(&w, m->u.wspr_state.hours);
+        w8(&w, m->u.wspr_state.stop); w16(&w, m->u.wspr_state.dw); w16(&w, m->u.wspr_state.gives_dw); w16(&w, m->u.wspr_state.last_dw);
+        w16(&w, m->u.wspr_state.last_swr); w16(&w, m->u.wspr_state.tone); w16(&w, m->u.wspr_state.air_hz); w16(&w, m->u.wspr_state.sent);
+        w16(&w, m->u.wspr_state.next_s); w32(&w, m->u.wspr_state.end_s);
+        wbytes(&w, m->u.wspr_state.text, m->u.wspr_state.len);
+        break;
     case OP_JS8_CTL:
         w8(&w, m->u.js8_ctl.mode); w16(&w, (uint16_t)m->u.js8_ctl.offset_ms);
         break;
@@ -456,9 +479,10 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         w8(&w, m->u.text_state.target);
         break;
     case OP_UPDATE_BEGIN:
-        if (!upd_size_ok(m->u.upd_begin.size) || !upd_chunk_ok(m->u.upd_begin.chunk)) return -1;
+        if (!upd_begin_ok(m->u.upd_begin.size, m->u.upd_begin.flags) || !upd_chunk_ok(m->u.upd_begin.chunk)) return -1;
         w32(&w, m->u.upd_begin.size); wbytes(&w, m->u.upd_begin.sha256, 32u); w8(&w, m->u.upd_begin.model);
         w8(&w, m->u.upd_begin.variant); w16(&w, m->u.upd_begin.chunk); wbytes(&w, m->u.upd_begin.first, 32u);
+        if (m->u.upd_begin.flags) w8(&w, m->u.upd_begin.flags);   /* the flags byte only when a flag is set */
         break;
     case OP_UPDATE_STATE:
         w8(&w, m->u.upd_state.state); w8(&w, m->u.upd_state.reason); w32(&w, m->u.upd_state.next); w32(&w, m->u.upd_state.size);
@@ -466,7 +490,7 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
         break;
     case OP_UPDATE_CHUNK:
         if (!m->u.upd_chunk.data || !upd_chunk_ok(m->u.upd_chunk.len) || m->u.upd_chunk.offset % OPROTO_UPD_ALIGN
-            || !upd_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return -1;
+            || !upd_chunk_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return -1;
         w32(&w, m->u.upd_chunk.offset); w32(&w, m->u.upd_chunk.crc); wbytes(&w, m->u.upd_chunk.data, m->u.upd_chunk.len);
         break;
     case OP_UPDATE_ACK:
@@ -507,6 +531,12 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     return w.bad ? -1 : (int)w.n;
 }
 
+/* WSPR_CTL's choices, each list a string (octal) */
+static bool one_of(const char *list, uint16_t v)
+{
+    while (*list) if ((uint8_t)*list++ == v) return true;
+    return false;
+}
 #define FIXED_OK() do { if (r.bad) return OPE_BAD_LENGTH; } while (0)
 
 /* Value checks only on what a client sends: what a radio sends may grow in a minor version. */
@@ -562,6 +592,8 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (!r.bad && r.i < r.n) m->u.state.power_step = r8(&r);   /* 1.6 (power-steps) */
         if (!r.bad && r.i < r.n) { m->u.state.rit_hz = (int16_t)r16(&r); m->u.state.xit_hz = (int16_t)r16(&r); }   /* vfo-keep: RIT, XIT in Hz */
         if (!r.bad && r.i < r.n) { m->u.state.step_top = r8(&r); m->u.state.step_fm_top = r8(&r); }   /* steps-30-fix */
+        if (!r.bad && r.i < r.n) { m->u.state.drive_dw = r16(&r); m->u.state.top_dw = r16(&r); }   /* watts-app */
+        if (!r.bad && r.i < r.n) { m->u.state.trip_dw = r16(&r); m->u.state.tune_dw = r16(&r); }
         break;
     case OP_STATE_SET: {
         struct oproto_state *v = &m->u.state_set.v;
@@ -1077,6 +1109,25 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.scan_state.state > 2u || m->u.scan_state.kind > 1u || m->u.scan_state.stop > OPROTO_SCAN_STOP_MAX
             || (m->u.scan_state.flags & ~1u)) return OPE_BAD_VALUE;
         break;
+    case OP_WSPR_CTL:
+        m->u.wspr_ctl.action = r8(&r); m->u.wspr_ctl.every = r8(&r); m->u.wspr_ctl.hours = r8(&r);
+        m->u.wspr_ctl.dw = r16(&r); m->u.wspr_ctl.tone = r16(&r);
+        FIXED_OK();
+        if (m->u.wspr_ctl.action > OPROTO_WSPR_NEXT) return OPE_BAD_VALUE;
+        if (m->u.wspr_ctl.action != OPROTO_WSPR_STOP
+            && ((m->u.wspr_ctl.action == OPROTO_WSPR_START && !one_of("\2\3\5\12", m->u.wspr_ctl.every))
+                || !one_of("\1\2\4\10\30", m->u.wspr_ctl.hours) || !one_of("\2\5\12\24\62", m->u.wspr_ctl.dw)
+                || (m->u.wspr_ctl.tone && (m->u.wspr_ctl.tone < 1410u || m->u.wspr_ctl.tone > 1590u)))) return OPE_BAD_VALUE;
+        break;
+    case OP_WSPR_STATE:
+        m->u.wspr_state.run = r8(&r); m->u.wspr_state.flags = r8(&r); m->u.wspr_state.every = r8(&r); m->u.wspr_state.hours = r8(&r);
+        m->u.wspr_state.stop = r8(&r); m->u.wspr_state.dw = r16(&r); m->u.wspr_state.gives_dw = r16(&r); m->u.wspr_state.last_dw = r16(&r);
+        m->u.wspr_state.last_swr = r16(&r); m->u.wspr_state.tone = r16(&r); m->u.wspr_state.air_hz = r16(&r); m->u.wspr_state.sent = r16(&r);
+        m->u.wspr_state.next_s = r16(&r); m->u.wspr_state.end_s = r32(&r);
+        if (r.bad) return OPE_BAD_LENGTH;
+        m->u.wspr_state.text = rrest(&r, &m->u.wspr_state.len);
+        if (m->u.wspr_state.run > 3u || m->u.wspr_state.len > OPROTO_WSPR_TEXT_MAX) return OPE_BAD_VALUE;
+        break;
     case OP_JS8_CTL:
         m->u.js8_ctl.mode = r8(&r); m->u.js8_ctl.offset_ms = (int16_t)r16(&r);
         FIXED_OK();
@@ -1094,24 +1145,26 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         break;
     /* the serial update: exact lengths, so a short or long payload is refused */
     case OP_UPDATE_BEGIN:
-        if (n != OPROTO_UPD_BEGIN_LEN) return OPE_BAD_LENGTH;
+        if (n != OPROTO_UPD_BEGIN_LEN && n != OPROTO_UPD_BEGIN_STOCK_LEN) return OPE_BAD_LENGTH;
         m->u.upd_begin.size = r32(&r); memcpy(m->u.upd_begin.sha256, rbytes(&r, 32u), 32u);
         m->u.upd_begin.model = r8(&r); m->u.upd_begin.variant = r8(&r); m->u.upd_begin.chunk = r16(&r);
         memcpy(m->u.upd_begin.first, rbytes(&r, 32u), 32u);
-        if (!upd_size_ok(m->u.upd_begin.size) || !upd_chunk_ok(m->u.upd_begin.chunk)) return OPE_BAD_VALUE;
+        m->u.upd_begin.flags = n == OPROTO_UPD_BEGIN_STOCK_LEN ? r8(&r) : 0u;
+        if (n == OPROTO_UPD_BEGIN_STOCK_LEN && m->u.upd_begin.flags == 0u) return OPE_BAD_LENGTH;   /* no flag: 72 bytes */
+        if (!upd_begin_ok(m->u.upd_begin.size, m->u.upd_begin.flags) || !upd_chunk_ok(m->u.upd_begin.chunk)) return OPE_BAD_VALUE;
         break;
     case OP_UPDATE_STATE:
         if (n != OPROTO_UPD_STATE_LEN) return OPE_BAD_LENGTH;
         m->u.upd_state.state = r8(&r); m->u.upd_state.reason = r8(&r); m->u.upd_state.next = r32(&r); m->u.upd_state.size = r32(&r);
         memcpy(m->u.upd_state.sha256, rbytes(&r, 32u), 32u);
         m->u.upd_state.erased = r8(&r); m->u.upd_state.to_erase = r8(&r); m->u.upd_state.held = r16(&r);
-        if (m->u.upd_state.state > OPROTO_UPD_WAITING || m->u.upd_state.reason > OPROTO_UPD_WHY_NOT_SAVED) return OPE_BAD_VALUE;
+        if (m->u.upd_state.state > OPROTO_UPD_WAITING || m->u.upd_state.reason > OPROTO_UPD_WHY_STOCK) return OPE_BAD_VALUE;
         break;
     case OP_UPDATE_CHUNK:
         if (n < 8u || !upd_chunk_ok((uint32_t)(n - 8u))) return OPE_BAD_LENGTH;
         m->u.upd_chunk.offset = r32(&r); m->u.upd_chunk.crc = r32(&r);
         m->u.upd_chunk.len = (uint16_t)(n - 8u); m->u.upd_chunk.data = rbytes(&r, m->u.upd_chunk.len);
-        if (m->u.upd_chunk.offset % OPROTO_UPD_ALIGN || !upd_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return OPE_BAD_VALUE;
+        if (m->u.upd_chunk.offset % OPROTO_UPD_ALIGN || !upd_chunk_span_ok(m->u.upd_chunk.offset, m->u.upd_chunk.len)) return OPE_BAD_VALUE;
         break;
     case OP_UPDATE_ACK:
         if (n != 5u) return OPE_BAD_LENGTH;
@@ -1173,7 +1226,7 @@ static int tag_size(uint8_t t)
     switch (t) {
     case OPT_RX_HZ: case OPT_TX_HZ: case OPT_STEP_HZ: case OPT_OFFSET_HZ: case OPT_DMR_OWN: case OPT_DMR_CALL:
         return 4;
-    case OPT_RX_TONE: case OPT_TX_TONE: case OPT_RX_DCS: case OPT_TX_DCS:
+    case OPT_RX_TONE: case OPT_TX_TONE: case OPT_RX_DCS: case OPT_TX_DCS: case OPT_WATTS:
         return 2;
     case OPT_MODE: case OPT_POWER: case OPT_POWER_STEP: case OPT_FLAGS: case OPT_DMR_TYPE: case OPT_DMR_CC: case OPT_DMR_SLOT:
         return 1;
@@ -1213,6 +1266,7 @@ int oproto_chan_parse(const uint8_t *p, size_t n, bool values, struct oproto_cha
         case OPT_MODE: c->mode = r8(&q); break;
         case OPT_POWER: c->power = r8(&q); break;
         case OPT_POWER_STEP: c->power_step = r8(&q); break;
+        case OPT_WATTS: c->watts_dw = r16(&q); break;
         case OPT_FLAGS: c->flags = r8(&q); break;
         case OPT_DMR_TYPE: c->dmr_type = r8(&q); break;
         case OPT_DMR_CC: c->dmr_cc = r8(&q); break;
@@ -1236,7 +1290,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
 {
     struct wr w = { p, cap, 0, 0 };
     static const uint8_t ORDER[] = { OPT_RX_HZ, OPT_TX_HZ, OPT_MODE, OPT_RX_TONE, OPT_TX_TONE, OPT_RX_DCS, OPT_TX_DCS,
-                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_POWER_STEP, OPT_DMR_OWN,
+                                     OPT_NAME, OPT_POWER, OPT_STEP_HZ, OPT_OFFSET_HZ, OPT_FLAGS, OPT_POWER_STEP, OPT_WATTS, OPT_DMR_OWN,
                                      OPT_DMR_CALL, OPT_DMR_TYPE, OPT_DMR_CC, OPT_DMR_SLOT, OPT_RAW };
     for (unsigned k = 0; k < sizeof ORDER; k++) {
         uint8_t t = ORDER[k];
@@ -1259,6 +1313,7 @@ int oproto_chan_tags(const struct oproto_chan *c, uint8_t *p, size_t cap)
         case OPT_MODE: w8(&w, c->mode); break;
         case OPT_POWER: w8(&w, c->power); break;
         case OPT_POWER_STEP: w8(&w, c->power_step); break;
+        case OPT_WATTS: w16(&w, c->watts_dw); break;
         case OPT_FLAGS: w8(&w, c->flags); break;
         case OPT_DMR_TYPE: w8(&w, c->dmr_type); break;
         case OPT_DMR_CC: w8(&w, c->dmr_cc); break;
@@ -1305,7 +1360,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_KEY_SET: case OP_KEY_CLEAR:
     case OP_TIME_SET:
     case OP_SAT_SET: case OP_SAT_CLEAR: case OP_SAT_CTL: case OP_TUNER_MEM_CLEAR: case OP_VFO_CTL: case OP_SCAN_CTL:
-    case OP_TUNER_CTL:
+    case OP_TUNER_CTL: case OP_WSPR_CTL:
     case OP_SSTV_SEND: case OP_SSTV_PUT: case OP_FW_UPDATE:
     case OP_UPDATE_BEGIN: case OP_UPDATE_CHUNK: case OP_UPDATE_END: case OP_FLASH_READ: case OP_UPDATE_GET:
     case OP_DIAG_GET:
@@ -1315,7 +1370,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_CHAN_INFO: case OP_CHAN: case OP_CHAN_END:
     case OP_MENU_ITEM: case OP_MENU_END: case OP_SETTING: case OP_KEY_DONE: case OP_TEXT_STATE: case OP_SET_DESC_R:
     case OP_FT8_LIST: case OP_FT8_STATE: case OP_FT8_TX: case OP_DECODE: case OP_GPS: case OP_JS8_LIST: case OP_JS8_MSG: case OP_JS8_TX:
-    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE: case OP_SCAN_STATE:
+    case OP_HOP_STATE: case OP_TUNER_STATE: case OP_NOISE_STATE: case OP_SAT_STATE: case OP_SCAN_STATE: case OP_WSPR_STATE:
     case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
@@ -1345,6 +1400,8 @@ bool oproto_needs_control(const struct oproto_msg *m)
         return m->u.sat_ctl.action != 0;
     case OP_SCAN_CTL:  /* ctl-scan: a stop needs no control */
         return m->u.scan_ctl.action != OPROTO_SCAN_STOP;
+    case OP_WSPR_CTL:  /* wspr-send-3: a stop needs no control */
+        return m->u.wspr_ctl.action != OPROTO_WSPR_STOP;
     case OP_TUNER_CTL:   /* ctl-tune: a stop needs no control */
         return m->u.tuner_ctl.action != OPROTO_TUNE_STOP;
     case OP_SSTV_PUT:

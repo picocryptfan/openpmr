@@ -66,7 +66,7 @@ PTT_CAP_S = 50.0        # link.py's PTT_CAP
 # txprotect.h txpr_reason_t, in order from TXPR_OK = 0
 TRIP_REASONS = ("none", "VSWR_HIGH", "TOT", "HIGH_TEMP", "LOW_VOLTAGE", "HIGH_VOLTAGE", "NO_MODEL", "NO_BAND",
                 "NO_TEMP", "NO_VOLTAGE", "BAD_SETTING", "NO_CLOCK", "NO_SWR", "TX_NOT_KNOWN", "TX_PATH_UNKNOWN",
-                "WATT_HIGH")
+                "WATT_HIGH", "PA_DUTY", "NO_POWER")   # txpr_reason_t, in order (test_link.py)
 HAM_HZ = ((1800000, 2000000), (3500000, 4000000), (5330500, 5406500), (7000000, 7300000), (10100000, 10150000),
           (14000000, 14350000), (18068000, 18168000), (21000000, 21450000), (24890000, 24990000),
           (28000000, 29700000), (50000000, 54000000), (144000000, 148000000), (222000000, 225000000),

@@ -433,6 +433,7 @@ int um_fdv_put(um_fdv_t *f, char c, const char *at, int8_t snr)
 #define B12   24890000u,  24990000u
 #define B10   28000000u,  29700000u
 #define B6    50000000u,  54000000u
+#define B4    70000000u,  70500000u   /* 4 m, ITU 1 only: WSJT-X's region 1 dials; JS8Call and FT4 have none */
 #define B2   144000000u, 148000000u
 #define B70  420000000u, 450000000u   /* 70 cm: ITU 2's 420-450 MHz, ITU 1 and 3's 430-440 inside */
 #define DR(m, itu, sb, ...) { UK_MD_##m, itu, UM_SB_##sb, __VA_ARGS__ }   /* ...: lo, hi (a B* span), dial */
@@ -441,7 +442,7 @@ UM_BANK2 const um_dial_row_t um_dial_rows[] = {
     DR(FT8, 0, USB, B40, 7074000u), DR(FT8, 0, USB, B30, 10136000u), DR(FT8, 0, USB, B20, 14074000u),
     DR(FT8, 0, USB, B17, 18100000u), DR(FT8, 0, USB, B15, 21074000u), DR(FT8, 0, USB, B12, 24915000u),
     DR(FT8, 0, USB, B10, 28074000u), DR(FT8, 0, USB, B6, 50313000u), DR(FT8, 0, USB, B2, 144174000u),
-    DR(FT8, 0, USB, B70, 432174000u),
+    DR(FT8, 0, USB, B70, 432174000u), DR(FT8, 1, USB, B4, 70154000u), DR(WSPR, 1, USB, B4, 70091000u),
     DR(FT4, 0, USB, B80, 3575000u), DR(FT4, 0, USB, B40, 7047500u), DR(FT4, 0, USB, B30, 10140000u),
     DR(FT4, 0, USB, B20, 14080000u), DR(FT4, 0, USB, B17, 18104000u), DR(FT4, 0, USB, B15, 21140000u),
     DR(FT4, 0, USB, B12, 24919000u), DR(FT4, 0, USB, B10, 28180000u), DR(FT4, 0, USB, B6, 50318000u),

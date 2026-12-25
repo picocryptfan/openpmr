@@ -679,3 +679,11 @@ def test_off_in_closing_drain_not_clean(radio):
     code, out, _ = run_link(rd.port, "ptt", 1.0, 19)
     assert code == 3, out
     assert "radio reports PTT off: reason 6 (the operator unkeyed) txcheck 0 in the closing drain" in out
+
+
+def test_trip_reasons_are_the_firmwares():
+    """TRIP_REASONS holds every txpr_reason_t, in its order: a record's reason is never "unknown" for one we have."""
+    head = open(os.path.join(HERE, "..", "..", "firmware", "txprotect", "txprotect.h")).read()
+    body = head[head.index("TXPR_OK = 0"):head.index("TXPR_REASON_COUNT\n")]
+    names = [ln.split(",")[0].split("=")[0].strip()[5:] for ln in body.splitlines() if ln.strip().startswith("TXPR_")]
+    assert ("none",) + tuple(names[1:]) == st.TRIP_REASONS

@@ -54,7 +54,7 @@ What each path needs under A:
 
 ## 5. The 64 KB floor
 
-24 Dec 2026: 24 KB for one release, the last image that ends in sector 9 (batch 11: 46,076 B free before its last branches). The release after it may use sectors 10-11 (`docs/reports/layout-11.md`), and the floor goes back to 64 KB with that.
+24 Dec 2026: 24 KB for one release, 1.0-beta1-test.15, the last image that ends in sector 9 (batch 11: 46,076 B free before its last branches). 25 Dec 2026: the release after it uses sectors 10-11 (`PAST_9=1`, `docs/reports/layout-11.md`), and the floor is 64 KB again.
 
 Still right for bank 1. `docs/working.md` doesn't say why it exists (the brief says it does); my reading of `flash-budget.md` and STATUS item 29: it is the margin for one round of merges (merge check 27 fell to 62,428 B when two branches landed together), and bank 1 is the only home for handler and DSP code, which grows with each decoder (JS8's LDPC tables stayed there). Bank 1 never grows, so keep 64 KB. Once code can go to bank 2, add a floor there too (32 KB free in the image's bank-2 part, guess at the size), and write the reason into `docs/working.md`.
 

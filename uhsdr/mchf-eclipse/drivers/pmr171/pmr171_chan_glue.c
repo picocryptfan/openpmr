@@ -183,6 +183,8 @@ static void chan_look(void)
         note = chs2_in_use(&cs) ? "CH STORE READ ONLY" : "STORE READ ONLY, TX OFF";   /* no settings: TX off */
     else if (chs2_lost(&cs))                     /* fix-6-2 2: a save in the log failed its check: shown once, */
         note = lost_note();                      /* TX stays on; the next copy keeps the older value */
+    else if (chs2_alone(&cs) == 2u)              /* stock-back-4: the start then makes the second copy again, so it is said once */
+        note = "STORE MAY BE OLD: CHECK SETTINGS";
     move_due = chs2_needs_migration(&cs);
     no_keys_done();
 }
@@ -275,6 +277,18 @@ static int erase_sectors(unsigned m)
         || ((m & 2u) && Pmr171Flash_ChanErase(CHANSTORE_SECTOR_B) != 0) ? -1 : 0;
 }
 
+/* the copy to erase last: the one in use, or beside a damaged store the good one */
+static unsigned keep_last(void)
+{
+    unsigned used = chs2_used_sector(&cs);
+    if (cs.fl == NULL) {                         /* closed before it was opened: the headers alone say which copy is newer */
+        store_in();
+        used = chs2_newest_sector(&flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B);
+        store_out();
+    }
+    return (used ? used : chs2_good_sectors(&cs)) & 3u;
+}
+
 /* store-v2-fix-3 5: the way out of a closed store, the user's choice after a confirm. Only sectors
  * 12 and 13 are erased (on a damaged store only the damaged one when the other holds a good copy); the store's fault count is cleared, so the restart the caller makes opens
  * the store and migrates the settings from 10-11 (only read) and the stock channels again. The key slots
@@ -290,13 +304,7 @@ int Pmr171Chan_ResetStore(void)
     const unsigned m = chs2_damaged(&cs) ? chs2_reset_sectors(&cs) : 3u;
     /* fix-123-1 1: the copy in use last, so a failed erase stops with it whole; with two good CHS1 copies
      * only the newer one is in use, and the older one is the move's target (review of #123) */
-    unsigned used = chs2_used_sector(&cs);
-    if (cs.fl == NULL) {                         /* closed before it was opened: the headers alone say which copy is newer */
-        store_in();
-        used = chs2_newest_sector(&flash_ops, CHANSTORE_SECTOR_A, CHANSTORE_SECTOR_B);
-        store_out();
-    }
-    const unsigned keep = used ? used : chs2_good_sectors(&cs);
+    const unsigned keep = keep_last();
     Pmr171Fault_NoKeysSet(offer != 3 && offer != 4);   /* before the erase: a restart in the middle finds it */
     if (erase_sectors(m & ~keep) != 0 || erase_sectors(m & keep) != 0) {
         Pmr171Fault_NoKeysSet(0);
@@ -304,6 +312,22 @@ int Pmr171Chan_ResetStore(void)
     }
     Pmr171Fault_StoreClear();
     return 1;
+}
+
+/* Back to the stock firmware, after the radio's own yes: sectors 12 and 13 erased, the copy in use last, so a cut
+ * or an erase that fails before it leaves the store whole. Then the store is closed for this start whatever the
+ * erase said, so nothing is saved into a blank or half-erased sector while OpenPMR still runs. 0 done, -1 refused
+ * (in TX) or an erase failed. */
+int Pmr171Chan_EraseForStock(void)
+{
+    if (!may_erase())
+        return -1;
+    const unsigned keep = keep_last();
+    n_waiting = 0;
+    const int r = erase_sectors(3u & ~keep) != 0 || erase_sectors(keep) != 0 ? -1 : 0;
+    cs_open = false;
+    note = "STORE ERASED FOR THE STOCK\nSWITCH OFF AND ON";
+    return r;
 }
 
 void Pmr171Chan_Restart(void)
@@ -542,7 +566,7 @@ int Pmr171Store_MoveDue(void)
 }
 int Pmr171Store_StartFull(void)
 {
-    return Pmr171Store_Up() && !chs2_readonly(&cs) && chs2_start_full(&cs) ? 1 : 0;
+    return Pmr171Store_Up() && !chs2_readonly(&cs) && (chs2_start_full(&cs) || chs2_alone(&cs)) ? 1 : 0;
 }
 int Pmr171Store_Turn(void)
 {

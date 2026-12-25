@@ -168,7 +168,26 @@ static void t_messages(void)
         memset(&b, 0, sizeof b);
         CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n3 - 8), &b) == OPE_OK && b.u.state.power_step == 28
               && b.u.state.step_top == 30 && b.u.state.step_fm_top == 25 && b.u.state.rit_hz == 0, "STATE: the step tops read back");
+        a.u.state.drive_dw = 30; a.u.state.top_dw = 145;   /* watts-app: the watts in use and the band's most */
+        const int n5 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        CHECK(n5 == n3 + 4, "STATE: the two watts add four");
+        memset(&b, 0, sizeof b);
+        CHECK(oproto_msg_decode(OP_STATE, g + 6, (size_t)(n5 - 8), &b) == OPE_OK && b.u.state.drive_dw == 30
+              && b.u.state.top_dw == 145 && b.u.state.step_fm_top == 25, "STATE: the two watts read back");
+        CHECK(b.u.state.trip_dw == 0 && b.u.state.tune_dw == 0, "STATE: no limits from a radio that knows none");
+        a.u.state.trip_dw = 0; a.u.state.tune_dw = 24;     /* the auto tune's alone, then both, with no watts known */
+        CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n5 + 4, "STATE: one limit adds four");
+        a.u.state.drive_dw = 0; a.u.state.top_dw = 0; a.u.state.trip_dw = 13;
+        const int n6 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
+        memset(&b, 0, sizeof b);
+        CHECK(n6 == n5 + 4 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n6 - 8), &b) == OPE_OK && b.u.state.drive_dw == 0
+              && b.u.state.top_dw == 0 && b.u.state.trip_dw == 13 && b.u.state.tune_dw == 24, "STATE: the two limits read back");
+        a.u.state.flags = 9u | OPROTO_STATE_ABOUT;         /* watts-join: "about", beside the other flags, no longer */
+        CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n6 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n6 - 8), &b) == OPE_OK
+              && b.u.state.flags == 0x49u, "STATE: the about flag read back");
         a.u.state.step_top = 0; a.u.state.step_fm_top = 0;
+        CHECK((int)oproto_frame_msg(&a, 0, g, sizeof g) == n1, "STATE: no watts without the tops before them");
+        a.u.state.trip_dw = 0; a.u.state.tune_dw = 0;
         const int n4 = (int)oproto_frame_msg(&a, 0, g, sizeof g);
         memset(&b, 0, sizeof b);
         CHECK(n4 == n1 && oproto_msg_decode(OP_STATE, g + 6, (size_t)(n4 - 8), &b) == OPE_OK && b.u.state.step_top == 0,
@@ -1036,6 +1055,41 @@ static void t_scan_ctl(void)   /* ctl-scan (cap bit 22) */
     CHECK(oproto_msg_encode(&m, b, OPROTO_SCAN_STATE_LEN - 1u) < 0, "scan state: no room");
 }
 
+static void t_wspr(void)   /* wspr-send-3 (second word, bit 6) */
+{
+    uint8_t b[128];
+    struct oproto_msg m = { .type = OP_WSPR_CTL }, d;
+    CHECK(OP_WSPR_CTL == 0xDA && OP_WSPR_STATE == 0xDB && OPROTO_CAP2_WSPR == 64u, "wspr: 0xDA, 0xDB, bit 6");
+    CHECK(oproto_type_from(OP_WSPR_CTL) == 1 && oproto_type_from(OP_WSPR_STATE) == 2, "wspr: client to radio, radio to client");
+    for (int a = 0; a < 4; a++) for (int e = 0; e < 256; e++) {   /* only the page's own figures, and any with a stop */
+        const uint8_t p[7] = { (uint8_t)a, (uint8_t)e, 2, 10, 0, 0, 0 }, h[7] = { (uint8_t)a, 2, (uint8_t)e, 10, 0, 0, 0 },
+                      w[7] = { (uint8_t)a, 2, 2, (uint8_t)e, 0, 0, 0 };
+        const bool on = a == 1 || a == 2;
+        const bool pe = a == 0 || (on && (a == 2 || e == 2 || e == 3 || e == 5 || e == 10)), he = a == 0 || (on && (e == 1 || e == 2 || e == 4 || e == 8 || e == 24)),
+                   we = a == 0 || (on && (e == 2 || e == 5 || e == 10 || e == 20 || e == 50));
+        CHECK(oproto_msg_decode(OP_WSPR_CTL, p, 7, &d) == (pe ? OPE_OK : OPE_BAD_VALUE), "wspr ctl %d: every %d", a, e);
+        if (pe) CHECK(oproto_needs_control(&d) == (a != 0), "wspr ctl %d: control for a start alone", a);
+        CHECK(oproto_msg_decode(OP_WSPR_CTL, h, 7, &d) == (he ? OPE_OK : OPE_BAD_VALUE), "wspr ctl %d: hours %d", a, e);
+        CHECK(oproto_msg_decode(OP_WSPR_CTL, w, 7, &d) == (we ? OPE_OK : OPE_BAD_VALUE), "wspr ctl %d: %d x 0.1 W", a, e);
+    }
+    const uint8_t big[7] = { 1, 2, 2, 2, 1, 0, 0 };
+    CHECK(oproto_msg_decode(OP_WSPR_CTL, big, 7, &d) == OPE_BAD_VALUE, "wspr ctl: 25.8 W isn't 0.2");
+    m.u.wspr_ctl.action = OPROTO_WSPR_START; m.u.wspr_ctl.every = 10; m.u.wspr_ctl.hours = 24; m.u.wspr_ctl.dw = 50; m.u.wspr_ctl.tone = 1590;
+    int k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_WSPR_CTL_LEN && b[3] == 50 && b[5] == 0x36 && b[6] == 0x06 && oproto_msg_decode(OP_WSPR_CTL, b, 7, &d) == OPE_OK, "wspr ctl layout");
+    b[5] = 0x37; CHECK(oproto_msg_decode(OP_WSPR_CTL, b, 7, &d) == OPE_BAD_VALUE, "wspr ctl: 1591 Hz");
+    CHECK(oproto_msg_decode(OP_WSPR_CTL, b, 6, &d) == OPE_BAD_LENGTH, "wspr ctl: short");
+    memset(&m, 0, sizeof m); m.type = OP_WSPR_STATE;
+    m.u.wspr_state.run = 1; m.u.wspr_state.stop = 12; m.u.wspr_state.end_s = 86400u; m.u.wspr_state.next_s = 1200;
+    m.u.wspr_state.text = (const uint8_t *)"why"; m.u.wspr_state.len = 3;
+    k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == (int)OPROTO_WSPR_STATE_LEN + 3 && b[4] == 12 && b[19] == 0xB0 && b[20] == 4 && b[22] == 0x51 && b[23] == 1 && b[25] == 'w', "wspr state layout");
+    CHECK(oproto_msg_decode(OP_WSPR_STATE, b, (uint16_t)k, &d) == OPE_OK && d.u.wspr_state.len == 3 && d.u.wspr_state.end_s == 86400u && !oproto_needs_control(&d), "wspr state round trip");
+    CHECK(oproto_msg_decode(OP_WSPR_STATE, b, OPROTO_WSPR_STATE_LEN - 1u, &d) == OPE_BAD_LENGTH, "wspr state: short");
+    m.u.wspr_state.len = OPROTO_WSPR_TEXT_MAX + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) < 0, "wspr state: text too long");
+    b[0] = 4; CHECK(oproto_msg_decode(OP_WSPR_STATE, b, (uint16_t)k, &d) == OPE_BAD_VALUE, "wspr state: run 4");
+}
+
 static void t_noise_state(void)
 {
     uint8_t b[32];
@@ -1265,8 +1319,17 @@ static void t_update(void)
     m.u.upd_begin.chunk = 32; m.u.upd_begin.size = OPROTO_UPD_END + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: past sector 11");
     memset(&m, 0, sizeof m); m.type = OP_UPDATE_CHUNK; m.u.upd_chunk.offset = OPROTO_UPD_END - 992u; m.u.upd_chunk.len = 992; m.u.upd_chunk.data = data;
     int k = oproto_msg_encode(&m, b, sizeof b);
-    CHECK(k == 1000 && oproto_msg_decode(OP_UPDATE_CHUNK, b, (size_t)k, &d) == OPE_OK && d.u.upd_chunk.len == 992, "UPDATE_CHUNK: 992 bytes at the end of sector 9");
+    CHECK(k == 1000 && oproto_msg_decode(OP_UPDATE_CHUNK, b, (size_t)k, &d) == OPE_OK && d.u.upd_chunk.len == 992, "UPDATE_CHUNK: 992 bytes at the end of sector 11");
+    m.u.upd_chunk.offset = OPROTO_UPD_STOCK_END - 992u; CHECK(oproto_msg_encode(&m, b, sizeof b) > 0, "UPDATE_CHUNK: 992 bytes at the end of sector 11");
     m.u.upd_chunk.offset += 32u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_CHUNK: past sector 11");
+    memset(&m, 0, sizeof m); m.type = OP_UPDATE_BEGIN; m.u.upd_begin.size = OPROTO_UPD_STOCK_END; m.u.upd_begin.chunk = 992;
+    m.u.upd_begin.flags = OPROTO_UPD_FLAG_STOCK; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 73 && oproto_msg_decode(OP_UPDATE_BEGIN, b, (size_t)k, &d) == OPE_OK && d.u.upd_begin.flags == OPROTO_UPD_FLAG_STOCK
+          && d.u.upd_begin.size == OPROTO_UPD_STOCK_END, "UPDATE_BEGIN: the stock flag, 73 bytes, to the end of sector 11");
+    m.u.upd_begin.size = OPROTO_UPD_STOCK_END + 1u; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: stock, past sector 11");
+    m.u.upd_begin.size = 4096; m.u.upd_begin.flags = 2; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "UPDATE_BEGIN: an unknown flag");
+    m.u.upd_begin.flags = 0; k = oproto_msg_encode(&m, b, sizeof b);
+    CHECK(k == 72 && oproto_msg_decode(OP_UPDATE_BEGIN, b, (size_t)k, &d) == OPE_OK && d.u.upd_begin.flags == 0, "UPDATE_BEGIN: no flag, 72 bytes");
     memset(&m, 0, sizeof m); m.type = OP_FLASH_READ; m.u.flash_read.len = (uint16_t)OPROTO_UPD_READ_MAX;
     CHECK(oproto_msg_encode(&m, b, sizeof b) == 6, "FLASH_READ: 1020 bytes");
     m.u.flash_read.len++; CHECK(oproto_msg_encode(&m, b, sizeof b) == -1, "FLASH_READ: 1021 refused");
@@ -1805,6 +1868,7 @@ int main(void)
     t_tuner_ctl();
     t_noise_state();
     t_scan_ctl();
+    t_wspr();
     t_sat();
     t_diag();
     t_vectors();

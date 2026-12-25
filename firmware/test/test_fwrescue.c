@@ -57,6 +57,27 @@ static void t_wait(void)
     CHECK(!strcmp(fwr_count(3600u, b), "NORMAL START IN 60:00") && !strcmp(fwr_count(3599u, b), "NORMAL START IN 59:59"));
 }
 
+/* join-6: the writer looked at before its jump: whole, or cut short by a stick's write, or blank */
+static void t_there(void)
+{
+    static uint32_t w[0x10000 / 4 + 1];
+    const uint32_t n = 0x4000u;
+    for (unsigned i = 0; i < n / 4u; i++) w[i] = 0x4770BF00u;
+    w[0] = 0x2001FC00u; w[1] = 0x101u;                  /* fwprog.ld's _estack, a Thumb address in it */
+    CHECK(fw_writer_there(w, n));
+    CHECK(!fw_writer_there(w, 0) && !fw_writer_there(w, 32u) && !fw_writer_there(w, 0x10004u));
+    w[1] = 0x100u; CHECK(!fw_writer_there(w, n));
+    w[1] = n + 1u; CHECK(!fw_writer_there(w, n));
+    w[1] = 0x101u;
+    w[0] = 0x2001FC04u; CHECK(!fw_writer_there(w, n));
+    w[0] = 0x20001000u; CHECK(!fw_writer_there(w, n));
+    w[0] = 0x2001FC00u; CHECK(fw_writer_there(w, n));
+    for (unsigned i = n / 4u - 7u; i < n / 4u; i++) w[i] = 0xFFFFFFFFu;
+    CHECK(fw_writer_there(w, n));                       /* its last word may be blank by itself */
+    w[n / 4u - 8u] = 0xFFFFFFFFu; CHECK(!fw_writer_there(w, n));
+    memset(w, 0xFF, sizeof w); CHECK(!fw_writer_there(w, n));
+}
+
 /* the lines held at receive, by the TX table: the PMR-171's PTT lines, bias and drive; none for a board it doesn't know */
 static void t_pins(void)
 {
@@ -68,7 +89,7 @@ static void t_pins(void)
     memset(&h, 0xEE, sizeof h);
     for (unsigned m = 0; m < 256u; m++)
         if (m != TXSW_PMR171) CHECK(fwr_rx_pins(txsw_row((uint8_t)m, TXSW_ANY_VARIANT), &h) == 0 && h.rx_pins[0].port == 0xEEu);
-    CHECK(FW_HANDOFF_VERSION == 3u && sizeof h.hb == 44u);
+    CHECK(FW_HANDOFF_VERSION == 4u && sizeof h.hb == 44u);
     /* rx-lines: the receive chip's PB10 high, PE2 and PE6 low, the select first; none for a board the table doesn't know */
     memset(&h, 0xEE, sizeof h);
     CHECK(fwr_lo_lines(rxl_row(RXL_PMR171, RXL_ANY_VARIANT), &h) == 3u);
@@ -375,6 +396,7 @@ int main(void)
     t_unreadable(); t_keepram();
     t_rows();
     t_supply();
+    t_there();
     t_writer();
     printf("fwrescue: %d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;

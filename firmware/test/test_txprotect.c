@@ -1810,6 +1810,16 @@ static void test_duty(void)
     ticks(3999); CHECK(out.step_max == 10, "389.99 s: 150 s in the window, 50 %%: still capped");
     tick(); CHECK(out.step_max == TXPR_POWER_STEPS && out.keyup == TXPR_OK, "390 s: under 50 %%, no cap");
     CHECK(!strcmp(txpr_text(TXPR_PA_DUTY), "NO TX: DUTY LIMIT, PA COOLING"), "the refusal's text");
+    {   /* wspr-send-2: a send of 113 s from now: held to step 10 only once the window's half is reached before its end */
+        txpr_t q = p;
+        memset(q.duty_b, 0, sizeof q.duty_b);
+        q.duty_ms = q.duty_part_ms = 0; q.duty_cap = 0; q.duty_i = 0;
+        CHECK(txpr_duty_ahead(&q, 113000u) == 0u, "an empty window has room");
+        q.duty_b[0] = 10000u; q.duty_b[29] = 10000u; q.duty_ms = 20000u;
+        CHECK(txpr_duty_ahead(&q, 113000u) == 0u, "20 s before it: room");
+        q.duty_b[28] = q.duty_b[27] = 10000u; q.duty_ms = 40000u;
+        CHECK(txpr_duty_ahead(&q, 113000u) == 10u && q.duty_ms == 40000u, "40 s: cut at 150 s, and nothing changed");
+    }
     /* review on #299, point 8: the duty cap held while the share falls under 50 % mid-TX; gone at the unkey */
     fresh(); in.tot_s = TXPR_TOT_OFF; key(); ticks(15000);
     CHECK(out.step_max == 10, "150 s keyed: capped");
@@ -1899,8 +1909,113 @@ static void test_tune_out(void)
 #undef OUT_UP
 }
 
+/* tx-guards: a steady carrier with no power read: half a second of one key-up. A key-up of 0.4 s leaves nothing to the next
+ * one, though no result comes between them */
+static void test_no_power(void)
+{
+    fresh();
+    ticks(20);
+    in.carrier_due = 1; in.fwd_none = 1;
+    for (unsigned k = 0; k < 3u; k++) {
+        in.keyed = 1;
+        for (unsigned i = 0; i < 40u; i++) { tick(); CHECK(out.tripped == TXPR_OK, "key-up %u of 0.4 s: tripped %d at %u ms", k, (int)out.tripped, i * 10u); }
+        in.keyed = 0;
+        swr_auto = 0; tick(); tick(); swr_auto = 1; swr_n = 0;
+    }
+    in.keyed = 1;
+    unsigned at = 0;
+    for (unsigned i = 1; i <= 100u && !at; i++) { tick(); if (out.tripped == TXPR_NO_POWER) at = i * 10u; }
+    CHECK(at >= TXPR_NOPWR_MS && at <= 620u, "one key-up held: tripped at %u ms", at);
+}
+
+/* tx-timer-long: 62 to 65 are 2, 3, 5 and 10 minutes; what is stored below them keeps its meaning */
+static void test_long_timer(void)
+{
+    static const struct { uint8_t v; uint32_t s; } t[] = { { 40, 40 }, { 60, 60 }, { 62, 120 }, { 63, 180 }, { 64, 300 }, { 65, 600 } };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        CHECK(txpr_tot_s(t[i].v) == t[i].s && txpr_tot_ok(t[i].v), "value %u: %u s", t[i].v, (unsigned)txpr_tot_s(t[i].v));
+        fresh(); in.tot_s = t[i].v; CHECK(tick() == TXPR_OK, "value %u: a key-up is allowed", t[i].v);
+        key(); ticks(t[i].s * 100u - 1u); CHECK(!out.unkey && p.latch == TXPR_OK, "value %u: keyed 10 ms before its end", t[i].v);
+        tick(); CHECK(out.unkey && out.pa_off && out.tripped == TXPR_TOT, "value %u: unkeyed at %u s", t[i].v, (unsigned)t[i].s);
+    }
+    CHECK(txpr_tot_ok(TXPR_TOT_OFF) && txpr_tot_s(TXPR_TOT_OFF) == 0, "61 stays off");
+    for (unsigned v = 0; v < 256; v++) {
+        const _Bool known = v >= 40 && v <= 65;
+        CHECK(txpr_tot_ok((uint8_t)v) == known && (known || txpr_tot_s((uint8_t)v) == 0), "value %u", v);
+        CHECK(txpr_tot_short_s((uint8_t)v) <= TXPR_TOT_MAX && (txpr_tot_short_s((uint8_t)v) != 0) == (txpr_tot_s((uint8_t)v) != 0),
+              "value %u: a sweep, tune, clip or KISS never gets over 60 s", v);
+    }
+    fresh(); in.tot_s = 66; CHECK(tick() == TXPR_BAD_SETTING, "66: refused");
+    key(); ticks(6000); CHECK(out.unkey && p.latch == TXPR_TOT, "66 while keyed: the 60 s limit");
+    /* the guards of a long send: the duty budget's step cap from 150 s, the next key-up refused, the temperature */
+    fresh(); in.tot_s = TXPR_TOT_10MIN; tick(); key(); ticks(14990); CHECK(out.step_max == TXPR_POWER_STEPS, "10 min: 149.9 s: no cap");
+    ticks(20); CHECK(out.step_max == 10 && !out.unkey, "10 min: step 10 at most from 150 s");
+    ticks(44989); CHECK(!out.unkey && out.step_max == 10, "10 min: held to the end");
+    tick(); CHECK(out.tripped == TXPR_TOT, "10 min: ends");
+    in.keyed = 0; in.key_req = 0; ticks(100); CHECK(out.keyup == TXPR_PA_DUTY, "10 min: the next key-up waits for the duty budget");
+    ticks(10800); CHECK(out.keyup == TXPR_PA_DUTY, "109 s later: still");
+    ticks(2200); CHECK(out.keyup == TXPR_OK, "131 s later: allowed");
+    fresh(); in.tot_s = TXPR_TOT_5MIN; tick(); key(); ticks(10000); in.temp_c = 60; tick(); CHECK(out.step_max == 10, "5 min: the temperature's cap");
+    in.temp_c = 70; tick(); CHECK(out.unkey && out.tripped == TXPR_HIGH_TEMP, "5 min: the temperature trip");
+}
+
+/* tx-timer-long: a send's own limit (Pmr171TxProtect_SendLimit): that key-up only, 115 s at most */
+static void send_key(uint8_t tot, uint32_t ms)
+{
+    fresh(); in.tot_s = tot; tick(); in.send_ms = ms; key(); tick(); in.send_ms = 0;
+}
+static void test_send_limit(void)
+{
+    /* the note names step 10: every board's duty cap must be that */
+    fresh(); in.tot_s = TXPR_TOT_10MIN; tick(); key(); ticks(14990); CHECK(!out.long_tx, "149.9 s: no note");
+    ticks(20); CHECK(out.long_tx && out.step_max == 10, "150 s: the note, step 10");
+    in.temp_c = 60; tick(); CHECK(out.long_tx && out.step_max == 10, "the temperature's cap at 10 too: the note stays");
+    in.keyed = 0; in.key_req = 0; tick(); CHECK(!out.long_tx, "unkeyed: none");
+    CHECK(strstr(TXPR_LONG_TX_TEXT, "STEP 10 ") && !strncmp(TXPR_LONG_TX_MIN_TEXT, TXPR_LONG_TX, strlen(TXPR_LONG_TX)), "the texts");
+    static const uint8_t tots[] = { TXPR_TOT_MIN, TXPR_TOT_MAX, TXPR_TOT_10MIN, TXPR_TOT_OFF };
+    for (unsigned i = 0; i < sizeof tots; i++) {
+        send_key(tots[i], TXPR_SEND_MAX_MS);
+        ticks(11498); CHECK(!out.unkey && p.latch == TXPR_OK, "a send's limit, timer %u: keyed at 114.99 s", tots[i]);
+        tick(); CHECK(out.unkey && out.tripped == TXPR_TOT, "a send's limit, timer %u: ends at 115 s", tots[i]);
+    }
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(100); unkey_release();
+    key(); ticks(4000); CHECK(out.unkey && out.tripped == TXPR_TOT, "the next key-up: the user's 40 s");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS + 1u); ticks(3999); CHECK(out.tripped == TXPR_TOT, "over the most: not taken, 40 s");
+    fresh(); in.tot_s = TXPR_TOT_MIN; tick(); key(); ticks(100); in.send_ms = TXPR_SEND_MAX_MS; ticks(3900);
+    CHECK(out.tripped == TXPR_TOT, "asked for while keyed: not taken, 40 s");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(1000); in.send_other = 1; tick(); in.send_other = 0; ticks(2997);
+    CHECK(!out.unkey, "PTT at 10 s of the send: 39.99 s"); tick(); CHECK(out.tripped == TXPR_TOT, "PTT during the send: the user's 40 s from the key-up");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(6000); in.send_other = 1; tick(); CHECK(out.tripped == TXPR_TOT, "PTT past the user's 40 s: ends at once");
+    for (unsigned k = 0; k < 4; k++) {
+        fresh(); in.tot_s = TXPR_TOT_MIN; tick(); in.send_ms = TXPR_SEND_MAX_MS;
+        if (k == 0) in.swr_tune = 1; else if (k == 1) in.swr_scan = 1; else if (k == 2) in.tune = 1; else in.tune = in.tune_out = 1;
+        key(); ticks(4000); CHECK(out.tripped == TXPR_TOT, "a tune or scan (%u) never gets it: 40 s", k);
+    }
+    /* every other protection inside it, past the user's timer */
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(6000); swr_auto = 0; swr(5.0f, 25); CHECK(out.tripped == TXPR_VSWR_HIGH, "a send's limit: the SWR trip");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(6000); swr_auto = 0; watt(21.5f, 25); CHECK(out.tripped == TXPR_WATT_HIGH, "a send's limit: the watt protection");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(6000); in.temp_c = 70; tick(); CHECK(out.tripped == TXPR_HIGH_TEMP, "a send's limit: the temperature");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(6000); clock_stop = 1; ticks(12); clock_stop = 0; CHECK(p.latch == TXPR_NO_CLOCK, "a send's limit: the audio clock");
+    send_key(TXPR_TOT_MIN, TXPR_SEND_MAX_MS); ticks(6000); swr_auto = 0; ticks(26); CHECK(p.latch == TXPR_NO_SWR, "a send's limit: the SWR watchdog");
+
+    /* the ask, as the glue keeps it */
+    txpr_send_t s = { 0 };
+    CHECK(txpr_send_in(&s, 5000, 0, 0) == 0, "no ask: none");
+    CHECK(txpr_send_ask(&s, 115000, 5000, 0) && txpr_send_in(&s, 5010, 0, 0) == 115000 && txpr_send_in(&s, 5020, 1, 0) == 115000
+          && txpr_send_in(&s, 5030, 1, 0) == 0 && txpr_send_in(&s, 5040, 0, 0) == 0, "the ask: one key-up");
+    CHECK(!txpr_send_ask(&s, 115001, 5000, 0) && txpr_send_in(&s, 5010, 1, 0) == 0, "over the most: refused");
+    CHECK(!txpr_send_ask(&s, 115000, 5000, 1) && txpr_send_in(&s, 5010, 1, 0) == 0, "busy: refused");
+    CHECK(txpr_send_ask(&s, 115000, 5000, 0) && !txpr_send_ask(&s, 0, 5001, 0) && txpr_send_in(&s, 5010, 1, 0) == 0, "0 takes it back");
+    CHECK(txpr_send_ask(&s, 115000, 5000, 0) && txpr_send_in(&s, 5010, 0, 1) == 0 && txpr_send_in(&s, 5020, 1, 0) == 0, "another key: gone");
+    CHECK(txpr_send_ask(&s, 115000, 5000, 0) && txpr_send_in(&s, 6501, 1, 0) == 0, "1.5 s with no key-up: gone");
+    CHECK(txpr_send_ask(&s, 115000, 0xffffff00u, 0) && txpr_send_in(&s, 0x100u, 1, 0) == 115000, "across the ms counter's wrap");
+}
+
 int main(void)
 {
+    test_no_power();
+    test_long_timer();
+    test_send_limit();
     test_q10();
     test_tune_out();
     test_step_watts();

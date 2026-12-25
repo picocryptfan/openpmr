@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
-# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-boot]   (default: both)
+# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-devbias|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
 # pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
@@ -20,6 +20,8 @@
 # firmware-pmr171-unknown: the test-only image of test row A9: firmware-pmr171's flags and -DPMR171_TEST_UNKNOWN_BOARD, so
 # the board check (firmware/rfpath/rfp_board.c) finds no board whatever the radio is, and all else is the release's code:
 # receive only. Its version is "unknown-board-<commit>"; the update tools and the release scripts refuse the file.
+# firmware-pmr171-devbias: the bench image of bias-offset: firmware-pmr171's flags and -DPMR171_DEV_BIAS, which adds the
+# settings row "10 and 17 m bias". Its version is "dev-bias-<commit>"; the release scripts refuse the file.
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -239,8 +241,8 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
 }
 
 case $what in
-  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown) ;;
-  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown]"; exit 2 ;;
+  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-devbias) ;;
+  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-devbias]"; exit 2 ;;
 esac
 rc=0
 case $what in
@@ -308,6 +310,18 @@ case $what in
   firmware-pmr171-crash)  # boot-rescue: start-up that ends in a fault or a hang on purpose, before the main loop
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_CRASH_AT=${PMR171_CRASH_AT:-0x14}${PMR171_CRASH_HANG:+ -DPMR171_CRASH_HANG}" firmware-pmr171-crash &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-crash.elf" --crash-test || rc=1 ;;
+  firmware-pmr171-devbias)  # bias-offset: the release's flags and the developer row for the bias on 10 and 17 m
+                   guardtest || rc=1
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_DEV_BIAS" firmware-pmr171-devbias &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" --dev-bias-test &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" &&
+                     "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" &&
+                     ft817guard &&
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171-devbias.elf" || rc=1
+                   if [ "$rc" -eq 0 ] && "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" >/dev/null; then
+                     echo "dev-bias refusal FAIL: the layout check passes it as a release"; rc=1
+                   fi ;;
   firmware-pmr171-unknown)  # test row A9: the release's flags, the board check forced to unknown
                    guardtest || rc=1
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_TEST_UNKNOWN_BOARD" firmware-pmr171-unknown &&

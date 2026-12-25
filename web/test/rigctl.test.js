@@ -47,6 +47,13 @@ test('state, a set that needs control, and meters with their age', async () => {
   assert.ok(typeof m.signal_dbm_x10 === 'number' && typeof m.swr_x100 === 'number' && m.age_ms >= 0 && m.age_ms < 1000);
 });
 
+test('watts-app: the watts set and what the power gives go to the server, from a radio that says them', async () => {
+  const d = await demo(), s = async more => { Object.assign(d.radio.state, more); const a = (await ask(d, { id: 9, op: 'state' })).answer; return [a.power_step, a.power_dw, a.drive_dw]; };
+  assert.deepEqual(await s({ power_step: 10, power_dw: 50, step_top: 30, step_fm_top: 25, rit_hz: 0, xit_hz: 0, drive_dw: 48, top_dw: 145 }), [10, 50, 48]);
+  assert.deepEqual(await s({ power_dw: 0, drive_dw: 32 }), [10, undefined, 32]);
+  assert.deepEqual(await s({ power_dw: 0, drive_dw: 0, top_dw: 0 }), [10, undefined, undefined]);
+});
+
 test('PTT keys through the session and waits for the radio', async () => {
   const d = await demo();
   assert.deepEqual(await ask(d, { id: 1, op: 'ptt', on: true }), { error: { why: 'control' } });

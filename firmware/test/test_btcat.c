@@ -12,6 +12,7 @@
 #include "kissport.h"
 #include "oproto.h"
 #include "rtsrule.h"
+#include "txprotect.h"   /* txpr_tot_s: the TX timer in the poll */
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -115,7 +116,8 @@ static volatile uint8_t tx_buf[BT_TX_SIZE];
 static volatile uint32_t tx_head, tx_tail;
 static uint8_t vol_now = 5, mic_now = 5, music_vol_now = 15, link_was;
 static uint8_t pmr171_bt_vol = 5, pmr171_bt_mic = 5, pmr171_bt_music_vol = 15;
-static const uint8_t pmr171_tot_timer = 0, pmr171_rfpath_model = 6;
+static const uint8_t pmr171_rfpath_model = 6;
+static uint8_t pmr171_tot_timer;
 static const bt_ops_t bops;
 #define ops bops                  /* the glue's names that this file has for the radio's own */
 #define keyed mic_on
@@ -750,8 +752,37 @@ static void t_ft817(void)
     CHECK(hits == 0 && bt_in == n && !mic_on, "FT-817 commands on Bluetooth reach nothing, allowed or not");
 }
 
+/* tx-timer-long: how long the mic's PTT stays keyed with the TX timer at v: a longer one never passes btmod's 3 min */
+static uint32_t mic_held(uint8_t v)
+{
+    static const uint8_t press[] = { 4, 0, 0 };
+    fresh();
+    pmr171_tot_timer = v;
+    started = 0;
+    pass();                             /* the glue's own start, which reads the timer */
+    line("+SPP_CONNECTED");
+    frame(CAT_SET_FREQ, F, 8); answer(1);
+    bytes(press, 3);
+    CHECK(mic_on, "TX timer %u: the mic didn't key", v);
+    const uint32_t t0 = now;
+    while (mic_on && now - t0 < 700000u) { now += 100; pass(); }
+    pmr171_tot_timer = 0;
+    fresh();
+    return now - 1000u - t0;            /* fresh() lets a second go by */
+}
+static void t_mic_timer(void)
+{
+    static const struct { uint8_t v; uint32_t s; } c[] = { { 40, 40 }, { TXPR_TOT_MAX, 60 }, { TXPR_TOT_2MIN, 120 }, { TXPR_TOT_3MIN, 180 },
+                                                           { TXPR_TOT_5MIN, 180 }, { TXPR_TOT_10MIN, 180 }, { TXPR_TOT_OFF, 180 } };
+    for (unsigned i = 0; i < sizeof c / sizeof c[0]; i++) {
+        const uint32_t ms = mic_held(c[i].v);
+        CHECK(ms >= c[i].s * 1000u && ms <= c[i].s * 1000u + 200u, "TX timer %u: the mic keyed %u ms, not %u s", c[i].v, (unsigned)ms, (unsigned)c[i].s);
+    }
+}
+
 int main(void)
 {
+    t_mic_timer();
     t_ask(); t_words(); t_refuse(); t_kiss(); t_kiss_settings(); t_kiss_left(); t_lines(); t_behind(); t_stop(); t_other_ports(); t_kinds(); t_ft817(); t_errors();
     printf("btcat: %d checks, %d failed\n", checks, fails);
     return fails != 0;

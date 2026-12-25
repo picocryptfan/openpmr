@@ -80,6 +80,10 @@ eepromcal_status_t eepromcal_check_board(const uint8_t *img, size_t len, uint8_t
  * model 0-7, or EEPROMCAL_MODEL_NONE for a failed or short read (len too small), a
  * bad header (the type or in-use byte eepromcal_check refuses) or a value above 7. */
 uint8_t eepromcal_saved_model(const uint8_t *img, size_t len);
+/* Stock mode's read (the serial update to a stock file, serupd.h): eepromcal_saved_model, except that a blank
+ * type byte with byte 1 in use passes by eepromcal_check_board's rule, on the board (model, variant) start-up
+ * identifies with no saved model: the test unit's ff 00 on a PMR-171 {6, 2}. Any other board: NONE. */
+uint8_t eepromcal_saved_model_board(const uint8_t *img, size_t len, uint8_t model, uint8_t variant);
 
 /* UHSDR's id for a stock id: the same id, except that the power ids 97-113 and
  * 115-131 go through the stock's band slots to UHSDR's band order. 0: none. */
@@ -175,7 +179,8 @@ uint8_t eepromcal_band_index(uint8_t model, uint8_t variant, uint8_t plan, uint3
 /* The band index the key-up's TX values come from (the drive's level and trim, the HF power row,
  * the move check): the band freq_hz is in; below 60 MHz in no band, the nearest band of the plan
  * (by its edge; the lower one on a tie), and *other (when not NULL) the band on the other side,
- * else EEPROMCAL_NO_BAND. From 60 MHz, eepromcal_band_index's. */
+ * else EEPROMCAL_NO_BAND. From 60 MHz, eepromcal_band_index's, but for 70-70.5 MHz on ITU 1: the ALL list's
+ * slot, *other the ITU 2 list's (band-4m). */
 uint8_t eepromcal_band_index_tx(uint8_t model, uint8_t variant, uint8_t plan, uint32_t freq_hz, uint8_t *other);
 /* The band's trims; EEPROMCAL_TRIM_X1 for an index with no slot (17 too). */
 uint16_t eepromcal_fwd_trim(const eepromcal_bands_t *b, uint8_t band_index);

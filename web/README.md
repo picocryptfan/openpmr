@@ -106,6 +106,8 @@ Safari, any browser on iPhone or iPad, and Firefox on Android have no Web Serial
 - `demo.js`: the demo radio in the page, with made-up signals.
 - `app.js`: the page's main code: connect, state, spectrum, PTT, memories, channels and CW.
 - `memories.js`: memories: reading, editing, CSV in our columns and CHIRP's.
+- `world-channels.js`: the world's channel lists by area and type, made by `tools/worldchan/gen.py`.
+- `world.js`, `world-ui.js`: those lists on the Channels page: the ticks, the search and adding to empty places.
 - `channels.js`: channels: range reads, edits in a working copy, bulk edits, sort, filter and the backup file.
 - `settings.js`: the Settings and Panel views' logic: the radio's menu, steps and sets, search, backup, keys.
 - `settings-ui.js`: the Settings and Front panel views on the page.

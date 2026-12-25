@@ -25,11 +25,11 @@ enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } ts;
 
 /* the checks, in the chain's order */
-enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_FMHI, S_CPL,
+enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_FMHI, S_FMIQ, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
 static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy",
-    "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "FM high", "coupling (59)", "switch", "hop", "crypt" };
+    "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
 static int drops, notes, protect_asked;
 static uint8_t noted;
@@ -51,6 +51,7 @@ static int Pmr171TxCarrier_Faulted(void) { return on[S_FAULT]; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return on[S_IF]; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return on[S_VU]; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return on[S_FMHI]; }
+static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return on[S_FMIQ]; }
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return !on[S_CPL]; }
 static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return on[S_SWITCH] ? TXPR_TX_PATH_UNKNOWN : 0; }
 static int Pmr171Hop_TxRefuse(void) { return on[S_HOP]; }
@@ -60,7 +61,9 @@ static const char *fdv_why;      /* why it can't open */
 static const char *Pmr171Fdv700_Why(void) { return fdv_why; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
-static int Pmr171Fault_TxHeld(void) { return on[S_RESCUE]; }   /* boot-rescue: no TX until that start has finished */
+enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2 };   /* pmr171_fault.h's */
+static int held_by = PMR171_HELD_RESCUE;
+static int Pmr171Fault_TxHeld(void) { return on[S_RESCUE] ? held_by : 0; }   /* boot-rescue: no TX until that start has finished */
 static int Pmr171ChanUi_TxOff(void) { return on[S_CHAN]; }   /* chan-txoff: the channel in use has its TX row off, PTT kept */
 #define pmr171_cw_practice (on[S_PRACTICE])   /* dead-settings: CW practice (TRAINING) refuses after the policy, PTT kept */
 
@@ -98,6 +101,7 @@ static uint8_t reason_of(int s)
     case S_IF:      return TXR_TX_IF_UNKNOWN;
     case S_VU:      return TXR_VU_UNKNOWN;
     case S_FMHI:    return TXR_FM_HI_UNKNOWN;
+    case S_FMIQ:    return TXR_FM_IQ_UNKNOWN;
     case S_CPL:     return TXR_PWR_CAL_UNKNOWN;
     case S_SWITCH:  return txr_from_txpr(TXPR_TX_PATH_UNKNOWN);
     case S_HOP:     return TXR_HOP;
@@ -130,6 +134,9 @@ int main(void)
     bool pa;
     int pairs = 0;
     CHECK(run(-1, -1, DEMOD_DIGI, &pa) && !pa && notes == 0 && ts.ptt_req && drops == 0 && protect_asked == 1);
+    held_by = PMR171_HELD_IMAGE;                            /* join-6: the firmware's end missing: its own reason */
+    CHECK(!run(S_RESCUE, -1, DEMOD_USB, &pa) && notes == 1 && noted == TXR_IMAGE_CUT && !ts.ptt_req && drops == 1);
+    held_by = PMR171_HELD_RESCUE;
     for (int a = 0; a < S_N; a++) {                         /* each check alone */
         const bool ok = run(a, -1, DEMOD_DIGI, &pa);
         if (ok || notes != 1 || noted != expect(a, -1))

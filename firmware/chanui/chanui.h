@@ -40,6 +40,10 @@
 #define CHANUI_EXT_POWER   2u     /* 0 as the VFO, 1 minimal .. 5 full (UHSDR's levels) */
 #define CHANUI_EXT_STEP    5u     /* 0 byte 2's level, 1..CHANUI_STEPS (chan-steps-2)  */
 #define CHANUI_STEPS       OPROTO_CHAN_STEP_MAX   /* 30, PMR171_POWER_STEPS in the fork  */
+/* watts-power: byte 5's top bit marks watts, 46 figures (wattset_chan_dw; the glue asserts the two agree), with byte 2 a
+ * level at or under them, never 0: an older build finds byte 5 past its top and reads byte 2, so less. */
+#define CHANUI_WATTS_BIT   0x80u
+#define CHANUI_WATTS_N     46u
 #define CHANUI_EXT_DCS     3u     /* 0 none, 1..OPROTO_DCS_CODES: oproto_dcs[n - 1]   */
 #define CHANUI_EXT_DCS_INV 4u     /* bit 0: inverted (I), else normal (N)              */
 #define CHANUI_POWERS      5u
@@ -72,7 +76,8 @@ enum chanui_item { CUI_I_TXTONE = 0, CUI_I_RXTONE, CUI_I_DCS, CUI_I_OFFSET, CUI_
 enum chanui_colour { CUI_C_NORMAL = 0, CUI_C_PICK, CUI_C_SCAN };
 
 /* The VFO as the glue read it on entering channel mode; modes as the record's (CAT modes). */
-struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power, step; };
+struct chanui_vfo { uint32_t rx_hz, tx_hz; uint8_t mode, tx_tone, rx_tone; uint16_t filter; uint8_t power, step;
+                    uint8_t watts; };   /* watts-power: byte 5 for watts, `power` the level under them; 0: the step */
 /* filter: UHSDR's filter path (0 the mode's); power: 0 as the VFO, 1 minimal .. 5 full; step: the VFO's
  * power step 1..30 on a radio in steps (stored as is), else 0 (the step stored is the level's). */
 #define CHANUI_ON_NONE 0xFFFFu
@@ -164,10 +169,21 @@ void chanui_name_done(const struct chanui_name *n, char out[CHAN_NAME_LEN]);
 int  chanui_store_vfo(uint16_t idx, const struct chanui_vfo *v, const char name[CHAN_NAME_LEN]);
 int  chanui_edit(uint16_t idx, uint8_t item, int delta);                  /* 0, -1, CHAN_NOT_STORED */
 uint8_t chanui_ext_power(uint16_t idx);                                   /* 0 as the VFO, 1..5 */
-uint8_t chanui_ext_step(uint16_t idx);                                    /* 0 as the VFO, 1..25 */
+uint8_t chanui_ext_step(uint16_t idx);                                    /* 0 as the VFO, 1..30; watts: the level's step */
+/* watts-app: the figures behind byte 5, from the glue (this module has no power table). byte_of: a channel's byte for dw
+ * (0.1 W) and the level under it, 0 for none; dw_of: the byte's figure. NULLs: no watts on this radio. */
+void     chanui_watts_set(uint8_t (*byte_of)(uint16_t dw, uint8_t *level), uint16_t (*dw_of)(uint8_t byte));
+bool     chanui_watts_on(void);
+uint16_t chanui_ext_dw(uint16_t idx);                                     /* a channel's watts, 0.1 W; 0 by step */
+/* CHAN_SET's power. step: -1 not sent, else 0..30; dw: -1 not sent, 0 by step, else watts. Both sent: the watts only with the
+ * step this radio keeps beside them, or both as the channel has them; else the step, which an older app changed without
+ * knowing the watts it sent back. As chanui_ext_next: 1 e is to be written, 0 no change, -1 refused. */
+int      chanui_ext_power_next(uint16_t idx, bool fresh, int step, int dw, uint8_t e[CHAN_EXT_SIZE]);
+uint8_t chanui_ext_watts(uint16_t idx);                                   /* watts-power: byte 5 when it is watts, else 0 */
 int     chanui_set_step(uint16_t idx, uint8_t step);                      /* 0 stored; -1 not in use or step > 25 */
 /* chan-steps-3: a channel set over the link. fresh (the slot wasn't in use) starts the extension clean, as
- * the radio's own save does; step 0..25 is stored, -1 keeps the step. Written only when it changes. */
+ * the radio's own save does; step 0..30 is stored, -1 keeps the power. watts-power: on a
+ * channel in watts the step CHAN tells for it, sent back, keeps the watts. Written only when it changes. */
 int     chanui_link_ext(uint16_t idx, bool fresh, int step);
 /* chan-capacity: the ext chanui_link_ext would store, in e: 1 changed, 0 the same, -1 a step
  * out of range. Writes nothing and doesn't check the channel is in use (the caller's record
@@ -178,6 +194,13 @@ int     chanui_ext_next(uint16_t idx, bool fresh, int step, uint8_t e[CHAN_EXT_S
  * full 25; power-steps-3), the screen shows that step, and a turn skips 2 (1 W, the same step as 1).
  * Other models keep UHSDR's names. */
 void    chanui_power_steps(bool on);
+/* watts-screen: the glue's, for a channel on tx_hz in rx_mode (a CAT_M_*). turn: watts (byte 5 when it is watts, else 0)
+ * or step moved delta stops: the new byte 5, 0 as the VFO, CHANUI_IN_STEPS where the power is set in steps; *under the
+ * step at or under it. text: its words, NULL as a step. The weak ones here are in steps. */
+#define CHANUI_IN_STEPS 0xFFu
+uint8_t chanui_watts_turn(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, int delta, uint8_t *under);
+const char *chanui_watts_text(uint32_t tx_hz, uint8_t rx_mode, uint8_t watts, uint8_t step, char *b, size_t n);
+const char *chanui_watts_why(uint32_t tx_hz);   /* why a step is shown, said after it ("not measured"); NULL: nothing */
 void    chanui_step_tops(uint8_t top, uint8_t fm_top);   /* steps-30-fix: the programmer's top outside FM and in FM, 25 until set */
 bool    chanui_power_steps_on(void);
 uint8_t chanui_power_step(uint8_t p);                                     /* 0 for 0 (as the VFO) */

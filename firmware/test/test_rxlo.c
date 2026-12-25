@@ -17,7 +17,7 @@ static int fails, checks;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 typedef enum { OSC_OK, OSC_TUNE_LIMITED, OSC_TUNE_IMPOSSIBLE, OSC_COMM_ERROR, OSC_ERROR_VERIFY } Oscillator_ResultCodes_t;
-enum { TX_DISABLE_OUTOFRANGE = 2, TXP_OK = 0, TXR_CHAN_TX_OFF, TXR_SPUR };
+enum { TX_DISABLE_OUTOFRANGE = 2, TXP_OK = 0, TXR_CHAN_TX_OFF, TXR_SPUR, TXR_FM_PATH_MOVE };
 typedef int txp_result_t;
 static struct {
     uint8_t dmod_mode, digital_mode, txrx_mode;
@@ -48,6 +48,7 @@ static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (vo
 static bool Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return false; }
 static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return false; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }
+static int Pmr171TxCarrier_PathMoved(uint32_t hz) { (void)hz; return 0; }   /* fix-318-3 */
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static void Pmr171ChanUi_MoveTaken(uint32_t hz, uint8_t t, uint8_t b) { (void)hz; (void)t; (void)b; }
 static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; }

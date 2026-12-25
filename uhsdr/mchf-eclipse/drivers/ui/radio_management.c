@@ -403,11 +403,8 @@ bool RadioManagement_SetPowerStep(uint8_t step)
         return false;
     }
     const uint8_t top = RadioManagement_PowerStepTop();   /* steps-30-fix (L3): 25 where 26-30 add no drive */
-    /* fix-364: kept as asked, the tuner's floor only on the step in use (PowerStepUse), so each band has its own. The step
-     * in use set back by a program that read it in STATE: the kept step under it stays */
-    const uint8_t set = RadioManagement_PowerStepSet();
-    uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
-    if (set < st && RadioManagement_PowerStepUse(set) == st) st = set;
+    const uint8_t st = step < 1u ? 1u : top != 0u && step > top ? top : step;
+    Pmr171EepromCal_StepForm();   /* watts-power: a step set last wins over watts */
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - st));
     return true;
 #else
@@ -450,6 +447,16 @@ uint8_t RadioManagement_PowerStepShown(void)
     const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());   /* tuner-floor: raised to the floor */
     const uint8_t top = RadioManagement_PowerStepTop();
     return (set != 0 && top != 0 && set > top) ? top : set;
+}
+
+/* watts-screen: the step the PA's heat or a step-down holds the power to while keyed, 0 none */
+uint8_t RadioManagement_PowerCap(void)
+{
+#ifdef PMR171_BOARD
+    return ts.txrx_mode == TRX_MODE_TX ? pmr171_cap_now : 0u;
+#else
+    return 0;
+#endif
 }
 
 uint8_t RadioManagement_PowerStep(void)
@@ -1194,6 +1201,10 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             {
                 Pmr171TxRefuse_Note(TXR_SPUR);
             }
+            else if (off_band && Pmr171TxCarrier_PathMoved(dial_freq))
+            {
+                Pmr171TxRefuse_Note(TXR_FM_PATH_MOVE); // fix-318-3: FM across the direct-FM edge: 67 to the links, its text on screen
+            }
 #ifdef PMR171_CAT
             CatDriver_DropPtt(); // a CAT program's key-up ends too; its next PTT on meets the TX check
             if (txp != TXP_OK)
@@ -1828,14 +1839,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = TXR_PRACTICE;
         }
-        else if (Pmr171Fault_TxHeld()) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished
+        else if (Pmr171Fault_TxHeld()) // boot-rescue: the rescue started the radio by itself: no TX until this start has finished; join-6: or the image isn't whole
         {
             tx_ok = false;
             ts.ptt_req = false; // no key held from before keys when the hold ends
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_RESCUE_START;
+            why = Pmr171Fault_TxHeld() == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : TXR_RESCUE_START;
         }
         else if (Pmr171ChanUi_TxOff()) // chan-txoff: the channel in use has its TX row off (the channel programmer)
         {
@@ -1878,7 +1889,7 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
         }
-        else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from 17 MHz, a BK4819 direct value not known: its own reason
+        else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known: its own reason
         {
             tx_ok = false;
             ts.ptt_req = false;
@@ -1886,6 +1897,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
 #endif
             why = TXR_FM_HI_UNKNOWN; // 58
+        }
+        else if (Pmr171TxCarrier_FmIqRefused(tune_new)) // fix-318-4 (review-318 low 3): FM on the IF path, the board's I/Q row not known (A 1, A 3): its own reason
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_FM_IQ_UNKNOWN; // 68
         }
         else if (!Pmr171EepromCal_CouplingHeld(tune_new)) // tx-vu-2: the meter's coupling factor not the unit's own (not in its chip, or above 60 MHz): its own reason
         {

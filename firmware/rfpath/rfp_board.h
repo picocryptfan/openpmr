@@ -66,6 +66,10 @@ extern const size_t          rfp_board_row_count;
  * a failed or out-of-range read, a needed expander silent, NULL inputs): 0, *out unknown. */
 int rfp_board_identify(const rfp_board_inputs_t *in, rfp_board_t *out);
 int rfp_board_known(const rfp_board_t *b);
+/* Stock mode's model (the serial update, review-331-2): 1 only when the stock's saved model was read (0-7)
+ * and names the one row the variant and expanders match; *out that row. Never from the owner's answer to
+ * the start-up question, never from an unread saved model: otherwise 0, *out unknown. */
+int rfp_board_saved_match(const rfp_board_inputs_t *in, rfp_board_t *out);
 /* The model's name for a known board, NULL for an unknown one. */
 const char *rfp_board_name(const rfp_board_t *b);
 /* About's board line (known issue 25): the matched row's name and variant A, as

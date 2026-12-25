@@ -38,6 +38,14 @@ const txp_range_t txp_hw_bound[] = {
     { M(16),         M(30) - 1u,    "16-30 MHz" },
     /* Entry 45-108 MHz: filter 50-70 (clean 35-70); relays 30-70. */
     { M(45),         M(54),         "45-54 MHz" },
+#if TXP_4M_TX
+    /* Entry 45-108 MHz again: filter 50-70, its label's top at this row's
+     * start (docs/reports/band-4m.md).  From 70 MHz the relays are on setting
+     * 7 (table A above 1) or still on 6 (A 1), both with their next switch
+     * point at 108 MHz, so the second harmonic (140 MHz) is above it.  The
+     * stock's own 70 MHz slots: 70-74 MHz (ITU 2 list), 50-74 (ALL, AIR). */
+    { M(70),         K(70500),      "70-70.5 MHz" },
+#endif
     /* Entry 108-219 MHz: filter 131-200 (clean 108-200); the stock's VHF/UHF
      * PA band slot starts at 118 MHz, expander 2 selects the VHF side up to
      * 174 MHz.  The owner's widening from 144-148 (30 Nov 2026). */
@@ -64,6 +72,9 @@ const txp_path_t txp_hw_path[] = {
     { E(4),          E(3) | E(4),   TXP_PA_HF },   /* 9.0-15.3  */
     { E(5) | E(6),   E(4) | E(5),   TXP_PA_HF },   /* 16-30     */
     { E(7),          E(6),          TXP_PA_HF },   /* 45-54     */
+#if TXP_4M_TX
+    { E(7),          E(6) | E(7),   TXP_PA_HF },   /* 70-70.5   */
+#endif
     { E(8),          0,             TXP_PA_VU },   /* 118-174   */
     { E(11),         0,             TXP_PA_VU },   /* 330-480   */
 };
@@ -132,6 +143,7 @@ static const txp_range_t itu1[] = {
     { K(7000),  K(7200),  "40 m" },
     HF_30_10,
     { M(50),    M(52),    "6 m" },      /* WRC-19 allocation, 50-52 MHz */
+    { M(70),    K(70500), "4 m" },      /* IARU Region 1 VHF Handbook 10.03, 70.0-70.5 MHz band plan */
     { M(144),   M(146),   "2 m" },
     { M(430),   M(440),   "70 cm" },
 };

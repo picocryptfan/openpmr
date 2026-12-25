@@ -5,6 +5,9 @@
  * two calls. The same rows run in all three modes: what a CW run stops on, an RTTY or PSK31 one stops on. */
 #include <stdio.h>
 #include <string.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "oproto.h"

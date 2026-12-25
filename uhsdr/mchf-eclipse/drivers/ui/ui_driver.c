@@ -7528,6 +7528,13 @@ static void UiAction_ChangeDemodModeToAlternativeMode()
 
 void UiAction_ChangePowerLevel()
 {
+#ifdef PMR171_BOARD
+    if (Pmr171UiKeys_PowerKey())   // watts-screen: in watts, by the knob's stops
+    {
+        UiDriver_DisplayPowerLevel();
+        return;
+    }
+#endif
     uint8_t pl = ts.power_level;
     uint8_t first = 0;
 #ifdef PMR171_BOARD
@@ -7540,18 +7547,17 @@ void UiAction_ChangePowerLevel()
 #endif
     uint8_t last = RadioManagement_PowerLevelMin();
 #ifdef PMR171_BOARD
-    const uint8_t fl = Pmr171Tuner_PowerFloor();   // tuner-floor: wraps at the tuner's lowest step
-    if (top != 0 && fl != 0 && fl <= top)
-    {
-        last = (uint8_t)(PMR171_POWER_STEPS - fl);
-        if (pl > last) pl = last;   // a kept step under the floor is in use as the floor
-    }
+    const uint8_t fl = Pmr171Tuner_PowerFloor();   // watts-screen: an older build's step is in use as the tuner's lowest: on from there
+    if (top != 0 && fl != 0 && fl <= top && pl > PMR171_POWER_STEPS - fl) pl = (uint8_t)(PMR171_POWER_STEPS - fl);
 #endif
     incr_wrap_uint8(&pl,first,last);   // power-steps: the PMR-171's 30 steps
 #ifdef PMR171_BOARD
-    if (pl == last) pl = RadioManagement_PowerLevelMin();   // fix-364: "the lowest" kept, each band's own
+    Pmr171EepromCal_StepForm();   // watts-power: a step set last wins over watts
 #endif
 	UiDriver_HandlePowerLevelChange(ts.band_effective, pl);
+#ifdef PMR171_BOARD
+    Pmr171UiKeys_PowerNote();
+#endif
 
 }
 

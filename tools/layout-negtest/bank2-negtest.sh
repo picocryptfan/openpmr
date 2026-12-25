@@ -9,19 +9,20 @@ trap 'rm -rf "${tmp:?}"' EXIT
 CC=arm-none-eabi-gcc
 command -v $CC >/dev/null || { echo "bank2 negtest: $CC not found"; exit 2; }
 fails=0
+# CASE@9: a copy of the check with sectors 10-11 closed (PAST_9=0), as up to 1.0-beta1-test.15; every other case the check as it is
+mkdir "$tmp/closed" && cp "$here/.."/check-{bank2ptr,romtab}.py "$tmp/closed/" && sed 's/^PAST_9=1$/PAST_9=0/' "$chk" >"$tmp/closed/check.sh" && chmod +x "$tmp/closed/check.sh" || exit 2
+[ "$(grep -c '^PAST_9=1$' "$chk") $(grep -c '^PAST_9=0$' "$tmp/closed/check.sh")" = "1 1" ] || { echo "bank2 negtest: PAST_9 is not 1 in the check"; exit 2; }
 # case <define or -> <expected FAIL text or -> <texts that must be absent, |-separated> [allowlist]
 printf '# empty\n' >"$tmp/allow-none.txt"; printf 'Cold   # the test\n' >"$tmp/allow-cold.txt"
 one() {
-  local d=${1%%@*} past=0 want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
-  [ "$d" = "$1" ] || past=1                       # CASE@10: sectors 10-11 open (PAST_9)
+  local d=${1%%@*} use=$chk want=$2 not=$3 allow=${4:-$tmp/allow-none.txt} e="$tmp/${1#-}.elf" out
+  [ "$d" = "$1" ] || use=$tmp/closed/check.sh
   [ "$d" = - ] && d= e="$tmp/plus.elf"
   $CC -mcpu=cortex-m7 -mthumb -O2 -nostdlib -nostartfiles ${d:+-D$d} "$here/bank2.c" -o "$e" ${EB2:+-Wl,--defsym=_ebank2=$EB2} \
     -Wl,-e,Reset_Handler -Wl,-Ttext=0x08020000 -Wl,-Tbss=0x24000000 -Wl,-Tdata=0x24010000 \
     -Wl,--section-start=.bank2_ro.t=0x08100000 -Wl,--section-start=.bank2_code=0x08110000 -Wl,--section-start=.bank2_text=0x08120000 \
     -Wl,--section-start=.s10=0x08140000 -Wl,--section-start=.s12=0x08180000 2>"$tmp/cc.txt" || { echo "FAIL ${d:-positive}: no ELF: $(head -2 "$tmp/cc.txt")"; fails=$((fails + 1)); return; }
-  out=$(BANK2_PAST_9=$past BANK2_ALLOW=$allow "$chk" "$e" 2>&1)
-  if grep -q 'opened by BANK2_PAST_9=1 in the environment' <<<"$out"; then [ $past = 1 ]; else [ $past = 0 ]; fi ||
-    { echo "FAIL ${d:-positive}: the line about BANK2_PAST_9"; fails=$((fails + 1)); return; }
+  out=$(BANK2_ALLOW=$allow "$use" "$e" 2>&1)
   if [ -z "${EB2:-}" ] && [ "$want" = - ] && ! grep -q "layout FAIL: no _ebank2" <<<"$out"; then
     echo "FAIL ${d:-positive}: no word on a missing _ebank2"; fails=$((fails + 1)); return
   fi
@@ -39,7 +40,7 @@ end=$(arm-none-eabi-objdump -h "$tmp/plus.elf" | awk '$2 == ".bank2_text" { prin
 end=$(printf '0x%08x' $((0x08120000 + 0x$end)))
 EB2=$end one - - "_ebank2"
 EB2=0x08120000 one - "_ebank2 is 0x08120000, but the image ends at $end" "interrupt"
-EB2=$end one SECTOR10@10 "_ebank2 is $end, but the image ends at 0x08140010" "interrupt"
+EB2=$end one SECTOR10 "_ebank2 is $end, but the image ends at 0x08140010" "interrupt"
 one ISR_READ "a bank-2 read reachable from an interrupt: TIM2_IRQHandler > Reader" "store write"
 one ISR_PTR "an interrupt reaches bank 2 through a pointer: PendSV_Handler, by book, which holds the address of tab" "reachable|store|address taken"
 one ISR_PTR2 "an interrupt reaches bank 2 through a pointer: PendSV_Handler, by cur2, by set2, which holds the address of tab" "reachable|store|address taken"
@@ -48,15 +49,15 @@ one ISR_FWRITE "an interrupt reaches bank 2 through a pointer: PendSV_Handler > 
 one MAIN_PTR - "bank 2|bank-2|interrupt"
 one ISR_WRITE "a store write reachable from an interrupt: EXTI0_IRQHandler > Saver > Flash_Erase" "bank-2 read"
 one CODE_B2 "code in bank 2 (sectors 8-11): .bank2_code In_Bank2" "interrupt"
-one SECTOR10@10 - "section .* outside|interrupt|B free in bank 2"
-one SECTOR10 "B free in bank 2 up to 0x0813ffff (the image ends at 0x08140010), under 4096" "section .* outside|interrupt"
+one SECTOR10 - "section .* outside|interrupt|B free in bank 2"
+one SECTOR10@9 "B free in bank 2 up to 0x0813ffff (the image ends at 0x08140010), under 4096" "section .* outside|interrupt"
 one SECTOR12 "section .s12 0x08180000-0x0818000f outside" "interrupt"
-one BIG "B free in bank 1 (image ends at 0x080f.*, under 24576" "interrupt|bank 2"
-one FLOOR - "free in bank 1|interrupt|bank 2"
-one FLOOR@10 "B free in bank 1 (image ends at 0x080f.*, under 65536" "interrupt|bank 2"
-one B2_BIG@10 "B free in bank 2 up to 0x0817ffff (the image ends at 0x0817f" "interrupt|free in bank 1"
-one B2_ROOM@10 - "free in bank 2|interrupt|free in bank 1"
-one B2_ROOM "B free in bank 2 up to 0x0813ffff" "interrupt|free in bank 1"
+one BIG@9 "B free in bank 1 (image ends at 0x080f.*, under 24576" "interrupt|bank 2"
+one FLOOR@9 - "free in bank 1|interrupt|bank 2"
+one FLOOR "B free in bank 1 (image ends at 0x080f.*, under 65536" "interrupt|bank 2"
+one B2_BIG "B free in bank 2 up to 0x0817ffff (the image ends at 0x0817f" "interrupt|free in bank 1"
+one B2_ROOM - "free in bank 2|interrupt|free in bank 1"
+one B2_ROOM@9 "B free in bank 2 up to 0x0813ffff" "interrupt|free in bank 1"
 one ISR_CODE "bank-2 code reachable from an interrupt: TIM3_IRQHandler > Helper > Cold" "store|address"
 one ISR_DMA "bank-2 code reachable from an interrupt: SAI_DMARxHalfCplt > Helper > Cold" "store|address"
 one ADDR_CODE "address taken off allow-none.txt: Cold in Hooker" "interrupt|store"

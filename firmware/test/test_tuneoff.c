@@ -351,14 +351,14 @@ static void mid_tick(void)
  * step a key-up would use now, the user's levels back at the end; what the screen says */
 static void sweep_power(void)
 {
-    const uint8_t t40 = tun_tune_step(tn.lay, 7100000u);
+    const uint8_t t40 = tun_tune_step(tn.lay, 2, 0, 7100000u);
     const struct { uint8_t own, watt; float up; int held; uint8_t top; bool reads; const char *said; bool low; uint16_t dw; } c[] = {
         { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
         { 25, 50, 1.1f, 0,  t40, false, "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },
         { 5,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
         { 6,  50, 1.4f, 0,  6,   false, "To step 6, SWR trip 10: MENU stops", 1, 0 },    /* the operator's own, Low power on */
         { 1,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 1, 0 },
-        { 25, 4,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.3 W */
+        { 25, 3,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.0 W */
         { 25, 50, 1.4f, 25, 5,   false, "To step 5, SWR trip 10: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
         { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* not in steps */
         { 25, 50, 1.4f, 0,  7,   false, "To step 7, SWR trip 10: MENU stops", 1, 11 },   /* 1.1 W set, the kept step higher */
@@ -395,8 +395,9 @@ static void sweep_power(void)
     static const struct { uint32_t lo, hi; uint8_t range; const char *said; } b[] = {
         { 1800000u, 2000000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },   { 3500000u, 3800000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
         { 7000000u, 7200000u, 0, "Up to 4 W, SWR trip 10: MENU stops" },   { 14000000u, 14350000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
-        { 18068000u, 18168000u, 0, "Up to 6 W, SWR trip 10: MENU stops" }, { 10100000u, 10150000u, 0, "Live sweep, lowest power: MENU stops" },
-        { 14000000u, 14350000u, 1, "To step 14, SWR trip 10: MENU stops" },
+        { 18068000u, 18168000u, 0, "Up to 5 W, SWR trip 10: MENU stops" }, { 10100000u, 10150000u, 0, "Live sweep, lowest power: MENU stops" },
+        /* tune-range: power range 1 has its own steps, none on 20 m */
+        { 14000000u, 14350000u, 1, "Live sweep, lowest power: MENU stops" }, { 7000000u, 7200000u, 1, "To step 13, SWR trip 10: MENU stops" },
     };
     for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++) {
         clean();
@@ -502,7 +503,7 @@ static void sweep_10_6(void)
             static tun_layout_t lay;
             const tun_layout_t *const real = tn.lay;
             lay = *real;
-            if (given) lay.tune_step[tun_band(b[i].lo)] = 8;
+            if (given) lay.tune[0].step[tun_band(b[i].lo)] = 8;
             tn.lay = &lay;
             level_min = 29; step_kept = 25; ts.power_level = 0; load_swr = 1.5f; top_level = 29;
             watts = 0.01f; a_step = 1.8f;

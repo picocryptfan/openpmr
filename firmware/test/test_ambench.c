@@ -52,8 +52,6 @@ static void Pmr171Afx_TxRest(void) { eq_clears++; }
 static void UsbdAudio_TxRest(void) {}
 static void TxProcessor_LimiterClear(void) {}
 static float32_t fm_hpf_prev_a, fm_hpf_prev_b;
-#define FM_LPF_STAGES 3
-static struct { float32_t *pState; } fm_lpf = { (float32_t [4 * FM_LPF_STAGES]) { 0 } };
 static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { (void)i; (void)q; (void)n; (void)hz; }   /* only turns I and Q */
 #define pow10f(x) powf(10.0f, (x))
 static void arm_scale_f32(const float32_t *a, float32_t k, float32_t *b, uint32_t n) { for (uint32_t i = 0; i < n; i++) b[i] = a[i] * k; }
@@ -112,14 +110,20 @@ static int board_known = 1;
 static struct { uint8_t model, a; } pmr171_board = { EEPROMCAL_MODEL_PMR171, 2u };
 static struct { uint8_t ok, range; } pmr171_txcal = { 1u, 1u };
 static uint8_t band_now = 5;
+static uint32_t dial_now = 14200000u;
+/* 6 m as it will be once measured: a slot with a table (20 m's), which 4 m shares and must not read */
+static uint8_t six_slot(uint8_t slot, uint32_t hz) { return slot == 5u && hz >= 60000000u ? PWRTAB_SLOT_4M : pwrtab_watts_slot(slot, hz); }
+#define pwrtab_watts_slot six_slot
 static float volts_now = 12.0f, factor25 = 0.303f;
-static uint32_t Pmr171Meters_Supply10mv(void) { return (uint32_t)(volts_now * 100.0f + 0.5f); }
-static uint32_t RadioManagement_GetTXDialFrequency(void) { return 14200000u; }
+static float Pmr171Meters_RxVolts(void) { static float v; if (ts.txrx_mode == TRX_MODE_RX) v = volts_now; return v; }   /* rxvolts.h */
+static uint32_t RadioManagement_GetTXDialFrequency(void) { return dial_now; }
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *f) { (void)hz; *f = factor25 * (float)step / 25.0f; return factor25 > 0 ? 1 : -1; }
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)hz; (void)o; return band_now; }
 static int builds;
 static int counted_build(amlin_map_t *m, wattstab_key_t k, float v, float p) { builds++; return amlin_map_build(m, k, v, p); }
 #define amlin_map_build counted_build
+#define FM_LPF_STAGES 3
+static struct { float32_t *pState; } fm_lpf = { (float32_t [4 * FM_LPF_STAGES]) { 0 } };
 #include AMB_GLUE
 #include AMB_MOD
 
@@ -375,6 +379,11 @@ static void test_glue(void)
     board_known = 1; pmr171_txcal.ok = 1u; pmr171_board.a = 2u;
     factor25 = 0; set_drive(5, 12.0, 20); factor25 = .303f;
     CHECK(memcmp(&am_map[am_live], &plain, sizeof plain) == 0, "no factor: the plain map");
+    dial_now = 50400000u; set_drive(5, 12.0, 15);
+    CHECK(memcmp(&am_map[am_live], &plain, sizeof plain) != 0, "6 m's slot with a table: its map");
+    dial_now = 70250000u; set_drive(5, 12.0, 15);
+    CHECK(memcmp(&am_map[am_live], &plain, sizeof plain) == 0, "4 m by that slot: the plain map");
+    dial_now = 14200000u;
     const int d = builds;
     ts.dmod_mode = DEMOD_USB; ts.tx_power_factor = .1f;
     Pmr171AmLin_Power();
@@ -388,7 +397,7 @@ static void test_glue(void)
         }
 }
 
-/* The table's own drive for AM at a power: that power is the peak, the carrier about a quarter of it */
+/* batch-12: AM asked for in watts, as wattset asks the table: the figure is the peak, the carrier about a quarter */
 static void test_watts(void)
 {
     static const double ask[] = { 1, 5, 10, 20 };

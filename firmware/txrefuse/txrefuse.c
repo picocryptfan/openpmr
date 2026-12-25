@@ -5,8 +5,9 @@
 _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TXP_REFUSED_STORE
                && TXP_REFUSED_STORE + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
-_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_PA_DUTY + 1 == TXPR_REASON_COUNT,
-               "every TX protection reason has its txr reason (pa-derate: TXPR_PA_DUTY's is TXR_PA_DUTY)");
+_Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_NO_POWER == TXPR_PA_DUTY + 1
+               && TXPR_NO_POWER + 1 == TXPR_REASON_COUNT,
+               "every TX protection reason has its txr reason (pa-derate, tx-guards: TXPR_PA_DUTY's is TXR_PA_DUTY, TXPR_NO_POWER's TXR_NO_POWER)");
 
 static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_NONE]            = { "", 0 },
@@ -52,7 +53,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_UNKEY_FAILED]    = { "TX off: unkey failed, restart", 1 },
     [TXR_TX_IF_UNKNOWN]   = { "TX off: TX IF not known", 1 },
     [TXR_VU_UNKNOWN]      = { "TX off: V/UHF drive not known", 1 },
-    [TXR_FM_HI_UNKNOWN]   = { "TX off: FM >28 MHz not known", 1 },
+    [TXR_FM_HI_UNKNOWN]   = { "TX off: FM direct path not known", 1 },
     [TXR_PWR_CAL_UNKNOWN] = { "TX off: meter cal not known", 1 },
     [TXR_PRACTICE]        = { "TX off: CW practice", 1 },
     [TXR_PATH_MISMATCH]   = { "TX off: band filter not set", 1 },
@@ -61,11 +62,15 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_CHAN_TX_OFF]     = { "TX off: set off for channel", 1 },
     [TXR_TUNER_PINS]      = { "TX off: relay pins mismatch", 1 },
     [TXR_PA_DUTY]         = { "TX off: duty limit, PA cooling", 0 },
+    [TXR_FM_PATH_MOVE]    = { "TX off: FM path changes here", 1 },
+    [TXR_FM_IQ_UNKNOWN]   = { "TX off: FM IF path not known", 1 },
     [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
     [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
+    [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
+    [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
@@ -78,6 +83,8 @@ txr_reason_t txr_from_txpr(txpr_reason_t r)
 {
     if (r > TXPR_OK && r <= TXPR_WATT_HIGH)
         return (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1);
+    if (r == TXPR_NO_POWER)
+        return TXR_NO_POWER;   /* tx-guards: 77 */
     return r == TXPR_PA_DUTY ? TXR_PA_DUTY : TXR_NONE;   /* pa-derate: 33-47 are full, so it takes 66 */
 }
 

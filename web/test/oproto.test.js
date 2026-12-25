@@ -57,9 +57,9 @@ test('the CRC is CCITT-FALSE', () => {
 
 test('every good vector both ways', () => {
   const all = VECTORS.filter(v => v.expect === 'ok');
-  assert.equal(all.length, 131 + 7 + 1 + 2 + 2 + 1);   // 1.5: 15 serial update vectors; 1.6: 5 tuner memory vectors; tuner_state_end_top; link-keyed-2: TX_STATE; 7 diag-link; AUDIO format 2; 2 VFO_CTL; scan_ctl, scan_state, 1 TUNER_CTL
+  assert.equal(all.length, 131 + 7 + 4 + 1 + 2 + 2 + 1 + 7 + 3);   // 3 of wspr-send-3; 7 of watts; 1.5: 15 serial update vectors; 1.6: 5 tuner memory vectors; tuner_state_end_top; link-keyed-2: TX_STATE; 7 diag-link; 4 with stock mode: its BEGIN, that with the erase flag, the refusal without the flag, and a chunk at sector 11's end; AUDIO format 2; 2 VFO_CTL; scan_ctl, scan_state, 1 TUNER_CTL
   const ok = all.filter(v => !RAW_TYPES.has(v.type));
-  assert.equal(ok.length, 131 + 7 + 1 + 2 + 2 + 1 - 12);
+  assert.equal(ok.length, 131 + 7 + 4 + 1 + 2 + 2 + 1 + 7 + 3 - 12);
   for (const v of ok) {
     const fields = Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, BYTE_FIELDS.has(k) && typeof x === 'string' ? O.fromHex(x) : x]));
     assert.equal(O.toHex(O.encode(v.type, v.seq, fields)), v.frame, v.name);
@@ -83,9 +83,9 @@ test('every bad vector is refused', () => {
 
 test('every bad channel payload is refused with its error', () => {
   const all = VECTORS.filter(v => v.expect === 'bad_length' || v.expect === 'bad_value');
-  assert.equal(all.length, 60 + 53 + 35 + 7 + 9 + 1 + 4 + 4 + 2);   // 1.5: 35 serial update vectors; 1.6: 7 tuner memory vectors, 9 diag-link, AUDIO format 3, 4 VFO_CTL, 4 scans, 2 TUNER_CTL
+  assert.equal(all.length, 60 + 53 + 38 + 7 + 9 + 1 + 4 + 4 + 2 + 2 + 8);   // 8 of wspr-send-3; 2 of a channel's power; 1.5: 38 serial update vectors, stock mode's with them; 1.6: 7 tuner memory vectors, 9 diag-link, AUDIO format 3, 4 VFO_CTL, 4 scans, 2 TUNER_CTL
   const bad = all.filter(v => !RAW_TYPES.has(v.type) && !(NO_VALUE_CHECK.has(v.type) && v.expect === 'bad_value'));
-  assert.equal(bad.length, 60 + 8 + 35 + 1 + 9 + 1 + 4 + 4 + 2);
+  assert.equal(bad.length, 60 + 8 + 38 + 1 + 9 + 1 + 4 + 4 + 2 + 2 + 8);
   for (const v of bad) {
     const got = new O.Decoder().feed(O.fromHex(v.frame));
     assert.equal(got.length, 1, v.name);
@@ -273,6 +273,8 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[53], 'Crypt can\'t seal this mode');
   assert.equal(O.TX_CHECKS_MORE[54], 'a TX switching step failed');   // tx-fix-2
   assert.equal(O.TX_CHECKS_MORE[55], 'a write at the last unkey failed: restart the radio'); // tx-carrier-2
+  assert.equal(O.TX_CHECKS_MORE[67], 'FM path changes here: TX stopped');      // fix-318-3
+  assert.equal(O.TX_CHECKS_MORE[68], 'FM IF path not known on this board');    // fix-318-4
   assert.equal(O.TX_CHECKS_MORE[56], 'TX IF not known'); // txif-import
   assert.equal(O.TX_CHECKS_MORE[18], undefined);                 // 18: no reason named (17 is TXR_STORE since store-v2-fix-3)
 });

@@ -4,6 +4,9 @@
  * Built twice: the full image and the receive-only one (the hook only counts there). */
 #include <stdio.h>
 #include <string.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "oproto.h"
 #include "pmr171_txpolicy_glue.h"

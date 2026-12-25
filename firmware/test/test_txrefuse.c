@@ -101,6 +101,9 @@ int main(void)
         CHECK(!txr_screen(r));
     }
     /* pa-derate: the duty budget's refusal, 64, the protection's strip shows "NO TX: DUTY LIMIT, PA COOLING" */
+    CHECK(txr_from_txpr(TXPR_NO_POWER) == TXR_NO_POWER && txr_wire(TXR_NO_POWER) == 77 && !txr_screen(TXR_NO_POWER));
+    CHECK(!strcmp(txr_text(TXR_NO_POWER), "TX off: no power measured"));
+    CHECK(txr_wire(TXR_IMAGE_CUT) == 78 && !strcmp(txr_text(TXR_IMAGE_CUT), "TX off: firmware not complete") && txr_screen(TXR_IMAGE_CUT));   /* join-6 */
     CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 66 && !txr_screen(TXR_PA_DUTY));
     CHECK(!strcmp(txr_text(TXR_PA_DUTY), "TX off: duty limit, PA cooling"));
     CHECK(txr_from_txpr(TXPR_TOT) == TXR_TOT && txr_from_txpr(TXPR_NO_SWR) == TXR_NO_SWR);
@@ -135,12 +138,14 @@ int main(void)
     /* tx-vu: VHF/UHF's drive and FM from 28 MHz not known: 57 and 58, their own text on the screen */
     CHECK(txr_wire(TXR_VU_UNKNOWN) == 57 && !strcmp(txr_text(TXR_VU_UNKNOWN), "TX off: V/UHF drive not known")
           && txr_screen(TXR_VU_UNKNOWN));
-    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >28 MHz not known")
+    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM direct path not known")
           && txr_screen(TXR_FM_HI_UNKNOWN));
     /* tx-vu-2: the band's meter factors not the unit's own: 59, its own text */
     CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
+    CHECK(txr_wire(TXR_FM_PATH_MOVE) == 67 && !strcmp(txr_text(TXR_FM_PATH_MOVE), "TX off: FM path changes here") && txr_screen(TXR_FM_PATH_MOVE));   /* fix-318-3 */
+    CHECK(txr_wire(TXR_FM_IQ_UNKNOWN) == 68 && !strcmp(txr_text(TXR_FM_IQ_UNKNOWN), "TX off: FM IF path not known") && txr_screen(TXR_FM_IQ_UNKNOWN));   /* fix-318-4 */
     CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
     CHECK(txr_wire(TXR_FDV_SHUT) == 75 && !strcmp(txr_text(TXR_FDV_SHUT), "TX off: 700D shut, use 1600")
           && txr_screen(TXR_FDV_SHUT));   /* flash-700d */

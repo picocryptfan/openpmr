@@ -42,6 +42,8 @@ static int expander_relays_set(const void *ex) { (void)ex; return ex_set; }
 _Static_assert(PMR171_POWER_STEPS == TXPR_POWER_STEPS, "steps-30-fix (L4): the stub's steps are the firmware's");
 static uint8_t RadioManagement_PowerStepSet(void) { return 5u; }
 static uint8_t RadioManagement_PowerLevelMin(void) { return PMR171_POWER_STEPS - 1u; }
+static struct { uint8_t a; } pmr171_board = { 2 };                       /* tune-range: the radio measured first */
+static struct { uint8_t ok, range; } pmr171_txcal = { 1, 0 };
 static uint8_t chan_off;   /* review-251b R5: the glue's check() sets it; here the test does */
 static uint8_t spur_off;   /* spur-guard: as chan_off */
 static uint8_t noted;
@@ -52,6 +54,8 @@ static int waiting;    /* review-260f 6: a request waiting for its apply; Pmr171
 static __attribute__((unused)) int Pmr171ChanUi_KeyUpWait(void) { return scanning || waiting; }
 static const char *over;   /* fix-364c: tune_over's text, the tune step over the user's Watt protection */
 static const char *tune_over(uint32_t hz) { (void)hz; return over; }
+static const char *wait_note;   /* join-5: tune_held's text, the power held under the tune's step */
+static const char *tune_held(uint32_t hz) { (void)hz; return wait_note; }
 #include START
 
 /* ---- Pmr171TxProtect_Tick's inputs ---- */
@@ -60,6 +64,7 @@ static struct { uint8_t txrx_mode; _Bool ptt_req; _Bool tune; uint8_t vswr_prote
 static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
+static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
 static int cat_ptt, beacon_on, cwtext_on, olivia_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
 static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
@@ -390,6 +395,16 @@ int main(void)
         auto_no = NULL;
     }
     over = NULL;
+    fresh();   /* join-5: the power held under the tune's step: the same */
+    tn.state = TUN_MATCHED;
+    tn.relays = rly.want = rly.latched = 0x1234u;
+    rly.known = ALL;
+    wait_note = "Tune: wait, PA cooling";
+    CHECK(start_tune(14200000u) == wait_note && pend_start == 0 && forgets == 0 && rly.want == 0x1234u && rly.known == ALL
+          && tn.state == TUN_MATCHED, "a tune under a hold: refused, the match kept");
+    CHECK(auto_start(14200000u, 0) == wait_note && !auto_start(14250000u, 0) && pend_start == 0 && forgets == 0, "auto under a hold: said once");
+    auto_no = NULL;
+    wait_note = NULL;
     fresh();
     const tun_layout_t *L = tun_layout(TUN_PMR171, 1);
     CHECK(L != NULL, "the PMR-171's row");
@@ -418,8 +433,20 @@ int main(void)
     CHECK(start_tune(14200000u) == NULL && forgets == 1 && !rly.known && rly.want == L->bypass && pend_start == 1,
           "20 m: started, every relay to bypass first");
     CHECK(start_tune(1900000u) == NULL && start_tune(15000000u) == NULL, "160 m and 15 MHz: started");
-    CHECK(level_for(14200000u) == PMR171_POWER_STEPS - 14u && level_for(1900000u) == PMR171_POWER_STEPS - 8u,
+    CHECK(level_for(14200000u) == PMR171_POWER_STEPS - 12u && level_for(1900000u) == PMR171_POWER_STEPS - 7u,
           "20 m and 160 m: their rows' steps");
+    /* tune-range: by the board variant and the power range; not read or another variant, the lowest */
+    static const struct { uint8_t a, ok, range, s160, s40, s20, s17; } kind[] = {
+        { 2, 1, 0, 7, 12, 12, 11 }, { 2, 1, 1, 10, 13, 1, 10 }, { 2, 0, 0, 1, 1, 1, 1 }, { 2, 0, 1, 1, 1, 1, 1 },
+        { 1, 1, 0, 1, 1, 1, 1 }, { 3, 1, 1, 1, 1, 1, 1 }, { 0, 1, 0, 1, 1, 1, 1 }, { 2, 1, 2, 1, 1, 1, 1 } };
+    for (size_t i = 0; i < sizeof kind / sizeof kind[0]; i++) {
+        pmr171_board.a = kind[i].a; pmr171_txcal.ok = kind[i].ok; pmr171_txcal.range = kind[i].range;
+        CHECK(level_for(1900000u) == PMR171_POWER_STEPS - kind[i].s160 && level_for(7100000u) == PMR171_POWER_STEPS - kind[i].s40
+              && level_for(14200000u) == PMR171_POWER_STEPS - kind[i].s20 && level_for(18100000u) == PMR171_POWER_STEPS - kind[i].s17,
+              "variant %u, range %u, read %u: levels %u %u %u %u", kind[i].a, kind[i].range, kind[i].ok,
+              level_for(1900000u), level_for(7100000u), level_for(14200000u), level_for(18100000u));
+    }
+    pmr171_board.a = 2; pmr171_txcal.ok = 1; pmr171_txcal.range = 0;
     /* fix-133-10: the band table has no row for 30 m and 15 m: the tune starts as any other, at step 1 */
     static const uint32_t no_row[] = { 10120000u, 21200000u, 50200000u };
     for (size_t i = 0; i < sizeof no_row / sizeof no_row[0]; i++) {
@@ -428,7 +455,7 @@ int main(void)
         rly.want = rly.latched = 0x1234u; rly.known = ALL;
         CHECK(start_tune(no_row[i]) == NULL && end_res == TUN_RES_NONE && forgets == 1 && rly.want == L->bypass && pend_start == 1,
               "%u Hz, no row: started, every relay to bypass first", no_row[i]);
-        CHECK(!tun_tune_step_known(L, no_row[i]) && tun_tune_step(L, no_row[i]) == 1u
+        CHECK(!tun_tune_step_known(L, 2, 0, no_row[i]) && tun_tune_step(L, 2, 0, no_row[i]) == 1u
               && level_for(no_row[i]) == RadioManagement_PowerLevelMin(), "%u Hz, no row: step 1, the lowest level", no_row[i]);
     }
 
@@ -494,7 +521,7 @@ int main(void)
         tn.port.fm_hi = fm_hi_at;
         rly.want = 0x5u;
         const char *say = start_tune(28400000u);
-        CHECK(say && !strcmp(say, "No tune in FM from 28 MHz") && end_res == TUN_RES_FM_HI && end_res == 20
+        CHECK(say && !strcmp(say, "No tune in narrow FM here") && end_res == TUN_RES_FM_HI && end_res == 20
               && !pend_start && !forgets && rly.want == 0x5u, "FM at 28.4 MHz: refused, nothing moved (%s)", say ? say : "started");
         CHECK(start_tune(14200000u) == NULL && pend_start == 1, "FM rule off below 28 MHz: started");
     }

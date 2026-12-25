@@ -134,7 +134,8 @@ static void Pmr171Expander_WaitMs(uint16_t ms) { step("wait%u ", ms); }
 static int Pmr171Tuner_SourceCode(uint8_t v) { hw.tuner = v; step("tuner=%u ", v); return 1; }
 static uint8_t pmr171_rfpath_model = TXSW_PMR171;
 int pmr171_rfpath_exp2_rx = 0;
-int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 2; v->b = 6; return 1; }
+static int board_a = 2;   /* bias-offset: the board variant A */
+int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = (__typeof__(v->a))board_a; v->b = 6; return 1; }
 static txsw_cal_t pmr171_txcal = { .ok = 1u, .range = 1u, .hf_power = 23u, .vu_ok = 1u, .vu_power = 36u };
 static uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return eepromcal_band_index(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, EEPROMCAL_PLAN_ALL, hz); }
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)o; return Pmr171EepromCal_BandIndex(hz); }
@@ -168,12 +169,14 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (vo
 #endif
 static int Pmr171TxProtect_KeyUp(void) { return 0; }
 static uint8_t pmr171_cw_practice;
+enum { PMR171_HELD_IMAGE = 2 };
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
+static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return 0; }   /* fix-318-4 */
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 enum { PMR171_CRYPT_NO_VOICE, PMR171_CRYPT_NO_DIGI };
@@ -304,6 +307,66 @@ static void one(uint32_t hz, uint8_t mode)
     run(TRX_MODE_RX, false, NULL);
 }
 
+/* bias-offset: channel 2 at the key-up and the whole unkey, by the developer row (dev: 0 off, 1 half, 2 full; a build
+ * without the row runs 0 alone). made-up calibration: 80 m's value well above 17 and 10 m's */
+static unsigned bias_key(uint32_t hz, unsigned dev, char *key, char *unkey)
+{
+#ifdef PMR171_DEV_BIAS
+    pmr171_dev_bias = (uint8_t)dev;
+#else
+    (void)dev;
+#endif
+    df.tune_new = hz;
+    run(TRX_MODE_TX, false, key);
+    CHECK(ts.txrx_mode == TRX_MODE_TX && !notes, "%u, bias %u: keyed", hz, dev);
+    const unsigned v = hw.dac[2];
+#ifdef PMR171_DEV_BIAS
+    pmr171_dev_bias = (uint8_t)(2u - dev);   /* a change while keyed: read at the next key-up alone */
+#endif
+    CHECK(hw.dac[2] == v, "%u: the row moves nothing while keyed", hz);
+    run(TRX_MODE_RX, false, unkey);
+    CHECK(tx_dead(), "%u, bias %u: unkeyed", hz, dev);
+    return v;
+}
+static void bias_offset(void)
+{
+    static char k0[sizeof rec], u0[sizeof rec];
+#ifdef PMR171_DEV_BIAS
+    static char k[sizeof rec], u[sizeof rec];
+#endif
+    static const uint32_t hz[] = { 1900000u, 3600000u, 5350000u, 7100000u, 10120000u, 14200000u, 18100000u, 21200000u, 24900000u, 28500000u, 50100000u };
+    const txsw_cal_t kept = pmr171_txcal;
+    for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(i == TXSW_BI_80M ? 150u : 70u + i);
+    for (unsigned on = 0; on < 3u; on++)                    /* the board in the table, another variant, range 0 */
+        for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
+        {
+            board_a = on == 1u ? 3 : 2;
+            pmr171_txcal.range = on == 2u ? 0u : 1u;
+            const unsigned own = bias_key(hz[f], 0u, k0, u0);
+            txsw_op_t o[TXSW_MAX_OPS];
+            const uint8_t bi = Pmr171EepromCal_BandIndex(hz[f]);
+            CHECK(txsw_drive_cal(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), hz[f], bi, &pmr171_txcal, o) == 4u && o[3].v == own,
+                  "%u: the row off, the table alone: the band's own", hz[f]);
+#ifdef PMR171_DEV_BIAS
+            const unsigned e80 = bias_key(3600000u, 0u, k, u), top = e80 < 2u * own ? e80 : 2u * own;   /* never over twice the band's own */
+            const int row = on == 0u && (bi == 6u || bi == 9u);
+            const unsigned half = bias_key(hz[f], 1u, k, u);
+            CHECK(half == (row ? own + (top - own) / 2u : own) && !strcmp(u, u0), "%u: half %u, own %u, 80 m %u; the unkey the same", hz[f], half, own, e80);
+            const unsigned full = bias_key(hz[f], 2u, k, u);
+            CHECK(full == (row ? top : own) && !strcmp(u, u0), "%u: full %u, own %u, 80 m %u; the unkey the same", hz[f], full, own, e80);
+            CHECK(row ? top > own && strcmp(k, k0) : !strcmp(k, k0), "%u: the key-up's own steps", hz[f]);
+            pmr171_dev_bias = 3u;   /* never a value of the row: the table alone */
+            df.tune_new = hz[f];
+            run(TRX_MODE_TX, false, k);
+            CHECK(!strcmp(k, k0), "%u: a value the row can't have: the band's own", hz[f]);
+            run(TRX_MODE_RX, false, u);
+            pmr171_dev_bias = 0u;
+#endif
+        }
+    board_a = 2;
+    pmr171_txcal = kept;
+}
+
 int main(void)
 {
     for (unsigned i = 0; i < TXSW_CAL_SLOTS; i++) pmr171_txcal.trim[i] = (uint8_t)(90u + i);
@@ -319,6 +382,10 @@ int main(void)
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
+#ifdef PMR171_DEV_BIAS
+    CHECK(pmr171_dev_bias == 0u, "the developer row is off at start");
+#endif
+    bias_offset();
     printf("txrxswitch: %d checks, %d failed, %u of %u frequencies refused\n", checks, fails, vu, (unsigned)(sizeof hz / sizeof hz[0]));
     return fails != 0;
 }

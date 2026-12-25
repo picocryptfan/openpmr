@@ -63,6 +63,15 @@ test('the air time is the sender\'s samples at 8 kHz, with the TX timer\'s warni
   const long = V.airLine(6, 255, 60);
   assert.match(long, /^About 1 min 49 s on air in Olivia 32\/1000 for 255 characters\. Warning: the TX timer \(60 s\)/);
   assert.doesNotMatch(V.airLine(6, 255, 0), /Warning/);    // TOT-TIMER off: no warning
+  assert.doesNotMatch(V.airLine(6, 255, 120), /Warning/);
+  // the timer's words in the radio's table are the seconds read here, for every value (tx-timer-long)
+  const row = require('../settings-table.js').rows.find(r => r[0] === 0x4000 + 437);
+  assert.deepEqual([row[5], row[6], row[11].length], [40, 65, 26]);
+  row[11].forEach((w, n) => {
+    const s = V.totSeconds(row[5] + n);
+    assert.equal(w, s === 0 ? 'off' : s <= 60 ? s + ' s' : s / 60 + ' min');
+  });
+  assert.equal(V.totSeconds(66), 0);
   assert.equal(V.totSeconds(40), 40); assert.equal(V.totSeconds(61), 0); assert.equal(V.totSeconds(undefined), 0);
   assert.equal(V.findTot([{ item: 9, kind: 1, label: 'TOT-TIMER' }]).item, 9);
   assert.equal(V.findTot([{ item: 9, kind: 1, label: 'Beep' }, { item: 0x41B5, kind: 1, label: 'TX timer' }]).item, 0x41B5);   // the table's row, by id

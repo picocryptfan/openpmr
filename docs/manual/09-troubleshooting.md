@@ -22,10 +22,11 @@ After Reset store every key slot is usually empty, so a key you cleared doesn't 
 
 | What you see | What to do | Item |
 |---|---|---|
-| The radio's power differs from an outside meter's | Check against an outside meter: turn on Low power (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
+| The radio's power differs from an outside meter's | Check against an outside meter: set Power set by to Steps (Settings › Transmit), key 3 s each at steps 5, 10, 15 and 25 and send the pairs. <!-- TX --> | 1 |
 | Steps 1 to 6 give little or no power on 40, 20 and 17 m | Choose steps by the outside meter. <!-- TX --> | 2 |
 | The SWR reads high into a good load | Trust an outside SWR meter. <!-- TX --> | 5 |
-| Narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step | Check your antenna and supply first, and try USB before FM. From the next build only your voice from the microphone does this. <!-- TX --> | 4 |
+| Narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step | That is test.15 or older, with your voice from the microphone (any sound in test.14). Check your antenna and supply first, and try USB before FM. Later builds follow the power you set. <!-- TX --> | 4 |
+| Voice in narrow FM on 6 m puts out a few watts at step 1 | Check your antenna and supply first, and try USB before FM. <!-- TX --> | 4 |
 | "TX off: no calibration loaded" after the first install over stock | Turn the radio off and on again. | 17 |
 | The radio's own tuner does nothing | It is off by default, and it hasn't matched an antenna on a radio yet. Use an external tuner. <!-- TX --> | 11 |
 | WSJT-X or fldigi through Hamlib's own PMR-171 driver shows no S-meter, power or SWR | Use the app's rigctld server with Hamlib model 2. | 19 |

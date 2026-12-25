@@ -903,8 +903,30 @@ static void test_rx_window(void)
     CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
 }
 
+/* watts-screen: the shown watts where forward reaches a floor in the stock's own watts, at each side of it */
+static int x1_shown(void)
+{
+    const meters_board_t *b = meters_board(1, 2);
+    int bad = 0;
+    for (unsigned trim = 40; trim <= 160; trim++) {
+        const float w = meters_x1_shown_w(b, 100, (uint16_t)trim, 0.25f);
+        meters_power_t p = { 0 };
+        bad += !(w > 0.0f && w < 10.0f);
+        for (unsigned n = 0; n < 4096; n++) {
+            meters_power(b, (float)n, 0.0f, 100, 100, (uint16_t)trim, &p);
+            if ((p.fwd_x1_w >= 0.25f) != (p.shown_w >= w)) { bad++; break; }
+        }
+        if (trim % 20u == 0u) printf("  trim %u: 0.25 W of the stock's is %.2f W shown\n", trim, (double)w);
+    }
+    meters_board_t flat = *b;
+    flat.fwd_curve_a = 0.0f;
+    return bad + (meters_x1_shown_w(&flat, 100, 100, 0.25f) != 0.0f) + (meters_x1_shown_w(NULL, 100, 100, 0.25f) != 0.0f)
+         + (meters_x1_shown_w(b, 100, 100, 1e9f) != 0.0f);
+}
+
 int main(void)
 {
+    if (x1_shown() != 0) { printf("FAIL x1_shown\n"); return 1; }
     test_rx_window();
     test_temp_row();
     test_tick();

@@ -45,6 +45,9 @@ const LINK_MODES: [(u8, &str); 7] =
 pub const TUNER_ITEM: u16 = 0x4000 + 566;
 /// The radio's power steps (STATE's power step, 1.6): RFPOWER 1.0 is step 25.
 const POWER_STEPS: u8 = 25;
+/// The settings row "100 % means 20 W" (store id 1014, on/off): on, RFPOWER 1.0 is 20 W, as the radio's own CAT takes it.
+const PCT_ITEM: u16 = 0x4000 + 1014;
+const FULL_DW: f64 = 200.0;
 /// Ham bands lie further apart than this: a dial moved by less since a mode was set is taken as on the same band.
 const BANDS_APART_HZ: u32 = 1_000_000;
 /// METERS older than this (the app takes them at 5 Hz) count as none.
@@ -95,6 +98,8 @@ pub struct SetFields {
     pub filter_hz: Option<u16>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub power_step: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub power_dw: Option<u16>,
 }
 
 /// The page's answer: the fields its op fills (STATE's, METERS' with their age, PTT's, a setting's value).
@@ -107,6 +112,10 @@ pub struct Answer {
     pub flags: Option<u8>,
     pub filter_hz: Option<u16>,
     pub power_step: Option<u8>,
+    /// The watts set, 0.1 W; none while the power is a step.
+    pub power_dw: Option<u16>,
+    /// What the power in use gives, 0.1 W, by the radio's tables; none where it doesn't say.
+    pub drive_dw: Option<u16>,
     pub signal_dbm_x10: Option<i16>,
     pub fwd_dw: Option<u16>,
     pub swr_x100: Option<u16>,
@@ -164,13 +173,15 @@ struct State {
     flags: u8,
     filter_hz: u16,
     power_step: Option<u8>,
+    power_dw: Option<u16>,
+    drive_dw: Option<u16>,
 }
 
 impl State {
     fn of(a: Answer) -> Result<State, i32> {
         match (a.rx_hz, a.tx_hz, a.mode, a.flags, a.filter_hz) {
             (Some(rx_hz), Some(tx_hz), Some(mode), Some(flags), Some(filter_hz)) => {
-                Ok(State { rx_hz, tx_hz, mode, flags, filter_hz, power_step: a.power_step })
+                Ok(State { rx_hz, tx_hz, mode, flags, filter_hz, power_step: a.power_step, power_dw: a.power_dw, drive_dw: a.drive_dw })
             }
             _ => Err(EPROTO),
         }
@@ -211,7 +222,7 @@ fn one(label: &'static str, v: impl ToString) -> Result<Out, i32> { Ok(Out::Valu
 const SHORT: &[(char, &str)] = &[
     ('f', "get_freq"), ('F', "set_freq"), ('m', "get_mode"), ('M', "set_mode"), ('v', "get_vfo"), ('V', "set_vfo"),
     ('t', "get_ptt"), ('T', "set_ptt"), ('s', "get_split_vfo"), ('S', "set_split_vfo"), ('i', "get_split_freq"),
-    ('I', "set_split_freq"), ('x', "get_split_mode"), ('X', "set_split_mode"), ('l', "get_level"), ('L', "set_level"),
+    ('I', "set_split_freq"), ('x', "get_split_mode"), ('X', "set_split_mode"), ('l', "get_level"), ('L', "set_level"), ('2', "power2mW"), ('4', "mW2power"),
     ('u', "get_func"), ('U', "set_func"), ('_', "get_info"), ('q', "quit"), ('Q', "quit"),
 ];
 
@@ -231,7 +242,7 @@ pub fn dump_state() -> String {
     let get_level = L_RFPOWER | L_SWR | L_STRENGTH | L_RFPOWER_METER_WATTS;
     s += &format!("0x{F_TUNER:x}\n0x{F_TUNER:x}\n0x{get_level:x}\n0x{L_RFPOWER:x}\n0x0\n0x0\n");
     s += "vfo_ops=0x0\nptt_type=0x1\ntargetable_vfo=0x0\nhas_set_vfo=1\nhas_get_vfo=1\nhas_set_freq=1\n";
-    s += "has_get_freq=1\nhas_set_conf=0\nhas_get_conf=0\nhas_power2mW=0\nhas_mW2power=0\nhas_get_ant=0\n";
+    s += "has_get_freq=1\nhas_set_conf=0\nhas_get_conf=0\nhas_power2mW=1\nhas_mW2power=1\nhas_get_ant=0\n";
     s += "has_set_ant=0\ntimeout=1500\nrig_model=2\n";
     s += &format!("rigctld_version=OpenPMR {}\ndone\n", env!("CARGO_PKG_VERSION"));
     s
@@ -501,9 +512,34 @@ impl Shared {
                 if self.state()?.power_step.is_none() {
                     return Err(ENAVAIL);
                 }
+                if self.percent_is_watts()? {
+                    let dw = ((v * FULL_DW).round() as u16).clamp(1, FULL_DW as u16);
+                    self.set_state(SetFields { power_dw: Some(dw), ..Default::default() })?;
+                    return set();
+                }
                 let step = ((v * POWER_STEPS as f64).round() as u8).clamp(1, POWER_STEPS);
                 self.set_state(SetFields { power_step: Some(step), ..Default::default() })?;
                 set()
+            }
+            "power2mW" => {
+                let v: f64 = arg(0)?.parse().map_err(|_| EINVAL)?;
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(EINVAL);
+                }
+                if self.percent_is_watts()? {
+                    return one("", (v * FULL_DW * 100.0).round() as u32);
+                }
+                let (now, mw) = self.power_in_use(arg(1)?)?;
+                if (v - now).abs() < 0.0006 { one("", mw) } else { Err(ENAVAIL) }
+            }
+            "mW2power" => {
+                let mw: u32 = arg(0)?.parse().map_err(|_| EINVAL)?;
+                if self.percent_is_watts()? {
+                    let v = mw as f64 / (FULL_DW * 100.0);
+                    return if v <= 1.0 { one("", fmt_f(v)) } else { Err(EINVAL) };
+                }
+                let (now, own) = self.power_in_use(arg(1)?)?;
+                if mw == own { one("", fmt_f(now)) } else { Err(ENAVAIL) }
             }
             "get_func" | "set_func" => {
                 let f = arg(0)?;
@@ -529,13 +565,40 @@ impl Shared {
         }
     }
 
+    /// Whether the radio takes a program's percent as watts. A radio without the row refuses its item (3): no.
+    /// Any other refusal (7, busy) is an error: a percent sent as a step then could key more than its watts.
+    fn percent_is_watts(&self) -> Result<bool, i32> {
+        match self.link.call(Op::GetSetting { item: PCT_ITEM }) {
+            Ok(a) => Ok(a.value == Some(1)),
+            Err(LinkErr::Radio { code: 3 }) => Ok(false),
+            Err(e) => Err(e.code()),
+        }
+    }
+
+    /// RFPOWER as it reads now and what it gives in mW, on the frequency in use: all the radio says of its steps' watts.
+    fn power_in_use(&self, freq: &str) -> Result<(f64, u32), i32> {
+        let hz: f64 = freq.parse().map_err(|_| EINVAL)?;
+        let st = self.state()?;
+        if hz != st.tx_hz as f64 && hz != st.rx_hz as f64 {
+            return Err(ENAVAIL);
+        }
+        let (step, dw) = (st.power_step.ok_or(ENAVAIL)?, st.drive_dw.ok_or(ENAVAIL)?);
+        Ok((step as f64 / POWER_STEPS as f64, dw as u32 * 100))
+    }
+
     fn get_level(&self, level: &str) -> Result<Out, i32> {
         let level = level.to_ascii_uppercase();
         if level == "?" {
             return one("", "RFPOWER STRENGTH SWR RFPOWER_METER_WATTS");
         }
         if level == "RFPOWER" {
-            let step = self.state()?.power_step.ok_or(ENAVAIL)?;
+            let st = self.state()?;
+            let step = st.power_step.ok_or(ENAVAIL)?;
+            if self.percent_is_watts()? {
+                if let Some(dw) = st.power_dw.or(st.drive_dw) {
+                    return one("", fmt_f((dw as f64 / FULL_DW).min(1.0)));
+                }
+            }
             return one("", fmt_f(step as f64 / POWER_STEPS as f64));
         }
         if !matches!(level.as_str(), "STRENGTH" | "SWR" | "RFPOWER_METER_WATTS") {

@@ -38,6 +38,8 @@ void Pmr171Oproto_PassStart(void);   /* review-pf2b: a main-loop pass begins; th
 int  Pmr171Oproto_PttActive(void);
 /* The serial update's UPDATE_STATE pushed on port (0 USB, 1 Bluetooth): the confirm closed or refused. */
 void Pmr171Oproto_UpdateState(int port, uint8_t state, uint8_t reason);
+int  Pmr171Oproto_Holds(int port);       /* the same, and no line drop waiting for the next pass */
+int  Pmr171Oproto_KeyPort(void);         /* the port the last KEY came from */
 int  Pmr171Oproto_InControl(int port);   /* the port's session holds control (FT8 sends stop when it doesn't) */
 int  Pmr171Oproto_AskPort(void);         /* mode-row-push: the port whose SET_VALUE, SET_STEP or SET_TEXT runs now, else -1 */
 int  Pmr171Oproto_MenuPort(void);        /* the port whose SET_VALUE or SET_STEP is running a menu row now, else -1 */

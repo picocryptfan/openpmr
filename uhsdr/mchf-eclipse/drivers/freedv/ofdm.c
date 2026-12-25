@@ -301,8 +301,10 @@ struct OFDM *ofdm_create(const struct OFDM_CONFIG *config) {
 
     ofdm_doc = (TAU / (ofdm_fs / ofdm_rs));
     tval = ((float) ofdm_nc / 2);
-    ofdm_tx_nlower = roundf((ofdm_tx_centre / ofdm_rs) - tval);
-    ofdm_rx_nlower = roundf((ofdm_rx_centre / ofdm_rs) - tval);
+    /* - 1: codec2's own mend of 24 Apr 2019 (36c91431, "fixed carrier index to be compatible with previous release").
+     * UHSDR's copy is from 21 Mar 2019, between the change from floorf to roundf and that mend: 55.6 Hz too high (fdv-mend) */
+    ofdm_tx_nlower = roundf((ofdm_tx_centre / ofdm_rs) - tval) - 1.0f;
+    ofdm_rx_nlower = roundf((ofdm_rx_centre / ofdm_rs) - tval) - 1.0f;
 
     //printf("  fcentre: %f alower: %f alower/Rs: %f Nlower: %f\n", ofdm_tx_centre,
     //       ofdm_tx_centre - tval, (ofdm_rx_centre - tval) / ofdm_rs, ofdm_tx_nlower);

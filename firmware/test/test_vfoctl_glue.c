@@ -37,6 +37,10 @@ static bool is_vfo_b(void) { return vfo_b != 0; }
 static VfoReg *other_vfo(void) { return &other; }
 static uint8_t mode_out(void) { return 0; }
 static bool RadioManagement_IsTxDisabled(void) { return false; }
+static const int mchf_power_levelsInfo, step_levels;
+static const int *levels = &mchf_power_levelsInfo;
+static const int *RadioManagement_PowerLevels(void) { return levels; }
+static uint16_t pmr171_pwr_w;                           /* watts-power */
 static uint8_t RadioManagement_PowerStepSet(void) { return 0; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static uint8_t RadioManagement_PowerStepTopIn(int fm) { (void)fm; return 0; }
@@ -155,6 +159,14 @@ int main(void)
     }
     tx_keyed = sending = split = 0; errors = 0; actions = 0;
 
+    struct oproto_state ws;                             /* watts-power: STATE tells the watts set, 0 by step */
+    ts.power = 5000; pmr171_pwr_w = 73;
+    fill_state(&ws); CHECK(ws.power_dw == 50);          /* UHSDR's levels: theirs */
+    levels = &step_levels;
+    fill_state(&ws); CHECK(ws.power_dw == 73);
+    pmr171_pwr_w = 0;
+    fill_state(&ws); CHECK(ws.power_dw == 0);
+    levels = &mchf_power_levelsInfo;
     printf("vfoctl glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

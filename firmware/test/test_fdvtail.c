@@ -18,6 +18,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
+void Pmr171WsprTx_LinkGone(int port);
+void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 #include "rb.h"
 #include "pttpin.h"
 #include "txrefuse.h"
@@ -157,6 +162,7 @@ static float32_t fir_i[2], fir_q[2];
 static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I = { 2, fir_i }, Fir_TxFreeDV_Interpolate_Q = { 2, fir_q };
 static void arm_fir_f32(arm_fir_instance_f32 *f, const float32_t *a, float32_t *b, uint32_t n) { (void)f; (void)a; (void)b; (void)n; }
 static bool RadioManagement_LSBActive(uint16_t m) { (void)m; return true; }
+static int Pmr171TxCarrier_InvertSb(void) { return 0; }    /* the side is test_fdvair's */
 #include FT_HANDLE
 #include FT_TX
 static void sound_clear(void)       /* a key-up's (TxProcessor_PrepareRun) */
@@ -202,6 +208,7 @@ static uint8_t pmr171_step_now, pmr171_cap_now;
 #define Pmr171TxCarrier_MoveRefused(hz) false
 #define Pmr171ChanUi_TxOff() chan_off_now
 #define Pmr171TxCarrier_SpurRefused(hz) spur_now
+#define Pmr171TxCarrier_PathMoved(hz) 0   /* fix-318-3 */
 #define Pmr171ChanUi_MoveTaken(hz, taken, back) ((void)0)
 #define Pmr171Oproto_TxRefused(r) ((void)(r))
 #define RadioManagement_Tune(on) false
@@ -259,7 +266,9 @@ static void app_send(int port, uint8_t type, bool on)
     m.type = type;
     if (type == OP_PTT) m.u.ptt.on = on;
     P = &ports[port];
+    const int s0 = wspr_stops;
     vox_stop(&m);
+    CHECK(on || type == OP_BYE || wspr_stops > s0, "the app's stop, message %02X, ends a beacon too", type);
     ctl_msg(&P->link, 1, &m, now_ms);
 }
 /* the Bluetooth mic: the module's own frames into btmod.c, whose key-up and unkey the glue takes */

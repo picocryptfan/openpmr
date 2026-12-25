@@ -11,7 +11,7 @@ import struct
 import time
 
 from .oproto import (T, Err, Decoder, OprotoError, encode, decode_payload, CAP_UPDATE, UPD_READ_MAX, UPD_CHUNK_MIN,
-                     UPD_STATES, PAYLOAD_MAX, CAP_CHS2, CAP_UPD11, CAP2_STORE)
+                     UPD_STATES, PAYLOAD_MAX, CAP_CHS2, CAP_UPD11, CAP2_STORE, UPD_FLAG_STOCK, UPD_FLAG_ERASE)
 
 FLASH, SECTOR = 0x08000000, 0x20000
 APP_BASE, APP_END = 0x08020000, 0x08140000          # sectors 1-9
@@ -38,6 +38,7 @@ REASON = {
     7: "the radio's flash gave an error. Write again; if it happens again, use the USB stick",
     8: "the firmware didn't arrive whole. Write again, or write your backup",
     9: "its settings weren't saved; the update goes on, and changes since the last save are lost",
+    10: "this is a stock firmware file, which the radio takes only as one: update this tool",
 }
 ERR_WORDS = {
     Err.UNKNOWN_TYPE: "its firmware doesn't know this message",
@@ -56,11 +57,54 @@ def reason_words(r: int) -> str:
     return REASON.get(r, f"for a reason this tool doesn't know ({r})")
 
 
-def state_words(st: dict) -> str:
+STICK = "the USB stick (FW-NEW.bin, see docs/install.md)"
+GONE = ("OpenPMR's channels, settings and keys on the radio may already be erased, or old settings and keys from an earlier "
+        "OpenPMR may be back, the TX lock as it was then too: look at them there, and load your saved files if they are gone "
+        "or old.")
+# the writer has the radio, and sector 1 may be blank: off, only the stick starts it
+KEEP_ON = "Leave the radio on and don't take its battery out: if it goes off now, it may start only from the USB stick."
+
+
+def stock_words(st: dict, erase: bool, updater: bool) -> str:
+    """state_words for a write of the stock firmware, as serial-update.js stateWords; updater: the radio's writer answered."""
+    w = _stock_words(st, erase, updater)
+    # the radio may have erased the store in a try before this one, which the power cut short
+    return w + " If an earlier try stopped part-way, " + GONE if erase and "Nothing changed" in w else w
+
+
+def _stock_words(st: dict, erase: bool, updater: bool) -> str:
+    if st["state"] == IDLE and erase:
+        return ("The radio isn't writing the stock firmware. If you said no on its screen, nothing changed. If you said yes "
+                f"and it then lost power, {GONE} To go back to the stock firmware, run the same command again.")
+    if st["state"] == IDLE:
+        return "The write was cancelled on the radio. Nothing changed."
+    if st["state"] == REFUSED and st["reason"] == 5:
+        return ("The radio said no: it couldn't confirm it is a PMR-171. It reads its model from its own memory chip at "
+                "power-on, and that model wasn't read or names another radio. Nothing changed; OpenPMR still runs. To go "
+                f"back to the stock firmware, use {STICK}.")
+    if st["state"] == REFUSED and st["reason"] == 6 and updater and st["size"]:
+        return ("The radio is part-way through another file, so it didn't take this one. Run the command again with that "
+                f"file, or use {STICK}.")
+    if st["state"] == REFUSED and st["reason"] == 6:
+        return ("The radio said no: it doesn't know this file as a stock release, or it is in its updater, which takes a "
+                "stock file only after the radio itself asked you and you said yes. Nothing changed. Start OpenPMR and "
+                f"try again, or use {STICK}.")
+    if st["state"] == REFUSED and st["reason"] == 7 and erase:
+        return ("The radio's flash gave an error while it erased OpenPMR's settings and channels, so they may be gone. The "
+                "stock firmware wasn't written; OpenPMR still runs. Switch the radio off and on (old settings and keys "
+                "from an earlier OpenPMR may be back then), then try again; if it happens again, use the USB stick.")
+    return state_words(st, updater)
+
+
+def state_words(st: dict, updater: bool = False) -> str:
+    if st["state"] == REFUSED and updater and st["reason"] == 4:
+        return ("The radio said no: its battery is too low to write again. " + KEEP_ON + " Connect 12 V power to its DC "
+                "input (not the charger jack), then run the same command again.")
     if st["state"] == REFUSED:
         return "The radio said no: " + reason_words(st["reason"]) + "."
     if st["state"] == FAILED:
-        return "The update stopped: " + reason_words(st["reason"]) + "."
+        return ("The update stopped: " + reason_words(st["reason"]) + ". " + KEEP_ON + " Run the same command again to "
+                "write it again from the start.")
     return "The radio is " + UPD_STATES[st["state"]] + "."
 
 
@@ -76,7 +120,8 @@ def part_only(b: bytes) -> str:
 
 
 def check_image(data: bytes, end: int = APP_END_11) -> tuple:
-    """(ok, padded image, errors, info), as fwimage.js checkImage: padded to a flash word, a blank tail cut."""
+    """(ok, padded image, errors, info), as fwimage.js checkImage: padded to a flash word, a blank tail cut. end: where
+    the image may reach, the end of sector 11 unless given; a stock file's is its model's."""
     img = bytes(data)
     errs, info = [], {"size": len(img)}
     if len(img) < 8:
@@ -102,6 +147,53 @@ def check_image(data: bytes, end: int = APP_END_11) -> tuple:
     info["last_sector"] = (APP_BASE + max(keep, 1) - 1 - FLASH) // SECTOR
     return not errs, padded[:keep], errs, info
 
+
+# The maker's firmware, going back to it: web/stockimage.js KNOWN and STOCK_LAST (a test holds the two equal), and
+# fwwriter.c's own list. Sizes and hashes of the maker's files, never the files: (model, name, size, SHA-256).
+STOCK_KNOWN = (
+    (6, "PMR-171 V3.7.6", 1134380, "1102424f5b4dcb31049f7e72ed5aacda4331c37da9636c32ef0174c015341cd6"),
+    (6, "PMR-171 V3.7.2", 1127552, "28e8d68cecb8571aa78243dfa51554a9a0e958ce9be30ce50e19269cb740c150"),
+    (6, "PMR-171 V3.7.7", 1369200, "f5886b47fd371b2efb5b8890b6c7cc9cb2e3f0ee0466b7c157f3e5d628212b70"),
+)
+STOCK_LAST = {6: 11}                                 # the last sector the maker's firmware may reach, by model
+DUMP = 0x200000                                      # a whole flash read
+
+
+def stock_end(model: int) -> int:
+    return FLASH + (STOCK_LAST[model] + 1) * SECTOR if model in STOCK_LAST else APP_END
+
+
+def stock_match(data: bytes) -> tuple | None:
+    """(model, name, the file's bytes) when a file holds a listed stock release from its start, else None; a whole 2 MB
+    flash read is looked at from sector 1 on, as stockimage.js match and region."""
+    b = bytes(data[SECTOR:]) if len(data) == DUMP else bytes(data)
+    for model, name, size, sha in STOCK_KNOWN:
+        if len(b) >= size and hashlib.sha256(b[:size]).hexdigest() == sha:
+            return model, name, b[:size]
+    return None
+
+
+def stock_ask(size: int, erase: bool, store: bool | str) -> str:
+    """What goes and what stays, said before a stock file is written, as serial-update.js stockAsk."""
+    if erase:
+        what = ("OpenPMR's channels, settings and keys on the radio are erased. If the power goes before the radio says it is "
+                "done, the erase may not be complete: OpenPMR may then start with old settings and keys from an earlier version, "
+                "the TX lock as it was then too. Run the same command again to finish.")
+    elif size > APP_END - APP_BASE and store is False:
+        what = ("This file also covers the place where this radio keeps OpenPMR's settings and keys, so those are erased "
+                "without --erase-openpmr too: note your keys first. OpenPMR's channels stay on the radio.")
+    else:
+        what = ("OpenPMR's channels, settings and keys stay on the radio. Whether a stock version writes over them isn't known: "
+                "save them first. If you put OpenPMR back and it can tell that part of them is gone, it says \"STORE MAY BE OLD\" "
+                "or \"STORE DAMAGED\" when it starts. Someone with a debug probe can read them, the keys too: if you are selling or lending the radio, erase them.")
+    return ("This writes the stock firmware over OpenPMR. " + what + " The stock's own channels, settings and calibration "
+            "stay as they are. Take the version your radio had before OpenPMR: one owner's radio lost VHF/UHF power and saved "
+            "settings after moving between stock versions. The way back to OpenPMR is the USB stick (docs/install.md).")
+
+
+STOCK_LOST = ("The link went before the radio said the stock firmware was written. If the radio now starts the stock "
+              "firmware, it is done: the radio checks the whole image before it restarts, so don't run this again. If its "
+              "screen says WAITING FOR THE APP, run the same command again. If it switches off at power-on, use " + STICK + ".")
 
 MODELS = ("Q900", "AILUNCE", "QR20", "TBR-119", "PMR-119", "SJR-188", "PMR-171", "MX-1000")
 
@@ -245,6 +337,7 @@ class Link:
     def __init__(self, t, clock):
         self.t, self.clock, self.dec = t, clock, Decoder()
         self.seq, self.queue, self.radio, self.after_end = 0, [], {}, False
+        self.last = None                                     # the last UPDATE_STATE, pushed or asked for
 
     @property
     def release(self) -> str:
@@ -271,6 +364,8 @@ class Link:
             if mtype == T.PING:
                 self.send(T.PONG, {"token": f["token"]})
                 continue
+            if mtype == T.UPDATE_STATE:
+                self.last = f
             self.queue.append((mtype, seq, f))
         del self.queue[:-64]
 
@@ -413,17 +508,25 @@ class Updater:
         return max(UPD_CHUNK_MIN, min(CHUNK, (link.radio.get("max_payload", PAYLOAD_MAX) - 8) & ~31))
 
     def prepare(self, image: bytes, release: str | None = None) -> dict:
-        ok, img, errs, _ = check_image(image)
-        part = part_only(bytes(image)) if ok else ""         # a copy may hold only part of a firmware
+        stock = stock_match(image)                           # a listed stock release goes only as one
+        ok, img, errs, _ = check_image(stock[2], stock_end(stock[0])) if stock else check_image(image)
+        part = part_only(bytes(image)) if ok and not stock else ""   # a copy may hold only part of a firmware
         if part:
             ok, errs = False, [part]
         if not ok:
             raise UpdateError("This firmware can't be written: " + "; ".join(errs) + ".", "refused")
-        self.job = {"image": img, "sha": hashlib.sha256(img).digest(), "size": len(img), "release": release}
+        self.job = {"image": img, "sha": hashlib.sha256(img).digest(), "size": len(img), "release": release,
+                    "stock": stock and stock[1], "model": stock[0] if stock else 0xFF, "erase": False}
         return self.job
 
     def check_model(self, link: Link) -> str:
         """Refuses another model's image; else what to ask first, "" for nothing."""
+        if self.job["stock"]:
+            if link.radio.get("model", 0xFF) != self.job["model"]:
+                raise UpdateError(f"This is {self.job['stock']}, for another model of radio, not this one (the radio "
+                                  f"reports model {link.radio.get('model', 0xFF)}, its model setting). Nothing was written.",
+                                  "refused")
+            return ""
         no, ask = model_check(self.job["image"], link.radio.get("model", 0xFF))
         if no:
             raise UpdateError(no + " Nothing was written.", "refused")
@@ -431,12 +534,22 @@ class Updater:
 
     def check_older(self, link: Link) -> str:
         """What to ask before an image from before the new store goes on a radio that has it, "" for nothing."""
+        if self.job["stock"]:
+            return ""                                        # stock_ask says what stays
         return store_ask(self.job["image"], store_here(link.radio))
+
+    def _held(self, link: Link) -> int | None:
+        """The writer's state when the file it has is this one, else None."""
+        st = self.state(link)
+        return st["state"] if st["state"] in WRITER and st["size"] == self.job["size"] and st["sha256"] == self.job["sha"] else None
 
     def resumable(self, link: Link) -> bool:
         """The radio's writer holds this image: carry on at its next offset, no UPDATE_BEGIN, no backup."""
-        st = self.state(link)
-        return st["state"] in WRITER and st["size"] == self.job["size"] and st["sha256"] == self.job["sha"]
+        return self._held(link) not in (None, FAILED)
+
+    def failed(self, link: Link) -> bool:
+        """The radio's writer gave up on this image: it takes it again only after a new UPDATE_BEGIN."""
+        return self._held(link) == FAILED
 
     def write(self, resume: bool = False) -> dict:
         self.ended, self.need_begin, self.shown, self.odd_end = False, not resume, None, 0.0
@@ -452,11 +565,19 @@ class Updater:
                 if self.need_begin:
                     self.begin(link)
                     continue
-                if self.step(link, self.state(link)):
+                st = self.state(link)
+                if self.job["stock"] and st["state"] == DONE and st["sha256"] == self.job["sha"]:
+                    return self.stock_done()
+                if self.step(link, st):
                     continue
                 self.clock.sleep(0.5)
             except LinkLost:
+                last = self.link.last if self.link else None
                 self.drop()
+                if self.ended and self.job["stock"]:         # the stock firmware may run now: no reopen, no HELLO to it
+                    if last and last["state"] == DONE and last["sha256"] == self.job["sha"]:
+                        return self.stock_done()
+                    raise UpdateError(STOCK_LOST, "check") from None
                 if not self.ended:
                     self.show("the link went: waiting for the radio to come back")
 
@@ -465,23 +586,40 @@ class Updater:
             self.shown = words
             self.say(words)
 
+    def words(self, link: Link, st: dict) -> str:
+        j = self.job
+        updater = link.release == UPDATER
+        return stock_words(st, j["erase"], updater) if j["stock"] else state_words(st, updater)
+
+    def stock_done(self) -> dict:
+        """The writer said done: it hashed the whole image, and the stock firmware has no open protocol to ask."""
+        self.drop()
+        self.ended = False
+        return {"release": self.job["stock"], "checked": "checked by the radio's writer", "sha256": self.job["sha"].hex(),
+                "matches": True, "stock": True}
+
     def begin(self, link: Link) -> None:
         self.check_model(link)
         j = self.job
-        why = radio_refusal(j["image"], link.radio)
+        why = "" if j["stock"] else radio_refusal(j["image"], link.radio)   # a stock file has the radio's own question
         if why:
             raise UpdateError(why + ". Nothing was written.", "refused")
+        f = {"size": j["size"], "sha256": j["sha"], "model": j["model"], "variant": 0xFF, "chunk": self.chunk(link),
+             "first": j["image"][:32]}
+        if j["stock"]:
+            f["flags"] = UPD_FLAG_STOCK | (UPD_FLAG_ERASE if j["erase"] else 0)
         try:
-            st = link.request(T.UPDATE_BEGIN, {"size": j["size"], "sha256": j["sha"], "model": 0xFF, "variant": 0xFF,
-                                               "chunk": self.chunk(link), "first": j["image"][:32]}, {T.UPDATE_STATE})
+            st = link.request(T.UPDATE_BEGIN, f, {T.UPDATE_STATE})
         except RadioError as e:
-            raise UpdateError(f"The radio didn't take the update: {e}.", "refused") from None
+            raise UpdateError(f"The radio didn't take the update: {e}." + (
+                " An OpenPMR build from before this way back can't do it: update OpenPMR first, or use the USB stick."
+                if j["stock"] else ""), "refused") from None
         self.need_begin = False
-        self.confirm_end = self.clock.now() + self.confirm_s
-        if st["state"] == REFUSED and st["reason"] == BAD_IMAGE and past_9(j["size"]):
+        self.confirm_end = self.clock.now() + self.confirm_s * (2 if j["stock"] else 1)   # stock: 30 s, then its save or erase
+        if not j["stock"] and st["state"] == REFUSED and st["reason"] == BAD_IMAGE and past_9(j["size"]):
             raise UpdateError(KEPT, "refused")        # check_image passed, so it is the radio's look at sectors 10-11
         if st["state"] in (REFUSED, IDLE):
-            raise UpdateError(state_words(st), "refused")
+            raise UpdateError(self.words(link, st), "refused")
 
     def step(self, link: Link, st: dict) -> bool:
         """One look at the radio's state; True to look again at once."""
@@ -499,13 +637,16 @@ class Updater:
             if left <= 0:
                 raise UpdateError("The radio didn't go ahead with the update, so nothing changed. Run the same "
                                   "command again.", "refused")
-            if st["reason"] == NOT_SAVED:
+            if j["stock"] and st["reason"] != NOT_SAVED:
+                self.show("the radio asks on its own screen: press ▶ on it for yes within 30 s; any other key, or no "
+                          "answer, is no, and nothing changes")
+            elif st["reason"] == NOT_SAVED:
                 self.show("The radio says " + reason_words(NOT_SAVED) + ".")
             else:
                 self.show("the radio shows the update notice: it goes ahead in 5 s (a key on the radio stops it)")
         elif s in (IDLE, REFUSED):
             if not self.ended:                               # after the end: the new firmware, before its HELLO
-                raise UpdateError(state_words(st), "refused")
+                raise UpdateError(self.words(link, st), "refused")
         elif s == ERASING:
             self.show(f"erasing: {st['erased']} of {st['to_erase']} sectors")
         elif s in (RECEIVING, WAITING):

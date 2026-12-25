@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "oproto.h"
+#include "wattset.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -19,7 +20,7 @@ typedef struct { uint32_t dial_value; } VfoReg;
 static VfoReg other;
 struct opctl_radio { int keyed; };
 struct opctl { int busy; };
-static struct { struct opctl ctl; } port0, *P = &port0;
+static struct { struct opctl ctl; struct oproto_state last_state; } port0, *P = &port0;
 typedef struct { int32_t mW; } lvl_t;
 typedef struct { const lvl_t *levels; uint32_t count; } lvls_t;
 static const lvl_t lv[] = { { 5000 } };
@@ -71,7 +72,50 @@ static void Pmr171ChanUi_RemoteWill(uint8_t what, uint8_t v) { if (what == PMR17
 static int Pmr171ChanUi_SplitSet(void) { return split_set; }
 static void Pmr171ChanUi_RemoteB(uint32_t hz, uint8_t s) { b_split = s; other_vfo()->dial_value = hz; }
 
+static int watts_set = -1, watts_no;                    /* watts-power: the figure the link passed the setter; 1: it refuses */
+static const char *Pmr171EepromCal_RemotePwrW(uint16_t dw) { if (watts_no) return "no"; watts_set = dw; return NULL; }
 #include SETSTATE
+
+/* watts-power: the fields sent, against the STATE last told: 0 nothing set, 1 the step, 2 the watts */
+static int picked(uint8_t mask, uint8_t step, uint16_t dw, uint8_t told_step, uint16_t told_dw)
+{
+    struct oproto_msg m;
+    memset(&m, 0, sizeof m);
+    m.type = OP_STATE_SET;
+    m.u.state_set.mask = mask;
+    m.u.state_set.v.power_step = step;
+    m.u.state_set.v.power_dw = dw;
+    port0.last_state.power_step = told_step;
+    port0.last_state.power_dw = told_dw;
+    set_step = watts_set = -1;
+    const int w = wills;
+    CHECK(set_state(&m, 60) == (watts_no == 0 || watts_set < 0 || set_step >= 0) || watts_no);
+    CHECK(!(set_step >= 0 && watts_set >= 0) && (set_step < 0 || set_step == step) && (watts_set < 0 || watts_set == dw));
+    CHECK(wills == w + (set_step >= 0));                /* the step's own end of a scan; the watts' is in their setter */
+    return set_step >= 0 ? 1 : watts_set >= 0 ? 2 : 0;
+}
+
+static void t_watts(void)
+{
+    const uint8_t both = OPROTO_SET_STEP | OPROTO_SET_POWER;
+    in_steps_now = 1;
+    CHECK(picked(both, 8, 50, 8, 50) == 0);             /* a whole STATE sent back, in watts */
+    CHECK(picked(both, 10, 0, 10, 0) == 0);             /* and by step */
+    CHECK(picked(both, 9, 50, 8, 50) == 1);             /* an older app's step in it ends the watts */
+    CHECK(picked(both, 8, 60, 8, 50) == 2);             /* a figure in it */
+    CHECK(picked(both, 9, 60, 8, 50) == 2);             /* both changed: the watts */
+    CHECK(picked(both, 10, 50, 10, 0) == 2);            /* from a step to watts */
+    CHECK(picked(both, 8, 0, 8, 50) == 1);              /* watts taken out: by step */
+    CHECK(picked(OPROTO_SET_STEP, 8, 0, 8, 50) == 1);   /* a step alone is always set */
+    CHECK(picked(OPROTO_SET_POWER, 0, 50, 8, 50) == 2); /* watts alone too */
+    CHECK(picked(OPROTO_SET_POWER, 0, 0, 8, 50) == 0);  /* but not 0 */
+    watts_no = 1;
+    errors = 0;
+    CHECK(picked(OPROTO_SET_POWER, 0, 250, 8, 50) == 0 && errors == 1);
+    CHECK(picked(both, 9, 250, 8, 50) == 0 && errors == 2);   /* refused: no step in its place */
+    watts_no = 0;
+    in_steps_now = 0;
+}
 
 static void power_and_tx(void)
 {
@@ -165,6 +209,7 @@ int main(void)
     CHECK(!set_state(&m, 43) && stops == 2);
     port0.ctl.busy = 0;
 
+    t_watts();
     printf("setstate glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

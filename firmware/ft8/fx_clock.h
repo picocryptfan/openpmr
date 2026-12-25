@@ -18,9 +18,11 @@ enum { FX_CLOCK_LOCAL = 0, FX_CLOCK_RTC = 1, FX_CLOCK_LINK = 2, FX_CLOCK_GPS = 3
 struct fx_clock_in {            /* the sources now: ok non-zero when it has a time */
     uint8_t link_ok, gps_ok, rtc_ok;
     int64_t link_off, gps_off, rtc_off;
+    uint8_t hold;               /* count on from the last link or GPS time, not the RTC (a WSPR beacon is on) */
 };
 struct fx_clock {               /* zeroed at start */
     uint8_t synced;             /* a link or GPS set it, and no RTC has caught up since */
+    uint8_t had;                /* a link or GPS set it once: sync_off is that time's */
     int64_t sync_off;           /* the offset then */
     uint32_t sync_ms;           /* the local clock then */
 };

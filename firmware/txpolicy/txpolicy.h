@@ -84,6 +84,12 @@ typedef enum {
 #endif
 #ifndef TXP_WIDE_HI
 #define TXP_WIDE_HI 520000000u
+
+/* band-4m: 1 puts 70.0-70.5 MHz (4 m) in the hardware bound, so Filters and Regional let it transmit.  0 until the
+ * bench rows of docs/reports/band-4m.md are measured; Wide open doesn't read the bound. */
+#ifndef TXP_4M_TX
+#define TXP_4M_TX 0
+#endif
 #endif
 /* The stock's ALL PA table: HF below this, VHF/UHF from it (tx-bound, PA). */
 #define TXP_PA_VU_FROM_HZ 74000000u

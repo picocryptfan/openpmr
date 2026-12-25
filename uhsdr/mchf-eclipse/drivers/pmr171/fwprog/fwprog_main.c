@@ -83,6 +83,8 @@ void fp_delay_ms(uint32_t ms) { uint32_t t = fp_now_ms(); while (fp_now_ms() - t
 #define FL_CR(b)   (*(volatile uint32_t *)(FL_BASE + 0x00Cu + (b) * 0x100u))
 #define FL_SR(b)   (*(volatile uint32_t *)(FL_BASE + 0x010u + (b) * 0x100u))
 #define FL_CCR(b)  (*(volatile uint32_t *)(FL_BASE + 0x014u + (b) * 0x100u))
+#define FL_OPTCR   (*(volatile uint32_t *)(FL_BASE + 0x018u))
+#define OPTCR_SWAP_BANK 0x80000000u   /* the banks swapped: sector numbers no longer name these addresses (Flash_Erase refuses too) */
 #define CR_LOCK 0x1u
 #define CR_PG 0x2u
 #define CR_SER 0x4u
@@ -116,8 +118,8 @@ static int fw_flash_hw_unlock(uint32_t bank)
 static int fw_flash_hw_erase(void *ctx, uint32_t sector)
 {
     uint32_t bank = sector >= 8u, r;
-    (void)ctx;
-    if (!fw_guard_sector(sector)) return -1;
+    if (!fw_hw_sector_ok((const fw_t *)ctx, sector)) return -1;   /* never 0 or 12-15; 1-11, or stock mode's reach */
+    if (FL_OPTCR & OPTCR_SWAP_BANK) return -1;
     if (fw_flash_hw_wait(bank, 100u) || fw_flash_hw_unlock(bank)) return -1;
     FL_CCR(bank) = CCR_ALL;
     FL_CR(bank) = (FL_CR(bank) & ~(CR_SNB | CR_PSIZE | CR_PG)) | CR_PSIZE32 | CR_SER | ((sector & 7u) << 8);
@@ -133,8 +135,7 @@ static int fw_flash_hw_program(void *ctx, uint32_t addr, const uint8_t *word)
 {
     uint32_t bank = addr >= 0x08100000u, w[8], r;
     volatile uint32_t *dst = (volatile uint32_t *)addr;
-    (void)ctx;
-    if (!fw_guard_range(addr, FW_WORD) || (addr & 31u)) return -1;
+    if (!fw_hw_range_ok((const fw_t *)ctx, addr, FW_WORD) || (addr & 31u) || (FL_OPTCR & OPTCR_SWAP_BANK)) return -1;
     memcpy(w, word, sizeof w);
     if (fw_flash_hw_wait(bank, 100u) || fw_flash_hw_unlock(bank)) return -1;
     FL_CCR(bank) = CCR_ALL;
@@ -180,6 +181,7 @@ static uint32_t shown_next = 0xFFFFFFFFu, shown_ms;
 static uint32_t op_now(void *ctx) { (void)ctx; return fp_now_ms(); }
 static void op_kick(void *ctx) { (void)ctx; fp_kick(); }
 static void op_changed(void *ctx) { (void)ctx; fwp_push_state(&P); }
+static uint16_t supply_cb(void *ctx) { (void)ctx; return fpr_supply_mv(); }
 static void send_cb(void *ctx, uint8_t link, const uint8_t *p, size_t n)
 {
     (void)ctx;
@@ -289,6 +291,11 @@ static void show(void)
     default: put_s(o, "READY"); break;
     }
     fpl_line(3, line, st.state == FW_S_FAILED ? 0xF800u : 0xFFFFu);
+    if (st.state != shown_state) {                /* what to do about it */
+        const char *a = fwp_hint(st.state, 0);
+        fpl_line(5, a ? a : "DO NOT REMOVE THE BATTERY", 0xFFE0u);
+        fpl_line(6, fwp_hint(st.state, 1), 0xFFE0u);
+    }
     if (st.state != shown_state && st.state == FW_S_ERASING) fpl_bar(st.erased, st.to_erase ? st.to_erase : 1u);
     else if (st.state == FW_S_ERASING) fpl_bar(st.erased, st.to_erase ? st.to_erase : 1u);
     else if (st.state == FW_S_RECEIVING) fpl_bar(st.next, st.size ? st.size : 1u);
@@ -334,7 +341,6 @@ int main(void)
     const fw_handoff_t *h = (const fw_handoff_t *)FW_HANDOFF_ADDR;
     fw_ops_t ops = { 0 };
     fw_config_t cfg;
-    fw_begin_t b;
     uint32_t resets;
 
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
@@ -369,6 +375,7 @@ int main(void)
     ops.now_ms = op_now;
     ops.kick = op_kick;
     ops.changed = op_changed;
+    ops.ctx = &P.fw;           /* the flash driver's check follows the core's mode */
     fw_config_default(&cfg, h->model, h->variant);
     cfg.floor_mv = h->floor_mv;
     cfg.takeover_links = h->takeover_links;
@@ -377,13 +384,11 @@ int main(void)
     P.rescue = rescue;
     P.offered_ms = fp_now_ms();
     P.rescue_wait_ms = rescue ? fwr_left_s(openings, 0) * 1000u : 0u;
-    b.size = h->image_size;
-    memcpy(b.sha256, h->sha256, 32);
-    b.model = h->image_model;
-    b.variant = h->image_variant;
-    b.chunk = h->chunk;
-    memcpy(b.first, h->first, 32);
-    if (!rescue) (void)fwp_start(&P, h->link, &b);
+    if (!rescue) {
+        fpr_update_adc();
+        P.supply = supply_cb;   /* a rescue reads it once a second itself (rescue_tick) */
+        (void)fwp_start_handoff(&P, h);
+    }
 
     for (;;) {
         size_t n;

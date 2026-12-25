@@ -93,6 +93,9 @@ int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_fm_glue.h"     /* menu-out-fix: the broadcast FM rows */
 #include "pmr171_koch_glue.h"   /* the Koch rows */
 #include "pmr171_cwtext_glue.h" /* the CW beacon rows */
+#ifdef PMR171_DEV_BIAS
+#include "pmr171_txswitch_glue.h"
+#endif
 #include "osc_interface.h"
 #include "ui_spectrum.h"      /* menu-out-fix-2: sd, SPECTRUM_AGC_SCALING */      /* osc->setPPM: frequency calibration */
 #include <math.h>   /* the GPS rose */
@@ -465,8 +468,10 @@ static int32_t row_get(void *ctx, unsigned row)
             return row == ST_R_PT_STEP ? (int32_t)pt_edit.step : (int32_t)pt_edit.dw;
         return row == ST_R_PT_STEP ? (int32_t)(v >> PWRTAB_STEP_SHIFT) : (int32_t)(v & PWRTAB_DW_MASK);
     }
-    case ST_R_LOW_POWER: return pmr171_low_power;
     case ST_R_SPUR_TX:   return pmr171_spur_tx;
+#ifdef PMR171_DEV_BIAS
+    case ST_R_DEV_BIAS:  return pmr171_dev_bias;   /* bias-offset */
+#endif
     case ST_R_TUNE_PWR:  return ts.tune_power_level;
     case ST_R_MIC_SRC:   return ts.tx_audio_source;
     case ST_R_MIC_GAIN:  return ts.tx_gain[TX_AUDIO_MIC];
@@ -526,6 +531,8 @@ static int32_t row_get(void *ctx, unsigned row)
     case ST_R_TUNER_STEPS: return pmr171_tuner_steps;
     case ST_R_TUNER_SEARCH: return pmr171_tuner_search;
     case ST_R_TUNE_HOLD: return pmr171_tune_hold;
+    case ST_R_PWR_PCT: return pmr171_pwr_pct;
+    case ST_R_PWR_BY: return pmr171_pwr_by;
     /* menu-out-fix-5: the last ROW_NEXT fields; a bit field's row reads its own bits */
     case ST_R_TXLINE_COL: return ts.spectrum_centre_line_colour;
     case ST_R_SM_ATTACK: return sm.config.alphaSplit.AttackAlpha;
@@ -944,19 +951,14 @@ static int row_set(void *ctx, unsigned row, int32_t v)
 #endif
     case ST_R_SWR:       ts.vswr_protection_threshold = (uint8_t)v; break;   /* 2-10, as UHSDR's menu sets it: never off */
     /* group 3, as UHSDR's menu set them (settings-move-2) */
-    case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off; the TX protection reads it */
+    case ST_R_TOT:       pmr171_tot_timer = (uint8_t)v; break;   /* 40-60 s, 61 off, 62-65 2 to 10 min; the TX protection reads it */
     case ST_R_PWR_W:                                       /* pwr-watts: 0 steps, else 1-50 W; the factor again */
-        if (v != 0 && v < 10) { refused = "1 W at least, or steps"; return 1; }
-        if ((refused = Pmr171EepromCal_PwrWHoldRefused((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* pwr-hold-20 */
-        if ((refused = txpr_pwr_w_refused((uint16_t)v, pmr171_watt_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
-        pmr171_pwr_w = (uint16_t)v;
-        RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
-        break;
-    case ST_R_LOW_POWER:                                   /* tuner-floor: the kept step, or raised to the floor again */
-        pmr171_low_power = v != 0;
-        RadioManagement_SetPowerLevel(RadioManagement_GetBand(df.tune_new), ts.power_level);
+        if ((refused = Pmr171EepromCal_SetPwrW((uint16_t)v, hold_note, sizeof hold_note)) != NULL) return 1;   /* watts-power: the one setter */
         break;
     case ST_R_SPUR_TX:   pmr171_spur_tx = v != 0; break;    /* spur-guard: every key-up reads it */
+#ifdef PMR171_DEV_BIAS
+    case ST_R_DEV_BIAS:  pmr171_dev_bias = (uint8_t)v; break;   /* bias-offset: the next key-up reads it; never stored */
+#endif
     case ST_R_WATT:                                        /* watt-protect: the TX protection reads it, 1-50 W, every band */
         if ((refused = txpr_watt_refused((uint8_t)v, pmr171_pwr_w, q10_note, sizeof q10_note)) != NULL) return 1;   /* Q10 */
         pmr171_watt_w = (uint8_t)v;
@@ -1077,6 +1079,8 @@ static int row_set(void *ctx, unsigned row, int32_t v)
     case ST_R_TUNER_STEPS: pmr171_tuner_steps = (uint8_t)v; break;
     case ST_R_TUNER_SEARCH: pmr171_tuner_search = (uint8_t)v; break;
     case ST_R_TUNE_HOLD: pmr171_tune_hold = v != 0; break;
+    case ST_R_PWR_PCT: pmr171_pwr_pct = v != 0; break;   /* watts-power */
+    case ST_R_PWR_BY: pmr171_pwr_by = v != 0; break;     /* watts-screen: the screens and the knob, no drive */
     /* menu-out-fix-5: each bit field or half of a pair changes only its own bits */
     case ST_R_TXLINE_COL: ts.spectrum_centre_line_colour = (uint8_t)v; break;
     case ST_R_SM_ATTACK: sm.config.alphaSplit.AttackAlpha = (uint8_t)v; break;
@@ -1158,7 +1162,26 @@ void st_row_text(unsigned row, int32_t v, char *buf, size_t n)
 #endif
     if (row == ST_R_LINE_GAIN && n && (ts.tx_audio_source == TX_AUDIO_DIG || ts.tx_audio_source == TX_AUDIO_DIGIQ))
         snprintf(buf, n, "%s", "set by computer");   /* usb-gain-fix: USB TX runs at gain 1, the computer's level sets it */
-    if ((row == ST_R_PT_WATTS || (row == ST_R_PWR_W && v > 0)) && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table, pwr-watts: 0.1 W as "12.3 W" */
+    if (row == ST_R_TUNE_PWR && n && !pmr171_pwr_by && v >= 0 && v < (int32_t)PMR171_POWER_STEPS) {   /* watts-screen: what that step gives here */
+        const uint16_t dw = Pmr171EepromCal_StepWatts(RadioManagement_GetTXDialFrequency(),
+                                                      ts.dmod_mode == DEMOD_FM ? PWRTAB_K_FM_TUNE : PWRTAB_K_TUNE, (uint8_t)(PMR171_POWER_STEPS - v));
+        const char *why = Pmr171EepromCal_NoWatts(RadioManagement_GetTXDialFrequency());
+        if (dw != 0u) (void)wattset_text(WATTSET_SHOW_ABOUT, dw, 0, buf, (unsigned)n);
+        else snprintf(buf, n, "step %u%s%s", (unsigned)(PMR171_POWER_STEPS - v), why != NULL ? ", " : "", why != NULL ? why : "");
+    }
+    if (row == ST_R_PWR_W && n && v >= 0) {   /* watts-screen: the Power panel's words, with the figure set where the band gives less */
+        char t[20];
+        const char *now = v == (int32_t)pmr171_pwr_w ? Pmr171UiKeys_PwrText(t, sizeof t) : NULL;
+        if (v == 0 && now != NULL) snprintf(buf, n, "steps, %s", now);
+        else if (now != NULL && strstr(now, " MAX") != NULL) {
+            char w[12];
+            wattset_text(WATTSET_SHOW_SET, (uint16_t)v, 0, w, sizeof w);
+            snprintf(buf, n, "%s (%.*s)", now, (int)strlen(w) - 1, w);   /* "15W MAX (20)" */
+        }
+        else if (now != NULL) snprintf(buf, n, "%s", now);
+        else if (v > 0) (void)wattset_text(WATTSET_SHOW_SET, (uint16_t)v, 0, buf, (unsigned)n);
+    }
+    if (row == ST_R_PT_WATTS && n >= 9u && v >= 0 && v <= (int32_t)PWRTAB_DW_MAX) {   /* pwr-table: 0.1 W as "12.3 W" */
         char t[9];
         unsigned i = sizeof t, w = (unsigned)v;
         t[--i] = 0; t[--i] = 'W'; t[--i] = ' ';
@@ -1233,7 +1256,7 @@ static int pt_save(const char **msg)
     uint16_t *p = Pmr171EepromCal_PwrPoint(pt_slot, (uint8_t)(pt_point - 1u));
     const pwrtab_model_t *m = pwrtab_model(EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT);
     const int r = pwrtab_point_save(m, pmr171_board.a, &pt_edit, pt_edit_on, ts.txrx_mode == TRX_MODE_TX || ts.ptt_req, p);
-    if (r == PWRTAB_SAVE_DONE) pt_edit_on = 0u;
+    if (r == PWRTAB_SAVE_DONE) { pt_edit_on = 0u; Pmr171EepromCal_PwrPointSaved(pt_slot, (uint8_t)(pt_point - 1u)); }   /* fix-318-3 */
     *msg = r == PWRTAB_SAVE_BUSY ? busy : r == PWRTAB_SAVE_NONE ? m_ptnone : r == PWRTAB_SAVE_SAME ? m_ptsame
          : r == PWRTAB_SAVE_DONE ? m_ptsaved : m_ptwatts;
     return r;
@@ -1405,6 +1428,9 @@ static void set_help_draw(void)
     const int top = page ? SET_HELP : SG_DESC;
     const int e = page && s.row < sp_n ? sp_idx[s.row] : -1;
     const char *wn = e == (int)ST_R_PWR_W ? Pmr171EepromCal_PwrWNote(RadioManagement_GetTXDialFrequency()) : NULL;   /* fix-66-8 */
+    if (wn == NULL && e == (int)ST_R_PWR_W) wn = Pmr171Tuner_PowerNote();   /* watts-screen */
+    if ((e == (int)ST_R_PT_STEP || e == (int)ST_R_PT_WATTS) && Pmr171EepromCal_PwrPointRemeasure(pt_slot, (uint8_t)(pt_point - 1u)))
+        wn = "Measure this point again: stored when FM on 10 m took the direct path. Not used until saved.";   /* fix-318-3 */
     const char *h = s.msg ? s.msg : wn ? wn : e >= 0 ? st_help((unsigned)e, row_get(NULL, (unsigned)e))
                                            : st_groups[s.group < ST_GROUPS ? s.group : 0].desc;
     char line[48];
@@ -2601,6 +2627,8 @@ static void home(void)
  * and the mode screens hold, as under the Apps grid) and only its seconds line changes. ▶ says yes,
  * any other key no, 30 s no (pmr171_fwupdate_glue.c); the screen under it comes back whole. */
 static bool fu_up, fu_from_set, fu_serial, fu_note;   /* fu_note: the notice, not the question */
+static bool fu_stock;   /* the question is for the way back to the stock firmware */
+static uint8_t fu_goes;   /* and what of OpenPMR's store goes with it (FU_GOES_*) */
 static uint32_t fu_ms;
 static unsigned fu_secs;
 static char fu_who[48];
@@ -2653,10 +2681,19 @@ static void fu_page_draw(void)
         fu_left_draw();
         return;
     }
-    fu_centre(30, fu_title, fg, bg, F17B);
-    fu_centre(64, fu_who, fg, bg, F11);
-    for (unsigned i = 0; i < FU_LINES; i++) { fu_centre(84 + 20 * (int)i, l[i], fg, bg, F11); }
-    fu_key_box(128, fu_yes, true, fg, col(c->strip));
+    fu_centre(30, fu_stock ? fu_stock_title : fu_title, fg, bg, F17B);
+    if (fu_stock)
+    {
+        const char *const *n = fu_goes == FU_GOES_ALL ? fu_stock_lines : fu_goes == FU_GOES_SETTINGS ? fu_stock_file_lines : fu_stock_keep_lines;
+        fu_centre(49, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) { fu_centre(66 + 16 * (int)i, n[i], fg, bg, F11); }
+    }
+    else
+    {
+        fu_centre(64, fu_who, fg, bg, F11);
+        for (unsigned i = 0; i < FU_LINES; i++) { fu_centre(84 + 20 * (int)i, l[i], fg, bg, F11); }
+    }
+    fu_key_box(128, fu_stock ? fu_stock_yes : fu_yes, true, fg, col(c->strip));
     fu_key_box(168, fu_no, false, fg, col(c->strip));
     fu_left_draw();
 }
@@ -2682,6 +2719,7 @@ void Pmr171UiApps_UpdateAsk(void)
         snprintf(fu_who, sizeof fu_who, "%s", fu_apps_who);
     else
         snprintf(fu_who, sizeof fu_who, FU_WHO_FMT, h ? h : "computer");
+    Pmr171UiKeys_Yield();
     fu_up = true;
     fu_ms = HAL_GetTick();
     fu_secs = fu_left_now();
@@ -2706,6 +2744,29 @@ void Pmr171UiApps_UpdateAskSerial(void)
 {
     fu_serial = true;
     Pmr171UiApps_UpdateAsk();
+}
+
+/* back to the stock firmware (stock-back): the question, then what happens on Yes */
+void Pmr171UiApps_UpdateAskStock(int goes)
+{
+    fu_stock = true;
+    fu_goes = (uint8_t)goes;
+    Pmr171UiApps_UpdateAskSerial();
+}
+
+static void fu_stock_go_draw(void)
+{
+    const mv_colours_t *c = C();
+    const uint16_t bg = col(c->bg), fg = col(c->fg);
+    rect(0, 0, W, 240, bg);
+    fu_centre(40, fu_stock_go_title, fg, bg, F17B);
+    for (unsigned i = 0; i < FU_STOCK_GO_LINES; i++) { fu_centre(84 + 24 * (int)i, fu_stock_go_lines[i], fg, bg, F11); }
+}
+
+void Pmr171UiApps_UpdateStockGo(void)
+{
+    if (C() != NULL)
+        banded(0, 240, fu_stock_go_draw);
 }
 
 static int fu_save_ok;
@@ -2738,13 +2799,20 @@ void Pmr171UiApps_UpdateGo(void)
         banded(0, 240, fu_go_draw);
 }
 
+static void ma_page_draw(void);
 /* The question gone: the screen under it again, as home() leaves the home screen. */
 void Pmr171UiApps_Restore(void)
 {
     rs_up = false;   /* store-v2-fix-5 4: no question outlives a redraw of its page; a RIGHT then edits */
     fu_up = false;
-    fu_serial = false;
+    fu_stock = false; fu_serial = false;
     fu_note = false;
+    if (ma_q)   /* stock-back-4: the model question was under it, and has the keys again */
+    {
+        if (C() != NULL)
+            banded(0, 240, ma_page_draw);
+        return;
+    }
     if (up)
     {
         draw();
@@ -2892,7 +2960,7 @@ void Pmr171UiApps_Redraw(void)
     if (fu_up || ma_q)
     {
         if (C() != NULL)
-            banded(0, 240, ma_q ? ma_page_draw : fu_page_draw);
+            banded(0, 240, fu_up ? fu_page_draw : ma_page_draw);   /* the update's lies over the model's, and has the keys */
     }
     else if (up)
         Pmr171UiApps_Restore();                 /* the page and its key line */

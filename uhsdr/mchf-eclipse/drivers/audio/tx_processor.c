@@ -950,7 +950,11 @@ static bool TxProcessor_FreeDV (audio_block_t a_block, iq_buffer_t* iq_buf_p, in
     bool retval = false;
 
     // depending on the side band setting we switch the iq buffers accordingly to achieve the right sideband
+#ifdef PMR171_BOARD
+    const bool is_lsb = RadioManagement_LSBActive(ts.dmod_mode) != (Pmr171TxCarrier_InvertSb() != 0);  // fdv-mend: as SSB, RTTY and PSK
+#else
     bool is_lsb = RadioManagement_LSBActive(ts.dmod_mode);
+#endif
     float32_t* i_buffer = is_lsb ? iq_buf_p->i_buffer : iq_buf_p->q_buffer;
     float32_t* q_buffer = is_lsb ? iq_buf_p->q_buffer : iq_buf_p->i_buffer;
 

@@ -46,8 +46,14 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
+static const st_opt_t o_tot[] ST_BANK2 = { "40 s", "41 s", "42 s", "43 s", "44 s", "45 s", "46 s", "47 s", "48 s", "49 s", "50 s", "51 s", "52 s", "53 s", "54 s", "55 s", "56 s", "57 s", "58 s", "59 s", "60 s",
+    "off", "2 min", "3 min", "5 min", "10 min", "" };   /* 437, from 40: tx-timer-long */
 static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
     "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
+static const st_opt_t o_pwrby[] ST_BANK2 = { "Watts", "Steps", "" };   /* pmr171_pwr_by */
+#ifdef PMR171_DEV_BIAS
+static const st_opt_t o_devbias[] ST_BANK2 = { "off", "half", "full", "" };   /* pmr171_dev_bias */
+#endif
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -180,12 +186,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
-      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
-    { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
-      "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
+      "About means a guess: between the bands, or on a band not measured at your power range. No table: steps." },
+    { 1014, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "100 % means 20 W", "", "", o_offon, NULL,   /* watts-power: CAT 0x28 */
+      "On: a program's power percent is watts, 0.2 W each. Off: 100 % is step 25." },
+    { 1015, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Power set by", "", "", o_pwrby, NULL,   /* watts-screen */
+      "Watts: the knob and the keys set watts. Steps: the stock's steps, 1 to 30." },
     /* spur-guard: off, TX from 28.0 to 29.7 MHz, and from 50.0 to 54.0 MHz over the IF path, is refused (TXR_SPUR) */
     { 1012, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "10 m and 6 m TX", "", "", o_offon, NULL,
       "TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests." },
+#ifdef PMR171_DEV_BIAS   /* bias-offset: a test image's row, no store id: off at every start */
+    { ST_KEY_NONE + 64, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "10 and 17 m bias", "", "", o_devbias, NULL,
+      "Test image, power range 1: more bias toward 80 m's, and more heat. Read at key-up, never saved." },
+#endif
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -198,10 +210,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* #66 blocking 2: the point is stored only here, as the two rows above show it */
     { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
       "Stores the point's step and watts as shown above. Nothing is stored before this." },
-    { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
+    { 437, 2, ST_LIST, ST_F_TX, A, 1, 40, 65, 1, "TX timer", "", "", o_tot, NULL,   /* tx-timer-long: txpr_tot_s reads it */
       "Transmit ends after this long, at every power level. Release PTT to key again." },
-    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
-      "The power step a tune uses, to the radio's top (red above 25). Steps are not watts: none is measured yet." },
+    { 313, 2, ST_LIST, ST_F_TX | ST_F_GLUE, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
+      "What a tune sends, on this band. Kept as a power step (red above 25), so another band gives other watts." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },

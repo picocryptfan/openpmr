@@ -24,7 +24,7 @@ static void bk(txc_seq_t *s, uint8_t reg, uint16_t v)
 
 int txc_fm_hi(const txc_in_t *in)
 {
-    return in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= TXC_FM_HI_HZ;
+    return in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= (in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ);
 }
 
 static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */
@@ -217,6 +217,11 @@ int txc_fm_hi_unknown(const txc_in_t *in)
 {
     const txc_refuse_t r = txc_refused(in);
     return txc_fm_hi(in) && (r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW);
+}
+
+int txc_fm_iq_unknown(const txc_in_t *in)
+{
+    return in->mode == TXC_FM && !txc_fm_hi(in) && txc_refused(in) == TXC_NK_IQ;
 }
 
 /* fix-130-3: CW with no CLK2 offset (translation off) goes out untranslated, its carrier a pitch off the dial:

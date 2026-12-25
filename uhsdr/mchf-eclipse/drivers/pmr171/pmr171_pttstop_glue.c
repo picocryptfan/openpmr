@@ -33,6 +33,7 @@
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_wsprtx_glue.h"
 
 #if defined(PMR171_RX_ONLY) || !defined(PMR171_CAT)   /* no automatic sender in these images */
 _Bool Pmr171PttStop_Press(void) { return 0; }
@@ -156,6 +157,7 @@ static _Bool carrier_due(void) { return carrier() || Pmr171Tuner_Asked(); }
 
 void Pmr171PttStop_ProgramOff(void)
 {
+    Pmr171WsprTx_Stop();   /* a beacon, on the air or waiting for its slot */
     if (carrier_due())
         prog_off = 1;
 }

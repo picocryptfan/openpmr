@@ -8,6 +8,7 @@
 #define rfp_board_mismatch    forced_rfp_board_mismatch
 #define rfp_board_apply       forced_rfp_board_apply
 #define rfp_board_steps_model forced_rfp_board_steps_model
+#define rfp_board_saved_match forced_rfp_board_saved_match
 #define rfp_board_known       forced_rfp_board_known
 #define rfp_board_name        forced_rfp_board_name
 #define rfp_board_label       forced_rfp_board_label

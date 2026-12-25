@@ -150,7 +150,7 @@ def make(text):
         sys.exit("the books don't come back")
     out.append("static const struct { int32_t mid; int8_t a, b; uint8_t k; } fdv_cb_col[2][%d] = {\n" % K +
                "".join("  {\n%s  },\n" % rows(x, "{ %d, %d, %d, %d }", 5) for x in cols) + "};\n")
-    out.append("static const uint32_t fdv_cb_words[%d] = {\n%s};\n" % (len(words), rows(words, "0x%08X", 12)))
+    out.append("static const uint32_t fdv_cb_words[%d] FDV_CB_BANK2 = {\n%s};\n" % (len(words), rows(words, "0x%08X", 12)))
     size = 4 * len(words) + 8 * 2 * K
     return "".join(out), size
 

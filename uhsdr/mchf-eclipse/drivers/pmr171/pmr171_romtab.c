@@ -9,7 +9,7 @@
  * never slower than the flash. The update writer's copy goes over it once the interrupts are off (pmr171_fwprog.c). */
 #ifdef __arm__
 #define ROMTAB_RAM __attribute__((section(".romtab"), aligned(8)))
-#define ROMTAB_B2 __attribute__((section(".bank2_ro.romtab")))
+#define ROMTAB_B2 __attribute__((section(".bank2_ro.romtab")))   /* sectors 8-11: read once, at start (build, below) */
 #else
 #define ROMTAB_RAM __attribute__((section("romtab"), aligned(8)))   /* the linker names its ends, as the radio's script does */
 #define ROMTAB_B2

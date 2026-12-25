@@ -154,7 +154,7 @@ static uint16_t text_top(uint16_t y0, uint16_t h, uint8_t base, uint8_t f)
     return (uint16_t)(top < (int)y0 ? y0 : top);
 }
 
-#define STRIP_MAX  11u       /* TX, VFO, mode, lock, hop, hop note, width, AGC, NR/NB, PA, last receive */
+#define STRIP_MAX  13u       /* TX, VFO, RIT/XIT, mode, USB/BT CTL, lock, hop, hop note, width, AGC, NR/NB, PA, last receive: one for each strip_add (test_pwrwords' build counts them); at 11 the last two were never drawn */
 #define STRIP_NONE 0xFFFFu    /* an item not drawn: empty, or past strip_end */
 typedef struct { const char* s[STRIP_MAX]; uint16_t c[STRIP_MAX], x[STRIP_MAX], w[STRIP_MAX]; unsigned n; uint16_t at; } strip_items_t;
 static strip_items_t strip_last;   /* the items as last drawn: only their places and widths are read */
@@ -282,6 +282,7 @@ void Pmr171MainView_VoltsColour(char* out, size_t n, uint16_t* colour)
 /* usb-control: the ports whose client holds control, bit 0 USB, bit 1 Bluetooth, and bit 2 the TX hold after a rescue
  * (boot-rescue), as the strip last showed them */
 static uint8_t ctl_bits;
+static bool pwr_read;   /* watts-about: the dial was inside a measured band when the strip was last drawn */
 static uint8_t ctl_now(void)
 {
     return (uint8_t)(((Pmr171Oproto_LinkState(0, NULL) & 2) ? 1u : 0u) | ((Pmr171Oproto_LinkState(1, NULL) & 2) ? 2u : 0u)
@@ -325,6 +326,7 @@ void Pmr171MainView_Refresh(void)
     strip_add(&it, rxo, C(amb));   /* dead-keys: RIT or XIT and its offset in Hz, as the stock's main screen */
     strip_add(&it, ts.dmod_mode == DEMOD_DIGI ? (ts.digi_lsb ? "DIGL" : "DIGU") : mode_name(), C(amb));   /* sb-mark: DIGI's side, in DIGI's width: nothing after it moves or drops */
     ctl_bits = ctl_now();
+    pwr_read = Pmr171EepromCal_PwrRead() != 0;
     strip_add(&it, ctl_bits & 1u ? "USB CTL" : ctl_bits & 2u ? "BT CTL" : "", C(amb));   /* usb-control: a client holds control */
     char lock[28], crx[40];   /* lock: or the reason a sender was refused with Crypt on */
     Pmr171Crypt_Words(lock, sizeof lock, crx, sizeof crx);
@@ -337,19 +339,30 @@ void Pmr171MainView_Refresh(void)
     strip_add(&it, ts.filters_p ? mv_fmt_width(FilterInfo[ts.filters_p->id].width, w) : "", Pmr171UiKeys_BwOpen() ? C(amb) : C(fg));   /* bw-cycle part 2: amber while BW has it open */
     const bool nr = (ts.dsp.active & DSP_NR_ENABLE) != 0, nb = (ts.dsp.active & DSP_NB_ENABLE) != 0;
     static const char* const agc[] = { "AGC-vL", "AGC-L", "AGC-S", "AGC-M", "AGC-F", "AGC off" };
-    strip_add(&it, agc_wdsp_conf.mode < 6 ? agc[agc_wdsp_conf.mode] : "", C(dim));
-    strip_add(&it, nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "", C(dim));
+    char pw[24];
+    const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
+    char pt[20];
+    const bool watts = !unm && Pmr171UiKeys_PwrText(pt, sizeof pt) != NULL;   /* watts-screen: "PA 5W", "PA 15W MAX", "PA ~3W", "PA 5W (10)", "PA 5W, no TX" */
+    if (watts) snprintf(pw, sizeof pw, "PA %s", pt);
+    const char* pwt = watts ? pw : unm ? mv_fmt_unmeasured(unm, pw)
+        : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
+        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
+        : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw);
+    const uint16_t pwc = mv_pstep_red(unm ? unm : watts && pmr171_pwr_w != 0u ? 0u : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim);   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
+    /* watts-about: on a full line the power stays: "about" shortens to "~", then the AGC word gives its place up */
+    const char* const agcw = agc_wdsp_conf.mode < 6 ? agc[agc_wdsp_conf.mode] : "";
+    const char* const nrw = nr && nb ? "NR+NB" : nr ? "NR" : nb ? "NB" : "";
+    const uint16_t pw_at = it.at + (nrw[0] ? Pmr171Font_Width(nrw, MV_F_TOPS) + 7 : 0);
+    if (watts && strncmp(pt, "about ", 6) == 0 && pw_at + Pmr171Font_Width(pwt, MV_F_TOPS) > strip_end) { snprintf(pw, sizeof pw, "PA ~%s", pt + 6); }
+    const uint16_t pw_end = pw_at + Pmr171Font_Width(pwt, MV_F_TOPS);
+    const bool agc_off = pw_end <= strip_end && pw_end + Pmr171Font_Width(agcw, MV_F_TOPS) + 7 > strip_end;   /* never for a power that wouldn't fit without it */
+    strip_add(&it, agc_off ? "" : agcw, C(dim));
+    strip_add(&it, nrw, C(dim));
+    strip_add(&it, pwt, pwc);
     pmr171_diag.rx_set = ts.dmod_mode | (uint32_t)ts.dsp.active << 8 | (uint32_t)agc_wdsp_conf.mode << 16
             | (uint32_t)ts.dsp.nb_setting << 24;
     pmr171_diag.rx_store = (pmr171_diag.rx_store & 0xFFFF0000u)
             | (ts.filters_p ? (FilterInfo[ts.filters_p->id].width & 0xFFFFu) : 0);
-    char pw[24];
-    const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2) */
-    strip_add(&it, unm ? mv_fmt_unmeasured(unm, pw)
-        : RadioManagement_PowerStepSet()   /* power-steps: the step, never watts */
-        ? mv_fmt_pstep(RadioManagement_PowerIsHigh(), RadioManagement_PowerStep(), RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), pw)
-        : mv_fmt_pa(ts.power_level == PA_LEVEL_FULL, ts.power, pw),
-        mv_pstep_red(unm ? unm : RadioManagement_PowerStepShown(), RadioManagement_PowerStepStock()) ? C(red) : C(dim));   /* steps-30: red above 25, the watts' unmeasured step too */   /* FULL as the H range, as the CAT's high power */
     strip_add(&it, lock[0] ? crx : "", C(dim));    /* the last receive, last: it drops first when the strip is full */
     bool moved = it.n != strip_last.n;
     for (unsigned i = 0; !moved && i < it.n; i++) { moved = it.x[i] != strip_last.x[i] || (it.x[i] != STRIP_NONE && it.w[i] < strip_last.w[i]); }
@@ -605,7 +618,8 @@ void Pmr171MainView_AlertDraw(bool scope_pass)
     const char* msg = Pmr171UiKeys_Message != NULL ? Pmr171UiKeys_Message() : NULL;
     if (msg == NULL && alert_cui[0] == 0 && Pmr171UiKeys_Notice != NULL)
     {   /* keys-ind: TX off or muted stays on the line, under a key's message and any other alert */
-        msg = Pmr171Fault_TxHeld() ? txr_text(TXR_RESCUE_START) : Pmr171UiKeys_Notice();   /* boot-rescue: how to end the hold */
+        const int held = Pmr171Fault_TxHeld();   /* boot-rescue: how to end the hold; join-6: or that the image isn't whole */
+        msg = held ? txr_text(held == PMR171_HELD_IMAGE ? TXR_IMAGE_CUT : TXR_RESCUE_START) : Pmr171UiKeys_Notice();
     }
     const char* s = msg != NULL ? msg : alert_cui;
     const uint16_t col = msg != NULL ? C(fg) : alert_cui_col, x = m->pad;
@@ -884,6 +898,7 @@ void Pmr171MainView_Clock(uint8_t h, uint8_t mi, uint8_t sec)
 void Pmr171MainView_TunerIcon(void)
 {
     const int ti = Pmr171Tuner_Icon();
+    if (!hidden && (Pmr171EepromCal_PwrRead() != 0) != pwr_read) { Pmr171MainView_Refresh(); }   /* watts-about: the dial went over a band's edge: "5W" or "about 5W" */
     if (ti != tun_drawn || (ti != 0 && Pmr171Tuner_AutoArmed()) != arm_drawn) { strip_right_now(); }   /* the T alone with the volts and clock, drawn over in place */
 }
 

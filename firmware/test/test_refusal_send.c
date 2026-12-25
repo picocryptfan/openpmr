@@ -71,6 +71,7 @@ static bool move_off_band;
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return move_txp; }
 static bool Pmr171TxSwitch_MoveRefused(uint32_t hz) { (void)hz; return move_off_band; }
 static bool Pmr171TxCarrier_MoveRefused(uint32_t hz) { (void)hz; return false; }
+static bool Pmr171TxCarrier_PathMoved(uint32_t hz) { (void)hz; return false; }   /* #318: test_txmove has the FM path's cases */
 static void CatDriver_DropPtt(void) {}
 static void Pmr171Oproto_TxRefused(uint8_t code) { (void)code; }
 static bool RadioManagement_Tune(bool t) { return t; }
