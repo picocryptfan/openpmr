@@ -67,7 +67,9 @@ typedef struct {
     float    rev_counts_w;           /* 0: not measured, read at forward's, and the band is not known (meters_vu_known) */
 } meters_vu_t;
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
-bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
+/* Both slopes measured.  Nothing calls it on this branch: 59 goes by the board row's limit_x100[1] (meters_vu_uncal), and the
+ * bench image marks that known by its own forward counts a watt alone, with reflected not measured */
+bool meters_vu_known(const meters_vu_t *v);
 
 /* The row for (model, variant): an exact one, then the model's any-variant row,
  * then the PMR-171 row. Never NULL. */

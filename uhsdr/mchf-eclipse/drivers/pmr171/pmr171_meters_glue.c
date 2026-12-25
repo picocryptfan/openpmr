@@ -153,6 +153,24 @@ static void vub_limit_w(meters_t *m, uint32_t tx_hz)
         m->trip_fwd_w = w;
     }
 }
+
+/* and never under the stock's curve with the unit's trims and the user's Power meter scale, as before the line became the
+ * meter's too: a scale of some 14 times or more reads over the line, and the cap must not act later than it did then */
+static void vub_limit_curve(meters_t *m, uint16_t trim, uint16_t trim_other)
+{
+    meters_board_t b = *m->b;
+    b.fwd_curve_a = 0.0f;       /* the counts curve is HF's */
+    const uint16_t t[2] = { trim, trim_other };
+    for (unsigned i = 0; i < 2u; i++)
+    {
+        meters_power_t p = { .swr = 1.0f };
+        meters_power_scaled(&b, m->pwr.fwd_count, m->pwr.rev_count, swrm.sensor_null, 100u, t[i], m->meter_scale, &p);
+        if (!(p.shown_w <= m->trip_fwd_w))      /* one that is not a number counts as over, as it did */
+        {
+            m->trip_fwd_w = p.shown_w;
+        }
+    }
+}
 #endif
 
 int Pmr171Meters_VuUncal(void)
@@ -198,6 +216,10 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
         return false;
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     vub_limit_w(m, tx_hz);
+    if (m->vu_row != NULL)
+    {
+        vub_limit_curve(m, trim, trim_other);
+    }
 #endif
     swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;

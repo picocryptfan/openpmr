@@ -166,6 +166,35 @@ static void t_swr(void)
     ts.txrx_mode = TRX_MODE_RX;
 }
 
+/* Watt protection on V/UHF never under the stock's curve at either trim with the Power meter scale, nor under the line:
+ * so it never acts later than the image of 77511782e, which took the larger of the two */
+static void t_larger(void)
+{
+    static const uint32_t hz[] = { 146520000u, 446000000u };
+    static const uint16_t trims[] = { 20u, 100u, 200u }, scales[] = { 50u, 100u, 1400u, 2300u, 5000u };
+    const uint16_t scale = pmr171_meter_scale;
+    unsigned over = 0, line = 0;
+    meters_board_t b = *bd();
+    b.fwd_curve_a = 0.0f;
+    for (unsigned i = 0; i < 2u; i++)
+        for (unsigned t = 0; t < 3u; t++)
+            for (unsigned s = 0; s < 5u; s++)
+                for (uint16_t c = 60u; c <= 860u; c += 5u)
+                {
+                    vub_trim = trims[t]; pmr171_meter_scale = scales[s];
+                    const float got = limit_at(hz[i], c), l = vub_watts(vub_band(6u, 2u, hz[i]), c);
+                    meters_power_t p = { .swr = 1.0f };
+                    meters_power_scaled(&b, c, 60.0f, swrm.sensor_null, 100u, trims[t], scales[s], &p);
+                    const float want = p.shown_w > l ? p.shown_w : l;
+                    CHECK(fabsf(got - want) <= 0.011f, "%u Hz, %u counts, trim %u, scale %u: %.2f W, the larger is %.2f", (unsigned)hz[i], c, trims[t], scales[s], (double)got, (double)want);
+                    if (p.shown_w > l && l > 0.5f && l < 15.0f) { over++; CHECK(scales[s] > 100u, "the curve is the larger at scale %u", scales[s]); }
+                    else line++;
+                }
+    CHECK(over > 100u && line > 100u, "each is the larger somewhere: %u, %u", over, line);
+    vub_trim = 100u; pmr171_meter_scale = scale;
+    dial_hz = 14200000u;
+}
+
 /* the record's last word: the four bytes the key-up read, past the unkey, and the next key-up's own */
 static void t_used(void)
 {
@@ -236,6 +265,7 @@ int main(void)
     t_used();
     t_factor();
     t_limit();
+    t_larger();
     t_swr();
     t_cut();
     t_left();
