@@ -1633,6 +1633,18 @@ check-tuner:
 build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
+# tune-stages: a tune's power stage by stage, with the raw-count reading it takes
+TSG      = tuner/tunestage.c
+test: run-tunestage
+check: check-tunestage
+.PHONY: run-tunestage check-tunestage
+run-tunestage: build/test_tunestage
+	./build/test_tunestage
+check-tunestage:
+	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(TSG)
+build/test_tunestage: $(TSG) tuner/tunestage.h tuner/tuner.h $(MTR) meters/meters.h test/test_tunestage.c | build
+	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
+
 build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) txrefuse/txrefuse.c | build
 	cp $(TUNG_SRC) build/tung_src.c
 	$(CC) $(CFLAGS) -DPMR171_TUNER_RELAYS -DPMR171_CAT -Ituner -Itest/tunerglue_stub -I$(dir $(TUNG_SRC)) -DGLUE_SRC='"$(abspath build/tung_src.c)"' test/test_tuner_glue.c $(ATU) $(TXP) $(BRD) txrefuse/txrefuse.c -o $@ -lm

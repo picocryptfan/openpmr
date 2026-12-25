@@ -137,7 +137,7 @@ typedef struct {
     uint16_t swr_x100;         /* rounded up; 0 with no SWR */
     float    fwd_w, rev_w;
 } meters_raw_t;
-/* METERS_RAW_UNDER's bound falls as forward rises: 2.9 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
+/* METERS_RAW_UNDER's bound falls as forward rises: 2.8 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
  * (tune-safe-design.md part 3) is true from about 1.5 W only: show and judge the bound, never a fixed 2, never 1.0. */
 bool meters_raw_known(uint8_t model, uint8_t variant);
 void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,

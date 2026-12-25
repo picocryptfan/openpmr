@@ -392,6 +392,7 @@ ifneq (,$(findstring -DPMR171_BOARD,$(CONFIGFLAGS)))
 	$(PMR171_FW)/swrsweep/swrsweep.c \
 	drivers/pmr171/pmr171_swrsweep_glue.c \
 	$(PMR171_FW)/tuner/tuner.c \
+	$(PMR171_FW)/tuner/tunestage.c \
 	drivers/pmr171/pmr171_tuner_glue.c \
 	$(PMR171_FW)/codec/wm8731.c \
 	$(PMR171_FW)/codec/codec_bus.c \
