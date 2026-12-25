@@ -26,6 +26,8 @@
     }
     if (kind === 'mode') return v.mode && v.mode !== 'Mode' ? v.mode : '';
     if (kind === 'filter') return v.filter && v.filter !== 'Filter' ? v.filter.replace(/ kHz$/, 'k').replace(/ Hz$/, '') : '';
+    if (kind === 'rx') return v.rx || '';
+    if (kind === 'nr') return (v.nr || '').replace(/^NR ?/, '');
     if (kind === 'power') return (v.pa || '').replace(/^PA ?/, '');
     return '';
   }

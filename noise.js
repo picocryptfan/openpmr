@@ -16,6 +16,27 @@
     else f = (f & (F.NR | F.AUTO)) | bit;
     return modeOf(f);
   }
+  const flagsOf = mode => (mode === 4 ? F.MANUAL : mode === 5 ? F.TONE : (mode & 1 ? F.NR : 0) | (mode & 2 ? F.AUTO : 0));   // modeOf, back
+  // The front panel's NR key and DSP held, as the radio's (pmr171_uikeys_glue.c UK_A_NR, UK_A_NR_OFF). flags(): what
+  // NOISE_STATE holds now; set(mode): sets DSP Mode and gives what the radio holds after. One press at a time.
+  class Keys {
+    constructor(flags, set) { this.flags = flags; this.set = set; this.was = 1; this.last = Promise.resolve(); }   // was: NR, when it was never on
+    run(f) { const p = this.last.then(f); this.last = p.catch(() => null); return p; }
+    nr() {
+      return this.run(async () => {
+        const on = !(this.flags() & F.NR), now = !!(flagsOf(await this.set(modeWith(this.flags(), F.NR, on))) & F.NR);
+        return (now === on ? 'NR ' : 'The radio kept NR ') + (now ? 'on.' : 'off.');
+      });
+    }
+    dspHeld() {
+      return this.run(async () => {
+        const m = modeOf(this.flags());
+        if (m) this.was = m;
+        const now = await this.set(m ? 0 : this.was);
+        return now ? 'DSP on: ' + MODES[now] + '.' : 'DSP off.';
+      });
+    }
+  }
   function summary(m) {
     return { nr: !!(m.flags & F.NR), nb: !!(m.flags & F.NB), auto: !!(m.flags & F.AUTO), manual: !!(m.flags & F.MANUAL),
       tone: !!(m.flags & F.TONE), mode: MODES[modeOf(m.flags)], type: m.nr_type ? 'LMS' : 'spectral',
@@ -37,7 +58,7 @@
     const T = (root.Oproto || require('./oproto.js')).T;
     return session.request(T.SET_VALUE, { item: i.item, value }, [T.SETTING]);
   }
-  const api = { F, MODES, LABELS, modeOf, modeWith, summary, find, send };
+  const api = { F, MODES, LABELS, modeOf, modeWith, flagsOf, Keys, summary, find, send };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoNoise = api;
 })(typeof window !== 'undefined' ? window : globalThis);

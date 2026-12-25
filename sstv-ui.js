@@ -91,7 +91,11 @@
     if (!control()) { sayTx('Take control of the radio first.'); return; }
     if (!picked) return;
     const mine = sender = new V.Sender(picked.mode, picked.rgba);
-    try { onTx(await session.request(T.SSTV_SEND, { action: 1, mode: picked.mode }, [T.SSTV_TX])); }
+    const s = session, stops = s.stops;
+    try {
+      const f = await s.request(T.SSTV_SEND, { action: 1, mode: picked.mode }, [T.SSTV_TX]);
+      if (s.stops === stops) onTx(f);   // else a Stop since: this answer is older than it, and SSTV_TX has shown both
+    }
     catch (e) { if (sender === mine) sender = null; sayTx(why(e)); }   // not the picture armed after it
   };
   window.pmrTxStop.source('sstv', () => { if (!session || session.send(T.SSTV_SEND, { action: 0, mode: 0 }) < 0) return false; sayTx('Stop sent.'); return true; });   // the one stop

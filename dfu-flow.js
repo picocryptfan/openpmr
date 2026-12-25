@@ -53,7 +53,11 @@
     const shut = why => ({ disabled: true, why });
     const noUsb = 'This browser can\'t reach the radio\'s updater. Use Chrome or Edge on a computer, or Chrome on Android.';
     const wait = s.writing ? 'Writing: wait until the page says it\'s done.' : 'Wait for the step that is running to finish.';
-    const ask = !s.usb ? shut(noUsb) : s.busy ? shut(wait) : step !== 'restart' ? shut('Done: the radio is past this step.') :
+    // layout-11: this updater stops at sector 9; the file stays picked, for the radio's own writer
+    const I = root.PmrImage || require('./fwimage.js');
+    const tooBig = s.fw && s.fw.ok && s.fw.img && I.past9(s.fw.img.length) ? shut('This firmware is too big for this updater, which writes ' +
+      'sectors 1-9 only. Write it over the radio\'s own link or with a USB stick, or use another file.') : null;
+    const ask = !s.usb ? shut(noUsb) : s.busy ? shut(wait) : step !== 'restart' ? shut('Done: the radio is past this step.') : tooBig ? tooBig :
       !s.serialOpen ? shut('Connect the radio first (Connect, at the top of the page). If it is in its updater already, ' +
         'press "It\'s in the updater already".') :
       !s.linked ? shut('The page needs control of the radio first: take control at the top of the page.') :
@@ -69,7 +73,8 @@
     const write = !s.usb ? shut(noUsb) : s.busy ? shut(wait) : !s.dfu ? shut('Connect to the updater first (step 2).') :
       !s.store ? shut('Waiting for this browser\'s storage, where the backup is kept.') :
       !s.dfu.backup ? shut('Back up the radio first (step 3). The page does it by itself once it is connected.') :
-      !s.fw || !s.fw.ok ? shut(s.fwWhy || 'No firmware to write: the one that came with this app didn\'t load. Use another file.') : open;
+      !s.fw || !s.fw.ok ? shut(s.fwWhy || 'No firmware to write: the one that came with this app didn\'t load. Use another file.') :
+      tooBig || open;
     const leave = s.writing ? shut('Not while writing: stopping now would leave the radio unable to start.') : s.busy ? shut(wait) :
       s.dfu && s.unfinished ? shut('A write didn\'t finish, so the radio can\'t start from what is on it. Write the update ' +
         'again, or write your backup back with "Use another file".') : open;

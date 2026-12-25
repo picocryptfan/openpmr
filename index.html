@@ -98,6 +98,13 @@ label.button-like { max-width: 100%; } label.button-like input { min-width: 0; m
 #strip .lab { display: flex; flex-direction: column; gap: 2px; font-size: 0.75rem; color: var(--muted); }
 #strip .lab select, #strip .lab input { color: var(--ink); font-size: 0.9375rem; width: auto; min-height: 2.25rem; padding: var(--s1) var(--s2); }
 #strip #power { width: 4.5rem; }
+#vfo-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--s2); align-items: end; }
+#vfo-row[hidden] { display: none; }
+#vfo-row > * { grid-column: span 2; }
+#vfo-row > .lab { grid-column: span 3; }
+#vfo-row > .sheet-hint { grid-column: 1 / -1; }
+#vfo-row button { min-height: 2.75rem; padding: 0 var(--s2); }
+#vfo-row button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 650; }
 #strip .sheet-head, #strip .sheet-hint, #strip .sheet-btns { display: none; }
 #mode-why { margin: 0; align-self: center; max-width: 15rem; font-size: 0.8125rem; color: var(--muted); }
 #mode-why:empty { display: none; }
@@ -198,6 +205,8 @@ textarea { font: 1rem/1.5 var(--mono); color: inherit; background: var(--paper);
 #pn-keys .pn-group { display: grid; gap: var(--s2); align-content: start; }
 #pn-keys .pn-row { display: grid; grid-template-columns: repeat(3, minmax(3.5rem, 5rem)); gap: var(--s2); }
 #pn-keys button { min-height: 44px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#set-tree a { display: inline-flex; align-items: center; min-height: 2.75rem; color: var(--accent); }
+#pn-keys .pn-cap { display: block; font-size: 0.75rem; color: var(--muted); }
 #pn-keys button.pn-none { border-style: dashed; color: var(--muted); cursor: help; }
 #set-tree td { padding: var(--s1) var(--s3) var(--s1) 0; vertical-align: middle; }
 #set-tree tr.dim { opacity: 0.65; }
@@ -294,6 +303,7 @@ body[data-view="operate/receive"] main.shell { grid-template-columns: 13rem minm
 #tun-t[data-t="matched"] { color: var(--ok); border-color: var(--ok); }
 #tun-t[data-t="failed"] { color: var(--muted); }
 #tun-t[data-t="tuning"] { color: var(--accent); border-color: var(--accent); }
+.rxa-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s3); margin-top: var(--s2); }
 #dsp-ctl { border: 0; padding: 0; margin: 0; min-width: 0; }
 #dsp-ctl h3 { font-size: 0.9375rem; margin: var(--s4) 0 var(--s1); }
 /* Hold to transmit: one line, at least the mock-up's 10rem beside the laptop's strip. */
@@ -871,6 +881,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
       <option value="10">10 Hz</option><option value="100">100 Hz</option><option value="1000" selected>1 kHz</option>
       <option value="5000">5 kHz</option><option value="12500">12.5 kHz</option><option value="25000">25 kHz</option></select></label>
     <p class="sheet-hint">Type MHz or kHz in the dial and press Enter.</p>
+    <div id="vfo-row" role="group" aria-label="VFO, split, RIT and XIT" hidden>
+      <p class="sheet-hint" id="vfo-now"></p>
+      <button type="button" id="vfo-swap" title="Switch to the other VFO, as the radio's A/B key" disabled>A/B</button>
+      <button type="button" id="vfo-copy" title="Copy this VFO into the other, as the radio's A/B key held" disabled>A=B</button>
+      <button type="button" id="vfo-split" aria-pressed="false" title="Transmit on the other VFO, as the radio's SPLIT key" disabled>Split</button>
+      <label class="lab">RIT, Hz <input type="number" id="vfo-rit" min="-1200" max="1200" step="20" value="0" disabled></label>
+      <label class="lab">XIT, Hz <input type="number" id="vfo-xit" min="-1200" max="1200" step="20" value="0" disabled></label>
+      <p class="sheet-hint">RIT moves receive only, XIT moves transmit only. Setting one turns the other off.</p>
+    </div>
   </div>
   <div class="sheet-btns">
     <button type="button" class="sheet-btn" id="sb-mode" aria-controls="sheet-mode" aria-expanded="false">Mode</button>
@@ -955,11 +974,21 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <nav id="nav-tabs" class="subtabs" aria-label="Views in this group"></nav>
 
 <div class="view" data-view="operate/receive" hidden>
-<section id="rxctl" aria-label="Volume, RF gain and squelch">
+<section id="rxctl" aria-label="Volume, RF gain, preamp and squelch">
   <h2>Receive</h2>
   <label class="lab">Volume <input type="range" id="rx-vol" min="0" max="30" step="1" value="0" disabled> <output id="rx-vol-v" for="rx-vol">-</output></label>
   <label class="lab">RF gain <input type="range" id="rx-rfg" min="0" max="100" step="2" value="0" disabled> <output id="rx-rfg-v" for="rx-rfg">-</output></label>
+  <label class="lab" id="rx-pre-lab" hidden>Preamp <select id="rx-pre" disabled><option value="0">A</option><option value="1">B</option></select></label>
   <label class="lab">Squelch <input type="range" id="rx-sql" min="0" max="20" step="1" value="0" disabled> <output id="rx-sql-v" for="rx-sql">-</output></label>
+</section>
+<section id="rxa" aria-label="Listen in the app" hidden>
+  <h2>Listen in the app</h2>
+  <p id="rxa-note" role="status" aria-live="polite"></p>
+  <div class="rxa-row">
+    <button type="button" id="rxa-play" disabled>Play</button>
+    <label><input type="checkbox" id="rxa-mute"> Mute</label>
+  </div>
+  <label class="lab">App volume <input type="range" id="rxa-vol" min="0" max="100" step="1" value="70"> <output id="rxa-vol-out" for="rxa-vol">70 %</output></label>
 </section>
 <section id="dsp" aria-label="DSP" hidden>
   <h2>DSP</h2>
@@ -981,6 +1010,18 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <label><input type="checkbox" id="dsp-tone"> TONE</label>
   </fieldset>
   <dl class="gps-now"><dt>DSP key</dt><dd id="dsp-mode">-</dd><dt>NB pulses</dt><dd id="dsp-pulses">-</dd></dl>
+</section>
+<section id="scan" aria-label="Scan" hidden>
+  <h2>Scan</h2>
+  <p id="scan-now">-</p>
+  <label class="lab">What to scan <select id="scan-kind" disabled><option value="0">As the radio's keys</option><option value="1">This band</option><option value="2">The channels</option></select></label>
+  <label class="lab">Direction <select id="scan-dir" disabled><option value="0">Up</option><option value="1">Down</option></select></label>
+  <div class="rxa-row">
+    <button type="button" id="scan-start" disabled>Scan</button>
+    <button type="button" id="scan-skip" title="Leave this signal and go on, the way Direction says" disabled>Skip</button>
+    <button type="button" id="scan-stop" disabled>Stop</button>
+  </div>
+  <p id="scan-note" role="status" aria-live="polite"></p>
 </section>
 </div>
 
@@ -1107,6 +1148,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <h2>Front panel</h2>
   <p id="pn-why" role="status" aria-live="polite">The radio's keys. Click to press one; hold a button to hold the key. Needs control.</p>
   <div id="pn-keys"></div>
+  <p id="pn-screen" class="hint"></p>
   <div class="row" id="pn-turn" hidden><button id="pn-ccw" disabled>Tune down a step</button> <button id="pn-cw" disabled>Tune up a step</button></div>
 </section>
 <section id="tuner" aria-label="Antenna tuner" hidden>
@@ -1117,7 +1159,12 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <dl class="gps-now"><dt>Relays</dt><dd id="tun-state">-</dd><dt>Band</dt><dd id="tun-band">-</dd>
     <dt>Last SWR</dt><dd id="tun-swr">-</dd><dt>Readings</dt><dd id="tun-reads">-</dd>
     <dt>Last tune ended</dt><dd id="tun-end">-</dd><dt>Accepts SWR up to</dt><dd id="tun-accept">-</dd></dl>
-  <p class="hint">To tune, hold TUNE on the radio. The app can't start a tune: the link has no message for it yet.</p>
+  <div class="row" id="tun-ctl" hidden>
+    <button type="button" id="tun-go" disabled title="As TUNE held on the radio: the stored match for this frequency, or a tune, which transmits">Tune</button>
+    <button type="button" id="tun-stop" disabled>Stop</button>
+    <span class="hint">Tune transmits on your TX frequency unless a stored match fits it.</span>
+  </div>
+  <p class="hint" id="tun-how">To tune, hold TUNE on the radio. This radio's firmware can't start a tune from the app.</p>
 </section>
 </div>
 
@@ -1676,6 +1723,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
       <li data-step="done">Done</li>
     </ol>
     <p id="upd-say" class="notice"></p>
+    <p id="upd-store" class="hint"></p>
     <div class="row">
       <button id="upd-write" type="button" class="main" hidden>Write the update</button>
       <button id="upd-continue" type="button" class="main" hidden>Continue the update</button>
@@ -1805,6 +1853,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="settings-table.js"></script>
 <script src="demo.js"></script>
 <script src="txstop.js"></script>
+<script src="vfo.js"></script>
 <script src="app.js"></script>
 <script src="rigctl.js"></script>
 <script src="settings-ui.js"></script>
@@ -1819,6 +1868,10 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="noise-ui.js"></script>
 <script src="tuner.js"></script>
 <script src="tuner-ui.js"></script>
+<script src="rxaudio.js"></script>
+<script src="rxaudio-ui.js"></script>
+<script src="scan.js"></script>
+<script src="scan-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="text-ui.js"></script>

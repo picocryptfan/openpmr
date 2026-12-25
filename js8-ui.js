@@ -129,7 +129,7 @@
     li.append(el('span', 't', m.time), el('span', 'who', (m.from || '?') + (to ? ' to ' + to : '') + (mine ? ', to you' : '')),
       el('span', 'txt', J.msgText(Object.assign({}, m, { from: '', to: '', flags: m.flags & ~O.Js8Flag.LOST }))));
     if (lost) {
-      const miss = el('span', 'miss', 'Incomplete: a frame was lost. '), b = el('button', 'agn', 'Ask again (AGN?)');
+      const miss = el('span', 'miss', 'Incomplete or damaged. '), b = el('button', 'agn', 'Ask again (AGN?)');
       b.disabled = !(canSend() && control() && m.from);
       b.setAttribute('aria-label', 'Ask ' + (m.from || 'the sender') + ' again: fills in ' + m.from + ' AGN?, Send sends it');
       b.onclick = () => {   // a tap only fills in the call and the reply; Send sends it (the owner, question 39)
@@ -147,7 +147,7 @@
     if (tab === 'inbox') {
       const rows = tables.rows(O.Js8Table.INBOX);
       if (!rows.length) list.append(el('li', 'none', 'The radio\'s inbox is empty, or not read yet.'));
-      for (const r of rows) { const li = el('li', 'tm'); li.append(el('span', 't', J.age(r.age_s)), el('span', 'who', r.call), el('span', 'txt', r.text + (r.flags & O.JS8_ROW_LOST ? ' (a frame lost)' : ''))); list.append(li); }
+      for (const r of rows) { const li = el('li', 'tm'); li.append(el('span', 't', J.age(r.age_s)), el('span', 'who', r.call), el('span', 'txt', r.text + (r.flags & O.JS8_ROW_LOST ? ' (incomplete or damaged)' : ''))); list.append(li); }
     } else if (!band) {
       const rows = msgs.list.filter(shows).reverse();   // oldest at the top, newest at the foot
       if (!rows.length) list.append(el('li', 'none', tab === 'all' ? 'No messages yet.' : 'Nothing for ' + tab + ' yet.'));
@@ -175,9 +175,23 @@
   // the radio's text shows, and the next opening tries again.
   let words = null, loading = false, opened = false;
   function wholeText(m) {
-    const t = words && m.parts ? J.whole(m.parts, m, words) : null;
+    const said = {}, t = words && m.parts ? J.whole(m.parts, m, words, said) : null;
     if (words) m.parts = null;
     if (t !== null) m.text = t;
+    if (said.damaged) m.flags |= O.Js8Flag.LOST;
+  }
+  // a message goes on as soon as its last frame is read, before the list of that slot: its parts come with that list
+  function addList(f) {
+    frames.add(f); joins.add(f);
+    let more = false;
+    for (const m of msgs.list) {
+      if (!m.asks || !(f.flags & O.FT8_LAST)) continue;
+      m.asks--;
+      m.parts = joins.take(m);
+      if (m.parts) { m.asks = 0; wholeText(m); more = true; }
+    }
+    if (more) { drawTraffic(); drawHeard(); }
+    if (tab === 'band') drawFrames();
   }
   function gotWords() {
     loading = false;
@@ -200,6 +214,7 @@
   }
   function addMsg(f) {
     const m = msgs.add(Object.assign({}, f, { parts: joins.take(f) })), at = Date.now();
+    m.asks = m.parts ? 0 : 1;
     wholeText(m);
     hear(m.from, { snr: m.snr, hz: m.hz, at, grid: isGrid(m.grid) ? m.grid : '', status: level(m.text) });
     drawTraffic(); drawHeard();
@@ -233,7 +248,12 @@
   function showTx(f) { tx = f; showAuto(f); sayTx(J.txLine(f)); window.pmrTxStop.report('js8', f.run !== 0); drawLine(); tick(); }
   async function start(action, text, what) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
-    try { showTx(await J.send(session, action, $('js8-hz').value, text)); if (what) say(what); } catch (e) { sayTx(e.message); }
+    const s = session, stops = s.stops;
+    try {
+      const f = await J.send(s, action, $('js8-hz').value, text);
+      if (s.stops !== stops) return;   // a Stop since: this answer is older than it, and JS8_TX has shown both
+      showTx(f); if (what) say(what);
+    } catch (e) { sayTx(e.message); }
   }
   function sendLine(line, what) { return start(J.Js8Send.MSG, line, what); }
   // the quick lines, JS8-Tactical's (docs/design/js8-tactical.md § 1 and 2); the other families come with the js8-codec job
@@ -267,12 +287,13 @@
     J.setAuto(session, false).then(showTx, e => sayTx('Automatic replies may still be on: ' + e.message));
   });
   $('js8-auto').onchange = async () => {
-    const on = $('js8-auto').checked;
+    const on = $('js8-auto').checked, s = session, stops = s ? s.stops : 0;
     try {
-      const r = await J.setAuto(session, on);
+      const r = await J.setAuto(s, on);
+      if (on && s.stops !== stops) return;   // a Stop since: this answer is older than it, which turned them off
       if (on && !J.autoBits(r)) autoKnown = false; // its answer carries no bits: a radio before js8-auto-bit
       showTx(r); if (autoKnown !== true) autoBox(on);
-      say($('js8-auto').checked ? 'Automatic replies on until the radio restarts: AUTO shows above.' : 'Automatic replies off.');
+      say($('js8-auto').checked ? 'Automatic replies on: AUTO shows above. The radio sends none while the app has no control. With test.13\'s firmware they are on again when control comes back, so switch them off here when you are done.' : 'Automatic replies off.');
     } catch (e) { autoBox(!on); sayTx(e.message); }
   };
   $('js8-hz').onchange = () => marks();
@@ -352,7 +373,7 @@
       $('js8-state').textContent = '';
       autoKnown = null; autoBox(false); if (s.js8tx) showAuto(s.js8tx); sayTx('Not sending.'); // AUTO as the radio last reported
       say('Pick a speed and Set to start decoding; that needs control. The lists fill as the radio decodes.');
-      s.on('js8list', f => { frames.add(f); joins.add(f); if (tab === 'band') drawFrames(); }).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
+      s.on('js8list', addList).on('js8msg', addMsg).on('js8ctl', showCtl).on('js8tx', showTx)
         .on('js8table', addTable).on('access', enable)
         .on('ft8state', f => { if (session === s) clockOff = f.utc_ms - F.dayMs(Date.now()); })
         .on('ft8station', f => station(F.parseStation(f.station)))

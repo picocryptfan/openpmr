@@ -69,7 +69,22 @@
 
   // --- whole messages: the frames' own words, read with the full list -------------------------------------------
   const A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-+', I3 = { FIRST: 1, LAST: 2, DATA: 4 };
-  const FRAME_CHARS = 12, CODE_S = 7, CODE_C = 9, JOINS = 8, NEAR_HZ = 10, KEEP_DONE = 32, WORDS = 262144;
+  const FRAME_CHARS = 12, CODE_S = 7, CODE_C = 9, KEEP_DONE = 64, WORDS = 262144;
+  // js8_msg.c: the messages under way at once, how near a message's last frame the next is, in Hz by submode and in 10 ms,
+  // and how many slots back that one may be
+  const JOINS = 30, NEAR_HZ = [5, 6, 8, 5], NEAR_CS = 15, JOIN_GAP = 3;
+  // the commands whose text ends on three check characters (JS8Call's checksum_cmds): relay, MSG, MSG TO:, QUERY, QUERY
+  // MSGS, QUERY CALL and CMD
+  const CHECKED = [5, 9, 10, 11, 12, 13, 24], A41 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ+-./?';
+  // those characters for a text (js8_check): CRC-16 Kermit of its bytes, UTF-8 or one a character, in base 41
+  function checkOf(text, utf8) {
+    let c = 0;
+    for (const b of utf8 ? new TextEncoder().encode(text) : [...text].map(x => x.charCodeAt(0))) {
+      c ^= b;
+      for (let i = 0; i < 8; i++) c = c & 1 ? c >> 1 ^ 0x8408 : c >> 1;
+    }
+    return A41[Math.floor(c / 1681)] + A41[Math.floor(c / 41) % 41] + A41[c % 41];
+  }
   const CQS = ['CQ CQ CQ', 'CQ DX', 'CQ QRP', 'CQ CONTEST', 'CQ FIELD', 'CQ FD', 'CQ CQ', 'CQ'];   // JS8_MSG flags bits 4-6
   // js8-words.js (made by tools/js8/gen_web_words.py) as { n, huff, word(number) }
   function wordList(d) {
@@ -106,35 +121,75 @@
     if (b[0] === '1') return b[1] === '1' ? codes(b.slice(2, Math.max(2, end))) : [{ huff: b.slice(2, Math.max(2, end)) }];
     return b.startsWith('000') ? [{ head: true }] : [];
   }
-  // The frames of each JS8_LIST joined by offset and slot exactly as the radio joins them (js8_join_add), so that
+  // The frames of each JS8_LIST joined by offset, time and slot exactly as the radio joins them (js8_join_add), so that
   // take(JS8_MSG) finds the parts of that message by its submode, first slot and offset; null when they aren't here, or
-  // when two messages share all three: nothing says which is which, so the radio's text stands for both.
+  // when two messages share all three: nothing says which is which, so the radio's text stands for both. A message may come
+  // before the list with its last frame: ask again after the next list. Two things the app doesn't know, its places being
+  // full (30) and who a message is to, only matter past 30 messages at once: then the radio's text stands.
   class Joiner {
     constructor() { this.clear(); }
-    clear() { this.open = []; this.done = []; this.sub = -1; this.slot = -1; this.age = 0; }
+    clear() { this.open = []; this.done = []; this.sub = -1; this.slot = -1; this.at = 0; }
+    near(o, l) { return Math.abs(o.hz - l.hz) <= NEAR_HZ[this.sub] && Math.abs(o.dt - l.dt_cs) <= NEAR_CS; }
+    // its station began another: a first frame right at its place, in a slot that gave it none
+    overtaken(o) {
+      return this.open.some(p => p.first && p.start > o.last && p.start < this.at && Math.abs(p.hz - o.hz) <= 2 && Math.abs(p.dt - o.dt) <= 6);
+    }
+    // the message a frame goes on: null none's, undefined when it may be one of several's, and then none of them gets it
+    find(l) {
+      const at = this.at, waits = o => !o.over && (o.last < at || (o.dim && o.last === at)) && at - o.last <= JOIN_GAP;
+      let near = this.open.filter(o => waits(o) && this.near(o, l) && !this.overtaken(o)), last = !!(l.bits & I3.LAST);
+      if (near.length === 1 && !near[0].dim) return near[0];
+      if (!near.length) near = this.open.filter(o => !o.over && o.last === at && (o.dim || !o.first || o.start !== at) && this.near(o, l));
+      if (!near.length) return null;
+      for (const o of near) {
+        if (!o.dim) {
+          if (o.last === at) o.parts.length = o.undo;
+          o.parts.push('...');
+          o.dim = true;
+        }
+        o.last = at;
+        if (last && !o.ended) { last = false; o.ended = true; }
+      }
+      if (!this.open.some(o => o.dim && !o.ended && Math.abs(o.hz - l.hz) <= 20)) for (const o of near) o.over = true;
+      return undefined;
+    }
+    end(o) { this.open = this.open.filter(p => p !== o); this.done.unshift(o); if (this.done.length > KEEP_DONE) this.done.pop(); }
     add(list) {
-      if (list.sub !== this.sub) { this.open = []; this.sub = list.sub; }
-      if (list.slot !== this.slot) { this.slot = list.slot; this.age++; }
+      if (list.sub !== this.sub) { this.open = []; this.sub = list.sub; this.slot = -1; }
       const perDay = O.FT8_DAY_MS / SLOT_MS[list.sub];
+      if (this.slot < 0) this.at = list.slot;
+      else if (list.slot !== this.slot) {   // the slots are counted on over midnight, and back when the clock steps back
+        const d = ((list.slot - this.slot) % perDay + perDay) % perDay;
+        this.at += d > perDay / 2 ? d - perDay : d;
+      }
+      this.slot = list.slot;
       for (const l of list.lines) {
         const parts = frameParts(l.text, l.bits);
         if (!parts) continue;
-        let k = -1;
-        for (let i = 0; i < JOINS; i++) if (this.open[i] && Math.abs(this.open[i].hz - l.hz) <= NEAR_HZ) k = i;
-        if (l.bits & I3.FIRST || k < 0) {
-          for (let i = 0; i < JOINS && k < 0; i++) if (!this.open[i]) k = i;
-          if (k < 0) { k = 0; for (let i = 1; i < JOINS; i++) if (this.open[i].age < this.open[k].age) k = i; }
-          this.open[k] = { sub: list.sub, slot: list.slot, hz: l.hz, parts: [] };
-        } else if (list.slot !== (this.open[k].last + 1) % perDay) this.open[k].parts.push('...');
-        const o = this.open[k];
-        o.last = list.slot; o.age = this.age;
+        const first = !!(l.bits & I3.FIRST), named = !parts.length || !!parts[0].head;
+        let o = first ? null : this.find(l);
+        if (o === undefined) continue;
+        if (!o) {
+          o = { sub: list.sub, slot: list.slot, from: l.hz, first, start: this.at, undo: 0, parts: [] };
+          const full = this.open.length >= JOINS && !(first && l.bits & I3.LAST);
+          const out = !full ? null : this.open.filter(p => first || !p.named).sort((p, q) => p.last - q.last)[0];
+          if (out) { if (!out.dim) out.parts.push('...'); this.end(out); } else if (full) continue;
+          this.open.push(o);
+        } else {
+          o.undo = o.parts.length;
+          if (this.at !== o.last + 1) o.parts.push('...');
+        }
+        o.last = this.at; o.hz = l.hz; o.dt = l.dt_cs; o.named = o.named || named;
         if (parts.length && parts[0].head) o.parts = parts;   // its text starts the message's afresh
         else o.parts.push(...parts);
-        if (l.bits & I3.LAST) { this.open[k] = undefined; this.done.unshift(o); if (this.done.length > KEEP_DONE) this.done.pop(); }
+        if (l.bits & I3.LAST) this.end(o);
+      }
+      if (list.flags & O.FT8_LAST) {   // js8_join_late: the rest of these never came
+        for (const o of this.open.filter(p => p.over || this.at - p.last > JOIN_GAP || p.last > this.at)) { if (!o.dim) o.parts.push('...'); this.end(o); }
       }
     }
     take(m) {
-      const its = o => o.sub === m.sub && o.slot === m.slot && o.hz === m.hz, got = this.done.filter(its);
+      const its = o => o.sub === m.sub && o.slot === m.slot && o.from === m.hz, got = this.done.filter(its);
       this.done = this.done.filter(o => !its(o));
       return got.length === 1 ? got[0].parts : null;
     }
@@ -145,25 +200,43 @@
     return out;
   }
   // JS8_MSG's text with every word: the parts read with the full list, when they are what the radio's text says with
-  // "?" for any word it doesn't hold; else null, and the radio's text stands.
-  function whole(parts, m, words) {
-    // the radio stops at 159 bytes, after a whole character: an accented letter is two in UTF-8 (an older radio sent it
-    // as one byte that isn't UTF-8, read as U+FFFD)
-    const heard = m.text, cut = heard.replace(/[\x80-\xff]/g, '**').length >= O.JS8_TEXT_MAX - 1;
-    const head = (m.flags & O.Js8Flag.CQ ? CQS[m.flags >> 4 & 7] : 'HEARTBEAT') + (m.grid ? ' ' + m.grid : '');
-    let text = '', at = new Set([0]);
+  // "?" for any word it doesn't hold; else null, and the radio's text stands. The check characters of a command that has
+  // them come off when they are right; found wrong here (the radio can't tell with a "?" in it), said.damaged is set.
+  function whole(parts, m, words, said) {
+    const head = (m.flags & O.Js8Flag.CQ ? CQS[m.flags >> 4 & 7] : 'HEARTBEAT') + (m.grid ? ' ' + m.grid : ''), lost = !!(m.flags & O.Js8Flag.LOST);
+    const bits = [];   // each part's text, and how the radio may show it
     for (const x of parts) {
-      if (x === '...' && !(m.flags & O.Js8Flag.LOST)) return null;   // the radio lost no frame: the app did, past the cut
+      if (x === '...' && !lost) return null;   // the radio lost no frame: the app did, past the cut
       const sep = x.sep ? ' ' : '', t = x === '...' ? x : x.head ? head : x.huff !== undefined ? letters(x.huff, words.huff) : words.word(x.i) + sep;
-      const forms = [t, t.replace(/[\x80-\xff]/g, '\ufffd')].concat(x.i === undefined ? [] : ['?' + sep]), next = new Set();
-      for (const p of at) for (const f of forms) {
-        if (heard.startsWith(f, p)) next.add(p + f.length);
-        else if (cut && p + f.length > heard.length && f.startsWith(heard.slice(p))) next.add(heard.length);
-      }
-      if (!next.size) return null;
-      text += t; at = next;
+      bits.push([t, [t, t.replace(/[\x80-\xff]/g, '\ufffd')].concat(x.i === undefined ? [] : ['?' + sep])]);
     }
-    return at.has(heard.length) ? text : null;
+    const text = bits.map(b => b[0]).join('');
+    // the radio stops at 159 bytes, after a whole character: an accented letter is two in UTF-8 (an older radio sent it
+    // as one byte that isn't UTF-8, read as U+FFFD), and ends such a text on "..." (an older one doesn't)
+    const says = heard => {
+      const cut = heard.replace(/[\x80-\xff]/g, '**').length >= O.JS8_TEXT_MAX - 1;
+      return isText(heard, cut) || (cut && heard.endsWith('...') && isText(heard.slice(0, -3), true));
+    };
+    const isText = (heard, cut) => {
+      let at = new Set([0]);
+      for (const [, forms] of bits) {
+        const next = new Set();
+        for (const p of at) for (const f of forms) {
+          if (heard.startsWith(f, p)) next.add(p + f.length);
+          else if (cut && p + f.length > heard.length && f.startsWith(heard.slice(p))) next.add(heard.length);
+        }
+        if (!next.size) return false;
+        at = next;
+      }
+      return at.has(heard.length);
+    };
+    if (lost || !CHECKED.includes(m.cmd) || !text.trim()) return says(m.text) ? text : null;
+    const all = text.trimEnd(), own = all.slice(0, -4), sum = all.slice(-3);
+    const right = all.length > 4 && all[all.length - 4] === ' ' && [checkOf(own.trimStart(), true), checkOf(own.trimStart(), false)].includes(sum);
+    if (right) return says(m.text) || says(m.text + text.slice(own.length)) ? own : null;   // the radio takes them off too when it can check
+    if (!says(m.text)) return null;
+    if (said) said.damaged = true;
+    return text;
   }
 
   // The tables, each gathered from its parts: a part after the last one starts the table afresh, and rows show
@@ -202,8 +275,12 @@
   // Stop: sent at once, waits on nothing and needs no control; the state comes back as a 'js8tx' event.
   // The sequence number, or -1 when not connected.
   function stop(s) { return s.send(T.JS8_SEND, { action: Js8Send.STOP, value: 0, text: '' }); }
-  // automatic replies to others' queries: all on or all off, held by the radio until it restarts (off then)
-  function setAuto(s, on) { return s.request(T.JS8_SEND, { action: Js8Send.AUTO, value: on ? JS8_AUTO_ALL : 0, text: '' }, [T.JS8_TX]); }
+  // automatic replies to others' queries: all on or all off, held by the radio while this link has control (off after). Off goes at
+  // once, and takes back every on still waiting.
+  function setAuto(s, on) {
+    const f = { action: Js8Send.AUTO, value: on ? JS8_AUTO_ALL : 0, text: '' };
+    return on ? s.request(T.JS8_SEND, f, [T.JS8_TX], null, { group: 'js8auto' }) : s.requestNow(T.JS8_SEND, f, [T.JS8_TX], 'js8auto');
+  }
   // JS8_TX as one line: what runs, frame n of m, the watchdog, why the last one stopped, the text on the air
   function txLine(f) {
     const mmss = n => Math.floor(n / 60) + ':' + String(n % 60).padStart(2, '0');
@@ -217,7 +294,7 @@
     if (f.text) parts.push((f.run ? 'On the air: ' : 'Last sent: ') + f.text);
     return parts.join(' ');
   }
-  const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables, wordList, Joiner, whole,
+  const api = { SLOT_MS, slotTime, age, cells, msgText, setMode, askTable, Frames, Messages, Tables, wordList, Joiner, whole, checkOf,
     Js8Send, JS8_AUTO_ALL, JS8_TX_AUTO, HZ_MIN, HZ_MAX, send, stop, setAuto, autoBits, txLine };
   root.OprotoJs8 = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

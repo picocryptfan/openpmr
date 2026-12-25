@@ -55,7 +55,13 @@
     const S = root.PmrStrip || (typeof require === 'function' ? require('./strip.js') : null);
     const l = S.labels(v), f = v.flags || 0, n = v.noise;
     return { mode: l.mode, vfo: f & 4 ? 'VFO B' : 'VFO A', filter: l.filter, pa: l.power === 'Power' ? 'PA' : 'PA ' + l.power.replace(/^Power /, ''),
-      nr: n ? 'NR ' + (n.nr ? 'on' : 'off') : 'NR', nb: n ? 'NB ' + (n.nb ? 'on' : 'off') : 'NB', split: f & 2 ? 'on' : 'off', vfoLetter: f & 4 ? 'B' : 'A' };
+      nr: n ? 'NR ' + (n.nr ? 'on' : 'off') : 'NR', nb: n ? 'NB ' + (n.nb ? 'on' : 'off') : 'NB', split: f & 2 ? 'on' : 'off', vfoLetter: f & 4 ? 'B' : 'A',
+      rx: v.rit ? 'RIT ' + (v.rit > 0 ? '+' : '') + v.rit : v.xit ? 'XIT ' + (v.xit > 0 ? '+' : '') + v.xit : '' };
+  }
+  // A point typed at the cursor (from, to: what is picked) of the frequency box; null when it has one, as in the radio's entry
+  function typePoint(value, from, to) {
+    const a = value.slice(0, from), b = value.slice(to);
+    return (a + b).includes('.') ? null : { value: a + '.' + b, at: from + 1 };
   }
   const placeName = p => (p >= 6 ? Math.pow(10, p - 6) + ' MHz' : p >= 3 ? Math.pow(10, p - 3) + ' kHz' : Math.pow(10, p) + ' Hz');
   const fmt = hz => split(hz).map(c => c.ch).join('');
@@ -65,7 +71,7 @@
     const g = id => doc.getElementById(id), dial = g('dial'), freq = g('freq');
     if (!dial || !freq || !g('strip')) return null;
     const wrap = dial.parentElement || dial.parent;
-    let hz = null, flags = 0, sel = 3, pend = null, pendT = 0, noiseNow = null, drag = null;
+    let hz = null, flags = 0, rit = 0, xit = 0, sel = 3, pend = null, pendT = 0, noiseNow = null, drag = null;
     const may = () => !!(win.pmrTune && win.pmrTune.may());
     const picked = s => (s && s.selectedIndex >= 0 && s.options[s.selectedIndex] ? s.options[s.selectedIndex].text : '');
     function render() {
@@ -83,7 +89,7 @@
     function labels() {
       const sb = g('sideband'), pl = g('power-label'), step = g('step');
       const v = status({ mode: picked(g('mode')), sideband: sb && sb.value ? picked(sb) : '', filter: picked(g('filter')),
-        power: g('power') ? g('power').value : '', watts: !pl || /W/.test(pl.textContent), flags, noise: noiseNow });
+        power: g('power') ? g('power').value : '', watts: !pl || /W/.test(pl.textContent), flags, rit, xit, noise: noiseNow });
       const set = (id, text, name) => { const b = g(id); if (b) { b.textContent = text; b.setAttribute('aria-label', name + ': ' + text); } };
       set('st-mode', v.mode, 'Mode'); set('st-vfo', v.vfo, 'VFO'); set('st-filter', v.filter, 'Filter');
       set('st-nr', v.nr, 'Noise reduction'); set('st-nb', v.nb, 'Noise blanker'); set('st-pa', v.pa, 'Power');
@@ -158,7 +164,7 @@
       if (!st) return null;
       if (pend !== null && (st.rx_hz === pend || win.Date.now() - pendT >= 1500)) pend = null;
       if (pend === null) hz = st.rx_hz;
-      flags = st.flags || 0;
+      flags = st.flags || 0; rit = st.rit_hz || 0; xit = st.xit_hz || 0;
       render(); labels();
       return hz;
     }
@@ -174,13 +180,21 @@
     function noise(n) { noiseNow = n; return labels(); }
     // The page's G key, and a digit from menu.js's key map: the frequency field on the screen, when the screen shows (not on a phone).
     const typeIfShown = (ch = '') => (dial.offsetParent ? type(ch) : false);
+    // The front panel's point: into the frequency box being typed in, else the box opened with it. False without control.
+    function point() {
+      if (!may()) return false;
+      if (doc.activeElement !== freq) return type('.');
+      const r = typePoint(freq.value, freq.selectionStart, freq.selectionEnd);
+      if (r) { freq.value = r.value; freq.setSelectionRange(r.at, r.at); }
+      return true;
+    }
     const scale = g('s-scale');   // the S-meter's marks where sUnits puts them
     if (scale && scale.children) Array.from(scale.children).forEach((m, i) => { if (SCALE[i] && m.style) m.style.left = (SCALE[i][1] * 100).toFixed(1) + '%'; });
     render(); labels();
-    return { state, meters, noise, type, typeIfShown, sel: () => sel, hz: () => hz, render };
+    return { state, meters, noise, type, typeIfShown, point, sel: () => sel, hz: () => hz, render };
   }
 
-  const api = { MAX_HZ, DRAG_PX, STATUS, SCALE, split, bump, placeOf, dragSteps, wheelSteps, keyAction, sUnits, status, wire,
+  const api = { MAX_HZ, DRAG_PX, STATUS, SCALE, split, bump, placeOf, dragSteps, wheelSteps, keyAction, sUnits, status, typePoint, wire,
     state: st => api.wired && api.wired.state(st), meters: m => api.wired && api.wired.meters(m), noise: n => api.wired && api.wired.noise(n) };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document, root, root.PmrStrip && root.PmrStrip.wired);
   root.PmrScreen = api;

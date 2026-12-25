@@ -130,22 +130,27 @@
     { key: 'rfg', item: 0x1000 + 59, name: 'RF gain', min: 0, max: 100, step: 2 },
     { key: 'sql', item: 0x4000 + 304, name: 'Squelch', min: 0, max: 20, step: 1 },
   ];
-  const rxCtl = key => RX_CTL.find(c => c.key === key) || null;
+  // preamp-row: Preamp A or B, the same way (keyless, 0x1000 + 62), a list and not a slider.
+  const RX_ALL = RX_CTL.concat({ key: 'pre', item: 0x1000 + 62, name: 'Preamp', min: 0, max: 1, step: 1 });
+  const rxCtl = key => RX_ALL.find(c => c.key === key) || null;
   // A control's change: the SET_VALUE the page sends.
   const rxSet = (key, value) => { const c = rxCtl(key); return c ? { type: O.T.SET_VALUE, fields: { item: c.item, value: Math.round(value) } } : null; };
-  // A SETTING (answer or push) -> what its control shows, or null when it is none of the three.
+  // A SETTING (answer or push) -> what its control shows, or null when it is none of them.
   function rxShown(f) {
-    const c = f ? RX_CTL.find(x => x.item === f.item) : null;
+    const c = f ? RX_ALL.find(x => x.item === f.item) : null;
     if (!c || !Number.isInteger(f.value)) return null;
     const ranged = (f.flags & 1) && Number.isInteger(f.min) && Number.isInteger(f.max) && f.max > f.min;
     return { key: c.key, value: f.value, min: ranged ? f.min : c.min, max: ranged ? f.max : c.max,
       text: f.text ? String(f.text) : String(f.value) };
   }
 
+  // preamp-row: the control to read again once s shows, or null: B keeps RF gain at 48 or less. was: the preamp last shown.
+  const rxAgain = (was, s) => (s && s.key === 'pre' && was !== null && s.value !== was ? 'rfg' : null);
+
   // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
   const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
 
-  const api = { RX_CTL, rxCtl, rxSet, rxShown, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  const api = { RX_CTL, RX_ALL, rxCtl, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -19,7 +19,7 @@
     $('set-read').disabled = !(on && session.has(O.Cap.SETTINGS));
     $('set-search').disabled = $('set-backup').disabled = !settings;
     $('set-restore').disabled = !(settings && on);
-    for (const b of panelKeys()) if (!b.dataset.none && !b.dataset.ptt) b.disabled = !keys;   // PTT follows #ptt
+    for (const b of panelKeys()) if (!b.dataset.none && !b.dataset.ptt) b.disabled = b.dataset.vfo || b.dataset.app ? !on : !keys;   // PTT follows #ptt
   }
   function row(i, label) {   // label: the radio page's name for it, the menu's shown on hover
     const tr = el('tr', { className: i.on ? '' : 'dim', title: i.on ? '' : 'Not in use in this mode or band' });
@@ -28,6 +28,7 @@
     const name = el('td', label ? { title: 'In the menu: ' + settings.path(i) } : {}, label || i.label);
     if (i.tx) name.append(' ', el('span', { className: 'tx-mark', title: 'TX-related: set only while not transmitting' }, 'TX'));
     if (i.restart) name.append(' ', el('span', { className: 'note' }, '(after a restart)'));
+    if (S.storedOnly(i.item)) name.append(' ', el('span', { className: 'note' }, '(does nothing yet)'));
     const val = el('td'), ctl = el('td');
     val.append(el('span', {}, ''));
     val.firstChild.dataset.k = 'text';
@@ -47,6 +48,8 @@
     }
     if ((c.kind === 'select' || c.kind === 'number') && c.needsSet) ctl.append(' ', btn('set', 'Set', 'Set'));
     if (c.kind === 'run') ctl.append(btn('up', 'Run', 'Run'));
+    if (c.kind === 'view') { const a = el('a', { href: '#' + c.addr }, c.text); if (c.at) a.dataset.at = c.at; ctl.append(a); }
+    if (c.note) ctl.append(el('span', { className: 'note' }, c.note));
     if (c.kind === 'text') {   // a text row: the radio refuses what the row can't hold (ERROR 3)
       const inp = el('input', { type: 'text', maxLength: 32, className: 'txt' });
       inp.dataset.act = 'text'; inp.setAttribute('aria-label', 'Text for ' + i.label);
@@ -133,7 +136,21 @@
     $('settings').scrollIntoView();
     if (settings) { $('set-search').value = b.dataset.setSearch; filter(); } else say('Read settings, then search for ' + b.dataset.setSearch + '.');
   }));
+  // A view opened at one of its sections, once the view shows; the section the radio doesn't have stays hidden
+  window.pmrOpenAt = (addr, id) => {
+    const at = () => { const s = $(id); if (s && !s.hidden) s.scrollIntoView(); };
+    if (window.location.hash === '#' + addr) { at(); return; }
+    window.addEventListener('hashchange', () => setTimeout(at, 0), { once: true });
+    window.location.hash = '#' + addr;
+  };
   $('set-tree').addEventListener('click', async ev => {
+    const a = ev.target.closest('a[data-at]');
+    if (a) {
+      ev.preventDefault();
+      if ($(a.dataset.at).hidden) say('This radio doesn\'t send that to the app: it is on the radio only.');
+      else window.pmrOpenAt(a.getAttribute('href').slice(1), a.dataset.at);
+      return;
+    }
     const b = ev.target.closest('button[data-act]');
     if (!b || !settings) return;
     const id = Number(b.closest('tr').dataset.item), i = settings.byId.get(id);
@@ -213,12 +230,25 @@
   let turnQ = 0, turning = false;
   function letGo() { letGoPtt(); turnQ = 0; return panel && panel.releaseAll(); }
   function letGoPtt() { if (window.pmrPtt && window.pmrPtt.release) window.pmrPtt.release(); }
+  // R/X, NR, DSP and the point: no KEY id, so the app's own control does what the key does (settings.js APP_KEYS)
+  function appKey(name) {
+    const a = S.APP_KEYS[name] && window.pmrAppKeys && window.pmrAppKeys[name];
+    return a && session && (!a.cap || session.has(a.cap)) ? a : null;
+  }
   async function key(what, name) {
+    const app = appKey(name);
+    if (app) {
+      if (what === 'release') return;   // a hold acts once, as it starts
+      if (!control() && !(app.free && what === 'press')) { pnSay('Ask for control first: the keys change the radio.'); return; }
+      try { pnSay(await app[what]()); } catch (e) { pnSay('The radio refused ' + S.keyLabel(name) + ' (' + S.errorText(e) + ').'); }
+      return;
+    }
     if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
     const shown = S.keyLabel(name);
     try {
       await (what === 'hold' ? panel.hold(name) : what === 'release' ? panel.release(name) : panel.press(name));
-      pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + shown + '.');
+      const p = S.panelFor(session && session.radio), look = what === 'press' && p && p.onScreen.includes(name);
+      pnSay({ press: 'Pressed ', hold: 'Holding ', release: 'Let go of ' }[what] + shown + (look ? '. Look at the radio\'s screen.' : '.'));
     } catch (e) { pnSay('The radio refused ' + shown + ' (' + S.errorText(e) + ').'); }
   }
   // #ptt's state on the panel's PTT keys: enabled, pressed and on as it is
@@ -243,6 +273,22 @@
       b.dataset.key = name; b.dataset.ptt = '1';
       window.pmrPtt.bind(b); mirrorPtt(b);
       return b;
+    }
+    if (S.VFO_KEYS[name] && window.pmrVfo && session && session.has(O.Cap.VFO)) {   // no KEY id: VFO_CTL does what the key does
+      const b = el('button', { type: 'button', disabled: true, title: S.VFO_KEYS[name] }, S.keyLabel(name));
+      b.dataset.key = name; b.dataset.vfo = '1';
+      b.addEventListener('click', async () => {
+        if (!control()) { pnSay('Ask for control first: the keys change the radio.'); return; }
+        pnSay(await window.pmrVfo(name) ? 'Pressed ' + S.keyLabel(name) + '.' : 'The radio refused ' + S.keyLabel(name) + '.');
+      });
+      return withCaption(b, name, radio);
+    }
+    if (appKey(name)) {
+      const b = el('button', { type: 'button', disabled: true, title: S.APP_KEYS[name] }, S.keyLabel(name));
+      b.dataset.key = name; b.dataset.app = '1';
+      if (name === '.') b.addEventListener('mousedown', e => e.preventDefault());   // the cursor stays in the frequency box
+      buttons.bind(b, name, !!appKey(name).hold);
+      return withCaption(b, name, radio);
     }
     if (!S.keyLinked(name)) {   // drawn as on the radio, but the link has no id for it: does nothing
       const b = el('button', { type: 'button', className: 'pn-none', title: S.keyNote(name) }, S.keyLabel(name));
@@ -277,6 +323,7 @@
     for (const id of ['pn-keys', 'face-l', 'face-r']) $(id).textContent = '';
     caps = [];
     $('pn-turn').hidden = !p;
+    $('pn-screen').textContent = p ? S.screenLine(p) : '';
     if (!p) {
       const none = radio ? 'The app has no front panel for this radio (model ' + radio.model + ', board ' + radio.variant + '), so it shows no keys.' : 'Connect to a radio to see its keys.';
       box.append(el('p', {}, none));

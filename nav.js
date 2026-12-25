@@ -9,7 +9,7 @@
   'use strict';
   const GROUPS = [
     { id: 'operate', name: 'Operate', views: [
-      { id: 'receive', name: 'Receive', sections: ['dsp'] },
+      { id: 'receive', name: 'Receive', sections: ['dsp', 'scan'] },
       { id: 'cw', name: 'CW', sections: ['cwd', 'cw', 'cw-side', 'koch'] },   // dash-cw-pictures: one dashboard
       { id: 'spots', name: 'Spots', sections: ['spots'] },
       { id: 'satellites', name: 'Satellites', sections: ['sats'] },

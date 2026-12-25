@@ -285,7 +285,7 @@
     // hooks.started runs before the first erase (the caller's "write started" mark), hooks.verified after the vector
     // table reads back the same (the mark cleared); a failure in started stops the job with nothing erased.
     async write(image, progress, hooks) {
-      const chk = checkImage(image);
+      const chk = checkImage(image, APP_END);             // the ROM updater path stays in 1-9
       this.phase = keepUnfinished(this.phase); this.verified = false;
       if (!chk.ok) throw new DfuError('The image is refused: ' + chk.errs.join('; ') + '.', this.phase);
       if (!this.backup || this.backup.length !== APP_END - APP_BASE) throw new DfuError('refused: no backup of sectors 1-9 taken on this connection', this.phase);

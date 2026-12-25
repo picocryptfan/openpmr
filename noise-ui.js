@@ -26,6 +26,19 @@
   $('dsp-nb').addEventListener('change', e => change('nb', e.target.checked ? 1 : 0));
   for (const id in NUM) $(id).addEventListener('change', e => change(NUM[id], Number(e.target.value)));
 
+  // The front panel's NR and DSP keys (settings-ui.js): the same menu item the boxes above change
+  const keys = new N.Keys(() => (last ? last.flags : 0), async mode => {
+    if (!last || !items.mode) throw new Error('the app is still reading the DSP menu items');
+    const r = await N.send(session, items, 'mode', mode), now = r && Number.isInteger(r.value) ? r.value : mode;
+    if (last) last = Object.assign({}, last, { flags: (last.flags & N.F.NB) | N.flagsOf(now) });   // NOISE_STATE follows and says the same
+    draw();
+    return now;
+  });
+  window.pmrAppKeys = Object.assign(window.pmrAppKeys || {}, {
+    NR: { cap: O.Cap.NOISE, press: () => keys.nr() },
+    DSP: { cap: O.Cap.NOISE, free: true, press: () => { window.pmrOpenAt('operate/receive', 'dsp'); return 'Opened the DSP panel.'; }, hold: () => keys.dspHeld() },
+  });
+
   const views = window.pmrViews || {};
   window.pmrViews = Object.assign({}, views, {
     async connected(s) {

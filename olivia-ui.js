@@ -45,8 +45,10 @@
     if (txWhy()) { txShow(); return; }
     if (tx.busy()) { txSay(tx.busy()); return; }
     if (!text) return;
+    const s = session, stops = s.stops;
     try {
-      const a = await session.request(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.NOW, text }, [O.T.TEXT_STATE]);
+      const a = await s.request(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.NOW, text }, [O.T.TEXT_STATE]);
+      if (s.stops !== stops) return;   // a Stop since: this answer is older than it, which cleared the text
       tx.add(V.TARGET, text); $('olivia-text').value = '';
       tx.state(a);
       txSay('Sending in ' + V.pairName(Number($('olivia-pair').value)) + '.');
@@ -56,8 +58,8 @@
   $('olivia-form').addEventListener('submit', e => { e.preventDefault(); txSend(); });
   $('olivia-text').addEventListener('input', air);
   $('olivia-pair').addEventListener('change', air);
-  window.pmrTxStop.source('olivia', () => {   // the one stop: any link may send it, control or not
-    if (!session || !tx.mode || session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' }) < 0) return false;
+  window.pmrTxStop.source('olivia', () => {   // the one stop: any link may send it, control or not, whatever the page knows of the radio's mode
+    if (!session || session.send(O.T.TEXT_SEND, { target: V.TARGET, flags: O.TS.CLEAR, text: '' }) < 0) return false;
     tx.clear(); txShow(); txSay('Stopped: the radio ends the burst; the rest is not sent.');
     return true;
   });

@@ -149,7 +149,12 @@
   }
   async function sendNow(what, action, text) {
     if (!control()) { sayTx('Take control of the radio first.'); return; }
-    try { showTx(await F.send(session, action, parity(), txHz(), text)); say(what); } catch (e) { sayTx(e.message); }
+    const s = session, stops = s.stops;
+    try {
+      const f = await F.send(s, action, parity(), txHz(), text);
+      if (s.stops !== stops) return;   // a Stop since: this answer is older than it, and FT8_TX has shown both
+      showTx(f); say(what);
+    } catch (e) { sayTx(e.message); }
   }
   const slotWord = () => (parity() ? '2nd (odd)' : '1st (even)') + ' slot';
   function answer(l) { sendNow('Answering ' + (F.caller(l.text) || l.text) + ' from the next ' + slotWord() + '.', O.Ft8Send.ANSWER, l.text); }

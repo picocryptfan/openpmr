@@ -23,16 +23,26 @@
   }
 
   // stop-takes-back: what a message starts, by the one stop's source names (txstop.js): { id, shown (it sends by itself,
-  // so the transmit button shows it), stopped (its source's own stop doesn't end it) }, or null for anything else.
-  // opts.start names a start the message alone doesn't tell (settings.js, a beacon switched on).
+  // so the transmit button shows it), apart (its source's own stop doesn't end it), off (the message that stops it),
+  // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
+  // beacon switched on): brief, as nothing follows it but its answer.
   const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia' };
   function startOf(type, f) {
-    if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true };
-    if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, stopped: true } : null;   // automatic replies
-    if (type === T.JS8_SEND && f.action !== 0) return { id: 'js8', shown: true };
-    if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW) };
-    if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true };
+    if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
+    if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, apart: true } : null;   // automatic replies
+    if (type === T.JS8_SEND && f.action !== 0) return { id: 'js8', shown: true, off: { action: 0, value: 0, text: '' } };
+    if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW), target: f.target, off: { target: f.target, flags: O.TS.CLEAR, text: '' } };
+    if (isCallKey(type, f)) return { id: 'key', shown: false, apart: true };
+    if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true, off: { action: 0, mode: 0 } };
     return null;
+  }
+  // A press or hold of the front panel's 1 to 8 sends that slot on the radio's A-CALL screen. The page can't see which
+  // screen is up, so one still waiting is taken back, and one on the wire is not counted: elsewhere it is a digit.
+  const isCallKey = (type, f) => type === T.KEY && f.key >= 1 && f.key <= 8 && (f.action === O.KeyAction.PRESS || f.action === O.KeyAction.HOLD);
+  // whether a frame says the radio sends nothing of this start's kind
+  function idleOf(x, type, f) {
+    if (!x.replies.includes(type)) return false;
+    return type === T.TEXT_STATE ? f.target === x.target && !f.queued : type === T.SSTV_TX ? f.state !== 1 && f.state !== 2 : !f.run;
   }
   // the source a message stops, 'all' for control given back, or null
   function stopOf(type, f) {
@@ -53,13 +63,17 @@
       this.utc = opts.utc || Date.now; // the wall clock TIME_SET sends
       this.rtt = 0; // the last PING to PONG round trip, ms (HELLO's until the first PONG)
       this.timeAt = null; // when TIME_SET last went
-      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; this.tuner = null; // the latest CRYPT_STATE and HOP_STATE
+      this.crypt = null; this.hop = null; this.noise = null; this.sat = null; this.tuner = null; this.scan = null; // the latest CRYPT_STATE and HOP_STATE
       this.replyMs = opts.replyMs || 1000;
       this.dec = new O.Decoder();
       this.seq = 0;
       this.pending = null;
       this.queue = Promise.resolve();
-      this.starts = []; // stop-takes-back: the starts asked for and not answered yet, waiting (not sent) or on the wire
+      this.aside = new Map();   // requestNow's, by sequence number
+      this.waits = new Set();   // the requests of a group (opts.group) not sent yet, each { group, tag }
+      // stop-takes-back: the starts asked for and not known to have ended: waiting (not sent), on the wire, not answered in
+      // time (late: a radio that was only slow does it yet), or stopped and not idle yet
+      this.starts = [];
       this.stops = 0; // how often everything was taken back: a page that reads before it starts compares it
       this.connected = false;
       this.radio = null;
@@ -116,8 +130,26 @@
       if (id) this.takeBack(id === 'all' ? undefined : id);
       const seq = this.nextSeq();
       this.t.write(O.encode(type, seq, fields));
-      if (id) for (const x of this.starts) if (x.id === id || id === 'all') x.stopped = true;
+      if (id) for (const x of this.starts) if (id === 'all' || (x.id === id && (!x.target || x.target === fields.target))) { x.stopped = true; x.offs.push(seq); }
       return seq;
+    }
+    // the stop of one start, by its own message (its page's stop may go by the mode the radio is in now)
+    stopStart(x) { return !!x.off && this.send(x.type, x.off) >= 0; }
+    // A frame against the starts on the wire. One not answered in time, or stopped, ends with the radio's own word: its
+    // refusal, or idle in its answer, its stop's, or a report after the radio is known to have read past it (past).
+    follow(fr, f) {
+      const err = fr.type === T.ERROR, seq = err ? f.about_seq : fr.seq, gone = fr.type === T.ACCESS && f.access !== O.Access.CONTROL, over = [];
+      for (const x of this.starts) {
+        if (!x.sent) continue;
+        const its = err ? f.about_type === x.type : x.replies.includes(fr.type) || fr.type === T.ACCESS;
+        if (its && err && x.late && seq === x.seq) { x.refused = true; over.push(x); continue; }
+        if (its && ((seq === x.seq && x.late && fr.type !== T.ACCESS) || x.offs.includes(seq))) x.answered = true;
+        if (gone || (fr.type === T.PONG && x.at < this.pingAt && f.token === (this.pingAt >>> 0))) x.past = true;
+        if ((x.answered || (x.late && x.past)) && (x.brief || idleOf(x, fr.type, f))) over.push(x);
+      }
+      if (!over.length) return;
+      this.starts = this.starts.filter(x => !over.includes(x));
+      for (const x of over) this.emit('starts', { id: x.id, refused: !!x.refused, ended: !x.brief, stopped: x.stopped });
     }
 
     // stop-takes-back: every start still waiting in the queue, of one source or of all, is never sent: its promise ends
@@ -137,23 +169,31 @@
     // item: a type answered many times before the reply (CHAN before CHAN_END); then it settles { items, end }.
     // opts.ms: this request's reply time instead of the 1 s. opts.tag: an object of the caller's; its request goes
     // out only while tag.cancelled is unset, sets tag.sent when it goes, and is this.pending.tag while unanswered.
-    // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts.
+    // opts.group: a name for the starts one stop takes back while they wait (requestNow's group).
+    // opts.start: the source it starts, when the message alone doesn't tell; every start is kept in this.starts until it
+    // is answered, and one not answered in time or stopped until the radio says it is over (follow).
     request(type, fields, replies, item, opts) {
-      const ms = (opts && opts.ms) || this.replyMs, tag = opts && opts.tag;
-      const start = opts && opts.start ? { id: opts.start, shown: false } : startOf(type, fields);
+      const ms = (opts && opts.ms) || this.replyMs, group = opts && opts.group, tag = (opts && opts.tag) || (group ? {} : undefined);
+      const wait = group ? { group, tag } : null;
+      if (wait) this.waits.add(wait);
+      const start = opts && opts.start ? { id: opts.start, shown: false, brief: true } : startOf(type, fields);
+      if (start) Object.assign(start, { type, replies, offs: [] });
       const run = () => new Promise((resolve, reject) => {
+        this.waits.delete(wait);
         if (start && start.back) { resolve(null); return; }   // its own promise has ended already
         if (tag && tag.cancelled) { reject(new Error('Cancelled before it was sent.')); return; }
         if (!this.connected) { reject(new Error('Not connected.')); return; }
         const seq = this.nextSeq();
         const late = () => {
           this.pending = null;
+          if (start) start.late = true;
           reject(new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + ms + ' ms.'));
         };
         const timer = setTimeout(late, ms);
-        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag };
+        this.pending = { seq, type, replies, resolve, reject, timer, late, item, items: [], ms, tag, start };
         if (tag) tag.sent = true;
-        if (start) start.sent = true;
+        if (start) Object.assign(start, { sent: true, seq, at: this.now() });
+        if (start && start.id === 'key') this.keyAt = Infinity;   // until its answer, or none in time
         this.t.write(O.encode(type, seq, fields));
       });
       const p = this.queue.then(run, run);
@@ -163,18 +203,42 @@
         start.reject = reject;
         this.starts.push(start);
         const end = e => {
-          if (start.back) return;
+          if (start.id === 'key' && start.sent) this.keyAt = this.now();
+          if (start.back || !this.starts.includes(start)) return;
+          const refused = !!(e && e.code !== undefined);
+          if (!refused && this.connected && !start.apart && (start.late || (start.answered && start.stopped && !start.brief))) { this.emit('starts', {}); return; }
           this.starts = this.starts.filter(x => x !== start);
-          this.emit('starts', { id: start.id, refused: !!(e && e.code !== undefined) });
+          this.emit('starts', { id: start.id, refused });
         };
         p.then(v => { end(); resolve(v); }, e => { end(e); reject(e); });
         this.emit('starts', {});
       });
     }
+    // A stop: sent at once, ahead of every request that waits, and settled as a request is, by its own number. Every
+    // start of its group still waiting is cancelled, as it would go out after it.
+    requestNow(type, fields, replies, group) {
+      for (const w of this.waits) if (group && w.group === group) w.tag.cancelled = true;
+      if (!this.connected) return Promise.reject(new Error('Not connected.'));
+      return new Promise((resolve, reject) => {
+        const seq = this.nextSeq();
+        const end = (fn, v) => { clearTimeout(timer); this.aside.delete(seq); fn(v); };
+        const timer = setTimeout(() => end(reject, new Error('The radio did not answer ' + O.NAMES[type] + ' within ' + this.replyMs + ' ms.')), this.replyMs);
+        this.aside.set(seq, { type, replies, resolve: v => end(resolve, v), reject: e => end(reject, e) });
+        this.t.write(O.encode(type, seq, fields));
+      });
+    }
+    refusal(type, f) {
+      const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
+      e.detail = f.detail;
+      return e;
+    }
+    dropAside(why) { for (const a of [...this.aside.values()]) a.reject(new Error(why)); }
     settle(ok, value) {
       const p = this.pending;
       this.pending = null;
       clearTimeout(p.timer);
+      if (p.start) p.start.answered = true;
+      for (const x of this.starts) if (x.late) x.past = true;   // asked after them, and the radio reads in order
       if (ok) p.resolve(p.item ? { items: p.items, end: value } : value); else p.reject(value);
     }
 
@@ -182,6 +246,9 @@
       for (const fr of this.dec.feed(bytes, this.now())) {
         let f;
         try { f = O.decodePayload(fr.type, fr.payload); } catch (e) { continue; } // unknown or unreadable: ignored (§7)
+        const a = this.aside.get(fr.seq);
+        if (a && a.replies.includes(fr.type)) { a.resolve(f); if (fr.type === T.SETTING) this.emit('setting', f); }   // as a request's below
+        else if (a && fr.type === T.ERROR && f.about_seq === fr.seq && f.about_type === a.type) { a.reject(this.refusal(a.type, f)); continue; }
         const p = this.pending;
         if (p && p.item === fr.type && fr.seq === p.seq) {
           p.items.push(f); clearTimeout(p.timer); p.timer = setTimeout(p.late, p.ms); continue;
@@ -193,11 +260,10 @@
           if (fr.type === T.SETTING) this.emit('setting', f);
         }
         else if (p && fr.type === T.ERROR && f.about_seq === p.seq && f.about_type === p.type) {
-          const e = new O.OprotoError(f.code, 'The radio refused ' + O.NAMES[p.type] + ': ' + (O.ERRORS[f.code] || 'code ' + f.code) + '.');
-          e.detail = f.detail;
-          this.settle(false, e);
+          this.settle(false, this.refusal(p.type, f));
           continue;
         }
+        this.follow(fr, f);
         this.dispatch(fr, f);
       }
     }
@@ -231,10 +297,13 @@
         case T.CRYPT_STATE: this.crypt = f; this.emit('crypt', f); break;
         case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
+        case T.SCAN_STATE: this.scan = f; this.emit('scan', f); break;   // ctl-scan
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
+        case T.AUDIO: this.emit('audio', f); break;
+        case T.SUBSCRIBED: this.emit('subscribed', f); break;   // the radio pauses the audio by a push of its own
         case T.TEXT_STATE: this.emit('textstate', f); break;
-        case T.TUNER_STATE: this.tuner = f; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
+        case T.TUNER_STATE: this.tuner = f; this.tunerSeq = fr.seq; this.emit('tuner', f); break;   // nav-stop: a tune shows in the one stop
         case T.GPS: this.emit('gps', f); break;
         case T.FT8_LIST: this.emit('ft8list', f); break;
         case T.FT8_STATE: this.emit('ft8state', f); break;
@@ -275,10 +344,18 @@
     }
 
     getState() { return this.request(T.STATE_GET, {}, [T.STATE]); }
+    // ctl-scan: action 0 stop, 1 start, 2 skip; kind 0 as the radio's keys, 1 band, 2 channels; down for down. A stop goes
+    // at once, and takes back every start and skip still waiting.
+    scanCtl(action, kind = 0, down = false) {
+      const f = { action, kind, dir: down ? 1 : 0 };
+      if (action === 0) return this.requestNow(T.SCAN_CTL, f, [T.SCAN_STATE], 'scan');
+      return this.request(T.SCAN_CTL, f, [T.SCAN_STATE], null, { group: 'scan' });
+    }
     setState(fields) { return this.request(T.STATE_SET, fields, [T.STATE]); }
-    subscribe(stream, rate, points) {
+    vfo(fields) { return this.request(T.VFO_CTL, fields, [T.STATE]); }   // ctl-vfo: A/B, A=B, split, RIT, XIT
+    subscribe(stream, rate, points, now) {   // now: a stop, ahead of what waits
       if (stream === O.Stream.SPECTRUM) this.lastFrame = null;
-      return this.request(T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);
+      return this[now ? 'requestNow' : 'request'](T.SUBSCRIBE, { stream, rate, points: points || 0 }, [T.SUBSCRIBED]);
     }
     askControl() { return this.send(T.CONTROL, { want: 1 }); }
     giveControl() { this.keep.release(); return this.send(T.CONTROL, { want: 0 }); }
@@ -286,6 +363,15 @@
     pttOff() { return this.keep.release(); }
     // Another program's stop: PTT off goes out even with no key-up held here, as VOX may be what it means to stop.
     pttStop() { return this.pttOff() || (this.connected && this.has(O.Cap.PTT) && this.send(T.PTT, { on: 0 }) >= 0); }
+    // The stops any link may send for what this page didn't start: PTT off ends an APRS frame, VOX's TX and a tune; the
+    // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
+    stopAny() {
+      let sent = !!this.pttStop();
+      if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
+      return sent;
+    }
+    // A key 1 to 8 went to the radio and may have started an A-CALL slot no TX_STATE shows yet: until 1 s after its answer
+    keyJustSent() { return this.keyAt !== undefined && this.now() - this.keyAt < 1000; }
     // Also the keep-alive: the radio closes a session with no frame for 5 s, so an idle page pings every 2 s.
     pttTick() {
       const now = this.now();
@@ -310,7 +396,7 @@
     // Text for the radio's CW keyer (target 1), RTTY (2) or PSK (3). Needs control, as PTT does.
     textSend(text, target) {
       if (!this.connected || !this.has(O.Cap.TEXT_SEND) || this.access !== O.Access.CONTROL) return false;
-      this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });
+      this.textSeq = this.send(T.TEXT_SEND, { target: target || 1, flags: 1, text });   // its refusal comes as an 'error'
       return true;
     }
 
@@ -321,7 +407,9 @@
       this.takeBack();
       if (!(o && o.bye === false)) this.send(T.BYE, {});
       this.connected = false;
+      this.starts = [];
       if (this.pending) this.settle(false, new Error('Closed.'));
+      this.dropAside('Closed.');
       try { await this.t.close(); } finally { this.emit('close', { why: 'closed' }); }
     }
     lost(why) {
@@ -329,7 +417,9 @@
       this.connected = false;
       this.keep.drop();
       this.takeBack();
+      this.starts = [];
       if (this.pending) this.settle(false, new Error('The link dropped.'));
+      this.dropAside('The link dropped.');
       this.emit('close', { why: why || 'lost' });
     }
   }

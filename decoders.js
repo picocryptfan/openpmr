@@ -250,7 +250,7 @@
     state(f) {
       if (!f || (f.target !== 2 && f.target !== 3)) return false;
       const mine = this.target === f.target;
-      const was = this.live[f.target], before = this.out.length + '/' + this.pending.length;
+      const was = this.live[f.target], shows = () => [this.out.length, this.pending.length, Math.max(0, this.queued - this.pending.length)].join('/'), before = shows();   // the last: text the radio holds that is none of pending
       const ending = mine && f.queued === 0 && f.room === 0 && (this.pending.length > 0 || this.queued > 0 || this.ending);
       this.live[f.target] = f.room > 0 || f.queued > 0 || ending;
       if (mine) {
@@ -260,7 +260,7 @@
         this.queued = f.queued;
         this.ending = ending;
       }
-      return was !== this.live[f.target] || before !== this.out.length + '/' + this.pending.length;
+      return was !== this.live[f.target] || before !== shows();
     }
     // text the radio took (its reply wasn't an ERROR)
     add(target, text) {

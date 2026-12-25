@@ -115,6 +115,8 @@
       return words.length > 0;
     }
     clear() { const n = this.words.length; this.words = []; return n; }
+    // control or the link gone: the radio drops what it held, and its next TEXT_STATE says what it holds
+    lost() { this.clear(); this.rq = null; this.nextAt = this.busyUntil = 0; }
     get queued() { return this.words.join('').trim(); }
     sending(now) { return this.words.length > 0 || (this.rq ? this.rq.queued > 0 : now < this.busyUntil); }
     tick(now) {

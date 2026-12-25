@@ -19,6 +19,7 @@
       ZEROS = new Map(t ? t.rows.filter(r => r[2] === 6).map(r => [r[0], r[10]]) : []);
       ZEROS_OFF = new Map(t ? t.rows.filter(r => r[2] === 2 && r[10]).map(r => [r[0], r[10]]) : []);   // a number row's word for 0
       LIVE = new Set(t && t.live ? t.live : []);
+      STORED = new Set((t && t.stored) || []);
       HIOFF = new Set((t && t.hioff) || []); TENTHS = new Set((t && t.tenths) || []); GLUE = new Set((t && t.glue) || []);
       ROWS = new Map(t ? t.rows.map(r => [r[0], r]) : []);
     }
@@ -27,6 +28,9 @@
   // A row the radio shows as its top minus the stored value (settings.h ST_F_REV: Brightness, LED brightness, where 0
   // stored is the brightest), from the same table.
   let REVS = null, ZEROS = null, ZEROS_OFF = null;
+  // A row the radio keeps but nothing acts on yet (settings.h ST_F_STORED: its page draws the value with " *")
+  let STORED = null;
+  function storedOnly(item) { mulOf(item); return STORED.has(item); }
   function revOf(item) { mulOf(item); return REVS.has(item); }
   // A text row's own text: with none the radio shows its zero word ("factory", "empty", "none"), which is no text.
   function rowText(i) { mulOf(i.item); const t = i.value.text || ''; return t && t === ZEROS.get(i.item) ? '' : t; }
@@ -171,6 +175,7 @@
     ['tuner time', [569]], ['tuner steps', [570]], ['low voltage shutdown', [0x1008]], ['low voltage threshold', [387, v => v + 30]],
     ['save out-of-band freq.', [0x1003]], ['rx filter model', [434, v => (v > 7 ? 8 : v)]],
   ]);
+  const RF_GAIN = 0x1000 + 59, PREAMP = 0x1000 + 62;   // settings.c ST_R_RF_GAIN, ST_R_PREAMP
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
   // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
   const boundKey = s => (s ? [s.mode, s.step_top, s.step_fm_top].join('/') : '');
@@ -184,7 +189,7 @@
     return { item: f.item, from: f.from, count: f.count, step: f.step, unit, help, names };
   }
   class Settings {
-    constructor() { this.items = []; this.byId = new Map(); }
+    constructor() { this.items = []; this.byId = new Map(); this.offs = new Map(); }
     // The id of the "UHSDR menu" group, 0 when the radio sends none (kept for the items list it was found in)
     uhsdr() {
       if (this.uhsdrOf !== this.items) {
@@ -261,12 +266,20 @@
       return [...moved.values()];
     }
     apply(s) { const i = this.byId.get(s.item); if (i) i.value = s; return i || null; }
-    // stop-takes-back: a beacon switched on from off sends by itself, so the one stop takes the change back while it waits
-    beacon(item, on) {
-      const i = this.byId.get(item);
-      return on && BEACONS.has(item) && i && i.value && i.value.value === 0 ? { start: 'beacon' } : undefined;
+    // stop-takes-back: a row of STARTERS switched on from off lets the radio transmit by itself, so the one stop takes the
+    // change back while it waits. Off by the value read, or by an off asked for and not answered yet (offs). A
+    // beacon's on always counts: the Stop's own off goes ahead of the queue, and what waits would switch it on again.
+    starts(item, on) {
+      const id = STARTERS.get(item), i = this.byId.get(item);
+      return on && id && (id === 'beacon' || this.offs.has(item) || !(i && i.value && i.value.value)) ? { start: id } : undefined;
     }
-    step(session, item, steps) { return session.request(T.SET_STEP, { item, steps }, [T.SETTING], undefined, this.beacon(item, steps > 0)).then(s => this.apply(s), setWhy); }
+    ask(session, type, fields, on) {
+      const item = fields.item, p = session.request(type, fields, [T.SETTING], undefined, this.starts(item, on)).then(s => this.apply(s), setWhy);
+      if (on || !STARTERS.has(item)) return p;
+      this.offs.set(item, (this.offs.get(item) || 0) + 1);
+      return p.finally(() => { const n = this.offs.get(item) - 1; if (n) this.offs.set(item, n); else this.offs.delete(item); });
+    }
+    step(session, item, steps) { return this.ask(session, T.SET_STEP, { item, steps }, steps > 0); }
     // An action row (kind 5, link-fix): a step runs it, or the radio asks first (SETTING flag ASK, its text
     // what the action does, such as Import channels replacing every channel); confirm(text) decides, and
     // a second step within 15 s runs it. Null when not confirmed.
@@ -284,10 +297,10 @@
       if (i.kind === 6) return v.text;
       return String(i.kind === 2 ? shownValue(i, v.value) : i.kind === 1 ? Math.min(v.max, Math.max(v.min, v.value)) : v.value);
     }
-    set(session, item, value) { return session.request(T.SET_VALUE, { item, value }, [T.SETTING], undefined, this.beacon(item, !!value)).then(s => this.apply(s), setWhy); }
+    set(session, item, value) { return this.ask(session, T.SET_VALUE, { item, value }, !!value); }
     // The control a row gets (A-9): a list row with its choices a select (each option's value min + its index), a
     // number row a stepper with a field to type in, on/off and a list without choices the step buttons, an action row
-    // Run, a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
+    // Run (or its view: ACTION_ROWS), a text row its field, an info row none. A TX row's select and typed value wait for its Set button (a closed
     // select's arrow keys would change it at each press); any other sets on change.
     controlOf(i) {
       const v = i.value, needsSet = !!i.tx;
@@ -297,7 +310,7 @@
         return { kind: 'number', needsSet, min: v ? (rev ? 0 : v.min) * mul : 0, max: v ? (rev ? v.max - v.min : v.max) * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
       }
       if (i.kind === 1 || i.kind === 3) return { kind: 'steps', needsSet };   // a TX row's step asks first (stepButton)
-      if (i.kind === 5) return { kind: 'run' };
+      if (i.kind === 5) return ACTION_ROWS[i.item] || { kind: 'run' };
       if (i.kind === 6) return { kind: 'text', needsSet: true };
       return { kind: 'none' };
     }
@@ -394,6 +407,7 @@
       return a ? { ...s, item: 0x4000 + a[0], value: a[1] ? a[1](s.value) : s.value } : s;
     }
     plan(list) {
+      const preamp = list.some(s0 => { const s = this.alias(s0), i = this.match(s); return !!i && i.item === PREAMP && !!i.value && Number(s.value) !== i.value.value; });   // the file changes it
       const out = [], missing = [], clamped = [], refused = [], moved = [], vox = this.voxIn(list), newer = list.some(s => s.item === POWER_WATTS);   // no version with it counts Tune power from 25
       for (const s0 of list) {
         const s = this.alias(s0), i = this.match(s);
@@ -409,6 +423,11 @@
         if ((s !== s0 && i.item === TUNE_POWER) || movedSince(i, n, s.text, newer)) { moved.push({ item: i.item, label: this.path(i) }); continue; }
         if (s === s0 || s.value === s0.value) if (disagrees(i, n, s.text, s !== s0)) { refused.push({ item: i.item, label: this.path(i) }); continue; }
         if (n === i.value.value) continue;   // as the radio stores it, out of the mode's live range or not (Tune power's 0 in FM)
+        if (i.item === RF_GAIN && preamp) {   // held to the range the radio gives after its new preamp: restore()
+          const after = wordsOf(i, n);
+          out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + n : after, value: n, clamped: null, tx: i.tx, own: false, auto: false, crypt: false, restart: i.restart, live: true });
+          continue;
+        }
         if (i.item === TX_TIMER && n > i.value.max) { missing.push(s); continue; }   // its top is "off": never turned off by a clamp
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps
         // 5 to 30) is sent clamped to that range, as the radio would hold it, and reported as clamped, not as missing
@@ -418,16 +437,22 @@
         const auto = this.startsTx(i, v, vox), crypt = this.changesCrypt(i, v), own = auto || crypt, after = wordsOf(i, v);
         if (i.value.value !== v) out.push({ item: i.item, label: this.path(i), before: i.value.text, after: after === null ? 'stored value ' + v : after, value: v, clamped: to, tx: i.tx || own, own, auto, crypt, restart: i.restart });
       }
+      const at = id => out.findIndex(c => c.item === id), p = at(PREAMP), g = at(RF_GAIN);
+      if (g >= 0 && p > g) out.splice(g, 0, ...out.splice(p, 1));   // preamp B holds RF gain to 48, so the preamp goes first (Aram, #414)
       return { changes: out, missing, clamped, refused, moved };
     }
     // Sets each change; TX-related ones only when withTx, or withTx(change) when it is a function. Returns { done, skipped, crypt, errors: [{ label, error }],
     // held: [{ label, text }] }: crypt, the names of the Crypt rows among the skipped; held, a value the radio took as another (the range moved since the plan), and what it holds.
+    // After a Stop the rest goes on, but for the rows that let the radio transmit by itself: those are among the errors.
     async restore(session, plan, withTx) {
-      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] };
+      const r = { done: 0, skipped: 0, crypt: [], errors: [], held: [] }, stopped = () => (session ? session.stops : 0), stops = stopped();
       for (const c of plan.changes) {
         if (c.tx && !(typeof withTx === 'function' ? withTx(c) : withTx)) { r.skipped++; if (c.crypt) r.crypt.push(String(c.label).split(' / ').pop()); continue; }
+        if (stopped() !== stops && (c.auto || this.starts(c.item, c.value))) { r.errors.push({ label: c.label, error: 'Cancelled before it was sent.' }); continue; }
         try {
-          const i = await (c.settext === undefined ? this.set(session, c.item, c.value) : this.setText(session, c.item, c.settext));
+          let v = c.value;
+          if (c.live) { const m = (await this.refresh(session, c.item)).value; v = Math.max(m.min, Math.min(m.max, v)); if (m.value === c.value) { r.done++; continue; } }
+          const i = await (c.settext === undefined ? this.set(session, c.item, v) : this.setText(session, c.item, c.settext));
           if (c.settext === undefined && i && i.value && i.value.value !== c.value) r.held.push({ label: c.label, text: i.value.text }); else r.done++;
         } catch (e) { r.errors.push({ label: c.label, error: errorText(e) }); }
       }
@@ -436,8 +461,19 @@
   }
   // fix-66-4 (Q10): ERROR 3's detail on SET_VALUE and SET_STEP, the reason a power row was refused (protocol.md §5)
   const SET_WHY = { 1: 'the power in watts is over the watt protection', 2: 'the watt protection is under the power in watts' };
-  const BEACONS = new Set([0x101F, 0x4220]);   // CW beacon and APRS beacon (settings-table.js)
+  // the rows that make the radio transmit by itself or on a program's word (settings-table.js), by the one stop's names:
+  // CW beacon, APRS beacon, VOX, KISS TNC, PTT by USB RTS
+  const STARTERS = new Map([[0x101F, 'beacon'], [0x4220, 'beacon'], [0x41FA, 'vox'], [0x4224, 'kiss'], [0x4199, 'rts']]);
   function setWhy(e) { if (e && e.code === 3 && SET_WHY[e.detail]) e.why = SET_WHY[e.detail]; throw e; }
+  // The action rows a step over the link never runs: each opens a page on the radio, and menuwalk.c mw_action_step answers
+  // ERROR 3. The app's own view of it (nav.js addr, at: the section in it), or none for Reset store.
+  const ACTION_ROWS = {
+    0x1001: { kind: 'view', addr: 'operate/cw', text: 'Open CW' },
+    0x103D: { kind: 'view', addr: 'settings/radio', at: 'tmem', text: 'Open Tuner memory' },
+    0x1002: { kind: 'view', addr: 'radio/update', text: 'Open Update' },
+    0x1015: { kind: 'view', addr: 'operate/satellites', text: 'Open Satellites' },
+    0x1032: { kind: 'none', note: 'on the radio only' },
+  };
   // The mouse wheel over a number field with focus would change it: never (A-9). Returns whether it was stopped.
   function wheelGuard(ev, active) {
     if (!ev || !ev.target || ev.target.type !== 'number' || ev.target !== active) return false;
@@ -468,19 +504,23 @@
   // (pmr171_rfpath_glue.h), variant 0 (pmr171_oproto_glue.c:1587); the TBR-119 and Q900 get their rows here later.
   // Each block is drawn as on the radio, row by row (docs/hardware-reference.md, Front panel). A name in O.KEYS
   // (oproto.h enum oproto_key) is a key the link carries; ENCODER is the knob's turn, drawn as its own buttons. Any
-  // other name is drawn but does nothing: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power,
-  // PTT, TUNE, NR; by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known) have no KEY id. TUNE
+  // other name has no KEY id: SPLIT, R/X, DSP, A/B, '.' and the four keys with no firmware name (power, PTT, TUNE, NR;
+  // by count codes 11, 14, 16 and 30 in keys_map.c, which is which not known). A/B and SPLIT go by VFO_KEYS, R/X, NR,
+  // DSP and '.' by APP_KEYS (both below); Power and TUNE are drawn and do nothing. TUNE
   // keys up and the link never carries it. PTT has no KEY id either: its key goes on #ptt's path (the PTT message).
   // pressOnly: keys the app sends as a short press only, never a HOLD, each with why: their long press on the radio
   // can transmit or change TX (the owner, 17 Dec 2026). On the PMR-171, the long press of 1 to 4 starts that A-CALL
   // slot (UK_A_AUTOCALL, firmware/uikeys/uikeys.c), which sends after A-CALL's own TX check; PA's switches the TX lock.
   // side: the side of the screen a block sits on in the dashboard (face.js sides). captions: the keys that show the
-  // radio's state under their label, by kind (face.js caption): the band, the mode, the filter, the power.
+  // radio's state under their label, by kind (face.js caption): the band, the mode, the filter, the power, RIT or XIT, NR.
+  // onScreen: the linked keys whose press opens a list, a panel, the width or the frequency entry on the radio's own
+  // screen (firmware/uikeys/uikeys.c map_main), which the link doesn't carry.
   const PANELS = {
     '6/0': { name: 'PMR-171', pressOnly: {
       1: 'its long press starts A-CALL slot 1, which can transmit', 2: 'its long press starts A-CALL slot 2, which can transmit',
       3: 'its long press starts A-CALL slot 3, which can transmit', 4: 'its long press starts A-CALL slot 4, which can transmit',
-      PA: 'its long press switches the TX lock' }, captions: { BAND: 'band', MODE: 'mode', BW: 'filter', PA: 'power' }, blocks: [
+      PA: 'its long press switches the TX lock' }, captions: { BAND: 'band', MODE: 'mode', BW: 'filter', PA: 'power', RX: 'rx', NR: 'nr' },
+      onScreen: ['BAND', 'MODE', 'BW', 'AF', 'RF', 'PA', 'MENU', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], blocks: [
       { label: 'Keys left of the screen', side: 'left', rows: [['POWER', 'BAND', 'SPLIT'], ['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], ['PTT', '0', '.']] },
       { label: 'Keys right of the screen', side: 'right', rows: [['AF', 'RF', 'RX'], ['MODE', 'UP', 'TUNE'], ['LEFT', 'MENU', 'RIGHT'], ['AB', 'DOWN', 'NR'], ['DSP', 'PA', 'BW']] },
       { label: 'Tuning knob, beside R/X', side: 'right', knob: true, rows: [['KNOB']] },
@@ -503,7 +543,22 @@
   // How long the app waits for a HOLD's answer: the radio answers at its long press (1500 ms, firmware/keys/keys.c
   // long_ms) or when the key is let go, and lets go itself after 5 s with no release (docs/protocol.md, Keys).
   const HOLD_MS = 6000;
-  const keyNote = name => name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
+  // Keys with no KEY id that VFO_CTL (cap bit 21) does instead, and what each says on hover
+  const VFO_KEYS = { AB: 'A/B: switch to the other VFO. A=B, the key held, is in the frequency\'s popup.', SPLIT: 'SPLIT: transmit on the other VFO, on or off.' };
+  // Keys with no KEY id that the app's own controls do (window.pmrAppKeys: app.js and noise-ui.js), and what each says on hover
+  const APP_KEYS = {
+    RX: 'R/X: RIT, then XIT, then off, at the offsets last on. Held: the RIT and XIT boxes.',
+    NR: 'NR: noise reduction on or off. Held on the radio it steps the screen layout; here that is Screen layout in Settings.',
+    DSP: 'DSP: opens the DSP panel. Held: NR, the notches and TONE off; held again, back on.',
+    '.': 'Point: types a point in the app\'s frequency box. It does not reach an entry begun with the digit keys, which is on the radio.',
+  };
+  // The one line on the keys whose press shows only on the radio's own screen
+  function screenLine(p) {
+    const keys = p.onScreen.filter(n => !/^\d$/.test(n)).map(keyLabel);
+    return keys.join(', ') + ' and the digits open something only the radio\'s own screen shows: look there.';
+  }
+  const keyNote = name => name === 'POWER' ? 'Power: only the button on the radio turns it on again, so the app has no key for it.'
+    : name === 'PTT' || name === 'TUNE' ? keyLabel(name) + ' keys up the radio; the app has no key for it.'
     : keyLabel(name) + ': the app has no link id for this key yet, so it does nothing.';
 
   // The front panel: press, hold and release by the key map's names, and the tuning encoder.
@@ -609,7 +664,7 @@
     follow(session) { session.on('access', f => { if (f.access !== O.Access.CONTROL) this.letGoAll(); }); }
   }
 
-  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
+  const api = { Settings, Panel, PanelButtons, HOLD_AFTER_MS, panelFor, keyLabel, keyLinked, VFO_KEYS, APP_KEYS, screenLine, storedOnly, keyNote, keyHolds, holdNote, HOLD_MS, PANELS, backup, readBackup, errorText, descParse, wheelGuard, shownValue, leftOut, restored };
   root.OprotoSettings = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

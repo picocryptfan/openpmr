@@ -43,6 +43,12 @@
     buttons(false);
   }
 
+  // layout-11: a file over sectors 10-11 may erase an older release's settings, and the stick can't look
+  function sure() {
+    const fw = chosen(), ask = fw ? window.PmrImage.stickAsk(fw.img) : '';
+    return !ask || window.confirm(ask);
+  }
+
   async function write(format) {
     const fw = chosen();
     if (!fw) { say('No firmware chosen: pick one under "Firmware to write".'); buttons(false); return; }
@@ -66,12 +72,13 @@
     if (o.action === 'format') {
       // the app re-checks the drive and asks in its own dialog; only its Erase click gives the format's token
       if (!chosen()) { say('No firmware chosen: pick one under "Firmware to write".'); return; }
+      if (!sure()) return;
       busy = true; token = null; buttons(false);
       say(S.confirmText(picked) + ' Answer in the window the app opened.');
       t.invoke('stick_confirm', { key: picked.key }).then(tk => {
         token = tk; busy = false; write(true);
       }, e => { busy = false; say(String(e)); buttons(false); });
     }
-    else if (o.action === 'write') write(false);
+    else if (o.action === 'write' && sure()) write(false);
   });
 })();

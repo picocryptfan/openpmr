@@ -62,13 +62,20 @@
   // ctl-rx: Volume, RF gain and Squelch (the Receive view): the radio's own values, set on change, its answer shown
   const rxEl = {};
   let rxFor = null;   // the session the three were read for
-  for (const c of S.RX_CTL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  for (const c of S.RX_ALL) rxEl[c.key] = { input: document.getElementById('rx-' + c.key), out: document.getElementById('rx-' + c.key + '-v') };
+  let preWas = null;  // preamp-row: the preamp last shown; an older radio has no such row, so its list stays hidden
   const rxHold = {}, rxLater = {};   // fix-78: the control being dragged, and the push that came meanwhile
   function rxShow(f) {
     const s0 = S.rxShown(f), s = S.rxHeld(rxHold, s0), e = s && rxEl[s.key];
     if (s0 && !s) rxLater[s0.key] = f;
     if (!e || !e.input) return;
     e.input.min = s.min; e.input.max = s.max; e.input.value = s.value;
+    if (s.key === 'pre') {
+      const again = S.rxAgain(preWas, s);
+      preWas = s.value; document.getElementById('rx-pre-lab').hidden = false;
+      if (again) rxRead(again);
+      return;
+    }
     e.input.setAttribute('aria-valuetext', s.text);
     e.out.textContent = s.text;
   }
@@ -77,7 +84,7 @@
     const c = S.rxCtl(key);
     session.request(O.T.SET_GET, { item: c.item }, [O.T.SETTING]).then(rxShow).catch(() => {});
   }
-  for (const c of S.RX_CTL) if (rxEl[c.key].input) {
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) {
     rxEl[c.key].input.oninput = () => { rxHold[c.key] = true; };
     rxEl[c.key].input.onblur = () => {   // a drag let go on its start value sends nothing: show what came meanwhile
       if (!rxHold[c.key]) return;
@@ -86,14 +93,14 @@
       if (f) rxShow(f);
     };
   }
-  for (const c of S.RX_CTL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
+  for (const c of S.RX_ALL) if (rxEl[c.key].input) rxEl[c.key].input.onchange = e => {
     rxHold[c.key] = false; rxLater[c.key] = null;
     if (!control()) { rxRead(c.key); return; }
     const p = S.rxSet(c.key, +e.target.value);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
-    if (rxFor !== session) { rxFor = session; for (const c of S.RX_CTL) rxRead(c.key); }
+    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));
@@ -158,6 +165,7 @@
     }
     cwSender.radio(null);
     session = new Session(transport, { name: browserName() });
+    if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
     session.on('state', s => { state = s; showState(); })
@@ -168,11 +176,11 @@
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); rxShow(f); })
       .on('ptt', showPtt)
       .on('starts', e => txHub.changed(e))
-      .on('tuner', f => txHub.report('tune', f.state === 2))
       .on('drops', showDrops)
       .on('crypt', showSecure)
       .on('hop', showSecure)
       .on('textstate', f => { if (f.target === 1) { cwSender.radio(f); cwShowQueue(); } })
+      .on('error', cwRefused)
       .on('fault', ({ ev, error }) => { if (!faults.has(ev)) { faults.add(ev); say('The page failed to show a ' + ev + ' update: ' + (error && error.message) + '. The link stays up.'); } })
       .on('close', ({ why }) => closed(why));
     hush = !!opts.quiet; // a quiet try that fails closes its session without "Disconnected."
@@ -344,6 +352,7 @@
     if (!state) return;
     if (document.activeElement !== ui.freq) ui.freq.value = fmtHz(state.rx_hz);
     ui.txfreq.textContent = state.tx_hz !== state.rx_hz ? 'TX ' + fmtHz(state.tx_hz) : '';
+    showVfo();
     if (state.mode !== rowAt) readRow();
     showMode();
     const list = (FILTERS[state.mode] || []).slice();
@@ -409,6 +418,64 @@
   ui.freq.addEventListener('focus', () => ui.freq.select());
   ui.freq.addEventListener('blur', showState);
   ui.filter.onchange = () => setState({ filter_hz: +ui.filter.value });
+  // ctl-vfo: A/B, A=B, split, RIT and XIT by VFO_CTL (cap bit 21), as the radio's own keys; STATE answers, and the
+  // controls show what it says, after a refusal too
+  const vfoEl = id => document.getElementById(id);
+  const rxKey = window.OprotoVfo ? new window.OprotoVfo.RxKey() : null;   // the front panel's R/X: the offsets last on, this link's
+  function showVfo(all) {   // all: the box being typed in too, once the radio has answered it
+    const row = vfoEl('vfo-row'), V = window.OprotoVfo;
+    if (!row || !V) return;
+    row.hidden = !(session && session.has(O.Cap.VFO));
+    const v = V.view(state);
+    rxKey.see(state);
+    vfoEl('vfo-now').textContent = V.summary(state);
+    vfoEl('vfo-split').setAttribute('aria-pressed', String(v.split));
+    for (const [id, hz] of [['vfo-rit', v.rit], ['vfo-xit', v.xit]]) if (all || document.activeElement !== vfoEl(id)) vfoEl(id).value = String(hz);
+    for (const e of row.querySelectorAll('button, input')) e.disabled = !control();
+  }
+  async function vfo(what, value) {
+    const V = window.OprotoVfo;
+    if (!V || !session || !control()) return false;
+    while (busy) await new Promise(r => setTimeout(r, 20));   // a frequency still going out belongs to the VFO it was tuned on
+    if (!session || !control()) return false;
+    busy = true;   // and one tuned from here on waits for the answer: it is reckoned from a dial that may be the other VFO's
+    let ok = false;
+    if (rxKey) rxKey.mine = what === 'rit' || what === 'xit';   // either may turn XIT off: this page's doing, until the answer is shown
+    try { state = await session.vfo(V.request(what, value)); ok = true; } catch (e) { say(e.message); }
+    busy = false;
+    if (what === 'swap' && wanted) delete wanted.rx_hz;
+    if (wanted && (!session || !control() || !Object.keys(wanted).length)) wanted = null;
+    if (wanted) setState({});
+    showState(); showVfo(true);
+    if (rxKey) rxKey.mine = false;
+    return ok;
+  }
+  if (vfoEl('vfo-row')) {
+    vfoEl('vfo-swap').onclick = () => vfo('swap');
+    vfoEl('vfo-copy').onclick = () => vfo('copy');
+    vfoEl('vfo-split').onclick = () => vfo('split', !window.OprotoVfo.view(state).split);
+    for (const what of ['rit', 'xit']) vfoEl('vfo-' + what).onchange = async e => { const hz = e.target.value; if (await vfo(what, hz)) rxKey.typed(what, hz); };
+  }
+  // The front panel's A/B and SPLIT keys (settings-ui.js), on a radio with VFO_CTL
+  window.pmrVfo = name => (name === 'AB' ? vfo('swap') : vfo('split', !window.OprotoVfo.view(state).split));
+  // Its R/X and point keys. R/X held opens the boxes, as the radio's opens its RIT and XIT panel.
+  function rxBoxes() {
+    if (window.PmrStrip && window.PmrStrip.wired) window.PmrStrip.wired.show('freq');
+    vfoEl('vfo-rit').focus(); vfoEl('vfo-rit').select();
+    return 'RIT and XIT: type an offset in Hz.';
+  }
+  async function rxPress() {
+    const to = rxKey.next(state);
+    if (!to) { rxBoxes(); return 'No RIT or XIT offset yet: type one in Hz.'; }
+    if (!(await vfo(to.what, to.value))) throw new Error(ui.status.textContent || 'no answer');
+    return window.OprotoVfo.rxText(state) + '.';
+  }
+  let rxLast = Promise.resolve();   // one press at a time: each is reckoned from the answer to the one before
+  window.pmrAppKeys = Object.assign(window.pmrAppKeys || {}, {
+    RX: { cap: O.Cap.VFO, press: () => { const p = rxLast.then(rxPress); rxLast = p.catch(() => null); return p; }, hold: rxBoxes },
+    '.': { press: () => (window.PmrScreen && window.PmrScreen.wired && window.PmrScreen.wired.point()
+      ? 'Point typed in the app\'s frequency box.' : 'Ask for control first: a frequency can\'t be typed yet.') },
+  });
   let arrows = false; // fix-364c: the box's last change came from its arrows or the arrow keys, not from typing, a paste or a delete
   ui.power.addEventListener('input', e => { arrows = !/^(insertText|insertComp|insertFrom|delete)/.test(e.inputType || ''); });
   ui.power.onchange = () => {
@@ -555,12 +622,42 @@
     ui.ptt.textContent = txHub.label();
     if (on) ui.ptt.disabled = false;
     else if (session) ui.ptt.disabled = !(control() && session.has(O.Cap.PTT));
+    if (on && !txHub.asked.size) stopNote = '';   // a new send: the note was the last Stop's
     const said = txHub.take();
-    if (said) ui['ptt-why'].textContent = said;
+    if (said) stopSay(said);
   }
+  // The Stop's own line, and what it did to the APRS beacon after it: PTT off's answer doesn't write over them (showPtt)
+  let stopLine = '', stopNote = '', stopNo = 0;
+  const stopShown = () => [stopLine, stopNote].filter(Boolean).join(' ');
+  function stopSay(line) { stopLine = line; ui['ptt-why'].textContent = stopShown(); }
   txHub.listen(showPttButton).source('ptt', () => { releasePtt(); return true; });
   txHub.link = () => session;   // stop-takes-back: a start still waiting in the session's queue counts, and the stop takes it back
-  function oneStop() { txHub.stop(); releasePtt(); }
+  txHub.source('remote', () => !!(session && session.connected) && session.stopAny());   // what this page didn't start
+  function oneStop() { stopLine = stopNote = ''; stopNo++; txHub.stop(); releasePtt(); }
+  // Every Stop sends the text clear for target 1 too: a CW beacon just switched on, or A-CALL in its pause between two
+  // calls, keys the radio next and shows the page nothing yet. It leaves queued RTTY, PSK and Olivia text alone.
+  txHub.also(() => { if (session && session.connected && session.has(O.Cap.TEXT_SEND) && !txHub.radioKeyed) session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }); });
+  // A Stop that ends or cancels something switches the APRS beacon's setting off, as it does JS8's automatic replies:
+  // nothing goes out by itself after it. Esc with nothing sending, waiting or keyed changes no setting. Asked and switched
+  // off in one go, so a slow radio does both; the page says how often it was on.
+  const APRS_BEACON = 0x4220;
+  txHub.also(ends => {
+    const s = session, n = stopNo, ctl = control();
+    if (!ends || !s || !s.connected || !s.has(O.Cap.SETTINGS)) return;
+    const ask = (type, f, more = 3) => s.requestNow(type, f, [O.T.SETTING]).then(r => ({ value: r.value, again: more < 3 }), e => {   // busy: past what the radio reads in one pass
+      const busy = e.code === O.Err.BUSY;
+      return busy && more && n === stopNo ? ask(type, f, more - 1) : { refused: e.code !== undefined && !busy, lost: busy || e.code === undefined };
+    });
+    Promise.all([ask(O.T.SET_GET, { item: APRS_BEACON }), ctl ? ask(O.T.SET_VALUE, { item: APRS_BEACON, value: 0 }) : { refused: true }]).then(([was, off]) => {
+      if (session !== s || !s.connected || n !== stopNo || was.refused) return;   // refused: no such setting on this radio
+      if (was.value === 0 && !(was.again && off.value === 0)) return;   // off already; asked again, it may read the off just sent
+      const every = was.value ? 'every ' + (was.value === 1 ? 'minute' : was.value + ' minutes') : '';
+      if (off.value === 0) stopNote = every ? 'APRS beacon off, it was ' + every + '.' : 'The APRS beacon is off.';
+      else if (was.lost) stopNote = 'The radio did not answer: check that its APRS beacon is off.';
+      else stopNote = 'The APRS beacon is still on, ' + every + ': ' + (ctl ? '' : 'ask for control and switch it off in Settings, or ') + 'switch it off on the radio.';
+      stopSay(stopLine);
+    });
+  });
   // a press while something other than held PTT sends is a stop, never a key-up. The CW queue's end by the page's clock
   // reaches the hub only on its 50 ms timer, so it is read again first: a send that has just ended is not stopped.
   function stopFirst() { cwShowQueue(); const c = txHub.current(); if (!c || c.id === 'ptt') return false; oneStop(); return true; }
@@ -568,6 +665,7 @@
     pttClient = false;
     if (!control() || !session.pttOn()) return;
     startTicker();
+    stopLine = stopNote = '';
     ui['ptt-why'].textContent = 'Asking the radio to transmit...';
   }
   let pttHeld = null;   // the PTT key held now and its pointer ({ b, id }), until let go
@@ -580,7 +678,7 @@
   function showPtt(p) {
     txHub.report('ptt', !!p.on);
     if (p.on) ui['ptt-why'].textContent = 'On the air at ' + (state ? fmtHz(state.tx_hz) : '') + '.';
-    else {
+    else if (p.reason || !stopShown() || ui['ptt-why'].textContent !== stopShown()) {
       ui['ptt-why'].textContent = p.reason ? 'Not transmitting: ' + O.PTT_REASONS[p.reason] + (p.txcheck ? ' (' + O.txCheckText(p.txcheck) + ').' : '.') : 'Not transmitting.';
     }
   }
@@ -913,12 +1011,18 @@
     $('cw-queue').textContent = cwSender.queued || (cwSender.sending(now) ? 'the radio is sending the last word' : 'empty');
     txHub.report('cw', !!(cwSender.queued || cwSender.sending(now)));
   }
-  function cwStop() { cwSender.clear(); cwShowQueue(); }
+  function cwStop() { cwSender.lost(); cwShowQueue(); }
+  function cwRefused(f) {   // the last word this page sent for the keyer, refused: the rest is not sent, and the button lets go
+    if (!session || f.about_type !== O.T.TEXT_SEND || f.code !== O.Err.TX_REFUSED || f.about_seq !== session.textSeq) return;
+    cwStop();
+    cwSay('The radio refused: it is not in CW, or TX lock or the TX range stops it here.');
+  }
   window.pmrCwQueue = cwQueue;   // the contest panel sends its exchange through the same queue
   function cwQueue(text) {
     if (!control()) { cwSay('Ask for control first: sending CW transmits.'); return false; }
     if (!session.has(O.Cap.TEXT_SEND)) { cwSay('This radio takes no text to send.'); return false; }
     if (!cwSender.add(text)) return false;
+    txHub.again('cw');
     cwSender.tick(performance.now());
     if (!cwTimer) cwTimer = setInterval(() => {
       const now = performance.now();
@@ -944,7 +1048,8 @@
     if (t.trim() && cwQueue(t)) { $('cw-text').value = ''; cwSay('Queued for the radio’s keyer.'); }
   });
   txHub.source('cw', () => {   // the one stop: clears the queue, and the radio's too
-    const n = cwSender.clear(), cancel = !!(session && session.connected && session.has(O.Cap.TEXT_STATE));   // no control needed
+    if (!session || !session.connected) { cwStop(); return false; }
+    const n = cwSender.clear(), cancel = session.has(O.Cap.TEXT_STATE);   // no control needed
     const sent = !cancel || session.send(O.T.TEXT_SEND, { target: 1, flags: O.TS.CLEAR, text: '' }) >= 0; // the radio drops what it holds too
     cwShowQueue();
     cwSay(!sent ? 'The radio did not take the clear: stop it at the radio.' : cancel ? 'Cleared, and the radio stopped sending.'

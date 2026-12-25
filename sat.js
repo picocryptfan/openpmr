@@ -103,9 +103,15 @@
       rx: m.rx_hz, tx: m.tx_hz, time: SRC[m.time_src] || '?', pos: SRC[m.pos_src] || '?',
       pass: m.rise_s ? hhmm(m.rise_s) + ' to ' + hhmm(m.set_s) + ', peak ' + m.peak_el + ' deg at ' + hhmm(m.peak_s) : 'none in the next day' };
   }
+  // Track (f: SAT_CTL's fields) and Stop. Stop goes at once, and takes back every Track still
+  // waiting its turn; tag.cancelled then says so to the caller. One waiting for the app's position is the view's own.
+  function track(s, f, tag) { return s.request(0xAD, Object.assign({}, f, { action: 1 }), [0xAE], null, { tag, group: 'sat' }); }
+  function stop(s) {
+    return s.requestNow(0xAD, { action: 0, slot: 0, down_hz: 0, up_hz: 0, pos: 0, lat_e7: 0, lon_e7: 0, alt_dm: 0 }, [0xAE], 'sat');
+  }
   const reason = d => REASONS[d] || 'reason ' + d;
 
-  const api = { SLOTS, NAME_MAX, LINE, ALL, STATES, REASONS, FETCH_URL, STALE_DAYS, split, group, epochMs, age, setPayload, listPayload, listParse, summary, reason };
+  const api = { SLOTS, NAME_MAX, LINE, ALL, STATES, REASONS, FETCH_URL, STALE_DAYS, split, group, epochMs, age, setPayload, listPayload, listParse, summary, track, stop, reason };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.OprotoSat = api;
 })(typeof window !== 'undefined' ? window : this);
