@@ -103,7 +103,9 @@ int main(void)
         ts.dmod_mode = DEMOD_FM;
     }
     CHECK(vu(7100000u, 25u) == 0.0f, "HF: not this factor");
-    /* the records */
+    /* the records, where the probe reads them as they are */
+    extern uint32_t __start_vub_ram[], __stop_vub_ram[];
+    CHECK((uintptr_t)pmr171_vub_check >= (uintptr_t)__start_vub_ram && (uintptr_t)pmr171_vub_check + sizeof pmr171_vub_check <= (uintptr_t)__stop_vub_ram, "the two records are not in VUB_RAM");
     check_fill(0u);
     const volatile txsw_cal_check_t *c = pmr171_vub_check;
     CHECK(c[0].magic == TXSW_CHECK_MAGIC && c[0].hz == TWO && c[0].computed && c[0].dac[0] == 0x64u && c[0].dac[1] == 0x8Cu, "2 m's record: %u Hz, %x %x", (unsigned)c[0].hz, c[0].dac[0], c[0].dac[1]);

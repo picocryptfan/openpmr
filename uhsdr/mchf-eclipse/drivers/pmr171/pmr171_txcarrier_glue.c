@@ -44,6 +44,10 @@ static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under w
 
 uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m refused */
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+static uint8_t txc_vub_level = VUB_UNUSED, txc_vub_gain = VUB_UNUSED;   /* the bench's two bytes as the last txc_fill read them */
+#endif
+
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
  * at the stock's reset value; FM from 28 MHz's PA and bandwidth words not known. */
 static int txc_fill(txc_in_t *in, uint32_t hz)
@@ -98,7 +102,8 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         if (Pmr171TxSwitch_VuPath(hz))
         {
             /* level 0, or the knob's up to the band's own; at the stock's 100, so the level is what 0x36 gets */
-            txc_fill_lvl = vub_pa_level(txc_fill_lvl, pmr171_vub_knobs.pa_level);
+            txc_vub_level = pmr171_vub_knobs.pa_level;
+            txc_fill_lvl = vub_pa_level(txc_fill_lvl, txc_vub_level);
             pct = TXC_FM_PA_PCT;
         }
 #endif
@@ -108,7 +113,8 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         if (Pmr171TxSwitch_VuPath(hz))
         {
-            in->pa36_fm_hi = vub_pa36(in->pa36_fm_hi, pmr171_vub_knobs.gain);   /* the gain bits, only lower */
+            txc_vub_gain = pmr171_vub_knobs.gain;
+            in->pa36_fm_hi = vub_pa36(in->pa36_fm_hi, txc_vub_gain);   /* the gain bits, only lower */
         }
 #endif
     }
@@ -340,6 +346,12 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_key_hz = hz;
     txc_inv_sb = (uint8_t)txc_invert_sb(in.iq_path);
     txc_fmpl_on = 0;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (vu)
+    {
+        Pmr171VuBench_UsedCarrier(txc_vub_level, txc_vub_gain);     /* this fill's, the one step 8 goes by */
+    }
+#endif
     const int r = txc_run(0, txc_seq.n, 1, 1);
     if (r == 0 && !vu && txc_fm_hi(&in))   /* no power loop on V/UHF: 0x36 stays at the key-up's value */
     {

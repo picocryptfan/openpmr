@@ -356,7 +356,7 @@ static void hfp_fill(txsw_cal_check_t *k)
 #include "pmr171_txswitch_glue.h"
 #endif
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-__attribute__((used)) volatile txsw_cal_check_t pmr171_vub_check[VUB_BANDS];   /* 146.52 and 446 MHz, read over SWD before the first key-up */
+__attribute__((used)) VUB_RAM volatile txsw_cal_check_t pmr171_vub_check[VUB_BANDS];   /* 146.52 and 446 MHz, read over SWD before the first key-up */
 #endif
 static void check_fill(uint8_t st)
 {

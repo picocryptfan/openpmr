@@ -18,10 +18,18 @@
 #include "meters.h"
 #include "eepromcal.h"
 #include "dac.h"   /* tx-meter: the drive at the forward peak */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#include "vubench.h"
+#endif
 
 static meters_t meters;
 uint16_t pmr171_meter_scale = METERS_SCALE_DEFAULT;   /* tx-meter: setting 988 (meter-fit-2; 876 before, no longer read) */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+__attribute__((used)) VUB_RAM meters_txlast_t pmr171_txlast;    /* the bench image: where the probe reads it as it is */
+void Pmr171Meters_TxLastStart(void) { meters_txlast_init(&pmr171_txlast); }   /* Pmr171VuBench_Start's */
+#else
 __attribute__((used)) meters_txlast_t pmr171_txlast = { .magic = METERS_TXLAST_MAGIC };   /* run.py diag */
+#endif
 static bool meters_ready;
 
 static meters_t *Pmr171Meters_State(void)
@@ -226,6 +234,12 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
 void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known, int16_t temp_c)
 {
     meters_txlast_key(&pmr171_txlast, keyed != 0, ms, hz, temp_known ? temp_c : (int16_t)METERS_TXL_TEMP_NONE);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (keyed)
+    {
+        pmr171_txlast.vub_used = Pmr171VuBench_UsedWord();   /* after the key-up's wipe, and kept past the unkey */
+    }
+#endif
 }
 
 void Pmr171Meters_TxLastTrip(uint8_t reason, int watt, int swr, int heat)

@@ -15,6 +15,9 @@ static uint8_t RadioManagement_PowerStepSet(void) { return set_step; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static void Board_SetPaBiasValue(uint16_t v);
 static void irq(void);
+static unsigned txlast_starts;
+void Pmr171Meters_TxLastStart(void);
+void Pmr171Meters_TxLastStart(void) { txlast_starts++; }     /* the record's own is run in test_vub_meters.c */
 #define TXRX_IRQ() irq()
 #define TXRX_CARRIER "vub_carrier.h"
 #define FLAGS1_MUTE_LINEOUT_TX 0x04u
@@ -331,6 +334,9 @@ static unsigned most(const char *r, const char *what, int base, unsigned *writes
     }
     return m;
 }
+/* the four bytes in the order the probe reads them; what the key-up's record says it read */
+static uint32_t word(uint8_t pa, uint8_t c1, uint8_t c2, uint8_t g) { return pa | (uint32_t)c1 << 8 | (uint32_t)c2 << 16 | (uint32_t)g << 24; }
+#define UNUSED word(0xEEu, 0xEEu, 0xEEu, 0xEEu)
 static void lower(uint32_t hz)
 {
     static const uint8_t lv[] = { 0xffu, 7u };
@@ -363,12 +369,15 @@ static void lower(uint32_t hz)
                     CHECK(most(rec, "DAC2=", 10, &w) == want2 && want2 <= d2 && w == (want2 != 0u), "%u, knob %u at %u: channel 2 once, never over: %s", hz, knob, k, rec);
                     CHECK(most(rec, "bk36=", 16, &w) == want36 && want36 <= r36 && w == 1u, "%u, knob %u at %u: 0x36 once, never over: %s", hz, knob, k, rec);
                     const char *a = at(rec, "bk36="), *b = at(rec, "bk30=c1fe"), *c = strstr(b, "DAC1=");
+                    const uint32_t used = knob ? word(lv[l], 2u, 100u, (uint8_t)k) : word(lv[l], 2u, (uint8_t)k, 0xffu);
+                    CHECK(Pmr171VuBench_UsedWord() == used, "%u, knob %u at %u: the record's bytes %08x", hz, knob, k, (unsigned)Pmr171VuBench_UsedWord());
                     CHECK(*a && *b && c && a < b && !strstr(a, "PA9=1"), "%u, knob %u at %u: 0x36, the carrier, then the drive: %s", hz, knob, k, rec);
                     /* set while keyed: taken at the next key-up only, whatever is written */
                     const unsigned b1 = bk_writes;
                     pmr171_vub_knobs.ch2_pct = 100u; pmr171_vub_knobs.gain = 0xffu; pmr171_vub_knobs.pa_level = 7u;
                     for (unsigned i = 0; i < 20u; i++) { Pmr171VuBench_Tick(); Pmr171TxCarrier_Reading(0.09f, 0.09f); }
                     CHECK(bk_writes == b1 && hw.dac[2] == want2, "%u, knob %u at %u: written while keyed", hz, knob, k);
+                    CHECK(Pmr171VuBench_UsedWord() == used, "%u, knob %u at %u: the record follows a byte written while keyed", hz, knob, k);
                 }
                 release();
                 pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
@@ -401,6 +410,7 @@ static void lower(uint32_t hz)
     {
         pmr171_vub_knobs.ch2_pct = (uint8_t)k; pmr171_vub_knobs.gain = (uint8_t)(k / 51u + 7u * (k > 100u));
         run(TRX_MODE_TX, false, NULL);
+        CHECK(Pmr171VuBench_UsedWord() == UNUSED, "10 m with %u: the record says a V/UHF byte was read: %08x", k, (unsigned)Pmr171VuBench_UsedWord());
         CHECK(ts.txrx_mode == TRX_MODE_TX && h2 != 0u && hw.dac[1] == h1 && hw.dac[2] == h2 && bk[0x36] == h36, "10 m with %u: as before (%u)", k, noted);
         run(TRX_MODE_RX, false, NULL);
     }
@@ -558,12 +568,29 @@ static void image(void)
 }
 #endif
 
+#if PMR171_VU_BENCH
+/* the words the probe reads and writes: none of them loaded, so a start sets each, whatever the DTCM held */
+static void start(void)
+{
+    const uintptr_t lo = (uintptr_t)__start_vub_ram, hi = (uintptr_t)__stop_vub_ram, k = (uintptr_t)&pmr171_vub_knobs, t = (uintptr_t)&pmr171_vub_timer;
+    CHECK(k >= lo && k + sizeof pmr171_vub_knobs <= hi && t >= lo && t + sizeof pmr171_vub_timer <= hi, "the knobs and the timer are not both in VUB_RAM");
+    memset(__start_vub_ram, 0xA5, hi - lo);
+    Pmr171VuBench_Start();
+    static const uint8_t at_start[4] = { 0xFFu, 0x02u, 0x64u, 0xFFu };
+    CHECK(memcmp((const void *)&pmr171_vub_knobs, at_start, 4) == 0, "the four bytes at a start");
+    CHECK(pmr171_vub_timer.on_ms == 0u && pmr171_vub_timer.rest_ms == VUB_REST_MS && pmr171_vub_timer.cut == 0u, "the timer at a start: %u", (unsigned)pmr171_vub_timer.rest_ms);
+    for (const uint8_t *p = (const uint8_t *)lo; p < (const uint8_t *)hi; p++) CHECK(*p != 0xA5u, "a byte left as the DTCM had it");
+    CHECK(txlast_starts == 1u && Pmr171VuBench_UsedWord() == UNUSED, "the record at a start");
+}
+#endif
+
 int main(void)
 {
     ts.tx_audio_source = TX_AUDIO_MIC;
     ts.iq_freq_mode = 4;
     ts.cw_sidetone_freq = 750u;
 #if PMR171_VU_BENCH
+    start();
     rules();
     image();
 #else
@@ -586,7 +613,7 @@ int main(void)
     CHECK(why(7100000u, DEMOD_USB) == 0u && bk_writes != 0u, "HF keys, with its step 8");
     (void)bk_dead; (void)bk_fail; (void)bk_late;
 #endif
-    (void)txrx_main; (void)set_step;
+    (void)txrx_main; (void)set_step; (void)txlast_starts;
     (void)RadioManagement_PowerStepSet; (void)RadioManagement_PowerStepUse; (void)Board_SetPaBiasValue;
     printf("vubench (switch %d): %d checks, %d failed\n", PMR171_VU_BENCH, checks, fails);
     return fails != 0;

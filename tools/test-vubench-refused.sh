@@ -55,5 +55,35 @@ o=$("$ROOT/tools/check-pmr171-layout.sh" "$T/bench.elf" 2>&1); [ $? -ne 0 ] && g
 o=$("$ROOT/tools/check-pmr171-layout.sh" "$T/bench.elf" --vu-bench-test 2>&1); ! grep -qF -e "$SAY" -e 'no Pmr171VuBench_TestImage' <<<"$o"; ck $? "the layout check refuses the bench image as itself"
 printf 'int Reset(void) { return 0; }\n' > "$T/none.c"; $cc -mcpu=cortex-m7 -mthumb -Os -nostdlib -Wl,--entry=Reset "$T/none.c" -o "$T/none.elf"
 o=$("$ROOT/tools/check-pmr171-layout.sh" "$T/none.elf" --vu-bench-test 2>&1); grep -qF 'no Pmr171VuBench_TestImage' <<<"$o"; ck $? "--vu-bench-test passes another image"
+
+# the words the probe reads and writes are in DTCM (the linker script's .vubram), which the core never caches, and main sets
+# them before SysTick can run. ramck ELF: nothing, or what is wrong
+ramck() {
+  local s a
+  for s in pmr171_vub_knobs pmr171_vub_timer pmr171_vub_check pmr171_txlast; do
+    a=$(arm-none-eabi-nm "$1" | awk -v s=$s '$3 == s { print $1 }')
+    [ -n "$a" ] || { echo "no $s"; continue; }
+    { [ $((0x$a)) -ge $((0x2001f100)) ] && [ $((0x$a)) -lt $((0x2001f300)) ]; } || echo "$s at 0x$a, not in the DTCM's .vubram"
+  done
+  arm-none-eabi-objdump -d --no-show-raw-insn --disassemble=main "$1" | awk '/\tbl\t/ { n++ } /\tbl\t.*<Pmr171VuBench_Start>/ && !s { s = n } /\tbl\t.*<HAL_Init(Tick[^>]*)?>/ && !h { h = n }
+    END { if (!s) print "main never calls Pmr171VuBench_Start"; else if (!h) print "no HAL_Init or HAL_InitTick in main"; else if (h < s) print "main calls Pmr171VuBench_Start after HAL_Init" }'
+}
+# rammade NAME SECTION CALLS: a small ELF with the four words in SECTION, whose main makes CALLS
+rammade() {
+  cat > "$T/$1.c" <<EOF
+#define V __attribute__((section("$2"), used))
+V volatile unsigned char pmr171_vub_knobs[4]; V unsigned pmr171_vub_timer[3], pmr171_vub_check[40], pmr171_txlast[53];
+#define F __attribute__((noinline)) void
+F Pmr171VuBench_Start(void) { __asm__ volatile (""); }
+F HAL_Init(void) { __asm__ volatile (""); }
+int main(void) { $3 return pmr171_vub_knobs[0]; }
+EOF
+  $cc -mcpu=cortex-m7 -mthumb -O1 -nostdlib -Wl,--entry=main -Wl,--gc-sections -Wl,-T"$ROOT/uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171.ld" "$T/$1.c" -o "$T/$1.elf" > "$T/cc.txt" 2>&1 || head -3 "$T/cc.txt"
+}
+rammade good vub_ram 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/good.elf"); [ -z "$o" ]; ck $? "the words in DTCM, set in time, and still: $o"
+rammade ram .data.x 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/ram.elf"); [ "$(grep -c 'not in the DTCM' <<<"$o")" = 4 ]; ck $? "the words in cached memory pass: $o"
+rammade none vub_ram 'HAL_Init();'; o=$(ramck "$T/none.elf"); grep -q 'never calls' <<<"$o"; ck $? "a main that never sets them passes: $o"
+rammade late vub_ram 'HAL_Init(); Pmr171VuBench_Start();'; o=$(ramck "$T/late.elf"); grep -q 'after HAL_Init' <<<"$o"; ck $? "a main that sets them after SysTick started passes: $o"
+if [ $# -ge 1 ]; then o=$(ramck "$T/bench.elf"); [ -z "$o" ]; ck $? "this image: $o"; fi
 echo "vubench refusals: $pass passed, $fail failed"
 [ "$fail" = 0 ]

@@ -27,6 +27,7 @@
  */
 #define KEEPRAM(X) \
     X(SCRHOLD, 0x2001F000u, 8u, FIXED)   /* scrhold.h: the probe's screen hold (#342), its own region in the linker script */ \
+    X(VUBRAM, 0x2001F100u, 128u, FIXED)   /* vubench.h: the V/UHF bench image's words for the probe, its own region too */ \
     X(FAULT, 0x2001FF00u, 4u, KEPT)   /* pmr171_fault.c: the faults in a row, and the fault path's watchdog mark */ \
     X(TXM,   0x2001FF10u, 3u, KEPT)   /* pmr171_fault.c: what the beacons were doing on the air (#349) */ \
     X(KYM,   0x2001FF20u, 3u, KEPT)   /* pmr171_fault.c: a transmission was running (#353) */ \

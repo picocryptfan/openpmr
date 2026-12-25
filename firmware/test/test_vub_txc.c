@@ -8,6 +8,7 @@
 int Pmr171TxSwitch_VuPath(uint32_t hz);
 int Pmr171VuBench_Keyed(uint32_t hz);
 int Pmr171VuBench_Cut(void);
+void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain);
 extern volatile vub_knobs_t pmr171_vub_knobs;
 #define main txc_main
 #include "test_txc_glue.c"
@@ -17,6 +18,7 @@ volatile vub_knobs_t pmr171_vub_knobs = VUB_KNOBS_OFF;
 int Pmr171TxSwitch_VuPath(uint32_t hz) { return hz >= 118000000u; }
 int Pmr171VuBench_Keyed(uint32_t hz) { return hz >= 118000000u; }
 int Pmr171VuBench_Cut(void) { return 0; }
+void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain) { (void)pa_level; (void)gain; }
 
 static unsigned writes36(void) { unsigned n = 0; for (unsigned i = 0; i < nev; i++) n += evs[i].ev == EV_BK && evs[i].a == 0x36u; return n; }
 

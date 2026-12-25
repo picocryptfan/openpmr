@@ -88,10 +88,38 @@ int Pmr171TxSwitch_SpkMayOn(void)
 /* The bench-only V/UHF image (firmware/vubench/vubench.h): what opens, the cut and the pause */
 #include "rfp_board.h"
 #include "vubench.h"
-__attribute__((used)) volatile vub_knobs_t pmr171_vub_knobs = VUB_KNOBS_OFF;   /* set over SWD in receive */
-__attribute__((used)) vub_timer_t pmr171_vub_timer = VUB_TIMER_INIT;           /* read over SWD */
+__attribute__((used)) VUB_RAM volatile vub_knobs_t pmr171_vub_knobs;   /* set over SWD in receive */
+__attribute__((used)) VUB_RAM vub_timer_t pmr171_vub_timer;            /* read over SWD */
+static vub_knobs_t vub_used = VUB_KNOBS_UNUSED;     /* the bytes this key-up read, for its record */
+extern uint32_t __start_vub_ram[], __stop_vub_ram[];    /* the linker script's (on a computer the linker's own) */
+void Pmr171Meters_TxLastStart(void);
 static volatile uint32_t vub_limit;     /* the key-up's cut, ms, set before guard_keyed */
 static volatile uint8_t  vub_keyed;     /* keyed on a V/UHF path */
+
+/* From main before HAL_Init, so before SysTick: the start values of what is in VUB_RAM, which nothing loads.  By whole
+ * words first: after a power-off the DTCM holds no valid ECC until each word has been written */
+__attribute__((noinline)) void Pmr171VuBench_Start(void)
+{
+    for (volatile uint32_t *p = __start_vub_ram; p < __stop_vub_ram; p++)
+    {
+        *p = 0u;
+    }
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_timer = (vub_timer_t)VUB_TIMER_INIT;
+    Pmr171Meters_TxLastStart();
+    __DSB();
+}
+
+void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain)
+{
+    vub_used.pa_level = pa_level;
+    vub_used.gain = gain;
+}
+
+uint32_t Pmr171VuBench_UsedWord(void)
+{
+    return (uint32_t)vub_used.pa_level | (uint32_t)vub_used.ch1_shift << 8 | (uint32_t)vub_used.ch2_pct << 16 | (uint32_t)vub_used.gain << 24;
+}
 
 int Pmr171VuBench_Open(uint32_t hz)
 {
@@ -245,6 +273,7 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     vub_limit = vub_key_ms(pmr171_board.model, pmr171_board.a, latch.key_hz);   /* before guard_keyed: SysTick reads both */
     vub_keyed = latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU;
+    vub_used = (vub_knobs_t)VUB_KNOBS_UNUSED;       /* before steps 8 and 10 read them */
 #endif
     if (latch.keyed)
     {
@@ -268,6 +297,8 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
         const unsigned n = txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops);
         const uint8_t shift = pmr171_vub_knobs.ch1_shift, pct = pmr171_vub_knobs.ch2_pct;
         const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, latch.key_hz);
+        vub_used.ch1_shift = shift;
+        vub_used.ch2_pct = pct;
         for (unsigned i = 0; i < n; i++)
         {
             if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 1u)

@@ -58,6 +58,9 @@
 #ifdef PMR171_CAT
 void Pmr171Rescue_Open(void);   /* pmr171_fwprog.c */
 #endif
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+void Pmr171VuBench_Start(void); /* pmr171_txswitch_glue.c */
+#endif
 #ifdef PMR171_ROMTAB
 #include "pmr171_romtab.h"
 #endif
@@ -153,6 +156,9 @@ int main(void)
 #ifdef PMR171_ROMTAB
   Pmr171RomTab_Start(); /* the constant tables in ITCM: after the count, so a fault in here is a start that didn't
                          * finish; nothing above reads one (tools/check-romtab.py fails a build where it does) */
+#endif
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+  Pmr171VuBench_Start(); /* the bench image's words in DTCM: before HAL_Init starts SysTick, which counts in them */
 #endif
 #endif
   HAL_Init();

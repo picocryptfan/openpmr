@@ -21,6 +21,9 @@ int      Pmr171VuBench_Cut(void);            /* 1: SysTick has cut the key-up: t
 int      Pmr171VuBench_Keyed(uint32_t hz);   /* step 8: 1 the switch keyed a V/UHF path at hz; -1 one, but not at hz, cut or
                                                 no longer open: no carrier, unkey; 0 none */
 void     Pmr171VuBench_Tick(void);           /* SysTick */
+void     Pmr171VuBench_Start(void);          /* main, before HAL_Init: the start values of the words in VUB_RAM */
+void     Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain);   /* step 8: the two bytes 0x36 went out by */
+uint32_t Pmr171VuBench_UsedWord(void);       /* the four bytes the last key-up read, pa_level lowest (VUB_UNUSED: not read) */
 #endif
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */
 int      Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod);   /* fix-333-11: over lo-hi */

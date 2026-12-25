@@ -5,6 +5,8 @@
 #include "rfp_board.h"
 #include "vubench.h"
 int Pmr171VuBench_Cut(void);
+uint32_t Pmr171VuBench_UsedWord(void);
+void Pmr171Meters_TxLastStart(void);
 rfp_board_t pmr171_board;
 #define main mtr_main
 #include "test_meters_glue.c"
@@ -12,6 +14,8 @@ rfp_board_t pmr171_board;
 
 static int bench_cut;
 int Pmr171VuBench_Cut(void) { return bench_cut; }
+static uint32_t used = 0xEEEEEEEEu;     /* the bytes the switch and carrier glue say the key-up read */
+uint32_t Pmr171VuBench_UsedWord(void) { return used; }
 static int bench_left;
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return bench_left; }
 
@@ -162,6 +166,29 @@ static void t_swr(void)
     ts.txrx_mode = TRX_MODE_RX;
 }
 
+/* the record's last word: the four bytes the key-up read, past the unkey, and the next key-up's own */
+static void t_used(void)
+{
+    extern uint32_t __start_vub_ram[], __stop_vub_ram[];
+    CHECK((uintptr_t)&pmr171_txlast >= (uintptr_t)__start_vub_ram && (uintptr_t)&pmr171_txlast + sizeof pmr171_txlast <= (uintptr_t)__stop_vub_ram, "the record is not in VUB_RAM");
+    CHECK(offsetof(meters_txlast_t, vub_used) == 52u * 4u && sizeof(meters_txlast_t) == 53u * 4u, "the bytes are word 52 of 53");
+    memset(&pmr171_txlast, 0xA5, sizeof pmr171_txlast);
+    Pmr171Meters_TxLastStart();
+    CHECK(pmr171_txlast.magic == METERS_TXLAST_MAGIC && pmr171_txlast.keyups == 0u && pmr171_txlast.flags == 0u, "the record at a start");
+    static const uint32_t w[] = { 0xFF4B02FFu, 0x006402FFu, 0xEEEEEEEEu };
+    for (unsigned i = 0; i < 3u; i++)
+    {
+        used = w[i];
+        Pmr171Meters_TxLastKey(1, 1000u * i, 446000000u, 1, 25);
+        CHECK(pmr171_txlast.vub_used == w[i] && pmr171_txlast.keyups == i + 1u, "key-up %u: its bytes %08x", i + 1u, (unsigned)pmr171_txlast.vub_used);
+        Pmr171Meters_TxLastKey(0, 1000u * i + 500u, 446000000u, 1, 25);
+        used = 0x12345678u;
+        Pmr171Meters_TxLastKey(0, 1000u * i + 600u, 446000000u, 1, 25);
+        CHECK(pmr171_txlast.vub_used == w[i], "after key-up %u: %08x", i + 1u, (unsigned)pmr171_txlast.vub_used);
+    }
+    used = 0xEEEEEEEEu;
+}
+
 /* .cut, and nothing else wrong: the main loop unkeys at its next turn, with the PTT still held */
 static void t_cut(void)
 {
@@ -206,6 +233,7 @@ int main(void)
     pmr171_board.a = 2u;
     good_adc1();
     for (unsigned i = 0; i < 700u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }   /* 7 s of receive: the PA temperature and the supply read */
+    t_used();
     t_factor();
     t_limit();
     t_swr();

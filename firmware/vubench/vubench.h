@@ -25,6 +25,11 @@
 #error "PMR171_VU_BENCH with another test image's setting"
 #endif
 
+/* What the probe reads or writes while the core runs: in DTCM, by the linker script's .vubram, which the core never
+ * caches.  In the AXI SRAM (cached, write-back) a byte the probe wrote could stay unseen, or be undone when the core
+ * wrote its line back, and a read could give old bytes.  Not loaded: Pmr171VuBench_Start sets it, from main. */
+#define VUB_RAM      __attribute__((section("vub_ram")))
+
 #define VUB_BANDS    2u        /* 0: 2 m, 1: 70 cm */
 #define VUB_EDGE_HZ  10000u    /* the carrier stays this far inside the band: a 16 kHz wide FM signal stays in it */
 #define VUB_KEY_MS   3000u     /* the longest key-up */
@@ -71,6 +76,10 @@ typedef struct { uint8_t pa_level, ch1_shift, ch2_pct, gain; } vub_knobs_t;
 #define VUB_GAIN_MAX  7u
 #define VUB_GAIN_OWN  0xffu
 #define VUB_KNOBS_OFF { 0xffu, VUB_CH1_REST, VUB_CH2_FULL, VUB_GAIN_OWN }
+/* Word 52 of pmr171_txlast: the four bytes as the key-up read them, each where it was used.  VUB_UNUSED: not read in
+ * that key-up (HF, or one that ended before) */
+#define VUB_UNUSED    0xeeu
+#define VUB_KNOBS_UNUSED { VUB_UNUSED, VUB_UNUSED, VUB_UNUSED, VUB_UNUSED }
 int      vub_pa_level(int own, uint8_t knob);
 uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift);   /* b NULL: 0 */
 int      vub_knobs_ok(uint8_t ch2_pct, uint8_t gain);   /* 0: refuse the key-up */

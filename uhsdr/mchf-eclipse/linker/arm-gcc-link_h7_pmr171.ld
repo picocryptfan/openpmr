@@ -14,6 +14,7 @@ MEMORY
 	romtab (rw) : ORIGIN = 0x00004000, LENGTH = 48k  /* ITCM from 16k: tables built at start (pmr171_romtab.c) alone */
 	keyerclip (rw) : ORIGIN = 0x20001000, LENGTH = 0x1E000  /* DTCM 0x20001000-0x2001efff: the keyer's clips alone */
 	scrhold (rw) : ORIGIN = 0x2001F000, LENGTH = 32  /* DTCM: the probe's screen hold (pmr171_scrhold) */
+	vubram (rw) : ORIGIN = 0x2001F100, LENGTH = 512  /* DTCM: the V/UHF bench image's words for the probe; empty in every other image */
 }
 
 _estack = ORIGIN(ram) + LENGTH(ram) -8;  /* -8 keeps older DF8OE bootloaders (before 2.0.2-HAL) happy */
@@ -212,10 +213,22 @@ SECTIONS
 	.scrhold (NOLOAD) : {
 		*(.scrhold)
 	}>scrhold
+
+	/* PMR-171: what the probe reads and writes in the V/UHF bench image (VUB_RAM, firmware/vubench/vubench.h), in
+	 * DTCM for the same reason. Neither loaded nor cleared by the start-up code: Pmr171VuBench_Start sets it. */
+	.vubram (NOLOAD) : {
+		. = ALIGN(4);
+		__start_vub_ram = .;
+		KEEP(*(vub_ram))
+		. = ALIGN(4);
+		__stop_vub_ram = .;
+	}>vubram
 	/* the probe takes the hold's address from the ELF, and the fault words (pmr171_fault.c,
 	 * tools/swd/run.py) sit at 0x2001FF00 outside any region: keep the three apart */
 	ASSERT(ORIGIN(keyerclip) + LENGTH(keyerclip) <= ORIGIN(scrhold), "the keyer's clips run into the screen hold")
 	ASSERT(ORIGIN(scrhold) + LENGTH(scrhold) <= 0x2001FF00, "the screen hold runs into the fault words at 0x2001FF00")
+	ASSERT(ORIGIN(scrhold) + LENGTH(scrhold) <= ORIGIN(vubram), "the screen hold runs into the bench image's words")
+	ASSERT(ORIGIN(vubram) + LENGTH(vubram) <= 0x2001FC00, "the bench image's words run into the words a reset keeps (keepram.h)")
 	
 
 	

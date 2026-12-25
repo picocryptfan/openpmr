@@ -191,6 +191,9 @@ typedef struct {
     /* vu-bench-6: not in the 22 read words (the magic stays TXL4); words 46-48 and 49-51, for a read of 52 */
     meters_txl_at_t at_swr;   /* the result that gave swr_x100, the first at that value; with METERS_TXL_SWR_BAD the first invalid one */
     meters_txl_at_t at_end;   /* the key-up's last result with the carrier on */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    uint32_t vub_used;        /* word 52, the bench image only: pmr171_vub_knobs' four bytes as this key-up read them */
+#endif
 } meters_txlast_t;
 /* cw-meter: carrier_off is set by the glue for a result keyed with no carrier (CW's break-in time after the last
  * element, still TX): it stays out of the steady counts, which an ended CW key-up otherwise averages with rest */
