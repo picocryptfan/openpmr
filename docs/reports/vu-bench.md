@@ -27,7 +27,7 @@ From `docs/hardware-reference.md` ("TX/RX sequence") and `tx-carrier.md`, both r
 
 ## What else can set the 2 m watts
 The stock's 2 m output did not follow its power setting, and ours keys 2 m with the same DAC values and the same 0x36, so about the same 11 W is likely, and not known. What the image has:
-- DAC 1: `ch1_shift` 1 or 2 halves it once or twice. The one knob that can lower 2 m.
+- DAC 1: `ch1_shift` 1 or 2 halves it once or twice, on 2 m only. It is 2, a quarter, at every start; only a 1 or a 0 written there gives more, and any other value counts as 2. 70 cm always has the unit's own value.
 - 0x36: already at its lowest. If the unit's own level there is 0, as the shadow says, the knob does nothing on 2 m.
 - DAC 2: fixed, no knob.
 - The I/Q factor: the stock's followed the setting and the watts did not, so not that.
@@ -57,8 +57,17 @@ The low-pass relays are HF's: above 108 MHz the stock leaves them and so do we. 
 - ARM syntax since `10e69ed75`, 14 files, on `2aa7e8270`: bench, plain, dev and receive only, 0 errors each.
 - Not run: any firmware build, the full suite, panelsim, the app.
 
+## After the TX review (25 Dec 2026, commit c4b366f1e)
+1. PA9's store (`Pmr171TxSwitch_Out`, bench image only): the port and the pin are loaded right before it. The pins check is unchanged. The brief puts the store at 0x08039b70 in `Pmr171VuBench_Tick`; the review and the code have it in `RadioManagement_SwitchTxRx`. That ELF is gone, and a partial link of ten files did not show the failure with the old store either. With the new one the check reads every PA9 and PB1 write in it.
+2. An unkey whose first 0x30 = 0 never went out: `Pmr171TxCarrier_LeftTick` tries it again at each main loop turn (10 ms), then the unkey's other BK4819 writes, for 2 s (`VUB_LEFT_MS`). After that the screen says "CARRIER MAY STILL BE ON / TAKE THE SUPPLY OFF", again each 0.9 s, so no key press clears it. Every key-up on every band is refused (55) until a restart, also when a later try went through.
+   - The bound with a dead bus: about 0.4 s of the unkey's own tries, then 2 s, then no more tries but the next receive tune's. The carrier can stay on after that.
+   - Not known: the level that is left at the port with the PA off, and whether a restart stops it at once. A write that went out is not read back, so a chip that ignores it is not seen.
+   - The tries are in the main loop, not in SysTick, which can't use that bus.
+3. `ch1_shift`: as above.
+4. Tests, 0 failed: test_vubench 20,704 (made-up numbers 20,702, off 1,012), test_vub_cal 66 and 71, test_vub_meters (both), test_vub_txc, test_txrxswitch 815, test_txc_glue; ARM syntax 18 files.
+5. The refusals go to `master` by a branch of their own, `vubench-refusals`.
+
 ## Next
-1. The build, queued: `sh ../vu-bench-3/vubench-build.sh`, log `~/.cache/tmp/vu-bench-3/build-vubench.log`.
-2. The TX review, in this order: `Pmr171TxCarrier_Key`, `txc_run`, `Pmr171TxCarrier_Unkey` and `Pmr171VuBench_Keyed`; `txc_fill`'s level and `vub_pa_level`; `Pmr171VuBench_Tick` and the stop in `Pmr171TxSwitch_Run`; `KeyOps`, where `vub_limit` and `vub_keyed` are set before `guard_keyed`; `vub_refused` and RM's pause branch; `DriveOps`; `vub_row`, `vub_limit_w` and the SWR line above.
-3. For the coordinator: whether `pa_level` should go past the unit's own level (it can't now), and whether 2 m's first row should start with `ch1_shift` 2, as the bench sheet has it.
-4. The bench sheet is `~/.local/state/openpmr/vu-bench/rows.md`.
+1. The build of this commit, queued: `sh ../vu-bench-3/vubench-build.sh`, log `~/.cache/tmp/vu-bench-3/build-vubench.log`. Its pins check is the proof of mend 1.
+2. For the coordinator: whether `pa_level` should go past the unit's own level (it can't now).
+3. The bench sheet is `~/.local/state/openpmr/vu-bench/rows.md`.
