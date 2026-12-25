@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mode_send: sends one mode over the USB link, watches it, keeps the record and puts the radio back.
 
-NOT YET REVIEWED FOR TX: nobody keys a radio with this script until its TX review has passed.
+Its first TX review's findings are mended and not yet looked at again: nobody keys a radio with it before that.
 
     python3 -I tools/usbctl/mode_send.py MODE --hz HZ --step N [--station FILE]                      a dry run: opens no port
     python3 -I tools/usbctl/mode_send.py MODE --hz HZ --step N --station FILE --run DIR --key --bench   one send, a load on the port
@@ -12,7 +12,9 @@ MODE: cw, rtty, psk31, ft8, ft4, js8, olivia, sstv, packet. docs/reports/mode-se
 What keys the radio is a frame from Sender.key_frames(), let out once each by send_guard() after Sender.may_key() passed.
 usbctl.py's own allowlist is not touched: it refuses these frames as before, and every other frame here goes through it.
 Exit 0 sent and put back, 1 sent with something off, 2 stopped (the last line says why), 3 refused before any key-up.
-A stop leaves KEY_DIR/mode-send.stop: no keyed run starts until a person has looked and deleted it.
+KEY_DIR/mode-send.stop is written before the first key-up and goes only at a clean end: a stop, a kill or a full disk
+leaves it, and no keyed run starts until a person has looked and deleted it.
+A send runs under mode_guard.py, a process of its own that unkeys the radio when this one dies, hangs or runs over.
 
 --station FILE holds CALL=... and GRID=... lines. They are never printed or written to a record.
 """
@@ -20,14 +22,20 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import fcntl
+import glob
 import importlib.util
+import itertools
 import json
 import os
 import re
 import signal
+import stat
 import struct
 import subprocess
 import sys
+import tempfile
+import termios
 import time
 import types
 
@@ -43,9 +51,17 @@ JS8_SEND, JS8_TX = 0x9E, 0x9F
 SSTV_SEND, SSTV_PUT, SSTV_TX = 0xB1, 0xB2, 0xB3
 MODE_ITEM = 0x1031               # the "Mode" settings row (docs/protocol.md, SET_VALUE)
 MODE_NONE = 20                   # it reads this in a mode not on its list: could not be put back
+STATION_ITEM = uc.ITEM + 525     # "FT8 station", a text row: its SETTING holds the call sign and grid
+OLIVIA_ITEM = uc.ITEM + 667      # "Olivia pair"
+OLIVIA_PAIRS = ((4, 125), (4, 250), (8, 250), (8, 500), (16, 500), (16, 1000), (32, 1000), (64, 2000))   # tones, Hz; then
+                                 # the same for Contestia (pmr171_olivia_glue.c)
 CAPS = {"text": 1 << 12, "ft8": 1 << 14, "packet": 1 << 15, "js8": 1 << 18, "sstv": 1 << 26}
 
 PA_MAX_C, SUPPLY_MIN_MV, SWR_MAX = 50.0, 11500, 3.0
+SWR_MIN_MW = 80                  # under this forward power the radio's SWR is a filler, 1.0 or the last one (meters.h
+                                 # METERS_SWR_FWD_MIN_W): not a reading
+AIR_SWR_S = 1.0                  # --air: an SWR is read this soon after the key-up, or it stops
+AIR_TOP_W, AIR_LOW_W = 5.0, 1.0  # --air: the highest step, and the first send's, by the owner's meter (steplimit.py)
 GAP_S = 30.0                     # between sends, from usbctl's own record of the last key-up
 HOT_S, COLD_S = 0.5, 2.0         # nothing read for this long, able to key and not
 POLL_S = 0.03
@@ -108,6 +124,12 @@ MORSE = dict(zip("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/", (
 LOG_HEX = {T.STATE, T.STATE_GET, T.STATE_SET, T.METERS, T.PTT, T.PTT_STATE, T.SET_GET, T.SET_VALUE, T.SETTING, T.ERROR,
            T.ACCESS, T.CONTROL, T.SUBSCRIBE, uc.TX_STATE, uc.DIAG_GET, uc.DIAG, SSTV_SEND, SSTV_TX}
 STOP_FILE = "mode-send.stop"
+# Every signal that would end or suspend this program and can be caught, but a crash's own.
+CATCH = sorted(signal.valid_signals() - {signal.SIGKILL, signal.SIGSTOP, signal.SIGCHLD, signal.SIGCONT, signal.SIGURG, signal.SIGWINCH,
+                                         signal.SIGPIPE, signal.SIGXFSZ, signal.SIGSEGV, signal.SIGBUS, signal.SIGFPE, signal.SIGILL,
+                                         signal.SIGABRT, signal.SIGTRAP, signal.SIGSYS})
+BEAT_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/dev/shm"      # in memory: a full disk doesn't stop the beat
+GUARD_START_S, GUARD_LOST_S = 8.0, 2.0
 
 Refused = uc.Refused
 
@@ -118,6 +140,154 @@ class Stop(Exception):
     def __init__(self, why, touched=False, control=True):
         super().__init__(why)
         self.touched, self.control = touched, control
+
+
+# --- the watchdog's side of this script (mode_guard.py) ---------------------------------------------------------
+def boot():
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def start_ticks(pid):
+    """When a process started, as /proc has it: with the pid, which process it is."""
+    with open(f"/proc/{pid}/stat") as f:
+        return f.read().rsplit(")", 1)[1].split()[19]
+
+
+def put_beat(fd, phase):
+    os.pwrite(fd, f"{phase:<8}{boot():016.3f}\n".encode(), 0)
+
+
+def get_beat(fd):
+    """(phase, when), or None when it can't be read."""
+    b = os.pread(fd, 64, 0)
+    try:
+        return (b[:8].decode().strip(), float(b[8:24])) if len(b) == 25 else None
+    except ValueError:
+        return None
+
+
+def write_whole(path, text):
+    """The file with this text, or as it was and an OSError."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        with open(tmp, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
+
+
+def guard_run(unit):
+    """What starts the guard outside this process's own group, session and memory limit."""
+    keep = ("OPENPMR_RADIO_LOCK", "XDG_STATE_HOME", "OPENPMR_REAL", "OPENPMR_TEST", "PYTEST_CURRENT_TEST", "PYTEST_VERSION")
+    return ["systemd-run", "--user", "--quiet", "--collect", f"--unit={unit}", "-p", "TimeoutStopSec=5",
+            *(f"--setenv={n}={os.environ[n]}" for n in keep if n in os.environ), "--"]
+
+
+class Guard:
+    """mode_guard.py started and seen running, or Refused. beat(phase): rest (TX lock on), send, out (the unkey), done, over."""
+
+    def __init__(self, port, stop, note, longest):
+        self.phase, self.dir = "rest", tempfile.mkdtemp(prefix="openpmr-mode-", dir=BEAT_DIR)
+        self.fd, self.life = os.open(os.path.join(self.dir, "beat"), os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600), None
+        self.beat("rest")
+        pid = os.getpid()
+        argv = [sys.executable, "-I", os.path.join(HERE, "mode_guard.py"), self.dir, str(pid), start_ticks(pid), port,
+                os.path.abspath(stop), os.path.abspath(note), f"{longest:.1f}"]
+        try:
+            subprocess.run(guard_run(f"openpmr-mode-guard-{pid}") + argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=GUARD_START_S, check=True)
+            end = time.monotonic() + GUARD_START_S
+            while self.lost():
+                if time.monotonic() > end:
+                    raise Refused(f"the watchdog was not seen running in {GUARD_START_S:.0f} s")
+                time.sleep(0.05)
+        except (OSError, subprocess.SubprocessError) as e:
+            self.beat("done")
+            raise Refused(f"the watchdog did not start ({type(e).__name__})") from None
+        except BaseException:
+            self.beat("done")
+            raise
+
+    def beat(self, phase=None):
+        self.phase = phase or self.phase
+        put_beat(self.fd, self.phase)
+
+    def lost(self):
+        """No sign of life from the guard for GUARD_LOST_S."""
+        if self.life is None:
+            with contextlib.suppress(OSError):
+                self.life = os.open(os.path.join(self.dir, "life"), os.O_RDONLY)
+        got = get_beat(self.life) if self.life is not None else None
+        return got is None or boot() - got[1] > GUARD_LOST_S
+
+
+def hold_dtr(port):
+    """HUPCL on, so that the port's close, a kill's too, lowers DTR and the radio ends the send; DTR up. Both read back.
+    What HUPCL was; None on a port with no descriptor (a test's)."""
+    fd = getattr(port, "fd", None)
+    if fd is None:
+        return None
+    if hasattr(port, "excl"):
+        port.excl()                                      # another program's open fails from here (TIOCEXCL)
+    was = termios.tcgetattr(fd)[2] & termios.HUPCL
+    uc.hupcl(port)
+    if not termios.tcgetattr(fd)[2] & termios.HUPCL:
+        raise Refused("HUPCL does not go on: a kill would not end the send")
+    with contextlib.suppress(OSError):                   # a pty has no DTR
+        fcntl.ioctl(fd, termios.TIOCMBIS, struct.pack("I", termios.TIOCM_DTR))
+        if not struct.unpack("I", fcntl.ioctl(fd, termios.TIOCMGET, bytes(4)))[0] & termios.TIOCM_DTR:
+            raise Refused("DTR does not go up")
+    return was
+
+
+def others_on(port):
+    """The pids of other programs with this port open, as far as this user may see: each keeps DTR up after a kill."""
+    fd = getattr(port, "fd", None)
+    if fd is None:
+        return []
+    want, me, got = os.fstat(fd).st_rdev, str(os.getpid()), set()
+    for f in glob.glob("/proc/[0-9]*/fd/*"):
+        pid = f.split("/")[2]
+        with contextlib.suppress(OSError):
+            st = os.stat(f)
+            if pid != me and stat.S_ISCHR(st.st_mode) and st.st_rdev == want:
+                got.add(int(pid))
+    return sorted(got)
+
+
+class NoLog:
+    def write(self, _text):
+        pass
+
+
+def longest_s(m):
+    """From the arming to the end of one send: what the guard allows it."""
+    return m.wait + (m.max_s if m.ups == 1 or a_whole(m) else m.max_s * m.ups + 35.0 * (m.ups - 1)) + 5.0
+
+
+def air_steps(band):
+    """(the first send's step, the highest) for --air: the highest steps under which no reading of the owner's meter on that
+    band is over AIR_LOW_W and AIR_TOP_W. A band not measured takes the lowest of the measured ones sent on here."""
+    own = uc.step_limit().OWNER_W
+    name = band.replace("m", " m")
+    rows = [own[name]] if name in own else [own[b.replace("m", " m")] for b in BANDS if b.replace("m", " m") in own]
+    return tuple(min(sum(1 for _ in itertools.takewhile(lambda w: w is None or w <= top, r)) for r in rows)
+                 for top in (AIR_LOW_W, AIR_TOP_W))
+
+
+def olivia_secs(pair, text):
+    """How long the text takes at the radio's pair: a block of silence, the text's, one more (ol_tx.c); None: no such pair."""
+    if not 0 <= pair < 2 * len(OLIVIA_PAIRS):
+        return None
+    tones, bw = OLIVIA_PAIRS[pair % len(OLIVIA_PAIRS)]
+    chars = tones.bit_length() - 1
+    return ((2 + -(-len(text) // chars)) * (64 if pair < len(OLIVIA_PAIRS) else 32) + 1) * tones / bw
 
 
 def band_of(hz, wide=0):
@@ -193,7 +363,7 @@ def send_guard(data, granted):
         return mtype
     if mtype == T.SET_VALUE and len(p) == 6 and struct.unpack("<Hi", p)[0] == MODE_ITEM and 0 <= struct.unpack("<Hi", p)[1] < MODE_NONE:
         return mtype
-    if mtype == FT8_STATION and p or mtype == T.FT8_CLOCK and len(p) == 4 or mtype == SSTV_PUT and len(p) == 6 + 2 * SSTV_PART:
+    if mtype == FT8_STATION or mtype == T.FT8_CLOCK and len(p) == 4 or mtype == SSTV_PUT and len(p) == 6 + 2 * SSTV_PART:
         return mtype
     if mtype == uc.TEXT_STATE_GET and p == b"\x01":
         return mtype
@@ -205,18 +375,28 @@ class Link(uc.Link):
 
     def __init__(self, port, log, clock):
         super().__init__(port, log, False, clock)
-        self.granted = set()
+        self.granted, self.life, self.log_bad = set(), None, ""
 
     def _note(self, way, mtype, seq, p):
-        self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype, "seq": seq, "len": len(p),
-                                   **({"hex": p.hex()} if mtype in LOG_HEX else {})}) + "\n")
+        """Never raises: a full disk or a lost log must not keep a frame from the radio, or an answer from this script."""
+        try:
+            q = p[:15] if mtype == T.SETTING else p      # a text row's text, the station's among them, stays out
+            self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype, "seq": seq, "len": len(p),
+                                       **({"hex": q.hex()} if mtype in LOG_HEX else {})}) + "\n")
+        except Exception as e:                           # noqa: BLE001
+            self.log_bad = type(e).__name__
+
+    def pump(self, timeout):
+        super().pump(timeout)
+        if self.life is not None:
+            self.life()
 
     def send(self, mtype, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
         data = uc.frame(mtype, self.seq, payload)
         send_guard(data, self.granted)
+        self.port.write(data)                            # the radio first, the log after
         self._note("out", mtype, self.seq, payload)
-        self.port.write(data)
         self.last_out = self.clock()
         return self.seq
 
@@ -233,9 +413,12 @@ class Link(uc.Link):
 class Sender:
     """One send: set-up, limits, key-up, watch, unkey, put back."""
 
-    def __init__(self, a, station, log, opener=None, clock=time.monotonic, sleep=time.sleep, wall=time.time, boot=None, popen=subprocess.Popen, out=None):
+    def __init__(self, a, station, log, opener=None, clock=time.monotonic, sleep=time.sleep, wall=time.time, boot=None, popen=subprocess.Popen, out=None, guard=None):
+        self.new_guard, self.guard, self.watching = guard or (Guard if opener is None else None), None, False
+        self.stop_file = self.note_file = self.stem = ""
+        self.step, self.sent, self.hup_was, self.log_bad, self.marked = a.step, False, None, "", None
         self.a, self.m, self.station, self.log, self.live = a, MODES[a.mode], station, log, opener is None
-        self.opener, self.clock, self.sleep, self.wall = opener or rx.Port, clock, sleep, wall
+        self.opener, self.clock, self.sleep, self.wall = opener or uc.RadioPort, clock, sleep, wall
         self.boot = boot or (lambda: time.clock_gettime(time.CLOCK_BOOTTIME))
         self.popen, self.out, self.k, self.port = popen, out or sys.stdout, None, None
         self.fig = {"mode": a.mode, "hz": a.hz, "step": a.step, "watts": 0.0, "swr": None, "pa_c": None, "supply_v": None,
@@ -245,7 +428,7 @@ class Sender:
         self.on_t = self.first_t = self.off_t = self.tstate = self.meters = self.asked = None
         self.w = self.st = None
         self.push = {}                           # the last FT8_TX, JS8_TX, SSTV_TX and first empty TEXT_STATE since the send
-        self.rows_t, self.ptt_t, self.rec = {}, None, None
+        self.rows_t, self.ptt_t, self.rec, self.first, self.st_was = {}, None, None, None, None
         self.ctx = types.SimpleNamespace(       # what usbctl's gap record reads
             a=argparse.Namespace(gap_file=os.path.join(uc.KEY_DIR, uc.KEY_RECORD), tot=float(TIMER_S), gap=GAP_S, dry=False, row="mode-send"),
             wall=wall, boot=self.boot, clock=clock, sleep=sleep, live=self.live, tx_timer=TIMER_S, x_keyups=0, t_look=None,
@@ -256,19 +439,39 @@ class Sender:
 
     # --- the session and one read ---------------------------------------------------------------------------
     def open(self, control=True):
-        self.port = uc.QuickPort(self.opener(self.a.port))
+        raw = self.opener(self.a.port)
+        self.port = uc.QuickPort(raw)
+        try:
+            was = hold_dtr(raw)
+            self.hup_was = was if self.hup_was is None else self.hup_was
+        except Exception:                                # noqa: BLE001
+            if control:                                  # before a send it must hold; an unkey goes on without
+                raise
         self.k = Link(self.port, self.log, self.clock)
+        self.k.life = self.alive
         self.tstate = self.meters = self.asked = None
         ack = rx.hello(self.k, control=control)
         self.k.request(T.SUBSCRIBE, struct.pack("<BBH", uc.Stream.METERS, 10, 0), {T.SUBSCRIBED})
         return ack
 
-    def close(self):
+    def alive(self, looked=False):
+        """The sign of life for the guard: while a send is watched, only a pass over the limits (looked) gives one."""
+        if self.guard is not None and (looked or not self.watching):
+            self.guard.beat()
+
+    def close(self, clean=False):
+        """clean: the radio is unkeyed and locked, so HUPCL goes back as it was; else it stays on and the close lowers DTR."""
         if self.k is not None:
-            with contextlib.suppress(Exception):
+            self.log_bad = self.log_bad or self.k.log_bad
+            with contextlib.suppress(BaseException):
                 self.k.send(T.BYE)
         if self.port is not None:
-            with contextlib.suppress(Exception):
+            if clean and self.hup_was == 0 and self.port.fd is not None:
+                with contextlib.suppress(Exception):
+                    t = termios.tcgetattr(self.port.fd)
+                    t[2] &= ~termios.HUPCL
+                    termios.tcsetattr(self.port.fd, termios.TCSANOW, t)
+            with contextlib.suppress(BaseException):
                 self.port.close()
         self.k = self.port = None
 
@@ -352,10 +555,15 @@ class Sender:
         if keyed and self.on_t is None:
             self.on_t, self.off_t, self.keyed_any = t, None, True
             self.first_t = t if self.first_t is None else self.first_t
+            if self.marked is None or t - self.marked >= 1.0:       # the gap counts from the last key-up, not the first
+                self.marked = t
+                with contextlib.suppress(OSError):
+                    uc.gap_mark(self.ctx, True)
         elif not keyed:
             self.off_t = t if self.off_t is None or self.on_t is not None else self.off_t
             self.on_t = None
         pa = mv = None
+        real = bool(ups and w[4] >= SWR_MIN_MW)
         if keyed:
             new = self.tstate if self.tstate is not None and self.tstate[0] >= self.on_t - 0.05 else None
             if t - (new[0] if new else self.on_t) > HOT_S:
@@ -368,8 +576,8 @@ class Sender:
                 fwd, _, swr, pa10, mv = new[1]
                 pa = None if pa10 == -32768 else pa10 / 10
                 f["watts"] = max(f["watts"], fwd / 10)
-                self.swr(swr / 100)
-                over = uc.step_limit().over(self.a.hz, self.a.step, shown_w=fwd / 10)
+                self.swr(swr / 100, real)
+                over = uc.step_limit().over(self.a.hz, self.step, shown_w=fwd / 10)
                 if over:
                     raise Stop(over)
                 self.temps(pa, mv)
@@ -387,8 +595,8 @@ class Sender:
             if w[11] & uc.TXL_SWR_BAD:
                 raise Stop(uc.SWR_BAD)
             f["watts"] = max(f["watts"], w[4] / 1000)
-            self.swr(w[6] / 100)
-            over = uc.step_limit().over(self.a.hz, self.a.step, w[4], w[10] >> 16)
+            self.swr(w[6] / 100, real)
+            over = uc.step_limit().over(self.a.hz, self.step, w[4], w[10] >> 16)
             if over:
                 raise Stop(over)
             if abs(w[2] - self.a.hz) > m.wide or band_of(w[2], m.wide) is None:
@@ -398,11 +606,17 @@ class Sender:
                 self.temps(0.0, low * 10)
             if peak != 0x8000:
                 self.temps(peak - 0x10000 if peak & 0x8000 else peak, SUPPLY_MIN_MV, supply=False)
+        if self.a.air and self.first_t is not None and self.hot and f["swr"] is None and t - self.first_t > AIR_SWR_S:
+            raise Stop(self.no_swr())
         return keyed
 
-    def swr(self, v):
+    def no_swr(self):
+        return f"no SWR was read at step {self.step}: the radio needs {SWR_MIN_MW / 1000} W forward and read {(self.w[4] if self.w else 0) / 1000:.2f} W"
+
+    def swr(self, v, real):
         if v:
-            self.fig["swr"] = max(self.fig["swr"] or 0.0, v)
+            if real:
+                self.fig["swr"] = max(self.fig["swr"] or 0.0, v)
             if not v <= SWR_MAX:
                 raise Stop(f"SWR {v:.2f}, over {SWR_MAX}")
 
@@ -424,6 +638,9 @@ class Sender:
         while True:
             self.read()
             self.check()
+            self.alive(looked=True)
+            if self.hot and self.guard.lost():
+                raise Stop("the watchdog is gone")
             if self.on_t is not None and self.m.kind == "sstv":
                 self.feed()
             self.ptt()
@@ -454,9 +671,15 @@ class Sender:
         """The limits that hold before a key-up, each on what was just read; then, and only here, the frames are let out."""
         a, m = self.a, self.m
         plan(a, self.station)
-        if self.base is None or self.st["tx_hz"] != a.hz or self.st["rx_hz"] != a.hz or self.st["power_step"] != a.step \
+        if self.base is None or self.st["tx_hz"] != a.hz or self.st["rx_hz"] != a.hz or self.st["power_step"] != self.step \
                 or self.st["flags"] & 7 or self.st["xit_hz"]:
             raise Refused("the radio does not read back the frequency, the step, receive, or split and XIT off")
+        if self.k.item(MODE_ITEM)[0] != m.row:
+            raise Refused(f"the Mode row does not read {a.mode}")
+        if a.air and self.step > air_steps(band_of(a.hz))[0] and not (self.first and self.first["swr"] and self.first["swr"] < SWR_MAX):
+            raise Refused("no SWR under 3 was read at the first step")
+        if self.guard is None or self.guard.lost():
+            raise Refused("the watchdog is not running")
         if self.meters is None:
             raise Refused("no meter reading before the key-up")
         if uc.gap_left(self.ctx, GAP_S, self.clock() - self.t_gap)[0] > 0.001:
@@ -496,7 +719,7 @@ class Sender:
 
     def record(self):
         """--record: the sound card beside the send, from the slot's start where the mode has slots."""
-        if self.a.record and self.rec is None and (not self.m.slot or self.wall() >= self.slot_at):
+        if self.a.record and self.rec is None and self.step == self.a.step and (not self.m.slot or self.wall() >= self.slot_at):
             secs = int(self.m.max_s * (self.m.ups if self.m.kind == "js8" else 1)) + 3
             self.fig["sound"] = self.stem + ".wav"
             with contextlib.suppress(OSError):   # no recorder: the send goes on without a sound file
@@ -524,7 +747,7 @@ class Sender:
         items = {"mode": MODE_ITEM, "tx_timer": uc.ITEM + uc.TX_ITEMS["tx_timer"], "low_power": uc.ITEM + uc.LOW_POWER,
                  "tx_lock": uc.ITEM + uc.TX_ITEMS["tx_lock"]}
         found = {n: k.item(i)[0] for n, i in items.items()}
-        found |= {"hz": self.st["rx_hz"], "step": self.st["power_step"]}
+        found |= {"hz": self.st["rx_hz"], "step": self.st["power_step"], "side": self.st["mode"]}
         if found["mode"] >= MODE_NONE:
             raise Refused("the radio is in a mode the Mode setting can't put back")
         self.items, self.found = items, found
@@ -533,20 +756,46 @@ class Sender:
         self.set_item("tx_timer", TIMER_S)
         self.set_item("low_power", 1)            # the step as set, not the tuner's floor
         self.set_item("mode", m.row)
-        k.state_set(hz=a.hz, step=a.step)
+        k.state_set(hz=a.hz, step=self.step)
         self.sleep(0.3)
+        if k.item(MODE_ITEM)[0] != m.row:        # a dial move picks the new band's side (docs/protocol.md 6)
+            self.set_item("mode", m.row)
+            self.sleep(0.3)
         if m.call and m.kind != "packet":
-            k.request(FT8_STATION, " ".join(self.station).encode(), {FT8_STATION})
+            was = self.radio_station()
+            if was != " ".join(self.station):
+                self.st_was = was                # put back at the end; empty when it held none
+                k.request(FT8_STATION, " ".join(self.station).encode(), {FT8_STATION})
+        if a.mode == "olivia":
+            secs = olivia_secs(k.item(OLIVIA_ITEM)[0], self.text())
+            if secs is None or secs > m.longest:
+                raise Refused(f"the text takes {'a time not known' if secs is None else format(secs, '.0f') + ' s'} at the radio's Olivia pair, over {m.longest:.0f} s")
         if m.slot:
             k.request(T.FT8_CLOCK, struct.pack("<I", int(self.wall() * 1000) % rx.DAY_MS), {T.FT8_STATE})
         if a.mode == "cw":
             wpm = k.request(uc.TEXT_STATE_GET, b"\x01", {uc.TEXT_STATE})[1]
             if not wpm or cw_secs(self.text(), wpm) > m.longest:
                 raise Refused(f"the text is longer than {m.longest:.0f} s at the keyer's {wpm} words a minute")
+        self.rebase()
+        self.look(3.0, lambda: self.meters is not None)
+
+    def rebase(self):
+        """What the radio reads now is what this run set: any other value later is somebody's hand."""
+        self.base = None
         self.read()
         self.n0 = self.w[1]
         self.base = {x: self.st[x] for x in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": self.st["flags"] & ~1}
-        self.look(3.0, lambda: self.meters is not None)
+
+    def radio_station(self):
+        """The FT8 station the radio holds, "" for none or an image without the row. Never logged or shown."""
+        try:
+            p = self.k.request(T.SET_GET, struct.pack("<H", STATION_ITEM), {T.SETTING})
+        except rx.RadioRefused as e:
+            if e.code != 3:
+                raise
+            return ""
+        t = p[16:16 + p[15]].decode("ascii", "replace").strip() if len(p) > 16 else ""
+        return t if re.fullmatch(r"(?=.*[0-9])[A-Z0-9/]{3,11}( [A-R]{2}[0-9]{2})?", t) else ""
 
     def set_item(self, name, value):
         self.own[self.items[name]] = value
@@ -556,19 +805,59 @@ class Sender:
             raise Refused(f"{name} was set to {value} and reads {got}")
 
     def send(self):
+        """The send; on an antenna, one at a low step before it when the step asked for is higher."""
+        if self.step != self.a.step:
+            self.one()
+            self.between()
+        self.one()
+
+    def between(self):
+        """After the first send: unkeyed, TX lock on, its SWR read and under 3; then the step asked for, and the gap."""
+        self.watching = False
+        self.guard.beat("out")
+        if not self.unkey():
+            raise Stop("the unkey after the first step was not confirmed")
+        self.hot = False
+        with contextlib.suppress(OSError):
+            uc.gap_mark(self.ctx, False)
+        if not self.lock_on():
+            raise Stop("TX lock did not go on after the first step")
+        self.guard.beat("rest")
+        f = self.fig
+        self.first = f["first"] = {k: f[k] for k in ("step", "watts", "swr", "pa_c", "supply_v", "keyups", "keyed_s", "utc")}
+        if f["swr"] is None or not f["swr"] < SWR_MAX:
+            raise Stop(self.no_swr() if f["swr"] is None else f"SWR {f['swr']:.2f} at step {self.step}")
+        self.step = f["step"] = self.a.step
+        f |= {"watts": 0.0, "swr": None, "keyups": 0, "keyed_s": 0.0}
+        self.k.state_set(step=self.step)
+        self.sleep(0.3)
+        self.keyed_any, self.push, self.rows_t = False, {}, {}
+        self.on_t = self.first_t = self.off_t = self.tstate = self.marked = None
+        self.rebase()
+        self.t_gap = self.t_open = self.clock()
+        while uc.gap_left(self.ctx, GAP_S, self.clock() - self.t_gap)[0] > 0.001:
+            self.look(1.0)
+
+    def one(self):
         """TX lock off, the send, its end; the caller unkeys and locks whatever happens here."""
         m = self.m
         if m.slot:
             self.slot_wait()
         self.look(0.0)
         self.may_key()
+        try:
+            self.stop_write(f"mode_send, pid {os.getpid()}, has {self.a.mode} on the air at {self.a.hz} Hz, or was cut off there")
+        except OSError as e:
+            raise Refused(f"the stop file can't be written ({type(e).__name__})") from None
         uc.gap_mark(self.ctx, True)
-        self.hot = True
+        self.guard.beat("send")
+        self.hot = self.sent = True
         self.set_item("tx_lock", 0)
         self.k.inbox.clear()
         self.fig["utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.wall()))
         if not m.slot:
             self.record()
+        self.watching = True                     # from here a beat means the limits were looked at
         for mtype, p in self.key_frames():
             if mtype == T.PTT:
                 self.feed()                      # the picture's first rows, before the PTT
@@ -587,9 +876,15 @@ class Sender:
             raise Stop("the radio never said the send was over")
         elif m.kind == "text" and self.a.mode != "cw" and self.push[uc.TEXT_STATE] != 0:
             raise Stop("the radio dropped the text")
+        if self.a.air and self.fig["swr"] is None:
+            raise Stop(self.no_swr())
         self.fig["ended"] = "by itself" if m.kind != "sstv" else "the picture's last row, then our PTT off"
 
     # --- the way out ------------------------------------------------------------------------------------------
+    def stop_write(self, text):
+        uc.live_only(self.stop_file, self.ctx)
+        write_whole(self.stop_file, text + "\n")
+
     def unkey(self):
         """Every stop there is, again and again until the record and STATE both read receive twice running. A dead port is
         opened again, without asking for control: a stop needs none."""
@@ -612,7 +907,7 @@ class Sender:
                 off = 0 if self.w[11] & 1 or self.st["flags"] & 1 else off + 1
                 if off >= 2:
                     return True
-            except Exception:                            # noqa: BLE001  whatever fails here, the unkey goes on
+            except BaseException:                        # noqa: BLE001  whatever fails here, the unkey goes on
                 off = 0
                 self.close()
                 self.sleep(0.2)
@@ -632,7 +927,7 @@ class Sender:
                 if e.code != 4 or not control:           # 4: listen-only, after the unkey opened the port again
                     continue
                 self.close()
-            except Exception:                            # noqa: BLE001
+            except BaseException:                        # noqa: BLE001
                 self.close()
                 self.sleep(0.2)
         return False
@@ -640,63 +935,99 @@ class Sender:
     def put_back(self):
         """What the set-up changed, as found and read back; TX lock stays on. What did not go back."""
         bad = []
+        if self.st_was is not None:                      # first: it holds the call sign
+            try:
+                self.k.request(FT8_STATION, self.st_was.encode(), {FT8_STATION})
+                if self.radio_station() != self.st_was:
+                    bad.append(STATION_LEFT)
+            except BaseException:                        # noqa: BLE001
+                bad.append(STATION_LEFT)
         for n in ("mode", "low_power", "tx_timer"):
             try:
                 self.set_item(n, self.found[n])
-            except Exception:                            # noqa: BLE001
+            except BaseException:                        # noqa: BLE001
                 bad.append(n)
-        try:                                             # after the mode, which may move the dial
-            st = self.k.state_set(hz=self.found["hz"], step=self.found["step"])
-            self.sleep(0.3)
+        try:                                             # after the mode, which may move the dial, as the dial the mode
+            for _ in range(2):
+                self.k.state_set(hz=self.found["hz"], step=self.found["step"])
+                self.sleep(0.3)
+                if self.k.item(MODE_ITEM)[0] == self.found["mode"]:
+                    break
+                self.set_item("mode", self.found["mode"])
+                self.sleep(0.3)
             st = self.k.state()
-            bad += [n for n, v in (("hz", st["rx_hz"]), ("step", st["power_step"])) if v != self.found[n]]
-        except Exception:                                # noqa: BLE001
-            bad += ["hz", "step"]
+            now = {"hz": st["rx_hz"], "step": st["power_step"], "mode": self.k.item(MODE_ITEM)[0], "side": st["mode"]}
+            bad += [n for n, v in now.items() if v != self.found[n] and n not in bad]
+        except BaseException:                            # noqa: BLE001
+            bad += ["hz", "step", "mode"]
         return bad
 
+    def body(self):
+        self.t_gap = self.clock()                # a record that can't be read counts from here
+        uc.gap_wait(self.ctx, GAP_S)
+        ack = self.open()
+        self.t_open = self.clock()
+        if not ack["caps"] & CAPS[self.m.cap]:
+            raise Refused("this image's link has no message that sends this mode")
+        near = others_on(self.port)
+        if near:
+            raise Refused(f"another program has the port open (pid {near[0]}): after a kill it would keep the send going")
+        if self.a.air:
+            self.step = self.fig["step"] = min(self.a.step, air_steps(band_of(self.a.hz))[0])
+        self.setup()
+        if self.new_guard is None:
+            raise Refused("a made-up radio needs a made-up watchdog")
+        self.guard = self.new_guard(self.a.port, self.stop_file, self.note_file, longest_s(self.m))
+        self.send()
+
     def go(self):
-        """The whole run: (exit code, the last line)."""
-        why, touched, control, code = "", False, True, 0
+        """The whole run: (exit code, the last line, whether the unkey and TX lock were both read back).
+        A signal raises once in a run (on_signal), so the outer except catches one that comes while the inner ones work."""
+        end = None                               # why, touched, control, code
         try:
-            self.t_gap = self.clock()            # a record that can't be read counts from here
-            uc.gap_wait(self.ctx, GAP_S)
-            ack = self.open()
-            self.t_open = self.clock()
-            if not ack["caps"] & CAPS[self.m.cap]:
-                raise Refused("this image's link has no message that sends this mode")
-            self.setup()
-            self.send()
-        except Stop as e:
-            why, touched, control, code = str(e), e.touched, e.control, 2
-        except (Refused, rx.Refused, rx.RadioRefused, uc.Stop) as e:
-            why, code = str(e), 2 if self.hot else 3
-        except (rx.LinkLost, OSError) as e:
-            why, touched, code = f"the USB link was lost ({type(e).__name__})", True, 2
+            try:
+                self.body()
+            except Stop as e:
+                end = str(e), e.touched, e.control, 2
+            except (Refused, rx.Refused, rx.RadioRefused, uc.Stop) as e:
+                end = str(e), False, True, 2 if self.sent else 3
+            except (rx.LinkLost, OSError) as e:
+                end = f"the USB link was lost ({type(e).__name__})", True, True, 2
+            hold_signals()
         except BaseException as e:                       # noqa: BLE001  a signal or a fault in this script
-            why, code = f"the run was ended ({type(e).__name__})", 2
-        hold_signals()
+            hold_signals()
+            end = end or (f"the run was ended ({type(e).__name__})", False, True, 2)
+        why, touched, control, code = end or ("", False, True, 0)
+        self.watching = False
         off = lock = True
         if self.hot:
+            with contextlib.suppress(BaseException):
+                self.guard.beat("out")
             off = self.unkey()
             self.hot = False
             if off:
-                with contextlib.suppress(Exception):
+                with contextlib.suppress(BaseException):
                     uc.gap_mark(self.ctx, False)
             lock = self.lock_on(control)
+            if off and lock:
+                with contextlib.suppress(BaseException):
+                    self.guard.beat("rest")
         elif self.found and not touched:
             lock = self.lock_on(control)
         if self.rec:
-            with contextlib.suppress(Exception):
+            with contextlib.suppress(BaseException):
                 self.rec.terminate()
-                self.rec.wait(3)
+                self.rec.wait(1)
         bad = []
         if self.found and not touched and self.k is not None:
             bad = self.put_back()
         elif self.found:
-            bad = ["left as they are: frequency, mode, step, TX timer, Low power"]
-        self.close()
+            bad = ["left as they are: frequency, mode, step, TX timer, Low power"] + [STATION_LEFT] * (self.st_was is not None)
+        self.close(clean=off and lock)
         if code == 0 and self.w is not None and not self.fig["watts"]:
             bad.append("no forward power was read")
+        if code == 0 and self.fig["swr"] is None:
+            bad.append("no SWR was read")
         if code == 0 and bad:
             code = 1
         if not off:
@@ -708,10 +1039,16 @@ class Sender:
         self.fig["ended"] = why or self.fig["ended"]
         self.fig |= {"exit": code, "unkeyed": off, "tx_lock_on": lock, "not_put_back": bad}
         head = {0: "SENT", 1: "SENT, with something off", 2: "STOPPED", 3: "REFUSED"}[code]
+        if self.log_bad:
+            bad.append(f"the frames log is not whole ({self.log_bad})")
         f = self.fig
+        self.unsafe = not off or not lock and control    # what the guard has to go on with; control taken back: a person is there
         return code, (f"{head} {f['mode']} {f['hz']} Hz step {f['step']}: {f['ended']}; {f['keyed_s']} s, {f['watts']:.2f} W, "
                       f"SWR {'not measured' if not f['swr'] else format(f['swr'], '.2f')}, PA {f['pa_c']} C, {f['supply_v']} V"
-                      + (f"; {', '.join(bad)}" if bad else ""))
+                      + (f"; {', '.join(bad)}" if bad else "")), off and lock
+
+
+STATION_LEFT = "the radio's FT8 station still holds the call sign"
 
 
 def a_whole(m):
@@ -733,6 +1070,9 @@ def plan(a, station):
         raise Refused("this mode's longest send is over the TX timer")
     if a.text is not None and (len(a.text) > TEXT_MAX or not re.fullmatch(r"[A-Za-z0-9 /]+", a.text) or not a.text.strip()):
         raise Refused(f"--text takes up to {TEXT_MAX} letters, digits, spaces and /")
+    said = re.sub(r"[ /]", "", (a.text or "").upper())
+    if station is not None and any(re.sub("/", "", x) in said for x in station):
+        raise Refused("--text holds the station file's call sign or grid: it is added by itself, and the process list shows --text")
     if m.call and station is None:
         raise Refused(f"{a.mode} needs a call sign: --station FILE")
     if a.air and station is None:
@@ -741,6 +1081,8 @@ def plan(a, station):
         raise Refused("the test picture carries no call sign: sstv is for --bench only")
     if not a.bench and band in BENCH_BANDS and a.key:
         raise Refused(f"{band} is for --bench only")
+    if a.air and a.step > air_steps(band)[1]:
+        raise Refused(f"on an antenna the highest step on {band} is {air_steps(band)[1]}, about {AIR_TOP_W:.0f} W on the owner's meter or less")
     text = (a.text or "TEST TEST") + (" DE {0} {0}".format(station[0]) if station else "")
     if m.kind == "text" and a.mode != "cw" and (text_secs(a.mode, text) or 0) > m.longest:
         raise Refused(f"the text may take longer than {m.longest:.0f} s")
@@ -749,15 +1091,39 @@ def plan(a, station):
     return band
 
 
+SIGNALLED = [False]              # a signal has raised, or none may any more
+
+
 def on_signal(num, _frame):
-    raise KeyboardInterrupt(signal.Signals(num).name)
+    """Raises once in a run; the ones with it or after it do nothing, so none can cut the unkey short."""
+    if not SIGNALLED[0]:
+        SIGNALLED[0] = True
+        raise KeyboardInterrupt(f"signal {num}")
 
 
 def hold_signals():
-    """From here to the end a second Ctrl-C can't cut the unkey short."""
-    with contextlib.suppress(ValueError):                # not the main thread (a test's)
-        for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-            signal.signal(s, signal.SIG_IGN)
+    """From here to the end no signal raises."""
+    SIGNALLED[0] = True
+
+
+def blocked(stop):
+    """Why no keyed run may start, or None."""
+    if os.path.exists(stop):
+        return f"the last run stopped: look at the radio and its record, then delete {stop}"
+    found = os.path.join(uc.KEY_DIR, uc.FOUND_RECORD)
+    if os.path.exists(found):
+        return f"usbctl.py left the radio's settings not put back: {found}"
+    return None
+
+
+def in_git(path):
+    """In a git work tree: a sound file there holds the call sign as sent, and could be committed."""
+    path = os.path.realpath(path)
+    while path != os.path.dirname(path):
+        if os.path.exists(os.path.join(path, ".git")):
+            return True
+        path = os.path.dirname(path)
+    return False
 
 
 def parser():
@@ -792,34 +1158,65 @@ def main(argv=None, **kw):
             return 0
         if not (a.bench or a.air) or not a.run:
             raise Refused("--key needs --run DIR, and --bench or --air: what is on the HF port")
+        if in_git(a.run):
+            raise Refused("--run is inside a git work tree: a sound file there would hold the call sign")
         stop = os.path.join(uc.KEY_DIR, STOP_FILE)
-        if os.path.exists(stop):
-            raise Refused(f"the last run stopped: look at the radio and its record, then delete {stop}")
+        if blocked(stop):
+            raise Refused(blocked(stop))
     except Refused as e:
         print(f"REFUSED {a.mode}: {e}", file=out)
         return 3
-    os.makedirs(a.run, exist_ok=True)
-    stem = os.path.join(a.run, f"{a.mode}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}")
-    for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
-        with contextlib.suppress(ValueError):
+    SIGNALLED[0] = False
+    for s in CATCH:
+        with contextlib.suppress(ValueError, OSError):   # not the main thread (a test's); a signal libc keeps
             signal.signal(s, on_signal)
     try:
-        with rx.RL.hold(f"mode_send {a.mode}"), open(stem + ".frames.jsonl", "w") as log:
-            s = Sender(a, station, log, **kw)
-            s.stem = stem
-            code, line = s.go()
-    except rx.RL.Busy as e:
+        os.makedirs(a.run, exist_ok=True)
+        stem = os.path.join(a.run, f"{a.mode}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}")
+        with rx.RL.hold(f"mode_send {a.mode}"):
+            why = blocked(stop)                          # again: a run this one waited for may have stopped
+            if why:
+                raise Refused(why)
+            code, line = keyed_run(a, station, stem, stop, kw)
+    except (rx.RL.Busy, Refused, OSError) as e:          # keyed_run() raises only before its first frame
         print(f"REFUSED {a.mode}: {e}", file=out)
         return 3
-    with open(stem + ".json", "w") as f:
-        json.dump(s.fig, f, indent=1)
-    if code == 2:
-        uc.live_only(stop, s.ctx)
-        os.makedirs(uc.KEY_DIR, exist_ok=True)
-        with open(stop, "w") as f:
-            f.write(line + "\n")
-    print(line, file=out)
+    with contextlib.suppress(OSError):
+        print(line, file=out, flush=True)
     return code
+
+
+def keyed_run(a, station, stem, stop, kw):
+    """One run under the lock: the send and its unkey and TX lock, then the record, then the stop file, each whatever
+    happened to the one before; the guard is let go last."""
+    log = open(stem + ".frames.jsonl", "w")
+    s = Sender(a, station, log, **kw)
+    s.stem, s.stop_file, s.note_file = stem, stop, stem + ".guard.txt"
+    code, line, safe = s.go()
+    disk = s.log_bad
+    try:
+        log.close()
+    except BaseException as e:                           # noqa: BLE001
+        disk = disk or type(e).__name__
+    try:
+        write_whole(stem + ".json", json.dumps(s.fig, indent=1))
+    except BaseException as e:                           # noqa: BLE001
+        disk = disk or type(e).__name__
+        line += "; THE RECORD WAS NOT WRITTEN"
+    if disk and code != 3:
+        code = 2
+        line += f"; the disk or the log failed ({disk})"
+    if code in (0, 1) and safe:
+        with contextlib.suppress(OSError):
+            os.remove(stop)
+    elif code != 3:
+        line += f"; the next run waits for {stop} to be deleted"
+        with contextlib.suppress(BaseException):         # what was written before the key-up is still there
+            s.stop_write(line)
+    if s.guard is not None:
+        with contextlib.suppress(BaseException):
+            s.guard.beat("over" if s.unsafe else "done")
+    return code, line
 
 
 if __name__ == "__main__":

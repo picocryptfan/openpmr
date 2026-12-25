@@ -306,6 +306,20 @@ class Stats:
         return " | ".join(out)
 
 
+# These can hold the owner's call sign (TEXT_SEND, the FT8 station, FT8, JS8 and packet sends): their bytes stay out of a log.
+# A SETTING's text is cut too: the "FT8 station" row's is the call sign.
+PRIVATE = {0x51, 0x95, 0x96, 0x97, 0x98, 0x9E, 0x9F}
+
+
+def log_bytes(mtype, p):
+    """A frame's payload as a log may hold it."""
+    if mtype in PRIVATE:
+        return {"len": len(p), "hex": ""}
+    if mtype == T.SETTING and len(p) > 16 and struct.unpack_from("<H", p)[0] == 0x4000 + 525:
+        return {"len": len(p), "hex": p[:15].hex()}
+    return {"hex": p.hex()}
+
+
 class Link:
     def __init__(self, port, log, clock=time.monotonic):
         self.port, self.log, self.clock = port, log, clock
@@ -315,7 +329,7 @@ class Link:
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "dir": way, "type": mtype,
-                                   "seq": seq, "hex": p.hex()}) + "\n")
+                                   "seq": seq, **log_bytes(mtype, p)}) + "\n")
 
     def send(self, mtype: int, payload: bytes = b"") -> int:
         self.seq = (self.seq + 1) & 0xFF

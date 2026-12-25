@@ -425,7 +425,7 @@ class Link(rx.Link):
 
     def _note(self, way, mtype, seq, p):
         self.log.write(json.dumps({"t": round(self.clock() - self.t0, 3), "run_t": round(self.clock() - self.run_t0, 3),
-                                   "dir": way, "type": mtype, "seq": seq, "hex": p.hex()}) + "\n")
+                                   "dir": way, "type": mtype, "seq": seq, **rx.log_bytes(mtype, p)}) + "\n")
 
     def send(self, mtype, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
