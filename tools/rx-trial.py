@@ -360,6 +360,8 @@ class Link:
         seq, end = self.send(mtype, payload), self.clock() + timeout
         while True:
             for i, (m, s, p) in enumerate(self.inbox):
+                if m == T.SETTING and len(p) > 2 and p[2] & 2:   # pushed: a row that changed on the radio (the clock's second does, once a
+                    continue                                     # pass), not the answer, which can be any other row, TX lock's too
                 if m in replies:
                     del self.inbox[i]
                     return p
