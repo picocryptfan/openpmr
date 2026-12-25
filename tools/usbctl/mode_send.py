@@ -25,6 +25,7 @@ import argparse
 import contextlib
 import csv
 import fcntl
+import functools
 import glob
 import importlib.util
 import itertools
@@ -137,6 +138,44 @@ BEAT_DIR = os.environ.get("XDG_RUNTIME_DIR") or "/dev/shm"      # in memory: a f
 GUARD_START_S, GUARD_LOST_S = 8.0, 2.0
 
 Refused = uc.Refused
+
+SIGNALS = types.SimpleNamespace(got=[], may_raise=True, held=0)
+
+
+def on_signal(num, _frame):
+    """Every signal is kept in got, and look() and between() end the run on it whatever became of the exception. One raises
+    in a run, and none inside an unbroken() function: a later one can't cut the unkey short."""
+    SIGNALS.got.append(num)
+    if SIGNALS.may_raise and not SIGNALS.held:
+        SIGNALS.may_raise = False
+        raise KeyboardInterrupt(f"signal {num}")
+
+
+def hold_signals():
+    """From here to the end no signal raises."""
+    SIGNALS.may_raise = False
+
+
+def new_signals():
+    SIGNALS.got, SIGNALS.may_raise, SIGNALS.held = [], True, 0
+
+
+def unbroken(f):
+    """No signal raises in f, which goes on whatever it catches: its caller asks signalled() after it."""
+    @functools.wraps(f)
+    def g(*a, **k):
+        SIGNALS.held += 1
+        try:
+            return f(*a, **k)
+        finally:
+            SIGNALS.held -= 1
+    return g
+
+
+def signalled():
+    """Raises Stop when a signal has come at any time in this run."""
+    if SIGNALS.got:
+        raise Stop(f"the run was ended (signal {SIGNALS.got[0]})")
 
 
 class Stop(Exception):
@@ -487,6 +526,7 @@ class Sender:
                     "keyups": 0, "keyed_s": 0.0, "ended": ""}
         self.found, self.own, self.base, self.n0 = {}, {}, None, None
         self.hot = self.keyed_any = False
+        self.caught = []                         # what an unkey or a TX lock went on past
         self.on_t = self.first_t = self.off_t = self.tstate = self.meters = self.asked = None
         self.w = self.st = None
         self.push = {}                           # the last FT8_TX, JS8_TX, SSTV_TX and first empty TEXT_STATE since the send
@@ -528,6 +568,7 @@ class Sender:
         if self.wary and self.own.get(item, self.keep.get(item)) != value:
             raise Stop("a setting was changed at the radio", touched=True)
 
+    @unbroken
     def close(self, clean=False):
         """clean: the radio is unkeyed and locked, so HUPCL goes back as it was; else it stays on and the close lowers DTR."""
         if self.k is not None:
@@ -626,7 +667,7 @@ class Sender:
             self.off_t = t if self.off_t is None or self.on_t is not None else self.off_t
             self.on_t = None
         pa = mv = None
-        real = bool(ups and w[4] * 100 / (w[10] >> 16 or 100) >= SWR_MIN_MW)     # the record's meter scale taken out, as steplimit.over()
+        real = bool(ups) and self.real()
         if keyed:
             new = self.tstate if self.tstate is not None and self.tstate[0] >= self.on_t - 0.05 else None
             if t - (new[0] if new else self.on_t) > HOT_S:
@@ -653,27 +694,36 @@ class Sender:
             if self.meters is not None and t - seen <= COLD_S:
                 _, _, _, mv, pa10 = self.meters[1]
                 self.temps(pa10 / 10 if pa10 else None, mv)
-        if ups:                                  # the radio's own record of this send
-            f["keyups"], reason = ups, w[11] >> 8 & 0xFF
-            if reason:
-                raise Stop(f"the radio's TX protection tripped, reason {reason}")
-            if w[11] & uc.TXL_SWR_BAD:
-                raise Stop(uc.SWR_BAD)
-            f["watts"] = max(f["watts"], w[4] / 1000)
-            self.swr(w[6] / 100, real)
-            over = uc.step_limit().over(self.a.hz, self.step, w[4], w[10] >> 16)
-            if over:
-                raise Stop(over)
-            if abs(w[2] - self.a.hz) > m.wide or band_of(w[2], m.wide) is None:
-                raise Stop(f"keyed on {w[2]} Hz, not {self.a.hz} Hz")
-            low, peak = w[21] & 0xFFFF, w[12] >> 16
-            if low and len(w) > 21:
-                self.temps(0.0, low * 10)
-            if peak != 0x8000:
-                self.temps(peak - 0x10000 if peak & 0x8000 else peak, SUPPLY_MIN_MV, supply=False)
+        if ups:
+            self.radio_record()
         if self.a.air and self.first_t is not None and self.hot and f["swr"] is None and t - self.first_t > AIR_SWR_S:
             raise Stop(self.no_swr())
         return keyed
+
+    def real(self):
+        """Whether the radio's SWR is a reading, by its record's forward power, the meter scale taken out as steplimit.over() does."""
+        return self.w[4] * 100 / (self.w[10] >> 16 or 100) >= SWR_MIN_MW
+
+    def radio_record(self):
+        """The limits on the radio's own record of this send."""
+        w, f, m = self.w, self.fig, self.m
+        f["keyups"], reason = w[1] - self.n0, w[11] >> 8 & 0xFF
+        if reason:
+            raise Stop(f"the radio's TX protection tripped, reason {reason}")
+        if w[11] & uc.TXL_SWR_BAD:
+            raise Stop(uc.SWR_BAD)
+        f["watts"] = max(f["watts"], w[4] / 1000)
+        self.swr(w[6] / 100, self.real())
+        over = uc.step_limit().over(self.a.hz, self.step, w[4], w[10] >> 16)
+        if over:
+            raise Stop(over)
+        if abs(w[2] - self.a.hz) > m.wide or band_of(w[2], m.wide) is None:
+            raise Stop(f"keyed on {w[2]} Hz, not {self.a.hz} Hz")
+        low, peak = w[21] & 0xFFFF, w[12] >> 16
+        if low and len(w) > 21:
+            self.temps(0.0, low * 10)
+        if peak != 0x8000:
+            self.temps(peak - 0x10000 if peak & 0x8000 else peak, SUPPLY_MIN_MV, supply=False)
 
     def no_swr(self):
         return f"no SWR was read at step {self.step}: the radio needs {SWR_MIN_MW / 1000} W forward and read {(self.w[4] if self.w else 0) / 1000:.2f} W"
@@ -701,6 +751,7 @@ class Sender:
         """Reads and checks for secs, or until until() is true; whether it was."""
         end = self.clock() + secs
         while True:
+            signalled()
             self.read()
             self.check()
             self.alive(looked=True)
@@ -808,6 +859,7 @@ class Sender:
 
     def setup(self):
         k, a, m = self.k, self.a, self.m
+        uc.step_limit()                          # its file read here, not in the first pass while keyed
         self.read()
         if self.w[11] & 1 or self.st["flags"] & 1:
             raise Stop("the radio is transmitting and this run did not key it", touched=True)
@@ -894,14 +946,18 @@ class Sender:
         self.one()
 
     def between(self):
-        """After the first send: unkeyed, TX lock on, its SWR read and under 3; then the step asked for, and the gap."""
+        """After the first send: unkeyed, TX lock on, nothing caught on the way and no signal, the radio read again and within
+        every limit, its SWR read and under 3; then the step asked for, and the gap. Until then hot stays set: a stop here
+        sends every stop again."""
         self.watching = False
         self.guard.beat("out")
         if not self.unkey():
             raise Stop("the unkey after the first step was not confirmed")
-        self.hot = False
         if not self.lock_on():
             raise Stop("TX lock did not go on after the first step")
+        self.after_unkey()
+        self.check()
+        self.hot = False
         self.guard.beat("rest")
         self.log_out()
         with contextlib.suppress(OSError):
@@ -945,6 +1001,7 @@ class Sender:
             self.record()
         self.watching = True                     # from here a beat means the limits were looked at
         for mtype, p in self.key_frames():
+            signalled()
             if mtype == T.PTT:
                 self.feed()                      # the picture's first rows, before the PTT
                 self.look(0.0)
@@ -988,6 +1045,7 @@ class Sender:
         uc.live_only(self.stop_file, self.ctx)
         write_whole(self.stop_file, text + "\n")
 
+    @unbroken
     def unkey(self):
         """Every stop there is, again and again until the record and STATE both read receive twice running. A dead port is
         opened again, without asking for control: a stop needs none."""
@@ -1010,12 +1068,14 @@ class Sender:
                 off = 0 if self.w[11] & 1 or self.st["flags"] & 1 else off + 1
                 if off >= 2:
                     return True
-            except BaseException:                        # noqa: BLE001  whatever fails here, the unkey goes on
+            except BaseException as e:                   # noqa: BLE001  whatever fails here, the unkey goes on
+                self.caught.append(str(e) or type(e).__name__)
                 off = 0
                 self.close()
                 self.sleep(0.2)
         return False
 
+    @unbroken
     def lock_on(self, control=True):
         """TX lock on, read back; whether it is."""
         for _ in range(3):
@@ -1027,14 +1087,32 @@ class Sender:
                 if self.k.item(self.items["tx_lock"])[0] == 1:
                     return True
             except rx.RadioRefused as e:
+                self.caught.append(str(e))
                 if e.code != 4 or not control:           # 4: listen-only, after the unkey opened the port again
                     continue
                 self.close()
-            except BaseException:                        # noqa: BLE001
+            except BaseException as e:                   # noqa: BLE001
+                self.caught.append(str(e) or type(e).__name__)
                 self.close()
                 self.sleep(0.2)
         return False
 
+    def after_unkey(self):
+        """After an unkey and TX lock: Stop when a signal came, when either went on past anything, or when the radio's record
+        of the send, read again, shows a trip or is over a limit."""
+        signalled()
+        if self.caught:
+            raise Stop(f"the unkey or TX lock did not go through at once: {self.caught[0]}", touched=True)
+        was, self.hot = self.hot, False          # the send's late pushes no longer matter; a slow answer may come
+        try:
+            self.read()                          # a trip's reason may land after TX drops
+        finally:
+            self.hot = was
+        if self.w[1] > self.n0:
+            self.radio_record()
+        signalled()
+
+    @unbroken
     def put_back(self):
         """What the set-up changed, as found and read back; TX lock stays on. What did not go back."""
         bad = []
@@ -1086,7 +1164,8 @@ class Sender:
 
     def go(self):
         """The whole run: (exit code, the last line, whether the unkey and TX lock were both read back).
-        A signal raises once in a run (on_signal), so the outer except catches one that comes while the inner ones work."""
+        A signal raises once in a run (on_signal), so the outer except catches one that comes while the inner ones work. A send
+        that went well but whose unkey did not, or that a signal came to at any time, is a stop too: the stop file stays."""
         end = None                               # why, touched, control, code
         try:
             try:
@@ -1097,8 +1176,10 @@ class Sender:
                 end = str(e), False, True, 2 if self.sent else 3
             except (rx.LinkLost, OSError) as e:
                 end = f"the USB link was lost ({type(e).__name__})", True, True, 2
+            except Exception as e:                       # noqa: BLE001  a fault in this script
+                end = f"the run was ended ({type(e).__name__})", False, True, 2
             hold_signals()
-        except BaseException as e:                       # noqa: BLE001  a signal or a fault in this script
+        except BaseException as e:                       # noqa: BLE001  a signal
             hold_signals()
             end = end or (f"the run was ended ({type(e).__name__})", False, True, 2)
         why, touched, control, code = end or ("", False, True, 0)
@@ -1116,6 +1197,11 @@ class Sender:
             if off:                                      # the disk after TX lock and the guard's word
                 with contextlib.suppress(BaseException):
                     uc.gap_mark(self.ctx, False)
+            if code == 0 and off and lock:
+                try:
+                    self.after_unkey()
+                except Stop as e:
+                    why, touched, code = str(e), e.touched, 2
         elif self.found:                                 # a touch too: TX lock may be what was changed
             lock = self.lock_on(control)
         if self.rec:
@@ -1128,6 +1214,8 @@ class Sender:
         elif self.found:
             bad = ["left as they are: frequency, mode, step, TX timer, Low power"] + [STATION_LEFT] * (self.st_was is not None)
         self.close(clean=off and lock)
+        if code == 0 and SIGNALS.got:            # while the settings went back
+            why, code = f"the run was ended (signal {SIGNALS.got[0]})", 2
         if code == 0 and self.w is not None and not self.fig["watts"]:
             bad.append("no forward power was read")
         if code == 0 and self.fig["swr"] is None:
@@ -1201,21 +1289,6 @@ def plan(a, station):
     return band
 
 
-SIGNALLED = [False]              # a signal has raised, or none may any more
-
-
-def on_signal(num, _frame):
-    """Raises once in a run; the ones with it or after it do nothing, so none can cut the unkey short."""
-    if not SIGNALLED[0]:
-        SIGNALLED[0] = True
-        raise KeyboardInterrupt(f"signal {num}")
-
-
-def hold_signals():
-    """From here to the end no signal raises."""
-    SIGNALLED[0] = True
-
-
 def blocked(stop):
     """Why no keyed run may start, or None."""
     if os.path.exists(stop):
@@ -1276,7 +1349,7 @@ def main(argv=None, **kw):
     except Refused as e:
         print(f"REFUSED {a.mode}: {e}", file=out)
         return 3
-    SIGNALLED[0] = False
+    new_signals()
     for s in CATCH:
         with contextlib.suppress(ValueError, OSError):   # not the main thread (a test's); a signal libc keeps
             signal.signal(s, on_signal)

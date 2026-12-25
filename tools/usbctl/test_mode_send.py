@@ -736,3 +736,178 @@ def test_an_swr_read_with_too_little_power_does_not_count_at_any_meter_scale(rig
     """N5: the radio's floor is on the uncorrected watts; the record's are scaled."""
     rig.fwd, rig.scale, rig.swr = 1, 1600, 100
     assert rig.run("rtty", step=13, key=AIR) == 2 and "no SWR was read" in rig.line and rig.keyups == 6
+
+
+# --- a stop between the two sends, and at the end of a run ------------------------------------------------------
+ENDS = [signal.SIGINT, signal.SIGTERM]
+TXLOCK = U.ITEM + U.TX_ITEMS["tx_lock"]
+
+
+def air(r, **kw):
+    r.fwd = 1
+    return r.run("rtty", step=13, key=AIR, **kw)
+
+
+def kill(sig): return lambda: os.kill(os.getpid(), sig)
+
+
+def in_unkey(r, what, keyups=6):
+    """what() once, at the first stop frame after that key-up."""
+    real, n = r.unkey, []
+
+    def unkey():
+        if r.keyups == keyups and not n:
+            n.append(r.t)
+            what()
+        real()
+    r.unkey = unkey
+    return n
+
+
+def in_lock(r, what, keyups=6):
+    """what() once, as TX lock goes on after that key-up."""
+    real, n = r.handle, []
+
+    def handle(m, seq, p):
+        if m == T.SET_VALUE and p == struct.pack("<Hi", TXLOCK, 1) and r.keyups == keyups and not n:
+            n.append(1)
+            what()
+        real(m, seq, p)
+    r.handle = handle
+    return n
+
+
+def stopped(r, code, keyups=6):
+    return (code, r.keyups, r.on, r.items[TXLOCK], left(r)) == (2, keyups, None, 1, True) and "STOPPED" in r.line
+
+
+@pytest.mark.parametrize("sig", ENDS)
+@pytest.mark.parametrize("where", [in_unkey, in_lock])
+def test_a_signal_between_the_sends_stops_the_run(rig, where, sig):
+    n = where(rig, kill(sig))
+    assert stopped(rig, air(rig)) and n and f"signal {int(sig)}" in rig.line, rig.line
+
+
+def test_two_signals_between_the_sends_stop_the_run(rig):
+    n, m = in_unkey(rig, kill(signal.SIGINT)), in_lock(rig, kill(signal.SIGINT))
+    assert stopped(rig, air(rig)) and n and m, rig.line
+
+
+@pytest.mark.parametrize("where", [in_unkey, in_lock])
+def test_the_usb_lost_between_the_sends_stops_the_run(rig, where):
+    def lost():
+        raise OSError("gone")
+    n = where(rig, lost)
+    assert stopped(rig, air(rig)) and n and "did not go through at once: gone" in rig.line and "left as they are" in rig.line, rig.line
+
+
+def test_control_refused_once_between_the_sends_stops_the_run(rig):
+    real, n = rig.handle, []
+
+    def handle(m, seq, p):
+        if m == T.SET_VALUE and p == struct.pack("<Hi", TXLOCK, 1) and rig.keyups == 6 and not n:
+            n.append(1)
+            return rig.say(T.ERROR, bytes([4, m, seq, 0]), seq)
+        real(m, seq, p)
+    rig.handle = handle
+    assert stopped(rig, air(rig)) and n, rig.line
+
+
+@pytest.mark.parametrize("late", [False, True])
+@pytest.mark.parametrize("field,value,why", [("trip", 5, "tripped, reason 5"), ("swr", 400, "SWR 4.00"), ("pa", 510, "PA 51"), ("mv", 11000, "supply 11")])
+def test_a_trip_or_a_limit_after_the_last_look_stops_the_run(rig, field, value, why, late):
+    """In the unkey's own reads, or only once TX lock is on."""
+    n = (in_lock if late else in_unkey)(rig, lambda: setattr(rig, field, value))
+    real = rig.key
+
+    def key(*a):
+        if rig.keyups >= 6:
+            rig.trip, rig.swr, rig.pa, rig.mv = 0, 110, 300, 12500
+        real(*a)
+    rig.key = key
+    assert stopped(rig, air(rig)) and n and why in rig.line, rig.line
+
+
+@pytest.mark.parametrize("where", [in_unkey, in_lock])
+@pytest.mark.parametrize("what,why", [("signal", "signal 15"), ("usb", "gone"), ("trip", "tripped")])
+def test_the_same_after_the_only_send_is_a_stop_and_leaves_the_stop_file(rig, where, what, why):
+    def lost():
+        raise OSError("gone")
+    n = where(rig, {"signal": kill(signal.SIGTERM), "usb": lost, "trip": lambda: setattr(rig, "trip", 5)}[what])
+    assert stopped(rig, rig.run("rtty")) and n and why in rig.line, rig.line
+
+
+def test_a_signal_while_the_settings_go_back_is_a_stop(rig):
+    real, n = rig.handle, []
+
+    def handle(m, seq, p):
+        if m == T.SET_VALUE and p == struct.pack("<Hi", M.MODE_ITEM, 1) and rig.keyups == 6 and not n:
+            n.append(1)
+            os.kill(os.getpid(), signal.SIGINT)
+        real(m, seq, p)
+    rig.handle = handle
+    assert stopped(rig, rig.run("rtty")) and n and back(rig) and "signal 2" in rig.line, rig.line
+
+
+@pytest.mark.parametrize("sig", ENDS)
+def test_a_signal_whose_exception_was_lost_still_ends_the_run(rig, sig):
+    """Python drops what a __del__ raises: the next pass over the limits stops all the same, the second Ctrl-C or the first."""
+    def drop(_r):
+        for _ in range(2):
+            try:
+                os.kill(os.getpid(), sig)
+            except KeyboardInterrupt:
+                pass
+    rig.at, rig.no_end = [(1.0, drop)], True
+    assert stopped(rig, rig.run("rtty")) and rig.fig["keyed_s"] < 1.3, rig.line
+
+
+@pytest.mark.parametrize("part", range(8))
+def test_no_run_keys_again_after_a_signal_at_any_frame(rig, part):
+    """One run for each frame from the first key-up to after the second, a signal at that frame; and a second signal 7 frames on."""
+    import shutil
+    skip = ("kw", "run", "dir", "station", "dec", "got")
+    base = {k: dict(v) if isinstance(v, dict) else v for k, v in rig.__dict__.items() if k not in skip}
+
+    def one(k):
+        rig.__dict__.pop("write", None)
+        rig.__dict__.update({a: dict(v) if isinstance(v, dict) else v for a, v in base.items()})
+        rig.got, rig.dec, rig.rows, rig.at = [], M.rx.Decoder(), set(), []
+        rig.t = 1000.0 + 4000 * (k or 0)
+        for d in (rig.dir, rig.dir.parent / "keys"):
+            shutil.rmtree(d, ignore_errors=True)
+        n, hit, seen, real = [0], [], [], rig.write
+
+        def write(data):
+            n[0] += 1
+            seen.append(rig.keyups)
+            if k and n[0] in (k, k + 7):
+                hit.append(rig.keyups + (rig.on is None and rig.plan is not None))     # a key-up the radio already has
+                os.kill(os.getpid(), signal.SIGINT if n[0] == k else signal.SIGTERM)
+            return real(data)
+        rig.write = write
+        return air(rig), hit, seen
+    code, _, seen = one(None)
+    assert code == 0 and rig.keyups == 7
+    first, second = seen.index(6), seen.index(7)
+    near = [*range(first - 12, first + 6), *range(first + 60, first + 260, 2), *range(second - 40, second + 10), *range(len(seen) - 40, len(seen) - 7)]
+    ks = sorted({*near, *range(first, len(seen), 97)})
+    bad = []
+    for k in ks[part::8]:
+        code, hit, _ = one(k)
+        if not hit or rig.keyups > hit[0] or not stopped(rig, code, rig.keyups):
+            bad.append((k - first, code, rig.keyups - 5, hit, rig.on, rig.items[TXLOCK], rig.line.strip()[:120]))
+    assert not bad, (len(bad), len(ks[part::8]), bad[:6])
+
+
+def test_no_file_is_opened_while_keyed(rig, monkeypatch):
+    monkeypatch.delitem(sys.modules, "steplimit", raising=False)
+    opened, live = [], [True]
+
+    def hook(ev, args):
+        if live[0] and ev == "open" and (rig.on is not None or rig.plan is not None):
+            opened.append(str(args[0]))
+    sys.addaudithook(hook)
+    code = rig.run("rtty")
+    live[0] = False
+    assert code == 0 and not opened, opened
