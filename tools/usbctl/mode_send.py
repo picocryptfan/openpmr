@@ -63,6 +63,8 @@ OLIVIA_PAIRS = ((4, 125), (4, 250), (8, 250), (8, 500), (16, 500), (16, 1000), (
 CAPS = {"text": 1 << 12, "ft8": 1 << 14, "packet": 1 << 15, "js8": 1 << 18, "sstv": 1 << 26}
 
 PA_MAX_C, SUPPLY_MIN_MV, SWR_MAX = 50.0, 11500, 3.0
+OWN_FLAGS = 0x49                 # STATE flags this run's own steps change: 1 transmitting, 8 TX lock on, 0x40 the watts are a guess there. The
+                                 # rest (2 split, 4 VFO B, 16 region lock) are a hand's; TX lock itself is read by its own row
 SWR_MIN_MW = 80                  # under this forward power the radio's SWR is a filler, 1.0 or the last one (meters.h
                                  # METERS_SWR_FWD_MIN_W): not a reading
 AIR_SWR_S = 1.0                  # --air: an SWR is read this soon after the key-up, or it stops
@@ -679,7 +681,7 @@ class Sender:
         ups = w[1] - self.n0
         if ups < 0:
             raise Stop("the radio restarted", touched=True)
-        same = {k: st[k] for k in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": st["flags"] & ~1}
+        same = {k: st[k] for k in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": st["flags"] & ~OWN_FLAGS}
         if same != self.base:
             raise Stop("changed at the radio: " + ", ".join(k for k in same if same[k] != self.base[k]), touched=True)
         if (keyed or ups) and not self.hot:
@@ -950,7 +952,7 @@ class Sender:
         self.base, self.wary = None, False
         self.read()
         self.n0 = self.w[1]
-        self.base = {x: self.st[x] for x in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": self.st["flags"] & ~1}
+        self.base = {x: self.st[x] for x in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": self.st["flags"] & ~OWN_FLAGS}
         self.wary = True
 
     def radio_station(self):

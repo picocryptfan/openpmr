@@ -143,7 +143,7 @@ class Radio:
                         self.side_rule, self.items[M.MODE_ITEM] = False, 0
                 self.step = p[-1]
                 self.set_step()
-            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, 1, self.flags | (self.on is not None), 2700, 0, self.step_use()), seq)
+            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, 1, self.flags | (self.on is not None) | 8 * bool(self.items.get(U.ITEM + 169)), 2700, 0, self.step_use()), seq)
         elif m == U.DIAG_GET:
             w = [0] * 22
             w[0], w[1], w[2], w[3] = U.TXL_MAGIC, self.keyups, self.hz, int((self.t - self.on) * 1000) if self.on else 100
