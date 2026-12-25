@@ -26,7 +26,7 @@
   // so the transmit button shows it), apart (its source's own stop doesn't end it), off (the message that stops it),
   // target (text's) }, or null for anything else. opts.start names a start the message alone doesn't tell (settings.js, a
   // beacon switched on): brief, as nothing follows it but its answer.
-  const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia' };
+  const TEXT_IDS = { 1: 'cw', 2: 'text', 3: 'text', 4: 'olivia', 5: 'hell' };
   function startOf(type, f) {
     if (type === T.FT8_SEND && f.action !== O.Ft8Send.STOP) return { id: 'ft8', shown: true, off: { action: 0, parity: f.parity, hz: f.hz, text: '' } };
     if (type === T.JS8_SEND && f.action === 4) return f.value ? { id: 'js8', shown: false, apart: true } : null;   // automatic replies
@@ -34,6 +34,7 @@
     if (type === T.TEXT_SEND && (f.text || f.flags & O.TS.NOW)) return { id: TEXT_IDS[f.target], shown: !!(f.flags & O.TS.NOW), target: f.target, off: { target: f.target, flags: O.TS.CLEAR, text: '' } };
     if (isCallKey(type, f)) return { id: 'key', shown: false, apart: true };
     if (type === T.SSTV_SEND && f.action !== 0) return { id: 'sstv', shown: true, off: { action: 0, mode: 0 } };
+    if (type === T.WSPR_CTL && f.action !== 0) return { id: 'wspr', shown: true, off: { action: 0, every: 0, hours: 0, dw: 0, tone: 0 } };
     return null;
   }
   // A press or hold of the front panel's 1 to 8 sends that slot on the radio's A-CALL screen. The page can't see which
@@ -50,6 +51,7 @@
     if (type === T.FT8_SEND || type === T.SSTV_SEND || type === T.JS8_SEND) {
       return f.action !== 0 ? null : type === T.FT8_SEND ? 'ft8' : type === T.JS8_SEND ? 'js8' : 'sstv';
     }
+    if (type === T.WSPR_CTL) return f.action === 0 ? 'wspr' : null;
     return type === T.TEXT_SEND && f.flags === O.TS.CLEAR && !f.text ? TEXT_IDS[f.target] : null;
   }
 
@@ -298,6 +300,7 @@
         case T.HOP_STATE: this.hop = f; this.emit('hop', f); break;
         case T.NOISE_STATE: this.noise = f; this.emit('noise', f); break;
         case T.SCAN_STATE: this.scan = f; this.emit('scan', f); break;   // ctl-scan
+        case T.WSPR_STATE: this.wspr = f; this.emit('wspr', f); break;   // wspr-send-3
         case T.SAT_STATE: this.sat = f; this.emit('sat', f); break;
         case T.TEXT: this.emit('text', f); break;
         case T.AUDIO: this.emit('audio', f); break;
@@ -367,7 +370,7 @@
     // text clears end any link's text, the CW beacon and A-CALL's run (3 is RTTY too). Never a key-up. True when one went.
     stopAny() {
       let sent = !!this.pttStop();
-      if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
+      if (this.connected && this.has(O.Cap.TEXT_SEND)) for (const target of this.has2(O.Cap2.HELL) ? [1, 3, 4, 5] : [1, 3, 4]) sent = this.send(T.TEXT_SEND, { target, flags: O.TS.CLEAR, text: '' }) >= 0 || sent;
       return sent;
     }
     // A key 1 to 8 went to the radio and may have started an A-CALL slot no TX_STATE shows yet: until 1 s after its answer

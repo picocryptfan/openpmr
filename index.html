@@ -41,6 +41,15 @@ button { background: var(--panel); border: 1px solid var(--line); border-radius:
 button:hover:not(:disabled) { border-color: var(--muted); }
 button.main { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
 button:disabled, select:disabled, input:disabled { opacity: 0.45; cursor: not-allowed; }
+/* the page's own question (ask.js): long words scroll, the buttons stay in sight */
+#question { box-sizing: border-box; width: min(34rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem); padding: var(--s3); background: var(--paper); color: var(--ink); border: 1px solid var(--muted); border-radius: 4px; }
+#question[open] { display: flex; flex-direction: column; gap: var(--s2); }
+#question::backdrop { background: rgba(0, 0, 0, 0.5); }
+#question h2 { margin: 0; font-size: 1.125rem; overflow-wrap: anywhere; }
+#ask-words { margin: 0; min-height: 3rem; overflow-y: auto; overflow-wrap: anywhere; }
+#ask-buttons { display: flex; flex-wrap: wrap; gap: var(--s2); justify-content: flex-end; }
+#ask-yes { display: contents; }
+#question button { min-height: 44px; overflow-wrap: anywhere; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
 select, input { background: var(--paper); border: 1px solid var(--line); border-radius: 4px; padding: var(--s2); min-height: 40px; }
 .notice { margin: var(--s4) 0 0; padding: var(--s3) var(--s4); border-left: 4px solid var(--accent); background: var(--panel); }
@@ -183,6 +192,29 @@ table.chans tr.changed td:first-child { box-shadow: inset 4px 0 0 var(--accent);
 #ch-plan ul { max-height: 16rem; overflow: auto; }
 .hide { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 #ch-errors li { color: var(--tx); }
+#ch-world { border: 1px solid var(--line); padding: var(--s3); margin-top: var(--s2); }
+#ch-world .row { display: flex; flex-wrap: wrap; gap: var(--s2); }
+#ch-world h3, #ch-world h4 { font-size: 1rem; margin: var(--s3) 0 var(--s1); font-weight: 650; }
+#ch-world h4 { font-size: 0.9rem; }
+#ch-world button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 650; }
+#ch-world ul { list-style: none; margin: 0; padding: 0; }
+#ch-world .w-area { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); margin-top: var(--s4); border-bottom: 2px solid var(--line); }
+#ch-world .w-area small { font-weight: 400; color: var(--muted); }
+.view:has(#ch-world:not([hidden])) { overflow: visible; }   /* or .view holds the sticky foot, not the column that scrolls */
+#ch-world .w-tick { display: inline-flex; margin: 0; width: auto; gap: var(--s2); align-items: center; min-height: 44px; min-width: 0; cursor: pointer; }
+#ch-world .w-tick input { flex: none; width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--accent); }
+.w-list { border-bottom: 1px solid var(--line); padding: var(--s1) 0 var(--s2); }
+.w-head { display: flex; justify-content: space-between; align-items: center; gap: var(--s2); }
+.w-head button { flex: none; font-variant-numeric: tabular-nums; font-size: 0.9rem; min-width: 8rem; min-height: 44px; }
+.w-about { color: var(--muted); font-size: 0.9rem; margin: 0; }
+#ch-world .w-list > .w-about { padding-left: calc(20px + var(--s2)); }
+#ch-world .w-rows { max-height: 24rem; overflow: auto; margin: var(--s1) 0 0 calc(20px + var(--s2)); }
+.w-rows li { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--s3); font-variant-numeric: tabular-nums; }
+#ch-world .w-rows .w-tick { min-width: 11rem; white-space: pre; }
+#ch-world .w-foot { position: sticky; bottom: calc(-1 * var(--s6)); z-index: 1; background: var(--paper); border-top: 1px solid var(--line); padding: var(--s2) 0; margin-top: var(--s3); }
+.w-foot p { margin: 0 0 var(--s2); }
+@media (min-width: 40.0625rem) { #ch-world .w-rows li { flex-wrap: nowrap; } #ch-world .w-rows .w-tick { flex: 0 0 13rem; } }
+@media (max-width: 40rem) { #ch-world .w-foot { bottom: calc(-1 * var(--s4)); } #ch-world .w-rows .w-about { flex-basis: 100%; margin: calc(-1 * var(--s2)) 0 var(--s1); } }
 footer { color: var(--muted); font-size: 0.85rem; border-top: 1px solid var(--line); padding-top: var(--s3); }
 [hidden] { display: none !important; }
 .nbems-fields label { display: block; margin: var(--s1) 0; } .nbems-fields textarea { width: 100%; } .nbems-msg dd { white-space: pre-wrap; }
@@ -705,6 +737,18 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   .js8-in > .js8-pair { grid-area: pair; } #js8-text { grid-area: text; } .js8-in > .js8-go { grid-area: go; } .js8-in > .js8-quick { grid-area: quick; align-content: start; }
   .js8-in > .js8-opts { grid-area: opts; } #js8-tx { grid-area: tx; } .js8-in > .js8-note:last-child { grid-area: note; }
 }
+/* app-small: the WSPR beacon view. The rows are the views' own (nav-polish). */
+.wspr-now { margin: var(--s3) 0; padding: var(--s2) var(--s3); background: var(--panel); border: 1px solid var(--line); }
+.wspr-now p { margin: var(--s1) 0; }
+#wspr-run { font: 600 1.125rem var(--mono); } #wspr-run.on { color: var(--tx); }
+#wspr-call, #wspr-grid { text-transform: uppercase; font-family: var(--mono); }
+#wspr h3 { font-size: 1rem; margin: var(--s4) 0 var(--s1); }
+#wspr p:empty { display: none; }
+/* app-small: the Receive panel's sliders, one to a row: the name, the control across the row, its value */
+#rxctl .lab, #rxa .lab { display: grid; grid-template-columns: 6rem minmax(0, 1fr) 4rem; align-items: center; column-gap: var(--s3); margin: var(--s2) 0; max-width: 36rem; }
+#rxctl .lab > input, #rxa .lab > input { width: 100%; min-width: 0; margin: 0; }
+#rxctl .lab > select { justify-self: start; }
+#rxctl .lab > output, #rxa .lab > output { text-align: right; font-family: var(--mono); white-space: nowrap; }
 /* dash-text: the Text modes dashboard (docs/app-dashboard.md § 4, "Text"): RTTY, PSK, Olivia, Contestia, NBEMS, NavTex,
    DSC, Hell and APRS on one page with a mode switch. A radio line, the switch, the decoder's state, the mode's pane
    (today's sections, ids unchanged: the text newest at the foot and its send line; APRS adds the station list), the
@@ -727,6 +771,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 #txt[data-mode=rtty] #kbd, #txt[data-mode=psk] #kbd, #txt[data-mode=olivia] #olivia, #txt[data-mode=contestia] #olivia,
 #txt[data-mode=nbems] #nbems, #txt[data-mode=navtex] #dec, #txt[data-mode=dsc] #dec, #txt[data-mode=hell] #dec, #txt[data-mode=aprs] #dec { display: flex; }
 #txt .txt-pane[hidden] { display: none !important; }
+#txt:not([data-mode=hell]) #hell-tx { display: none; }
 #txt[data-mode=rtty] #kbd-psk, #txt[data-mode=psk] #kbd-rtty { display: none; }
 #txt .txt-pane p, #txt .txt-pane form, #txt .txt-pane fieldset { margin: 0; }
 #kbd-rtty, #kbd-psk, #olivia-rx, #txt #dec-list { flex: 1 1 0; min-height: 4rem; max-height: none; overflow-y: auto; margin: 0;
@@ -909,6 +954,8 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   <div id="sheet-power" class="sheet" role="group" aria-label="Power">
     <p class="sheet-head">Power</p>
     <label class="lab"><span id="power-label">Power, W</span> <input id="power" type="number" min="0.1" max="20" step="0.5" disabled></label>
+    <p id="power-note" class="hint" role="status" hidden></p>
+    <p id="power-low" class="hint" role="status" hidden></p>
   </div>
   <div class="strip-meters" role="group" aria-label="Meters">
     <div class="m sig"><span>Signal</span><b id="m-sig">&ndash;</b><meter id="m-bar" min="0" max="100" value="0" aria-label="Signal"></meter></div>
@@ -1270,6 +1317,39 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </section>
 </div>
 
+<div class="view" data-view="digital/wspr" hidden>
+<section id="wspr" aria-label="WSPR beacon" hidden>
+  <h2>WSPR beacon</h2>
+  <p class="hint">The radio sends your call sign, grid and power by itself. Stations that hear it report it.</p>
+  <div class="wspr-now" role="group" aria-label="The beacon now">
+    <p id="wspr-run"></p>
+    <p id="wspr-plan"></p>
+    <p id="wspr-last" class="hint"></p>
+  </div>
+  <div class="row wspr-acts">
+    <button id="wspr-start" class="main" type="button" disabled>Start beacons</button>
+    <button id="wspr-one" type="button" disabled>Send one</button>
+    <button id="wspr-stop" type="button" disabled>Stop</button>
+  </div>
+  <p id="wspr-why" role="status" aria-live="polite"></p>
+  <p id="wspr-msg" role="status" aria-live="polite"></p>
+  <h3>What to send</h3>
+  <label>Power <select id="wspr-power" disabled></select></label>
+  <p id="wspr-gives" class="hint"></p>
+  <label>How often <select id="wspr-every" disabled></select></label>
+  <label>For <select id="wspr-hours" disabled></select></label>
+  <h3>Radio</h3>
+  <p>Dial <b id="wspr-dial" class="mono">-</b></p>
+  <label>Band <select id="wspr-band" disabled></select></label>
+  <p class="row"><button id="wspr-clock" type="button" disabled>Set clock</button> <span class="hint">WSPR needs the time within a second. The radio takes it from this device, or from GPS.</span></p>
+  <h3>Station</h3>
+  <p id="wspr-station" role="status" aria-live="polite"></p>
+  <label>Call sign <input id="wspr-call" maxlength="11" autocomplete="off" spellcheck="false"></label>
+  <label>Grid <input id="wspr-grid" maxlength="4" autocomplete="off" spellcheck="false"></label>
+  <p class="row"><button id="wspr-save" type="button" disabled>Save station</button> <span class="hint">FT8, FT4 and JS8 use the same one.</span></p>
+</section>
+</div>
+
 <div class="view" data-view="digital/keyboard" hidden>
 <section id="txt" class="txtd" aria-label="Text modes" data-mode="rtty">
   <h2 class="txt-title">Text modes</h2>
@@ -1334,6 +1414,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
   </div>
   <p id="dec-why" role="status" aria-live="polite"></p>
   <div class="dec-list" id="dec-list"></div>
+  <div id="hell-tx">
+  <form id="hell-form" class="cw-send">
+    <input id="hell-text" autocomplete="off" spellcheck="false" maxlength="255" placeholder="Type, then Send" aria-label="Text to send in Hell" disabled>
+    <button id="hell-send" class="main" type="submit" disabled>Send</button>
+  </form>
+  <p id="hell-air" class="hint" aria-live="polite"></p>
+  <p>Sent: <span id="hell-out" class="mono"></span><span id="hell-pending" class="hint"></span></p>
+  <p id="hell-why" class="hint" role="status" aria-live="polite">Send keys the radio with the text. Letters go out as capitals, without accents. Sending needs control.</p>
+  </div>
   <div class="dec-aprs">
   <h3>APRS stations heard</h3>
   <div class="row">
@@ -1442,12 +1531,27 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     <button id="ch-write" class="main" disabled>Write changes</button>
     <button id="ch-export" disabled>Export CSV</button>
     <button id="ch-chirp" disabled>Export for CHIRP</button>
+    <button type="button" id="ch-world-open" aria-expanded="false" aria-controls="ch-world">Channels by region</button>
     <label class="button-like">Import CSV <input id="ch-import" type="file" accept=".csv,text/csv" disabled></label>
     <label class="button-like">Import repeater list <input id="ch-rep-file" type="file" accept=".json,.geojson,.csv,application/json,text/csv"></label>
     <button id="ch-backup" disabled>Back up</button>
     <label class="button-like">Restore <input id="ch-restore" type="file" accept=".json,application/json" disabled></label>
   </div>
   <p id="ch-why" role="status" aria-live="polite">Channels show here once you read them. Writing needs control.</p>
+  <div id="ch-world" hidden>
+    <div class="row" role="group" aria-label="Group the lists">
+      <button type="button" id="ch-world-region" aria-pressed="true">By region</button>
+      <button type="button" id="ch-world-type" aria-pressed="false">By type</button>
+    </div>
+    <div id="ch-world-where"><h3 id="ch-world-ask">Where will you use the radio?</h3><div id="ch-world-areas" class="row" role="group" aria-labelledby="ch-world-ask"></div></div>
+    <p><label for="ch-world-find">Find by name or MHz</label> <input id="ch-world-find" type="search" autocomplete="off" placeholder="156.8"></p>
+    <div id="ch-world-lists"></div>
+    <div class="w-foot">
+      <p id="ch-world-count" role="status" aria-live="polite"></p>
+      <button type="button" id="ch-world-add" class="main" disabled>Add to empty places</button>
+      <button type="button" id="ch-world-none" disabled>Untick all</button>
+    </div>
+  </div>
   <div id="ch-rep" hidden>
     <p id="ch-rep-what"></p>
     <div class="row">
@@ -1733,7 +1837,15 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
     </div>
     <details id="upd-stock">
       <summary>Go back to the stock firmware</summary>
-      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model. Back up first (step 1): that backup is OpenPMR as it is now. A file that reaches past sector 9, such as the PMR-171 V3.7.7 file, can't be written this way: use the USB stick. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">Pick the maker's update file for this radio (FW-NEW.bin), or a whole 2 MB flash read made with an ST-Link. The page writes it only if it knows the file as the stock firmware for this model: for the PMR-171, V3.7.2, V3.7.6 and V3.7.7. Only this button writes a stock file the page knows; other ways refuse it.</p>
+      <p class="hint">What stays: the stock's own channels, settings and calibration, as they were. OpenPMR's channels, settings and keys stay on the radio unless you tick the box below. Whether a stock version writes over them isn't known, so save them to files first. Someone with a debug probe can read them, the keys too, so tick it before you sell or lend the radio.</p>
+      <p class="hint">Take the version your radio had before OpenPMR. One owner's radio lost VHF/UHF power and saved settings after moving between stock versions.</p>
+      <p class="hint">V3.7.7 is a bigger file: on a radio that still keeps OpenPMR's settings in their older place it erases the settings and keys even with the box off. The page says so before it writes.</p>
+      <p><label><input id="upd-stock-erase" type="checkbox" autocomplete="off"> Also erase OpenPMR's channels, settings and keys</label></p>
+      <p class="hint">If the power goes during the erase, OpenPMR may start with old settings and keys from an earlier version, the TX lock as it was then too. Pick the stock file again to finish the erase.</p>
+      <p class="hint">Save to files first what you want again. The backup in step 1 is OpenPMR's firmware, not your channels. Crypt keys aren't in either file: note them yourself.</p>
+      <p class="row"><button id="upd-stock-ch" type="button">Save my channels</button> <button id="upd-stock-set" type="button">Save my settings</button></p>
+      <p class="hint">The radio then asks on its own screen, and only a yes there starts it. Keep the cable in and the battery charged until it's done. If it's cut off part-way, connect again and press "Continue the update". If the radio won't start, the USB stick with the same file brings it back.</p>
       <p><input id="upd-stock-file" type="file" accept=".bin"></p>
       <p id="upd-stock-why" role="status" aria-live="polite"></p>
       <p><button id="upd-stock-write" type="button" disabled>Write the stock firmware</button></p>
@@ -1831,12 +1943,20 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 </div>
 <nav id="nav-bar" class="bar" aria-label="Groups"></nav>
 </main>
+<dialog id="question" role="alertdialog" aria-labelledby="ask-title" aria-describedby="ask-words">
+  <h2 id="ask-title"></h2>
+  <p id="ask-words"></p>
+  <div id="ask-buttons"><button type="button" id="ask-no" class="main">Cancel</button><span id="ask-yes"></span></div>
+</dialog>
+<script src="ask.js"></script>
 <script src="oproto.js"></script>
 <script src="link.js"></script>
 <script src="relink.js"></script>
 <script src="memories.js"></script>
 <script src="channels.js"></script>
 <script src="repeaters.js"></script>
+<script src="world-channels.js"></script>
+<script src="world.js"></script>
 <script src="settings.js"></script>
 <script src="cw.js"></script>
 <script src="ft8.js"></script>
@@ -1851,6 +1971,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="screen.js"></script>
 <script src="face.js"></script>
 <script src="settings-table.js"></script>
+<script src="wspr.js"></script>
 <script src="demo.js"></script>
 <script src="txstop.js"></script>
 <script src="vfo.js"></script>
@@ -1872,6 +1993,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="rxaudio-ui.js"></script>
 <script src="scan.js"></script>
 <script src="scan-ui.js"></script>
+<script src="wspr-ui.js"></script>
 <script src="olivia.js"></script>
 <script src="olivia-ui.js"></script>
 <script src="text-ui.js"></script>
@@ -1890,6 +2012,7 @@ body[data-side="off"] { --side-w: 0px; --side-n: 0px; }
 <script src="log-ui.js"></script>
 <script src="contest-ui.js"></script>
 <script src="repeaters-ui.js"></script>
+<script src="world-ui.js"></script>
 <script src="fwimage.js"></script>
 <script src="serial-update.js"></script>
 <script src="stockimage.js"></script>

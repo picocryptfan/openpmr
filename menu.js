@@ -109,7 +109,7 @@
     });
     // In the capture phase, so a key the map takes never reaches app.js's tuning keys or strip.js's Esc.
     win.addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !wide()) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !wide()) return;   // used already: an open question's Esc (ask.js)
       const t = e.target || {}, tag = t.tagName, s = strip();
       const a = keyAction(e.key, { menu: !pop.hidden, popup: !!(s && s.open()), keyed: !!ptt && ptt.getAttribute('aria-pressed') === 'true',
         field: ['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || !!t.isContentEditable, control: ['BUTTON', 'A', 'SUMMARY'].includes(tag), current: current() });

@@ -279,6 +279,42 @@
       return '';
     }
   }
+  // Feld Hell's send box (TEXT_SEND target 5; a radio with Cap2.HELL), by the same rules: a send takes its text whole.
+  // TextSend keeps targets 2 and 3, so target 5's states go to it as 2.
+  const HELL_TARGET = 5, HELL_ROOM = 255;
+  class HellSend extends TextSend {
+    get mode() { return this.live[2] ? HELL_TARGET : 0; }
+    get onAir() { return this.mode === HELL_TARGET && (this.queued > 0 || this.ending); }
+    state(f) { return !!f && f.target === HELL_TARGET && super.state(Object.assign({}, f, { target: 2 })); }
+    add(target, text) { if (target === HELL_TARGET) super.add(2, text); }
+    why(o) {
+      if (!o || !o.connected) return 'Not connected.';
+      if (!o.textSend) return "This radio's firmware can't send Hell.";
+      if (!o.control) return 'Ask for control first: sending Hell transmits.';
+      if (!this.mode) return 'Set Decoder to Hell, in USB or LSB with the digital TX source, to send.';
+      return '';
+    }
+    busy() { return this.onAir ? 'Busy: a send is on air, and Hell takes its text whole. Wait for it to end, or Stop it.' : ''; }
+  }
+  // the text as the radio sends it (hell_text in firmware/hell/hell.c): an accented letter as its plain one, any other
+  // character outside ASCII as one blank, so what is counted and echoed here is what goes out
+  const HELL_PLAIN = { 'Ø': 'O', 'ø': 'o', 'Ł': 'L', 'ł': 'l', 'Đ': 'D', 'đ': 'd', 'Ð': 'D', 'ð': 'd', 'Ħ': 'H', 'ħ': 'h', 'Ŧ': 'T', 'ŧ': 't', 'ı': 'i' };
+  function hellText(text) {
+    let out = '';
+    for (const c of String(text)) {
+      if (/[\u0300-\u036f]/.test(c)) continue;
+      const p = /[\u00c0-\u024f\u1e00-\u1eff]/.test(c) ? HELL_PLAIN[c] || c.normalize('NFD')[0] : c;
+      out += /[ -~]/.test(p) ? p : ' ';
+    }
+    return out;
+  }
+  // seconds on air: 2.5 characters a second, with the three dots before the text and three and a space after it
+  const hellTime = chars => (chars > 0 ? (chars + 7) / 2.5 : 0);
+  function hellError(code) {
+    if (code === O.Err.BUSY) return 'Busy: a send is on air (Hell takes its text whole), a PTT is held or TX is up for something else, FT8, JS8 or a picture is waiting to send, or another link is sending. Wait for receive, then Send.';
+    if (code === O.Err.TX_REFUSED) return 'The radio refused: the decoder is not Hell in USB or LSB with the digital TX source, or Crypt, TX lock or the TX range stops it here.';
+    return textSendError(code, HELL_TARGET);
+  }
   // what an ERROR answer to TEXT_SEND means here
   function textSendError(code, target) {
     const m = TEXT_SOURCE[target] || 'this mode';
@@ -315,7 +351,7 @@
     clear() { this.list = []; this.navtex = this.hell = null; }
   }
 
-  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
+  const api = { DECODER_LABEL, decoderItem, DECODERS, DSC_FORMATS, DSC_CATEGORIES, getDecoder, setDecoder, parse, position, dscFields, navtexHeader, Records, TEXT_SOURCE, TextLog, TextSend, textSendError, SEND_ROOM, HELL_TARGET, HELL_ROOM, HellSend, hellText, hellTime, hellError, ax25Ui, aprsPosition, packet, micE, aprsComment, gridLatLon, distBearing, Stations };
   root.OprotoDecoders = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

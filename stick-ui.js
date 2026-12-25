@@ -44,9 +44,14 @@
   }
 
   // layout-11: a file over sectors 10-11 may erase an older release's settings, and the stick can't look
-  function sure() {
+  async function sure() {
     const fw = chosen(), ask = fw ? window.PmrImage.stickAsk(fw.img) : '';
-    return !ask || window.confirm(ask);
+    if (!ask) return true;
+    const about = () => { const f = chosen(); return [f, f && f.img, picked, busy]; }, was = about();
+    if (!(await window.pmrAsk(ask, 'Make the stick'))) return false;
+    if (window.pmrAsk.same(was, about())) return true;
+    say('Not written: the firmware or the drive picked changed while the question was open. Look at both, then press the button again.');
+    return false;
   }
 
   async function write(format) {
@@ -66,19 +71,19 @@
   }
 
   $('stick-look').addEventListener('click', look);
-  $('stick-write').addEventListener('click', () => {
+  $('stick-write').addEventListener('click', async () => {
     if (!picked || busy) return;
     const o = S.offer(picked);
     if (o.action === 'format') {
       // the app re-checks the drive and asks in its own dialog; only its Erase click gives the format's token
       if (!chosen()) { say('No firmware chosen: pick one under "Firmware to write".'); return; }
-      if (!sure()) return;
+      if (!(await sure())) return;
       busy = true; token = null; buttons(false);
       say(S.confirmText(picked) + ' Answer in the window the app opened.');
       t.invoke('stick_confirm', { key: picked.key }).then(tk => {
         token = tk; busy = false; write(true);
       }, e => { busy = false; say(String(e)); buttons(false); });
     }
-    else if (o.action === 'write' && sure()) write(false);
+    else if (o.action === 'write' && await sure()) write(false);
   });
 })();

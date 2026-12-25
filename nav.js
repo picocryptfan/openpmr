@@ -17,6 +17,8 @@
     { id: 'digital', name: 'Digital', views: [
       { id: 'ft8', name: 'FT8 and FT4', sections: ['ft8'] },
       { id: 'js8', name: 'JS8', sections: ['js8'] },
+      { id: 'wspr', name: 'WSPR', sections: ['wspr'],   // none: said in place of the general line when no section shows
+        none: 'This radio’s firmware can’t send WSPR beacons for the app: it is an older version, or a receive-only one.' },
       { id: 'keyboard', name: 'Text modes', sections: ['txt', 'kbd', 'nbems', 'olivia', 'dec'] },   // dash-text: one dashboard
       { id: 'pictures', name: 'Pictures', sections: ['pic', 'sstv', 'wefax'] }] },
     { id: 'channels', name: 'Channels and memories', views: [
@@ -56,7 +58,7 @@
   const SCREEN_VIEWS = DASH_TABS.map(t => t.addr).concat(['operate/panel', 'digital/decoders']);
 
   const VIEWS = [];
-  for (const g of GROUPS) for (const v of g.views) VIEWS.push({ addr: g.id + '/' + v.id, group: g.id, name: v.name, sections: v.sections });
+  for (const g of GROUPS) for (const v of g.views) VIEWS.push(Object.assign({ addr: g.id + '/' + v.id, group: g.id, name: v.name, sections: v.sections }, v.none ? { none: v.none } : {}));
   const byAddr = new Map(VIEWS.map(v => [v.addr, v]));
 
   // An address ("#digital/ft8", "digital/ft8") -> the view's address, or null when no view has it.
@@ -120,7 +122,7 @@
         const v = view(p.dataset.view), all = v ? v.sections.map($).filter(Boolean) : [];
         const none = all.length > 0 && all.every(s => s.hidden), e = empty.get(p);
         if (e.hidden !== !none) e.hidden = !none;   // a set of the same value is still a mutation: no loop
-        if (none) e.textContent = connected() ? 'This radio’s firmware doesn’t report this feature.'
+        if (none) e.textContent = connected() ? v.none || 'This radio’s firmware doesn’t report this feature.'
           : 'Nothing to show until a radio is connected. Connect radio, or Try the demo.';
       }
     }
