@@ -223,12 +223,12 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     /* vu-exp2: TUNE and the paddle keep the last key-up's source (no ts+0x1c write, keyup-exp-3) */
     const uint8_t src = txsw_source_last(&last_src, (txsw_by_t)by, Board_PttDahLinePressed() ? 1 : 0, cw);
     const unsigned n = txsw_latch_key(&latch, txsw_key_path_x(row(), latch.check_hz, src, exp2_code(latch.check_hz), ops));
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    vub_limit = vub_key_ms(pmr171_board.model, pmr171_board.a, latch.key_hz);   /* before guard_keyed: SysTick reads both */
+    vub_keyed = latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU;
+#endif
     if (latch.keyed)
     {
-#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-        vub_limit = vub_key_ms(pmr171_board.model, pmr171_board.a, latch.key_hz);
-        vub_keyed = txsw_band(row(), latch.key_hz) == TXSW_VU;
-#endif
         guard_keyed = 1u;
         Pmr171Fault_WdgKeyed(1);        /* the IWDG at about 1.25 s while keyed: a priority-0 hang (issue #152) */
         Pmr171Fault_KeyedMark(1);       /* kept by a reset: VOX then stays locked until it is turned off */

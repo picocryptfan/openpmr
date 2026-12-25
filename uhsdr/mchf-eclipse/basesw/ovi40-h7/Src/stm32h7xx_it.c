@@ -195,6 +195,9 @@ void Pmr171Hop_Tick1ms(void);
 #endif
 #if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD)
 int Pmr171TxSwitch_Keyed(void);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+void Pmr171VuBench_Tick(void);
+#endif
 void Pmr171Tuner_OutTick1ms(void);
 /* the body of SysTick_Handler, whose entry (below) passes it the stacked frame; used: only that asm calls it */
 __attribute__((used)) void Pmr171_SysTickC(const uint32_t *frame)
