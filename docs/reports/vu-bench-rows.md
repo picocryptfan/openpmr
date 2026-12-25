@@ -1,8 +1,10 @@
 # V/UHF bench rows (25 Dec 2026)
 
-**Build it from commit 9f549835f of branch `vu-bench`: `tools/build-uhsdr.sh firmware-pmr171-vubench`. Our own build of it has sha256 `e51729c8d7a8d25a8ca49fb737f0b17aa186c9e4bbe7731059e892021b94fee5`. Use no other commit.** The TX review said yes once its five mends were in; they are. The report is `vu-bench.md` beside this file.
+**For rows 7 on, build it from commit 2331c2eec of branch `vu-bench`: `tools/build-uhsdr.sh firmware-pmr171-vubench`.** No image of it has been built yet, so there is no sha256 to compare. **The TX review covered 9f549835f and not what came after it. Key nothing with the new image until a review has read 3e713ef63 and 2331c2eec.** Rows 1 to 4 and 6 were passed on 25 Dec 2026 with the image of 9f549835f, sha256 `e51729c8d7a8d25a8ca49fb737f0b17aa186c9e4bbe7731059e892021b94fee5`. The report is `vu-bench.md` beside this file.
 
-**2 m may give about 11 W with `ch1_shift` at 0, the stock's own values: the stock gave 11.4 W at every setting. Every start puts `ch1_shift` at 2, a quarter on channel 1. The watts at 2 and 1 are not known.**
+New in this image: two bytes in `pmr171_vub_knobs` that only lower the drive, the watts and counts at the highest SWR in the key-up's record, and no more false SWR from a reflected detector at rest. `pa_level` and `ch1_shift` work as before.
+
+**2 m gives 10 to 11 W with the two new bytes at rest, whatever `ch1_shift` is (row 2). Set `ch2_pct` or `gain` before a 2 m key-up that is meant to be lower, and read it back.**
 
 For @aramder's bench only: PMR-171, board variant 2, the V/UHF port into about 40 dB and the spectrum analyzer, 12.0 V, @aramder there and saying yes to each key-up. Ham bands only: 144.010 to 147.990 and 430.010 to 449.990 MHz.
 
@@ -29,43 +31,71 @@ The image goes on by probe only. Never copy it to a stick: the tools that make a
    The three values are in the group, not here.
 
    Any other value: stop. The firmware refuses the key-up too (57).
-6. `pmr171_vub_knobs` reads FF 02 00 00. The first byte is `pa_level`, the second `ch1_shift`. Set them in receive only, with one-byte writes: a 32-bit write of `pa_level` puts `ch1_shift` at 0, the most 2 m gives. Each is taken at the next key-up and stays until it's written again or the radio restarts. `ch1_shift` works on 2 m only: 2 is the least, a written 1 or 0 gives more, anything else counts as 2. The addresses come from your own build's ELF: `pmr171_vub_knobs`, `pmr171_vub_check`, `pmr171_vub_timer`.
+6. `pmr171_vub_knobs` reads FF 02 64 FF. Set its bytes in receive only, with one-byte writes: a 32-bit write changes all four. Each is taken at the next key-up and stays until it's written again or the radio restarts. The addresses come from your own build's ELF: `pmr171_vub_knobs`, `pmr171_vub_check`, `pmr171_vub_timer`, `pmr171_txlast`.
+
+   | Byte | Name | At a start | What it does |
+   |---|---|---|---|
+   | 0 | `pa_level` | FF | as before: 1 to 7 raises the BK4819's level from 0, never past the unit's own; anything else is 0 |
+   | 1 | `ch1_shift` | 02 | as before, 2 m only: 2 is a quarter on channel 1, 1 a half, 0 all of it; anything else counts as 2 |
+   | 2 | `ch2_pct` | 64 (100 %) | channel 2 as a percentage of the unit's own value, 0 to 100, rounded down. Both bands |
+   | 3 | `gain` | FF | the gain bits of the BK4819's register 0x36, 0 to 7, 0 the least. A number over the bits it has today (2 on this unit) changes nothing; FF leaves them alone. Both bands |
+
+   A `ch2_pct` over 100, or a `gain` that is neither 0 to 7 nor FF, refuses the V/UHF key-up with 42 ("SWR/timer/watt setting"). Taking it as 100 % would key at full power on a row meant to be low. HF looks at none of the four.
+
+   No value of the two new bytes gives a higher number on channel 2 or in 0x36 than the image of rows 1 to 6 wrote: checked for all 256 of each, on both bands. Whether a lower number always gives fewer watts is not known; rows 7 to 9 are there to find out. Each is written once in a key-up, already lowered. 0x36 goes out before the BK4819's carrier and before either DAC; channel 2 is the last write, as in the stock's order. PA9 goes high before both, as before, with the two DACs at 0.
 7. A key-up at 143.990 MHz is refused with 57, and one in USB at 146.520 with 70. Nothing on the analyzer in either.
 
 ## Before every key-up
-Read back, and go on only if all are right: the four bytes of `pmr171_vub_knobs` are the row's; in `pmr171_vub_timer`, `rest_ms` (bytes 4 to 7) is 0 and `cut` (byte 8) is 0; DOR1 and DOR2 are 0 in receive. Before row 3, write down the range too (byte 10 of `pmr171_vub_check[1]`): it says which channel 1 value to expect.
+Read back, and go on only if all are right: the four bytes of `pmr171_vub_knobs` are the row's; in `pmr171_vub_timer`, `rest_ms` (bytes 4 to 7) is 0 and `cut` (byte 8) is 0; DOR1 and DOR2 are 0 in receive.
+
+After every key-up, read 52 words from `pmr171_txlast` before the next one. Word 6 is the highest SWR times 100. Words 46, 47 and 48 are forward mW, reflected mW and the raw counts (forward in the low half, reflected in the high half) of the result that gave it. Words 49 to 51 are the same three for the last result. 10 mW forward and 1 mW reflected mean none.
 
 ## Rows, one key-up each
 For each: watts, supply amps, ADC3 inputs 1 and 2 keyed, DOR1 and DOR2 keyed, the carrier's frequency, the second and third harmonic, how long the RF lasted, and the words on the screen if it ended early.
 
-1. 70 cm, 446.000, both knobs at rest. Pass: one carrier on 446.000, off within 3 s, both DAC values as given in the group. The BK4819's level is 0 here, three under the stock's, so the watts are not known.
-2. 2 m, 146.520, `ch1_shift` 2 (read it back first), then 1, then 0. Pass each: one carrier on 146.520, off within 1 s, both DAC values as given in the group. This starts at the lowest of the three. Stop if the analyzer doesn't show the RF gone within 1.1 s of its start. Restart the radio after this row, so `ch1_shift` is 2 again. Go on to the next only if the one before was under 15 W and clean. Clean: compare the harmonics with the stock's in dBm, not dBc, since the carrier is lower here, and look over the whole span for any other signal at each step. The stock only passes through 2 and 1, it never stays there. Over 6 W, Watt protection ends it with "TX OFF: V/UHF CAP, LOWER POWER", about 0.65 s after the drive at 11 W: that is a pass too, so write down the time.
-3. 70 cm, 446.000, `pa_level` 1, 2, then 3. Pass: one carrier, and the watts written down for each. 3 is the stock's level there. It stops at the unit's own level, so a higher number changes nothing. On range 0 the stock's 6.8 W is over the 6 W cap, so the last may end early, about 1.15 s after the drive. Restart the radio after this row.
-4. Band ends, after a restart, knobs read back as FF 02 00 00: 144.010 and 147.990 with `ch1_shift` at 2, 430.010 and 449.990 with `pa_level` at FF. All four key. 144.000, 148.000, 430.000 and 450.000 are refused with 57.
-5. While keyed on 446.000, in the first 2 s, move the dial 5 kHz. Pass: the radio unkeys at once, before its 3 s. On 2 m it would unkey by itself at 1 s, which would prove nothing.
-6. Press again 10 s after a key-up. Pass: refused as busy. The press starts the 30 s over.
+### Passed on 25 Dec 2026, not to be run again
+1. **Passed.** 70 cm, 446.000, at rest: 2.18 W, one carrier, off by itself after 2.81 s. Second and third harmonic at the analyzer's floor, at most -17.5 and -18 dBm.
+2. **Passed.** 2 m, 146.520, `ch1_shift` 2, 1 and 0: 10.44, 10.79 and 11.41 W. Second harmonic -6.3, -5.9 and -5.2 dBm, third -27.4, -25.3 and -22.4. Watt protection ended each after 0.65 to 0.74 s. So channel 1 is not the control. At 2 the record had an SWR of 5.37 into a good load: the false SWR, mended in this image.
+3. **Passed.** 70 cm, 446.000, `pa_level` 1, 2 and 3: 3.95, 5.71 and 6.86 W. Second harmonic -17.1, -14.1 and -13.9 dBm, third not over the noise, about -30. Watt protection ended the last after 1.19 s.
+4. **Passed.** Band ends, at rest: 10.44 W at 144.010, 10.45 W at 147.990, 5.47 W at 430.010, 1.46 W at 449.990. 144.000, 148.000, 430.000 and 450.000 were refused.
+6. **Passed.** A second press 21.3 s after a key-up was refused as busy.
 
-What could set 2 m's watts in this image: channel 1 (row 2), the BK4819's level (already the lowest; it can only go up, and not past the unit's own, which the stock's reading puts at 0 on 2 m), and channel 2 (no knob). On the stock the power setting did not.
+### Still open
+5. While keyed on 446.000, in the first 2 s, move the dial 5 kHz by hand. Pass: the radio unkeys at once, before its 3 s. Settings sent over USB while keyed were ignored on 25 Dec, so this needs a hand on the dial. Stop if the carrier moves.
+
+### New rows, least power first
+Set only the bytes named; the others are at rest (FF 02 64 FF), and the radio restarts after each row. For rows 7 to 11, stop at a second carrier, a harmonic over the stock's by more than 3 dB in dBm, or 6 W.
+
+7. 70 cm, 446.000, `ch2_pct` 25, then 50, then 75. At 100 it gave 2.18 W (row 1). Then the same three at 430.010, where 100 gave 5.47 W. Pass: one clean carrier or none at each, and never more watts than at 100. It shows what channel 2 does while the power is low, and whether 430 MHz can go under 5.5 W. Stop if a lower number gives more watts, and wait for our answer before rows 8 to 10.
+8. 2 m, 146.520, `ch2_pct` 25. Pass: one clean carrier or none. Stop at 6 W or if Watt protection ends it, and go to row 10: channel 2 is not the control.
+9. Only if row 8 was under 6 W: 2 m, 146.520, `ch2_pct` 50, then 75. Pass: the watts rise with it, so channel 2 is the control. Stop at the first one that reaches 6 W.
+10. Only if row 8 stopped at 6 W: 2 m, 146.520, `ch2_pct` 100, `gain` 0, then 1. 2 is what it has today, 10.44 W. Pass: under 6 W, so the gain bits are the control. Stop at 6 W; if both reach it, neither is, and 2 m stays shut.
+11. The control found, five values from the least that gives a carrier up to 5 W, at 146.520, then at 144.010 and 147.990. Pass: `(count - 60) / 51` gives the analyzer's watts within 10 % at each. If not, 2 m needs a curve: write the pairs down. Stop at 5 W by the analyzer. With `gain` there may be fewer than five values.
+12. 70 cm, at rest, 449.990, 446.000, then 430.010. Pass: `(count - 60) / 30` gives the analyzer's watts within 10 % at all three. The watts are row 4's; this row is for the counts. Stop at 6 W.
+13. 70 cm, 446.000, at rest, into a known 3:1: a 3 dB pad rated for 10 W or more, its far end open, checked on a VNA at 446 MHz first. For this row and the next that pad takes the place of the load, so there is no analyzer. One key-up. Pass: the steady reflected count is well over 66, which gives its counts a watt. "VSWR-HIGH" ending it is a pass too: write down the time. Stop, and don't try more power, if the count stays at 66 or under (no SWR trip can work there, and the band stays shut), or if the supply draws over 4 A.
+14. Row 13 on 2 m at 146.520, with row 11's control at 2 W or less and the pad checked at 146 MHz. Leave it out if row 11 found nothing that low. Pass and stop as in row 13.
+
+What could set 2 m's watts in this image: channel 2 (rows 8 and 9) or the gain bits (row 10). It is not channel 1 (row 2), and the BK4819's level is already the lowest. On the stock the power setting did not.
 
 Harmonics: the stock read -47.0 dBc (second) and -64.3 (third) on 2 m, -51.7 and -69.9 on 70 cm. Those are against the stock's carrier: 11.4 W is +40.6 dBm, so -6.4 and -23.7 dBm on 2 m; on 70 cm take the stock's watts of that key-up. Write ours beside them, in dBm. Expander 2 keyed should read bit 3 on 2 m and bit 4 on 70 cm, as the stock did.
 
-Watts from the counts: (count - 60) / 30 on 70 cm, (count - 60) / 51 on 2 m. The second is from one power only, 11.4 W. The watts on the radio's screen are not right on these bands.
+Watts from the counts: (count - 60) / 30 on 70 cm, (count - 60) / 51 on 2 m. The second is from 10.4 W up only. The watts on the radio's screen now come from the same two lines, so they are as good as those are.
 
 ## Reflected power is not protected yet
-Nothing has measured the reflected detector on V/UHF, so nothing here can be trusted to trip on a bad load. Watt protection reads the forward side only, and acts about 0.65 s into 2 m's 1 s. So the load check is the only real guard: the load must be on and right before every key-up.
+Nothing has measured the reflected detector on V/UHF. The image reads it at the forward side's counts a watt, which is a stand-in, so nothing here can be trusted to trip on a bad load. Watt protection reads the forward side only, and acts about 0.65 s into 2 m's 1 s. So the load check is the only real guard: the load must be on and right before every key-up.
 
-**A false SWR trip on 70 cm** looks like this: the key-up starts well, with one clean carrier, and ends by itself about 1.25 s after the drive, with "VSWR-HIGH" on the screen, into the load you measured as good. The forward count is as in the other key-ups, and the reflected count is at or near its rest, 56 to 64. It is no fault of the radio, the load or the cable: our curve reads the forward power there as almost nothing, so the ratio comes out high. Whether this radio does it depends on its own forward trim, which we don't know. Write down both counts and the time, leave the SWR trip on, and wait until we have looked at them. A reflected count well over its rest is not this: check the load. The same words can come up on 2 m near 11 W.
+**The false SWR** of row 2 is mended here, by the same change as on the branch `vu-drive` (910bada6e), put in by hand. The rest of both detectors comes off first, and a reflected count of 66 or less reads as none. Leave the SWR trip on. If "VSWR-HIGH" still ends a key-up into the good load, read words 46 to 48. Forward under about 1000 mW with a reflected count just over 66 can be the detector's noise: at that little power a few counts make a high SWR. Write it down and go on only once we have looked. A reflected count well over 66 is not that: check the load.
 
 ## Later, once the reflected side is measured and the firmware has been reviewed again
-7. Watts and counts by step, from step 1 up, stopping at 6 W.
-8. The SWR trip and the TX timer, each made to act. How to make the SWR trip act on this bench safely is not worked out yet.
+15. Watts and counts by step, from step 1 up, stopping at 6 W.
+16. The SWR trip and the TX timer, each made to act. Row 13's pad with the trip at 2 is the plan for the first.
 
 ## Stop, and say so in the group
-- No carrier, or a carrier on another frequency.
+- No carrier, or a carrier on another frequency. Rows 7 to 10 may give no carrier at a low setting: write that down and go on.
 - "TX off: TX switching failed", then every key-up refused with "unkey failed, restart" (55): a write to the BK4819 did not go out. It can happen with nothing broken. Restart the radio, set the knobs again, and try once more; a second time, stop.
 - RF lasts past the limit, or anything is left on after the unkey. Take the supply off if RF doesn't stop.
 - Over 15 W, the supply over 5 A, or 2 m's RF still there 1.1 s after its start.
 - "CARRIER MAY STILL BE ON, TAKE THE SUPPLY OFF": the BK4819 did not take its off command for 2 s. The PA is off, and how strong the rest is at the port is not known. Take the supply off, and write down what the analyzer showed. A restart is not a way out: the BK4819 keeps its state through one until our start-up's soft reset reaches it, over the same bus whose writes just failed.
 - PA temperature 50 C or more, or the supply under 11.5 V.
-- A row's DAC values differ from the table, or a harmonic is stronger than the stock's by more than 3 dB, in dBm.
+- A row's DAC values differ from the ones in the group (channel 2: that value times `ch2_pct` over 100, rounded down), or a harmonic is stronger than the stock's by more than 3 dB, in dBm.
 - The radio restarts by itself. On any restart while keyed, watch the analyzer: if a carrier stays, take the supply off.

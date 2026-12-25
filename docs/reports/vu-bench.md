@@ -1,6 +1,6 @@
 # vu-bench: a bench-only image that may key 2 m and 70 cm
 
-Briefs: `vu-bench`, `vu-bench-2`, `vu-bench-3` and `vu-bench-4` (25 Dec 2026). Branch `vu-bench`, from `batch-12a` at `b7e8a5950`. Bench only: never merged as it is, no pull request. No radio, no key-up. **Not ready to key: the image is not built yet, and no TX review has been done.**
+Briefs: `vu-bench`, `vu-bench-2`, `vu-bench-3` and `vu-bench-4` (25 Dec 2026). Branch `vu-bench`, from `batch-12a` at `b7e8a5950`. Bench only: never merged as it is, no pull request. Jobs 1 to 4 used no radio. @aramder keyed the image of `9f549835f` on 25 Dec 2026 (`vu-bench-rows.md`). **The image with the changes of vu-bench-6 is not built and not reviewed: not ready to key.**
 
 G is `uhsdr/mchf-eclipse/drivers/pmr171/`, RM is `uhsdr/mchf-eclipse/drivers/ui/radio_management.c`.
 
@@ -29,7 +29,7 @@ From `docs/hardware-reference.md` ("TX/RX sequence") and `tx-carrier.md`, both r
 The stock's 2 m output did not follow its power setting, and ours keys 2 m with the same DAC values and the same 0x36, so about the same 11 W is likely, and not known. What the image has:
 - DAC 1: `ch1_shift` 1 or 2 halves it once or twice, on 2 m only. It is 2, a quarter, at every start; only a 1 or a 0 written there gives more, and any other value counts as 2. 70 cm always has the unit's own value.
 - 0x36: already at its lowest. If the unit's own level there is 0, as the shadow says, the knob does nothing on 2 m.
-- DAC 2: fixed, no knob.
+- DAC 2: a share of the unit's own value (`ch2_pct`, vu-bench-6). Its effect is not known.
 - The I/Q factor: the stock's followed the setting and the watts did not, so not that.
 
 ## The meter
@@ -37,8 +37,7 @@ The stock's 2 m output did not follow its power setting, and ours keys 2 m with 
 - The macros were a factor on the stock's curve, after the unit's own forward trim. The readings are raw counts, and what that trim is on V/UHF is not known, so the macros are now counts a watt (`VUB_2M_COUNTS_W`, `VUB_70_COUNTS_W`) and Watt protection takes `vub_watts`. All nine readings used in the test come back within 3 %.
 - Not known: 2 m under 11.4 W, 70 cm under 5 W or over 6.8 W, any reflected power.
 - Watt protection now acts on V/UHF, at its fixed 6 W cap (the setting can't raise it). At 650 counts on 2 m the test unkeys 650 ms after the drive goes on. The stock's 70 cm on range 0, 6.8 W, is over it too.
-- SWR: worked out on the stock's curve, which read about 1 % of the watts there. By calculation, on 70 cm that is under the curve's 0.08 W floor, so **no SWR trip can act at 5-7 W**; and between 0.08 and 0.14 W, where 2 m at 11 W falls, the reflected detector's rest alone reads over 3, so a trip on 2 m may be false.
-- The watts on the screen are still the stock's curve. Go by the counts.
+- SWR, and the watts on the screen: from the same straight lines since vu-bench-6. The reflected side is read at forward's counts a watt, a stand-in until rows 13 and 14.
 
 ## The cut from SysTick
 As before (`Pmr171VuBench_Tick`): PA9 and both DACs low at once, the main loop asked for the unkey. New: step 8 looks before each write, so none begins after the cut, and a cut is not a fault. The BK4819's own carrier goes down with the main loop's unkey, not in SysTick, which can't use its bus. The test cuts at each of the 53 places of a key-up on both bands (the first two come before its first step), and at every place of the unkey.
@@ -67,7 +66,15 @@ The low-pass relays are HF's: above 108 MHz the stock leaves them and so do we. 
 4. Tests, 0 failed: test_vubench 20,704 (made-up numbers 20,702, off 1,012), test_vub_cal 66 and 71, test_vub_meters (both), test_vub_txc, test_txrxswitch 815, test_txc_glue; ARM syntax 18 files.
 5. The refusals go to `master` by a branch of their own, `vubench-refusals`.
 
+## vu-bench-6 (25 Dec 2026)
+- `3e713ef63`: the false SWR's mend from `vu-drive` (910bada6e), by hand because the patch did not apply, with the bench row's own counts a watt; its test in `test_meters` too. `pmr171_txlast` keeps mW and raw counts at the highest SWR and at the last result (words 46 to 51). The first 22 words and the magic are as before, so `run.py` reads it as it did; it does not print the new words.
+- `2331c2eec`: `ch2_pct` and `gain`. A value that means nothing is refused with 42, not taken as 100 %. In this image only, the BK4819's gate lets 0x36 have any gain bits, 0xFF80 to 0xFFBF: a release allows only the stock's two, and would refuse a lower one. `vub_mark` is marked used. The brief's `dev_bias_mark` is not on this branch: `master` has it, without the attribute, in `pmr171_txswitch_glue.c`. Not changed.
+- The brief wants both written before the PA comes on. In the code PA9 goes high before step 8, in the stock's order, with both DACs at 0; that is left as it was. 0x36 goes out before the carrier and the drive.
+- The check for the mark was there already: `tools/test-vubench-refused.sh` looks for it in the built image, and the bench build runs it.
+- Tests on `2331c2eec`, 0 failed: test_vubench 144,726 checks (made-up numbers 144,724, off 1,012), test_vub_txc, test_vub_meters (both), test_vub_cal 66 and 71, test_meters, test_meters_glue, test_bk4819, test_bk_glue, test_spur, test_swrsweep 952, test_txcarrier, test_txc_glue, test_txprotect, test_txrxswitch 815; the refusals on a made-up image, 17. ARM syntax since 77511782e, bench, plain, dev and receive only: 19 files, 0 errors each.
+- Each new line broken in a copy, 17 breaks: all caught.
+- Not run: any firmware build, the full suite, panelsim, a radio.
+
 ## Next
-1. The bench build of 9f549835f passed, 09:35 UTC, the pins check included: `build/uhsdr/fw-i40h7-pmr171-vubench.bin`, sha256 `e51729c8d7a8d25a8ca49fb737f0b17aa186c9e4bbe7731059e892021b94fee5`. It holds the bench text and no release name; the refusals test on it: 17 passed. Nothing has keyed it. Later commits here are docs only.
-2. For the coordinator: whether `pa_level` should go past the unit's own level (it can't now).
-3. The bench sheet is `~/.local/state/openpmr/vu-bench/rows.md`.
+1. The bench image's build: `tools/build-uhsdr.sh firmware-pmr171-vubench`. The queue's `fw` line builds the release image only. Its sha256 then goes in the sheet.
+2. A TX review of `3e713ef63` and `2331c2eec`, then the sheet's rows 7 to 14.
