@@ -27,9 +27,9 @@ From `docs/hardware-reference.md` ("TX/RX sequence") and `tx-carrier.md`, both r
 
 ## What else can set the 2 m watts
 The stock's 2 m output did not follow its power setting, and ours keys 2 m with the same DAC values and the same 0x36, so about the same 11 W is likely, and not known. What the image has:
-- DAC 1 (0x64): `ch1_shift` 1 or 2 halves it once or twice. The one knob that can lower 2 m.
+- DAC 1: `ch1_shift` 1 or 2 halves it once or twice. The one knob that can lower 2 m.
 - 0x36: already at its lowest. If the unit's own level there is 0, as the shadow says, the knob does nothing on 2 m.
-- DAC 2 (0x8C): fixed, no knob.
+- DAC 2: fixed, no knob.
 - The I/Q factor: the stock's followed the setting and the watts did not, so not that.
 
 ## The meter
