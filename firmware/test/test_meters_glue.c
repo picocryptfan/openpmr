@@ -86,7 +86,8 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_
 int Pmr171TxCarrier_CwSignal(void) { return 1; }   /* cw-meter: the carrier on, so no break-in time */
 int Pmr171TxCarrier_TuneKeyingUp(void) { return 0; }   /* band-drive-3: no tune key-up running */
 uint8_t Pmr171EepromCal_BandIndex(uint32_t freq_hz) { (void)freq_hz; return 0xff; }
-void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other) { (void)freq_hz; *drive = *other = 100; }
+static uint16_t vub_trim = 100u;   /* test_vub_meters.c's */
+void Pmr171EepromCal_FwdTrimsTx(uint32_t freq_hz, uint16_t *drive, uint16_t *other) { (void)freq_hz; *drive = *other = vub_trim; }
 int Pmr171EepromCal_PwrWOn(uint32_t hz) { (void)hz; return 0; }        /* power in steps */
 int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }       /* no hidden 0.1-0.9 W */
 int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }   /* no power table refused */

@@ -1,5 +1,6 @@
 /* vubench: the bench-only V/UHF image over the real TX switch.
- * test_txrxswitch.c's frame (RadioManagement_SwitchTxRx as built, the whole of pmr171_txswitch_glue.c) with
+ * test_txrxswitch.c's frame (RadioManagement_SwitchTxRx as built, the whole of pmr171_txswitch_glue.c), here with the whole
+ * of pmr171_txcarrier_glue.c too (vub_carrier.h), so a key-up's step 8 is the real one, with
  * PMR171_VU_BENCH set as the Makefile's target gives it.  Built twice more: with made-up meter numbers (VUB_FILLED), and
  * with the switch off (test_vubench_off), where every V/UHF frequency must be refused with 57. */
 #include <stdint.h>
@@ -14,6 +15,14 @@ static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static void Board_SetPaBiasValue(uint16_t v);
 static void irq(void);
 #define TXRX_IRQ() irq()
+#define TXRX_CARRIER "vub_carrier.h"
+#define FLAGS1_MUTE_LINEOUT_TX 0x04u
+#define FLAGS2_FM_MODE_DEVIATION_5KHZ 0x02u
+#if PMR171_VU_BENCH
+#define CARRIER_CUT() (Pmr171VuBench_Cut() != 0)
+#else
+#define CARRIER_CUT() 0
+#endif
 #define main txrx_main
 #include "test_txrxswitch.c"
 #undef main
@@ -69,8 +78,9 @@ static uint8_t why(uint32_t hz, uint8_t mode)       /* a key-up asked for: 0 it 
     if (!r) Pmr171VuBench_Tick();   /* a key-up lasts a millisecond at least */
 #endif
     if (r) CHECK(tx_dead(), "%u: refused with %u, and something was left on: %s", hz, r, rec);
+    else CHECK(bk_tx(), "%u: keyed with no carrier: %s", hz, rec);
     if (!r) run(TRX_MODE_RX, false, NULL);
-    CHECK(tx_dead(), "%u: TX off after", hz);
+    CHECK(tx_dead() && !bk_tx(), "%u: TX off after", hz);
     return r;
 }
 
@@ -98,8 +108,10 @@ static void rules(void)
         CHECK((vub_band(6u, 2u, e[i].hz) != NULL) == e[i].in, "%u: in a band %d", e[i].hz, e[i].in);
     CHECK(vub_key_ms(6u, 2u, 160000000u) == 0u && vub_key_ms(6u, 1u, TWO) == 0u, "no band: cut at once");
     CHECK(vub_step(0, 25u) == 1u && vub_step(0, 0u) == 0u && vub_step(1, 25u) == 25u, "the step");
-    CHECK(vub_pa_level(5, 3u) == 3 && vub_pa_level(3, 5u) == 3 && vub_pa_level(5, 0xffu) == 5 && vub_pa_level(-1, 0u) == -1
-          && vub_pa_level(5, 0u) == 0, "register 0x36's level only goes down");
+    CHECK(vub_pa_level(5, 0xffu) == 0 && vub_pa_level(5, 0u) == 0 && vub_pa_level(5, 8u) == 0, "register 0x36 starts at level 0");
+    CHECK(vub_pa_level(5, 3u) == 3 && vub_pa_level(5, 5u) == 5 && vub_pa_level(5, 7u) == 5 && vub_pa_level(3, 5u) == 3
+          && vub_pa_level(0, 7u) == 0, "and goes up to the band's own level, no further");
+    CHECK(vub_pa_level(-1, 0u) == -1 && vub_pa_level(-1, 0xffu) == -1, "the band's own level not known: refused");
     CHECK(vub_ch1(100u, 1u) == 50u && vub_ch1(100u, 2u) == 25u && vub_ch1(100u, 0u) == 100u && vub_ch1(100u, 3u) == 100u
           && vub_ch1(100u, 0xffu) == 100u, "channel 1 only goes down, to the stock's ramp values");
 }
@@ -112,8 +124,7 @@ static void cut(uint32_t hz, uint32_t limit)
     CHECK(ts.txrx_mode == TRX_MODE_TX && hw.pa9 && !hw.pb1 && hw.dac[1] && hw.dac[2], "%u: keyed on PA9 (reason %u)", hz, noted);
     ticks(limit - 1u);
     CHECK(hw.pa9 && hw.dac[1] && !Pmr171VuBench_Cut(), "%u: still keyed at %u ms", hz, limit - 1u);
-    /* not a check: Pmr171TxCarrier_Key does nothing where this is 0 (docs/reports/vu-bench.md, first in its Next) */
-    printf("  %u MHz keyed: Pmr171TxSwitch_HfKeyed %d%s\n", hz / 1000000u, Pmr171TxSwitch_HfKeyed(hz), Pmr171TxSwitch_HfKeyed(hz) ? "" : ": the BK4819 is not set to transmit");
+    CHECK(bk_tx(), "%u: with a carrier", hz);
     ticks(1u);
     CHECK(!hw.pa9 && !hw.pb1 && !hw.dac[1] && !hw.dac[2] && Pmr171VuBench_Cut(), "%u: the pin and both DACs low at %u ms", hz, limit);
     hw.pa9 = 1; hw.dac[1] = 9u;     /* a key-up step that runs late */
@@ -121,7 +132,7 @@ static void cut(uint32_t hz, uint32_t limit)
     CHECK(!hw.pa9 && !hw.dac[1], "%u: low again a millisecond later", hz);
     run(TRX_MODE_RX, false, NULL);  /* the main loop's unkey */
     ticks(1u);
-    CHECK(tx_dead() && !Pmr171VuBench_Cut(), "%u: unkeyed", hz);
+    CHECK(tx_dead() && !bk_tx() && !Pmr171VuBench_Cut(), "%u: unkeyed", hz);
     CHECK(why(hz, DEMOD_FM) == TXR_BUSY, "%u: a key-up right after waits", hz);
     ticks(VUB_REST_MS - 2u);
     CHECK(why(hz, DEMOD_FM) == TXR_BUSY, "%u: and until 30 s are over", hz);
@@ -144,6 +155,7 @@ static void cut_everywhere(uint32_t hz, unsigned each)
         df.tune_new = hz; ts.dmod_mode = DEMOD_FM; ts.ptt_req = true;
         irq_n = 0; irq_at = k; irq_each = each; irq_cut = 0;
         irq_ms = vub_key_ms(6u, 2u, hz);
+        bk_late = 0;
         run(TRX_MODE_TX, false, NULL);
         const unsigned places = irq_n;
         irq_at = 0;
@@ -153,11 +165,12 @@ static void cut_everywhere(uint32_t hz, unsigned each)
         /* what may still be up is the one store SysTick came just before; a millisecond ends it */
         const int up = hw.pa9 + hw.pb1 + (hw.dac[1] != 0u) + (hw.dac[2] != 0u);
         CHECK(up <= 1 && !hw.pb1, "%u, place %u: %d things up after the cut: %s", hz, k, up, rec);
+        CHECK(bk_late == 0u, "%u, place %u: %u writes of the carrier begun after the cut: %s", hz, k, bk_late, rec);
         late += up != 0;
         if (ts.txrx_mode == TRX_MODE_RX)
         {
             stopped_in++;
-            CHECK(!up && noted == TXR_SWITCH_FAILED && !ts.ptt_req, "%u, place %u: stopped, unkeyed and said (%u)", hz, k, noted);
+            CHECK(!up && !bk_tx() && noted == TXR_SWITCH_FAILED && !ts.ptt_req, "%u, place %u: stopped, unkeyed and said (%u)", hz, k, noted);
         }
         else
         {
@@ -168,10 +181,11 @@ static void cut_everywhere(uint32_t hz, unsigned each)
             run(TRX_MODE_RX, false, NULL);
         }
         ticks(1u);
-        CHECK(tx_dead() && !Pmr171VuBench_Cut() && hw.codec == TRX_MODE_RX, "%u, place %u: unkeyed after: %s", hz, k, rec);
+        CHECK(tx_dead() && !bk_tx() && !Pmr171VuBench_Cut() && hw.codec == TRX_MODE_RX, "%u, place %u: unkeyed after: %s", hz, k, rec);
+        CHECK(!Pmr171TxCarrier_Faulted(), "%u, place %u: a cut is not a fault", hz, k);
         CHECK(why(hz, DEMOD_FM) == TXR_BUSY, "%u, place %u: and the pause runs", hz, k);
     }
-    CHECK(cuts >= 20u && stopped_in >= 5u && cuts > stopped_in, "%u: %u places cut, %u of them in the key-up's first steps", hz, cuts, stopped_in);
+    CHECK(cuts >= 50u && stopped_in >= 40u && cuts > stopped_in, "%u: %u places cut, %u of them in the key-up's first steps", hz, cuts, stopped_in);
     CHECK(each ? late == 0u || late == 1u : late >= 1u, "%u: %u with a store on its way", hz, late);
     printf("  cut at every place, %u MHz, %u ms at each later one: %u places, %u cut, %u stopped in the key-up, %u with a store on its way\n",
            hz / 1000000u, each, k - 1u, cuts, stopped_in, late);
@@ -192,9 +206,119 @@ static void cut_unkey(uint32_t hz)
         const unsigned places = irq_n;
         irq_at = 0;
         ticks(1u);
-        CHECK(tx_dead() && !Pmr171VuBench_Cut() && ts.txrx_mode == TRX_MODE_RX && hw.codec == TRX_MODE_RX, "%u, unkey place %u: %s", hz, k, rec);
+        CHECK(tx_dead() && !bk_tx() && !Pmr171VuBench_Cut() && ts.txrx_mode == TRX_MODE_RX && hw.codec == TRX_MODE_RX, "%u, unkey place %u: %s", hz, k, rec);
         if (k > places) break;
     }
+}
+
+/* ---- step 8 on V/UHF: the BK4819 set to transmit, in the stock's place (docs/hardware-reference.md, "TX/RX sequence") */
+static uint8_t press(uint32_t hz)        /* rested, then keyed in FM and left keyed: 0, else the reason */
+{
+    ts.ptt_req = false;
+    ticks(VUB_REST_MS + 1u);
+    df.tune_new = hz; ts.dmod_mode = DEMOD_FM;
+    bk_n = 0;
+    run(TRX_MODE_TX, false, NULL);
+    return ts.txrx_mode == TRX_MODE_TX ? 0u : noted;
+}
+static void release(void) { run(TRX_MODE_RX, false, NULL); ticks(1u); }
+static uint16_t level36(uint32_t hz, uint8_t knob)     /* what a key-up with the knob there writes to 0x36 */
+{
+    pmr171_vub_knobs.pa_level = knob;
+    bk[0x36] = 0u;
+    const uint8_t r = press(hz);
+    CHECK(r == 0u, "%u, level %u: keys (%u)", hz, knob, r);
+    const uint16_t v = bk[0x36];
+    /* taken at the key-up only: set while keyed, and with the power loop's readings, 0x36 stays */
+    const unsigned n = bk_writes;
+    pmr171_vub_knobs.pa_level = 7u;
+    for (unsigned i = 0; i < 100u; i++) Pmr171TxCarrier_Reading(0.09f, 0.09f);
+    CHECK(bk_writes == n, "%u, level %u: written while keyed", hz, knob);
+    release();
+    pmr171_vub_knobs.pa_level = 0xffu;
+    return v;
+}
+static void carrier(uint32_t hz)
+{
+    static char key[sizeof rec];
+    CHECK(press(hz) == 0u && bk_tx(), "%u: keyed with a carrier (%u): %s", hz, noted, rec);
+    snprintf(key, sizeof key, "%s", rec);
+    CHECK((bk[0x38] | (uint32_t)bk[0x39] << 16) == hz / 10u, "%u: the carrier's frequency", hz);
+    CHECK(bk[0x36] == 0xFF90u && bk[0x30] == 0xC1FEu && bk[0x43] == 0x3028u && !strstr(key, "si"), "%u: the BK4819's own FM, level 0: %s", hz, key);
+    CHECK((hw.exp[7] & 0x9800u) == 0x1800u, "%u: expander 7 bits 11, 12 and 15: %04x", hz, hw.exp[7]);
+    static const char *const up[] = { "bias0", "codec:prepare", "exp6:000f=0007", "PA9=1", "freq:TX", "bk50=3b20", "bk38=", "bk36=ff90", "hold200", "bk30=c1fe",
+        "exp7:8000=0000", "exp7:1800=1800", "codec:TX", "DAC1=", "DAC2=", "watch" };
+    for (unsigned i = 1; i < sizeof up / sizeof up[0]; i++)
+        CHECK(*at(key, up[i]) && at(key, up[i - 1u]) < at(key, up[i]), "%u: %s before %s: %s", hz, up[i - 1u], up[i], key);
+    release();
+    static const char *const down[] = { "bias0", "bk30=0000", "freq:RX", "bk37=1f0f", "bk30=bff1", "DAC1=0", "PA9=0", "codec:RX" };
+    for (unsigned i = 1; i < sizeof down / sizeof down[0]; i++)
+        CHECK(*at(rec, down[i]) && at(rec, down[i - 1u]) < at(rec, down[i]), "%u: %s before %s: %s", hz, down[i - 1u], down[i], rec);
+    CHECK(tx_dead() && !bk_tx(), "%u: off", hz);
+
+    /* 0x36: level 0 unless the knob says more, never over the band's own */
+    static const uint16_t want[][2] = { { 0xffu, 0u }, { 0u, 0u }, { 1u, 1u }, { 3u, 3u }, { 5u, 5u }, { 6u, 5u }, { 7u, 5u }, { 8u, 0u }, { 0x83u, 0u } };
+    for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++)
+    {
+        const uint16_t v = level36(hz, (uint8_t)want[i][0]);
+        CHECK(v == (0xFF90u | want[i][1]), "%u, knob %u: 0x36 %04x", hz, want[i][0], v);
+    }
+    own_level = 0; CHECK(level36(hz, 7u) == 0xFF90u, "%u: a band whose own level is 0 stays there", hz); own_level = 5;
+
+    /* what can't go by the BK4819's own FM, or has no level: refused, nothing written */
+    const unsigned n = bk_writes;
+    own_level = -1; CHECK(press(hz) == TXR_FM_HI_UNKNOWN, "%u: no level held (%u)", hz, noted); own_level = 5;
+    ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ; CHECK(press(hz) == TXR_FM_HI_UNKNOWN, "%u: 5 kHz deviation (%u)", hz, noted); ts.flags2 = 0;
+    ts.tx_audio_source = TX_AUDIO_DIG; CHECK(press(hz) == TXR_FM_HI_UNKNOWN, "%u: USB sound (%u)", hz, noted); ts.tx_audio_source = TX_AUDIO_MIC;
+    ts.tune = 1u; CHECK(press(hz) == TXR_FM_HI_UNKNOWN, "%u: TUNE (%u)", hz, noted); ts.tune = 0;
+    CHECK(bk_writes == n && tx_dead(), "%u: refused with nothing written", hz);
+    ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ; CHECK(Pmr171TxCarrier_Refused(hz) != 0u, "%u: the carrier's own check too", hz); ts.flags2 = 0;
+    CHECK(Pmr171TxCarrier_Refused(hz) == 0u, "%u: and passes without it", hz);
+    /* and at step 8 itself, had the setting changed after the checks, or the frequency not the switch's */
+    latch.keyed = 1u; latch.key_hz = hz; vub_keyed = 1u; pmr171_vub_timer.cut = 0u;
+    ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ; CHECK(Pmr171TxCarrier_Key(hz) == 1, "%u: step 8 with 5 kHz deviation", hz); ts.flags2 = 0;
+    CHECK(Pmr171TxCarrier_Key(hz + 5000u) == 1, "%u: step 8 at another frequency", hz);
+    pmr171_board.a = 1u; CHECK(Pmr171TxCarrier_Key(hz) == 1, "%u: step 8 on another variant", hz); pmr171_board.a = 2u;
+    pmr171_vub_timer.cut = 1u; CHECK(Pmr171TxCarrier_Key(hz) == 1, "%u: step 8 after the cut", hz); pmr171_vub_timer.cut = 0u;
+    latch.keyed = 0u; vub_keyed = 0u;
+    CHECK(Pmr171TxCarrier_Key(hz) == 0, "%u: nothing keyed: no step 8", hz);
+    CHECK(bk_writes == n && !txc_keyed, "%u: and none of them began", hz);
+}
+/* each of the key-up's BK4819 writes failing in turn: unkeyed at once, and latched until a restart, HF too */
+static void carrier_fails(uint32_t hz)
+{
+    unsigned k = 0;
+    for (; k < 40u; k++)
+    {
+        bk_fail = (int)k;
+        const uint8_t r = press(hz);
+        bk_fail = -1;
+        if (r == 0u) { release(); break; }
+        CHECK(r == TXR_SWITCH_FAILED && tx_dead() && !bk_tx() && !strstr(rec, "DAC1=100"), "%u, write %u failed: unkeyed (%u): %s", hz, k, r, rec);
+        CHECK(press(hz) == TXR_UNKEY_FAILED && why(7100000u, DEMOD_USB) == TXR_UNKEY_FAILED, "%u, write %u failed: latched (%u)", hz, k, noted);
+        txc_fault = 0u;      /* the restart */
+    }
+    CHECK(k == 12u, "%u: %u writes", hz, k);
+    for (int e = 0; e < 20; e++)     /* the expanders' too: unkeyed */
+    {
+        fail_exp = e;
+        const uint8_t r = press(hz);
+        fail_exp = -1;
+        if (r == 0u) { release(); CHECK(e >= 3, "%u: %d expander writes", hz, e); break; }
+        CHECK(r == TXR_SWITCH_FAILED && tx_dead() && !bk_tx(), "%u, expander write %d failed: unkeyed (%u)", hz, e, r);
+        txc_fault = 0u;
+    }
+    /* the unkey's: PA9 and the DACs still go down, and it latches */
+    CHECK(press(hz) == 0u, "%u: keyed (%u)", hz, noted);
+    bk_dead = true; release(); bk_dead = false;
+    CHECK(tx_dead() && Pmr171TxCarrier_Faulted(), "%u: an unkey with the BK4819 not answering", hz);
+    CHECK(press(hz) == TXR_UNKEY_FAILED, "%u: refused after it (%u)", hz, noted);
+    txc_fault = 0u; bk[0x30] = 0u;
+    /* HF as before: a key-up's failed write unkeys, and does not latch */
+    bk_n = 0; bk_fail = 3;
+    CHECK(why(7100000u, DEMOD_USB) == TXR_SWITCH_FAILED && !Pmr171TxCarrier_Faulted(), "HF: a failed write unkeys only (%u)", noted);
+    bk_fail = -1;
+    CHECK(why(7100000u, DEMOD_USB) == 0u, "HF: and keys again (%u)", noted);
 }
 
 static void image(void)
@@ -235,6 +359,12 @@ static void image(void)
     for (unsigned each = 0; each < 2u; each++) { cut_everywhere(TWO, each); cut_everywhere(SEVN, each); }
     cut_unkey(TWO);
     cut_unkey(SEVN);
+    carrier(TWO); carrier(SEVN);
+    carrier_fails(TWO); carrier_fails(SEVN);
+    /* 10 m FM in this image: HF's own rule, whatever the knob */
+    pmr171_spur_tx = 1u; pmr171_vub_knobs.pa_level = 5u;
+    CHECK(why(28500000u, DEMOD_FM) == 0u && bk[0x36] == 0xFF90u && txc_fmpl_p == TXC_FMPL_START, "10 m: the loop's start (%u, %04x)", noted, bk[0x36]);
+    pmr171_spur_tx = 0u; pmr171_vub_knobs.pa_level = 0xffu;
 
     /* no move while keyed on V/UHF, not even inside the band; HF as before */
     ticks(VUB_REST_MS + 1u);
@@ -267,6 +397,9 @@ static void image(void)
 
 int main(void)
 {
+    ts.tx_audio_source = TX_AUDIO_MIC;
+    ts.iq_freq_mode = 4;
+    ts.cw_sidetone_freq = 750u;
 #if PMR171_VU_BENCH
     rules();
     image();
@@ -277,7 +410,18 @@ int main(void)
     for (uint32_t mhz = 118u; mhz <= 520u; mhz++)
         if (mhz <= 225u || mhz >= 300u) { n++; CHECK(why(mhz * 1000000u, DEMOD_FM) == TXR_VU_UNKNOWN, "%u MHz: refused with 57 (%u)", mhz, noted); }
     CHECK(n == 108u + 221u, "%u frequencies", n);
-    CHECK(why(7100000u, DEMOD_USB) == 0u, "HF keys");
+    CHECK(bk_writes == 0u, "not one write to the BK4819 (%u)", bk_writes);
+    /* and were the switch keyed there all the same: no step 8, as every build but the bench image */
+    static const uint32_t vu[] = { 146520000u, 446000000u };
+    ts.dmod_mode = DEMOD_FM;
+    for (unsigned i = 0; i < 2u; i++)
+    {
+        latch.keyed = 1u; latch.key_hz = latch.check_hz = vu[i];
+        CHECK(!Pmr171TxSwitch_HfKeyed(vu[i]) && Pmr171TxCarrier_Key(vu[i]) == 0 && bk_writes == 0u && !bk_tx(), "%u: step 8 written", vu[i]);
+    }
+    latch.keyed = 0u;
+    CHECK(why(7100000u, DEMOD_USB) == 0u && bk_writes != 0u, "HF keys, with its step 8");
+    (void)bk_dead; (void)bk_fail; (void)bk_late;
 #endif
     (void)txrx_main; (void)set_step;
     (void)RadioManagement_PowerStepSet; (void)RadioManagement_PowerStepUse; (void)Board_SetPaBiasValue;

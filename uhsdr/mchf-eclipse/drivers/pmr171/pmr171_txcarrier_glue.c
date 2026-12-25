@@ -92,16 +92,19 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     if (txc_fm_hi(in) && !in->tune)
     {
         const uint8_t plan = Pmr171EepromCal_Plan();
+        uint16_t pct = TXC_FMPL_START;
         txc_fill_lvl = Pmr171EepromCal_FmPaLevel(Pmr171EepromCal_BandIndex(hz));
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         if (Pmr171TxSwitch_VuPath(hz))
         {
+            /* level 0, or the knob's up to the band's own; at the stock's 100, so the level is what 0x36 gets */
             txc_fill_lvl = vub_pa_level(txc_fill_lvl, pmr171_vub_knobs.pa_level);
+            pct = TXC_FM_PA_PCT;
         }
 #endif
         txc_fill_b = v.b;
         txc_fill_itu = plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
-        in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);
+        in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, pct, txc_fill_b, txc_fill_itu);
     }
     /* tx-review-5 finding 1: the exciter's mirror from the model table, and CLK2's offset by it
      * (tx-review-4 finding 1: CLK2 follows our own TX DSP's translation, by the stock's rule) */
@@ -110,6 +113,15 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     /* tx-review-4 finding 4: the BK4819's calibration c, ts+0x5dc = stock id 546 */
     return Pmr171EepromCal_BkCal(&in->bk_cal) == 0;
 }
+
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* The bench image keys V/UHF by the BK4819's own FM only. FM with the 5 kHz deviation, or with sound the DSP makes, goes
+ * by the IF, where 0x36 is always 0xFFB8, over any level the bench has set: refused there, with 58. */
+static int txc_vub_by_if(const txc_in_t *in, uint32_t hz)
+{
+    return Pmr171TxSwitch_VuPath(hz) && !txc_fm_hi(in);
+}
+#endif
 
 /* tune-fm28 (#133 review): set over RadioManagement_Tune's key-up, before ts.tune is set from its return: the
  * key-up checks then know it's a tune, so FM from 28 MHz is refused as one and every tune-only rule holds */
@@ -174,6 +186,12 @@ int Pmr171TxCarrier_SpurRefused(uint32_t hz)
 int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
 {
     txc_in_t in;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (txc_fill(&in, hz) && txc_vub_by_if(&in, hz))
+    {
+        return 1;
+    }
+#endif
     return txc_fill(&in, hz) && txc_fm_hi_unknown(&in);
 }
 
@@ -188,6 +206,12 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz)
     {
         return 0x100u;
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (txc_vub_by_if(&in, hz))
+    {
+        return 0x400u;
+    }
+#endif
     if (txc_cw_untranslated(&in))
     {
         return (unsigned)TXC_NK_IQ;   /* fix-130-3: CW with translation off: the carrier would be a pitch off the dial */
@@ -258,11 +282,23 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
     for (unsigned i = from; i < to && i < txc_seq.n; i++)
     {
         const txc_op_t *o = &txc_seq.op[i];
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        if (keyed && Pmr171VuBench_Cut())
+        {
+            return 1;           /* SysTick has cut this key-up: no more of the carrier goes out; not a fault */
+        }
+#endif
         const int bad = keyed ? txc_once(o, 1) : txc_unkey_op(o);
         if (bad)
         {
             failed = 1;
             pmr171_txc_fails++;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+            if (keyed && Pmr171TxSwitch_VuPath(txc_key_hz))
+            {
+                txc_fault = 1;  /* on V/UHF a key-up's failed write latches too: no key-up until a restart */
+            }
+#endif
             if (stop)
             {
                 break;
@@ -275,11 +311,20 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
 int Pmr171TxCarrier_Key(uint32_t hz)
 {
     txc_in_t in;
-    if (!Pmr171TxSwitch_HfKeyed(hz))
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    const int vu = Pmr171VuBench_Keyed(hz);   /* the bench image only: step 8 on a V/UHF path the switch keyed */
+    if (vu < 0)
+    {
+        return 1;               /* nothing written, and the caller unkeys */
+    }
+#else
+    const int vu = 0;
+#endif
+    if (!vu && !Pmr171TxSwitch_HfKeyed(hz))
     {
         return 0;               /* the switch keyed no HF path (CW training, tx disabled): no carrier */
     }
-    if (!txc_fill(&in, hz) || txc_key(&in, &txc_seq) != TXC_MAY)
+    if (!txc_fill(&in, hz) || (vu && !txc_fm_hi(&in)) || txc_key(&in, &txc_seq) != TXC_MAY)
     {
         return 1;               /* nothing written */
     }
@@ -290,7 +335,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_inv_sb = (uint8_t)txc_invert_sb(in.iq_path);
     txc_fmpl_on = 0;
     const int r = txc_run(0, txc_seq.n, 1, 1);
-    if (r == 0 && txc_fm_hi(&in))
+    if (r == 0 && !vu && txc_fm_hi(&in))   /* no power loop on V/UHF: 0x36 stays at the key-up's value */
     {
         txc_fmpl_p = TXC_FMPL_START;
         txc_fmpl_lvl = txc_fill_lvl;
@@ -350,6 +395,18 @@ void Pmr171TxCarrier_Unkey(int part)
         return;
     }
     txc_fmpl_on = 0;            /* txc-fm-digi-2: no 0x36 write once the unkey begins */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (part == 0 && Pmr171TxSwitch_VuPath(txc_key_hz))
+    {
+        /* V/UHF: the carrier down first, before the receive tune changes the path; the stock's own writes follow in
+         * its order, this same one among them (txc_unkey) */
+        static const txc_op_t off = { TXC_OP_BK, 0x30, 0, 0, 0x0000 };
+        if (txc_unkey_op(&off) != 0)
+        {
+            pmr171_txc_fails++;
+        }
+    }
+#endif
     (void)txc_fill(&in, txc_key_hz);
     if (txc_unkey(&in, &txc_seq) != 0)
     {

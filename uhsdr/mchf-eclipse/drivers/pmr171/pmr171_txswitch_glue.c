@@ -119,6 +119,15 @@ int Pmr171VuBench_Cut(void)
     return pmr171_vub_timer.cut != 0u;
 }
 
+int Pmr171VuBench_Keyed(uint32_t hz)
+{
+    if (!latch.keyed || !vub_keyed)
+    {
+        return 0;
+    }
+    return hz == latch.key_hz && !Pmr171VuBench_Cut() && Pmr171VuBench_Open(hz) ? 1 : -1;
+}
+
 /* Why SysTick writes here and does not only ask: the TX timer and the SWR trip decide and act in the main loop
  * (Pmr171TxProtect_Tick, each 10 ms, with expander writes over I2C), so neither has a path from SysTick, and a cut that
  * only asked would be as late as the loop is.  This does both, as the outside tuner's cut does (Pmr171Tuner_OutTick1ms):

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * vubench: the bench image's lines in the meters and the TX protection glue, both files whole, in test_meters_glue.c's
- * frame with PMR171_VU_BENCH on.  Built twice: V/UHF's meter numbers not known (0), and made up (VUB_FILLED). */
+ * frame with PMR171_VU_BENCH on.  Built twice: the bench image's own meter numbers, and made-up ones (VUB_FILLED). */
 #include <math.h>
 #include "rfp_board.h"
 #include "vubench.h"
@@ -20,31 +20,28 @@ static uint16_t factor(uint32_t hz)
     (void)Pmr171Meters_VuUncal();
     return Pmr171Meters_State()->b->limit_x100[1];
 }
-static float limit_w(uint32_t hz)
+static float limit_at(uint32_t hz, uint16_t count)
 {
     dial_hz = hz;
     ts.txrx_mode = TRX_MODE_TX;
-    set_pwr(1500, 100);
+    set_pwr(count, 60);
     Pmr171Meters_PwrRestart();
     CHECK(updates(5) == 5, "%u Hz: no result", (unsigned)hz);
     ts.txrx_mode = TRX_MODE_RX;
     return fwd_last;
 }
 
+static float limit_w(uint32_t hz) { return limit_at(hz, 1500u); }
+
 static void t_factor(void)
 {
     static const uint32_t none[] = { 14200000u, 118000000u, 143990000u, 160000000u, 222000000u, 460000000u };
     const uint16_t hf = bd()->limit_x100[0];
-#ifdef VUB_FILLED
-    CHECK(factor(146520000u) == 150u && Pmr171Meters_VuUncal() == 0, "2 m: its own factor, known");
-    CHECK(factor(446000000u) == 160u && Pmr171Meters_VuUncal() == 0, "70 cm: its own factor, known");
+    CHECK(factor(146520000u) != 0u && Pmr171Meters_VuUncal() == 0, "2 m: its watts known");
+    CHECK(factor(446000000u) != 0u && Pmr171Meters_VuUncal() == 0, "70 cm: its watts known");
     pmr171_board.a = 1u;
     CHECK(factor(146520000u) == 0u && Pmr171Meters_VuUncal() != 0, "another variant: not known");
     pmr171_board.a = 2u;
-#else
-    CHECK(factor(146520000u) == 0u && Pmr171Meters_VuUncal() != 0 && factor(446000000u) == 0u && Pmr171Meters_VuUncal() != 0,
-          "no numbers in: not known on either band");
-#endif
     for (unsigned i = 0; i < sizeof none / sizeof none[0]; i++)
         CHECK(factor(none[i]) == 0u && Pmr171Meters_VuUncal() != 0, "%u Hz: outside the bench bands, not known", (unsigned)none[i]);
     CHECK(Pmr171Meters_State()->b->limit_x100[0] == hf && Pmr171Meters_State()->b->in.fwd_ch == bd()->in.fwd_ch, "the rest of the row as it was");
@@ -56,14 +53,58 @@ static void t_limit(void)
     const float hf = limit_w(14200000u), x1 = hf * 100.0f / (float)bd()->limit_x100[0];
     const float two = limit_w(146520000u), svn = limit_w(446000000u), air = limit_w(160000000u);
     CHECK(hf > 0.0f && isnan(air), "HF read %.3f W; at 160 MHz not known, as over: %.3f", (double)hf, (double)air);
+    /* the dial goes straight from band to band: each reading by its own band's line, not the last one's */
 #ifdef VUB_FILLED
-    /* the dial goes straight from band to band: each reading by its own band's factor, not the last one's */
-    CHECK(fabsf(two - 1.5f * x1) < 0.01f * x1 && fabsf(svn - 1.6f * x1) < 0.01f * x1, "the watts Watt protection gets: %.3f and %.3f, x1 %.3f", (double)two, (double)svn, (double)x1);
+    CHECK(fabsf(two - 1440.0f / 50.0f) < 0.01f && fabsf(svn - 1440.0f / 40.0f) < 0.01f, "the watts Watt protection gets: %.3f and %.3f, x1 %.3f", (double)two, (double)svn, (double)x1);
 #else
-    CHECK(isnan(two) && isnan(svn), "no numbers in: the watts not known, as over: %.3f %.3f, x1 %.3f", (double)two, (double)svn, (double)x1);
+    CHECK(fabsf(two - 1440.0f / 51.0f) < 0.01f && fabsf(svn - 1440.0f / 30.0f) < 0.01f, "the watts Watt protection gets: %.3f and %.3f, x1 %.3f", (double)two, (double)svn, (double)x1);
+    /* Aram's keyed readings of the stock, 25 Dec 2026: counts against the analyzer's watts, within 3 percent */
+    static const struct { uint32_t hz; uint16_t count; float w; } a[] = { { 449900000u, 212u, 5.01f }, { 449900000u, 216u, 5.16f }, { 446000000u, 230u, 5.66f },
+        { 446000000u, 240u, 5.95f }, { 430100000u, 247u, 6.23f }, { 446000000u, 262u, 6.75f }, { 446000000u, 265u, 6.83f }, { 144200000u, 643u, 11.4f }, { 147900000u, 656u, 11.5f } };
+    for (unsigned i = 0; i < sizeof a / sizeof a[0]; i++)
+    {
+        const float w = limit_at(a[i].hz, a[i].count);
+        CHECK(fabsf(w - a[i].w) < 0.03f * a[i].w, "%u Hz, %u counts: %.2f W, measured %.2f", (unsigned)a[i].hz, a[i].count, (double)w, (double)a[i].w);
+    }
+    /* whatever the unit's own forward trim: it is the stock's curve's, not the line's */
+    vub_trim = 20u;
+    CHECK(fabsf(limit_at(446000000u, 240u) - 6.0f) < 0.01f, "70 cm with a forward trim of x0.2: the same watts");
+    vub_trim = 100u;
+    CHECK(limit_at(446000000u, 60u) < 0.1f && limit_at(146520000u, 56u) < 0.1f, "at rest: no watts");
 #endif
     dial_hz = 14200000u;
 }
+
+#ifndef VUB_FILLED
+/* what that does: 2 m at the stock's watts is over the 6 W cap, and is unkeyed for it; 70 cm at 5 W is not */
+static unsigned keyed_ms(uint32_t hz, uint16_t count, unsigned max)
+{
+    dial_hz = hz;
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    set_pwr(60, 60);
+    for (unsigned i = 0; i < 1000u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    (void)Pmr171TxProtect_KeyUp();
+    set_pwr(count, 60);
+    ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = true;
+    Pmr171TxProtect_DriveOn();
+    const uint32_t t0 = now_ms;
+    while (ts.txrx_mode == TRX_MODE_TX && now_ms - t0 < max) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    const unsigned ms = now_ms - t0;
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
+    return ms;
+}
+static void t_cap(void)
+{
+    ts.vswr_protection_threshold = 3;
+    vub_trim = 20u;          /* the stock's curve then reads about a hundredth of the watts, as on Aram's radio */
+    const unsigned svn = keyed_ms(446000000u, 212u, 3000u), two = keyed_ms(146520000u, 650u, 3000u);
+    vub_trim = 100u;
+    CHECK(svn >= 3000u, "70 cm at 5 W: stays keyed (%u ms, trip %u)", svn, pmr171_txpr_trip_last);
+    CHECK(two < 1000u, "2 m at 11.5 W: unkeyed (%u ms, trip %u)", two, pmr171_txpr_trip_last);
+    printf("  2 m at 650 counts: unkeyed %u ms after the drive, trip %u\n", two, pmr171_txpr_trip_last);
+    dial_hz = 14200000u;
+}
+#endif
 
 /* .cut, and nothing else wrong: the main loop unkeys at its next turn, with the PTT still held */
 static void t_cut(void)
@@ -98,6 +139,9 @@ int main(void)
     t_factor();
     t_limit();
     t_cut();
+#ifndef VUB_FILLED
+    t_cap();
+#endif
     (void)mtr_main;
     printf("vubench meters and protection glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

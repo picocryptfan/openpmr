@@ -31,9 +31,10 @@
 #define VUB_FIRST_MS 1000u     /* 2 m while its watts are not known: the stock gave 11.3 W there at every setting */
 #define VUB_REST_MS  30000u    /* from the unkey (and from the start) to the next key-up */
 
-/* The meter on V/UHF, 0: not known (the stock's ADC3 counts against measured watts are not in).  coupling: the SWR
- * coupling factor, 100 is x1.  watt_x100: the watt limit's factor on the stock's HF watts, x100 (meters.h limit_x100). */
-typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t watt_x100; uint16_t first_ms; } vub_band_t;
+/* The meter on V/UHF, 0: not known.  coupling: the SWR coupling factor, 100 is x1.  counts_w: the forward detector's
+ * counts a watt over its rest, a straight line. */
+#define VUB_REST_COUNT 60.0f   /* the detector's rest: 56-64 on the stock */
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; } vub_band_t;
 typedef struct { uint8_t model, variant; vub_band_t band[VUB_BANDS]; } vub_row_t;
 
 /* The row's band at hz, VUB_EDGE_HZ inside its ends; NULL: another model, variant or frequency.  Variant: the stock's
@@ -44,16 +45,20 @@ const vub_band_t *vub_band(uint8_t model, uint8_t variant, uint32_t hz);
 int vub_dac_ok(uint8_t model, uint8_t variant, const txsw_cal_check_t *k);
 /* 1: may open at hz (the band, and the DAC values at that very hz) */
 int vub_open(uint8_t model, uint8_t variant, uint32_t hz, const txsw_cal_check_t *k);
-/* 1: the coupling and the watt factor are both in; 0 also outside the bands */
+/* 1: the coupling and the counts a watt are both in, so the steps and 2 m's full key-up open; 0 also outside the bands */
 int vub_known(uint8_t model, uint8_t variant, uint32_t hz);
+/* The forward watts at an average raw count: Watt protection's on these bands; not a number: not known */
+float vub_watts(const vub_band_t *b, float fwd_count);
 /* The power step to drive at: step 1 whatever is asked while not known */
 uint8_t vub_step(int known, uint8_t step);
 /* The cut, ms from the key-up: 0 outside the bands (cut at once) */
 uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
 
-/* For one row of the bench at a time, set over SWD in receive, taken at the key-up.  They can only lower: anything
- * else leaves the unit's own value.  pa_level: register 0x36's level, 0-7 (the stock's range).  ch1_shift: DAC
- * channel 1 halved once or twice, the two values the stock's own ramp passes at each key-up (v>>1, v>>2). */
+/* For one row of the bench at a time, set over SWD in receive, taken at the key-up.  pa_level: register 0x36's level,
+ * which starts at 0, the lowest; 1-7 raises it, never over the band's own level, the most the stock's code writes
+ * there on that unit; anything else is 0.  ch1_shift: DAC channel 1 halved once or twice, the two values the stock's
+ * own ramp passes at each key-up (v>>1, v>>2); it can only lower. */
+#define VUB_PA_LEVEL_MAX 7u
 typedef struct { uint8_t pa_level, ch1_shift, pad[2]; } vub_knobs_t;
 #define VUB_KNOBS_OFF { 0xffu, 0u, { 0u, 0u } }
 int      vub_pa_level(int own, uint8_t knob);

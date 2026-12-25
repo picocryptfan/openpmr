@@ -108,14 +108,26 @@ int Pmr171Meters_SwrLive(void)
 #include "pmr171_txswitch_glue.h"
 #endif
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-/* The bench image: the board's row with V/UHF's watt factor for the TX frequency's band (0: not known) */
+/* The bench image: the board's row, V/UHF's watts marked known (1) where the band has its counts a watt; 0: not known */
 static void vub_row(meters_t *m)
 {
     static meters_board_t r;
     const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, RadioManagement_GetTXDialFrequency());
     r = *meters_board(pmr171_rfpath_model, METERS_ANY_VARIANT);
-    r.limit_x100[1] = b != NULL ? b->watt_x100 : 0u;
+    r.limit_x100[1] = b != NULL && b->counts_w != 0u ? 1u : 0u;
     m->b = &r;
+}
+
+/* and the watts Watt protection takes there, from the raw counts by the line measured on the stock (vub_watts). Not by a
+ * factor on the stock's curve: the unit's own forward trim is in that, and on these bands it isn't known */
+static void vub_limit_w(meters_t *m, uint32_t tx_hz)
+{
+    const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, tx_hz);
+    const float w = vub_watts(b, m->pwr.fwd_count);
+    if (m->trip_fwd_w < w)      /* the larger of the two, as on HF; not known (NaN) stays not known */
+    {
+        m->trip_fwd_w = w;
+    }
 }
 #endif
 
@@ -159,6 +171,9 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
 #endif
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    vub_limit_w(m, tx_hz);
+#endif
     swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */
     swrm.rev_pwr = m->pwr.rev_w;
     swrm.fwd_dbm = m->pwr.fwd_dbm;

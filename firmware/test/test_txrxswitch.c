@@ -103,6 +103,11 @@ static struct {
     uint8_t tune_power_level, power_temp, cw_keyer_mode;
     const BandInfo *band;
     struct { uint8_t value, value_old, active_value; } rx_gain[2];
+#ifdef TXRX_CARRIER
+    uint8_t tune, fm_subaudible_tone_gen_select, cw_offset_mode, cw_lsb;   /* the carrier glue's */
+    uint32_t cw_sidetone_freq, flags1, flags2;
+    int32_t iq_freq_mode;
+#endif
 } ts = { .band = &band_any, .dmod_mode = DEMOD_USB };
 static struct { uint32_t tune_new; } df;
 static struct { struct { uint32_t dial_value; } band[2]; } vfo[2];
@@ -151,7 +156,11 @@ static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t s, void *p) { (void)hz;
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, void *p) { (void)hz; (void)s; (void)p; return 0; }
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
+#ifndef TXRX_CARRIER   /* test_vubench.c: the real carrier glue, after the switch's */
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
+#else
+unsigned Pmr171TxCarrier_Refused(uint32_t hz);
+#endif
 static void Pmr171TxProtect_Refused(txpr_reason_t r) { (void)r; }
 static void CatDriver_DropPtt(void) { drops++; }
 static int Board_PttDahLinePressed(void) { return 0; }
@@ -160,6 +169,9 @@ static void Pmr171Fault_KeyedMark(int k) { hw.guard = k; }
 
 #include GLUEH
 #include GLUE
+#ifdef TXRX_CARRIER
+#include TXRX_CARRIER
+#endif
 
 /* ---- the switch's own needs: the checks before it all say yes */
 static bool RadioManagement_FmRefuse(void) { return false; }
@@ -179,10 +191,12 @@ static int Pmr171TxProtect_KeyUp(void) { return 0; }
 static uint8_t pmr171_cw_practice;
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
+#ifndef TXRX_CARRIER
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return 0; }   /* test_spur has it */
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }
+#endif
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 enum { PMR171_CRYPT_NO_VOICE, PMR171_CRYPT_NO_DIGI };
@@ -204,9 +218,11 @@ static uint32_t RadioManagement_Pmr171SignalHz(uint32_t hz, uint8_t m) { (void)m
 static uint32_t Pmr171RfPath_AppliedHz(void) { return df.tune_new; }
 static uint32_t RadioManagement_Pmr171ApplyPath(uint32_t hz) { return hz; }
 static void RadioManagement_Pmr171RxTune(void) { step("rxtune "); }
+#ifndef TXRX_CARRIER
 static void Pmr171TxCarrier_Unkey(int n) { step("carrier:rx%d ", n); }
 static int Pmr171TxCarrier_Key(uint32_t hz) { (void)hz; step("carrier:tx "); return path_wrong; }
 static void Pmr171TxCarrier_Abort(void (*tune)(void)) { step("carrier:abort "); tune(); }
+#endif
 static void RadioManagement_ChangeFrequency(bool f, uint32_t hz, uint8_t m) { (void)f; (void)hz; step("freq:%s ", m == TRX_MODE_TX ? "TX" : "RX"); }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t l) { (void)b; (void)l; return true; }

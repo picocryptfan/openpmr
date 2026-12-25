@@ -1,0 +1,41 @@
+/* vubench: the real TX carrier glue (pmr171_txcarrier_glue.c, CARRIER) in test_txrxswitch.c's frame, in place of that
+ * file's stand-ins, with what it needs: the BK4819's registers as last written, the Si5351's writes and the waits, each
+ * a place SysTick may come before and after.  The BK4819's own gate on its transmitter is the real one. */
+#include "bk4819.h"
+#include "txcarrier.h"
+#include "txcglue_stub/fm_subaudible_tone_table.h"
+
+static uint16_t bk[128];             /* the BK4819's registers */
+static int bk_n, bk_fail = -1;       /* a key-up's writes so far; the one that fails, from 0 */
+static bool bk_dead;                 /* every write fails */
+static unsigned bk_writes, bk_late;  /* all writes; a key-up's begun with SysTick's cut already in */
+static bool bk_tx(void) { return (bk[0x30] & BK4819_REG_30_TX_BITS) != 0u; }
+int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
+{
+    if (keyed) bk_late += CARRIER_CUT();
+    TXRX_IRQ();
+    if (bk_dead || (keyed && bk_n++ == bk_fail)) { step("bk%02x:fail ", reg); return 1; }
+    CHECK(!bk4819_write_is_tx(reg, v) || (keyed && bk4819_tx_value_is_stock(reg, v)), "0x%02x: %04x turns TX on and is not the stock's", reg, v);
+    bk[reg & 127u] = v;
+    bk_writes++;
+    step("bk%02x=%04x ", reg, v);
+    return 0;
+}
+int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; (void)len; TXRX_IRQ(); step("si%u ", reg); return 0; }
+static void HAL_Delay(uint32_t ms) { TXRX_IRQ(); step("hold%u ", (unsigned)ms); }
+
+static int own_level = 5;            /* the band's own 0x36 level, -1 not held */
+static int Pmr171EepromCal_FmPaLevel(uint8_t band) { (void)band; return own_level; }
+static int Pmr171EepromCal_BkCal(int32_t *c) { *c = 0; return 0; }
+static int Pmr171EepromCal_TxIf(uint32_t *hz) { *hz = 58500000u; return 0; }   /* made up */
+static float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return step_w; }
+static uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return step_cap; }
+static int Pmr171EepromCal_LoopFit(void) { return 0; }
+static uint8_t RadioManagement_PowerStep(void) { return RadioManagement_PowerStepSet(); }
+static bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
+int Pmr171Aprs_Sound(void) { return 0; }
+int Pmr171Keyer_Sound(void) { return 0; }
+int32_t AudioDriver_GetTranslateFreq(void) { return 0; }
+void FreqShift(float *i, float *q, size_t n, int32_t s) { (void)i; (void)q; (void)n; (void)s; }
+
+#include CARRIER

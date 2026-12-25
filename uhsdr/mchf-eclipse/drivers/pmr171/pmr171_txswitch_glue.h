@@ -18,6 +18,8 @@ int      Pmr171VuBench_Open(uint32_t hz);    /* 1: may open: the board, the band
 int      Pmr171VuBench_Known(uint32_t hz);   /* 1: the V/UHF meter's numbers are in */
 int      Pmr171VuBench_Wait(uint32_t hz);    /* 1 on a V/UHF path in the 30 s after a key-up or the start */
 int      Pmr171VuBench_Cut(void);            /* 1: SysTick has cut the key-up: the main loop unkeys */
+int      Pmr171VuBench_Keyed(uint32_t hz);   /* step 8: 1 the switch keyed a V/UHF path at hz; -1 one, but not at hz, cut or
+                                                no longer open: no carrier, unkey; 0 none */
 void     Pmr171VuBench_Tick(void);           /* SysTick */
 #endif
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */

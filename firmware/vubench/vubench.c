@@ -1,23 +1,27 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * vubench: see vubench.h.  Compiled to nothing while PMR171_VU_BENCH is 0. */
+#include <math.h>
 #include <stddef.h>
 #include "vubench.h"
 
 #if PMR171_VU_BENCH
-/* The four numbers Aram's readings fill, 0 until then (a test build gives its own) */
+/* The four numbers (a test build gives its own). From Aram's keyed readings of the stock, 25 Dec 2026, into a load:
+ * 2 m  643-656 counts at 11.4-11.5 W, one power only: what it reads below that is not known.
+ * 70 cm 212 counts at 5.01 W to 262-265 at 6.75-6.83 W: a straight line.
+ * Coupling: 0, not known. Reflected stayed at its rest, 58-63, on both bands, so nothing has measured it. */
 #ifndef VUB_2M_COUPLING
 #define VUB_2M_COUPLING  0u
-#define VUB_2M_WATT_X100 0u
+#define VUB_2M_COUNTS_W  51u
 #endif
 #ifndef VUB_70_COUPLING
 #define VUB_70_COUPLING  0u
-#define VUB_70_WATT_X100 0u
+#define VUB_70_COUNTS_W  30u
 #endif
 
 static const vub_row_t rows[] = {
     { TXSW_PMR171, 2u, {
-        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_WATT_X100, VUB_FIRST_MS },
-        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_WATT_X100, VUB_KEY_MS } } },
+        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS },
+        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS } } },
 };
 
 /* The release scripts and the update tools refuse a file with this text in it */
@@ -55,7 +59,14 @@ int vub_open(uint8_t model, uint8_t variant, uint32_t hz, const txsw_cal_check_t
 int vub_known(uint8_t model, uint8_t variant, uint32_t hz)
 {
     const vub_band_t *b = vub_band(model, variant, hz);
-    return b != NULL && b->coupling != 0u && b->watt_x100 != 0u;
+    return b != NULL && b->coupling != 0u && b->counts_w != 0u;
+}
+
+float vub_watts(const vub_band_t *b, float fwd_count)
+{
+    if (b == NULL || b->counts_w == 0u)
+        return NAN;
+    return fwd_count > VUB_REST_COUNT ? (fwd_count - VUB_REST_COUNT) / (float)b->counts_w : 0.0f;
 }
 
 uint8_t vub_step(int known, uint8_t step)
@@ -71,7 +82,9 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz)
 
 int vub_pa_level(int own, uint8_t knob)
 {
-    return own >= 0 && knob <= 7u && (int)knob < own ? (int)knob : own;
+    if (own < 0)
+        return own;             /* the band's own level not known: refused, as on HF */
+    return knob > VUB_PA_LEVEL_MAX ? 0 : (int)knob < own ? (int)knob : own;
 }
 
 uint16_t vub_ch1(uint16_t own, uint8_t shift)

@@ -641,10 +641,13 @@ build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h 
 	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # vubench: the bench-only V/UHF image's rules and the real TX switch with them: on, on with made-up meter numbers, off
 VUB_ON   = -DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE
-VUB_FILL = $(VUB_ON) -DVUB_FILLED -DVUB_2M_COUPLING=100u -DVUB_2M_WATT_X100=150u -DVUB_70_COUPLING=110u -DVUB_70_WATT_X100=160u
+VUB_FILL = $(VUB_ON) -DVUB_FILLED -DVUB_2M_COUPLING=100u -DVUB_2M_COUNTS_W=50u -DVUB_70_COUPLING=110u -DVUB_70_COUNTS_W=40u
+VUB_CAR  ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
 VUB_T    = $(if $(wildcard $(RM_SRC)),build/test_vubench build/test_vubench_fill build/test_vubench_off)
-VUB_CC   = $(CC) $(CFLAGS) -Ivubench -Itest -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_vubench.c vubench/vubench.c $(BRD) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c
-VUB_DEP  = test/test_vubench.c vubench/vubench.c vubench/vubench.h build/test_txrxswitch
+VUB_CC   = $(CC) $(CFLAGS) -Ivubench -Itest -Itxcarrier -DCARRIER='"$(abspath build/vub_carrier_src.c)"' -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_vubench.c vubench/vubench.c txcarrier/txcarrier.c $(BK) $(SIP) $(BRD) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c
+VUB_DEP  = test/test_vubench.c test/vub_carrier.h build/vub_carrier_src.c vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) build/test_txrxswitch
+build/vub_carrier_src.c: $(VUB_CAR) | build
+	sed '/^#include/d' $< > $@
 .PHONY: run-vubench
 test: run-vubench
 run-vubench: $(VUB_T)
