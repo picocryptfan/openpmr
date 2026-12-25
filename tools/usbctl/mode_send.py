@@ -52,6 +52,8 @@ rx, T = uc.rx, uc.T
 FT8_STATION, FT8_SEND, FT8_TX, PACKET = 0x95, 0x96, 0x97, 0x98
 JS8_SEND, JS8_TX = 0x9E, 0x9F
 SSTV_SEND, SSTV_PUT, SSTV_TX = 0xB1, 0xB2, 0xB3
+POWER_BY = uc.ITEM + 1015        # "Power set by", 0 watts, 1 steps: the screens and the knob, no drive (pmr171_eepromcal_glue.h). In every
+                                 # image with it a step sent is the step keyed, and "Low power" is gone
 MODE_ITEM = 0x1031               # the "Mode" settings row (docs/protocol.md, SET_VALUE)
 MODE_NONE = 20                   # it reads this in a mode not on its list: could not be put back
 STATION_ITEM = uc.ITEM + 525     # "FT8 station", a text row: its SETTING holds the call sign and grid
@@ -376,6 +378,29 @@ def air_steps(band):
     return first if watts is not None and watts <= AIR_LOW_W else None, top
 
 
+def power_rows(k):
+    """What a step sent drives at, by the image's own rows: ({item: value} that must still read so before the key-up, whether
+    it has the "Low power" row, to be set to 1). Reads only; Refused where the step sent may not be the step keyed.
+    test.15: "Low power" off holds a step under the tuner's floor up to it, on keys it as set. From watts-screen on that row is
+    gone and "Power set by" is there: a step sent by the link ends the watts and that floor (RadioManagement_SetPowerStep,
+    pwr_form), whichever way "Power set by" stands. On both STATE gives the step in use, the floor in it: may_key() and
+    every look compare it."""
+    def row(item):
+        try:
+            return k.item(item)[0]
+        except rx.RadioRefused as e:
+            if e.code != 3:                              # 3: no such row
+                raise
+            return None
+    watts, low, by = (row(i) for i in (uc.ITEM + uc.POWER_WATTS, uc.ITEM + uc.LOW_POWER, POWER_BY))
+    if watts:
+        raise Refused(f"Power in watts is on ({watts / 10:g} W): set a power step first, at the radio or over the link")
+    if low is None and (watts is None or by not in (0, 1)):
+        raise Refused("this image has no Low power row, and not the Power in watts and Power set by rows that came in its place: "
+                      "what a low step drives at is not known")
+    return {i: v for i, v in ((uc.ITEM + uc.POWER_WATTS, watts), (POWER_BY, by)) if v is not None}, low is not None
+
+
 def olivia_secs(pair, text):
     """How long the text takes at the radio's pair: a block of silence, the text's, one more (ol_tx.c); None: no such pair."""
     if not 0 <= pair < 2 * len(OLIVIA_PAIRS):
@@ -517,6 +542,7 @@ class Sender:
         self.new_guard, self.guard, self.watching = guard or (Guard if opener is None else None), None, False
         self.stop_file = self.note_file = self.stem = ""
         self.step, self.sent, self.hup_was, self.log_bad = a.step, False, None, ""
+        self.link_gone = False                   # lost while the settings went back
         self.short, self.wary, self.keep = False, False, {}      # the first send on an antenna; a changed setting stops; {item: value}
         self.a, self.m, self.station, self.log, self.live = a, MODES[a.mode], station, log, opener is None
         self.opener, self.clock, self.sleep, self.wall = opener or uc.RadioPort, clock, sleep, wall
@@ -804,8 +830,8 @@ class Sender:
             raise Refused("another run keyed during the set-up: the 30 s gap starts again")
 
     def last_look(self):
-        """After the last file is written and before TX lock goes off: the SWR trip, the TX timer, Low power, the other
-        protections, the mode and TX lock read again, then the step, the frequency and the limits. Any of them changed
+        """After the last file is written and before TX lock goes off: the SWR trip, the TX timer, the power rows
+        (power_rows(); Low power where the image has it), the other protections, the mode and TX lock read again, then the step, the frequency and the limits. Any of them changed
         stops the run. Then, and only here, the frames are let out."""
         for item, want in (self.keep | self.own).items():
             if self.k.item(item)[0] != want:
@@ -857,37 +883,44 @@ class Sender:
                 self.rec, self.fig["sound"] = False, "arecord did not start"
         return False
 
-    def setup(self):
-        k, a, m = self.k, self.a, self.m
-        uc.step_limit()                          # its file read here, not in the first pass while keyed
+    def free(self):
         self.read()
         if self.w[11] & 1 or self.st["flags"] & 1:
             raise Stop("the radio is transmitting and this run did not key it", touched=True)
         if self.st["flags"] & 6 or self.st["xit_hz"]:
             raise Refused("split, VFO B or XIT is on: turn it off at the radio first")
+
+    def protections(self):
         want = uc.prot_want()
         for n in uc.PROTECTIONS:                 # the radio's own protections, on and as found or by default
-            v, lo, hi, flags = k.setting(uc.TX_ITEMS[n])
+            v, lo, hi, flags = self.k.setting(uc.TX_ITEMS[n])
             if not uc.prot_on(n, v, lo, hi, flags) or v != want[n]:
                 raise Refused(f"{uc.PROTECTIONS[n]} reads {v}, not {want[n]}")
             self.keep[uc.ITEM + uc.TX_ITEMS[n]] = v
-        if k.power_watts() != 0:
-            raise Refused("Power in watts is on: the step would not set the power")
-        try:
-            self.keep[uc.ITEM + uc.POWER_WATTS] = k.item(uc.ITEM + uc.POWER_WATTS)[0]
-        except (Refused, rx.RadioRefused):       # an image without the row
-            pass
-        items = {"mode": MODE_ITEM, "tx_timer": uc.ITEM + uc.TX_ITEMS["tx_timer"], "low_power": uc.ITEM + uc.LOW_POWER,
-                 "tx_lock": uc.ITEM + uc.TX_ITEMS["tx_lock"]}
-        found = {n: k.item(i)[0] for n, i in items.items()}
+
+    def as_found(self):
+        """The settings a run changes, as they are now; Refused where one could not be put back."""
+        rows, low = power_rows(self.k)
+        self.keep |= rows
+        items = {"mode": MODE_ITEM, "tx_timer": uc.ITEM + uc.TX_ITEMS["tx_timer"], "tx_lock": uc.ITEM + uc.TX_ITEMS["tx_lock"]} \
+            | ({"low_power": uc.ITEM + uc.LOW_POWER} if low else {})
+        found = {n: self.k.item(i)[0] for n, i in items.items()}
         found |= {"hz": self.st["rx_hz"], "step": self.st["power_step"], "side": self.st["mode"]}
         if found["mode"] >= MODE_NONE:
             raise Refused("the radio is in a mode the Mode setting can't put back")
         self.items, self.found = items, found
         self.fig["found"] = found
+
+    def setup(self):
+        k, a, m = self.k, self.a, self.m
+        uc.step_limit()                          # its file read here, not in the first pass while keyed
+        self.free()
+        self.protections()
+        self.as_found()
         self.set_item("tx_lock", 1)              # on for the whole set-up, whatever it was
         self.set_item("tx_timer", TIMER_S)
-        self.set_item("low_power", 1)            # the step as set, not the tuner's floor
+        if "low_power" in self.items:
+            self.set_item("low_power", 1)        # the step as set, not the tuner's floor
         self.set_item("mode", m.row)
         k.state_set(hz=a.hz, step=self.step)
         self.sleep(0.3)
@@ -1114,20 +1147,29 @@ class Sender:
 
     @unbroken
     def put_back(self):
-        """What the set-up changed, as found and read back; TX lock stays on. What did not go back."""
-        bad = []
+        """What the set-up changed, as found and read back; TX lock stays on. What did not go back. A link lost here ends it:
+        nothing more is sent, and link_gone says so."""
+        bad, lost = [], (rx.LinkLost, OSError)
         if self.st_was is not None:                      # first: it holds the call sign
             try:
                 self.k.request(FT8_STATION, self.st_was.encode(), {FT8_STATION})
                 if self.radio_station() != self.st_was:
                     bad.append(STATION_LEFT)
-            except BaseException:                        # noqa: BLE001
+            except BaseException as e:                   # noqa: BLE001
                 bad.append(STATION_LEFT)
+                self.link_gone = isinstance(e, lost)
         for n in ("mode", "low_power", "tx_timer"):
+            if n not in self.items:
+                continue
             try:
-                self.set_item(n, self.found[n])
-            except BaseException:                        # noqa: BLE001
-                bad.append(n)
+                if not self.link_gone:
+                    self.set_item(n, self.found[n])
+                    continue
+            except BaseException as e:                   # noqa: BLE001
+                self.link_gone = isinstance(e, lost)
+            bad.append(n)
+        if self.link_gone:
+            return bad + [n for n in ("hz", "step") if n not in bad]
         try:                                             # after the mode, which may move the dial, as the dial the mode
             for _ in range(2):
                 self.k.state_set(hz=self.found["hz"], step=self.found["step"])
@@ -1139,8 +1181,9 @@ class Sender:
             st = self.k.state()
             now = {"hz": st["rx_hz"], "step": st["power_step"], "mode": self.k.item(MODE_ITEM)[0], "side": st["mode"]}
             bad += [n for n, v in now.items() if v != self.found[n] and n not in bad]
-        except BaseException:                            # noqa: BLE001
-            bad += ["hz", "step", "mode"]
+        except BaseException as e:                       # noqa: BLE001
+            self.link_gone = isinstance(e, lost)
+            bad += [n for n in ("hz", "step", "mode") if n not in bad]
         return bad
 
     def body(self):
@@ -1212,10 +1255,12 @@ class Sender:
         if self.found and not touched and self.k is not None:
             bad = self.put_back()
         elif self.found:
-            bad = ["left as they are: frequency, mode, step, TX timer, Low power"] + [STATION_LEFT] * (self.st_was is not None)
+            bad = ["left as they are: frequency, mode, step, TX timer" + ", Low power" * ("low_power" in self.items)] + [STATION_LEFT] * (self.st_was is not None)
         self.close(clean=off and lock)
         if code == 0 and SIGNALS.got:            # while the settings went back
             why, code = f"the run was ended (signal {SIGNALS.got[0]})", 2
+        if code == 0 and self.link_gone:
+            why, code = "the USB link was lost while the settings went back", 2
         if code == 0 and self.w is not None and not self.fig["watts"]:
             bad.append("no forward power was read")
         if code == 0 and self.fig["swr"] is None:

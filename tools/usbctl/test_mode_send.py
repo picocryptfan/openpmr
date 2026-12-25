@@ -36,6 +36,22 @@ class Radio:
         self.fd = None
         self.held, self.side_rule, self.scale = '', False, 0
         self.items[M.OLIVIA_ITEM] = 2
+        self.floor, self.kept_low = 0, 1         # the tuner's floor, and whether a stored power is keyed as set (no row for it on batch-12c)
+
+    def image(self, name):
+        """The settings rows of test.15 (cefd99bb8), as made, or of batch-12c (d55f20938)."""
+        if name == "batch-12c":
+            del self.items[U.ITEM + U.LOW_POWER]
+            self.items |= {M.POWER_BY: 0, U.ITEM + U.PCT_WATTS: 0}
+
+    def step_use(self):
+        """STATE's step, the floor in it (RadioManagement_PowerStepUse)."""
+        return self.step if self.items.get(U.ITEM + U.LOW_POWER, self.kept_low) else max(self.step, self.floor)
+
+    def set_step(self):
+        """watts-power on: a step set last ends the watts and the floor kept from an older build (pwr_form)."""
+        if M.POWER_BY in self.items:
+            self.items[U.ITEM + U.POWER_WATTS], self.kept_low = 0, 1
 
     # the clock and the port
     def clock(self): return self.t
@@ -126,7 +142,8 @@ class Radio:
                     if self.side_rule:                   # a dial move picks the band's side
                         self.side_rule, self.items[M.MODE_ITEM] = False, 0
                 self.step = p[-1]
-            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, 1, self.flags | (self.on is not None), 2700, 0, self.step), seq)
+                self.set_step()
+            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, 1, self.flags | (self.on is not None), 2700, 0, self.step_use()), seq)
         elif m == U.DIAG_GET:
             w = [0] * 22
             w[0], w[1], w[2], w[3] = U.TXL_MAGIC, self.keyups, self.hz, int((self.t - self.on) * 1000) if self.on else 100
@@ -139,6 +156,8 @@ class Radio:
             if i == M.STATION_ITEM:
                 t = (self.held or "none").encode()
                 return self.say(T.SETTING, struct.pack("<HBiiiB", i, 0, 0, 0, 0, len(t)) + t, seq)
+            if i not in self.items:              # no such row: what batch-12c's first run got for "Low power"
+                return self.say(T.ERROR, bytes([3, m, seq, 0]), seq)
             if m == T.SET_VALUE and not (self.lose_lock and i == U.ITEM + 169 and self.keyups > 5):
                 self.items[i] = struct.unpack_from("<i", p, 2)[0]
             self.say(T.SETTING, struct.pack("<HBiii", i, 1, self.items[i], 0, 1000), seq)
@@ -190,14 +209,15 @@ class Watch:
     def lost(self): return self.gone
 
 
-@pytest.fixture
-def rig(monkeypatch, tmp_path):
+@pytest.fixture(params=["test.15", "batch-12c"])
+def rig(request, monkeypatch, tmp_path):
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))
     monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "radio.lock"))
     Watch.all.clear()
     st = tmp_path / "station"
     st.write_text(f"# made up\nexport CALL='{CALL}'\nGRID={GRID}\n")
     r = Radio()
+    r.image(request.param)
     r.dir, r.station = tmp_path / "run", str(st)
 
     def run(mode, *more, hz=None, step=15, station=True, key=("--key", "--bench")):
@@ -215,7 +235,7 @@ def rig(monkeypatch, tmp_path):
 
 def back(r):
     """Everything as it was found, TX lock on, receiving."""
-    return (r.hz, r.step, r.items[M.MODE_ITEM], r.items[U.ITEM + 437], r.items[U.ITEM + U.LOW_POWER], r.items[U.ITEM + 169], r.on) \
+    return (r.hz, r.step, r.items[M.MODE_ITEM], r.items[U.ITEM + 437], r.items.get(U.ITEM + U.LOW_POWER, 0), r.items[U.ITEM + 169], r.on) \
         == (7100000, 20, 1, 50, 0, 1, None)
 
 
@@ -653,7 +673,7 @@ def test_nothing_is_written_to_the_disk_while_keyed(rig, monkeypatch, mode, why)
 
 
 HANDS = [("swr_trip", U.ITEM + 426, 0), ("tx_timer", U.ITEM + 437, 0), ("low_power", U.ITEM + U.LOW_POWER, 0), ("watt_prot", U.ITEM + 673, 0),
-         ("pa_limit", U.ITEM + 878, 0), ("tx_range", U.ITEM + 490, 9), ("watts", U.ITEM + U.POWER_WATTS, 50), ("tx_lock", U.ITEM + 169, 0),
+         ("pa_limit", U.ITEM + 878, 0), ("tx_range", U.ITEM + 490, 9), ("watts", U.ITEM + U.POWER_WATTS, 50), ("tx_lock", U.ITEM + 169, 0), ("power_by", M.POWER_BY, 1),
          ("mode", M.MODE_ITEM, 3), ("step", None, 20)]
 
 
@@ -661,6 +681,8 @@ HANDS = [("swr_trip", U.ITEM + 426, 0), ("tx_timer", U.ITEM + 437, 0), ("low_pow
 @pytest.mark.parametrize("name,item,value", HANDS, ids=[h[0] for h in HANDS])
 def test_a_setting_changed_before_a_key_up_stops_the_run(rig, monkeypatch, name, item, value, nth):
     """N2: with no word from the radio, as late as the last file before the key-up, for the first send and the second."""
+    if item is not None and item not in rig.items:
+        pytest.skip("this image has no such row")
     whole, n, rig.fwd = M.write_whole, [], 1
 
     def write(path, text):
@@ -847,6 +869,82 @@ def test_a_signal_while_the_settings_go_back_is_a_stop(rig):
         real(m, seq, p)
     rig.handle = handle
     assert stopped(rig, rig.run("rtty")) and n and back(rig) and "signal 2" in rig.line, rig.line
+
+
+@pytest.mark.parametrize("at", [(M.FT8_STATION, b""), (T.SET_VALUE, struct.pack("<Hi", M.MODE_ITEM, 1)),
+                                (T.SET_VALUE, struct.pack("<Hi", U.ITEM + 437, 50)), (T.STATE_SET, None)], ids=["station", "mode", "timer", "step"])
+def test_a_link_lost_while_the_settings_go_back_is_a_stop(rig, at):
+    """review-mode-send-4, finding 3: the stop file stays, and nothing more is sent to put back."""
+    real, n = rig.write, []
+
+    def write(data):
+        m, p = data[4], bytes(data[6:-2])
+        if n:
+            n.append(m)
+            raise OSError("gone")
+        if rig.keyups == 6 and m == at[0] and (at[1] is None or p == at[1]):
+            n.append(m)
+            raise OSError("gone")
+        real(data)
+    rig.write = write
+    assert stopped(rig, rig.run("ft8")) and "lost while the settings went back" in rig.line and n[1:] in ([], [T.BYE]), (rig.line, n)
+    assert set(rig.fig["not_put_back"]) >= {"hz", "step"}
+
+
+@pytest.mark.parametrize("by", [0, 1])
+def test_a_step_under_the_floor_is_the_step_keyed(rig, by):
+    """test.15: by the Low power row. batch-12c: by the step sent, "Power set by" on Watts or on Steps; a stored floor ends with it."""
+    new = M.POWER_BY in rig.items
+    rig.floor, rig.kept_low, seen = 12, 0, []
+    if new:
+        rig.items[M.POWER_BY] = by
+    real = rig.key
+
+    def key(*a):
+        seen.append((rig.step_use(), rig.items[U.ITEM + U.POWER_WATTS]))
+        real(*a)
+    rig.key = key
+    rig.run("rtty", hz=7080000, step=1)
+    assert rig.keyups == 6 and seen == [(1, 0)] and rig.items.get(M.POWER_BY, by) == by, rig.line
+
+
+def test_a_step_still_held_at_the_floor_keys_nothing(rig):
+    """Whatever the rows say: STATE's step is the step in use."""
+    rig.floor, rig.set_step, rig.kept_low = 12, lambda: None, 0
+    if M.POWER_BY not in rig.items:              # test.15: its row says on, and the floor holds all the same
+        rig.step_use = lambda: max(rig.step, rig.floor)
+    code = rig.run("rtty", hz=7080000, step=1)
+    assert code == 3 and "does not read back" in rig.line and rig.keyups == 5 and rig.items[TXLOCK] == 1, rig.line
+
+
+@pytest.mark.parametrize("lost,why", [((M.POWER_BY, U.ITEM + U.LOW_POWER), "no Low power row"), ((U.ITEM + U.POWER_WATTS, U.ITEM + U.LOW_POWER), "no Low power row")])
+def test_rows_it_cannot_explain_key_nothing(rig, lost, why):
+    for i in lost:
+        rig.items.pop(i, None)
+    assert rig.run("rtty") == 3 and why in rig.line and rig.keyups == 5 and not left(rig), rig.line
+    assert not frames(rig, T.SET_VALUE) and not frames(rig, T.STATE_SET)
+
+
+def test_a_power_by_row_out_of_its_range_keys_nothing(rig):
+    rig.items.pop(U.ITEM + U.LOW_POWER, None)
+    rig.items[M.POWER_BY] = 2
+    assert rig.run("rtty") == 3 and "no Low power row" in rig.line and rig.keyups == 5, rig.line
+
+
+def test_watts_in_use_key_nothing(rig):
+    rig.items[U.ITEM + U.POWER_WATTS] = 50
+    assert rig.run("rtty") == 3 and "Power in watts is on (5 W)" in rig.line and rig.keyups == 5 and not frames(rig, T.SET_VALUE), rig.line
+
+
+def test_a_refusal_other_than_no_such_row_is_not_an_older_image(rig):
+    real = rig.handle
+
+    def handle(m, seq, p):
+        if m == T.SET_GET and p == struct.pack("<H", U.ITEM + U.LOW_POWER):
+            return rig.say(T.ERROR, bytes([9, m, seq, 0]), seq)
+        real(m, seq, p)
+    rig.handle = handle
+    assert rig.run("rtty") == 3 and "code 9" in rig.line and rig.keyups == 5, rig.line
 
 
 @pytest.mark.parametrize("sig", ENDS)
