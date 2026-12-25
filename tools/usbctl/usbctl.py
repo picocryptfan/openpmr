@@ -456,6 +456,8 @@ class Link(rx.Link):
         else:
             p = self.request(T.SET_VALUE, struct.pack("<Hi", ITEM + store, value), {T.SETTING})
         item, flags, v, lo, hi = struct.unpack_from("<HBiii", p)
+        if item != ITEM + store:                     # a late answer to an earlier read, never this row's value
+            raise LinkLost(f"settings row {store} was asked for, 0x{item:04X} answered")
         return v, lo, hi, flags
 
     def power_watts(self):

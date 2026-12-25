@@ -4551,3 +4551,38 @@ def test_ptt_why_no_power():
 def test_ptt_why_image_cut():
     """An image whose end is missing, 78, says so and what to do."""
     assert "check 78: the firmware in the radio is not complete: write it again)" in U.ptt_why(bytes([0, 1, 78]))
+
+
+class Canned:
+    """A port that answers every request with the frames given: (item, flags, value)."""
+
+    def __init__(self, *rows):
+        self.rows, self.out = rows, b""
+
+    def write(self, data):
+        self.out += b"".join(U.frame(T.SETTING, 7, struct.pack("<HBiiiB", i, f, v, 0, 59, 0)) for i, f, v in self.rows)
+
+    def read(self, timeout):
+        out, self.out = self.out, b""
+        return out
+
+
+@pytest.mark.parametrize("rows, want", [
+    ([(U.ITEM + 169, 1, 0)], 0),
+    ([(0x101D, 3, 1), (U.ITEM + 169, 1, 0)], 0),              # the clock's second, pushed before the answer
+    ([(U.ITEM + 169, 3, 1), (U.ITEM + 169, 1, 0)], 0),        # the row itself, pushed before the answer
+    ([(U.ITEM + 506, 1, 1), (U.ITEM + 169, 1, 0)], None),     # a late answer to an earlier read
+    ([(0x101D, 3, 1)], None),                                 # a push and no answer
+])
+def test_a_read_of_a_row_takes_that_rows_answer_only(rows, want):
+    now = [0.0]
+
+    def clock():
+        now[0] += 0.05
+        return now[0]
+    k = U.Link(Canned(*rows), io.StringIO(), clock=clock)
+    if want is None:
+        with pytest.raises(U.LinkLost):
+            k.setting(169)
+    else:
+        assert k.setting(169)[0] == want
