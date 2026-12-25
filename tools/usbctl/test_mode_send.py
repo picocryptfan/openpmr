@@ -36,6 +36,7 @@ class Radio:
         self.fd = None
         self.held, self.side_rule, self.scale = '', False, 0
         self.items[M.OLIVIA_ITEM] = 2
+        self.caps2, self.raw, self.mode_now, self.off_ms, self.rec_swr = M.CAPS2["hell"], None, 1, 100, 0      # HELLO_ACK's second word, 0 from an older image; the record's watts x 1000; STATE's mode
         self.floor, self.kept_low = 0, 1         # the tuner's floor, and whether a stored power is keyed as set (no row for it on batch-12c)
 
     def image(self, name):
@@ -133,7 +134,7 @@ class Radio:
 
     def handle(self, m, seq, p):
         if m == T.HELLO:
-            self.say(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 0, 2, 0xFFFFFFFF, 0), seq)
+            self.say(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 0, 2, 0xFFFFFFFF, 0) + (struct.pack("<BI", 0, self.caps2) if self.caps2 else b""), seq)
         elif m == T.CONTROL:
             self.say(T.ACCESS, self.access, seq)
         elif m == T.SUBSCRIBE:
@@ -147,11 +148,11 @@ class Radio:
                         self.side_rule, self.items[M.MODE_ITEM] = False, 0
                 self.step = p[-1]
                 self.set_step()
-            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, 1, self.flags | (self.on is not None) | 8 * bool(self.items.get(U.ITEM + 169)), 2700, 0, self.step_use()), seq)
+            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, self.mode_now, self.flags | (self.on is not None) | 8 * bool(self.items.get(U.ITEM + 169)), 2700, 0, self.step_use()), seq)
         elif m == U.DIAG_GET:
             w = [0] * 22
-            w[0], w[1], w[2], w[3] = U.TXL_MAGIC, self.keyups, self.hz, int((self.t - self.on) * 1000) if self.on else 100
-            w[4], w[6], w[11] = self.fwd * 100, self.swr, (self.on is not None) | self.trip << 8
+            w[0], w[1], w[2], w[3] = U.TXL_MAGIC, self.keyups, self.hz, int((self.t - self.on) * 1000) if self.on else self.off_ms
+            w[4], w[6], w[11] = self.fwd * 15 if self.raw is None else self.raw, self.rec_swr or self.swr, (self.on is not None) | self.trip << 8
             w[10] = self.scale << 16
             w[12], w[21] = (self.pa // 10 & 0xFFFF) << 16, self.mv // 10
             self.say(U.DIAG, struct.pack("<BB22I", 1, 0, *w), seq)
@@ -216,6 +217,7 @@ class Watch:
 @pytest.fixture(params=["test.15", "batch-12c"])
 def rig(request, monkeypatch, tmp_path):
     monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))
+    monkeypatch.setattr(M, "POLL_S", M.POLL_S)           # tuner() sets its own
     monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "radio.lock"))
     Watch.all.clear()
     st = tmp_path / "station"
@@ -531,30 +533,32 @@ def test_no_watchdog_no_send(rig):
 AIR = ("--key", "--air")
 
 
-@pytest.mark.parametrize("hz,low,top", [(3580000, None, 9), (7040000, 11, 14), (14080000, 11, 13), (18100000, 11, 12), (10140000, None, 9), (21080000, None, 9)])
+@pytest.mark.parametrize("hz,low,top", [(3580000, 8, 9), (7040000, 13, 14), (14080000, 13, 13), (18100000, 12, 12), (10140000, None, 9), (21080000, None, 9)])
 def test_air_steps(rig, hz, low, top):
+    """In FM, as the table was read; a mode that sends more has its own (below)."""
     assert M.air_steps(M.band_of(hz)) == (low, top)
+    low, top = M.air_steps(M.band_of(hz), M.MODES["ft8"].level)
     assert rig.run("ft8", hz=hz, step=top + 1, key=AIR) == 3 and "highest step" in rig.line and rig.opens == 0
-    assert rig.run("ft8", hz=hz, step=(low or top + 1) - 1, key=AIR) == 3 and ("reads no SWR" if low else "no step on") in rig.line and rig.opens == 0
+    assert rig.run("ft8", hz=hz, step=(low or top + 1) - 1, key=AIR) == 3 and ("reads no true SWR" if low else "no step on") in rig.line and rig.opens == 0
 
 
 def test_air_sends_low_first_then_the_step_asked_for(rig):
-    steps, real, rig.fwd = [], rig.key, 1            # 0.1 W: over the radio's 0.08 W, under the step's limit
+    steps, real, rig.fwd = [], rig.key, 10
     rig.key = lambda *a: (steps.append((rig.t, rig.step)), real(*a))
-    assert rig.run("rtty", step=13, key=AIR) == 0, rig.line
-    assert [s for _, s in steps] == [11, 13] and steps[1][0] - steps[0][0] >= 30 and rig.keyups == 7 and back(rig)
-    assert rig.fig["first"]["step"] == 11 and rig.fig["first"]["swr"] == 1.1 and rig.fig["step"] == 13
+    assert rig.run("rtty", step=10, key=AIR) == 0, rig.line
+    assert [s for _, s in steps] == [10, 10] and steps[1][0] - steps[0][0] >= 30 and rig.keyups == 7 and back(rig)
+    assert rig.fig["first"]["step"] == 10 and rig.fig["first"]["swr"] == 1.1 and rig.fig["step"] == 10
     locks = [struct.unpack_from("<i", p, 2)[0] for _, m, p in rig.got if m == T.SET_VALUE and p[:2] == struct.pack("<H", U.ITEM + 169)]
     assert locks == [1, 0, 1, 0, 1]
     rig.t += 100
-    assert rig.run("rtty", step=11, key=AIR) == 0 and rig.keyups == 9                  # the same step, short and then whole
+    assert rig.run("rtty", step=10, key=AIR) == 0 and rig.keyups == 9                  # the same step, short and then whole
 
 
 def test_air_with_no_swr_read_or_a_high_one_stops_at_the_first_step(rig, tmp_path):
-    for kw, why in ((dict(fwd=0), "no SWR was read"), (dict(fwd=1, swr=300), "SWR 3.00"), (dict(fwd=1, swr=0), "no SWR was read")):
+    for kw, why in ((dict(fwd=0), "no SWR was read"), (dict(fwd=10, swr=300), "SWR 3.00"), (dict(fwd=10, swr=0), "no SWR was read")):
         setat(**kw)(rig)
         keyed = rig.keyups
-        assert rig.run("rtty", step=13, key=AIR) == 2 and why in rig.line and rig.keyups == keyed + 1 and back(rig), rig.line
+        assert rig.run("rtty", hz=18100000, step=9, key=AIR) == 2 and why in rig.line and rig.keyups == keyed + 1 and back(rig), rig.line
         assert rig.step == 20
         (tmp_path / "keys" / M.STOP_FILE).unlink()
         rig.t += 100
@@ -687,7 +691,7 @@ def test_a_setting_changed_before_a_key_up_stops_the_run(rig, monkeypatch, name,
     """N2: with no word from the radio, as late as the last file before the key-up, for the first send and the second."""
     if item is not None and item not in rig.items:
         pytest.skip("this image has no such row")
-    whole, n, rig.fwd = M.write_whole, [], 1
+    whole, n, rig.fwd = M.write_whole, [], 10
 
     def write(path, text):
         whole(path, text)
@@ -699,7 +703,7 @@ def test_a_setting_changed_before_a_key_up_stops_the_run(rig, monkeypatch, name,
                 else:
                     rig.items[item] = value
     monkeypatch.setattr(M, "write_whole", write)
-    assert rig.run("rtty", step=13, key=AIR) == 2 and "changed at the radio" in rig.line, rig.line
+    assert rig.run("rtty", step=10, key=AIR) == 2 and "changed at the radio" in rig.line, rig.line
     assert len(n) == nth and rig.keyups == 4 + nth and rig.on is None and rig.items[U.ITEM + 169] == 1 and left(rig)
     assert len([p for p in frames(rig, U.TEXT_SEND) if len(p) > 2]) == nth - 1          # not even asked for
 
@@ -720,7 +724,7 @@ def test_a_setting_the_radio_reports_just_before_the_key_up_stops_it(rig, item):
 @pytest.mark.parametrize("mode", ["cw", "rtty", "psk31", "olivia", "ft8", "ft4", "js8"])
 def test_air_first_send_is_short_and_low(rig, mode):
     """N3: the mode's own tones, cut within 3 s; then the step asked for, whole."""
-    ups, real, rig.fwd = [], rig.tick, 1
+    ups, real, rig.fwd = [], rig.tick, 10
 
     def tick():
         was = rig.on
@@ -730,15 +734,16 @@ def test_air_first_send_is_short_and_low(rig, mode):
     stop = rig.unkey
     rig.unkey = lambda: (stop(), [u.__setitem__(2, rig.t) for u in ups if u[2] is None])
     rig.tick = tick
-    assert rig.run(mode, hz=7040000, step=14, key=AIR) == 0, rig.line
-    assert [u[0] for u in ups] == [11, 14] and 2.0 < ups[0][2] - ups[0][1] <= 3.0 and ups[1][1] - ups[0][2] >= 30
+    low, top = M.air_steps("40m", M.MODES[mode].level)
+    assert rig.run(mode, hz=7040000, step=top, key=AIR) == 0, rig.line
+    assert [u[0] for u in ups] == [low, top] and 2.0 < ups[0][2] - ups[0][1] <= 3.0 and ups[1][1] - ups[0][2] >= 30
     assert rig.fig["first"]["swr"] == 1.1 and rig.fig["first"]["keyed_s"] <= 3.0 and rig.fig["keyed_s"] > 3.0
 
 
 def test_air_first_send_over_its_time_stops_for_good(rig, monkeypatch):
     monkeypatch.setattr(M, "AIR_FIRST_S", 9.0)
-    rig.fwd = 1
-    assert rig.run("rtty", step=13, key=AIR) == 2 and "first send's 3.0 s" in rig.line and rig.keyups == 6 and left(rig)
+    rig.fwd = 10
+    assert rig.run("rtty", step=10, key=AIR) == 2 and "first send's 3.0 s" in rig.line and rig.keyups == 6 and left(rig)
 
 
 def test_air_first_step_goes_by_the_readings_so_far(rig, tmp_path):
@@ -747,21 +752,19 @@ def test_air_first_step_goes_by_the_readings_so_far(rig, tmp_path):
 
     def table(*rows):
         f.write_text("time\tkhz\tstep\tms\twatts\n" + "".join("x\t" + "\t".join(map(str, r)) + "\n" for r in rows))
-    table((7165, 11, 900, .12), (7165000, 11, 900, .05), (7165, 11, 900, .12), (7165, 12, 900, .09), ("?", 12, 900, 0))
-    assert M.air_steps("40m") == (12, 14) and M.air_steps("20m") == (11, 13)         # the least reading counts, in kHz or Hz
-    table((7165, 11, 900, .05), (7165, 12, 900, .05), (7165, 13, 900, .2))
-    assert M.air_steps("40m") == (None, 14)                                          # 13 is 3.3 W
-    assert rig.run("rtty", hz=7040000, step=14, key=AIR) == 3 and "no step on 40m" in rig.line and rig.opens == 0
-    table((7165, 10, 900, .09), (7165, 10, 0, 0))                                    # one that never keyed
-    assert M.air_steps("40m") == (10, 14)
-    table((3690000, 10, 900, .13))
-    assert M.air_steps("80m") == (None, 9)                                           # 10 is 7.1 W
+    table((7165, 13, 900, .15), (7165000, 13, 900, .12), (7165, 13, 900, .15), ("?", 12, 900, 0))
+    assert M.air_steps("40m") == (12, 14) and M.air_steps("20m") == (13, 13)         # the least reading counts, in kHz or Hz
+    table((7165, 10, 900, .05), (7165, 11, 900, .05), (7165, 12, 900, .05), (7165, 13, 900, .05))
+    assert M.air_steps("40m") == (None, 14)                                          # 14 is 4.3 W
+    assert rig.run("rtty", hz=7040000, step=11, key=AIR) == 3 and "no step on 40m" in rig.line and rig.opens == 0
+    table((7165, 13, 0, 0))                                                          # one that never keyed
+    assert M.air_steps("40m") == (13, 14)
 
 
 def test_an_swr_read_with_too_little_power_does_not_count_at_any_meter_scale(rig):
     """N5: the radio's floor is on the uncorrected watts; the record's are scaled."""
-    rig.fwd, rig.scale, rig.swr = 1, 1600, 100
-    assert rig.run("rtty", step=13, key=AIR) == 2 and "no SWR was read" in rig.line and rig.keyups == 6
+    rig.fwd, rig.scale, rig.swr = 10, 1600, 100
+    assert rig.run("rtty", step=10, key=AIR) == 2 and "no SWR was read" in rig.line and rig.keyups == 6
 
 
 # --- a stop between the two sends, and at the end of a run ------------------------------------------------------
@@ -770,8 +773,8 @@ TXLOCK = U.ITEM + U.TX_ITEMS["tx_lock"]
 
 
 def air(r, **kw):
-    r.fwd = 1
-    return r.run("rtty", step=13, key=AIR, **kw)
+    r.fwd = 10
+    return r.run("rtty", step=10, key=AIR, **kw)
 
 
 def kill(sig): return lambda: os.kill(os.getpid(), sig)
@@ -1013,3 +1016,436 @@ def test_no_file_is_opened_while_keyed(rig, monkeypatch):
     code = rig.run("rtty")
     live[0] = False
     assert code == 0 and not opened, opened
+
+
+# --- on an antenna: each mode's own drive, the tuner's carrier, Hell ----------------------------------------------
+O = M.O
+LSB_HZ = 7074000
+WATTS = pytest.mark.parametrize("rig", ["batch-12c"], indirect=True)      # the image with the carrier: test.15 has none
+
+
+@WATTS
+@pytest.mark.parametrize("band,mode,low,top", [
+    ("40m", "cw", 11, 12), ("20m", "cw", 11, 12), ("40m", "ft8", 11, 12), ("20m", "ft8", 11, 11), ("40m", "ft4", 11, 12), ("20m", "js8", 11, 11),
+    ("40m", "hell", 11, 12), ("20m", "hell", 11, 11), ("40m", "rtty", 10, 11), ("20m", "rtty", 10, 10), ("40m", "psk31", 9, 10), ("20m", "psk31", 9, 10)])
+def test_the_steps_go_by_the_modes_own_drive(rig, band, mode, low, top):
+    """5 W on the owner's meter, for what this mode sends: CW at step 12 is 4.0 and 4.9 W, as firmware/tuner/tuner.c has it."""
+    lv, row = M.MODES[mode].level, U.step_limit().OWNER_W[band.replace("m", " m")]
+    assert M.air_steps(band, lv) == (low, top)
+    assert M.own_w(row, M.fm_step(top, lv)) <= 5 < M.own_w(row, M.fm_step(top + 1, lv)) and M.own_w(row, M.fm_step(low, lv)) <= 4
+    if mode == "cw":
+        assert round(M.own_w(row, M.fm_step(12, lv)), 1) == {"40m": 4.0, "20m": 4.9}[band]
+    hz = {"40m": LSB_HZ, "20m": 14080000}[band]
+    assert rig.run(mode, hz=hz, step=top + 1, key=AIR) == 3 and "highest step" in rig.line and rig.opens == 0
+
+
+@WATTS
+@pytest.mark.parametrize("fwd,code,why", [(42, 0, "SENT"), (81, 2, "8.10 W shown, over 8 W on an antenna")])
+def test_the_power_limit_is_for_the_modes_own_drive(rig, fwd, code, why):
+    """RTTY at step 11 on 40 m is 4.2 W; FM's limit there is 3.4 W."""
+    tuner(rig, [])
+    rig.at_key = {7: lambda: (setattr(rig, "fwd", fwd), setattr(rig, "raw", 300))}
+    assert rig.run("rtty", hz=LSB_HZ, step=11, key=AIR) == code and why in rig.line, rig.line
+
+
+@WATTS
+def test_cw_at_its_highest_step_is_not_over_its_limit(rig):
+    tuner(rig, [])
+    rig.at_key = {7: lambda: (setattr(rig, "fwd", 52), setattr(rig, "raw", 300))}        # FM's limit at step 12 on 20 m is 5.0 W
+    assert rig.run("cw", step=12, key=AIR) == 0, rig.line
+
+
+def tuner(r, after, first=1.1, hold=0, own=1, trips=(), end=None, raw=330):
+    """The image with the carrier (8e7682f23), and an outside tuner: `after` holds the SWR x 100 each carrier leaves. trips: which carriers the
+    radio's trip ends after 1.2 s, as on 20 m on 25 Dec: the record's reason, PTT_STATE 0, 1, 33 and TUNER_STATE 7. end: an end of its own."""
+    r.items |= {O.ROWS["hold_tune"]: hold, O.ROWS["own_tuner"]: own}
+    r.caps2, r.fwd, r.swr = O.CAP2_TUNE | M.CAPS2["hell"], 10, int(round(first * 100))
+    M.POLL_S = 0.15                                      # the made-up radio's time, not the real one's
+    r.ups, r.at_key, r.carriers, r.t_state, r.no_tune = [], {}, 0, (0, 0), None
+    after, handle, tick, unkey, key, finish = list(after), r.handle, r.tick, r.unkey, r.key, r.finish
+    kept = []
+
+    def said(seq=None): r.say(O.TUNER_STATE, struct.pack("<BBHHB", r.t_state[0], 3, r.swr, 4, r.t_state[1]), seq)
+
+    def over(e, trip=0):
+        if r.plan and r.plan[0] == "tune":
+            r.off_ms = int((r.t - r.on) * 1000) if r.on else 0
+            r.on = r.plan = None
+            r.step, r.fwd, r.raw, r.mode_now = kept.pop(), 10, None, 1
+            r.swr = after.pop(0) if after else r.swr
+            r.trip, r.t_state = trip, (0, e)
+            said()
+
+    def new_handle(m, seq, p):
+        if m == O.TUNER_CTL and p == b"\1":
+            if r.no_tune or r.items[TXLOCK]:
+                return r.say(T.ERROR, bytes([9, m, seq, r.no_tune or 2]), seq)
+            assert (r.items[O.ROWS["hold_tune"]], r.items[O.ROWS["own_tuner"]], r.items[M.MODE_ITEM]) == (1, 0, 4) and r.plan is None
+            r.carriers += 1
+            kept.append(r.step)
+            r.trip, r.step, r.fwd, r.raw, r.mode_now, r.t_state = 0, min(r.step, 12), 46, raw, 2, (2, 0)
+            r.swr = 1026
+            real_key("tune", (0.4, 3.0))
+            if r.carriers in trips:
+                r.at.append((1.2, lambda _r: (over(7, trip=1), r.say(T.PTT_STATE, b"\0\1\x21"))))
+            elif end:
+                r.at.append((1.2, lambda _r: over(end[0], trip=end[1])))
+            return said(seq)
+        if m == O.TUNER_CTL:
+            over(8)
+            return said(seq)
+        return handle(m, seq, p)
+    real_key = key
+
+    def new_key(*a):
+        r.trip = 0
+        real_key(*a)
+
+    def new_tick():
+        was = r.on
+        tick()
+        if was is None and r.on is not None:
+            kind = r.plan[0]
+            r.ups.append((kind, r.step, r.t, r.items[M.MODE_ITEM]))
+            r.at_key.pop(r.keyups, lambda: None)()
+
+    def new_unkey():
+        over(8)
+        unkey()
+
+    def new_finish():
+        over(0) if r.plan[0] == "tune" else finish()
+    r.handle, r.tick, r.unkey, r.key, r.finish = new_handle, new_tick, new_unkey, new_key, new_finish
+
+
+def rows(r): return r.items[O.ROWS["hold_tune"]], r.items[O.ROWS["own_tuner"]]
+
+
+def kinds(r): return [(k, s) for k, s, _, _ in r.ups]
+
+
+@WATTS
+def test_no_carrier_where_the_first_test_send_is_under_2(rig):
+    tuner(rig, [], first=1.99)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 0, rig.line
+    assert kinds(rig) == [("ft8", 11), ("ft8", 12)] and rows(rig) == (0, 1) and back(rig)
+    sets = [struct.unpack_from("<H", p)[0] for _, m, p in rig.got if m == T.SET_VALUE]
+    assert not set(sets) & set(O.ROWS.values()) and not (rig.dir.parent / "keys" / M.TRIES_FILE).exists()
+
+
+@WATTS
+@pytest.mark.parametrize("mode,hz,step", [*((m, LSB_HZ, 11) for m in ("ft8", "ft4", "js8", "hell", "cw", "rtty")), ("ft8", 14080000, 11), ("rtty", 14080000, 10)])
+def test_a_carrier_then_the_test_then_the_send(rig, mode, hz, step):
+    tuner(rig, [120], first=2.0)
+    assert rig.run(mode, hz=hz, step=step, key=AIR) == 0, rig.line
+    kind = mode if mode in ("ft8", "js8") else "ft8" if mode == "ft4" else "text"
+    low = M.air_steps(M.band_of(hz), M.MODES[mode].level)[0]
+    assert kinds(rig) == [(kind, low), ("tune", 12), (kind, low), (kind, step)]
+    assert [row for _, _, _, row in rig.ups] == [M.MODES[mode].row, 4, M.MODES[mode].row, M.MODES[mode].row]
+    assert all(b[2] - a[2] >= 30 for a, b in zip(rig.ups, rig.ups[1:])) and rows(rig) == (0, 1) and back(rig) and not left(rig)
+    assert len(rig.fig["tune"]) == 1 and rig.fig["tune"][0]["ended"] == "its 3 s" and rig.fig["first"]["swr"] == 1.2
+    if M.MODES[mode].slot:                               # item 6: the made-up radio keys 2.5 s after the message, as the slot begins
+        for k, _, t, _ in rig.ups:
+            off = (1.8e9 + t) % M.MODES[mode].slot
+            assert k == "tune" or min(off, M.MODES[mode].slot - off) < 0.8, (k, off)
+        assert abs(rig.fig["slot_s"]) < 0.8
+
+
+@WATTS
+@pytest.mark.parametrize("own,hold", [(1, 0), (0, 1), (0, 0), (1, 1)])
+def test_three_carriers_at_most_then_no_send_and_all_back(rig, own, hold):
+    tuner(rig, [900, 500, 200, 110], first=9, own=own, hold=hold)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 1 and rig.line.splitlines()[-1].startswith("NO SEND ft8"), rig.line
+    assert kinds(rig) == [("ft8", 11)] + [("tune", 12), ("ft8", 11)] * 3 and "3 carriers" in rig.line and "SWR 2.00" in rig.line
+    assert rows(rig) == (hold, own) and back(rig) and not left(rig) and rig.fig["not_put_back"] == []
+    rig.t += 600
+    rig.ups.clear()
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 1 and "in the last hour" in rig.line and kinds(rig) == [("ft8", 11)]     # the band's hour
+    rig.ups.clear()
+    assert rig.run("ft8", step=11, key=AIR) == 0 and [k for k, _ in kinds(rig)] == ["ft8", "tune", "ft8", "ft8"], rig.line          # another band's own
+    rig.t += 3600
+    rig.ups.clear()
+    rig.swr = 900
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 1 and [k for k, _ in kinds(rig)].count("tune") == 3
+
+
+@WATTS
+def test_the_hours_count_spans_runs_and_a_file_it_cant_read_has_none_left(rig):
+    f = rig.dir.parent / "keys" / M.TRIES_FILE
+    f.parent.mkdir(exist_ok=True)
+    now = rig.wall()
+    f.write_text(f"40m\t{now - 3000:.0f}\n40m\t{now + 9000:.0f}\n20m\t{now:.0f}\n40m\t{now - 4000:.0f}\n")
+    assert O.tries(f, "40m", now) == [now - 3000, now + 9000] and O.tries(f, "20m", now) == [now] and O.tries(str(f) + "x", "40m", now) == []
+    tuner(rig, [900, 900, 900], first=9)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 1 and [k for k, _ in kinds(rig)].count("tune") == 1, rig.line
+    for bad in ("40m", "40m\tx\n", "40m\t1\t2\n"):
+        f.write_text(bad)
+        rig.t += 100
+        rig.ups.clear()
+        assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 1 and "can't be read" in rig.line and kinds(rig) == [("ft8", 11)], rig.line
+
+
+@WATTS
+def test_the_carrier_is_counted_before_it_is_keyed(rig):
+    tuner(rig, [110], first=9)
+    f, seen = rig.dir.parent / "keys" / M.TRIES_FILE, []
+    rig.at_key[7] = lambda: seen.append((rig.ups[-1][0], f.read_text()))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 0 and seen[0][0] == "tune" and seen[0][1].startswith("40m\t"), rig.line
+
+
+@WATTS
+def test_the_radios_trip_in_the_carrier_is_a_try_that_failed(rig):
+    """20 m on 25 Dec: SWR 12.4, the carrier ended after 1.2 s with PTT_STATE 0, 1, 33."""
+    tuner(rig, [800, 110], first=9, trips=(1,))
+    assert rig.run("ft8", step=11, key=AIR) == 0, rig.line
+    assert [k for k, _ in kinds(rig)] == ["ft8", "tune", "ft8", "tune", "ft8", "ft8"] and back(rig) and rows(rig) == (0, 1)
+    a, b = rig.fig["tune"]
+    assert a["ended"] == "the SWR trip, over 10" and a["seconds"] < 1.5 and b["ended"] == "its 3 s"
+
+
+@WATTS
+def test_three_trips_in_three_carriers_is_no_send(rig):
+    tuner(rig, [900, 900, 900], first=9, trips=(1, 2, 3))
+    assert rig.run("ft8", step=11, key=AIR) == 1 and [k for k, _ in kinds(rig)].count("tune") == 3 and not left(rig), rig.line
+
+
+@WATTS
+@pytest.mark.parametrize("end,why", [((7, 3), "reason 3"), ((7, 0), "ended the carrier: a protection"), ((9, 0), "a PTT or a key"), ((8, 0), "a stop, a dial move")])
+def test_any_other_end_of_the_carrier_is_a_stop_for_good(rig, end, why):
+    tuner(rig, [110], first=9, end=end)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and why in rig.line and left(rig) and rig.items[TXLOCK] == 1, rig.line
+    assert [k for k, _ in kinds(rig)] == ["ft8", "tune"]
+    if end[0] in (8, 9):
+        assert "Hold TUNE, the radio's own tuner" in rig.line and rows(rig) == (1, 0)      # a hand: nothing more is sent
+    else:
+        assert back(rig) and rows(rig) == (0, 1)
+
+
+@WATTS
+@pytest.mark.parametrize("mode", ["ft8", "rtty", "js8"])
+def test_the_radios_trip_in_the_test_send_is_a_try_too(rig, mode):
+    tuner(rig, [110], first=1.5)
+
+    def trip(_r):
+        rig.on = rig.plan = None
+        rig.trip = 1
+        rig.say(T.PTT_STATE, b"\0\1\x21")
+        if mode != "rtty":
+            rig.say(*((M.FT8_TX, struct.pack("<BBBBHH", 0, 9, 3, 0, 1500, 0)) if mode == "ft8" else (M.JS8_TX, struct.pack("<BBBBBHH", 0, 1, 1, 3, 0, 1500, 0))))
+    rig.at.append((0.8, trip))
+    assert rig.run(mode, hz=LSB_HZ, step=11, key=AIR) == 0, rig.line
+    assert [k for k, _ in kinds(rig)][1] == "tune" and len(rig.ups) == 4
+
+
+@WATTS
+def test_a_send_ended_by_the_radio_with_no_trip_stops_for_good(rig):
+    tuner(rig, [110], first=1.5)
+    rig.at.append((1.2, lambda _r: (rig.finish(), rig.say(M.FT8_TX, struct.pack("<BBBBHH", 0, 9, 3, 0, 1500, 0)))))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "reason 3" in rig.line and left(rig) and len(rig.ups) == 1, rig.line
+
+
+@WATTS
+def test_a_high_swr_in_the_whole_send_still_stops_for_good(rig):
+    tuner(rig, [110], first=1.1)
+    rig.at_key[7] = lambda: setattr(rig, "swr", 310)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "SWR 3.10" in rig.line and left(rig) and len(rig.ups) == 2
+
+
+@WATTS
+@pytest.mark.parametrize("what", ["caps", "rows", "band", "refused"])
+def test_no_carrier_where_the_image_the_band_or_the_radio_has_none(rig, what):
+    tuner(rig, [110], first=9)
+    if what == "caps":
+        rig.caps2 = 0
+    elif what == "rows":
+        del rig.items[O.ROWS["hold_tune"]]
+    elif what == "refused":
+        rig.no_tune = 133
+    if what == "band":                                   # 17 m: as before, a stop for good
+        assert rig.run("cw", hz=18100000, step=10, key=AIR) == 2 and "SWR 9.00" in rig.line and left(rig) and len(rig.ups) == 1, rig.line
+        return
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 1 and "NO SEND" in rig.line and not left(rig) and back(rig) and len(rig.ups) == 1, rig.line
+    assert ("Watt protection" if what == "refused" else "no carrier") in rig.line and rig.items[O.ROWS["own_tuner"]] == 1
+
+
+@WATTS
+def test_a_bench_send_never_has_a_carrier(rig):
+    tuner(rig, [110], first=9)
+    assert rig.run("ft8", hz=LSB_HZ, step=12) == 2 and "SWR 9.00" in rig.line and len(rig.ups) == 1
+
+
+@WATTS
+@pytest.mark.parametrize("raw,why", [(330, None), (560, "more power than 8 W")])
+def test_the_carrier_has_a_limit_of_its_own(rig, raw, why):
+    """8 W: 0.50 uncorrected on 40 m."""
+    tuner(rig, [110], first=9, raw=raw)
+    code = rig.run("ft8", hz=LSB_HZ, step=12, key=AIR)
+    assert (code == 0) if why is None else (code == 2 and why in rig.line and len(rig.ups) == 2), rig.line
+
+
+@WATTS
+def test_a_carrier_that_runs_on_is_stopped(rig):
+    tuner(rig, [110], first=9)
+    rig.at_key[7] = lambda: setattr(rig, "no_end", True)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "keyed longer" in rig.line and left(rig), rig.line
+    assert [p for _, m, p in rig.got if m == O.TUNER_CTL and p == b"\1"] == [b"\1"] and rig.on is None
+
+
+@WATTS
+def test_a_hand_in_the_carrier_stops_the_run(rig):
+    tuner(rig, [110], first=9)
+    rig.at_key[7] = lambda: rig.at.append((1.0, lambda _r: setattr(rig, "hz", 7075000)))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "changed at the radio" in rig.line and "Hold TUNE" in rig.line and rig.on is None
+
+
+@WATTS
+def test_a_signal_in_the_carrier_stops_the_run(rig):
+    tuner(rig, [110], first=9)
+    rig.at_key[7] = lambda: rig.at.append((1.0, lambda _r: os.kill(os.getpid(), signal.SIGTERM)))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "the run was ended" in rig.line and rig.on is None and left(rig) and rows(rig) == (0, 1), rig.line
+
+
+@WATTS
+def test_a_step_over_the_one_set_in_the_carrier_is_a_hand(rig):
+    tuner(rig, [110], first=9)
+    rig.at_key[7] = lambda: setattr(rig, "step", 13)
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "changed at the radio: power_step" in rig.line, rig.line
+
+
+def test_the_gate_lets_a_carrier_out_once_and_only_when_granted():
+    start, stop = U.frame(*[O.TUNER_CTL, 1, b"\1"]), U.frame(*[O.TUNER_CTL, 1, b"\0"])
+    assert M.send_guard(stop, set()) == O.TUNER_CTL and O.STOP in M.STOPS and (U.TEXT_SEND, bytes([5, U.TS_CLEAR])) in M.STOPS
+    with pytest.raises(Exception):
+        M.send_guard(start, set())
+    granted = {O.START}
+    assert M.send_guard(start, granted) == O.TUNER_CTL and not granted
+    for v, ok in ((0, True), (1, True), (2, False)):
+        f = U.frame(T.SET_VALUE, 1, struct.pack("<Hi", O.ROWS["hold_tune"], v))
+        if ok:
+            assert M.send_guard(f, set()) == T.SET_VALUE
+        else:
+            with pytest.raises(Exception):
+                M.send_guard(f, set())
+
+
+@WATTS
+def test_a_row_that_follows_the_mode_seconds_later_is_not_a_hand(rig):
+    """The radio pushes a changed row up to 2.5 s late: the TX audio source follows the mode (beacon.py's runs on 25 Dec)."""
+    tuner(rig, [110], first=9)
+    handle, due = rig.handle, []
+
+    def follows(m, seq, p):
+        if m == T.SET_VALUE and struct.unpack_from("<H", p)[0] == M.MODE_ITEM:
+            due.append(rig.t + 2.5)
+        handle(m, seq, p)
+    tick = rig.tick
+
+    def late():
+        tick()
+        while due and rig.t >= due[0]:
+            due.pop(0)
+            rig.say(T.SETTING, struct.pack("<HBiii", U.ITEM + 700, 3, 1, 0, 9))
+    rig.handle, rig.tick = follows, late
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 0 and len(rig.ups) == 4, rig.line
+
+
+@WATTS
+def test_hell_goes_out_as_text_target_5_and_says_where_its_tone_is(rig):
+    tuner(rig, [], first=1.2)
+    assert rig.run("hell", hz=LSB_HZ, step=12, key=AIR) == 0, rig.line
+    sent = [p for _, m, p in rig.got if m == U.TEXT_SEND and len(p) > 2]
+    assert len(sent) == 2 and all(p[0] == 5 and p[2:].decode() == f"TEST TEST DE {CALL} {CALL}" for p in sent) and rig.ups[0][3] == 16
+    assert rig.fig["signal_hz"] == LSB_HZ + 1000 and f"{LSB_HZ + 1000} Hz" in rig.line
+    rig.t += 100
+    rig.mode_now = 0                                     # LSB
+    assert rig.run("hell", hz=LSB_HZ, step=12, key=AIR) == 0 and rig.fig["signal_hz"] == LSB_HZ - 2000, rig.line
+    rig.t += 100
+    rig.mode_now, n = 4, rig.keyups
+    assert rig.run("hell", hz=LSB_HZ, step=12, key=AIR) == 3 and "not on USB or LSB" in rig.line and rig.keyups == n
+
+
+@WATTS
+def test_hell_is_never_sent_where_the_image_cant(rig):
+    tuner(rig, [])
+    for caps2 in (0, O.CAP2_TUNE):
+        rig.caps2 = caps2
+        assert rig.run("hell", hz=LSB_HZ, step=12, key=AIR) == 3 and "can't send hell" in rig.line and rig.keyups == 5
+        assert not [1 for _, m, _ in rig.got if m in (T.SET_VALUE, T.STATE_SET, U.TEXT_SEND)]
+
+
+@WATTS
+def test_hells_text_is_140_characters_with_the_call_sign(rig):
+    tail = len(f" DE {CALL} {CALL}")
+    tuner(rig, [])
+    assert rig.run("hell", "--text", "A" * (140 - tail), hz=LSB_HZ, step=12, key=()) == 0 and "at most 59.8 s" in rig.line, rig.line
+    assert rig.run("hell", "--text", "A" * (141 - tail), hz=LSB_HZ, step=12, key=()) == 3 and "140 characters" in rig.line
+    assert rig.run("hell", "--text", "A" * 141, hz=LSB_HZ, step=12, key=(), station=False) == 3 and "up to 140" in rig.line
+    assert rig.run("rtty", "--text", "A" * 61, hz=LSB_HZ, step=11, key=()) == 3 and "up to 60" in rig.line
+    assert round(M.text_secs("hell", "A" * 140), 1) == 58.8 and M.MODES["hell"].max_s < M.TIMER_S
+
+
+@WATTS
+@pytest.mark.parametrize("key,step", [(("--key", "--bench"), 15), (AIR, 12)])
+def test_a_hell_send_with_no_power_read_stops(rig, key, step):
+    """The radio's own no-power trip doesn't watch Hell."""
+    tuner(rig, [])
+    rig.at_key[7 if key == AIR else 6] = lambda: rig.at.append((1.5, lambda _r: setattr(rig, "fwd", 0)))
+    assert rig.run("hell", hz=LSB_HZ, step=step, key=key) == 2 and "no forward power was read for 5 s" in rig.line and left(rig), rig.line
+    assert 6.0 < rig.fig["keyed_s"] < 7.5
+
+
+@WATTS
+def test_the_pa_is_read_through_a_long_send(rig):
+    tuner(rig, [])
+    key = rig.key
+    rig.key = lambda kind, secs: key(kind, 55.0 if kind == "text" else secs)
+    rig.at_key[7] = lambda: rig.at.append((50.0, lambda _r: setattr(rig, "pa", 500)))
+    assert rig.run("hell", hz=LSB_HZ, step=12, key=AIR) == 2 and "PA 50.0 C" in rig.line and 50 < rig.fig["keyed_s"] < 51, rig.line
+
+
+def swr_from(r, *steps):
+    """In the whole send: (s after its key-up, SWR x 100) one after the other."""
+    r.at_key[7] = lambda: r.at.extend((s, lambda _r, v=v: setattr(r, "swr", v)) for s, v in steps)
+
+
+@WATTS
+@pytest.mark.parametrize("mode,step,watts,swrs,most", [
+    ("ft8", 12, 45, [(1.5, 200)], None), ("ft8", 12, 45, [(1.5, 201)], 2.0), ("ft8", 12, 45, [(1.5, 290), (1.65, 110), (3.0, 290), (3.15, 110)], None),
+    ("ft8", 12, 10, [(1.5, 230)], 2.0),                                  # its step is 4.6 W, whatever is shown
+    ("cw", 11, 26, [(1.5, 250)], None), ("cw", 11, 26, [(1.5, 251)], 2.5), ("cw", 11, 31, [(1.5, 230)], 2.0)])     # its step is 2.7 W
+def test_a_send_with_a_high_swr_ends_on_three_readings(rig, mode, step, watts, swrs, most):
+    """No long key-up over SWR 2; under 3 W, where the meter reads high, over 2.5."""
+    tuner(rig, [])
+    swr_from(rig, *swrs)
+    rig.at.append((0.0, lambda _r: None))
+    first = rig.at_key[7]
+    rig.at_key[7] = lambda: (first(), setattr(rig, "fwd", watts), setattr(rig, "raw", 300))
+    code = rig.run(mode, hz=LSB_HZ, step=step, key=AIR)
+    if most is None:
+        assert code == 0, rig.line
+    else:
+        assert code == 2 and f"over {most} on 3 readings in a row" in rig.line and 1.6 < rig.fig["keyed_s"] < 2.6 and left(rig), rig.line
+
+
+@WATTS
+def test_an_swr_over_2_from_the_start_of_a_send_is_cut_within_3_s(rig):
+    tuner(rig, [])
+    swr_from(rig, (0.0, 240))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "in a row" in rig.line and rig.fig["keyed_s"] < 3, rig.line
+
+
+@WATTS
+def test_the_rise_and_the_records_highest_swr_do_not_count(rig):
+    """docs/reports/reflected-offset.md: into a perfect match the record's highest is 1.7 to 2.5, from the rise."""
+    tuner(rig, [])
+    rig.rec_swr = 290
+    rig.at_key[6] = lambda: (setattr(rig, "swr", 290), rig.at.append((0.35, lambda _r: setattr(rig, "swr", 130))))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 0 and len(rig.ups) == 2, rig.line
+    assert rig.fig["first"]["swr"] == 1.3 and rig.fig["swr_record"] == 2.9
+
+
+@WATTS
+def test_no_swr_reading_that_counts_for_5_s_stops_a_send(rig):
+    tuner(rig, [])
+    rig.at_key[7] = lambda: rig.at.append((2.0, lambda _r: setattr(rig, "fwd", 6)))      # 0.6 W shown: the radio repeats its last SWR
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "no SWR was read" in rig.line and 6.5 < rig.fig["keyed_s"] < 8, rig.line
