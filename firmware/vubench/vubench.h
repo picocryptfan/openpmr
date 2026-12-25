@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * vubench: the rules of the bench-only image that may key 2 m and 70 cm (docs/reports/vu-bench.md).  Off
+ * (PMR171_VU_BENCH 0, the default) nothing here is compiled in and every V/UHF key-up is refused as before.  On, only
+ * FM in the row's two ham bands, on the model and variant of the row, with the unit's own DAC values equal to the
+ * stock's keyed ones; a short key-up, then a pause.  Never merged as it is, never in a release.
+ * No hardware here: the glue is in drivers/pmr171/pmr171_txswitch_glue.c.
+ */
+#ifndef VUBENCH_H
+#define VUBENCH_H
+#include <stdint.h>
+#include "txswitch.h"
+
+#ifndef PMR171_VU_BENCH
+#define PMR171_VU_BENCH 0
+#endif
+/* Both come from one place, tools/build-uhsdr.sh's firmware-pmr171-vubench: the switch added to another build stops it */
+#if PMR171_VU_BENCH && !defined(PMR171_VU_BENCH_IMAGE)
+#error "PMR171_VU_BENCH is for tools/build-uhsdr.sh firmware-pmr171-vubench only"
+#endif
+#if defined(PMR171_VU_BENCH_IMAGE) && !PMR171_VU_BENCH
+#error "firmware-pmr171-vubench without PMR171_VU_BENCH=1"
+#endif
+#if PMR171_VU_BENCH && (defined(PMR171_RX_ONLY) || defined(PMR171_TEST_UNKNOWN_BOARD) || defined(PMR171_PROTECT_FORCED) \
+                        || defined(PMR171_CRASH_AT) || defined(PMR171_DEV_PEEK))
+#error "PMR171_VU_BENCH with another test image's setting"
+#endif
+
+#define VUB_BANDS    2u        /* 0: 2 m, 1: 70 cm */
+#define VUB_EDGE_HZ  10000u    /* the carrier stays this far inside the band: a 16 kHz wide FM signal stays in it */
+#define VUB_KEY_MS   3000u     /* the longest key-up */
+#define VUB_FIRST_MS 1000u     /* 2 m while its watts are not known: the stock gave 11.3 W there at every setting */
+#define VUB_REST_MS  30000u    /* from the unkey (and from the start) to the next key-up */
+
+/* The meter on V/UHF, 0: not known (the stock's ADC3 counts against measured watts are not in).  coupling: the SWR
+ * coupling factor, 100 is x1.  watt_x100: the watt limit's factor on the stock's HF watts, x100 (meters.h limit_x100). */
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t watt_x100; uint16_t first_ms; } vub_band_t;
+typedef struct { uint8_t model, variant; vub_band_t band[VUB_BANDS]; } vub_row_t;
+
+/* The row's band at hz, VUB_EDGE_HZ inside its ends; NULL: another model, variant or frequency.  Variant: the stock's
+ * A (1-3).  Both radios with readings are 2 (tools/watts/keyups-20dec.txt); "variant 1" in the 22 Dec check of #333
+ * was only the number given to tables that take any. */
+const vub_band_t *vub_band(uint8_t model, uint8_t variant, uint32_t hz);
+/* 1: k (txsw_cal_check_fill at hz) holds the stock's keyed DAC values for its range */
+int vub_dac_ok(uint8_t model, uint8_t variant, const txsw_cal_check_t *k);
+/* 1: may open at hz (the band, and the DAC values at that very hz) */
+int vub_open(uint8_t model, uint8_t variant, uint32_t hz, const txsw_cal_check_t *k);
+/* 1: the coupling and the watt factor are both in; 0 also outside the bands */
+int vub_known(uint8_t model, uint8_t variant, uint32_t hz);
+/* The power step to drive at: step 1 whatever is asked while not known */
+uint8_t vub_step(int known, uint8_t step);
+/* The cut, ms from the key-up: 0 outside the bands (cut at once) */
+uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
+
+/* For one row of the bench at a time, set over SWD in receive, taken at the key-up.  They can only lower: anything
+ * else leaves the unit's own value.  pa_level: register 0x36's level, 0-7 (the stock's range).  ch1_shift: DAC
+ * channel 1 halved once or twice, the two values the stock's own ramp passes at each key-up (v>>1, v>>2). */
+typedef struct { uint8_t pa_level, ch1_shift, pad[2]; } vub_knobs_t;
+#define VUB_KNOBS_OFF { 0xffu, 0u, { 0u, 0u } }
+int      vub_pa_level(int own, uint8_t knob);
+uint16_t vub_ch1(uint16_t own, uint8_t shift);
+
+/* The cut and the pause, once a millisecond from SysTick.  Starts resting, so a restart is no way round the pause. */
+typedef struct { volatile uint32_t on_ms, rest_ms; volatile uint8_t cut; } vub_timer_t;
+#define VUB_TIMER_INIT { 0u, VUB_REST_MS, 0u }
+/* keyed: on a V/UHF path; held: something still asks for TX (the pause then starts over).  1: TX off now, every ms
+ * until keyed is 0 */
+int vub_tick(vub_timer_t *t, int keyed, int held, uint32_t limit_ms);
+#endif

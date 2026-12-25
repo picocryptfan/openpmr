@@ -93,6 +93,12 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     {
         const uint8_t plan = Pmr171EepromCal_Plan();
         txc_fill_lvl = Pmr171EepromCal_FmPaLevel(Pmr171EepromCal_BandIndex(hz));
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        if (Pmr171TxSwitch_VuPath(hz))
+        {
+            txc_fill_lvl = vub_pa_level(txc_fill_lvl, pmr171_vub_knobs.pa_level);
+        }
+#endif
         txc_fill_b = v.b;
         txc_fill_itu = plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
         in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, TXC_FMPL_START, txc_fill_b, txc_fill_itu);
@@ -305,6 +311,12 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
     {
         return;
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (Pmr171TxSwitch_VuPath(txc_key_hz))
+    {
+        return;   /* the loop reads HF's watts, not V/UHF's: 0x36 stays at the key-up's value */
+    }
+#endif
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
      * in watts, under the cap of the step pwrtab worked out for it (fix-66-2, review-protect finding 1) */
     const uint8_t set = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), now = RadioManagement_PowerStep();

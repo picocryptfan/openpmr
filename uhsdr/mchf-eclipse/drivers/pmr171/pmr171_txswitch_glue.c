@@ -84,8 +84,74 @@ int Pmr171TxSwitch_SpkMayOn(void)
     return txsw_spk_may_on(&spk);
 }
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* The bench-only V/UHF image (firmware/vubench/vubench.h): what opens, the cut and the pause */
+#include "rfp_board.h"
+#include "vubench.h"
+__attribute__((used)) volatile vub_knobs_t pmr171_vub_knobs = VUB_KNOBS_OFF;   /* set over SWD in receive */
+__attribute__((used)) vub_timer_t pmr171_vub_timer = VUB_TIMER_INIT;           /* read over SWD */
+static volatile uint32_t vub_limit;     /* the key-up's cut, ms, set before guard_keyed */
+static volatile uint8_t  vub_keyed;     /* keyed on a V/UHF path */
+
+int Pmr171VuBench_Open(uint32_t hz)
+{
+    txsw_cal_check_t k;
+    if (!rfp_board_known(&pmr171_board) || pmr171_board.model != pmr171_rfpath_model)
+    {
+        return 0;
+    }
+    txsw_cal_check_fill(&k, row(), &pmr171_txcal, hz, Pmr171EepromCal_TxBandIndex(hz, NULL), Pmr171EepromCal_Plan(), 0u);
+    return vub_open(pmr171_board.model, pmr171_board.a, hz, &k);
+}
+
+int Pmr171VuBench_Known(uint32_t hz)
+{
+    return vub_known(pmr171_board.model, pmr171_board.a, hz);
+}
+
+int Pmr171VuBench_Wait(uint32_t hz)
+{
+    return txsw_band(row(), hz) == TXSW_VU && pmr171_vub_timer.rest_ms != 0u;
+}
+
+int Pmr171VuBench_Cut(void)
+{
+    return pmr171_vub_timer.cut != 0u;
+}
+
+void Pmr171VuBench_Tick(void)
+{
+    if (vub_tick(&pmr171_vub_timer, guard_keyed && vub_keyed, ts.ptt_req || Board_PttDahLinePressed(), vub_limit))
+    {
+        Pmr171TxSwitch_PinsLow();       /* as the SWR trip's first steps, each ms until the main loop has unkeyed */
+        Board_SetPaBiasValue(0);
+    }
+}
+
+/* The key-up at hz on a V/UHF path: 0 may key, else why not */
+static txpr_reason_t vub_refused(uint32_t hz)
+{
+    if (txsw_band(row(), hz) != TXSW_VU)
+    {
+        return TXPR_OK;
+    }
+    if (!Pmr171VuBench_Open(hz) || Pmr171VuBench_Wait(hz))
+    {
+        return TXPR_TX_NOT_KNOWN;
+    }
+    const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());
+    return s != 0u && vub_step(Pmr171VuBench_Known(hz), s) == s ? TXPR_OK : TXPR_BAD_SETTING;
+}
+#endif
+
 int Pmr171TxSwitch_VuRefused(uint32_t hz)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (txsw_band(row(), hz) == TXSW_VU && !Pmr171VuBench_Open(hz))
+    {
+        return 1;
+    }
+#endif
     return txsw_vu_unknown(row(), hz) != 0u;
 }
 
@@ -110,6 +176,14 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
     txpr_reason_t why = TXPR_TX_NOT_KNOWN;
 #ifndef PMR171_RX_ONLY
     const txsw_refuse_t r = txsw_refused(row(), hz);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    const txpr_reason_t vub = vub_refused(hz);
+    if (vub != TXPR_OK)
+    {
+        why = vub;
+    }
+    else
+#endif
     if (r == TXSW_MAY_KEY
             && txsw_cal_refused(row(), hz, Pmr171EepromCal_TxBandIndex(hz, NULL), &pmr171_txcal) == 0u
             && Pmr171EepromCal_HfFactor(hz, 0u, NULL) >= 0 && hdac.Instance != NULL  /* hf-power: its inputs known */
@@ -151,6 +225,10 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     const unsigned n = txsw_latch_key(&latch, txsw_key_path_x(row(), latch.check_hz, src, exp2_code(latch.check_hz), ops));
     if (latch.keyed)
     {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        vub_limit = vub_key_ms(pmr171_board.model, pmr171_board.a, latch.key_hz);
+        vub_keyed = txsw_band(row(), latch.key_hz) == TXSW_VU;
+#endif
         guard_keyed = 1u;
         Pmr171Fault_WdgKeyed(1);        /* the IWDG at about 1.25 s while keyed: a priority-0 hang (issue #152) */
         Pmr171Fault_KeyedMark(1);       /* kept by a reset: VOX then stays locked until it is turned off */
@@ -161,12 +239,37 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
 
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU)
+    {
+        if (!Pmr171VuBench_Open(latch.key_hz) || Pmr171VuBench_Cut())
+        {
+            return 0u;                  /* no drive */
+        }
+        const unsigned n = txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops);
+        const uint8_t shift = pmr171_vub_knobs.ch1_shift;
+        for (unsigned i = 0; i < n; i++)
+        {
+            if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 1u)
+            {
+                ops[i].v = vub_ch1(ops[i].v, shift);
+            }
+        }
+        return n;
+    }
+#endif
     /* HF from the radio's own calibration (tx-cal), VHF/UHF as before */
     return latch.keyed ? txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops) : 0u;
 }
 
 int Pmr171TxSwitch_MoveRefused(uint32_t hz)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU && hz != latch.key_hz)
+    {
+        return 1;                       /* keyed on V/UHF nothing moves: the band edges were checked for the key-up only */
+    }
+#endif
     /* the stock's band index too: the DAC values were for the key-up's (tx-review-3 finding 2) */
     return latch.keyed && txsw_move_refused(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL),
                                             hz, Pmr171EepromCal_TxBandIndex(hz, NULL)) != 0u; /* nothing switched: nothing to undo */
@@ -202,6 +305,9 @@ void Pmr171TxSwitch_Ran(void)
     {
         unkey_run = 0u;
         guard_keyed = 0u;               /* the unkey's steps have run: the stall guard stands down */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        vub_keyed = 0u;
+#endif
         __DSB();
         Pmr171Fault_WdgKeyed(0);        /* and the IWDG back to about 32 s */
         Pmr171Fault_KeyedMark(0);

@@ -351,6 +351,13 @@ static void hfp_fill(txsw_cal_check_t *k)
     k->tx_if_status = pmr171_tx_if_st;
     memset(k->tx_if_pad, 0, sizeof k->tx_if_pad);
 }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#include "rfp_board.h"
+#include "pmr171_txswitch_glue.h"
+#endif
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+__attribute__((used)) volatile txsw_cal_check_t pmr171_vub_check[VUB_BANDS];   /* 146.52 and 446 MHz, read over SWD before the first key-up */
+#endif
 static void check_fill(uint8_t st)
 {
     txsw_cal_check_t k;
@@ -364,6 +371,16 @@ static void check_fill(uint8_t st)
                         Pmr171EepromCal_BandIndex(7100000u), Pmr171EepromCal_Plan(), st);
     hfp_fill(&k);
     memcpy((void *)&pmr171_txcal_check40, &k, sizeof k);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    static const uint32_t vub_hz[VUB_BANDS] = { 146520000u, 446000000u };
+    for (unsigned i = 0; i < VUB_BANDS; i++)
+    {
+        txsw_cal_check_fill(&k, txsw_row(model, TXSW_ANY_VARIANT), &pmr171_txcal, vub_hz[i],
+                            Pmr171EepromCal_BandIndex(vub_hz[i]), Pmr171EepromCal_Plan(), st);
+        hfp_fill(&k);
+        memcpy((void *)&pmr171_vub_check[i], &k, sizeof k);
+    }
+#endif
 }
 _Static_assert(EEPROMCAL_TX_SLOTS == TXSW_CAL_SLOTS && EEPROMCAL_BIAS_SLOTS == TXSW_LEVEL_SLOTS
                && EEPROMCAL_BIAS_MAX == TXSW_LEVEL_MAX, "the drive's inputs: the import's slots");
@@ -432,11 +449,24 @@ void __attribute__((noinline)) Pmr171EepromCal_LoadTx(void)
 
 uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    const vub_band_t *vb = vub_band(pmr171_board.model, pmr171_board.a, tx_hz);
+    if (vb != NULL && vb->coupling != 0u)
+    {
+        return vb->coupling;
+    }
+#endif
     return eepromcal_cpl_factor(tx_hz, pmr171_cpl_raw, SWR_COUPLING_DEFAULT);
 }
 
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (Pmr171TxSwitch_VuPath(freq_hz))
+    {
+        return Pmr171VuBench_Open(freq_hz);   /* not known: x1, step 1 and the short key-up hold instead */
+    }
+#endif
     const uint8_t k = eepromcal_cpl_band(freq_hz);
     return k < EEPROMCAL_CPL_BANDS && (pmr171_cpl_held & (1u << k)) != 0;
 }
@@ -577,6 +607,9 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
  * (Pmr171TxSwitch_KeyUpRefused's row()); there a known TBR-119 or Q900, with no V/UHF row, gets no drive, never UHSDR's. */
 int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    step = vub_step(Pmr171VuBench_Known(hz), step);   /* a step raised while keyed raises no drive */
+#endif
     const int known = rfp_board_known(&pmr171_board);
     const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
     if (txsw_band(r, hz) != TXSW_VU && txsw_band(txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT), hz) != TXSW_VU)

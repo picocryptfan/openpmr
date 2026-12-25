@@ -103,8 +103,27 @@ int Pmr171Meters_SwrLive(void)
     return Pmr171Meters_State()->trip_swr_live;
 }
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#include "rfp_board.h"
+#include "pmr171_txswitch_glue.h"
+#endif
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* The bench image: the board's row with V/UHF's watt factor for the TX frequency's band (0: not known) */
+static void vub_row(meters_t *m)
+{
+    static meters_board_t r;
+    const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, RadioManagement_GetTXDialFrequency());
+    r = *meters_board(pmr171_rfpath_model, METERS_ANY_VARIANT);
+    r.limit_x100[1] = b != NULL ? b->watt_x100 : 0u;
+    m->b = &r;
+}
+#endif
+
 int Pmr171Meters_VuUncal(void)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    vub_row(Pmr171Meters_State());
+#endif
     return meters_vu_uncal(Pmr171Meters_State()->b);
 }
 
@@ -135,6 +154,9 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
      * Pmr171TxProtect_Band() guards) reads as V/UHF, whose factor is not known: the limit reads NaN, as over */
     const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    vub_row(m);
+#endif
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     swrm.fwd_pwr = m->pwr.shown_w;   /* meter-fit: the counts curve; the SWR sweep and the tuner keep fwd_w, beside rev_w */

@@ -1,0 +1,98 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * vubench: see vubench.h.  Compiled to nothing while PMR171_VU_BENCH is 0. */
+#include <stddef.h>
+#include "vubench.h"
+
+#if PMR171_VU_BENCH
+/* The four numbers Aram's readings fill, 0 until then (a test build gives its own) */
+#ifndef VUB_2M_COUPLING
+#define VUB_2M_COUPLING  0u
+#define VUB_2M_WATT_X100 0u
+#endif
+#ifndef VUB_70_COUPLING
+#define VUB_70_COUPLING  0u
+#define VUB_70_WATT_X100 0u
+#endif
+
+static const vub_row_t rows[] = {
+    { TXSW_PMR171, 2u, {
+        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_WATT_X100, VUB_FIRST_MS },
+        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_WATT_X100, VUB_KEY_MS } } },
+};
+
+/* The release scripts and the update tools refuse a file with this text in it */
+static const char vub_mark[] = "PMR171 VUHF BENCH TEST IMAGE";
+int Pmr171VuBench_TestImage(void);
+int __attribute__((noinline, used)) Pmr171VuBench_TestImage(void)
+{
+    const char *m = vub_mark;
+    __asm__ volatile ("" : "+r"(m));
+    return m != NULL;
+}
+
+const vub_band_t *vub_band(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+        if (rows[i].model == model && rows[i].variant == variant)
+            for (unsigned b = 0; b < VUB_BANDS; b++)
+                if (hz >= rows[i].band[b].lo_hz + VUB_EDGE_HZ && hz <= rows[i].band[b].hi_hz - VUB_EDGE_HZ)
+                    return &rows[i].band[b];
+    return NULL;
+}
+
+int vub_dac_ok(uint8_t model, uint8_t variant, const txsw_cal_check_t *k)
+{
+    if (k == NULL || k->range > 1u)
+        return 0;
+    return txsw_vu_ref_match(k, model, variant, k->range == 1u ? TXSW_VU_SET_LOW : TXSW_VU_SET_HIGH) == 1;
+}
+
+int vub_open(uint8_t model, uint8_t variant, uint32_t hz, const txsw_cal_check_t *k)
+{
+    return vub_band(model, variant, hz) != NULL && k != NULL && k->hz == hz && vub_dac_ok(model, variant, k);
+}
+
+int vub_known(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    const vub_band_t *b = vub_band(model, variant, hz);
+    return b != NULL && b->coupling != 0u && b->watt_x100 != 0u;
+}
+
+uint8_t vub_step(int known, uint8_t step)
+{
+    return known || step <= 1u ? step : 1u;
+}
+
+uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    const vub_band_t *b = vub_band(model, variant, hz);
+    return b == NULL ? 0u : vub_known(model, variant, hz) ? VUB_KEY_MS : b->first_ms;
+}
+
+int vub_pa_level(int own, uint8_t knob)
+{
+    return own >= 0 && knob <= 7u && (int)knob < own ? (int)knob : own;
+}
+
+uint16_t vub_ch1(uint16_t own, uint8_t shift)
+{
+    return shift == 1u || shift == 2u ? (uint16_t)(own >> shift) : own;
+}
+
+int vub_tick(vub_timer_t *t, int keyed, int held, uint32_t limit_ms)
+{
+    if (keyed) {
+        const uint32_t ms = t->on_ms + 1u;
+        t->rest_ms = VUB_REST_MS;
+        t->on_ms = ms;
+        if (ms >= limit_ms)
+            t->cut = 1u;
+        return t->cut;
+    }
+    t->on_ms = 0u;
+    t->cut = 0u;
+    if (t->rest_ms != 0u)
+        t->rest_ms = held ? VUB_REST_MS : t->rest_ms - 1u;
+    return 0;
+}
+#endif

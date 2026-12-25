@@ -32,6 +32,9 @@ enum { PA, PB };
 #define PMR171_TUNER_SOURCE 1           /* known: exp 6 bits 0-3 and exp 5 bit 14 as the stock's keyed HF reads against
                                            receive (8 Dec 2026); written as expander bits, not by the relay driver */
 #endif
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#define PMR171_VU_CONFIRM   1           /* the bench image: the glue refuses what vubench.h does not open */
+#endif
 #ifndef PMR171_VU_CONFIRM
 #define PMR171_VU_CONFIRM   0           /* 1 once a keyed VHF/UHF read matches txsw_drive_cal's VHF/UHF values */
 #endif

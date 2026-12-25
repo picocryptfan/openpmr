@@ -217,6 +217,9 @@ void SysTick_Handler(void)
 #ifndef BOOTLOADER_BUILD
   Pmr171Stall_Tick(frame, Pmr171TxSwitch_Keyed());   // the stall guard (issue #152): keyed and no main loop pass for 1 s
   Pmr171Tuner_OutTick1ms();   // tune-outside: the outside tuner's carrier off at 3 s, whatever the main loop does
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+  Pmr171VuBench_Tick();       // the bench image: a V/UHF key-up off at its limit
+#endif
 #endif
 #endif
 

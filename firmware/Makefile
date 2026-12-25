@@ -639,6 +639,23 @@ build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h 
 	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
 	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
 	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+# vubench: the bench-only V/UHF image's rules and the real TX switch with them: on, on with made-up meter numbers, off
+VUB_ON   = -DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE
+VUB_FILL = $(VUB_ON) -DVUB_FILLED -DVUB_2M_COUPLING=100u -DVUB_2M_WATT_X100=150u -DVUB_70_COUPLING=110u -DVUB_70_WATT_X100=160u
+VUB_T    = $(if $(wildcard $(RM_SRC)),build/test_vubench build/test_vubench_fill build/test_vubench_off)
+VUB_CC   = $(CC) $(CFLAGS) -Ivubench -Itest -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_vubench.c vubench/vubench.c $(BRD) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c
+VUB_DEP  = test/test_vubench.c vubench/vubench.c vubench/vubench.h build/test_txrxswitch
+.PHONY: run-vubench
+test: run-vubench
+run-vubench: $(VUB_T)
+	$(if $(VUB_T),for t in $(VUB_T); do timeout 60 ./$$t || exit 1; done,@echo "vubench: skipped, no $(RM_SRC)")
+build/test_vubench: $(VUB_DEP) | build
+	$(VUB_CC) $(VUB_ON) -o $@ -lm
+build/test_vubench_fill: $(VUB_DEP) | build
+	$(VUB_CC) $(VUB_FILL) -o $@ -lm
+build/test_vubench_off: $(VUB_DEP) | build
+	$(VUB_CC) -o $@ -lm
+
 # unknown-board (test row A9): the board check forced to unknown and real unknown boards, every TX source through the
 # requests, the tune and the TX switch as built, over the real policy glue. UNKB_SRC: every file that asks for TX and how;
 # the two counts: only the PTT handler and the tune switch to TX, only Request_TxOn sets the PTT request.

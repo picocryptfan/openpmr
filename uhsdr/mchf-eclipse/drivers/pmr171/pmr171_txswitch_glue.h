@@ -11,6 +11,15 @@
 
 /* After every other TX check: 1 (refused, the reason shown, nothing switched) while a
  * value the band of hz needs is not known or DAC1 isn't started. */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH /* the bench-only V/UHF image (firmware/vubench) */
+#include "vubench.h"
+extern volatile vub_knobs_t pmr171_vub_knobs;
+int      Pmr171VuBench_Open(uint32_t hz);    /* 1: may open: the board, the band, the unit's own DAC values */
+int      Pmr171VuBench_Known(uint32_t hz);   /* 1: the V/UHF meter's numbers are in */
+int      Pmr171VuBench_Wait(uint32_t hz);    /* 1 on a V/UHF path in the 30 s after a key-up or the start */
+int      Pmr171VuBench_Cut(void);            /* 1: SysTick has cut the key-up: the main loop unkeys */
+void     Pmr171VuBench_Tick(void);           /* SysTick */
+#endif
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */
 int      Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod);   /* fix-333-11: over lo-hi */
 int      Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* fix-333-2: 1 on VHF/UHF in a mode other than FM */

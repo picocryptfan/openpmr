@@ -12,6 +12,10 @@
 #endif
 static inline const char *Pmr171_FirmwareName(void)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    _Static_assert(sizeof(PMR171_RELEASE_NAME) == sizeof("dev"), "the V/UHF bench image is never a release");
+    return PMR171_FORK_COMMIT[0] ? "V/UHF bench " PMR171_FORK_COMMIT : "V/UHF bench";
+#endif
 #ifdef PMR171_TEST_UNKNOWN_BOARD
     return PMR171_FORK_COMMIT[0] ? "unknown-board-" PMR171_FORK_COMMIT : "unknown-board-test";
 #endif

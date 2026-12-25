@@ -238,6 +238,12 @@ uint32_t Pmr171TxProtect_DriveMs(void)
 const char *Pmr171TxProtect_Tick(uint32_t ms)
 {
     txpr_t *p = Pmr171TxProtect_State();
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (Pmr171VuBench_Cut())
+    {
+        Pmr171TxProtect_Unkey();        /* SysTick has the PA off already */
+    }
+#endif
     // tune-fix: the time now, next to the audio clock's read below, not the 10 ms block's start: a key-up
     // earlier in the block (the tuner's or the sweep's, with the carrier's 150 ms wait) read as a clock stall
     ms = HAL_GetTick();

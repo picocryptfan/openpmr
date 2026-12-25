@@ -1912,6 +1912,17 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_VU_MODE; // 70
         }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        else if (Pmr171VuBench_Wait(tune_new)) // the bench image: 30 s between V/UHF key-ups
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_BUSY; // 51
+        }
+#endif
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from 17 MHz, a BK4819 direct value not known: its own reason
         {
             tx_ok = false;
