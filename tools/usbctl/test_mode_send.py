@@ -511,8 +511,12 @@ def test_a_full_disk_never_blocks_the_unkey(rig, monkeypatch, record_too):
 
 
 def test_no_stop_file_no_key_up(rig, monkeypatch):
-    def none(*_a):
-        raise OSError(28, "full")
+    real = M.write_whole
+
+    def none(path, text):                                # the found file has a test of its own
+        if path.endswith(M.STOP_FILE):
+            raise OSError(28, "full")
+        real(path, text)
     monkeypatch.setattr(M, "write_whole", none)
     assert rig.run("cw") == 3 and rig.keyups == 5 and "stop file" in rig.line and back(rig)
 

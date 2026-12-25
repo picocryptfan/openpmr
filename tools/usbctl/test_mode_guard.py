@@ -216,7 +216,7 @@ def test_seven_signals_at_once_in_the_send_and_in_the_unkey(tmp_path):
         for r in runs:
             assert r.script.wait(40) == 2, open(r.path("send.log")).read()[-500:]
             assert not r.state()["on"] and r.state()["lock"] == 1 and r.state()["dtr"] == 0 and "STOPPED" in r.stop()
-            fig = next(f for f in os.listdir(r.path("run")) if f.endswith(".json"))
+            fig = next(f for f in os.listdir(r.path("run")) if f.endswith(".json") and not f.endswith(".found.json"))
             with open(r.path("run", fig)) as f:
                 assert json.load(f)["unkeyed"]
     finally:
