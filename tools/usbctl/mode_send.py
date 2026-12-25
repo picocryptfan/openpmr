@@ -887,9 +887,12 @@ class Sender:
     def swr(self, v, real):
         if v:
             name = "swr_record" if self.a.air and self.m is not CARRIER else "swr"       # on an antenna judge() has the live ones
+            was = self.fig.get(name) or 0.0
             if real:
-                self.fig[name] = max(self.fig.get(name) or 0.0, v)
-            if name != "swr":
+                self.fig[name] = max(was, v)
+            if name != "swr":                            # the record's highest went over 3 after the last look: not the rise
+                if real and not self.watching and v > max(was, SWR_MAX):
+                    raise (Unmatched if self.matching else Stop)(f"SWR {v:.2f}, over {SWR_MAX}, after the last look")
                 return
             if not v <= SWR_MAX and self.m is not CARRIER:       # in the carrier it is only noted: the radio's trip acts over 10
                 raise (Unmatched if self.matching else Stop)(f"SWR {v:.2f}, over {SWR_MAX}")
