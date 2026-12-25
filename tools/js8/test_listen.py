@@ -55,6 +55,7 @@ class Radio(threading.Thread):
         self.usb_control, self.refuse, self.subs, self.pushed, self.ft8_on = 'allow', {}, set(), None, False
         self.closed, self.unkeys, self.release, self.caps = False, True, b'dev', listen.CAPS | oproto.CAP_JS8_TX
         self.caps2, self.booted, self.ended_by, self.dark = oproto.CAP2_DIAG, time.monotonic() - 1000, 0, False
+        self.wspr = bytes(23) + b'\xff' * 4      # WSPR_STATE, off; None: it doesn't say. Sent with caps2's bit 6 alone
         self.voice, self.vband, self.heard0, self.dm0, self.picks, self.auto_side = 0, None, None, None, {}, None
         self.plug()
         self.start()
@@ -100,6 +101,13 @@ class Radio(threading.Thread):
 
     def js8tx(self, seq=0, run=0):
         self.push(T.JS8_TX, seq, run=run, frame=0, frames=0, stop=0, flags=(self.auto if self.auto_shown else 0) << 1, hz=1500, wd_s=0, text='')
+
+    def beacon(self, *head):
+        """WSPR_STATE, after a change to its first bytes: run, flags, every"""
+        if head:
+            self.wspr = bytes(head) + self.wspr[len(head):]
+        if self.caps2 & listen.CAP2_WSPR and self.wspr:
+            self.raw(listen.WSPR_STATE, self.wspr)
 
     def drop(self, back=True):
         os.close(self.fd)
@@ -204,6 +212,7 @@ class Radio(threading.Thread):
             self.raw(T.HELLO_ACK, p + bytes([len(self.release)]) + self.release + struct.pack('<I', self.caps2), seq)
             self.ft8()
             self.js8tx()
+            self.beacon()
         elif m == T.CONTROL:
             if f['want'] and not self.access and self.usb_control == 'busy':        # the other link has control
                 return error(7)
@@ -217,6 +226,7 @@ class Radio(threading.Thread):
             if self.access == 2:
                 self.ft8()
                 self.js8tx()
+                self.beacon()
         elif m == T.SUBSCRIBE:
             self.subs.add(f['stream'])
             self.push(T.SUBSCRIBED, seq, **{k: f[k] for k in ('stream', 'rate', 'points')})
@@ -285,7 +295,7 @@ class Rig:
         self.out, self.t = str(tmp / 'out'), MON0
         os.makedirs(self.out, exist_ok=True)
         self.radio = Radio(str(tmp / 'port'))
-        a = argparse.Namespace(port=str(tmp / 'port'), out=self.out, lost_hours=24, min_volts=11.5, max_temp=50, restore=False, keep_messages=False, keep_free=0, unattended=False)
+        a = argparse.Namespace(port=str(tmp / 'port'), out=self.out, lost_hours=24, min_volts=11.5, max_temp=50, until=None, restore=False, keep_messages=False, keep_free=0, unattended=False)
         for k, v in over.items():
             setattr(a, k, v)
         self.a, self.js8, self.sch = a, js8, listen.Schedule(schedule, 15)
@@ -1866,6 +1876,132 @@ def test_the_command_itself(rig, how):
     kept = os.path.basename(glob.glob(g.out + '/messages-*.jsonl')[0])
     assert len(list(js8_keep.read(g.out + '/' + kept))) == 1
     assert all(os.stat(g.out + '/' + f).st_mode & 0o077 == 0 for f in ('counts.json', 'hourly.txt', 'daily.txt', kept))
+
+
+# --- the image of 25 Dec 2026 (8e7682f23) -----------------------------------------------------------------------------
+def test_n1_the_clocks_rows_are_no_person(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    until(lambda: g.r.left and not g.r.own())
+    for item in (0x101B, 0x101C, 0x101D):
+        g.radio.later(lambda i=item: g.radio.switch(i, 7))
+    time.sleep(0.4)
+    assert g.r.tuned and g.code is None
+    assert g.stop() == 0
+    as_found(g)
+
+
+@pytest.mark.parametrize('head', [(1,), (0, 0, 5), (0, 1), None])
+def test_n2_a_wspr_beacon_at_the_start_refuses(rig, head):
+    g = rig()
+    g.radio.caps2 |= listen.CAP2_WSPR
+    g.radio.wspr = bytes(head) + g.radio.wspr[len(head):] if head else None
+    g.go()
+    assert g.ended() == listen.PERSON
+    assert ('the WSPR beacon is on' if head else 'the WSPR beacon can not be read') in last(g)
+    assert not g.sent(T.STATE_SET) and not g.sent(T.SET_VALUE)      # nothing was changed
+
+
+@pytest.mark.parametrize('run', [1, 2, 3])
+def test_n3_a_wspr_beacon_during_a_run_ends_it(rig, run):
+    g = rig()
+    r = g.radio
+    r.caps2 |= listen.CAP2_WSPR
+    g.go()
+    g.listening()
+    r.later(lambda: r.beacon(run, 0, 5))
+    assert g.ended() == (listen.PERSON if run == 1 else listen.KEYED)
+    assert 'WSPR beacon' in last(g) and 'TX lock is left on' in last(g) and r.rows[listen.TX_LOCK] == 1
+    assert run == 1 or b'\0' in g.sent(T.PTT)       # which ends a beacon and its schedule too
+    r.beacon(0, 0, 0)
+    lock_never_lifted(g)
+    never_keys(g)
+
+
+def test_n3_a_wspr_beacon_that_is_off_ends_nothing(rig):
+    g = rig()
+    g.radio.caps2 |= listen.CAP2_WSPR
+    g.go()
+    g.listening()
+    g.radio.later(lambda: g.radio.beacon(0, 4))     # it can't go now, and none is on
+    time.sleep(0.3)
+    assert g.stop() == 0
+    as_found(g)
+
+
+@pytest.mark.parametrize('code', listen.TRIPS)
+def test_n4_a_key_up_a_protection_ended_is_one(rig, code):
+    g = rig()
+    g.go()
+    g.listening()
+    g.radio.later(lambda: g.radio.push(T.PTT_STATE, on=0, reason=1, txcheck=code))
+    assert g.ended() == listen.KEYED and 'code %d' % code in last(g)
+    assert g.radio.rows[listen.TX_LOCK] == 1
+
+
+def test_n4_a_refused_key_up_ends_nothing(rig):
+    g = rig()
+    g.go()
+    g.listening()
+    for code in (3, 62, 63, 64, 65):
+        g.radio.later(lambda c=code: g.radio.push(T.PTT_STATE, on=0, reason=1, txcheck=c))
+    until(lambda: g.r.blocked == 5)
+    assert g.stop() == 0
+    as_found(g)
+
+
+def test_n5_todays_longer_state_is_read(rig):
+    """29 bytes, with the watts and the least for an SWR trip, and flag 6: TX lock and a key-up are still seen"""
+    g = rig()
+    r = g.radio
+
+    def state(seq=0):
+        lock = listen.F_LOCK if r.rows[listen.TX_LOCK] else 0
+        r.pushed = r.now()
+        head = oproto.encode_payload(T.STATE, {**r.st, 'flags': r.st['flags'] & ~listen.F_LOCK | lock | 0x40})
+        r.raw(T.STATE, head[:14] + struct.pack('<BhhBBHHHH', 1, 0, 0, 30, 25, 9, 200, 13, 13), seq)
+    r.state = state
+    g.go()
+    g.listening()
+    until(lambda: g.r.left and g.r.left['power_step'] == 1 and g.r.left['flags'] == 0x40 | listen.F_LOCK)
+    r.later(lambda: r.st.update(flags=1))
+    assert g.ended() == listen.KEYED
+
+
+def test_n6_the_run_ends_by_itself_at_the_time_given(rig):
+    g = rig()
+    g.a.until = MON0 + 100
+    g.go()
+    g.listening()
+    time.sleep(0.2)
+    assert g.code is None
+    g.t = MON0 + 100
+    assert g.ended() == 0 and 'the end time given has come' in last(g)
+    as_found(g)
+    assert listen.utc('2026-12-26T13:00') == 1798290000
+    with pytest.raises(SystemExit):
+        listen.main(['--port', 'x', '--schedule', 'x', '--until', 'tomorrow'])
+
+
+def test_n6_the_command_under_the_radios_lock(rig, tmp_path):
+    """as the service starts it, tools/radiolock.py around it: it holds the lock, and lets go of it at the STOP file"""
+    g = rig()
+    env = dict(os.environ, OPENPMR_RADIO_LOCK=str(tmp_path / 'radio.lock'), OPENPMR_RADIO_LOCK_WAIT='1')
+    lock = [sys.executable, '-I', os.path.join(HERE, '..', 'radiolock.py')]
+    p = subprocess.Popen(lock + ['run', '--', sys.executable, '-I', os.path.join(HERE, 'listen.py'), '--port', g.a.port, '--out', g.out, '--schedule',
+                                 os.path.join(HERE, 'listen-schedule.txt'), '--keep-messages', '--keep-free', '0', '--unattended', '--until', '2099-01-01T00:00'],
+                         stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        until(lambda: g.radio.rows[listen.DECODING] >= listen.JS8_FIRST and g.radio.up, 20)
+        assert subprocess.run(lock + ['status'], capture_output=True, text=True, env=env).stdout.startswith('held: ')
+        open(g.out + '/STOP', 'w').close()
+        out = p.communicate(timeout=20)[0]
+    finally:
+        p.kill()
+    assert p.returncode == 0 and 'The radio is as found.' in out
+    assert subprocess.run(lock + ['status'], capture_output=True, text=True, env=env).stdout == 'free\n'
+    as_found(g)
 
 
 def test_guard_refuses_what_can_key():

@@ -10,7 +10,7 @@
 
 PORT is best the radio's name under /dev/serial/by-id, which stays the same when it is plugged in again.
 
-Before it listens it reads VOX, the APRS beacon, the CW beacon, KISS TNC and JS8's automatic replies and refuses if one
+Before it listens it reads VOX, the APRS, CW and WSPR beacons, KISS TNC and JS8's automatic replies and refuses if one
 is on or can't be read, then sets TX lock on and reads it back. guard() checks every frame on its way out: none that can
 key passes. A radio found transmitting, whenever that is, is told to stop at once, and the run ends. After that, after a
 fault here, and after one of those settings was switched on during the run, TX lock stays on: no later run nor --restore
@@ -19,7 +19,7 @@ turns it off, only somebody at the radio.
 Somebody at the radio ends the run for good, and the last line says by what: the dial, mode, decoder, TX lock, filter,
 split, VFO, RIT, XIT, power step, volume or any other setting changed there, control taken back (LEFT), a dark screen
 lit, or the radio switched off and on (or its power lost). A key that changes nothing the link shows, on a radio whose
-screen stays lit, is not seen. A radio that restarted by itself (a fault, the watchdog) is taken up again. After a lost
+screen stays lit, is not seen. The clock's rows, which the radio pushes as the time goes, are no person. A radio that restarted by itself (a fault, the watchdog) is taken up again. After a lost
 link it first looks, and touches nothing if somebody was there meanwhile; a radio whose firmware can't say whether it
 was switched off ends the run then.
 
@@ -32,6 +32,8 @@ Schedule: one line each, the first that fits wins, and every minute of the week 
     [days] HHMM-HHMM dial submodes      # Mon,Thu 0100-0200 7.078 normal,slow     UTC, dial in MHz, "daily" without days
 Two or more submodes take turns of --turn minutes, from the line's start. A turn waits while a message is coming in, for
 as long as that takes; a line with another dial waits three minutes at most.
+
+With --until 2026-12-26T13:00 (UTC) the run ends by itself then, as with the STOP file.
 
 Kept in --out, on this computer only: counts.json (js8_count.py says what), hourly.txt, daily.txt, and with
 --keep-messages every message whole (js8_keep.py). Nothing here sends any of it anywhere, and --out can't be inside a git
@@ -64,11 +66,15 @@ from pmr171.transport import Transport  # noqa: E402
 
 T = oproto.T
 TX_STATE = 0x34                             # pushed while keyed to a link that takes METERS
+WSPR_STATE, CAP2_WSPR = 0xDB, 1 << 6        # the radio's own WSPR beacon: pushed after HELLO, on taking control and on a change
 USB = 1
 ITEM = 0x4000                               # a settings row's item is this + its store id (docs/protocol.md)
 TX_LOCK, VOX, APRS_BEACON, KISS, DECODING = (ITEM + n for n in (169, 506, 544, 548, 523))
 CW_BEACON = 0x1000 + 31                     # a row with no store id
 OFF_ROWS = {VOX: 'VOX', APRS_BEACON: 'the APRS beacon', KISS: 'KISS TNC', CW_BEACON: 'the CW beacon'}
+CLOCK_ROWS = tuple(0x1000 + n for n in (27, 28, 29))      # Time: hour, minute, second: pushed as the clock runs
+TRIPS = (33, 34, 35, 40, 43, 44, 47, 67, 69)        # PTT_STATE's third byte when a protection or a limit ended a key-up; the
+                                            # others, 62 to 65 (the tuner's relays, a channel with TX off) too, keyed nothing
 JS8_FIRST = 3                               # the Digital decoding row: 3 JS8 Normal to 6 JS8 Slow
 CAPS = 1 << 0 | 1 << 1 | 1 << 10 | oproto.CAP_JS8     # state, meters, settings, JS8
 F_TX, F_LOCK = 1, 8                         # STATE flags
@@ -255,6 +261,12 @@ def guard(mtype, p, unlock=False):
     raise Refused('type 0x%02X with these bytes is never sent by this program' % mtype)
 
 
+def wspr(p):
+    """WSPR_STATE's first bytes: run is 0 off, 1 waiting for its slot, 2 keying, 3 on the air"""
+    run, flags, every = struct.unpack_from('<BBB', p)
+    return {'run': run, 'on': bool(run or flags & 1 or every)}
+
+
 class Session:
     """HELLO to BYE on one open port. Every message goes to `sink` first, so nothing the radio says is missed while a
     request waits for its answer."""
@@ -276,7 +288,7 @@ class Session:
             if mtype != T.ERROR:
                 self.heard = now()
             try:
-                f = {} if mtype == TX_STATE else oproto.decode_payload(mtype, p)
+                f = {} if mtype == TX_STATE else wspr(p) if mtype == WSPR_STATE else oproto.decode_payload(mtype, p)
             except (ValueError, struct.error):
                 continue                    # a message this client doesn't know
             if mtype == T.HELLO_ACK:
@@ -330,7 +342,7 @@ class Runner:
                 raise SystemExit('ended: %s can not be read (%s), so what the radio was set to is not known. TX lock may be on. To do: look at the '
                                  'dial, the mode and TX lock at the radio, then delete that file.' % (self.found_path, type(e).__name__))
         self.s = None
-        self.state, self.meters, self.js8_tx, self.access = None, None, None, None
+        self.state, self.meters, self.js8_tx, self.access, self.wspr = None, None, None, None, None
         self.armed = self.killed = self.tried = False      # armed: TX lock read back on, so any change to it is news
         self.unkeying = self.looked = self.asked = self.ending = self.taken = self.unsaved = self.touched = self.on_the_air = False
         self.lock_now = None                # TX lock as last read, None before
@@ -460,6 +472,14 @@ class Runner:
                 self.on_air('JS8')
             if self.armed and f['flags'] >> 1:
                 raise Stop('doubt', "JS8's automatic replies were turned on", PERSON)
+        elif m == WSPR_STATE:
+            self.wspr = f
+            if f['run'] > 1:
+                self.on_air('the WSPR beacon')
+            if self.armed and f['on']:
+                raise Stop('doubt', 'the WSPR beacon was turned on', PERSON)
+        elif m == T.PTT_STATE and not f['on'] and f['reason'] == 1 and f['txcheck'] in TRIPS:
+            self.on_air('a key-up ended by a protection, code %d' % f['txcheck'])
         elif m == TX_STATE or m == T.PTT_STATE and f['on'] or m == T.FT8_TX and f['run']:
             self.on_air('TX_STATE' if m == TX_STATE else T(m).name)
         elif not self.armed:
@@ -472,7 +492,7 @@ class Runner:
                     raise Stop('human', 'TX lock was turned off at the radio', PERSON)
                 if f['flags'] & 1 and f['item'] in OFF_ROWS and f['value']:
                     raise Stop('doubt', '%s was turned on at the radio' % OFF_ROWS[f['item']], PERSON)
-            elif f['flags'] & 2 and f['item'] != DECODING and not self.own():      # pushed: changed by a key or a page there
+            elif f['flags'] & 2 and f['item'] not in (DECODING, *CLOCK_ROWS) and not self.own():      # pushed: changed by a key or a page there
                 raise Stop('human', 'a setting was changed at the radio (row 0x%04X, now %s)' % (f['item'], f['text']), PERSON)
         elif m in (T.JS8_LIST, T.JS8_MSG) and self.cur and f['sub'] == self.cur[1]:
             self.counts.last = [], None
@@ -502,6 +522,8 @@ class Runner:
     def asked_to_stop(self):
         if self.killed or os.path.exists(self.stop_path):
             raise Stop('clean', 'stopped by a signal' if self.killed else 'the STOP file is there', DONE)
+        if self.a.until and self.now() >= self.a.until:
+            raise Stop('clean', 'the end time given has come', DONE)
 
     def wait(self, secs, until=lambda: False):
         end = self.clock() + secs
@@ -512,7 +534,7 @@ class Runner:
     # the start of a session
     def connect(self):
         self.armed, self.looked, self.tuned, self.cur = False, self.asked, None, None
-        self.state = self.js8_tx = self.access = self.meters = self.decoder_now = self.at = self.dark = None
+        self.state = self.js8_tx = self.wspr = self.access = self.meters = self.decoder_now = self.at = self.dark = None
         self.own_at = self.clock()
         self.s = Session(Port(self.a.port), self.sink, self.clock)
         self.counts.joiner.clear()
@@ -523,6 +545,7 @@ class Runner:
         if ack['caps'] & CAPS != CAPS:
             raise Stop('refused', 'this radio has no JS8, meters or settings on its link', PERSON)
         self.can_send = bool(ack['caps'] & oproto.CAP_JS8_TX)
+        self.can_wspr = bool(ack.get('caps2', 0) & CAP2_WSPR)
         self.restarted(ack.get('caps2', 0) & oproto.CAP2_DIAG)
 
     def restarted(self, can_say):
@@ -576,6 +599,12 @@ class Runner:
             self.wait(self.SETTLE, lambda: self.js8_tx)     # pushed after HELLO; an older radio doesn't say what it holds
             if self.js8_tx and self.js8_tx['flags'] >> 1:
                 return "JS8's automatic replies are on"
+        if self.can_wspr:
+            self.wait(self.SETTLE, lambda: self.wspr)
+            if not self.wspr:
+                return 'the WSPR beacon can not be read'
+            if self.wspr['on']:
+                return 'the WSPR beacon is on'
         return ''
 
     def changed(self):
@@ -1238,6 +1267,11 @@ def in_repository(path):
     return False
 
 
+def utc(text):
+    """--until's time, as seconds since 1970"""
+    return datetime.datetime.strptime(text, '%Y-%m-%dT%H:%M').replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, epilog='exit codes:\n' + '\n'.join(
         '  %d  %s%s' % (code, what, '; the service starts again' if again else '') for code, (again, what) in EXITS.items()))
@@ -1245,6 +1279,7 @@ def main(argv=None):
     p.add_argument('--schedule')
     p.add_argument('--out', default=OUT)
     p.add_argument('--turn', type=int, default=60, help='minutes for each submode of a line with more than one (60)')
+    p.add_argument('--until', type=utc, metavar='YYYY-MM-DDTHH:MM', help='end by itself at this time, UTC, and put the radio back (no end)')
     p.add_argument('--lost-hours', type=float, default=24, help='give up when the link stays down this long (24)')
     p.add_argument('--min-volts', type=float, default=11.5, help='stop when the supply is under this for a minute (11.5)')
     p.add_argument('--max-temp', type=float, default=50, help='stop when the PA is this hot for a minute (50 C)')
