@@ -73,6 +73,18 @@ static inline __attribute__((always_inline)) unsigned Pmr171TxSwitch_Run(const t
     for (unsigned i = 0; i < n && i < TXSW_MAX_OPS; i++)
     {
         const txsw_op_t *o = &ops[i];
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        if (Pmr171VuBench_Cut() && (stop || ((o->kind == TXSW_OP_PIN || o->kind == TXSW_OP_DAC) && o->v != 0u)))
+        {                                        /* SysTick has cut this key-up: its next step fails, and nothing goes up */
+            fails++;
+            first = first == n ? i : first;
+            if (stop)
+            {
+                break;
+            }
+            continue;
+        }
+#endif
         if (o->kind != TXSW_OP_PIN)
         {
             if (Pmr171TxSwitch_Other(o) != 0)

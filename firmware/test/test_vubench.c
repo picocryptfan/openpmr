@@ -12,6 +12,8 @@ static rfp_board_t pmr171_board;            /* the board found at start-up */
 static uint8_t RadioManagement_PowerStepSet(void) { return set_step; }
 static uint8_t RadioManagement_PowerStepUse(uint8_t s) { return s; }
 static void Board_SetPaBiasValue(uint16_t v);
+static void irq(void);
+#define TXRX_IRQ() irq()
 #define main txrx_main
 #include "test_txrxswitch.c"
 #undef main
@@ -19,6 +21,23 @@ static void Board_SetPaBiasValue(uint16_t v);
 static void Board_SetPaBiasValue(uint16_t v)
 {
     if (v == 0u) { hw.dac[1] = hw.dac[2] = 0u; }
+}
+
+/* SysTick inside a key-up or an unkey: irq_ms milliseconds go by at the irq_at-th place one may come (before and after each
+ * write, after each other step), then irq_each at every later one */
+#if PMR171_VU_BENCH
+static unsigned irq_n, irq_at, irq_ms, irq_each;
+static int irq_in, irq_cut;       /* irq_cut: it cut there */
+#endif
+static void irq(void)
+{
+#if PMR171_VU_BENCH
+    if (irq_in || !irq_at) return;
+    irq_in = 1;
+    for (unsigned n = ++irq_n == irq_at ? irq_ms : irq_n > irq_at ? irq_each : 0u; n; n--) Pmr171VuBench_Tick();
+    if (irq_n == irq_at) irq_cut = Pmr171VuBench_Cut();
+    irq_in = 0;
+#endif
 }
 
 /* a unit whose own numbers give the stock's keyed DAC values, as the 22 Dec check found on the bench radio:
@@ -110,6 +129,72 @@ static void cut(uint32_t hz, uint32_t limit)
     CHECK(why(hz, DEMOD_FM) == TXR_BUSY, "%u: a request held through the pause starts it over", hz);
 }
 
+/* SysTick's cut at every place of the key-up, the limit gone by in one go there; each: 0 no further tick before the key-up
+ * ends, 1 one at each later place.  With the main loop's next turn as Pmr171TxProtect_Tick has it: .cut, so unkey. */
+static void cut_everywhere(uint32_t hz, unsigned each)
+{
+    unsigned cuts = 0, stopped_in = 0, late = 0, k = 1u;
+    for (;; k++)
+    {
+        irq_at = 0;
+        ts.ptt_req = false;
+        ticks(VUB_REST_MS + 1u);
+        df.tune_new = hz; ts.dmod_mode = DEMOD_FM; ts.ptt_req = true;
+        irq_n = 0; irq_at = k; irq_each = each; irq_cut = 0;
+        irq_ms = vub_key_ms(6u, 2u, hz);
+        run(TRX_MODE_TX, false, NULL);
+        const unsigned places = irq_n;
+        irq_at = 0;
+        if (k > places) { run(TRX_MODE_RX, false, NULL); break; }
+        if (!irq_cut) { CHECK(ts.txrx_mode == TRX_MODE_TX && hw.pa9 && hw.dac[1], "%u, place %u: before the first step: keys", hz, k); run(TRX_MODE_RX, false, NULL); continue; }
+        cuts++;
+        /* what may still be up is the one store SysTick came just before; a millisecond ends it */
+        const int up = hw.pa9 + hw.pb1 + (hw.dac[1] != 0u) + (hw.dac[2] != 0u);
+        CHECK(up <= 1 && !hw.pb1, "%u, place %u: %d things up after the cut: %s", hz, k, up, rec);
+        late += up != 0;
+        if (ts.txrx_mode == TRX_MODE_RX)
+        {
+            stopped_in++;
+            CHECK(!up && noted == TXR_SWITCH_FAILED && !ts.ptt_req, "%u, place %u: stopped, unkeyed and said (%u)", hz, k, noted);
+        }
+        else
+        {
+            CHECK(Pmr171VuBench_Cut(), "%u, place %u: in TX, and the main loop is asked for the unkey", hz, k);
+            ticks(1u);
+            CHECK(!hw.pa9 && !hw.pb1 && !hw.dac[1] && !hw.dac[2], "%u, place %u: all low a millisecond on", hz, k);
+            ts.ptt_req = false;
+            run(TRX_MODE_RX, false, NULL);
+        }
+        ticks(1u);
+        CHECK(tx_dead() && !Pmr171VuBench_Cut() && hw.codec == TRX_MODE_RX, "%u, place %u: unkeyed after: %s", hz, k, rec);
+        CHECK(why(hz, DEMOD_FM) == TXR_BUSY, "%u, place %u: and the pause runs", hz, k);
+    }
+    CHECK(cuts >= 20u && stopped_in >= 5u && cuts > stopped_in, "%u: %u places cut, %u of them in the key-up's first steps", hz, cuts, stopped_in);
+    CHECK(each ? late == 0u || late == 1u : late >= 1u, "%u: %u with a store on its way", hz, late);
+    printf("  cut at every place, %u MHz, %u ms at each later one: %u places, %u cut, %u stopped in the key-up, %u with a store on its way\n",
+           hz / 1000000u, each, k - 1u, cuts, stopped_in, late);
+}
+
+/* and of the unkey: a cut there changes nothing in what it leaves */
+static void cut_unkey(uint32_t hz)
+{
+    for (unsigned k = 1u;; k++)
+    {
+        irq_at = 0; ts.ptt_req = false;
+        ticks(VUB_REST_MS + 1u);
+        df.tune_new = hz; ts.dmod_mode = DEMOD_FM;
+        run(TRX_MODE_TX, false, NULL);
+        CHECK(hw.pa9, "%u: keyed (%u)", hz, noted);
+        irq_n = 0; irq_at = k; irq_each = 1u; irq_ms = vub_key_ms(6u, 2u, hz);
+        run(TRX_MODE_RX, false, NULL);
+        const unsigned places = irq_n;
+        irq_at = 0;
+        ticks(1u);
+        CHECK(tx_dead() && !Pmr171VuBench_Cut() && ts.txrx_mode == TRX_MODE_RX && hw.codec == TRX_MODE_RX, "%u, unkey place %u: %s", hz, k, rec);
+        if (k > places) break;
+    }
+}
+
 static void image(void)
 {
     static const uint32_t shut[] = { 118100000u, 143990000u, 144000000u, 148000000u, 160000000u, 222000000u, 300000000u, 429990000u,
@@ -145,6 +230,9 @@ static void image(void)
 #endif
     set_step = 1u;
     cut(SEVN, VUB_KEY_MS);
+    for (unsigned each = 0; each < 2u; each++) { cut_everywhere(TWO, each); cut_everywhere(SEVN, each); }
+    cut_unkey(TWO);
+    cut_unkey(SEVN);
 
     /* no move while keyed on V/UHF, not even inside the band; HF as before */
     ticks(VUB_REST_MS + 1u);

@@ -28,6 +28,11 @@
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+/* an interrupt may come here: test_vubench.c's SysTick, before and after each step */
+#ifndef TXRX_IRQ
+#define TXRX_IRQ() ((void)0)
+#endif
+
 /* ---- the record */
 static char rec[4096];
 static void step(const char *f, ...)
@@ -37,6 +42,7 @@ static void step(const char *f, ...)
     va_start(a, f);
     vsnprintf(rec + n, sizeof rec - n, f, a);
     va_end(a);
+    TXRX_IRQ();
 }
 static struct { int pb1, pa9; unsigned dac[3], tuner; uint16_t exp[16]; int guard, wdg, codec; } hw;
 
@@ -58,6 +64,7 @@ static GPIO_TypeDef port_a = { 0 }, port_b = { 1 };
 static void HAL_GPIO_Init(GPIO_TypeDef *p, GPIO_InitTypeDef *g) { (void)p; (void)g; }
 static void HAL_GPIO_WritePin(GPIO_TypeDef *p, uint32_t pin, GPIO_PinState v)
 {
+    TXRX_IRQ();
     CHECK((p == &port_b && pin == 1u << 1) || (p == &port_a && pin == 1u << 9), "a pin that is not PB1 or PA9");
     *(p == &port_b ? &hw.pb1 : &hw.pa9) = v == GPIO_PIN_SET;
     step("%s=%d ", p == &port_b ? "PB1" : "PA9", v == GPIO_PIN_SET);
@@ -68,6 +75,7 @@ enum { DAC_CHANNEL_1, DAC_CHANNEL_2, DAC_ALIGN_8B_R, HAL_OK = 0 };
 static int HAL_DAC_SetValue(DAC_HandleTypeDef *h, int ch, int al, uint32_t v)
 {
     (void)h; (void)al;
+    TXRX_IRQ();
     hw.dac[ch == DAC_CHANNEL_1 ? 1 : 2] = v;
     if (ch == DAC_CHANNEL_1 && v == 0u && !mute_seen) mute_at();
     step("DAC%d=%u ", ch == DAC_CHANNEL_1 ? 1 : 2, (unsigned)v);

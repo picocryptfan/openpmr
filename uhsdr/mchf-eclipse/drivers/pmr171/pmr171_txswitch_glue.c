@@ -119,6 +119,12 @@ int Pmr171VuBench_Cut(void)
     return pmr171_vub_timer.cut != 0u;
 }
 
+/* Why SysTick writes here and does not only ask: the TX timer and the SWR trip decide and act in the main loop
+ * (Pmr171TxProtect_Tick, each 10 ms, with expander writes over I2C), so neither has a path from SysTick, and a cut that
+ * only asked would be as late as the loop is.  This does both, as the outside tuner's cut does (Pmr171Tuner_OutTick1ms):
+ * the PA off now, and .cut asks Pmr171TxProtect_Tick for the same unkey as theirs.
+ * Safe over a key-up step: each write is one store to a set/reset or a DAC register, nothing is read back and changed.
+ * The key-up's own steps see .cut (Pmr171TxSwitch_Run) and stop; a store already on its way is undone by the next ms. */
 void Pmr171VuBench_Tick(void)
 {
     if (vub_tick(&pmr171_vub_timer, guard_keyed && vub_keyed, ts.ptt_req || Board_PttDahLinePressed(), vub_limit))
