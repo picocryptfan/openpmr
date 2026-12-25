@@ -36,9 +36,9 @@
 #include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
+#include "pmr171_txswitch_glue.h"   /* tx_policy asks the V/UHF mode rule in the receive-only image too */
 #ifndef PMR171_RX_ONLY
 #include "dac.h"                 /* TX_STATE reads DAC1's two outputs back */
-#include "pmr171_txswitch_glue.h"
 #include "txrefuse.h"
 #endif
 #include "pmr171_js8_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
