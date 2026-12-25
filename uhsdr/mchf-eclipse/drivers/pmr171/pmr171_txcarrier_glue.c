@@ -133,6 +133,15 @@ static int txc_vub_by_if(const txc_in_t *in, uint32_t hz)
 {
     return Pmr171TxSwitch_VuPath(hz) && !txc_fm_hi(in);
 }
+
+/* txc_refused with the gain knob's values let through to 0x36, at a V/UHF frequency only */
+static txc_refuse_t txc_vub_refused(const txc_in_t *in, uint32_t hz)
+{
+    bk4819_vub_gain(Pmr171TxSwitch_VuPath(hz));
+    const txc_refuse_t r = txc_refused(in);
+    bk4819_vub_gain(0);
+    return r;
+}
 #endif
 
 /* tune-fm28 (#133 review): set over RadioManagement_Tune's key-up, before ts.tune is set from its return: the
@@ -199,9 +208,15 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
 {
     txc_in_t in;
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-    if (txc_fill(&in, hz) && txc_vub_by_if(&in, hz))
+    if (Pmr171TxSwitch_VuPath(hz))
     {
-        return 1;
+        /* as txc_fm_hi_unknown, with 0x36 checked as the key-up will write it */
+        if (!txc_fill(&in, hz))
+        {
+            return 0;
+        }
+        const txc_refuse_t r = txc_vub_refused(&in, hz);
+        return txc_vub_by_if(&in, hz) || r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW;
     }
 #endif
     return txc_fill(&in, hz) && txc_fm_hi_unknown(&in);
@@ -228,7 +243,11 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz)
     {
         return (unsigned)TXC_NK_IQ;   /* fix-130-3: CW with translation off: the carrier would be a pitch off the dial */
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    return (unsigned)txc_vub_refused(&in, hz);
+#else
     return (unsigned)txc_refused(&in);
+#endif
 }
 
 int Pmr171TxCarrier_Faulted(void)
@@ -320,7 +339,21 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
     return failed;
 }
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+static int txc_key_hw(uint32_t hz);
 int Pmr171TxCarrier_Key(uint32_t hz)
+{
+    /* 0x36 may have the gain knob's values for this step 8 alone, and only on V/UHF */
+    bk4819_vub_gain(Pmr171TxSwitch_VuPath(hz));
+    const int r = txc_key_hw(hz);
+    bk4819_vub_gain(0);
+    return r;
+}
+
+static int txc_key_hw(uint32_t hz)
+#else
+int Pmr171TxCarrier_Key(uint32_t hz)
+#endif
 {
     txc_in_t in;
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH

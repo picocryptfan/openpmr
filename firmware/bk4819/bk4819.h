@@ -40,8 +40,11 @@ int bk4819_write_is_tx(uint8_t reg, uint16_t value);
 bk4819_status_t bk4819_write(const bk4819_t *bk, uint8_t reg, uint16_t value);
 /* 1 for the stock's keyed values only: 0x30 0xC0FA or 0xC1FE (0x0805f4ec), 0x36 0xFF80 with
  * 0x38-0x3F or 0x10-0x17 (0x0805f2e8: a 0-7 level with 0x38 or 0x10). The bench-only V/UHF image (PMR171_VU_BENCH):
- * 0x36 0xFF80-0xFFBF, for its gain knob. */
+ * 0x36 0xFF80-0xFFBF too, for its gain knob, between bk4819_vub_gain(1) and (0) alone. */
 int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+void bk4819_vub_gain(int open);
+#endif
 /* bk4819_write, except that a transmit write goes out when keyed is set (the caller's: keyed
  * on a path the TX switch allows) and the value is one of the stock's; else refused. */
 bk4819_status_t bk4819_write_keyed(const bk4819_t *bk, uint8_t reg, uint16_t value, int keyed);

@@ -17,6 +17,9 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
     TXRX_IRQ();
     if (bk_dead || (bk_lost && --bk_lost == 0) || (keyed && bk_n++ == bk_fail)) { step("bk%02x:fail ", reg); return 1; }
     CHECK(!bk4819_write_is_tx(reg, v) || (keyed && bk4819_tx_value_is_stock(reg, v)), "0x%02x: %04x turns TX on and is not the stock's", reg, v);
+#if PMR171_VU_BENCH
+    CHECK(!keyed || bk4819_tx_value_is_stock(0x36, 0xFF80u) == (df.tune_new >= 118000000u), "0x36's gate for the gain knob, keyed at %u", (unsigned)df.tune_new);
+#endif
     bk[reg & 127u] = v;
     bk_writes++;
     step("bk%02x=%04x ", reg, v);

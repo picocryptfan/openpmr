@@ -125,6 +125,7 @@ static void rules(void)
     CHECK(rest.ch2_pct == 100u && rest.gain == 0xffu && pmr171_vub_knobs.ch2_pct == 100u && pmr171_vub_knobs.gain == 0xffu && sizeof rest == 4u
           && offsetof(vub_knobs_t, ch2_pct) == 2u && offsetof(vub_knobs_t, gain) == 3u, "a start leaves channel 2 and the gain bits alone: FF 02 64 FF");
     /* the two that only lower, at every byte, over every value they can be given */
+    bk4819_vub_gain(1);
     for (unsigned k = 0; k < 256u; k++)
     {
         CHECK(vub_knobs_ok((uint8_t)k, 0xffu) == (k <= 100u) && vub_knobs_ok(100u, (uint8_t)k) == (k <= 7u || k == 0xffu)
@@ -143,7 +144,12 @@ static void rules(void)
         }
         CHECK(vub_pa36(-1, (uint8_t)k) == -1, "no level held: refused, whatever the gain");
     }
+    bk4819_vub_gain(0);
+    for (unsigned v = 0; v < 0x10000u; v++)
+        CHECK(bk4819_tx_value_is_stock(0x36u, (uint16_t)v) == ((v >= 0xFFB8u && v <= 0xFFBFu) || (v >= 0xFF90u && v <= 0xFF97u)), "0x36 %04x with the gain knob's gate shut: every other build's 16 values", v);
+    bk4819_vub_gain(1);
     CHECK(!bk4819_tx_value_is_stock(0x36u, 0xFFC0u) && !bk4819_tx_value_is_stock(0x36u, 0xFF7Fu) && !bk4819_tx_value_is_stock(0x36u, 0x7F90u), "nothing else to 0x36");
+    bk4819_vub_gain(0);
 }
 
 static void cut(uint32_t hz, uint32_t limit)
@@ -371,6 +377,7 @@ static void lower(uint32_t hz)
                     const char *a = at(rec, "bk36="), *b = at(rec, "bk30=c1fe"), *c = strstr(b, "DAC1=");
                     const uint32_t used = knob ? word(lv[l], 2u, 100u, (uint8_t)k) : word(lv[l], 2u, (uint8_t)k, 0xffu);
                     CHECK(Pmr171VuBench_UsedWord() == used, "%u, knob %u at %u: the record's bytes %08x", hz, knob, k, (unsigned)Pmr171VuBench_UsedWord());
+                    CHECK(!bk4819_tx_value_is_stock(0x36u, 0xFF80u), "%u, knob %u at %u: 0x36's gate left open after step 8", hz, knob, k);
                     CHECK(*a && *b && c && a < b && !strstr(a, "PA9=1"), "%u, knob %u at %u: 0x36, the carrier, then the drive: %s", hz, knob, k, rec);
                     /* set while keyed: taken at the next key-up only, whatever is written */
                     const unsigned b1 = bk_writes;
@@ -411,6 +418,7 @@ static void lower(uint32_t hz)
         pmr171_vub_knobs.ch2_pct = (uint8_t)k; pmr171_vub_knobs.gain = (uint8_t)(k / 51u + 7u * (k > 100u));
         run(TRX_MODE_TX, false, NULL);
         CHECK(Pmr171VuBench_UsedWord() == UNUSED, "10 m with %u: the record says a V/UHF byte was read: %08x", k, (unsigned)Pmr171VuBench_UsedWord());
+        CHECK(!bk4819_tx_value_is_stock(0x36u, 0xFF80u), "10 m with %u: 0x36's gate open on HF", k);
         CHECK(ts.txrx_mode == TRX_MODE_TX && h2 != 0u && hw.dac[1] == h1 && hw.dac[2] == h2 && bk[0x36] == h36, "10 m with %u: as before (%u)", k, noted);
         run(TRX_MODE_RX, false, NULL);
     }

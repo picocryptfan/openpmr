@@ -73,7 +73,8 @@ int main(void)
         for (unsigned b = 0; b < 2u; b++)
         {
             CHECK(txc_fill(&in, vu[b]) && in.pa36_fm_hi == (int32_t)(0xFF80u | (g == 0xFFu ? 7u : g > 7u ? 0u : g) << 3), "%u Hz, gain %u: %04x", (unsigned)vu[b], g, (unsigned)in.pa36_fm_hi);
-            CHECK(bk4819_tx_value_is_stock(0x36u, (uint16_t)in.pa36_fm_hi), "%u Hz, gain %u: the BK4819's gate", (unsigned)vu[b], g);
+            CHECK(Pmr171TxCarrier_Refused(vu[b]) == 0u && !Pmr171TxCarrier_FmHiRefused(vu[b]), "%u Hz, gain %u: the check before a key-up refuses it (%u)", (unsigned)vu[b], g, Pmr171TxCarrier_Refused(vu[b]));
+            CHECK(!bk4819_tx_value_is_stock(0x36u, 0xFF80u), "%u Hz, gain %u: 0x36's gate left open by the check", (unsigned)vu[b], g);
         }
         CHECK(txc_fill(&in, 28500000u) && in.pa36_fm_hi == 0xFFB8, "10 m, gain %u: %04x", g, (unsigned)in.pa36_fm_hi);
     }
