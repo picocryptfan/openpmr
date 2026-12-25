@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """mode_send: sends one mode over the USB link, watches it, keeps the record and puts the radio back.
 
-Two TX reviews' findings are mended, the second's not yet looked at again: docs/reports/mode-send.md says who may key with it.
+Three TX reviews' findings are mended, the third's not yet looked at again: docs/reports/mode-send.md says who may key with it.
 
     python3 -I tools/usbctl/mode_send.py MODE --hz HZ --step N [--station FILE]                      a dry run: opens no port
     python3 -I tools/usbctl/mode_send.py MODE --hz HZ --step N --station FILE --run DIR --key --bench   one send, a load on the port
