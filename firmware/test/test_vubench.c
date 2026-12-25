@@ -112,6 +112,8 @@ static void cut(uint32_t hz, uint32_t limit)
     CHECK(ts.txrx_mode == TRX_MODE_TX && hw.pa9 && !hw.pb1 && hw.dac[1] && hw.dac[2], "%u: keyed on PA9 (reason %u)", hz, noted);
     ticks(limit - 1u);
     CHECK(hw.pa9 && hw.dac[1] && !Pmr171VuBench_Cut(), "%u: still keyed at %u ms", hz, limit - 1u);
+    /* not a check: Pmr171TxCarrier_Key does nothing where this is 0 (docs/reports/vu-bench.md, first in its Next) */
+    printf("  %u MHz keyed: Pmr171TxSwitch_HfKeyed %d%s\n", hz / 1000000u, Pmr171TxSwitch_HfKeyed(hz), Pmr171TxSwitch_HfKeyed(hz) ? "" : ": the BK4819 is not set to transmit");
     ticks(1u);
     CHECK(!hw.pa9 && !hw.pb1 && !hw.dac[1] && !hw.dac[2] && Pmr171VuBench_Cut(), "%u: the pin and both DACs low at %u ms", hz, limit);
     hw.pa9 = 1; hw.dac[1] = 9u;     /* a key-up step that runs late */

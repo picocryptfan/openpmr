@@ -655,6 +655,33 @@ build/test_vubench_fill: $(VUB_DEP) | build
 	$(VUB_CC) $(VUB_FILL) -o $@ -lm
 build/test_vubench_off: $(VUB_DEP) | build
 	$(VUB_CC) -o $@ -lm
+# and the bench lines of the calibration, meters, TX protection and TX carrier glue, with and without made-up meter numbers
+VUBG_D ?= ../uhsdr/mchf-eclipse/drivers/pmr171/
+VUBG_T = $(if $(wildcard $(RM_SRC)),build/test_vub_cal build/test_vub_cal_fill build/test_vub_meters build/test_vub_meters_fill build/test_vub_txc)
+test: run-vubglue
+.PHONY: run-vubglue
+run-vubglue: $(VUBG_T)
+	$(if $(VUBG_T),for t in $(VUBG_T); do timeout 60 ./$$t || exit 1; done,@echo "vubench glue: skipped, no $(RM_SRC)")
+build/vub_cal_fns.c: $(VUBG_D)pmr171_eepromcal_glue.c | build
+	awk '/^static uint(8|16)_t pmr171_cpl_/||/ pmr171_vub_check\[VUB_BANDS\];/{print} /^(static )?(int|uint8_t|void) (Pmr171EepromCal_(CouplingFactor|CouplingHeld|VuFactor)|check_fill)\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=4}' $< > $@ || { echo "vubench glue: a function not found in $<"; exit 1; }
+VUBCAL_CC = $(CC) $(CFLAGS) -Ivubench $(VUB_ON) -DVUBCAL='"$(abspath build/vub_cal_fns.c)"' test/test_vub_cal.c vubench/vubench.c $(BRD) $(TXSW) $(EXP) $(EEC) $(MTR) -o $@ -lm
+VUBCAL_DEP = test/test_vub_cal.c build/vub_cal_fns.c vubench/vubench.c vubench/vubench.h $(BRD) $(TXSW) $(EXP) $(EEC) $(MTR)
+build/test_vub_cal: $(VUBCAL_DEP) | build
+	$(VUBCAL_CC)
+build/test_vub_cal_fill: $(VUBCAL_DEP) | build
+	$(VUBCAL_CC) $(VUB_FILL)
+VUBMTR_CC = $(CC) $(CFLAGS) -Itest/mtrglue_stub -Itest -Ivubench -I$(VUBG_D) -Ituner -DMTRG_SRC='"$(abspath build/vub_mtrg.c)"' -DTXPRG_SRC='"$(abspath build/vub_txprg.c)"' test/test_vub_meters.c vubench/vubench.c $(TXSW) $(MTR) $(TXPR) -o $@ -lm
+VUBMTR_DEP = test/test_vub_meters.c test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) build/vub_txprg.c build/vub_mtrg.c vubench/vubench.c vubench/vubench.h $(TXSW) $(MTR) $(TXPR)
+build/vub_txprg.c: $(VUBG_D)pmr171_txprotect_glue.c | build
+	cp $< $@
+build/vub_mtrg.c: $(VUBG_D)pmr171_meters_glue.c | build
+	cp $< $@
+build/test_vub_meters: $(VUBMTR_DEP) | build
+	$(VUBMTR_CC) $(VUB_ON)
+build/test_vub_meters_fill: $(VUBMTR_DEP) | build
+	$(VUBMTR_CC) $(VUB_FILL)
+build/test_vub_txc: test/test_vub_txc.c test/test_txc_glue.c build/test_txc_glue vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
+	$(CC) $(CFLAGS) $(VUB_ON) -Itest/txcglue_stub -Itest -Ivubench -I$(VUBG_D) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_vub_txc.c vubench/vubench.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@
 
 # unknown-board (test row A9): the board check forced to unknown and real unknown boards, every TX source through the
 # requests, the tune and the TX switch as built, over the real policy glue. UNKB_SRC: every file that asks for TX and how;
