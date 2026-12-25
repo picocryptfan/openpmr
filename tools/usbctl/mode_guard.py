@@ -6,9 +6,10 @@
 A process of its own (a systemd unit), so what kills or stops the script doesn't reach it. It never opens the port while the
 script lives: that would hold DTR up. It reads DIR/beat, which the script writes on every pass over its limits, and writes
 DIR/life, which the script reads. It acts when a send's beat is SILENT_S old, a phase is over its longest time, the script
-is gone in the middle of a send, or the script says it could not unkey the radio. Then: the stop file, the script killed, the
-radio's lock, every stop there is until the radio reads receive twice running, TX lock on and read back, the stop file again.
-Nothing else is put back. Exit 0 nothing to do or done, 1 not confirmed.
+is gone in the middle of a send, or the script says it could not unkey the radio. Then: the script killed, every stop there is
+until the radio reads receive twice running, TX lock on and read back. Only after that try the files and the radio's lock, and
+beside the next tries, never before one: a stalled disk or a held lock can't hold the unkey up. The stop file is there from
+before the key-up. Nothing else is put back. Exit 0 nothing to do or done, 1 not confirmed.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import os
 import select
 import signal
 import sys
+import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -25,7 +27,8 @@ import mode_send as M  # noqa: E402
 SILENT_S = 1.5                   # the script writes its beat many times a second
 REST_S = 300.0                   # between and after sends, TX lock on
 OUT_S = M.UNKEY_S + 45.0         # the script's own unkey, and TX lock's three tries
-WAITS = [1.0] * 10 + [10.0] * 36     # s after each try
+WAITS = [0.2] * 5 + [1.0] * 9 + [10.0] * 36      # s after each try
+OWN_END_S, DIE_S = 1.0, 0.5      # the script's own end after its last word; a killed one's, before the first try goes on
 
 
 def why_act(beat, seen, gone, now, longest):
@@ -52,11 +55,12 @@ def end_script(fd, patience):
         return True
     with contextlib.suppress(OSError):
         signal.pidfd_send_signal(fd, signal.SIGKILL)
-    return bool(select.select([fd], [], [], 5.0)[0])
+    return bool(select.select([fd], [], [], DIE_S)[0])
 
 
 def attempt(path, log, done):
-    """One try over a port of its own: the stops until two reads say receive, then TX lock on. done: {"off", "lock"}."""
+    """One try over a port of its own: the stops until two reads say receive, then TX lock on. done: {"off", "lock"}, and
+    the s from done["t0"] to each, "off_s" and "lock_s"."""
     port = M.uc.RadioPort(path)
     try:
         with contextlib.suppress(Exception):
@@ -74,14 +78,14 @@ def attempt(path, log, done):
                 k.send(mtype, p)
             w = M.uc.txl_words(k.request(M.uc.DIAG_GET, b"\x01\x00", {M.uc.DIAG}))
             runs = 0 if w[11] & 1 or k.state()["flags"] & 1 else runs + 1
-        done["off"] = True
+        done.update(off=True, off_s=time.monotonic() - done["t0"])
         if k.request(M.T.CONTROL, b"\x01", {M.T.ACCESS}, 3.0)[0] != 2:
             raise OSError("control was not given")
         item = M.uc.ITEM + M.uc.TX_ITEMS["tx_lock"]
         k.item(item, 1)
         if k.item(item)[0] != 1:
             raise OSError("TX lock reads off")
-        done["lock"] = True
+        done.update(lock=True, lock_s=time.monotonic() - done["t0"])
         k.send(M.T.BYE)
     finally:
         port.close()
@@ -89,30 +93,43 @@ def attempt(path, log, done):
 
 def act(why, fd, path, stop, note, waits=tuple(WAITS)):
     """The whole way out; (unkeyed, TX lock on, the last line)."""
+    done, last, n = {"off": False, "lock": False, "t0": time.monotonic()}, "", 0
+
     def tell(text):
         for f in (stop, note):
             with contextlib.suppress(BaseException):
                 M.write_whole(f, text + "\n")
-    tell(f"mode_guard acts: {why}. Not confirmed yet: look at the radio")
-    ended = end_script(fd, 5.0 if why.startswith("the script could not") else 0.0)
-    done, last, n = {"off": False, "lock": False}, "", 0
-    with contextlib.ExitStack() as held:
+
+    def hold():                                          # keeps other programs away while the tries go on
+        with contextlib.suppress(BaseException):
+            with M.rx.RL.hold("mode_guard", wait=sum(waits)):
+                over.wait()
+    over, beside = threading.Event(), []
+    end_script(fd, OWN_END_S if why.startswith("the script could not") else 0.0)
+    for n, wait in enumerate(waits, 1):
         try:
-            held.enter_context(M.rx.RL.hold("mode_guard", wait=10.0))
-        except BaseException as e:                       # noqa: BLE001  an unkey doesn't wait for a lock
-            last = f"without the radio's lock ({type(e).__name__})"
-        for n, wait in enumerate(waits, 1):
-            try:
-                attempt(path, M.NoLog(), done)
-                break
-            except BaseException as e:                   # noqa: BLE001  whatever fails, the next try goes on
-                last = f"{type(e).__name__}: {str(e)[:80]}"
-            time.sleep(wait)
+            attempt(path, M.NoLog(), done)
+            break
+        except BaseException as e:                       # noqa: BLE001  whatever fails, the next try goes on
+            last = f"{type(e).__name__}: {str(e)[:80]}"
+        if not beside:
+            beside = [threading.Thread(target=hold, daemon=True), threading.Thread(
+                target=tell, args=(f"mode_guard acts: {why}. Not confirmed yet: look at the radio",), daemon=True)]
+            for b in beside:
+                with contextlib.suppress(BaseException):
+                    b.start()
+        time.sleep(wait)
+    over.set()
     off, lock = done["off"], done["lock"]
+    ended = bool(select.select([fd], [], [], 0)[0])
     line = (f"mode_guard: {why}; the script {'is gone' if ended else 'COULD NOT BE ENDED'}; "
             f"{'unkeyed' if off else 'UNKEY NOT CONFIRMED: turn the radio off'}, "
-            f"{'TX lock on' if lock else 'TX LOCK NOT CONFIRMED ON'}, try {n}" + ("" if lock else f" ({last})")
+            f"{'TX lock on' if lock else 'TX LOCK NOT CONFIRMED ON'}, try {n}"
+            + (f", {done['off_s']:.2f} and {done['lock_s']:.2f} s after it acted" if "lock_s" in done else "") + ("" if lock else f" ({last})")
             + "; the rest is as the send left it, the FT8 station too")
+    for b in beside[1:]:                                 # the first note never lands on the last one
+        with contextlib.suppress(BaseException):
+            b.join()
     tell(line)
     return off, lock, line
 

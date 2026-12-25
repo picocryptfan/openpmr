@@ -83,6 +83,9 @@ def send(d, how, where):
     U.RadioPort.excl = lambda _s: None                   # a pty keeps TIOCEXCL past its last close (the radio holds its other end); a serial port does not
     if how == "stuck":
         M.UNKEY_S = 1.5
+    if how.startswith("stalled"):                        # the guard with a disk that takes 6 s a sync
+        M.guard_run = lambda unit: ["setsid", "-f", sys.executable, os.path.abspath(__file__), "stalled"]
+        how = how.split()[1]
     if how == "slowguard":
         M.GUARD_START_S, M.guard_run = 1.0, lambda unit: ["true"]
 
@@ -232,6 +235,47 @@ def test_the_guard_goes_on_where_the_script_gave_up_and_no_guard_no_send(tmp_pat
         b.end()
 
 
+@pytest.mark.parametrize("how", ["kill", "stop"])
+def test_a_stalled_disk_and_a_held_lock_do_not_hold_the_unkey_up(tmp_path, monkeypatch, how):
+    """N1. The program that started the script holds the radio's lock all along, as "radiolock.py run --" does."""
+    monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "radio.lock"))
+    with M.rx.RL.hold("the test"):
+        r = Run(tmp_path, "stalled " + how, "keyed")
+        try:
+            assert r.until(lambda: os.path.exists(r.path("hit")), 25), open(r.path("send.log")).read()[-300:]
+            t = time.monotonic()
+            assert r.until(lambda: not r.state()["on"] and r.state()["lock"] == 1, 3.0), r.state()
+            assert time.monotonic() - t < 3.0 and "mode_send, pid" in r.stop()               # no file yet, the key-up's own is there
+            assert r.until(lambda: "TX lock on" in r.stop(), 25) and "s after it acted" in r.stop()
+        finally:
+            r.end()
+
+
+def test_the_next_tries_do_not_wait_for_the_disk_or_the_lock(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "lock"))
+    n, t, whole = [], time.monotonic(), M.write_whole
+
+    def attempt(path, log, done):
+        n.append(time.monotonic() - t)
+        if len(n) < 3:
+            raise OSError("no such port")
+        done.update(off=True, lock=True)
+    monkeypatch.setattr(G, "attempt", attempt)
+    monkeypatch.setattr(M, "write_whole", lambda *a: (time.sleep(1.5), whole(*a)))
+    p = subprocess.Popen(["sleep", "60"])
+    other = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f = open(sys.argv[1], 'w'); fcntl.flock(f, 2); "
+                              "print(1, flush=True); time.sleep(60)", str(tmp_path / "lock")], stdout=subprocess.PIPE)
+    try:
+        other.stdout.readline()
+        t = time.monotonic()
+        off, lock, line = G.act("x", os.pidfd_open(p.pid), "P", str(tmp_path / "stop"), str(tmp_path / "note"), waits=(0.01,) * 6)
+    finally:
+        for q in (p, other):
+            q.kill()
+            q.wait()
+    assert off and lock and n[2] < 1.0 and (tmp_path / "stop").read_text() == line + "\n"          # the first note never last
+
+
 # --- the guard's parts ----------------------------------------------------------------------------------------
 @pytest.mark.parametrize("phase,age,since,gone,want", [
     ("rest", 0, 0, False, None), ("rest", 50, 0, False, None), ("rest", 0, 0, True, ""), ("rest", 0, 301, False, "phase"), ("done", 9, 0, False, ""),
@@ -290,5 +334,11 @@ def test_hupcl_goes_on_and_back_and_no_other_program_gets_the_port(monkeypatch):
     os.close(m)
 
 
+def stalled(*argv):
+    """mode_guard.py on a computer whose disk takes 6 s a sync. argv: as the script starts it."""
+    os.fsync = lambda _fd: time.sleep(6)
+    sys.exit(G.main(list(argv[3:])))
+
+
 if __name__ == "__main__":
-    {"radio": radio, "send": send}[sys.argv[1]](*sys.argv[2:])
+    {"radio": radio, "send": send, "stalled": stalled}[sys.argv[1]](*sys.argv[2:])

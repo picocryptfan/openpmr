@@ -34,7 +34,7 @@ class Radio:
         self.access, self.text_room, self.lose_lock = b"\x02\x00", 0, False
         self.dec, self.seq = M.rx.Decoder(), 0
         self.fd = None
-        self.held, self.side_rule = '', False
+        self.held, self.side_rule, self.scale = '', False, 0
         self.items[M.OLIVIA_ITEM] = 2
 
     # the clock and the port
@@ -131,6 +131,7 @@ class Radio:
             w = [0] * 22
             w[0], w[1], w[2], w[3] = U.TXL_MAGIC, self.keyups, self.hz, int((self.t - self.on) * 1000) if self.on else 100
             w[4], w[6], w[11] = self.fwd * 100, self.swr, (self.on is not None) | self.trip << 8
+            w[10] = self.scale << 16
             w[12], w[21] = (self.pa // 10 & 0xFFFF) << 16, self.mv // 10
             self.say(U.DIAG, struct.pack("<BB22I", 1, 0, *w), seq)
         elif m in (T.SET_GET, T.SET_VALUE):
@@ -506,22 +507,23 @@ def test_no_watchdog_no_send(rig):
 AIR = ("--key", "--air")
 
 
-@pytest.mark.parametrize("hz,low,top", [(3580000, 6, 9), (7040000, 10, 14), (14080000, 10, 13), (18100000, 10, 12), (10140000, 6, 9), (21080000, 6, 9)])
+@pytest.mark.parametrize("hz,low,top", [(3580000, None, 9), (7040000, 11, 14), (14080000, 11, 13), (18100000, 11, 12), (10140000, None, 9), (21080000, None, 9)])
 def test_air_steps(rig, hz, low, top):
     assert M.air_steps(M.band_of(hz)) == (low, top)
     assert rig.run("ft8", hz=hz, step=top + 1, key=AIR) == 3 and "highest step" in rig.line and rig.opens == 0
+    assert rig.run("ft8", hz=hz, step=(low or top + 1) - 1, key=AIR) == 3 and ("reads no SWR" if low else "no step on") in rig.line and rig.opens == 0
 
 
 def test_air_sends_low_first_then_the_step_asked_for(rig):
     steps, real, rig.fwd = [], rig.key, 1            # 0.1 W: over the radio's 0.08 W, under the step's limit
     rig.key = lambda *a: (steps.append((rig.t, rig.step)), real(*a))
     assert rig.run("rtty", step=13, key=AIR) == 0, rig.line
-    assert [s for _, s in steps] == [10, 13] and steps[1][0] - steps[0][0] >= 30 and rig.keyups == 7 and back(rig)
-    assert rig.fig["first"]["step"] == 10 and rig.fig["first"]["swr"] == 1.1 and rig.fig["step"] == 13
+    assert [s for _, s in steps] == [11, 13] and steps[1][0] - steps[0][0] >= 30 and rig.keyups == 7 and back(rig)
+    assert rig.fig["first"]["step"] == 11 and rig.fig["first"]["swr"] == 1.1 and rig.fig["step"] == 13
     locks = [struct.unpack_from("<i", p, 2)[0] for _, m, p in rig.got if m == T.SET_VALUE and p[:2] == struct.pack("<H", U.ITEM + 169)]
     assert locks == [1, 0, 1, 0, 1]
     rig.t += 100
-    assert rig.run("rtty", step=8, key=AIR) == 0 and rig.keyups == 8
+    assert rig.run("rtty", step=11, key=AIR) == 0 and rig.keyups == 9                  # the same step, short and then whole
 
 
 def test_air_with_no_swr_read_or_a_high_one_stops_at_the_first_step(rig, tmp_path):
@@ -582,15 +584,20 @@ def test_the_older_tools_logs_hide_the_call_sign():
         assert '"hex": "0708"' in f.getvalue()
 
 
-def test_each_key_up_marks_the_gap(rig):
+@pytest.mark.parametrize("mode", ["ft8", "js8", "cw"])
+def test_the_gap_counts_from_the_last_key_up_that_could_be(rig, monkeypatch, mode):
+    """One mark, before the key-up, as none is written while keyed (N1): a run cut off there leaves 30 s from the end of
+    its longest send and the TX timer after it."""
     seen, real = [], U.gap_mark
-    M.uc.gap_mark = lambda ctx, on: (seen.append((rig.t, on)), real(ctx, on))
-    try:
-        assert rig.run("ft8") == 0
-    finally:
-        M.uc.gap_mark = real
-    on = [t for t, x in seen if x]
-    assert len(on) == 2 and 2.0 < on[1] - on[0] < 3.0
+
+    def mark(ctx, on):
+        real(ctx, on)
+        if on:
+            t, rig.t = rig.t, rig.t + M.longest_s(M.MODES[mode]) + M.TIMER_S
+            seen.append((t, rig.keyups, U.gap_left(ctx, M.GAP_S)[0]))
+            rig.t = t
+    monkeypatch.setattr(U, "gap_mark", mark)
+    assert rig.run(mode) == 0 and len(seen) == 1 and seen[0][1] == 5 and seen[0][2] == pytest.approx(M.GAP_S)
 
 
 def test_stops_need_no_grant():
@@ -614,3 +621,117 @@ def test_record_starts_and_ends_the_recorder(rig):
         raise FileNotFoundError
     rig.kw = {"popen": none}
     assert rig.run("ft8", "--record", "plughw:9") == 0 and "did not start" in rig.fig["sound"]
+
+
+# --- the second TX review (25 Dec 2026) -----------------------------------------------------------------------
+@pytest.mark.parametrize("mode,why", [("rtty", ""), ("js8", ""), ("cw", "SWR 4")])
+def test_nothing_is_written_to_the_disk_while_keyed(rig, monkeypatch, mode, why):
+    """N1: a program waiting for a stalled disk can't be killed, nor its port closed."""
+    bad, real, whole, mark = [], open, M.write_whole, U.gap_mark
+
+    def keyed(what):
+        if rig.on is not None or rig.plan is not None:
+            bad.append(what)
+
+    class F:
+        def __init__(self, f): self.f = f
+        def write(self, s):
+            keyed("the log")
+            return self.f.write(s)
+        def flush(self): self.f.flush()
+        def close(self): self.f.close()
+    monkeypatch.setattr(M, "open", lambda n, *a, **k: F(real(n, *a, **k)) if str(n).endswith("jsonl") else real(n, *a, **k), raising=False)
+    monkeypatch.setattr(M, "write_whole", lambda *a: (keyed("a file"), whole(*a)))
+    monkeypatch.setattr(U, "gap_mark", lambda *a: (keyed("the gap"), mark(*a)))
+    if why:
+        rig.at, rig.no_end = [(1.0, setat(swr=400))], True
+    assert rig.run(mode) == (2 if why else 0) and why in rig.line, rig.line
+    assert not bad
+    with real(next(rig.dir.glob("*.jsonl"))) as f:
+        types = [json.loads(x)["type"] for x in f]
+    assert U.TX_STATE in types and types.count(T.BYE) == 1          # the send's own frames are in it, and what came after
+
+
+HANDS = [("swr_trip", U.ITEM + 426, 0), ("tx_timer", U.ITEM + 437, 0), ("low_power", U.ITEM + U.LOW_POWER, 0), ("watt_prot", U.ITEM + 673, 0),
+         ("pa_limit", U.ITEM + 878, 0), ("tx_range", U.ITEM + 490, 9), ("watts", U.ITEM + U.POWER_WATTS, 50), ("tx_lock", U.ITEM + 169, 0),
+         ("mode", M.MODE_ITEM, 3), ("step", None, 20)]
+
+
+@pytest.mark.parametrize("nth", [1, 2])
+@pytest.mark.parametrize("name,item,value", HANDS, ids=[h[0] for h in HANDS])
+def test_a_setting_changed_before_a_key_up_stops_the_run(rig, monkeypatch, name, item, value, nth):
+    """N2: with no word from the radio, as late as the last file before the key-up, for the first send and the second."""
+    whole, n, rig.fwd = M.write_whole, [], 1
+
+    def write(path, text):
+        whole(path, text)
+        if "on the air" in text:
+            n.append(1)
+            if len(n) == nth:
+                if item is None:
+                    rig.step = value
+                else:
+                    rig.items[item] = value
+    monkeypatch.setattr(M, "write_whole", write)
+    assert rig.run("rtty", step=13, key=AIR) == 2 and "changed at the radio" in rig.line, rig.line
+    assert len(n) == nth and rig.keyups == 4 + nth and rig.on is None and rig.items[U.ITEM + 169] == 1 and left(rig)
+
+
+@pytest.mark.parametrize("item", [U.ITEM + 426, U.ITEM + 437, U.ITEM + 88])
+def test_a_setting_the_radio_reports_just_before_the_key_up_stops_it(rig, item):
+    """N2: between the last look and the key-up, where the next request would drop the radio's word of it."""
+    real = rig.handle
+
+    def handle(m, seq, p):
+        real(m, seq, p)
+        if m == T.SET_VALUE and struct.unpack("<Hi", p) == (U.ITEM + 169, 0):
+            rig.say(T.SETTING, struct.pack("<HBiii", item, 1, 7, 0, 1000))
+    rig.handle = handle
+    assert rig.run("rtty") == 2 and "a setting was changed" in rig.line and rig.keyups == 5 and rig.items[U.ITEM + 169] == 1, rig.line
+
+
+@pytest.mark.parametrize("mode", ["cw", "rtty", "psk31", "olivia", "ft8", "ft4", "js8"])
+def test_air_first_send_is_short_and_low(rig, mode):
+    """N3: the mode's own tones, cut within 3 s; then the step asked for, whole."""
+    ups, real, rig.fwd = [], rig.tick, 1
+
+    def tick():
+        was = rig.on
+        real()
+        if was is None and rig.on is not None:
+            ups.append([rig.step, rig.t, None])
+    stop = rig.unkey
+    rig.unkey = lambda: (stop(), [u.__setitem__(2, rig.t) for u in ups if u[2] is None])
+    rig.tick = tick
+    assert rig.run(mode, hz=7040000, step=14, key=AIR) == 0, rig.line
+    assert [u[0] for u in ups] == [11, 14] and 2.0 < ups[0][2] - ups[0][1] <= 3.0 and ups[1][1] - ups[0][2] >= 30
+    assert rig.fig["first"]["swr"] == 1.1 and rig.fig["first"]["keyed_s"] <= 3.0 and rig.fig["keyed_s"] > 3.0
+
+
+def test_air_first_send_over_its_time_stops_for_good(rig, monkeypatch):
+    monkeypatch.setattr(M, "AIR_FIRST_S", 9.0)
+    rig.fwd = 1
+    assert rig.run("rtty", step=13, key=AIR) == 2 and "first send's 3.0 s" in rig.line and rig.keyups == 6 and left(rig)
+
+
+def test_air_first_step_goes_by_the_readings_so_far(rig, tmp_path):
+    f = tmp_path / "keys" / "rota" / "tx-results.tsv"
+    f.parent.mkdir(parents=True)
+
+    def table(*rows):
+        f.write_text("time\tkhz\tstep\tms\twatts\n" + "".join("x\t" + "\t".join(map(str, r)) + "\n" for r in rows))
+    table((7165, 11, 900, .12), (7165000, 11, 900, .05), (7165, 12, 900, .09), ("?", 12, 900, 0))
+    assert M.air_steps("40m") == (12, 14) and M.air_steps("20m") == (11, 13)         # the least reading counts, in kHz or Hz
+    table((7165, 11, 900, .05), (7165, 12, 900, .05), (7165, 13, 900, .2))
+    assert M.air_steps("40m") == (None, 14)                                          # 13 is 3.3 W
+    assert rig.run("rtty", hz=7040000, step=14, key=AIR) == 3 and "no step on 40m" in rig.line and rig.opens == 0
+    table((7165, 10, 900, .09), (7165, 10, 0, 0))                                    # one that never keyed
+    assert M.air_steps("40m") == (10, 14)
+    table((3690000, 10, 900, .13))
+    assert M.air_steps("80m") == (None, 9)                                           # 10 is 7.1 W
+
+
+def test_an_swr_read_with_too_little_power_does_not_count_at_any_meter_scale(rig):
+    """N5: the radio's floor is on the uncorrected watts; the record's are scaled."""
+    rig.fwd, rig.scale, rig.swr = 1, 1600, 100
+    assert rig.run("rtty", step=13, key=AIR) == 2 and "no SWR was read" in rig.line and rig.keyups == 6
