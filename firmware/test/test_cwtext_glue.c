@@ -69,6 +69,8 @@ static int menu_port = -1;                   /* the link port whose setting chan
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
 static uint32_t f_lo = 0, f_hi = 0xFFFFFFFFu;  /* a TX range for the policy stub */
 int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : policy; }
+static uint32_t ku_hz;   /* fix-333-14: split's TX VFO; 0 the dial */
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 static const char *station = "VE1XYZ FN84";
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", station); }
 
@@ -719,6 +721,15 @@ int main(void)
 #ifndef PMR171_RX_ONLY
     struct oproto_msg a;
     const uint8_t t[] = "TEST TEST";
+    /* fix-333-14: the send asks at the key-up's frequency (split's TX VFO, XIT), not the RX dial */
+    const uint32_t df0 = df.tune_new;
+    f_lo = 14000000u; f_hi = 14350000u;
+    df.tune_new = 14060000u; ku_hz = 7030000u;      /* RX inside, TX outside: refused */
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == OPE_TX_REFUSED);
+    df.tune_new = 7030000u; ku_hz = 14060000u;      /* RX outside, TX inside: taken */
+    CHECK(Pmr171CwText_Send(0, 1, 0, t, 9) == 0);
+    CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    df.tune_new = df0; ku_hz = 0; f_lo = 0; f_hi = 0xFFFFFFFFu;
     /* a press while it waits for TX: the send and its TX request go */
     CHECK(Pmr171CwText_Send(0, 1, OPROTO_TS_NOW, t, 9) == 0);
     (void)Pmr171CwText_Poll(now_ms, &a);
@@ -787,6 +798,14 @@ int main(void)
     CHECK(strcmp(Pmr171CwBeacon_Start(), "NOT CW") == 0);
     ts.dmod_mode = DEMOD_CW; policy = 1;
     CHECK(strcmp(Pmr171CwBeacon_Start(), "TX REFUSED") == 0);
+    /* fix-333-14: the beacon asks at the key-up's frequency too */
+    const uint32_t bdf0 = df.tune_new;
+    policy = TXP_OK; station = ""; f_lo = 14000000u; f_hi = 14350000u;
+    df.tune_new = 14060000u; ku_hz = 7030000u;      /* RX inside, TX outside: refused */
+    CHECK(strcmp(Pmr171CwBeacon_Start(), "TX REFUSED") == 0);
+    df.tune_new = 7030000u; ku_hz = 14060000u;      /* RX outside, TX inside: on to the next check */
+    CHECK(strcmp(Pmr171CwBeacon_Start(), "NO CALL") == 0 && !Pmr171CwBeacon_Running());
+    df.tune_new = bdf0; ku_hz = 0; f_lo = 0; f_hi = 0xFFFFFFFFu;
     policy = TXP_OK; station = "";
     CHECK(strcmp(Pmr171CwBeacon_Start(), "NO CALL") == 0 && !Pmr171CwBeacon_Running());
     station = "K1 FN84";

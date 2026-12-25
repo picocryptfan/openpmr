@@ -155,6 +155,8 @@
   TX_CHECKS_MORE[75] = 'FreeDV 700D is shut: turn off FT8 or the other digital mode that is on, or use 1600';
   TX_CHECKS_MORE[76] = '10 m and 6 m TX is off because of stray signals: it is in Settings, Transmit'; // spur-guard (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
+  TX_CHECKS_MORE[70] = 'V/UHF keys in FM only: other modes not read'; // fix-333-2 (firmware/txrefuse)
+  TX_CHECKS_MORE[71] = 'split on: turn it off for the SWR sweep'; // sweep-split (firmware/txrefuse)
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
   // power-limit: TX_STATE's fields as the TX panel shows them, [label, text] rows

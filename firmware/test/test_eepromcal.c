@@ -1094,6 +1094,46 @@ static void test_import_boot(void)
     }
 }
 
+/* vu-pra: the V/UHF factor at our steps from the stock's keyed reads (vuhf-stock-readings.md) */
+static void test_vup(void)
+{
+    float f = -1.0f;
+    for (unsigned p = 0; p < EEPROMCAL_PLAN_COUNT; p++) {
+        CHECK(eepromcal_band_index(P6, EEPROMCAL_ANY_VARIANT, (uint8_t)p, 146520000u) == 12u);
+        CHECK(eepromcal_band_index(P6, EEPROMCAL_ANY_VARIANT, (uint8_t)p, 446000000u) == 13u);
+    }
+    const uint8_t FM = EEPROMCAL_VUP_FM, OT = EEPROMCAL_VUP_OTHER;
+    for (uint8_t rg = 0; rg <= 1u; rg++) {
+        CHECK(eepromcal_vup_factor(P6, 2, 12, rg, FM, 1, &f) && f <= 0.0005f && f > 0.0f);   /* never above the lowest read */
+        CHECK(eepromcal_vup_factor(P6, 2, 12, rg, FM, 25, &f) && f <= 0.0005f);              /* 2 m: the setting maps to no value */
+        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 1, &f) && f <= 0.020f && near(f, 0.020f));
+        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 0, &f) && near(f, 0.020f));            /* no step: the lowest */
+        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 25, &f) && near(f, 0.400f));
+        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 200, &f) && near(f, 0.400f));          /* never past the highest read */
+        float prev = 0.0f;
+        const unsigned sdiv = rg == 0u ? 20u : 10u;
+        for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++) {
+            CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, s, &f) && f >= prev && f <= 0.400f && f <= EEPROMCAL_HFP_CAP);
+            /* fix-333: never above the stock's rule as vu-pra.md infers it: 0.4 x S / sdiv, S = s x sdiv / 25, 1 at least */
+            const unsigned st = s * sdiv / EEPROMCAL_POWER_STEPS;
+            CHECK(f <= 0.4f * (float)(st < 1u ? 1u : st) / (float)sdiv + 1e-6f);
+            prev = f;
+        }
+        CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, 13, &f) && f <= 0.2f + 1e-6f);        /* the review's step 13 */
+        f = -1.0f;   /* fix-333: only the mode read (NFM); USB, CW, digital: no row, no drive */
+        CHECK(!eepromcal_vup_factor(P6, 2, 12, rg, OT, 1, &f) && !eepromcal_vup_factor(P6, 2, 13, rg, OT, 25, &f) && f == -1.0f);
+    }
+    CHECK(eepromcal_vup_factor(P6, 2, 13, 0, FM, 2, &f) && near(f, 0.020f));               /* the review's step 2, range 0 */
+    f = -1.0f;
+    CHECK(!eepromcal_vup_factor(P6, 2, 13, 2, FM, 1, &f) && f == -1.0f);                   /* fix-333: range 2: no drive */
+    CHECK(eepromcal_vup_factor(P6, 0, 13, 0, FM, 1, &f) && eepromcal_vup_factor(P6, 7, 13, 0, FM, 1, &f));   /* any variant */
+    f = -1.0f;
+    CHECK(!eepromcal_vup_factor(P6, 2, 14, 0, FM, 1, &f) && f == -1.0f);                   /* no row: no drive */
+    CHECK(!eepromcal_vup_factor(P6, 2, 3, 0, FM, 1, &f));                                  /* HF: not this rule */
+    CHECK(!eepromcal_vup_factor(5, 2, 12, 0, FM, 1, &f));                                  /* another model: no row */
+    CHECK(!eepromcal_vup_factor(P6, 2, 12, 0, FM, 1, NULL));
+}
+
 int main(void)
 {
     test_good();
@@ -1118,6 +1158,7 @@ int main(void)
     test_blank_out_of_range();
     test_txcal();
     test_hfp();
+    test_vup();
     test_read_at();
     {   /* tx-carrier-2: the BK4819 calibration, id 546, made-up values */
         int32_t c = 7;

@@ -140,6 +140,7 @@ static uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return eepromcal_band_in
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)o; return Pmr171EepromCal_BandIndex(hz); }
 static uint8_t Pmr171EepromCal_Plan(void) { return EEPROMCAL_PLAN_ALL; }
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t s, void *p) { (void)hz; (void)s; (void)p; return 0; }
+static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, void *p) { (void)hz; (void)s; (void)p; return 0; }
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
@@ -154,7 +155,7 @@ static void Pmr171Fault_KeyedMark(int k) { hw.guard = k; }
 
 /* ---- the switch's own needs: the checks before it all say yes */
 static bool RadioManagement_FmRefuse(void) { return false; }
-static bool RadioManagement_TunerHoldsKeyUp(bool t) { (void)t; return false; }
+static bool RadioManagement_TunerHoldsKeyUp(bool t, uint32_t hz) { (void)t; (void)hz; return false; }
 static bool is_splitmode(void) { return false; }
 static bool is_vfo_b(void) { return false; }
 static int32_t Pmr171UiKeys_XitHz(void) { return 0; }

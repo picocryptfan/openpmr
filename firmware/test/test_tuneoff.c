@@ -39,7 +39,12 @@ void Pmr171Ptt_Press(void) { }
 #define Pmr171Ptt_LinkPress() (Pmr171PttStop_Program(), Pmr171Ptt_Press())   /* pmr171_cwtext_glue.c's, with no text */
 #define __get_IPSR() 0u
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
-static bool is_splitmode(void) { return false; }
+bool is_splitmode(void) { return false; }
+bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
+uint32_t Pmr171UiKeys_KeyUpHz(void);
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-13: no split here */
+int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t d);
+int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t d) { (void)lo; (void)hi; (void)d; return 0; }   /* HF */
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
@@ -107,7 +112,7 @@ int Pmr171RfPath_Selection(uint32_t hz, uint8_t *bpf, uint8_t *lpf) { (void)hz; 
 /* ---- the TX switch: a key-up and what it keyed */
 static unsigned ups;
 static uint8_t user_level;
-static void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
+void RadioManagement_SwitchTxRx(uint8_t m, bool tune)
 {
     (void)tune;
     if (m == TRX_MODE_TX && ts.txrx_mode != TRX_MODE_TX) ups++;

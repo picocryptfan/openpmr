@@ -22,7 +22,9 @@ static int ton, toff, ctl = 1, pol;
 void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; }
 void RadioManagement_Request_TxOff(void) { toff++; if (ky_on) { ts.ptt_req = false; ts.tx_stop_req = true; } }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
-int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
+static uint32_t f_lo, f_hi = 0xFFFFFFFFu, ku_hz;   /* fix-333-14: a TX range; split's TX VFO, 0 the dial */
+int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : pol; }
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 void Pmr171KbdRx_Char(uint8_t s, char c) { (void)s; (void)c; }
 static uint32_t keys;
 uint32_t Pmr171Keys_Physical(void) { return keys; }
@@ -228,6 +230,16 @@ static void case_crypt(void)
 int main(void)
 {
     struct oproto_msg m;
+    /* fix-333-14: the send asks at the key-up's frequency (split's TX VFO, XIT), not the RX dial */
+    reset();
+    f_lo = 14000000u; f_hi = 14350000u;
+    df.tune_new = 14070000u; ku_hz = 7070000u;      /* RX inside, TX outside: refused */
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == OPE_TX_REFUSED);
+    df.tune_new = 7070000u; ku_hz = 14070000u;      /* RX outside, TX inside: taken */
+    CHECK(Pmr171Olivia_Send(1, 0, U("HI"), 2) == 0);
+    CHECK(Pmr171Olivia_Send(1, OPROTO_TS_CLEAR, NULL, 0) == 0);
+    df.tune_new = 0; ku_hz = 0; f_lo = 0; f_hi = 0xFFFFFFFFu;
+    reset();
     /* 1: a whole burst, decoded back */
     reset();
     CHECK(Pmr171Olivia_Send(1, OPROTO_TS_NOW, U("CQ TEST DE VE1ABC"), 17) == 0);

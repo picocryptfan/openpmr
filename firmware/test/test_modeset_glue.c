@@ -33,7 +33,7 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_
 #define USB_FREQ_THRESHOLD (10000000)
 #define BAND_MODE_60 1
 enum { VFO_A = 0, VFO_B = 1 };
-enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2 };
+enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2, DigitalMode_Num_Modes };
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo bands[3] = { { 0 }, { 1 }, { 2 } };   /* below 10 MHz, to 30 MHz, 6 m and up */
@@ -98,6 +98,8 @@ static void RadioManagement_FmDevSet5khz(bool on) { fm5 = on; }
 void Pmr171ModeKey_DigiFlip(void);
 uint32_t RadioManagement_NextAlternativeDemodMode(uint32_t loc_mode);
 static void RadioManagement_MuteTemporarilyRxAudio(void) { }
+static void incr_wrap_uint8(volatile uint8_t *p, uint8_t min, uint8_t max) { *p = *p >= max ? min : (uint8_t)(*p + 1u); }
+void UiAction_ChangeDigitalMode(void);   /* UHSDR's digital mode box (ui_driver.c), real */
 static const BandInfo *RadioManagement_GetBandInfo(uint8_t i) { return &bands[i]; }
 static void UiDriver_UpdateDisplayAfterParamChange(void) { }
 __attribute__((unused)) static void UiDriver_UpdateDemodSpecificDisplayAfterParamChange(void) { }
@@ -281,6 +283,26 @@ int main(void)
     ts.dmod_mode = DEMOD_LSB; ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1;
     UiDriver_ToggleDigitalMode();
     CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 0);
+    /* review-333-3 L5: the digital mode box keyed, or with a PTT asked for, changes nothing (as Pmr171Menu_ModeSet):
+     * from USB no DIGI, and in DIGI no new codec mid-carrier */
+    for (int k = 0; k < 4; k++) {
+        const uint8_t m0 = k & 1 ? DEMOD_DIGI : DEMOD_USB, d0 = k & 1 ? DigitalMode_RTTY : DigitalMode_None;
+        ts.dmod_mode = m0; ts.digital_mode = d0; ts.digi_lsb = 0; sb_mem[UK_MD_RTTY] = 2u;
+        ts.txrx_mode = k < 2 ? TRX_MODE_TX : TRX_MODE_RX; ts.ptt_req = k >= 2;
+        UiAction_ChangeDigitalMode();
+        CHECK(ts.dmod_mode == m0 && ts.digital_mode == d0 && ts.digi_lsb == 0);
+    }
+    ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;   /* not keyed: USB into RTTY, on RTTY's pick (LSB), as before */
+    ts.dmod_mode = DEMOD_USB; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
+    UiAction_ChangeDigitalMode();
+    CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == DigitalMode_RTTY && ts.digi_lsb == 1);
+    /* the side pick ahead of a mode set: keyed, that set is refused (RadioManagement_SetDemodMode), so the side stays */
+    ts.txrx_mode = TRX_MODE_TX; ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1;
+    Pmr171ModeKey_DigiStart();
+    CHECK(ts.digi_lsb == 1);
+    ts.txrx_mode = TRX_MODE_RX;
+    Pmr171ModeKey_DigiStart();
+    CHECK(ts.digi_lsb == 0);
 
     /* refused while sending or tuning */
     reset(UM_RG_ITU2, 14100000u);

@@ -152,6 +152,7 @@ static unsigned mk_save, mk_back;   /* dec-chan */
 static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; }
 STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
 STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-14: the key-up's frequency, no split here */
 #include CKG_DECL
 static bool scan_fail;                         /* scan_begin finds nothing to scan */
 STUB bool scan_begin(bool mem) { (void)mem; return !scan_fail; }

@@ -151,6 +151,8 @@ static void sb_start(unsigned m, uint32_t hz)
  * (the A/B swap, a band change, UHSDR's digital mode box) sets the side to the new mode's own pick, USB until one */
 void Pmr171ModeKey_DigiStart(void)
 {
+    if (ts.txrx_mode == TRX_MODE_TX)
+        return;   /* review-333-3 L5: keyed, the mode set after this is refused (RadioManagement_SetDemodMode): the side stays with it */
     if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY, df.tune_new);
     else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK, df.tune_new);
     else if (ts.digital_mode == DigitalMode_None) sb_start(UK_MD_DIGI, df.tune_new);   /* sb-digi: plain DIGI's own pick */

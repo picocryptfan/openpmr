@@ -73,7 +73,7 @@ int main(void)
                 printf("code %d: firmware %d, docs/protocol.md %d\n", w, seen[w], in_docs[w]);
                 fails++;
             }
-        CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_CAT_IDLE) == 69);
+        CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_CAT_IDLE) == 69 && txr_wire(TXR_VU_MODE) == 70);
     }
     CHECK(txr_text(TXR_COUNT)[0] == 0 && txr_wire(TXR_COUNT) == 0 && !txr_screen(TXR_COUNT));
     /* the TX policy: the same numbers, so PTT_STATE's code is the txp_result_t the app knows */
@@ -145,6 +145,11 @@ int main(void)
     CHECK(txr_wire(TXR_FDV_SHUT) == 75 && !strcmp(txr_text(TXR_FDV_SHUT), "TX off: 700D shut, use 1600")
           && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
+    /* fix-333-2: V/UHF in a mode other than FM: 70 (TXR_AT: master's relay-gate holds 63), its own text */
+    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: V/UHF FM only") && txr_screen(TXR_VU_MODE));
+    /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 and 70 keep their codes */
+    CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
+          && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_VU_MODE) == 70);
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     /* cat-tx-idle: a quiet USB FT-817 CAT key-up: 69, its own text on the screen */
     CHECK(txr_wire(TXR_CAT_IDLE) == 69 && !strcmp(txr_text(TXR_CAT_IDLE), "TX off: no CAT poll for 120 s")

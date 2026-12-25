@@ -272,6 +272,7 @@ uint8_t pmr171_tot_timer = PMR171_TOT_DEFAULT;
 int Pmr171TxProtect_KeyUp(void) { return 0; }
 /* the TX switching (tx-path): no scene keys up, so no step runs */
 int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }   /* tx-vu: VHF/UHF taken as confirmed */
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { (void)hz; (void)dmod; return 0; }   /* fix-333-2 */
 int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }   /* relay-rest-hf: taken as HF */
 unsigned Pmr171TxSwitch_KeyOps(void *ops, int by) { (void)ops; (void)by; return 0; }
@@ -424,6 +425,7 @@ int Pmr171EepromCal_Loaded(void) { return pmr171_eepromcal_result == 0x01 || pmr
 volatile uint8_t pmr171_txcal_status = 0u;   /* EEPROMCAL_OK: this boot's drive read passed (legacy-startup-fix) */
 txsw_cal_t pmr171_txcal = { .ok = 1u };      /* so the start-up view's TX calibration row says ok */
 int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* hf-power: no board here, UHSDR's factor */
+int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }   /* vu-pra: no board here, UHSDR's factor */
 int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; (void)pf; return 0; }   /* pwr-watts: as the HF rule's above */
 uint8_t Pmr171EepromCal_PwrUnmeasuredStep(void) { return 0; }   /* fix-66-4: no board here, the step as before */
 float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float keyed) { (void)hz; (void)step; (void)cap; return keyed; }

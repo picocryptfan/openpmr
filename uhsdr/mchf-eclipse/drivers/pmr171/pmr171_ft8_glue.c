@@ -32,6 +32,8 @@
 #include "pmr171_js8_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
+#include "pmr171_txswitch_glue.h"   // fix-333-9: the V/UHF rule (70) before a run
+#include "pmr171_txrefuse_glue.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
@@ -237,12 +239,24 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
     return 0;
 }
 
+/* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused: FM only there) at the TX dial,
+ * asked before a run starts, its code (70) to the links and the screen: an FT8 or FT4 run in USB or LSB on 2 m or
+ * 70 cm would otherwise start, and the chain refuse each of its key-ups. */
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT, as the key-up */
+static int vu_mode_no(void)
+{
+    if (!Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) return 0;
+    Pmr171TxRefuse_Note(TXR_VU_MODE);
+    return 1;
+}
+
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
 {
     if (action == OPROTO_FT8_STOP) { fx_run_stop(&RUN, FXR_S_LINK); return 0; }
     if (action == OPROTO_FT8_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on */
     if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB) || ts.tx_audio_source != TX_AUDIO_DIG)
         return OPE_TX_REFUSED;   /* sideband-free: either sideband */
+    if (vu_mode_no()) return OPE_TX_REFUSED;   /* fix-333-9: V/UHF keys FM only (70) */
     char text[FX_TEXT_LEN];
     if (n >= sizeof text) return OPE_BAD_VALUE;
     memcpy(text, t, n);

@@ -66,6 +66,8 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
     [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
+    [TXR_VU_MODE]         = { "TX off: V/UHF FM only", 1 },
+    [TXR_SWEEP_SPLIT]     = { "TX off: turn split off to sweep", 1 },
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 

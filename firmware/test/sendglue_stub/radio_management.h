@@ -9,4 +9,5 @@ bool RadioManagement_TxStale(void);
 bool RadioManagement_TxWait(uint32_t *seen);
 void RadioManagement_Request_TxOn(void);
 void RadioManagement_Request_TxOff(void);
+uint32_t RadioManagement_GetTXDialFrequency(void);   /* fix-333-9 */
 #endif

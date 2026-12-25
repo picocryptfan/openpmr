@@ -7677,6 +7677,14 @@ void UiAction_ChangeFrequencyByTouch()
 
 void UiAction_ChangeDigitalMode()
 {
+#ifdef PMR171_BOARD
+	// review-333-3 L5: not while keyed or with a PTT asked for, as the menu's mode set (Pmr171Menu_ModeSet):
+	// keyed in DIGI it would change the codec mid-carrier, and from another mode the set is refused anyway
+	if (ts.txrx_mode != TRX_MODE_RX || ts.ptt_req)
+	{
+		return;
+	}
+#endif
 	incr_wrap_uint8(&ts.digital_mode,0,DigitalMode_Num_Modes-1);
 	// We limit the reachable modes to the ones truly available
 	// which is FreeDV1, RTTY, BPSK for now

@@ -5,6 +5,7 @@
 #include <string.h>
 #include <math.h>
 #include "swrsweep.h"
+#include "txrefuse.h"
 #include "uikeys.h"
 
 extern const unsigned uk_band_count;
@@ -14,7 +15,7 @@ static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ---- a fake port: the policy refuses from refuse_hz up; one relay edge at edge_hz ---- */
-typedef struct { uint32_t refuse_hz, edge_hz; int checked; txp_settings_t pol; int real; int own_sel; txp_sel_t sel; } port_ctx_t;
+typedef struct { uint32_t refuse_hz, edge_hz; int checked; txp_settings_t pol; int real; int own_sel; txp_sel_t sel; int split; } port_ctx_t;
 static txp_result_t f_check(void *ctx, uint32_t hz)
 {
     port_ctx_t *p = ctx;
@@ -125,7 +126,8 @@ static int run_until_idle(sws_t *s, rig_t *r, int max)
     return n;
 }
 
-static sws_port_t port_of(port_ctx_t *c) { sws_port_t p = { f_check, f_select, c }; return p; }
+static _Bool f_split(void *ctx) { return ((const port_ctx_t *)ctx)->split != 0; }
+static sws_port_t port_of(port_ctx_t *c) { sws_port_t p = { f_check, f_select, c, f_split }; return p; }
 
 static void test_cfg(void)
 {
@@ -835,6 +837,57 @@ static void test_rise(void)
     CHECK(!strstr(sws_stop_text(SWS_STOP_POWER), "lowest"), "the power needn't be the lowest: %s", sws_stop_text(SWS_STOP_POWER));
 }
 
+/* sweep-split: in split a key-up sends on the TX VFO, not the point the sweep tuned */
+static int key_ups(sws_t *s, rig_t *r, int max)
+{
+    int n = 0, ups = 0;
+    while (sws_running(s) && n < max) { const int was = r->keyed; tick(s, r); if (r->keyed && !was) ups++; n++; }
+    for (int i = 0; i < 50; i++) { const int was = r->keyed; tick(s, r); if (r->keyed && !was) ups++; }
+    return ups;
+}
+
+static void test_split(void)
+{
+    port_ctx_t pc = { 0 };
+    sws_port_t p = port_of(&pc);
+    sws_cfg_t c; sws_cfg_default(&c, 14000000u, 14350000u);
+    sws_t s; rig_t r;
+    /* split on: refused at the start with 71's text, nothing tuned or keyed */
+    sws_init(&s); rig_reset(&r); pc.split = 1;
+    CHECK(sws_start(&s, &c, &p) == SWS_ERR_SPLIT && !sws_running(&s), "split on: start refused");
+    CHECK(key_ups(&s, &r, 1000) == 0 && r.ntuned == 0 && r.keyed_ticks == 0, "split on: nothing keyed");
+    CHECK(!strcmp(sws_err_text(SWS_ERR_SPLIT), txr_text(TXR_SWEEP_SPLIT)) && txr_wire(TXR_SWEEP_SPLIT) == 71,
+          "split on: the refusal is 71's");
+    /* a port without the split function is not wired */
+    sws_port_t q = p; q.split = NULL;
+    CHECK(sws_check_cfg(&c, &q) == SWS_ERR_PORT, "no split function: not wired");
+    /* split turned on while keyed on a point: unkeyed at once, no key-up after */
+    sws_init(&s); rig_reset(&r); pc.split = 0;
+    CHECK(sws_start(&s, &c, &p) == SWS_OK, "split off: starts");
+    int n = 0;
+    while (sws_running(&s) && r.ntuned < 3 && n < 10000) { tick(&s, &r); n++; }
+    while (sws_running(&s) && !r.keyed && n < 10000) { tick(&s, &r); n++; }
+    CHECK(r.keyed && r.ntuned == 3, "keyed on point 3 (tuned %d)", r.ntuned);
+    pc.split = 1;
+    const int tuned = r.ntuned;
+    sws_out_t o = tick(&s, &r);
+    CHECK(!o.key && !o.swr_scan && !o.freq_hz && !r.keyed && !sws_running(&s) && s.stop == SWS_STOP_SPLIT,
+          "split mid-sweep: ends unkeyed");
+    CHECK(key_ups(&s, &r, 1000) == 0 && r.ntuned == tuned, "split mid-sweep: no key-up after");
+    CHECK(!strcmp(sws_stop_text(SWS_STOP_SPLIT), "Split turned on"), "stop text");
+    /* split turned on after the start, before the first key-up: no key-up at all */
+    sws_init(&s); rig_reset(&r); pc.split = 0;
+    CHECK(sws_start(&s, &c, &p) == SWS_OK, "split off: starts again");
+    tick(&s, &r);   /* point 0 tuned, not keyed yet */
+    pc.split = 1;
+    CHECK(!r.keyed && key_ups(&s, &r, 1000) == 0 && r.keyed_ticks == 0 && s.stop == SWS_STOP_SPLIT, "split before the key-up: none");
+    /* split off: the whole sweep, as before */
+    sws_init(&s); rig_reset(&r); pc.split = 0;
+    CHECK(sws_start(&s, &c, &p) == SWS_OK, "split off: whole sweep starts");
+    run_until_idle(&s, &r, 100000);
+    CHECK(s.stop == SWS_STOP_DONE && r.ntuned == (int)c.points, "split off: the whole sweep (stop %d, tuned %d)", (int)s.stop, r.ntuned);
+}
+
 int main(void)
 {
     test_cfg();
@@ -852,6 +905,7 @@ int main(void)
     test_edges();
     test_review2();
     test_first_key();
+    test_split();
     printf("test_swrsweep: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

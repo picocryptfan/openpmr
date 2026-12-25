@@ -89,6 +89,16 @@ int Pmr171TxSwitch_VuRefused(uint32_t hz)
     return txsw_vu_unknown(row(), hz) != 0u;
 }
 
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
+{
+    return txsw_vu_mode_refused(row(), hz, dmod == DEMOD_FM) != 0u;
+}
+
+int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
+{
+    return txsw_vu_mode_refused_span(row(), lo, hi, dmod == DEMOD_FM) != 0u;
+}
+
 int Pmr171TxSwitch_VuPath(uint32_t hz)
 {
     return txsw_band(row(), hz) == TXSW_VU;
@@ -103,6 +113,7 @@ int Pmr171TxSwitch_KeyUpRefused(uint32_t hz)
     if (r == TXSW_MAY_KEY
             && txsw_cal_refused(row(), hz, Pmr171EepromCal_TxBandIndex(hz, NULL), &pmr171_txcal) == 0u
             && Pmr171EepromCal_HfFactor(hz, 0u, NULL) >= 0 && hdac.Instance != NULL  /* hf-power: its inputs known */
+            && Pmr171EepromCal_VuFactor(hz, 0u, NULL) >= 0     /* fix-333: V/UHF's, in the mode it was read in */
             && Pmr171TxCarrier_Refused(hz) == 0u           /* tx-carrier: step 8's values known */
             && exp2_code(hz) >= 0                          /* vu-exp2: the stock's exp 2 bits known */
             && Pmr171EepromCal_PwrWBad(hz) == 0            /* review-66 note 6: no 0.1-0.9 W setting */

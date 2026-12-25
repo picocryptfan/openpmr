@@ -9,6 +9,9 @@ extern struct stub_df df;
 bool RadioManagement_Tune(bool tune);
 bool RadioManagement_IsTxDisabled(void);
 void RadioManagement_SetDemodMode(uint8_t new_mode);
+bool RadioManagement_SwitchTxRx_Possible(void);
+void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode);
+bool is_splitmode(void);   /* sweep-split: the sweep asks it (test_tuneoff) */
 uint8_t RadioManagement_PowerLevelMin(void);
 typedef struct { uint32_t hz; } BandInfo;            /* the SWR sweep's step up, keyed: test_tuneoff */
 const BandInfo *RadioManagement_GetBand(uint32_t freq);

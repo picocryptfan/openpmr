@@ -71,6 +71,7 @@
 #endif
 #include "pmr171_fdv.h"   // freedv-tail: Pmr171Fdv_Ready, asked with or without the USB link
 #include "pmr171_txrefuse_glue.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
 extern uint8_t pmr171_cw_practice;   /* dead-settings: CW practice refuses TX */
@@ -612,8 +613,23 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
             return ts.tx_power_factor != old_pf;
         }
     }
-    /* power-steps: VHF/UHF on the PMR-171 (refused at key-up until confirmed): the step does nothing there, the factor
-     * stays UHSDR's at its lowest level, 0.5 W */
+    /* vu-pra: VHF/UHF on the TX row's path: the stock's keyed factor at the step (Pmr171EepromCal_VuFactor); a band
+     * or mode with none (fix-333: FM only): no drive.  Other models: UHSDR's below. */
+    {
+        float vu_pf = 0;
+        const int vu = Pmr171EepromCal_VuFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, &vu_pf);
+        if (vu != 0)
+        {
+            const float32_t old_pf = ts.tx_power_factor;
+            const float32_t pf = vu > 0 ? vu_pf : 0;
+            ts.tx_power_factor = (pmr171_pf_cap >= 0 && pf > pmr171_pf_cap) ? pmr171_pf_cap : pf;   /* fix-333-11: HF's keyed cap */
+            ts.power_modified |= (pf == 0);
+            return ts.tx_power_factor != old_pf;
+        }
+    }
+    /* power-steps: VHF/UHF on a model with no TX row, and on the PMR-171 off its TX paths (74-118 MHz, 225-300 MHz, above
+     * 520 MHz: refused at key-up, TXSW_NO_PATH; fix-333): the step does nothing there, the factor stays UHSDR's at its
+     * lowest level, 0.5 W */
     if (RadioManagement_PowerLevels() != &mchf_power_levelsInfo)
     {
         power = mchf_rf_power_levels[PA_LEVEL_MINIMAL].mW;
@@ -1628,8 +1644,13 @@ void RadioManagement_SimSetKeyUpBy(uint8_t by)
 // one call that nothing repeats) is refused at once; the tuner's own key-up (Pmr171Tuner_Busy) is asked only with
 // its relays quiet, and a refusal ends the tune (refusal-ends-tune).
 // A V/UHF key-up never waits on the HF relays: they are not in its path (the owner, 22 Dec 2026; tun_rly_gate).
-static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode)
+static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode, uint32_t hz)
 {
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK)
+    {
+        return false; // fix-333-7 (review 4 L2): the policy refuses this key-up at its own TX frequency (TX lock among them):
+                      // the chain refuses with the policy's reason, never 62, 63 or 65; nothing keys either way
+    }
     const int g = Pmr171Tuner_KeyGate();
     if (g == PMR171_TUNER_GO)
     {
@@ -1696,10 +1717,6 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
         CatDriver_DropPtt(); // fix-366-4: as every refusal below
 #endif
         return; // broadcast FM open: whatever path asked, no TX
-    }
-    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode))
-    {
-        return; // fix-104-1: the tuner holds the key-up: not yet, or refused (RadioManagement_TunerHoldsKeyUp)
     }
 #endif
 #ifdef PMR171_RX_ONLY
@@ -1774,6 +1791,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tune_new = txp_tx_hz(tune_new, -radioManagement_xit_on_air);
         }
         radioManagement_xit_on_air = 0;
+    }
+    // fix-333-7 (review 4 L2): asked here, with the key-up's own TX frequency, so TX lock and the policy report first.
+    // Nothing above acts on power or relays: the split VFO's RX dial saved, XIT and the clamp.
+    if (txrx_mode != TRX_MODE_RX && ts.txrx_mode == TRX_MODE_RX && RadioManagement_TunerHoldsKeyUp(tune_mode, tune_new))
+    {
+        radioManagement_xit_on_air = 0; // as in RX: the next key-up sets it again
+        radioManagement_SwitchTxRx_running = false;
+        return; // fix-104-1: the tuner holds the key-up: not yet, or refused (RadioManagement_TunerHoldsKeyUp)
     }
 #endif
     if(txrx_mode == TRX_MODE_TX)
@@ -1877,6 +1902,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
 #endif
             why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
+        }
+        else if (Pmr171TxSwitch_VuModeRefused(tune_new, ts.dmod_mode)) // fix-333-2: VHF/UHF keys in FM only (the drive read): its own reason
+        {
+            tx_ok = false;
+            ts.ptt_req = false;
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_VU_MODE; // 70
         }
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from 17 MHz, a BK4819 direct value not known: its own reason
         {
@@ -2353,6 +2387,9 @@ void RadioManagement_SetDemodMode(uint8_t new_mode)
     // cat-mode-keyed: no mode change while keyed, whatever the route. Every route refuses it before this (stock CAT,
     // the link, Bluetooth, FT-817 CAT, the keys, the menu); this holds for one that misses it. No key-up or unkey calls
     // here: SwitchTxRx and the TX carrier (Pmr171TxCarrier_CwTx) read ts.dmod_mode and never set it.
+    // keyed-mode: this covers fix-333-2's V/UHF case (a keyed mode set off FM): refused, so the radio stays keyed in
+    // FM, the one mode the key-up allows there (TXR_VU_MODE). The tuner's power-off unkeys before it sets the
+    // user's mode back (Pmr171Tuner_PowerOff), so the save never keeps the tune's CW.
     if (ts.txrx_mode == TRX_MODE_TX)
     {
         return;
@@ -3078,7 +3115,7 @@ void RadioManagement_HandlePttOnOff()
 #ifdef PMR171_BOARD
             else if (ts.txrx_mode == TRX_MODE_RX) // TX disabled outside CW: dropped here, before the TX switch's check
             {
-                Pmr171TxRefuse_Note(Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
+                Pmr171TxRefuse_Note(Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
 #ifdef PMR171_CAT
                 CatDriver_DropPtt(); // fix-368-3: as every refusal
 #endif
