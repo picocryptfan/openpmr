@@ -120,6 +120,29 @@ bool meters_fwd_none(const meters_board_t *b, float fwd_count);
 /* tx-guards: the reflected detector shows power (METERS_REV_FAULT_W, before the coupling factor), whatever forward reads */
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count);
 
+/* tune-stages: forward, reflected and SWR from the two detectors' average counts alone, for a tune at about 1 W: both
+ * counts less their own rest count, read just before the key-up, through the one curve; no trim, null, coupling or
+ * scale. The SWR trip and everything shown keep meters_power's reading: this is not theirs.
+ * Its curve row is exact, model id and board variant both, with no any-variant row and no falling back to the
+ * PMR-171's as meters_board does: a radio nobody has measured answers METERS_RAW_NOT_READ. */
+typedef enum {
+    METERS_RAW_NOT_READ = 0,   /* no curve row, a failed read, or a rest count outside the row's: nothing known */
+    METERS_RAW_NO_FWD,         /* read, and forward shows nothing: fwd_w 0, no SWR */
+    METERS_RAW_UNDER,          /* reflected shows nothing: rev_w 0, and the SWR is somewhere from 1.0 up to swr_x100 */
+    METERS_RAW_SWR,            /* swr_x100 is the SWR, METERS_RAW_SWR_MAX with reflected at or over forward */
+} meters_raw_kind_t;
+#define METERS_RAW_SWR_MAX  9900u
+typedef struct {
+    uint8_t  kind;             /* meters_raw_kind_t */
+    uint16_t swr_x100;         /* rounded up; 0 with no SWR */
+    float    fwd_w, rev_w;
+} meters_raw_t;
+/* METERS_RAW_UNDER's bound falls as forward rises: 2.9 at 0.7 W, 2.4 at 1 W, 2.0 at 1.5 W, 1.5 at 5 W. So "under 2"
+ * (tune-safe-design.md part 3) is true from about 1.5 W only: show and judge the bound, never a fixed 2, never 1.0. */
+bool meters_raw_known(uint8_t model, uint8_t variant);
+void meters_raw_swr(uint8_t model, uint8_t variant, float fwd_count, float rev_count, float fwd_rest, float rev_rest,
+                    meters_raw_t *r);
+
 /* Thresholds: answers only. */
 bool meters_low_battery(uint32_t battery_10mv, uint8_t low_power_config); /* bit 7 on, bits 0-6 + 30 in 0.1 V */
 /* The PA temperature limit: firmware/txprotect, from the PA TEMP LIMIT setting (pa-temp-limit). */
