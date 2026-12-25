@@ -11,7 +11,7 @@ The firmware holds these by itself: FM only, step 1 only, 2 m off after 1 s, 70 
 The image goes on by probe only. Never copy it to a stick: the tools that make a stick refuse it, but the radio's own loader takes any file named `FW-NEW.bin` without a look.
 
 ## Before anything is keyed: write each answer down
-- [ ] Supply at 12.0 V with one limit, about 5.5 A, that switches it off. A current limit under the cut-off folds the voltage back first and can restart the radio while it's keyed. The stock drew up to 4.58 A. Unkey if the supply reads under 11.5 V.
+- [ ] Supply at 12.0 V its cut-off (over-current protection) at about 5.5 A and its current limit above that. A current limit under the cut-off folds the voltage back first and can restart the radio while it's keyed. The stock drew up to 4.58 A. Unkey if the supply reads under 11.5 V.
 - [ ] The load's SWR, measured at the radio's end of the cable at 146 MHz and at 440 MHz. The image can't be relied on to see a bad load, so this is the only check of it.
 - [ ] The attenuator's rating covers 12 W for 3 s, at 146 and 440 MHz. It read SWR 1.05 and 1.06 there on 25 Dec; its 50 W is the seller's figure.
 - [ ] The Watt protection setting, written down: the cap is the smaller of it and 6 W.
