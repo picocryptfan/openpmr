@@ -43,16 +43,13 @@ static const struct { uint8_t model, variant, n; const hz_span_t *span; } measur
 _Static_assert(sizeof pmr171_v2_bands / sizeof pmr171_v2_bands[0] == WATTSTAB_BANDS, "a span for each of the table's bands, in its order");
 
 /* join-5: a row's points under its top, or 0 for one that isn't a power table (blank flash, a cut write): positions of
- * 0.1 to 25.0 that never fall, none after the first left out, and a top between the figures it lies between. Nothing is
+ * 0.1 to 25.0 that never fall, and a top between the figures it lies between (so none is left out before it). Nothing is
  * worked out from such a row: a blank one would ask for full drive at any figure */
 static unsigned row_points(const wattstab_band_t *b)
 {
     unsigned n = 0, last = 1u;
     for (; n < WATTSTAB_POINTS && b->pos[n]; last = b->pos[n++])
         if (b->pos[n] < last)
-            return 0;
-    for (unsigned i = n; i < WATTSTAB_POINTS; i++)
-        if (b->pos[i])
             return 0;
     return n != 0u && b->top_pos >= last && b->top_pos <= WATTSTAB_POS_MAX * WATTSTAB_UNIT
            && b->top_cw >= wattstab_set_cw[n - 1u] && (n == WATTSTAB_POINTS || b->top_cw <= wattstab_set_cw[n]) ? n : 0u;
