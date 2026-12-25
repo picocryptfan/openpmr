@@ -48,6 +48,10 @@
   .fpu softvfp
   .thumb
 
+#ifndef PMR171_STACKFILL
+#define PMR171_STACKFILL 1   /* PMR-171: the stack fill below Reset_Handler's .bss loop (issue #153) */
+#endif
+
 .global  g_pfnVectors
 .global  Default_Handler
 
@@ -106,6 +110,28 @@ LoopFillZerobss:
   ldr  r3, = _ebss
   cmp  r2, r3
   bcc  FillZerobss
+
+#if defined(PMR171_BOARD) && !defined(BOOTLOADER_BUILD) && !defined(PMR171_BOOT_TEST) && PMR171_STACKFILL
+/* PMR-171 (issue #153): fill the RAM between _end (the heap's start, after .bss) and the live
+ * SP, which is still _estack here, with pmr171_stackfill, once, so tools/swd/run.py diag can
+ * find the stack's deepest point: the first word above the heap's top that is not the pattern.
+ * Nothing is live there yet (no frame pushed, no malloc), the 8 bytes above _estack are left
+ * alone, and the D-cache is still off (docs/reports/boot-handover.md: CCR DC clear at this
+ * vector; main's SCB_EnableDCache invalidates before it turns it on), so the words are in RAM.
+ * -DPMR171_STACKFILL=0 builds it out, and pmr171_stackfill (an absolute symbol, the pattern)
+ * with it, so diag says the image has no fill. */
+  .global pmr171_stackfill
+  .set  pmr171_stackfill, 0xA5A5A5A5
+  ldr  r2, =_end
+  mov.w  r1, #0xA5A5A5A5
+  mov  r3, sp
+  b  LoopFillStack
+FillStack:
+  str  r1, [r2], #4
+LoopFillStack:
+  cmp  r2, r3
+  bcc  FillStack
+#endif
 
 /* Call the clock system intitialization function.*/
   bl  SystemInit   

@@ -2913,6 +2913,134 @@ def test_diag_scope_frames_dropped():
     assert run.DIAG_WORDS_SC == 23
 
 
+# issue #153: the stack fill's gap, from the full image's own symbols (Arm GNU Toolchain 15.2.Rel1 build)
+SK_END, SK_TOP, SK_BRK, SK_FILL = 0x2405A7F0, 0x2407FFF8, 0x2405A7EC, 0xA5A5A5A5
+SK_GAP = SK_TOP - SK_END
+
+
+def stack_nm(rig, fill=True, end=True, brk=True):
+    """A stand-in nm for diag's symbols and the stack fill's (nm without -S: three fields)."""
+    lines = ["08020000 T Reset_Handler", "2400219c 00000040 B pmr171_diag"]
+    lines += ["2405a7f0 ? _end"] if end else []
+    lines += ["2407fff8 T _estack"] + (["a5a5a5a5 A pmr171_stackfill"] if fill else [])
+    lines += ["2405a7ec b heap_end.0"] if brk else []
+    nm = rig.bindir / "arm-none-eabi-nm"
+    nm.write_text("#!/bin/sh\n" + "".join("echo %s\n" % shlex.quote(ln) for ln in lines))
+    nm.chmod(0o755)
+
+
+def stack_gap(heap_top, deep, holes=()):
+    """The gap's bytes: heap blocks (with an unwritten word, the pattern) up to heap_top, the pattern up to
+    deep, then stack words, the pattern at the offsets from deep in holes (a frame's unwritten slots)."""
+    w = []
+    for a in range(SK_END, SK_TOP, 4):
+        w.append(SK_FILL if a == SK_END + 64 or heap_top <= a < deep or a - deep in holes else
+                 0x11111111 if a < heap_top else 0x22222222)
+    return struct.pack("<%dI" % len(w), *w)
+
+
+def test_diag_stack_high_water_mark(rig):
+    elf = diag_rig(rig)
+    stack_nm(rig)
+    diag_mem(rig)
+    gap = rig.tmp / "gap.bin"
+    gap.write_bytes(stack_gap(0x2405B000, 0x2407D000, holes=(8, 0x100, 0x104)))
+    rig.mem["words"]["0x%08x" % SK_BRK] = 0x2405B000
+    rig.mem["files"] = {"0x%08x" % SK_END: str(gap)}
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    rd = "mdw 0x2400219c 16"
+    c = rig.calls()[1]
+    assert c[:4] == ["init", rd, "sleep 1000", rd] and "mdw 0x2405a7ec" in c and c[-1] == "shutdown", c
+    assert [x for x in c if re.fullmatch(r"dump_image \{.*/stack-gap\.bin\} 0x2405a7f0 0x25808", x)], c
+    assert ("diag: magic ok at 0x2400219c; stack: 12280 B used at most (deepest word 0x2407d000), 139264 B left"
+            " above the heap's top 0x2405b000 (heap 2064 B); 153608 B from _end 0x2405a7f0 to _estack 0x2407fff8"
+            in p.stdout.splitlines()), p.stdout
+    assert not [ln for ln in p.stdout.splitlines() if ln.startswith("problems:") and "stack" in ln], p.stdout
+
+
+def test_diag_no_stack_fill(rig):
+    """An image built with PMR171_STACKFILL=0, or before it: no pmr171_stackfill, nothing more read."""
+    elf = diag_rig(rig)
+    stack_nm(rig, fill=False)
+    diag_mem(rig)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert not [x for x in rig.calls()[1] if x.startswith("dump_image") or x == "mdw 0x2405a7ec"]
+    assert "diag: magic ok at 0x2400219c; stack: no stack fill in this image" in p.stdout.splitlines(), p.stdout
+    assert not [ln for ln in p.stdout.splitlines() if ln.startswith("problems:") and "stack" in ln], p.stdout
+
+
+def test_diag_stack_symbols_missing(rig):
+    """The fill's symbol without _end: said on the line, the gap not read."""
+    elf = diag_rig(rig)
+    stack_nm(rig, end=False)
+    diag_mem(rig)
+    p = rig.run("diag", elf)
+    assert p.returncode == 0, p.stdout
+    assert "dump_image" not in " ".join(rig.calls()[1])
+    assert "; stack: not read (_end or _estack not in the ELF)" in p.stdout, p.stdout
+
+
+def test_diag_stack_read_missing():
+    run = load_run()
+    rec = types.SimpleNamespace(add=lambda *a: None)
+    ctx = {"stk": {"fill": SK_FILL, "end": SK_END, "estack": SK_TOP, "brk": SK_BRK, "why": None},
+           "stk_dump": "/nonexistent/stack-gap.bin"}
+    t = run.stack_text([], ctx, rec)
+    assert t == "; stack: the read of the gap from _end to _estack missing or short"
+    assert "stack read missing" in run.problems_of(["diag: magic ok at 0x2400219c" + t])
+    assert run.stack_text([], {}, rec) == ""                        # prepare didn't look: nothing said
+
+
+def test_stack_scan_edges():
+    run = load_run()
+    scan = lambda data, brk, known=True: run.stack_scan(data, SK_END, SK_TOP, SK_FILL, brk, known)
+    tail = "; 153608 B from _end 0x2405a7f0 to _estack 0x2407fff8"
+    data = stack_gap(0x2405B000, 0x2407D000)
+    # the heap unused (break 0), not known (no heap_end), not read, or outside the gap: scanned from _end, where
+    # the heap's blocks read as stack
+    for brk, known, note in ((0, True, "heap unused"),
+                             (None, False, "heap's top not known (no heap_end in the ELF): scanned from _end, so "
+                                           "heap use reads as stack"),
+                             (None, True, "heap break not read: scanned from _end, so heap use reads as stack"),
+                             (0x30000000, True, "heap break 0x30000000 outside the gap: scanned from _end")):
+        assert scan(data, brk, known) == ("stack: no margin left, the first word above the heap's top is not the "
+                                          "pattern: 153608 B used at most (deepest word 0x2405a7f0), 0 B left above "
+                                          "the heap's top 0x2405a7f0 (%s)" % note + tail)
+    # an unaligned break rounds up to the next word; a pattern word in a heap block below it doesn't count
+    assert scan(data, 0x2405AFFD) == ("stack: 12280 B used at most (deepest word 0x2407d000), 139264 B left above "
+                                      "the heap's top 0x2405b000 (heap 2061 B)" + tail)
+    # the stack met the heap: a problem
+    t = scan(stack_gap(0x2405B000, 0x2405B000, holes=(0x100,)), 0x2405B000)
+    assert t.startswith("stack: no margin left, the first word above the heap's top is not the pattern: "
+                        "151544 B used at most (deepest word 0x2405b000), 0 B left")
+    assert run.problems_of(["diag: magic ok at 0x2400219c; " + t]) == {
+        "stack no margin": (1, "stack no margin: no margin left")}
+    # holes in the frames above the deepest word don't move it; a hole at the deepest word itself reads 4 B less
+    assert "12280 B used at most" in scan(stack_gap(0x2405B000, 0x2407D000, holes=(4, 64, 4096)), 0x2405B000)
+    assert "12276 B used at most (deepest word 0x2407d004)" in scan(stack_gap(0x2405B000, 0x2407D000, holes=(0,)),
+                                                                    0x2405B000)
+    # nothing written above the heap: 0 B used, the whole rest left
+    t = scan(stack_gap(0x2405B000, SK_TOP), 0x2405B000)
+    assert t.startswith("stack: 0 B used at most (deepest word 0x2407fff8), 151544 B left")
+    # no pattern at all (RAM of an image without the fill, run with this ELF): said, and a problem
+    t = scan(bytes(SK_GAP), 0x2405B000)
+    assert t == ("stack: no fill pattern 0xa5a5a5a5 above 0x2405b000 in the 153608 B from _end to _estack: the "
+                 "image running is not this ELF, or the stack and heap used all of it (heap 2064 B)")
+    assert "stack fill not found" in run.problems_of(["diag: magic ok at 0x2400219c; " + t])
+
+
+def test_stack_fill_pattern_matches_the_startup_code():
+    """The pattern run.py is told by pmr171_stackfill is the one Reset_Handler stores."""
+    src = (HERE.parent.parent / "uhsdr" / "mchf-eclipse" / "basesw" / "ovi40-h7" / "Src"
+           / "startup_stm32h743xx.S").read_text()
+    sym = re.search(r"\.set\s+pmr171_stackfill,\s*(0x[0-9A-Fa-f]{8})", src)
+    stored = re.search(r"mov\.w\s+r1,\s*#(0x[0-9A-Fa-f]{8})\s*\n\s*mov\s+r3,\s*sp", src)
+    assert sym and stored and int(sym.group(1), 16) == int(stored.group(1), 16) == SK_FILL
+    assert re.search(r"#ifndef PMR171_STACKFILL\s*\n#define PMR171_STACKFILL 1\b", src)
+
+
 def test_ft8_mode_writes_only_its_byte():
     run = load_run()
     a = 0x2400AE39
