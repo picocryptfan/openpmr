@@ -81,8 +81,7 @@ AIR_TOP_W, AIR_LOW_W = 5.0, 4.0  # --air: the highest step, and the most of the 
 AIR_READ_MW = 140                # --air: the uncorrected forward power the first send needs. Under it the detector's rest level alone reads
                                  # as SWR 1.7 to 2.6 into a perfect match (docs/reports/reflected-offset.md)
 SWR_GO = 2.0                     # --air: the send goes out only on a first send that read under this
-SWR_AIR, SWR_AIR_LOW, AIR_FULL_W = 2.0, 2.5, 3.0      # --air, in the send: over this on AIR_N readings in a row ends it; the second where it is
-AIR_N = 3                        # under AIR_FULL_W, as the meter reads high there (beacon.py)
+SWR_AIR, AIR_N = 2.0, 3          # --air, in the send: over this on so many readings in a row ends it, at any power
 TEST_FROM_S, AIR_FROM_S = 0.5, 1.0        # the rise doesn't count: the first send is judged from here, the send's readings in a row from here
 SWR_SHOWN_DW, SWR_SEEN_S = 7, 5.0         # a live SWR counts at this many tenths of a watt shown; none for so long stops a send
 AIR_MOST_W = O.MOST_W            # --air: a reading of the radio's meter over this stops the send, whatever the step's limit is
@@ -92,6 +91,7 @@ READINGS = os.path.join("rota", "tx-results.tsv")   # in KEY_DIR: the rota's key
 TUNE_BANDS = ("40m", "20m")      # --air: where the radio's carrier for an outside tuner may go out (the owner, 25 Dec 2026)
 TUNE_STEP = 12                   # the step set for it: the radio's own for about 5 W in CW there (firmware/tuner/tuner.c). It keys the lower of
                                  # the two, so nothing keys over this
+WATTS = uc.ITEM + uc.POWER_WATTS # "Power in watts", 0.1 W, 0 while the power is a step: O.SET_DW for the 7 W carrier alone
 TRIES_FILE = "tune-tries.tsv"    # in KEY_DIR, beside the stop file: every carrier's band and time (outside_tune.py)
 PUSH_S = 3.0                     # the radio looks at every settings row once in about 2.5 s and pushes the changed ones: what follows
                                  # this run's own changes comes this late, and is not a hand
@@ -106,6 +106,8 @@ STEP_MAX = 25
 TEXT_MAX = 60
 HELL_MAX = 140                   # Hell's whole text, the call sign in it: 58.8 s, inside the TX timer
 HELL_HZ = {1: 1000, 0: -2000}    # where Hell's tone is from the dial, by STATE's mode, 1 USB and 0 LSB (docs/reports/hell-send.md)
+HELL_WIDE = 250                  # Hz each side of the tone
+BUSY = ((7047500, 7050500), (7074000, 7081000), (14074000, 14083000))      # where FT8, FT4 and JS8 are: no Hell on an antenna there
 SSTV_ROBOT36, SSTV_W, SSTV_ROWS, SSTV_PART = 2, 320, 240, 160
 AUDIO_HZ = 1500                  # FT8, FT4 and JS8: the lowest tone
 
@@ -627,6 +629,8 @@ class Sender:
         self.fresh, self.high, self.swr_t = [], 0, None          # TX_STATEs not judged yet; how many over in a row; the last SWR that counted
         self.tuning = None                       # O.Watch, while the tuner's carrier is watched
         self.tunable = self.tripped = False      # the image has the carrier and its rows; the SWR trip ended the last key-up
+        self.seven, self.watts = False, 0        # its carrier is the 7 W one; the watts set for the next key-up, 0.1 W, 0: a step
+        self.left_dw = 0                         # the watts sent, until STATE or the row was read without them
         self.dropped, self.none, self.fwd_t = "", False, None    # the radio's word that the SWR ended it; no send; when power was last read
         self.ctx = types.SimpleNamespace(       # what usbctl's gap record reads
             a=argparse.Namespace(gap_file=os.path.join(uc.KEY_DIR, uc.KEY_RECORD), tot=longest_s(self.m) + TIMER_S, gap=GAP_S, dry=False,
@@ -722,7 +726,7 @@ class Sender:
         if m == uc.DIAG and seq == ids[0]:
             got["w"] = uc.txl_words(p)
         elif m == T.STATE and seq == ids[1]:
-            got["st"] = uc.parse_state(p)
+            got["st"] = uc.parse_state(p) | {"power_dw": struct.unpack_from("<H", p, 12)[0]}      # the watts set, 0 while it is a step
         elif m == uc.TX_STATE and len(p) >= 24:
             self.tstate = (self.clock(), struct.unpack_from("<HHHhH", p, 8))
             if self.hot and self.a.air:
@@ -766,7 +770,7 @@ class Sender:
         ups = w[1] - self.n0
         if ups < 0:
             raise Stop("the radio restarted", touched=True)
-        same = {k: st[k] for k in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": st["flags"] & ~OWN_FLAGS}
+        same = {k: st[k] for k in ("rx_hz", "tx_hz", "mode", "power_step", "power_dw", "xit_hz")} | {"flags": st["flags"] & ~OWN_FLAGS}
         if same != self.base:
             raise Stop("changed at the radio: " + ", ".join(k for k in same if same[k] != self.base[k]), touched=True)
         if (keyed or ups) and not self.hot:
@@ -832,22 +836,16 @@ class Sender:
             if since < (TEST_FROM_S if self.short else AIR_FROM_S):
                 continue
             self.fig["swr"] = max(self.fig["swr"] or 0.0, v)
-            most = self.swr_most()
-            self.high = self.high + 1 if v > most and not self.short else 0
+            self.high = self.high + 1 if v > SWR_AIR and not self.short else 0
             if self.high >= AIR_N:
-                raise Stop(f"SWR {v:.2f}, over {most} on {AIR_N} readings in a row")
-
-    def swr_most(self):
-        """2.0 where the send is 3 W or more, by the owner's meter for its step or as shown; 2.5 under it."""
-        row = uc.step_limit().OWNER_W[band_of(self.a.hz).replace("m", " m")]
-        return SWR_AIR if max(own_w(row, fm_step(self.step, self.m.level)), self.fig["watts"]) >= AIR_FULL_W else SWR_AIR_LOW
+                raise Stop(f"SWR {v:.2f}, over {SWR_AIR} on {AIR_N} readings in a row")
 
     def over(self, peak_mw=None, shown_w=None):
         """Why this key-up shows more forward power than it may, or None: steplimit.py's, read in FM, at the step where FM has this mode's
         drive; on an antenna 8 W shown at most; the carrier's own limits for the carrier."""
         t = uc.step_limit()
         if self.m is CARRIER:
-            return O.over(t, self.a.hz, peak_mw, shown_w)
+            return O.over(t, self.a.hz, peak_mw, shown_w, O.SEVEN_MOST_W if self.watts else O.MOST_W)
         why = t.over(self.a.hz, min(30, -int(-fm_step(self.step, self.m.level) // 1)), peak_mw, self.w[10] >> 16, shown_w)
         if not why and self.a.air and shown_w is not None and not shown_w <= AIR_MOST_W:
             why = f"{shown_w:.2f} W shown, over {AIR_MOST_W:g} W on an antenna"
@@ -862,9 +860,8 @@ class Sender:
         w, f, m = self.w, self.fig, self.m
         f["keyups"], reason = w[1] - self.n0, w[11] >> 8 & 0xFF
         if reason == uc.TRIP_SWR and self.matching and not w[11] & uc.TXL_LIMITS & ~uc.TXL_SWR_ACTED:
-            self.tripped = True
-            raise Unmatched("the radio's SWR trip")
-        if reason:
+            self.tripped = True                      # the rest of the record is looked at first
+        elif reason:
             raise Stop(f"the radio's TX protection tripped, reason {reason}")
         if w[11] & uc.TXL_SWR_BAD:
             raise Stop(uc.SWR_BAD)
@@ -880,6 +877,8 @@ class Sender:
             self.temps(0.0, low * 10)
         if peak != 0x8000:
             self.temps(peak - 0x10000 if peak & 0x8000 else peak, SUPPLY_MIN_MV, supply=False)
+        if self.tripped:
+            raise Unmatched("the radio's SWR trip")
 
     def no_swr(self):
         return f"no SWR was read at step {self.step}: the radio needs {SWR_MIN_MW / 1000} W forward and read {(self.w[4] if self.w else 0) / 1000:.2f} W"
@@ -941,9 +940,10 @@ class Sender:
         if m.kind == "text":
             return [(uc.TEXT_SEND, bytes([m.target, uc.TS_NOW | uc.TS_CLEAR]) + text.encode("ascii"))]
         if m.kind == "ft8":                      # action 3: one message, once; a CQ by action 1 would answer callers
-            return [(FT8_SEND, struct.pack("<BBH", 3, self.parity, AUDIO_HZ) + "CQ {} {}".format(*self.station).encode())]
+            to = "DE" if self.a.air else "CQ"    # nobody is there to answer a call
+            return [(FT8_SEND, struct.pack("<BBH", 3, self.parity, AUDIO_HZ) + "{} {} {}".format(to, *self.station).encode())]
         if m.kind == "js8":
-            return [(JS8_SEND, struct.pack("<BH", 3, AUDIO_HZ))]
+            return [(JS8_SEND, struct.pack("<BH", 2 if self.a.air else 3, AUDIO_HZ))]      # 2: a heartbeat, which programs answer
         if m.kind == "packet":
             return [(PACKET, b"\x00\x01" + ax25(self.station[0], (self.a.text or "TEST").encode("ascii")))]
         return [(SSTV_SEND, bytes([1, SSTV_ROBOT36])), (T.PTT, b"\x01")]
@@ -952,14 +952,19 @@ class Sender:
         """The limits that hold before a key-up, each on what was just read."""
         a, m = self.a, self.m
         plan(a, self.station)
-        if self.base is None or self.st["tx_hz"] != a.hz or self.st["rx_hz"] != a.hz or self.st["power_step"] != self.step \
+        if self.watts and m is not CARRIER:
+            raise Refused("the power is still the carrier's")
+        if self.base is None or self.st["tx_hz"] != a.hz or self.st["rx_hz"] != a.hz or self.st["power_dw"] != self.watts \
+                or not self.watts and self.st["power_step"] != self.step \
                 or self.st["flags"] & 7 or self.st["xit_hz"]:
             raise Refused("the radio does not read back the frequency, the step, receive, or split and XIT off")
         if self.k.item(MODE_ITEM)[0] != m.row:
             raise Refused(f"the Mode row does not read {a.mode}")
+        self.side()
         if self.short and self.step != self.low:
             raise Refused("the first send is not at its own step")
-        if m is CARRIER and not (self.tunable and self.matching and self.step == TUNE_STEP and self.tries()):
+        if m is CARRIER and not (self.tunable and self.matching and self.step == TUNE_STEP and self.watts == O.SET_DW * self.seven
+                                 and self.tries()):
             raise Refused("the tuner's carrier may not go out")
         if a.air and m is not CARRIER and not self.short and not (self.first and self.first["swr"] and self.first["swr"] < SWR_GO):
             raise Refused("no SWR under 2 was read at the first step")
@@ -1056,11 +1061,18 @@ class Sender:
                 self.tunable = False
             if self.tunable:
                 items, found = items | O.ROWS, found | rows
+                self.seven = WATTS in self.keep and O.seven(self.k)      # by the radio's own words
         found |= {"hz": self.st["rx_hz"], "step": self.st["power_step"], "side": self.st["mode"]}
         if found["mode"] >= MODE_NONE:
             raise Refused("the radio is in a mode the Mode setting can't put back")
-        self.items, self.found = items, found
         self.fig["found"] = found
+        try:                                             # before anything is set: after a kill a person puts it back from here
+            write_whole(self.stem + ".found.json", json.dumps({
+                "utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.wall())), "settings": found,
+                "power rows": {f"0x{i:04X}": self.keep[i] for i in (WATTS, POWER_BY) if i in self.keep}}, indent=1))
+        except OSError as e:
+            raise Refused(f"the settings found could not be written down ({type(e).__name__})") from None
+        self.items, self.found = items, found
 
     def setup(self):
         k, a, m = self.k, self.a, self.m
@@ -1088,18 +1100,28 @@ class Sender:
             if not wpm or cw_secs(self.text(), wpm) > m.longest:
                 raise Refused(f"the text is longer than {m.longest:.0f} s at the keyer's {wpm} words a minute")
         self.rebase()
+        self.side()
         if a.mode == "hell":
-            off = HELL_HZ.get(self.base["mode"])
-            if off is None:
+            self.say(f"Hell's tone is on {self.fig['signal_hz']} Hz")
+
+    def side(self):
+        """The sideband, by STATE, looked at in the set-up and before each key-up: FT8, FT4 and JS8 go out on USB alone, 3 kHz lower on LSB;
+        Hell on either, on an antenna with its tone clear of theirs."""
+        side = self.st["mode"]
+        if self.m.kind in ("ft8", "js8") and side == 0:
+            raise Refused(f"{self.a.mode} is on LSB in the radio, where it goes out 3 kHz lower: set USB for it at the radio first")
+        if self.m.target == MODES["hell"].target:
+            if side not in HELL_HZ:
                 raise Refused("Hell is not on USB or LSB")
-            self.fig["signal_hz"] = a.hz + off
-            self.say(f"Hell's tone is on {a.hz + off} Hz")
+            tone = self.fig["signal_hz"] = self.a.hz + HELL_HZ[side]
+            if self.a.air and any(lo - HELL_WIDE < tone < hi + HELL_WIDE for lo, hi in BUSY):
+                raise Refused(f"Hell's tone would be on {tone} Hz, among FT8, FT4 or JS8: another dial")
 
     def to_mode(self, row):
         """The Mode row, the dial and the step, the row read back after the dial: a dial move picks the new band's side (docs/protocol.md 6)."""
         self.set_item("mode", row)
         for _ in range(2):
-            self.k.state_set(hz=self.a.hz, step=self.step)
+            self.k.state_set(hz=self.a.hz, **({"watts": self.watts} if self.watts else {"step": self.step}))
             self.sleep(0.3)
             if self.k.item(MODE_ITEM)[0] == row:
                 return
@@ -1116,8 +1138,8 @@ class Sender:
         watched, and last_look() reads this run's own rows again."""
         self.base, self.wary = None, False
         self.read()
-        self.n0 = self.w[1]
-        self.base = {x: self.st[x] for x in ("rx_hz", "tx_hz", "mode", "power_step", "xit_hz")} | {"flags": self.st["flags"] & ~OWN_FLAGS}
+        self.n0, self.left_dw = self.w[1], self.st["power_dw"] and self.left_dw
+        self.base = {x: self.st[x] for x in ("rx_hz", "tx_hz", "mode", "power_step", "power_dw", "xit_hz")} | {"flags": self.st["flags"] & ~OWN_FLAGS}
         self.look(PUSH_S)
         self.wary = True
 
@@ -1169,6 +1191,9 @@ class Sender:
         self.first = f["first"] = {k: f[k] for k in ("step", "watts", "swr", "pa_c", "supply_v", "keyups", "keyed_s", "utc")}
         if f["swr"] is None and not self.tripped:
             raise Stop(self.no_swr())
+        raw = self.w[4] * 100 / (self.w[10] >> 16 or 100)
+        if raw < AIR_READ_MW and not self.tripped:       # the detector's rest level, or a filler
+            raise Stop(f"no true SWR was read at step {self.step}: the test's record holds {raw / 1000:.2f} W uncorrected, and it takes {AIR_READ_MW / 1000}")
         good = not self.tripped and f["swr"] < SWR_GO
         if not good and not self.matching:
             raise Stop(f"SWR {f['swr']:.2f} at step {self.step}")
@@ -1187,13 +1212,19 @@ class Sender:
         self.wary = False
         for n, v in O.WANT.items():
             self.set_item(n, v)
-        self.ready(CARRIER, TUNE_STEP)
+        try:
+            self.ready(CARRIER, TUNE_STEP, watts=O.SET_DW * self.seven)
+        except rx.RadioRefused as e:
+            if not self.seven or e.code != 3:
+                raise
+            raise NoSend(f"the radio doesn't take {O.SET_DW / 10:g} W for the tuner's carrier") from None
         try:
             got = O.carrier(self, Stop, Unmatched)
         except O.NotStarted as e:
             raise NoSend(str(e)) from None
+        got["set"] = f"{self.watts / 10:g} W" if self.watts else f"step {self.step}"
         self.fig.setdefault("tune", []).append(got)
-        self.say(f"the tuner's carrier: {got['seconds']:.2f} s, SWR {got['swr'] or 'not read'} at its end, {got['watts']:.2f} W, PA {got['pa_c']} C, "
+        self.say(f"the tuner's carrier, set at {got['set']}: {got['seconds']:.2f} s, SWR {got['swr'] or 'not read'} at its end, {got['watts']:.2f} W, PA {got['pa_c']} C, "
                  f"{got['supply_v']} V, ended by {got['ended']}")
 
     def settle(self, ups=None):
@@ -1222,9 +1253,13 @@ class Sender:
         with contextlib.suppress(OSError):
             uc.gap_mark(self.ctx, False)
 
-    def ready(self, m, step, short=False):
-        """The next key-up's mode and step, a fresh account of it, and the gap since the last one."""
-        was, self.m, self.step, self.short, self.wary = self.m, m, step, short, False
+    def ready(self, m, step, short=False, watts=0):
+        """The next key-up's mode and power, a fresh account of it, and the gap since the last one. watts: for the 7 W carrier, in place of
+        the step; a step sent alone ends them (docs/protocol.md, Watts or a step). may_key() and last_look() read both back."""
+        was, self.m, self.step, self.short, self.wary, self.watts = self.m, m, step, short, False, watts
+        if WATTS in self.keep:
+            self.own[WATTS] = watts
+        self.left_dw = watts or self.left_dw
         f = self.fig
         f |= {"step": step, "watts": 0.0, "swr": None, "keyups": 0, "keyed_s": 0.0}
         if m.row != was.row:
@@ -1252,7 +1287,7 @@ class Sender:
             self.stop_write(f"mode_send, pid {os.getpid()}, has {what} on the air at {self.a.hz} Hz, or was cut off there")
             if self.m is CARRIER:                        # counted before it: a run cut off in it has used it
                 uc.live_only(self.tries_file, self.ctx)
-                O.note(self.tries_file, band_of(self.a.hz), self.wall())
+                O.note(self.tries_file, band_of(self.a.hz), self.wall(), "mode_send")
         except OSError as e:
             raise Refused(f"the stop file can't be written ({type(e).__name__})") from None
         uc.gap_mark(self.ctx, True)
@@ -1411,7 +1446,7 @@ class Sender:
                 self.link_gone = isinstance(e, lost)
             bad.append(n)
         if self.link_gone:
-            return bad + [n for n in ("hz", "step") if n not in bad]
+            return bad + [n for n in ("hz", "step") if n not in bad] + self.raised()
         try:                                             # after the mode, which may move the dial, as the dial the mode
             for _ in range(2):
                 self.k.state_set(hz=self.found["hz"], step=self.found["step"])
@@ -1423,10 +1458,17 @@ class Sender:
             st = self.k.state()
             now = {"hz": st["rx_hz"], "step": st["power_step"], "mode": self.k.item(MODE_ITEM)[0], "side": st["mode"]}
             bad += [n for n, v in now.items() if v != self.found[n] and n not in bad]
+            if WATTS in self.own:                        # a step ends them
+                self.left_dw = self.k.item(WATTS)[0]
+            bad += self.raised()
         except BaseException as e:                       # noqa: BLE001
             self.link_gone = isinstance(e, lost)
-            bad += [n for n in ("hz", "step", "mode") if n not in bad]
+            bad += [n for n in ("hz", "step", "mode") if n not in bad] + self.raised()
         return bad
+
+    def raised(self):
+        """What to say while the power is, or may be, still the carrier's."""
+        return [f"THE POWER, still {self.left_dw / 10:g} W for the tuner's carrier: set a step"] if self.left_dw else []
 
     def body(self):
         self.t_gap = self.clock()                # a record that can't be read counts from here
@@ -1505,7 +1547,7 @@ class Sender:
             bad = self.put_back()
         elif self.found:
             bad = ["left as they are: frequency, mode, step, TX timer" + ", Low power" * ("low_power" in self.items)
-                   + ", Hold TUNE, the radio's own tuner" * (O.ROWS["own_tuner"] in self.own)] + [STATION_LEFT] * (self.st_was is not None)
+                   + ", Hold TUNE, the radio's own tuner" * (O.ROWS["own_tuner"] in self.own)] + self.raised() + [STATION_LEFT] * (self.st_was is not None)
         self.close(clean=off and lock)
         if code == 0 and SIGNALS.got:            # while the settings went back
             why, code = f"the run was ended (signal {SIGNALS.got[0]})", 2
@@ -1577,6 +1619,8 @@ def plan(a, station):
             raise Refused(f"by the readings so far no step on {band} in {a.mode} reads a true SWR at {AIR_LOW_W:.0f} W or less: no first send on an antenna")
         if a.step < first:
             raise Refused(f"step {a.step} reads no true SWR on {band}: on an antenna {first} to {top}")
+        if band not in TUNE_BANDS:
+            raise Refused(f"on an antenna only on {' and '.join(TUNE_BANDS)}")
     text = (a.text or "TEST TEST") + (" DE {0} {0}".format(station[0]) if station else "")
     if m.kind == "text" and a.mode != "cw" and (text_secs(a.mode, text) or 0) > m.longest:
         raise Refused(f"the text may take longer than {m.longest:.0f} s" + f", {HELL_MAX} characters with the call sign" * (a.mode == "hell"))

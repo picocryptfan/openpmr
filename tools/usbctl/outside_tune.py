@@ -1,6 +1,8 @@
 """One carrier for an outside tuner, by the radio's own Hold TUNE: TUNER_CTL (0xD7) action 1 with settings row 1013 "Hold TUNE" on
-Outside tuner and row 566 (the radio's own tuner) off. CW at the step the radio knows for about 5 W, 3 s at most, during which the
-radio's SWR trip acts only above 10 (docs/protocol.md; pmr171_tuner_glue.c out_ask, out_tick, out_end; read at 8e7682f23).
+Outside tuner and row 566 (the radio's own tuner) off. CW, 3 s at most, during which the radio's SWR trip acts only above 10
+(docs/protocol.md; pmr171_tuner_glue.c out_ask, out_tick, out_end; read at 8e7682f23 and 75d157ec7). Its power: at 8e7682f23 the step
+the radio knows for about 5 W; at 75d157ec7 7.0 W by its watts table, never over the power set. seven() says which, by the radio's own
+words; for the second the caller sets SET_DW, reads it back, and has the next key-up's power back and read before that key-up.
 
 carrier(s) sends one on an open, checked session and returns what it did. s is a mode_send.Sender that has, as beacon.Run has them:
 unlock() (the last looks, the watchdog, the stop file, TX lock off, key_frames() let through the gate once), look(), settle(ups) (every
@@ -8,8 +10,11 @@ stop, TX lock on, both read back), `tuning` (None, or the carrier now watched), 
 It needs add(M) once, before the first session and in the watchdog's process too: the stop among mode_send's stops, the two rows and
 nothing else through its gate. Not here: setting the rows and putting them back (ROWS, WANT), the gap between key-ups.
 
-tries() and note() keep the record of carriers that every program sending them shares, one line each: three an hour on a band."""
+tries() and note() keep the record of carriers that every program sending them shares, one line each: three an hour on a band. A line is
+the band, the UTC time in whole seconds since 1970 and who sent it (mode_send, beacon, own-tx), with a tab between; the third may be
+missing, in a line written by hand."""
 import os
+import re
 import struct
 
 TUNER_CTL, TUNER_STATE, CAP2_TUNE = 0xD7, 0xA8, 1 << 3
@@ -18,6 +23,9 @@ ROWS = {"hold_tune": 0x4000 + 1013, "own_tuner": 0x4000 + 566}   # 1013: 0 the r
 WANT = {"own_tuner": 0, "hold_tune": 1}                          # in this order
 CARRIER_S, OVER_S, SHORT_S = 3.0, 0.6, 2.5       # the radio ends it at 3 s; over 3.6 s stops the run; under 2.5 s was not its 3 s
 START_S, END_S = 2.0, 1.0                        # to the key-up or a refusal (the radio gives its relays 1 s), and from the unkey to its word
+SET_DW, SEVEN_MOST_W = 100, 8.5                   # for the 7 W carrier: the power set, 0.1 W, and the record's limit, on the owner's scale
+SET_DESC, SET_DESC_R = 0x87, 0x88
+SEVEN = (b"about 7 W", b"never over the power set")            # both in the Hold TUNE row's help from that image on
 MOST_W = 8.0                                     # on the owner's scale; the radio keys no step it knows to be over it (TUN_OUT_MAX_DW)
 TRIES, HOUR_S = 3, 3600.0                        # carriers on a band in an hour, whichever run sent them
 CW = 2                                           # STATE's mode while it runs: the radio takes CW for it and gives the mode back after
@@ -51,15 +59,15 @@ def tries(path, band, now):
             rows = [x.split("\t") for x in f.read().splitlines()]
     except FileNotFoundError:
         return []
-    if any(len(x) != 2 for x in rows):
+    if any(len(x) not in (2, 3) or len(x) == 3 and not re.fullmatch(r"[a-z][a-z0-9_-]*", x[2]) for x in rows):
         raise ValueError(f"{path} has a line that is no carrier")
-    return [t for b, t in ((b, float(t)) for b, t in rows) if b == band and not now - t >= HOUR_S]
+    return [t for b, t in ((x[0], float(x[1])) for x in rows) if b == band and not now - t >= HOUR_S]
 
 
-def note(path, band, now):
+def note(path, band, now, who):
     """One more carrier, on the disk before it is keyed. One the radio then refuses still counts."""
     with open(path, "a") as f:
-        f.write(f"{band}\t{now:.0f}\n")
+        f.write(f"{band}\t{now:.0f}\t{who}\n")
         f.flush()
         os.fsync(f.fileno())
 
@@ -82,6 +90,18 @@ def add(m):
     m.send_guard = send_guard
 
 
+def seven(k):
+    """Whether the image's carrier is the 7 W one that never goes over the power set, by what the radio says of its Hold TUNE row
+    (SET_DESC). Any other words, or no such row, are taken for the older carrier: what is set for that one is safe with both."""
+    try:
+        p = k.request(SET_DESC, struct.pack("<HH", ROWS["hold_tune"], 0), {SET_DESC_R})
+    except _lib.rx.RadioRefused as e:
+        if e.code != 3:
+            raise
+        return False
+    return p[:4] == struct.pack("<HH", ROWS["hold_tune"], 0) and all(x in p[10:] for x in SEVEN)
+
+
 def why(code, detail):
     return WHY.get((code, detail)) or f"{KINDS.get(code, 'refused')} (ERROR {code}, detail {detail})"
 
@@ -98,12 +118,12 @@ def raw_most(limits, hz, watts=MOST_W):
     return at(name) if name else min(at(n) for n, _, _ in limits.BANDS)
 
 
-def over(limits, hz, peak_mw=None, shown_w=None):
-    """Why the carrier has more power than it may, or None; NaN is over."""
-    for what, w, most in (("the record, uncorrected,", None if peak_mw is None else peak_mw / 1000, raw_most(limits, hz)),
-                          ("the meter", shown_w, MOST_W)):
+def over(limits, hz, peak_mw=None, shown_w=None, raw_w=MOST_W):
+    """Why the carrier has more power than it may, or None; NaN is over. raw_w: the record's limit, SEVEN_MOST_W for the 7 W carrier."""
+    for what, w, most, own in (("the record, uncorrected,", None if peak_mw is None else peak_mw / 1000, raw_most(limits, hz, raw_w), raw_w),
+                               ("the meter", shown_w, MOST_W, MOST_W)):
         if w is not None and not w <= most:
-            return f"more power than {MOST_W:g} W: {what} {w:.2f} W, at most {most:.2f} W"
+            return f"more power than {own:g} W: {what} {w:.2f} W, at most {most:.2f} W"
     return None
 
 
