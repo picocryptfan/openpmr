@@ -1,6 +1,6 @@
 # V/UHF bench rows (25 Dec 2026)
 
-**For rows 7 on: the image of commit @@HEAD@@ of branch `vu-bench`, sha256 `@@SHA@@`, built with `tools/build-uhsdr.sh firmware-pmr171-vubench`.** Its start-up screen shows @@HEAD@@; its firmware is that of 2331c2eec, and only this sheet changed after it. A TX review has read 3e713ef63 and 2331c2eec (25 Dec 2026): no value of the four bytes gives more drive than the image of rows 1 to 6. Rows 1 to 4 and 6 were passed on 25 Dec 2026 with the image of 9f549835f, sha256 `e51729c8d7a8d25a8ca49fb737f0b17aa186c9e4bbe7731059e892021b94fee5`. The report is `vu-bench.md` beside this file.
+**For rows 7 on: the image of commit 57d63f343 of branch `vu-bench`, sha256 `8995a92ef6150b56e2c85b0f829b0e5e63089e077a56fd941795e534999011a1`, built with `tools/build-uhsdr.sh firmware-pmr171-vubench`.** Its start-up screen shows 57d63f343; its firmware is that of 2331c2eec, and only this sheet changed after it. A TX review has read 3e713ef63 and 2331c2eec (25 Dec 2026): no value of the four bytes gives more drive than the image of rows 1 to 6. Rows 1 to 4 and 6 were passed on 25 Dec 2026 with the image of 9f549835f, sha256 `e51729c8d7a8d25a8ca49fb737f0b17aa186c9e4bbe7731059e892021b94fee5`. The report is `vu-bench.md` beside this file.
 
 New in this image: two bytes in `pmr171_vub_knobs` that only lower the drive, the watts and counts at the highest SWR in the key-up's record, and no more false SWR from a reflected detector at rest. `pa_level` and `ch1_shift` work as before.
 

@@ -76,5 +76,5 @@ The low-pass relays are HF's: above 108 MHz the stock leaves them and so do we. 
 - Not run: any firmware build, the full suite, panelsim, a radio.
 
 ## Next
-1. The bench image's build: `tools/build-uhsdr.sh firmware-pmr171-vubench`. The queue's `fw` line builds the release image only. Its sha256 then goes in the sheet.
+1. The bench image is built from 57d63f343 (25 Dec 2026 23:05Z): every check of its build passed, refusals 17 of 17 on the real file, sha256 `8995a92e…` in the sheet. A TX review read the two new commits: safe to key as written.
 2. A TX review of `3e713ef63` and `2331c2eec`, then the sheet's rows 7 to 14.
