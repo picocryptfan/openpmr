@@ -65,6 +65,11 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m) { (void)hz; (vo
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 static int Pmr171TxProtect_KeyUp(void) { return TXPR_OK; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return 0; }
+/* #333's checks in the same text: none of them refuses or holds here */
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { (void)hz; (void)dmod; return 0; }
+static bool RadioManagement_TunerHoldsKeyUp(bool tune_mode, uint32_t hz) { (void)tune_mode; (void)hz; return false; }
+static bool radioManagement_SwitchTxRx_running;
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
 static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
