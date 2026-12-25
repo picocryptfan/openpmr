@@ -102,12 +102,22 @@ def test_dry_keys_nothing(rig):
 
 @pytest.mark.parametrize("argv,band", [
     (["--tx", "--reset"], "40m"), (["--tx", "--reset"], "160m"), (["--tx", "--reset", "--steps", "20"], "20m"),
-    (["--tx", "--reset", "--steps", "12"], "17m"), (["--tx", "--owner-watching"], "40m"), ([], "40m"), (["--dry", "--tx"], "40m"),
+    (["--tx", "--reset", "--steps", "12"], "17m"), (["--tx", "--reset", "--steps", "10"], "12m"),
+    (["--tx", "--owner-watching"], "40m"), ([], "40m"), (["--dry", "--tx"], "40m"),
     (["--dry", "--steps", "25"], "40m"), (["--dry", "--steps", "10,10"], "40m")])
 def test_refused_before_anything(rig, argv, band):
     radio, run, _ = rig
     code, out = run(*argv, band=band)
     assert code == 3 and "WATTS refused" in out and radio.keyups == 0 and not radio.sent, out
+
+
+def test_a_band_with_no_reading_runs_watched(rig):
+    radio, run, _ = rig
+    probe = Probe(radio)
+    plans = probe.plans()
+    probe.plans = lambda: {k: v + [(24890000, 24990000, "12 m")] for k, v in plans.items()}
+    code, out = run(*WATCHED, probe=probe, band="12m")
+    assert code == 0 and radio.keyups == 3 and out.count("not measured (range 0)") == 2, out
 
 
 def test_alone_only_the_low_steps(rig):

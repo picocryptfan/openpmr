@@ -22,11 +22,13 @@ import time
 
 # band: (Hz, the step of about 5 W for the tuner, ((mode, step, W on a range 1 radio at 12.0 V, W on a range 0 radio by its
 # FM readings of 16 Dec 2026), ...)); None: no reading. docs/reports/power-steps-16dec.md; range 1 in CW, 24 Dec 2026 (#411)
+# No 60 m: the tuner's FM key-up is wider than its channels.
 BANDS = {"160m": (1910000, 8, (("cw", 8, 1.2, 6.9), ("cw", 20, 10, 17))),
          "80m": (3900000, 9, (("cw", 9, None, 5.0), ("cw", 12, 2.3, 7.0), ("cw", 20, 11, 20))),
          "40m": (7165000, 14, (("cw", 10, 1.1, 1.4), ("cw", 13, 4.1, 5.3), ("fm", 15, 4.1, 5.3), ("cw", 20, 15, 21))),
          "20m": (14200000, 14, (("cw", 12, 5.7, 4.8), ("cw", 20, 14, 21))),
-         "17m": (18130000, 13, (("cw", 12, 5.9, 8.4), ("cw", 20, 17, 22)))}
+         "17m": (18130000, 13, (("cw", 12, 5.9, 8.4), ("cw", 20, 17, 22))),
+         "12m": (24950000, 13, (("cw", 10, 2.1, None), ("cw", 13, 8.0, None)))}
 ALONE_W = 6.0           # with nobody watching: only the steps expected at about 5 W or under on both radios
 TUNE_S, KEY_S, TIMER_S = 3.0, 5.0, 40
 NO_CARRIER_W = 0.05     # keyed and no more than this read: no carrier (the lowest step here gives over 1 W)
@@ -73,9 +75,9 @@ def key_downs(o):
         if [s for s in want if s not in names] or len(set(want)) != len(want):
             return f"--steps {o.steps}: {o.band} has {', '.join(names)}, once each"
         ups = [d for n, d in names.items() if n in want]
-    high = [d for d in ups if d[1] >= 20 or max(d[2] or 0, d[3]) > ALONE_W]
+    high = [d for d in ups if d[1] >= 20 or d[3] is None or max(d[2] or 0, d[3]) > ALONE_W]
     if o.tx and high and not o.owner_watching:
-        return (f"{', '.join(f'{d[0]} step {d[1]}, up to about {d[3]:g} W' for d in high)}: only with --owner-watching "
+        return (f"{', '.join(f'{d[0]} step {d[1]}, ' + ('not measured' if d[3] is None else f'up to about {d[3]:g} W') for d in high)}: only with --owner-watching "
                 "(the owner at the radio), or leave it out with --steps")
     return ups
 
@@ -211,7 +213,7 @@ class Watts:
         self.csv.writerow([time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), self.o.band, self.hz, mode.upper(), step, r1, r0,
                            f"{watts:.2f}", f"{r['fwd']:.2f}", fwd, ref, lo(w[14]), hi(w[14]), f"{w[9] / 1000:.3f}",
                            "" if before is None else before, f"{keyed:.2f}", f"{low:.2f}", r["pa"], swr, w[3], f"{r['unkey_ms']:.0f}", ""])
-        exp = f"{'not measured' if r1 is None else f'{r1:g}'} (range 1) / {r0:g} W (range 0)"
+        exp = f"{'not measured' if r1 is None else f'{r1:g}'} (range 1) / {'not measured' if r0 is None else f'{r0:g} W'} (range 0)"
         self.say(f"{self.o.band} {mode.upper()} step {step}: METER ____ W | expected {exp} | radio {watts:.2f} W | counts {fwd} fwd, "
                  f"{ref} ref | drive {w[9] / 1000:.3f} | {volt} before, {keyed:.2f} V keyed, {low:.2f} V low | PA {r['pa']} C | "
                  f"SWR {swr} | keyed {w[3] / 1000:.2f} s, TX read off {r['unkey_ms']:.0f} ms after the unkey")
@@ -233,7 +235,7 @@ class Watts:
                 self.say(f"{self.o.band}: NO MATCH after {self.m.X_TRIES} tries, the band is left; no CW was keyed")
                 return False, f"{self.o.band}: no match after {self.m.X_TRIES} tries, the band is left"
             for mode, step, r1, r0 in self.ups:
-                r = self.up(mode, step, KEY_S, ctx.a.gap, f"{mode.upper()} step {step}, up to about {r0:g} W")
+                r = self.up(mode, step, KEY_S, ctx.a.gap, f"{mode.upper()} step {step}, " + ("watts not known" if r0 is None else f"up to about {r0:g} W"))
                 if r["kind"] == "swr":
                     raise self.m.Stop(f"{mode.upper()} step {step}: {r['why']} after the match")
                 n += 1
