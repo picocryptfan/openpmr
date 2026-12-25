@@ -30,7 +30,7 @@ class Radio:
         self.on = self.plan = self.ptt_seen = None
         self.pa, self.mv, self.swr, self.fwd, self.trip = 300, 12500, 110, 10, 0
         self.at, self.out, self.dead, self.mute, self.stuck, self.no_end = [], b"", False, False, 0, False
-        self.got, self.opens, self.lock_at_key, self.rows, self.last_push = [], 0, None, set(), 0.0
+        self.got, self.opens, self.lock_at_key, self.rows, self.last_push, self.said_s = [], 0, None, set(), 0.0, 0
         self.access, self.text_room, self.lose_lock = b"\x02\x00", 0, False
         self.dec, self.seq = M.rx.Decoder(), 0
         self.fd = None
@@ -102,6 +102,10 @@ class Radio:
         if self.t - self.last_push >= 0.1:
             self.last_push = self.t
             self.say(T.METERS, struct.pack("<hHHHh", -900, 0, 0, self.mv, self.pa))
+            if int(self.t) != self.said_s:               # as Pmr171Menu_PushPoll: each row that changed since its last pass, the clock's too
+                self.said_s = int(self.t)
+                for i, v, top in ((0x101D, self.said_s % 60, 59), (0x101C, self.said_s // 60 % 60, 59), (0x101B, 12, 23)):
+                    self.say(T.SETTING, struct.pack("<HBiii", i, 3, v, 0, top))
             if self.on is not None:
                 self.say(U.TX_STATE, struct.pack("<BBHHHHHHhHIBB", 0, 0, 0, 0, 0, self.fwd, 0, self.swr, self.pa, self.mv, self.hz, 1, 0))
             if self.on is not None and self.plan[0] == "sstv":

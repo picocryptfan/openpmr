@@ -56,6 +56,7 @@ POWER_BY = uc.ITEM + 1015        # "Power set by", 0 watts, 1 steps: the screens
                                  # image with it a step sent is the step keyed, and "Low power" is gone
 MODE_ITEM = 0x1031               # the "Mode" settings row (docs/protocol.md, SET_VALUE)
 MODE_NONE = 20                   # it reads this in a mode not on its list: could not be put back
+CLOCK_ITEMS = (0x101B, 0x101C, 0x101D)   # "Time: hour", "Time: minute", "Time: second": the radio pushes them as its clock runs
 STATION_ITEM = uc.ITEM + 525     # "FT8 station", a text row: its SETTING holds the call sign and grid
 OLIVIA_ITEM = uc.ITEM + 667      # "Olivia pair"
 OLIVIA_PAIRS = ((4, 125), (4, 250), (8, 250), (8, 500), (16, 500), (16, 1000), (32, 1000), (64, 2000))   # tones, Hz; then
@@ -592,8 +593,8 @@ class Sender:
 
     def setting(self, item, value):
         """Every SETTING the radio sends, asked for or not. From the end of the set-up to the unkey one with a value this run
-        neither set nor found is somebody's hand."""
-        if self.wary and self.own.get(item, self.keep.get(item)) != value:
+        neither set nor found is somebody's hand; the clock's rows change by themselves."""
+        if self.wary and item not in CLOCK_ITEMS and self.own.get(item, self.keep.get(item)) != value:
             raise Stop("a setting was changed at the radio", touched=True)
 
     @unbroken
