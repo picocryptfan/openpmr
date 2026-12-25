@@ -7210,6 +7210,9 @@ void UiDriver_StartUpScreenFinish()
 #ifdef PMR171_TEST_UNKNOWN_BOARD
 	Pmr171_StartupLine("Test image: board forced unknown", "", SU_AMB);   /* never a release (test row A9) */
 #endif
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+	Pmr171_StartupLine("V/UHF bench: keys 2 m and 70 cm", "", SU_AMB);   /* never a release (firmware/vubench) */
+#endif
 #else
 	bool osc_present_problem = osc->isPresent() == false;
 
