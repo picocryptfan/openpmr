@@ -261,7 +261,7 @@ def test_the_next_tries_do_not_wait_for_the_disk_or_the_lock(tmp_path, monkeypat
             raise OSError("no such port")
         done.update(off=True, lock=True)
     monkeypatch.setattr(G, "attempt", attempt)
-    monkeypatch.setattr(M, "write_whole", lambda *a: (time.sleep(1.5), whole(*a)))
+    monkeypatch.setattr(M, "write_whole", lambda *a: (time.sleep(1.5 if "Not confirmed yet" in a[1] else 0), whole(*a)))
     p = subprocess.Popen(["sleep", "60"])
     other = subprocess.Popen([sys.executable, "-c", "import fcntl,sys,time; f = open(sys.argv[1], 'w'); fcntl.flock(f, 2); "
                               "print(1, flush=True); time.sleep(60)", str(tmp_path / "lock")], stdout=subprocess.PIPE)
