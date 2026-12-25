@@ -675,6 +675,7 @@ def test_a_setting_changed_before_a_key_up_stops_the_run(rig, monkeypatch, name,
     monkeypatch.setattr(M, "write_whole", write)
     assert rig.run("rtty", step=13, key=AIR) == 2 and "changed at the radio" in rig.line, rig.line
     assert len(n) == nth and rig.keyups == 4 + nth and rig.on is None and rig.items[U.ITEM + 169] == 1 and left(rig)
+    assert len([p for p in frames(rig, U.TEXT_SEND) if len(p) > 2]) == nth - 1          # not even asked for
 
 
 @pytest.mark.parametrize("item", [U.ITEM + 426, U.ITEM + 437, U.ITEM + 88])
@@ -720,7 +721,7 @@ def test_air_first_step_goes_by_the_readings_so_far(rig, tmp_path):
 
     def table(*rows):
         f.write_text("time\tkhz\tstep\tms\twatts\n" + "".join("x\t" + "\t".join(map(str, r)) + "\n" for r in rows))
-    table((7165, 11, 900, .12), (7165000, 11, 900, .05), (7165, 12, 900, .09), ("?", 12, 900, 0))
+    table((7165, 11, 900, .12), (7165000, 11, 900, .05), (7165, 11, 900, .12), (7165, 12, 900, .09), ("?", 12, 900, 0))
     assert M.air_steps("40m") == (12, 14) and M.air_steps("20m") == (11, 13)         # the least reading counts, in kHz or Hz
     table((7165, 11, 900, .05), (7165, 12, 900, .05), (7165, 13, 900, .2))
     assert M.air_steps("40m") == (None, 14)                                          # 13 is 3.3 W

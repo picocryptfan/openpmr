@@ -273,6 +273,7 @@ def test_the_next_tries_do_not_wait_for_the_disk_or_the_lock(tmp_path, monkeypat
         for q in (p, other):
             q.kill()
             q.wait()
+    time.sleep(max(0.0, t + 2.5 - time.monotonic()))
     assert off and lock and n[2] < 1.0 and (tmp_path / "stop").read_text() == line + "\n"          # the first note never last
 
 
