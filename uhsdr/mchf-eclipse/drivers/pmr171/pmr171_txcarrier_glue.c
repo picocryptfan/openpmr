@@ -45,6 +45,7 @@ static int txc_tune_keyup;   /* tune-fm28: RadioManagement_Tune's key-up under w
 uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6 m refused */
 
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#include "bk4819.h"   /* bk4819_vub_gain */
 static uint8_t txc_vub_level = VUB_UNUSED, txc_vub_gain = VUB_UNUSED;   /* the bench's two bytes as the last txc_fill read them */
 #endif
 
