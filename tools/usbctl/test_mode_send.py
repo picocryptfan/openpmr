@@ -854,7 +854,8 @@ def test_a_trip_or_a_limit_after_the_last_look_stops_the_run(rig, field, value, 
             rig.trip, rig.swr, rig.pa, rig.mv = 0, 110, 300, 12500
         real(*a)
     rig.key = key
-    assert stopped(rig, air(rig)) and n and why in rig.line, rig.line
+    code = rig.run("rtty", hz=18100000, step=9, key=AIR) if field == "swr" else air(rig)      # on 40 and 20 m that is the tuner's next try
+    assert stopped(rig, code) and n and why in rig.line, rig.line
 
 
 @pytest.mark.parametrize("where", [in_unkey, in_lock])
@@ -1449,3 +1450,11 @@ def test_no_swr_reading_that_counts_for_5_s_stops_a_send(rig):
     tuner(rig, [])
     rig.at_key[7] = lambda: rig.at.append((2.0, lambda _r: setattr(rig, "fwd", 6)))      # 0.6 W shown: the radio repeats its last SWR
     assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 2 and "no SWR was read" in rig.line and 6.5 < rig.fig["keyed_s"] < 8, rig.line
+
+
+@WATTS
+@pytest.mark.parametrize("late", [False, True])
+def test_an_swr_over_3_after_the_last_look_at_the_test_is_a_try(rig, late):
+    tuner(rig, [110], first=1.5)
+    n = (in_lock if late else in_unkey)(rig, lambda: setattr(rig, "swr", 400))
+    assert rig.run("ft8", hz=LSB_HZ, step=12, key=AIR) == 0 and n and [k for k, _ in kinds(rig)] == ["ft8", "tune", "ft8", "ft8"], rig.line

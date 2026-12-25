@@ -892,6 +892,7 @@ class Sender:
                 self.fig[name] = max(was, v)
             if name != "swr":                            # the record's highest went over 3 after the last look: not the rise
                 if real and not self.watching and v > max(was, SWR_MAX):
+                    self.fig["swr"] = max(self.fig["swr"] or 0.0, v)
                     raise (Unmatched if self.matching else Stop)(f"SWR {v:.2f}, over {SWR_MAX}, after the last look")
                 return
             if not v <= SWR_MAX and self.m is not CARRIER:       # in the carrier it is only noted: the radio's trip acts over 10
