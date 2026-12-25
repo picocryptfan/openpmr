@@ -34,9 +34,9 @@ By hand, rows 5 and 6: the image's cap doesn't hold there, so the limit is yours
 - Write only while keyed. After each unkey read DOR2 and the receive current: a write that lands just after the unkey stays on, since the radio zeroes channel 2 only as it unkeys. If DOR2 isn't 0, write 0 at once.
 5. 24.900 CW, ramp steps 7 to 18 (2). Not in the image's table, so channel 2 by hand as in your row 4: the band's own, then the most the limit above allows. 12 m fails today at 12.0 V: -36.2 dBc at step 9 (1.07 W). Does the higher one clear it?
 6. 50.100 CW, ramp steps 8 to 18 (2), by hand the same way, analyzer on 25.050. The 49.950 line is another fault: note if it moves.
-4. 28.500 CW, ramp steps 8 to 18 at 13.8 V: full (1). Once, after all the 12.0 V rows are done, started within 2 C of the room, and with a lower stop: 40 C on either case. Does the window left move or grow? Amps before the drive too.
 11. Heat at step 20, 28.500 CW, 12.0 V, full, as row 10: 30 s, then 60 s (2). Same stops.
 9. Watts by step, 28.500 and 18.100 CW, steps 5, 7, 8, 9, 10, 11 and 13 with full, about 1 s each (2 key-ups), then 16 and 20 in a key-up of their own (2), after the heat rows. Not over step 20: no heat row covers it. If a step reaches 5.0 A, stop there and write it down. The table was read at the bands' own bias.
+4. 28.500 CW, ramp steps 8 to 18 at 13.8 V: full (1). Once, after all the 12.0 V rows are done, started within 2 C of the room, and with a lower stop: 40 C on either case. Does the window left move or grow? Amps before the drive too.
 
 Pass: every line from 4 to 32 MHz at -43 dBc or lower with a few dB to spare, by the hump's sum, not its 1 kHz peak. You put the hump 5 to 6 dB over the peak, so step 9's -48 dBc at full is about -42 to -43: bias alone may not pass on 10 m.
 Rows 0 and 10 say whether it may run at all, 1 and 3 half or full, 7 SSB. If half is as good as full in 1, 3 and 12, run the rows after them with half.
