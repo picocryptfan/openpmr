@@ -1,6 +1,6 @@
 # vu-bench: a bench-only image that may key 2 m and 70 cm
 
-Briefs: `vu-bench`, `vu-bench-2`, `vu-bench-3` and `vu-bench-4` (25 Dec 2026). Branch `vu-bench`, from `batch-12a` at `b7e8a5950`. Bench only: never merged as it is, no pull request. Jobs 1 to 4 used no radio. @aramder keyed the image of `9f549835f` on 25 Dec 2026 (`vu-bench-rows.md`). **The image with the changes of vu-bench-6 is not built and not reviewed: not ready to key.**
+Briefs: `vu-bench`, `vu-bench-2`, `vu-bench-3` and `vu-bench-4` (25 Dec 2026). Branch `vu-bench`, from `batch-12a` at `b7e8a5950`. Bench only: never merged as it is, no pull request. Jobs 1 to 4 used no radio. @aramder keyed the image of `9f549835f` on 25 Dec 2026 (`vu-bench-rows.md`). The image with the changes of vu-bench-6 and vu-bench-7 is built from `00069cc9c` and reviewed: safe to key, by `vu-bench-rows.md`.
 
 G is `uhsdr/mchf-eclipse/drivers/pmr171/`, RM is `uhsdr/mchf-eclipse/drivers/ui/radio_management.c`.
 
