@@ -305,7 +305,7 @@ static int tx_factor(uint32_t hz, uint8_t step, uint8_t cap, float *pf, pwrtab_d
         if (own_tune && fl != 0u && Pmr171Tuner_Tuning())
         {
             const float k = (float)m->drive_x10000[kind] / 10000.0f;
-            set = in.limit_dw != 0u && (float)fl > (float)in.limit_dw * k * k ? 0u : 0u;
+            set = in.limit_dw != 0u && (float)fl > (float)in.limit_dw * k * k ? in.limit_dw : 0u;
         }
         else if (fl > set) set = fl;
     }
