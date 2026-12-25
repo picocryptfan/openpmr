@@ -25,7 +25,7 @@ static const vub_row_t rows[] = {
 };
 
 /* The release scripts and the update tools refuse a file with this text in it */
-static const char vub_mark[] = "PMR171 VUHF BENCH TEST IMAGE";
+static const char __attribute__((used)) vub_mark[] = "PMR171 VUHF BENCH TEST IMAGE";
 int Pmr171VuBench_TestImage(void);
 int __attribute__((noinline, used)) Pmr171VuBench_TestImage(void)
 {
@@ -93,6 +93,24 @@ uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift)
     if (b == NULL)
         return 0u;
     return (uint16_t)(own >> (shift < b->ch1_rest ? shift : b->ch1_rest));
+}
+
+int vub_knobs_ok(uint8_t ch2_pct, uint8_t gain)
+{
+    return ch2_pct <= VUB_CH2_FULL && (gain <= VUB_GAIN_MAX || gain == VUB_GAIN_OWN);
+}
+
+uint16_t vub_ch2(uint16_t own, uint8_t pct)
+{
+    return pct > VUB_CH2_FULL ? 0u : (uint16_t)((uint32_t)own * pct / VUB_CH2_FULL);
+}
+
+int32_t vub_pa36(int32_t own, uint8_t gain)
+{
+    if (own < 0 || gain == VUB_GAIN_OWN)
+        return own;
+    const uint32_t was = ((uint32_t)own >> 3) & VUB_GAIN_MAX, g = gain > VUB_GAIN_MAX ? 0u : gain;
+    return (int32_t)(((uint32_t)own & ~(VUB_GAIN_MAX << 3)) | (g < was ? g : was) << 3);
 }
 
 int vub_tick(vub_timer_t *t, int keyed, int held, uint32_t limit_ms)

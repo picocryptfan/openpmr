@@ -4,6 +4,7 @@
  * PMR171_VU_BENCH set as the Makefile's target gives it.  Built twice more: with made-up meter numbers (VUB_FILLED), and
  * with the switch off (test_vubench_off), where every V/UHF frequency must be refused with 57. */
 #include <stdint.h>
+#include <stddef.h>
 #include <string.h>
 #include "rfp_board.h"
 #include "vubench.h"
@@ -118,6 +119,28 @@ static void rules(void)
               && vub_ch1(NULL, 100u, (uint8_t)s) == 0u, "channel 1 with %u: 2 m a quarter unless 0 or 1, 70 cm its own", s);
     const vub_knobs_t rest = VUB_KNOBS_OFF;
     CHECK(rest.pa_level == 0xffu && rest.ch1_shift == 2u && pmr171_vub_knobs.ch1_shift == 2u, "a start gives 2");
+    CHECK(rest.ch2_pct == 100u && rest.gain == 0xffu && pmr171_vub_knobs.ch2_pct == 100u && pmr171_vub_knobs.gain == 0xffu && sizeof rest == 4u
+          && offsetof(vub_knobs_t, ch2_pct) == 2u && offsetof(vub_knobs_t, gain) == 3u, "a start leaves channel 2 and the gain bits alone: FF 02 64 FF");
+    /* the two that only lower, at every byte, over every value they can be given */
+    for (unsigned k = 0; k < 256u; k++)
+    {
+        CHECK(vub_knobs_ok((uint8_t)k, 0xffu) == (k <= 100u) && vub_knobs_ok(100u, (uint8_t)k) == (k <= 7u || k == 0xffu)
+              && !vub_knobs_ok(101u, (uint8_t)k) && !vub_knobs_ok((uint8_t)k, 8u), "%u: a value that means nothing is refused", k);
+        for (unsigned own = 0; own < 256u; own++)
+        {
+            const unsigned v = vub_ch2((uint16_t)own, (uint8_t)k);
+            CHECK(v <= own && v == (k <= 100u ? own * k / 100u : 0u), "channel 2, %u of %u: %u", k, own, v);
+        }
+        for (unsigned low = 0; low < 64u; low++)
+        {
+            const int32_t own = (int32_t)(0xFF80u | low), v = vub_pa36(own, (uint8_t)k);
+            const unsigned g = low >> 3, want = k == 0xffu ? g : k > 7u ? 0u : k < g ? k : g;
+            CHECK(v <= own && v == (int32_t)(0xFF80u | want << 3 | (low & 7u)), "0x36 %04x, gain %u: %04x", (unsigned)own, k, (unsigned)v);
+            CHECK(bk4819_tx_value_is_stock(0x36u, (uint16_t)v), "0x36 %04x: let through", (unsigned)v);
+        }
+        CHECK(vub_pa36(-1, (uint8_t)k) == -1, "no level held: refused, whatever the gain");
+    }
+    CHECK(!bk4819_tx_value_is_stock(0x36u, 0xFFC0u) && !bk4819_tx_value_is_stock(0x36u, 0xFF7Fu) && !bk4819_tx_value_is_stock(0x36u, 0x7F90u), "nothing else to 0x36");
 }
 
 static void cut(uint32_t hz, uint32_t limit)
@@ -294,6 +317,96 @@ static void carrier(uint32_t hz)
     CHECK(Pmr171TxCarrier_Key(hz) == 0, "%u: nothing keyed: no step 8", hz);
     CHECK(bk_writes == n && !txc_keyed, "%u: and none of them began", hz);
 }
+/* channel 2's share and the gain bits at every byte, through the whole key-up: every write of the drive and of 0x36 in it is
+ * at or under the one today's image makes, once each, 0x36 before the carrier and before any drive */
+static unsigned most(const char *r, const char *what, int base, unsigned *writes)   /* the largest value written, and how many not 0 */
+{
+    unsigned m = 0;
+    *writes = 0;
+    for (const char *p = r; (p = strstr(p, what)) != NULL; p++)
+    {
+        const unsigned v = (unsigned)strtoul(p + strlen(what), NULL, base);
+        if (v > m) m = v;
+        *writes += v != 0u;
+    }
+    return m;
+}
+static void lower(uint32_t hz)
+{
+    static const uint8_t lv[] = { 0xffu, 7u };
+    unsigned w, keyed = 0, shut = 0;
+    for (unsigned l = 0; l < 2u; l++)
+    {
+        pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+        pmr171_vub_knobs.pa_level = lv[l];
+        CHECK(press(hz) == 0u, "%u: today's (%u)", hz, noted);
+        const uint16_t d1 = hw.dac[1], d2 = hw.dac[2], r36 = bk[0x36];
+        CHECK(d2 != 0u && r36 == (lv[l] == 7u ? 0xFF95u : 0xFF90u), "%u: today's %u, %04x", hz, d2, r36);
+        release();
+        for (unsigned knob = 0; knob < 2u; knob++)
+            for (unsigned k = 0; k < 256u; k++)
+            {
+                if (knob) pmr171_vub_knobs.gain = (uint8_t)k; else pmr171_vub_knobs.ch2_pct = (uint8_t)k;
+                const unsigned b0 = bk_writes;
+                const uint8_t why_not = press(hz);
+                if (knob ? k > 7u && k != 0xffu : k > 100u)
+                {
+                    shut++;
+                    CHECK(why_not == TXR_BAD_SETTING && tx_dead() && bk_writes == b0 && !strstr(rec, "PA9=1"), "%u, knob %u at %u: refused, nothing written (%u)", hz, knob, k, why_not);
+                }
+                else
+                {
+                    keyed++;
+                    const uint16_t want2 = knob ? d2 : (uint16_t)(d2 * k / 100u);
+                    const uint16_t want36 = knob && k < 2u ? (uint16_t)((r36 & 0xFFC7u) | k << 3) : r36;
+                    CHECK(why_not == 0u && hw.dac[1] == d1 && hw.dac[2] == want2 && bk[0x36] == want36, "%u, knob %u at %u: %u %u %04x (%u)", hz, knob, k, hw.dac[1], hw.dac[2], bk[0x36], why_not);
+                    CHECK(most(rec, "DAC2=", 10, &w) == want2 && want2 <= d2 && w == (want2 != 0u), "%u, knob %u at %u: channel 2 once, never over: %s", hz, knob, k, rec);
+                    CHECK(most(rec, "bk36=", 16, &w) == want36 && want36 <= r36 && w == 1u, "%u, knob %u at %u: 0x36 once, never over: %s", hz, knob, k, rec);
+                    const char *a = at(rec, "bk36="), *b = at(rec, "bk30=c1fe"), *c = strstr(b, "DAC1=");
+                    CHECK(*a && *b && c && a < b && !strstr(a, "PA9=1"), "%u, knob %u at %u: 0x36, the carrier, then the drive: %s", hz, knob, k, rec);
+                    /* set while keyed: taken at the next key-up only, whatever is written */
+                    const unsigned b1 = bk_writes;
+                    pmr171_vub_knobs.ch2_pct = 100u; pmr171_vub_knobs.gain = 0xffu; pmr171_vub_knobs.pa_level = 7u;
+                    for (unsigned i = 0; i < 20u; i++) { Pmr171VuBench_Tick(); Pmr171TxCarrier_Reading(0.09f, 0.09f); }
+                    CHECK(bk_writes == b1 && hw.dac[2] == want2, "%u, knob %u at %u: written while keyed", hz, knob, k);
+                }
+                release();
+                pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+                pmr171_vub_knobs.pa_level = lv[l];
+            }
+    }
+    CHECK(keyed == 2u * (101u + 9u) && shut == 2u * (155u + 247u), "%u: %u keyed, %u refused", hz, keyed, shut);
+    /* a value that means nothing written inside the key-up, after its check: the least, not the unit's own */
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    CHECK(press(hz) == 0u, "%u: keys (%u)", hz, noted);
+    pmr171_vub_knobs.ch2_pct = 200u; pmr171_vub_knobs.gain = 9u;
+    txsw_op_t ops[TXSW_MAX_OPS];
+    const unsigned n = Pmr171TxSwitch_DriveOps(ops);
+    unsigned two = 0;
+    for (unsigned i = 0; i < n; i++) if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 2u) { two++; CHECK(ops[i].v == 0u, "%u: channel 2 at %u", hz, ops[i].v); }
+    txc_in_t in;
+    CHECK(two == 1u && txc_fill(&in, hz) && in.pa36_fm_hi == 0xFF80, "%u: 0x36 %04x", hz, (unsigned)in.pa36_fm_hi);
+    release();
+    /* all four bytes cleared by one 32-bit write: channel 2 at nothing, the least gain */
+    pmr171_vub_knobs = (vub_knobs_t){ 0u, 0u, 0u, 0u };
+    CHECK(press(hz) == 0u && hw.dac[2] == 0u && bk[0x36] == 0xFF80u, "%u: all four 0: %u, %04x", hz, hw.dac[2], bk[0x36]);
+    release();
+    /* HF and 10 m never look at them */
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_spur_tx = 1u;
+    df.tune_new = 28500000u; ts.dmod_mode = DEMOD_FM; run(TRX_MODE_TX, false, NULL);
+    const uint16_t h1 = hw.dac[1], h2 = hw.dac[2], h36 = bk[0x36];
+    run(TRX_MODE_RX, false, NULL);
+    for (unsigned k = 0; k < 256u; k += 51u)
+    {
+        pmr171_vub_knobs.ch2_pct = (uint8_t)k; pmr171_vub_knobs.gain = (uint8_t)(k / 51u + 7u * (k > 100u));
+        run(TRX_MODE_TX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && h2 != 0u && hw.dac[1] == h1 && hw.dac[2] == h2 && bk[0x36] == h36, "10 m with %u: as before (%u)", k, noted);
+        run(TRX_MODE_RX, false, NULL);
+    }
+    pmr171_spur_tx = 0u;
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+}
 /* after an unkey the BK4819 did not hear: the main loop's tries (Pmr171TxProtect_Tick's call, each 10 ms) */
 static void left(uint32_t hz)
 {
@@ -403,6 +516,8 @@ static void image(void)
     cut_unkey(SEVN);
     carrier(TWO); carrier(SEVN);
     carrier_fails(TWO); carrier_fails(SEVN);
+    for (uint8_t r = 0; r < 2u; r++) { unit(r); lower(TWO); lower(SEVN); }
+    unit(1u);
     /* 10 m FM in this image: HF's own rule, whatever the knob */
     pmr171_spur_tx = 1u; pmr171_vub_knobs.pa_level = 5u;
     CHECK(why(28500000u, DEMOD_FM) == 0u && bk[0x36] == 0xFF90u && txc_fmpl_p == TXC_FMPL_START, "10 m: the loop's start (%u, %04x)", noted, bk[0x36]);

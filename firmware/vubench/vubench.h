@@ -58,13 +58,24 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
  * which starts at 0, the lowest; 1-7 raises it, never over the band's own level, the most the stock's code writes
  * there on that unit; anything else is 0.  ch1_shift, on 2 m only: DAC channel 1 halved once or twice, the two values the
  * stock's own ramp passes at each key-up (v>>1, v>>2).  2, the lowest, at every start; only a 1 or a 0 written there gives
- * more, and any other value counts as 2.  70 cm always has the unit's own channel 1. */
+ * more, and any other value counts as 2.  70 cm always has the unit's own channel 1.
+ * ch2_pct, both bands: DAC channel 2 as a share of the unit's own value in percent, rounded down; 100 at every start.
+ * gain, both bands: the gain bits of register 0x36 (bits 3-5), 0 the least; a value over the ones today's rule writes
+ * changes nothing, 0xff, at every start, leaves them as they are.  Both only lower.  A ch2_pct over 100 or a gain that is
+ * neither 0-7 nor 0xff refuses the V/UHF key-up (vub_knobs_ok): taken as "the unit's own", a mistyped byte would key at
+ * full power on a row meant to be low.  One changed after that check, inside the key-up, counts as 0. */
 #define VUB_PA_LEVEL_MAX 7u
-typedef struct { uint8_t pa_level, ch1_shift, pad[2]; } vub_knobs_t;
+typedef struct { uint8_t pa_level, ch1_shift, ch2_pct, gain; } vub_knobs_t;
 #define VUB_CH1_REST  2u
-#define VUB_KNOBS_OFF { 0xffu, VUB_CH1_REST, { 0u, 0u } }
+#define VUB_CH2_FULL  100u
+#define VUB_GAIN_MAX  7u
+#define VUB_GAIN_OWN  0xffu
+#define VUB_KNOBS_OFF { 0xffu, VUB_CH1_REST, VUB_CH2_FULL, VUB_GAIN_OWN }
 int      vub_pa_level(int own, uint8_t knob);
 uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift);   /* b NULL: 0 */
+int      vub_knobs_ok(uint8_t ch2_pct, uint8_t gain);   /* 0: refuse the key-up */
+uint16_t vub_ch2(uint16_t own, uint8_t pct);            /* never over own */
+int32_t  vub_pa36(int32_t own, uint8_t gain);           /* 0x36's word with its gain bits at the lesser of own's and gain; under 0: own */
 
 /* An unkey the BK4819 did not hear: how long the main loop tries again, then what the screen says until a restart */
 #define VUB_LEFT_MS 2000u

@@ -105,6 +105,12 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
         txc_fill_b = v.b;
         txc_fill_itu = plan == EEPROMCAL_PLAN_ITU1 || plan == EEPROMCAL_PLAN_ITU2 || plan == EEPROMCAL_PLAN_ITU3;
         in->pa36_fm_hi = txc_fm_pa36(txc_fill_lvl, pct, txc_fill_b, txc_fill_itu);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        if (Pmr171TxSwitch_VuPath(hz))
+        {
+            in->pa36_fm_hi = vub_pa36(in->pa36_fm_hi, pmr171_vub_knobs.gain);   /* the gain bits, only lower */
+        }
+#endif
     }
     /* tx-review-5 finding 1: the exciter's mirror from the model table, and CLK2's offset by it
      * (tx-review-4 finding 1: CLK2 follows our own TX DSP's translation, by the stock's rule) */

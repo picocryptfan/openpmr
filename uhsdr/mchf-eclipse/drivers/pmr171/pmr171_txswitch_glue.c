@@ -154,6 +154,10 @@ static txpr_reason_t vub_refused(uint32_t hz)
     {
         return TXPR_TX_NOT_KNOWN;
     }
+    if (!vub_knobs_ok(pmr171_vub_knobs.ch2_pct, pmr171_vub_knobs.gain))
+    {
+        return TXPR_BAD_SETTING;        /* a byte that means nothing: no key-up, rather than one at the unit's own drive */
+    }
     const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());
     return s != 0u && vub_step(Pmr171VuBench_Known(hz), s) == s ? TXPR_OK : TXPR_BAD_SETTING;
 }
@@ -262,13 +266,17 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
             return 0u;                  /* no drive */
         }
         const unsigned n = txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops);
-        const uint8_t shift = pmr171_vub_knobs.ch1_shift;
+        const uint8_t shift = pmr171_vub_knobs.ch1_shift, pct = pmr171_vub_knobs.ch2_pct;
         const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, latch.key_hz);
         for (unsigned i = 0; i < n; i++)
         {
             if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 1u)
             {
                 ops[i].v = vub_ch1(b, ops[i].v, shift);
+            }
+            else if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 2u)
+            {
+                ops[i].v = vub_ch2(ops[i].v, pct);      /* its one write of the key-up: never at the full value first */
             }
         }
         return n;

@@ -3,6 +3,7 @@
  * PMR171_VU_BENCH on): register 0x36 starts at level 0 on V/UHF and only there takes the level set over SWD, and the FM
  * power loop leaves 0x36 alone while keyed there.  test_vubench.c has the same glue under the real switch. */
 #include <stdint.h>
+#include "bk4819.h"
 #include "vubench.h"
 int Pmr171TxSwitch_VuPath(uint32_t hz);
 int Pmr171VuBench_Keyed(uint32_t hz);
@@ -60,6 +61,21 @@ int main(void)
         CHECK(level(vu[b], 2u) == 2 && level(vu[b], 5u) == 5 && level(vu[b], 7u) == 5, "%u Hz: the knob sets it, up to the band's own", (unsigned)vu[b]);
         CHECK(climbs(vu[b]) == 0u, "%u Hz: the loop wrote 0x36 while keyed", (unsigned)vu[b]);
     }
+    /* the gain bits, on a unit whose 0x36 has the higher ones too (model B 0-3 in an ITU region): lower only, 10 m its own */
+    const uint8_t plan_was = plan_v;
+    var_b = 2; plan_v = EEPROMCAL_PLAN_ITU2;
+    for (unsigned g = 0; g < 256u; g++)
+    {
+        txc_in_t in;
+        pmr171_vub_knobs.gain = (uint8_t)g;
+        for (unsigned b = 0; b < 2u; b++)
+        {
+            CHECK(txc_fill(&in, vu[b]) && in.pa36_fm_hi == (int32_t)(0xFF80u | (g == 0xFFu ? 7u : g > 7u ? 0u : g) << 3), "%u Hz, gain %u: %04x", (unsigned)vu[b], g, (unsigned)in.pa36_fm_hi);
+            CHECK(bk4819_tx_value_is_stock(0x36u, (uint16_t)in.pa36_fm_hi), "%u Hz, gain %u: the BK4819's gate", (unsigned)vu[b], g);
+        }
+        CHECK(txc_fill(&in, 28500000u) && in.pa36_fm_hi == 0xFFB8, "10 m, gain %u: %04x", g, (unsigned)in.pa36_fm_hi);
+    }
+    pmr171_vub_knobs.gain = 0xFFu; var_b = 6; plan_v = plan_was;
     CHECK(level(28500000u, 2u) == 5 && climbs(28500000u) > 0u, "10 m: the unit's own level whatever the knob says, and the loop runs");
     (void)txc_main;
     printf("vubench TX carrier glue: %s\n", fails ? "FAILED" : "ok");

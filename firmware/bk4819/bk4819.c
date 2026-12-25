@@ -54,7 +54,12 @@ int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value)
     }
     if (reg == 0x36)
     {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        /* the bench image's gain knob (vub_pa36): any gain bits, none over the stock's most, 0xFFBF */
+        return (value & 0xFFC0u) == 0xFF80u;
+#else
         return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u;
+#endif
     }
     return 0;
 }
