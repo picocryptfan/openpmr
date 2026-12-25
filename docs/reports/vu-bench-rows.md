@@ -6,7 +6,7 @@
 
 For @aramder's bench only: PMR-171, board variant 2, the V/UHF port into about 40 dB and the spectrum analyzer, 12.0 V, @aramder there and saying yes to each key-up. Ham bands only: 144.010 to 147.990 and 430.010 to 449.990 MHz.
 
-The firmware holds these by itself: FM only, step 1 only, 2 m off after 1 s, 70 cm off after 3 s (both from the key-up; the RF starts at least 0.2 s into it), 30 s between key-ups. Any press during the 30 s starts the wait over, a refused one too: wait 30 s after the last press, whatever it did. A key-up in the wait is refused as "busy" (51). Watt protection acts at 6 W on both bands, and the setting can't raise that.
+The firmware holds these by itself: FM only, step 1 only, 2 m off after 1 s, 70 cm off after 3 s (both from the key-up; the RF starts at least 0.2 s into it), 30 s between key-ups. A press at the radio (panel or mic PTT) during the 30 s starts the wait over, so a held one can't key by itself when it ends; a refused press over CAT doesn't (seen on the bench, 25 Dec 2026). A key-up in the wait is refused as "busy" (51). Watt protection acts at 6 W on both bands, and the setting can't raise that.
 
 The image goes on by probe only. Never copy it to a stick: the tools that make a stick refuse it, but the radio's own loader takes any file named `FW-NEW.bin` without a look.
 
