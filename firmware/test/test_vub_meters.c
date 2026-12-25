@@ -79,6 +79,7 @@ static void t_limit(void)
 
 #ifndef VUB_FILLED
 /* what that does: 2 m at the stock's watts is over the 6 W cap, and is unkeyed for it; 70 cm at 5 W is not */
+static uint16_t rev_count = 60u;
 static unsigned keyed_ms(uint32_t hz, uint16_t count, unsigned max)
 {
     dial_hz = hz;
@@ -86,7 +87,7 @@ static unsigned keyed_ms(uint32_t hz, uint16_t count, unsigned max)
     set_pwr(60, 60);
     for (unsigned i = 0; i < 1000u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
     (void)Pmr171TxProtect_KeyUp();
-    set_pwr(count, 60);
+    set_pwr(count, rev_count);
     ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = true;
     Pmr171TxProtect_DriveOn();
     const uint32_t t0 = now_ms;
@@ -104,9 +105,62 @@ static void t_cap(void)
     CHECK(svn >= 3000u, "70 cm at 5 W: stays keyed (%u ms, trip %u)", svn, pmr171_txpr_trip_last);
     CHECK(two < 1000u, "2 m at 11.5 W: unkeyed (%u ms, trip %u)", two, pmr171_txpr_trip_last);
     printf("  2 m at 650 counts: unkeyed %u ms after the drive, trip %u\n", two, pmr171_txpr_trip_last);
+    /* 70 cm at 3.3 W with half of it back: the SWR trip, on the reflected side read at forward's counts a watt */
+    rev_count = 60u + 50u;
+    const unsigned bad = keyed_ms(446000000u, 160u, 3000u);
+    rev_count = 60u;
+    CHECK(bad < 3000u && pmr171_txpr_trip_last == TXPR_VSWR_HIGH, "half of it back: unkeyed (%u ms, trip %u)", bad, pmr171_txpr_trip_last);
+    printf("  70 cm, SWR 5.8: unkeyed %u ms after the drive\n", bad);
     dial_hz = 14200000u;
 }
 #endif
+
+/* the false SWR (row 2, 25 Dec 2026: 5.37 on 2 m into a good load, reflected at rest): none at any forward count of a
+ * key-up's rise, whatever the unit's trims; a real mismatch still reads and still unkeys; the record says at what counts */
+static void t_swr(void)
+{
+    static const uint32_t hz[] = { 144010000u, 146520000u, 147990000u, 430010000u, 446000000u, 449990000u };
+    static const uint16_t rest[] = { 42u, 62u, 66u };
+    const meters_t *m = Pmr171Meters_State();
+    for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++)
+        for (unsigned t = 20u; t <= 100u; t += 40u)
+        {
+            float worst = 0.0f;
+            vub_trim = (uint16_t)t;
+            dial_hz = hz[i];
+            ts.txrx_mode = TRX_MODE_TX;
+            meters_txlast_key(&pmr171_txlast, true, 1000, hz[i], 25);
+            for (unsigned r = 0; r < 3u; r++)
+                for (uint16_t f = 60u; f <= 700u; f += 4u)
+                {
+                    set_pwr(f, rest[r]);
+                    Pmr171Meters_PwrRestart();
+                    CHECK(updates(5) == 5, "no result");
+                    if (!(m->trip_swr <= worst)) worst = m->trip_swr;
+                }
+            CHECK(worst == 1.0f && pmr171_txlast.swr_x100 == 100u, "%u Hz, trim %u: reflected at rest reads SWR %.2f", (unsigned)hz[i], t, (double)worst);
+            /* reflected at a quarter of forward's counts over the rest: 3.0 on the line, if both sides read alike */
+            const uint16_t f = 60u + 240u, rv = 60u + 60u;
+            set_pwr(f, rv);
+            Pmr171Meters_PwrRestart();
+            (void)updates(5);
+#ifndef VUB_FILLED
+            CHECK(fabsf(m->trip_swr - 3.0f) < 0.01f, "%u Hz: a mismatch reads %.2f", (unsigned)hz[i], (double)m->trip_swr);
+#endif
+            CHECK(m->trip_swr > 2.0f && pmr171_txlast.at_swr.counts == (f | (uint32_t)rv << 16) && pmr171_txlast.at_swr.fwd_mw > 1000u, "%u Hz: the record at the highest SWR: %08x", (unsigned)hz[i], (unsigned)pmr171_txlast.at_swr.counts);
+            set_pwr(200, 62);
+            Pmr171Meters_PwrRestart();
+            (void)updates(5);
+            CHECK(pmr171_txlast.at_end.counts == (200u | 62u << 16) && pmr171_txlast.at_end.rev_mw == 1u && pmr171_txlast.at_swr.counts == (f | (uint32_t)rv << 16), "%u Hz: and at the end: %08x", (unsigned)hz[i], (unsigned)pmr171_txlast.at_end.counts);
+            meters_txlast_key(&pmr171_txlast, false, 2000, hz[i], 25);
+            ts.txrx_mode = TRX_MODE_RX;
+        }
+    vub_trim = 100u;
+    dial_hz = 14200000u;
+    ts.txrx_mode = TRX_MODE_TX; set_pwr(2000, 200); Pmr171Meters_PwrRestart(); (void)updates(5);
+    CHECK(m->vu_row == NULL, "HF keeps its own meter");
+    ts.txrx_mode = TRX_MODE_RX;
+}
 
 /* .cut, and nothing else wrong: the main loop unkeys at its next turn, with the PTT still held */
 static void t_cut(void)
@@ -154,6 +208,7 @@ int main(void)
     for (unsigned i = 0; i < 700u; i++) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }   /* 7 s of receive: the PA temperature and the supply read */
     t_factor();
     t_limit();
+    t_swr();
     t_cut();
     t_left();
 #ifndef VUB_FILLED

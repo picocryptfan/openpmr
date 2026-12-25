@@ -903,6 +903,113 @@ static void test_rx_window(void)
     CHECK(two.lo == -2850.0f && two.hi == 2850.0f && !two.snap, "both sidebands: meter %g..%g, snap %d", two.lo, two.hi, two.snap);
 }
 
+/* vu-bench-6: the result at the highest SWR and the last one, each with its watts and raw counts */
+static void test_txlast_at(void)
+{
+    CHECK(offsetof(meters_txlast_t, at_swr) == 46u * 4u && offsetof(meters_txlast_t, at_end) == 49u * 4u && sizeof(meters_txlast_t) == 52u * 4u,
+          "layout: at_swr at word 46, at_end at 49, 52 words");
+    static const struct { float f, r, swr, fc, rc; bool off; } s[] = {
+        { 2.0f, 0.1f, 1.6f, 160.0f, 63.0f, false }, { 0.09f, 0.04f, 5.37f, 71.0f, 65.0f, false }, { 1.0f, 0.5f, 5.37f, 90.0f, 75.0f, false },
+        { 10.4f, 0.2f, 1.3f, 599.0f, 62.0f, false }, { 0.01f, 0.001f, 1.0f, 60.0f, 60.0f, true } };
+    const meters_drive_t d = { .step = 1 };
+    meters_txlast_t r;
+    meters_txlast_init(&r);
+    for (unsigned k = 0; k < 2; k++) {       /* the second key-up starts clean */
+        meters_txlast_key(&r, true, 1000, 146520000u, 25);
+        CHECK(!r.at_swr.fwd_mw && !r.at_swr.counts && !r.at_end.fwd_mw && !r.at_end.counts, "a new key-up: nothing yet");
+        for (unsigned i = 0; i < sizeof s / sizeof s[0]; i++) {
+            meters_drive_t e = d;
+            e.carrier_off = s[i].off;
+            const meters_power_t p = { .fwd_w = s[i].f, .rev_w = s[i].r, .swr = s[i].swr, .fwd_count = s[i].fc, .rev_count = s[i].rc };
+            meters_txlast_reading(&r, &p, &e);
+        }
+        meters_txlast_key(&r, false, 2000, 146520000u, 25);
+        const meters_power_t rest = { .fwd_w = 0.01f, .rev_w = 0.001f, .swr = 1.0f, .fwd_count = 60.0f, .rev_count = 61.0f };
+        meters_txlast_idle(&r, &rest);
+        meters_txlast_reading(&r, &rest, &d);
+        CHECK(r.swr_x100 == 537u && r.at_swr.fwd_mw == 90u && r.at_swr.rev_mw == 40u && r.at_swr.counts == (71u | 65u << 16),
+              "at the highest SWR: %u mW, %u mW, %08x", (unsigned)r.at_swr.fwd_mw, (unsigned)r.at_swr.rev_mw, (unsigned)r.at_swr.counts);
+        CHECK(r.at_end.fwd_mw == 10400u && r.at_end.rev_mw == 200u && r.at_end.counts == (599u | 62u << 16),
+              "at the end: %u mW, %u mW, %08x", (unsigned)r.at_end.fwd_mw, (unsigned)r.at_end.rev_mw, (unsigned)r.at_end.counts);
+        CHECK(r.fwd_mw == 10400u && r.rev_mw == 500u, "the peaks as before");
+    }
+    /* an invalid SWR counts as over: the first one is kept, over any number before or after it */
+    meters_txlast_key(&r, true, 1000, 146520000u, 25);
+    for (unsigned i = 0; i < 4; i++) {
+        const meters_power_t p = { .fwd_w = 1.0f + (float)i, .rev_w = 0.1f, .swr = i == 1 || i == 2 ? NAN : 3.0f + (float)i, .fwd_count = 100.0f, .rev_count = 70.0f };
+        meters_txlast_reading(&r, &p, &d);
+    }
+    CHECK((r.flags & METERS_TXL_SWR_BAD) && r.at_swr.fwd_mw == 2000u && r.at_end.fwd_mw == 4000u && r.swr_x100 == 600u, "the first invalid SWR's result: %u", (unsigned)r.at_swr.fwd_mw);
+}
+
+/* vu-drive: one result at the two counts, on the board's own row above 60 MHz or (row NULL) on the stock's path */
+static void vu_feed(meters_t *m, const meters_vu_t *row, uint16_t f, uint16_t r, uint16_t trim)
+{
+    meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
+    m->vu = true;
+    m->vu_row = row;
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(m, f, r, 100, 100, trim, trim);
+}
+
+static void vu_rows_test(void)
+{
+    static const struct { uint32_t hz; uint16_t count; float w; } read[] = {   /* the analyzer's watts, 25 Dec 2026 */
+        { 146520000u, 599u, 10.44f }, { 146520000u, 618u, 10.79f }, { 146520000u, 646u, 11.41f }, { 446000000u, 127u, 2.18f } };
+    meters_t m;
+    const meters_vu_t *v2 = meters_vu_band(METERS_PMR171, 2u, 146520000u), *v7 = meters_vu_band(METERS_PMR171, 2u, 446000000u);
+    CHECK(v2 && v7 && v2 != v7, "the two rows");
+    CHECK(!meters_vu_known(v2) && !meters_vu_known(v7) && !meters_vu_known(NULL), "known with no reflected reading");
+    meters_vu_t k = *v7;
+    k.rev_counts_w = 30.0f;
+    CHECK(meters_vu_known(&k), "both slopes in: known");
+    for (unsigned model = 0; model < 8; model++)
+        for (unsigned va = 0; va < 8; va++)
+            CHECK((meters_vu_band((uint8_t)model, (uint8_t)va, 146520000u) != NULL) == (model == METERS_PMR171 && va == 2u), "model %u variant %u", model, va);
+    CHECK(!meters_vu_band(METERS_PMR171, 2u, 143999999u) && !meters_vu_band(METERS_PMR171, 2u, 148000001u)
+          && !meters_vu_band(METERS_PMR171, 2u, 429999999u) && !meters_vu_band(METERS_PMR171, 2u, 450000001u)
+          && !meters_vu_band(METERS_PMR171, 2u, 50000000u) && !meters_vu_band(METERS_PMR171, 2u, 7100000u), "outside the rows");
+    for (unsigned i = 0; i < sizeof read / sizeof read[0]; i++) {
+        vu_feed(&m, meters_vu_band(METERS_PMR171, 2u, read[i].hz), read[i].count, 62, 20);
+        CHECK(fabsf(m.pwr.fwd_w / read[i].w - 1.0f) < 0.03f && m.trip_fwd_w == m.pwr.fwd_w && m.pwr.shown_w == m.pwr.fwd_w
+              && m.trip_fwd_x1_w == m.pwr.fwd_w, "count %u: %f W for %f", read[i].count, (double)m.pwr.fwd_w, (double)read[i].w);
+        CHECK(m.trip_swr_live && m.trip_swr == 1.0f, "count %u: SWR %f", read[i].count, (double)m.trip_swr);
+    }
+    /* the false SWR: reflected at its rest reads as a mismatch at some forward counts on the stock's path, at any trim,
+     * and at none on the row's */
+    for (uint16_t trim = 20; trim <= 100; trim += 10) {
+        float worst = 0.0f;
+        for (uint16_t f = 0; f <= 700; f++) {
+            vu_feed(&m, NULL, f, 62, trim);
+            CHECK(m.trip_fwd_w != m.trip_fwd_w, "no row: the limit reads as over");
+            if (m.trip_swr > worst)
+                worst = m.trip_swr;
+            for (uint16_t r = 42; r <= 66; r += 8) {
+                vu_feed(&m, v2, f, r, trim);
+                CHECK(m.trip_swr == 1.0f && !m.pwr.swr_fault, "2 m, counts %u and %u: SWR %f", f, r, (double)m.trip_swr);
+                vu_feed(&m, v7, f, r, trim);
+                CHECK(m.trip_swr == 1.0f && !m.pwr.swr_fault, "70 cm, counts %u and %u: SWR %f", f, r, (double)m.trip_swr);
+            }
+        }
+        CHECK(worst > 4.0f, "the stock's path no longer shows the false SWR at trim %u: %f", trim, (double)worst);
+    }
+    /* a real mismatch still reads: a quarter of forward's watts back is 3.0; all of it, or some with no forward, the most */
+    vu_feed(&m, v7, 60 + 4 * 30, 60 + 30, 100);
+    CHECK(fabsf(m.trip_swr - 3.0f) < 0.01f && m.trip_swr_live, "70 cm at 3:1: %f", (double)m.trip_swr);
+    vu_feed(&m, v2, 60 + 8 * 51, 60 + 2 * 51, 100);
+    CHECK(fabsf(m.trip_swr - 3.0f) < 0.01f, "2 m at 3:1: %f", (double)m.trip_swr);
+    vu_feed(&m, &k, 60 + 60, 60 + 60, 100);
+    CHECK(m.trip_swr == m.b->swr_max, "all of it back: %f", (double)m.trip_swr);
+    vu_feed(&m, v7, 62, 60 + 31, 100);
+    CHECK(m.trip_swr == m.b->swr_max && m.pwr.swr_fault, "reflected with no forward: %f", (double)m.trip_swr);
+    vu_feed(&m, v7, 62, 62, 100);
+    CHECK(m.pwr.fwd_w < 0.1f && !m.trip_swr_live && m.trip_swr == 1.0f, "at rest");
+    m.vu = false;       /* HF never takes the row */
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(&m, 700, 62, 100, 100, 100, 100);
+    CHECK(m.pwr.fwd_w < 1.0f, "HF with a row left over: %f", (double)m.pwr.fwd_w);
+}
+
 int main(void)
 {
     test_rx_window();
@@ -923,6 +1030,8 @@ int main(void)
     test_txlast_raw();
     test_txlast_supply();
     test_txlast_cw_hang();
+    vu_rows_test();
+    test_txlast_at();
     const meters_board_t *b = meters_board(METERS_PMR171, 0);
     for (unsigned m = 0; m < 8; m++)
         for (unsigned v = 0; v <= 3; v++) {

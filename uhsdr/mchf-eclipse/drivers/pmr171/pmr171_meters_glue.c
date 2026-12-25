@@ -118,6 +118,22 @@ static void vub_row(meters_t *m)
     m->b = &r;
 }
 
+/* the false SWR's mend (vu-drive, 910bada6e): both detectors by a straight line over their rest, reflected up to 66 counts
+ * is none. The bench row's counts a watt; NULL outside its bands: the stock's curve, whose limit reads as over */
+static const meters_vu_t *vub_line(uint32_t tx_hz)
+{
+    static meters_vu_t v;
+    const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, tx_hz);
+    const meters_vu_t *t = meters_vu_band(pmr171_board.model, pmr171_board.a, tx_hz);
+    if (b == NULL || t == NULL || b->counts_w == 0u)
+    {
+        return NULL;
+    }
+    v = *t;
+    v.fwd_counts_w = (float)b->counts_w;
+    return &v;
+}
+
 /* and the watts Watt protection takes there, from the raw counts by the line measured on the stock (vub_watts). Not by a
  * factor on the stock's curve: the unit's own forward trim is in that, and on these bands it isn't known */
 static void vub_limit_w(meters_t *m, uint32_t tx_hz)
@@ -168,6 +184,7 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     vub_row(m);
+    m->vu_row = m->vu ? vub_line(tx_hz) : NULL;
 #endif
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
