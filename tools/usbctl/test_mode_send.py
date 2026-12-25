@@ -1,0 +1,394 @@
+"""mode_send.py against a radio made of Python: no port is opened, nothing is keyed. The call sign here is made up."""
+
+import io
+import json
+import os
+import struct
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mode_send as M  # noqa: E402
+
+U, T = M.uc, M.T
+CALL, GRID = "Q0TEST", "AA00"
+HZ = {"packet": 29300000}
+
+
+class Radio:
+    """The radio's side of the link, on a clock the port's reads move. `at` holds (s after key-up, what happens)."""
+
+    def __init__(self):
+        self.t, self.items, self.mode_row = 1000.0, {}, 1
+        for n, v in U.prot_want().items():
+            self.items[U.ITEM + U.TX_ITEMS[n]] = v
+        self.items |= {U.ITEM + U.TX_ITEMS["tx_timer"]: 50, U.ITEM + U.LOW_POWER: 0, U.ITEM + U.POWER_WATTS: 0,
+                       U.ITEM + U.TX_ITEMS["tx_lock"]: 1, M.MODE_ITEM: 1}
+        self.hz, self.step, self.flags, self.keyups = 7100000, 20, 0, 5
+        self.on = self.plan = self.ptt_seen = None
+        self.pa, self.mv, self.swr, self.fwd, self.trip = 300, 12500, 110, 10, 0
+        self.at, self.out, self.dead, self.mute, self.stuck, self.no_end = [], b"", False, False, 0, False
+        self.got, self.opens, self.lock_at_key, self.rows, self.last_push = [], 0, None, set(), 0.0
+        self.access, self.text_room, self.lose_lock = b"\x02\x00", 0, False
+        self.dec, self.seq = M.rx.Decoder(), 0
+        self.fd = None
+
+    # the clock and the port
+    def clock(self): return self.t
+    def sleep(self, s): self.t += s
+    def wall(self): return 1.8e9 + self.t
+    def open(self, _path):
+        self.opens += 1
+        self.dead = self.dead and self.opens < 3
+        if self.dead:
+            raise OSError("gone")
+        return self
+    def close(self): pass
+
+    def write(self, data):
+        if self.dead:
+            raise OSError("gone")
+        for mtype, seq, p in self.dec.feed(data, int(self.t * 1000)):
+            self.got.append((self.t, mtype, bytes(p)))
+            self.handle(mtype, seq, bytes(p))
+
+    def read(self, timeout):
+        self.t += min(timeout, 0.02)
+        if self.dead:
+            raise OSError("gone")
+        self.tick()
+        out, self.out = self.out, b""
+        return out
+
+    def say(self, mtype, p, seq=None):
+        if not self.mute:
+            self.seq = (self.seq + 1) & 0xFF
+            self.out += U.frame(mtype, self.seq if seq is None else seq, p)
+
+    # what it does
+    def key(self, kind, secs):
+        self.plan = (kind, self.t + (secs[0] if isinstance(secs, tuple) else 0.05), secs[1] if isinstance(secs, tuple) else secs)
+
+    def tick(self):
+        if self.plan and self.on is None and self.t >= self.plan[1]:
+            self.on, self.keyups = self.t, self.keyups + 1
+            self.lock_at_key = self.items[U.ITEM + U.TX_ITEMS["tx_lock"]]
+        if self.on is not None:
+            for x in [x for x in self.at if self.t - self.on >= x[0]]:
+                self.at.remove(x)
+                x[1](self)
+            if self.on is not None and not self.no_end and self.t - self.on >= self.plan[2]:
+                self.finish()
+        if self.t - self.last_push >= 0.1:
+            self.last_push = self.t
+            self.say(T.METERS, struct.pack("<hHHHh", -900, 0, 0, self.mv, self.pa))
+            if self.on is not None:
+                self.say(U.TX_STATE, struct.pack("<BBHHHHHHhHIBB", 0, 0, 0, 0, 0, self.fwd, 0, self.swr, self.pa, self.mv, self.hz, 1, 0))
+            if self.on is not None and self.plan[0] == "sstv":
+                row = int((self.t - self.on) / 0.15)
+                want = next((i for i in range(row, 240) if i not in self.rows), 240)
+                self.say(M.SSTV_TX, struct.pack("<BBHHH", 2, 2, want, min(row, 240), 0))
+
+    def finish(self):
+        kind, self.on, self.plan = self.plan[0], None, None
+        if kind == "text":
+            self.say(U.TEXT_STATE, struct.pack("<BBHH", self.target, 0, 0, 20 if self.target == 1 else self.text_room))
+        elif kind == "ft8":
+            self.say(M.FT8_TX, struct.pack("<BBBBHH", 0, 7, 8, 0, 1500, 0))
+        elif kind == "js8":
+            self.say(M.JS8_TX, struct.pack("<BBBBBHH", 0, 1, 1, 8, 0, 1500, 0))
+        elif kind == "sstv":
+            self.on, self.plan = self.t, ("done", 0, 99)
+            self.say(M.SSTV_TX, struct.pack("<BBHHH", 3, 2, 240, 240, 0))
+
+    def unkey(self):
+        if self.stuck > 0:
+            self.stuck -= 1
+        else:
+            self.on = self.plan = None
+
+    def handle(self, m, seq, p):
+        if m == T.HELLO:
+            self.say(T.HELLO_ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 0, 2, 0xFFFFFFFF, 0), seq)
+        elif m == T.CONTROL:
+            self.say(T.ACCESS, self.access, seq)
+        elif m == T.SUBSCRIBE:
+            self.say(T.SUBSCRIBED, p, seq)
+        elif m == T.STATE_GET or m == T.STATE_SET:
+            if m == T.STATE_SET:
+                assert p[0] == 0x21
+                self.hz, self.step = struct.unpack("<IB", p[1:])
+            self.say(T.STATE, struct.pack("<IIBBHHB", self.hz, self.hz, 1, self.flags | (self.on is not None), 2700, 0, self.step), seq)
+        elif m == U.DIAG_GET:
+            w = [0] * 22
+            w[0], w[1], w[2], w[3] = U.TXL_MAGIC, self.keyups, self.hz, int((self.t - self.on) * 1000) if self.on else 100
+            w[4], w[6], w[11] = self.fwd * 100, self.swr, (self.on is not None) | self.trip << 8
+            w[12], w[21] = (self.pa // 10 & 0xFFFF) << 16, self.mv // 10
+            self.say(U.DIAG, struct.pack("<BB22I", 1, 0, *w), seq)
+        elif m in (T.SET_GET, T.SET_VALUE):
+            i = struct.unpack_from("<H", p)[0]
+            if m == T.SET_VALUE and not (self.lose_lock and i == U.ITEM + 169 and self.keyups > 5):
+                self.items[i] = struct.unpack_from("<i", p, 2)[0]
+            self.say(T.SETTING, struct.pack("<HBiii", i, 1, self.items[i], 0, 1000), seq)
+        elif m == M.FT8_STATION:
+            self.say(m, p, seq)
+        elif m == T.FT8_CLOCK:
+            self.say(T.FT8_STATE, bytes(20), seq)
+        elif m == U.TEXT_STATE_GET:
+            self.say(U.TEXT_STATE, struct.pack("<BBHH", 1, 20, 0, 40), seq)
+        elif m == U.TEXT_SEND and len(p) > 2:
+            self.target = p[0]
+            self.key("text", 8.0)
+            self.say(U.TEXT_STATE, struct.pack("<BBHH", p[0], 20, len(p) - 2, 0), seq)
+        elif m == M.FT8_SEND and p[0]:
+            self.key("ft8", (2.5, 5.0 if self.items[M.MODE_ITEM] == 12 else 13.0))
+            self.say(M.FT8_TX, struct.pack("<BBBBHH", 1, 1, 0, p[1], 1500, 300), seq)
+        elif m == M.JS8_SEND and p[0]:
+            self.key("js8", (2.5, 12.7))
+            self.say(M.JS8_TX, struct.pack("<BBBBBHH", 1, 0, 1, 0, 0, 1500, 300), seq)
+        elif m == M.PACKET:
+            self.key("packet", 1.2)
+            self.say(m, p, seq)
+        elif m == M.SSTV_SEND and p[0]:
+            self.say(M.SSTV_TX, struct.pack("<BBHHH", 1, 2, 0, 0, 0), seq)
+        elif m == M.SSTV_PUT:
+            self.rows.add(struct.unpack_from("<H", p, 2)[0])
+        elif m == T.PTT and p == b"\x01":
+            if self.plan is None:
+                self.key("sstv", 37.0)
+        elif (m, p) in M.STOPS:
+            self.unkey()
+
+
+@pytest.fixture
+def rig(monkeypatch, tmp_path):
+    monkeypatch.setattr(U, "KEY_DIR", str(tmp_path / "keys"))
+    monkeypatch.setenv("OPENPMR_RADIO_LOCK", str(tmp_path / "radio.lock"))
+    monkeypatch.setattr(M, "hold_signals", lambda: None)
+    st = tmp_path / "station"
+    st.write_text(f"# made up\nexport CALL='{CALL}'\nGRID={GRID}\n")
+    r = Radio()
+    r.dir, r.station = tmp_path / "run", str(st)
+
+    def run(mode, *more, hz=None, step=15, station=True, key=("--key", "--bench")):
+        out = io.StringIO()
+        argv = [mode, "--hz", str(hz or HZ.get(mode, 14080000)), "--step", str(step), "--run", str(r.dir), *key, *more]
+        code = M.main(argv + (["--station", r.station] if station else []), opener=r.open, clock=r.clock, sleep=r.sleep,
+                      wall=r.wall, boot=r.clock, out=out, **r.kw)
+        r.line = out.getvalue()
+        figs = sorted(r.dir.glob("*.json")) if r.dir.exists() else []
+        r.fig = json.loads(figs[-1].read_text()) if figs else {}
+        return code
+    r.kw, r.run = {}, run
+    return r
+
+
+def back(r):
+    """Everything as it was found, TX lock on, receiving."""
+    return (r.hz, r.step, r.items[M.MODE_ITEM], r.items[U.ITEM + 437], r.items[U.ITEM + U.LOW_POWER], r.items[U.ITEM + 169], r.on) \
+        == (7100000, 20, 1, 50, 0, 1, None)
+
+
+def frames(r, mtype):
+    return [p for _, m, p in r.got if m == mtype]
+
+
+@pytest.mark.parametrize("mode", sorted(M.MODES))
+def test_each_mode_sends_records_and_puts_back(rig, mode):
+    assert rig.run(mode) == 0, rig.line
+    assert back(rig) and rig.keyups == 6 and rig.lock_at_key == 0
+    f = rig.fig
+    assert f["watts"] == 1.0 and f["swr"] == 1.1 and f["pa_c"] == 30.0 and f["supply_v"] == 12.5 and f["keyups"] == 1
+    assert f["keyed_s"] > 1 and f["ended"] and f["unkeyed"] and f["tx_lock_on"] and "utc" in f
+    if mode == "sstv":
+        assert rig.rows == set(range(240))
+
+
+def test_the_record_and_the_output_never_hold_the_station(rig):
+    for mode in M.MODES:
+        assert rig.run(mode) == 0
+        text = rig.line + "".join(p.read_text() for p in rig.dir.iterdir()) + "".join(p.name for p in rig.dir.iterdir())
+        for secret in (CALL, GRID, CALL.encode().hex(), GRID.encode().hex(), bytes(ord(c) << 1 for c in CALL).hex()):
+            assert secret not in text
+    assert any(CALL.encode() in p for p in frames(rig, U.TEXT_SEND))      # it did go to the radio
+
+
+def test_dry_run_opens_no_port(rig):
+    for mode in M.MODES:
+        assert rig.run(mode, key=()) == 0 and "DRY" in rig.line and CALL not in rig.line
+    assert rig.opens == 0 and not rig.dir.exists()
+
+
+REFUSALS = [
+    ("ft8", {"hz": 14348000}, "each side"), ("ft8", {"hz": 7000000}, "each side"), ("cw", {"hz": 27000000}, "each side"),
+    ("cw", {"hz": 5350000}, "each side"), ("ft8", {"hz": 50313000}, "each side"), ("packet", {"hz": 14080000}, "each side"),
+    ("cw", {"step": 26}, "step"), ("cw", {"step": 0}, "step"), ("ft8", {"station": False}, "call sign"),
+    ("js8", {"station": False}, "call sign"), ("packet", {"station": False}, "call sign"),
+    ("cw", {"station": False, "key": ("--key", "--air")}, "call sign"), ("sstv", {"key": ("--key", "--air")}, "bench"),
+    ("cw", {"hz": 28100000, "key": ("--key", "--air")}, "bench"), ("cw", {"key": ("--key",)}, "--bench or --air"),
+]
+
+
+@pytest.mark.parametrize("mode,kw,why", REFUSALS)
+def test_refused_before_the_port(rig, mode, kw, why):
+    assert rig.run(mode, **kw) == 3 and why in rig.line and rig.opens == 0
+
+
+def test_a_bad_station_file_is_refused_and_not_repeated(rig, tmp_path):
+    (tmp_path / "station").write_text("CALL=SECRETWORDS1\nGRID=ZZ99\n")
+    assert rig.run("ft8") == 3 and "SECRET" not in rig.line and "ZZ99" not in rig.line
+
+
+@pytest.mark.parametrize("mode,text", [("cw", "0 " * 30), ("rtty", "TEST " * 13), ("psk31", "TEST " * 12), ("cw", "A;B")])
+def test_a_text_too_long_or_odd_never_keys(rig, mode, text):
+    assert rig.run(mode, "--text", text) == 3 and rig.keyups == 5
+
+
+def setat(**kw):
+    def go(r):
+        for k, v in kw.items():
+            setattr(r, k, v)
+    return go
+
+
+def die(r):
+    r.dead, r.opens = True, 1
+
+
+STOPS = [
+    ("PA", setat(pa=500), False), ("supply", setat(mv=11400), False), ("SWR", setat(swr=310), False),
+    ("tripped", setat(trip=1), False), ("missed read", setat(mute=True), True), ("rx_hz", setat(hz=14081000), True),
+    ("power_step", setat(step=6), True), ("flags", setat(flags=2), True), ("USB link was lost", die, True),
+    ("control was taken", lambda r: r.say(T.ACCESS, b"\x00\x06"), True), ("more power", setat(fwd=900), False),
+    ("PTT", lambda r: r.say(T.PTT_STATE, b"\x00\x06\x00"), True), ("setting", lambda r: r.say(T.SETTING, struct.pack("<HBiii", 0x41E8, 1, 9, 0, 99)), True),
+    ("restarted", setat(keyups=0), True), ("key-ups", lambda r: setattr(r, "keyups", 40), True),
+    ("not known", setat(pa=-32768), False),
+]
+
+
+@pytest.mark.parametrize("why,what,touched", STOPS, ids=[s[0] for s in STOPS])
+@pytest.mark.parametrize("mode", ["cw", "ft8", "sstv"])
+def test_each_limit_unkeys_at_once_and_stops_for_good(rig, mode, why, what, touched):
+    rig.no_end, when = True, []
+
+    def go(r):
+        what(r)
+        when.append(r.t)
+        if r.mute:
+            r.at.append((0, lambda r: None))
+    rig.at = [(1.0, go)]
+    real = rig.unkey
+
+    def unkey():
+        when.append(rig.t)
+        rig.mute = False
+        real()
+    rig.unkey = unkey
+    assert rig.run(mode) == 2 and why in rig.line, rig.line
+    assert when[1] - when[0] < 0.8 + (0.5 if why == "USB link was lost" else 0)
+    assert rig.on is None and rig.fig["unkeyed"] and rig.items[U.ITEM + 169] == 1 and rig.fig["tx_lock_on"]
+    assert (rig.items[M.MODE_ITEM] == 1) is not touched            # put back only when nobody was at the radio
+    keyed = rig.keyups
+    rig.t += 100
+    assert rig.run(mode) == 3 and "delete" in rig.line and rig.keyups == keyed
+
+
+def test_longer_than_the_longest_send_is_stopped(rig):
+    for mode, m in M.MODES.items():
+        assert m.max_s < M.TIMER_S
+    rig.no_end = True
+    assert rig.run("ft8") == 2 and "longest" in rig.line and rig.on is None
+    assert 14.0 < rig.fig["keyed_s"] < 14.5
+
+
+def test_the_unkey_is_tried_until_the_radio_receives(rig):
+    rig.at, rig.no_end, rig.stuck = [(1.0, setat(swr=400))], True, 60
+    assert rig.run("cw") == 2 and rig.fig["unkeyed"] and rig.on is None
+
+
+def test_an_unkey_never_confirmed_says_so(rig):
+    rig.at, rig.no_end, rig.stuck = [(1.0, setat(swr=400))], True, 10 ** 9
+    assert rig.run("cw") == 2 and "UNKEY NOT CONFIRMED" in rig.line and not rig.fig["unkeyed"]
+
+
+def test_a_lock_that_does_not_go_on_is_said(rig):
+    rig.lose_lock = True
+    assert rig.run("cw") == 1 and "TX LOCK NOT CONFIRMED ON" in rig.line
+
+
+def test_gap_and_lock_order(rig):
+    assert rig.run("packet") == 0 and rig.run("packet") == 0
+    sent = [t for t, m, _ in rig.got if m == M.PACKET]
+    assert sent[1] - sent[0] >= 30
+    lock = [(t, struct.unpack_from("<i", p, 2)[0]) for t, m, p in rig.got if m == T.SET_VALUE and p[:2] == struct.pack("<H", U.ITEM + 169)]
+    off, on = next(t for t, v in lock if not v), next(t for t, v in lock if v and t > sent[0])
+    assert 0 <= sent[0] - off < 0.2 and on - sent[0] < 3
+
+
+@pytest.mark.parametrize("item,value,why", [(U.ITEM + 426, 0, "SWR trip"), (U.ITEM + U.POWER_WATTS, 50, "Power in watts"), (M.MODE_ITEM, 20, "mode")])
+def test_set_up_refusals(rig, item, value, why):
+    rig.items[item] = value
+    assert rig.run("cw") == 3 and why in rig.line and rig.keyups == 5
+
+
+def test_hot_pa_or_low_supply_before_the_send(rig):
+    rig.pa = 510
+    assert rig.run("cw") == 2 and rig.keyups == 5 and rig.items[M.MODE_ITEM] == 1
+
+
+def test_dropped_text_and_no_key_up(rig):
+    rig.text_room = 20
+    assert rig.run("rtty") == 2 and "dropped" in rig.line
+
+
+def test_a_signal_unkeys(rig):
+    def sig(_r):
+        raise KeyboardInterrupt
+    rig.at = [(1.0, sig)]
+    assert rig.run("ft8") == 2 and rig.on is None and back(rig)
+
+
+KEYING = [(U.TEXT_SEND, b"\x01\x03TEST"), (U.TEXT_SEND, b"\x04\x03TEST"), (M.FT8_SEND, b"\x03\x00\xdc\x05CQ"), (M.JS8_SEND, b"\x03\xdc\x05"),
+          (M.PACKET, b"\x00\x01" + bytes(20)), (M.SSTV_SEND, b"\x01\x02"), (T.PTT, b"\x01")]
+
+
+@pytest.mark.parametrize("mtype,p", KEYING)
+def test_keying_frames_only_as_granted_and_never_by_usbctl(mtype, p):
+    f = U.frame(mtype, 1, p)
+    for no in (set(), {(mtype, p + b"x")}):
+        with pytest.raises(U.Refused):
+            M.send_guard(f, no)
+    with pytest.raises(U.Refused):
+        U.link_guard(f, tx=False)
+    if mtype != T.PTT:
+        with pytest.raises(U.Refused):
+            U.link_guard(f, tx=True)                       # usbctl refuses these with --tx too
+    ok = {(mtype, p)}
+    assert M.send_guard(f, ok) == mtype
+    if mtype != T.PTT:
+        with pytest.raises(U.Refused):
+            M.send_guard(f, ok)                            # once each
+
+
+def test_stops_need_no_grant():
+    for mtype, p in M.STOPS:
+        assert M.send_guard(U.frame(mtype, 1, p), set()) == mtype
+
+
+def test_record_starts_and_ends_the_recorder(rig):
+    ran = []
+
+    class P:
+        def __init__(self, argv, **_kw): ran.append(argv)
+        def terminate(self): ran.append("end")
+        def wait(self, _s): pass
+    rig.kw = {"popen": P}
+    assert rig.run("ft8", "--record", "plughw:9") == 0
+    assert ran[0][:4] == ["arecord", "-q", "-D", "plughw:9"] and ran[-1] == "end"
+    assert set(M.READERS) == set(M.MODES)
+
+    def none(*_a, **_k):
+        raise FileNotFoundError
+    rig.kw = {"popen": none}
+    assert rig.run("ft8", "--record", "plughw:9") == 0 and "did not start" in rig.fig["sound"]
