@@ -1241,7 +1241,9 @@ static uint16_t __attribute__ ((noinline)) UiWriteSettingEEPROM_Int32_16(uint16_
 // the user changes that setting: a save leaves a value alone when a load of it gives what RAM holds. What runs, shows and
 // goes out is always RAM's. Every write of the settings goes through these three or UiConfiguration_KeepsRow (the table's
 // rows), but the dials, which have no range, and the entry count.
+#ifdef PMR171_BOARD
 static bool store_all, store_all_vfo;   /* defaults were loaded (all; the frequencies and modes): saves write them over everything */
+#endif
 static uint16_t UiWriteSettingEEPROM_UInt16_Kept(uint16_t addr, uint16_t set_val, uint16_t default_val, uint16_t max_val)
 {
 #ifdef PMR171_BOARD
