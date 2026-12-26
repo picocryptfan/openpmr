@@ -123,10 +123,10 @@ static int crypt_on, crypt_refused;
 static const char *crypt_said;
 int Pmr171Crypt_ClearRefuse(const char *why) { if (!crypt_on) return 0; crypt_said = why; crypt_refused++; return 1; }
 
+struct stub_df df = { 7078000u };
 #ifndef PMR171_RX_ONLY
 /* js8-keypad: what the radio's own send asks first, and the counts that say why one ended */
 static txp_result_t policy = TXP_OK;
-struct stub_df df = { 7078000u };
 static uint32_t policy_hz;      /* the frequency last asked for */
 txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t dmod) { policy_hz = hz; (void)dmod; return policy; }
 struct stub_vfo vfo[2];
