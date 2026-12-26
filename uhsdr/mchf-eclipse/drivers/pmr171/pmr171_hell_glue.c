@@ -21,6 +21,7 @@
 #include "hell.h"
 #include "sbflip.h"
 #include "oproto.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c: split's TX VFO, XIT */
 
 #define HV_TARGET  5u
 #define HV_DECODER 4u       /* pmr171_decoder's Feld Hell */
@@ -116,7 +117,7 @@ int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len)
         }
         return 0;
     }
-    if (!Pmr171Hell_ModeOk() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+    if (!Pmr171Hell_ModeOk() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* another mode, not USB or LSB, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Hell isn't sealed */
     if (hv_state != HV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || hv_qn + n > HV_ROOM)
@@ -189,7 +190,7 @@ int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a)
             }
             __set_PRIMASK(pm);
         } else if (hv_state == HV_IDLE && !hv_held) {   /* a Send from receive */
-            if (tx || ts.ptt_req || hv_others() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+            if (tx || ts.ptt_req || hv_others() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
                 hv_cancel(false);    /* TX came up or was asked since: dropped, never waits to key */
             else if (!hv_audio)
                 hv_move(now);        /* else the last send's silence goes first, below */
