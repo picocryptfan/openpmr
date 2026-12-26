@@ -17,13 +17,12 @@
  *         own socket (@aramder's review of #432). Keyed, the radio's figure reads 0.02 V under the supply's terminals at
  *         12.0 V and 0.09 under at 13.8, leads included: low, so a window is kept a little longer, never let go early.
  *   10 m, over 29.000 MHz to the filter's end (ten-window, readings of 25 and 26 Dec 2026): over 0.1056 (step 12) and
- *         under 0.1760 (step 20). 0.1320 to 0.1584 gave -37.5 to -47.7 at 29.30 to 29.69 MHz, at 12.0 V and, about a step higher up, at
- *         13.8 V: no supply clears it. Both edges are inferred, neither was read there. The lower: at 29.000 step 12
- *         passed at both supplies (-56), and 13 and 14 didn't, at other fractions of the carrier. The upper: step 18 was
- *         still at -41.6 at 13.8 V; step 19 read -71 or lower at 12.0 V and clean at 13.8 V, so step 20 has one to spare. 29.0 to 29.3 MHz wasn't read and counts as inside; 29.000
- *         was, and is clean at steps 16 to 19, as 28.0 and 28.5 are.
+ *         under 0.1760 (step 20). 0.1320 to 0.1584 gave -37.5 to -47.7 at 29.20 to 29.69 MHz, at 12.0 V and, about a step
+ *         higher up, at 13.8 V: no supply clears it. Both edges read clean: step 12 at -60 or lower, step 20 at -68 or
+ *         lower up to 14.4 V. Not step 14, which is clean at 29.60: at 29.000 steps 13 and 14 fail at other fractions of
+ *         the carrier, where step 12 passes. 29.000 itself is clean at steps 16 to 19, as 28.0 and 28.5 are.
  * 15 m passes but for its lowest powers. 10 m's lower windows (step 8 across the band, 13 and 14 at 28.0 and 29.0) have no
- * row: step 7 was never read, and 5 and 6 are no better place (docs/reports/ten-window.md).
+ * row: steps 5 to 7 are no better place (docs/reports/ten-window.md).
  * Under the windows, at 0.6 to 20 mW, the line is over the limit too (15 m's steps 5 and 6, -26 to -38; 10 m's). The guard moves no drive there
  * and makes none there better. Nothing was read under 12.0 V, so there a row always holds in full.
  *

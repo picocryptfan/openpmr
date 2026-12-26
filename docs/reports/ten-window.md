@@ -7,17 +7,17 @@ Branch `ten-window`, from master 748c18e67. Computer only: no radio; the firmwar
 
 | Step | Read in the stretch at half the frequency (29.30, 29.45, 29.60, 29.69 MHz) | Elsewhere | In the row |
 |---|---|---|---|
-| 12 | not read by itself | 29.000: -56.3 at 12.0 V, and no line over the limit, mostly swept from 4 to 32 MHz, at 12.0 or 13.8 V, one key-up each | the lower edge, **by inference** from 29.000 |
-| 13, 14 | not read by themselves | 29.000: 13 fails at a third and two thirds of the frequency (-39 at 12.0 V, -31.5 at 13.8), 14 at two thirds (-38.6 at 13.8). 28.000: both fail | inside |
+| 12 | -60.5 to -69.8 (row 1 below, after the row was made) | 29.000: -56.3 at 12.0 V, and no line over the limit, mostly swept from 4 to 32 MHz, at 12.0 or 13.8 V, one key-up each | the lower edge |
+| 13, 14 | clean at 29.60, 12.0 V (row 2) | 29.000: 13 fails at a third and two thirds of the frequency (-39 at 12.0 V, -31.5 at 13.8), 14 at two thirds (-38.6 at 13.8). 28.000: both fail | inside |
 | 15 | -47.0 at 29.69, 12.0 V | 28.000: -36.1 at 13.8 V | inside |
 | 16, 17 | -39.6 to -42.8; -37.5 to -47.7 | clean at 28.0, 28.5, 29.0 | inside |
 | 18 | -41.6 to -44.7 at 13.8 V | clean at the same three | inside |
 | 19 | -71 to -73 at 12.0 V, clean at 13.8 V (26 Dec, after the row was made) | clean at the same three | inside: room for a higher supply |
-| 20 and up | not read | FM steps 18 to 25 on 28.5 at the analyzer's floor | the upper edge, **by inference** |
+| 20 and up | -68.8 to -72.1, up to 14.4 V (rows 3 and 6) | FM steps 18 to 25 on 28.5 at the analyzer's floor | the upper edge |
 
 - **Why not step 14, one under the window as on 17 m?** At 29.000 MHz it fails at another fraction of the carrier, and 13 does too. Step 12 is the highest one under the window that passed there at both supplies.
 - **Why 20 and not 19?** At 29.45 MHz and 13.8 V the line is still at -41.6 on step 18, step 19 is clean there, and a higher supply moves the window up, about one step from 12.0 to 13.8 V. With a figure of -55 or lower for step 19 at both supplies the edge can go down to it.
-- **29.0 to 29.3 MHz** was not read: it counts as inside. 29.000 itself was, and is outside.
+- **29.0 to 29.3 MHz** counts as inside: step 17 fails at 29.20 (row 4). 29.000 itself is clean and outside.
 - **Only half the frequency** was read near full power (within 1.5 kHz of it). Other fractions there aren't known.
 - **Each signal by its own least and most drive**, the table that is there: CW and TUNE in CW 1.0; FM and its TUNE 0.875; RTTY 1.109; TUNE in USB and LSB 1.037 to 1.053; FT8, FT4, JS8, WSPR, Olivia, SSTV and Hellschreiber 1.0 to 1.037 from 600 to 2550 Hz, less at the filter's ends. FM made by the BK4819 doesn't follow the drive, so the guard leaves it and its figure alone. On the PMR-171 all FM on 10 m goes the other way.
 - **Voice**: SSB and AM pass through every level, so no drive keeps them out. A cap at step 12 would hold their peaks under this window, not out of the lower ones, and cost most of the power. Not built. PSK31, FreeDV and a computer's sound aren't covered, as on 17 m.
@@ -31,7 +31,7 @@ Branch `ten-window`, from master 748c18e67. Computer only: no radio; the firmwar
 - Keyed: each move goes through `Pmr171EepromCal_MoveFactor` before the frequency changes: the edge on the way in, never up on the way out.
 - The screen: the power on the main screen is drawn again only when the dial leaves a measured band, so it would go on showing 10 W over 29.0. Mended: when the guard's row changes too, and with XIT counted.
 
-**The low windows: no row.** Steps 5 and 6 (10 to 30 mW) read -34 to -43 dBc at every supply, step 8 -24.5 to -38.2 across the band at 12.0 V, up to 13.2 V. A guard only lowers, so a row needs a clean place below. Step 7 was never read, and 5 and 6 fail. Under step 5 next to nothing goes out. Readings that would give a row: step 7 (and 9 to 11) at 12.0 and 13.8 V.
+**The low windows: no row.** Steps 5 and 6 (10 to 30 mW) read -34 to -43 dBc at every supply, step 8 -24.5 to -38.2 across the band at 12.0 V, up to 13.2 V. A guard only lowers, so a row needs a clean place below. Steps 5 to 7 fail. Under step 5 next to nothing goes out.
 
 A second row the readings would nearly allow: 28.0 to 29.0 MHz, steps 13 to 15, down to step 12 (12 passed at all three, by 1 dB on 28.5; 16 is clean of half the frequency there). Not built: the brief is the stretch over 29.0.
 
@@ -56,14 +56,22 @@ On 48708fe96: 42 programs that use the changed files, 0 failed. Among them `test
 
 Out of date before this, not changed: the manual (05, "The radio's own tuner, the outside tuner's carrier ...") says that carrier keeps its own step. Since it runs in watts the guard holds it as a CW key-up.
 
-## Bench rows for @aramder (a dummy load, each part with your own yes)
-CW, 3 s, 30 s apart, range 1. Rows 1 to 5 on test.16 (44b4e45cc), row 6 on this branch's build; "10 m and 6 m TX" on for the run, off after. Read half the frequency, and the worst line from 4 to 32 MHz. Note the supply each time. After @aramder's review of 26 Dec:
-1. Step 12, the lower edge: 29.69 MHz at 12.0 V, three times; then 29.30 and 29.60 at 12.0 V and 29.69 at 13.8 V, once each.
-2. 29.60 MHz, steps 13 and 14 at 12.0 V: can the edge be higher?
-3. The upper edge. Step 19 passed on 26 Dec at 29.30, 29.45, 29.60 and 29.69 MHz: -71 to -73 dBc at 12.0 V, and clean at 13.8 V. So step 20 has a step to spare at 13.8 V, and the edge stays there. Left: step 20 at 29.45 and 29.69 MHz at the highest supply you're content with, 14.4 V at most.
-4. Where the stretch starts: 29.10 and 29.20 MHz, steps 15 to 18 at 12.0 V, then 17 and 18 at 13.8 V.
-5. 29.60 MHz, step 7 at 12.0 and 13.8 V, then 28.50: a clean place under step 8?
-6. With the row: 29.60 MHz, step 17, then 10 W set: watts, the screen's words, half the frequency. Steps 12 and 20: the watts of the build without it. Step 17 at 29.000 and at 29.001. Keyed, the dial from 28.9 to 29.1 and back: the power drops and stays down. TUNE and RTTY at 29.60.
+## Read by @aramder on 26 Dec 2026 (a dummy load, range 1, steady CW about 12 s, 4 to 32 MHz; 31 key-ups, no trip)
+Rows 1 to 5 on test.16 (44b4e45cc), row 6 on d253660ec. f/2 and the worst other line, dBc; the limit is -43.
+
+| Row | Frequency, step, supply | Read |
+|---|---|---|
+| 1, the lower edge | step 12 (2.6 to 3.4 W): 29.69 at 12.0 V three times, 29.30, 29.60; 29.69 at 13.8 V | f/2 -60.5 to -69.8; others -53.8 to -57.2: **passes** |
+| 2 | 29.60, steps 13 and 14, 12.0 V | f/2 -66.1 and -69.5; others -53.7 and -53.9. Clean here; at 29.000 both fail, so the edge stays at 12 |
+| 3, the upper edge | step 20 at 14.4 V: 29.45 (15.4 W), 29.69 (14.6 W) | f/2 -71.7 and -68.8: **passes** |
+| 4, where it starts | 29.10 at 12.0 V, steps 15 to 18 | -66.6, -68.6, -53.4, -74.7: the line is there at 17, under the limit |
+| | 29.20 at 12.0 V, steps 15 to 18 | -68.4, -69.9, **-40.6**, -69.3: 17 fails, so the row has to start below 29.2 |
+| | 29.10 and 29.20 at 13.8 V, steps 17 and 18 | -70.9, -70.6; -57.2, -62.8 (worst -51.8 beside f/2) |
+| 5, low power | step 7: 29.60 at 12.0 and 13.8 V; 28.50 at both | worst -42.1 and -36.3; -28.1 and -31.6: nothing under step 8 is clean, so no low row |
+| 6, with the row | 29.60 at 12.0 V: step 17, step 12, step 20 | drive 0.106, 0.106, 0.176: 2.9, 2.7 and 12.0 W; worst -52.9, -54.5, -63.8: **as built** |
+| | step 17 at 29.000 and at 29.001 | drive 0.150 (its own, 11.0 W, worst -63.6) and 0.106 (held, 3.8 W, worst **-44.6** at a third of the frequency) |
+
+Just over 29.0 the held drive passes by 1.6 dB only, at a third of the frequency, as step 13 fails there. The guard doesn't make it worse: step 12 set by hand gives the same. Still to read, no hurry: that line at 29.0 to 29.3 MHz at 12.0 and 13.8 V, steps 11 and 12. Not read with the row on: power set in watts, the screen's words, TUNE, RTTY; the host tests hold those.
 
 ## Next
-The bench rows. TX review: safe to merge. The row's upper end moved after it (review of 26 Dec): the five tests that read it, 0 failed.
+The merge check. TX review: safe to merge. The row's upper end moved after it (review of 26 Dec): the five tests that read it, 0 failed.
