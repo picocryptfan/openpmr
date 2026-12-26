@@ -2,6 +2,7 @@
  * JS8 modem: our code on ft8_lib's kiss_fft (third_party/ft8_lib, MIT)
  * and the tables generated from JS8Call (third_party/js8call). */
 #include "js8.h"
+#include "bank2.h"   /* BANK2_CODE: the receive decoder, fed and stepped by the main loop (Pmr171Js8_Run); nothing sends through it */
 #include "js8_tables.h"
 #include "sbflip.h"
 #include "fft/kiss_fft.h"
@@ -384,7 +385,7 @@ static void bb_taps(struct js8 *e)
 }
 
 /* the tables of the speed that decodes: its transform, its channel's filter, its tones; its scores' place */
-static void bb_tables(struct js8 *e)
+BANK2_CODE static void bb_tables(struct js8 *e)
 {
     const uint32_t L = e->d->si->chan, n = BB_SEG * (e->d->spb / L);
     size_t flen = FFT_BYTES(e->d->spb);
@@ -810,7 +811,7 @@ static void ring_done(struct js8 *e)
     if (e->d == e->lane) e->st.decoded_slots++; else e->st.other_slots[e->d->sub]++;
 }
 
-void js8_feed(struct js8 *e, const float *x, uint32_t n, int64_t t_ms)
+BANK2_CODE void js8_feed(struct js8 *e, const float *x, uint32_t n, int64_t t_ms)
 {
     if (e->cfg.all) { ring_feed(e, x, n, t_ms); return; }
     const uint32_t N = e->si->period_ms * 12u;
@@ -1156,7 +1157,7 @@ static bool bb_place(struct js8 *e, struct cand *c)
 
 /* the soft bits, with runs of n symbols (1 to 3) taken as one: a steady frame's phase holds over them, and noise's
  * doesn't. One symbol at a time is for a frame that fades fast */
-static void bb_llr(struct js8 *e, int n)
+BANK2_CODE static void bb_llr(struct js8 *e, int n)
 {
     const int nb = 3 * n, all = 1 << nb;
     float *p = e->toc;                                /* every run of n tones: its power */
@@ -1220,7 +1221,7 @@ static void bb_refit(struct js8 *e, const struct cand *c, const uint8_t tones[JS
 
 /* the read frames taken out of the slot, the next n of their 2 x 79 steps each: every symbol's amplitude and phase, then
  * the frame made again with them (in a straight line from one symbol's middle to the next's) and subtracted. True when done */
-static bool bb_subtract(struct js8 *e, uint32_t n)
+BANK2_CODE static bool bb_subtract(struct js8 *e, uint32_t n)
 {
     float *am = e->tov, z[2 * 64];      /* the LDPC is done with it */
     const uint32_t N = e->d->spb, H = N / 2u;
@@ -1355,7 +1356,7 @@ static int bb_try(struct js8 *e, struct js8_rx *r)
     }
 }
 
-int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
+BANK2_CODE int js8_decode_step(struct js8 *e, uint32_t rows, int max_cand)
 {
     if (e->cfg.all) { const int r = ring_next(e); if (r) return r; }
     else if (e->state != ST_READY) return -1;
