@@ -88,7 +88,9 @@ static int out_carrier;
 int Pmr171Tuner_OutCarrier(void) { return out_carrier; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
-void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }
+static unsigned drive_n;            /* the drive rule's results, and the most watts one gave it */
+static float drive_most;
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fit_w; drive_n++; if (!(fwd_w <= drive_most)) drive_most = fwd_w; }
 static uint16_t trim_v = 100;       /* the band's forward trim, per cent */
 static int cw_gap;                  /* tx-guards: CW's carrier off since the last read */
 static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the drive now, and 10 m FM's least */
@@ -712,6 +714,37 @@ static void t_vu_settle(void)
             wrong += watt_early != (c == 0 && now_ms - t0 < 200u + 2u * METERS_PWR_SAMPLES);
         }
         CHECK(late > 0u && wrong <= 1u && (c ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+    }
+    /* the drive rule waits the same: on 2 m the high reads never reach it, the first settled result does; elsewhere every one */
+    static const uint32_t at[] = { 144000000u, 146520000u, 148000000u, 430000000u, 446000000u, 28500000u, 50100000u };
+    for (unsigned c = 0; c < sizeof at / sizeof at[0]; c++) {
+        const bool waits = c < 3u;
+        dial_hz = at[c];
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        const uint32_t t0 = now_ms;
+        unsigned results = 0, n_early = 0, first = 0;
+        drive_n = 0, drive_most = 0;
+        set_pwr(850, 62);
+        while (now_ms - t0 < 600u) {
+            now_ms += 2u;
+            if (now_ms - t0 == 200u) set_pwr(590, 62);
+            if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
+            results++;
+            if (now_ms - t0 < 200u) n_early++;
+            if (drive_n && !first) first = now_ms - t0;
+        }
+        if (waits)
+            CHECK(n_early > 0u && drive_n < results && drive_most < 11.0f && first >= 200u && first < 200u + 4u * METERS_PWR_SAMPLES,
+                  "%u Hz: %u of %u results to the drive rule, the first at %u ms, the most %.1f W", (unsigned)dial_hz, drive_n, results, first, (double)drive_most);
+        else
+            CHECK(drive_n == results && first < 200u, "%u Hz: %u of %u results to the drive rule, the first at %u ms", (unsigned)dial_hz, drive_n, results, first);
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);

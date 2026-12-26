@@ -208,12 +208,14 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     m->vu_row = m->vu ? vu_row(tx_hz) : NULL;   /* vu-drive: NULL keeps the stock's path, whose limit reads as over */
-    /* vu-join: 2 m's forward detector reads about half as much again for the first 200 ms: no reading for the watt limit */
+    /* vu-join: 2 m's forward detector reads about half as much again for the first 200 ms: no reading for the watt limit,
+     * nor for the drive rule, which would drop to its lowest level and stay there */
     static uint8_t early;
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     Pmr171TxProtect_WattEarly(early);
+    const uint8_t settling = early;
     early = 0;
     const int steady = !broken;
     broken = 0;
@@ -247,8 +249,9 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     Pmr171TxProtect_SwrResult(m->trip_swr, m->trip_fwd_w, m->trip_fwd_x1_w, m->pwr.fwd_x1_w);
     Pmr171SwrSweep_Reading(m->pwr.fwd_w, m->pwr.rev_w);
     Pmr171Tuner_Reading(m->pwr.fwd_w, m->pwr.rev_w);
-    Pmr171TxCarrier_Reading(m->loop_fwd_w, m->loop_fit_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1;
-                                                              * pwr-watts-up-2: meter-fit's watts at x1 with power in watts */
+    if (!settling)      /* vu-join: the drive stays as keyed, at its lowest level, until the detector has settled */
+        Pmr171TxCarrier_Reading(m->loop_fwd_w, m->loop_fit_w);   /* txc-fm-digi-2: the FM power loop; fm-10m: the stock's F, x1;
+                                                                  * pwr-watts-up-2: meter-fit's watts at x1 with power in watts */
     return true;
 }
 
