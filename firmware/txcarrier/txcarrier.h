@@ -46,6 +46,7 @@
 #define TXC_FMPL_STEPS     25u        /* our power steps; the stock's HF setting +0x2df is 0-20 W, one setting 1.25 of our steps */
 #define TXC_FMPL_TOP       30u        /* steps-30-fix: the store's bound EEPROMCAL_STEPS_TOP, the same on every model (level 30 - step on
                                        * every row of eepromcal_steps; test_txcarrier asserts it); steps-30: steps 26-30 take step 25's target and cap (the stock's 0-20 W setting ends there) */
+#define TXC_LEFT_MS        2000u      /* vu-join: a V/UHF carrier-off write that never went out: tried again this long */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_DIGI, TXC_OTHER } txc_mode_t;

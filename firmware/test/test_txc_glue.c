@@ -64,6 +64,7 @@ static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or
 uint8_t Pmr171TxSwitch_Model(void) { return var_b; }   /* fix-318: the model the switch glue keys its row by */
 static int sw_vu;   /* vu-drive: the switch keyed V/UHF (its confirm switch on) */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { return sw_vu && hz >= 118000000u; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { return hz >= 118000000u; }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return !sw_no_hf && hz < 74000000u; }   /* the PMR-171 row's HF path */
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { if (exp_fail) { exp_fail--; return 1; } ev(EV_EXP, o->a, o->v); return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 3u; }
@@ -900,6 +901,43 @@ int main(void)
             CHECK(txc_vu.level == 0 && txc_fmpl_36 == txc_fm_pa36(0, 100, 6, 0), "case %u: level %u at the cap", k, txc_vu.level);
             Pmr171TxCarrier_Abort(rx_tune);
         }
+        /* vu-join: at the unkey the carrier goes down before anything else; one the BK4819 never heard is tried again for 2 s,
+         * a round a turn, then given up and said; key-ups stay refused.  HF's unkey starts as before */
+        CHECK(Pmr171TxCarrier_Key(446000000u) == 0 && Pmr171TxCarrier_LeftTick(5u) == 0, "keyed: nothing to try");
+        nev = 0;
+        Pmr171TxCarrier_Unkey(0);
+        CHECK(nev > 1u && evs[0].ev == EV_BK && evs[0].a == 0x30 && evs[0].v == 0u && find(EV_TUNE, 0, 0, 0) < 0, "V/UHF: the carrier down first");
+        Pmr171TxCarrier_Unkey(1);
+        CHECK(find(EV_BK, 0x30, 0xBFF1u, 0) > 0 && !Pmr171TxCarrier_Faulted() && Pmr171TxCarrier_LeftTick(10u) == 0, "V/UHF: then receive, nothing left");
+        for (unsigned given = 0; given < 2u; given++) {
+            const uint16_t fails0 = pmr171_txc_unkey_fails;
+            CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed again");
+            busy_ms = 1000000u;
+            unkey();
+            CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails > fails0, "never heard: latched");
+            for (unsigned t = 0; t < (given ? 2000u : 1500u); t += 10u)
+                CHECK(Pmr171TxCarrier_LeftTick(7000u + t) == 1, "%u ms: still trying", t);
+            if (given) {
+                CHECK(Pmr171TxCarrier_LeftTick(9000u) == 2, "2 s: given up");
+                busy_ms = 0, nev = 0;
+                CHECK(Pmr171TxCarrier_LeftTick(9010u) == 2 && nev == 0, "given up: said on, nothing written");
+            } else {
+                busy_ms = 0, nev = 0;
+                CHECK(Pmr171TxCarrier_LeftTick(8500u) == 0 && evs[0].ev == EV_BK && evs[0].a == 0x30 && evs[0].v == 0u && find(EV_BK, 0x30, 0xBFF1u, 0) > 0,
+                      "heard: the carrier off, then receive");
+                CHECK(find(EV_TUNE, 0, 0, 0) < 0 && count(EV_SI) == 0u && count(EV_EXP) == 0u && Pmr171TxCarrier_LeftTick(8510u) == 0, "the BK4819 alone, once");
+            }
+            CHECK(Pmr171TxCarrier_Refused(446000000u) == 0x200u, "no key-up until a restart");
+            txc_fault = 0, txc_left = 0, busy_ms = 0;      /* the restart */
+        }
+        ts.dmod_mode = DEMOD_USB, sw_vu = 0;
+        CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "HF keyed");
+        busy_ms = 1000000u;
+        unkey();
+        busy_ms = 0;
+        CHECK(Pmr171TxCarrier_Faulted() && Pmr171TxCarrier_LeftTick(1u) == 0, "HF: latched as before, no tries after");
+        txc_fault = 0;
+        ts.dmod_mode = DEMOD_FM;
         sw_vu = 0, w_target = -1.0f, pwr_now = 0, pwr_step = step;
         nev = 0;        /* the next HF key-up is the HF loop's again */
         CHECK(Pmr171TxCarrier_Key(50500000u) == 0 && !txc_vu_on && Pmr171TxCarrier_FmLowW() == TXC_FMPL_LOW_W, "HF after V/UHF");

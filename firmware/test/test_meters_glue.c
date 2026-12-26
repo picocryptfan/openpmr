@@ -94,6 +94,8 @@ static int cw_gap;                  /* tx-guards: CW's carrier off since the las
 static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the drive now, and 10 m FM's least */
 int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
+static int left;   /* vu-join: V/UHF carrier off never heard */
+int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
