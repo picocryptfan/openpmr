@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.0-beta1-test.17 (not released yet)
+
+### The app
+
+- The app handles a dropped USB link more cleanly. A setting you had just changed is no longer re-sent on its own when the radio comes back by itself, and typing in the frequency box as the link drops no longer throws an error in the background. Both were edge cases on the reconnect path. By @IU1WXY (#442)
+- Picking another firmware file while a write is already running no longer changes what the app reports when that write finishes. Before, doing so could make a write that actually went through be announced as a failed restart, or name the wrong firmware. The bytes written were always the ones the write began with. By @IU1WXY (#442)
+
 ## Not released yet
 
 Changes since test.15. Where a line does not say it was tried on the radio, no radio test is recorded here.
@@ -41,7 +48,6 @@ Changes since test.15. Where a line does not say it was tried on the radio, no r
 
 ### The app
 
-- The app handles a dropped USB link more cleanly. A setting you had just changed is no longer re-sent on its own when the radio comes back by itself, and typing in the frequency box as the link drops no longer throws an error in the background. Both were edge cases on the reconnect path.
 - Channels: if one of the radio's channels gets lost on its way to the app, the app asks for it again, and says so if it still doesn't come. Before, it was shown as an empty place, and a backup made then was missing it without a word. We saw one lost twice, in about 130 reads of 1,000 channels.
 - New in the app, under Digital: WSPR. It starts and stops the WSPR beacons the radio sends by itself. You pick the band, the power, how often and for how long, and the app asks once before the radio starts. It shows the time to the next beacon or the time left of this one, the last one's watts and SWR, and why it stopped. It never starts one by itself, after a reconnect either. Tested against the app's demo radio, not on a radio. <!-- TX -->
 - Fixes the desktop app's questions. In test.13 to test.15 the desktop app didn't wait for your yes, and didn't show the question, before it wrote a file with no model mark, an older OpenPMR version or the stock firmware with its erase, before it marked the stock write done, and before it made an update stick from a big file. In Radio settings, a rounded value, an action such as Import channels and a TX step couldn't be confirmed there, so they did nothing. The app now asks in its own page: Cancel has the focus, Esc is a no, and if the file, the radio or a choice changed while the question was open, nothing is written. The app in a browser did wait. Tested on a computer, in the app's own window too.
@@ -51,7 +57,6 @@ Changes since test.15. Where a line does not say it was tried on the radio, no r
 
 ### Going back to the stock firmware
 
-- Picking another firmware file while a write is already running no longer changes what the app reports when that write finishes. Before, doing so could make a write that actually went through be announced as a failed restart, or name the wrong firmware. The bytes written were always the ones the write began with.
 - The app can put Guohetec's own firmware back on a PMR-171 over the cable, with no USB stick: V3.7.2, V3.7.6 and V3.7.7, from your own copy of the file. It refuses any other file, and a file for another model. Not tried on a radio yet.
 - The radio asks on its own screen first, and only ▶ on it says yes. No answer in 30 seconds is no.
 - Take the stock version your radio had before OpenPMR: one owner's radio lost VHF/UHF power and saved settings after moving between stock versions. The radio, the app and `pmr171 fw update` say so before they write.

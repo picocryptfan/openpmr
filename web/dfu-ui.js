@@ -397,6 +397,7 @@
   $('dfu-other').addEventListener('click', ev => { ev.preventDefault(); $('dfu-file').click(); });
   $('dfu-file').addEventListener('change', async ev => {
     const f = ev.target.files[0];
+    ev.target.value = '';   // clear first, so picking the same file again later still fires a change
     if (!f) return;
     if (busy || writing || updBusy) return;   // the image is fixed once a step runs, as pmrFirmware.use guards
     const c = window.PmrImage.checkFile(new Uint8Array(await f.arrayBuffer()));
@@ -407,10 +408,10 @@
     $('dfu-checks').replaceChildren(...list);
     if (window.pmrFwChoice) window.pmrFwChoice.picked();
     const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    if (busy || writing || updBusy) return;   // a step may have started during the awaits above
     if (c.ok && !stock) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
     else { fw = null; fwWhy = f.name + ' can\'t be written: ' + (stock ? 'it is ' + stock.name + ', the stock firmware. Use "Go back ' +
       'to the stock firmware" under the serial update, or the USB stick.' : c.errs.join(' ')); $('dfu-details').open = true; }
-    ev.target.value = '';
     if (upd && upd.stuck()) updShow(true); else show(true);   // another file for the update the updater refused
     update();
   });
