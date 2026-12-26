@@ -1481,7 +1481,7 @@ static uint16_t UiConfiguration_WriteComp(int16_t level)   // OFF as 0 and its m
 
 /* later-store: a load of v, stored for this row, gives another value (into load, as RAM holds it): v is out of the row's
  * range, or in the form this version stores for test.14 and test.15's sake, which a load turns back into the value */
-void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor* ced_ptr, bool load_default);
+void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor*, bool);
 static bool UiConfiguration_RowOut(const ConfigEntryDescriptor* ced_ptr, uint16_t v, uint8_t load[4])
 {
     if ((ced_ptr->typeId & ConfigEntry_TypeMask) == ConfigEntry_Int32) { return false; }   // two ids, any value in range
