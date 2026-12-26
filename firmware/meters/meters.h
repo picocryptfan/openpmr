@@ -66,7 +66,13 @@ typedef struct {
     uint32_t lo_hz, hi_hz;
     float    fwd_counts_w;           /* counts a watt */
     float    rev_counts_w;           /* 0: not measured, read at forward's, and the band is not known (meters_vu_known) */
+    uint16_t settle_ms;              /* vu-join: the forward detector reads high this long after the drive goes on; 0: it doesn't */
 } meters_vu_t;
+/* vu-join: just over the cut, noise at rest and a small reflected power read the same in one result, and a watt or so into a
+ * good load read SWR 2 and more.  Under METERS_VU_REV_SURE the average of the last METERS_VU_REV_MEAN keyed results (about
+ * 0.4 s) decides, for both: a noisy one alone reads none, a steady one reads whole, and one that dips under the cut stays. */
+#define METERS_VU_REV_SURE   72.0f   /* twice the cut's distance from the rest: from here one result is enough */
+#define METERS_VU_REV_MEAN   8u
 const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
 bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
 
@@ -241,6 +247,8 @@ typedef struct {
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */
     bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
     bool keyed;                    /* meter-reads: meters_key's last state */
+    float vu_rev[METERS_VU_REV_MEAN];   /* vu-join: the last keyed results' reflected counts, METERS_VU_REV_SURE at most */
+    uint8_t vu_rev_n, vu_rev_at;
     uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
     uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
     bool pwr_bad, adc1_bad;        /* meter-reads: failing, until a full result (power) or average (ADC1) */

@@ -688,6 +688,46 @@ static void t_vu_rows(void)
     meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
 }
 
+/* vu-join: 146.520 MHz as the bench read it: about 15 W from the first result, 10.4 W once settled.  A 12 W limit takes nothing
+ * from the first 200 ms, and trips on the same reading right after; on 70 cm, and for the SWR, nothing waits */
+static void t_vu_settle(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode;
+    board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171;
+    for (unsigned c = 0; c < 2; c++) {
+        dial_hz = c ? 446000000u : 146520000u;
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        const uint32_t t0 = now_ms;
+        set_pwr(850, 62);
+        unsigned early = 0, late = 0, wrong = 0;
+        while (now_ms - t0 < 600u) {
+            now_ms += 2u;
+            if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
+            if (watt_early) early++; else late++;
+            wrong += watt_early != (c == 0 && now_ms - t0 < 200u + 2u * METERS_PWR_SAMPLES);
+        }
+        CHECK(late > 0u && wrong <= 1u && (c ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+    }
+    left = 2;           /* an unkey the BK4819 never heard, given up: said, and said again */
+    unsigned said = 0;
+    for (unsigned i = 0; i < 300u; i++) {
+        now_ms += 10u;
+        const char *t = Pmr171TxProtect_Tick(now_ms);
+        said += t != NULL && strstr(t, "CARRIER MAY STILL BE ON") != NULL;
+    }
+    CHECK(said >= 3u, "the carrier left on: said %u times in 3 s", said);
+    left = 0;
+    dial_hz = was, ts.txrx_mode = mode;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -712,6 +752,7 @@ int main(void)
     t_send_limit();
     t_long_note();
     t_vu_rows();
+    t_vu_settle();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

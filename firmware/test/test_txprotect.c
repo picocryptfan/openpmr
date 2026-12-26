@@ -50,6 +50,28 @@ static void ticks(unsigned n) { while (n--) tick(); }
 static void key(void);
 static void unkey_release(void);
 
+/* vu-join: a result of a forward detector still settling is none for the watt limit; the SWR trip takes it as ever */
+static void test_watt_early(void)
+{
+    for (unsigned c = 0; c < 3; c++) {
+        fresh();
+        swr_auto = 0;
+        in.watt_w = 5;
+        tick();
+        key();
+        in.fwd_w = 15.0f, in.swr = c == 2 ? 9.0f : 1.0f, in.watt_early = c != 0;
+        unsigned n = 0;
+        while (n < 200u && p.latch == TXPR_OK) { in.swr_new = n % 5u == 4u; tick(); in.swr_new = 0; n++; }
+        CHECK(c == 1 ? n == 200u && p.watt_dose_ms == 0.0f && p.watt_count == 0u : n < 200u && p.latch == (c == 0 ? TXPR_WATT_HIGH : TXPR_VSWR_HIGH),
+              "case %u: %u ticks, reason %d, watt time %f", c, n, (int)p.latch, (double)p.watt_dose_ms);
+        if (c == 1) {   /* settled: the same reading counts from here, not from the key-up */
+            in.watt_early = 0;
+            for (n = 0; n < 200u && p.latch == TXPR_OK; n++) { in.swr_new = n % 5u == 4u; tick(); in.swr_new = 0; }
+            CHECK(n > 5u && n < 200u && p.latch == TXPR_WATT_HIGH, "settled: tripped after %u ticks", n);
+        }
+    }
+}
+
 static void test_temp(void)
 {
     fresh();
@@ -2103,6 +2125,7 @@ int main(void)
     CHECK(!txpr_row_lost(995, 996, 1, 0, 0, 1) && !txpr_row_lost(996, 996, 1, 0, 0, 1), "a store from before the row: an upgrade, not lost");
     CHECK(txpr_row_lost(997, 996, 0, 2, 0, 1) && txpr_row_lost(995, 673, 0, 0, 1, 50) && txpr_row_lost(995, 673, 0, 51, 1, 50)
           && !txpr_row_lost(995, 673, 0, 50, 1, 50) && txpr_row_lost(995, 673, 1, 0, 1, 50), "out of range: lost; Watt protection on master's store");
+    test_watt_early();
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

@@ -934,6 +934,55 @@ static void vu_feed(meters_t *m, const meters_vu_t *row, uint16_t f, uint16_t r,
         meters_feed_pwr_trip(m, f, r, 100, 100, trim, trim);
 }
 
+/* vu-join: a good load at low power, with the bench's reflected counts (62 to 64, one of 67), never reads SWR 2, and a steady
+ * reflected power over the cut reads whole, from the first result, and stays when one result dips under it */
+static meters_t lp;
+static float vu_next(float f, float r)
+{
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(&lp, (uint16_t)f, (uint16_t)(r + (i % 2u ? 0.5f : 0.0f)), 100, 100, 100, 100);
+    return lp.trip_swr;
+}
+static void vu_low_power_test(const meters_vu_t *v7)
+{
+    static const uint8_t noise[10] = { 62, 64, 63, 67, 62, 64, 66, 62, 67, 64 };
+    static const struct { float w; float reads; bool live; } p[3] = { { 1.0f, 2.62f, false }, { 2.0f, 1.93f, true }, { 5.0f, 1.50f, true } };
+    for (unsigned k = 0; k < 3; k++) {
+        const uint16_t f = (uint16_t)(60.0f + 30.0f * p[k].w);
+        meters_init(&lp, METERS_PMR171, METERS_ANY_VARIANT);
+        lp.vu = true, lp.vu_row = v7;
+        meters_key(&lp, true);
+        (void)vu_next(62, 62);      /* the rise */
+        for (unsigned i = 0; i < 200; i++) {
+            const float s = vu_next(f, noise[i % 10u]);
+            CHECK(s == 1.0f && lp.trip_swr_live == p[k].live, "%f W, good load, result %u: SWR %f, live %d", (double)p[k].w, i, (double)s, lp.trip_swr_live);
+            CHECK(lp.pwr.rev_count >= (float)noise[i % 10u] - 0.01f && lp.pwr.rev_count <= noise[i % 10u] + 1.0f, "the record's count %f", (double)lp.pwr.rev_count);
+        }
+        /* 3:1: a quarter of it back */
+        for (unsigned dip = 0; dip < 2; dip++) {
+            meters_key(&lp, false);
+            meters_key(&lp, true);
+            for (unsigned i = 0; i < 40; i++) {
+                const float r = 60.0f + 7.5f * p[k].w, s = vu_next(f, dip && i % 4u == 3u ? r - 2.0f : dip ? r + 0.75f : r);
+                CHECK(s > 2.55f && lp.trip_swr_live, "%f W at 3:1, result %u, dips %u: SWR %f", (double)p[k].w, i, dip, (double)s);
+            }
+        }
+        /* it starts in the middle of a key-up: read within 8 results */
+        meters_key(&lp, false);
+        meters_key(&lp, true);
+        for (unsigned i = 0; i < 20; i++) (void)vu_next(f, 62);
+        unsigned n = 1;
+        while (n < 20u && !(vu_next(f, 60.0f + 7.5f * p[k].w) > 2.0f)) n++;
+        CHECK(n <= METERS_VU_REV_MEAN, "%f W: 3:1 read after %u results", (double)p[k].w, n);
+        /* the least that reads: 6 counts back */
+        meters_key(&lp, false);
+        meters_key(&lp, true);
+        const float least = vu_next(f, 66.5f);
+        CHECK(fabsf(least - p[k].reads) < 0.15f, "%f W: the least SWR read %f", (double)p[k].w, (double)least);
+        CHECK(vu_next(f, 60.0f + 30.0f * p[k].w * 0.9f) > 9.0f, "%f W: nine tenths back", (double)p[k].w);
+    }
+}
+
 static void vu_rows_test(void)
 {
     static const struct { uint32_t hz; uint16_t count; float w; } read[] = {   /* the analyzer's watts, 25 Dec 2026 */
@@ -986,6 +1035,8 @@ static void vu_rows_test(void)
     CHECK(m.trip_swr == m.b->swr_max && m.pwr.swr_fault, "reflected with no forward: %f", (double)m.trip_swr);
     vu_feed(&m, v7, 62, 62, 100);
     CHECK(m.pwr.fwd_w < 0.1f && !m.trip_swr_live && m.trip_swr == 1.0f, "at rest");
+    vu_low_power_test(v7);
+    vu_feed(&m, v7, 62, 62, 100);
     m.vu = false;       /* HF never takes the row */
     for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
         meters_feed_pwr_trip(&m, 700, 62, 100, 100, 100, 100);

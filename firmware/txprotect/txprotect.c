@@ -448,7 +448,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
          * its own, as swr_wait_ms stays 0 during the scan and tune, where the watt limit still counts */
         const uint32_t wgap = sat_add(p->watt_wait_ms, in->dt_ms - pre);
         p->watt_wait_ms = in->swr_new ? 0u : wgap;
-        if (p->latch == TXPR_OK && in->swr_new) {
+        if (p->latch == TXPR_OK && in->swr_new && !in->watt_early) {
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
              * floor, outside the scan and tune) and the TX timer on; anywhere else NaN still counts as over.

@@ -58,6 +58,7 @@ static uint8_t prot_model = 0xff;      /* the model prot was set up for */
 static _Bool  prot_ready;
 static _Bool  swr_new;
 static float  swr_last = 1.0f;
+static _Bool  watt_early;                      /* vu-join: Pmr171TxProtect_WattEarly's, of the last result */
 static _Bool  carr_due, carr_none, carr_rev;   /* tx-guards: Pmr171TxProtect_Carrier's, of the last result */
 static uint32_t last_ms;               /* HAL_GetTick() at the last tick */
 static uint32_t drive_ms;              /* HAL_GetTick() when the key-up's drive went on */
@@ -176,6 +177,11 @@ void Pmr171TxProtect_Carrier(int due, int fwd_none, int rev_seen)
     carr_rev = rev_seen != 0;
 }
 
+void Pmr171TxProtect_WattEarly(int early)
+{
+    watt_early = early != 0;
+}
+
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w)
 {
     swr_last = swr;
@@ -284,6 +290,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .key_req = req_seen || ts.ptt_req || ts.tune || CatDriver_CatPttActive()
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
+        .watt_early = watt_early,
         .swr = swr_last,
         // only while the sweep is keyed, at the lowest power step; meter-reads: not while reads fail
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),
