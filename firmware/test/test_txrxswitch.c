@@ -444,6 +444,7 @@ int main(void)
     own_source(hz[2]);
     for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
     {
+        CHECK(Pmr171TxSwitch_VuLeastW(hz[f]) == 0.0f, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }
