@@ -53,7 +53,7 @@ Before your first key-up, set a low power and use a band your antenna is matched
 
 ## Tried on a radio
 
-Nothing here was run on this exact build.
+This exact file was run on my radio on 26 Dec 2026, receive only. The update from the build before it, over the cable, kept all 215 settings and all 177 channels, the seven decoders missed no audio, a saved setting came back after a restart, and the radio found its firmware complete. Nothing was transmitted with this file.
 
 On my radio, on earlier builds of the same code, 25 Dec 2026, on an antenna through an outside tuner. The watts are the radio's own reading, which is lower than a wattmeter's there. <!-- TX -->
 
@@ -62,7 +62,7 @@ On my radio, on earlier builds of the same code, 25 Dec 2026, on an antenna thro
 - FM with 5.0 W set read 3.35 W on 160 m and 3.45 W on 80 m. On 40 m at step 14 the SWR trip ended each of three tries. <!-- TX -->
 - Receive: seven decoders missed no audio, and settings and channels stayed through the update.
 
-Not tried on a radio yet: the radio's own digital sends with "TX audio from" on mic, WSPR beacons and Feld Hell sends (tested on a computer only), plain DIGI, the channel lists, narrow FM on 10 m, and going back to an older version or to the stock over the cable. <!-- TX -->
+Not tried on a radio yet: the radio's own digital sends with "TX audio from" on mic, WSPR beacons and Feld Hell sends (tested on a computer only), plain DIGI, the channel lists, narrow FM on 10 m, installing this file from a USB stick, and going back to an older version or to the stock over the cable. <!-- TX -->
 
 ## Known not to work
 
