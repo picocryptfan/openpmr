@@ -270,6 +270,14 @@ static void later_changed(void)
     check_here(200, &n);
     CHECK(raw(EEPROM_TX_DISABLE) == n.lock && raw(EEPROM_PMR171_TUNER_ON) == 0x81u && raw(EEPROM_TX_AUDIO_SRC) == 0x84u && raw(EEPROM_PMR171_COMP_OFF) == 1u);
     CHECK(raw(EEPROM_PMR171_ACL_MODE) == 9u);        /* not touched: still kept */
+    /* a later version's watts, a form not known here: the step beside them runs, and the watts are gone at the first save,
+     * so a step set here is never under a figure of theirs */
+    make(12, &s);
+    CHECK(s.dw == 0 && Flash_UpdateVariable(EEPROM_PMR171_PWR_W, 0xC032) == HAL_OK && Flash_UpdateVariable(EEPROM_PMR171_PWR_STEPS, TXPR_MARK_STEPS + 1) == HAL_OK);
+    load();
+    CHECK(pmr171_pwr_w == 0 && ts.power_level == PMR171_POWER_STEPS - 1);   /* steps numbered otherwise: step 1 */
+    ts.txrx_mode = TRX_MODE_RX; ts.cat_band_index = 255; ts.band = &band0; ts.dmod_mode = 1;
+    CHECK(UiConfiguration_SaveEepromValues() == HAL_OK && raw(EEPROM_PMR171_PWR_W) == 0u && raw(EEPROM_PMR171_PWR_STEPS) == TXPR_MARK_STEPS);
     for (unsigned i = 0; i < LATER; i++) CHECK(Flash_UpdateVariable(later[i].id, later[i].v) == HAL_OK);
     memset(&ts, 0xA5, sizeof ts); ts.configstore_in_use = CONFIGSTORE_IN_USE_FLASH;
     UiConfiguration_LoadEepromValues(false, true);   /* Load defaults */

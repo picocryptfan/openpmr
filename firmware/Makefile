@@ -1204,7 +1204,7 @@ build/test_save_result: mainview/mainview.c $(SR_MAIN) test/test_save_result.c t
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk -f test/glue_cut.awk -v re='^int mv_cfg_has_record[(]' mainview/mainview.c > build/sr_load.c
-	awk -f test/glue_cut.awk -v re='^(static )?(void|bool|int32_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]|^(static uint16_t in_use|uint16_t UiConfiguration_ReadInUse)[(]' $(SR_CFG) >> build/sr_load.c
+	awk -f test/glue_cut.awk -v re='^(static )?(void|bool|int32_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]|^(static uint16_t in_use|uint16_t UiConfiguration_ReadInUse|const ConfigEntryDescriptor[*] UiConfiguration_GetEntry)[(]' $(SR_CFG) >> build/sr_load.c
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
 	awk -f test/glue_cut.awk -v re='^(static )?(bool|void) UiDriver_(TellNotSaved|SaveConfiguration|SaveForRestart|PowerDownCleanup)[(]' $(SR_UI) > build/sr_off.c
 	awk '/^bool RadioManagement_TxStale\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
