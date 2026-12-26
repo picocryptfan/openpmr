@@ -153,7 +153,10 @@ int main(void)
           && txsw_vu_unknown(p, 144200000u) == 1u, "VHF/UHF: drive not confirmed");
     /* fix-333-2: V/UHF keys in FM only; HF, no path and no row are not this rule's */
     /* vu-join: by the table (vu_modes), band by band and mode by mode: a mode opened there changes its line here */
-    static const struct { uint32_t lo, hi; uint8_t open; } vu[] = { { 144000000u, 148000000u, 1u << TXP_MODE_FM },
+#ifndef TXSW_VU_2M_OPEN
+#define TXSW_VU_2M_OPEN 0u     /* vu-2m-drive: test_txswitch_2m opens 2 m's other modes, in a build of its own */
+#endif
+    static const struct { uint32_t lo, hi; uint8_t open; } vu[] = { { 144000000u, 148000000u, 1u << TXP_MODE_FM | TXSW_VU_2M_OPEN },
                                                                     { 430000000u, 450000000u, 1u << TXP_MODE_FM } };
     for (unsigned b = 0; b < 2u; b++)
         for (unsigned m = 0; m <= TXP_MODE_COUNT; m++) {
