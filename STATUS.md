@@ -28,19 +28,18 @@ Last pull request merged: #444
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (26 Dec 2026 03:25 UTC)
+## Pick up here (26 Dec 2026 05:25 UTC)
 
-My last messages, 26 Dec 2026 UTC: 00:30 "Give me our progress since I left"; 00:57 "Yes to all." (question 180: merge #438, #439 if it checks out, #436 once corrected); 00:58 "Also don't forget to continue the js8 work". All words and answers: `~/.local/state/openpmr/owner-questions.md`.
+My last messages, 26 Dec 2026 UTC: about 04:55 "Yes to all but 2 and 3. Catch me up completely on vhf/UHF progress and our problems and what's left please. I consider this to be a deal breaker for a release candidate."; about 04:58 "OK. Don't forget your old tasks. We will pick them all back up when this list above is complete". All words and answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
-- **@IU1WXY's pull requests**: #438 and #439 merged. #436 waits for three corrections (yes given). #441 reads 0x07 wrongly: a rewrite is asked for on it, no yes yet. #442 (three web app fixes) is reviewed: small corrections asked for, my yes asked (question 182).
-- **Radio**: on test.16, TX lock on; 2 channels left after the clean-up, a full copy in `world-run/`. The JS8 listener runs until 27 Dec 13:00Z (`js8-listen/`), then the receive rota (`rota/start.sh`). Way back: `b12-run/recover.sh`.
-- **Running**: #446, the radio hears all four JS8 speeds at once (built; next a receive run on my radio, then its merge check). **Waiting**: #445, a guard for 10 m over 29.0 MHz near full power (TX review passed, @aramder's review answered), for @aramder's bench rows.
+- **@IU1WXY's pull requests**: #438 and #439 merged. #436 and #442 merge once corrected and checked (yes given). #441 reads 0x07 wrongly: a rewrite is asked for on it, no yes yet.
+- **Radio**: on 4e9942075 (test.16 with JS8 at all speeds), TX lock on. Two timers on 26 Dec: 13:04Z the receive rota (`rota/start.sh`), 20:00Z the JS8 listener. Way back: `b12-run/recover.sh`.
+- **The focus is V/UHF transmit alone** until its six-line list is done. The list, and every task held for it in the order to pick up: `~/.local/state/openpmr/paused-for-vuhf.md`. Finished work still merges: #448 (the JS8 listener's speeds) waits for its check.
 - **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows (`reviews/ten-cause.md`); near full power only at 29.3 to 29.7 MHz, clean from 28.0 to 29.0; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both bands stay off by default.
-- **Merged on 26 Dec**: #360 (the JS8 listener), #440, #444 (a later version's settings stay in the store).
-- **Next**: `tune-wire` (safe tuning, after @aramder's bench rows), a measured heat run for long sends, two mends to #333.
+- **Merged on 26 Dec**: #360, #440, #444 (a later version's settings stay in the store), #445 (the 10 m guard over 29.0 MHz), #446 (the radio hears all four JS8 speeds).
 - **Own TX is held** (`mode-send.stop`): my antenna may be broken. On 24 Dec the tuner got 40, 20 and 17 m to 1.4-1.7; on 25 Dec 2.2 and up, on the same firmware sums. Nothing keys until I've seen to it, and every key-up after that reads under SWR 2. The scripts are ready and reviewed: `own-tx-5/` (`reviews/own-tx-5.md`), `mode-send/air.sh`, `wspr-run/`.
-- **V/UHF**: @aramder's bench rows 1 to 4, 6 to 8 and 10 to 12 are done: 70 cm follows its level and its meter reads within 6 %; on 2 m the least it gives is about 9 W; nothing lies between that and no carrier (question 183). Row 13, the SWR trip into a bad load, is left. Then `vu-drive` goes on, switched off until a TX review.
+- **V/UHF**: 70 cm FM follows its level and its meter reads within 6 %; on 2 m the BK4819's own FM gives about 9 W or nothing. In the stock's code its other path, the one HF uses, has a power control there (`docs/reports/vu-superhet.md` on branch `vu-superhet`); its bench image is in a TX review. @aramder's bench next: the stock in CW on both bands, row 15, rows 17 to 23, and row 13 (the SWR trip into a bad load). Then `vu-drive` and #333 join, switched off until a TX review.
 - **Watts in place of steps**: my key-ups on my meter are on the sitting sheet (`sitting-28dec.md` 5b).
 - **The crashes of 24 Dec**: a test that printed a whole firmware filled the memory; mended (020fccaff). Every command is held to 5 GB by `~/.local/bin/claude-job-cap`.
 - **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start this conversation a second time. Old conversations: `~/.local/state/openpmr/old-chats/`.
@@ -49,9 +48,6 @@ My last messages, 26 Dec 2026 UTC: 00:30 "Give me our progress since I left"; 00
 - **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-6.md`. Open pull requests: `reviews/pr-survey-24dec.md`.
 
 ## Waiting on me
-- Question 181: slow down new work so the week's usage lasts until its reset on Monday? Recommended yes; silent: that is what the session does.
-- Question 182: merge @IU1WXY's #442 once its small corrections are in and its check passes? Recommended yes; silent: it stays open.
-- Question 183: 2 m at one fixed power, about 9 W, shown on the screen, since the hardware gives nothing between that and no carrier? Recommended yes; silent: 2 m transmit stays off.
 - First at the radio: my antenna, coax and tuner (the top of the sitting sheet). Then question 177: may the 3 s tuning carrier still start above SWR 2? Silent: no tuning carrier by the coordinator.
 - At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-*.md` (the sitting sheet) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
@@ -97,6 +93,7 @@ My last messages, 26 Dec 2026 UTC: 00:30 "Give me our progress since I left"; 00
 - (21 Dec) A full-role remote user keying with voice: "TX audio from" switches to USB audio and back (#247); ways to switch the radio off are refused.
 - (21 Dec) The USB plan (#237) goes ahead in full; internet remote stays parked, last.
 - (21 Dec) A paired full-role remote user may change TX lock, TX range, watt limit, SWR trip and TX timer, each shown on the radio (#237).
+- (26 Dec) 2 m and 70 cm transmit must work before any release candidate ("a deal breaker"), with a real power control on 2 m, not a fixed 9 W. 1.0 is frozen: new ideas go to 1.1.
 - (21 Dec) VHF/UHF: @aramder's top-step readings on a dummy load before the 6 W cap moves toward 10 W.
 - (21 Dec) Control and flashing fully over USB; "The direct network connection via the Ethernet port will be later". User PA bias settings after 1.0. No 31 Dec date in public docs.
 - (21 Dec) We have the PA photos: never ask for them or gate on them.
