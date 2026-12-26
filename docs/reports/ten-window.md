@@ -71,7 +71,7 @@ Rows 1 to 5 on test.16 (44b4e45cc), row 6 on d253660ec. f/2 and the worst other 
 | 6, with the row | 29.60 at 12.0 V: step 17, step 12, step 20 | drive 0.106, 0.106, 0.176: 2.9, 2.7 and 12.0 W; worst -52.9, -54.5, -63.8: **as built** |
 | | step 17 at 29.000 and at 29.001 | drive 0.150 (its own, 11.0 W, worst -63.6) and 0.106 (held, 3.8 W, worst **-44.6** at a third of the frequency) |
 
-Just over 29.0 the held drive passes by 1.6 dB only, at a third of the frequency, as step 13 fails there. The guard doesn't make it worse: step 12 set by hand gives the same. Still to read, no hurry: that line at 29.0 to 29.3 MHz at 12.0 and 13.8 V, steps 11 and 12. Not read with the row on: power set in watts, the screen's words, TUNE, RTTY; the host tests hold those.
+Just over 29.0 the held drive passed by 1.6 dB only, at a third of the frequency. Read again at 29.001, 29.10 and 29.30 MHz (12 key-ups, #406's image), that line moves 10 to 20 dB between key-ups. Step 11: -57.2 to -62.4, but -51.3 and **-42.3** (fails) at 13.8 V. Step 12: -48.3 to -65.4. Several worst lines are near two thirds, -45.1 to -47.3. Step 11 is no better, so the edge stays at 12: about 3 W at 29.0 to 29.3 MHz can graze the limit, set by hand or held. Not read with the row on: power set in watts, the screen's words, TUNE, RTTY; the host tests hold those.
 
 ## Next
 The merge check. TX review: safe to merge. The row's upper end moved after it (review of 26 Dec): the five tests that read it, 0 failed.
