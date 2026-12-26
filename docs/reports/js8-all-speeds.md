@@ -27,7 +27,6 @@ RAM by `js8_arena_want` on the computer, bytes (the arena is 262,128 between its
 
 - The audio to baseband: 5.5 M host instructions a second, the same for every speed, so once for all.
 - The main loop is not short of time between slices: in receive it makes 7,000 to 10,000 passes a second with 88 to 89 % of the processor free (measured, 24 and 25 Dec, JS8 on).
-- **Not known:** the true time of a whole decode on the radio, and which slice is the longest. A count of cycles by speed in `pmr171_js8diag` settles both (Next, 1).
 
 **What fits.** Time: with 4 frames in every speed, 30 s of audio cost at most 2 x 1.1 + 3 x 1.0 + 5 x 0.8 + 1.9 = 11.1 s of slices. With 25 frames in every speed at once the ceiling is 52 s in 30, so then the other speeds are cut short; the chosen one never is. RAM: the search's memory and the candidate's are never in use together, so one block of about 30 KB holds either, and the ring gets what is left, 33 to 34 s: Slow's 30 s and over 3 s to decode it in.
 
@@ -42,39 +41,40 @@ RAM by `js8_arena_want` on the computer, bytes (the arena is 262,128 between its
 
 **The chosen speed never decodes worse:** its slots are cut into the same rows with the same scales; its decode goes first; another speed's decode under way ends at its next slice when the chosen slot is ready; and no other speed takes its frames out of audio that the chosen one still needs. The queue is by deadline, not shortest first: after the chosen one comes the slot whose audio the ring overwrites first (Slow at :00 and :30, with 3 s; Turbo has 27).
 
-## What is seen and sent
-- **Screen:** each heard line carries its speed's letter: N, F, T, S.
-- **Sending stays on the chosen speed.** JS8Call does the same: an automatic reply takes the speed the program is set to, whatever speed the call came on (`processCommandActivity` and `enqueueMessage` never set one); it only offers "Jump to Fast speed" in the station's menu (970, 1217).
-- **Automatic replies** go only to calls heard on the chosen speed. JS8Call answers the others too, on its own speed. That is transmitting, so it is asked, not assumed.
-- **Link:** JS8_LIST and JS8_MSG each carry the submode already (`docs/protocol.md` 0x9A, 0x9B), so each speed's slot goes out as a list of its own and nothing changes in the format. JS8_TABLE has no room for it and stays as it is.
-- **test.16's page** reads such lists and shows them with their speed (`web/js8-ui.js` 166). One thing suffers: its joiner forgets the messages under way when a list of another speed comes (`web/js8.js` 158), so a "?" for a word the radio lacks may stay in a message of several frames. So the radio sends another speed's list only when it holds a frame. The page's joiner gets a memory for each speed.
-- **Setting:** no store id is free to take without asking. Proposed: a row "Hear all JS8 speeds" (off: today's engine as it is).
+## Part 2: the engine and the joiner (first job)
+- **b3924ac37**: `js8_cfg.all`. One ring holds 33.6 to 34.9 s, by the speed chosen, in the arena as it is. `js8_decode_step` gives one speed's list at a time (`js8_list_sub`, `js8_list_slot`). A slot's time is over when the ring comes round to it or the next one of its speed is whole.
+- **3ae3c1e80**: one `js8_join` for all speeds, each message in its own speed's slots.
+- `test_js8_all`: every speed chosen, 3 bands, TX, clocks that creep or jump: each frame of the chosen speed is the same as alone. Beside a chosen speed, against an engine of its own: Normal 265 frames of 270, Fast 155 of 153, Turbo 239 of 264, Slow 69 of 69. Turbo loses most: the others are searched once, not up to three times.
+- Slices (host instructions): the longest of another speed 2.5 M; of a chosen one 2.8 to 3.2 M, as alone. So a pass gets no longer; more of them have a slice.
 
-## Part 2: built so far (the engine and the joiner; nothing on the radio uses them yet)
-- **b3924ac37, the engine:** `js8_cfg.all`, off by default; off, the engine works as before and its tests pass unchanged. On, one ring holds 33.6 s (Normal chosen), 34.9 (Fast), 34.8 (Turbo) or 34.3 (Slow), in the arena as it is; the build stops if any of the four doesn't fit with 3 s past Slow's slot.
-  - `js8_decode_step` gives one speed's list at a time (`js8_list_sub`, `js8_list_slot`, and `sub` in each frame); `js8_poll` says JS8_EV_DECODE while a slot waits. `js8_stats` counts each other speed's slots read, cut short and lost.
-  - The queue differs from part 1 in one point: a slot's time is also over when the next one of its speed is whole. By the ring alone, Turbo's slots waited behind the others' and one in 15 was lost.
-  - Code: 18,282 B, was 13,478 (ARM compiler, -O2).
-- **3ae3c1e80, the joiner:** one `js8_join` for all speeds, each message in its own speed's slots: `sub` is set before a call.
-- **Test `test_js8_all`** (new, 90 s bands with frames of all speeds, seen failing on the way on a lost Turbo slot and on a slot lost over TX):
-  - Every speed chosen, 3 bands, TX in a slot, a clock that creeps, jumps or passes midnight, a start in mid-slot, a decode at under half the pace: each frame of the chosen speed is the same as alone, in text, dB, Hz and time.
-  - Beside a chosen speed, against an engine of its own: Normal 265 frames of 270, Fast 155 of 153, Turbo 239 of 264, Slow 69 of 69. No false one. Turbo loses most: the other speeds are searched once, not up to three times, as their frames are not taken out of the audio.
-  - No slot of any speed lost at 12 slices in 100 ms. The chosen slot's decode starts at most two steps after its end. The arena's guards and the blocks' ends hold.
-- **Slices** (host instructions): the longest of another speed is 2.5 M, of a chosen Normal 2.8 M, Fast 2.8, Turbo 3.2, Slow 2.8, as alone. So a pass gets no longer than now; there are more of them with a slice. Going into another speed's tables: 0.2 M (once 1.1).
+## Part 3: the radio (second job; cb0e32cba, 3a2fa8a62, docs ae230083c)
+- **Setting:** row 501, 0 off, 1 on, on by default. Its name is **"All JS8 speeds"**: "Hear all JS8 speeds" is wider than a row's 180 px (`test_settings`). A change starts the engine anew at the next pass in RX, never while TX is on; the stations heard, the inbox and a send under way stay. Off is the engine as before.
+- **Lists and messages:** `list` holds the last slot of each speed, the chosen one's first (30) and up to 30 of the others together. The chosen speed's JS8_LIST goes out after each slot, another's only with a frame in it; JS8_MSG names its own speed. A message heard on two speeds is two.
+- **Automatic replies:** only for a message of the chosen speed. Two things hold that: the check itself, and `reply_due`, which counts the slot in the chosen speed's length. With the check taken out no test failed, because the second one still refused.
+- **A new dial** (frequency, RIT or sideband; `js8_drop`): every slot held, filling or being read goes, the frames not joined yet and the list too. Stations heard, the inbox and messages already whole stay. TX is no new dial, so split and XIT drop nothing. With the row off a new dial does nothing, as before. A slot that began up to 160 ms before the change is still read: it is the new dial's but for that much.
+- **Screen:** each row starts with its speed's letter, amber when it is not the chosen speed's. A frame's text is read from the word list once, not at each list, so a pass reads one slot's texts at most; opening the screen reads all of it, up to 60 (30 before).
+- **Writing to a station heard on another speed:** its line reads "Heard Fast, goes Normal", in the text page and the ready answers; the list of who it goes to shows its letter. Nothing is asked. The clear audio offset is picked by how wide the other station's own speed is.
+- **The app's page:** the joiner counts each speed's slots apart (30 places shared, as on the radio); a message of another speed says "on Fast", and picking its station says "Heard on Fast: it goes out on Turbo."; the demo sends one of another speed now and then. **Sleep:** AUTO-SLEEP darkens the screen only; the JS8 tick runs on (`ui_driver.c` 8773), so nothing was changed for it.
+- **`run.py diag`:** `pmr171_js8diag` is 33 words, was 12: for each speed the slots read, cut short and lost, the longest slice and the longest whole decode in cycles. An image before this one still reads.
+- **`tools/js8/listen.py` (#360): no change needed.** It takes only lists and messages whose submode is the one it set (its line 497), so its counts stay the chosen speed's. It keeps nothing of the others; to record them it would need one.
 
-## Tests on the last code commit
-3ae3c1e80: `test_js8` js8: 97670 checks, 0 failed; `test_js8_state` test_js8_state: 52 checks, 0 failed; `test_js8_all` js8 all speeds: 4089 checks, 0 failed; `test_js8run` js8run: 125 checks, 0 failed; `test_js8_compose` js8 compose: 166041 checks, 0 failed; `test_js8_words` js8 words: OK; `test_js8_ui` test_js8_ui: 92 checks, 0 failed; `test_send_glue` test_send_glue: 4030 checks, 0 failed. The full host suite was not run (the merge check does).
+### Found on the way
+- The 30 places for messages under way are shared by all speeds. When all are full, the message whose last frame is oldest goes, whatever its speed: in a band that full a chosen speed's message can be pushed out by another speed's. Not changed.
+- With test.16's page and this firmware, a list of another speed with a frame in it makes that page forget the messages under way: a "?" may stay in one of several frames. A message of another speed that is given up on may come to the page without the list that ends it: the radio's own text stands, as before.
 
-## Not known until the radio runs it
-How long a whole decode takes there. To read, with JS8 Normal on 7.078 MHz for 10 minutes, all speeds on, then off: the longest slice (now 7.8 to 9.1 ms), free processor (now 88.4 %), slots read and lost for each speed (40 Normal, 60 Fast, 100 Turbo, 20 Slow, none lost), `cut` for each, and the cycles of the longest whole decode for each.
+## Tests on 3a2fa8a62 or cb0e32cba (between them only `test_send_glue.c`'s dial and the simulator's frames differ)
+- 3a2fa8a62, 0 failed in each: `test_send_glue` 4129 checks, `test_send_glue_rx` 1010 (it did not link on cb0e32cba), step back to this version 90 stores and 188 cut first saves. `stepb_t14` and `stepb_t15` were not run.
+- cb0e32cba, 0 failed in each: `test_js8_all` 4169, `test_js8_ui` 103, `test_js8_compose` 166073, `test_js8` 97670, `test_js8_state` 52, `test_js8run` 125, `test_send_glue_fdv` 4148, `test_settings` 6447713, `test_digsend` 4775, `test_uiapps` 68992, `test_usbkbd` 476, `test_pwrwords` 53, `test_acall_glue` 305; `test_js8_words`, `test_menuwalk` and `test_chanui_keyed` pass; 146 store ids, 0 problems.
+- cb0e32cba, web, 0 failed: js8 5, js8-dash 15, js8-joins 6, js8-words 8, settings 31, settings-table 4, oproto 23, pages 8, panel-keys 16, strip 24. `tools/swd/test_run.py -k diag`: 35 passed, run just before cb0e32cba on the same two files.
+- Broken copies of the glue, `test_send_glue` run on each: 7 of 8 caught (a new dial that drops nothing or leaves the slots held, TX taken for a new dial, empty lists sent, a message under the wrong speed, all joined as the chosen speed, given up on by the wrong speed's slots). Not caught: the reply check, above. A ninth did not build. ARM syntax check on 3a2fa8a62: 174 files, 0 errors, TX and receive-only.
+- **Not run:** panelsim (a merge check was running; its JS8 scenes, `setbeacon` and `setkoch` changed), the full host suite, the firmware build (queued), any radio.
 
-## Next (the first job stopped at its token budget)
-1. `pmr171_js8_glue.c`: `c.all` from a variable of its own; `join.sub` from `js8_list_sub` before each `js8_join_*` call; `late` and `late_slot` for each speed; `js8_station` from every speed, but `heard()`'s automatic reply only for the chosen one; a list for each other speed, pushed only when it holds a frame, with `slot_of_day` by its speed; JS8_MSG's submode from `m.sub`; `pmr171_js8diag` with the counts above (`tools/swd/run.py diag` reads it).
-2. `pmr171_js8_ui.c`: the lines of all speeds, each with its letter (`js8_rx.sub`); the strip keeps the chosen speed.
-3. `web/js8.js`: the joiner's `open`, `slot` and `at` for each speed (line 158), and the demo.
-4. The settings row, once it has an id (question 1). `test_send_glue`, `test_js8_ui` and the web tests for 1 to 4; `docs/protocol.md`; the changelog.
-5. `armsyn.sh`, then the line `fw js8-all-speeds test_js8_all` in the build queue. No firmware image was built; whether 4.8 KB more fits the flash is not known.
-
-## Questions for the owner
-1. A new row "Hear all JS8 speeds": may it take store id 501, on by default? (Recommended: yes. Until then it can't be switched on the radio.)
-2. Automatic replies only to calls heard on the chosen speed? (Recommended: yes; JS8Call answers those of other speeds too, on its own.)
+## What a radio run must read
+JS8 Normal on 7.078 MHz, TX lock on, 10 minutes with the row on, then 10 with it off; `run.py diag` at the end of each, and:
+1. The longest slice: 7.8 to 9.1 ms before (3.1 to 3.6 M cycles at 400 MHz). By speed too: `js8 Fast: ... longest slice`.
+2. The longest whole decode of each speed, never measured: Slow must stay under 3 s (1,200 M cycles), what the ring leaves it.
+3. Slots read in 10 minutes: 40 Normal, 60 Fast, 100 Turbo, 20 Slow, none lost, and how many cut short.
+4. Free processor (88.4 % with one speed) and main-loop passes a second (7,000 to 10,000).
+5. A turn of the dial right after :00 or :30: the list empties at once and nothing of the old frequency shows after it.
+6. The row off and on in mid-slot: the stations and the inbox stay, the next slots are read.
+7. test.16's page and the new one beside each other: every speed's messages, each named.
