@@ -335,6 +335,7 @@ test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_b
 	timeout 150 ./build/test_js8_ui
 	timeout 150 ./build/test_js8run
 	timeout 600 ./build/test_js8_state
+	timeout 900 ./build/test_js8_all
 	timeout 150 ./build/test_js8_compose
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
@@ -1008,6 +1009,10 @@ test: build/test_js8_words
 build/test_js8_state: $(ARN) js8/js8_modem.c js8/js8.h js8/js8_tables.h sbflip/sbflip.c $(JS8_TAB) test/test_js8_state.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -finstrument-functions -Iarena -Ijs8 -Isbflip -I$(FTL_DIR) $(filter-out js8/%,$(filter %.c %.o,$^)) -o $@ -lm
 test: build/test_js8_state
+# all speeds at once, from inside js8_modem.c too
+build/test_js8_all: $(ARN) js8/js8_modem.c js8/js8.h js8/js8_tables.h sbflip/sbflip.c $(JS8_TAB) test/test_js8_all.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -Iarena -Ijs8 -Isbflip -I$(FTL_DIR) $(filter-out js8/%,$(filter %.c %.o,$^)) -o $@ -lm
+test: build/test_js8_all
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
 # js8-keypad: messages written on the radio, every key in every state
