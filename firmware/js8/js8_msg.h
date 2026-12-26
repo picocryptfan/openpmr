@@ -106,10 +106,12 @@ struct js8_msg {
     uint16_t hz;
     int8_t snr;
     uint8_t at;                   /* where the command's own text starts */
+    uint8_t sub;                  /* enum js8_sub: the speed it was heard on, whose slots slot counts */
     int64_t slot;
 };
 struct js8_join {
-    uint8_t sub;                  /* enum js8_sub, for how near its frames are: set after the init (0 Normal) */
+    uint8_t sub;                  /* enum js8_sub, whose frames and slots the calls below mean: set after the init (0
+                                   * Normal), and before a call for another speed's. Messages of all share the places */
     char me[JS8_CALL_LEN];        /* our callsign, set after the init: when all is full, a message to us goes last */
     struct {
         bool used, first, dim;    /* first: its first frame was read; dim: not told apart from another any more, */

@@ -554,7 +554,7 @@ test('TX audio from USB, with VOX on or coming on in the same file: the computer
 test('every row of the table that speaks of sending or keying is sorted: by itself, or not', () => {
   // read one by one, 24 Dec 2026: none of these can start a transmission
   const NOT = ['Key labels', 'Key light', 'Meter', 'TX carrier colour', 'TX meter', 'Knobs follow TX', 'Key beep', 'Beep pitch', 'Volume', 'TX bass', 'TX treble',
-    'TX EQ 500 Hz', 'TX EQ 1 kHz', 'TX EQ 2 kHz', 'SAM fade leveler', 'Keyer mode', 'Sidetone level', 'Mode', 'JS8 INFO text', 'Koch trainer', 'CW on Mode', 'Digital on Mode',
+    'TX EQ 500 Hz', 'TX EQ 1 kHz', 'TX EQ 2 kHz', 'SAM fade leveler', 'Keyer mode', 'Sidetone level', 'Mode', 'JS8 INFO text', 'All JS8 speeds', 'Koch trainer', 'CW on Mode', 'Digital on Mode',
     'USB to the PC', 'Crypt', 'Key slot', 'Hop', 'Hop pattern', 'A-CALL delay', 'Broadcast FM', 'Screen sleep', 'TX compressor', 'CW speed', 'Keyer weight', 'Satellite tracking'];
   const kinds = new Set([1, 2, 3, 6]);
   const left = Table.rows.filter(r => kinds.has(r[2]) && !(r[3] & 2) && /transmit|\bsend|\bsent\b|\bTX\b|\bkey|\bPTT\b|repl(y|ies)|control at once/i.test(r[4] + ' ' + r[12]))

@@ -7,7 +7,9 @@
 struct stub_ts ts;
 struct stub_df df = { 7078000u };
 uint8_t pmr171_ft8_mode = JS8_MODE_FIRST;
-static struct js8_rx dec[2];
+static struct js8_rx dec[60];
+uint8_t pmr171_js8_all;
+static bool kept;             /* the frames of the list before are in the new one */
 static const char *named;     /* the text of every line, or NULL */
 static int ndec, reads;
 static uint32_t gen;
@@ -15,7 +17,13 @@ static mv_colours_t colours;
 static mv_layout_t layout;
 static char drawn[4000];
 
-const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *g) { *n = ndec; *g = gen; return ndec ? dec : NULL; }
+const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *g) {
+    static uint32_t made;
+    if (made != gen && !kept) for (int i = 0; i < 60; i++) snprintf(dec[i].text, sizeof dec[i].text, "%u.%d", (unsigned)(gen % 100000u), i);   /* each slot's frames are its own */
+    made = gen;
+    *n = ndec; *g = gen;
+    return ndec ? dec : NULL;
+}
 int Pmr171Js8_Line(int i, char *out, size_t n) { reads++; if (named) snprintf(out, n, "%s", named); else snprintf(out, n, "LINE %d OF %u", i, (unsigned)gen); return 0; }
 static struct js8_station *stp;
 const struct js8_station *Pmr171Js8_Station(uint32_t *m) { (void)m; return stp; }
@@ -125,6 +133,70 @@ static void test_info_and_long(void)
     on_air = 0;
     ndec = 0; gen++;
     named = NULL;
+    later();
+}
+/* js8-all-speeds: each row with its speed's letter; a frame's text read once, however often the list around it changes; a
+ * station of another speed told so where it is answered */
+static void test_speeds(void)
+{
+    static struct js8_station st;
+    ts.txrx_mode = TRX_MODE_RX;
+    ts.ptt_req = false;
+    on_air = 0;
+    cw = 8;                                  /* near the radio's own width: what is cut here is cut there */
+    pmr171_js8_all = 1;
+    strcpy(st.mycall, "Q9YOU");
+    strcpy(st.act[0].call, "Q2DEF"); st.act[0].snr = -12; st.act[0].last_ms = 5; st.act[0].sub = JS8_TURBO; strcpy(st.act[0].grid, "FN42");
+    strcpy(st.act[1].call, "Q1ABC"); st.act[1].last_ms = 9; st.act[1].sub = JS8_NORMAL;
+    st.nact = 2;
+    stp = &st;
+    named = "Q2DEF: @ALLCALL HELLO";
+    ndec = 4; gen++;
+    for (int i = 0; i < 4; i++) dec[i].sub = (uint8_t)i;
+    pmr171_text_lost = 0;
+    later();
+    CHECK(reads == 4 && SEEN("N|  0    0 Q2") && SEEN("F|  0    0 Q2") && SEEN("T|  0    0 Q2") && SEEN("S|  0    0 Q2") && pmr171_text_lost == 0, "a letter a row, %d read: '%s'", reads, drawn);
+    kept = true;                             /* Turbo's next slot: a frame more, the others as they were, one gone */
+    dec[2] = dec[3]; dec[3] = (struct js8_rx){ .text = "NEW", .sub = JS8_TURBO };
+    gen++;
+    later();
+    CHECK(reads == 1, "one new frame: %d read", reads);
+    ndec = 60;
+    for (int i = 0; i < 60; i++) { snprintf(dec[i].text, sizeof dec[i].text, "F%d", i); dec[i].sub = i < 30 ? 0 : 1; }
+    gen++;
+    later();
+    CHECK(reads == 60 && Pmr171Js8Ui_Lines() == 60, "a full list: %d read, %u lines", reads, Pmr171Js8Ui_Lines());
+    memmove(dec, dec + 30, 30 * sizeof dec[0]);
+    ndec = 30; gen++;
+    later();
+    CHECK(reads == 0 && Pmr171Js8Ui_Lines() == 30, "half of it left: %d read, %u lines", reads, Pmr171Js8Ui_Lines());
+    kept = false;
+    /* the row picked is Fast's, Normal is chosen */
+    ndec = 1; dec[0].sub = JS8_FAST; gen++;
+    later();
+    (void)press(UK_ENC, false, 0);
+    CHECK(SEEN("Q2DEF      -12 dB FN42 T|") && SEEN("Q1ABC        0 dB |") && !SEEN("Heard "), "who: '%s'", drawn);
+    (void)press(UK_ENC, false, 0);
+    CHECK(SEEN("Heard Fast, goes Normal|"), "writing: '%s'", drawn);
+    (void)press(UK_MENU, false, 0);
+    CHECK(SEEN("Heard Fast, goes Normal|") && SEEN("HEARING"), "the ready answers: '%s'", drawn);
+    pmr171_text_lost = 0;
+    refuse = NULL;
+    const int s0 = sends;
+    (void)press(UK_ENC, false, 0);
+    CHECK(sends == s0 + 1 && !k_msg && !SEEN("?"), "it goes, and nothing is asked: '%s'", k_msg ? k_msg : "-");
+    ndec = 1; dec[0].sub = JS8_NORMAL; gen++;
+    later();
+    (void)press(UK_MENU, false, 0);
+    CHECK(!SEEN("Heard "), "heard on the chosen speed: nothing said: '%s'", drawn);
+    (void)press(UK_ENC, true, 0);
+    (void)press(UK_ENC, true, 0);
+    CHECK(pmr171_text_lost == 0, "%u texts cut", pmr171_text_lost);
+    pmr171_js8_all = 0;
+    ndec = 1; gen++;
+    clear(); later();
+    CHECK(!SEEN("N|"), "one speed alone: no letter: '%s'", drawn);
+    cw = 6; ndec = 0; gen++; named = NULL; stp = NULL; sends = 0; memset(dec, 0, sizeof dec);
     later();
 }
 /* js8-keypad: a message written on the radio, from the decode picked to its end */
@@ -364,6 +436,7 @@ static void test_staged(void)
 int main(void)
 {
     test_staged();
+    test_speeds();
     test_write();
     test_info_and_long();
     wr.ready = 0;

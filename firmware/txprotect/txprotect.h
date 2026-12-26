@@ -400,7 +400,8 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
  * level can't be used (not read, out of range, or from before 1-25 steps), not because the user set it. */
 _Bool         txpr_power_safe(uint8_t level, uint8_t done, int steps);
 /* fix-364c: a stored row (id, its range lo to hi) lost: its read failed (st not 0) in a store last saved by a build that
- * has the row (saved_n, that build's count of ids), or it read out of range. A store from before the row: 0, an upgrade. */
+ * has the row (saved_n, that build's count of ids), or it read out of range. A store from before the row: 0, an upgrade.
+ * Only for rows test.14 has: the count stays test.14's (PMR171_STORE_COUNT, which says what a newer row needs). */
 _Bool         txpr_row_lost(uint16_t saved_n, uint16_t id, uint16_t st, uint16_t v, uint16_t lo, uint16_t hi);
 /* tx-review-5 finding 5. steps: the power levels table is the steps one. In steps the TX level is held
  * to 0..TXPR_POWER_STEPS-1 (steps 25..1): above it (a store's 25) is step 1. */

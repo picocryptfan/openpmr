@@ -43,6 +43,7 @@
 #include "cw_decoder.h"   /* cw_decoder_config */
 #include "pmr171_ft8_glue.h"   /* pmr171_ft8_mode, _wd */
 void Pmr171Js8_InfoText(char *buf, size_t n);   /* pmr171_js8_glue.h, which takes <stdbool.h>: this file has UHSDR's bool */
+extern uint8_t pmr171_js8_all;                  /* its too: hear all JS8 speeds */
 int  Pmr171Js8_SetInfo(const char *t);
 #include "pmr171_fdv.h"   /* FreeDV's panel controls: the table's FreeDV rows */
 #include "pmr171_olivia_glue.h"
@@ -633,6 +634,7 @@ static int32_t row_get(void *ctx, unsigned row)
 #endif
     case ST_R_FT8:           return pmr171_ft8_mode;
     case ST_R_FT8_WD:        return pmr171_ft8_wd;
+    case ST_R_JS8_ALL:       return pmr171_js8_all;       /* js8-all-speeds */
     case ST_R_OLIVIA_PAIR:   return pmr171_olivia_pair;
     case ST_R_OLIVIA_CENTRE: return pmr171_olivia_centre;
     case ST_R_DECODER:       return pmr171_decoder;
@@ -908,6 +910,7 @@ static int row_set(void *ctx, unsigned row, int32_t v)
         { const unsigned was = Pmr171ModeKey_Now(); pmr171_ft8_mode = (uint8_t)v; Pmr171ModeKey_DecSide(was); }
         break;
     case ST_R_FT8_WD:        pmr171_ft8_wd = (uint8_t)v; break;          /* a TX row */
+    case ST_R_JS8_ALL:       pmr171_js8_all = v != 0; break;             /* js8-all-speeds: JS8 starts its decoder anew at its next pass in RX */
     case ST_R_OLIVIA_PAIR:   pmr171_olivia_pair = (uint8_t)v; break;     /* a TX row */
     case ST_R_OLIVIA_CENTRE: pmr171_olivia_centre = (uint16_t)v; break;  /* a TX row */
     case ST_R_DECODER:   /* as ST_R_FT8: no new decoder while keyed or tuning; off goes through */

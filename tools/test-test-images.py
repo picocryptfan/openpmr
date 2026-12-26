@@ -50,6 +50,14 @@ sys.path.insert(0, os.path.join(ROOT, "pmr171"))
 from pmr171 import fwupdate   # noqa: E402
 check([(a.decode(), b) for a, b in fwupdate.TEST_IMAGES] == rows, "pmr171/pmr171/fwupdate.py's copy")
 
+# the app's packages are built in a container that holds only what this script gives it: every file the app's own code takes in
+build = read("tools/build-app-portable.sh")
+taken = {os.path.normpath(os.path.join("app/src", x)) for f in sorted(os.listdir(os.path.join(ROOT, "app/src"))) if f.endswith(".rs") and not f.endswith("_tests.rs")
+         for x in re.findall(r'include_(?:str|bytes)!\("([^"]+)"\)', read("app/src/" + f))}
+check("tools/test-images.txt" in taken, "the app takes the list in when it is built")
+for x in sorted(taken):
+    check(x.startswith(("app/", "web/")) or "$ROOT/%s:/src/%s:ro" % (x, x) in build, "the packages' build has %s" % x)
+
 r = subprocess.run([os.path.join(ROOT, "tools/test-images-refused.sh")], capture_output=True, text=True, stdin=subprocess.DEVNULL,
                    env=dict(os.environ, PY=sys.executable), timeout=300)
 print(r.stdout.strip()[-1500:])

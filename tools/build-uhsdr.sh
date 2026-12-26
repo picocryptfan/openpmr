@@ -184,16 +184,20 @@ boolorder() {  # uhsdr_types.h must stop a PMR-171 file that brings <stdbool.h> 
 ft817guard() {  # ft817guard [object]: the shipped FT-817 CAT driver has the EEPROM write guard (ft817-ee-guard)
   # pmr171_ft817.c holds cat_driver.c: with PMR171_BOARD and PMR171_CAT its 0xBC case calls Pmr171Cat_EeWrite, without
   # them the raw ConfigStorage_WriteVariable or nothing. nm -u on the object (an LTO object: nm lists its references)
-  # must name the store's read, so nm sees the driver's store calls, and the guard, and not the write. Before the clean.
+  # must name the read of the value in use, so nm sees the driver's store calls, and the guard, and not the raw write or
+  # the raw read, which could send a value kept for a later version (later-store). Before the clean.
   local o=${1:-$SRC/drivers/pmr171/pmr171_ft817.o} u n
   u=$(${PMR171_CHECK_NM:-arm-none-eabi-nm} -u "$o" 2>&1) || { echo "ft817 write guard check FAIL: nm failed on $o"; return 1; }
-  for n in ConfigStorage_ReadVariable Pmr171Cat_EeWrite; do
+  for n in UiConfiguration_ReadInUse Pmr171Cat_EeWrite; do
     grep -qw "$n" <<<"$u" || { echo "ft817 write guard check FAIL: $(basename "$o") doesn't name $n"; return 1; }
   done
   if grep -qw ConfigStorage_WriteVariable <<<"$u"; then
     echo "ft817 write guard check FAIL: $(basename "$o") calls ConfigStorage_WriteVariable (the CAT store write is unguarded)"; return 1
   fi
-  echo "ft817 write guard check ok: $(basename "$o") calls Pmr171Cat_EeWrite, never ConfigStorage_WriteVariable"
+  if grep -qw ConfigStorage_ReadVariable <<<"$u"; then
+    echo "ft817 write guard check FAIL: $(basename "$o") calls ConfigStorage_ReadVariable (a value kept for a later version could be sent)"; return 1
+  fi
+  echo "ft817 write guard check ok: $(basename "$o") calls Pmr171Cat_EeWrite and UiConfiguration_ReadInUse, never the raw store"
 }
 
 ft817neg() {  # the check above must fail an object built without either flag, or with neither store call seen
@@ -208,10 +212,14 @@ ft817neg() {  # the check above must fail an object built without either flag, o
   if ft817guard "$o" > "$r" || ! grep -q 'calls ConfigStorage_WriteVariable' "$r"; then
     echo "ft817 write guard negative test FAIL: a raw write beside the guard passes"; return 1
   fi
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 -DGUARD -DREAD -DRAWREAD -c "$ROOT/tools/ft817-negtest/writer.c" -o "$o"
+  if ft817guard "$o" > "$r" || ! grep -q 'calls ConfigStorage_ReadVariable' "$r"; then
+    echo "ft817 write guard negative test FAIL: a raw read beside the guard passes"; return 1
+  fi
   if PMR171_CHECK_NM=false ft817guard "$o" > "$r"; then
     echo "ft817 write guard negative test FAIL: it passes when nm fails"; return 1
   fi
-  echo "ft817 write guard negative test ok: fails without the guard, with the raw write, and when nm fails"
+  echo "ft817 write guard negative test ok: fails without the guard, with the raw write or read, and when nm fails"
 }
 
 boolscan() {  # boolscan <configflags>: no PMR-171 file reads a UHSDR header after <stdbool.h> (gcc -H), and its negative case

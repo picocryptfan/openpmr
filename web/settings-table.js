@@ -152,6 +152,7 @@
     [17045,53253,1,1,"WeFax IOC",0,1,1,1,"","",["576","288"],"Weather fax index of cooperation: 576 for most charts, or 288, as the schedule lists.",0],
     [16909,53253,6,3,"FT8 station",0,16,1,1,"","none",null,"Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes.",0],
     [17381,53253,6,1,"JS8 INFO text",0,30,1,1,"","factory",null,"What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR.",0],
+    [16885,53253,3,1,"All JS8 speeds",0,1,1,1,"","",["off","on"],"On: JS8 hears Normal, Fast, Turbo and Slow at once and sends on the speed picked. Off: that one alone.",0],
     [4127,53253,3,3,"CW beacon",0,1,1,1,"","",["off","on"],"On sends the station call as a QRSS or DFCW beacon, in the mode below, until turned off. It transmits.",0],
     [17046,53253,1,3,"Beacon mode",0,2,1,1,"","",["off","QRSS","DFCW"],"QRSS: slow CW. DFCW: dots and dashes on two tones. Off: the beacon will not start.",0],
     [17047,53253,2,3,"Beacon dot length",1,120,1,1," s","",null,"The beacon's dot length in seconds, 1 to 120.",0],

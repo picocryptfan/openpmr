@@ -42,7 +42,7 @@ struct js8c {
     uint8_t back;                            /* the page under the offset's */
     bool hz_set;                             /* the operator's own offset: kept, whoever is heard there */
     uint16_t hz;                             /* the audio offset it goes out at */
-    struct js8_heard row;                    /* the station of the decode it was opened on: call and snr; "" none */
+    struct js8_heard row;                    /* the station of the decode it was opened on: call, snr, and sub (the glue's; js8c_open puts in->sub); "" none */
     int8_t frames;                           /* the message's: 0 not counted yet, -1 it doesn't build */
     uint8_t dirty;                           /* the count is owed */
     uint32_t dirty_ms;
@@ -69,6 +69,9 @@ bool js8c_tick(struct js8c *c, const struct js8c_in *in);
 uint8_t js8c_text(const struct js8c *c, const struct js8c_in *in, char *out, size_t n, const char **why);
 /* what js8c_text puts in front of a free text so our callsign goes with it, "" when it does anyway */
 void js8c_front(const struct js8c *c, const struct js8c_in *in, char out[JS8_CALL_LEN + 4]);
+/* the speed (enum js8_sub) the station it goes to was heard on: on the decode it was opened on, else last; in->sub, the
+ * one it goes out on, for CQ, HB, a group, free text or one not heard */
+uint8_t js8c_speed(const struct js8c *c, const struct js8c_in *in);
 /* who was heard where a message at hz would go, a callsign or "a station"; NULL nobody */
 const char *js8c_near(const struct js8c_in *in, uint16_t hz);
 /* the message went out whole: its draft goes */
