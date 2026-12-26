@@ -50,26 +50,50 @@ static void ticks(unsigned n) { while (n--) tick(); }
 static void key(void);
 static void unkey_release(void);
 
-/* vu-join: a result of a forward detector still settling is none for the watt limit; the SWR trip takes it as ever */
+/* vu-join: a result of a forward detector still settling counts for the watt limit only where it is over with the most it
+ * reads too high taken off, and for the SWR trip only where it is over: under, it takes nothing off either */
+static unsigned early_run(float w, float swr, unsigned on, unsigned off, unsigned keyups)
+{
+    for (unsigned k = 0; k < keyups; k++) {
+        in.keyed = in.key_req = 1;
+        for (unsigned t = 0; t < on; t++) {       /* 10 ms a tick, a result every 5: the first 25 ticks read x1.5 */
+            const _Bool e = t < 25u;
+            in.fwd_w = e ? w * 1.5f : w, in.swr = swr, in.watt_early = e, in.swr_new = t % 5u == 4u;
+            tick();
+            in.swr_new = 0;
+            if (p.latch != TXPR_OK) return k + 1u;
+        }
+        in.keyed = in.key_req = 0, in.watt_early = 0;
+        ticks(off);
+    }
+    return 0;
+}
 static void test_watt_early(void)
 {
-    for (unsigned c = 0; c < 3; c++) {
-        fresh();
-        swr_auto = 0;
-        in.watt_w = 5;
-        tick();
-        key();
-        in.fwd_w = 15.0f, in.swr = c == 2 ? 9.0f : 1.0f, in.watt_early = c != 0;
-        unsigned n = 0;
-        while (n < 200u && p.latch == TXPR_OK) { in.swr_new = n % 5u == 4u; tick(); in.swr_new = 0; n++; }
-        CHECK(c == 1 ? n == 200u && p.watt_dose_ms == 0.0f && p.watt_count == 0u : n < 200u && p.latch == (c == 0 ? TXPR_WATT_HIGH : TXPR_VSWR_HIGH),
-              "case %u: %u ticks, reason %d, watt time %f", c, n, (int)p.latch, (double)p.watt_dose_ms);
-        if (c == 1) {   /* settled: the same reading counts from here, not from the key-up */
-            in.watt_early = 0;
-            for (n = 0; n < 200u && p.latch == TXPR_OK; n++) { in.swr_new = n % 5u == 4u; tick(); in.swr_new = 0; }
-            CHECK(n > 5u && n < 200u && p.latch == TXPR_WATT_HIGH, "settled: tripped after %u ticks", n);
-        }
+    static const struct { unsigned on, off; } t[] = { { 24, 5 }, { 25, 30 }, { 30, 30 }, { 40, 100 }, { 60, 30 } };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {     /* 10.6 W on 2 m, over the 6 W cap: tripped, however short the key-ups */
+        fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; tick();
+        unsigned n = early_run(10.6f, 1.0f, t[i].on, t[i].off, 400);
+        CHECK(n >= 1u && n <= 6u && p.latch == TXPR_WATT_HIGH, "10.6 W, %u ms on, %u off: key-up %u, reason %d", t[i].on * 10u, t[i].off * 10u, n, (int)p.latch);
+        fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; tick();
+        n = early_run(5.0f, 1.0f, t[i].on, t[i].off, 400);
+        CHECK(n == 0u && p.watt_dose_ms == 0.0f, "5 W, %u ms on, %u off: tripped at key-up %u", t[i].on * 10u, t[i].off * 10u, n);
     }
+    for (unsigned c = 0; c < 2; c++) {      /* time over already counted: an early result that is under takes none of it off */
+        fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; in.swr_threshold = 2; tick(); key(); tick();
+        p.watt_dose_ms = p.swr_dose_ms = 100.0f, p.watt_dose_n = p.swr_dose_n = 1u, p.watt_count = p.swr_count = 1u;
+        in.fwd_w = 9.0f, in.swr = 1.8f, in.swr_fwd_w = 9.0f, in.watt_early = c == 0;
+        if (c) in.fwd_w = in.swr_fwd_w = 5.0f;
+        in.swr_new = 1; tick(); in.swr_new = 0;
+        CHECK(c == 0 ? p.watt_dose_ms == 100.0f && p.swr_dose_ms == 100.0f && p.watt_count == 1u && p.swr_count == 1u
+                     : p.watt_dose_ms < 100.0f && p.swr_dose_ms < 100.0f && p.watt_count == 0u && p.swr_count == 0u,
+              "settled %u: watt time %f, SWR time %f", c, (double)p.watt_dose_ms, (double)p.swr_dose_ms);
+    }
+    fresh(); swr_auto = 0; tick(); key();   /* over the SWR limit while settling: over */
+    in.fwd_w = 5.0f, in.swr = 9.0f, in.watt_early = 1;
+    unsigned n = 0;
+    while (n < 200u && p.latch == TXPR_OK) { in.swr_new = n % 5u == 4u; tick(); in.swr_new = 0; n++; }
+    CHECK(n < 200u && p.latch == TXPR_VSWR_HIGH, "SWR 9 while settling: %u ticks, reason %d", n, (int)p.latch);
 }
 
 static void test_temp(void)

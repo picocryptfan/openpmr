@@ -955,7 +955,7 @@ static void vu_low_power_test(const meters_vu_t *v7)
         (void)vu_next(62, 62);      /* the rise */
         for (unsigned i = 0; i < 200; i++) {
             const float s = vu_next(f, noise[i % 10u]);
-            CHECK(s == 1.0f && lp.trip_swr_live == p[k].live, "%f W, good load, result %u: SWR %f, live %d", (double)p[k].w, i, (double)s, lp.trip_swr_live);
+            CHECK(s == 1.0f && lp.trip_swr_live == (p[k].live && i >= METERS_VU_REV_FIRST - 1u) && lp.pwr.swr_none == (i < METERS_VU_REV_FIRST - 1u), "%f W, good load, result %u: SWR %f, live %d", (double)p[k].w, i, (double)s, lp.trip_swr_live);
             CHECK(lp.pwr.rev_count >= (float)noise[i % 10u] - 0.01f && lp.pwr.rev_count <= noise[i % 10u] + 1.0f, "the record's count %f", (double)lp.pwr.rev_count);
         }
         /* 3:1: a quarter of it back */
@@ -964,7 +964,7 @@ static void vu_low_power_test(const meters_vu_t *v7)
             meters_key(&lp, true);
             for (unsigned i = 0; i < 40; i++) {
                 const float r = 60.0f + 7.5f * p[k].w, s = vu_next(f, dip && i % 4u == 3u ? r - 2.0f : dip ? r + 0.75f : r);
-                CHECK(s > 2.55f && lp.trip_swr_live, "%f W at 3:1, result %u, dips %u: SWR %f", (double)p[k].w, i, dip, (double)s);
+                CHECK(s > 2.55f && lp.trip_swr_live == (r >= METERS_VU_REV_SURE || i >= METERS_VU_REV_FIRST - 1u), "%f W at 3:1, result %u, dips %u: SWR %f", (double)p[k].w, i, dip, (double)s);
             }
         }
         /* it starts in the middle of a key-up: read within 8 results */
@@ -981,6 +981,46 @@ static void vu_low_power_test(const meters_vu_t *v7)
         CHECK(fabsf(least - p[k].reads) < 0.15f, "%f W: the least SWR read %f", (double)p[k].w, (double)least);
         CHECK(vu_next(f, 60.0f + 30.0f * p[k].w * 0.9f) > 9.0f, "%f W: nine tenths back", (double)p[k].w);
     }
+}
+
+/* vu-join: a noisy first result into a good load: not shown, not kept in the key-up's record; the trip still gets it.  From
+ * METERS_VU_REV_SURE up nothing waits, and a settling detector (vu_early) gives neither, whatever reflected reads */
+static void vu_first_test(const meters_vu_t *v7)
+{
+    static const float w[2] = { 2.1f, 1.4f };
+    const meters_drive_t d = { .step = 1u };
+    for (unsigned k = 0; k < 4; k++) {
+        const uint16_t f = (uint16_t)(60.0f + 30.0f * w[k & 1u]);
+        meters_txlast_t rec = { 0 };
+        meters_init(&lp, METERS_PMR171, METERS_ANY_VARIANT);
+        lp.vu = true, lp.vu_row = v7;
+        meters_key(&lp, true);
+        meters_txlast_key(&rec, true, 0, 446000000u, 25);
+        for (unsigned i = 0; i < 12u; i++) {
+            const float s = vu_next(f, k >= 2u ? 90.0f : i == 0u ? 67.0f : 62.0f);
+            meters_txlast_reading(&rec, &lp.pwr, &d);
+            if (k >= 2u) {
+                CHECK(s > 2.0f && lp.trip_swr_live && !lp.pwr.swr_none && rec.swr_x100 > 200u, "reflected 90, result %u: SWR %f, record %u", i, (double)s, (unsigned)rec.swr_x100);
+                continue;
+            }
+            CHECK(i != 0u || s > 2.0f, "%f W: the trip's first result %f", (double)w[k], (double)s);
+            CHECK(lp.pwr.swr == 1.0f && rec.swr_x100 == (i < 3u ? 0u : 100u) && !(lp.trip_swr_live && i < 3u),
+                  "%f W, result %u: shown %f, record %u", (double)w[k], i, (double)lp.pwr.swr, (unsigned)rec.swr_x100);
+        }
+    }
+    meters_txlast_t rec = { 0 };
+    meters_key(&lp, false);
+    meters_key(&lp, true);
+    meters_txlast_key(&rec, true, 0, 446000000u, 25);
+    for (unsigned i = 0; i < 12u; i++) {
+        lp.vu_early = i < 6u;
+        const float s = vu_next(120, 90);
+        meters_txlast_reading(&rec, &lp.pwr, &d);
+        CHECK(s > 2.0f && lp.trip_swr_live == (i >= 6u) && (rec.swr_x100 > 200u) == (i >= 6u), "settling %d: live %d, record %u", i < 6u, lp.trip_swr_live, (unsigned)rec.swr_x100);
+    }
+    lp.vu = false, lp.vu_row = NULL;    /* back on HF: nothing left over */
+    (void)vu_next(1200, 60);
+    CHECK(!lp.pwr.swr_none, "HF after V/UHF");
 }
 
 static void vu_rows_test(void)
@@ -1004,6 +1044,9 @@ static void vu_rows_test(void)
         vu_feed(&m, meters_vu_band(METERS_PMR171, 2u, read[i].hz), read[i].count, 62, 20);
         CHECK(fabsf(m.pwr.fwd_w / read[i].w - 1.0f) < 0.03f && m.trip_fwd_w == m.pwr.fwd_w && m.pwr.shown_w == m.pwr.fwd_w
               && m.trip_fwd_x1_w == m.pwr.fwd_w, "count %u: %f W for %f", read[i].count, (double)m.pwr.fwd_w, (double)read[i].w);
+        CHECK(!m.trip_swr_live && m.trip_swr == 1.0f, "count %u: one result shows no SWR yet", read[i].count);
+        for (unsigned j = 0; j < (METERS_VU_REV_FIRST - 1u) * METERS_PWR_SAMPLES; j++)
+            meters_feed_pwr_trip(&m, read[i].count, 62, 100, 100, 20, 20);
         CHECK(m.trip_swr_live && m.trip_swr == 1.0f, "count %u: SWR %f", read[i].count, (double)m.trip_swr);
     }
     /* the false SWR: reflected at its rest reads as a mismatch at some forward counts on the stock's path, at any trim,
@@ -1035,6 +1078,7 @@ static void vu_rows_test(void)
     CHECK(m.trip_swr == m.b->swr_max && m.pwr.swr_fault, "reflected with no forward: %f", (double)m.trip_swr);
     vu_feed(&m, v7, 62, 62, 100);
     CHECK(m.pwr.fwd_w < 0.1f && !m.trip_swr_live && m.trip_swr == 1.0f, "at rest");
+    vu_first_test(v7);
     vu_low_power_test(v7);
     vu_feed(&m, v7, 62, 62, 100);
     m.vu = false;       /* HF never takes the row */

@@ -690,8 +690,8 @@ static void t_vu_rows(void)
     meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
 }
 
-/* vu-join: 146.520 MHz as the bench read it: about 15 W from the first result, 10.4 W once settled.  A 12 W limit takes nothing
- * from the first 200 ms, and trips on the same reading right after; on 70 cm, and for the SWR, nothing waits */
+/* vu-join: 146.520 MHz as the bench read it: about 15 W from the first result, 10.4 W once settled.  The first
+ * 250 ms are marked as settling, and give no SWR to show or keep; on 70 cm nothing waits */
 static void t_vu_settle(void)
 {
     const uint32_t was = dial_hz;
@@ -705,15 +705,19 @@ static void t_vu_settle(void)
         ts.txrx_mode = TRX_MODE_TX;
         Pmr171TxProtect_DriveOn();
         const uint32_t t0 = now_ms;
-        set_pwr(850, 62);
+        meters_txlast_key(&pmr171_txlast, true, t0, dial_hz, 25);
+        set_pwr(850, 260);
         unsigned early = 0, late = 0, wrong = 0;
         while (now_ms - t0 < 600u) {
             now_ms += 2u;
             if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
             if (watt_early) early++; else late++;
-            wrong += watt_early != (c == 0 && now_ms - t0 < 200u + 2u * METERS_PWR_SAMPLES);
+            wrong += watt_early != (c == 0 && now_ms - t0 < 250u + 2u * METERS_PWR_SAMPLES);
+            wrong += watt_early && (Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 != 0u || swrm.vswr != 1.0f);
+            if (!watt_early) wrong += !Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 < 200u;
         }
         CHECK(late > 0u && wrong <= 1u && (c ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
+        meters_txlast_key(&pmr171_txlast, false, now_ms, dial_hz, 25);
         ts.txrx_mode = TRX_MODE_RX;
         set_pwr(60, 62);
         (void)updates(2 * METERS_PWR_SAMPLES);
@@ -734,14 +738,14 @@ static void t_vu_settle(void)
         set_pwr(850, 62);
         while (now_ms - t0 < 600u) {
             now_ms += 2u;
-            if (now_ms - t0 == 200u) set_pwr(590, 62);
+            if (now_ms - t0 == 250u) set_pwr(590, 62);
             if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
             results++;
-            if (now_ms - t0 < 200u) n_early++;
+            if (now_ms - t0 < 250u) n_early++;
             if (drive_n && !first) first = now_ms - t0;
         }
         if (waits)
-            CHECK(n_early > 0u && drive_n < results && drive_most < 11.0f && first >= 200u && first < 200u + 4u * METERS_PWR_SAMPLES,
+            CHECK(n_early > 0u && drive_n < results && drive_most < 11.0f && first >= 250u && first < 250u + 4u * METERS_PWR_SAMPLES,
                   "%u Hz: %u of %u results to the drive rule, the first at %u ms, the most %.1f W", (unsigned)dial_hz, drive_n, results, first, (double)drive_most);
         else
             CHECK(drive_n == results && first < 200u, "%u Hz: %u of %u results to the drive rule, the first at %u ms", (unsigned)dial_hz, drive_n, results, first);

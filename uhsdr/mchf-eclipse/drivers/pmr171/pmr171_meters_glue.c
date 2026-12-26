@@ -208,10 +208,11 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     const txpr_board_t *tpb = txpr_board(pmr171_rfpath_model, TXPR_ANY_VARIANT);
     m->vu = !tpb || tx_hz >= tpb->vu_from_hz;
     m->vu_row = m->vu ? vu_row(tx_hz) : NULL;   /* vu-drive: NULL keeps the stock's path, whose limit reads as over */
-    /* vu-join: 2 m's forward detector reads about half as much again for the first 200 ms: no reading for the watt limit,
-     * nor for the drive rule, which would drop to its lowest level and stay there */
+    /* vu-join: 2 m's forward detector reads about half as much again at first (settle_ms): no SWR to show or keep, no
+     * reading for the drive rule, which would drop to its lowest level and stay there, and the watt limit takes that off it */
     static uint8_t early;
     early |= ts.txrx_mode == TRX_MODE_TX && m->vu_row != NULL && HAL_GetTick() - Pmr171TxProtect_DriveMs() < m->vu_row->settle_ms;
+    m->vu_early = early != 0;
     if (!meters_feed_pwr_trip(m, fwd, rev, swrm.sensor_null, coupling, trim, trim_other))
         return false;
     Pmr171TxProtect_WattEarly(early);
