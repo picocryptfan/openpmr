@@ -22,6 +22,7 @@
 #include "audio_driver.h"
 #include "radio_management.h"
 #include "config_storage.h"
+#include "ui_configuration.h"   // later-store: UiConfiguration_ReadInUse
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_pttstop_glue.h"
