@@ -65,6 +65,7 @@ static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
+static _Bool watt_early;   /* vu-join: 2 m's first 200 ms; not on HF */
 static int cat_ptt, beacon_on, cwtext_on, olivia_on, hell_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
 static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
