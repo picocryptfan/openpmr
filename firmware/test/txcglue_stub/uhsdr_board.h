@@ -11,6 +11,7 @@ typedef struct {
     uint32_t cw_sidetone_freq;
     uint32_t flags1, flags2;
     int32_t  iq_freq_mode;
+    float    tx_power_factor;   /* vu-2m-drive */
     uint8_t  ptt_req, tx_stop_req, cw_text_entry, cw_keyer_mode;     /* spur-guard: test_spur's requests */
     const struct stub_band { uint8_t band_mode; } *band;
 } stub_ts_t;
@@ -32,4 +33,5 @@ extern volatile uint8_t pmr171_own_src;   /* own-source: RadioManagement_SwitchT
 #define DEMOD_DIGI 6
 #define FLAGS2_FM_MODE_DEVIATION_5KHZ 0x02u
 void HAL_Delay(uint32_t ms);
+uint32_t HAL_GetTick(void);
 #endif

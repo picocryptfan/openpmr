@@ -46,6 +46,9 @@ int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM on the direct path, the power loop;
                                                                 * pwr-watts-up-2: fit_w meter-fit's watts at x1, read with power in watts */
 int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
+/* vu-2m-drive: the I/Q factor on a V/UHF band that keys by the IF path (txc_vu_path): keyed, what its rule has it at; else where
+ * a key-up at hz starts.  0: hz isn't on such a band; -1: its row waits on the bench, no drive; 1: *pf */
+int      Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
 float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
