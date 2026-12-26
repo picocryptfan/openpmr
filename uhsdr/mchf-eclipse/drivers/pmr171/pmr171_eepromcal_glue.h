@@ -202,6 +202,7 @@ float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float k
 /* window-guard (drivewin.h): a supply read, keyed (10 mV): the factor to use instead of now, the one in use */
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now);
 uint8_t Pmr171EepromCal_WindowStep(uint8_t step);   /* the step in effect for step on the TX dial, for the screen */
+int Pmr171EepromCal_WindowOn(void);     /* ten-window: 1 where the guard has a row for what the next key-up sends, XIT and split in it */
 uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz);   /* stock-cpl: the meter's factor at tx_hz, the chip's (50-150) or the default */
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the chip gave the frequency's coupling factor at start-up (none from 60 MHz) */
 int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.1 ppm) loaded, in range */

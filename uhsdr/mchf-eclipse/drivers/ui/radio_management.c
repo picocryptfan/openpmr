@@ -354,6 +354,7 @@ static const power_level_desc_t pmr171_step_levels[PMR171_POWER_STEPS] =
 };
 #undef PS_
 static const pa_power_levels_info_t pmr171_step_levelsInfo = { .levels = pmr171_step_levels, .count = PMR171_POWER_STEPS };
+static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
 static uint8_t pmr171_step_now;   /* the step in effect from the last RadioManagement_SetPowerLevel, 0 none */
 static uint8_t pmr171_cap_now;    /* review-66 finding 1: a lower step asked for with it, 0 none (Pmr171EepromCal_TxFactor) */
 
@@ -609,7 +610,9 @@ static bool RadioManagement_SetBandPowerFactor(const BandInfo* band, int32_t pow
      * and the key-up is refused (Pmr171TxSwitch_KeyUpRefused). Other models and VHF/UHF: UHSDR's below. */
     {
         float hf_pf = 0;
-        const int hf = Pmr171EepromCal_TxFactor(RadioManagement_GetTXDialFrequency(), pmr171_step_now, pmr171_cap_now, &hf_pf);   /* power-steps; pwr-watts */
+        /* ten-window: the key-up's own call, made before ts.txrx_mode turns TX, by what goes out: in split the TX VFO's dial has no XIT yet */
+        const uint32_t out_hz = radioManagement_SwitchTxRx_running ? df.tune_new : RadioManagement_GetTXDialFrequency();
+        const int hf = Pmr171EepromCal_TxFactor(out_hz, pmr171_step_now, pmr171_cap_now, &hf_pf);   /* power-steps; pwr-watts */
         if (hf != 0)
         {
             const float32_t old_pf = ts.tx_power_factor;
@@ -743,7 +746,6 @@ bool RadioManagement_UsesTxSidetone()
 }
 
 #ifdef PMR171_BOARD
-static __IO bool radioManagement_SwitchTxRx_running; // band-drive: for RadioManagement_SetPowerLevel; defined below
 #endif
 
 /* tuner-floor: the step in use for a kept step set (ts.power_level's: the user's, a channel's, the store's), the one
@@ -919,7 +921,7 @@ bool RadioManagement_SetPowerLevel(const BandInfo* band, power_level_t power_lev
 }
 
 #ifdef PMR171_BOARD
-/* window-guard: on 17 and 12 m a steady carrier starts at a drive window's lower edge (firmware/wattset/drivewin.h). When the
+/* window-guard: on 17 and 12 m, and on 10 m over 29.0 MHz, a steady carrier starts at a drive window's lower edge (firmware/wattset/drivewin.h). When the
  * supply read in this key-up clears the window, what the guard took off comes back, 2 % of drive a read; when it falls again,
  * the edge, at once and to the unkey */
 void RadioManagement_WindowDrive(uint32_t v10mv)
