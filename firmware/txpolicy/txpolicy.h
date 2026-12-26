@@ -46,7 +46,10 @@ typedef enum {
     TXP_REFUSED_BOARD_UNKNOWN,  /* a board the image does not know (rfp_board)  */
     TXP_REFUSED_NO_CALIB,       /* no calibration loaded (eepromcal): TX off    */
     TXP_REFUSED_STORE,          /* TX lock not known: no settings loaded (store) */
-    TXP_RESULT_COUNT
+    TXP_RESULT_COUNT,
+    /* vu-join: V/UHF in a mode its band doesn't key in (txswitch.c vu_modes), from Pmr171TxPolicy_CheckTx alone, after
+     * txp_check's own answers.  Past the count: the number is the wire's (TXR_VU_MODE, 70), so it goes out as it is. */
+    TXP_REFUSED_VU_MODE = 70
 } txp_result_t;
 
 typedef enum {

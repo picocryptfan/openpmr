@@ -59,6 +59,10 @@ static const char *noted;
 static int notes;
 static void Pmr171UiKeys_Note(const char *t) { noted = t; if (t != NULL) notes++; }
 int uk_pwr_watts(void) { return now.by_watts; }
+static float vu_w;                 /* vu-join: 2 m and 70 cm: the watts the step gives, 0 elsewhere */
+static int vu_raised;
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return 446000000u; }
+static float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised) { (void)step; *raised = vu_raised; return hz == 446000000u ? vu_w : 0.0f; }
 
 const char *Pmr171UiKeys_PwrText(char *t, size_t n);
 void Pmr171UiKeys_PowerNote(void);
@@ -184,6 +188,16 @@ int main(void)
     CHECK(strcmp(top_line(87, "AGC-S", NULL), "PA ~5W") == 0 && strcmp(top_line(95, "AGC-S", NULL), "PA about 5W") == 0);
     now.show = WATTSET_SHOW_STEP; now.no = "not measured"; pmr171_pwr_w = 0; now.step = 5;      /* a step's words too */
     CHECK(strcmp(top_line(60, "AGC-S", NULL), "PA L 5") == 0);
+    {   /* vu-join: 2 m and 70 cm: the step and the watts that go out, MIN where the step asks for less than is keyed there */
+        const char *lb;
+        now.by_watts = 0;
+        for (pmr171_pwr_by = 0; pmr171_pwr_by < 2u; pmr171_pwr_by++) {
+            vu_w = 3.0f, vu_raised = 1; CHECK(strcmp(panel(&lb), "step 5, ~3W MIN") == 0 && strcmp(lb, "Power") == 0);
+            vu_w = 3.95f; CHECK(strcmp(panel(&lb), "step 5, ~4W MIN") == 0);
+            vu_w = 4.6f, vu_raised = 0; CHECK(strcmp(panel(&lb), "step 5, ~5W") == 0);
+        }
+        pmr171_pwr_by = 0, vu_w = 0.0f; CHECK(strcmp(panel(&lb), "step 5, not measured") == 0);
+    }
     strip_end = 999; it.at = 0;
 
     /* Tune power: about what its step gives, the step and why where there is none, the number alone in steps */

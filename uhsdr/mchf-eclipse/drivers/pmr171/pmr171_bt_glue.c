@@ -8,6 +8,7 @@
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txprotect_glue.h"
+#include "pmr171_txswitch_glue.h"
 #include "pmr171_expander_glue.h"
 #include "pmr171_full_pins.h"
 #include "expander.h"
@@ -17,6 +18,7 @@
 #include "pmr171_cwtext_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_aprs_glue.h"
+#include "pmr171_uikeys_glue.h"
 
 #ifndef USART_CR1_RXNEIE
 #define USART_CR1_RXNEIE USART_CR1_RXNEIE_RXFNEIE
@@ -172,7 +174,11 @@ static int tx_check(void *u)
     (void)u;
     if (RadioManagement_IsTxDisabled())
         return -1;
-    return Pmr171TxPolicy_KeyUp(df.tune_new, ts.dmod_mode) == TXP_OK ? 0 : -1;
+    /* fix-333-12: at the frequency the key-up asks (RadioManagement_SwitchTxRx: split's TX VFO, then
+     * XIT), not the RX dial: TX lock, the TX range and V/UHF's modes. fix-333-13: through Pmr171UiKeys_KeyUpHz, as TUNE, A-CALL,
+     * FT8, JS8 and the link; btmod asks this with the radio keyed by another source too, and XIT is then not added
+     * a second time. */
+    return Pmr171TxPolicy_KeyUp(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) == TXP_OK ? 0 : -1;
 }
 
 static void ptt(void *u, int on)

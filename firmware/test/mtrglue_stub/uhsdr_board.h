@@ -97,6 +97,8 @@ void CwGen_DropKept(void);
 
 typedef struct { int id; } stub_expanders_t;
 extern stub_expanders_t pmr171_expanders;
+#define RFPATH_H            /* vu-drive: rfpath.h takes in the real expander.h; the glue needs its variant only */
+typedef struct { uint8_t a, b, region; } rfp_variant_t;
 bool expander_set_bit(stub_expanders_t *e, uint8_t chip, uint8_t bit, uint8_t on);
 void Pmr171TxSwitch_PinsLow(void);
 

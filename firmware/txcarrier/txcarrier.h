@@ -46,6 +46,7 @@
 #define TXC_FMPL_STEPS     25u        /* our power steps; the stock's HF setting +0x2df is 0-20 W, one setting 1.25 of our steps */
 #define TXC_FMPL_TOP       30u        /* steps-30-fix: the store's bound EEPROMCAL_STEPS_TOP, the same on every model (level 30 - step on
                                        * every row of eepromcal_steps; test_txcarrier asserts it); steps-30: steps 26-30 take step 25's target and cap (the stock's 0-20 W setting ends there) */
+#define TXC_LEFT_MS        2000u      /* vu-join: a V/UHF carrier-off write that never went out: tried again this long */
 #define TXC_UNKEY_TRIES    50u        /* an unkey BK4819 write: tries, 1 ms apart, while SPI2 is busy */
 
 typedef enum { TXC_SSB = 0, TXC_AM, TXC_CW, TXC_FM, TXC_DIGI, TXC_OTHER } txc_mode_t;
@@ -106,6 +107,39 @@ int txc_fm_hi(const txc_in_t *in);
  * / 100) & 0xFF, 0, 7) | 0x38 when model B (ts+0x5a2) is 0-3 and the region (ts+0x5bd) ITU 1-3, else | 0x10.
  * level: the band's store +0x2a8 + k (eepromcal_fm_pa_levels), pct: +0x2e0. -1 for a level outside 0-7. */
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu);
+/* vu-drive: the drive on 2 m and 70 cm, FM, by model and variant A (docs/reports/vu-drive.md).  The power step sets a
+ * target in watts, 1 W at step 1 to 5 W at step 25 (26-30 as 25), under the 6 W cap.  The BK4819's level starts at 0,
+ * the least, at each key-up and climbs while the meter reads well under the target, never over the unit's own level.
+ * vu-join: least_w is the band's least watts at which an SWR of 2 is sure to show (docs/reports/vu-join.md).  A target under it is
+ * raised to it, a level that reads under it is left for the next one, and when no level up to the unit's own gives it under
+ * the 6 W cap the key-up ends (low: TXPR_VU_LOW), so no key-up settles where a bad SWR can't be seen. */
+#define TXC_VU_LOW_W   1.0f
+#define TXC_VU_TOP_W   5.0f
+#define TXC_VU_CAP_W   6.0f    /* txprotect's vu_watt_cap_w: from here the level drops to 0 and stays there until the next key-up */
+#define TXC_VU_SEEN_W  0.5f    /* METERS_VU_SWR_MIN_W: under it no power is read, and nothing climbs */
+#define TXC_VU_UP      1.85f   /* one level up gave at most x1.81 (70 cm, 0 to 1): it climbs only when that still fits */
+#define TXC_VU_DOWN    1.1f    /* down a level from this much over the target */
+#define TXC_VU_STUCK   8u      /* results in a row under least_w with no level left to try, or no power read: low, about 0.4 s */
+#define TXC_VU_SETTLE  2u      /* results in a row before a climb: the first can hold reads from before the last change */
+typedef struct {
+    uint8_t  model, variant;
+    uint32_t lo_hz, hi_hz;
+    float    least_w;          /* the least watts a key-up may settle at; waiting on the bench: reflected's counts a watt */
+    uint8_t  by_level;         /* 1: the BK4819's level sets the watts (measured); 0: what sets them is not known */
+} txc_vu_t;
+typedef struct {
+    uint8_t level, top, own, n, capped;
+    uint8_t floor;             /* the levels under it read less than least_w */
+    uint8_t stuck, low;        /* TXC_VU_STUCK's count; 1: no level gives least_w */
+    float   target_w, least_w;
+} txc_vu_loop_t;
+const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+int     txc_vu_ready(const txc_vu_t *b);                /* 1: its drive rule may key; 0 without a row too */
+float   txc_vu_target_w(uint8_t step);                  /* 0 outside 1-TXC_FMPL_TOP */
+float   txc_vu_aim_w(float target_w, float least_w);    /* what the rule aims at: TXC_VU_TOP_W at most, least_w at least */
+void    txc_vu_start(txc_vu_loop_t *l, int own, float least_w);   /* at the key-up: own, the unit's level, 0-7; else 0 */
+void    txc_vu_moved(txc_vu_loop_t *l);                 /* keyed, another frequency: what the levels gave is asked again */
+uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w);   /* one meter result: the level to write */
 /* txc-fm-digi-2: the stock's power loop (0x08048558), its FM branch (0x08048a2e, modes 2, 5, 6) on HF (0x0804ee70
  * false, so 10 m and 6 m) and the 20 W range (ts+0x128 0), one new forward reading:
  *   target W = the setting +0x2df (0x080485a6); ours: step x 20 / 25 (txc_fmpl_target_w)

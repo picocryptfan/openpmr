@@ -2,6 +2,7 @@
 #include <string.h>
 #include <math.h>
 #include "gps.h"
+#include "bank2.h"   /* BANK2_CODE: sunrise and sunset for the GPS screen, in the main loop */
 
 #define NF 20
 
@@ -262,7 +263,7 @@ static double sun_deg(double x)
 
 /* the event (sign +1 sunrise, -1 sunset) in minutes from jd0 (0 h UT), from local noon in
  * three passes, each at the time the last one found; the sun's state when it never crosses */
-static int sun_event(double jd0, double lat, double lon, int sign, double *m)
+BANK2_CODE static int sun_event(double jd0, double lat, double lon, int sign, double *m)
 {
     double t = 720.0 - 4.0 * lon;
     for (int i = 0; i < 3; i++) {

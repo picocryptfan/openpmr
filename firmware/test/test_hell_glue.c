@@ -20,7 +20,9 @@ static uint8_t irq_on, irq_off;           /* a TX request made with interrupts o
 void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; if (!stub_primask) irq_on++; }
 void RadioManagement_Request_TxOff(void) { toff++; if (!stub_primask) irq_off++; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
-int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
+static uint32_t ku_hz, f_lo, f_hi = 0xFFFFFFFFu;      /* where a key-up goes out (split, XIT), 0 the dial; the TX range */
+int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : pol; }
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 static uint32_t keys;
 uint32_t Pmr171Keys_Physical(void) { return keys; }
 static uint32_t held;                     /* the key A-CALL's run was started with, still down */
@@ -281,6 +283,27 @@ static void room_and_held(void)
     }
 }
 
+/* vu-join: both TX checks, the text's and the send's, ask at the key-up's frequency (split's TX VFO, XIT) */
+static void split_checks(void)
+{
+    f_lo = 14000000u; f_hi = 14350000u;
+    reset();
+    df.tune_new = 14070000u; ku_hz = 7070000u;      /* RX inside, TX outside: refused */
+    CHECK(Pmr171Hell_Send(1, OPROTO_TS_NOW, (const uint8_t *)"CQ", 2) == OPE_TX_REFUSED);
+    df.tune_new = 7070000u; ku_hz = 14070000u;      /* RX outside, TX inside: taken, and the send isn't dropped */
+    CHECK(Pmr171Hell_Send(1, OPROTO_TS_NOW, (const uint8_t *)"CQ", 2) == 0);
+    (void)poll();
+    CHECK(Pmr171Hell_Sending());
+    reset();
+    ku_hz = 14070000u;
+    CHECK(Pmr171Hell_Send(1, OPROTO_TS_NOW, (const uint8_t *)"CQ", 2) == 0);
+    df.tune_new = 14070000u; ku_hz = 7070000u;      /* the TX VFO moved out before the key-up: dropped */
+    (void)poll();
+    CHECK(!Pmr171Hell_Sending());
+    reset();
+    df.tune_new = 0; ku_hz = 0; f_lo = 0; f_hi = 0xFFFFFFFFu;
+}
+
 int main(void)
 {
     static const char cq[] = "cq cq de test test 0123456789 K";
@@ -288,6 +311,7 @@ int main(void)
     whole(1, false, "\"#$%&;<>@* 73 *", "\"#$%&;<>@* 73 *"); whole(1, true, "\xC3\x89t\xC3\xA9 e\xCC\x81 \xE2\x82\xAC.", "Ete e  .");
     room_and_held();
     refusals();
+    split_checks();
     stops(1); stops(-1);
     CHECK(irq_on == 0 && stub_primask == 0);           /* each TX request inside the lock the interrupt's press waits for */
     printf("hell glue: %d checks, %d failed\n", checks, fails);

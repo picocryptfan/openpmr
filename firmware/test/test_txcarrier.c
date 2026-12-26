@@ -244,8 +244,115 @@ static int seen_bad(void)
     return bad;
 }
 
+/* vu-drive: a made-up band whose watts at each level are lvl[]; one key-up of n results, the first of each change half
+ * of the one before.  Returns the most watts after the start; *end the level it stays at */
+static int vu_low;           /* and its low, at the end */
+static float vu_run_w(const float lvl[8], int own, float least, uint8_t step, unsigned n, uint8_t *end)
+{
+    txc_vu_loop_t l;
+    txc_vu_start(&l, own, least);
+    float was = 0.0f, most = 0.0f;
+    uint8_t at = l.level;
+    for (unsigned i = 0; i < n; i++) {
+        const float now = lvl[at];
+        const uint8_t next = txc_vu_next(&l, txc_vu_target_w(step), (was + now) / 2.0f);
+        if (now > most)
+            most = now;
+        was = now;
+        at = next;
+    }
+    *end = at;
+    vu_low = l.low;
+    return most;
+}
+static float vu_run(const float lvl[8], int own, uint8_t step, unsigned n, uint8_t *end) { return vu_run_w(lvl, own, 0.0f, step, n, end); }
+
+#define VC(c) CHECK(c, "%s", #c)
+static void vu_drive_test(void)
+{
+    VC(txc_vu_target_w(0) == 0.0f && txc_vu_target_w(31) == 0.0f && txc_vu_target_w(1) == TXC_VU_LOW_W
+          && txc_vu_target_w(25) == TXC_VU_TOP_W && txc_vu_target_w(30) == TXC_VU_TOP_W && txc_vu_target_w(13) == 3.0f);
+    VC(TXC_VU_TOP_W * TXC_VU_DOWN < TXC_VU_CAP_W);
+    for (unsigned model = 0; model < 8; model++)
+        for (unsigned va = 0; va < 8; va++)
+            VC(txc_vu_ready(txc_vu_band((uint8_t)model, (uint8_t)va, 446000000u)) == (model == 6u && va == 2u));
+    VC(txc_vu_band(6, 2, 146520000u) && !txc_vu_ready(txc_vu_band(6, 2, 146520000u)));   /* 2 m: its control not known */
+    VC(!txc_vu_ready(txc_vu_band(6, 2, 429999999u)) && !txc_vu_ready(txc_vu_band(6, 2, 450000001u)) && !txc_vu_ready(NULL));
+    /* 446 MHz as read, 430 and 450 MHz from their level 0 and the same steps up */
+    static const float at446[8] = { 2.18f, 3.95f, 5.71f, 6.86f, 6.86f, 6.86f, 6.86f, 6.86f };
+    static const float at430[8] = { 5.47f, 9.9f, 12.0f, 13.0f, 13.0f, 13.0f, 13.0f, 13.0f };
+    static const float at450[8] = { 1.46f, 2.64f, 3.82f, 4.6f, 4.6f, 4.6f, 4.6f, 4.6f };
+    uint8_t end;
+    for (uint8_t step = 1; step <= 30; step++) {
+        const float t = txc_vu_target_w(step);
+        const float a = vu_run(at446, 3, step, 60, &end);
+        VC(a <= (t > 2.18f * 1.1f ? t * 1.1f : 2.18f) && end == (t >= 3.95f * 1.02f ? 1u : 0u));
+        VC(vu_run(at430, 3, step, 60, &end) == 5.47f && end == 0u);      /* never climbs where level 0 is enough */
+        VC(vu_run(at450, 3, step, 60, &end) < TXC_VU_CAP_W && end <= 2u);
+    }
+    VC(vu_run(at450, 1, 25, 60, &end) == 2.64f && end == 1u);            /* never over the unit's own level */
+    VC(vu_run(at450, 0, 25, 60, &end) == 1.46f && vu_run(at450, -1, 25, 60, &end) == 1.46f && vu_run(at450, 9, 25, 60, &end) == 1.46f);
+    txc_vu_loop_t l;
+    txc_vu_start(&l, 3, 0.0f);              /* no power read, or not a number: nothing climbs */
+    for (unsigned i = 0; i < 20; i++)
+        VC(txc_vu_next(&l, 5.0f, i & 1u ? 0.0f : __builtin_nanf("")) == 0u);
+    VC(txc_vu_next(&l, 5.0f, 1.0f) == 0u && txc_vu_next(&l, 5.0f, 1.0f) == 1u);     /* two results for a climb */
+    VC(txc_vu_next(&l, 5.0f, 1.0f) == 1u && txc_vu_next(&l, 5.0f, 1.0f) == 2u);
+    VC(txc_vu_next(&l, 1.0f, 2.0f) == 1u && txc_vu_next(&l, 1.0f, 0.51f) == 1u && txc_vu_next(&l, 1.0f, 0.51f) == 1u);  /* down, and no way back */
+    VC(txc_vu_next(&l, 5.0f, 1.0f) == 1u && txc_vu_next(&l, 5.0f, 1.0f) == 2u);     /* a higher step opens it again */
+    VC(txc_vu_next(&l, 5.0f, TXC_VU_CAP_W) == 0u);                                  /* the cap: to 0, for this key-up */
+    for (unsigned i = 0; i < 20; i++)
+        VC(txc_vu_next(&l, i & 1u ? 4.0f : 5.0f, 1.0f) == 0u);
+    txc_vu_start(&l, 3, 0.0f);
+    VC(l.level == 0u && !l.capped && l.top == 3u);
+    VC(txc_vu_next(&l, __builtin_nanf(""), 1.0f) == 0u && l.target_w == TXC_VU_TOP_W && txc_vu_next(&l, 50.0f, 5.6f) == 0u && l.target_w == TXC_VU_TOP_W);
+}
+
+/* vu-join: at no step does a key-up settle under the band's least watts, nor at the cap: it climbs past the step, or says low.  Level 0
+ * from 0.6 to 5.9 W with the bench's steps up, and the unit's own level from 0 to 7 */
+static void vu_least_test(void)
+{
+    static const float g[8] = { 1.0f, 1.812f, 2.62f, 3.147f, 3.147f, 3.147f, 3.147f, 3.147f };
+    const float least = txc_vu_band(6, 2, 446000000u)->least_w;
+    VC(least == 3.0f && txc_vu_band(6, 2, 146520000u)->least_w == 2.0f);
+    VC(least * TXC_VU_UP < TXC_VU_CAP_W);        /* a level up from under the least stays under the cap */
+    VC(txc_vu_aim_w(1.0f, least) == least && txc_vu_aim_w(4.0f, least) == 4.0f && txc_vu_aim_w(9.0f, least) == TXC_VU_TOP_W && txc_vu_aim_w(__builtin_nanf(""), least) == TXC_VU_TOP_W);
+    unsigned lows = 0, keyed = 0;
+    for (float p0 = 0.6f; p0 < 5.95f; p0 += 0.01f)
+        for (int own = 0; own < 8; own++)
+            for (uint8_t step = 1; step <= 30u; step += (uint8_t)(step == 25u ? 5u : 6u)) {
+                float lvl[8];
+                uint8_t end;
+                for (unsigned i = 0; i < 8; i++) lvl[i] = p0 * g[i];
+                const float most = vu_run_w(lvl, own, least, step, 80, &end), t = txc_vu_aim_w(txc_vu_target_w(step), least);
+                const int can = lvl[own] >= least;
+                CHECK(vu_low == !can && (vu_low || lvl[end] >= least) && most < TXC_VU_CAP_W, "level 0 %.2f W, own %d, step %u: level %u, %.2f W, most %.2f, low %d", (double)p0, own, step, end, (double)lvl[end], (double)most, vu_low);
+                CHECK(vu_low || end == 0u || lvl[end] <= t * TXC_VU_DOWN || lvl[end - 1u] < least, "level 0 %.2f W, own %d, step %u: %.2f W, over what is needed", (double)p0, own, step, (double)lvl[end]);
+                if (vu_low) lows++; else keyed++;
+            }
+    VC(lows > 100u && keyed > 1000u);
+    static const float dead[8] = { 0 }, at450[8] = { 1.46f, 2.64f, 3.82f, 4.6f, 4.6f, 4.6f, 4.6f, 4.6f };
+    uint8_t end;
+    (void)vu_run_w(dead, 3, least, 1, TXC_VU_STUCK + 1u, &end);
+    VC(vu_low && end == 0u);                     /* no power read: low, and nothing climbed */
+    (void)vu_run_w(at450, 3, least, 1, 60, &end);
+    VC(!vu_low && end == 2u);                    /* step 1 on 449.990: 3.8 W, not 1.5 */
+    txc_vu_loop_t l;
+    txc_vu_start(&l, 3, least);
+    for (unsigned i = 0; i < 6u; i++) (void)txc_vu_next(&l, 1.0f, at450[l.level]);
+    VC(l.level == 2u && l.floor == 2u);
+    txc_vu_moved(&l);                            /* moved to where a lower level is enough: it may go down, and comes back up if not */
+    VC(txc_vu_next(&l, 1.0f, 5.6f) == 1u && txc_vu_next(&l, 1.0f, 4.0f) == 0u);
+    VC(txc_vu_next(&l, 1.0f, 2.2f) == 0u && txc_vu_next(&l, 1.0f, 2.2f) == 1u && txc_vu_next(&l, 1.0f, 4.0f) == 1u && !l.low);
+    (void)txc_vu_next(&l, 1.0f, TXC_VU_CAP_W);   /* the cap: level 0 for good, and under the least there: low */
+    for (unsigned i = 0; i < TXC_VU_STUCK; i++) VC(!l.low && txc_vu_next(&l, 5.0f, 2.2f) == 0u);
+    VC(l.low);
+}
+
 int main(void)
 {
+    vu_drive_test();
+    vu_least_test();
     if (seen_bad() != 0) {
         printf("txcarrier: FAIL: the loop's hold with no power read\n");
         return 1;

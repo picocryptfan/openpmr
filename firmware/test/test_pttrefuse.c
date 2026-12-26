@@ -65,6 +65,7 @@ static bool RadioManagement_FmRefuse(void)
     return true;
 }
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return tx_lock ? TXP_REFUSED_TX_LOCK : TXP_OK; }
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }
 static void Pmr171Ptt_Press(void) { sends_stopped++; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
 static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_fdvtail's */

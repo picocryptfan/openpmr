@@ -14,6 +14,7 @@
 #include "radio_management.h"
 #include "pmr171_oproto_glue.h"
 #include "pmr171_txpolicy_glue.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_keys_glue.h"
 #include "pmr171_crypt_clear.h"
 #endif
@@ -289,7 +290,7 @@ int Pmr171Olivia_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len
         }
         return 0;
     }
-    if (!ov_mode_ok() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+    if (!ov_mode_ok() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* Olivia off or refused, not USB or LSB, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Olivia isn't sealed */
     if (ov_state != OV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || (uint32_t)ov_qn + len > OV_ROOM)
@@ -362,7 +363,7 @@ int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a)
             }
             __set_PRIMASK(pm);
         } else if (ov_state == OV_IDLE && !ov_held) {   /* a Send from receive */
-            if (tx || ts.ptt_req || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+            if (tx || ts.ptt_req || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
                 ov_cancel(false);    /* TX came up or was asked since: dropped, never waits to key */
             else if (!T && !ov_audio)
                 ov_move(now);        /* else the last burst's sender and silence go first, below */

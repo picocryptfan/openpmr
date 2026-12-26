@@ -415,7 +415,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const _Bool win_trip = tune_plain && over && timed && used > budget;
             const uint8_t thr = !tune_hold && !out_hold ? in->swr_threshold
                               : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
-            if (!swr_over(in->swr, thr)) {
+            if (in->watt_early && !swr_over(in->swr, thr)) {
+                ;   /* vu-join: a settling detector reads the SWR low: under says nothing, over is over */
+            } else if (!swr_over(in->swr, thr)) {
                 p->swr_count = 0;
                 /* fix-329 (review-329, 2): only a result under the threshold takes time off; one over it
                  * during the hold (under the tune limit) leaves the SWR time as it is */
@@ -448,7 +450,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
          * its own, as swr_wait_ms stays 0 during the scan and tune, where the watt limit still counts */
         const uint32_t wgap = sat_add(p->watt_wait_ms, in->dt_ms - pre);
         p->watt_wait_ms = in->swr_new ? 0u : wgap;
-        if (p->latch == TXPR_OK && in->swr_new) {
+        /* vu-join: a settling detector's result with the most it reads too high taken off: over is over, under says nothing */
+        const float fw = in->watt_early ? in->fwd_w / TXPR_EARLY_HIGH : in->fwd_w;
+        if (p->latch == TXPR_OK && in->swr_new && !(in->watt_early && fw <= (float)lim)) {
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
              * floor, outside the scan and tune) and the TX timer on; anywhere else NaN still counts as over.
@@ -461,12 +465,12 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             if (pass)
                 p->watt_pass = 1;
             uint8_t *const wc = tune_key ? &p->tune_watt_count : &p->watt_count;
-            if (tune_key && in->shown_w < TXPR_TUNE_FLOOR_W && in->fwd_w <= (float)lim)
+            if (tune_key && in->shown_w < TXPR_TUNE_FLOOR_W && fw <= (float)lim)
                 ;   /* fix-133-5: under the floor during a tune: no reset.  fix-133-6: the floor on the shown watts covers
                      * up to about 3.5 W on fwd_w, over the 1 W setting: a result over the limit still adds */
             else if (pass)
                 *wc = 0;    /* watt-weighted: the pass neither adds nor takes off watt time */
-            else if (in->fwd_w <= (float)lim) {  /* NaN is not: counts as over (fail safe) */
+            else if (fw <= (float)lim) {  /* NaN is not: counts as over (fail safe) */
                 *wc = 0;
                 dose_fade(&p->watt_dose_ms, &p->watt_dose_n, wgap);
             } else {
@@ -474,7 +478,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                  * over, capped at the row's time, fading instead of clearing at each key-up; the count in a row stays */
                 ++*wc;
                 dose_add(&p->watt_dose_ms, &p->watt_dose_n,
-                         (float)wgap * watt_weight(in->fwd_w, lim, b->swr_weight_max), b->swr_trip_ms);
+                         (float)wgap * watt_weight(fw, lim, b->swr_weight_max), b->swr_trip_ms);
             }
             /* watt-weighted-2: as the SWR time, its 2 results over counted since it was last 0 (review R1, R2) */
             if (p->latch == TXPR_OK && (*wc >= b->swr_trip_count ||
@@ -486,8 +490,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 p->watt_limit = lim;
                 p->watt_vu = vu;
                 p->watt_timed = 0;
-                p->watt_read_dw = in->fwd_w != in->fwd_w ? TXPR_WATT_READ_NONE
-                                : !(in->fwd_w < 99.9f) ? 999u : (uint16_t)(in->fwd_w * 10.0f + 0.5f);
+                p->watt_read_dw = fw != fw ? TXPR_WATT_READ_NONE : !(fw < 99.9f) ? 999u : (uint16_t)(fw * 10.0f + 0.5f);
             }
         }
         /* fix-134-2: the pass's time ran out: trips, whatever the results since */
@@ -528,6 +531,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     p->latch = TXPR_NO_POWER;
             }
         }
+        if (p->latch == TXPR_OK && in->vu_low)      /* vu-join: the rule has counted its own results */
+            p->latch = TXPR_VU_LOW;
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
         if (temp_ok && in->temp_c >= tlim - b->temp_drop_k)
@@ -589,6 +594,7 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_WATT_HIGH]    = "TX OFF: WATT PROTECTION",
         [TXPR_PA_DUTY]      = "NO TX: DUTY LIMIT, PA COOLING",
         [TXPR_NO_POWER]     = "TX OFF: NO POWER MEASURED\nFILTER, CABLE OR METER FAULT?",
+        [TXPR_VU_LOW]       = "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }

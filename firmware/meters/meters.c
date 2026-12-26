@@ -195,6 +195,48 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
     }
 }
 
+/* vu-drive: forward read on one PMR-171 of variant 2 against an analyzer, 25 Dec 2026: 2 m from 10.4 to 11.5 W only,
+ * 70 cm from 2.2 to 6.9 W.  Reflected stayed at its rest, so its slope is not known: 0 */
+static const meters_vu_t vu_rows[] = {
+    { METERS_PMR171, 2u, 144000000u, 148000000u, 51.0f, 0.0f, 250u },
+    { METERS_PMR171, 2u, 430000000u, 450000000u, 30.0f, 0.0f, 0u },
+};
+
+const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    for (size_t i = 0; i < sizeof vu_rows / sizeof vu_rows[0]; i++)
+        if (vu_rows[i].model == model && vu_rows[i].variant == variant && hz >= vu_rows[i].lo_hz && hz <= vu_rows[i].hi_hz)
+            return &vu_rows[i];
+    return NULL;
+}
+
+bool meters_vu_known(const meters_vu_t *v)
+{
+    return v != NULL && v->fwd_counts_w > 0.0f && v->rev_counts_w > 0.0f;
+}
+
+void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float rev_avg, meters_power_t *p)
+{
+    const float rs = v->rev_counts_w > 0.0f ? v->rev_counts_w : v->fwd_counts_w;
+    const float f = fwd_avg > METERS_VU_REST ? (fwd_avg - METERS_VU_REST) / v->fwd_counts_w : 0.0f;
+    const float r = rev_avg > METERS_VU_REV_REST ? (rev_avg - METERS_VU_REST) / rs : 0.0f;
+    p->fwd_count = fwd_avg;
+    p->rev_count = rev_avg;
+    p->fwd_w = p->fwd_x1_w = p->shown_w = f > 0.01f ? f : 0.01f;   /* the stock's two figures for none */
+    p->rev_w = r > 0.001f ? r : 0.001f;
+    p->fwd_dbm = f > 0.01f ? 10.0f * log10f(f) + 30.0f : METERS_DBM_NONE;
+    p->rev_dbm = r > 0.001f ? 10.0f * log10f(r) + 30.0f : METERS_DBM_NONE;
+    p->swr_fault = false;
+    if (f < METERS_VU_SWR_MIN_W) {
+        p->swr_fault = r >= METERS_VU_FAULT_W;
+        p->swr = p->swr_fault ? swr_max : 1.0f;
+    } else if (r < f) {
+        const float q = sqrtf(r / f), s = (1.0f + q) / (1.0f - q);
+        p->swr = s < swr_max ? s : swr_max;
+    } else
+        p->swr = swr_max;
+}
+
 float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w)
 {
     meters_power_t p = { 0 };
@@ -313,7 +355,27 @@ void meters_key(meters_t *m, bool keyed)
     if (keyed != m->keyed) {
         m->keyed = keyed;
         meters_pwr_restart(m);
+        m->vu_rev_n = m->vu_rev_at = 0;
     }
+}
+
+/* vu-join: the reflected count a V/UHF result is worked out from (METERS_VU_REV_SURE) */
+static float vu_rev_use(meters_t *m, float fwd_avg, float rev_avg)
+{
+    if ((fwd_avg - METERS_VU_REST) / m->vu_row->fwd_counts_w < METERS_VU_SWR_MIN_W) {
+        m->vu_rev_n = m->vu_rev_at = 0;     /* no carrier to reflect: the rise, or between sends */
+        return rev_avg;
+    }
+    m->vu_rev[m->vu_rev_at] = rev_avg < METERS_VU_REV_SURE ? rev_avg : METERS_VU_REV_SURE;
+    m->vu_rev_at = (uint8_t)((m->vu_rev_at + 1u) % METERS_VU_REV_MEAN);
+    if (m->vu_rev_n < METERS_VU_REV_MEAN)
+        m->vu_rev_n++;
+    if (!(rev_avg < METERS_VU_REV_SURE))
+        return rev_avg;
+    float s = 0.0f;
+    for (unsigned i = 0; i < m->vu_rev_n; i++)
+        s += m->vu_rev[i];
+    return s / m->vu_rev_n;
 }
 
 bool meters_pwr_failing(const meters_t *m)
@@ -338,6 +400,24 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
     if (++m->pwr_n < METERS_PWR_SAMPLES)
         return false;
     const float fa = m->fwd_sum / METERS_PWR_SAMPLES, ra = m->rev_sum / METERS_PWR_SAMPLES;
+    if (m->vu && m->vu_row != NULL) {       /* vu-drive: the row's own watts, one figure for the meter, the limit and the trip */
+        meters_power_vu(m->vu_row, m->b->swr_max, fa, vu_rev_use(m, fa, ra), &m->pwr);
+        m->pwr.rev_count = ra;              /* the key-up's record keeps the result's own */
+        m->trip_swr = m->pwr.swr;           /* the trip takes every result */
+        m->pwr.swr_none = m->vu_early || (ra < METERS_VU_REV_SURE && m->vu_rev_n < METERS_VU_REV_FIRST);
+        if (m->pwr.swr_none)
+            m->pwr.swr = 1.0f;
+        m->pwr_other = m->pwr;
+        m->loop_fwd_w = m->loop_fit_w = m->trip_fwd_w = m->trip_fwd_x1_w = m->pwr.fwd_w;
+        /* vu-join: none read is no SWR of 1.0 where the least reflected power that reads would already be over 2 (a ninth) */
+        const float cut_w = (METERS_VU_REV_REST - METERS_VU_REST) / (m->vu_row->rev_counts_w > 0.0f ? m->vu_row->rev_counts_w : m->vu_row->fwd_counts_w);
+        m->trip_swr_live = !m->pwr.swr_none && !(m->pwr.fwd_w < METERS_VU_SWR_MIN_W) && (m->trip_swr > 1.0f || !(m->pwr.fwd_w < 9.0f * cut_w));
+        m->have_pwr = true;
+        m->pwr_bad = false;
+        meters_pwr_restart(m);
+        return true;
+    }
+    m->pwr.swr_none = false;
     /* meter-fit-4 (review of #198, 6): the counts curve is an HF fit; at V/UHF (m->vu) the row's stock path */
     meters_board_t nb;
     const meters_board_t *b = m->b;
@@ -517,7 +597,9 @@ void meters_txlast_reading(meters_txlast_t *r, const meters_power_t *p, const me
     }
     if (rv > r->rev_mw)
         r->rev_mw = rv;
-    if (!(p->swr >= 1.0f))
+    if (p->swr_none)
+        ;   /* vu-join: above 60 MHz, too early to say */
+    else if (!(p->swr >= 1.0f))
         r->flags |= METERS_TXL_SWR_BAD;
     else {
         const uint32_t s = p->swr < 4.0e7f ? (uint32_t)(p->swr * 100.0f + 0.5f) : 4000000000u;

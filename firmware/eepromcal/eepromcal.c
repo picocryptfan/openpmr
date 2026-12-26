@@ -854,3 +854,44 @@ eepromcal_status_t eepromcal_fm_pa_levels(const uint8_t *img, size_t len, uint8_
     }
     return EEPROMCAL_OK;
 }
+
+/* vu-pra: by model, variant (EEPROMCAL_ANY_VARIANT: the unit's variant A was not read with these), band index and the
+ * mode read in (fix-333: NFM, the only mode read).  2 m (index 12): ts+0x44 0.0005-0.0100 over the settings, which value
+ * at which setting not reported, and the output 11.31-11.34 W at every setting: the lowest at every step.  70 cm
+ * (index 13): 0.020 (high, 1) to 0.400 (high, 20); 0.040 at low, 1. */
+static const struct { uint8_t model, variant, band_index, mode; float lo, hi; } vup_rows[] = {
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 12u, EEPROMCAL_VUP_FM, 0.0005f, 0.0005f },
+    { EEPROMCAL_MODEL_PMR171, EEPROMCAL_ANY_VARIANT, 13u, EEPROMCAL_VUP_FM, 0.020f, 0.400f },
+};
+
+int eepromcal_vup_factor(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t range, uint8_t mode, uint8_t step,
+                         float *f)
+{
+    if (f == NULL)
+        return 0;
+    const uint8_t s = eepromcal_hfp_step(step, range), sdiv = eepromcal_hfp_sdiv(range);
+    if (s == 0u || sdiv == 0u)
+        return 0;                       /* fix-333: a range not 0 or 1, as the HF rule */
+    for (size_t i = 0; i < sizeof vup_rows / sizeof vup_rows[0]; i++) {
+        if (vup_rows[i].model != model || vup_rows[i].band_index != band_index || vup_rows[i].mode != mode
+                || (vup_rows[i].variant != EEPROMCAL_ANY_VARIANT && vup_rows[i].variant != variant))
+            continue;
+        const float lo = vup_rows[i].lo, hi = vup_rows[i].hi;
+        float v = lo + (hi - lo) * (float)(s - 1u) / (float)(EEPROMCAL_POWER_STEPS - 1u);
+        /* fix-333: never above the stock's rule as inferred from those reads, hi x S / sdiv with S = s x sdiv / 25 rounded
+         * down, 1 at least; that ceiling never below lo */
+        const unsigned st = (unsigned)s * sdiv / EEPROMCAL_POWER_STEPS;
+        float rule = hi * (float)(st < 1u ? 1u : st) / (float)sdiv;
+        if (rule < lo)
+            rule = lo;
+        if (v > rule)
+            v = rule;
+        if (v > hi)
+            v = hi;
+        if (v < lo)
+            v = lo;
+        *f = v > EEPROMCAL_HFP_CAP ? EEPROMCAL_HFP_CAP : v;
+        return 1;
+    }
+    return 0;
+}

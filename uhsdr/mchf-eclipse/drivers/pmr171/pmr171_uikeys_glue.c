@@ -11,6 +11,7 @@
 #include "pmr171_meters_glue.h"
 #include "pmr171_mainview_glue.h"
 #include "pmr171_uikeys_glue.h"
+#include "pmr171_txcarrier_glue.h"   /* vu-join: Pmr171TxCarrier_VuW */
 #include "pmr171_keys_glue.h"   /* pmr171_linkdiag, pmr171_knobdiag */
 #include "pmr171_uiapps_glue.h"
 #include "pmr171_eepromcal_glue.h"   /* fix-66-4: Q2's step on a band not measured */
@@ -570,10 +571,20 @@ uint8_t uk_step_top(void) { return RadioManagement_PowerStepTop(); }
 int uk_pwr_watts(void) { return Pmr171EepromCal_ByWatts(RadioManagement_GetTXDialFrequency()); }
 int32_t uk_pwr_next(int dir) { return Pmr171EepromCal_PwrNext(dir); }
 
+/* vu-join: 2 m and 70 cm: the watts the step gives, 0.1 W, by the last key-up near there or what the drive rule aims at; 0 elsewhere */
+static uint16_t vu_dw(uint8_t step, int *raised)
+{
+    return (uint16_t)(Pmr171TxCarrier_VuW(Pmr171UiKeys_KeyUpHz(), RadioManagement_PowerStepUse(step), raised) * 10.0f + 0.5f);
+}
+
 /* What the row shows, as one number: a change of it draws the row again */
 static int16_t pwr_shown(void)
 {
     uint16_t dw, asked;
+    int raised;
+    const uint16_t vu = vu_dw(RadioManagement_PowerStepSet(), &raised);
+    if (vu != 0u)
+        return (int16_t)vu;
     const wattset_show_t k = Pmr171EepromCal_PwrShow(RadioManagement_GetTXDialFrequency(), &dw, &asked);
     return k == WATTSET_SHOW_STEP ? 0 : (int16_t)((unsigned)k << 12 | (asked != 0u ? 0x800u : 0u) | (wattset_shown(k, dw) & 0x7FFu));
 }
@@ -597,6 +608,14 @@ const char* Pmr171UiKeys_PwrText(char* t, size_t n)
 /* The row's words: watts, or the step and why the band has no watts */
 static const char* pwr_text(const uk_row_t* r, int32_t v, char* t, size_t n)
 {
+    int raised;
+    const uint16_t vu = vu_dw((uint8_t)v, &raised);     /* the row is in steps there: no watts to set */
+    if (vu != 0u && !uk_pwr_watts())
+    {   /* "step 5, ~3W MIN": the step asks for less than the least the band is keyed at */
+        char w[12];
+        snprintf(t, n, "step %u, %s%s", (unsigned)v, wattset_text(WATTSET_SHOW_ABOUT, vu, 0, w, sizeof w), raised ? " MIN" : "");
+        return "Power";
+    }
     if (Pmr171UiKeys_PwrText(t, n) != NULL)
         return "Power";
     const uint8_t unm = Pmr171EepromCal_PwrUnmeasuredStep();   /* fix-66-4 (Q2): watts set, a step in use */
@@ -1559,6 +1578,14 @@ void Pmr171UiKeys_Char(char c)
 int32_t Pmr171UiKeys_XitHz(void)
 {
     return ready ? uk_rx_xit_hz(&st.rx) : 0;
+}
+
+/* fix-333-13 (review-333-5 L1, L2, point B): the frequency a TX pre-check asks at, as RadioManagement_SwitchTxRx sets
+ * it: split's TX VFO (RadioManagement_GetTXDialFrequency), then XIT. Keyed, the dial holds XIT already (added at the
+ * key-up), so it isn't added twice. The clamp stays the chain's. */
+uint32_t Pmr171UiKeys_KeyUpHz(void)
+{
+    return txp_tx_hz(RadioManagement_GetTXDialFrequency(), ts.txrx_mode == TRX_MODE_TX ? 0 : Pmr171UiKeys_XitHz());
 }
 
 /* dead-keys: the strip's RIT or XIT and its offset, "" when off */

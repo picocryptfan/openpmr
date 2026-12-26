@@ -3,6 +3,7 @@
  */
 #include <stddef.h>
 #include "txswitch.h"
+#include "txpolicy.h"   /* txp_mode_t */
 
 enum { PA, PB };
 #define K(x) (1u << (x))
@@ -124,6 +125,46 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz)
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
 {
     return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!r->vu_confirm || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
+}
+
+/* vu-join: the modes each V/UHF band keys in, the one place that says so.  To open a mode on a band, add its M() to the
+ * band's row, with its case in test_txswitch; its drive has its own row (eepromcal_vup_factor), and the words that say
+ * "FM only" change with it (txrefuse.c, txpolicy.c, web/oproto.js). */
+#define M(m) (1u << (m))
+static const struct { uint8_t model, variant; uint32_t lo_hz, hi_hz; uint16_t modes; } vu_modes[] = {
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 118000000u, 225000000u, M(TXP_MODE_FM) },   /* 2 m's path */
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 300000000u, 520000000u, M(TXP_MODE_FM) },   /* 70 cm's path */
+};
+
+/* 1 when one row of r's board has all of lo-hi with mode open */
+static unsigned vu_mode_open(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode)
+{
+    if (mode >= TXP_MODE_COUNT)
+        return 0u;
+    for (unsigned i = 0; i < sizeof vu_modes / sizeof vu_modes[0]; i++)
+        if (vu_modes[i].model == r->model && (vu_modes[i].variant == TXSW_ANY_VARIANT || vu_modes[i].variant == r->variant)
+                && lo >= vu_modes[i].lo_hz && hi <= vu_modes[i].hi_hz && (vu_modes[i].modes & M(mode)))
+            return 1u;
+    return 0u;
+}
+
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode)
+{
+    return (r != NULL && txsw_band(r, hz) == TXSW_VU && !vu_mode_open(r, hz, hz, mode)) ? 1u : 0u;
+}
+
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode)
+{
+    if (lo > hi) { const uint32_t t = lo; lo = hi; hi = t; }
+    if (r == NULL || !(r->known & K(TXSW_K_PATHS)))
+        return 0u;
+    for (unsigned i = 0; i < r->n_paths && i < TXSW_MAX_PATHS; i++) {
+        const txsw_path_t *p = &r->path[i];
+        if (p->band == TXSW_VU && p->lo_hz <= hi && p->hi_hz >= lo
+                && !vu_mode_open(r, lo > p->lo_hz ? lo : p->lo_hz, hi < p->hi_hz ? hi : p->hi_hz, mode))
+            return 1u;
+    }
+    return 0u;
 }
 
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)

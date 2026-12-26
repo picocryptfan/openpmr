@@ -114,6 +114,8 @@ int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real o
 int Pmr171Oproto_MenuPort(void) { return 0; }
 bool Pmr171Oproto_PttActive(void) { return app_ptt; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
+uint32_t Pmr171UiKeys_KeyUpHz(void);
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return 14050000u; }
 int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 void Pmr171Olivia_PttPress(void) {}
 int Pmr171Olivia_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }

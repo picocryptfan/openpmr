@@ -37,12 +37,17 @@ int      Pmr171TxCarrier_TuneKeyingUp(void);  /* band-drive-3: 1 while that key-
 /* The undo, only after a key-up: part 0 before the receive tune (the Si5351's receive
  * state), part 1 after it (the BK4819 receive-on, the exp 7 code). */
 void     Pmr171TxCarrier_Unkey(int part);
+/* vu-join: each main loop turn: a V/UHF unkey whose carrier-off write never went out is tried again, one round a turn, for
+ * TXC_LEFT_MS.  0 nothing left, 1 being tried, 2 given up: the carrier may still be on. */
+int      Pmr171TxCarrier_LeftTick(uint32_t now);
 int      Pmr171TxCarrier_Faulted(void);          /* an unkey BK4819 write failed: no key-up until a restart */
 /* keyed TX move: the frequency set again; 1 failed, and every move is refused until the unkey */
 int      Pmr171TxCarrier_Move(uint32_t hz);
 void     Pmr171TxCarrier_Reading(float fwd_w, float fit_w);   /* txc-fm-digi-2: a new forward W; keyed FM on the direct path, the power loop;
                                                                 * pwr-watts-up-2: fit_w meter-fit's watts at x1, read with power in watts */
 int      Pmr171TxCarrier_CwGap(void);            /* tx-guards */
+int      Pmr171TxCarrier_VuLow(void);            /* vu-join: 1 keyed on V/UHF with no drive level that gives the band's least watts */
+float    Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised);   /* vu-join: the watts a power step gives there, 0 where it isn't keyed */
 float    Pmr171TxCarrier_FmLowW(void);           /* tx-guards */
 int      Pmr171TxCarrier_CwSignal(void);         /* cw-meter: CW's last audio block had the carrier on (break-in time: 0) */
 int      Pmr171TxCarrier_InvertSb(void);         /* keyed on a plain exciter: UHSDR's SSB sideband inverted */

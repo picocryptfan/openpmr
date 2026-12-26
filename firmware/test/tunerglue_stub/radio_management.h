@@ -9,6 +9,8 @@ extern struct stub_df df;
 bool RadioManagement_Tune(bool tune);
 bool RadioManagement_IsTxDisabled(void);
 void RadioManagement_SetDemodMode(uint8_t new_mode);
+bool RadioManagement_SwitchTxRx_Possible(void);
+void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode);
 uint8_t RadioManagement_PowerLevelMin(void);
 typedef struct { uint32_t hz; } BandInfo;            /* the SWR sweep's step up, keyed: test_tuneoff */
 const BandInfo *RadioManagement_GetBand(uint32_t freq);
@@ -20,6 +22,7 @@ uint8_t RadioManagement_PowerStepDrive(uint8_t set);  /* tuner-floor: the step a
 uint32_t RadioManagement_GetTXDialFrequency(void);   /* as radio_management.c: the TX VFO's in RX in split */
 bool RadioManagement_Request_TxOnCat(void);          /* pmr171_pttstop_glue.c, test_tuneoff */
 void RadioManagement_Request_TxOff(void);
+bool is_splitmode(void);                             /* sweep-split: the sweep asks it */
 uint8_t RadioManagement_KeyUpBy(void);               /* Aram's review of #233, point 2: the key-up's txsw_by_t */
 _Bool RadioManagement_KeyboardHolds(void);   /* usb-kbd: a USB keyboard's TAB holds TX */
 #endif

@@ -20,6 +20,7 @@
 #include "txprotect.h"
 #include "txrefuse.h"
 #include "txswitch.h"
+#include "txcarrier.h"   /* vu-drive: txc_vu_band */
 
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
@@ -141,6 +142,8 @@ static uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return eepromcal_band_in
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)o; return Pmr171EepromCal_BandIndex(hz); }
 static uint8_t Pmr171EepromCal_Plan(void) { return EEPROMCAL_PLAN_ALL; }
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t s, void *p) { (void)hz; (void)s; (void)p; return 0; }
+static int vu_row = 1;   /* the V/UHF drive row: 1 this band and mode have one, -1 none, no drive */
+static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, float *p) { (void)hz; (void)s; if (p) *p = 0.0005f; return vu_row; }
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
 static unsigned Pmr171TxCarrier_Refused(uint32_t hz) { (void)hz; return 0; }
@@ -150,12 +153,17 @@ static int Board_PttDahLinePressed(void) { return 0; }
 static void Pmr171Fault_WdgKeyed(int k) { hw.wdg = k; }
 static void Pmr171Fault_KeyedMark(int k) { hw.guard = k; }
 
+#ifdef TXRX_POLICY
+txp_mode_t Pmr171TxPolicy_Mode(uint8_t dmod_mode);
+#else
+static txp_mode_t Pmr171TxPolicy_Mode(uint8_t m) { return m == DEMOD_FM ? TXP_MODE_FM : TXP_MODE_USB; }   /* only V/UHF's mode rule asks */
+#endif
 #include GLUEH
 #include GLUE
 
 /* ---- the switch's own needs: the checks before it all say yes */
 static bool RadioManagement_FmRefuse(void) { return false; }
-static bool RadioManagement_TunerHoldsKeyUp(bool t) { (void)t; return false; }
+static bool RadioManagement_TunerHoldsKeyUp(bool t, uint32_t hz) { (void)t; (void)hz; return false; }
 static bool is_splitmode(void) { return false; }
 static bool is_vfo_b(void) { return false; }
 static int32_t Pmr171UiKeys_XitHz(void) { return 0; }
@@ -436,6 +444,7 @@ int main(void)
     own_source(hz[2]);
     for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
     {
+        CHECK(Pmr171TxSwitch_VuLeastW(hz[f]) == 0.0f, "%u Hz: least watts where nothing keys\n", (unsigned)hz[f]);     /* vu-join: none where V/UHF isn't keyed: the Power row says no watts there */
         if (Pmr171TxSwitch_VuRefused(hz[f])) { vu++; continue; }   /* its drive not confirmed in this image: never keys */
         for (unsigned m = 0; m < sizeof mode; m++) one(hz[f], mode[m]);
     }

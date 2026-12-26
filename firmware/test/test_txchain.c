@@ -25,10 +25,10 @@ enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } ts;
 
 /* the checks, in the chain's order */
-enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_FMHI, S_FMIQ, S_CPL,
+enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_VUMODE, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_FMHI, S_FMIQ, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
 static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
-static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy",
+static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy", "V/UHF mode",
     "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
 static int drops, notes, protect_asked;
@@ -43,7 +43,7 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
 {
     (void)hz; (void)m;
     return on[S_BOUND] ? TXP_REFUSED_HW_BOUND : on[S_BADMODE] ? TXP_REFUSED_BAD_MODE
-         : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : TXP_OK;
+         : on[S_POLICY] ? TXP_REFUSED_TX_LOCK : on[S_VUMODE] ? TXP_REFUSED_VU_MODE : TXP_OK;
 }
 static int Pmr171TxProtect_KeyUp(void) { protect_asked++; return on[S_PROTECT] ? TXPR_VSWR_HIGH : TXPR_OK; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR]; }   /* test_spur has it */
@@ -100,6 +100,7 @@ static uint8_t reason_of(int s)
     case S_FAULT:   return TXR_UNKEY_FAILED;
     case S_IF:      return TXR_TX_IF_UNKNOWN;
     case S_VU:      return TXR_VU_UNKNOWN;
+    case S_VUMODE:  return TXR_VU_MODE;
     case S_FMHI:    return TXR_FM_HI_UNKNOWN;
     case S_FMIQ:    return TXR_FM_IQ_UNKNOWN;
     case S_CPL:     return TXR_PWR_CAL_UNKNOWN;
@@ -109,7 +110,7 @@ static uint8_t reason_of(int s)
     }
 }
 
-static bool policy_stage(int s) { return s >= S_BOUND && s <= S_POLICY; }
+static bool policy_stage(int s) { return s >= S_BOUND && s <= S_VUMODE; }
 
 /* the reason the chain should give with checks a < b refusing (b -1: a alone) */
 static uint8_t expect(int a, int b)
@@ -144,7 +145,7 @@ int main(void)
         if (ok || notes != 1 || noted != expect(a, -1))
             printf("  %s alone: keyed %d, notes %d, reason %u, want %u\n", st_name[a], ok, notes, noted, expect(a, -1));
         CHECK(!ok && notes == 1 && noted == expect(a, -1) && noted != TXR_NONE);
-        const bool drop = a >= S_SPUR || a == S_RESCUE;   /* review-361-2 L2: the hold after a rescue drops them too */
+        const bool drop = a >= S_SPUR || a == S_RESCUE || a == S_VUMODE;   /* review-361-2 L2: the hold after a rescue drops them too */
         if (drop) CHECK(!ts.ptt_req);              /* 56-59, the switch, hop, crypt: the PTT ask dropped */
         if (drop && a != S_SWITCH) CHECK(drops == 1);   /* and CAT's PTT */
         if (!drop) CHECK(ts.ptt_req && drops == 0);
@@ -152,8 +153,9 @@ int main(void)
     }
     for (int a = 0; a < S_N; a++)                          /* each pair: the first wins */
         for (int b = a + 1; b < S_N; b++) {
-            if ((a == S_BOUND || a == S_BADMODE) && b <= S_POLICY && b != S_PROTECT) continue;   /* one policy answer */
+            if ((a == S_BOUND || a == S_BADMODE) && b <= S_VUMODE && b != S_PROTECT) continue;   /* one policy answer */
             pairs++;
+            if (a == S_PROTECT && b == S_VUMODE) CHECK(!run(a, b, DEMOD_USB, &pa) && ts.ptt_req && drops == 0);   /* a trip's hold: as with any mode */
             const bool ok = run(a, b, DEMOD_DIGI, &pa);
             if (ok || noted != expect(a, b))
                 printf("  %s + %s: keyed %d, reason %u, want %u\n", st_name[a], st_name[b], ok, noted, expect(a, b));

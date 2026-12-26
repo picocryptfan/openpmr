@@ -10,7 +10,8 @@ static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
 
 enum { DEMOD_USB = 1, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD_SAM };
-static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source; bool cw_lsb; const struct { uint8_t band_mode; } *band; } ts;
+enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };   /* review-333-3 L5: Pmr171ModeKey_DigiStart reads it */
+static struct { uint8_t dmod_mode, digi_lsb, digital_mode, iq_freq_mode, tx_audio_source, txrx_mode; bool cw_lsb; const struct { uint8_t band_mode; } *band; } ts;
 static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2 */
