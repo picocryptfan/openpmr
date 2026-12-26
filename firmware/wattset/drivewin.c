@@ -11,8 +11,9 @@ static const dwin_row_t rows[] = {
     { EEPROMCAL_MODEL_PMR171, 2u, 1u, 18068000u, 18168000u, { 792u, 1089u, 1360u }, 100u, { 0u, 0u, 0u } },
     /* 12 m: never read with more bias, and let go by no supply until the radio's figure is compared with a meter */
     { EEPROMCAL_MODEL_PMR171, 2u, 1u, 24890000u, 24990000u, { 792u, 990u, 0u }, 0u, { 0u, 0u, 0u } },
-    /* 10 m over 29.0 MHz, near full power: let go by no supply, never read with more bias */
-    { EEPROMCAL_MODEL_PMR171, 2u, 1u, 29000001u, 29700000u, { 1056u, 1760u, 0u }, 0u, { 0u, 0u, 0u } },
+    /* 10 m over 29.0 MHz, near full power, to the end of the 16-30 MHz filter: the worst line read was at the highest dial
+     * read, 29.690 MHz (step 17, 13.8 V). Let go by no supply, never read with more bias */
+    { EEPROMCAL_MODEL_PMR171, 2u, 1u, 29000001u, 29999999u, { 1056u, 1760u, 0u }, 0u, { 0u, 0u, 0u } },
 };
 
 const dwin_row_t *dwin_row(uint8_t model, uint8_t variant, uint8_t range, uint32_t hz)

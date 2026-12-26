@@ -3,7 +3,7 @@
 Branch `ten-window`, from master 748c18e67. Computer only: no radio; the firmware build is queued. Readings: @aramder, #411 (24 to 26 Dec, one PMR-171, board variant 2, power range 1, CW, a dummy load). 43 dB below the carrier is the limit there; "clean" for an edge is -55 dBc or lower, as in the 17 and 12 m rows.
 
 ## Design
-**One row**: over 29.000 MHz to 29.700 MHz, inside from over step 12 to under step 20 (a step is this radio's CW step; the row holds the drive). No supply lets it go. A steady carrier inside goes to step 12, never up.
+**One row**: over 29.000 MHz to the end of the filter's range, inside from over step 12 to under step 20 (a step is this radio's CW step; the row holds the drive). No supply lets it go. A steady carrier inside goes to step 12, never up.
 
 | Step | Read in the stretch at half the frequency (29.30, 29.45, 29.60, 29.69 MHz) | Elsewhere | In the row |
 |---|---|---|---|
@@ -12,11 +12,11 @@ Branch `ten-window`, from master 748c18e67. Computer only: no radio; the firmwar
 | 15 | -47.0 at 29.69, 12.0 V | 28.000: -36.1 at 13.8 V | inside |
 | 16, 17 | -39.6 to -42.8; -37.5 to -47.7 | clean at 28.0, 28.5, 29.0 | inside |
 | 18 | -41.6 to -44.7 at 13.8 V | clean at the same three | inside |
-| 19 | no figure given | clean at the same three | inside: not known |
+| 19 | -71 to -73 at 12.0 V, clean at 13.8 V (26 Dec, after the row was made) | clean at the same three | inside: room for a higher supply |
 | 20 and up | not read | FM steps 18 to 25 on 28.5 at the analyzer's floor | the upper edge, **by inference** |
 
 - **Why not step 14, one under the window as on 17 m?** At 29.000 MHz it fails at another fraction of the carrier, and 13 does too. Step 12 is the highest one under the window that passed there at both supplies.
-- **Why 20 and not 19?** At 29.45 MHz and 13.8 V the line is still at -41.6 on step 18, step 19 has no figure, and a higher supply moves the window up, about one step from 12.0 to 13.8 V. With a figure of -55 or lower for step 19 at both supplies the edge can go down to it.
+- **Why 20 and not 19?** At 29.45 MHz and 13.8 V the line is still at -41.6 on step 18, step 19 is clean there, and a higher supply moves the window up, about one step from 12.0 to 13.8 V. With a figure of -55 or lower for step 19 at both supplies the edge can go down to it.
 - **29.0 to 29.3 MHz** was not read: it counts as inside. 29.000 itself was, and is outside.
 - **Only half the frequency** was read near full power (within 1.5 kHz of it). Other fractions there aren't known.
 - **Each signal by its own least and most drive**, the table that is there: CW and TUNE in CW 1.0; FM and its TUNE 0.875; RTTY 1.109; TUNE in USB and LSB 1.037 to 1.053; FT8, FT4, JS8, WSPR, Olivia, SSTV and Hellschreiber 1.0 to 1.037 from 600 to 2550 Hz, less at the filter's ends. FM made by the BK4819 doesn't follow the drive, so the guard leaves it and its figure alone. On the PMR-171 all FM on 10 m goes the other way.
@@ -57,13 +57,13 @@ On 48708fe96: 42 programs that use the changed files, 0 failed. Among them `test
 Out of date before this, not changed: the manual (05, "The radio's own tuner, the outside tuner's carrier ...") says that carrier keeps its own step. Since it runs in watts the guard holds it as a CW key-up.
 
 ## Bench rows for @aramder (a dummy load, each part with your own yes)
-CW, 3 s, 30 s apart, range 1, on a build without this row (test.16). Read half the frequency, and the worst line from 4 to 32 MHz.
-1. 29.60 MHz, step 12 at 12.0 and 13.8 V, three times each: the lower edge. Then 29.30 and 29.69, once each.
+CW, 3 s, 30 s apart, range 1. Rows 1 to 5 on test.16 (44b4e45cc), row 6 on this branch's build; "10 m and 6 m TX" on for the run, off after. Read half the frequency, and the worst line from 4 to 32 MHz. Note the supply each time. After @aramder's review of 26 Dec:
+1. Step 12, the lower edge: 29.69 MHz at 12.0 V, three times; then 29.30 and 29.60 at 12.0 V and 29.69 at 13.8 V, once each.
 2. 29.60 MHz, steps 13 and 14 at 12.0 V: can the edge be higher?
-3. 29.45 MHz, steps 19 and 20 at 13.8 V: the upper edge. If you already have step 19's figures from 29.30 to 29.69 MHz, those will do.
-4. 29.10 and 29.20 MHz, steps 16 to 18 at 12.0 V: where the stretch starts.
+3. The upper edge. Step 19 passed on 26 Dec at 29.30, 29.45, 29.60 and 29.69 MHz: -71 to -73 dBc at 12.0 V, and clean at 13.8 V. So step 20 has a step to spare at 13.8 V, and the edge stays there. Left: step 20 at 29.45 and 29.69 MHz at the highest supply you're content with, 14.4 V at most.
+4. Where the stretch starts: 29.10 and 29.20 MHz, steps 15 to 18 at 12.0 V, then 17 and 18 at 13.8 V.
 5. 29.60 MHz, step 7 at 12.0 and 13.8 V, then 28.50: a clean place under step 8?
-6. On a build with this row: 29.60 MHz, step 17 and then 10 W set: the watts out, the screen's words, half the frequency.
+6. With the row: 29.60 MHz, step 17, then 10 W set: watts, the screen's words, half the frequency. Steps 12 and 20: the watts of the build without it. Step 17 at 29.000 and at 29.001. Keyed, the dial from 28.9 to 29.1 and back: the power drops and stays down. TUNE and RTTY at 29.60.
 
 ## Next
-The build, then the TX review. No pull request opened.
+The bench rows. TX review: safe to merge. The row's upper end moved after it (review of 26 Dec): the five tests that read it, 0 failed.

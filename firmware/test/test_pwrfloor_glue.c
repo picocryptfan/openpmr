@@ -1873,7 +1873,7 @@ static void ten_window(void)
     for (uint8_t st = 13; st <= 19u; st++) {
         CHECK(same_f(key_f(28000000u, st), plain(28000000u, st)) && same_f(key_f(29000000u, st), plain(29000000u, st)));
         CHECK(same_f(key_f(29000001u, st), lo) && same_f(key_f(29150000u, st), lo) && same_f(key_f(29700000u, st), lo));
-        CHECK(same_f(key_f(29700001u, st), plain(29700001u, st)));
+        CHECK(same_f(key_f(29999999u, st), lo) && same_f(key_f(30000000u, st), plain(30000000u, st)));
     }
     /* by the radio's own power calls: held from the key-up, and no supply gives it back */
     dial = HZ_10;
