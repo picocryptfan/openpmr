@@ -1611,7 +1611,7 @@ build/test_helloack_glue: test/test_helloack_glue.c build/hello_fns.c $(OPR) | b
 build/test_helloack_rx: test/test_helloack_glue.c build/hello_fns.c $(OPR) | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Wno-unused-function -DHELLOFNS='"$(abspath build/hello_fns.c)"' test/test_helloack_glue.c $(OPR) -o $@
 build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) | build
-	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
+	awk '/^static (uint32_t keyup_hz|uint8_t tx_policy|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
 # not named test_: compiled over an older build's own code by a script, so no dependency file, which tools/make-twice.sh asks of each test_

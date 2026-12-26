@@ -454,7 +454,7 @@ static void send_state(int seq)
 static uint8_t tx_policy(void *ctx, uint32_t hz)
 {
     (void)ctx;
-    hz = txp_tx_hz(hz, Pmr171UiKeys_XitHz());   /* fix-333-13 (review-333-5 L1): XIT, as the key-up; opctl asks unkeyed */
+    /* hz is keyup_hz's (radio(), opctl's one caller): the TX VFO, XIT and the clamp are in it, so nothing is added here */
     return (uint8_t)Pmr171TxPolicy_Check(hz, ts.dmod_mode);   /* its numbers are the wire's, 70 (V/UHF's modes) too */
 }
 

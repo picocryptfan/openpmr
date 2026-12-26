@@ -104,11 +104,11 @@ int main(void)
     pol_hi = 14400000u;
     CHECK(tx_check(NULL) == 0 && pol_hz == 14400000u && vu_hz == 14400000u);
     xit = 0; pol_lo = 0; pol_hi = 0xFFFFFFFFu;
-    /* fix-333-13 (review-333-5 L1): the link asks with XIT: TX dial 117.9995 MHz, XIT +1 kHz is 118.0005 MHz, on the
+    /* fix-333-13 (review-333-5 L1): with XIT: TX dial 117.9995 MHz, XIT +1 kHz is 118.0005 MHz, on the
      * V/UHF path in USB: 70, as the key-up chain */
     vu_mode = 1; vu_from = 118000000u; vu_to = 0xFFFFFFFFu; xit = 1000; tx_hz = 117999500u;
     CHECK(Pmr171UiKeys_KeyUpHz() == 118000500u);
-    CHECK(tx_policy(NULL, 117999500u) == 70u && vu_hz == 118000500u);
+    CHECK(tx_policy(NULL, 118000500u) == 70u && vu_hz == 118000500u);   /* given keyup_hz's: asked as it is (test_vfoctl_glue runs both) */
     CHECK(tx_check(NULL) != 0 && vu_hz == 118000500u);
     /* point B: btmod asks with the radio keyed by another source; the dial holds XIT already: not added twice */
     ts.txrx_mode = TRX_MODE_TX; tx_hz = 118000500u;

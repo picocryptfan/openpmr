@@ -55,7 +55,12 @@ static bool Pmr171PttStop_OnAir(void) { return on_air != 0; }
 static int tx_keyed, sending;
 static int Pmr171TxRefuse_Keyed(void) { return tx_keyed; }         /* a key-up held on any route */
 static bool Pmr171PttStop_Sending(void) { return sending != 0; }   /* a send in hand, between two key-ups too */
-static uint8_t tx_policy(void *ctx, uint32_t hz) { (void)ctx; (void)hz; return 0; }
+static uint32_t asked_hz;                               /* the TX check, on 20 m's own limits */
+static uint8_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t mode)
+{
+    (void)mode; asked_hz = hz;
+    return hz >= 14000000u && hz <= 14350000u ? 0 : (uint8_t)TXP_REFUSED_REGION_BAND;
+}
 static uint8_t tx_protect(void *ctx) { (void)ctx; return 0; }
 static void send_error(uint8_t code, uint8_t type, uint8_t seq) { (void)type; (void)seq; errors++; last_error = code; }
 static void UiDriver_Pmr171Action(int a) { actions++; last_action = a; }
@@ -85,6 +90,21 @@ int main(void)
     radio(&r);
     CHECK(r.tx_hz == 14198800u && r.rx_hz == 14200000u);
     clamp_hi = 0xFFFFFFFFu;
+
+    /* vu-join: the link's PTT asks the TX check at the frequency the key-up goes out on, XIT in it once: at 20 m's
+     * edges, on either VFO (df.tune_new is the one in use) and in split. As opctl asks it. */
+    static const struct { uint32_t dial, other; int split, xit; uint32_t out; bool ok; } edge[] = {
+        { 14348500u, 14100000u, 0, 1000, 14349500u, true }, { 14349500u, 14100000u, 0, 1000, 14350500u, false },
+        { 14001500u, 14100000u, 0, -1000, 14000500u, true }, { 14000500u, 14100000u, 0, -1000, 13999500u, false },
+        { 14100000u, 14348500u, 1, 1000, 14349500u, true }, { 14100000u, 14349500u, 1, 1000, 14350500u, false },
+        { 14349500u, 14100000u, 1, 1000, 14101000u, true }, { 14348500u, 14100000u, 0, 0, 14348500u, true } };
+    for (vfo_b = 0; vfo_b < 2; vfo_b++)
+        for (unsigned i = 0; i < sizeof edge / sizeof edge[0]; i++) {
+            df.tune_new = edge[i].dial; other.dial_value = edge[i].other; split = edge[i].split; xit_hz = edge[i].xit;
+            radio(&r);
+            CHECK((r.policy(r.ctx, r.split ? r.tx_hz : r.rx_hz) == 0) == edge[i].ok && asked_hz == edge[i].out);
+        }
+    vfo_b = 0; df.tune_new = 14349000u; other.dial_value = 14200000u;
 
     struct oproto_state s;                         /* STATE: tx_hz is what a key-up keys */
     split = 0; xit_hz = 1200;
