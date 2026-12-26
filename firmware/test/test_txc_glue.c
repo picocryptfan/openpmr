@@ -62,6 +62,8 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 }
 static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or trip upstream) */
 uint8_t Pmr171TxSwitch_Model(void) { return var_b; }   /* fix-318: the model the switch glue keys its row by */
+static int sw_vu;   /* vu-drive: the switch keyed V/UHF (its confirm switch on) */
+int Pmr171TxSwitch_VuKeyed(uint32_t hz) { return sw_vu && hz >= 118000000u; }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return !sw_no_hf && hz < 74000000u; }   /* the PMR-171 row's HF path */
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { if (exp_fail) { exp_fail--; return 1; } ev(EV_EXP, o->a, o->v); return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 3u; }
@@ -867,6 +869,42 @@ int main(void)
         ts.dmod_mode = DEMOD_USB;
         var_a = 1;
         var_b = 0;
+    }
+    {   /* vu-drive: 446 MHz through the glue, its watts by level as the bench read them.  Off, or not the BK4819's own
+         * FM: nothing written.  On: 0x36 starts at level 0, never over the unit's own level or the 6 W cap */
+        static const float w[8] = { 2.18f, 3.95f, 5.71f, 6.86f, 6.86f, 6.86f, 6.86f, 6.86f };
+        const uint8_t step = pwr_step;
+        for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+        ts.dmod_mode = DEMOD_FM, ts.tune = 0, var_a = 2, var_b = 6, w_target = -1.0f, pwr_now = 0;
+        nev = 0;
+        CHECK(Pmr171TxCarrier_Key(446000000u) == 0 && nev == 0 && !txc_keyed, "V/UHF not keyed by the switch: %u writes", (unsigned)nev);
+        sw_vu = 1;
+        ts.dmod_mode = DEMOD_USB, nev = 0;
+        CHECK(Pmr171TxCarrier_Key(446000000u) != 0 && nev == 0 && !txc_keyed, "USB on 446 MHz: %u writes", (unsigned)nev);
+        ts.dmod_mode = DEMOD_FM;
+        for (unsigned k = 0; k < 6u; k++) {
+            static const struct { uint8_t set, now; float watts; int own; uint8_t end; } c[6] = {
+                { 1, 0, -1.0f, 3, 0 }, { 25, 0, -1.0f, 3, 1 }, { 25, 1, -1.0f, 3, 0 }, { 25, 0, 2.0f, 3, 0 }, { 25, 0, -1.0f, 0, 0 }, { 1, 0, 9.0f, 3, 1 } };
+            for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = c[k].own;
+            pwr_step = c[k].set, pwr_now = c[k].now, w_target = c[k].watts;
+            nev = 0;
+            const int key = Pmr171TxCarrier_Key(446000000u);
+            CHECK(key == 0 && txc_vu_on && find(EV_BK, 0x36, (unsigned)txc_fm_pa36(0, 100, 6, 0) & 0xFFFFu, 0) >= 0, "case %u: key %d, not from level 0", k, key);
+            CHECK(Pmr171TxCarrier_FmLowW() == 0.0f, "10 m FM's least watts on 446 MHz");
+            for (unsigned i = 0; i < 60u; i++)
+                Pmr171TxCarrier_Reading(w[txc_vu.level], w[txc_vu.level]);
+            CHECK(txc_vu.level == c[k].end && txc_fmpl_36 == txc_fm_pa36(c[k].end, 100, 6, 0), "case %u: level %u, 0x36 %x", k, txc_vu.level, (unsigned)txc_fmpl_36);
+            for (int l = c[k].end + 1; l < 8; l++)
+                CHECK(find(EV_BK, 0x36, (unsigned)txc_fm_pa36(l, 100, 6, 0) & 0xFFFFu, 0) < 0, "case %u: level %d written", k, l);
+            Pmr171TxCarrier_Reading(6.0f, 6.0f);
+            CHECK(txc_vu.level == 0 && txc_fmpl_36 == txc_fm_pa36(0, 100, 6, 0), "case %u: level %u at the cap", k, txc_vu.level);
+            Pmr171TxCarrier_Abort(rx_tune);
+        }
+        sw_vu = 0, w_target = -1.0f, pwr_now = 0, pwr_step = step;
+        nev = 0;        /* the next HF key-up is the HF loop's again */
+        CHECK(Pmr171TxCarrier_Key(50500000u) == 0 && !txc_vu_on && Pmr171TxCarrier_FmLowW() == TXC_FMPL_LOW_W, "HF after V/UHF");
+        Pmr171TxCarrier_Abort(rx_tune);
+        ts.dmod_mode = DEMOD_USB, var_a = 1, var_b = 0;
     }
     printf("txc glue: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;

@@ -20,6 +20,7 @@
 #include "txprotect.h"
 #include "txrefuse.h"
 #include "txswitch.h"
+#include "txcarrier.h"   /* vu-drive: txc_vu_band */
 
 #define PMR171_BOARD 1
 #define PMR171_CAT 1

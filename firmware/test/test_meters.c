@@ -924,6 +924,74 @@ static int x1_shown(void)
          + (meters_x1_shown_w(b, 100, 100, 1e9f) != 0.0f);
 }
 
+/* vu-drive: one result at the two counts, on the board's own row above 60 MHz or (row NULL) on the stock's path */
+static void vu_feed(meters_t *m, const meters_vu_t *row, uint16_t f, uint16_t r, uint16_t trim)
+{
+    meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
+    m->vu = true;
+    m->vu_row = row;
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(m, f, r, 100, 100, trim, trim);
+}
+
+static void vu_rows_test(void)
+{
+    static const struct { uint32_t hz; uint16_t count; float w; } read[] = {   /* the analyzer's watts, 25 Dec 2026 */
+        { 146520000u, 599u, 10.44f }, { 146520000u, 618u, 10.79f }, { 146520000u, 646u, 11.41f }, { 446000000u, 127u, 2.18f } };
+    meters_t m;
+    const meters_vu_t *v2 = meters_vu_band(METERS_PMR171, 2u, 146520000u), *v7 = meters_vu_band(METERS_PMR171, 2u, 446000000u);
+    CHECK(v2 && v7 && v2 != v7, "the two rows");
+    CHECK(!meters_vu_known(v2) && !meters_vu_known(v7) && !meters_vu_known(NULL), "known with no reflected reading");
+    meters_vu_t k = *v7;
+    k.rev_counts_w = 30.0f;
+    CHECK(meters_vu_known(&k), "both slopes in: known");
+    for (unsigned model = 0; model < 8; model++)
+        for (unsigned va = 0; va < 8; va++)
+            CHECK((meters_vu_band((uint8_t)model, (uint8_t)va, 146520000u) != NULL) == (model == METERS_PMR171 && va == 2u), "model %u variant %u", model, va);
+    CHECK(!meters_vu_band(METERS_PMR171, 2u, 143999999u) && !meters_vu_band(METERS_PMR171, 2u, 148000001u)
+          && !meters_vu_band(METERS_PMR171, 2u, 429999999u) && !meters_vu_band(METERS_PMR171, 2u, 450000001u)
+          && !meters_vu_band(METERS_PMR171, 2u, 50000000u) && !meters_vu_band(METERS_PMR171, 2u, 7100000u), "outside the rows");
+    for (unsigned i = 0; i < sizeof read / sizeof read[0]; i++) {
+        vu_feed(&m, meters_vu_band(METERS_PMR171, 2u, read[i].hz), read[i].count, 62, 20);
+        CHECK(fabsf(m.pwr.fwd_w / read[i].w - 1.0f) < 0.03f && m.trip_fwd_w == m.pwr.fwd_w && m.pwr.shown_w == m.pwr.fwd_w
+              && m.trip_fwd_x1_w == m.pwr.fwd_w, "count %u: %f W for %f", read[i].count, (double)m.pwr.fwd_w, (double)read[i].w);
+        CHECK(m.trip_swr_live && m.trip_swr == 1.0f, "count %u: SWR %f", read[i].count, (double)m.trip_swr);
+    }
+    /* the false SWR: reflected at its rest reads as a mismatch at some forward counts on the stock's path, at any trim,
+     * and at none on the row's */
+    for (uint16_t trim = 20; trim <= 100; trim += 10) {
+        float worst = 0.0f;
+        for (uint16_t f = 0; f <= 700; f++) {
+            vu_feed(&m, NULL, f, 62, trim);
+            CHECK(m.trip_fwd_w != m.trip_fwd_w, "no row: the limit reads as over");
+            if (m.trip_swr > worst)
+                worst = m.trip_swr;
+            for (uint16_t r = 42; r <= 66; r += 8) {
+                vu_feed(&m, v2, f, r, trim);
+                CHECK(m.trip_swr == 1.0f && !m.pwr.swr_fault, "2 m, counts %u and %u: SWR %f", f, r, (double)m.trip_swr);
+                vu_feed(&m, v7, f, r, trim);
+                CHECK(m.trip_swr == 1.0f && !m.pwr.swr_fault, "70 cm, counts %u and %u: SWR %f", f, r, (double)m.trip_swr);
+            }
+        }
+        CHECK(worst > 4.0f, "the stock's path no longer shows the false SWR at trim %u: %f", trim, (double)worst);
+    }
+    /* a real mismatch still reads: a quarter of forward's watts back is 3.0; all of it, or some with no forward, the most */
+    vu_feed(&m, v7, 60 + 4 * 30, 60 + 30, 100);
+    CHECK(fabsf(m.trip_swr - 3.0f) < 0.01f && m.trip_swr_live, "70 cm at 3:1: %f", (double)m.trip_swr);
+    vu_feed(&m, v2, 60 + 8 * 51, 60 + 2 * 51, 100);
+    CHECK(fabsf(m.trip_swr - 3.0f) < 0.01f, "2 m at 3:1: %f", (double)m.trip_swr);
+    vu_feed(&m, &k, 60 + 60, 60 + 60, 100);
+    CHECK(m.trip_swr == m.b->swr_max, "all of it back: %f", (double)m.trip_swr);
+    vu_feed(&m, v7, 62, 60 + 31, 100);
+    CHECK(m.trip_swr == m.b->swr_max && m.pwr.swr_fault, "reflected with no forward: %f", (double)m.trip_swr);
+    vu_feed(&m, v7, 62, 62, 100);
+    CHECK(m.pwr.fwd_w < 0.1f && !m.trip_swr_live && m.trip_swr == 1.0f, "at rest");
+    m.vu = false;       /* HF never takes the row */
+    for (unsigned i = 0; i < METERS_PWR_SAMPLES; i++)
+        meters_feed_pwr_trip(&m, 700, 62, 100, 100, 100, 100);
+    CHECK(m.pwr.fwd_w < 1.0f, "HF with a row left over: %f", (double)m.pwr.fwd_w);
+}
+
 int main(void)
 {
     if (x1_shown() != 0) { printf("FAIL x1_shown\n"); return 1; }
@@ -1085,6 +1153,7 @@ int main(void)
         CHECK(!meters_feed_pwr(&m, 1000, 300, 100, 100, 100), "pwr feed %u", i);
     CHECK(meters_feed_pwr(&m, 1000, 300, 100, 100, 100) && m.have_pwr && m.pwr.swr > 1.8f && m.pwr.swr < 2.0f, "pwr average: SWR %f", m.pwr.swr);
 
+    vu_rows_test();
     printf("meters: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     {   /* fan-quiet: the first temperature after 4 reads; a failed one told from none yet */
         meters_t q;

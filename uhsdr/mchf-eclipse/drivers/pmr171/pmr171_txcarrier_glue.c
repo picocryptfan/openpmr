@@ -37,6 +37,8 @@ static txc_seq_t txc_seq;
 /* txc-fm-digi-2: the stock's power loop for FM on the direct path (txc_fmpl_step): P, the keyed band's level and 0x36's
  * bits, and 0x36 as last written; the last txc_fill's level and bits, copied at a key-up */
 static uint8_t txc_fmpl_on;
+static uint8_t txc_vu_on;               /* vu-drive: keyed on 2 m or 70 cm, the level by txc_vu_next */
+static txc_vu_loop_t txc_vu;
 static uint16_t txc_fmpl_p;
 static int txc_fmpl_lvl, txc_fill_lvl = -1;
 static uint8_t txc_fmpl_b, txc_fill_b;
@@ -308,13 +310,14 @@ static int txc_run(unsigned from, unsigned to, int keyed, int stop)
 int Pmr171TxCarrier_Key(uint32_t hz)
 {
     txc_in_t in;
-    if (!Pmr171TxSwitch_HfKeyed(hz))
+    const int vu = Pmr171TxSwitch_VuKeyed(hz);  /* vu-drive: 0 while PMR171_VU_CONFIRM is 0 */
+    if (!Pmr171TxSwitch_HfKeyed(hz) && !vu)
     {
         return 0;               /* the switch keyed no HF path (CW training, tx disabled): no carrier */
     }
-    if (!txc_fill(&in, hz) || txc_key(&in, &txc_seq) != TXC_MAY)
+    if (!txc_fill(&in, hz) || (vu && !txc_fm_hi(&in)) || txc_key(&in, &txc_seq) != TXC_MAY)
     {
-        return 1;               /* nothing written */
+        return 1;               /* nothing written; V/UHF only by the BK4819's own FM, the way the bench read */
     }
     txc_dsp = in.dsp_sound;
     txc_keyed = 1;
@@ -323,6 +326,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     txc_key_fm_hi = (uint8_t)txc_fm_hi(&in);
     txc_inv_sb = (uint8_t)txc_invert_sb(in.iq_path);
     txc_fmpl_on = 0;
+    txc_vu_on = 0;
     const int r = txc_run(0, txc_seq.n, 1, 1);
     if (r == 0 && txc_fm_hi(&in))
     {
@@ -331,6 +335,8 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         txc_fmpl_b = txc_fill_b;
         txc_fmpl_itu = txc_fill_itu;
         txc_fmpl_36 = in.pa36_fm_hi;
+        txc_vu_start(&txc_vu, txc_fill_lvl);
+        txc_vu_on = (uint8_t)(vu != 0);
         txc_fmpl_on = 1;
     }
     return r;
@@ -343,6 +349,18 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 {
     if (!txc_keyed || !txc_fmpl_on)
     {
+        return;
+    }
+    if (txc_vu_on)
+    {   /* vu-drive: fwd_w is the V/UHF row's own watts */
+        const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()), n = RadioManagement_PowerStep();
+        const float t = Pmr171EepromCal_LoopTargetW(txc_vu_target_w(s), TXC_VU_TOP_W), most = txc_vu_target_w(n);
+        const uint8_t lvl = txc_vu_next(&txc_vu, n < s && most < t ? most : t, fwd_w);   /* a step held down lowers it */
+        const int32_t w = txc_fm_pa36(lvl, 100u, txc_fmpl_b, txc_fmpl_itu);
+        if (w >= 0 && w != txc_fmpl_36 && Pmr171Bk_WriteKeyed(0x36, (uint16_t)w, 1) == 0)
+        {
+            txc_fmpl_36 = w;    /* a failed write: the next result tries again */
+        }
         return;
     }
     /* fm-10m: guarded, under the cap of the step in effect (PR #36 review, point 1); pwr-watts: toward the power
@@ -372,7 +390,7 @@ void Pmr171TxCarrier_Reading(float fwd_w, float fit_w)
 /* tx-guards: the least 10 m FM gives, whatever the power set, while its loop runs; 0: not that path */
 float Pmr171TxCarrier_FmLowW(void)
 {
-    return txc_keyed && txc_fmpl_on ? TXC_FMPL_LOW_W : 0.0f;
+    return txc_keyed && txc_fmpl_on && !txc_vu_on ? TXC_FMPL_LOW_W : 0.0f;
 }
 
 void Pmr171TxCarrier_Unkey(int part)

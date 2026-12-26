@@ -31,6 +31,7 @@ int Pmr171TxSwitch_SpkMayOn(void);                 /* spkamp-tx: 0 while a key-u
 uint8_t  Pmr171TxSwitch_Model(void);          /* fix-318: the model the switch's row is looked up by (txsw_row) */
 int      Pmr171TxSwitch_Keyed(void);           /* 1: from the key-up's steps until the unkey's have run: the stall guard's keyed */
 void     Pmr171TxSwitch_Ran(void);             /* Run's end: after the unkey's steps, the guard and the keyed IWDG stand down */
+int      Pmr171TxSwitch_VuKeyed(uint32_t hz);     /* vu-drive: the same on 2 m and 70 cm, never while PMR171_VU_CONFIRM is 0 */
 int      Pmr171TxSwitch_HfKeyed(uint32_t hz);     /* 1: steps 4-6 ran and hz is on an HF path the switch allows */
 int      Pmr171TxSwitch_Other(const txsw_op_t *o); /* a tuner, expander, wait or DAC step: 0 done, 1 failed */
 extern uint8_t pmr171_txsw_pins_up;
