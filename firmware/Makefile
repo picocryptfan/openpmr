@@ -2079,6 +2079,20 @@ test: run-txpeak
 .PHONY: run-txpeak
 run-txpeak: $(TXPK_T)
 	$(if $(TXPK_T),timeout 900 ./build/test_txpeak,@echo "txpeak: skipped, no $(TXPK_TX)")
+# iqbal: transmit's I/Q balance (AudioManagement_CalcIqPhaseGainAdjust) through the last stage of transmit (TxProcessor_IqFinalProcessing,
+# AudioDriver_IQPhaseAdjust), each cut out whole: held above the last point set, and never over the drive factor, on HF too
+IQB_T = $(if $(wildcard $(TXPK_TX)),build/test_iqbal)
+test: run-iqbal
+.PHONY: run-iqbal
+run-iqbal: $(IQB_T)
+	$(if $(IQB_T),timeout 300 ./build/test_iqbal,@echo "iqbal: skipped, no $(TXPK_TX)")
+build/test_iqbal: build/audio_bits.h test/test_iqbal.c test/glue_cut.awk $(TXPK_TX) $(TXPK_D)/audio/audio_management.c $(TXPK_D)/audio/audio_management.h $(TXPK_D)/audio/audio_driver.c $(TXPK_D)/audio/audio_driver.h | build
+	(grep -hE '^#define SCALING_FACTOR_IQ' $(TXPK_D)/audio/audio_driver.h; sed -n '/^#define IQ_BALANCE_OFF/,/^extern freq_adjust_point_t/p' $(TXPK_D)/audio/audio_management.h) > build/iqb_types.c
+	awk '/^#define AUDIO_M_IQ_ADJUST_INIT/{p=1} /^void AudioManagement_CalcIqPhaseGainAdjust[(]/{q=1} p{print} q&&/^}/{exit}' $(TXPK_D)/audio/audio_management.c > build/iqb_bal.c
+	awk -f test/glue_cut.awk -v re='^(static void AudioDriver_Mix|void AudioDriver_IQPhaseAdjust)[(]' $(TXPK_D)/audio/audio_driver.c > build/iqb_phase.c
+	awk -f test/glue_cut.awk -v re='^static void TxProcessor_IqFinalProcessing[(]' $(TXPK_TX) > build/iqb_final.c
+	for f in types bal phase final; do test $$(wc -l < build/iqb_$$f.c) -gt 8 || { echo "iqbal: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -I. -Wno-sign-compare -DPMR171_BOARD $(foreach f,types bal phase final,-DIQB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/iqb_$(f).c)"') test/test_iqbal.c -o $@ -lm
 build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h $(AMLN) amlin/amlin.h | build
 	grep -hE '^#define[[:space:]]+(ALC_|SSB_ALC_GAIN|SSB_GAIN_COMP|AM_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_)' $(TXPK_D)/audio/audio_driver.h > build/txpk_levels.c
 	(grep -hE '^#define.*NUM_TAPS' $(TXPK_D)/audio/filters/iq_tx_filter.h; grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iq_tx_filter.c) > build/txpk_taps.c

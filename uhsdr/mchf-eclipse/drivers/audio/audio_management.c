@@ -188,6 +188,42 @@ static void AudioManagement_CalcIqGainAdjustVarHelper(volatile iq_float_t* var, 
         var->q = 1 - adj;
 }
 
+#ifdef PMR171_BOARD
+/* vu-join: transmit's I/Q balance above the last point that is set (29.65 MHz with all five) is that point's, on 10 m's
+ * end, 6 m, 2 m and 70 cm. UHSDR carries on along the line through the last two: at 146 MHz 76 times the step between
+ * them. Receive keeps UHSDR's line: a user may have set the rows by ear on 6 m with it. */
+static float AudioManagement_CalcTxAdjust(freq_adjust_point_t* points, iq_adjust_params_t what, float32_t freq, float32_t scaling)
+{
+    for (int32_t idx = IQ_FREQ_NUM - 1; idx >= 0; idx--)
+    {
+        const int32_t val = AudioManagement_GetBalanceValFromStruct(&points[idx], what);
+        if (val != IQ_BALANCE_OFF)
+        {
+            if (freq >= points[idx].freq)
+            {
+                return val / scaling;
+            }
+            break;
+        }
+    }
+    return AudioManagement_CalcAdjustInFreqRangeHelperNew(points, what, freq, scaling);
+}
+
+/* vu-join: the drive factor is set at the key-up; a tune put off until after it (RadioManagement_ChangeFrequency, 50 ms)
+ * brings another band's balance in later. So the balance carries its own allowance: the same ratio of I to Q, never
+ * more than 1 on either side, the phase's part of the other side counted. Whichever comes first, the sound never goes
+ * over the factor. With no row set both sides are 1, as before. */
+static void AudioManagement_CalcTxIqGain(volatile iq_float_t* var, float32_t adj, float32_t phase)
+{
+    const float32_t most = (1.0f + fabsf(adj)) * sqrtf(1.0f + phase * phase);
+    var->i = (1.0f + adj) / most;
+    var->q = (1.0f - adj) / most;
+}
+#else
+#define AudioManagement_CalcTxAdjust AudioManagement_CalcAdjustInFreqRangeHelperNew
+#define AudioManagement_CalcTxIqGain(var, adj, phase) AudioManagement_CalcIqGainAdjustVarHelper(var, adj)
+#endif
+
 void AudioManagement_CalcIqPhaseGainAdjust(float freq)
 {
     //
@@ -213,30 +249,30 @@ void AudioManagement_CalcIqPhaseGainAdjust(float freq)
     AudioManagement_CalcIqGainAdjustVarHelper(&ts.rx_adj_gain_var,adj_i_rx);
 
 
-    ads.iq_phase_balance_tx[IQ_TRANS_ON] = AudioManagement_CalcAdjustInFreqRangeHelperNew(
+    ads.iq_phase_balance_tx[IQ_TRANS_ON] = AudioManagement_CalcTxAdjust(
             iq_adjust,
             IQ_TX_TRANS_ON_PHASE,
             freq,
             SCALING_FACTOR_IQ_PHASE_ADJUST);
-    ads.iq_phase_balance_tx[IQ_TRANS_OFF] = AudioManagement_CalcAdjustInFreqRangeHelperNew(
+    ads.iq_phase_balance_tx[IQ_TRANS_OFF] = AudioManagement_CalcTxAdjust(
             iq_adjust,
             IQ_TX_TRANS_OFF_PHASE,
             freq,
             SCALING_FACTOR_IQ_PHASE_ADJUST);
 
-    AudioManagement_CalcIqGainAdjustVarHelper(&ts.tx_adj_gain_var[IQ_TRANS_ON],AudioManagement_CalcAdjustInFreqRangeHelperNew(
+    AudioManagement_CalcTxIqGain(&ts.tx_adj_gain_var[IQ_TRANS_ON],AudioManagement_CalcTxAdjust(
             iq_adjust,
             IQ_TX_TRANS_ON_GAIN,
             freq,
-            SCALING_FACTOR_IQ_AMPLITUDE_ADJUST));
+            SCALING_FACTOR_IQ_AMPLITUDE_ADJUST), ads.iq_phase_balance_tx[IQ_TRANS_ON]);
 
-    AudioManagement_CalcIqGainAdjustVarHelper(
+    AudioManagement_CalcTxIqGain(
             &ts.tx_adj_gain_var[IQ_TRANS_OFF],
-            AudioManagement_CalcAdjustInFreqRangeHelperNew(
+            AudioManagement_CalcTxAdjust(
                     iq_adjust,
                     IQ_TX_TRANS_OFF_GAIN,
                     freq,
-                    SCALING_FACTOR_IQ_AMPLITUDE_ADJUST));
+                    SCALING_FACTOR_IQ_AMPLITUDE_ADJUST), ads.iq_phase_balance_tx[IQ_TRANS_OFF]);
 
 
 }
