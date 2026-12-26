@@ -87,7 +87,7 @@
     if (builtIn && builtIn.ok && fw !== builtIn) {
       const b = document.createElement('button');
       b.type = 'button'; b.textContent = 'Use ' + builtIn.label + ' instead';
-      b.addEventListener('click', () => { fw = builtIn; fwWhy = ''; $('dfu-checks').replaceChildren(); update(); });
+      b.addEventListener('click', () => { if (busy || writing || updBusy) return; fw = builtIn; fwWhy = ''; $('dfu-checks').replaceChildren(); update(); });
       s.append(' ', b);
     }
     return s;
@@ -397,19 +397,22 @@
   $('dfu-other').addEventListener('click', ev => { ev.preventDefault(); $('dfu-file').click(); });
   $('dfu-file').addEventListener('change', async ev => {
     const f = ev.target.files[0];
+    ev.target.value = '';   // clear first, so picking the same file again later still fires a change
     if (!f) return;
-    const c = window.PmrImage.checkFile(new Uint8Array(await f.arrayBuffer()));
+    if (busy || writing || updBusy) return;   // the image is fixed once a step runs, as pmrFirmware.use guards
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const c = window.PmrImage.checkFile(bytes);
+    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    if (busy || writing || updBusy) return;   // a step may have started during the awaits above: the page and the image stay its own
     const list = [li(f.name + ': ' + c.info.size + ' bytes' + (c.ok ? ', sectors 1 to ' + c.info.lastSector : ''))];
     if (c.ok && c.info.size === D.APP_END - D.APP_BASE) list.push(li('A backup of sectors 1-9: it goes back with the same ' +
       'checks and the same order as an update.'));
     for (const e of c.errs) list.push(li(e, true));
     $('dfu-checks').replaceChildren(...list);
     if (window.pmrFwChoice) window.pmrFwChoice.picked();
-    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
     if (c.ok && !stock) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
     else { fw = null; fwWhy = f.name + ' can\'t be written: ' + (stock ? 'it is ' + stock.name + ', the stock firmware. Use "Go back ' +
       'to the stock firmware" under the serial update, or the USB stick.' : c.errs.join(' ')); $('dfu-details').open = true; }
-    ev.target.value = '';
     if (upd && upd.stuck()) updShow(true); else show(true);   // another file for the update the updater refused
     update();
   });

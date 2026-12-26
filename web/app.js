@@ -100,6 +100,7 @@
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
+    if (!session) return;   // a blur as the link drops can land here with no session
     if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
@@ -276,7 +277,7 @@
     chLink(null);
     ui.access.hidden = ui.operator.hidden = true;
     cwStop();
-    session = null; demo = null; modeRow = null; rowAt = -1;
+    session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
     if (!hush) say(why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
