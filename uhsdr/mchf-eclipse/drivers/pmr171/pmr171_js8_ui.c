@@ -32,10 +32,11 @@
 #define F11  P171_FONT_14
 #define F11B P171_FONT_14B
 #define ROWS 10u       /* the decodes: tops 38 to 182, 16 px apart, as the FT8 view */
-#define MAXL 48u
+#define MAXL 60u       /* the glue's list */
 #define ACT_ROWS 5u    /* heard: tops 38 to 102, 16 px apart */
 #define MSG_ROWS 4u    /* to us: tops 134 to 182, 16 px apart; each message its sender, then its text wrapped */
 
+#define ALL_W 11       /* all speeds at once: a row starts with its speed's letter, N, F, T or S, this wide with the space after it */
 static const struct { const char *name; uint32_t ms; } SUB[4] = {
     { "Normal", 15000u }, { "Fast", 10000u }, { "Turbo", 6000u }, { "Slow", 30000u } };
 #ifdef PMR171_RX_ONLY
@@ -58,6 +59,8 @@ static uint8_t bar_given = 0xFFu;  /* the key line last given out: bar_now's */
 
 static char lt[MAXL][40];
 static um_ft8_line_t ln[MAXL];
+static struct { char air[JS8_CHARS + 1]; uint8_t i3, at; } src[MAXL];   /* line i's frame, and its text's place in lt */
+static uint8_t ln_sub[MAXL];     /* and the speed it was heard on */
 static uint8_t idx[MAXL], n_l, shown_s = 0xFFu, shown_sort = 0xFFu;
 static uint16_t shown_bar = 0xFFFFu;
 static uint32_t gen_l = 0xFFFFFFFFu;
@@ -216,12 +219,33 @@ static void load(uint8_t sort)
     }
     n_src = d ? n : 0;
     gen_l = g;
-    n_l = 0;
-    for (int i = 0; d && i < n && n_l < MAXL; i++)
+    /* a new list keeps the other speeds' frames: a text read before is kept, so a pass reads one slot's at most */
+    static uint8_t was_at[MAXL];
+    const uint8_t n_was = n_l;
+    uint64_t used = 0;
+    if (!d) n = 0;
+    if (n > (int)MAXL) n = (int)MAXL;
+    for (int i = 0; i < n; i++)
     {
-        if (Pmr171Js8_Line(i, lt[n_l], sizeof lt[n_l]) < 0)
-            continue;
-        ln[n_l] = (um_ft8_line_t){ d[i].snr, d[i].hz, lt[n_l] };
+        was_at[i] = MAXL;
+        for (uint8_t k = 0; k < n_was; k++)
+            if (src[k].i3 == d[i].i3 && strcmp(src[k].air, d[i].text) == 0) { was_at[i] = src[k].at; used |= 1ull << src[k].at; break; }
+    }
+    n_l = 0;
+    for (int i = 0; i < n; i++)
+    {
+        uint8_t at = was_at[i];
+        if (at >= MAXL)
+        {
+            for (at = 0; (used >> at) & 1u; at++) { }
+            if (Pmr171Js8_Line(i, lt[at], sizeof lt[at]) < 0) lt[at][0] = 0;
+            used |= 1ull << at;
+        }
+        memcpy(src[n_l].air, d[i].text, sizeof src[n_l].air);
+        src[n_l].i3 = d[i].i3;
+        src[n_l].at = at;
+        ln_sub[n_l] = d[i].sub & 3u;
+        ln[n_l] = (um_ft8_line_t){ d[i].snr, d[i].hz, lt[at] };
         n_l++;
     }
     um_ft8_order(ln, n_l, sort, idx);
@@ -231,6 +255,9 @@ static char sel_full[64];   /* the selected row's text when the list clips it, s
 static uint8_t stg_next = STG_NONE, stg_sel;   /* ft8-stall-5: the staged redraw's next step (rows, then ROWS the side column) */
 static bool stg_side;                           /* the side column owed at its end */
 static void side(void);
+/* the list's room left of the row: the speed's letter, when more than one speed is heard */
+static int all_w(void) { return pmr171_js8_all ? ALL_W : 0; }
+static void heading(void) { (void)text(4 + all_w(), 35, " dB   Hz  text", col(C()->dim), col(C()->bg), F11, 0, 210 - all_w()); }
 static uint8_t clamp_sel(uint8_t sel) { return n_l && sel >= n_l ? (uint8_t)(n_l - 1u) : sel; }
 /* one row of the list; full gets the selected row's text when the list clips it */
 static void row(unsigned i, uint8_t sel, char *full)
@@ -254,8 +281,11 @@ static void row(unsigned i, uint8_t sel, char *full)
     um_ft8_row(b, sizeof b, l);
     const bool mine = me && strstr(l->text, me) != NULL;
     const uint16_t fg = on ? bg : mine ? col(c->red) : strncmp(l->text, "CQ ", 3) == 0 ? col(c->amb) : col(c->fg);
-    clip(4, y + 13, b, fg, on ? col(c->amb) : bg, on || mine ? F11B : F11, 210);   /* the columns fixed, the text to the pane's edge */
-    if (on && Pmr171Font_Width(b, F11B) > 210)
+    const int in = all_w();
+    if (in)
+        (void)text(4, y + 13, (const char[2]){ SUB[ln_sub[idx[k]]].name[0], 0 }, on ? bg : col(ln_sub[idx[k]] == sub() ? c->dim : c->amb), on ? col(c->amb) : bg, F11, 0, in);
+    clip(4 + in, y + 13, b, fg, on ? col(c->amb) : bg, on || mine ? F11B : F11, 210 - in);   /* the columns fixed, the text to the pane's edge */
+    if (on && Pmr171Font_Width(b, F11B) > 210 - in)
         snprintf(full, sizeof sel_full, "%s", l->text);
 }
 static void line_follows(const char *full)   /* the bottom line follows the selection: its text in full, or the hint back */
@@ -439,6 +469,16 @@ static BANK2_CODE void wr_head(const struct js8c_in *in)
     else snprintf(b, sizeof b, "%s%s", wr.to[0] ? "To " : "Free text", wr.to);
     clip(4, 35, b, col(c->dim), bg, F11, end - 8);
 }
+/* a row that says when the station it goes to was heard on another speed than ours; false: on ours, and nothing drawn */
+static BANK2_CODE bool wr_speed(const struct js8c_in *in, int i)
+{
+    const uint8_t s = js8c_speed(&wr, in);
+    char b[32];
+    if (s == in->sub || s > 3u) return false;
+    snprintf(b, sizeof b, "Heard %s, goes %s", SUB[s].name, SUB[in->sub & 3u].name);
+    wr_row(i, b, false, col(C()->amb));
+    return true;
+}
 /* the audio offset's page */
 static BANK2_CODE void wr_hz(const struct js8c_in *in)
 {
@@ -483,8 +523,9 @@ static BANK2_CODE void wr_edit(const struct js8c_in *in)
         how[4] = ". a call heard, or next";
     }
     um_span_t sp[8];
-    const unsigned n = um_wrap(b, 210, width_n, &f, sp, 8), shown = n > 8u ? 8u : n, from = shown > 5u ? shown - 5u : 0u;
-    for (unsigned i = 0; i < 5u; i++)
+    const unsigned rows = wr_speed(in, 4) ? 4u : 5u;
+    const unsigned n = um_wrap(b, 210, width_n, &f, sp, 8), shown = n > 8u ? 8u : n, from = shown > rows ? shown - rows : 0u;
+    for (unsigned i = 0; i < rows; i++)
     {
         char r[72] = "";
         if (from + i < shown) snprintf(r, sizeof r, "%.*s", (int)sp[from + i].n, b + sp[from + i].at);
@@ -504,8 +545,9 @@ static BANK2_CODE void wr_pane(void)
     if (wr.state == JS8C_EDIT) { wr_edit(&in); return; }
     const bool to = wr.state == JS8C_TO;
     const unsigned n = to ? js8c_to_n(&wr, &in) : JS8C_READY_N, at = to ? js8c_to_at(&wr, &in) : wr.ready;
-    const unsigned first = at >= ROWS ? at - (ROWS - 1u) : 0u;
-    for (unsigned i = 0; i < ROWS; i++)
+    const unsigned rows = !to && wr_speed(&in, (int)ROWS - 1) ? ROWS - 1u : ROWS;
+    const unsigned first = at >= rows ? at - (rows - 1u) : 0u;
+    for (unsigned i = 0; i < rows; i++)
     {
         const unsigned k = first + i;
         b[0] = 0;
@@ -515,7 +557,8 @@ static BANK2_CODE void wr_pane(void)
         {
             const struct js8_heard *h;
             const char *w = js8c_to_row(&wr, &in, k, &h);
-            if (h) snprintf(b, sizeof b, "%-10s %3d dB %s", w, (int)h->snr, h->grid);
+            if (h && h->sub != in.sub && h->sub < 4u) snprintf(b, sizeof b, "%-10s %3d dB %-4s %c", w, (int)h->snr, h->grid, SUB[h->sub].name[0]);   /* another speed's letter */
+            else if (h) snprintf(b, sizeof b, "%-10s %3d dB %s", w, (int)h->snr, h->grid);
             else snprintf(b, sizeof b, "%s", w[0] ? w : "Free text, to no one");
         }
         wr_row((int)i, b, k == at && k < n, col(c->fg));
@@ -584,6 +627,7 @@ BANK2_CODE bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel
         int8_t snr;
         sender(sel, from, sizeof from, &snr);
         js8c_open(&wr, &in, from, snr, key == UK_MENU);
+        if (sel < n_l) wr.row.sub = ln_sub[idx[sel]];
         *msg = wr.msg;
     }
     else
@@ -607,7 +651,7 @@ BANK2_CODE bool Pmr171Js8Ui_Key(unsigned key, bool is_long, int arg, uint8_t sel
     else if (was)
     {
         rect(0, 22, 216, 16, col(C()->bg));
-        (void)text(4, 35, " dB   Hz  text", col(C()->dim), col(C()->bg), F11, 0, 210);
+        heading();
         load(sort);
         if (Pmr171TxRefuse_Keyed()) list_staged(sel, false); else list(sel);   /* ft8-stall-5 */
     }
@@ -711,7 +755,7 @@ void Pmr171Js8Ui_Draw(uint8_t sel, uint8_t sort)
     else
 #endif
     {
-        (void)text(4, 35, " dB   Hz  text", col(c->dim), col(c->bg), F11, 0, 210);
+        heading();
         list(sel);
     }
     side();

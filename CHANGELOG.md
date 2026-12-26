@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.0-beta1-test.17 (not released yet)
+
+### Digital modes
+
+- JS8 hears Normal, Fast, Turbo and Slow at once. Each line on the radio's JS8 screen starts with its speed's letter: N, F, T or S. Sending stays on the speed you picked, and automatic replies go only to calls heard on that speed. When you answer a station heard on another speed, the screen says so. To hear one speed alone, turn off the new setting, All JS8 speeds. Tested on a computer. <!-- TX -->
+- Changing the frequency while the radio hears all JS8 speeds clears the JS8 list and drops the slots not read yet, so nothing from the old frequency shows on the new one. Tested on a computer.
+- The app's JS8 page joins each speed's messages on its own and names the speed of a message heard on another one. Tested on a computer.
+
 ## 1.0-beta1-test.16 - 2026-12-26
 
 The fifteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test16.md) first: this build is bigger than test.15, so from test.14 or older put test.15 on first, or use a USB stick. Update the app along with the radio.

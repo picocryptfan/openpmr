@@ -109,6 +109,7 @@ eepromcal_bands_t pmr171_cal_bands; // EEPROM_PMR171_FWD_TRIM, _SWR_TRIM, _TX_LE
 uint8_t pmr171_key_labels, pmr171_linked_view, pmr171_clock_src, pmr171_meter;
 extern uint8_t ua_apps_order;      /* firmware/uiapps/uiapps.h: Apps shown (dead-settings-3) */
 extern uint16_t pmr171_dial_keep[PMR171_DIAL_KEEP_IDS];   /* pmr171_modekey_glue.c: firmware/uimodes um_dial_keep's slots */
+extern uint8_t pmr171_js8_all;                            /* pmr171_js8_glue.c: hear all JS8 speeds (js8-all-speeds) */
 extern uint16_t pmr171_js8_info[PMR171_JS8_INFO_IDS];     /* pmr171_js8_glue.c: JS8's INFO text (js8-keypad) */
 #if EEPROM_PMR171_JS8_INFO + PMR171_JS8_INFO_IDS > EEPROM_FIRST_UNUSED
 #error "js8-keypad: the INFO text's store ids"
@@ -760,6 +761,7 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 0, &wc_last[0], 0, 0, 0xffff},   /* world-read: the built-in channel in use */
     { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 1, &wc_last[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_WC_LAST + 2, &wc_last[2], 0, 0, 0xffff},
+    { ConfigEntry_UInt8, EEPROM_PMR171_JS8_ALL, &pmr171_js8_all, 1, 0, 1},   /* js8-all-speeds */
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 0, &pmr171_js8_info[0], 0, 0, 0xffff},   /* js8-keypad: JS8's INFO text */
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 1, &pmr171_js8_info[1], 0, 0, 0xffff},
     { ConfigEntry_UInt16, EEPROM_PMR171_JS8_INFO + 2, &pmr171_js8_info[2], 0, 0, 0xffff},

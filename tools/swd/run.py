@@ -1849,13 +1849,16 @@ LKD_WORDS_OLD = 35                                     # dial-own before linked-
 KNOB_SYM, KNOB_WORDS, KNOB_MAGIC = "pmr171_knobdiag", 16, 0x4B4E4232   # the fork's pmr171_keys_glue.h (enc-step, KNB2 from part 2)
 
 JS8D_SYM, JS8D_WORDS, JS8D_MAGIC = "pmr171_js8diag", 12, 0x4A533831   # pmr171_js8_glue.h (fix-370)
+JS8D_WORDS_ALL = 33                                    # js8-all-speeds: each speed's slots, longest slice and decode
+JS8D_SPEEDS = ("Normal", "Fast", "Turbo", "Slow")
 
 
 def js8_lines(reads, ctx):
     """fix-370: the JS8 slots since the submode was turned on, and every one that gave no list, by its cause."""
     if ctx.get("js8d") is None:
         return []
-    w = words_at(reads, ctx["js8d"], JS8D_WORDS, 0)
+    n = ctx.get("js8d_n") or JS8D_WORDS
+    w = words_at(reads, ctx["js8d"], n, 0)
     if w is None:
         return ["js8: the read of %s missing" % JS8D_SYM]
     if w[0] != JS8D_MAGIC:
@@ -1863,12 +1866,19 @@ def js8_lines(reads, ctx):
     sub, slots, decoded, lost, late, dropped, cut, short, missed, hurried, cyc = w[1:12]
     if not slots:
         return ["js8: no slot yet"]
+    more = []
+    if n >= JS8D_WORDS_ALL:                                 # the chosen speed's own slots are in the lines above these
+        read, short_, gone, one, whole = (w[i:i + 4] for i in (13, 17, 21, 25, 29))
+        more = ["js8 speeds: %s heard" % ("all" if w[12] else "the chosen one alone")]
+        more += ["js8 %s: %slongest slice %d cycles, longest decode %d"
+                 % (JS8D_SPEEDS[i], "" if i == sub else "%d slots read, %d of them cut short, %d lost (by TX too); "
+                    % (read[i], short_[i], gone[i]), one[i], whole[i]) for i in range(4) if w[12] or i == sub]
     return ["js8 %s: %d slots, %d decoded, %d lost, %d in hand; longest slice %d cycles"
-            % (("Normal", "Fast", "Turbo", "Slow")[sub] if sub < 4 else "submode %d" % sub, slots, decoded, lost,
+            % (JS8D_SPEEDS[sub] if sub < 4 else "submode %d" % sub, slots, decoded, lost,
                max(0, slots - decoded - lost), cyc),
             "js8 lost: %d by TX, %d late (one: it was turned on in that slot), %d dropped, %d short, %d with no sample"
             ", %d with no reason; %d decodes hurried"
-            % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)]
+            % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)] + more
 
 
 def knob_lines(reads, ctx):
@@ -2651,7 +2661,13 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
-        ctx["js8d"] = diag_symbol(args.elf, JS8D_SYM, JS8D_WORDS, need=False)   # an image before fix-370: none
+        for n in (JS8D_WORDS_ALL, JS8D_WORDS):                            # js8-all-speeds: 33 words; before it 12
+            try:
+                ctx["js8d"], ctx["js8d_n"] = diag_symbol(args.elf, JS8D_SYM, n, need=False), n   # an image before fix-370: none
+                break
+            except Refused as ex:
+                if " bytes in " not in str(ex) or n == JS8D_WORDS:
+                    raise
         for n in (TXL_WORDS_SUPPLY, TXL_WORDS_RAW, TXL_WORDS):            # pa-record-2: 22 words; txlast-raw 20; before 15
             try:
                 ctx["txl"], ctx["txl_n"] = diag_symbol(args.elf, TXL_SYM, n, need=False), n   # tx-meter; None before it
@@ -2668,7 +2684,7 @@ def prepare(args, tmp, dry_run):
                     raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], JS8D_WORDS), (ctx["txl"], ctx["txl_n"]),
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], ctx["js8d_n"]), (ctx["txl"], ctx["txl_n"]),
                                                       (ctx["cpu"], ctx["cpu_n"]))
                 if x is not None]
         log += ["mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 3" % DTCM_REC]   # issue #153

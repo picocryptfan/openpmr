@@ -1808,6 +1808,18 @@ def test_diag_js8(rig):
         assert "js8 Fast: 61 slots, 56 decoded, %d lost, %d in hand; longest slice 6100000 cycles" % (lost, 5 - lost if lost < 5 else 0) in rec, rec
         assert "js8 lost: 3 by TX, 1 late (one: it was turned on in that slot), " + line in rec, rec
         assert ("js8 slots lost, not by TX 2" in rec) == bad, rec
+    # js8-all-speeds: 33 words, the other speeds' slots and each speed's cycles
+    elf = diag_rig(rig, "2400219c 00000040 B pmr171_diag\n%08x %08x B pmr171_js8diag" % (at, 4 * 33))
+    w += [1] + [40, 0, 100, 20] + [0, 0, 7, 0] + [1, 0, 2, 0] + [3100000, 4900000, 5000000, 2800000] + [90000000, 80000000, 70000000, 60000000]
+    for on in (1, 0):
+        w[12] = on
+        rig.mem["words"].update({"0x%08x" % (at + 4 * i): v for i, v in enumerate(w)})
+        p = rig.run("diag", elf)
+        assert p.returncode == 0, p.stdout
+        rec = open(p.stdout.rstrip().splitlines()[-1].split("record: ", 1)[1]).read()
+        assert "js8 speeds: %s heard" % ("all" if on else "the chosen one alone") in rec, rec
+        assert "js8 Fast: longest slice 4900000 cycles, longest decode 80000000" in rec, rec
+        assert ("js8 Turbo: 100 slots read, 7 of them cut short, 2 lost (by TX too); longest slice 5000000 cycles, longest decode 70000000" in rec) == bool(on), rec
     p = rig.run("diag", diag_rig(rig, "2400219c 00000040 B pmr171_diag"))       # an image before fix-370: no JS8 line
     assert p.returncode == 0 and "js8 " not in p.stdout, p.stdout
 

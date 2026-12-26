@@ -30,6 +30,7 @@ struct js8_sub_info {
     uint8_t  chan;        /* samples a symbol a candidate is mixed down to: even, and a divisor of nsps / 4 */
 };
 const struct js8_sub_info *js8_sub(enum js8_sub s);
+#define JS8_PERIODS_MS { 15000u, 10000u, 6000u, 30000u, 4000u }   /* js8_sub's period_ms, for code built without the modem */
 int64_t js8_slot_of(enum js8_sub s, int64_t utc_ms);
 
 /* a frame: 12 characters of the air alphabet and the 3 flag bits */
@@ -41,6 +42,7 @@ int  js8_ldpc_check(const uint8_t cw[174]);   /* the number of failed checks */
 struct js8_rx {
     char     text[JS8_CHARS + 1];
     uint8_t  i3;
+    uint8_t  sub;        /* enum js8_sub: the speed it was heard on */
     int8_t   snr;        /* estimated, dB in 2500 Hz */
     uint16_t hz;         /* audio offset of tone 0 */
     int16_t  dt_cs;      /* from the nominal start, 10 ms */
@@ -54,6 +56,7 @@ struct js8_cfg {
     uint8_t  ldpc_iters;
     int16_t  min_score;       /* of a place's Costas tones: noise gives 21, a clean frame 168 */
     uint8_t  ldpc_slice;      /* LDPC passes a js8_decode_step slice at most (0: a candidate's all at once) */
+    bool     all;             /* hear Normal, Fast, Turbo and Slow at once: sub's slots go first and are decoded as alone */
 };
 void js8_cfg_default(struct js8_cfg *c, enum js8_sub s);
 
@@ -85,11 +88,19 @@ int  js8_decode(struct js8 *e);   /* the count, or -1 with nothing waiting */
 #define JS8_DECODE_MORE (-2)
 int  js8_decode_step(struct js8 *e, uint32_t rows, int max_cand);
 const struct js8_rx *js8_list(const struct js8 *e, int *n);
+/* whose slot js8_list's frames are of, and which: with cfg.all every decode step's end gives one speed's. JS8_EV_DECODE
+ * comes again while another speed's slot waits */
+enum js8_sub js8_list_sub(const struct js8 *e);
+int64_t js8_list_slot(const struct js8 *e);
 /* hurried_slots: decodes ended early, no more room for the next slot's rows; near_skipped: candidates next to a decoded frame.
  * lost_slots: every slot of the clock's that gave no list, whatever the cause: late, dropped (the last decode ran on), cut (TX),
  * short (samples missing, or the clock moved), missed (no sample at all) */
-struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates, cut_slots; size_t arena_used; uint32_t hurried_slots, near_skipped, short_slots, missed_slots, lost_slots; };
+struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, candidates, cut_slots; size_t arena_used; uint32_t hurried_slots, near_skipped, short_slots, missed_slots, lost_slots;
+    /* cfg.all, by speed, the chosen one's not counted: slots that gave a list, that were cut short, and that gave none */
+    uint32_t other_slots[4], other_cut[4], other_lost[4]; uint32_t ring_ms; };
 /* TX at t_ms (local): the slot then filling, and any up to t_ms's slot not yet begun, is dropped, not decoded short */
 void js8_cut(struct js8 *e, int64_t t_ms);
+/* cfg.all only: the dial moved. Every slot held or filling is given up, and the decode under way with the frames it has */
+void js8_drop(struct js8 *e);
 void js8_stats(const struct js8 *e, struct js8_stats *s);
 #endif
