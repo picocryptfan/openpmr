@@ -39,9 +39,10 @@
 #include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
+#include "pmr171_txswitch_glue.h"   /* tx_policy asks the V/UHF mode rule in the receive-only image too */
 #ifndef PMR171_RX_ONLY
 #include "dac.h"                 /* TX_STATE reads DAC1's two outputs back */
-#include "pmr171_txswitch_glue.h"
+#include "txrefuse.h"
 #endif
 #include "pmr171_js8_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "oproto.h"
@@ -453,7 +454,8 @@ static void send_state(int seq)
 static uint8_t tx_policy(void *ctx, uint32_t hz)
 {
     (void)ctx;
-    return (uint8_t)Pmr171TxPolicy_Check(hz, ts.dmod_mode);
+    /* hz is keyup_hz's (radio(), opctl's one caller): the TX VFO, XIT and the clamp are in it, so nothing is added here */
+    return (uint8_t)Pmr171TxPolicy_Check(hz, ts.dmod_mode);   /* its numbers are the wire's, 70 (V/UHF's modes) too */
 }
 
 static uint8_t tx_protect(void *ctx)

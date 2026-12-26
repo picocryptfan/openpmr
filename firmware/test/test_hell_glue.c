@@ -20,7 +20,9 @@ static uint8_t irq_on, irq_off;           /* a TX request made with interrupts o
 void RadioManagement_Request_TxOn(void) { ton++; ts.ptt_req = true; if (!stub_primask) irq_on++; }
 void RadioManagement_Request_TxOff(void) { toff++; if (!stub_primask) irq_off++; }
 int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   /* as the real one: no port (-1) holds nothing */
-int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return pol; }
+static uint32_t ku_hz, f_lo, f_hi = 0xFFFFFFFFu;      /* where a key-up goes out (split, XIT), 0 the dial; the TX range */
+int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)m; return f < f_lo || f > f_hi ? 1 : pol; }
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return ku_hz ? ku_hz : df.tune_new; }
 static uint32_t keys;
 uint32_t Pmr171Keys_Physical(void) { return keys; }
 static uint32_t held;                     /* the key A-CALL's run was started with, still down */
@@ -46,7 +48,7 @@ static void reset(void)
     hv_cancel(false);
     memset(&ts, 0, sizeof ts);
     ts.dmod_mode = DEMOD_USB;
-    ts.tx_audio_source = TX_AUDIO_DIG;
+    { static uint8_t from; ts.tx_audio_source = from; from = (uint8_t)((from + 1u) % 5u); }   /* own-source: each start with the next setting */
     pmr171_decoder = 4;
     ptt = dit = false; ctl = 1; pol = keys = crypt = other = armed = ton = toff = 0;
     hv_owner = -1; hv_drop = hv_dropped = hv_had = hv_audio = hv_eotpush = 0;
@@ -166,14 +168,14 @@ static void whole(int port, bool lsb, const char *sent, const char *txt)   /* tx
 static void refusals(void)
 {
     static const struct { const char *what; int code; } r[] = {
-        { "another decoder", OPE_TX_REFUSED }, { "AM", OPE_TX_REFUSED }, { "CW", OPE_TX_REFUSED }, { "the mic source", OPE_TX_REFUSED },
+        { "another decoder", OPE_TX_REFUSED }, { "AM", OPE_TX_REFUSED }, { "CW", OPE_TX_REFUSED }, { "SAM", OPE_TX_REFUSED },
         { "TX lock or range", OPE_TX_REFUSED }, { "Crypt on", OPE_TX_REFUSED }, { "TX up", OPE_BUSY }, { "TX asked", OPE_BUSY },
         { "an FT8 run", OPE_BUSY }, { "a JS8 run", OPE_BUSY }, { "an Olivia send", OPE_BUSY }, { "a picture armed", OPE_BUSY }, { "256 characters", OPE_BUSY } };
     for (unsigned i = 0; i < sizeof r / sizeof *r; i++) {
         static char big[257];
         reset();
         if (i == 0) pmr171_decoder = 1; else if (i == 1) ts.dmod_mode = DEMOD_AM; else if (i == 2) ts.dmod_mode = DEMOD_CW;
-        else if (i == 3) ts.tx_audio_source = TX_AUDIO_MIC; else if (i == 4) pol = 1; else if (i == 5) crypt = 1;
+        else if (i == 3) ts.dmod_mode = DEMOD_SAM; else if (i == 4) pol = 1; else if (i == 5) crypt = 1;
         else if (i == 6) ts.txrx_mode = TRX_MODE_TX; else if (i == 7) ts.ptt_req = true; else if (i < 11) other = (int)i - 7; else if (i == 11) armed = 1;
         memset(big, 'A', 256);
         const int e = send_text(1, OPROTO_TS_NOW, i == 12 ? big : "CQ");
@@ -207,8 +209,8 @@ static void refusals(void)
     CHECK(Pmr171Hell_Send(0, OPROTO_TS_CLEAR, NULL, 0) == 0 && toff == 1 && Pmr171Hell_TxAudio() == 1u);
 }
 
-enum { S_PTT, S_DIT, S_KEY, S_MODE, S_DEC, S_SRC, S_SIDE, S_TUNE, S_LINK, S_TRIP, S_CRYPT, S_CLEAR, S_PTTSTOP, S_EXTI, S_REFUSED, STOPS };
-static const char *const stopn[STOPS] = { "the PTT", "the key", "a panel key", "the mode", "the decoder", "the source", "the sideband", "TUNE", "the link lost",
+enum { S_PTT, S_DIT, S_KEY, S_MODE, S_DEC, S_AM, S_SIDE, S_TUNE, S_LINK, S_TRIP, S_CRYPT, S_CLEAR, S_PTTSTOP, S_EXTI, S_REFUSED, STOPS };
+static const char *const stopn[STOPS] = { "the PTT", "the key", "a panel key", "the mode", "the decoder", "AM", "the sideband", "TUNE", "the link lost",
     "TX dropped", "Crypt", "the app's stop", "the PTT as a stop", "the PTT's interrupt", "TX never came" };
 static void stops(int port)
 {
@@ -228,7 +230,7 @@ static void stops(int port)
         case S_KEY: keys = 1; break;
         case S_MODE: ts.dmod_mode = DEMOD_CW; break;
         case S_DEC: pmr171_decoder = 0; break;
-        case S_SRC: ts.tx_audio_source = TX_AUDIO_MIC; break;
+        case S_AM: ts.dmod_mode = DEMOD_AM; break;
         case S_SIDE: ts.dmod_mode = DEMOD_LSB; break;
         case S_TUNE: ts.tune = 1; break;
         case S_LINK: ctl = 0; break;
@@ -281,6 +283,27 @@ static void room_and_held(void)
     }
 }
 
+/* vu-join: both TX checks, the text's and the send's, ask at the key-up's frequency (split's TX VFO, XIT) */
+static void split_checks(void)
+{
+    f_lo = 14000000u; f_hi = 14350000u;
+    reset();
+    df.tune_new = 14070000u; ku_hz = 7070000u;      /* RX inside, TX outside: refused */
+    CHECK(Pmr171Hell_Send(1, OPROTO_TS_NOW, (const uint8_t *)"CQ", 2) == OPE_TX_REFUSED);
+    df.tune_new = 7070000u; ku_hz = 14070000u;      /* RX outside, TX inside: taken, and the send isn't dropped */
+    CHECK(Pmr171Hell_Send(1, OPROTO_TS_NOW, (const uint8_t *)"CQ", 2) == 0);
+    (void)poll();
+    CHECK(Pmr171Hell_Sending());
+    reset();
+    ku_hz = 14070000u;
+    CHECK(Pmr171Hell_Send(1, OPROTO_TS_NOW, (const uint8_t *)"CQ", 2) == 0);
+    df.tune_new = 14070000u; ku_hz = 7070000u;      /* the TX VFO moved out before the key-up: dropped */
+    (void)poll();
+    CHECK(!Pmr171Hell_Sending());
+    reset();
+    df.tune_new = 0; ku_hz = 0; f_lo = 0; f_hi = 0xFFFFFFFFu;
+}
+
 int main(void)
 {
     static const char cq[] = "cq cq de test test 0123456789 K";
@@ -288,6 +311,7 @@ int main(void)
     whole(1, false, "\"#$%&;<>@* 73 *", "\"#$%&;<>@* 73 *"); whole(1, true, "\xC3\x89t\xC3\xA9 e\xCC\x81 \xE2\x82\xAC.", "Ete e  .");
     room_and_held();
     refusals();
+    split_checks();
     stops(1); stops(-1);
     CHECK(irq_on == 0 && stub_primask == 0);           /* each TX request inside the lock the interrupt's press waits for */
     printf("hell glue: %d checks, %d failed\n", checks, fails);

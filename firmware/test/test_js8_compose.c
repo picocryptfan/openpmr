@@ -679,8 +679,23 @@ static void test_offset(void)
         in.sub = (uint8_t)s;
         st.nact = 1;
         st.act[0].hz = 1500;
+        st.act[0].sub = (uint8_t)s;
         js8c_open(&c, &in, NULL, 0, false);
         CHECK(c.hz == beside[s], "submode %u: %u", s, c.hz);
+        /* js8-all-speeds: beside a station of another speed, whose tones are as wide as its own speed makes them */
+        fresh();
+        in.sub = (uint8_t)s;
+        for (unsigned t = 0; t < 4; t++) {
+            static const uint8_t wide[4] = { 50, 80, 160, 25 };
+            st.nact = 1;
+            st.act[0].hz = 1500;
+            st.act[0].sub = (uint8_t)t;
+            c.hz = 0;
+            js8c_open(&c, &in, NULL, 0, false);
+            CHECK(c.hz + wide[s] + 10 <= 1500 || c.hz >= 1500 + wide[t] + 10, "submode %u beside %u: %u", s, t, c.hz);
+            CHECK(c.hz > 1500 ? c.hz - 1500 < wide[t] + 20 : 1500 - c.hz < wide[s] + 20, "submode %u beside %u: no further than it has to: %u", s, t, c.hz);
+        }
+        st.act[0].sub = 0;
     }
     fresh();
     in.sub = 2;

@@ -48,6 +48,7 @@ static bool crypt;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return crypt; }
 static txp_result_t policy = TXP_OK;
 static void (*in_send)(void);                 /* what happens in the middle of the glue's next send() */
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; if (in_send) { void (*a)(void) = in_send; in_send = NULL; a(); } return policy; }
 int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }
@@ -186,7 +187,7 @@ static void fresh(void)
     Pmr171CwText_Cancel();
     (void)Pmr171CwText_Send(0, 2, OPROTO_TS_CLEAR, (const uint8_t *)"", 0);
     (void)Pmr171CwText_Send(0, 5, OPROTO_TS_CLEAR, (const uint8_t *)"", 0);
-    ts.dmod_mode = dmod_of(); ts.tx_audio_source = TX_AUDIO_DIG; pmr171_decoder = HELLM ? 4 : 0;
+    ts.dmod_mode = dmod_of(); ts.tx_audio_source = TX_AUDIO_MIC; pmr171_decoder = HELLM ? 4 : 0;
     ts.digital_mode = md == ACL_RTTY ? DigitalMode_RTTY : md == ACL_PSK31 ? DigitalMode_BPSK : DigitalMode_None;
     db_cons = md == ACL_RTTY ? (uint32_t)RTTY : md == ACL_PSK31 ? (uint32_t)BPSK : (uint32_t)CW;
     ts.cw_keyer_speed = 25; ts.cw_keyer_mode = CW_KEYER_MODE_IAM_B;

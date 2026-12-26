@@ -34,7 +34,7 @@ Dialog array `0x080ecea4` (9 widgets, all text), created at `0x08093244` with ca
 ## 3. VSWR scan (partly; TX side, described only)
 
 - Dialog `0x080ec5f0` (callback `0x080900f4`): an emWin graph titled "VSWR / FREQ", text fields for the band ends, F: (MHz, 3 decimals) and VSWR: (1 decimal), buttons BAND, Marker, START (high).
-- The scan runs in the main loop (`0x08057306`): while `ts+0x5be` is set and the radio state byte `0x24017014` is 1 (keyed, medium) it shows the frequency and the float SWR, plots a point, then steps. BAND walks the region's band table (`0x240003e4`, the one HAM_AERA picks). Power, step size, dwell and the stop condition: not traced. Nothing saved found.
+- The scan runs in the main loop (`0x08057306`): while `ts+0x5be` is set and the calibration-screen selector `0x24017014` byte 0 is 1 (the VSWR/FREQ sweep is itself a cal page; this is not a keyed flag — V3.7.6 read, `stock-unknowns-2026-12.md`, medium) it shows the frequency and the float SWR, plots a point, then steps. BAND walks the region's band table (`0x240003e4`, the one HAM_AERA picks). Power, step size, dwell and the stop condition: not traced. Nothing saved found.
 
 ## 4. HAM_AERA (TX side, described only; medium)
 

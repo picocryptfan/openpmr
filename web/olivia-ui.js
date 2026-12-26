@@ -21,7 +21,7 @@
   $('olivia-on').addEventListener('click', () => onOff(true));
   $('olivia-off').addEventListener('click', () => onOff(false));
   $('olivia-clear').addEventListener('click', () => { rx.text = ''; $('olivia-rx').textContent = ''; });
-  // the send box: off with the reason unless connected, in control and Olivia on in USB with the digital TX source
+  // the send box: off with the reason unless connected, in control and Olivia on in USB or LSB
   const tx = new V.Send();
   let tot = 0, totItem = -1;
   const txSay = t => { $('olivia-why').textContent = t; };

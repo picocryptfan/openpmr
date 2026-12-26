@@ -467,7 +467,7 @@
     // the radio's own words (pmr171_wspr_glue.c not_now, txrefuse.c). Its meter readings are made up; nothing is on the air.
     wsprNo() {
       const W = globalThis.OprotoWspr || require('./wspr.js'), row = i => (this.menu.find(x => x.item === i) || {}).value;
-      if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB with DIG audio';
+      if (row(O.MODE_ROW) !== W.ROW) return 'Needs USB or LSB';
       if (!this.ft8.clock) return 'Clock not set: GPS or the app sets it';
       if (!this.station.call) return 'No call sign or grid: see FT8 station';
       if (!W.DIALS.some(d => Math.abs(this.state.tx_hz - d[1]) <= 200)) return 'Outside the WSPR windows';
@@ -555,6 +555,12 @@
       this.push(T.JS8_MSG, m);
       if (j.auto && !this.js8Plan && this.station.call && m.to === this.station.call && now - this.js8Op < 6 * 60000)
         this.js8Start(m.from + ' SNR ' + (m.snr < 0 ? '' : '+') + m.snr, this.js8tx.hz || 1500, O.JS8_TX_AUTO || 1, now); // an automatic reply
+      if (done % 4 === 2) {   // the radio hears every speed at once: now and then one of the next speed's, in its own slot
+        const s2 = (sub + 1) % 4, at = Math.floor(((this.ft8Utc(now) + j.offset_ms) % 86400000 + 86400000) % 86400000 / [15000, 10000, 6000, 30000][s2]);
+        const o = { sub: s2, slot: Math.max(0, at - 1), flags: 0, snr: -11, hz: 2150, cmd: O.JS8_NO_CMD, num: 0, from: 'X7SPED', to: '', grid: '', text: 'ON ' + O.JS8_SUBS[s2].toUpperCase() };
+        this.push(T.JS8_LIST, { slot: o.slot, sub: s2, flags: O.FT8_LAST, lines: [{ snr: o.snr, dt_cs: 2, hz: o.hz, bits: 3, text: (o.from + ': ' + o.text).slice(0, 12) }] });
+        this.push(T.JS8_MSG, o);
+      }
       j.heard[m.from] = { snr: m.snr, hz: m.hz, t: now, grid: m.grid || (j.heard[m.from] || {}).grid || '', hb: !!(m.flags & O.Js8Flag.HEARTBEAT) };
       if (m.to === this.station.call) { j.inbox.unshift({ call: m.from, text: m.text, snr: m.snr, hz: m.hz, t: now }); j.inbox.length = Math.min(j.inbox.length, 20); }
     }

@@ -210,6 +210,24 @@ int main(void)
         CHECK(chain_calls == 0 && codec_calls == 0);
         CHECK(ts.dsp.inhibit == 0 && ads.af_disabled == 0);
     }
+    /* V/UHF (fix-333-2's case): keyed in FM on 2 m, no mode set takes it off FM, the one mode the
+     * key-up allows there, nor moves the dial or touches the audio chain */
+    static const uint8_t vu_to[] = { DEMOD_USB, DEMOD_LSB, DEMOD_AM, DEMOD_CW, DEMOD_DIGI };
+    for (unsigned i = 0; i < sizeof vu_to; i++) {
+        reset(DEMOD_FM, TRX_MODE_TX);
+        df.tune_new = 145500000;
+        RadioManagement_SetDemodMode(vu_to[i]);
+        CHECK(ts.dmod_mode == DEMOD_FM && ts.txrx_mode == TRX_MODE_TX);
+        CHECK(df.tune_new == 145500000);
+        CHECK(ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF);
+        CHECK(chain_calls == 0 && codec_calls == 0);
+        CHECK(ts.dsp.inhibit == 0 && ads.af_disabled == 0);
+    }
+    /* and FT-817 CAT asking for USB (01) there: NACK, still FM */
+    reset(DEMOD_FM, TRX_MODE_TX);
+    df.tune_new = 145500000;
+    ft817_cmd(FT817_MODE_SET, 0x01);
+    CHECK(resp[0] == 0xFF && set_mode_calls == 0 && ts.dmod_mode == DEMOD_FM && fmdev5k == true);
     /* not keyed: it changes the mode as before (CW: translation on, the dial moved by the pitch) */
     reset(DEMOD_USB, TRX_MODE_RX);
     RadioManagement_SetDemodMode(DEMOD_CW);

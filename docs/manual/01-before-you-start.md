@@ -35,7 +35,7 @@ OpenPMR copies your stock channels into its own store once, at the first start. 
 
 ## Test builds
 
-These are early test builds, buggy at first. Each build's own list of what changed is in the CHANGELOG, and the release notes say what was seen on a radio. This manual describes 1.0-beta1-test.15, the latest firmware test build; test.12 was an app-only build. Where a feature is new since test.11, its chapter says so. If you find a difference, tell the project (see [chapter 9](09-troubleshooting.md)).
+These are early test builds, buggy at first. Each build's own list of what changed is in the CHANGELOG, and the release notes say what was seen on a radio. This manual describes 1.0-beta1-test.16, the latest firmware test build; test.12 was an app-only build. Where a feature is new since test.11, its chapter says so. If you find a difference, tell the project (see [chapter 9](09-troubleshooting.md)).
 
 Every feature in this manual carries one of these states: works, built, in part, coming or later. The table is in the [contents page](README.md). [Chapter 10](10-what-it-doesnt-do-yet.md) lists what is missing in one place.
 
@@ -43,6 +43,6 @@ Every feature in this manual carries one of these states: works, built, in part,
 
 ## TX lock
 
-OpenPMR has a TX lock setting. It is off by default in a release. The test builds, test.15 included, start with it on when the radio has no TX lock setting saved, so the radio won't transmit until you turn it off. A radio that has the setting saved keeps it. [Chapter 5](05-transmitting.md) says how to turn it on and off.
+OpenPMR has a TX lock setting. It is off by default in a release. The test builds, test.16 included, start with it on when the radio has no TX lock setting saved, so the radio won't transmit until you turn it off. A radio that has the setting saved keeps it. [Chapter 5](05-transmitting.md) says how to turn it on and off.
 
 <!-- source: README.md, docs/public/release-notes-test11.md, uhsdr/mchf-eclipse/drivers/pmr171/pmr171_release.h, CHANGELOG.md -->

@@ -72,12 +72,12 @@ static void vox_begin(void)
 }
 
 /* The PC's sound is what goes out (tx_processor.c): not in CW, RTTY or PSK, where a key-up would send
- * the radio's own signal or none. */
+ * the radio's own signal or none. own-source: the user's choice, also while a send of the radio's own is on the air. */
 static bool pc_sound_sent(void)
 {
     if (ts.tx_audio_source == TX_AUDIO_DIGIQ)
         return ts.dmod_mode != DEMOD_CW && !is_demod_psk();
-    if (TX_SOURCE_NOW != TX_AUDIO_DIG || ts.cw_text_entry)   /* the latter: a keyer macro being recorded sends CW */
+    if (TX_SOURCE_SET != TX_AUDIO_DIG || ts.cw_text_entry)   /* the latter: a keyer macro being recorded sends CW */
         return false;
 #ifdef USE_FREEDV
     if (ts.dvmode && ts.digital_mode == DigitalMode_FreeDV)
@@ -125,7 +125,7 @@ static void digi_note(uint32_t ms, uint32_t packets)
     static bool over, by_vox;
     static uint32_t from_ms, from_packets;
     const bool on = ts.txrx_mode == TRX_MODE_TX && !ts.tune && ts.dmod_mode == DEMOD_DIGI && !ts.dvmode
-                    && TX_SOURCE_NOW == TX_AUDIO_DIG;
+                    && TX_SOURCE_SET == TX_AUDIO_DIG;
     if (on && !over) {
         from_ms = ms;
         from_packets = packets;
@@ -198,7 +198,7 @@ void Pmr171Vox_Tick(void)
         break;
     }
     lock_mark();
-    lock_note(&in, TX_SOURCE_NOW == TX_AUDIO_DIG || TX_SOURCE_NOW == TX_AUDIO_DIGIQ);
+    lock_note(&in, TX_SOURCE_SET == TX_AUDIO_DIG || TX_SOURCE_SET == TX_AUDIO_DIGIQ);
     digi_note(in.ms, n);
 }
 

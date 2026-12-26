@@ -20,6 +20,9 @@ DAC_HandleTypeDef hdac;
 stub_expanders_t pmr171_expanders;
 eepromcal_bands_t pmr171_cal_bands;
 uint8_t pmr171_rfpath_model = METERS_PMR171;
+static rfp_variant_t board = { .a = 2 };
+static int board_known = 1;
+int Pmr171RfPath_GetVariant(rfp_variant_t *v) { *v = board; return board_known; }
 
 static int fails;
 #define CHECK(x, ...) do { if (!(x)) { printf("FAIL %s:%d  ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); fails++; } } while (0)
@@ -85,12 +88,18 @@ static int out_carrier;
 int Pmr171Tuner_OutCarrier(void) { return out_carrier; }
 void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
-void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fwd_w; (void)fit_w; }
+static unsigned drive_n;            /* the drive rule's results, and the most watts one gave it */
+static float drive_most;
+void Pmr171TxCarrier_Reading(float fwd_w, float fit_w) { (void)fit_w; drive_n++; if (!(fwd_w <= drive_most)) drive_most = fwd_w; }
 static uint16_t trim_v = 100;       /* the band's forward trim, per cent */
 static int cw_gap;                  /* tx-guards: CW's carrier off since the last read */
 static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the drive now, and 10 m FM's least */
 int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
+static int left;   /* vu-join: V/UHF carrier off never heard */
+static int vu_low;
+int Pmr171TxCarrier_VuLow(void) { return vu_low; }
+int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
 void RadioManagement_WindowDrive(uint32_t v10mv) { win_reads++; win_v = v10mv; }
@@ -475,6 +484,17 @@ static void t_recorded(void)
     CHECK(stops == 0u, "%u of the recorded key-ups stopped", stops);
     CHECK(watched > 300u && missed == 0u, "%u watched, %u not stopped, or stopped under the line, with no power", watched, missed);
 }
+/* vu-join: the V/UHF drive rule's word reaches the protection: unkeyed, with its words; without it the same key-up runs on */
+static void t_vu_low(void)
+{
+    for (vu_low = 0; vu_low < 2; vu_low++) {
+        const unsigned at = np_run((np_t){ .mode = DEMOD_FM, .w = 5, .f = 300, .r = 30, .ms = 1000 });
+        CHECK(vu_low ? at > 0u && at <= 50u && pmr171_txpr_trip_last == TXPR_VU_LOW && !strcmp(np_text, txpr_text(TXPR_VU_LOW)) : at == 0u,
+              "low %d: unkeyed at %u ms, trip %u, \"%s\"", vu_low, at, pmr171_txpr_trip_last, np_text);
+    }
+    vu_low = 0;
+}
+
 static void t_no_power(void)
 {
     ts.vswr_protection_threshold = 3;
@@ -642,6 +662,122 @@ static void t_long_note(void)
     pmr171_tot_timer = tot;
 }
 
+/* vu-drive: through the glue, 2 m at 10 W with reflected at its rest: the key-up's record has no false SWR and the limit
+ * reads the watts; another variant, another model or a board not known gets no row, and its limit reads as over */
+static void t_vu_rows(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode;
+    const uint16_t scale = pmr171_meter_scale;
+    meters_t *m = Pmr171Meters_State();
+    for (unsigned c = 0; c < 4; c++) {
+        dial_hz = 146520000u;
+        board.a = c == 1 ? 3 : 2;
+        pmr171_rfpath_model = c == 2 ? 3u : METERS_PMR171;
+        board_known = c != 3;
+        pmr171_meter_scale = 200;
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        meters_txlast_key(&pmr171_txlast, true, 1000, dial_hz, 25);
+        /* the rise, then 10.4 W; a result can hold reads of both */
+        for (uint16_t f = 60; f <= 200; f += 3) {
+            set_pwr(f, 62);
+            (void)updates(METERS_PWR_SAMPLES);
+        }
+        set_pwr(599, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        CHECK(m->vu && (m->vu_row != NULL) == (c == 0), "case %u: the row", c);
+        if (c == 0) {
+            CHECK(pmr171_txlast.swr_x100 == 100u, "the key-up's record reads SWR %u.%02u", (unsigned)pmr171_txlast.swr_x100 / 100u, (unsigned)pmr171_txlast.swr_x100 % 100u);
+            CHECK(m->trip_fwd_w > 10.2f && m->trip_fwd_w < 10.8f && swrm.fwd_pwr == m->trip_fwd_w && swrm.vswr == 1.0f, "watts %f, limit %f", (double)swrm.fwd_pwr, (double)m->trip_fwd_w);
+        } else
+            CHECK(m->trip_fwd_w != m->trip_fwd_w && pmr171_txlast.swr_x100 > 200u, "case %u: %f W, SWR %u", c, (double)m->trip_fwd_w, (unsigned)pmr171_txlast.swr_x100);
+        CHECK(!Pmr171Meters_VuKnown(146520000u) && !Pmr171Meters_VuKnown(446000000u) && !Pmr171Meters_VuKnown(222000000u), "case %u: a key-up allowed with reflected not measured", c);
+        meters_txlast_key(&pmr171_txlast, false, 3000, dial_hz, 25);
+    }
+    board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171, dial_hz = was, ts.txrx_mode = mode, pmr171_meter_scale = scale;
+    set_pwr(60, 60);
+    (void)updates(2 * METERS_PWR_SAMPLES);
+    meters_init(m, METERS_PMR171, METERS_ANY_VARIANT);
+}
+
+/* vu-join: 146.520 MHz as the bench read it: about 15 W from the first result, 10.4 W once settled.  The first
+ * 250 ms are marked as settling, and give no SWR to show or keep; on 70 cm nothing waits */
+static void t_vu_settle(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode;
+    board.a = 2, board_known = 1, pmr171_rfpath_model = METERS_PMR171;
+    for (unsigned c = 0; c < 2; c++) {
+        dial_hz = c ? 446000000u : 146520000u;
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        const uint32_t t0 = now_ms;
+        meters_txlast_key(&pmr171_txlast, true, t0, dial_hz, 25);
+        set_pwr(850, 260);
+        unsigned early = 0, late = 0, wrong = 0;
+        while (now_ms - t0 < 600u) {
+            now_ms += 2u;
+            if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
+            if (watt_early) early++; else late++;
+            wrong += watt_early != (c == 0 && now_ms - t0 < 250u + 2u * METERS_PWR_SAMPLES);
+            wrong += watt_early && (Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 != 0u || swrm.vswr != 1.0f);
+            if (!watt_early) wrong += !Pmr171Meters_SwrLive() || pmr171_txlast.swr_x100 < 200u;
+        }
+        CHECK(late > 0u && wrong <= 1u && (c ? early == 0u : early > 0u), "%u Hz: %u early, %u late, %u wrong", (unsigned)dial_hz, early, late, wrong);
+        meters_txlast_key(&pmr171_txlast, false, now_ms, dial_hz, 25);
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+    }
+    /* the drive rule waits the same: on 2 m the high reads never reach it, the first settled result does; elsewhere every one */
+    static const uint32_t at[] = { 144000000u, 146520000u, 148000000u, 430000000u, 446000000u, 28500000u, 50100000u };
+    for (unsigned c = 0; c < sizeof at / sizeof at[0]; c++) {
+        const bool waits = c < 3u;
+        dial_hz = at[c];
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+        ts.txrx_mode = TRX_MODE_TX;
+        Pmr171TxProtect_DriveOn();
+        const uint32_t t0 = now_ms;
+        unsigned results = 0, n_early = 0, first = 0;
+        drive_n = 0, drive_most = 0;
+        set_pwr(850, 62);
+        while (now_ms - t0 < 600u) {
+            now_ms += 2u;
+            if (now_ms - t0 == 250u) set_pwr(590, 62);
+            if (!Pmr171Meters_UpdatePowerAndVSWR()) continue;
+            results++;
+            if (now_ms - t0 < 250u) n_early++;
+            if (drive_n && !first) first = now_ms - t0;
+        }
+        if (waits)
+            CHECK(n_early > 0u && drive_n < results && drive_most < 11.0f && first >= 250u && first < 250u + 4u * METERS_PWR_SAMPLES,
+                  "%u Hz: %u of %u results to the drive rule, the first at %u ms, the most %.1f W", (unsigned)dial_hz, drive_n, results, first, (double)drive_most);
+        else
+            CHECK(drive_n == results && first < 200u, "%u Hz: %u of %u results to the drive rule, the first at %u ms", (unsigned)dial_hz, drive_n, results, first);
+        ts.txrx_mode = TRX_MODE_RX;
+        set_pwr(60, 62);
+        (void)updates(2 * METERS_PWR_SAMPLES);
+    }
+    left = 2;           /* an unkey the BK4819 never heard, given up: said, and said again */
+    unsigned said = 0;
+    for (unsigned i = 0; i < 300u; i++) {
+        now_ms += 10u;
+        const char *t = Pmr171TxProtect_Tick(now_ms);
+        said += t != NULL && strstr(t, "CARRIER MAY STILL BE ON") != NULL;
+    }
+    CHECK(said >= 3u, "the carrier left on: said %u times in 3 s", said);
+    left = 0;
+    dial_hz = was, ts.txrx_mode = mode;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -661,10 +797,13 @@ int main(void)
     t_scan_lift();
     t_out_trip();
     t_no_power();
+    t_vu_low();
     t_recorded();
     t_rx_volts();
     t_send_limit();
     t_long_note();
+    t_vu_rows();
+    t_vu_settle();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

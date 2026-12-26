@@ -49,6 +49,7 @@ void        UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool 
 uint16_t    UiConfiguration_SaveEepromValues(void);
 #ifdef PMR171_BOARD
 uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save would write, hashed
+uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-store: a stored value, one out of range as the value in use
 #endif
 
 // Configuration Value Definitions Follow
@@ -767,11 +768,13 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_WC_LAST                       1016    // PMR-171 world-read: 1016-1018 the channel in use: a built-in one by frequency low, high, mode and a check of its row, one of the user's own by its index and check (firmware/worldchan), 0 none
 #define PMR171_WC_LAST_IDS                          3
 #define EEPROM_PMR171_COMP_OFF                      500     // PMR-171 count-freeze: 1: the compressor's level (167) is OFF, and 167 holds 0, the gentlest: test.14 has no limit at OFF. In use only while 167 holds 0
+#define EEPROM_PMR171_JS8_ALL                       501     // PMR-171 js8-all-speeds: "Hear all JS8 speeds", 1 (the default) the other speeds beside the one chosen, 0 that one alone
 /* count-freeze: the entry count every save writes, test.14's own. test.14 and test.15 load every default, and save them over
  * the user's settings, when the count is above their own. So it stays at this for all of 1.x, whatever EEPROM_FIRST_UNUSED is.
  * It no longer tells which version saved a store. txpr_row_lost reads it as that: a row whose id is at or over it never
  * counts as lost, and a new row at a free id under it counts as lost in every store that never had it. A new row whose
- * loss must be seen needs a mark of its own, saved beside it. */
+ * loss must be seen needs a mark of its own, saved beside it: lost when the mark is there and the row isn't, or the other way
+ * round; with neither, never saved. Versions that don't know the two ids leave both as they are, 1.0 too (later-store). */
 #define PMR171_STORE_COUNT                          1013
 #define EEPROM_FIRST_UNUSED                         1019		// change this if new value ids are introduced, must be correct at any time
 /* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,

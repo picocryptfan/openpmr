@@ -162,7 +162,7 @@ void Pmr171Wspr_StatusText(char *out, size_t cap)
 #ifndef PMR171_RX_ONLY
 /* Sending WSPR beacons (firmware/wspr/wspr_tx.c): one key-up of 110.6 s, its audio from one second into an
  * even minute, through the same TX request and TX check as an FT8 send, the samples in the FT8 glue's TX audio hook.
- * Only on the WSPR page's mode, USB or LSB with DIG audio, with the clock set by GPS or the app, a call sign and grid,
+ * Only on the WSPR page's mode, USB or LSB, with the clock set by GPS or the app, a call sign and grid,
  * and the tone inside a WSPR window (uikeys.h's dials), at the Power row's own watts, whatever power is set. Any key, PTT, turn of the dial, trip, refusal or another
  * source's TX turns it off for good; so does a restart. A receive-only image has none of it. */
 int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c */
@@ -181,7 +181,7 @@ void    Pmr171UiKeys_Note(const char *s);
 #define PAGE_MS   10000u    /* the page not drawn for this long: left */
 #define KEY_EVENT_MS 300u   /* after a key's release: its event has come by then */
 
-static const char T_MODE[] = "Needs USB or LSB with DIG audio";
+static const char T_MODE[] = "Needs USB or LSB";
 
 static struct wspr_run RUN;
 static struct wspr_syn syn;
@@ -254,7 +254,7 @@ static int dbm_now(uint16_t dw, char *by, size_t n)
 
 static bool mode_ok(void)
 {
-    return Pmr171Wspr_IsOpen() && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG;
+    return Pmr171Wspr_IsOpen() && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB);
 }
 
 /* why a beacon can't go now, NULL when it can: the words stay until the next call */
@@ -471,6 +471,7 @@ void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
 }
 
 _Bool Pmr171WsprTx_Keyed(void) { return wspr_run_keyed(&RUN); }
+_Bool Pmr171WsprTx_Unkeys(void) { return RUN.unkey != 0u; }
 _Bool Pmr171WsprTx_Sending(void) { return RUN.run != WSPRT_IDLE; }
 uint8_t Pmr171WsprTx_Audio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
 uint32_t Pmr171WsprTx_Fill(float *out, uint32_t n)

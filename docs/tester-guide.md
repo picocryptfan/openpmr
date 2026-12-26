@@ -2,9 +2,9 @@
 
 This is a test build, not a release. It is OpenPMR, open-source firmware for the Guohetec PMR-171, with companion apps. It is built on UHSDR (GPLv3), and the source for exactly this build is in `source/`. The build's name is on the radio's About page and in its release notes. Please send back what works and what doesn't.
 
-Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.14](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test14.md) say what changed and what has been tried on a radio.
+Before you start, read "Going back" below. You need a way to return to the stock firmware before you flash anything. [docs/known-issues.md](https://github.com/picocryptfan/openpmr/blob/master/docs/known-issues.md) lists what is known to be wrong or untested, and the [release notes for test.16](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test16.md) say what changed and what has been tried on a radio.
 
-Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. Install test.15 before the version that comes after it, which test.14 and older can't take over the cable. Coming from test.13 or older, the first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
+Before you update, make a backup in the app: in Settings, Read settings then Back up, and in Channels, Read channels then Back up. test.16 is bigger than the versions before it: from test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.16. That first start moves your settings, key slots and channels to a new place on the chip and keeps them, so don't switch the radio off during it. Going back to test.13 or older afterwards changes your settings (see "Going back").
 
 If you go back to test.11 later, expect it to start from its defaults, because this build stores more settings than test.11 can read. That comes from the code, not from trying it. The Power meter scale you set for test.11 isn't kept: it starts again at 100 %.
 
@@ -43,16 +43,16 @@ Treat it as the test. Use an antenna matched for the band, or a dummy load rated
 
 Low steps can give more power than in test.11: <!-- TX -->
 
-- In test.13 to test.15, with Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W in FM on my meter on 16 Dec 2026. CW and SSB give more at the same step, about 12 W on 20 and 17 m by our own sums. Later builds have no Low power row and use the power you set. <!-- TX -->
+- In test.13 to test.15, with Low power off, a PMR-171 with board variant 2 on power range 0 doesn't go below step 8 on 160 m, 9 on 80 m, 14 on 40 and 20 m and 13 on 17 m. Those gave 4.3 to 6.3 W in FM on my meter on 16 Dec 2026. CW and SSB give more at the same step, about 12 W on 20 and 17 m by our own sums. test.16 has no Low power row and uses the power you set. <!-- TX -->
 - Power range 1 now reaches full power. A step from 13 to 25 that you set on such a radio, or saved in a channel, gives far more at the first key-up: in FM on 40 m my outside meter read 1.8 W at step 12 and 23 W at step 25. <!-- TX -->
-- Up to test.15, voice in narrow FM on 10 m from 28 MHz, from the microphone, puts out about 15 W or more at any step. Later builds follow the power you set. <!-- TX -->
+- Up to test.15, voice in narrow FM on 10 m from 28 MHz, from the microphone, puts out about 15 W or more at any step. test.16 follows the power you set, tested on a computer only. <!-- TX -->
 
 Then:
 
-1. In Settings › Transmit, set Power set by to Steps (Low power on, up to test.15). Press PA for the Power panel and set the power step to 1. In Settings › Transmit, set Tune power to step 1 (not "as TX power") and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
+1. In Settings › Transmit, set Power set by to Steps. Press PA for the Power panel and set the power step to 1. In Settings › Transmit, set Tune power to step 1 (not "as TX power") and switch the TX timer on at 40 to 60 s. Then turn TX lock off. <!-- TX -->
 2. Key up with PTT first, for 3 s, on a band your antenna matches. Watch your outside meter. A refused key-up shows its reason on screen: note the text. <!-- TX -->
 3. Step the power up one step at a time, and only while the outside SWR stays low. Don't go above what your antenna and meter are rated for. Steps 1 to 6 gave no power on 40, 20 and 17 m, and power hardly rises above step 20, so choose steps by the outside meter, not by the number. Stay at step 25 or below: steps 26 to 30 are barely tested. <!-- TX -->
-4. This build refuses TX on 10 m and 6 m ("TX off: stray signals, 10/6 m"), because the radio can send weaker signals there, away from your frequency. Settings › Transmit › 10 m and 6 m TX allows it: use it only into a dummy load. Up to test.15, with your voice from the microphone in narrow FM there, step 1 isn't low power then: a second radio gave 14.7 W at step 1 and 16.9 W at step 25, and one other reading was 21 W at step 1. Known issue 4. <!-- TX -->
+4. This build refuses TX on 10 m and 6 m ("TX off: stray signals, 10/6 m"), because the radio can send weaker signals there, away from your frequency. Settings › Transmit › 10 m and 6 m TX allows it: use it only into a dummy load. Narrow FM there follows the power you set from test.16, tested on a computer only, so have an outside meter ready. Up to test.15 your voice from the microphone gave 14.7 W at step 1 on a second radio. Known issue 4. <!-- TX -->
 
 Holding keys 1 to 4, on the radio or on the app's front panel, starts that key's A-CALL slot, which can transmit. Don't hold them unless you mean to send. <!-- TX -->
 
@@ -113,7 +113,7 @@ A shut button says why under it. Leave without writing is there until the write 
 
 ## Updating from test.3 or later, over the cable
 
-Once the radio runs test.3 or later, later builds go on over its usual USB-C link, with no updater mode and no driver. The step from test.13 to test.14 was tried this way on an earlier image of test.14's code (24 Dec 2026).
+Once the radio runs test.3 or later, later builds go on over its usual USB-C link, with no updater mode and no driver. The step from test.13 to test.14 was tried this way on an earlier image of test.14's code (24 Dec 2026). To go to test.16, the radio needs test.15 first.
 
 1. Connect the radio in the app (Connect radio), with control: press ▶ on the radio when it asks.
 2. Open Radio › Update and press Update the radio. The app backs up the radio by itself, then offers Write the update.
@@ -126,11 +126,11 @@ The radio must read 11.0 V or more on its battery or a 12 V supply, or it says n
 
 Your stock channels, settings and calibration stay on the radio while OpenPMR runs: OpenPMR never writes where the stock firmware keeps them. Go back to the stock version you had and the radio comes back as you left it, settings and all.
 
-To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and follow "Install by USB stick". Use the version your radio ran before, if you have its file; otherwise V3.7.6 (1,134,380 bytes). Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so the version you had is the safest way back. V3.7.7 is about 1.37 MB: it reaches flash sector 11 and erases OpenPMR's settings along with the app, so they start from defaults if you come back. The app's "Go back to the stock firmware" refuses every file for now, so use the stick.
+To the stock firmware, by stick: copy the stock `FW-NEW.bin` to the stick and follow "Install by USB stick". Use the version your radio ran before, if you have its file; otherwise V3.7.6 (1,134,380 bytes). Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so the version you had is the safest way back. V3.7.7 is about 1.37 MB: it reaches flash sector 11, below where test.14 and later keep your settings, keys and channels. The app can also put the stock firmware back over the cable ("Update the radio", then "Go back to the stock firmware"), with your own copy of the file. That hasn't been tried on a radio yet, so use the stick if you can.
 
 To the last working OpenPMR: install the `FW-NEW.bin` from this folder by stick, or by cable from the app.
 
-To test.14 from test.15: it reads the same store, so your settings, channels and key slots stay, and test.14's faults come back ([test.15 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test15.md#if-you-go-back-to-an-older-build)). <!-- TX -->
+To test.15 or test.14 from test.16: your settings, channels and key slots stay, with a few transmit settings on their safe choice, and the older version's faults come back ([test.16 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test16.md#going-back)). <!-- TX -->
 
 To test.13 or older: the older build starts from your settings and key slots as they were before test.14 or later first moved them, with no message on the radio, so a TX lock set since is gone and a key cleared since is back. It can't save channels. Check the TX lock and your settings after each step; the [test.14 notes](https://github.com/picocryptfan/openpmr/blob/master/docs/public/release-notes-test14.md#if-you-go-back-to-an-older-build) have the steps. <!-- TX -->
 
@@ -170,9 +170,11 @@ New in test.14: are your settings, channels and key slots as they were before th
 
 New in test.15: how do your AM and FM voice sound to another station? Do your packets, and the radio's own FT8 and JS8 sends, get decoded? Does Hold TUNE work your outside tuner? Do a USB keyboard's keys do what the manual says? <!-- TX -->
 
+New in test.16: does the watts figure match your outside meter? With "TX audio from" on mic, do the radio's own FT8 and JS8 sends get decoded? Does plain DIGI from a program go out? Who hears your WSPR beacon? Are the built-in channel lists right where you are? <!-- TX -->
+
 If you have an outside wattmeter, and an antenna matched on the band:
 
-5. Set Power set by to Steps (Low power on, up to test.15) and turn TX lock off. In FM, key for 3 s at steps 5, 10, 15, 20 and 25, and note the outside watts and the radio's each time. Stop at what your antenna, meter and supply are rated for. <!-- TX -->
+5. Set Power set by to Steps and turn TX lock off. In FM, key for 3 s at steps 5, 10, 15, 20 and 25, and note the outside watts and the radio's each time. Stop at what your antenna, meter and supply are rated for. <!-- TX -->
 6. Do the same in CW at step 25. <!-- TX -->
 7. The front panel's PTT key: it should transmit while held and stop when you let go. <!-- TX -->
 8. Start an FT8 CQ, then press PTT: it should stop, and not transmit until you press again. <!-- TX -->

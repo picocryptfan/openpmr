@@ -73,12 +73,13 @@ int main(void)
                 printf("code %d: firmware %d, docs/protocol.md %d\n", w, seen[w], in_docs[w]);
                 fails++;
             }
-        CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_CAT_IDLE) == 69);
+        CHECK(txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_CAT_IDLE) == 69 && txr_wire(TXR_VU_MODE) == 70);
     }
     CHECK(txr_text(TXR_COUNT)[0] == 0 && txr_wire(TXR_COUNT) == 0 && !txr_screen(TXR_COUNT));
     /* the TX policy: the same numbers, so PTT_STATE's code is the txp_result_t the app knows */
     CHECK(txr_from_txp(TXP_OK) == TXR_NONE);
     CHECK(txr_from_txp(TXP_RESULT_COUNT) == TXR_NONE);
+    CHECK(txr_from_txp(TXP_REFUSED_VU_MODE) == TXR_VU_MODE && txr_wire(TXR_VU_MODE) == (int)TXP_REFUSED_VU_MODE);   /* vu-join: sent as it is */
     for (int p = TXP_OK + 1; p < TXP_RESULT_COUNT; p++) {
         const txr_reason_t r = txr_from_txp((txp_result_t)p);
         CHECK(r != TXR_NONE);
@@ -103,6 +104,7 @@ int main(void)
     /* pa-derate: the duty budget's refusal, 64, the protection's strip shows "NO TX: DUTY LIMIT, PA COOLING" */
     CHECK(txr_from_txpr(TXPR_NO_POWER) == TXR_NO_POWER && txr_wire(TXR_NO_POWER) == 77 && !txr_screen(TXR_NO_POWER));
     CHECK(!strcmp(txr_text(TXR_NO_POWER), "TX off: no power measured"));
+    CHECK(txr_from_txpr(TXPR_VU_LOW) == TXR_VU_LOW && txr_wire(TXR_VU_LOW) == 79 && !txr_screen(TXR_VU_LOW) && !strcmp(txr_text(TXR_VU_LOW), "TX off: too little power here"));   /* vu-join */
     CHECK(txr_wire(TXR_IMAGE_CUT) == 78 && !strcmp(txr_text(TXR_IMAGE_CUT), "TX off: firmware not complete") && txr_screen(TXR_IMAGE_CUT));   /* join-6 */
     CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 66 && !txr_screen(TXR_PA_DUTY));
     CHECK(!strcmp(txr_text(TXR_PA_DUTY), "TX off: duty limit, PA cooling"));
@@ -150,6 +152,11 @@ int main(void)
     CHECK(txr_wire(TXR_FDV_SHUT) == 75 && !strcmp(txr_text(TXR_FDV_SHUT), "TX off: 700D shut, use 1600")
           && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
+    /* fix-333-2: V/UHF in a mode other than FM: 70 (TXR_AT: master's relay-gate holds 63), its own text */
+    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: V/UHF FM only") && txr_screen(TXR_VU_MODE));
+    /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 and 70 keep their codes */
+    CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
+          && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_VU_MODE) == 70);
     CHECK(txr_wire(TXR_PATH_MISMATCH) == 61 && !strcmp(txr_text(TXR_PATH_MISMATCH), "TX off: band filter not set"));
     /* cat-tx-idle: a quiet USB FT-817 CAT key-up: 69, its own text on the screen */
     CHECK(txr_wire(TXR_CAT_IDLE) == 69 && !strcmp(txr_text(TXR_CAT_IDLE), "TX off: no CAT poll for 120 s")

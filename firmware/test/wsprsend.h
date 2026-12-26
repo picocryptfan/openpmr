@@ -59,7 +59,7 @@ static void ws_pass(uint32_t ms)
 {
     for (uint32_t k = 0; k < ms; k += 10) {
         if (ts.ptt_req && !ts.tx_disable) {
-            ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = false; ws_key_dw = ws_on; ws_dial = df.tune_new;
+            at_switch(); ws_key_dw = ws_on; ws_dial = df.tune_new;
             df.tune_new = (split ? vfo[1].band[ts.band->band_mode].dial_value : df.tune_new) + (uint32_t)xit_hz;
         }
         if (ws_page) Pmr171WsprTx_Page();
@@ -89,7 +89,7 @@ static void ws_ready(void)
     static const uint8_t st[] = "K1ABC FN42";
     const char *w;
     ts.tx_disable = 0; ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; keys = 0; mic = 0; ts.tune = 0;
-    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_DIG; ts.power_level = 20;
+    ts.dmod_mode = DEMOD_USB; ts.tx_audio_source = TX_AUDIO_MIC; ts.power_level = 20;
     df.tune_new = 14095600;
     pmr171_ft8_mode = 7;
     static const struct stub_band b20 = { 5 };
@@ -364,6 +364,57 @@ static void ws_app(void)
     ws_page = true;
 }
 
+/* own-source: the main loop takes the links' messages and the keys, then the key-up, then the senders' tick. A send stopped
+ * between its request and that key-up still has its request up: the key-up is silent, never the microphone's. One that a program
+ * or the mic's PTT asks for by then is theirs, and so is the next */
+enum { SK_FT8, SK_FT8_NEW, SK_STATION, SK_PANEL, SK_JS8, SK_WS_LINK, SK_WS_KEY, SK_WS_STOP, SK_N };
+static const char *const sk_name[SK_N] = { "FT8's stop", "a new FT8 send", "a new station", "the panel's FT8 stop", "JS8's stop",
+                                           "WSPR's link gone", "a panel key in a beacon", "WSPR's stop" };
+static bool sk_asks(int k)
+{
+    ws_ready();
+    in_ctl[0] = true;
+    if (k <= SK_JS8) { pmr171_ft8_mode = k == SK_JS8 ? 3 : 1; pass(100); }
+    if (k >= SK_WS_LINK) { if (Pmr171WsprTx_LinkStart(0, 10, false)) return false; }
+    else if ((k == SK_JS8 ? js8_long() : Pmr171Ft8_Send(k == SK_PANEL ? -1 : 0, OPROTO_FT8_CQ, 0, 1500, (const uint8_t *)"", 0)) != 0) return false;
+    for (int t = 0; t < 1300000 && !ts.ptt_req; t += 10) { if (k <= SK_JS8) pass(10); else ws_pass(10); }
+    return ts.ptt_req && ts.txrx_mode == TRX_MODE_RX;
+}
+static void sk_stop(int k)
+{
+    switch (k) {
+    case SK_FT8: (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, (const uint8_t *)"", 0); break;
+    case SK_FT8_NEW: CHECK(ft8_cq() == 0, "a new send is taken"); break;
+    case SK_STATION: CHECK(Pmr171Ft8_SetStation((const uint8_t *)"VE1ABC FN74", 11) == 0, "a new station is taken"); break;
+    case SK_PANEL: CHECK(Pmr171Ft8_PanelStop(), "the panel's stop is taken"); break;
+    case SK_JS8: (void)js8_send(0, OPROTO_JS8_STOP, 0, ""); break;
+    case SK_WS_LINK: Pmr171WsprTx_LinkGone(0); break;
+    case SK_WS_KEY: (void)Pmr171WsprTx_PanelKey(UK_PWR + 1, 0, 1); break;
+    default: Pmr171WsprTx_Stop(); break;
+    }
+}
+static void test_stops_at_switch(void)
+{
+    for (int who = 0; who < 3; who++)                  /* nobody else, a program's PTT, the mic's */
+        for (int k = 0; k < SK_N; k++) {
+            CHECK(sk_asks(k), "%s: the send asks for TX", sk_name[k]);
+            const int o0 = offs, n0 = sw_n;
+            sk_stop(k);
+            CHECK(ts.ptt_req, "%s: its request is still up", sk_name[k]);
+            cat_ptt = who == 1; ptt_line = who == 2;
+            if (k <= SK_JS8) pass(10); else ws_pass(10);
+            /* WSPR's stop is taken at the tick: till then the beacon runs, and a program's PTT over a send is silent */
+            CHECK(sw_n == n0 + 1 && sw_own == (who == 0 || k == SK_WS_STOP ? 1 : 0), "%s, %d asks too: %d key-ups, the last %s", sk_name[k], who, sw_n - n0, sw_own ? "silent" : "from the microphone");
+            CHECK(offs == o0 + 1 && ts.txrx_mode == TRX_MODE_RX, "%s: unkeyed at the tick after", sk_name[k]);
+            cat_ptt = ptt_line = false;
+            CHECK(!Pmr171Ft8_OwnKeyUp(), "%s: the next key-up is the operator's", sk_name[k]);
+            (void)Pmr171Ft8_Send(0, OPROTO_FT8_STOP, 0, 0, (const uint8_t *)"", 0);
+            pass(100);
+        }
+    pmr171_ft8_mode = 0;
+    pass(100);
+}
+
 static void test_wspr_send(void)
 {
     ws_clock();
@@ -417,7 +468,7 @@ static void test_wspr_send(void)
     WS_NOT(df.tune_new = 5287200, "Outside the WSPR windows");   /* no 60 m window in the band list */
     WS_NOT(df.tune_new = 14095600 + 185, "Outside the WSPR windows");
     WS_NOT(ts.dmod_mode = DEMOD_CW, "Needs USB or LSB");
-    WS_NOT(ts.tx_audio_source = TX_AUDIO_MIC, "Needs USB or LSB");
+    WS_NOT(ts.dmod_mode = DEMOD_AM, "Needs USB or LSB");
     WS_NOT(ts.tx_disable = 1, "TX");
     /* one beacon, on USB (the watts set) and on LSB (3 kHz up, the watts only near: the first one's by the meter): one key-up, its place in the slot, our decoder on its samples */
     for (int lsb = 0; lsb < 2; lsb++) {

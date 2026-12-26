@@ -55,6 +55,32 @@ typedef struct {
     uint16_t fwd_none_count;   /* tx-guards: an average forward count under this is no power, whatever the band trim; 0: not known */
 } meters_board_t;
 
+/* vu-drive: the two detectors above 60 MHz, by model and the stock's variant A, no "any" row: another board's are not
+ * known (docs/reports/vu-drive.md).  Watts are a straight line on the average count over the rest. */
+#define METERS_VU_REST       60.0f   /* both detectors at rest, 56-64 */
+#define METERS_VU_REV_REST   66.0f   /* reflected at or under this is the rest and its noise: none */
+#define METERS_VU_SWR_MIN_W  0.5f    /* forward under this gives no SWR */
+#define METERS_VU_FAULT_W    1.0f    /* reflected from here up with forward under METERS_VU_SWR_MIN_W: a fault, the most */
+typedef struct {
+    uint8_t  model, variant;
+    uint32_t lo_hz, hi_hz;
+    float    fwd_counts_w;           /* counts a watt */
+    float    rev_counts_w;           /* 0: not measured, read at forward's, and the band is not known (meters_vu_known) */
+    uint16_t settle_ms;              /* vu-join: the forward detector reads high this long after the drive goes on; 0: it doesn't.
+                                      * A result with a read from that time gives no SWR to show or keep, and the watt limit takes it
+                                      * only where it is over after TXPR_EARLY_HIGH is taken off (firmware/txprotect) */
+} meters_vu_t;
+/* vu-join: just over the cut, noise at rest and a small reflected power read the same in one result, and a watt or so into a
+ * good load read SWR 2 and more.  Under METERS_VU_REV_SURE the average of the last METERS_VU_REV_MEAN keyed results (about
+ * 0.4 s) decides, for both: a steady one reads whole, and one that dips under the cut stays.  The first result of a key-up is an average of one,
+ * so a noisy one can read SWR 2 and more: until METERS_VU_REV_FIRST are in, a count under METERS_VU_REV_SURE is neither shown nor kept
+ * in the key-up's record; the trip takes it as it is. */
+#define METERS_VU_REV_SURE   72.0f   /* twice the cut's distance from the rest: from here one result is enough */
+#define METERS_VU_REV_MEAN   8u
+#define METERS_VU_REV_FIRST  4u
+const meters_vu_t *meters_vu_band(uint8_t model, uint8_t variant, uint32_t hz);   /* NULL: no row */
+bool meters_vu_known(const meters_vu_t *v);   /* both slopes measured: until then a key-up is refused (59) */
+
 /* The row for (model, variant): an exact one, then the model's any-variant row,
  * then the PMR-171 row. Never NULL. */
 const meters_board_t *meters_board(uint8_t model, uint8_t variant);
@@ -85,11 +111,15 @@ typedef struct {
     float fwd_x1_w;            /* meter-users: forward in the stock's own watts (curve x trim, after its floors), no meter scale */
     float shown_w;             /* meter-fit: the shown forward watts: the row's counts curve x the meter scale (fwd_w with no curve) */
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
+    bool swr_none;             /* vu-join: above 60 MHz, this result says nothing of the SWR yet: swr is 1.0, not shown, not kept in the key-up's record */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
 } meters_power_t;
 
 /* watts-screen: the shown watts, at scale x1, where forward reaches x1_w of the stock's own watts, the figure the
  * protections' floors are in; 0: not known (a row with no curve, or never reached) */
+/* vu-drive: p from the two average counts by the row: true watts in every field, never the stock's curve, the band's
+ * forward trim or the user's meter scale.  Both detectors' rest comes off first, so a rest never reads as reflected power */
+void meters_power_vu(const meters_vu_t *v, float swr_max, float fwd_avg, float rev_avg, meters_power_t *p);
 float meters_x1_shown_w(const meters_board_t *b, uint8_t sensor_null, uint16_t fwd_trim, float x1_w);
 
 /* fix-67-1: the no-forward fault rule's reflected floor, in the stock's own watts before the coupling factor
@@ -212,6 +242,7 @@ typedef struct {
     int16_t temp_c;
     meters_power_t pwr;
     meters_power_t pwr_other;      /* tx-vu-4: the same counts at the other neighbour's forward trim */
+    const meters_vu_t *vu_row;     /* vu-drive: the TX dial's row above 60 MHz, set by the glue with vu; NULL: none, the stock's path */
     float trip_swr, trip_fwd_w;    /* tx-vu-4: what the SWR trip and the watt limit take (meters_feed_pwr_trip) */
     float trip_fwd_x1_w;           /* swr-trip-2: the larger fwd_x1_w of the two trims, for the SWR time's floor */
     float loop_fwd_w;              /* fm-10m: forward W at scale x1 (the stock's F), for the FM power loop */
@@ -222,6 +253,9 @@ typedef struct {
     uint16_t meter_scale;          /* tx-meter: METERS_SCALE_*, the glue sets it from the setting (store id 988); meter-fit-2: on a row with a counts curve it trims the shown watts only */
     bool vu;                       /* meter-followup: TX dial at or above txprotect's vu_from_hz (limit_x100[1]) */
     bool keyed;                    /* meter-reads: meters_key's last state */
+    float vu_rev[METERS_VU_REV_MEAN];   /* vu-join: the last keyed results' reflected counts, METERS_VU_REV_SURE at most */
+    uint8_t vu_rev_n, vu_rev_at;
+    bool vu_early;                 /* vu-join: this result holds a read from the row's settle_ms, set by the glue */
     uint8_t pwr_fail;              /* meter-reads: failed reads in the average's window */
     uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
     bool pwr_bad, adc1_bad;        /* meter-reads: failing, until a full result (power) or average (ADC1) */

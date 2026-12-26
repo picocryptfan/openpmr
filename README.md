@@ -22,9 +22,20 @@ OpenPMR will be buggy at first too. It relies on you: tell me what doesn't work 
 
 ## Status
 
-These are early test builds. The latest firmware test build is 1.0-beta1-test.15 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
+These are early test builds. The latest firmware test build is 1.0-beta1-test.16 (see [CHANGELOG.md](CHANGELOG.md)), a testing pre-release. The firmware, the Linux app (`.deb` and AppImage), the tester zip and the source are on the [Releases](https://github.com/picocryptfan/openpmr/releases) page. It has run on two radios: mine for almost every test, and a second tester's, Aram's, mostly on a bench. The radio's power meter now shows forward watts from a curve measured on one PMR-171, so yours may differ, and its SWR reads high into a good load (see the known bugs). TX lock is on when your radio has no setting saved (Settings › Transmit › TX lock). <!-- TX -->
 
-What test.15 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test15.md). The older notes for [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
+What test.16 changes, what to read before you update and what was tried on a radio are in its [release notes](docs/public/release-notes-test16.md). The older notes for [test.15](docs/public/release-notes-test15.md), [test.14](docs/public/release-notes-test14.md), [test.13](docs/public/release-notes-test13.md), [test.11](docs/public/release-notes-test11.md) and [test.10](docs/public/release-notes-test10.md) are kept. The manual, covering what the firmware and the apps do, don't do, and will do, is in [docs/manual/](docs/manual/README.md), with [known issues](docs/known-issues.md) and [the tester guide](docs/tester-guide.md) beside it.
+
+## New in test.16
+
+Since test.15. Most of it is tested on a computer only; the [release notes](docs/public/release-notes-test16.md) say what was tried on a radio and what to read before you update.
+
+- You set transmit power in watts on the bands that have a power table. A new radio starts at 5 W. <!-- TX -->
+- The radio's own FT8, FT4, JS8, SSTV, Olivia, WSPR and Feld Hell sends work whatever "TX audio from" is set to, and plain DIGI sends the computer's sound. <!-- TX -->
+- The radio can send WSPR beacons by itself, and it sends Feld Hell. <!-- TX -->
+- 62 built-in channel lists by region: CB, walkie-talkies, marine, weather, aviation and ham radio.
+- Going back to test.15 or test.14 keeps your settings and channels, with a few transmit settings on their safe choice. <!-- TX -->
+- Narrow FM on 10 m follows the power you set ([#318](https://github.com/picocryptfan/openpmr/pull/318)). <!-- TX -->
 
 ## New in test.15
 
@@ -56,8 +67,6 @@ Since test.11, the last firmware before it. Most of this is tested on a computer
 - Receive: JS8 decoding every slot and the PSK31 meter (#302, #305).
 - Also on transmit: the drive following the step on board variants A 0 and 1 (#313), and the recommended sideband for each band and mode by default, shown on the digital modes' screens (#239). <!-- TX -->
 
-New since test.15: narrow FM on 10 m follows the power you set ([#318](https://github.com/picocryptfan/openpmr/pull/318)). Tested on a computer, not on a radio. <!-- TX -->
-
 ## What works on the radio
 
 Only what I have seen work on the radio:
@@ -70,6 +79,7 @@ Only what I have seen work on the radio:
 - Seen on the merged test.10 build on 10 Dec 2026, receive only: every radio mode set and read back by CAT and by the link (14.200 and 3.503 MHz, 0 failures); the power step set from the link and read back; Handset volume 64, Frequency font gone; USB control back by itself with no question 4.8 s after a reset. The RTTY and FT8 decoders chosen from a client ran on an earlier build the same day.
 - Seen before test.11, receive only: R/X's and SPLIT's short presses and their panels (radio-check-2); channel mode by CAT 0x42, all 1000 channels read at once and the stock firmware's channels imported (radio-check-5); the band list recalling a band's memory and a frequency jump keeping the mode (radio-check-10); the dial kept through a restart (radio-check-13); the linked view off by default (radio-check-14).
 - On 16 Dec 2026, on an earlier build, FM into my antenna through the tuner: the power at every step on 160, 80, 40, 20 and 17 m, outside meter against the radio's reading ([docs/reports/power-steps-16dec.md](docs/reports/power-steps-16dec.md)). 10 m, 12 m, 60 m, 30 m and 15 m weren't measured. <!-- TX -->
+- On 25 Dec 2026, on earlier builds of test.16's code, on an antenna through an outside tuner: the 7 W tuning carrier and FT8 stopped after 2.5 s on 40 and 20 m, and receive with no missed audio ([test.16 notes](docs/public/release-notes-test16.md#tried-on-a-radio)). <!-- TX -->
 - On 25 Dec 2026, on earlier builds of test.15's code: AM, an FT8 send and a packet, on a second tester's bench ([test.15 notes](docs/public/release-notes-test15.md#tried-on-a-radio)). <!-- TX -->
 - On 24 Dec 2026, on images of test.14's code, receive only: the move to the new settings store kept 209 settings and 35 channels, over the update and two restarts ([test.14 notes](docs/public/release-notes-test14.md#tried-on-a-radio)).
 - On 23 and 24 Dec 2026, on images with test.13's changes: FT8 and JS8 decodes, control over USB by CAT, the app's link and Hamlib, and short low-power FM key-ups. The [release notes](docs/public/release-notes-test13.md#tried-on-a-radio) have each run. <!-- TX -->
@@ -82,7 +92,7 @@ Only what I have seen work on the radio:
 - AM is measured on 20 and 80 m only, on a bench, and is weak on 6 m and on other board variants than 2. Steps 1 to 5 give very little on most bands. <!-- TX -->
 - Transmitting while hopping is refused, and so are VHF and UHF TX. SSB with voice hasn't been measured at full power. <!-- TX -->
 - The USB audio panel (hold RF): built, not tested with a PC.
-- Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and narrow FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (in test.15 with your voice from the microphone only; later builds follow the step) (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
+- Power steps 1 to 6 give little or no power on 40, 20 and 17 m, and narrow FM on 10 m from 28 MHz can put out 14.7 to 21 W at step 1 in two readings (up to test.15; in test.15 with your voice from the microphone only. test.16 follows the power you set) (see [known issues](docs/known-issues.md), 2 and 4). <!-- TX -->
 - The radio's own tuner hasn't matched an antenna on a radio yet. Its relays have moved on one, into a load.
 - PSK31, APRS and NAVTEX chosen from a client showed no decode.
 
@@ -90,6 +100,7 @@ Only what I have seen work on the radio:
 
 Written and tested on a computer, never tried on the radio. [docs/coverage.md](docs/coverage.md) lists every row and its state.
 
+- New in test.16, tested on a computer only: the radio's own digital sends with "TX audio from" on mic, WSPR beacons, Feld Hell sends, plain DIGI, the built-in channel lists, narrow FM on 10 m, and going back to an older version or to the stock over the cable. <!-- TX -->
 - New in test.15, tested on a computer: Hold TUNE for an outside tuner, the tune steps by power range, the USB keyboard's keys, and the stronger PSK31, CW, RTTY, NAVTEX, WSPR and APRS receive. <!-- TX -->
 - New in test.14, built and tested on a computer: the app's front panel keys, Tune, VFOs, scan, preamp and receive audio, the wider Stop, the store's warning screens and Reset store, the new FT8, FT4, JS8 and APRS decoders, and CAT 0x61 to 0x63. <!-- TX -->
 - New in test.13, built and tested on a computer (what has been seen on a radio is in the [release notes](docs/public/release-notes-test13.md)): one watt protection on every band, always on, 1 to 50 W, default 20 W; the PA temp limit setting (40 to 70 C); an SWR trip that counts weighted time over its threshold; every protection trip ending A-CALL and being pushed to the app; power range 1 running to step 25; the stock's short tuner search as the default (the tuner's relays have moved on one radio, into a load), and a tune that runs out of time keeps its best set; sideband free in every mode and kept over a power-off, RTTY and PSK on either sideband, plain DIGI and FreeDV with a side of their own, and more decoders on LSB; the watts shown from a curve measured on one PMR-171; output power and SWR as text on the main screen while transmitting; the KEYER app; CW power that no longer follows the pitch; the web app's stock-radio backup and SWR sweep view; the CAT channel tone order (TX tone first, as the stock has it). <!-- TX -->
@@ -106,7 +117,7 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - Settings: the Links and Radio groups (USB to the PC, RS-232 CAT, PTT by USB RTS, fan, tuner, low voltage cutoff) are in the Settings app, and since test.9 so are GPS, APRS beacon, KISS TNC, and Crypt and hopping.
 - The model question at start-up: on a radio that isn't a PMR-171 the radio asks, and TX stays off unless you answer that you take the risk. My radio is a PMR-171, so I haven't seen it on any other model.
 - Station aids: scanning, ATU control and the SWR sweep, GPS time and grid squares, satellite pass tracking with Doppler, logging and ADIF.
-- Built-in channel lists (CB, marine VHF, MURS, FRS/GMRS, calling channels), channel backup and restore.
+- Built-in channel lists by region (from test.16: CB, walkie-talkies, marine, weather, aviation and ham channels), channel backup and restore.
 - Most of what transmits, including most of the protections' trips. The [release notes](docs/public/release-notes-test13.md#tried-on-a-radio) list the key-ups and trips that have been seen on a radio; 2 m and 70 cm are refused with a reason. <!-- TX -->
 - The radio's own tuner: short TUNE switches it on and off, with the T icon (off grey, on white, matched green, a failed tune grey), and the start-up now runs the stock's tuner relay sequence. Holding TUNE starts a tune. The relays have moved on one radio, into a load; it hasn't matched an antenna yet. <!-- TX -->
 - The FT8 screen's CQ (MENU calls, at most 5 calls, any key stops it). <!-- TX -->
@@ -114,7 +125,7 @@ Written and tested on a computer, never tried on the radio. [docs/coverage.md](d
 - The new ABOUT app (version, build, board, serial number, calibration source, licence) and GPS app (grid square, position, speed, heading, height, satellites, sunrise and sunset, compass). I don't know yet whether my radio has a GPS module fitted: without one the GPS app says "No GPS data".
 - The battery voltage and seconds by the clock, the power key's short press, MENU and the knob press as separate keys, and noise reduction from the DSP panel and the NR key. These are built and tested on a computer, not yet seen on the radio.
 - The SWR trip's lowest setting is 2, with no off. <!-- TX -->
-- New in test.9, power as steps 1 to 25 as the stock firmware sets it, in place of UHSDR's five watt levels. A new setting starts at step 5. Steps are not watts. From test.13 some boards go up to step 30 outside FM. <!-- TX -->
+- New in test.9, power as steps 1 to 25 as the stock firmware sets it, in place of UHSDR's five watt levels. A new setting starts at step 5 (from test.16 you set watts on bands with a power table, and a new radio starts at 5 W). Steps are not watts. From test.13 some boards go up to step 30 outside FM. <!-- TX -->
 - The watt limit, the safeguard for those steps: from test.13 it is always on, with one limit for every band, 1 to 50 W, default 20 W (VHF and UHF stop at 6 W at most). Forward power over it for 25 readings in a row stops transmit, as the SWR trip does. <!-- TX -->
 - New in test.9, a refused key-up says why (every TX rule and protection has its own text and a TX mark on the main screen); the wired mic PTT is read; the TX path switches by band as the stock does, and a key-up is refused while a band's values aren't known. HF drive values are filled in, VHF and UHF still refuse. <!-- TX -->
 - The calibration read on radios whose calibration chip has no type byte, as mine. With no calibration, or a value out of range, the radio refuses to transmit and says "No calibration found: TX off".
@@ -159,6 +170,8 @@ Download the files from the [Releases](https://github.com/picocryptfan/openpmr/r
 
 The update never touches the bootloader, so the stick stays a way back to the stock firmware.
 
+test.16 is bigger than the versions before it. From test.14 or older, put test.15 on first, or use a USB stick ([install notes](docs/install.md)).
+
 ### Recovery and development: SWD
 
 I flash test builds and read the radio's state over SWD with an ST-Link V2, the common USB-stick kind (mine reports firmware V2J37S7), and openocd. It goes on the board's 5-pin header `P6` beside the MCU: pin 3 `SWDIO`, pin 4 `SWCLK`, pin 5 `GND`, and the board's `3V3` (pin 1 or 2) only as a sense line. Never power the radio from the probe; it runs on its own supply. Back up the whole flash before you write anything: it holds your radio's own data, and nobody else's backup can replace it. [docs/device-runs.md](docs/device-runs.md) has the steps and the guards, and `tools/swd/run.py` runs them.
@@ -167,16 +180,16 @@ I flash test builds and read the radio's state over SWD with an ST-Link V2, the 
 
 ## Known bugs
 
-The full list for test.15 is [docs/known-issues.md](docs/known-issues.md): 43 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
+The full list for test.16 is [docs/known-issues.md](docs/known-issues.md): 45 items, each with what to do and, where there is one, the pull request that fixes it. The list below is older and was checked against test.13; where the two disagree, known-issues.md is the newer.
 
 - AM from test.15: weak on 6 m and on other board variants than 2, and not heard on a receiver. Steps 1 to 5 give very little on most bands. <!-- TX -->
-- Going back from test.15 to test.14 starts every setting at its default. From the version after test.15, going back to either keeps your settings, with a few transmit settings on their safe choice ([known issues](docs/known-issues.md), 33). Your channels stay. Make a backup in the app first. <!-- TX -->
+- Going back from test.15 to test.14 starts every setting at its default. From test.16, going back to either keeps your settings, with a few transmit settings on their safe choice ([known issues](docs/known-issues.md), 33). Your channels stay. Make a backup in the app first. <!-- TX -->
 - Going back to test.13 or older starts from your settings and key slots as they were before test.14 or later first moved them, so a TX lock set since is gone ([known issues](docs/known-issues.md), 33). <!-- TX -->
 
-- Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. test.13 raises the lowest step on some radios (known issues, 2). <!-- TX -->
+- Power per step (16 Dec 2026, FM, outside meter): steps 1 to 6 gave no power on 40, 20 and 17 m, power flattens above step 20, and 17 m step 21 read 33 W falling to 20 W. test.13 to test.15 raise the lowest step on some radios; test.16 doesn't (known issues, 2). <!-- TX -->
 - The watts the radio shows come from a curve measured on one PMR-171, so yours may differ. In test.11 they read far low (23 to 25 W as about 1 W on 40 m, 15 Dec 2026). A Power meter scale set in test.11 isn't kept: it starts again at 100 %. <!-- TX -->
 - The radio's SWR reads high into a good load: 1.3 to 2.6 into 50 ohm on a second radio ([#150](https://github.com/picocryptfan/openpmr/issues/150)). On test.11 it showed nothing where the tuner's meter read 1.9. Trust an outside meter. <!-- TX -->
-- Up to test.15, narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step (issue #15; in test.15 only your voice from the microphone). Later builds follow the power you set there ([#318](https://github.com/picocryptfan/openpmr/pull/318)), tested on a computer only. On 10 m and 6 m the radio can also send weaker signals away from your frequency, so this build refuses TX there until you turn on Settings › Transmit › 10 m and 6 m TX, for a dummy load or tests. Known issues, 4, has the figures. <!-- TX -->
+- Up to test.15, narrow FM on 10 m from 28 MHz puts out about 15 W or more at any step (issue #15; in test.15 only your voice from the microphone). test.16 follows the power you set there ([#318](https://github.com/picocryptfan/openpmr/pull/318)), tested on a computer only. On 10 m and 6 m the radio can also send weaker signals away from your frequency, so this build refuses TX there until you turn on Settings › Transmit › 10 m and 6 m TX, for a dummy load or tests. Known issues, 4, has the figures. <!-- TX -->
 - Holding keys 1 to 4 on the radio or on the app's front panel (the button held for half a second) sends a long press, and a long press on one of those keys starts that A-CALL slot. With the radio in CW, RTTY or PSK31 and the slot on with a text, it sends, after A-CALL's own TX check. Use short presses on keys 1 to 4 unless you mean to send. <!-- TX -->
 - The first start after installing over the stock firmware could fail to set up OpenPMR's settings store: TX then said "TX off: no calibration loaded" and settings weren't kept. If it happens, turn the radio off and on again. This was fixed in test.10, after I saw it on test.9 installing through the debug port. An install started by power-on and one by USB stick over the stock haven't been tried since.
 - The S-meter since test.7 uses the radio's own calibration, since test.6 read 15 to 20 dB high, and isn't yet checked against a known signal.

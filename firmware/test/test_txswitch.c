@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stddef.h>
 #include "txswitch.h"
+#include "txpolicy.h"   /* txp_mode_t */
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -150,6 +151,36 @@ int main(void)
     /* tx-vu: VHF/UHF's drive not confirmed is its own refusal (TXR_VU_UNKNOWN); HF and no path are not */
     CHECK(txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u
           && txsw_vu_unknown(p, 144200000u) == 1u, "VHF/UHF: drive not confirmed");
+    /* fix-333-2: V/UHF keys in FM only; HF, no path and no row are not this rule's */
+    /* vu-join: by the table (vu_modes), band by band and mode by mode: a mode opened there changes its line here */
+    static const struct { uint32_t lo, hi; uint8_t open; } vu[] = { { 144000000u, 148000000u, 1u << TXP_MODE_FM },
+                                                                    { 430000000u, 450000000u, 1u << TXP_MODE_FM } };
+    for (unsigned b = 0; b < 2u; b++)
+        for (unsigned m = 0; m <= TXP_MODE_COUNT; m++) {
+            const unsigned no = m == TXP_MODE_COUNT || !(vu[b].open & (1u << m)) ? 1u : 0u;
+            for (uint32_t f = vu[b].lo; f <= vu[b].hi; f += 250000u)
+                CHECK(txsw_vu_mode_refused(p, f, (uint8_t)m) == no, "%u Hz, mode %u: %u", f, m, no);
+            CHECK(txsw_vu_mode_refused_span(p, vu[b].lo, vu[b].hi, (uint8_t)m) == no
+                  && txsw_vu_mode_refused_span(p, vu[b].hi, vu[b].lo, (uint8_t)m) == no, "band %u, mode %u: over the band", b, m);
+        }
+    CHECK(txsw_vu_mode_refused(p, 146520000u, 255u) == 1u, "a mode number out of range is refused");
+    for (unsigned i = 0; i < p->n_paths; i++)
+        if (p->path[i].band == TXSW_VU)
+            CHECK(!txsw_vu_mode_refused(p, p->path[i].lo_hz, TXP_MODE_FM) && !txsw_vu_mode_refused(p, p->path[i].hi_hz, TXP_MODE_FM)
+                  && txsw_vu_mode_refused(p, p->path[i].lo_hz, TXP_MODE_USB) && txsw_vu_mode_refused(p, p->path[i].hi_hz, TXP_MODE_USB),
+                  "path %u: the table has a row for all of it", i);
+    txsw_row_t other = *p;
+    other.model = 5u;
+    CHECK(txsw_vu_mode_refused(&other, 146520000u, TXP_MODE_FM) == 1u && txsw_vu_mode_refused(&other, 7240000u, TXP_MODE_USB) == 0u,
+          "a model with no row in the table keys no mode on V/UHF");
+    CHECK(txsw_vu_mode_refused(p, 7240000u, TXP_MODE_USB) == 0u && txsw_vu_mode_refused(p, 50200000u, TXP_MODE_USB) == 0u
+          && txsw_vu_mode_refused(NULL, 146520000u, TXP_MODE_USB) == 0u, "HF and no row: not the V/UHF mode rule");
+    /* fix-333-11: over a span (the SWR sweep's): one crossing 2 m with both ends off V/UHF is refused off FM */
+    CHECK(txsw_vu_mode_refused_span(p, 100000000u, 200000000u, TXP_MODE_CW) == 1u
+          && txsw_vu_mode_refused_span(p, 200000000u, 100000000u, TXP_MODE_CW) == 1u
+          && txsw_vu_mode_refused_span(p, 100000000u, 500000000u, TXP_MODE_FM) == 0u
+          && txsw_vu_mode_refused_span(p, 7000000u, 54000000u, TXP_MODE_CW) == 0u
+          && txsw_vu_mode_refused_span(NULL, 100000000u, 200000000u, TXP_MODE_CW) == 0u, "VHF/UHF mode rule over a span");
     CHECK(txsw_vu_unknown(p, 50200000u) == 0u && txsw_vu_unknown(p, 7240000u) == 0u
           && txsw_vu_unknown(p, 600000000u) == 0u && txsw_vu_unknown(NULL, 146520000u) == 0u, "HF, no path: not this reason");
     {

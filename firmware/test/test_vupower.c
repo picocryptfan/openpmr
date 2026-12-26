@@ -25,14 +25,18 @@ static const pa_power_levels_info_t mchf_power_levelsInfo = { mchf_rf_power_leve
 static const BandInfo b20 = { 14000000u, 2 }, b2m = { 144000000u, 3 }, bgen = { 0, BAND_GEN };
 static const BandInfo *const bandInfo[MAX_BANDS] = { &b20, &b2m, NULL, NULL };
 static struct { float32_t tx_power_factor; bool power_modified; uint8_t pwr_adj[2][4]; } ts;
-static struct { uint32_t tune_old; } df;
+static struct { uint32_t tune_old, tune_new; } df;
+static bool radioManagement_SwitchTxRx_running;
 static uint8_t pmr171_step_now, pmr171_cap_now;
 static uint32_t tx_hz;
 
 static int hf_ret;                     /* 0 not the HF path; 1 the HF path, its factor hf_pf */
 static float hf_pf_set;
-static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { (void)hz; (void)step; (void)cap; *pf = hf_pf_set; return hf_ret; }
+static uint32_t hf_hz;                 /* the frequency its drive was asked at */
+static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, float *pf) { hf_hz = hz; (void)step; (void)cap; *pf = hf_pf_set; return hf_ret; }
 static float32_t pmr171_pf_cap = -1.0f;   /* recall-follow-3: radio_management.c's */
+static int vu_ret; static float vu_f;   /* vu-pra: 0 off the V/UHF row, as on another model */
+static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; if (pf) *pf = vu_f; return vu_ret; }
 static const pa_power_levels_info_t *RadioManagement_PowerLevels(void) { return &steps; }   /* the PMR-171's steps */
 static bool RadioManagement_IsGenericBand(const BandInfo *b) { return b->band_mode == BAND_GEN; }
 static uint32_t RadioManagement_GetTXDialFrequency(void) { return tx_hz; }
@@ -80,9 +84,30 @@ int main(void)
     pmr171_pf_cap = -1.0f;
     RadioManagement_SetBandPowerFactor(&b20, 500);
     CHECK(ts.tx_power_factor == 0.4f);
+    /* ten-window: split with XIT: in the key-up's own call the TX VFO's dial (28.9995) has no XIT yet, and what goes out
+     * (29.0007) is on the other side of a drive window's edge: the drive is asked at what goes out. Else at the TX dial */
+    tx_hz = 28999500u; df.tune_new = 29000700u;
+    radioManagement_SwitchTxRx_running = true;
+    RadioManagement_SetBandPowerFactor(&b20, 500);
+    CHECK(hf_hz == 29000700u);
+    radioManagement_SwitchTxRx_running = false;
+    RadioManagement_SetBandPowerFactor(&b20, 500);
+    CHECK(hf_hz == 28999500u);
     hf_ret = 0;
 
     (void)df; (void)RadioManagement_GetBand;   /* used by the cut function; kept for its mutant */
-    printf("vupower: %s\n", fails ? "FAILED" : "ok");
+    /* vu-pra: on the V/UHF row the stock's keyed factor; no row: no drive */
+    vu_ret = 1; vu_f = 0.02f; ts.tx_power_factor = 0.3f;
+    RadioManagement_SetBandPowerFactor(&b2m, 500);
+    CHECK(ts.tx_power_factor > 0.0199f && ts.tx_power_factor < 0.0201f);
+    vu_ret = -1; ts.power_modified = false;
+    RadioManagement_SetBandPowerFactor(&b2m, 500);
+    CHECK(ts.tx_power_factor == 0 && ts.power_modified);
+    vu_ret = 1; vu_f = 0.02f; pmr171_pf_cap = 0.01f; ts.power_modified = false;   /* fix-333-11 (L1): HF's keyed cap holds */
+    RadioManagement_SetBandPowerFactor(&b2m, 500);
+    CHECK(ts.tx_power_factor == 0.01f && !ts.power_modified);
+    pmr171_pf_cap = -1.0f;
+    vu_ret = 0;
+    printf("vupower: %s\n", fails ? "FAILED" : "ok");   /* fix-333: after every check */
     return fails != 0;
 }

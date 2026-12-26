@@ -23,10 +23,16 @@ static int checks, failed;
 
 /* ---- the radio, as the glue sees it ---- */
 struct stub_ts ts;
+volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 struct stub_df df;
 /* the tune's CW carrier (#27): the mode set and given back, the filter path kept */
 #ifndef TUNEOFF   /* test_tuneoff.c takes this file with the PTT stop, the sweep and the PTT handler as they are */
-void RadioManagement_SetDemodMode(uint8_t m) { ts.dmod_mode = m; }
+void RadioManagement_SetDemodMode(uint8_t m) { if (ts.txrx_mode != TRX_MODE_TX) ts.dmod_mode = m; }   /* #311: refused keyed */
+static int unkey_late;   /* keyed-mode: the tune's off leaves TX, as when the switch can't run at once (once per count) */
+static unsigned switches;
+static int no_switch;   /* review-333-3 L2: no TX/RX switch possible (an interrupt, the switch running) */
+bool RadioManagement_SwitchTxRx_Possible(void) { return !no_switch; }
+void RadioManagement_SwitchTxRx(uint8_t m, bool t) { (void)t; ts.txrx_mode = m; switches++; }
 #endif
 void UiDriver_UpdateDisplayAfterParamChange(void) {}
 void AudioDriver_SetProcessingChain(uint8_t m, bool r) { (void)m; (void)r; }
@@ -46,14 +52,20 @@ static bool refuse_every;             /* TX Lock on: every check refused (test_t
 static unsigned refuse_n, refusals;   /* refusal-ends-tune: key-ups to refuse, as the TX switch does; refused so far */
 static uint32_t keyed_hz;
 
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return RadioManagement_GetTXDialFrequency() + (uint32_t)(ts.txrx_mode == TRX_MODE_TX ? 0 : xit); }
 uint32_t RadioManagement_GetTXDialFrequency(void)   /* as radio_management.c: in RX, split's TX VFO; else the dial */
 {
     return ts.txrx_mode != TRX_MODE_TX && split ? tx_dial : df.tune_new;
 }
 #ifndef TUNEOFF
+static uint8_t tune_step_back = 0xFFu;   /* fix-333-4: a tune keyed outside the tuner glue: the user's step its off puts back */
 bool RadioManagement_Tune(bool on)                  /* SwitchTxRx: keyed on the TX VFO's dial (split) plus XIT */
 {
     if (on && refuse_n) { refuse_n--; refusals++; return false; }   /* refused: RX as it was */
+    if (!on && unkey_late) { unkey_late--; return ts.txrx_mode == TRX_MODE_TX; }   /* off asked, TX still on: ts.tune stays,
+                                                                     * as the real one returns (review-333-3 L3) */
+    if (!on && ts.txrx_mode == TRX_MODE_TX) switches++;             /* the real off unkeys by the TX switch */
+    if (!on && tune_step_back != 0xFFu) { ts.power_level = tune_step_back; tune_step_back = 0xFFu; }   /* its power_temp back */
     ts.txrx_mode = on ? TRX_MODE_TX : TRX_MODE_RX;
     df.tune_new = on ? (split ? tx_dial : rx_dial) + (uint32_t)xit : rx_dial;
     if (on) { keyups++; keyed_hz = df.tune_new; }
@@ -93,6 +105,7 @@ bool Board_DitLinePressed(void) { return dit != 0; }
 static int cat_ptt;   /* Aram's review of #233, point 4: CAT's PTT, a hold that can appear mid key-up */
 #ifndef TUNEOFF
 bool CatDriver_CatPttActive(void) { return cat_ptt != 0; }
+void CatDriver_DropPtt(void) { cat_ptt = 0; }
 #endif
 static uint8_t keyup_by = TXSW_BY_LINE;   /* point 2: the tag radio_management.c latched at the key-up */
 uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
@@ -1556,6 +1569,87 @@ int main(void)
     pmr171_tuner_on = 0;
     CHECK(!Pmr171Tuner_AutoArmed(), "the tuner off: not armed");
 
+#ifndef TUNEOFF
+    /* fix-333-7: a tune running, another key-up asked (a PTT): the tune ends before anything keys */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    ts.ptt_req = true;   /* before the tune's own key-up */
+    run();
+    CHECK(keyups == 0u && end_res == TUN_RES_PTT && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX,
+          "PTT asked before the tune's key-up: the tune ended, nothing keyed, the PTT dropped");
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    run_to_start();
+    for (unsigned i = 0; i < 2000u && keyups == 0u; i++) tick();
+    CHECK(keyups == 1u && ts.txrx_mode == TRX_MODE_TX, "the tune keyed");
+    ts.ptt_req = true;   /* while the tune's carrier is on */
+    run();
+    CHECK(keyups == 1u && end_res == TUN_RES_PTT && !ts.ptt_req && ts.txrx_mode == TRX_MODE_RX,
+          "PTT asked while the tune keyed: the tune ended and unkeyed, the PTT keyed nothing after it");
     printf("tuner glue: %d checks, %d failed\n", checks, failed);
+    /* keyed-mode: a power-off with the tune's CW carrier keyed and its unkey not run yet ends unkeyed by the
+     * TX switch, the user's mode back for the save (a keyed mode change is refused, #311) */
+    reset(0);
+    const uint8_t user_mode = ts.dmod_mode;
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    for (unsigned i = 0; i < 2000u && keyups == 0u; i++)
+        tick();
+    CHECK(user_mode != DEMOD_CW && ts.txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW, "power-off keyed: the tune's CW carrier keyed");
+    unkey_late = 1;
+    switches = 0;
+    Pmr171Tuner_PowerOff();
+    unkey_late = 0;
+    CHECK(ts.txrx_mode == TRX_MODE_RX && switches == 1u && !ts.ptt_req, "power-off keyed: unkeyed by the TX switch");
+    CHECK(ts.dmod_mode == user_mode, "power-off keyed: the user's mode in the save, not the tune's CW");
+    /* fix-333-4 (review-333-3 L1): a power-off keyed by a tune outside the tuner glue (the TUNE key's, the SWR
+     * sweep's: the glue's tuning 0) with CAT's PTT held: the tune's own off unkeys and puts the user's power step
+     * back for the save, and CAT's PTT is dropped */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    const uint8_t mode_now = ts.dmod_mode;
+    ts.power_level = 1u;           /* the tune's step, set by its RadioManagement_Tune(true) */
+    tune_step_back = 4u;           /* the user's */
+    ts.tune = 1;
+    ts.txrx_mode = TRX_MODE_TX;
+    cat_ptt = 1;
+    switches = 0;
+    Pmr171Tuner_PowerOff();
+    CHECK(ts.txrx_mode == TRX_MODE_RX && ts.tune == 0 && switches == 1u, "power-off in another tune: unkeyed by the tune's own off");
+    CHECK(ts.power_level == 4u, "power-off in another tune: the user's power step in the save");
+    CHECK(cat_ptt == 0 && !ts.ptt_req, "power-off keyed: CAT's PTT dropped");
+    CHECK(ts.dmod_mode == mode_now, "power-off in another tune: the user's mode in the save");
+    tune_step_back = 0xFFu;
+    cat_ptt = 0;
+    /* review-333-3 L2: keyed in the tune's CW with no TX/RX switch possible: nothing unkeys and the mode isn't
+     * written while keyed (the hold stays); the save then writes nothing (UiConfiguration_SaveEepromValues refuses
+     * in TX), so the stored mode stays the user's */
+    reset(0);
+    pmr171_tuner_on = 1;
+    tick();
+    (void)Pmr171Tuner_Key(1);
+    for (unsigned i = 0; i < 2000u && keyups == 0u; i++)
+        tick();
+    CHECK(ts.txrx_mode == TRX_MODE_TX && ts.dmod_mode == DEMOD_CW, "no switch: the tune's CW carrier keyed");
+    unkey_late = 1;
+    no_switch = 1;
+    cat_ptt = 1;
+    switches = 0;
+    Pmr171Tuner_PowerOff();
+    no_switch = 0;
+    unkey_late = 0;
+    CHECK(ts.txrx_mode == TRX_MODE_TX && switches == 0u && ts.dmod_mode == DEMOD_CW && Pmr171Tuner_CwHeld(),
+          "no switch: still keyed in CW, no mode written, the hold kept");
+    CHECK(cat_ptt == 0 && !ts.ptt_req, "no switch: the PTT requests dropped all the same");
+    cat_ptt = 0;
+#endif
+    printf("tuner glue keyed-mode: %d checks, %d failed\n", checks, failed);
     return failed != 0;
 }

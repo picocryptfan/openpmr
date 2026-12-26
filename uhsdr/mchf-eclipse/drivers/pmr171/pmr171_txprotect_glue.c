@@ -58,6 +58,7 @@ static uint8_t prot_model = 0xff;      /* the model prot was set up for */
 static _Bool  prot_ready;
 static _Bool  swr_new;
 static float  swr_last = 1.0f;
+static _Bool  watt_early;                      /* vu-join: Pmr171TxProtect_WattEarly's, of the last result */
 static _Bool  carr_due, carr_none, carr_rev;   /* tx-guards: Pmr171TxProtect_Carrier's, of the last result */
 static uint32_t last_ms;               /* HAL_GetTick() at the last tick */
 static uint32_t drive_ms;              /* HAL_GetTick() when the key-up's drive went on */
@@ -176,6 +177,11 @@ void Pmr171TxProtect_Carrier(int due, int fwd_none, int rev_seen)
     carr_rev = rev_seen != 0;
 }
 
+void Pmr171TxProtect_WattEarly(int early)
+{
+    watt_early = early != 0;
+}
+
 void Pmr171TxProtect_SwrResult(float swr, float fwd_w, float fwd_x1_w, float shown_w)
 {
     swr_last = swr;
@@ -284,6 +290,8 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         .key_req = req_seen || ts.ptt_req || ts.tune || CatDriver_CatPttActive()
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
+        .watt_early = watt_early,
+        .vu_low = Pmr171TxCarrier_VuLow() != 0,
         .swr = swr_last,
         // only while the sweep is keyed, at the lowest power step; meter-reads: not while reads fail
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),
@@ -411,6 +419,17 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
         shown = 1;
         return txt;
     }
+#ifndef PMR171_RX_ONLY
+    // vu-join: a V/UHF unkey the BK4819 never heard: tried again here, after the unkey's own tries
+    static uint32_t left_ms;
+    static uint8_t left_shown;
+    if (Pmr171TxCarrier_LeftTick(ms) == 2 && (!left_shown || ms - left_ms >= 900u))
+    {
+        left_shown = 1;                 // to the restart: given again, so a key press or a refused key-up's text can't take it away
+        left_ms = ms;
+        return "CARRIER MAY STILL BE ON\nTAKE THE SUPPLY OFF";
+    }
+#endif
     // vu-uncal: while an unknown V/UHF reading passes the watt protection, the warning stays up: given
     // again each 900 ms, drawn once and held to the key-up's end (firmware/uikeys/alertline.h)
     // screens-fix: while the PA heat guard holds the lowest step, the note says so and why, given again and held

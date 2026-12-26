@@ -15,6 +15,7 @@ typedef struct {
     const struct stub_band { uint8_t band_mode; } *band;
 } stub_ts_t;
 extern stub_ts_t ts;
+extern volatile uint8_t pmr171_own_src;   /* own-source: RadioManagement_SwitchTxRx decides it */
 #define TX_AUDIO_MIC 0           /* as audio_driver.h's */
 #define TX_AUDIO_LINEIN_L 1
 #define TX_AUDIO_LINEIN_R 2

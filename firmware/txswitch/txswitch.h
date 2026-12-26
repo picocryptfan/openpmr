@@ -93,6 +93,14 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 /* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
+/* fix-333-2, vu-join: 1 when hz is on the VHF/UHF path and mode (a txp_mode_t) isn't open on that band: the one table
+ * is txswitch.c's vu_modes, a row a band, FM only today (only FM's keyed drive was read there: eepromcal_vup_factor).
+ * The key-up is refused (txrefuse's TXR_VU_MODE, 70); a mode set while keyed is refused (RadioManagement_SetDemodMode,
+ * #311), so the radio stays keyed in the mode it keyed in.  A V/UHF frequency in no row, or a mode out of range: 1.
+ * 0 on HF, off the paths, or with no row. */
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode);
+/* fix-333-11: 1 when any V/UHF frequency of r from lo to hi (either order) is refused in mode: the same table over a span */
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
  * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3

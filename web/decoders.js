@@ -291,7 +291,7 @@
       if (!o || !o.connected) return 'Not connected.';
       if (!o.textSend) return "This radio's firmware can't send Hell.";
       if (!o.control) return 'Ask for control first: sending Hell transmits.';
-      if (!this.mode) return 'Set Decoder to Hell, in USB or LSB with the digital TX source, to send.';
+      if (!this.mode) return 'Set Decoder to Hell, in USB or LSB, to send.';
       return '';
     }
     busy() { return this.onAir ? 'Busy: a send is on air, and Hell takes its text whole. Wait for it to end, or Stop it.' : ''; }
@@ -312,7 +312,7 @@
   const hellTime = chars => (chars > 0 ? (chars + 7) / 2.5 : 0);
   function hellError(code) {
     if (code === O.Err.BUSY) return 'Busy: a send is on air (Hell takes its text whole), a PTT is held or TX is up for something else, FT8, JS8 or a picture is waiting to send, or another link is sending. Wait for receive, then Send.';
-    if (code === O.Err.TX_REFUSED) return 'The radio refused: the decoder is not Hell in USB or LSB with the digital TX source, or Crypt, TX lock or the TX range stops it here.';
+    if (code === O.Err.TX_REFUSED) return 'The radio refused: the decoder is not Hell in USB or LSB, or Crypt, TX lock or the TX range stops it here. A radio on test.15 or before also needs "TX audio from" on USB audio.';
     return textSendError(code, HELL_TARGET);
   }
   // what an ERROR answer to TEXT_SEND means here

@@ -6,8 +6,8 @@ _Static_assert(TXR_NO_CALIB == (int)TXP_REFUSED_NO_CALIB && TXR_STORE == (int)TX
                && TXP_REFUSED_STORE + 1 == TXP_RESULT_COUNT,
                "the TX policy's reasons are txr's first, in the same numbers");
 _Static_assert(TXR_WATT_HIGH - TXR_VSWR_HIGH + 2 == (int)TXPR_PA_DUTY && TXPR_NO_POWER == TXPR_PA_DUTY + 1
-               && TXPR_NO_POWER + 1 == TXPR_REASON_COUNT,
-               "every TX protection reason has its txr reason (pa-derate, tx-guards: TXPR_PA_DUTY's is TXR_PA_DUTY, TXPR_NO_POWER's TXR_NO_POWER)");
+               && TXPR_VU_LOW == TXPR_NO_POWER + 1 && TXPR_VU_LOW + 1 == TXPR_REASON_COUNT,
+               "every TX protection reason has its txr reason (pa-derate, tx-guards: TXPR_PA_DUTY's is TXR_PA_DUTY, TXPR_NO_POWER's TXR_NO_POWER, TXPR_VU_LOW's TXR_VU_LOW)");
 
 static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_NONE]            = { "", 0 },
@@ -65,17 +65,22 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_FM_PATH_MOVE]    = { "TX off: FM path changes here", 1 },
     [TXR_FM_IQ_UNKNOWN]   = { "TX off: FM IF path not known", 1 },
     [TXR_CAT_IDLE]        = { "TX off: no CAT poll for 120 s", 1 },
+    [TXR_VU_MODE]         = { "TX off: V/UHF FM only", 1 },
+    [TXR_SWEEP_SPLIT]     = { "TX off: turn split off to sweep", 1 },
     [TXR_RESCUE_START]    = { "TX off: crashed, turn off and on", 1 },
     [TXR_PTT_LATE]        = { "TX off: PTT on came too late", 1 },
     [TXR_FDV_SHUT]        = { "TX off: 700D shut, use 1600", 1 },   /* a mode in its way is named: Pmr171Fdv700_TxText */
     [TXR_SPUR]            = { "TX off: stray signals, 10/6 m", 1 },   /* spur-guard */
     [TXR_NO_POWER]        = { "TX off: no power measured", 0 },   /* tx-guards: the protection shows its own two lines */
+    [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
     [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");
 
 txr_reason_t txr_from_txp(txp_result_t r)
 {
+    if (r == TXP_REFUSED_VU_MODE)
+        return TXR_VU_MODE;   /* vu-join: 70 */
     return (r > TXP_OK && r < TXP_RESULT_COUNT) ? (txr_reason_t)r : TXR_NONE;
 }
 
@@ -85,6 +90,8 @@ txr_reason_t txr_from_txpr(txpr_reason_t r)
         return (txr_reason_t)(TXR_VSWR_HIGH + (int)r - 1);
     if (r == TXPR_NO_POWER)
         return TXR_NO_POWER;   /* tx-guards: 77 */
+    if (r == TXPR_VU_LOW)
+        return TXR_VU_LOW;     /* vu-join: 79 */
     return r == TXPR_PA_DUTY ? TXR_PA_DUTY : TXR_NONE;   /* pa-derate: 33-47 are full, so it takes 66 */
 }
 

@@ -33,7 +33,8 @@ static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { return spur_hz != 0 && hz 
 static void CatDriver_DropPtt(void) { drops++; }
 static void CwGen_DropKept(void) { }
 static void CwGen_AbortSending(void) { }
-static void Pmr171Oproto_TxRefused(uint8_t r) { (void)r; refused++; }
+static uint8_t refused_why;
+static void Pmr171Oproto_TxRefused(uint8_t r) { refused_why = r; refused++; }
 static int noted = -1;
 static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 static bool RadioManagement_Tune(bool t) { (void)t; return false; }
@@ -118,6 +119,10 @@ int main(void)
     /* the policy's refusal: the dial goes back, so the channel is put back */
     setup(); pol = TXP_REFUSED_TX_LOCK;
     CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && taken_back && df.tune_new == 145500000u);
+    /* vu-join: onto V/UHF in a mode it doesn't key in (70): off the band as before, so the dial moves on; the link hears why */
+    setup(); pol = TXP_REFUSED_VU_MODE; df.tune_old = df.tune_new = 14200000u;
+    CHECK(keyed_move(146520000u) && taken_n == 1 && !taken_ok && !taken_back && df.tune_new == 146520000u);
+    CHECK(!ts.ptt_req && drops == 1 && refused == 1 && refused_why == TXP_REFUSED_VU_MODE && to_rx == 1 && ts.txrx_mode == TRX_MODE_RX);
     setup(); radioManagement_SwitchTxRx_running = true;
     CHECK(!keyed_move(146520000u) && taken_n == 0 && factor_at == 0);
     /* fix-318-4 (review-318 low 7): keyed FM across the direct-FM edge: off_band unkeys, 67 to the links and its

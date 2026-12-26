@@ -24,23 +24,23 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #421
+Last pull request merged: #444
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (25 Dec 2026 23:00 UTC)
+## Pick up here (26 Dec 2026 12:10 UTC)
 
-My last messages, 25 Dec 2026 UTC: about 17:22 "Its 5w" (my outside tuner's least power) and yes to a tuning carrier up to about 7 W; 17:46 "Yes to all"; 21:13 "Yes fix it"; 22:07 "No I think my antenna is broken it should tune lower than that"; 22:08 "Yes to all. But swr on tx must always be below 2" (yes: the line on test.15's page, #433, and test.16 once its parts are merged, checked and have run on my radio). All words and answers: `~/.local/state/openpmr/owner-questions.md`.
+My last messages, 26 Dec 2026 UTC: about 04:55 "Yes to all but 2 and 3. Catch me up completely on vhf/UHF progress and our problems and what's left please. I consider this to be a deal breaker for a release candidate."; about 04:58 "OK. Don't forget your old tasks. We will pick them all back up when this list above is complete"; 12:07 "Yes" (question 186: merge #441). All words and answers: `~/.local/state/openpmr/owner-questions.md`.
 
-- **test.15 is out** (25 Dec 14:53Z): tag `v1.0-beta1-test.15` on f555ba4ac (#429). Its page was corrected on 25 Dec, each time with my yes: the desktop app writes without waiting for the yes, going back to test.14 starts the settings at their defaults, and the radio's own digital sends need "TX audio from" on USB audio.
-- **The next version, test.16**: #432 merged 25 Dec 22:30Z (power in watts, WSPR beacons, Feld Hell, plain DIGI sending, channel lists by region, settings kept when going back), #433 (@IU1WXY's CAT notes) 23:00Z. Left: `own-source` (the radio's own digital sends on any "TX audio from"), its TX review done and mended, then its pull request; then `release-16` (`briefs/release-docs-16.md`), the build twice, a receive run of the final image on my radio. Publishing it has my yes (22:08Z). test.14 can't take it by cable: test.15 first, or a USB stick.
-- **Radio**: its image and the runs are in `~/.local/state/openpmr/b12-run/`; TX lock on. The JS8 listener runs on 7.078 MHz until 26 Dec 13:00Z (`js8-listen/`), then the receive rota again (`rota/start.sh`). Way back: `b12-run/recover.sh`.
+- **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
+- **@IU1WXY's pull requests**: #438, #439 and #441 merged. #436 and #442 merge once corrected and checked (yes given).
+- **Radio**: on 2893dbe3e (#450, the same tree as `master` at 62bff6067, test.16 name), TX lock on. Two timers on 26 Dec: 13:04Z the receive rota (`rota/start.sh`), 20:00Z the JS8 listener. Way back: `b12-run/recover.sh`.
+- **The focus is V/UHF transmit alone** until its six-line list is done. The list, and every task held for it in the order to pick up: `~/.local/state/openpmr/paused-for-vuhf.md`.
+- **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows (`reviews/ten-cause.md`); near full power only at 29.3 to 29.7 MHz, clean from 28.0 to 29.0; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both bands stay off by default.
+- **Merged on 26 Dec**: #360, #440, #444 (a later version's settings stay in the store), #445 (the 10 m guard over 29.0 MHz), #446 (the radio hears all four JS8 speeds), #448 (the listener keeps them), #450 (V/UHF joined, switched off; takes #333's place).
 - **Own TX is held** (`mode-send.stop`): my antenna may be broken. On 24 Dec the tuner got 40, 20 and 17 m to 1.4-1.7; on 25 Dec 2.2 and up, on the same firmware sums. Nothing keys until I've seen to it, and every key-up after that reads under SWR 2. The scripts are ready and reviewed: `own-tx-5/` (`reviews/own-tx-5.md`), `mode-send/air.sh`, `wspr-run/`.
-- **V/UHF**: @aramder's bench rows 1 to 4 and 6 passed on 25 Dec on the marked bench image: 70 cm follows its level and its meter reads true, 2 m comes out near 10 W whatever we set and our 6 W limit ends it. Job `vu-drive` writes the release firmware's drive from them, switched off until a TX review and more rows.
-- **A channel lost on its way**: seen twice in about 130 reads; the app now asks again. `chanloop/chanloop.py` reads all channels over and over to find the cause: run it right after an install.
-- **Next**: `tune-stages` and `tune-wire` (safe tuning, after @aramder's bench rows), the built-in channel lists on my radio (`world-run/`), a measured heat run for long sends, two mends to #333.
+- **V/UHF** (@aramder's bench, 26 Dec; readings in `ten/vubench-rows-25dec.md`): the other path, the one HF uses, is a clean power control with our firmware. On 70 cm it gives 0.7 to 4.3 W, but its image is only 22 to 24 dB down, on the stock too, so 70 cm keeps the BK4819's own FM. On 2 m it reached 0.16 mW at the bench image's old limit; channel 2 and the bias byte do nothing. Next: rows 24 to 26 on image 8f4c51e36 (branch `vu-superhet`, 2 m's limit raised), then row 13 (the SWR trip into a bad load). #450 holds the joined code, switched off; what is left before the switch goes on is in `paused-for-vuhf.md`, line 4. After the rows: the drive rule for 2 m by this path, then its other modes.
 - **Watts in place of steps**: my key-ups on my meter are on the sitting sheet (`sitting-28dec.md` 5b).
-- **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows, a divide-by-two in the amplifier (`reviews/ten-cause.md`); on 6 m the IF at 49.950 MHz, 24.6 dB down. Both stay off by default.
 - **The crashes of 24 Dec**: a test that printed a whole firmware filled the memory; mended (020fccaff). Every command is held to 5 GB by `~/.local/bin/claude-job-cap`.
 - **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start this conversation a second time. Old conversations: `~/.local/state/openpmr/old-chats/`.
 - **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver").
@@ -93,6 +93,7 @@ My last messages, 25 Dec 2026 UTC: about 17:22 "Its 5w" (my outside tuner's leas
 - (21 Dec) A full-role remote user keying with voice: "TX audio from" switches to USB audio and back (#247); ways to switch the radio off are refused.
 - (21 Dec) The USB plan (#237) goes ahead in full; internet remote stays parked, last.
 - (21 Dec) A paired full-role remote user may change TX lock, TX range, watt limit, SWR trip and TX timer, each shown on the radio (#237).
+- (26 Dec) 2 m and 70 cm transmit must work before any release candidate ("a deal breaker"), with a real power control on 2 m, not a fixed 9 W. 1.0 is frozen: new ideas go to 1.1.
 - (21 Dec) VHF/UHF: @aramder's top-step readings on a dummy load before the 6 W cap moves toward 10 W.
 - (21 Dec) Control and flashing fully over USB; "The direct network connection via the Ethernet port will be later". User PA bias settings after 1.0. No 31 Dec date in public docs.
 - (21 Dec) We have the PA photos: never ask for them or gate on them.
@@ -127,7 +128,6 @@ My last messages, 25 Dec 2026 UTC: about 17:22 "Its 5w" (my outside tuner's leas
 - Batch 7 follow-ups: `UiDriver_SaveForRestart` safe to run twice; a failed settings write in RX is retried (ui_configuration.c, review-340-2); #339: a scan on an AM or FM channel already tuned can listen 12 kHz off; #347: `ft817_put` moves the port on a refused byte; panelsim scene for JS8's "Auto reply off"; own-tx-fix fails L6 (review-375-3).
 - Channels: the radio doesn't keep DCS, power level or step size from the app; the page should say so at import, and manual 05 line 43 is wrong (`sec-fixes-3.md` item 6).
 - Small fixes: longest main-loop pass 205 ms, cause not known; three spectrum windows wrong (ui_spectrum.c); review-345-adds' lows; fix-333-11's BT TX check with split; `cat_dispatch.h` comment; `bt-need-off.md` defaults line; link pre-check misses a channel's TX off; relays-on.md's 'a TX reading'; the manual's tuner "held off" text; builds-run.sh delete `<test>.d`. Before `PMR171_VU_CONFIRM` is 1: V/UHF drive keeps 2 m under 6 W.
-- #360: review-360-2's M1 to M6 before long runs; keep messages locally as #356's second test set; then the listening run (receive only, TX lock on).
 - Off the ST-Link: F2, F3, F4; sitting A items 1-3.
 - Radio, receive only: fix-331's saved-model read; usb-run-5's rows if needed, then own TX by row X; auto-tune SWR (id 567) to 2.0 over the link.
 - Radio with you, not on the sheet: #121 freeze read (`radio-121/`), then comment; tuner save, recall, reach and auto trigger (reviews/tuner-saves.md); #326's hold across a power-off; radio-eeprom's next steps.

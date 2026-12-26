@@ -50,13 +50,50 @@ test('readRow bails on a null session before it touches session.has', () => {
     'readRow guards a null session first');
 });
 
-// #3: the DFU file handler must not change fw or report under an in-progress write.
-test('the dfu-file handler clears the input before its guard and re-checks after the awaits', () => {
-  const dfu = read('dfu-ui.js');
-  // the box is cleared before the early return, so the same file picked again later still fires a change
-  assert.match(dfu, /const f = ev\.target\.files\[0\];\n {4}ev\.target\.value = '';[^]*?\n {4}if \(!f\) return;\n {4}if \(busy \|\| writing \|\| updBusy\) return;/,
-    'value cleared before the busy guard');
-  // a write may start during f.arrayBuffer()/PmrStock.match(), so the guard is checked again before fw is set
-  assert.match(dfu, /await window\.PmrStock\.match\(c\.padded\) : null;[^]*?\n {4}if \(busy \|\| writing \|\| updBusy\) return;/,
-    'guard re-checked after the awaits, before fw is set');
+// #3: the DFU file handler must not change fw, the checks or the page under a write, cut out of dfu-ui.js and run over stand-ins
+function picker() {
+  const src = read('dfu-ui.js'), at = src.indexOf("  $('dfu-file').addEventListener('change', async ev => {");
+  assert.ok(at > 0);
+  const page = { checks: ['old'], shown: 0 }, els = {};
+  const $ = id => els[id] || (els[id] = { open: false, addEventListener(what, fn) { this[what] = fn; },
+    replaceChildren(...l) { page.checks = l; } });
+  const h = new Function('$', 'window', 'D', 'li', 'show', 'updShow', 'update',
+    'let busy = false, writing = false, updBusy = false, fw = "old", fwWhy = "", upd = null;' +
+    src.slice(at, src.indexOf('\n  });\n', at) + 7) +
+    'return { fw: () => fw, set: (b, w, u) => { busy = b; writing = w; updBusy = u; } };'
+  )($, { PmrImage: { checkFile: b => ({ ok: true, info: { size: b.length, lastSector: 1 }, errs: [], padded: b }) },
+    PmrStock: { match: async () => { await page.match; return null; } } },
+  { APP_END: 9, APP_BASE: 0 }, t => t, () => { page.shown++; }, () => {}, () => {});
+  const pick = bytes => { const target = { files: [{ name: 'new.bin', arrayBuffer: async () => { await bytes; return new ArrayBuffer(4); } }], value: 'new.bin' };
+    return { target, done: els['dfu-file'].change({ target }) }; };
+  return { h, page, pick };
+}
+const untouched = (p, target, why) => {
+  assert.equal(p.h.fw(), 'old', why); assert.deepEqual(p.page.checks, ['old'], why); assert.equal(p.page.shown, 0, why);
+  assert.equal(target.value, '', why + ': the box is clear, so the same file can be picked again');
+};
+test('a file picked with nothing running becomes the image, and the box is clear for the same file again', async () => {
+  const p = picker(), { target, done } = p.pick();
+  await done;
+  assert.equal(p.h.fw().label, 'new.bin'); assert.equal(p.page.shown, 1); assert.equal(target.value, '');
+});
+test('a file picked during a step changes nothing, for each of the three marks', async () => {
+  for (const marks of [[true, false, false], [false, true, false], [false, false, true]]) {
+    const p = picker(); p.h.set(...marks);
+    const { target, done } = p.pick(); await done;
+    untouched(p, target, 'marks ' + marks);
+  }
+  const p = picker(); let go; p.h.set(false, true, false);   // nor when that step ends while the file is still being read
+  const { target, done } = p.pick(new Promise(r => { go = r; }));
+  await tick(); p.h.set(false, false, false); go(); await done;
+  untouched(p, target, 'picked during a write that ended');
+});
+test('a write that starts while the file is read, or while it is matched to the stock, keeps its image and its page', async () => {
+  for (const wait of ['read', 'match']) {
+    const p = picker(); let go; const held = new Promise(r => { go = r; });
+    if (wait === 'match') p.page.match = held;
+    const { target, done } = p.pick(wait === 'read' ? held : null);
+    await tick(); p.h.set(false, true, false); go(); await done;
+    untouched(p, target, 'started during the ' + wait);
+  }
 });

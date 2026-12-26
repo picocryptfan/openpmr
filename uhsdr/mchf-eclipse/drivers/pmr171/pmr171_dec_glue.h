@@ -20,14 +20,15 @@ uint8_t Pmr171Dec_PacketHeard(void);                                        /* t
 enum { PMR171_DEC_FM_OFF, PMR171_DEC_FM_DEEMPH, PMR171_DEC_FM_FLAT };
 uint8_t Pmr171Dec_FmOn(void);                                               /* the audio interrupt: which FM sound a decoder takes: none, de-emphasised (DSC channel 70), from before that (packet) */
 #ifndef PMR171_RX_ONLY
-/* SSTV send (SSTV_SEND, SSTV_PUT): armed by the link, on air only while the operator holds TX in USB with the
- * digital source, through Pmr171Ft8_TxAudio's hook; it never keys or unkeys. 0 or an OPE_ code. */
+/* SSTV send (SSTV_SEND, SSTV_PUT): armed by the link, on air only while the operator holds TX in USB or
+ * LSB, whatever "TX audio from" is, through Pmr171Ft8_TxAudio's hook; it never keys or unkeys. 0 or an OPE_ code. */
 int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode);
 int Pmr171Sstv_Put(uint8_t mode, uint16_t row, uint16_t x0, const uint8_t *px, uint16_t n);
 struct oproto_msg;
 void Pmr171Sstv_TxMsg(struct oproto_msg *m);   /* SSTV_TX now */
 uint8_t Pmr171Sstv_TxAudio(void);         /* the audio interrupt: 0 not ours, 1 silence, 2 the picture's samples */
 uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n);
+_Bool Pmr171Sstv_OwnKeyUp(void);          /* own-source: a key-up now sends the picture */
 #endif
 void Pmr171Sstv_SessionEnd(int port);    /* the oproto glue: the session on this link port ended (a no-op receive-only) */
 uint8_t Pmr171Dec_Covers(void);   /* 1 while SSTV or WeFax holds the spectrum window for its picture */

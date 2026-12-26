@@ -2,12 +2,29 @@
 
 ## 1.0-beta1-test.17 (not released yet)
 
+### Transmit and protection
+
+- On 10 m from 29.0 to 29.7 MHz, a steady carrier (CW, FM, RTTY and the radio's own digital sends) now stays out of the powers near full power where the radio sent a signal at half the frequency, 37 to 48 dB below the carrier. Set a power from about 5 to 14 W there and about 3 to 5 W goes out, and the screen says so: "4.8W (10)". On a 13.8 V supply 15 W is inside too. No supply brings the power back. Set 20 W for more. Below 29.0 MHz nothing changes. SSB and AM are not covered, since voice passes through every level, and the weaker signals at low power on 10 m are still there ([known issues](docs/known-issues.md), 4). Only on a PMR-171 with board variant 2 on power range 1, the one measured. TX on 10 m stays off until you turn it on. Measured by @aramder ([#411](https://github.com/picocryptfan/openpmr/issues/411)): 28.0, 28.5 and 29.0 MHz were clean near full power, and 29.2 to 29.7 MHz weren't. With the change, every line read on @aramder's radio at 29.6 MHz was 52 dB or more below the carrier, at the lower power and at 12 W. <!-- TX -->
+- The power on the main screen now changes when the dial crosses such a range's edge inside a band. Tested on a computer. <!-- TX -->
+- 2 m and 70 cm still don't transmit. A PTT there in any mode but FM now says so before anything else: "TX off: V/UHF FM only", on the screen and in the app. In FM it still says that the drive isn't known. Tested on a computer. <!-- TX -->
+- The SWR sweep doesn't start with split on, since it would have sent on the other VFO: "TX off: turn split off to sweep". Turning split on stops one that is running. Tested on a computer. <!-- TX -->
+- With split or XIT on, the keyer, CW text and its beacon, RTTY, PSK, Olivia, Feld Hell, FT8, JS8, TUNE, automatic calls, Bluetooth and the app check the frequency the radio would send on, not the one it listens on, before they start. Tested on a computer. <!-- TX -->
+- The TX IQ rows (off unless you set them) no longer raise the drive, whatever they are set to. The balance between I and Q is the same. With a row at the end of its range about 9% less power goes out. Above the highest of the rows you have set, that row's values are used as they are, not carried on past it: with only the 80 m and 40 m rows set, 20 m now sends with 40 m's. Receive is unchanged. Tested on a computer. <!-- TX -->
+
+### Digital modes
+
+- JS8 hears Normal, Fast, Turbo and Slow at once. Each line on the radio's JS8 screen starts with its speed's letter: N, F, T or S. Sending stays on the speed you picked, and automatic replies go only to calls heard on that speed. When you answer a station heard on another speed, the screen says so. To hear one speed alone, turn off the new setting, All JS8 speeds. Tried on a radio for 10 minutes on an empty band, receive only: every slot of all four speeds was read. <!-- TX -->
+- Changing the frequency while the radio hears all JS8 speeds clears the JS8 list and drops the slots not read yet, so nothing from the old frequency shows on the new one. Tested on a computer.
+- The app's JS8 page joins each speed's messages on its own and names the speed of a message heard on another one. Tested on a computer.
+
 ### The app
 
 - The app handles a dropped USB link more cleanly. A setting you had just changed is no longer re-sent on its own when the radio comes back by itself, and typing in the frequency box as the link drops no longer throws an error in the background. Both were edge cases on the reconnect path. By @IU1WXY (#442)
 - Picking another firmware file while a write is already running no longer changes what the app reports when that write finishes. Before, doing so could make a write that actually went through be announced as a failed restart, or name the wrong firmware. The bytes written were always the ones the write began with. By @IU1WXY (#442)
 
-## Not released yet
+## 1.0-beta1-test.16 - 2026-12-26
+
+The fifteenth firmware build for testers, not a release. TX Lock is on in this build when your radio has no TX Lock setting saved yet. Read "Read this before you update" in [the release notes](docs/public/release-notes-test16.md) first: this build is bigger than test.15, so from test.14 or older put test.15 on first, or use a USB stick. Update the app along with the radio.
 
 Changes since test.15. Where a line does not say it was tried on the radio, no radio test is recorded here.
 
@@ -43,6 +60,7 @@ Changes since test.15. Where a line does not say it was tried on the radio, no r
 
 ### Digital modes
 
+- FT8, FT4, JS8, WSPR beacons, Olivia, SSTV and Hellschreiber sent by the radio itself now go out whatever "TX audio from" (Settings › Transmit) is set to. Up to test.15 the radio refused its own sends unless it was on USB audio, and a new radio starts on mic. The setting stays as you left it, and the microphone works at your next PTT. An SSTV picture armed in the app goes out at your next PTT in place of your voice, or is dropped after 60 seconds. A KEYER clip sent in that time goes out as a clip, and a picture armed while you are transmitting waits for the next PTT. Tested on a computer, not on a radio. <!-- TX -->
 - FreeDV goes out on the sideband you pick, in 1600 and 700D. Before, it went out on the other one, so nobody on your sideband could read you, another OpenPMR radio included. FreeDV receive was already on the right side. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
 - FreeDV 700D works with other stations' FreeDV programs, sending and receiving. Before, every carrier was 55.6 Hz too high, and neither side could read the other. A radio on an older version and one on this version can't hear each other in 700D, so update both. In 1600 the older one reads you as it is, and you read it with your radio on the other sideband. Tested on a computer against FreeDV's own code, not on the air. <!-- TX -->
 

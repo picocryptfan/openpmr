@@ -674,6 +674,7 @@ static void set_help_walk(void)
 }
 
 static _Bool sim_sw_select(void* ctx, uint32_t hz, txp_sel_t* sel) { (void)ctx; (void)hz; memset(sel, 0, sizeof *sel); return 1; }
+static _Bool sim_sw_split(void* ctx) { (void)ctx; return 0; }   /* sweep-split: the sweep scenes run with split off */
 static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of the way up the band */
 {
     sws_t* w = (sws_t*)Pmr171SwrSweep_State();
@@ -682,7 +683,7 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
     sws_cfg_t c;
     sws_cfg_default(&c, lo, hi);
     c.live = live;
-    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL };
+    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL, sim_sw_split };
     if (sws_start(w, &c, &p) != SWS_OK)
         return;
     _Bool keyed = 0;
@@ -2093,15 +2094,15 @@ static void ui_scene(const char* s)
             }
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
             if (!strcmp(s, "settext")) {   /* Modes, the FT8 station row: "VE1" typed, the entry on the 1 */
-                Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); Pmr171UiApps_Key(UK_ENC, false, 0);
+                Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 28); Pmr171UiApps_Key(UK_ENC, false, 0);
                 Pmr171UiApps_Key(UK_TURN, false, 22); Pmr171UiApps_Key(UK_LR, false, 1); Pmr171UiApps_Key(UK_TURN, false, 5);
                 Pmr171UiApps_Key(UK_LR, false, 1); Pmr171UiApps_Key(UK_TURN, false, 28); }
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
             if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_TURN, false, sim_group("Broadcast FM")); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* apps-fix: fmapp moved the row from Sound to its own group */
-            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); }   /* Modes, the CW beacon (js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
-            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 30); }   /* Modes, the Koch trainer (js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 28); }   /* Modes, the CW beacon (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 31); }   /* Modes, the Koch trainer (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
             {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
                 static const struct { const char *scene, *label; } want[] = {
                     { "setfm", "Broadcast FM" }, { "setbeacon", "CW beacon" }, { "setkoch", "Koch trainer" } };

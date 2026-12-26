@@ -27,7 +27,7 @@ static void __disable_irq(void) { }
 static bool Pmr171ChanUi_KeyUpWait(void) { return false; }
 static void Pmr171TxCarrier_TuneKeyUp(int on) { (void)on; }
 static void Pmr171PttStop_TuneKeyUp(int on) { (void)on; }
-static const uint8_t mine[] = { DEMOD_USB, DEMOD_CW, DEMOD_FM, DEMOD_DIGI };
+static const uint8_t mine[] = { DEMOD_USB, DEMOD_CW, DEMOD_FM, DEMOD_DIGI, DEMOD_LSB, DEMOD_AM, DEMOD_SAM };
 static uint8_t glue_mode(uint8_t m)
 {
     for (int i = 0; i < (int)sizeof mine; i++) if (mine[i] == m) return (uint8_t)unk_mode(i);
@@ -101,6 +101,43 @@ static bool has(const char *file)
     return false;
 }
 
+/* vu-join: the image as shipped, on this unit: every source, in every mode and TX range with TX lock off, over 144-148
+ * and 430-450 MHz: refused, FM as the drive not confirmed (57), any other mode as V/UHF's modes (70), and nothing driven:
+ * no pin, DAC, expander, relay, bias, codec or carrier write but the receive set again */
+static unsigned vu_shipped(char *log)
+{
+    static const struct { uint32_t lo, hi; } band[] = { { 144000000u, 148000000u }, { 430000000u, 450000000u } };
+    static const char receive[] = "carrier:rx0 freq:RX carrier:rx1 ";
+    unsigned n = 0;
+    for (int range = 0; range < 3; range++) {
+        unk_range(range);
+        for (unsigned b = 0; b < 2u; b++)
+            for (uint32_t f = band[b].lo; f <= band[b].hi; f += 500000u)
+                for (unsigned m = 0; m < sizeof mine; m++) {
+                    const bool fm = mine[m] == DEMOD_FM;
+                    df.tune_new = f;
+                    ts.dmod_mode = mine[m];
+                    /* at a band's very edge the range can refuse the mode's width first; anywhere else 70 off FM */
+                    const txp_result_t pre = Pmr171TxPolicy_Check(f, glue_mode(mine[m]));
+                    if (f != band[b].lo && f != band[b].hi)
+                        CHECK(pre == (fm ? TXP_OK : TXP_REFUSED_VU_MODE), "%u Hz, mode %u: the pre-check says %d", f, mine[m], pre);
+                    for (unsigned i = 0; i < SRCS; i++) {
+                        const uint8_t mode_was = ts.dmod_mode;
+                        const __typeof__(hw) before = hw;
+                        press(i, log);
+                        const bool none = src[i].ask == NULL && mine[m] == DEMOD_SAM;   /* RadioManagement_Tune asks nothing in SAM */
+                        const uint8_t want = pre != TXP_OK && pre != TXP_REFUSED_VU_MODE ? noted
+                                             : fm ? TXR_VU_UNKNOWN : TXR_VU_MODE;
+                        CHECK(ts.txrx_mode == TRX_MODE_RX && (none ? notes == 0 : notes == 1 && noted == want && noted != TXR_NONE), "%u Hz, mode %u, %s: %s", f, mine[m], src[i].file, log);
+                        CHECK(!memcmp(&before, &hw, sizeof hw) && dead() && !strcmp(rec, none ? "" : receive), "%u Hz, mode %u, %s: something was driven: %s", f, mine[m], src[i].file, log);
+                        ts.dmod_mode = mode_was;
+                        n++;
+                    }
+                }
+    }
+    return n;
+}
+
 int main(void)
 {
     /* the sources the test row names, each found in the tree */
@@ -159,6 +196,8 @@ int main(void)
         CHECK(ts.txrx_mode == TRX_MODE_RX && dead(), "control, %s: unkeyed", src[i].file);
     }
 
+    const unsigned vu = vu_shipped(log);
+
     unsigned presses = 0;
     for (int range = 0; range < 3; range++)
         for (unsigned f = 0; f < sizeof hz / sizeof hz[0]; f++)
@@ -179,7 +218,7 @@ int main(void)
                     }
                 }
     unk_receive();
-    printf("unknown board: %u sources, %u presses refused, %d checks, %d failed\n", (unsigned)SRCS, presses,
+    printf("unknown board: %u sources, %u presses refused; on 2 m and 70 cm as shipped %u refused, nothing driven; %d checks, %d failed\n", (unsigned)SRCS, presses, vu,
            checks + unk_checks, fails + unk_fails);
     return fails + unk_fails != 0;
 }

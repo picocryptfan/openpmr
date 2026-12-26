@@ -59,6 +59,10 @@ static const char *noted;
 static int notes;
 static void Pmr171UiKeys_Note(const char *t) { noted = t; if (t != NULL) notes++; }
 int uk_pwr_watts(void) { return now.by_watts; }
+static float vu_w;                 /* vu-join: 2 m and 70 cm: the watts the step gives, 0 elsewhere */
+static int vu_raised;
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return 446000000u; }
+static float Pmr171TxCarrier_VuW(uint32_t hz, uint8_t step, int *raised) { (void)step; *raised = vu_raised; return hz == 446000000u ? vu_w : 0.0f; }
 
 const char *Pmr171UiKeys_PwrText(char *t, size_t n);
 void Pmr171UiKeys_PowerNote(void);
@@ -112,8 +116,32 @@ static const char *panel(const char **label)
 }
 static const char *row(unsigned r, int32_t v) { static char t[46]; st_row_text(r, v, t, sizeof t); return t; }
 
+/* ten-window: the main screen draws its power again when the dial, still in the band, goes over an edge of the window guard's
+ * row, either way, once; and not while it is hidden (the glue's own Pmr171MainView_TunerIcon) */
+static bool hidden, pwr_read = true, pwr_win, arm_drawn;
+static int tun_drawn, dial_in = 1, dial_win, drawn;
+static int Pmr171EepromCal_PwrRead(void) { return dial_in; }
+static int Pmr171EepromCal_WindowOn(void) { return dial_win; }
+static int Pmr171Tuner_Icon(void) { return 0; }
+static bool Pmr171Tuner_AutoArmed(void) { return false; }
+static void strip_right_now(void) { }
+static void Pmr171MainView_Refresh(void) { drawn++; pwr_read = dial_in != 0; pwr_win = dial_win != 0; }
+#include ICON_FN
+static void over_an_edge(void)
+{
+    static const struct { int in, win; bool hid; int more; } t[] = {
+        { 1, 0, false, 0 }, { 1, 1, false, 1 }, { 1, 1, false, 0 }, { 1, 0, false, 1 }, { 0, 0, false, 1 }, { 1, 1, true, 0 }, { 1, 1, false, 1 } };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        const int was = drawn;
+        dial_in = t[i].in; dial_win = t[i].win; hidden = t[i].hid;
+        Pmr171MainView_TunerIcon();
+        CHECK(drawn - was == t[i].more);
+    }
+}
+
 int main(void)
 {
+    over_an_edge();
     static const struct { const char *what; uint16_t w; uint8_t by; int by_w; const char *no; wattset_show_t show; uint16_t dw, asked;
                           uint8_t unm, bad, step; const char *main, *label, *panel, *set; } want[] = {
         { "watts set", 50, 0, 1, NULL, WATTSET_SHOW_SET, 50, 0, 0, 0, 14, "PA 5W", "Power", "5W", "5W" },
@@ -160,6 +188,16 @@ int main(void)
     CHECK(strcmp(top_line(87, "AGC-S", NULL), "PA ~5W") == 0 && strcmp(top_line(95, "AGC-S", NULL), "PA about 5W") == 0);
     now.show = WATTSET_SHOW_STEP; now.no = "not measured"; pmr171_pwr_w = 0; now.step = 5;      /* a step's words too */
     CHECK(strcmp(top_line(60, "AGC-S", NULL), "PA L 5") == 0);
+    {   /* vu-join: 2 m and 70 cm: the step and the watts that go out, MIN where the step asks for less than is keyed there */
+        const char *lb;
+        now.by_watts = 0;
+        for (pmr171_pwr_by = 0; pmr171_pwr_by < 2u; pmr171_pwr_by++) {
+            vu_w = 3.0f, vu_raised = 1; CHECK(strcmp(panel(&lb), "step 5, ~3W MIN") == 0 && strcmp(lb, "Power") == 0);
+            vu_w = 3.95f; CHECK(strcmp(panel(&lb), "step 5, ~4W MIN") == 0);
+            vu_w = 4.6f, vu_raised = 0; CHECK(strcmp(panel(&lb), "step 5, ~5W") == 0);
+        }
+        pmr171_pwr_by = 0, vu_w = 0.0f; CHECK(strcmp(panel(&lb), "step 5, not measured") == 0);
+    }
     strip_end = 999; it.at = 0;
 
     /* Tune power: about what its step gives, the step and why where there is none, the number alone in steps */

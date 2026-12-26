@@ -41,6 +41,17 @@
  * only read, so a cut anywhere before the header leaves them whole and the next
  * boot starts over. After the header the v1 sector is kept for a downgrade (a v1 build reads it
  * beside ours, read only) until the first copy that needs it erases it.
+ *
+ * What every 1.x keeps (later-store; test_chs2's t_later holds it). A version may meet a store that a later one wrote. One
+ * with this header (0x83, CHS2_SETTINGS ids) is its own, whatever else is in the log:
+ *   - skipped with no note, the rest read, saves going on: a setting id of CHS2_SETTINGS or more, a key slot of CHS2_KEYS
+ *     or more, a channel past the model's. This version's next copy leaves these out;
+ *   - kept, through copies too: the value of any id under CHS2_SETTINGS, known to it or not;
+ *   - an entry of an unknown type is skipped too, but a good entry after it makes it count as a lost save (chs2_lost).
+ * Another layout byte or count of ids: the older copy's settings, read only, or nothing at all. A base of another length:
+ * a damaged store, TX off. So a later 1.x never changes the header or the base, adds no entry type, never changes what an id
+ * means, and puts anything new in an id under CHS2_SETTINGS or where the first line skips it. Nor does it store more than 255
+ * in a setting that is 8 bits wide today: test.14 and test.15 read the low byte alone, and this version doesn't keep it.
  */
 #ifndef PMR171_CHS2_H
 #define PMR171_CHS2_H

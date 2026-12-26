@@ -38,6 +38,7 @@ typedef struct { uint32_t band_mode; } BandInfo;
 #define EEPROM_XVERTER_OFFSET_TX_HIGH 72
 #define EEPROM_XVERTER_OFFSET_TX_LOW 73
 #define EEPROM_FILTER_PATH_MAP_BASE 80
+enum { DEMOD_LSB = 0, DEMOD_MAX_MODE = 10, DigitalMode_None = 0, DigitalMode_Num_Modes = 5, BAND_MODE_80 = 0, AUDIO_FILTER_PATH_NUM = 50, XVERTER_OFFSET_MAX = 1019999999 };
 
 static BandInfo bands[MAX_BANDS] = { { 0 }, { 1 }, { 2 } };
 static struct {
@@ -75,6 +76,8 @@ static uint16_t ConfigStorage_WriteVariable(uint16_t addr, uint16_t value)
     return HAL_OK;
 }
 
+static uint16_t ConfigStorage_ReadVariable(uint16_t addr, uint16_t *value) { *value = store[addr]; return 0; }
+static uint8_t UiBandMode_Default(uint8_t i) { (void)i; return DEMOD_LSB; }
 #define UiConfiguration_SaveEepromValues real_save
 #define EEPROM_NUMBER_OF_ENTRIES 90                          /* count-freeze: the save's last write, test_stepback's */
 static uint16_t number_of_entries_cur_fw = 1013;

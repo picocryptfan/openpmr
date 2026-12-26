@@ -399,7 +399,7 @@ static uint16_t chip_top_dw(int chip, uint32_t hz, uint16_t dw)
     return wattset_fm10_refused(chip, hz, dw) ? WATTSET_FM10_MIN_DW : dw;
 }
 
-/* ---- window-guard (drivewin.h): a steady carrier out of the half-frequency windows of 17 and 12 m ---- */
+/* ---- window-guard (drivewin.h): a steady carrier out of the half-frequency windows of 17, 12 and 10 m ---- */
 static dwin_key_t win;      /* this key-up's supply and what the guard left */
 
 /* 1 when what goes out holds one level: CW, FM, RTTY and plain DIGI, and the radio's own tones in SSB. Never voice, AM,
@@ -443,11 +443,18 @@ static dwin_level_t win_level(void)
  * its unkey: its message was made with that power */
 static uint16_t win_supply(void) { return ts.txrx_mode == TRX_MODE_TX && !snd.own ? dwin_supply(&win) : 0u; }
 
+/* ten-window: FM by the BK4819 has no row, since the drive isn't what makes its power */
 static const dwin_row_t *win_row(uint32_t hz)
 {
-    return rfp_board_known(&pmr171_board) && pmr171_txcal.ok && win_steady()
+    return rfp_board_known(&pmr171_board) && pmr171_txcal.ok && win_steady() && (car_on() || !Pmr171TxCarrier_FmByChip(hz))
          ? dwin_row(pmr171_board.model, pmr171_board.a, pmr171_txcal.range, hz) : NULL;
 }
+
+/* The TX dial's frequency on the air: XIT is added at the key-up, so while keyed the dial has it already */
+static uint32_t on_air(uint32_t hz) { return ts.txrx_mode == TRX_MODE_TX ? hz : txp_tx_hz(hz, Pmr171UiKeys_XitHz()); }
+
+/* ten-window: 1 when the next key-up, or this one, is on a row: the dial crosses 10 m's inside the band, and the power shown changes */
+int Pmr171EepromCal_WindowOn(void) { return win_row(on_air(RadioManagement_GetTXDialFrequency())) != NULL; }
 
 /* What the guard leaves of the factor f at hz: f itself, to the bit, but inside a window */
 static float win_guard(uint32_t hz, float f, uint16_t supply)
@@ -477,7 +484,7 @@ static uint16_t win_dw(uint32_t hz, uint8_t step)
 /* The step in effect for a step: the whole step at or under a window's edge where the guard acts, else step itself */
 uint8_t Pmr171EepromCal_WindowStep(uint8_t step)
 {
-    const uint32_t hz = RadioManagement_GetTXDialFrequency();
+    const uint32_t hz = on_air(RadioManagement_GetTXDialFrequency());
     float f = 0, f25 = 0;
     if (step == 0u || Pmr171EepromCal_HfFactor(hz, step, &f) <= 0 || Pmr171EepromCal_HfFactor(hz, 25u, &f25) <= 0 || !(f25 > 0.0f))
         return step;
@@ -751,11 +758,7 @@ int Pmr171EepromCal_WattsRead(uint32_t hz)
     return wattstab_measured(mid, pmr171_board.a, pmr171_txcal.ok ? pmr171_txcal.range : 0xFFu, hz);
 }
 
-/* The dial's: XIT is added at the key-up, so while keyed the TX dial has it already */
-static int dial_read(uint32_t hz)
-{
-    return Pmr171EepromCal_WattsRead(ts.txrx_mode == TRX_MODE_TX ? hz : txp_tx_hz(hz, Pmr171UiKeys_XitHz()));
-}
+static int dial_read(uint32_t hz) { return Pmr171EepromCal_WattsRead(on_air(hz)); }
 
 int Pmr171EepromCal_PwrRead(void) { return dial_read(RadioManagement_GetTXDialFrequency()); }
 
@@ -763,7 +766,7 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
 {
     uint8_t most;
     *asked = 0;
-    *dw = Pmr171EepromCal_KeyedDw(hz, &most);
+    *dw = Pmr171EepromCal_KeyedDw(on_air(hz), &most);
     const int own = RadioManagement_Tuning() && ts.tune_power_level != PA_LEVEL_TUNE_KEEP_CURRENT;
     const int w = !own && Pmr171EepromCal_PwrWOn(hz);
     const int chip = Pmr171TxCarrier_FmByChip(hz);
@@ -772,7 +775,7 @@ wattset_show_t Pmr171EepromCal_PwrShow(uint32_t hz, uint16_t *dw, uint16_t *aske
     if (*dw == 0u || (!w && pmr171_pwr_by))
         return WATTSET_SHOW_STEP;
     uint8_t m;
-    const uint16_t set = w ? keyed_dw(hz, &m) : 0u;     /* window-guard: over *dw where the guard holds it, "0.3W (1)" */
+    const uint16_t set = w ? keyed_dw(on_air(hz), &m) : 0u;     /* window-guard: over *dw where the guard holds it, "0.3W (1)" */
     if (!w)
         return WATTSET_SHOW_ABOUT;
     const int read = dial_read(hz) && !chip;    /* the BK4819's power isn't the table's: "about" */
@@ -869,7 +872,8 @@ static uint8_t step_under(uint16_t dw, int any)
 }
 
 /* count-freeze: a steady carrier in a drive window goes to its lower edge here (window-guard), and an older version has no
- * such guard: s or the step under it that drives no more there than dw set in watts does here, at either supply */
+ * such guard: s or the step under it that drives no more there than dw set in watts does here, at either supply. ten-window: not by
+ * 10 m's row: near full power it would cut the step kept for every band to about 10, and an older version starts with TX on 10 m off */
 static uint8_t step_under_win(uint8_t s, uint16_t dw)
 {
     const struct { pwrtab_kind_t kind; dwin_level_t l; } c[] = {
@@ -882,7 +886,7 @@ static uint8_t step_under_win(uint8_t s, uint16_t dw)
             const uint32_t hz = r->from_hz / 2u + r->to_hz / 2u;
             wattset_in_t in;
             float f, fs;
-            if (!watts_in(hz, c[i / 2u].kind, dw, &in))
+            if (hz >= 28000000u || !watts_in(hz, c[i / 2u].kind, dw, &in))
                 continue;
             in.volts = i & 1u ? 13.8f : 12.0f;
             if (!wattset_tx_factor(&in, &f, NULL))
@@ -1307,7 +1311,9 @@ uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz)
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz)
 {
     const uint8_t k = eepromcal_cpl_band(freq_hz);
-    return k < EEPROMCAL_CPL_BANDS && (pmr171_cpl_held & (1u << k)) != 0;
+    if (k >= EEPROMCAL_CPL_BANDS)
+        return Pmr171Meters_VuKnown(freq_hz);   /* vu-drive: above 60 MHz the meter's own table */
+    return (pmr171_cpl_held & (1u << k)) != 0;
 }
 
 uint8_t Pmr171EepromCal_Plan(void)
@@ -1436,4 +1442,27 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
     {
         pmr171_eepromcal_result = PMR171_EEPROMCAL_STORE_FAILED;
     }
+}
+
+/* vu-pra: on a V/UHF path, the stock's keyed factor at the step (eepromcal_vup_factor), by the board's model and variant
+ * A, the band and the mode; a model, variant, band, range or mode with no row (fix-333: only FM was read), a board not
+ * known or TX calibration not loaded: -1, no drive, and the key-up is refused (Pmr171TxSwitch_KeyUpRefused).  Off V/UHF,
+ * or no TX row: 0, UHSDR's factor as before.  The key-up stays refused while PMR171_VU_CONFIRM is 0 (txsw_vu_unknown).
+ * fix-333-11 (review-333-4 M1): V/UHF by the board's TX row or the TX-row setting's, which the key-up's checks follow
+ * (Pmr171TxSwitch_KeyUpRefused's row()); there a known TBR-119 or Q900, with no V/UHF row, gets no drive, never UHSDR's. */
+int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    if (txsw_band(r, hz) != TXSW_VU && txsw_band(txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT), hz) != TXSW_VU)
+        return 0;
+    uint8_t other;
+    float f = 0;
+    if (!known || !pmr171_txcal.ok || !eepromcal_vup_factor(pmr171_board.model, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other),
+                                                  pmr171_txcal.range, ts.dmod_mode == DEMOD_FM ? EEPROMCAL_VUP_FM
+                                                  : EEPROMCAL_VUP_OTHER, step, &f))
+        return -1;
+    if (pf)
+        *pf = f;
+    return 1;
 }

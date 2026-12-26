@@ -96,7 +96,8 @@ sws_err_t sws_may_start(const sws_t *s, _Bool tx)
 
 sws_err_t sws_check_cfg(const sws_cfg_t *c, const sws_port_t *port)
 {
-    if (!port || !port->check || !port->select) return SWS_ERR_PORT;
+    if (!port || !port->check || !port->select || !port->split) return SWS_ERR_PORT;
+    if (port->split(port->ctx)) return SWS_ERR_SPLIT;   /* sweep-split */
     if (c->lo_hz == 0 || c->hi_hz <= c->lo_hz) return SWS_ERR_RANGE;
     if (c->points < SWS_POINTS_MIN || c->points > SWS_POINTS_MAX) return SWS_ERR_POINTS;
     if (c->settle_ms < SWS_SETTLE_MIN_MS || c->settle_ms > SWS_SETTLE_MAX_MS) return SWS_ERR_SETTLE;
@@ -239,6 +240,8 @@ void sws_tick(sws_t *s, const sws_in_t *in, sws_out_t *o)
     /* PTT, or TX the sweep didn't key (VOX or a beacon between Start and the first key-up): a key-up
      * now would ride that TX at the user's power (Aram's review of #74, d23951bc) */
     if (in->ptt || in->tx_other) { stop(s, SWS_STOP_PTT, o); return; }
+    /* sweep-split: split turned on: the next key-up would send on the TX VFO, not the point */
+    if (s->port.split(s->port.ctx)) { stop(s, SWS_STOP_SPLIT, o); return; }
     if (in->tripped != TXPR_OK && in->tripped != TXPR_VSWR_HIGH)
     {
         s->tripped = in->tripped;
@@ -364,6 +367,7 @@ const char *sws_err_text(sws_err_t e)
     static const char *const t[SWS_ERR_COUNT] = {
         "OK", "Bad range", "Bad points", "Bad settle", "Bad dwell",
         "Crosses a filter edge", "Not wired", "Sweep running", "Radio in TX",
+        "TX off: turn split off to sweep",   /* txr_text(TXR_SWEEP_SPLIT) */
     };
     return (unsigned)e < SWS_ERR_COUNT ? t[e] : "?";
 }
@@ -373,7 +377,7 @@ const char *sws_stop_text(sws_stop_t r)
     static const char *const t[SWS_STOP_COUNT] = {
         "", "Sweep done", "Stopped", "Stopped by PTT", "Protection",
         "TX refused", "TOT", "Power changed", "TX dropped",
-        "Retune failed", "No meter reading", "SWR over 10",
+        "Retune failed", "No meter reading", "SWR over 10", "Split turned on",
     };
     return (unsigned)r < SWS_STOP_COUNT ? t[r] : "?";
 }

@@ -8,11 +8,17 @@
 #include <stdlib.h>
 #include <string.h>
 #include "rfpath.h"
+#include "txswitch.h"
 #include GLUE_SRC
 
 struct stub_ts ts;
 static int cal_loaded = 1;
 int Pmr171EepromCal_Loaded(void) { return cal_loaded; }
+/* the switch glue's rule over the real table (txswitch.c vu_modes) */
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
+{
+    return txsw_vu_mode_refused(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u;
+}
 struct rfp_board pmr171_board = { .model = 6, .a = 2 };   /* this unit, as found at start-up */
 static int fails, variant_known = 1;
 static int rechecks;
@@ -97,6 +103,16 @@ int main(void)
     CHECK(Pmr171TxPolicy_KeyUp(53000000u, DEMOD_USB) == TXP_OK && pmr171_tx_pa == TXP_PA_HF);
     CHECK(Pmr171TxPolicy_KeyUp(145000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
     CHECK(Pmr171TxPolicy_KeyUp(435000000u, DEMOD_FM) == TXP_OK && pmr171_tx_pa == TXP_PA_VU);
+    /* vu-join: V/UHF's modes by band, from the one check every key-up and pre-check asks: 70 and no PA; HF not touched */
+    static const uint8_t dm[] = { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_DIGI };
+    for (unsigned i = 0; i < sizeof dm; i++) {
+        CHECK(Pmr171TxPolicy_KeyUp(145000000u, dm[i]) == TXP_REFUSED_VU_MODE && pmr171_tx_pa == TXP_PA_NONE);
+        CHECK(Pmr171TxPolicy_Check(435000000u, dm[i]) == TXP_REFUSED_VU_MODE && !Pmr171TxPolicy_FreqOk(435000000u, dm[i]));
+        CHECK(Pmr171TxPolicy_Check(50200000u, dm[i]) == TXP_OK && Pmr171TxPolicy_FreqOk(14200000u, dm[i]));
+    }
+    ts.tx_disable = TX_DISABLE_ALWAYS;   /* the policy's own answers come first */
+    CHECK(Pmr171TxPolicy_Check(145000000u, DEMOD_USB) == TXP_REFUSED_TX_LOCK);
+    ts.tx_disable = 0;
     CHECK(Pmr171TxPolicy_KeyUp(100000000u, DEMOD_FM) == TXP_REFUSED_HW_BOUND && pmr171_tx_pa == TXP_PA_NONE);
     CHECK(Pmr171TxPolicy_KeyUp(14200000u, 200) == TXP_REFUSED_BAD_MODE);
     /* No selection (variant unknown): refused in every TX range. */
@@ -145,7 +161,7 @@ int main(void)
     {
         static const struct { uint32_t hz; uint8_t mode; } f[] = {
             { 50200000u, DEMOD_FM }, { 52525000u, DEMOD_FM }, { 146520000u, DEMOD_FM }, { 147420000u, DEMOD_FM },
-            { 446000000u, DEMOD_FM }, { 445950000u, DEMOD_FM }, { 50125000u, DEMOD_USB }, { 144200000u, DEMOD_USB } };
+            { 446000000u, DEMOD_FM }, { 445950000u, DEMOD_FM }, { 50125000u, DEMOD_USB }, { 144200000u, DEMOD_FM } };   /* vu-join: USB there is 70, above */
         for (unsigned i = 0; i < sizeof f / sizeof f[0]; i++)
             for (uint8_t r = TXP_RANGE_FILTERS; r < TXP_RANGE_COUNT; r++)
                 CHECK(Pmr171TxPolicy_SetTxRange(r) == TXP_OK && Pmr171TxPolicy_FreqOk(f[i].hz, f[i].mode));

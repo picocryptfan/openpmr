@@ -374,7 +374,8 @@ static void ft_send(uint8_t what)
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
     const int e = Pmr171Ft8_Send(-1, act, s.odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
-    s.msg = e ? "Send refused: FT8 or FT4 with DIG audio needed"
+    s.msg = e == OPE_TX_REFUSED ? "Send refused: needs USB or LSB, and Crypt off"
+              : e ? "Refused: no call sign, or no call to answer"
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
 }
 #endif

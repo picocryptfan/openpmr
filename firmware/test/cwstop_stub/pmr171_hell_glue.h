@@ -7,7 +7,7 @@
 
 #ifndef PMR171_RX_ONLY
 struct oproto_msg;
-_Bool Pmr171Hell_ModeOk(void);           /* Feld Hell picked, in USB or LSB with the digital TX source */
+_Bool Pmr171Hell_ModeOk(void);           /* Feld Hell picked, in USB or LSB */
 int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len);   /* 0 or an OPE_ code; port -1 A-CALL's */
 void Pmr171Hell_TextState(struct oproto_msg *a);
 int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a);   /* the main loop; the port to push TEXT_STATE to, or -1 */

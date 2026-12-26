@@ -135,6 +135,7 @@ Preamp is the RF and IF panel's Preamp A/B: the panel, the app and CAT 0x17 set 
 | FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
+| All JS8 speeds (from test.17: hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
 | WeFax: lines a minute, IOC | 60, 90, 120, 240; 576, 288 | 120; 576 |
 | CW offset | TX, RX, shift | TX |

@@ -170,6 +170,7 @@ float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);
 uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap);
 /* pwr-watts-up-2: 1 when the loop's target is the table's watts (pwrtab_loop_fit): the loop reads meter-fit's watts */
 int Pmr171EepromCal_LoopFit(void);
+int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf);   /* vu-pra: 0 off the V/UHF path, -1 no row, 1 *pf */
 /* power-steps-3: 1 when the power is steps 1-25: eepromcal_power_steps of the board's model, else the TX row's (a model not read too) */
 int Pmr171EepromCal_PowerSteps(void);
 /* power-steps: the step held to the stock's power range (eepromcal_hfp_step), the step itself when not loaded */
@@ -202,6 +203,7 @@ float Pmr171EepromCal_MoveFactor(uint32_t hz, uint8_t step, uint8_t cap, float k
 /* window-guard (drivewin.h): a supply read, keyed (10 mV): the factor to use instead of now, the one in use */
 float Pmr171EepromCal_WindowRead(uint32_t hz, uint8_t step, uint8_t cap, uint32_t v10mv, float now);
 uint8_t Pmr171EepromCal_WindowStep(uint8_t step);   /* the step in effect for step on the TX dial, for the screen */
+int Pmr171EepromCal_WindowOn(void);     /* ten-window: 1 where the guard has a row for what the next key-up sends, XIT and split in it */
 uint8_t Pmr171EepromCal_CouplingFactor(uint32_t tx_hz);   /* stock-cpl: the meter's factor at tx_hz, the chip's (50-150) or the default */
 int Pmr171EepromCal_CouplingHeld(uint32_t freq_hz);   /* tx-vu-2: 1 when the chip gave the frequency's coupling factor at start-up (none from 60 MHz) */
 int Pmr171EepromCal_BkCal(int32_t *c);  /* 0: the BK4819 calibration (id 546, 0.1 ppm) loaded, in range */

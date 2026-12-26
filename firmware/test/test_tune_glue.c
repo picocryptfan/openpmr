@@ -65,6 +65,8 @@ static uint32_t Pmr171Meters_Supply10mv(void) { return 1380u; }
 static uint8_t req_seen, swr_new, pmr171_tot_timer = 3, pmr171_pa_temp_limit = 70;
 static float swr_last = 1.5f, fwd_last = 0.3f, shown_last = 0.02f, fwd_x1_last = 0.04f, pmr171_watt_w = 0.3f;
 static _Bool carr_due, carr_none, carr_rev;   /* tx-guards */
+static int Pmr171TxCarrier_VuLow(void) { return 0; }   /* vu-join: V/UHF only */
+static _Bool watt_early;   /* vu-join: 2 m's first 200 ms; not on HF */
 static int cat_ptt, beacon_on, cwtext_on, olivia_on, hell_on, aprs_on, keyer_on;   /* tune-arms-auto: auto_source_held's world */
 static int CatDriver_CatPttActive(void) { return cat_ptt; }
 static int Board_PttDahLinePressed(void) { return 0; }
@@ -76,6 +78,7 @@ static int Pmr171Aprs_Holding(void) { return aprs_on; }
 static int Pmr171Keyer_Holding(void) { return keyer_on; }   /* refusal-ends-tune (review 2, L3): the voice keyer's clip */
 static uint8_t keyup_by = TXSW_BY_LINE;   /* Aram's review of #233, point 2: the tag radio_management.c latched */
 static uint8_t RadioManagement_KeyUpBy(void) { return keyup_by; }
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 enum { DEMOD_USB = 1, DEMOD_DIGI = 7, TX_AUDIO_MIC = 0, TX_AUDIO_DIG = 3, TX_AUDIO_DIGIQ = 4 };   /* test values */
 #include HELD
 static int CwGen_SenderBusy(void) { return 0; }
@@ -547,6 +550,9 @@ int main(void)
     ts.tx_audio_source = TX_AUDIO_DIGIQ;
     CHECK(auto_source_held(), "the computer's IQ: held");
     ts.tx_audio_source = TX_AUDIO_MIC;
+    pmr171_own_src = 1;
+    CHECK(auto_source_held(), "own-source: a picture on the operator's PTT: held");
+    pmr171_own_src = 0;
     /* Aram's review of #233, point 2: the key-up's tag, latched at the key-up: only LINE and PADDLE arm */
     {
         const uint8_t by[6] = { TXSW_BY_LINE, TXSW_BY_PADDLE, TXSW_BY_OTHER, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_TUNE };

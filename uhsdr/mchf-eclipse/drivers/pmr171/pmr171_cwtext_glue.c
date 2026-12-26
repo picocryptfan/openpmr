@@ -27,6 +27,7 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
 #include "pmr171_crypt_clear.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 
 #define CT_TARGET   1u      /* TEXT_SEND's CW keyer */
 #define CT_WAIT_MS  1500u   /* no TX this long after asking: the TX check refused it, the queue goes */
@@ -159,7 +160,7 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
         if (flags & OPROTO_TS_NOW) ct_held = 0;
         return 0;
     }
-    if (ts.dmod_mode != DEMOD_CW || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+    if (ts.dmod_mode != DEMOD_CW || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* as a hand key would be: TX lock, TX range, the mode */
     if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (len > CWT_QUEUE) return OPE_BUSY;
@@ -304,12 +305,13 @@ static const char *bc_start(bool next)
     char call[32];
     if (pmr171_cw_beacon_mode == 0) return "MODE OFF";
     if (ts.dmod_mode != DEMOD_CW) return "NOT CW";
-    if (Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK) return "TX REFUSED";
+    const uint32_t hz = Pmr171UiKeys_KeyUpHz();   /* fix-333-14: the key-up's frequency, not the RX dial */
+    if (Pmr171TxPolicy_Check(hz, ts.dmod_mode) != TXP_OK) return "TX REFUSED";
     if (pmr171_cw_beacon_mode == 2) {   /* DFCW's dash is the shift off the dial; its sign by sideband
                                          * not traced here: both sides checked */
         const uint32_t sh = (uint32_t)PMR171_DFCW_SHIFT_HZ;
-        if (Pmr171TxPolicy_Check(df.tune_new + sh, ts.dmod_mode) != TXP_OK
-            || Pmr171TxPolicy_Check(df.tune_new - sh, ts.dmod_mode) != TXP_OK)
+        if (Pmr171TxPolicy_Check(hz + sh, ts.dmod_mode) != TXP_OK
+            || Pmr171TxPolicy_Check(hz - sh, ts.dmod_mode) != TXP_OK)
             return "TX REFUSED";
     }
     ct_init();
@@ -435,7 +437,7 @@ static int dt_send(int port, uint8_t target, uint8_t flags, const uint8_t *text,
         }
         return 0;
     }
-    if (!dt_mode_ok(target) || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+    if (!dt_mode_ok(target) || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* the wrong mode for the target, TX lock, the TX range */
     if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_DIGI)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
     if (!dt_reader_ok(target)) return OPE_BUSY;   /* the radio records a keyer macro */
@@ -515,7 +517,7 @@ static int dt_poll(uint32_t now, struct oproto_msg *a)
             __set_PRIMASK(primask);
         } else if (dt_state == CT_IDLE && !dt_held) {   /* a Send from receive: the move, its own TX */
             if (tx || ts.ptt_req     /* TX came up, or was asked, for another reason since: never waits */
-                || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK || !dt_reader_ok(dt_target)) {
+                || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK || !dt_reader_ok(dt_target)) {
                 dt_cancel(false);    /* dropped with the drop push; the policy or a macro recording too */
             } else {
                 const uint32_t primask = __get_PRIMASK();

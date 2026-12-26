@@ -16,6 +16,7 @@
 #ifndef PMR171_RX_ONLY
 static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_fdvtail.c */
 #endif
+volatile unsigned char pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 #include TX_SOURCE_H                /* uhsdr_board.h: TX_SOURCE_NOW */
 #include GLUE_SRC
 #define Pmr171PttStop_ProgramOff() ((void)0)   /* a carrier's end by the app's PTT off: test_tuneoff */
@@ -269,6 +270,9 @@ static void t_reset(void)
           "sound held back at the start: told once, %d (%s)", notes, last_note);
     ts.tx_audio_source = TX_AUDIO_MIC; notes = 0; boot(); loud(200);
     CHECK(notes == 0, "TX audio from the mic: nothing said");
+    pmr171_own_src = 1; notes = 0; quiet(); loud(200);   /* own-source: a send of the radio's own on the air */
+    CHECK(notes == 0 && asked() == 0 && !pc_sound_sent(), "an own send with TX audio from the mic: VOX heard the computer");
+    pmr171_own_src = 0;
     ts.tx_audio_source = TX_AUDIO_DIG; quiet();
 }
 

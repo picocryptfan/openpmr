@@ -45,6 +45,7 @@ typedef struct { uint16_t numStages; float32_t *pState, *pkCoeffs, *pvCoeffs; } 
 typedef struct { uint32_t acc, step; } soft_dds_t;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG };
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 enum { DEMOD_FM = 5, DEMOD_DIGI };     /* the mode is always 0 here, so the setting is the source (TX_SOURCE_NOW) */
 static struct {
     uint8_t tune, tx_audio_source, tx_mic_boost, txrx_mode, dmod_mode, dvmode;

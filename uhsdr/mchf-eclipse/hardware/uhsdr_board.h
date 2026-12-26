@@ -107,7 +107,12 @@ enum
 #define TX_AUDIO_NUM			(TX_AUDIO_MAX_ITEMS +1)
 // digi-usb: the source TX takes its sound from now. The user's choice (ts.tx_audio_source), but in plain DIGI, with no codec
 // of the radio's own, the computer's sound stands in for the microphone. The setting, its row and its store keep the choice
-#define TX_SOURCE_NOW (ts.tx_audio_source == TX_AUDIO_MIC && ts.dmod_mode == DEMOD_DIGI && !ts.dvmode ? TX_AUDIO_DIG : ts.tx_audio_source)
+#define TX_SOURCE_SET (ts.tx_audio_source == TX_AUDIO_MIC && ts.dmod_mode == DEMOD_DIGI && !ts.dvmode ? TX_AUDIO_DIG : ts.tx_audio_source)
+// own-source: in a key-up of the radio's own digital send its sound stands in for whatever is picked, on the USB sound's way.
+// RadioManagement_SwitchTxRx decides it before the codec is set for TX and drops it once receive is back, so it never changes in a key-up
+#define TX_SOURCE_NOW (pmr171_own_src ? TX_AUDIO_DIG : TX_SOURCE_SET)
+#define TX_SOURCE_PICTURE 2u // pmr171_own_src in the key-up that sends an armed SSTV picture; 1 in any other send's, 0 in none
+extern volatile uint8_t pmr171_own_src;
 //
 #define	LINE_GAIN_MIN			3
 #define	LINE_GAIN_MAX			31

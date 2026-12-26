@@ -50,7 +50,7 @@ V3.7.7 is about 1.37 MB and reaches flash sector 11. It doesn't reach the settin
 
 To go back to the last working OpenPMR, install its `FW-NEW.bin` by stick or by cable.
 
-After test.15, built and not tried on a radio yet: the app can go back over the cable, with no stick.
+From test.16, built and not tried on a radio yet: the app can go back over the cable, with no stick.
 
 1. In the app, connect, press "Update the radio" and let it back up. Open "Go back to the stock firmware".
 2. Decide what happens to OpenPMR's channels, settings and keys. With the box "Also erase OpenPMR's channels, settings and keys" off, they stay on the radio. Whether a stock version writes over them isn't known, so save them to files first with the two buttons there. If you put OpenPMR back and it says "STORE MAY BE OLD: CHECK SETTINGS", part of them was gone: check your TX lock and settings, or restore the files. Someone with a debug probe can read them there, the keys too. Tick the box before you sell or lend the radio. If you tick it, first save what you want again to files with the two buttons there, and note your crypt keys, which no file holds. If the power goes before the radio says it is done, the erase may not be complete.
@@ -82,17 +82,17 @@ Going back to test.13 or older changes your settings with no message on the radi
 
 Going back from test.15 to test.14 starts every setting at its default, TX lock among them. Your channels and key slots stay. That comes from the code, not from trying it. <!-- TX -->
 
-Going back to test.15 or test.14 from the version after test.15 keeps your settings, channels and key slots. A power set in watts becomes a power step that gives no more than those watts. A power set as a step stays that step. On a radio of power range 1, a steady carrier on 17 or 12 m at a low step (4 and 5 in the computer test) can be stronger there, up to 1.22 times the drive here: this version holds it lower, away from a stray signal at half the frequency. A steady tone in USB, as FT8 and JS8 send, can be stronger there too, but never over the watts you set. A channel's watts become a step worked out when the channel was saved: if you saved power table points after that, save the channel again first, or it can give more there. What the older build would send with more power or less protection comes back on its safe choice: the radio's own tuner is off, 10 m and 6 m TX is off, "TX audio from" is the mic if it was USB I/Q, the TX timer is 60 s if it was longer, and the compressor is at 0 if it was OFF. Tested on a computer, not on a radio. <!-- TX -->
+Going back to test.15 or test.14 from test.16 keeps your settings, channels and key slots. A power set in watts becomes a power step that gives no more than those watts. A power set as a step stays that step. On a radio of power range 1, a steady carrier on 17 or 12 m at a low step (4 and 5 in the computer test) can be stronger there, up to 1.22 times the drive here: this version holds it lower, away from a stray signal at half the frequency. A steady tone in USB, as FT8 and JS8 send, can be stronger there too, but never over the watts you set. A channel's watts become a step worked out when the channel was saved: if you saved power table points after that, save the channel again first, or it can give more there. What the older build would send with more power or less protection comes back on its safe choice: the radio's own tuner is off, 10 m and 6 m TX is off, "TX audio from" is the mic if it was USB I/Q, the TX timer is 60 s if it was longer, and the compressor is at 0 if it was OFF. Tested on a computer, not on a radio. <!-- TX -->
 
-test.14 has no Hold TUNE setting: holding TUNE there turns the radio's own tuner on and tunes with it, on 20 and 17 m with 9 to 12 W, even with that tuner off and Hold TUNE on "Outside tuner" here. The Regional TX range in Region 3 ends at 7.3 MHz in test.14. In test.15 and here it ends at 7.2 MHz. <!-- TX -->
+test.14 has no Hold TUNE setting: holding TUNE there turns the radio's own tuner on and tunes with it, on 20 and 17 m with 9 to 12 W, even with that tuner off and Hold TUNE on "Outside tuner" here. The Regional TX range in Region 3 ends at 7.3 MHz in test.14. In test.15 and test.16 it ends at 7.2 MHz. <!-- TX -->
 
 If you put a backup back in the older build, leave out four settings from it: the antenna tuner, 10 m and 6 m TX, "TX audio from" on USB I/Q, and the compressor at OFF. A backup holds them as they were here, and the older build acts on them. <!-- TX -->
 
 Either way, save a backup in the app first (Settings › Back up), and check the TX lock and your settings afterwards.
 
-The version after test.15 keeps your settings when you go back to it from a later one. A value it doesn't know goes to its default. Tested on a computer.
+test.16 keeps your settings when you go back to it from a later one. A value it doesn't know goes to its default. Tested on a computer.
 
-Install test.15 before the version that comes after it: test.14 and older can't take that one over the cable ([install notes](../install.md)).
+test.16 is bigger than the versions before it. From test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.16, by stick too ([install notes](../install.md)).
 
 ## If a stick update fails
 

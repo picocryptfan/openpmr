@@ -4,7 +4,8 @@
 # a build on the build machine's own system needs its newer glibc (21 Dec 2026: test.11's AppImage, built on a
 # glibc 2.44 system, needed GLIBC_2.39 in its binary and up to GLIBC_2.44 in its bundled libraries).
 # Usage: tools/build-app-portable.sh R     puts the packages in R/app/, where tools/publish-firmware.sh takes them.
-# Builds this script's own checkout (app/ and web/), copied into the container; the checkout is not written to.
+# Builds this script's own checkout (app/, web/ and tools/test-images.txt, which app/src/stick.rs takes in), copied into the
+# container; the checkout is not written to.
 # Rootless podman. The image openpmr-app-build:<hash of the Containerfile> is built when missing. The cargo
 # registry and the target folder are kept in ${XDG_CACHE_HOME:-~/.cache}/openpmr-app-portable between runs, with
 # the last build's full log (build.log).
@@ -39,16 +40,16 @@ if ! podman image exists "$IMG"; then
   echo "building the image $IMG"
   nice -n 10 "$ROOT/tools/capped.sh" 8G podman build --memory=8g -q -t "$IMG" -f "$CF" "$ROOT/tools" >/dev/null
 fi
-echo "building $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- app web || echo ' with uncommitted changes in app/ or web/') in $IMG"
+echo "building $(git -C "$ROOT" rev-parse --short HEAD)$(git -C "$ROOT" diff --quiet HEAD -- app web tools/test-images.txt || echo ' with uncommitted changes in app/, web/ or the list') in $IMG"
 name=openpmr-app-build-$$
 # The container stops with this script, even on Ctrl-C.
 trap 'podman rm -f -t 5 "$name" >/dev/null 2>&1 || true' EXIT
 nice -n 10 "$ROOT/tools/capped.sh" 8G podman run --rm --init --name "$name" --memory=8g --memory-swap=8g \
-  -v "$ROOT/app:/src/app:ro" -v "$ROOT/web:/src/web:ro" \
+  -v "$ROOT/app:/src/app:ro" -v "$ROOT/web:/src/web:ro" -v "$ROOT/tools/test-images.txt:/src/tools/test-images.txt:ro" \
   -v "$CACHE/registry:/opt/cargo/registry" -v "$CACHE/target:/target" -v "$CACHE:/cache" -v "$OUT:/out" \
   -e CARGO_TARGET_DIR=/target "$IMG" bash -c '
     set -euo pipefail
-    rm -rf /build && mkdir -p /build && cp -a /src/app /src/web /build/
+    rm -rf /build && mkdir -p /build && cp -a /src/app /src/web /src/tools /build/
     rm -rf /build/app/target /target/release/bundle
     cd /build/app && { cargo tauri build > /cache/build.log 2>&1 || { tail -30 /cache/build.log; exit 1; }; }
     grep -E "Finished|Built application|Bundling .*(deb|AppImage)" /cache/build.log || true

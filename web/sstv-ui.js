@@ -1,7 +1,7 @@
 /* The SSTV panel: the picture building as SSTV_ROW comes (decoder 6 on the radio), finished pictures kept in the
  * browser (pmr171-sstv) with a PNG each; a picture from this phone or laptop, fitted to the mode with black bars,
  * sent as SSTV_PUT rows in step with SSTV_TX's want (sstv.js Sender). Arm needs control; the radio sends it only while
- * the operator holds TX in USB with the digital source. Stop is one click and needs no control. Without cap bit 26 the
+ * the operator holds TX in USB or LSB. Stop is one click and needs no control. Without cap bit 26 the
  * section says the radio doesn't do SSTV. Hooks into app.js's pmrViews beside js8-ui.js. */
 (function () {
   const O = window.Oproto, V = window.PmrSstv, T = O.T;
@@ -10,7 +10,7 @@
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
   const has = () => !!(session && session.connected && session.has(O.Cap.SSTV));
   const sayTx = t => { $('sstv-tx-state').textContent = t; };
-  const ERR = { [O.Err.TX_REFUSED]: 'The radio refused: SSTV needs decoder 6 (SSTV) on, USB with the digital source, TX allowed and Crypt off.',
+  const ERR = { [O.Err.TX_REFUSED]: 'The radio refused: SSTV needs decoder 6 (SSTV) on, USB or LSB, TX allowed and Crypt off. A radio on test.15 or before also needs "TX audio from" on USB audio.',
     [O.Err.RX_ONLY]: 'This radio\'s firmware is receive only: it doesn\'t send SSTV.', [O.Err.BUSY]: 'The radio is sending a picture now.' };
   const why = e => (e && ERR[e.code]) || (e && e.message) || String(e);
 
@@ -59,7 +59,7 @@
   function onTx(s) {
     const st = V.TX_STATES[s.state] || 'unknown';
     sayTx('SSTV send ' + st + (s.state ? ': ' + V.MODES[s.mode].name + ', row ' + s.row + ', ' + s.late + ' late.' : '.')
-      + (s.state === 1 ? ' Key the radio (PTT) in USB with the digital source to start.' : '') + (s.state === 3 ? ' Unkey the radio.' : ''));
+      + (s.state === 1 ? ' Key the radio (PTT) in USB or LSB to start.' : '') + (s.state === 3 ? ' Unkey the radio.' : ''));
     window.pmrTxStop.report('sstv', s.state === 1 || s.state === 2);
     if (!sender || !session) return;
     for (const m of sender.onTx(s)) session.send(T.SSTV_PUT, m);   // no answer: the next SSTV_TX's want says what came

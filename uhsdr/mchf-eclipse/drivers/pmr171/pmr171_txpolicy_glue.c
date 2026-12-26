@@ -69,6 +69,7 @@ __attribute__((noinline, used)) void Pmr171TxPolicy_RxOnlyRefuse(void)
 #endif
 
 int Pmr171EepromCal_Loaded(void);   /* pmr171_eepromcal_glue.c: 1 once the stock's calibration is in our store */
+int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* pmr171_txswitch_glue.c: 1 on V/UHF in a mode its band doesn't key in */
 
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa)
 {
@@ -91,6 +92,8 @@ txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8
     /* fix-130-2: in CW the carrier goes out on the dial in every offset mode, tune included (txc_cw_offset 0,
      * TxProcessor_CW's envelope at the translate frequency), so the dial is the one frequency checked, as in other
      * modes; txc-cw-tone-2 also checked the dial plus and minus the sidetone and 750 Hz. */
+    /* vu-join: V/UHF's modes by band, asked here for every key-up and every pre-check, after the policy's own answers */
+    if (r == TXP_OK && Pmr171TxSwitch_VuModeRefused(dial_freq, dmod_mode)) return TXP_REFUSED_VU_MODE;
     return store_why(r);
 #endif
 }

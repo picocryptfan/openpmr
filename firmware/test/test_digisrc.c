@@ -11,6 +11,7 @@
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
 enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 static struct { uint8_t tx_audio_source, dmod_mode, digital_mode, tx_gain[5]; bool dvmode, tune; int iq_freq_mode; uint32_t tx_mic_gain_mult, txrx_switch_audio_muting_timing; } ts;
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -80,6 +81,20 @@ int main(void)
         CHECK(left.line == (own ? 0 : 11) && right.line == (own ? 0 : 12) && !usb.line && !iq.line && !mic.line, "%s: line gain %u %u %u %u %u", m[i].name, mic.line, left.line, right.line, usb.line, iq.line);
         CHECK(left.input_mute == 60 && right.dac_mute == 60 && !usb.input_mute && !iq.input_mute, "%s: another source's mute times changed", m[i].name);
         CHECK(!memcmp(ts.tx_gain, want, sizeof want), "%s: a gain was changed", m[i].name);
+    }
+    /* own-source: the radio's own digital send. Whatever is picked, each codec write and mute time is what USB audio has, the
+     * microphone never open or powered; and the voice key-up after it is the one there was before it */
+    for (int g = 0; g < 2; g++) for (uint8_t mode = DEMOD_USB; mode <= DEMOD_LSB; mode++) for (uint8_t src = TX_AUDIO_MIC; src <= TX_AUDIO_DIGIQ; src++) {
+        ts.dmod_mode = mode; ts.dvmode = false; ts.digital_mode = 0;
+        const uint8_t gain[5] = { g ? 80 : 15, 11, 12, 13, 14 };
+        memcpy(ts.tx_gain, gain, sizeof gain);
+        const struct state usb = key_up(TX_AUDIO_DIG), before = key_up(src);
+        pmr171_own_src = 1;
+        const struct state send = key_up(src);
+        pmr171_own_src = 0;
+        const struct state after = key_up(src);
+        CHECK(!memcmp(&send, &usb, sizeof usb) && !send.mic_open && !send.mic_power && !send.line, "own send, source %u: mic open %d, bias %d, line %u, muted %u", src, send.mic_open, send.mic_power, send.line, send.input_mute);
+        CHECK(!memcmp(&after, &before, sizeof before) && !memcmp(ts.tx_gain, gain, sizeof gain), "the key-up after an own send, source %u: gain %u was %u", src, after.gain, before.gain);
     }
     printf("test_digisrc: %d checks, %d failed\n", checks, fails);
     return fails != 0;

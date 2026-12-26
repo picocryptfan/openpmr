@@ -18,6 +18,7 @@ struct stub_ts { uint8_t txrx_mode, tune, tune_power_level, power_level, vswr_pr
 #define TX_AUDIO_DIG   3
 #define TX_AUDIO_DIGIQ 4
 extern struct stub_ts ts;
+extern volatile uint8_t pmr171_own_src;   /* own-source: RadioManagement_SwitchTxRx decides it */
 bool Board_PttDahLinePressed(void);
 bool Board_DitLinePressed(void);
 /* the TX switch's pins (pmr171_txswitch_glue.h's inline Pmr171TxSwitch_Pin, pmr171_full_pins.h's

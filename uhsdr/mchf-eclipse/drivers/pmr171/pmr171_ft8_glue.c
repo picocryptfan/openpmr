@@ -32,6 +32,8 @@
 #include "pmr171_js8_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_crypt_clear.h"
+#include "pmr171_txswitch_glue.h"   // fix-333-9: the V/UHF rule (70) before a run
+#include "pmr171_txrefuse_glue.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
@@ -271,12 +273,24 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
     return 0;
 }
 
+/* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused: FM only there) at the TX dial,
+ * asked before a run starts, its code (70) to the links and the screen: an FT8 or FT4 run in USB or LSB on 2 m or
+ * 70 cm would otherwise start, and the chain refuse each of its key-ups. */
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT, as the key-up */
+static int vu_mode_no(void)
+{
+    if (!Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) return 0;
+    Pmr171TxRefuse_Note(TXR_VU_MODE);
+    return 1;
+}
+
 int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const uint8_t *t, uint16_t n)
 {
     if (action == OPROTO_FT8_STOP) { fx_run_stop(&RUN, FXR_S_LINK); return 0; }
     if (action == OPROTO_FT8_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on */
-    if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB) || ts.tx_audio_source != TX_AUDIO_DIG)
+    if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB))
         return OPE_TX_REFUSED;   /* sideband-free: either sideband */
+    if (vu_mode_no()) return OPE_TX_REFUSED;   /* fix-333-9: V/UHF keys FM only (70) */
     char text[FX_TEXT_LEN];
     if (n >= sizeof text) return OPE_BAD_VALUE;
     memcpy(text, t, n);
@@ -340,16 +354,22 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 {
     const uint8_t js = Pmr171Js8_TxAudio();         /* a JS8 send (pmr171_js8_glue.c): 1 silence, 2 its samples */
     /* an SSTV send (pmr171_dec_glue.c), the same; the arena keeps one. TUNE leaves an armed one as it is: no render,
-     * no key-up counted, the tune tone goes out */
-    const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
+     * no key-up counted, the tune tone goes out. So does any key-up that isn't the picture's: a KEYER clip's, or one it was
+     * armed in. It waits for the next */
+    const uint8_t sv = ts.tune || pmr171_own_src != TX_SOURCE_PICTURE ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
     const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
     const uint8_t hv = ts.tune ? 0u : Pmr171Hell_TxAudio();   /* a Feld Hell send (pmr171_hell_glue.c), the same */
-    if (!tx_audio && !js && !sv && !ov && !wv && !hv) return false;
+    if (!tx_audio && !js && !sv && !ov && !wv && !hv) {
+        /* own-source: the send has ended and another source (CAT, the link, VOX) holds its key-up. The microphone and the
+         * line in were never opened in it, so silence to its end; the computer's sound only when it is the user's choice */
+        if (pmr171_own_src && TX_SOURCE_SET != TX_AUDIO_DIG) memset(a, 0, n * sizeof *a);
+        return false;
+    }
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
-    /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
-    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : hv ? hv == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    /* dig-send: silence on the computer's I/Q (a key-up that isn't the send's): it takes no audio */
+    if (ts.txrx_mode == TRX_MODE_TX && TX_SOURCE_NOW == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : hv ? hv == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;
@@ -367,6 +387,7 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 }
 
 int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */
+int Pmr171Keyer_Sound(void);
 /* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip, a Feld Hell send */
 static bool other_holds(void)
 {
@@ -393,12 +414,29 @@ bool Pmr171Ft8_Holding(void)
     return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed() || Pmr171WsprTx_Keyed();
 }
 
+/* own-source: a send stopped after it asked for TX leaves its request up until its next tick, which unkeys. A key-up made
+ * of that request is still the send's: silence, never the microphone. One that the PTT, a program, the link, VOX or a
+ * KEYER clip asks for in that time is theirs */
+static bool stopped_ask(void)
+{
+    return (RUN.unkey || Pmr171Js8_Unkeys() || Pmr171WsprTx_Unkeys()) && !other_holds() && !Board_PttDahLinePressed();
+}
+
+/* own-source: the key-up about to be made is one of the radio's own digital sends, or the operator's own with an SSTV
+ * picture armed: its source is the send, whatever "TX audio from" is. RadioManagement_SwitchTxRx asks, once a key-up.
+ * A KEYER clip's key-up is the clip's, from its request to its TX off: the picture stays armed */
+uint8_t Pmr171Ft8_OwnKeyUp(void)
+{
+    if (Pmr171Ft8_Holding() || stopped_ask()) return 1u;
+    return Pmr171Sstv_OwnKeyUp() && !Pmr171Keyer_Sound() ? TX_SOURCE_PICTURE : 0u;
+}
+
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }
 
 static void send_tick(uint32_t now, int64_t utc)
 {
     if (RUN.run != FXR_IDLE && (!E || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB)
-                                || (ts.dmod_mode == DEMOD_LSB) != run_lsb || ts.tx_audio_source != TX_AUDIO_DIG
+                                || (ts.dmod_mode == DEMOD_LSB) != run_lsb
                                 || RUN.mode != (open_mode == 2u ? FX_FT4 : FX_FT8)))
         fx_run_stop(&RUN, FXR_S_MODE);
     static uint32_t erases;

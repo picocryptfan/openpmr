@@ -30,6 +30,7 @@ struct pmr171_wsprtx_view {
 #define Pmr171WsprTx_LinkGone(port) ((void)0)
 #else
 _Bool Pmr171WsprTx_Keyed(void);                  /* from the key-up asked for until its unkey */
+_Bool Pmr171WsprTx_Unkeys(void);                 /* stopped in that time: the next tick unkeys */
 _Bool Pmr171WsprTx_Sending(void);                /* on: a beacon under way, or slots to come. A PTT press in the wait
                                                   * is no stop but the operator's own key-up: Pmr171Ft8_Sending asks Keyed */
 uint8_t  Pmr171WsprTx_Audio(void);               /* the audio interrupt: 0 none, 1 silence, 2 its samples */

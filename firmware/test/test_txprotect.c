@@ -50,6 +50,52 @@ static void ticks(unsigned n) { while (n--) tick(); }
 static void key(void);
 static void unkey_release(void);
 
+/* vu-join: a result of a forward detector still settling counts for the watt limit only where it is over with the most it
+ * reads too high taken off, and for the SWR trip only where it is over: under, it takes nothing off either */
+static unsigned early_run(float w, float swr, unsigned on, unsigned off, unsigned keyups)
+{
+    for (unsigned k = 0; k < keyups; k++) {
+        in.keyed = in.key_req = 1;
+        for (unsigned t = 0; t < on; t++) {       /* 10 ms a tick, a result every 5: the first 25 ticks read x1.5 */
+            const _Bool e = t < 25u;
+            in.fwd_w = e ? w * 1.5f : w, in.swr = swr, in.watt_early = e, in.swr_new = t % 5u == 4u;
+            tick();
+            in.swr_new = 0;
+            if (p.latch != TXPR_OK) return k + 1u;
+        }
+        in.keyed = in.key_req = 0, in.watt_early = 0;
+        ticks(off);
+    }
+    return 0;
+}
+static void test_watt_early(void)
+{
+    static const struct { unsigned on, off; } t[] = { { 24, 5 }, { 25, 30 }, { 30, 30 }, { 40, 100 }, { 60, 30 } };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {     /* 10.6 W on 2 m, over the 6 W cap: tripped, short key-ups too, with pauses under about 1 s */
+        fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; tick();
+        unsigned n = early_run(10.6f, 1.0f, t[i].on, t[i].off, 400);
+        CHECK(n >= 1u && n <= 6u && p.latch == TXPR_WATT_HIGH, "10.6 W, %u ms on, %u off: key-up %u, reason %d", t[i].on * 10u, t[i].off * 10u, n, (int)p.latch);
+        fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; tick();
+        n = early_run(5.0f, 1.0f, t[i].on, t[i].off, 400);
+        CHECK(n == 0u && p.watt_dose_ms == 0.0f, "5 W, %u ms on, %u off: tripped at key-up %u", t[i].on * 10u, t[i].off * 10u, n);
+    }
+    for (unsigned c = 0; c < 2; c++) {      /* time over already counted: an early result that is under takes none of it off */
+        fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; in.swr_threshold = 2; tick(); key(); tick();
+        p.watt_dose_ms = p.swr_dose_ms = 100.0f, p.watt_dose_n = p.swr_dose_n = 1u, p.watt_count = p.swr_count = 1u;
+        in.fwd_w = 9.0f, in.swr = 1.8f, in.swr_fwd_w = 9.0f, in.watt_early = c == 0;
+        if (c) in.fwd_w = in.swr_fwd_w = 5.0f;
+        in.swr_new = 1; tick(); in.swr_new = 0;
+        CHECK(c == 0 ? p.watt_dose_ms == 100.0f && p.swr_dose_ms == 100.0f && p.watt_count == 1u && p.swr_count == 1u
+                     : p.watt_dose_ms < 100.0f && p.swr_dose_ms < 100.0f && p.watt_count == 0u && p.swr_count == 0u,
+              "settled %u: watt time %f, SWR time %f", c, (double)p.watt_dose_ms, (double)p.swr_dose_ms);
+    }
+    fresh(); swr_auto = 0; tick(); key();   /* over the SWR limit while settling: over */
+    in.fwd_w = 5.0f, in.swr = 9.0f, in.watt_early = 1;
+    unsigned n = 0;
+    while (n < 200u && p.latch == TXPR_OK) { in.swr_new = n % 5u == 4u; tick(); in.swr_new = 0; n++; }
+    CHECK(n < 200u && p.latch == TXPR_VSWR_HIGH, "SWR 9 while settling: %u ticks, reason %d", n, (int)p.latch);
+}
+
 static void test_temp(void)
 {
     fresh();
@@ -1928,6 +1974,18 @@ static void test_no_power(void)
     CHECK(at >= TXPR_NOPWR_MS && at <= 620u, "one key-up held: tripped at %u ms", at);
 }
 
+/* vu-join: the V/UHF drive rule's word ends the key-up as a trip, with its own words, and lets the next one try */
+static void test_vu_low(void)
+{
+    fresh(); ticks(20); key(); ticks(20);
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed");
+    in.vu_low = 1; tick();
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VU_LOW, "low: tripped %d", (int)out.tripped);
+    CHECK(!strcmp(txpr_text(TXPR_VU_LOW), "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW"), "its words");
+    in.vu_low = 0; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
+    CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
+}
+
 /* tx-timer-long: 62 to 65 are 2, 3, 5 and 10 minutes; what is stored below them keeps its meaning */
 static void test_long_timer(void)
 {
@@ -2014,6 +2072,7 @@ static void test_send_limit(void)
 int main(void)
 {
     test_no_power();
+    test_vu_low();
     test_long_timer();
     test_send_limit();
     test_q10();
@@ -2103,6 +2162,7 @@ int main(void)
     CHECK(!txpr_row_lost(995, 996, 1, 0, 0, 1) && !txpr_row_lost(996, 996, 1, 0, 0, 1), "a store from before the row: an upgrade, not lost");
     CHECK(txpr_row_lost(997, 996, 0, 2, 0, 1) && txpr_row_lost(995, 673, 0, 0, 1, 50) && txpr_row_lost(995, 673, 0, 51, 1, 50)
           && !txpr_row_lost(995, 673, 0, 50, 1, 50) && txpr_row_lost(995, 673, 1, 0, 1, 50), "out of range: lost; Watt protection on master's store");
+    test_watt_early();
     printf("txprotect: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;
 }

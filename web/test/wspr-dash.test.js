@@ -175,6 +175,7 @@ test('the dials are the radio\'s own, and the words cover every reason it gives'
   const glue = fs.readFileSync(path.join(__dirname, '../../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_wspr_glue.c'), 'utf8')
     + fs.readFileSync(path.join(__dirname, '../../firmware/txrefuse/txrefuse.c'), 'utf8');
   for (const t of W.REASONS.keys()) assert.ok(glue.includes('"' + t + '"'), t);
+  assert.match(W.reason('Needs USB or LSB with DIG audio'), /older version needs/);   // a radio on test.15 or before
   assert.equal(W.reason('Not with Crypt on'), 'Not with Crypt on.');   // any other: the radio's words
   assert.equal(W.STOPS.length, 13);
   assert.equal(W.stopLine({ run: 0, stop: 9, flags: 0, text: 'Beacon off: it read 2 W, not 1' }), 'It stopped: it read 2 W, not 1.');

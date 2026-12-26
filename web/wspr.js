@@ -18,18 +18,21 @@
     'a program stopped it', 'the app that started it left or lost control', 'its hours are up'];
   // The radio's reasons that name its own screen, in the page's words; any other is shown as the radio says it.
   const REASONS = new Map([
-    ['Needs USB or LSB with DIG audio', 'The radio is not in WSPR mode. Pick a band above.'],
+    ['Needs USB or LSB', 'The radio is not in WSPR mode. Pick a band above.'],
     ['Outside the WSPR windows', 'The dial is not on a WSPR frequency. Pick a band above.'],
     ['Clock not set: GPS or the app sets it', 'The radio’s clock is not set. Press Set clock, or turn on GPS.'],
     ['No call sign or grid: see FT8 station', 'The radio has no call sign and grid. Save them below first.'],
     ['TX lock is on', 'TX lock is on, so the radio sends nothing. Turn it off in Radio settings to use the beacon.']]);
+
+  // The words of test.15 and before, which also needed the setting.
+  const OLD_REASONS = new Map([['Needs USB or LSB with DIG audio', 'The radio is not in WSPR mode, or its "TX audio from" is not on USB audio, which this older version needs. Pick a band above, or change it in Radio settings.']]);
 
   const watts = dw => dw / 10 + ' W';
   const mhz = hz => (hz / 1e6).toFixed(4) + ' MHz';
   const mmss = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
   const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
   const long = s => (s >= 3600 ? plural(Math.floor(s / 3600), 'hour') + (Math.floor(s % 3600 / 60) ? ' ' + Math.floor(s % 3600 / 60) + ' min' : '') : Math.max(1, Math.ceil(s / 60)) + ' min');
-  const reason = t => REASONS.get(t) || (t ? t.replace(/\.?$/, '.') : 'The radio gives no reason.');
+  const reason = t => REASONS.get(t) || OLD_REASONS.get(t) || (t ? t.replace(/\.?$/, '.') : 'The radio gives no reason.');
 
   // WSPR_STATE seconds ago: its two countdowns run on between the radio's own reports (every 10 s while on)
   function aged(f, seconds) {

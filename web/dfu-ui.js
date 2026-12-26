@@ -400,15 +400,16 @@
     ev.target.value = '';   // clear first, so picking the same file again later still fires a change
     if (!f) return;
     if (busy || writing || updBusy) return;   // the image is fixed once a step runs, as pmrFirmware.use guards
-    const c = window.PmrImage.checkFile(new Uint8Array(await f.arrayBuffer()));
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const c = window.PmrImage.checkFile(bytes);
+    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
+    if (busy || writing || updBusy) return;   // a step may have started during the awaits above: the page and the image stay its own
     const list = [li(f.name + ': ' + c.info.size + ' bytes' + (c.ok ? ', sectors 1 to ' + c.info.lastSector : ''))];
     if (c.ok && c.info.size === D.APP_END - D.APP_BASE) list.push(li('A backup of sectors 1-9: it goes back with the same ' +
       'checks and the same order as an update.'));
     for (const e of c.errs) list.push(li(e, true));
     $('dfu-checks').replaceChildren(...list);
     if (window.pmrFwChoice) window.pmrFwChoice.picked();
-    const stock = c.ok && window.PmrStock ? await window.PmrStock.match(c.padded) : null;   // only through the stock path
-    if (busy || writing || updBusy) return;   // a step may have started during the awaits above
     if (c.ok && !stock) { fw = { ok: true, label: f.name, img: c.padded }; fwWhy = ''; }
     else { fw = null; fwWhy = f.name + ' can\'t be written: ' + (stock ? 'it is ' + stock.name + ', the stock firmware. Use "Go back ' +
       'to the stock firmware" under the serial update, or the USB stick.' : c.errs.join(' ')); $('dfu-details').open = true; }

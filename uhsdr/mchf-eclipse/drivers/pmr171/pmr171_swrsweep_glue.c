@@ -28,6 +28,7 @@
 #include "pmr171_txcarrier_glue.h"   // spur-guard: Pmr171TxCarrier_SpurRefused
 #include "pmr171_txrefuse_glue.h"
 #include "txrefuse.h"
+#include "pmr171_txswitch_glue.h"   // fix-333-9: the V/UHF rule (70) before the sweep starts
 
 #ifndef PMR171_RX_ONLY
 static sws_t sw;
@@ -79,6 +80,22 @@ static _Bool select_of(void *ctx, uint32_t hz, txp_sel_t *sel)
     return known != 0;
 }
 
+static _Bool split_on(void *ctx)
+{
+    (void)ctx;
+    return is_splitmode();   /* sweep-split: a key-up would send on the TX VFO, not the point */
+}
+
+/* fix-333-9 (#333): the key-up chain's V/UHF rule (Pmr171TxSwitch_VuModeRefused) for the carrier's CW, at either
+ * end, asked before anything starts: a sweep on 2 m or 70 cm keys CW, which the chain refuses there with 70.
+ * fix-333-11 (review-333-4 L2): over the whole span, so one whose ends are off V/UHF but crosses it is refused too. */
+static const char *vu_mode_no(uint32_t lo, uint32_t hi)
+{
+    if (!Pmr171TxSwitch_VuModeSpanRefused(lo, hi, DEMOD_CW)) return NULL;
+    Pmr171TxRefuse_Note(TXR_VU_MODE);
+    return txr_text(TXR_VU_MODE);
+}
+
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
 {
     if (Pmr171ChanUi_Scanning()) return "Stop the scan first";   /* review-260h 6: a scan's stop would retune over a step */
@@ -90,6 +107,8 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     /* sweep-power-2 (review P2-6): a tune ends when a sweep starts, and between two of its key-ups the Tune power is its own:
      * the sweep would keep that as the user's */
     if (Pmr171Tuner_Busy() || Pmr171Tuner_Asked()) return "A tune is running: TUNE stops it";
+    const char *vu_no = vu_mode_no(lo, hi);
+    if (vu_no) return vu_no;
     /* never keyed by VOX, a beacon or PTT: RadioManagement_Tune(true) in TX would skip the lowest power */
     sws_err_t e = sws_may_start(&sw, ts.txrx_mode == TRX_MODE_TX);
     if (e != SWS_OK)
@@ -102,7 +121,7 @@ const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)
     e = sws_cfg_inset(&c, sws_cw_margin_hz(ts.cw_sidetone_freq));
     if (e != SWS_OK)
         return sws_err_text(e);
-    const sws_port_t p = { check, select_of, NULL };
+    const sws_port_t p = { check, select_of, NULL, split_on };
     (void)sws_cfg_fit(&c, &p);   /* to what the TX settings allow; nothing allowed: point 0 says why */
     const uint8_t top = Pmr171Tuner_SweepStep(c.lo_hz, c.hi_hz);   /* of the range as fitted: an end cut away doesn't hold it at step 1 */
     c.rise_max = (uint8_t)(top - 1u);

@@ -18,7 +18,7 @@ static void night(uint8_t mode)
     now_ms = mid - back * 1000u;
     ts.rtc_present = true;
     ts.dmod_mode = DEMOD_USB;
-    ts.tx_audio_source = TX_AUDIO_DIG;
+    ts.tx_audio_source = TX_AUDIO_MIC;   /* the default: own-source */
     air_script = NULL; air_slot = -1;
     Pmr171Ft8_AudioTap(air_x, 0, 12000);
     pmr171_ft8_mode = mode; pass(50);

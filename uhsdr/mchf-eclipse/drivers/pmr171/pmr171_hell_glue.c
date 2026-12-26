@@ -21,6 +21,7 @@
 #include "hell.h"
 #include "sbflip.h"
 #include "oproto.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c: split's TX VFO, XIT */
 
 #define HV_TARGET  5u
 #define HV_DECODER 4u       /* pmr171_decoder's Feld Hell */
@@ -45,8 +46,7 @@ volatile uint32_t pmr171_hell_fill_cyc __attribute__((used));   /* SWD: the wors
 
 _Bool Pmr171Hell_ModeOk(void)
 {
-    return pmr171_decoder == HV_DECODER && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB)
-        && ts.tx_audio_source == TX_AUDIO_DIG;   /* sideband-free: either sideband */
+    return pmr171_decoder == HV_DECODER && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB);   /* sideband-free: either sideband */
 }
 
 /* a send of the radio's own on the air or waiting for its slot: unlike Olivia, Hell can be picked beside them */
@@ -117,8 +117,8 @@ int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len)
         }
         return 0;
     }
-    if (!Pmr171Hell_ModeOk() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
-        return OPE_TX_REFUSED;       /* another mode, not USB or LSB with the digital source, TX lock, TX range */
+    if (!Pmr171Hell_ModeOk() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
+        return OPE_TX_REFUSED;       /* another mode, not USB or LSB, TX lock, TX range */
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: Hell isn't sealed */
     if (hv_state != HV_IDLE || ((flags & OPROTO_TS_NOW) && busy) || hv_qn + n > HV_ROOM)
         return OPE_BUSY;             /* a send on air, TX up or asked, no room: the text not added */
@@ -164,7 +164,7 @@ int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a)
     if (hv_on) {
         if (hv_state == HV_WAIT && tx) hv_state = HV_RUN;
         const bool op = Board_PttDahLinePressed() || Board_DitLinePressed();
-        const bool stop = !Pmr171Hell_ModeOk()                           /* the mode or source changed */
+        const bool stop = !Pmr171Hell_ModeOk()                           /* the mode changed */
             || op || ts.tune                                             /* the radio's own PTT, key or TUNE */
             || (hv_state != HV_IDLE && hv_lsb != (ts.dmod_mode == DEMOD_LSB))        /* the sideband flipped */
             || ((hv_state != HV_IDLE || !hv_held) && keys_down() != 0u)    /* a panel key, as FT8's send */
@@ -190,7 +190,7 @@ int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a)
             }
             __set_PRIMASK(pm);
         } else if (hv_state == HV_IDLE && !hv_held) {   /* a Send from receive */
-            if (tx || ts.ptt_req || hv_others() || Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode) != TXP_OK)
+            if (tx || ts.ptt_req || hv_others() || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
                 hv_cancel(false);    /* TX came up or was asked since: dropped, never waits to key */
             else if (!hv_audio)
                 hv_move(now);        /* else the last send's silence goes first, below */

@@ -5,6 +5,9 @@
  * Sending (js8_run): JS8_SEND's messages and, when set, the automatic replies, each key-up through the
  * TX check as FT8's; the TX audio and PTT hold go through the FT8 glue. Each slot's frames go to the links as JS8_LIST,
  * each joined message as JS8_MSG; a TX in a slot drops it (js8_cut), as FT8's fx_cut.
+ * With "Hear all JS8 speeds" on (id 501) the engine hears Normal, Fast, Turbo and Slow at once. The chosen speed goes first
+ * and is the only one sent on, and only a message heard on it gets an automatic reply. Each speed's slot gives a list of
+ * its own; another speed's goes to the links only when it holds a frame. A new dial drops what was heard on the old one.
  * While the automatic replies are on, a trip (any protection or the TX timer), a refused key-up, or a
  * JS8 send ended by a refusal or TX dropping turns them off, and stops a reply waiting or on the air:
  * none is sent until the link turns them on again (JS8_SEND action 4), and the JS8 screen's bottom line
@@ -15,8 +18,9 @@
 #include <string.h>
 #include "uhsdr_board.h"
 #include "ui_configuration.h"   /* PMR171_JS8_INFO_IDS */
-#ifndef PMR171_RX_ONLY
 #include "radio_management.h"
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT */
+#ifndef PMR171_RX_ONLY
 #include "audio_driver.h"
 #include "txrefuse.h"
 #include "pmr171_txprotect_glue.h"   /* the trip count: a trip turns the automatic replies off */
@@ -46,6 +50,7 @@ static uint8_t ar_off, ar_why, ar_ref, ar_prev;   /* turned off by a stop: its t
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_txpolicy_glue.h"
 int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
+#include "pmr171_txswitch_glue.h"   // fix-333-11: the V/UHF rule (70) before a run, as FT8's
 #endif
 
 #define JS8_ROWS 4u     /* search rows a slice (test_js8 test_sliced) */
@@ -56,21 +61,28 @@ int32_t Pmr171UiKeys_XitHz(void);   /* pmr171_uikeys_glue.c (dead-keys) */
 static struct js8 *J;
 static struct js8_join join;
 static struct js8_station st;
-static struct js8_rx list[JS8_MAX_DECODES];
+#define VIEW_N (2 * JS8_MAX_DECODES)
+static struct js8_rx list[VIEW_N];  /* the last slot of each speed: the chosen one's frames, then up to as many of the others */
 static int nlist;
+static int64_t list_slot[4];        /* that slot, by speed */
 struct sender { char call[JS8_CALL_LEN]; int8_t snr; };
-static struct sender by[JS8_MAX_DECODES], by_next[JS8_MAX_DECODES];   /* who sent each frame of list, and of the decode under way */
+static struct sender by[VIEW_N], by_next[JS8_MAX_DECODES];   /* who sent each frame of list, and of the decode under way */
 static int nread;                   /* frames of the decode under way already acted on */
 static bool busy;                   /* a slot's decode under way */
-static bool late;                   /* messages given up on may still wait to be told, as of late_slot */
-static int64_t late_slot;
+static bool late[4];                /* by speed: messages given up on may still wait to be told, as of late_slot */
+static int64_t late_slot[4];
 static uint32_t gen, msgs, slice_max;
+static uint32_t sub_slice[4], sub_dec[4], dec_cyc;   /* cycles by speed: the longest slice, the longest decode; the one under way so far */
+uint8_t pmr171_js8_all = 1;         /* the setting */
+static bool all;                    /* as the open engine has it */
+static struct arena *arena;
+static uint32_t rx_was;             /* rx_at() at the last pass in RX */
 static uint32_t dec_k, acc_n;       /* the tap's rate over 12 kHz, samples summed */
 static float acc, blk[256];
 static uint8_t sub;                 /* the open submode, 0-3 */
 static int16_t drift;               /* JS8_CTL's offset, ms */
 static int64_t t_now;               /* the last pass's UTC ms, for the tables' ages */
-static bool list_pending;
+static bool list_pending[4];        /* by speed */
 static struct js8_msg q[JS8_QMSG];
 static int qn;
 static uint32_t q_lost;
@@ -147,37 +159,61 @@ static int heard(const struct js8_msg *m, int64_t t_ms, char *reply, size_t n)
 static void gave_up(const struct js8_msg *m, int64_t utc)
 {
     char no[JS8_TEXT_LEN];
-    (void)heard(m, utc - m->ago * (int64_t)js8_sub((enum js8_sub)sub)->period_ms, no, sizeof no);
+    (void)heard(m, utc - m->ago * (int64_t)js8_sub((enum js8_sub)m->sub)->period_ms, no, sizeof no);
     msgs++;
 }
 static void to_links(const struct js8_msg *m) { if (qn < JS8_QMSG) q[qn++] = *m; else q_lost++; }
 
+/* the frames on the way, joined or not, and the lists; not the tables */
+static void forget(void)
+{
+    nlist = nread = 0;
+    busy = false;
+    dec_cyc = 0;
+    memset(late, 0, sizeof late);
+    memset(list_pending, 0, sizeof list_pending);
+    js8_join_init(&join);
+    join.sub = sub;
+    snprintf(join.me, sizeof join.me, "%s", st.mycall);
+}
+
+static bool engine(void)
+{
+    struct js8_cfg c;
+    enum arena_rc rc;
+    js8_cfg_default(&c, (enum js8_sub)sub);
+    c.ldpc_slice = JS8_LDPC;
+    c.all = all = pmr171_js8_all != 0;
+    J = js8_open(arena, &c, &rc);
+    slice_max = 0;
+    memset(sub_slice, 0, sizeof sub_slice);
+    memset(sub_dec, 0, sizeof sub_dec);
+    return J != NULL;
+}
+
+/* where the receiver listens: the dial with RIT, and the side of it */
+static uint32_t rx_at(void)
+{
+    return 2u * (uint32_t)((int32_t)df.tune_new + ts.rit_value * 20) + (ts.dmod_mode == DEMOD_LSB ? 1u : 0u);
+}
+
 bool Pmr171Js8_Open(struct arena *a, uint8_t mode, uint32_t rate)
 {
     if (J || mode < JS8_MODE_FIRST || mode > JS8_MODE_FIRST + 3u || rate < JS8_RATE || rate % JS8_RATE) return false;
-    struct js8_cfg c;
-    enum arena_rc rc;
-    js8_cfg_default(&c, (enum js8_sub)(mode - JS8_MODE_FIRST));
-    c.ldpc_slice = JS8_LDPC;
-    J = js8_open(a, &c, &rc);
-    if (!J) return false;
+    sub = (uint8_t)(mode - JS8_MODE_FIRST);
+    arena = a;
+    if (!engine()) return false;
+    rx_was = rx_at();
     dec_k = rate / JS8_RATE;
     acc = 0.0f;
     acc_n = 0;
-    nlist = nread = 0;
-    busy = late = false;
-    slice_max = 0;
-    sub = (uint8_t)(mode - JS8_MODE_FIRST);
-    list_pending = false;
     qn = 0;
-    js8_join_init(&join);
-    join.sub = sub;
     char t[24];
     Pmr171Ft8_StationText(t, sizeof t);              /* FT8's callsign and grid (ids 525-530) */
     char *g = strchr(t, ' ');
     if (g) *g++ = 0;
     js8_station_init(&st, t, g ? g : "");
-    snprintf(join.me, sizeof join.me, "%s", st.mycall);
+    forget();
 #ifndef PMR171_RX_ONLY
     st.set.autoreply = auto_bits;
 #endif
@@ -189,7 +225,40 @@ void Pmr171Js8_Close(void)
     if (J) js8_close(J);
     J = NULL;
     nlist = nread = 0;
-    busy = late = false;
+    busy = false;
+}
+
+/* the setting changed: the engine anew, the stations, the inbox and a send under way as they are. When it can't open, JS8
+ * is closed and the FT8 glue's next pass opens it */
+static void restart(void)
+{
+    js8_close(J);
+    forget();
+    gen++;
+    (void)engine();
+}
+
+/* the frames of speed s's last slot in place of its earlier ones: the chosen speed's in front, whole; the others' behind,
+ * JS8_MAX_DECODES at most together */
+static void view(unsigned s, const struct js8_rx *l, int n)
+{
+    int k = 0, others = 0;
+    for (int i = 0; i < nlist; i++) {
+        if (list[i].sub == s) continue;
+        others += list[i].sub != sub;
+        if (i != k) { list[k] = list[i]; by[k] = by[i]; }
+        k++;
+    }
+    const bool own = s == sub, was = k != nlist;
+    if (!own && n > JS8_MAX_DECODES - others) n = JS8_MAX_DECODES - others;
+    if (own) {
+        memmove(list + n, list, (size_t)k * sizeof list[0]);
+        memmove(by + n, by, (size_t)k * sizeof by[0]);
+    }
+    memcpy(own ? list : list + k, l, (size_t)n * sizeof *l);
+    memcpy(own ? by : by + k, by_next, (size_t)n * sizeof by[0]);
+    nlist = k + n;
+    if (own || was || n) gen++;     /* an empty slot after an empty one changes nothing on the screen */
 }
 
 bool Pmr171Js8_IsOpen(void) { return J != NULL; }
@@ -214,9 +283,9 @@ void Pmr171Js8_Feed(const float *x, uint32_t n, int64_t t_ms)
 
 static size_t slen(const char *s, size_t most) { size_t n = 0; while (s && n < most && s[n]) n++; return n; }
 
-static uint16_t slot_of_day(int64_t s)
+static uint16_t slot_of_day(unsigned speed, int64_t s)
 {
-    const int64_t per_day = OPROTO_FT8_DAY_MS / js8_sub((enum js8_sub)sub)->period_ms;
+    const int64_t per_day = OPROTO_FT8_DAY_MS / js8_sub((enum js8_sub)speed)->period_ms;
     s %= per_day;
     return (uint16_t)(s < 0 ? s + per_day : s);
 }
@@ -235,26 +304,28 @@ static const char *utf8(const char *s)
     return b;
 }
 
-/* the last slot's frames as one JS8_LIST (the lines past one payload are left out); dropped when no link wants it */
-static void push_list(void)
+/* speed s's last slot's frames as one JS8_LIST (the lines past one payload are left out); dropped when no link wants it */
+static void push_list(unsigned s)
 {
     static uint8_t lines[OPROTO_PAYLOAD_MAX - 5u];
     size_t len = 0;
     int k = 0;
-    for (; k < nlist; k++) {
-        const struct oproto_ft8_line x = { list[k].snr, list[k].i3, list[k].dt_cs, list[k].hz, (uint8_t)slen(list[k].text, JS8_CHARS), list[k].text };
+    for (int i = 0; i < nlist; i++) {
+        if (list[i].sub != s) continue;
+        const struct oproto_ft8_line x = { list[i].snr, list[i].i3, list[i].dt_cs, list[i].hz, (uint8_t)slen(list[i].text, JS8_CHARS), list[i].text };
         const size_t w = oproto_ft8_line_put(lines + len, sizeof lines - len, &x);
         if (!w) break;
         len += w;
+        k++;
     }
     struct oproto_msg m = { .type = OP_JS8_LIST };
-    m.u.ft8_list.slot = slot_of_day(nlist ? list[0].slot : js8_sub((enum js8_sub)sub)->period_ms ? t_now / js8_sub((enum js8_sub)sub)->period_ms - 1 : 0);
-    m.u.ft8_list.mode = sub;
+    m.u.ft8_list.slot = slot_of_day(s, list_slot[s]);
+    m.u.ft8_list.mode = (uint8_t)s;
     m.u.ft8_list.flags = OPROTO_FT8_LAST;
     m.u.ft8_list.n = (uint8_t)k;
     m.u.ft8_list.len = (uint16_t)len;
     m.u.ft8_list.lines = lines;
-    if (Pmr171Oproto_PushFt8(&m) != 0) list_pending = false;   /* sent, or no link wants it; else the next pass */
+    if (Pmr171Oproto_PushFt8(&m) != 0) list_pending[s] = false;   /* sent, or no link wants it; else the next pass */
 }
 
 /* the oldest joined message as JS8_MSG */
@@ -262,12 +333,12 @@ static void push_msg(void)
 {
     const struct js8_msg *x = &q[0];
     struct oproto_msg m = { .type = OP_JS8_MSG };
-    m.u.js8_msg.sub = sub;
+    m.u.js8_msg.sub = x->sub;
     m.u.js8_msg.flags = (uint8_t)((x->heartbeat ? 1u : 0u) | (x->cq ? 2u : 0u) | (x->lost ? OPROTO_JS8_LOST : 0u) |
                                   ((x->hb << OPROTO_JS8_NUM_SHIFT) & OPROTO_JS8_NUM_MASK));
     m.u.js8_msg.snr = x->snr;
     m.u.js8_msg.hz = x->hz;
-    m.u.js8_msg.slot = slot_of_day(x->slot);
+    m.u.js8_msg.slot = slot_of_day(x->sub, x->slot);
     m.u.js8_msg.cmd = x->cmd < 0 || x->cmd > 254 ? OPROTO_JS8_NO_CMD : (uint8_t)x->cmd;
     m.u.js8_msg.num = (int16_t)(x->num < -32768 ? -32768 : x->num > 32767 ? 32767 : x->num);
     m.u.js8_msg.nfrom = (uint8_t)slen(x->from, OPROTO_JS8_CALL_MAX); m.u.js8_msg.from = (const uint8_t *)x->from;
@@ -295,11 +366,26 @@ static void diag_tick(void)
     pmr171_js8diag.missed = s.missed_slots;
     pmr171_js8diag.hurried = s.hurried_slots;
     pmr171_js8diag.slice_max = slice_max;
+    pmr171_js8diag.all = all;
+    for (unsigned i = 0; i < 4u; i++) {
+        pmr171_js8diag.other_slots[i] = s.other_slots[i];
+        pmr171_js8diag.other_cut[i] = s.other_cut[i];
+        pmr171_js8diag.other_lost[i] = s.other_lost[i];
+        pmr171_js8diag.sub_slice[i] = sub_slice[i];
+        pmr171_js8diag.sub_dec[i] = sub_dec[i];
+    }
 }
 
 void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
 {
     if (!J) return;
+    if (!tx) {                                      /* TX has its own dial (split, XIT), and leaves the slots it paused as they are */
+        const uint32_t at = rx_at();
+        if (all != (pmr171_js8_all != 0)) restart();
+        else if (at != rx_was && all) { js8_drop(J); forget(); gen++; }   /* what was heard on the old dial goes, read or not */
+        rx_was = at;
+        if (!J) return;
+    }
     js8_set_offset(J, off + drift);
     diag_tick();
     t_now = (int64_t)now + off + drift;
@@ -307,15 +393,19 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
 #ifndef PMR171_RX_ONLY
     if (tx) tx_ms = now;
 #endif
-    if (list_pending) push_list();                  /* one push a pass: the list, then the messages */
+    unsigned s = sub;                               /* one push a pass: the lists, the chosen speed's first, then the messages */
+    for (unsigned i = 0; i < 4u && !list_pending[s]; i++) s = i;
+    if (list_pending[s]) push_list(s);
     else if (qn) push_msg();
     if (!tx && (js8_poll(J, (int64_t)now, NULL) & JS8_EV_DECODE)) busy = true;
     struct js8_msg m;
-    if (busy) late = false;                         /* the next slot's frames come: it asks again at its end */
-    while (late && !tx && js8_join_kept(&join, late_slot, &m)) gave_up(&m, (int64_t)now + off);   /* the inbox first, whatever the links take */
-    while (late && !tx && qn < JS8_QMSG) {          /* as many as there is room for: a pass sends one */
-        late = js8_join_late(&join, late_slot, &m);
-        if (late) to_links(&m);
+    for (s = 0; s < 4u && !tx; s++) {
+        join.sub = (uint8_t)s;
+        while (late[s] && js8_join_kept(&join, late_slot[s], &m)) gave_up(&m, (int64_t)now + off);   /* the inbox first, whatever the links take */
+        while (late[s] && qn < JS8_QMSG) {          /* as many as there is room for: a pass sends one */
+            late[s] = js8_join_late(&join, late_slot[s], &m);
+            if (late[s]) to_links(&m);
+        }
     }
     if (tx || !busy) return;                        /* no decode slice while TX is on or on its way */
     const uint32_t c0 = DWT->CYCCNT;
@@ -323,7 +413,16 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
     const uint32_t dc = DWT->CYCCNT - c0;
     if (dc > slice_max) slice_max = dc;
     if (r != JS8_DECODE_MORE) busy = false;
-    if (!busy && r < 0) { nread = 0; return; }
+    if (!busy && r < 0) { nread = 0; dec_cyc = 0; return; }
+    s = js8_list_sub(J) & 3u;                       /* the speed this decode is of */
+    if (dc > sub_slice[s]) sub_slice[s] = dc;
+    dec_cyc = dec_cyc + dc < dec_cyc ? UINT32_MAX : dec_cyc + dc;
+    if (!busy) {
+        if (dec_cyc > sub_dec[s]) sub_dec[s] = dec_cyc;
+        dec_cyc = 0;
+    }
+    join.sub = (uint8_t)s;
+    late[s] = false;                                /* this slot's frames come: it asks again at its end */
     int n;
     const struct js8_rx *l = js8_list(J, &n);
     /* each frame as it is found: the searches after the first go on for a while, and an answer has a slot to catch */
@@ -346,7 +445,7 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         char reply[JS8_TEXT_LEN];
         const int ar = heard(&m, (int64_t)now + off, reply, sizeof reply);
 #ifndef PMR171_RX_ONLY
-        if (ar == 1 && reply[0] && reply_due(l[nread].slot, now) && heard_reply(m.from, reply, now)) ar_slot = l[nread].slot;   /* one a decode */
+        if (ar == 1 && reply[0] && s == sub && reply_due(l[nread].slot, now) && heard_reply(m.from, reply, now)) ar_slot = l[nread].slot;   /* one a decode */
 #else
         (void)ar;
 #endif
@@ -354,14 +453,12 @@ void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx)
         to_links(&m);
     }
     if (busy) return;
-    late = true;                                    /* the next passes tell what this slot gave up on */
-    late_slot = js8_slot_of((enum js8_sub)sub, t_now) - 1;
+    late[s] = true;                                 /* the next passes tell what this slot gave up on */
+    late_slot[s] = s == sub ? js8_slot_of((enum js8_sub)sub, t_now) - 1 : js8_list_slot(J);   /* another speed's may be read a slot late */
     nread = 0;
-    nlist = n;
-    memcpy(list, l, (size_t)n * sizeof *l);
-    memcpy(by, by_next, sizeof by);
-    gen++;
-    list_pending = true;
+    list_slot[s] = js8_list_slot(J);
+    view(s, l, n);
+    list_pending[s] = s == sub || n > 0;            /* the app of test.16 starts its joining anew at a list of another speed */
 }
 
 const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *g)
@@ -470,11 +567,11 @@ static void station(char *call, char *grid)
     if (Pmr171Gps_Grid(p, 4) == 4) { memcpy(grid, p, 4); grid[4] = 0; }
 }
 
-/* sideband-free: either sideband, the digital source; a run keeps the sideband it started on */
+/* sideband-free: either sideband; a run keeps the sideband it started on */
 static bool run_lsb;
-static bool usb_dig(void)
+static bool ssb_now(void)
 {
-    return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB) && ts.tx_audio_source == TX_AUDIO_DIG;
+    return J && (ts.dmod_mode == DEMOD_USB || ts.dmod_mode == DEMOD_LSB);
 }
 
 /* TX on, or a key-up waiting, whoever asked: a message started now is built once TX is off (js8_run_start) */
@@ -499,7 +596,11 @@ int Pmr171Js8_Send(int port, uint8_t action, uint16_t value, const uint8_t *t, u
     }
     if (action > OPROTO_JS8_CQ) return OPE_BAD_VALUE;
     if (Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_JS8)) return OPE_TX_REFUSED;   /* Crypt on: JS8 isn't sealed */
-    if (!usb_dig()) return OPE_TX_REFUSED;
+    if (!ssb_now()) return OPE_TX_REFUSED;
+    if (Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) {   /* fix-333-13: with XIT */
+        Pmr171TxRefuse_Note(TXR_VU_MODE);   /* fix-333-11 (review-333-4 L2): the chain's 70 before a run starts, as FT8 */
+        return OPE_TX_REFUSED;
+    }
     char text[JS8_TEXT_LEN], call[12], grid[5];
     const bool cut = panel && !RUN.autoreply && RUN.run != JS8R_IDLE;
     if (js8_from_utf8(t, n, text, sizeof text) < 0) return OPE_BAD_VALUE;
@@ -530,7 +631,7 @@ const char *Pmr171Js8_PanelSend(uint8_t how, const char *text, uint16_t hz)
     station(call, grid);
     if (!js8_run_call_ok(call)) return "No callsign: Settings, FT8 station";
     if (RUN.run != JS8R_IDLE || keyed_now()) return "Not while sending";
-    if (!usb_dig()) return "Needs USB or LSB with DIG audio";
+    if (!ssb_now()) return "Needs USB or LSB";
     /* now, not at the slot; the key-up asks each again */
     const txp_result_t p = Pmr171TxPolicy_Check(txp_tx_hz(tx_dial(), Pmr171UiKeys_XitHz()), ts.dmod_mode);
     if (RadioManagement_IsTxDisabled()) return txr_text(p == TXP_REFUSED_TX_LOCK ? TXR_TX_LOCK : TXR_TX_DISABLED);
@@ -638,7 +739,7 @@ static void ar_check(void)
 static bool auto_reply(const char *reply, uint32_t now)   /* true: it started */
 {
     ar_check();
-    if (!auto_bits || RUN.run != JS8R_IDLE || !usb_dig() || !Pmr171Oproto_InControl(auto_port)
+    if (!auto_bits || RUN.run != JS8R_IDLE || !ssb_now() || !Pmr171Oproto_InControl(auto_port)
         || now - op_ms >= (uint32_t)pmr171_ft8_wd * 60000u) return false;
     char call[12], grid[5];
     station(call, grid);
@@ -672,6 +773,7 @@ int Pmr171Js8_TxMsg(struct oproto_msg *m)
 }
 
 bool Pmr171Js8_Keyed(void) { return js8_run_keyed(&RUN); }
+bool Pmr171Js8_Unkeys(void) { return RUN.unkey != 0u; }
 _Bool Pmr171Js8_Sending(void) { return RUN.run != JS8R_IDLE; }
 void Pmr171Js8_TxHz(uint16_t *from_hz, uint16_t *to_hz) { *from_hz = RUN.hz; *to_hz = (uint16_t)(RUN.hz + 250u); }   /* Ultra's eight tones: 220 Hz */
 uint8_t Pmr171Js8_TxAudio(void) { return tx_audio == 2u && tx_done ? 1u : tx_audio; }
@@ -714,7 +816,7 @@ void Pmr171Js8_SendTick(uint32_t now, int64_t off)
 {
     auto_link();
     ar_check();
-    if (RUN.run != JS8R_IDLE && (!usb_dig() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
+    if (RUN.run != JS8R_IDLE && (!ssb_now() || RUN.sub != sub || (ts.dmod_mode == DEMOD_LSB) != run_lsb)) js8_run_stop(&RUN, JS8R_S_MODE);
     const bool was = RUN.run != JS8R_IDLE, own = panel && !RUN.autoreply;
     const uint8_t o = Pmr171Ft8_Others();
     static uint32_t erases;

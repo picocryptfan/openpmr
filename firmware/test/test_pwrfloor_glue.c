@@ -1497,6 +1497,7 @@ static void carrier_w(void)
 /* ---- window-guard: 17 and 12 m, steady carriers out of the half-frequency windows (wattset/drivewin.h) ---- */
 #define HZ_17 18100000u
 #define HZ_12 24940000u
+#define HZ_10 29600000u                                 /* ten-window: 10 m's row is from over 29.0 MHz */
 static int same_f(float a, float b) { return memcmp(&a, &b, sizeof a) == 0; }
 /* the factor a step has with no guard, in the mode now */
 static float plain(uint32_t hz, uint8_t st)
@@ -1641,6 +1642,7 @@ static void window_keyed(void)
     ts.dmod_mode = DEMOD_CW;
 }
 static void move_factor(void);
+static void ten_window(void);
 static void window_guard(void)
 {
     static const uint32_t all[] = { 1850000u, 3700000u, 5360000u, 7100000u, 10120000u, 14200000u, 17900000u, HZ_17, 18200000u,
@@ -1652,6 +1654,8 @@ static void window_guard(void)
     for (unsigned k = 0; k < sizeof pmr171_hfp.row / sizeof pmr171_hfp.row[0]; k++)
         pmr171_hfp.row[k] = 45u;                    /* the bench radio's drive on 17 and 12 m: 0.0099 a step */
     memset(pmr171_hfp.b, 45, sizeof pmr171_hfp.b);
+    pmr171_hfp.row[9] = 40u;                        /* and on 10 m: 0.0088 */
+    memset(pmr171_hfp.b[9], 40, sizeof pmr171_hfp.b[9]);
     pmr171_hfp.row_ok = pmr171_hfp.b_ok = 1u;
     unsigned drives[4] = { 0 };
     pmr171_pwr_w = 0; pmr171_pwr_built = 0; pmr171_watt_w = 0; pmr171_pwr_by = 0;
@@ -1661,7 +1665,7 @@ static void window_guard(void)
     ts.alc_tx_postfilt_gain_var = 4;                /* the TX compressor at 2, the default */
     tuning = false; tones = 0; bias_pct = 0; volts = 12.0f; cap_now = 0; by_if = 1; six20 = 0; xit = 0;
 
-    /* every band, mode and step on both ranges and four variants: only range 1's 17 and 12 m on variant 2 ever change */
+    /* every band, mode and step on both ranges and four variants: only range 1's 17 and 12 m, and 10 m at 29.6, on variant 2 ever change */
     for (unsigned a = 0; a < 4u; a++)
         for (unsigned rg = 0; rg < 2u; rg++)
             for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++)
@@ -1671,7 +1675,7 @@ static void window_guard(void)
                         pmr171_txcal.range = (uint8_t)rg;
                         ts.dmod_mode = modes[m];
                         const float f = plain(all[i], st), g = key_f(all[i], st);
-                        const bool row = a == 2u && rg == 1u && (all[i] == HZ_17 || all[i] == HZ_12);
+                        const bool row = a == 2u && rg == 1u && (all[i] == HZ_17 || all[i] == HZ_12 || all[i] == HZ_10);
                         CHECK(g <= f && (row || same_f(f, g)));
                         drives[a] += f > 0;
                         if (modes[m] == DEMOD_USB || modes[m] == DEMOD_LSB || modes[m] == DEMOD_AM) CHECK(same_f(f, g));
@@ -1683,16 +1687,18 @@ static void window_guard(void)
 
     own_gain(all, sizeof all / sizeof all[0]);
 
-    /* CW: 17 m's steps 9 and 10 at step 8's drive, 12 m's 9; FM and DIGI by their own level */
+    /* CW: 17 m's steps 9 and 10 at step 8's drive, 12 m's 9, 10 m's 13 to 19 at 12's; FM and DIGI by their own level */
     static const struct { uint8_t mode; uint32_t hz; uint8_t lo, hi; } t[] = {
         { DEMOD_CW, HZ_17, 9, 10 }, { DEMOD_CW, HZ_12, 9, 9 }, { DEMOD_FM, HZ_17, 10, 12 }, { DEMOD_FM, HZ_12, 10, 11 },
-        { DEMOD_DIGI, HZ_17, 8, 10 }, { DEMOD_DIGI, HZ_12, 8, 9 } };
+        { DEMOD_DIGI, HZ_17, 8, 10 }, { DEMOD_DIGI, HZ_12, 8, 9 },
+        { DEMOD_CW, HZ_10, 13, 19 }, { DEMOD_FM, HZ_10, 14, 22 }, { DEMOD_DIGI, HZ_10, 12, 19 } };
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++)
         for (uint8_t st = 1; st <= 25u; st++) {
             ts.dmod_mode = t[i].mode;
             const float f = plain(t[i].hz, st), g = key_f(t[i].hz, st), k = wattstab_level(tx_kind());
             const bool in = st >= t[i].lo && st <= t[i].hi;
-            CHECK(in ? g < f && g * k > 0.0791f && g * k < 0.0793f : same_f(f, g));
+            const float e = t[i].hz == HZ_10 ? 0.1056f : 0.0792f;
+            CHECK(in ? g < f && g * k > e - 0.0001f && g * k < e + 0.0001f : same_f(f, g));
             dial = t[i].hz;
             const uint8_t shown = Pmr171EepromCal_WindowStep(st);
             CHECK(in ? shown < st && plain(t[i].hz, shown) <= g + 1e-6f && plain(t[i].hz, (uint8_t)(shown + 1u)) > g : shown == st);
@@ -1793,6 +1799,7 @@ static void window_guard(void)
 
     window_keyed();
     move_factor();
+    ten_window();
     /* watts: 1 W on either band gives the edge's, 0.4 or 0.3 W, and says "0.4W (1)"; 5 W, SSB and range 0 are as before */
     static const uint32_t two[] = { HZ_17, HZ_12 };
     uint16_t dw, asked;
@@ -1824,19 +1831,22 @@ static void window_guard(void)
  * when that is less; never up, a cap held, a window's edge where the kept factor is inside, and 0 where the drive isn't known */
 static void move_factor(void)
 {
-    static const uint32_t hz[] = { 3700000u, 7100000u, 14200000u, HZ_17, 21200000u, HZ_12, 28500000u };
+    static const uint32_t hz[] = { 3700000u, 7100000u, 14200000u, HZ_17, 21200000u, HZ_12, 28500000u, HZ_10 };
     const uint8_t range = pmr171_txcal.range, mode = ts.dmod_mode, rx = ts.txrx_mode;
     const float was = ts.tx_power_factor;
     ts.dmod_mode = DEMOD_CW;
     unsigned kept = 0, lower = 0, edge = 0;
-    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned from = 0; from < 7u; from++) for (unsigned to = 0; to < 7u; to++) for (uint8_t st = 1; st <= 25u; st++) {
+    for (unsigned rg = 0; rg < 2u; rg++) for (unsigned from = 0; from < 8u; from++) for (unsigned to = 0; to < 8u; to++) for (uint8_t st = 1; st <= 25u; st++) {
         pmr171_txcal.range = (uint8_t)rg;
         const float k = key_f(hz[from], st), there = plain(hz[to], st), capped = st > 3u ? plain(hz[to], 3) : there;
         ts.txrx_mode = TRX_MODE_TX;
         ts.tx_power_factor = k;
         const float f = Pmr171EepromCal_MoveFactor(hz[to], st, 0, k), least = there < k ? there : k;
-        const bool in = rg == 1u && ((hz[to] == HZ_17 && least > 0.07925f && least < 0.10885f) || (hz[to] == HZ_12 && least > 0.07925f && least < 0.09895f));
-        CHECK(k > 0.0f && there > 0.0f && f <= k && (in ? f > 0.0791f && f < 0.0793f : same_f(f, least)));
+        const bool in = rg == 1u && ((hz[to] == HZ_17 && least > 0.07925f && least < 0.10885f) || (hz[to] == HZ_12 && least > 0.07925f && least < 0.09895f)
+                                   || (hz[to] == HZ_10 && least > 0.10565f && least < 0.17595f));
+        const float e = hz[to] == HZ_10 ? 0.1056f : 0.0792f;
+        CHECK(k > 0.0f && there > 0.0f && f <= k && (in ? f > e - 0.0001f && f < e + 0.0001f
+                                                : f <= least && least - f < 1e-6f));    /* 10 m's step 9 is 17 m's edge, but for the last bit */
         kept += same_f(f, k); lower += f < k; edge += in;
         const float c = Pmr171EepromCal_MoveFactor(hz[to], st, 3, k);
         CHECK(c <= f && c <= capped + 1e-6f);
@@ -1847,6 +1857,80 @@ static void move_factor(void)
     /* no calibration read: no drive, not the one in use */
     pmr171_txcal.ok = 0; CHECK(same_f(Pmr171EepromCal_MoveFactor(HZ_17, 9, 0, 0.09f), 0.0f)); pmr171_txcal.ok = 1;
     pmr171_txcal.range = range; ts.dmod_mode = mode; ts.txrx_mode = rx; ts.tx_power_factor = was;
+}
+
+/* ten-window: 10 m over 29.0 MHz, a row that starts inside the band: the dial, XIT, a keyed move, the words, FM's two paths, the
+ * outside tuner's carrier and what a save keeps for an older version */
+static void ten_window(void)
+{
+    const float lo = 0.1056f, v0 = volts;
+    const uint8_t mode = ts.dmod_mode;
+    char s[24];
+    uint16_t dw, asked;
+    uint8_t held_by;
+    ts.dmod_mode = DEMOD_CW; ts.txrx_mode = TRX_MODE_RX; xit = 0;
+    /* the edges to the Hz, at every step over 12 and under 20 */
+    for (uint8_t st = 13; st <= 19u; st++) {
+        CHECK(same_f(key_f(28000000u, st), plain(28000000u, st)) && same_f(key_f(29000000u, st), plain(29000000u, st)));
+        CHECK(same_f(key_f(29000001u, st), lo) && same_f(key_f(29150000u, st), lo) && same_f(key_f(29700000u, st), lo));
+        CHECK(same_f(key_f(29999999u, st), lo) && same_f(key_f(30000000u, st), plain(30000000u, st)));
+    }
+    /* by the radio's own power calls: held from the key-up, and no supply gives it back */
+    dial = HZ_10;
+    CHECK(same_f(rm_key(17), lo) && same_f(rm_read(1380, 30), lo) && same_f(rm_read(1500, 30), lo) && same_f(rm_call(17), lo));
+    CHECK(same_f(rm_call(20), plain(HZ_10, 20)) && same_f(rm_call(16), lo) && same_f(rm_call(12), plain(HZ_10, 12)));
+    /* the dial moved in, keyed: the edge; out again: it stays there; the read after a move that wasn't told finds it too */
+    ts.txrx_mode = TRX_MODE_RX; dial = 28500000u;
+    float f = rm_key(17); CHECK(same_f(f, plain(28500000u, 17)));
+    f = Pmr171EepromCal_MoveFactor(29000000u, 17, 0, f); CHECK(same_f(f, plain(28500000u, 17)));
+    CHECK(same_f(Pmr171EepromCal_WindowRead(HZ_10, 17, 0, 1380u, f), lo));
+    f = Pmr171EepromCal_MoveFactor(29000001u, 17, 0, f); CHECK(same_f(f, lo));
+    f = Pmr171EepromCal_MoveFactor(28500000u, 17, 0, f); CHECK(same_f(f, lo));
+    ts.txrx_mode = TRX_MODE_RX;
+    /* the words and the redraw's flag: XIT counted in receive, in the dial already while keyed */
+    volts = 12.0f; pmr171_pwr_w = 100; pmr171_pwr_built = 1;
+    static const struct { uint32_t dial; int32_t xit; bool tx, on; } w[] = {
+        { 28500000u, 0, false, false }, { 29000000u, 0, false, false }, { 29000001u, 0, false, true }, { 28999500u, 600, false, true },
+        { 28999500u, 500, false, false }, { 29000300u, -600, false, false }, { 28999500u, 600, true, false }, { 29000300u, -600, true, true } };
+    for (unsigned i = 0; i < sizeof w / sizeof w[0]; i++) {
+        dial = w[i].dial; xit = w[i].xit; ts.txrx_mode = w[i].tx ? TRX_MODE_TX : TRX_MODE_RX;
+        CHECK(Pmr171EepromCal_WindowOn() == w[i].on);
+        CHECK(Pmr171EepromCal_PwrShow(dial, &dw, &asked) == WATTSET_SHOW_SET && (w[i].on ? dw < 60u && dw > 30u && asked == 100u : dw == 100u && asked == 0u));
+        CHECK((Pmr171EepromCal_WindowStep(16) == 12u) == w[i].on);
+    }
+    ts.txrx_mode = TRX_MODE_RX; xit = 0; dial = HZ_10;
+    static const uint8_t modes[] = { DEMOD_USB, DEMOD_AM };
+    for (unsigned i = 0; i < 2u; i++) { ts.dmod_mode = modes[i]; CHECK(!Pmr171EepromCal_WindowOn() && !strcmp(Pmr171EepromCal_PwrText(s, sizeof s), "10W")); }
+    /* FM by the IF path is held and says so; by the BK4819, on a model that has it, neither its drive nor its 15 W is touched */
+    ts.dmod_mode = DEMOD_FM;
+    CHECK(Pmr171EepromCal_WindowOn() && Pmr171EepromCal_KeyedDw(HZ_10, &held_by) < 60u);
+    by_if = 0; pmr171_pwr_w = 150;
+    CHECK(!Pmr171EepromCal_WindowOn() && Pmr171EepromCal_KeyedDw(HZ_10, &held_by) >= 150u && same_f(key_f(HZ_10, 17), plain(HZ_10, 17)));
+    pmr171_pwr_w = 0; CHECK(same_f(key_f(HZ_10, 17), plain(HZ_10, 17)));
+    by_if = 1; ts.dmod_mode = DEMOD_CW;
+    /* the manual's figures */
+    static const uint16_t set[] = { 40, 50, 60, 80, 100, 120, 150, 200 };
+    for (unsigned v = 0; v < 2u; v++) {
+        volts = v ? 13.8f : 12.0f;
+        pmr171_pwr_built = 1;
+        printf("10 m, 29.6 MHz, %.1f V, CW, set and said:", (double)volts);
+        for (unsigned i = 0; i < sizeof set / sizeof set[0]; i++) {
+            pmr171_pwr_w = set[i];
+            printf(" %u:%s", set[i] / 10u, Pmr171EepromCal_PwrText(s, sizeof s));
+        }
+        pmr171_pwr_w = 200;
+        pmr171_watt_w = 20;
+        const uint16_t out = Pmr171EepromCal_OutGives(HZ_10, TUN_OUT_DW, &held_by);
+        CHECK(out > 30u && out < TUN_OUT_DW);
+        printf("; the outside tuner's carrier %u of %u, held by %u; saved for an older version, step:", out, TUN_OUT_DW, held_by);
+        for (unsigned i = 0; i < sizeof set / sizeof set[0]; i++)
+            printf(" %u", PMR171_POWER_STEPS - Pmr171EepromCal_StoreLevel(0, (uint16_t)(WATTSET_BUILT | set[i])));
+        printf("\n");
+        /* 10 W keeps a step near its own for the other bands, not 10 m's edge */
+        CHECK(PMR171_POWER_STEPS - Pmr171EepromCal_StoreLevel(0, (uint16_t)(WATTSET_BUILT | 100u)) == 11u);
+        pmr171_watt_w = 0;
+    }
+    pmr171_pwr_w = 0; pmr171_pwr_built = 0; volts = v0; ts.dmod_mode = mode;
 }
 
 /* wspr-send-2: a beacon's own power: its row's watts whatever power is set, watts or a step, and the power set after it */

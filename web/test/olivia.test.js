@@ -104,5 +104,5 @@ test('the send box: the echo is what the radio says went out, a drop is "Not sen
   tx.state({ target: 4, queued: 0, room: 0 });                          // out of the mode
   assert.equal(tx.mode, 0);
   assert.match(V.sendError(O.Err.BUSY), /^Busy: a burst is on air .*a PTT is held/);
-  assert.match(V.sendError(O.Err.TX_REFUSED), /digital TX source/);
+  assert.match(V.sendError(O.Err.TX_REFUSED), /USB or LSB, or Crypt.*test\.15 or before/);
 });

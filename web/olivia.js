@@ -95,7 +95,7 @@
       if (!o || !o.connected) return 'Not connected.';
       if (!o.textSend) return 'This radio takes no Olivia text to send.';
       if (!o.control) return 'Ask for control first: sending Olivia transmits.';
-      if (!this.mode) return 'Turn Olivia on (Listen), in USB with the digital TX source, to send.';
+      if (!this.mode) return 'Turn Olivia on (Listen), in USB or LSB, to send.';
       return '';
     }
     // why text is refused now ('' when it isn't)
@@ -105,7 +105,7 @@
   function sendError(code) {
     const E = (root.Oproto || require('./oproto.js')).Err;
     if (code === E.BUSY) return 'Busy: a burst is on air (Olivia takes its text whole), a PTT is held or TX is up for something else, or another link is sending. Wait for receive, then Send.';
-    if (code === E.TX_REFUSED) return 'The radio refused: Olivia is not on in USB with the digital TX source, or TX lock or the TX range stops it here.';
+    if (code === E.TX_REFUSED) return 'The radio refused: Olivia is not on in USB or LSB, or Crypt, TX lock or the TX range stops it here. A radio on test.15 or before also needs "TX audio from" on USB audio.';
     return D.textSendError(code, TARGET);
   }
   const api = { MODE, SOURCE, NOTICE, PAIRS, LABELS, CENTRE, PAIR_DEFAULT, pairName, pairValue, centreOk, find, send, run, Rx,

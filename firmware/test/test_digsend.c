@@ -65,6 +65,7 @@ enum { FREQ_IQ_CONV_MODE_OFF };
 enum { IQ_TRANS_OFF, IQ_TRANS_ON, IQ_TRANS_NUM };
 #define FLAGS1_AM_TX_FILTER_DISABLE 0x08
 #define FLAGS1_SSB_TX_FILTER_DISABLE 0x40
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 #define DRIVE 0.5f                 /* ts.tx_power_factor: any step's; it only scales */
 static struct {
     uint8_t dmod_mode, digital_mode, txrx_mode, tx_audio_source, tx_mic_boost, tx_filter, cw_keyer_mode, stream_tx_audio, fm_subaudible_tone_gen_select;
@@ -112,7 +113,14 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n) { (void)a; (void)n; return 0; }
-int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n) { for (uint16_t k = 0; junk_on && k < n; k++) a[k] = junk; return junk_on; }
+static bool clip_on;                /* pictures(): a tone where a KEYER clip goes in */
+static double clip_ph;
+int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n)
+{
+    for (uint16_t k = 0; clip_on && k < n; k++) { clip_ph += 2 * M_PI * 700 / 48000; a[k] = (float32_t)(8000 * sin(clip_ph)); }
+    for (uint16_t k = 0; junk_on && k < n; k++) a[k] = junk;
+    return clip_on || junk_on;
+}
 #define pow10f(x) powf(10.0f, (x))
 
 /* the generators of RTTY and PSK: a tone at their int16 full scale (rtty.c's and psk.c's own level) */
@@ -308,7 +316,7 @@ uint32_t Pmr171Hell_TxFill(float *out, uint32_t n);
 #include DSND_HELL                 /* pmr171_hell_glue.c */
 static struct sstv_send sv, *sv_t = &sv;
 enum { OPROTO_SSTV_IDLE, OPROTO_SSTV_ARMED, OPROTO_SSTV_SENDING };
-static volatile uint8_t t_state, t_keyed, t_done;
+static volatile uint8_t t_state, t_keyed, t_done, t_next;
 static bool t_live(uint8_t s) { return s == OPROTO_SSTV_ARMED || s == OPROTO_SSTV_SENDING; }
 uint8_t Pmr171Sstv_TxAudio(void);
 uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n);
@@ -368,6 +376,7 @@ static void prepare(int s, bool lsb, uint32_t lead_ms)
     int rc = 0;
     ov_audio = ov_done = js_audio = js_done = tx_audio = tx_done = t_keyed = t_done = 0;
     t_state = OPROTO_SSTV_IDLE;
+    if (pmr171_own_src == TX_SOURCE_PICTURE) pmr171_own_src = 0;
     if (s <= FT4) {
         rc = fx_tx_prepare(&fx, s == FT4 ? FX_FT4 : FX_FT8, "CQ TEST AA00", ft_hz, AUDIO_SAMPLE_RATE, lead_ms);
         fx_tx_sideband(&fx, lsb);
@@ -379,6 +388,7 @@ static void prepare(int s, bool lsb, uint32_t lead_ms)
     } else if (s == SSTV) {
         rc = sstv_tx_init(&sv.tx, robot36(), (float)AUDIO_SAMPLE_RATE, 1.0f, 1.0, picture, NULL) ? 0 : -1;
         t_state = OPROTO_SSTV_SENDING;
+        pmr171_own_src = TX_SOURCE_PICTURE;     /* the key-up that sends it, whatever is picked */
     } else {
         const bool nb = s == NBEMS;
         rc = ol_tx_prepare(&ol, OL_OLIVIA, nb ? 8 : 32, nb ? 500 : 1000, 1500, nb ? form : "CQ TEST DE TEST", 1);
@@ -567,7 +577,7 @@ static void ends(void)
         }
 }
 
-/* a send only ever goes out by the USB audio source: with any other picked since, the mic's or the line's own audio, or
+/* in a key-up that isn't the send's (pmr171_own_src 0), with another source than USB audio picked, the mic's or the line's own audio, or
  * on USB I/Q silence, until the main loop stops the send */
 static void sources(void)
 {
@@ -580,18 +590,88 @@ static void sources(void)
             ts.tx_audio_source = src_n;
             prepare(s, false, 0);
             ov_audio = js_audio = tx_audio = t_state = 0;
+            pmr171_own_src = 0;
             key_up(2, 0);
             run(0, 0);
             memcpy(was, I[0], sizeof was);
             prepare(s, false, 0);
+            pmr171_own_src = 0;
             key_up(2, 0);
             run(0, 0);
             CHECK(!memcmp(was, I[0], sizeof was), "%s, source %u: the send changed what goes out", name[s], src_n);
             CHECK((top_of(0, len) == 0) == (src_n == TX_AUDIO_DIGIQ), "%s, source %u: %.3f", name[s], src_n, top_of(0, len));
         }
+    /* own-source: in the send's own key-up it goes out sample for sample as with USB audio, whatever is picked, though the
+     * microphone, the line in and the computer play; once it has ended, silence; and the voice after it is as before it */
+    static float usb[2][4800], voice[4800];
+    for (int s = 0; s < SENDERS; s++)
+        for (uint8_t src_n = 0; src_n < TX_AUDIO_NUM; src_n++) {
+            ts.tx_audio_source = TX_AUDIO_DIG;
+            prepare(s, false, 0);
+            key_up(2, 0);
+            run(0, 0);
+            memcpy(usb[0], I[0], sizeof usb[0]); memcpy(usb[1], Q[0], sizeof usb[1]);
+            CHECK(top_of(0, len) > 0.5, "%s with USB audio: %.3f", name[s], top_of(0, len));
+            ts.tx_audio_source = src_n;
+            ov_audio = js_audio = tx_audio = t_state = t_keyed = 0;
+            pmr171_own_src = 0;
+            key_up(2, 0);
+            run(0, 0);
+            memcpy(voice, I[0], sizeof voice);
+            pmr171_own_src = 1;
+            prepare(s, false, 0);
+            key_up(2, 0);
+            run(0, 0);
+            CHECK(!memcmp(usb[0], I[0], sizeof usb[0]) && !memcmp(usb[1], Q[0], sizeof usb[1]), "%s, an own key-up, source %u: %.3f, not as with USB audio", name[s], src_n, top_of(0, len));
+            ov_audio = js_audio = tx_audio = t_state = t_keyed = 0;
+            key_up(2, 0);
+            run(0, 0);
+            CHECK(src_n == TX_AUDIO_DIG || top_of(0, len) == 0, "%s ended, its key-up held, source %u: %.3f goes out", name[s], src_n, top_of(0, len));
+            pmr171_own_src = 0;
+            key_up(2, 0);
+            run(0, 0);
+            CHECK(!memcmp(voice, I[0], sizeof voice), "the voice after %s, source %u: changed", name[s], src_n);
+        }
     ts.tx_audio_source = TX_AUDIO_DIG;
     prepare(FT8, false, 0);
     ov_audio = js_audio = tx_audio = t_state = 0;
+}
+
+/* own-source: a key-up that isn't the picture's goes out sample for sample as with none there, whatever is picked: an over a
+ * picture was armed in, the computer's I and Q too, and a KEYER clip's. The picture isn't used up: it waits for the next key-up */
+static void pictures(void)
+{
+    static float was[2][4800];
+    ts.dmod_mode = DEMOD_USB;
+    len = 4800;
+    for (int i = 0; i < MAXN; i++) src[i] = (float)sin(2 * M_PI * 1000 * i / 48000);
+    for (int clip = 0; clip < 2; clip++)
+        for (uint8_t from = 0; from < TX_AUDIO_NUM; from++) {
+            if (clip && from == TX_AUDIO_DIGIQ) continue;       /* the keyer refuses there */
+            ts.tx_audio_source = from;
+            unsigned calls = 0;
+            for (int pic = 0; pic < 2; pic++) {
+                silent();
+                if (pic) { prepare(SSTV, false, 0); t_state = OPROTO_SSTV_ARMED; }
+                pmr171_own_src = 0;
+                clip_on = clip; clip_ph = 0; voiced = 0;
+                key_up(2, 0);
+                run(1, 0);
+                if (!pic) {
+                    memcpy(was[0], I[1], sizeof was[0]); memcpy(was[1], Q[1], sizeof was[1]);
+                    calls = voiced;
+                    double t = 0;
+                    for (int i = 2400; i < len; i++) t = fmax(t, hypot(I[1][i], Q[1][i]));
+                    CHECK(t > 0.1, "%s, source %u: %.3f goes out", clip ? "a clip" : "an over", from, t);
+                } else {
+                    CHECK(!memcmp(was[0], I[1], sizeof was[0]) && !memcmp(was[1], Q[1], sizeof was[1]) && voiced == calls, "%s, source %u: a picture armed in it changed what goes out", clip ? "a clip" : "an over", from);
+                    CHECK(!t_keyed && t_state == OPROTO_SSTV_ARMED, "%s, source %u: the picture was used up", clip ? "a clip" : "an over", from);
+                }
+            }
+        }
+    clip_on = false;
+    silent();
+    ts.tx_audio_source = TX_AUDIO_DIG;
 }
 
 /* window-guard: the level each send has against CW's is what wattset/drivewin.c says it is, so that its window on 17 and 12 m
@@ -1128,6 +1208,7 @@ int main(int argc, char **argv)
     if (part != 4) {
         ends();
         sources();
+        pictures();
         others();
         tunes();
         beacon();
