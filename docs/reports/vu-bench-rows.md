@@ -112,6 +112,41 @@ Nothing has measured the reflected detector on V/UHF. The image reads it at the 
 
 **The false SWR** of row 2 is mended here, by the same change as on the branch `vu-drive` (910bada6e), put in by hand. The rest of both detectors comes off first, and a reflected count of 66 or less reads as none. Leave the SWR trip on. If "VSWR-HIGH" still ends a key-up into the good load, read words 46 to 48. Forward under about 1000 mW with a reflected count just over 66 can be the detector's noise: at that little power a few counts make a high SWR. Write it down and go on only once we have looked. A reflected count well over 66 is not that: check the load.
 
+## Rows 17 to 23: the IF path and 0x36's bias byte (26 Dec 2026)
+**Not to be run yet.** They need a new image, from branch `vu-superhet`, which isn't built, and a TX review of it. Write here before the first key-up: commit ______, sha256 ______, `pmr171_vub_if` at ______, `pmr171_vub_knobs` at ______, `pmr171_txlast` at ______. All from that image's own ELF. Everything above holds for it too: the load, the list before a key-up, the refusals, the 1 s and 3 s limits, the 30 s, a yes to each key-up. Why, and what each knob does: `vu-superhet.md`.
+
+Two new 32-bit words in `pmr171_vub_if`, in the same DTCM range as the knobs. Write each with one 32-bit write, in receive. They are taken once, at the start of a key-up, and go back to rest at a restart. The low half is the number; the high half is the same number with every bit turned over.
+
+| Word | At a start | The number |
+|---|---|---|
+| +0 `path` | `0x00FFFF00` | low byte: 0 the BK4819's own FM, 1 the IF path. High byte: 0x36's bias byte, FF what the stock writes |
+| +4 `iq` | `0xFFFF0000` | the I/Q factor in ten-thousandths: 100 at most on 2 m, 4000 on 70 cm, the highest the stock was read at |
+
+- For another number N: `printf '0x%08X\n' $(( (65535 - N) * 65536 + N ))`.
+- A half-written or wrong word, a factor over the band's most, a factor with path 0, or path 1 with `pa_level` or `gain` not FF: refused with 42, nothing keyed. **So put `gain` back to FF after the check with `gain` 08.**
+- `ch2_pct` and `ch1_shift` still work on both paths. Leave them at rest here.
+- After each key-up read **55** words from `pmr171_txlast`. On the IF path word 52 reads EE6402EE: `pa_level` and `gain` aren't used there. **Word 53 is the proof of the row:** path in its lowest byte, the bias byte next, the factor's number in the high half, so IF, stock bias and factor 1 read 0001FF01. Word 54 is the highest factor the sound was scaled by, in millionths: 100 times the number. Less than that means the I/Q balance or a power limit lowered it: write it down. If word 53 isn't the row's, stop.
+- Keyed, but DOR1 and DOR2 both 0 and no RF: the image's own guard found the factor not set by this key-up's word. Write it down and stop.
+
+**The analyzer's look**, wherever a row asks for it: 1 MHz to 1 GHz, max hold. If one sweep takes longer than the RF lasts, keep the hold over more key-ups, 30 s apart. Write down in dBm: the dial's frequency; the oscillator, at the dial + the TX IF; the image, at the dial + twice the TX IF; the second and third harmonic of the dial; and any other line over the floor. The TX IF is this unit's own: it's in the group, not here.
+
+**On every row, stop at:** 6 W by the analyzer; a harmonic more than 3 dB over the stock's, in dBm; the oscillator, the image or any other line above -20 dBc once the dial's carrier is over 0.5 W; anything in the list "Stop" at the end. The -20 dBc is this sheet's own choice for a bench into a load, not a limit from a standard. Watt protection acts only about 0.65 s in, and on 2 m can't end anything under about 9.4 W before the 1 s does.
+
+Restart before each row, do the check with `gain` 08, put `gain` back to FF, then write the row's words and read them back. Keyed by the IF, an expander bit (expander 0, bit 2) stays high until a restart.
+
+A first look that needs no new image, if the stock is on the radio: FM with the 5 kHz deviation, 146.520, at power settings 1, 5, 10 and 20, with the analyzer's look at each. It is the stock's own FM by this path, so it gives the watts and the lines ours should be held against.
+
+17. **No RF.** 146.520, `path` `0x00FEFF02`: refused with 42. Then `path` `0x00FEFF01` with `iq` `0xFF9A0065` (101): refused with 42. Pass: both, and nothing on the analyzer. Stop if either keys.
+18. **2 m by the IF path, factor 0.** 146.520, `path` `0x00FEFF01`, `iq` `0xFFFF0000`, 1 s, with the analyzer's look. The screen says "PA TX Power Factor is 0": expected here. Pass: every line under +20 dBm (0.1 W), and word 53 is 0000FF01. Stop if any is over: the oscillator then reaches the PA, and the factor doesn't go up.
+19. **70 cm the same,** 446.000, with the look. Same pass and stop.
+20. **2 m, the factor up.** Only if 18 passed. 146.520, `path` `0x00FEFF01`, `iq` in this order: 1 (`0xFFFE0001`), 2 (`0xFFFD0002`), 4 (`0xFFFB0004`), 8 (`0xFFF70008`), 16 (`0xFFEF0010`), 32 (`0xFFDF0020`), 64 (`0xFFBF0040`), 100 (`0xFF9B0064`). The stock was read from 5 to 100 there. Pass: the watts rise with the number, and one of them gives a clean carrier under 6 W: then the factor is 2 m's power control.
+    - Twice the factor should be about four times the watts. If a step gave more than four times, or the carrier is over 1.5 W, go up by a quarter of the number at most from there. Over 3.8 W, don't go up again.
+    - The analyzer's look at the first number with a carrier, at the first over 1 W and at the last.
+    - No carrier at 100: write it down. Then the factor isn't enough at these DACs.
+21. **70 cm, the factor up.** Only if 19 passed. 446.000, the same way: 40 (`0xFFD70028`), 80 (`0xFFAF0050`), 160 (`0xFF5F00A0`), 320 (`0xFEBF0140`), 640 (`0xFD7F0280`), 1280 (`0xFAFF0500`), 2560 (`0xF5FF0A00`), 4000 (`0xF05F0FA0`). The stock was read from 200 to 4000 there. Pass, steps, looks and stop as in row 20.
+22. **The bias byte on 70 cm,** the BK4819's own FM at rest, which gave 2.18 W (row 1). 446.000, `iq` `0xFFFF0000`, `path` for bias 00 `0xFFFF0000`, 40 `0xBFFF4000`, 80 `0x7FFF8000`, C0 `0x3FFFC000`, FF `0x00FFFF00`. The look at 00 and at FF. Pass: never more than 0.2 W over row 1's, and word 53 is 0000 with the bias byte and 00 (bias 40: 00004000). Watts that follow the byte: the pin is wired to something. Watts that stay the same at all five: on 70 cm it isn't, or the PA doesn't need it.
+23. **The bias byte on 2 m,** the BK4819's own FM. 146.520, the same words, 00 first, then 40, 80 and C0, `gain` at rest. **At FF it gave 10 to 11 W (row 2), so FF isn't run, and 00 may give as much.** Pass: under 6 W, rising with the byte: it is a control. Stop at the first at 6 W or more; if that's 00, the byte isn't one.
+
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.
 16. The SWR trip and the TX timer, each made to act. Row 13's pad with the trip at 2 is the plan for the first.
