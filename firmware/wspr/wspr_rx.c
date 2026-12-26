@@ -8,6 +8,7 @@
 #include <math.h>
 #include <string.h>
 #include "wspr.h"
+#include "bank2.h"   /* BANK2_CODE: the decode, a slice a main-loop pass and in receive only (Pmr171Wspr_Run) */
 
 #define PI_F    3.14159265358979f
 #define NFFT    512
@@ -179,7 +180,7 @@ static void dbuild(struct wspr_rx *r, struct dec *d, float f0, float drift, int 
  * bend (Hz, curve) and lag (samples from the window's start), on the blocks, built again when lag is off
  * their offset. z, when given, gets each symbol's four tones, complex, turned so that a
  * steady signal keeps its phase from one symbol to the next. */
-static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float drift, float bend, int lag, float *z)
+BANK2_CODE static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float drift, float bend, int lag, float *z)
 {
     __typeof__(r->q) *q = &r->q;
     if (q->dof != dof(lag)) dbuild(r, d, f0, drift, lag);
