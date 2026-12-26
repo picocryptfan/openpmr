@@ -37,7 +37,7 @@ A second row the readings would nearly allow: 28.0 to 29.0 MHz, steps 13 to 15, 
 
 ## Built
 - 7c3c2b8dc: the row (`firmware/wattset/drivewin.c`), the BK4819's FM left out, XIT and the redraw, the key-up's frequency in `RadioManagement_SetBandPowerFactor`. a0718fef5: one more test rule. 48708fe96: known issues 4 and 33, the manual, the changelog.
-- By the watts table, CW at 29.6 MHz: 5 to 12 W set gives 4.8 W at 12.0 V ("4.8W (10)"), 5 to 15 W gives 5 W at 13.8 V, 20 W gives the band's most. The table was made lower in the band: at 29.000 step 12 read 3.8 W, so the screen can say up to about 1 W too much there.
+- By the watts table, CW at 29.6 MHz: 5 to 12 W set gives 4.8 W at 12.0 V ("4.8W (10)"), 5 to 15 W gives 5 W at 13.8 V, 20 W gives the band's most. At 29.000 step 12 read 3.8 W, so the screen can say about 1 W too much there. The table's own 10 m frequency isn't in `tools/watts/readings.txt`.
 - The outside tuner's carrier goes out at about 5 W in the stretch instead of 7 W ("Tune at about 5 W").
 - **Default I chose:** the step kept beside the watts for test.14 and test.15 isn't cut by this row. It would be step 10 for 10, 12 and 15 W on every band (now 11, 12, 14). Those builds start with TX on 10 m off, and never send more than the watts set. In the stretch they, and test.16, have no guard: known issues 33 says so.
 
@@ -52,7 +52,9 @@ Each in a scratch copy of 48708fe96; the test ran and failed (exit 1):
 - `test_drivewin`: 29.7 MHz has a row now, 29.0 and 29.700001 have none. `test_pwrfloor_glue`: 29.6 MHz is one of the frequencies that change; the made-up 10 m drive is the bench radio's; `move_factor` allows 1e-6 where 10 m's step 9 is 17 m's edge but for the last bit.
 
 ## Tests
-@TESTS@
+On 48708fe96: 42 programs that use the changed files, 0 failed. Among them `test_drivewin` 3,177,139 checks, `test_pwrfloor_glue` 1,844,636, `test_pwrcap_glue` 1,227,812, `test_digsend` 4,775, `test_ambench` 1,400, `test_pwrwords` 60. No full host suite. The ARM syntax check since 748c18e67: 22 files, 0 errors, in each of the normal, developer and receive-only builds.
+
+Out of date before this, not changed: the manual (05, "The radio's own tuner, the outside tuner's carrier ...") says that carrier keeps its own step. Since it runs in watts the guard holds it as a CW key-up.
 
 ## Bench rows for @aramder (a dummy load, each part with your own yes)
 CW, 3 s, 30 s apart, range 1, on a build without this row (test.16). Read half the frequency, and the worst line from 4 to 32 MHz.
