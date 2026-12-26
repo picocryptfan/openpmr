@@ -22,6 +22,9 @@ static int store_writes;
 static UNUSED uint16_t ConfigStorage_ReadVariable(uint16_t a, uint16_t *v) { *v = store[a]; return 0; }
 static UNUSED uint16_t ConfigStorage_WriteVariable(uint16_t a, uint16_t v) { store[a] = v; store_writes++; return 0; }
 
+/* later-store: ui_configuration.c's read (tested in test_save_result): slot 490 holds a value kept for a later version, 0 runs */
+static UNUSED uint16_t UiConfiguration_ReadInUse(uint16_t a, uint16_t *v) { *v = a == 490 ? 0 : store[a]; return 0; }
+
 #define FT_SIZE 0x1925
 static uint8_t ft_table[FT_SIZE + 1];
 static bool CatDriver_Ft817_EEPROM_Read(uint16_t a, uint8_t *d) { if (a > FT_SIZE) return false; *d = ft_table[a]; return true; }
@@ -72,6 +75,8 @@ int main(void)
     store[178] = 103;   /* ft817-supply: a refused voltmeter calibration: NACK, kept, and the read still gives it */
     CHECK(run(FT817_EEPROM_WRITE, 0x80, 178, 0xC8, 0x00) == 1 && resp[0] == 0xFF && glue_slot == 178 && glue_value == 200);
     CHECK(run(FT817_EEPROM_READ, 0x80, 178, 0, 0) == 2 && resp[0] == 103 && resp[1] == 0 && glue_calls == 0);
+    store[490] = 77;    /* later-store: the value in use, not the one kept */
+    CHECK(run(FT817_EEPROM_READ, 0x81, 490 & 0xFF, 0, 0) == 2 && resp[0] == 0 && resp[1] == 0 && store[490] == 77);
     cat_driver.cat_ptt_active = true;   /* the FT-817 driver's own PTT reaches the glue's keyed rule */
     CHECK(run(FT817_EEPROM_WRITE, 0x80, 169, 0x00, 0x00) == 1 && resp[0] == 0xFF && glue_ptt == 1 && store_writes == 0);
     cat_driver.cat_ptt_active = false;

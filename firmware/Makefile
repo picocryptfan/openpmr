@@ -161,6 +161,7 @@ OLD_b11 = $(B11)
 OLD_t13 = $(shell git rev-parse -q --verify v1.0-beta1-test.13^{commit} 2>/dev/null)
 OLD_t14 = $(shell git rev-parse -q --verify v1.0-beta1-test.14^{commit} 2>/dev/null)
 OLD_t15 = $(shell git rev-parse -q --verify v1.0-beta1-test.15^{commit} 2>/dev/null)
+OLD_t16 = $(shell git rev-parse -q --verify v1.0-beta1-test.16^{commit} 2>/dev/null)
 OLD_H_t13 = $(OLD_t14)
 # count-freeze: with NEED_TAGS=1 (tools/merge-check.sh) a missing tag of test.14 or test.15 fails the step-back tests; else they are skipped
 NO_TAG = @echo "$(1): $(if $(NEED_TAGS),FAILED,skipped), the tag v1.0-beta1-test.$(2) is not in this clone"$(if $(NEED_TAGS),; exit 1)
@@ -1203,7 +1204,7 @@ build/test_save_result: mainview/mainview.c $(SR_MAIN) test/test_save_result.c t
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk -f test/glue_cut.awk -v re='^int mv_cfg_has_record[(]' mainview/mainview.c > build/sr_load.c
-	awk -f test/glue_cut.awk -v re='^(static )?(void|bool|int32_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]' $(SR_CFG) >> build/sr_load.c
+	awk -f test/glue_cut.awk -v re='^(static )?(void|bool|int32_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]|^(static uint16_t in_use|uint16_t UiConfiguration_ReadInUse)[(]' $(SR_CFG) >> build/sr_load.c
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
 	awk -f test/glue_cut.awk -v re='^(static )?(bool|void) UiDriver_(TellNotSaved|SaveConfiguration|SaveForRestart|PowerDownCleanup)[(]' $(SR_UI) > build/sr_off.c
 	awk '/^bool RadioManagement_TxStale\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
@@ -1220,10 +1221,13 @@ build/stepb_here: test/test_stepback.c test/step_back.sh test/glue_cut.awk test/
 	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh here "" $@ $(STEPB_SRC) $(sort $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC))
 build/stepb_t14 build/stepb_t15: build/stepb_%: test/test_stepback.c test/step_back.sh test/glue_cut.awk Makefile | build
 	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh $* $(OLD_$*) $@ $(STEPB_SRC)
-run-stepback: build/stepb_here $(if $(OLD_t14),build/stepb_t14) $(if $(OLD_t15),build/stepb_t15)
+build/stepb_t16: test/test_stepback.c test/step_back.sh test/glue_cut.awk Makefile | build
+	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh t16 $(OLD_t16) $@ $(STEPB_SRC) $(sort $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC))
+run-stepback: build/stepb_here $(if $(OLD_t14),build/stepb_t14) $(if $(OLD_t15),build/stepb_t15) $(if $(OLD_t16),build/stepb_t16)
 	./build/stepb_here
 	$(if $(OLD_t14),./build/stepb_here write | ./build/stepb_t14,$(call NO_TAG,step back,14))
 	$(if $(OLD_t15),./build/stepb_here write | ./build/stepb_t15,$(call NO_TAG,step back,15))
+	$(if $(OLD_t16),./build/stepb_here write | ./build/stepb_t16,$(call NO_TAG,step back,16))
 test: run-stepback
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
@@ -1548,7 +1552,7 @@ build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*
 # review-362 M2: the real save under RESTART's; SAVE_FAILS_END takes #362's save_put with it, once merged
 UICFG_SRC ?= $(dir $(UIDRV_SRC))ui_configuration.c
 build/test_restart_save: test/test_restart_save.c test/glue_cut.awk $(UIDRV_SRC) $(UICFG_SRC) | build
-	awk -f test/glue_cut.awk -v re='^(static uint16_t (UiWriteSettingEEPROM_(UInt16|UInt8x2|UInt32|Filter)|UiWriteSettingsBandMode)[(]|#define SAVE_FAILS_END|(static bool|uint16_t) UiConfiguration_WriteConfigEntries[(]|uint16_t UiConfiguration_SaveEepromValues[(])' $(UICFG_SRC) > build/rsave_cfg.c
+	awk -f test/glue_cut.awk -v re='^(static uint16_t (UiWriteSettingEEPROM_(UInt16|UInt8x2|UInt32|Filter)(_Kept)?|UiWriteSettingsBandMode)[(]|static bool store_all,|#define SAVE_FAILS_END|(static bool|uint16_t) UiConfiguration_WriteConfigEntries[(]|uint16_t UiConfiguration_SaveEepromValues[(])' $(UICFG_SRC) > build/rsave_cfg.c
 	awk -f test/glue_cut.awk -v re='^(static bool UiDriver_SaveConfiguration|bool UiDriver_SaveFor(Reset|Restart))[(]' $(UIDRV_SRC) > build/rsave_ui.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DCFGSAVE='"$(abspath build/rsave_cfg.c)"' -DUISAVE='"$(abspath build/rsave_ui.c)"' test/test_restart_save.c -o $@
 

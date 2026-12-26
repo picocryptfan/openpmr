@@ -48,6 +48,14 @@ enum { VFO_A, VFO_B };
 #define EEPROM_TX_AUDIO_COMPRESS 903
 #define EEPROM_PMR171_COMP_OFF 904
 #define EEPROM_NUMBER_OF_ENTRIES 407
+/* later-store: the power's own, never kept, not in this table either; and the limits of what is saved outside the table */
+#define EEPROM_TX_POWER_LEVEL 905
+#define EEPROM_TUNE_POWER_LEVEL 906
+#define EEPROM_PMR171_PWR_STEPS 907
+#define EEPROM_PMR171_PWR_W 908
+#define EEPROM_PMR171_LOW_POWER 909
+enum { DEMOD_LSB = 0, DEMOD_MAX_MODE = 200, DigitalMode_None = 0, DigitalMode_Num_Modes = 201, BAND_MODE_80 = 0, AUDIO_FILTER_PATH_NUM = 60000, XVERTER_OFFSET_MAX = 1019999999 };
+static uint8_t UiBandMode_Default(uint8_t i) { return i == 2u ? 3u : DEMOD_LSB; }
 #define TX_AUDIO_DIGIQ 4
 #define TX_AUDIO_COMPRESSION_MIN (-1)
 #define ID_REGION 433
@@ -69,11 +77,17 @@ static uint16_t s_u16, s_x2, s_last, pmr171_pwr_store;
 static int16_t s_i16;
 static uint32_t s_u32;
 static int32_t s_i32, s_wide;
+static uint16_t k_x2, k_flags;           /* later-store: rows with narrow ranges */
+static int16_t k_i16;
+static int32_t k_i32;
+static uint32_t k_u32;
 static const ConfigEntryDescriptor ConfigEntryInfo[] =
 {
     { ConfigEntry_UInt8, 100, &s_u8, 7, 0, 200 }, { ConfigEntry_UInt16, 101, &s_u16, 8, 0, 50000 }, { ConfigEntry_UInt32_16, 102, &s_u32, 9, 0, 0xFFFF },
     { ConfigEntry_Int32_16, 103, &s_i32, 0, -32768, 32767 }, { ConfigEntry_Int16, 104, &s_i16, 0, -32768, 32767 }, { ConfigEntry_UInt8x2, 105, &s_x2, 0, 0, 0xFFFF },
     { ConfigEntry_Int32, 106, &s_wide, 0, 0, 0xFFFF }, { ConfigEntry_UInt8, ID_REGION, &region, 0, 0, 5 }, { ConfigEntry_UInt16, ID_LAST, &s_last, 0, 0, 0xFFFF },
+    { ConfigEntry_UInt8x2, 108, &k_x2, 0x0203, 0x0101, 0x0505 }, { ConfigEntry_Int16, 109, &k_i16, 1, -5, 5 }, { ConfigEntry_Int32_16, 110, &k_i32, -3, -20, 20 },
+    { ConfigEntry_UInt32_16, 111, &k_u32, 800, 100, 5000 }, { ConfigEntry_UInt16, 112, &k_flags, 0, 0, 0xFF }, { ConfigEntry_UInt16, 112, &k_flags, 9, 0, 0xFFFF },
     { ConfigEntry_Stop, 0, NULL, 0, 0, 0 },
 };
 static uint32_t now_ms;
@@ -227,6 +241,7 @@ static void fill_free(uint32_t free)     /* saves of one value until at most `fr
 static bool sr_region_is(uint16_t want) { uint16_t v = 0xFFFF; return Flash_ReadVariable(ID_REGION, &v) == 0 && v == want; }
 static void sr_run(uint32_t ms) { for (uint32_t t = 0; t < ms; t += 500u) { now_ms += 500u; UiDriver_AutoSave(); } }
 
+static uint16_t sr_raw(uint16_t id) { uint16_t v = 0; return Flash_ReadVariable(id, &v) == 0 ? v : 0xDEAD; }
 /* world-lows: going back to this version from a later one: a count above its own keeps the settings, the later one's entries
  * are left alone, and its values out of this version's range load their defaults */
 static void case_newer_store(void)
@@ -253,11 +268,93 @@ static void case_newer_store(void)
         CHECK(s_u16 == (rec ? 3u : 8u) && s_u32 == (rec ? 3u : 9u) && s_x2 == (rec ? 3u : 0u) && s_last == (rec ? 3u : 0u));
         CHECK(s_i16 == (rec ? 3 : 0) && s_i32 == (rec ? 3 : 0) && s_wide == (rec ? 0x30003 : 0));
         CHECK(region == 0 && s_u8 == 7);
+        store_all = store_all_vfo = !rec;                    /* as UiConfiguration_LoadEepromValues sets them (test_stepback) */
         CHECK(UiConfiguration_SaveEepromValues() == 0);
+        CHECK(sr_raw(ID_REGION) == (rec ? 6u : 0u) && sr_raw(100) == (rec ? 300u : 7u));   /* later-store: kept, or every value written */
         for (uint16_t k = 0; k < 3u; k++) { uint16_t v = 0; CHECK(Flash_ReadVariable((uint16_t)(OWN + k), &v) == 0 && v == 0x5A00u + k); }
     }
     ts.configstore_in_use = CONFIGSTORE_IN_USE_ERROR;
     CHECK(Flash_UpdateVariable(EEPROM_NUMBER_OF_ENTRIES, OWN) == HAL_OK && !UiConfiguration_HasRecord());
+}
+/* later-store: a value out of this version's range loads the default, and the stored one stays through every way a save is
+ * made until the user changes that setting. CAT's read of the store gives the value in use */
+static void row_set(uint16_t id, uint16_t v)
+{
+    for (unsigned i = 0; ConfigEntryInfo[i].typeId != ConfigEntry_Stop; i++) if (ConfigEntryInfo[i].id == id)
+        switch (ConfigEntryInfo[i].typeId)
+        {
+        case ConfigEntry_UInt8:    *(volatile uint8_t*)ConfigEntryInfo[i].val_ptr = (uint8_t)v; break;
+        case ConfigEntry_UInt32_16: *(volatile uint32_t*)ConfigEntryInfo[i].val_ptr = v; break;
+        case ConfigEntry_Int32_16: *(volatile int32_t*)ConfigEntryInfo[i].val_ptr = (int16_t)v; break;
+        default:                   *(volatile uint16_t*)ConfigEntryInfo[i].val_ptr = v; break;
+        }
+}
+static uint16_t in_use_now(uint16_t id) { uint16_t v = 0; return UiConfiguration_ReadInUse(id, &v) == 0 ? v : 0xDEAD; }
+static void kept_through_saves(uint16_t id, uint16_t out)
+{
+    static uint16_t n;
+    CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(id) == out);
+    s_last = ++n; sr_run(20000);                              /* another setting changed: the autosave */
+    CHECK(sr_raw(ID_LAST) == n && sr_raw(id) == out);
+    s_last = ++n; UiDriver_PowerDownCleanup(true); ts.powering_down = 0;
+    CHECK(sr_raw(ID_LAST) == n && sr_raw(id) == out);
+    s_last = ++n; UiDriver_SaveForRestart();
+    CHECK(sr_raw(ID_LAST) == n && sr_raw(id) == out);
+    CHECK(UiDriver_AutoSaveCount() == 0 && Pmr171Flash_SaveTurns(UiDriver_AutoSaveCount) == 0);
+    Pmr171Flash_CountBegin(); (void)UiDriver_AutoSaveCount(); CHECK(Pmr171Flash_CountEnd() == 0);   /* and never counted as due */
+}
+static void case_keep_unknown(void)
+{
+    static const struct { uint16_t id, out, use, other; } k[] = {
+        { 100, 300, 7, 9 }, { 101, 60000, 8, 9 }, { 108, 0x0904, 0x0204, 0x0404 }, { 108, 0x0309, 0x0303, 0x0302 }, { 109, 0xFFF7, 1, 2 }, { 109, 6, 1, 0xFFFB },
+        { 110, 500, 0xFFFD, 4 }, { 110, 0xFFEB, 0xFFFD, 20 }, { 111, 6000, 800, 900 }, { 111, 99, 800, 100 }, { ID_REGION, 6, 0, 5 } };
+    for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++)
+    {
+        CHECK(sr_start());
+        row_set(108, 0x0203); row_set(109, 1); row_set(110, 0xFFFD); row_set(111, 800); row_set(112, 0x1234);
+        CHECK(UiConfiguration_SaveEepromValues() == 0 && Flash_UpdateVariable(k[i].id, k[i].out) == HAL_OK);
+        UiConfiguration_ReadConfigEntries(false, INT32_MAX);
+        CHECK(in_use_now(k[i].id) == k[i].use);
+        kept_through_saves(k[i].id, k[i].out);
+        CHECK(in_use_now(k[i].id) == k[i].use && in_use_now(112) == 0x1234 && k_flags == 0x1234);
+        row_set(k[i].id, k[i].other);                         /* the user's own change is saved, and then the default too */
+        CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(k[i].id) == k[i].other && in_use_now(k[i].id) == k[i].other);
+        row_set(k[i].id, k[i].use);
+        CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(k[i].id) == k[i].use);
+        CHECK(Flash_UpdateVariable(k[i].id, k[i].out) == HAL_OK);
+        store_all = true;                                     /* Load defaults */
+        CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(k[i].id) == k[i].use);
+        store_all = false;
+    }
+    /* what is saved outside the table: the start mode and band, a band's mode, a filter memory, the transverter offsets */
+    static const struct { uint16_t id, out, use; } o[] = { { EEPROM_BAND_MODE, 0xC901, 0x0001 }, { EEPROM_BAND0_MODE_A + 2, 0xC905, 0x0305 },
+        { EEPROM_BAND0_MODE_B + 2, 0x04C9, 0x0400 }, { EEPROM_FILTER_PATH_MAP_BASE + 3, 60001, 0 }, { EEPROM_XVERTER_OFFSET_HIGH, 0x7000, 0 },
+        { EEPROM_XVERTER_OFFSET_TX_HIGH, 0x7000, 0 } };
+    for (unsigned i = 0; i < sizeof o / sizeof o[0]; i++) for (int all = 0; all < 2; all++)
+    {
+        CHECK(sr_start() && Flash_UpdateVariable(o[i].id, o[i].out) == HAL_OK);
+        ts.dmod_mode = 0; vfo[VFO_A].band[2].decod_mode = 3; vfo[VFO_A].band[2].digital_mode = 5;      /* as the load gives them */
+        vfo[VFO_B].band[2].decod_mode = 4; vfo[VFO_B].band[2].digital_mode = 0;
+        ts.filter_path_mem[1][1] = 0;
+        if (i == 4u) ts.xverter_offset = 0;
+        if (i == 5u) ts.xverter_offset_tx = 0;
+        CHECK(in_use_now(o[i].id) == o[i].use);
+        if (all)
+        {
+            store_all_vfo = true; store_all = i >= 3u;        /* the frequency and mode defaults alone, then all */
+            CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(o[i].id) == o[i].use);
+            store_all_vfo = store_all = false;
+            continue;
+        }
+        kept_through_saves(o[i].id, o[i].out);
+        ts.dmod_mode = 2; vfo[VFO_A].band[2].decod_mode = 2; vfo[VFO_B].band[2].digital_mode = 2; ts.filter_path_mem[1][1] = 2;
+        ts.xverter_offset = ts.xverter_offset_tx = 0x20002u;
+        CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(o[i].id) == in_use_now(o[i].id) && sr_raw(o[i].id) != o[i].out && sr_raw(o[i].id) != o[i].use);
+    }
+    /* a value never stored is written, in range or not */
+    CHECK(sr_start());
+    row_set(100, 201);
+    CHECK(UiConfiguration_SaveEepromValues() == 0 && sr_raw(100) == 201u);
 }
 static void case_all_ok(void)
 {
@@ -741,6 +838,7 @@ static const struct { const char *name; void (*fn)(void); } sr_cases[] =
 {
     { "a save that works says so, and writes nothing twice", case_all_ok },
     { "world-lows: a later version's store keeps its settings", case_newer_store },
+    { "later-store: a value out of range stays in the store until its setting is changed", case_keep_unknown },
     { "each value failing alone: said, the rest saved, the next save finishes", case_each_fails },
     { "the first failure is the one reported; a second ends the save", case_first_kept },
     { "keyed or a key-up asked for: nothing written; saved after", case_keyed },

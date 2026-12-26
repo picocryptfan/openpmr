@@ -862,7 +862,11 @@ static void CatDriver_HandleCommands()
             // we now check if we are supposed to return config values
             else if (ee_addr > 0x7FFF)
             {
+#if defined(PMR171_BOARD) && defined(PMR171_CAT)
+                UiConfiguration_ReadInUse(ee_addr & 0x7FFF, (uint16_t*)&resp[0]);   /* later-store: never a value kept for a later version */
+#else
                 ConfigStorage_ReadVariable(ee_addr & 0x7FFF, (uint16_t*)&resp[0]);
+#endif
                 bc = 2;
             }
             else

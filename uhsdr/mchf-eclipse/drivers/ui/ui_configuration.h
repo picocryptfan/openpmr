@@ -49,6 +49,7 @@ void        UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool 
 uint16_t    UiConfiguration_SaveEepromValues(void);
 #ifdef PMR171_BOARD
 uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save would write, hashed
+uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-store: a stored value, one out of range as the value in use
 #endif
 
 // Configuration Value Definitions Follow
@@ -771,7 +772,8 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
  * the user's settings, when the count is above their own. So it stays at this for all of 1.x, whatever EEPROM_FIRST_UNUSED is.
  * It no longer tells which version saved a store. txpr_row_lost reads it as that: a row whose id is at or over it never
  * counts as lost, and a new row at a free id under it counts as lost in every store that never had it. A new row whose
- * loss must be seen needs a mark of its own, saved beside it. */
+ * loss must be seen needs a mark of its own, saved beside it: lost when the mark is there and the row isn't, or the other way
+ * round; with neither, never saved. Versions that don't know the two ids leave both as they are, 1.0 too (later-store). */
 #define PMR171_STORE_COUNT                          1013
 #define EEPROM_FIRST_UNUSED                         1019		// change this if new value ids are introduced, must be correct at any time
 /* store-id-check (from #107's fix-107-2): the highest PMR-171 ids stay below EEPROM_FIRST_UNUSED; MAX_VAR_ADDR is the one below it,
