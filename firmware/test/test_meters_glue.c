@@ -97,6 +97,8 @@ static float table_w = -1.0f, fm_low_w;   /* the built-in table's watts at the d
 int Pmr171TxCarrier_CwGap(void) { const int g = cw_gap; cw_gap = 0; return g; }
 float Pmr171TxCarrier_FmLowW(void) { return fm_low_w; }
 static int left;   /* vu-join: V/UHF carrier off never heard */
+static int vu_low;
+int Pmr171TxCarrier_VuLow(void) { return vu_low; }
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return left; }
 float Pmr171EepromCal_CarrierW(uint32_t hz) { (void)hz; return table_w; }
 static uint32_t win_reads, win_v;      /* window-guard: each keyed supply read, never one in receive */
@@ -482,6 +484,17 @@ static void t_recorded(void)
     CHECK(stops == 0u, "%u of the recorded key-ups stopped", stops);
     CHECK(watched > 300u && missed == 0u, "%u watched, %u not stopped, or stopped under the line, with no power", watched, missed);
 }
+/* vu-join: the V/UHF drive rule's word reaches the protection: unkeyed, with its words; without it the same key-up runs on */
+static void t_vu_low(void)
+{
+    for (vu_low = 0; vu_low < 2; vu_low++) {
+        const unsigned at = np_run((np_t){ .mode = DEMOD_FM, .w = 5, .f = 300, .r = 30, .ms = 1000 });
+        CHECK(vu_low ? at > 0u && at <= 50u && pmr171_txpr_trip_last == TXPR_VU_LOW && !strcmp(np_text, txpr_text(TXPR_VU_LOW)) : at == 0u,
+              "low %d: unkeyed at %u ms, trip %u, \"%s\"", vu_low, at, pmr171_txpr_trip_last, np_text);
+    }
+    vu_low = 0;
+}
+
 static void t_no_power(void)
 {
     ts.vswr_protection_threshold = 3;
@@ -784,6 +797,7 @@ int main(void)
     t_scan_lift();
     t_out_trip();
     t_no_power();
+    t_vu_low();
     t_recorded();
     t_rx_volts();
     t_send_limit();

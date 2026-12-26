@@ -2414,7 +2414,8 @@ PTT_WHY = {1: "refused by the TX check", 2: "listen-only", 3: "the keep-alive la
            5: "the link closed", 6: "the operator unkeyed"}      # PTT_STATE's reasons (docs/protocol.md 5)
 CHECK_WHY = {76: "10 m and 6 m TX is off because of stray signals: Settings, Transmit",
              77: "no power measured at the output: a filter, a cable or the power meter may be faulty",
-             78: "the firmware in the radio is not complete: write it again"}   # the TX check's, where the number needs words
+             78: "the firmware in the radio is not complete: write it again",
+             79: "too little power on this frequency for a bad SWR to show"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):

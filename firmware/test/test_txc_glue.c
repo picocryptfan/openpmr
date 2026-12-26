@@ -64,6 +64,8 @@ static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or
 uint8_t Pmr171TxSwitch_Model(void) { return var_b; }   /* fix-318: the model the switch glue keys its row by */
 static int pins_low, pins_low_at;     /* vu-join: PB1 and PA9 put low by the unkey, and the delays before it */
 void Pmr171TxSwitch_PinsLow(void) { if (!pins_low++) pins_low_at = (int)delays; }
+static float least_w;       /* vu-join: the band's least watts */
+float Pmr171TxSwitch_VuLeastW(uint32_t hz) { return hz >= 118000000u ? least_w : 0.0f; }
 static int sw_vu;   /* vu-drive: the switch keyed V/UHF (its confirm switch on) */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { return sw_vu && hz >= 118000000u; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { return hz >= 118000000u; }
@@ -902,6 +904,35 @@ int main(void)
             Pmr171TxCarrier_Reading(6.0f, 6.0f);
             CHECK(txc_vu.level == 0 && txc_fmpl_36 == txc_fm_pa36(0, 100, 6, 0), "case %u: level %u at the cap", k, txc_vu.level);
             Pmr171TxCarrier_Abort(rx_tune);
+        }
+        {   /* vu-join: the band's least watts, 3: step 1 goes up a level for them and holds there, and the panel says what went out;
+             * a unit whose own level gives less, or no power read, says low; the next key-up starts afresh */
+            int raised;
+            least_w = 3.0f, pwr_step = 1, pwr_now = 0, w_target = -1.0f;
+            txc_vu_was.w = 0.0f;
+            CHECK(Pmr171TxCarrier_VuW(446000000u, 1, &raised) == 3.0f && raised && Pmr171TxCarrier_VuW(446000000u, 25, &raised) == 5.0f && !raised, "before a key-up: what the rule aims at");
+            CHECK(Pmr171TxCarrier_VuW(14200000u, 1, &raised) == 0.0f && !raised && Pmr171TxCarrier_VuW(446000000u, 0, &raised) == 0.0f, "HF, or no step: none");
+            for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+            CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed");
+            for (unsigned i = 0; i < 60u; i++) Pmr171TxCarrier_Reading(w[txc_vu.level], w[txc_vu.level]);
+            CHECK(txc_vu.level == 1u && !Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_VuW(446000000u, 1, &raised) == 3.0f, "step 1: level %u", txc_vu.level);
+            Pmr171TxCarrier_Abort(rx_tune);
+            CHECK(Pmr171TxCarrier_VuW(446000000u, 1, &raised) == 3.95f && raised && Pmr171TxCarrier_VuW(446400000u, 13, &raised) == 3.95f && !raised, "after it: what went out, at every step with the same aim");
+            CHECK(Pmr171TxCarrier_VuW(446000000u, 25, &raised) == 5.0f && Pmr171TxCarrier_VuW(446600000u, 1, &raised) == 3.0f, "another aim, or 600 kHz off: not that reading");
+            for (unsigned k = 0; k < 2u; k++) {
+                for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = k ? 3 : 0;
+                CHECK(Pmr171TxCarrier_Key(446000000u) == 0 && !Pmr171TxCarrier_VuLow(), "keyed again: not low yet");
+                for (unsigned i = 0; i < TXC_VU_STUCK; i++) Pmr171TxCarrier_Reading(k ? 0.01f : w[txc_vu.level], 0.0f);
+                CHECK(Pmr171TxCarrier_VuLow(), "case %u: low", k);
+                Pmr171TxCarrier_Abort(rx_tune);
+                CHECK(!Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_VuW(446000000u, 1, &raised) == 3.95f, "unkeyed: over, and the last good reading stays");
+            }
+            for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+            CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed");
+            for (unsigned i = 0; i < 6u; i++) Pmr171TxCarrier_Reading(w[txc_vu.level], 0.0f);
+            CHECK(txc_vu.floor == 1u && Pmr171TxCarrier_Move(446010000u) == 0 && txc_vu.floor == 0u, "moved: the levels asked again");
+            Pmr171TxCarrier_Abort(rx_tune);
+            least_w = 0.0f;
         }
         /* vu-join: at the unkey the carrier goes down before anything else; one the BK4819 never heard is tried again for 2 s,
          * a round a turn, then given up and said; key-ups stay refused.  HF's unkey starts as before */

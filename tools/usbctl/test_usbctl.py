@@ -4545,7 +4545,12 @@ def test_a_dry_run_measures_the_probe_for_10_s(xrig):
 def test_ptt_why_no_power():
     """The no-power trip's number, 77, comes with its words, as 76 does."""
     assert "check 77: no power measured" in U.ptt_why(bytes([0, 1, 77]))
-    assert U.ptt_why(bytes([0, 1, 79])).endswith("check 79)")
+    assert U.ptt_why(bytes([0, 1, 80])).endswith("check 80)")
+
+
+def test_ptt_why_vu_low():
+    """V/UHF with no drive level that gives enough power, 79, says why."""
+    assert "check 79: too little power on this frequency for a bad SWR to show)" in U.ptt_why(bytes([0, 1, 79]))
 
 
 def test_ptt_why_image_cut():

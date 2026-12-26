@@ -531,6 +531,8 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                     p->latch = TXPR_NO_POWER;
             }
         }
+        if (p->latch == TXPR_OK && in->vu_low)      /* vu-join: the rule has counted its own results */
+            p->latch = TXPR_VU_LOW;
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
         if (temp_ok && in->temp_c >= tlim - b->temp_drop_k)
@@ -592,6 +594,7 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_WATT_HIGH]    = "TX OFF: WATT PROTECTION",
         [TXPR_PA_DUTY]      = "NO TX: DUTY LIMIT, PA COOLING",
         [TXPR_NO_POWER]     = "TX OFF: NO POWER MEASURED\nFILTER, CABLE OR METER FAULT?",
+        [TXPR_VU_LOW]       = "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }

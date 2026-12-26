@@ -104,6 +104,7 @@ int main(void)
     /* pa-derate: the duty budget's refusal, 64, the protection's strip shows "NO TX: DUTY LIMIT, PA COOLING" */
     CHECK(txr_from_txpr(TXPR_NO_POWER) == TXR_NO_POWER && txr_wire(TXR_NO_POWER) == 77 && !txr_screen(TXR_NO_POWER));
     CHECK(!strcmp(txr_text(TXR_NO_POWER), "TX off: no power measured"));
+    CHECK(txr_from_txpr(TXPR_VU_LOW) == TXR_VU_LOW && txr_wire(TXR_VU_LOW) == 79 && !txr_screen(TXR_VU_LOW) && !strcmp(txr_text(TXR_VU_LOW), "TX off: too little power here"));   /* vu-join */
     CHECK(txr_wire(TXR_IMAGE_CUT) == 78 && !strcmp(txr_text(TXR_IMAGE_CUT), "TX off: firmware not complete") && txr_screen(TXR_IMAGE_CUT));   /* join-6 */
     CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 66 && !txr_screen(TXR_PA_DUTY));
     CHECK(!strcmp(txr_text(TXR_PA_DUTY), "TX off: duty limit, PA cooling"));

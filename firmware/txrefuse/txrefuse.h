@@ -64,6 +64,7 @@ typedef enum {
     TXR_SPUR = TXR_AT(76), /* spur-guard: 10 m or 6 m, with the "10 m and 6 m TX" row off (txr_spur): 76 */
     TXR_NO_POWER = TXR_AT(77), /* tx-guards: a steady carrier unkeyed, no power read at the output (TXPR_NO_POWER): 77 */
     TXR_IMAGE_CUT = TXR_AT(78), /* join-6: the firmware's last word isn't there (PMR171_HELD_IMAGE): its write stopped part-way, 78 */
+    TXR_VU_LOW = TXR_AT(79), /* vu-join: V/UHF unkeyed, no drive level gives the least watts at which SWR 2 shows (TXPR_VU_LOW): 79 */
     TXR_COUNT
 } txr_reason_t;
 

@@ -192,6 +192,7 @@
   TX_CHECKS_MORE[76] = '10 m and 6 m TX is off because of stray signals: it is in Settings, Transmit'; // spur-guard (firmware/txrefuse)
   TX_CHECKS_MORE[77] = 'the radio measured no power at its output while sending a carrier: a filter, a cable or its power meter may be faulty'; // tx-guards (firmware/txrefuse)
   TX_CHECKS_MORE[78] = 'the firmware in the radio is not complete: write it again'; // join-6 (firmware/txrefuse)
+  TX_CHECKS_MORE[79] = 'the radio gives too little power on this frequency for a bad SWR to show, so it stopped'; // vu-join (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }

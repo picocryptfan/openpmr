@@ -291,6 +291,7 @@ const char *Pmr171TxProtect_Tick(uint32_t ms)
                    || Board_PttDahLinePressed() || CwGen_SenderBusy(),
         .swr_new = swr_new,
         .watt_early = watt_early,
+        .vu_low = Pmr171TxCarrier_VuLow() != 0,
         .swr = swr_last,
         // only while the sweep is keyed, at the lowest power step; meter-reads: not while reads fail
         .swr_scan = Pmr171SwrSweep_Scan() != 0 && !Pmr171SwrSweep_Raised() && !Pmr171Meters_PwrFailing(),

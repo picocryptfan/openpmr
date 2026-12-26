@@ -1974,6 +1974,18 @@ static void test_no_power(void)
     CHECK(at >= TXPR_NOPWR_MS && at <= 620u, "one key-up held: tripped at %u ms", at);
 }
 
+/* vu-join: the V/UHF drive rule's word ends the key-up as a trip, with its own words, and lets the next one try */
+static void test_vu_low(void)
+{
+    fresh(); ticks(20); key(); ticks(20);
+    CHECK(!out.unkey && out.tripped == TXPR_OK, "keyed");
+    in.vu_low = 1; tick();
+    CHECK(out.unkey && out.pa_off && out.tripped == TXPR_VU_LOW, "low: tripped %d", (int)out.tripped);
+    CHECK(!strcmp(txpr_text(TXPR_VU_LOW), "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW"), "its words");
+    in.vu_low = 0; in.keyed = in.key_req = 0; ticks(TXPR_RELEASE_MS / 10u + 2u);
+    CHECK(tick() == TXPR_OK, "let go: a new key-up may try");
+}
+
 /* tx-timer-long: 62 to 65 are 2, 3, 5 and 10 minutes; what is stored below them keeps its meaning */
 static void test_long_timer(void)
 {
@@ -2060,6 +2072,7 @@ static void test_send_limit(void)
 int main(void)
 {
     test_no_power();
+    test_vu_low();
     test_long_timer();
     test_send_limit();
     test_q10();

@@ -102,6 +102,13 @@ int Pmr171TxSwitch_VuRefused(uint32_t hz)
     return txsw_vu_unknown(row(), hz) != 0u || (txsw_band(row(), hz) == TXSW_VU && !vu_ready(hz));
 }
 
+float Pmr171TxSwitch_VuLeastW(uint32_t hz)
+{
+    rfp_variant_t v;
+    const txc_vu_t *b = !Pmr171TxSwitch_VuRefused(hz) && Pmr171RfPath_GetVariant(&v) ? txc_vu_band(pmr171_rfpath_model, v.a, hz) : NULL;
+    return b != NULL ? b->least_w : 0.0f;
+}
+
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
 {
     return txsw_vu_mode_refused(row(), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u;

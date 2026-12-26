@@ -134,6 +134,7 @@ typedef enum {
     TXPR_WATT_HIGH,      /* forward power over the band's watt limit (a trip) */
     TXPR_PA_DUTY,        /* pa-derate: the duty budget spent: the next key-up refused, never an unkey */
     TXPR_NO_POWER,       /* tx-guards: a steady carrier that must read forward power reads none (a trip) */
+    TXPR_VU_LOW,         /* vu-join: on V/UHF no drive level gives the least watts at which SWR 2 shows (a trip) */
     TXPR_REASON_COUNT
 } txpr_reason_t;
 
@@ -218,6 +219,7 @@ typedef struct {
     _Bool    watt_early;     /* vu-join: this result holds reads of a forward detector still settling (meters_vu_t's settle_ms):
                               * its forward reads up to TXPR_EARLY_HIGH too high, and so its SWR too low.  Still over a limit with
                               * that taken off, it counts as over; else the watt limit and the SWR trip take nothing from it */
+    _Bool    vu_low;         /* vu-join: keyed, the V/UHF drive rule has no level that gives its band's least watts (txc_vu_loop_t's low) */
     _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
     _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
