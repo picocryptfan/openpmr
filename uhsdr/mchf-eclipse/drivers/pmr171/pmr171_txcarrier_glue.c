@@ -376,9 +376,9 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     {
         return 0;               /* the switch keyed no HF path (CW training, tx disabled): no carrier */
     }
-    if (!txc_fill(&in, hz) || (vu && (in.vu_path != (txc_fm_hi(&in) ? TXC_VU_CHIP : TXC_VU_IF) || !txc_vu_ready(vu_row(hz)))) || txc_key(&in, &txc_seq) != TXC_MAY)
+    if (!txc_fill(&in, hz) || (vu && !txc_vu_ready(vu_row(hz))) || txc_key(&in, &txc_seq) != TXC_MAY)
     {
-        return 1;               /* nothing written; V/UHF only by its band's own path (txc_vu_path) */
+        return 1;               /* nothing written; V/UHF only by its band's own path (TXC_NK_VU), its row ready */
     }
     txc_dsp = in.dsp_sound;
     txc_keyed = 1;

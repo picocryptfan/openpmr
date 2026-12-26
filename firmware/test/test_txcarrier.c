@@ -485,6 +485,11 @@ static void test_vuf(void)
     VC(l.f == 0.102f);
     for (unsigned i = 0; i < 6u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f);
     VC(l.f > 0.102f);
+    /* the first result after a step up holds reads from before it: no proof that the new factor is under the least */
+    txc_vuf_start(&l, &b, 0.10f, 2.0f, 0);
+    l.lo = 0.10f, l.hi = 0.102f;
+    for (unsigned i = 0; i < 3u; i++) (void)txc_vuf_next(&l, 1.0f, 1.8f);
+    for (unsigned i = 0; i < 10u; i++) VC(txc_vuf_next(&l, 1.0f, 3.0f) == 0.102f);
     /* held (SSB, AM, CW, data): never up whatever is read; down at once over the aim, or as the step is held down; no least */
     VC(txc_vuf_aim_w(1.0f, 2.0f, 1) == 1.0f && txc_vuf_aim_w(1.0f, 2.0f, 0) == 2.0f && txc_vuf_aim_w(20.0f, 2.0f, 1) == TXC_VU_TOP_W);
     txc_vuf_start(&l, &b, 0.10f, 5.0f, 1);
