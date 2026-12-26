@@ -1,10 +1,10 @@
 # Changelog
 
-## Not released yet
+## 1.0-beta1-test.17 (not released yet)
 
 ### Transmit and protection
 
-- On 10 m from 29.0 to 29.7 MHz, a steady carrier (CW, FM, RTTY and the radio's own digital sends) now stays out of the powers near full power where the radio sent a signal at half the frequency, 37 to 48 dB below the carrier. Set a power from about 5 to 14 W there and about 4 to 5 W goes out, and the screen says so: "4.8W (10)". On a 13.8 V supply 15 W is inside too. No supply brings the power back. Set 20 W for more. Below 29.0 MHz nothing changes. SSB and AM are not covered, since voice passes through every level, and the weaker signals at low power on 10 m are still there ([known issues](docs/known-issues.md), 4). Only on a PMR-171 with board variant 2 on power range 1, the one measured. TX on 10 m stays off until you turn it on. Measured by @aramder ([#411](https://github.com/picocryptfan/openpmr/issues/411)): 28.0, 28.5 and 29.0 MHz were clean near full power, and 29.3 to 29.7 MHz weren't. The change is tested on a computer, not on a radio. <!-- TX -->
+- On 10 m from 29.0 to 29.7 MHz, a steady carrier (CW, FM, RTTY and the radio's own digital sends) now stays out of the powers near full power where the radio sent a signal at half the frequency, 37 to 48 dB below the carrier. Set a power from about 5 to 14 W there and about 4 to 5 W goes out, and the screen says so: "4.8W (10)". On a 13.8 V supply 15 W is inside too. No supply brings the power back. Set 20 W for more: neither that power nor the lower one has been measured yet from 29.3 to 29.7 MHz. Below 29.0 MHz nothing changes. SSB and AM are not covered, since voice passes through every level, and the weaker signals at low power on 10 m are still there ([known issues](docs/known-issues.md), 4). Only on a PMR-171 with board variant 2 on power range 1, the one measured. TX on 10 m stays off until you turn it on. Measured by @aramder ([#411](https://github.com/picocryptfan/openpmr/issues/411)): 28.0, 28.5 and 29.0 MHz were clean near full power, and 29.3 to 29.7 MHz weren't. The change is tested on a computer, not on a radio. <!-- TX -->
 - The power on the main screen now changes when the dial crosses such a range's edge inside a band. Tested on a computer. <!-- TX -->
 
 ## 1.0-beta1-test.16 - 2026-12-26
