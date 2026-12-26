@@ -59,6 +59,7 @@ RAM by `js8_arena_want` on the computer, bytes (the arena is 262,128 between its
 - **`tools/js8/listen.py` (#360): no change needed.** It takes only lists and messages whose submode is the one it set (its line 497), so its counts stay the chosen speed's. It keeps nothing of the others; to record them it would need one.
 
 ### Found on the way
+- Found in review after 3a2fa8a62 and mended: the room for the other speeds' rows was counted with the chosen speed's among them. From 31 rows on, the next slot of a speed not on the list gave a copy of negative length: a crash in a full band. `test_js8_view` fills the list 20,000 times over; it fails on the code before.
 - The 30 places for messages under way are shared by all speeds. When all are full, the message whose last frame is oldest goes, whatever its speed: in a band that full a chosen speed's message can be pushed out by another speed's. Not changed.
 - With test.16's page and this firmware, a list of another speed with a frame in it makes that page forget the messages under way: a "?" may stay in one of several frames. A message of another speed that is given up on may come to the page without the list that ends it: the radio's own text stands, as before.
 

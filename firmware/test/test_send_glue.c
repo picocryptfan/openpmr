@@ -1570,6 +1570,44 @@ static void ev_tx(int ms)                       /* TX as the decodes of four spe
 static void ev_off(int ms) { if (ms == 20000) pmr171_js8_all = 0; if (ms == 20020) mix_open = J && !all; }
 static void ev_on(int ms) { if (ms == 20000) pmr171_js8_all = 1; if (ms == 20020) mix_open = J && all; }
 static void ev_stop(int ms) { if (ms == 30020) pmr171_ft8_mode = 0; if (ms == 30050) mix_open = J != NULL || rows_now() != 0; if (ms == 31000) pmr171_ft8_mode = 3; }
+/* the list of the last slots, filled as a full band does: the chosen speed's frames whole and in front, the others' up to
+ * JS8_MAX_DECODES together, each beside who sent it. At 20 of the chosen speed and 12 of another a third one's slot, empty or
+ * not, gave a count under 0 and a copy past the end */
+static void test_js8_view(void)
+{
+    static struct js8_rx l[JS8_MAX_DECODES];
+    unsigned r = 1;
+    int full = 0, bad = 0;
+    int have[4] = { 0 };
+    nlist = 0;
+    for (int i = 0; i < 20000 && !bad; i++) {
+        r = r * 1103515245u + 12345u;
+        const unsigned s = (r >> 16) & 3u;
+        const int n = (r >> 18) & 3u ? (int)((r >> 20) % (JS8_MAX_DECODES + 1u)) : 0;
+        int others = 0;
+        for (unsigned k = 0; k < 4u; k++) if (k != s && k != sub) others += have[k];
+        for (int k = 0; k < n; k++) {
+            l[k].sub = (uint8_t)s;
+            l[k].hz = (uint16_t)(i % 60000);
+            by_next[k].snr = (int8_t)s;
+        }
+        view(s, l, n);
+        have[s] = s == sub || n < JS8_MAX_DECODES - others ? n : JS8_MAX_DECODES - others;
+        full += have[s] < n;
+        int of[4] = { 0 }, now = 0;
+        for (int k = 0; k < nlist && k < VIEW_N; k++) {
+            of[list[k].sub & 3]++;
+            now += list[k].sub == s && list[k].hz == i % 60000;
+            bad += by[k].snr != (int8_t)list[k].sub || (k && list[k].sub == sub && list[k - 1].sub != sub);
+        }
+        bad += nlist > VIEW_N || nlist < 0 || now != have[s] || memcmp(of, have, sizeof of) != 0;
+    }
+    CHECK(!bad && full > 1000, "the list of a full band: %d wrong, %d slots cut to the room left", bad, full);
+    nlist = 0;
+    memset(by, 0, sizeof by);
+    memset(by_next, 0, sizeof by_next);
+}
+
 static void test_js8_speeds(void)
 {
     static const char *const call[4] = { "K1ABC", "K2DEF", "K3GHI", "K4JKL" };
@@ -1578,6 +1616,7 @@ static void test_js8_speeds(void)
     df.tune_new = 7078000u;
     pass(50);
     CHECK(J && all, "all speeds");
+    test_js8_view();
     /* every speed asks: each is heard, in the tables with its speed and to the links under it; the chosen one's alone is answered */
     memset(&ar_sent, 0, sizeof ar_sent);
     CHECK(js8_send(1, OPROTO_JS8_AUTO, 0x01, "") == 0, "replies on");
