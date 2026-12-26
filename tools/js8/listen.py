@@ -31,7 +31,8 @@ time, say in plain words what the radio's state is, with TX lock, and what to do
 Schedule: one line each, the first that fits wins, and every minute of the week needs one:
     [days] HHMM-HHMM dial submodes      # Mon,Thu 0100-0200 7.078 normal,slow     UTC, dial in MHz, "daily" without days
 Two or more submodes take turns of --turn minutes, from the line's start. A turn waits while a message is coming in, for
-as long as that takes; a line with another dial waits three minutes at most.
+as long as that takes; a line with another dial waits three minutes at most. A radio that hears all speeds at once sends
+them all whatever the turn is, and all are counted (counts.json, heard_speed) and kept.
 
 With --until 2026-12-26T13:00 (UTC) the run ends by itself then, as with the STOP file.
 
@@ -494,7 +495,7 @@ class Runner:
                     raise Stop('doubt', '%s was turned on at the radio' % OFF_ROWS[f['item']], PERSON)
             elif f['flags'] & 2 and f['item'] not in (DECODING, *CLOCK_ROWS) and not self.own():      # pushed: changed by a key or a page there
                 raise Stop('human', 'a setting was changed at the radio (row 0x%04X, now %s)' % (f['item'], f['text']), PERSON)
-        elif m in (T.JS8_LIST, T.JS8_MSG) and self.cur and f['sub'] == self.cur[1]:
+        elif m in (T.JS8_LIST, T.JS8_MSG) and self.cur and f['sub'] < len(js8_count.SPEEDS):
             self.counts.last = [], None
             try:
                 if m == T.JS8_LIST:
