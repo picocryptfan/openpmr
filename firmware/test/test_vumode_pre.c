@@ -19,19 +19,23 @@ static uint32_t vu_hz;
 static uint8_t vu_dmod;
 static int fails;
 #define CHECK(x) do { if (!(x)) { printf("FAIL %s:%d  %s\n", __FILE__, __LINE__, #x); fails++; } } while (0)
+/* vu-join: the policy's own check asks the V/UHF table last (pmr171_txpolicy_glue.c; test_txp_glue runs that text) */
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);
+static txp_result_t vu_last(txp_result_t r, uint32_t hz, uint8_t m)
+{
+    return r == TXP_OK && Pmr171TxSwitch_VuModeRefused(hz, m) ? TXP_REFUSED_VU_MODE : r;
+}
 static uint32_t chk_hz, chk_lo, chk_hi = 0xFFFFFFFFu;   /* fix-333-14: where the TX check was asked; its range */
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m)
 {
-    (void)m;
     chk_hz = hz;
-    return policy != TXP_OK ? policy : hz >= chk_lo && hz <= chk_hi ? TXP_OK : TXP_REFUSED_REGION_BAND;
+    return vu_last(policy != TXP_OK ? policy : hz >= chk_lo && hz <= chk_hi ? TXP_OK : TXP_REFUSED_REGION_BAND, hz, m);
 }
 static uint32_t pol_hz, pol_lo, pol_hi = 0xFFFFFFFFu;   /* fix-333-12: where the key-up policy was asked; the TX range */
 static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
 {
-    (void)m;
     pol_hz = hz;
-    return policy != TXP_OK ? policy : hz >= pol_lo && hz <= pol_hi ? TXP_OK : TXP_REFUSED_REGION_BAND;
+    return vu_last(policy != TXP_OK ? policy : hz >= pol_lo && hz <= pol_hi ? TXP_OK : TXP_REFUSED_REGION_BAND, hz, m);
 }
 static int32_t xit;
 __attribute__((unused)) static int32_t Pmr171UiKeys_XitHz(void) { return xit; }
@@ -96,7 +100,9 @@ int main(void)
     df.tune_new = 7100000u; tx_hz = 14200000u;     /* RX outside, TX inside: allowed, as the key-up */
     CHECK(tx_check(NULL) == 0 && pol_hz == 14200000u);
     xit = 200000;                                  /* XIT takes TX past the top (14.4 MHz): refused */
-    CHECK(tx_check(NULL) != 0 && pol_hz == 14400000u && vu_hz == 14400000u);
+    CHECK(tx_check(NULL) != 0 && pol_hz == 14400000u);   /* vu-join: the policy's own answer, before V/UHF's modes are asked */
+    pol_hi = 14400000u;
+    CHECK(tx_check(NULL) == 0 && pol_hz == 14400000u && vu_hz == 14400000u);
     xit = 0; pol_lo = 0; pol_hi = 0xFFFFFFFFu;
     /* fix-333-13 (review-333-5 L1): the link asks with XIT: TX dial 117.9995 MHz, XIT +1 kHz is 118.0005 MHz, on the
      * V/UHF path in USB: 70, as the key-up chain */

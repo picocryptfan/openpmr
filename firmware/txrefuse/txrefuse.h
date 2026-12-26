@@ -55,7 +55,7 @@ typedef enum {
     TXR_FM_PATH_MOVE = TXR_AT(67), /* fix-318-3: keyed, a move across the direct-FM edge (txsw_fm_hi_hz): FM takes the other path there, so TX stops, 67 */
     TXR_FM_IQ_UNKNOWN = TXR_AT(68), /* fix-318-4: FM below the direct-FM edge (the IF path) with the board's I/Q row not known (txc_fm_iq_unknown), 68 */
     TXR_CAT_IDLE = TXR_AT(69), /* cat-tx-idle: a USB CAT key-up (FT-817 or ours) unkeyed 120 s after the PC's last CAT byte, once one came 10 s or more into it: 69 */
-    TXR_VU_MODE = TXR_AT(70), /* fix-333-2: VHF/UHF in a mode other than FM, only FM's drive read (txsw_vu_mode_refused): 70 */
+    TXR_VU_MODE = TXR_AT(70), /* fix-333-2: VHF/UHF in a mode other than FM, only FM's drive read (txsw_vu_mode_refused): 70, as TXP_REFUSED_VU_MODE */
     TXR_SWEEP_SPLIT = TXR_AT(71), /* sweep-split: split on at the SWR sweep's start or during it (the sweep tunes the
                                    * RX dial, a split key-up sends on the TX VFO): the sweep refuses or ends, 71 */
     TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */

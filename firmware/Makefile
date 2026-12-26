@@ -1529,9 +1529,9 @@ build/test_meters_glue: test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h
 	cp $(MTRG_SRC) build/mtrg_src.c
 	cp $(TXPRG_SRC) build/txprg_src.c
 	$(CC) $(CFLAGS) -Itest/mtrglue_stub -I$(dir $(MTRG_SRC)) -Ituner -DMTRG_SRC='"$(abspath build/mtrg_src.c)"' -DTXPRG_SRC='"$(abspath build/txprg_src.c)"' -Iwattset test/test_meters_glue.c $(MTR) $(TXPR) $(RXV) -o $@ -lm
-build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(EXP) $(RFP) $(BRD) | build
+build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(TXSW) $(EXP) $(RFP) $(BRD) | build
 	cp $(TXPG_SRC) build/txpg_src.c
-	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
+	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(TXSW) $(EXP) $(RFP) $(BRD) -o $@
 
 build/test_vox_glue: build/tx_source.h build/audio_bits.h test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) $(OPG_SRC) $(OPR) $(dir $(VOXG_SRC))pmr171_uiapps_glue.c | build
 	cp $(VOXG_SRC) build/voxg_src.c

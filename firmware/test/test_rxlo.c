@@ -17,7 +17,7 @@ static int fails, checks;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 typedef enum { OSC_OK, OSC_TUNE_LIMITED, OSC_TUNE_IMPOSSIBLE, OSC_COMM_ERROR, OSC_ERROR_VERIFY } Oscillator_ResultCodes_t;
-enum { TX_DISABLE_OUTOFRANGE = 2, TXP_OK = 0, TXR_CHAN_TX_OFF, TXR_SPUR, TXR_FM_PATH_MOVE };
+enum { TX_DISABLE_OUTOFRANGE = 2, TXP_OK = 0, TXR_CHAN_TX_OFF, TXR_SPUR, TXR_FM_PATH_MOVE, TXP_REFUSED_VU_MODE = 70 };
 typedef int txp_result_t;
 static struct {
     uint8_t dmod_mode, digital_mode, txrx_mode;

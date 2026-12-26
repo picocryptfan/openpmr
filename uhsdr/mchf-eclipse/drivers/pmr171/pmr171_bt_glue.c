@@ -174,15 +174,11 @@ static int tx_check(void *u)
     (void)u;
     if (RadioManagement_IsTxDisabled())
         return -1;
-    /* fix-333-12: both checks at the frequency the key-up asks (RadioManagement_SwitchTxRx: split's TX VFO, then
-     * XIT), not the RX dial: TX lock and the TX range. fix-333-13: through Pmr171UiKeys_KeyUpHz, as TUNE, A-CALL,
+    /* fix-333-12: at the frequency the key-up asks (RadioManagement_SwitchTxRx: split's TX VFO, then
+     * XIT), not the RX dial: TX lock, the TX range and V/UHF's modes. fix-333-13: through Pmr171UiKeys_KeyUpHz, as TUNE, A-CALL,
      * FT8, JS8 and the link; btmod asks this with the radio keyed by another source too, and XIT is then not added
      * a second time. */
-    const uint32_t hz = Pmr171UiKeys_KeyUpHz();
-    if (Pmr171TxSwitch_VuModeRefused(hz, ts.dmod_mode))
-        return -1;   /* fix-333-7 (review 4 L4): the key-up chain's 70 (V/UHF off FM), before PTT is taken; fix-333-11: at
-                      * the TX frequency, as the chain asks it (split: the RX dial may be on HF) */
-    return Pmr171TxPolicy_KeyUp(hz, ts.dmod_mode) == TXP_OK ? 0 : -1;
+    return Pmr171TxPolicy_KeyUp(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) == TXP_OK ? 0 : -1;
 }
 
 static void ptt(void *u, int on)

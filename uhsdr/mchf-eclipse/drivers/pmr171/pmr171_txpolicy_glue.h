@@ -35,7 +35,8 @@ txp_mode_t   Pmr171TxPolicy_Mode(uint8_t dmod_mode);
 
 /* The one check (txp_check_tx): TX range, the filters the switch selects,
  * TX lock, then the region in Regional.  dmod_mode is a UHSDR DemodModes_t;
- * unknown modes are refused.  *pa (if pa isn't NULL): the row's PA. */
+ * unknown modes are refused.  *pa (if pa isn't NULL): the row's PA.
+ * Last, V/UHF's modes by band (Pmr171TxSwitch_VuModeRefused): TXP_REFUSED_VU_MODE. */
 txp_result_t Pmr171TxPolicy_CheckTx(uint32_t dial_freq, uint8_t dmod_mode, uint8_t *pa);
 txp_result_t Pmr171TxPolicy_Check(uint32_t dial_freq, uint8_t dmod_mode);
 /* tx-vu: 1 when Pmr171TxPolicy_Check allows dial_freq: RadioManagement_ValidateFrequencyForTX's whole

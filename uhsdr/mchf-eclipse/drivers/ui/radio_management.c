@@ -1209,10 +1209,12 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
         // TX never leaves the TX policy's bound, whatever moved the frequency (a link, the
         // encoder, CAT): the key-up's check is asked again, and a refusal doesn't move and unkeys.
         const txp_result_t txp = Pmr171TxPolicy_Check(dial_freq, ts.dmod_mode);
+        // vu-join: from HF onto V/UHF in a mode that band doesn't key in is a move off the band: it unkeys, the dial moves on
+        const bool vu_mode = txp == TXP_REFUSED_VU_MODE;
         // tx-fix: a move off the key-up's TX switch band (PB1 or PA9 and its drive values), or
         // where the path or a value is not known, unkeys fully first; the stock's own is not known.
         // tx-carrier-2: also where step 8's frequency set can't be redone (Pmr171TxCarrier_Move)
-        const bool off_band = txp == TXP_OK && (Pmr171TxSwitch_MoveRefused(dial_freq) || Pmr171TxCarrier_MoveRefused(dial_freq));
+        const bool off_band = vu_mode || (txp == TXP_OK && (Pmr171TxSwitch_MoveRefused(dial_freq) || Pmr171TxCarrier_MoveRefused(dial_freq)));
         // chan-txoff (review-251 F1): a channel step while keyed (the knob or a link's turn) onto a
         // channel whose TX row is off unkeys; the step stands, so RX comes back on that channel
         const bool chan_off = txp == TXP_OK && !off_band && Pmr171ChanUi_TxOff();
@@ -1223,7 +1225,7 @@ bool RadioManagement_ChangeFrequency(bool force_update, uint32_t dial_freq,uint8
             // recall-follow-2: a channel's keyed move applies nothing; RX does. recall-follow-4 (#277): the channel is
             // put back only where the dial goes back (the policy's refusal); off the band or onto a TX-off channel,
             // the dial may move on in RX below, so the move's HERE request stands
-            Pmr171ChanUi_MoveTaken(dial_freq, false, txp != TXP_OK && df.tune_old != 0);
+            Pmr171ChanUi_MoveTaken(dial_freq, false, txp != TXP_OK && !vu_mode && df.tune_old != 0);
             ts.ptt_req = false;
             if (chan_off)
             {
@@ -1877,6 +1879,13 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             tx_ok = false;
             why = txpr != TXPR_OK ? txr_from_txpr((txpr_reason_t)txpr) : txr_from_txp(txp);
             why_policy = true;
+            if (why == TXR_VU_MODE) // fix-333-2: VHF/UHF in a mode its band doesn't key in (txswitch.c vu_modes), 70: the request ends
+            {
+                ts.ptt_req = false;
+#ifdef PMR171_CAT
+                CatDriver_DropPtt();
+#endif
+            }
         }
         else if (pmr171_cw_practice != 0) // dead-settings: CW practice (the stock's TRAINING): no TX at all
         {
@@ -1932,15 +1941,6 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
 #endif
             why = TXR_VU_UNKNOWN; // 57 to the links, its text on the screen
-        }
-        else if (Pmr171TxSwitch_VuModeRefused(tune_new, ts.dmod_mode)) // fix-333-2: VHF/UHF keys in FM only (the drive read): its own reason
-        {
-            tx_ok = false;
-            ts.ptt_req = false;
-#ifdef PMR171_CAT
-            CatDriver_DropPtt();
-#endif
-            why = TXR_VU_MODE; // 70
         }
         else if (Pmr171TxCarrier_FmHiRefused(tune_new)) // tx-vu: FM from the direct-FM edge (txsw_fm_hi_hz), a BK4819 direct value not known: its own reason
         {

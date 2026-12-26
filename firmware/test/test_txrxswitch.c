@@ -153,6 +153,11 @@ static int Board_PttDahLinePressed(void) { return 0; }
 static void Pmr171Fault_WdgKeyed(int k) { hw.wdg = k; }
 static void Pmr171Fault_KeyedMark(int k) { hw.guard = k; }
 
+#ifdef TXRX_POLICY
+txp_mode_t Pmr171TxPolicy_Mode(uint8_t dmod_mode);
+#else
+static txp_mode_t Pmr171TxPolicy_Mode(uint8_t m) { return m == DEMOD_FM ? TXP_MODE_FM : TXP_MODE_USB; }   /* only V/UHF's mode rule asks */
+#endif
 #include GLUEH
 #include GLUE
 

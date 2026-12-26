@@ -186,6 +186,8 @@ const char *txp_reason(txp_result_t r)
         [TXP_REFUSED_NO_CALIB]        = "No calibration",
         [TXP_REFUSED_STORE]           = "TX off: store",
     };
+    if (r == TXP_REFUSED_VU_MODE)
+        return "V/UHF: FM only";
     return ((unsigned)r < TXP_RESULT_COUNT) ? text[r] : "Refused";
 }
 

@@ -78,6 +78,8 @@ _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT count
 
 txr_reason_t txr_from_txp(txp_result_t r)
 {
+    if (r == TXP_REFUSED_VU_MODE)
+        return TXR_VU_MODE;   /* vu-join: 70 */
     return (r > TXP_OK && r < TXP_RESULT_COUNT) ? (txr_reason_t)r : TXR_NONE;
 }
 
