@@ -170,8 +170,8 @@ static void words(void)
     CHECK(vub_if_set(NULL, &rest, 0xffu, 0xffu, &s) == -1, "no band");
     for (unsigned b = 0; b < 2u; b++)
     {
-        const unsigned most = b ? 4000u : 100u;
-        CHECK(band[b]->iq_max == most, "the factor's most, the stock's highest read");
+        const unsigned most = 4000u;
+        CHECK(band[b]->iq_max == most, "the factor's most, the same on both bands");
         CHECK(vub_if_set(band[b], &rest, 0xffu, 0xffu, &s) == 0 && s.path == 0u && s.bias == 0xffu && s.iq == 0u, "at a start: the BK4819's own FM, the stock's bias");
         CHECK(vub_if_set(band[b], &rest, 3u, 1u, &s) == 0, "and there pa_level and gain may be set");
         for (unsigned p = 0; p < 0x10000u; p++)
@@ -211,7 +211,7 @@ static void words(void)
         for (unsigned n = 0; n < 0x10000u; n += n < 5000u ? 1u : 997u)
         {
             const float f = vub_iq(band[b], (uint16_t)n, one, one, none), want = (float)(n < most ? n : most) / 10000.0f;
-            CHECK(f == want && f <= (b ? 0.4f : 0.01f), "I/Q %u: %f", n, (double)f);
+            CHECK(f == want && f <= 0.4f, "I/Q %u: %f", n, (double)f);
         }
         static const struct { float i[2], q[2], p[2], over; } bal[] = {
             { { 1.0f, 1.0f }, { 1.0f, 1.0f }, { 0.0f, 0.0f }, 1.0f }, { { 1.27f, 1.0f }, { 0.73f, 1.0f }, { 0.0f, 0.0f }, 1.27f },
@@ -583,7 +583,7 @@ static uint32_t used_if(unsigned p, unsigned bias, unsigned n) { return p | bias
 static void superhet(uint32_t hz)
 {
     static char key[sizeof rec];
-    const unsigned most_iq = hz == TWO ? 100u : 4000u;
+    const unsigned most_iq = 4000u;
     unsigned w;
     pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
     pmr171_vub_if = (vub_if_t)VUB_IF_OFF;

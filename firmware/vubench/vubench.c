@@ -5,9 +5,10 @@
 #include "vubench.h"
 
 #if PMR171_VU_BENCH
-/* The I/Q factor's most on the IF path, ten-thousandths: the highest the stock had keyed on the bench unit
- * (docs/reports/vuhf-stock-readings.md), 0.0100 on 2 m and 0.400 on 70 cm */
-#define VUB_2M_IQ_MAX  100u
+/* The I/Q factor's most on the IF path, ten-thousandths: 0.400, the highest the stock had keyed on the bench unit on
+ * 70 cm (docs/reports/vuhf-stock-readings.md). On 2 m that was 0.0100, which gives 0.16 mW here (bench row 20, 26 Dec
+ * 2026): the PA isn't driven yet, so 2 m may go as far as 70 cm. The row's steps and stops hold the watts, not this. */
+#define VUB_2M_IQ_MAX  4000u
 #define VUB_70_IQ_MAX  4000u
 
 /* The four numbers (a test build gives its own). From Aram's keyed readings of the stock, 25 Dec 2026, into a load:

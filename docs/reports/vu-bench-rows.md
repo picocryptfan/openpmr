@@ -120,7 +120,7 @@ Two new 32-bit words in `pmr171_vub_if`, in the same DTCM range as the knobs. Wr
 | Word | At a start | The number |
 |---|---|---|
 | +0 `path` | `0x00FFFF00` | low byte: 0 the BK4819's own FM, 1 the IF path. High byte: 0x36's bias byte, FF what the stock writes |
-| +4 `iq` | `0xFFFF0000` | the I/Q factor in ten-thousandths: 100 at most on 2 m, 4000 on 70 cm, the highest the stock was read at |
+| +4 `iq` | `0xFFFF0000` | the I/Q factor in ten-thousandths: 4000 at most on both bands (100 on 2 m in the image of d98cf0505, for rows 17 to 23) |
 
 - For another number N: `printf '0x%08X\n' $(( (65535 - N) * 65536 + N ))`.
 - A half-written or wrong word, a factor over the band's most, a factor with path 0, or path 1 with `pa_level` or `gain` not FF: refused with 42, nothing keyed. **So put `gain` back to FF after the check with `gain` 08.**
@@ -154,6 +154,16 @@ All watts and dBm in these rows are at the radio's port: on the analyzer, 40 dB 
 21. **70 cm, the factor up.** Only if 19 passed. 446.000, the same way: 40 (`0xFFD70028`), 80 (`0xFFAF0050`), 160 (`0xFF5F00A0`), 320 (`0xFEBF0140`), 640 (`0xFD7F0280`), 1280 (`0xFAFF0500`), 2560 (`0xF5FF0A00`), 4000 (`0xF05F0FA0`). The stock was read from 200 to 4000 there. Pass, steps, looks, the jump and stop as in row 20.
 22. **The bias byte on 70 cm,** the BK4819's own FM at rest, which gave 2.18 W (row 1). 446.000, `iq` `0xFFFF0000`, `path` for bias 00 `0xFFFF0000`, 40 `0xBFFF4000`, 80 `0x7FFF8000`, C0 `0x3FFFC000`, FF `0x00FFFF00`. The look at 00 and at FF. Pass: never more than 0.2 W over row 1's, and word 53 is 0000 with the bias byte and 00 (bias 40: 00004000). Watts that follow the byte: the pin is wired to something. Watts that stay the same at all five: on 70 cm it isn't, or the PA doesn't need it.
 23. **The bias byte on 2 m,** the BK4819's own FM. 146.520, the same words, 00 first, then 40, 80 and C0, `gain` at rest. **At FF it gave 10 to 11 W (row 2), so FF isn't run, and 00 may give as much, for the whole 1 s: nothing stops 6 W sooner.** Pass: under 6 W, rising with the byte: it is a control. Stop at the first at 6 W or more; if that's 00, the byte isn't one.
+
+## Rows 24 to 26: the IF path's power on both bands (26 Dec 2026)
+Rows 17 to 23 are done, on the image of d98cf0505. On 2 m the factor is a clean, straight control, but 100 gives only 0.16 mW: the PA isn't driven yet. Channel 2 and the bias byte do nothing on either band. On 70 cm the drive has a threshold between 320 and 640, then 1280 gives 0.66 W and 2560 gives 4.34 W.
+
+**They need their own image:** commit @COMMIT@ of branch `vu-superhet`, sha256 `@SHA@`. One number in it is new, the most the factor may be on 2 m: 4000, as on 70 cm. So nothing but the steps below holds the watts on 2 m: a factor far too high gives what the PA can, about 12 W, for the 1 s. The addresses are those of d98cf0505; if yours differ, stop. Everything said above rows 17 to 23 holds: the restart, the check with `gain` 08, the words and the knobs read back on 446.000 first, the looks, the stops, the supply. In place of the stock look's limit, the watts alone say how far to go.
+
+24. **2 m, the factor up from 100 by a quarter at a time.** 146.520, `path` `0x00FEFF01`, `iq` in this order, never one left out: 125 (`0xFF82007D`), 156 (`0xFF63009C`), 195 (`0xFF3C00C3`), 243 (`0xFF0C00F3`), 303 (`0xFED0012F`), 378 (`0xFE85017A`), 472 (`0xFE2701D8`), 590 (`0xFDB1024E`), 737 (`0xFD1E02E1`), 921 (`0xFC660399`), 1151 (`0xFB80047F`), 1438 (`0xFA61059E`), 1797 (`0xF8FA0705`), 2246 (`0xF73908C6`), 2807 (`0xF5080AF7`), 3508 (`0xF24B0DB4`), 4000 (`0xF05F0FA0`). Watch the supply too: when it leaves 1.9 A, the PA has started. Stop at the first over 3.8 W; also at a line within 20 dB of the carrier once that is over 0.5 W. Pass: at least three numbers in a row give a clean carrier from about 1 to 4 W, rising. The wide look at the first over 0.5 W and at the last.
+    - A jump from under 0.1 W to over 3.8 W in one step: write both down, and go back between them by a twentieth at a time, with a new yes.
+25. **2 m, the same number at other frequencies.** Row 24's number nearest 2 W, at 144.010, 146.520 and 147.990, twice each, 30 s apart. Pass: every one under 5 W. How much it moves says how the drive rule must start.
+26. **70 cm, the steps between.** 446.000, 1280 (`0xFAFF0500`), 1600 (`0xF9BF0640`), 2000 (`0xF82F07D0`), 2500 (`0xF63B09C4`), stop over 5 W. Then the number nearest 3 W at 430.010 and 449.990, **starting there from half that number** and going up by a quarter: 430 MHz gave 2.5 times as much as 446 on the other path. The wide look at each frequency once: how far down the image is (dial + twice the TX IF) decides whether this path can be used on 70 cm at all.
 
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.

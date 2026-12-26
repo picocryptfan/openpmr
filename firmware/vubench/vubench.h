@@ -39,7 +39,7 @@
 /* The meter on V/UHF, 0: not known.  coupling: the SWR coupling factor, 100 is x1.  counts_w: the forward detector's
  * counts a watt over its rest, a straight line. */
 #define VUB_REST_COUNT 60.0f   /* the detector's rest: 56-64 on the stock */
-/* iq_max: the most the I/Q factor may be on the IF path, in ten-thousandths: the most the stock's own reached there. */
+/* iq_max: the most the I/Q factor may be on the IF path, in ten-thousandths (vubench.c says why). */
 typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; uint8_t ch1_rest; uint16_t iq_max; } vub_band_t;
 typedef struct { uint8_t model, variant; vub_band_t band[VUB_BANDS]; } vub_row_t;
 

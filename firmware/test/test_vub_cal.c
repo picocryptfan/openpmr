@@ -113,7 +113,7 @@ int main(void)
     for (unsigned b = 0; b < 2u; b++)
     {
         const uint32_t hz = b ? SEVN : TWO;
-        const float own = vu(hz, 1u), most = b ? 0.4f : 0.01f;
+        const float own = vu(hz, 1u), most = 0.4f;
         CHECK(used_iq == 0, "%u: at rest the record has no I/Q number (%d)", hz, used_iq);
         if_is = 1;
         static const uint16_t iq[] = { 0u, 1u, 7u, 100u, 4000u, 0xFFFFu };
