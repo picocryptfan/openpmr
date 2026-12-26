@@ -45,7 +45,7 @@ RAM by `js8_arena_want` on the computer, bytes (the arena is 262,128 between its
 - **b3924ac37**: `js8_cfg.all`. One ring holds 33.6 to 34.9 s, by the speed chosen, in the arena as it is. `js8_decode_step` gives one speed's list at a time (`js8_list_sub`, `js8_list_slot`). A slot's time is over when the ring comes round to it or the next one of its speed is whole.
 - **3ae3c1e80**: one `js8_join` for all speeds, each message in its own speed's slots.
 - `test_js8_all`: every speed chosen, 3 bands, TX, clocks that creep or jump: each frame of the chosen speed is the same as alone. Beside a chosen speed, against an engine of its own: Normal 265 frames of 270, Fast 155 of 153, Turbo 239 of 264, Slow 69 of 69. Turbo loses most: the others are searched once, not up to three times.
-- Slices (host instructions): the longest of another speed 2.5 M; of a chosen one 2.8 to 3.2 M, as alone. So a pass gets no longer; more of them have a slice.
+- Slices (host instructions): the longest of another speed 2.5 M; of a chosen one 2.8 to 3.2 M, as alone. On the radio they are longer: see the last section.
 
 ## Part 3: the radio (second job; cb0e32cba, 3a2fa8a62, docs ae230083c)
 - **Setting:** row 501, 0 off, 1 on, on by default. Its name is **"All JS8 speeds"**: "Hear all JS8 speeds" is wider than a row's 180 px (`test_settings`). A change starts the engine anew at the next pass in RX, never while TX is on; the stations heard, the inbox and a send under way stay. Off is the engine as before.
@@ -70,12 +70,16 @@ RAM by `js8_arena_want` on the computer, bytes (the arena is 262,128 between its
 - Broken copies of the glue, `test_send_glue` run on each: 7 of 8 caught (a new dial that drops nothing or leaves the slots held, TX taken for a new dial, empty lists sent, a message under the wrong speed, all joined as the chosen speed, given up on by the wrong speed's slots). Not caught: the reply check, above. A ninth did not build. ARM syntax check on 3a2fa8a62: 174 files, 0 errors, TX and receive-only.
 - **Not run:** panelsim (a merge check was running; its JS8 scenes, `setbeacon` and `setkoch` changed), the full host suite, the firmware build (queued), any radio.
 
-## What a radio run must read
-JS8 Normal on 7.078 MHz, TX lock on, 10 minutes with the row on, then 10 with it off; `run.py diag` at the end of each, and:
-1. The longest slice: 7.8 to 9.1 ms before (3.1 to 3.6 M cycles at 400 MHz). By speed too: `js8 Fast: ... longest slice`.
-2. The longest whole decode of each speed, never measured: Slow must stay under 3 s (1,200 M cycles), what the ring leaves it.
-3. Slots read in 10 minutes: 40 Normal, 60 Fast, 100 Turbo, 20 Slow, none lost, and how many cut short.
-4. Free processor (88.4 % with one speed) and main-loop passes a second (7,000 to 10,000).
-5. A turn of the dial right after :00 or :30: the list empties at once and nothing of the old frequency shows after it.
-6. The row off and on in mid-slot: the stations and the inbox stay, the next slots are read.
-7. test.16's page and the new one beside each other: every speed's messages, each named.
+## On the radio (4e9942075, 26 Dec 2026, 03:30 to 03:41Z)
+Receive only, TX lock on, JS8 Normal on 7.078 MHz, an empty band: no frame on any speed, as on test.16 just before (a computer read none in the same sound either). `run.py diag` after 10.6 minutes; test.16's figures from the same evening beside it.
+
+| | slots read | lost or cut short | longest slice | longest whole decode |
+|---|---|---|---|---|
+| Normal | 42 | 1, the one it was turned on in | 5.18 M cycles, 13 ms (test.16: 3.09 M, 7.7 ms) | 192 M, 0.48 s |
+| Fast | 62 | 0 | 4.89 M, 12 ms | 146 M, 0.37 s |
+| Turbo | 105 | 0 | 4.98 M, 12 ms | 127 M, 0.32 s |
+| Slow | 20 | 0 | 5.25 M, 13 ms | 484 M, 1.2 s, of the 3 s it has |
+
+- **A pass gets up to 5 ms longer than before**, not "no longer" as the computer's counts said. A likely cause, not measured: each change of speed makes the FFT's and the filter's tables again in one slice. No slice runs while TX is on.
+- Free processor 85.1 % after it, as on test.16 in the same state; no audio block late or missed. The update and the settings (215 the same, 501 new) are in order.
+- Not read yet: a band with stations on several speeds, a turn of the dial right after :00, the row off and on in mid-slot, and test.16's page beside the new one.
