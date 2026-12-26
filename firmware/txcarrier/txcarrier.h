@@ -166,7 +166,7 @@ typedef struct {
     float   f, top, steep, least_w, aim_w;
     float   lo, hi;            /* the highest factor that read at or under the aim and the lowest that read over it; 0 none */
     uint8_t n, stuck, wait;    /* wait: the next result can hold reads from before the last step, 1 up, 2 down */
-    uint8_t held, force, capped, low;   /* force: over the aim, as the factor just under it reads under least_w */
+    uint8_t held, cut, force, capped, low;   /* cut: held, and a result over the aim lowered it; force: over the aim, as the factor just under it reads under least_w */
 } txc_vuf_t;
 /* What the last steady key-up settled at, in memory alone.  amp: the factor x the sound's peak, so another mode's peaks
  * give the same watts.  Used within TXC_VUF_NEAR_HZ and TXC_VUF_KEEP_MS, less a margin: TXC_VUF_STEP for a steady carrier,

@@ -346,7 +346,14 @@ static void t_vu2m(void)
     CHECK(fabsf(ts.tx_power_factor - first * 0.6f) < 1e-5f, "USB, the step held down: %f", (double)ts.tx_power_factor);
     pwr_now = 0;
     Pmr171TxCarrier_Abort(rx_tune);
-    CHECK(txc_vuf_was.amp == 0.0f, "a held key-up that came down: forgotten");
+    CHECK(txc_vuf_was.amp == amp && txc_vuf_was.w == was_w, "a step held down in it: the last steady carrier's kept");
+    CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "USB again");
+    const uint32_t kept_ms = txc_vuf_was.ms;
+    tick_ms += 1000u;
+    Pmr171TxCarrier_Reading(5.8f, 0.0f);
+    CHECK(fabsf(ts.tx_power_factor - first * 5.0f / 5.8f) < 1e-5f, "USB, peaks over the aim: down at once, %f", (double)ts.tx_power_factor);
+    Pmr171TxCarrier_Abort(rx_tune);
+    CHECK(fabsf(txc_vuf_was.amp - first * 5.0f / 5.8f * TXC_VUF_AMP_REST) < 1e-5f && txc_vuf_was.w == 5.0f && txc_vuf_was.ms == kept_ms, "and the lower one is kept, no younger");
     /* TUNE is a steady carrier in any mode */
     ts.tune = 1;
     CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && !txc_vuf.held && txc_vuf_amp == TXC_VUF_AMP_REST, "TUNE climbs");

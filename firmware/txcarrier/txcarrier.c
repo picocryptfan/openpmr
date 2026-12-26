@@ -308,6 +308,7 @@ float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w)
         } else if (l->held) {
             l->f *= aim / fwd_w;
             l->wait = 2u;
+            l->cut = 1u;
         } else if (!l->force) {
             l->hi = l->f;
             l->f = l->lo > 0.0f && l->lo < l->f ? l->lo : l->f * sqrtf(aim / fwd_w);

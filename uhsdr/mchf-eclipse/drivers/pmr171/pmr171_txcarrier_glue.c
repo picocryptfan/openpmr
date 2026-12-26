@@ -44,7 +44,6 @@ static txc_vu_loop_t txc_vu;
 static struct { uint32_t hz; float aim_w, w; } txc_vu_was, txc_vu_now;
 static uint8_t txc_vuf_on;              /* vu-2m-drive: keyed on V/UHF by the IF path, the I/Q factor by txc_vuf_next */
 static txc_vuf_t txc_vuf;
-static float txc_vuf_key_f;             /* its factor at the key-up */
 static float txc_vuf_amp;               /* the key-up's sound: its peak at the ALC's knee */
 static txc_vuf_was_t txc_vuf_was;       /* what the last steady carrier settled at, for the next key-up's start */
 #define TXC_VU_NEAR_HZ 500000u     /* the same level's watts change by about a tenth over 1 MHz */
@@ -397,7 +396,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
         int held;
         const float f = vuf_first(b, &in, &aim, &txc_vuf_amp, &held);
         txc_vuf_start(&txc_vuf, b, f, aim, held);
-        ts.tx_power_factor = txc_vuf_key_f = txc_vuf.f;
+        ts.tx_power_factor = txc_vuf.f;
         txc_vu_now.w = 0.0f;
         txc_vuf_on = 1;
     }
@@ -553,14 +552,18 @@ void Pmr171TxCarrier_Unkey(int part)
     }
     txc_fmpl_on = 0;            /* txc-fm-digi-2: no 0x36 write once the unkey begins */
     if (txc_vuf_on && part == 0)
-    {   /* remembered when it settled; forgotten after one that was cut, or a held one that had to come down */
-        if (txc_vuf.capped || txc_vuf.low || (txc_vuf.held && ts.tx_power_factor < txc_vuf_key_f))
+    {   /* remembered when it settled; forgotten after one that was cut; a held one that read over the aim leaves its lower one */
+        if (txc_vuf.capped || txc_vuf.low)
         {
             txc_vuf_was.amp = 0.0f;
         }
         else if (txc_vu_now.w > 0.0f)
         {
             txc_vuf_was = (txc_vuf_was_t){ txc_vu_now.hz, HAL_GetTick(), txc_vuf.f * txc_vuf_amp, txc_vu_now.w };
+        }
+        else if (txc_vuf.held && txc_vuf.cut && txc_vuf_was.amp > 0.0f)
+        {
+            txc_vuf_was.amp = txc_vuf.f * txc_vuf_amp, txc_vuf_was.w = txc_vuf.aim_w;
         }
     }
     if ((txc_vu_on || txc_vuf_on) && txc_vu_now.w > 0.0f)
