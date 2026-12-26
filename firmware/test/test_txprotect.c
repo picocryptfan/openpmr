@@ -71,7 +71,7 @@ static unsigned early_run(float w, float swr, unsigned on, unsigned off, unsigne
 static void test_watt_early(void)
 {
     static const struct { unsigned on, off; } t[] = { { 24, 5 }, { 25, 30 }, { 30, 30 }, { 40, 100 }, { 60, 30 } };
-    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {     /* 10.6 W on 2 m, over the 6 W cap: tripped, however short the key-ups */
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {     /* 10.6 W on 2 m, over the 6 W cap: tripped, short key-ups too, with pauses under about 1 s */
         fresh(); swr_auto = 0; in.watt_w = 20; in.freq_hz = 146520000u; tick();
         unsigned n = early_run(10.6f, 1.0f, t[i].on, t[i].off, 400);
         CHECK(n >= 1u && n <= 6u && p.latch == TXPR_WATT_HIGH, "10.6 W, %u ms on, %u off: key-up %u, reason %d", t[i].on * 10u, t[i].off * 10u, n, (int)p.latch);

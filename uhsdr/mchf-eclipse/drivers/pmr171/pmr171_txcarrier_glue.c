@@ -481,7 +481,9 @@ void Pmr171TxCarrier_Unkey(int part)
     }
     if (part == 0 && Pmr171TxSwitch_VuPath(txc_key_hz) && txc_once(&txc_off, 0) != 0)
     {
+#ifndef PMR171_RX_ONLY
         Pmr171TxSwitch_PinsLow();   /* vu-join: not heard: the PA's own key line (PA9) goes low now, not after the tries */
+#endif
         if (txc_unkey_op(&txc_off) != 0)
         {
             txc_left = 1u;      /* the main loop goes on trying: Pmr171TxCarrier_LeftTick */
