@@ -12,6 +12,7 @@ enum { TX_AUDIO_MIC = 0, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_
 struct stub_ts {
     uint8_t dmod_mode, txrx_mode, tx_disable, tx_audio_source;
     uint8_t tune, power_level;
+    int16_t rit_value;
     bool ptt_req, tx_stop_req, rtc_present, cw_text_entry, dvmode;
     const struct stub_band { uint8_t band_mode; } *band;
 };

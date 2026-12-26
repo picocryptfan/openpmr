@@ -164,13 +164,14 @@ void Pmr171WsprTx_Stop(void) { }
 int Pmr171WsprTx_PanelKey(unsigned key, int is_long, int on_screen) { (void)key; (void)is_long; (void)on_screen; return 0; }
 
 /* JS8: the last slot's frames as the screen shows them, the stations heard, two messages to us */
+uint8_t pmr171_js8_all = 1;   /* as the radio starts: all speeds */
 static struct js8_rx jrx[6];
-static const struct { const char *t; int snr; int hz; } jmade[] = {
+static const struct { const char *t; int snr; int hz, sub; } jmade[] = {
     { "CQ Q1ABC FN20", -9, 1150 }, { "Q2DEF: Q9YOU SNR -14", -12, 1480 }, { "HB Q3GHI EM12", -18, 905 },
-    { "Q4JKL: Q5MNO SNR -07", -6, 2010 }, { "GOOD MORNING", -11, 1620 }, { "HB Q6PQR JO62", -3, 640 } };
+    { "Q4JKL: Q5MNO SNR -07", -6, 2010 }, { "GOOD MORNING", -11, 1620, JS8_FAST }, { "HB Q6PQR JO62", -3, 640, JS8_SLOW } };
 const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *gen)
 {
-    for (int i = 0; i < 6; i++) { memset(&jrx[i], 0, sizeof jrx[i]); jrx[i].snr = (int8_t)jmade[i].snr; jrx[i].hz = (uint16_t)jmade[i].hz; }
+    for (int i = 0; i < 6; i++) { memset(&jrx[i], 0, sizeof jrx[i]); jrx[i].snr = (int8_t)jmade[i].snr; jrx[i].hz = (uint16_t)jmade[i].hz; jrx[i].sub = (uint8_t)jmade[i].sub; snprintf(jrx[i].text, sizeof jrx[i].text, "FRAME%d", i); }
     *n = 6;
     *gen = 1;
     return jrx;

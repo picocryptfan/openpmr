@@ -214,6 +214,44 @@ static void test_first(void)
     }
 }
 
+/* a new dial: everything of the old one goes, whatever is held, filling or being read; what starts after it is read, and the
+ * counts still add up */
+static void test_drop(void)
+{
+    enum { ROW_MS = 160 };                                      /* a slot that began in the row then filling (Slow's, the longest) is the new dial's but for that much */
+    static const uint32_t at[] = { 30000, 30100, 33000, 44900 };
+    static const int decode[] = { 0, 0, 7, 12 };                /* slices a 100 ms: 0, four slots are held at 30 s */
+    band(mix[2]);
+    for (int s = 0; s < 4; s++)
+        for (size_t k = 0; k < sizeof at / sizeof at[0]; k++) {
+            struct arena a;
+            struct js8 *const e = open_as(&a, (enum js8_sub)s, true);
+            int held = 0, old = 0, late = 0, n;
+            if (!e) return;
+            for (uint32_t i = 0; i < SECS * 12000u; i += BLOCK) {
+                const uint32_t ms = i / 12u;
+                if (ms == at[k]) {
+                    for (uint32_t q = 0; q < e->nlane; q++) held += e->lane[q].ready || (e->dec_on && e->d == &e->lane[q]);
+                    js8_drop(e);
+                    (void)js8_list(e, &n);
+                    CHECK(!n && !(js8_poll(e, T0 + ms, NULL) & JS8_EV_DECODE) && js8_decode_step(e, 4, 1) == -1, "%s: nothing left to read", subs[s].name);
+                }
+                js8_feed(e, air + i, BLOCK, T0 + ms);
+                for (int q = 0; q < (ms >= at[k] ? 12 : decode[k]); q++) {
+                    const int r = js8_decode_step(e, 4, 1);
+                    if (r < 0 || ms < at[k]) continue;
+                    const struct js8_rx *const l = js8_list(e, &n);
+                    for (int j = 0; j < n; j++) if (l[j].slot * subs[l[j].sub].period_ms + ROW_MS <= T0 + (int64_t)at[k]) old++; else late++;
+                }
+            }
+            struct js8_stats st;
+            js8_stats(e, &st);
+            CHECK(!old && late > 20 && (k > 1 || held == 4), "%s, a new dial at %u ms: %d slots held, %d frames of the old one, %d of the new", subs[s].name, at[k], held, old, late);
+            CHECK(st.lost_slots == st.cut_slots + st.late_slots + st.dropped_slots + st.short_slots + st.missed_slots, "%s: %u slots lost, %u by the dial", subs[s].name, st.lost_slots, st.cut_slots);
+            CHECK(js8_close(e) == ARENA_OK, "%s: the guards", subs[s].name);
+        }
+}
+
 /* what each speed's decode writes lies inside its block, table or list */
 static void test_places(void)
 {
@@ -243,6 +281,7 @@ int main(int argc, char **argv)
     test_same_and_beside(argc > 1 ? atoi(argv[1]) : 1);
     test_breaks();
     test_first();
+    test_drop();
     printf("js8 all speeds: %d checks, %d failed\n", checks, fails);
     return fails != 0;
 }

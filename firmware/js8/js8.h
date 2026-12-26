@@ -100,5 +100,7 @@ struct js8_stats { uint32_t slots, decoded_slots, late_slots, dropped_slots, can
     uint32_t other_slots[4], other_cut[4], other_lost[4]; uint32_t ring_ms; };
 /* TX at t_ms (local): the slot then filling, and any up to t_ms's slot not yet begun, is dropped, not decoded short */
 void js8_cut(struct js8 *e, int64_t t_ms);
+/* cfg.all only: the dial moved. Every slot held or filling is given up, and the decode under way with the frames it has */
+void js8_drop(struct js8 *e);
 void js8_stats(const struct js8 *e, struct js8_stats *s);
 #endif

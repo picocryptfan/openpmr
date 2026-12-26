@@ -767,6 +767,7 @@ uint32_t    UiConfiguration_SettingsHash(void);   // parity-fix-2: what a save w
 #define EEPROM_PMR171_WC_LAST                       1016    // PMR-171 world-read: 1016-1018 the channel in use: a built-in one by frequency low, high, mode and a check of its row, one of the user's own by its index and check (firmware/worldchan), 0 none
 #define PMR171_WC_LAST_IDS                          3
 #define EEPROM_PMR171_COMP_OFF                      500     // PMR-171 count-freeze: 1: the compressor's level (167) is OFF, and 167 holds 0, the gentlest: test.14 has no limit at OFF. In use only while 167 holds 0
+#define EEPROM_PMR171_JS8_ALL                       501     // PMR-171 js8-all-speeds: "Hear all JS8 speeds", 1 (the default) the other speeds beside the one chosen, 0 that one alone
 /* count-freeze: the entry count every save writes, test.14's own. test.14 and test.15 load every default, and save them over
  * the user's settings, when the count is above their own. So it stays at this for all of 1.x, whatever EEPROM_FIRST_UNUSED is.
  * It no longer tells which version saved a store. txpr_row_lost reads it as that: a row whose id is at or over it never

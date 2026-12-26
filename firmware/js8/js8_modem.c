@@ -735,6 +735,22 @@ static void ring_cut(struct js8 *e)
     ring_break(e);
 }
 
+void js8_drop(struct js8 *e)
+{
+    if (!e->cfg.all) return;
+    if (e->dec_on && e->d != e->lane) e->st.other_lost[e->d->sub]++;
+    if (e->dec_on && e->d == e->lane) e->st.cut_slots++;
+    e->dec_on = false;
+    e->nlist = 0;
+    for (uint32_t i = 0; i < e->nlane; i++) {
+        struct lane *const l = &e->lane[i];
+        if (!l->ready) continue;
+        l->ready = false;
+        if (i) e->st.other_lost[l->sub]++; else e->st.cut_slots++;
+    }
+    ring_cut(e);
+}
+
 /* a slot waits that no decode is under way for, or the chosen one's does */
 static bool ring_waits(const struct js8 *e)
 {

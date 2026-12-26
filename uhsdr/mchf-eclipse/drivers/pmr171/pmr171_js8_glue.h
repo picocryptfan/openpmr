@@ -12,8 +12,13 @@ struct js8_station;
 /* read by SWD (tools/swd/run.py diag): the open submode's slots since it was opened, kept after it closes; every slot
  * that gave no list is in lost, whatever the cause (js8.h's js8_stats) */
 #define PMR171_JS8DIAG_MAGIC 0x4A533831u   /* "JS81" */
-typedef struct { uint32_t magic, sub, slots, decoded, lost, late, dropped, cut, shorted, missed, hurried, slice_max; } pmr171_js8diag_t;
+typedef struct { uint32_t magic, sub, slots, decoded, lost, late, dropped, cut, shorted, missed, hurried, slice_max;
+    /* all speeds at once: 1 while it does; then by speed, Normal, Fast, Turbo, Slow: the slots of the ones not chosen that
+     * gave a list, those of them that were cut short, and those lost; of each speed the longest slice and the longest whole
+     * decode, its slices added up, in cycles */
+    uint32_t all, other_slots[4], other_cut[4], other_lost[4], sub_slice[4], sub_dec[4]; } pmr171_js8diag_t;
 extern volatile pmr171_js8diag_t pmr171_js8diag;
+extern uint8_t pmr171_js8_all;   /* EEPROM_PMR171_JS8_ALL: 1, the other speeds are heard beside the one chosen */
 #define JS8_MODE_FIRST 3u   /* pmr171_ft8_mode 3-6: JS8 Normal, Fast, Turbo, Slow */
 /* js8-keypad: the INFO answer's text, a settings row (ids 997-1011): "" none set. SetInfo: 1 when it is over 30 characters
  * or has one JS8 can't send, and nothing changes */
@@ -24,7 +29,7 @@ void Pmr171Js8_Close(void);
 bool Pmr171Js8_IsOpen(void);
 void Pmr171Js8_Feed(const float *x, uint32_t n, int64_t t_ms);       /* the tap's samples, the first at local t_ms */
 void Pmr171Js8_Run(uint32_t now, int64_t off, bool tx);              /* each main-loop pass: one decode slice at most */
-const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *gen);      /* the last slot's frames (NULL, 0 none) */
+const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *gen);      /* the last slot's frames, the chosen speed's first, then each other speed's last slot's (NULL, 0 none) */
 const struct js8_station *Pmr171Js8_Station(uint32_t *msgs);        /* activity, heartbeats, inbox; msgs joined */
 int Pmr171Js8_Line(int i, char *out, size_t n);                    /* frame i of the list as text, 0; -1 none */
 const char *Pmr171Js8_From(int i, int8_t *snr);                     /* who sent frame i, from the frames joined before it, and the message's dB; NULL not known */
