@@ -6,6 +6,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <string.h>
+#include <math.h>
 #include "rfp_board.h"
 #include "vubench.h"
 
@@ -20,6 +21,7 @@ void Pmr171Meters_TxLastStart(void);
 void Pmr171Meters_TxLastStart(void) { txlast_starts++; }     /* the record's own is run in test_vub_meters.c */
 #define TXRX_IRQ() irq()
 #define TXRX_CARRIER "vub_carrier.h"
+#define TXRX_FACTOR  "vub_factor_frame.h"
 #define FLAGS1_MUTE_LINEOUT_TX 0x04u
 #define FLAGS2_FM_MODE_DEVIATION_5KHZ 0x02u
 #if PMR171_VU_BENCH
@@ -41,10 +43,15 @@ static void Board_SetPaBiasValue(uint16_t v)
 #if PMR171_VU_BENCH
 static unsigned irq_n, irq_at, irq_ms, irq_each;
 static int irq_in, irq_cut;       /* irq_cut: it cut there */
+/* the probe writing the two words in the middle of a key-up: at the spoil_at-th place */
+extern volatile vub_if_t pmr171_vub_if;
+static unsigned spoil_n, spoil_at;
+static vub_if_t spoil_to;
 #endif
 static void irq(void)
 {
 #if PMR171_VU_BENCH
+    if (spoil_at && ++spoil_n == spoil_at) { pmr171_vub_if = spoil_to; }
     if (irq_in || !irq_at) return;
     irq_in = 1;
     for (unsigned n = ++irq_n == irq_at ? irq_ms : irq_n > irq_at ? irq_each : 0u; n; n--) Pmr171VuBench_Tick();
@@ -148,8 +155,83 @@ static void rules(void)
     for (unsigned v = 0; v < 0x10000u; v++)
         CHECK(bk4819_tx_value_is_stock(0x36u, (uint16_t)v) == ((v >= 0xFFB8u && v <= 0xFFBFu) || (v >= 0xFF90u && v <= 0xFF97u)), "0x36 %04x with the gain knob's gate shut: every other build's 16 values", v);
     bk4819_vub_gain(1);
-    CHECK(!bk4819_tx_value_is_stock(0x36u, 0xFFC0u) && !bk4819_tx_value_is_stock(0x36u, 0xFF7Fu) && !bk4819_tx_value_is_stock(0x36u, 0x7F90u), "nothing else to 0x36");
+    for (unsigned v = 0; v < 0x10000u; v++)      /* any bias, any gain bits; never without bit 7, never bit 6: so none is over 0xFFBF */
+        CHECK(bk4819_tx_value_is_stock(0x36u, (uint16_t)v) == ((v & 0xFFu) >= 0x80u && (v & 0xFFu) <= 0xBFu), "0x36 %04x with the gate open", v);
     bk4819_vub_gain(0);
+}
+
+/* the two words: what each may hold, and the factor */
+static void words(void)
+{
+    const vub_if_t rest = VUB_IF_OFF;
+    vub_ifset_t s;
+    CHECK(rest.path == 0x00FFFF00u && rest.iq == 0xFFFF0000u && sizeof rest == 8u, "at a start: %08x %08x", (unsigned)rest.path, (unsigned)rest.iq);
+    const vub_band_t *band[2] = { vub_band(6u, 2u, TWO), vub_band(6u, 2u, SEVN) };
+    CHECK(vub_if_set(NULL, &rest, 0xffu, 0xffu, &s) == -1, "no band");
+    for (unsigned b = 0; b < 2u; b++)
+    {
+        const unsigned most = b ? 4000u : 100u;
+        CHECK(band[b]->iq_max == most, "the factor's most, the stock's highest read");
+        CHECK(vub_if_set(band[b], &rest, 0xffu, 0xffu, &s) == 0 && s.path == 0u && s.bias == 0xffu && s.iq == 0u, "at a start: the BK4819's own FM, the stock's bias");
+        CHECK(vub_if_set(band[b], &rest, 3u, 1u, &s) == 0, "and there pa_level and gain may be set");
+        for (unsigned p = 0; p < 0x10000u; p++)
+        {
+            const vub_if_t w = { VUB_WORD(p), VUB_WORD(0u) };
+            const int r = vub_if_set(band[b], &w, 0xffu, 0xffu, &s), want = (p & 0xFFu) == 0u ? 0 : (p & 0xFFu) == 1u ? 1 : -1;
+            CHECK(r == want && s.path == (r == 1) && s.bias == (r < 0 ? 0u : p >> 8) && s.iq == 0u, "path word %04x: %d", p, r);
+            const vub_if_t v = { VUB_WORD(0xFF01u), VUB_WORD(p) };
+            const int q = vub_if_set(band[b], &v, 0xffu, 0xffu, &s);
+            CHECK(q == (p <= most ? 1 : -1) && s.iq == (q == 1 ? p : 0u), "I/Q %u: %d", p, q);
+            const vub_if_t u = { VUB_WORD(0xFF00u), VUB_WORD(p) };
+            CHECK(vub_if_set(band[b], &u, 0xffu, 0xffu, &s) == (p ? -1 : 0), "I/Q %u with the BK4819's own FM: means nothing", p);
+        }
+        for (unsigned k = 0; k < 255u; k++)
+        {
+            const vub_if_t w = { VUB_WORD(0xFF01u), VUB_WORD(1u) };
+            CHECK(vub_if_set(band[b], &w, (uint8_t)k, 0xffu, &s) == -1 && vub_if_set(band[b], &w, 0xffu, (uint8_t)k, &s) == -1, "the IF path with pa_level or gain %u", k);
+        }
+        /* one bit wrong, or one half still the old one's */
+        const vub_if_t good = { VUB_WORD(0x4001u), VUB_WORD(20u) };
+        CHECK(vub_if_set(band[b], &good, 0xffu, 0xffu, &s) == 1 && s.bias == 0x40u && s.iq == 20u, "a good pair");
+        for (unsigned i = 0; i < 32u; i++)
+        {
+            vub_if_t w = good; w.path ^= 1u << i;
+            CHECK(vub_if_set(band[b], &w, 0xffu, 0xffu, &s) == -1 && s.path == 0u && s.bias == 0u && s.iq == 0u, "path word, bit %u wrong", i);
+            w = good; w.iq ^= 1u << i;
+            CHECK(vub_if_set(band[b], &w, 0xffu, 0xffu, &s) == -1 && s.iq == 0u, "I/Q word, bit %u wrong", i);
+        }
+        vub_if_t half = { (rest.path & 0xFFFF0000u) | (good.path & 0xFFFFu), good.iq };
+        CHECK(vub_if_set(band[b], &half, 0xffu, 0xffu, &s) == -1, "half written: path");
+        half = (vub_if_t){ good.path, (rest.iq & 0xFFFFu) | (good.iq & 0xFFFF0000u) };
+        CHECK(vub_if_set(band[b], &half, 0xffu, 0xffu, &s) == -1, "half written: I/Q");
+        half = (vub_if_t){ 0u, 0u };
+        CHECK(vub_if_set(band[b], &half, 0xffu, 0xffu, &s) == -1, "both cleared");
+        /* the factor */
+        static const float one[2] = { 1.0f, 1.0f }, none[2] = { 0.0f, 0.0f };
+        for (unsigned n = 0; n < 0x10000u; n += n < 5000u ? 1u : 997u)
+        {
+            const float f = vub_iq(band[b], (uint16_t)n, one, one, none), want = (float)(n < most ? n : most) / 10000.0f;
+            CHECK(f == want && f <= (b ? 0.4f : 0.01f), "I/Q %u: %f", n, (double)f);
+        }
+        static const struct { float i[2], q[2], p[2], over; } bal[] = {
+            { { 1.0f, 1.0f }, { 1.0f, 1.0f }, { 0.0f, 0.0f }, 1.0f }, { { 1.27f, 1.0f }, { 0.73f, 1.0f }, { 0.0f, 0.0f }, 1.27f },
+            { { 0.5f, 1.0f }, { 0.5f, -2.5f }, { 0.0f, 0.0f }, 2.5f }, { { 1.0f, 1.0f }, { 1.0f, 1.0f }, { 0.0f, -0.5f }, 1.5f },
+            { { 2.0f, 1.0f }, { 0.0f, 1.0f }, { 0.25f, 0.0f }, 2.5f }, { { 0.1f, 0.1f }, { 0.1f, 0.1f }, { 0.0f, 0.0f }, 1.0f } };
+        for (unsigned i = 0; i < sizeof bal / sizeof bal[0]; i++)
+        {
+            const float f = vub_iq(band[b], (uint16_t)most, bal[i].i, bal[i].q, bal[i].p), want = (float)most / 10000.0f / bal[i].over;
+            CHECK(f > want * 0.9999f && f < want * 1.0001f, "balance %u: %f, not %f", i, (double)f, (double)want);
+        }
+        static const float bad[2] = { 1.0f, NAN }, inf[2] = { INFINITY, 1.0f };
+        CHECK(vub_iq(band[b], 50u, bad, one, none) == 0.0f && vub_iq(band[b], 50u, one, bad, none) == 0.0f && vub_iq(band[b], 50u, one, one, bad) == 0.0f
+              && vub_iq(band[b], 50u, inf, one, none) == 0.0f && vub_iq(band[b], 50u, one, one, inf) == 0.0f, "a balance that is not a number: nothing");
+    }
+    CHECK(vub_iq(NULL, 50u, (const float[2]){ 1.0f, 1.0f }, (const float[2]){ 1.0f, 1.0f }, (const float[2]){ 0.0f, 0.0f }) == 0.0f, "no band: nothing");
+    for (unsigned k = 0; k < 256u; k++)
+    {
+        CHECK(vub_bias(0xFFB8, (uint8_t)k) == (int32_t)(k << 8 | 0xB8u) && vub_bias(0xFFB8, (uint8_t)k) <= 0xFFB8 && vub_bias(0xFF90, (uint8_t)k) == (int32_t)(k << 8 | 0x90u), "bias %u", k);
+        CHECK(vub_bias(-1, (uint8_t)k) == -1, "0x36 not known: refused, whatever the bias");
+    }
 }
 
 static void cut(uint32_t hz, uint32_t limit)
@@ -253,7 +335,7 @@ static uint8_t press(uint32_t hz)        /* rested, then keyed in FM and left ke
     ts.ptt_req = false;
     ticks(VUB_REST_MS + 1u);
     df.tune_new = hz; ts.dmod_mode = DEMOD_FM;
-    bk_n = 0;
+    bk_n = si_n = 0;
     run(TRX_MODE_TX, false, NULL);
     return ts.txrx_mode == TRX_MODE_TX ? 0u : noted;
 }
@@ -457,7 +539,7 @@ static void left(uint32_t hz)
     CHECK(strlen(VUB_LEFT_TEXT) <= 47u, "the text fits the strip");
 }
 /* each of the key-up's BK4819 writes failing in turn: unkeyed at once, and latched until a restart, HF too */
-static void carrier_fails(uint32_t hz)
+static void carrier_fails(uint32_t hz, unsigned writes)
 {
     unsigned k = 0;
     for (; k < 40u; k++)
@@ -470,7 +552,7 @@ static void carrier_fails(uint32_t hz)
         CHECK(press(hz) == TXR_UNKEY_FAILED && why(7100000u, DEMOD_USB) == TXR_UNKEY_FAILED, "%u, write %u failed: latched (%u)", hz, k, noted);
         txc_fault = 0u;      /* the restart */
     }
-    CHECK(k == 12u, "%u: %u writes", hz, k);
+    CHECK(k == writes, "%u: %u writes", hz, k);
     for (int e = 0; e < 20; e++)     /* the expanders' too: unkeyed */
     {
         fail_exp = e;
@@ -492,6 +574,214 @@ static void carrier_fails(uint32_t hz)
     CHECK(why(7100000u, DEMOD_USB) == TXR_SWITCH_FAILED && !Pmr171TxCarrier_Faulted(), "HF: a failed write unkeys only (%u)", noted);
     bk_fail = -1;
     CHECK(why(7100000u, DEMOD_USB) == 0u, "HF: and keys again (%u)", noted);
+}
+
+/* ---- vu-superhet: the IF path and 0x36's bias byte, by the two words */
+#define SET(p, bias, n) (pmr171_vub_if = (vub_if_t){ VUB_WORD((unsigned)(bias) << 8 | (p)), VUB_WORD(n) })
+static uint32_t used_if(unsigned p, unsigned bias, unsigned n) { return p | bias << 8 | (uint32_t)n << 16; }
+#define NOT_USED 0xEEEEEEEEu
+static void superhet(uint32_t hz)
+{
+    static char key[sizeof rec];
+    const unsigned most_iq = hz == TWO ? 100u : 4000u;
+    unsigned w;
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
+    /* at rest: the BK4819's own FM, the factor the table's */
+    CHECK(press(hz) == 0u && bk[0x30] == 0xC1FEu && Pmr171VuBench_UsedIf() == used_if(0u, 0xFFu, 0u), "%u: at rest (%u) %08x", hz, noted, (unsigned)Pmr171VuBench_UsedIf());
+    const uint16_t d1 = hw.dac[1], d2 = hw.dac[2];
+    CHECK(d1 && d2 && ts.tx_power_factor == (hz == TWO ? 0.0005f : 0.020f), "%u: %u %u, factor %f", hz, d1, d2, (double)ts.tx_power_factor);
+    release();
+
+    /* the IF path, the factor 0: the stock's writes for it, in its order, and the same drive */
+    SET(1u, 0xFFu, 0u);
+    CHECK(press(hz) == 0u && bk_tx() && ts.tx_power_factor == 0.0f, "%u: keyed (%u), factor %f", hz, noted, (double)ts.tx_power_factor);
+    snprintf(key, sizeof key, "%s", rec);
+    CHECK((bk[0x38] | (uint32_t)bk[0x39] << 16) == (hz + 58500000u) / 10u, "%u: the BK4819 at the dial and the IF", hz);
+    CHECK(bk[0x36] == 0xFFB8u && bk[0x30] == 0xC0FAu && bk[0x43] == 0x0050u && bk[0x40] == 0u && bk[0x50] == 0xBB20u, "%u: %s", hz, key);
+    CHECK((hw.exp[7] & 0x9800u) == 0x8800u && (hw.exp[0] & 4u), "%u: expanders 7 and 0: %04x %04x", hz, hw.exp[7], hw.exp[0]);
+    CHECK(hw.pa9 && !hw.pb1 && hw.dac[1] == d1 && hw.dac[2] == d2, "%u: PA9 and the same two DACs: %u %u", hz, hw.dac[1], hw.dac[2]);
+    static const char *const up[] = { "bias0", "codec:prepare", "exp6:000f=0007", "PA9=1", "freq:TX", "si", "bk50=bb20", "bk38=", "bk36=ffb8", "hold150", "bk30=c0fa",
+        "exp0:0004=0004", "exp7:8000=8000", "exp7:1800=0800", "codec:TX", "DAC1=", "DAC2=", "watch" };
+    for (unsigned i = 1; i < sizeof up / sizeof up[0]; i++)
+        CHECK(*at(key, up[i]) && at(key, up[i - 1u]) < at(key, up[i]), "%u: %s before %s: %s", hz, up[i - 1u], up[i], key);
+    /* 0x36 stays, and the unkey is the same */
+    const unsigned n0 = bk_writes;
+    for (unsigned i = 0; i < 100u; i++) Pmr171TxCarrier_Reading(0.09f, 0.09f);
+    CHECK(bk_writes == n0, "%u: written while keyed", hz);
+    release();
+    static const char *const down[] = { "bias0", "bk30=0000", "si", "freq:RX", "bk37=1f0f", "bk30=bff1", "DAC1=0", "PA9=0", "codec:RX" };
+    for (unsigned i = 1; i < sizeof down / sizeof down[0]; i++)
+        CHECK(*at(rec, down[i]) && at(rec, down[i - 1u]) < at(rec, down[i]), "%u: %s before %s: %s", hz, down[i - 1u], down[i], rec);
+    CHECK(tx_dead() && !bk_tx(), "%u: off", hz);
+
+    /* the factor: the word's, whatever the step; a number over the band's most, or with the other path, keys nothing */
+    static const uint16_t iqs[] = { 0u, 1u, 2u, 5u, 10u, 50u, 99u, 100u, 101u, 200u, 1000u, 3999u, 4000u, 4001u, 10000u, 0xFFFFu };
+    for (unsigned i = 0; i < sizeof iqs / sizeof iqs[0]; i++)
+    {
+        const unsigned b0 = bk_writes;
+        SET(1u, 0xFFu, iqs[i]);
+        const uint8_t r = press(hz);
+        if (iqs[i] > most_iq)
+            CHECK(r == TXR_BAD_SETTING && tx_dead() && bk_writes == b0 && !strstr(rec, "PA9=1"), "%u, I/Q %u: refused, nothing written (%u)", hz, iqs[i], r);
+        else
+        {
+            CHECK(r == 0u && ts.tx_power_factor == (float)iqs[i] / 10000.0f, "%u, I/Q %u: %f (%u)", hz, iqs[i], (double)ts.tx_power_factor, r);
+            CHECK(Pmr171VuBench_UsedIf() == used_if(1u, 0xFFu, iqs[i]) && Pmr171VuBench_UsedWord() == word(0xEEu, 2u, 100u, 0xEEu), "%u, I/Q %u: the record's %08x %08x", hz, iqs[i],
+                  (unsigned)Pmr171VuBench_UsedIf(), (unsigned)Pmr171VuBench_UsedWord());
+            /* written while keyed, a good word and a bad one: nothing moves until the next key-up */
+            SET(0u, 0u, 0u); RadioManagement_SetPowerLevel(NULL, 0u);
+            CHECK(ts.tx_power_factor == (float)iqs[i] / 10000.0f, "%u, I/Q %u: the word written while keyed", hz, iqs[i]);
+            pmr171_vub_if.iq = 0u; RadioManagement_SetPowerLevel(NULL, 0u);
+            CHECK(ts.tx_power_factor == (float)iqs[i] / 10000.0f && Pmr171VuBench_UsedIf() == used_if(1u, 0xFFu, iqs[i]), "%u, I/Q %u: a bad word written while keyed", hz, iqs[i]);
+        }
+        release();
+        CHECK(tx_dead() && !bk_tx(), "%u, I/Q %u: off after", hz, iqs[i]);
+        SET(0u, 0xFFu, iqs[i]);
+        CHECK((press(hz) == 0u) == (iqs[i] == 0u), "%u, I/Q %u with the BK4819's own FM (%u)", hz, iqs[i], noted);
+        release();
+    }
+    /* the I/Q balance drawn on from HF never lifts it over the word */
+    SET(1u, 0xFFu, most_iq);
+    ts.tx_adj_gain_var[1].i = 1.6f; ts.tx_adj_gain_var[1].q = 0.4f; ads.iq_phase_balance_tx[1] = 0.25f;
+    CHECK(press(hz) == 0u && ts.tx_power_factor * 1.6f * 1.25f <= (float)most_iq / 10000.0f * 1.0001f && ts.tx_power_factor > 0.0f, "%u: the balance: %f (%u)", hz, (double)ts.tx_power_factor, noted);
+    release();
+    ts.tx_adj_gain_var[1].i = ts.tx_adj_gain_var[1].q = 1.0f; ads.iq_phase_balance_tx[1] = 0.0f;
+
+    /* the bias byte, on both paths: that byte alone, written once, never over the stock's word */
+    for (unsigned p = 0; p < 2u; p++)
+        for (unsigned k = 0; k < 256u; k++)
+        {
+            SET(p, k, 0u);
+            const unsigned low = p ? 0xB8u : 0x90u;
+            CHECK(press(hz) == 0u && bk[0x36] == (k << 8 | low) && most(rec, "bk36=", 16, &w) == (k << 8 | low) && w == 1u, "%u, path %u, bias %02x: %04x (%u)", hz, p, k, bk[0x36], noted);
+            CHECK(hw.dac[1] == d1 && hw.dac[2] == d2 && Pmr171VuBench_UsedIf() == used_if(p, k, 0u), "%u, path %u, bias %02x: %08x", hz, p, k, (unsigned)Pmr171VuBench_UsedIf());
+            CHECK(!bk4819_tx_value_is_stock(0x36u, 0x7FB8u), "%u, path %u, bias %02x: 0x36's gate left open", hz, p, k);
+            release();
+        }
+    SET(0u, 0x20u, 0u); pmr171_vub_knobs.pa_level = 7u; pmr171_vub_knobs.gain = 1u;
+    CHECK(press(hz) == 0u && bk[0x36] == 0x208Du, "%u: with the level and the gain bits: %04x", hz, bk[0x36]);
+    release();
+
+    /* the other knobs with the IF path: channel 2 and 1 as ever; level and gain are not used there, so must be at rest */
+    SET(1u, 0xFFu, 1u);
+    CHECK(press(hz) == TXR_BAD_SETTING && tx_dead(), "%u: the level and the gain set (%u)", hz, noted);
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_knobs.gain = 0u; CHECK(press(hz) == TXR_BAD_SETTING, "%u: gain 0 (%u)", hz, noted);
+    pmr171_vub_knobs.gain = 8u; CHECK(press(hz) == TXR_BAD_SETTING, "%u: gain 8, the sheet's check (%u)", hz, noted);
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_knobs.ch2_pct = 50u;
+    CHECK(press(hz) == 0u && hw.dac[2] == d2 / 2u && hw.dac[1] == d1, "%u: half of channel 2: %u (%u)", hz, hw.dac[2], noted);
+    release();
+    pmr171_vub_knobs.ch2_pct = 101u; CHECK(press(hz) == TXR_BAD_SETTING, "%u: 101 %% (%u)", hz, noted);
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+
+    /* a word with one bit wrong, or cleared: refused with 42, nothing written; HF keys all the same */
+    for (unsigned i = 0; i < 66u; i++)
+    {
+        SET(1u, 0xFFu, 1u);
+        if (i < 32u) pmr171_vub_if.path ^= 1u << i; else if (i < 64u) pmr171_vub_if.iq ^= 1u << (i - 32u);
+        else if (i == 64u) pmr171_vub_if.path = 0u; else pmr171_vub_if.iq = 0u;
+        const unsigned b0 = bk_writes;
+        CHECK(press(hz) == TXR_BAD_SETTING && tx_dead() && bk_writes == b0 && !strstr(rec, "PA9=1"), "%u, wrong %u: refused, nothing written (%u)", hz, i, noted);
+        if (i % 16u == 0u) CHECK(why(7100000u, DEMOD_USB) == 0u, "HF with a wrong word (%u)", noted);
+    }
+
+    /* what else goes by the IF is still refused with either path: only the microphone's narrow FM */
+    for (unsigned p = 0; p < 2u; p++)
+    {
+        SET(p, 0xFFu, 0u);
+        const unsigned b0 = bk_writes;
+        ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ; CHECK(press(hz) == TXR_FM_HI_UNKNOWN && Pmr171TxCarrier_Refused(hz) != 0u, "%u, path %u: 5 kHz deviation (%u)", hz, p, noted); ts.flags2 = 0;
+        ts.tx_audio_source = TX_AUDIO_DIG; CHECK(press(hz) == TXR_FM_HI_UNKNOWN, "%u, path %u: USB sound (%u)", hz, p, noted); ts.tx_audio_source = TX_AUDIO_MIC;
+        ts.tune = 1u; CHECK(press(hz) == TXR_FM_HI_UNKNOWN, "%u, path %u: TUNE (%u)", hz, p, noted); ts.tune = 0;
+        CHECK(rested(hz, DEMOD_USB) == TXR_VU_MODE && rested(hz, DEMOD_CW) == TXR_VU_MODE && rested(hz, DEMOD_AM) == TXR_VU_MODE, "%u, path %u: FM only (%u)", hz, p, noted);
+        CHECK(rested(hz == TWO ? 144000000u : 450000000u, DEMOD_FM) == TXR_VU_UNKNOWN && rested(160000000u, DEMOD_FM) == TXR_VU_UNKNOWN, "%u, path %u: outside the rows (%u)", hz, p, noted);
+        CHECK(bk_writes == b0 && tx_dead(), "%u, path %u: refused with nothing written", hz, p);
+        /* and at step 8 itself, had it changed after the checks */
+        latch.keyed = 1u; latch.key_hz = hz; vub_keyed = 1u; pmr171_vub_timer.cut = 0u;
+        vub_if_is = vub_if_read(hz, &vub_if_now);
+        CHECK(vub_if_is == (int)p, "%u: path %u", hz, p);
+        ts.flags2 = FLAGS2_FM_MODE_DEVIATION_5KHZ; CHECK(Pmr171TxCarrier_Key(hz) == 1, "%u, path %u: step 8 with 5 kHz deviation", hz, p); ts.flags2 = 0;
+        ts.tx_audio_source = TX_AUDIO_DIG; CHECK(Pmr171TxCarrier_Key(hz) == 1, "%u, path %u: step 8 with USB sound", hz, p); ts.tx_audio_source = TX_AUDIO_MIC;
+        vub_if_is = -1; CHECK(Pmr171TxCarrier_Key(hz) == 1, "%u, path %u: step 8 with the words refused", hz, p);
+        txsw_op_t ops[TXSW_MAX_OPS];
+        CHECK(Pmr171TxSwitch_DriveOps(ops) == 0u, "%u, path %u: a drive with the words refused", hz, p);
+        latch.keyed = 0u; vub_keyed = 0u;
+        CHECK(bk_writes == b0 && !txc_keyed, "%u, path %u: none of them began", hz, p);
+    }
+
+    /* the probe writing at every place of the key-up: it goes by the old words or the new, whole, or keys nothing */
+    static const vub_if_t to[] = { { 0u, 0u }, { VUB_WORD(0xFF01u), VUB_WORD(50u) }, VUB_IF_OFF, { VUB_WORD(0x4001u), VUB_WORD(0xFFFFu) } };
+    const uint32_t was = used_if(1u, 0xFFu, 5u);
+    for (unsigned t = 0; t < sizeof to / sizeof to[0]; t++)
+    {
+        unsigned k = 1u, old = 0, new = 0, none = 0;
+        for (;; k++)
+        {
+            ts.ptt_req = false; ticks(VUB_REST_MS + 1u);
+            SET(1u, 0xFFu, 5u);
+            spoil_to = to[t]; spoil_n = 0; spoil_at = k;
+            const uint8_t r = press(hz);
+            spoil_at = 0;
+            const unsigned places = spoil_n;
+            if (k > places) { CHECK(r == 0u, "%u: the last (%u)", hz, r); release(); break; }
+            const uint32_t u = Pmr171VuBench_UsedIf();
+            const int next = t == 1u || t == 2u;
+            if (r) { none++; CHECK(!next && tx_dead() && !bk_tx() && !strstr(rec, "DAC1=1") && !strstr(rec, "DAC1=2"), "%u, words %u at place %u: refused (%u): %s", hz, t, k, r, rec); txc_fault = 0u; }
+            else if (u == was) { old++; CHECK(ts.tx_power_factor == 0.0005f && bk[0x30] == 0xC0FAu && bk[0x36] == 0xFFB8u, "%u, words %u at place %u: the old ones, whole: %f", hz, t, k, (double)ts.tx_power_factor); }
+            else { new++; CHECK(next && u == (t == 1u ? used_if(1u, 0xFFu, 50u) : used_if(0u, 0xFFu, 0u)) && bk[0x30] == (t == 1u ? 0xC0FAu : 0xC1FEu)
+                         && ts.tx_power_factor == (t == 1u ? 0.0050f : hz == TWO ? 0.0005f : 0.020f), "%u, words %u at place %u: the new ones, whole: %08x %f", hz, t, k, (unsigned)u, (double)ts.tx_power_factor); }
+            release();
+        }
+        CHECK(old >= 20u && (t == 1u || t == 2u ? new >= 1u : none >= 1u), "%u, words %u: %u old, %u new, %u none", hz, t, old, new, none);
+    }
+
+    /* the drive's own look: the sound not scaled by this key-up's word, no DAC comes on */
+    SET(1u, 0xFFu, 5u);
+    factor_stuck = 1; ts.tx_power_factor = 0.0004f;
+    CHECK(press(hz) == 0u && !hw.dac[1] && !hw.dac[2], "%u: the factor never set: %u %u", hz, hw.dac[1], hw.dac[2]);
+    release();
+    factor_stuck = 2;       /* set, then raised by something else */
+    CHECK(press(hz) == 0u && !hw.dac[1] && !hw.dac[2], "%u: over the word: %u %u, %f", hz, hw.dac[1], hw.dac[2], (double)ts.tx_power_factor);
+    release();
+    factor_stuck = 0;
+
+    /* the timer, the rest, SysTick's cut at every place, each write failing, the unkey that tries again: as on the other path */
+    SET(1u, 0xFFu, 5u);
+    cut(hz, vub_key_ms(6u, 2u, hz));
+    CHECK(vub_key_ms(6u, 2u, hz) <= (hz == TWO ? 3000u : VUB_KEY_MS), "%u: the limit", hz);
+    for (unsigned each = 0; each < 2u; each++) cut_everywhere(hz, each);
+    cut_unkey(hz);
+    carrier_fails(hz, 10u);
+    unsigned k = 0;
+    for (; k < 20u; k++)
+    {
+        si_fail = (int)k;
+        const uint8_t r = press(hz);
+        si_fail = -1;
+        if (r == 0u) { release(); break; }
+        CHECK(r == TXR_SWITCH_FAILED && tx_dead() && !bk_tx() && press(hz) == TXR_UNKEY_FAILED, "%u, Si5351 write %u failed: unkeyed and latched (%u)", hz, k, noted);
+        txc_fault = 0u;
+    }
+    CHECK(k >= 3u, "%u: %u Si5351 writes", hz, k);
+    CHECK(Pmr171TxSwitch_MoveRefused(hz + 5000u) == 0 && press(hz) == 0u && Pmr171TxSwitch_MoveRefused(hz + 5000u), "%u: no move while keyed", hz);
+    release();
+
+    /* HF and 10 m never look at the words */
+    pmr171_spur_tx = 1u;
+    for (unsigned i = 0; i < 4u; i++)
+    {
+        if (i == 0u) pmr171_vub_if = (vub_if_t)VUB_IF_OFF; else if (i == 1u) SET(1u, 0x10u, 1u); else if (i == 2u) SET(0u, 0u, 0u); else pmr171_vub_if = (vub_if_t){ 0u, 0u };
+        df.tune_new = 28500000u; ts.dmod_mode = DEMOD_FM; run(TRX_MODE_TX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && bk[0x36] == 0xFF90u && bk[0x30] == 0xC1FEu && hw.dac[1] && hw.dac[2] && Pmr171VuBench_UsedIf() == NOT_USED, "10 m FM, words %u: %04x %08x (%u)", i, bk[0x36], (unsigned)Pmr171VuBench_UsedIf(), noted);
+        run(TRX_MODE_RX, false, NULL);
+        df.tune_new = 7100000u; ts.dmod_mode = DEMOD_USB; run(TRX_MODE_TX, false, NULL);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && bk[0x36] == 0xFFB8u && hw.dac[1] && hw.dac[2] && Pmr171VuBench_UsedIf() == NOT_USED, "40 m, words %u: %04x (%u)", i, bk[0x36], noted);
+        run(TRX_MODE_RX, false, NULL);
+    }
+    pmr171_spur_tx = 0u;
+    pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
 }
 
 static void image(void)
@@ -533,8 +823,8 @@ static void image(void)
     cut_unkey(TWO);
     cut_unkey(SEVN);
     carrier(TWO); carrier(SEVN);
-    carrier_fails(TWO); carrier_fails(SEVN);
-    for (uint8_t r = 0; r < 2u; r++) { unit(r); lower(TWO); lower(SEVN); }
+    carrier_fails(TWO, 12u); carrier_fails(SEVN, 12u);
+    for (uint8_t r = 0; r < 2u; r++) { unit(r); lower(TWO); lower(SEVN); superhet(TWO); superhet(SEVN); }
     unit(1u);
     /* 10 m FM in this image: HF's own rule, whatever the knob */
     pmr171_spur_tx = 1u; pmr171_vub_knobs.pa_level = 5u;
@@ -586,6 +876,9 @@ static void start(void)
     Pmr171VuBench_Start();
     static const uint8_t at_start[4] = { 0xFFu, 0x02u, 0x64u, 0xFFu };
     CHECK(memcmp((const void *)&pmr171_vub_knobs, at_start, 4) == 0, "the four bytes at a start");
+    static const uint32_t words_at[2] = { 0x00FFFF00u, 0xFFFF0000u };
+    const uintptr_t f = (uintptr_t)&pmr171_vub_if;
+    CHECK(f >= lo && f + sizeof pmr171_vub_if <= hi && memcmp((const void *)&pmr171_vub_if, words_at, 8) == 0 && Pmr171VuBench_UsedIf() == NOT_USED, "the two words at a start");
     CHECK(pmr171_vub_timer.on_ms == 0u && pmr171_vub_timer.rest_ms == VUB_REST_MS && pmr171_vub_timer.cut == 0u, "the timer at a start: %u", (unsigned)pmr171_vub_timer.rest_ms);
     for (const uint8_t *p = (const uint8_t *)lo; p < (const uint8_t *)hi; p++) CHECK(*p != 0xA5u, "a byte left as the DTCM had it");
     CHECK(txlast_starts == 1u && Pmr171VuBench_UsedWord() == UNUSED, "the record at a start");
@@ -597,9 +890,11 @@ int main(void)
     ts.tx_audio_source = TX_AUDIO_MIC;
     ts.iq_freq_mode = 4;
     ts.cw_sidetone_freq = 750u;
+    for (unsigned i = 0; i < 2u; i++) ts.tx_adj_gain_var[i].i = ts.tx_adj_gain_var[i].q = 1.0f;
 #if PMR171_VU_BENCH
     start();
     rules();
+    words();
     image();
 #else
     /* the switch off: every V/UHF frequency refused with 57, in FM on the very unit the bench image would open */

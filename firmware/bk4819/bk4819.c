@@ -65,7 +65,7 @@ int bk4819_tx_value_is_stock(uint8_t reg, uint16_t value)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         if (vub_gain)
         {
-            return (value & 0xFFC0u) == 0xFF80u;    /* vub_pa36: any gain bits, none over the stock's most, 0xFFBF */
+            return (value & 0x00C0u) == 0x0080u;    /* vub_pa36, vub_bias: any gain bits and any bias, none over the stock's most, 0xFFBF */
         }
 #endif
         return (value & 0xFFF8u) == 0xFFB8u || (value & 0xFFF8u) == 0xFF90u;

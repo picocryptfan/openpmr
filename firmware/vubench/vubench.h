@@ -39,7 +39,8 @@
 /* The meter on V/UHF, 0: not known.  coupling: the SWR coupling factor, 100 is x1.  counts_w: the forward detector's
  * counts a watt over its rest, a straight line. */
 #define VUB_REST_COUNT 60.0f   /* the detector's rest: 56-64 on the stock */
-typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; uint8_t ch1_rest; } vub_band_t;
+/* iq_max: the most the I/Q factor may be on the IF path, in ten-thousandths: the most the stock's own reached there. */
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; uint8_t ch1_rest; uint16_t iq_max; } vub_band_t;
 typedef struct { uint8_t model, variant; vub_band_t band[VUB_BANDS]; } vub_row_t;
 
 /* The row's band at hz, VUB_EDGE_HZ inside its ends; NULL: another model, variant or frequency.  Variant: the stock's
@@ -85,6 +86,33 @@ uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift);   /* b NULL:
 int      vub_knobs_ok(uint8_t ch2_pct, uint8_t gain);   /* 0: refuse the key-up */
 uint16_t vub_ch2(uint16_t own, uint8_t pct);            /* never over own */
 int32_t  vub_pa36(int32_t own, uint8_t gain);           /* 0x36's word with its gain bits at the lesser of own's and gain; under 0: own */
+
+/* vu-superhet: two words more, set over SWD in receive with 32-bit writes, taken at the key-up; both bands.  Each holds a
+ * number in its low half and that number with every bit turned over in its high half, so a word half written, or written
+ * for something else, refuses the key-up (vub_if_set).
+ * path, its number's low byte: 0, at every start, the BK4819's own FM; 1 the IF path, by the mixer, as the stock keys every
+ * mode but narrow FM.  Its high byte: 0x36's own high byte, the bias; 0xff, at every start, is what the stock writes, so any
+ * other is lower.  iq: the I/Q factor on the IF path in ten-thousandths, 0 at every start, iq_max at most.
+ * On the IF path 0x36's low byte is the stock's 0xB8, so pa_level and gain must be at rest; on the BK4819's own FM iq must be
+ * 0.  Anything else would be a byte that does nothing: refused. */
+typedef struct { uint32_t path, iq; } vub_if_t;
+#define VUB_WORD(n)    ((uint32_t)(uint16_t)(n) | (uint32_t)(uint16_t)~(uint32_t)(n) << 16)
+#define VUB_PATH_BK    0u
+#define VUB_PATH_IF    1u
+#define VUB_BIAS_STOCK 0xffu
+#define VUB_IQ_ONE     10000u    /* the factor 1.0 */
+#define VUB_IF_OFF     { VUB_WORD(VUB_BIAS_STOCK << 8 | VUB_PATH_BK), VUB_WORD(0u) }
+typedef struct { uint8_t path, bias; uint16_t iq; } vub_ifset_t;
+/* The words on band b with the bytes pa_level and gain: 1 the IF path, 0 the BK4819's own FM, -1 refuse the key-up (*s then
+ * has the least of each) */
+int     vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s);
+int32_t vub_bias(int32_t pa36, uint8_t bias);    /* 0x36's word with that high byte */
+/* The factor for iq: never over iq_max's, and lowered by what the I/Q balance adds after it, i and q the balance's two gains
+ * and phase the share of one mixed into the other: UHSDR draws that balance on from its last points, near 30 MHz, so at
+ * 146 MHz it can be many times 1.  A balance that is not a number: 0 */
+float   vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q[2], const float phase[2]);
+/* Word 53 of pmr171_txlast: path, bias << 8, iq << 16 as the key-up used them (VUB_UNUSED: not used in it) */
+#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu }
 
 /* An unkey the BK4819 did not hear: how long the main loop tries again, then what the screen says until a restart */
 #define VUB_LEFT_MS 2000u

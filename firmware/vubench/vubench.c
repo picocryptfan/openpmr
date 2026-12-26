@@ -5,6 +5,11 @@
 #include "vubench.h"
 
 #if PMR171_VU_BENCH
+/* The I/Q factor's most on the IF path, ten-thousandths: the highest the stock had keyed on the bench unit
+ * (docs/reports/vuhf-stock-readings.md), 0.0100 on 2 m and 0.400 on 70 cm */
+#define VUB_2M_IQ_MAX  100u
+#define VUB_70_IQ_MAX  4000u
+
 /* The four numbers (a test build gives its own). From Aram's keyed readings of the stock, 25 Dec 2026, into a load:
  * 2 m  643-656 counts at 11.4-11.5 W, one power only: what it reads below that is not known.
  * 70 cm 212 counts at 5.01 W to 262-265 at 6.75-6.83 W: a straight line.
@@ -20,8 +25,8 @@
 
 static const vub_row_t rows[] = {
     { TXSW_PMR171, 2u, {
-        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS, VUB_CH1_REST },
-        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS, 0u } } },
+        { 144000000u, 148000000u, VUB_2M_COUPLING, VUB_2M_COUNTS_W, VUB_FIRST_MS, VUB_CH1_REST, VUB_2M_IQ_MAX },
+        { 430000000u, 450000000u, VUB_70_COUPLING, VUB_70_COUNTS_W, VUB_KEY_MS, 0u, VUB_70_IQ_MAX } } },
 };
 
 /* The release scripts and the update tools refuse a file with this text in it */
@@ -111,6 +116,46 @@ int32_t vub_pa36(int32_t own, uint8_t gain)
         return own;
     const uint32_t was = ((uint32_t)own >> 3) & VUB_GAIN_MAX, g = gain > VUB_GAIN_MAX ? 0u : gain;
     return (int32_t)(((uint32_t)own & ~(VUB_GAIN_MAX << 3)) | (g < was ? g : was) << 3);
+}
+
+static int vub_word(uint32_t w, uint16_t *n)
+{
+    *n = (uint16_t)w;
+    return w == VUB_WORD(*n);
+}
+
+int vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s)
+{
+    uint16_t p, iq;
+    *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u };
+    if (b == NULL || !vub_word(w->path, &p) || !vub_word(w->iq, &iq))
+        return -1;
+    const uint8_t path = (uint8_t)p;
+    if (path == VUB_PATH_BK ? iq != 0u
+        : path != VUB_PATH_IF || iq > b->iq_max || pa_level != VUB_GAIN_OWN || gain != VUB_GAIN_OWN)
+        return -1;
+    *s = (vub_ifset_t){ path, (uint8_t)(p >> 8), iq };
+    return path == VUB_PATH_IF;
+}
+
+int32_t vub_bias(int32_t pa36, uint8_t bias)
+{
+    return pa36 < 0 ? pa36 : (int32_t)(((uint32_t)pa36 & 0xFFu) | (uint32_t)bias << 8);
+}
+
+float vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q[2], const float phase[2])
+{
+    if (b == NULL)
+        return 0.0f;
+    float most = 1.0f;
+    for (unsigned t = 0; t < 2u; t++) {
+        const float gi = fabsf(i[t]), gq = fabsf(q[t]), g = (gi > gq ? gi : gq) * (1.0f + fabsf(phase[t]));
+        if (!isfinite(gi) || !isfinite(gq) || !isfinite(g))
+            return 0.0f;
+        if (g > most)
+            most = g;
+    }
+    return (float)(iq < b->iq_max ? iq : b->iq_max) / (float)VUB_IQ_ONE / most;
 }
 
 int vub_tick(vub_timer_t *t, int keyed, int held, uint32_t limit_ms)

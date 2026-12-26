@@ -47,6 +47,8 @@ uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
 #include "bk4819.h"   /* bk4819_vub_gain */
 static uint8_t txc_vub_level = VUB_UNUSED, txc_vub_gain = VUB_UNUSED;   /* the bench's two bytes as the last txc_fill read them */
+static uint8_t txc_vub_dsp;                      /* the last txc_fill's dsp_sound, before the bench's path */
+static uint8_t txc_vub_path, txc_vub_bias;       /* and its path and 0x36's bias byte */
 #endif
 
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
@@ -78,6 +80,24 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
     /* packet-bench-2: only the mic's sound can reach the BK4819's own FM (txc_fm_hi); a tune is left as it was */
     in->dsp_sound = txc_keyed ? txc_dsp
         : (!in->tune && (ts.tx_audio_source != TX_AUDIO_MIC || Pmr171Aprs_Sound() || Pmr171Keyer_Sound())) ? 1u : 0u;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    /* vu-superhet: the bench's path. On the IF path the microphone's narrow FM goes as sound the DSP makes does */
+    txc_vub_dsp = in->dsp_sound;
+    txc_vub_level = txc_vub_gain = VUB_UNUSED;      /* read below, on the BK4819's own FM only */
+    txc_vub_path = VUB_PATH_BK;
+    txc_vub_bias = VUB_BIAS_STOCK;
+    if (Pmr171TxSwitch_VuPath(hz))
+    {
+        vub_ifset_t w;
+        (void)Pmr171VuBench_If(hz, &w);             /* a word that means nothing: the switch glue refuses the key-up */
+        txc_vub_path = w.path;
+        txc_vub_bias = w.bias;
+        if (w.path == VUB_PATH_IF)
+        {
+            in->dsp_sound = 1u;
+        }
+    }
+#endif
     in->cw_sidetone_hz = ts.cw_sidetone_freq;
     in->xtal_hz = SI5351_CLK0_HZ;   /* CLK0 is the crystal itself (si5351_plan.h) */
     /* txif-import: the unit's TX IF (stock ids 74 and 73), 0 when not loaded or out of range: a key-up that
@@ -128,11 +148,12 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 }
 
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-/* The bench image keys V/UHF by the BK4819's own FM only. FM with the 5 kHz deviation, or with sound the DSP makes, goes
- * by the IF, where 0x36 is always 0xFFB8, over any level the bench has set: refused there, with 58. */
-static int txc_vub_by_if(const txc_in_t *in, uint32_t hz)
+/* The bench image keys V/UHF with the microphone's narrow FM only, by the path its word sets. Any other mode, the 5 kHz
+ * deviation, sound the DSP makes and a tune would go by the IF whatever the word says: refused there, with 58. */
+static int txc_vub_other(const txc_in_t *in, uint32_t hz)
 {
-    return Pmr171TxSwitch_VuPath(hz) && !txc_fm_hi(in);
+    return Pmr171TxSwitch_VuPath(hz)
+        && (in->mode != TXC_FM || in->fm_5k || in->tune || txc_vub_dsp || txc_fm_hi(in) != (txc_vub_path == VUB_PATH_BK));
 }
 
 /* txc_refused with the gain knob's values let through to 0x36, at a V/UHF frequency only */
@@ -217,7 +238,7 @@ int Pmr171TxCarrier_FmHiRefused(uint32_t hz)
             return 0;
         }
         const txc_refuse_t r = txc_vub_refused(&in, hz);
-        return txc_vub_by_if(&in, hz) || r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW;
+        return txc_vub_other(&in, hz) || r == TXC_NK_TONE || r == TXC_NK_FM_PA || r == TXC_NK_FM_BW;
     }
 #endif
     return txc_fill(&in, hz) && txc_fm_hi_unknown(&in);
@@ -235,7 +256,7 @@ unsigned Pmr171TxCarrier_Refused(uint32_t hz)
         return 0x100u;
     }
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-    if (txc_vub_by_if(&in, hz))
+    if (txc_vub_other(&in, hz))
     {
         return 0x400u;
     }
@@ -353,6 +374,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 
 static int txc_key_hw(uint32_t hz)
 #else
+#define txc_vub_other(in, hz) 0
 int Pmr171TxCarrier_Key(uint32_t hz)
 #endif
 {
@@ -370,11 +392,22 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     {
         return 0;               /* the switch keyed no HF path (CW training, tx disabled): no carrier */
     }
-    if (!txc_fill(&in, hz) || (vu && !txc_fm_hi(&in)) || txc_key(&in, &txc_seq) != TXC_MAY)
+    if (!txc_fill(&in, hz) || (vu && txc_vub_other(&in, hz)) || txc_key(&in, &txc_seq) != TXC_MAY)
     {
         return 1;               /* nothing written */
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    txc_dsp = txc_vub_dsp;
+    for (unsigned i = 0; vu && i < txc_seq.n; i++)
+    {
+        if (txc_seq.op[i].kind == TXC_OP_BK && txc_seq.op[i].a == 0x36u)
+        {
+            txc_seq.op[i].v = (uint16_t)vub_bias(txc_seq.op[i].v, txc_vub_bias);
+        }
+    }
+#else
     txc_dsp = in.dsp_sound;
+#endif
     txc_keyed = 1;
     txc_move_failed = 0;
     txc_key_hz = hz;
@@ -383,7 +416,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     if (vu)
     {
-        Pmr171VuBench_UsedCarrier(txc_vub_level, txc_vub_gain);     /* this fill's, the one step 8 goes by */
+        Pmr171VuBench_UsedCarrier(txc_vub_level, txc_vub_gain, txc_vub_path, txc_vub_bias);     /* this fill's, the one step 8 goes by */
     }
 #endif
     const int r = txc_run(0, txc_seq.n, 1, 1);

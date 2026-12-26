@@ -8,7 +8,8 @@
 int Pmr171TxSwitch_VuPath(uint32_t hz);
 int Pmr171VuBench_Keyed(uint32_t hz);
 int Pmr171VuBench_Cut(void);
-void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain);
+void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uint8_t bias);
+int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s);
 extern volatile vub_knobs_t pmr171_vub_knobs;
 #define main txc_main
 #include "test_txc_glue.c"
@@ -18,7 +19,9 @@ volatile vub_knobs_t pmr171_vub_knobs = VUB_KNOBS_OFF;
 int Pmr171TxSwitch_VuPath(uint32_t hz) { return hz >= 118000000u; }
 int Pmr171VuBench_Keyed(uint32_t hz) { return hz >= 118000000u; }
 int Pmr171VuBench_Cut(void) { return 0; }
-void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain) { (void)pa_level; (void)gain; }
+void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uint8_t bias) { (void)pa_level; (void)gain; (void)path; (void)bias; }
+static vub_ifset_t if_set = { VUB_PATH_BK, VUB_BIAS_STOCK, 0u };
+int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s) { (void)hz; *s = if_set; return if_set.path == VUB_PATH_IF; }
 
 static unsigned writes36(void) { unsigned n = 0; for (unsigned i = 0; i < nev; i++) n += evs[i].ev == EV_BK && evs[i].a == 0x36u; return n; }
 
@@ -79,6 +82,15 @@ int main(void)
         CHECK(txc_fill(&in, 28500000u) && in.pa36_fm_hi == 0xFFB8, "10 m, gain %u: %04x", g, (unsigned)in.pa36_fm_hi);
     }
     pmr171_vub_knobs.gain = 0xFFu; var_b = 6; plan_v = plan_was;
+    /* the IF path by its word: on V/UHF only, and at step 8 with its bias byte */
+    if_set = (vub_ifset_t){ VUB_PATH_IF, 0x30u, 5u };
+    for (unsigned b = 0; b < 3u; b++)
+    {
+        txc_in_t in;
+        const uint32_t hz = b < 2u ? vu[b] : 28500000u;
+        CHECK(txc_fill(&in, hz) && txc_fm_hi(&in) == (b == 2u) && Pmr171TxCarrier_Refused(hz) == 0u, "%u Hz: the path (%u)", (unsigned)hz, Pmr171TxCarrier_Refused(hz));
+    }
+    if_set = (vub_ifset_t){ VUB_PATH_BK, VUB_BIAS_STOCK, 0u };
     CHECK(level(28500000u, 2u) == 5 && climbs(28500000u) > 0u, "10 m: the unit's own level whatever the knob says, and the loop runs");
     (void)txc_main;
     printf("vubench TX carrier glue: %s\n", fails ? "FAILED" : "ok");

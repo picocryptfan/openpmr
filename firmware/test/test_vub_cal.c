@@ -13,7 +13,8 @@ static int fails, checks;
 enum { DEMOD_USB = 1, DEMOD_FM = 4 };
 #define SWR_COUPLING_DEFAULT 100
 #define PMR171_RFPATH_MODEL_UNSET 0xFFu
-static struct { uint8_t dmod_mode; } ts = { DEMOD_FM };
+static struct { uint8_t dmod_mode; struct { float i, q; } tx_adj_gain_var[2]; } ts = { DEMOD_FM, { { 1.0f, 1.0f }, { 1.0f, 1.0f } } };
+static struct { float iq_phase_balance_tx[2]; } ads;
 static rfp_board_t pmr171_board;
 static uint8_t pmr171_rfpath_model = TXSW_PMR171;
 static txsw_cal_t pmr171_txcal;
@@ -32,6 +33,11 @@ static int Pmr171VuBench_Open(uint32_t hz)
     txsw_cal_check_fill(&k, row(), &pmr171_txcal, hz, Pmr171EepromCal_TxBandIndex(hz, NULL), Pmr171EepromCal_Plan(), 0u);
     return vub_open(pmr171_board.model, pmr171_board.a, hz, &k);
 }
+static int if_is;                /* the switch glue's answer for the two words, and what they hold */
+static vub_ifset_t if_set = { VUB_PATH_BK, 0xFFu, 0u };
+static int used_iq = -1;
+static int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s) { (void)hz; *s = if_set; return if_is; }
+static void Pmr171VuBench_UsedIq(uint16_t iq) { used_iq = iq; }
 #include VUBCAL
 
 #define TWO  146520000u
@@ -103,6 +109,31 @@ int main(void)
         ts.dmod_mode = DEMOD_FM;
     }
     CHECK(vu(7100000u, 25u) == 0.0f, "HF: not this factor");
+    /* vu-superhet: on the IF path the word's factor alone, at every step, held to the band's most and by the I/Q balance */
+    for (unsigned b = 0; b < 2u; b++)
+    {
+        const uint32_t hz = b ? SEVN : TWO;
+        const float own = vu(hz, 1u), most = b ? 0.4f : 0.01f;
+        CHECK(used_iq == 0, "%u: at rest the record has no I/Q number (%d)", hz, used_iq);
+        if_is = 1;
+        static const uint16_t iq[] = { 0u, 1u, 7u, 100u, 4000u, 0xFFFFu };
+        for (unsigned i = 0; i < sizeof iq / sizeof iq[0]; i++)
+            for (uint8_t s = 0u; s <= 25u; s += 5u)
+            {
+                if_set = (vub_ifset_t){ VUB_PATH_IF, 0xFFu, iq[i] };
+                const float want = (float)iq[i] / 10000.0f;
+                CHECK(vu(hz, s) == (want < most ? want : most) && used_iq == iq[i], "%u, I/Q %u, step %u: %f", hz, iq[i], s, (double)vu(hz, s));
+            }
+        ts.tx_adj_gain_var[1].q = -4.0f; ads.iq_phase_balance_tx[1] = 1.0f;
+        CHECK(vu(hz, 1u) * 8.0f <= most * 1.0001f && vu(hz, 1u) > 0.0f, "%u: the balance: %f", hz, (double)vu(hz, 1u));
+        ts.tx_adj_gain_var[1].q = 1.0f; ads.iq_phase_balance_tx[1] = 0.0f;
+        used_iq = -1;
+        CHECK(Pmr171EepromCal_VuFactor(hz, 0u, NULL) == 1 && used_iq == -1, "%u: a check before a key-up notes nothing", hz);
+        ts.dmod_mode = DEMOD_USB; CHECK(vu(hz, 1u) == -1.0f, "%u: FM only on the IF path too", hz); ts.dmod_mode = DEMOD_FM;
+        if_is = -1; CHECK(vu(hz, 1u) == -1.0f, "%u: words that mean nothing: no drive", hz);
+        if_is = 0; if_set = (vub_ifset_t){ VUB_PATH_BK, 0xFFu, 0u };
+        CHECK(vu(hz, 1u) == own, "%u: and at rest as before", hz);
+    }
     /* the records, where the probe reads them as they are */
     extern uint32_t __start_vub_ram[], __stop_vub_ram[];
     CHECK((uintptr_t)pmr171_vub_check >= (uintptr_t)__start_vub_ram && (uintptr_t)pmr171_vub_check + sizeof pmr171_vub_check <= (uintptr_t)__stop_vub_ram, "the two records are not in VUB_RAM");

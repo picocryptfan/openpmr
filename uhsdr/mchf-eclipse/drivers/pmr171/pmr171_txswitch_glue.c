@@ -90,7 +90,11 @@ int Pmr171TxSwitch_SpkMayOn(void)
 #include "vubench.h"
 __attribute__((used)) VUB_RAM volatile vub_knobs_t pmr171_vub_knobs;   /* set over SWD in receive */
 __attribute__((used)) VUB_RAM vub_timer_t pmr171_vub_timer;            /* read over SWD */
+__attribute__((used)) VUB_RAM volatile vub_if_t pmr171_vub_if;         /* set over SWD in receive, with 32-bit writes */
 static vub_knobs_t vub_used = VUB_KNOBS_UNUSED;     /* the bytes this key-up read, for its record */
+static vub_ifset_t vub_if_used = VUB_IF_UNUSED;     /* and the two words, each where it was used */
+static vub_ifset_t vub_if_now;                      /* the two words as this key-up took them, once, at its start */
+static int vub_if_is = -1;                          /* vub_if_set's answer then */
 extern uint32_t __start_vub_ram[], __stop_vub_ram[];    /* the linker script's (on a computer the linker's own) */
 void Pmr171Meters_TxLastStart(void);
 static volatile uint32_t vub_limit;     /* the key-up's cut, ms, set before guard_keyed */
@@ -105,15 +109,47 @@ __attribute__((noinline)) void Pmr171VuBench_Start(void)
         *p = 0u;
     }
     pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
     pmr171_vub_timer = (vub_timer_t)VUB_TIMER_INIT;
     Pmr171Meters_TxLastStart();
     __DSB();
 }
 
-void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain)
+void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uint8_t bias)
 {
     vub_used.pa_level = pa_level;
     vub_used.gain = gain;
+    vub_if_used.path = path;
+    vub_if_used.bias = bias;
+}
+
+static int vub_if_read(uint32_t hz, vub_ifset_t *s)
+{
+    const vub_if_t w = { pmr171_vub_if.path, pmr171_vub_if.iq };
+    return vub_if_set(vub_band(pmr171_board.model, pmr171_board.a, hz), &w, pmr171_vub_knobs.pa_level, pmr171_vub_knobs.gain, s);
+}
+
+int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s)
+{
+    if (latch.keyed && vub_keyed)
+    {
+        *s = vub_if_now;            /* keyed: what its start took, whatever is written since */
+        return vub_if_is;
+    }
+    return vub_if_read(hz, s);
+}
+
+void Pmr171VuBench_UsedIq(uint16_t iq)
+{
+    if (latch.keyed && vub_keyed)
+    {
+        vub_if_used.iq = iq;
+    }
+}
+
+uint32_t Pmr171VuBench_UsedIf(void)
+{
+    return (uint32_t)vub_if_used.path | (uint32_t)vub_if_used.bias << 8 | (uint32_t)vub_if_used.iq << 16;
 }
 
 uint32_t Pmr171VuBench_UsedWord(void)
@@ -153,7 +189,7 @@ int Pmr171VuBench_Keyed(uint32_t hz)
     {
         return 0;
     }
-    return hz == latch.key_hz && !Pmr171VuBench_Cut() && Pmr171VuBench_Open(hz) ? 1 : -1;
+    return hz == latch.key_hz && !Pmr171VuBench_Cut() && vub_if_is >= 0 && Pmr171VuBench_Open(hz) ? 1 : -1;
 }
 
 /* Why SysTick writes here and does not only ask: the TX timer and the SWR trip decide and act in the main loop
@@ -185,6 +221,11 @@ static txpr_reason_t vub_refused(uint32_t hz)
     if (!vub_knobs_ok(pmr171_vub_knobs.ch2_pct, pmr171_vub_knobs.gain))
     {
         return TXPR_BAD_SETTING;        /* a byte that means nothing: no key-up, rather than one at the unit's own drive */
+    }
+    vub_ifset_t w;
+    if (Pmr171VuBench_If(hz, &w) < 0)
+    {
+        return TXPR_BAD_SETTING;        /* and the two words the same */
     }
     const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());
     return s != 0u && vub_step(Pmr171VuBench_Known(hz), s) == s ? TXPR_OK : TXPR_BAD_SETTING;
@@ -274,6 +315,8 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     vub_limit = vub_key_ms(pmr171_board.model, pmr171_board.a, latch.key_hz);   /* before guard_keyed: SysTick reads both */
     vub_keyed = latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU;
     vub_used = (vub_knobs_t)VUB_KNOBS_UNUSED;       /* before steps 8 and 10 read them */
+    vub_if_used = (vub_ifset_t)VUB_IF_UNUSED;
+    vub_if_is = vub_keyed ? vub_if_read(latch.key_hz, &vub_if_now) : -1;     /* spoilt since the check: step 8 won't run */
 #endif
     if (latch.keyed)
     {
@@ -285,12 +328,26 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     return txsw_spk_key(row(), spk_mode(), spk_on(row()), &spk, ops, n);   /* spkamp-tx: the amp off first */
 }
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* The two DACs come on only with a path the words gave and, on the IF path, with the sound already scaled by this key-up's
+ * own word: a factor left from before could be the other path's, or another band's */
+static int vub_drive_ok(void)
+{
+    if (vub_if_is != (int)VUB_PATH_IF)
+    {
+        return vub_if_is == (int)VUB_PATH_BK;
+    }
+    return vub_if_used.iq == vub_if_now.iq && ts.tx_power_factor >= 0
+        && ts.tx_power_factor <= ((float)vub_if_now.iq + 0.5f) / (float)VUB_IQ_ONE;
+}
+#endif
+
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
 {
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     if (latch.keyed && txsw_band(row(), latch.key_hz) == TXSW_VU)
     {
-        if (!Pmr171VuBench_Open(latch.key_hz) || Pmr171VuBench_Cut())
+        if (!Pmr171VuBench_Open(latch.key_hz) || Pmr171VuBench_Cut() || !vub_drive_ok())
         {
             return 0u;                  /* no drive */
         }

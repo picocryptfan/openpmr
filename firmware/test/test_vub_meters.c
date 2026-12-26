@@ -6,6 +6,7 @@
 #include "vubench.h"
 int Pmr171VuBench_Cut(void);
 uint32_t Pmr171VuBench_UsedWord(void);
+uint32_t Pmr171VuBench_UsedIf(void);
 void Pmr171Meters_TxLastStart(void);
 rfp_board_t pmr171_board;
 #define main mtr_main
@@ -16,6 +17,7 @@ static int bench_cut;
 int Pmr171VuBench_Cut(void) { return bench_cut; }
 static uint32_t used = 0xEEEEEEEEu;     /* the bytes the switch and carrier glue say the key-up read */
 uint32_t Pmr171VuBench_UsedWord(void) { return used; }
+uint32_t Pmr171VuBench_UsedIf(void) { return ~used; }
 static int bench_left;
 int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return bench_left; }
 
@@ -200,7 +202,8 @@ static void t_used(void)
 {
     extern uint32_t __start_vub_ram[], __stop_vub_ram[];
     CHECK((uintptr_t)&pmr171_txlast >= (uintptr_t)__start_vub_ram && (uintptr_t)&pmr171_txlast + sizeof pmr171_txlast <= (uintptr_t)__stop_vub_ram, "the record is not in VUB_RAM");
-    CHECK(offsetof(meters_txlast_t, vub_used) == 52u * 4u && sizeof(meters_txlast_t) == 53u * 4u, "the bytes are word 52 of 53");
+    CHECK(offsetof(meters_txlast_t, vub_used) == 52u * 4u && offsetof(meters_txlast_t, vub_if) == 53u * 4u && offsetof(meters_txlast_t, vub_factor) == 54u * 4u
+          && sizeof(meters_txlast_t) == 55u * 4u, "the bytes are word 52, the two words' 53 and the factor 54, of 55");
     memset(&pmr171_txlast, 0xA5, sizeof pmr171_txlast);
     Pmr171Meters_TxLastStart();
     CHECK(pmr171_txlast.magic == METERS_TXLAST_MAGIC && pmr171_txlast.keyups == 0u && pmr171_txlast.flags == 0u, "the record at a start");
@@ -213,9 +216,36 @@ static void t_used(void)
         Pmr171Meters_TxLastKey(0, 1000u * i + 500u, 446000000u, 1, 25);
         used = 0x12345678u;
         Pmr171Meters_TxLastKey(0, 1000u * i + 600u, 446000000u, 1, 25);
-        CHECK(pmr171_txlast.vub_used == w[i], "after key-up %u: %08x", i + 1u, (unsigned)pmr171_txlast.vub_used);
+        CHECK(pmr171_txlast.vub_used == w[i] && pmr171_txlast.vub_if == ~w[i], "after key-up %u: %08x %08x", i + 1u, (unsigned)pmr171_txlast.vub_used, (unsigned)pmr171_txlast.vub_if);
     }
     used = 0xEEEEEEEEu;
+}
+
+/* word 54: the highest factor at a reading of the key-up, in millionths; the next key-up starts it again */
+static void t_highest(void)
+{
+    static const float pf[] = { 0.0001f, 0.0100f, 0.0005f, 0.4f, NAN, -1.0f };
+    static const uint32_t want[] = { 100u, 10000u, 10000u, 400000u, 400000u, 400000u };
+    ts.txrx_mode = TRX_MODE_TX;
+    dial_hz = 446000000u;
+    Pmr171Meters_TxLastKey(0, now_ms, dial_hz, 1, 25);
+    Pmr171Meters_TxLastKey(1, now_ms, dial_hz, 1, 25);
+    CHECK(pmr171_txlast.vub_factor == 0u, "a key-up starts at 0: %u", (unsigned)pmr171_txlast.vub_factor);
+    for (unsigned i = 0; i < sizeof pf / sizeof pf[0]; i++)
+    {
+        ts.tx_power_factor = pf[i];
+        for (unsigned n = 0; n < 40u; n++) tick();
+        CHECK(pmr171_txlast.vub_factor == want[i], "%f: %u", (double)pf[i], (unsigned)pmr171_txlast.vub_factor);
+    }
+    ts.tx_power_factor = 1.0f;
+    ts.txrx_mode = TRX_MODE_RX;
+    Pmr171Meters_TxLastKey(0, now_ms, dial_hz, 1, 25);
+    for (unsigned n = 0; n < 40u; n++) tick();
+    CHECK(pmr171_txlast.vub_factor == 400000u, "and stays past the unkey: %u", (unsigned)pmr171_txlast.vub_factor);
+    Pmr171Meters_TxLastKey(1, now_ms, dial_hz, 1, 25);
+    CHECK(pmr171_txlast.vub_factor == 0u, "the next starts at 0: %u", (unsigned)pmr171_txlast.vub_factor);
+    Pmr171Meters_TxLastKey(0, now_ms, dial_hz, 1, 25);
+    dial_hz = 14200000u;
 }
 
 /* .cut, and nothing else wrong: the main loop unkeys at its next turn, with the PTT still held */
@@ -269,6 +299,7 @@ int main(void)
     t_swr();
     t_cut();
     t_left();
+    t_highest();
 #ifndef VUB_FILLED
     t_cap();
 #endif

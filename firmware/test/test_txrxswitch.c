@@ -107,6 +107,8 @@ static struct {
     uint8_t tune, fm_subaudible_tone_gen_select, cw_offset_mode, cw_lsb;   /* the carrier glue's */
     uint32_t cw_sidetone_freq, flags1, flags2;
     int32_t iq_freq_mode;
+    float tx_power_factor;
+    struct { float i, q; } tx_adj_gain_var[2];
 #endif
 } ts = { .band = &band_any, .dmod_mode = DEMOD_USB };
 static struct { uint32_t tune_new; } df;
@@ -153,7 +155,11 @@ static uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { return eepromcal_band_in
 static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *o) { (void)o; return Pmr171EepromCal_BandIndex(hz); }
 static uint8_t Pmr171EepromCal_Plan(void) { return EEPROMCAL_PLAN_ALL; }
 static int Pmr171EepromCal_HfFactor(uint32_t hz, uint8_t s, void *p) { (void)hz; (void)s; (void)p; return 0; }
+#ifdef TXRX_FACTOR
+#include TXRX_FACTOR
+#else
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t s, void *p) { (void)hz; (void)s; (void)p; return 0; }
+#endif
 static int Pmr171EepromCal_PwrWBad(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171EepromCal_PwrTableBad(uint32_t hz) { (void)hz; return 0; }
 #ifndef TXRX_CARRIER   /* test_vubench.c: the real carrier glue, after the switch's */
@@ -225,7 +231,9 @@ static void Pmr171TxCarrier_Abort(void (*tune)(void)) { step("carrier:abort "); 
 #endif
 static void RadioManagement_ChangeFrequency(bool f, uint32_t hz, uint8_t m) { (void)f; (void)hz; step("freq:%s ", m == TRX_MODE_TX ? "TX" : "RX"); }
 static const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return &band_any; }
+#ifndef TXRX_FACTOR
 static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t l) { (void)b; (void)l; return true; }
+#endif
 static void AudioManagement_SetSidetoneForDemodMode(uint8_t m, bool t) { (void)m; (void)t; }
 static void Pmr171TxProtect_DriveOn(void) { step("watch "); }
 

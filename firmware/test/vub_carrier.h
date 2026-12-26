@@ -25,7 +25,15 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
     step("bk%02x=%04x ", reg, v);
     return 0;
 }
-int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)val; (void)len; TXRX_IRQ(); step("si%u ", reg); return 0; }
+static int si_n, si_fail = -1;       /* a key-up's Si5351 writes so far; the one that fails, from 0 */
+int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
+{
+    (void)val; (void)len;
+    TXRX_IRQ();
+    if (si_n++ == si_fail) { step("si:fail "); return 1; }
+    step("si%u ", reg);
+    return 0;
+}
 static void HAL_Delay(uint32_t ms) { TXRX_IRQ(); step("hold%u ", (unsigned)ms); }
 
 static int own_level = 5;            /* the band's own 0x36 level, -1 not held */

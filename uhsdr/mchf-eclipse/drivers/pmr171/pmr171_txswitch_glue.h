@@ -14,6 +14,7 @@
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH /* the bench-only V/UHF image (firmware/vubench) */
 #include "vubench.h"
 extern volatile vub_knobs_t pmr171_vub_knobs;
+extern volatile vub_if_t pmr171_vub_if;
 int      Pmr171VuBench_Open(uint32_t hz);    /* 1: may open: the board, the band, the unit's own DAC values */
 int      Pmr171VuBench_Known(uint32_t hz);   /* 1: the V/UHF meter's numbers are in */
 int      Pmr171VuBench_Wait(uint32_t hz);    /* 1 on a V/UHF path in the 30 s after a key-up or the start */
@@ -22,7 +23,10 @@ int      Pmr171VuBench_Keyed(uint32_t hz);   /* step 8: 1 the switch keyed a V/U
                                                 no longer open: no carrier, unkey; 0 none */
 void     Pmr171VuBench_Tick(void);           /* SysTick */
 void     Pmr171VuBench_Start(void);          /* main, before HAL_Init: the start values of the words in VUB_RAM */
-void     Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain);   /* step 8: the two bytes 0x36 went out by */
+void     Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uint8_t bias);   /* step 8: what 0x36 went out by, and the path */
+int      Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s);  /* 1: the IF path; 0: the BK4819's own FM; -1: refused. Keyed: as its start took them */
+void     Pmr171VuBench_UsedIq(uint16_t iq);  /* the I/Q factor's number the drive was set by, while keyed */
+uint32_t Pmr171VuBench_UsedIf(void);         /* path, bias << 8, iq << 16 as the last key-up used them */
 uint32_t Pmr171VuBench_UsedWord(void);       /* the four bytes the last key-up read, pa_level lowest (VUB_UNUSED: not read) */
 #endif
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */

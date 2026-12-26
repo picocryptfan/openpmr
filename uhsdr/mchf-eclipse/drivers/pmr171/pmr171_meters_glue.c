@@ -235,6 +235,13 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
             .carrier_off = ts.dmod_mode == DEMOD_CW && !Pmr171TxCarrier_CwSignal(),   /* cw-meter: break-in time */
         };
         meters_txlast_reading(&pmr171_txlast, &m->pwr, &d);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        const uint32_t pf = ts.tx_power_factor > 0 && ts.tx_power_factor < 1000.0f ? (uint32_t)(ts.tx_power_factor * 1e6f + 0.5f) : 0u;
+        if (pf > pmr171_txlast.vub_factor)
+        {
+            pmr171_txlast.vub_factor = pf;       /* the highest the sound's I/Q was scaled by in this key-up */
+        }
+#endif
     } else
         meters_txlast_idle(&pmr171_txlast, &m->pwr);   /* txlast-raw: the detectors' rest counts */
     /* the meter shows the trimmed SWR (the stock's rule, which only lowers it; its
@@ -260,6 +267,7 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
     if (keyed)
     {
         pmr171_txlast.vub_used = Pmr171VuBench_UsedWord();   /* after the key-up's wipe, and kept past the unkey */
+        pmr171_txlast.vub_if = Pmr171VuBench_UsedIf();
     }
 #endif
 }

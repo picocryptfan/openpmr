@@ -195,6 +195,8 @@ typedef struct {
     meters_txl_at_t at_end;   /* the key-up's last result with the carrier on */
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     uint32_t vub_used;        /* word 52, the bench image only: pmr171_vub_knobs' four bytes as this key-up read them */
+    uint32_t vub_if;          /* word 53: its path, bias << 8 and I/Q number << 16 */
+    uint32_t vub_factor;      /* word 54: the highest ts.tx_power_factor at a reading, in millionths */
 #endif
 } meters_txlast_t;
 /* cw-meter: carrier_off is set by the glue for a result keyed with no carrier (CW's break-in time after the last

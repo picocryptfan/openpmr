@@ -620,6 +620,23 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
                                                   pmr171_txcal.range, ts.dmod_mode == DEMOD_FM ? EEPROMCAL_VUP_FM
                                                   : EEPROMCAL_VUP_OTHER, step, &f))
         return -1;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    {
+        vub_ifset_t w;
+        const int by_if = Pmr171VuBench_If(hz, &w);
+        if (by_if < 0)
+            return -1;
+        if (by_if)      /* the word's factor and nothing of the step's */
+        {
+            const float gi[2] = { ts.tx_adj_gain_var[0].i, ts.tx_adj_gain_var[1].i };
+            const float gq[2] = { ts.tx_adj_gain_var[0].q, ts.tx_adj_gain_var[1].q };
+            const float ph[2] = { ads.iq_phase_balance_tx[0], ads.iq_phase_balance_tx[1] };
+            f = vub_iq(vub_band(pmr171_board.model, pmr171_board.a, hz), w.iq, gi, gq, ph);
+        }
+        if (pf)
+            Pmr171VuBench_UsedIq(w.iq);
+    }
+#endif
     if (pf)
         *pf = f;
     return 1;
