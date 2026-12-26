@@ -126,6 +126,22 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
     return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!r->vu_confirm || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
 }
 
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, int fm)
+{
+    return (r != NULL && !fm && txsw_band(r, hz) == TXSW_VU) ? 1u : 0u;
+}
+
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, int fm)
+{
+    if (lo > hi) { const uint32_t t = lo; lo = hi; hi = t; }
+    if (r == NULL || fm || !(r->known & K(TXSW_K_PATHS)))
+        return 0u;
+    for (unsigned i = 0; i < r->n_paths && i < TXSW_MAX_PATHS; i++)
+        if (r->path[i].band == TXSW_VU && r->path[i].lo_hz <= hi && r->path[i].hi_hz >= lo)
+            return 1u;
+    return 0u;
+}
+
 uint32_t txsw_missing(const txsw_row_t *r, uint32_t hz)
 {
     if (r == NULL)

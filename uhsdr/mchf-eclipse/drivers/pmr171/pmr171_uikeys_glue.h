@@ -90,6 +90,7 @@ bool Pmr171UiKeys_TextOpen(void);  /* an input screen that takes text is up: the
 void Pmr171UiKeys_Char(char c);    /* a USB keyboard's character into it; '\b' deletes */
 bool Pmr171UiKeys_Queued(void);   /* review-fixes-2: a key or turn waits for Pmr171UiKeys_Poll */
 int32_t Pmr171UiKeys_XitHz(void);                    /* dead-keys: R/X's XIT in Hz, 0 unless picked */
+uint32_t Pmr171UiKeys_KeyUpHz(void);                 /* fix-333-13: a pre-check's TX frequency (TX VFO, XIT) */
 void Pmr171UiKeys_RxText(char* buf, size_t n);        /* dead-keys: "RIT +120", "XIT -200" or "" */
 void Pmr171UiKeys_SetXit(int16_t steps);              /* cat-fill: CAT's XIT, 20 Hz steps */
 const char* Pmr171UiKeys_PwrText(char* t, size_t n);  /* watts-screen: the power's words, the same on every screen; NULL in steps */

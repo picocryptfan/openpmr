@@ -39,9 +39,10 @@
 #include "pmr171_txcarrier_glue.h"   /* spur-guard */
 #include "pmr171_rfpath_glue.h"
 #include "pmr171_meters_glue.h"
+#include "pmr171_txswitch_glue.h"   /* tx_policy asks the V/UHF mode rule in the receive-only image too */
 #ifndef PMR171_RX_ONLY
 #include "dac.h"                 /* TX_STATE reads DAC1's two outputs back */
-#include "pmr171_txswitch_glue.h"
+#include "txrefuse.h"
 #endif
 #include "pmr171_js8_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 #include "oproto.h"
@@ -453,7 +454,11 @@ static void send_state(int seq)
 static uint8_t tx_policy(void *ctx, uint32_t hz)
 {
     (void)ctx;
-    return (uint8_t)Pmr171TxPolicy_Check(hz, ts.dmod_mode);
+    hz = txp_tx_hz(hz, Pmr171UiKeys_XitHz());   /* fix-333-13 (review-333-5 L1): XIT, as the key-up; opctl asks unkeyed */
+    const uint8_t p = (uint8_t)Pmr171TxPolicy_Check(hz, ts.dmod_mode);
+    if (p == 0u && Pmr171TxSwitch_VuModeRefused(hz, ts.dmod_mode))
+        return txr_wire(TXR_VU_MODE);   /* fix-333-7 (review 4 L4): the key-up chain's 70, before the link says PTT OK */
+    return p;
 }
 
 static uint8_t tx_protect(void *ctx)

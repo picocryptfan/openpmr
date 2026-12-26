@@ -48,6 +48,7 @@ static bool crypt;
 int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return crypt; }
 static txp_result_t policy = TXP_OK;
 static void (*in_send)(void);                 /* what happens in the middle of the glue's next send() */
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 txp_result_t Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; if (in_send) { void (*a)(void) = in_send; in_send = NULL; a(); } return policy; }
 int32_t Pmr171UiKeys_XitHz(void) { return 0; }
 void Pmr171Ft8_StationText(char *out, size_t cap) { snprintf(out, cap, "%s", "VE1XYZ FN84"); }

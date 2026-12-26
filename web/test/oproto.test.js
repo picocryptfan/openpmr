@@ -276,6 +276,8 @@ test('TX check refusals past the policy list have texts (tx-indicator)', () => {
   assert.equal(O.TX_CHECKS_MORE[67], 'FM path changes here: TX stopped');      // fix-318-3
   assert.equal(O.TX_CHECKS_MORE[68], 'FM IF path not known on this board');    // fix-318-4
   assert.equal(O.TX_CHECKS_MORE[56], 'TX IF not known'); // txif-import
+  assert.equal(O.TX_CHECKS_MORE[70], 'V/UHF keys in FM only: other modes not read'); // fix-333-2
+  assert.equal(O.TX_CHECKS_MORE[71], 'split on: turn it off for the SWR sweep'); // fix-333-13 (review-333-5 L3): sweep-split
   assert.equal(O.TX_CHECKS_MORE[18], undefined);                 // 18: no reason named (17 is TXR_STORE since store-v2-fix-3)
 });
 

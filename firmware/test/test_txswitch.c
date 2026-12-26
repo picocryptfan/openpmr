@@ -150,6 +150,18 @@ int main(void)
     /* tx-vu: VHF/UHF's drive not confirmed is its own refusal (TXR_VU_UNKNOWN); HF and no path are not */
     CHECK(txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u
           && txsw_vu_unknown(p, 144200000u) == 1u, "VHF/UHF: drive not confirmed");
+    /* fix-333-2: V/UHF keys in FM only; HF, no path and no row are not this rule's */
+    CHECK(txsw_vu_mode_refused(p, 146520000u, 0) == 1u && txsw_vu_mode_refused(p, 446000000u, 0) == 1u
+          && txsw_vu_mode_refused(p, 146520000u, 1) == 0u && txsw_vu_mode_refused(p, 446000000u, 1) == 0u,
+          "VHF/UHF: another mode than FM refused, FM not");
+    CHECK(txsw_vu_mode_refused(p, 7240000u, 0) == 0u && txsw_vu_mode_refused(p, 50200000u, 0) == 0u
+          && txsw_vu_mode_refused(NULL, 146520000u, 0) == 0u, "HF and no row: not the V/UHF mode rule");
+    /* fix-333-11: over a span (the SWR sweep's): one crossing 2 m with both ends off V/UHF is refused off FM */
+    CHECK(txsw_vu_mode_refused_span(p, 100000000u, 200000000u, 0) == 1u
+          && txsw_vu_mode_refused_span(p, 200000000u, 100000000u, 0) == 1u
+          && txsw_vu_mode_refused_span(p, 100000000u, 200000000u, 1) == 0u
+          && txsw_vu_mode_refused_span(p, 7000000u, 54000000u, 0) == 0u
+          && txsw_vu_mode_refused_span(NULL, 100000000u, 200000000u, 0) == 0u, "VHF/UHF mode rule over a span");
     CHECK(txsw_vu_unknown(p, 50200000u) == 0u && txsw_vu_unknown(p, 7240000u) == 0u
           && txsw_vu_unknown(p, 600000000u) == 0u && txsw_vu_unknown(NULL, 146520000u) == 0u, "HF, no path: not this reason");
     {

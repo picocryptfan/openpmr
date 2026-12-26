@@ -185,6 +185,8 @@
   TX_CHECKS_MORE[65] = 'tuner relay pins read back wrong';
   TX_CHECKS_MORE[72] = 'TX is off after a crash: turn the radio off and on';
   TX_CHECKS_MORE[66] = 'duty limit reached: let the PA cool';
+  TX_CHECKS_MORE[70] = 'V/UHF keys in FM only: other modes not read'; // fix-333-2 (firmware/txrefuse)
+  TX_CHECKS_MORE[71] = 'split on: turn it off for the SWR sweep'; // sweep-split (firmware/txrefuse)
   TX_CHECKS_MORE[69] = 'no CAT poll from the computer for 120 s'; // cat-tx-idle (firmware/txrefuse)
   TX_CHECKS_MORE[75] = 'FreeDV 700D is shut: turn off FT8 or the other digital mode that is on, or use 1600';
   TX_CHECKS_MORE[76] = '10 m and 6 m TX is off because of stray signals: it is in Settings, Transmit'; // spur-guard (firmware/txrefuse)

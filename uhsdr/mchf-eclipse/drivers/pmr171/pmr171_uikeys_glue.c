@@ -1561,6 +1561,14 @@ int32_t Pmr171UiKeys_XitHz(void)
     return ready ? uk_rx_xit_hz(&st.rx) : 0;
 }
 
+/* fix-333-13 (review-333-5 L1, L2, point B): the frequency a TX pre-check asks at, as RadioManagement_SwitchTxRx sets
+ * it: split's TX VFO (RadioManagement_GetTXDialFrequency), then XIT. Keyed, the dial holds XIT already (added at the
+ * key-up), so it isn't added twice. The clamp stays the chain's. */
+uint32_t Pmr171UiKeys_KeyUpHz(void)
+{
+    return txp_tx_hz(RadioManagement_GetTXDialFrequency(), ts.txrx_mode == TRX_MODE_TX ? 0 : Pmr171UiKeys_XitHz());
+}
+
 /* dead-keys: the strip's RIT or XIT and its offset, "" when off */
 void Pmr171UiKeys_RxText(char* buf, size_t n)
 {

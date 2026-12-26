@@ -99,6 +99,8 @@ static int step_forms;   /* watts-power: a step set last clears the watts; a lev
 static void Pmr171EepromCal_StepForm(void) { step_forms++; }
 static int Pmr171UiKeys_PowerKey(void) { return 0; }   /* watts-screen: in steps here */
 static void Pmr171UiKeys_PowerNote(void) { }
+/* fix-333-10: vu-pra's V/UHF factor; 0 is off the V/UHF path, so the HF factor above decides */
+static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }
 static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
 /* steps-30-fix-5: the glue's two (pmr171_eepromcal_glue.c) over the real eepromcal, a PMR-171 on board variant
  * bd_variant with its cal read, range 0 */

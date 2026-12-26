@@ -25,11 +25,11 @@ enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } ts;
 
 /* the checks, in the chain's order */
-enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_FMHI, S_FMIQ, S_CPL,
+enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_VUMODE, S_FMHI, S_FMIQ, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
 static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy",
-    "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
+    "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "V/UHF mode", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
 static int drops, notes, protect_asked;
 static uint8_t noted;
@@ -50,6 +50,7 @@ static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR
 static int Pmr171TxCarrier_Faulted(void) { return on[S_FAULT]; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return on[S_IF]; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return on[S_VU]; }
+static int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod) { (void)hz; (void)dmod; return on[S_VUMODE]; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return on[S_FMHI]; }
 static int Pmr171TxCarrier_FmIqRefused(uint32_t hz) { (void)hz; return on[S_FMIQ]; }
 static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return !on[S_CPL]; }
@@ -100,6 +101,7 @@ static uint8_t reason_of(int s)
     case S_FAULT:   return TXR_UNKEY_FAILED;
     case S_IF:      return TXR_TX_IF_UNKNOWN;
     case S_VU:      return TXR_VU_UNKNOWN;
+    case S_VUMODE:  return TXR_VU_MODE;
     case S_FMHI:    return TXR_FM_HI_UNKNOWN;
     case S_FMIQ:    return TXR_FM_IQ_UNKNOWN;
     case S_CPL:     return TXR_PWR_CAL_UNKNOWN;

@@ -88,6 +88,7 @@ static void Pmr171TxRefuse_Note(uint8_t r) { (void)r; }
 static bool Board_PttDahLinePressed(void) { return mic && !stop_press; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_lock; }
 static bool RadioManagement_FmRefuse(void) { return false; }
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return tx_lock ? TXP_REFUSED_TX_LOCK : off_range ? TXP_REFUSED_HW_BOUND : TXP_OK; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }

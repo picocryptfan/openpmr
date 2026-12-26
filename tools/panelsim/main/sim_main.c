@@ -674,6 +674,7 @@ static void set_help_walk(void)
 }
 
 static _Bool sim_sw_select(void* ctx, uint32_t hz, txp_sel_t* sel) { (void)ctx; (void)hz; memset(sel, 0, sizeof *sel); return 1; }
+static _Bool sim_sw_split(void* ctx) { (void)ctx; return 0; }   /* sweep-split: the sweep scenes run with split off */
 static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of the way up the band */
 {
     sws_t* w = (sws_t*)Pmr171SwrSweep_State();
@@ -682,7 +683,7 @@ static void sim_sweep(int live, uint32_t lo, uint32_t hi)   /* a dip 18/35 of th
     sws_cfg_t c;
     sws_cfg_default(&c, lo, hi);
     c.live = live;
-    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL };
+    const sws_port_t p = { sim_sw_check, sim_sw_select, NULL, sim_sw_split };
     if (sws_start(w, &c, &p) != SWS_OK)
         return;
     _Bool keyed = 0;

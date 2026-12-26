@@ -67,6 +67,7 @@
 #include "oproto.h"
 #ifdef PMR171_CAT
 #include "pmr171_oproto_glue.h"
+#include "pmr171_cat_glue.h"   // fix-333-4: CatDriver_DropPtt
 #endif
 #include <stdio.h>
 #include <string.h>
@@ -1431,7 +1432,27 @@ void Pmr171Tuner_PowerOff(void)
     if (out_st != OUT_IDLE)
         out_end(TUN_RES_STOP);
     pend_start = start_req = auto_pend = 0;
-    mode_back();      /* the user's mode in the save, whatever the TX state: the radio is going down */
+    /* keyed-mode (Aram on #27): a mode change while keyed is refused (RadioManagement_SetDemodMode), so a radio
+     * still keyed here, the tune's unkey not run yet, is unkeyed first by the TX switch's own unkey; then the
+     * user's mode goes in the save.  Every power-off path asks for RX first, so this is the fallback.
+     * fix-333-4 (review-333-3 L1): in the keyed move's order (RadioManagement_ChangeFrequency): CAT's PTT dropped,
+     * then a tune keyed outside this glue (the TUNE key's, the SWR sweep's) ends by its own off, which puts the
+     * user's power step back for the save. */
+    if (ts.txrx_mode == TRX_MODE_TX) {
+        ts.ptt_req = false;
+#ifdef PMR171_CAT
+        CatDriver_DropPtt();   /* a CAT program's key-up ends too */
+#endif
+        if (RadioManagement_SwitchTxRx_Possible()) {
+            if (ts.tune)
+                ts.tune = RadioManagement_Tune(false);
+            else
+                RadioManagement_SwitchTxRx(TRX_MODE_RX, false);
+        }
+    }
+    if (ts.txrx_mode != TRX_MODE_TX)
+        mode_back();  /* the user's mode in the save; still keyed (no switch possible), the hold stays and the save
+                       * writes nothing (UiConfiguration_SaveEepromValues refuses in TX) */
 }
 
 int Pmr171Tuner_Icon(void)

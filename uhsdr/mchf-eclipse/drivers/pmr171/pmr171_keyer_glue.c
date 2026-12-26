@@ -83,7 +83,8 @@ static int env_path(void)
     return !ts.dvmode && ts.tx_audio_source != TX_AUDIO_DIGIQ
            && ((ts.dmod_mode != DEMOD_AM && ts.dmod_mode != DEMOD_FM) || ts.iq_freq_mode);
 }
-static int env_policy(void) { return (int)Pmr171TxPolicy_Check(df.tune_new, ts.dmod_mode); }
+uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
+static int env_policy(void) { return (int)Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode); }   /* fix-333-14: as the key-up */
 static int env_keyup(void) { return Pmr171TxProtect_KeyUpAnswer(); }
 static int env_latch(void) { return Pmr171TxProtect_Latch(); }
 static int env_music_end(void) { return Pmr171Music_End(MU_END_TX); }

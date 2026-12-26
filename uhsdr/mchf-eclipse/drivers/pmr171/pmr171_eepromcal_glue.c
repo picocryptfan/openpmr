@@ -1443,3 +1443,26 @@ void __attribute__((noinline)) Pmr171EepromCal_Import(void)
         pmr171_eepromcal_result = PMR171_EEPROMCAL_STORE_FAILED;
     }
 }
+
+/* vu-pra: on a V/UHF path, the stock's keyed factor at the step (eepromcal_vup_factor), by the board's model and variant
+ * A, the band and the mode; a model, variant, band, range or mode with no row (fix-333: only FM was read), a board not
+ * known or TX calibration not loaded: -1, no drive, and the key-up is refused (Pmr171TxSwitch_KeyUpRefused).  Off V/UHF,
+ * or no TX row: 0, UHSDR's factor as before.  The key-up stays refused while PMR171_VU_CONFIRM is 0 (txsw_vu_unknown).
+ * fix-333-11 (review-333-4 M1): V/UHF by the board's TX row or the TX-row setting's, which the key-up's checks follow
+ * (Pmr171TxSwitch_KeyUpRefused's row()); there a known TBR-119 or Q900, with no V/UHF row, gets no drive, never UHSDR's. */
+int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
+{
+    const int known = rfp_board_known(&pmr171_board);
+    const txsw_row_t *r = txsw_row(known ? pmr171_board.model : pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    if (txsw_band(r, hz) != TXSW_VU && txsw_band(txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT), hz) != TXSW_VU)
+        return 0;
+    uint8_t other;
+    float f = 0;
+    if (!known || !pmr171_txcal.ok || !eepromcal_vup_factor(pmr171_board.model, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other),
+                                                  pmr171_txcal.range, ts.dmod_mode == DEMOD_FM ? EEPROMCAL_VUP_FM
+                                                  : EEPROMCAL_VUP_OTHER, step, &f))
+        return -1;
+    if (pf)
+        *pf = f;
+    return 1;
+}
