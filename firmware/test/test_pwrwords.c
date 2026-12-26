@@ -112,8 +112,32 @@ static const char *panel(const char **label)
 }
 static const char *row(unsigned r, int32_t v) { static char t[46]; st_row_text(r, v, t, sizeof t); return t; }
 
+/* ten-window: the main screen draws its power again when the dial, still in the band, goes over an edge of the window guard's
+ * row, either way, once; and not while it is hidden (the glue's own Pmr171MainView_TunerIcon) */
+static bool hidden, pwr_read = true, pwr_win, arm_drawn;
+static int tun_drawn, dial_in = 1, dial_win, drawn;
+static int Pmr171EepromCal_PwrRead(void) { return dial_in; }
+static int Pmr171EepromCal_WindowOn(void) { return dial_win; }
+static int Pmr171Tuner_Icon(void) { return 0; }
+static bool Pmr171Tuner_AutoArmed(void) { return false; }
+static void strip_right_now(void) { }
+static void Pmr171MainView_Refresh(void) { drawn++; pwr_read = dial_in != 0; pwr_win = dial_win != 0; }
+#include ICON_FN
+static void over_an_edge(void)
+{
+    static const struct { int in, win; bool hid; int more; } t[] = {
+        { 1, 0, false, 0 }, { 1, 1, false, 1 }, { 1, 1, false, 0 }, { 1, 0, false, 1 }, { 0, 0, false, 1 }, { 1, 1, true, 0 }, { 1, 1, false, 1 } };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        const int was = drawn;
+        dial_in = t[i].in; dial_win = t[i].win; hidden = t[i].hid;
+        Pmr171MainView_TunerIcon();
+        CHECK(drawn - was == t[i].more);
+    }
+}
+
 int main(void)
 {
+    over_an_edge();
     static const struct { const char *what; uint16_t w; uint8_t by; int by_w; const char *no; wattset_show_t show; uint16_t dw, asked;
                           uint8_t unm, bad, step; const char *main, *label, *panel, *set; } want[] = {
         { "watts set", 50, 0, 1, NULL, WATTSET_SHOW_SET, 50, 0, 0, 0, 14, "PA 5W", "Power", "5W", "5W" },

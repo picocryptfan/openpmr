@@ -63,7 +63,7 @@ static struct
     int32_t power;
     const BandInfo *band_effective, *band;
 } ts;
-static struct { uint32_t tune_old; } df;
+static struct { uint32_t tune_old, tune_new; } df;
 static uint8_t pmr171_step_now, pmr171_cap_now;   /* pwr-watts: radio_management.c's */
 static __IO bool radioManagement_SwitchTxRx_running;
 static float32_t pmr171_pf_cap = -1.0f;   /* radio_management.c's (recall-follow-3's cap) */
@@ -156,6 +156,7 @@ static void key_up(uint32_t hz, uint8_t st)
 {
     tx_hz = hz;
     ts.txrx_mode = TRX_MODE_RX;
+    df.tune_new = tx_hz;                    /* SwitchTxRx sets it first */
     radioManagement_SwitchTxRx_running = true;
     pf_writes = 0;
     RadioManagement_SetPowerLevel(RadioManagement_GetBand(hz), (power_level_t)(PMR171_POWER_STEPS - st));

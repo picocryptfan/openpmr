@@ -1,7 +1,8 @@
 /* drivewin: the drive windows a steady carrier stays out of (window-guard, #411).
  *
  * At some drives the HF amplifier sends a signal at half the carrier's frequency. On 17 and 12 m one window of drive has
- * it, across the whole band and from the start of a key-up to its end, whatever the heat. A steady carrier whose drive is
+ * it, across the whole band and from the start of a key-up to its end, whatever the heat; near full power 10 m has one
+ * from 29.3 to 29.7 MHz alone, so a row is a stretch of frequency, not always a band. A steady carrier whose drive is
  * inside goes to the window's lower edge, never up. SSB and AM swing through every level, so the guard does nothing for
  * them (a steady tone in USB gave the same line as CW); there only the supply helps: at 13.8 V every point read passed.
  *
@@ -15,7 +16,14 @@
  *         12.0 V, -51 at 12.8, -57 at 13.2, and passed at 13.8. No supply lets it go until a meter has been at the radio's
  *         own socket (@aramder's review of #432). Keyed, the radio's figure reads 0.02 V under the supply's terminals at
  *         12.0 V and 0.09 under at 13.8, leads included: low, so a window is kept a little longer, never let go early.
- * 15 m passes but for its lowest powers, and the windows of 10 m move with the frequency: no rows.
+ *   10 m, over 29.000 to 29.700 MHz (ten-window, readings of 25 and 26 Dec 2026): over 0.1056 (step 12) and under 0.1760
+ *         (step 20). 0.1320 to 0.1584 gave -37.5 to -47.7 at 29.30 to 29.69 MHz, at 12.0 V and, about a step higher up, at
+ *         13.8 V: no supply clears it. Both edges are inferred, neither was read there. The lower: at 29.000 step 12
+ *         passed at both supplies (-56), and 13 and 14 didn't, at other fractions of the carrier. The upper: step 18 was
+ *         still at -41.6 at 13.8 V and step 19 has no figure. 29.0 to 29.3 MHz wasn't read and counts as inside; 29.000
+ *         was, and is clean at steps 16 to 19, as 28.0 and 28.5 are.
+ * 15 m passes but for its lowest powers. 10 m's lower windows (step 8 across the band, 13 and 14 at 28.0 and 29.0) have no
+ * row: step 7 was never read, and 5 and 6 are no better place (docs/reports/ten-window.md).
  * Under the windows, at 0.6 to 20 mW, the line is over the limit too (15 m's steps 5 and 6, -26 to -38; 10 m's). The guard moves no drive there
  * and makes none there better. Nothing was read under 12.0 V, so there a row always holds in full.
  *
