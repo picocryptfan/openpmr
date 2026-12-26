@@ -39,3 +39,38 @@ Paths: T is `firmware/txcarrier/txcarrier.c`, C is `uhsdr/mchf-eclipse/drivers/p
 
 ### Is part 2 safe to build?
 Nothing found stops it. What to expect: with the factor at 0 the BK4819 still runs, at its most, at dial + TX IF. How much of that reaches the PA is not known. The stock does the same at every SSB key-up, so it asks nothing new of the parts, but the first look must be at factor 0.
+
+## Part 2: the bench image's two new words (b25c05ab1)
+`pmr171_vub_if`, two 32-bit words, each a number and its complement. Taken once, at the start of a key-up; both off at every start, and then the image keys as before.
+- **`path`, low byte: 1 keys the microphone's narrow FM by the IF path.** It takes the same key-up as HF's IF path, with the V/UHF source code, expander 2 and DACs of today. The 5 kHz deviation, USB or line sound, TUNE and every other mode are still refused (58, 70).
+- **`iq`: the I/Q factor there, in ten-thousandths, the only thing that sets it.** 0 at a start. At most the highest the stock was read at: 0.0100 on 2 m, 0.400 on 70 cm. If the I/Q balance would raise the sound over that, the factor is lowered by as much.
+- **`path`, high byte: 0x36's bias byte,** on either path. 0xFF is the stock's, so nothing can go over it. The chip driver's list lets such a word through only while the bench's own write is under way.
+- Refused with 42, nothing written: a wrong or half-written word, a factor over the most, a factor with path 0, or path 1 with `pa_level` or `gain` set (they do nothing there).
+- One guard more, for the IF path: neither DAC comes on unless the sound was scaled by this key-up's own word. A factor left over from another band could be far over 2 m's most.
+- The key-up's record has two words more: 53 (path, bias, factor as used) and 54 (the highest factor, in millionths).
+- Every older guard covers the new path: the bands, the load, the timer, the 30 s, the 6 W cap, the cut from SysTick, and the unkey that tries again.
+
+### Tests, on b25c05ab1
+| Test | Result |
+|---|---|
+| test_vubench, filled RAM, switch off | 861,050, 861,051 and 1,012 checks, 0 failed |
+| test_vub_cal, filled RAM | 151 and 156 checks, 0 failed |
+| test_vub_txc; test_vub_meters, both forms | passed |
+| test_bk4819, bk_glue, txcarrier, txc_glue, txrxswitch, unknown_board, meters, meters_glue, vufactor, vupower | passed |
+| `tools/test-vubench-refused.sh`, a made-up image | 21 passed |
+| ARM compiler, syntax only, the 19 files the change reaches: plain, dev, receive only, bench, bench dev | 0 errors |
+
+- The words are tried with every bit wrong, and rewritten at every place of a key-up: it goes by the old words or the new ones, whole, or nothing drives. SysTick's cut, each BK4819 write and each Si5351 write failing are tried on the IF path too.
+- 44 new lines undone one by one: 43 caught. The one left, which sound source the unkey remembers, changes nothing today, because the IF path sets that flag again itself.
+- One old check changed: it wanted 0x7F90 refused in 0x36 with the bench's list open. That is now a lower bias, which this job allows.
+- `test_vubench` now runs the real V/UHF factor rule, cut from the calibration glue, instead of a stand-in.
+
+### Not done, not known
+- No firmware was built and nothing was keyed. The full host suite was not run. The shared ARM check has no bench switch: a copy with the bench's two flags was used.
+- The base lacked 493 commits of `master` when the job began. They are not merged in.
+- Not known: the watts any factor gives, how much of the oscillator reaches the PA at factor 0, and whether the bias pin is wired.
+
+## Part 3
+Rows 17 to 23 in `vu-bench-rows.md`. The image's commit, sha256 and addresses are left blank there.
+
+Next: a TX review of 962075797 to b25c05ab1, then `tools/build-uhsdr.sh firmware-pmr171-vubench`, then the blanks in the sheet.
