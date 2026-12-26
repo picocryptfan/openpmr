@@ -1018,6 +1018,9 @@ static void vu_first_test(const meters_vu_t *v7)
         meters_txlast_reading(&rec, &lp.pwr, &d);
         CHECK(s > 2.0f && lp.trip_swr_live == (i >= 6u) && (rec.swr_x100 > 200u) == (i >= 6u), "settling %d: live %d, record %u", i < 6u, lp.trip_swr_live, (unsigned)rec.swr_x100);
     }
+    lp.vu_early = true;
+    (void)vu_next(120, 90);
+    CHECK(lp.pwr.swr_none, "settling again");
     lp.vu = false, lp.vu_row = NULL;    /* back on HF: nothing left over */
     (void)vu_next(1200, 60);
     CHECK(!lp.pwr.swr_none, "HF after V/UHF");
