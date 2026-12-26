@@ -533,6 +533,51 @@ static void test_join_places(void)
     CHECK(told == 1 && !m.lost && !strcmp(m.text, "STAY AWAY FROM THE ROAD TODAY"), "the message begun after one without its end: %d told, '%s' lost %d", told, told ? m.text : "", told ? m.lost : 0);
 }
 
+/* one joiner for frames of every speed: messages at one place, their slots with the same numbers, each whole and with its
+ * own speed; one given up on by its own speed's slots alone; and with all places taken the one silent for longest goes by
+ * the clock, not by its slot's number */
+static void test_join_speeds(void)
+{
+    static const uint16_t per[JS8_NSUB] = JS8_PERIODS_MS;
+    for (int s = 0; s < JS8_NSUB; s++) CHECK(per[s] == js8_sub((enum js8_sub)s)->period_ms, "%s: a period of %u", js8_sub((enum js8_sub)s)->name, per[s]);
+    static struct js8_join j;
+    struct js8_msg m;
+    js8_join_init(&j);
+    struct js8_air fr[4][16];
+    int n[4], most = 0, whole = 0;
+    static const char *const call[4] = { "K1ABC", "K2DEF", "W3GHI", "VE1JKL" };
+    for (int s = 0; s < 4; s++) { n[s] = js8_build((enum js8_sub)s, call[s], "", "W9XYZ MSG THE ANTENNA IS UP AT LAST", fr[s], 16); if (n[s] > most) most = n[s]; }
+    for (int i = 0; i < most; i++)
+        for (int s = 0; s < 4; s++) {
+            if (i >= n[s]) continue;
+            struct js8_frame f;
+            CHECK(n[s] > 1 && js8_frame_unpack(&fr[s][i], &f) == 0, "%s: frame %d of %d", call[s], i, n[s]);
+            j.sub = (uint8_t)s;
+            if (js8_join_add(&j, &f, &(struct js8_rx){ .sub = (uint8_t)s, .hz = 1000, .slot = 50 + i }, &m) != 1) continue;
+            whole++;
+            CHECK(i == n[s] - 1 && m.sub == s && !m.lost && !strcmp(m.from, call[s]) && strstr(m.text, "ANTENNA IS UP AT LAST"), "speed %d: '%s' from '%s', speed %u, lost %d", s, m.text, m.from, m.sub, m.lost);
+        }
+    CHECK(whole == 4, "%d messages of 4", whole);
+    struct js8_frame f;
+    js8_frame_unpack(&fr[0][0], &f);
+    j.sub = JS8_NORMAL;
+    js8_join_add(&j, &f, &(struct js8_rx){ .hz = 1000, .slot = 100 }, &m);
+    j.sub = JS8_TURBO;
+    CHECK(!js8_join_late(&j, 250, &m), "a Normal message given up on by Turbo's slots");
+    j.sub = JS8_NORMAL;
+    CHECK(!js8_join_late(&j, 103, &m) && js8_join_late(&j, 104, &m) == 1 && m.sub == JS8_NORMAL && m.lost, "a Normal message given up on after 4 of its own");
+    /* 30 places: one Slow at 30 * 100 s, then Turbo ones later by the clock with higher numbers, and one Normal more */
+    js8_join_init(&j);
+    j.sub = JS8_TURBO;
+    for (int i = 0; i < JS8_JOINS - 1; i++) { js8_frame_unpack(&fr[2][0], &f); js8_join_add(&j, &f, &(struct js8_rx){ .hz = (uint16_t)(300 + 60 * i), .slot = 499 }, &m); }
+    j.sub = JS8_SLOW;
+    js8_frame_unpack(&fr[3][0], &f);
+    js8_join_add(&j, &f, &(struct js8_rx){ .hz = 2500, .slot = 100 }, &m);        /* it ended at 3030 s, the Turbo ones at 3000 */
+    j.sub = JS8_NORMAL;
+    js8_frame_unpack(&fr[0][0], &f);
+    CHECK(js8_join_add(&j, &f, &(struct js8_rx){ .hz = 2600, .slot = 202 }, &m) == 2 && m.sub == JS8_TURBO && m.ago == 6, "pushed out: speed %u, %u slots ago", m.sub, m.ago);
+}
+
 static void test_over_air(void)
 {
     /* a message over the modem, frame by frame, 12 dB under the noise */
@@ -1775,7 +1820,7 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_reply_whole(); test_inbox_lost(); test_heard_late(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_checked(false); test_ack_near(); test_joins_fixture(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_join_speeds(); test_checked(false); test_ack_near(); test_joins_fixture(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--checked")) { test_checked(true); return 0; }   /* our frames, for msg_ref read */
     if (argc > 1 && !strcmp(argv[1], "--joins")) { size_t n; char *const j = joins_json(&n); fwrite(j, 1, n, stdout); free(j); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1801,6 +1846,7 @@ int main(int argc, char **argv)
     test_heartbeat();
     test_near_stations();
     test_join_places();
+    test_join_speeds();
     test_over_air();
     test_checked(false);
     test_ack_near();

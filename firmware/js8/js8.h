@@ -30,6 +30,7 @@ struct js8_sub_info {
     uint8_t  chan;        /* samples a symbol a candidate is mixed down to: even, and a divisor of nsps / 4 */
 };
 const struct js8_sub_info *js8_sub(enum js8_sub s);
+#define JS8_PERIODS_MS { 15000u, 10000u, 6000u, 30000u, 4000u }   /* js8_sub's period_ms, for code built without the modem */
 int64_t js8_slot_of(enum js8_sub s, int64_t utc_ms);
 
 /* a frame: 12 characters of the air alphabet and the 3 flag bits */

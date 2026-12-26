@@ -1019,14 +1019,15 @@ static void join_check(struct js8_msg *b)
     b->lost = true;
 }
 
+static const uint16_t per_ms[JS8_NSUB] = JS8_PERIODS_MS;
 /* a slot of the speed at hand as message i's speed counts them */
 static int64_t slot_for(const struct js8_join *j, int i, int64_t slot)
 {
-    const enum js8_sub its = (enum js8_sub)j->b[i].m.sub;
-    return its == j->sub ? slot : js8_slot_of(its, slot * js8_sub((enum js8_sub)j->sub)->period_ms);
+    const uint8_t its = j->b[i].m.sub;
+    return its == j->sub ? slot : slot * per_ms[j->sub] / per_ms[its];
 }
 /* when its last frame's slot ended, ms */
-static int64_t last_ms(const struct js8_join *j, int i) { return (j->b[i].last + 1) * js8_sub((enum js8_sub)j->b[i].m.sub)->period_ms; }
+static int64_t last_ms(const struct js8_join *j, int i) { return (j->b[i].last + 1) * per_ms[j->b[i].m.sub]; }
 
 int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m)
 {
