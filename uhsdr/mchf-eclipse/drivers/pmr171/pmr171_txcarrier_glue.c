@@ -444,10 +444,14 @@ void Pmr171TxCarrier_Unkey(int part)
         return;
     }
     txc_fmpl_on = 0;            /* txc-fm-digi-2: no 0x36 write once the unkey begins */
-    if (part == 0 && Pmr171TxSwitch_VuPath(txc_key_hz) && txc_unkey_op(&txc_off) != 0)
+    if (part == 0 && Pmr171TxSwitch_VuPath(txc_key_hz) && txc_once(&txc_off, 0) != 0)
     {
-        txc_left = 1u;          /* the main loop goes on trying: Pmr171TxCarrier_LeftTick */
-        pmr171_txc_fails++;
+        Pmr171TxSwitch_PinsLow();   /* vu-join: not heard: the PA's own key line (PA9) goes low now, not after the tries */
+        if (txc_unkey_op(&txc_off) != 0)
+        {
+            txc_left = 1u;      /* the main loop goes on trying: Pmr171TxCarrier_LeftTick */
+            pmr171_txc_fails++;
+        }
     }
     (void)txc_fill(&in, txc_key_hz);
     if (txc_unkey(&in, &txc_seq) != 0)

@@ -62,6 +62,8 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
 }
 static int sw_no_hf;   /* fix-15-fm28: the switch keyed no HF path (a refusal or trip upstream) */
 uint8_t Pmr171TxSwitch_Model(void) { return var_b; }   /* fix-318: the model the switch glue keys its row by */
+static int pins_low, pins_low_at;     /* vu-join: PB1 and PA9 put low by the unkey, and the delays before it */
+void Pmr171TxSwitch_PinsLow(void) { if (!pins_low++) pins_low_at = (int)delays; }
 static int sw_vu;   /* vu-drive: the switch keyed V/UHF (its confirm switch on) */
 int Pmr171TxSwitch_VuKeyed(uint32_t hz) { return sw_vu && hz >= 118000000u; }
 int Pmr171TxSwitch_VuPath(uint32_t hz) { return hz >= 118000000u; }
@@ -904,16 +906,19 @@ int main(void)
         /* vu-join: at the unkey the carrier goes down before anything else; one the BK4819 never heard is tried again for 2 s,
          * a round a turn, then given up and said; key-ups stay refused.  HF's unkey starts as before */
         CHECK(Pmr171TxCarrier_Key(446000000u) == 0 && Pmr171TxCarrier_LeftTick(5u) == 0, "keyed: nothing to try");
-        nev = 0;
+        nev = 0, pins_low = 0;
         Pmr171TxCarrier_Unkey(0);
+        CHECK(pins_low == 0, "heard: the pins wait for the switch's own order");
         CHECK(nev > 1u && evs[0].ev == EV_BK && evs[0].a == 0x30 && evs[0].v == 0u && find(EV_TUNE, 0, 0, 0) < 0, "V/UHF: the carrier down first");
         Pmr171TxCarrier_Unkey(1);
         CHECK(find(EV_BK, 0x30, 0xBFF1u, 0) > 0 && !Pmr171TxCarrier_Faulted() && Pmr171TxCarrier_LeftTick(10u) == 0, "V/UHF: then receive, nothing left");
         for (unsigned given = 0; given < 2u; given++) {
             const uint16_t fails0 = pmr171_txc_unkey_fails;
             CHECK(Pmr171TxCarrier_Key(446000000u) == 0, "keyed again");
-            busy_ms = 1000000u;
+            busy_ms = 1000000u, pins_low = 0;
+            const int d0 = (int)delays;
             unkey();
+            CHECK(pins_low == 1 && pins_low_at == d0, "not heard: PA9 low %d times, after %d waits", pins_low, pins_low_at - d0);
             CHECK(Pmr171TxCarrier_Faulted() && pmr171_txc_unkey_fails > fails0, "never heard: latched");
             for (unsigned t = 0; t < (given ? 2000u : 1500u); t += 10u)
                 CHECK(Pmr171TxCarrier_LeftTick(7000u + t) == 1, "%u ms: still trying", t);
@@ -932,8 +937,9 @@ int main(void)
         }
         ts.dmod_mode = DEMOD_USB, sw_vu = 0;
         CHECK(Pmr171TxCarrier_Key(14200000u) == 0, "HF keyed");
-        busy_ms = 1000000u;
+        busy_ms = 1000000u, pins_low = 0;
         unkey();
+        CHECK(pins_low == 0, "HF: the pins as before");
         busy_ms = 0;
         CHECK(Pmr171TxCarrier_Faulted() && Pmr171TxCarrier_LeftTick(1u) == 0, "HF: latched as before, no tries after");
         txc_fault = 0;
