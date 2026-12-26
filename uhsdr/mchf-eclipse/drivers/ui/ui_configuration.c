@@ -140,6 +140,10 @@ uint8_t pmr171_rs232 = PMR171_RS232_STOCK; // EEPROM_PMR171_RS232: the RS-232 CA
 #if (MAX_VAR_ADDR >= NB_OF_VAR)
     #error "Too many eeprom variables defined in ui_configuration.h (MAX_VAR_ADDR >= NB_OF_VAR ). Please change maximum number of vars in config_storage.h"
 #endif
+/* later-store: LoadEepromValues' check for a lost protection row (txpr_row_lost) works only for the rows test.14 has */
+#if defined(PMR171_BOARD) && (EEPROM_PMR171_WATT >= PMR171_STORE_COUNT || EEPROM_PMR171_LOW_POWER >= PMR171_STORE_COUNT)
+    #error "a protection row the saved count can't vouch for: see txpr_row_lost in txprotect.h"
+#endif
 #if defined(PMR171_BOARD) && (EEPROM_PMR171_FM_PRESET + 7 > MAX_VAR_ADDR)
     #error "broadcast FM's ids (513-522) must be below EEPROM_FIRST_UNUSED, or FM forgets its settings at each start"
 #endif
@@ -1187,13 +1191,20 @@ static uint32_t UiConfiguration_LimitFrequency(BandInfo_c* bandInfo, const uint3
     return do_reset == true? resetval : retval;
 }
 
+static uint8_t UiBandMode_Default(const uint8_t i)
+{
+#if defined(PMR171_CAT) && defined(PMR171_BOARD)
+    return Pmr171UiKeys_BandMode(bandInfo[i]->tune);   /* a band with nothing saved: uk_bmode_rows (FM over VHF and UHF, USB from 10 MHz and on 60 m) */
+#else
+    (void)i;
+    return DEMOD_LSB;
+#endif
+}
+
 void UiReadSettingsBandMode(const uint8_t i, const uint16_t band_mode, const uint16_t band_freq_high, const uint16_t  band_freq_low, VfoReg* vforeg, bool load_default)
 {
     uint32_t value32;
-    uint8_t mode_default = DEMOD_LSB;
-#if defined(PMR171_CAT) && defined(PMR171_BOARD)
-    mode_default = Pmr171UiKeys_BandMode(bandInfo[i]->tune);   /* a band with nothing saved: uk_bmode_rows (FM over VHF and UHF, USB from 10 MHz and on 60 m) */
-#endif
+    const uint8_t mode_default = UiBandMode_Default(i);
 
     UiReadSettingEEPROM_UInt8x2_Split(band_mode + i,
             &vforeg->decod_mode, mode_default, 0, DEMOD_MAX_MODE,
@@ -1226,13 +1237,64 @@ static uint16_t __attribute__ ((noinline)) UiWriteSettingEEPROM_Int32_16(uint16_
 }
 
 
+// later-store: a value out of this version's range, saved by a later version, loads its default and stays in the store until
+// the user changes that setting: a save leaves a value alone when a load of it gives what RAM holds. What runs, shows and
+// goes out is always RAM's. Every write of the settings goes through these three or UiConfiguration_KeepsRow (the table's
+// rows), but the dials, which have no range, and the entry count.
+#ifdef PMR171_BOARD
+static bool store_all, store_all_vfo;   /* defaults were loaded (all; the frequencies and modes): saves write them over everything */
+#endif
+static uint16_t UiWriteSettingEEPROM_UInt16_Kept(uint16_t addr, uint16_t set_val, uint16_t default_val, uint16_t max_val)
+{
+#ifdef PMR171_BOARD
+    uint16_t v;
+    if (!store_all && set_val == default_val && ConfigStorage_ReadVariable(addr, &v) == 0 && v > max_val)
+    {
+        return HAL_OK;
+    }
+#endif
+    return UiWriteSettingEEPROM_UInt16(addr, set_val);
+}
+
+static uint16_t UiWriteSettingEEPROM_UInt32_Kept(uint16_t addrH, uint16_t addrL, uint32_t set_val, uint32_t default_val, uint32_t max_val)
+{
+#ifdef PMR171_BOARD
+    uint16_t h, l;
+    if (!store_all && set_val == default_val && ConfigStorage_ReadVariable(addrH, &h) == 0 && ConfigStorage_ReadVariable(addrL, &l) == 0
+            && ((uint32_t)h << 16 | l) > max_val)
+    {
+        return HAL_OK;
+    }
+#endif
+    return UiWriteSettingEEPROM_UInt32(addrH, addrL, set_val);
+}
+
+// a mode in the high byte, a digital mode or a band in the low one, each with its own default (UiReadSettingEEPROM_UInt8x2_Split)
+static uint16_t UiWriteSettingEEPROM_UInt8x2_Kept(uint16_t addr, uint16_t set_val, uint16_t default_val, uint16_t max_val)
+{
+#ifdef PMR171_BOARD
+    uint16_t v;
+    if (!store_all_vfo && ConfigStorage_ReadVariable(addr, &v) == 0)
+    {
+        const uint16_t load = (uint16_t)(((v >> 8) > (max_val >> 8) ? default_val & 0xff00 : v & 0xff00)
+                | ((v & 0xff) > (max_val & 0xff) ? default_val & 0xff : v & 0xff));
+        if (load != v && load == set_val)
+        {
+            return HAL_OK;
+        }
+    }
+#endif
+    return UiWriteSettingEEPROM_UInt8x2(addr, set_val);
+}
+
 static uint16_t UiWriteSettingsBandMode(const uint16_t i,const uint16_t band_mode, const uint16_t band_freq_high, const uint16_t band_freq_low, VfoReg* vforeg)
 {
 
     // ------------------------------------------------------------------------------------
     // Read Band and Mode saved values - update if changed
     uint16_t value = (vforeg->decod_mode << 8) | (vforeg->digital_mode);
-    uint16_t retval = UiWriteSettingEEPROM_UInt8x2(band_mode + i, value);
+    uint16_t retval = UiWriteSettingEEPROM_UInt8x2_Kept(band_mode + i, value, (uint16_t)(UiBandMode_Default((uint8_t)i) << 8 | DigitalMode_None),
+            DEMOD_MAX_MODE << 8 | (DigitalMode_Num_Modes - 1));
 
     // Try to read Freq saved values - update if changed
     if (retval == HAL_OK)
@@ -1304,7 +1366,7 @@ static uint16_t UiWriteSettingEEPROM_Filter()
     {
         for (uint16_t mem_idx = 0; retval == HAL_OK && mem_idx < FILTER_PATH_MEM_MAX; mem_idx++)
         {
-            retval = UiWriteSettingEEPROM_UInt16(EEPROM_FILTER_PATH_MAP_BASE+idx*FILTER_PATH_MEM_MAX+mem_idx,OWN_FMEM(idx, mem_idx));
+            retval = UiWriteSettingEEPROM_UInt16_Kept(EEPROM_FILTER_PATH_MAP_BASE+idx*FILTER_PATH_MEM_MAX+mem_idx,OWN_FMEM(idx, mem_idx), 0, AUDIO_FILTER_PATH_NUM-1);
         }
     }
     return retval;
@@ -1404,6 +1466,10 @@ static void UiConfiguration_ReadNotOld(const ConfigEntryDescriptor* ced_ptr)   /
     {
         *(volatile uint8_t*)ced_ptr->val_ptr = u;
     }
+    if (ced_ptr->id == EEPROM_TX_DISABLE && ConfigStorage_ReadVariable(ced_ptr->id, &v) == 0 && v > 1)
+    {
+        *(volatile uint8_t*)ced_ptr->val_ptr = 1;   // later-store: a TX lock of a kind not known here is on, whatever the build's default
+    }
     if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS && *(volatile int16_t*)ced_ptr->val_ptr == 0
             && ConfigStorage_ReadVariable(EEPROM_PMR171_COMP_OFF, &v) == 0 && v == 1)
     {
@@ -1417,6 +1483,48 @@ static uint16_t UiConfiguration_WriteComp(int16_t level)   // OFF as 0 and its m
     const uint16_t retval = UiWriteSettingEEPROM_UInt16(EEPROM_PMR171_COMP_OFF, off ? 1 : 0);
     const uint16_t r = UiWriteSettingEEPROM_Int16(EEPROM_TX_AUDIO_COMPRESS, off ? 0 : level);
     return retval == HAL_OK ? r : retval;   // save-result: the first one's failure kept
+}
+
+/* later-store: a load of v, stored for this row, gives another value (into load, as RAM holds it): v is out of the row's
+ * range, or in the form this version stores for test.14 and test.15's sake, which a load turns back into the value */
+void UiConfiguration_ReadConfigEntryData(const ConfigEntryDescriptor*, bool);
+static bool UiConfiguration_RowOut(const ConfigEntryDescriptor* ced_ptr, uint16_t v, uint8_t load[4])
+{
+    if ((ced_ptr->typeId & ConfigEntry_TypeMask) == ConfigEntry_Int32) { return false; }   // two ids, any value in range
+    ConfigEntryDescriptor d = *ced_ptr;
+    d.val_ptr = load;
+    UiConfiguration_ReadConfigEntryData(&d, false);
+    return (uint16_t)(load[0] | load[1] << 8) != v;
+}
+
+static uint32_t UiConfiguration_RowBytes(const ConfigEntryDescriptor* ced_ptr)   // of the row's value in RAM
+{
+    switch (ced_ptr->typeId & ConfigEntry_TypeMask)
+    {
+    case ConfigEntry_UInt8:     return 1;
+    case ConfigEntry_UInt16:
+    case ConfigEntry_Int16:
+    case ConfigEntry_UInt8x2:   return 2;
+    default:                    return 4;   // UInt32_16, Int32_16, Int32
+    }
+}
+
+/* later-store: true: a save leaves the row's stored value alone. Never for the power's own: the steps, their marker and the
+ * watts, each read by the others (a later version's watts beside a step set here could be more power than was set), and Low
+ * power, which test.14 and test.15 take as off when it is out of range, and then raise a low step. Nor a value over a byte in
+ * a row of 8 bits: test.14 and test.15 read its low byte alone, which can be TX lock off or TX range Wide open */
+static bool UiConfiguration_KeepsRow(const ConfigEntryDescriptor* ced_ptr)
+{
+    _Alignas(4) uint8_t load[4] = { 0 };
+    uint16_t v;
+    if (store_all || ced_ptr->id == EEPROM_TX_POWER_LEVEL || ced_ptr->id == EEPROM_TUNE_POWER_LEVEL
+            || ced_ptr->id == EEPROM_PMR171_PWR_STEPS || ced_ptr->id == EEPROM_PMR171_PWR_W || ced_ptr->id == EEPROM_PMR171_LOW_POWER
+            || ConfigStorage_ReadVariable(ced_ptr->id, &v) != 0)
+    {
+        return false;
+    }
+    if ((ced_ptr->typeId & ConfigEntry_TypeMask) == ConfigEntry_UInt8 && v > 0xFFu) { return false; }
+    return UiConfiguration_RowOut(ced_ptr, v, load) && memcmp(load, (const void*)ced_ptr->val_ptr, UiConfiguration_RowBytes(ced_ptr)) == 0;
 }
 #endif
 
@@ -1469,6 +1577,7 @@ uint16_t UiConfiguration_WriteConfigEntryData(const ConfigEntryDescriptor* ced_p
 {
     uint16_t retval = HAL_ERROR;
 #ifdef PMR171_BOARD
+    if (UiConfiguration_KeepsRow(ced_ptr)) { return HAL_OK; }   // later-store
     if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS) { return UiConfiguration_WriteComp(*(volatile int16_t*)ced_ptr->val_ptr); }
     const uint8_t u = UiConfiguration_OldUnsafe(ced_ptr->id);
     if (u != 0 && *(volatile uint8_t*)ced_ptr->val_ptr == u) { return UiWriteSettingEEPROM_UInt16(ced_ptr->id, STORE_NOT_OLD | u); }
@@ -1596,16 +1705,7 @@ uint32_t UiConfiguration_SettingsHash(void)
 #endif
     for (int idx = 0; ConfigEntryInfo[idx].typeId != ConfigEntry_Stop ; idx++)
     {
-        uint32_t n;
-        switch (ConfigEntryInfo[idx].typeId & ConfigEntry_TypeMask)
-        {
-        case ConfigEntry_UInt8:     n = 1; break;
-        case ConfigEntry_UInt16:
-        case ConfigEntry_Int16:
-        case ConfigEntry_UInt8x2:   n = 2; break;
-        default:                    n = 4; break;   // UInt32_16, Int32_16, Int32
-        }
-        h = uitime_hash(h, (const void*)ConfigEntryInfo[idx].val_ptr, n);
+        h = uitime_hash(h, (const void*)ConfigEntryInfo[idx].val_ptr, UiConfiguration_RowBytes(&ConfigEntryInfo[idx]));
     }
 #if defined(PMR171_CAT)
     Pmr171Cat_CalSaveView(false);
@@ -1620,6 +1720,62 @@ uint32_t UiConfiguration_SettingsHash(void)
     h = uitime_hash(h, (const void*)&ts.xverter_offset_tx, sizeof(ts.xverter_offset_tx));
     h = uitime_hash(h, (const void*)ts.filter_path_mem, sizeof(ts.filter_path_mem));
     return h;
+}
+
+// later-store: a stored value as UHSDR's CAT read gives it, by its id; one a load doesn't take as it is, as the value in use
+static uint16_t in_use(uint16_t v, uint16_t max, bool halves, uint16_t now)
+{
+    return (halves ? (v >> 8) > (max >> 8) || (v & 0xff) > (max & 0xff) : v > max) ? now : v;
+}
+uint16_t UiConfiguration_ReadInUse(uint16_t id, uint16_t* value)
+{
+    _Alignas(4) uint8_t load[4] = { 0 };
+    const uint16_t retval = ConfigStorage_ReadVariable(id, value);
+    if (retval != 0)
+    {
+        return retval;
+    }
+    const ConfigEntryDescriptor* row = UiConfiguration_GetEntry(id);
+    if (row != NULL)
+    {
+        if (UiConfiguration_RowOut(row, *value, load))
+        {
+            const volatile uint8_t* b = row->val_ptr;
+            *value = (uint16_t)(b[0] | (UiConfiguration_RowBytes(row) > 1u ? b[1] << 8 : 0));
+        }
+    }
+    else if (id == EEPROM_BAND_MODE)
+    {
+        *value = in_use(*value, DEMOD_MAX_MODE << 8 | (MAX_BANDS - 1), true, (uint16_t)(ts.dmod_mode << 8 | ts.band->band_mode));
+    }
+    else if (id >= EEPROM_FILTER_PATH_MAP_BASE && id < EEPROM_FILTER_PATH_MAP_BASE + FILTER_MODE_MAX * FILTER_PATH_MEM_MAX)
+    {
+        const uint16_t k = id - EEPROM_FILTER_PATH_MAP_BASE;
+        *value = in_use(*value, AUDIO_FILTER_PATH_NUM - 1, false, ts.filter_path_mem[k / FILTER_PATH_MEM_MAX][k % FILTER_PATH_MEM_MAX]);
+    }
+    else
+    {
+        for (uint16_t v = VFO_A; v <= VFO_B; v++)
+        {
+            const uint16_t first = v == VFO_A ? EEPROM_BAND0_MODE_A : EEPROM_BAND0_MODE_B;
+            if (id >= first && id < first + MAX_BANDS)
+            {
+                const VfoReg* const r = &vfo[v].band[id - first];
+                *value = in_use(*value, DEMOD_MAX_MODE << 8 | (DigitalMode_Num_Modes - 1), true, (uint16_t)(r->decod_mode << 8 | r->digital_mode));
+            }
+        }
+        uint16_t h;
+        const bool tx = id == EEPROM_XVERTER_OFFSET_TX_HIGH || id == EEPROM_XVERTER_OFFSET_TX_LOW;
+        const bool low = id == EEPROM_XVERTER_OFFSET_LOW || id == EEPROM_XVERTER_OFFSET_TX_LOW;
+        if ((tx || low || id == EEPROM_XVERTER_OFFSET_HIGH)
+                && ConfigStorage_ReadVariable(tx ? EEPROM_XVERTER_OFFSET_TX_HIGH : EEPROM_XVERTER_OFFSET_HIGH, &h) == 0
+                && h > (XVERTER_OFFSET_MAX >> 16))
+        {
+            const uint32_t now = tx ? ts.xverter_offset_tx : ts.xverter_offset;
+            *value = (uint16_t)(low ? now : now >> 16);
+        }
+    }
+    return retval;
 }
 #endif
 
@@ -1723,7 +1879,7 @@ void UiConfiguration_FixDefaultsNotLoadedIssue()
 #ifdef PMR171_BOARD
 /* world-lows: the store holds settings of ours, this version's, an older one's or a later one's. A later one's entries that
  * this version doesn't know are read by nothing here and stay in the store, and a value out of this version's range loads its
- * default. So an id never changes its meaning: a setting that means something else takes a new id. */
+ * default and stays there too until the user changes that setting (later-store: UiConfiguration_KeepsRow). So an id never changes its meaning: a setting that means something else takes a new id. */
 static bool UiConfiguration_HasRecord(void)
 {
     uint16_t n = 0;
@@ -1755,6 +1911,8 @@ void UiConfiguration_LoadEepromValues(bool load_freq_mode_defaults, bool load_ee
         pmr171_diag.rx_store = (pmr171_diag.rx_store & 0xFFFFu) | (rec ? 1u << 16 : 0) | 1u << 17
                 | (uint32_t)(uint8_t)ts.configstore_in_use << 24;
     }
+    store_all = load_eeprom_defaults;   /* later-store: Load defaults, and a store with no record of ours, write every value */
+    store_all_vfo = load_eeprom_defaults || load_freq_mode_defaults;
 #endif
 
     UiConfiguration_ReadConfigEntries(load_eeprom_defaults, UiConfiguration_NeedsDefaultIndex());
@@ -1945,8 +2103,8 @@ uint16_t UiConfiguration_SaveEepromValues(void)
             vfo[get_active_vfo()].band[ts.band->band_mode].decod_mode = dmod_mode;
 
             // TODO: move value to a static variable, so that it can be read/written with standard approach
-            go = save_put(UiWriteSettingEEPROM_UInt8x2(EEPROM_BAND_MODE,
-                                       ((uint16_t)ts.band->band_mode| dmod_mode << 8)));
+            go = save_put(UiWriteSettingEEPROM_UInt8x2_Kept(EEPROM_BAND_MODE,
+                                       ((uint16_t)ts.band->band_mode| dmod_mode << 8), DEMOD_LSB << 8 | BAND_MODE_80, DEMOD_MAX_MODE << 8 | (MAX_BANDS - 1)));
 
             // TODO: move value to a static variable, so that it can be read/written with standard approach
             if (go)
@@ -1984,11 +2142,11 @@ uint16_t UiConfiguration_SaveEepromValues(void)
 
         if (go)
         {
-            go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_HIGH,EEPROM_XVERTER_OFFSET_LOW,ts.xverter_offset));
+            go = save_put(UiWriteSettingEEPROM_UInt32_Kept(EEPROM_XVERTER_OFFSET_HIGH,EEPROM_XVERTER_OFFSET_LOW,ts.xverter_offset, 0, XVERTER_OFFSET_MAX));
         }
         if (go)
         {
-            go = save_put(UiWriteSettingEEPROM_UInt32(EEPROM_XVERTER_OFFSET_TX_HIGH,EEPROM_XVERTER_OFFSET_TX_LOW,ts.xverter_offset_tx));
+            go = save_put(UiWriteSettingEEPROM_UInt32_Kept(EEPROM_XVERTER_OFFSET_TX_HIGH,EEPROM_XVERTER_OFFSET_TX_LOW,ts.xverter_offset_tx, 0, XVERTER_OFFSET_MAX));
         }
 
         if (go)
