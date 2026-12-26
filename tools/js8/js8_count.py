@@ -26,6 +26,7 @@ import gen_tables  # noqa: E402
 
 SUBMODULE = os.path.join(HERE, '..', '..', 'firmware', 'third_party', 'js8call')
 SLOT_MS = (15000, 10000, 6000, 30000)       # Normal, Fast, Turbo, Slow (firmware/js8/js8_modem.c)
+SPEEDS = 'normal', 'fast', 'turbo', 'slow'
 DAY_MS = 86400000
 A64 = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-+'
 FIRST, LAST, DATA = 1, 2, 4                 # a frame's flag bits
@@ -142,6 +143,27 @@ class Joiner:
         got = self.got = [o for o in self.done if (o['sub'], o['slot'], o['hz']) == (m['sub'], m['slot'], m['hz'])]
         self.done = [o for o in self.done if o not in got]
         return got[0]['parts'] if len(got) == 1 else None
+
+
+class Joiners:
+    """A Joiner for each speed, as a radio that hears them all at once sends each speed's slots as lists of their own"""
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.of, self.got = [Joiner() for _ in SPEEDS], []
+
+    def add(self, f, at=0):
+        self.of[f['sub']].add(f, at)
+
+    def busy(self, at, slots):
+        return any(j.busy(at, slots) for j in self.of)
+
+    def take(self, m):
+        j = self.of[m['sub']]
+        parts, self.got = j.take(m), j.got
+        return parts
 
 
 def letters(b, huff):
@@ -271,7 +293,7 @@ class Counts:
 
     def __init__(self, path, words, huff, cmds):
         self.path, self.words, self.huff, self.cmds = path, words, huff, cmds
-        self.sorter, self.joiner = Sorter(words), Joiner()
+        self.sorter, self.joiner = Sorter(words), Joiners()
         self.clear()
         if os.path.exists(path):
             with open(path, encoding='utf-8') as f:
@@ -312,6 +334,7 @@ class Counts:
         self.joiner.add(f, at)
         if f['lines']:
             self.note(key, day, 'frames', len(f['lines']))
+            self.note(key, day, SPEEDS[f['sub']], len(f['lines']), under='heard_speed')
         for ln in f['lines']:
             self.note(key, day, str(ln['snr']), under='heard_snr')
 

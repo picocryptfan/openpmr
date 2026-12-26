@@ -1670,6 +1670,31 @@ def test_a_damaged_found_file_says_what_to_do(rig):
         g.new()
 
 
+def test_every_speed_that_the_radio_hears(rig):
+    """messages of two speeds with their frames in turns, at one offset: each joined from its own speed's lists, and kept"""
+    g = rig(keep_messages=True)
+    g.go()
+    g.listening((7078000, 0))
+    (a, text), (b, other) = frames_of('Signal report 559'), frames_of('Good morning Dave')
+    r = g.radio
+
+    def both():
+        for i in range(max(len(a), len(b))):
+            for sub, slot, fr in (0, 100, a), (1, 700, b):
+                if i < len(fr):
+                    r.push(T.JS8_LIST, slot=slot + i, sub=sub, flags=1, lines=[dict(snr=-7, dt_cs=0, hz=1000, bits=fr[i][1], text=fr[i][0])])
+        for sub, slot, t in (1, 700, other), (0, 100, text):
+            r.message([], t, slot=slot, sub=sub)
+    r.later(both)
+    until(lambda: g.r.counts.total.get('messages') == 2)
+    assert g.stop() == 0
+    got = {m['submode']: m for m in js8_keep.read(g.out + '/messages-2026-12-21.jsonl')}
+    assert sorted(got) == ['fast', 'normal'] and [len(got[s]['frames']) for s in ('normal', 'fast')] == [len(a), len(b)]
+    assert (got['normal']['text'].rstrip(), got['fast']['text'].rstrip()) == (text.rstrip(), other.rstrip())
+    h = next(iter(g.r.counts.d['by_hour'].values()))
+    assert h['heard_speed'] == {'normal': len(a), 'fast': len(b)}
+
+
 # --- the messages kept ------------------------------------------------------------------------------------------------
 def test_keep_messages(rig):
     """each message whole, with its frames; off unless asked for"""
