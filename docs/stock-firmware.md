@@ -223,7 +223,7 @@ Receive DSP, read from the V3.7.2 image (`docs/reports/rx-dsp.md`): the stock's 
   - CAT 0x0E (`0x0805856a`, V3.7.6): sets the line-out gain to a factory burn-in byte (`ts+0x51A`) plus 50, clamped 50-80 (`ts+0x1E`), then applies and redraws it. Echo (`docs/reports/cat-0x51-0x0e-0x1f.md`).
   - CAT 0x1F (`0x0805898e`, V3.7.6): a DSP display-window control, gated by the mode byte `ts+0xB3` (no reply when it is 5); it sets the window mode and either a 0-15 level (`ts+0x1B2`) or a scale in `ts+0x1B8` from the demod mode and the same burn-in byte, then redraws. Echo (`docs/reports/cat-0x51-0x0e-0x1f.md`).
   - MODE long press in FM flips the 5 kHz deviation flag (NFM/WFM) with no band or frequency test, in the same switch that flips the CW and SSB sidebands.
-  - PTT and session: 0x07 keys (0) and unkeys (1), and 0x00 keys like 0x07 with 0; 0x01, 0x02, 0x05 and 0x08 choose their action by their first data byte.
+  - PTT and session: 0x07 keys (0) and unkeys (1), and 0x00 keys like 0x07 with 0; 0x01, 0x02, 0x05 and 0x08 choose their action by their first data byte. (In V3.7.6, confirmed through the hand-off routine 0x08095ecc: 0x08's first data byte is the keyer speed, 5-48, and the bytes after it are CW text the radio sends, so 0x08 can key CW — `docs/reports/cat-ptt-cwtext.md`.)
   - Bands (0x1D): numbers 1-11 are 160 m to 6 m in order, 12 is 2 m, 13 is 70 cm; the 4 m slot can't be chosen over CAT. Ignored while transmitting.
   - 0x67 sets the model id that 0x53 and 0x66 report.
 - RS232 and ACC: serial port and PTT output (p. 9). GPS data can leave by serial (V3.1.8) and as pass-through for PC time sync (Nov 2024).
