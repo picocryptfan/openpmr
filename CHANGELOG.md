@@ -8,8 +8,8 @@
 - The power on the main screen now changes when the dial crosses such a range's edge inside a band. Tested on a computer. <!-- TX -->
 - 2 m and 70 cm still don't transmit. A PTT there in any mode but FM now says so before anything else: "TX off: V/UHF FM only", on the screen and in the app. In FM it still says that the drive isn't known. Tested on a computer. <!-- TX -->
 - The SWR sweep doesn't start with split on, since it would have sent on the other VFO: "TX off: turn split off to sweep". Turning split on stops one that is running. Tested on a computer. <!-- TX -->
-- With split or XIT on, the keyer, CW text and its beacon, RTTY, PSK, Olivia, FT8, JS8, TUNE, automatic calls, Bluetooth and the app check the frequency the radio would send on, not the one it listens on, before they start. Tested on a computer. <!-- TX -->
-- The TX IQ rows (off unless you set them) no longer raise the drive, whatever they are set to. The balance between I and Q is the same. With a row at the end of its range about 9% less power goes out. Above 29.65 MHz the 10m+ rows' values are used as they are, not carried on past them. Receive is unchanged. Tested on a computer. <!-- TX -->
+- With split or XIT on, the keyer, CW text and its beacon, RTTY, PSK, Olivia, Feld Hell, FT8, JS8, TUNE, automatic calls, Bluetooth and the app check the frequency the radio would send on, not the one it listens on, before they start. Tested on a computer. <!-- TX -->
+- The TX IQ rows (off unless you set them) no longer raise the drive, whatever they are set to. The balance between I and Q is the same. With a row at the end of its range about 9% less power goes out. Above the highest of the rows you have set, that row's values are used as they are, not carried on past it: with only the 80 m and 40 m rows set, 20 m now sends with 40 m's. Receive is unchanged. Tested on a computer. <!-- TX -->
 
 ### Digital modes
 
