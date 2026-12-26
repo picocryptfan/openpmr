@@ -232,26 +232,35 @@ static void check_here(unsigned c, const sb_t *s)   /* nothing this version does
  * which every older version must run too */
 static const struct { uint16_t id, v; bool kept; } later[] = {
     { EEPROM_TX_DISABLE, 2, true }, { EEPROM_PMR171_TX_RANGE, TXP_RANGE_COUNT, true }, { EEPROM_PMR171_REGION, TXP_REGION_COUNT + 3, true },
-    { EEPROM_PMR171_WATT, 250, true }, { EEPROM_VSWR_PROTECTION_THRESHOLD, 1, true }, { EEPROM_PMR171_PA_TEMP_LIMIT, 0x7F00, true },
+    { EEPROM_PMR171_WATT, 250, true }, { EEPROM_VSWR_PROTECTION_THRESHOLD, 1, true }, { EEPROM_PMR171_PA_TEMP_LIMIT, 0xF0, true },
     { EEPROM_PMR171_TOT_TIMER, 90, true }, { EEPROM_TX_AUDIO_SRC, 0x85, true }, { EEPROM_TX_AUDIO_COMPRESS, 99, true },
     { EEPROM_PMR171_TX_COMP, 200, true }, { EEPROM_PMR171_VOX_EN, 7, true }, { EEPROM_PMR171_TUNER_ON, 0x82, true }, { EEPROM_PMR171_SPUR_TX, 2, true },
     { EEPROM_PMR171_ACL_MODE, 9, true }, { EEPROM_PMR171_TUNE_HOLD, 2, true }, { EEPROM_PMR171_PWR_PCT, 2, true }, { EEPROM_PMR171_PWR_BY, 2, true },
     { EEPROM_PMR171_LOW_POWER, 2, false }, { EEPROM_TUNE_POWER_LEVEL, 44, false } };
 enum { LATER = sizeof later / sizeof later[0] };
-static void later_store(sb_t *s)
+/* over a byte in an 8-bit row, the low byte in range: test.14 and test.15 would run it (TX lock off, Wide open, SWR 10, 50 W) */
+static const struct { uint16_t id, v; } wide[] = { { EEPROM_TX_DISABLE, 0x100 }, { EEPROM_PMR171_TX_RANGE, 0x100 | (TXP_RANGE_COUNT - 1) },
+    { EEPROM_VSWR_PROTECTION_THRESHOLD, 0x10A }, { EEPROM_PMR171_WATT, 0x132 }, { EEPROM_PMR171_PA_TEMP_LIMIT, 0x7F00 | TXPR_TEMP_MAX },
+    { EEPROM_PMR171_TOT_TIMER, 0x141 }, { EEPROM_PMR171_VOX_EN, 0x101 }, { EEPROM_PMR171_TUNE_HOLD, 0x101 } };
+enum { WIDE = sizeof wide / sizeof wide[0] };
+static bool is_wide(uint16_t id) { for (unsigned i = 0; i < WIDE; i++) if (wide[i].id == id) return true; return false; }
+static void later_store(sb_t *s, bool w)
 {
     for (unsigned i = 0; i < LATER; i++) CHECK(Flash_UpdateVariable(later[i].id, later[i].v) == HAL_OK);
+    for (unsigned i = 0; w && i < WIDE; i++) CHECK(Flash_UpdateVariable(wide[i].id, wide[i].v) == HAL_OK);
     for (int start = 0; start < 2; start++)          /* the first start, and the one after its save */
     {
         load();
-        CHECK(ts.tx_disable == PMR171_TX_LOCK_DEFAULT && pmr171_tx_range == TXP_RANGE_FILTERS && ts.vswr_protection_threshold == TXPR_SWR_DEFAULT);
+        CHECK(ts.tx_disable == 1 && pmr171_tx_range == TXP_RANGE_FILTERS && ts.vswr_protection_threshold == TXPR_SWR_DEFAULT);
         CHECK(pmr171_watt_w == TXPR_WATT_HF_DEFAULT && pmr171_tot_timer == PMR171_TOT_DEFAULT && pmr171_low_power == 1 && pmr171_pwr_w == s->dw);
         CHECK(pmr171_tuner_on == 0 && pmr171_spur_tx == 0 && pmr171_tune_hold == 0 && pmr171_pwr_pct == 0 && ts.tx_audio_source == 0 && ts.tx_comp_level >= 0);
         CHECK(ts.power_level == s->level && ts.tune_power_level == PA_LEVEL_TUNE_KEEP_CURRENT);
         ts.txrx_mode = TRX_MODE_RX; ts.cat_band_index = 255; ts.band = &band0; ts.dmod_mode = 1;
         memset(ts.filter_path_mem, 0, sizeof ts.filter_path_mem); ts.xverter_offset = ts.xverter_offset_tx = 0;
         CHECK(UiConfiguration_SaveEepromValues() == HAL_OK);
-        for (unsigned i = 0; i < LATER; i++) CHECK((raw(later[i].id) == later[i].v) == later[i].kept);
+        for (unsigned i = 0; i < LATER; i++) if (!w || !is_wide(later[i].id)) CHECK((raw(later[i].id) == later[i].v) == later[i].kept);
+        for (unsigned i = 0; w && i < WIDE; i++) CHECK(raw(wide[i].id) <= 0xFFu);      /* never kept: what runs here is stored */
+        CHECK(!w || raw(EEPROM_TX_DISABLE) == 1u);
         CHECK(raw(EEPROM_PMR171_LOW_POWER) == 1u && raw(EEPROM_TUNE_POWER_LEVEL) == PA_LEVEL_TUNE_KEEP_CURRENT);
     }
     s->lock = ts.tx_disable; s->range = pmr171_tx_range; s->region = pmr171_region; s->watt = pmr171_watt_w; s->swr = ts.vswr_protection_threshold;
@@ -263,9 +272,9 @@ static void later_changed(void)
 {
     sb_t s, n;
     flash_blank();
-    load(); make(8, &s); save(&s); later_store(&s);
+    load(); make(8, &s); save(&s); later_store(&s, false);
     load(); n = s;
-    n.lock = !PMR171_TX_LOCK_DEFAULT; n.range = TXP_RANGE_FILTERS ? 0 : 1; n.swr = 5; n.watt = TXPR_WATT_MIN; n.tot = 45; n.src = 4; n.tuner = n.spur = 1; n.comp = -1;
+    n.lock = 0; n.range = TXP_RANGE_FILTERS ? 0 : 1; n.swr = 5; n.watt = TXPR_WATT_MIN; n.tot = 45; n.src = 4; n.tuner = n.spur = 1; n.comp = -1;
     save(&n);
     check_here(200, &n);
     CHECK(raw(EEPROM_TX_DISABLE) == n.lock && raw(EEPROM_PMR171_TUNER_ON) == 0x81u && raw(EEPROM_TX_AUDIO_SRC) == 0x84u && raw(EEPROM_PMR171_COMP_OFF) == 1u);
@@ -399,7 +408,7 @@ int main(int argc, char **argv)
         if (c % 10u == 0) flash_blank();  /* else over the store before it, as a radio's */
         load();                           /* a radio loads before it saves: the count is one of the rows */
         save(&s);
-        if (c % 3u == 2u) later_store(&s);
+        if (c % 3u == 2u) later_store(&s, c % 2u != 0);
         if (!write) check_here(c, &s);
         else if ((r.s = s, fwrite(&r, sizeof r, 1, stdout)) != 1 || fwrite(flash, WIN_SIZE, 1, stdout) != 1) return 1;
     }

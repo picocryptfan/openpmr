@@ -54,6 +54,7 @@ enum { VFO_A, VFO_B };
 #define EEPROM_PMR171_PWR_STEPS 907
 #define EEPROM_PMR171_PWR_W 908
 #define EEPROM_PMR171_LOW_POWER 909
+#define EEPROM_TX_DISABLE 169
 enum { DEMOD_LSB = 0, DEMOD_MAX_MODE = 200, DigitalMode_None = 0, DigitalMode_Num_Modes = 201, BAND_MODE_80 = 0, AUDIO_FILTER_PATH_NUM = 60000, XVERTER_OFFSET_MAX = 1019999999 };
 static uint8_t UiBandMode_Default(uint8_t i) { return i == 2u ? 3u : DEMOD_LSB; }
 #define TX_AUDIO_DIGIQ 4
@@ -81,6 +82,7 @@ static uint16_t k_x2, k_flags;           /* later-store: rows with narrow ranges
 static int16_t k_i16;
 static int32_t k_i32;
 static uint32_t k_u32;
+static uint8_t k_lock;                   /* TX lock, off by default as in a release build */
 static const ConfigEntryDescriptor ConfigEntryInfo[] =
 {
     { ConfigEntry_UInt8, 100, &s_u8, 7, 0, 200 }, { ConfigEntry_UInt16, 101, &s_u16, 8, 0, 50000 }, { ConfigEntry_UInt32_16, 102, &s_u32, 9, 0, 0xFFFF },
@@ -88,6 +90,7 @@ static const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_Int32, 106, &s_wide, 0, 0, 0xFFFF }, { ConfigEntry_UInt8, ID_REGION, &region, 0, 0, 5 }, { ConfigEntry_UInt16, ID_LAST, &s_last, 0, 0, 0xFFFF },
     { ConfigEntry_UInt8x2, 108, &k_x2, 0x0203, 0x0101, 0x0505 }, { ConfigEntry_Int16, 109, &k_i16, 1, -5, 5 }, { ConfigEntry_Int32_16, 110, &k_i32, -3, -20, 20 },
     { ConfigEntry_UInt32_16, 111, &k_u32, 800, 100, 5000 }, { ConfigEntry_UInt16, 112, &k_flags, 0, 0, 0xFF }, { ConfigEntry_UInt16, 112, &k_flags, 9, 0, 0xFFFF },
+    { ConfigEntry_UInt8, EEPROM_TX_DISABLE, &k_lock, 0, 0, 1 },
     { ConfigEntry_Stop, 0, NULL, 0, 0, 0 },
 };
 static uint32_t now_ms;
@@ -260,7 +263,7 @@ static void case_newer_store(void)
         CHECK(UiConfiguration_SaveEepromValues() == 0);
         CHECK(Flash_UpdateVariable(EEPROM_NUMBER_OF_ENTRIES, cnt[c].n) == HAL_OK);
         for (uint16_t k = 0; k < 3u; k++) CHECK(Flash_UpdateVariable((uint16_t)(OWN + k), (uint16_t)(0x5A00u + k)) == HAL_OK);
-        CHECK(Flash_UpdateVariable(ID_REGION, 6) == HAL_OK && Flash_UpdateVariable(100, 300) == HAL_OK);   /* a seventh region; a wider value */
+        CHECK(Flash_UpdateVariable(ID_REGION, 6) == HAL_OK && Flash_UpdateVariable(100, 250) == HAL_OK);   /* a seventh region; a value over the row's */
         sr_values(4);
         const bool rec = UiConfiguration_HasRecord();
         CHECK(rec == cnt[c].keeps);
@@ -270,7 +273,7 @@ static void case_newer_store(void)
         CHECK(region == 0 && s_u8 == 7);
         store_all = store_all_vfo = !rec;                    /* as UiConfiguration_LoadEepromValues sets them (test_stepback) */
         CHECK(UiConfiguration_SaveEepromValues() == 0);
-        CHECK(sr_raw(ID_REGION) == (rec ? 6u : 0u) && sr_raw(100) == (rec ? 300u : 7u));   /* later-store: kept, or every value written */
+        CHECK(sr_raw(ID_REGION) == (rec ? 6u : 0u) && sr_raw(100) == (rec ? 250u : 7u));   /* later-store: kept, or every value written */
         for (uint16_t k = 0; k < 3u; k++) { uint16_t v = 0; CHECK(Flash_ReadVariable((uint16_t)(OWN + k), &v) == 0 && v == 0x5A00u + k); }
     }
     ts.configstore_in_use = CONFIGSTORE_IN_USE_ERROR;
@@ -306,8 +309,9 @@ static void kept_through_saves(uint16_t id, uint16_t out)
 static void case_keep_unknown(void)
 {
     static const struct { uint16_t id, out, use, other; } k[] = {
-        { 100, 300, 7, 9 }, { 101, 60000, 8, 9 }, { 108, 0x0904, 0x0204, 0x0404 }, { 108, 0x0309, 0x0303, 0x0302 }, { 109, 0xFFF7, 1, 2 }, { 109, 6, 1, 0xFFFB },
-        { 110, 500, 0xFFFD, 4 }, { 110, 0xFFEB, 0xFFFD, 20 }, { 111, 6000, 800, 900 }, { 111, 99, 800, 100 }, { ID_REGION, 6, 0, 5 } };
+        { 100, 250, 7, 9 }, { 101, 60000, 8, 9 }, { 108, 0x0904, 0x0204, 0x0404 }, { 108, 0x0309, 0x0303, 0x0302 }, { 109, 0xFFF7, 1, 2 }, { 109, 6, 1, 0xFFFB },
+        { 110, 500, 0xFFFD, 4 }, { 110, 0xFFEB, 0xFFFD, 20 }, { 111, 6000, 800, 900 }, { 111, 99, 800, 100 }, { ID_REGION, 6, 0, 5 },
+        { EEPROM_TX_DISABLE, 2, 1, 0 }, { EEPROM_TX_DISABLE, 0xFF, 1, 0 } };   /* a lock of a kind not known here is on */
     for (unsigned i = 0; i < sizeof k / sizeof k[0]; i++)
     {
         CHECK(sr_start());

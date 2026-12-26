@@ -50,7 +50,8 @@
  *   - an entry of an unknown type is skipped too, but a good entry after it makes it count as a lost save (chs2_lost).
  * Another layout byte or count of ids: the older copy's settings, read only, or nothing at all. A base of another length:
  * a damaged store, TX off. So a later 1.x never changes the header or the base, adds no entry type, never changes what an id
- * means, and puts anything new in an id under CHS2_SETTINGS or where the first line skips it.
+ * means, and puts anything new in an id under CHS2_SETTINGS or where the first line skips it. Nor does it store more than 255
+ * in a setting that is 8 bits wide today: test.14 and test.15 read the low byte alone, and this version doesn't keep it.
  */
 #ifndef PMR171_CHS2_H
 #define PMR171_CHS2_H

@@ -65,9 +65,11 @@ Run at 0d4ac52b1, each through `tools/capped.sh`:
 
 Lines taken out in a copy, each failing its test with exit 1: a row never kept, kept though changed, kept after Load defaults (rows and modes), Low power kept, Tune power kept, watts kept, a load that forgets the forms stored for the older versions, an offset or a mode never kept, CAT giving the kept value. A filter memory never kept: exit 1 in the first run (381859a93, the same line); the second run of it ran out of its 100 s on the loaded computer.
 
-## For the TX review
-1. `UiConfiguration_KeepsRow`: the five rows left out, and whether any other row's meaning hangs on a second one.
-2. TX lock's value when it is out of range, for a build with the default off.
+## The TX review (26 Dec 2026): no High finding, two changes made
+1. **A stored TX lock that is neither 0 nor 1 loads as on in every build** (`UiConfiguration_ReadNotOld`). Before, a kept 2 ran as on in a tester build and as off in a build whose default is off. The default stays for a store with no lock in it. Test: `case_keep_unknown` with a default of off.
+2. **A value over 255 in a row of 8 bits is never kept** (`UiConfiguration_KeepsRow`), and `chs2.h` says a later 1.x stores none. test.14 and test.15 read the low byte alone: a kept 0x100 gave TX lock off there, 0x102 Wide open, 0x10A an SWR trip of 10, 0x132 50 W. Test: `later_store`'s second set, eight such rows, 270 checks fail with the line taken out.
+- Low power comes back on at each start while Watt protection's value is one it doesn't know. On master the first save ended that. The direction is less power.
+- Not changed, as on master: USB control out of range loads as Allow, its default.
+- After the two changes, 400 random stores of the 22 transmit rows load as on master in every row but Low power (the reviewer's run). `test_save_result` 24/24, `run-stepback` 4 of 4 with 0 failed, `test_calhold`, `test_ft817ee`, `test_restart_save` pass, ARM syntax 0 errors.
 
-## Next
-Done: 1 to 4. Left: the firmware build (`fw later-store` in the build queue), then the draft pull request with the body in the coordinator's `briefs/pr-later-store.md`, then the TX review. A changelog line: `CHANGELOG.md` has no section for the version after test.16 yet, so none was added.
+Not tried on a radio.

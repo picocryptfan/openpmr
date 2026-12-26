@@ -1464,6 +1464,10 @@ static void UiConfiguration_ReadNotOld(const ConfigEntryDescriptor* ced_ptr)   /
     {
         *(volatile uint8_t*)ced_ptr->val_ptr = u;
     }
+    if (ced_ptr->id == EEPROM_TX_DISABLE && ConfigStorage_ReadVariable(ced_ptr->id, &v) == 0 && v > 1)
+    {
+        *(volatile uint8_t*)ced_ptr->val_ptr = 1;   // later-store: a TX lock of a kind not known here is on, whatever the build's default
+    }
     if (ced_ptr->id == EEPROM_TX_AUDIO_COMPRESS && *(volatile int16_t*)ced_ptr->val_ptr == 0
             && ConfigStorage_ReadVariable(EEPROM_PMR171_COMP_OFF, &v) == 0 && v == 1)
     {
@@ -1505,7 +1509,8 @@ static uint32_t UiConfiguration_RowBytes(const ConfigEntryDescriptor* ced_ptr)  
 
 /* later-store: true: a save leaves the row's stored value alone. Never for the power's own: the steps, their marker and the
  * watts, each read by the others (a later version's watts beside a step set here could be more power than was set), and Low
- * power, which test.14 and test.15 take as off when it is out of range, and then raise a low step */
+ * power, which test.14 and test.15 take as off when it is out of range, and then raise a low step. Nor a value over a byte in
+ * a row of 8 bits: test.14 and test.15 read its low byte alone, which can be TX lock off or TX range Wide open */
 static bool UiConfiguration_KeepsRow(const ConfigEntryDescriptor* ced_ptr)
 {
     _Alignas(4) uint8_t load[4] = { 0 };
@@ -1516,6 +1521,7 @@ static bool UiConfiguration_KeepsRow(const ConfigEntryDescriptor* ced_ptr)
     {
         return false;
     }
+    if ((ced_ptr->typeId & ConfigEntry_TypeMask) == ConfigEntry_UInt8 && v > 0xFFu) { return false; }
     return UiConfiguration_RowOut(ced_ptr, v, load) && memcmp(load, (const void*)ced_ptr->val_ptr, UiConfiguration_RowBytes(ced_ptr)) == 0;
 }
 #endif
