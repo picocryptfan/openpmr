@@ -24,32 +24,34 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #444
+Last pull request merged: #442
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (26 Dec 2026 12:10 UTC)
+## Pick up here (26 Dec 2026 17:45 UTC)
 
-My last messages, 26 Dec 2026 UTC: about 04:55 "Yes to all but 2 and 3. Catch me up completely on vhf/UHF progress and our problems and what's left please. I consider this to be a deal breaker for a release candidate."; about 04:58 "OK. Don't forget your old tasks. We will pick them all back up when this list above is complete"; 12:07 "Yes" (question 186: merge #441). All words and answers: `~/.local/state/openpmr/owner-questions.md`.
+My last messages, 26 Dec 2026 UTC: about 04:55 "[...] I consider this to be a deal breaker for a release candidate."; about 04:58 "OK. Don't forget your old tasks. We will pick them all back up when this list above is complete"; about 12:27 "What can we pick at in the mean time?" (answered with questions 187 to 190). Answers: `~/.local/state/openpmr/owner-questions.md`.
 
 - **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
-- **@IU1WXY's pull requests**: #438, #439 and #441 merged. #436 and #442 merge once corrected and checked (yes given).
-- **Radio**: on 2893dbe3e (#450, the same tree as `master` at 62bff6067, test.16 name), TX lock on. Two timers on 26 Dec: 13:04Z the receive rota (`rota/start.sh`), 20:00Z the JS8 listener. Way back: `b12-run/recover.sh`.
+- **@IU1WXY's pull requests**: #436, #438, #439, #441, #442 merged.
+- **Radio**: on 2893dbe3e (#450's tree, test.16 name), TX lock on. The receive rota runs until 20:00Z on 26 Dec, then the JS8 listener (`openpmr-sat-js8.timer`) until 13:00Z on 27 Dec. Way back: `b12-run/recover.sh`.
 - **The focus is V/UHF transmit alone** until its six-line list is done. The list, and every task held for it in the order to pick up: `~/.local/state/openpmr/paused-for-vuhf.md`.
 - **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows (`reviews/ten-cause.md`); near full power only at 29.3 to 29.7 MHz, clean from 28.0 to 29.0; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both bands stay off by default.
-- **Merged on 26 Dec**: #360, #440, #444 (a later version's settings stay in the store), #445 (the 10 m guard over 29.0 MHz), #446 (the radio hears all four JS8 speeds), #448 (the listener keeps them), #450 (V/UHF joined, switched off; takes #333's place).
+- **Merged on 26 Dec**: #360, #440, #444, #445 (the 10 m guard over 29.0 MHz), #446 and #448 (all four JS8 speeds), #450 (V/UHF joined, switched off; takes #333's place).
 - **Own TX is held** (`mode-send.stop`): my antenna may be broken. On 24 Dec the tuner got 40, 20 and 17 m to 1.4-1.7; on 25 Dec 2.2 and up, on the same firmware sums. Nothing keys until I've seen to it, and every key-up after that reads under SWR 2. The scripts are ready and reviewed: `own-tx-5/` (`reviews/own-tx-5.md`), `mode-send/air.sh`, `wspr-run/`.
-- **V/UHF** (@aramder's bench, 26 Dec; readings in `ten/vubench-rows-25dec.md`): the other path, the one HF uses, is a clean power control with our firmware. On 70 cm it gives 0.7 to 4.3 W, but its image is only 22 to 24 dB down, on the stock too, so 70 cm keeps the BK4819's own FM. On 2 m it reached 0.16 mW at the bench image's old limit; channel 2 and the bias byte do nothing. Next: rows 24 to 26 on image 8f4c51e36 (branch `vu-superhet`, 2 m's limit raised), then row 13 (the SWR trip into a bad load). #450 holds the joined code, switched off; what is left before the switch goes on is in `paused-for-vuhf.md`, line 4. After the rows: the drive rule for 2 m by this path, then its other modes.
+- **V/UHF** (@aramder's bench, 26 Dec; readings in `ten/vubench-rows-25dec.md`): the path HF uses is a clean power control. On 70 cm it gives 0.7 to 4.3 W, but its image is only 22 to 24 dB down, on the stock too, so 70 cm keeps the BK4819's own FM. 2 m reached 0.16 mW at the bench image's old limit. Next on the bench: rows 24 to 26 on image 8f4c51e36 (branch `vu-superhet`, limit raised), then row 13 (the SWR trip into a bad load). The release side for 2 m is draft #452 (every mode by that path, FM's power by the meter, switched off): it needs the bench's numbers, the first word's power without a carrier before it, a TX review and a merge check. What is left before the switch goes on: `paused-for-vuhf.md`, line 4.
 - **Watts in place of steps**: my key-ups on my meter are on the sitting sheet (`sitting-28dec.md` 5b).
-- **The crashes of 24 Dec**: a test that printed a whole firmware filled the memory; mended (020fccaff). Every command is held to 5 GB by `~/.local/bin/claude-job-cap`.
-- **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start this conversation a second time. Old conversations: `~/.local/state/openpmr/old-chats/`.
+- **Memory**: every command is held to 5 GB by `~/.local/bin/claude-job-cap` (the crashes of 24 Dec, mended in 020fccaff).
+- **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start it a second time.
 - **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver").
 - **Facebook posts**: `~/.local/state/openpmr/fb-post-test13.txt`, `-test14.txt`, `-test15.txt`; I post them myself; then `docs/public/facebook-post.md` gets the text as posted.
-- **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-6.md`. Open pull requests: `reviews/pr-survey-24dec.md`.
+- **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-6.md`.
 
 ## Waiting on me
+- Question 188: 70 cm FM only for 1.0, and a look at CW by the cleaner path? Yes recommended; silent: FM only, asked again before a candidate.
+- Question 190: start the manual and known issues for 1.0 before V/UHF is done? Yes recommended; silent: on hold.
 - First at the radio: my antenna, coax and tuner (the top of the sitting sheet). Then question 177: may the 3 s tuning carrier still start above SWR 2? Silent: no tuning carrier by the coordinator.
-- At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-*.md` (the sitting sheet) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
+- At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-28dec-short.md` (details in `sitting-28dec.md`) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
   - #296: the FM app opens and closes; the BT screen, T9 entry, MEM map, JS8, WSPR and satellite screens draw.
   - Steps 26 to 30 with you watching; TUNE (#208); the note after a refused channel save (#210).
