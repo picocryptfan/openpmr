@@ -519,7 +519,7 @@ build/test_txpforce: $(TXPR) $(MTR) txrefuse/txrefuse.c test/test_txpforce.c txp
 	$(CC) $(CFLAGS) -Itxrefuse -DREQ_FRAG='"$(abspath build/txpforce_req.c)"' $(TXPR) $(MTR) txrefuse/txrefuse.c test/test_txpforce.c -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build
-	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@
+	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@ -lm
 run-txsweep: build/test_txsweep
 	./build/test_txsweep
 test: run-txsweep
@@ -2497,11 +2497,23 @@ test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
 	$(if $(TXCG_T),timeout 300 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+# vu-2m-drive: the same file with made-up numbers in 2 m's row (they are no reading of any radio)
+VU2M_ON = -D'TXC_VU_2M_IF=1u, 0.01f, 0.40f, 3.7f'
+VU2M_T = $(if $(wildcard $(TXCG_SRC)),build/test_vu2m)
+test: run-vu2m
+.PHONY: run-vu2m
+run-vu2m: $(VU2M_T) build/test_txswitch_2m
+	$(if $(VU2M_T),timeout 300 ./build/test_vu2m,@echo "vu 2 m: skipped, no $(TXCG_SRC)")
+	./build/test_txswitch_2m
+build/test_vu2m: build/test_txc_glue
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU2M_ON $(VU2M_ON) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
+	$(CC) $(CFLAGS) -DTXSW_VU_2M_OPEN=0x3Fu $^ -o $@
 build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
 	cp $(TXCG_SRC) build/txcg_src.c
 	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune.c
 	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@
+	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
 
 # spur-guard: no TX on 10 m or 6 m, in any mode: every request, split, XIT, the tune and the chain, over the
 # whole tx-carrier glue; and nothing else in the fork switches to TX
@@ -2520,7 +2532,7 @@ build/test_spur: test/test_spur.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) 
 	@test "$$(grep -c 'Pmr171TxCarrier_SpurRefused(tune_new\|Pmr171TxRefuse_Note(why)\|Pmr171UiKeys_XitHz()' build/spur_head.c)" = 3 || { echo "spur: the key-up's text not found in $(RM_SRC)"; exit 1; }
 	@grep -qF 'EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1}' $(dir $(RM_SRC))ui_configuration.c || { echo "spur: the store's row for 10 m and 6 m TX does not start off"; exit 1; }
 	@test "$$(grep -rhE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(dir $(RM_SRC)).. | wc -l)" = 2 || { echo "spur: a third caller switches to TX: test_spur drives the tune and the main loop's request only"; exit 1; }
-	$(CC) $(CFLAGS) -Wno-unused-function -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_spur.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) -o $@
+	$(CC) $(CFLAGS) -Wno-unused-function -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_spur.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) -o $@ -lm
 
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)

@@ -1458,6 +1458,12 @@ int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf)
         return 0;
     uint8_t other;
     float f = 0;
+    const int own = Pmr171TxCarrier_VuFactor(hz, &f);     /* vu-2m-drive: a band by the IF path: its drive rule's, in every mode */
+    if (own != 0 && known && pmr171_txcal.ok) {
+        if (own > 0 && pf)
+            *pf = f;
+        return own;
+    }
     if (!known || !pmr171_txcal.ok || !eepromcal_vup_factor(pmr171_board.model, pmr171_board.a, Pmr171EepromCal_TxBandIndex(hz, &other),
                                                   pmr171_txcal.range, ts.dmod_mode == DEMOD_FM ? EEPROMCAL_VUP_FM
                                                   : EEPROMCAL_VUP_OTHER, step, &f))

@@ -25,7 +25,7 @@ static void bk(txc_seq_t *s, uint8_t reg, uint16_t v)
 
 int txc_fm_hi(const txc_in_t *in)
 {
-    return in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= (in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ);
+    return in->vu_path != TXC_VU_IF && in->mode == TXC_FM && !in->fm_5k && !in->dsp_sound && in->dial_hz >= (in->fm_hi_hz ? in->fm_hi_hz : TXC_FM_HI_HZ);
 }
 
 static uint8_t fmpl_step_held(uint8_t step)   /* steps-30: 26-30 as 25 */
@@ -133,10 +133,16 @@ uint16_t txc_fmpl_next(uint16_t p, uint8_t step, float fwd_w, int fresh)
     return txc_fmpl_held(p, step, step, fwd_w, fresh);
 }
 
-/* vu-drive: 2 m gave 10.4-11.4 W at the least level, whatever DAC channel 1 had, so its level is no control */
+/* vu-2m-drive: 2 m's row by the I/Q factor: ready, start, top, steepest.  WAITING ON THE BENCH: with 0 in ready 2 m is
+ * refused (57).  Its figures go in on this one line (docs/reports/vu-2m-drive.md says which reading gives which) */
+#ifndef TXC_VU_2M_IF
+#define TXC_VU_2M_IF 0u, 0.0f, 0.0f, 0.0f
+#endif
+/* 2 m by the BK4819's own FM gave nothing or 8.9 W and up, at any level: no power control, so it keys by the IF path.
+ * 70 cm's image by the IF path is 22-24 dB down, the stock's too, so it keeps the BK4819's own FM. */
 static const txc_vu_t vu_bands[] = {            /* the least watts: 1.8 and 3.0 W worked out, with reflected's counts a watt as forward's */
-    { 6u, 2u, 144000000u, 148000000u, 2.0f, 0u },     /* 6: the PMR-171 (TXSW_PMR171) */
-    { 6u, 2u, 430000000u, 450000000u, 3.0f, 1u },
+    { 6u, 2u, 144000000u, 148000000u, 2.0f, TXC_VU_IF, TXC_VU_2M_IF },     /* 6: the PMR-171 (TXSW_PMR171) */
+    { 6u, 2u, 430000000u, 450000000u, 3.0f, TXC_VU_CHIP, 1u, 0.0f, 0.0f, 0.0f },
 };
 
 const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
@@ -149,7 +155,16 @@ const txc_vu_t *txc_vu_band(uint8_t model, uint8_t variant, uint32_t hz)
 
 int txc_vu_ready(const txc_vu_t *b)
 {
-    return b != NULL && b->by_level != 0u;
+    if (b == NULL || b->ready == 0u)
+        return 0;
+    return b->path == TXC_VU_CHIP || (b->path == TXC_VU_IF && b->f_start > 0.0f && b->f_top > b->f_start && b->f_top <= TXC_VUF_MOST
+                                      && b->steep >= 1.0f && b->steep <= TXC_VUF_STEEP_MOST);
+}
+
+uint8_t txc_vu_path(uint8_t model, uint8_t variant, uint32_t hz)
+{
+    const txc_vu_t *b = txc_vu_band(model, variant, hz);
+    return b != NULL ? b->path : (uint8_t)TXC_VU_NONE;
 }
 
 float txc_vu_target_w(uint8_t step)
@@ -213,6 +228,115 @@ uint8_t txc_vu_next(txc_vu_loop_t *l, float target_w, float fwd_w)
     } else
         l->n = 0u;
     return l->level;
+}
+
+float txc_vuf_aim_w(float target_w, float least_w, int held)
+{
+    return txc_vu_aim_w(target_w, held ? 0.0f : least_w);
+}
+
+float txc_vuf_first(const txc_vu_t *b, const txc_vuf_was_t *was, uint32_t hz, uint32_t now_ms, float aim_w, float amp, int held)
+{
+    float f = b->f_start;
+    const uint32_t off = hz > was->hz ? hz - was->hz : was->hz - hz;
+    if (was->amp > 0.0f && was->w > 0.0f && amp > 0.0f && off <= TXC_VUF_NEAR_HZ && now_ms - was->ms <= TXC_VUF_KEEP_MS) {
+        /* a lower aim: the factor by the watts' own ratio, which lowers the watts by that much even where the PA is full */
+        const float g = was->amp * (aim_w < was->w ? aim_w / was->w : 1.0f) / (amp * (held ? TXC_VU_DOWN : TXC_VUF_STEP));
+        if (g > f)
+            f = g;
+    }
+    return f < b->f_top ? f : b->f_top;
+}
+
+void txc_vuf_moved(txc_vuf_t *l)
+{
+    l->lo = l->hi = 0.0f;
+    l->n = l->stuck = l->force = 0u;
+}
+
+void txc_vuf_start(txc_vuf_t *l, const txc_vu_t *b, float f, float aim_w, int held)
+{
+    *l = (txc_vuf_t){ .f = f < b->f_top ? f : b->f_top, .top = b->f_top, .steep = b->steep, .least_w = b->least_w,
+                      .aim_w = aim_w, .held = held != 0 };
+}
+
+/* The next factor up from f, or f: none.  Two results under the aim have been read there */
+static float vuf_up(txc_vuf_t *l, float fwd_w, int seen)
+{
+    float r = TXC_VUF_STEP;
+    if (seen) {
+        const float most = powf(l->aim_w / fwd_w, 0.5f / l->steep);
+        r = most > r ? r : most > 1.005f ? most : 1.005f;
+    }
+    float f = l->f * r;
+    if (l->hi > 0.0f) {
+        if (l->hi <= l->f * TXC_VUF_GAP) {
+            l->force = !(fwd_w >= l->least_w);
+            f = l->force ? l->hi : l->f;
+        } else if (f > sqrtf(l->f * l->hi))
+            f = sqrtf(l->f * l->hi);
+    }
+    return f < l->top ? f : l->top;
+}
+
+float txc_vuf_next(txc_vuf_t *l, float target_w, float fwd_w)
+{
+    const float aim = txc_vuf_aim_w(target_w, l->least_w, l->held);
+    if (aim < l->aim_w || aim > l->aim_w) {
+        if (l->held && aim < l->aim_w) {
+            l->f *= aim / l->aim_w;             /* a step held down, or a lower power: at once; never back up in this key-up */
+            l->wait = 2u;
+        }
+        l->aim_w = aim;
+        txc_vuf_moved(l);
+    }
+    const _Bool num = fwd_w >= 0.0f, seen = fwd_w >= TXC_VU_SEEN_W, over = fwd_w > aim * TXC_VU_DOWN;
+    if (fwd_w >= TXC_VU_CAP_W) {
+        l->capped = 1u;
+        l->f = 0.0f;
+    }
+    const _Bool end = l->capped || (!l->held && (!num || (l->f >= l->top && !(fwd_w >= l->least_w))));
+    l->stuck = !end ? 0u : l->stuck < TXC_VU_STUCK ? (uint8_t)(l->stuck + 1u) : l->stuck;
+    if (l->stuck >= TXC_VU_STUCK)
+        l->low = 1u;
+    if (l->capped || !num) {
+        l->n = 0u;
+    } else if (over) {
+        l->n = 0u;
+        if (l->wait == 2u) {
+            l->wait = 0u;
+        } else if (l->held) {
+            l->f *= aim / fwd_w;
+            l->wait = 2u;
+            l->cut = 1u;
+        } else if (!l->force) {
+            l->hi = l->f;
+            l->f = l->lo > 0.0f && l->lo < l->f ? l->lo : l->f * sqrtf(aim / fwd_w);
+            l->wait = 2u;
+        }
+    } else if (l->held || l->wait != 0u) {
+        l->n = l->wait != 0u;                   /* the first of the two for a step up */
+        l->wait = 0u;
+    } else {
+        l->force = 0u;
+        l->lo = l->f;
+        if (l->hi <= l->f)
+            l->hi = 0.0f;
+        if (fwd_w >= l->least_w && fwd_w * TXC_VU_DOWN >= aim) {
+            l->n = 0u;
+        } else if (++l->n >= TXC_VU_SETTLE) {
+            l->n = 0u;
+            const float f = vuf_up(l, fwd_w, seen);
+            if (f > l->f) {
+                l->f = f;
+                l->wait = 1u;
+            } else if (!seen) {                 /* the row's top, and nothing read: a meter that doesn't see it, or no carrier */
+                l->f = 0.0f;
+                l->capped = l->low = 1u;
+            }
+        }
+    }
+    return l->f;
 }
 
 int32_t txc_fm_pa36(int level, uint16_t pct, uint8_t model_b, int region_itu)
@@ -325,6 +449,10 @@ txc_refuse_t txc_refused(const txc_in_t *in)
     if (in->mode != TXC_SSB && in->mode != TXC_AM && in->mode != TXC_FM && in->mode != TXC_CW && in->mode != TXC_DIGI)
     {
         return TXC_NK_MODE;
+    }
+    if (in->vu_path == TXC_VU_CHIP && !txc_fm_hi(in))
+    {
+        return TXC_NK_VU;      /* vu-2m-drive: 70 cm: the BK4819's own FM, from the microphone, and nothing else */
     }
     if (!txc_fm_hi(in) && !txc_if_ok(in->tx_if_hz))
     {

@@ -267,8 +267,138 @@ static void t_path(void)
     aprs_sound = keyer_sound = 0;
 }
 
+/* vu-2m-drive: 2 m by the IF path.  This file is built twice: as it ships, 2 m's row waiting on the bench, and as
+ * test_vu2m with made-up numbers in it (VU2M_ON) */
+static uint32_t tick_ms = 50000u;
+uint32_t HAL_GetTick(void) { return tick_ms; }
+static void t_vu2m(void)
+{
+    const uint8_t step = pwr_step;
+    float pf = -1.0f;
+    for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;
+    var_a = 2, var_b = 6, sw_vu = 1, zero_if = 0, least_w = 2.0f, w_target = -1.0f, pwr_now = 0, pwr_step = 13;
+    ts.iq_freq_mode = 2, ts.tune = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.flags2 = 0, ts.fm_subaudible_tone_gen_select = 0;
+    static const uint8_t mode[6] = { DEMOD_FM, DEMOD_CW, DEMOD_USB, DEMOD_LSB, DEMOD_AM, DEMOD_DIGI };
+#ifndef VU2M_ON
+    for (unsigned m = 0; m < 6u; m++) {         /* as it ships: nothing keys on 2 m, whatever the switch glue says */
+        ts.dmod_mode = mode[m], ts.tx_power_factor = 0.5f, nev = 0;
+        CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == -1 && pf == -1.0f, "mode %u: a factor with the row not ready", m);
+        CHECK(Pmr171TxCarrier_Key(146520000u) == 1 && nev == 0u && !txc_keyed && ts.tx_power_factor == 0.5f, "mode %u: keyed with the row not ready", m);
+    }
+#else
+    for (unsigned m = 0; m < 6u; m++)
+        for (unsigned wide = 0; wide < 3u; wide++) {
+            /* every mode, and FM wide or from the computer, by the IF path: the BK4819 at dial + IF with its sound muted, CLK2 with
+             * our translation, the sideband turned as on HF, the factor set before the first write */
+            ts.dmod_mode = mode[m], ts.flags2 = wide == 1u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.tx_audio_source = wide == 2u ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+            ts.fm_subaudible_tone_gen_select = 9;
+            ts.tx_power_factor = 0.5f, nev = 0, txc_vuf_was.amp = 0.0f;
+            CHECK(!Pmr171TxCarrier_FmByChip(146520000u) && Pmr171TxCarrier_Refused(146520000u) == 0u, "mode %u: refused %x", m, Pmr171TxCarrier_Refused(146520000u));
+            CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && pf == 0.01f, "mode %u: starts at %f", m, (double)pf);
+            CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && txc_vuf_on && !txc_vu_on && !txc_fmpl_on && ts.tx_power_factor == 0.01f, "mode %u: key-up, factor %f", m, (double)ts.tx_power_factor);
+            CHECK(bk_hz() == 146520000u + if_hz, "mode %u: the BK4819 at %u", m, (unsigned)bk_hz());
+            si5351_plan_t p; uint32_t out;
+            CHECK(si5351_tx_plan(SI5351_CLK0_HZ, if_hz, -6000, &p, &out) == 0 && plan_eq(&p, &txc_seq.si) && count(EV_SI) == p.n, "mode %u: CLK2's plan", m);
+            CHECK(find(EV_BK, 0x50, 0xBB20u, 0) >= 0 && find(EV_BK, 0x36, 0xFFB8u, 0) >= 0 && find(EV_BK, 0x30, 0xC0FAu, 0) >= 0, "mode %u: the IF path's words", m);
+            for (unsigned i = 0; i < nev; i++)      /* the sub-tone is in our FM's sound, never the BK4819's too */
+                CHECK(evs[i].ev != EV_BK || (evs[i].a != 0x51 && evs[i].a != 0x07 && evs[i].a != 0x43) || (evs[i].a == 0x43 && evs[i].v == 0x0050u), "mode %u: 0x%02x %x", m, evs[i].a, evs[i].v);
+            CHECK(Pmr171TxCarrier_InvertSb() == 1 && Pmr171TxCarrier_CwOffset(146520000u) == 0, "mode %u: the sideband as HF's, CW on the dial", m);
+            CHECK(txc_vuf.held == (m != 0u), "mode %u: held %u", m, txc_vuf.held);
+            /* the unkey: the carrier first, then receive; a move within the band keeps the factor, one to 70 cm is refused */
+            CHECK(Pmr171TxCarrier_MoveRefused(446000000u) == 1 && Pmr171TxCarrier_Move(146530000u) == 0 && bk_hz() == 146530000u + if_hz && ts.tx_power_factor == 0.01f, "mode %u: a move", m);
+            nev = 0;
+            unkey();
+            CHECK(evs[0].ev == EV_BK && evs[0].a == 0x30 && evs[0].v == 0u && find(EV_BK, 0x30, 0xBFF1u, 0) > 0 && !txc_keyed, "mode %u: the carrier down first", m);
+        }
+    ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.fm_subaudible_tone_gen_select = 0;
+    /* FM by the meter, watts as the factor's square: 5 W at 0.2 */
+#define VU2M_W(f) ((f) * (f) * 125.0f)
+#define VU2M_RUN(n) for (unsigned i = 0; i < (n); i++) Pmr171TxCarrier_Reading(VU2M_W(ts.tx_power_factor), 0.0f)
+    static const struct { uint8_t set, now; float watts, lo, hi; } c[5] = {
+        { 1, 0, -1.0f, 1.8f, 2.2f }, { 25, 0, -1.0f, 4.5f, 5.0f }, { 25, 13, -1.0f, 2.7f, 3.1f }, { 25, 0, 4.0f, 3.6f, 4.1f }, { 30, 0, 20.0f, 4.5f, 5.0f } };
+    int raised;
+    for (unsigned k = 0; k < 5u; k++) {
+        ts.dmod_mode = DEMOD_FM, pwr_step = c[k].set, pwr_now = c[k].now, w_target = c[k].watts, txc_vuf_was.amp = 0.0f;
+        CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "FM keyed");
+        VU2M_RUN(60u);
+        const float w = VU2M_W(ts.tx_power_factor);
+        CHECK(w >= c[k].lo && w <= c[k].hi && !Pmr171TxCarrier_VuLow() && Pmr171TxCarrier_FmLowW() == 0.0f, "case %u: %.2f W", k, (double)w);
+        CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && pf == ts.tx_power_factor, "case %u: a power set while keyed keeps the rule's factor", k);
+        Pmr171TxCarrier_Abort(rx_tune);
+        CHECK(txc_vuf_was.w > 0.0f && (k == 3u || Pmr171TxCarrier_VuW(146520000u, c[k].now ? c[k].now : c[k].set, &raised) == txc_vuf_was.w), "case %u: the panel's watts, what went out", k);
+    }
+    /* the next key-up from it: FM a quarter under, SSB with its peaks at FM's carrier; forgotten off the band's part, or too old */
+    pwr_step = 25, pwr_now = 0, w_target = -1.0f;
+    const float amp = txc_vuf_was.amp, was_w = txc_vuf_was.w;
+    CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - amp / 0.875f / 1.25f) < 1e-5f, "FM again: %f", (double)pf);
+    ts.dmod_mode = DEMOD_USB;
+    CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && fabsf(pf - amp / 1.037f / 1.1f) < 1e-5f, "then USB: %f", (double)pf);
+    CHECK(Pmr171TxCarrier_VuFactor(147520000u, &pf) == 1 && pf == 0.01f, "1 MHz off: %f", (double)pf);
+    tick_ms += 600001u;
+    CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 1 && pf == 0.01f, "ten minutes on: %f", (double)pf);
+    tick_ms -= 600001u;
+    CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "USB keyed");
+    const float first = ts.tx_power_factor;
+    for (unsigned i = 0; i < 40u; i++) Pmr171TxCarrier_Reading(0.4f, 0.0f);     /* speech: a low average never raises it */
+    CHECK(ts.tx_power_factor == first && !Pmr171TxCarrier_VuLow(), "USB: %f after %f", (double)ts.tx_power_factor, (double)first);
+    pwr_now = 13;
+    Pmr171TxCarrier_Reading(0.4f, 0.0f);
+    CHECK(fabsf(ts.tx_power_factor - first * 0.6f) < 1e-5f, "USB, the step held down: %f", (double)ts.tx_power_factor);
+    pwr_now = 0;
+    Pmr171TxCarrier_Abort(rx_tune);
+    CHECK(txc_vuf_was.amp == amp && txc_vuf_was.w == was_w, "a step held down in it: the last steady carrier's kept");
+    CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "USB again");
+    const uint32_t kept_ms = txc_vuf_was.ms;
+    tick_ms += 1000u;
+    Pmr171TxCarrier_Reading(5.8f, 0.0f);
+    CHECK(fabsf(ts.tx_power_factor - first * 5.0f / 5.8f) < 1e-5f, "USB, peaks over the aim: down at once, %f", (double)ts.tx_power_factor);
+    Pmr171TxCarrier_Abort(rx_tune);
+    CHECK(fabsf(txc_vuf_was.amp - first * 5.0f / 5.8f * TXC_VUF_AMP_REST) < 1e-5f && txc_vuf_was.w == 5.0f && txc_vuf_was.ms == kept_ms, "and the lower one is kept, no younger");
+    /* TUNE is a steady carrier in any mode */
+    ts.tune = 1;
+    CHECK(Pmr171TxCarrier_Key(146520000u) == 0 && !txc_vuf.held && txc_vuf_amp == TXC_VUF_AMP_REST, "TUNE climbs");
+    VU2M_RUN(60u);
+    Pmr171TxCarrier_Abort(rx_tune);
+    CHECK(txc_vuf_was.amp > 0.0f && was_w > 0.0f, "and is remembered");
+    ts.tune = 0;
+    /* 6 W: no drive for the rest of it, low, forgotten; a dead meter climbs to the row's top, then the same */
+    for (unsigned k = 0; k < 2u; k++) {
+        ts.dmod_mode = DEMOD_FM;
+        CHECK(Pmr171TxCarrier_Key(146520000u) == 0, "keyed");
+        Pmr171TxCarrier_Reading(k ? 0.0f : 6.0f, 0.0f);
+        CHECK(k || ts.tx_power_factor == 0.0f, "6 W: %f", (double)ts.tx_power_factor);
+        float top = 0;
+        for (unsigned i = 0; i < 80u; i++) { Pmr171TxCarrier_Reading(0.0f, 0.0f); top = ts.tx_power_factor > top ? ts.tx_power_factor : top; }
+        CHECK(top <= 0.40f && ts.tx_power_factor == 0.0f && Pmr171TxCarrier_VuLow(), "case %u: top %f, now %f", k, (double)top, (double)ts.tx_power_factor);
+        Pmr171TxCarrier_Abort(rx_tune);
+        CHECK(txc_vuf_was.amp == 0.0f && !Pmr171TxCarrier_VuLow(), "case %u: forgotten, and over", k);
+    }
+    /* another variant has no row: nothing keys, no factor */
+    var_a = 1, nev = 0;
+    CHECK(Pmr171TxCarrier_VuFactor(146520000u, &pf) == 0 && Pmr171TxCarrier_Key(146520000u) == 1 && nev == 0u, "variant 1");
+    var_a = 2;
+#endif
+    /* 70 cm: the BK4819's own FM alone, on both builds; HF has no such factor */
+    for (unsigned m = 0; m < 8u; m++) {
+        ts.dmod_mode = m < 6u ? mode[m] : DEMOD_FM, nev = 0;
+        ts.flags2 = m == 6u ? FLAGS2_FM_MODE_DEVIATION_5KHZ : 0u, ts.tx_audio_source = m == 7u ? TX_AUDIO_DIG : TX_AUDIO_MIC;
+        const unsigned r = Pmr171TxCarrier_Refused(446000000u);
+        CHECK(m == 0u ? r == 0u : r == TXC_NK_VU, "70 cm, case %u: %x", m, r);
+        CHECK(Pmr171TxCarrier_Key(446000000u) == (m != 0u) && (m == 0u) == (nev != 0u) && !txc_vuf_on, "70 cm, case %u: %u writes", m, nev);
+        CHECK(Pmr171TxCarrier_VuFactor(446000000u, &pf) == 0 && Pmr171TxCarrier_VuFactor(14200000u, &pf) == 0, "no factor off 2 m");
+        Pmr171TxCarrier_Abort(rx_tune);
+    }
+    ts.flags2 = 0, ts.tx_audio_source = TX_AUDIO_MIC, ts.dmod_mode = DEMOD_USB;
+    var_a = 1, var_b = 0, sw_vu = 0, least_w = 0.0f, pwr_step = step, pwr_now = 0;
+}
+
 int main(void)
 {
+    t_vu2m();
+#ifdef VU2M_ON
+    printf("vu 2 m: %s\n", fails ? "FAILED" : "ok");
+    return fails != 0;
+#endif
     t_path();
     t_cw_tx();
     t_lineout();
@@ -565,28 +695,28 @@ int main(void)
     {   /* txc-fm-digi-3: FM from 28 MHz takes the band's level from Pmr171EepromCal_FmPaLevel(BandIndex(dial)) */
         txc_in_t in;
         for (unsigned i = 0; i < 256u; i++) fm_lvl[i] = 3;   /* every other band: 3, so a wrong band index shows */
-        fm_lvl[21] = 6;                                      /* 145 MHz -> band 21 */
+        fm_lvl[24] = 6;                                      /* 446 MHz -> band 24 (vu-2m-drive: 2 m has no 0x36 level now) */
         fm_lvl[20] = -1;                                     /* 70 MHz class (band 20): not held */
         ts.dmod_mode = DEMOD_FM;
         ts.tune = 0;
         var_a = 2;
         var_b = 6;
         plan_v = EEPROMCAL_PLAN_ITU2;
-        (void)txc_fill(&in, 145000000u);
-        CHECK(txc_fill_lvl == 6 && in.pa36_fm_hi == txc_fm_pa36(6, TXC_FMPL_START, 6, 1), "FM 145 MHz: the band's level 6 (%d, %d)", txc_fill_lvl, (int)in.pa36_fm_hi);
-        fm_lvl[21] = 2;
-        (void)txc_fill(&in, 145000000u);
-        CHECK(txc_fill_lvl == 2 && in.pa36_fm_hi == txc_fm_pa36(2, TXC_FMPL_START, 6, 1), "FM 145 MHz, the level changed to 2: followed (%d)", txc_fill_lvl);
-        fm_lvl[21] = -1;
-        (void)txc_fill(&in, 145000000u);
-        CHECK(txc_fill_lvl == -1 && in.pa36_fm_hi == -1, "FM 145 MHz, level not held: -1, refused (%d)", (int)in.pa36_fm_hi);
-        fm_lvl[21] = 6;
+        (void)txc_fill(&in, 446000000u);
+        CHECK(txc_fill_lvl == 6 && in.pa36_fm_hi == txc_fm_pa36(6, TXC_FMPL_START, 6, 1), "FM 446 MHz: the band's level 6 (%d, %d)", txc_fill_lvl, (int)in.pa36_fm_hi);
+        fm_lvl[24] = 2;
+        (void)txc_fill(&in, 446000000u);
+        CHECK(txc_fill_lvl == 2 && in.pa36_fm_hi == txc_fm_pa36(2, TXC_FMPL_START, 6, 1), "FM 446 MHz, the level changed to 2: followed (%d)", txc_fill_lvl);
+        fm_lvl[24] = -1;
+        (void)txc_fill(&in, 446000000u);
+        CHECK(txc_fill_lvl == -1 && in.pa36_fm_hi == -1, "FM 446 MHz, level not held: -1, refused (%d)", (int)in.pa36_fm_hi);
+        fm_lvl[24] = 6;
         plan_v = EEPROMCAL_PLAN_ITU1;
         var_b = 3;
-        (void)txc_fill(&in, 145000000u);
+        (void)txc_fill(&in, 446000000u);
         CHECK(txc_fill_itu == 1 && txc_fill_b == 3 && in.pa36_fm_hi == txc_fm_pa36(6, TXC_FMPL_START, 3, 1), "ITU 1, model 3: the region flag set");
         plan_v = EEPROMCAL_PLAN_ALL;
-        (void)txc_fill(&in, 145000000u);
+        (void)txc_fill(&in, 446000000u);
         CHECK(txc_fill_itu == 0, "plan ALL: not ITU");
         var_a = 1;
         var_b = 0;
