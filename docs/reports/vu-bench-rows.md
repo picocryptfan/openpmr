@@ -186,7 +186,7 @@ What we're after, by the group's figure of -16 dBm for each line: the oscillator
     - A jump from under 0.1 W to over 3.8 W in one step: write both down and stop the row.
 29. **70 cm, the gain down.** 446.000, `path` `0x00FEFF01`, `iq` 2000 (`0xF82F07D0`), which gave 2.72 W, `gain` 07 down to 00 as in row 27. 07 must give 2.72 W within 0.5 W. The wide look to 1.5 GHz. Pass as in row 27, and see whether the dial plus twice the TX IF, 26 dB under the carrier here at gain 7, gets better or worse. Stop over 5 W, or at a line within 20 dB of the carrier once that is over 0.5 W.
 
-**Row 26, what is left:** `gain` FF, at 430.010 and then at 449.990, `iq` 1000 (`0xFC1703E8`), 1250 (`0xFB1D04E2`), 1562 (`0xF9E5061A`), 1953 (`0xF85E07A1`), 2441 (`0xF6760989`), never one left out. Go up only while the last one gave under 3 W, and stop at the first over that. The wide look at the last of each frequency.
+**Row 26, what is left:** `gain` FF, at 430.010 and then at 449.990, `iq` 921 (`0xFC660399`), 1151 (`0xFB80047F`), 1438 (`0xFA61059E`), 1797 (`0xF8FA0705`), 2246 (`0xF73908C6`), never one left out. Go up only while the last one gave under 3 W, and stop at the first over that. The wide look at the last of each frequency.
 
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.
