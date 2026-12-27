@@ -48,7 +48,7 @@ uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6
 #include "bk4819.h"   /* bk4819_vub_gain */
 static uint8_t txc_vub_level = VUB_UNUSED, txc_vub_gain = VUB_UNUSED;   /* the bench's two bytes as the last txc_fill read them */
 static uint8_t txc_vub_dsp;                      /* the last txc_fill's dsp_sound, before the bench's path */
-static uint8_t txc_vub_path, txc_vub_bias;       /* and its path and 0x36's bias byte */
+static vub_ifset_t txc_vub_if;                   /* and its path, with 0x36's bias byte and the IF path's gain */
 #endif
 
 /* Our settings as the stock's inputs. Defaults where ours has no counterpart: the TX IF
@@ -83,18 +83,15 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     /* vu-superhet: the bench's path. On the IF path the microphone's narrow FM goes as sound the DSP makes does */
     txc_vub_dsp = in->dsp_sound;
-    txc_vub_level = txc_vub_gain = VUB_UNUSED;      /* read below, on the BK4819's own FM only */
-    txc_vub_path = VUB_PATH_BK;
-    txc_vub_bias = VUB_BIAS_STOCK;
+    txc_vub_level = txc_vub_gain = VUB_UNUSED;      /* read below: the level on the BK4819's own FM only */
+    txc_vub_if = (vub_ifset_t){ VUB_PATH_BK, VUB_BIAS_STOCK, 0u, VUB_GAIN_OWN };
     if (Pmr171TxSwitch_VuPath(hz))
     {
-        vub_ifset_t w;
-        (void)Pmr171VuBench_If(hz, &w);             /* a word that means nothing: the switch glue refuses the key-up */
-        txc_vub_path = w.path;
-        txc_vub_bias = w.bias;
-        if (w.path == VUB_PATH_IF)
+        (void)Pmr171VuBench_If(hz, &txc_vub_if);    /* a word that means nothing: the switch glue refuses the key-up */
+        if (txc_vub_if.path == VUB_PATH_IF)
         {
             in->dsp_sound = 1u;
+            txc_vub_gain = txc_vub_if.gain;         /* keyed: as the key-up's start took it, with the words */
         }
     }
 #endif
@@ -153,7 +150,7 @@ static int txc_fill(txc_in_t *in, uint32_t hz)
 static int txc_vub_other(const txc_in_t *in, uint32_t hz)
 {
     return Pmr171TxSwitch_VuPath(hz)
-        && (in->mode != TXC_FM || in->fm_5k || in->tune || txc_vub_dsp || txc_fm_hi(in) != (txc_vub_path == VUB_PATH_BK));
+        && (in->mode != TXC_FM || in->fm_5k || in->tune || txc_vub_dsp || txc_fm_hi(in) != (txc_vub_if.path == VUB_PATH_BK));
 }
 
 /* txc_refused with the gain knob's values let through to 0x36, at a V/UHF frequency only */
@@ -402,7 +399,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     {
         if (txc_seq.op[i].kind == TXC_OP_BK && txc_seq.op[i].a == 0x36u)
         {
-            txc_seq.op[i].v = (uint16_t)vub_bias(txc_seq.op[i].v, txc_vub_bias);
+            txc_seq.op[i].v = (uint16_t)vub_step36(txc_seq.op[i].v, &txc_vub_if);
         }
     }
 #else
@@ -416,7 +413,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
     if (vu)
     {
-        Pmr171VuBench_UsedCarrier(txc_vub_level, txc_vub_gain, txc_vub_path, txc_vub_bias);     /* this fill's, the one step 8 goes by */
+        Pmr171VuBench_UsedCarrier(txc_vub_level, txc_vub_gain, txc_vub_if.path, txc_vub_if.bias);     /* this fill's, the one step 8 goes by */
     }
 #endif
     const int r = txc_run(0, txc_seq.n, 1, 1);

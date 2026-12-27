@@ -128,20 +128,25 @@ static int vub_word(uint32_t w, uint16_t *n)
 int vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s)
 {
     uint16_t p, iq;
-    *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u };
+    *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u, 0u };
     if (b == NULL || !vub_word(w->path, &p) || !vub_word(w->iq, &iq))
         return -1;
     const uint8_t path = (uint8_t)p;
     if (path == VUB_PATH_BK ? iq != 0u
-        : path != VUB_PATH_IF || iq > b->iq_max || pa_level != VUB_GAIN_OWN || gain != VUB_GAIN_OWN)
+        : path != VUB_PATH_IF || iq > b->iq_max || pa_level != VUB_GAIN_OWN || !vub_knobs_ok(VUB_CH2_FULL, gain))
         return -1;
-    *s = (vub_ifset_t){ path, (uint8_t)(p >> 8), iq };
+    *s = (vub_ifset_t){ path, (uint8_t)(p >> 8), iq, gain };
     return path == VUB_PATH_IF;
 }
 
 int32_t vub_bias(int32_t pa36, uint8_t bias)
 {
     return pa36 < 0 ? pa36 : (int32_t)(((uint32_t)pa36 & 0xFFu) | (uint32_t)bias << 8);
+}
+
+int32_t vub_step36(int32_t own, const vub_ifset_t *s)
+{
+    return vub_bias(s->path == VUB_PATH_IF ? vub_pa36(own, s->gain) : own, s->bias);
 }
 
 float vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q[2], const float phase[2])

@@ -66,7 +66,7 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
  * stock's own ramp passes at each key-up (v>>1, v>>2).  2, the lowest, at every start; only a 1 or a 0 written there gives
  * more, and any other value counts as 2.  70 cm always has the unit's own channel 1.
  * ch2_pct, both bands: DAC channel 2 as a share of the unit's own value in percent, rounded down; 100 at every start.
- * gain, both bands: the gain bits of register 0x36 (bits 3-5), 0 the least; a value over the ones today's rule writes
+ * gain, both bands and both paths: the gain bits of register 0x36 (bits 3-5), 0 the least; a value over the ones today's rule writes
  * changes nothing, 0xff, at every start, leaves them as they are.  Both only lower.  A ch2_pct over 100 or a gain that is
  * neither 0-7 nor 0xff refuses the V/UHF key-up (vub_knobs_ok): taken as "the unit's own", a mistyped byte would key at
  * full power on a row meant to be low.  One changed after that check, inside the key-up, counts as 0. */
@@ -93,8 +93,9 @@ int32_t  vub_pa36(int32_t own, uint8_t gain);           /* 0x36's word with its 
  * path, its number's low byte: 0, at every start, the BK4819's own FM; 1 the IF path, by the mixer, as the stock keys every
  * mode but narrow FM.  Its high byte: 0x36's own high byte, the bias; 0xff, at every start, is what the stock writes, so any
  * other is lower.  iq: the I/Q factor on the IF path in ten-thousandths, 0 at every start, iq_max at most.
- * On the IF path 0x36's low byte is the stock's 0xB8, so pa_level and gain must be at rest; on the BK4819's own FM iq must be
- * 0.  Anything else would be a byte that does nothing: refused. */
+ * On the IF path the BK4819 is the mixer's oscillator and the stock's 0x36 there is 0xFFB8, its gain bits at their most, 7:
+ * gain 0-7 lowers that level, 0xff leaves it.  pa_level does nothing there, so it must be at rest; on the BK4819's own FM iq
+ * must be 0.  Anything else is refused. */
 typedef struct { uint32_t path, iq; } vub_if_t;
 #define VUB_WORD(n)    ((uint32_t)(uint16_t)(n) | (uint32_t)(uint16_t)~(uint32_t)(n) << 16)
 #define VUB_PATH_BK    0u
@@ -102,17 +103,19 @@ typedef struct { uint32_t path, iq; } vub_if_t;
 #define VUB_BIAS_STOCK 0xffu
 #define VUB_IQ_ONE     10000u    /* the factor 1.0 */
 #define VUB_IF_OFF     { VUB_WORD(VUB_BIAS_STOCK << 8 | VUB_PATH_BK), VUB_WORD(0u) }
-typedef struct { uint8_t path, bias; uint16_t iq; } vub_ifset_t;
+typedef struct { uint8_t path, bias; uint16_t iq; uint8_t gain; } vub_ifset_t;     /* gain: the byte, for the IF path's 0x36 */
 /* The words on band b with the bytes pa_level and gain: 1 the IF path, 0 the BK4819's own FM, -1 refuse the key-up (*s then
  * has the least of each) */
 int     vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s);
 int32_t vub_bias(int32_t pa36, uint8_t bias);    /* 0x36's word with that high byte */
+/* 0x36's word at step 8, own the one the TX rules gave: s's bias byte and, on the IF path, its gain bits.  Never over own */
+int32_t vub_step36(int32_t own, const vub_ifset_t *s);
 /* The factor for iq: never over iq_max's, and lowered by what the I/Q balance adds after it, i and q the balance's two gains
  * and phase the share of one mixed into the other: UHSDR draws that balance on from its last points, near 30 MHz, so at
  * 146 MHz it can be many times 1.  A balance that is not a number: 0 */
 float   vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q[2], const float phase[2]);
 /* Word 53 of pmr171_txlast: path, bias << 8, iq << 16 as the key-up used them (VUB_UNUSED: not used in it) */
-#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu }
+#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu, VUB_UNUSED }
 
 /* An unkey the BK4819 did not hear: how long the main loop tries again, then what the screen says until a restart */
 #define VUB_LEFT_MS 2000u

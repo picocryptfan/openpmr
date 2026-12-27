@@ -47,7 +47,7 @@ int bk4819_write_is_tx(uint8_t reg, uint16_t value)
 }
 
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
-static uint8_t vub_gain;        /* the bench image's gain knob may set 0x36: a V/UHF key-up's check and its step 8 only */
+static uint8_t vub_gain;        /* the bench image's gain knob may set 0x36, on either path: a V/UHF key-up's check and its step 8 only */
 void bk4819_vub_gain(int open)
 {
     vub_gain = open != 0;

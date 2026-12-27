@@ -93,7 +93,7 @@ __attribute__((used)) VUB_RAM vub_timer_t pmr171_vub_timer;            /* read o
 __attribute__((used)) VUB_RAM volatile vub_if_t pmr171_vub_if;         /* set over SWD in receive, with 32-bit writes */
 static vub_knobs_t vub_used = VUB_KNOBS_UNUSED;     /* the bytes this key-up read, for its record */
 static vub_ifset_t vub_if_used = VUB_IF_UNUSED;     /* and the two words, each where it was used */
-static vub_ifset_t vub_if_now;                      /* the two words as this key-up took them, once, at its start */
+static vub_ifset_t vub_if_now;                      /* the two words and the gain byte as this key-up took them, once, at its start */
 static int vub_if_is = -1;                          /* vub_if_set's answer then */
 extern uint32_t __start_vub_ram[], __stop_vub_ram[];    /* the linker script's (on a computer the linker's own) */
 void Pmr171Meters_TxLastStart(void);
