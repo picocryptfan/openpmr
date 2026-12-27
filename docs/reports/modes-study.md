@@ -5,7 +5,7 @@
 2. The app shows what the radio decodes; it has no audio modems of its own for the missing modes. Today a computer on plain DIGI (audio over USB) can run WSJT-X or fldigi for audio modes.
 3. Cheapest next steps: more RTTY, SSTV, PSK and Olivia settings, then packet 300 baud, IL2P and FX.25 (code exists, not built in).
 4. Marine and air additions worth having on the radio: AIS, SELCAL, ATIS, SAME, ACARS, POCSAG. ADS-B is 2 MHz wide: the radio can neither receive nor make it.
-5. Rough flash for every new radio pick: about 55 KB, against about 190 KB free now and about 160 KB more when FreeDV leaves. Estimates, not builds.
+5. Rough flash for every new radio pick: about 57 KB, against about 190 KB free now and about 160 KB more when FreeDV leaves. Estimates, not builds.
 6. Closed or partly closed: VARA, VarAC, PACTOR (upper levels), AMBE voice modes.
 7. AIS receive and send by this radio's FM path are not shown either way.
 8. RADE: the DMR chip runs its maker's firmware; no way to run our code on it is documented. The open question is whether the M7 can run RADE V2 receive.
@@ -99,8 +99,8 @@
 ## Sizes and room (estimates)
 - `arm-none-eabi-nm -S -l` on `b12-14350f7f3.elf`, code with a source line, KB: NavTex 2.4, DSC 2.0, two-tone FSK 1.3, WeFax 5.1, SSTV 1.7, AFSK and AX.25 5.3, APRS glue 4.4, decoder glue 13 and core 7.6 (shared), CW 2.6, RTTY 2.2, PSK 4.7, Olivia 4.8, WSPR 10.6, JS8 modem 14.9, FT8 engine 12.0, Feld Hell 0.7. Inlined code counts in its caller and unnamed tables are left out, so these run low.
 - RAM from the sources: SSTV 13.6 KB (`docs/reports/sstv.md`), WeFax 7 KB plus a 3.6 KB ring.
-- Room: about 61 KB in bank 1 and 129 KB in sectors 8-11 (job brief). FreeDV gives back about 160 KB (the coordinator's estimate from symbol names; my count of FreeDV code with a source line was only 38 KB, without tables). Which bank that frees: not checked.
-- New radio picks: amateur (RTTY to Hell) about 23 KB; marine, air and 9600 about 34 KB; in all about 57 KB, receive only except DSC. Send for the other marine and air lines is not counted.
+- Room: about 61 KB in bank 1 and 129 KB in sectors 8-11 (as given for this study). FreeDV gives back about 160 KB (an estimate from symbol names; my count of FreeDV code with a source line was only 38 KB, without tables). Which bank that frees: not checked.
+- New radio picks: amateur (RTTY to Hell) about 23 KB; marine, air and 9600 about 34 KB; in all about 57 KB, for receive, plus DSC's send. Send for the other marine and air lines is not counted.
 
 ## Order to work down
 Radio and app, small ones on decoders we have:
@@ -117,7 +117,7 @@ Ours (`firmware/hell`): Feld Hell only; on-off keyed tone (receive centre 1000 H
 |---|---|---|---|
 | Feld Hell | 122.5 baud on-off | general use (how much: not known) | have |
 | Slow Feld, Feld X5, X9 | same shape, other pixel rate (rates: not checked) | not known | S |
-| FSK Hell-105 (also called FM Hell) | frequency shift keyed, narrow | the Feld Hell Club's nets, by their nets page (checked by the coordinator; the text I fetched did not show it); Wikipedia: the most common FM variant | S-M, on `fsk.c` |
+| FSK Hell-105 (also called FM Hell) | frequency shift keyed, narrow | the Feld Hell Club's nets, by their nets page (the page text fetched for this study did not show it, so read the page itself); Wikipedia: the most common FM variant | S-M, on `fsk.c` |
 | FSK Hell-245, Hell 80 | other shift and pixel shape (not checked) | not known | S-M |
 | PSK Hell | brightness in the phase change | not known | M |
 | Duplo Hell | two columns at once on two tones (980 and 1225/1470 Hz) | not known | M |
@@ -128,7 +128,7 @@ To work people a user needs: FSK Hell-105 for the nets; a scrolling picture on r
 
 ## Could the DMR module help with RADE?
 Known:
-- The module's chip is the SCT3258TD, a DMR and dPMR baseband with a DSP core and on-chip memory. Its firmware sits in its own flash; the host sends a 2048-byte boot loader and the chip then loads that firmware (datasheet v2.0, sections 1 and 2; `docs/dmr-design.md`). The datasheet puts application programming on the host processor. I saw no SDK, instruction set, speed or memory size for user code in what I searched.
+- The module's chip is the SCT3258TD, a DMR and dPMR baseband with a DSP core and on-chip memory. Its firmware sits in its own flash; the host sends a 2048-byte boot loader and the chip then loads that firmware (datasheet v2.0, sections 1 and 2; `docs/dmr-design.md`). The datasheet puts application programming on the host processor. No SDK, instruction set, speed or memory size for user code was found in what was searched.
 - Ports: an 8-bit host port (packets) and two TDM serial ports, one to the audio codec (16 bits a channel; the timing table shows 24 kHz) and one to an optional external vocoder. Recording and playback pass the encoded voice bit stream to the host, not samples (datasheet 7.2). In analog mode its filters can be bypassed for flat 0-12 kHz audio (8.1). Packet types carry "vocoder bypass" and "codec bypass" bits (`docs/dmr-design.md`).
 - RADE V2: OFDM, about 820 Hz wide; modem samples at 8 kHz, speech at 16 kHz (radae and rade_c READMEs). int8 weights counted from `rade_c/src`: V2 decoder 1,372,160 bytes, V2 encoder 860,160, V1 decoder 834,560.
 - RADE V1 (arXiv 2505.06671): encoder and decoder 32 MMAC/s, the FARGAN voice 300 MMAC/s; FARGAN has 820,000 parameters (arXiv 2405.21069). V2's operations a second: not found. freedv.org's page was opened; no compute figure taken from it.
