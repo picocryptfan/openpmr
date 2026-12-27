@@ -111,7 +111,7 @@ static void run_rule(void)
     ts.tx_adj_gain_var[1].i = ts.tx_adj_gain_var[1].q = 1.0f;
     const float one[2] = { 1.0f, 1.0f }, zero[2] = { 0.0f, 0.0f }, bad[2] = { NAN, 1.0f };
     const vub_band_t *b = vub_band(TXSW_PMR171, 2u, TWO);
-    CHECK(vub_rule_factor(b, 1.0f, one, one, zero) <= TOP * 1.0001f && vub_rule_factor(b, NAN, one, one, zero) <= 0.0f && vub_rule_factor(b, 0.02f, bad, one, zero) <= 0.0f
+    CHECK(vub_rule_factor(b, 1.0f, one, one, zero) <= TOP * 1.0001f && vub_rule_factor(b, 0.05f, one, one, zero) <= TOP * 1.0001f && vub_rule_factor(b, NAN, one, one, zero) <= 0.0f && vub_rule_factor(b, 0.02f, bad, one, zero) <= 0.0f
           && vub_rule_factor(NULL, 0.02f, one, one, zero) <= 0.0f && fabsf(vub_rule_factor(b, 0.02f, one, one, zero) - 0.02f) < 1e-7f, "the image's own most");
     all_off();
 }
