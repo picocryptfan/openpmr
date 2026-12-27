@@ -52,6 +52,8 @@ static void put(uint16_t id, unsigned v) { chip[2u * id] = (uint8_t)(v >> 8), ch
 
 /* the settings store */
 static uint16_t store[1024];
+static int vu_known;   /* vu-drive: the meter's own table above 60 MHz */
+static int Pmr171Meters_VuKnown(uint32_t hz) { return vu_known && hz >= 60000000u; }
 static uint8_t has[1024];
 static unsigned writes;
 static uint16_t ConfigStorage_ReadVariable(uint16_t id, uint16_t *v)
@@ -102,6 +104,9 @@ static void check_bands(unsigned out)
         CHECK(Pmr171EepromCal_CouplingHeld(band[k].hz) == (k != out));
         CHECK(Pmr171EepromCal_CouplingFactor(band[k].hz) == (k != out ? band[k].f : SWR_COUPLING_DEFAULT));
     }
+    vu_known = 1;       /* vu-drive: above 60 MHz it is the meter's answer, and HF never asks it */
+    CHECK(Pmr171EepromCal_CouplingHeld(145000000u) && Pmr171EepromCal_CouplingHeld(446000000u));
+    vu_known = 0;
     CHECK(!Pmr171EepromCal_CouplingHeld(145000000u) && Pmr171EepromCal_CouplingFactor(145000000u) == SWR_COUPLING_DEFAULT);
 }
 

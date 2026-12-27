@@ -23,14 +23,34 @@ const FLASH_WORD: usize = 32;
 const SP_LOW: u32 = 0x2400_0000;
 const SP_HIGH: u32 = 0x2410_0000;
 const BOOT_MAX: usize = 0x1E_0000;
-const UNKNOWN_MARK: &[u8] = b"PMR171 UNKNOWN BOARD TEST IMAGE"; // firmware-pmr171-unknown only: never on a stick
-const VUB_MARK: &[u8] = b"PMR171 VUHF BENCH TEST IMAGE"; // firmware-pmr171-vubench only: never on a stick
+/// The test images' texts, never on a stick: "text<tab>what the refusal says" a line, "#" a comment.
+const TEST_IMAGES: &str = include_str!("../../tools/test-images.txt");
 
+fn test_images() -> impl Iterator<Item = (&'static str, &'static str)> {
+    TEST_IMAGES.lines().filter(|l| !l.starts_with('#')).filter_map(|l| l.split_once('\t'))
+}
 fn u16le(b: &[u8], o: usize) -> u32 {
     u16::from_le_bytes([b[o], b[o + 1]]) as u32
 }
 fn u32le(b: &[u8], o: usize) -> u32 {
     u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
+}
+
+/// As fwimage.js cutShort: the words for a file that ends before its firmware does, going by the record an image holds
+/// since 1.0-beta1-test.16; None for a whole one, and for an image with no record.
+fn cut_short(img: &[u8]) -> Option<String> {
+    const SECTOR: usize = 0x20000;
+    let head = &img[..img.len().min(SECTOR + 7)];
+    let at = head.windows(8).position(|w| w == b"OPMIMSUM")?;
+    if at + 24 > img.len() || u32le(img, at + 8) != APP_BASE {
+        return None;
+    }
+    let end = u32le(img, at + 12).max(u32le(img, at + 20));
+    let size = end.checked_sub(APP_BASE)? as usize;
+    if end > 0x0820_0000 || img.len() >= size {
+        return None;
+    }
+    Some(format!("the download is incomplete: the file has {} of the {size} bytes of its firmware. Download it again", img.len()))
 }
 
 /// FW-NEW.bin as tools/make-update.py makes it: the image padded with 0xFF to a whole flash word, or its refusals.
@@ -49,12 +69,12 @@ pub fn update_file(img: &[u8]) -> Result<Vec<u8>, Vec<String>> {
     } else if !((APP_BASE as u64) <= (reset & !1) as u64 && ((reset & !1) as u64) < end) {
         errs.push(format!("reset vector 0x{reset:08x} outside the image (0x{APP_BASE:08x}-0x{end:08x})"));
     }
-    if img.windows(UNKNOWN_MARK.len()).any(|w| w == UNKNOWN_MARK) {
-        errs.push("this is the unknown-board test image: receive only on every radio, never a release".into());
+    for (text, what) in test_images() {
+        if img.windows(text.len()).any(|w| w == text.as_bytes()) {
+            errs.push(format!("this is {what}"));
+        }
     }
-    if img.windows(VUB_MARK.len()).any(|w| w == VUB_MARK) {
-        errs.push("this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release".into());
-    }
+    errs.extend(cut_short(img));
     let mut padded = img.to_vec();
     padded.resize(img.len() + (FLASH_WORD - img.len() % FLASH_WORD) % FLASH_WORD, 0xFF);
     let pend = APP_BASE as u64 + padded.len() as u64;

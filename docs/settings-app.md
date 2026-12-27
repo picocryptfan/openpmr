@@ -36,8 +36,9 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | 3 Transmit | TX lock (TX) | TX_DISABLE (`ts.tx_disable` TX_DISABLE_ALWAYS) | off, on | off |
 | | TX range (TX) | PMR171_TX_RANGE | filters, regional, wide open | filters |
 | | Region (TX) | PMR171_REGION | not set, IARU 1, 2, 3, Canada, United States | not set |
-| | TX timer (TX) | "TOT-TIMER" | off, 40-60 s | store (60 s) |
+| | TX timer (TX) | "TOT-TIMER" | 40-60 s, off, 2, 3, 5, 10 min | store (60 s) |
 | | Power in watts (TX) | none: ours (pwr-watts) | steps, 1-50 W in 0.5 W | store 989 (steps) |
+| | 100 % means 20 W (TX) | none: ours (watts-power) | off, on: CAT 0x28's percent as 0.2 W each | store 1014 (off) |
 | | Watt protection (TX) | none: ours (watt-protect) | 1-50 W, every band, always on; VHF/UHF at most 6 W | store 673 (20 W) |
 | | SWR trip (TX) | VSWR_PROTECTION_THRESHOLD | 2-10, never off | 3 |
 | | PA temp limit (TX) | none: ours (pa-temp-limit) | 40-70 C (the stock's was fixed at 70 C, clear at 64 C), never past the model's row; at it transmit stops, 5 C under it step 1, key-up again from 6 C under it | store 878 (70 C) |
@@ -108,14 +109,14 @@ Written 6 Dec 2026 (settings-design-1). Design only; nothing here is built. The 
 | | CAT in sandbox: on, frequency changes by CAT do not switch bands or change the frequencies set by hand | FLAGS1 (170), `bit CAT_IN_SANDBOX`, no store id of its own | off, on | off |
 | 9 Radio | Fan on at; fan follows temperature | PMR171_FAN_TEMP; PMR171_FAN_AUTO | 30-70 °C; off, on | store (45 °C; on) |
 | | Tuner: on, auto, SWR matched, time, steps | "TUNER", "TUNER AUTO", "VSWR-TUNER", "TUNER TIME", "TUNER STEPS" | UHSDR's; 1.5-8.0 | store (3.0) |
-| | Hold TUNE: with the radio's own tuner off, a held TUNE works that tuner all the same, or sends about 5 W for an outside tuner, 3 s at most, on the bands where a step for about 5 W is known (tune-outside) | PMR171_TUNE_HOLD (1013) | Radio's tuner, Outside tuner | store (Radio's tuner) |
+| | Hold TUNE: with the radio's own tuner off, a held TUNE works that tuner all the same, or sends about 7 W for an outside tuner, 3 s at most and never over the power set, on the bands with a power table (tune-outside, tune-watts) | PMR171_TUNE_HOLD (1013) | Radio's tuner, Outside tuner | store (Radio's tuner) |
 | | Tuner search: the stock's (bypass read first, then stops at the first SWR within 5 % of SWR matched) or ours (long, on towards 1.2) | PMR171_TUNER_SEARCH (877) | stock, long | store (stock) |
 | | Low voltage threshold | "Low Voltage Threshold" | UHSDR's | store |
 | | Tuner state (TX): what the tuner is doing now, read only | PMR171_TUNER_MATCH (571) | info: bypassed, a band's match, or none | none |
 | | Clear tuner memory (TX group): clears every saved tuner match after a second press; refused during TX and during a tune. The memory: 24 matches, one for each part of a band (±0.5 % of the frequency it was stored at), in ids 571-618, 2 each; 879 marks the form. Today's one match per band is carried over as that band's fallback | none (an action) | action | none |
 | 10 Crypt and hopping | Crypt on, key slot, receive, own id, target id (keys stay in the Keys app) | PMR171_CRYPT, _CRYPT_KEY, _CRYPT_RX, _OWN_ID, _TARGET_ID | off, on; 1-4; off, on; 1-255; 0-255 | store |
 | | Hop on, set, start, end, step, first and last channel, rate, pattern, time, hold | PMR171_HOP_* | off, on; a range, memories; start 0-999999 kHz (0 is the dial); end 0-999999 kHz (0 is 19 steps above the start); step 1-1000 kHz; first and last memory 1-1000; rate 1-50 a second (1, 2, 4, 5, 8, 10, 20, 25, 40, 50); keyed, stock order; auto, GPS only, bursts only; hold 5-300 s in 5 | off; a range; dial; auto; 25 kHz; 1; 10; 10; keyed; auto; 30 s |
-| 11 System | Firmware update (USB); import channels; load channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
+| 11 System | Firmware update (USB); import channels; clear old channel sets | today's SET row; CONFIG_PMR171_CHAN_IMPORT, _CHAN_SETS | actions, each with a confirm | - |
 | | About: firmware, based on, build, bootloader, CPU, flash, RF board | System Info's lines | info | - |
 | | Calibration: frequency, S-meter, voltmeter, per-band power and SWR trims | imported from the stock (PMR171_CALIB_IMPORTED) | info, read only (question 2) | - |
 | | Frequency calibration (TX), dBm calibration, voltmeter calibration (menu-out-fix: UHSDR's values the image still reads, ranges as its menu; in System, not a 12th group, whose id 0xD00C must stay unused) | FREQ_CAL (75), DBM_CALIBRATE (379), VOLTMETER_CALIBRATE (178) | -1499 to 1499 tenths of a ppm; -100 to 100 dB; 0-200 | store |

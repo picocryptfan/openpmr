@@ -78,6 +78,7 @@ Counts on the check's lists (8 Dec, main 6b6f10b4): held 11 store fields and 2 f
 - Hidden: UHSDR's five power levels, FULL, 5W, 2W, 1W and 0.5W, on the screen, in Settings (Tune power), in CAT 0x28 and on the link. The PMR-171 family shows and takes a step instead, 1-25 (25 the stock's top drive), in the channel programmer too, whether or not the model was read (power-steps-3).
 - Why: none of those watt figures was ever measured on this radio, and 0.5W gave the same drive as 1W (`docs/reports/hf-review.md` finding 2). The owner, 9 Dec 2026: "Yeah do 1-20", then "No full or half power, just 1-20 or 1 to 30" and "Do one to 25". The drive is the stock's rule at the step (row / 100 x 0.55 x step / 25, capped at 0.55; range 1 holds the step at 12, under the stock's top there). Watts come back only once a measurement ties steps to watts.
 - Other UHSDR boards keep UHSDR's levels (`eepromcal_power_steps`, by model id).
+- Not a setting: the store's mark `PMR171_PWRTAB_MARK` (995), which of 10 m's power table points are to be measured again (points from before #318, when FM there took another path). The radio sets it once and clears a point's bit when that point is measured.
 - Not a setting: the store's marker `PMR171_PWR_STEPS` (816), how the store holds the power (0 UHSDR's levels, 1 steps 1-20 from power-steps-2's builds, 2 steps 1-25), read once at start to carry an older store over to steps. STATE's 0.1 W field stays for old clients: `docs/protocol.md` (1.6).
 
 ## Key panel rows removed (dead-keys, 10 Dec 2026)
@@ -93,6 +94,12 @@ UHSDR's CW decoder is replaced by ours (`firmware/decrx/cwrx.c`, report `docs/re
 - CW threshold (id 410): UHSDR's fixed level on its Goertzel's output (and, with 3 Goertzel on, the time constants of its averagers). Ours sets its threshold from the noise floor learned in the gaps and the signal's level, so a fixed level has nothing to act on. The link's CW threshold still stores the value; it acts on nothing.
 - CW 3 Goertzel (0x1000 + 37): UHSDR's choice between the fixed threshold and three Goertzels for an adaptive one. Ours is always adaptive.
 The block, noise cut, spike cut, LED and snap rows act on ours as they did on UHSDR's (the report's Part 2). Since 24 Dec 2026 the text comes from a new decoder that doesn't use a threshold (`docs/reports/text-better.md`, Round 8); with the noise cut off, or a spike cut on, it comes from the threshold one, so those rows still do what they did.
+
+## RTTY speed and shift, PSK speed: no control on the PMR-171 (decoder-noise, 27 Dec 2026)
+UHSDR changes these with encoders the PMR-171 doesn't have (`ui_driver.c`: `rtty_ctrl_config.speed_idx`, `.shift_idx`, `psk_ctrl_config.speed_idx`), and no menu row or link setting does. So the radio stays on the values it starts with: RTTY at 45.45 baud with a 170 Hz shift, and PSK31.
+- RTTY speed (45 or 50 baud) and shift (85, 170, 200, 425, 450 or 850 Hz): the decoder reads 50 baud with 450 Hz as well, which weather stations use; it is tested on a computer only.
+- PSK speed (PSK31, PSK63 or PSK125).
+A control for each is kept for 1.1.
 
 ## CW offset row hidden (fix-130-2, 18 Dec 2026)
 - CW offset (id 173, choices TX, RX and shift; UHSDR's CW Freq. Offset): hidden (`ST_M_NONE`); its store id stays. Since #130's fix round 1 the carrier goes out on the dial, the receiver shifts by the pitch and the screen shows the dial in every offset mode, and since fix round 2 the keep-signal switch acts in every mode too. The row writes only the offset part on CW's one side (modes 0, 3 and 6), and nothing a user sees or hears differs between them. CW has no sideband choice (sideband-free round 5), so no choice is left for the row to make.
@@ -110,3 +117,10 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 ## UHSDR's three keyer texts (usb-kbd, 23 Dec 2026)
 
 `ts.keyer_mode.macro`, three texts recorded with a USB keyboard's Shift+F5 to Shift+F7 and sent with F5 to F7. Nothing else in the PMR-171 build reached them: UHSDR's own buttons get no key (legacy-keys). They were in RAM only, empty at each start. Those keys are the stock's IF gain, MODE and spectrum now, and no key but TAB and A-CALL's transmits. The functions (`UiAction_PlayKeyerBtnN`, `UiAction_RecordKeyerBtnN`) stay in `ui_driver.c`, out of the PMR-171 build. In their place: A-CALL's stored texts (ALT+F1 to ALT+F5, the keypad's 1 to 4 held, its screen and Settings rows) and the app's text presets.
+
+## Low power row removed (watts-screen, 25 Dec 2026)
+- Low power (store id 996, `PMR171_LOW_POWER`; Settings › Transmit and the PA key's panel): removed by @picocryptfan's word, 24 Dec 2026 (yes to question 1 of the watts design: setting 1 W gives 1 W, with one warning line, and the row goes). Off, it held a power step up to the band's lowest tune step.
+- The id stays in the store and is not free. This build writes 1 at every power set, which an older build reads as Low power on, so going back never gives more than was set. A 0 comes only from an older build: that power stays held up as it was there until the power is next set. No stored value reads as 1.
+
+## 10 and 17 m bias row, in the bench image only (bias-offset, 25 Dec 2026)
+- "10 and 17 m bias" (off, half, full; key 0x1000 + 64, no store id): Settings › Transmit of `tools/build-uhsdr.sh firmware-pmr171-devbias`, in no other image. It raises the pre-PA bias toward the radio's own 80 m value, for bench rows on a dummy load. Not in a release because the heat and the watts it gives are not read yet (`docs/reports/bias-offset.md`). Off at every start, never saved.

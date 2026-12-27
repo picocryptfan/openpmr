@@ -53,8 +53,9 @@ uint32_t HAL_GetTick(void);
 #define PMR171_POWER_STEPS 30u
 #endif
 
-enum { DEMOD_CW = 2 };   /* the real enum's value; cw-meter reads ts.dmod_mode */
+enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };   /* the real enum's value; cw-meter reads ts.dmod_mode */
 
+enum { TX_AUDIO_MIC = 0, TX_AUDIO_DIG, TX_AUDIO_DIGIQ };
 struct stub_ts {
     uint8_t txrx_mode, dmod_mode;
     uint8_t tune;
@@ -64,6 +65,8 @@ struct stub_ts {
     uint32_t voltmeter_calibrate;
     uint8_t vswr_protection_threshold;
     uint32_t sysclock;
+    uint8_t tx_audio_source;
+    bool dvmode;
 };
 extern struct stub_ts ts;
 struct stub_pwmt { uint32_t voltage; };
@@ -94,6 +97,8 @@ void CwGen_DropKept(void);
 
 typedef struct { int id; } stub_expanders_t;
 extern stub_expanders_t pmr171_expanders;
+#define RFPATH_H            /* vu-drive: rfpath.h takes in the real expander.h; the glue needs its variant only */
+typedef struct { uint8_t a, b, region; } rfp_variant_t;
 bool expander_set_bit(stub_expanders_t *e, uint8_t chip, uint8_t bit, uint8_t on);
 void Pmr171TxSwitch_PinsLow(void);
 

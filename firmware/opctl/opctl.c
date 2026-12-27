@@ -244,7 +244,7 @@ uint8_t opctl_key(struct opctl *c, struct oproto_link *l, uint8_t key, uint32_t 
         return OPCTL_TX_KEEP;
     if (c->prompt == OPCTL_PROMPT_SHOWN) {
         *used = true;                           /* the prompt is up: these two keys answer it or nothing */
-        if (hold || (int32_t)(press_ms - c->shown_ms) < (int32_t)OPCTL_KEY_GUARD_MS)
+        if (hold || !opctl_press_counts(press_ms, c->shown_ms))
             return OPCTL_TX_KEEP;               /* held, or pressed before the prompt could be read */
         if (key == OPCTL_KEY_REFUSE)
             return refuse(c, l, now);

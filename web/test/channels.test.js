@@ -28,6 +28,28 @@ test('one range read fills every channel with every field', async () => {
   assert.equal(r.info.power_dw.length, 4);
 });
 
+// The frame of one channel lost on the way, n times.
+function lose(radio, index, n) {
+  const chan = radio.chan.bind(radio), reply = radio.reply.bind(radio);
+  let left = n, now = -1;
+  radio.chan = i => { now = i; return chan(i); };
+  radio.reply = (type, seq, f) => (type === O.T.CHAN && now === index && left > 0 && left-- ? undefined : reply(type, seq, f));
+}
+
+test('a channel lost on the way is asked for again, never shown empty', async () => {
+  const { radio, s } = await connected();
+  const whole = await C.readAll(s);
+  assert.ok(C.inUse(whole.chans[1]));
+  for (const n of [1, 2]) {
+    lose(radio, 1, n);
+    assert.deepEqual((await C.readAll(s)).chans, whole.chans);
+  }
+  lose(radio, 1, 3);
+  await assert.rejects(C.readAll(s), /Channel 1 did not arrive from the radio/);
+  assert.deepEqual((await C.readAll(s)).chans, whole.chans);
+  assert.deepEqual((await C.readRange(s, 1, 2)).map(c => c.index), [1, 2]);
+});
+
 test('a bulk edit writes back only the channels that changed', async () => {
   const { radio, s } = await connected();
   const r = await C.readAll(s);

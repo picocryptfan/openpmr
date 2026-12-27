@@ -61,9 +61,16 @@ Each line is built unless it says otherwise.
 - Settings: Read settings shows the radio's own list, with the same refusals. CW keyer, Clear tuner memory, Firmware update and Track satellite have a link to the app's own page in place of Run, and Reset store is on the radio only. A row marked "does nothing yet" is kept by the radio, but nothing uses it yet. Back up and Restore. The watt protection has no off in the app either.
 - Update the radio, with a backup first ([chapter 2](02-install-update-back.md)). Works (seen on a radio, 6 and 7 Dec 2026).
 - Channels: read the radio's channels, edit one, move one, export CSV and import one. Memories read and edit.
+- Channels by region, on the Channels page: every known channel plan, ready to add ([all the lists and their sources](../world-channels.md)). Built, tested in the demo, not tried on a radio.
+  1. Press Read channels, then Channels by region.
+  2. Pick where you will use the radio. The radio's own Region setting picks the first guess. You see that region's lists, then the ones used everywhere: CB, walkie-talkies, marine, weather and time, ham radio, aviation. By type shows every list in the world instead.
+  3. Tick what you want: a region, a type, a list, or one channel (press a list's number of channels to open it). A region starts with its lists ticked. Lists for digital radios only, lists no longer in use, and lists with a channel no second source confirms start unticked. Find looks for a name or a frequency in MHz, and while it holds something a tick covers only the channels it found.
+  4. The foot shows how many empty places the ticks need, and how many the radio has. Press Add to empty places, check the list, then Write to the radio. Writing needs control.
+  - Your own channels are never written over. A channel the radio has already is not added twice, one outside its range is left out, and when the places run out the rest are listed as left out. Data channels, such as marine 70, are set to be skipped in a scan.
 - CW: the decoder's text, a send box with message buttons, and the Koch trainer, which needs no radio. Sending needs control.
 - FT8 and FT4: a dashboard after WSJT-X's main window: the radio line, Band activity, RX frequency, an audio waterfall, and a Send box with Tx1 to Tx6, Next and Now, Auto sequence and Enable TX (standard and nonstandard messages, no free text from the page). A tap on a decode fills in the DX, the messages and the RX offset, and sends nothing, with Auto sequence on or off: Enable TX or a Now sends. The page never sends on its own. <!-- TX -->
 - JS8: a dashboard with the stations heard and their status colours, traffic by group and #tag, the band's frames, a send box with heartbeat, CQ, SNR?, check-in, SITREP and position lines, and an audio waterfall. Words the radio shows as "?" read whole here, if the app was connected when the message came in; the Inbox tab shows the radio's own text. A message with a lost frame has Ask again (AGN?): it fills in the call and AGN?, and Send sends it. Automatic replies are off until you turn them on. The radio sends none while the app has no control. From test.14 they go off when you give control back, the radio takes it, or the link closes. With test.13's firmware they are on again when control comes back, so switch them off there when you are done. <!-- TX -->
+- WSPR: starts and stops the beacons the radio sends by itself ([below](#wspr-beacons-from-the-app)).
 - Text modes: RTTY, PSK, Olivia, Contestia, NBEMS, NavTex, DSC, Hell and APRS on one page, with a switch for the mode, the text with the newest at the foot, a send line with macros (they fill the line; you press Send), and the APRS station list.
 - SSTV pictures and weather fax views.
 - NBEMS forms: ICS-213, radiogram and plain-text forms in flmsg's file format, sent through the radio's PSK sender. Not yet tried against flmsg itself. <!-- TX -->
@@ -83,7 +90,7 @@ After an update, the app can show one "did not answer HELLO" line before it conn
 
 Keys in the web page: Space held transmits; the up and down arrows tune one step; left and right make the step smaller or larger; M and F pick the next mode and filter; G types a frequency (7.074 is MHz, 7074 is kHz); C asks for control; Esc stops whatever is sending, from any box. Space keys only while no button, key, link or box has focus. <!-- TX -->
 
-The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. Olivia, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
+The transmit button names what is sending and is its one stop: Space or Enter on it only stops, and never keys. The page shows "Stopped" only when the radio confirms the stop; when it doesn't within 3 s, the page says the stop was not confirmed. Olivia, Hell, RTTY and PSK stay on the button until the radio stops keying their text. The CW stop clears the radio's keyer with or without control. <!-- TX -->
 
 From test.14, when something this page didn't start has the radio transmitting, the button says "Keyed elsewhere. Stop". Its Stop ends an A-CALL slot, an APRS packet, VOX, and text another program or link is sending. In A-CALL's pause between two calls the button says "Hold to transmit": press Esc to end it. With VOX on, a Stop while the radio transmits, or just after VOX sent, locks VOX until you turn it off and on again. A Stop can't end the radio's own PTT or a CW beacon that wasn't started from the app. If the radio stays keyed, the page says "Still keyed: stop it at the radio": stop it there. <!-- TX -->
 
@@ -92,6 +99,21 @@ From test.14, a Stop that ends or cancels something, by the button or Esc, also 
 Gap: which pages were checked on a real radio, beyond connecting, control, settings read and the update, is not in the sources.
 
 <!-- source: web/README.md, web/index.html, docs/tester-guide.md, docs/public/release-notes-test11.md, README.md -->
+
+## WSPR beacons from the app
+
+<!-- TX -->
+Digital, WSPR. The radio sends the beacon; the app sets it up, starts it and shows what it does. Tested against the app's demo radio, not on a radio. [Chapter 7](07-modes-and-apps.md#wspr-beacons) says what a beacon is and what ends one.
+
+1. Pick a band. The radio goes to WSPR mode on that band's WSPR frequency.
+2. Press Set clock, unless the radio takes its time from GPS.
+3. Save your call sign and grid, if the radio doesn't have them. FT8, FT4 and JS8 use the same ones.
+4. Pick the power (0.2 to 5 W), how often (one slot in 2, 3, 5 or 10) and for how long (1 to 24 hours).
+5. Press Start beacons, or Send one for a single beacon. The app asks once, with the most power it sends, the frequency and the time, and the radio starts when you press the button that says so. Cancel or Esc starts nothing. If the frequency changed while the question was open, nothing starts and the app says so.
+
+The box at the top says what the radio does: waiting, with the time to the next beacon; sending, with the time left; or off, with why it stopped. Under it are the last beacon's watts and SWR by the radio's own meter. While a beacon can't start, the line under the buttons says why: TX lock is on, the clock is not set, or the app has no control, for example.
+
+Stop, the red button in the bar or Esc ends it at once. An app that only listens can stop a beacon too, but not start one. A beacon started from the app also ends when the app closes, loads its page again, loses the link or gives control back. The app never starts it again by itself: after a reconnect, press Start beacons. With older or receive-only firmware the view says that the radio can't do it.
 
 ## Safety in the page
 

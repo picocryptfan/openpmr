@@ -39,7 +39,7 @@ static void cb(void *u, uint32_t col, const uint8_t *px)
     for (int i = 0; i < HELL_ROWS && ngot < MAXP; i++) got[ngot++] = px[i];
 }
 
-static const char text[] = "CQ CQ DE VE1PMR VE1PMR 73 / TEST 0123456789 ?";
+static const char *text = "CQ CQ DE VE1PMR VE1PMR 73 / TEST 0123456789 ?";
 
 /* characters right of the text, sent at rate, received with slant, at an SNR in 3 kHz */
 static int loop(float rate, int32_t slant, float snr)
@@ -117,6 +117,26 @@ int main(void)
     int r0 = loop(1.01f, 0, 99.0f);
     CHECK(r0 < len, "1 %% fast, no slant setting: %d/%d (should slant)", r0, len);
     printf("hell: 1 %% fast, no slant setting: %d/%d characters stay upright\n", r0, len);
+    text = "73 \"#$%&;<>@* VE1PMR 73 *@><;&%$#\"";            /* the signs, in the decoder's picture */
+    len = (int)strlen(text);
+    r = loop(1.0f, 0, 99.0f);
+    CHECK(r == len, "the signs, clean: %d/%d", r, len);
+    r = loop(1.0f, 0, 6.0f);
+    CHECK(r == len, "the signs, 6 dB: %d/%d", r, len);
+    for (char p = ' '; p <= 'Z'; p++)                       /* no two alike, only the space blank */
+        for (char q = (char)(p + 1); q <= 'Z'; q++) {
+            hell_glyph(p, a); hell_glyph(q, b);
+            CHECK(memcmp(a, b, sizeof a) != 0, "'%c' and '%c' are drawn alike", p, q);
+        }
+    static const struct { const char *in, *out; } tx8[] = {
+        { "abc 73", "abc 73" }, { "\xC3\xA9t\xC3\xA9", "EtE" }, { "e\xCC\x81", "e" }, { "\xC3\x98\xC5\x81\xC4\x91", "OLD" }, { "\xE1\xBA\xBF\xE1\xBB\xB9", "EY" },
+        { "a\xE2\x82\xAC" "b", "a b" }, { "a\xF0\x9F\x98\x80" "b", "a b" }, { "\xC3\x86\xC3\x9F", "  " }, { "a\r\nb\x7F", "a  b " },
+        { "a\xC3", "a " }, { "\xE2\x82" "A", "  A" }, { "\xA9\xFF" "A", "  A" } };
+    for (unsigned i = 0; i < sizeof tx8 / sizeof *tx8; i++) {
+        char o[16] = { 0 };
+        const size_t n8 = strlen(tx8[i].in), k = hell_text(o, (const uint8_t *)tx8[i].in, n8);
+        CHECK(k == strlen(tx8[i].out) && !strcmp(o, tx8[i].out) && hell_text(NULL, (const uint8_t *)tx8[i].in, n8) == k, "text %u: \"%s\"", i, o);
+    }
     printf("hell: %s\n", fails ? "FAILED" : "all passed");
     return fails != 0;
 }

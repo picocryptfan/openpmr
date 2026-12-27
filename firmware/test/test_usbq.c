@@ -67,8 +67,11 @@ static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n) { (void)p
 static void streams_off(void) {}
 static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
+static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
+static int gone_n, gone_port;               /* the update question the port asked for: what it does is test_fwupdate_glue */
+static void Pmr171Update_LinkGone(int port) { gone_n++; gone_port = port; }
 static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }
 /* usb_pass, link_closed and Pmr171Oproto_UsbLines (review-264d M1); the RTS rule's claim as rts.hello */
 static bool op_dtr, was_connected, cat_ptt_active;
@@ -194,7 +197,7 @@ static void fresh(void)
     cap_on = hold_on = false;
     rts.hello = false;
     pmr_open = false;
-    byes = hellos = kiss_n = closes = tx_offs = tx_ons = 0;
+    gone_n = byes = hellos = kiss_n = closes = tx_offs = tx_ons = 0;
     drv = ptt_req = false;
     op_lines = ports[0].ctl.lines = 0;
     op_dtr = true;
@@ -448,6 +451,7 @@ static void r2_held(uint32_t t0, const char *at)
     CHECK(byes == 1 && Q.byed && Q.open && ft_op_n == 0, "%s R2: the BYE at the cap taken, the rest waits", at);
     rts.hello = false;                      /* DTR fell: rtsrule_lines, then link_closed */
     port_closed(&ports[0], 0);
+    CHECK(gone_n == 1 && gone_port == 0, "%s R2: port_closed tells the update question its port went", at);
     CHECK(Q.byed && closes == 1, "%s R2: port_closed leaves the claim's queue ended", at);
     cap_on = hold_on = false;               /* the next pass */
     pass(t += 3);

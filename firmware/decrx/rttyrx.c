@@ -29,6 +29,18 @@
  * second where the squelch has only just opened or is about to shut */
 #define REST_MAX 128u
 #define REST_CLEAR 64u
+/* is it RTTY at all? Two tones that something else keys open the squelch too: carriers, other modes, crashes. Only a station's
+ * tones change where a character's bits do, so each character is laid beside what a clean one looks like all through, its edges
+ * too: the mean square of what is left is about 0.03 clean, 0.25 at the weakest that is read, 0.45 of anything else. What it is
+ * under PROOF_FIT (less for a clear signal, whose edges are clear too: morse and other keying are not that near) is summed, half for a character with one edge up and one down, which a slow tone makes too. Characters wait
+ * until the sum is PROOF, and those since it was last nothing are printed then; back at nothing, it is no station */
+#define PROOF_FIT 0.32f
+#define PROOF_CLEAR 3.5f                /* from this ratio of the tones' averages on, */
+#define PROOF_STEP 0.18f                /* so much less of it for each 1 more, */
+#define PROOF_LEAST 0.38f               /* down to this share */
+#define PROOF 0.25f                     /* one clean letter alone is through */
+#define PROOF_MOST 1.5f
+#define PROOF_GAP 250u                  /* bits without a character (5 s) after which it is asked again */
 #define ATC_LEAST 0.3f                  /* a tone's level is taken as this share of the other's at the least */
 
 /* ITA2 by code, the first bit sent lowest; figures as US teleprinters print them */
@@ -102,11 +114,40 @@ static uint32_t best_end(const struct rttyrx *d, uint32_t n)
 #define HOW_OPEN 0x40u                  /* the squelch was open */
 #define HOW_CLEAR 0x80u                 /* its seven bits are clear by themselves: the weaker tone little beside the stronger */
 #define HOW_WAITS 0x80u
+/* the character that ends on tick p, asked that: true when it belongs to a station */
+static bool station(struct rttyrx *d, uint32_t p, uint8_t code)
+{
+    const uint32_t from = p - d->tbit / 2u - d->at[7]; const float step = 1.0f / (float)d->tbit; float left = 0.0f;
+    if (p - d->last > PROOF_GAP * d->tbit) { d->proof = 0.0f; d->proven = false; d->wn = 0; }
+    d->last = p;
+    if (d->n - from >= RTTYRX_TRACE) return d->proven;            /* too long ago to ask */
+    float was = 1.0f;                                             /* the mark before it, then its start bit, its five bits and its stop bit */
+    for (unsigned b = 0; b < 7u; b++) {
+        const float is = b == 6u || (b && (code >> (b - 1u) & 1u)) ? 1.0f : -1.0f;
+        for (unsigned j = 0; j < d->tbit; j++) {
+            const float x = (1.0f / 127.0f) * (float)d->u[(from + b * d->tbit + j) % RTTYRX_TRACE] - (was + (is - was) * step * (float)j);
+            left += x * x;
+        }
+        was = is;
+    }
+    const uint8_t low = (uint8_t)(~code & 0x1Fu);
+    const float share = fmaxf(PROOF_LEAST, fminf(1.0f, 1.0f - PROOF_STEP * (d->hav / (d->lav + 1e-30f) - PROOF_CLEAR)));
+    d->proof += (low & (low + 1u) ? 1.0f : 0.5f) * (PROOF_FIT - left * step * (1.0f / 7.0f) / share);   /* key: proof */
+    if (d->proof <= 0.0f) { d->proof = 0.0f; d->proven = false; d->wn = 0; }
+    else if (d->proof >= PROOF) d->proven = true;
+    d->proof = fminf(d->proof, PROOF_MOST);
+    return d->proven;
+}
+static void hold(struct rttyrx *d, uint8_t c)
+{
+    if (d->wn == RTTYRX_WAIT) { memmove(d->wait, d->wait + 1, RTTYRX_WAIT - 1u); d->wn--; }
+    d->wait[d->wn++] = c;
+}
 static void release(struct rttyrx *d) { for (unsigned i = 0; i < d->wn; i++) character(d, d->wait[i]); d->wn = 0; }
 /* back along the path that ends on tick p, and out with the characters up to tick old */
 static void print(struct rttyrx *d, uint32_t p, uint32_t old)
 {
-    const uint32_t n = d->n; uint8_t out[8]; unsigned k = 0;
+    const uint32_t n = d->n; uint8_t out[8]; uint32_t at[8]; unsigned k = 0;
     while ((int32_t)(p - d->done) > 0 && n - p < RTTYRX_TRACE - 1u) {
         const uint8_t w = d->how[p % RTTYRX_TRACE];
         if (!(w & HOW_CHAR)) {              /* a mark: the longest run of the walk, so a loop of its own */
@@ -118,21 +159,22 @@ static void print(struct rttyrx *d, uint32_t p, uint32_t old)
         const int32_t past = (int32_t)(p - d->end);
         const bool near = d->over && past < (int32_t)(END_NEAR * d->tbit);
         if (p <= old && k < sizeof out && (int32_t)(p - d->at[7] + d->tbit - d->from) >= 0 && ((then && (d->sq || d->over)) || ((then || d->sq || near) && (w & HOW_CLEAR))))
-            out[k++] = (uint8_t)((w & 0x1Fu) | (d->over && past >= (int32_t)(END_BITS * d->tbit) && !(near && (w & HOW_CLEAR)) ? HOW_WAITS : 0u));
+            at[k] = p, out[k++] = (uint8_t)((w & 0x1Fu) | (d->over && past >= (int32_t)(END_BITS * d->tbit) && !(near && (w & HOW_CLEAR)) ? HOW_WAITS : 0u));
         p -= d->at[7];
     }
     /* one that may be noise's waits; a clear one brings out those before it, or it would come out of order */
     while (k) {
         const uint8_t c = out[--k];
-        if (!(c & HOW_WAITS)) release(d);
-        if (!(c & HOW_WAITS)) character(d, c);
-        else if (d->wn < RTTYRX_WAIT) d->wait[d->wn++] = c & 0x1Fu;
+        if (c & HOW_WAITS) { if (d->wn < RTTYRX_WAIT) d->wait[d->wn++] = c & 0x1Fu; }
+        else if (station(d, at[k], c)) { release(d); character(d, c); }
+        else if (d->proof > 0.0f) hold(d, c);
     }
     if ((int32_t)(old - d->done) > 0) d->done = old;              /* a flush has printed further than this already */
 }
-static void tick(struct rttyrx *d, float v, float rest)
+static void tick(struct rttyrx *d, float v, float u, float rest)
 {
     const uint32_t n = d->n++;
+    d->u[n % RTTYRX_TRACE] = (int8_t)(127.0f * u);
     d->v[n % RTTYRX_RING] = v; d->rest[n % RTTYRX_RING] = (uint8_t)(255.0f * rest);
     /* the bit in the middle of whose sum this tick lies ended half a bit ago: the score runs that far behind */
     const float mark = S(1) + V(0);
@@ -169,8 +211,9 @@ static void ended(struct rttyrx *d, float hi, float lo)
             if (d->r0 > GAP_AFTER && d->way0 < GAP_LEVEL * (float)(d->back0 - d->zone)) {
                 print(d, best_end(d, d->n - 1u), d->end + END_BITS * d->tbit); d->wn = 0; d->from = d->back0;
             }
-            release(d); d->over = d->doubt = false; d->sq = true; d->gone = 0.0f; d->end = d->n; d->hav = fmaxf(d->hav, SQ_OPEN * d->lav); }
-        else if (d->n - d->end > BACK_WAIT * d->tbit) { d->doubt = false; d->wn = 0; d->sq = false; d->hav = fminf(d->hav, END_AGAIN * d->lav);
+            if (d->proven) release(d);
+            d->over = d->doubt = false; d->sq = true; d->gone = 0.0f; d->end = d->n; d->hav = fmaxf(d->hav, SQ_OPEN * d->lav); }
+        else if (d->n - d->end > BACK_WAIT * d->tbit) { d->doubt = d->proven = false; d->proof = 0.0f; d->wn = 0; d->sq = false; d->hav = fminf(d->hav, END_AGAIN * d->lav);
             for (uint32_t p = d->n - RTTYRX_TRACE + 1u; p != d->n; p++) d->how[p % RTTYRX_TRACE] &= (uint8_t)~(HOW_OPEN | HOW_CLEAR); }
         return;
     }
@@ -191,10 +234,10 @@ void rttyrx_flush(struct rttyrx *d)
 }
 
 /* what still waits is dropped: another frequency, or a pause */
-void rttyrx_drop(struct rttyrx *d) { d->wn = 0; d->done = d->n; }
+void rttyrx_drop(struct rttyrx *d) { d->wn = 0; d->done = d->n; d->proof = 0.0f; d->proven = false; }
 
 /* the dial has moved: what is in doubt is dropped; a station being read is read on */
-void rttyrx_moved(struct rttyrx *d) { if (d->over) d->wn = 0; }
+void rttyrx_moved(struct rttyrx *d) { if (d->over) d->wn = 0; d->proof = fminf(d->proof, PROOF); }
 
 void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
 {
@@ -219,7 +262,7 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
         if (++d->bp >= d->tbit) { d->bp = 0; for (unsigned e = 0; e < 4u; e++) { d->sum[e] = d->fresh[e]; d->fresh[e] = 0.0f; } }
         float m = sqrtf(d->sum[0] * d->sum[0] + d->sum[1] * d->sum[1]), sp = sqrtf(d->sum[2] * d->sum[2] + d->sum[3] * d->sum[3]);
         if (d->cfg.reverse) { const float t = m; m = sp; sp = t; }   /* key: reverse */
-        if (d->n < d->tbit) { tick(d, 0.0f, 1.0f); continue; }          /* the first bit: the sums are still filling */
+        if (d->n < d->tbit) { tick(d, 0.0f, 0.0f, 1.0f); continue; }          /* the first bit: the sums are still filling */
         if (d->nf <= 0.0f) d->nf = fminf(m, sp) + 1e-30f;
         /* each tone's level: up at once, down over about two characters; the floor from the tone that is off */
         const float dk = 1.0f / (16.0f * (float)d->tbit);
@@ -234,7 +277,8 @@ void rttyrx_feed(struct rttyrx *d, const float *x, size_t n)
         ended(d, fmaxf(m, sp), fminf(m, sp));
         /* each tone against its own level, so a fade of one tone moves no threshold */
         const float f = 2.0f * d->nf + 1e-30f;                    /* a tone with nothing on it is not blown up to the other's level */
-        tick(d, m / fmaxf(d->mpk, fmaxf(f, ATC_LEAST * d->spk)) - sp / fmaxf(d->spk, fmaxf(f, ATC_LEAST * d->mpk)), fminf(m, sp) / (fmaxf(m, sp) + 1e-30f));   /* key: atc */
+        const float mk = m / fmaxf(d->mpk, fmaxf(f, ATC_LEAST * d->spk)), sk = sp / fmaxf(d->spk, fmaxf(f, ATC_LEAST * d->mpk));   /* key: atc */
+        tick(d, mk - sk, (mk - sk) / (mk + sk + 1e-30f), fminf(m, sp) / (fmaxf(m, sp) + 1e-30f));
     }
 }
 

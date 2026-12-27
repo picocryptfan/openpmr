@@ -2,6 +2,7 @@
 #include <string.h>
 #include "decrx.h"
 #include "pktrx.h"
+#include "bank2.h"   /* BANK2_CODE: decrx_feed, called by Pmr171Dec_Tick in the main loop only */
 
 void decrx_ring_init(struct decrx_ring *r) { r->head = r->tail = 0; r->overruns = 0; }
 
@@ -185,7 +186,7 @@ bool decrx_open_wefax(struct decrx *d, uint32_t tap_rate, struct wefax_rx *rx, u
     return wefax_rx_init(rx, (float)d->fs, lpm, width, row, user);
 }
 
-void decrx_feed(struct decrx *d, const float *x, size_t n)
+BANK2_CODE void decrx_feed(struct decrx *d, const float *x, size_t n)
 {
     float a[128], b[64];
     while (n) {

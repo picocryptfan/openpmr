@@ -1707,6 +1707,141 @@ static void t_copy_cap(void)
     wipe();
 }
 
+/* later-store: a store a later version wrote, read by this one (chs2.h, what every 1.x keeps). Its entries by hand */
+static void lt_entry(uint8_t type, uint16_t a, const uint8_t *data, unsigned size, unsigned words)
+{
+    uint8_t e[5 * 32];
+    memset(e, 0, sizeof e);
+    e[0] = 0xA5; e[1] = type; e[2] = (uint8_t)a; e[3] = (uint8_t)(a >> 8);
+    memcpy(e + 4, data, size);
+    const uint32_t n = words * 32u, c = chanstore_crc32(e, n - 4u);
+    for (unsigned k = 0; k < 4; k++) e[n - 4u + k] = (uint8_t)(c >> (8 * k));
+    for (unsigned k = 0; k < words; k++) CHECK(f_prog(NULL, st.sector[st.active], (st.next + k) * 32u, e + 32u * k) == 0);
+    st.next = (uint16_t)(st.next + words);
+}
+static void lt_sets(unsigned n, const uint16_t *pairs)
+{
+    uint8_t d[4u * CHS2_SET_PAIRS];
+    for (unsigned i = 0; i < 2u * n; i++) { d[2 * i] = (uint8_t)pairs[i]; d[2 * i + 1] = (uint8_t)(pairs[i] >> 8); }
+    lt_entry(4, (uint16_t)n, d, 4u * n, 1);
+}
+static void lt_head(int i, unsigned lay, unsigned ids, unsigned more)     /* that copy's header as a later version would write it */
+{
+    uint8_t *h = fl[i];
+    if (lay) h[14] = (uint8_t)lay;
+    if (ids) { h[22] = (uint8_t)ids; h[23] = (uint8_t)(ids >> 8); }
+    h[16] = (uint8_t)(h[16] + more);
+    const uint32_t c = chanstore_crc32(h, 28);
+    for (unsigned k = 0; k < 4; k++) h[28 + k] = (uint8_t)(c >> (8 * k));
+}
+static uint16_t lt_val(uint16_t id) { return (uint16_t)(id * 31u + 7u); }
+static void lt_fresh(int copies)          /* every id under CHS2_SETTINGS but the last saved, a key and two channels */
+{
+    uint8_t k[CHS2_KEY_SIZE], r[REC], x[CHANSTORE_EXT_SIZE];
+    static const struct chs2_v1 none = { 0 };
+    wipe();
+    boot();
+    CHECK(chs2_migrate(&st, &none, true) == CHS_OK);
+    for (uint16_t id = 0; id < CHS2_SETTINGS - 1u; id++) { const uint16_t v = lt_val(id); CHECK(chs2_set_put(&st, &id, &v, 1, true) == CHS_OK); }
+    key_of(k, 2, 1);
+    CHECK(chs2_key_put(&st, 2, k, true) == CHS_OK);
+    for (uint16_t c = 0; c < NCH; c += NCH - 1u) {
+        rec_of(r, c, 1); ext_of(x, c, 1);
+        CHECK(chs2_put(&st, c, r, true) == CHS_OK && chs2_put_ext(&st, c, x, true) == CHS_OK);
+    }
+    if (copies > 1) CHECK(chs2_turn(&st, true) == CHS_OK);
+}
+/* all of lt_fresh read back, id 5 as v5, and a save taken */
+static void lt_whole(uint16_t v5, unsigned lost)
+{
+    uint8_t k[CHS2_KEY_SIZE], r[REC], x[CHANSTORE_EXT_SIZE], got[CHS2_KEY_SIZE];
+    uint16_t v = 0;
+    unsigned wrong = 0;
+    for (int round = 0; round < 2; round++) {                             /* as opened, and again after this version's own copy */
+        boot();
+        CHECK(chs2_in_use(&st) && !chs2_readonly(&st) && !chs2_damaged(&st) && chs2_lost(&st) == (round ? 0u : lost));
+        for (uint16_t id = 0; id < CHS2_SETTINGS - 1u; id++) wrong += !chs2_set_get(&st, id, &v) || v != (id == 5u ? v5 : lt_val(id));
+        CHECK(wrong == 0 && !chs2_set_get(&st, CHS2_SETTINGS - 1u, &v) && !chs2_set_get(&st, CHS2_SETTINGS, &v));
+        for (uint8_t s = 0; s < CHS2_KEYS; s++) CHECK(chs2_key_get(&st, s, got) == (s == 2));
+        key_of(k, 2, 1);
+        CHECK(chs2_key_get(&st, 2, got) == 1 && !memcmp(got, k, sizeof k));
+        for (uint16_t c = 0; c < NCH; c++) {
+            const uint8_t *p = chs2_get(&st, c);
+            const bool want = c == 0 || c == NCH - 1u;
+            rec_of(r, c, 1); ext_of(x, c, 1);
+            wrong += (p != NULL) != want || chs2_get_ext(&st, c, got) != want || (want && (memcmp(p, r, REC) || memcmp(got, x, sizeof x)));
+        }
+        CHECK(wrong == 0);
+        const uint16_t id = 5, v0 = 1234;
+        CHECK(chs2_set_put(&st, &id, &v0, 1, true) == CHS_OK && chs2_set_put(&st, &id, &v5, 1, true) == CHS_OK);
+        if (!round) CHECK(chs2_turn(&st, true) == CHS_OK);
+    }
+}
+static void lt_closed(bool older)         /* read only: the older copy's settings, or none; a save refused, nothing written */
+{
+    static uint8_t was[2][SEC];
+    uint16_t v = 0;
+    const uint16_t id = 5, nv = 66;
+    memcpy(was, fl, sizeof fl);
+    boot();
+    CHECK(chs2_readonly(&st) && !chs2_damaged(&st) && chs2_in_use(&st) == older);
+    CHECK(chs2_set_get(&st, 5, &v) == older && (!older || v == lt_val(5)));
+    CHECK(chs2_set_put(&st, &id, &nv, 1, true) != CHS_OK && !chs2_service(&st, true) && !memcmp(was, fl, sizeof fl));
+}
+static void t_later(void)
+{
+    static const uint16_t hi[] = { 1024, 1, 1500, 2, 5, 77 }, top[] = { 0xFFFF, 9 }, five[] = { 5, 77 };
+    uint8_t k[CHS2_KEY_SIZE], r[REC + CHANSTORE_EXT_SIZE], x[CHANSTORE_EXT_SIZE];
+    key_of(k, 1, 9); rec_of(r, 3, 9); ext_of(x, 3, 9);
+    memcpy(r + REC, x, sizeof x);
+    /* ids past this version's, beside one of its own and alone */
+    lt_fresh(1); lt_sets(3, hi); lt_sets(1, top); lt_whole(77, 0);
+    /* keys past slot 4: the first one past it, and one far off */
+    lt_fresh(1); lt_entry(3, CHS2_KEYS, k, sizeof k, 2); lt_entry(3, 0x0109, k, sizeof k, 2); lt_sets(1, five); lt_whole(77, 0);
+    /* channels past the model's: a record, an ext, both, both with an inline ext */
+    for (int far = 0; far < 2; far++) {
+        const uint16_t c = far ? CHANSTORE_MAX_CHANNELS + 3u : NCH;
+        lt_fresh(1); lt_entry(1, c, r, REC, 4); lt_sets(1, five); lt_whole(77, 0);
+        lt_fresh(1); lt_entry(2, c, x, sizeof x, 1); lt_sets(1, five); lt_whole(77, 0);
+        lt_fresh(1); lt_entry(5, c, r, REC + sizeof x, 5); lt_sets(1, five); lt_whole(77, 0);
+        lt_fresh(1); lt_entry(6, c, r, REC + CHANSTORE_EXT_INLINE, 4); lt_sets(1, five); lt_whole(77, 0);
+    }
+    /* an entry of an unknown type: no note while it is the last, a lost save once a good one follows */
+    lt_fresh(1); lt_entry(9, 1, k, 4, 1); lt_whole(lt_val(5), 0);
+    lt_fresh(1); lt_entry(9, 1, k, 4, 1); lt_sets(1, five); lt_whole(77, 1);
+    /* another header: a count of ids, a layout */
+    for (int only = 0; only < 2; only++)
+        for (int lay = 0; lay < 2; lay++) {
+            lt_fresh(only ? 1 : 2);
+            if (only && fl[1 - st.active][0] != 0xFF) memset(fl[1 - st.active], 0xFF, SEC);
+            lt_head(st.active, lay ? 0x84u : 0u, lay ? 0u : 2u * CHS2_SETTINGS, 0);
+            lt_closed(!only);
+        }
+    lt_fresh(2); lt_head(0, 0x84, 0, 0); lt_head(1, 0x84, 0, 0); lt_closed(false);
+    /* a base one word longer: damaged, TX off, nothing used and nothing written */
+    lt_fresh(2); lt_head(st.active, 0, 0, 1);
+    boot();
+    CHECK(chs2_damaged(&st) && chs2_readonly(&st) && !chs2_in_use(&st));
+    /* header byte 15, always 0 here, is not looked at */
+    lt_fresh(2); fl[st.active][15] = 1; lt_head(st.active, 0, 0, 0); lt_whole(lt_val(5), 0);
+    /* a later version's copy cut before its header, its pairs for higher ids already in: this one's own copy is used */
+    lt_fresh(2); lt_sets(1, top); lt_sets(1, five);
+    {
+        const int a = st.active;
+        const uint32_t g = 1u + fl[a][16] + 256u * fl[a][17];
+        memset(fl[a], 0xFF, 32);                                          /* no header yet, */
+        memmove(fl[a] + g * 32u, fl[a] + (g + 1u) * 32u, 2u * 32u);       /* and no generation word, which follows it */
+        memset(fl[a] + (g + 2u) * 32u, 0xFF, 32);
+        lt_whole(lt_val(5), 0);
+    }
+    /* cut inside the header's own word */
+    lt_fresh(2); lt_sets(1, top);
+    memset(fl[st.active] + 16, 0xFF, 16);
+    boot();
+    CHECK(chs2_damaged(&st) && !chs2_in_use(&st));
+    wipe();
+}
+
 static void fix62(void)
 {
     t_lost_name();
@@ -1753,6 +1888,12 @@ int main(int argc, char **argv)
         printf("chs2 next7: %d checks, %d failed\n", checks, fails);
         return fails != 0;
     }
+    if (argc > 1 && strcmp(argv[1], "later") == 0) {     /* later-store's cases alone */
+        t_later();
+        CHECK(outside == 0);
+        printf("chs2 later: %d checks, %d failed\n", checks, fails);
+        return fails != 0;
+    }
     if (argc > 1 && strcmp(argv[1], "fix62") == 0) {     /* fix-6-2's cases alone */
         fix62();
         CHECK(outside == 0);
@@ -1781,6 +1922,7 @@ int main(int argc, char **argv)
     t_landed();
     t_gen_word_2();
     t_there();
+    t_later();
     CHECK(outside == 0);                 /* fix-6-2 6: no write or erase outside 12-13 in any case */
     printf("chs2: %d checks, %d failed\n", checks, fails);
     return fails != 0;

@@ -210,7 +210,7 @@ test('an action row the radio refuses over the link has no Run: a link to its vi
   const c = fs.readFileSync(path.join(__dirname, '../../firmware/menuwalk/menuwalk.c'), 'utf8');
   assert.match(c, /row != ST_R_CHAN_IMPORT && row != ST_R_CHAN_SETS && row != ST_R_PT_SAVE\) return MW_ERR_BAD/);
   const got = Object.fromEntries(rows.map(r => [r[4], st.controlOf({ item: r[0], kind: 5 })]));
-  assert.deepEqual(Object.keys(got).filter(k => got[k].kind === 'run').sort(), ['Import channels', 'Load channel sets', 'Save point']);
+  assert.deepEqual(Object.keys(got).filter(k => got[k].kind === 'run').sort(), ['Clear channel sets', 'Import channels', 'Save point']);
   assert.deepEqual(Object.keys(got).filter(k => got[k].kind === 'view').sort(), ['CW keyer', 'Clear tuner memory', 'Firmware update', 'Track satellite']);
   assert.deepEqual(got['Reset store'], { kind: 'none', note: 'on the radio only' });
   for (const k in got) if (got[k].kind === 'view') {

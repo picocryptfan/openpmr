@@ -80,26 +80,34 @@ unsigned js8c_to_at(const struct js8c *c, const struct js8c_in *in)
     return 0;                                /* not reached: extra() lists whoever it is */
 }
 
+uint8_t js8c_speed(const struct js8c *c, const struct js8c_in *in)
+{
+    if (!c->to[0]) return in->sub;
+    if (!strcmp(c->row.call, c->to)) return c->row.sub;
+    for (int i = 0; in->st && i < in->st->nact; i++) if (!strcmp(in->st->act[i].call, c->to)) return in->st->act[i].sub;
+    return in->sub;
+}
+
 /* ---- the audio offset ---- */
-static bool near_hz(const struct js8c_in *in, uint16_t hz, uint16_t h)
+static bool near_hz(const struct js8c_in *in, uint16_t hz, uint16_t h, uint8_t theirs)   /* h: a signal of that speed */
 {
     static const uint8_t WIDTH[4] = { 50, 80, 160, 25 };   /* the eight tones, Hz: Normal, Fast, Turbo, Slow */
-    return (unsigned)(h > hz ? h - hz : hz - h) < WIDTH[in->sub & 3u] + HZ_GAP;
+    return h > hz ? (unsigned)(h - hz) < WIDTH[in->sub & 3u] + HZ_GAP : (unsigned)(hz - h) < WIDTH[theirs & 3u] + HZ_GAP;
 }
 const char *js8c_near(const struct js8c_in *in, uint16_t hz)
 {
-    for (int i = 0; in->st && i < in->st->nact; i++) if (near_hz(in, hz, in->st->act[i].hz)) return in->st->act[i].call;
-    for (int i = 0; in->st && i < in->st->nhb; i++) if (near_hz(in, hz, in->st->hb[i].hz)) return in->st->hb[i].call;
-    for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz)) return "a station";
+    for (int i = 0; in->st && i < in->st->nact; i++) if (near_hz(in, hz, in->st->act[i].hz, in->st->act[i].sub)) return in->st->act[i].call;
+    for (int i = 0; in->st && i < in->st->nhb; i++) if (near_hz(in, hz, in->st->hb[i].hz, in->st->hb[i].sub)) return in->st->hb[i].call;
+    for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz, in->rx[i].sub)) return "a station";
     return NULL;
 }
 /* when someone was last heard where a message at hz would go: INT64_MIN nobody, INT64_MAX in the last slot */
 static int64_t heard_at(const struct js8c_in *in, uint16_t hz)
 {
     int64_t t = INT64_MIN;
-    for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz)) return INT64_MAX;
-    for (int i = 0; in->st && i < in->st->nact; i++) if (in->st->act[i].last_ms > t && near_hz(in, hz, in->st->act[i].hz)) t = in->st->act[i].last_ms;
-    for (int i = 0; in->st && i < in->st->nhb; i++) if (in->st->hb[i].last_ms > t && near_hz(in, hz, in->st->hb[i].hz)) t = in->st->hb[i].last_ms;
+    for (int i = 0; i < in->nrx; i++) if (near_hz(in, hz, in->rx[i].hz, in->rx[i].sub)) return INT64_MAX;
+    for (int i = 0; in->st && i < in->st->nact; i++) if (in->st->act[i].last_ms > t && near_hz(in, hz, in->st->act[i].hz, in->st->act[i].sub)) t = in->st->act[i].last_ms;
+    for (int i = 0; in->st && i < in->st->nhb; i++) if (in->st->hb[i].last_ms > t && near_hz(in, hz, in->st->hb[i].hz, in->st->hb[i].sub)) t = in->st->hb[i].last_ms;
     return t;
 }
 /* the offset nearest the middle where nobody was heard; a heartbeat's in JS8Call's heartbeat sub-channel, 500 to 1000 Hz,
@@ -291,6 +299,7 @@ void js8c_open(struct js8c *c, const struct js8c_in *in, const char *call, int8_
     snprintf(c->to, sizeof c->to, "%s", known ? call : "CQ");
     snprintf(c->row.call, sizeof c->row.call, "%s", known ? call : "");
     c->row.snr = snr;
+    c->row.sub = in->sub;
     own_hz(c, in);
     go(c, in, known && answers ? JS8C_READY : JS8C_TO);
 }

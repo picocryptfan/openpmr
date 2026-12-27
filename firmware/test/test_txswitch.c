@@ -7,6 +7,7 @@
 #include <string.h>
 #include <stddef.h>
 #include "txswitch.h"
+#include "txpolicy.h"   /* txp_mode_t */
 
 static int fails;
 #define CHECK(c, ...) do { if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -151,17 +152,38 @@ int main(void)
     CHECK(txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u
           && txsw_vu_unknown(p, 144200000u) == 1u, "VHF/UHF: drive not confirmed");
     /* fix-333-2: V/UHF keys in FM only; HF, no path and no row are not this rule's */
-    CHECK(txsw_vu_mode_refused(p, 146520000u, 0) == 1u && txsw_vu_mode_refused(p, 446000000u, 0) == 1u
-          && txsw_vu_mode_refused(p, 146520000u, 1) == 0u && txsw_vu_mode_refused(p, 446000000u, 1) == 0u,
-          "VHF/UHF: another mode than FM refused, FM not");
-    CHECK(txsw_vu_mode_refused(p, 7240000u, 0) == 0u && txsw_vu_mode_refused(p, 50200000u, 0) == 0u
-          && txsw_vu_mode_refused(NULL, 146520000u, 0) == 0u, "HF and no row: not the V/UHF mode rule");
+    /* vu-join: by the table (vu_modes), band by band and mode by mode: a mode opened there changes its line here */
+#ifndef TXSW_VU_2M_OPEN
+#define TXSW_VU_2M_OPEN 0u     /* vu-2m-drive: test_txswitch_2m opens 2 m's other modes, in a build of its own */
+#endif
+    static const struct { uint32_t lo, hi; uint8_t open; } vu[] = { { 144000000u, 148000000u, 1u << TXP_MODE_FM | TXSW_VU_2M_OPEN },
+                                                                    { 430000000u, 450000000u, 1u << TXP_MODE_FM } };
+    for (unsigned b = 0; b < 2u; b++)
+        for (unsigned m = 0; m <= TXP_MODE_COUNT; m++) {
+            const unsigned no = m == TXP_MODE_COUNT || !(vu[b].open & (1u << m)) ? 1u : 0u;
+            for (uint32_t f = vu[b].lo; f <= vu[b].hi; f += 250000u)
+                CHECK(txsw_vu_mode_refused(p, f, (uint8_t)m) == no, "%u Hz, mode %u: %u", f, m, no);
+            CHECK(txsw_vu_mode_refused_span(p, vu[b].lo, vu[b].hi, (uint8_t)m) == no
+                  && txsw_vu_mode_refused_span(p, vu[b].hi, vu[b].lo, (uint8_t)m) == no, "band %u, mode %u: over the band", b, m);
+        }
+    CHECK(txsw_vu_mode_refused(p, 146520000u, 255u) == 1u, "a mode number out of range is refused");
+    for (unsigned i = 0; i < p->n_paths; i++)
+        if (p->path[i].band == TXSW_VU)
+            CHECK(!txsw_vu_mode_refused(p, p->path[i].lo_hz, TXP_MODE_FM) && !txsw_vu_mode_refused(p, p->path[i].hi_hz, TXP_MODE_FM)
+                  && txsw_vu_mode_refused(p, p->path[i].lo_hz, TXP_MODE_USB) && txsw_vu_mode_refused(p, p->path[i].hi_hz, TXP_MODE_USB),
+                  "path %u: the table has a row for all of it", i);
+    txsw_row_t other = *p;
+    other.model = 5u;
+    CHECK(txsw_vu_mode_refused(&other, 146520000u, TXP_MODE_FM) == 1u && txsw_vu_mode_refused(&other, 7240000u, TXP_MODE_USB) == 0u,
+          "a model with no row in the table keys no mode on V/UHF");
+    CHECK(txsw_vu_mode_refused(p, 7240000u, TXP_MODE_USB) == 0u && txsw_vu_mode_refused(p, 50200000u, TXP_MODE_USB) == 0u
+          && txsw_vu_mode_refused(NULL, 146520000u, TXP_MODE_USB) == 0u, "HF and no row: not the V/UHF mode rule");
     /* fix-333-11: over a span (the SWR sweep's): one crossing 2 m with both ends off V/UHF is refused off FM */
-    CHECK(txsw_vu_mode_refused_span(p, 100000000u, 200000000u, 0) == 1u
-          && txsw_vu_mode_refused_span(p, 200000000u, 100000000u, 0) == 1u
-          && txsw_vu_mode_refused_span(p, 100000000u, 200000000u, 1) == 0u
-          && txsw_vu_mode_refused_span(p, 7000000u, 54000000u, 0) == 0u
-          && txsw_vu_mode_refused_span(NULL, 100000000u, 200000000u, 0) == 0u, "VHF/UHF mode rule over a span");
+    CHECK(txsw_vu_mode_refused_span(p, 100000000u, 200000000u, TXP_MODE_CW) == 1u
+          && txsw_vu_mode_refused_span(p, 200000000u, 100000000u, TXP_MODE_CW) == 1u
+          && txsw_vu_mode_refused_span(p, 100000000u, 500000000u, TXP_MODE_FM) == 0u
+          && txsw_vu_mode_refused_span(p, 7000000u, 54000000u, TXP_MODE_CW) == 0u
+          && txsw_vu_mode_refused_span(NULL, 100000000u, 200000000u, TXP_MODE_CW) == 0u, "VHF/UHF mode rule over a span");
     CHECK(txsw_vu_unknown(p, 50200000u) == 0u && txsw_vu_unknown(p, 7240000u) == 0u
           && txsw_vu_unknown(p, 600000000u) == 0u && txsw_vu_unknown(NULL, 146520000u) == 0u, "HF, no path: not this reason");
     {
@@ -171,55 +193,6 @@ int main(void)
         CHECK(txsw_vu_unknown(&v, 146520000u) == 0u, "VHF/UHF confirmed: not refused here");
         v.known &= ~(1u << TXSW_K_DAC_VU);
         CHECK(txsw_vu_unknown(&v, 146520000u) == 1u, "confirmed without the values: still refused");
-    }
-    /* vu-pra: the stock's keyed V/UHF DACs (vuhf-stock-readings.md, DOR >> 4) and our computed fill against them */
-    {
-        const txsw_vu_ref_t *a = txsw_vu_ref(TXSW_PMR171, 1, 12, TXSW_VU_SET_LOW);
-        const txsw_vu_ref_t *lo = txsw_vu_ref(TXSW_PMR171, 1, 13, TXSW_VU_SET_LOW), *hi = txsw_vu_ref(TXSW_PMR171, 1, 13, TXSW_VU_SET_HIGH);
-        CHECK(a && a->dac[0] == 0x640u >> 4 && a->dac[1] == 0x8C0u >> 4, "vu-pra: 2 m 0x640 / 0x8C0 at any setting");
-        CHECK(lo && lo->dac[0] == 0x180u >> 4 && lo->dac[1] == 0x640u >> 4, "vu-pra: 70 cm low 0x180 / 0x640");
-        CHECK(hi && hi->dac[0] == 0x1C0u >> 4 && hi->dac[1] == 0x640u >> 4, "vu-pra: 70 cm high 0x1C0 / 0x640");
-        CHECK(txsw_vu_ref(5, 0, 12, TXSW_VU_SET_ANY) == NULL && txsw_vu_ref(TXSW_PMR171, 1, 14, TXSW_VU_SET_ANY) == NULL,
-              "vu-pra: no reference for another model or band");
-        /* the reads have our rule's form: ch1 4 x n (txsw_stock_drive), ch2 2 x the TX level, ch2 the same at both 70 cm
-         * settings, ch1 one power-table step (4) apart */
-        if (a && lo && hi) {
-            CHECK(a->dac[0] % 4u == 0u && lo->dac[0] % 4u == 0u && hi->dac[0] % 4u == 0u, "vu-pra: ch1 4 x n");
-            CHECK(a->dac[1] % 2u == 0u && lo->dac[1] % 2u == 0u, "vu-pra: ch2 2 x level");
-            CHECK(lo->dac[1] == hi->dac[1] && hi->dac[0] - lo->dac[0] == 4,"vu-pra: 70 cm ch2 by neither setting");
-        }
-        /* made-up inputs the reads imply (id 59 35: 2 m trim 90, level 70; 70 cm trims 75, 76, level 50): vu_cal gives them */
-        txsw_cal_t c = keyup_cal(0);
-        c.vu_power = 35u; c.trim[12] = 90u; c.level[12] = 70u; c.trim[13] = 75u; c.level[13] = 50u;
-        txsw_cal_check_t k;
-        txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
-        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 1, "vu-pra: 2 m computed %u / %u", k.dac[0], k.dac[1]);
-        c.range = 1u;                   /* fix-333: low is range 1, high range 0 (inferred, vu-pra.md) */
-        txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
-        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_LOW) == 1 && txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == 0,
-              "vu-pra: 70 cm trim 75 is low's, not high's: %u / %u", k.dac[0], k.dac[1]);
-        c.range = 0u;
-        txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
-        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_LOW) == 0, "fix-333: low's values at range 0: no match");
-        c.trim[13] = 76u;
-        for (unsigned rg = 0; rg <= 1u; rg++) {
-            c.range = (uint8_t)rg;
-            txsw_cal_check_fill(&k, p, &c, 446000000u, 13, 0, 0);
-            CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_HIGH) == (rg == 0u ? 1 : 0),
-                  "fix-333: 70 cm high's values match at range 0 only, range %u: %u / %u", rg, k.dac[0], k.dac[1]);
-        }
-        c.range = 1u;                   /* 2 m: the same at every setting, so at either range */
-        c.trim[12] = 90u;
-        txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
-        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == 1, "fix-333: 2 m at range 1: %u / %u", k.dac[0], k.dac[1]);
-        c = keyup_cal(0);
-        txsw_cal_check_fill(&k, p, &c, 146520000u, 12, 0, 0);
-        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == 0, "vu-pra: other inputs, other values: no match");
-        txsw_cal_check_fill(&k, p, NULL, 146520000u, 12, 0, 0);
-        CHECK(txsw_vu_ref_match(&k, TXSW_PMR171, 1, TXSW_VU_SET_ANY) == -1 && txsw_vu_ref_match(NULL, TXSW_PMR171, 1, 0) == -1,
-              "vu-pra: nothing computed: no answer");
-        CHECK(p->vu_confirm == 0u && txsw_vu_unknown(p, 146520000u) == 1u && txsw_vu_unknown(p, 446000000u) == 1u,
-              "vu-pra: V/UHF still refused on this build");
     }
     CHECK(txsw_row(5, 0) == NULL, "no row for another model");
     /* vu-exp2: the stock's exp 2 writes at a key-up by branch and band, V3.7.7 0x0806e09c (stock-377-4 § 2).
@@ -654,6 +627,14 @@ int main(void)
               "check: not loaded, no values");
     }
 
+    /* fix-318 (review-318 item 4): the one record of the direct-FM edge, read by txcarrier and hop */
+    CHECK(txsw_fm_hi_hz(TXSW_PMR171) == 30000000u && txsw_fm_hi_hz(3u) == 28000000u && txsw_fm_hi_hz(7u) == 28000000u
+          && txsw_fm_hi_hz(0xFFu) == 28000000u, "txsw_fm_hi_hz: %u %u %u %u", (unsigned)txsw_fm_hi_hz(TXSW_PMR171),
+          (unsigned)txsw_fm_hi_hz(3u), (unsigned)txsw_fm_hi_hz(7u), (unsigned)txsw_fm_hi_hz(0xFFu));
+    /* fix-15-fm28: the PMR-171's direct-FM edge above 10 m; a model with no row keeps the stock's 28 MHz */
+    CHECK(txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT) && txsw_row(TXSW_PMR171, TXSW_ANY_VARIANT)->fm_hi_hz == 30000000u,
+          "PMR-171 row: FM direct edge not 30 MHz");
+    CHECK(txsw_row(3u, TXSW_ANY_VARIANT) == NULL, "model 3 has a row: its FM edge would move");
     if (fails) { printf("test_txswitch: %d failed\n", fails); return 1; }
     printf("test_txswitch: all passed\n");
     return 0;

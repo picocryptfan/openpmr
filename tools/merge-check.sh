@@ -72,7 +72,7 @@ lane_fw() {  # firmware/build only (firmware/Makefile builds nothing next to its
   # -j: no two targets of check or test write one file (mcq-speed-4); at most 4 jobs, the machine is shared
   local mj; mj=$(nproc 2>/dev/null) || mj=1; [ "$mj" -gt 4 ] && mj=4
   # then tools/make-twice.sh --lines (seconds): a second make in the folder compiles the same files as the first
-  { tools/capped.sh make -s -j"$mj" -O -C firmware check test && tools/make-twice.sh --lines; } >build/mc-fw-test.log 2>&1; r=$?; echo "firmware check test rc=$r"; failing $r build/mc-fw-test.log; tm "firmware check test"
+  { tools/capped.sh make -s -j"$mj" -O -C firmware NEED_TAGS=1 check test && tools/make-twice.sh --lines; } >build/mc-fw-test.log 2>&1; r=$?; echo "firmware check test rc=$r"; failing $r build/mc-fw-test.log; tm "firmware check test"
   tools/capped.sh timeout 600 make -s -C firmware hamlib >build/mc-fw-hamlib.log 2>&1; r=$?; echo "firmware hamlib rc=$r"; failing $r build/mc-fw-hamlib.log; tm "firmware hamlib"
 }
 lane_host() {

@@ -19,7 +19,7 @@ struct js8_settings {
     uint8_t  autoreply;      /* enum js8_auto bits, ours 0; JS8Call: AUTO on at startup (AutoreplyOnAtStartup true) */
     char     info[40], status[40];
 };
-struct js8_heard { char call[JS8_CALL_LEN]; char grid[5]; int8_t snr; uint16_t hz; int64_t last_ms; };
+struct js8_heard { char call[JS8_CALL_LEN]; char grid[5]; int8_t snr; uint16_t hz; int64_t last_ms; uint8_t sub; /* enum js8_sub: the speed it was heard on last */ };
 struct js8_mail  { char from[JS8_CALL_LEN]; int cmd; char text[JS8_TEXT_LEN]; int64_t t_ms; bool lost; };
 struct js8_station {
     char mycall[JS8_CALL_LEN], mygrid[7];

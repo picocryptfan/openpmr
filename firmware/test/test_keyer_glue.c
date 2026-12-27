@@ -486,6 +486,8 @@ int main(void)
     CHECK(Pmr171Keyer_Why() == KEYER_WHY_KEY, "the starting key, let go and pressed again: stopped");
 
     /* the TX timer bounds the clip up front */
+    fresh(); tot_s = 65; CHECK(tot_ms() == 60000u, "10 min: 60 s at most"); tot_s = 62; CHECK(tot_ms() == 60000u, "2 min: 60 s at most");
+    tot_s = 61; CHECK(tot_ms() == 0u, "off: no limit from the timer");
     fresh(); tot_s = 40;
     Pmr171Keyer_Send(0, 0);
     CHECK(K.max_ms == 40000u, "TOT 40 s: clips up to 40 s");

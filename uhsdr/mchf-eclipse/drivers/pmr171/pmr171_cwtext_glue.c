@@ -23,6 +23,7 @@ uint8_t pmr171_cw_beacon_dot = PMR171_CW_BEACON_DOT_DEFAULT;
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_hell_glue.h"
 #include "pmr171_pttstop_glue.h"
 #include "pmr171_keyer_glue.h"
 #include "pmr171_crypt_clear.h"
@@ -129,7 +130,7 @@ int Pmr171CwText_Tick(void)
 
 int Pmr171CwText_TakeDrop(void)
 {
-    const int d = any_drop;
+    const int d = Pmr171Hell_TakeDrop() || any_drop;
     any_drop = 0;
     return d;
 }
@@ -141,6 +142,8 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
         any_drop = 1;                /* an app's Stop ends A-CALL's run too, between two calls as well */
     if (target == 4)
         return Pmr171Olivia_Send(port, flags, text, len);   /* Olivia, Contestia: pmr171_olivia_glue.c */
+    if (target == 5)
+        return Pmr171Hell_Send(port, flags, text, len);     /* Feld Hell: pmr171_hell_glue.c */
     if (target == 2 || target == 3)
         return dt_send(port, target, flags, text, len);
     if (target != CT_TARGET)
@@ -189,6 +192,10 @@ void Pmr171CwText_State(uint8_t target, struct oproto_msg *a)
         Pmr171Olivia_TextState(a);
         return;
     }
+    if (target == 5) {
+        Pmr171Hell_TextState(a);
+        return;
+    }
     const bool cw = target == CT_TARGET;
     const uint16_t n = cw ? snd.count : 0u;
     memset(a, 0, sizeof *a);
@@ -210,12 +217,16 @@ int Pmr171CwText_Poll(uint32_t now, struct oproto_msg *a)
     struct oproto_msg o2;
     const int v2 = Pmr171Olivia_Poll(now, &o2);   /* Olivia's send, its own rules */
     if (v2 >= 0) { o = o2; v = v2; }
+    static struct oproto_msg h;      /* and Hell's */
+    static int vh = -1;
+    const int v3 = Pmr171Hell_Poll(now, &o2);
+    if (v3 >= 0) { h = o2; vh = v3; }
     const int c = ct_poll(now, a);
     if (c >= 0) return c;
     if (d >= 0) { *a = b; return d; }
-    const int p = v;
-    if (p >= 0) { *a = o; v = -1; }
-    return p;
+    if (v >= 0) { const int p = v; *a = o; v = -1; return p; }
+    if (vh >= 0) { const int p = vh; *a = h; vh = -1; return p; }
+    return -1;
 }
 
 static int ct_poll(uint32_t now, struct oproto_msg *a)
@@ -572,6 +583,7 @@ void Pmr171Ptt_Press(void)
         dt_cancel(false);
     }
     Pmr171Olivia_PttPress();         /* Olivia's send too */
+    Pmr171Hell_PttPress();           /* and Hell's */
     Pmr171Keyer_PttPress();          /* and a voice keyer clip, at its next tick */
 #endif
 }
@@ -621,6 +633,6 @@ void Pmr171Ptt_LinkPress(void)
     if (macro)
         CwGen_AbortSending();
 }
-int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE; }
+int Pmr171CwText_Busy(void) { return cwt_sending(&snd) || ct_state != CT_IDLE || dt_on || dt_state != CT_IDLE || Pmr171Hell_Sending(); }
 int Pmr171CwText_InQueue(void) { return dt_on && dt_state != CT_IDLE; }
 #endif

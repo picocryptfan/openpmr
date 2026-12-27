@@ -1,0 +1,7 @@
+# Tables whose words are never an address, whatever they look like: name, the header that declares it, "# why".
+# Read by check 5 of tools/check-pmr171-layout.sh through tools/check-bank2plain.py, which proves each entry at every
+# run: only a constant array of 8- or 16-bit integers may be here. List a table only when its packed bits have looked
+# like a function's address, or are as many and as mixed as these. A function never goes here.
+js8_jsc_hi    firmware/js8/js8_tables.h   # the word list's high index bits, packed: 25 Dec 2026, 4 bytes of it were st_find's address
+js8_jsc_lo    firmware/js8/js8_tables.h   # the word list's low index bits, a byte a word
+js8_jsc_blob  firmware/js8/js8_tables.h   # the words themselves, Huffman-coded

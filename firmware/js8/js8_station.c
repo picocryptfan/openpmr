@@ -22,7 +22,7 @@ static void note(struct js8_heard *t, int *n, int cap, const struct js8_msg *m, 
     if (k < 0) { k = 0; for (int i = 1; i < cap; i++) if (t[i].last_ms < t[k].last_ms) k = i; }   /* full: the stalest goes */
     snprintf(t[k].call, sizeof t[k].call, "%s", m->from);
     if (m->grid[0]) snprintf(t[k].grid, sizeof t[k].grid, "%s", m->grid);
-    t[k].snr = m->snr; t[k].hz = m->hz; t[k].last_ms = now;
+    t[k].snr = m->snr; t[k].hz = m->hz; t[k].last_ms = now; t[k].sub = m->sub;
 }
 
 static int on(const struct js8_station *st, int bit) { return (st->set.autoreply & bit) != 0; }

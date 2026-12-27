@@ -75,6 +75,8 @@ int main(void)
         rtty_ctrl_config.stopbits_idx = stops[s];
         ts.digi_lsb = lsb != 0;
         Rtty_Modem_Init(48000);
+        /* every sign the table has, as the receive (and fldigi) reads it: the ' went out as the bell */
+        CHECK(strstr(over("A !\"#$&'():;?,./- 0123456789 Z", 0, 0), "A !\"#$&'():;?,./- 0123456789 Z"), "the signs read [%s]", got);
         for (int mute = 0; mute <= 40; mute += 20) {
             CHECK(strstr(over("599 14 TU", mute, 0), "599 14 TU"), "%u.%s stop bits, %s, %d ms muted: figures first read [%s]", s ? 2u : 1u, s ? "0" : "5", lsb ? "LSB" : "USB", mute, got);
             CHECK(strstr(over("CQ K1ABC", mute, 0), "CQ K1ABC"), "%u.%s stop bits, %s, %d ms muted: letters first read [%s]", s ? 2u : 1u, s ? "0" : "5", lsb ? "LSB" : "USB", mute, got);

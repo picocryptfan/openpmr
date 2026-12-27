@@ -108,12 +108,12 @@ int main(void)
     sb_mem[UK_MD_DIGI] = 0; sb_mem[UK_MD_RTTY] = 0; ts.digital_mode = DigitalMode_None;
     ts.dmod_mode = DEMOD_USB; ts.digi_lsb = 0; auto_lsb = 0; w.digi_lsb = 1;
     CHECK(Pmr171Cat_ModeApply(&w, 1) == 1 && ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
-    /* round 3, SSTV: sends on LSB as on USB, with the digital source; never on FM; its audio isn't mirrored */
+    /* round 3, SSTV: sends on LSB as on USB; never on FM; its audio isn't mirrored */
     ts.tx_audio_source = TX_AUDIO_DIG;
-    ts.dmod_mode = DEMOD_LSB; CHECK(ssb_dig());
-    ts.dmod_mode = DEMOD_USB; CHECK(ssb_dig());
-    ts.dmod_mode = DEMOD_FM; CHECK(!ssb_dig());
-    ts.dmod_mode = DEMOD_LSB; ts.tx_audio_source = TX_AUDIO_MIC; CHECK(!ssb_dig());
+    ts.dmod_mode = DEMOD_LSB; CHECK(ssb_now());
+    ts.dmod_mode = DEMOD_USB; CHECK(ssb_now());
+    ts.dmod_mode = DEMOD_FM; CHECK(!ssb_now());
+    ts.dmod_mode = DEMOD_LSB; ts.tx_audio_source = TX_AUDIO_MIC; CHECK(ssb_now());   /* own-source: whatever the setting is */
     CHECK(!dec_mirror(DECRX_SSTV) && dec_mirror(DECRX_NAVTEX) && dec_mirror(DECRX_DSC_HF) && dec_mirror(DECRX_HELL) && dec_mirror(DECRX_WEFAX));
     /* round 4, CW at power-on and after a CW dial-mode change: the user's side, USB until a pick, not noted */
     for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;

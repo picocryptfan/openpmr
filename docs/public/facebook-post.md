@@ -1,4 +1,48 @@
-Test build 14, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
+Test build 16, ready to post once the release is published (the download link works only then). The earlier posts are kept below.
+
+---
+
+OpenPMR test build 16 is out for the Guohetec PMR-171.
+
+Read this before you update: make a backup in the app first. From test 14 or older, put test 15 on first, or use a USB stick. The desktop app of tests 13 to 15 doesn't wait for your yes before it writes some firmware files, so update with the browser version or the new app. After the update, check your power before your first transmission.
+
+What it brings: you set power in watts on the bands that have a power table. The radio's own FT8, FT4, JS8, SSTV and other digital sends work whatever "TX audio from" is set to, and plain DIGI sends your computer's sound. The radio can send WSPR beacons by itself and sends Feld Hell. Channel lists for CB, walkie-talkies, marine, weather, aviation and ham radio are built in, by region. Going back to test 15 or 14 keeps your settings and channels. Narrow FM on 10 m now follows the power you set.
+
+Much of this is tested on a computer only, the new digital sends among them. I'd like to hear how your watts compare with a meter, whether your FT8, JS8, DIGI and WSPR get heard, and whether the channel lists are right where you are.
+
+Thank you to Aram (@aramder) for the teardown, the bench measurements and the code reviews. Thank you to @IU1WXY for tracing the stock firmware and notes on its CAT commands.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.16
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+OpenPMR test build 15 is out for the Guohetec PMR-171.
+
+Read this before you update: make a backup in the app first. Install this build before the one that comes after it, which test 14 and older can't take over the cable. On test 13 or 14, don't hold TUNE on 20 or 17 m with the radio's own tuner: it tunes at about 9 to 12 W there, more than meant. No harm was seen. Update first. Hold TUNE on a supply of 13.8 V or less. 10 m and 6 m transmit stays off unless you allow it, as before.
+
+What it fixes: AM now transmits properly. FM voice and packets go out at the right width. The radio's own FT8, FT4, JS8, SSTV, Olivia and packet sends go out at full strength, where test 13 and 14 were far too weak. The radio's own tuner now tunes at about 5 W or less. A USB keyboard's F1 no longer transmits.
+
+What it brings: hold TUNE can send about 5 W for an outside automatic tuner, the region band plans are up to date, and PSK31, CW, RTTY, NAVTEX, WSPR and APRS hear weaker stations, as measured on a computer.
+
+AM, an FT8 send and a packet were measured on Aram's bench on earlier builds of this code. I'd like to hear how your AM and FM sound to another station, and whether your packets, FT8 and JS8 get decoded.
+
+Thank you to Aram (@aramder) for the teardown, the bench measurements and the code reviews. Thank you to @IU1WXY for tracing the stock firmware, the emulator, and fixes to receive, FT8, RTTY and channel loading.
+
+Test build. Keep your stock FW-NEW.bin.
+
+Download: https://github.com/picocryptfan/openpmr/releases/tag/v1.0-beta1-test.15
+SimpleX group: https://smp9.simplex.im/c#Ixki4hzee9br677QHpBZWGd1RBneFeV3H1YMBsyfN50
+GitHub: https://github.com/picocryptfan/openpmr
+Facebook group: https://www.facebook.com/share/g/1AQC6XLp1Q/
+
+---
+
+Earlier post, test build 14:
 
 ---
 

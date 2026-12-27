@@ -77,7 +77,7 @@ test('the tune and a radio keyed elsewhere show; with no stop handed over the st
   h.stop(3003);
   assert.deepEqual(called, ['ft8']);
   assert.throws(() => h.source('vox', () => {}), /no such source/);   // the tune takes one on a radio with TUNER_CTL (tuner-ctl.test.js)
-  assert.throws(() => h.report('wspr', true), /no such source/);
+  assert.throws(() => h.report('morse', true), /no such source/);
 });
 
 test('keyed elsewhere has a stop: it goes with every stop while the radio is keyed, says what came of it, and never when idle', () => {

@@ -63,7 +63,7 @@ static struct
     int32_t power;
     const BandInfo *band_effective, *band;
 } ts;
-static struct { uint32_t tune_old; } df;
+static struct { uint32_t tune_old, tune_new; } df;
 static uint8_t pmr171_step_now, pmr171_cap_now;   /* pwr-watts: radio_management.c's */
 static __IO bool radioManagement_SwitchTxRx_running;
 static float32_t pmr171_pf_cap = -1.0f;   /* radio_management.c's (recall-follow-3's cap) */
@@ -95,6 +95,10 @@ static int Pmr171EepromCal_TxFactor(uint32_t hz, uint8_t step, uint8_t cap, floa
     return 1;
 }
 static bool RadioManagement_Tuning(void) { return false; }
+static int step_forms;   /* watts-power: a step set last clears the watts; a level never does */
+static void Pmr171EepromCal_StepForm(void) { step_forms++; }
+static int Pmr171UiKeys_PowerKey(void) { return 0; }   /* watts-screen: in steps here */
+static void Pmr171UiKeys_PowerNote(void) { }
 /* fix-333-10: vu-pra's V/UHF factor; 0 is off the V/UHF path, so the HF factor above decides */
 static int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf) { (void)hz; (void)step; (void)pf; return 0; }
 static uint8_t txpr_level_held(uint8_t level, bool steps_on) { (void)steps_on; return level; }
@@ -133,7 +137,6 @@ static void Pmr171TxProtect_HoldStart(uint8_t asked) { hold_starts++; hold_from 
 static uint8_t RadioManagement_PowerLevelMin(void) { return (uint8_t)(RadioManagement_PowerLevels()->count - 1u); }
 static uint8_t tun_floor;        /* tuner-floor: the tuner's lowest step, 0 none */
 static uint8_t Pmr171Tuner_PowerFloor(void) { return tun_floor; }
-static uint8_t RadioManagement_PowerStepSet(void) { return (uint8_t)(PMR171_POWER_STEPS - ts.power_level); }
 /* pa-derate: the held value is a level (the glue's level_cap: the lowest level allowed, 0 none), not a flag; a hold for
  * a hot PA is the lowest level, a step cap the cap's level (step s is level 25 - s) */
 static uint8_t txpr_cap_level;   /* a step cap's level, 0 none; txpr_held wins */
@@ -155,6 +158,7 @@ static void key_up(uint32_t hz, uint8_t st)
 {
     tx_hz = hz;
     ts.txrx_mode = TRX_MODE_RX;
+    df.tune_new = tx_hz;                    /* SwitchTxRx sets it first */
     radioManagement_SwitchTxRx_running = true;
     pf_writes = 0;
     RadioManagement_SetPowerLevel(RadioManagement_GetBand(hz), (power_level_t)(PMR171_POWER_STEPS - st));
@@ -272,23 +276,24 @@ int main(void)
     RadioManagement_SetPowerLevel(ts.band, (power_level_t)(PMR171_POWER_STEPS - 25));   /* 15. a recall, step 25 */
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
     ts.band_effective = &b20;
+    CHECK(step_forms == 1);                                                 /* step 13's setter alone, no level */
     UiAction_ChangePowerLevel();                                            /* 16. the power key: 1 wraps to 25 */
+    CHECK(step_forms == 2);
     CHECK(ts.power_level == PMR171_POWER_STEPS - 1 && NEAR(ts.tx_power_factor, 0.016f) && seen_max <= 0.0165f);
-    /* 16b. tuner-floor: the power key goes round between the top and the tuner's lowest step, 14 here; a kept step
-     * under it is in use as 14, so the next press goes round to the top */
+    /* 16b. watts-screen: the power key goes under the tuner's lowest step, 14 here; a step an older build kept under
+     * it is in use as 14, so the next press is 13 */
     {
         const uint8_t mode = ts.txrx_mode, lvl = ts.power_level;
         const bool held = txpr_held;
         txpr_held = false; ts.txrx_mode = TRX_MODE_RX; tun_floor = 14;
-        const uint8_t top = RadioManagement_PowerStepTop();
         ts.power_level = PMR171_POWER_STEPS - 15;
         UiAction_ChangePowerLevel();
-        CHECK(ts.power_level == PMR171_POWER_STEPS - 1);   /* fix-364: "the lowest", each band's own */
+        CHECK(ts.power_level == PMR171_POWER_STEPS - 14);
         UiAction_ChangePowerLevel();
-        CHECK(ts.power_level == PMR171_POWER_STEPS - top);
+        CHECK(ts.power_level == PMR171_POWER_STEPS - 13);
         ts.power_level = PMR171_POWER_STEPS - 8;
         UiAction_ChangePowerLevel();
-        CHECK(ts.power_level == PMR171_POWER_STEPS - top);
+        CHECK(ts.power_level == PMR171_POWER_STEPS - 13);
         tun_floor = 0;
         ts.power_level = PMR171_POWER_STEPS - 14;
         UiAction_ChangePowerLevel();

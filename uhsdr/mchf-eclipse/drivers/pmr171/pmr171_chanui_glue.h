@@ -33,7 +33,7 @@ int  Pmr171ChanUi_ListUp(void);     /* the channels list is up: only its keys ac
 int  Pmr171ChanUi_Scanning(void);   /* a scan runs: every key and the knob stop or skip it */
 /* recall-keyed-12 (review-260g 1, 2): what the autosave and the power-off save store as the VFO's in place of the live
  * frequency, mode, split, tones and power, while a channel is applied or a scan from the VFO runs */
-struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov, vb, iq; const uint16_t *fmem; };
+struct pmr171_own { uint32_t rx, other, gen, det; uint8_t dmod, split, power, digital, band, ov, vb, iq; const uint16_t *fmem; uint16_t pwr; };   /* pwr: id 989's, with power */
 int  Pmr171ChanUi_SaveOwn(struct pmr171_own *o);   /* 1: o filled, the saves store it; 0: the live values are the VFO's */
 void Pmr171ChanUi_BandSlot(uint32_t *hz, uint8_t *dmod, uint8_t *digital);   /* a band key's old slot: the VFO's own */
 int  Pmr171ChanUi_CopyAB(void);   /* recall-keyed-15: 1: A=B waits for channel mode's RESTORE, or is refused */

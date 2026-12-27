@@ -43,16 +43,40 @@ fn none(f: &mut File) -> Result<File, Problem> {
 }
 
 #[test]
+fn a_cut_file_is_refused_and_one_with_no_record_is_judged_as_before() {
+    const LEN: usize = 0xE0000 + 0x49000;
+    let mut img = vec![0x5Au8; LEN];
+    let base = 0x0802_0000u32;
+    img[0..4].copy_from_slice(&0x2408_0000u32.to_le_bytes());
+    img[4..8].copy_from_slice(&(base + 0x301).to_le_bytes());
+    let plain = img.clone();
+    img[0x298..0x2A0].copy_from_slice(b"OPMIMSUM");
+    for (k, v) in [base, base + 0x80000, 0x0810_0000, base + LEN as u32].iter().enumerate() {
+        img[0x2A0 + 4 * k..0x2A4 + 4 * k].copy_from_slice(&v.to_le_bytes());
+    }
+    assert!(update_file(&img).is_ok());
+    for short in [1, 32, 0x20000, LEN / 2] {
+        let errs = update_file(&img[..LEN - short]).unwrap_err();
+        assert!(errs[0].starts_with("the download is incomplete"), "short by {short}: {errs:?}");
+        assert!(update_file(&plain[..LEN - short]).is_ok(), "no record, short by {short}");
+    }
+}
+
+#[test]
 fn update_file_pads_and_refuses_as_make_update_py() {
     let f = update_file(&firmware(300_010, 1)).unwrap();
     assert_eq!(f.len(), 300_032);
     assert!(f[300_010..].iter().all(|&b| b == 0xFF));
-    let mut unknown = firmware(4096, 1);
-    unknown[2001..2001 + UNKNOWN_MARK.len()].copy_from_slice(UNKNOWN_MARK);
-    assert!(update_file(&unknown).unwrap_err()[0].contains("unknown-board test image"));
-    let mut bench = firmware(4096, 1);
-    bench[2001..2001 + VUB_MARK.len()].copy_from_slice(VUB_MARK);
-    assert!(update_file(&bench).unwrap_err()[0].contains("V/UHF bench image"));
+    for name in ["CRASH", "UNKNOWN BOARD", "VUHF BENCH", "DEV BIAS"] {
+        assert!(test_images().any(|(t, _)| t == format!("PMR171 {name} TEST IMAGE")), "{name} is on the list");
+    }
+    for (text, what) in test_images() {
+        let mut img = firmware(4096, 1);
+        img[2001..2001 + text.len()].copy_from_slice(text.as_bytes());
+        assert_eq!(update_file(&img).unwrap_err(), [format!("this is {what}")]);
+        img[2001] = b'p';
+        assert!(update_file(&img).is_ok(), "{text} broken: taken");
+    }
     let mut bad = firmware(1024, 1);
     bad[3] = 0x20; // sp 0x20080000
     assert!(update_file(&bad).unwrap_err()[0].contains("stack pointer"));

@@ -33,6 +33,9 @@ _Bool Pmr171PttStop_Carrier(void);   /* a carrier is on, or its tune or sweep ru
 _Bool Pmr171PttStop_OnAir(void);     /* TX, a carrier, or its tune or sweep between two: no program or app moves the dial, the
                                         mode, the band or split then. Not the question a program's PTT asks */
 _Bool Pmr171PttStop_Sending(void);   /* a carrier, or any sender below with a send in hand: its next key-up is on the dial then */
+/* window-guard: one of those sends in USB or LSB whose power is steady, in hand now or armed for the next key-up: 1 FT8, FT4,
+ * JS8 or a WSPR beacon on the air, 2 Olivia, Feld Hell or an SSTV picture, whose level swings; 0 none. The audio Hz they lie in */
+uint8_t Pmr171PttStop_SteadyTones(uint16_t *from_hz, uint16_t *to_hz);
 _Bool Pmr171PttStop_ProgramWaits(void);   /* that program isn't on the air yet */
 void  Pmr171PttStop_Tick(uint32_t ms);   /* the main loop, each pass, after the senders */
 
@@ -41,12 +44,20 @@ _Bool Pmr171Ft8_Sending(void);
 _Bool Pmr171Js8_Sending(void);
 _Bool Pmr171Aprs_Sending(void);
 _Bool Pmr171Olivia_Sending(void);
+_Bool Pmr171Hell_Sending(void);
 _Bool Pmr171CwText_Sending(void);    /* typed CW, the CW beacon, RTTY and PSK text, a keyer button's text */
 _Bool Pmr171Keyer_Sending(void);
 _Bool Pmr171Acall_Sending(void);
 _Bool Pmr171Sstv_Sending(void);
+_Bool Pmr171Sstv_Armed(void);        /* window-guard: a picture on the air or armed: it goes out on the next key-up, whoever's */
+/* window-guard: the audio Hz the send in hand lies in; FT8's too for a WSPR beacon on the air */
+void  Pmr171Ft8_TxHz(uint16_t *from_hz, uint16_t *to_hz);
+void  Pmr171Js8_TxHz(uint16_t *from_hz, uint16_t *to_hz);
+void  Pmr171Olivia_TxHz(uint16_t *from_hz, uint16_t *to_hz);
+void  Pmr171Hell_TxHz(uint16_t *from_hz, uint16_t *to_hz);
 /* The stop itself, in the interrupt. FT8, FT4, JS8 and APRS read Pmr171PttStop_Taken in their own tick instead. */
 void  Pmr171Olivia_PttStop(void);
+void  Pmr171Hell_PttStop(void);
 void  Pmr171CwText_PttStop(void);
 void  Pmr171Acall_PttStop(void);
 void  Pmr171Sstv_PttStop(void);

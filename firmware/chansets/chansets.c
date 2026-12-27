@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * PMR-171 open firmware: ready-made channel sets (see chansets.h).
+ * PMR-171 open firmware: the ready-made channel sets of earlier builds (see chansets.h).
  * Copyright (C) 2026  PMR-171 open-firmware project
  *
  * Plans: CB, the 40-channel 27 MHz plan; marine, ITU-R Appendix 18 with the
@@ -180,46 +180,69 @@ int chansets_entry_at(uint8_t region, uint16_t slot, struct chansets_entry *e)
     return 0;
 }
 
-static int in_use(uint16_t slot)
+int chansets_untouched(uint16_t slot)
 {
     const chan_record_t *r = chan_get(slot);
-    return r && r->rx_hz != 0 && r->rx_hz != 0xFFFFFFFFu;
+    if (!r || r->rx_hz == 0 || r->rx_hz == 0xFFFFFFFFu)
+        return 0;
+    chan_record_t is = *r;
+    is._pre[0x24] = is._pre[0x25] = 0;                         /* its number and band: the store's and the manager's, not the user's */
+    is.band = 0;
+    uint8_t ext[CHAN_EXT_SIZE];
+    if (chan_get_ext(slot, ext) == 0)
+        for (unsigned i = 1; i < sizeof ext; i++)              /* byte 0 is the layout; all else 0 is all as the VFO */
+            if (ext[i])
+                return 0;
+    for (uint8_t region = 0; region < TXP_REGION_COUNT; region++) {
+        struct chansets_entry e;
+        if (!chansets_entry_at(region, slot, &e))
+            continue;
+        chan_record_t was;
+        memset(&was, 0, sizeof was);
+        memcpy(was.name, e.name, CHAN_NAME_LEN);               /* NUL padded, no terminator past 12 */
+        was.rx_hz = e.rx_hz;
+        was.tx_hz = e.tx_hz;
+        was.rx_mode = was.tx_mode = e.mode;
+        was.flags = e.rx_hz != e.tx_hz ? CHAN_FLAG_SPLIT : 0u;  /* as chan_write_record sets it */
+        if (memcmp(&is, &was, sizeof is) == 0)
+            return 1;
+    }
+    return 0;
 }
 
-int chansets_load(uint8_t region, int replace, struct chansets_count *out)
+void chansets_clear(int run, const struct chansets_scan *scan, struct chansets_count *c)
 {
-    struct chansets_count c = { 0, 0, 0, 0 };
+    static const chan_record_t none;
+    c->cleared = c->left = 0;
+    c->scan = 0;
     for (unsigned b = 0; b < CHANSETS_BLOCKS; b++)
         for (uint16_t s = chansets_blocks[b].first; s < chansets_blocks[b].first + chansets_blocks[b].slots; s++) {
-            struct chansets_entry e;
-            const int has = chansets_entry_at(region, s, &e);
-            const int used = in_use(s);
-            if (!has && !(used && replace))
+            if (!chansets_untouched(s))
                 continue;
-            if (has && used && !replace) {
-                c.kept++;
+            if (!run || chan_write_record(s, &none) != 0) {
+                c->left++;
                 continue;
             }
-            chan_record_t rec;
-            memset(&rec, 0, sizeof rec);
-            if (has) {
-                memcpy(rec.name, e.name, CHAN_NAME_LEN);   /* NUL padded, no terminator past 12 */
-                rec.rx_hz = e.rx_hz;
-                rec.tx_hz = e.tx_hz;
-                rec.rx_mode = rec.tx_mode = e.mode;
-            }
-            uint8_t ext[CHAN_EXT_SIZE];                        /* the old channel's power step and DCS code go with it */
-            const int had = chan_get_ext(s, ext) == 0;
-            memset(ext, 0, sizeof ext);
-            ext[0] = 1;                                        /* chanui.h's layout 1, all as the VFO */
-            if ((had ? chan_write_record_ext(s, &rec, ext) : chan_write_record(s, &rec)) != 0)
-                c.failed++;
-            else if (has)
-                c.written++;
-            else
-                c.cleared++;
+            c->cleared++;
+            if (scan && scan->prio == s + 1u)
+                c->scan |= CHANSETS_PRIO;
+            if (scan && s + 1u < CHAN_COUNT && (scan->from == s + 1u || scan->to == s + 1u))
+                c->scan |= CHANSETS_END;
         }
-    if (out)
-        *out = c;
-    return c.failed ? -1 : 0;
+}
+
+void chansets_text(int run, const struct chansets_count *c, char t[CHANSETS_TEXT])
+{
+    const unsigned n = c->cleared, l = c->left;
+    if (run && l)
+        snprintf(t, CHANSETS_TEXT, "Cleared %u of %u: try again", n, n + l);
+    else if (run && n && c->scan)
+        snprintf(t, CHANSETS_TEXT, "Cleared %u, %s too", n, c->scan == CHANSETS_PRIO ? "priority one"
+                 : c->scan == CHANSETS_END ? "a Scan end" : "Scan channels");
+    else if (run && n)
+        snprintf(t, CHANSETS_TEXT, "Cleared %u channel%s", n, n == 1u ? "" : "s");
+    else if (l)
+        snprintf(t, CHANSETS_TEXT, "Clears %u channel%s, yours stay", l, l == 1u ? "" : "s");
+    else
+        snprintf(t, CHANSETS_TEXT, "No old set channels to clear");
 }

@@ -165,6 +165,15 @@ uint32_t txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms)
     return (int32_t)after > 0 ? after : 0u;
 }
 
+/* vu-2m-mend: the watts the watt limit takes.  A V/UHF row's stop reads the larger of its table and the old line, so the cap comes no
+ * later than it did; a user's own limit under the cap goes by the watts the meter shows, or 3.6 W true tripped a limit of 4.  Over the
+ * cap by the stop's watts, or with either not known, it is the stop's, whatever the limit: at the cap itself the two say the same */
+static float own_w(const txpr_board_t *b, const txpr_in_t *in)
+{
+    const float cap = (float)b->vu_watt_cap_w * (in->watt_early ? TXPR_EARLY_HIGH : 1.0f);
+    return in->vu_row && in->freq_hz >= b->vu_from_hz && in->fwd_w <= cap && in->shown_w > 0.0f ? in->shown_w : in->fwd_w;
+}
+
 /* pa-derate: the highest step at temp_c under the limit in force tlim: the lowest of the row's points reached */
 static uint8_t derate(const txpr_board_t *b, int16_t tlim, int16_t temp_c)
 {
@@ -209,6 +218,37 @@ static void duty_tick(txpr_t *p, const txpr_board_t *b, _Bool keyed, uint32_t dt
         p->duty_stop = 0;
 }
 
+uint8_t txpr_duty_ahead(const txpr_t *p, uint32_t ms)
+{
+    const txpr_board_t *b = p->b;
+    if (!b || !b->duty_window_s || !b->duty_cap_step)
+        return 0;
+    txpr_t q = *p;
+    for (uint32_t t = 0; t <= ms; t += 500u) {
+        duty_tick(&q, b, 1, 500u);
+        if (q.duty_cap)
+            return b->duty_cap_step;
+    }
+    return 0;
+}
+
+_Bool txpr_send_ask(txpr_send_t *s, uint32_t ms, uint32_t now_ms, _Bool busy)
+{
+    const _Bool take = ms != 0u && ms <= TXPR_SEND_MAX_MS && !busy;
+    *s = (txpr_send_t){ .ms = take ? ms : 0u, .at = now_ms };
+    return take;
+}
+
+uint32_t txpr_send_in(txpr_send_t *s, uint32_t now_ms, _Bool keyed, _Bool other)
+{
+    if (other || now_ms - s->at > TXPR_SEND_ASK_MS)
+        s->ms = 0;
+    const uint32_t ms = s->ms;
+    if (keyed)
+        s->ms = 0;               /* that key-up only */
+    return ms;
+}
+
 void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
 {
     const txpr_board_t *b = p->b;
@@ -234,7 +274,15 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
         p->hot_keyed = keyed && p->hot_idle;   /* band-drive-3: hot at the last unkeyed tick: held from the key-up */
         p->swr_wait_ms = 0;
         p->watt_wait_ms = 0;
+        p->nopwr_ms = 0;
+        p->nopwr_n = 0;
     }
+    /* tx-timer-long: a send's own limit, taken at its key-up, dropped at the unkey and for good in this key-up once
+     * another key comes on or a tune or scan runs: from there the user's timer counts, from the key-up */
+    if (first)
+        p->send_ms = in->send_ms <= TXPR_SEND_MAX_MS ? in->send_ms : 0u;
+    if (!keyed || in->send_other || in->swr_scan || in->swr_tune || in->tune || in->tune_out)
+        p->send_ms = 0;
     /* a trip holds until TXPR_RELEASE_MS pass unkeyed with no key request, so a
      * sender that asks again at once (the CW text, one request a character) can't key */
     if (keyed || in->key_req)
@@ -270,7 +318,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     const _Bool out_hold = in->tune_out && !in->swr_tune && p->out_ms <= TXPR_OUT_HOLD_MS;
 
     const _Bool swr_ok = in->swr_threshold >= TXPR_SWR_MIN && in->swr_threshold <= TXPR_SWR_MAX;
-    const _Bool tot_ok = in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_OFF;
+    const _Bool tot_ok = txpr_tot_ok(in->tot_s);
     const _Bool watt_ok = in->watt_w >= TXPR_WATT_MIN && in->watt_w <= TXPR_WATT_MAX;
     const _Bool temp_ok = b && in->temp_known &&
                           in->temp_c >= b->temp_min_c && in->temp_c <= b->temp_max_c;
@@ -376,7 +424,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             const _Bool win_trip = tune_plain && over && timed && used > budget;
             const uint8_t thr = !tune_hold && !out_hold ? in->swr_threshold
                               : b->swr_tune_max > in->swr_threshold ? b->swr_tune_max : in->swr_threshold;
-            if (!swr_over(in->swr, thr)) {
+            if (in->watt_early && !swr_over(in->swr, thr)) {
+                ;   /* vu-join: a settling detector reads the SWR low: under says nothing, over is over */
+            } else if (!swr_over(in->swr, thr)) {
                 p->swr_count = 0;
                 /* fix-329 (review-329, 2): only a result under the threshold takes time off; one over it
                  * during the hold (under the tune limit) leaves the SWR time as it is */
@@ -409,7 +459,9 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
          * its own, as swr_wait_ms stays 0 during the scan and tune, where the watt limit still counts */
         const uint32_t wgap = sat_add(p->watt_wait_ms, in->dt_ms - pre);
         p->watt_wait_ms = in->swr_new ? 0u : wgap;
-        if (p->latch == TXPR_OK && in->swr_new) {
+        /* vu-join: a settling detector's result with the most it reads too high taken off: over is over, under says nothing */
+        const float fo = own_w(b, in), fw = in->watt_early ? fo / TXPR_EARLY_HIGH : fo;
+        if (p->latch == TXPR_OK && in->swr_new && !(in->watt_early && fw <= (float)lim)) {
             /* vu-uncal (the owner, 17 Dec 2026): until the V/UHF meter factor is measured, an unknown reading on
              * V/UHF passes at the lowest step only, with the SWR trip on and live (its forward over the meter's
              * floor, outside the scan and tune) and the TX timer on; anywhere else NaN still counts as over.
@@ -418,16 +470,16 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
              * it lasts TXPR_WATT_PASS_MS from the key-up, then trips below */
             const _Bool pass = in->fwd_w != in->fwd_w && in->vu_uncal && in->lowest_step && in->freq_hz >= b->vu_from_hz
                                && swr_ok && !in->swr_scan && !in->swr_tune && !in->tune && p->pass_ms < TXPR_WATT_PASS_MS
-                               && in->tot_s >= TXPR_TOT_MIN && in->tot_s <= TXPR_TOT_MAX;
+                               && txpr_tot_s(in->tot_s) != 0u;
             if (pass)
                 p->watt_pass = 1;
             uint8_t *const wc = tune_key ? &p->tune_watt_count : &p->watt_count;
-            if (tune_key && in->shown_w < TXPR_TUNE_FLOOR_W && in->fwd_w <= (float)lim)
+            if (tune_key && in->shown_w < TXPR_TUNE_FLOOR_W && fw <= (float)lim)
                 ;   /* fix-133-5: under the floor during a tune: no reset.  fix-133-6: the floor on the shown watts covers
                      * up to about 3.5 W on fwd_w, over the 1 W setting: a result over the limit still adds */
             else if (pass)
                 *wc = 0;    /* watt-weighted: the pass neither adds nor takes off watt time */
-            else if (in->fwd_w <= (float)lim) {  /* NaN is not: counts as over (fail safe) */
+            else if (fw <= (float)lim) {  /* NaN is not: counts as over (fail safe) */
                 *wc = 0;
                 dose_fade(&p->watt_dose_ms, &p->watt_dose_n, wgap);
             } else {
@@ -435,7 +487,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                  * over, capped at the row's time, fading instead of clearing at each key-up; the count in a row stays */
                 ++*wc;
                 dose_add(&p->watt_dose_ms, &p->watt_dose_n,
-                         (float)wgap * watt_weight(in->fwd_w, lim, b->swr_weight_max), b->swr_trip_ms);
+                         (float)wgap * watt_weight(fw, lim, b->swr_weight_max), b->swr_trip_ms);
             }
             /* watt-weighted-2: as the SWR time, its 2 results over counted since it was last 0 (review R1, R2) */
             if (p->latch == TXPR_OK && (*wc >= b->swr_trip_count ||
@@ -447,8 +499,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
                 p->watt_limit = lim;
                 p->watt_vu = vu;
                 p->watt_timed = 0;
-                p->watt_read_dw = in->fwd_w != in->fwd_w ? TXPR_WATT_READ_NONE
-                                : !(in->fwd_w < 99.9f) ? 999u : (uint16_t)(in->fwd_w * 10.0f + 0.5f);
+                p->watt_read_dw = fw != fw ? TXPR_WATT_READ_NONE : !(fw < 99.9f) ? 999u : (uint16_t)(fw * 10.0f + 0.5f);
             }
         }
         /* fix-134-2: the pass's time ran out: trips, whatever the results since */
@@ -462,16 +513,35 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
             p->watt_timed = 1;
             p->watt_read_dw = TXPR_WATT_READ_NONE;
         }
-        /* the timer at every power level; out of range: the longest limit. fix-133-watt: during a tune the
-         * keyed time also adds up across the tune's re-keys (tune_tx_ms; 0 outside a tune) */
-        const uint8_t tot = tot_ok ? in->tot_s : TXPR_TOT_MAX;
-        if (p->latch == TXPR_OK && tot <= TXPR_TOT_MAX) {
+        /* the timer at every power level; out of range: 60 s. fix-133-watt: during a tune the
+         * keyed time also adds up across the tune's re-keys (tune_tx_ms; 0 outside a tune).
+         * tx-timer-long: a send's own limit in its place, with the timer off or longer too */
+        const uint32_t tot_ms = p->send_ms ? p->send_ms : (tot_ok ? txpr_tot_s(in->tot_s) : TXPR_TOT_MAX) * 1000u;
+        if (p->latch == TXPR_OK && tot_ms != 0u) {
             p->tx_ms = sat_add(p->tx_ms, in->dt_ms);
             if (tune_key)
                 p->tune_tx_ms = sat_add(p->tune_tx_ms, in->dt_ms);
-            if (p->tx_ms >= (uint32_t)tot * 1000u || p->tune_tx_ms >= (uint32_t)tot * 1000u)
+            if (p->tx_ms >= tot_ms || p->tune_tx_ms >= tot_ms)
                 p->latch = TXPR_TOT;
         }
+        /* tx-guards: no power read on a steady carrier that must read. Last, so every other trip keeps its order and
+         * its words. The time runs from the first such result, whose reads can hold the drive's start; any other
+         * result (a reading, reflected power, a gap, a lower drive, a reading not a number) starts it again */
+        if (p->latch == TXPR_OK && in->swr_new) {
+            if (!in->carrier_due || in->rev_seen || !in->fwd_none) {
+                p->nopwr_ms = 0;
+                p->nopwr_n = 0;
+            } else {
+                if (p->nopwr_n != 0)
+                    p->nopwr_ms = sat_add(p->nopwr_ms, wgap);
+                if (p->nopwr_n < 0xffu)
+                    p->nopwr_n++;
+                if (p->nopwr_n >= TXPR_NOPWR_N && p->nopwr_ms >= TXPR_NOPWR_MS)
+                    p->latch = TXPR_NO_POWER;
+            }
+        }
+        if (p->latch == TXPR_OK && in->vu_low)      /* vu-join: the rule has counted its own results */
+            p->latch = TXPR_VU_LOW;
         if (p->latch != TXPR_OK)
             out->tripped = p->latch;
         if (temp_ok && in->temp_c >= tlim - b->temp_drop_k)
@@ -483,6 +553,7 @@ void txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out)
     out->power_min = keyed && p->hot_keyed;
     out->hold_next = !keyed && p->hot_idle;
     out->step_max  = (p->duty_cap && b->duty_cap_step < p->t_cap) ? b->duty_cap_step : p->t_cap;   /* pa-derate */
+    out->long_tx   = keyed && p->duty_cap && b->duty_cap_step <= p->t_cap;
     if (!keyed) {
         p->watt_pass = 0;
         p->pass_ms = 0;
@@ -531,6 +602,8 @@ const char *txpr_text(txpr_reason_t r)
         [TXPR_TX_PATH_UNKNOWN] = "NO TX: TX PATH NOT KNOWN HERE",
         [TXPR_WATT_HIGH]    = "TX OFF: WATT PROTECTION",
         [TXPR_PA_DUTY]      = "NO TX: DUTY LIMIT, PA COOLING",
+        [TXPR_NO_POWER]     = "TX OFF: NO POWER MEASURED\nFILTER, CABLE OR METER FAULT?",
+        [TXPR_VU_LOW]       = "TX OFF: TOO LITTLE POWER HERE\nA BAD SWR WOULD NOT SHOW",
     };
     return ((unsigned)r < TXPR_REASON_COUNT) ? text[r] : "NO TX";
 }

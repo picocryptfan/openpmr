@@ -79,6 +79,8 @@ int main(void)
     /* the TX policy: the same numbers, so PTT_STATE's code is the txp_result_t the app knows */
     CHECK(txr_from_txp(TXP_OK) == TXR_NONE);
     CHECK(txr_from_txp(TXP_RESULT_COUNT) == TXR_NONE);
+    CHECK(txr_from_txp(TXP_REFUSED_VU_MODE) == TXR_VU_MODE && txr_wire(TXR_VU_MODE) == (int)TXP_REFUSED_VU_MODE);   /* vu-join: sent as it is */
+    CHECK(txr_from_txp(TXP_REFUSED_SPUR) == TXR_SPUR && txr_wire(TXR_SPUR) == (int)TXP_REFUSED_SPUR);   /* vu-2m-fix: 76 the same */
     for (int p = TXP_OK + 1; p < TXP_RESULT_COUNT; p++) {
         const txr_reason_t r = txr_from_txp((txp_result_t)p);
         CHECK(r != TXR_NONE);
@@ -101,6 +103,10 @@ int main(void)
         CHECK(!txr_screen(r));
     }
     /* pa-derate: the duty budget's refusal, 64, the protection's strip shows "NO TX: DUTY LIMIT, PA COOLING" */
+    CHECK(txr_from_txpr(TXPR_NO_POWER) == TXR_NO_POWER && txr_wire(TXR_NO_POWER) == 77 && !txr_screen(TXR_NO_POWER));
+    CHECK(!strcmp(txr_text(TXR_NO_POWER), "TX off: no power measured"));
+    CHECK(txr_from_txpr(TXPR_VU_LOW) == TXR_VU_LOW && txr_wire(TXR_VU_LOW) == 79 && !txr_screen(TXR_VU_LOW) && !strcmp(txr_text(TXR_VU_LOW), "TX off: too little power here"));   /* vu-join */
+    CHECK(txr_wire(TXR_IMAGE_CUT) == 78 && !strcmp(txr_text(TXR_IMAGE_CUT), "TX off: firmware not complete") && txr_screen(TXR_IMAGE_CUT));   /* join-6 */
     CHECK(txr_from_txpr(TXPR_PA_DUTY) == TXR_PA_DUTY && txr_wire(TXR_PA_DUTY) == 66 && !txr_screen(TXR_PA_DUTY));
     CHECK(!strcmp(txr_text(TXR_PA_DUTY), "TX off: duty limit, PA cooling"));
     CHECK(txr_from_txpr(TXPR_TOT) == TXR_TOT && txr_from_txpr(TXPR_NO_SWR) == TXR_NO_SWR);
@@ -135,18 +141,20 @@ int main(void)
     /* tx-vu: VHF/UHF's drive and FM from 28 MHz not known: 57 and 58, their own text on the screen */
     CHECK(txr_wire(TXR_VU_UNKNOWN) == 57 && !strcmp(txr_text(TXR_VU_UNKNOWN), "TX off: V/UHF drive not known")
           && txr_screen(TXR_VU_UNKNOWN));
-    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM >28 MHz not known")
+    CHECK(txr_wire(TXR_FM_HI_UNKNOWN) == 58 && !strcmp(txr_text(TXR_FM_HI_UNKNOWN), "TX off: FM direct path not known")
           && txr_screen(TXR_FM_HI_UNKNOWN));
     /* tx-vu-2: the band's meter factors not the unit's own: 59, its own text */
     CHECK(txr_wire(TXR_PWR_CAL_UNKNOWN) == 59 && !strcmp(txr_text(TXR_PWR_CAL_UNKNOWN), "TX off: meter cal not known"));
     /* dead-settings: CW practice on: 60, its own text */
     CHECK(txr_wire(TXR_PRACTICE) == 60 && !strcmp(txr_text(TXR_PRACTICE), "TX off: CW practice"));
+    CHECK(txr_wire(TXR_FM_PATH_MOVE) == 67 && !strcmp(txr_text(TXR_FM_PATH_MOVE), "TX off: FM path changes here") && txr_screen(TXR_FM_PATH_MOVE));   /* fix-318-3 */
+    CHECK(txr_wire(TXR_FM_IQ_UNKNOWN) == 68 && !strcmp(txr_text(TXR_FM_IQ_UNKNOWN), "TX off: FM IF path not known") && txr_screen(TXR_FM_IQ_UNKNOWN));   /* fix-318-4 */
     CHECK(txr_wire(TXR_CHAN_TX_OFF) == 64 && !strcmp(txr_text(TXR_CHAN_TX_OFF), "TX off: set off for channel") && txr_screen(TXR_CHAN_TX_OFF));
     CHECK(txr_wire(TXR_FDV_SHUT) == 75 && !strcmp(txr_text(TXR_FDV_SHUT), "TX off: 700D shut, use 1600")
           && txr_screen(TXR_FDV_SHUT));   /* flash-700d */
     CHECK(txr_wire(TXR_TUNER_WAIT) == 62 && !strcmp(txr_text(TXR_TUNER_WAIT), "TX off: tuner relays busy") && txr_screen(TXR_TUNER_WAIT));
     /* fix-333-2: V/UHF in a mode other than FM: 70 (TXR_AT: master's relay-gate holds 63), its own text */
-    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: V/UHF FM only") && txr_screen(TXR_VU_MODE));
+    CHECK(txr_wire(TXR_VU_MODE) == 70 && !strcmp(txr_text(TXR_VU_MODE), "TX off: FM only on this band") && txr_screen(TXR_VU_MODE));
     /* sweep-split: the SWR sweep with split on, 71, on the screen; 63 and 70 keep their codes */
     CHECK(txr_wire(TXR_SWEEP_SPLIT) == 71 && !strcmp(txr_text(TXR_SWEEP_SPLIT), "TX off: turn split off to sweep")
           && txr_screen(TXR_SWEEP_SPLIT) && txr_wire(TXR_TUNER_RELAYS) == 63 && txr_wire(TXR_VU_MODE) == 70);
@@ -157,15 +165,19 @@ int main(void)
     CHECK(txr_wire(TXR_PTT_LATE) == 73 && !strcmp(txr_text(TXR_PTT_LATE), "TX off: PTT on came too late")
           && txr_screen(TXR_PTT_LATE));   /* fix-376 */
     /* spur-guard: 76, and its bands to the hertz */
-    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6 m") && txr_screen(TXR_SPUR));
+    CHECK(txr_wire(TXR_SPUR) == 76 && !strcmp(txr_text(TXR_SPUR), "TX off: stray signals, 10/6/2 m") && txr_screen(TXR_SPUR));
     {
         static const struct { uint32_t hz; int in; } b[] = {
             { 0u, 0 }, { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 28500000u, 1 }, { 29700000u, 1 },
             { 29700001u, 0 }, { 29701000u, 0 }, { 49999000u, 0 }, { 49999999u, 0 }, { 50000000u, 1 },
-            { 54000000u, 1 }, { 54000001u, 0 }, { 54001000u, 0 }, { 145500000u, 0 } };
+            { 54000000u, 1 }, { 54000001u, 0 }, { 54001000u, 0 }, { 143999999u, 0 }, { 144000000u, 1 },
+            { 145500000u, 1 }, { 148000000u, 1 }, { 148000001u, 0 }, { 446000000u, 0 } };
         for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++)
-            CHECK(txr_spur(b[i].hz) == b[i].in);
+            CHECK(txr_spur(b[i].hz) == b[i].in && txr_spur_shut(b[i].hz) == (b[i].in && b[i].hz > 100000000u));
     }
+    /* vu-2m-numbers: 70 cm's two causes, each its own code and words */
+    CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: 70 cm needs mic audio") && txr_screen(TXR_VU_MIC));
+    CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: 70 cm: narrow FM only") && txr_screen(TXR_VU_NARROW));
     /* ft8-stall-3: keyed or tuning, each source alone, and none */
     {
         txr_keyed_t k = { 0 };

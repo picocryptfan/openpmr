@@ -15,6 +15,9 @@
 #include "uhsdr_board.h"
 #ifdef PMR171_BOARD
 #include "pmr171_txcarrier_glue.h"
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+#include "pmr171_txswitch_glue.h"   // Pmr171VuBench_Last
+#endif
 #endif
 #include "profiling.h"
 
@@ -39,7 +42,7 @@
 #include "tx_processor.h"
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
 #include "../pmr171/pmr171_aprs_glue.h"   // APRS_TX_LEVEL
-int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c
+int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n);   // pmr171_ft8_glue.c: 1 a send of ours
 int Pmr171Aprs_TxAudio(float32_t *a, uint16_t n);      // pmr171_aprs_glue.c; an int, not bool: one type on both sides (pmr171_vox_glue.h)
 int Pmr171Keyer_TxAudio(float32_t *a, uint16_t n);     // pmr171_keyer_glue.c
 #endif
@@ -244,6 +247,16 @@ static void TxProcessor_FillSideToneAudioBuffer(audio_block_t const src, AudioSa
 }
 #endif
 
+// own-gain: the watts on the screen, and in a WSPR beacon's message, are worked out with the TX compressor at its default, 2.
+// With it OFF, or our own on, the same drive gave a quarter to a third of them. So what the radio makes itself (FT8, FT4,
+// JS8, SSTV, Olivia and its kin, WSPR) always gets the default's gain and ALC decay (alc_params[2] in audio_management.c), and
+// TUNE, which has no gain here, its decay. The user's setting is for voice and for an app's audio: here it is neither read
+// nor changed. test_digsend compares them.
+// digi-tx: plain DIGI too, whatever its source: its sound is data, so no TX EQ, compressor or voice ceiling either (test_digitx)
+#define TX_OWN_GAIN         2.5f            // the levels in firmware/wattset/drivewin.c are read with it
+#define TX_OWN_ALC_DECAY    3.1622777e-5f   // 10^-4.5, as AudioManagement_CalcALCDecay has it for a decay of 10
+static bool tx_own;                         // this block is the radio's own, or plain DIGI's; set and read in the audio interrupt only
+
 /**
  * @brief audio speech compressor (look-ahead type) by KA7OEI
  * @param buffer input (and output) buffer for audio samples
@@ -254,6 +267,7 @@ static void TxProcessor_FillSideToneAudioBuffer(audio_block_t const src, AudioSa
 static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize, float gain_scaling)
 {
     static uint32_t alc_delay_inbuf = 0, alc_delay_outbuf;
+    const float32_t alc_decay = tx_own ? TX_OWN_ALC_DECAY : ads.alc_decay;
 
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
     if (Pmr171Afx_UhsdrCompLevel(ts.tx_comp_level) > -1)   // 0 while our compressor is on and for OFF: the ALC always runs
@@ -265,7 +279,7 @@ static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize
         {
             // perform post-filter gain operation
             // this is part of the compression
-            float32_t gain_calc = ((float32_t)ts.alc_tx_postfilt_gain_var)/2.0 +0.5 ;
+            float32_t gain_calc = tx_own ? TX_OWN_GAIN : ((float32_t)ts.alc_tx_postfilt_gain_var)/2.0 +0.5 ;
 
             // get post-filter gain setting
             // offset it so that 2 = unity
@@ -289,7 +303,7 @@ static void TxProcessor_VoiceCompressor(audio_block_t a_block, int16_t blockSize
                 {
                     // alc_var is a negative value, so the resulting expression is negative
                     // but we want to increase the alc_val -> we subtract it
-                    ads.alc_val -= ads.alc_val * ads.alc_decay * alc_var;   // (ALC DECAY) Yes - Increase gain slowly
+                    ads.alc_val -= ads.alc_val * alc_decay * alc_var;   // (ALC DECAY) Yes - Increase gain slowly
                 }
                 else
                 {
@@ -608,6 +622,9 @@ static void TxProcessor_IqFinalProcessing(float32_t scaling, bool swap, iq_buffe
 
     // this is the IQ phase adjustment
     AudioDriver_IQPhaseAdjust(ts.txrx_mode, final_i_buffer, final_q_buffer,blockSize);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    Pmr171VuBench_Last(final_i_buffer, final_q_buffer, blockSize, 32768.0f * IQ_BIT_SCALE_UP);     // the bench image alone: after the balance, nothing follows it
+#endif
     for(int i = 0; i < blockSize; i++)
     {
         // Prepare data for DAC
@@ -626,7 +643,7 @@ static void TxProcessor_IqFinalProcessing(float32_t scaling, bool swap, iq_buffe
  */
 static void TxProcessor_AudioBufferFill(audio_block_t a_block, AudioSample_t * const src, int16_t blockSize)
 {
-    const uint8_t tx_audio_source = ts.tx_audio_source;
+    const uint8_t tx_audio_source = TX_SOURCE_NOW;
 
 
     if(ts.tune)     // TUNE mode?  If so, generate tone so we can adjust TX IQ phase and gain
@@ -742,9 +759,10 @@ static void TxProcessor_PrepareVoice(audio_block_t a_buffer, AudioSample_t* src,
 
     if (!ts.tune)
     {
-        TxProcessor_FilterAudio(runFilter, ts.tx_audio_source != TX_AUDIO_DIG, a_buffer, a_buffer, blockSize);
+        const bool voice = ts.tx_audio_source != TX_AUDIO_DIG && !tx_own;
+        TxProcessor_FilterAudio(runFilter, voice, a_buffer, a_buffer, blockSize);
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)   // pmr171_afx.c is in the CAT list
-        if (ts.tx_audio_source != TX_AUDIO_DIG)
+        if (voice)
         {
             Pmr171Afx_TxComp(a_buffer, blockSize);   // our compressor, between the EQ and UHSDR's ALC; not on data
         }
@@ -950,7 +968,11 @@ static bool TxProcessor_FreeDV (audio_block_t a_block, iq_buffer_t* iq_buf_p, in
     bool retval = false;
 
     // depending on the side band setting we switch the iq buffers accordingly to achieve the right sideband
+#ifdef PMR171_BOARD
+    const bool is_lsb = RadioManagement_LSBActive(ts.dmod_mode) != (Pmr171TxCarrier_InvertSb() != 0);  // fdv-mend: as SSB, RTTY and PSK
+#else
     bool is_lsb = RadioManagement_LSBActive(ts.dmod_mode);
+#endif
     float32_t* i_buffer = is_lsb ? iq_buf_p->i_buffer : iq_buf_p->q_buffer;
     float32_t* q_buffer = is_lsb ? iq_buf_p->q_buffer : iq_buf_p->i_buffer;
 
@@ -1308,9 +1330,10 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     // since we are in an interrupt, no one will change these anyway
     // shaved off a few bytes of code
     const uint8_t dmod_mode = ts.dmod_mode;
-    const uint8_t tx_audio_source = ts.tx_audio_source;
+    const uint8_t tx_audio_source = TX_SOURCE_NOW;    // digi-usb: never the microphone in plain DIGI
     const uint8_t tune = ts.tune;
     const int32_t iq_freq_mode = ts.iq_freq_mode;
+    const bool digi = dmod_mode == DEMOD_DIGI && !ts.dvmode;    // plain DIGI: no codec of the radio's own
     AudioSample_t srcUSB[blockSize];
     AudioSample_t * const src = (tx_audio_source == TX_AUDIO_DIG || tx_audio_source == TX_AUDIO_DIGIQ) ? srcUSB : srcCodec;
 
@@ -1319,7 +1342,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     float32_t peak_max = TX_PEAK_MAX;
     bool limited = false;       // a mode for the limiter
     bool fm_limited = false;    // FM's voice, which has its own (TxProcessor_FmLimiter)
-    bool own_send = false;      // our own FT8, JS8, SSTV or Olivia
+    bool own_send = false;      // our own FT8, FT4, JS8, SSTV, Olivia or WSPR
 
     bool signal_active = false; // unless this is set to true, zero output will be generated
 
@@ -1338,9 +1361,11 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
         UsbdAudio_FillTxBuffer(srcUSB,blockSize);
 #if defined(PMR171_BOARD) && !defined(PMR171_RX_ONLY)
-        own_send = Pmr171Ft8_TxAudio(srcUSB, blockSize);   // an FT8 or FT4 send replaces the USB audio
+        own_send = Pmr171Ft8_TxAudio(srcUSB, blockSize) != 0;   // a send of ours replaces the USB audio
 #endif
     }
+
+    tx_own = own_send || tune || digi;
 
     if (external_mute)
     {
@@ -1390,15 +1415,15 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     {
         signal_active = TxProcessor_CW(adb.a_buffer[0], &adb.iq_buf, blockSize);
     }
-    else if(is_ssb(dmod_mode))
+    else if(is_ssb(dmod_mode) || digi)     // digi-tx: plain DIGI had no branch: it keyed and sent nothing
     {
         bool runFilter = (ts.flags1 & FLAGS1_SSB_TX_FILTER_DISABLE) == false;
         TxProcessor_PrepareVoice(adb.a_buffer[0], src, blockSize, SSB_ALC_GAIN_CORRECTION, runFilter);
 #ifdef PMR171_BOARD
         // tx-review-5 finding 1: a plain exciter and the BK4819's mirror: the sideband inverted (txc_invert_sb)
-        const bool ssb_lsb = (dmod_mode == DEMOD_LSB) != (Pmr171TxCarrier_InvertSb() != 0);
+        const bool ssb_lsb = RadioManagement_LSBActive(dmod_mode) != (Pmr171TxCarrier_InvertSb() != 0);
 #else
-        const bool ssb_lsb = dmod_mode == DEMOD_LSB;
+        const bool ssb_lsb = RadioManagement_LSBActive(dmod_mode);
 #endif
         signal_active = TxProcessor_SSB(adb.a_buffer[0], &adb.iq_buf, blockSize, AudioDriver_GetTranslateFreq(), ssb_lsb);
         iq_gain_comp = SSB_GAIN_COMP;
@@ -1493,7 +1518,7 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
     {
         const float32_t set = tx_voice_ceiling;
         const float32_t voice = set >= 0.1f && set <= TX_PEAK_MAX ? set : TX_CEILING_VOICE;     // NaN is not
-        TxProcessor_Limiter(&adb.iq_buf, iq_gain_comp, own_send ? TX_CEILING_SENDS : voice, blockSize);
+        TxProcessor_Limiter(&adb.iq_buf, iq_gain_comp, own_send || digi ? TX_CEILING_SENDS : voice, blockSize);
     }
     else if (!fm_limited)
     {
@@ -1502,6 +1527,9 @@ void TxProcessor_Run(AudioSample_t * const srcCodec, IqSample_t * const dst, Aud
 
     TxProcessor_LimitPeak(&adb.iq_buf, iq_gain_comp, peak_max, blockSize);   // before the I/Q trims: after them it would undo their balance
 
+#ifdef PMR171_BOARD
+    Pmr171TxCarrier_Curve(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, blockSize, iq_gain_comp / 32768.0f);     // vu-2m-next: 2 m, the modes with no steady carrier
+#endif
     // now do the final processing including adjusting the IQ according to the calibration data
     TxProcessor_IqFinalProcessing(iq_gain_comp, false, &adb.iq_buf, dst, blockSize);
 

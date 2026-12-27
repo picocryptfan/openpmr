@@ -22,7 +22,7 @@ What that settles:
 - **The phone app and Bluetooth control come after 1.0.** The web app and the Linux and Windows desktop apps are in 1.0.
 - **VHF and UHF TX are in 1.0** (vu-trace, test row 21, then the job that sets the confirm).
 - **No tester gate and no clean window.** The 2-week window with 5 to 10 testers is dropped, and so is a one-week wait with no new bugs (the owner, 22 Dec 2026: "We won't do the 1 week bug free wait."). 1.0 is tagged after the candidate's tests pass on its exact file and Aram has checked the finished TX work, on the owner's word (`LAUNCH.md`; `CONTRIBUTING.md`: a release goes out when both maintainers agree). Phase F below stays the way to bring in testers for the first public release, with no required length.
-- **A duty-cycle limit and temperature derating are in 1.0** (`pa-derate`, after the heat run). The TX timer today stops a key-up after 40 to 60 s, or is off; its default is 60 s (setting 437). No duty-cycle limit exists yet.
+- **A duty-cycle limit and temperature derating are in 1.0** (`pa-derate`, after the heat run). The TX timer today stops a key-up after 40 to 60 s or 2, 3, 5 or 10 min, or is off; its default is 60 s (setting 437). No duty-cycle limit exists yet.
 - **UHSDR parts are rewritten before 1.0 only where a fault was seen on the radio.** The rest of work-plan phase 2 comes after 1.0.
 - **A tuner match memory per part of a band, and a review of how the storage is used**: job `tuner-memory` (brief `docs/briefs/tuner-memory.md`).
 - **The 80 m limit stays** (about 20 W, job `cap-80m`) until the heat protections are worked out. The aim is that the power setting in watts decides the output on every band (`pwr-table`, `pwr-watts`).

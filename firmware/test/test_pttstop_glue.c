@@ -3,6 +3,9 @@
  * the PTT handler's gate cut out of radio_management.c (the Makefile), eight senders of one flag each. What each
  * real sender does with the stop is in its own glue's test. */
 #include <stdio.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "pmr171_pttpin_glue.h"
@@ -14,9 +17,9 @@ static int fails, checks;
 struct stub_ts ts;
 GPIO_TypeDef stub_gpio[9];
 static uint32_t now_ms = 1000;
-static int asks, presses, dahs, keyups, stops[8], cat, link_ptt;
-static bool send[8];
-static const char *const name[8] = { "FT8", "JS8", "APRS", "Olivia", "CW text", "voice keyer", "A-CALL", "SSTV" };
+static int asks, presses, dahs, keyups, stops[9], cat, link_ptt;
+static bool send[9];
+static const char *const name[9] = { "FT8", "JS8", "APRS", "Olivia", "CW text", "voice keyer", "A-CALL", "SSTV", "Hell" };
 uint8_t pmr171_rfpath_model;
 uint32_t HAL_GetTick(void) { return now_ms; }
 void HAL_GPIO_EXTI_IRQHandler(uint16_t pin) { Pmr171PttPin_Exti(pin); }
@@ -80,11 +83,38 @@ _Bool Pmr171Ft8_Sending(void) { return send[0]; }
 _Bool Pmr171Js8_Sending(void) { return send[1]; }
 _Bool Pmr171Aprs_Sending(void) { return send[2]; }
 _Bool Pmr171Olivia_Sending(void) { return send[3]; }
+_Bool Pmr171Hell_Sending(void) { return send[8]; }
 _Bool Pmr171CwText_Sending(void) { return send[4]; }
 _Bool Pmr171Keyer_Sending(void) { return send[5]; }
 _Bool Pmr171Acall_Sending(void) { return send[6]; }
 _Bool Pmr171Sstv_Sending(void) { return send[7]; }
+static _Bool sstv_armed;                /* window-guard: not on the air yet: no send for the PTT, but the next key-up's */
+_Bool Pmr171Sstv_Armed(void) { return sstv_armed || send[7]; }
+void Pmr171Ft8_TxHz(uint16_t *a, uint16_t *b) { *a = 1500; *b = 1600; }
+void Pmr171Js8_TxHz(uint16_t *a, uint16_t *b) { *a = 1000; *b = 1250; }
+void Pmr171Olivia_TxHz(uint16_t *a, uint16_t *b) { *a = 1100; *b = 1900; }
+void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1000; }
+/* which sends are steady tones, and where: an armed picture counts before its key-up works the drive out */
+static int steady_tones(void)
+{
+    static const uint8_t want[9] = { 1, 1, 0, 2, 0, 0, 0, 2, 2 };
+    static const uint16_t from[9] = { 1500, 1000, 0, 1100, 0, 0, 0, 1200, 1000 }, to[9] = { 1600, 1250, 0, 1900, 0, 0, 0, 2300, 1000 };
+    uint16_t a = 0, b = 0;
+    int bad = Pmr171PttStop_SteadyTones(&a, &b) != 0;
+    for (unsigned i = 0; i < 9u; i++) {
+        const uint8_t was = send[i];
+        a = b = 0;
+        send[i] = 1;
+        bad += Pmr171PttStop_SteadyTones(&a, &b) != want[i] || a != from[i] || b != to[i];
+        send[i] = was;
+    }
+    sstv_armed = 1;
+    bad += Pmr171PttStop_SteadyTones(&a, &b) != 2 || a != 1200u || b != 2300u || Pmr171PttStop_Sending();
+    sstv_armed = 0;
+    return bad;
+}
 void Pmr171Olivia_PttStop(void) { stops[3]++; }
+void Pmr171Hell_PttStop(void) { stops[8]++; }
 void Pmr171CwText_PttStop(void) { stops[4]++; inside(); }
 void Pmr171Keyer_PttPress(void) { stops[5]++; }
 void Pmr171Acall_PttStop(void) { stops[6]++; }
@@ -207,7 +237,7 @@ static void begin(int s, bool on, bool mic)
     sender = -1;
     scan_ms = now_ms - 10u;
     stopped = wrong_held = 0;
-    for (int i = 0; i < 8; i++) stops[i] = 0;
+    for (int i = 0; i < 9; i++) stops[i] = 0;
 }
 /* let go for 200 ms and pressed again: that one keys, once */
 static bool again(int s)
@@ -220,7 +250,7 @@ static bool again(int s)
 static void ends(void)
 {
     static const uint32_t sws[] = { 0, 50, 110, 120, 130, 160, 200, 250, 290, 300, 400 };
-    for (int s = 0; s < 8; s++) for (int how = 0; how < ENDS; how++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
+    for (int s = 0; s < 9; s++) for (int how = 0; how < ENDS; how++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
         if (how == BY_KEY && (s == 4 || s > 5)) continue;   /* no panel key ends those */
         int keyed = 0, first = 999, lost = 0, stuck = 0, wh = 0;
         for (int off = -40; off <= 200 + (int)sws[w] + (how == BY_TAIL ? 300 : 0); off += off < 20 ? 1 : 3) {
@@ -241,7 +271,7 @@ static void ends(void)
         CHECK(stuck == 0, "panel, %s ended %s, %u ms: let go and pressed again, %d don't key", name[s], by[how], (unsigned)sws[w], stuck);
     }
     /* the mic's PTT has its interrupt: as before this fix */
-    for (int s = 0; s < 8; s++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
+    for (int s = 0; s < 9; s++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
         int bad = 0, first = 999;
         for (int off = -40; off <= 200; off++) {
             begin(s, true, true);
@@ -256,7 +286,7 @@ static void ends(void)
 }
 static void long_passes(void)
 {
-    for (int s = 0; s < 8; s++) for (int m = 0; m < 2; m++) for (uint32_t gap = 0; gap <= 1500; gap += 50) {
+    for (int s = 0; s < 9; s++) for (int m = 0; m < 2; m++) for (uint32_t gap = 0; gap <= 1500; gap += 50) {
         begin(s, true, m != 0);
         const uint32_t te = now_ms + 60000u;
         finger_ms = now_ms + 1000u; lift_ms = finger_ms + 2000u;
@@ -267,7 +297,7 @@ static void long_passes(void)
         CHECK(again(s), "%s, %s, a %u ms pass: let go and pressed again, it keys", m ? "mic" : "panel", name[s], (unsigned)gap);
     }
     /* every pass long, the finger down over many of them: stopped, and never read as held or keyed */
-    for (int s = 0; s < 8; s++) for (uint32_t each = 100; each <= 700; each += 100) {
+    for (int s = 0; s < 9; s++) for (uint32_t each = 100; each <= 700; each += 100) {
         begin(s, true, false);
         finger_ms = now_ms + 990u; lift_ms = finger_ms + 6000u;
         while ((int32_t)(now_ms - lift_ms) < 0) run(s, BY_ITSELF, now_ms + 60000u, each, 0, now_ms + 1u), go(each);
@@ -276,7 +306,7 @@ static void long_passes(void)
         CHECK(again(s), "panel, %s, every pass %u ms: let go and pressed again, it keys", name[s], (unsigned)each);
     }
     /* pressed at the usual pace, then long passes while it's still down: no scan for so long isn't letting go */
-    for (int s = 0; s < 8; s++) for (uint32_t each = 100; each <= 700; each += 100) {
+    for (int s = 0; s < 9; s++) for (uint32_t each = 100; each <= 700; each += 100) {
         begin(s, true, false);
         finger_ms = now_ms + 500u; lift_ms = finger_ms + 6000u;
         run(s, BY_ITSELF, now_ms + 60000u, 40, 0, finger_ms + 100u);
@@ -286,7 +316,7 @@ static void long_passes(void)
         CHECK(again(s), "panel, %s, passes of %u ms after its stop: let go and pressed again, it keys", name[s], (unsigned)each);
     }
     /* down from before a flash erase's end, not yet a press: still the stop */
-    for (int s = 0; s < 8; s++) {
+    for (int s = 0; s < 9; s++) {
         begin(s, true, false);
         finger_ms = now_ms + 15u; lift_ms = finger_ms + 2000u;
         run(s, BY_ITSELF, now_ms + 60000u, 40, 0, now_ms + 30u);
@@ -352,9 +382,12 @@ int main(void)
     for (int i = 0; i < 9; i++) stub_gpio[i].IDR = 0xFFFFu;
     pmr171_rfpath_model = PTTPIN_PMR171;
     Pmr171PttPin_Init();
+    Pmr171PttStop_ProgramOff();
+    CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
+    CHECK(steady_tones() == 0, "steady tones: a send named wrongly, or an armed picture missed (%d)", steady_tones());
     line(true);
     CHECK(held() && asks == 1 && presses == 1, "nothing sent: the PTT keys (asks %d, presses %d); model row found", asks, presses);
-    for (int s = 0; s < 8; s++) {
+    for (int s = 0; s < 9; s++) {
         for (int st = 0; st < 3; st++) {            /* on the air, between frames or waiting, its key-up asked */
             fresh(s, true, st == 0);
             if (st == 2) ts.ptt_req = true;
@@ -418,7 +451,7 @@ int main(void)
     stub_gpio[2].IDR |= GPIO_PIN_2;
     /* the front panel's PTT key: the same stop */
     ts.dmod_mode = DEMOD_USB; send[4] = false;
-    for (int s = 0; s < 8; s++) {
+    for (int s = 0; s < 9; s++) {
         for (int st = 0; st < 3; st++) {
             fresh(s, true, st == 0);
             if (st == 2) ts.ptt_req = true;
@@ -438,7 +471,7 @@ int main(void)
     }
     /* #366: a PTT held since before a flash erase's end keys nothing, its bounce neither, yet its next press still
      * stops a send; the panel's PTT key the same, and the panel key works while the mic's line is an old one */
-    for (int s = 0; s < 8; s++) {
+    for (int s = 0; s < 9; s++) {
         fresh(s, false, false);
         line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = presses = 0;
         Pmr171PttPin_Drop();
@@ -454,7 +487,7 @@ int main(void)
     panel = false; pass(100); panel = true; pass(100);
     CHECK(asks == 1 && held() && ts.txrx_mode == TRX_MODE_TX, "the panel's PTT key keys with the mic's line an old one (asks %d)", asks);
     /* review-next-image L1: the mic's line held since an erase, a send running: the panel's key is its stop, no bounce of the mic's */
-    for (int s = 0; s < 8; s++) {
+    for (int s = 0; s < 9; s++) {
         fresh(s, false, false);
         line(true); ts.ptt_req = false; ts.txrx_mode = TRX_MODE_RX; asks = 0;
         Pmr171PttPin_Drop();

@@ -99,6 +99,7 @@ static void starts(void)
 {
     static const struct { const char *file, *call; int n, up; } c[] = {
         { "uimodes", "Pmr171Ft8_Send(", 1, 24 }, { "js8_ui", "Pmr171Js8_PanelSend(", 1, 0 }, { "uiapps", "Pmr171Keyer_Send(", 1, 1 },
+        { "wspr_ui", "Pmr171WsprTx_Every(", 1, 0 }, { "wspr_ui", "Pmr171WsprTx_Next(", 1, 0 },
         { "uiapps", "Pmr171SwrSweep_Start(", 1, 1 }, { "uiapps", "Pmr171CwBeacon_Start(", 1, 45 + 80 },
         { "uikeys", "Pmr171Tuner_Key(", 2, -1 }, { "uikeys", "Pmr171UiApps_AcallSlot(", 1, -1 },   /* walk(): only TUNE's and A-CALL's acts */
         { "uimodes", "RadioManagement_Request_TxOn", 0, 0 }, { "uiapps", "RadioManagement_Request_TxOn", 0, 0 }, { "uikeys", "RadioManagement_Request_TxOn", 0, 0 },
@@ -109,7 +110,7 @@ static void starts(void)
     };
     for (unsigned i = 0; i < sizeof c / sizeof *c; i++) {
         char p[200], l[2000];
-        snprintf(p, sizeof p, "%s/pmr171_%s%s.c", GLUE_DIR, c[i].file, strcmp(c[i].file, "js8_ui") ? "_glue" : "");
+        snprintf(p, sizeof p, "%s/pmr171_%s%s.c", GLUE_DIR, c[i].file, strcmp(c[i].file, "js8_ui") && strcmp(c[i].file, "wspr_ui") ? "_glue" : "");
         FILE *f = fopen(p, "r");
         CHECK(f != NULL, "%s not found", p);
         if (f == NULL) continue;

@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <string.h>
 #include "sat.h"
+#include "bank2.h"   /* BANK2_CODE: the orbit sums, asked by the satellite screen and tracking in the main loop */
 
 #define PI      3.14159265358979323846
 #define TWOPI   (2.0 * PI)
@@ -155,7 +156,7 @@ int sat_tle_parse(const char *l1, const char *l2, struct sat_tle *t)
     return SAT_OK;
 }
 
-int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
+BANK2_CODE int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
 {
     const double ss = 78.0 / RE + 1.0;
     const double qzms2t = p4((120.0 - 78.0) / RE);
@@ -256,7 +257,7 @@ int sat_init(struct sat_sgp4 *s, const struct sat_tle *t)
     return sat_prop(s, 0.0, r, v);
 }
 
-int sat_prop(const struct sat_sgp4 *s, double t, double r[3], double v[3])
+BANK2_CODE int sat_prop(const struct sat_sgp4 *s, double t, double r[3], double v[3])
 {
     const double k = xke();
     const double vkmpersec = RE * k / 60.0;

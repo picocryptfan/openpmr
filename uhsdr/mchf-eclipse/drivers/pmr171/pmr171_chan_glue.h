@@ -20,6 +20,7 @@ int Pmr171Chan_NewStore(void);     /* store-next-7: 1 sectors 12-13 hold the new
 int Pmr171Chan_Closed(void);       /* 1: store faults at boot (PMR171_FAULTS_CLOSE), not opened (STORE CLOSED, TX OFF) */
 void Pmr171Chan_Restart(void);   /* store-v2-fix-4: the restart after Reset store (NVIC_SystemReset) */
 int Pmr171Chan_ResetStore(void);   /* closed, another build's store or not moved: sectors 12-13 erased for a migration at the restart; 1 done */
+int Pmr171Chan_EraseForStock(void);   /* back to the stock: sectors 12-13 erased, the copy in use last, the store closed; 0 done */
 int Pmr171Chan_ResetOffer(void);   /* store-asks 3: 0 no Reset store, 1 closed, 2 another build's store (READ ONLY, TX OFF), 3 not moved with the earlier build's channels, 4 closed: damaged, the good copy beside it kept, 5 damaged with none of ours beside it */
 
 /* A note for the screen once (a save refused, the store read only or closed), else NULL. */
@@ -27,13 +28,10 @@ const char *Pmr171Chan_Note(void);
 
 /* Records the last import skipped: frequency or mode out of range. */
 uint16_t Pmr171Chan_ImportSkipped(void);
-/* 1 when this boot found no store of ours (the first start, with or without an import). */
-int Pmr171Chan_FirstStart(void);
-/* pmr171_chansets_glue.c: after chan_init, on the first start, the region's channel sets
- * into the free slots of their blocks. */
-void Pmr171Chan_FirstSets(void);
-/* The menu's "Load Channel Sets", asked first: the region's sets replace their blocks. 1 done, 0 not. */
-int Pmr171Chan_LoadSets(void);
+/* pmr171_chansets_glue.c, Settings' "Clear channel sets": run 0 the question in t, 1 the clearing and what came of it.
+ * Returns the old sets' channels still there: 0 after run 0 means there is nothing to ask. */
+#define PMR171_OLDSETS_TEXT 48   /* t's size, chansets.h's CHANSETS_TEXT: that header brings in stdbool's bool, and UHSDR's is another type */
+unsigned Pmr171Chan_OldSets(int run, char *t);
 /* store-v2: the combined store's settings and key slots, for uhsdr_flash.c */
 int Pmr171Store_Open(void);                                  /* 0 the store is up (migrated) */
 int Pmr171Store_SetGet(uint16_t id, uint16_t *value);        /* 1 found */
@@ -44,7 +42,7 @@ int Pmr171Store_KeyPut(uint8_t slot, const uint8_t rec[48]); /* rec NULL or rec[
 uint32_t Pmr171Store_SetRoom(void);                          /* settings a save fits with no erase; 0 no store or read only */
 int Pmr171Store_Up(void);                                    /* 1: our copy is open and in use */
 int Pmr171Store_MoveDue(void);                               /* opens it, reads only; 1: Store_Open will move the old stores in */
-int Pmr171Store_StartFull(void);                             /* 1: too few free log words for the day */
+int Pmr171Store_StartFull(void);                             /* 1: too few free log words for the day, or no second copy */
 int Pmr171Store_Turn(void);                                  /* copies the store into its other sector; 0 done */
 void Pmr171Store_Diag(uint32_t *sector, uint32_t *used, uint32_t *all);   /* 12 or 13 (0xFF none), words used, all words */
 

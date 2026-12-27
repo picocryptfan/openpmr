@@ -12,6 +12,7 @@
 #include "cat_proto.h"
 #include "channel_manager.h"
 #include "chanui.h"
+#include "worldchan.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -45,7 +46,7 @@ static struct { uint8_t dmod_mode, cw_lsb, digi_lsb, digital_mode, lsb_usb_auto_
                 uint32_t tune_freq, tune_freq_req; int32_t rit_value;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } ts;
 static struct { uint32_t tune_new, tune_old; } df;
-static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;
+static struct { uint32_t rx, other; uint8_t dmod, cw_lsb, split, gen, det, power, digital, digi_lsb, band, ov, vb, iq; uint16_t filter, pwr; uint16_t fmem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX]; } vfo_own;
 static uint8_t digi_pick;                     /* the stubbed DigiStart's plain DIGI pick (sb-digi) */
 static struct chanui cui;
 static uint8_t sc_mem;
@@ -62,7 +63,10 @@ static void RadioManagement_SetDemodMode(uint8_t d)
     if (RadioManagement_ModeNeedsTranslation(d) && ts.iq_freq_mode == FREQ_IQ_CONV_MODE_OFF) ts.iq_freq_mode = FREQ_IQ_CONV_MODE_DEFAULT;
     ts.dmod_mode = d; mode_hz = df.tune_new; if (cw_shift && d == DEMOD_CW) df.tune_new += 700u;
 }
-static void RadioManagement_SetPowerLevel(const BandInfo *b, power_level_t p) { (void)b; ts.power_level = p; }
+static uint16_t form;   /* watts-power: the power's form goes with its level */
+static void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { ts.power_level = level; form = store; }
+static void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)watts; (void)own; ts.power_level = 30 - step; form = 0; }
+uint8_t chanui_ext_watts(uint16_t idx) { (void)idx; return 0; }
 static void set_filter_path(uint16_t p) { (void)p; }
 static void set_split(uint32_t rx, uint32_t tx) { split_tx = tx && tx != rx ? tx : 0; }
 static void set_tones(uint32_t gen, uint32_t det) { (void)gen; (void)det; }
@@ -74,6 +78,7 @@ static int Pmr171EepromCal_PowerSteps(void) { return 0; }
 static uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
 static uint32_t Pmr171BandPull_Recall(uint32_t hz) { return hz; }
 const chan_record_t *chan_get(uint16_t idx) { return &rec[idx]; }
+const chan_record_t *wc_get(uint16_t idx) { return &rec[idx]; }   /* world-read: test_worldchan runs the real one */
 void chanui_scan_on(struct chanui *u, uint16_t mem) { (void)u; (void)mem; }
 static void Pmr171ModeKey_NotPick(uint16_t ch) { (void)ch; }
 __attribute__((unused)) static void Pmr171ModeKey_OwnSave(void) { }

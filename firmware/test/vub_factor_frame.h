@@ -2,10 +2,12 @@
  * Makefile) and a power call that sets the factor by it, as RadioManagement_SetBandPowerFactor does. */
 static struct { float iq_phase_balance_tx[2]; } ads;
 #if PMR171_VU_BENCH
+int  Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int  Pmr171VuBench_Known(uint32_t hz);
 int  Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s);
 void Pmr171VuBench_UsedIq(uint16_t iq);
 #endif
+int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf);
 int Pmr171EepromCal_VuFactor(uint32_t hz, uint8_t step, float *pf);
 #include FACTOR
 static int factor_stuck;        /* 1: the power call never comes; 2: something raises the factor after it */

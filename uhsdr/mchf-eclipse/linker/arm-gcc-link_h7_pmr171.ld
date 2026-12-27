@@ -14,7 +14,7 @@ MEMORY
 	romtab (rw) : ORIGIN = 0x00004000, LENGTH = 48k  /* ITCM from 16k: tables built at start (pmr171_romtab.c) alone */
 	keyerclip (rw) : ORIGIN = 0x20001000, LENGTH = 0x1E000  /* DTCM 0x20001000-0x2001efff: the keyer's clips alone */
 	scrhold (rw) : ORIGIN = 0x2001F000, LENGTH = 32  /* DTCM: the probe's screen hold (pmr171_scrhold) */
-	vubram (rw) : ORIGIN = 0x2001F100, LENGTH = 512  /* DTCM: the V/UHF bench image's words for the probe; empty in every other image */
+	vubram (rw) : ORIGIN = 0x2001F100, LENGTH = 1792  /* DTCM: the V/UHF bench image's words for the probe; empty in every other image */
 }
 
 _estack = ORIGIN(ram) + LENGTH(ram) -8;  /* -8 keeps older DF8OE bootloaders (before 2.0.2-HAL) happy */
@@ -25,6 +25,7 @@ SECTIONS
 	{
 	    PROVIDE(_linker_isr_loc = .);
 		KEEP(*(.isr_vector))
+		KEEP(*(.pmr171_imgsum))   /* the image's sum (pmr171_imgsum_glue.c), right after the vectors */
 		KEEP(*(.pmr171_layout))
 		*(.text*)
 		
@@ -84,6 +85,10 @@ SECTIONS
 		. = ALIGN(4);
 		*(.bank2_text*)
 		. = ALIGN(4);
+		/* join-6: the image's last word (pmr171_fault.h PMR171_IMAGE_LAST). A USB stick is written upwards after the
+		   whole erase, so one that stopped part-way leaves this blank: no TX (Pmr171Fault_TxHeld) */
+		pmr171_image_end = .;
+		LONG(0xDEADBEEF)
 	} > rom2
 	_ebank2 = ADDR(.bank2_text) + SIZEOF(.bank2_text);   /* the image's end in bank 2: past it, sectors 10-11 may hold old settings */
 	
@@ -91,6 +96,12 @@ SECTIONS
 	   not the location counter, which after .bank2_ro points past the end of sector 8.
 	   tools/check-pmr171-layout.sh check 6 checks it. */
 	_sidata = LOADADDR(.data);
+
+	/* The image's two pieces for its sum (pmr171_imgsum_glue.c), bank 2's ending at _ebank2: tools/image_sum.py refuses
+	   an ELF that loads anything else. */
+	_sbank1 = ADDR(.text);
+	_ebank1 = LOADADDR(.data) + SIZEOF(.data);
+	_sbank2 = ADDR(.bank2_ro);
 
 
 

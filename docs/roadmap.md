@@ -113,6 +113,8 @@ Rules for the order: what a feature builds on comes first; every release is test
 61. Data modes: codec2's data modes with our own ARQ in the web app; FreeDATA itself through 28's compatibility test.
 62. WSPR beacon timed by GPS. WSPR decode in the mode arena (76), in 16-bit.
 
+**The goal for sending** (the owner, 25 Dec 2026: "any of the modes we have we have to be able to tx eventually reliably"): every mode the radio has sends at the right power, with a clean signal, read off the air by the program most people use, a full-length message with no trip, and an unkey at its end and on every stop, on each band it's used on. Where each mode stands, and the eight things a mode has to pass: [tx-modes](reports/tx-modes.md). Order: FT8 and FT4, SSB voice, CW text, WSPR, JS8, packet, RTTY and PSK31, SSTV and Olivia, FreeDV, Hellschreiber.
+
 ## 0.8 extras (proposals: the owner picks)
 
 63. Satellite mode with Doppler correction from GPS time and position.

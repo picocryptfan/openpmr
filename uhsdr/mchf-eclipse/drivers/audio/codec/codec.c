@@ -367,7 +367,7 @@ void Codec_RestartI2S()
 void Codec_SwitchMicTxRxMode(uint8_t txrx_mode)
 {
     // only adjust the hardware if in TX txrx_mode with mic selected (it will kill RX otherwise!)
-    if(txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_MIC)
+    if(txrx_mode == TRX_MODE_TX && TX_SOURCE_NOW == TX_AUDIO_MIC)
     {
         // Set up microphone gain and adjust mic boost accordingly
         // Reg 04: Analog Audio Path Control (DAC sel, ADC Mic, Mic on)
@@ -396,7 +396,7 @@ void Codec_SwitchMicTxRxMode(uint8_t txrx_mode)
 
 static bool is_microphone_active()
 {
-	return ts.tx_audio_source == TX_AUDIO_MIC && (ts.dmod_mode != DEMOD_CW && is_demod_rtty() == false && is_demod_psk() == false);
+	return TX_SOURCE_NOW == TX_AUDIO_MIC && (ts.dmod_mode != DEMOD_CW && is_demod_rtty() == false && is_demod_psk() == false);
 }
 
 /**
@@ -481,13 +481,13 @@ void Codec_SwitchTxRxMode(uint8_t txrx_mode)
             // PHONE out is muted, normal exit routed to TX modulator
             // input audio is routed via 4066 switch
 
-            if(ts.tx_audio_source == TX_AUDIO_MIC)
+            if(TX_SOURCE_NOW == TX_AUDIO_MIC)
             {
                 // now enabled the analog path according to gain settings
                 // with or without boost
                 Codec_SwitchMicTxRxMode(txrx_mode);
             }
-            else if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ)   /* usb-gain-fix: was ||, always true */
+            else if (TX_SOURCE_NOW != TX_AUDIO_DIG && TX_SOURCE_NOW != TX_AUDIO_DIGIQ)   /* usb-gain-fix: was ||, always true */
             {
                 // we change gain only if it is not a digital tx input source
                 Codec_LineInGainAdj(ts.tx_gain[ts.tx_audio_source]);

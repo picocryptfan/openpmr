@@ -15,6 +15,7 @@
 #include <math.h>
 #include <unistd.h>
 #include <sys/wait.h>
+static void Pmr171WsprTx_Stop(void) { }   /* its own test: test_pttstop_glue.c */
 #include "uhsdr_board.h"
 #define __IO volatile
 #define CW_KEYER_MODE_IAM_B 0
@@ -113,12 +114,22 @@ int Pmr171Oproto_InControl(int p) { return p >= 0 && p < 2; }   /* as the real o
 int Pmr171Oproto_MenuPort(void) { return 0; }
 bool Pmr171Oproto_PttActive(void) { return app_ptt; }
 void Pmr171Ft8_StationText(char *b, size_t n) { snprintf(b, n, "Q9ABC FN84"); }
+uint32_t Pmr171UiKeys_KeyUpHz(void);
+uint32_t Pmr171UiKeys_KeyUpHz(void) { return 14050000u; }
 int Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (void)m; return TXP_OK; }
 void Pmr171Olivia_PttPress(void) {}
 int Pmr171Olivia_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }
 void Pmr171Olivia_TextState(struct oproto_msg *a) { (void)a; }
 int Pmr171Olivia_Send(int p, uint8_t f, const uint8_t *t, uint16_t l) { (void)p; (void)f; (void)t; (void)l; return 0; }
 void Pmr171Olivia_PttStop(void) {}
+int Pmr171Hell_Send(int p, uint8_t f, const uint8_t *t, uint16_t l) { (void)p; (void)f; (void)t; (void)l; return 0; }
+void Pmr171Hell_TextState(struct oproto_msg *a) { (void)a; }
+int Pmr171Hell_Poll(uint32_t n, struct oproto_msg *a) { (void)n; (void)a; return -1; }
+void Pmr171Hell_PttPress(void) {}
+_Bool Pmr171Hell_TakeDrop(void) { return 0; }
+void Pmr171Hell_PttStop(void) {}
+_Bool Pmr171Hell_Sending(void) { return 0; }
+void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { (void)a; (void)b; }
 void Pmr171Keyer_PttPress(void) {}
 static int acall_stops;
 void Pmr171Acall_PttStop(void) { acall_stops++; }
@@ -139,6 +150,10 @@ void Pmr171Sstv_PttStop(void) {}
 static bool c_acall;                     /* A-CALL sends: between two texts its stop is all that ends it */
 #define Pmr171Acall_Sending() c_acall
 #define Pmr171Sstv_Sending() 0
+#define Pmr171Sstv_Armed() 0
+#define Pmr171Ft8_TxHz(a, b) ((void)(a), (void)(b))     /* window-guard: where the sends lie */
+#define Pmr171Js8_TxHz(a, b) ((void)(a), (void)(b))
+#define Pmr171Olivia_TxHz(a, b) ((void)(a), (void)(b))
 #define Pmr171PttPin_Raw(l) ptt_down()
 #define Pmr171Bt_PttActive() false
 #define Pmr171Tuner_Busy() c_tuner

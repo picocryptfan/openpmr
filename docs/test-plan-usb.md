@@ -35,7 +35,7 @@ Class: **R** receive-only rows may send it; **O** only with someone at the radio
 | VFO or channel mode, hop on or off | none | 0x42, 0x49 | SET_VALUE (Hop 624) | 0x0B; SET_GET | R, restored after |
 | Channels, read | none | 0x41, 0x44 | CHAN_READ, MEM_GET, CHAN_INFO_GET | n/a | R |
 | Calibration, read | none | 0x55-0x59, 0x60-0x64 with d0 0 | SET_GET | n/a | R |
-| TX settings | none | none | SET_VALUE rows: TX lock 169, TX range 490, Region 433, SWR trip 426 (2-10), Watt protection 673 (1-50 W), PA temp limit 878 (40-70 C), TX timer 437 (40-60 s, 61 off), Tune power 313, Auto tune at SWR 567 | SET_GET; `pmr171_txlast` flags after a key-up | R in receive (the link refuses them while keyed: ERROR 7) |
+| TX settings | none | none | SET_VALUE rows: TX lock 169, TX range 490, Region 433, SWR trip 426 (2-10), Watt protection 673 (1-50 W), PA temp limit 878 (40-70 C), TX timer 437 (40-60 s, 61 off, 62-65 2, 3, 5 and 10 min), Tune power 313, Auto tune at SWR 567 | SET_GET; `pmr171_txlast` flags after a key-up | R in receive (the link refuses them while keyed: ERROR 7) |
 | Key TX | `T 1` | 0x07 d0 0; 0x00 (also keys) | PTT on, repeated every 250 ms | `t`; 0x0B d0; PTT_STATE, TX_STATE; probe `ts.txrx_mode`, `pmr171_txlast` | O: a key-up |
 | Unkey | `T 0` | 0x07 d0 1 | PTT off; BYE | as above | R: always allowed |
 | Tune | none | 0x21 2 runs the TUNE key, which keys TX | KEY (TUNE key) | TUNER_STATE; 0x0B d21 bit 6 (the tuner setting on, ours: the stock leaves it 0) | O: a key-up |
@@ -47,7 +47,7 @@ Class: **R** receive-only rows may send it; **O** only with someone at the radio
 | Model write | none | 0x67 (the reported byte only) | SET_VALUE Model check 671 | 0x53 | N: model tables are the radio's identity |
 | Calibration write | none | 0x55-0x64 with d0 != 0 (id 1 is the band's TX power table, live) | power table rows, Power meter scale 876 | 0x55-0x64 query | N |
 | Channel write | none | 0x40 | CHAN_SET, MEM_SET | read back | O: overwrites a channel |
-| Channel or log wipe, import | none | none | SET_STEP on Import channels, Load channel sets; LOG_ADD | n/a | N |
+| Channel or log wipe, import | none | none | SET_STEP on Import channels, Clear channel sets; LOG_ADD | n/a | N |
 | Encryption keys | none | none | KEY_SET, KEY_CLEAR (KEY_LIST reads) | KEY_LIST | N |
 | Firmware update, flash | none | none | FW_UPDATE, UPDATE_BEGIN/CHUNK/END; the Firmware update row | UPDATE_STATE | N; FLASH_READ (sectors 1-9, read only) is R |
 

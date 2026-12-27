@@ -31,6 +31,9 @@
   const up = id => ($(id).value || '').trim().toUpperCase();
   const mhz = hz => { const s = String(Math.round(hz)).padStart(7, '0'); return s.slice(0, -6) + '.' + s.slice(-6, -3) + '.' + s.slice(-3); };
   const snrText = n => (n > 0 ? '+' : '') + n;
+  // a station heard on another speed than the one set (the radio's All JS8 speeds): what is sent goes out on the one set
+  const other = sub => !!(ctl && ctl.mode) && sub !== undefined && sub !== ctl.mode - 1;
+  const speedNote = sub => (other(sub) ? ' Heard on ' + O.JS8_SUBS[sub] + ': it goes out on ' + O.JS8_MODES[ctl.mode] + '.' : '');
   const isGrid = g => /^[A-R]{2}[0-9]{2}([A-X]{2})?$/.test(g || '');
 
   // --- the radio line and the slot timer ---------------------------------------------------------------
@@ -90,7 +93,7 @@
       const st = el('span', 'st'); st.append(el('i', 'js8-dot ' + word), word);
       b.append(el('span', 'call', h.call), el('span', '', snrText(h.snr)), el('span', '', h.grid || '-'), el('span', '', J.age(Math.max(0, Math.round((now - h.at) / 1000)))), st);
       b.setAttribute('aria-label', h.call + ', ' + snrText(h.snr) + ' dB, ' + (h.grid ? 'grid ' + h.grid + ', ' : '') + 'status ' + word + '. Put in To.');
-      b.onclick = () => { $('js8-to').value = h.call; toChanged(); say(h.call + ' in To.'); };
+      b.onclick = () => { $('js8-to').value = h.call; toChanged(); say(h.call + ' in To.' + speedNote(h.sub)); };
       li.append(b); list.append(li);
     }
   }
@@ -126,14 +129,14 @@
     if (m.flags & O.Js8Flag.CQ) li.classList.toggle('cq', true);
     if (mine) li.classList.toggle('me', true);
     if (lost) li.classList.toggle('lost', true);
-    li.append(el('span', 't', m.time), el('span', 'who', (m.from || '?') + (to ? ' to ' + to : '') + (mine ? ', to you' : '')),
+    li.append(el('span', 't', m.time), el('span', 'who', (m.from || '?') + (to ? ' to ' + to : '') + (mine ? ', to you' : '') + (other(m.sub) ? ', on ' + O.JS8_SUBS[m.sub] : '')),
       el('span', 'txt', J.msgText(Object.assign({}, m, { from: '', to: '', flags: m.flags & ~O.Js8Flag.LOST }))));
     if (lost) {
       const miss = el('span', 'miss', 'Incomplete or damaged. '), b = el('button', 'agn', 'Ask again (AGN?)');
       b.disabled = !(canSend() && control() && m.from);
       b.setAttribute('aria-label', 'Ask ' + (m.from || 'the sender') + ' again: fills in ' + m.from + ' AGN?, Send sends it');
       b.onclick = () => {   // a tap only fills in the call and the reply; Send sends it (the owner, question 39)
-        $('js8-to').value = m.from; toChanged(); $('js8-text').value = 'AGN?'; say('Ready: ' + m.from + ' AGN? Send sends it.');
+        $('js8-to').value = m.from; toChanged(); $('js8-text').value = 'AGN?'; say('Ready: ' + m.from + ' AGN? Send sends it.' + speedNote(m.sub));
       };
       miss.append(b); li.append(miss);
     }
@@ -185,7 +188,7 @@
     frames.add(f); joins.add(f);
     let more = false;
     for (const m of msgs.list) {
-      if (!m.asks || !(f.flags & O.FT8_LAST)) continue;
+      if (!m.asks || f.sub !== m.sub || !(f.flags & O.FT8_LAST)) continue;
       m.asks--;
       m.parts = joins.take(m);
       if (m.parts) { m.asks = 0; wholeText(m); more = true; }
@@ -216,7 +219,7 @@
     const m = msgs.add(Object.assign({}, f, { parts: joins.take(f) })), at = Date.now();
     m.asks = m.parts ? 0 : 1;
     wholeText(m);
-    hear(m.from, { snr: m.snr, hz: m.hz, at, grid: isGrid(m.grid) ? m.grid : '', status: level(m.text) });
+    hear(m.from, { snr: m.snr, hz: m.hz, sub: m.sub, at, grid: isGrid(m.grid) ? m.grid : '', status: level(m.text) });
     drawTraffic(); drawHeard();
   }
   function addTable(f) {

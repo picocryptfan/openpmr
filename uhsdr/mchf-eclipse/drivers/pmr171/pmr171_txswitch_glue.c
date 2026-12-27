@@ -16,6 +16,7 @@
 #include "pmr171_txswitch_glue.h"
 #include "pmr171_eepromcal_glue.h"
 #include "pmr171_txcarrier_glue.h"
+#include "txcarrier.h"   /* vu-drive: txc_vu_band */
 #include "pmr171_fault.h"
 #ifdef PMR171_CAT
 #include "cat_driver.h"
@@ -29,15 +30,25 @@ __attribute__((used)) volatile uint16_t pmr171_txsw_unkey_fails;
 static txsw_latch_t latch;              /* the last check's frequency, and the keyed one: steps 4-6
                                            ran, the unkey undoes them (latched: tx-recheck finding A) */
 
+uint8_t Pmr171TxSwitch_Model(void)
+{
+    return pmr171_rfpath_model;
+}
 static volatile uint8_t guard_keyed;   /* the stall guard's keyed: set with the latch, cleared once the unkey's steps have run */
 static uint8_t unkey_run;              /* 1: UnkeyOps built the unkey's steps; Run's end (Pmr171TxSwitch_Ran) clears guard_keyed */
 
 static const txsw_row_t *row(void)
 {
-    return txsw_row(pmr171_rfpath_model, TXSW_ANY_VARIANT);
+    return txsw_row(Pmr171TxSwitch_Model(), TXSW_ANY_VARIANT);
 }
 
 int Pmr171RfPath_GetVariant(rfp_variant_t *v);   /* defined in the rfpath glue */
+/* vu-drive: 1 when this very board (its model and variant A, not the TX row's setting) has a V/UHF drive rule at hz */
+static int vu_ready(uint32_t hz)
+{
+    rfp_variant_t v;
+    return Pmr171RfPath_GetVariant(&v) && txc_vu_ready(txc_vu_band(pmr171_rfpath_model, v.a, hz));
+}
 extern int pmr171_rfpath_exp2_rx;                /* tx-dots: the last receive exp 2 band bits, rfpath glue */
 
 /* vu-exp2: the exp 2 bits the stock writes at a key-up, on every band (txsw_exp2_stock: B the stock's id 63, A its
@@ -69,7 +80,8 @@ static uint8_t spk_mode(void)
     case DEMOD_AM:   return TXSW_MODE_AM;
     case DEMOD_SAM:  return TXSW_MODE_SAM;
     case DEMOD_FM:   return TXSW_MODE_FM;
-    case DEMOD_DIGI: return TXSW_MODE_DIGI;
+    /* digi-tx: plain DIGI goes out translated, as USB and LSB do, and has no sidetone: the amp off, as in those */
+    case DEMOD_DIGI: return ts.dvmode ? TXSW_MODE_DIGI : TXSW_MODE_USB;
     default:         return TXSW_MODE_USB;
     }
 }
@@ -91,6 +103,10 @@ int Pmr171TxSwitch_SpkMayOn(void)
 __attribute__((used)) VUB_RAM volatile vub_knobs_t pmr171_vub_knobs;   /* set over SWD in receive */
 __attribute__((used)) VUB_RAM vub_timer_t pmr171_vub_timer;            /* read over SWD */
 __attribute__((used)) VUB_RAM volatile vub_if_t pmr171_vub_if;         /* set over SWD in receive, with 32-bit writes */
+__attribute__((used)) VUB_RAM volatile vub_more_t pmr171_vub_more;     /* the same */
+__attribute__((used)) VUB_RAM volatile vub_rec_t pmr171_vub_rec;       /* read over SWD after the unkey */
+static uint8_t vub_step_at;                         /* the power step this key-up took */
+static volatile uint8_t vub_rule_on;                /* keyed by the drive rule: the last limit on the samples is on */
 static vub_knobs_t vub_used = VUB_KNOBS_UNUSED;     /* the bytes this key-up read, for its record */
 static vub_ifset_t vub_if_used = VUB_IF_UNUSED;     /* and the two words, each where it was used */
 static vub_ifset_t vub_if_now;                      /* the two words and the gain byte as this key-up took them, once, at its start */
@@ -110,6 +126,7 @@ __attribute__((noinline)) void Pmr171VuBench_Start(void)
     }
     pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
     pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
+    pmr171_vub_more = (vub_more_t)VUB_MORE_OFF;
     pmr171_vub_timer = (vub_timer_t)VUB_TIMER_INIT;
     Pmr171Meters_TxLastStart();
     __DSB();
@@ -126,7 +143,10 @@ void Pmr171VuBench_UsedCarrier(uint8_t pa_level, uint8_t gain, uint8_t path, uin
 static int vub_if_read(uint32_t hz, vub_ifset_t *s)
 {
     const vub_if_t w = { pmr171_vub_if.path, pmr171_vub_if.iq };
-    return vub_if_set(vub_band(pmr171_board.model, pmr171_board.a, hz), &w, pmr171_vub_knobs.pa_level, pmr171_vub_knobs.gain, s);
+    const vub_more_t m = { pmr171_vub_more.run, pmr171_vub_more.iq2 };
+    const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, hz);
+    const int r = vub_if_set(b, &w, pmr171_vub_knobs.pa_level, pmr171_vub_knobs.gain, s);
+    return r >= 0 && vub_run_set(b, &m, s) < 0 ? -1 : r;
 }
 
 int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s)
@@ -150,6 +170,82 @@ void Pmr171VuBench_UsedIq(uint16_t iq)
 uint32_t Pmr171VuBench_UsedIf(void)
 {
     return (uint32_t)vub_if_used.path | (uint32_t)vub_if_used.bias << 8 | (uint32_t)vub_if_used.iq << 16;
+}
+
+uint32_t Pmr171VuBench_UsedMore(void)
+{
+    return (uint32_t)vub_if_used.run | (uint32_t)vub_if_used.iq2 << 16;
+}
+
+int Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod)
+{
+    vub_ifset_t w;
+    if (Pmr171VuBench_If(hz, &w) < 0)
+    {
+        return 0;
+    }
+    const vub_mode_t m = dmod == DEMOD_FM ? VUB_M_FM : dmod == DEMOD_USB ? VUB_M_USB : dmod == DEMOD_AM ? VUB_M_AM
+        : dmod == DEMOD_CW ? VUB_M_CW : dmod != DEMOD_DIGI ? VUB_M_OTHER : ts.digital_mode == DigitalMode_RTTY ? VUB_M_RTTY
+        : ts.digital_mode == DigitalMode_BPSK ? VUB_M_PSK : VUB_M_OTHER;
+    return vub_mode_ok(w.run, hz, m);
+}
+
+uint8_t Pmr171VuBench_Run(void)
+{
+    return latch.keyed && vub_keyed && vub_if_is == (int)VUB_PATH_IF ? vub_if_now.run : 0u;
+}
+
+uint8_t Pmr171VuBench_Step(uint8_t step)
+{
+    const uint8_t n = vub_run_step(Pmr171VuBench_Run(), 0, step);
+    return latch.keyed && vub_keyed && n > vub_step_at ? vub_step_at : n;
+}
+
+float Pmr171VuBench_RuleFactor(float f)
+{
+    const float gi[2] = { ts.tx_adj_gain_var[0].i, ts.tx_adj_gain_var[1].i };
+    const float gq[2] = { ts.tx_adj_gain_var[0].q, ts.tx_adj_gain_var[1].q };
+    const float ph[2] = { ads.iq_phase_balance_tx[0], ads.iq_phase_balance_tx[1] };
+    return vub_rule_factor(vub_band(pmr171_board.model, pmr171_board.a, VUB_MODES_HZ), f, gi, gq, ph);      /* 2 m's row: the rule keys nothing else */
+}
+
+void Pmr171VuBench_StepTick(void)
+{
+    if (!latch.keyed || !vub_keyed || vub_if_is != (int)VUB_PATH_IF || vub_if_now.iq2 == 0u || pmr171_vub_rec.step_ms != 0u
+            || Pmr171VuBench_Cut() || pmr171_vub_timer.on_ms < VUB_STEP_MS || vub_if_used.iq != vub_if_now.iq)
+    {
+        return;
+    }
+    float f = 0.0f;
+    const uint16_t iq = vub_if_now.iq;
+    if (Pmr171EepromCal_VuFactor(latch.key_hz, 1u, &f) <= 0 || !(ts.tx_power_factor >= 0.999f * f))
+    {
+        return;                         /* something holds the drive down: no step over it */
+    }
+    vub_if_now.iq = vub_if_now.iq2;
+    if (Pmr171EepromCal_VuFactor(latch.key_hz, 1u, &f) <= 0)
+    {
+        vub_if_now.iq = iq;
+        return;
+    }
+    ts.tx_power_factor = f;
+    pmr171_vub_rec.step_ms = pmr171_vub_timer.on_ms;
+}
+
+void Pmr171VuBench_Last(float *i, float *q, uint32_t n, float full)
+{
+    if (vub_rule_on)
+    {
+        vub_last(vub_band(pmr171_board.model, pmr171_board.a, VUB_MODES_HZ), i, q, n, full, Pmr171VuBench_Cut());
+    }
+}
+
+void Pmr171VuBench_Record(uint16_t fwd, uint16_t rev)
+{
+    if (vub_keyed)
+    {
+        vub_rec_put(&pmr171_vub_rec, pmr171_vub_timer.on_ms, fwd, rev);
+    }
 }
 
 uint32_t Pmr171VuBench_UsedWord(void)
@@ -228,7 +324,7 @@ static txpr_reason_t vub_refused(uint32_t hz)
         return TXPR_BAD_SETTING;        /* and the two words the same */
     }
     const uint8_t s = RadioManagement_PowerStepUse(RadioManagement_PowerStepSet());
-    return s != 0u && vub_step(Pmr171VuBench_Known(hz), s) == s ? TXPR_OK : TXPR_BAD_SETTING;
+    return s != 0u && vub_run_step(w.run, Pmr171VuBench_Known(hz), s) == s ? TXPR_OK : TXPR_BAD_SETTING;
 }
 #endif
 
@@ -240,17 +336,38 @@ int Pmr171TxSwitch_VuRefused(uint32_t hz)
         return 1;
     }
 #endif
-    return txsw_vu_unknown(row(), hz) != 0u;
+    /* vu-drive: past the confirm switch, a band whose power control isn't known, or another board, stays refused */
+    return txsw_vu_unknown(row(), hz) != 0u || (txsw_band(row(), hz) == TXSW_VU && !vu_ready(hz));
+}
+
+float Pmr171TxSwitch_VuLeastW(uint32_t hz)
+{
+    rfp_variant_t v;
+    const txc_vu_t *b = !Pmr171TxSwitch_VuRefused(hz) && Pmr171RfPath_GetVariant(&v) ? txc_vu_band(pmr171_rfpath_model, v.a, hz) : NULL;
+    return b != NULL ? b->least_w : 0.0f;
+}
+
+/* vu-2m-fix: which of the two a refused mode is told as: the stray signals first, where they shut FM too */
+static int vu_mode_code(int spur)
+{
+    return spur ? (int)TXP_REFUSED_SPUR : (int)TXP_REFUSED_VU_MODE;
 }
 
 int Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod)
 {
-    return txsw_vu_mode_refused(row(), hz, dmod == DEMOD_FM) != 0u;
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (txsw_band(row(), hz) == TXSW_VU && Pmr171VuBench_ModeOk(hz, dmod))
+    {
+        return 0;
+    }
+#endif
+    return txsw_vu_mode_refused(row(), hz, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u ? vu_mode_code(Pmr171TxCarrier_SpurRefused(hz)) : 0;
 }
 
 int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod)
 {
-    return txsw_vu_mode_refused_span(row(), lo, hi, dmod == DEMOD_FM) != 0u;
+    return txsw_vu_mode_refused_span(row(), lo, hi, (uint8_t)Pmr171TxPolicy_Mode(dmod)) != 0u
+           ? vu_mode_code(Pmr171TxCarrier_SpurRefused(lo) || Pmr171TxCarrier_SpurRefused(hi)) : 0;
 }
 
 int Pmr171TxSwitch_VuPath(uint32_t hz)
@@ -317,6 +434,20 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
     vub_used = (vub_knobs_t)VUB_KNOBS_UNUSED;       /* before steps 8 and 10 read them */
     vub_if_used = (vub_ifset_t)VUB_IF_UNUSED;
     vub_if_is = vub_keyed ? vub_if_read(latch.key_hz, &vub_if_now) : -1;     /* spoilt since the check: step 8 won't run */
+    vub_rule_on = 0u;
+    if (vub_keyed)
+    {
+        vub_rec_start(&pmr171_vub_rec, latch.key_hz);
+        const uint8_t run = vub_if_is == (int)VUB_PATH_IF ? vub_if_now.run : 0u;
+        vub_step_at = vub_run_step(run, 0, RadioManagement_PowerStepUse(RadioManagement_PowerStepSet()));
+        vub_limit = vub_run_ms(vub_limit, run);
+        vub_rule_on = (run & VUB_RUN_RULE) != 0u;
+        if (vub_if_is >= 0)
+        {
+            vub_if_used.run = vub_if_now.run;
+            vub_if_used.iq2 = vub_if_now.iq2;
+        }
+    }
 #endif
     if (latch.keyed)
     {
@@ -337,9 +468,33 @@ static int vub_drive_ok(void)
     {
         return vub_if_is == (int)VUB_PATH_BK;
     }
+    if (vub_if_now.run & VUB_RUN_RULE)      /* the rule's own start, already under the image's most */
+    {
+        return ts.tx_power_factor > 0 && ts.tx_power_factor <= Pmr171VuBench_RuleFactor(1.0f);
+    }
     return vub_if_used.iq == vub_if_now.iq && ts.tx_power_factor >= 0
         && ts.tx_power_factor <= ((float)vub_if_now.iq + 0.5f) / (float)VUB_IQ_ONE;
 }
+#endif
+
+#ifdef PMR171_DEV_BIAS
+/* bias-offset: the test image only (tools/build-uhsdr.sh firmware-pmr171-devbias). The release scripts refuse a file
+ * with this text in it, and the layout check fails any other image that has the function. */
+static const char dev_bias_mark[] = "PMR171 DEV BIAS TEST IMAGE";
+uint8_t pmr171_dev_bias;
+int Pmr171DevBias_TestImage(void);
+int __attribute__((noinline, used)) Pmr171DevBias_TestImage(void)
+{
+    const char *m = dev_bias_mark;
+    __asm__ volatile ("" : "+r"(m));   /* kept in the image, and the answer not known to the compiler */
+    return m != NULL;
+}
+static uint8_t bias_pick(void)
+{
+    return Pmr171DevBias_TestImage() && pmr171_dev_bias <= PMR171_DEV_BIAS_MAX ? (uint8_t)(50u * pmr171_dev_bias) : 0u;
+}
+#else
+static uint8_t bias_pick(void) { return 0u; }   /* the table alone */
 #endif
 
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
@@ -370,8 +525,20 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
         return n;
     }
 #endif
-    /* HF from the radio's own calibration (tx-cal), VHF/UHF as before */
-    return latch.keyed ? txsw_drive_cal(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal, ops) : 0u;
+    /* HF from the radio's own calibration (tx-cal) and the bias table (bias-offset), VHF/UHF as before */
+    rfp_variant_t v;
+    const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* not known: no row */
+    return latch.keyed ? txsw_drive_bias(row(), latch.key_hz, Pmr171EepromCal_TxBandIndex(latch.key_hz, NULL), &pmr171_txcal,
+                                         a, bias_pick(), ops) : 0u;
+}
+
+uint8_t Pmr171TxSwitch_BiasPct(uint32_t hz)
+{
+    rfp_variant_t v;
+    const uint8_t a = Pmr171RfPath_GetVariant(&v) ? (uint8_t)v.a : TXSW_ANY_VARIANT;   /* as DriveOps */
+    const txsw_row_t *r = row();
+    return r != NULL && txsw_band(r, hz) == TXSW_HF
+         ? txsw_bias_pct(r->model, a, pmr171_txcal.range, Pmr171EepromCal_TxBandIndex(hz, NULL), bias_pick()) : 0u;
 }
 
 int Pmr171TxSwitch_MoveRefused(uint32_t hz)
@@ -390,6 +557,13 @@ int Pmr171TxSwitch_MoveRefused(uint32_t hz)
 int Pmr171TxSwitch_Keyed(void)
 {
     return guard_keyed;                 /* read from SysTick (the stall guard) */
+}
+
+/* vu-drive: 1 when the switch keyed a V/UHF path at hz whose drive rule may run: never while PMR171_VU_CONFIRM is 0 */
+int Pmr171TxSwitch_VuKeyed(uint32_t hz)
+{
+    return latch.keyed && latch.key_hz == hz && txsw_refused(row(), hz) == TXSW_MAY_KEY
+        && txsw_band(row(), hz) == TXSW_VU && !txsw_vu_unknown(row(), hz) && vu_ready(hz);
 }
 
 int Pmr171TxSwitch_HfKeyed(uint32_t hz)
@@ -419,6 +593,7 @@ void Pmr171TxSwitch_Ran(void)
         guard_keyed = 0u;               /* the unkey's steps have run: the stall guard stands down */
 #if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
         vub_keyed = 0u;
+        vub_rule_on = 0u;
 #endif
         __DSB();
         Pmr171Fault_WdgKeyed(0);        /* and the IWDG back to about 32 s */

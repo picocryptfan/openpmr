@@ -1,0 +1,7 @@
+# What tools/js8/listen.py listens to: [days] HHMM-HHMM dial-in-MHz submodes, in UTC. The first line that fits wins, so
+# a net goes above the lines that fill the day. The dials are JS8Call's own (FrequencyList.cpp). A net's line, to copy:
+# Mon,Thu 0100-0200 7.078 normal,slow
+
+0000-1100 7.078  normal,slow
+1100-2100 14.078 normal,slow
+2100-2400 7.078  normal,slow

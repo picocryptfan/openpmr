@@ -15,6 +15,16 @@
 #include "vubench.h"
 extern volatile vub_knobs_t pmr171_vub_knobs;
 extern volatile vub_if_t pmr171_vub_if;
+extern volatile vub_more_t pmr171_vub_more;
+extern volatile vub_rec_t pmr171_vub_rec;
+int      Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod);    /* 1: the run word opens this mode at hz (vub_mode_ok) */
+uint8_t  Pmr171VuBench_Run(void);                            /* the run bits this key-up took; 0 unkeyed or on HF */
+uint8_t  Pmr171VuBench_Step(uint8_t step);                   /* the step the drive rule may aim at: keyed, never over the key-up's */
+float    Pmr171VuBench_RuleFactor(float f);                  /* the image's own most over the drive rule's factor (vub_rule_factor) */
+void     Pmr171VuBench_StepTick(void);                       /* main loop: iq2 in place of iq, VUB_STEP_MS into the key-up */
+void     Pmr171VuBench_Last(float *i, float *q, uint32_t n, float full);     /* the audio interrupt, last: vub_last, with the rule alone */
+void     Pmr171VuBench_Record(uint16_t fwd, uint16_t rev);   /* each read of the two detectors */
+uint32_t Pmr171VuBench_UsedMore(void);                       /* run, iq2 << 16 as the last key-up took them */
 int      Pmr171VuBench_Open(uint32_t hz);    /* 1: may open: the board, the band, the unit's own DAC values */
 int      Pmr171VuBench_Known(uint32_t hz);   /* 1: the V/UHF meter's numbers are in */
 int      Pmr171VuBench_Wait(uint32_t hz);    /* 1 on a V/UHF path in the 30 s after a key-up or the start */
@@ -30,8 +40,10 @@ uint32_t Pmr171VuBench_UsedIf(void);         /* path, bias << 8, iq << 16 as the
 uint32_t Pmr171VuBench_UsedWord(void);       /* the four bytes the last key-up read, pa_level lowest (VUB_UNUSED: not read) */
 #endif
 int      Pmr171TxSwitch_VuRefused(uint32_t hz);      /* tx-vu: 1 on VHF/UHF while its drive is not confirmed */
-int      Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod);   /* fix-333-11: over lo-hi */
-int      Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* fix-333-2: 1 on VHF/UHF in a mode other than FM */
+int      Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t dmod);   /* fix-333-11: over lo-hi, the same numbers */
+int      Pmr171TxSwitch_VuModeRefused(uint32_t hz, uint8_t dmod);   /* fix-333-2, vu-join: 0, or the txp_result_t (70; 76 where stray signals shut FM too, vu-2m-fix) on VHF/UHF in a mode its band's row (txswitch.c vu_modes) hasn't open: FM only today.
+                                                                        Pmr171TxPolicy_CheckTx asks it, so every TX pre-check does */
+float    Pmr171TxSwitch_VuLeastW(uint32_t hz);      /* vu-join: the least watts a key-up may settle at on VHF/UHF, 0 where it isn't keyed */
 int      Pmr171TxSwitch_VuPath(uint32_t hz);         /* relay-rest-hf: 1 when hz keys the V/UHF path */
 int      Pmr171TxSwitch_KeyUpRefused(uint32_t hz);   /* 0: may key; else the txpr_reason_t shown */
 unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by); /* steps 4-6; by (txsw_by_t): LINE the mic's PTT (or the
@@ -39,10 +51,19 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by); /* steps 4-6; by (txsw_b
                                                    8-10 not written), OTHER a link or an app, PADDLE and TUNE the last
                                                    key-up's source (vu-exp2) */
 unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops);  /* step 10 */
+uint8_t  Pmr171TxSwitch_BiasPct(uint32_t hz);      /* window-guard: the percent DriveOps lifts the bias by on hz's band, 0 none */
+#ifdef PMR171_DEV_BIAS
+/* bias-offset: the developer row "10 and 17 m bias", in the firmware-pmr171-devbias test image only: 0 off (the table
+ * alone), 1 half, 2 all of the way to the unit's own 80 m value. In RAM, off at every start; the key-up reads it. */
+#define PMR171_DEV_BIAS_MAX 2u
+extern uint8_t pmr171_dev_bias;
+#endif
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops);  /* the unkey's steps; none unless keyed */
 int Pmr171TxSwitch_SpkMayOn(void);                 /* spkamp-tx: 0 while a key-up holds the speaker amp off */
+uint8_t  Pmr171TxSwitch_Model(void);          /* fix-318: the model the switch's row is looked up by (txsw_row) */
 int      Pmr171TxSwitch_Keyed(void);           /* 1: from the key-up's steps until the unkey's have run: the stall guard's keyed */
 void     Pmr171TxSwitch_Ran(void);             /* Run's end: after the unkey's steps, the guard and the keyed IWDG stand down */
+int      Pmr171TxSwitch_VuKeyed(uint32_t hz);     /* vu-drive: the same on 2 m and 70 cm, never while PMR171_VU_CONFIRM is 0 */
 int      Pmr171TxSwitch_HfKeyed(uint32_t hz);     /* 1: steps 4-6 ran and hz is on an HF path the switch allows */
 int      Pmr171TxSwitch_Other(const txsw_op_t *o); /* a tuner, expander, wait or DAC step: 0 done, 1 failed */
 extern uint8_t pmr171_txsw_pins_up;

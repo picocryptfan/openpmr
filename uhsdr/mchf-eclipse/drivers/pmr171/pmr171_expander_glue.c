@@ -150,6 +150,7 @@ int Pmr171Codec_BusFree(void)
 }
 
 volatile uint8_t pmr171_saved_model = EEPROMCAL_MODEL_NONE;
+volatile uint8_t pmr171_stock_saved_model = EEPROMCAL_MODEL_NONE;   /* stock mode's: eepromcal_saved_model_board */
 volatile uint8_t pmr171_saved_head[2];   /* bytes 0-1 (type, in-use) of the start-up read, for an SWD read */
 volatile uint8_t pmr171_i2c_slow;        /* 1: a quarter of the bus speed (unused since tx-enable-2: the slow reads served nothing) */
 
@@ -171,13 +172,11 @@ void Pmr171Expander_Init(void)
     /* the stock's saved model (setting 63), read again at every start-up: the import
      * runs once and later, and this needs no setting of ours. Bytes 0-127 only,
      * through the import's read path (read only). Not readable: today's rules. */
-    {
-        uint8_t head[EEPROMCAL_MODEL_READ_LEN];
-        size_t got = Pmr171I2c_EepromRead(head, sizeof head);
-        pmr171_saved_model = eepromcal_saved_model(head, got);
-        pmr171_saved_head[0] = got > 0 ? head[0] : 0xFFu;
-        pmr171_saved_head[1] = got > 1 ? head[1] : 0xFFu;
-    }
+    uint8_t head[EEPROMCAL_MODEL_READ_LEN];
+    const size_t got = Pmr171I2c_EepromRead(head, sizeof head);
+    pmr171_saved_model = eepromcal_saved_model(head, got);
+    pmr171_saved_head[0] = got > 0 ? head[0] : 0xFFu;
+    pmr171_saved_head[1] = got > 1 ? head[1] : 0xFFu;
     /* the board identity, before any key-up: variant A (row 0, up to three reads), the
      * expanders that answered and the saved model; anything the table lacks, or a saved
      * model naming another radio, stays unknown, receive only */
@@ -185,6 +184,14 @@ void Pmr171Expander_Init(void)
     for (int i = 0; i < 3 && in.a_status == RFP_IO; i++) { in.a_status = rfp_variant_a_read(&pmr171_expanders, &in.a); }
     pmr171_board_in = in;
     (void)rfp_board_identify(&in, &pmr171_board);
+    {   /* stock mode's saved model (the serial update's model check): the import's blank-type rule on the board
+         * identified with no saved model, so a blank type byte (ff 00) on a PMR-171 {6, 2} still reads setting 63 */
+        rfp_board_inputs_t bare = in;
+        rfp_board_t b;
+        bare.saved_model = RFP_BOARD_UNKNOWN;
+        (void)rfp_board_identify(&bare, &b);
+        pmr171_stock_saved_model = eepromcal_saved_model_board(head, got, b.model, b.a);
+    }
     /* fix-26-6/7: the tuner relay start-up from the board's row (rfp_relays.h); an unknown board, or a model
      * with no row, pulses nothing and leaves the relays not known.  A failed write counts as row 5 failed. */
     (void)rfp_relay_startup(&pmr171_expanders, &in, &pmr171_board, Pmr171Expander_WaitMs);

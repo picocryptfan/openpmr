@@ -46,7 +46,13 @@ typedef enum {
     TXP_REFUSED_BOARD_UNKNOWN,  /* a board the image does not know (rfp_board)  */
     TXP_REFUSED_NO_CALIB,       /* no calibration loaded (eepromcal): TX off    */
     TXP_REFUSED_STORE,          /* TX lock not known: no settings loaded (store) */
-    TXP_RESULT_COUNT
+    TXP_RESULT_COUNT,
+    /* vu-join: V/UHF in a mode its band doesn't key in (txswitch.c vu_modes), from Pmr171TxPolicy_CheckTx alone, after
+     * txp_check's own answers.  Past the count: the number is the wire's (TXR_VU_MODE, 70), so it goes out as it is. */
+    TXP_REFUSED_VU_MODE = 70,
+    /* vu-2m-fix: the same refusal on a band shut for its stray signals in every mode (2 m): 76, TXR_SPUR's, since "FM only"
+     * would send the user to FM, which is refused there too */
+    TXP_REFUSED_SPUR = 76
 } txp_result_t;
 
 typedef enum {
@@ -84,6 +90,12 @@ typedef enum {
 #endif
 #ifndef TXP_WIDE_HI
 #define TXP_WIDE_HI 520000000u
+
+/* band-4m: 1 puts 70.0-70.5 MHz (4 m) in the hardware bound, so Filters and Regional let it transmit.  0 until the
+ * bench rows of docs/reports/band-4m.md are measured; Wide open doesn't read the bound. */
+#ifndef TXP_4M_TX
+#define TXP_4M_TX 0
+#endif
 #endif
 /* The stock's ALL PA table: HF below this, VHF/UHF from it (tx-bound, PA). */
 #define TXP_PA_VU_FROM_HZ 74000000u

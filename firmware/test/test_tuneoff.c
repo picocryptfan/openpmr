@@ -41,10 +41,7 @@ void Pmr171Ptt_Press(void) { }
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
 bool is_splitmode(void) { return false; }
 bool RadioManagement_SwitchTxRx_Possible(void) { return true; }
-uint32_t Pmr171UiKeys_KeyUpHz(void);
-uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-13: no split here */
-int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t d);
-int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t d) { (void)lo; (void)hi; (void)d; return 0; }   /* HF */
+int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (void)lo; (void)hi; (void)m; return 0; }
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
@@ -87,7 +84,15 @@ _Bool Pmr171CwText_Sending(void) { return 0; }
 _Bool Pmr171Keyer_Sending(void) { return 0; }
 _Bool Pmr171Acall_Sending(void) { return 0; }
 _Bool Pmr171Sstv_Sending(void) { return 0; }
+_Bool Pmr171Sstv_Armed(void) { return 0; }
+/* window-guard: where the sends lie */
+void Pmr171Ft8_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1500; }
+void Pmr171Js8_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1500; }
+void Pmr171Olivia_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1500; }
 void Pmr171Olivia_PttStop(void) { }
+_Bool Pmr171Hell_Sending(void) { return 0; }
+void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1000; }
+void Pmr171Hell_PttStop(void) { }
 void Pmr171CwText_PttStop(void) { }
 void Pmr171Keyer_PttPress(void) { }
 void Pmr171Acall_PttStop(void) { }
@@ -259,7 +264,7 @@ static void start(int w)
         {   /* spur-guard: a sweep of 10 m or 6 m starts nothing and says why; one across the edge stops at it */
             spur_row = 0;
             const char *a = Pmr171SwrSweep_Start(28000000u, 29700000u, false), *b = Pmr171SwrSweep_Start(50000000u, 54000000u, false);
-            CHECK(a && b && !strcmp(a, "TX off: stray signals, 10/6 m") && !strcmp(b, a) && !Pmr171SwrSweep_Running(),
+            CHECK(a && b && !strcmp(a, "TX off: stray signals, 10/6/2 m") && !strcmp(b, a) && !Pmr171SwrSweep_Running(),
                   "a sweep of 10 m or 6 m starts nothing and says why");
             spur_row = 1;
         }
@@ -356,14 +361,14 @@ static void mid_tick(void)
  * step a key-up would use now, the user's levels back at the end; what the screen says */
 static void sweep_power(void)
 {
-    const uint8_t t40 = tun_tune_step(tn.lay, 7100000u);
+    const uint8_t t40 = tun_tune_step(tn.lay, 2, 0, 7100000u);
     const struct { uint8_t own, watt; float up; int held; uint8_t top; bool reads; const char *said; bool low; uint16_t dw; } c[] = {
         { 25, 50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* 0.01 W times 1.4 a step: 0.25 W at step 11 */
         { 25, 50, 1.1f, 0,  t40, false, "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },
         { 5,  50, 1.4f, 0,  11,  true,  "Up to 4 W, SWR trip 10: MENU stops", 0, 0 },   /* a fresh radio's step 5: Low power off, the tuner's lowest */
         { 6,  50, 1.4f, 0,  6,   false, "To step 6, SWR trip 10: MENU stops", 1, 0 },    /* the operator's own, Low power on */
         { 1,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 1, 0 },
-        { 25, 4,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.3 W */
+        { 25, 3,  1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* Watt protection under the tune's 4.0 W */
         { 25, 50, 1.4f, 25, 5,   false, "To step 5, SWR trip 10: MENU stops", 0, 0 },    /* a hot PA held at step 5 */
         { 0,  50, 1.4f, 0,  1,   false, "Sweeping, lowest power: MENU stops", 0, 0 },    /* not in steps */
         { 25, 50, 1.4f, 0,  7,   false, "To step 7, SWR trip 10: MENU stops", 1, 11 },   /* 1.1 W set, the kept step higher */
@@ -400,8 +405,9 @@ static void sweep_power(void)
     static const struct { uint32_t lo, hi; uint8_t range; const char *said; } b[] = {
         { 1800000u, 2000000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },   { 3500000u, 3800000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
         { 7000000u, 7200000u, 0, "Up to 4 W, SWR trip 10: MENU stops" },   { 14000000u, 14350000u, 0, "Up to 5 W, SWR trip 10: MENU stops" },
-        { 18068000u, 18168000u, 0, "Up to 6 W, SWR trip 10: MENU stops" }, { 10100000u, 10150000u, 0, "Live sweep, lowest power: MENU stops" },
-        { 14000000u, 14350000u, 1, "To step 14, SWR trip 10: MENU stops" },
+        { 18068000u, 18168000u, 0, "Up to 5 W, SWR trip 10: MENU stops" }, { 10100000u, 10150000u, 0, "Live sweep, lowest power: MENU stops" },
+        /* tune-range: power range 1 has its own steps, none on 20 m */
+        { 14000000u, 14350000u, 1, "Live sweep, lowest power: MENU stops" }, { 7000000u, 7200000u, 1, "To step 13, SWR trip 10: MENU stops" },
     };
     for (unsigned i = 0; i < sizeof b / sizeof b[0]; i++) {
         clean();
@@ -507,7 +513,7 @@ static void sweep_10_6(void)
             static tun_layout_t lay;
             const tun_layout_t *const real = tn.lay;
             lay = *real;
-            if (given) lay.tune_step[tun_band(b[i].lo)] = 8;
+            if (given) lay.tune[0].step[tun_band(b[i].lo)] = 8;
             tn.lay = &lay;
             level_min = 29; step_kept = 25; ts.power_level = 0; load_swr = 1.5f; top_level = 29;
             watts = 0.01f; a_step = 1.8f;
@@ -525,7 +531,7 @@ static void sweep_10_6(void)
             snprintf(t, sizeof t, "%s, row %s: stop %d, \"%s\", step %u of %u", i ? "6 m" : "10 m", off_row ? "off in it" : "on",
                      (int)w->stop, end ? end : "(none)", PMR171_POWER_STEPS - top_level, top);
             CHECK(w->stop == (off_row ? SWS_STOP_POLICY : SWS_STOP_DONE) && end
-                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6 m" : "Sweep done"), t);
+                  && !strcmp(end, off_row ? "TX off: stray signals, 10/6/2 m" : "Sweep done"), t);
             CHECK((given ? PMR171_POWER_STEPS - top_level > 1u && PMR171_POWER_STEPS - top_level <= top : top_level == 29u) && ups == 1u && (off_row || (w->best_swr == 150u) == !!given), t);
             spur_row = 1;
             tn.lay = real;

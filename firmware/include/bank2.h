@@ -1,5 +1,5 @@
 /*
- * PMR-171 open firmware: BANK2_CODE, a function placed in flash sectors 8-9 (bank 2) on the
+ * PMR-171 open firmware: BANK2_CODE, a function placed in flash sectors 8-11 (bank 2) on the
  * radio: the PMR-171 linker script's .bank2_text, after the tables of .bank2_ro. Elsewhere
  * (host tests, panelsim, other boards) it is an ordinary function.
  *

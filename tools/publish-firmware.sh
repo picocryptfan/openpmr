@@ -21,8 +21,7 @@ case "$ch" in testing|stable) ;; *) die "the channel is testing or stable, not $
 bin=$R/out/FW-NEW.bin man=$R/out/manifest.json
 [ -f "$bin" ] || die "no $bin"
 [ -f "$man" ] || die "no $man"
-! LC_ALL=C grep -qaF 'PMR171 UNKNOWN BOARD TEST IMAGE' "$bin" || die "$bin is the unknown-board test image (test row A9), never a release"
-! LC_ALL=C grep -qaF 'PMR171 VUHF BENCH TEST IMAGE' "$bin" || die "$bin is the V/UHF bench image, never a release"
+why=$("$(dirname "$0")/not-test-image.sh" "$bin" 2>&1) || die "refused: $why"
 version=$(python3 -I - "$bin" "$man" <<'PY'
 import hashlib, json, re, sys
 b = open(sys.argv[1], 'rb').read()
@@ -37,6 +36,7 @@ if not re.fullmatch(r'[0-9A-Za-z][0-9A-Za-z._+-]*', m['version']): sys.exit('ref
 print(m['version'])
 PY
 ) || exit 1
+why=$("$(dirname "$0")/image-has-name.sh" "$bin" "$version" 2>&1) || die "refused: $why"
 tag=v$version
 vis=$("$GH" repo view "$REPO" --json visibility -q .visibility < /dev/null) || die "can't read $REPO with gh"
 [ "$vis" = PUBLIC ] || [ "$vis" = PRIVATE ] || die "$REPO is ${vis:-of unknown visibility}, not public or private"

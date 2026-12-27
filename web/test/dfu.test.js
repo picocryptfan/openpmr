@@ -200,10 +200,17 @@ test('a bad image is refused before anything is erased, with make-update.py\'s r
     await assert.rejects(dfu.write(img), e => why.test(e.message) && e.phase === 'none' && /Nothing on the radio/.test(e.state));
     assert.equal(ops(rom, 'erase').length, 0);
   }
-  const unk = image(4096); unk.set(Buffer.from('PMR171 UNKNOWN BOARD TEST IMAGE'), 2001);   // test row A9's image
-  assert.deepEqual(D.checkImage(unk).errs, ['this is the unknown-board test image: receive only on every radio, never a release']);
-  const vub = image(4096); vub.set(Buffer.from('PMR171 VUHF BENCH TEST IMAGE'), 2001);   // the bench-only V/UHF image
-  assert.deepEqual(D.checkImage(vub).errs, ['this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release']);
+  // the test images: the page's copy of the list is tools/test-images.txt, and each is refused by its text alone
+  const list = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../tools/test-images.txt'), 'utf8')
+    .split('\n').filter(l => l && l[0] !== '#').map(l => l.split('\t'));
+  assert.ok(list.length >= 4);
+  assert.deepEqual(require('../fwimage.js').TEST_IMAGES, list);
+  for (const [text, what] of list) {
+    const img = image(4096); img.set(Buffer.from(text), 2001);
+    assert.deepEqual(D.checkImage(img).errs, ['this is ' + what]);
+    img[2001] = 0x70;
+    assert.equal(D.checkImage(img).ok, true);
+  }
   const ok = D.checkImage(image(1000));
   assert.ok(ok.ok); assert.equal(ok.padded.length, 1024); assert.equal(ok.padded[1000], 0xFF);
   assert.equal(D.checkImage(image(0x08140000 - 0x08020000)).ok, true);

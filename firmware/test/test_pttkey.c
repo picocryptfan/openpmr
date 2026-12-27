@@ -18,6 +18,7 @@ static int stop_at = -1, stop_again;          /* another's stop this far into th
 static uint8_t t_state;                       /* pmr171_dec_glue.c's lines */
 static bool t_keyed, t_gone;
 static bool Pmr171Sstv_Sending(void) { return t_state == OPROTO_SSTV_SENDING; }
+_Bool Pmr171Sstv_Armed(void) { return t_state == OPROTO_SSTV_ARMED || t_state == OPROTO_SSTV_SENDING; }
 static void Pmr171Sstv_PttStop(void) { if (t_state == OPROTO_SSTV_SENDING) { t_gone = true; ts.ptt_req = false; ts.tx_stop_req = true; } }
 #define KY_SSTV
 static uint32_t presses;                      /* Pmr171Ptt_Presses */

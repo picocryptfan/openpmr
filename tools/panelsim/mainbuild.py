@@ -28,14 +28,14 @@ TXPOLICY = [ROOT / "firmware/txpolicy/txpolicy.c", ROOT / "firmware/txpolicy/txp
 MAINVIEW = [ROOT / "firmware/mainview/mainview.c", ROOT / "firmware/scope/scope.c"]  # the main view's layout table
 TUNE = [ROOT / "firmware/rfpath/rfp_tune.c", ROOT / "firmware/rfpath/rfp_board.c", ROOT / "firmware/rfpath/rfp_startup.c",  # the receive tuning limits
         ROOT / "firmware/rfpath/rfpath.c"]  # fix-133-8: the relay scenes' filter selection (stubs.c)
-CHANUI = [ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (the glue itself through main/chan.c)
+CHANUI = [ROOT / "firmware/chansets/chansets.c", ROOT / "firmware/chanui/chanui.c", ROOT / "firmware/worldchan/worldchan.c", ROOT / "firmware/worldchan/wc_table.c", ROOT / "firmware/memmap/memmap.c", ROOT / "firmware/channel/channel_manager.c", ROOT / "firmware/oproto/oproto.c"]  # menus: channel mode's text and keys (the glue itself through main/chan.c)
 UIPORT = [ROOT / "firmware" / d / (d + ".c") for d in ("scan", "uikeys", "uiapps", "settings", "uimodes", "aprsapp", "fmapp", "musicapp", "keyerapp", "acall", "cwtext", "t9")] + [ROOT / "firmware/t9/t9_words.c", ROOT / "firmware/t9/t9_noen.c", ROOT / "firmware/cwtext/ita2.c"]  # the key map, apps and mode screens
 MONO = ROOT / "firmware/third_party/monocypher/src"
 KEYS = [ROOT / "firmware/keyslot/keyslot.c", ROOT / "firmware/keyscreen/keyscreen.c", ROOT / "firmware/crypt/crypt.c",
         MONO / "monocypher.c", MONO / "optional/monocypher-ed25519.c"]  # the Keys screen over a RAM store (scene.c)
 CAT_FILES = {"pmr171_uikeys_glue.c", "chan.c", "pmr171_uiapps_glue.c", "ui_spectrum.c"}  # built with PMR171_CAT: the link state reads (scene.c stands in)
 FWUPDATE = [ROOT / "firmware/fwupdate/fwupdate.c", ROOT / "firmware/codec/spkvol.c"]  # dead-settings-3: spkvol for the glue's spkvol_hvol_load;  # the SET row's reason texts; the glue's restart is stubbed (stubs.c)
-TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c", ROOT / "firmware/pwrtab/pwrtab.c", ROOT / "firmware/eepromcal/eepromcal.c"]  # pwr-table: the power table rows (pwrtab.c reads eepromcal.c's band ids); the VSWR step at config load; the PTT release hold
+TXPROTECT = [ROOT / "firmware/txprotect/txprotect.c", ROOT / "firmware/swrsweep/swrsweep.c", ROOT / "firmware/tuner/tuner.c", ROOT / "firmware/txrefuse/txrefuse.c", ROOT / "firmware/pttpin/pttpin.c", ROOT / "firmware/txswitch/txswitch.c", ROOT / "firmware/pwrtab/pwrtab.c", ROOT / "firmware/wattset/wattset.c", ROOT / "firmware/wattstab/wattstab.c", ROOT / "firmware/eepromcal/eepromcal.c"]  # pwr-table: the power table rows (pwrtab.c reads eepromcal.c's band ids); the VSWR step at config load; the PTT release hold
 JS8 = [ROOT / "firmware/js8" / n for n in ("js8_compose.c", "js8_msg.c", "js8_modem.c", "js8_run.c", "js8_station.c")]  # js8-keypad: the messages written on the radio
 JS8_DIR = ROOT / "firmware/third_party/js8call"
 JS8_WORDS = ROOT / "tools/js8/radio_words.txt"
@@ -70,7 +70,7 @@ NO_PRE = {"eepromcal.c", *(p.name for p in JS8), JS8_TAB.name}  # pwr-table: por
 
 KBD_SRC = [FORK / "drivers/pmr171" / n for n in ("pmr171_keys_glue.c", "pmr171_usbkbd_glue.c", "pmr171_pttstop_glue.c", "pmr171_chanui_glue.c")] + \
           [FORK / "drivers/usb/host/class/HID/Src" / n for n in ("usbh_hid.c", "usbh_hid_keybd.c", "usbh_hid_parser.c")] + \
-          [ROOT / "firmware" / n for n in ("keys/keys.c", "keys/keys_map.c", "keys/usbkbd.c", "chanui/chanui.c", "scan/scan.c", "channel/channel_manager.c", "memmap/memmap.c")] + \
+          [ROOT / "firmware" / n for n in ("keys/keys.c", "keys/keys_map.c", "keys/usbkbd.c", "chanui/chanui.c", "worldchan/worldchan.c", "worldchan/wc_table.c", "scan/scan.c", "channel/channel_manager.c", "memmap/memmap.c")] + \
           [SIM / "main" / "kbd.c"]
 # every way a key can ask for TX, counted in kbd.c (a stand-in counts its own)
 KBD_WRAP = ["RadioManagement_Request_TxOn", "RadioManagement_Request_TxOnKeyboard", "RadioManagement_Request_TxOnCat", "RadioManagement_Tune", "Pmr171SwrSweep_Start", "Pmr171Tuner_Busy", "Pmr171Oproto_PanelKey", "Pmr171Font_Print", "Codec_PrepareTx", "AudioManagement_SetSidetoneForDemodMode"]

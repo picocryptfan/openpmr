@@ -24,7 +24,7 @@ Job 1 of setting power in watts, with the low steps (commit 7c06280d1) and the 6
 | 15 W | 14.5, its end: 11.9 W | 17.5: 14.5 W | 14.0 | 15.2 |
 
 - At the table's figures from 0.5 W up the readings give at most 0.26 dB less than asked, and never more.
-- **13.8 V is not measured in the 60 m slot.** Its watts are the 12.0 V ones with 80 m's gain at the same drive. 80 m's drive ends at 0.180, so over position 18 its last gain is held (0.75 dB); the top is then 20.87 W. The other bands gained 0.7 to 1.0 dB at step 25, so up to about 0.2 dB more than asked may come out there. Steps 13 and 25 at 5.3585 MHz and 13.8 V would settle it.
+- **13.8 V is not measured in the 60 m slot.** Its watts are the 12.0 V ones with 80 m's gain at the same drive. 80 m's drive ends at 0.180, so over position 18 its last gain is held (0.75 dB); the top is then 20.87 W. The other bands gained 0.7 to 1.0 dB at step 25, so up to about 0.2 dB more than asked may come out there. Read since (set E, @aramder, 25 Dec 2026, #406): 10.83 W at step 13, where the table says 11.70, and 21.52 W at step 25, where it says 20.87, 0.13 dB over. Both inside that, so the table stays.
 - **Range 0 is not measured on 60 m.** Its row is its 80 m row, drive for drive (each position times 0.7262, within the rounding to 0.1 step), up to 23 W at 16.6; no figure moved. That is the best guess because the two internal levels are the same in both slots on the one range 0 radio known. Its 40 m would ask for more drive at every figure. One key-up at 5.3585 MHz on a range 0 radio, with its drive, settles it.
 
 ## The low steps and "never more than asked"

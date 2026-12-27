@@ -191,6 +191,19 @@ test('a restore turns VOX on only with the TX settings (review-353-2 M2)', async
   assert.deepEqual([sent, r.skipped], [[], 1]);
 });
 
+test('watts-app: watts under 1 W in a file are left out on a radio that would store them and refuse to key', () => {
+  const st = new S.Settings(), item = 0x4000 + 989, pct = 0x4000 + 1014;
+  const row = (i, label, value, max) => ({ kind: 2, item: i, parent: 0xD004, label, tx: true, value: { item: i, min: 0, max, value, text: String(value) } });
+  const plan = (rows, value) => {
+    st.items = [{ kind: 0, item: 0xD004, parent: 0, label: 'TX' }, ...rows]; st.byId = new Map(st.items.map(i => [i.item, i]));
+    const p = st.plan([{ item, label: 'TX / Power in watts', value, text: String(value) }]);
+    return [p.changes.map(c => c.value), p.missing.length];
+  };
+  const old = [row(item, 'Power in watts', 50, 200)], now = [...old, row(pct, '100 % means 20 W', 0, 1)];
+  assert.deepEqual([plan(old, 5), plan(old, 10), plan(old, 0)], [[[], 1], [[10], 0], [[0], 0]]);
+  assert.deepEqual([plan(now, 5), plan(now, 1)], [[[5], 0], [[1], 0]]);
+});
+
 test('fix-214-lo-2: a restored value outside the live range is sent clamped and reported as clamped, not missing', () => {
   const st = new S.Settings();
   const row = (key, label, min, max, value) =>
@@ -245,6 +258,21 @@ test('review-n9-c 5: a restored value the radio takes as another is listed with 
   assert.deepEqual([r.done, r.held, r.errors], [1, [{ label: 'TX / Tune power', text: '25' }], []]);
 });
 
+test('a choice the radio\'s list hasn\'t got is left out, never turned into the list\'s last one', () => {
+  const item = 0x4000 + 675, st = new S.Settings();
+  const plan = (choices, now, v, text) => {
+    st.items = [{ kind: 0, item: 0xD00C, parent: 0, label: 'A-CALL' },
+      { kind: 1, item, parent: 0xD00C, label: 'A-CALL mode', tx: true, desc: { choices, step: 1, unit: '', help: '' }, value: { item, min: 0, max: choices.length - 1, value: now, text: choices[now] } }];
+    st.byId = new Map(st.items.map(i => [i.item, i]));
+    const p = st.plan([{ item, label: 'A-CALL / A-CALL mode', value: v, text }]);
+    return [p.changes.map(c => c.value), p.clamped.length, p.missing.map(m => m.text)];
+  };
+  const old = ['CW', 'RTTY', 'PSK31'];
+  for (const now of [0, 1, 2]) assert.deepEqual(plan(old, now, 3, 'Feld Hell'), [[], 0, ['Feld Hell']], 'an older radio on ' + old[now]);
+  assert.deepEqual(plan([...old, 'Feld Hell'], 0, 3, 'Feld Hell'), [[3], 0, []]);
+  assert.deepEqual(plan(old, 0, 2, 'PSK31'), [[2], 0, []]);
+});
+
 test('review-n9-c 6: a TX timer above the row\'s top is left out, never clamped to off', () => {
   const st = new S.Settings(), item = 0x4000 + 437;
   st.items = [{ kind: 0, item: 0xD003, parent: 0, label: 'Transmit' },
@@ -252,6 +280,13 @@ test('review-n9-c 6: a TX timer above the row\'s top is left out, never clamped 
   st.byId = new Map(st.items.map(i => [i.item, i]));
   const p = v => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text: v + ' s' }]); return [q.changes.map(c => c.value), q.missing.length]; };
   assert.deepEqual([p(120), p(62), p(61), p(45), p(10)], [[[], 1], [[], 1], [[61], 0], [[45], 0], [[40], 0]]);
+  // tx-timer-long: a file's words, onto a radio to test.14 and onto one with the longer choices
+  const w = (v, text) => { const q = st.plan([{ item, label: 'Transmit / TX timer', value: v, text }]); return [q.changes.map(c => [c.value, c.after]), q.missing.length, (q.refused || []).length]; };
+  assert.deepEqual([w(64, '5 min'), w(61, 'off'), w(45, '45 s')], [[[], 1, 0], [[[61, 'off']], 0, 0], [[[45, '45 s']], 0, 0]]);
+  const choices = [...Array.from({ length: 21 }, (_, n) => 40 + n + ' s'), 'off', '2 min', '3 min', '5 min', '10 min'];
+  st.items[1] = { kind: 1, item, parent: 0xD003, label: 'TX timer', tx: true, desc: { choices, step: 1, unit: '', help: '' }, value: { item, min: 40, max: 65, value: 60, text: '60 s' } };
+  st.byId = new Map(st.items.map(i => [i.item, i]));
+  assert.deepEqual([w(64, '5 min'), w(61, 'off'), w(45, '45 s'), w(66, '20 min')], [[[[64, '5 min']], 0, 0], [[[61, 'off']], 0, 0], [[[45, '45 s']], 0, 0], [[], 1, 0]]);
 });
 
 test('a lost SET_DESC reply after a range change: the choices are read again, never old names on the new range', async () => {
@@ -512,12 +547,14 @@ test('TX audio from USB, with VOX on or coming on in the same file: the computer
   }
   assert.deepEqual(auto(3, 1, [src(0)]), [true, false], 'away from USB');
   assert.deepEqual(auto(0, 1, [src(2)]), [true, false], 'a line input: VOX doesn\'t hear it');
+  for (const line of [1, 2]) assert.deepEqual(auto(line, 1, [src(0)]), [true, true], 'line in to mic: plain DIGI sends the computer\'s sound on mic');
+  assert.deepEqual(auto(1, 0, [src(0)]), [true, false], 'VOX off');
 });
 
 test('every row of the table that speaks of sending or keying is sorted: by itself, or not', () => {
   // read one by one, 24 Dec 2026: none of these can start a transmission
   const NOT = ['Key labels', 'Key light', 'Meter', 'TX carrier colour', 'TX meter', 'Knobs follow TX', 'Key beep', 'Beep pitch', 'Volume', 'TX bass', 'TX treble',
-    'TX EQ 500 Hz', 'TX EQ 1 kHz', 'TX EQ 2 kHz', 'SAM fade leveler', 'Keyer mode', 'Sidetone level', 'Mode', 'JS8 INFO text', 'Koch trainer', 'CW on Mode', 'Digital on Mode',
+    'TX EQ 500 Hz', 'TX EQ 1 kHz', 'TX EQ 2 kHz', 'SAM fade leveler', 'Keyer mode', 'Sidetone level', 'Mode', 'JS8 INFO text', 'All JS8 speeds', 'Koch trainer', 'CW on Mode', 'Digital on Mode',
     'USB to the PC', 'Crypt', 'Key slot', 'Hop', 'Hop pattern', 'A-CALL delay', 'Broadcast FM', 'Screen sleep', 'TX compressor', 'CW speed', 'Keyer weight', 'Satellite tracking'];
   const kinds = new Set([1, 2, 3, 6]);
   const left = Table.rows.filter(r => kinds.has(r[2]) && !(r[3] & 2) && /transmit|\bsend|\bsent\b|\bTX\b|\bkey|\bPTT\b|repl(y|ies)|control at once/i.test(r[4] + ' ' + r[12]))

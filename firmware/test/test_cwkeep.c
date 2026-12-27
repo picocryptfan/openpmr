@@ -53,6 +53,7 @@ static bool CatDriver_CWKeyPressed(void) { return cat_key; }
 static bool RadioManagement_FmRefuse(void) { return false; }
 static bool RadioManagement_IsTxDisabled(void) { return false; }
 static bool RadioManagement_IsTxDisabledBy(int x) { (void)x; return false; }
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 static int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return TXP_OK; }
 static int Pmr171Tuner_CwHeld(void) { return 0; }
 static int Pmr171SwrSweep_CwHeld(void) { return 0; }

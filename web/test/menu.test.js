@@ -9,12 +9,15 @@ const M = require('../menu.js');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const ctx = o => Object.assign({ menu: false, popup: false, keyed: false, field: false, control: false, current: N.HOME }, o);
 
-test('the tiles: the launcher\'s 12, 4 by 3, each an existing view, every group of the side list reached', () => {
-  assert.deepEqual(M.TILES.map(t => t.name), ['FT8 and FT4', 'JS8', 'Text modes', 'CW', 'Pictures', 'Spots', 'Satellites', 'Channels', 'Log',
+test('the tiles: the launcher\'s 12 and WSPR, four across, each an existing view, every group of the side list reached', () => {
+  assert.deepEqual(M.TILES.map(t => t.name), ['FT8 and FT4', 'JS8', 'Text modes', 'CW', 'Pictures', 'Spots', 'Satellites', 'Channels', 'Log', 'WSPR',
     'Settings', 'Radio', 'SWR sweep']);
-  assert.equal(M.COLS * 3, M.TILES.length);
+  assert.equal(M.COLS, 4);
+  assert.equal(M.TILES.length, 13);
   for (const t of M.TILES) assert.equal(N.parse(t.addr), t.addr, t.name);
   assert.deepEqual([...new Set(M.TILES.map(t => N.view(t.addr).group))].sort(), N.GROUPS.map(g => g.id).sort());
+  // each digital page has its own tile, not only a tab on another page
+  for (const v of N.VIEWS.filter(x => x.group === 'digital')) assert.ok(M.TILES.some(x => x.addr === v.addr), 'no tile: ' + v.addr);
   // every view is a dashboard in the bar, a tile, or in the tabs of a group a tile or a dashboard opens
   const reach = new Set(M.TILES.map(t => t.addr).concat(N.DASH_TABS.map(t => t.addr)));
   for (const a of [...reach]) for (const v of N.viewsOfTab(N.tabOf(N.view(a).group))) reach.add(v.addr);
@@ -44,7 +47,7 @@ test('open: 1-9 open a tile, the arrows move, Enter or F9 opens the selected til
   // 4 by 3: across, down, and never past an edge
   assert.equal(M.move(0, 'ArrowRight'), 1); assert.equal(M.move(1, 'ArrowLeft'), 0); assert.equal(M.move(0, 'ArrowLeft'), 0);
   assert.equal(M.move(1, 'ArrowDown'), 5); assert.equal(M.move(9, 'ArrowDown'), 9); assert.equal(M.move(5, 'ArrowUp'), 1);
-  assert.equal(M.move(2, 'ArrowUp'), 2); assert.equal(M.move(11, 'ArrowRight'), 11);
+  assert.equal(M.move(2, 'ArrowUp'), 2); assert.equal(M.move(12, 'ArrowRight'), 12);
 });
 
 test('the popups: F1 Power, F3 Filter, F6 Mode, each one of strip.js\'s sheets; digits type into the dial', () => {
@@ -114,8 +117,8 @@ test('a stand-in page: Menu, F9, a tile, Esc, a tap outside, the foot\'s buttons
   N.page = { current: () => p.win.location.hash.slice(1) };
   try {
     const w = M.wire(p.doc, p.win), menu = p.all.menu, btn = p.all['dash-menu'];
-    assert.equal(w.tiles.length, 12);
-    assert.equal(w.tiles[0].children[0].textContent, '1'); assert.equal(w.tiles[11].children.length, 1, 'tile 12 has no number');
+    assert.equal(w.tiles.length, 13);
+    assert.equal(w.tiles[0].children[0].textContent, '1'); assert.equal(w.tiles[12].children.length, 1, 'tile 13 has no number');
     btn.click();
     assert.equal(menu.hidden, false); assert.equal(btn.attrs['aria-expanded'], 'true');
     assert.equal(p.doc.activeElement, w.tiles[0]);

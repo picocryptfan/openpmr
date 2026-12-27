@@ -1433,6 +1433,31 @@ static void case_image_end(void)
         }
     image_end = 0x08130000u;
 }
+/* PAST_9: from 1.0-beta1-test.14 or test.15 (settings moved to 12-13, the old page still in 10) to an image that fills 10 and 11:
+ * whatever the image holds there, even bytes like a page's marks, the first start reads the same settings, erases nothing
+ * and saves on */
+static void case_image_past_9_after_the_move(void)
+{
+    for (int kind = 0; kind < 3; kind++)
+    {
+        flash_blank();
+        v1_page_marks(0, 1);
+        uint16_t v = 0;
+        CHECK(Flash_Init() == HAL_OK && in_store(0));
+        CHECK(Flash_UpdateVariable(7, 0x0042) == HAL_OK);
+        const unsigned was = erases_all();
+        static uint8_t store[0x40000];
+        memcpy(store, flash + 0x40000, sizeof store);
+        image_end = kind == 1 ? 0x08140001u : 0x08180000u;
+        if (kind < 2) memset(flash, 0x5A, 0x40000); else v1_page_marks(1, 1);   /* the image over 10-11; 2: marks in it */
+        tab_forget();
+        CHECK(Flash_Init() == HAL_OK && erases_all() == was && !memcmp(store, flash + 0x40000, sizeof store));
+        CHECK(pmr171_v1_page == NO_VALID_PAGE);
+        CHECK(Flash_ReadVariable(7, &v) == 0 && v == 0x0042);
+        CHECK(Flash_UpdateVariable(7, 0x0043) == HAL_OK && Flash_ReadVariable(7, &v) == 0 && v == 0x0043 && erases[10] + erases[11] == 0);
+        image_end = 0x08130000u;
+    }
+}
 /* store-13, image O: every second program ends after the HAL's wait (EOP set late) and reads
  * blank for 5 reads: passed on a later read, never issued again, and [2] says so */
 static void case_image_o_late(void)
@@ -1834,6 +1859,7 @@ static const struct { const char* name; void (*fn)(void); } cases[] =
     { "storedump: the compare after the migration, and each change it names", case_storedump_compare },
     { "storedump: no CHS1 store, the channels not checked", case_storedump_no_chs1 },
     { "layout-11: a page the image reaches is never read", case_image_end },
+    { "PAST_9: settings moved by test.14 or test.15 are kept by an image that fills sectors 10-11", case_image_past_9_after_the_move },
 };
 
 #define LONG_CPU_S  900    /* seconds of CPU time for a long case */

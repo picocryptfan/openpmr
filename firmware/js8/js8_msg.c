@@ -921,7 +921,7 @@ static void cat(char *d, const char *s) { size_t L = strlen(d); snprintf(d + L, 
 static bool join_near(const struct js8_join *j, int i, int hz, int cs)
 {
     static const uint8_t most[JS8_NSUB] = { [JS8_NORMAL] = 5, [JS8_FAST] = 6, [JS8_TURBO] = 8, [JS8_SLOW] = 5, [JS8_ULTRA] = 8 };
-    return abs((int)j->b[i].hz - hz) <= most[j->sub] && abs((int)j->b[i].dt - cs) <= JOIN_CS;
+    return j->b[i].m.sub == j->sub && abs((int)j->b[i].hz - hz) <= most[j->sub] && abs((int)j->b[i].dt - cs) <= JOIN_CS;
 }
 
 const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, int8_t *snr)
@@ -930,7 +930,7 @@ const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, i
     bool two = false;
     for (int i = 0; i < JS8_JOINS; i++) {
         const int e = abs((int)j->b[i].hz - (int)hz);
-        if (j->b[i].last != slot || !j->b[i].hz || e > 10) continue;
+        if (j->b[i].m.sub != j->sub || j->b[i].last != slot || !j->b[i].hz || e > 10) continue;
         two = k >= 0 && (two || e == d) && e >= d;
         if (k < 0 || e < d) { k = i; d = e; }
     }
@@ -943,7 +943,7 @@ const char *js8_join_from(const struct js8_join *j, uint16_t hz, int64_t slot, i
 static bool join_over(const struct js8_join *j, int i, int64_t slot)
 {
     for (int k = 0; k < JS8_JOINS; k++)
-        if (j->b[k].used && j->b[k].first && j->b[k].m.slot > j->b[i].last && j->b[k].m.slot < slot
+        if (j->b[k].used && j->b[k].first && j->b[k].m.sub == j->b[i].m.sub && j->b[k].m.slot > j->b[i].last && j->b[k].m.slot < slot
             && abs((int)j->b[k].hz - (int)j->b[i].hz) <= 2 && abs((int)j->b[k].dt - (int)j->b[i].dt) <= 6) return true;
     return false;
 }
@@ -977,7 +977,7 @@ static int join_find(struct js8_join *j, const struct js8_rx *rx, bool last)
         j->b[i].last = rx->slot;
         if (last && !j->b[i].ended) { last = false; j->b[i].ended = true; }
     }
-    for (int i = 0; i < JS8_JOINS; i++) open += j->b[i].used && j->b[i].dim && !j->b[i].ended && abs((int)j->b[i].hz - (int)rx->hz) <= 20;
+    for (int i = 0; i < JS8_JOINS; i++) open += j->b[i].used && j->b[i].m.sub == j->sub && j->b[i].dim && !j->b[i].ended && abs((int)j->b[i].hz - (int)rx->hz) <= 20;
     for (int i = 0; i < JS8_JOINS && k == -2 && !open; i++) if (in[i]) j->b[i].over = true;   /* as many ends as messages */
     return k;
 }
@@ -1019,6 +1019,16 @@ static void join_check(struct js8_msg *b)
     b->lost = true;
 }
 
+static const uint16_t per_ms[JS8_NSUB] = JS8_PERIODS_MS;
+/* a slot of the speed at hand as message i's speed counts them */
+static int64_t slot_for(const struct js8_join *j, int i, int64_t slot)
+{
+    const uint8_t its = j->b[i].m.sub;
+    return its == j->sub ? slot : slot * per_ms[j->sub] / per_ms[its];
+}
+/* when its last frame's slot ended, ms */
+static int64_t last_ms(const struct js8_join *j, int i) { return (j->b[i].last + 1) * per_ms[j->b[i].m.sub]; }
+
 int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8_rx *rx, struct js8_msg *m)
 {
     const bool first = (f->i3 & JS8_I3_FIRST) != 0, last = (f->i3 & JS8_I3_LAST) != 0;
@@ -1038,16 +1048,17 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
         for (int i = 0; i < JS8_JOINS; i++) {
             if (!first && j->b[i].m.from[0]) continue;
             const bool us = j->me[0] && !strcmp(j->b[i].m.to, j->me), best = k >= 0 && j->me[0] && !strcmp(j->b[k].m.to, j->me);
-            if (k < 0 || (us != best ? best : j->b[i].last < j->b[k].last)) k = i;
+            if (k < 0 || (us != best ? best : last_ms(j, i) < last_ms(j, k))) k = i;
         }
         if (k < 0) return 0;
-        join_out(j, k, rx->slot, m);
+        join_out(j, k, slot_for(j, k, rx->slot), m);
         return 2;
     }
     struct js8_msg *const b = k >= 0 ? &j->b[k].m : m;
     if (!more) {
         if (k >= 0) { memset(&j->b[k], 0, sizeof j->b[k]); j->b[k].used = true; j->b[k].first = first; }
         else memset(m, 0, sizeof *m);
+        b->sub = j->sub;
         b->cmd = -99; b->num = JS8_NO_NUM; b->hz = rx->hz; b->snr = rx->snr; b->slot = rx->slot;
         b->lost = !first;
     } else {
@@ -1099,7 +1110,7 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
 static int join_late(struct js8_join *j, int64_t slot, struct js8_msg *m)
 {
     for (int i = 0; i < JS8_JOINS; i++) {
-        if (!j->b[i].used || (!j->b[i].over && slot - j->b[i].last <= JS8_JOIN_GAP && j->b[i].last <= slot)) continue;
+        if (!j->b[i].used || j->b[i].m.sub != j->sub || (!j->b[i].over && slot - j->b[i].last <= JS8_JOIN_GAP && j->b[i].last <= slot)) continue;
         join_out(j, i, slot, m);
         if (m->from[0] && m->from[0] != '<') return i;
     }

@@ -11,6 +11,8 @@
 #   2026 01:47 UTC.
 # Set D: the same radio and method in the 60 m slot, 5.3585 MHz, CW, 12.0 V, 25 Dec 2026, 01:24 to 01:47 UTC.
 # Set B: the same radio and set-up at 13.8 V.
+# Set E: set D's slot, frequency and mode at 13.8 V: @aramder, 25 Dec 2026, on pull request #406. The table is made
+#   without it: its row there comes from the 12.0 V readings, and these two check it.
 # Set C: one PMR-171, power range 0, FM, on its own supply, watts by the owner's meter into a tuned antenna.
 #   16 Dec 2026, docs/reports/power-steps-16dec.md, before the 80 m drive cap. A reading that fell in the key-up is
 #   the figure it fell to; 20 m at step 25, "22 to 21" there, is 21.5 here, and 17 m at step 25, "23 to 22", is 22.5.
@@ -56,6 +58,8 @@ drive A 60 0.036 0.050 0.058 0.065 0.072 0.079 0.093 0.115 0.144 0.180
 steps D 5 7 8 9 10 13 16 20 25
 D 60 0.303 1.123 2.071 3.431 4.77 10.33 13.61 15.97 17.57
 drive D 60 0.050 0.069 0.079 0.089 0.099 0.129 0.158 0.198 0.248
+steps E 13 25
+E 60 10.83 21.52
 steps B 13 16 20 25
 B 160 5.19 9.04 12.14 13.37
 B 80 3.26 7.14 13.12 17.07

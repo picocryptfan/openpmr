@@ -20,7 +20,7 @@
     { id: 'nbems', name: 'NBEMS', pane: 'nbems', rx: 'nbems-got' },
     { id: 'navtex', name: 'NavTex', pane: 'dec', rx: 'dec-list', types: ['navtex'], dec: [1] },
     { id: 'dsc', name: 'DSC', pane: 'dec', rx: 'dec-list', types: ['dsc', 'dsctext'], dec: [2, 3] },
-    { id: 'hell', name: 'Hell', pane: 'dec', rx: 'dec-list', types: ['hell'], dec: [4] },
+    { id: 'hell', name: 'Hell', pane: 'dec', rx: 'dec-list', input: 'hell-text', target: 5, types: ['hell'], dec: [4] },
     { id: 'aprs', name: 'APRS', pane: 'dec', rx: 'dec-list', types: ['packet'], dec: [5] },
   ];
   // The macros: {ME} is My call, {CALL} is To. They fill the send line after what's there; nothing sends until Send.

@@ -3,6 +3,7 @@
  */
 #include <stddef.h>
 #include "txswitch.h"
+#include "txpolicy.h"   /* txp_mode_t */
 
 enum { PA, PB };
 #define K(x) (1u << (x))
@@ -82,6 +83,10 @@ static const txsw_row_t rows[] = {
                 { 300000000u, 520000000u, TXSW_VU } },
       .dac_bias_ch = F1(PMR171_DAC_ROLES), .dac_drive_ch = F2(PMR171_DAC_ROLES),
       .dac_step_ch = { 2u, 1u },
+      /* fix-15-fm28 (issue #15, fm28-analysis): the direct FM path's lowest 0x36 (0xFF90) gave about 14.5 W at
+       * 28.5 MHz at every step (Aram, 20 Dec 2026); the IF path follows the step on 10 m in USB and on FM below
+       * 28 MHz. FM at 2.5 kHz takes the IF path to 30 MHz: all of 10 m. 6 m stays direct (not measured on the IF path). */
+      .fm_hi_hz = 30000000u,
       .dac_bias = { F1(PMR171_DAC_HF), F1(PMR171_DAC_VU) },
       .dac_drive = { F2(PMR171_DAC_HF), F2(PMR171_DAC_VU) },
       .known = KN(TXSW_K_DAC_ROLES, PMR171_DAC_ROLES) | KN(TXSW_K_DAC_HF, PMR171_DAC_HF)
@@ -96,6 +101,12 @@ const txsw_row_t *txsw_row(uint8_t model, uint8_t variant)
                 && (rows[i].variant == TXSW_ANY_VARIANT || rows[i].variant == variant))
             return &rows[i];
     return NULL;
+}
+
+uint32_t txsw_fm_hi_hz(uint8_t model)
+{
+    const txsw_row_t *r = txsw_row(model, TXSW_ANY_VARIANT);
+    return r != NULL && r->fm_hi_hz != 0u ? r->fm_hi_hz : TXSW_FM_HI_DEFAULT;
 }
 
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz)
@@ -119,19 +130,50 @@ unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz)
     return (r != NULL && txsw_band(r, hz) == TXSW_VU && (!r->vu_confirm || !(r->known & K(TXSW_K_DAC_VU)))) ? 1u : 0u;
 }
 
-unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, int fm)
+/* vu-join: the modes each V/UHF band keys in, the one place that says so.  To open a mode on a band, add its M() to the
+ * band's row, with its case in test_txswitch; its drive has its own row (eepromcal_vup_factor), and the words that say
+ * "FM only" change with it (txrefuse.c, txpolicy.c, web/oproto.js). */
+#define M(m) (1u << (m))
+/* vu-2m-drive: 2 m keys by the IF path (txcarrier.c vu_bands), which carries every mode.  WAITING ON THE BENCH: none is
+ * open yet but FM (70).  Each goes in here, as M(TXP_MODE_CW), when its signal has been looked at on 2 m; all of them:
+ * M(TXP_MODE_CW) | M(TXP_MODE_LSB) | M(TXP_MODE_USB) | M(TXP_MODE_AM) | M(TXP_MODE_DIGI).  70 cm has no such row: FM only. */
+#ifndef TXSW_VU_2M_OPEN
+#define TXSW_VU_2M_OPEN 0u
+#endif
+static const struct { uint8_t model, variant; uint32_t lo_hz, hi_hz; uint16_t modes; } vu_modes[] = {
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 118000000u, 225000000u, M(TXP_MODE_FM) },   /* 2 m's path */
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 144000000u, 148000000u, TXSW_VU_2M_OPEN },  /* 2 m itself, off FM */
+    { TXSW_PMR171, TXSW_ANY_VARIANT, 300000000u, 520000000u, M(TXP_MODE_FM) },   /* 70 cm's path */
+};
+
+/* 1 when one row of r's board has all of lo-hi with mode open */
+static unsigned vu_mode_open(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode)
 {
-    return (r != NULL && !fm && txsw_band(r, hz) == TXSW_VU) ? 1u : 0u;
+    if (mode >= TXP_MODE_COUNT)
+        return 0u;
+    for (unsigned i = 0; i < sizeof vu_modes / sizeof vu_modes[0]; i++)
+        if (vu_modes[i].model == r->model && (vu_modes[i].variant == TXSW_ANY_VARIANT || vu_modes[i].variant == r->variant)
+                && lo >= vu_modes[i].lo_hz && hi <= vu_modes[i].hi_hz && (vu_modes[i].modes & M(mode)))
+            return 1u;
+    return 0u;
 }
 
-unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, int fm)
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode)
+{
+    return (r != NULL && txsw_band(r, hz) == TXSW_VU && !vu_mode_open(r, hz, hz, mode)) ? 1u : 0u;
+}
+
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode)
 {
     if (lo > hi) { const uint32_t t = lo; lo = hi; hi = t; }
-    if (r == NULL || fm || !(r->known & K(TXSW_K_PATHS)))
+    if (r == NULL || !(r->known & K(TXSW_K_PATHS)))
         return 0u;
-    for (unsigned i = 0; i < r->n_paths && i < TXSW_MAX_PATHS; i++)
-        if (r->path[i].band == TXSW_VU && r->path[i].lo_hz <= hi && r->path[i].hi_hz >= lo)
+    for (unsigned i = 0; i < r->n_paths && i < TXSW_MAX_PATHS; i++) {
+        const txsw_path_t *p = &r->path[i];
+        if (p->band == TXSW_VU && p->lo_hz <= hi && p->hi_hz >= lo
+                && !vu_mode_open(r, lo > p->lo_hz ? lo : p->lo_hz, hi < p->hi_hz ? hi : p->hi_hz, mode))
             return 1u;
+    }
     return 0u;
 }
 
@@ -491,21 +533,80 @@ unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, 
         return (!r->vu_confirm || vu_cal(r, band_index, c, v) < 0) ? 1u : 0u;
     return 0u;
 }
-unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
-                        txsw_op_t *ops)
+/* step 10's two values at hz: v[0] channel 1, v[1] channel 2; -1 refused */
+static int drive_vals(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t v[2])
 {
     const txsw_band_t b = txsw_band(r, hz);
-    uint8_t v[2];
     if (b >= TXSW_BANDS || txsw_refused(r, hz) != TXSW_MAY_KEY || txsw_cal_refused(r, hz, band_index, c))
-        return 0u;
-    if ((b == TXSW_HF ? txsw_hf_cal(r, band_index, c, v) : vu_cal(r, band_index, c, v)) < 0)
-        return 0u;
+        return -1;
+    return b == TXSW_HF ? txsw_hf_cal(r, band_index, c, v) : vu_cal(r, band_index, c, v);
+}
+static unsigned drive_put(const uint8_t v[2], txsw_op_t *ops)
+{
     unsigned n = 0;
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 2));    /* 0x0806cf28: v>>2, v>>1, v */
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, (uint16_t)(v[0] >> 1));
     n = put(ops, n, TXSW_OP_DAC, 1, 0, 0, v[0]);
     n = put(ops, n, TXSW_OP_DAC, 2, 0, 0, v[1]);                     /* 0x0806cf58 */
     return n;
+}
+unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
+                        txsw_op_t *ops)
+{
+    uint8_t v[2];
+    return drive_vals(r, hz, band_index, c, v) < 0 ? 0u : drive_put(v, ops);
+}
+
+/* bias-offset: the percent of the way to the unit's own 80 m value, one line a band. 0, the stock's bias, until the
+ * owner says so; read on one PMR-171 of variant 2, range 1, so no other has a row. A host test build sets them with -D. */
+#ifndef PMR171_BIAS_PCT_17M
+#define PMR171_BIAS_PCT_17M 0u
+#endif
+#ifndef PMR171_BIAS_PCT_10M
+#define PMR171_BIAS_PCT_10M 0u
+#endif
+static const txsw_bias_t bias_rows[] = {
+    { TXSW_PMR171, 2u, 1u, 6u, PMR171_BIAS_PCT_17M },   /* 17 m */
+    { TXSW_PMR171, 2u, 1u, 9u, PMR171_BIAS_PCT_10M },   /* 10 m */
+};
+_Static_assert(PMR171_BIAS_PCT_17M <= 100u && PMR171_BIAS_PCT_10M <= 100u, "bias-offset: at most the 80 m value");
+
+uint8_t txsw_bias_pct(uint8_t model, uint8_t variant, uint8_t range, uint8_t band_index, uint8_t pick)
+{
+    for (unsigned i = 0; i < sizeof bias_rows / sizeof bias_rows[0]; i++) {
+        const txsw_bias_t *b = &bias_rows[i];
+        if (b->model != model || b->variant != variant || b->range != range || b->band_index != band_index)
+            continue;
+        const uint8_t pct = pick != 0u ? pick : b->pct;
+        return pct > 100u ? 100u : pct;
+    }
+    return 0u;
+}
+
+uint8_t txsw_bias_lift(uint8_t own, uint8_t top, uint8_t pct)
+{
+    if (top <= own)
+        return own;
+    return (uint8_t)(own + (unsigned)(top - own) * (pct > 100u ? 100u : pct) / 100u);
+}
+
+unsigned txsw_drive_bias(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t variant,
+                         uint8_t pick, txsw_op_t *ops)
+{
+    uint8_t v[2], w[2];
+    if (drive_vals(r, hz, band_index, c, v) < 0)
+        return 0u;
+    const uint8_t pct = txsw_band(r, hz) == TXSW_HF ? txsw_bias_pct(r->model, variant, c->range, band_index, pick) : 0u;
+    if (pct != 0u && txsw_hf_cal(r, TXSW_BI_80M, c, w) == 0) {   /* 80 m's own not known: the band's own */
+        const unsigned ch = r->dac_step_ch[TXSW_HF] == 1u ? 0u : 1u;
+        const unsigned cap = c->range == 1u && band_index > 3u ? 200u : 250u;   /* txsw_stock_drive's for the index */
+        const unsigned twice = 2u * v[ch];    /* one wrong 80 m trim can't take another band past the stock's own doubling */
+        unsigned top = w[ch] < cap ? w[ch] : cap;
+        if (top > twice)
+            top = twice;
+        v[ch] = txsw_bias_lift(v[ch], (uint8_t)top, pct);
+    }
+    return drive_put(v, ops);
 }
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status)
@@ -543,36 +644,4 @@ unsigned txsw_unkey_rx(int rx_exp2, txsw_op_t *ops, unsigned n)
         if (w >> b & 1u)
             n = put(ops, n, TXSW_OP_EXP, 2, (uint8_t)b, 1, (uint16_t)(hi >> b & 1u));
     return n;
-}
-
-/* vu-pra: the rows of txsw_vu_ref_t.  2 m 146.520 MHz: 0x640 / 0x8C0 at every setting (11.31-11.34 W); 70 cm 446.000 MHz:
- * 0x180 / 0x640 low (5.60 W), 0x1C0 / 0x640 high (5.90 W at 1, 6.72 W at 20).  The band index: eepromcal_band_index's for
- * those frequencies on every plan (test_eepromcal). */
-static const txsw_vu_ref_t vu_refs[] = {
-    { TXSW_PMR171, TXSW_ANY_VARIANT, 12u, TXSW_VU_SET_ANY,  TXSW_VU_RANGE_ANY, { 0x64u, 0x8Cu } },
-    { TXSW_PMR171, TXSW_ANY_VARIANT, 13u, TXSW_VU_SET_LOW,  1u,                { 0x18u, 0x64u } },
-    { TXSW_PMR171, TXSW_ANY_VARIANT, 13u, TXSW_VU_SET_HIGH, 0u,                { 0x1Cu, 0x64u } },
-};
-
-const txsw_vu_ref_t *txsw_vu_ref(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t setting)
-{
-    for (size_t i = 0; i < sizeof vu_refs / sizeof vu_refs[0]; i++) {
-        const txsw_vu_ref_t *e = &vu_refs[i];
-        if (e->model == model && (e->variant == TXSW_ANY_VARIANT || e->variant == variant) && e->band_index == band_index
-                && (e->setting == TXSW_VU_SET_ANY || e->setting == setting))
-            return e;
-    }
-    return NULL;
-}
-
-int txsw_vu_ref_match(const txsw_cal_check_t *k, uint8_t model, uint8_t variant, uint8_t setting)
-{
-    if (k == NULL || k->magic != TXSW_CHECK_MAGIC || !k->computed)
-        return -1;
-    const txsw_vu_ref_t *e = txsw_vu_ref(model, variant, k->band_index, setting);
-    if (e == NULL)
-        return -1;
-    if (e->range != TXSW_VU_RANGE_ANY && e->range != k->range)
-        return 0;                       /* fix-333: DOR1 moves only with the range: another range never matches */
-    return (k->dac[0] == e->dac[0] && k->dac[1] == e->dac[1]) ? 1 : 0;
 }

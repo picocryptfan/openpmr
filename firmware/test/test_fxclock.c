@@ -25,7 +25,7 @@ int main(void)
     c = (struct fx_clock){ 0 };
     CHECK(fx_clock_pick(&c, &l, 1000, &off) == FX_CLOCK_LINK && off == 9000);
     /* the order: link, GPS, RTC, local */
-    struct fx_clock_in all = { 1, 1, 1, 9000, 7000, 5000 };
+    struct fx_clock_in all = { 1, 1, 1, 9000, 7000, 5000, 0 };
     c = (struct fx_clock){ 0 };
     CHECK(fx_clock_pick(&c, &all, 1000, &off) == FX_CLOCK_LINK && off == 9000);
     all.link_ok = 0;
@@ -62,6 +62,17 @@ int main(void)
     CHECK(fx_clock_pick(&c, &m, 1000001, &off) == FX_CLOCK_GPS && off == 800);
     m.link_ok = 1; m.link_off = 42;
     CHECK(fx_clock_pick(&c, &m, 1000002, &off) == FX_CLOCK_LINK && off == 42);
+    {   /* a beacon on: on from the last real time, never pulled to the radio's own clock, not even after that was reached */
+        struct fx_clock_in r = { .rtc_ok = 1, .rtc_off = 9000 };
+        const struct fx_clock_in g1 = { .gps_ok = 1, .gps_off = 7000 };
+        c = (struct fx_clock){ 0 };
+        CHECK(fx_clock_pick(&c, &g1, 1000, &off) == FX_CLOCK_GPS && off == 7000);
+        CHECK(fx_clock_pick(&c, &r, 11000000, &off) == FX_CLOCK_RTC && off > 8000);
+        r.hold = 1; CHECK(fx_clock_pick(&c, &r, 11000000, &off) == FX_CLOCK_LOCAL && off == 7000);
+        r.hold = 0; CHECK(fx_clock_pick(&c, &r, 30000000, &off) == FX_CLOCK_RTC && off == 9000 && !c.synced);
+        r.hold = 1; CHECK(fx_clock_pick(&c, &r, 30000001, &off) == FX_CLOCK_LOCAL && off == 7000);
+        c = (struct fx_clock){ 0 }; CHECK(fx_clock_pick(&c, &r, 1000, &off) == FX_CLOCK_RTC && off == 9000);   /* never set: the radio's */
+    }
     printf("fxclock: %s\n", fails ? "FAILED" : "all passed");
     return fails != 0;
 }

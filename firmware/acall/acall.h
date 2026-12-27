@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * PMR-171 open firmware: the A-CALL app's run. A slot's text is sent COUNT times, with DELAY in
- * receive between sends, in CW, RTTY or PSK31. Portable C11, no allocation: it keys nothing itself.
+ * receive between sends, in CW, RTTY, PSK31 or Feld Hell. Portable C11, no allocation: it keys nothing itself.
  * The glue sends the text through the TEXT screen's send path (its TX checks and protections), says
  * when that send is over and the radio is back in receive, and ends the run on any key, PTT, a trip,
  * the TX timer, a mode or band change or leaving the screen.
@@ -24,7 +24,7 @@
 #define ACL_DELAY_MAX   60u   /* the stock's stored range, id 493, and its encoder's */
 #define ACL_DELAY_DEF   3u    /* the stock's stored default (its dialog shows 5 before it reads the store) */
 
-enum acl_mode { ACL_CW = 0, ACL_RTTY, ACL_PSK31, ACL_MODES };
+enum acl_mode { ACL_CW = 0, ACL_RTTY, ACL_PSK31, ACL_HELL, ACL_MODES };
 enum acl_phase { ACL_P_IDLE = 0, ACL_P_SEND, ACL_P_WAIT };
 enum acl_act { ACL_A_NONE = 0, ACL_A_SEND, ACL_A_STOP };
 /* Why a run ended or did not start. */

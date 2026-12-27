@@ -11,15 +11,16 @@
 # HAL_FLASH_Program/HAL_FLASHEx_Erase.
 # Usage: tools/check-pmr171-layout.sh <elf> [--no-flash-writes]
 set -u
-elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test|--vu-bench-test]}
-noflash=0 crash=0 unknown=0 vubench=0
+elf=${1:?usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test|--dev-bias-test|--vu-bench-test]}
+noflash=0 crash=0 unknown=0 devbias=0 vubench=0
 case ${2:-} in
   '') ;;
   --no-flash-writes) noflash=1 ;;
   --crash-test) crash=1 ;;
   --unknown-board-test) unknown=1 ;;
   --vu-bench-test) vubench=1 ;;
-  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test|--vu-bench-test]"; exit 2 ;;
+  --dev-bias-test) devbias=1 ;;
+  *) echo "usage: $0 <elf> [--no-flash-writes|--crash-test|--unknown-board-test|--dev-bias-test|--vu-bench-test]"; exit 2 ;;
 esac
 [ -r "$elf" ] || { echo "layout: cannot read $elf"; exit 2; }
 OBJDUMP=arm-none-eabi-objdump NM=arm-none-eabi-nm
@@ -103,6 +104,8 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # literal, a movw/movt pair into one register, a word in a data section; odd, a Thumb function
 # pointer: an even one is data, such as the end of .bank2_ro that crt's frame_dummy holds) only where
 # tools/bank2-addr-allow.txt lists it, reviewed by hand: a call through a pointer is not followed.
+# A word that lies whole in a table of tools/bank2-plain-tables.txt is no address: each is an array of 8- or
+# 16-bit integers, which tools/check-bank2plain.py proves from its header at every run.
 # No bank-2 function reaches a store write by direct calls, and Flash_Erase and Flash_Program
 # reach no bank-2 function. The channel manager calls the channel store through its backend's
 # pointers, so its writers (CHAN_STORE: every function of firmware/channel/channel_manager.c that
@@ -117,16 +120,14 @@ done < <($OBJDUMP -h "$elf" | awk '$1 ~ /^[0-9]+$/')
 # movt into different registers, arithmetic), and a data word not 4-byte aligned.
 CHAN_STORE="chan_write_wire|write_rec|chan_write_record|chan_write_record_ext|chan_set_ext"
 B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B2_MIN_FREE=4096
-# Bank 1's floor is room for the next round of merges (docs/flash-design.md, 5). It was 64 KB. It is 24 KB for one release, the last that ends in
-# sector 9: the one after it opens sectors 10-11 (256 KB, PAST_9 below), and tables and main-loop code move there. So it is 24 KB only while PAST_9 is 0, and 64 KB again with it on (set below).
+# Bank 1's floor is room for the next round of merges (docs/flash-design.md, 5): 64 KB. It was 24 KB for one release, 1.0-beta1-test.15,
+# the last that ends in sector 9 (PAST_9 0).
 # layout-11: the image ends in sector 9 until a release whose writer takes sectors 1-11 is out: no older radio can write a
 # longer one over the cable, and by USB stick a longer one erases the settings a release up to 1.0-beta1-test.13 keeps in 10-11
-# (docs/reports/layout-11.md). PAST_9=1 here, when the owner decides it, opens sectors 10-11 and the 4 KB floor moves there.
-# BANK2_PAST_9 in the environment is for the negative tests, and a line says so when it opened them.
-PAST_9=0
-if [ "$PAST_9" != 1 ] && [ "${BANK2_PAST_9:-0}" = 1 ]; then
-  PAST_9=1; echo "layout: sectors 10-11 opened by BANK2_PAST_9=1 in the environment, not by PAST_9: no build to release"
-fi
+# (docs/reports/layout-11.md). PAST_9=1: the release after 1.0-beta1-test.15, whose writer is the first to take them, uses
+# sectors 10-11, and the 4 KB floor is at the end of 11. 0 closes them again. tools/make-update.py and tools/release-files.sh read
+# this line, so it stays "PAST_9=" and one digit. Nothing in the environment changes it; the negative tests run a copy with 0.
+PAST_9=1
 B2_END=$B2_HI B1_MIN_FREE=65536
 if [ "$PAST_9" != 1 ]; then B2_END=$((0x08140000)) B1_MIN_FREE=24576; fi
 end1=$APP_LO end2=$B2_LO b2=0
@@ -193,6 +194,12 @@ while read -r text; do [ -z "$text" ] || bad "an interrupt reaches bank 2 throug
 [ $rc -eq 0 ] || [ $rc -eq 3 ] || bad "check-bank2ptr.py did not run (exit $rc)"
 allow=${BANK2_ALLOW:-$(dirname "${BASH_SOURCE[0]}")/bank2-addr-allow.txt}
 [ -r "$allow" ] || bad "no bank-2 address allowlist $allow"
+tools=$(dirname "${BASH_SOURCE[0]}") plain=""
+tables=$(python3 -I "$tools/check-bank2plain.py" "${BANK2_PLAIN:-$tools/bank2-plain-tables.txt}" <($NM -S "$elf") "${BANK2_ROOT:-$tools/..}"); rc=$?
+[ $rc -eq 0 ] || [ $rc -eq 3 ] || bad "check-bank2plain.py did not run (exit $rc)"
+while read -r what text; do
+  case $what in at) plain="$plain $text" ;; bad) bad "a table that may hold an address in the plain list: $text" ;; esac
+done <<<"$tables"
 while IFS=$'\t' read -r what text; do
   case $what in
     addr) bad "a bank-2 function's address taken off ${allow##*/}: $text" ;;
@@ -239,11 +246,14 @@ done < <(awk -v lo=$B2_LO -v hi=$B2_HI -v allow="$allow" -v chan="$CHAN_STORE" '
     for (g in fn) if (g ~ /^chanui_tx_off(\.|$)/) { p = (g in b2) ? g : walk(g, "", 2); if (p != "") print "txoff\t" p }
   }' <(for s in $($OBJDUMP -h "$elf" | awk '/^ *[0-9]+ / { name = $2; next }
                                          name != "" { if (/LOAD/ && /CONTENTS/ && !/CODE/) print name; name = "" }'); do
-       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI -v b1=$APP_LO '
+       $OBJDUMP -s -j "$s" "$elf" | awk -v s="$s" -v lo=$B2_LO -v hi=$B2_HI -v b1=$APP_LO -v plain="$plain" '
+         function h(s,  i, n) { n = 0; for (i = 1; i <= length(s); i++) n = n * 16 + index("0123456789abcdef", substr(s, i, 1)) - 1; return n }
+         function in_plain(a,  i) { for (i = 1; i < np; i += 2) if (a >= pl[i] + 0 && a + 4 <= pl[i + 1] + 0) return 1; return 0 }
+         BEGIN { np = split(plain, pl, " ") }
          /^ [0-9a-f]+ / { for (i = 2; i <= 5; i++) if (length($i) == 8 && $i ~ /^[0-9a-f]+$/) {
              w = substr($i, 7, 2) substr($i, 5, 2) substr($i, 3, 2) substr($i, 1, 2); v = 0
              for (k = 1; k <= 8; k++) v = v * 16 + index("0123456789abcdef", substr(w, k, 1)) - 1
-             if (v % 2 == 1 && v < hi && (v >= lo || (s ~ /^\.bank2/ && v >= b1))) print v, s } }'
+             if (v % 2 == 1 && v < hi && (v >= lo || (s ~ /^\.bank2/ && v >= b1)) && !in_plain(h($1) + 4 * (i - 2))) print v, s } }'
      done; echo) <($OBJDUMP -d --no-show-raw-insn "$elf") | sort -u | head -20)
 
 if [ $noflash -eq 1 ]; then
@@ -311,6 +321,10 @@ vubfn=$($NM "$elf" | awk '$3 ~ /^Pmr171VuBench_/ { print $3 }' | head -1)
 vubimg=$($NM "$elf" | awk '$3 ~ /^Pmr171VuBench_TestImage/ { print $3 }')
 [ -z "$vubfn" ] || [ $vubench -eq 1 ] || bad "the V/UHF bench image ($vubfn): never a release"
 [ -n "$vubimg" ] || [ $vubench -eq 0 ] || bad "--vu-bench-test, but the image has no Pmr171VuBench_TestImage"
+# bias-offset: an image with the developer row for the bias on 10 and 17 m is only ever the bench image
+dbfn=$($NM "$elf" | awk '$3 ~ /^(Pmr171DevBias_TestImage|pmr171_dev_bias)/ { print $3 }' | sort | tr '\n' ' ')
+[ -z "$dbfn" ] || [ $devbias -eq 1 ] || bad "a bias test image (${dbfn% }): never a release"
+case $dbfn in *Pmr171DevBias_TestImage*) ;; *) [ $devbias -eq 0 ] || bad "--dev-bias-test, but the image has no Pmr171DevBias_TestImage" ;; esac
 blob=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob" { print $1 }')
 blobend=$($NM "$elf" | awk '$3 == "pmr171_fwprog_blob_end" { print $1 }')
 if [ $noflash -eq 1 ]; then

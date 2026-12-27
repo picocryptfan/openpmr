@@ -21,6 +21,8 @@
   function stateOf(f) {
     const a = { rx_hz: f.rx_hz, tx_hz: f.tx_hz, mode: f.mode, flags: f.flags, filter_hz: f.filter_hz };
     if (f.power_step !== undefined) a.power_step = f.power_step;
+    if (f.power_step && f.power_dw) a.power_dw = f.power_dw; // watts-app: the watts a radio in steps is set to
+    if (f.drive_dw) a.drive_dw = f.drive_dw;
     return a;
   }
 

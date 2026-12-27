@@ -18,6 +18,8 @@ Every line between two readings is straight in dB of watts against dB of positio
    13.8 V, not read there: those watts times 80 m's B / A at the same drive (80 m's last one over 80 m's own most).
    Range 0 has no 60 m reading: at each figure the lower drive of its 80 m, its 40 m and range 1's 60 m slot.
  80 m: set A read 60 m at 5.3320 MHz, in this slot: no drive is over the one those readings give for the figure either.
+The last figure beside a row is 1 when a set read on that range and supply has a reading on the band (READ_BY), 0 when the
+   row is worked out from other bands, another range or another supply. The screens say "about" there.
 A row ends at the band's top: its last reading that is over the one before, and that reading's position.
 Positions are rounded down to 1/10 step, then lowered where the straight line between two of them would be over a
    reading's own position (hold): the watts asked at a reading are never more than that by the readings.
@@ -178,25 +180,28 @@ def table(sets, drives):
                         if SET_W[0] < w < tw}, at, len(rows) == 2)
             assert all(x[0] < y[0] for x, y in zip(used, used[1:])) and used[-1][0] <= 25 * UNIT, (b, used)
             pos = [p for p, _ in used[:-1]]
-            r.append((pos + [0] * (len(SET_W) - len(pos)), used[-1][0], round(tw * 100)))
+            read_here = any(w for s in READ_BY[len(rows)] for _, w in sets.get((s, b), []))
+            r.append((pos + [0] * (len(SET_W) - len(pos)), used[-1][0], round(tw * 100), int(read_here)))
         rows.append(r)
     return rows
 
 
 NAMES = ["range 1 at 12.0 V", "range 1 at 13.8 V", "range 0"]
+READ_BY = ["AD", "B", "C"]                                # the sets read on each
 
 
 def text(rows):
     o = ["/* Made by tools/watts/gen_table.py from tools/watts/readings.txt: don't edit. Positions in 1/%d step at the" % UNIT,
-         " * figures of wattstab_set_cw (0: over the band's top), then the band's top: position, 0.01 W. */",
+         " * figures of wattstab_set_cw (0: over the band's top), then the band's top: position, 0.01 W,",
+         " * and 1 for a band read on that range and supply. */",
          "#define WATTSTAB_UNIT %d" % UNIT,
          "static const uint16_t wattstab_set_cw[WATTSTAB_POINTS] = { %s };   /* 0.01 W */"
          % ", ".join(str(round(w * 100)) for w in SET_W),
          "WATTSTAB_BANK2 static const wattstab_band_t wattstab_rows[%d][WATTSTAB_BANDS] = {" % len(rows)]
     for name, r in zip(NAMES, rows):
         o.append("  { /* %s */" % name)
-        for b, (pos, tp, tw) in zip(BANDS, r):
-            o.append("    { { %s }, %d, %d },   /* %d m */" % (", ".join("%d" % p for p in pos), tp, tw, b))
+        for b, (pos, tp, tw, rd) in zip(BANDS, r):
+            o.append("    { { %s }, %d, %d, %d },   /* %d m */" % (", ".join("%d" % p for p in pos), tp, tw, rd, b))
         o.append("  },")
     return "\n".join(o + ["};", ""])
 
@@ -206,9 +211,9 @@ def main(args):
     if "-v" in args:
         for name, r in zip(NAMES, rows):
             print(name, *SET_W)
-            for b, (pos, tp, tw) in zip(BANDS, r):
+            for b, (pos, tp, tw, rd) in zip(BANDS, r):
                 print("%4d m " % b, " ".join("%.1f" % (p / UNIT) if p else "T" for p in pos),
-                      "| top %.1f W at %.1f" % (tw / 100, tp / UNIT))
+                      "| top %.1f W at %.1f%s" % (tw / 100, tp / UNIT, "" if rd else ", not read"))
         args = [x for x in args if x != "-v"]
         if not args:
             return

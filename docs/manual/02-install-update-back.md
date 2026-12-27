@@ -46,29 +46,53 @@ Your stock channels, settings and calibration stay on the radio while OpenPMR ru
 
 Use the version your radio ran before if you have its file. Going back by stick has been checked with V3.7.2, the version the test radio came with, byte for byte against its original backup (7 Dec 2026). If you don't have your own version's file, V3.7.6 (1,134,380 bytes) is the other choice; going back to it is not recorded as checked. Some owners report lower VHF/UHF power, and the radio naming itself a Q900, after moving between stock versions, so your own version is the safest way back.
 
-V3.7.7 is about 1.37 MB. It reaches flash sector 11 and erases OpenPMR's settings along with the app, so they start from defaults if you come back. Go back to V3.7.7 by stick: the app's cable update writes only up to sector 9.
+V3.7.7 is about 1.37 MB and reaches flash sector 11. It doesn't reach the settings, keys and channels that OpenPMR keeps in sectors 12-13. An older OpenPMR kept its settings and keys in 10-11, and those are erased.
 
 To go back to the last working OpenPMR, install its `FW-NEW.bin` by stick or by cable.
 
-Neither way touches the bootloader. Keep the stock file and a good stick where you can find them.
+From test.16, built and not tried on a radio yet: the app can go back over the cable, with no stick.
+
+1. In the app, connect, press "Update the radio" and let it back up. Open "Go back to the stock firmware".
+2. Decide what happens to OpenPMR's channels, settings and keys. With the box "Also erase OpenPMR's channels, settings and keys" off, they stay on the radio. Whether a stock version writes over them isn't known, so save them to files first with the two buttons there. If you put OpenPMR back and it says "STORE MAY BE OLD: CHECK SETTINGS", part of them was gone: check your TX lock and settings, or restore the files. Someone with a debug probe can read them there, the keys too. Tick the box before you sell or lend the radio. If you tick it, first save what you want again to files with the two buttons there, and note your crypt keys, which no file holds. If the power goes before the radio says it is done, the erase may not be complete.
+3. Pick the stock file, the version your radio had before OpenPMR. The app takes Guohetec's V3.7.2, V3.7.6 and V3.7.7 for the PMR-171 and refuses anything else. With V3.7.7, on a radio that still keeps OpenPMR's settings in sectors 10-11, the settings and keys are erased even with the box off. The app and the radio both say so before anything is written.
+4. Press "Write the stock firmware". The app says what goes and what stays; press its button that names the write, or Cancel. Then the radio asks on its own screen: press ▶ within 30 seconds. Any other key means no. The question goes away by itself if the cable comes out.
+5. Leave the cable and the battery in until the radio restarts. If the cable comes out, connect again and press "Continue the update". If the radio says FAILED, leave it on and don't take its battery out: if it goes off then, it may start only from the USB stick. "Continue the update" writes the file again. If the app says the battery is too low (under 11.0 V), connect 12 V power to the radio's DC input, not to the charger jack, and press it again. If the radio lost power and won't start, use the stick.
+
+From a computer without the app: `pmr171 fw update FW-NEW.bin` with the stock file. It says what goes and what stays, offers to erase OpenPMR's channels, settings and keys, asks, then backs up and writes. The radio asks too.
+
+No way back touches the bootloader. Keep the stock file and a good stick where you can find them.
 
 ### What each way keeps
 
 | | OpenPMR installed over stock | Stock installed over OpenPMR |
 |---|---|---|
 | Firmware in sectors 1 up to the file's size | replaced | replaced |
-| OpenPMR's settings, key slots and channels (flash sectors 12-13) | settings start from defaults, the stock's channels copied in once | kept; the stock doesn't read them |
+| OpenPMR's settings, key slots and channels (flash sectors 12-13) | settings start from defaults, the stock's channels copied in once | left by the write, unless you tick the erase box in the app; whether the stock firmware writes there while it runs isn't known |
 | The settings of an OpenPMR from before they moved to sectors 12-13 (sectors 10-11) | - | erased by a stock file of about 1.37 MB (V3.7.7); a 1,134,380-byte one (V3.7.6) leaves them |
 | Stock channels, APRS, DMR, network settings (sector 14) | kept, only read | kept |
 | Stock settings and calibration (serial EEPROM) | kept | kept as the stock left them |
 
 <!-- source: docs/install.md, docs/tester-guide.md, README.md -->
 
-### The first start of test.14, and going back
+### The first start from test.13 or older, and going back
 
-The first start of test.14 moves your settings, key slots and channels into flash sectors 12-13 and keeps them. Don't switch the radio off during it. If the power is cut, the old copies are still whole and the next start tries again. Make a backup in the app first: Settings › Back up and Channels › Back up.
+The first start of test.14 or later moves your settings, key slots and channels into flash sectors 12-13 and keeps them. Don't switch the radio off during it. If the power is cut, the old copies are still whole and the next start tries again. Make a backup in the app first: Settings › Back up and Channels › Back up.
 
-Going back to test.13 or older changes your settings with no message on the radio. The older build starts from your settings and key slots as they were at that first start, so a TX lock set since is gone and a key cleared since is back. It can't save channels, and once test.14 has copied its store over, the older build finds no channel list. When you update again, test.14 carries on from its own copy and drops what you changed on the older build. The app and `pmr171 fw update` ask before they write an older build; an update from a stick can't. Check the TX lock and your settings after each step. <!-- TX -->
+Going back to test.13 or older changes your settings with no message on the radio. The older build starts from your settings and key slots as they were at that first start, so a TX lock set since is gone and a key cleared since is back. It can't save channels, and once the newer build has copied its store over, the older build finds no channel list. When you update again, the newer build carries on from its own copy and drops what you changed on the older build. The app and `pmr171 fw update` ask before they write an older build; an update from a stick can't. Check the TX lock and your settings after each step. <!-- TX -->
+
+Going back from test.15 to test.14 starts every setting at its default, TX lock among them. Your channels and key slots stay. That comes from the code, not from trying it. <!-- TX -->
+
+Going back to test.15 or test.14 from test.16 keeps your settings, channels and key slots. A power set in watts becomes a power step that gives no more than those watts. A power set as a step stays that step. On a radio of power range 1, a steady carrier on 17 or 12 m at a low step (4 and 5 in the computer test) can be stronger there, up to 1.22 times the drive here: this version holds it lower, away from a stray signal at half the frequency. A steady tone in USB, as FT8 and JS8 send, can be stronger there too, but never over the watts you set. A channel's watts become a step worked out when the channel was saved: if you saved power table points after that, save the channel again first, or it can give more there. What the older build would send with more power or less protection comes back on its safe choice: the radio's own tuner is off, 10 m and 6 m TX is off, "TX audio from" is the mic if it was USB I/Q, the TX timer is 60 s if it was longer, and the compressor is at 0 if it was OFF. Tested on a computer, not on a radio. <!-- TX -->
+
+test.14 has no Hold TUNE setting: holding TUNE there turns the radio's own tuner on and tunes with it, on 20 and 17 m with 9 to 12 W, even with that tuner off and Hold TUNE on "Outside tuner" here. The Regional TX range in Region 3 ends at 7.3 MHz in test.14. In test.15 and test.16 it ends at 7.2 MHz. <!-- TX -->
+
+If you put a backup back in the older build, leave out four settings from it: the antenna tuner, 10 m and 6 m TX, "TX audio from" on USB I/Q, and the compressor at OFF. A backup holds them as they were here, and the older build acts on them. <!-- TX -->
+
+Either way, save a backup in the app first (Settings › Back up), and check the TX lock and your settings afterwards.
+
+test.16 keeps your settings when you go back to it from a later one. A value it doesn't know goes to its default. Tested on a computer.
+
+test.16 is bigger than the versions before it. From test.14 or older, put test.15 on first, or use a USB stick. From test.13 or older, install test.15 and start it once before test.16, by stick too ([install notes](../install.md)).
 
 ## If a stick update fails
 

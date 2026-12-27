@@ -18,7 +18,9 @@
 #include "js8_run.h"
 #include "uikeys.h"
 #include "pmr171_wspr_glue.h"
+#include "pmr171_wsprtx_glue.h"
 #include "wspr.h"
+#include "wspr_tx.h"
 #include <stdio.h>
 
 uint32_t sim_ms;
@@ -46,6 +48,7 @@ uint8_t sim_link_bits[2];   /* port 0 USB, 1 Bluetooth: 1 a session, 2 in contro
 uint32_t sim_utc_ms = 12u * 3600000u + 34u * 60000u + 7500u;   /* 12:34:07.5, an even slot */
 
 int Pmr171Fault_TxHeld(void) { return 0; }   /* no rescue in the simulator */
+int Pmr171Fault_TxHeldShown(void) { return 0; }
 int Pmr171Fault_AudioEnd(void) { return 0; }   /* audio-comes-back: ts.sysclock runs with the steps, so never asked for */
 int Pmr171Fault_AudioMayRestart(void) { return 0; }
 void Pmr171Fault_AudioRestart(void) { abort(); }
@@ -123,15 +126,52 @@ const struct wspr_hit *Pmr171Wspr_Decodes(int *n, uint32_t *gen)
     return whit;
 }
 void Pmr171Wspr_StatusText(char *out, size_t cap) { snprintf(out, cap, "decode 3.2 s"); }
+/* wspr-send: the beacon the page's panel sets (pmr171_wspr_glue.c stood in for). sim_wspr_tx: 0 off, 1 the panel over
+ * the list with one slot in 5 on, 2 the same with nothing on and the longest reason, 3 a beacon on the air, 4 what ended one */
+int sim_wspr_tx;
+void Pmr171WsprTx_View(struct pmr171_wsprtx_view *v)
+{
+    memset(v, 0, sizeof *v);
+    strcpy(v->call, "Q9YOU");
+    strcpy(v->grid, "FN84");
+    v->dbm = 30;
+    v->row_dw = v->dw = 10;
+    v->hours = 2;
+    v->until_s = v->end_s = -1;
+    v->ended = "";
+    if (!sim_wspr_tx) return;
+    v->sent = 2;
+    if (sim_wspr_tx == 1) { v->every = 5; v->run = WSPRT_WAIT; v->until_s = 252; v->tone = 1467; v->hours = 24; v->end_s = 86399; v->row_dw = 50; v->dw = 32; v->dbm = 35; v->last_dw = 32; v->last_swr = 187; }
+    if (sim_wspr_tx == 2) { v->no = "It read 1.3 W, not 0.5: change Power"; v->row_dw = v->dw = 5; v->dbm = 27; }
+    if (sim_wspr_tx == 3) { v->every = 5; v->run = WSPRT_SENDING; v->air_hz = 1467; v->left_s = 43; }
+}
+_Bool Pmr171WsprTx_Keyed(void) { return sim_wspr_tx == 3; }
+_Bool Pmr171WsprTx_Ended(const char **why)
+{
+    static bool told;
+    if (sim_wspr_tx != 4 || told) return false;
+    told = true;
+    *why = "Beacon off: a key or other TX";
+    return true;
+}
+const char *Pmr171WsprTx_Every(uint8_t every) { (void)every; return NULL; }
+const char *Pmr171WsprTx_Next(void) { return NULL; }
+void Pmr171WsprTx_ToneStep(int d) { (void)d; }
+void Pmr171WsprTx_PowerStep(int d) { (void)d; }
+void Pmr171WsprTx_HoursStep(int d) { (void)d; }
+void Pmr171WsprTx_Page(void) { }
+void Pmr171WsprTx_Stop(void) { }
+int Pmr171WsprTx_PanelKey(unsigned key, int is_long, int on_screen) { (void)key; (void)is_long; (void)on_screen; return 0; }
 
 /* JS8: the last slot's frames as the screen shows them, the stations heard, two messages to us */
+uint8_t pmr171_js8_all = 1;   /* as the radio starts: all speeds */
 static struct js8_rx jrx[6];
-static const struct { const char *t; int snr; int hz; } jmade[] = {
-    { "CQ Q1ABC FN20", -9, 1150 }, { "Q2DEF: Q9YOU SNR -14", -12, 1480 }, { "HB Q3GHI EM12", -18, 905 },
-    { "Q4JKL: Q5MNO SNR -07", -6, 2010 }, { "GOOD MORNING", -11, 1620 }, { "HB Q6PQR JO62", -3, 640 } };
+static const struct { const char *t; int snr; int hz, sub; } jmade[] = {
+    { "CQ Q1ABC FN20", -9, 1150, 0 }, { "Q2DEF: Q9YOU SNR -14", -12, 1480, 0 }, { "HB Q3GHI EM12", -18, 905, 0 },
+    { "Q4JKL: Q5MNO SNR -07", -6, 2010, 0 }, { "GOOD MORNING", -11, 1620, JS8_FAST }, { "HB Q6PQR JO62", -3, 640, JS8_SLOW } };
 const struct js8_rx *Pmr171Js8_Decodes(int *n, uint32_t *gen)
 {
-    for (int i = 0; i < 6; i++) { memset(&jrx[i], 0, sizeof jrx[i]); jrx[i].snr = (int8_t)jmade[i].snr; jrx[i].hz = (uint16_t)jmade[i].hz; }
+    for (int i = 0; i < 6; i++) { memset(&jrx[i], 0, sizeof jrx[i]); jrx[i].snr = (int8_t)jmade[i].snr; jrx[i].hz = (uint16_t)jmade[i].hz; jrx[i].sub = (uint8_t)jmade[i].sub; snprintf(jrx[i].text, sizeof jrx[i].text, "FRAME%d", i); }
     *n = 6;
     *gen = 1;
     return jrx;

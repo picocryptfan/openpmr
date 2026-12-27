@@ -1,6 +1,6 @@
 /* dash-menu: the menu, the popups and the keyboard map (docs/app-dashboard.md § 3, § 5, § 8 job 4). Wider than 40rem
- * Menu in the bar, F9 or Enter opens the menu under the bar, over the screen: a head, the radio's launcher as 12 tiles,
- * 4 by 3, numbered 1 to 9, the side list's buttons, and a key line. The arrows move, Enter, F9, a tap or 1-9 open a
+ * Menu in the bar, F9 or Enter opens the menu under the bar, over the screen: a head, the radio's launcher and WSPR
+ * as 13 tiles, four across, the first nine numbered 1 to 9, the side list's buttons, and a key line. The arrows move, Enter, F9, a tap or 1-9 open a
  * tile, Esc, F10 or a tap outside close it; Hold to transmit and Space stay live beside it. The strip's sheets are the
  * popups (strip.js): F1 Power, F3 Filter, F6 Mode. Digits type a frequency into the dial, [ and ] step through the
  * bar's dashboards, and Esc stops transmitting first (app.js), then closes a popup (strip.js), then goes back to Radio.
@@ -14,7 +14,7 @@
     { name: 'FT8 and FT4', addr: 'digital/ft8' }, { name: 'JS8', addr: 'digital/js8' }, { name: 'Text modes', addr: 'digital/keyboard' },
     { name: 'CW', addr: 'operate/cw' }, { name: 'Pictures', addr: 'digital/pictures' }, { name: 'Spots', addr: 'operate/spots' },
     { name: 'Satellites', addr: 'operate/satellites' }, { name: 'Channels', addr: 'channels/channels' }, { name: 'Log', addr: 'log/log' },
-    { name: 'Settings', addr: 'settings/radio' }, { name: 'Radio', addr: 'radio/connection' }, { name: 'SWR sweep', addr: 'radio/sweep' },
+    { name: 'WSPR', addr: 'digital/wspr' }, { name: 'Settings', addr: 'settings/radio' }, { name: 'Radio', addr: 'radio/connection' }, { name: 'SWR sweep', addr: 'radio/sweep' },
   ];
   const COLS = 4;
   const POPUP_KEYS = { F1: 'power', F3: 'filter', F6: 'mode' };   // the stock's USB keyboard: F1 PA, F3 BW, F6 MODE
@@ -109,7 +109,7 @@
     });
     // In the capture phase, so a key the map takes never reaches app.js's tuning keys or strip.js's Esc.
     win.addEventListener('keydown', e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || !wide()) return;
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || !wide()) return;   // used already: an open question's Esc (ask.js)
       const t = e.target || {}, tag = t.tagName, s = strip();
       const a = keyAction(e.key, { menu: !pop.hidden, popup: !!(s && s.open()), keyed: !!ptt && ptt.getAttribute('aria-pressed') === 'true',
         field: ['INPUT', 'SELECT', 'TEXTAREA'].includes(tag) || !!t.isContentEditable, control: ['BUTTON', 'A', 'SUMMARY'].includes(tag), current: current() });

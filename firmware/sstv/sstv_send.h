@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * SSTV send's state, a main-loop pass at a time (SSTV_TX's OPROTO_SSTV_*,
  * protocol.md). A live send (armed or sending) stops when it can't go on: a
- * mode, source or Crypt change, or the end of the session that armed it (HELLO
+ * mode or Crypt change, or the end of the session that armed it (HELLO
  * again on its port, DTR falling, the link lost). An armed send also stops
  * after SSTV_ARM_MS with no key-up, so a picture armed and forgotten never
- * goes out on someone's later key-up in place of their PC's audio.
+ * goes out on someone's later key-up in place of their voice.
  * Header only: the firmware's glue and the host test include it.
  */
 #ifndef SSTV_SEND_H

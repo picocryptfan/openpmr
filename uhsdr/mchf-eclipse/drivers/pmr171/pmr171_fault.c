@@ -16,6 +16,7 @@
 #include "pmr171_power_glue.h"          /* pmr171_diag.rcc_rsr: Pmr171Power_HoldEarly's copy of RCC_RSR */
 #include "pmr171_txprotect_glue.h"
 #include "pmr171_rxlines_glue.h"
+#include "pmr171_imgsum_glue.h"
 
 #define FAULT_WORDS ((volatile uint32_t *)KEEPRAM_FAULT)   /* keepram.h: every such word */
 #define FAULT_MAGIC 0x464C5431u
@@ -149,6 +150,11 @@ int Pmr171Fault_VoxLockAtReset(void) { return mark_get(VXM_WORDS, VXM_MAGIC) == 
 static uint32_t loop_from;                /* the main loop's first pass, in ms */
 static uint8_t loop_seen;                 /* 0 no pass yet, 1 the run is timed, 2 the start has finished */
 static uint8_t tx_held;                   /* the rescue started the radio by itself: no TX until this start has finished */
+#ifndef IMAGE_END_WORD                     /* the host test's own */
+extern const volatile uint32_t pmr171_image_end[];   /* join-6: the linker script's last word in sectors 8-11 */
+#define IMAGE_END_WORD pmr171_image_end[0]
+#endif
+static uint8_t image_cut;                 /* it isn't PMR171_IMAGE_LAST: read once, at the start */
 static uint8_t last_end;                  /* how the start before ended: PMR171_END_* */
 static uint8_t audio_end;                 /* it ended in a restart for a stopped audio clock */
 static uint8_t audio_restart;             /* this one does: Pmr171Fault_AudioRestart */
@@ -186,6 +192,9 @@ int Pmr171Fault_StartCount(uint32_t rcc_rsr)
     START_WORDS[3] = 0;                    /* this start's own end, from here */
     __DSB();
     tx_held = n.tx_held && (rcc_rsr & PMR171_RSR_POWER_ON) == 0;   /* turned off and on: somebody is there */
+    /* join-7: guarded, as every read here: power lost while this last flash word was written may leave it unreadable, and
+     * a fault now would restart the radio before the rescue can open, for ever. Such a word isn't the mark: no TX */
+    image_cut = guarded_read((volatile uint32_t *)&IMAGE_END_WORD) != PMR171_IMAGE_LAST;
     return n.open;
 }
 
@@ -196,6 +205,7 @@ void Pmr171Fault_StartsClear(void)
 
 void Pmr171Fault_LoopRan(uint32_t ms)
 {
+    Pmr171ImgSum_Step();                   /* the image's sum, a part a pass */
     if (loop_seen == 0)
     {
         loop_from = ms;
@@ -211,7 +221,14 @@ void Pmr171Fault_LoopRan(uint32_t ms)
 
 int Pmr171Fault_TxHeld(void)
 {
-    return tx_held;
+    /* the sum's rest is read here, before anything switches, when a key-up comes in the first moments of the main loop */
+    const int s = image_cut ? PMR171_SUM_WRONG : Pmr171ImgSum_Finish();
+    return s == PMR171_SUM_WRONG ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : s != 0 ? PMR171_HELD_BUSY : 0;
+}
+
+int Pmr171Fault_TxHeldShown(void)
+{
+    return image_cut || Pmr171ImgSum_Wrong() ? PMR171_HELD_IMAGE : tx_held ? PMR171_HELD_RESCUE : 0;
 }
 
 uint32_t Pmr171Fault_LastEnd(void)

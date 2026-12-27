@@ -75,10 +75,15 @@
     }
   }
   const field = tr => tr.querySelector('[data-act=value], [data-act=choice]');
+  // ask.js's question about row i; a yes counts only while the link, control and what the row holds are as when it was asked
+  async function sure(i, words, yes) {
+    const about = () => [session, control(), settings, i.value && i.value.text], was = about();
+    return await window.pmrAsk(words, yes, i.label + '?') && window.pmrAsk.same(was, about());
+  }
   // A select or typed value: sent on change, a TX row's by its Set button; a refusal puts the radio's value back.
   async function commit(i, raw, how) {
     if (!control()) { showValue(i, true); say('Ask for control first: changing a setting needs it.'); return; }
-    const r = await settings.change(session, i.item, raw, how, t => window.confirm(settings.path(i) + ': ' + raw + ' is not one of its steps. Send the nearest, ' + t + '?'));
+    const r = await settings.change(session, i.item, raw, how, t => sure(i, settings.path(i) + ': ' + raw + ' is not one of its steps. Send the nearest, ' + t + '?', 'Send ' + t));
     if (r.wait) { say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
     showValue(i, true);   // the radio's answer, also a clamped value
     const now = i.value ? i.value.text : 'what it had';
@@ -159,10 +164,10 @@
     try {
       if (b.dataset.act === 'settext') await settings.setText(session, id, b.closest('tr').querySelector('[data-act=text]').value);
       else if (i.kind === 5) {   // the radio may ask first: Import channels replaces every channel stored
-        if (!(await settings.run(session, id, t => window.confirm(i.label + ': ' + t + '. Go ahead?')))) { showValue(i); say(i.label + ': not run.'); return; }
+        if (!(await settings.run(session, id, t => sure(i, i.label + ': ' + t + '. Go ahead?', 'Go ahead: ' + i.label)))) { showValue(i); say(i.label + ': not run.'); return; }
       } else {   // a TX row's step waits for Set, or asks first when it has no field (#77 round 4)
         const f = field(b.closest('tr'));
-        const r = await settings.stepButton(session, id, b.dataset.act === 'up' ? 1 : -1, f ? f.value : '', t => window.confirm(settings.path(i) + ' is ' + t + ', a TX setting. Change it?'));
+        const r = await settings.stepButton(session, id, b.dataset.act === 'up' ? 1 : -1, f ? f.value : '', t => sure(i, settings.path(i) + ' is ' + t + ', a TX setting. Change it?', 'Change ' + i.label));
         if (r.wait) { f.value = String(r.shown); say(settings.path(i) + ': press Set to send it (a TX setting).'); return; }
         if (r.declined) { say(settings.path(i) + ': not changed; it holds ' + i.value.text + '.'); return; }
       }
@@ -205,7 +210,7 @@
       list.append(li);
     }
     $('set-plan-text').textContent = plan.changes.length ? plan.changes.length + ' setting' + (plan.changes.length === 1 ? '' : 's') + ' will change' +
-      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
+      (plan.missing.length ? '; left out, as this radio does not take them: ' + plan.missing.map(m => String(m.label).split(' / ').pop()).join(', ') + '.' : '.') : plan.refused.length || plan.moved.length || plan.older.length ? 'Nothing in this file will be set.' : 'The radio already holds every setting in the file.';
     $('set-plan-text').textContent += S.leftOut(plan);
     const held = (plan.clamped || []).filter(c => !c.change);   // fix-214-lo-2: clamped to what the radio already holds
     if (held.length) $('set-plan-text').textContent += ' Already at the radio\'s nearest value: ' + held.map(c => String(c.label).split(' / ').pop() + ' ' + c.saved + ', clamped to ' + c.to).join('; ') + '.';

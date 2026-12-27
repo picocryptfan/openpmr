@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check the PMR-171 store ids in ui_configuration.h: no two settings share an id, and every id is below
-EEPROM_FIRST_UNUSED (the PMR-171 one) and at or above the UHSDR ids' end (432).
+EEPROM_FIRST_UNUSED (the PMR-171 one), at or above the UHSDR ids' end (432) or one of the ids under it that no build of
+this port ever wrote (FREE_LOW), and none of the ids in NEVER. docs/reports/count-freeze.md has where the lists come from.
 
 A setting's span is its own id, or the id ranges its comment gives from that id on: "880-963", or
 "525-530 ... 531-532" (ranges that follow on are joined; "515-522 and 675-676" stops at 522).
@@ -10,6 +11,12 @@ import re
 import sys
 
 UHSDR_END = 432
+# under UHSDR_END: no define of UHSDR's, or one that nothing on this port reads or writes
+FREE_LOW = frozenset([77, 83, 84, 144, 150, 151, 166, 314, *range(316, 327), 354, 355, 362, 374,
+                      11, *range(21, 75), 114, *range(132, 139), 200, 218, 236, 254, 272, 290, 305, 306, 413])
+OLD = 'an older build stored a value there, which would be read as the new setting\'s'
+NEVER = {7: OLD, 672: OLD, 674: OLD, 876: OLD, 553: 'reserved for EEPROM_PMR171_MODE_KEYS', 990: 'claimed by the FX.25 branches',
+         **{i: 'a filter path\'s: they run on from EEPROM_FILTER_PATH_MAP_BASE with no define of their own' for i in range(330, 354)}}
 DEF = re.compile(r'^\s*#define\s+(EEPROM_PMR171_[A-Z0-9_]+)\s+(\d+)\b(.*)$')
 FIRST = re.compile(r'^\s*#define\s+EEPROM_FIRST_UNUSED\s+(\d+)\b')
 RANGE = re.compile(r'\b(\d+)\s*-\s*(\d+)\b')
@@ -42,13 +49,18 @@ def main(path):
     if first is None:
         bad.append('no EEPROM_FIRST_UNUSED after the PMR-171 ids')
     ids.sort()
-    for i, (v, e, name, n) in enumerate(ids):
-        if v < UHSDR_END:
-            bad.append(f'{name} {v} (line {n}) is below {UHSDR_END}, among the UHSDR ids')
+    for k, (v, e, name, n) in enumerate(ids):
+        for i in range(v, e + 1):
+            if i in NEVER and (i, name) != (553, 'EEPROM_PMR171_MODE_KEYS'):
+                bad.append(f'{name} (line {n}) takes id {i}: {NEVER[i]}')
+                break
+            if i < UHSDR_END and i not in FREE_LOW:
+                bad.append(f'{name} (line {n}) takes id {i}, below {UHSDR_END} and not free: a UHSDR setting has it')
+                break
         if first is not None and e >= first:
             bad.append(f'{name} {v}-{e} (line {n}) reaches EEPROM_FIRST_UNUSED {first}')
-        if i and v <= ids[i - 1][1]:
-            pv, pe, pname, pn = ids[i - 1]
+        if k and v <= ids[k - 1][1]:
+            pv, pe, pname, pn = ids[k - 1]
             bad.append(f'{name} {v} (line {n}) clashes with {pname} {pv}-{pe} (line {pn})')
     for b in bad:
         print('store ids: ' + b)

@@ -306,7 +306,7 @@ int main(int argc, char **argv)
     CHECK(wspr_next_start(m) == m + 1000 && wspr_next_start(m + 1000) == m + 1000 && wspr_next_start(m + 1001) == m + 121000 && wspr_next_start(m - 1) == m + 1000, "next start");
     CHECK(wspr_slot_index(m + 119999) == wspr_slot_index(m) && wspr_slot_index(m + 120000) == wspr_slot_index(m) + 1, "slot index");
     struct fx_clock fc; memset(&fc, 0, sizeof fc);
-    struct fx_clock_in in = { 0, 1, 0, 0, m - 5000000, 0 }; int64_t off = 0;
+    struct fx_clock_in in = { 0, 1, 0, 0, m - 5000000, 0, 0 }; int64_t off = 0;
     uint8_t src = fx_clock_pick(&fc, &in, 5000000 - 500, &off);
     CHECK(src == FX_CLOCK_GPS && wspr_utc(5000000 - 500, off) == m - 500, "utc from GPS: src %u", src);
     struct wspr_beacon b = { 0, 0, 7 };

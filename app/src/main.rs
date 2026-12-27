@@ -123,6 +123,14 @@ fn main() {
         }))
         .plugin(tauri_plugin_dialog::init())
         .manage(hub::Hubs::default())
+        // a reload ends the old page's link; a change of the address after the # is not a load
+        .on_page_load(|webview, load| {
+            if load.event() == tauri::webview::PageLoadEvent::Started {
+                if let Some(h) = webview.state::<hub::Hubs>().page_loads() {
+                    std::thread::spawn(move || h.close()); // it writes to the port: not on the window's own thread
+                }
+            }
+        })
         .manage(rigctld::Rigctld::default())
         .manage(stick::Confirm::default())
         .invoke_handler(tauri::generate_handler![

@@ -93,7 +93,7 @@ static int64_t air_open(int ft4)
 {
     air_script = NULL;
     ts.dmod_mode = DEMOD_USB;
-    ts.tx_audio_source = TX_AUDIO_DIG;
+    ts.tx_audio_source = TX_AUDIO_MIC;   /* the default: own-source */
     pmr171_ft8_mode = 0; pass(50);
     while (now_ms % 30000u != 1000u) pass(10);         /* always the same time into a slot, so the same audio gives the same list */
     air_ft4 = ft4; air_slot = -1;

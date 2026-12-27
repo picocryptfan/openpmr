@@ -35,6 +35,27 @@ test('the app finds the parts of every message the radio joins, and they say wha
   assert.ok(found >= 1000 && lost >= 300, found + ' messages, ' + lost + ' of them marked lost');
 });
 
+test('lists of the four speeds in turn: each speed joins as it does alone', () => {
+  const picked = [0, 1, 2, 3].map(sub => crowds.filter(c => c.sub === sub).slice(0, 25));
+  let found = 0;
+  const wrong = [];
+  for (let n = 0; n < 25; n++) {
+    const together = new J.Joiner(), set = picked.map(p => p[n]), alone = set.map(() => new J.Joiner());
+    for (let i = 0; i < Math.max(...set.map(c => c.slots.length)); i++) for (const [k, c] of set.entries()) {
+      if (!c.slots[i]) continue;
+      const [slot, ...lines] = c.slots[i], list = { sub: c.sub, slot, flags: O.FT8_LAST, lines: lines.map(([f, hz, dt]) => line([...frames[f], hz, dt])) };
+      together.add(list); alone[k].add(list);
+      for (const m of c.msgs.filter(x => x[0] === i)) {
+        const a = alone[k].take(msg(c.sub, m)), b = together.take(msg(c.sub, m));
+        if (JSON.stringify(a) !== JSON.stringify(b)) wrong.push([n, c.sub, m[1], m[2]]);
+        found += b !== null;
+      }
+    }
+  }
+  assert.deepEqual(wrong, []);
+  assert.ok(found > 200, found + ' messages');
+});
+
 test('two frames that are not first ones, near each other in one slot, are kept as lost and never throw', () => {
   const j = new J.Joiner(), list = (slot, lines) => ({ sub: 0, slot, flags: O.FT8_LAST, lines: lines.map(line) });
   j.add(list(10, [['UETTI1++++++', 4, 1000, 0], ['VNvJ++++++++', 4, 1003, 0]]));

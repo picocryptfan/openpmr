@@ -14,9 +14,14 @@
   const sectorOf = a => Math.floor((a - FLASH) / SECTOR);
 
 
-  // the unknown-board test image's text (firmware/rfpath/rfp_board.c; test row A9): installed by probe only, never sent
-  const UNKNOWN_MARK = 'PMR171 UNKNOWN BOARD TEST IMAGE';
-  const VUB_MARK = 'PMR171 VUHF BENCH TEST IMAGE';   // firmware/vubench/vubench.c: by probe on one bench only
+  // tools/test-images.txt, copied (the page ships without it): the test images, by probe only, never sent, and what the
+  // refusal says
+  const TEST_IMAGES = [
+    ['PMR171 CRASH TEST IMAGE', 'the crash test image: it stops at start-up on purpose'],
+    ['PMR171 UNKNOWN BOARD TEST IMAGE', 'the unknown-board test image: receive only on every radio, never a release'],
+    ['PMR171 VUHF BENCH TEST IMAGE', 'the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release'],
+    ['PMR171 DEV BIAS TEST IMAGE', 'the bias test image: it can raise the transmitter\'s bias on 10 and 17 m, for one bench only, never a release'],
+  ];
   function hasText(img, text) {
     const t = Array.from(text, c => c.charCodeAt(0));
     for (let i = img.indexOf(t[0]); i >= 0; i = img.indexOf(t[0], i + 1)) if (t.every((c, k) => img[i + k] === c)) return true;
@@ -31,7 +36,24 @@
     return b.subarray(nine).every(x => x === 0xFF) ? 'the firmware goes on past sector 9, and the radio gave sectors 10-11 as blank' : '';
   }
 
+  // A file cut short, as tools/image_sum.py says it: an image since 1.0-beta1-test.16 holds a record in its first sector
+  // ("OPMIMSUM", then its two pieces' start and end: firmware/imgsum/imgsum.h). '' for a whole one, and for an image
+  // with no record (older releases, the stock's), which holds nothing to go by.
+  function cutShort(img) {
+    const magic = Array.from('OPMIMSUM', c => c.charCodeAt(0));
+    for (let i = img.indexOf(magic[0]); i >= 0 && i < SECTOR && i + 24 <= img.length; i = img.indexOf(magic[0], i + 1)) {
+      if (!magic.every((c, k) => img[i + k] === c)) continue;
+      const dv = new DataView(img.buffer, img.byteOffset + i, 24), lo = dv.getUint32(8, true);
+      const end = Math.max(dv.getUint32(12, true), dv.getUint32(20, true));
+      if (lo !== APP_BASE || end > FLASH + 0x200000 || img.length >= end - APP_BASE) return '';
+      return 'the download is incomplete: the file has ' + img.length + ' of the ' + (end - APP_BASE) +
+        ' bytes of its firmware. Download it again';
+    }
+    return '';
+  }
+
   // ---- the image: tools/make-update.py's checks, ported ----
+  // end: the image's limit, the end of sector 11 unless given; stock mode gives its model's (stockimage.js stockEnd)
   function checkImage(bytes, end) {
     end = end || APP_END_11;
     const img = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
@@ -49,8 +71,9 @@
     while (used > 0 && padded[used - 1] === 0xFF) used--;
     const keep = Math.min(padded.length, Math.max(SECTOR, Math.ceil(used / SECTOR) * SECTOR));
     info.blankTail = padded.length - keep;
-    if (hasText(img, UNKNOWN_MARK)) errs.push('this is the unknown-board test image: receive only on every radio, never a release');
-    if (hasText(img, VUB_MARK)) errs.push('this is the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release');
+    for (const [text, what] of TEST_IMAGES) if (hasText(img, text)) errs.push('this is ' + what);
+    const cut = cutShort(img);
+    if (cut) errs.push(cut);
     if (!(sp > SP_LOW && sp < SP_HIGH)) errs.push('stack pointer ' + hex(sp) + ' outside ' + hex(SP_LOW) + '-' + hex(SP_HIGH));
     if (!(reset & 1)) errs.push('reset vector ' + hex(reset) + ' is not a Thumb address');
     else if (!((reset & ~1) >>> 0 >= APP_BASE && ((reset & ~1) >>> 0) < APP_BASE + Math.min(img.length, keep)))
@@ -152,6 +175,7 @@
       'Put a smaller release on it first (the release notes name it), start it once, then write this one.';
   // the updater refused the update that is waiting: the way on (serial-update.js stuck)
   const OTHER = 'To go on now, choose a smaller release or a backup under "Firmware to write", then press "Write".';
+  const ANOTHER = OTHER.replace('a smaller', 'another');   // its size isn't why
   // Before a USB stick: the stock updater erases and writes without a look, so the page asks. '' for an image in 1-9.
   function stickAsk(img) {
     return past9(img.length) ? 'This file covers the part of the flash where OpenPMR releases up to 1.0-beta1-test.13 keep the settings and ' +
@@ -182,7 +206,7 @@
     if (b.length !== APP_END - APP_BASE && b.length !== APP_END_11 - APP_BASE) return { bootable: false, why: 'not a whole copy of sectors 1-9 or 1-11' };
     if (afterFailedWrite) return { bootable: false, why: 'read after a write that didn\'t finish, so it holds part-written flash' };
     const c = checkImage(b);
-    if (c.ok && partOnly(b)) return { bootable: false, why: partOnly(b) };
+    if (partOnly(b) && (c.ok || c.errs.every(e => e === cutShort(b)))) return { bootable: false, why: partOnly(b) };
     if (c.ok) return { bootable: true, why: 'holds a startable image' };
     return { bootable: false, why: b.subarray(0, 8).every(x => x === 0xFF) ? 'the vector table is erased' :
       'the vector table is not a startable one (' + c.errs.join('; ') + ')' };
@@ -248,7 +272,7 @@
     return 'pmr171-backup-' + date.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z') + '.bin';
   }
 
-  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, checkFile, KEPT, OTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
+  const api = { FLASH, SECTOR, APP_BASE, APP_END, APP_END_11, past9, radioRefusal, notOurs, partOnly, cutShort, checkFile, KEPT, OTHER, ANOTHER, stickAsk, FLASH_WORD, SP_LOW, SP_HIGH, BOOT_MAX, hex, sectorOf, TEST_IMAGES, checkImage, MODELS, imageModels, modelCheck, storeStart, storeAsk,
     heldSectors, firstDiff, backupVerdict, planBackups, pruneBackups, memoryStore, openStore, backupName };
   root.PmrImage = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

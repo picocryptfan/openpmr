@@ -27,6 +27,7 @@ typedef struct { float f[AMLIN_N + 1u]; } amlin_map_t;   /* the drive, 1 the ste
 /* The map for a drive position (wattstab.h; over 25, the peak is held at 25's): 1 from the table, 0 the plain one. */
 int  amlin_map_build(amlin_map_t *m, wattstab_key_t key, float volts, float pos);
 void amlin_map_plain(amlin_map_t *m);
+void amlin_map_volts(amlin_map_t *m);    /* the volts as they are, for a path that undoes its own curve afterwards */
 
 typedef struct { float held[AMLIN_BLOCK], need, g; uint32_t up; } amlin_t;
 void amlin_start(amlin_t *s);  /* at each key-up */

@@ -39,7 +39,7 @@ struct scan {
     struct scan_cfg cfg;
     uint8_t  phase, stop, kind, on_prio, prio_set, restore, sq, edge;
     int8_t   dir;
-    scan_mem_fn mem; void *ctx; uint16_t count, idx;
+    scan_mem_fn mem; void *ctx; uint16_t first, count, idx;   /* idx: the place, first + idx the channel */
     uint32_t lo, hi, step; uint8_t band_mode;
     struct scan_target cur, prio, ret;
     uint16_t prio_mem;               /* review-251 F2: the priority channel's number, SCAN_NO_MEM none */
@@ -56,10 +56,11 @@ struct scan_out {
     uint8_t  phase, stop, on_prio;
 };
 
-/* Start a memory scan at the first usable channel at or after `from`.
+/* Start a memory scan of `count` channels from number `first` (0, or a built-in list's first address: world-scan), at the
+ * first usable one at or after number `from`. `fn` gets, and out.mem gives, the channel's number, first included.
  * Returns 0, or -1 (and stays idle, stop = EMPTY) when no channel is usable. */
 int scan_start_memory(struct scan *s, const struct scan_cfg *c, scan_mem_fn fn, void *ctx,
-                      uint16_t count, uint16_t from, uint32_t now_ms);
+                      uint16_t first, uint16_t count, uint16_t from, uint32_t now_ms);
 /* Start a band scan over lo..hi in `step`, at `from_hz` put on the step grid.
  * Returns 0, or -1 for an empty band or a zero step. */
 int scan_start_band(struct scan *s, const struct scan_cfg *c, uint32_t lo, uint32_t hi,

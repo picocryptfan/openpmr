@@ -109,6 +109,16 @@ int main(void)
               && fu_notice_poll(&n, &nok, 0xFFFFF000u + FU_NOTICE_MS, &w) == FU_K_GO, "across the tick's wrap");
         CHECK(fu_request(&n, &nok, 600, &w) == FU_OK && !n.notice && fu_notice_poll(&n, &nok, 600 + FU_NOTICE_MS, &w) == FU_K_NONE && n.up, "the question is no notice");
         CHECK(fu_key(&n, 1, &nok, &w) == FU_K_GO, "the question's key still goes");
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++)
+            CHECK(strlen(fu_stock_lines[i]) <= 35 && (i >= FU_STOCK_GO_LINES || strlen(fu_stock_go_lines[i]) <= 35), "back to the stock: a line fits");
+        CHECK(strstr(fu_stock_lines[1], "erases") && strstr(fu_stock_lines[1], "channels") && strstr(fu_stock_lines[2], "settings")
+              && strstr(fu_stock_lines[2], "keys"), "back to the stock: the question says what goes");
+        CHECK(strstr(fu_stock_keep_lines[1], "channels, settings") && strstr(fu_stock_keep_lines[2], "keys stay"), "back to the stock: or what stays");
+        CHECK(strstr(fu_stock_file_lines[1], "erases") && strstr(fu_stock_file_lines[1], "settings") && strstr(fu_stock_file_lines[2], "keys")
+              && strstr(fu_stock_file_lines[2], "channels stay"), "back to the stock: or what a file past sector 9 takes from the older layout");
+        CHECK(strstr(fu_stock_lines[3], "version it had before") && strstr(fu_stock_keep_lines[3], "version it had before")
+              && strstr(fu_stock_file_lines[3], "version it had before"), "back to the stock: and which version to take");
+        for (unsigned i = 0; i < FU_STOCK_LINES; i++) CHECK(strlen(fu_stock_keep_lines[i]) <= 35 && strlen(fu_stock_file_lines[i]) <= 35, "back to the stock: a line fits");
     }
     printf("test_fwupdate: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

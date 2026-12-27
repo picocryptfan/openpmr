@@ -110,9 +110,10 @@ const char *mv_fmt_width(uint32_t hz, char *out);
 /* The step label as the mockup's STEPN: "1 Hz" to "100 kHz", "1 MHz"; out holds 16 */
 const char *mv_fmt_step(uint32_t hz, char *out);
 /* rx-sound: the settings store holds a record of ours when it is the flash store, the
- * entry count read (status 0) and is 1 to first_unused; else every setting loads its default.
+ * entry count read (status 0) and is 1 to `most`, the most a store can hold (NB_OF_VAR), not this version's own: a later
+ * version's store keeps its settings here (world-lows). Else every setting loads its default.
  * int, not bool: UHSDR's bool is its own int typedef, and stdbool.h here would redefine it */
-int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused);
+int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t most);
 /* "S7", "S9+20" from dBm, as the mockup's sLabel; out holds 8. */
 const char *mv_s_label(int dbm, char *out);
 /* dead-settings: what the S label shows, from the meter choice (0 S units, 1 dBm, 2 volts) and Signal

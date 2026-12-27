@@ -39,9 +39,28 @@
 /* The meter on V/UHF, 0: not known.  coupling: the SWR coupling factor, 100 is x1.  counts_w: the forward detector's
  * counts a watt over its rest, a straight line. */
 #define VUB_REST_COUNT 60.0f   /* the detector's rest: 56-64 on the stock */
-/* iq_max: the most the I/Q factor may be on the IF path, in ten-thousandths (vubench.c says why). */
-typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; uint8_t ch1_rest; uint16_t iq_max; } vub_band_t;
+/* iq_max: the most the I/Q factor may be on the IF path, in ten-thousandths (vubench.c says why).  iq_run: the most while a
+ * run word is set (vub_more_t), 0: this band takes none. */
+typedef struct { uint32_t lo_hz, hi_hz; uint8_t coupling; uint16_t counts_w; uint16_t first_ms; uint8_t ch1_rest; uint16_t iq_max, iq_run; } vub_band_t;
 typedef struct { uint8_t model, variant; vub_band_t band[VUB_BANDS]; } vub_row_t;
+
+/* vu-pra: the stock's keyed V/UHF DAC1 values on one unit, model and variant keyed (docs/reports/vuhf-stock-readings.md:
+ * stock V3.7.2, NFM, 19 Dec 2026).  dac: channel 1, channel 2 as DHR8, the read DOR >> 4.  setting: the stock's power
+ * setting as reported, ANY where the read was the same at every setting.  Its unit's EEPROM inputs were not read with it. */
+typedef enum { TXSW_VU_SET_ANY, TXSW_VU_SET_LOW, TXSW_VU_SET_HIGH } txsw_vu_set_t;
+/* fix-333: range: the stock's range (ts+0x128) the read's setting implies, TXSW_VU_RANGE_ANY where the read was the same
+ * in both.  Inferred, not read (vu-pra.md): "low" range 1, "high" range 0; the confirm step reads it. */
+#define TXSW_VU_RANGE_ANY 0xffu
+typedef struct {
+    uint8_t model, variant, band_index, setting, range;
+    uint8_t dac[2];
+} txsw_vu_ref_t;
+/* The reference for the model, variant, band index and setting; NULL when none was read */
+const txsw_vu_ref_t *txsw_vu_ref(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t setting);
+/* A check block (txsw_cal_check_fill) against that reference: 1 both channels equal at the reference's range, 0 not
+ * (a check block at another range never matches), -1 nothing computed or no reference.  Only meaningful when the check
+ * block and the reference come from the same unit. */
+int txsw_vu_ref_match(const txsw_cal_check_t *k, uint8_t model, uint8_t variant, uint8_t setting);
 
 /* The row's band at hz, VUB_EDGE_HZ inside its ends; NULL: another model, variant or frequency.  Variant: the stock's
  * A (1-3).  Both radios with readings are 2 (tools/watts/keyups-20dec.txt); "variant 1" in the 22 Dec check of #333
@@ -103,7 +122,8 @@ typedef struct { uint32_t path, iq; } vub_if_t;
 #define VUB_BIAS_STOCK 0xffu
 #define VUB_IQ_ONE     10000u    /* the factor 1.0 */
 #define VUB_IF_OFF     { VUB_WORD(VUB_BIAS_STOCK << 8 | VUB_PATH_BK), VUB_WORD(0u) }
-typedef struct { uint8_t path, bias; uint16_t iq; uint8_t gain; } vub_ifset_t;     /* gain: the byte, for the IF path's 0x36 */
+typedef struct { uint8_t path, bias; uint16_t iq; uint8_t gain, run; uint16_t iq2; } vub_ifset_t;     /* gain: the byte, for the IF path's 0x36; run, iq2: vub_more_t's */
+#define VUB_IFSET_REST { VUB_PATH_BK, VUB_BIAS_STOCK, 0u, VUB_GAIN_OWN, 0u, 0u }
 /* The words on band b with the bytes pa_level and gain: 1 the IF path, 0 the BK4819's own FM, -1 refuse the key-up (*s then
  * has the least of each) */
 int     vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s);
@@ -115,7 +135,45 @@ int32_t vub_step36(int32_t own, const vub_ifset_t *s);
  * 146 MHz it can be many times 1.  A balance that is not a number: 0 */
 float   vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q[2], const float phase[2]);
 /* Word 53 of pmr171_txlast: path, bias << 8, iq << 16 as the key-up used them (VUB_UNUSED: not used in it) */
-#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu, VUB_UNUSED }
+#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu, VUB_UNUSED, VUB_UNUSED, 0xeeeeu }
+
+/* vu-bench-9: two words more, written and checked as the two above, both 0 at every start; 2 m by the IF path alone (path 1).
+ * run, a sum of:
+ *   RULE   firmware/txcarrier's drive rule sets the factor, from the radio's own watts.  iq must be 0, gain and bias at rest.
+ *   LONG   the key-up may last VUB_KEY_MS, not VUB_FIRST_MS.
+ *   STEPS  power steps 1 to 25; without it step 1 alone, as before.  Only with RULE.
+ *   MODES  on VUB_MODES_HZ alone: FM with the computer's sound or a packet, USB, AM, CW, RTTY and PSK31.  Only with RULE.
+ *   PLAIN  the amplifier's curve isn't undone.  Only with MODES, and only USB then.
+ * iq2: the factor's number from VUB_STEP_MS into the key-up, in place of iq; 0: no step.  Only with LONG and an iq, without RULE.
+ * With any of them iq and iq2 are iq_run at most, the highest number read on the band.  Anything else refuses the key-up. */
+typedef struct { uint32_t run, iq2; } vub_more_t;
+#define VUB_RUN_RULE  0x01u
+#define VUB_RUN_LONG  0x02u
+#define VUB_RUN_STEPS 0x04u
+#define VUB_RUN_MODES 0x08u
+#define VUB_RUN_PLAIN 0x10u
+#define VUB_RUN_ALL   0x1Fu
+#define VUB_MORE_OFF  { VUB_WORD(0u), VUB_WORD(0u) }
+#define VUB_MODES_HZ  146520000u
+#define VUB_STEP_MS   1000u
+/* The two words over s, which vub_if_set has filled: 0 taken into s, -1 refuse the key-up (*s then has the least of each) */
+int      vub_run_set(const vub_band_t *b, const vub_more_t *m, vub_ifset_t *s);
+uint32_t vub_run_ms(uint32_t ms, uint8_t run);                       /* the cut, ms being vub_key_ms's */
+uint8_t  vub_run_step(uint8_t run, int known, uint8_t step);         /* vub_step, or the step itself with STEPS */
+typedef enum { VUB_M_OTHER, VUB_M_FM, VUB_M_USB, VUB_M_AM, VUB_M_CW, VUB_M_RTTY, VUB_M_PSK } vub_mode_t;
+int      vub_mode_ok(uint8_t run, uint32_t hz, vub_mode_t mode);     /* 1: MODES opens it at hz */
+/* The rule's factor under iq_run and lowered by the I/Q balance, as vub_iq; not a number: 0 */
+float    vub_rule_factor(const vub_band_t *b, float f, const float i[2], const float q[2], const float phase[2]);
+/* With RULE, the last thing on the samples to the DAC: no sample over VUB_LAST_AMP of iq_run's factor, one that is not a number
+ * 0, and all 0 once cut.  full: the sample at factor 1, peak 1.  0.875 is FM's peak (TXC_VUF_AMP_FM): what iq_run was read at */
+#define VUB_LAST_AMP (0.875f * 1.05f)
+void     vub_last(const vub_band_t *b, float *i, float *q, unsigned n, float full, int cut);
+/* Forward and reflected as read, one pair each 10 ms of the last V/UHF key-up; forward low 16, reflected high 16, 0: none read then */
+#define VUB_REC_N  300u
+#define VUB_REC_MS 10u
+typedef struct { uint32_t hz, step_ms, pair[VUB_REC_N]; } vub_rec_t;     /* step_ms: when iq2 was taken, 0: it wasn't */
+void     vub_rec_start(volatile vub_rec_t *r, uint32_t hz);
+void     vub_rec_put(volatile vub_rec_t *r, uint32_t ms, uint16_t fwd, uint16_t rev);
 
 /* An unkey the BK4819 did not hear: how long the main loop tries again, then what the screen says until a restart */
 #define VUB_LEFT_MS 2000u

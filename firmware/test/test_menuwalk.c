@@ -279,7 +279,7 @@ static void test_audio_items(void)
         snprintf(want, sizeof want, "case %s:", tx_gone[i]);
         CHECK((strstr(mn, want) != NULL) == (i == 0));
     }
-    CHECK(strstr(tb, "{ 437, 2, ST_NUM") && strstr(tb, "{ 652, 2, ST_NUM") && strstr(tb, "{ 655, 2, ST_NUM") && strstr(tb, "{ 506, 2, ST_ONOFF"));
+    CHECK(strstr(tb, "{ 437, 2, ST_LIST") && strstr(tb, "{ 652, 2, ST_NUM") && strstr(tb, "{ 655, 2, ST_NUM") && strstr(tb, "{ 506, 2, ST_ONOFF"));
     /* settings-move-7 review finding 1: the CW threshold (to 50000) is saved unsigned, or a value over 32767
      * comes back as 32000 at the next boot */
     CHECK(strstr(cf, "{ ConfigEntry_UInt32_16, EEPROM_CW_DECODER_THRESH,") != NULL);
@@ -403,7 +403,7 @@ static void test_table(void)
     CHECK(mw_row_text(ST_R_FT8_STATION, false, 17) == MW_ERR_BAD);
 }
 
-static void t_action(void)   /* link-fix: Import channels and Load channel sets from a link, asked twice */
+static void t_action(void)   /* link-fix: Import channels and Clear channel sets from a link, asked twice */
 {
     struct mw_arm a = { 0, 0, 0, 0 };
     const unsigned I = ST_R_CHAN_IMPORT, S = ST_R_CHAN_SETS;
@@ -422,7 +422,7 @@ static void t_action(void)   /* link-fix: Import channels and Load channel sets 
     CHECK(mw_action_step(&a, I, 0, 1, false, 50005) == MW_ACT_ASK);
     CHECK(mw_action_step(&a, ST_R_SWR, 0, 1, false, 50006) == MW_ERR_BAD && !a.on);   /* not an action a link runs */
     CHECK(mw_action_step(&a, I, 0, 1, false, 50007) == MW_ACT_ASK && a.row == I && a.port == 0 && a.at_ms == 50007);
-    CHECK(strlen(mw_action_text(I)) <= 32 && strstr(mw_action_text(I), "every channel") && strlen(mw_action_text(S)) <= 32 && !*mw_action_text(ST_R_SWR));
+    CHECK(strlen(mw_action_text(I)) <= 32 && strstr(mw_action_text(I), "every channel") && !*mw_action_text(S) && !*mw_action_text(ST_R_SWR));
     /* #66 round 7 (Aram's review of 8008eb39, point 2): Save point runs from a link on the first +1, refused in TX */
     const unsigned P = ST_R_PT_SAVE;
     CHECK(mw_action_step(&a, P, 0, 1, false, 60000) == MW_ACT_RUN && !a.on);
@@ -473,7 +473,7 @@ static void test_usb_line_gain_src(void)
 {
     static char cd[262144], gl[524288];
     if (read_src("../uhsdr/mchf-eclipse/drivers/audio/codec/codec.c", cd, sizeof cd))
-        CHECK(strstr(cd, "else if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ)")
+        CHECK(strstr(cd, "else if (TX_SOURCE_NOW != TX_AUDIO_DIG && TX_SOURCE_NOW != TX_AUDIO_DIGIQ)")
               && strstr(cd, "!= TX_AUDIO_DIG ||") == NULL);
     if (read_src("../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_uiapps_glue.c", gl, sizeof gl)) {
         const char *t = strstr(gl, "\nvoid st_row_text("), *te = t ? strstr(t, "\n}\n") : NULL;

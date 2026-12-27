@@ -45,7 +45,12 @@ static uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return step_cap; 
 static int Pmr171EepromCal_LoopFit(void) { return 0; }
 static uint8_t RadioManagement_PowerStep(void) { return RadioManagement_PowerStepSet(); }
 static bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
-int Pmr171Aprs_Sound(void) { return 0; }
+extern volatile uint8_t pmr171_own_src;
+static int aprs_sound;               /* a packet going out */
+static unsigned amlin_n;
+static void Pmr171AmLin_Power(void) { amlin_n++; }
+#define __DMB() ((void)0)
+int Pmr171Aprs_Sound(void) { return aprs_sound; }
 int Pmr171Keyer_Sound(void) { return 0; }
 int32_t AudioDriver_GetTranslateFreq(void) { return 0; }
 void FreqShift(float *i, float *q, size_t n, int32_t s) { (void)i; (void)q; (void)n; (void)s; }

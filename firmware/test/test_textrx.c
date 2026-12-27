@@ -333,9 +333,76 @@ static void beside(const char *a, const char *a2, double gap, double fa, const c
     for (size_t i = from; i < n; i++) all[i] += (float)by * sig[i - from];
     memcpy(sig, all, n * sizeof sig[0]); add_noise(n, snr); pskrx_init(&dec.psk, 1000, cb, NULL); run(D_PSK, n);
 }
+/* band sound that is no station: what each decoder prints of 120 s of it. 0 a steady carrier on each tone, 1 on one, 2 FT8-like
+ * signals (8 tones, 6.25 Hz and 0.16 s each, 12.6 s of every 15), 3 crashes, 4 one slow keyed carrier, 5 the two tones taking turns
+ * with no bit's timing, 6 FT8-like signals and crashes */
+static const char *const BAND[7] = { "two carriers", "one carrier", "FT8-like signals", "crashes", "a keyed carrier", "two tones in turns", "FT8-like signals and crashes" };
+static unsigned band(int kind, int what, uint32_t seed)
+{
+    const size_t n = 120 * 12000; memset(sig, 0, n * sizeof sig[0]); rs = 3000u + 77u * seed;
+    const double f0 = kind == D_RTTY ? 915 : 1000, f1 = kind == D_RTTY ? 1085 : 1031;
+    if (what <= 1) for (size_t i = 0; i < n; i++) sig[i] = (float)(sin(6.283185307 * f0 / FS * (double)i) + (what ? 0 : 0.9 * sin(6.283185307 * f1 / FS * (double)i)));
+    if (what == 2 || what == 6) for (int k = 0; k < 12; k++) {
+        const double f = 850 + 270 * urand(), by = pow(10, -urand()); double ph = 0;
+        for (int slot = 0; slot < 8; slot++) for (int y = 0; y < 79; y++) {
+            const double w = 6.283185307 * (f + 6.25 * floor(8 * urand())) / FS; const size_t p = (size_t)((slot * 15 + 0.5 + 0.16 * y) * FS);
+            for (size_t i = 0; i < 1920; i++) { sig[p + i] += (float)(by * sin(ph)); ph += w; }
+        }
+    }
+    if (what == 3 || what == 6) for (int k = 0; k < 600; k++) {
+        const size_t p = (size_t)(urand() * (double)(n - 3000)); const double by = 30 * urand(), len = 60 + 600 * urand();
+        for (size_t i = 0; i < 3000; i++) sig[p + i] += (float)(by * exp(-(double)i / len) * gauss());
+    }
+    if (what == 4 || what == 5) { double ph = 0; bool on = false; size_t next = 0;
+        for (size_t i = 0; i < n; i++) { if (i >= next) { on = !on; next = i + (size_t)((0.02 + 0.25 * urand()) * FS); } sig[i] = what == 4 && !on ? 0.0f : (float)sin(ph); ph += 6.283185307 * (what == 5 && on ? f1 : f0) / FS; } }
+    add_noise(n, 10);
+    const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true };
+    if (kind == D_RTTY) rttyrx_init(&dec.rt, &c, cb, NULL); else if (kind == D_PSK) pskrx_init(&dec.psk, 1000, cb, NULL); else cwrx_init(&dec.cw, 1000, 25, cb, NULL);
+    run(kind, n); return (unsigned)ngot;
+}
+static void bands(void)
+{
+    for (int w = 0; w < 7; w++) {
+        unsigned r = 0, p = 0; for (uint32_t k = 0; k < 4; k++) { r += band(D_RTTY, w, k); p += band(D_PSK, w, k); }
+        printf("8 minutes of %s: RTTY prints %u characters, PSK31 %u\n", BAND[w], r, p);
+        CHECK(r <= (w == 5 ? 472u : 8u), "RTTY printed %u characters of %s", r, BAND[w]);   /* two tones in turns are nearly RTTY: fldigi's 59 a minute; 1087 without the check */
+    }
+}
+/* the first characters of a call are all printed: those lost at its start, and how long after its first character is over the first is out; a mean of 16 */
+static double begin(double baud, double shift, double snr, double *late)
+{
+    static const char T[] = "CQ TEST DE W1AW W1AW K"; double lost = 0; *late = 0;
+    for (uint32_t k = 0; k < 16; k++) {
+        rs = 4000u + 91u * k; size_t n = gen_rtty(T, baud, shift, false, true); const size_t lead = 48000 + (size_t)(6000 * urand());
+        memmove(sig + lead, sig, n * sizeof sig[0]); memset(sig, 0, lead * sizeof sig[0]); n += lead; memset(sig + n, 0, 24000 * sizeof sig[0]); n += 24000; add_noise(n, snr);
+        const struct rttyrx_cfg c = { (float)baud, (float)shift, 915, false, true };
+        rttyrx_init(&dec.rt, &c, cb, NULL); ngot = 0; got[0] = 0; size_t at = n;
+        for (size_t i = 0; i + 32 <= n; i += 32) { rttyrx_feed(&dec.rt, sig + i, 32); if (ngot && at == n) at = i; }
+        const char *q = NULL; unsigned miss = 0;
+        for (; miss < 8 && !(q = strstr(got, (char[4]){ T[miss], T[miss + 1], T[miss + 2], 0 })); miss++) ;
+        lost += miss / 16.0; *late += ((double)at - (double)lead - 6000 - 15 * FS / baud) / FS / 16;
+    }
+    return lost;
+}
+static void begins(void)
+{
+    static const char *const O[4] = { "K", "TU", "73", "R 599" };           /* an over of one letter or two, and nothing after it, is printed too */
+    for (int s = 0; s < 2; s++) for (int o = 0; o < 4; o++) { int ok = 0; for (uint32_t k = 0; k < 20; k++) {
+        rs = 9000u + 77u * k; size_t n = gen_rtty(O[o], 45.45, 170, false, true) - (size_t)(22.6 * FS / 45.45); const size_t le = 60000 + (size_t)(9000 * urand());
+        memmove(sig + le, sig, n * sizeof sig[0]); memset(sig, 0, le * sizeof sig[0]); n += le; memset(sig + n, 0, 48000 * sizeof sig[0]); n += 48000; add_noise(n, s ? 0 : 15);
+        const struct rttyrx_cfg c = { 45.45f, 170, 915, false, true }; rttyrx_init(&dec.rt, &c, cb, NULL); run(D_RTTY, n); ok += strstr(got, O[o]) != NULL; }
+        CHECK(ok >= 19, "RTTY: \"%s\" alone printed %d times of 20", O[o], ok); }
+    for (int b = 0; b < 2; b++) for (int s = 0; s < 4; s++) {
+        static const double lv[4] = { 20, 0, -5, -8 }, most[4] = { 0, 0, 0.3, 2.3 }; double late; const double x = begin(b ? 50 : 45.45, b ? 450 : 170, lv[s], &late);
+        printf("RTTY %s, %+.0f dB: %.2f characters lost at the start of a call, the first out after %.2f s\n", b ? "50/450" : "45/170", lv[s], x, late);
+        CHECK(x <= most[s], "RTTY: %.2f characters lost at the start at %+.0f dB", x, lv[s]);
+    }
+}
 int main(void)
 {
     if (getenv("TEXTRX_STOPS")) { rtty_stops(); return fails != 0; }
+    if (getenv("TEXTRX_BAND")) { bands(); begins(); return fails != 0; }
+    bands(); begins();
     static const char CQ[] = "CQ CQ DE VE1XYZ VE1XYZ K";
     static const char PAR[] = "PARIS PARIS 73";
     printf("SNR dB in 2500 Hz:   +10    +5     0    -5   -10   -15\n");

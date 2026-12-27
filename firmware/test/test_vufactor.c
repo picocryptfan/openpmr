@@ -22,6 +22,9 @@ static uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *other)
         *other = 0;
     return hz >= 144000000u && hz <= 148000000u ? 12u : hz >= 420000000u && hz <= 450000000u ? 13u : 0u;
 }
+/* vu-2m-drive: the drive rule's own factor on a band by the IF path (test_txc_glue has the rule); made up here */
+static int own_ret; static float own_f;
+static int Pmr171TxCarrier_VuFactor(uint32_t hz, float *pf) { if (hz < 144000000u || hz > 148000000u) return 0; if (own_ret > 0) *pf = own_f; return own_ret; }
 #include VUFACTOR
 
 int main(void)
@@ -59,6 +62,18 @@ int main(void)
     CHECK(Pmr171EepromCal_VuFactor(146520000u, 1u, NULL) == -1);
     pmr171_txcal.ok = 1;
     CHECK(Pmr171EepromCal_VuFactor(100000000u, 1u, NULL) == 0 && Pmr171EepromCal_VuFactor(14200000u, 1u, NULL) == 0);
+    /* vu-2m-drive: 2 m by the IF path: the rule's factor in every mode; its row waiting on the bench: no drive.  70 cm as before */
+    for (unsigned m = 0; m < 6u; m++) {
+        ts.dmod_mode = (uint8_t)m, own_ret = 1, own_f = 0.125f, f = -1;
+        CHECK(Pmr171EepromCal_VuFactor(146520000u, 25u, &f) == 1 && f == 0.125f && Pmr171EepromCal_VuFactor(146520000u, 0u, NULL) == 1);
+        own_ret = -1, f = -1;
+        CHECK(Pmr171EepromCal_VuFactor(146520000u, 25u, &f) == -1 && f == -1.0f);
+        CHECK(Pmr171EepromCal_VuFactor(446000000u, 25u, NULL) == (m == DEMOD_FM ? 1 : -1));
+    }
+    ts.dmod_mode = DEMOD_FM, own_ret = 1, pmr171_txcal.ok = 0;
+    CHECK(Pmr171EepromCal_VuFactor(146520000u, 1u, &f) == -1);
+    pmr171_txcal.ok = 1, board_known = 0;
+    CHECK(Pmr171EepromCal_VuFactor(146520000u, 1u, &f) == -1);
     printf("vufactor: %s\n", fails ? "FAILED" : "ok");
     return fails != 0;
 }

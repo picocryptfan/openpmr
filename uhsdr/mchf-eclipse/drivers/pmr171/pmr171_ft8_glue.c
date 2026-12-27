@@ -37,6 +37,8 @@
 #include "pmr171_dec_glue.h"
 #include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
+#include "pmr171_hell_glue.h"
+#include "pmr171_wsprtx_glue.h"
 #include "pmr171_wspr_glue.h"   /* after UHSDR's headers: its <stdbool.h> would change their bool */
 
 #define FT8_SLICE   (2u * 400000u)   /* decode steps (fx_dec.c) go on this long a pass, CPU cycles: 2 ms at 400 MHz, then the one under way ends */
@@ -90,6 +92,8 @@ static uint32_t list_gen;   /* lists done: the FT8 screen redraws on a new one *
 static bool rtc_ok, link_ok, rtc_seen;
 static int64_t rtc_off, link_off;
 static uint32_t rtc_tr;
+static uint32_t link_at, gps_at;        /* the ticks of the last time each set */
+static bool gps_was;
 static uint8_t rtc_edges;
 static struct fx_clock clk;
 _Static_assert(FX_CLOCK_GPS == (int)OPROTO_FT8_CLOCK_GPS && FX_CLOCK_LINK == (int)OPROTO_FT8_CLOCK_LINK, "the clock ids");
@@ -160,9 +164,11 @@ static uint8_t clock_src(int64_t *off)
     static int64_t last;
     const uint32_t now = tick_now();                /* first: it moves the offsets read below */
     uint32_t g_utc, g_at;
-    struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off };
+    struct fx_clock_in in = { .link_ok = link_ok, .rtc_ok = rtc_ok, .link_off = link_off, .rtc_off = rtc_off, .hold = Pmr171WsprTx_Sending() };
     if (Pmr171Gps_ClockSync(&g_utc, &g_at)) {
         in.gps_ok = 1;
+        gps_was = true;
+        gps_at = now;
         in.gps_off = (int64_t)g_utc + (int32_t)(now - g_at) - (int64_t)now;   /* its tick may be from before the wrap */
     }
     const uint8_t src = fx_clock_pick(&clk, &in, now, off);
@@ -178,6 +184,34 @@ void Pmr171Ft8_SetUtc(uint32_t utc_ms_of_day)
 {
     link_off = (int64_t)utc_ms_of_day - (int64_t)tick_now();
     link_ok = true;
+    link_at = tick_last;
+}
+
+int64_t Pmr171Ft8_Utc(void)
+{
+    int64_t off;
+    (void)clock_src(&off);
+    return (int64_t)tick_last + off;
+}
+
+/* wspr-send-2: 1 while GPS has the time and the app's is over 1 s from it: one of them is wrong, and nothing says which */
+int Pmr171Ft8_ClocksPart(void)
+{
+    uint32_t g_utc, g_at;
+    const uint32_t now = tick_now();
+    if (!link_ok || !Pmr171Gps_ClockSync(&g_utc, &g_at)) return 0;
+    int64_t d = (link_off - ((int64_t)g_utc + (int32_t)(now - g_at) - (int64_t)now)) % (int64_t)FX_CLOCK_DAY_MS;
+    if (d > (int64_t)FX_CLOCK_DAY_MS / 2) d -= FX_CLOCK_DAY_MS;
+    if (d < -(int64_t)FX_CLOCK_DAY_MS / 2) d += FX_CLOCK_DAY_MS;
+    return d > 1000 || d < -1000;
+}
+/* set by the app or GPS in the last hours: the app's time is the one in use once it has set one (fx_clock_pick), and with
+ * GPS there it is good while the two agree */
+int Pmr171Ft8_ClockGood(void)
+{
+    const uint32_t now = HAL_GetTick();
+    if (Pmr171Ft8_ClocksPart()) return 0;
+    return (link_ok && now - link_at < FT8_CLOCK_KEEP_MS) || (gps_was && now - gps_at < FT8_CLOCK_KEEP_MS);
 }
 
 uint8_t Pmr171Ft8_State(uint8_t *clock, uint32_t *utc_ms_of_day, uint32_t *slice_cycles)
@@ -245,8 +279,9 @@ int Pmr171Ft8_SetStation(const uint8_t *t, uint16_t n)
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): the TX dial plus XIT, as the key-up */
 static int vu_mode_no(void)
 {
-    if (!Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode)) return 0;
-    Pmr171TxRefuse_Note(TXR_VU_MODE);
+    const int no = Pmr171TxSwitch_VuModeRefused(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode);
+    if (!no) return 0;
+    Pmr171TxRefuse_Note(txr_from_txp((txp_result_t)no));   /* vu-2m-fix: 76 on 2 m */
     return 1;
 }
 
@@ -254,7 +289,7 @@ int Pmr171Ft8_Send(int port, uint8_t action, uint8_t parity, uint16_t hz, const 
 {
     if (action == OPROTO_FT8_STOP) { fx_run_stop(&RUN, FXR_S_LINK); return 0; }
     if (action == OPROTO_FT8_TEXT && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on */
-    if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB) || ts.tx_audio_source != TX_AUDIO_DIG)
+    if (!E || !open_mode || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB))
         return OPE_TX_REFUSED;   /* sideband-free: either sideband */
     if (vu_mode_no()) return OPE_TX_REFUSED;   /* fix-333-9: V/UHF keys FM only (70) */
     char text[FX_TEXT_LEN];
@@ -314,29 +349,38 @@ int Pmr171Ft8_TxMsg(struct oproto_msg *m)
     return true;
 }
 
-/* the audio interrupt, TX from USB audio: while a send is keyed it replaces the samples (true) */
+/* the audio interrupt, TX from USB audio: while a send is keyed it replaces the samples (true), and tx_processor.c
+ * gives them one gain, whatever the TX compressor is (own-gain) */
 int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 {
     const uint8_t js = Pmr171Js8_TxAudio();         /* a JS8 send (pmr171_js8_glue.c): 1 silence, 2 its samples */
     /* an SSTV send (pmr171_dec_glue.c), the same; the arena keeps one. TUNE leaves an armed one as it is: no render,
-     * no key-up counted, the tune tone goes out */
-    const uint8_t sv = ts.tune ? 0u : Pmr171Sstv_TxAudio();
+     * no key-up counted, the tune tone goes out. So does any key-up that isn't the picture's: a KEYER clip's, or one it was
+     * armed in. It waits for the next */
+    const uint8_t sv = ts.tune || pmr171_own_src != TX_SOURCE_PICTURE ? 0u : Pmr171Sstv_TxAudio();
     const uint8_t ov = ts.tune ? 0u : Pmr171Olivia_TxAudio();   /* an Olivia send (pmr171_olivia_glue.c), the same */
-    if (!tx_audio && !js && !sv && !ov) return false;
+    const uint8_t wv = ts.tune ? 0u : Pmr171WsprTx_Audio();   /* a WSPR beacon (pmr171_wspr_glue.c), the same */
+    const uint8_t hv = ts.tune ? 0u : Pmr171Hell_TxAudio();   /* a Feld Hell send (pmr171_hell_glue.c), the same */
+    if (!tx_audio && !js && !sv && !ov && !wv && !hv) {
+        /* own-source: the send has ended and another source (CAT, the link, VOX) holds its key-up. The microphone and the
+         * line in were never opened in it, so silence to its end; the computer's sound only when it is the user's choice */
+        if (pmr171_own_src && TX_SOURCE_SET != TX_AUDIO_DIG) memset(a, 0, n * sizeof *a);
+        return false;
+    }
     struct fx_tx *const t = tx_buf;
     uint16_t i = 0;
-    /* dig-send: silence on USB I/Q (the source changed, the main loop has yet to stop the send): it takes no audio */
-    if (ts.txrx_mode == TRX_MODE_TX && ts.tx_audio_source == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
+    /* dig-send: silence on the computer's I/Q (a key-up that isn't the send's): it takes no audio */
+    if (ts.txrx_mode == TRX_MODE_TX && TX_SOURCE_NOW == TX_AUDIO_DIG && (sv ? sv == 2u : ov ? ov == 2u : hv ? hv == 2u : wv ? wv == 2u : js ? js == 2u : tx_audio == 2u && t && !tx_done)) {
         float f[32];
         while (i < n) {
             const uint32_t k = n - i < 32u ? n - i : 32u;
-            const uint32_t got = sv ? Pmr171Sstv_TxFill(f, k) : ov ? Pmr171Olivia_TxFill(f, k) : js ? Pmr171Js8_TxFill(f, k) : fx_tx_fill(t, f, k);
+            const uint32_t got = sv ? Pmr171Sstv_TxFill(f, k) : ov ? Pmr171Olivia_TxFill(f, k) : hv ? Pmr171Hell_TxFill(f, k) : wv ? Pmr171WsprTx_Fill(f, k) : js ? Pmr171Js8_TxFill(f, k) : fx_tx_fill(t, f, k);
             for (uint32_t j = 0; j < got; j++) {
                 const float v = f[j] * FT8_TX_LEVEL;
                 a[i + j].l = a[i + j].r = (__typeof__(a->l))v;
             }
             i += (uint16_t)got;
-            if (got < k) { if (!js && !sv && !ov) tx_done = 1; break; }
+            if (got < k) { if (!js && !sv && !ov && !hv && !wv) tx_done = 1; break; }
         }
     }
     for (; i < n; i++) a[i].l = a[i].r = 0;
@@ -344,10 +388,11 @@ int Pmr171Ft8_TxAudio(AudioSample_t *a, uint16_t n)
 }
 
 int Pmr171Keyer_Holding(void);   /* pmr171_keyer_glue.c */
-/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip */
+int Pmr171Keyer_Sound(void);
+/* another source holds TX or asks for it: CAT, the link's PTT, VOX, tune (its own audio goes out), a voice keyer clip, a Feld Hell send */
 static bool other_holds(void)
 {
-    return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding();
+    return CatDriver_CatPttActive() || Pmr171Oproto_PttActive() || Pmr171Vox_Holding() || ts.tune || Pmr171Keyer_Holding() || Pmr171Hell_Keyed();
 }
 
 /* TX or a key-up not ours: a panel key or the PTT (either stops a send), or another source */
@@ -355,12 +400,36 @@ static bool other_tx(void)
 {
     return Pmr171Keys_Physical() != 0u || Pmr171PttStop_Taken() || other_holds();
 }
-_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE; }
+_Bool Pmr171Ft8_Sending(void) { return RUN.run != FXR_IDLE || Pmr171WsprTx_Keyed(); }   /* a WSPR beacon too; while it only waits, up to 20 min, PTT sends at once and turns it off */
+
+void Pmr171Ft8_TxHz(uint16_t *from_hz, uint16_t *to_hz)
+{
+    const bool own = RUN.run != FXR_IDLE;       /* else a WSPR beacon: its window */
+    *from_hz = own ? RUN.hz : 1400u;
+    *to_hz = own ? (uint16_t)(RUN.hz + 100u) : 1600u;   /* FT4's four tones: 63 Hz */
+}
 
 /* a send keyed, from its key-up until its unkey: the PTT handler holds TX on, as for VOX */
 bool Pmr171Ft8_Holding(void)
 {
-    return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed();
+    return fx_run_keyed(&RUN) || Pmr171Js8_Keyed() || Pmr171Olivia_Keyed() || Pmr171Hell_Keyed() || Pmr171WsprTx_Keyed();
+}
+
+/* own-source: a send stopped after it asked for TX leaves its request up until its next tick, which unkeys. A key-up made
+ * of that request is still the send's: silence, never the microphone. One that the PTT, a program, the link, VOX or a
+ * KEYER clip asks for in that time is theirs */
+static bool stopped_ask(void)
+{
+    return (RUN.unkey || Pmr171Js8_Unkeys() || Pmr171WsprTx_Unkeys()) && !other_holds() && !Board_PttDahLinePressed();
+}
+
+/* own-source: the key-up about to be made is one of the radio's own digital sends, or the operator's own with an SSTV
+ * picture armed: its source is the send, whatever "TX audio from" is. RadioManagement_SwitchTxRx asks, once a key-up.
+ * A KEYER clip's key-up is the clip's, from its request to its TX off: the picture stays armed */
+uint8_t Pmr171Ft8_OwnKeyUp(void)
+{
+    if (Pmr171Ft8_Holding() || stopped_ask()) return 1u;
+    return Pmr171Sstv_OwnKeyUp() && !Pmr171Keyer_Sound() ? TX_SOURCE_PICTURE : 0u;
 }
 
 uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (other_holds() ? 2u : 0u)); }
@@ -368,7 +437,7 @@ uint8_t Pmr171Ft8_Others(void) { return (uint8_t)((other_tx() ? 1u : 0u) | (othe
 static void send_tick(uint32_t now, int64_t utc)
 {
     if (RUN.run != FXR_IDLE && (!E || (ts.dmod_mode != DEMOD_USB && ts.dmod_mode != DEMOD_LSB)
-                                || (ts.dmod_mode == DEMOD_LSB) != run_lsb || ts.tx_audio_source != TX_AUDIO_DIG
+                                || (ts.dmod_mode == DEMOD_LSB) != run_lsb
                                 || RUN.mode != (open_mode == 2u ? FX_FT4 : FX_FT8)))
         fx_run_stop(&RUN, FXR_S_MODE);
     static uint32_t erases;
@@ -587,6 +656,7 @@ void Pmr171Ft8_Tick(void)
 #ifndef PMR171_RX_ONLY
     if (!E) dec_busy = false;
     send_tick(now, (int64_t)now + off);
+    Pmr171WsprTx_Tick(now, off);                    /* a WSPR beacon's, the same */
     Pmr171Js8_SendTick(now, off);                   /* JS8's send: ticked when closed too, so a mode change unkeys */
 #endif
     if (Pmr171Olivia_IsOpen())

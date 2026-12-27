@@ -142,6 +142,24 @@ test('an incomplete message is marked; Ask again fills in AGN? to its sender, an
   p.window.pmrTxStop.stop(); await flush();
 });
 
+test('a station heard on another speed: its line says so, and so does a reply picked for it; the list of another speed is not its own', async () => {
+  const p = await start();   // Turbo is set
+  p.s.emit('js8msg', msg({ from: 'X2TEST', sub: 1, flags: O.Js8Flag.LOST, text: 'ON FAST' }));
+  p.s.emit('js8msg', msg({ from: 'X5TEST', sub: 2, flags: O.Js8Flag.LOST, text: 'ON TURBO' }));
+  await flush();
+  const [fast, turbo] = items(p, 'js8-traffic');
+  assert.equal(who(fast), 'X2TEST, on Fast'); assert.equal(who(turbo), 'X5TEST');
+  await fast.children[3].children[0].onclick();
+  assert.equal(p.$('js8-why').textContent, 'Ready: X2TEST AGN? Send sends it. Heard on Fast: it goes out on Turbo.');
+  await turbo.children[3].children[0].onclick();
+  assert.equal(p.$('js8-why').textContent, 'Ready: X5TEST AGN? Send sends it.');
+  const row = call => heardRows(p).find(b => b.children[0]._t === call);
+  row('X2TEST').onclick();
+  assert.match(p.$('js8-why').textContent, /^X2TEST in To\. Heard on Fast: it goes out on Turbo\.$/);
+  row('X5TEST').onclick();
+  assert.equal(p.$('js8-why').textContent, 'X5TEST in To.');
+});
+
 test('Auto replies are off by default and AUTO shows only while on', async () => {
   const p = await start();
   assert.equal(p.$('js8-auto').checked, false); assert.equal(p.$('js8-autoflag').hidden, true);
@@ -255,6 +273,15 @@ test('the word list loads when the JS8 page first opens; messages already there 
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
   p.hear(11);
   assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND', 'GOOD EVENING FROM NEWFOUNDLAND']);
+});
+test('a list of another speed in between is not the one a message waits for', () => {
+  const p = wordsPage(), say = p.say;
+  p.open('digital/js8'); p.window.OprotoJs8Words = WORDS; p.scripts[0].onload();
+  say('js8msg', msg({ sub: 0, slot: 10, hz: 1000, text: 'GOOD EVENING FROM ?' }));
+  say('js8list', { slot: 26, sub: 2, flags: O.FT8_LAST, lines: [Object.assign({}, FRAME, { hz: 1700 })] });
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM ?']);
+  say('js8list', { slot: 10, sub: 0, flags: O.FT8_LAST, lines: [FRAME] });
+  assert.deepEqual(p.texts(), ['GOOD EVENING FROM NEWFOUNDLAND']);
 });
 test('a message that comes before the list with its last frame reads whole once that list is here', () => {
   const p = wordsPage(), say = p.say;

@@ -33,6 +33,7 @@
 #include "uhsdr_board.h"
 #include "radio_management.h"
 #include "pmr171_pttstop_glue.h"
+#include "pmr171_wsprtx_glue.h"
 
 #if defined(PMR171_RX_ONLY) || !defined(PMR171_CAT)   /* no automatic sender in these images */
 _Bool Pmr171PttStop_Press(void) { return 0; }
@@ -51,6 +52,7 @@ void  Pmr171PttStop_NewCarrier(void) { }
 _Bool Pmr171PttStop_ProgramWaits(void) { return 0; }
 _Bool Pmr171PttStop_OnAir(void) { return 0; }
 _Bool Pmr171PttStop_Sending(void) { return 0; }
+uint8_t Pmr171PttStop_SteadyTones(uint16_t *from_hz, uint16_t *to_hz) { (void)from_hz; (void)to_hz; return 0; }
 void  Pmr171PttStop_Tick(uint32_t ms) { (void)ms; }
 #else
 #include "cat_driver.h"
@@ -85,7 +87,7 @@ static _Bool carrier(void) { return ts.tune || tune_keyup || Pmr171Tuner_Busy() 
 
 static _Bool sending(void)
 {
-    return carrier() || Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Aprs_Sending() || Pmr171Olivia_Sending()
+    return carrier() || Pmr171Ft8_Sending() || Pmr171Js8_Sending() || Pmr171Aprs_Sending() || Pmr171Olivia_Sending() || Pmr171Hell_Sending()
 #ifndef PMR171_RX_ONLY
         || (ts.dmod_mode == DEMOD_CW && RadioManagement_KeyboardHolds())   /* a USB keyboard's CW over, between two letters too */
 #endif
@@ -93,6 +95,16 @@ static _Bool sending(void)
 }
 
 _Bool Pmr171PttStop_Sending(void) { return sending(); }
+
+uint8_t Pmr171PttStop_SteadyTones(uint16_t *from_hz, uint16_t *to_hz)
+{
+    if (Pmr171Ft8_Sending()) { Pmr171Ft8_TxHz(from_hz, to_hz); return 1; }
+    if (Pmr171Js8_Sending()) { Pmr171Js8_TxHz(from_hz, to_hz); return 1; }
+    if (Pmr171Olivia_Sending()) { Pmr171Olivia_TxHz(from_hz, to_hz); return 2; }
+    if (Pmr171Hell_Sending()) { Pmr171Hell_TxHz(from_hz, to_hz); return 2; }
+    if (Pmr171Sstv_Armed()) { *from_hz = 1200; *to_hz = 2300; return 2; }
+    return 0;
+}
 
 static _Bool link_tx(void) { return CatDriver_CatPttActive() || Pmr171Oproto_PttActive(); }
 
@@ -114,6 +126,7 @@ static _Bool pressed_as(_Bool stops)
     taken = 1;                           /* FT8, FT4, JS8 and APRS end at their next tick */
     Pmr171CwText_PttStop();
     Pmr171Olivia_PttStop();
+    Pmr171Hell_PttStop();
     Pmr171Keyer_PttPress();
     Pmr171Acall_PttStop();
     Pmr171Sstv_PttStop();
@@ -156,6 +169,7 @@ static _Bool carrier_due(void) { return carrier() || Pmr171Tuner_Asked(); }
 
 void Pmr171PttStop_ProgramOff(void)
 {
+    Pmr171WsprTx_Stop();   /* a beacon, on the air or waiting for its slot */
     if (carrier_due())
         prog_off = 1;
 }

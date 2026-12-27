@@ -66,6 +66,8 @@ typedef struct {
     uint8_t    dac_bias_ch, dac_drive_ch;          /* 1 or 2: TXSW_K_DAC_ROLES */
     uint8_t    dac_bias[TXSW_BANDS], dac_drive[TXSW_BANDS];   /* 8-bit right-aligned, as the stock writes DHR8R1/2: TXSW_K_DAC_HF/VU */
     uint8_t    dac_step_ch[TXSW_BANDS]; /* the channel the stock's power step drives: HF 2 (0x08045f54), VHF/UHF 1 (0x08045590) */
+    uint32_t   fm_hi_hz;                /* fix-15-fm28: FM at 2.5 kHz deviation keys the BK4819 direct, no IF, from
+                                           here up (txc_fm_hi); 0: the stock's TXC_FM_HI_HZ, 28 MHz */
     uint32_t   known;                   /* bit per txsw_known_t */
 } txsw_row_t;
 
@@ -77,6 +79,9 @@ typedef struct {
 } txsw_op_t;
 
 const txsw_row_t *txsw_row(uint8_t model, uint8_t variant);   /* NULL: no row */
+#define TXSW_FM_HI_DEFAULT 28000000u      /* the stock's direct-FM edge (V3.7.7; txcarrier's TXC_FM_HI_HZ) */
+uint32_t txsw_fm_hi_hz(uint8_t model);    /* fix-318: the one record of the direct-FM edge, read by txcarrier and hop:
+                                             the model row's fm_hi_hz, else TXSW_FM_HI_DEFAULT */
 /* The band of the path this frequency keys; TXSW_BANDS when none is known for it. */
 txsw_band_t txsw_band(const txsw_row_t *r, uint32_t hz);
 /* The known bits this frequency's band needs and lacks; all bits with no row.  0: may key. */
@@ -88,13 +93,14 @@ txsw_refuse_t txsw_refused(const txsw_row_t *r, uint32_t hz);
 /* tx-vu: 1 when hz is on the VHF/UHF path and its drive values are not confirmed (TXSW_K_DAC_VU not
  * known, or vu_confirm 0): the key-up's own reason (txrefuse's TXR_VU_UNKNOWN), never a guessed value. */
 unsigned txsw_vu_unknown(const txsw_row_t *r, uint32_t hz);
-/* fix-333-2: 1 when hz is on the VHF/UHF path and the mode is not FM (fm 0): only FM's keyed drive was read there
- * (eepromcal_vup_factor), so the key-up is refused (txrefuse's TXR_VU_MODE); a mode set while keyed is refused
- * (RadioManagement_SetDemodMode, #311), so the radio stays keyed in FM.
+/* fix-333-2, vu-join: 1 when hz is on the VHF/UHF path and mode (a txp_mode_t) isn't open on that band: the one table
+ * is txswitch.c's vu_modes, a row a band, FM only today (only FM's keyed drive was read there: eepromcal_vup_factor).
+ * The key-up is refused (txrefuse's TXR_VU_MODE, 70); a mode set while keyed is refused (RadioManagement_SetDemodMode,
+ * #311), so the radio stays keyed in the mode it keyed in.  A V/UHF frequency in no row, or a mode out of range: 1.
  * 0 on HF, off the paths, or with no row. */
-unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, int fm);
-/* fix-333-11: 1 when a V/UHF path of r meets lo-hi (either order) and the mode isn't FM: txsw_vu_mode_refused over a span */
-unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, int fm);
+unsigned txsw_vu_mode_refused(const txsw_row_t *r, uint32_t hz, uint8_t mode);
+/* fix-333-11: 1 when any V/UHF frequency of r from lo to hi (either order) is refused in mode: the same table over a span */
+unsigned txsw_vu_mode_refused_span(const txsw_row_t *r, uint32_t lo, uint32_t hi, uint8_t mode);
 /* Steps 4-6, none while anything is missing: the source code, its strobe low, then (except on HF with
  * TXSW_SRC_CW) the wait and the strobe high, as the stock's latch 0x0805cc00; PB1 (HF) or PA9,
  * on HF PA9 too when source has TXSW_SRC_LINE and the row's hf_vu_pin is 1; the stock's exp 2 bits (txsw_exp2_stock); exp 1 bits 8-10 by source & 3
@@ -249,6 +255,26 @@ unsigned txsw_cal_refused(const txsw_row_t *r, uint32_t hz, uint8_t band_index, 
 unsigned txsw_drive_cal(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c,
                         txsw_op_t *ops);
 
+/* ---- bias-offset: more pre-PA bias on a few bands ----
+ * 10 and 17 m send a signal at half the carrier's frequency at some drive levels, and more bias on the HF step channel
+ * (the stock's "PRE PA Bias", channel 2 on the PMR-171) shrinks it. A rule, never a value: on the bands of the table in
+ * txswitch.c (model, board variant A, power range, the stock's band index) that channel keys at a fraction, in percent,
+ * of the way from the band's own value to the unit's own 80 m value, both from the unit's calibration. Never below the
+ * band's own, never above 80 m's, twice the band's own (the stock's doubling on band indexes 0 to 3) or the stock's cap
+ * for the band, whichever is lowest; a unit whose 80 m value isn't higher, or can't be worked out, keys at the band's
+ * own. Every row is 0 percent, the stock's bias, until the owner says so. */
+#define TXSW_BI_80M 1u               /* the stock's band index of 80 m, on every band list */
+typedef struct { uint8_t model, variant, range, band_index, pct; } txsw_bias_t;
+/* The percent for a key-up: 0 for a band with no row; else pick when it isn't 0 (the developer row, a test image only),
+ * else the row's. 100 at most. */
+uint8_t txsw_bias_pct(uint8_t model, uint8_t variant, uint8_t range, uint8_t band_index, uint8_t pick);
+/* own + pct percent of the way to top, rounded down; own when top isn't higher */
+uint8_t txsw_bias_lift(uint8_t own, uint8_t top, uint8_t pct);
+/* txsw_drive_cal with the rule: the same steps, the HF step channel's value lifted; the same refusals. variant: the
+ * board's A, TXSW_ANY_VARIANT when not known (no row, so the band's own). */
+unsigned txsw_drive_bias(const txsw_row_t *r, uint32_t hz, uint8_t band_index, const txsw_cal_t *c, uint8_t variant,
+                         uint8_t pick, txsw_op_t *ops);
+
 /* The check without TX (tx-cal-2): the inputs loaded and the values at hz, read over SWD in
  * receive against the stock's live ones.  Fixed layout, byte offsets in the comments. */
 #define TXSW_CHECK_MAGIC 0x31435854u  /* "TXC1" */
@@ -276,21 +302,4 @@ typedef struct {
 _Static_assert(sizeof(txsw_cal_check_t) == 80u, "the check's layout");
 void txsw_cal_check_fill(txsw_cal_check_t *o, const txsw_row_t *r, const txsw_cal_t *c,
                          uint32_t hz, uint8_t band_index, uint8_t plan, uint8_t status);
-/* vu-pra: the stock's keyed V/UHF DAC1 values on one unit, model and variant keyed (docs/reports/vuhf-stock-readings.md:
- * stock V3.7.2, NFM, 19 Dec 2026).  dac: channel 1, channel 2 as DHR8, the read DOR >> 4.  setting: the stock's power
- * setting as reported, ANY where the read was the same at every setting.  Its unit's EEPROM inputs were not read with it. */
-typedef enum { TXSW_VU_SET_ANY, TXSW_VU_SET_LOW, TXSW_VU_SET_HIGH } txsw_vu_set_t;
-/* fix-333: range: the stock's range (ts+0x128) the read's setting implies, TXSW_VU_RANGE_ANY where the read was the same
- * in both.  Inferred, not read (vu-pra.md): "low" range 1, "high" range 0; the confirm step reads it. */
-#define TXSW_VU_RANGE_ANY 0xffu
-typedef struct {
-    uint8_t model, variant, band_index, setting, range;
-    uint8_t dac[2];
-} txsw_vu_ref_t;
-/* The reference for the model, variant, band index and setting; NULL when none was read */
-const txsw_vu_ref_t *txsw_vu_ref(uint8_t model, uint8_t variant, uint8_t band_index, uint8_t setting);
-/* A check block (txsw_cal_check_fill) against that reference: 1 both channels equal at the reference's range, 0 not
- * (a check block at another range never matches), -1 nothing computed or no reference.  Only meaningful when the check
- * block and the reference come from the same unit. */
-int txsw_vu_ref_match(const txsw_cal_check_t *k, uint8_t model, uint8_t variant, uint8_t setting);
 #endif

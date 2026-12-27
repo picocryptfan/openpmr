@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-const char *const acl_mode_name[ACL_MODES] = { "CW", "RTTY", "PSK31" };
+const char *const acl_mode_name[ACL_MODES] = { "CW", "RTTY", "PSK31", "HELL" };
 
 static const char *const end_text[ACL_E_COUNT_] = {
     "", "Done", "Stopped: a key", "Stopped: PTT", "Stopped: a protection tripped", "Stopped: the TX timer",

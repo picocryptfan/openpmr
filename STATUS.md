@@ -24,32 +24,33 @@ Lessons every session needs (one line each; add, don't remove):
 - Stock flash use (from the SWD backup): sector 0 bootloader, 1-9 app (`0x08020000`-`0x08133480`), 10-13 erased, 14-15 config and calibration (`0x081C0000` on). Our firmware never erases or writes sectors 0, 14 or 15.
 - The stock app is linked at `0x08020000` behind Guohetec's own bootloader; upstream UHSDR H7 links at `0x08060000`. Anything flashed must match the bootloader actually on the radio.
 
-Last pull request merged: #421
+Last pull request merged: #456
 
 Outside decisions read to: 27 Nov 2026
 
-## Pick up here (25 Dec 2026 03:28 UTC)
+## Pick up here (27 Dec 2026 08:35 UTC)
 
-My last message: 25 Dec 2026 about 03:00 UTC: "Yes", "To all": #422 merges once its check passes on top of the RTTY mend. Before it, 23:52 UTC on the 24th: "Yes" (Q152: 1 W gives 1 W, with a warning, and the Low power row goes). About 23:05 UTC: "Ideally I'd like to get away from power steps and use watts for the power setting". Older: `docs/reports/status-done-2026-12-24.md`.
+My last messages, 27 Dec 2026 UTC: 03:43 "Catch me up"; about 03:45 "Stock needs to be measured to compare stray signals and yes for #2. You keep an eye on usage and keep working towards our goals. Manual and decode tests especially on the decoders we offer. And that js8 word list". Answers: `~/.local/state/openpmr/owner-questions.md`.
 
-- **test.14 is out** (24 Dec 22:51Z, my yes about 21:50Z): tag `v1.0-beta1-test.14` on ed6d3dd9 (#418). Files `~/Work/rc/1.0-beta1-test.14/`. Found after it, in test.13 too: our own digital and packet sends go out 96 dB too weak, and "TX audio from" on USB I/Q drives the DAC to full scale at any step: never key with it. Both fixes go in batch 11.
-- **Radio**: batch 11's final image 57f44ec8 (local `b11-run/`), TX lock on, receiving. The run is done, no faults; Morse read nothing from nine signals: the CW pitch is set at 1500 Hz and the filter ends at 800 (mended on `cw-live`, checked next on a known station). Way back: `store-run/FW-NEW-ed6d3dd92.bin`. Last own TX tests: `own-tx-3/RESULTS.md`.
-- **Batch 11 is merged** (#421, 11045a23, 25 Dec 03:28Z; check, radio run and @aramder's approval all pass). No release from it until RTTY, AM, packet and FM voice width are mended and AM is measured again.
-- **#423** (small batch: #410 and #422 by @IU1WXY, both approved by me, and RTTY with two stop bits): approved by @aramder at 6f23eeeb, its merge check next. Owed on the radio after it: a receive run (RTTY's processor load in `diag`), one 40 m key-up at the lowest step with the dial moved while keyed.
-- **Batch 12** is the branch `batch-12`: `watts` with AM's mend, `freedv-tail` and `cw-live`; then `fm-voice-width`, `packet-bench-2`, `stock-back-12`, `PAST_9=1` with the floor back at 65,536 B. Watts reviewed 25 Dec ("merge after changes": three one-line ones, `reviews/review-watts-join.md`).
-- **Watts in place of steps**: design `~/.local/state/openpmr/reviews/watts-first-design.md`. Table, drive, screens and app are done and reviewed apart; `watts` (8db45c8d) joins them, reviewed. Before it merges: my key-ups on my meter on 28 Dec (`sitting-28dec.md` 5b), and one 40 m CW key-up of the script at about 1 W before that.
-- **Running jobs**: `batch-12-join`, `freedv-tail-2`, `fm-voice-width`, `packet-bench-2`, `cw-live-2`. At most 6, a memory check before each start.
-- **10 m and 6 m** (@aramder's bench, #411): stray signals at fractions of the carrier on 10 m; on 6 m the IF at 49.950 MHz, 24.6 dB down; close-in pairs a few kHz either side on 6 m and 20 m, cause not known (the bench tries 12.0 against 13.8 V). 6 m narrow FM power climbing at step 10: fix on `fm-direct-power` (ca22f467, on top of #318), bench rows by @aramder.
-- **The crashes of 24 Dec** (11:51, 11:55 and 16:35 Halifax): a broken copy of `web/fwimage.js` in a mutation run made a web test print a whole firmware; over 2 GB in 2 s, then all memory. Test mended (020fccaff). Every command is now held to 5 GB by `~/.local/bin/claude-job-cap` (GUIDE, Builds and shared machines).
-- **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. When it stops, `openpmr-chat-keep.timer` starts it again within about 2 minutes (at most 3 times an hour, log `~/.local/state/openpmr/chat-keep/log`; `touch` `off` beside it keeps it stopped). Never start this conversation a second time beside it. The older entries were taken off the list on 24 Dec; their conversations and files are in `~/.local/state/openpmr/old-chats/`.
+- **test.16 is out** (26 Dec 00:18Z): tag `v1.0-beta1-test.16` on 44b4e45cc (#437), files in `~/Work/rc/1.0-beta1-test.16/`. test.14 can't take it by cable: test.15 first, or a USB stick.
+- **Merged on 27 Dec**: #452 (2 m power control, shut three ways), #455 (RTTY prints nothing with no station), #456 (WSPR tile; a cut-short firmware file refused). No open pull request of @IU1WXY's.
+- **Radio**: on 14350f7f3 (test.16 name), TX lock on, the decoder rota (`rows-proof.txt`) running; `rota/proof.sh 2026-12-27T03:50` prints the results. The JS8 listener (`openpmr-proof-js8.timer`) from 20:00Z on 27 Dec to 10:00Z on 28 Dec; word counts after it. Heard on the air so far: FT8, FT4, JS8, WSPR, WeFax, DSC on HF, NAVTEX (`reviews/decoder-proof.md`). Way back: `b12-run/recover.sh`.
+- **The focus is V/UHF transmit** (no release candidate without it, question 185). The six-line list and the held tasks in order: `~/.local/state/openpmr/paused-for-vuhf.md`. The manual, decoder tests and the JS8 word list go on beside it.
+- **10 m and 6 m** (@aramder's bench, #411): on 10 and 17 m a line at half the carrier inside narrow drive windows (`reviews/ten-cause.md`); near full power only at 29.3 to 29.7 MHz, clean from 28.0 to 29.0; on 6 m the IF at 49.950 MHz, 24.6 dB down. Both bands stay off by default.
+- **Manual for 1.0**: draft #454 (`manual-1-0`). Left: the decoder table and known issue 21 (`decoder-proof` marks) from the day's rows, then one merge check.
+- **Own TX is held** (`mode-send.stop`): my antenna may be broken. On 24 Dec the tuner got 40, 20 and 17 m to 1.4-1.7; on 25 Dec 2.2 and up, on the same firmware sums. Nothing keys until I've seen to it, and every key-up after that reads under SWR 2. The scripts are ready and reviewed: `own-tx-5/` (`reviews/own-tx-5.md`), `mode-send/air.sh`, `wspr-run/`.
+- **V/UHF** (@aramder's bench; readings in `ten/vubench-rows-25dec.md`): 2 m power control works, 0.05 to 4.9 W by the drive; its oscillator line (dial + IF) is 13 to 20 dB too strong. Asked of the bench: the stock's stray signals on 146.520 and 446.000 first, then rows 27 to 29 on image bd6690523 (a lower oscillator level), the rest of 26, row 13 (needs lossy coax). Then the code job `briefs/vu-2m-next.md`, and question 188 again with the numbers.
+- **Watts in place of steps**: my key-ups on my meter are on the sitting sheet (`sitting-28dec.md` 5b).
+- **Memory**: every command is held to 5 GB by `~/.local/bin/claude-job-cap` (the crashes of 24 Dec, mended in 020fccaff).
+- **The chat** runs in tmux (`tmux -L claude attach`) with Remote Control; I use it from the Claude app. `openpmr-chat-keep.timer` starts it again when it stops (`touch ~/.local/state/openpmr/chat-keep/off` keeps it stopped). Never start it a second time.
 - **Computer power setting**: always `performance` on the charger (me, 24 Dec: "The computer never needs to be on power saver").
-- **Facebook write-up for test.13** (asked 24 Dec about 13:32Z): `~/.local/state/openpmr/fb-post-test13.txt`; I post it myself; then `docs/public/facebook-post.md` gets the text as posted.
-- **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-5.md`. Open pull requests: `reviews/pr-survey-24dec.md`.
+- **Facebook posts**: `~/.local/state/openpmr/fb-post-test13.txt`, `-test14.txt`, `-test15.txt`; I post them myself; then `docs/public/facebook-post.md` gets the text as posted.
+- **Logs**: under `~/.local/state/openpmr/`: briefs, reviews, runs, `paths.md`. What is left for 1.0: `reviews/release-audit-6.md`.
 
 ## Waiting on me
-- **Questions (155) and (156)** (25 Dec): build two transmit guards (stop when a carrier gives no power; 10 m FM no longer turns itself up on a missing reading)? Ask @aramder for two measurements with the radio off? Rec yes to both. Silent: neither.
-- **Question (134)**: #318 (10 m FM follows the power step) in, once a 10 m FM key-up at steps 1, 5 and 25 is measured? At the sitting. Silent: out.
-- At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-*.md` (the sitting sheet) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
+- Question 188 (70 cm FM only for 1.0): asked again once the stock's stray signals are measured (27 Dec). Until then FM only.
+- First at the radio: my antenna, coax and tuner (the top of the sitting sheet). Then question 177: may the 3 s tuning carrier still start above SWR 2? Silent: no tuning carrier by the coordinator.
+- At the radio, one sitting, in order: `~/.local/state/openpmr/sitting-28dec-short.md` (details in `sitting-28dec.md`) (T4 is done, 23 Dec; #296's rows 6 to 9, #361's rescue steps, the USB watch's key-up, 700D, CW, VOX, JS8, #306, #213; does PTT give only the TX lock message).
 - Not on that sheet, still owed at the radio:
   - #296: the FM app opens and closes; the BT screen, T9 entry, MEM map, JS8, WSPR and satellite screens draw.
   - Steps 26 to 30 with you watching; TUNE (#208); the note after a refused channel save (#210).
@@ -67,6 +68,8 @@ My last message: 25 Dec 2026 about 03:00 UTC: "Yes", "To all": #422 merges once 
 - Optional, two scratch folders' worth a permission check kept: `! rm -rf [agent folder]/jobs/sr4` and `! rm -rf [agent folder]/jobs/8d7d82b5/tmp/{sf-mut,sf-build,ks-mut}`.
 
 ## Decisions in force
+- (25 Dec) "swr on tx must always be below 2": every key-up of the coordinator's on my radio. "I hope your not keying long with swr above 2" (17:19Z) said it first.
+- (25 Dec) Own FT8, FT4, JS8 and WSPR sends from my radio on 40 and 20 m are allowed, 5 W or less (WSPR 1 W), once the antenna reads under 2; I'm told first.
 - (24 Dec) "The computer never needs to be on power saver."
 - (23 Dec) "Phone app will be 1.3".
 - (23 Dec) SAFETY: no `tx-row` or `steptable` on an image with #364's floor until their low-step part is written (a tool that asks for step 1 could drive at up to step 14, about 4 W). `usbctl` checks the Low power row on every pass and is reviewed (#367).
@@ -91,6 +94,7 @@ My last message: 25 Dec 2026 about 03:00 UTC: "Yes", "To all": #422 merges once 
 - (21 Dec) A full-role remote user keying with voice: "TX audio from" switches to USB audio and back (#247); ways to switch the radio off are refused.
 - (21 Dec) The USB plan (#237) goes ahead in full; internet remote stays parked, last.
 - (21 Dec) A paired full-role remote user may change TX lock, TX range, watt limit, SWR trip and TX timer, each shown on the radio (#237).
+- (26 Dec) 2 m and 70 cm transmit must work before any release candidate ("a deal breaker"), with a real power control on 2 m, not a fixed 9 W. 1.0 is frozen: new ideas go to 1.1.
 - (21 Dec) VHF/UHF: @aramder's top-step readings on a dummy load before the 6 W cap moves toward 10 W.
 - (21 Dec) Control and flashing fully over USB; "The direct network connection via the Ethernet port will be later". User PA bias settings after 1.0. No 31 Dec date in public docs.
 - (21 Dec) We have the PA photos: never ask for them or gate on them.
@@ -121,17 +125,15 @@ My last message: 25 Dec 2026 about 03:00 UTC: "Yes", "To all": #422 merges once 
 - GPLv3 compliance letters (handoff, 27 Nov 2026).
 
 ## Queue
-- In batch 7 (#399, open), closing with it: #180, #223, #239, #322, #328, #338, #339, #341, #349, #356, #358, #359, #364, #367, #375, and their fixes (link second HOLD, panel read clock, side named on mode screens). Still owed beside it: #349's receive-only reset check (review-349-4, Goal 6); #358's receive-only image.
+- Owed since batch 7 (#399, merged): #349's receive-only reset check (review-349-4, Goal 6); #358's receive-only image.
 - Batch 7 follow-ups: `UiDriver_SaveForRestart` safe to run twice; a failed settings write in RX is retried (ui_configuration.c, review-340-2); #339: a scan on an AM or FM channel already tuned can listen 12 kHz off; #347: `ft817_put` moves the port on a refused byte; panelsim scene for JS8's "Auto reply off"; own-tx-fix fails L6 (review-375-3).
 - Channels: the radio doesn't keep DCS, power level or step size from the app; the page should say so at import, and manual 05 line 43 is wrong (`sec-fixes-3.md` item 6).
 - Small fixes: longest main-loop pass 205 ms, cause not known; three spectrum windows wrong (ui_spectrum.c); review-345-adds' lows; fix-333-11's BT TX check with split; `cat_dispatch.h` comment; `bt-need-off.md` defaults line; link pre-check misses a channel's TX off; relays-on.md's 'a TX reading'; the manual's tuner "held off" text; builds-run.sh delete `<test>.d`. Before `PMR171_VU_CONFIRM` is 1: V/UHF drive keeps 2 m under 6 W.
-- #360: review-360-2's M1 to M6 before long runs; keep messages locally as #356's second test set; then the listening run (receive only, TX lock on).
 - Off the ST-Link: F2, F3, F4; sitting A items 1-3.
 - Radio, receive only: fix-331's saved-model read; usb-run-5's rows if needed, then own TX by row X; auto-tune SWR (id 567) to 2.0 over the link.
 - Radio with you, not on the sheet: #121 freeze read (`radio-121/`), then comment; tuner save, recall, reach and auto trigger (reviews/tuner-saves.md); #326's hold across a power-off; radio-eeprom's next steps.
-- #267 waits on @aramder (debrief). Close #69 (#233 merged). #70, #196, #197 (question 91 yes).
-- Carry-ups: #106 (if #15 wants it), #6 then #123, #79 then #96, #5, #182, #183, #186 (need a design for three slicers).
-- #125 and #144: merge after checks (Q87 yes). #185: after a calibration reset to defaults (Q88 yes).
+- #267 waits on @aramder (debrief). #70, #196, #197 (question 91 yes).
+- Carry-ups: #106 (if #15 wants it), #79 then #96, #182, #183, #186 (need a design for three slicers).
 - #333 V/UHF drive: release after test.13 (`reviews/vuhf-tx-plan.md`). wt-clean keyed-mode-scratch, review-333 and merged check worktrees.
 - Hamlib: patch GUOHETEC's driver for S-meter, power and SWR; upstream only with the owner's word.
 - Flash room: move the stores up; 14-15 only once the app backs up and restores the stock's user store.

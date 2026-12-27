@@ -144,8 +144,12 @@ void pwrtab_check(const pwrtab_model_t *m, uint8_t variant, const uint16_t pts[P
 uint16_t pwrtab_floor_dw(uint8_t model, uint8_t variant, uint8_t slot, const uint16_t pts[PWRTAB_POINTS],
                          pwrtab_kind_t kind, uint8_t floor_step);
 
-/* The figure the table is read at for kind: steady and SSB the set figure, AM a quarter. */
-float pwrtab_table_dw(pwrtab_kind_t kind, float set_dw);
+/* The drive factor at the fractional step s: between the whole steps' factors. 0 when not known. */
+int pwrtab_factor_at(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t slot, uint8_t range,
+                     float s, float *f);
+
+/* The carrier under a peak: AM's a quarter of it, SSB's none, else the peak itself. */
+float pwrtab_carrier_dw(pwrtab_kind_t kind, float peak_dw);
 
 /* The drive for set_dw (0.1 W, peak on SSB and AM) on slot, from its stored points pts and the
  * drive factors in t at range (eepromcal_hfp_factor's). user_step: the step a not-measured slot
@@ -167,7 +171,7 @@ pwrtab_status_t pwrtab_drive(uint8_t model, uint8_t variant, const eepromcal_hfp
 int pwrtab_tx_factor(uint8_t model, uint8_t variant, const eepromcal_hfp_t *t, uint8_t range,
                      const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                      pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, float *f, pwrtab_drive_t *out);
-/* pwr-watts: the FM loop's target from 28 MHz, in watts: the carrier the table gives for the setting
+/* pwr-watts: the direct-FM loop's target (from txsw_fm_hi_hz, 30 MHz on the PMR-171), in watts: the carrier the table gives for the setting
  * (the setting, or the slot's top past it), never above max_w (the stock's own target at step 25).
  * step_w (the stock's step x 20 / 25) when PWR-W is off (set_dw 0), or d not measured or refused. */
 /* review-66 finding 1: as pwrtab_tx_factor, with cap_step a lower level asked for (0 none): the PA
@@ -181,7 +185,7 @@ int pwrtab_tx_factor_cap(uint8_t model, uint8_t variant, const eepromcal_hfp_t *
 /* With d->lower (a lower level asked for), never above step_w either. #66 round 7: with power in watts and the
  * table refused (PWRTAB_FALLING, NOFACTOR, BADARG: a bad point saved while keyed), 0 W (the loop lowers), never step_w. */
 float pwrtab_loop_target_w(const pwrtab_drive_t *d, uint16_t set_dw, float step_w, float max_w);
-/* fix-66-2 (review-protect finding 1): the 28 MHz FM loop's cap step. step_cap (the lower of the step set and the
+/* fix-66-2 (review-protect finding 1): the direct-FM loop's cap step. step_cap (the lower of the step set and the
  * step in effect) where pwrtab_loop_target_w gives step_w; with power in watts, the drive's step rounded up, at most
  * the slot's top, at least 1, and with d->lower never above step_cap. #66 round 7: with power in watts and the table
  * refused, 1 (the lowest), never step_cap. */
@@ -203,6 +207,11 @@ typedef struct {
     uint16_t top_dw;
 } pwrtab_top_t;
 uint16_t pwrtab_watts_top_dw(uint8_t model, uint8_t variant, uint8_t band);
+/* The stock's slot 10 is 6 m's, and 70 MHz's too in its ALL and AIR lists: 4 m keys by 6 m's drive row, but a figure
+ * measured on 6 m says nothing of 4 m. So for watts (the tops above, wattstab's table, the user's own points) slot 10
+ * from 60 MHz up is a band of its own, with no row anywhere: it runs on steps until it is measured. */
+#define PWRTAB_SLOT_4M 17u
+static inline uint8_t pwrtab_watts_slot(uint8_t slot, uint32_t hz) { return slot == 10u && hz >= 60000000u ? PWRTAB_SLOT_4M : slot; }
 /* The figure the band runs on: 0 (steps) where its top is 0, else set_dw, never past the top. */
 uint16_t pwrtab_watts_set(uint8_t model, uint8_t variant, uint8_t band, uint16_t set_dw);
 /* The power in watts setting's help on a band with top 0; NULL where watts mode is used. */
@@ -233,4 +242,24 @@ int pwrtab_tx_factor_held(uint8_t model, uint8_t variant, const eepromcal_hfp_t 
                           const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint8_t slot, uint8_t other,
                           pwrtab_kind_t kind, uint16_t set_dw, uint8_t user_step, uint8_t cap_step, int current_read,
                           float *f, pwrtab_drive_t *out);
+/* fix-318-3 (review of #318, item 1): 10 m's points (band index PWRTAB_REMEASURE_SLOT) stored before #318 were
+ * measured with FM on the direct path, about 14.5 W at any step; FM there takes the IF path since. One store word
+ * (EEPROM_PMR171_PWRTAB_MARK) holds a one-shot marking: PWRTAB_REMEASURE_DONE once it ran, bit i for that slot's
+ * point i still to be measured again. Marked points are kept, not erased (the point editor shows them, a
+ * re-measure can be compared), but no drive reads them: watts mode runs that band on the step until a point is
+ * saved again. */
+#define PWRTAB_REMEASURE_SLOT 9u
+#define PWRTAB_REMEASURE_DONE 0x8000u
+/* At the store's load: *mark without PWRTAB_REMEASURE_DONE (absent from an earlier build's store: 0) marks each
+ * stored point of the slot and sets it; 1 when *mark changed. With it set, nothing changes (points measured after). */
+int pwrtab_remeasure_mark(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t *mark);
+/* 1: the slot's point is marked to be measured again */
+int pwrtab_remeasure(uint16_t mark, uint8_t slot, uint8_t point);
+/* Save point stored the point: its mark is cleared */
+void pwrtab_remeasure_clear(uint16_t *mark, uint8_t slot, uint8_t point);
+/* The table the drive reads: tab with the marked points empty (0xFFFF). Each point of out is written once, so an out that is
+ * kept between calls never shows a marked point */
+typedef const uint16_t (*pwrtab_tab_t)[PWRTAB_POINTS];
+void pwrtab_in_use(const pwrtab_model_t *m, const uint16_t tab[PWRTAB_ROWS][PWRTAB_POINTS], uint16_t mark,
+                   uint16_t out[PWRTAB_ROWS][PWRTAB_POINTS]);
 #endif

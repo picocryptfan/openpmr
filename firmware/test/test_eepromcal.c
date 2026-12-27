@@ -453,6 +453,28 @@ static void test_blank_type(void)
         CHECK(eepromcal_import(img, sizeof img, boards[k][0], boards[k][1], v, &b, &fl, &bad) == EEPROMCAL_BAD_TYPE);
         CHECK(fl == EEPROMCAL_COUNT + EEPROMCAL_BAND_IDS && bad == 0 && !v[0].ok && b.bias[0] == EEPROMCAL_BIAS_UNSET);
     }
+    /* stock mode's saved model takes the same rule (fix-331-4); the plain read still refuses a blank type */
+    {
+        const uint8_t m0 = img[2u * EEPROMCAL_ID_MODEL], m1 = img[2u * EEPROMCAL_ID_MODEL + 1u];
+        img[2u * EEPROMCAL_ID_MODEL] = 0; img[2u * EEPROMCAL_ID_MODEL + 1u] = 6;
+        CHECK(eepromcal_saved_model(img, sizeof img) == EEPROMCAL_MODEL_NONE);
+        CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN, EEPROMCAL_MODEL_PMR171, 2) == 6);
+        CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN - 1, EEPROMCAL_MODEL_PMR171, 2) == EEPROMCAL_MODEL_NONE);
+        CHECK(eepromcal_saved_model_board(NULL, EEPROMCAL_MODEL_READ_LEN, EEPROMCAL_MODEL_PMR171, 2) == EEPROMCAL_MODEL_NONE);
+        for (unsigned k = 0; k < sizeof boards / sizeof boards[0]; k++)
+            CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN, boards[k][0], boards[k][1]) == EEPROMCAL_MODEL_NONE);
+        img[2u * EEPROMCAL_ID_MODEL + 1u] = 3;
+        CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN, EEPROMCAL_MODEL_PMR171, 2) == 3);
+        img[2u * EEPROMCAL_ID_MODEL] = 0xFF; img[2u * EEPROMCAL_ID_MODEL + 1u] = 0xFF;
+        CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN, EEPROMCAL_MODEL_PMR171, 2) == EEPROMCAL_MODEL_NONE);
+        img[2u * EEPROMCAL_ID_MODEL] = 0; img[2u * EEPROMCAL_ID_MODEL + 1u] = 6; img[1] = 0xFF;
+        CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN, EEPROMCAL_MODEL_PMR171, 2) == EEPROMCAL_MODEL_NONE);
+        img[0] = 16; img[1] = EEPROMCAL_IN_USE;
+        CHECK(eepromcal_saved_model_board(img, EEPROMCAL_MODEL_READ_LEN, 0xFF, 0xFF) == 6
+              && eepromcal_saved_model(img, EEPROMCAL_MODEL_READ_LEN) == 6);
+        img[0] = EEPROMCAL_TYPE_BLANK;
+        img[2u * EEPROMCAL_ID_MODEL] = m0; img[2u * EEPROMCAL_ID_MODEL + 1u] = m1;
+    }
     /* blank type, chip not in use; other bytes outside the known types; still refused */
     img[1] = 0xFF;
     CHECK(eepromcal_check_board(img, sizeof img, EEPROMCAL_MODEL_PMR171, 2, NULL) == EEPROMCAL_BAD_TYPE);
@@ -1114,7 +1136,7 @@ static void test_vup(void)
         const unsigned sdiv = rg == 0u ? 20u : 10u;
         for (uint8_t s = 1; s <= EEPROMCAL_POWER_STEPS; s++) {
             CHECK(eepromcal_vup_factor(P6, 2, 13, rg, FM, s, &f) && f >= prev && f <= 0.400f && f <= EEPROMCAL_HFP_CAP);
-            /* fix-333: never above the stock's rule as vu-pra.md infers it: 0.4 x S / sdiv, S = s x sdiv / 25, 1 at least */
+            /* fix-333: never above the stock's rule as inferred from those reads: 0.4 x S / sdiv, S = s x sdiv / 25, 1 at least */
             const unsigned st = s * sdiv / EEPROMCAL_POWER_STEPS;
             CHECK(f <= 0.4f * (float)(st < 1u ? 1u : st) / (float)sdiv + 1e-6f);
             prev = f;

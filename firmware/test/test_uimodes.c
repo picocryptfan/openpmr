@@ -462,7 +462,7 @@ static void test_dial(void)
         if (r->mode == UK_MD_WSPR) CHECK(uk_wspr_dial(r->dial) == r->dial, "row %u: WSPR as uk_wspr_dial", i);
     }
     for (unsigned b = 0; b < uk_band_count; b++)
-        if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
+        if (uk_wspr_dial_hz[b]) CHECK(um_dial_start(UK_MD_WSPR, uk_bands[b].lo == UK_4M_LO_HZ ? UM_RG_ITU1 : UM_RG_ITU2, uk_wspr_dial_hz[b], NULL).hz == uk_wspr_dial_hz[b], "WSPR band %u", b);
 }
 
 static void test_strip_fit(void)

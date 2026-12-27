@@ -23,6 +23,9 @@ uint32_t HAL_GetTick(void) { return now_ms; }
 bool Board_PttDahLinePressed(void) { return false; }
 bool Board_DitLinePressed(void) { return false; }
 uint32_t Pmr171Ptt_Presses(void) { return 0; }
+uint32_t Pmr171Keys_Physical(void) { return 0; }
+uint8_t pmr171_decoder;
+_Bool Pmr171Hell_ModeOk(void) { return 0; }
 static txp_result_t policy = TXP_OK;
 static uint32_t policy_hz;   /* the frequency the last check saw (dead-keys: dial plus XIT) */
 static int32_t xit_hz;

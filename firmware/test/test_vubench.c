@@ -210,7 +210,7 @@ static void words(void)
             s.bias = 0xffu;
             CHECK(vub_step36(-1, &s) == -1, "0x36 not known: refused, whatever the gain");
         }
-        const vub_ifset_t own = { VUB_PATH_BK, 0x40u, 0u, 0u };
+        const vub_ifset_t own = { VUB_PATH_BK, 0x40u, 0u, 0u, 0u, 0u };
         CHECK(vub_step36(0xFF90, &own) == 0x4090, "the BK4819's own FM: the bias here, its gain is in the word already");
         /* one bit wrong, or one half still the old one's */
         const vub_if_t good = { VUB_WORD(0x4001u), VUB_WORD(20u) };
@@ -847,7 +847,7 @@ static void superhet(uint32_t hz)
     {
         if (i == 0u) pmr171_vub_if = (vub_if_t)VUB_IF_OFF; else if (i == 1u) SET(1u, 0x10u, 1u); else if (i == 2u) SET(0u, 0u, 0u); else pmr171_vub_if = (vub_if_t){ 0u, 0u };
         df.tune_new = 28500000u; ts.dmod_mode = DEMOD_FM; run(TRX_MODE_TX, false, NULL);
-        CHECK(ts.txrx_mode == TRX_MODE_TX && bk[0x36] == 0xFF90u && bk[0x30] == 0xC1FEu && hw.dac[1] && hw.dac[2] && Pmr171VuBench_UsedIf() == NOT_USED, "10 m FM, words %u: %04x %08x (%u)", i, bk[0x36], (unsigned)Pmr171VuBench_UsedIf(), noted);
+        CHECK(ts.txrx_mode == TRX_MODE_TX && bk[0x36] == 0xFFB8u && hw.dac[1] && hw.dac[2] && Pmr171VuBench_UsedIf() == NOT_USED, "10 m FM, words %u: %04x %08x (%u)", i, bk[0x36], (unsigned)Pmr171VuBench_UsedIf(), noted);
         run(TRX_MODE_RX, false, NULL);
         df.tune_new = 7100000u; ts.dmod_mode = DEMOD_USB; run(TRX_MODE_TX, false, NULL);
         CHECK(ts.txrx_mode == TRX_MODE_TX && bk[0x36] == 0xFFB8u && hw.dac[1] && hw.dac[2] && Pmr171VuBench_UsedIf() == NOT_USED, "40 m, words %u: %04x (%u)", i, bk[0x36], noted);
@@ -899,9 +899,9 @@ static void image(void)
     carrier_fails(TWO, 12u); carrier_fails(SEVN, 12u);
     for (uint8_t r = 0; r < 2u; r++) { unit(r); lower(TWO); lower(SEVN); superhet(TWO); superhet(SEVN); }
     unit(1u);
-    /* 10 m FM in this image: HF's own rule, whatever the knob */
+    /* 6 m FM in this image: HF's own rule, whatever the knob (10 m keys by the IF, as the release) */
     pmr171_spur_tx = 1u; pmr171_vub_knobs.pa_level = 5u;
-    CHECK(why(28500000u, DEMOD_FM) == 0u && bk[0x36] == 0xFF90u && txc_fmpl_p == TXC_FMPL_START, "10 m: the loop's start (%u, %04x)", noted, bk[0x36]);
+    CHECK(why(52500000u, DEMOD_FM) == 0u && bk[0x36] == 0xFF90u && txc_fmpl_p == TXC_FMPL_START, "6 m: the loop's start (%u, %04x)", noted, bk[0x36]);
     pmr171_spur_tx = 0u; pmr171_vub_knobs.pa_level = 0xffu;
 
     /* no move while keyed on V/UHF, not even inside the band; HF as before */
@@ -974,7 +974,7 @@ int main(void)
     unit(1u);
     unsigned n = 0;
     for (uint32_t mhz = 118u; mhz <= 520u; mhz++)
-        if (mhz <= 225u || mhz >= 300u) { n++; CHECK(why(mhz * 1000000u, DEMOD_FM) == TXR_VU_UNKNOWN, "%u MHz: refused with 57 (%u)", mhz, noted); }
+        if (mhz <= 225u || mhz >= 300u) { n++; CHECK(why(mhz * 1000000u, DEMOD_FM) == (mhz >= 144u && mhz <= 148u ? TXR_SPUR : TXR_VU_UNKNOWN), "%u MHz: refused with 57, 2 m with 76 (%u)", mhz, noted); }
     CHECK(n == 108u + 221u, "%u frequencies", n);
     CHECK(bk_writes == 0u, "not one write to the BK4819 (%u)", bk_writes);
     /* and were the switch keyed there all the same: no step 8, as every build but the bench image */

@@ -9,6 +9,9 @@
 #include "pmr171_ft8_glue.h"
 #include "pmr171_gps_glue.h"
 #include "pmr171_cwtext_glue.h"
+#include "pmr171_hell_glue.h"
+#include "pmr171_dec_glue.h"
+#include "pmr171_keys_glue.h"
 #include "oproto.h"
 #include "txrefuse.h"
 #include "uikeys.h"
@@ -30,7 +33,7 @@ static char f_call[17], f_grid[9];
 static uint16_t serial = 1;              /* {NR}: RAM only, from 1 at each start */
 static const char *note;                 /* shown instead of the run's end text */
 static uint32_t txr_at, trip_at, drawn_ms;
-static uint8_t at_mode, at_dig;
+static uint8_t at_mode, at_dig, at_dec;     /* at_dec: a Hell run's decoder, 0 in the other modes */
 static int at_band;
 static uint8_t last_phase, last_n, last_left;
 #ifndef PMR171_RX_ONLY
@@ -43,6 +46,13 @@ static int8_t ed_slot = -1;
 static volatile uint8_t ptt_stop;        /* the operator's PTT, from its interrupt: the calls end at the next poll */
 static uint32_t presses;                 /* Pmr171Ptt_Presses at the run's start: a press since ends it, a tap between two polls too */
 static uint16_t ed_seen;
+/* A Hell run ends as a panel key goes down (pmr171_hell_glue.c), the other modes' at the key's event. So a Hell run keeps
+ * the keys that were down at its start, each until it's let go; and the event of a key that ended it comes later, with
+ * nothing running, and is taken here: a slot's key would start a new run. */
+#define KEY_UP_MS    40u                 /* up this long is let go, not a bounce */
+#define KEY_EVENT_MS 300u                /* after the release: the event has come by then */
+static uint32_t key_held, key_last, key_ms, ate_ms;
+static uint8_t key_ate;
 _Static_assert((int)T9_KNEXT == (int)UA_T9_NEXT && (int)T9_KACCEPT == (int)UA_T9_ACCEPT && (int)T9_KDEL == (int)UA_T9_DEL
                && (int)T9_KMODE == (int)UA_T9_MODE && (int)T9_KPHRASE == (int)UA_T9_PHRASE, "uiapps' A-CALL entry codes are t9's keys");
 _Static_assert(UA_ACL_R_ON1 == 3u, "A-CALL's slot rows start at 3, as Pmr171Acall_Set's");
@@ -104,6 +114,15 @@ int Pmr171Acall_RowSetText(unsigned row, const char *t)
     return s < 0 ? -1 : Pmr171Acall_SetText((unsigned)s, t);
 }
 
+uint32_t Pmr171Acall_KeysHeld(void) { return key_held; }
+static bool new_key(uint32_t now)        /* a panel key pressed since the run's start is down */
+{
+    const uint32_t k = Pmr171Keys_Physical();
+    if (k != key_last) { key_last = k; key_ms = now; }
+    else if (now - key_ms >= KEY_UP_MS) key_held &= k;
+    return (k & ~key_held) != 0u;
+}
+
 static void load(void)
 {
     acl_defaults(&cfg);
@@ -155,6 +174,23 @@ static void stop(enum acl_end why)
     if (acl_stop(&run, why) == ACL_A_STOP && ours) unkey();
 }
 
+/* the radio in the slot's mode, as far as the sender doesn't say it better */
+static int mode_there(void)
+{
+    switch (cfg.mode) {
+    case ACL_RTTY: case ACL_PSK31: return ts.dmod_mode == DEMOD_DIGI;
+#ifndef PMR171_RX_ONLY
+    case ACL_HELL: return Pmr171Hell_ModeOk();
+#endif
+    default: return ts.dmod_mode == DEMOD_CW;
+    }
+}
+static const char *mode_first(void)
+{
+    static const char *const t[ACL_MODES] = { "Set the radio to CW first", "Set the radio to RTTY first", "Set the radio to PSK31 first", "Set the radio to Feld Hell first" };
+    return t[cfg.mode < ACL_MODES ? cfg.mode : ACL_CW];
+}
+
 /* r->text through the TEXT screen's sender, after the TX policy check */
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 static void send(void)
@@ -169,11 +205,16 @@ static void send(void)
         note = txr_text((txr_reason_t)run.reason);
         return;
     }
-    const uint8_t target = (uint8_t)(cfg.mode == ACL_CW ? 1u : cfg.mode == ACL_RTTY ? 2u : 3u);
+    const uint8_t target = (uint8_t)(cfg.mode == ACL_CW ? 1u : cfg.mode == ACL_RTTY ? 2u : cfg.mode == ACL_HELL ? 5u : 3u);
     const int rc = Pmr171CwText_Send(-1, target, OPROTO_TS_NOW, (const uint8_t *)run.text, (uint16_t)strlen(run.text));
+    if (rc == OPE_TX_REFUSED && cfg.mode == ACL_HELL && Pmr171Hell_ModeOk()) {   /* the policy passed above: Crypt is on */
+        (void)acl_sent(&run, (uint8_t)TXR_CRYPT, &fl);
+        note = txr_text(TXR_CRYPT);
+        return;
+    }
     if (rc == OPE_TX_REFUSED) {          /* the radio isn't in the slot's mode */
         (void)acl_stop(&run, ACL_E_MODE);
-        note = cfg.mode == ACL_CW ? "Set the radio to CW first" : cfg.mode == ACL_RTTY ? "Set the radio to RTTY first" : "Set the radio to PSK31 first";
+        note = mode_first();
         return;
     }
     if (rc != 0) {
@@ -227,6 +268,7 @@ int Pmr171Acall_Ui(int code, unsigned row)
         ed_slot = -1;
         return 0;
     }
+    if (key_ate) return 0;               /* the key that ended a Hell run */
     note = NULL;
     if (code == UA_ACL_EDIT) {
         if (row < UA_ACL_R_ON1 || row >= UA_ACL_ROWS) return 0;
@@ -253,8 +295,8 @@ int Pmr171Acall_Ui(int code, unsigned row)
     }
     if (code >= 0x10 && code < 0x18) {
         load();
-        if (cfg.mode == ACL_RTTY ? !(ts.dmod_mode == DEMOD_DIGI) : cfg.mode == ACL_PSK31 ? !(ts.dmod_mode == DEMOD_DIGI) : ts.dmod_mode != DEMOD_CW) {
-            note = cfg.mode == ACL_CW ? "Set the radio to CW first" : cfg.mode == ACL_RTTY ? "Set the radio to RTTY first" : "Set the radio to PSK31 first";
+        if (!mode_there()) {
+            note = mode_first();
             return 0;
         }
         uint32_t ms;
@@ -268,7 +310,10 @@ int Pmr171Acall_Ui(int code, unsigned row)
         if (e != ACL_E_NONE) return 0;   /* the state line says why */
         at_mode = ts.dmod_mode;
         at_dig = ts.digital_mode;
+        at_dec = cfg.mode == ACL_HELL ? pmr171_decoder : 0u;
         at_band = band_now();
+        key_held = key_last = Pmr171Keys_Physical();
+        key_ms = HAL_GetTick();
         send();
         return 0;
     }
@@ -300,6 +345,13 @@ int Pmr171Acall_Running(void) { return acl_running(&run); }
 _Bool Pmr171Acall_Sending(void) { return acl_running(&run) != 0; }
 void Pmr171Acall_PttStop(void) { ptt_stop = 1; }
 
+/* Every main-loop pass, beside the poll's four times a second: a short tap that ends a Hell run is seen while it's down, so its
+ * event doesn't start another run. */
+int Pmr171Acall_KeyPass(int on_screen)
+{
+    return acl_running(&run) && at_dec && new_key(HAL_GetTick()) ? Pmr171Acall_Poll(on_screen) : 0;
+}
+
 int Pmr171Acall_Poll(int on_screen)
 {
     const uint32_t now = HAL_GetTick();
@@ -312,6 +364,8 @@ int Pmr171Acall_Poll(int on_screen)
         const int tx = ts.txrx_mode == TRX_MODE_TX || ts.ptt_req;
         /* the operator's PTT, key or paddle, or a program's PTT: they own TX now, and no call follows */
         const int pressed = ptt_stop || Pmr171Ptt_Presses() != presses || Board_PttDahLinePressed() || Board_DitLinePressed();
+        const bool key = at_dec && new_key(now);
+        if (key) { key_ate = 1; ate_ms = now; }   /* it ends the run, below */
         if (!on_screen) stop(ACL_E_LEAVE);
         else if (pmr171_txpr_trip_count != trip_at || pmr171_txr_count != txr_at) {   /* a protection or the TX timer took TX down, or a key-up was refused */
             const txr_reason_t why = pmr171_txpr_trip_count != trip_at ? txr_from_txpr((txpr_reason_t)pmr171_txpr_trip_last)
@@ -319,9 +373,10 @@ int Pmr171Acall_Poll(int on_screen)
             stop(why == TXR_TOT ? ACL_E_TXTIMER : ACL_E_TRIP);
             note = txr_text(why);
         }
+        else if (key && !pressed) stop(ACL_E_KEY);
         else if (dropped && !pressed) stop(ACL_E_DROP);
         else if (pressed || (run.phase == ACL_P_WAIT && tx)) stop(ACL_E_PTT);
-        else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig) stop(ACL_E_MODE);
+        else if (ts.dmod_mode != at_mode || ts.digital_mode != at_dig || (at_dec && pmr171_decoder != at_dec)) stop(ACL_E_MODE);
         else if (band_now() != at_band) stop(ACL_E_BAND);
         else {
 #ifndef PMR171_RX_ONLY
@@ -332,6 +387,10 @@ int Pmr171Acall_Poll(int on_screen)
             load();
             if (acl_poll(&run, &cfg, busy, &fl, now) == ACL_A_SEND) send();
         }
+    }
+    if (key_ate) {
+        if (Pmr171Keys_Physical() != 0u) ate_ms = now;
+        else if (now - ate_ms >= KEY_EVENT_MS) key_ate = 0;
     }
     uint16_t seen = 0;
     if (ed_slot >= 0) {

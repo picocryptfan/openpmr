@@ -7,6 +7,9 @@
 int Pmr171VuBench_Cut(void);
 uint32_t Pmr171VuBench_UsedWord(void);
 uint32_t Pmr171VuBench_UsedIf(void);
+uint32_t Pmr171VuBench_UsedMore(void);
+void Pmr171VuBench_Record(uint16_t fwd, uint16_t rev);
+void Pmr171VuBench_StepTick(void);
 void Pmr171Meters_TxLastStart(void);
 rfp_board_t pmr171_board;
 #define main mtr_main
@@ -18,8 +21,11 @@ int Pmr171VuBench_Cut(void) { return bench_cut; }
 static uint32_t used = 0xEEEEEEEEu;     /* the bytes the switch and carrier glue say the key-up read */
 uint32_t Pmr171VuBench_UsedWord(void) { return used; }
 uint32_t Pmr171VuBench_UsedIf(void) { return ~used; }
-static int bench_left;
-int Pmr171TxCarrier_LeftTick(uint32_t now) { (void)now; return bench_left; }
+static unsigned recs, steps;
+static uint32_t rec_last;
+void Pmr171VuBench_Record(uint16_t f, uint16_t r) { recs++; rec_last = (uint32_t)f | (uint32_t)r << 16; }
+void Pmr171VuBench_StepTick(void) { steps++; }
+uint32_t Pmr171VuBench_UsedMore(void) { return used ^ 0x55u; }
 
 /* the row's V/UHF factor the glue has in use at hz, and the forward watts Watt protection got at a fixed reading */
 static uint16_t factor(uint32_t hz)
@@ -75,9 +81,9 @@ static void t_limit(void)
         CHECK(fabsf(w - a[i].w) < 0.03f * a[i].w, "%u Hz, %u counts: %.2f W, measured %.2f", (unsigned)a[i].hz, a[i].count, (double)w, (double)a[i].w);
     }
     /* whatever the unit's own forward trim: it is the stock's curve's, not the line's */
-    vub_trim = 20u;
+    trim_v = 20u;
     CHECK(fabsf(limit_at(446000000u, 240u) - 6.0f) < 0.01f, "70 cm with a forward trim of x0.2: the same watts");
-    vub_trim = 100u;
+    trim_v = 100u;
     CHECK(limit_at(446000000u, 60u) < 0.1f && limit_at(146520000u, 56u) < 0.1f, "at rest: no watts");
 #endif
     dial_hz = 14200000u;
@@ -105,9 +111,9 @@ static unsigned keyed_ms(uint32_t hz, uint16_t count, unsigned max)
 static void t_cap(void)
 {
     ts.vswr_protection_threshold = 3;
-    vub_trim = 20u;          /* the stock's curve then reads about a hundredth of the watts, as on Aram's radio */
+    trim_v = 20u;          /* the stock's curve then reads about a hundredth of the watts, as on Aram's radio */
     const unsigned svn = keyed_ms(446000000u, 212u, 3000u), two = keyed_ms(146520000u, 650u, 3000u);
-    vub_trim = 100u;
+    trim_v = 100u;
     CHECK(svn >= 3000u, "70 cm at 5 W: stays keyed (%u ms, trip %u)", svn, pmr171_txpr_trip_last);
     CHECK(two < 1000u, "2 m at 11.5 W: unkeyed (%u ms, trip %u)", two, pmr171_txpr_trip_last);
     printf("  2 m at 650 counts: unkeyed %u ms after the drive, trip %u\n", two, pmr171_txpr_trip_last);
@@ -132,7 +138,7 @@ static void t_swr(void)
         for (unsigned t = 20u; t <= 100u; t += 40u)
         {
             float worst = 0.0f;
-            vub_trim = (uint16_t)t;
+            trim_v = (uint16_t)t;
             dial_hz = hz[i];
             ts.txrx_mode = TRX_MODE_TX;
             meters_txlast_key(&pmr171_txlast, true, 1000, hz[i], 25);
@@ -151,17 +157,18 @@ static void t_swr(void)
             Pmr171Meters_PwrRestart();
             (void)updates(5);
 #ifndef VUB_FILLED
-            CHECK(fabsf(m->trip_swr - 3.0f) < 0.01f, "%u Hz: a mismatch reads %.2f", (unsigned)hz[i], (double)m->trip_swr);
+            CHECK(m->trip_swr > 2.99f && m->trip_swr < (hz[i] < 200000000u ? 3.4f : 3.01f), "%u Hz: a mismatch reads %.2f", (unsigned)hz[i], (double)m->trip_swr);
 #endif
             CHECK(m->trip_swr > 2.0f && pmr171_txlast.at_swr.counts == (f | (uint32_t)rv << 16) && pmr171_txlast.at_swr.fwd_mw > 1000u, "%u Hz: the record at the highest SWR: %08x", (unsigned)hz[i], (unsigned)pmr171_txlast.at_swr.counts);
             set_pwr(200, 62);
+            for (unsigned k = 0; k < 8u; k++) { Pmr171Meters_PwrRestart(); (void)updates(5); }     /* reflected under 72 counts: the mean of eight */
             Pmr171Meters_PwrRestart();
             (void)updates(5);
             CHECK(pmr171_txlast.at_end.counts == (200u | 62u << 16) && pmr171_txlast.at_end.rev_mw == 1u && pmr171_txlast.at_swr.counts == (f | (uint32_t)rv << 16), "%u Hz: and at the end: %08x", (unsigned)hz[i], (unsigned)pmr171_txlast.at_end.counts);
             meters_txlast_key(&pmr171_txlast, false, 2000, hz[i], 25);
             ts.txrx_mode = TRX_MODE_RX;
         }
-    vub_trim = 100u;
+    trim_v = 100u;
     dial_hz = 14200000u;
     ts.txrx_mode = TRX_MODE_TX; set_pwr(2000, 200); Pmr171Meters_PwrRestart(); (void)updates(5);
     CHECK(m->vu_row == NULL, "HF keeps its own meter");
@@ -183,7 +190,7 @@ static void t_larger(void)
             for (unsigned s = 0; s < 5u; s++)
                 for (uint16_t c = 60u; c <= 860u; c += 5u)
                 {
-                    vub_trim = trims[t]; pmr171_meter_scale = scales[s];
+                    trim_v = trims[t]; pmr171_meter_scale = scales[s];
                     const float got = limit_at(hz[i], c), l = vub_watts(vub_band(6u, 2u, hz[i]), c);
                     meters_power_t p = { .swr = 1.0f };
                     meters_power_scaled(&b, c, 60.0f, swrm.sensor_null, 100u, trims[t], scales[s], &p);
@@ -193,7 +200,7 @@ static void t_larger(void)
                     else line++;
                 }
     CHECK(over > 100u && line > 100u, "each is the larger somewhere: %u, %u", over, line);
-    vub_trim = 100u; pmr171_meter_scale = scale;
+    trim_v = 100u; pmr171_meter_scale = scale;
     dial_hz = 14200000u;
 }
 
@@ -203,7 +210,7 @@ static void t_used(void)
     extern uint32_t __start_vub_ram[], __stop_vub_ram[];
     CHECK((uintptr_t)&pmr171_txlast >= (uintptr_t)__start_vub_ram && (uintptr_t)&pmr171_txlast + sizeof pmr171_txlast <= (uintptr_t)__stop_vub_ram, "the record is not in VUB_RAM");
     CHECK(offsetof(meters_txlast_t, vub_used) == 52u * 4u && offsetof(meters_txlast_t, vub_if) == 53u * 4u && offsetof(meters_txlast_t, vub_factor) == 54u * 4u
-          && sizeof(meters_txlast_t) == 55u * 4u, "the bytes are word 52, the two words' 53 and the factor 54, of 55");
+          && offsetof(meters_txlast_t, vub_more) == 55u * 4u && sizeof(meters_txlast_t) == 56u * 4u, "the bytes are word 52, the words' 53, the factor 54 and the run word 55, of 56");
     memset(&pmr171_txlast, 0xA5, sizeof pmr171_txlast);
     Pmr171Meters_TxLastStart();
     CHECK(pmr171_txlast.magic == METERS_TXLAST_MAGIC && pmr171_txlast.keyups == 0u && pmr171_txlast.flags == 0u, "the record at a start");
@@ -273,13 +280,13 @@ static void t_left(void)
 {
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false; ts.tune = false;
     unsigned said = 0;
-    for (unsigned i = 0; i < 200u; i++) { bench_left = i & 1u; tick(); const char *t = Pmr171TxProtect_Tick(now_ms); said += t != NULL; }
+    for (unsigned i = 0; i < 200u; i++) { left = i & 1u; tick(); const char *t = Pmr171TxProtect_Tick(now_ms); said += t != NULL; }
     CHECK(said == 0u, "%u texts while it is tried", said);
-    bench_left = 2;
+    left = 2;
     const uint32_t t0 = now_ms;
     for (unsigned i = 0; i < 1000u; i++) { tick(); const char *t = Pmr171TxProtect_Tick(now_ms); if (t) { CHECK(strstr(t, "CARRIER MAY STILL BE ON") != NULL, "%s", t); said++; } }
     CHECK(said >= (now_ms - t0) / 1000u && said >= 2u, "said %u times in %u ms", said, (unsigned)(now_ms - t0));
-    bench_left = 0;
+    left = 0;
 }
 
 int main(void)

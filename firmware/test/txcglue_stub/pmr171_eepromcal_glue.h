@@ -9,6 +9,7 @@ int Pmr171EepromCal_TxIf(uint32_t *hz);
 enum { EEPROMCAL_PLAN_ALL, EEPROMCAL_PLAN_ITU1, EEPROMCAL_PLAN_ITU2, EEPROMCAL_PLAN_ITU3 };
 uint8_t Pmr171EepromCal_Plan(void);
 uint8_t Pmr171EepromCal_BandIndex(uint32_t freq_hz);
+uint8_t Pmr171EepromCal_TxBandIndex(uint32_t freq_hz, uint8_t *other);
 int Pmr171EepromCal_FmPaLevel(uint8_t band);
 /* pwr-watts, fix-66-2: the 28 MHz FM loop's target and cap step, set by the test (the real ones: pwrtab) */
 float Pmr171EepromCal_LoopTargetW(float step_w, float max_w);

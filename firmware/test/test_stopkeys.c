@@ -49,6 +49,7 @@ static int Pmr171Cat_RxEmpty(void) { return queue_empty; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; note_due = true; }
 static bool RadioManagement_FmRefuse(void) { if (fm_stuck) Pmr171TxRefuse_Note(TXR_FM_OPEN); return fm_stuck; }
 static bool RadioManagement_IsTxDisabledBy(int x) { (void)x; return false; }
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* a pre-check's TX frequency (TX VFO, XIT) */
 static int Pmr171TxPolicy_Check(uint32_t f, uint8_t m) { (void)f; (void)m; return TXP_OK; }
 static int Pmr171Tuner_CwHeld(void) { return 0; }
 static int Pmr171SwrSweep_CwHeld(void) { return 0; }

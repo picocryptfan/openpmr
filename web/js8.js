@@ -121,6 +121,8 @@
     if (b[0] === '1') return b[1] === '1' ? codes(b.slice(2, Math.max(2, end))) : [{ huff: b.slice(2, Math.max(2, end)) }];
     return b.startsWith('000') ? [{ head: true }] : [];
   }
+  // Lists of several speeds may take turns (firmware's "All JS8 speeds"): each speed's slots are counted on their own, and a
+  // message goes on only in lists of its own speed; the places are shared, as on the radio.
   // The frames of each JS8_LIST joined by offset, time and slot exactly as the radio joins them (js8_join_add), so that
   // take(JS8_MSG) finds the parts of that message by its submode, first slot and offset; null when they aren't here, or
   // when two messages share all three: nothing says which is which, so the radio's text stands for both. A message may come
@@ -128,11 +130,11 @@
   // full (30) and who a message is to, only matter past 30 messages at once: then the radio's text stands.
   class Joiner {
     constructor() { this.clear(); }
-    clear() { this.open = []; this.done = []; this.sub = -1; this.slot = -1; this.at = 0; }
-    near(o, l) { return Math.abs(o.hz - l.hz) <= NEAR_HZ[this.sub] && Math.abs(o.dt - l.dt_cs) <= NEAR_CS; }
+    clear() { this.open = []; this.done = []; this.sub = -1; this.at = 0; this.clock = {}; }
+    near(o, l) { return o.sub === this.sub && Math.abs(o.hz - l.hz) <= NEAR_HZ[this.sub] && Math.abs(o.dt - l.dt_cs) <= NEAR_CS; }
     // its station began another: a first frame right at its place, in a slot that gave it none
     overtaken(o) {
-      return this.open.some(p => p.first && p.start > o.last && p.start < this.at && Math.abs(p.hz - o.hz) <= 2 && Math.abs(p.dt - o.dt) <= 6);
+      return this.open.some(p => p.first && p.sub === o.sub && p.start > o.last && p.start < this.at && Math.abs(p.hz - o.hz) <= 2 && Math.abs(p.dt - o.dt) <= 6);
     }
     // the message a frame goes on: null none's, undefined when it may be one of several's, and then none of them gets it
     find(l) {
@@ -150,19 +152,19 @@
         o.last = at;
         if (last && !o.ended) { last = false; o.ended = true; }
       }
-      if (!this.open.some(o => o.dim && !o.ended && Math.abs(o.hz - l.hz) <= 20)) for (const o of near) o.over = true;
+      if (!this.open.some(o => o.sub === this.sub && o.dim && !o.ended && Math.abs(o.hz - l.hz) <= 20)) for (const o of near) o.over = true;
       return undefined;
     }
     end(o) { this.open = this.open.filter(p => p !== o); this.done.unshift(o); if (this.done.length > KEEP_DONE) this.done.pop(); }
     add(list) {
-      if (list.sub !== this.sub) { this.open = []; this.sub = list.sub; this.slot = -1; }
-      const perDay = O.FT8_DAY_MS / SLOT_MS[list.sub];
-      if (this.slot < 0) this.at = list.slot;
-      else if (list.slot !== this.slot) {   // the slots are counted on over midnight, and back when the clock steps back
-        const d = ((list.slot - this.slot) % perDay + perDay) % perDay;
+      const perDay = O.FT8_DAY_MS / SLOT_MS[list.sub], c = this.clock[list.sub];   // that speed's last slot, and its count
+      this.sub = list.sub;
+      this.at = c ? c.at : list.slot;
+      if (c && list.slot !== c.slot) {   // the slots are counted on over midnight, and back when the clock steps back
+        const d = ((list.slot - c.slot) % perDay + perDay) % perDay;
         this.at += d > perDay / 2 ? d - perDay : d;
       }
-      this.slot = list.slot;
+      this.clock[list.sub] = { slot: list.slot, at: this.at };
       for (const l of list.lines) {
         const parts = frameParts(l.text, l.bits);
         if (!parts) continue;
@@ -172,7 +174,7 @@
         if (!o) {
           o = { sub: list.sub, slot: list.slot, from: l.hz, first, start: this.at, undo: 0, parts: [] };
           const full = this.open.length >= JOINS && !(first && l.bits & I3.LAST);
-          const out = !full ? null : this.open.filter(p => first || !p.named).sort((p, q) => p.last - q.last)[0];
+          const out = !full ? null : this.open.filter(p => first || !p.named).sort((p, q) => (p.last + 1) * SLOT_MS[p.sub] - (q.last + 1) * SLOT_MS[q.sub])[0];
           if (out) { if (!out.dim) out.parts.push('...'); this.end(out); } else if (full) continue;
           this.open.push(o);
         } else {
@@ -185,7 +187,7 @@
         if (l.bits & I3.LAST) this.end(o);
       }
       if (list.flags & O.FT8_LAST) {   // js8_join_late: the rest of these never came
-        for (const o of this.open.filter(p => p.over || this.at - p.last > JOIN_GAP || p.last > this.at)) { if (!o.dim) o.parts.push('...'); this.end(o); }
+        for (const o of this.open.filter(p => p.sub === this.sub && (p.over || this.at - p.last > JOIN_GAP || p.last > this.at))) { if (!o.dim) o.parts.push('...'); this.end(o); }
       }
     }
     take(m) {

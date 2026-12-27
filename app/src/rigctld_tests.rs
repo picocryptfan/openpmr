@@ -9,6 +9,8 @@ struct Fake {
     st: Mutex<Answer>,
     meters: Mutex<Answer>,
     tuner: Mutex<i32>,
+    /// "100 % means 20 W"; None: a radio without the row.
+    pct: Mutex<Option<i32>>,
     ops: Mutex<Vec<Op>>,
     fail: Mutex<Option<LinkErr>>,
     refuse: Mutex<Option<u8>>,
@@ -35,6 +37,7 @@ fn fake() -> Arc<Fake> {
             ..Default::default()
         }),
         tuner: Mutex::new(1),
+        pct: Mutex::new(None),
         ops: Mutex::new(Vec::new()),
         fail: Mutex::new(None),
         refuse: Mutex::new(None),
@@ -72,6 +75,7 @@ impl Link for Fake {
                 st.mode = f.mode.or(st.mode);
                 st.filter_hz = f.filter_hz.or(st.filter_hz);
                 st.power_step = f.power_step.or(st.power_step);
+                st.power_dw = if f.power_step.is_some() { None } else { f.power_dw.or(st.power_dw) };
                 Ok(st.clone())
             }
             Op::Meters => Ok(self.meters.lock().unwrap().clone()),
@@ -84,6 +88,11 @@ impl Link for Fake {
                 st.flags = Some(if on { st.flags.unwrap() | 1 } else { st.flags.unwrap() & !1 });
                 Ok(Answer { on: Some(on), ..Default::default() })
             }
+            Op::GetSetting { item: 0x43F6 } => match *self.pct.lock().unwrap() {
+                Some(v) if v < 0 => Err(LinkErr::Radio { code: -v as u8 }),
+                Some(v) => Ok(Answer { value: Some(v), ..Default::default() }),
+                None => Err(LinkErr::Radio { code: 3 }),
+            },
             Op::GetSetting { .. } => Ok(Answer { value: Some(*self.tuner.lock().unwrap()), ..Default::default() }),
             Op::SetSetting { value, .. } => {
                 *self.tuner.lock().unwrap() = value;
@@ -195,6 +204,20 @@ fn a_mode_set_holds_through_the_next_frequency() {
 }
 
 #[test]
+fn a_busy_radio_never_turns_a_percent_into_a_step() {
+    let f = fake();
+    let sh = shared(f.clone());
+    *f.pct.lock().unwrap() = Some(-7); // busy: whether the row is there isn't known
+    for line in ["L RFPOWER 1.0", "\\power2mW 0.5 14074000 USB", "\\mW2power 5000 14074000 USB"] {
+        assert_eq!(ask(&sh, line), "RPRT -9\n", "{line}");
+    }
+    assert!(!f.ops.lock().unwrap().iter().any(|o| matches!(o, Op::SetState { .. })), "a power was set");
+    *f.pct.lock().unwrap() = Some(1);
+    assert_eq!(ask(&sh, "L RFPOWER 1.0"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { power_dw: Some(200), ..Default::default() } });
+}
+
+#[test]
 fn a_mode_set_is_kept_for_a_frequency_that_failed() {
     let f = fake();
     let sh = shared(f.clone());
@@ -240,6 +263,37 @@ fn split_reads_and_sets_tx_only_in_split() {
     assert_eq!(ask(&sh, "i\n"), "14080000\n");
     assert_eq!(ask(&sh, "x\n"), "RPRT -11\n");
     assert_eq!(ask(&sh, "X USB 0\n"), "RPRT -11\n");
+}
+
+/// watts-app: by steps as ever, and what the radio says of the power in use; with the radio's row on, watts.
+#[test]
+fn power_in_watts() {
+    let f = fake();
+    let sh = shared(f.clone());
+    assert_eq!(ask(&sh, "2 0.4 14074000 PKTUSB\n"), "RPRT -11\n"); // an older radio says no watts
+    for pct in [None, Some(0)] {
+        *f.pct.lock().unwrap() = pct;
+        assert_eq!(ask(&sh, "L RFPOWER 0.4\n"), "RPRT 0\n");
+        assert_eq!(f.last(), Op::SetState { fields: SetFields { power_step: Some(10), ..Default::default() } });
+        f.st.lock().unwrap().drive_dw = Some(32);
+        assert_eq!(ask(&sh, "l RFPOWER\n"), "0.400000\n");
+        assert_eq!(ask(&sh, "\\power2mW 0.400 14074000 PKTUSB\n"), "3200\n");
+        assert_eq!(ask(&sh, "4 3200 14074000 PKTUSB\n"), "0.400000\n");
+        assert_eq!(ask(&sh, "2 0.8 14074000 PKTUSB\n"), "RPRT -11\n"); // another step's watts: not known
+        assert_eq!(ask(&sh, "2 0.4 7074000 PKTUSB\n"), "RPRT -11\n"); // nor another band's
+        assert_eq!(ask(&sh, "4 5000 14074000 PKTUSB\n"), "RPRT -11\n");
+        assert_eq!(ask(&sh, "2 1.5 14074000 PKTUSB\n"), "RPRT -1\n");
+    }
+    *f.pct.lock().unwrap() = Some(1);
+    assert_eq!(ask(&sh, "l RFPOWER\n"), "0.160000\n"); // a step still set: the 3.2 W it gives
+    assert_eq!(ask(&sh, "L RFPOWER 0.25\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { power_dw: Some(50), ..Default::default() } });
+    assert_eq!(ask(&sh, "l RFPOWER\n"), "0.250000\n");
+    assert_eq!(ask(&sh, "2 0.25 7074000 USB\n"), "5000\n"); // any band: the radio's own rule
+    assert_eq!(ask(&sh, "4 5000 7074000 USB\n"), "0.250000\n");
+    assert_eq!(ask(&sh, "4 25000 7074000 USB\n"), "RPRT -1\n");
+    assert_eq!(ask(&sh, "L RFPOWER 0\n"), "RPRT 0\n");
+    assert_eq!(f.last(), Op::SetState { fields: SetFields { power_dw: Some(1), ..Default::default() } });
 }
 
 #[test]
@@ -487,6 +541,39 @@ fn hamlib_rigctl_model_2_against_the_server() {
     );
     assert_eq!(f.st.lock().unwrap().power_step, Some(5));
     assert!(f.count(&Op::Ptt { on: true }) == 1 && f.count(&Op::Ptt { on: false }) >= 1);
+    srv.stop();
+}
+
+/// Hamlib's own client with has_power2mW=1: it asks the server and hands on the answer. Told 0, it works the figure out itself
+/// from \\dump_state's range, whose power is -1 (not stated): 0 mW, or 4294967295 for 1.0.
+#[test]
+fn hamlib_rigctl_model_2_asks_the_server_for_mw() {
+    if std::process::Command::new("rigctl").arg("--version").output().is_err() {
+        eprintln!("rigctl not installed: skipped");
+        return;
+    }
+    let f = fake();
+    let mut srv = Server::start(0, f.clone()).unwrap();
+    let addr = format!("127.0.0.1:{}", srv.port());
+    let rig = |cmds: &[&str]| {
+        let out = std::process::Command::new("timeout")
+            .args(["20", "rigctl", "-m", "2", "-r", &addr])
+            .args(cmds)
+            .stdin(std::process::Stdio::null())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        (out.status.success() && !text.contains("error"), text)
+    };
+    let old = rig(&["2", "0.4", "14074000", "PKTUSB"]);
+    assert!(!old.0 && old.1.starts_with("error = "), "an older radio says no watts: an error, never a figure: {old:?}");
+    f.st.lock().unwrap().drive_dw = Some(32);
+    assert_eq!(rig(&["2", "0.4", "14074000", "PKTUSB"]), (true, "3200".into()));
+    assert_eq!(rig(&["4", "3200", "14074000", "PKTUSB"]), (true, "0.400000".into()));
+    assert!(!rig(&["2", "1.0", "14074000", "PKTUSB"]).0, "another step's watts are not known");
+    *f.pct.lock().unwrap() = Some(1);
+    assert_eq!(rig(&["2", "0.275", "7074000", "USB"]), (true, "5500".into()));
+    assert_eq!(rig(&["4", "5500", "7074000", "USB"]), (true, "0.275000".into()));
     srv.stop();
 }
 

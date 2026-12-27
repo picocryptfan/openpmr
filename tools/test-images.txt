@@ -1,0 +1,9 @@
+# The one list of test images: builds for a bench or a check, never an update or a release. Each firmware holds its text; every
+# tool that makes, checks or sends an update, and every release script, refuses a file with one of these in it. A line: the
+# text, a tab, what the refusal says after "this is ". Read as it is by tools/make-update.py, the release scripts
+# (tools/not-test-image.sh) and the app (app/src/stick.rs); copied in web/fwimage.js and pmr171/pmr171/fwupdate.py, which
+# ship without this folder. tools/test-test-images.py fails when a copy differs, or when a firmware's text isn't here.
+PMR171 CRASH TEST IMAGE	the crash test image: it stops at start-up on purpose
+PMR171 UNKNOWN BOARD TEST IMAGE	the unknown-board test image: receive only on every radio, never a release
+PMR171 VUHF BENCH TEST IMAGE	the V/UHF bench image: it keys 2 m and 70 cm on one bench only, never a release
+PMR171 DEV BIAS TEST IMAGE	the bias test image: it can raise the transmitter's bias on 10 and 17 m, for one bench only, never a release

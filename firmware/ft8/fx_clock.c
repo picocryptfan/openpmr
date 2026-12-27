@@ -14,10 +14,14 @@ uint8_t fx_clock_pick(struct fx_clock *c, const struct fx_clock_in *in, uint32_t
 {
     if (in->link_ok || in->gps_ok) {
         *off = in->link_ok ? in->link_off : in->gps_off;
-        c->synced = 1;
+        c->synced = c->had = 1;
         c->sync_off = *off;
         c->sync_ms = now_ms;
         return in->link_ok ? FX_CLOCK_LINK : FX_CLOCK_GPS;
+    }
+    if (in->hold && c->had) {
+        *off = c->sync_off;
+        return FX_CLOCK_LOCAL;
     }
     if (!in->rtc_ok) {                      /* the local count, on from the last sync if any */
         *off = c->synced ? c->sync_off : 0;

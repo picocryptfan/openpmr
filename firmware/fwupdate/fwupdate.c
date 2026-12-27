@@ -17,6 +17,32 @@ const char *const fu_serial_lines[FU_LINES] = {
     "send this radio new firmware.",
     "Yes starts it over the link.",
 };
+const char fu_stock_title[] = "Go back to the stock?";
+const char *const fu_stock_lines[FU_STOCK_LINES] = {
+    "put the stock firmware back.",
+    "Yes erases OpenPMR's channels,",
+    "settings and keys on this radio.",
+    "Use the version it had before.",
+};
+const char *const fu_stock_keep_lines[FU_STOCK_LINES] = {
+    "put the stock firmware back.",
+    "OpenPMR's channels, settings",
+    "and keys stay on this radio.",
+    "Use the version it had before.",
+};
+const char *const fu_stock_file_lines[FU_STOCK_LINES] = {
+    "put the stock firmware back.",
+    "This file erases OpenPMR's settings",
+    "and keys. Its channels stay.",
+    "Use the version it had before.",
+};
+const char fu_stock_yes[] = "Yes, go back";
+const char fu_stock_go_title[] = "Back to the stock";
+const char *const fu_stock_go_lines[FU_STOCK_GO_LINES] = {
+    "Erasing OpenPMR's settings.",
+    "Then the stock firmware is written.",
+    "Don't remove the battery.",
+};
 const char fu_yes[] = "Yes, update";
 const char fu_no[] = "Any other key: No";
 const char fu_notice_title[] = "Firmware update";

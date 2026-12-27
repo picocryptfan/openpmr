@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "sat.h"
+#include "bank2.h"   /* BANK2_CODE: as sat.c */
 
 #define PI      3.14159265358979323846
 #define TWOPI   (2.0 * PI)
@@ -60,7 +61,7 @@ void sat_look_ecef(const struct sat_obs *o, const double re[3], const double ve[
     l->rate = (d[0] * ve[0] + d[1] * ve[1] + d[2] * ve[2]) / l->range;
 }
 
-int sat_look_at(const struct sat_sgp4 *s, const struct sat_obs *o, double jd, struct sat_look *l)
+BANK2_CODE int sat_look_at(const struct sat_sgp4 *s, const struct sat_obs *o, double jd, struct sat_look *l)
 {
     double rt[3], vt[3], re[3], ve[3];
     const int e = sat_prop(s, (jd - s->jd) * 1440.0, rt, vt);

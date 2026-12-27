@@ -204,7 +204,7 @@ const SCREEN = `(() => {
   if (h < box / 2 - 0.5) out.push('screen: scope ' + n(h) + ' px of the box\\'s ' + n(box) + ', under half (strip ' + n(a.height) + ' px)');
   return out;
 })()`;
-// dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 12 tiles,
+// dash-menu: off a phone, 'open' opens the menu with Menu and measures it (under the bar, inside the screen, 13 tiles,
 // Hold to transmit uncovered); 'keys' checks Esc, F9, 1, Esc back to Radio, ], a digit into the dial, and a page under
 // the bar with no strip. Each key is a keydown on the page; nothing is sent to the radio.
 const MENU = step => `(() => {
@@ -218,7 +218,7 @@ const MENU = step => `(() => {
     if (r.top < d.bottom - 0.5) out.push('menu starts inside the bar');
     if (r.bottom > innerHeight + 0.5 || r.left < -0.5 || r.right > innerWidth + 0.5) out.push('menu past the screen');
     const n = [...m.querySelectorAll('.menu-tile')].filter(t => t.getClientRects().length).length;
-    if (n !== 12) out.push(n + ' tiles shown');
+    if (n !== 13) out.push(n + ' tiles shown');
     const e = document.elementFromPoint((p.left + p.right) / 2, (p.top + p.bottom) / 2);
     if (!e || !(e === b || b.contains(e))) out.push('Hold to transmit covered');
     return out;
@@ -244,6 +244,17 @@ const MENU = step => `(() => {
     if (Math.abs(c.top - bar.getBoundingClientRect().bottom) > 1) out.push('a page does not start under the bar');
     location.hash = '#operate/receive'; return later();
   }).then(() => out);
+})()`;
+// The group's tabs are the only way to some pages (menu.test.js counts on them), so wherever they are drawn they can be
+// clicked, at the top of the view and at every size.
+const WAYS = `(() => {
+  const n = document.getElementById('nav-tabs');
+  if (n.hidden) return [];   // a group of one view
+  return [...n.querySelectorAll('a')].filter(a => {
+    a.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    const b = a.getBoundingClientRect(), e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+    return !e || !(e === a || a.contains(e));
+  }).map(a => 'no way to ' + a.getAttribute('href') + ': its tab cannot be clicked');
 })()`;
 // A phone's sheet: 'open' opens it and measures it; 'close' checks Esc, Esc while keyed, and a tap outside.
 const SHEET = (n, step) => `(() => {
@@ -338,11 +349,13 @@ const SHEET = (n, step) => `(() => {
     for (const view of views) {
       if (view) await evaluate(`location.hash = '#${view}'`);
       await wait(200);
+      const ways = (await evaluate(WAYS)).value || ['tabs measure failed'];
       await evaluate(`scrollTo(0, document.documentElement.scrollHeight); for (const e of document.querySelectorAll('.col, .side, .scope-col')) e.scrollTop = e.scrollHeight`);   // at the foot, far from where the strip sits
       await wait(250);
       const tag = `${w}x${h} ${text}px ${theme} ${view || 'page'}`;
       cases.push(tag);
       at = tag;
+      for (const f of ways) fails.push(tag + ': ' + f);
       for (const f of (await evaluate(MEASURE)).value || ['measure failed']) fails.push(tag + ': ' + f);
       if (touch && theme === 'light') for (const f of (await evaluate(TARGETS)).value || ['targets measure failed']) fails.push(tag + ': ' + f);
       if (text === 16 && phone) {

@@ -45,6 +45,8 @@ static uint8_t pmr171_tx_comp;                  /* our compressor: 0 off, 1 to 1
 #define PMR171_EQ_PEAKS 3
 static int pmr171_eq_tx[PMR171_EQ_PEAKS];
 static bool is_ssb(uint8_t m) { return m == DEMOD_USB || m == DEMOD_LSB; }
+static const bool digi = false;                 /* plain DIGI takes the same branch: test_digitx */
+static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB; }
 static int Pmr171TxCarrier_InvertSb(void) { return 0; }
 static int32_t AudioDriver_GetTranslateFreq(void) { return 12000; }
 static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { (void)i; (void)q; (void)n; (void)hz; }

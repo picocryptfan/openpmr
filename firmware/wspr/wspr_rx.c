@@ -153,7 +153,7 @@ static float turn(float f0, float drift, int k) { return 2.0f * PI_F / WSPR_BB_F
 /* a drift that turns back, as Hz from its lowest to its highest: a parabola over the message, 0 on average */
 static float curve(int k) { float u = ((float)k - 81.0f) / 81.0f; return u * u - 1.0f / 3.0f; }
 
-static void dbuild(struct wspr_rx *r, struct dec *d, float f0, float drift, int lag)
+BANK2_CODE static void dbuild(struct wspr_rx *r, struct dec *d, float f0, float drift, int lag)
 {
     __typeof__(r->q) *q = &r->q;
     int o = dof(lag);
@@ -215,7 +215,7 @@ BANK2_CODE static float dtrial(struct wspr_rx *r, struct dec *d, float f0, float
 /* add each symbol's soft value to fs (their rms 1), read with its nb / 2 neighbours either side as one
  * coherent stretch: the best of the bits' combinations with a one here less the best with a zero.
  * Returned: the sum of the better ones, highest at the right frequency and drift. */
-static float soft(const float *z, int nb, float *fs, float *t)
+BANK2_CODE static float soft(const float *z, int nb, float *fs, float *t)
 {
     float e = 1e-9f, all = 0;
     for (int k = 0; k < WSPR_SYMS; k++) {
@@ -315,6 +315,10 @@ static int peaks(struct wspr_rx *r, struct dec *d)
         d->cand[3 * at] = (float)b; d->cand[3 * at + 1] = snr; d->cand[3 * at + 2] = v;
     }
     r->cand += (uint32_t)nc;
+    if (r->pass == 0) {
+        r->npk = (uint8_t)nc;
+        for (int i = 0; i < nc; i++) r->pk[i] = WSPR_CENTER_HZ + (d->cand[3 * i] - 256.0f) * (WSPR_BB_FS / 512.0f);
+    }
     return nc;
 }
 
@@ -504,7 +508,7 @@ static void tables(struct dec *d)
     }
 }
 
-int wspr_rx_step(struct wspr_rx *r, struct wspr_hit *hits, int max)
+BANK2_CODE int wspr_rx_step(struct wspr_rx *r, struct wspr_hit *hits, int max)
 {
     if (!r->iq || r->state != WSPR_RX_FULL) return 0;
     struct dec D, *d = &D;

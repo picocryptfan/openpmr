@@ -69,6 +69,8 @@ pub mod t {
     pub const TUNER_CTL: u8 = 0xD7;
     pub const SCAN_CTL: u8 = 0xD8;
     pub const SCAN_STATE: u8 = 0xD9;
+    pub const WSPR_CTL: u8 = 0xDA;
+    pub const WSPR_STATE: u8 = 0xDB;
     pub const RESTART: u8 = 0xD2;
 }
 
@@ -108,21 +110,21 @@ const READS: &[u8] = &[
 ];
 /// Messages whose first byte 0 is a stop: any client may send that, with no lend, as the radio takes it from any link.
 /// The radio's own list (`oproto_needs_control`): hub_tests.rs reads both.
-const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL, t::SAT_CTL, t::FT8_SEND, t::JS8_SEND, t::SSTV_SEND];
+const STOPS: &[u8] = &[t::PTT, t::TUNER_CTL, t::SCAN_CTL, t::SAT_CTL, t::FT8_SEND, t::JS8_SEND, t::SSTV_SEND, t::WSPR_CTL];
 /// JS8_SEND's action for the automatic replies, and TEXT_SEND's clear flag (docs/protocol.md).
 const JS8_AUTO: u8 = 4;
 const TEXT_CLEAR: u8 = 2;
 /// Answers that are also state for everyone: the asker gets its own sequence number back, every other client the frame
 /// too. A push whose sequence number happens to match an old request so still reaches every page (a tune's end). A
 /// SUBSCRIBED here is any stream's but the receive audio, which `subscribed` answers.
-const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::SUBSCRIBED];
+const ANSWER_ALL: &[u8] = &[t::TUNER_STATE, t::SCAN_STATE, t::WSPR_STATE, t::SUBSCRIBED];
 /// Radio frames every client gets whatever their sequence number. AUDIO goes to those who asked (`listens`).
 const TO_ALL: &[u8] = &[t::METERS, t::TX_STATE, t::SPECTRUM, t::PTT_STATE, t::PONG];
 
-/// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its four targets.
+/// The frame only stops something: a first byte 0 of `STOPS`, or a text's plain clear for one of its five targets.
 fn is_stop(ty: u8, p: &[u8]) -> bool {
     if ty == t::TEXT_SEND {
-        return matches!(p, [1..=4, TEXT_CLEAR]);
+        return matches!(p, [1..=5, TEXT_CLEAR]);
     }
     STOPS.contains(&ty) && p.first().copied().unwrap_or(0) == 0
 }
@@ -245,10 +247,13 @@ pub type Clock = Arc<dyn Fn() -> Instant + Send + Sync>;
 pub const STARTS_TX: &[u16] = &[4127, 16928, 16932, 16890, 16793];
 /// The rows that keep the radio from transmitting, or hold where and how hard: TX lock, TX range, Watt protection.
 pub const HOLDS_TX: &[u16] = &[16553, 16874, 17057];
+/// The rows that let something else control the radio, or stop it: RS-232 CAT, USB control. One set by a guest would outlast
+/// its lend, and one turned off could shut the page's own way in.
+pub const LETS_IN: &[u16] = &[16822, 17201];
 /// The policy: a guest presses none of the radio's keys (they reach every menu, and start sends that belong to no link)
-/// and sets none of `STARTS_TX` and `HOLDS_TX`, on or off: those are the page's.
+/// and sets none of `STARTS_TX`, `HOLDS_TX` and `LETS_IN`, on or off: those are the page's.
 pub fn guests(role: Role, ty: u8, p: &[u8]) -> Option<u8> {
-    let kept = |id: u16| STARTS_TX.contains(&id) || HOLDS_TX.contains(&id);
+    let kept = |id: u16| STARTS_TX.contains(&id) || HOLDS_TX.contains(&id) || LETS_IN.contains(&id);
     let row = || matches!(p, [lo, hi, ..] if kept(u16::from_le_bytes([*lo, *hi])));
     let no = role == Role::Remote && (ty == t::KEY || (matches!(ty, t::SET_VALUE | t::SET_STEP) && row()));
     no.then_some(ERR_LINK_REFUSED)
@@ -282,7 +287,7 @@ struct Route {
     audio: bool,
 }
 
-/// What a client can start that goes on sending by itself; the text's with its target (CW, RTTY, PSK, Olivia).
+/// What a client can start that goes on sending by itself; the text's with its target (CW, RTTY, PSK, Olivia, Hell).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Ft8,
@@ -290,6 +295,8 @@ enum Kind {
     /// JS8's automatic replies: no run, but the radio answers others until they are off.
     Js8Auto,
     Sstv,
+    /// The radio's WSPR beacons, for hours.
+    Wspr,
     Text(u8),
 }
 
@@ -302,6 +309,7 @@ impl Kind {
             t::JS8_SEND if first == JS8_AUTO => Some(Kind::Js8Auto),
             t::JS8_SEND if first != 0 => Some(Kind::Js8),
             t::SSTV_SEND if first != 0 => Some(Kind::Sstv),
+            t::WSPR_CTL if first != 0 => Some(Kind::Wspr),
             t::TEXT_SEND if p.get(1..) != Some(&[TEXT_CLEAR]) => Some(Kind::Text(first)),
             _ => None,
         }
@@ -312,6 +320,7 @@ impl Kind {
             Kind::Js8 => (t::JS8_SEND, vec![0, 0, 0]),
             Kind::Js8Auto => (t::JS8_SEND, vec![JS8_AUTO, 0, 0]),
             Kind::Sstv => (t::SSTV_SEND, vec![0, 0]),
+            Kind::Wspr => (t::WSPR_CTL, vec![0; 7]),
             Kind::Text(target) => (t::TEXT_SEND, vec![target, TEXT_CLEAR]),
         }
     }
@@ -321,6 +330,7 @@ impl Kind {
             Kind::Ft8 => t::FT8_TX,
             Kind::Js8 | Kind::Js8Auto => t::JS8_TX,
             Kind::Sstv => t::SSTV_TX,
+            Kind::Wspr => t::WSPR_STATE,
             Kind::Text(_) => t::TEXT_STATE,
         }
     }
@@ -511,7 +521,7 @@ impl Inner {
             return;
         }
         let live = match f.ty {
-            t::FT8_TX | t::JS8_TX => first != 0,
+            t::FT8_TX | t::JS8_TX | t::WSPR_STATE => first != 0,
             t::SSTV_TX => first == 1 || first == 2,
             t::TEXT_STATE => true,
             _ => return,
@@ -1156,6 +1166,8 @@ fn state_answer(p: &[u8]) -> Result<Answer, LinkErr> {
         flags: Some(p[9]),
         filter_hz: Some(u16::from_le_bytes([p[10], p[11]])),
         power_step: p.get(14).copied(),
+        power_dw: Some(u16::from_le_bytes([p[12], p[13]])).filter(|&w| w > 0),
+        drive_dw: (p.len() >= 25).then(|| u16::from_le_bytes([p[21], p[22]])).filter(|&w| w > 0), // watts-app; the band's most and the two limits after it are the page's
         ..Answer::default()
     })
 }
@@ -1178,6 +1190,10 @@ pub fn state_set(f: &SetFields) -> Vec<u8> {
     }
     if let Some(v) = f.filter_hz {
         mask |= 0x08;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    if let Some(v) = f.power_dw {
+        mask |= 0x10;
         out.extend_from_slice(&v.to_le_bytes());
     }
     if let Some(v) = f.power_step {
@@ -1300,6 +1316,33 @@ impl Link for HubLink {
 #[derive(Default)]
 pub struct Hubs {
     pub slot: Slot,
+    loads: std::sync::atomic::AtomicU32, // the window's page loads so far
+}
+
+impl Hubs {
+    /// The window starts to load its page again (a reload): the page that opened the link is gone, and its own close may
+    /// not have got out, so the link is handed back to be closed. Without this the hub's PING kept the radio's session,
+    /// and what it was sending, going with no page on it.
+    pub fn page_loads(&self) -> Option<Arc<Hub>> {
+        let mut g = lock(&self.slot);
+        self.loads.fetch_add(1, Ordering::SeqCst);
+        g.take()
+    }
+
+    fn loads(&self) -> u32 { self.loads.load(Ordering::SeqCst) }
+
+    /// A link that opened: kept, unless the page that asked for it (at `loads`) has gone meanwhile; then it is closed.
+    fn keep(&self, hub: Arc<Hub>, loads: u32) -> Result<(), String> {
+        {
+            let mut g = lock(&self.slot);
+            if self.loads() == loads {
+                *g = Some(hub);
+                return Ok(());
+            }
+        }
+        hub.close();
+        Err("the page was loaded again".into())
+    }
 }
 
 /// Opens `path` as `serial_open` did (RTS then DTR set before any byte, the RTS rule, docs/protocol.md §6.5), puts
@@ -1314,6 +1357,7 @@ pub async fn hub_open(
     data: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>,
     events: tauri::ipc::Channel<crate::serial::Event>,
 ) -> Result<u32, String> {
+    let loads = state.loads();
     let old = lock(&state.slot).take();
     if let Some(h) = old {
         h.close();
@@ -1377,7 +1421,7 @@ pub async fn hub_open(
             }
         })
         .map_err(|e| e.to_string())?;
-    *lock(&state.slot) = Some(hub);
+    state.keep(hub, loads)?;
     Ok(id)
 }
 

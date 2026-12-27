@@ -12,6 +12,8 @@ It is off by default, and only in the desktop app (a browser page can't listen o
 
 Reads (frequency, mode, meters) work while the app only listens. Tuning, mode changes and PTT need the app to have control, and answer "rejected" without it.
 
+In DIG-U and DIG-L (WSJT-X's `Data/Pkt`) the radio sends the program's sound with "TX audio from" (Settings › Transmit) on mic or USB audio, and never the microphone. In USB, LSB, AM and FM set it to USB audio before you send from any of these programs: it starts on mic, and then the radio sends the microphone. Up to test.15 DIG-U and DIG-L sent nothing. <!-- TX -->
+
 ## WSJT-X and JS8Call
 
 Settings, Radio:
@@ -19,7 +21,7 @@ Settings, Radio:
 - Rig: `Hamlib NET rigctl`
 - Network Server: `127.0.0.1:4532`
 - PTT Method: `CAT`
-- Mode: `Data/Pkt` for DIG-U (or `USB`; the sideband is your choice)
+- Mode: `Data/Pkt` for DIG-U (or `USB`; the sideband is your choice). Up to test.15 use `USB`: in DIG-U and DIG-L those builds key the radio and send nothing. <!-- TX -->
 - Split Operation: `Fake It` or `None`. The link can't turn the radio's split on or off, so `Rig` works only when you've set split on the radio yourself.
 
 Then press "Test CAT".
@@ -51,8 +53,9 @@ The server listens on 127.0.0.1 only, so other machines can't reach it unless so
 | `v`, `V` VFO | which VFO is in use; only that one can be picked |
 | `t`, `T` PTT | the app's own PTT, so the radio's TX lock, TX range and every protection apply. An unkey (`T 0`) always goes to the radio, whoever keyed it: it ends the app's key-up or an APRS send, and locks VOX if VOX is transmitting or was within the last 10 seconds. A program that disconnects while it keys the radio unkeys it. A key-up also ends when the program has sent nothing for the quiet time, the app's "Unkey a quiet program after" setting: 2 min by default, above the longest poll interval WSJT-X and JS8Call offer (99 s), so their WSPR and FST4W transmissions go on while they poll; or 5, 10 or 30 min, or Off. A change applies from the next key-up. The app sets no other time limit, and the radio's TX timer, when on, ends a key-up as it does any. fldigi stops polling Hamlib while it transmits: set the quiet time above its longest transmission, or Off (see fldigi above). While one program holds PTT, another's `T 1` is rejected; any program's `T 0` unkeys. A program keys while the app is in the background: leaving the page ends only the page's own PTT |
 | `s`, `S`, `i`, `I` split | split and the TX frequency are read; the TX frequency is set only while split is on |
-| `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0. `l` reads the step in use. It can be higher than the one a program set: with Low power off (Settings › Transmit), the radio goes no lower than its own tuner's lowest step for the band. The radio keeps the step the program named, and uses it on bands where nothing raises it. The set still answers `RPRT 0`, so the app's status line says why |
+| `l RFPOWER`, `L RFPOWER` | the power step, 1 to 25 as 0.04 to 1.0. With "100 % means 20 W" on (Settings › Transmit, off by default), it is watts instead: 1.0 is 20 W, 0.25 is 5 W, and 0 sets 0.1 W. The rest of this row is for the step. `l` reads the step in use. On test.13 to test.15 with Low power off it can be higher than the one a program set: those builds go no lower than their own tuner's lowest step for the band |
 | `l STRENGTH` | the S-meter in dB over S9 (S9 is -73 dBm below 30 MHz, -93 dBm above) |
+| `power2mW`, `mW2power` | what a power gives, in mW, and back. With "100 % means 20 W" on, 1.0 is 20000 mW on every band: what is set, not what the band gives. With it off, only for the power in use on the frequency in use, because the radio tells no other step's watts. Anything else is `RPRT -11`, as on a radio whose firmware doesn't tell its watts. Hamlib's own client (`rigctl -m 2`) shows that as an error, never as a figure |
 | `l SWR`, `l RFPOWER_METER_WATTS` | the meters while transmitting |
 | `u`, `U TUNER` | the settings row "Antenna tuner", on or off |
 

@@ -65,11 +65,43 @@ int fwp_start(fwp_t *p, uint8_t link, const fw_begin_t *b)
     return fw_begin(&p->fw, link, b, p->battery_mv);
 }
 
+int fwp_start_stock(fwp_t *p, uint8_t link, const fw_begin_t *b)
+{
+    p->stock_ok = 1;
+    p->stock_erase = b->erase;
+    p->stock_size = b->size;
+    memcpy(p->stock_sha, b->sha256, 32);
+    return fw_begin_stock(&p->fw, link, b, p->battery_mv);
+}
+
+int fwp_start_handoff(fwp_t *p, const fw_handoff_t *h)
+{
+    fw_begin_t b;
+    memset(&b, 0, sizeof b);
+    b.size = h->image_size;
+    memcpy(b.sha256, h->sha256, 32);
+    b.model = h->image_model;
+    b.variant = h->image_variant;
+    b.chunk = h->chunk;
+    memcpy(b.first, h->first, 32);
+    b.stock = h->stock ? 1u : 0u;
+    b.erase = h->stock && h->erase ? 1u : 0u;
+    if (!b.stock) return fwp_start(p, h->link, &b);
+    return fw_stock_known(&b, h->model) ? fwp_start_stock(p, h->link, &b) : FW_R_IMAGE;
+}
+
 void fwp_link_lost(fwp_t *p, uint8_t link)
 {
     if (link > 1) return;
     p->hello[link] = 0;
     fw_link_lost(&p->fw, link);
+}
+
+const char *fwp_hint(uint8_t state, int line)
+{
+    if (state == FW_S_FAILED) return line ? "OR USE THE USB STICK" : "TRY AGAIN IN THE APP";
+    if (state == FW_S_WAITING && line) return "PICK THE SAME FILE IN IT";
+    return line ? "" : NULL;
 }
 
 int fwp_done(const fwp_t *p) { return p->fw.state == FW_S_DONE; }
@@ -136,13 +168,20 @@ static void on_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *pl, ui
         return;
     case OP_UPDATE_BEGIN: {
         fw_begin_t b;
+        const uint16_t mv = p->supply ? p->supply(p->ctx) : 0u;   /* a file begun again long after the hand-off's reading */
+        if (mv) p->battery_mv = mv;
         b.size = m.u.upd_begin.size;
         memcpy(b.sha256, m.u.upd_begin.sha256, 32);
         b.model = m.u.upd_begin.model;
         b.variant = m.u.upd_begin.variant;
         b.chunk = m.u.upd_begin.chunk;
         memcpy(b.first, m.u.upd_begin.first, 32);
-        rc = fw_begin(&p->fw, link, &b, p->battery_mv);
+        b.stock = (m.u.upd_begin.flags & OPROTO_UPD_FLAG_STOCK) ? 1u : 0u;
+        b.erase = b.stock ? p->stock_erase : 0u;   /* what the radio's yes was given for, whatever the link says now */
+        if (!b.stock) rc = fw_stock_listed(&b) ? FW_R_STOCK : fw_begin(&p->fw, link, &b, p->battery_mv);
+        else if (p->stock_ok && b.size == p->stock_size && !memcmp(b.sha256, p->stock_sha, 32))
+            rc = fw_begin_stock(&p->fw, link, &b, p->battery_mv);   /* the checked file again: a cut write taken again */
+        else rc = FW_R_IMAGE;   /* a stock file the running firmware didn't check: nobody said yes to it on the radio */
         if (rc == FW_BUSY) break;
         p->offered_ms = p->now_ms;
         state_msg(p, &r);

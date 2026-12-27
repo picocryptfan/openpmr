@@ -75,6 +75,9 @@ test('JS8 against the demo radio: tables listen-only, the submode, frames and me
   assert.deepEqual(lists.map(l => l.slot), [0, 1]);
   assert.ok(lists.every(l => l.sub === 2 && l.lines.length && l.lines.every(x => x.text.length <= O.JS8_FRAME_MAX)));
   assert.ok(msgs.every(m => /^X\d(DEMO|TEST|FAKE)$/.test(m.from) && m.sub === 2));
+  for (let i = 0; i < 600; i++) { clock.t += 10; radio.tick(clock.t); }   // and a third: with it one of Slow's, heard beside it
+  await flush();
+  assert.deepEqual([lists.length, msgs.length, lists[3].sub, msgs[3].sub, lists[3].lines.length], [4, 4, 3, 3, 1]);
   tabs.length = 0; J.askTable(s, O.Js8Table.ACTIVITY); await flush();
   const t = new J.Tables(); tabs.forEach(x => t.add(x));
   assert.ok(t.rows(0).length >= 1 && t.rows(0).every(r => /^X\d/.test(r.call)));

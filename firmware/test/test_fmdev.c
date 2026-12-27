@@ -45,8 +45,10 @@ typedef struct { uint16_t numStages; float32_t *pState, *pkCoeffs, *pvCoeffs; } 
 typedef struct { uint32_t acc, step; } soft_dds_t;
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG };
+static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
+enum { DEMOD_FM = 5, DEMOD_DIGI };     /* the mode is always 0 here, so the setting is the source (TX_SOURCE_NOW) */
 static struct {
-    uint8_t tune, tx_audio_source, tx_mic_boost, txrx_mode;
+    uint8_t tune, tx_audio_source, tx_mic_boost, txrx_mode, dmod_mode, dvmode;
     uint32_t tx_mic_gain_mult;
     int16_t tx_comp_level;
     uint32_t alc_tx_postfilt_gain_var, alc_decay_var, alc_tx_postfilt_gain, alc_decay;
@@ -166,6 +168,7 @@ static void (*each)(int b);        /* a change of setting in mid-over, before th
 static double over;                /* the most set[] was past the setting of its moment, Hz; under it, negative */
 enum { PK_NONE, PK_MARK, PK_SPACE, PK_FRAME };
 static uint8_t lv[4096];
+static double level;               /* the carrier's, from the first run */
 static uint8_t frame[128];
 static size_t frame_n, bits;
 static void packet(int what)
@@ -185,6 +188,7 @@ static void packet(int what)
 static void run(void)
 {
     double ph = 0;
+    unsigned bent = 0;
     over = -5000;
     for (int b = 0; b < N; b += AUDIO_BLOCK_SIZE) {
         for (int k = 0; k < AUDIO_BLOCK_SIZE; k++)
@@ -194,6 +198,10 @@ static void run(void)
         for (int k = 0; k < IQ_BLOCK_SIZE; k++) {
             const float i = adb.iq_buf.i_buffer[k], q = adb.iq_buf.q_buffer[k];
             iq[2 * (b + k)] = i;
+            /* batch-12: voice, tones and packets move the frequency alone, so the watts count FM's carrier once, whatever
+             * is in it: no sound adds to it, and no limiter takes from it */
+            if (level == 0) level = hypot(i, q);
+            if (!(fabs(hypot(i, q) - level) < 0.002 * level)) bent++;
             set[b + k] = adb.a_buffer[1][k] * (float)(16 * FS / 65536) * (wide ? 2 : 1);
             said[b + k] = adb.a_buffer[0][k];
             if (!(fabs(set[b + k]) - (wide ? 5000 : 2500) <= over)) over = fabs(set[b + k]) - (wide ? 5000 : 2500);
@@ -206,6 +214,7 @@ static void run(void)
             dev[b + k] = b + k ? (float)(d * FS / (2 * M_PI)) : 0;
         }
     }
+    CHECK(level > 0 && bent == 0, "FM's level moved with its sound in %u samples", bent);
     if (dump) fwrite(iq, sizeof iq, 1, dump);
 }
 /* the deviation of one tone, Hz */

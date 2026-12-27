@@ -10,6 +10,7 @@
 #include <string.h>
 #include "rfpath.h"
 #include GLUE_SRC
+volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 #include "txpolicy.h"
 #include "txprotect.h"
 #define PMR171_BOARD 1
@@ -23,6 +24,7 @@ stub_ts_t ts;
 int Pmr171EepromCal_BkCal(int32_t *c) { *c = 0; return 0; }
 uint8_t Pmr171EepromCal_Plan(void) { return EEPROMCAL_PLAN_ALL; }
 uint8_t Pmr171EepromCal_BandIndex(uint32_t hz) { (void)hz; return 5; }
+uint8_t Pmr171EepromCal_TxBandIndex(uint32_t hz, uint8_t *other) { (void)hz; (void)other; return 5; }
 int Pmr171EepromCal_FmPaLevel(uint8_t band) { (void)band; return 3; }
 uint8_t RadioManagement_PowerStepSet(void) { return 5; }
 uint8_t RadioManagement_PowerStepUse(uint8_t set) { return set; }
@@ -35,8 +37,15 @@ static int var_ok = 1;
 int Pmr171RfPath_GetVariant(rfp_variant_t *v) { memset(v, 0, sizeof *v); v->a = 2; v->b = 6; return var_ok; }
 bool RadioManagement_IsTxAtZeroIF(uint8_t d, uint8_t g) { (void)d; (void)g; return false; }
 void HAL_Delay(uint32_t ms) { (void)ms; }
+uint32_t HAL_GetTick(void) { return 0u; }   /* vu-2m-drive */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len) { (void)reg; (void)val; (void)len; return 0; }
 int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed) { (void)reg; (void)v; (void)keyed; return 0; }
+uint8_t Pmr171TxSwitch_Model(void) { return 6; }   /* fix-318: the PMR-171 */
+int Pmr171TxSwitch_VuKeyed(uint32_t hz) { (void)hz; return 0; }
+int Pmr171TxSwitch_VuPath(uint32_t hz) { (void)hz; return 0; }
+float Pmr171TxSwitch_VuLeastW(uint32_t hz) { (void)hz; return 0.0f; }   /* vu-join: V/UHF only, as the next */
+void Pmr171TxSwitch_PinsLow(void) { }
+void Pmr171AmLin_Power(void) { }
 int Pmr171TxSwitch_HfKeyed(uint32_t hz) { return hz < 60000000u; }
 int Pmr171TxSwitch_Other(const txsw_op_t *o) { (void)o; return 0; }
 unsigned Pmr171TxSwitch_UnkeyOps(txsw_op_t *ops) { (void)ops; return 0; }
@@ -75,6 +84,7 @@ static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return 0; }
 #define PMR171_CRYPT_NO_DIGI "Crypt: no digi"
+enum { PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
 static int Pmr171ChanUi_KeyUpWait(void) { return 0; }
@@ -167,7 +177,8 @@ int main(void)
 {
     static const struct { uint32_t hz; int in; } edge[] = {
         { 27999000u, 0 }, { 27999999u, 0 }, { 28000000u, 1 }, { 29700000u, 1 }, { 29700001u, 0 }, { 29701000u, 0 },
-        { 49999000u, 0 }, { 50000000u, 1 }, { 54000000u, 1 }, { 54001000u, 0 }, { 24950000u, 0 }, { 14200000u, 0 } };
+        { 49999000u, 0 }, { 50000000u, 1 }, { 54000000u, 1 }, { 54001000u, 0 }, { 24950000u, 0 }, { 14200000u, 0 },
+        { 144000000u, 2 }, { 146520000u, 2 }, { 148000000u, 2 } };      /* 2: 2 m, refused with the row on too */
     static const struct { uint8_t mode; bool wide; const char *nm; } md[] = {
         { DEMOD_USB, 0, "USB" }, { DEMOD_LSB, 0, "LSB" }, { DEMOD_CW, 0, "CW" }, { DEMOD_AM, 0, "AM" },
         { DEMOD_DIGI, 0, "DIGI" }, { DEMOD_FM, 1, "FM 5 kHz" }, { DEMOD_FM, 0, "FM 2.5 kHz" } };
@@ -177,7 +188,7 @@ int main(void)
             for (int on = 0; on < 2; on++) {
                 set(md[m].mode, md[m].wide);
                 pmr171_spur_tx = (uint8_t)on;
-                const int want = on || !edge[i].in;
+                const int want = edge[i].in == 2 ? 0 : on || !edge[i].in;
                 const int got = key_by(by_line, edge[i].hz);
                 CHECK(got == want, "%s at %lu Hz, row %s: %d, want %d", md[m].nm, (unsigned long)edge[i].hz, on ? "on" : "off", got, want);
             }

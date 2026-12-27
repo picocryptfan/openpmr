@@ -10,7 +10,7 @@
 #define FW_HANDOFF_ADDR     0x20000000u      /* DTCM's base; the writer's own data starts at 0x20001000 */
 #define FW_HANDOFF_SPACE    0x1000u          /* bytes reserved for the block */
 #define FW_HANDOFF_MAGIC    0x4D50464Fu      /* "OFPM" */
-#define FW_HANDOFF_VERSION  3u               /* 3: the rescue; #331's stock flag, 2 on its branch, joins it at the merge */
+#define FW_HANDOFF_VERSION  4u               /* 4: the rescue and the stock flag */
 #define FW_HANDOFF_PINS     4u               /* the two PTT lines, the PA's bias and drive */
 #define FW_HANDOFF_LO_LINES 3u               /* the receive chip's select, clock and data */
 #define FW_HANDOFF_HB       11u              /* pmr171_fault.h's words at the same address */
@@ -48,7 +48,9 @@ typedef struct {
     struct { uint8_t port, pin, high, pad; } lo_lines[FW_HANDOFF_LO_LINES];
     uint8_t store_in_use;                    /* the app has the CHS2 store in use as it hands over (Pmr171Chan_IsChs2): only */
                                              /*   then may any image go over an old settings page in 10-11; 0 in a rescue */
-    uint8_t pad1[3];
+    uint8_t stock;                           /* 1: UPDATE_BEGIN's stock flag, a known file, the radio's yes given */
+    uint8_t erase;                           /* with stock: OpenPMR's store goes too (12-13 erased already, 10-11 by the writer) */
+    uint8_t pad1[1];
     uint32_t fault_pc;                       /* with rescue: where the last fault was, 0 not recorded */
     uint32_t hb[FW_HANDOFF_HB];              /* with rescue: the app's heartbeat and fault record, which this block covers: */
                                              /*   the writer puts them back when it leaves */
@@ -62,6 +64,19 @@ typedef struct {
 } fw_handoff_t;
 
 _Static_assert(sizeof(fw_handoff_t) <= FW_HANDOFF_SPACE, "fw_handoff_t outgrew its DTCM space");
+
+/* join-6: 1 when the n bytes at w can be the writer (fwprog.ld): it fits ITCM, its first word is a stack in DTCM under the
+ * kept words, its second an odd address inside it, and its last 32 bytes aren't blank. A USB stick's write that stopped
+ * leaves blank flash from there on, and a jump into that never comes back. */
+static inline int fw_writer_there(const uint32_t *w, uint32_t n)
+{
+    if (n < 64u || n > 0x10000u || w[0] <= 0x20001000u || w[0] > 0x2001FC00u || (w[1] & 1u) == 0u || w[1] >= n)
+        return 0;
+    for (uint32_t i = n / 4u - 8u; i < n / 4u; i++)
+        if (w[i] != 0xFFFFFFFFu)
+            return 1;
+    return 0;
+}
 
 /* The app's hook (the fork's pmr171_fwprog.c): never returns. */
 void Pmr171Update_Handoff(const fw_handoff_t *h);

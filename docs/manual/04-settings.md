@@ -80,13 +80,16 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | TX lock | off, on | off; test builds start with it on |
 | TX range | filters, regional, wide open | filters |
 | Region | not set, IARU 1, 2, 3, Canada, United States | not set |
-| TX timer | off, 40-60 s | 60 s |
+| TX timer | 40-60 s, off, 2, 3, 5 or 10 min | 60 s |
+| Power set by | Watts, Steps: what the knob and the screens use ([the words](05-transmitting.md)) | Watts |
+| Power in watts | steps, or 0.5 W and up by 0.5 W; the same power as the PA key's Power panel | 5W |
+| 100 % means 20 W | off, on: a program's power percent as watts, 0.2 W each, or as steps | off |
 | Watt protection | 1-50 W, one limit for every band, always on; VHF and UHF stop at 6 W at most | 20 W |
 | PA temp limit | 40-70 °C | 70 |
 | Power meter scale | 50-5000 % | 100 |
 | 10 m and 6 m TX ([what it's for](05-transmitting.md#tx-range-and-region)) | off, on | off |
 | SWR trip | 2-10, never off | 3 |
-| Tune power | steps 30 down to 1 (26-30 show red), or as TX power | as TX power |
+| Tune power | steps 30 down to 1 (26-30 show red), shown as about the watts each gives on this band ("~3W"), or as TX power | as TX power |
 | Mic gain; line in gain; TX audio from | 2-99; 3-31; mic, line in left, line in right, USB audio, USB I/Q | 15; 12; mic |
 | TX compressor | off, 1-10 | off |
 | TX bass, treble; TX EQ 500 Hz, 1 kHz, 2 kHz | -20 to 5 dB; -20 to 20 dB | 4, 4; 0 |
@@ -97,6 +100,8 @@ Most rows here are amber: refused while transmitting. VOX, the TX compressor and
 | TX mutes line out | off, on | off |
 
 The Power meter scale and PA temp limit rows are not in the design. Power meter scale is test.11's. Watt protection (one row, always on) and PA temp limit are new in test.13 (pull requests #61 and #48). The PA key's Power panel has the Power step, Watt protection, TX range and Tune power rows. The Transmit page also holds the power table's rows: Power table band (0 to 16, the drive's band index) and Power table point (1 to 6) pick one of a band's six measured points, and Point step (0 to 25, empty: the point isn't used) and Point watts (the forward power an outside meter read at that step on FM) show or set it. Arming VOX is refused while transmitting. Turning it off or down never is. <!-- TX -->
+
+After an update to a build with pull request #318, each 10 m point (Power table band 9) saved before it is marked once to be measured again, and its help line says so: those readings came from FM's direct path, which 10 m no longer uses. Watts mode doesn't use a marked point, so 10 m keys at the power step until the point is saved again. <!-- TX -->
 
 ### 4 Receive
 
@@ -130,6 +135,7 @@ Preamp is the RF and IF panel's Preamp A/B: the panel, the app and CAT 0x17 set 
 | FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
+| All JS8 speeds (from test.17: hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
 | Olivia: pair, centre | 16 pairs; 500-2500 Hz | factory; 1500 Hz |
 | WeFax: lines a minute, IOC | 60, 90, 120, 240; 576, 288 | 120; 576 |
 | CW offset | TX, RX, shift | TX |
@@ -143,7 +149,7 @@ Sideband is your choice in every mode, digital modes too. Each mode starts on th
 
 ### 6 Scan
 
-Range (the band, two channels, the channel list), from and to (1-1000), what to do on a signal (three choices, the default is to wait until it drops), wait after (1-10 s, default 2 s), time on (1-30 s, default 5 s), stop level (S1-S15), priority channel (off, 1-1000). The default range is the band, channels 1 to 1000.
+Range (the band, two channels, the channel list), from and to (1-1000), what to do on a signal (three choices, the default is to wait until it drops), wait after (1-10 s, default 2 s), time on (1-30 s, default 5 s), stop level (S1-S15), priority channel (off, 1-1000). The default range is the band, channels 1 to 1000. A scan started on a built-in channel goes through its list instead ([chapter 3](03-keys-and-screens.md)).
 
 ### 7 Position and time
 
@@ -182,7 +188,7 @@ Crypt on, key slot (1-4), receive, own id (1-255), target id (0-255). Hop on, se
 
 Firmware update by USB is a row with a confirm. The rows below are the ones the Settings table holds.
 
-Firmware update by USB, import channels, load channel sets (each an action with a confirm). About, with firmware, build, bootloader, CPU, flash and RF board. Calibration, read only: frequency, S-meter, voltmeter, per-band power and SWR trims. Frequency, dBm and voltmeter calibration values, frequency translation, ALC release, Model check, satellites, transverter factor (off, 1-10), IQ corrections, RTC calibration and CAT IQ frequency.
+Firmware update by USB, import channels, clear channel sets (each an action with a confirm). Clear channel sets takes out the channels that versions up to test.15 put in 801 to 1000. A channel you changed stays: its name, frequency, mode, tone, skip, power or TX row. One exception: a built-in channel you copied to the very place in 801 to 1000 where the old set had it is the same as the old one, so it is cleared too. If the priority channel or an end of a scan between two channels was among them, the last line says so ("Cleared 137, priority one too"): scans then run without a priority channel until you pick another. The first press says how many ("Clears 137 channels, yours stay: press again"), the second clears them. About, with firmware, build, bootloader, CPU, flash and RF board. Calibration, read only: frequency, S-meter, voltmeter, per-band power and SWR trims. Frequency, dBm and voltmeter calibration values, frequency translation, ALC release, Model check, satellites, transverter factor (off, 1-10), IQ corrections, RTC calibration and CAT IQ frequency.
 
 CAT IQ frequency is a System row: in digital I/Q mode, CAT reports the frequency shown when on (the default) and the centre frequency when off.
 
@@ -190,7 +196,7 @@ Model check says what the radio does when its saved model names another radio. A
 
 ### 12 A-CALL
 
-A-CALL mode (CW, RTTY or PSK31; the radio must be in that mode), A-CALL count (1 to 99), A-CALL delay (1 to 60 s), and eight slots, each with an on switch and a text of up to 32 characters. The slots start empty. Sending is TX and goes through every TX rule and protection. <!-- TX -->
+A-CALL mode (CW, RTTY, PSK31 or Feld Hell; the radio must be in that mode), A-CALL count (1 to 99), A-CALL delay (1 to 60 s), and eight slots, each with an on switch and a text of up to 32 characters. The slots start empty. Sending is TX and goes through every TX rule and protection. <!-- TX -->
 
 ### 13 Broadcast FM
 

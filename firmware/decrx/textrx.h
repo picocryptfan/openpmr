@@ -113,11 +113,13 @@ struct rttyrx {
     uint8_t wn, wait[RTTYRX_WAIT];      /* the characters read since, while that is in doubt */
     uint8_t at[8];                      /* ticks from a character's end back to the end of each of its bits; [7] its start */
     uint32_t n, done;                   /* ticks so far; the last one printed up to */
+    float proof; bool proven; uint32_t last;   /* how sure it is that a station keys the tones, as its characters do; the last character's end */
     bool figs;
     /* the arrays last, the smallest first: the rest is within reach of one instruction */
     float box[RTTYRX_TBIT][4];          /* the tones' last ticks, a bit of them */
     uint8_t rest[RTTYRX_RING];          /* the weaker tone over the stronger, 255 for equal */
     float v[RTTYRX_RING], s[RTTYRX_RING];   /* mark (+) or space (-) of the bit ending at each tick; the best path's score to it */
+    int8_t u[RTTYRX_TRACE];             /* mark against space at each tick, their share: 127 all mark */
     uint8_t how[RTTYRX_TRACE];          /* how the best path came to each tick: on a mark, or by a character (its code) */
 };
 void rttyrx_init(struct rttyrx *d, const struct rttyrx_cfg *cfg, textrx_char_cb out, void *user);

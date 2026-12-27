@@ -87,6 +87,7 @@ static uint32_t off_ms;                     /* when the last PTT off was acted o
 static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
 __attribute__((unused)) static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }   /* #353's, once merged */
 static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_fdvtail */
+static void Pmr171Update_LinkGone(int port) { (void)port; }   /* test_usbq, test_fwupdate_glue */
 static bool RadioManagement_IsTxDisabled(void) { return false; }
 static void Pmr171Ptt_LinkPress(void) {}   /* #368: a send to stop is test_pttstop_glue's */
 enum { TXR_PTT_LATE = 73 };
@@ -200,6 +201,7 @@ static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 static void streams_off(void) {}
 static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
+static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
 static int opctl_lines(struct opctl *c, struct oproto_link *l, uint32_t count) { (void)l; c->lines = count; closes++; return 0; }

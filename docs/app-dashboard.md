@@ -27,7 +27,7 @@ Design for brief `app-dashboard`, 21 Dec 2026, on master `68c7a0ff`. Docs and mo
 
 ## 3. The menu and popups
 
-`menu.html`. MENU (the key, F9 or Enter, or Menu in the bar) opens the menu over the screen, under its status line, as the radio's popups look (`screen-plan.md` §3a): amber frame, a head, a key line. Its body is the radio's app launcher (`screen-plan.md` §4): 12 tiles, 4 by 3, numbered 1 to 9: FT8 and FT4, JS8, Text modes, CW, Pictures, Spots, Satellites, Channels, Log, then Settings, Radio (link, update, GPS, encryption keys) and SWR sweep. The knob or arrows move; the knob press, MENU or a tap opens; 1-9 open a tile; Esc or MENU held closes. The keys and transmit stay live beside it.
+`menu.html`. MENU (the key, F9 or Enter, or Menu in the bar) opens the menu over the screen, under its status line, as the radio's popups look (`screen-plan.md` §3a): amber frame, a head, a key line. Its body is the radio's app launcher (`screen-plan.md` §4): 13 tiles, four across, the first nine numbered 1 to 9: FT8 and FT4, JS8, Text modes, CW, Pictures, Spots, Satellites, Channels, Log, then WSPR, Settings, Radio (link, update, GPS, encryption keys) and SWR sweep. The knob or arrows move; the knob press, MENU or a tap opens; 1-9 open a tile; Esc or MENU held closes. The keys and transmit stay live beside it.
 MODE, BW, PA, DSP and BAND open their own popups the same way (mode list, filter, power, NR and notch and NB, band list), in place of today's strip sheets. Pages opened from the menu (Settings, Channels, Log, Radio, Spots, Satellites, SWR sweep) take the area under the bar, as Settings takes the radio's whole screen (`screen-plan.md` §4a); `settings.html` shows Settings › Display.
 
 ## 4. Mode dashboards

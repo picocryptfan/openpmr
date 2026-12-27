@@ -22,7 +22,7 @@ static const st_opt_t o_bkin[] ST_BANK2 = { "semi", "" };   /* UHSDR's keying: s
 static const st_opt_t o_fdv[] ST_BANK2 = { "1600", "700D", "" };   /* freedv_modes (freedv_uhsdr.c) */
 const char st_text_chars[] ST_BANK2 = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/-";
 static const st_opt_t o_ft8[] ST_BANK2 = { "off", "FT8", "FT4", "JS8", "JS8 fast", "JS8 turbo", "JS8 slow", "WSPR", "Olivia", "" };   /* pmr171_ft8_glue.h */
-static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "" };   /* acall.h acl_mode */
+static const st_opt_t o_aclmode[] ST_BANK2 = { "CW", "RTTY", "PSK31", "Feld Hell", "" };   /* acall.h acl_mode */
 static const st_opt_t o_olivia[] ST_BANK2 = { "Olivia 4/125", "Olivia 4/250", "Olivia 8/250", "Olivia 8/500", "Olivia 16/500",
     "Olivia 16/1000", "Olivia 32/1000", "Olivia 64/2000", "Contestia 4/125", "Contestia 4/250", "Contestia 8/250", "Contestia 8/500",
     "Contestia 16/500", "Contestia 16/1000", "Contestia 32/1000", "Contestia 64/2000", "" };   /* pmr171_olivia_glue.c pairs */
@@ -46,8 +46,14 @@ static const st_help_t h_range[] ST_BANK2 = {
 };
 static const st_opt_t o_region[] ST_BANK2 = { "not set", "IARU region 1", "IARU region 2", "IARU region 3",
                                               "Canada", "United States", "" };   /* txp_region_t */
+static const st_opt_t o_tot[] ST_BANK2 = { "40 s", "41 s", "42 s", "43 s", "44 s", "45 s", "46 s", "47 s", "48 s", "49 s", "50 s", "51 s", "52 s", "53 s", "54 s", "55 s", "56 s", "57 s", "58 s", "59 s", "60 s",
+    "off", "2 min", "3 min", "5 min", "10 min", "" };   /* 437, from 40: tx-timer-long */
 static const st_opt_t o_tunepwr[] ST_BANK2 = { "30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13", "12", "11", "10", "9", "8", "7", "6",
     "5", "4", "3", "2", "1", "as TX power", "" };   /* steps-30: the level index is 30 - step, 30 keep the TX step */
+static const st_opt_t o_pwrby[] ST_BANK2 = { "Watts", "Steps", "" };   /* pmr171_pwr_by */
+#ifdef PMR171_DEV_BIAS
+static const st_opt_t o_devbias[] ST_BANK2 = { "off", "half", "full", "" };   /* pmr171_dev_bias */
+#endif
 static const st_opt_t o_txsrc[] ST_BANK2 = { "mic", "line in left", "line in right", "USB audio", "USB I/Q", "" };   /* TX_AUDIO_* */
 static const st_opt_t o_layout[] ST_BANK2 = { "1/3", "2/5", "1/2", "waterfall only", "spectrum only", "" };   /* mainview.h mv_disp */
 static const st_opt_t o_clock[] ST_BANK2 = { "from GPS", "from the laptop", "set by hand", "" };
@@ -180,12 +186,18 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The shown watts x this, after the meter's curve. 100: none. An older scale isn't kept." },
     /* pwr-watts: one power setting in watts for every band, from each band's power table (store 989) */
     { 989, 2, ST_NUM, ST_F_TX | ST_F_GLUE, A, 1, 0, 500, 5, "Power in watts", "", "steps", NULL, NULL,
-      "1-50 W, from each band's power table. Steps, or a band not measured: the power step." },
-    { 996, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Low power", "", "", o_offon, NULL,
-      "On: steps under the tuner's lowest: no SWR, no auto tune. No change where none is measured." },
+      "About means a guess: between the bands, or on a band not measured at your power range. No table: steps." },
+    { 1014, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "100 % means 20 W", "", "", o_offon, NULL,   /* watts-power: CAT 0x28 */
+      "On: a program's power percent is watts, 0.2 W each. Off: 100 % is step 25." },
+    { 1015, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Power set by", "", "", o_pwrby, NULL,   /* watts-screen */
+      "Watts: the knob and the keys set watts. Steps: the stock's steps, 1 to 30." },
     /* spur-guard: off, TX from 28.0 to 29.7 MHz, and from 50.0 to 54.0 MHz over the IF path, is refused (TXR_SPUR) */
     { 1012, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "10 m and 6 m TX", "", "", o_offon, NULL,
       "TX on 10 m and 6 m can send stray signals. On: only for a dummy load or tests." },
+#ifdef PMR171_DEV_BIAS   /* bias-offset: a test image's row, no store id: off at every start */
+    { ST_KEY_NONE + 64, 2, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "10 and 17 m bias", "", "", o_devbias, NULL,
+      "Test image, power range 1: more bias toward 80 m's, and more heat. Read at key-up, never saved." },
+#endif
     /* pwr-table: the power table's points (firmware/pwrtab, store ids 880-963); the first two pick which point */
     { ST_KEY_NONE + 54, 2, ST_NUM, ST_F_TX, A, 1, 0, 16, 1, "Power table band", "", "", NULL, NULL,
       "Which band's measured points the rows below show: the drive's band index, 0-16." },
@@ -198,10 +210,10 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     /* #66 blocking 2: the point is stored only here, as the two rows above show it */
     { ST_KEY_NONE + 60, 2, ST_ACTION, ST_F_TX, A, 1, 0, 0, 1, "Save point", "", "", o_open, NULL,
       "Stores the point's step and watts as shown above. Nothing is stored before this." },
-    { 437, 2, ST_NUM, ST_F_TX | ST_F_HIOFF, A, 1, 40, 61, 1, "TX timer", " s", "off", NULL, NULL,
+    { 437, 2, ST_LIST, ST_F_TX, A, 1, 40, 65, 1, "TX timer", "", "", o_tot, NULL,   /* tx-timer-long: txpr_tot_s reads it */
       "Transmit ends after this long, at every power level. Release PTT to key again." },
-    { 313, 2, ST_LIST, ST_F_TX, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
-      "The power step a tune uses, to the radio's top (red above 25). Steps are not watts: none is measured yet." },
+    { 313, 2, ST_LIST, ST_F_TX | ST_F_GLUE, A, 1, 0, 30, 1, "Tune power", "", "", o_tunepwr, NULL,
+      "What a tune sends, on this band. Kept as a power step (red above 25), so another band gives other watts." },
     { 5, 2, ST_LIST, ST_F_TX, A, 1, 0, 4, 1, "TX audio from", "", "", o_txsrc, NULL,
       "Where transmit audio comes from, but in CW." },
     { 78, 2, ST_NUM, ST_F_TX, A, 1, 2, 99, 1, "Mic gain", "", "", NULL, NULL, "The mic's gain. The mode panel sets it too." },
@@ -215,7 +227,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 653, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 1 kHz", " dB", "", NULL, NULL, "A peak at 1 kHz in the transmit EQ." },
     { 654, 2, ST_NUM, 0, A, 1, -20, 20, 1, "TX EQ 2 kHz", " dB", "", NULL, NULL, "A peak at 2 kHz in the transmit EQ: presence." },
     { 506, 2, ST_ONOFF, 0, A, 1, 0, 1, 1, "VOX", "", "", o_offon, NULL,
-      "Keys TX on USB TX audio, not in CW, RTTY or PSK. Waits for 3 s of quiet. Locked: off, then on." },
+      "Keys TX on USB TX audio, and in DIGI on mic. Not in CW, RTTY, PSK. 3 s of quiet first. Locked: off, then on." },
     { 507, 2, ST_NUM, 0, A, 1, 0, 100, 1, "VOX level", " %", "off", NULL, NULL,
       "The USB audio level that keys VOX, % of full scale. It drops 0.5 s after." },
     { 16, 2, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Mic type", "", "", o_mictype, NULL,
@@ -343,6 +355,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "Your callsign and 4-character grid, sent by FT8 and FT4. Knob picks, right moves on, left deletes." },
     { 997, 4, ST_TEXT, 0, A, 1, 0, 30, 1, "JS8 INFO text", "", "factory", NULL, NULL,   /* js8-keypad: 997-1011 */
       "What INFO sends from the JS8 screen, 30 characters at most. Empty: the radio's model and OPENPMR." },
+    { 501, 4, ST_ONOFF, 0, A, 1, 0, 1, 1, "All JS8 speeds", "", "", o_offon, NULL,   /* js8-all-speeds */
+      "On: JS8 hears Normal, Fast, Turbo and Slow at once and sends on the speed picked. Off: that one alone." },
     { 173, 4, ST_LIST, ST_F_TX, ST_M_NONE, 1, 0, 2, 1, "CW offset", "", "", o_cwoff, NULL,
       "TX: shows the TX frequency of a zero-beat signal. RX: the RX one at the sidetone. Shift: the LO shifts." },   /* menu-out-fix; fix-130-2: hidden, its 3 choices act alike (development/hidden-settings.md) */
     { ST_KEY_NONE + 31, 4, ST_ONOFF, ST_F_TX, A, 1, 0, 1, 1, "CW beacon", "", "", o_offon, NULL,
@@ -452,7 +466,7 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 568, 8, ST_LIST, ST_F_TX, A, 1, 15, 80, 1, "Tuner accepts SWR", "", "", o_swr + 1, NULL,
       "The highest SWR a tune keeps as a match (5 % more with the stock search)." },
     { 1013, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Hold TUNE", "", "", o_thold, NULL,
-      "Outside tuner: with Tuner off, a held TUNE sends about 5 W, 3 s at most, on 160, 40, 20 and 17 m." },
+      "Outside tuner: with Tuner off, a held TUNE sends about 7 W, 3 s at most, never over the power set." },
     { 877, 8, ST_LIST, ST_F_TX, A, 1, 0, 1, 1, "Tuner search", "", "", o_tsearch, NULL,
       "Stock stops at the first SWR within 5 % of the accepted SWR. Long searches on towards 1.2." },
     { 569, 8, ST_NUM, ST_F_TX, A, 1, 2, 40, 1, "Tuner time limit", " s", "", NULL, NULL,
@@ -507,8 +521,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
       "The answer when the saved model names another radio. A radio whose saved model matches is never asked." },
     { ST_KEY_NONE + 9, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Import channels", "", "", o_open, NULL,
       "The stock firmware's channels again, replacing every channel stored now. Press twice. Not in TX." },
-    { ST_KEY_NONE + 10, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Load channel sets", "", "", o_open, NULL,
-      "Writes the region's CB, marine, 2 m, 70 cm, MURS and FRS/GMRS channels over 801-1000. Press twice." },
+    { ST_KEY_NONE + 10, 10, ST_ACTION, 0, A, 1, 0, 0, 1, "Clear channel sets", "", "", o_open, NULL,
+      "Clears the set channels earlier versions put in 801-1000, only as they were. Press twice. Not in TX." },
     { ST_KEY_NONE + 11, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Firmware", "", "-", NULL, NULL,
       "This firmware's version." },
     { ST_KEY_NONE + 12, 10, ST_INFO, 0, A, 1, 0, 0, 1, "Based on", "", "-", NULL, NULL,
@@ -616,8 +630,8 @@ const st_entry_t st_table[ST_ROWS] ST_BANK2 = {
     { 315, 10, ST_ONOFF, 0, A, 1, 0, 1, 1, "CAT IQ frequency", "", "", o_offon, NULL,
       "In digital IQ mode, CAT reports: on, the frequency shown; off, the centre frequency." },   /* menu-out-fix-2 */
     /* acall: the A-CALL app (firmware/acall); 675-685, then each slot's text 16 ids from 686 */
-    { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 2, 1, "A-CALL mode", "", "", o_aclmode, NULL,
-      "How A-CALL sends: CW, RTTY or PSK31. The radio must be in that mode." },
+    { 675, 11, ST_LIST, ST_F_TX, A, 1, 0, 3, 1, "A-CALL mode", "", "", o_aclmode, NULL,
+      "How A-CALL sends: CW, RTTY, PSK31 or Feld Hell. The radio must be in that mode." },
     { 676, 11, ST_NUM, 0, A, 1, 1, 99, 1, "A-CALL count", "", "", NULL, NULL,
       "Sends per press of 1-8. The stock stores 1-99." },
     { 677, 11, ST_NUM, 0, A, 1, 1, 60, 1, "A-CALL delay", "s", "", NULL, NULL,

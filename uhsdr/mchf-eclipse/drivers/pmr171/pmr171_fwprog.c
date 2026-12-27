@@ -44,7 +44,7 @@ static void add(uint8_t type, uint8_t index, const uint8_t *p, uint16_t len)
 int Pmr171Update_HasWriter(void)
 {
     const uint32_t n = (uint32_t)(pmr171_fwprog_blob_end - pmr171_fwprog_blob);
-    return n != 0 && n <= 0x10000u;
+    return fw_writer_there((const uint32_t *)pmr171_fwprog_blob, n);   /* Pmr171Update_Handoff's own test; join-6: not its length alone */
 }
 
 /* The block's rest, then the writer. blk holds everything up to n_desc. rescue: the app has started nothing, so

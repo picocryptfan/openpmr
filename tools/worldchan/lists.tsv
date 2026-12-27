@@ -1,0 +1,63 @@
+list	category	name	about	areas	regions	flag	grids
+cb-40	CB radio	CB 1 to 40	The same 40 channels in all these places. Most of Europe uses FM on them; India uses 1 to 27	na,eu,as,oc,sa	1,2,3,CA,US		26965000/10000/26965000/27405000
+cb-lower	CB radio	CB, 40 below	Germany and Czechia 41 to 80, Italy's nine extra and Russia's grid B, fives: mostly the same frequencies	eu	1		26565000/10000/26565000/26955000 26875000/10000/26875000/26955000 26515000/10000/26515000/26955000
+cb-upper	CB radio	CB, 40 above	Brazil 41 to 80 (AM) and Russia's grid D, fives (FM): one set of frequencies	eu,sa	1,2		27415000/10000/27415000/27855000
+cb-uk	CB radio	UK 40	The UK's own FM channels	eu	1		27601250/10000/27601250/27991250
+cb-zeros	CB radio	CB, the "zeros"	Poland and Russia: the usual grids, 5 kHz lower	eu	1		26960000/10000/26960000/27400000 26510000/10000/26510000/26950000 27410000/10000/27410000/27850000
+cb-it43	CB radio	Italy 43 MHz	Italy's own set	eu	1		43300000/12500/43300000/43587500
+cb-nz	CB radio	New Zealand's second 40	26 MHz	oc	3		26330000/10000/26330000/26770000
+cb-jp	CB radio	Japan's CB	Eight channels	as	3		26968000/8000/26968000/27144000
+cb-th78	CB radio	Thailand 78 MHz	Eighty FM channels	as	3		78000000/12500/78000000/78987500
+cb-th245	CB radio	Thailand 245 MHz	160 FM channels; Bangladesh uses the first 80	as	3		245000000/12500/245000000/246987500
+cb-za	CB radio	South Africa 29 MHz	South Africa's own set	af	1		29710000/12500/29710000/29985000
+frs	Walkie-talkies	FRS, GMRS and its repeaters	Canada and the US; the repeaters are US only	na	CA,US		462550000/12500/462550000/467725000
+murs	Walkie-talkies	MURS	US	na	US		151820000/10000/151820000/154600000
+pmr	Walkie-talkies	PMR446	Europe; also Malaysia, India and South Africa	eu,as,af	1		446006250/12500/446006250/446193750
+lpd	Walkie-talkies	LPD433	Europe's low-power 433 MHz	eu	1		433075000/25000/433075000/434775000
+freenet	Walkie-talkies	Germany Freenet	149 MHz	eu	1		149025000/12500/149025000/149112500
+nordic	Walkie-talkies	Sweden, Norway and Finland	Seven national sets	eu	1		155400000/25000/155400000/156000000 30930000/10000/30930000/31370000 69012500/25000/69012500/69187500 69606250/12500/69606250/69718750 444600000/25000/444600000/444975000 138750000/50000/138750000/143900000 67500000/25000/67500000/72325000
+uhfcb	Walkie-talkies	UHF CB and its repeaters	477 MHz	oc	3		476425000/12500/476425000/477412500
+jp	Walkie-talkies	Japan	Radio to radio, and through a repeater	as	3		422050000/12500/422050000/422300000 421575000/12500/421575000/440362500
+cn	Walkie-talkies	China, Hong Kong and Macau	409 MHz	as	3		409750000/12500/409750000/409987500
+tw	Walkie-talkies	Taiwan FRS	467 MHz	as	3		467512500/12500/467512500/467675000
+ph	Walkie-talkies	Philippines	325 MHz	as	3		325000000/12500/325000000/325487500
+in	Walkie-talkies	India	350 MHz	as	3		350225000/12500/350225000/350400000
+za	Walkie-talkies	South Africa	464 MHz	af	1		463975000/50000/463975000/464375000
+kr-old	Walkie-talkies	Korea, analogue	Ended in 2023	as	3	ended	448737500/12500/448737500/449262500
+kr-dig	Walkie-talkies	Korea, digital	The digital radios' channels	as	3	digital	424137500/12500/424137500/448925000
+pmr-dig	Walkie-talkies	PMR446, digital	The digital radios' channels	eu,as,af	1	digital	446003125/6250/446003125/446196875
+sea-na	Marine	Marine, Canada and US	One list: most channels are the same in both	na	CA,US		156025000/25000/156025000/162025000
+sea-int	Marine	Marine, international	The worldwide plan	eu,as,oc,sa,af	1,2,3		156025000/25000/156025000/162025000
+sea-uk	Marine	UK marinas	M and M2	eu	1		156025000/25000/156025000/162025000
+sea-au	Marine	Australia, 27 MHz marine	Small boats near shore	oc	3		27680000/10000/27680000/27980000
+sea-hf	Marine	Ships far out, voice	Distress and calling, 2 to 16 MHz	all	-		
+sea-text	Marine	Ships far out, text and data	NAVTEX, safety broadcasts and digital distress calls	all	-		
+wx	Weather and time	Weather radio WX1 to WX7	US stations; Canada's closed in March 2026, but the Coast Guard still uses some	na	2,CA,US		162400000/25000/162400000/162550000
+vol-na	Weather and time	Airport weather by voice	New York, Gander and Trenton, short wave	na	CA,US		
+vol-eu	Weather and time	Airport weather by voice	Shannon, the RAF and Russia, short wave	eu	1		
+vol-as	Weather and time	Airport weather by voice	South Asia, China, Iran and Tashkent, short wave	as	3		
+vol-oc	Weather and time	Airport weather by voice	The Pacific, short wave	as,oc	3		
+vol-sa	Weather and time	Airport weather by voice	Argentina and Bolivia, short wave	sa	2		
+vol-af	Weather and time	Airport weather by voice	Antananarivo, Luanda and Brazzaville, short wave	af	1		
+time	Weather and time	Time signals	WWV, WWVH, BPM, Russia and Spain	all	-		
+ham-na	Ham radio	Ham calling and APRS	6 m to 23 cm	na	CA,US		
+ham-r1	Ham radio	Ham calling and APRS	6 m to 23 cm	eu,af	1		
+ham-as	Ham radio	Ham calling and APRS	2 m	as	3		
+ham-oc	Ham radio	Ham calling and APRS	2 m	oc	3		
+ham-sa	Ham radio	APRS	Brazil, Uruguay and Panama	sa	2		
+em-r2	Ham radio	Ham emergency centres		na,sa	2,CA,US		
+em-r1	Ham radio	Ham emergency centres		eu,af	1		
+em-r3	Ham radio	Ham emergency centres		as,oc	3		
+60-na	Ham radio	Ham 60 m	Five channels; the US has four of them	na	CA,US		
+60-ie	Ham radio	Ham 60 m, Ireland		eu	1		
+60-bh	Ham radio	Ham 60 m, Bahrain		as	1		
+sat	Ham radio	Satellites and the space station	FM voice and APRS	all	-		
+ft8	Ham radio	FT8	The dial for each band	all	-		
+ft4	Ham radio	FT4	The dial for each band	all	-		
+js8	Ham radio	JS8	The dial for each band	all	-		
+wspr	Ham radio	WSPR beacons	The dial for each band	all	-		
+psk31	Ham radio	PSK31	The dial for each band	all	-		
+ham-more	Ham radio	RTTY, SSTV and low power	RTTY 2, SSTV 5, low-power Morse and voice 16, 10 m FM 1	all	-		
+beacon	Ham radio	World beacons	Show which bands are open	all	-		
+air	Aviation	Aircraft distress and rescue	121.5 and 243 MHz, search and rescue	all	-		
+air-na	Aviation	Aircraft to aircraft	US	na	CA,US		

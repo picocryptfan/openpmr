@@ -59,6 +59,7 @@ test('refused: another model\'s file, an unknown or changed file, a cut file, a 
     assert.equal(x.ok, false); assert.match(x.why, re); assert.equal(x.image, undefined);
   };
   await no(B, /for another model of radio/);
+  await no(B, /the model the radio reports: model \d+, its model setting/);
   const changed = A.slice(); changed[500000] ^= 1;
   await no(changed, /doesn't know this file/);
   await no(A.subarray(0, SIZE - 32), /doesn't know this file/);
@@ -71,10 +72,28 @@ test('refused: another model\'s file, an unknown or changed file, a cut file, a 
   await no(bad, /fails the image checks/, radio, [{ model: MINE, name: 'a bad entry', size: bad.length, sha256: hex(bad) }]);
 });
 
-test('the shipped list is empty and frozen: every file refused until it is filled', async () => {
-  assert.equal(K.KNOWN.length, 0); assert.ok(Object.isFrozen(K.KNOWN));
-  const r = await K.recognise(A, radio);
-  assert.equal(r.ok, false); assert.match(r.why, /doesn't list any stock firmware files yet/);
+test('the shipped list: frozen, the PMR-171\'s V3.7.6, V3.7.2 and V3.7.7 by size and hash only; a made-up file of that size refused', async () => {
+  assert.ok(Object.isFrozen(K.KNOWN)); assert.deepEqual(K.checkKnown(K.KNOWN), []);
+  assert.deepEqual(K.KNOWN.map(k => [k.model, k.name, k.size]), [[6, 'PMR-171 V3.7.6', 1134380], [6, 'PMR-171 V3.7.2', 1127552],
+    [6, 'PMR-171 V3.7.7', 1369200]]);
+  for (const k of K.KNOWN) assert.ok(Object.isFrozen(k) && k.size <= K.stockEnd(k.model) - 0x08020000);
+  const D = image(1134380, 9);                     // well formed, V3.7.6's size, not its bytes
+  const r = await K.recognise(D, { model: 6 });
+  assert.equal(r.ok, false); assert.match(r.why, /doesn't know this file/);
+  assert.equal(await K.match(D), null);
+  const e = await K.recognise(A, radio, { known: [] });   // an empty list still refuses everything
+  assert.equal(e.ok, false); assert.match(e.why, /doesn't list any stock firmware files yet/);
+});
+
+test('an unknown file is refused with no way around it: no option, no second confirm; a known one is taken', async () => {
+  const D = image(SIZE, 4);                        // well formed, not listed
+  for (const o of [{}, { force: true }, { override: true }, { confirm: true }, { allowUnknown: true, second: true }]) {
+    const r = await K.recognise(D, radio, Object.assign({ known }, o));
+    assert.equal(r.ok, false); assert.match(r.why, /doesn't know this file/); assert.equal(r.image, undefined);
+  }
+  assert.deepEqual(Object.keys(K).filter(n => /force|override|confirm|unknown|allow/i.test(n)), []);
+  const ok = await K.recognise(A, radio, { known });
+  assert.equal(ok.ok, true); assert.equal(ok.name, 'the test stock 1.0');
 });
 
 test('the list\'s own check: KNOWN passes; a bad size, hash, model, name or a hash twice is named', () => {
@@ -102,5 +121,35 @@ test('match: a listed release in its file, padded, a copy of sectors 1-9 or a wh
 
 test('a file past sector 9 (the size of the V3.7.7 file) is refused with the stick named', async () => {
   const r = await K.recognise(image(1369200, 5), radio, { known });
-  assert.equal(r.ok, false); assert.match(r.why, /V3\.7\.7/); assert.match(r.why, /USB stick/);
+  assert.equal(r.ok, false); assert.match(r.why, /sectors 1-9/); assert.match(r.why, /USB stick/);   // model 7: no row
+});
+
+test('V3.7.7\'s size on the PMR-171: recognised as the file and in a flash read, to sector 11; past it refused', async () => {
+  const V = image(1369200, 9), k6 = [{ model: 6, name: 'the test 3.7.7', size: V.length, sha256: hex(V) }], pmr = { model: 6 };
+  const r = await K.recognise(V, pmr, { known: k6 });
+  assert.equal(r.ok, true, r.why); assert.equal(r.form, 'file'); assert.equal(r.name, 'the test 3.7.7');
+  assert.equal(r.image.length, 1369216); assert.deepEqual(r.image.subarray(0, V.length), V);
+  const dump = new Uint8Array(K.DUMP).fill(0xFF); dump.set(V, I.APP_BASE - I.FLASH);
+  const d = await K.recognise(dump, pmr, { known: k6 });
+  assert.equal(d.ok, true, d.why); assert.equal(d.form, 'dump');
+  assert.equal((await K.match(dump, { known: k6 })).name, 'the test 3.7.7');
+  const area = new Uint8Array(0x160000).fill(0xFF); area.set(V);
+  assert.equal((await K.recognise(area, pmr, { known: k6 })).form, 'area');
+  const big = await K.recognise(image(0x160000 + 32, 9), pmr, { known: k6 });
+  assert.equal(big.ok, false); assert.equal(big.form, 'big'); assert.match(big.why, /sectors 1-11/);
+  const other = await K.recognise(V, { model: 7 }, { known: k6 });   // no row: 1-9, so too big for this radio
+  assert.equal(other.ok, false); assert.equal(other.form, 'big');
+});
+
+test('stock mode reaches its model\'s last sector, 11 for the PMR-171: checkImage by stockEnd, the list checked by its model\'s row', () => {
+  const I = require('../fwimage.js');
+  const D = image(1369200, 3);                     // V3.7.7's size, made up: to sector 11
+  assert.equal(I.checkImage(D, I.APP_END).ok, false);   // to sector 9 where a caller says so
+  assert.equal(I.checkImage(D, K.stockEnd(6)).ok, true);
+  assert.equal(K.stockEnd(6), 0x08180000); assert.equal(K.stockEnd(7), I.APP_END);
+  assert.equal(I.checkImage(image(0x160000 + 32, 3), K.stockEnd(6)).ok, false);   // past sector 11
+  const big = { model: 6, name: 'x', size: 0x160000 + 1, sha256: 'a'.repeat(64) };
+  assert.deepEqual(K.checkKnown([big]), ['entry 0: size']);
+  assert.deepEqual(K.checkKnown([Object.assign({}, big, { size: 1369200 })]), []);
+  assert.deepEqual(K.checkKnown([Object.assign({}, big, { model: 7, size: 1369200 })]), ['entry 0: size']);   // no row: 1-9
 });

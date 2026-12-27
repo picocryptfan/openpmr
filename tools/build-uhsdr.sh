@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build stock upstream UHSDR for the OVI40 H7 target (STM32H743), with the
 # exact flags upstream CI used (uhsdr/.travis.yml), and print a summary.
-# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-vubench|firmware-pmr171-boot]   (default: both)
+# Usage: tools/build-uhsdr.sh [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-devbias|firmware-pmr171-vubench|firmware-pmr171-boot]   (default: both)
 # firmware-pmr171: the firmware with -DPMR171_CAT (the PMR-171 CAT protocol, firmware/cat and firmware/channel)
 # and -DPMR171_BOARD (the PMR-171 flash layout) and -DPMR171_TUNER_RELAYS (the tuner's relays driven,
 # pmr171_tuner_glue.c; the other images keep them held): first the flash guard's host test, then the build,
@@ -23,6 +23,8 @@
 # firmware-pmr171-vubench: the bench-only image that may key FM on 2 m and 70 cm (firmware/vubench, docs/reports/vu-bench.md):
 # firmware-pmr171's flags and -DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE, its checks, and tools/test-vubench-refused.sh on
 # the image itself. Its version is "V/UHF bench <commit>". Installed by probe, on the bench radio only, with the owner's yes.
+# firmware-pmr171-devbias: the bench image of bias-offset: firmware-pmr171's flags and -DPMR171_DEV_BIAS, which adds the
+# settings row "10 and 17 m bias". Its version is "dev-bias-<commit>"; the release scripts refuse the file.
 # firmware-pmr171-boot: the boot test image (-DPMR171_BOARD -DPMR171_BOOT_TEST, TX compiled
 # out), then the layout check with --no-flash-writes and tools/check-pmr171-pins.py on its ELF.
 # Full logs go to build/uhsdr-*.log (gitignored); only counts and errors print.
@@ -107,6 +109,8 @@ one() {  # one <target> <configflags> [label]
   cp "$SRC/$name.elf" "$OUT/$dest.elf"; cp "$SRC/$name.bin" "$OUT/$dest.bin"
   w="$SRC/drivers/pmr171/fwprog/fwprog.elf"; rm -f "$OUT/$dest-fwprog.elf"   # the serial update's writer, for the layout check
   [ "$w" -nt "$SRC/$name.elf" ] || [ ! -f "$w" ] || cp "$w" "$OUT/$dest-fwprog.elf"
+  # the sum over the whole image (tools/image_sum.py, put in by the Makefile): right in the ELF and the .bin alike
+  case $label in firmware-pmr171-boot) ;; firmware-pmr171*) "$PY" -I "$ROOT/tools/image_sum.py" --check "$OUT/$dest.elf" "$OUT/$dest.bin" || return 1 ;; esac
   arm-none-eabi-size "$OUT/$dest.elf" | tail -1
   # first word of the vector table = initial stack pointer, second = reset handler
   od -An -tx4 -N8 "$OUT/$dest.bin" | awk '{print "  vectors: sp=0x"$1" reset=0x"$2}'
@@ -183,16 +187,20 @@ boolorder() {  # uhsdr_types.h must stop a PMR-171 file that brings <stdbool.h> 
 ft817guard() {  # ft817guard [object]: the shipped FT-817 CAT driver has the EEPROM write guard (ft817-ee-guard)
   # pmr171_ft817.c holds cat_driver.c: with PMR171_BOARD and PMR171_CAT its 0xBC case calls Pmr171Cat_EeWrite, without
   # them the raw ConfigStorage_WriteVariable or nothing. nm -u on the object (an LTO object: nm lists its references)
-  # must name the store's read, so nm sees the driver's store calls, and the guard, and not the write. Before the clean.
+  # must name the read of the value in use, so nm sees the driver's store calls, and the guard, and not the raw write or
+  # the raw read, which could send a value kept for a later version (later-store). Before the clean.
   local o=${1:-$SRC/drivers/pmr171/pmr171_ft817.o} u n
   u=$(${PMR171_CHECK_NM:-arm-none-eabi-nm} -u "$o" 2>&1) || { echo "ft817 write guard check FAIL: nm failed on $o"; return 1; }
-  for n in ConfigStorage_ReadVariable Pmr171Cat_EeWrite; do
+  for n in UiConfiguration_ReadInUse Pmr171Cat_EeWrite; do
     grep -qw "$n" <<<"$u" || { echo "ft817 write guard check FAIL: $(basename "$o") doesn't name $n"; return 1; }
   done
   if grep -qw ConfigStorage_WriteVariable <<<"$u"; then
     echo "ft817 write guard check FAIL: $(basename "$o") calls ConfigStorage_WriteVariable (the CAT store write is unguarded)"; return 1
   fi
-  echo "ft817 write guard check ok: $(basename "$o") calls Pmr171Cat_EeWrite, never ConfigStorage_WriteVariable"
+  if grep -qw ConfigStorage_ReadVariable <<<"$u"; then
+    echo "ft817 write guard check FAIL: $(basename "$o") calls ConfigStorage_ReadVariable (a value kept for a later version could be sent)"; return 1
+  fi
+  echo "ft817 write guard check ok: $(basename "$o") calls Pmr171Cat_EeWrite and UiConfiguration_ReadInUse, never the raw store"
 }
 
 ft817neg() {  # the check above must fail an object built without either flag, or with neither store call seen
@@ -207,10 +215,14 @@ ft817neg() {  # the check above must fail an object built without either flag, o
   if ft817guard "$o" > "$r" || ! grep -q 'calls ConfigStorage_WriteVariable' "$r"; then
     echo "ft817 write guard negative test FAIL: a raw write beside the guard passes"; return 1
   fi
+  arm-none-eabi-gcc -mcpu=cortex-m7 -mthumb -O1 -DGUARD -DREAD -DRAWREAD -c "$ROOT/tools/ft817-negtest/writer.c" -o "$o"
+  if ft817guard "$o" > "$r" || ! grep -q 'calls ConfigStorage_ReadVariable' "$r"; then
+    echo "ft817 write guard negative test FAIL: a raw read beside the guard passes"; return 1
+  fi
   if PMR171_CHECK_NM=false ft817guard "$o" > "$r"; then
     echo "ft817 write guard negative test FAIL: it passes when nm fails"; return 1
   fi
-  echo "ft817 write guard negative test ok: fails without the guard, with the raw write, and when nm fails"
+  echo "ft817 write guard negative test ok: fails without the guard, with the raw write or read, and when nm fails"
 }
 
 boolscan() {  # boolscan <configflags>: no PMR-171 file reads a UHSDR header after <stdbool.h> (gcc -H), and its negative case
@@ -242,8 +254,8 @@ eepromtail() {  # check 2 must find a writer whose name the linker keeps only as
 }
 
 case $what in
-  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-vubench) ;;
-  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-vubench]"; exit 2 ;;
+  bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-devbias|firmware-pmr171-vubench) ;;
+  *) echo "usage: $0 [bootloader|firmware|both|firmware-pmr171|firmware-pmr171-boot|firmware-pmr171-negtest|firmware-pmr171-rx|firmware-pmr171-protect|firmware-pmr171-crash|firmware-pmr171-unknown|firmware-pmr171-devbias|firmware-pmr171-vubench]"; exit 2 ;;
 esac
 rc=0
 case $what in
@@ -311,6 +323,18 @@ case $what in
   firmware-pmr171-crash)  # boot-rescue: start-up that ends in a fault or a hang on purpose, before the main loop
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_CRASH_AT=${PMR171_CRASH_AT:-0x14}${PMR171_CRASH_HANG:+ -DPMR171_CRASH_HANG}" firmware-pmr171-crash &&
                      "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-crash.elf" --crash-test || rc=1 ;;
+  firmware-pmr171-devbias)  # bias-offset: the release's flags and the developer row for the bias on 10 and 17 m
+                   guardtest || rc=1
+                   one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_DEV_BIAS" firmware-pmr171-devbias &&
+                     "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" --dev-bias-test &&
+                     "$ROOT/tools/check-legacy-symbols.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" &&
+                     "$ROOT/tools/check-pmr171-eeprom.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" &&
+                     "$ROOT/tools/check-pmr171-nor.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" &&
+                     ft817guard &&
+                     "$PY" -I "$ROOT/tools/check-pmr171-pins.py" --full "$OUT/fw-i40h7-pmr171-devbias.elf" || rc=1
+                   if [ "$rc" -eq 0 ] && "$ROOT/tools/check-pmr171-layout.sh" "$OUT/fw-i40h7-pmr171-devbias.elf" >/dev/null; then
+                     echo "dev-bias refusal FAIL: the layout check passes it as a release"; rc=1
+                   fi ;;
   firmware-pmr171-unknown)  # test row A9: the release's flags, the board check forced to unknown
                    guardtest || rc=1
                    one firmware "-DUI_BRD_OVI40 -DRF_BRD_MCHF -DRF_BRD_OVI40 -DPMR171_CAT -DPMR171_BOARD -DPMR171_TUNER_RELAYS -DPMR171_TEST_UNKNOWN_BOARD" firmware-pmr171-unknown &&

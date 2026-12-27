@@ -41,6 +41,17 @@
  * only read, so a cut anywhere before the header leaves them whole and the next
  * boot starts over. After the header the v1 sector is kept for a downgrade (a v1 build reads it
  * beside ours, read only) until the first copy that needs it erases it.
+ *
+ * What every 1.x keeps (later-store; test_chs2's t_later holds it). A version may meet a store that a later one wrote. One
+ * with this header (0x83, CHS2_SETTINGS ids) is its own, whatever else is in the log:
+ *   - skipped with no note, the rest read, saves going on: a setting id of CHS2_SETTINGS or more, a key slot of CHS2_KEYS
+ *     or more, a channel past the model's. This version's next copy leaves these out;
+ *   - kept, through copies too: the value of any id under CHS2_SETTINGS, known to it or not;
+ *   - an entry of an unknown type is skipped too, but a good entry after it makes it count as a lost save (chs2_lost).
+ * Another layout byte or count of ids: the older copy's settings, read only, or nothing at all. A base of another length:
+ * a damaged store, TX off. So a later 1.x never changes the header or the base, adds no entry type, never changes what an id
+ * means, and puts anything new in an id under CHS2_SETTINGS or where the first line skips it. Nor does it store more than 255
+ * in a setting that is 8 bits wide today: test.14 and test.15 read the low byte alone, and this version doesn't keep it.
  */
 #ifndef PMR171_CHS2_H
 #define PMR171_CHS2_H
@@ -78,6 +89,7 @@ struct chs2 {
     bool     readonly;             /* a good header of another layout: never erased or written */
     bool     damaged;              /* fix-6-1 2: our newest copy's base fails its check: nothing used */
     uint8_t  passed;               /* store-next-3, -4: the sector passed over, its header gone (chs2_passed) */
+    uint8_t  alone;                /* stock-back-4: the copy in use has no good one beside it (chs2_alone) */
     uint8_t  kind[2];              /* fix-6-2: each sector's header kind at the open (chs2_reset_sectors) */
     uint16_t lost;                 /* fix-6-2 2: entries that failed with a good one after (chs2_lost) */
     int16_t  lost_set;             /* store-asks 1: the one lost entry's setting id when it reads, -1 not known */
@@ -113,6 +125,11 @@ bool chs2_damaged(const struct chs2 *s);   /* fix-6-1 2, fix-6-2 1: read only, n
  * the other sector's good copy: an older build's cut copy, which held nothing more but for one channel at most, or the
  * older copy beside ours, its erase cut part way; 0 none. For the serial diagnostics. */
 unsigned chs2_passed(const struct chs2 *s);
+/* stock-back-4: the copy in use has no good one beside it, though there were two. 2: the other sector is blank or was
+ * written over by something else (another firmware), so a newer copy may be gone and this one be older than what was saved
+ * last; also after a power cut at one moment of a copy, when nothing is lost. 1: what is there is a cut copy or a cut erase of
+ * ours. 0: two good copies, or a store that never had two: with one copy ever made, its loss can't be told. */
+unsigned chs2_alone(const struct chs2 *s);
 /* fix-6-2 2: log entries of our copy that didn't check with a good one after them (a flash fault,
  * not a cut): their older values are used; for a note */
 unsigned chs2_lost(const struct chs2 *s);

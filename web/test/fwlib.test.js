@@ -167,9 +167,9 @@ test('publish-firmware.sh --dry-run: prints the command, takes a public reposito
   try {
     const R = path.join(dir, 'rel'), out = path.join(R, 'out'), log = path.join(dir, 'gh.log'), gh = path.join(dir, 'gh');
     fs.mkdirSync(out, { recursive: true });
-    const bin = image(4096);
+    const bin = image(4096); bin.set(Buffer.from('\x000.4\x00', 'latin1'), 2048);   // the release's name, as pmr171_version.h puts it in
     fs.writeFileSync(path.join(out, 'FW-NEW.bin'), bin);
-    const man = m => fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(Object.assign({ name: 'OpenPMR', version: '0.4.0',
+    const man = m => fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify(Object.assign({ name: 'OpenPMR', version: '0.4',
       file: 'FW-NEW.bin', size: bin.length, sha256: hash(bin), model: 'PMR-171', variant: 'default' }, m)));
     fs.writeFileSync(gh, '#!/bin/bash\necho "$*" >> "$FAKE_LOG"\ncase "$1 $2" in\n' +
       '"repo view") echo "$FAKE_VIS";;\n"release view") [ "$3" = "$FAKE_TAG" ];;\n"api "*) [ "$2" = "repos/picocryptfan/openpmr/git/ref/tags/$FAKE_TAG" ];;\n' +
@@ -179,7 +179,7 @@ test('publish-firmware.sh --dry-run: prints the command, takes a public reposito
     man({});
     let r = run({}, 'testing', '--dry-run');
     assert.equal(r.status, 0, r.stderr);
-    assert.match(r.stdout, /would run: .* release create v0\.4\.0 -R picocryptfan\/openpmr .*--prerelease --latest=false .*FW-NEW\.bin .*manifest\.json/);
+    assert.match(r.stdout, /would run: .* release create v0\.4 -R picocryptfan\/openpmr .*--prerelease --latest=false .*FW-NEW\.bin .*manifest\.json/);
     r = run({}, 'stable', '--dry-run'); assert.equal(r.status, 0, r.stderr); assert.match(r.stdout, / --latest /); assert.doesNotMatch(r.stdout, /prerelease/);
     assert.match(run({ FAKE_VIS: 'INTERNAL' }, 'stable', '--dry-run').stderr, /INTERNAL, not public or private/);
     r = run({ FAKE_VIS: 'PUBLIC' }, 'testing', '--dry-run'); assert.equal(r.status, 0, r.stderr);
@@ -195,9 +195,10 @@ test('publish-firmware.sh --dry-run: prints the command, takes a public reposito
     fs.renameSync(path.join(out, 'pmr171-open-source-' + head.slice(0, 10) + '.tar.gz'), path.join(out, 'pmr171-open-source-0000000000.tar.gz'));
     assert.match(run({}, 'testing', '--dry-run').stderr, /names 0000000000/);
     fs.rmSync(path.join(out, 'pmr171-open-source-0000000000.tar.gz'));
-    assert.match(run({ FAKE_TAG: 'v0.4.0' }, 'stable', '--dry-run').stderr, /v0\.4\.0 exists/);
+    assert.match(run({ FAKE_TAG: 'v0.4' }, 'stable', '--dry-run').stderr, /v0\.4 exists/);
     assert.match(run({}, 'beta', '--dry-run').stderr, /testing or stable/);
     man({ sha256: '0'.repeat(64) }); assert.match(run({}, 'stable', '--dry-run').stderr, /SHA-256 doesn't match/);
+    man({ version: '0.5' }); assert.match(run({}, 'stable', '--dry-run').stderr, /doesn't hold the release name 0\.5/);
     man({ model: '' }); assert.match(run({}, 'stable', '--dry-run').stderr, /no model/);
     assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /release create/);       // the dry runs never published
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

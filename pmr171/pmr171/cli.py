@@ -151,6 +151,33 @@ def _fw_older_sure(ask, allowed):
     return yes
 
 
+def _yes(question):
+    try:
+        return input(question).strip().lower() in ("y", "yes")
+    except EOFError:
+        return False
+
+
+def _fw_stock_sure(u, link, a):
+    """The stock firmware: what goes and what stays, the erase offered, then a yes, or --to-stock. The radio asks too."""
+    from .fwupdate import stock_ask, store_here
+    j, store = u.job, store_here(link.radio)
+    if not j["stock"]:
+        return True
+    j["erase"] = a.erase_openpmr
+    print(f"{a.file} is {j['stock']}, the stock firmware.")
+    print(stock_ask(j["size"], j["erase"], store))
+    if a.to_stock:
+        return True
+    if not j["erase"] and _yes("Also erase OpenPMR's channels, settings and keys? Type yes to erase them, Enter to keep them: "):
+        j["erase"] = True
+        print(stock_ask(j["size"], True, store))
+    if _yes("Write the stock firmware? Type yes to write it: "):
+        return True
+    print("stopped: nothing was written (--to-stock skips this question)", file=sys.stderr)
+    return False
+
+
 def cmd_fw(a):
     from .fwupdate import UpdateError, UPDATER, held_sectors, reason_words
     from .oproto import UPD_STATES, CAP_UPDATE, CAP_CHS2
@@ -174,12 +201,18 @@ def cmd_fw(a):
             return 0
         with open(a.file, "rb") as f:
             u.prepare(f.read(), a.release)
+        if (a.to_stock or a.erase_openpmr) and not u.job["stock"]:
+            print(f"{a.file} isn't a stock firmware file this tool knows: nothing was written", file=sys.stderr)
+            return 1
         link = u.link or u.connect()
         u.check_cap(link)
         resume = u.resumable(link)
         if resume:
             print("the radio's writer holds this image: carrying on at its next offset, no backup")
-        elif not (_fw_model_sure(u.check_model(link), a.unmarked) and _fw_older_sure(u.check_older(link), a.allow_older_image)):
+        elif u.failed(link):
+            print("the radio's writer stopped part-way through this image: writing it again from the start, no backup")
+        elif not (_fw_model_sure(u.check_model(link), a.unmarked) and _fw_older_sure(u.check_older(link), a.allow_older_image)
+                  and _fw_stock_sure(u, link, a)):
             return 1
         elif not a.no_backup and link.release != UPDATER:
             from .diag import crashed
@@ -189,6 +222,9 @@ def cmd_fw(a):
             elif not _fw_backup(u, a.backup):
                 return 1
         r = u.write(resume)
+        if r.get("stock"):
+            print(f"written: the radio restarts into {r['release']}, sha256 {r['sha256']} {r['checked']}")
+            return 0
         print(f"updated: the radio runs {r['release'] or '(no name)'}, sha256 {r['sha256']} {r['checked']}")
         if not r["matches"]:
             print(f"but its release name isn't {a.release}", file=sys.stderr)
@@ -248,6 +284,9 @@ def main(argv=None):
     u.add_argument("--unmarked", action="store_true", help="write a file that doesn't say which model it is for, without asking")
     u.add_argument("--allow-older-image", action="store_true",
                    help="write firmware from before the settings and channels moved, on a radio that has them there, without asking")
+    u.add_argument("--to-stock", action="store_true", help="write a stock firmware file without asking here (the radio still asks)")
+    u.add_argument("--erase-openpmr", action="store_true",
+                   help="with a stock firmware file: also erase OpenPMR's channels, settings and keys from the radio")
     u.add_argument("--backup", metavar="FILE", help="where the backup goes")
     u.add_argument("--release", help="the release name the new firmware should report")
     s = fws.add_parser("status", parents=[force], help="the update state, its reason and the held sectors")

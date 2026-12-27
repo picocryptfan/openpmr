@@ -104,7 +104,7 @@ def build_ours(work, commit=None):
     if not current(tab, s):
         sh(sys.executable, '-I', gen, CALL, tab, stdout=subprocess.DEVNULL)
         built(tab, s)
-    sh('cc', '-std=gnu11', '-O2', '-w', '-I' + js8, '-I' + os.path.join(FW, 'js8'), *('-I' + os.path.join(FW, d) for d in ('arena', 'ft8', 'sbflip')), '-I' + FT8,
+    sh('cc', '-std=gnu11', '-O2', '-w', '-I' + js8, '-I' + os.path.join(FW, 'js8'), *('-I' + os.path.join(FW, d) for d in ('arena', 'ft8', 'sbflip', 'include')), '-I' + FT8,
        os.path.join(HERE, 'rx_ours.c'), os.path.join(js8, 'js8_modem.c'), tab, os.path.join(FW, 'arena', 'arena.c'),
        os.path.join(FW, 'ft8', 'fx_ring.c'), os.path.join(FW, 'sbflip', 'sbflip.c'), os.path.join(FT8, 'fft', 'kiss_fft.c'),
        os.path.join(FT8, 'fft', 'kiss_fftr.c'), '-lm', '-o', out)

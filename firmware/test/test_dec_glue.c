@@ -48,6 +48,27 @@ static int Pmr171Oproto_PushDecode(const struct oproto_msg *m)
 }
 #include DECFNS
 
+/* the SSTV send's surroundings */
+#include "sstv.h"
+#include "sstv_ring.h"
+#include "sstv_send.h"
+enum { DEMOD_USB, DEMOD_LSB, DEMOD_FM };
+enum { TRX_MODE_RX, TRX_MODE_TX };
+#define AUDIO_SAMPLE_RATE 48000
+#define PMR171_CRYPT_NO_SSTV ""
+#define __DSB() ((void)0)
+static struct { volatile uint8_t txrx_mode, dmod_mode; } ts;
+static uint32_t tick_ms = 1000;
+static uint32_t HAL_GetTick(void) { return tick_ms; }
+static int Pmr171Crypt_ClearRefuse(const char *why) { (void)why; return 0; }
+static bool RadioManagement_IsTxDisabled(void) { return false; }
+int Pmr171Sstv_Send(int port, uint8_t action, uint8_t mode);
+uint8_t Pmr171Sstv_TxAudio(void);
+uint32_t Pmr171Sstv_TxFill(float *out, uint32_t n);
+_Bool Pmr171Sstv_OwnKeyUp(void);
+void Pmr171Sstv_TxMsg(struct oproto_msg *m);
+#include DECSSTV
+
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { fails++; printf("FAIL %d: %s\n", __LINE__, #c); } } while (0)
 
@@ -71,8 +92,53 @@ static void start(void)
     last_open[0] = last_kiss[0] = last_sent[0] = 0;
 }
 
+/* own-source: an SSTV send from its arm to its end, the glue's own code: a picture armed during an over changes nothing in it and
+ * goes out in the next key-up, also after a picture sent in that same over */
+static void pass_sstv(uint8_t mode, unsigned blocks)      /* the audio interrupt's blocks, then the main loop's tick */
+{
+    float f[32];
+    ts.txrx_mode = mode;
+    for (unsigned i = 0; i < blocks && mode == TRX_MODE_TX; i++)
+        if (Pmr171Sstv_TxAudio() == 2u) (void)Pmr171Sstv_TxFill(f, 32u);
+    sstv_send_tick();
+}
+static void sstv_waits(void)
+{
+    static uint8_t mem[256u * 1024u] __attribute__((aligned(32)));
+    static struct arena a;
+    CHECK(arena_init(&a, mem, sizeof mem) == ARENA_OK && arena_claim(&a, ARENA_SSTV) == ARENA_OK);
+    SA = &a; S = mem; open_mode = DECRX_SSTV; room = 1;
+    pass_sstv(TRX_MODE_RX, 0);
+    CHECK(Pmr171Sstv_Send(0, 1, 0) == 0 && Pmr171Sstv_OwnKeyUp() && Pmr171Sstv_TxAudio() == 2u);    /* armed in receive: the next key-up's */
+    pass_sstv(TRX_MODE_TX, 3);
+    CHECK(t_state == OPROTO_SSTV_SENDING);
+    CHECK(Pmr171Sstv_Send(0, 1, 0) == OPE_BUSY);
+    CHECK(Pmr171Sstv_Send(0, 0, 0) == 0 && Pmr171Sstv_TxAudio() == 1u);   /* stopped, TX held: silence */
+    CHECK(Pmr171Sstv_Send(0, 1, 0) == 0);                                 /* another, armed in the same over */
+    CHECK(Pmr171Sstv_TxAudio() == 1u && !Pmr171Sstv_OwnKeyUp());
+    pass_sstv(TRX_MODE_TX, 3);
+    CHECK(t_state == OPROTO_SSTV_ARMED && Pmr171Sstv_TxAudio() == 1u);
+    pass_sstv(TRX_MODE_RX, 0);
+    CHECK(t_state == OPROTO_SSTV_ARMED && Pmr171Sstv_OwnKeyUp() && Pmr171Sstv_TxAudio() == 2u);
+    pass_sstv(TRX_MODE_TX, 3);
+    CHECK(t_state == OPROTO_SSTV_SENDING);
+    pass_sstv(TRX_MODE_RX, 0);
+    CHECK(t_state == OPROTO_SSTV_STOPPED && !Pmr171Sstv_OwnKeyUp() && Pmr171Sstv_TxAudio() == 0u);
+    pass_sstv(TRX_MODE_TX, 3);                                            /* armed in a voice over */
+    CHECK(Pmr171Sstv_Send(0, 1, 0) == 0 && Pmr171Sstv_TxAudio() == 0u && !Pmr171Sstv_OwnKeyUp());
+    pass_sstv(TRX_MODE_TX, 3);
+    CHECK(t_state == OPROTO_SSTV_ARMED && Pmr171Sstv_TxAudio() == 0u);
+    pass_sstv(TRX_MODE_RX, 0);
+    CHECK(Pmr171Sstv_OwnKeyUp());
+    tick_ms += SSTV_ARM_MS;                                               /* the minute counts from the arm */
+    pass_sstv(TRX_MODE_RX, 0);
+    CHECK(t_state == OPROTO_SSTV_STOPPED && !Pmr171Sstv_OwnKeyUp());
+    open_mode = 0; S = NULL; SA = NULL;
+}
+
 int main(void)
 {
+    sstv_waits();
     /* a packet that waits for room is opened, listed and sent as KISS once, then goes out */
     start();
     room = 0;

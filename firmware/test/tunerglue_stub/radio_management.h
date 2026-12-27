@@ -19,9 +19,11 @@ bool RadioManagement_SetPowerLevel(const BandInfo *band, uint8_t level);
 uint8_t RadioManagement_PowerStepSet(void);          /* power-steps-3 (master): 0, UHSDR levels */
 uint8_t RadioManagement_PowerStepDrive(uint8_t set);  /* tuner-floor: the step a kept one drives at */
 #define PMR171_POWER_STEPS 30u
+#define PA_LEVEL_TUNE_KEEP_CURRENT 30
 uint32_t RadioManagement_GetTXDialFrequency(void);   /* as radio_management.c: the TX VFO's in RX in split */
 bool RadioManagement_Request_TxOnCat(void);          /* pmr171_pttstop_glue.c, test_tuneoff */
 void RadioManagement_Request_TxOff(void);
+bool is_splitmode(void);                             /* sweep-split: the sweep asks it */
 uint8_t RadioManagement_KeyUpBy(void);               /* Aram's review of #233, point 2: the key-up's txsw_by_t */
 _Bool RadioManagement_KeyboardHolds(void);   /* usb-kbd: a USB keyboard's TAB holds TX */
 #endif

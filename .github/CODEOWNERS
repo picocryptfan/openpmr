@@ -59,6 +59,7 @@
 /web/stockrestore.js  @picocryptfan @aramder
 /web/stockrestore-ui.js @picocryptfan @aramder
 /web/fwimage.js       @picocryptfan @aramder
+/tools/image_sum.py @picocryptfan @aramder
 /tools/make-update.py @picocryptfan @aramder
 /tools/swd/run.py     @picocryptfan @aramder
 /tools/calib/         @picocryptfan @aramder

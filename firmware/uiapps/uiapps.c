@@ -13,7 +13,7 @@
  * Nothing stores or sends an app's position, so the shift moves no number on the wire or in the store. */
 const ua_app_t ua_apps[UA_APPS] = {
     { "DMR", "DMR", "Digital voice on DMR. The stock app, kept.", UA_K_NOT_BUILT },
-    { "A-CALL", "ACL", "Auto-call texts in CW, RTTY or PSK31, sent from keys 1-8.", UA_K_ACALL },
+    { "A-CALL", "ACL", "Auto-call texts in CW, RTTY, PSK31 or Hell, sent from keys 1-8.", UA_K_ACALL },
     { "GPS", "GPS", "Position, compass and time.", UA_K_GPS },
     { "HFSS", "FHS", "Frequency hopping, kept from the stock.", UA_K_HOP },
     { "MUSIC", "MUS", "A phone's music over Bluetooth to the speaker.", UA_K_MUSIC },

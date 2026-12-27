@@ -3,13 +3,14 @@
 #include <string.h>
 #include "crypt.h"
 #include "rfp_exp4.h"
+#include "txswitch.h"
 
-/* The receive IF changes at 64 MHz and FM TX changes path at 28 MHz (design §3, static
- * reading of the stock; V3.7.7's edge, txcarrier's TXC_FM_HI_HZ, docs/reports/txc-cw-tone.md). Keyed by model identity like the band tables; a model outside
- * every row is refused. */
-typedef struct { uint8_t b_lo, b_hi; uint32_t if_edge_hz, fm_edge_hz; } hop_edges_t;
+/* The receive IF changes at 64 MHz (design §3, static reading of the stock). FM TX changes path at the model's
+ * direct-FM edge, txswitch's one record (txsw_fm_hi_hz: 30 MHz on the PMR-171, else V3.7.7's 28 MHz; fix-318).
+ * Keyed by model identity like the band tables; a model outside every row is refused. */
+typedef struct { uint8_t b_lo, b_hi; uint32_t if_edge_hz; } hop_edges_t;
 static const hop_edges_t hop_edges[] = {
-    { 0u, 7u, 64000000u, 28000000u },
+    { 0u, 7u, 64000000u },
 };
 
 static const hop_edges_t *edges_for(uint8_t b)
@@ -81,7 +82,7 @@ hop_err_t hop_cell_of(uint32_t hz, const rfp_variant_t *v, hop_cell_t *c)
     if (!(e = edges_for(v->b)) || rfp_target(hz, v, 0u, &t) != RFP_OK
         || rfp_exp4_rx(hz, v, &c->exp4_mask, &c->exp4_value) != RFP_OK) return HOP_ERR_VARIANT;
     c->lpf = t.lpf; c->bpf_entry = t.bpf_entry; c->exp7 = t.exp7;
-    c->above_if = hz >= e->if_edge_hz; c->above_fm = hz >= e->fm_edge_hz;
+    c->above_if = hz >= e->if_edge_hz; c->above_fm = hz >= txsw_fm_hi_hz(v->b);
     return HOP_OK;
 }
 

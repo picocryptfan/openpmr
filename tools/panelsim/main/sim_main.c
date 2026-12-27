@@ -35,6 +35,7 @@
 #include "pmr171_swrsweep_glue.h"
 #include "pmr171_eepromcal_glue.h"   /* pmr171_txcal: the sweep's watts */
 #include "pmr171_fwupdate_glue.h"
+#include "fwupdate.h"
 #include "audio_filter.h"
 #include "spi.h"
 #include "pmr171_boot_pins.h"
@@ -264,9 +265,10 @@ extern uint32_t sim_ms;
 extern uint8_t sim_link_bits[2];
 extern uint8_t pmr171_ft8_mode;
 extern uint32_t sim_utc_ms;
+extern int sim_wspr_tx;     /* scene.c: the beacon of wsprpan, wsprno, wsprtx and wsproff, 1 to 4 */
 extern int sim_wspr_slot;   /* scene.c: 0 the one slot of wspr; 1, 2 the two of wsprfull */
 #define SETWALK_PARTS 10u   /* fix-338-2: setwalk1 to setwalk10, the settings walk's rows in parts of at most 18.0 of the record's 24 MB (MiB), measured (check.py reads this line) */
-static const char* const UI_SCENES[] = { "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "cwstored", "txoffnote", "mutenote", "bothnote",
+static const char* const UI_SCENES[] = { "wlpage", "wlpageeu", "wlpageend", "wlmarine", "wlunsure", "wldata", "wllong", "wlchan", "wllongch", "wlmenu", "wlcopy", "wlthere", "wlfull", "wllistcopy", "wlscan", "setsysold", "setsysoldd", "vswrup", "vswrstep", "vswrtrip", "vswrnone", "txnoaudio", "alspur", "alpanel0", "alpanel1", "alpanel2", "alpanel3", "allinked0", "allinked1", "allinked2", "allinked3", "alfu0", "alfu1", "alfu2", "alfu3", "allist0", "allist1", "allist2", "alset0", "alset1", "alset2", "alset3", "alft80", "alft81", "alft82", "alft83", "alheld", "alheldgone", "alself", "almain1", "almain2", "almain3", "alfulist", "alfulistref", "chanlist", "chandial", "chanclose", "chandialsave", "pickft8", "pickwspr60", "ft8side", "ft8side144", "apps", "set", "setgroups", "setpage", "setedit", "settext", "setdisp", "setsound", "setfm", "setbeacon", "setkoch", "setclip", "txmeter", "links", "vswr", "vswr2m", "vswrdone", "vswrlive", "linked", "text", "ft8", "js8", "js8tx", "js8auto", "js8sel", "js8off", "js8to", "js8cq", "js8edit", "js8ready", "js8refuse", "js8wait", "js8air", "js8stop", "js8free", "js8hz", "js8wrong", "wspr", "wsprfull", "wsprpan", "wsprno", "wsprtx", "wsproff", "modes", "modesdigi", "modeshide", "digipage", "digimain", "fdv", "fdvns", "fdvtx", "fdvlist", "fdvrtty", "fdvpsk", "fdvam", "keys", "keysentry", "keysmake", "about", "aboutend", "gps", "gpsnone", "hfssoff", "hfss", "hfssnosync", "radio", "radiopre", "acall", "acallrun", "acallhell", "music", "gpsrun", "hfssrun", "aprsrun", "musicrun", "keyer", "wsprexit", "wsprback", "ft8exit", "js8exit", "textexit", "wsprapps", "ft8apps", "js8apps", "fulink", "fulinkref", "fulinkout", "fumain", "fuapps", "fuappsref", "fuappsout", "furow", "sulink", "sulinkref", "sulinkout", "sulinkstock", "sulinkstockref", "sulinkstockerase", "sulinkstockfile", "sulinkstockgo", "fulinkkey", "sulinkkey", "promptmenu", "promptapps", "promptnone", "tiletext", "aprsnone", "aprs", "aprsdetail", "aprsmsgs", "modelask", "modelno", "modelyes", "modelown", "modelrx", "modelnone", "setsys", "setsysimp", "rxmark", "txmark", "txread", "txreadsplit", "txback", "rxback", "aboutpick", "aboutscroll", "gpscompass", "papanel", "papanelend", "menudir", "bandtip", "bandfirst", "bandlist", "keepdial", "chanclear", "chanhint", "chansave", "chanscan", "chanout", "palow", "pafloor", "pafloortx", "pafloorend", "wattpa", "wattlow", "wattmax", "wattmain", "wattnear", "wattnearp", "wattstep", "cwstored", "txoffnote", "mutenote", "bothnote",
                                            "rsopen", "rsrow", "rsask", "rsask2", "rsask3", "rsask4", "rsask5", "rsno", "rsyes", "rsout", "rsnote", "rstxoff",
                                            "rsleft", "rslong", "rsenc", "rslink", "rsrestore" };
 extern uint16_t pmr171_text_lost;   /* pmr171_font.c */
@@ -1039,6 +1041,7 @@ static int sf_check;   /* screen-fixes scenes: UHSDR's decoder line, FreeDV stat
 int sim_fu_up(void);   /* stubs.c */
 int sim_fu_gone(void);
 void sim_su_begin(void);
+void sim_su_stock(int goes);
 /* apps-fix: a SET group's place in the list by its name (A-CALL and Broadcast FM came after System) */
 static int sim_group(const char* name)
 {
@@ -1051,6 +1054,17 @@ static void fu_scene(const char* s)
     const int apps = !strncmp(s, "fuapps", 6) || !strcmp(s, "furow"), out = strstr(s, "out") != NULL || !strcmp(s, "fumain");
     sim_link_bits[0] = UA_L_UP | UA_L_CONTROL;
     steps(100);   /* a second of the main view and its scope */
+    if (strstr(s, "stock"))   /* stock-back: the question, up past the notice's 5 s; then the page while the store is erased */
+    {
+        const uint16_t lost = pmr171_text_lost;
+        sim_su_stock(strstr(s, "erase") || strstr(s, "go") ? FU_GOES_ALL : strstr(s, "file") ? FU_GOES_SETTINGS : FU_GOES_NOTHING);
+        if (!sim_fu_up()) { fprintf(stderr, "%s: the stock question is not up\n", s); host_exit(2); }
+        if (!strstr(s, "ref")) steps(600);
+        if (!sim_fu_up() || sim_fu_gone()) { fprintf(stderr, "%s: the stock question went by itself\n", s); host_exit(2); }
+        if (strstr(s, "go")) Pmr171UiApps_UpdateStockGo();
+        if (pmr171_text_lost != lost) { fprintf(stderr, "%s: the text does not fit\n", s); host_exit(2); }
+        return;
+    }
     if (apps)
     {
         Pmr171UiKeys_Event(false, KEY_MENU);   /* the apps grid, tile 8 (Settings), System */
@@ -1254,6 +1268,7 @@ static void chan_scene(const char* s)
     steps(100);
     Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
     steps(5);
+    chan_key(KEY_MENU);   /* world-list: My channels, the first line of the list of lists */
     if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the list did not open\n", s); host_exit(2); }
     chan_quiet(s, 300, "the spectrum running");
     if (!strcmp(s, "chanlist")) return;
@@ -1281,9 +1296,65 @@ static void chan_scene(const char* s)
         return;
     }
     pmr171_ft8_mode = 0;
+    chan_key(KEY_LEFT);   /* the list of lists */
     chan_key(KEY_LEFT);
     if (Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: LEFT did not close the list\n", s); host_exit(2); }
     steps(300);
+}
+
+/* world-list: the list of lists for two regions and at its end, lists, channel mode on a built-in one, and the answers */
+int sim_wl_to(const char *title, const char *no);
+int sim_wl_fit(void), sim_wl_state(void);
+void sim_wl_full(void);
+const char *sim_wl_say(void);
+int sim_wl_scan(uint16_t *at);
+static void wl_scene(const char* s)
+{
+    static const struct { const char *scene, *title, *no, *say; int go; } sc[] = {   /* go: MENU presses; say: RIGHT's (wlmenu: MENU's) answer */
+        { "wlmarine", "Marine, Canada and US", "16", NULL, 1 }, { "wlunsure", "Sweden, Norway and Finland", "5", NULL, 1 },
+        { "wldata", "Ships far out, text and data", "5", NULL, 1 }, { "wllong", "FRS, GMRS and its repeaters", "16", NULL, 1 },
+        { "wlchan", "Marine, Canada and US", "16", NULL, 2 }, { "wllongch", "FRS, GMRS and its repeaters", "16", NULL, 2 },
+        { "wlmenu", "Marine, Canada and US", "16", "Built in: ▶ copies it to edit", 2 }, { "wlcopy", "Marine, Canada and US", "16", "Copied to CH035", 2 },
+        { "wlthere", "Marine, Canada and US", "16", "Already in My channels: CH035", 2 }, { "wlfull", "Marine, Canada and US", "16", "My channels is full", 2 },
+        { "wllistcopy", "Marine, Canada and US", "16", "Copied to CH035", 1 }, { "wlscan", "Marine, Canada and US", "16", NULL, 2 },
+    };
+    sim_chan_real();
+    if (!strcmp(s, "wlfull")) sim_wl_full();
+    pmr171_region = !strcmp(s, "wlpageeu") ? 1 : 4;   /* IARU region 1; Canada */
+    steps(100);
+    Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND);
+    steps(5);
+    if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "%s: the lists did not open\n", s); host_exit(2); }
+    if (!strcmp(s, "wlpageend")) chan_key(KEY_DOWN);   /* round to the last */
+    if (!strcmp(s, "wlpage") && sim_wl_fit() != 0) host_exit(2);
+    if (!strncmp(s, "wlpage", 6)) { chan_quiet(s, 300, "the spectrum running"); return; }
+    for (unsigned i = 0; i < sizeof sc / sizeof sc[0]; i++) {
+        if (strcmp(s, sc[i].scene)) continue;
+        if (!sim_wl_to(sc[i].title, sc[i].no)) { fprintf(stderr, "%s: no such channel\n", s); host_exit(2); }
+        for (int k = 0; k < sc[i].go; k++) chan_key(KEY_MENU);
+        if (Pmr171ChanUi_ListUp() != (sc[i].go == 1)) { fprintf(stderr, "%s: state %d\n", s, sim_wl_state()); host_exit(2); }
+        steps(200);
+        if (!strcmp(s, "wlscan"))   /* RIGHT held: its list scanned, more than one channel of it */
+        {
+            uint16_t at = 0, a2 = 0;
+            Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_RIGHT);
+            steps(5);
+            chan_key(KEY_RIGHT);   /* a signal holds it here: on, twice; with no scan running RIGHT copies, and sim_wl_scan says no */
+            int ok = sim_wl_scan(&at);
+            chan_key(KEY_RIGHT);
+            ok = ok && sim_wl_scan(&a2);
+            if (!ok || a2 == at) { fprintf(stderr, "wlscan: no scan of the list, %x then %x\n", at, a2); host_exit(2); }
+            steps(300);
+        }
+        if (!sc[i].say) return;
+        chan_key(!strcmp(s, "wlmenu") ? KEY_MENU : KEY_RIGHT);
+        if (!strcmp(s, "wlthere")) chan_key(KEY_RIGHT);
+        if (strcmp(sim_wl_say(), sc[i].say)) { fprintf(stderr, "%s: said \"%s\"\n", s, sim_wl_say()); host_exit(2); }
+        steps(300);   /* on the line until 4 s: a scope pass here is up to 2.5 s off */
+        return;
+    }
+    fprintf(stderr, "%s: no such scene\n", s);
+    host_exit(2);
 }
 
 /* chan-draw-2: a trip, a refused key-up and "TX is on" over each kind of page. al<page>0: the page alone; 1: the watt
@@ -1297,7 +1368,7 @@ static void al_open(const char* s, const char* page)
     if (!strcmp(page, "panel")) { Pmr171UiKeys_Event(false, KEY_MODE); steps(20);   /* the Modes list */ up = Pmr171UiKeys_Covers() && !Pmr171UiApps_Up(); }
     else if (!strcmp(page, "linked")) { pmr171_linked_view = 1; sim_link_bits[0] = UA_L_UP | UA_L_CONTROL; steps(150); up = Pmr171UiApps_Linked(); }
     else if (!strcmp(page, "fu")) { uint8_t why = 0; steps(100); (void)Pmr171Update_Notice(&why); up = Pmr171UiApps_Up() && sim_fu_up(); }
-    else if (!strcmp(page, "list")) { sim_chan_real(); steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); up = Pmr171ChanUi_ListUp(); }
+    else if (!strcmp(page, "list")) { sim_chan_real(); steps(100); Pmr171ChanUi_KeyEvent(KEYS_EV_LONG, KEY_BAND); steps(5); chan_key(KEY_MENU); up = Pmr171ChanUi_ListUp(); }
     else if (!strcmp(page, "ft8")) { pmr171_ft8_mode = 1; steps(100); up = Pmr171UiModes_Up(); }
     else
     {
@@ -1428,6 +1499,7 @@ static void al_scene(const char* s)
 static void ui_scene(const char* s)
 {
     if (!strncmp(s, "al", 2)) { al_scene(s); return; }
+    if (!strncmp(s, "wl", 2)) { wl_scene(s); return; }
     if (!strcmp(s, "chanlist") || !strncmp(s, "chandial", 8) || !strcmp(s, "chanclose")) { chan_scene(s); return; }   /* the others: channel mode, below */
     pmr171_linked_view = 1;   /* linked-off: the scenes as drawn with the linked view on (the setting's default is off now) */
     if (!strncmp(s, "model", 5)) { model_scene(s); return; }
@@ -1475,7 +1547,7 @@ static void ui_scene(const char* s)
          * step 10 (the step STATE reads, the main view's "PA L 10"), then the app's step 12 shows in the open panel */
         extern int sim_power_steps;
         sim_power_steps = 1;
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);   /* tuner-floor: any step may be set, whatever band the dial is on */
+        pmr171_low_power = 1u;   /* tuner-floor: any step may be set, whatever band the dial is on */
         if (!RadioManagement_SetPowerStep(7u) || RadioManagement_PowerStepSet() != 7u)
         { fprintf(stderr, "papanel: the link's setter left step %u\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
         steps(50);
@@ -1543,6 +1615,7 @@ static void ui_scene(const char* s)
             steps(50);
             if (!Pmr171ChanUi_ListUp()) { fprintf(stderr, "bandtip: BAND held: no channels list\n"); host_exit(2); }
             if (Pmr171UiKeys_Covers()) { fprintf(stderr, "bandtip: BAND held: the Band list is still open underneath\n"); host_exit(2); }
+            sim_chan_key(KEY_MENU, false);       /* world-list: My channels */
             sim_chan_turn(-3);
             sim_chan_key(KEY_MENU, false);   /* channel mode on CH001 */
             steps(2000);
@@ -1597,6 +1670,7 @@ static void ui_scene(const char* s)
         sim_chan_long();
         Pmr171UiKeys_Event(true, KEY_BAND);
         steps(20);
+        sim_chan_key(KEY_MENU, false);       /* world-list: My channels */
         sim_chan_turn(-4);                   /* from the first empty line back past CH001 to CH1000 */
         sim_chan_key(KEY_MENU, false);       /* channel mode, */
         sim_chan_key(KEY_MENU, false);       /* its menu, */
@@ -1616,6 +1690,7 @@ static void ui_scene(const char* s)
         steps(50);
         Pmr171UiApps_RowSet(ST_R_TXLOCK, 0);   /* as txoffnote: a tester build starts with it on */
         sim_chan_key(KEY_BAND, true);    /* the list on its first empty line, up three to CH001, MENU: channel mode on it */
+        sim_chan_key(KEY_MENU, false);       /* world-list: My channels */
         sim_chan_turn(-3);
         sim_chan_key(KEY_MENU, false);
         steps(20);
@@ -1640,38 +1715,48 @@ static void ui_scene(const char* s)
     }
     else if (!strcmp(s, "palow"))
     {   /* tuner-floor: with the Low power row on, step 3 is kept and used; the row off: the tuner's lowest step is used
-         * and shown, step 3 still kept, no note. The row on again, the Power panel opens and
-         * the note is set: it is on the key hints' line (fix-364c). */
-        extern int sim_power_steps;
+         * and shown, step 3 still kept. The row on again, the Power panel opens with no note; its row entered and turned
+         * down once says what the power is too low for, on the key hints' line (watts-screen: said as the power is set). */
+        extern int sim_power_steps, sim_watts;
         sim_power_steps = 1;
+        sim_watts = 1;
+        pmr171_pwr_by = 1;
         /* fix-364: the board and power range the floor was measured on; the sim reads no expanders */
         pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
+        pmr171_low_power = 0u;
         (void)Pmr171Tuner_Tick(200000u);   /* the glue finds its layout, as at the radio's start */
         const unsigned fl = Pmr171Tuner_PowerFloor();
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);
+        pmr171_low_power = 1u;
         if (fl <= 3u || Pmr171Tuner_PowerFloor() != 0u || !RadioManagement_SetPowerStep(3u) || RadioManagement_PowerStepShown() != 3u)
         { fprintf(stderr, "palow: floor %u, step %u shown with Low power on\n", fl, (unsigned)RadioManagement_PowerStepShown()); host_exit(2); }
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
-        if (RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 3u || Pmr171Tuner_LowPowerNote() != NULL)
+        pmr171_low_power = 0u;
+        if (RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 3u)
         { fprintf(stderr, "palow: row off: step %u shown, %u kept, floor %u\n", (unsigned)RadioManagement_PowerStepShown(),
                   (unsigned)RadioManagement_PowerStepSet(), fl); host_exit(2); }
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);
+        pmr171_low_power = 1u;
         Pmr171UiKeys_Event(false, KEY_PA);
         steps(50);
-        const char* n = Pmr171Tuner_LowPowerNote();
+        if (Pmr171UiKeys_Message() != NULL) { fprintf(stderr, "palow: '%s' said with nothing set\n", Pmr171UiKeys_Message()); host_exit(2); }
+        Pmr171UiKeys_Event(false, KEY_KNOB);
+        steps(5);
+        Pmr171UiKeys_TakeTurn(-1);
+        steps(50);
+        if (RadioManagement_PowerStepSet() != 2u) { fprintf(stderr, "palow: step %u after a turn down from 3\n", (unsigned)RadioManagement_PowerStepSet()); host_exit(2); }
+        const char* n = Pmr171Tuner_PowerNote();
         const char* m = Pmr171UiKeys_Message();
         if (n == NULL || m == NULL || strcmp(m, n) != 0)
         { fprintf(stderr, "palow: the note '%s', the panel says '%s'\n", n ? n : "none", m ? m : "nothing"); host_exit(2); }
     }
     else if (!strncmp(s, "pafloor", 7))
-    {   /* fix-364c: the Power panel at the tuner's lowest, Low power off, turned down once: nothing moves, the key line says why.
+    {   /* watts-screen: the Power panel at the tuner's lowest step, turned down once: one step less, the key line says what it is too low for.
          * pafloortx: then a refused auto tune's note, as the main loop hands it on (this image's relays are off, so no tune starts here).
          * pafloorend: the 5 s over with Key labels hidden: the line is black again (fix-364d) */
-        extern int sim_power_steps;
+        extern int sim_power_steps, sim_watts;
         sim_power_steps = 1;
+        sim_watts = 1;
+        pmr171_pwr_by = 1;
         pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
-        Pmr171UiApps_RowSet(ST_R_LOW_POWER, 0);
+        pmr171_low_power = 0u;
         (void)Pmr171Tuner_Tick(200000u);
         const unsigned fl = Pmr171Tuner_PowerFloor();
         (void)RadioManagement_SetPowerStep((uint8_t)fl);
@@ -1683,7 +1768,7 @@ static void ui_scene(const char* s)
         Pmr171UiKeys_TakeTurn(-1);
         steps(50);
         const char* m = Pmr171UiKeys_Message();
-        if (fl < 2u || RadioManagement_PowerStepShown() != fl || RadioManagement_PowerStepSet() != 1u || m == NULL || strcmp(m, "Tuner's lowest; see Low power") != 0)
+        if (fl < 2u || RadioManagement_PowerStepShown() != fl - 1u || RadioManagement_PowerStepSet() != fl - 1u || Pmr171Tuner_PowerNote() == NULL || m == NULL || strcmp(m, Pmr171Tuner_PowerNote()) != 0)
         { fprintf(stderr, "pafloor: floor %u, step %u kept, the panel says '%s'\n", fl, (unsigned)RadioManagement_PowerStepSet(), m ? m : "nothing"); host_exit(2); }
         if (!strcmp(s, "pafloorend"))
         {
@@ -1696,6 +1781,55 @@ static void ui_scene(const char* s)
             if (!Pmr171UiKeys_PanelNote("Tune needs 5 W: see Watt protection")) { fprintf(stderr, "pafloortx: no panel took the note\n"); host_exit(2); }
             steps(50);
         }
+    }
+    else if (!strncmp(s, "watt", 4))
+    {   /* watts-screen: the Power panel in watts. wattpa: 5 W. wattlow: turned down from 0.7 to 0.5 W, with the line under the
+         * protections' limits. wattmax: 20 W asked on a band that gives 15. wattmain: the main screen at 5 W: beside a 3.2k
+         * filter there is no room for "AGC-S" and the power, and the power stays. wattnear: the dial then goes over 20 m's
+         * upper edge, and the words with it, "about" shortened to "~" for the room. wattnearp: the panel there. wattstep: a band
+         * with no table, its row entered: the longest words, in the edit marks */
+        extern int sim_power_steps, sim_watts;
+        extern uint16_t sim_most_dw;
+        extern const char *sim_no_watts;
+        const int low = !strcmp(s, "wattlow"), step = !strcmp(s, "wattstep"), near = !strncmp(s, "wattnear", 8),
+                  panel = strcmp(s, "wattmain") != 0 && strcmp(s, "wattnear") != 0;
+        sim_power_steps = 1;
+        sim_watts = !step;
+        sim_no_watts = step ? "not measured" : NULL;
+        sim_most_dw = 150u;
+        pmr171_pwr_by = 0;
+        pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a };
+        pmr171_low_power = 1u;
+        (void)Pmr171Tuner_Tick(200000u);
+        (void)RadioManagement_SetPowerStep(14u);
+        pmr171_pwr_w = step ? 0u : low ? 7u : !strcmp(s, "wattpa") || near || !panel ? 50u : 200u;
+        const size_t top = rec_len;
+        Pmr171MainView_Refresh();       /* as UiDriver_DisplayPowerLevel, which a power set on the radio calls: only that and a few others draw the strip */
+        steps(50);
+        if (!panel && (!printed(top, "PA 5W") || printed(top, "AGC-S"))) { side_texts(top); fprintf(stderr, "%s: the top line has no power, or the AGC word\n", s); host_exit(2); }
+        if (near)
+        {
+            const size_t over = rec_len;
+            df.tune_new = 14352000;
+            steps(50);
+            Pmr171MainView_TunerIcon();         /* as the end of each Pmr171Tuner_Tick, which stops early here: no tuner on this board row */
+            steps(50);
+            if (!printed(over, "PA ~5W") || printed(over, "AGC-S")) { side_texts(over); fprintf(stderr, "%s: the dial over the edge, and the top line not drawn again\n", s); host_exit(2); }
+        }
+        if (panel) Pmr171UiKeys_Event(false, KEY_PA);
+        steps(50);
+        if (low || step) Pmr171UiKeys_Event(false, KEY_KNOB);
+        steps(5);
+        if (low) Pmr171UiKeys_TakeTurn(-1);
+        steps(50);
+        const char* m = Pmr171UiKeys_Message();
+        char t[20];
+        const char* w = Pmr171UiKeys_PwrText(t, sizeof t);
+        const char* want = step ? NULL : low ? "0.5W" : near ? "about 5W" : !strcmp(s, "wattpa") || !panel ? "5W" : "15W MAX";
+        if ((w == NULL) != (want == NULL) || (w != NULL && strcmp(w, want) != 0) || (m != NULL) != low
+                || (low && strstr(m, "no SWR trip or auto tune") == NULL))
+        { fprintf(stderr, "%s: the power reads '%s', the panel says '%s'\n", s, w ? w : "a step", m ? m : "nothing"); host_exit(2); }
+        if (m != NULL) fprintf(stderr, "%s: '%s'\n", s, m);
     }
     else if (!strcmp(s, "txnoaudio"))
     {   /* mute-wait: the audio interrupt stopped: a key-up is refused and an unkey still ends in receive, neither waiting for good */
@@ -1892,7 +2026,10 @@ static void ui_scene(const char* s)
                    if (!strcmp(s, "gpsrun") || !strcmp(s, "hfssrun") || !strcmp(s, "musicrun")) steps(120);   /* redraw-fix: past the timed redraw (GPS 1 s, HFSS and MUSIC 500 ms): it must leave the key line (rows 224-239) alone */
                    if (!strcmp(s, "aprsrun")) { sim_aprs_heard(); steps(120); }   /* redraw-fix: a new station files, the list redraws within a second (the key line shows 5 s after a key, the 10 s redraw comes too late to cover it) */
                    if (!strcmp(s, "acallrun"))   /* acall-2: CW, slot 1 a made-up text, COUNT 3, key 1, then a second into its DELAY */
-                   { ts.dmod_mode = DEMOD_CW; (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); steps(100); } }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
+                   { ts.dmod_mode = DEMOD_CW; (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); steps(100); }
+                   if (!strcmp(s, "acallhell"))   /* the same on HELL, the radio on Feld Hell in USB, TX lock off, its model and filters known: else every send is refused */
+                   { extern int sim_rfp_tables; sim_rfp_tables = 1; ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS; pmr171_board = (rfp_board_t){ rfp_board_rows[0].model, rfp_board_rows[0].a }; ts.dmod_mode = DEMOD_USB; pmr171_decoder = 4u; Pmr171Acall_Set(0, 3); (void)Pmr171Acall_SetText(0, "CQ CQ DE TEST K"); Pmr171Acall_Set(1, 3); Pmr171UiApps_Key(UK_NUM, false, 1); char l[2][48]; Pmr171Acall_Line(11, l[0], sizeof l[0]); steps(100); Pmr171Acall_Line(11, l[1], sizeof l[1]);
+                     if (!Pmr171Acall_Running()) { fprintf(stderr, "acallhell: not running, it says \"%s\", then \"%s\"\n", l[0], l[1]); host_exit(2); } } }   /* tiles 8 (SET), 13 (KEYS), 9 (ABOUT) and 10 (LINKS): the knob, then a press */
             if (!strcmp(s, "keysentry") || !strcmp(s, "keysmake"))   /* slot 1, the passphrase field, five test letters */
             {
                 Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -1906,7 +2043,15 @@ static void ui_scene(const char* s)
             {
                 extern int sim_n_chan_import;
                 Pmr171UiApps_Key(UK_TURN, false, 10); Pmr171UiApps_Key(UK_ENC, false, 0);
-                Pmr171UiApps_Key(UK_TURN, false, strcmp(s, "setsys") ? 2 : 4);
+                Pmr171UiApps_Key(UK_TURN, false, !strcmp(s, "setsys") ? 4 : !strcmp(s, "setsysimp") ? 2 : 3);
+                if (!strncmp(s, "setsysold", 9))   /* world-scan: Clear channel sets, asked with its count; again, done */
+                {
+                    extern int sim_n_chan_sets;
+                    Pmr171UiApps_Key(UK_ENC, false, 0);
+                    if (sim_n_chan_sets != 0) sw_fail(ST_R_CHAN_SETS, "old sets: cleared on the first press");
+                    if (s[9]) Pmr171UiApps_Key(UK_ENC, false, 0);
+                    if (sim_n_chan_sets != (s[9] ? 1 : 0)) sw_fail(ST_R_CHAN_SETS, "old sets: not cleared on the second press");
+                }
                 if (!strcmp(s, "setsysimp"))
                 {
                     Pmr171UiApps_Key(UK_ENC, false, 0);
@@ -1949,15 +2094,15 @@ static void ui_scene(const char* s)
             }
             if (!strcmp(s, "setpage")) { Pmr171UiApps_Key(UK_NUM, false, 6); Pmr171UiApps_Key(UK_TURN, false, 3); }   /* Scan, its 4th row */
             if (!strcmp(s, "settext")) {   /* Modes, the FT8 station row: "VE1" typed, the entry on the 1 */
-                Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); Pmr171UiApps_Key(UK_ENC, false, 0);
+                Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 28); Pmr171UiApps_Key(UK_ENC, false, 0);
                 Pmr171UiApps_Key(UK_TURN, false, 22); Pmr171UiApps_Key(UK_LR, false, 1); Pmr171UiApps_Key(UK_TURN, false, 5);
                 Pmr171UiApps_Key(UK_LR, false, 1); Pmr171UiApps_Key(UK_TURN, false, 28); }
             if (!strcmp(s, "setedit")) { Pmr171UiApps_Key(UK_NUM, false, 3); Pmr171UiApps_Key(UK_TURN, false, 2); Pmr171UiApps_Key(UK_ENC, false, 0); Pmr171UiApps_Key(UK_TURN, false, 1); }   /* Transmit, Region, an edit */
             if (!strcmp(s, "setdisp")) { Pmr171UiApps_Key(UK_NUM, false, 1); Pmr171UiApps_Key(UK_TURN, false, 11); }   /* Display, its last row */
             if (!strcmp(s, "setsound")) { Pmr171UiApps_Key(UK_NUM, false, 2); Pmr171UiApps_Key(UK_TURN, false, 6); }   /* Sound, the EQ rows */
             if (!strcmp(s, "setfm")) { Pmr171UiApps_Key(UK_TURN, false, sim_group("Broadcast FM")); Pmr171UiApps_Key(UK_ENC, false, 0); }   /* apps-fix: fmapp moved the row from Sound to its own group */
-            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 27); }   /* Modes, the CW beacon (js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
-            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 30); }   /* Modes, the Koch trainer (js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setbeacon")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 28); }   /* Modes, the CW beacon (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
+            if (!strcmp(s, "setkoch")) { Pmr171UiApps_Key(UK_NUM, false, 5); Pmr171UiApps_Key(UK_TURN, false, 31); }   /* Modes, the Koch trainer (js8-all-speeds: All JS8 speeds above it; js8-keypad: JS8 INFO text above it; usb-control: the Mode row above it; decoders-own hid CW threshold and the 3 Goertzel row; cw-fix hid CW offset (TX)) */
             {   /* menu-out-fix-3: a set scene passes only when its selected row is the row it means, not on its drawing alone */
                 static const struct { const char *scene, *label; } want[] = {
                     { "setfm", "Broadcast FM" }, { "setbeacon", "CW beacon" }, { "setkoch", "Koch trainer" } };
@@ -1998,6 +2143,13 @@ static void ui_scene(const char* s)
         steps(100);
         js8_write(s);
         if (!strcmp(s, "js8sel")) { Pmr171UiModes_Key(UK_TURN, false, 3); steps(20); }   /* the knob onto a row the list clips: shown in full on the bottom line */
+        sim_wspr_tx = !strcmp(s, "wsprpan") ? 1 : !strcmp(s, "wsprno") ? 2 : !strcmp(s, "wsprtx") ? 3 : !strcmp(s, "wsproff") ? 4 : 0;
+        if (sim_wspr_tx)   /* wspr-send: the beacon panel, on its Tone row; and the strip and status line */
+        {
+            if (sim_wspr_tx <= 2) Pmr171UiModes_Key(UK_MENU, false, 0);
+            for (int i = 0; sim_wspr_tx == 1 && i < 3; i++) Pmr171UiModes_Key(UK_UD, false, -1);
+            steps(30);
+        }
         if (!strcmp(s, "wsprfull"))   /* a second slot on top of the first, then â¼ three times */
         {
             sim_wspr_slot = 2;
@@ -2031,7 +2183,7 @@ extern int sim_power_steps;
 static void pwrstep_set(void)
 {
     sim_power_steps = 1;
-    Pmr171UiApps_RowSet(ST_R_LOW_POWER, 1);   /* tuner-floor: step 7 is under some bands' lowest */
+    pmr171_low_power = 1u;   /* tuner-floor: step 7 is under some bands' lowest */
     const BandInfo* b = RadioManagement_GetBand(df.tune_new);
     (void)RadioManagement_SetPowerLevel(b, (power_level_t)(PMR171_POWER_STEPS - 7u));
     char pw[24];

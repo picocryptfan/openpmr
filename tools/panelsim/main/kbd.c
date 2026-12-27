@@ -132,11 +132,13 @@ _Bool Pmr171Ft8_Sending(void) { return f_ft8 != 0; }
 _Bool Pmr171Js8_Sending(void) { return 0; }
 _Bool Pmr171Aprs_Sending(void) { return 0; }
 _Bool Pmr171Olivia_Sending(void) { return 0; }
+_Bool Pmr171Hell_Sending(void) { return 0; }
 _Bool Pmr171CwText_Sending(void) { return 0; }
 _Bool Pmr171Keyer_Sending(void) { return 0; }
 _Bool Pmr171Sstv_Sending(void) { return 0; }
 void Pmr171CwText_PttStop(void) { }
 void Pmr171Olivia_PttStop(void) { }
+void Pmr171Hell_PttStop(void) { }
 void Pmr171Keyer_PttPress(void) { }
 void Pmr171Sstv_PttStop(void) { }
 _Bool Pmr171PttPin_Raw(pttpin_line_t line) { (void)line; return f_ptt != 0; }

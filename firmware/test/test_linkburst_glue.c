@@ -8,6 +8,9 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "oproto.h"
 #include "opctl.h"
 #include "menuwalk.h"
@@ -149,6 +152,7 @@ static void add_t(uint8_t type, uint8_t seq, uint8_t v)
     if (type == OP_SAT_CTL) m.u.sat_ctl.action = v;
     if (type == OP_TUNER_CTL) m.u.tuner_ctl.action = v ? OPROTO_TUNE_START : OPROTO_TUNE_STOP;
     if (type == OP_SCAN_CTL) m.u.scan_ctl.action = v ? OPROTO_SCAN_START : OPROTO_SCAN_STOP;
+    if (type == OP_WSPR_CTL) m.u.wspr_ctl.action = v ? OPROTO_WSPR_NEXT : OPROTO_WSPR_STOP;
     add(&m, seq);
 }
 static struct op_port *Q;
@@ -246,7 +250,7 @@ int main(void)
         }
         /* every stop, past the cap: run at once; its start: refused */
         static const uint8_t stop[] = { OP_PTT, OP_FT8_SEND, OP_JS8_SEND, OP_SSTV_SEND, OP_SAT_CTL, OP_TEXT_SEND, OP_CONTROL,
-                                        OP_TUNER_CTL, OP_SCAN_CTL };
+                                        OP_TUNER_CTL, OP_SCAN_CTL, OP_WSPR_CTL };
         for (unsigned i = 0; i < sizeof stop; i++) {
             start(port);
             fill(10); add_t(stop[i], 50, 0); burst();

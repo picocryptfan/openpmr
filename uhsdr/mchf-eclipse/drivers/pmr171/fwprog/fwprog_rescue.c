@@ -122,6 +122,21 @@ static void adc_start(void)
     ADC1->SMPR1 = 5u << 9;                                      /* input 3: 64.5 cycles */
     ADC1->SQR1 = 3u << 6;                                       /* one conversion, input 3 */
 }
+/* an update: the app left ADC1 running its own way. PLL3 R is the 96 MHz it gave the ADC (main.c); the block is reset and
+   set up as in a rescue. Nothing else in the writer uses ADC1 or 2. */
+void fpr_update_adc(void)
+{
+    RCC->AHB4ENR |= RCC_AHB4ENR_GPIOAEN;
+    RCC->AHB1ENR |= RCC_AHB1ENR_ADC12EN;
+    RCC->D3CCIPR = (RCC->D3CCIPR & ~RCC_D3CCIPR_ADCSEL) | 1u << RCC_D3CCIPR_ADCSEL_Pos;
+    RCC->AHB1RSTR |= RCC_AHB1RSTR_ADC12RST;
+    (void)RCC->AHB1RSTR;
+    __DSB();
+    RCC->AHB1RSTR &= ~RCC_AHB1RSTR_ADC12RST;
+    (void)RCC->AHB1RSTR;
+    __DSB();
+    adc_start();
+}
 uint16_t fpr_supply_mv(void)
 {
     uint32_t sum = 0;

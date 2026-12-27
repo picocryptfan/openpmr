@@ -26,6 +26,7 @@
 #include "pmr171_js8_glue.h"   /* Pmr171Js8_TxView */
 #include "pmr171_js8_ui.h"
 #include "pmr171_wspr_ui.h"
+#include "pmr171_wsprtx_glue.h"
 #include "pmr171_font.h"
 #include "pmr171_tuner_glue.h"
 #include "mainview.h"
@@ -373,7 +374,8 @@ static void ft_send(uint8_t what)
         act = OPROTO_FT8_ANSWER, hz = l->hz, t = l->text;
     }
     const int e = Pmr171Ft8_Send(-1, act, s.odd, hz, (const uint8_t *)t, (uint16_t)strlen(t));
-    s.msg = e ? "Send refused: FT8 or FT4 with DIG audio needed"
+    s.msg = e == OPE_TX_REFUSED ? "Send refused: needs USB or LSB, and Crypt off"
+              : e ? "Refused: no call sign, or no call to answer"
               : what == UM_SEND_ANSWER ? "Answering: any key stops" : "Calling CQ: any key stops";
 }
 #endif
@@ -678,6 +680,7 @@ bool Pmr171UiModes_ShowsTx(void)
     uint8_t r, f, n;
     const char *t;
     bool a;
+    if (s.home == UM_H_FT8 && Pmr171WsprUi_On()) return Pmr171WsprTx_Keyed();
     return s.home == UM_H_FDV ? fdv_now.tx : Pmr171Js8Ui_On() && Pmr171Js8_TxView(&r, &f, &n, &t, &a);
 }
 void Pmr171UiModes_Note(const char *msg) { pend_msg = msg; }
@@ -713,6 +716,21 @@ bool Pmr171UiModes_Key(unsigned key, bool is_long, int arg)
         const char *m = NULL;
         if (Pmr171Js8Ui_Key(key, is_long, arg, s.sel, s.sort, &m))
         {
+            s.msg = m;
+            bar_on = true;
+            bar_ms = UK_BAR_MS;
+            bar_draw();
+            return false;
+        }
+    }
+#endif
+#ifndef PMR171_RX_ONLY
+    if (s.home == UM_H_FT8 && Pmr171WsprUi_On())   /* wspr-send: the beacon panel's keys */
+    {
+        const char *m = NULL;
+        if (Pmr171WsprUi_Key(key, is_long, arg, &m))
+        {
+            if (m == NULL) s.sel = 0;
             s.msg = m;
             bar_on = true;
             bar_ms = UK_BAR_MS;

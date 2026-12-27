@@ -63,6 +63,12 @@ static int ctl_port = -1;                       /* a KISS port (0, 1) whose link
 int  env_in_control(int port) { return (port == 2 && in_ctl) || port == ctl_port; }
 static uint32_t tot_ms = KISS_HOLD_NO_TOT_MS;
 uint32_t env_tot_ms(void) { return tot_ms; }
+/* review-tx-timer M2: the radio's own env_tot_ms, cut out of the glue: KISS's cap by the TX timer as stored */
+uint8_t pmr171_tot_timer;
+#define env_tot_ms radio_tot_ms
+#include TOT_SRC
+#undef env_tot_ms
+static uint32_t tot_at(uint8_t v) { pmr171_tot_timer = v; return radio_tot_ms(); }
 void env_push(const uint8_t *f, uint16_t n) { pushes++; memcpy(pushed, f, n); pushed_n = n; }
 bool env_fm_path(void) { return fm_path != 0; }
 uint32_t env_freq(void) { return freq; }
@@ -305,6 +311,9 @@ static void test_boots(void)
 
 int main(void)
 {
+    CHECK(tot_at(40) == 40000u && tot_at(TXPR_TOT_MAX) == 60000u, "KISS: 40 and 60 s as set");
+    CHECK(tot_at(TXPR_TOT_2MIN) == 60000u && tot_at(TXPR_TOT_10MIN) == 60000u, "KISS: a longer TX timer: 60 s (%u ms)", (unsigned)tot_at(TXPR_TOT_10MIN));
+    CHECK(tot_at(TXPR_TOT_OFF) == KISS_HOLD_NO_TOT_MS, "KISS: the timer off: its own cap");
     (void)refused;
     K = mmap(NULL, sizeof *K, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
     if (K == MAP_FAILED) return 2;

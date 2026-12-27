@@ -304,9 +304,9 @@ void mv_fit_words(char *out, size_t n, const char *s, unsigned max_w, uint8_t fo
     }
 }
 
-int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t first_unused)
+int mv_cfg_has_record(int store_ok, uint16_t read_status, uint16_t n, uint16_t most)
 {
-    return store_ok && read_status == 0 && n != 0 && n <= first_unused;
+    return store_ok && read_status == 0 && n != 0 && n <= most;
 }
 
 unsigned mv_txpower_milli(unsigned mw, unsigned full_w)

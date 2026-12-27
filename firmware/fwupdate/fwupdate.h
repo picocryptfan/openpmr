@@ -67,6 +67,16 @@ uint8_t fu_enter(const fu_env_t *e, const fu_hooks_t *h);
 /* The serial update's save, after the notice: its result, a second on screen before the writer's own */
 #define FU_SAVED     "Settings saved"
 #define FU_NOT_SAVED "Settings not saved: updating anyway"
+/* Back to the stock firmware (UPDATE_BEGIN's stock flag): always the question, never the notice; who asked, and
+ * what of OpenPMR's store goes: nothing, all of it (the erase asked for), or the settings and keys alone (a file past
+ * sector 9 on a radio that still keeps those in sectors 10-11); when all goes, a page on Yes while the erase runs */
+enum { FU_GOES_NOTHING, FU_GOES_ALL, FU_GOES_SETTINGS };
+#define FU_STOCK_LINES 4u
+#define FU_STOCK_GO_LINES 3u
+extern const char fu_stock_title[], fu_stock_yes[], fu_stock_go_title[];
+extern const char *const fu_stock_lines[FU_STOCK_LINES], *const fu_stock_keep_lines[FU_STOCK_LINES],
+    *const fu_stock_file_lines[FU_STOCK_LINES];
+extern const char *const fu_stock_go_lines[FU_STOCK_GO_LINES];
 extern const char fu_notice_title[], fu_notice_key[];
 extern const char *const fu_notice_link_lines[FU_NOTICE_LINES];
 extern const char *const fu_notice_serial_lines[FU_NOTICE_LINES];

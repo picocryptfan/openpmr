@@ -299,7 +299,7 @@ int mw_action_step(struct mw_arm *a, unsigned row, int port, int steps, bool tx_
 
 const char *mw_action_text(unsigned row)
 {
-    return row == ST_R_CHAN_IMPORT ? "Replaces every channel stored" : row == ST_R_CHAN_SETS ? "Writes over channels 801-1000" : "";
+    return row == ST_R_CHAN_IMPORT ? "Replaces every channel stored" : "";
 }
 
 int mw_row_text(unsigned row, bool tx_busy, unsigned n)

@@ -45,7 +45,7 @@ static bool mem_fn(void *ctx, uint16_t i, struct scan_target *t)
     t->hz = m[i].hz; t->mode = 5;
     return true;
 }
-static void start_mem(uint16_t from) { CHECK(scan_start_memory(&S, &C, mem_fn, (void *)MEMS, 6, from, 1000) == 0); tuned = S.cur.hz; }
+static void start_mem(uint16_t from) { CHECK(scan_start_memory(&S, &C, mem_fn, (void *)MEMS, 0, 6, from, 1000) == 0); tuned = S.cur.hz; }
 #define LO 144000000u
 #define HI 144060000u   /* not on the 12.5 kHz grid: the top channel is 144.050 */
 static void start_band(uint32_t from) { CHECK(scan_start_band(&S, &C, LO, HI, 12500, 5, from, 1000) == 0); tuned = S.cur.hz; }
@@ -71,7 +71,7 @@ static void t_memory(void)
     CHECK(ne == 1 && E[0].mem == 4 && E[0].t == 1010);
     step(1020, false, SCAN_KEY_DOWN);
     CHECK(ne == 2 && E[1].mem == 2);
-    CHECK(scan_start_memory(&S, &C, mem_fn, (void *)NONE, 3, 0, 1000) == -1 && S.stop == SCAN_STOP_EMPTY);
+    CHECK(scan_start_memory(&S, &C, mem_fn, (void *)NONE, 0, 3, 0, 1000) == -1 && S.stop == SCAN_STOP_EMPTY);
     CHECK(!step(1010, false, 0).active);
 }
 
@@ -193,6 +193,55 @@ static void t_prio_mem(void)
     CHECK(last.on_prio && last.mem == SCAN_NO_MEM);
 }
 
+/* world-scan: a built-in list's channels, numbered from its first address: the scan stays in it, both ways round, asks for
+ * and gives each by its address; the priority channel keeps its own number, one of the user's, in a look and at a stop */
+#define LIST 0x8500u
+static unsigned outside;
+static bool list_fn(void *ctx, uint16_t i, struct scan_target *t)
+{
+    if (i < LIST || i >= LIST + 6u) { outside++; return false; }
+    return mem_fn(ctx, (uint16_t)(i - LIST), t);
+}
+static void start_list(uint16_t from) { CHECK(scan_start_memory(&S, &C, list_fn, (void *)MEMS, LIST, 6, from, 1000) == 0); tuned = S.cur.hz; }
+static void t_list(void)
+{
+    const struct scan_target p = { 145000000, 5 };
+    outside = 0;
+    reset(SCAN_RESUME_CARRIER); start_list(LIST + 2u);
+    CHECK(S.cur.hz == 147000000);
+    run(1010, 1240);
+    CHECK(ne == 4 && E[0].mem == LIST + 4u && E[1].mem == LIST && E[2].mem == LIST + 2u && E[3].mem == LIST + 4u);   /* round its end */
+    reset(SCAN_RESUME_CARRIER); start_list(LIST + 3u); CHECK(S.cur.hz == 446000000);   /* on one passed over: the next */
+    reset(SCAN_RESUME_CARRIER); start_list(LIST);
+    step(1010, false, SCAN_KEY_DOWN); step(1020, false, SCAN_KEY_DOWN);
+    CHECK(ne == 2 && E[0].mem == LIST + 4u && E[1].mem == LIST + 2u);
+    struct scan_out o = step(1030, false, SCAN_KEY_STOP);
+    CHECK(!o.active && o.mem == LIST + 2u && o.hz == 147000000);
+    /* a look: the user's channel 7 by its number, then the list again; PTT in the look: the list's channel */
+    reset(SCAN_RESUME_CARRIER); start_list(LIST); scan_set_priority(&S, &p); scan_set_priority_mem(&S, 7);
+    run(1010, 4060);
+    int n0 = -1;
+    for (int i = 0; i < ne; i++) if (E[i].prio) { n0 = i; break; }
+    CHECK(n0 > 0 && E[n0].mem == 7 && E[n0].hz == p.hz && last.on_prio);
+    const uint16_t before = E[n0 - 1].mem;
+    o = step(4070, true, 0);
+    CHECK(!o.active && o.retune && before >= LIST && o.mem == before);
+    reset(SCAN_RESUME_CARRIER); start_list(LIST); scan_set_priority(&S, &p); scan_set_priority_mem(&S, 7);
+    run(1010, 4300);
+    for (int i = 0; i < ne; i++) CHECK(E[i].prio ? E[i].mem == 7 : E[i].mem >= LIST && E[i].mem < LIST + 6u);
+    CHECK(!last.on_prio);
+    /* heard on the priority channel: a stop leaves the radio on the user's 7 */
+    reset(SCAN_RESUME_CARRIER); start_list(LIST); scan_set_priority(&S, &p); scan_set_priority_mem(&S, 7);
+    K[nk++] = (struct car){ p.hz, 0, 9000 };
+    run(1010, 4500);
+    CHECK(last.on_prio && last.mem == 7);
+    o = step(4510, true, 0);
+    CHECK(!o.active && o.mem == 7 && o.hz == p.hz);
+    o = step(4520, false, 0); CHECK(o.mem == 7);
+    CHECK(outside == 0);
+    CHECK(scan_start_memory(&S, &C, list_fn, (void *)MEMS, LIST, 0, LIST, 1000) == -1 && S.stop == SCAN_STOP_EMPTY);   /* a list this version lacks */
+}
+
 static void t_ptt_keys(void)
 {
     reset(SCAN_RESUME_CARRIER); start_band(LO);
@@ -224,7 +273,7 @@ static void t_ptt_keys(void)
 
 int main(void)
 {
-    t_defaults(); t_memory(); t_band(); t_settle_flicker(); t_resume(); t_priority(); t_prio_mem(); t_ptt_keys();
+    t_defaults(); t_memory(); t_band(); t_settle_flicker(); t_resume(); t_priority(); t_prio_mem(); t_list(); t_ptt_keys();
     printf("scan: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

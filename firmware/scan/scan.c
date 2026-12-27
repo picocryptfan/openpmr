@@ -38,6 +38,7 @@ static void stop(struct scan *s, uint8_t why, uint32_t now, struct scan_out *o)
         retune(s, &s->ret, now, o);
         s->idx = s->ret_idx;
     } else if (s->on_prio && s->kind == 0 && s->prio_mem != SCAN_NO_MEM) {
+        s->first = 0;           /* the user's own channel, never one of the list scanned (world-scan) */
         s->idx = s->prio_mem;   /* review-251 F2: stopped on the priority channel: that channel */
     }
     s->on_prio = 0; s->restore = 0;
@@ -50,7 +51,7 @@ static void next(struct scan *s, uint32_t now, struct scan_out *o)
     if (s->kind == 0) {                       /* memory */
         for (uint32_t k = 1; k <= s->count; k++) {
             uint16_t i = (uint16_t)((s->idx + (uint32_t)(s->dir > 0 ? k : s->count - k)) % s->count);
-            if (s->mem(s->ctx, i, &t)) { s->idx = i; retune(s, &t, now, o); return; }
+            if (s->mem(s->ctx, (uint16_t)(s->first + i), &t)) { s->idx = i; retune(s, &t, now, o); return; }
         }
         stop(s, SCAN_STOP_EMPTY, now, o);
         return;
@@ -80,14 +81,14 @@ static void begin(struct scan *s, const struct scan_cfg *c, uint32_t now)
 }
 
 int scan_start_memory(struct scan *s, const struct scan_cfg *c, scan_mem_fn fn, void *ctx,
-                      uint16_t count, uint16_t from, uint32_t now_ms)
+                      uint16_t first, uint16_t count, uint16_t from, uint32_t now_ms)
 {
     struct scan_out o;
     begin(s, c, now_ms);
-    s->kind = 0; s->mem = fn; s->ctx = ctx; s->count = count;
+    s->kind = 0; s->mem = fn; s->ctx = ctx; s->first = first; s->count = count;
     s->stop = SCAN_STOP_EMPTY;
     if (!fn || !count) return -1;
-    s->idx = (uint16_t)((from % count + count - 1) % count);   /* next() starts at `from` */
+    s->idx = (uint16_t)(((uint16_t)(from - first) % count + count - 1) % count);   /* next() starts at `from` */
     s->phase = SCAN_LISTEN; s->stop = SCAN_STOP_NONE;
     next(s, now_ms, &o);
     return s->phase == SCAN_IDLE ? -1 : 0;
@@ -123,7 +124,7 @@ static void fill(const struct scan *s, struct scan_out *o)
 {
     o->active = s->phase != SCAN_IDLE;
     o->hz = s->cur.hz; o->mode = s->cur.mode;
-    o->mem = s->on_prio ? s->prio_mem : (s->kind == 0 && s->count) ? s->idx : SCAN_NO_MEM;   /* review-251 F2 */
+    o->mem = s->on_prio ? s->prio_mem : (s->kind == 0 && s->count) ? (uint16_t)(s->first + s->idx) : SCAN_NO_MEM;   /* review-251 F2 */
     o->phase = s->phase; o->stop = s->stop; o->on_prio = s->on_prio;
 }
 

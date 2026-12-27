@@ -16,6 +16,12 @@ void amlin_map_plain(amlin_map_t *m)
         m->f[i] = PLAIN_REST + PLAIN_SLOPE * ((float)i / (float)AMLIN_N - rest);
 }
 
+void amlin_map_volts(amlin_map_t *m)
+{
+    for (unsigned i = 0; i <= AMLIN_N; i++)
+        m->f[i] = (float)i / (float)AMLIN_N;
+}
+
 int amlin_map_build(amlin_map_t *m, wattstab_key_t key, float volts, float pos)
 {
     const wattstab_drive_t a = wattstab_drive(key, PWRTAB_K_CW, volts, LOW_W);

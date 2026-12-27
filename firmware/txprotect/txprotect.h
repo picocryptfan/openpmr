@@ -54,6 +54,16 @@
 #define TXPR_TOT_MIN      40u    /* TOT-TIMER, seconds */
 #define TXPR_TOT_MAX      60u
 #define TXPR_TOT_OFF      61u    /* the stock's coding for off */
+/* tx-timer-long (the owner, 25 Dec 2026): 62 to 65 are 2, 3, 5 and 10 minutes. An image from before them (test.13,
+ * test.14) reads such a stored value as out of its range and loads its default, 60 s: a timer that acts */
+#define TXPR_TOT_2MIN     62u
+#define TXPR_TOT_3MIN     63u
+#define TXPR_TOT_5MIN     64u
+#define TXPR_TOT_10MIN    65u
+#define TXPR_TOT_TOP      TXPR_TOT_10MIN
+/* tx-timer-long: a send that is long by its nature (WSPR, 110.6 s) may ask for its own limit: at most this, ms */
+#define TXPR_SEND_MAX_MS  115000u
+#define TXPR_SEND_ASK_MS  1500u  /* an ask no key-up took in this long is gone */
 #define TXPR_SWR_DEFAULT  3u     /* VSWR-THRESHOLD's default on this firmware */
 #define TXPR_RELEASE_MS     500u /* a trip's latch drops after this long with no key request */
 #define TXPR_CLOCK_STALL_MS 100u /* keyed: the audio clock not moving this long trips */
@@ -74,11 +84,17 @@
 #define TXPR_TEMP_MIN     40u    /* PA TEMP LIMIT, degC (thermal-review section 4) */
 #define TXPR_TEMP_MAX     70u    /* nothing above 70 until the measurements in thermal-review section 5 */
 #define TXPR_TEMP_DEFAULT 70u
+/* tx-guards: a steady carrier whose drive must give a clear forward reading, and neither detector shows one: results in a
+ * row for this long, from the first of them, trip. A blocked signal (a stuck filter relay, a broken cable before the
+ * meter) and a dead forward detector read the same, so the words name both. No setting, as the SWR trip has none */
+#define TXPR_NOPWR_MS     500u
+#define TXPR_NOPWR_N      5u
 #define TXPR_OUT_HOLD_MS  3000u  /* tune-outside (the owner, 24 Dec 2026, Q148): the outside tuner's carrier, at most */
 #define TXPR_TUNE_FLOOR_W 0.25f  /* fix-133-5: during a tune, a result under this shown forward power (shown_w, the
                                   * tuner's TUN_MIN_CALC_W on the stock's own watts, fwd_x1_w, no meter scale; fix-133-8)
                                   * neither adds to the tune's SWR
                                   * count nor resets it, and doesn't reset its watt count; over the watt limit it adds */
+#define TXPR_EARLY_HIGH 1.8f          /* vu-join: a settling forward detector read at most x1.76 (watt_early) */
 #define TXPR_WATT_TEXT_MAX 64u   /* txpr_watt_text's buffer: two lines of up to 32 and the '\n' */
 #define TXPR_WATT_READ_NONE 0xffffu   /* watt_read_dw: the reading was not known (NaN) */
 /* fix-134-2: how long an unknown V/UHF reading passes the watt protection, from the key-up; then it trips.
@@ -86,6 +102,13 @@
 #define TXPR_WATT_PASS_MS 5000u
 /* vu-uncal: shown while keyed when an unknown V/UHF reading passed the watt protection (txpr_out_t.watt_pass) */
 #define TXPR_HOT_MIN_TEXT "PA HOT: POWER TO LOWEST"   /* screens-fix: while the heat guard holds the lowest step */
+/* tx-timer-long: while the duty budget caps the power set (duty_cap_step, 10 on every board: test_txprotect); the second where
+ * the radio is not in power steps, where a cap is the lowest level. Both start with TXPR_LONG_TX */
+#define TXPR_LONG_TX "LONG TX: "
+#define TXPR_LONG_TX_TEXT TXPR_LONG_TX "STEP 10 AT MOST"
+#define TXPR_LONG_TX_MIN_TEXT TXPR_LONG_TX "POWER TO LOWEST"
+/* join-6: FM the BK4819 makes: the step only caps its own loop, and whether that lowers the power isn't known */
+#define TXPR_LONG_TX_CHIP_TEXT TXPR_LONG_TX "TAKE A BREAK SOON"
 #define TXPR_WATT_PASS_TEXT "WATT READING NOT KNOWN\nV/UHF: LOWEST STEP ONLY"
 #define TXPR_DERATE_N     3u     /* pa-derate: the temperature cap's points in a row */
 #define TXPR_DUTY_BUCKETS 30u    /* pa-derate: the duty window in this many buckets: keyed time leaves it 29/30 to 1 window later */
@@ -110,6 +133,8 @@ typedef enum {
     TXPR_TX_PATH_UNKNOWN, /* no TX path known at this frequency (txswitch's paths) */
     TXPR_WATT_HIGH,      /* forward power over the band's watt limit (a trip) */
     TXPR_PA_DUTY,        /* pa-derate: the duty budget spent: the next key-up refused, never an unkey */
+    TXPR_NO_POWER,       /* tx-guards: a steady carrier that must read forward power reads none (a trip) */
+    TXPR_VU_LOW,         /* vu-join: on V/UHF no drive level gives the least watts at which SWR 2 shows (a trip) */
     TXPR_REASON_COUNT
 } txpr_reason_t;
 
@@ -150,6 +175,26 @@ typedef struct {
 
 const txpr_board_t *txpr_board(uint8_t model, uint8_t variant);
 
+/* tx-timer-long: the one reading of the stored TX timer (setting 437). Nothing else turns the value into a time.
+ * txpr_tot_s: its seconds, 40 to 600; 0: off, or not a value the setting takes (txpr_tot_ok tells them apart).
+ * txpr_tot_short_s: for what keys by itself or holds the channel (a sweep, a tune, the keyer, KISS): the same, but
+ * never over TXPR_TOT_MAX, so none of them runs longer because the user's timer does. */
+static inline _Bool txpr_tot_ok(uint8_t v)
+{
+    return v >= TXPR_TOT_MIN && v <= TXPR_TOT_TOP;
+}
+static inline uint32_t txpr_tot_s(uint8_t v)
+{
+    if (v >= TXPR_TOT_MIN && v <= TXPR_TOT_MAX)
+        return v;
+    return v == TXPR_TOT_2MIN ? 120u : v == TXPR_TOT_3MIN ? 180u : v == TXPR_TOT_5MIN ? 300u : v == TXPR_TOT_10MIN ? 600u : 0u;
+}
+static inline uint32_t txpr_tot_short_s(uint8_t v)
+{
+    const uint32_t s = txpr_tot_s(v);
+    return s > TXPR_TOT_MAX ? TXPR_TOT_MAX : s;
+}
+
 typedef struct {
     _Bool    keyed;          /* transmitting now */
     _Bool    key_req;        /* any key request: PTT, CAT PTT, a sender busy, tune,
@@ -171,10 +216,17 @@ typedef struct {
     uint32_t bat_10mv;
     uint32_t freq_hz;        /* the TX frequency; 0: unknown */
     _Bool    lowest_step;    /* vu-uncal: the power is at the step table's step 1 now (txpr_lowest_step); 0 outside the steps */
+    _Bool    watt_early;     /* vu-join: this result holds reads of a forward detector still settling (meters_vu_t's settle_ms):
+                              * its forward reads up to TXPR_EARLY_HIGH too high, and so its SWR too low.  Still over a limit with
+                              * that taken off, it counts as over; else the watt limit and the SWR trip take nothing from it */
+    _Bool    vu_low;         /* vu-join: keyed, the V/UHF drive rule has no level that gives its band's least watts (txc_vu_loop_t's low) */
     _Bool    vu_uncal;       /* fix-134-1: the V/UHF meter factor is not known (meters_vu_uncal); 0: a NaN is a fault, over */
     _Bool    tune;           /* fix-134-2: plain TUNE is on: no pass, as the scan and the tuner */
     uint8_t  swr_threshold;  /* VSWR-THRESHOLD: 1 off, 2-10 */
-    uint8_t  tot_s;          /* TOT-TIMER: 40-60 s, 61 off */
+    uint8_t  tot_s;          /* TOT-TIMER as stored: 40-60 s, 61 off, 62-65 2 to 10 min (txpr_tot_s) */
+    uint32_t send_ms;        /* tx-timer-long: the first keyed tick only: this key-up's own limit, asked for by its send
+                              * (txpr_send_in); 0: none. Over TXPR_SEND_MAX_MS: not taken */
+    _Bool    send_other;     /* tx-timer-long: PTT, CAT PTT or a tune is on: the user's timer from here on */
     uint32_t clock;          /* the audio clock (UHSDR's ts.sysclock): must move while keyed */
     uint32_t dt_ms;          /* time since the last tick, in full (SysTick) */
     uint32_t pre_key_ms;     /* the first keyed tick only: of dt_ms, the part before the PA's drive went on,
@@ -183,10 +235,18 @@ typedef struct {
                               * later in the pass, VOX): the time from it to the drive-on, which the second
                               * keyed tick's dt_ms holds and the SWR watchdog doesn't count; 0: none */
     float    fwd_w;          /* the forward power of the swr_new result, W (NaN: unknown, counts as over) */
-    float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): only the
-                              * tune floor reads it; NaN is not under the floor */
+    float    shown_w;        /* fix-133-6: the same result's shown forward watts, the tuner's (m->pwr.fwd_w): the tune floor
+                              * reads it, NaN is not under the floor; and with vu_row a watt limit under the V/UHF cap */
+    _Bool    vu_row;         /* vu-2m-mend: the result is a V/UHF row's own (meters_vu_t), shown_w by its table; 0: fwd_w alone counts */
     float    swr_fwd_w;      /* that result's forward in the stock's own watts (the meter's fwd_x1_w, the larger
                               * trim), W: under the row's floor it moves no SWR time; NaN: unknown, it does */
+    _Bool    carrier_due;    /* tx-guards: that result, from its first read to its last, was a steady carrier at a drive that
+                              * must read forward power clearly */
+    _Bool    fwd_none;       /* tx-guards: that result's forward count was a detector's at rest (meters_fwd_none) */
+    _Bool    rev_seen;       /* tx-guards: that result's reflected detector showed power, and the SWR trip counts it (forward under
+                              * 0.05 W: the no-forward fault), or it is TUNE, a tune or a sweep, where a match far
+                              * off is usual: the SWR trip's, not this one's. Else in CW and FM it is no excuse: forward at
+                              * rest beside it is a blocked or dead forward detector, whose SWR may stay the last one */
     uint8_t  watt_w;         /* the watt protection, TXPR_WATT_MIN-MAX W, every band, always on (watt-protect) */
     uint8_t  temp_limit_c;   /* PA TEMP LIMIT, TXPR_TEMP_MIN-MAX degC; out of range: refused, the row's ceiling acts */
 } txpr_in_t;
@@ -200,6 +260,7 @@ typedef struct {
     _Bool watt_pass;         /* keyed: an unknown V/UHF reading passed the watt protection in this TX (vu-uncal) */
     txpr_reason_t tripped;   /* set on the tick a trip happens, else TXPR_OK */
     uint8_t step_max;        /* pa-derate: the highest step allowed now, keyed or for the next key-up; TXPR_POWER_STEPS: no cap */
+    _Bool long_tx;           /* keyed: step_max is the duty budget's */
     _Bool abort_send;        /* end the senders that keep asking (CW text, the keyer, the digital modes' buffer): a trip,
                               * a key request met by a latch, or unkeyed by any refusal, so nothing keys by itself
                               * once the refusal clears (the duty budget refills); keyed only a latch, never the duty stop */
@@ -235,7 +296,10 @@ typedef struct {
     _Bool    watt_vu;        /*   and 1 when the V/UHF cap set it */
     _Bool    watt_timed;     /*   and 1 when the pass's TXPR_WATT_PASS_MS ran out (fix-134-2) */
     uint16_t watt_read_dw;   /*   and the reading, 0.1 W (capped at 99.9 W; TXPR_WATT_READ_NONE: not known) */
+    uint32_t nopwr_ms;       /* tx-guards: results in a row with no power read on a carrier that must read: their time */
+    uint8_t  nopwr_n;        /*   and how many */
     uint32_t tx_ms;
+    uint32_t send_ms;        /* tx-timer-long: this key-up's own limit in place of the user's timer; 0: none */
     uint32_t out_ms;         /* tune-outside: this key-up's keyed time, with the TX timer off too */
     uint32_t tune_tx_ms;     /* fix-133-watt: during a tune, the keyed time across its key-ups; 0 outside a tune */
     txpr_reason_t keyup;
@@ -248,6 +312,15 @@ typedef struct {
     uint16_t duty_b[TXPR_DUTY_BUCKETS];   /* keyed time per bucket, ms */
 } txpr_t;
 
+/* tx-timer-long: a send's ask for its own limit, waiting for the send's key-up */
+typedef struct { uint32_t ms, at; } txpr_send_t;
+/* Asks for ms at now_ms. 1: taken; 0: refused and nothing waits (0, over TXPR_SEND_MAX_MS, or busy: keyed already or
+ * another key on). */
+_Bool         txpr_send_ask(txpr_send_t *s, uint32_t ms, uint32_t now_ms, _Bool busy);
+/* Each tick, for txpr_in_t.send_ms: the ask while it waits. It is gone after the first keyed tick, with another key
+ * on, and TXPR_SEND_ASK_MS after it was made. */
+uint32_t      txpr_send_in(txpr_send_t *s, uint32_t now_ms, _Bool keyed, _Bool other);
+
 void          txpr_init(txpr_t *p, uint8_t model, uint8_t variant);
 void          txpr_tick(txpr_t *p, const txpr_in_t *in, txpr_out_t *out);
 /* pre_key_ms for the first keyed tick, from SysTick stamps: the last tick's, this tick's, and the
@@ -258,6 +331,8 @@ uint32_t      txpr_pre_drive_ms(uint32_t last_ms, uint32_t now_ms, uint32_t driv
  * otherwise (inside the span, or a stale stamp) 0 */
 uint32_t      txpr_post_drive_ms(uint32_t now_ms, uint32_t drive_ms);
 txpr_reason_t txpr_keyup(const txpr_t *p);   /* the last tick's answer */
+/* wspr-send-2: the step the duty budget would hold a key-up of ms from now to before its end, 0 none */
+uint8_t txpr_duty_ahead(const txpr_t *p, uint32_t ms);
 const char   *txpr_text(txpr_reason_t r);    /* the status text, as the stock names it */
 /* The last watt trip's message, two lines split by '\n', each at most 32 characters:
  * "WATT PROTECTION: 24.3 W > 21 W" and "TX OFF: LOWER PWR OR RAISE LIMIT" (the V/UHF cap: "TX OFF: V/UHF CAP, LOWER POWER"). */
@@ -332,7 +407,8 @@ int           txpr_power_fresh(uint8_t *level, uint8_t *done, int steps);
  * level can't be used (not read, out of range, or from before 1-25 steps), not because the user set it. */
 _Bool         txpr_power_safe(uint8_t level, uint8_t done, int steps);
 /* fix-364c: a stored row (id, its range lo to hi) lost: its read failed (st not 0) in a store last saved by a build that
- * has the row (saved_n, that build's count of ids), or it read out of range. A store from before the row: 0, an upgrade. */
+ * has the row (saved_n, that build's count of ids), or it read out of range. A store from before the row: 0, an upgrade.
+ * Only for rows test.14 has: the count stays test.14's (PMR171_STORE_COUNT, which says what a newer row needs). */
 _Bool         txpr_row_lost(uint16_t saved_n, uint16_t id, uint16_t st, uint16_t v, uint16_t lo, uint16_t hi);
 /* tx-review-5 finding 5. steps: the power levels table is the steps one. In steps the TX level is held
  * to 0..TXPR_POWER_STEPS-1 (steps 25..1): above it (a store's 25) is step 1. */

@@ -25,6 +25,13 @@
 #include "pmr171_chanui_glue.h"
 /* chan-draw: the update's question over the channels list (or channel mode) takes the keys it asks for */
 #define CHAN_KEYS() (Pmr171ChanUi_OwnsKeys() && !Pmr171Update_Up())
+/* whose the keys are (uikeys.h uk_route). stock-back-4: the update's question over a running scan has them, not the scan */
+static unsigned key_screen(uint32_t stable)
+{
+    return Pmr171ChanUi_Scanning() && !Pmr171Update_Up() ? (unsigned)UK_S_SCAN
+         : CHAN_KEYS() ? (Pmr171ChanUi_ListUp() ? (unsigned)UK_S_LIST : (unsigned)UK_S_CHAN)
+         : Pmr171UiKeys_Who(stable);
+}
 #include "pmr171_uimodes_glue.h"   /* encoder-first: Pmr171UiModes_Up */
 #endif
 
@@ -361,9 +368,7 @@ uint32_t Pmr171Keys_Scan(uint32_t *raw)
     /* Each event goes to one handler (uikeys.h uk_route): our map on the main screen and in
      * UHSDR's menu, or channel mode. UHSDR's own buttons get nothing. */
     const uint32_t stable = km_state.stable;
-    const unsigned who = Pmr171ChanUi_Scanning() ? (unsigned)UK_S_SCAN
-                       : CHAN_KEYS() ? (Pmr171ChanUi_ListUp() ? (unsigned)UK_S_LIST : (unsigned)UK_S_CHAN)
-                       : Pmr171UiKeys_Who(stable);
+    const unsigned who = key_screen(stable);
     const bool held = ev.kind == KEYS_EV_LONG || ev.kind == KEYS_EV_REPEAT;   /* a repeat acts as the hold */
     Pmr171UiKeys_FromLink(ev.kind != KEYS_EV_NONE && !ev_panel);
     const bool was_stop = ev.kind != KEYS_EV_NONE && Pmr171UiKeys_TxStop();   /* the key ended an FT8 run: nothing else */

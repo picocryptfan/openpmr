@@ -6,6 +6,7 @@
 #define PMR171_CRYPT_CLEAR_H
 #define PMR171_CRYPT_NO_VOICE "Crypt: no voice"
 #define PMR171_CRYPT_NO_JS8   "Crypt: no JS8"
+#define PMR171_CRYPT_NO_WSPR  "Crypt: no WSPR"
 #define PMR171_CRYPT_NO_FT8   "Crypt: no text"
 #define PMR171_CRYPT_NO_SSTV  "Crypt: no SSTV"
 #define PMR171_CRYPT_NO_DIGI  "Crypt: no digi"   /* PSK and RTTY: UHSDR's DIGI, shown before it */

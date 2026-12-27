@@ -26,6 +26,7 @@ _Static_assert(PMR171_TUNER_GO == (int)TUN_GATE_GO && PMR171_TUNER_WAIT == (int)
 
 /* ---- the TX switch glue's world ---- */
 static uint8_t pmr171_rfpath_model = TXSW_PMR171;
+static uint8_t Pmr171TxSwitch_Model(void) { return pmr171_rfpath_model; }   /* #318: as the glue's */
 #include VUPATH
 
 /* ---- the tuner glue's world ---- */

@@ -57,6 +57,8 @@ void Pmr171UiApps_UpdateNoticeSerial(void);  /* the serial update's notice: its 
 void Pmr171UiApps_UpdateSaving(void);   /* its save: a clear screen for the save's own text */
 void Pmr171UiApps_UpdateSaved(int ok);  /* the save's result under the notice's title, a second, then the writer */
 void Pmr171UiApps_UpdateAskSerial(void);   /* the serial update's question: the same page, its own lines */
+void Pmr171UiApps_UpdateAskStock(int goes);   /* going back to the stock firmware: the question, with what of OpenPMR's goes (FU_GOES_*) */
+void Pmr171UiApps_UpdateStockGo(void);     /* its Yes: the erase runs, don't remove the battery */
 void Pmr171UiApps_Restore(void);
 bool Pmr171UiApps_ModelAskUp(void);     /* the board question up (owner-asks): a USB keyboard's keys are dropped */
 bool Pmr171UiApps_ResetStoreUp(void);   /* Reset store's question up: the key loop drops a link's keys */     /* the question gone: the screen under it again */

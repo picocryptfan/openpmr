@@ -91,9 +91,11 @@ static _Bool split_on(void *ctx)
  * fix-333-11 (review-333-4 L2): over the whole span, so one whose ends are off V/UHF but crosses it is refused too. */
 static const char *vu_mode_no(uint32_t lo, uint32_t hi)
 {
-    if (!Pmr171TxSwitch_VuModeSpanRefused(lo, hi, DEMOD_CW)) return NULL;
-    Pmr171TxRefuse_Note(TXR_VU_MODE);
-    return txr_text(TXR_VU_MODE);
+    const int no = Pmr171TxSwitch_VuModeSpanRefused(lo, hi, DEMOD_CW);
+    if (!no) return NULL;
+    const txr_reason_t why = txr_from_txp((txp_result_t)no);   /* vu-2m-fix: 76 on 2 m */
+    Pmr171TxRefuse_Note(why);
+    return txr_text(why);
 }
 
 const char *Pmr171SwrSweep_Start(uint32_t lo, uint32_t hi, _Bool live)

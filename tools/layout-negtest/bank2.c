@@ -33,6 +33,26 @@ __attribute__((noinline, used)) void (*Builder(void))(void) {   /* the pointer b
 #ifdef ADDR_DATA
 __attribute__((used)) void (*volatile const table[2])(void) = { Helper, Cold };
 #endif
+#if defined(PLAIN) || defined(PLAIN_OTHER) || defined(PLAIN_PTR) || defined(PLAIN_EDGE) || defined(PLAIN_STORE)
+/* packed bits that look like an address, 0x08120001, Cold's (it is first in .bank2_text), in a table of the plain list */
+typedef unsigned char uint8_t;
+#define COLD_BYTES 1, 0, 0x12, 8
+#ifdef PLAIN_EDGE   /* the table ends inside the word */
+__asm__(".section .bank2_ro.t,\"a\"\n.balign 4\n.global js8_jsc_hi\n.type js8_jsc_hi,%object\njs8_jsc_hi: .byte 5,6,7,8,1,0\n"
+        ".size js8_jsc_hi,6\nnext_tab: .byte 0x12,8\n.text");
+#else
+B2 __attribute__((aligned(4))) const uint8_t js8_jsc_hi[12] = { 5, 6, 7, 8, COLD_BYTES, 9, 9, 9, 9 };
+#endif
+#ifdef PLAIN_OTHER   /* the same bytes in a table that isn't listed */
+B2 __attribute__((aligned(4))) const uint8_t other_tab[8] = { 5, 6, 7, 8, COLD_BYTES };
+#endif
+#ifdef PLAIN_PTR   /* a real pointer beside the listed table */
+B2 void (*volatile const cold_table[2])(void) = { Helper, Cold };
+#endif
+#ifdef PLAIN_STORE   /* a store writer's address in a listed table: the linker puts it there, as chance would */
+__asm__(".section .bank2_ro.t,\"a\"\n.balign 4\n.global js8_jsc_lo\n.type js8_jsc_lo,%object\njs8_jsc_lo: .word Saver\n.size js8_jsc_lo,4\n.text");
+#endif
+#endif
 /* a callback table in a moved file: its read-only data goes to bank 2 with its code */
 #ifdef TABLE_COLD   /* of its own functions */
 B2 void (*volatile const cold_table[2])(void) = { Helper, Cold };

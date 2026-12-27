@@ -15,7 +15,7 @@ __attribute__((unused)) static int Pmr171ChanUi_TxOff(void) { return chan_off; }
 __attribute__((unused)) static int Pmr171ChanUi_KeyUpWait(void) { return waits; }
 __attribute__((unused)) static void Pmr171TxRefuse_Note(uint8_t r) { noted = r; }
 /* spur-guard: 10 m refused in the reply too, at the TX dial with XIT */
-static uint32_t tx_dial = 146520000u;
+static uint32_t tx_dial = 14200000u;     /* vu-2m-numbers: not 2 m, which is refused itself now (76, below) */
 static int32_t xit;
 static const struct { uint8_t dmod_mode; } ts;
 uint32_t txp_tx_hz(uint32_t hz, int32_t x) { return hz + (uint32_t)x; }
@@ -95,6 +95,8 @@ int main(void)
     CHECK(keyed == 0 && S.txcheck == 46 && noted == 0);                             /* the protection's reason first, as the chain's */
     tx_dial = 28400000u; press(0, 0, 0);
     CHECK(keyed == 0 && S.n == 1 && S.on == 0 && S.reason == OPP_TX_CHECK && S.txcheck == 76 && noted == TXR_SPUR);
+    tx_dial = 146520000u; press(0, 0, 0);
+    CHECK(keyed == 0 && S.n == 1 && S.on == 0 && S.txcheck == 76 && noted == TXR_SPUR);   /* 2 m the same */
     locked = 1; press(0, 0, 0);
     CHECK(noted == 0);                                                              /* TX lock on: the policy's reason, no other on the screen */
     press(0, 1, 0);

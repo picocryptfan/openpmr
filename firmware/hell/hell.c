@@ -22,6 +22,43 @@ void hell_glyph(char c, uint16_t cols[HELL_COLS_PER_CHAR])
     }
 }
 
+/* the accented letters of U+00C0 to U+024F and U+1E00 to U+1EFF, each as its plain capital; ' ' where there is none
+ * (hellText in web/decoders.js gives the same, web/test/hellsend.test.js) */
+static const char plain_c0[] =
+    "AAAAAA CEEEEIIIIDNOOOOO OUUUUY  AAAAAA CEEEEIIIIDNOOOOO OUUUUY Y"
+    "AAAAAACCCCCCCCDDDDEEEEEEEEEEGGGGGGGGHHHHIIIIIIIIII  JJKK LLLLLL "
+    " LLNNNNNN   OOOOOO  RRRRRRSSSSSSSSTTTTTTUUUUUUUUUUUUWWYYYZZZZZZ "
+    "                                OO             UU               "
+    "             AAIIOOUUUUUUUUUU AAAA    GGKKOOOO  J   GG  NNAA    "
+    "AAAAEEEEIIIIOOOORRRRUUUUSSTT  HH      AAEEOOOOOOOOYY            "
+    "                ";
+static const char plain_1e00[] =
+    "AABBBBBBCCDDDDDDDDDDEEEEEEEEEEFFGGHHHHHHHHHHIIIIKKKKKKLLLLLLLLMM"
+    "MMMMNNNNNNNNOOOOOOOOPPPPRRRRRRRRSSSSSSSSSSTTTTTTTTUUUUUUUUUUVVVV"
+    "WWWWWWWWWWXXXXYYZZZZZZHTWY      AAAAAAAAAAAAAAAAAAAAAAAAEEEEEEEE"
+    "EEEEEEEEIIIIOOOOOOOOOOOOOOOOOOOOOOOOUUUUUUUUUUUUUUYYYYYYYY      ";
+_Static_assert(sizeof plain_c0 == 0x250u - 0xC0u + 1u && sizeof plain_1e00 == 0x100u + 1u, "a letter for each place of the two ranges");
+
+size_t hell_text(char *out, const uint8_t *t, size_t n)
+{
+    size_t k = 0;
+    for (size_t i = 0; i < n;) {
+        const uint8_t b = t[i];
+        const size_t more = b >= 0xF0u && b < 0xF5u ? 3u : b >= 0xE0u && b < 0xF0u ? 2u : b >= 0xC2u && b < 0xE0u ? 1u : 0u;
+        uint32_t c = more ? b & (0x3Fu >> more) : b;
+        size_t j = 1;
+        while (j <= more && i + j < n && (t[i + j] & 0xC0u) == 0x80u) c = c << 6 | (t[i + j++] & 0x3Fu);
+        if (j <= more) { c = 0; j = 1; }                      /* not UTF-8: a blank for this byte */
+        i += j;
+        if (more && c >= 0x300u && c < 0x370u) continue;      /* an accent on its own, after its letter */
+        const char p = c >= 0x20u && c < 0x7Fu ? (char)c : !more ? ' '
+            : c >= 0xC0u && c < 0x250u ? plain_c0[c - 0xC0u] : c >= 0x1E00u && c < 0x1F00u ? plain_1e00[c - 0x1E00u] : ' ';
+        if (out) out[k] = p;
+        k++;
+    }
+    return k;
+}
+
 void hell_cfg_default(struct hell_cfg *c, float fs) { c->fs = fs; c->centre_hz = 1000.0f; c->slant_ppm = 0; }
 
 static void lp(float *co, float fc, float fs, float q)
@@ -93,7 +130,7 @@ bool hell_tx_init(struct hell_tx *s, float fs, float centre_hz, float amplitude,
     s->period = fs / (HELL_PIXEL_RATE * rate);
     s->dph = 2.0f * 3.14159265f * centre_hz / fs;
     s->amp = amplitude;
-    s->ramp = 1.0f / (0.001f * fs);
+    s->ramp = 1.0f / (0.002f * fs);
     s->done = true;
     return true;
 }
@@ -131,7 +168,8 @@ size_t hell_tx_render(struct hell_tx *s, float *out, size_t max)
         float target = s->on ? 1.0f : 0.0f;
         if (s->env < target) s->env = fminf(target, s->env + s->ramp);
         else s->env = fmaxf(target, s->env - s->ramp);
-        out[n++] = s->amp * s->env * sinf(s->ph);
+        /* the edge: 3e^2 - 2e^3, within 0.011 of a raised cosine, without a cosine a sample */
+        out[n++] = s->amp * s->env * s->env * (3.0f - 2.0f * s->env) * sinf(s->ph);
         s->ph += s->dph;
         if (s->ph > 6.2831853f) s->ph -= 6.2831853f;
         if (s->ended && s->env <= 0.0f) s->done = true;

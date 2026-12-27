@@ -63,7 +63,7 @@ void unk_range(int range)
 
 int unk_mode(int m)
 {
-    static const uint8_t d[] = { DEMOD_USB, DEMOD_CW, DEMOD_FM, DEMOD_DIGI };
+    static const uint8_t d[] = { DEMOD_USB, DEMOD_CW, DEMOD_FM, DEMOD_DIGI, DEMOD_LSB, DEMOD_AM, DEMOD_SAM };
     return d[m];
 }
 

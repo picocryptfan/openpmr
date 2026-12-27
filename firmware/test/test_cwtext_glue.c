@@ -4,6 +4,9 @@
  * Built twice: the full image and the receive-only one (the hook only counts there). */
 #include <stdio.h>
 #include <string.h>
+void Pmr171WsprTx_Stop(void);
+int wspr_stops;
+void Pmr171WsprTx_Stop(void) { wspr_stops++; }   /* wspr-send-2: a program's stop ends a beacon */
 #include "uhsdr_board.h"
 #include "oproto.h"
 #include "pmr171_txpolicy_glue.h"
@@ -20,6 +23,14 @@ void Pmr171Olivia_TextState(struct oproto_msg *a) { memset(a, 0, sizeof *a); a->
 static int olv_push = -1;   /* the port of one Olivia push the next Poll returns */
 int Pmr171Olivia_Poll(uint32_t now, struct oproto_msg *a) { (void)now; const int p = olv_push; olv_push = -1; if (p >= 0) Pmr171Olivia_TextState(a); return p; }
 void Pmr171Olivia_PttPress(void) { olv_presses++; }
+/* Feld Hell's (pmr171_hell_glue.c, test_hell_glue): target 5 */
+static int hel_sends, hel_push = -1, hel_presses, hel_drop, hel_on;
+int Pmr171Hell_Send(int port, uint8_t flags, const uint8_t *text, uint16_t len) { (void)port; (void)flags; (void)text; (void)len; hel_sends++; return 0; }
+void Pmr171Hell_TextState(struct oproto_msg *a) { memset(a, 0, sizeof *a); a->type = OP_TEXT_STATE; a->u.text_state.target = 5; }
+int Pmr171Hell_Poll(uint32_t now, struct oproto_msg *a) { (void)now; const int p = hel_push; hel_push = -1; if (p >= 0) Pmr171Hell_TextState(a); return p; }
+void Pmr171Hell_PttPress(void) { hel_presses++; }
+_Bool Pmr171Hell_TakeDrop(void) { const int d = hel_drop; hel_drop = 0; return d != 0; }
+_Bool Pmr171Hell_Sending(void) { return hel_on != 0; }
 static int crypt, crypt_said;   /* Crypt on; the refusals shown on the strip */
 static const char *crypt_why = "";
 int Pmr171Crypt_ClearRefuse(const char *why) { if (!crypt) return 0; crypt_why = why; crypt_said++; return 1; }
@@ -505,8 +516,28 @@ static void case_olv_push(void)
     int got = 0;
     for (int i = 0; i < 5 && !got; i++) { now_ms += 10; got = Pmr171CwText_Poll(now_ms, &a) == 3 && a.u.text_state.target == 4; }
     CHECK(got);
+    /* hell-send: target 5 is Feld Hell's: its text, its state, its push kept beside Olivia's, its press, its drop, its busy */
+    olv_push = 3; hel_push = 2; got = 0;
+    int hel = 0;
+    for (int i = 0; i < 5; i++) { now_ms += 10; const int q = Pmr171CwText_Poll(now_ms, &a); got += q == 3 && a.u.text_state.target == 4; hel += q == 2 && a.u.text_state.target == 5; }
+    CHECK(got == 1 && hel == 1);
+    const int n = hel_sends, was = hel_presses;
+    CHECK(Pmr171CwText_Send(0, 5, OPROTO_TS_NOW, (const uint8_t *)"E", 1) == 0 && hel_sends == n + 1);
+    CHECK(Pmr171CwText_Send(0, 6, OPROTO_TS_NOW, (const uint8_t *)"E", 1) == OPE_BAD_VALUE && hel_sends == n + 1);
+    Pmr171CwText_State(5, &a);
+    CHECK(a.u.text_state.target == 5);
+    Pmr171Ptt_Press();
+    CHECK(hel_presses == was + 1);
+    (void)Pmr171CwText_TakeDrop();
+    CHECK(!Pmr171CwText_TakeDrop());
+    hel_drop = 1;
+    CHECK(Pmr171CwText_TakeDrop() && !Pmr171CwText_TakeDrop());
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
-    (void)run_ms(200);
+    (void)run_ms(2000);
+    CHECK(!Pmr171CwText_Busy());
+    hel_on = 1;
+    CHECK(Pmr171CwText_Busy());
+    hel_on = 0;
 }
 #endif
 

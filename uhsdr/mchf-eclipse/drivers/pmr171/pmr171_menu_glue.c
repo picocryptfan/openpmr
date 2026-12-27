@@ -318,27 +318,37 @@ int Pmr171Menu_Get(uint16_t id, int seq, Pmr171MenuSend send)
     return 0;
 }
 
-/* link-fix: Import channels and Load channel sets from a link, asked as the radio's page asks (a second
+/* link-fix: Import channels and Clear channel sets from a link, asked as the radio's page asks (a second
  * press): the first SET_STEP +1 answers SETTING with OPROTO_SF_ASK and the question, a second runs it.
  * #66 round 7: Save point runs on the first, as on the page. */
 static struct mw_arm arm;
 static int action_step(const struct mw_entry *e, int8_t steps, int tx_busy, int seq, Pmr171MenuSend send)
 {
     const unsigned r = (unsigned)e->row;
-    const int x = mw_action_step(&arm, r, Pmr171Oproto_MenuPort(), steps, tx_busy != 0, HAL_GetTick());
+    int x = mw_action_step(&arm, r, Pmr171Oproto_MenuPort(), steps, tx_busy != 0, HAL_GetTick());
     if (x != MW_ACT_ASK && x != MW_ACT_RUN)
         return x;
     struct look o;
     look_row(e, &o);
     const char *t = mw_action_text(r);
+    char old[PMR171_OLDSETS_TEXT];
     if (x == MW_ACT_RUN && r == ST_R_PT_SAVE)   /* #66 round 7: Save point, the page's own run and TX check */
     {
         const int e2 = Pmr171UiApps_PointSaveLink(&t);
         if (e2)
             return e2;
     }
+    else if (r == ST_R_CHAN_SETS)               /* world-scan: how many, before and after; none to clear: said, not asked */
+    {
+        t = old;
+        if (Pmr171Chan_OldSets(x == MW_ACT_RUN, old) == 0 && x == MW_ACT_ASK)
+        {
+            arm.on = 0;
+            x = MW_ACT_RUN;
+        }
+    }
     else if (x == MW_ACT_RUN)
-        t = (r == ST_R_CHAN_IMPORT ? Pmr171Chan_ImportStock() : Pmr171Chan_LoadSets()) ? "Done" : "Failed";
+        t = Pmr171Chan_ImportStock() ? "Done" : "Failed";
     strncpy(o.text, t, sizeof o.text - 1);
     o.text[sizeof o.text - 1] = 0;
     send_setting(e, &o, x == MW_ACT_ASK ? OPROTO_SF_ASK : 0u, seq, send);

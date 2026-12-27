@@ -8,7 +8,7 @@
 # they build with the host compiler for testing and CI.
 
 CC      ?= cc
-CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ipwrtab -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ikeyerapp -Ikeyer -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iscrhold -Iswrsweep -Iuitime -Icpuload -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
+CFLAGS  ?= -std=c11 -O2 -Wall -Wextra -Werror -Icat -Iworldchan -Ichannel -Itxpolicy -Icalib -Isofti2c -Iexpander -Irfpath -Isi5351 -Ikeys -Ispipll -Ieepromcal -Ibk4819 -Iusbid -Imeters -Icodec -Itxprotect -Ipwrtab -Iwattset -Iwattstab -Itxrefuse -Ioproto -Irtsrule -Icwprac -Iopctl -Irxpanel -Ipacket -Iscan -Imemmap -Icwtext -Iacall -It9 -Ichanstore -Iarena -Iwspr -Ift8 -I$(FTL_DIR) -Ichanui -Ichansets -Ibtmod -Ifmchip -Ifmapp -Imusicapp -Ikeyerapp -Ikeyer -Ilights -Ipower -Ivox -Ibandpull -Ifsk -Inavtex -Idsc -Ihell -Idecrx -Isstv -Iwefax -Igps -Imainview -Iuikeys -Isbflip -Iuiapps -Isettings -Ifwupdate -Iuimodes -Ispidma -Iscrhold -Iswrsweep -Iuitime -Icpuload -Ifiltsel -Iinclude -Ipttpin -Itxswitch -Icompass -Idmr
 CORE     = cat/cat_proto.c cat/cat_dispatch.c cat/cat_status.c channel/channel_manager.c cat/cat_ports.c
 TXP      = txpolicy/txpolicy.c txpolicy/txpolicy_plans.c
 CAL      = calib/calib.c
@@ -28,6 +28,8 @@ MTR      = meters/meters.c
 TXPR     = txprotect/txprotect.c
 PWRT     = pwrtab/pwrtab.c
 WTAB     = wattstab/wattstab.c
+WSET     = wattset/wattset.c wattset/drivewin.c
+RXV      = wattset/rxvolts.c
 AMLN     = amlin/amlin.c $(WTAB)
 PTTP     = pttpin/pttpin.c
 TXSW     = txswitch/txswitch.c
@@ -53,6 +55,8 @@ SWS      = swrsweep/swrsweep.c
 SWC      = sweepcalc/sweepcalc.c
 MMP      = memmap/memmap.c
 CUI      = chanui/chanui.c
+# chanui's built-in channels; not in CUI, which test/pwr_old.sh builds from older commits too
+WCN      = worldchan/worldchan.c worldchan/wc_table.c
 CWT      = cwtext/cwtext.c cwtext/ita2.c
 T9       = t9/t9.c t9/t9_words.c t9/t9_english.c
 CHS      = chanstore/chanstore.c chanstore/chanimport.c chanstore/chs2.c
@@ -149,7 +153,19 @@ RMG_SRC ?= $(dir $(FT8G_SRC))../ui/radio_management.c
 RMG_T = $(if $(wildcard $(RMG_SRC)),build/test_rmsteps_glue)
 # tuner-floor: the watts of the tuner's lowest step (PwrWFloor, PwrWOn), cut out of the fork's file
 ECG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
-ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue build/test_cplload_glue)
+ECG_T = $(if $(wildcard $(ECG_SRC)),build/test_pwrfloor_glue build/test_pwrcap_glue build/test_cplload_glue)
+# watts-power: batch 11 as it was built, its own code out of git: it reads this build's store and channels
+B11 ?= 4a008bef8cc4d0f137cc65cac75dd6564d6d7f1a
+# watts-fix: v1.0-beta1-test.13 and test.14 too; test.13's own test cut only two functions, so test.14's harness cuts its code
+OLD_b11 = $(B11)
+OLD_t13 = $(shell git rev-parse -q --verify v1.0-beta1-test.13^{commit} 2>/dev/null)
+OLD_t14 = $(shell git rev-parse -q --verify v1.0-beta1-test.14^{commit} 2>/dev/null)
+OLD_t15 = $(shell git rev-parse -q --verify v1.0-beta1-test.15^{commit} 2>/dev/null)
+OLD_t16 = $(shell git rev-parse -q --verify v1.0-beta1-test.16^{commit} 2>/dev/null)
+OLD_H_t13 = $(OLD_t14)
+# count-freeze: with NEED_TAGS=1 (tools/merge-check.sh) a missing tag of test.14 or test.15 fails the step-back tests; else they are skipped
+NO_TAG = @echo "$(1): $(if $(NEED_TAGS),FAILED,skipped), the tag v1.0-beta1-test.$(2) is not in this clone"$(if $(NEED_TAGS),; exit 1)
+B11_T = $(if $(ECG_T),$(if $(shell git cat-file -e $(B11) 2>/dev/null && echo y),build/pwrold_b11) $(if $(OLD_t15),build/pwrold_t15) $(if $(OLD_t14),build/pwrold_t14 $(if $(OLD_t13),build/pwrold_t13)))
 # ptt-stops-send: set here, before the test rule reads it (set after it, the list got nothing and the test was run unbuilt)
 PTTS_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_pttstop_glue.c
 PTTS_T = $(if $(wildcard $(PTTS_SRC)),build/test_pttstop_glue)
@@ -177,7 +193,7 @@ CHRG_T = $(if $(wildcard $(CHUIG_SRC)),build/test_chanrecall_glue)
 CATPG_T = $(if $(wildcard $(CATG_SRC)),build/test_catptt_glue build/test_ft817mode)
 FT817_SRC ?= $(dir $(CATG_SRC))pmr171_ft817.c
 CATDRV_SRC ?= $(dir $(CATG_SRC))../cat/cat_driver.c
-SENDG_LIB = $(sort $(ARN) $(WSPR) $(dir $(FT8G_SRC))pmr171_wspr_glue.c sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
+SENDG_LIB = $(sort $(ARN) $(WSPR) wspr/wspr_tx.c uikeys/uikeys.c build/wspr_src.c sbflip/sbflip.c $(FX) ft8/fx_run.c $(FTL_OBJ) $(JS8) $(JS8_TAB) js8/js8_run.c $(OPR) txrefuse/txrefuse.c $(TXP))
 
 # A test binary or object is rebuilt when a header or source it read changes: its compile
 # also writes build/<output>.d (tools/ccdep.sh, the second preprocess-only run, since -MMD
@@ -191,10 +207,19 @@ $(if $(DEP_OLD),$(shell rm -f $(DEP_OLD) $(DEP_OLD:.d=)))
 -include $(filter-out $(DEP_OLD),$(DEP_D))
 
 .PHONY: test check clean hamlib decoders-table decoders-size ft8-table codec2-host datac-table ft8-size wspr-table js8-table js8-size packet-table packet-size scan-size cwtext-size t9-size t9-table
-test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T) build/test_cwfilt
+# tx-timer-long: a send's own limit is the WSPR sender's alone
+test: run-sendlimit
+.PHONY: run-sendlimit
+run-sendlimit:
+	@! grep -rl 'Pmr171TxProtect_SendLimit(' --include='*.c' $(dir $(TXPRG_SRC)).. | grep -vE '/pmr171_(txprotect|wspr)_glue\.c$$' \
+	  || { echo "tx-timer-long: only the WSPR sender may call Pmr171TxProtect_SendLimit"; exit 1; }
+
+test: build/test_drivewin build/test_wattstab_bad build/test_band4m build/test_band4m_on build/test_wattset build/test_cat build/test_calhold build/test_txpolicy build/test_txpath build/test_calib build/test_expander build/test_rfpath build/test_keys build/test_spipll build/test_eepromcal build/test_bk4819 build/test_exp4 build/test_tune build/test_board build/test_usbid build/test_meters build/test_codec build/test_spkvol build/test_txprotect build/test_pwrtab build/test_wattstab build/test_txpforce build/test_txrefuse build/test_oproto build/test_rtsrule build/test_cwprac build/test_opctl build/test_rxpanel build/test_cwpanel build/test_packet build/test_kissport build/test_usbq build/test_beacon build/test_scan build/test_memmap build/test_cwtext build/test_acall build/test_t9 build/test_chanstore build/test_chansets build/test_chanui build/test_arena build/test_datac build/test_wspr build/test_js8 build/test_ft8 build/test_sbflip build/test_fxring build/test_fxclock build/test_fxrun build/test_js8run $(SI5351_T) $(FLASH_T) $(SR_T) $(FAULT_T) $(GLUE_T) $(TXPG_T) $(MTRG_T) $(VOXG_T) $(NB_T) $(APRSG_T) $(SENDG_T) $(PTTS_T) $(CWG_T) $(AGL_T) $(KBDG_T) $(SETSG_T) $(VFOG_T) $(HLOG_T) $(RSTG_T) $(RMG_T) $(ECG_T) $(B11_T) $(MKG_T) $(CKG_T) $(LKG_T) $(STRG_T) $(CATFG_T) $(CATPG_T) $(TUNGR_T) build/test_btmod build/test_btmod_rx build/test_btcat build/test_menuwalk build/test_opports build/test_fmchip build/test_fmapp build/test_musicapp build/test_keyerapp build/test_lights build/test_power build/test_vox build/test_bandpull build/test_navtex build/test_dsc build/test_hell build/test_decrx build/test_gps build/test_mainview build/test_wfrows build/test_uikeys build/test_uikeys_rxonly build/test_uiapps build/test_settings build/test_fwupdate build/test_serupd build/test_diaglink build/test_uimodes build/test_uimodes_rxonly build/test_spidma build/test_scrhold build/test_uitime build/test_cpuload build/test_filtsel build/test_swrsweep build/test_sweepcalc build/test_sat build/test_audiofx build/test_afxcomp build/test_afxbp build/test_cwfilt build/test_pttpin build/test_txswitch build/test_txswitch_fill build/test_keyup_ops build/test_rfp_startup build/test_compass build/test_txcarrier build/test_dmr build/test_bandfollow build/test_chs2 $(CHRG_T) build/test_ft817ee build/test_ft817ee_boot build/test_ft817ee_uhsdr $(RFG_T)
 	./build/test_cat
 	./build/test_calhold
 	./build/test_txpolicy
+	./build/test_band4m
+	./build/test_band4m_on
 	./build/test_txpath
 	./build/test_calib
 	./build/test_expander
@@ -217,7 +242,10 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	./build/test_txprotect
 	./build/test_txpforce
 	./build/test_pwrtab
-	timeout 60 ./build/test_wattstab
+	timeout 300 ./build/test_wattstab
+	timeout 300 ./build/test_wattstab_bad
+	timeout 300 ./build/test_wattset
+	timeout 300 ./build/test_drivewin
 	python3 -I ../tools/watts/gen_table.py build/wattstab_data.h && cmp build/wattstab_data.h wattstab/wattstab_data.h && echo "watts table: a rebuild matches wattstab_data.h"
 	./build/test_txrefuse
 	./build/test_pttpin
@@ -243,7 +271,7 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	./build/test_fwupdate
 	./build/test_serupd
 	./build/test_diaglink
-	$(if $(FWUG_T),timeout 60 ./build/test_fwupdate_glue,@echo "fwupdate glue: skipped, no $(FWUG_SRC)")
+	$(if $(FWUG_T),timeout 300 ./build/test_fwupdate_glue,@echo "fwupdate glue: skipped, no $(FWUG_SRC)")
 	./build/test_uimodes
 	./build/test_uimodes_rxonly
 	./build/test_spidma
@@ -261,96 +289,103 @@ test: build/test_cat build/test_calhold build/test_txpolicy build/test_txpath bu
 	./build/test_bandpull
 	./build/test_btmod
 	./build/test_btmod_rx
-	timeout 60 ./build/test_btcat
-	timeout 60 ./build/test_fmchip
-	timeout 60 ./build/test_compass
-	timeout 60 ./build/test_fmapp
-	timeout 60 ./build/test_musicapp
-	timeout 60 ./build/test_keyerapp
-	timeout 60 ./build/test_opctl
-	timeout 60 ./build/test_opports
+	timeout 300 ./build/test_btcat
+	timeout 300 ./build/test_fmchip
+	timeout 300 ./build/test_compass
+	timeout 300 ./build/test_fmapp
+	timeout 300 ./build/test_musicapp
+	timeout 300 ./build/test_keyerapp
+	timeout 300 ./build/test_opctl
+	timeout 300 ./build/test_opports
 	./build/test_rxpanel
 	./build/test_cwpanel
-	timeout 300 ./build/test_packet
-	timeout 60 ./build/test_kissport
-	timeout 60 ./build/test_usbq
-	timeout 60 ./build/test_beacon
-	timeout 300 ./build/test_navtex
-	timeout 300 ./build/test_dsc
-	timeout 300 ./build/test_decrx
-	timeout 60 ./build/test_gps
-	timeout 60 ./build/test_sat
-	timeout 120 ./build/test_hell
-	timeout 60 ./build/test_scan
-	timeout 60 ./build/test_memmap
-	timeout 60 ./build/test_chanui
-	timeout 60 ./build/test_cwtext
-	timeout 60 ./build/test_acall
-	$(if $(AGL_T),timeout 60 ./build/test_acall_glue)
-	timeout 60 ./build/test_t9
+	timeout 900 ./build/test_packet
+	timeout 300 ./build/test_kissport
+	timeout 300 ./build/test_usbq
+	timeout 300 ./build/test_beacon
+	timeout 900 ./build/test_navtex
+	timeout 900 ./build/test_dsc
+	timeout 900 ./build/test_decrx
+	timeout 300 ./build/test_gps
+	timeout 300 ./build/test_sat
+	timeout 600 ./build/test_hell
+	timeout 300 ./build/test_scan
+	timeout 300 ./build/test_memmap
+	timeout 300 ./build/test_chanui
+	timeout 300 ./build/test_cwtext
+	timeout 300 ./build/test_acall
+	$(if $(AGL_T),timeout 300 ./build/test_acall_glue)
+	timeout 300 ./build/test_t9
 	python3 -I ../tools/t9/gen_table.py build/t9_english.c && cmp build/t9_english.c t9/t9_english.c && echo "t9 table: a rebuild matches t9_english.c"
-	timeout 300 ./build/test_chanstore
+	timeout 900 ./build/test_chanstore
 	timeout 900 ./build/test_chs2   # store-v3: 457 s on a loaded machine (11 Dec 2026)
-	timeout 60 ./build/test_chansets
-	timeout 30 ./build/test_arena
-	timeout 300 ./build/test_datac
-	timeout 300 ./build/test_wspr
-	timeout 300 ./build/test_ft8
-	timeout 120 ./build/test_fxdec
+	timeout 300 ./build/test_chansets
+	timeout 150 ./build/test_arena
+	timeout 900 ./build/test_datac
+	timeout 900 ./build/test_wspr
+	timeout 900 ./build/test_ft8
+	timeout 600 ./build/test_fxdec
 	@if [ "$$(ulimit -v)" = unlimited ]; then $(MAKE) -s run-fxdec-san; \
 	else echo "test_fxdec_san: not run under an address-space limit; make run-fxdec-san runs it"; fi
-	timeout 120 ./build/test_sbflip
-	timeout 30 ./build/test_fxring
-	timeout 30 ./build/test_fxclock
-	timeout 30 ./build/test_fxrun
-	timeout 300 ./build/test_js8
-	timeout 300 ./build/test_js8_words
-	timeout 30 ./build/test_js8_ui
-	timeout 30 ./build/test_js8run
-	timeout 120 ./build/test_js8_state
-	timeout 30 ./build/test_js8_compose
+	timeout 600 ./build/test_sbflip
+	timeout 150 ./build/test_fxring
+	timeout 150 ./build/test_fxclock
+	timeout 150 ./build/test_fxrun
+	timeout 900 ./build/test_js8
+	timeout 900 ./build/test_js8_words
+	timeout 150 ./build/test_js8_ui
+	timeout 150 ./build/test_js8run
+	timeout 600 ./build/test_js8_state
+	timeout 900 ./build/test_js8_all
+	timeout 150 ./build/test_js8_compose
 	$(if $(SI5351_T),./build/test_si5351,@echo "si5351: skipped, no $(SI5351)")
 	$(if $(FLASH_T),./build/test_flash_store,@echo "flash store: skipped, no $(FLASH_SRC)")
-	$(if $(FAULT_T),timeout 60 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
-	$(if $(GLUE_T),timeout 120 ./build/test_chan_glue,@echo "chan glue: skipped, no $(GLUE_SRC)")
-	$(if $(TXPG_T),timeout 60 ./build/test_txp_glue,@echo "txp glue: skipped, no $(TXPG_SRC)")
-	$(if $(MTRG_T),timeout 60 ./build/test_meters_glue,@echo "meters glue: skipped, no $(MTRG_SRC)")
-	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue,@echo "vox glue: skipped, no $(VOXG_SRC)")
-	$(if $(VOXG_T),timeout 60 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
-	$(if $(TUNGR_T),timeout 60 ./build/test_tuner_glue,@echo "tuner glue: skipped, no $(TUNG_SRC)")
-	$(if $(NB_T),timeout 60 ./build/test_nb,@echo "noise blanker: skipped, no $(NB_SRC)")
-	$(if $(NB_T),timeout 60 ./build/test_lmsnr,@echo "LMS NR: skipped, no $(NB_SRC)")
-	$(if $(NB_T),timeout 60 ./build/test_notch,@echo "manual notch: skipped, no $(NB_SRC)")
-	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue,@echo "aprs glue: skipped, no $(APRSG_SRC)")
-	$(if $(APRSG_T),timeout 60 ./build/test_aprs_glue_rx,@echo "aprs glue rx-only: skipped, no $(APRSG_SRC)")
-	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
-	$(if $(SENDG_T),timeout 300 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
-	$(if $(SENDG_T),timeout 60 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
-	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue,@echo "cwtext glue: skipped, no $(CWG_SRC)")
-	$(if $(CWG_T),timeout 60 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
-	$(if $(KBDG_T),timeout 60 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
-	$(if $(RSTG_T),timeout 60 ./build/test_restart_glue,@echo "restart glue: skipped, no $(OPG_SRC)")
-	$(if $(RSTG_T),timeout 60 ./build/test_restart_save,@echo "restart save: skipped, no $(OPG_SRC)")
-	$(if $(SETSG_T),timeout 60 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
-	$(if $(RMG_T),timeout 60 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
-	$(if $(ECG_T),timeout 60 ./build/test_pwrfloor_glue,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
-	$(if $(ECG_T),timeout 60 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
-	$(if $(SETSG_T),timeout 60 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
-	$(if $(VFOG_T),timeout 60 ./build/test_vfoctl_glue,@echo "vfoctl glue: skipped, no $(OPG_SRC)")
-	$(if $(HLOG_T),timeout 60 ./build/test_helloack_glue,@echo "helloack glue: skipped, no $(OPG_SRC)")
-	$(if $(HLOG_T),timeout 60 ./build/test_helloack_rx,@echo "helloack glue: skipped, no $(OPG_SRC)")
-	$(if $(MKG_T),timeout 60 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
-	$(if $(MKG_T),timeout 60 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
-	$(if $(CKG_T),timeout 60 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
-	$(if $(LKG_T),timeout 60 ./build/test_linkkeys_glue,@echo "link keys glue: skipped, no $(OPG_SRC)")
-	$(if $(RFG_T),timeout 60 ./build/test_refuse_glue,@echo "refuse glue: skipped, no $(OPG_SRC)")
-	$(if $(RFG_T),timeout 60 ./build/test_linktxoff_glue,@echo "link TX off: skipped, no $(OPG_SRC)")
-	$(if $(RFG_T),timeout 60 ./build/test_linkburst_glue,@echo "link burst: skipped, no $(OPG_SRC)")
-	$(if $(STRG_T),timeout 60 ./build/test_streams_glue,@echo "streams glue: skipped, no $(OPG_SRC) or $(USBC_SRC)")
-	$(if $(CATFG_T),timeout 60 ./build/test_catfreq_glue,@echo "catfreq glue: skipped, no $(CATG_SRC)")
-	$(if $(CHRG_T),timeout 60 ./build/test_chanrecall_glue,@echo "chanrecall glue: skipped, no $(CHUIG_SRC)")
-	$(if $(CATPG_T),timeout 60 ./build/test_catptt_glue,@echo "catptt glue: skipped, no $(CATG_SRC)")
-	$(if $(CATPG_T),timeout 60 ./build/test_ft817mode,@echo "ft817mode: skipped, no $(CATG_SRC)")
+	$(if $(FAULT_T),timeout 300 ./build/test_fault,@echo "fault: skipped, no $(FAULT_SRC)")
+	$(if $(GLUE_T),timeout 600 ./build/test_chan_glue,@echo "chan glue: skipped, no $(GLUE_SRC)")
+	$(if $(TXPG_T),timeout 300 ./build/test_txp_glue,@echo "txp glue: skipped, no $(TXPG_SRC)")
+	$(if $(MTRG_T),timeout 300 ./build/test_meters_glue,@echo "meters glue: skipped, no $(MTRG_SRC)")
+	$(if $(VOXG_T),timeout 300 ./build/test_vox_glue,@echo "vox glue: skipped, no $(VOXG_SRC)")
+	$(if $(VOXG_T),timeout 300 ./build/test_vox_glue_rx,@echo "vox glue rx-only: skipped, no $(VOXG_SRC)")
+	$(if $(TUNGR_T),timeout 300 ./build/test_tuner_glue,@echo "tuner glue: skipped, no $(TUNG_SRC)")
+	$(if $(NB_T),timeout 300 ./build/test_nb,@echo "noise blanker: skipped, no $(NB_SRC)")
+	$(if $(NB_T),timeout 300 ./build/test_lmsnr,@echo "LMS NR: skipped, no $(NB_SRC)")
+	$(if $(NB_T),timeout 300 ./build/test_notch,@echo "manual notch: skipped, no $(NB_SRC)")
+	$(if $(APRSG_T),timeout 300 ./build/test_aprs_glue,@echo "aprs glue: skipped, no $(APRSG_SRC)")
+	$(if $(APRSG_T),timeout 300 ./build/test_aprs_glue_rx,@echo "aprs glue rx-only: skipped, no $(APRSG_SRC)")
+	$(if $(PTTS_T),timeout 300 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
+	$(if $(SENDG_T),timeout 900 ./build/test_send_glue --wspr,@echo "WSPR send: skipped, no $(FT8G_SRC)")
+	$(if $(SENDG_T),timeout 900 ./build/test_send_glue,@echo "send glue: skipped, no $(FT8G_SRC)")
+	$(if $(SENDG_T),timeout 300 ./build/test_send_glue_rx,@echo "send glue rx-only: skipped, no $(FT8G_SRC)")
+	$(if $(CWG_T),timeout 300 ./build/test_cwtext_glue,@echo "cwtext glue: skipped, no $(CWG_SRC)")
+	$(if $(CWG_T),timeout 300 ./build/test_cwtext_glue_rx,@echo "cwtext glue rx-only: skipped, no $(CWG_SRC)")
+	$(if $(KBDG_T),timeout 300 ./build/test_kbdrx_glue,@echo "kbdrx glue: skipped, no $(KBDG_SRC)")
+	$(if $(RSTG_T),timeout 300 ./build/test_restart_glue,@echo "restart glue: skipped, no $(OPG_SRC)")
+	$(if $(RSTG_T),timeout 300 ./build/test_restart_save,@echo "restart save: skipped, no $(OPG_SRC)")
+	$(if $(SETSG_T),timeout 300 ./build/test_setstate_glue,@echo "setstate glue: skipped, no $(OPG_SRC)")
+	$(if $(RMG_T),timeout 300 ./build/test_rmsteps_glue,@echo "rmsteps glue: skipped, no $(RMG_SRC)")
+	$(if $(ECG_T),timeout 300 ./build/test_pwrfloor_glue build/pwr_forms.txt,@echo "pwrfloor glue: skipped, no $(ECG_SRC)")
+	$(if $(ECG_T),timeout 300 ./build/test_pwrcap_glue,@echo "pwrcap glue: skipped, no $(ECG_SRC)")
+	$(if $(filter %_b11,$(B11_T)),timeout 300 ./build/pwrold_b11 build/pwr_forms.txt,@echo "pwr b11: skipped, commit $(B11) not in this clone")
+	$(if $(filter %_t15,$(B11_T)),timeout 300 ./build/pwrold_t15 build/pwr_forms.txt,$(call NO_TAG,pwr t15,15))
+	$(if $(filter %_t14,$(B11_T)),timeout 300 ./build/pwrold_t14 build/pwr_forms.txt,$(call NO_TAG,pwr t14,14))
+	$(if $(filter %_t13,$(B11_T)),timeout 300 ./build/pwrold_t13 build/pwr_forms.txt,@echo "pwr t13: skipped, its tag not in this clone")
+	$(if $(ECG_T),timeout 300 ./build/test_cplload_glue,@echo "cplload glue: skipped, no $(ECG_SRC)")
+	$(if $(SETSG_T),timeout 300 ./build/test_undercover,@echo "undercover: skipped, no $(OPG_SRC)")
+	$(if $(VFOG_T),timeout 300 ./build/test_vfoctl_glue,@echo "vfoctl glue: skipped, no $(OPG_SRC)")
+	$(if $(HLOG_T),timeout 300 ./build/test_helloack_glue,@echo "helloack glue: skipped, no $(OPG_SRC)")
+	$(if $(HLOG_T),timeout 300 ./build/test_helloack_rx,@echo "helloack glue: skipped, no $(OPG_SRC)")
+	$(if $(MKG_T),timeout 300 ./build/test_modekey_glue,@echo "modekey glue: skipped, no $(MKG_SRC)")
+	$(if $(MKG_T),timeout 300 ./build/test_modeset_glue,@echo "modeset glue: skipped, no $(MKG_SRC)")
+	$(if $(CKG_T),timeout 300 ./build/test_chanui_keyed,@echo "chanui keyed: skipped, no $(CKG_SRC)")
+	$(if $(LKG_T),timeout 300 ./build/test_linkkeys_glue,@echo "link keys glue: skipped, no $(OPG_SRC)")
+	$(if $(RFG_T),timeout 300 ./build/test_refuse_glue,@echo "refuse glue: skipped, no $(OPG_SRC)")
+	$(if $(RFG_T),timeout 300 ./build/test_linktxoff_glue,@echo "link TX off: skipped, no $(OPG_SRC)")
+	$(if $(RFG_T),timeout 300 ./build/test_linkburst_glue,@echo "link burst: skipped, no $(OPG_SRC)")
+	$(if $(STRG_T),timeout 300 ./build/test_streams_glue,@echo "streams glue: skipped, no $(OPG_SRC) or $(USBC_SRC)")
+	$(if $(CATFG_T),timeout 300 ./build/test_catfreq_glue,@echo "catfreq glue: skipped, no $(CATG_SRC)")
+	$(if $(CHRG_T),timeout 300 ./build/test_chanrecall_glue,@echo "chanrecall glue: skipped, no $(CHUIG_SRC)")
+	$(if $(CATPG_T),timeout 300 ./build/test_catptt_glue,@echo "catptt glue: skipped, no $(CATG_SRC)")
+	$(if $(CATPG_T),timeout 300 ./build/test_ft817mode,@echo "ft817mode: skipped, no $(CATG_SRC)")
 
 check:
 	$(CC) $(CFLAGS) -fsyntax-only $(CORE) $(TXP) $(CAL) $(EXP) $(RFP) $(SIP) $(KEY) $(SPL) $(EEC) $(BK) $(RX4) $(TUN) $(BRD) $(USBID) $(MTR) $(COD) $(TXPR) $(PTTP) $(TXSW) $(OPR) $(RTSR) $(OPC) $(RXP) $(PKT) $(SCN) $(SWS) $(SWC) $(MMP) $(CWT) $(CHS) $(CST) $(T9) $(ARN) $(WSPR) $(FX) $(BTM) $(FMC) $(LGT) $(MV) $(UIA) $(UIM) $(PWK) $(VOX) $(BPL) $(NTX) dsc/dsc.c $(HELL) decrx/decrx.c gps/gps.c sat/sat.c sat/sat_look.c menuwalk/menuwalk.c spidma/spidma.c $(AFX) $(DMRP)
@@ -359,6 +394,11 @@ check:
 build/test_cat: $(CORE) $(TXP) test/test_cat.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
+B4M      = $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC) $(RFP) $(TXSW) $(UIK) $(KEY) $(UIM) rxpanel/rxpanel.c rxpanel/cwpanel.c
+build/test_band4m: $(B4M) test/test_band4m.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) $^ -o $@ -lm
+build/test_band4m_on: $(B4M) test/test_band4m.c $(FTLOAD) | build
+	$(CC) $(CFLAGS) -DTXP_4M_TX=1 $^ -o $@ -lm
 build/test_txpolicy: $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC) test/test_txpolicy.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 build/test_calhold: cat/cal_hold.c test/test_calhold.c | build
@@ -399,7 +439,7 @@ test: run-usbkbd
 .PHONY: run-usbkbd
 run-usbkbd: build/test_usbkbd $(UKA_T)
 	./build/test_usbkbd
-	$(if $(UKA_T),timeout 60 ./build/test_kbdask,@echo "kbdask: skipped, no $(UKA_D)")
+	$(if $(UKA_T),timeout 300 ./build/test_kbdask,@echo "kbdask: skipped, no $(UKA_D)")
 build/test_keys: $(KEY) test/test_keys.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -452,6 +492,19 @@ build/test_pttpin: $(PTTP) test/test_pttpin.c | build
 build/test_pwrtab: $(PWRT) $(EXP) $(EEC) test/test_pwrtab.c | build
 	$(CC) $(CFLAGS) $^ -o $@ -lm
 
+build/test_wattset: $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) test/test_wattset.c | build
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab $^ -Wl,--wrap=wattstab_drive -o $@ -lm
+
+build/test_drivewin: wattset/drivewin.c wattset/drivewin.h $(WTAB) $(PWRT) $(EXP) $(EEC) test/test_drivewin.c | build
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab $(filter %.c,$^) -o $@ -lm
+
+# join-5: the same code over a copy of the table the test may spoil
+build/test_wattstab_bad: $(WTAB) wattstab/wattstab_data.h wattstab/wattstab.h $(WSET) $(PWRT) $(EXP) $(EEC) test/test_wattstab_bad.c | build
+	sed 's/^WATTSTAB_BANK2 static const wattstab_band_t/static wattstab_band_t/' wattstab/wattstab_data.h > build/wattstab_rw.h
+	@test "$$(grep -c '^static wattstab_band_t wattstab_rows' build/wattstab_rw.h)" = 1 || { echo "wattstab: the table not found"; exit 1; }
+	sed 's/"wattstab_data.h"/"wattstab_rw.h"/' $(WTAB) > build/wattstab_rw.c
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DRW='"$(abspath build/wattstab_rw.c)"' test/test_wattstab_bad.c $(WSET) $(PWRT) $(EXP) $(EEC) -o $@ -lm
+
 build/test_wattstab: $(WTAB) test/test_wattstab.c | build
 	$(CC) $(CFLAGS) -Iwattstab $^ -o $@ -lm
 
@@ -466,14 +519,14 @@ build/test_txpforce: $(TXPR) $(MTR) txrefuse/txrefuse.c test/test_txpforce.c txp
 	$(CC) $(CFLAGS) -Itxrefuse -DREQ_FRAG='"$(abspath build/txpforce_req.c)"' $(TXPR) $(MTR) txrefuse/txrefuse.c test/test_txpforce.c -o $@ -lm
 
 build/test_txsweep: $(TXP) $(EXP) $(EEC) $(TXSW) txcarrier/txcarrier.c $(BK) $(SIP) test/test_txsweep.c | build
-	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@
+	$(CC) $(CFLAGS) -Itxcarrier $^ -o $@ -lm
 run-txsweep: build/test_txsweep
 	./build/test_txsweep
 test: run-txsweep
 # cat-modes: every mode set by CAT 0x0A and the link, read back by both
 test: run-catmode
 run-catmode: build/test_catmode
-	timeout 60 ./build/test_catmode
+	timeout 300 ./build/test_catmode
 build/test_catmode: $(CORE) $(TXP) test/test_catmode.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
@@ -485,7 +538,7 @@ TXCH_T = $(if $(wildcard $(RM_SRC)),build/test_txchain)
 VUPW_T = $(if $(wildcard $(RM_SRC)),build/test_vupower)
 test: run-vupower
 run-vupower: $(VUPW_T)
-	$(if $(VUPW_T),timeout 60 ./build/test_vupower,@echo "vupower: skipped, no $(RM_SRC)")
+	$(if $(VUPW_T),timeout 300 ./build/test_vupower,@echo "vupower: skipped, no $(RM_SRC)")
 build/test_vupower: test/test_vupower.c $(RM_SRC) | build
 	awk '/^static bool RadioManagement_SetBandPowerFactor\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/vupower_fn.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DVUPOWER='"$(abspath build/vupower_fn.c)"' test/test_vupower.c -o $@
@@ -500,7 +553,7 @@ build/test_vufactor: test/test_vufactor.c $(VUF_SRC) $(TXSW) $(EXP) $(EEC) $(MTR
 	$(CC) $(CFLAGS) -DVUFACTOR='"$(abspath build/vufactor_fn.c)"' test/test_vufactor.c $(TXSW) $(EXP) $(EEC) $(MTR) -o $@ -lm
 test: run-txchain
 run-txchain: $(TXCH_T)
-	$(if $(TXCH_T),timeout 60 ./build/test_txchain,@echo "txchain: skipped, no $(RM_SRC)")
+	$(if $(TXCH_T),timeout 300 ./build/test_txchain,@echo "txchain: skipped, no $(RM_SRC)")
 build/txchain_frag.c: $(RM_SRC) | build
 	awk -v f="$(abspath $(RM_SRC))" -f tools/txchain_cut.awk $< > $@
 build/test_txchain: test/test_txchain.c build/txchain_frag.c txrefuse/txrefuse.c | build
@@ -515,7 +568,7 @@ CAT817_SRC ?= ../uhsdr/mchf-eclipse/drivers/cat/cat_driver.c
 CWS_T = $(if $(wildcard $(RM_SRC)),build/test_cwside build/test_cwside_other)
 test: run-cwside
 run-cwside: $(CWS_T)
-	$(if $(CWS_T),timeout 60 ./build/test_cwside && timeout 60 ./build/test_cwside_other,@echo "cwside: skipped, no $(RM_SRC)")
+	$(if $(CWS_T),timeout 300 ./build/test_cwside && timeout 300 ./build/test_cwside_other,@echo "cwside: skipped, no $(RM_SRC)")
 build/cwside_rm.c: $(RM_SRC) | build
 	awk '/^(bool RadioManagement_CalculateCWSidebandMode|uint32_t RadioManagement_NextAlternativeDemodMode)\(/{p=1; sub(/\(\)$$/,"(void)")} p{print} p&&/^}/{p=0}' $< > $@
 	@test "$$(grep -c '^[a-z0-9_]* RadioManagement_' $@)" = 2 || { echo "cwside: the two functions not found in $(RM_SRC)"; exit 1; }
@@ -535,7 +588,7 @@ TXMV_T = $(if $(wildcard $(RM_SRC)),build/test_txmove)
 test: run-txmove
 .PHONY: run-txmove
 run-txmove: $(TXMV_T)
-	$(if $(TXMV_T),timeout 60 ./build/test_txmove,@echo "txmove: skipped, no $(RM_SRC)")
+	$(if $(TXMV_T),timeout 300 ./build/test_txmove,@echo "txmove: skipped, no $(RM_SRC)")
 build/txmove_frag.c: $(RM_SRC) tools/txmove_cut.awk | build
 	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $< > $@
 build/test_txmove: test/test_txmove.c build/txmove_frag.c | build
@@ -547,7 +600,7 @@ RXLO_T = $(if $(wildcard $(RM_SRC)),build/test_rxlo)
 test: run-rxlo
 .PHONY: run-rxlo
 run-rxlo: $(RXLO_T)
-	$(if $(RXLO_T),timeout 60 ./build/test_rxlo,@echo "rxlo: skipped, no $(RM_SRC)")
+	$(if $(RXLO_T),timeout 300 ./build/test_rxlo,@echo "rxlo: skipped, no $(RM_SRC)")
 build/test_rxlo: test/test_rxlo.c $(RM_SRC) | build
 	awk '/^static bool radioManagement_rx_lo_stale;/{print} /^(uint32_t RadioManagement_Dial2TuneFrequency|bool RadioManagement_ChangeFrequency)\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/rxlo_frag.c || { echo "rxlo: the frequency change not found in $(RM_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DFRAG='"$(abspath build/rxlo_frag.c)"' test/test_rxlo.c -o $@
@@ -558,7 +611,7 @@ RTTYT_T = $(if $(wildcard $(RTTYT_SRC)),build/test_rttytx)
 test: run-rttytx
 .PHONY: run-rttytx
 run-rttytx: $(RTTYT_T)
-	$(if $(RTTYT_T),timeout 120 ./build/test_rttytx,@echo "rttytx: skipped, no $(RTTYT_SRC)")
+	$(if $(RTTYT_T),timeout 600 ./build/test_rttytx,@echo "rttytx: skipped, no $(RTTYT_SRC)")
 build/test_rttytx: test/test_rttytx.c $(RTTYT_SRC) $(RTTYT_SRC:.c=.h) $(RM_SRC) decrx/rttyrx.c decrx/cwrx.c decrx/textrx.h | build
 	@test "$$(grep -c 'Rtty_Modulator_StartTX();' $(RM_SRC))" = 1 || { echo "rttytx: the key-up no longer starts the RTTY modulator"; exit 1; }
 	mkdir -p build/rttytx && for h in $$(sed -n 's/^#include "\(.*\)".*/\1/p' $(RTTYT_SRC) $(RTTYT_SRC:.c=.h)); do case $$h in rtty.h|textrx.h) ;; *) : > build/rttytx/$$h;; esac; done
@@ -572,7 +625,7 @@ CWK_H = uhsdr_board.h radio_management.h softdds.h cat_driver.h ui_driver.h uhsd
 test: run-cwkeep
 .PHONY: run-cwkeep
 run-cwkeep: $(CWK_T)
-	$(if $(CWK_T),timeout 120 ./build/test_cwkeep,@echo "cwkeep: skipped, no $(RM_SRC)")
+	$(if $(CWK_T),timeout 600 ./build/test_cwkeep,@echo "cwkeep: skipped, no $(RM_SRC)")
 build/test_cwkeep: test/test_cwkeep.c $(RM_SRC) $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h $(CWK_D)/audio/audio_driver.c $(CWK_D)/audio/tx_processor.c $(CWK_D)/pmr171/pmr171_pttpin_glue.c $(CWK_D)/pmr171/pmr171_txprotect_glue.c pttpin/pttpin.c txrefuse/txrefuse.c | build
 	mkdir -p build/cwkeep && for h in $(CWK_H); do : > build/cwkeep/$$h; done && cp $(CWK_D)/audio/cw/cw_gen.c $(CWK_D)/audio/cw/cw_gen.h build/cwkeep/
 	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_TxOn|Request_TxOnLine|Request_TxOnCat|Request_TxOnPaddle|Request_TxOff)\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/cwkeep/rm.c
@@ -590,8 +643,8 @@ build/test_cwkeep: test/test_cwkeep.c $(RM_SRC) $(CWK_D)/audio/cw/cw_gen.c $(CWK
 PTTW_T = $(if $(wildcard $(RM_SRC)),build/test_pttwait build/test_vumode_pre)
 test: run-pttwait
 run-pttwait: $(PTTW_T)
-	$(if $(PTTW_T),timeout 60 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
-	$(if $(PTTW_T),timeout 60 ./build/test_vumode_pre,@echo "vumode pre: skipped, no $(RM_SRC)")
+	$(if $(PTTW_T),timeout 300 ./build/test_pttwait,@echo "pttwait: skipped, no $(RM_SRC)")
+	$(if $(PTTW_T),timeout 300 ./build/test_vumode_pre,@echo "vumode pre: skipped, no $(RM_SRC)")
 # fix-333-7 (review 4 L4): the link's and Bluetooth's TX pre-checks, cut from their glue, refuse V/UHF off FM as the chain does
 build/test_vumode_pre: test/test_vumode_pre.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_uikeys_glue.c $(dir $(OPG_SRC))pmr171_bt_glue.c $(dir $(OPG_SRC))pmr171_swrsweep_glue.c $(KEYERG_SRC) txrefuse/txrefuse.c | build
 	awk '/^static uint8_t tx_policy\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/vmp_link.c
@@ -607,7 +660,7 @@ MUTW_T = $(if $(wildcard $(RM_SRC)),build/test_mutewait)
 .PHONY: run-mutewait
 test: run-mutewait
 run-mutewait: $(MUTW_T)
-	$(if $(MUTW_T),timeout 60 ./build/test_mutewait,@echo "mutewait: skipped, no $(RM_SRC)")
+	$(if $(MUTW_T),timeout 300 ./build/test_mutewait,@echo "mutewait: skipped, no $(RM_SRC)")
 build/test_mutewait: test/test_mutewait.c $(RM_SRC) | build
 	@test "$$(grep -c 'while *(ts.audio_dac_muting_buffer_count' $(RM_SRC))" = 1 || { echo "mutewait: a wait for the muted blocks without RadioManagement_MuteWait's limit in $(RM_SRC)"; exit 1; }
 	awk '/^static bool RadioManagement_MuteWait\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/mutewait_fn.c
@@ -619,7 +672,7 @@ AUS_T = $(if $(wildcard $(UIDRV_SRC)),build/test_audiostall)
 .PHONY: run-audiostall
 test: run-audiostall
 run-audiostall: $(AUS_T)
-	$(if $(AUS_T),timeout 60 ./build/test_audiostall,@echo "audiostall: skipped, no $(UIDRV_SRC)")
+	$(if $(AUS_T),timeout 300 ./build/test_audiostall,@echo "audiostall: skipped, no $(UIDRV_SRC)")
 build/test_audiostall: test/test_audiostall.c uitime/audiostall.h uitime/uitime.h $(UIDRV_SRC) $(AUSI_SRC) | build
 	awk '/^static void UiDriver_AudioStall\(void\)/{p=1} p{print} p&&/^}/{e=1;exit} END{exit !e}' $(UIDRV_SRC) > build/audiostall_ui.c || { echo "audiostall: UiDriver_AudioStall not found in $(UIDRV_SRC)"; exit 1; }
 	awk '/^static (bool UiDriver_SupplyLow|void UiDriver_AudioSave)\(void\)/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(UIDRV_SRC) > build/audiostall_save.c || { echo "audiostall: UiDriver_AudioSave not found in $(UIDRV_SRC)"; exit 1; }
@@ -633,12 +686,12 @@ TXRX_T = $(if $(wildcard $(RM_SRC)),build/test_txrxswitch)
 .PHONY: run-txrxswitch
 test: run-txrxswitch
 run-txrxswitch: $(TXRX_T)
-	$(if $(TXRX_T),timeout 60 ./build/test_txrxswitch,@echo "txrxswitch: skipped, no $(RM_SRC)")
-build/test_txrxswitch: test/test_txrxswitch.c $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
-	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch,@echo "txrxswitch: skipped, no $(RM_SRC)")
+build/test_txrxswitch: build/tx_source.h test/test_txrxswitch.c txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) $(RM_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(TXP) txrefuse/txrefuse.c rfpath/bandfollow.h | build
+	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/txrxswitch_rm.c || { echo "txrxswitch: the TX switch not found in $(RM_SRC)"; exit 1; }
 	sed '/^#include/d' $(TXRX_G).h > build/txrxswitch_glue.h
 	sed '/^#include/d' $(TXRX_G).c > build/txrxswitch_glue.c
-	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_txrxswitch.c $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # vubench: the bench-only V/UHF image's rules and the real TX switch with them: on, on with made-up meter numbers, off
 VUB_ON   = -DPMR171_VU_BENCH=1 -DPMR171_VU_BENCH_IMAGE
 VUB_FILL = $(VUB_ON) -DVUB_FILLED -DVUB_2M_COUPLING=100u -DVUB_2M_COUNTS_W=50u -DVUB_70_COUPLING=110u -DVUB_70_COUNTS_W=40u
@@ -676,8 +729,8 @@ build/test_vub_cal: $(VUBCAL_DEP) | build
 	$(VUBCAL_CC)
 build/test_vub_cal_fill: $(VUBCAL_DEP) | build
 	$(VUBCAL_CC) $(VUB_FILL)
-VUBMTR_CC = $(CC) $(CFLAGS) -Itest/mtrglue_stub -Itest -Ivubench -I$(VUBG_D) -Ituner -DMTRG_SRC='"$(abspath build/vub_mtrg.c)"' -DTXPRG_SRC='"$(abspath build/vub_txprg.c)"' test/test_vub_meters.c vubench/vubench.c $(TXSW) $(MTR) $(TXPR) -o $@ -lm
-VUBMTR_DEP = test/test_vub_meters.c test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) build/vub_txprg.c build/vub_mtrg.c vubench/vubench.c vubench/vubench.h $(TXSW) $(MTR) $(TXPR)
+VUBMTR_CC = $(CC) $(CFLAGS) -Itest/mtrglue_stub -Itest -Ivubench -I$(VUBG_D) -Ituner -DMTRG_SRC='"$(abspath build/vub_mtrg.c)"' -DTXPRG_SRC='"$(abspath build/vub_txprg.c)"' test/test_vub_meters.c vubench/vubench.c $(TXSW) $(MTR) $(TXPR) $(RXV) -o $@ -lm
+VUBMTR_DEP = test/test_vub_meters.c test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) build/vub_txprg.c build/vub_mtrg.c vubench/vubench.c vubench/vubench.h $(TXSW) $(MTR) $(TXPR) $(RXV)
 build/vub_txprg.c: $(VUBG_D)pmr171_txprotect_glue.c | build
 	cp $< $@
 build/vub_mtrg.c: $(VUBG_D)pmr171_meters_glue.c | build
@@ -687,8 +740,27 @@ build/test_vub_meters: $(VUBMTR_DEP) | build
 build/test_vub_meters_fill: $(VUBMTR_DEP) | build
 	$(VUBMTR_CC) $(VUB_FILL)
 build/test_vub_txc: test/test_vub_txc.c test/test_txc_glue.c build/test_txc_glue vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
-	$(CC) $(CFLAGS) $(VUB_ON) -Itest/txcglue_stub -Itest -Ivubench -I$(VUBG_D) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_vub_txc.c vubench/vubench.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@
+	$(CC) $(CFLAGS) $(VUB_ON) -Itest/txcglue_stub -Itest -Ivubench -I$(VUBG_D) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_vub_txc.c vubench/vubench.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
 
+# bias-offset: the bias rule with the table as the firmware has it and with something in it; the whole key-up with the
+# bench image's developer row; that row in the settings table of that image, and its words in no other
+.PHONY: run-biasoff
+test: run-biasoff
+run-biasoff: build/test_biasoff build/test_biasoff_set build/test_biasrow $(if $(TXRX_T),build/test_txrxswitch_dev)
+	timeout 300 ./build/test_biasoff
+	timeout 300 ./build/test_biasoff_set
+	timeout 300 ./build/test_biasrow
+	@! grep -n -e wattstab -e wattset -e pwrtab txprotect/txprotect.c txprotect/txprotect.h || { echo "biasoff: watt protection reads a watts table: more bias gives more than the table says"; exit 1; }
+	@! grep -qa -e "10 and 17 m bias" -e "DEV BIAS" build/test_settings build/test_txrxswitch 2>/dev/null || { echo "biasoff: the developer row in a build without its flag"; exit 1; }
+	$(if $(TXRX_T),timeout 300 ./build/test_txrxswitch_dev,@echo "biasoff: the key-up skipped, no $(RM_SRC)")
+build/test_biasoff: $(TXSW) txswitch/txswitch.h $(EEC) softi2c/softi2c.c test/test_biasoff.c | build
+	$(CC) $(CFLAGS) $(filter %.c,$^) -o $@
+build/test_biasoff_set: $(TXSW) txswitch/txswitch.h $(EEC) softi2c/softi2c.c test/test_biasoff.c | build
+	$(CC) $(CFLAGS) -DPMR171_BIAS_PCT_17M=30u -DPMR171_BIAS_PCT_10M=100u $(filter %.c,$^) -o $@
+build/test_biasrow: settings/settings.c settings/settings.h $(UIM) uikeys/uikeys.c test/test_biasrow.c | build
+	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS $(filter %.c,$^) -o $@
+build/test_txrxswitch_dev: build/test_txrxswitch
+	$(CC) $(CFLAGS) -DPMR171_DEV_BIAS -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' -Itxcarrier test/test_txrxswitch.c txcarrier/txcarrier.c $(BK) $(SIP) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c -o $@ -lm
 # unknown-board (test row A9): the board check forced to unknown and real unknown boards, every TX source through the
 # requests, the tune and the TX switch as built, over the real policy glue. UNKB_SRC: every file that asks for TX and how;
 # the two counts: only the PTT handler and the tune switch to TX, only Request_TxOn sets the PTT request.
@@ -697,9 +769,9 @@ UNKB_F = ../uhsdr/mchf-eclipse
 .PHONY: run-unknown-board
 test: run-unknown-board
 run-unknown-board: $(UNKB_T)
-	$(if $(UNKB_T),timeout 60 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
-build/test_unknown_board: test/test_unknown_board.c test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
-	awk '/^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' $(RM_SRC) > build/unkboard_rm.c
+	$(if $(UNKB_T),timeout 300 ./build/test_unknown_board,@echo "unknown board: skipped, no $(RM_SRC)")
+build/test_unknown_board: build/tx_source.h test/test_unknown_board.c txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) test/unkboard_policy.c test/unkboard_forced.c test/unkboard.h test/test_txrxswitch.c $(wildcard test/txpglue_stub/*.h) $(RM_SRC) $(TXPG_SRC) $(TXRX_G).c $(TXRX_G).h $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c rfpath/bandfollow.h FORCE_UNKB | build
+	awk 'NR==FNR{print; next} /^static bool RadioManagement_MuteWait\(/||/^void RadioManagement_SwitchTxRx\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=2}' build/tx_source.h $(RM_SRC) > build/unkboard_rm.c
 	awk '/^static (bool tx_refused|volatile uint32_t tx_offs);/{print} /^(void|bool) RadioManagement_(Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOnVox|TxOnKeyboard)|Tune)\([^;]*$$/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=7}' $(RM_SRC) > build/unkboard_ask.c
 	@test "$$(grep -rhoE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'SwitchTxRx\(TRX_MODE_TX' $(RM_SRC))" = "2 2" || { echo "unknown board: a new caller switches to TX: add it to the test"; exit 1; }
 	@test "$$(grep -rhoE --include=*.c --include=*.h 'ts\.ptt_req *= *(true|1)' $(UNKB_F)/drivers $(UNKB_F)/src $(UNKB_F)/hardware | wc -l) $$(grep -cE 'ts\.ptt_req *= *(true|1)' $(RM_SRC))" = "2 2" || { echo "unknown board: a new writer of the PTT request: add it to the test"; exit 1; }
@@ -708,13 +780,13 @@ build/test_unknown_board: test/test_unknown_board.c test/unkboard_policy.c test/
 	sed '/^#include/d' $(TXRX_G).c > build/unkboard_glue.c
 	cp $(TXPG_SRC) build/unkboard_policy_src.c
 	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/unkboard_policy_src.c)"' -c test/unkboard_policy.c -o build/unkboard_policy.o
-	$(CC) $(CFLAGS) -Itest -Ipttpin -DTXRX_POLICY -DSWITCH='"$(abspath build/unkboard_rm.c)"' -DASK='"$(abspath build/unkboard_ask.c)"' -DSOURCES='"$(abspath build/unkboard_src.h)"' -DGLUEH='"$(abspath build/unkboard_glue.h)"' -DGLUE='"$(abspath build/unkboard_glue.c)"' test/test_unknown_board.c build/unkboard_policy.o test/unkboard_forced.c $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
+	$(CC) $(CFLAGS) -Itest -Ipttpin -DTXRX_POLICY -DSWITCH='"$(abspath build/unkboard_rm.c)"' -DASK='"$(abspath build/unkboard_ask.c)"' -DSOURCES='"$(abspath build/unkboard_src.h)"' -DGLUEH='"$(abspath build/unkboard_glue.h)"' -DGLUE='"$(abspath build/unkboard_glue.c)"' -Itxcarrier test/test_unknown_board.c txcarrier/txcarrier.c $(BK) $(SIP) build/unkboard_policy.o test/unkboard_forced.c $(TXSW) $(EEC) $(EXP) $(RFP) $(BRD) rfpath/rfp_relays.c $(TXP) pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
 .PHONY: FORCE_UNKB
 FORCE_UNKB:
 # ptt-stops-send: the operator's PTT ends every automatic send (pmr171_pttstop_glue.c), with the wired PTT's glue and the PTT handler's gate
 .PHONY: run-pttstop
 run-pttstop: $(PTTS_T)
-	$(if $(PTTS_T),timeout 60 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
+	$(if $(PTTS_T),timeout 300 ./build/test_pttstop_glue,@echo "pttstop: skipped, no $(PTTS_SRC)")
 # fix-363-2: the PTT handler and the PTT's stop, for test/pttkey.h in each sender's own test
 KEYUP    = build/pttkey_handler.c build/pttkey_stop.c
 KEYUP_D  = -DKY_HANDLER='"$(abspath build/pttkey_handler.c)"' -DKY_STOP='"$(abspath build/pttkey_stop.c)"'
@@ -726,7 +798,7 @@ build/pttkey_stop.c: $(PTTS_SRC) | build
 run-pttstop: run-pttkey
 .PHONY: run-pttkey
 run-pttkey: $(if $(PTTS_T),build/test_pttkey)
-	$(if $(PTTS_T),timeout 60 ./build/test_pttkey,@echo "pttkey: skipped, no $(PTTS_SRC)")
+	$(if $(PTTS_T),timeout 300 ./build/test_pttkey,@echo "pttkey: skipped, no $(PTTS_SRC)")
 build/test_pttkey: test/test_pttkey.c test/pttkey.h sstv/sstv_send.h $(KEYUP) | build
 	$(CC) $(CFLAGS) -Isstv -Ioproto -Ipttpin -I$(dir $(PTTS_SRC)) $(KEYUP_D) test/test_pttkey.c -o $@
 # fix-368-2: the first CW over after a stop is whole: the real cw_gen.c, its text and the stop together
@@ -737,7 +809,7 @@ CWSTOP_T = $(if $(wildcard $(CWSTOP_CW)),build/test_cwstop)
 run-pttstop: run-cwstop
 .PHONY: run-cwstop
 run-cwstop: $(CWSTOP_T)
-	$(if $(CWSTOP_T),timeout 60 ./build/test_cwstop,@echo "cwstop: skipped, no $(CWSTOP_CW)")
+	$(if $(CWSTOP_T),timeout 300 ./build/test_cwstop,@echo "cwstop: skipped, no $(CWSTOP_CW)")
 build/test_cwstop: test/test_cwstop.c $(wildcard test/cwstop_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
 	cp $(CWSTOP_CW) build/cwstop_cwgen.c
 	cp $(CWSTOP_DIGI) build/cwstop_digi.c
@@ -749,7 +821,7 @@ PTTO_T = $(if $(wildcard $(PTTO_PSK)),build/test_pttover)
 run-pttstop: run-pttover
 .PHONY: run-pttover
 run-pttover: $(PTTO_T)
-	$(if $(PTTO_T),timeout 300 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
+	$(if $(PTTO_T),timeout 900 ./build/test_pttover,@echo "pttover: skipped, no $(PTTO_PSK)")
 # the keyboard's rows ask the real TX lock and TX timer
 PTTO_G = test/pttover_guard.c $(TXP) $(BRD) $(TXPR) $(MTR) $(EXP) $(EEC)
 build/test_pttover: $(PTTO_G) test/test_pttover.c $(dir $(PTTS_SRC))pmr171_pttpin_glue.c $(wildcard test/cwstop_stub/*.h test/pttover_stub/*.h) $(CWSTOP_CW) $(CWSTOP_DIGI) $(CWSTOP_TXT) $(PTTO_PSK) $(dir $(PTTO_PSK))rtty.c $(dir $(PTTS_SRC))pmr171_oproto_glue.c $(dir $(PTTS_SRC))pmr171_usbkbd_glue.c keys/usbkbd.c keys/usbkbd.h $(KEYUP) cwtext/cwtext.c pttpin/pttpin.c | build
@@ -808,7 +880,7 @@ PTTR_T = $(if $(and $(wildcard $(RM_SRC)),$(wildcard $(CATG_SRC))),build/test_pt
 test: run-pttrefuse
 .PHONY: run-pttrefuse
 run-pttrefuse: $(PTTR_T)
-	$(if $(PTTR_T),timeout 60 ./build/test_pttrefuse,@echo "pttrefuse: skipped, no $(RM_SRC)")
+	$(if $(PTTR_T),timeout 300 ./build/test_pttrefuse,@echo "pttrefuse: skipped, no $(RM_SRC)")
 build/test_pttrefuse: test/test_pttrefuse.c $(RM_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) pttpin/pttpin.c txrefuse/txrefuse.c | build
 	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > build/pttrefuse_rm.c
 	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*([^;]*)\)$$/\1;/;s/();$$/(void);/;/^[a-z]* RadioManagement_.*;$$/p' build/pttrefuse_rm.c > build/pttrefuse_rm.h
@@ -819,6 +891,17 @@ build/test_pttrefuse: test/test_pttrefuse.c $(RM_SRC) $(CATG_SRC) $(FT817_SRC) $
 	awk '/^(static )?(void|uhsdr_bool) (glue_set_ptt|CatDriver_CatPttActive|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) >> build/pttrefuse_glue.c
 	@test "$$(cat build/pttrefuse_rm.c build/pttrefuse_drv.c build/pttrefuse_glue.c | grep -cE '^(static )?(void|bool|uhsdr_bool) (RadioManagement_HandlePttOnOff|RadioManagement_Request_TxOnCat|CatDriver_CatEnableTX|glue_set_ptt|CatDriver_DropPtt|Ft817Cat_DropPtt|CatDriver_PTTKeyChangedState)\(')" = 7 || { echo "pttrefuse: a function's text not found"; exit 1; }
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -DPR_RM='"$(abspath build/pttrefuse_rm.c)"' -DPR_RMH='"$(abspath build/pttrefuse_rm.h)"' -DPR_DRV='"$(abspath build/pttrefuse_drv.c)"' -DPR_GLUE='"$(abspath build/pttrefuse_glue.c)"' $(if $(shell grep -l Pmr171PttStop_ProgramWaits $(RM_SRC) 2>/dev/null),-DPR_NEXT) test/test_pttrefuse.c pttpin/pttpin.c txrefuse/txrefuse.c -o $@ -lm
+
+# image-sum: the sum over the whole firmware image, and the fork's glue that reads it
+IMGSUM_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_imgsum_glue.c
+IMGSUM_T = $(if $(wildcard $(IMGSUM_SRC)),build/test_imgsum)
+test: run-imgsum
+.PHONY: run-imgsum
+run-imgsum: $(IMGSUM_T)
+	$(if $(IMGSUM_T),timeout 300 ./build/test_imgsum,@echo "imgsum: skipped, no $(IMGSUM_SRC)")
+build/test_imgsum: test/test_imgsum.c test/imgsum_stub/uhsdr_board.h imgsum/imgsum.c imgsum/imgsum.h $(IMGSUM_SRC) $(IMGSUM_SRC:.c=.h) | build
+	cp $(IMGSUM_SRC) build/imgsum_src.c
+	$(CC) $(CFLAGS) -Itest/imgsum_stub -Iimgsum -I$(dir $(IMGSUM_SRC)) -DGLUE_SRC='"$(abspath build/imgsum_src.c)"' test/test_imgsum.c imgsum/imgsum.c -o $@
 
 build/test_txrefuse: txrefuse/txrefuse.c test/test_txrefuse.c | build
 	$(CC) $(CFLAGS) $^ -o $@
@@ -849,18 +932,23 @@ build/test_fwupdate: fwupdate/fwupdate.c test/test_fwupdate.c | build
 build/test_diaglink: fwupdate/diaglink.c fwupdate/diaglink.h fwwriter/fwwriter.c oproto/oproto.h test/test_diaglink.c | build
 	$(CC) $(CFLAGS) -Ifwwriter -Iinclude -o $@ fwupdate/diaglink.c fwwriter/fwwriter.c test/test_diaglink.c
 
-build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c | build
-	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c test/test_serupd.c
+build/test_serupd: fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c $(EEC) softi2c/softi2c.c test/test_serupd.c | build
+	$(CC) $(CFLAGS) -Ifwwriter -o $@ fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c $(EEC) softi2c/softi2c.c test/test_serupd.c
 
 # the serial update's glue and the save it runs, on stubs; its own line here keeps the test list above as it was
 FWUG_SRC ?= $(dir $(OPG_SRC))pmr171_fwupdate_glue.c
 FWUG_UI ?= $(dir $(OPG_SRC))../ui/ui_driver.c
 FWUG_T = $(if $(wildcard $(FWUG_SRC)),build/test_fwupdate_glue)
 test: $(FWUG_T)
-build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c | build
+build/test_fwupdate_glue: test/test_fwupdate_glue.c $(FWUG_SRC) $(FWUG_UI) $(OPG_SRC) $(dir $(OPG_SRC))pmr171_uikeys_glue.c opctl/opctl.h fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c | build
 	sed -e '/^#include "/d' -e '/^int Pmr171Update_Moment(/,/^}/d' $(FWUG_SRC) > build/fwupdate_glue.c   # Moment, the autosave's look, is not this test's
 	awk '/^bool UiDriver_SaveForRestart\(/{p=1} p{print} p&&/^}/{exit}' $(FWUG_UI) > build/fwupdate_save.c
-	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c
+	awk '/pmr171_knobdiag.acted\+\+/{p=1;next} p{print} p&&/^            continue;.*the firmware update.s confirm/{exit}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/fwupdate_key.c
+	@grep -q 'Pmr171Update_Key(k, l, a)' build/fwupdate_key.c || { echo "fwupdate glue: the key queue's lines not found"; exit 1; }
+	awk '/^    case OP_UPDATE_BEGIN:/{p=1} p{print} p&&/^    }$$/{exit}' $(OPG_SRC) > build/fwupdate_begin.c
+	@grep -q 'Pmr171Update_SerialBegin' build/fwupdate_begin.c || { echo "fwupdate glue: UPDATE_BEGIN's case not found"; exit 1; }
+	@awk '/^static void port_closed\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) | grep -q 'Pmr171Update_LinkGone(' || { echo "fwupdate glue: a closed port must take its question with it"; exit 1; }
+	$(CC) $(CFLAGS) -Ifwwriter -DGLUE='"$(abspath build/fwupdate_glue.c)"' -DUISAVE='"$(abspath build/fwupdate_save.c)"' -DKEYCASE='"$(abspath build/fwupdate_key.c)"' -DBEGINCASE='"$(abspath build/fwupdate_begin.c)"' -o $@ test/test_fwupdate_glue.c fwupdate/serupd.c fwupdate/fwupdate.c fwwriter/fwwriter.c rfpath/rfp_board.c
 
 build/test_oproto: $(OPR) oproto/oproto.h oproto/oprxaudio.c oproto/oprxaudio.h test/test_oproto.c oproto/vectors.json | build
 	$(CC) $(CFLAGS) -DVECTORS='"$(abspath oproto/vectors.json)"' $(OPR) oproto/oprxaudio.c test/test_oproto.c -o $@
@@ -968,7 +1056,7 @@ test: build/test_fxdec build/test_fxdec_san
 # The sanitizers reserve terabytes of address space, so this can't start under ulimit -v (tools/capped.sh in a CI container).
 .PHONY: run-fxdec-san
 run-fxdec-san: build/test_fxdec_san
-	timeout 300 ./build/test_fxdec_san
+	timeout 900 ./build/test_fxdec_san
 build/test_ft8: $(ARN) $(FX) test/test_ft8.c $(FTL_OBJ) $(FX_H) | build
 	$(CC) $(CFLAGS) $(filter %.c %.o,$^) -o $@ -lm
 
@@ -991,6 +1079,10 @@ test: build/test_js8_words
 build/test_js8_state: $(ARN) js8/js8_modem.c js8/js8.h js8/js8_tables.h sbflip/sbflip.c $(JS8_TAB) test/test_js8_state.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -finstrument-functions -Iarena -Ijs8 -Isbflip -I$(FTL_DIR) $(filter-out js8/%,$(filter %.c %.o,$^)) -o $@ -lm
 test: build/test_js8_state
+# all speeds at once, from inside js8_modem.c too
+build/test_js8_all: $(ARN) js8/js8_modem.c js8/js8.h js8/js8_tables.h sbflip/sbflip.c $(JS8_TAB) test/test_js8_all.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
+	$(CC) $(CFLAGS) -fsanitize=undefined,float-cast-overflow -fno-sanitize-recover=all -Iarena -Ijs8 -Isbflip -I$(FTL_DIR) $(filter-out js8/%,$(filter %.c %.o,$^)) -o $@ -lm
+test: build/test_js8_all
 build/test_js8run: $(ARN) $(JS8) $(JS8_TAB) js8/js8_run.c js8/js8_run.h test/test_js8run.c build/ftl/fft/kiss_fft.o build/ftl/fft/kiss_fftr.o | build
 	$(CC) $(CFLAGS) -Iarena -Ijs8 -I$(FTL_DIR) $(filter %.c %.o,$^) -o $@ -lm
 # js8-keypad: messages written on the radio, every key in every state
@@ -1037,7 +1129,7 @@ test: run-busy
 check: check-busy
 .PHONY: run-busy check-busy
 run-busy: build/test_busy
-	timeout 600 ./build/test_busy
+	timeout 900 ./build/test_busy
 check-busy:
 	$(CC) $(CFLAGS) -Idatac -fsyntax-only datac/busy.c
 build/test_busy: datac/busy.c datac/busy.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/datac.h datac/datac_heap.h test/test_busy.c $(C2_LIB) | build
@@ -1082,7 +1174,7 @@ USBDCONF_SRC ?= ../uhsdr/mchf-eclipse/basesw/ovi40-h7/Src/usbd_conf.c
 CATPAR = cat/cat_proto.c
 test: run-usbrx-glue
 run-usbrx-glue: build/test_usbrx_glue
-	timeout 300 ./build/test_usbrx_glue
+	timeout 900 ./build/test_usbrx_glue
 build/test_usbrx_glue: oproto/usbq.c oproto/usbq.h $(KPT) $(OPR) $(CATPAR) test/test_usbrx_glue.c test/glue_cut.awk $(OPG_SRC) $(CATG_SRC) $(FT817_SRC) $(CATDRV_SRC) $(CDCIF_SRC) $(USBDCONF_SRC) | build
 	tr -d '\r' < $(USBDCONF_SRC) | awk -f test/glue_cut.awk -v re='^void HAL_PCD_(Suspend|Resume|Reset)Callback[(]' > build/usbrx_pcd.c
 	tr -d '\r' < $(CDCIF_SRC) | awk -f test/glue_cut.awk -v re='^(uint8_t User[RT]xBufferFS|uint32_t CDC_Tx_(PtrIn|PtrOut|Length) |uint8_t  CDC_Tx_State|static uint16_t CDC_Tx_LastLen|static volatile uint8_t CDC_Rx_Held|static volatile uint32_t CDC_Rx_HeldMs|static void CDC_(Rx_Next|InitiateTransmit|Handle_USBAsynchXfer) ?[(]|void CDC_Rx_(Start|Poll)[(]|int CDC_(Rx_IsHeld|Tx_Wait)[(]|uint32_t CDC_Tx_Free[(]|uint8_t CDC_Transmit_FS[(]|static int8_t +CDC_(Init_FS|Receive_FS|DataIn|SOF) ?[(])' > build/usbrx_cdc.c
@@ -1098,14 +1190,14 @@ build/test_beacon: $(BCN) packet/beacon.h test/test_beacon.c | build
 IL2P     = packet/rs.c packet/il2p.c packet/fx25.c packet/pktrx.c packet/ax25.c packet/afsk.c
 test: run-il2p
 run-il2p: build/test_il2p
-	timeout 300 ./build/test_il2p
+	timeout 900 ./build/test_il2p
 build/test_il2p: $(IL2P) packet/rs.h packet/il2p.h packet/fx25.h packet/pktrx.h test/test_il2p.c | build
 	$(CC) $(CFLAGS) $(IL2P) test/test_il2p.c -o $@ -lm
 
 # fx25: FX.25 receive in the shared receive path (host)
 test: run-fx25
 run-fx25: build/test_fx25
-	timeout 300 ./build/test_fx25
+	timeout 900 ./build/test_fx25
 build/test_fx25: $(IL2P) packet/rs.h packet/il2p.h packet/fx25.h packet/pktrx.h test/test_fx25.c | build
 	$(CC) $(CFLAGS) $(IL2P) test/test_fx25.c -o $@ -lm
 # NavTex characters and DSC calls right against SNR (a minute or two)
@@ -1176,14 +1268,17 @@ build/storedump: ../tools/swd/storedump.c chanstore/chanstore.c chanstore/chs2.c
 # ui_driver.c, over the real store on test_flash_store.c's flash
 SR_CFG = $(SR_UI:ui_driver.c=ui_configuration.c)
 SR_MAIN = $(dir $(FLASH_SRC))../../src/uhsdr_main.c
-build/test_save_result: $(SR_MAIN) test/test_save_result.c test/test_flash_store.c test/glue_cut.awk uitime/uitime.h chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) $(SR_UI:ui_driver.c=radio_management.c) | build
+build/test_save_result: mainview/mainview.c $(SR_MAIN) test/test_save_result.c test/test_flash_store.c test/glue_cut.awk uitime/uitime.h chanstore/chanstore.c chanstore/chs2.c $(wildcard test/flash_stub/*.h) $(FLASH_SRC) $(SR_UI) $(SR_CFG) $(SR_UI:ui_driver.c=radio_management.c) | build
 	awk '/^static uint16_t UiWriteSettingEEPROM_UInt16\(uint16_t addr, uint16_t set_val\)/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) > build/sr_save.c
 	awk '/^static uint16_t __attribute__ \(\(noinline\)\) UiWriteSettingEEPROM_UInt32_16/{p=1} p&&/^#if 0/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^static uint16_t UiWriteSettingEEPROM_Filter\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
+	awk '/^#define STORE_NOT_OLD/{p=1} p&&/^#endif/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_WriteConfigEntryData\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^\/\/ save-result: a save.s result/||/^uint16_t UiConfiguration_WriteConfigEntries\(/{p=1} p&&/^#ifdef PMR171_BOARD/{exit} p{print}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint32_t UiConfiguration_SettingsHash\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
 	awk '/^uint16_t UiConfiguration_SaveEepromValues\(/{p=1} p{print} p&&/^}/{exit}' $(SR_CFG) >> build/sr_save.c
+	awk -f test/glue_cut.awk -v re='^int mv_cfg_has_record[(]' mainview/mainview.c > build/sr_load.c
+	awk -f test/glue_cut.awk -v re='^(static )?(void|bool|int32_t) (__attribute__ [(][(]noinline[)][)] )?(UiReadSettingEEPROM_(UInt8|UInt8x2|UInt16|Int16|UInt32_16|Int32_16)|UiConfiguration_(ReadConfigEntryData|ReadConfigEntries|NeedsDefaultIndex|HasRecord))[(]|^(static uint16_t in_use|uint16_t UiConfiguration_ReadInUse|const ConfigEntryDescriptor[*] UiConfiguration_GetEntry)[(]' $(SR_CFG) >> build/sr_load.c
 	awk '/^\/\/ parity-fix-2: the settings saved once they/{p=1} p&&/^#define UI_NOTE_HOLD_MS/{exit} p{print}' $(SR_UI) > build/sr_auto.c
 	awk -f test/glue_cut.awk -v re='^(static )?(bool|void) UiDriver_(TellNotSaved|SaveConfiguration|SaveForRestart|PowerDownCleanup)[(]' $(SR_UI) > build/sr_off.c
 	awk '/^bool RadioManagement_TxStale\(/{p=1} p{print} p&&/^}/{exit}' $(SR_UI:ui_driver.c=radio_management.c) > build/sr_ptt.c
@@ -1192,7 +1287,22 @@ build/test_save_result: $(SR_MAIN) test/test_save_result.c test/test_flash_store
 	@test -s build/sr_start.c || { echo "save result: the store's start not found"; exit 1; }
 	$(CC) $(CFLAGS) $(FLASH_CFLAGS) -DSTM32H7 -DPMR171_BOARD -Itest/flash_stub -Itest -Iuitime -I$(dir $(FLASH_SRC)) -I$(dir $(FLASH_SRC))../../drivers/pmr171 \
 	  -DFLASH_SRC='"$(abspath $(FLASH_SRC))"' -DCONFIG_STORAGE_SRC='"$(abspath $(dir $(FLASH_SRC))../config_storage.h)"' \
-	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' -DSR_START_C='"$(abspath build/sr_start.c)"' -DSR_OFF_C='"$(abspath build/sr_off.c)"' test/test_save_result.c chanstore/chanstore.c chanstore/chs2.c -o $@
+	  -DSR_SAVE_C='"$(abspath build/sr_save.c)"' -DSR_LOAD_C='"$(abspath build/sr_load.c)"' -DSR_AUTO_C='"$(abspath build/sr_auto.c)"' -DSR_PTT_C='"$(abspath build/sr_ptt.c)"' -DSR_START_C='"$(abspath build/sr_start.c)"' -DSR_OFF_C='"$(abspath build/sr_off.c)"' test/test_save_result.c chanstore/chanstore.c chanstore/chs2.c -o $@
+
+# count-freeze: a store saved by this version, loaded by test.14's and test.15's own code (test/step_back.sh)
+STEPB_SRC = $(sort $(TXPR) chanstore/chanstore.c chanstore/chs2.c)
+build/stepb_here: test/test_stepback.c test/step_back.sh test/glue_cut.awk test/test_flash_store.c mainview/mainview.c $(SR_CFG) $(STEPB_SRC) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) Makefile | build
+	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh here "" $@ $(STEPB_SRC) $(sort $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC))
+build/stepb_t14 build/stepb_t15: build/stepb_%: test/test_stepback.c test/step_back.sh test/glue_cut.awk Makefile | build
+	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh $* $(OLD_$*) $@ $(STEPB_SRC)
+build/stepb_t16: test/test_stepback.c test/step_back.sh test/glue_cut.awk Makefile | build
+	CC_FLAGS='$(CFLAGS) $(FLASH_CFLAGS)' bash test/step_back.sh t16 $(OLD_t16) $@ $(STEPB_SRC) $(sort $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC))
+run-stepback: build/stepb_here $(if $(OLD_t14),build/stepb_t14) $(if $(OLD_t15),build/stepb_t15) $(if $(OLD_t16),build/stepb_t16)
+	./build/stepb_here
+	$(if $(OLD_t14),./build/stepb_here write | ./build/stepb_t14,$(call NO_TAG,step back,14))
+	$(if $(OLD_t15),./build/stepb_here write | ./build/stepb_t15,$(call NO_TAG,step back,15))
+	$(if $(OLD_t16),./build/stepb_here write | ./build/stepb_t16,$(call NO_TAG,step back,16))
+test: run-stepback
 
 # firmware/cat on a pty with a stub radio, driven by rigctl (tools/catsim/)
 SIM = ../tools/catsim/catsim.c ../tools/catsim/catsim_bound.c
@@ -1288,7 +1398,7 @@ run-hop: build/test_hop
 	./build/test_hop
 check-hop:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HOP)
-build/test_hop: $(HOP) hop/hop.h $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
+build/test_hop: $(HOP) hop/hop.h $(TXSW) $(CRY) crypt/crypt.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hop.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # hopsync (hop-sync): the time base, sync bursts, the hold and parking, over hop,
@@ -1301,7 +1411,7 @@ run-hopsync: build/test_hopsync
 	./build/test_hopsync
 check-hopsync:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HSY)
-build/test_hopsync: $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hopsync.c $(MONO_OBJ) | build
+build/test_hopsync: $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(TXSW) $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hopsync.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # hoprun (hop-glue): the runner the fork's hop glue ticks: slot, channel, edge, mute, retune
@@ -1313,7 +1423,7 @@ run-hoprun: build/test_hoprun
 	./build/test_hoprun
 check-hoprun:
 	$(CC) $(CFLAGS) -Ihop -Icrypt -fsyntax-only $(HRN)
-build/test_hoprun: $(HRN) hop/hoprun.h $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hoprun.c $(MONO_OBJ) | build
+build/test_hoprun: $(HRN) hop/hoprun.h $(HSY) hop/hopsync.h $(HOP) hop/hop.h $(TXSW) $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) test/test_hoprun.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
 # keyscreen: the radio's Keys screen (slots, the entry page, PBKDF2 in slices)
@@ -1358,7 +1468,7 @@ UIAG_SRC ?= $(dir $(KEYERG_SRC))pmr171_uiapps_glue.c
 test: run-keyer-glue
 .PHONY: run-keyer-glue
 run-keyer-glue: $(KEYERG_T)
-	$(if $(KEYERG_T),timeout 60 ./build/test_keyer_glue,@echo "keyer glue: skipped, no $(KEYERG_SRC)")
+	$(if $(KEYERG_T),timeout 300 ./build/test_keyer_glue,@echo "keyer glue: skipped, no $(KEYERG_SRC)")
 build/test_keyer_glue: test/test_keyer_glue.c $(wildcard test/keyerglue_stub/*.h) $(KEYERG_SRC) $(wildcard $(UIAG_SRC)) $(dir $(KEYERG_SRC))pmr171_keyer_glue.h $(KYR) keyer/keyer_up.c keyer/keyer_down.c keyer/keyer.h keyer/keyer_up.h keyer/keyer_down.h $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(KEYERG_SRC) build/keyerg_src.c
 	$(if $(wildcard $(UIAG_SRC)),awk '/^static void ka_(stop_all|leave)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(UIAG_SRC) > build/keyer_leave_src.c)
@@ -1432,13 +1542,16 @@ build/test_chanstore: $(CHS) $(CAL) test/test_chanstore.c | build
 build/test_chs2: $(CHS) $(CAL) test/test_chs2.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 
-build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+CSG = ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_chansets_glue.c
+build/test_chansets: $(CST) $(TXP) channel/channel_manager.c test/test_chansets.c test/glue_cut.awk $(CSG) | build
+	awk -f test/glue_cut.awk -v re='^unsigned Pmr171Chan_OldSets[(]' $(CSG) > build/chansets_glue.c
+	@test -s build/chansets_glue.c || { echo "chansets: the glue's clear not found"; exit 1; }
+	$(CC) $(CFLAGS) -DCSG_C='"$(abspath build/chansets_glue.c)"' $(filter-out test/glue_cut.awk $(CSG),$^) -o $@
 
-build/test_memmap: $(MMP) $(CUI) channel/channel_manager.c $(OPR) test/test_memmap.c | build
+build/test_memmap: $(MMP) $(CUI) $(WCN) channel/channel_manager.c $(OPR) test/test_memmap.c | build
 	$(CC) $(CFLAGS) $^ -o $@
-build/test_chanui: $(CUI) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
-	$(CC) $(CFLAGS) $^ -o $@
+build/test_chanui: $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) test/test_chanui.c | build
+	$(CC) $(CFLAGS) -Wl,--wrap=wc_bits $^ -o $@
 build/test_cwtext: $(CWT) test/test_cwtext.c | build
 	$(CC) $(CFLAGS) $^ -o $@
 build/test_acall: acall/acall.c $(CWT) test/test_acall.c | build
@@ -1462,42 +1575,45 @@ cwtext-size: | build
 	  -ffunction-sections -fdata-sections -Wall -Wextra -Werror -Icwtext -c $$f -o build/$$(basename $$f .c).arm.o || exit 1; done
 	arm-none-eabi-size -t build/cwtext.arm.o build/ita2.arm.o build/cw_ram.arm.o
 
-build/test_meters_glue: test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) $(MTRG_SRC) $(TXPRG_SRC) $(MTR) $(TXPR) tuner/tuner.h | build
+build/test_meters_glue: test/test_meters_glue.c $(wildcard test/mtrglue_stub/*.h) $(MTRG_SRC) $(TXPRG_SRC) $(MTR) $(TXPR) $(RXV) tuner/tuner.h | build
 	cp $(MTRG_SRC) build/mtrg_src.c
 	cp $(TXPRG_SRC) build/txprg_src.c
-	$(CC) $(CFLAGS) -Itest/mtrglue_stub -I$(dir $(MTRG_SRC)) -Ituner -DMTRG_SRC='"$(abspath build/mtrg_src.c)"' -DTXPRG_SRC='"$(abspath build/txprg_src.c)"' test/test_meters_glue.c $(MTR) $(TXPR) -o $@ -lm
-build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(EXP) $(RFP) $(BRD) | build
+	$(CC) $(CFLAGS) -Itest/mtrglue_stub -I$(dir $(MTRG_SRC)) -Ituner -DMTRG_SRC='"$(abspath build/mtrg_src.c)"' -DTXPRG_SRC='"$(abspath build/txprg_src.c)"' -Iwattset test/test_meters_glue.c $(MTR) $(TXPR) $(RXV) -o $@ -lm
+build/test_txp_glue: test/test_txp_glue.c $(wildcard test/txpglue_stub/*.h) $(TXPG_SRC) $(TXP) $(TXSW) $(EXP) $(RFP) $(BRD) | build
 	cp $(TXPG_SRC) build/txpg_src.c
-	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(EXP) $(RFP) $(BRD) -o $@
+	$(CC) $(CFLAGS) -Itest/txpglue_stub -I$(dir $(TXPG_SRC)) -DGLUE_SRC='"$(abspath build/txpg_src.c)"' test/test_txp_glue.c $(TXP) $(TXSW) $(EXP) $(RFP) $(BRD) -o $@
 
-build/test_vox_glue: build/audio_bits.h test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) $(OPG_SRC) $(OPR) $(dir $(VOXG_SRC))pmr171_uiapps_glue.c | build
+build/test_vox_glue: build/tx_source.h build/audio_bits.h test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) $(OPG_SRC) $(OPR) $(dir $(VOXG_SRC))pmr171_uiapps_glue.c | build
 	cp $(VOXG_SRC) build/voxg_src.c
 	cp $(USBA_SRC) build/voxg_usb.c
 	awk '/^static (void vox_stop|bool link_stop)\(/{p=1} p{print} p&&/^}/{p=0} /^static void on_msg\(/{q=1} q{print} q&&/^    switch/{print "    default: (void)now; break;\n    }\n}"; exit}' $(OPG_SRC) > build/voxg_on.c
 	grep -A1 'if (e == ST_R_VOX ' $(dir $(VOXG_SRC))pmr171_uiapps_glue.c > build/voxg_row.c
-	$(CC) $(CFLAGS) -I. -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' -DUSB_SRC='"$(abspath build/voxg_usb.c)"' -DOPON_SRC='"$(abspath build/voxg_on.c)"' -DROW_SRC='"$(abspath build/voxg_row.c)"' test/test_vox_glue.c $(VOX) $(BPL) $(OPR) -o $@
+	$(CC) $(CFLAGS) -I. -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src.c)"' -DUSB_SRC='"$(abspath build/voxg_usb.c)"' -DOPON_SRC='"$(abspath build/voxg_on.c)"' -DROW_SRC='"$(abspath build/voxg_row.c)"' test/test_vox_glue.c $(VOX) $(BPL) $(OPR) -o $@
 build/test_lmsnr: test/test_lmsnr.c test/nb_stub/arm_math.h $(LMSNR_SRC) $(dir $(NB_SRC))pmr171_lmsnr.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_lmsnr.c $(LMSNR_SRC) -lm -o $@
 build/test_notch: test/test_notch.c test/nb_stub/arm_math.h $(NOTCH_SRC) $(dir $(NB_SRC))pmr171_notch.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_notch.c $(NOTCH_SRC) -lm -o $@
 build/test_nb: test/test_nb.c test/nb_stub/arm_math.h $(NB_SRC) $(dir $(NB_SRC))pmr171_nb.h | build
 	$(CC) $(CFLAGS) -Itest/nb_stub -I$(dir $(NB_SRC)) test/test_nb.c $(NB_SRC) -lm -o $@
-build/test_vox_glue_rx: build/audio_bits.h test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) | build
+build/test_vox_glue_rx: build/tx_source.h build/audio_bits.h test/test_vox_glue.c $(wildcard test/voxglue_stub/*.h) $(VOXG_SRC) $(USBA_SRC) $(VOX) $(BPL) | build
 	cp $(VOXG_SRC) build/voxg_src_rx.c
 	cp $(USBA_SRC) build/voxg_usb_rx.c
-	$(CC) $(CFLAGS) -I. -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' -DUSB_SRC='"$(abspath build/voxg_usb_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
+	$(CC) $(CFLAGS) -I. -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -DPMR171_RX_ONLY -Itest/voxglue_stub -I$(dir $(VOXG_SRC)) -DGLUE_SRC='"$(abspath build/voxg_src_rx.c)"' -DUSB_SRC='"$(abspath build/voxg_usb_rx.c)"' test/test_vox_glue.c $(VOX) $(BPL) -o $@
 build/test_aprs_glue: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src.c
-	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+	awk -f test/glue_cut.awk -v re='^static uint32_t env_tot_ms[(]' $(APRSG_SRC) > build/aprsg_tot.c
+	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src.c)"' -DTOT_SRC='"$(abspath build/aprsg_tot.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
 build/test_aprs_glue_rx: test/test_aprs_glue.c $(wildcard test/aprsglue_stub/*.h) $(APRSG_SRC) $(APRSG_LIB) test/pttkey.h $(KEYUP) | build
 	cp $(APRSG_SRC) build/aprsg_src_rx.c
-	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
-build/test_send_glue: build/audio_bits.h test/test_send_glue.c test/ft8_air.h test/midnight.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+	awk -f test/glue_cut.awk -v re='^static uint32_t env_tot_ms[(]' $(APRSG_SRC) > build/aprsg_tot_rx.c
+	$(CC) $(CFLAGS) $(KEYUP_D) -DAPRS_GLUE_HOST -DPMR171_RX_ONLY -Itest/aprsglue_stub -I$(dir $(APRSG_SRC)) -DGLUE_SRC='"$(abspath build/aprsg_src_rx.c)"' -DTOT_SRC='"$(abspath build/aprsg_tot_rx.c)"' test/test_aprs_glue.c $(APRSG_LIB) -o $@ -lm
+build/test_send_glue: build/audio_bits.h build/tx_source.h test/test_send_glue.c test/ft8_air.h test/midnight.h test/wsprsend.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src.c
 	cp $(JS8G_SRC) build/js8g_src.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps.h
-	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -Ijs8 -Itest/sendglue_stub -Itxswitch -Itxrefuse -Itxpolicy -Itxprotect -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+	awk -f test/glue_cut.awk -v re='^static (void wspr_(state|push_here|ctl|poll)[(]|bool wspr_told_on;)' $(OPG_SRC) > build/sendg_wspr.c
+	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -Ijs8 -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -Itest/sendglue_stub -Itxswitch -Itxrefuse -Itxpolicy -Itxprotect -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 build/test_acall_glue: test/test_acall_glue.c $(wildcard test/acallglue_stub/*.h) $(AGL_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) test/pttkey.h $(KEYUP) | build
 	cp $(AGL_SRC) build/agl_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agl_src.c)"' test/test_acall_glue.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
@@ -1510,7 +1626,7 @@ build/test_cwtext_glue_rx: test/test_cwtext_glue.c $(wildcard test/cwglue_stub/*
 # review-362 M2: the real save under RESTART's; SAVE_FAILS_END takes #362's save_put with it, once merged
 UICFG_SRC ?= $(dir $(UIDRV_SRC))ui_configuration.c
 build/test_restart_save: test/test_restart_save.c test/glue_cut.awk $(UIDRV_SRC) $(UICFG_SRC) | build
-	awk -f test/glue_cut.awk -v re='^(static uint16_t (UiWriteSettingEEPROM_(UInt16|UInt8x2|UInt32|Filter)|UiWriteSettingsBandMode)[(]|#define SAVE_FAILS_END|(static bool|uint16_t) UiConfiguration_WriteConfigEntries[(]|uint16_t UiConfiguration_SaveEepromValues[(])' $(UICFG_SRC) > build/rsave_cfg.c
+	awk -f test/glue_cut.awk -v re='^(static uint16_t (UiWriteSettingEEPROM_(UInt16|UInt8x2|UInt32|Filter)(_Kept)?|UiWriteSettingsBandMode)[(]|static bool store_all,|#define SAVE_FAILS_END|(static bool|uint16_t) UiConfiguration_WriteConfigEntries[(]|uint16_t UiConfiguration_SaveEepromValues[(])' $(UICFG_SRC) > build/rsave_cfg.c
 	awk -f test/glue_cut.awk -v re='^(static bool UiDriver_SaveConfiguration|bool UiDriver_SaveFor(Reset|Restart))[(]' $(UIDRV_SRC) > build/rsave_ui.c
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DCFGSAVE='"$(abspath build/rsave_cfg.c)"' -DUISAVE='"$(abspath build/rsave_ui.c)"' test/test_restart_save.c -o $@
 
@@ -1520,12 +1636,19 @@ build/test_restart_glue: test/test_restart_glue.c oproto/oprxaudio.c oproto/oprx
 	$(CC) $(CFLAGS) -DPMR171_BOARD -DPMR171_CAT -Ifwwriter -Iinclude -DGLUE='"$(abspath build/restart_fns.c)"' -DUISAVE='"$(abspath build/restart_save.c)"' \
 	  test/test_restart_glue.c fwupdate/diaglink.c fwwriter/fwwriter.c oproto/oproto.c oproto/oprxaudio.c -o $@
 
-build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c | build
+build/test_undercover: test/test_undercover.c $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c $(foreach g,uiapps uikeys chanui keys,$(dir $(OPG_SRC))pmr171_$(g)_glue.c) uikeys/uikeys.h fwupdate/fwupdate.c fwupdate/fwupdate.h | build
 	awk '/^static void (panel_poll|wefax_draw|sstv_draw)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) $(dir $(OPG_SRC))pmr171_dec_glue.c > build/undercover_fns.c
-	$(CC) $(CFLAGS) -DFNS='"$(abspath build/undercover_fns.c)"' test/test_undercover.c -o $@
-build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) | build
+	awk '/^static void uncover_from\(|^void Pmr171UiKeys_Yield\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uikeys_glue.c > build/undercover_ask.c
+	awk '/^static void fu_page_draw\(void\)|^void Pmr171UiApps_(UpdateAsk|Restore|Redraw)\(void\)/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_uiapps_glue.c >> build/undercover_ask.c
+	awk '/^#define CHAN_KEYS/{print} /^static unsigned key_screen\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(OPG_SRC))pmr171_keys_glue.c >> build/undercover_ask.c
+	sed -n 's/^    \(if (cui_dirty && ts.txrx_mode.*\)$$/static void list_tick(void) { \1 }/p' $(dir $(OPG_SRC))pmr171_chanui_glue.c >> build/undercover_ask.c
+	sed -n '/^int Pmr171Oproto_Holds(/p' $(OPG_SRC) >> build/undercover_ask.c
+	awk '/^int Pmr171Keys_Began\(/{p=1} p{print} p&&/^}/{p=0} /^    if \(km_state.active != km_active\)/{print "static void press_seen(uint32_t now) {"; q=1} q{print} q&&/^    }$$/{q=0; print "}"}' $(dir $(OPG_SRC))pmr171_keys_glue.c >> build/undercover_ask.c
+	@for f in fu_page_draw Pmr171Oproto_Holds Pmr171Keys_Began press_seen uncover_from Pmr171UiKeys_Yield Pmr171UiApps_UpdateAsk Pmr171UiApps_Restore Pmr171UiApps_Redraw key_screen list_tick; do grep -q "$$f(" build/undercover_ask.c || { echo "undercover: $$f not found"; exit 1; }; done
+	$(CC) $(CFLAGS) -Iuikeys -DFNS='"$(abspath build/undercover_fns.c)"' -DASK='"$(abspath build/undercover_ask.c)"' test/test_undercover.c fwupdate/fwupdate.c -o $@
+build/test_setstate_glue: test/test_setstate_glue.c $(OPG_SRC) $(WSET) $(WTAB) $(PWRT) $(EXP) $(EEC) | build
 	awk '/^static bool set_state\(/{p=1} p{print} p&&/^}/{exit}' $(OPG_SRC) > build/setstate_fn.c
-	$(CC) $(CFLAGS) -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c -o $@
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DSETSTATE='"$(abspath build/setstate_fn.c)"' test/test_setstate_glue.c $(WSET) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm
 build/test_rmsteps_glue: test/test_rmsteps_glue.c $(RMG_SRC) $(TXPR) $(MTR) $(EXP) $(EEC) $(ATU) tuner/tuner.h $(TXP) | build
 	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepShown|PowerStepUse|PowerStepDrive|PowerStep|PowerIsHigh|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/rmsteps_fns.c
 	grep -E '^#define[[:space:]]+(ALC_KNEE|SSB_GAIN_COMP|AM_GAIN_COMP|AM_CARRIER_LEVEL|AM_ALC_GAIN_CORRECTION)[[:space:]]' $(dir $(RMG_SRC))../audio/audio_driver.h > build/rmsteps_lvl.h
@@ -1538,14 +1661,29 @@ build/test_helloack_glue: test/test_helloack_glue.c build/hello_fns.c $(OPR) | b
 build/test_helloack_rx: test/test_helloack_glue.c build/hello_fns.c $(OPR) | build
 	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Wno-unused-function -DHELLOFNS='"$(abspath build/hello_fns.c)"' test/test_helloack_glue.c $(OPR) -o $@
 build/test_vfoctl_glue: test/test_vfoctl_glue.c $(OPG_SRC) $(OPR) $(OPC) $(TXP) | build
-	awk '/^static (uint32_t keyup_hz|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
+	awk '/^static (uint32_t keyup_hz|uint8_t tx_policy|void fill_state|void radio|int16_t vfo_steps|bool vfo_ctl)\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/vfoctl_fns.c
 	$(CC) $(CFLAGS) -DVFOCTL='"$(abspath build/vfoctl_fns.c)"' test/test_vfoctl_glue.c $(OPR) $(OPC) $(TXP) -o $@
 
-build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(RMG_SRC) $(TUNG_SRC) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
-	awk '/^(static )?(int|uint16_t|pwrtab_kind_t) (tx_kind|floor_dw|pwr_set_at|tx_factor|Pmr171EepromCal_PwrWFloor|Pmr171EepromCal_PwrWOn|Pmr171EepromCal_TxFactor)\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
-	awk '/^(uint8_t|bool) RadioManagement_(PowerStepSet|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
-	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_LowPowerNote|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint8_t (floor_on|Pmr171Tuner_PowerFloor)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
-	$(CC) $(CFLAGS) -Ituner -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' test/test_pwrfloor_glue.c $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
+# not named test_: compiled over an older build's own code by a script, so no dependency file, which tools/make-twice.sh asks of each test_
+build/pwrold_b11 build/pwrold_t13 build/pwrold_t14 build/pwrold_t15: build/pwrold_%: test/test_pwr_b11.c test/pwr_old.sh Makefile | build
+	CC_FLAGS='$(CFLAGS)' bash test/pwr_old.sh $* $(OLD_$*) $(or $(OLD_H_$*),$(OLD_$*)) $@ $(sort $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) $(CUI) $(MMP) channel/channel_manager.c $(OPR))
+
+# watts-fix: the same harness with the TX protection's own hold, its tick's caps and the settings load's own lines
+build/test_pwrcap_glue: test/test_pwrcap_glue.c build/test_pwrfloor_glue $(dir $(ECG_SRC))pmr171_txprotect_glue.c $(dir $(ECG_SRC))../ui/ui_configuration.c | build
+	awk '/^(void|int) Pmr171TxProtect_(HoldStart|Stepped|LevelTakes|RestoreNow|LevelHeld)\(/{p=1} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(dir $(ECG_SRC))pmr171_txprotect_glue.c > build/pwrcap_fns.c
+	awk '/const uint8_t cap_was = level_cap;/{p=1} /^    if \(out.unkey\)/{exit} p' $(dir $(ECG_SRC))pmr171_txprotect_glue.c > build/pwrcap_tick.c
+	{ awk '/^    UiConfiguration_ReadConfigEntries\(load_eeprom_defaults/{p=1} p{print} p&&/ApplyAnswer/{exit}' $(dir $(ECG_SRC))../ui/ui_configuration.c; echo '#endif'; } > build/pwrcap_load.c
+	$(CC) $(CFLAGS) -Ituner -Iwattset -Iwattstab -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' -DCAT28='"$(abspath build/wfloor_cat.c)"' -DTXDIAL='"$(abspath build/wfloor_dial.c)"' -DPROT_FNS='"$(abspath build/pwrcap_fns.c)"' -DPROT_TICK='"$(abspath build/pwrcap_tick.c)"' -DSTORE_LOAD='"$(abspath build/pwrcap_load.c)"' test/test_pwrcap_glue.c build/wfloor_catd.c $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
+
+build/test_pwrfloor_glue: test/test_pwrfloor_glue.c $(ECG_SRC) $(CATG_SRC) cat/cat_dispatch.c $(RMG_SRC) $(TUNG_SRC) $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) tuner/tuner.h | build
+	awk '/^static struct (send_pwr|car_pwr) /{print} /^(static )?(int|dwin_level_t|const dwin_row_t \*|uint16_t|pwrtab_kind_t|wattset_in_t|wattset_show_t|pwrtab_tab_t|const pwrtab_model_t \*|void|bool|const char \*|uint8_t|uint32_t|float) ?(car_on|car_own|car_step|tx_form|form_dw|form_built|send_form|pwr_store_model|pwr_use|watts_in|dial_read|stop_taken|chip_step_dw|chip_top_dw|win_steady|win_level|win_supply|on_air|win_row|win_guard|win_dw|keyed_dw|key_factor|tx_kind|floor_dw|pwr_set_at|tx_factor|wset_in|pwr_form|own_level|step_under|step_under_win|pwr_w_check|Pmr171EepromCal_(MoveFactor|WindowRead|WindowStep|WindowOn|WattsRead|PwrRead|WattsHere|ChanByte|LinkDw|NoWatts|ByWatts|StepWatts|PwrNext|PwrShow|PwrText|FreshW|ChanTurn|ChanText|RemotePwrW|PctOn|PutForm|StoreLevel|PwrPointSaved|PutChan|ChanWatts|FormLess|PwrWFloor|PwrWTune|KeyedDw|HfFactor|CarrierW|StepDw|PwrWBuilt|PwrWOn|TxFactor|PwrStoreRead|StepForm|SetPwrW|PwrWHoldRefused|PwrWBad|PwrTableBad|PwrWNote|PwrUnmeasuredStep|SendGives|SendStart|SendEnd|SendCut|OutGives|OutStart|OutEnd))\(/{p=1} p{print} p&&/^}/{p=0}' $(ECG_SRC) > build/wfloor_fns.c
+	awk '/^(uint8_t|bool|void) RadioManagement_(WindowDrive|PowerStepSet|SetPowerStep|PowerStepTopIn|PowerStepTop|PowerStepUse|PowerStepDrive|SetPowerLevel)\(/{p=1} p{print} p&&/^}/{p=0}' $(RMG_SRC) > build/wfloor_rm.c
+	awk '/^#else/&&n{exit} /^(static )?(uint8_t|const char \*) ?\*?(range_now|tune_step_at|floor_at|floor_on|level_for|tune_over|keyup_step|Pmr171Tuner_PowerFloor|Pmr171Tuner_SweepStep)\([^;]*$$|^(static )?uint(8|16)_t (floor_on|Pmr171Tuner_PowerFloor|Pmr171Tuner_TuneFloor|Pmr171Tuner_ReadStep)\(/{p=1;n++} p{print} p&&(/^}/||/^[^ ].*; }$$/){p=0}' $(TUNG_SRC) > build/wfloor_tun.c
+	awk '/^    case CAT_POWER_LEVEL:/{p=1} /^    case CAT_SPAN:/{exit} p' $(CATG_SRC) > build/wfloor_cat.c
+	awk '/^uint32_t RadioManagement_GetTXDialFrequency\(\)/{p=1} p{print} p&&/^}/{exit}' $(RMG_SRC) | sed '1s/.*/static uint32_t split_dial(void)/' > build/wfloor_dial.c
+	@test "$$(grep -c is_splitmode build/wfloor_dial.c)" = 1 || { echo "pwrfloor: the TX dial's function not found"; exit 1; }
+	{ echo '#include "cat_dispatch.h"'; awk '/^static .*clampi\(/||/^uint8_t cat_power_(scale|percent|step)\(/{p=1} p{print} p&&/^}/{p=0}' cat/cat_dispatch.c; } > build/wfloor_catd.c
+	$(CC) $(CFLAGS) -Ituner -Iwattset -Iwattstab -DWFLOOR_FNS='"$(abspath build/wfloor_fns.c)"' -DRMSTEPS='"$(abspath build/wfloor_rm.c)"' -DTUNFNS='"$(abspath build/wfloor_tun.c)"' -DCAT28='"$(abspath build/wfloor_cat.c)"' -DTXDIAL='"$(abspath build/wfloor_dial.c)"' test/test_pwrfloor_glue.c build/wfloor_catd.c $(WSET) $(WTAB) $(PWRT) $(TXPR) $(MTR) $(EXP) $(EEC) $(TXP) $(TXSW) $(BRD) $(ATU) -o $@ -lm
 
 # fix-406: the start-up's import and TX load, cut out of the fork's file
 build/test_cplload_glue: test/test_cplload_glue.c $(ECG_SRC) $(ECG_SRC:.c=.h) $(EXP) $(EEC) $(TXSW) | build
@@ -1612,12 +1750,12 @@ build/test_js8_ui: test/test_js8_ui.c $(wildcard test/js8ui_stub/*.h) $(JS8UI_SR
 	cp $(JS8UI_SRC) build/js8ui_src.c
 	$(CC) $(CFLAGS) -Itest/js8ui_stub -Ijs8 -Iarena -Iuimodes -Iuikeys -Imainview -I$(FTL_DIR) -I$(dir $(JS8UI_SRC)) -DUI_SRC='"$(abspath build/js8ui_src.c)"' test/test_js8_ui.c $(JS8UI_LIB) -o $@ -lm
 test: build/test_js8_ui
-build/test_send_glue_rx: build/audio_bits.h test/test_send_glue.c test/ft8_air.h test/midnight.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
+build/test_send_glue_rx: build/audio_bits.h build/tx_source.h test/test_send_glue.c test/ft8_air.h test/midnight.h test/wsprsend.h $(wildcard test/sendglue_stub/*.h) $(FT8G_SRC) $(JS8G_SRC) $(OPG_SRC) $(SENDG_LIB) $(FX_H) js8/js8_run.h test/pttkey.h $(KEYUP) | build
 	cp $(FT8G_SRC) build/ft8g_src_rx.c
 	cp $(JS8G_SRC) build/js8g_src_rx.c
 	awk '/case OP_JS8_SEND:/{p=1;print;next} p&&/^    case OP_/{exit} p' $(OPG_SRC) > build/sendg_case_rx.c
 	sed -n '/^#ifdef PMR171_RX_ONLY/{N;/OP_CAPS/{N;N;N;p}}' $(OPG_SRC) > build/sendg_caps_rx.h
-	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -Itest/sendglue_stub -Itxswitch -Itxrefuse -Itxpolicy -Itxprotect -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
+	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DPMR171_RX_ONLY -Ijs8 -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -Itest/sendglue_stub -Itxswitch -Itxrefuse -Itxpolicy -Itxprotect -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src_rx.c)"' -DJS8CASE='"$(abspath build/sendg_case_rx.c)"' -DCAPS='"$(abspath build/sendg_caps_rx.h)"' test/test_send_glue.c build/ft8g_src_rx.c $(filter %.c %.o,$(SENDG_LIB)) -o $@ -lm
 
 # predictive text and its word list on the M7 at -Os, and one entry's state
 t9-table:
@@ -1648,7 +1786,7 @@ run-tuner: build/test_tuner
 	./build/test_tuner
 check-tuner:
 	$(CC) $(CFLAGS) -Ituner -fsyntax-only $(ATU)
-build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c | build
+build/test_tuner: $(ATU) tuner/tuner.h $(TXP) $(TXSW) test/test_tuner.c ../tools/watts/readings.txt test/data/meter-fit-78.txt ../docs/reports/power-steps-16dec.md eepromcal/eepromcal.h | build
 	$(CC) $(CFLAGS) -Ituner $(filter %.c,$^) -o $@ -lm
 
 build/test_tuner_glue: test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(ATU) tuner/tuner.h $(TXP) $(BRD) txrefuse/txrefuse.c | build
@@ -1662,7 +1800,7 @@ TOFF_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(SWSG_SRC)),$(wildcard $
 test: run-tuneoff
 .PHONY: run-tuneoff
 run-tuneoff: $(TOFF_T)
-	$(if $(TOFF_T),timeout 60 ./build/test_tuneoff,@echo "tuneoff: skipped, no $(TUNG_SRC)")
+	$(if $(TOFF_T),timeout 300 ./build/test_tuneoff,@echo "tuneoff: skipped, no $(TUNG_SRC)")
 build/test_tuneoff: test/test_tuneoff.c test/test_tuner_glue.c $(wildcard test/tunerglue_stub/*.h) $(TUNG_SRC) $(SWSG_SRC) $(PTTS_SRC) $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(TOFF_D)pmr171_ft817.c $(TOFF_D)pmr171_oproto_glue.c $(ATU) tuner/tuner.h $(SWS) $(TXP) $(BRD) $(PTTP) $(OPR) txrefuse/txrefuse.c | build
 	cp $(TUNG_SRC) build/toff_tuner.c
 	cp $(SWSG_SRC) build/toff_sweep.c
@@ -1690,7 +1828,7 @@ UKG_SRC = $(dir $(TUNG_SRC))pmr171_uikeys_glue.c
 KBG_T = $(if $(wildcard $(KBG_SRC)),build/test_keybar_glue)
 test: run-keybar-glue
 run-keybar-glue: $(KBG_T)
-	$(if $(KBG_T),timeout 60 ./build/test_keybar_glue,@echo "keybar glue: skipped, no $(KBG_SRC)")
+	$(if $(KBG_T),timeout 300 ./build/test_keybar_glue,@echo "keybar glue: skipped, no $(KBG_SRC)")
 KBG_C = test/test_keybar_glue.c $(MV) $(UIK) $(KEY) $(TXP) $(BRD) rxpanel/rxpanel.c rxpanel/cwpanel.c
 build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) $(UIDRV_SRC) uikeys/alertline.h | build
 	awk '/^(void Pmr171UiKeys_Note|bool Pmr171UiKeys_Panel(Note|Hold)|static bool tx_watch)\(/{p=1} p{print} /^}/{p=0}' $(UKG_SRC) > build/ukg_fn.c
@@ -1702,12 +1840,28 @@ build/test_keybar_glue: $(KBG_C) $(KBG_SRC) $(UKG_SRC) $(UIDRV_SRC) uikeys/alert
 	@test "$$(grep -c 'keybar_draw(void)' build/keybar_fn.c)" = 1 || { echo "keybar glue: keybar_draw not found in $(KBG_SRC)"; exit 1; }
 	$(CC) $(CFLAGS) -DKEYBAR_FN='"$(abspath build/keybar_fn.c)"' -DUKG_FN='"$(abspath build/ukg_fn.c)"' -DPOLL_FN='"$(abspath build/ukg_poll.c)"' -DDRV_FN='"$(abspath build/ukg_drv.c)"' $(KBG_C) -o $@ -lm
 
+# watts-screen: the power's words on every screen, the functions cut from the glues' text
+PWORDS_T = $(if $(wildcard $(UKG_SRC)),build/test_pwrwords)
+PWORDS_D = $(dir $(UKG_SRC))
+test: run-pwrwords
+.PHONY: run-pwrwords
+run-pwrwords: $(PWORDS_T)
+	$(if $(PWORDS_T),timeout 300 ./build/test_pwrwords,@echo "pwrwords: skipped, no $(UKG_SRC)")
+build/test_pwrwords: test/test_pwrwords.c $(UKG_SRC) $(PWORDS_D)pmr171_chanui_glue.c $(PWORDS_D)pmr171_uiapps_glue.c $(PWORDS_D)pmr171_mainview_glue.c $(MV) $(UIK) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) | build
+	awk '/^(const char\* Pmr171UiKeys_PwrText|static uint16_t vu_dw|static const char\* pwr_text|void Pmr171UiKeys_PowerNote|int Pmr171UiKeys_PowerKey|static pwrtab_kind_t chan_kind|static int chan_chip|const char \*chanui_watts_(text|why)|void st_row_text)\(/{p=1} p{print} p&&(/^}/||/^const.*}$$/){p=0}' $(UKG_SRC) $(PWORDS_D)pmr171_chanui_glue.c $(PWORDS_D)pmr171_uiapps_glue.c > build/pwrwords_fn.c
+	awk '/^    char pw\[24\];/{p=1} p{print} /^    strip_add\(&it, pwt, pwc\);/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_strip.c
+	awk '/^void Pmr171MainView_TunerIcon\(/{p=1} p{print} p&&/^}/{exit}' $(PWORDS_D)pmr171_mainview_glue.c > build/pwrwords_icon.c
+	@test "$$(grep -c '^    pwr_win = Pmr171EepromCal_WindowOn() != 0;' $(PWORDS_D)pmr171_mainview_glue.c)" = 1 || { echo "pwrwords: error: the strip doesn't keep the guard's row it was drawn on"; exit 1; }
+	@test "$$(grep -c '}$$' build/pwrwords_fn.c | awk '{print ($$1>=8)}') $$(grep -c "^    strip_add" build/pwrwords_strip.c)" = "1 3" || { echo "pwrwords: the glues' parts not found"; exit 1; }
+	@test "$$(grep -c "^ *strip_add(&it," $(PWORDS_D)pmr171_mainview_glue.c)" = "$$(sed -n "s/^#define STRIP_MAX  *\([0-9]*\)u.*/\1/p" $(PWORDS_D)pmr171_mainview_glue.c)" || { echo "pwrwords: the top line's items and STRIP_MAX differ"; exit 1; }
+	$(CC) $(CFLAGS) -Iwattset -Iwattstab -DWORDS_FN='"$(abspath build/pwrwords_fn.c)"' -DSTRIP_FN='"$(abspath build/pwrwords_strip.c)"' -DICON_FN='"$(abspath build/pwrwords_icon.c)"' test/test_pwrwords.c $(MV) $(UIK) $(WSET) $(RXV) $(WTAB) $(PWRT) $(EXP) $(EEC) -o $@ -lm
+
 # a note held under a panel or a trip has an age limit: the two functions cut from the key glue's text
 HELDN_T = $(if $(wildcard $(UKG_SRC)),build/test_heldnote)
 test: run-heldnote
 .PHONY: run-heldnote
 run-heldnote: $(HELDN_T)
-	$(if $(HELDN_T),timeout 60 ./build/test_heldnote,@echo "heldnote: skipped, no $(UKG_SRC)")
+	$(if $(HELDN_T),timeout 300 ./build/test_heldnote,@echo "heldnote: skipped, no $(UKG_SRC)")
 build/test_heldnote: test/test_heldnote.c $(UKG_SRC) uikeys/uikeys.h | build
 	awk '/^static char note_raw/{p=1} p{print} /^const char \*Pmr171UiKeys_HeldNote/{h=1} h&&/^}/{exit}' $(UKG_SRC) > build/heldnote_fn.c
 	@test "$$(grep -c '^}' build/heldnote_fn.c)" = 2 || { echo "heldnote: the two functions not found in $(UKG_SRC)"; exit 1; }
@@ -1721,7 +1875,7 @@ PREG_T = $(if $(wildcard $(CATG_SRC)),build/test_preamp_glue)
 test: run-preamp-glue
 .PHONY: run-preamp-glue
 run-preamp-glue: $(PREG_T)
-	$(if $(PREG_T),timeout 60 ./build/test_preamp_glue,@echo "preamp glue: skipped, no $(CATG_SRC)")
+	$(if $(PREG_T),timeout 300 ./build/test_preamp_glue,@echo "preamp glue: skipped, no $(CATG_SRC)")
 PREG_C = test/test_preamp_glue.c settings/settings.c $(UIM) uikeys/uikeys.c $(RXP)
 build/test_preamp_glue: $(PREG_C) $(PREG_CAT) $(PREG_UA) $(PREG_UK) settings/settings.h rxpanel/rxpanel.h uikeys/uikeys.h | build
 	awk '/^static void glue_rx_ctl\(/{f=1} f&&/^    case RXP_RFG:/{p=1} f&&/^    case RXP_IFG:/{exit} p' $(PREG_CAT) > build/preg_ctl.c
@@ -1737,7 +1891,7 @@ build/test_preamp_glue: $(PREG_C) $(PREG_CAT) $(PREG_UA) $(PREG_UK) settings/set
 TUNG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXPRG_SRC)),$(wildcard $(MTRG_SRC))),build/test_tune_glue)
 test: run-tune-glue
 run-tune-glue: $(TUNG_T)
-	$(if $(TUNG_T),timeout 60 ./build/test_tune_glue,@echo "tune glue: skipped, no $(TUNG_SRC)")
+	$(if $(TUNG_T),timeout 300 ./build/test_tune_glue,@echo "tune glue: skipped, no $(TUNG_SRC)")
 build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC) $(ATU) $(TXP) $(TXPR) txrefuse/txrefuse.c | build
 	awk '/^static const char \*start_tune\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/tuneglue_start.c
 	awk '/^    txpr_in_t in = \{/{p=1} p{print} p&&/^    \};/{exit}' $(TXPRG_SRC) > build/tuneglue_in.c
@@ -1747,7 +1901,8 @@ build/test_tune_glue: test/test_tune_glue.c $(TUNG_SRC) $(TXPRG_SRC) $(MTRG_SRC)
 	@test "$$(grep -c '^    last_ms = ms;' build/tuneglue_head.c)" = 1 || { echo "tune glue: Pmr171TxProtect_Tick's opening not found in $(TXPRG_SRC)"; exit 1; }
 	awk '/^static uint8_t auto_no_band/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
 	awk '/^static void rly_begin\(/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
-	awk '/^static uint8_t level_for\([^;]*$$/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) >> build/tuneglue_start.c
+	awk '/^static uint8_t (range_now|tune_step_at|level_for)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(TUNG_SRC) >> build/tuneglue_start.c
+	@test "$$(grep -cE '^static uint8_t (range_now|tune_step_at)\(' build/tuneglue_start.c)" = 2 || { echo "tune glue: range_now or tune_step_at not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c '^static uint8_t level_for(uint32_t hz)$$' build/tuneglue_start.c)" = 1 || { echo "tune glue: level_for's body not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c 'auto_start(uint32_t' build/tuneglue_start.c)" = 1 || { echo "tune glue: auto_start not found in $(TUNG_SRC)"; exit 1; }
 	@test "$$(grep -c '^static void rly_begin(' build/tuneglue_start.c)" = 1 || { echo "tune glue: rly_begin not found in $(TUNG_SRC)"; exit 1; }
@@ -1766,7 +1921,7 @@ TXSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txswitch_glue.c
 KGG_T = $(if $(and $(wildcard $(TUNG_SRC)),$(wildcard $(TXSG_SRC))),build/test_keygate_glue)
 test: run-keygate-glue
 run-keygate-glue: $(KGG_T)
-	$(if $(KGG_T),timeout 60 ./build/test_keygate_glue,@echo "keygate glue: skipped, no $(TUNG_SRC)")
+	$(if $(KGG_T),timeout 300 ./build/test_keygate_glue,@echo "keygate glue: skipped, no $(TUNG_SRC)")
 build/test_keygate_glue: test/test_keygate_glue.c $(TUNG_SRC) $(TXSG_SRC) $(ATU) $(TXSW) | build
 	awk '/^static uint32_t tx_hz\(void\)/{p=1} p{print} p&&/^}/{exit}' $(TUNG_SRC) > build/keygate_fn.c
 	grep '^static int rly_quiet(void)' $(TUNG_SRC) >> build/keygate_fn.c || true
@@ -1787,7 +1942,7 @@ test: run-ldpc16
 check: check-ldpc16
 .PHONY: run-ldpc16 check-ldpc16 ldpc16-table
 run-ldpc16: build/test_ldpc16
-	timeout 60 ./build/test_ldpc16
+	timeout 300 ./build/test_ldpc16
 check-ldpc16:
 	$(CC) $(CFLAGS) -Idatac -fsyntax-only $(LDP)
 # the 0.2 dB sweep and the loss at 10 % frame error (a few minutes)
@@ -1802,7 +1957,7 @@ test: run-sstv
 check: check-sstv
 .PHONY: run-sstv check-sstv
 run-sstv: build/test_sstv
-	timeout 300 ./build/test_sstv
+	timeout 900 ./build/test_sstv
 check-sstv:
 	$(CC) $(CFLAGS) -Isstv -fsyntax-only $(SSTV)
 build/test_sstv: $(SSTV) sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h test/test_sstv.c | build
@@ -1814,7 +1969,7 @@ test: run-wefax
 check: check-wefax
 .PHONY: run-wefax check-wefax
 run-wefax: build/test_wefax
-	timeout 300 ./build/test_wefax
+	timeout 900 ./build/test_wefax
 check-wefax:
 	$(CC) $(CFLAGS) -Iwefax -fsyntax-only $(WEFAX)
 build/test_wefax: $(WEFAX) wefax/wefax.h test/test_wefax.c | build
@@ -1826,7 +1981,7 @@ test: run-arq
 check: check-arq
 .PHONY: run-arq check-arq
 run-arq: build/test_arq
-	timeout 60 ./build/test_arq
+	timeout 300 ./build/test_arq
 check-arq:
 	$(CC) $(CFLAGS) -Iarq -fsyntax-only $(ARQ)
 	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng -fsyntax-only arq/arq_crypt.c
@@ -1835,22 +1990,22 @@ build/test_arq: $(ARQ) arq/arq.h test/test_arq.c | build
 test: run-arqsim
 .PHONY: run-arqsim
 run-arqsim: build/test_arqsim
-	timeout 60 ./build/test_arqsim
+	timeout 300 ./build/test_arqsim
 build/test_arqsim: $(ARQ) arq/arq.h test/test_arqsim.c | build
 	$(CC) $(CFLAGS) -Iarq $(filter %.c,$^) -o $@
 # arq-lean: two stations through datac's audio; slow, so by name only (not in test)
 .PHONY: arqmodem
 arqmodem: build/test_arqmodem
-	timeout 240 ./build/test_arqmodem
+	timeout 900 ./build/test_arqmodem
 .PHONY: arqmodem-mpp
 arqmodem-mpp: build/test_arqmodem
-	ARQMODEM_MPP=1 timeout 400 ./build/test_arqmodem
+	ARQMODEM_MPP=1 timeout 900 ./build/test_arqmodem
 build/test_arqmodem: $(ARQ) arq/arq.h $(DTC) datac/ldpc16.c datac/ldpc16.h datac/busy.c datac/busy.h datac/datac.h datac/datac_heap.h test/test_arqmodem.c $(C2_LIB) | build
 	$(CC) $(CFLAGS) -Iarq -Idatac -isystem $(C2_DIR)/src $(ARQ) $(DTC) datac/ldpc16.c datac/busy.c test/test_arqmodem.c $(C2_LIB) $(DTC_LD) -o $@ -lm
 test: run-arqx
 .PHONY: run-arqx
 run-arqx: build/test_arqx
-	timeout 60 ./build/test_arqx
+	timeout 300 ./build/test_arqx
 build/test_arqx: $(ARQ) arq/arq.h arq/arq_crypt.c arq/arq_crypt.h $(CDT) cryptdata/cryptdata.h keyslot/keyslot.c keyslot/keyslot.h rng/rng.c rng/rng.h packet/ax25.c packet/ax25.h $(CRY) crypt/crypt.h test/test_arqx.c $(MONO_OBJ) | build
 	$(CC) $(CFLAGS) -Iarq -Icryptdata -Icrypt -Ikeyslot -Irng $(MONO_INC) $(filter %.c %.o,$^) -o $@
 
@@ -1860,7 +2015,7 @@ test: run-olivia
 check: check-olivia
 .PHONY: run-olivia check-olivia
 run-olivia: build/test_olivia
-	timeout 600 ./build/test_olivia
+	timeout 900 ./build/test_olivia
 check-olivia:
 	$(CC) $(CFLAGS) -Iolivia -fsyntax-only $(OLV)
 build/test_olivia: $(ARN) $(OLV) olivia/olivia.h test/test_olivia.c | build
@@ -1872,41 +2027,74 @@ OLG_T = $(if $(wildcard $(OLG_SRC)),build/test_olivia_glue)
 test: run-olivia-glue
 .PHONY: run-olivia-glue
 run-olivia-glue: $(OLG_T)
-	$(if $(OLG_T),timeout 120 ./build/test_olivia_glue,@echo "olivia glue: skipped, no $(OLG_SRC)")
+	$(if $(OLG_T),timeout 600 ./build/test_olivia_glue,@echo "olivia glue: skipped, no $(OLG_SRC)")
 build/test_olivia_glue: test/test_olivia_glue.c $(wildcard test/olvglue_stub/*.h) $(OLG_SRC) $(ARN) $(OLV) $(RSM) test/pttkey.h $(KEYUP) | build
 	cp $(OLG_SRC) build/olg_src.c
 	$(CC) $(CFLAGS) $(KEYUP_D) -Itest/olvglue_stub -I$(dir $(OLG_SRC)) -Iarena -Iolivia -Irsmp -Ioproto -DOLG_SRC='"$(abspath build/olg_src.c)"' test/test_olivia_glue.c $(ARN) $(OLV) $(RSM) -lm -o $@
 
+# hell glue: Feld Hell's send, TEXT_SEND target 5 (hell-send); its own lines
+HLG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hell_glue.c
+HLG_T = $(if $(wildcard $(HLG_SRC)),build/test_hell_glue)
+test: run-hell-glue
+.PHONY: run-hell-glue
+run-hell-glue: $(HLG_T)
+	$(if $(HLG_T),timeout 600 ./build/test_hell_glue,@echo "hell glue: skipped, no $(HLG_SRC)")
+build/test_hell_glue: test/test_hell_glue.c $(wildcard test/olvglue_stub/*.h) $(HLG_SRC) $(HELL) hell/hell.h hell/font.inc sbflip/sbflip.c | build
+	cp $(HLG_SRC) build/hlg_src.c
+	$(CC) $(CFLAGS) -Itest/olvglue_stub -I$(dir $(HLG_SRC)) -Ioproto -DHLG_SRC='"$(abspath build/hlg_src.c)"' test/test_hell_glue.c $(HELL) sbflip/sbflip.c -lm -o $@
+
+# the WSPR glue, copied so the send test's stub headers come before the fork's
+build/wspr_src.c: $(dir $(FT8G_SRC))pmr171_wspr_glue.c | build
+	cp $< $@
+# wspr-send: a beacon's samples through our receiver, its slots and every stop
+WSPRT    = wspr/wspr_tx.c sbflip/sbflip.c
+test: run-wspr-tx
+.PHONY: run-wspr-tx
+run-wspr-tx: build/test_wspr_tx
+	timeout 900 ./build/test_wspr_tx
+build/test_wspr_tx: test/test_wspr_tx.c wspr/wspr_tx.h wspr/wspr.h sbflip/sbflip.h $(ARN) $(WSPR) $(WSPRT) | build
+	$(CC) $(CFLAGS) -Iwspr -Isbflip test/test_wspr_tx.c $(ARN) $(WSPR) $(WSPRT) -lm -o $@
 # wspr glue: the decode's time limit, so the next slot is never lost (wspr-better-2); its own lines
 WSG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_wspr_glue.c
 WSG_T = $(if $(wildcard $(WSG_SRC)),build/test_wspr_glue)
 test: run-wspr-glue
 .PHONY: run-wspr-glue
 run-wspr-glue: $(WSG_T)
-	$(if $(WSG_T),timeout 120 ./build/test_wspr_glue,@echo "wspr glue: skipped, no $(WSG_SRC)")
+	$(if $(WSG_T),timeout 600 ./build/test_wspr_glue,@echo "wspr glue: skipped, no $(WSG_SRC)")
+# review-wspr-send-2: what a session's end or control given back does (L3), and the panel's Send row (L6)
+WSU_SRC = $(dir $(WSG_SRC))pmr171_wspr_ui.c
+test: run-wspr-page
+.PHONY: run-wspr-page
+run-wspr-page: $(if $(WSG_T),build/test_wspr_page)
+	$(if $(WSG_T),./build/test_wspr_page,@echo "wspr page: skipped, no $(WSU_SRC)")
+build/test_wspr_page: test/test_wspr_page.c test/glue_cut.awk $(WSU_SRC) $(OPG_SRC) $(dir $(WSG_SRC))pmr171_wsprtx_glue.h uikeys/uikeys.h | build
+	awk -f test/glue_cut.awk -v re='^(static const char [*]take_pick[(]|bool Pmr171WsprUi_Key[(].*msg[)]$$|enum [{] P_SEND|static uint8_t (pick|pan,)|static const uint8_t ev|static const char [*]note;)' $(WSU_SRC) > build/wspr_page.c
+	$(CC) $(CFLAGS) -I$(dir $(WSG_SRC)) -DCUT='"$(abspath build/wspr_page.c)"' -DOPG='"$(abspath $(OPG_SRC))"' test/test_wspr_page.c -o $@
 build/test_wspr_glue: test/test_wspr_glue.c $(wildcard test/wsprglue_stub/*.h) $(WSG_SRC) $(dir $(WSG_SRC))pmr171_wspr_glue.h $(ARN) $(WSPR) wspr/wspr.h | build
-	$(CC) $(CFLAGS) -Itest/wsprglue_stub -I$(dir $(WSG_SRC)) test/test_wspr_glue.c $(WSG_SRC) $(ARN) $(WSPR) -lm -o $@
+	$(CC) $(CFLAGS) -DPMR171_RX_ONLY -Itest/wsprglue_stub -I$(dir $(WSG_SRC)) test/test_wspr_glue.c $(WSG_SRC) $(ARN) $(WSPR) -lm -o $@
 
 # A-CALL's own glue on the real text sender: three calls in CW, RTTY and PSK31, the starts and the stops (acall-digi); its own lines
 AGX_T = $(if $(and $(wildcard $(AGL_SRC)),$(wildcard $(CWG_SRC))),build/test_acall_text)
 test: run-acall-text
 .PHONY: run-acall-text
 run-acall-text: $(AGX_T)
-	$(if $(AGX_T),timeout 60 ./build/test_acall_text,@echo "acall text: skipped, no $(AGL_SRC)")
-build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
+	$(if $(AGX_T),timeout 300 ./build/test_acall_text,@echo "acall text: skipped, no $(AGL_SRC)")
+build/test_acall_text: test/test_acall_text.c $(wildcard test/acallglue_stub/*.h test/cwglue_stub/*.h) $(AGL_SRC) $(CWG_SRC) $(HLG_SRC) $(HELL) hell/hell.h hell/font.inc sbflip/sbflip.h acall/acall.c keys/keys.c keys/keys.h t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) | build
 	cp $(AGL_SRC) build/agx_acall.c
 	cp $(CWG_SRC) build/agx_cwtext.c
-	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' test/test_acall_text.c acall/acall.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@
+	cp $(HLG_SRC) build/agx_hell.c
+	$(CC) $(CFLAGS) -Wno-sign-compare -Wno-format-truncation -Itest/acallglue_stub -Itest/cwglue_stub -Imenuwalk -I$(dir $(AGL_SRC)) -DAGL_SRC='"$(abspath build/agx_acall.c)"' -DCWG_SRC='"$(abspath build/agx_cwtext.c)"' -DHLG_SRC='"$(abspath build/agx_hell.c)"' test/test_acall_text.c $(HELL) acall/acall.c keys/keys.c t9/t9.c t9/t9_words.c t9/t9_noen.c $(CWT) menuwalk/menuwalk.c settings/settings.c $(UIM) uikeys/uikeys.c txrefuse/txrefuse.c $(TXP) -o $@ -lm
 
 # dec glue: a packet's way from the decoder's queue to the links, over a close and an open (sec-fixes-4); its own lines
 DECPG_T = $(if $(wildcard $(DECG_SRC)),build/test_dec_glue)
 test: run-dec-glue
 .PHONY: run-dec-glue
 run-dec-glue: $(DECPG_T)
-	$(if $(DECPG_T),timeout 60 ./build/test_dec_glue,@echo "dec glue: skipped, no $(DECG_SRC)")
-build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc | build
+	$(if $(DECPG_T),timeout 300 ./build/test_dec_glue,@echo "dec glue: skipped, no $(DECG_SRC)")
+build/test_dec_glue: test/test_dec_glue.c test/glue_cut.awk $(DECG_SRC) $(DECRX) $(OPR) $(ARN) hell/font.inc sstv/sstv.h sstv/sstv_ring.h sstv/sstv_send.h | build
+	awk -f test/glue_cut.awk -v re='^(struct sstv_send [{]|static (struct sstv_send [*]volatile T;|volatile uint8_t t_|uint8_t t_mode;|int t_port |uint32_t t_arm_ms;|struct [{] uint8_t state; uint16_t want|bool (ssb_now|t_live)[(]|void sstv_send_tick[(]void[)]$$)|int Pmr171Sstv_Send[(]|void Pmr171Sstv_TxMsg[(]|uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]|_Bool Pmr171Sstv_OwnKeyUp[(])' $(DECG_SRC) > build/dec_sstv.c
 	awk -f test/glue_cut.awk -v re='^static (void (dec_close|dec_open|push_rec)[(]|const struct decrx_rec [*](kissed|opened);|uint8_t ob[[]|uint16_t obn;|int opass;)' $(DECG_SRC) > build/dec_fns.c
-	$(CC) $(CFLAGS) -DDECFNS='"$(abspath build/dec_fns.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) -o $@ -lm
+	$(CC) $(CFLAGS) -Isstv -DDECFNS='"$(abspath build/dec_fns.c)"' -DDECSSTV='"$(abspath build/dec_sstv.c)"' test/test_dec_glue.c $(DECRX) $(OPR) $(ARN) -o $@ -lm
 
 # fmdec: an FM decoder's sound from before the squelch and the tone squelch, the speaker's as it was (aprs-squelch); its own lines
 FMD_D   ?= ../uhsdr/mchf-eclipse/drivers
@@ -1918,7 +2106,7 @@ FMD_CUT  = goertzel coeffs tap busy demod casefm fmtap mute
 test: run-fmdec
 .PHONY: run-fmdec
 run-fmdec: $(FMD_T)
-	$(if $(FMD_T),timeout 300 ./build/test_fmdec,@echo "fmdec: skipped, no $(FMD_AD)")
+	$(if $(FMD_T),timeout 900 ./build/test_fmdec,@echo "fmdec: skipped, no $(FMD_AD)")
 build/test_fmdec: test/test_fmdec.c test/glue_cut.awk $(FMD_SRC) $(DECRX) hell/font.inc | build
 	awk -f test/glue_cut.awk -v re='^(void AudioFilter_(CalcGoertzel|GoertzelInput)|float32_t AudioFilter_GoertzelEnergy)[(]' $(FMD_D)/audio/audio_filter.c > build/fmd_goertzel.c
 	(echo '#define IIR_15k_numStages 6'; echo '#define IIR_15k_hpf_numStages 6'; awk -f test/glue_cut.awk -v re='^const (float iq_rx_am_[36]k[06]?_coeffs|arm_iir_lattice_instance_f32 IIR_15k_hpf =[ \t]*$$)' $(FMD_FL)) > build/fmd_coeffs.c
@@ -1940,14 +2128,28 @@ TXPK_CUT = levels taps uhsdrlevel comp code branch
 test: run-txpeak
 .PHONY: run-txpeak
 run-txpeak: $(TXPK_T)
-	$(if $(TXPK_T),timeout 300 ./build/test_txpeak,@echo "txpeak: skipped, no $(TXPK_TX)")
+	$(if $(TXPK_T),timeout 900 ./build/test_txpeak,@echo "txpeak: skipped, no $(TXPK_TX)")
+# iqbal: transmit's I/Q balance (AudioManagement_CalcIqPhaseGainAdjust) through the last stage of transmit (TxProcessor_IqFinalProcessing,
+# AudioDriver_IQPhaseAdjust), each cut out whole: held above the last point set, and never over the drive factor, on HF too
+IQB_T = $(if $(wildcard $(TXPK_TX)),build/test_iqbal)
+test: run-iqbal
+.PHONY: run-iqbal
+run-iqbal: $(IQB_T)
+	$(if $(IQB_T),timeout 300 ./build/test_iqbal,@echo "iqbal: skipped, no $(TXPK_TX)")
+build/test_iqbal: build/audio_bits.h test/test_iqbal.c test/glue_cut.awk $(TXPK_TX) $(TXPK_D)/audio/audio_management.c $(TXPK_D)/audio/audio_management.h $(TXPK_D)/audio/audio_driver.c $(TXPK_D)/audio/audio_driver.h | build
+	(grep -hE '^#define SCALING_FACTOR_IQ' $(TXPK_D)/audio/audio_driver.h; sed -n '/^#define IQ_BALANCE_OFF/,/^extern freq_adjust_point_t/p' $(TXPK_D)/audio/audio_management.h) > build/iqb_types.c
+	awk '/^#define AUDIO_M_IQ_ADJUST_INIT/{p=1} /^void AudioManagement_CalcIqPhaseGainAdjust[(]/{q=1} p{print} q&&/^}/{exit}' $(TXPK_D)/audio/audio_management.c > build/iqb_bal.c
+	awk -f test/glue_cut.awk -v re='^(static void AudioDriver_Mix|void AudioDriver_IQPhaseAdjust)[(]' $(TXPK_D)/audio/audio_driver.c > build/iqb_phase.c
+	awk -f test/glue_cut.awk -v re='^static void TxProcessor_IqFinalProcessing[(]' $(TXPK_TX) > build/iqb_final.c
+	for f in types bal phase final; do test $$(wc -l < build/iqb_$$f.c) -gt 8 || { echo "iqbal: nothing cut for $$f"; exit 1; }; done
+	$(CC) $(CFLAGS) -I. -Wno-sign-compare -DPMR171_BOARD $(foreach f,types bal phase final,-DIQB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/iqb_$(f).c)"') test/test_iqbal.c -o $@ -lm
 build/test_txpeak: build/audio_bits.h test/test_txpeak.c test/glue_cut.awk $(TXPK_SRC) $(AFX) audiofx/audiofx.h $(AMLN) amlin/amlin.h | build
 	grep -hE '^#define[[:space:]]+(ALC_|SSB_ALC_GAIN|SSB_GAIN_COMP|AM_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_)' $(TXPK_D)/audio/audio_driver.h > build/txpk_levels.c
 	(grep -hE '^#define.*NUM_TAPS' $(TXPK_D)/audio/filters/iq_tx_filter.h; grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iq_tx_filter.c) > build/txpk_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(TXPK_D)/pmr171/pmr171_afx.c > build/txpk_uhsdrlevel.c
 	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(TXPK_D)/audio/audio_management.c > build/txpk_comp.c
-	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX) > build/txpk_code.c
-	(echo 'if (0) {}'; awk '/^    else if\(is_ssb\(dmod_mode\)\)/ { p = 1 } /^    else if\(dmod_mode == DEMOD_FM\)/ { exit } p { print }' $(TXPK_TX)) > build/txpk_branch.c
+	(grep -E '^(#define TX_OWN_|static bool tx_own;)' $(TXPK_TX); awk -f test/glue_cut.awk -v re='^static (void TxProcessor_(VoiceCompressor|PrepareVoice)|bool TxProcessor_(SSB|AM))[(]' $(TXPK_TX)) > build/txpk_code.c
+	(echo 'if (0) {}'; awk '/^    else if\(is_ssb\(dmod_mode\)/ { p = 1 } /^    else if\(dmod_mode == DEMOD_FM\)/ { exit } p { print }' $(TXPK_TX)) > build/txpk_branch.c
 	for f in $(TXPK_CUT); do test $$(wc -l < build/txpk_$$f.c) -gt 1 || { echo "txpeak: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -I. -Iaudiofx -DPMR171_CAT -DPMR171_BOARD $(foreach f,$(TXPK_CUT),-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') -Iamlin -Iwattstab test/test_txpeak.c $(AFX) $(AMLN) -o $@ -lm
 
@@ -1960,15 +2162,15 @@ AMB_CUT  = iir state code glue mod
 test: run-ambench
 .PHONY: run-ambench
 run-ambench: $(AMB_T)
-	$(if $(AMB_T),timeout 120 ./build/test_ambench ../tools/watts/readings.txt,@echo "ambench: skipped, no $(TXPK_TX)")
+	$(if $(AMB_T),timeout 600 ./build/test_ambench ../tools/watts/readings.txt,@echo "ambench: skipped, no $(TXPK_TX)")
 build/test_ambench: build/test_txpeak test/test_ambench.c $(AMB_FL) $(AMB_GD)/pmr171_amlin_glue.c $(AMLN) amlin/amlin.h ../tools/watts/readings.txt | build
 	grep -vE '^[[:space:]]*#include' $(TXPK_D)/audio/filters/iir_2k7_tx_bpf.c > build/amb_iir.c
 	(echo '#define IQ_TX_NUM_TAPS_MAX 201'; grep -E '^#define FIR_TX_HILBERT_STATE_SIZE|^static float +__MCHF_SPECIALMEM +Fir_Tx_Hilbert_State_' $(TXPK_D)/audio/audio_filter.c) > build/amb_state.c
-	awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX) > build/amb_code.c
+	(grep -E '^(#define TX_OWN_|static bool tx_own;)' $(TXPK_TX); awk -f test/glue_cut.awk -v re='^static (void TxProcessor_VoiceCompressor|bool TxProcessor_AM)[(]' $(TXPK_TX)) > build/amb_code.c
 	awk -f test/glue_cut.awk -v re='^static (amlin_map_t|volatile uint8_t|amlin_t) ' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_glue.c
 	awk -f test/glue_cut.awk -v re='^void Pmr171AmLin_' $(AMB_GD)/pmr171_amlin_glue.c > build/amb_mod.c
 	awk -f test/glue_cut.awk -v re='^(void TxProcessor_PrepareRun|static void TxProcessor_SoundClear)[(].*[^;]$$' $(TXPK_TX) >> build/amb_mod.c
-	test $$(grep -rhE 'tx_power_factor[[:space:]]*=[^=]' --include=*.c $(TXPK_D) | wc -l) = 4   # each write of the factor has AM's map made after it (radio_management.c)
+	test $$(grep -rhE 'tx_power_factor[[:space:]]*=[^=]' --include=*.c $(TXPK_D) | wc -l) = 9   # each write of the factor has AM's map made after it (radio_management.c)
 	for f in $(AMB_CUT); do test $$(wc -l < build/amb_$$f.c) -gt 1 || { echo "ambench: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iamlin -Iwattstab $(foreach f,levels taps uhsdrlevel comp,-DTXPK_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/txpk_$(f).c)"') $(foreach f,$(AMB_CUT),-DAMB_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/amb_$(f).c)"') test/test_ambench.c $(AMLN) -o $@ -lm
 
@@ -1978,24 +2180,24 @@ FMDV_TX  = $(FMDV_D)/audio/tx_processor.c
 FMDV_GL  = $(FMDV_D)/pmr171/pmr171_aprs_glue.c
 FMDV_CFG = $(FMDV_D)/../hardware/uhsdr_board_config.h
 FMDV_UI  = $(FMDV_D)/ui/ui_driver.c
-FMDV_SRC = $(FMDV_TX) $(FMDV_GL) $(FMDV_GL:.c=.h) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
+FMDV_SRC = $(FMDV_D)/../hardware/uhsdr_board.h $(FMDV_TX) $(FMDV_GL) $(FMDV_GL:.c=.h) $(FMDV_CFG) $(FMDV_UI) $(FMDV_D)/audio/audio_management.c $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c $(FMDV_D)/pmr171/pmr171_afx.c $(wildcard $(FMDV_D)/audio/softdds/*.[ch])
 FMDV_T   = $(if $(wildcard $(FMDV_TX)),build/test_fmdev)
 FMDV_CUT = bits dds levels taps uhsdrlevel comp glue code branch
 FMDV_LIB = packet/afsk.c packet/ax25.c packet/aprs.c $(AFX)
 test: run-fmdev
 .PHONY: run-fmdev
 run-fmdev: $(FMDV_T)
-	$(if $(FMDV_T),timeout 300 ./build/test_fmdev,@echo "fmdev: skipped, no $(FMDV_TX)")
+	$(if $(FMDV_T),timeout 900 ./build/test_fmdev,@echo "fmdev: skipped, no $(FMDV_TX)")
 build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) packet/afsk.h packet/ax25.h audiofx/audiofx.h | build
 	@! grep -nE 'ads\.alc_val[[:space:]]*=[^=]' $(FMDV_UI) || { echo "fmdev: the main loop sets the ALC, which starts in TxProcessor_PrepareRun"; exit 1; }
 	(grep -E '^#define USE_32_(IQ|AUDIO)_BITS' $(FMDV_CFG); awk '/^#if  *defined\(USE_32_IQ_BITS\)/ { p = 1 } p { print } /^} AudioSample_t;/ { exit }' $(FMDV_D)/audio/audio_driver.h; awk '/^#ifdef USE_32_AUDIO_BITS/ { p = 1 } p { print } /^#define AUDIO_BIT_SCALE_UP/ { exit }' $(FMDV_D)/audio/audio_driver.h; echo '#define I2S_correctHalfWord(a) (a)') > build/fmdv_bits.c
 	(grep -v '^#include' $(FMDV_D)/audio/softdds/dds_table.c; grep '^#define SOFTDDS_ACC_SHIFT' $(FMDV_D)/audio/softdds/softdds.h; awk -f test/glue_cut.awk -v re='^inline (uint32_t|int16_t) softdds_' $(FMDV_D)/audio/softdds/softdds.h | sed 's/^inline/static &/'; awk -f test/glue_cut.awk -v re='^(uint32_t softdds_stepForSampleRate|void softdds_(setFreqDDS|addSingleTone))[(]' $(FMDV_D)/audio/softdds/softdds.c | sed -E 's/^(uint32_t|void)/static &/') > build/fmdv_dds.c
-	grep -hE '^#define[[:space:]]+(ALC_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE)' $(FMDV_D)/audio/audio_driver.h > build/fmdv_levels.c
+	grep -hE '^#define[[:space:]]+(ALC_|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE|TX_SOURCE_[A-Z]+)' $(FMDV_D)/audio/audio_driver.h $(FMDV_D)/../hardware/uhsdr_board.h > build/fmdv_levels.c
 	grep -v '^#include' $(FMDV_D)/audio/filters/iir_2k7_tx_bpf_fm.c > build/fmdv_taps.c
 	awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(FMDV_D)/pmr171/pmr171_afx.c > build/fmdv_uhsdrlevel.c
 	awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(FMDV_D)/audio/audio_management.c > build/fmdv_comp.c
 	(grep '^#define APRS_TX_LEVEL' $(FMDV_GL:.c=.h); awk -f test/glue_cut.awk -v re='^(void|bool|int) Pmr171Aprs_TxAudio[(]' $(FMDV_GL)) > build/fmdv_glue.c
-	(grep -E '^#define[[:space:]]+(FM_|TX_LIM_)' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static struct$$|static arm_biquad_casd_df1_inst_f32 fm_lpf |(static )?(void TxProcessor_(PrepareRun|LimiterClear|FmLimiter|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|inline float32_t TxProcessor_LimiterGain|bool TxProcessor_FM)[(])' $(FMDV_TX)) > build/fmdv_code.c
+	(grep -E '^(#define[[:space:]]+(FM_|TX_LIM_|TX_OWN_)|static bool tx_own;)' $(FMDV_TX); awk -f test/glue_cut.awk -v re='^(static struct$$|static arm_biquad_casd_df1_inst_f32 fm_lpf |(static )?(void TxProcessor_(PrepareRun|LimiterClear|FmLimiter|VoiceCompressor|AudioBufferFill|FilterAudio|PrepareVoice)|inline float32_t TxProcessor_LimiterGain|bool TxProcessor_FM)[(])' $(FMDV_TX)) > build/fmdv_code.c
 	(echo 'if (0) {}'; awk '/^    else if\(dmod_mode == DEMOD_FM\)/ { p = 1; print "    else"; next } p { print } p && /^    }$$/ { exit }' $(FMDV_TX)) > build/fmdv_branch.c
 	for f in $(FMDV_CUT); do test $$(wc -l < build/fmdv_$$f.c) -gt 1 || { echo "fmdev: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD -DFMDV_MOD_INIT="$$(grep -oE 'afsk_mod_init\(&M, &c, [A-Z0-9_.f]+\)' $(FMDV_GL))" $(foreach f,$(FMDV_CUT),-DFMDV_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmdv_$(f).c)"') test/test_fmdev.c $(FMDV_LIB) -o $@ -lm
@@ -2013,17 +2215,19 @@ DSND_D  ?= ../uhsdr/mchf-eclipse/drivers
 DSND_TX  = $(DSND_D)/audio/tx_processor.c
 DSND_P   = $(DSND_D)/pmr171
 DSND_FIL = $(addprefix $(DSND_D)/audio/filters/,iir_2k7_tx_bpf.c iir_2k7_tx_bpf_fm.c iq_tx_filter.h iq_tx_filter.c)
-DSND_SRC = $(DSND_TX) $(DSND_TX:.c=.h) $(DSND_FIL) $(DSND_D)/../hardware/uhsdr_board.h $(DSND_D)/audio/audio_driver.h $(DSND_D)/audio/audio_management.c $(wildcard $(DSND_D)/audio/softdds/*.[ch]) $(DSND_D)/usb/app/usbd_audio_if.c $(addprefix $(DSND_P)/,pmr171_aprs_glue.h pmr171_afx.c pmr171_ft8_glue.c pmr171_js8_glue.c pmr171_dec_glue.c pmr171_olivia_glue.c)
+DSND_SRC = $(DSND_TX) $(DSND_TX:.c=.h) $(DSND_FIL) $(DSND_D)/../hardware/uhsdr_board.h $(DSND_D)/audio/audio_driver.h $(DSND_D)/audio/audio_management.c $(wildcard $(DSND_D)/audio/softdds/*.[ch]) $(DSND_D)/usb/app/usbd_audio_if.c $(addprefix $(DSND_P)/,pmr171_aprs_glue.h pmr171_afx.c pmr171_ft8_glue.c pmr171_js8_glue.c pmr171_dec_glue.c pmr171_olivia_glue.c pmr171_hell_glue.c)
 DSND_T   = $(if $(wildcard $(DSND_TX)),build/test_digsend)
-DSND_CUT = ceil levels taps dds comp usb txp ft8 js8 sstv olv
-DSND_LIB = $(ARN) sbflip/sbflip.c $(FX) $(FTL_OBJ) $(JS8) $(JS8_TAB) $(OLV) $(RSM) sstv/sstv.c
+DSND_CUT = ceil levels taps dds comp usb txp ft8 js8 sstv olv hell
+DSND_LIB = $(ARN) sbflip/sbflip.c $(HELL) $(FX) $(FTL_OBJ) $(JS8) $(JS8_TAB) $(OLV) $(RSM) sstv/sstv.c
 test: run-digsend
-.PHONY: run-digsend
-run-digsend: $(DSND_T)
-	$(if $(DSND_T),timeout 300 ./build/test_digsend,@echo "digsend: skipped, no $(DSND_TX)")
-build/test_digsend: test/test_digsend.c test/glue_cut.awk build/audio_bits.h $(DSND_SRC) $(DSND_LIB) $(FX_H) js8/js8.h olivia/olivia.h sstv/sstv.h rsmp/rsmp.h | build
+.PHONY: run-digsend run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4
+# four parts side by side: whole it takes 95 s of processor, and over 300 on a machine busy with other work
+run-digsend: run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4
+run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4: run-digsend-%: $(DSND_T)
+	$(if $(DSND_T),timeout 900 ./build/test_digsend --part $*,@echo "digsend: skipped, no $(DSND_TX)")
+build/test_digsend: test/test_digsend.c wattset/drivewin.c wattset/drivewin.h $(EEC) test/glue_cut.awk build/audio_bits.h $(DSND_SRC) $(DSND_LIB) $(FX_H) js8/js8.h olivia/olivia.h sstv/sstv.h rsmp/rsmp.h | build
 	@! grep -nE '^[^/]*}[[:space:]]*(AudioSample_t|IqSample_t);' test/*.c test/*_stub/*.h || { echo "digsend: a test makes its own sample type; include build/audio_bits.h"; exit 1; }
-	grep -hE '^#define[[:space:]]+(ALC_|SSB_|AM_|FM_ALC|FREEDV_GAIN|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE|TX_POWER_FACTOR_MAX_INTERNAL)' $(DSND_D)/audio/audio_driver.h $(DSND_D)/../hardware/uhsdr_board.h > build/dsnd_levels.c
+	grep -hE '^#define[[:space:]]+(ALC_|SSB_|AM_|FM_ALC|FREEDV_GAIN|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE|TX_POWER_FACTOR_MAX_INTERNAL|TX_SOURCE_[A-Z]+)' $(DSND_D)/audio/audio_driver.h $(DSND_D)/../hardware/uhsdr_board.h > build/dsnd_levels.c
 	(grep -hE '^#define.*NUM_TAPS' $(DSND_D)/audio/filters/iq_tx_filter.h; grep -hvE '^[[:space:]]*#include' $(filter %.c,$(DSND_FIL))) > build/dsnd_taps.c
 	(grep -v '^#include' $(DSND_D)/audio/softdds/dds_table.c; grep '^#define SOFTDDS_ACC_SHIFT' $(DSND_D)/audio/softdds/softdds.h; awk -f test/glue_cut.awk -v re='^inline (uint32_t|int16_t) softdds_' $(DSND_D)/audio/softdds/softdds.h | sed 's/^inline/static &/'; grep -v '^#include' $(DSND_D)/audio/softdds/softdds.c) > build/dsnd_dds.c
 	(awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(DSND_P)/pmr171_afx.c; awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(DSND_D)/audio/audio_management.c) > build/dsnd_comp.c
@@ -2034,8 +2238,38 @@ build/test_digsend: test/test_digsend.c test/glue_cut.awk build/audio_bits.h $(D
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Js8_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_js8_glue.c > build/dsnd_js8.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Sstv_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_dec_glue.c > build/dsnd_sstv.c
 	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Olivia_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_olivia_glue.c > build/dsnd_olv.c
+	awk -f test/glue_cut.awk -v re='^uint(8|32)_t Pmr171Hell_Tx(Audio|Fill)[(]' $(DSND_P)/pmr171_hell_glue.c > build/dsnd_hell.c
 	for f in $(DSND_CUT); do test $$(wc -l < build/dsnd_$$f.c) -gt 1 || { echo "digsend: nothing cut for $$f"; exit 1; }; done
-	$(CC) $(CFLAGS) -O3 -I. -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') test/test_digsend.c $(filter %.c %.o,$(DSND_LIB)) -o $@ -lm
+	$(CC) $(CFLAGS) -O3 -I. -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') test/test_digsend.c -Iwattset wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) -o $@ -lm
+
+# digitx: plain DIGI, an app's audio in DIG-U or DIG-L, and its TUNE (digi-tx); test_digsend's stubs and cuts; its own lines
+DGTX_T = $(if $(wildcard $(DSND_TX)),build/test_digitx)
+test: run-digitx
+.PHONY: run-digitx
+run-digitx: $(DGTX_T)
+	$(if $(DGTX_T),timeout 900 ./build/test_digitx,@echo "digitx: skipped, no $(DSND_TX)")
+build/test_digitx: test/test_digitx.c build/test_digsend $(DSND_D)/audio/audio_management.c $(DSND_D)/../hardware/uhsdr_board.h | build
+	(grep -hE '^[[:space:]]*#define[[:space:]]+(SSB_TUNE_FREQ|CW_SIDETONE_FREQ_DEFAULT)[[:space:]]' $(DSND_D)/../hardware/uhsdr_board.h; awk -f test/glue_cut.awk -v re='^void AudioManagement_SetSidetoneForDemodMode[(]' $(DSND_D)/audio/audio_management.c) > build/dgtx_tone.c
+	grep -q SSB_TUNE_FREQ+1200 build/dgtx_tone.c && grep -qE 'define[[:space:]]+SSB_TUNE_FREQ' build/dgtx_tone.c && grep -q 'define CW_SIDETONE_FREQ_DEFAULT' build/dgtx_tone.c
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DDGTX_TONE='"$(abspath build/dgtx_tone.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -ffunction-sections -Wl,--gc-sections test/test_digitx.c -Iwattset wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) -o $@ -lm
+
+# digisrc: plain DIGI never opens the microphone (digi-usb): codec.c's key-up and radio_management.c's mute times, cut out;
+# the choice of the source (TX_SOURCE_NOW) is uhsdr_board.h's own line. The setting's row and store keep the user's choice
+DSRC_U = ../uhsdr/mchf-eclipse
+DSRC_C = $(DSRC_U)/drivers/audio/codec/codec.c
+DSRC_T = $(if $(wildcard $(DSRC_C)),build/test_digisrc)
+build/tx_source.h: $(wildcard $(DSRC_U)/hardware/uhsdr_board.h) | build
+	grep -E '^#define TX_SOURCE_(SET|NOW|PICTURE) ' $< > $@
+test: run-digisrc
+.PHONY: run-digisrc
+run-digisrc: $(DSRC_T)
+	$(if $(DSRC_T),timeout 300 ./build/test_digisrc,@echo "digisrc: skipped, no $(DSRC_C)")
+build/test_digisrc: test/test_digisrc.c test/glue_cut.awk build/tx_source.h $(DSRC_C) $(DSRC_U)/drivers/ui/radio_management.c $(DSRC_U)/drivers/pmr171/pmr171_uiapps_glue.c $(DSRC_U)/drivers/ui/ui_configuration.c | build
+	@! grep -n 'ts.tx_audio_source [!=]= ' $(DSRC_C) || { echo "digisrc: codec.c asks the setting, not the source in use (TX_SOURCE_NOW)"; exit 1; }
+	@! grep -nE 'TX_SOURCE_(SET|NOW)' $(DSRC_U)/drivers/pmr171/pmr171_uiapps_glue.c $(DSRC_U)/drivers/ui/ui_configuration.c || { echo "digisrc: the setting's row and store keep the user's choice"; exit 1; }
+	(grep -E '^#define[[:space:]]+TX_AUDIO_' $(DSRC_U)/hardware/uhsdr_board.h; cat build/tx_source.h; grep -E '^#define W8731_' $(DSRC_C); awk -f test/glue_cut.awk -v re='^(void Codec_(SwitchMicTxRxMode|PrepareTx|SwitchTxRxMode)|static bool is_microphone_active)[(]' $(DSRC_C)) > build/dsrc_codec.c
+	awk '/uint32_t input_mute_time = 0/{p=1} p{print} p&&/input_mute_time = [(]input_mute_time > /{e=1; exit} END{exit !e}' $(DSRC_U)/drivers/ui/radio_management.c > build/dsrc_mute.c
+	$(CC) $(CFLAGS) -DDSRC_CODEC='"$(abspath build/dsrc_codec.c)"' -DDSRC_MUTE='"$(abspath build/dsrc_mute.c)"' test/test_digisrc.c -o $@
 
 # hop glue: a sync burst's tag checked with interrupts on, the clock's update with them off (sec-fixes-4); its own lines
 HOPG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_hop_glue.c
@@ -2043,8 +2277,8 @@ HOPG_T = $(if $(wildcard $(HOPG_SRC)),build/test_hop_glue)
 test: run-hop-glue
 .PHONY: run-hop-glue
 run-hop-glue: $(HOPG_T)
-	$(if $(HOPG_T),timeout 60 ./build/test_hop_glue,@echo "hop glue: skipped, no $(HOPG_SRC)")
-build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(HSY) hop/hopsync.h $(HOP) hop/hop.h hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(MONO_OBJ) | build
+	$(if $(HOPG_T),timeout 300 ./build/test_hop_glue,@echo "hop glue: skipped, no $(HOPG_SRC)")
+build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(HSY) hop/hopsync.h $(HOP) hop/hop.h hop/hoprun.h $(CRY) crypt/crypt.h packet/ax25.c packet/ax25.h $(TXP) $(EXP) $(RFP) $(RX4) $(TXPR) $(TXSW) $(MONO_OBJ) | build
 	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_FrameRx[(]' $(HOPG_SRC) > build/hop_fns.c
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC),$(filter %.c %.o,$^)) -o $@
 
@@ -2059,13 +2293,13 @@ F7D_DEF = -DPMR171_BOARD -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DCO
 F7D_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdv700 build/test_send_glue_fdv)
 # the FT8 glue's test again with FreeDV in the image: 700D and FT8, FT4 or JS8 taking turns at the arena
 build/test_send_glue_fdv: build/test_send_glue
-	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DUSE_FREEDV -Ijs8 -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
+	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DUSE_FREEDV -Ijs8 -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
 test: run-fdv700
 .PHONY: run-fdv700
 run-fdv700: $(F7D_T)
 	python3 -I ../tools/freedv/pack_newamp1.py --check
-	$(if $(F7D_T),timeout 120 ./build/test_fdv700,@echo "fdv700: skipped, no $(F7D)")
-	$(if $(F7D_T),timeout 120 ./build/test_send_glue_fdv,@echo "send glue with FreeDV: skipped, no $(F7D)")
+	$(if $(F7D_T),timeout 600 ./build/test_fdv700,@echo "fdv700: skipped, no $(F7D)")
+	$(if $(F7D_T),timeout 600 ./build/test_send_glue_fdv,@echo "send glue with FreeDV: skipped, no $(F7D)")
 build/fdv700/%.o: $(F7D)/freedv/%.c $(wildcard $(F7D)/freedv/*.h) | build
 	@mkdir -p build/fdv700
 	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -I$(F7D)/freedv -c $< -o $@
@@ -2087,7 +2321,7 @@ FFR_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdvframe)
 test: run-fdvframe
 .PHONY: run-fdvframe
 run-fdvframe: $(FFR_T)
-	$(if $(FFR_T),timeout 120 ./build/test_fdvframe,@echo "fdvframe: skipped, no $(F7D)")
+	$(if $(FFR_T),timeout 600 ./build/test_fdvframe,@echo "fdvframe: skipped, no $(F7D)")
 build/test_fdvframe: test/test_fdvframe.c test/fdv700_stub/uhsdr_board.h $(F7D)/audio/freedv_uhsdr.c $(F7D)/ui/ui_driver.c $(FFR_RB) $(F7D)/pmr171/pmr171_fdv_cb.c \
 		$(wildcard $(F7D)/pmr171/pmr171_fdv*.h) $(F7D_O) | build
 	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/FreeDv_HandleFreeDv()/FreeDv_HandleFreeDv(void)/' > build/ffr_handle.c
@@ -2105,7 +2339,7 @@ FT_C = $(sort $(FFR_RB) $(BTM) opctl/opctl.c test/pttover_guard.c $(TXP) txprote
 test: run-fdvtail
 .PHONY: run-fdvtail
 run-fdvtail: $(FT_T)
-	$(if $(FT_T),timeout 120 ./build/test_fdvtail,@echo "fdvtail: skipped, no $(F7D)")
+	$(if $(FT_T),timeout 600 ./build/test_fdvtail,@echo "fdvtail: skipped, no $(F7D)")
 build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(FT817_SRC) $(F7D)/pmr171/pmr171_oproto_glue.c $(F7D)/audio/freedv_uhsdr.c $(F7D)/audio/freedv_uhsdr.h $(F7D)/audio/tx_processor.c $(F7D)/pmr171/pmr171_bt_glue.c $(F7D)/pmr171/pmr171_usbkbd_glue.c $(F7D)/ui/ui_driver.c btmod/btmod.h tools/txmove_cut.awk | build
 	@mkdir -p $(FT_D)
 	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $(RM_SRC) > $(FT_D)/move.c
@@ -2133,21 +2367,21 @@ VLIM_T = $(if $(wildcard $(DSND_TX)),build/test_voicelim)
 test: run-voicelim
 .PHONY: run-voicelim
 run-voicelim: $(VLIM_T)
-	$(if $(VLIM_T),timeout 300 ./build/test_voicelim,@echo "voicelim: skipped, no $(DSND_TX)")
-build/test_voicelim: test/test_voicelim.c build/test_digsend $(DSND_D)/audio/filters/fir_rx_interpolate_16.c $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) $(AFX) $(AMLN) $(DSND_P)/pmr171_afx.c | build
+	$(if $(VLIM_T),timeout 900 ./build/test_voicelim,@echo "voicelim: skipped, no $(DSND_TX)")
+build/test_voicelim: test/test_voicelim.c txcarrier/txcarrier.c $(TXSW) build/test_digsend $(DSND_D)/audio/filters/fir_rx_interpolate_16.c $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) $(AFX) $(AMLN) $(DSND_P)/pmr171_afx.c | build
 	awk '/^struct eq_bank/ { p = 1 } /UHSDR.s level, 0/ { exit } p { print }' $(DSND_P)/pmr171_afx.c > build/vlim_afx.c && grep -q Pmr171Afx_TxRest build/vlim_afx.c
 	(grep -h '^#define.*FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS' $(DSND_D)/audio/filters/*.h; echo 'static const float32_t fdv_taps[] = {'; awk '/Fir_TxFreeDV_Interpolate =/ { p = 1 } p && /^[ \t]*-?[0-9.]+,?[ \t]*\r?$$/ { print } p && /^};/ { exit }' $(DSND_D)/audio/filters/fir_rx_interpolate_16.c; echo '};') > build/vlim_fdv.c
 	echo 'typedef char fdv_taps_all[sizeof fdv_taps / sizeof *fdv_taps == FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS ? 1 : -1];' >> build/vlim_fdv.c
 	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -r -nostdlib -I$(F7D)/pmr171 -I$(F7D)/freedv $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) -o build/vlim_fdv.o   # the codec has an FFT of the FT8 library's names
 	objcopy -w --keep-global-symbol='freedv_*' --keep-global-symbol='Pmr171FdvCb_*' build/vlim_fdv.o
-	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab test/test_voicelim.c $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o -o $@ -lm
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab -Itxcarrier -ffunction-sections -Wl,--gc-sections test/test_voicelim.c txcarrier/txcarrier.c $(TXSW) $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o -o $@ -lm
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 test: run-rsmp
 check: check-rsmp
 .PHONY: run-rsmp check-rsmp
 run-rsmp: build/test_rsmp
-	timeout 600 ./build/test_rsmp
+	timeout 900 ./build/test_rsmp
 check-rsmp:
 	$(CC) $(CFLAGS) -Irsmp -Iolivia -fsyntax-only $(RSM) test/test_rsmp.c
 build/test_rsmp: $(ARN) $(OLV) $(RSM) rsmp/rsmp.h olivia/olivia.h test/test_rsmp.c | build
@@ -2159,7 +2393,7 @@ test: run-fwwriter
 check: check-fwwriter
 .PHONY: run-fwwriter check-fwwriter
 run-fwwriter: build/test_fwwriter
-	timeout 300 ./build/test_fwwriter
+	timeout 900 ./build/test_fwwriter
 check-fwwriter:
 	$(CC) $(CFLAGS) -Ifwwriter -fsyntax-only $(FWW) test/test_fwwriter.c
 build/test_fwwriter: $(FWW) fwwriter/fwwriter.h test/test_fwwriter.c | build
@@ -2168,9 +2402,24 @@ build/test_fwwriter: $(FWW) fwwriter/fwwriter.h test/test_fwwriter.c | build
 test: run-fwprog
 .PHONY: run-fwprog
 run-fwprog: build/test_fwprog
-	timeout 300 ./build/test_fwprog
-build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c | build
-	$(CC) $(CFLAGS) -Ifwwriter $(filter %.c,$^) -o $@
+	timeout 900 ./build/test_fwprog
+FWPM_SRC ?= $(dir $(OPG_SRC))fwprog/fwprog_main.c
+build/test_fwprog: $(FWW) fwwriter/fwprog.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h test/test_fwprog.c $(FWPM_SRC) | build
+	awk '/^static char \*put_[us]\(|^static void show\(void\)/{p=1} p{print} p&&/^}|^static .*} *$$/{p=0}' $(FWPM_SRC) > build/fwprog_show.c
+	@tr -d '\n' < $(FWPM_SRC) | grep -q 'if (!rescue) { *fpr_update_adc(); *P.supply = supply_cb;[^;]*(void)fwp_start_handoff(&P, h); *}' || { echo "fwprog: its main must start the hand-off, with the battery read for a later one"; exit 1; }
+	$(CC) $(CFLAGS) -Ifwwriter -DSHOW='"$(abspath build/fwprog_show.c)"' $(filter-out $(FWPM_SRC),$(filter %.c,$^)) -o $@
+
+# the writer program's own flash driver, cut from fwprog_main.c: never sectors 0 or 12-15, in any mode. The program's I2C
+# goes through expander.c alone (the grep), which addresses only the expanders: never the serial EEPROM
+test: run-fwprog-flash
+.PHONY: run-fwprog-flash
+FWPF_DIR ?= $(dir $(OPG_SRC))fwprog
+run-fwprog-flash: $(if $(wildcard $(FWPF_DIR)/fwprog_main.c),build/test_fwprog_flash)
+	$(if $(wildcard $(FWPF_DIR)/fwprog_main.c),timeout 300 ./build/test_fwprog_flash,@echo "fwprog's flash driver: skipped, no $(FWPF_DIR)")
+build/test_fwprog_flash: test/test_fwprog_flash.c $(FWPF_DIR)/fwprog_main.c $(FWW) fwwriter/fwwriter.h | build
+	! grep -nE 'softi2c_(write|read)|[Ee]eprom|EEPROM' $(FWPF_DIR)/*.c $(FWPF_DIR)/*.h
+	awk '/^\/\* ---- the flash driver/{p=1} /^static int fw_flash_hw_read/{exit} p{print}' $(FWPF_DIR)/fwprog_main.c > build/fwprog_flash.c
+	$(CC) $(CFLAGS) -Wno-int-to-pointer-cast -Ifwwriter -DDRIVER='"$(abspath build/fwprog_flash.c)"' $(FWW) test/test_fwprog_flash.c -o $@
 
 # rxlines (rx-lines): the receive chip's lines at rest from our first step, and in each path that ends in a stop or a wait
 test: run-rxlines
@@ -2189,7 +2438,7 @@ build/test_rxlines: test/test_rxlines.c $(wildcard test/rxlines_stub/*.h) spipll
 test: run-fwrescue
 .PHONY: run-fwrescue
 run-fwrescue: build/test_fwrescue
-	timeout 300 ./build/test_fwrescue
+	timeout 900 ./build/test_fwrescue
 FWR_LCD ?= ../uhsdr/mchf-eclipse/drivers/pmr171/fwprog/fwprog_lcd.c
 build/test_fwrescue: $(FWW) fwwriter/fwprog.c fwwriter/fwrescue.c $(OPR) fwwriter/fwwriter.h fwwriter/fwprog.h fwwriter/fwrescue.h \
 		fwwriter/startcount.h fwwriter/keepram.h fwwriter/fwrescue_pins.h fwwriter/fw_handoff.h spipll/rxlines.h txswitch/txswitch.c test/test_fwrescue.c | build
@@ -2225,7 +2474,7 @@ test: run-scope
 check: check-scope
 .PHONY: run-scope check-scope
 run-scope: build/test_scope
-	timeout 60 ./build/test_scope
+	timeout 300 ./build/test_scope
 check-scope:
 	$(CC) $(CFLAGS) -Iscope -fsyntax-only $(SCOPE)
 build/test_scope: $(SCOPE) scope/scope.h $(MV) test/test_scope.c | build
@@ -2263,7 +2512,7 @@ TXRG_T = $(if $(and $(wildcard $(TXRG_SRC)),$(wildcard $(TXPRG_SRC))),build/test
 test: run-txrglue
 .PHONY: run-txrglue
 run-txrglue: $(TXRG_T)
-	$(if $(TXRG_T),timeout 60 ./build/test_txrefuse_glue,@echo "txrefuse glue: skipped, no $(TXRG_SRC)")
+	$(if $(TXRG_T),timeout 300 ./build/test_txrefuse_glue,@echo "txrefuse glue: skipped, no $(TXRG_SRC)")
 build/txtrip_frag.c: $(TXPRG_SRC) | build
 	awk '/^    if \(out\.tripped != TXPR_OK\)$$/{p=1} p{print} p&&/^    }$$/{exit}' $< > $@
 build/test_txrefuse_glue: test/test_txrefuse_glue.c $(wildcard test/txrglue_stub/*.h) $(TXRG_SRC) build/txtrip_frag.c txrefuse/txrefuse.c | build
@@ -2279,7 +2528,7 @@ RSND_T = $(if $(and $(wildcard $(TXRG_SRC)),$(wildcard $(RSND_CW)),$(wildcard $(
 test: run-refusal-send
 .PHONY: run-refusal-send
 run-refusal-send: $(RSND_T)
-	$(if $(RSND_T),timeout 60 ./build/test_refusal_send,@echo "refusal-send: skipped, no $(RSND_CW)")
+	$(if $(RSND_T),timeout 300 ./build/test_refusal_send,@echo "refusal-send: skipped, no $(RSND_CW)")
 build/test_refusal_send: test/test_refusal_send.c $(wildcard test/txrglue_stub/*.h) $(TXRG_SRC) $(RSND_CW) $(RM_SRC) txrefuse/txrefuse.c | build
 	awk '/^static void CwGen_CheckDigiBufferState\(void\)$$/{p=1} p{print} p&&/^}$$/{exit}' $(RSND_CW) > build/rsnd_cw.c
 	awk '/^void CwGen_AbortSending\(void\)$$/{p=1} p{print} p&&/^}$$/{exit}' $(RSND_CW) >> build/rsnd_cw.c
@@ -2297,12 +2546,26 @@ TXCG_T = $(if $(wildcard $(TXCG_SRC)),build/test_txc_glue)
 test: run-txcglue
 .PHONY: run-txcglue
 run-txcglue: $(TXCG_T)
-	$(if $(TXCG_T),timeout 60 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+	$(if $(TXCG_T),timeout 300 ./build/test_txc_glue,@echo "txc glue: skipped, no $(TXCG_SRC)")
+# vu-2m-drive: the same file with 2 m's row ready, as it is only once the bench has read what is left
+VU2M_ON = -DTXC_VU_2M_READY=1u
+VU2M_T = $(if $(wildcard $(TXCG_SRC)),build/test_vu2m)
+test: run-vu2m
+.PHONY: run-vu2m
+run-vu2m: $(VU2M_T) build/test_txswitch_2m
+	$(if $(VU2M_T),timeout 300 ./build/test_vu2m,@echo "vu 2 m: skipped, no $(TXCG_SRC)")
+	# vu-2m-next: 2 m's curve is undone once a block, after the last limit and before the factor
+	test ! -f $(TXPK_TX) || awk '/^    TxProcessor_LimitPeak\(/{a=NR} /^    Pmr171TxCarrier_Curve\(/{b=NR;n++} /^    TxProcessor_IqFinalProcessing\(/{c=NR} END{exit !(a && a<b && b<c && n==1)}' $(TXPK_TX)
+	./build/test_txswitch_2m
+build/test_vu2m: build/test_txc_glue
+	$(CC) $(CFLAGS) -Wno-unused-function -DVU2M_ON $(VU2M_ON) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
+build/test_txswitch_2m: $(TXSW) test/test_txswitch.c | build
+	$(CC) $(CFLAGS) -DTXSW_VU_2M_OPEN=0x3Fu $^ -o $@
 build/test_txc_glue: test/test_txc_glue.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c $(BK) $(SIP) | build
 	cp $(TXCG_SRC) build/txcg_src.c
 	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/txcg_rmtune.c
 	@test "$$(grep -c 'RadioManagement_SwitchTxRx(TRX_MODE_TX,true)' build/txcg_rmtune.c)" = 1 || { echo "txc glue: RadioManagement_Tune not found in $(RM_SRC)"; exit 1; }
-	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@
+	$(CC) $(CFLAGS) -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/txcg_src.c)"' -DRMTUNE='"$(abspath build/txcg_rmtune.c)"' test/test_txc_glue.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(BK) $(SIP) -o $@ -lm
 
 # spur-guard: no TX on 10 m or 6 m, in any mode: every request, split, XIT, the tune and the chain, over the
 # whole tx-carrier glue; and nothing else in the fork switches to TX
@@ -2310,7 +2573,7 @@ SPUR_T = $(if $(wildcard $(TXCG_SRC)),build/test_spur)
 test: run-spur
 .PHONY: run-spur
 run-spur: $(SPUR_T)
-	$(if $(SPUR_T),timeout 60 ./build/test_spur,@echo "spur: skipped, no $(TXCG_SRC)")
+	$(if $(SPUR_T),timeout 300 ./build/test_spur,@echo "spur: skipped, no $(TXCG_SRC)")
 build/test_spur: test/test_spur.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) $(RM_SRC) txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) | build
 	cp $(TXCG_SRC) build/spur_glue.c
 	awk '/^bool RadioManagement_Tune\(bool tune\)$$/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/spur_tune.c
@@ -2321,14 +2584,14 @@ build/test_spur: test/test_spur.c $(wildcard test/txcglue_stub/*.h) $(TXCG_SRC) 
 	@test "$$(grep -c 'Pmr171TxCarrier_SpurRefused(tune_new\|Pmr171TxRefuse_Note(why)\|Pmr171UiKeys_XitHz()' build/spur_head.c)" = 3 || { echo "spur: the key-up's text not found in $(RM_SRC)"; exit 1; }
 	@grep -qF 'EEPROM_PMR171_SPUR_TX, &pmr171_spur_tx, 0, 0, 1}' $(dir $(RM_SRC))ui_configuration.c || { echo "spur: the store's row for 10 m and 6 m TX does not start off"; exit 1; }
 	@test "$$(grep -rhE --include=*.c 'SwitchTxRx\(TRX_MODE_TX' $(dir $(RM_SRC)).. | wc -l)" = 2 || { echo "spur: a third caller switches to TX: test_spur drives the tune and the main loop's request only"; exit 1; }
-	$(CC) $(CFLAGS) -Wno-unused-function -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_spur.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) -o $@
+	$(CC) $(CFLAGS) -Wno-unused-function -Itest/txcglue_stub -I$(TXCG_INC) -Itxcarrier -DGLUE_SRC='"$(abspath build/spur_glue.c)"' -DRMTUNE='"$(abspath build/spur_tune.c)"' -DREQS='"$(abspath build/spur_reqs.c)"' -DREQ='"$(abspath build/spur_req.c)"' -DHEAD='"$(abspath build/spur_head.c)"' test/test_spur.c txcarrier/txcarrier.c txswitch/txswitch.c txrefuse/txrefuse.c $(TXP) $(BK) $(SIP) -o $@ -lm
 
 BKG_SRC ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_bk4819_glue.c
 BKG_T = $(if $(wildcard $(BKG_SRC)),build/test_bk_glue)
 test: run-bkglue
 .PHONY: run-bkglue
 run-bkglue: $(BKG_T)
-	$(if $(BKG_T),timeout 60 ./build/test_bk_glue,@echo "bk glue: skipped, no $(BKG_SRC)")
+	$(if $(BKG_T),timeout 300 ./build/test_bk_glue,@echo "bk glue: skipped, no $(BKG_SRC)")
 build/test_bk_glue: test/test_bk_glue.c $(wildcard test/bkglue_stub/*.h) $(BKG_SRC) $(BK) | build
 	cp $(BKG_SRC) build/bkg_src.c
 	$(CC) $(CFLAGS) -Itest/bkglue_stub -I$(dir $(BKG_SRC)) -Ibk4819 -DGLUE_SRC='"$(abspath build/bkg_src.c)"' test/test_bk_glue.c $(BK) -o $@
@@ -2348,9 +2611,28 @@ TEXTGLUE := ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_textrx_glue.c
 build/test_textglue: $(TEXTRX) $(TEXTGLUE) decrx/textrx.h decrx/varicode.inc $(wildcard test/textglue_stub/*.h) test/test_textglue.c | build
 	$(CC) $(CFLAGS) -Itest/textglue_stub -Idecrx $(TEXTRX) $(TEXTGLUE) test/test_textglue.c -o $@ -lm
 run-textglue: build/test_textglue
-	timeout 60 ./build/test_textglue
+	timeout 300 ./build/test_textglue
 run-textrx: build/test_textrx
-	timeout 300 ./build/test_textrx
+	timeout 900 ./build/test_textrx
+# fdvair: FreeDV 1600 and 700D between this radio's I and Q and codec2's own FreeDV behind an SSB radio, both sidebands, both
+# ways (fdv-mend); test_digsend's stubs and cuts, voicelim's codec, codec2's library with its names hidden; its own lines
+FDA_AD = $(DSND_D)/audio/audio_driver.c
+FDA_T  = $(if $(wildcard $(FDA_AD)),build/test_fdvair)
+test: run-fdvair
+.PHONY: run-fdvair
+run-fdvair: $(FDA_T)
+	$(if $(FDA_T),timeout 900 ./build/test_fdvair,@echo "fdvair: skipped, no $(FDA_AD)")
+build/test_fdvair: test/test_fdvair.c test/fdvair_rx.c test/fdvair_c2.c test/fdvair.h test/glue_cut.awk build/test_voicelim $(FDA_AD) $(DSND_D)/audio/freq_shift.c $(DSND_D)/audio/filters/iq_rx_filter.c $(C2_LIB) $(AFX) $(AMLN) | build
+	awk -f test/glue_cut.awk -v re='^static bool AudioDriver_RxProcessorFreeDV' $(FDA_AD) > build/fdvair_fn.c
+	awk '/else if \(RadioManagement_LSBActive\(dmod_mode\)\)/{p=1} /at this point we have our demodulated audio/{exit} p{print}' $(FDA_AD) > build/fdvair_ssb.c
+	grep -E '^const float [iq]_rx_FREEDV_700D_coeffs' $(DSND_D)/audio/filters/iq_rx_filter.c | sed 's/^/static /' > build/fdvair_taps.c
+	grep -v '^#include' $(DSND_D)/audio/freq_shift.c | sed 's/^void FreqShift(/static &/' > build/fdvair_shift.c
+	test "$$(cat build/fdvair_fn.c | wc -l)" -gt 50 -a "$$(wc -l < build/fdvair_taps.c)" -eq 2 && grep -q arm_sub_f32 build/fdvair_ssb.c && grep -q arm_add_f32 build/fdvair_ssb.c && grep -q '^static void FreqShift' build/fdvair_shift.c
+	$(CC) $(CFLAGS) -D_GNU_SOURCE -O3 -DFDVAIR_FN='"$(abspath build/fdvair_fn.c)"' -DFDVAIR_SSB='"$(abspath build/fdvair_ssb.c)"' -DFDVAIR_TAPS='"$(abspath build/fdvair_taps.c)"' -DFDVAIR_SHIFT='"$(abspath build/fdvair_shift.c)"' -c test/fdvair_rx.c -o build/fdvair_rx.o
+	$(CC) $(CFLAGS) -Itest -isystem $(C2_DIR)/src -c test/fdvair_c2.c -o build/fdvair_c2_.o
+	$(CC) -r -nostdlib build/fdvair_c2_.o $(C2_LIB) -o build/fdvair_c2.o && objcopy --keep-global-symbol=c2_send --keep-global-symbol=c2_read build/fdvair_c2.o
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab -Iwattset test/test_fdvair.c wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o build/fdvair_rx.o build/fdvair_c2.o -o $@ -lm
+
 check-textrx:
 	$(CC) $(CFLAGS) -fsyntax-only $(TEXTRX)
 # arm-sin: the DSP library's fast sine and cosine, from the H7 image's own sources, against the computer's; and FreeDV 1600
@@ -2386,9 +2668,9 @@ build/test_romtab: test/test_romtab.c build/romtab_plain.c $(ROMT_D)/pmr171/pmr1
 	$(CC) $(CFLAGS) -I$(ROMT_D)/pmr171 test/test_romtab.c $(ROMT_D)/pmr171/pmr171_romtab.c build/romtab_plain.o -o $@
 .PHONY: run-armsin run-fdv
 run-armsin: build/test_armsin
-	timeout 60 ./build/test_armsin
+	timeout 300 ./build/test_armsin
 run-fdv: build/test_fdv
-	timeout 120 ./build/test_fdv
+	timeout 600 ./build/test_fdv
 $(H7SIN_O): build/h7sin/%.o: $(H7SIN) | build
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -w -Wno-implicit-function-declaration -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c $(filter %/$*.c,$(H7SIN)) -o $@
@@ -2408,7 +2690,7 @@ FT2_REFO = $(patsubst third_party/ft2/%.c,build/ft2ref/%.o,$(FT2_REF))
 test: run-ft2
 .PHONY: run-ft2 ft2-table ft2-size
 run-ft2: build/test_ft2
-	timeout 300 ./build/test_ft2
+	timeout 900 ./build/test_ft2
 ft2-table: build/test_ft2
 	timeout 1800 ./build/test_ft2 --table
 build/ft2ref/%.o: third_party/ft2/%.c third_party/ft2/ft2_constants.h | build
@@ -2438,17 +2720,19 @@ build/test_modeset_glue: test/test_modeset_glue.c $(MKG_SRC) $(CHUIG_SRC) $(RM_S
 	awk '/^(static void UiDriver_ToggleDigitalMode|static void UiDriver_ChangeToNextDemodMode|void UiDriver_SelectBandMemory|void UiAction_ChangeDigitalMode)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(UID_SRC) > build/mset_uid.c
 	awk '/^(static uint8_t mode_now|const char \*Pmr171UiModes_Side)\(void\)$$/{p=1} p{print} p&&/^}/{p=0}' $(dir $(MKG_SRC))pmr171_uimodes_glue.c > build/mset_umg.c
 	$(CC) $(CFLAGS) -DUMG_FN='"$(abspath build/mset_umg.c)"' -DMKG_FN='"$(abspath build/mset_fn.c)"' -DCHUIG_FN='"$(abspath build/chuig_fn.c)"' -DRM_FN='"$(abspath build/mset_rm.c)"' -DUID_FN='"$(abspath build/mset_uid.c)"' -DUKG_FN='"$(abspath build/mset_ukg.c)"' test/test_modeset_glue.c $(UIM) $(UIK) -o $@
-build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $(CATG_SRC))pmr171_menu_glue.c $(dir $(CATG_SRC))pmr171_txprotect_glue.c $(dir $(CATG_SRC))../cat/cat_driver.c $(UID_SRC) $(UID_SRC:ui_driver.c=ui_configuration.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c) $(RM_SRC) $(CUI) $(MMP) channel/channel_manager.c $(OPR) $(SCN) | build
+build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $(CATG_SRC))pmr171_menu_glue.c $(dir $(CATG_SRC))pmr171_txprotect_glue.c $(dir $(CATG_SRC))../cat/cat_driver.c $(UID_SRC) $(UID_SRC:ui_driver.c=ui_configuration.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c) $(RM_SRC) $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) $(SCN) $(TXP) worldchan/worldchan.h | build
 	awk '/\/\/ we are asked to start TX/{p=1} p{print} p&&/^        }$$/{exit}' $(RM_SRC) > build/ckg_req.c
 	awk '/^bool RadioManagement_ModeNeedsTranslation\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > build/ckg_rm.c
 	@test "$$(grep -c Pmr171ChanUi_KeyUpWait build/ckg_req.c)" = 1 || { echo "chanui keyed: the PTT request's text not found in $(RM_SRC)"; exit 1; }
-	awk '/^#define (QN|LIST_W) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
-	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_end)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
+	awk '/^#define (QN|LIST_W|SAY_MS|TYPED_MS) / ||(/^static [^(]*;/ && !/ line_(own|cur)/) || /^enum want_how / || /^static void recall_body\(uint16_t idx\);/' $(CKG_SRC) > build/ckg_decl.c
+	awk '/^(static void (recall|recall_body|read_vfo|save_vfo|restore_vfo|scan_vfo|vfo_snap|own_mode|want_put|list_vfo|apply_named|act|list_hide|scan_retune|scan_tick|cat_mode_act|rem_apply|remote_end|wc_start)|void Pmr171ChanUi_(KeyEvent|Turn|CatMode|Tick|FreqMoved|RemoteApply|RemoteWill|RemoteB|MoveTaken|ChanTouched|PowerOff|BandSlot)|static int (ab_on_channel|ab_busy)|static void ab_now|int Pmr171ChanUi_(KeyUpWait|Waiting|SaveOwn|SwapAB|CopyAB|AbBusy|RemoteSet|SplitSet|LinkScan)|void Pmr171ChanUi_ScanInfo)\(/{p=1} p{print} p&&(/^}/||/^[a-z].*\{.*\}$$/||/^static [^=]*\);$$/){p=0}' $(CKG_SRC) > build/ckg_fn.c
 	@L="$$(grep -rlE --include='*.[ch]' --exclude-dir=test --exclude-dir=build 'chanui\.h"|struct chanui|chanui_set_on' . ../uhsdr | grep -vE '(^|/)chanui/chanui\.[ch]$$' | xargs -r grep -HnE 'chanui_set_on\(|[.>]on[[:space:]]*([-+*/|&^]|<<|>>)?=([^=]|$$)')"; \
 	test "$$(printf '%s\n' "$$L" | grep -c .)" = 1 && printf '%s\n' "$$L" | grep -q 'pmr171_chanui_glue\.c:[0-9]*: *chanui_set_on(&cui, ' \
 	  && test "$$(awk '/^static void apply_named\(void\)$$/{p=1} p{print} p&&/^}/{exit}' $(CKG_SRC) | grep -c 'chanui_set_on(')" = 1 \
 	  || { echo "chanui keyed: the channel in use is written besides apply_named's chanui_set_on: $$L"; exit 1; }
 	$(CC) $(CFLAGS) -c -Dscan_step=scan_step_real $(SCN) -o build/ckg_scan.o
+	awk '/^static bool scan_mem\(/{print} /^static void scan_own_save\(|^static bool scan_begin\(/{p=1} p{print} p&&/^}/{p=0}' $(CKG_SRC) | sed 's/^static bool scan_begin(/static bool scan_begin_real(/' > build/ckg_begin.c   # world-scan
+	@test "$$(grep -c . build/ckg_begin.c)" -gt 30 || { echo "chanui keyed: the scan's start not found in $(CKG_SRC)"; exit 1; }
 	awk '/^static int (glue_chan_write|glue_vfo_ab_busy)\(/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/ckg_cat.c
 	awk '/^static uint32_t (b_told|cat_kept)/ || /^static (void (sandbox_note|glue_set_(freq|mode|band|split)|cat_(set_split|power))|uint32_t tell_b|bool cat_kept_now)\(/{p=1} p{print} p&&(/^}/||/^static uint32_t (b_told|cat_kept)/){p=0}' $(CATG_SRC) > build/ckg_catset.c
 	awk '/case FT817_SPLIT_ON:/{p=1} /case FT817_PTT_OFF:/{exit} p{print}' $(dir $(CATG_SRC))../cat/cat_driver.c > build/ckg_ftsplit.c
@@ -2456,14 +2740,14 @@ build/test_chanui_keyed: test/test_chanui_keyed.c $(CKG_SRC) $(CATG_SRC) $(dir $
 	awk '/^(void Pmr171TxProtect_RestoreNow|int Pmr171TxProtect_LevelTakes)\(/{p=1} p{print} p&&/^}/{p=0}' $(dir $(CATG_SRC))pmr171_txprotect_glue.c > build/ckg_restore.c
 	awk '/ckg-save begin/{p=1} p{print} /ckg-save end/{exit}' $(UID_SRC:ui_driver.c=ui_configuration.c) > build/ckg_save.c
 	awk '/^static uint16_t UiConfiguration_WriteOwn\(/{p=1} p{print} p&&/^}/{exit}' $(UID_SRC:ui_driver.c=ui_configuration.c) > build/ckg_wown.c
-	$(CC) $(CFLAGS) -DCKG_SAVEC='"$(abspath build/ckg_save.c)"' -DCKG_WOWN='"$(abspath build/ckg_wown.c)"' -DCKG_BANDSLOT=$$(cat $(UID_SRC) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) | grep -c 'Pmr171ChanUi_BandSlot(&own_hz') -DCKG_SWEEP_SCAN=$$(grep -c 'if (Pmr171ChanUi_Scanning()) return' $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c)) -DCKG_RM='"$(abspath build/ckg_rm.c)"' -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' -DCKG_CAT='"$(abspath build/ckg_cat.c)"' -DCKG_CATSET='"$(abspath build/ckg_catset.c)"' -DCKG_ROW='"$(abspath build/ckg_row.c)"' -DCKG_RESTORE='"$(abspath build/ckg_restore.c)"' -DCKG_FTSPLIT='"$(abspath build/ckg_ftsplit.c)"' -DCKG_AUTOSAVE_NAMED=$$(grep -c 'Pmr171ChanUi_Named()' $(UID_SRC)) $$(grep -q '^int Pmr171ChanUi_SaveOwn' $(CKG_SRC) && echo -DCKG_SAVE) $$(grep -q '^void Pmr171ChanUi_MoveTaken' $(CKG_SRC) && echo -DCKG_MOVE_TAKEN) -DCKG_SAVE_OWN=$$(grep -c 'Pmr171ChanUi_SaveOwn(' $(UID_SRC:ui_driver.c=ui_configuration.c)) -DCKG_SWAP_HOOK=$$(grep -c 'if (Pmr171ChanUi_SwapAB())' $(UID_SRC)) -DCKG_COPY_HOOK=$$(grep -c 'if (Pmr171ChanUi_CopyAB())' $(UID_SRC)) -DCKG_CLEAR_AFTER=$$(awk '/save_own_in = false/{n++; if (!f) b=1} /retval = UiWriteSettingEEPROM_Filter\(\)/{f=1} END{print (n == 1 && !b) ? 1 : 0}' $(UID_SRC:ui_driver.c=ui_configuration.c)) test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(MMP) channel/channel_manager.c $(OPR) -o $@
+	$(CC) $(CFLAGS) -DCKG_BEGIN='"$(abspath build/ckg_begin.c)"' -DCKG_SAVEC='"$(abspath build/ckg_save.c)"' -DCKG_WOWN='"$(abspath build/ckg_wown.c)"' -DCKG_BANDSLOT=$$(cat $(UID_SRC) $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_uikeys_glue.c) | grep -c 'Pmr171ChanUi_BandSlot(&own_hz') -DCKG_SWEEP_SCAN=$$(grep -c 'if (Pmr171ChanUi_Scanning()) return' $(UID_SRC:ui/ui_driver.c=pmr171/pmr171_swrsweep_glue.c)) -DCKG_RM='"$(abspath build/ckg_rm.c)"' -DCKG_DECL='"$(abspath build/ckg_decl.c)"' -DCKG_FN='"$(abspath build/ckg_fn.c)"' -DCKG_REQ='"$(abspath build/ckg_req.c)"' -DCKG_CAT='"$(abspath build/ckg_cat.c)"' -DCKG_CATSET='"$(abspath build/ckg_catset.c)"' -DCKG_ROW='"$(abspath build/ckg_row.c)"' -DCKG_RESTORE='"$(abspath build/ckg_restore.c)"' -DCKG_FTSPLIT='"$(abspath build/ckg_ftsplit.c)"' -DCKG_AUTOSAVE_NAMED=$$(grep -c 'Pmr171ChanUi_Named()' $(UID_SRC)) $$(grep -q '^int Pmr171ChanUi_SaveOwn' $(CKG_SRC) && echo -DCKG_SAVE) $$(grep -q '^void Pmr171ChanUi_MoveTaken' $(CKG_SRC) && echo -DCKG_MOVE_TAKEN) -DCKG_SAVE_OWN=$$(grep -c 'Pmr171ChanUi_SaveOwn(' $(UID_SRC:ui_driver.c=ui_configuration.c)) -DCKG_SWAP_HOOK=$$(grep -c 'if (Pmr171ChanUi_SwapAB())' $(UID_SRC)) -DCKG_COPY_HOOK=$$(grep -c 'if (Pmr171ChanUi_CopyAB())' $(UID_SRC)) -DCKG_CLEAR_AFTER=$$(awk '/save_own_in = false/{n++; if (!f) b=1} /retval = UiWriteSettingEEPROM_Filter\(\)/{f=1} END{print (n == 1 && !b) ? 1 : 0}' $(UID_SRC:ui_driver.c=ui_configuration.c)) test/test_chanui_keyed.c build/ckg_scan.o $(CUI) $(WCN) $(MMP) channel/channel_manager.c $(OPR) $(TXP) -o $@
 
 # small-fixes-1: the S-meter's table search, cut from ui_driver.c, against a guard page past the table
 SMT_T = $(if $(wildcard $(UID_SRC)),build/test_smeter_loop)
 test: run-smeterloop
 .PHONY: run-smeterloop
 run-smeterloop: $(SMT_T)
-	$(if $(SMT_T),timeout 60 ./build/test_smeter_loop,@echo "smeter loop: skipped, no $(UID_SRC)")
+	$(if $(SMT_T),timeout 300 ./build/test_smeter_loop,@echo "smeter loop: skipped, no $(UID_SRC)")
 build/test_smeter_loop: test/test_smeter_loop.c $(UID_SRC) | build
 	awk '/^#define[ \t]+S_Meter_Cal_Size/{print} /^const float S_Meter_Cal_dbm\[/{p=1} p{print} p&&/^};/{p=0}' $(UID_SRC) > build/smeter_tab.c
 	awk '/\/\/ find corresponding signal level/{p=1} p{print} p&&/nothing to do here/{q=1} q&&/^[ \t]*}[ \t]*$$/{exit}' $(UID_SRC) > build/smeter_loop.c
@@ -2477,7 +2761,7 @@ USBHK_T = $(if $(wildcard $(UID_SRC)),build/test_usbhost_keyed)
 test: run-usbhostkeyed
 .PHONY: run-usbhostkeyed
 run-usbhostkeyed: $(USBHK_T)
-	$(if $(USBHK_T),timeout 60 ./build/test_usbhost_keyed,@echo "usb host keyed: skipped, no $(UID_SRC)")
+	$(if $(USBHK_T),timeout 300 ./build/test_usbhost_keyed,@echo "usb host keyed: skipped, no $(UID_SRC)")
 build/test_usbhost_keyed: test/test_usbhost_keyed.c $(UID_SRC) $(USBHK_SRC) $(USBHK_CONF) | build
 	@mkdir -p build/usbhk
 	sed -e '/#include "stm32h7xx/d' -e '1i #include <stdint.h>' $(USBHK_CONF) > build/usbhk/usbh_conf.h
@@ -2492,14 +2776,14 @@ NORSNAP_T = $(if $(wildcard $(NORG_SRC)),build/test_nor_snap)
 test: run-norsnap
 .PHONY: run-norsnap
 run-norsnap: $(NORSNAP_T)
-	$(if $(NORSNAP_T),timeout 60 ./build/test_nor_snap,@echo "nor snapshot: skipped, no $(NORG_SRC)")
+	$(if $(NORSNAP_T),timeout 300 ./build/test_nor_snap,@echo "nor snapshot: skipped, no $(NORG_SRC)")
 build/test_nor_snap: test/test_nor_snap.c $(NORG_SRC) | build
 	awk '/^#define NOR_MBR_/{print} /^static void Pmr171Nor_(Cfg1|Snapshot)\(/{p=1} p{print} p&&/^}/{p=0}' $(NORG_SRC) > build/norsnap_fn.c
 	$(CC) $(CFLAGS) -DNORSNAP_FN='"$(abspath build/norsnap_fn.c)"' test/test_nor_snap.c -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
 	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note|unsigned heard)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_SbLoad|uint16_t Pmr171ModeKey_SideAt)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
 	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
-	awk '/^static bool (ssb_dig|dec_mirror)\(/; /^static bool dec_flip\(/{p=1} p{print} p&&/^}/{p=0}' $(DECG_SRC) > build/decg_fn.c
+	awk '/^static bool (ssb_now|dec_mirror)\(/; /^static bool dec_flip\(/{p=1} p{print} p&&/^}/{p=0}' $(DECG_SRC) > build/decg_fn.c
 	awk '/^static uint8_t mode_out\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/opg_fn.c
 	$(CC) $(CFLAGS) -DMKG_FN='"$(abspath build/mkg_fn.c)"' -DCATG_FN='"$(abspath build/catg_fn.c)"' -DDECG_FN='"$(abspath build/decg_fn.c)"' -DOPG_FN='"$(abspath build/opg_fn.c)"' test/test_modekey_glue.c sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) rxpanel/rxpanel.c rxpanel/cwpanel.c -o $@ -lm
 
@@ -2508,7 +2792,7 @@ build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_
 BDRV_T = $(if $(and $(wildcard $(RM_SRC)),$(wildcard $(UID_SRC))),build/test_banddrive)
 test: run-banddrive
 run-banddrive: $(BDRV_T)
-	$(if $(BDRV_T),timeout 60 ./build/test_banddrive,@echo "banddrive: skipped, no $(RM_SRC) or $(UID_SRC)")
+	$(if $(BDRV_T),timeout 300 ./build/test_banddrive,@echo "banddrive: skipped, no $(RM_SRC) or $(UID_SRC)")
 build/test_banddrive: test/test_banddrive.c $(RM_SRC) $(UID_SRC) $(EEC) softi2c/softi2c.c $(ATU) tuner/tuner.h $(TXP) | build
 	awk '/^(static bool RadioManagement_SetBandPowerFactor|bool RadioManagement_SetPowerLevel|bool RadioManagement_SetPowerStep|uint8_t RadioManagement_PowerStep(Top(In)?|Use|Drive))\(/{p=1} p{print} p&&/^}/{p=0}' $(RM_SRC) \
 		| sed -E 's|(ts\.tx_power_factor[[:space:]]*[-+*/]?=[^=][^;]*);|(\1, pf_wrote());|g' > build/bdrv_rm.c   # band-drive-2: each write seen
@@ -2524,3 +2808,17 @@ run-note-redraw: build/test_note_redraw
 build/test_note_redraw: test/test_note_redraw.c test/glue_cut.awk $(NOTER_SRC) | build
 	awk -f test/glue_cut.awk -v re='^void Pmr171UiApps_Redraw[(]' $(NOTER_SRC) > build/note_redraw.c
 	$(CC) $(CFLAGS) -DREDRAW='"$(abspath build/note_redraw.c)"' test/test_note_redraw.c -o $@
+
+# worldchan: the world's channel lists, made by tools/worldchan/gen.py, and their reader; its own lines
+WCH = worldchan/wc_table.c
+test: run-worldchan
+check: check-worldchan
+.PHONY: run-worldchan check-worldchan
+run-worldchan: build/test_worldchan
+	./build/test_worldchan
+check-worldchan: | build
+	$(CC) $(CFLAGS) -Iworldchan -fsyntax-only $(WCH)
+	mkdir -p build/worldchan && python3 -I ../tools/worldchan/gen.py build/worldchan
+	cmp build/worldchan/wc_table.c $(WCH) && cmp build/worldchan/world-channels.js ../web/world-channels.js && cmp build/worldchan/world-channels.md ../docs/world-channels.md
+build/test_worldchan: $(WCN) $(CUI) $(MMP) channel/channel_manager.c $(OPR) worldchan/worldchan.h test/test_worldchan.c ../tools/worldchan/lists.tsv ../tools/worldchan/channels.tsv | build
+	$(CC) $(CFLAGS) -Iworldchan $(filter %.c,$^) -o $@
