@@ -36,7 +36,7 @@ The image goes on by probe only. Never copy it to a stick: the tools that make a
    The three values are in the group, not here.
 
    Any other value: stop. The firmware refuses the key-up too (57).
-6. `pmr171_vub_knobs` reads FF 02 64 FF. Set its bytes in receive only, with one-byte writes: a 32-bit write changes all four. They are in the DTCM, from 0x2001F100 to 0x2001F2FF; if your ELF says 0x24..., it is the wrong ELF. Each is taken at the next key-up and stays until it's written again or the radio restarts. The addresses come from your own build's ELF, and in the image of 00069cc9c, rows 7 to 14 only, they are: `pmr171_vub_timer` 0x2001F100, `pmr171_vub_knobs` 0x2001F10C, `pmr171_txlast` 0x2001F110, `pmr171_vub_check` 0x2001F1E4. If yours differ, stop.
+6. `pmr171_vub_knobs` reads FF 02 64 FF. Set its bytes in receive only, with one-byte writes: a 32-bit write changes all four. They are in the DTCM, from 0x2001F100 to 0x2001F2FF (to 0x2001F7FF in the image of e2b239d39); if your ELF says 0x24..., it is the wrong ELF. Each is taken at the next key-up and stays until it's written again or the radio restarts. The addresses come from your own build's ELF, and in the image of 00069cc9c, rows 7 to 14 only, they are: `pmr171_vub_timer` 0x2001F100, `pmr171_vub_knobs` 0x2001F10C, `pmr171_txlast` 0x2001F110, `pmr171_vub_check` 0x2001F1E4. If yours differ, stop.
 
    | Byte | Name | At a start | What it does |
    |---|---|---|---|
@@ -168,7 +168,7 @@ Rows 17 to 23 are done, on the image of d98cf0505. On 2 m the factor is a clean,
 ## Rows 27 to 29: a lower oscillator level (27 Dec 2026)
 Rows 24, 25 and 26 at 446.000 are done, on the image of 8f4c51e36. The factor is a real power control on both bands: on 2 m 195 gives 0.32 W, 243 gives 1.16 W, 303 gives 2.93 W and 378 gives 4.94 W. What's left is the other lines. At 378 the oscillator (dial + TX IF) is 39.9 dB under the carrier and the dial less twice the TX IF is 40.2 dB under. At 243 the oscillator is only 26.3 dB under. The BK4819 is that oscillator, and until now it always ran at its most here, gain 7. These rows try it lower.
 
-**They need their own image:** commit bd6690523 of branch `vu-superhet` (its code is 175649c08), sha256 `2041184e07f65b842592b7f80f6405a1b84058b18c2dd035f3f8882e86bf29ec` (`fw-i40h7-pmr171-vubench.bin`), built with `tools/build-uhsdr.sh firmware-pmr171-vubench`. Its start-up screen shows "V/UHF bench bd669052". A TX review of the code and of these rows found nothing to change in the code; its corrections are in the rows. One thing in it is new: **`gain` works on the IF path too.** 0 to 7 sets 0x36's gain bits there, 7 is what the stock writes, FF means 7. Nothing goes over the stock's word. The addresses are those of d98cf0505 (read in this image's ELF).
+**Use the image of the next part, e2b239d39, for these rows, and its addresses only.** The first image for them, now replaced, was commit bd6690523 of branch `vu-superhet` (its code is 175649c08), sha256 `2041184e07f65b842592b7f80f6405a1b84058b18c2dd035f3f8882e86bf29ec` (`fw-i40h7-pmr171-vubench.bin`), built with `tools/build-uhsdr.sh firmware-pmr171-vubench`. Its start-up screen shows "V/UHF bench bd669052". A TX review of the code and of these rows found nothing to change in the code; its corrections are in the rows. One thing in it is new: **`gain` works on the IF path too.** 0 to 7 sets 0x36's gain bits there, 7 is what the stock writes, FF means 7. Nothing goes over the stock's word. The addresses of that image and of d98cf0505 are wrong for the new one.
 
 What changes against rows 17 to 26:
 - **A `gain` of 0 to 7 no longer refuses the IF path.** 08 to FE still refuse with 42, so the check with `gain` 08 stays as it is. `pa_level` must still be FF.
@@ -193,9 +193,23 @@ What we're after, by the group's figure of -16 dBm for each line: the oscillator
 **Row 26, what is left:** `gain` FF, at 430.010 and then at 449.990, `iq` 921 (`0xFC660399`), 1151 (`0xFB80047F`), 1438 (`0xFA61059E`), 1797 (`0xF8FA0705`), 2246 (`0xF73908C6`), never one left out. Go up only while the last one gave under 3 W, and stop at the first over that. The wide look at the last of each frequency.
 
 ## Rows 27 to 29 again, and N3 to N10: the power rule and the other modes (27 Dec 2026)
-**One image for all of them:** branch `vu-bench-9`, built with `tools/build-uhsdr.sh firmware-pmr171-vubench`. Commit: ______, sha256: ______. Not to be keyed before both are filled in here and a TX review has read that commit. It keys rows 27 to 29 and what is left of row 26 with the same words as before. N1 and N2 may be run on it too.
+**One image for all of them:** branch `vu-bench-9`, built with `tools/build-uhsdr.sh firmware-pmr171-vubench`. Commit e2b239d39, sha256 `8364f891f77af4e2bbb647544eae2e142307d122cd3afa1e9e55c3d083216012` (`fw-i40h7-pmr171-vubench.bin`, 1,312,788 bytes). Its start-up screen shows "V/UHF bench e2b239d3". A TX review read its transmit code (9f04390da; only two build checks changed after it) and found nothing to change there; its corrections are in the rows. It keys rows 27 to 29 and what is left of row 26 with the same words as before. N1 and N2 may be run on it too.
 
-**All addresses have moved.** Take them from this image's own ELF: `arm-none-eabi-nm fw-i40h7-pmr171-vubench.elf | grep -E 'pmr171_(vub_|txlast)'`. They lie from 0x2001F100 to 0x2001F7FF; any other is the wrong ELF.
+**Most addresses have moved, and an old one is dangerous.** The four knobs are where they were, so the check with `gain` 08 passes with old addresses too. The old place of `pmr171_vub_if` is now inside the 10 ms record: words written there read back right and are never taken, and 146.520 then keys the BK4819's own FM, row 2's 10.44 W. This image's addresses, read from its own ELF:
+
+| Name | Address |
+|---|---|
+| `pmr171_vub_timer` | 0x2001F100 |
+| `pmr171_vub_knobs` | 0x2001F10C |
+| `pmr171_vub_rec` | 0x2001F110 |
+| `pmr171_txlast` | 0x2001F5C8 |
+| `pmr171_vub_more` | 0x2001F6A8 |
+| `pmr171_vub_if` | 0x2001F6B0 |
+| `pmr171_vub_check` | 0x2001F6B8 |
+
+If you build it yourself, read them again: `arm-none-eabi-nm fw-i40h7-pmr171-vubench.elf | grep -E 'pmr171_(vub_|txlast)'`. If yours differ, stop and say so.
+
+**One more check with no RF, after every restart**, beside the one with `gain` 08: on 446.000 write `path` `0x00FEFF02` and key once. It must be refused with 42. If it keys (about 2 W on 70 cm), the word went to the wrong place: stop. Then put `path` back to the row's.
 
 ### The two new words, `pmr171_vub_more`
 Written like `pmr171_vub_if`: in receive, one 32-bit write each (`mww <address> <word>` in openocd, read back with `mdw <address> 2`). Both are `0xFFFF0000`, off, at every start. They are taken once, at the key-up's start; what is written later waits for the next key-up. A word half written, or one that doesn't fit the others, refuses the key-up with 42.
@@ -218,19 +232,19 @@ Written like `pmr171_vub_if`: in receive, one 32-bit write each (`mww <address> 
 - With 8: FM from the computer or with a packet, USB, AM, CW, RTTY and PSK31, on 146.520 exactly. Never LSB, FreeDV, TUNE, 5 kHz deviation, a program's I and Q, or the radio's own FT8, JS8 or pictures. With 16, USB alone.
 - A power step over 1 without the 4 is refused with 42. One raised while keyed raises nothing.
 
-**After each key-up read 56 words from `pmr171_txlast`.** Word 53 is `0000FF01` with the rule. Word 55 is `run` in the low half and `iq2` in the high half, as the key-up took them: the row's, or the key-up doesn't count. Word 54, the highest factor in millionths, is never over 37800 with the rule. No carrier and word 55 at 0: `run` was missed.
+**After each key-up read 56 words from `pmr171_txlast`.** Word 53 is `EEEEFF01` with the rule; `0000FF01` there means `run` was missed: stop. Word 55 is `run` in the low half and `iq2` in the high half, as the key-up took them: the row's, or the key-up doesn't count (`00000007` for N5, `0000000F` for N6 to N10, `0000001F` for N7's last). Word 54, the highest factor in millionths, is never over 37800 with the rule. Word 55 at 0 in a row with `run`: it was missed, stop.
 
 **The 10 ms record, `pmr171_vub_rec`:** after the unkey, before the next key-up, `mdw <address> 302`. Word 0 the frequency, word 1 the ms at which `iq2` was taken (0: it wasn't), then 300 words, one for each 10 ms from the key-up: forward's count in the low half, reflected's in the high half, 0 where nothing was read. Single reads, not means. The RF starts about 0.2 s in.
 
 **What stops a key-up here, in every mode:** 3 s from the key-up; the watt limit at 6 W, whole from the first result on; the SWR trip; the supply; the rule's own stop at 6 W, no drive to the key-up's end; and the last limit, on the samples themselves: nothing over what 378 gives in FM, whatever the mode, the sound or the balance. **The watt limit goes by means, so it is no guard against a short peak.** The analyzer's watts and the supply are still what a row stops on: the first over 6 W, over 3.5 A, or an SWR trip. In place of "1.1 s after its start" in the Stop list, 3.1 s with `run` 2.
 
-**Before every key-up, with the dial on 446.000:** write `iq`, `path`, `gain`, `run` and `iq2`, read back all five and the other knobs, and only then set 146.520. Never the gain alone, as above.
+**Before every key-up, with the dial on 446.000:** write `iq`, `path`, `gain`, `run` and `iq2`, read back all five and the other knobs. For the N rows with `run` set, key once there: it must be refused with 42, since 70 cm takes no `run`. If it keys, stop. Only then set 146.520. Never the gain alone, as above.
 
 ### The order: three restarts
 A restart clears all five words, and what the rule has learned. Restart where it says so, do the check with `gain` 08 and put FF back. Between rows of a block no restart is needed, but look at word 1 of `pmr171_txlast` first: it must be the last key-up's. If it isn't, the radio has restarted, and the block starts again.
 
 **Block 1, restart first. Fixed drive.** 27, 28, 29 and what is left of row 26, as above, `run` and `iq2` off. Then:
-- **N3. Forward after a step.** 146.520, FM, microphone, `run` `0xFFFD0002`. First `iq` 303 (`0xFED0012F`) and `iq2` 330 (`0xFEB5014A`); then, in a second key-up, 330 first and 303 second. Zero span beside the record. Pass: from the first read after the step no count is over 1.1 times its value 1 s later (both over the rest, 60). Over that: write how high, and for how many ms. Up to 1.5 times for up to 250 ms is what the rule allows for. **Over either: stop here, no N5 to N10.** A low reading that takes more than 100 ms to come up: write it down.
+- **N3. Forward after a step.** 146.520, FM, microphone, `run` `0xFFFD0002`. First `iq` 303 (`0xFED0012F`) and `iq2` 330 (`0xFEB5014A`); then, in a second key-up, 330 first and 303 second. Power step 1. Zero span beside the record. Word 53 shows `iq2`: `014AFF01`, then `012FFF01`; word 55 `014A0002`, then `012F0002`; word 54 33000 both times. Pass: from the first read after the step, no mean of three reads in a row is over 1.1 times the mean 1 s later (both less the rest, 60). Over that: write how high, and for how many ms. Up to 1.5 times for up to 250 ms is what the rule allows for. **Over either: stop here, no N5 to N10.** A low reading that takes more than 100 ms to come up: write it down.
 - If 27 and 28 pick another gain: the rule in this image has gain 7's numbers only, so N5 to N10 run at gain 7 or wait for another image. Do N1 at the new gain first.
 
 **Block 2, restart. The rule in FM, before any other mode.** Microphone, `run` `0xFFF80007`, `iq` `0xFFFF0000`.
@@ -238,10 +252,11 @@ A restart clears all five words, and what the rule has learned. Restart where it
 - **N6. FM with sound from the computer.** `run` `0xFFF0000F`, 146.520, step 1, the source set to USB. (a) No sound: the watts of step 1 from the microphone within 5 %. (b) A 1 kHz tone at full scale: deviation 2.5 kHz within 10 %, watts within 5 % of (a). (c) A 1200/2200 Hz packet from the radio itself: about 3 kHz, and a second receiver decodes 10 of 10; the ones longer than 3 s are cut.
 
 **Block 3, restart. The other modes.** `run` `0xFFF0000F`, 146.520, the source set to USB and read back.
+- **Steps.** N7, N8's 2 m part and N10 at step 25; N9, and everything on 14.200, at step 1. The 3 s cut doesn't hold on HF: unkey 14.200 by hand after 3 s. Back to step 1 at the end of block 2 and of this block.
 - **N7. Two tones.** USB, step 25, 700 and 1900 Hz at the same level, 3 s. (a) Right after the restart, before any other key-up. (b) After two FM key-ups of 3 s at step 25. (c) Once more with `run` `0xFFE0001F`, then back to `0xFFF0000F`. Write the third and fifth order under one tone and the peak watts. By the model the peak is 2.2 W, then 2.8, and third order raw about 10 dB. Pass: peak under 4.2 W, third order 25 dB or better in (b), and better than in (c).
 - **N8. A quiet voice level.** Within 10 minutes of N7's FM key-ups: one tone at 0, -10, -20 and -30 dB of full scale. Then the same four on 14.200 USB into the HF load at step 1. Pass: each level on 2 m falls by what it falls on HF, within 2, 3 and 5 dB.
-- **N9. AM, CW, RTTY, PSK31.** AM with 1 kHz at 30 and 80 %: the carrier a quarter of the peak within 1 dB, depth within 10 points. CW, a string of dits, on 146.520 and on 14.200: a rise and a fall (10 to 90 %) within 1 ms of HF's, and the width 60 dB down no more than 1.25 times HF's. RTTY and PSK31, idle and text: peak watts under 4.2 W.
-- **N10. Two loads.** N7's two tones after two FM key-ups on the usual load; then two FM key-ups into another load whose SWR at 146.52 has been measured and is under 2; then the two tones again, on the usual load. Write the forward counts on both. Pass: third order 25 dB or better both times.
+- **N9. AM, CW, RTTY, PSK31.** Step 1, on 146.520 and on 14.200. AM with 1 kHz at 30 and 80 %: the carrier a quarter of the peak within 1 dB, depth within 10 points. CW, a string of dits, on 146.520 and on 14.200: a rise and a fall (10 to 90 %) within 1 ms of HF's, and the width 60 dB down no more than 1.25 times HF's. RTTY and PSK31, idle and text: peak watts under 4.2 W.
+- **N10. Two loads.** Step 25. N7's two tones after two FM key-ups on the usual load; then two FM key-ups into another load whose SWR at 146.52 has been measured and is under 2; then the two tones again, on the usual load. Write the forward counts on both. Pass: third order 25 dB or better both times.
 
 N4 waits for a load whose SWR has been measured. Its words here: 303, `run` and `iq2` off.
 
