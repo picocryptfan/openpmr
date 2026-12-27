@@ -123,7 +123,7 @@ Two new 32-bit words in `pmr171_vub_if`, in the same DTCM range as the knobs. Wr
 | +4 `iq` | `0xFFFF0000` | the I/Q factor in ten-thousandths: 4000 at most on both bands (100 on 2 m in the image of d98cf0505, for rows 17 to 23) |
 
 - For another number N: `printf '0x%08X\n' $(( (65535 - N) * 65536 + N ))`.
-- A half-written or wrong word, a factor over the band's most, a factor with path 0, or path 1 with `pa_level` or `gain` not FF: refused with 42, nothing keyed. **So put `gain` back to FF after the check with `gain` 08.**
+- A half-written or wrong word, a factor over the band's most, a factor with path 0, or path 1 with `pa_level` or `gain` not FF: refused with 42, nothing keyed (from rows 27 on `gain` may be 0 to 7 there). **So put `gain` back to FF after the check with `gain` 08.**
 - `ch2_pct` and `ch1_shift` still work on both paths. Leave them at rest here.
 - After each key-up read **55** words from `pmr171_txlast`. On the IF path word 52 reads EE6402EE: `pa_level` and `gain` aren't used there. **Word 53 is the proof of the row:** path in its lowest byte, the bias byte next, the factor's number in the high half, so IF, stock bias and factor 1 read 0001FF01. Word 54 is the highest factor the sound was scaled by, in millionths: 100 times the number. Less than that means the I/Q balance or a power limit lowered it: write it down. If word 53 isn't the row's, stop.
 - Keyed, but DOR1 and DOR2 both 0 and no RF: the image's own guard found the factor not set by this key-up's word. Write it down and stop.
@@ -164,6 +164,29 @@ Rows 17 to 23 are done, on the image of d98cf0505. On 2 m the factor is a clean,
     - A jump from under 0.1 W to over 3.8 W in one step: write both down, and go back between them by a twentieth at a time, with a new yes.
 25. **2 m, the same number at other frequencies.** Row 24's number nearest 2 W, at 144.010, 146.520 and 147.990, twice each, 30 s apart. Pass: every one under 5 W. How much it moves says how the drive rule must start.
 26. **70 cm, the steps between.** 446.000, 1280 (`0xFAFF0500`), 1600 (`0xF9BF0640`), 2000 (`0xF82F07D0`), 2500 (`0xF63B09C4`), stop over 5 W. Then the number nearest 3 W at 430.010 and 449.990, **starting there from half that number** and going up by a quarter: 430 MHz gave 2.5 times as much as 446 on the other path. The wide look at each frequency once: how far down the image is (dial + twice the TX IF) decides whether this path can be used on 70 cm at all.
+
+## Rows 27 to 29: a lower oscillator level (27 Dec 2026)
+Rows 24, 25 and 26 at 446.000 are done, on the image of 8f4c51e36. The factor is a real power control on both bands: on 2 m 195 gives 0.32 W, 243 gives 1.16 W, 303 gives 2.93 W and 378 gives 4.94 W. What's left is the other lines. At 378 the oscillator (dial + TX IF) is 39.9 dB under the carrier and the dial less twice the TX IF is 40.2 dB under. At 243 the oscillator is only 26.3 dB under. The BK4819 is that oscillator, and until now it always ran at its most here, gain 7. These rows try it lower.
+
+**They need their own image:** the code is commit 175649c08 of branch `vu-superhet`. Its sha256 is filled in here after the TX review and the build: until then, don't run these rows. One thing in it is new: **`gain` works on the IF path too.** 0 to 7 sets 0x36's gain bits there, 7 is what the stock writes, FF means 7. Nothing goes over the stock's word. The addresses should be those of d98cf0505: check them in the new image's ELF, and if any differs, stop.
+
+What changes against rows 17 to 26:
+- **A `gain` of 0 to 7 no longer refuses the IF path.** 08 to FE still refuse with 42, so the check with `gain` 08 stays as it is. `pa_level` must still be FF.
+- Word 52 now has the gain byte: FF6402EE at rest, 056402EE with `gain` 05. If its highest byte isn't the row's, stop.
+- **Before every key-up here, with the dial on 446.000:** write `iq`, `path` and `gain`, read back both words and the four knobs (FF 02 64 and the gain), and only then set 146.520 for a 2 m row. If `path` isn't taken, the factor alone refuses the key-up with 42.
+- **After every restart, set the microphone as the TX audio source and read it back.** It went back to USB by itself on 26 Dec. A refusal with 58 means it isn't the microphone: nothing is keyed.
+- Each key-up is 1 s. 2 m ends by itself; end 70 cm over CAT. Everything else said above rows 17 to 23 holds: the check, the looks, the stops, the 30 s, a yes to each key-up.
+
+At each key-up write down: the watts, the supply, and in dBm the oscillator (dial + TX IF), the dial less twice the TX IF, the dial plus twice the TX IF, and the second harmonic. If one sweep takes longer than the RF lasts, keep max hold over more key-ups.
+
+What we're after, by the group's figure of -16 dBm for each line: the oscillator down by 20 dB at 1 W and by 13 dB at 5 W, and the dial less twice the TX IF down by 13 dB at 5 W.
+
+27. **2 m, the gain down.** 146.520, `path` `0x00FEFF01`, `iq` 243 (`0xFF0C00F3`), `gain` 07, 06, 05, 04, 03, 02, 01, 00 in that order. 07 must give row 24's 1.16 W within 0.3 W: if not, stop, since something else has changed. Pass: the oscillator's line falls by more dB than the carrier does. Stop at the first over 3.8 W, or with the supply over 3.5 A: on the BK4819's own FM 3.44 A went with 9 W, so that is a PA working at something. Also stop at a line within 20 dB of the carrier once that is over 0.5 W. No carrier at a low gain: write it down and go on.
+28. **2 m, the best gain at more power.** Only if 27 passed. The best gain is the one with the oscillator furthest under the carrier, among those that gave 0.1 W or more; within 1 dB, take the higher gain. 146.520, that gain, `iq` in this order, never one left out: 303 (`0xFED0012F`), 378 (`0xFE85017A`), then, only while the last one gave under 3.8 W, 472 (`0xFE2701D8`), 590 (`0xFDB1024E`) and on up row 24's list. Stops as in row 27. The wide look at the last. Pass: from about 1 to 4 W, the three lines and the second harmonic each lower, in dB under the carrier, than in row 24.
+    - A jump from under 0.1 W to over 3.8 W in one step: write both down and stop the row.
+29. **70 cm, the gain down.** 446.000, `path` `0x00FEFF01`, `iq` 2000 (`0xF82F07D0`), which gave 2.72 W, `gain` 07 down to 00 as in row 27. 07 must give 2.72 W within 0.5 W. The wide look to 1.5 GHz. Pass as in row 27, and see whether the dial plus twice the TX IF, 26 dB under the carrier here at gain 7, gets better or worse. Stop over 5 W, or at a line within 20 dB of the carrier once that is over 0.5 W.
+
+**Row 26, what is left:** `gain` FF, at 430.010 and then at 449.990, `iq` 1000 (`0xFC1703E8`), 1250 (`0xFB1D04E2`), 1562 (`0xF9E5061A`), 1953 (`0xF85E07A1`), 2441 (`0xF6760989`), never one left out. Go up only while the last one gave under 3 W, and stop at the first over that. The wide look at the last of each frequency.
 
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.

@@ -45,7 +45,7 @@ Nothing found stops it. What to expect: with the factor at 0 the BK4819 still ru
 - **`path`, low byte: 1 keys the microphone's narrow FM by the IF path.** It takes the same key-up as HF's IF path, with the V/UHF source code, expander 2 and DACs of today. The 5 kHz deviation, USB or line sound, TUNE and every other mode are still refused (58, 70).
 - **`iq`: the I/Q factor there, in ten-thousandths, the only thing that sets it.** 0 at a start. At most the highest the stock was read at: 0.0100 on 2 m, 0.400 on 70 cm. If the I/Q balance would raise the sound over that, the factor is lowered by as much.
 - **`path`, high byte: 0x36's bias byte,** on either path. 0xFF is the stock's, so nothing can go over it. The chip driver's list lets such a word through only while the bench's own write is under way.
-- Refused with 42, nothing written: a wrong or half-written word, a factor over the most, a factor with path 0, or path 1 with `pa_level` or `gain` set (they do nothing there).
+- Refused with 42, nothing written: a wrong or half-written word, a factor over the most, a factor with path 0, or path 1 with `pa_level` or `gain` set (they do nothing there; `gain` does since part 4).
 - One guard more, for the IF path: neither DAC comes on unless the sound was scaled by this key-up's own word. A factor left over from another band could be far over 2 m's most.
 - The key-up's record has two words more: 53 (path, bias, factor as used) and 54 (the highest factor, in millionths).
 - Every older guard covers the new path: the bands, the load, the timer, the 30 s, the 6 W cap, the cut from SysTick, and the unkey that tries again.
@@ -74,3 +74,21 @@ Nothing found stops it. What to expect: with the factor at 0 the BK4819 still ru
 Rows 17 to 23 in `vu-bench-rows.md`. The image's commit, sha256 and addresses are left blank there.
 
 Next: a TX review of 962075797 to b25c05ab1, then `tools/build-uhsdr.sh firmware-pmr171-vubench`, then the blanks in the sheet.
+
+## Part 4: the oscillator's level, and what is ahead of the mixer (27 Dec 2026, 175649c08)
+**`gain` now works on the IF path.** 0 to 7 sets 0x36's gain bits there, 0xFF leaves the stock's 7. This replaces part 2's rule that `gain` must be at rest. 0x36 is 0xFFB8 with those bits and the bias byte only lowered. 8 to 0xFE, or `pa_level` off rest, refuse with 42 and nothing is written. The byte is taken once, with the two words, at the start of the key-up, and word 52 shows it.
+
+Rows 24 to 26 say the dial less twice the TX IF is 40 dB under the carrier on 2 m and 23.5 dB on 70 cm. By arithmetic it is the oscillator less three times the TX IF. What sets the level ahead of the mixer, besides the factor and `gain` (static; the parts' names are the teardown's, `docs/hardware-reference.md`):
+
+| What | The stock | Can it be lower or other? |
+|---|---|---|
+| Si5351 CLK2's strength | code 3, the most (`0x080453b2`); ours the same (`firmware/si5351/si5351_plan.c:8`) | 0 to 2 can be written. CLK2 clocks a divider, a logic part, so its strength should not set the exciter's level; not measured |
+| The I/Q switch mixer | driven by that divider, no level setting found | no. A switch driven by a square wave gives three times the TX IF too, 9.5 dB under it in theory. How much gets past the IF filter is not known |
+| TX IF | the unit's own, ids 73 and 74 | no: 12 kHz either side of it gave no RF on HF (`tx-selftest-9dec.md`). It would move the line, not lower it |
+| Exp 0 bit 2, exp 7 bit 15 | both high | they pick the path: narrow FM lowers the second. No level among them |
+| Exp 7 bits 11-12 | code 1 | 3 is narrow FM, 0 is DMR, 2 is not used by the stock: a path too |
+| 0x36 gain 2 (bits 0-2) | 0 | already the least |
+
+So the firmware's two handles are the factor and `gain`. Whether three times the TX IF comes from the switch mixer or is made in the LT5560 is not known. Row 27 helps: a line made with the oscillator falls with `gain`, faster than the carrier or not. If it doesn't, what is left is a filter.
+
+Tests on 175649c08: test_vubench 912,760 checks (`run-vubench` all three forms), test_vub_cal, test_vub_meters, test_vub_txc, test_bk4819 and test_txc_glue, 0 failed. Each gain with two bias bytes, every refused byte, every `pa_level`, and the gain rewritten at every place of a key-up. 14 forms with the change undone or broken: all caught. ARM syntax, plain and with the bench's flags: 15 files, 0 errors. No firmware built, nothing keyed.
