@@ -941,6 +941,8 @@ static void image(void)
 
 #if PMR171_VU_BENCH
 /* the words the probe reads and writes: none of them loaded, so a start sets each, whatever the DTCM held */
+#include "vub_runwords.h"
+
 static void start(void)
 {
     const uintptr_t lo = (uintptr_t)__start_vub_ram, hi = (uintptr_t)__stop_vub_ram, k = (uintptr_t)&pmr171_vub_knobs, t = (uintptr_t)&pmr171_vub_timer;
@@ -969,6 +971,7 @@ int main(void)
     rules();
     words();
     image();
+    runwords();
 #else
     /* the switch off: every V/UHF frequency refused with 57, in FM on the very unit the bench image would open */
     unit(1u);
