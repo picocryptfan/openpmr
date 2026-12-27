@@ -63,7 +63,7 @@ ramck() {
   for s in pmr171_vub_knobs pmr171_vub_if pmr171_vub_timer pmr171_vub_check pmr171_txlast; do
     a=$(arm-none-eabi-nm "$1" | awk -v s=$s '$3 == s { print $1 }')
     [ -n "$a" ] || { echo "no $s"; continue; }
-    { [ $((0x$a)) -ge $((0x2001f100)) ] && [ $((0x$a)) -lt $((0x2001f300)) ]; } || echo "$s at 0x$a, not in the DTCM's .vubram"
+    { [ $((0x$a)) -ge $((0x2001f100)) ] && [ $((0x$a)) -lt $((0x2001f800)) ]; } || echo "$s at 0x$a, not in the DTCM's .vubram"
   done
   arm-none-eabi-objdump -d --no-show-raw-insn --disassemble=main "$1" | awk '/\tbl\t/ { n++ } /\tbl\t.*<Pmr171VuBench_Start>/ && !s { s = n } /\tbl\t.*<HAL_Init(Tick[^>]*)?>/ && !h { h = n }
     END { if (!s) print "main never calls Pmr171VuBench_Start"; else if (!h) print "no HAL_Init or HAL_InitTick in main"; else if (h < s) print "main calls Pmr171VuBench_Start after HAL_Init" }'

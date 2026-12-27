@@ -130,6 +130,7 @@ B2_LO=$((0x08100000)) B2_HI=$((0x08180000)) B2_MIN_FREE=4096
 PAST_9=1
 B2_END=$B2_HI B1_MIN_FREE=65536
 if [ "$PAST_9" != 1 ]; then B2_END=$((0x08140000)) B1_MIN_FREE=24576; fi
+[ $vubench -eq 0 ] || [ $B1_MIN_FREE -le 49152 ] || B1_MIN_FREE=49152   # the bench image is merged into nothing: less room kept
 end1=$APP_LO end2=$B2_LO b2=0
 while read -r name size lma; do
   size=$((0x$size)) lma=$((0x$lma)); [ "$size" -eq 0 ] && continue
