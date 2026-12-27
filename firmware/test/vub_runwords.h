@@ -72,7 +72,8 @@ static void run_length(void)
         ticks(1u);
         CHECK(Pmr171VuBench_Cut() && !hw.pa9 && !hw.dac[1] && !hw.dac[2], "%u, run %x: cut at %u ms", k[i].hz, k[i].run, (unsigned)ms);
         const float f = ts.tx_power_factor;
-        Pmr171TxCarrier_Reading(0.6f, 0.6f); Pmr171TxCarrier_Reading(0.6f, 0.6f); Pmr171TxCarrier_Reading(0.6f, 0.6f);
+        reads = 0u;
+        for (unsigned r = 0; r < 12u; r++) { reads += 1200u; Pmr171TxCarrier_Reading(0.6f, 0.6f); }     /* 300 ms apart: keyed, it would climb */
         CHECK(!(ts.tx_power_factor > f), "after the cut the rule raises nothing");
         release();
         CHECK(!bk_tx(), "carrier off");
