@@ -66,10 +66,11 @@ static void run_length(void)
         all_off(); SET(1u, 0xFFu, k[i].iq); MORE(k[i].run, 0u);
         CHECK(press(k[i].hz) == 0u && bk_tx() && bk[0x36] == 0xFFB8u, "%u, run %x: keyed (%u)", k[i].hz, k[i].run, noted);
         MORE(LONG, 0u);     /* written while keyed: nothing */
-        ticks(k[i].ms - 1u);
+        const uint32_t ms = (k[i].run & LONG) ? k[i].ms : vub_key_ms(TXSW_PMR171, 2u, k[i].hz);     /* longer with the made-up meter numbers */
+        ticks(ms - 1u);
         CHECK(!Pmr171VuBench_Cut(), "%u, run %x: cut before its time", k[i].hz, k[i].run);
         ticks(1u);
-        CHECK(Pmr171VuBench_Cut() && !hw.pa9 && !hw.dac[1] && !hw.dac[2], "%u, run %x: cut at %u ms", k[i].hz, k[i].run, (unsigned)k[i].ms);
+        CHECK(Pmr171VuBench_Cut() && !hw.pa9 && !hw.dac[1] && !hw.dac[2], "%u, run %x: cut at %u ms", k[i].hz, k[i].run, (unsigned)ms);
         const float f = ts.tx_power_factor;
         Pmr171TxCarrier_Reading(0.6f, 0.6f); Pmr171TxCarrier_Reading(0.6f, 0.6f); Pmr171TxCarrier_Reading(0.6f, 0.6f);
         CHECK(!(ts.tx_power_factor > f), "after the cut the rule raises nothing");
@@ -118,7 +119,10 @@ static void run_rule(void)
 static void run_steps(void)
 {
     all_off(); SET(1u, 0xFFu, 0u); MORE(RULE | LONG, 0u);
+#ifndef VUB_FILLED
+    CHECK(vub_key_ms(TXSW_PMR171, 2u, TWO) == 1000u, "1 s on 2 m without LONG");
     set_step = 13u; CHECK(press(TWO) == TXR_BAD_SETTING, "step 13 without its bit (%u)", noted);
+#endif
     set_step = 1u;
     CHECK(press(TWO) == 0u, "step 1"); const float low = vu_target_w();
     set_step = 25u; CHECK(vu_target_w() <= low, "raised while keyed: %f for %f", (double)vu_target_w(), (double)low);
