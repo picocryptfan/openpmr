@@ -352,8 +352,13 @@ Facts needed to build open firmware for this radio. No methodology notes, no his
   steps; those bytes are the CAT 0x49 FHSS block's +0 (on), +8 and +0x14 (stock-376-rows-15-20-44-56 § 3); who writes +8 and +0x14 is not traced.
 - **Reading the Si5351 back** (one radio, 23 Dec 2026): the FM broadcast chip answers at 7-bit 0x60 too, so a plain
   read is the AND of both. The first byte of a read came back ANDed with the register number sent, the second with the
-  first value byte of the last write to 0x60, later ones mostly 0. An acknowledge at 0x60 can be the FM chip's alone.
-  Read that way, 20 to 23 held 0x80 where AN619 prints 0x00, and 2 had bit 1 set. The start (`firmware/si5351/si5351_regs.h`)
+  first value byte of the last write to 0x60 (0xFC then), bytes 2 to 5 nearly always 0. From byte 6 on the FM chip sends
+  0x58, 0x04 over and over (0x58 is the id our FM code checks for), so bits 6, 4 and 3 of an even register and bit 2 of an
+  odd one show there: all 253 known bytes in each copy of the record fit. A 1 in a read is always the Si5351's own; a 0 may
+  be the FM chip's. An acknowledge at 0x60 can be the FM chip's alone.
+  Read that way, 20 to 23 held 0x80 where AN619 prints 0x00, and 2 had bit 1 set. Register 0 read 0x10 in all 6 such places
+  of the second copy, bit 6 showing: **PLL B was locked in that record** (saved 15:15 UTC), with the radio quiet. PLL A's lock
+  (bit 5) doesn't show there. The start (`firmware/si5351/si5351_regs.h`)
   writes 0xFF to register 3 first, then reads each register as a second byte: tested on a computer, not on a radio.
 - **Crystal load** (static reading of the stock): its start sets register 183 to 8 pF; AN619's power-on value is 10 pF.
   Ours leaves it as it is and shows it in `run.py diag`.
