@@ -157,6 +157,7 @@ int main(void)
             line = l;
             (void)run();
             n[s.r.result]++;
+            if (us <= 5000 && s.missed) { fails++; printf("FAIL %d us late: the tries' own wait should do\n", us); }
             if (s.r.result >= SI5351_SILENT) printf("FAIL %d us late: reg %d, want %02X, got %02X\n", us, s.r.reg, s.r.want, s.r.got);
         }
         fails += n[SI5351_WRONG] + n[SI5351_SILENT];

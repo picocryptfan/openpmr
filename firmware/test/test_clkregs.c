@@ -178,6 +178,17 @@ int main(void)
             check(s.r.reg == r && (s.r.result == SI5351_WRONG) == !(r == 53 && bit == 4), "without them: each proven but 53 bit 4", r * 10 + bit);
         }
     check(found == 245 && refused == 244, "without them: stuck bits proven", refused);
+    /* a good chip, some bits held, and any one read that shows only 0s: still never refused */
+    int most_rd = 0;
+    for (int n = 1; n <= 200; n++) {
+        chip_power_on(&c, 0);
+        c.hold = 0x04;
+        c.blank = n;
+        (void)start(&c);
+        if (c.blank == 0) most_rd = n;
+        check(s.r.result == SI5351_UNSEEN, "one blank read is no proof", n);
+    }
+    check(most_rd > 100, "every read of the audit blanked in turn", most_rd);
     /* two rows wrong, the first by a bit that is hidden: the second is still found */
     chip_power_on(&c, 0);
     c.hold = 0x10;

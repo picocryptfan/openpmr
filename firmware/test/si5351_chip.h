@@ -17,6 +17,7 @@ typedef struct {
     uint8_t fm2;
     int no3;                 /* 1: register 3 reads 0 in bits 3 to 7 */
     int lose;                /* the n-th write from now (1 on) is acknowledged by the FM chip and lost; 0: none */
+    int blank;               /* the n-th read from now shows only 0s, once */
     int nack;                /* the next n transactions aren't acknowledged; -1: none ever is */
     int n_rd, n_wr, bytes;
     uint8_t order[256];
@@ -52,6 +53,7 @@ static inline int chip_rd(void *ctx, uint8_t reg, uint8_t *val, size_t len)
         if (c->no3 && ((reg + i) & 0xFF) == 3) val[i] &= 0x07;
         if (c->fm) val[i] &= i == 0 ? reg & 0x3Fu : i == 1 ? c->fm2 & ~c->hold : 0u;
     }
+    if (c->blank > 0 && --c->blank == 0) memset(val, 0, len);
     return 0;
 }
 

@@ -28,10 +28,15 @@ static int nlog, ready_rc, ready_late, waits, fails;
 static chip_t chip;
 static uint32_t now, reset_ms;   /* passes()' clock, and the last PLL reset on it */
 static int early;                /* status reads under 20 ms after one */
+static uint32_t open_ms;         /* the last 0xFF to register 3 */
+static int hurried;              /* reads of 149 in a round under 5 ms after it */
+static bool ticking;
+static uint32_t pass_ms = 10;
 
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
     if (reg == 177) reset_ms = now;
+    if (reg == 3 && val[0] == 0xFF) open_ms = now;
     if (nlog < 256) {
         wlog[nlog].reg = reg;
         wlog[nlog].len = len;
@@ -44,6 +49,7 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len)
 {
     if (reg == 0xFF && now - reset_ms < 20u) early++;
+    if (ticking && reg == 148 && now - open_ms < SI5351_WAIT_MS) hurried++;
     return chip_rd(&chip, reg, val, len);
 }
 void Pmr171Expander_WaitMs(unsigned ms) { waits += (int)ms; }
@@ -100,14 +106,16 @@ static int start_writes(const wr_t *o, int no, const wr_t *n, int nn)
     return had == 0x3F && resets == 1 && same_writes(want, no, left, nl);
 }
 
-/* main-loop passes of 10 ms from *ms on, until ms_end; the most bus bytes one pass used */
+/* main-loop passes of pass_ms from *ms on, until ms_end; the most bus bytes one pass used */
 static int passes(uint32_t *ms, uint32_t ms_end, bool may)
 {
     int most = 0;
-    for (; *ms < ms_end; *ms += 10) {
+    for (; *ms < ms_end; *ms += pass_ms) {
         const int b = chip.bytes;
         now = *ms;
+        ticking = true;
         Pmr171Osc_Tick(*ms, may);
+        ticking = false;
         if (chip.bytes - b > most) most = chip.bytes - b;
     }
     return most;
@@ -120,6 +128,8 @@ static int call_may(int mode, bool ptt, bool fm)
     const struct { int txrx_mode; bool ptt_req; } ts = { mode, ptt };
     const bool pmr171_fm_open = fm;
     int may = -1;
+    (void)ts;
+    (void)pmr171_fm_open;
 #define HAL_GetTick() 0u
 #define Pmr171Osc_Tick(t, m) (may = (int)(may == -1 && (m)))
 #include "oscg/tick_call.c"
@@ -205,8 +215,10 @@ static void rounds(void)
     chip.stuck[15] = 0;
     chip.hold = 0x08;
     ms = 100;
+    pass_ms = 1;
     (void)passes(&ms, 5000, true);
     check((pmr171_clkstart[1] >> 16 & 0xFF) == SI5351_UNSEEN && !Pmr171Osc_TxOk(), "wrong, then hidden: refused", pmr171_clkstart[1] >> 16 & 0xFF);
+    pass_ms = 10;
     chip.hold = 0x10;
     (void)passes(&ms, 9000, true);
     check(Pmr171Osc_TxOk() && !Pmr171Osc_Confirmed(), "those bits seen right, another hidden: allowed", 0);
@@ -228,6 +240,7 @@ static void rounds(void)
     (void)start(1, w, &o);          /* the FM chip's probe answers, then nothing */
     check(!Pmr171Osc_TxOk() && waits <= (int)((SI5351_ROWS * SI5351_TRIES + 6) * SI5351_WAIT_MS), "hangs: refused, bounded", waits);
     check(early == 0, "no status read under 20 ms after a PLL reset", early);
+    check(hurried == 0, "a round waits where the start does", hurried);
     chip_power_on(&chip, 0);
 }
 
