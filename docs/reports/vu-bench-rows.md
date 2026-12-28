@@ -92,14 +92,7 @@ For rows 7 to 11, stop at a second carrier, a harmonic over the stock's by more 
 11. The control found, five values from the least that gives a carrier up to 5 W, one of them between 1 and 2 W for row 14, each written down in per cent and as its byte, at 146.520, then at 144.010 and 147.990. Pass: `(count - 60) / 51` gives the analyzer's watts within 10 % at each. If not, 2 m needs a curve: write the pairs down. Stop at 5 W by the analyzer. With `gain` there may be fewer than five values. The count here and in rows 12 and 13 is word 17 of `pmr171_txlast`, the mean of the last 8 results; words 49 to 51 can hold a read from after the cut.
 12. 70 cm, at rest, 449.990, 446.000, then 430.010. Pass: `(count - 60) / 30` gives the analyzer's watts within 10 % at all three. The watts are row 4's; this row is for the counts. Stop at 6 W.
 13. 70 cm, 446.000, at rest, into a known 3:1: a 3 dB pad rated for 10 W or more, its far end open, checked on a VNA at 446 MHz first. For this row and the next that pad takes the place of the load, so there is no analyzer. One key-up, in this order: restart, and do the check with the load on. Read 446.000 on the screen. Put the pad in the load's place and key once. **Take the pad off and put the load back before you touch the dial, a byte or the power:** 2 m at rest gives 10 to 11 W, and must never meet the pad. The SWR trip is at 2 for this row and the next: at 3, a true 3:1 reads 3.0 at best and may never trip. Check the 3:1 at the radio's end of the same cable, and lay a short pick-up wire near the pad for the analyzer, so a second carrier would show. Pass: the high half of word 17 (reflected) is well over what the same key-up gave into the good load; about 76 if both detectors read alike. From 67 to 72, write it down and ask. "VSWR-HIGH" ending it is a pass too: write down the time. Stop, and don't try more power, if the count stays at 66 or under (no SWR trip can work there, and the band stays shut), or if the supply draws over 4 A.
-14. Row 13 on 2 m at 146.520, with a value of row 11's control that gave **1 to 2 W on the analyzer**. Not less: under 0.5 W forward the SWR trip can't act at all, and near it a few counts decide. Leave the row out if row 11 found none. The same pad, rated for 10 W or more, checked at 146 MHz. In this order:
-    - With the load on: restart, do the check with `gain` 08, set 146.520, write the row's bytes and read them back.
-    - Key them once into the good load: 1 to 2 W on the analyzer, and word 52 the row's bytes.
-    - **No restart and no write from here.** Put the pad in the load's place.
-    - Read the four bytes back, and word 1 of `pmr171_txlast`. The bytes are the row's, and word 1 is the same as after the key-up into the load. Key once.
-    - Take the pad off and put the load back before you touch the dial, a byte or the power.
-
-    A restart nobody saw would put the bytes back at rest, and 2 m then gives 10 to 11 W into the 3:1, where nothing can be counted on to trip. Then the bytes read FF 02 64 FF and word 1 reads 0. In that case, or after any restart: take the pad off, put the load on and start the row again. Pass and stop as in row 13, but by 2 m's own counts: if both detectors read alike, the reflected count is about 73 at 1 W and 86 at 2 W. The trip needs 0.55 to 0.75 s there and 2 m has at most 0.8 s of RF, so no "VSWR-HIGH" doesn't prove the detector dead: go by the counts.
+14. Reflected on 2 m. Row 11 found no value that gives 1 to 2 W by the BK4819's own FM, so this row goes by the IF path, on another image: "Rows 14, 43 and 44" below. Nothing of it is run on the image of rows 7 to 13.
 
 What could set 2 m's watts in this image: channel 2 (rows 8 and 9) or the gain bits (row 10). It is not channel 1 from a quarter up (row 2; less is rows 30 to 32), and the BK4819's level is already the lowest. On the stock the power setting did not.
 
@@ -366,6 +359,35 @@ For all six rows:
 39. **Reflected.** Row 13's pad and its order of work, but by this path: 446.000, `iq` 1280 (`0xFAFF0500`), 1600, 2000. About 0.16, 0.37 and 0.68 W comes back. Write down word 17's high half against the same key-up into the load. Only after row 13.
 40. **13.8 V.** 446.000 `iq` 1280, 1600, 2000; 430.010 `iq` 921, 1151, and 1438 only if 1151 gave under 3.2 W. Pass: at most 1.23 times the watts at 12.0 V.
 41. **The meter's wait.** 446.000 `iq` 1600 for its full 3 s: the forward count in the first 250 ms against the last.
+
+## Rows 14, 43 and 44: sideband on 2 m (28 Dec 2026)
+Why: 2 m sideband goes by the IF path. Three things about it are not known: what the reflected detector reads there, whether two tones come out clean, and how strong the stray signals are at the band's two ends. Its bar is the stock's strongest stray signal on 2 m in USB, +4.8 dBm at 46.62 MHz (rows 26 and 27 had ours at 146.520 alone).
+
+Same image and addresses as rows 30 to 41, 64d772279. For all three rows:
+- Restart first, then the three checks with no RF of rows 33 to 35, one at a time, each put back before the next.
+- `path` `0x00FEFF01`, `gain` FF, `ch1_shift` 02, `ch2_pct` 64, `pa_level` FF, `iq2` and `pmr171_vub_osc` at rest. `run` off (`0xFFFF0000`) but in row 43. SWR trip at 2. The words go in on 446.000, are read back, and only then the row's frequency is set.
+- 12.0 V, 30 s apart, a yes to each key-up. FM with the microphone as the source and none plugged in, but in row 43. 2 m is cut after 1 s, with row 43's `run` after 3 s.
+- Before each key-up word 1 of `pmr171_txlast` is the last key-up's. If it isn't, the radio has restarted: start the row again.
+- Stop over 5.5 W on the analyzer, over 3.0 A, at a line other than the dial's or its harmonics over +20 dBm, or at a second carrier beside the dial's.
+- Write down: the analyzer's watts, the amps, word 17 (both counts), words 53 to 56, how long the RF lasted, and each line over the floor in dBm.
+
+14. **Reflected on 2 m, by the IF path, into a known 3:1.** 146.520, `iq` 243 (`0xFF0C00F3`), then 303 (`0xFED0012F`). **Aram's own yes, beyond the usual one: it keys into a bad load on purpose.** Row 13's pad, 3 dB and rated for 10 W or more, its far end open, checked on a VNA at 146 MHz at the radio's end of the same cable. Only after row 13. In this order:
+    - With the load on: both key-ups, 1.18 and 2.99 W last time. Either more than 0.3 W off: stop, something else has changed.
+    - Write 243 again and read all the words back. **No restart and no write from here but `iq`.** Put the pad in the load's place. Read the words and word 1 once more, then key once.
+    - Its reflected count (word 17, the high half) at 66 or under: stop and ask before 303. About 75 to 80 is what both detectors reading alike would give (0.3 W comes back).
+    - Then `iq` 303 and nothing else, read back, and one key-up: 98 to 108 if they read alike (0.75 W).
+    - Take the pad off and put the load back before you touch the dial or a byte. After a restart 2 m is at rest and gives 10 to 11 W, which must never meet the pad.
+    - Pass: both counts well over what the same key-up gave into the load. The number we take from it is (that count less 60) for each watt that comes back, a quarter of the first pair's watts. "VSWR-HIGH" ending the second is a pass too: write down the time. No trip proves nothing here, since 2 m has 0.8 s of RF at most and the trip needs 0.55 to 0.75 s.
+    - Stop too if the supply takes 0.5 A more with the pad than with the load. At 66 or under at 303 no SWR trip can work, and 2 m stays shut.
+43. **Two tones on 2 m, with the wide look.** USB at 146.520, 700 and 1900 Hz at the same level by the computer's sound, `run` `0xFFF0000F`, `iq` `0xFFFF0000` (the rule sets the drive), 3 s: power step 1, then step 25. Before each step's tones two FM key-ups of 3 s at that step, as N7's (b).
+    - With the words in and the dial still on 446.000 key once, as for the N rows: refused with 42. Power step back to 1 at the end. Word 53 is `EEEEFF01` and word 55 `0000000F`, or the key-up doesn't count.
+    - The near look for the third and fifth order, under one tone; the wide look from 1 MHz to 1 GHz, max hold. Peak watts, not the mean.
+    - Pass: third order 25 dB or better at both, the peak under 4.2 W, and no stray signal over +4.8 dBm. If N7 has been run, its (b) stands for step 25's near look: only the wide one is left there.
+44. **All lines at the two ends of 2 m.** At about 1.2 and 3 W: 147.990 with `iq` 238 (`0xFF1100EE`), 144.010 with 260 (`0xFEFB0104`), then 147.990 with 293 (`0xFEDA0125`) and 144.010 with 340 (`0xFEAB0154`). The numbers are worked out from 146.520's curve and from what 144.010 and 147.990 gave beside it (0.78 and 1.17 times).
+    - The first two over 2 W, or the last two over 4 W: stop.
+    - Read the oscillator (193.96 at 144.010, 197.94 at 147.990), the dial less twice the IF (44.11 and 48.09), the image (243.91 and 247.89), 49.95, 99.9, 149.85, and the second and third harmonic.
+    - At 147.990 three times the IF is 1.86 MHz from the dial: write it down only if it stands clear of the carrier's skirt.
+    - Pass: no line over +4.8 dBm at any of the four.
 
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.
