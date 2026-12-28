@@ -2736,7 +2736,7 @@ KEY_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "state", "ope
                                  # $XDG_STATE_HOME: every keyed run on this machine shares its lock and record
 LIVE_KEY_DIR = KEY_DIR           # the machine's own, whatever a test sets KEY_DIR to (live_only)
 RIGCTL_DIR = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local", "hamlib-openpmr", "bin")
-RIGCTL_SHA, RIGCTL_DRIVER = "08f351a5d", "20261221.0"   # the patched build's `--version` and `-l`: a new one goes here
+RIGCTL_SHA, RIGCTL_DRIVER = "142a16888", "20261228.0"   # the patched build's `--version` and `-l`: a new one goes here
 LOW_RECORD = "usbctl-low-power"   # in KEY_DIR while a run holds Low power on: the value to put back
 FOUND_RECORD = "usbctl-found"      # in KEY_DIR while a keyed row's settings aren't put back: what it found
 KEY_RECORD, KEY_LOCK = "usbctl-last-key", "usbctl-key.lock"   # in KEY_DIR: the last key-up, one keyed run at a time
