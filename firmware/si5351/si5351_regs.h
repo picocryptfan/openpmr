@@ -39,8 +39,7 @@ typedef struct {
     uint8_t result;      /* above. SILENT: a write or read not acknowledged SI5351_TRIES times in a row */
     uint8_t reg;         /* the first register of that result, what it should hold and what was read (both 0 when SILENT) */
     uint8_t want, got;
-    uint8_t wrong;       /* WRONG: the bits that read 1 where a 0 belongs */
-    uint8_t unsure;      /* the other bits that didn't read right in the last try, all registers together */
+    uint8_t unsure;      /* the bits that didn't read right in the last try, all registers together */
     uint8_t retries;     /* tries past the first */
     uint8_t noack;       /* writes and reads not acknowledged, up to 255 */
     uint8_t look[3];     /* 149, 183 and 187 as read: of these only 149's bit 7 is judged; 183 and 187 for diag */

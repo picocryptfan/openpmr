@@ -134,16 +134,18 @@ int main(void)
             found++;
             check(start(&c) == 0 && s.r.reg == r, "a stuck bit is found", r);
             check(s.r.result == (one ? SI5351_WRONG : SI5351_UNSEEN), "a 1 where a 0 belongs is refused, a 0 where a 1 belongs isn't", r * 10 + bit);
-            check(s.r.wrong == (one ? m : 0) && s.r.unsure == (one ? 0 : m), "a stuck bit: which", r * 10 + bit);
+            check(s.r.unsure == m, "a stuck bit: which", r * 10 + bit);
             refused += s.r.result == SI5351_WRONG;
             if (one) { ones[n1][0] = (uint8_t)r; ones[n1++][1] = m; }
             check(s.r.retries == SI5351_TRIES - 1, "a stuck bit: tried again", r);
             check((s.r.want ^ s.r.got) & m, "a stuck bit: what was read", r);
             if (r != 3) check(c.reg[3] == SI5351_RX_REG3, "a stuck bit: the outputs on", r);
-            /* another round once the bit moves again */
+            /* another round once the bit moves again, a write lost in it: it has all its tries */
             c.stuck[r] = 0;
+            c.lose = 2;
+            c.reg[9] = 0x07;
             si5351_start_again(&s);
-            check(run(&c) == 1 && wrong(&c, &rx) == -1, "then confirmed", r);
+            check(run(&c) == 1 && wrong(&c, &rx) == -1 && s.r.retries == 1, "then confirmed", r);
         }
     check(found == 248 && n1 == 219 && refused == n1, "stuck bits", refused);
     printf("clkregs: %d stuck bits: %d of %d stuck at 1 refused, %d stuck at 0 not checked\n", found, refused, n1, found - refused);
@@ -177,6 +179,7 @@ int main(void)
             (void)start(&c);
             good++;
             bad += s.r.result > SI5351_UNSEEN;
+            check(!(s.r.look[0] & 0x80) || !(c.reg[149] & 0x80), "spread spectrum seen in the last try only: cleared", n);
         }
     check(bad == 0, "a good chip, bits hidden at random: not refused", bad);
     printf("clkregs: a good chip, bits hidden at random (0.1 to 99.9 %%) and a write lost: %ld of %ld refused\n", bad, good);
@@ -187,7 +190,7 @@ int main(void)
     for (int m = 0; m < 256; m++) {
         chip_power_on(&c, 0);
         c.hold = (uint8_t)m;
-        check(start(&c) == (m == 0) && s.r.result == (m ? SI5351_UNSEEN : SI5351_OK) && s.r.unsure == m && s.r.wrong == 0, "held bits: not refused", m);
+        check(start(&c) == (m == 0) && s.r.result == (m ? SI5351_UNSEEN : SI5351_OK) && s.r.unsure == m, "held bits: not refused", m);
         check(wrong(&c, &rx) == -1 && c.reg[3] == SI5351_RX_REG3 && c.order[c.n_wr - 1] == 3, "held bits: the outputs on, last", m);
         for (int n = 1, more = m; more; n++) {
             chip_power_on(&c, 0);
@@ -233,7 +236,7 @@ int main(void)
     c.hold = 0x10;
     c.reg[15] = 0x08;
     c.stuck[53] = c.stuck[15] = 1;
-    check(start(&c) == 0 && s.r.result == SI5351_WRONG && s.r.reg == 15 && s.r.unsure == 0x10, "each row judged", s.r.reg);
+    check(start(&c) == 0 && s.r.result == SI5351_WRONG && s.r.reg == 15 && s.r.unsure == 0x18, "each row judged", s.r.reg);
 
     /* any one write acknowledged by the FM chip and lost, from a chip full of wrong bits: put right by the next try. The
      * PLL reset clears itself, so that one alone can't be told */
@@ -274,6 +277,18 @@ int main(void)
             check(run(&c) == 1 && c.reg[3] == SI5351_RX_REG3, "back: confirmed", at);
         }
     check(end > 80, "every step reached", end);
+    /* two not acknowledged at one step and two more at the next: never three in a row */
+    for (int at = 0; at < end; at++) {
+        chip_power_on(&c, 0);
+        (void)si5351_start_init(XTAL, &s);
+        const si5351_io_t io = { chip_rd, chip_wr, &c };
+        for (int i = 0; i < at; i++) (void)si5351_start_step(&io, &s);
+        c.nack = 2;
+        while (c.nack) (void)si5351_start_step(&io, &s);
+        (void)si5351_start_step(&io, &s);
+        c.nack = at < end - 1 ? 2 : 0;
+        check(run(&c) == 1 && s.r.noack >= 2, "short silences in turn", at);
+    }
     /* a bus that hangs from the first */
     chip_power_on(&c, 0);
     c.nack = -1;

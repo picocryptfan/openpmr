@@ -122,13 +122,10 @@ static void judge(si5351_start_t *s, uint8_t reg, uint8_t want, uint8_t b)
     uint8_t *now = &s->now[s->i], *bad = &s->bad[s->i];
     *now = (uint8_t)((s->sweep ? *now : 0u) | (miss & b));
     if (miss) note(s, SI5351_UNSEEN, reg, want, b);
-    s->r.unsure |= miss & want;
+    s->r.unsure |= miss;
     if (!s->sweep) return;
     *bad = s->tries ? *bad & *now : *now;
-    const uint8_t proof = s->tries == SI5351_TRIES - 1u ? *bad : 0u;
-    if (proof) note(s, SI5351_WRONG, reg, want, b | *now);
-    s->r.wrong |= proof;
-    s->r.unsure |= *now & (uint8_t)~proof;
+    if (*bad) note(s, SI5351_WRONG, reg, want, b | *now);   /* stands only after the last try: each new one clears it */
 }
 
 int si5351_start_step(const si5351_io_t *io, si5351_start_t *s)
@@ -178,6 +175,8 @@ int si5351_start_step(const si5351_io_t *io, si5351_start_t *s)
         if (++s->k == sizeof look) { s->k = 0; s->phase = P_ON; }
         return SI5351_MORE;
     case P_ON:
+        b = s->r.look[0] & 0x7Fu;                        /* spread spectrum seen only in the last try: cleared, not read again */
+        if (s->r.look[0] & 0x80u) (void)io->wr(io->ctx, REG_SSC, &b, 1);
         if (io->wr(io->ctx, REG_OUT, &on, 1) != 0) return silent(s, REG_OUT);
         s->mute = 0;
         s->phase = P_ON_READ;
@@ -190,10 +189,8 @@ int si5351_start_step(const si5351_io_t *io, si5351_start_t *s)
             s->phase = P_ON;
             return SI5351_MORE;
         }
-        if (b) {
-            note(s, SI5351_WRONG, REG_OUT, on, on | b);
-            s->r.wrong |= b;
-        }
+        if (b) note(s, SI5351_WRONG, REG_OUT, on, on | b);
+        s->r.unsure |= b;
         s->phase = P_END;
         return SI5351_DONE;
     default:
