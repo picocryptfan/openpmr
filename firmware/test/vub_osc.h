@@ -141,8 +141,9 @@ static void osc_refused(void)
             for (unsigned m = 0; m < sizeof mode; m++) CHECK(mode_at(hz, mode[m], DigitalMode_RTTY, TX_AUDIO_MIC) != 0u, "%u, osc %u: mode %u keyed", hz, (unsigned)n, mode[m]);
             CHECK(mode_at(hz, DEMOD_FM, 0u, TX_AUDIO_DIG) != 0u && mode_at(hz, DEMOD_FM, 0u, TX_AUDIO_DIGIQ) != 0u, "%u, osc %u: the computer's sound", hz, (unsigned)n);
             aprs_sound = 1; CHECK(rested(hz, DEMOD_FM) != 0u, "%u, osc %u: a packet", hz, (unsigned)n); aprs_sound = 0;
+            const uint8_t pc = mode_at(hz, DEMOD_FM, 0u, TX_AUDIO_DIG);     /* a sub-tone gets the number the computer's sound gets */
             ts.fm_subaudible_tone_gen_select = 1u;
-            CHECK((rested(hz, DEMOD_FM) == 0u) == !(n & 1u), "%u, osc %u: a sub-tone (%u)", hz, (unsigned)n, noted);
+            CHECK(rested(hz, DEMOD_FM) == (n & 1u ? pc : 0u), "%u, osc %u: a sub-tone (%u)", hz, (unsigned)n, noted);
             ts.fm_subaudible_tone_gen_select = 0u;
         }
     }
@@ -183,6 +184,7 @@ static void osc(void)
     unit(1u);
     CHECK(a >= lo && a + 4u <= hi && pmr171_vub_osc == 0xFFFF0000u, "the word off at a start");
     unit_if = BENCH_IF;
+    CHECK((unsigned)TXR_BAD_SETTING + 15u == 42u && (unsigned)TXR_TX_NOT_KNOWN + 15u == 45u, "the numbers the bench sheet names, 15 over ours");
     osc_table(); osc_keyed(); osc_refused();
     /* each write of a key-up and of the unkey failing: unkeyed, latched, and the main loop's later tries put it all back */
     for (unsigned h = 0; h < 2u; h++)
