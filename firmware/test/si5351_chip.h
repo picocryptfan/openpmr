@@ -12,8 +12,10 @@ typedef struct {
     uint8_t reg[256];
     uint8_t stuck[256];      /* 1: a write is acknowledged and lost */
     uint8_t written[256];
-    int fm;                  /* 1: the FM chip answers too; 2: and never lets go of the second byte */
+    int fm;                  /* 1: the FM chip answers too */
+    uint8_t hold;            /* the bits of a second byte it never lets go of */
     uint8_t fm2;
+    int no3;                 /* 1: register 3 reads 0 in bits 3 to 7 */
     int lose;                /* the n-th write from now (1 on) is acknowledged by the FM chip and lost; 0: none */
     int nack;                /* the next n transactions aren't acknowledged; -1: none ever is */
     int n_rd, n_wr, bytes;
@@ -47,7 +49,8 @@ static inline int chip_rd(void *ctx, uint8_t reg, uint8_t *val, size_t len)
     if (chip_nacks(c)) return -1;
     for (size_t i = 0; i < len; i++) {
         val[i] = c->reg[(reg + i) & 0xFF];
-        if (c->fm) val[i] &= i == 0 ? reg & 0x3Fu : i == 1 && c->fm == 1 ? c->fm2 : 0u;
+        if (c->no3 && ((reg + i) & 0xFF) == 3) val[i] &= 0x07;
+        if (c->fm) val[i] &= i == 0 ? reg & 0x3Fu : i == 1 ? c->fm2 & ~c->hold : 0u;
     }
     return 0;
 }

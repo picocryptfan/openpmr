@@ -2943,22 +2943,34 @@ def test_diag_scope_frames_dropped():
 
 
 def test_diag_clock_chip_start():
-    """clk-start: pmr171_clkstart, the clock chip's registers read back at the start; not confirmed is a problem."""
+    """clk-start: pmr171_clkstart says which: confirmed, not checked, wrong or silent; only a start that holds TX is a problem."""
     run = load_run()
     a = 0x24000400
     say = lambda *w: run.clks_lines([(a, 4, list(w))], {"clks": a})
-    ok = say(run.CLKS_MAGIC, 13, 0xFF << 16, 0x10D2D200, 7)
-    assert ok[0] == "clock chip: confirmed; 0 of 13 writes failed, 0 tried again, 0 not acknowledged; 0 later rounds"
-    assert ok[1] == ("clock chip as read, not judged: status 0x10 (PLL A locked, PLL B locked), registers 149 0x00, 183 0xD2, 187 0xD2")
+    M = run.CLKS_MAGIC
+    ok = say(M, 13, 0xFF << 16, 0x10D2D200, 7, 0, 0)
+    assert ok == ["clock chip: confirmed; 0 tried again, 0 not acknowledged; 0 later rounds",
+                  "clock chip as read: status 0x10 (PLL A locked, PLL B locked), registers 149 0x00 (spread spectrum not seen on), 183 0xD2, 187 0xD2"]
     assert run.problems_of(ok) == {}
-    bad = say(run.CLKS_MAGIC, 13 | 2 << 8 | 1 << 16 | 15 << 24, 0x00FF0C00, 0x50D28000, 5 | 10 << 8)
-    assert "clock chip: NOT confirmed, no TX; 1 of 13 writes failed, 2 tried again" in bad[0]
-    assert "the first at register 15 (0x00 written, 0x0C read; bits that showed 0xFF); 10 later rounds" in bad[0]
-    assert "PLL A locked, PLL B not locked" in bad[1] and "183 0x80" in bad[1]
-    assert "clock chip not confirmed" in run.problems_line(bad, {})
-    gone = say(run.CLKS_MAGIC, 13, 0, 0, 0)
-    assert "NOT found, no TX" in gone[0] and "status not read" in gone[1] and run.problems_of(gone) != {}
-    assert "has not run" in say(0, 0, 0, 0, 0)[0]
+    hid = say(M, 13 | 6 << 8 | 1 << 16 | 34 << 24, 0x00DB00FF, 0x10D2D200, 7 | 0x24 << 16, 0, 0)
+    assert hid[0] == ("clock chip: not checked, TX allowed: bits 0x24 never seen, first at register 34, 0xFF wanted, 0x00 read; "
+                      "6 tried again, 0 not acknowledged; 0 later rounds")
+    assert len(hid) == 2 and run.problems_of(hid) == {}
+    w1, w2 = 13 | 2 << 8 | 3 << 16 | 15 << 24, 0x00FF0C00
+    bad = say(M, w1, w2, 0x50D28080, 5 | 10 << 8, w1, w2)
+    assert bad[0] == "clock chip: WRONG, no TX: register 15, 0x00 wanted, 0x0C read; 2 tried again, 0 not acknowledged; 10 later rounds"
+    assert bad[1] == "clock chip at switch-on: WRONG, no TX: register 15, 0x00 wanted, 0x0C read; 2 tried again, 0 not acknowledged"
+    assert "PLL A locked, PLL B not locked" in bad[2] and "spread spectrum ON" in bad[2]
+    assert "clock chip check failed" in run.problems_line(bad, {})
+    mended = say(M, 13, 0xFF << 16, 0x10D2D200, 7 | 2 << 8, w1, w2)
+    assert "confirmed" in mended[0] and "2 later rounds" in mended[0] and "at switch-on: WRONG" in mended[1] and run.problems_of(mended) == {}
+    still = say(M, 13 | 1 << 16 | 34 << 24, 0xFF, 0, 5 | 1 << 8 | 8 << 16, w1, w2)
+    assert "not checked, no TX" in still[0] and run.problems_of(still) != {}
+    quiet = say(M, 13 | 26 << 8 | 2 << 16 | 3 << 24, 45 << 24 | 0xFF, 0, 1, 0, 0)
+    assert "SILENT, no TX: no acknowledge at register 3; 26 tried again, 45 not acknowledged" in quiet[0] and run.problems_of(quiet) != {}
+    gone = say(M, 13 | 2 << 16, 0, 0, 0, 13 | 2 << 16, 0)
+    assert gone[0] == "clock chip: NOT found, no TX; 0 later rounds" and "status not read" in gone[1] and run.problems_of(gone) != {}
+    assert "has not run" in say(0, 0, 0, 0, 0, 0, 0)[0]
     assert run.clks_lines([], {"clks": None}) == []
 
 

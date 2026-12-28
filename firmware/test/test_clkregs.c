@@ -13,21 +13,21 @@ static void check(int ok, const char *what, long v)
 }
 
 static si5351_start_t s;
-static int steps, again, most_bytes, most_ops;
-/* the start to its end; every step's bus use watched */
+static int steps, waits, most_bytes, most_ops;
+/* the start to its end; every step's bus use watched. 1: every row read back right */
 static int run(chip_t *c)
 {
     const si5351_io_t io = { chip_rd, chip_wr, c };
-    steps = again = 0;
+    steps = waits = 0;
     for (int st = SI5351_MORE; st != SI5351_DONE && steps < 5000; steps++) {
         const int b = c->bytes, n = c->n_rd + c->n_wr;
         st = si5351_start_step(&io, &s);
-        again += st == SI5351_AGAIN;
+        waits += st == SI5351_WAIT;
         if (c->bytes - b > most_bytes) most_bytes = c->bytes - b;
         if (c->n_rd + c->n_wr - n > most_ops) most_ops = c->n_rd + c->n_wr - n;
     }
     check(si5351_start_step(&io, &s) == SI5351_DONE, "stays over", steps);
-    return si5351_start_ok(&s);
+    return s.r.result == SI5351_OK;
 }
 static int start(chip_t *c) { check(si5351_start_init(XTAL, &s) == 0, "the rows", 0); return run(c); }
 
@@ -35,6 +35,7 @@ static int start(chip_t *c) { check(si5351_start_init(XTAL, &s) == 0, "the rows"
 static int wrong(const chip_t *c, const si5351_plan_t *rx)
 {
     static const uint8_t z[] = { 9, 15, 22, 23, 24, 165, 166, 167 };
+    if (c->reg[149] & 0x80) return 149;
     for (unsigned i = 0; i < sizeof z; i++) if (c->reg[z[i]] & si5351_readback_mask(z[i])) return z[i];
     for (unsigned i = 0; i < rx->n; i++)
         for (unsigned k = 0; k < rx->w[i].len; k++) {
@@ -78,12 +79,13 @@ int main(void)
             chip_power_on(&c, unk[u]);
             c.fm = fm;
             d = c;
-            check(start(&c) == 1 && s.r.retries == 0 && s.r.noack == 0 && again == 0, "power-on: confirmed", unk[u]);
+            check(start(&c) == 1 && s.r.retries == (unk[u] >> 7) && s.r.noack == 0 && waits == 1 + (unk[u] >> 7), "power-on: confirmed, 149 bit 7 cleared if set", unk[u]);
             check(s.r.seen == 0xFF, "power-on: every bit seen", s.r.seen);
             check(wrong(&c, &rx) == -1 && c.reg[3] == SI5351_RX_REG3, "power-on: right in the chip", wrong(&c, &rx));
-            check(s.r.look[0] == unk[u] && s.r.look[1] == 0xD2 && s.r.look[2] == 0xD2, "power-on: 149, 183 and 187 read for diag", s.r.look[1]);
+            check(s.r.look[0] == (unk[u] & 0x7F) && s.r.look[1] == 0xD2 && s.r.look[2] == 0xD2, "power-on: 149, 183 and 187 read for diag", s.r.look[1]);
             check(c.order[0] == 3 && c.order[c.n_wr - 2] == 177 && c.order[c.n_wr - 1] == 3, "outputs off first; reset, then on, last", c.n_wr);
-            /* against the start before this one (9, 15, the receive state): the same chip but for 24 and 165-167, 0 already */
+            /* against the start before this one (9, 15, the receive state): the same chip but for 24 and 165-167, 0 already, and 149 bit 7 */
+            d.reg[149] &= 0x7F;
             send(&d, &rx);
             check(memcmp(c.reg, d.reg, sizeof c.reg) == 0, "power-on: no register differs from the old start's", 0);
             for (int f = 0; f < 5; f++) {
@@ -117,17 +119,21 @@ int main(void)
     }
 
     /* each register the start relies on keeps a wrong bit: found, named, never confirmed; the outputs still go on */
-    int found = 0;
+    int found = 0, refused = 0;
+    chip_power_on(&d, 0);
+    (void)start(&d);
     for (int r = 2; r < 256; r++)
         for (int bit = 0; bit < 8; bit++) {
             chip_power_on(&c, 0);
             check(start(&c) == 1, "first right", r);
-            if (!c.written[r] || !(si5351_readback_mask((uint8_t)r) >> bit & 1)) continue;
+            if ((!c.written[r] && r != 149) || !(si5351_readback_mask((uint8_t)r) >> bit & 1)) continue;
             c.reg[r] ^= (uint8_t)(1u << bit);
             c.stuck[r] = 1;
             found++;
-            check(start(&c) == 0 && s.r.fails == 1 && s.r.first_bad == r, "a stuck bit is found", r);
-            check(s.r.retries == SI5351_TRIES - 1 && again == (int)SI5351_TRIES - 1, "a stuck bit: tried again", r);
+            check(start(&c) == 0 && s.r.reg == r, "a stuck bit is found", r);
+            check(s.r.result == SI5351_WRONG && s.r.wrong == 1u << bit, "a stuck bit is proven", r * 10 + bit);
+            refused += s.r.result == SI5351_WRONG;
+            check(s.r.retries == SI5351_TRIES - 1, "a stuck bit: tried again", r);
             check((s.r.want ^ s.r.got) & (1u << bit), "a stuck bit: what was read", r);
             if (r != 3) check(c.reg[3] == SI5351_RX_REG3, "a stuck bit: the outputs on", r);
             /* another round once the bit moves again */
@@ -135,7 +141,49 @@ int main(void)
             si5351_start_again(&s);
             check(run(&c) == 1 && wrong(&c, &rx) == -1, "then confirmed", r);
         }
-    check(found > 200, "stuck bits tried", found);
+    check(found == 248 && refused == 248, "stuck bits proven", refused);
+    printf("clkregs: %d stuck bits, %d refused, %d not checked\n", found, refused, found - refused);
+
+    /* a good clock chip and an FM chip that holds any set of bits: never refused, and the record says which bits */
+    for (int m = 0; m < 256; m++) {
+        chip_power_on(&c, 0);
+        c.hold = (uint8_t)m;
+        check(start(&c) == (m == 0) && s.r.result == (m ? SI5351_UNSEEN : SI5351_OK) && s.r.hidden == m && s.r.wrong == 0, "held bits: not refused", m);
+        check(wrong(&c, &rx) == -1 && c.reg[3] == SI5351_RX_REG3 && c.order[c.n_wr - 1] == 3, "held bits: the outputs on, last", m);
+    }
+    /* the same with one bit wrong: a 1 that shows is proof, whatever else is held */
+    for (int m = 0; m < 256; m++) {
+        chip_power_on(&c, 0);
+        c.hold = (uint8_t)m;
+        c.reg[15] = 0x0C;
+        c.stuck[15] = 1;
+        (void)start(&c);
+        check((s.r.result == SI5351_WRONG) == ((m & 0x0C) != 0x0C) && (s.r.result != SI5351_WRONG || s.r.reg == 15), "held bits and register 15 wrong", m);
+    }
+    /* a clock chip whose register 3 doesn't show the bits of outputs it hasn't got (not known of the radio's): 53 bit 4 is then
+     * the only 1 in its place, so nothing shows that the FM chip lets it go, and that one bit is a warning */
+    refused = found = 0;
+    for (int r = 4; r < 168; r++)
+        for (int bit = 0; bit < 8; bit++) {
+            if ((!d.written[r] && r != 149) || !(si5351_readback_mask((uint8_t)r) >> bit & 1)) continue;
+            chip_power_on(&c, 0);
+            c.no3 = 1;
+            (void)start(&c);
+            check(s.r.result == SI5351_OK, "a good chip without them", r);
+            c.reg[r] ^= (uint8_t)(1u << bit);
+            c.stuck[r] = 1;
+            (void)start(&c);
+            found++;
+            refused += s.r.result == SI5351_WRONG;
+            check(s.r.reg == r && (s.r.result == SI5351_WRONG) == !(r == 53 && bit == 4), "without them: each proven but 53 bit 4", r * 10 + bit);
+        }
+    check(found == 245 && refused == 244, "without them: stuck bits proven", refused);
+    /* two rows wrong, the first by a bit that is hidden: the second is still found */
+    chip_power_on(&c, 0);
+    c.hold = 0x10;
+    c.reg[15] = 0x08;
+    c.stuck[53] = c.stuck[15] = 1;
+    check(start(&c) == 0 && s.r.result == SI5351_WRONG && s.r.reg == 15 && s.r.hidden == 0x10, "each row judged", s.r.reg);
 
     /* any one write acknowledged by the FM chip and lost, from a chip full of wrong bits: put right by the next try. The
      * PLL reset clears itself, so that one alone can't be told */
@@ -162,8 +210,8 @@ int main(void)
     /* a bus that hangs: every try fails, bounded, never confirmed */
     chip_power_on(&c, 0);
     c.nack = -1;
-    check(start(&c) == 0 && s.r.fails == SI5351_ROWS && s.r.first_bad == 3 && s.r.got == 0, "dead: all failed", s.r.fails);
-    check(c.n_rd + c.n_wr <= (int)(SI5351_ROWS * SI5351_TRIES) + 4, "dead: bounded", c.n_rd + c.n_wr);
+    check(start(&c) == 0 && s.r.result == SI5351_SILENT && s.r.reg == 3 && s.r.got == 0, "dead: silent", s.r.result);
+    check(c.n_rd + c.n_wr <= (int)(SI5351_ROWS * SI5351_TRIES) + 6, "dead: bounded", c.n_rd + c.n_wr);
     /* it dies half way, the outputs off: not confirmed; back for the next round: right, outputs on */
     for (int at = 1; at < 60; at++) {
         chip_power_on(&c, 0);
@@ -171,16 +219,28 @@ int main(void)
         const si5351_io_t io = { chip_rd, chip_wr, &c };
         for (int i = 0; i < at; i++) (void)si5351_start_step(&io, &s);
         c.nack = -1;
-        check(run(&c) == 0, "dies half way: not confirmed", at);
+        check(run(&c) == 0 && s.r.result == SI5351_SILENT, "dies half way: silent", at);
         c.nack = 0;
         si5351_start_again(&s);
         check(run(&c) == 1 && c.reg[3] == SI5351_RX_REG3, "back: confirmed", at);
     }
 
-    /* an FM chip that doesn't let go, as on no radio seen: not confirmed though the chip is right, and the record says why */
-    chip_power_on(&c, 0);
-    c.fm = 2;
-    check(start(&c) == 0 && wrong(&c, &rx) == -1 && s.r.seen == 0 && c.reg[3] == SI5351_RX_REG3, "never open: not confirmed", s.r.seen);
+    /* it dies in the audit, the outputs off: silent, and right in the next round */
+    for (int at = 60; at < 200; at++) {
+        chip_power_on(&c, 0);
+        c.hold = 0x04;
+        (void)si5351_start_init(XTAL, &s);
+        const si5351_io_t io = { chip_rd, chip_wr, &c };
+        int st = SI5351_MORE;
+        for (int i = 0; i < at && st != SI5351_DONE; i++) st = si5351_start_step(&io, &s);
+        if (st == SI5351_DONE) { check(at > 120, "the audit was reached", at); break; }
+        c.nack = -1;
+        check(run(&c) == 0 && s.r.result == SI5351_SILENT, "dies in the audit: silent", at);
+        c.nack = 0;
+        c.hold = 0;
+        si5351_start_again(&s);
+        check(run(&c) == 1 && c.reg[3] == SI5351_RX_REG3, "back after the audit: confirmed", at);
+    }
 
     /* 5 us a half bit, so 90 us a byte with its acknowledge */
     check(most_ops <= 2 && most_bytes * 90 <= 990, "a step: two bus calls at most, under 1 ms", most_bytes);

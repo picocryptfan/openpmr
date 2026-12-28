@@ -23,8 +23,6 @@ void Pmr171Oproto_TxRefusedAll(uint8_t txcheck, int listeners)
 
 static const char *fdv_text;       /* flash-700d: the mode to turn off, by name, or none */
 const char *Pmr171Fdv700_TxText(void) { return fdv_text; }
-static int clock_no;               /* clk-start: the clock chip not confirmed */
-_Bool Pmr171Osc_Confirmed(void) { return !clock_no; }
 void CwGen_AbortSending(void) {}   /* refusal-ends-send: the glue's call, tested in test_refusal_send */
 
 /* what the trip branch touches besides the refusal glue */
@@ -57,17 +55,6 @@ int main(void)
     ts.ptt_req = true; CHECK(Pmr171TxRefuse_Keyed(), "a key-up asked"); ts.ptt_req = false;
     ts.tune = true; CHECK(Pmr171TxRefuse_Keyed(), "TUNE"); ts.tune = false;
     CHECK(!Pmr171TxRefuse_Keyed(), "all let go");
-
-    /* clk-start: 49 on the links, and the clock chip named on the screen when it's the reason */
-    for (clock_no = 0; clock_no <= 1; clock_no++) {
-        now_ms += 100000;
-        Pmr171TxRefuse_Note(TXR_FREQ);
-        const char *t = Pmr171TxRefuse_Tick();
-        CHECK(t && !strcmp(t, clock_no ? "TX off: clock chip check failed" : "TX off: can't tune that freq") && strlen(t) < TXR_TEXT_MAX && sent.code == 49, "TXR_FREQ, clock_no %d", clock_no);
-    }
-    clock_no = 0;
-    now_ms += 100000;
-    memset(&sent, 0, sizeof sent);
 
     /* the trips that can fire while keyed (txprotect.c), with the code each must carry (docs/protocol.md) */
     static const struct { txpr_reason_t r; uint8_t code; } trips[] = {

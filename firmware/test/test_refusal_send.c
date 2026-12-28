@@ -15,7 +15,6 @@
 #include <string.h>
 static __attribute__((unused)) uint32_t tap; static __attribute__((unused)) bool tapped;   /* cw_gen.c's */
 #include GLUE_SRC
-_Bool Pmr171Osc_Confirmed(void) { return 1; }   /* clk-start: tested in test_osc_own */
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

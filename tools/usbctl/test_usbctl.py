@@ -4553,6 +4553,7 @@ def test_ptt_why_70cm():
     assert "check 80: 70 cm sends the microphone's sound only" in U.ptt_why(bytes([0, 1, 80]))
     assert "check 81: 70 cm keys in narrow FM only" in U.ptt_why(bytes([0, 1, 81]))
     assert "2 m stays off for now)" in U.ptt_why(bytes([0, 1, 76]))
+    assert "check 82: the radio's clock chip failed" in U.ptt_why(bytes([0, 1, 82]))
 
 
 def test_ptt_why_vu_low():

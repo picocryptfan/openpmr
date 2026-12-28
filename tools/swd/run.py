@@ -1881,11 +1881,28 @@ def js8_lines(reads, ctx):
             % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)] + more
 
 
-CLKS_SYM, CLKS_WORDS, CLKS_MAGIC = "pmr171_clkstart", 5, 0x434C4B53   # pmr171_osc_glue.h (clk-start)
+CLKS_SYM, CLKS_WORDS, CLKS_MAGIC = "pmr171_clkstart", 7, 0x434C4B53   # pmr171_osc_glue.h (clk-start)
+
+
+def clks_start(w1, w2, tx, hidden=None):
+    """One start of the clock chip in words, from the record's words 1 and 2 (or 5 and 6)."""
+    kind, reg, want, got = w1 >> 16 & 0xFF, w1 >> 24, w2 & 0xFF, w2 >> 8 & 0xFF
+    at = "register %d, 0x%02X wanted, 0x%02X read" % (reg, want, got)
+    if kind == 0:
+        said = "confirmed"
+    elif kind == 1:
+        said = "not checked, %s: %s, first at %s" % (
+            "TX allowed" if tx else "no TX (a value found wrong before doesn't show)",
+            "bits never seen" if hidden is None else "bits 0x%02X never seen" % hidden, at)
+    elif kind == 2:
+        said = "SILENT, no TX: no acknowledge at register %d" % reg
+    else:
+        said = "WRONG, no TX: " + at
+    return "%s; %d tried again, %d not acknowledged" % (said, w1 >> 8 & 0xFF, w2 >> 24)
 
 
 def clks_lines(reads, ctx):
-    """clk-start: whether the clock chip's registers were read back right at the start, and what was not."""
+    """clk-start: the clock chip's start: confirmed, not checked (and which bits), wrong or silent."""
     if ctx.get("clks") is None:
         return []
     w = words_at(reads, ctx["clks"], CLKS_WORDS, 0)
@@ -1893,17 +1910,13 @@ def clks_lines(reads, ctx):
         return ["clock chip: the read of %s missing" % CLKS_SYM]
     if w[0] != CLKS_MAGIC:
         return ["clock chip: its start has not run (magic 0x%08x)" % w[0]]
-    bad, more = w[1] >> 16 & 0xFF, ""
-    if bad:
-        more = ", the first at register %d (0x%02X written, 0x%02X read; bits that showed 0x%02X)" % (
-            w[1] >> 24, w[2] & 0xFF, w[2] >> 8 & 0xFF, w[2] >> 16 & 0xFF)
     st = w[3] >> 24
-    return ["clock chip: %s; %d of %d writes failed, %d tried again, %d not acknowledged%s; %d later rounds"
-            % ("confirmed" if w[4] & 2 else "NOT confirmed, no TX" if w[4] & 1 else "NOT found, no TX",
-               bad, w[1] & 0xFF, w[1] >> 8 & 0xFF, w[2] >> 24, more, w[4] >> 8 & 0xFF),
-            "clock chip as read, not judged: status %s, registers 149 0x%02X, 183 0x%02X, 187 0x%02X"
-            % ("0x%02X (PLL A %s, PLL B %s)" % (st, *("not locked" if st & b else "locked" for b in (0x20, 0x40)))
-               if w[4] & 4 else "not read", w[3] & 0xFF, w[3] >> 8 & 0xFF, w[3] >> 16 & 0xFF)]
+    return ["clock chip: %s; %d later rounds" % (clks_start(w[1], w[2], w[4] & 2, w[4] >> 16 & 0xFF) if w[4] & 1 else "NOT found, no TX",
+                                                 w[4] >> 8 & 0xFF)] + \
+        (["clock chip at switch-on: " + clks_start(w[5], w[6], False)] if w[5] and w[4] & 1 else []) + \
+        ["clock chip as read: status %s, registers 149 0x%02X (spread spectrum %s), 183 0x%02X, 187 0x%02X"
+         % ("0x%02X (PLL A %s, PLL B %s)" % (st, *("not locked" if st & b else "locked" for b in (0x20, 0x40)))
+            if w[4] & 4 else "not read", w[3] & 0xFF, "ON" if w[3] & 0x80 else "not seen on", w[3] >> 8 & 0xFF, w[3] >> 16 & 0xFF)]
 
 
 def knob_lines(reads, ctx):
@@ -2306,7 +2319,7 @@ PROBLEM_FIELDS = (
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
     ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
      lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
-    ("clock chip not confirmed", r"^clock chip: NOT (confirmed|found)", lambda m: None),
+    ("clock chip check failed", r"^clock chip: (NOT found|SILENT|WRONG|not checked, no TX)", lambda m: None),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",

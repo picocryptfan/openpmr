@@ -2417,7 +2417,8 @@ CHECK_WHY = {76: "TX is off here because of stray signals: Settings, Transmit ha
              78: "the firmware in the radio is not complete: write it again",
              79: "too little power on this frequency for a bad SWR to show",
              80: "70 cm sends the microphone's sound only: set the TX audio source to the microphone",
-             81: "70 cm keys in narrow FM only: turn the 5 kHz deviation off"}   # the TX check's, where the number needs words
+             81: "70 cm keys in narrow FM only: turn the 5 kHz deviation off",
+             82: "the radio's clock chip failed its check: turn the radio off and on"}   # the TX check's, where the number needs words
 
 
 def ptt_why(p):

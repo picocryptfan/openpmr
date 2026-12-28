@@ -1917,14 +1917,14 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
 #endif
             why = TXR_SPUR; // 76
         }
-        else if (!Pmr171Osc_Confirmed()) // clk-start: the clock chip's registers not read back right: nothing keys on a clock that may be wrong
+        else if (!Pmr171Osc_TxOk()) // clk-start: a register of the clock chip proven wrong, or no answer from it: nothing keys on a wrong clock
         {
             tx_ok = false;
-            ts.ptt_req = false; // no key held from before keys when a later round confirms it
+            ts.ptt_req = false; // no key held from before keys when a later round puts it right
 #ifdef PMR171_CAT
             CatDriver_DropPtt();
 #endif
-            why = TXR_FREQ; // 49 on the links; the screen names the clock chip (pmr171_txrefuse_glue.c)
+            why = TXR_CLOCK_CHIP; // 82
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {

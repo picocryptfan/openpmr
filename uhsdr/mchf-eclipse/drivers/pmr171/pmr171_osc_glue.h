@@ -9,17 +9,21 @@ extern const OscillatorInterface_t osc_pmr171;
 /* Probes the Si5351 on the expander bus and, when it answers, writes the stock's receive
  * state and makes osc point at osc_pmr171; else osc is left NULL (osc_interface.c). */
 void Pmr171Osc_Init(void);
-/* clk-start: true once every register the start relies on was read back right, at the start or in a later round. Until
- * then no key-up (radio_management.c). It never goes back to false, but for another start. */
+/* clk-start: false while a register the start relies on is proven wrong or the chip doesn't acknowledge: no key-up then
+ * (radio_management.c). True when all were read back right, and when some could only not be seen, which is no proof
+ * against a good chip. Once true it stays, but for another start. */
+bool Pmr171Osc_TxOk(void);
+/* Every register read back right, at the start or in a later round. TxOk without it: "not checked" on the start-up screen. */
 bool Pmr171Osc_Confirmed(void);
-/* The main loop's part, every pass: a start that wasn't confirmed is sent again, at most 8 bus steps a pass (under
- * 8 ms), 10 rounds 2 s apart, then given up. may: in receive, nothing asking to key, broadcast FM closed (its chip shares the bus address). */
+/* The main loop's part, every pass: while TxOk is false the start is sent again, at most 8 bus steps a pass (under
+ * 8 ms), 10 rounds 2 s apart, then given up. Also reads the chip's status once, 20 ms or more after the last PLL reset. may: in receive, nothing asking to key, broadcast FM closed (its chip shares the bus address). */
 void Pmr171Osc_Tick(uint32_t ms, bool may);
-/* Read over SWD by symbol (run.py diag). [0] "CLKS" once the start ran; [1] rows | retries << 8 | rows failed << 16 | the
- * first failed register << 24; [2] what it should hold | what was read << 8 | bits seen as 1 << 16 | not acknowledged << 24;
- * [3] registers 149 | 183 << 8 | 187 << 16 | 0 (status) << 24; [4] bit 0 answered, 1 confirmed, 2 status read, rounds << 8 */
+/* Read over SWD by symbol (run.py diag). [0] "CLKS" once the start ran; [1] rows | retries << 8 | the result
+ * (SI5351_OK and on) << 16 | its first register << 24; [2] what that should hold | what was read << 8 | bits seen as 1 << 16 | not
+ * acknowledged << 24; [3] registers 149 | 183 << 8 | 187 << 16 | 0 (status) << 24; [4] bit 0 answered, 1 TX allowed, 2 status
+ * read, rounds << 8, bits not seen << 16; [5] and [6]: [1] and [2] of the switch-on's own start when it failed, else 0 */
 #define PMR171_CLKSTART_MAGIC 0x434C4B53u
-extern volatile uint32_t pmr171_clkstart[5];
+extern volatile uint32_t pmr171_clkstart[7];
 /* Whether the probe at Pmr171Osc_Init found it (false before the probe). */
 bool Pmr171Osc_IsPresent(void);
 #endif

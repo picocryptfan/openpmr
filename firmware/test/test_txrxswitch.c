@@ -185,7 +185,7 @@ static uint8_t pmr171_cw_practice;
 enum { PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };
 static int Pmr171Fault_TxHeld(void) { return 0; }
 static int Pmr171ChanUi_TxOff(void) { return 0; }
-static bool Pmr171Osc_Confirmed(void) { return true; }
+static bool Pmr171Osc_TxOk(void) { return true; }
 static int Pmr171TxCarrier_Faulted(void) { return 0; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return 0; }
 static int Pmr171TxCarrier_FmHiRefused(uint32_t hz) { (void)hz; return 0; }

@@ -75,6 +75,7 @@ static const struct { const char *text; uint8_t screen; } tab[TXR_COUNT] = {
     [TXR_VU_LOW]          = { "TX off: too little power here", 0 },   /* vu-join: the protection shows its own two lines */
     [TXR_VU_MIC]          = { "TX off: 70 cm needs mic audio", 1 },
     [TXR_VU_NARROW]       = { "TX off: 70 cm: narrow FM only", 1 },
+    [TXR_CLOCK_CHIP]      = { "TX off: clock chip check failed", 1 },
     [TXR_IMAGE_CUT]       = { "TX off: firmware not complete", 1 },   /* join-6: write it again */
 };
 _Static_assert(TXR_WIRE_OTHER == 48u && TXR_AT(48) == TXR_FM_OPEN, "TXR_AT counts as txr_wire does");

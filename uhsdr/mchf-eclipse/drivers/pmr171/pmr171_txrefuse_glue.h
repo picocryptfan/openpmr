@@ -9,7 +9,6 @@
 #define PMR171_TXREFUSE_GLUE_H
 #include <stdint.h>
 #include "txrefuse.h"
-#define PMR171_TXREFUSE_CLOCK "TX off: clock chip check failed"   /* clk-start: TXR_FREQ with the clock chip not confirmed */
 /* Any context, an interrupt too: records the reason, and (refusal-ends-send) ends a queued send, the
  * CW text, a keyer macro or the RTTY/PSK buffer (CwGen_AbortSending), so a sender that asked again
  * by itself can't key once the refusal's condition clears.  What passes here: every refusal of a key-up

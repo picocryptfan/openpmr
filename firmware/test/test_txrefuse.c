@@ -178,6 +178,7 @@ int main(void)
     /* vu-2m-numbers: 70 cm's two causes, each its own code and words */
     CHECK(txr_wire(TXR_VU_MIC) == 80 && !strcmp(txr_text(TXR_VU_MIC), "TX off: 70 cm needs mic audio") && txr_screen(TXR_VU_MIC));
     CHECK(txr_wire(TXR_VU_NARROW) == 81 && !strcmp(txr_text(TXR_VU_NARROW), "TX off: 70 cm: narrow FM only") && txr_screen(TXR_VU_NARROW));
+    CHECK(txr_wire(TXR_CLOCK_CHIP) == 82 && !strcmp(txr_text(TXR_CLOCK_CHIP), "TX off: clock chip check failed") && txr_screen(TXR_CLOCK_CHIP));   /* clk-start */
     /* ft8-stall-3: keyed or tuning, each source alone, and none */
     {
         txr_keyed_t k = { 0 };
