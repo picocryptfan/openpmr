@@ -25,7 +25,7 @@ enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
 static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } ts;
 
 /* the checks, in the chain's order */
-enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_VUMODE, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_FAULT, S_IF, S_VU, S_VUNO, S_FMHI, S_FMIQ, S_CPL,
+enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_VUMODE, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_CLOCK, S_FAULT, S_IF, S_VU, S_VUNO, S_FMHI, S_FMIQ, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
 static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy", "V/UHF mode",
@@ -48,6 +48,7 @@ static txp_result_t Pmr171TxPolicy_KeyUp(uint32_t hz, uint8_t m)
 }
 static int Pmr171TxProtect_KeyUp(void) { protect_asked++; return on[S_PROTECT] ? TXPR_VSWR_HIGH : TXPR_OK; }
 static int Pmr171TxCarrier_SpurRefused(uint32_t hz) { (void)hz; return on[S_SPUR]; }   /* test_spur has it */
+static bool Pmr171Osc_Confirmed(void) { return !on[S_CLOCK]; }   /* clk-start; test_osc_own has it */
 static int Pmr171TxCarrier_Faulted(void) { return on[S_FAULT]; }
 static int Pmr171TxCarrier_IfRefused(uint32_t hz) { (void)hz; return on[S_IF]; }
 static int Pmr171TxSwitch_VuRefused(uint32_t hz) { (void)hz; return on[S_VU]; }
@@ -99,6 +100,7 @@ static uint8_t reason_of(int s)
     case S_RESCUE:  return TXR_RESCUE_START;
     case S_CHAN:    return TXR_CHAN_TX_OFF;
     case S_SPUR:    return TXR_SPUR;
+    case S_CLOCK:   return TXR_FREQ;
     case S_FAULT:   return TXR_UNKEY_FAILED;
     case S_IF:      return TXR_TX_IF_UNKNOWN;
     case S_VU:      return TXR_VU_UNKNOWN;

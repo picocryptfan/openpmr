@@ -193,6 +193,8 @@ void Rtty_Modem_Init(uint32_t output_sample_rate) { }
 bool Si5351a_IsPresent(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool Pmr171Osc_IsPresent(void) { return false; }   /* osc-own: pmr171_osc_glue.c, not built here */
 void Pmr171Osc_Init(void) { }
+bool Pmr171Osc_Confirmed(void) { return true; }   /* clk-start: no clock chip here */
+void Pmr171Osc_Tick(uint32_t ms, bool may) { }
 bool SoftTcxo_HandleLoTemperatureDrift(void) { bool r; memset(&r, 0, sizeof r); return r; }
 int UiDriverEncoderRead(const uint32_t encId) { int r; memset(&r, 0, sizeof r); return r; }
 const char* UiMenu_GetSystemInfo(uint32_t* m_clr_ptr, int info_item) { return (const char*)sim_zero; }

@@ -2942,6 +2942,26 @@ def test_diag_scope_frames_dropped():
     assert run.DIAG_WORDS_SC == 23
 
 
+def test_diag_clock_chip_start():
+    """clk-start: pmr171_clkstart, the clock chip's registers read back at the start; not confirmed is a problem."""
+    run = load_run()
+    a = 0x24000400
+    say = lambda *w: run.clks_lines([(a, 4, list(w))], {"clks": a})
+    ok = say(run.CLKS_MAGIC, 13, 0xFF << 16, 0x10D2D200, 7)
+    assert ok[0] == "clock chip: confirmed; 0 of 13 writes failed, 0 tried again, 0 not acknowledged; 0 later rounds"
+    assert ok[1] == ("clock chip as read, not judged: status 0x10 (PLL A locked, PLL B locked), registers 149 0x00, 183 0xD2, 187 0xD2")
+    assert run.problems_of(ok) == {}
+    bad = say(run.CLKS_MAGIC, 13 | 2 << 8 | 1 << 16 | 15 << 24, 0x00FF0C00, 0x50D28000, 5 | 10 << 8)
+    assert "clock chip: NOT confirmed, no TX; 1 of 13 writes failed, 2 tried again" in bad[0]
+    assert "the first at register 15 (0x00 written, 0x0C read; bits that showed 0xFF); 10 later rounds" in bad[0]
+    assert "PLL A locked, PLL B not locked" in bad[1] and "183 0x80" in bad[1]
+    assert "clock chip not confirmed" in run.problems_line(bad, {})
+    gone = say(run.CLKS_MAGIC, 13, 0, 0, 0)
+    assert "NOT found, no TX" in gone[0] and "status not read" in gone[1] and run.problems_of(gone) != {}
+    assert "has not run" in say(0, 0, 0, 0, 0)[0]
+    assert run.clks_lines([], {"clks": None}) == []
+
+
 def test_ft8_mode_writes_only_its_byte():
     run = load_run()
     a = 0x2400AE39

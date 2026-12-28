@@ -5,12 +5,15 @@
  * interface must give the same results and the same Si5351 register writes, in the same
  * order: start-up with the Si5351 there and not there, a frequency change at every band
  * the radio tunes (dial and LO, the LO 12 kHz below), the PPM across its limits, the
- * next-step and interrupt answers, the limits, name and type. */
+ * next-step and interrupt answers, the limits, name and type. clk-start: around those writes ours sends the registers
+ * UHSDR's leaves out and reads each back; a clock chip not confirmed holds Pmr171Osc_Confirmed at false and is sent again
+ * from the main loop, 10 rounds 2 s apart, under 8 ms a pass. */
 #include <stdio.h>
 #include <stdlib.h>
 #include "uhsdr_board.h"
 #include SI5351_SRC
 #include "pmr171_osc_glue.h"
+#include "si5351_chip.h"
 
 /* the calibration's range in tenths of a ppm (uhsdr_board.h:67, MIN_FREQ_CAL and
  * MAX_FREQ_CAL); the callers pass ts.freq_cal / 10 */
@@ -20,21 +23,28 @@
 struct test_ts ts;
 const OscillatorInterface_t *osc;
 typedef struct { uint8_t reg; size_t len; uint8_t val[16]; } wr_t;
-static wr_t wlog[64];
-static int nlog, ready_rc, fails;
+static wr_t wlog[256];
+static int nlog, ready_rc, ready_late, waits, fails;
+static chip_t chip;
 
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
-    if (nlog < 64) {
+    if (nlog < 256) {
         wlog[nlog].reg = reg;
         wlog[nlog].len = len;
         memcpy(wlog[nlog].val, val, len > 16 ? 16 : len);
     }
     nlog++;
-    return 0;
+    return chip_wr(&chip, reg, val, len);
 }
 
-int Pmr171Si5351_Ready(void) { return ready_rc; }
+int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len) { return chip_rd(&chip, reg, val, len); }
+void Pmr171Expander_WaitMs(unsigned ms) { waits += (int)ms; }
+int Pmr171Si5351_Ready(void)
+{
+    if (ready_late > 0) { ready_late--; return -1; }
+    return ready_rc;
+}
 
 static void check(int ok, const char *what, double v)
 {
@@ -61,26 +71,114 @@ static int same_writes(const wr_t *a, int na, const wr_t *b, int nb)
     return 1;
 }
 
-/* rx-lines: ours are 9 and 15 to 0, then the old driver's writes in the same order, but both PLLs reset */
+/* ours, with the rows UHSDR's leaves out and the outputs-off writes taken away, are the old driver's writes in the same
+ * order, but both PLLs reset; outputs off comes first, and each of the rest is there */
 static int start_writes(const wr_t *o, int no, const wr_t *n, int nn)
 {
-    static const uint8_t rest[2] = { 9, 15 };
-    wr_t want[64];
-    int resets = 0;
-    if (nn != no + 2 || nn > 64) return 0;
-    for (int i = 0; i < 2; i++)
-        if (n[i].reg != rest[i] || n[i].len != 1 || n[i].val[0] != 0) return 0;
+    static const uint8_t rest[6] = { 9, 15, 22, 23, 24, 165 };
+    wr_t want[64], left[64];
+    int resets = 0, had = 0, nl = 0;
+    if (no > 64 || nn > 256 || n[0].reg != 3 || n[0].val[0] != 0xFF) return 0;
+    for (int i = 0; i < nn; i++) {
+        int k = 0;
+        while (k < 6 && rest[k] != n[i].reg) k++;
+        if (k < 6) { had |= 1 << k; continue; }
+        if (n[i].reg == 3 && n[i].val[0] == 0xFF) continue;
+        if (nl == 64) return 0;
+        left[nl++] = n[i];
+    }
     memcpy(want, o, sizeof want);
     for (int i = 0; i < no; i++)
         if (want[i].reg == 177 && want[i].len == 1 && want[i].val[0] == 0x80) { want[i].val[0] = 0xA0; resets++; }
-    return resets == 1 && same_writes(want, no, n + 2, no);
+    return had == 0x3F && resets == 1 && same_writes(want, no, left, nl);
+}
+
+/* main-loop passes of 10 ms from *ms on, until ms_end; the most bus bytes one pass used */
+static int passes(uint32_t *ms, uint32_t ms_end, bool may)
+{
+    int most = 0;
+    for (; *ms < ms_end; *ms += 10) {
+        const int b = chip.bytes;
+        Pmr171Osc_Tick(*ms, may);
+        if (chip.bytes - b > most) most = chip.bytes - b;
+    }
+    return most;
+}
+
+static void rounds(void)
+{
+    static wr_t w[256];
+    const OscillatorInterface_t *o;
+    uint32_t ms = 100;
+    waits = 0;
+    /* right at the start: the status read once, then the main loop leaves the bus alone */
+    chip_power_on(&chip, 0);
+    (void)start(1, w, &o);
+    check(Pmr171Osc_Confirmed() && o == &osc_pmr171 && waits == 0, "confirmed at the start", waits);
+    int rd = chip.n_rd;
+    (void)passes(&ms, 60000, true);
+    check(chip.n_rd == rd + 1 && nlog == chip.n_wr && Pmr171Osc_Confirmed(), "then one status read and no write", chip.n_rd - rd);
+    check(pmr171_clkstart[0] == PMR171_CLKSTART_MAGIC && pmr171_clkstart[1] == SI5351_ROWS && pmr171_clkstart[4] == 7u, "the record", pmr171_clkstart[4]);
+
+    /* a register that keeps a wrong value: not confirmed, tried again in receive only, 10 rounds, then left alone */
+    chip_power_on(&chip, 0);
+    chip.reg[15] = 0x0C;
+    chip.stuck[15] = 1;
+    (void)start(1, w, &o);
+    check(!Pmr171Osc_Confirmed() && o == &osc_pmr171 && chip.reg[3] == SI5351_RX_REG3, "stuck: not confirmed, receive on", 0);
+    check((pmr171_clkstart[1] >> 24) == 15u && (pmr171_clkstart[2] & 0xFFFFu) == 0x0C00u, "stuck: the record names it", pmr171_clkstart[2]);
+    ms = 100;
+    int wr = chip.n_wr;
+    rd = chip.n_rd;
+    (void)passes(&ms, 30000, false);
+    check(chip.n_wr == wr && chip.n_rd == rd, "keyed, asked to key or FM radio open: the bus left alone", chip.n_wr - wr);
+    const int most = passes(&ms, 90000, true);
+    check((pmr171_clkstart[4] >> 8) == 10u && !Pmr171Osc_Confirmed(), "10 rounds", pmr171_clkstart[4] >> 8);
+    check(chip.reg[3] == SI5351_RX_REG3, "the outputs on after them", chip.reg[3]);
+    check(most * 90 <= 8000, "a pass: under 8 ms of bus time", most * 90);
+    wr = chip.n_wr;
+    (void)passes(&ms, 200000, true);
+    check(chip.n_wr == wr, "then given up", chip.n_wr - wr);
+
+    /* it takes the value in a later round: confirmed then; a round once begun ends, whatever the radio does */
+    chip_power_on(&chip, 0);
+    chip.reg[15] = 0x0C;
+    chip.stuck[15] = 1;
+    (void)start(1, w, &o);
+    ms = 100;
+    (void)passes(&ms, 5000, true);
+    chip.stuck[15] = 0;
+    wr = chip.n_wr;
+    while (chip.n_wr == wr && ms < 9000) (void)passes(&ms, ms + 10, true);
+    check(chip.reg[3] == 0xFF && !Pmr171Osc_Confirmed(), "a round under way, not confirmed yet", chip.reg[3]);
+    (void)passes(&ms, ms + 2000, false);
+    check(Pmr171Osc_Confirmed() && chip.reg[3] == SI5351_RX_REG3 && chip.reg[15] == 0, "ended: confirmed", chip.reg[15]);
+
+    /* a chip that answers late is waited for; a bus that never answers: absent, never confirmed, still bounded */
+    chip_power_on(&chip, 0);
+    ready_late = 2;
+    waits = 0;
+    (void)start(1, w, &o);
+    check(o == &osc_pmr171 && Pmr171Osc_Confirmed() && waits == 2, "late: found", waits);
+    chip.nack = -1;
+    ready_rc = -1;
+    (void)start(1, w, &o);
+    ms = 100;
+    (void)passes(&ms, 90000, true);
+    check(o == NULL && !Pmr171Osc_Confirmed() && (pmr171_clkstart[4] & 3u) == 0, "dead: absent, not confirmed", pmr171_clkstart[4]);
+    ready_rc = 0;
+    waits = 0;
+    (void)start(1, w, &o);          /* the FM chip's probe answers, then nothing */
+    check(!Pmr171Osc_Confirmed() && waits <= (int)(SI5351_ROWS * SI5351_TRIES), "hangs: not confirmed, bounded", waits);
+    chip_power_on(&chip, 0);
 }
 
 int main(void)
 {
-    static wr_t wo[64], wn[64];
+    static wr_t wo[256], wn[256];
     const OscillatorInterface_t *oo, *on;
     int no, nn;
+    chip_power_on(&chip, 0);
 
     /* the Si5351 not answering: nothing written, osc left NULL, not present */
     ready_rc = -1;
@@ -90,7 +188,7 @@ int main(void)
     check(oo == NULL && on == NULL, "absent: osc NULL", 0);
     check(Si5351a_IsPresent() == false && Pmr171Osc_IsPresent() == false, "absent: not present", 0);
 
-    /* answering: the receive-state writes in the same order, after the two, and nothing of the TX clock but off */
+    /* answering: the receive-state writes in the same order, after ours, and nothing of the TX clock but off */
     ready_rc = 0;
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
@@ -146,6 +244,8 @@ int main(void)
     no = start(0, wo, &oo);
     nn = start(1, wn, &on);
     check(start_writes(wo, no, wn, nn), "second start-up: the start-up writes", nn);
+
+    rounds();
 
     printf("osc-own: %s (%d failures)\n", fails ? "FAIL" : "ok", fails);
     return fails != 0;

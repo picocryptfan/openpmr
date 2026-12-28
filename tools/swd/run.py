@@ -1784,7 +1784,7 @@ def decode_diag(reads, ctx, rec):
            (pk[1] >> 16) * 10, w1[6], w2[6]),
         "leds 0x%08x: green PB9 %d, key light setting %d, LED level %d"
         % (w2[7], w2[7] & 1, w2[7] >> 8 & 0xFF, w2[7] >> 16 & 0xFF)] + (dma_lines(w2, rec, ctx, nw) if nw >= DIAG_WORDS_DMA else []) + bk_lines(w2, nw) + scope_lines(w2, nw) + screen_lines(w1, w2) + \
-        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + txlast_lines(reads, ctx) + cpu_lines(reads, ctx)   # an older image: no panel DMA line
+        (rx_lines(w2) if nw >= DIAG_WORDS_RX else []) + log + band_lines(*band) + store_lines(reads, ctx) + mpu_lines(reads, ctx) + dial_lines(reads, ctx) + knob_lines(reads, ctx) + js8_lines(reads, ctx) + clks_lines(reads, ctx) + txlast_lines(reads, ctx) + cpu_lines(reads, ctx)   # an older image: no panel DMA line
 
 
 STORE_SYM, STORE_WORDS = "pmr171_store_state", 4   # misc/v_eprom/uhsdr_flash.c (rx-store; rx-keys' had 2)
@@ -1879,6 +1879,31 @@ def js8_lines(reads, ctx):
             "js8 lost: %d by TX, %d late (one: it was turned on in that slot), %d dropped, %d short, %d with no sample"
             ", %d with no reason; %d decodes hurried"
             % (cut, late, dropped, short, missed, max(0, lost - cut - late - dropped - short - missed), hurried)] + more
+
+
+CLKS_SYM, CLKS_WORDS, CLKS_MAGIC = "pmr171_clkstart", 5, 0x434C4B53   # pmr171_osc_glue.h (clk-start)
+
+
+def clks_lines(reads, ctx):
+    """clk-start: whether the clock chip's registers were read back right at the start, and what was not."""
+    if ctx.get("clks") is None:
+        return []
+    w = words_at(reads, ctx["clks"], CLKS_WORDS, 0)
+    if w is None:
+        return ["clock chip: the read of %s missing" % CLKS_SYM]
+    if w[0] != CLKS_MAGIC:
+        return ["clock chip: its start has not run (magic 0x%08x)" % w[0]]
+    bad, more = w[1] >> 16 & 0xFF, ""
+    if bad:
+        more = ", the first at register %d (0x%02X written, 0x%02X read; bits that showed 0x%02X)" % (
+            w[1] >> 24, w[2] & 0xFF, w[2] >> 8 & 0xFF, w[2] >> 16 & 0xFF)
+    st = w[3] >> 24
+    return ["clock chip: %s; %d of %d writes failed, %d tried again, %d not acknowledged%s; %d later rounds"
+            % ("confirmed" if w[4] & 2 else "NOT confirmed, no TX" if w[4] & 1 else "NOT found, no TX",
+               bad, w[1] & 0xFF, w[1] >> 8 & 0xFF, w[2] >> 24, more, w[4] >> 8 & 0xFF),
+            "clock chip as read, not judged: status %s, registers 149 0x%02X, 183 0x%02X, 187 0x%02X"
+            % ("0x%02X (PLL A %s, PLL B %s)" % (st, *("not locked" if st & b else "locked" for b in (0x20, 0x40)))
+               if w[4] & 4 else "not read", w[3] & 0xFF, w[3] >> 8 & 0xFF, w[3] >> 16 & 0xFF)]
 
 
 def knob_lines(reads, ctx):
@@ -2281,6 +2306,7 @@ PROBLEM_FIELDS = (
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
     ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
      lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
+    ("clock chip not confirmed", r"^clock chip: NOT (confirmed|found)", lambda m: None),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",
@@ -2661,6 +2687,7 @@ def prepare(args, tmp, dry_run):
                 if " bytes in " not in str(ex):
                     raise                                       # neither size: an image before dial-own, no dial line
         ctx["knob"] = diag_symbol(args.elf, KNOB_SYM, KNOB_WORDS, need=False)   # an image before enc-step: none
+        ctx["clks"] = diag_symbol(args.elf, CLKS_SYM, CLKS_WORDS, need=False)   # an image before clk-start: none
         for n in (JS8D_WORDS_ALL, JS8D_WORDS):                            # js8-all-speeds: 33 words; before it 12
             try:
                 ctx["js8d"], ctx["js8d_n"] = diag_symbol(args.elf, JS8D_SYM, n, need=False), n   # an image before fix-370: none
@@ -2684,7 +2711,7 @@ def prepare(args, tmp, dry_run):
                     raise
         log += ["mdw 0x%08x %d" % (x, n) for x, n in ((e, EXPS_WORDS), (r, ctx["rfpd_n"]), (ctx["store"], ctx["store_n"]),
                                                       (ctx["mpu"], MPU_WORDS), (ctx["lkd"], ctx["lkd_n"]),
-                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], ctx["js8d_n"]), (ctx["txl"], ctx["txl_n"]),
+                                                      (ctx["knob"], KNOB_WORDS), (ctx["js8d"], ctx["js8d_n"]), (ctx["clks"], CLKS_WORDS), (ctx["txl"], ctx["txl_n"]),
                                                       (ctx["cpu"], ctx["cpu_n"]))
                 if x is not None]
         log += ["mdw 0x%08x %d" % (HB_ADDR, HB_WORDS), "mdw 0x%08x 3" % DTCM_REC]   # issue #153

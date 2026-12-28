@@ -71,6 +71,7 @@
 #endif
 #include "pmr171_fdv.h"   // freedv-tail: Pmr171Fdv_Ready, asked with or without the USB link
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_osc_glue.h"
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
@@ -1915,6 +1916,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
 #endif
             why = TXR_SPUR; // 76
+        }
+        else if (!Pmr171Osc_Confirmed()) // clk-start: the clock chip's registers not read back right: nothing keys on a clock that may be wrong
+        {
+            tx_ok = false;
+            ts.ptt_req = false; // no key held from before keys when a later round confirms it
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_FREQ; // 49 on the links; the screen names the clock chip (pmr171_txrefuse_glue.c)
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {
