@@ -1,7 +1,7 @@
 # clk-start: the clock chip's start writes and checks every register it relies on (28 Dec 2026)
 
-Branch `clk-start`, #470, from master 10426a874. Code: b6a2f2a0b, then 14bf7268f after the TX review; tests c398f8289. Tested on a
-computer only: no radio, no firmware build of either yet. Replaces #394, whose read-back can't pass on the radio.
+Branch `clk-start`, #470, from master 10426a874. Code: b6a2f2a0b, 14bf7268f, then made simpler after the second review: 07c550aba and
+ce5e04d80. Tested on a computer only: no radio, and no firmware build of it yet. Replaces #394, whose read-back can't pass on the radio.
 
 ## Before it merges: a receive-only run on a radio
 The way it reads was worked out from one radio's records and has never run on one. Wanted, `run.py diag` after each: a restart, a restart
@@ -14,46 +14,50 @@ after a broadcast FM listen, and a cold power-on (the owner's hand on POWER).
 - The record of 23 Dec (`raw-151517.bin`, 64 long reads after our start): byte 0 is ANDed with the register number sent, byte 1 with the first
   value byte of the last write (0xFC in the second copy), bytes 2 to 5 are nearly always 0, and from byte 6 on the FM chip sends 0x58, 0x04 over and over.
 - So the start writes 0xFF to register 3 (all outputs off, as the stock's start does) and reads each register as byte 1.
-- A 1 in a read is always the clock chip's own. A 0 is only when the FM chip has let that bit go. An acknowledge proves nothing.
+- **A 1 in a read is always the clock chip's own. A 0 proves nothing**, and neither does an acknowledge.
 ## 2. What it writes
 | Register | Value | Why |
 |---|---|---|
 | 9, 15, 24, 165-167 | 0x00 | AN619's reset values (Rev. 0.6) |
 | 22, 23 | 0x80 | AN619 prints 0x00; the radio's chip read 0x80. Bit 7 powers down outputs this part hasn't got, bit 6, the one we rely on, is 0 either way |
-| 149 | bit 7 cleared, only when it reads 1 | spread spectrum on PLL A, which only a key-up uses; read again, refused if it stays |
+| 149 | bit 7 cleared, only when it reads 1 | spread spectrum on PLL A, which only a key-up uses |
 | 2, 183, 187 | not written | 2: reserved bits, read 0x02. 183: the crystal's load, a change moves every frequency. 187: no printed value. 183 and 187 are shown in `diag` |
 
-Then the receive state, both PLLs reset, outputs on. Three tries a row; tries 2 and 3 wait 5 ms between the 0xFF and the read.
-## 3. The rule: refuse on proof or silence, warn when a bit can't be seen
-A row still not right after its tries is judged at the end, every register again after one 0xFF. The first sweep gathers the bits that
-show as 1 anywhere: from then on a 0 there is the clock chip's. What the second finds wrong counts once a third finds the same row wrong.
-
+Then the receive state and both PLLs reset. One try is all of that, one 0xFF, 5 ms, and every register read twice over, about 17 ms apart; then
+the outputs on, and register 3 read. Anything not right: the whole try again, three at most.
+## 3. The rule
 | Result | When | TX | Start-up screen | Rounds |
 |---|---|---|---|---|
-| confirmed | every row read back right | yes | ok | none |
-| not checked | a 1 that belongs there never shows, nothing else wrong | yes | "not checked", not red | none |
-| wrong | a 1 where a 0 belongs, or a 0 in a bit that shows elsewhere | no | "check failed", red | 10, 2 s apart |
-| silent | a write or read not acknowledged in its three tries, or no chip found | no | "check failed" or "not found", red | 10 |
-- A value proven wrong and then hidden in a later round stays refused until those bits show again (my choice, on the safe side).
-- A refused PTT says "TX off: clock chip check failed", code 82 of its own: `txrefuse`, `protocol.md`, the app, `usbctl`, the manual.
-  The library passes the number on and has no list of words; Hamlib's docs in this repository list no refusal codes.
-- The status is read 21 ms or more after the last PLL reset, in receive. `diag` shows the switch-on's own failure beside the latest round.
-- Rounds run only in receive, no PTT asked, FM radio closed. Waits never block the main loop: the pass ends and a later one goes on.
-- **Time**, counted on the real `softi2c.c` at 5 us a half bit: a good start 34.4 ms (29.4 before; the 5 ms wait before 149 is new), all bits
-  hidden 124 ms, the longest tried 135 ms, no chip at all 150 ms. A step 0.93 ms at most, 8 steps 4.66 ms. Interrupts come on top.
-## 4. Tests
-- `test_clkbus`, new: the review's bit-level model of both chips. A good chip, the FM chip 50 us to 12 ms late, 240 delays, twice (a late value dropped
-  or still coming): 480 of 480 confirmed. Every set of held bits: 1 confirmed, 255 not checked, 0 refused.
-- `test_clkregs`, 14,766 checks: 248 stuck bits (the review's 247 and 149 bit 7), all refused. That counts on register 3 showing its bits 3 to 7,
-  not known of the radio's chip: without them 53 bit 4 (CLK1, off in TX) is a warning, the other 244 outside register 3 still refused. Also any
-  one read blank on a good chip: never refused; two rows wrong, one of them hidden: the other found.
-- `test_osc_own`: rounds, the 20 ms, the waits, hidden after wrong, the first failure kept, and **`ui_driver.c`'s own call, cut out and
-  run** over receive, PTT and FM radio.
-- Broken copies: 21 of 21 caught, each by a test that ran and failed, the three of that call among them.
-- At c398f8289: `test_clkregs`, `clkbus`, `osc_own`, `txrefuse`, `txchain`, `txrefuse_glue`, `refusal_send`, `spur`, `txrxswitch`, `si5351`, `rfp_startup`: 0
-  failures. `test_run.py` diag rows 41 passed, `test_usbctl.py` refusal words 4, web 961. ARM syntax: 26 files, 0 errors.
-- Not tested: a lost PLL reset (177 clears itself), and an FM chip that lets go of different bits at random from read to read, which could
-  have a good chip called wrong.
+| confirmed | both times over, every bit read right, each 1 that belongs there showing | yes | ok | none |
+| wrong | a bit reads 1 where a 0 belongs, in every one of the three tries | no | "check failed", red | 10, 2 s apart |
+| silent | a write or read not acknowledged three times in a row, 5 ms apart, or no chip found | no | "check failed" or "not found", red | 10 |
+| not checked | anything else | yes | "not checked", not red; `diag` lists the bits | none |
+- **Letting go.** A chip proven wrong keys again only after two later rounds that are "confirmed". Most rows that matter (9, 15, 24, 149, 165-167)
+  hold only 0s, so a read of one of them can't show that the FM chip has let go; the other rows of the same pass do. With one such round, 1 of
+  1,095 wrong chips was let go when each bit is hidden in 1 % of reads; with two, 0. So on a radio whose FM chip always hides some bit, a chip once
+  proven wrong stays refused until a restart, even if a round puts it right.
+- **What the rule gives up.** A bit stuck at 0 where a 1 belongs is a warning, not a refusal: 29 of the 248 (in 3, 16-18 and the dividers). So
+  is a 1 that shows in one or two of the three tries. 149 bit 7 seen only in the last try is cleared then, and not read again.
+- A refused PTT says "TX off: clock chip check failed", code 82 (`codes.md` has it; the next free is 83).
+- Rounds run only in receive, no PTT asked, FM radio closed. Their waits count from the pass after the one that asked, so the bus steps don't use
+  them up; the status read (21 ms after the PLL reset) waits the same way. Waits never block the main loop.
+- **Time**, counted on the real `softi2c.c` at 5 us a half bit: a good start 50.3 ms (29.4 on master), some bits hidden 146.6 ms, no chip at all 25.7 ms.
+  A step 0.93 ms at most, 8 steps 4.87 ms. A round has the outputs off up to 135 ms with a pass every ms, 362 ms with one every 10 ms.
+- **Size**: `si5351_regs.c` and `.h` 274 lines (327 before), the glue's own part 118 lines added (116 before). The two lists of bits take 74 bytes of RAM.
+## 4. Tests, at 12d11edb2
+- **A good clock chip, refused in 0 of:** 256 sets of held bits; 57,630 starts with a held set let go in any one read (the review's 28,683 were on the
+  older, shorter start); 480 delays of 50 us to 12 ms (up to 5 ms all confirmed at the first try); 3,200 starts with bits hidden at random in 0.1 to
+  99.9 % of reads and a write lost.
+- **Each bit stuck at 1 where a 0 belongs, refused:** 219 of 219 with a steady FM chip; 2,190 of 2,190 with 1 % of reads hidden; 7,884 of 7,884 with
+  the FM chip 0 to 12 ms late. None called confirmed. Then let key within 10 rounds, 1 % hidden: 0 of 1,095.
+- **Broken copies:** 30 of 30 caught, each by a test that ran and failed. The review's 8 are among them: no wait, a silent read, silence at the look
+  registers, the last write tried once, register 3 judged on any try, the start-up screen's "ok" for "not checked" (its two lines are cut out of
+  `ui_driver.c` and run), one try or one sweep as proof, a round keeping the last one's count.
+- 15 test programs that link the changed files: 0 failures (`test_clkregs` 149,645 checks; `clkbus`, `osc_own`, `si5351`, `spur`, `txcarrier`,
+  `txsweep`, `txrxswitch`, `unknown_board`, `txc_glue`, `txchain`, `txrefuse`, `txrefuse_glue`, `refusal_send`, `rfp_startup`). ARM syntax: 6 files,
+  0 errors. `test_run.py`, clock chip and diag rows, on 07c550aba (its files unchanged since): 36 passed. Not run: the full host suite.
+- Changed on purpose: the checks that a 0 is proof (rule (c)) are gone, and with them the cases for register 3's bits 3 to 7, which no longer matter.
+- Not tested: a lost PLL reset (177 clears itself); the FM chip's first byte, taken as the register number, for register 3 bits 0 and 1.
 ## 5. What relies on these registers later
 Receive and unkey (PLL B): 15, 23, 9, 165, 166. Key-up (PLL A, CLK2): 15, 22, 9, 167, 149; register 24 keeps CLK2 low in receive. The
 key-up's and unkey's own writes are still not read back.
@@ -61,9 +65,8 @@ key-up's and unkey's own writes are still not read back.
 - **Would cure:** a wrong value in 9, 15, 22-24, 149 bit 7, 165-167 or the receive state, left from an earlier run or a lost write.
 - **Would not:** a fault in the receive chip, the amplifier, a switch, a supply, or in 183 or 187.
 - It is not shown to be the cause: that day's reads fit our values as far as they showed, rewriting every register at 14:56 UTC didn't
-  bring signals back, and **PLL B was locked in the 15:15 UTC record**: register 0 read 0x10 in all 6 places of the second copy where bit 6 shows. The
-  first report said that wasn't proven, and "later bytes mostly 0"; both were wrong. PLL A's lock doesn't show in that record.
+  bring signals back, and **PLL B was locked in the 15:15 UTC record**: register 0 read 0x10 in all 6 places of the second copy where bit 6 shows.
+  PLL A's lock doesn't show in that record.
 ## Next
-1. The image is 776 B too big in bank 1 until #468 is on master: the coordinator merges master in, then queues `fw clk-start test_clkregs
-   test_clkbus test_osc_own test_txchain`. This change adds code; its size is not known before that build.
-2. The receive-only run above. 3. The full merge check.
+1. The coordinator merges master in (#468 is on it), then queues `fw clk-start test_clkregs test_clkbus test_osc_own test_txchain`. The size in
+   bank 1 is not known before that build. 2. A review of 07c550aba and ce5e04d80. 3. The receive-only run above. 4. The full merge check.
