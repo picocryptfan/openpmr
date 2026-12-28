@@ -349,6 +349,24 @@ For all three rows:
 
 How a moved line is judged (28 Dec): against the stock's own line at the same place where it has one (46.62 on 2 m is where its dial - 2 x TX IF lands), and else against the stock's worst line on that band.
 
+## Rows 36 to 41: 70 cm by the IF path across the band (28 Dec 2026)
+Same image as rows 30 to 35, 64d772279. They come from the TX review of the 70 cm work: the radio works out its drive between the two frequencies read so far, 430.010 and 446.000, and nobody has read what lies between.
+
+For all six rows:
+- Restart first, then the three checks with no RF of rows 33 to 35.
+- `path` `0x00FEFF01`, `gain` FF, `ch1_shift` 02, `ch2_pct` 64, `pa_level` FF; `run`, `iq2` and `pmr171_vub_osc` at rest. SWR trip at 2.
+- 12.0 V except row 40, end each key-up over CAT after 1 s, 30 s apart, a yes to each key-up. The words go in on 2 m, are read back, and only then the row's frequency is set.
+- The checks, the read of `pmr171_txlast` and the stops of rows 27 to 29. Also stop over 5 W on the analyzer or 4.0 A.
+- Write down: the analyzer's watts, the amps, word 17 (both counts), and the lines over the floor in dBm.
+
+36. **The worked-out low points.** 446.000 `iq` 1021 (`0xFC0203FD`); 430.010 `iq` 602 (`0xFDA5025A`), then 752 (`0xFD0F02F0`). Worked out: 0.23, 0.23 and 0.65 W. Pass: none over 1 W.
+37. **Between the two.** 445.900, 443, 440, 437.5, 435 and 433 MHz, in that order. At each `iq` 921 (`0xFC660399`), 1151 (`0xFB80047F`), 1438 (`0xFA61059E`). Then at 445.900, 440 and 435, while the last gave under 2.5 W: 1600 (`0xF9BF0640`), 1797 (`0xF8FA0705`), 2000 (`0xF82F07D0`), 2246 (`0xF73908C6`).
+    - Pass: at one number no frequency gives more than 430.010 did: 1.35 W at 921, 2.57 W at 1151, 4.11 W at 1438. More at any: stop and say so.
+38. **The top end.** 449.990, `iq` 2246, 2500 (`0xF63B09C4`), and 2808 (`0xF5070AF8`) only if 2500 gave under 3.5 W. The first gave 2.64 W last time.
+39. **Reflected.** Row 13's pad and its order of work, but by this path: 446.000, `iq` 1280 (`0xFAFF0500`), 1600, 2000. About 0.16, 0.37 and 0.68 W comes back. Write down word 17's high half against the same key-up into the load. Only after row 13.
+40. **13.8 V.** 446.000 `iq` 1280, 1600, 2000; 430.010 `iq` 921, 1151, and 1438 only if 1151 gave under 3.2 W. Pass: at most 1.23 times the watts at 12.0 V.
+41. **The meter's wait.** 446.000 `iq` 1600 for its full 3 s: the forward count in the first 250 ms against the last.
+
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.
 16. The SWR trip and the TX timer, each made to act. Row 13's pad with the trip at 2 is the plan for the first.
