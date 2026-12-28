@@ -110,10 +110,10 @@ static void osc_keyed(void)
     }
     unit_if = BENCH_IF;
     /* moved while keyed: still under the dial, never past its range */
-    all_off(); SET(1u, 0xFFu, 303u); OSC(1u);
+    all_off(); SET(1u, 0xFFu, 303u); OSC(7u);
     CHECK(press(TWO) == 0u, "keyed (%u)", noted);
     bk4819_vub_gain(1);         /* called by itself here: the frame wants every keyed write inside the gate */
-    CHECK(Pmr171TxCarrier_Move(TWO + 80000u) == 0 && bk_at() == TWO + 80000u - BENCH_IF, "moved: %u", bk_at());
+    CHECK(Pmr171TxCarrier_Move(TWO + 80000u) == 0 && bk_at() == TWO + 80000u - BENCH_IF && (si18 & 3u) == 0u && si18 != 0x80u, "moved: %u, CLK2 %02x", bk_at(), si18);
     const unsigned w = bk_writes;
     CHECK(Pmr171TxCarrier_MoveRefused(147960000u) && Pmr171TxCarrier_Move(147960000u) != 0 && bk_writes == w, "moved past its range");
     bk4819_vub_gain(0);
