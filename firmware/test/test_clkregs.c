@@ -284,7 +284,7 @@ int main(void)
         const si5351_io_t io = { chip_rd, chip_wr, &c };
         for (int i = 0; i < at; i++) (void)si5351_start_step(&io, &s);
         c.nack = 2;
-        while (c.nack) (void)si5351_start_step(&io, &s);
+        for (int i = 0; i < 4 && c.nack; i++) (void)si5351_start_step(&io, &s);
         (void)si5351_start_step(&io, &s);
         c.nack = at < end - 1 ? 2 : 0;
         check(run(&c) == 1 && s.r.noack >= 2, "short silences in turn", at);
