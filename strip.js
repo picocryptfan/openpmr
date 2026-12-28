@@ -24,6 +24,21 @@
 
   // The row's choices for the list: the radio's names, then "other".
   const choices = () => O.RADIO_MODES.map((name, value) => ({ name, value })).concat([{ name: 'other', value: OTHER }]);
+  // freedv-out: a firmware without FreeDV keeps its number and names that choice "-". The page asks the radio for the
+  // choice's name (goneAsk) and hides it only when the answer is another name than FreeDV: an older radio says
+  // "FreeDV", and one that gives no answer keeps it.
+  const GONE_ROW = O.RADIO_MODES.indexOf('FreeDV');
+  const goneAsk = () => ({ type: O.T.SET_DESC, fields: { item: O.MODE_ROW, from: GONE_ROW } });
+  const isGone = names => !!names && names.length > 0 && names[0] !== O.RADIO_MODES[GONE_ROW];
+  function goneRead(session, show) {   // once a session: show(true) hides it
+    const a = goneAsk();
+    show(false);
+    if (!session.has(O.Cap.SETTINGS)) return Promise.resolve();
+    const parse = (root.OprotoSettings || require('./settings.js')).descParse;
+    return session.request(a.type, a.fields, [O.T.SET_DESC_R]).then(f => {
+      if (f.item === O.MODE_ROW && f.from === GONE_ROW) show(isGone(parse(f).names));
+    }).catch(() => {});
+  }
   // Picking a row: the request the page sends (the old Decoder mode list's SET_VALUE).
   const pick = row => ({ type: O.T.SET_VALUE, fields: { item: O.MODE_ROW, value: row } });
   // What the radio reports -> what the list shows: the row's value when the radio gave one, else STATE's mode's row.
@@ -150,7 +165,7 @@
   // fix-78: a control the user is dragging keeps its place; a value the radio pushes meanwhile waits for the release.
   const rxHeld = (held, s) => (s && held && held[s.key] ? null : s);
 
-  const api = { RX_CTL, RX_ALL, rxCtl, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
+  const api = { RX_CTL, RX_ALL, rxCtl, rxSet, rxShown, rxAgain, rxHeld, OTHER, ROW_OF_STATE, SIDE_OF_STATE, USB_FIRST, SHEETS, GONE_ROW, isGone, goneRead, choices, pick, shown, sidebands, sideFor, sideMode, keep, modeWhy, dock, toggled, onEsc, tapCloses, labels, keyed, refresh, wire };
   if (typeof document !== 'undefined' && root.document === document) api.wired = wire(document);
   root.PmrStrip = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
