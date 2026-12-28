@@ -41,10 +41,12 @@
   // The power box of a radio that takes watts: what it holds and the line under it. byStep: the radio's row says steps.
   function wattsView(state, byStep, fm) {
     const dw = state.power_dw || 0, use = state.drive_dw || 0, top = state.top_dw || 0, step = state.power_step, about = !!(state.flags & STATE_ABOUT);
+    const vu = state.tx_hz >= 118e6 && top > 0; // vu-watts: 2 m and 70 cm hold a figure of their own; an older radio sends no top there
     const set = byStep ? { label: 'Power step, 1-' + stepTop(state, fm), min: 1, max: stepTop(state, fm), step: 1, value: String(step), steps: true }
-      : { label: 'Power, W', min: 0.1, max: WATTS_MAX_DW / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
+      : { label: 'Power, W', min: 0.1, max: (vu ? top : WATTS_MAX_DW) / 10, step: 0.5, value: dw ? String(dw / 10) : use ? String(use / 10) : '', steps: false };
     set.note = dw && top && dw > top ? 'This band gives ' + (about ? 'about ' : '') + wattsText(top) + ' at most.'
       : dw && byStep ? wattsText(dw) + ' is set; a step here takes its place.'
+        : vu && dw && use > dw ? 'The least here is about ' + wattsText(use) + '.'
         : !dw ? 'Step ' + step + ' is set' + (use ? ', about ' + wattsText(use) + '.' : '.')
           : about ? 'Gives about ' + wattsText(use || dw) + ' here: a guess, not measured.' : '';
     set.low = powerLow(state);
@@ -195,6 +197,7 @@
   TX_CHECKS_MORE[79] = 'the radio gives too little power on this frequency for a bad SWR to show, so it stopped'; // vu-join (firmware/txrefuse)
   TX_CHECKS_MORE[80] = '70 cm sends the microphone\'s sound only: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[81] = '70 cm keys in narrow FM only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
+  TX_CHECKS_MORE[83] = 'the Watt protection limit is under the least power this band sends: raise the limit, or use another band'; // vu-watts-3 (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }
