@@ -920,6 +920,12 @@ static bool TxProcessor_FM(audio_block_t* a_blocks,  iq_buffer_t* iq_buf_p, uint
         // the limit comes last
         TxProcessor_FmLimiter(a_blocks[1], tones, room, blockSize);
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (Pmr171VuBench_Bare())       // the bench image alone: its oscillator under the dial carries no sound and no tone
+    {
+        arm_fill_f32(0, a_blocks[1], blockSize);
+    }
+#endif
 
     // do audio frequency modulation using the NCO (a.k.a. DDS) method, carrier at selected shift.
     // Audio is in "a", the result being quadrature FM in "i" and "q".

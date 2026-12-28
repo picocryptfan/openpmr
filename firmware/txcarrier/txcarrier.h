@@ -101,6 +101,10 @@ typedef struct {
     int32_t  bw43_fm_hi;  /* FM from 28 MHz: 0x0805f454(2)'s 0x43 word, -1 not known */
     uint32_t fm_hi_hz;    /* fix-15-fm28: the model row's direct-FM edge (txsw_row_t.fm_hi_hz); 0 TXC_FM_HI_HZ */
     uint8_t  vu_path;     /* vu-2m-drive: txc_vu_path at the dial; TXC_VU_NONE on HF and where the board has no V/UHF row */
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    uint8_t  lo_under;    /* the bench image alone (vub_osc_set): 1 the BK4819 a TX IF under the dial, by the IF path on V/UHF */
+    uint8_t  clk2_less;   /* and CLK2's strength this far under the stock's 3, 0-3 */
+#endif
 } txc_in_t;
 
 /* no IF: FM from the edge (fm_hi_hz, else 28 MHz), 2.5 kHz deviation, the mic's sound. The BK4819 then makes the FM from its own audio input, while

@@ -16,6 +16,9 @@
 extern volatile vub_knobs_t pmr171_vub_knobs;
 extern volatile vub_if_t pmr171_vub_if;
 extern volatile vub_more_t pmr171_vub_more;
+extern volatile uint32_t pmr171_vub_osc;
+int      Pmr171VuBench_Bare(void);                           /* the audio interrupt: 1 while the oscillator is under the dial: no sound in the FM */
+uint32_t Pmr171VuBench_UsedOsc(void);                        /* the osc word's number as the last key-up took it */
 extern volatile vub_rec_t pmr171_vub_rec;
 int      Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod);    /* 1: the run word opens this mode at hz (vub_mode_ok) */
 uint8_t  Pmr171VuBench_Run(void);                            /* the run bits this key-up took; 0 unkeyed or on HF */

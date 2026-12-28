@@ -60,7 +60,7 @@ o=$("$ROOT/tools/check-pmr171-layout.sh" "$T/none.elf" --vu-bench-test 2>&1); gr
 # them before SysTick can run. ramck ELF: nothing, or what is wrong
 ramck() {
   local s a
-  for s in pmr171_vub_knobs pmr171_vub_if pmr171_vub_timer pmr171_vub_check pmr171_txlast; do
+  for s in pmr171_vub_knobs pmr171_vub_if pmr171_vub_more pmr171_vub_osc pmr171_vub_timer pmr171_vub_check pmr171_txlast; do
     a=$(arm-none-eabi-nm "$1" | awk -v s=$s '$3 == s { print $1 }')
     [ -n "$a" ] || { echo "no $s"; continue; }
     { [ $((0x$a)) -ge $((0x2001f100)) ] && [ $((0x$a)) -lt $((0x2001f800)) ]; } || echo "$s at 0x$a, not in the DTCM's .vubram"

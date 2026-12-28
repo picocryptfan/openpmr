@@ -215,7 +215,7 @@ static void words(void)
             s.bias = 0xffu;
             CHECK(vub_step36(-1, &s) == -1, "0x36 not known: refused, whatever the gain");
         }
-        const vub_ifset_t own = { VUB_PATH_BK, 0x40u, 0u, 0u, 0u, 0u };
+        const vub_ifset_t own = { VUB_PATH_BK, 0x40u, 0u, 0u, 0u, 0u, 0u };
         CHECK(vub_step36(0xFF90, &own) == 0x4090, "the BK4819's own FM: the bias here, its gain is in the word already");
         /* one bit wrong, or one half still the old one's */
         const vub_if_t good = { VUB_WORD(0x4001u), VUB_WORD(20u) };
@@ -995,6 +995,7 @@ static void image(void)
 #if PMR171_VU_BENCH
 /* the words the probe reads and writes: none of them loaded, so a start sets each, whatever the DTCM held */
 #include "vub_runwords.h"
+#include "vub_osc.h"
 
 static void start(void)
 {
@@ -1025,6 +1026,7 @@ int main(void)
     words();
     image();
     runwords();
+    osc();
 #else
     /* the switch off: every V/UHF frequency refused with 57, in FM on the very unit the bench image would open */
     unit(1u);

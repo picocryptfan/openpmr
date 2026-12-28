@@ -104,6 +104,7 @@ __attribute__((used)) VUB_RAM volatile vub_knobs_t pmr171_vub_knobs;   /* set ov
 __attribute__((used)) VUB_RAM vub_timer_t pmr171_vub_timer;            /* read over SWD */
 __attribute__((used)) VUB_RAM volatile vub_if_t pmr171_vub_if;         /* set over SWD in receive, with 32-bit writes */
 __attribute__((used)) VUB_RAM volatile vub_more_t pmr171_vub_more;     /* the same */
+__attribute__((used)) VUB_RAM volatile uint32_t pmr171_vub_osc;        /* the same: vub_osc_set's word */
 __attribute__((used)) VUB_RAM volatile vub_rec_t pmr171_vub_rec;       /* read over SWD after the unkey */
 static uint8_t vub_step_at;                         /* the power step this key-up took */
 static volatile uint8_t vub_rule_on;                /* keyed by the drive rule: the last limit on the samples is on */
@@ -127,6 +128,7 @@ __attribute__((noinline)) void Pmr171VuBench_Start(void)
     pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
     pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
     pmr171_vub_more = (vub_more_t)VUB_MORE_OFF;
+    pmr171_vub_osc = VUB_OSC_OFF;
     pmr171_vub_timer = (vub_timer_t)VUB_TIMER_INIT;
     Pmr171Meters_TxLastStart();
     __DSB();
@@ -146,7 +148,7 @@ static int vub_if_read(uint32_t hz, vub_ifset_t *s)
     const vub_more_t m = { pmr171_vub_more.run, pmr171_vub_more.iq2 };
     const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, hz);
     const int r = vub_if_set(b, &w, pmr171_vub_knobs.pa_level, pmr171_vub_knobs.gain, s);
-    return r >= 0 && vub_run_set(b, &m, s) < 0 ? -1 : r;
+    return r >= 0 && (vub_run_set(b, &m, s) < 0 || vub_osc_set(b, pmr171_vub_osc, pmr171_vub_knobs.ch1_shift, s) < 0) ? -1 : r;
 }
 
 int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s)
@@ -175,6 +177,16 @@ uint32_t Pmr171VuBench_UsedIf(void)
 uint32_t Pmr171VuBench_UsedMore(void)
 {
     return (uint32_t)vub_if_used.run | (uint32_t)vub_if_used.iq2 << 16;
+}
+
+uint32_t Pmr171VuBench_UsedOsc(void)
+{
+    return vub_if_used.osc;
+}
+
+int Pmr171VuBench_Bare(void)
+{
+    return vub_keyed && vub_if_is == (int)VUB_PATH_IF && (vub_if_now.osc & VUB_OSC_SIDE) != 0u;
 }
 
 int Pmr171VuBench_ModeOk(uint32_t hz, uint8_t dmod)
@@ -446,6 +458,7 @@ unsigned Pmr171TxSwitch_KeyOps(txsw_op_t *ops, int by)
         {
             vub_if_used.run = vub_if_now.run;
             vub_if_used.iq2 = vub_if_now.iq2;
+            vub_if_used.osc = vub_if_now.osc;
         }
     }
 #endif
@@ -511,6 +524,10 @@ unsigned Pmr171TxSwitch_DriveOps(txsw_op_t *ops)
         const vub_band_t *b = vub_band(pmr171_board.model, pmr171_board.a, latch.key_hz);
         vub_used.ch1_shift = shift;
         vub_used.ch2_pct = pct;
+        if (vub_rule_on && shift != VUB_CH1_REST)
+        {
+            return 0u;                  /* written since the check: no drive, as the check refuses it */
+        }
         for (unsigned i = 0; i < n; i++)
         {
             if (ops[i].kind == TXSW_OP_DAC && ops[i].a == 1u)

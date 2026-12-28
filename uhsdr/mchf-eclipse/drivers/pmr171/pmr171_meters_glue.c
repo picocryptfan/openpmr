@@ -368,6 +368,7 @@ void Pmr171Meters_TxLastKey(int keyed, uint32_t ms, uint32_t hz, int temp_known,
         pmr171_txlast.vub_used = Pmr171VuBench_UsedWord();   /* after the key-up's wipe, and kept past the unkey */
         pmr171_txlast.vub_if = Pmr171VuBench_UsedIf();
         pmr171_txlast.vub_more = Pmr171VuBench_UsedMore();
+        pmr171_txlast.vub_osc = Pmr171VuBench_UsedOsc();
     }
 #endif
 }

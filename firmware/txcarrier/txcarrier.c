@@ -620,8 +620,35 @@ int32_t txc_tone_word(uint16_t tone_dhz)
     return (int32_t)(((uint64_t)tone_dhz * 2064888u / 1000000u) & 0x1FFFu);
 }
 
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+/* The bench image: where the BK4819 may be when it goes under the dial, in either ham band */
+static int under_ok(const txc_in_t *in, uint32_t bk_hz)
+{
+    return in->vu_path == TXC_VU_IF && !txc_fm_hi(in)
+        && ((bk_hz >= 94000000u && bk_hz <= 98000000u) || (bk_hz >= 380000000u && bk_hz <= 400000000u));
+}
+/* CLK2's strength, bits 0-1 of its control register, before its one write of the key-up */
+static void clk2_less(const txc_in_t *in, si5351_plan_t *p)
+{
+    for (uint8_t i = 0; in->clk2_less != 0u && i < p->n; i++)
+    {
+        if (p->w[i].reg == 18u)
+        {
+            const uint8_t was = p->w[i].val[0] & 3u, less = in->clk2_less;
+            p->w[i].val[0] = (uint8_t)((p->w[i].val[0] & 0xFCu) | (less < was ? (unsigned)(was - less) : 0u));
+        }
+    }
+}
+#endif
+
 uint32_t txc_bk_hz(const txc_in_t *in)
 {
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (in->lo_under)
+    {
+        return in->dial_hz > in->tx_if_hz ? in->dial_hz - in->tx_if_hz : 0u;
+    }
+#endif
     return txc_fm_hi(in) ? in->dial_hz : (uint32_t)((int64_t)in->dial_hz + in->tx_if_hz + txc_cw_offset(in));
 }
 
@@ -715,6 +742,12 @@ txc_refuse_t txc_refused(const txc_in_t *in)
             return TXC_BAD;
         }
     }
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (in->lo_under && !under_ok(in, txc_bk_hz(in)))
+    {
+        return TXC_BAD;
+    }
+#endif
     return bk4819_freq_words(txc_bk_hz(in), in->bk_cal, &lo, &hi) == BK4819_OK ? TXC_MAY : TXC_BAD;
 }
 
@@ -734,6 +767,9 @@ txc_refuse_t txc_key(const txc_in_t *in, txc_seq_t *s)
     if (!fm_hi)
     {
         (void)si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &s->si, &out);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        clk2_less(in, &s->si);
+#endif
         for (uint8_t i = 0; i < s->si.n; i++)
         {
             op(s, TXC_OP_SI, i, 0, 0, 0);
@@ -800,6 +836,19 @@ int txc_unkey(const txc_in_t *in, txc_seq_t *s)
     op(s, TXC_OP_TUNE, 0, 0, 0, 0);
     bk(s, 0x37, 0x1F0F);
     bk(s, 0x30, 0x0000);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    if (in->lo_under)
+    {
+        /* receive writes no frequency, so the BK4819 keeps the key-up's: with its carrier off, the words every other key-up
+         * at this dial by the IF path leaves there.  Not by txc_bk_hz: a late try's path is the word's of now */
+        uint16_t lo, hi;
+        if (bk4819_freq_words(in->dial_hz + in->tx_if_hz, in->bk_cal, &lo, &hi) == BK4819_OK)
+        {
+            bk(s, 0x38, lo);
+            bk(s, 0x39, hi);
+        }
+    }
+#endif
     bk(s, 0x30, 0xBFF1);
     exp7_code(in, s);
     return 0;
@@ -852,6 +901,9 @@ txc_refuse_t txc_retune(const txc_in_t *in, txc_seq_t *s)
     if (!txc_fm_hi(in))
     {
         (void)si5351_tx_plan(in->xtal_hz, in->tx_if_hz, in->si_offset_hz, &s->si, &out);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+        clk2_less(in, &s->si);
+#endif
         for (uint8_t i = 0; i < s->si.n; i++)
         {
             op(s, TXC_OP_SI, i, 0, 0, 0);

@@ -25,12 +25,15 @@ int Pmr171Bk_WriteKeyed(uint8_t reg, uint16_t v, int keyed)
     step("bk%02x=%04x ", reg, v);
     return 0;
 }
+static uint8_t si18; static unsigned si18_n;     /* CLK2's control as last written, and its own writes */
 static int si_n, si_fail = -1;       /* a key-up's Si5351 writes so far; the one that fails, from 0 */
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
-    (void)val; (void)len;
+    (void)len;
     TXRX_IRQ();
     if (si_n++ == si_fail) { step("si:fail "); return 1; }
+    if (reg == 18u) { si18 = val[0]; si18_n++; }
+    if (reg == 16u && len == 3u) si18 = val[2];      /* the receive state: CLK2 off */
     step("si%u ", reg);
     return 0;
 }
@@ -39,7 +42,8 @@ static void HAL_Delay(uint32_t ms) { TXRX_IRQ(); step("hold%u ", (unsigned)ms); 
 static int own_level = 5;            /* the band's own 0x36 level, -1 not held */
 static int Pmr171EepromCal_FmPaLevel(uint8_t band) { (void)band; return own_level; }
 static int Pmr171EepromCal_BkCal(int32_t *c) { *c = 0; return 0; }
-static int Pmr171EepromCal_TxIf(uint32_t *hz) { *hz = 58500000u; return 0; }   /* made up */
+static uint32_t unit_if = 58500000u;  /* made up; vub_osc.h sets the bench unit's */
+static int Pmr171EepromCal_TxIf(uint32_t *hz) { *hz = unit_if; return 0; }
 static float Pmr171EepromCal_LoopTargetW(float step_w, float max_w) { (void)max_w; return step_w; }
 static uint8_t Pmr171EepromCal_LoopCapStep(uint8_t step_cap) { return step_cap; }
 static int Pmr171EepromCal_LoopFit(void) { return 0; }

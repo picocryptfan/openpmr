@@ -165,14 +165,14 @@ static int vub_word(uint32_t w, uint16_t *n)
 int vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s)
 {
     uint16_t p, iq;
-    *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u, 0u, 0u, 0u };
+    *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u, 0u, 0u, 0u, 0u };
     if (b == NULL || !vub_word(w->path, &p) || !vub_word(w->iq, &iq))
         return -1;
     const uint8_t path = (uint8_t)p;
     if (path == VUB_PATH_BK ? iq != 0u
         : path != VUB_PATH_IF || iq > b->iq_max || pa_level != VUB_GAIN_OWN || !vub_knobs_ok(VUB_CH2_FULL, gain))
         return -1;
-    *s = (vub_ifset_t){ path, (uint8_t)(p >> 8), iq, gain, 0u, 0u };
+    *s = (vub_ifset_t){ path, (uint8_t)(p >> 8), iq, gain, 0u, 0u, 0u };
     return path == VUB_PATH_IF;
 }
 
@@ -221,11 +221,25 @@ int vub_run_set(const vub_band_t *b, const vub_more_t *m, vub_ifset_t *s)
     else
         ok = ok && run == VUB_RUN_LONG && s->iq != 0u && s->iq <= b->iq_run && iq2 <= b->iq_run;
     if (!ok) {
-        *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u, 0u, 0u, 0u };
+        *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u, 0u, 0u, 0u, 0u };
         return -1;
     }
     s->run = (uint8_t)run;
     s->iq2 = iq2;
+    return 0;
+}
+
+int vub_osc_set(const vub_band_t *b, uint32_t osc, uint8_t ch1_shift, vub_ifset_t *s)
+{
+    uint16_t n;
+    int ok = vub_word(osc, &n) && n <= VUB_OSC_ALL && (n == 0u || (b != NULL && s->path == VUB_PATH_IF));
+    if (s->run & VUB_RUN_RULE)
+        ok = ok && n == 0u && ch1_shift == VUB_CH1_REST;
+    if (!ok) {
+        *s = (vub_ifset_t){ VUB_PATH_BK, 0u, 0u, 0u, 0u, 0u, 0u };
+        return -1;
+    }
+    s->osc = (uint8_t)n;
     return 0;
 }
 

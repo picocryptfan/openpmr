@@ -93,14 +93,14 @@ int main(void)
     }
     pmr171_vub_knobs.gain = 0xFFu; var_b = 6; plan_v = plan_was;
     /* the IF path by its word: on V/UHF only, and at step 8 with its bias byte */
-    if_set = (vub_ifset_t){ VUB_PATH_IF, 0x30u, 5u, 2u, 0u, 0u };
+    if_set = (vub_ifset_t){ VUB_PATH_IF, 0x30u, 5u, 2u, 0u, 0u, 0u };
     for (unsigned b = 0; b < 3u; b++)
     {
         txc_in_t in;
         const uint32_t hz = b < 2u ? vu[b] : 52500000u;
         CHECK(txc_fill(&in, hz) && txc_fm_hi(&in) == (b == 2u) && Pmr171TxCarrier_Refused(hz) == 0u, "%u Hz: the path (%u)", (unsigned)hz, Pmr171TxCarrier_Refused(hz));
     }
-    if_set = (vub_ifset_t){ VUB_PATH_BK, VUB_BIAS_STOCK, 0u, VUB_GAIN_OWN, 0u, 0u };
+    if_set = (vub_ifset_t){ VUB_PATH_BK, VUB_BIAS_STOCK, 0u, VUB_GAIN_OWN, 0u, 0u, 0u };
     CHECK(level(52500000u, 2u) == 5 && climbs(52500000u) > 0u, "6 m: the unit's own level whatever the knob says, and the loop runs");
     (void)txc_main;
     printf("vubench TX carrier glue: %s\n", fails ? "FAILED" : "ok");

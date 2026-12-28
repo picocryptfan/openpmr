@@ -123,8 +123,8 @@ typedef struct { uint32_t path, iq; } vub_if_t;
 #define VUB_BIAS_STOCK 0xffu
 #define VUB_IQ_ONE     10000u    /* the factor 1.0 */
 #define VUB_IF_OFF     { VUB_WORD(VUB_BIAS_STOCK << 8 | VUB_PATH_BK), VUB_WORD(0u) }
-typedef struct { uint8_t path, bias; uint16_t iq; uint8_t gain, run; uint16_t iq2; } vub_ifset_t;     /* gain: the byte, for the IF path's 0x36; run, iq2: vub_more_t's */
-#define VUB_IFSET_REST { VUB_PATH_BK, VUB_BIAS_STOCK, 0u, VUB_GAIN_OWN, 0u, 0u }
+typedef struct { uint8_t path, bias; uint16_t iq; uint8_t gain, run; uint16_t iq2; uint8_t osc; } vub_ifset_t;     /* gain: the byte, for the IF path's 0x36; run, iq2: vub_more_t's; osc: vub_osc_set's */
+#define VUB_IFSET_REST { VUB_PATH_BK, VUB_BIAS_STOCK, 0u, VUB_GAIN_OWN, 0u, 0u, 0u }
 /* The words on band b with the bytes pa_level and gain: 1 the IF path, 0 the BK4819's own FM, -1 refuse the key-up (*s then
  * has the least of each) */
 int     vub_if_set(const vub_band_t *b, const vub_if_t *w, uint8_t pa_level, uint8_t gain, vub_ifset_t *s);
@@ -136,7 +136,7 @@ int32_t vub_step36(int32_t own, const vub_ifset_t *s);
  * 146 MHz it can be many times 1.  A balance that is not a number: 0 */
 float   vub_iq(const vub_band_t *b, uint16_t iq, const float i[2], const float q[2], const float phase[2]);
 /* Word 53 of pmr171_txlast: path, bias << 8, iq << 16 as the key-up used them (VUB_UNUSED: not used in it) */
-#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu, VUB_UNUSED, VUB_UNUSED, 0xeeeeu }
+#define VUB_IF_UNUSED  { VUB_UNUSED, VUB_UNUSED, 0xeeeeu, VUB_UNUSED, VUB_UNUSED, 0xeeeeu, VUB_UNUSED }
 
 /* vu-bench-9: two words more, written and checked as the two above, both 0 at every start; 2 m by the IF path alone (path 1).
  * run, a sum of:
@@ -159,6 +159,17 @@ typedef struct { uint32_t run, iq2; } vub_more_t;
 #define VUB_STEP_MS   1000u
 /* The two words over s, which vub_if_set has filled: 0 taken into s, -1 refuse the key-up (*s then has the least of each) */
 int      vub_run_set(const vub_band_t *b, const vub_more_t *m, vub_ifset_t *s);
+/* vu-bench-10: one word more, written and checked as path is, 0 at every start; the IF path alone, both bands, never with RULE.
+ *   SIDE     the BK4819 goes a TX IF under the dial, not over it.  A bare carrier alone: nothing here turns the sidebands back or
+ *            moves the 12 kHz, so a sub-tone or any sound but the microphone's is refused and the microphone's never reaches the FM.
+ *   bits 1-2 how far under 3, the stock's and the most, the Si5351's CLK2 strength is: 0 to 3.
+ * Anything else refuses the key-up.  ch1_shift: with RULE any but VUB_CH1_REST is refused too, its numbers being for that. */
+#define VUB_OSC_SIDE  0x01u
+#define VUB_OSC_CLK2(osc) ((uint8_t)((osc) >> 1 & 3u))
+#define VUB_OSC_ALL   0x07u
+#define VUB_OSC_OFF   VUB_WORD(0u)
+/* The last of the words' checks, over s as vub_run_set left it: 0 taken into s, -1 refuse the key-up (*s then has the least of each) */
+int      vub_osc_set(const vub_band_t *b, uint32_t osc, uint8_t ch1_shift, vub_ifset_t *s);
 uint32_t vub_run_ms(uint32_t ms, uint8_t run);                       /* the cut, ms being vub_key_ms's */
 uint8_t  vub_run_step(uint8_t run, int known, uint8_t step);         /* vub_step, or the step itself with STEPS */
 typedef enum { VUB_M_OTHER, VUB_M_FM, VUB_M_USB, VUB_M_AM, VUB_M_CW, VUB_M_RTTY, VUB_M_PSK } vub_mode_t;

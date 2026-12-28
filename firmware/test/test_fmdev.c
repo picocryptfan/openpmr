@@ -60,6 +60,10 @@ static struct {
 } ads;
 static struct { iq_buffer_t iq_buf; float32_t agc_valbuf[IQ_BLOCK_SIZE]; audio_block_t a_buffer[2]; } adb;
 static uint8_t pmr171_tx_comp;
+#if PMR171_VU_BENCH     /* the bench image (build/test_fmdev_vub): 1 with its oscillator under the dial */
+static int bare;
+static int Pmr171VuBench_Bare(void) { return bare; }
+#endif
 static bool wide;
 static bool RadioManagement_FmDevIs5khz(void) { return wide; }
 static int32_t AudioDriver_GetTranslateFreq(void) { return 0; }
@@ -577,6 +581,20 @@ int main(int argc, char **argv)
         for (int w = 0; w < 2; w++) { fresh(&def, w); source(TX_AUDIO_DIG, 1); silence(); packet(PK_FRAME); run(); }
         return fclose(dump) ? 2 : 0;
     }
+#if PMR171_VU_BENCH
+    for (bare = 1; bare >= 0; bare--)
+        for (int w = 0; w < 2; w++)
+            for (int k = 0; k < 4; k++) {       /* speech with a sub-tone, a loud tone, a packet, nothing */
+                fresh(&def, w); source(TX_AUDIO_MIC, 25);
+                if (k == 0) { speech(); ctcss(100); } else if (k == 1) sine(1000, 1); else silence();
+                if (k == 2) packet(PK_FRAME);
+                run();
+                const double t = top();
+                CHECK(bare ? t < 0.5 : k == 3 || t > 1000, "bare %d, case %d, wide %d: %.1f Hz", bare, k, w, t);
+            }
+    printf("fmdev, the bench image's bare carrier: %d checks, %d failed\n", checks, fails);
+    return fails != 0;
+#endif
     verbose = argc > 1 && !strcmp(argv[1], "-v");
     if (verbose) table();
 

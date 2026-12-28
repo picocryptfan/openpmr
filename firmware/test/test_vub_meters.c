@@ -8,6 +8,7 @@ int Pmr171VuBench_Cut(void);
 uint32_t Pmr171VuBench_UsedWord(void);
 uint32_t Pmr171VuBench_UsedIf(void);
 uint32_t Pmr171VuBench_UsedMore(void);
+uint32_t Pmr171VuBench_UsedOsc(void);
 void Pmr171VuBench_Record(uint16_t fwd, uint16_t rev);
 void Pmr171VuBench_StepTick(void);
 void Pmr171Meters_TxLastStart(void);
@@ -26,6 +27,7 @@ static uint32_t rec_last;
 void Pmr171VuBench_Record(uint16_t f, uint16_t r) { recs++; rec_last = (uint32_t)f | (uint32_t)r << 16; }
 void Pmr171VuBench_StepTick(void) { steps++; }
 uint32_t Pmr171VuBench_UsedMore(void) { return used ^ 0x55u; }
+uint32_t Pmr171VuBench_UsedOsc(void) { return used ^ 0x56u; }
 
 /* the row's V/UHF factor the glue has in use at hz, and the forward watts Watt protection got at a fixed reading */
 static uint16_t factor(uint32_t hz)
@@ -210,7 +212,7 @@ static void t_used(void)
     extern uint32_t __start_vub_ram[], __stop_vub_ram[];
     CHECK((uintptr_t)&pmr171_txlast >= (uintptr_t)__start_vub_ram && (uintptr_t)&pmr171_txlast + sizeof pmr171_txlast <= (uintptr_t)__stop_vub_ram, "the record is not in VUB_RAM");
     CHECK(offsetof(meters_txlast_t, vub_used) == 52u * 4u && offsetof(meters_txlast_t, vub_if) == 53u * 4u && offsetof(meters_txlast_t, vub_factor) == 54u * 4u
-          && offsetof(meters_txlast_t, vub_more) == 55u * 4u && sizeof(meters_txlast_t) == 56u * 4u, "the bytes are word 52, the words' 53, the factor 54 and the run word 55, of 56");
+          && offsetof(meters_txlast_t, vub_more) == 55u * 4u && offsetof(meters_txlast_t, vub_osc) == 56u * 4u && sizeof(meters_txlast_t) == 57u * 4u, "the bytes are word 52, the words' 53, the factor 54, the run word 55 and the osc word 56, of 57");
     memset(&pmr171_txlast, 0xA5, sizeof pmr171_txlast);
     Pmr171Meters_TxLastStart();
     CHECK(pmr171_txlast.magic == METERS_TXLAST_MAGIC && pmr171_txlast.keyups == 0u && pmr171_txlast.flags == 0u, "the record at a start");
@@ -223,7 +225,7 @@ static void t_used(void)
         Pmr171Meters_TxLastKey(0, 1000u * i + 500u, 446000000u, 1, 25);
         used = 0x12345678u;
         Pmr171Meters_TxLastKey(0, 1000u * i + 600u, 446000000u, 1, 25);
-        CHECK(pmr171_txlast.vub_used == w[i] && pmr171_txlast.vub_if == ~w[i], "after key-up %u: %08x %08x", i + 1u, (unsigned)pmr171_txlast.vub_used, (unsigned)pmr171_txlast.vub_if);
+        CHECK(pmr171_txlast.vub_used == w[i] && pmr171_txlast.vub_if == ~w[i] && pmr171_txlast.vub_more == (w[i] ^ 0x55u) && pmr171_txlast.vub_osc == (w[i] ^ 0x56u), "after key-up %u: %08x %08x", i + 1u, (unsigned)pmr171_txlast.vub_used, (unsigned)pmr171_txlast.vub_if);
     }
     used = 0xEEEEEEEEu;
 }

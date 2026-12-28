@@ -229,6 +229,7 @@ typedef struct {
     uint32_t vub_if;          /* word 53: its path, bias << 8 and I/Q number << 16 */
     uint32_t vub_factor;      /* word 54: the highest ts.tx_power_factor at a reading, in millionths */
     uint32_t vub_more;        /* word 55: its run bits and iq2 << 16 */
+    uint32_t vub_osc;         /* word 56: its osc number, 0xee: not used in it */
 #endif
 } meters_txlast_t;
 /* cw-meter: carrier_off is set by the glue for a result keyed with no carrier (CW's break-in time after the last

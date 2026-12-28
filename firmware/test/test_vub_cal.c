@@ -34,7 +34,7 @@ static int Pmr171VuBench_Open(uint32_t hz)
     return vub_open(pmr171_board.model, pmr171_board.a, hz, &k);
 }
 static int if_is;                /* the switch glue's answer for the two words, and what they hold */
-static vub_ifset_t if_set = { VUB_PATH_BK, 0xFFu, 0u, 0xFFu, 0u, 0u };
+static vub_ifset_t if_set = { VUB_PATH_BK, 0xFFu, 0u, 0xFFu, 0u, 0u, 0u };
 static int used_iq = -1;
 static int Pmr171VuBench_If(uint32_t hz, vub_ifset_t *s) { (void)hz; *s = if_set; return if_is; }
 static int Pmr171Meters_VuKnown(uint32_t hz) { (void)hz; return 0; }
@@ -123,7 +123,7 @@ int main(void)
         for (unsigned i = 0; i < sizeof iq / sizeof iq[0]; i++)
             for (uint8_t s = 0u; s <= 25u; s += 5u)
             {
-                if_set = (vub_ifset_t){ VUB_PATH_IF, 0xFFu, iq[i], 0xFFu, 0u, 0u };
+                if_set = (vub_ifset_t){ VUB_PATH_IF, 0xFFu, iq[i], 0xFFu, 0u, 0u, 0u };
                 const float want = (float)iq[i] / 10000.0f;
                 CHECK(vu(hz, s) == (want < most ? want : most) && used_iq == iq[i], "%u, I/Q %u, step %u: %f", hz, iq[i], s, (double)vu(hz, s));
             }
@@ -134,7 +134,7 @@ int main(void)
         CHECK(Pmr171EepromCal_VuFactor(hz, 0u, NULL) == 1 && used_iq == -1, "%u: a check before a key-up notes nothing", hz);
         ts.dmod_mode = DEMOD_USB; CHECK(vu(hz, 1u) == -1.0f, "%u: FM only on the IF path too", hz); ts.dmod_mode = DEMOD_FM;
         if_is = -1; CHECK(vu(hz, 1u) == -1.0f, "%u: words that mean nothing: no drive", hz);
-        if_is = 0; if_set = (vub_ifset_t){ VUB_PATH_BK, 0xFFu, 0u, 0xFFu, 0u, 0u };
+        if_is = 0; if_set = (vub_ifset_t){ VUB_PATH_BK, 0xFFu, 0u, 0xFFu, 0u, 0u, 0u };
         CHECK(vu(hz, 1u) == own, "%u: and at rest as before", hz);
     }
     /* the records, where the probe reads them as they are */

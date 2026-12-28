@@ -66,6 +66,7 @@ uint8_t pmr171_spur_tx;      /* spur-guard: EEPROM_PMR171_SPUR_TX, 0: 10 m and 6
 #include "bk4819.h"   /* bk4819_vub_gain */
 static uint8_t txc_vub_level = VUB_UNUSED, txc_vub_gain = VUB_UNUSED;   /* the bench's two bytes as the last txc_fill read them */
 static vub_ifset_t txc_vub_if;                   /* and its words: the path, 0x36's bias byte and the IF path's gain */
+static uint8_t txc_key_under;                    /* the key-up put the BK4819 under the dial: its unkey puts the frequency back */
 #endif
 
 /* vu-2m-drive: this board's V/UHF row at hz (its model and variant A, not the TX row's setting); NULL: none */
@@ -107,6 +108,8 @@ static void txc_path_in(txc_in_t *in, uint32_t hz)
     {
         (void)Pmr171VuBench_If(hz, &txc_vub_if);    /* a word that means nothing: the switch glue refuses the key-up */
         in->vu_path = (uint8_t)(txc_vub_if.path == VUB_PATH_IF ? TXC_VU_IF : TXC_VU_CHIP);
+        in->lo_under = (txc_vub_if.osc & VUB_OSC_SIDE) != 0u;
+        in->clk2_less = VUB_OSC_CLK2(txc_vub_if.osc);
     }
 #endif
 }
@@ -209,7 +212,8 @@ static int txc_vub_other(const txc_in_t *in, uint32_t hz)
     {
         return 0;
     }
-    if (in->fm_5k || in->tune || txc_fm_hi(in) != (txc_vub_if.path == VUB_PATH_BK))
+    if (in->fm_5k || in->tune || txc_fm_hi(in) != (txc_vub_if.path == VUB_PATH_BK)
+            || (in->lo_under && in->tone_dhz != 0u))      /* the oscillator under the dial: a bare carrier alone */
     {
         return 1;
     }
@@ -612,6 +616,7 @@ int Pmr171TxCarrier_Key(uint32_t hz)
     {
         Pmr171VuBench_UsedCarrier(txc_vub_level, txc_vub_gain, txc_vub_if.path, txc_vub_if.bias);     /* this fill's, the one step 8 goes by */
     }
+    txc_key_under = in.lo_under;
 #endif
     txc_dsp = in.dsp_sound;
     txc_keyed = 1;
@@ -797,6 +802,9 @@ int Pmr171TxCarrier_LeftTick(uint32_t now)
     txc_in_t in;
     int bad = txc_once(&txc_off, 0);
     (void)txc_fill(&in, txc_key_hz);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    in.lo_under = txc_key_under;
+#endif
     if (bad == 0 && txc_unkey(&in, &txc_seq) == 0)
     {
         for (unsigned i = 0; i < txc_seq.n && bad == 0; i++)
@@ -861,6 +869,9 @@ void Pmr171TxCarrier_Unkey(int part)
         }
     }
     (void)txc_fill(&in, txc_key_hz);
+#if defined(PMR171_VU_BENCH) && PMR171_VU_BENCH
+    in.lo_under = txc_key_under;    /* the key-up's own, whatever the word says now */
+#endif
     if (txc_unkey(&in, &txc_seq) != 0)
     {
         pmr171_txc_fails++;

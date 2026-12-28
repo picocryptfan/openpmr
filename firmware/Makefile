@@ -698,7 +698,7 @@ VUB_FILL = $(VUB_ON) -DVUB_FILLED -DVUB_2M_COUPLING=100u -DVUB_2M_COUNTS_W=50u -
 VUB_CAR  ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_txcarrier_glue.c
 VUB_T    = $(if $(wildcard $(RM_SRC)),build/test_vubench build/test_vubench_fill build/test_vubench_off)
 VUB_CC   = $(CC) $(CFLAGS) -Ivubench -Itest -Itxcarrier -DFACTOR='"$(abspath build/vub_factor.c)"' -DCARRIER='"$(abspath build/vub_carrier_src.c)"' -DSWITCH='"$(abspath build/txrxswitch_rm.c)"' -DGLUEH='"$(abspath build/txrxswitch_glue.h)"' -DGLUE='"$(abspath build/txrxswitch_glue.c)"' test/test_vubench.c vubench/vubench.c txcarrier/txcarrier.c $(BK) $(SIP) $(BRD) $(TXSW) $(EEC) softi2c/softi2c.c $(TXP) txrefuse/txrefuse.c
-VUB_DEP  = test/test_vubench.c test/vub_carrier.h test/vub_factor_frame.h test/vub_runwords.h build/vub_factor.c build/vub_carrier_src.c vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) build/test_txrxswitch
+VUB_DEP  = test/test_vubench.c test/vub_carrier.h test/vub_factor_frame.h test/vub_runwords.h test/vub_osc.h build/vub_factor.c build/vub_carrier_src.c vubench/vubench.c vubench/vubench.h txcarrier/txcarrier.c txcarrier/txcarrier.h $(BK) $(SIP) build/test_txrxswitch
 VUB_FAC  ?= ../uhsdr/mchf-eclipse/drivers/pmr171/pmr171_eepromcal_glue.c
 build/vub_factor.c: $(VUB_FAC) | build
 	awk '/^int Pmr171EepromCal_VuFactor\(/{p=1;n++} p{print} p&&/^}/{p=0} END{exit n!=1}' $< > $@ || { echo "vubench: the factor not found in $<"; exit 1; }
@@ -2186,8 +2186,8 @@ FMDV_CUT = bits dds levels taps uhsdrlevel comp glue code branch
 FMDV_LIB = packet/afsk.c packet/ax25.c packet/aprs.c $(AFX)
 test: run-fmdev
 .PHONY: run-fmdev
-run-fmdev: $(FMDV_T)
-	$(if $(FMDV_T),timeout 900 ./build/test_fmdev,@echo "fmdev: skipped, no $(FMDV_TX)")
+run-fmdev: $(FMDV_T) $(if $(FMDV_T),build/test_fmdev_vub)
+	$(if $(FMDV_T),timeout 900 ./build/test_fmdev && timeout 60 ./build/test_fmdev_vub,@echo "fmdev: skipped, no $(FMDV_TX)")
 build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) packet/afsk.h packet/ax25.h audiofx/audiofx.h | build
 	@! grep -nE 'ads\.alc_val[[:space:]]*=[^=]' $(FMDV_UI) || { echo "fmdev: the main loop sets the ALC, which starts in TxProcessor_PrepareRun"; exit 1; }
 	(grep -E '^#define USE_32_(IQ|AUDIO)_BITS' $(FMDV_CFG); awk '/^#if  *defined\(USE_32_IQ_BITS\)/ { p = 1 } p { print } /^} AudioSample_t;/ { exit }' $(FMDV_D)/audio/audio_driver.h; awk '/^#ifdef USE_32_AUDIO_BITS/ { p = 1 } p { print } /^#define AUDIO_BIT_SCALE_UP/ { exit }' $(FMDV_D)/audio/audio_driver.h; echo '#define I2S_correctHalfWord(a) (a)') > build/fmdv_bits.c
@@ -2201,6 +2201,9 @@ build/test_fmdev: test/test_fmdev.c test/glue_cut.awk $(FMDV_SRC) $(FMDV_LIB) pa
 	(echo 'if (0) {}'; awk '/^    else if\(dmod_mode == DEMOD_FM\)/ { p = 1; print "    else"; next } p { print } p && /^    }$$/ { exit }' $(FMDV_TX)) > build/fmdv_branch.c
 	for f in $(FMDV_CUT); do test $$(wc -l < build/fmdv_$$f.c) -gt 1 || { echo "fmdev: nothing cut for $$f"; exit 1; }; done
 	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD -DFMDV_MOD_INIT="$$(grep -oE 'afsk_mod_init\(&M, &c, [A-Z0-9_.f]+\)' $(FMDV_GL))" $(foreach f,$(FMDV_CUT),-DFMDV_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmdv_$(f).c)"') test/test_fmdev.c $(FMDV_LIB) -o $@ -lm
+# vu-bench-10: the same with the bench image's switch: no sound and no tone in FM while its oscillator is under the dial
+build/test_fmdev_vub: build/test_fmdev
+	$(CC) $(CFLAGS) -Iaudiofx -DPMR171_CAT -DPMR171_BOARD -DPMR171_VU_BENCH=1 -DFMDV_MOD_INIT="$$(grep -oE 'afsk_mod_init\(&M, &c, [A-Z0-9_.f]+\)' $(FMDV_GL))" $(foreach f,$(FMDV_CUT),-DFMDV_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/fmdv_$(f).c)"') test/test_fmdev.c $(FMDV_LIB) -o $@ -lm
 
 # the radio's audio and IQ sample types, their scales and the 16-bit conversions, out of the fork's own headers, for
 # every test or stub that has samples: an int16 stand-in hid sends 65,536 times too weak (dig-send)

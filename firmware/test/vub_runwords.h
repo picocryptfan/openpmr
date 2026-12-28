@@ -12,6 +12,7 @@ static void all_off(void)
 {
     pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
     pmr171_vub_more = (vub_more_t)VUB_MORE_OFF;
+    pmr171_vub_osc = VUB_OSC_OFF;
     pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
     set_step = 1u;
 }
@@ -28,7 +29,7 @@ static void run_table(void)
                 for (unsigned p = 0; p < 6u; p++)
                 {
                     const vub_more_t m = { VUB_WORD(run), VUB_WORD(n[j]) };
-                    const vub_ifset_t was = { (uint8_t)(p == 1u ? VUB_PATH_BK : VUB_PATH_IF), (uint8_t)(p == 2u ? 0x40u : 0xFFu), n[i], (uint8_t)(p == 3u ? 6u : 0xFFu), 0u, 0u };
+                    const vub_ifset_t was = { (uint8_t)(p == 1u ? VUB_PATH_BK : VUB_PATH_IF), (uint8_t)(p == 2u ? 0x40u : 0xFFu), n[i], (uint8_t)(p == 3u ? 6u : 0xFFu), 0u, 0u, 0u };
                     const vub_band_t *b = p == 4u ? sevn : p == 5u ? NULL : two;
                     vub_ifset_t s = was;
                     const int off = run == 0u && n[j] == 0u;
@@ -44,7 +45,7 @@ static void run_table(void)
     {
         vub_more_t m = { VUB_WORD(RULE | LONG), VUB_WORD(0u) };
         if (i < 32u) m.run ^= 1u << i; else m.iq2 ^= 1u << (i - 32u);
-        vub_ifset_t s = { VUB_PATH_IF, 0xFFu, 0u, 0xFFu, 0u, 0u };
+        vub_ifset_t s = { VUB_PATH_IF, 0xFFu, 0u, 0xFFu, 0u, 0u, 0u };
         CHECK(vub_run_set(two, &m, &s) == -1, "bit %u wrong", i);
         all_off(); SET(1u, 0xFFu, 0u); pmr171_vub_more = m;
         CHECK(press(TWO) == TXR_BAD_SETTING && tx_dead() && !bk_tx(), "bit %u wrong: no key-up (%u)", i, noted);
