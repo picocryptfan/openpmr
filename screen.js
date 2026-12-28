@@ -106,7 +106,7 @@
       const fresh = pend !== null && win.Date.now() - pendT < 1500;
       const to = bump(fresh ? pend : hz, place, n);
       pend = to; pendT = win.Date.now(); hz = to; render();
-      win.pmrTune.set({ rx_hz: to });
+      win.pmrTune.set({ rx_hz: to, by: 2 });   // app-hand: O.By.DIAL, as the radio's knob
       return to;
     }
     function type(ch) {

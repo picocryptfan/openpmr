@@ -27,6 +27,8 @@
   const str = v => (v === undefined || v === null ? '' : String(v)).trim();
   const clip = (s, n) => str(s).slice(0, n);
   function band(hz) { const b = BANDS.find(x => hz >= x[1] && hz <= x[2]); return b ? b[0] : 'other'; }
+  // app-hand: a dial move that lands in a ham band the dial isn't in now; out of every band it lands in none
+  function entersBand(from, to) { const b = band(to); return b !== 'other' && b !== band(from); }
 
   // a spot mode's class for the filter: CW, SSB, AM, FM, data or other
   function modeClass(mode) {
@@ -192,7 +194,7 @@
     return { marks: out, hidden };
   }
 
-  const api = { marks, SPOT_URL, selfSpot, postSpot, FEEDS, AUTO_MS, MIN_MS, BANDS, RADIO, band, modeClass, radioMode, fromPota, fromWwff, fetchAll, filter, due,
+  const api = { marks, SPOT_URL, selfSpot, postSpot, FEEDS, AUTO_MS, MIN_MS, BANDS, RADIO, band, entersBand, modeClass, radioMode, fromPota, fromWwff, fetchAll, filter, due,
     tuneFields, describe, tune, parseLink, tuneLink };
   root.OprotoSpots = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
