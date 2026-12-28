@@ -27,7 +27,7 @@ From `docs/hardware-reference.md` ("TX/RX sequence") and `tx-carrier.md`, both r
 
 ## What else can set the 2 m watts
 The stock's 2 m output did not follow its power setting, and ours keys 2 m with the same DAC values and the same 0x36, so about the same 11 W is likely, and not known. What the image has:
-- DAC 1: `ch1_shift` 1 or 2 halves it once or twice, on 2 m only. It is 2, a quarter, at every start; only a 1 or a 0 written there gives more, and any other value counts as 2. 70 cm always has the unit's own value.
+- DAC 1: `ch1_shift` 1 or 2 halves it once or twice, on 2 m only. It is 2, a quarter, at every start; only a 1 or a 0 written there gives more, and any other value counts as 2 (from vu-bench-10 on, 3 to 6 halve it that many times and 7 is none). 70 cm always has the unit's own value.
 - 0x36: already at its lowest. If the unit's own level there is 0, as the shadow says, the knob does nothing on 2 m.
 - DAC 2: a share of the unit's own value (`ch2_pct`, vu-bench-6). Its effect is not known.
 - The I/Q factor: the stock's followed the setting and the watts did not, so not that.
