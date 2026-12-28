@@ -13,7 +13,7 @@ If you meet something that isn't here, [Report a problem](../README.md#report-a-
 - 17 and 12 m, near 1 W at 12.0 V: a signal at half your frequency, about 26 to 37 dB below. On 17 m at 2.4 W it was 53 dB below.
 - 15 m, steps 5 and 6 in CW: 26 to 38 dB under a carrier of 0.02 W or less, at every supply from 12.4 to 13.8 V. Use step 7 or more.
 
-A 13.8 V supply helps with many of these, not all. On a PMR-171 with board variant 2 on power range 1, a steady carrier stays out of the worst power ranges on 17, 12 and 10 m (29.0 to 29.7 MHz), and goes out lower, with the screen saying so ([Transmitting](manual/05-transmitting.md#power-the-radio-holds-back-on-17-12-and-10-m)). SSB, AM, PSK31, FreeDV, a computer's sound, the SWR sweep and the radio's own tuner are not covered. The stock firmware has a weaker signal of its own on 28.5 MHz; whether it has the others isn't known. Measured by @aramder; the figures are in [#411](https://github.com/picocryptfan/openpmr/issues/411). <!-- TX -->
+A 13.8 V supply helps with many of these, not all. On a PMR-171 with board variant 2 on power range 1, a steady carrier stays out of the worst power ranges on 17, 12 and 10 m (29.0 to 29.7 MHz), and goes out lower, with the screen saying so ([Transmitting](manual/05-transmitting.md#power-the-radio-holds-back-on-17-12-and-10-m)). SSB, AM, PSK31, a computer's sound, the SWR sweep and the radio's own tuner are not covered. The stock firmware has a weaker signal of its own on 28.5 MHz; whether it has the others isn't known. Measured by @aramder; the figures are in [#411](https://github.com/picocryptfan/openpmr/issues/411). <!-- TX -->
 
 With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or more on 17 m and 10 or more on 12 m (13 and 12 in FM), since the steps under those now give about 0.3 W. <!-- TX -->
 
@@ -57,7 +57,7 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 ## Digital modes
 
-**21. Some decoders haven't read a real signal yet.** FT8, FT4, JS8, WSPR, WeFax, CW, PSK31, Olivia 8/250, NavTex, DSC on HF and SSTV (Scottie 1) have. RTTY, APRS, Hellschreiber, FreeDV and DSC on VHF are built and tested on made-up signals, not yet shown on the air ([chapter 7](manual/07-modes-and-apps.md#every-mode)). Of the radio's own digital sends, FT8 and a packet have been keyed on a bench, and no station has been recorded decoding one. <!-- TX -->
+**21. Some decoders haven't read a real signal yet.** FT8, FT4, JS8, WSPR, WeFax, CW, PSK31, Olivia 8/250, NavTex, DSC on HF and SSTV (Scottie 1) have. RTTY, APRS, Hellschreiber and DSC on VHF are built and tested on made-up signals, not yet shown on the air ([chapter 7](manual/07-modes-and-apps.md#every-mode)). Of the radio's own digital sends, FT8 and a packet have been keyed on a bench, and no station has been recorded decoding one. <!-- TX -->
 
 ## The app, channels and keys
 

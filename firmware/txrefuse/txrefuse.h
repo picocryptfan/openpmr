@@ -60,7 +60,7 @@ typedef enum {
                                    * RX dial, a split key-up sends on the TX VFO): the sweep refuses or ends, 71 */
     TXR_RESCUE_START = TXR_AT(72), /* boot-rescue: the rescue started the radio by itself, no TX until that start has finished: 72 */
     TXR_PTT_LATE = TXR_AT(73), /* fix-376: a CAT PTT on that waited over 1 s, or whose port closed meanwhile: 73 */
-    TXR_FDV_SHUT = TXR_AT(75), /* flash-700d: FreeDV 700D is shut: another mode has its memory, or its tables are bad: 75 */
+    TXR_FDV_SHUT = TXR_AT(75), /* 75: reserved, sent by no image since freedv-out; was FreeDV 700D shut */
     TXR_SPUR = TXR_AT(76), /* spur-guard: 10 m or 6 m, with the "10 m and 6 m TX" row off, and 2 m whatever the row says (txr_spur, txr_spur_shut): 76 */
     TXR_NO_POWER = TXR_AT(77), /* tx-guards: a steady carrier unkeyed, no power read at the output (TXPR_NO_POWER): 77 */
     TXR_IMAGE_CUT = TXR_AT(78), /* join-6: the firmware's last word isn't there (PMR171_HELD_IMAGE): its write stopped part-way, 78 */

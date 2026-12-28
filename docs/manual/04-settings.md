@@ -126,7 +126,6 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | CW: decoder threshold; decoder block | 1000-50000 in 500; 8-128 | 32000; 88 |
 | CW: break-in | shown, not a choice: semi | semi |
 | FM: squelch, deviation, TX tone, RX tone, tone burst | 0-20; 2.5, 5 kHz; off, 67.0-254.1 Hz; off, 1750, 2135 Hz | 12; factory; off |
-| FreeDV: submode, squelch | 1600, 700D; off, on | factory; off |
 | FT8 TX watchdog; FT8 station (call and grid, text) | 1-30 min; text | 6 min; none |
 | JS8 INFO text (what INFO sends from the JS8 screen) | text, 30 characters | the radio's model and OPENPMR |
 | All JS8 speeds (hear Normal, Fast, Turbo and Slow at once; sending stays on the speed you picked) | off, on | on |
@@ -136,7 +135,7 @@ Preamp B only keeps RF gain at 48 or less. Back on A, RF gain stays where B left
 | CW beacon: on, mode, dot length | off, on; off, QRSS, DFCW; 1-120 s | off; off; 3 s |
 | Koch trainer: on, lesson, speed, overall speed | off, on; 1-39; 5-60 wpm; none, 1-60 | off; 1; 20; none |
 | LSB/USB auto | off, on, on with USB on 60m | on with USB on 60m |
-| CW on Mode; Digital on Mode | off leaves that mode out of the MODE key's list (Digital: DIGI, RTTY, PSK31 and FreeDV), except the mode in use. A channel stored in that mode still comes back in it, and USB CAT and the app can still set it. AM and FM are always in the list; picking AM, FM or CW, or recalling a channel in one, turns Freq. translation on if it was off | on, on |
+| CW on Mode; Digital on Mode | off leaves that mode out of the MODE key's list (Digital: DIGI, RTTY and PSK31), except the mode in use. A channel stored in that mode still comes back in it, and USB CAT and the app can still set it. AM and FM are always in the list; picking AM, FM or CW, or recalling a channel in one, turns Freq. translation on if it was off | on, on |
 | CW decoder: noise cut, spike cut, 3 Goertzel, tune helper, LED | off, on | on, off, off, on, on |
 
 Sideband is your choice in every mode, digital modes too. Each mode starts on the recommended side for the band, and the side you pick for a digital mode is kept, through power-off too ([chapter 7](07-modes-and-apps.md)).
@@ -212,7 +211,7 @@ Broadcast FM (off at power-up; PTT or any TX turns it off first), FM station (87
 | FAN-EN-TEMP, FAN-AUTO | Radio › Fan on at, Fan follows temp |
 | HOUR, MINUTE, SECOND | Position and time › Time, with Clock set by hand |
 | DBM_EN | Display › Signal in dBm |
-| EX_SQL (squelch in every mode) | None. Squelch is for FM and FreeDV |
+| EX_SQL (squelch in every mode) | None. Squelch is for FM |
 | GPS_TRANS (passes GPS data to the computer) | None |
 | FW-VERSION; ABOUT | The ABOUT tile |
 | ABOUT › CALLSIGN | Modes › FT8 station |

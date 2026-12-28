@@ -48,11 +48,11 @@ static const char *const o_burst[] = {"off", "1750 Hz", "2135 Hz"};   /* Setting
 static const char *const o_usbfmt[] = {"receive audio", "I/Q for SDR"};   /* Settings row 436, the stock's USB or SDR */
 static const char *const o_nrt[] = {"SPECTRAL", "LMS"};
 static const char *const o_fmdev[] = {"2.5 kHz", "5 kHz"}, *const o_none[] = {"none of its own yet"};
-static const char *const o_fdv[] = {"1600", "700D"}, *const o_offon[] = {"off", "on"}, *const o_sent[] = {"from phone or laptop"}, *const o_side[] = {"USB", "LSB"};
+static const char *const o_offon[] = {"off", "on"}, *const o_side[] = {"USB", "LSB"};
 /* keys-ind: the Settings rows' own choices (settings.c o_range, o_tunepwr: the level index is 30 - step, steps-30) */
 static const char *const o_txrange[] = {"filters", "regional", "wide open"};
 static const char *const o_tunepwr[] = {"30", "29", "28", "27", "26", "25", "24", "23", "22", "21", "20", "19", "18", "17", "16", "15", "14", "13",
-    "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "as TX power"};   /* 700E: not in the fork's codec2 */
+    "12", "11", "10", "9", "8", "7", "6", "5", "4", "3", "2", "1", "as TX power"};
 #define NUM(l, u, lo, hi, st, d, src, c) { l, u, NULL, lo, hi, st, d, 0, 0, UK_SRC_##src, c }
 #define OPT(l, o, d, src, c) { l, "", o, 0, (int16_t)(sizeof o / sizeof o[0] - 1), 1, d, 0, 1, UK_SRC_##src, c }
 /* The mockup's POP, its rows and words; the bound rows take rxpanel's and cwpanel's
@@ -125,10 +125,6 @@ static const uk_panel_t panels[UK_PANELS] UK_BANK2 = {
     [UK_P_M_FT8] = { "FT8", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_JS8] = { "JS8", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
     [UK_P_M_WSPR] = { "WSPR", UK_BAND, UK_ROWS(1) { OPT("Settings", o_none, 0, NOTE, 0) } },
-    [UK_P_M_FDV] = { "FreeDV", UK_BAND, UK_ROWS(5) {   /* the mockup's MFDV; Text sent and Clip have no UHSDR setting behind them */
-        OPT("Submode", o_fdv, 0, FDV, UK_FDV_SUB), OPT("Squelch", o_offon, 1, FDV, UK_FDV_SQL),
-        NUM("Squelch level", " dB", -2, 10, 1, -2, FDV, UK_FDV_LVL), OPT("Text sent", o_sent, 0, NONE, 0),
-        OPT("Clip", o_offon, 1, NONE, 0) } },
     [UK_P_M_DIGI] = { "DIGI", UK_BAND, UK_ROWS(2) {   /* UHSDR's DIGI with no decoder: its sideband (ts.digi_lsb, USB first) and AGC */
         OPT("Sideband", o_side, 0, MENU, UK_MENU_DIGI_SB), OPT("AGC", o_agc, 2, RX, RXP_AGC) } },
 };
@@ -413,15 +409,15 @@ uint32_t uk_entry_hz(const char *e)
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "FreeDV", "WSPR", "DIGI",
+const char *const uk_mode_name[UK_MODES] = { "LSB", "USB", "CW", "AM", "FM", "RTTY", "PSK31", "FT8", "JS8", "-" /* was FreeDV */, "WSPR", "DIGI",
     "FT4", "Olivia", "NavTex", "DSC", "Feld Hell", "APRS", "SSTV", "WeFax" };
-const uint8_t uk_mode_list[UK_MODES] = {
-    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_DIGI, UK_MD_FDV, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8,
+const uint8_t uk_mode_list[UK_MODE_ROWS] = {
+    UK_MD_LSB, UK_MD_USB, UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_DIGI, UK_MD_RTTY, UK_MD_PSK, UK_MD_FT8, UK_MD_WSPR, UK_MD_JS8,
     UK_MD_FT4, UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_APRS, UK_MD_SSTV, UK_MD_WEFAX };
 
 unsigned uk_mode_row(unsigned m)
 {
-    for (unsigned r = 0; r < UK_MODES; r++)
+    for (unsigned r = 0; r < UK_MODE_ROWS; r++)
         if (uk_mode_list[r] == m) return r;
     return 0;
 }
@@ -456,7 +452,7 @@ int uk_sb_kind(unsigned m)
     switch (m) {
     case UK_MD_FT8: case UK_MD_FT4: case UK_MD_JS8: case UK_MD_WSPR: case UK_MD_OLIVIA:
     case UK_MD_NAVTEX: case UK_MD_DSC: case UK_MD_HELL: case UK_MD_SSTV: case UK_MD_WEFAX: return UK_SB_DMOD;
-    case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: case UK_MD_FDV: return UK_SB_DIGI;   /* sb-digi: plain DIGI, FreeDV */
+    case UK_MD_RTTY: case UK_MD_PSK: case UK_MD_DIGI: case UK_MD_FDV: return UK_SB_DIGI;   /* sb-digi: plain DIGI; FreeDV's old pick is read once, at the start (fdv_gone) */
     default: return UK_SB_NONE;
     }
 }
@@ -499,7 +495,7 @@ int uk_sb_flip(unsigned was, int lsb_now, unsigned m)
 #define SBM(m) (1ul << UK_MD_##m)
 _Static_assert(UK_MODES <= 32u, "a bit per mode in uk_sb_rows");
 /* sideband-auto: SSB voice and SSTV (sent in the voice segments) follow the IARU Region 1 HF band plan's
- * "Sideband usage"; the data modes are USB on every band (WSJT-X's guide, PSK31's and FreeDV's practice) */
+ * "Sideband usage"; the data modes are USB on every band (WSJT-X's guide, PSK31's practice) */
 const uk_sb_row_t uk_sb_rows[] = {
     { SBM(LSB) | SBM(USB) | SBM(SSTV),   5250000u,    5450000u, 0 },   /* 60 m: USB, the plan's exception */
     { SBM(LSB) | SBM(USB) | SBM(SSTV),         0u,    9999999u, 1 },   /* below 10 MHz: LSB */
@@ -568,7 +564,7 @@ uint32_t uk_mode_hidden(int cw_on, int digi_on)
 {
     uint32_t h = 0;   /* am-fm-always (the owner, 22 Dec 2026): AM and FM never hidden */
     if (!cw_on) h |= 1u << UK_MD_CW;
-    if (!digi_on) h |= 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK | 1u << UK_MD_FDV;   /* UHSDR's DIGI */
+    if (!digi_on) h |= 1u << UK_MD_DIGI | 1u << UK_MD_RTTY | 1u << UK_MD_PSK;   /* UHSDR's DIGI */
     return h;
 }
 
@@ -577,7 +573,7 @@ void uk_modes_open(uk_state_t *s)
     s->panel = UK_P_MODES;
     s->nm = 0;
     s->row = 0;
-    for (unsigned r = 0; r < UK_MODES; r++) {   /* mode-list-hide: the hidden left out, but never the mode heard */
+    for (unsigned r = 0; r < UK_MODE_ROWS; r++) {   /* mode-list-hide: the hidden left out, but never the mode heard */
         const unsigned m = uk_mode_list[r];
         if (m != s->mode_now && ((s->mode_hide >> m) & 1u))
             continue;
@@ -589,7 +585,7 @@ void uk_modes_open(uk_state_t *s)
 }
 
 static const uint8_t mode_panel[UK_MODES] = {
-    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_M_FDV, UK_P_M_WSPR, UK_P_M_DIGI,
+    UK_P_M_SSB, UK_P_M_SSB, UK_P_CW, UK_P_M_AM, UK_P_M_FM, UK_P_M_RTTY, UK_P_M_PSK, UK_P_M_FT8, UK_P_M_JS8, UK_P_NONE, UK_P_M_WSPR, UK_P_M_DIGI,
     UK_P_M_FT8, UK_P_M_SSB, UK_P_M_SSB, UK_P_M_SSB, UK_P_M_SSB, UK_P_M_FM, UK_P_M_SSB, UK_P_M_SSB };   /* decoders-mode: the sideband's page; APRS FM's */
 
 unsigned uk_mode_panel(unsigned m) { return m < UK_MODES ? mode_panel[m] : UK_P_NONE; }
@@ -928,7 +924,7 @@ const unsigned uk_keydir_count = sizeof uk_keydir / sizeof uk_keydir[0];
 static const uk_pair_t bar_modes[] = {{"▶", "settings"}, {"MENU", "pick"}, {"hold", "back"}};   /* fix-359-2: the way out */
 static const uk_pair_t bar_entry[] = {{"0-9", "digits"}, {".", "point"}, {"MENU", "go"}, {"MENU", "hold: cancel"}};
 
-/* menus: over a mode's own screen (FT8, JS8, WSPR, text, FreeDV) MENU held stays the Apps grid, as its key line
+/* menus: over a mode's own screen (FT8, JS8, WSPR, text) MENU held stays the Apps grid, as its key line
  * says and as the knob held: there a short MENU is the screen's own key, so the hold is its way to the grid. */
 unsigned uk_over_mode(unsigned key, int is_long) { return key == UK_MENU && is_long ? (unsigned)UK_ENC : key; }
 

@@ -1773,10 +1773,6 @@ int main(int argc, char **argv)
     ts.dmod_mode = DEMOD_USB;
     ts.tx_audio_source = TX_AUDIO_DIG;
     const uint8_t station[] = "VE1ABC FN74";
-#ifdef USE_FREEDV
-    void test_fdv(void);
-    test_fdv();
-#endif
 #ifdef PMR171_RX_ONLY
     CHECK(!(OP_CAPS & OPROTO_CAP_JS8_TX) && !(OP_CAPS & (1u << 14)), "receive-only caps: no bits 14, 18");
     CHECK(Pmr171Ft8_SetStation(station, sizeof station - 1) == OPE_RX_ONLY, "no station to send with");
@@ -1844,37 +1840,6 @@ int main(int argc, char **argv)
 /* WSPR (id 523's mode 7) is the real pmr171_wspr_glue.c, for midnight.h */
 uint32_t SystemCoreClock = 400000000u;
 
-#ifdef USE_FREEDV
-/* flash-700d: FreeDV 700D's turn at the arena (pmr171_fdv700.c's rules; test_fdv700.c has the real one) */
-static int fdv_want;
-static uint32_t fdv_gave;
-void Pmr171Fdv700_Tick(struct arena *a)
-{
-    if (fdv_want && a->owner == ARENA_FREE) (void)arena_claim(a, ARENA_FREEDV);
-    if (!fdv_want && a->owner == ARENA_FREEDV) { (void)arena_release(a, ARENA_FREEDV); fdv_gave++; }
-}
-uint32_t Pmr171Fdv700_Gave(void) { return fdv_gave; }
-void test_fdv(void)
-{
-    static const struct { uint8_t mode, owner; } m[] = { { 1, ARENA_FT8 }, { 2, ARENA_FT4 }, { 3, ARENA_JS8 } };
-    for (unsigned i = 0; i < 3; i++) {
-        pmr171_ft8_mode = 0; fdv_want = 1; pass(20);
-        const struct arena *const a = Pmr171Ft8_Arena();
-        CHECK(a && a->owner == ARENA_FREEDV, "700D on, nothing else: it has the arena");
-        pmr171_ft8_mode = m[i].mode; pass(50);
-        CHECK(a->owner == ARENA_FREEDV, "mode %d over 700D: refused", m[i].mode);
-        fdv_want = 0; pass(10);
-        CHECK(a->owner == m[i].owner, "700D left: mode %d opens the same pass", m[i].mode);
-        fdv_want = 1; pass(50);
-        CHECK(a->owner == m[i].owner, "700D over mode %d: refused", m[i].mode);
-        pmr171_ft8_mode = 0; pass(20);
-        CHECK(a->owner == ARENA_FREEDV, "mode %d off: 700D opens by itself", m[i].mode);
-        pmr171_ft8_mode = m[i].mode; fdv_want = 0; pass(10);   /* the mode key from FreeDV: both in one pass */
-        CHECK(a->owner == m[i].owner, "the mode key to mode %d", m[i].mode);
-    }
-    pmr171_ft8_mode = 0; pass(10);
-}
-#endif
 
 /* Olivia (pmr171_olivia_glue.c): not opened or sent in these tests */
 #include "pmr171_olivia_glue.h"

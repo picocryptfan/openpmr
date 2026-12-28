@@ -38,9 +38,6 @@ static void emit(void)
 #define X(name, n) for (unsigned i = 0; i < ((n) + 1) / 2; i++) word(name##_plain[i]);
     ROMTAB_MIRROR(X) ROMTAB_ODD(X)
 #undef X
-#define X(name, n) for (unsigned i = 0; i <= (n) / 2; i++) word(name##_plain[i]);
-    ROMTAB_MIRROR1(X)
-#undef X
 #define X(name, n) for (unsigned i = 0; i < ((n) + 1) / 2; i++) word(name##_plain[i]);
     end();
     printf("static const uint32_t romtab_half_b2[] ROMTAB_B2 = {\n");
@@ -64,7 +61,7 @@ int main(int argc, char **argv)
      * tools/check-romtab.py's to see, in the image) */
     unsigned gaps = 0, dirty = 0;
     for (const uint32_t *p = __start_romtab; p < __stop_romtab; p++) if (!in_table(p)) { gaps++; dirty += *p != 0; }
-    ok(gaps >= 19, "no free words between the tables to look at", "the clear");
+    ok(gaps >= 18, "no free words between the tables to look at", "the clear");
     ok(dirty == 0, "memory between the tables was not cleared", "the clear");
 #define X(name, n) ok(name##_plain_n == (n), "the plain table has another length", #name); \
     for (unsigned i = 0; i < (n); i++) ok(name[i] == name##_plain[i], "a word differs", #name);

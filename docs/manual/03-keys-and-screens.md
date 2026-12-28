@@ -202,7 +202,7 @@ A panel is a short list of settings a key opens. Turn the knob to pick a row. Pr
 | RIT and XIT | R/X hold | RIT and XIT, plus or minus 1200 Hz in 20 Hz steps |
 | CW keyer | Modes list, CW, ▶ | Speed (5-48 wpm), Keyer (iambic, reversed, straight), Pitch, Break-in |
 
-Each mode also has its own panel from MODE hold: SSB (AGC, Compressor, Mic gain), AM (AGC, Mic gain), FM (Squelch, Deviation, TX and RX tone, Mic gain), FreeDV (Submode, Squelch), DIGI (Sideband, AGC). The RTTY, PSK31, FT8, JS8 and WSPR panels have no settings of their own yet.
+Each mode also has its own panel from MODE hold: SSB (AGC, Compressor, Mic gain), AM (AGC, Mic gain), FM (Squelch, Deviation, TX and RX tone, Mic gain), DIGI (Sideband, AGC). The RTTY, PSK31, FT8, JS8 and WSPR panels have no settings of their own yet.
 
 On the JS8 screen a knob press writes a message and MENU opens ready answers ([chapter 7](07-modes-and-apps.md)). Hold MENU for the apps, as before. <!-- TX -->
 

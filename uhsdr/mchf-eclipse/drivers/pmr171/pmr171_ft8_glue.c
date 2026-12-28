@@ -35,7 +35,6 @@
 #include "pmr171_txswitch_glue.h"   // fix-333-9: the V/UHF rule (70) before a run
 #include "pmr171_txrefuse_glue.h"
 #include "pmr171_dec_glue.h"
-#include "pmr171_fdv.h"
 #include "pmr171_olivia_glue.h"
 #include "pmr171_hell_glue.h"
 #include "pmr171_wsprtx_glue.h"
@@ -610,7 +609,7 @@ static void push_part(void)
     if (r > 0) { list_i = k; list_pending = k < n; }
 }
 
-/* page-roll: a mode holds the shared RAM (FT8, FT4, JS8, WSPR, Olivia, SSTV, WEFAX, FreeDV): it is receiving or sending */
+/* page-roll: a mode holds the shared RAM (FT8, FT4, JS8, WSPR, Olivia, SSTV, WEFAX): it is receiving or sending */
 int Pmr171Ft8_ArenaUsed(void) { return a_ok && A.owner != ARENA_FREE; }
 
 void Pmr171Ft8_Tick(void)
@@ -626,11 +625,6 @@ void Pmr171Ft8_Tick(void)
         DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
         if (!a_ok) return;
     }
-#ifdef USE_FREEDV
-    static uint32_t fdv_gave;
-    Pmr171Fdv700_Tick(&A);                          /* first: 700D left this pass gives the arena to the mode after it */
-    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* one it refused: again */
-#endif
     clock_tick(now);
     const uint32_t t_sw = HAL_GetTick();   /* ft8-stall-3: the decoder's close and open below */
     const uint8_t want = pmr171_ft8_mode <= FT8_MODE_MAX ? pmr171_ft8_mode : 0u;

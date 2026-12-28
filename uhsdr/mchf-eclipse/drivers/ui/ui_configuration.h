@@ -674,7 +674,7 @@ uint16_t    UiConfiguration_ReadInUse(uint16_t id, uint16_t* value);   // later-
 #define EEPROM_PMR171_SCAN_TIME                     559     // PMR-171 scan: seconds on a signal, 1-30 (5)
 #define EEPROM_PMR171_SCAN_PRIO                     560     // PMR-171 scan: the priority channel, 0 off (default)
 #define EEPROM_PMR171_SCREEN_LAYOUT                 561     // PMR-171: the main view's layout, 0 1/3 (default), 1 2/5, 2 1/2, 3 waterfall only, 4 spectrum only
-#define EEPROM_PMR171_FDV_SQL                       562     // PMR-171: FreeDV squelch, 0 off (default), else its threshold (freedv_conf.squelch_snr_thresh)
+#define EEPROM_PMR171_FDV_SQL                       562     // PMR-171: reserved, never reused, read by nothing since freedv-out; was the FreeDV squelch
 #define EEPROM_PMR171_NR_TYPE                       563     // PMR-171 NR: 0 UHSDR's spectral NR (default), 1 its leaky LMS NR (pmr171_nr_type)
 #define EEPROM_PMR171_LMS_GAIN                      564     // PMR-171 LMS NR: two_mu in millionths, 1-1000 (50; UHSDR had 100)
 #define EEPROM_PMR171_NB_TC                         565     // PMR-171 NB: time constant of the level its threshold scales from, ms, 0-1000 (0 = per frame, as UHSDR)

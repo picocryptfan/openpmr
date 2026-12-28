@@ -41,7 +41,7 @@ bool CwGen_KeptMoved(void);
 #endif
 void CwGen_TxOff(void);
 struct stub_ts ts;
-static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count */
 struct stub_df df;
 uint32_t stub_primask;
 static uint32_t now_ms = 1000;

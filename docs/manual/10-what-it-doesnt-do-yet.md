@@ -18,7 +18,7 @@ What works only in part, what hasn't been seen on a radio, and what isn't built.
 | 10 m and 6 m | Weaker signals away from your frequency can go out too, so transmit there is off until you allow it. ([5](05-transmitting.md#10-m-and-6-m-off-until-you-allow-them)) <!-- TX --> |
 | The radio's own tuner | Built. It has moved its relays into a load but not matched an antenna. ([5](05-transmitting.md#the-radios-own-tuner)) <!-- TX --> |
 | Receive | The S-meter isn't checked against a known signal, noise reduction hasn't been listened to, and some frequencies show birdies. |
-| Digital modes | RTTY, APRS, Hellschreiber and FreeDV haven't been shown to read a real signal, nor has DSC on VHF. FreeDV has the older 1600 and 700D, not RADE, which most FreeDV stations use now. ([7](07-modes-and-apps.md#every-mode)) <!-- decoder-proof --> |
+| Digital modes | RTTY, APRS and Hellschreiber haven't been shown to read a real signal, nor has DSC on VHF. FreeDV isn't on the radio: run it on a computer with the radio's USB audio. ([7](07-modes-and-apps.md#every-mode)) <!-- decoder-proof --> |
 | Settings app | Some screens have drawing faults. Calibration trims are read only, so a wrong imported one can't be corrected. ([4](04-settings.md)) |
 | Channels | A channel's power step can come back stale after an older version changes it. |
 | USB audio panel | Not tested with a PC. ([3](03-keys-and-screens.md)) |

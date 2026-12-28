@@ -99,9 +99,11 @@
     const p = S.rxSet(c.key, +e.target.value);
     session.request(p.type, p.fields, [O.T.SETTING]).then(rxShow).catch(err => { say(c.name + ': ' + (err.message || err)); rxRead(c.key); });
   };
+  // freedv-out: a radio without FreeDV isn't offered it
+  function goneShow(gone) { const o = ui.mode.options[S.GONE_ROW]; o.hidden = o.disabled = gone; }
   function readRow() {   // the row again whenever STATE's mode moves: the radio may not push it
     if (!session) return;   // a blur as the link drops can land here with no session
-    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); }
+    if (rxFor !== session) { rxFor = session; preWas = null; document.getElementById('rx-pre-lab').hidden = true; for (const c of S.RX_ALL) rxRead(c.key); { const at = session; S.goneRead(at, gone => { if (at === session) goneShow(gone); }); } }
     rowAt = state.mode;
     if (!session.has(O.Cap.SETTINGS)) { modeRow = null; return; }
     session.request(O.T.SET_GET, { item: O.MODE_ROW }, [O.T.SETTING]).then(rowSaid).catch(() => rowSaid(null));

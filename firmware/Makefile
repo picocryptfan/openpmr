@@ -2190,7 +2190,7 @@ run-digsend-1 run-digsend-2 run-digsend-3 run-digsend-4: run-digsend-%: $(DSND_T
 	$(if $(DSND_T),timeout 900 ./build/test_digsend --part $*,@echo "digsend: skipped, no $(DSND_TX)")
 build/test_digsend: test/test_digsend.c wattset/drivewin.c wattset/drivewin.h $(EEC) test/glue_cut.awk build/audio_bits.h $(DSND_SRC) $(DSND_LIB) $(FX_H) js8/js8.h olivia/olivia.h sstv/sstv.h rsmp/rsmp.h | build
 	@! grep -nE '^[^/]*}[[:space:]]*(AudioSample_t|IqSample_t);' test/*.c test/*_stub/*.h || { echo "digsend: a test makes its own sample type; include build/audio_bits.h"; exit 1; }
-	grep -hE '^#define[[:space:]]+(ALC_|SSB_|AM_|FM_ALC|FREEDV_GAIN|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE|TX_POWER_FACTOR_MAX_INTERNAL|TX_SOURCE_[A-Z]+)' $(DSND_D)/audio/audio_driver.h $(DSND_D)/../hardware/uhsdr_board.h > build/dsnd_levels.c
+	grep -hE '^#define[[:space:]]+(ALC_|SSB_|AM_|FM_ALC|IQ_BUFSZ|AUDIO_DELAY_BUFSIZE|TX_AUDIO_COMPRESSION_|LINE_IN_GAIN_RESCALE|MIC_GAIN_RESCALE|TX_POWER_FACTOR_MAX_INTERNAL|TX_SOURCE_[A-Z]+)' $(DSND_D)/audio/audio_driver.h $(DSND_D)/../hardware/uhsdr_board.h > build/dsnd_levels.c
 	(grep -hE '^#define.*NUM_TAPS' $(DSND_D)/audio/filters/iq_tx_filter.h; grep -hvE '^[[:space:]]*#include' $(filter %.c,$(DSND_FIL))) > build/dsnd_taps.c
 	(grep -v '^#include' $(DSND_D)/audio/softdds/dds_table.c; grep '^#define SOFTDDS_ACC_SHIFT' $(DSND_D)/audio/softdds/softdds.h; awk -f test/glue_cut.awk -v re='^inline (uint32_t|int16_t) softdds_' $(DSND_D)/audio/softdds/softdds.h | sed 's/^inline/static &/'; grep -v '^#include' $(DSND_D)/audio/softdds/softdds.c) > build/dsnd_dds.c
 	(awk -f test/glue_cut.awk -v re='^int16_t Pmr171Afx_UhsdrCompLevel[(]' $(DSND_P)/pmr171_afx.c; awk -f test/glue_cut.awk -v re='^(typedef struct AlcParams_s|static const AlcParams alc_params|void AudioManagement_CalcALCDecay[(]|void AudioManagement_CalcTxCompLevel[(])' $(DSND_D)/audio/audio_management.c) > build/dsnd_comp.c
@@ -2245,75 +2245,24 @@ build/test_hop_glue: test/test_hop_glue.c test/glue_cut.awk $(HOPG_SRC) $(HSY) h
 	awk -f test/glue_cut.awk -v re='^void Pmr171Hop_FrameRx[(]' $(HOPG_SRC) > build/hop_fns.c
 	$(CC) $(CFLAGS) -Ihop -Icrypt $(MONO_INC) -DHOPFNS='"$(abspath build/hop_fns.c)"' $(filter-out $(HSY) $(HOPG_SRC),$(filter %.c %.o,$^)) -o $@
 
-# flash-700d: FreeDV 700D's codebooks packed against their plain tables (codebooknewamp1.c, not in the image), the
-# fork's own codec run from both, and the mode arena's hand-over; the codec built with the image's modes, its warnings
-# off (not ours). The last lines: 700D's turn at the arena is before the FT8 glue's own, and the image drops the plain file
-F7D  = ../uhsdr/mchf-eclipse/drivers
-F7D_C = $(filter-out %/codebooknewamp1.c,$(wildcard $(F7D)/freedv/*.c))
-F7D_O = $(patsubst $(F7D)/freedv/%.c,build/fdv700/%.o,$(F7D_C))
-F7D_DEF = -DPMR171_BOARD -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 \
-	-DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_700C_EN=1
-F7D_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdv700 build/test_send_glue_fdv)
-# the FT8 glue's test again with FreeDV in the image: 700D and FT8, FT4 or JS8 taking turns at the arena
-build/test_send_glue_fdv: build/test_send_glue
-	$(CC) $(CFLAGS) -I. $(KEYUP_D) -Wno-sign-compare -DUSE_FREEDV -Ijs8 -DTX_SOURCE_H='"$(abspath build/tx_source.h)"' -Itest/sendglue_stub -I$(dir $(FT8G_SRC)) -DGLUE_SRC='"$(abspath build/js8g_src.c)"' -DJS8CASE='"$(abspath build/sendg_case.c)"' -DCAPS='"$(abspath build/sendg_caps.h)"' -DWSPRCUT='"$(abspath build/sendg_wspr.c)"' test/test_send_glue.c build/ft8g_src.c $(filter %.c %.o,$(SENDG_LIB)) -Wl,--wrap=js8_build -o $@ -lm
-test: run-fdv700
-.PHONY: run-fdv700
-run-fdv700: $(F7D_T)
-	python3 -I ../tools/freedv/pack_newamp1.py --check
-	$(if $(F7D_T),timeout 600 ./build/test_fdv700,@echo "fdv700: skipped, no $(F7D)")
-	$(if $(F7D_T),timeout 600 ./build/test_send_glue_fdv,@echo "send glue with FreeDV: skipped, no $(F7D)")
-build/fdv700/%.o: $(F7D)/freedv/%.c $(wildcard $(F7D)/freedv/*.h) | build
-	@mkdir -p build/fdv700
-	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -I$(F7D)/freedv -c $< -o $@
-build/test_fdv700: test/test_fdv700.c $(wildcard test/fdv700_stub/*.h) $(F7D)/pmr171/pmr171_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c \
-		$(wildcard $(F7D)/pmr171/pmr171_fdv*.h) $(F7D)/audio/freedv_uhsdr.c $(F7D)/pmr171/pmr171_ft8_glue.c $(F7D)/freedv/codebooknewamp1.c $(ARN) $(F7D_O) | build
-	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/FreeDv_HandleFreeDv()/FreeDv_HandleFreeDv(void)/' > build/f7d_handle.c
-	cp $(F7D)/pmr171/pmr171_fdv700.c build/f7d_fdv700.c
-	@awk '/^void Pmr171Ft8_Tick\(void\)/{p=1} p&&/Pmr171Fdv700_Tick\(&A\)/{t=NR} p&&/_start\(|ft8_open\(/&&!o{o=NR} p&&/^}/{exit} END{exit !(t&&o&&t<o)}' $(F7D)/pmr171/pmr171_ft8_glue.c \
-	  || { echo "fdv700: Pmr171Fdv700_Tick isn't before the FT8 glue's opens"; exit 1; }
-	@grep -q 'SRC := $$(filter-out drivers/freedv/codebooknewamp1.c,$$(SRC)) drivers/pmr171/pmr171_fdv_cb.c drivers/pmr171/pmr171_fdv700.c' $(F7D)/../Makefile \
-	  || { echo "fdv700: the image still builds the plain tables"; exit 1; }
-	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/f7d_handle.c)"' \
-	  test/test_fdv700.c build/f7d_fdv700.c $(F7D)/pmr171/pmr171_fdv_cb.c $(ARN) $(F7D_O) -Wl,--wrap=Pmr171FdvCb_Unpack -lm -o $@
-
-# fdvframe: the first frame of a FreeDV over, and of a receive after a mode change, is all speech or signal; the main
-# loop's FreeDV call and its handler cut out of the fork, on the fork's ring buffer; its own lines
-FFR_RB = $(F7D)/audio/rb.c
-FFR_T = $(if $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),build/test_fdvframe)
-test: run-fdvframe
-.PHONY: run-fdvframe
-run-fdvframe: $(FFR_T)
-	$(if $(FFR_T),timeout 600 ./build/test_fdvframe,@echo "fdvframe: skipped, no $(F7D)")
-build/test_fdvframe: test/test_fdvframe.c test/fdv700_stub/uhsdr_board.h $(F7D)/audio/freedv_uhsdr.c $(F7D)/ui/ui_driver.c $(FFR_RB) $(F7D)/pmr171/pmr171_fdv_cb.c \
-		$(wildcard $(F7D)/pmr171/pmr171_fdv*.h) $(F7D_O) | build
-	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/FreeDv_HandleFreeDv()/FreeDv_HandleFreeDv(void)/' > build/ffr_handle.c
-	awk '/^void UiDriver_TaskHandler_HighPrioTasks\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/ui/ui_driver.c | sed 's/HighPrioTasks()/HighPrioTasks(void)/' > build/ffr_site.c
-	$(CC) $(CFLAGS) $(F7D_DEF) -Itest/fdv700_stub -I$(dir $(FFR_RB)) -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DHANDLE_FN='"$(abspath build/ffr_handle.c)"' -DSITE_FN='"$(abspath build/ffr_site.c)"' \
-	  test/test_fdvframe.c $(FFR_RB) $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) -Wl,--wrap=malloc -lm -o $@
-
-# fdvtail: the last words of a FreeDV over (freedv-tail): the PTT handler and its requests, the FreeDV coder's loop and
-# audio, and each release's own code, cut out of the fork's text (test_fdvtail.c)
-FT_T = $(if $(and $(wildcard $(F7D)/pmr171/pmr171_fdv700.c),$(wildcard $(RM_SRC))),build/test_fdvtail)
-FT_D = build/fdvtail
-FT_INC = $(foreach f,enum handle tx clear rm drv cat app move check power bt kbd,-DFT_$(shell echo $(f) | tr a-z A-Z)='"$(abspath $(FT_D)/$(f).c)"') -DFT_RMH='"$(abspath $(FT_D)/rm.h)"'
-FT_CC = $(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter -Itest/fdv700_stub -I$(dir $(FFR_RB)) $(FT_INC)
-FT_C = $(sort $(FFR_RB) $(BTM) opctl/opctl.c test/pttover_guard.c $(TXP) txprotect/txprotect.c $(PTTP) txrefuse/txrefuse.c)
-test: run-fdvtail
-.PHONY: run-fdvtail
-run-fdvtail: $(FT_T)
-	$(if $(FT_T),timeout 600 ./build/test_fdvtail,@echo "fdvtail: skipped, no $(F7D)")
-build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(FT817_SRC) $(F7D)/pmr171/pmr171_oproto_glue.c $(F7D)/audio/freedv_uhsdr.c $(F7D)/audio/freedv_uhsdr.h $(F7D)/audio/tx_processor.c $(F7D)/pmr171/pmr171_bt_glue.c $(F7D)/pmr171/pmr171_usbkbd_glue.c $(F7D)/ui/ui_driver.c btmod/btmod.h tools/txmove_cut.awk | build
+# pttend: how an over ends, whoever keyed it: the PTT handler, its requests and each release's own code, cut out of the
+# fork's text (test_pttend.c)
+FT_T = $(if $(wildcard $(RM_SRC)),build/test_pttend)
+FT_D = build/pttend
+FT_INC = $(foreach f,rm drv cat app move check power bt kbd,-DFT_$(shell echo $(f) | tr a-z A-Z)='"$(abspath $(FT_D)/$(f).c)"') -DFT_RMH='"$(abspath $(FT_D)/rm.h)"'
+FT_CC = $(CC) $(CFLAGS) -Wno-unused-function -Wno-unused-variable -Wno-unused-parameter $(FT_INC)
+FT_C = $(sort $(BTM) opctl/opctl.c test/pttover_guard.c $(TXP) txprotect/txprotect.c $(PTTP) txrefuse/txrefuse.c)
+test: run-pttend
+.PHONY: run-pttend
+run-pttend: $(FT_T)
+	$(if $(FT_T),timeout 600 ./build/test_pttend,@echo "pttend: skipped, no $(RM_SRC)")
+build/test_pttend: test/test_pttend.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_SRC) $(CATDRV_SRC) $(FT817_SRC) $(DSND_D)/pmr171/pmr171_oproto_glue.c $(DSND_D)/pmr171/pmr171_bt_glue.c $(DSND_D)/pmr171/pmr171_usbkbd_glue.c $(DSND_D)/ui/ui_driver.c btmod/btmod.h tools/txmove_cut.awk | build
 	@mkdir -p $(FT_D)
 	awk -v f="$(abspath $(RM_SRC))" -f tools/txmove_cut.awk $(RM_SRC) > $(FT_D)/move.c
 	awk '/^void RadioManagement_Pmr171TxRecheck\(/{p=1} p{print} p&&/^}/{exit}' $(RM_SRC) > $(FT_D)/check.c
-	{ tr -d '\r' < $(F7D)/ui/ui_driver.c | awk '/^static volatile bool ui_cat_power_off;|^void UiDriver_PowerOffRequest\(void\) \{/{print} /const bool off_key = Pmr171Power_Poll\(\);/{p=1; print "static void power_pass(void) {"} p&&/^#endif/{print "}"; exit} p{print}'; } > $(FT_D)/power.c
-	awk '/^static uint8_t started, keyed,/{print} /^static void ptt\(void \*u, int on\)/{p=1} p{print} p&&/^}/{p=0} /^static int in_tx\(void/{print}' $(F7D)/pmr171/pmr171_bt_glue.c > $(FT_D)/bt.c
-	awk '/^static void stop_any\(void\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/pmr171/pmr171_usbkbd_glue.c > $(FT_D)/kbd.c
-	awk '/^enum \{ FDV_TAIL_OFF/||/^#define FDV_TAIL_REST/||/^extern volatile uint8_t fdv_tail/' $(F7D)/audio/freedv_uhsdr.h > $(FT_D)/enum.c
-	awk '/^void FreeDv_HandleFreeDv\(\)/{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/freedv_uhsdr.c | sed 's/^void FreeDv_HandleFreeDv()/static void FreeDv_HandleFreeDv(void)/' > $(FT_D)/handle.c
-	awk '/^(static bool  *fdv_buffer_filled|volatile uint8_t  *fdv_tail|static uint8_t  *fdv_rest)/{print} /^static bool TxProcessor_FreeDV /{p=1} p{print} p&&/^}/{exit}' $(F7D)/audio/tx_processor.c > $(FT_D)/tx.c
-	awk '/^static void TxProcessor_SoundClear/{f=1} p&&/^#endif/{exit} p{print} f&&/^#ifdef USE_FREEDV/{p=1}' $(F7D)/audio/tx_processor.c > $(FT_D)/clear.c
+	{ tr -d '\r' < $(DSND_D)/ui/ui_driver.c | awk '/^static volatile bool ui_cat_power_off;|^void UiDriver_PowerOffRequest\(void\) \{/{print} /const bool off_key = Pmr171Power_Poll\(\);/{p=1; print "static void power_pass(void) {"} p&&/^#endif/{print "}"; exit} p{print}'; } > $(FT_D)/power.c
+	awk '/^static uint8_t started, keyed,/{print} /^static void ptt\(void \*u, int on\)/{p=1} p{print} p&&/^}/{p=0} /^static int in_tx\(void/{print}' $(DSND_D)/pmr171/pmr171_bt_glue.c > $(FT_D)/bt.c
+	awk '/^static void stop_any\(void\)/{p=1} p{print} p&&/^}/{exit}' $(DSND_D)/pmr171/pmr171_usbkbd_glue.c > $(FT_D)/kbd.c
 	awk '/^static volatile bool kbd_tx; [/][/] below/{print} /^const int32_t ptt_debounce_time/||(!h&&/^static (bool tx_refused|volatile uint32_t tx_offs);/){print} /^(static )?(void|bool) RadioManagement_(KeyboardStop|Request_(TxOn|TxOnLine|TxOnCat|TxOnPaddle|TxOff|TxOffCmd))\([^;]*$$/{p=1} /^#define PTT_BREAK_IDLE/{h=1} /^void RadioManagement_HandlePttOnOff/{h=2} p||h{print} p&&/^}/{p=0} h==2&&/^}/{h=0}' $(RM_SRC) > $(FT_D)/rm.c
 	sed -n 's/^\(\(void\|bool\) RadioManagement_[A-Za-z_]*([^;]*)\)$$/\1;/p' $(FT_D)/rm.c | sed 's/()/(void)/' > $(FT_D)/rm.h
 	awk '/^(static )?(void|bool) (CatDriver_CatEnableTX|CatDriver_PttOnCommand|CatDriver_CatPttActive|CatDriver_PTTKeyChangedState)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(CATDRV_SRC) > $(FT_D)/drv.c
@@ -2321,23 +2270,19 @@ build/test_fdvtail: test/test_fdvtail.c $(FT_C) opctl/opctl.h $(RM_SRC) $(CATG_S
 	{ echo "static void ft817_cmd(uint8_t cmd, uint8_t *resp) { int bc = 0; switch (cmd) {"; awk '/^        case FT817_(PTT_ON|PTT_OFF|READ_TX_STATE|PTT_STATE):/{p=1} /^        case FT817_(PWR_ON|A7|READ_RX_STATE|NOOP):/{p=0} p{print}' $(CATDRV_SRC); echo "} (void)bc; }"; } >> $(FT_D)/drv.c
 	awk '/^void Ft817Cat_DropPtt\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(FT817_SRC) > $(FT_D)/cat.c
 	awk '/^(static )?(void|uhsdr_bool) (glue_set_ptt|glue_ptt_cmd|glue_power_off|cat_link_gone|CatDriver_CatPttActive|CatDriver_DropPtt)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0} /^void Pmr171Cat_Ft817Released\(void\) \{/{print}' $(CATG_SRC) >> $(FT_D)/cat.c
-	awk '/^static (void|bool) (radio|run|key_in|vox_stop|ctl_msg)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(F7D)/pmr171/pmr171_oproto_glue.c > $(FT_D)/app.c
-	$(FT_CC) test/test_fdvtail.c $(FT_C) -o $@ -lm
+	awk '/^static (void|bool) (radio|run|key_in|vox_stop|ctl_msg)\([^;]*$$/{p=1} p{print} p&&/^}/{p=0}' $(DSND_D)/pmr171/pmr171_oproto_glue.c > $(FT_D)/app.c
+	$(FT_CC) test/test_pttend.c $(FT_C) -o $@ -lm
 
-# voicelim: voice peaks held to tx_voice_ceiling without splatter (voice-limiter); test_digsend's stubs and cuts, with
-# FreeDV 700D's own codec beside; its own lines
+# voicelim: voice peaks held to tx_voice_ceiling without splatter (voice-limiter); test_digsend's stubs and cuts;
+# its own lines
 VLIM_T = $(if $(wildcard $(DSND_TX)),build/test_voicelim)
 test: run-voicelim
 .PHONY: run-voicelim
 run-voicelim: $(VLIM_T)
 	$(if $(VLIM_T),timeout 900 ./build/test_voicelim,@echo "voicelim: skipped, no $(DSND_TX)")
-build/test_voicelim: test/test_voicelim.c txcarrier/txcarrier.c $(TXSW) build/test_digsend $(DSND_D)/audio/filters/fir_rx_interpolate_16.c $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) $(AFX) $(AMLN) $(DSND_P)/pmr171_afx.c | build
+build/test_voicelim: test/test_voicelim.c txcarrier/txcarrier.c $(TXSW) build/test_digsend $(AFX) $(AMLN) $(DSND_P)/pmr171_afx.c | build
 	awk '/^struct eq_bank/ { p = 1 } /UHSDR.s level, 0/ { exit } p { print }' $(DSND_P)/pmr171_afx.c > build/vlim_afx.c && grep -q Pmr171Afx_TxRest build/vlim_afx.c
-	(grep -h '^#define.*FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS' $(DSND_D)/audio/filters/*.h; echo 'static const float32_t fdv_taps[] = {'; awk '/Fir_TxFreeDV_Interpolate =/ { p = 1 } p && /^[ \t]*-?[0-9.]+,?[ \t]*\r?$$/ { print } p && /^};/ { exit }' $(DSND_D)/audio/filters/fir_rx_interpolate_16.c; echo '};') > build/vlim_fdv.c
-	echo 'typedef char fdv_taps_all[sizeof fdv_taps / sizeof *fdv_taps == FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS ? 1 : -1];' >> build/vlim_fdv.c
-	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(F7D_DEF) -r -nostdlib -I$(F7D)/pmr171 -I$(F7D)/freedv $(F7D)/pmr171/pmr171_fdv_cb.c $(F7D_O) -o build/vlim_fdv.o   # the codec has an FFT of the FT8 library's names
-	objcopy -w --keep-global-symbol='freedv_*' --keep-global-symbol='Pmr171FdvCb_*' build/vlim_fdv.o
-	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab -Itxcarrier -ffunction-sections -Wl,--gc-sections test/test_voicelim.c txcarrier/txcarrier.c $(TXSW) $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o -o $@ -lm
+	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(DSND_P) -DVOICELIM -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DDSND_AFX='"$(abspath build/vlim_afx.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab -Itxcarrier -ffunction-sections -Wl,--gc-sections test/test_voicelim.c txcarrier/txcarrier.c $(TXSW) $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) -o $@ -lm
 
 # rsmp: the resampler between the decoders' tap and Olivia (olivia-glue); its own lines
 test: run-rsmp
@@ -2577,37 +2522,14 @@ run-textglue: build/test_textglue
 	timeout 300 ./build/test_textglue
 run-textrx: build/test_textrx
 	timeout 900 ./build/test_textrx
-# fdvair: FreeDV 1600 and 700D between this radio's I and Q and codec2's own FreeDV behind an SSB radio, both sidebands, both
-# ways (fdv-mend); test_digsend's stubs and cuts, voicelim's codec, codec2's library with its names hidden; its own lines
-FDA_AD = $(DSND_D)/audio/audio_driver.c
-FDA_T  = $(if $(wildcard $(FDA_AD)),build/test_fdvair)
-test: run-fdvair
-.PHONY: run-fdvair
-run-fdvair: $(FDA_T)
-	$(if $(FDA_T),timeout 900 ./build/test_fdvair,@echo "fdvair: skipped, no $(FDA_AD)")
-build/test_fdvair: test/test_fdvair.c test/fdvair_rx.c test/fdvair_c2.c test/fdvair.h test/glue_cut.awk build/test_voicelim $(FDA_AD) $(DSND_D)/audio/freq_shift.c $(DSND_D)/audio/filters/iq_rx_filter.c $(C2_LIB) $(AFX) $(AMLN) | build
-	awk -f test/glue_cut.awk -v re='^static bool AudioDriver_RxProcessorFreeDV' $(FDA_AD) > build/fdvair_fn.c
-	awk '/else if \(RadioManagement_LSBActive\(dmod_mode\)\)/{p=1} /at this point we have our demodulated audio/{exit} p{print}' $(FDA_AD) > build/fdvair_ssb.c
-	grep -E '^const float [iq]_rx_FREEDV_700D_coeffs' $(DSND_D)/audio/filters/iq_rx_filter.c | sed 's/^/static /' > build/fdvair_taps.c
-	grep -v '^#include' $(DSND_D)/audio/freq_shift.c | sed 's/^void FreqShift(/static &/' > build/fdvair_shift.c
-	test "$$(cat build/fdvair_fn.c | wc -l)" -gt 50 -a "$$(wc -l < build/fdvair_taps.c)" -eq 2 && grep -q arm_sub_f32 build/fdvair_ssb.c && grep -q arm_add_f32 build/fdvair_ssb.c && grep -q '^static void FreqShift' build/fdvair_shift.c
-	$(CC) $(CFLAGS) -D_GNU_SOURCE -O3 -DFDVAIR_FN='"$(abspath build/fdvair_fn.c)"' -DFDVAIR_SSB='"$(abspath build/fdvair_ssb.c)"' -DFDVAIR_TAPS='"$(abspath build/fdvair_taps.c)"' -DFDVAIR_SHIFT='"$(abspath build/fdvair_shift.c)"' -c test/fdvair_rx.c -o build/fdvair_rx.o
-	$(CC) $(CFLAGS) -Itest -isystem $(C2_DIR)/src -c test/fdvair_c2.c -o build/fdvair_c2_.o
-	$(CC) -r -nostdlib build/fdvair_c2_.o $(C2_LIB) -o build/fdvair_c2.o && objcopy --keep-global-symbol=c2_send --keep-global-symbol=c2_read build/fdvair_c2.o
-	$(CC) $(CFLAGS) -O3 -I. -Itest -Iaudiofx -Ift8 -Ijs8 -Iolivia -Irsmp -Isstv -Iarena -I$(F7D)/pmr171 -isystem $(F7D)/freedv -DPMR171_CAT -DPMR171_BOARD -DUI_BRD_OVI40 -DUSE_FREEDV -DDSND_AFX='"$(abspath build/vlim_afx.c)"' -DDSND_FDV='"$(abspath build/vlim_fdv.c)"' $(foreach f,$(DSND_CUT),-DDSND_$(shell echo $(f) | tr a-z A-Z)='"$(abspath build/dsnd_$(f).c)"') -Iamlin -Iwattstab -Iwattset test/test_fdvair.c wattset/drivewin.c $(filter %.c %.o,$(DSND_LIB)) $(AFX) $(AMLN) build/vlim_fdv.o build/fdvair_rx.o build/fdvair_c2.o -o $@ -lm
-
 check-textrx:
 	$(CC) $(CFLAGS) -fsyntax-only $(TEXTRX)
-# arm-sin: the DSP library's fast sine and cosine, from the H7 image's own sources, against the computer's; and FreeDV 1600
-# and 700D sent and received with them (the fork's own FreeDV sources, its list in files.mak; its FFT in place of the library's)
+# arm-sin: the DSP library's fast sine and cosine, from the H7 image's own sources, against the computer's
 UMCHF   = ../uhsdr/mchf-eclipse
 H7DSP   = $(UMCHF)/basesw/ovi40-h7/Drivers/CMSIS
 H7SIN   = $(addprefix $(H7DSP)/DSP/Source/,FastMathFunctions/arm_sin_f32.c FastMathFunctions/arm_cos_f32.c CommonTables/arm_common_tables.c)
 H7SIN_O = $(patsubst %.c,build/h7sin/%.o,$(notdir $(H7SIN)))
-FDV_SRC = $(sort $(shell grep -ho 'drivers/freedv/[A-Za-z0-9_]*\.c' $(UMCHF)/files.mak))
-FDV_O   = $(patsubst drivers/freedv/%.c,build/fdv/%.o,$(FDV_SRC))
-FDV_DEF = -DFREEDV_MODE_EN_DEFAULT=0 -DFREEDV_MODE_1600_EN=1 -DFREEDV_MODE_700D_EN=1 -DCODEC2_MODE_EN_DEFAULT=0 -DCODEC2_MODE_1300_EN=1 -DCODEC2_MODE_700C_EN=1
-test: run-armsin run-fdv run-romtab
+test: run-armsin run-romtab
 # flash-room: the tables the image builds at start against their plain sources, and the generated halves up to date
 ROMT_D    = $(UMCHF)/drivers
 ROMT_N    = $(ROMT_D)/pmr171/pmr171_romtab_names.h
@@ -2616,10 +2538,9 @@ ROMT_TAPS = $(shell awk '$$2 ~ /^IQ_RX_NUM_TAPS(_HI|_LO)?$$/ && !/\/\// { printf
 run-romtab: build/test_romtab
 	./build/test_romtab
 	./build/test_romtab --emit | cmp - $(ROMT_D)/pmr171/pmr171_romtab_data.h
-build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/filters/iq_rx_filter_am.c $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c $(ROMT_D)/freedv/rn.h $(ROMT_D)/freedv/hanning.h $(ROMT_N) $(ROMT_D)/pmr171/pmr171_romtab.h | build
+build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/filters/iq_rx_filter_am.c $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c $(ROMT_N) $(ROMT_D)/pmr171/pmr171_romtab.h | build
 	{ echo "#include \"$(abspath $(ROMT_N))\""; echo "#include \"$(abspath $(filter %/arm_common_tables.c,$(H7SIN)))\""; echo "#define UHSDR_SPEC_ROM"; echo "#define _filters_h_"; \
 	  echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter.c)\""; echo "#include \"$(abspath $(ROMT_D)/audio/filters/iq_rx_filter_am.c)\""; \
-	  echo "#define gt_alpha5_root gt_alpha5_root_plain"; echo "#define hanning hanning_plain"; echo "#include \"$(abspath $(ROMT_D)/freedv/rn.h)\""; echo "#include \"$(abspath $(ROMT_D)/freedv/hanning.h)\""; \
 	  awk '/const float32_t (SQRT_von_Hann_256|von_Hann_512 |von_Hann_1024 )/ && !/\/\/|extern/ { sub(/_256\[/, "_256_plain["); sub(/Hann_512 /, "Hann_512_plain "); sub(/Hann_1024 /, "Hann_1024_plain "); p = 1 } p { print } p && /};/ { p = 0 }' \
 	    $(ROMT_D)/audio/audio_nr.c $(ROMT_D)/ui/lcd/ui_spectrum.c; \
 	  echo "#include \"$(abspath $(ROMT_D)/pmr171/pmr171_romtab.h)\""; \
@@ -2629,21 +2550,14 @@ build/romtab_plain.c: $(ROMT_D)/audio/filters/iq_rx_filter.c $(ROMT_D)/audio/fil
 build/test_romtab: test/test_romtab.c build/romtab_plain.c $(ROMT_D)/pmr171/pmr171_romtab.c $(wildcard $(ROMT_D)/pmr171/pmr171_romtab*.h) $(filter %/arm_common_tables.c,$(H7SIN))
 	$(CC) -std=gnu11 -O1 -w -Wno-implicit-function-declaration $(ROMT_TAPS) -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c build/romtab_plain.c -o build/romtab_plain.o
 	$(CC) $(CFLAGS) -I$(ROMT_D)/pmr171 test/test_romtab.c $(ROMT_D)/pmr171/pmr171_romtab.c build/romtab_plain.o -o $@
-.PHONY: run-armsin run-fdv
+.PHONY: run-armsin
 run-armsin: build/test_armsin
 	timeout 300 ./build/test_armsin
-run-fdv: build/test_fdv
-	timeout 600 ./build/test_fdv
 $(H7SIN_O): build/h7sin/%.o: $(H7SIN) | build
 	@mkdir -p $(dir $@)
 	$(CC) -std=gnu11 -O2 -w -Wno-implicit-function-declaration -DARM_MATH_CM7 -D__FPU_PRESENT=1U -I$(H7DSP)/DSP/Include -I$(H7DSP)/Include -c $(filter %/$*.c,$(H7SIN)) -o $@
 build/test_armsin: test/test_armsin.c $(H7SIN_O)
 	$(CC) $(CFLAGS) -D_GNU_SOURCE $^ -o $@ -lm
-$(FDV_O): build/fdv/%.o: $(UMCHF)/drivers/freedv/%.c test/fdv_h7sin.inc | build
-	@mkdir -p $(dir $@)
-	$(CC) -std=gnu11 -O2 -w -D_GNU_SOURCE $(FDV_DEF) -include test/fdv_h7sin.inc -I$(UMCHF)/drivers/freedv -c $< -o $@
-build/test_fdv: test/test_fdv.c $(FDV_O) $(H7SIN_O)
-	$(CC) $(CFLAGS) -D_GNU_SOURCE -I$(UMCHF)/drivers/freedv $^ -o $@ -lm
 
 # ft2: FT2 on ft8_lib (firmware/ft2, docs/reports/ft2-core.md). POTACAT's FT2
 # (third_party/ft2, GPL-3.0-or-later) is built only as the host tests' reference.
@@ -2744,7 +2658,7 @@ build/test_nor_snap: test/test_nor_snap.c $(NORG_SRC) | build
 	awk '/^#define NOR_MBR_/{print} /^static void Pmr171Nor_(Cfg1|Snapshot)\(/{p=1} p{print} p&&/^}/{p=0}' $(NORG_SRC) > build/norsnap_fn.c
 	$(CC) $(CFLAGS) -DNORSNAP_FN='"$(abspath build/norsnap_fn.c)"' test/test_nor_snap.c -o $@
 build/test_modekey_glue: test/test_modekey_glue.c $(MKG_SRC) $(CATG_SRC) $(DECG_SRC) $(OPG_SRC) sbflip/sbflip.c $(UIK) $(KEY) $(TXP) $(BRD) $(CORE) | build
-	awk '/^(static (int sb_now|void sb_start|uint8_t sb_set|void note|unsigned heard)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_SbLoad|uint16_t Pmr171ModeKey_SideAt)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
+	awk '/^(static (int sb_now|void fdv_gone|void sb_start|uint8_t sb_set|void note|unsigned heard)|int Pmr171ModeKey_CwLsb|void Pmr171ModeKey_CwStart|unsigned Pmr171ModeKey_Now|void Pmr171ModeKey_DigiStart|void Pmr171ModeKey_SbLoad|uint16_t Pmr171ModeKey_SideAt)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(MKG_SRC) > build/mkg_fn.c
 	awk '/^(void Pmr171Cat_ModeNow|uint8_t Pmr171Cat_ModeDemod|int Pmr171Cat_ModeApply)\(.*\)$$/{p=1} p{print} p&&/^}/{p=0}' $(CATG_SRC) > build/catg_fn.c
 	awk '/^static bool (ssb_now|dec_mirror)\(/; /^static bool dec_flip\(/{p=1} p{print} p&&/^}/{p=0}' $(DECG_SRC) > build/decg_fn.c
 	awk '/^static uint8_t mode_out\(/{p=1} p{print} p&&/^}/{p=0}' $(OPG_SRC) > build/opg_fn.c

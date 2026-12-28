@@ -222,13 +222,13 @@ static void tune(void)
     }
     ts.tune = false;
     ts.tune_tone_mode = TUNE_TONE_SINGLE;
-    /* the fixed gain is plain DIGI's: FreeDV keeps the voice's */
-    for (uint8_t d = DigitalMode_FreeDV; d <= DigitalMode_BPSK; d++) { mode(DEMOD_DIGI, d, false); go(2, 0); CHECK(!tx_own, "codec %u: taken for plain DIGI", d); }
+    /* the fixed gain is plain DIGI's: a codec keeps the voice's */
+    for (uint8_t d = DigitalMode_Gone1; d <= DigitalMode_BPSK; d++) { mode(DEMOD_DIGI, d, false); go(2, 0); CHECK(!tx_own, "codec %u: taken for plain DIGI", d); }
     digi(false);
-    /* the tone of the rest: RTTY's and PSK's CW tone and FreeDV's none, as they were */
+    /* the tone of the rest: RTTY's and PSK's CW tone and codec 1's (no mode's) none, as they were */
     static const struct { uint8_t m, dig; bool on; float hz; } t[] = {
         { DEMOD_DIGI, DigitalMode_RTTY, true, 750 }, { DEMOD_DIGI, DigitalMode_RTTY, false, 640 }, { DEMOD_DIGI, DigitalMode_BPSK, true, 750 }, { DEMOD_DIGI, DigitalMode_BPSK, false, 640 },
-        { DEMOD_DIGI, DigitalMode_FreeDV, true, 0 }, { DEMOD_DIGI, DigitalMode_FreeDV, false, 0 }, { DEMOD_DIGI, 0, true, 750 }, { DEMOD_DIGI, 0, false, 0 },
+        { DEMOD_DIGI, DigitalMode_Gone1, true, 0 }, { DEMOD_DIGI, DigitalMode_Gone1, false, 0 }, { DEMOD_DIGI, 0, true, 750 }, { DEMOD_DIGI, 0, false, 0 },
         { DEMOD_CW, 0, true, 750 }, { DEMOD_CW, 0, false, 640 }, { DEMOD_USB, 0, true, 750 }, { DEMOD_USB, 0, false, 0 } };
     for (unsigned k = 0; k < sizeof t / sizeof *t; k++) {
         soft_dds_t want;

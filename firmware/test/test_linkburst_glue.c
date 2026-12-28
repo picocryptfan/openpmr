@@ -38,7 +38,6 @@ static void Pmr171Menu_SetCancel(void) { cancels++; menu_left = 0; }
 static int tx_busy(void) { return 0; }
 static uint8_t set_why(int e) { (void)e; return 0; }
 static void Pmr171Vox_TxOffCmd(void) { vox_stops++; }
-#define RadioManagement_TailOn() false          /* FreeDV's last words: test_fdvtail */
 #define RadioManagement_TailStop() ((void)0)
 #define RadioManagement_Request_TxOff() ((void)0)
 static void Pmr171PttStop_ProgramOff(void) { carrier_stops++; }

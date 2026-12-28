@@ -8,7 +8,6 @@
  */
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
-#define USE_FREEDV 1
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -17,7 +16,7 @@
 #include "txprotect.h"
 
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
-enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY };
+enum { DigitalMode_None, DigitalMode_Gone1, DigitalMode_RTTY };
 #define OSC_TUNE_IMPOSSIBLE 0
 #define OSC_OK 1
 #define PMR171_CRYPT_NO_VOICE "Crypt: no voice"
@@ -27,7 +26,6 @@ static struct { uint8_t dmod_mode, digital_mode; bool cw_text_entry, ptt_req; } 
 /* the checks, in the chain's order */
 enum st { S_FREQ, S_TXDIS, S_BOUND, S_BADMODE, S_PROTECT, S_POLICY, S_VUMODE, S_PRACTICE, S_RESCUE, S_CHAN, S_SPUR, S_CLOCK, S_FAULT, S_IF, S_VU, S_VUNO, S_FMHI, S_FMIQ, S_CPL,
           S_SWITCH, S_HOP, S_CRYPT, S_N };
-static bool fdv_ready = true;   /* flash-700d: FreeDV 700D's codebooks in */
 static const char *const st_name[S_N] = { "freq", "tx-disable", "bound", "bad mode", "protection", "policy", "V/UHF mode",
     "CW practice", "a start the rescue made", "channel TX off", "stray signals (76)", "unkey fault", "TX IF", "VHF/UHF", "70 cm but its FM (80)", "FM high", "FM IF (68)", "coupling (59)", "switch", "hop", "crypt" };
 static bool on[S_N];
@@ -59,9 +57,6 @@ static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return !on[S_CP
 static int Pmr171TxSwitch_KeyUpRefused(uint32_t hz) { (void)hz; return on[S_SWITCH] ? TXPR_TX_PATH_UNKNOWN : 0; }
 static int Pmr171Hop_TxRefuse(void) { return on[S_HOP]; }
 static int Pmr171Crypt_ClearRefuse(const char *why) { crypt_why = why; return on[S_CRYPT]; }
-static int Pmr171Fdv_Ready(void) { return fdv_ready; }
-static const char *fdv_why;      /* why it can't open */
-static const char *Pmr171Fdv700_Why(void) { return fdv_why; }
 static void CatDriver_DropPtt(void) { drops++; }
 static void Pmr171TxRefuse_Note(uint8_t r) { notes++; noted = r; }
 enum { PMR171_HELD_RESCUE = 1, PMR171_HELD_IMAGE = 2, PMR171_HELD_BUSY = 3 };   /* pmr171_fault.h's */
@@ -173,19 +168,13 @@ int main(void)
     CHECK(run(S_TXDIS, -1, DEMOD_CW, &pa) && pa && notes == 0);
     CHECK(!run(S_TXDIS, S_POLICY, DEMOD_CW, &pa) && noted == TXR_TX_LOCK);
     CHECK(!run(S_FREQ, S_TXDIS, DEMOD_CW, &pa) && noted == TXR_FREQ);
-    /* crypt is asked in DIGI only, FreeDV as voice */
+    /* crypt is asked in DIGI only, and codec 1 (no mode's since freedv-out) as the rest are */
     CHECK(run(S_CRYPT, -1, DEMOD_USB, &pa) && crypt_why == NULL);
-    memset(on, 0, sizeof on); on[S_CRYPT] = true; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_FreeDV;
-    notes = 0; CHECK(!chain(7100000u, &pa) && crypt_why && strcmp(crypt_why, PMR171_CRYPT_NO_VOICE) == 0 && noted == TXR_CRYPT);
-    /* flash-700d: FreeDV without its codebooks never keys, crypt's reason first; no other mode asks */
-    memset(on, 0, sizeof on); fdv_ready = false; notes = drops = 0; ts.ptt_req = true;
-    CHECK(!chain(7100000u, &pa) && noted == TXR_BUSY && notes == 1 && !ts.ptt_req && drops == 1);
-    fdv_why = "FT8 is on"; ts.ptt_req = true; notes = drops = 0;
-    CHECK(!chain(7100000u, &pa) && noted == TXR_FDV_SHUT && txr_wire(noted) == 75 && notes == 1 && !ts.ptt_req && drops == 1);
-    on[S_CRYPT] = true; CHECK(!chain(7100000u, &pa) && noted == TXR_CRYPT);
-    on[S_CRYPT] = false; ts.digital_mode = DigitalMode_RTTY; CHECK(chain(7100000u, &pa));
-    ts.digital_mode = DigitalMode_FreeDV; ts.dmod_mode = DEMOD_USB; CHECK(chain(7100000u, &pa));
-    ts.dmod_mode = DEMOD_DIGI; fdv_ready = true; CHECK(chain(7100000u, &pa));
+    for (uint8_t d = DigitalMode_Gone1; d <= DigitalMode_RTTY; d++) {
+        memset(on, 0, sizeof on); on[S_CRYPT] = true; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = d; crypt_why = NULL;
+        notes = 0; CHECK(!chain(7100000u, &pa) && crypt_why && strcmp(crypt_why, PMR171_CRYPT_NO_DIGI) == 0 && noted == TXR_CRYPT);
+        on[S_CRYPT] = false; CHECK(chain(7100000u, &pa));
+    }
     for (uint8_t by = TXSW_BY_OTHER; by <= TXSW_BY_PADDLE; by++)
         CHECK(latch(by, false) == by && latch(by, true) == TXSW_BY_TUNE);
     printf("txchain: %d checks alone, %d pairs, %d failed\n", S_N, pairs, fails);

@@ -289,7 +289,9 @@ test('RADIO_MODES: every decoder a client can pick, at its uk_mode number', () =
   const m = c.match(/o_mode\[\] ST_BANK2 = \{([^}]*)\}/);
   assert.ok(m, 'o_mode in settings.c');
   const names = [...m[1].matchAll(/"([^"]*)"/g)].map(x => x[1]);
-  assert.deepEqual(names.slice(0, O.RADIO_MODES.length), O.RADIO_MODES);
+  // freedv-out: number 9 was FreeDV. This firmware names it "-"; the app keeps the name for older radios (strip.js goneRead)
+  assert.deepEqual([names[9], O.RADIO_MODES[9]], ['-', 'FreeDV']);
+  assert.deepEqual(names.slice(0, O.RADIO_MODES.length).map((n, i) => (i === 9 ? 'FreeDV' : n)), O.RADIO_MODES);
   for (const d of ['CW', 'RTTY', 'PSK31', 'Feld Hell', 'NavTex', 'DSC', 'APRS', 'FT8', 'FT4', 'JS8', 'Olivia', 'SSTV', 'WeFax']) assert.ok(O.RADIO_MODES.includes(d), d);
   assert.ok(c.includes('{ ST_KEY_NONE + 49, 4, ST_LIST, 0, A, 1, 0, 20, 1, "Mode"'), 'the Mode row at 0x1000 + 49');
 });

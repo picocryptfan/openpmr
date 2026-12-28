@@ -33,7 +33,7 @@ enum { DEMOD_USB = 0, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_
 #define USB_FREQ_THRESHOLD (10000000)
 #define BAND_MODE_60 1
 enum { VFO_A = 0, VFO_B = 1 };
-enum { DigitalMode_None = 0, DigitalMode_RTTY = 1, DigitalMode_BPSK = 2, DigitalMode_Num_Modes };
+enum { DigitalMode_None = 0, DigitalMode_Gone1, DigitalMode_RTTY, DigitalMode_BPSK, DigitalMode_Num_Modes };   /* radio_management.h: 1 was FreeDV */
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo bands[3] = { { 0 }, { 1 }, { 2 } };   /* below 10 MHz, to 30 MHz, 6 m and up */
@@ -847,6 +847,25 @@ int main(void)
         ts.dmod_mode = m; ts.digi_lsb = (uint8_t)l;
         const char *w = m == DEMOD_DIGI ? (l ? "-L" : "-U") : m == DEMOD_LSB ? "-L" : m == DEMOD_USB ? "-U" : "";
         CHECK(!strcmp(Pmr171UiModes_Side(), w));
+    }
+
+    /* freedv-out: mode 9 was FreeDV. "Mode" set to it from the app, the cable or a script is refused as a number past
+     * the last mode is, from every mode: the mode, side, codec, dial, decoder and every sideband pick stay as they were */
+    for (unsigned from = 0; from < UK_MODES; from++) {
+        if (from == UK_MD_FDV) continue;
+        reset(UM_RG_ITU2, 14100000u);
+        CHECK(Pmr171ModeKey_Set(from) != 0);
+        const uint8_t dm = ts.dmod_mode, dl = ts.digi_lsb, dg = ts.digital_mode, ft = pmr171_ft8_mode, de = pmr171_decoder, au = sb_auto;
+        const uint32_t hz = df.tune_new;
+        uint8_t picks[UK_MODES];
+        for (unsigned i = 0; i < UK_MODES; i++) picks[i] = sb_mem[i];
+        const unsigned no[] = { UK_MD_FDV, UK_MODES };
+        for (unsigned k = 0; k < 2; k++) {
+            CHECK(Pmr171ModeKey_Set(no[k]) == 0);
+            CHECK(ts.dmod_mode == dm && ts.digi_lsb == dl && ts.digital_mode == dg && df.tune_new == hz);
+            CHECK(pmr171_ft8_mode == ft && pmr171_decoder == de && sb_auto == au);
+            for (unsigned i = 0; i < UK_MODES; i++) CHECK(sb_mem[i] == picks[i]);
+        }
     }
 
     printf("test_modeset_glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);

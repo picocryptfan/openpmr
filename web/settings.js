@@ -182,6 +182,8 @@
   // fix-344-4: what a row's live range follows on the radio (settings.c row_lo, row_hi): the mode (Tune power's lowest
   // is 5 in FM, 0 outside it on a top-30 board) and the board's step tops, as STATE gives them
   const boundKey = s => (s ? [s.mode, s.step_top, s.step_fm_top].join('/') : '');
+  // freedv-out: a list choice whose number is kept but which the radio no longer has (FreeDV in "Mode"): never offered
+  const NO_CHOICE = '-';
   // SET_DESC_R's rest: from choice 0 the unit and the help, then choice names, each a length byte and its text.
   function descParse(f) {
     const b = f.raw instanceof Uint8Array ? f.raw : new Uint8Array(f.raw || []), dec = new TextDecoder();
@@ -307,7 +309,7 @@
     // select's arrow keys would change it at each press); any other sets on change.
     controlOf(i) {
       const v = i.value, needsSet = !!i.tx;
-      if (i.kind === 1 && v && i.desc && i.desc.choices.length) return { kind: 'select', needsSet, options: i.desc.choices.map((text, n) => ({ value: v.min + n, text })) };
+      if (i.kind === 1 && v && i.desc && i.desc.choices.length) return { kind: 'select', needsSet, options: i.desc.choices.map((text, n) => ({ value: v.min + n, text })).filter(o => o.text !== NO_CHOICE) };
       if (i.kind === 2) {   // its range and step as shown: what the user sees is what they type
         const mul = mulOf(i.item), rev = revOf(i.item);   // a reversed row shows 0 to hi - lo
         return { kind: 'number', needsSet, min: v ? (rev ? 0 : v.min) * mul : 0, max: v ? (rev ? v.max - v.min : v.max) * mul : 0, step: ((i.desc && i.desc.step) || 1) * mul, unit: i.desc ? i.desc.unit : '' };
@@ -436,6 +438,7 @@
           continue;
         }
         if (i.item === POWER_WATTS && n > 0 && n < 10 && !this.byId.get(POWER_PCT)) { missing.push(s); continue; }   // watts-app
+        if (i.kind === 1 && i.desc && i.desc.choices && i.desc.choices[n - i.value.min] === NO_CHOICE) { missing.push(s); continue; }   // freedv-out
         // a choice this radio's list hasn't got (A-CALL's Feld Hell on an older build): left out, never turned into its last one
         if (i.desc && i.desc.choices && i.desc.choices.length && n > i.value.max) { missing.push(s); continue; }
         // fix-214-lo-2: a saved value outside the radio's live range (a Tune power of 0 in FM, where the radio keeps

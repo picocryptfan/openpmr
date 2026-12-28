@@ -58,7 +58,7 @@ enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
 enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ, TX_AUDIO_NUM };
 enum { STREAM_TX_AUDIO_OFF, STREAM_TX_AUDIO_SRC, STREAM_TX_AUDIO_FILT, STREAM_TX_AUDIO_DIGIQ, STREAM_TX_AUDIO_GENIQ };
-enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
+enum { DigitalMode_None, DigitalMode_Gone1, DigitalMode_RTTY, DigitalMode_BPSK };
 enum { TX_FILTER_SOPRANO = 1, TX_FILTER_TENOR, TX_FILTER_BASS };
 enum { CW_KEYER_MODE_STRAIGHT = 2 };
 enum { FREQ_IQ_CONV_MODE_OFF };
@@ -92,11 +92,9 @@ static bool fm_wide;
 static bool RadioManagement_FmDevIs5khz(void) { return fm_wide; }
 static bool RadioManagement_LSBActive(uint8_t m) { return m == DEMOD_LSB || (m == DEMOD_DIGI && ts.digi_lsb); }
 static bool __attribute__((unused)) RadioManagement_UsesTxSidetone(void) { return false; }
-static int32_t tx_shift;           /* 0 but in test_fdvair: the shift only turns I and Q */
-static int32_t AudioDriver_GetTranslateFreq(void) { return tx_shift; }
+static int32_t AudioDriver_GetTranslateFreq(void) { return 0; }
 static void AudioDriver_IQPhaseAdjust(uint16_t m, float32_t *i, float32_t *q, uint16_t n) { (void)m; (void)i; (void)q; (void)n; }
-static void (*freq_shift)(float32_t *i, float32_t *q, size_t n, int32_t hz);     /* test_fdvair: freq_shift.c's */
-static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { if (freq_shift) freq_shift(i, q, (size_t)n, hz); }
+static void FreqShift(float32_t *i, float32_t *q, int n, int hz) { (void)i; (void)q; (void)n; (void)hz; }
 static bool invert_sb;             /* the exciter's path is plain (txc_invert_sb) */
 static int Pmr171TxCarrier_InvertSb(void) { return invert_sb; }
 /* 2 m's curve, off here as on every other band: the block's most by the scale it is given.  run() holds it to what went out */
@@ -246,25 +244,8 @@ static void AudioFilter_SetTxHilbertFIR(void)
 #include DSND_DDS                  /* dds_table.c, softdds.h, softdds.c: TUNE's tone */
 #include DSND_COMP                 /* pmr171_afx.c and audio_management.c: the compressor's levels */
 #include DSND_USB                  /* usbd_audio_if.c: the computer's audio, its buffer and its scale */
-#ifdef USE_FREEDV                  /* test_voicelim: FreeDV's samples come from fdv_q */
-typedef struct { int16_t real, imag; } fdv_iq_rb_item_t;
-#define FDV_Q 4096u
-static fdv_iq_rb_item_t fdv_q[FDV_Q];
-static unsigned fdv_at, fdv_n;
-static int fdv_iq_rb, fdv_audio_rb;
-#define RingBuffer_GetData(b) ((void)(b), (int)(fdv_n - fdv_at))
-#define RingBuffer_PutSamples(b, s, n) ((void)(b), (void)(s), (void)(fdv_heard += (n)))
-#define RingBuffer_GetSamples(b, s, n) ((void)(b), *(s) = fdv_q[fdv_at++ % FDV_Q])
-static unsigned fdv_heard;         /* speech waiting for the codec, 8000 a second */
-#define RingBuffer_ClearGetTail(b) ((void)(b), (void)(fdv_at = fdv_n))
-#define RingBuffer_ClearPutHead(b) ((void)(b), (void)(fdv_heard = 0))
-#define FreeDV_Iq_Get_FrameLen() 1280
-#define profileEvent(e) ((void)0)
-#include DSND_FDV                  /* fir_rx_interpolate_16.c: FreeDV's TX filter */
-static arm_fir_instance_f32 Fir_TxFreeDV_Interpolate_I, Fir_TxFreeDV_Interpolate_Q;
-#endif
 /* am-bench: AM's map: test_voicelim's AM goes through it, nothing here does */
-#ifdef USE_FREEDV
+#ifdef VOICELIM
 #include "amlin.h"
 static amlin_map_t am_map;
 static amlin_t am_state;

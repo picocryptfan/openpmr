@@ -21,7 +21,6 @@
 #define iq_rx_am_6k_coeffs      iq_rx_am_6k_coeffs_plain
 #define iq_rx_am_7k5_coeffs     iq_rx_am_7k5_coeffs_plain
 #define iq_rx_am_10k_coeffs     iq_rx_am_10k_coeffs_plain
-#define q_rx_FREEDV_700D_coeffs q_rx_FREEDV_700D_coeffs_plain
 #define q_rx_new_coeffs         q_rx_new_coeffs_plain
 #define twiddleCoef_512         twiddleCoef_512_plain
 #define twiddleCoef_256         twiddleCoef_256_plain

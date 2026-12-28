@@ -23,7 +23,6 @@
 #include "pmr171_crypt_glue.h"
 #include "pmr171_hop_glue.h"
 #include "pmr171_ft8_glue.h"
-#include "pmr171_fdv.h"
 #include "arena.h"
 #include "bank2.h"   /* BANK2_CODE: the receive side of the tick, in the main loop only */
 #include "sstv.h"
@@ -557,10 +556,6 @@ static BANK2_CODE void dec_rx_tick(void)
     const uint8_t cfg = wefax_cfg();      /* WeFax: a new lpm or IOC opens it again */
     if (open_mode && (want != open_mode || rate != open_rate || (open_mode == DECRX_WEFAX && cfg != w_cfg))) dec_close();
     if (!want) fail_mode = 0;
-#ifdef USE_FREEDV
-    static uint32_t fdv_gave;
-    if (fdv_gave != Pmr171Fdv700_Gave()) { fdv_gave = Pmr171Fdv700_Gave(); fail_mode = 0; }   /* FreeDV 700D gave the arena back */
-#endif
     if (!open_mode && want && rate && !(want == fail_mode && rate == fail_rate && (want != DECRX_WEFAX || cfg == fail_cfg))) dec_open(want, rate);
     if (!open_mode) return;
 

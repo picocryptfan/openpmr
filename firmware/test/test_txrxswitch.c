@@ -24,7 +24,6 @@
 
 #define PMR171_BOARD 1
 #define PMR171_CAT 1
-#define USE_FREEDV 1
 
 static int fails, checks;
 #define CHECK(c, ...) do { checks++; if (!(c)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -84,7 +83,7 @@ static uint32_t reads;
 /* ---- the radio's state */
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_SAM, DEMOD_FM, DEMOD_DIGI };
-enum { DigitalMode_FreeDV, TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, RX_AUDIO_SPKR = 0, VFO_A = 0, VFO_B = 1 };
+enum { DigitalMode_Gone1, TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, RX_AUDIO_SPKR = 0, VFO_A = 0, VFO_B = 1 };
 enum { LED_STATE_OFF, LED_STATE_ON, OSC_TUNE_IMPOSSIBLE = 9 };
 typedef struct { uint8_t band_mode; } BandInfo;
 static const BandInfo band_any;
@@ -195,8 +194,6 @@ static int Pmr171EepromCal_CouplingHeld(uint32_t hz) { (void)hz; return 1; }
 static int Pmr171Hop_TxRefuse(void) { return 0; }
 enum { PMR171_CRYPT_NO_VOICE, PMR171_CRYPT_NO_DIGI };
 static int Pmr171Crypt_ClearRefuse(int w) { (void)w; return 0; }
-static int Pmr171Fdv_Ready(void) { return 1; }
-static int Pmr171Fdv700_Why(void) { return 0; }
 static void Pmr171TxRefuse_Note(uint8_t why) { notes++; noted = why; }
 static bool is_demod_psk(void) { return false; }
 static void Psk_Modulator_PrepareTx(void) { }

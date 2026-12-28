@@ -633,7 +633,7 @@ static void levels(void)
     }
 }
 
-/* freedv-tail: VOX's release leaves TX up for FreeDV's last words, longer than VOX_TAIL: they lock nothing, and sound that
+/* VOX's release leaves TX up for FreeDV's last words, longer than VOX_TAIL: they lock nothing, and sound that
  * came back in them keys the next over. TX of another path as long does lock */
 static enum vox_act step10(struct vox *v, struct vox_in *in, int loud)
 {

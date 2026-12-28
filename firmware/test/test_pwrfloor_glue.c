@@ -40,7 +40,7 @@ static const BandInfo band_any;
 typedef float float32_t;
 enum { TRX_MODE_RX = 0, TRX_MODE_TX = 1 };
 enum { TX_AUDIO_MIC, TX_AUDIO_LINEIN_L, TX_AUDIO_LINEIN_R, TX_AUDIO_DIG, TX_AUDIO_DIGIQ, TX_AUDIO_NUM };
-enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
+enum { DigitalMode_None, DigitalMode_Gone1, DigitalMode_RTTY, DigitalMode_BPSK };
 static struct { uint8_t digital_mode, alc_tx_postfilt_gain_var, tx_audio_source, tune, power_temp, dmod_mode, power_level, txrx_mode, tune_power_level; int32_t power; bool power_modified;
                 const BandInfo *band;
                 float32_t tx_power_factor; } ts;
@@ -1709,7 +1709,7 @@ static void window_guard(void)
     /* which digital sends: RTTY and plain DIGI, FT8 and the like in USB; not FreeDV, not PSK, not voice */
     ts.dmod_mode = DEMOD_DIGI;
     ts.digital_mode = DigitalMode_RTTY; CHECK(key_f(HZ_17, 9) < plain(HZ_17, 9));
-    ts.digital_mode = DigitalMode_FreeDV; CHECK(same_f(key_f(HZ_17, 9), plain(HZ_17, 9)));
+    ts.digital_mode = DigitalMode_Gone1; CHECK(same_f(key_f(HZ_17, 9), plain(HZ_17, 9)));
     ts.digital_mode = DigitalMode_BPSK; CHECK(same_f(key_f(HZ_17, 9), plain(HZ_17, 9)));
     ts.dmod_mode = DEMOD_USB;
     CHECK(same_f(key_f(HZ_17, 9), plain(HZ_17, 9)));

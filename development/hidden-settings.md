@@ -124,3 +124,7 @@ Settings › System's "Freq. calibration" (id 75, UHSDR's frequency calibration,
 
 ## 10 and 17 m bias row, in the bench image only (bias-offset, 25 Dec 2026)
 - "10 and 17 m bias" (off, half, full; key 0x1000 + 64, no store id): Settings › Transmit of `tools/build-uhsdr.sh firmware-pmr171-devbias`, in no other image. It raises the pre-PA bias toward the radio's own 80 m value, for bench rows on a dummy load. Not in a release because the heat and the watts it gives are not read yet (`docs/reports/bias-offset.md`). Off at every start, never saved.
+
+## FreeDV's rows and mode, removed (freedv-out, 28 Dec 2026)
+- "FreeDV mode" (key 0x1000 + 6), "FreeDV squelch" (store id 562) and "FreeDV SNR squelch" (key 0x1000 + 7), with the FreeDV panel on MODE hold and UHSDR's own FreeDV menu rows. FreeDV is out of the firmware (@picocryptfan, 27 Dec 2026: "You can remove freedv as it will never be on the radio"); its stations use RADE, planned for the companion app. The two keys and the store id are never used again.
+- "Mode" choice 9 was FreeDV: it keeps its number, is named "-", is stepped over and is refused when set. A radio left in FreeDV starts in plain LSB or USB, the side it had.

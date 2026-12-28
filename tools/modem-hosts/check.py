@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""The radio's own senders read by the usual PC programs: check.py rtty|shifts|psk|hell|freedv|sstv ... [clean]
+"""The radio's own senders read by the usual PC programs: check.py rtty|shifts|psk|hell|sstv ... [clean]
 (inside the container: run.sh). Each line printed: what was sent, the condition, what each program read. SNR in 2500 Hz against
 the signal's mean power while it is on; both sides get 200 to 3000 Hz, as an SSB receiver passes it."""
 import glob, os, shutil, subprocess, sys, time, wave
@@ -88,32 +88,6 @@ def hell():
         fldigi(F, "FELDHELL", 1000, y); time.sleep(1.5); ppm("%s/out/hell-fldigi-%s.ppm" % (W, n.replace(" ", "-")), screen(F.home)); say("Hell", n, "pictures in out/")
     F.close()
 
-def bands(x):
-    f, t, s = ss.stft(x.astype(float), 8000, nperseg=320, noverlap=160); e = np.log10(np.abs(s) ** 2 + 1.0)
-    return np.stack([e[(f >= a) & (f < b)].mean(0) for a, b in ((200, 600), (600, 1200), (1200, 2000), (2000, 3200))])
-def alike(a, b):
-    """how alike two pieces of speech sound to a vocoder's grain: the best correlation of their levels in four bands, any delay"""
-    A, C = bands(a), bands(b); best = 0.0
-    for d in range(-150, 150):
-        P, Q = A[:, max(0, -d):], C[:, max(0, d):]; q = min(P.shape[1], Q.shape[1])
-        if q > 250: best = max(best, np.mean([np.corrcoef(P[k, :q], Q[k, :q])[0, 1] for k in range(4)]))
-    return best
-def freedv():
-    sp = np.fromfile(W + "/speech.raw", "<i2")
-    for m, lv in (("1600", [6, 4, 2, 0]), ("700D", [2, 0, -2, -4])):
-        i16 = lambda y: (ss.resample_poly(y, 2, 3) * 32767 * 0.5 / 0.5).astype("<i2")
-        def deb(y, *a):
-            i16(y).tofile(W + "/run/f.raw"); p = subprocess.run([B + "freedv_rx", m, W + "/run/f.raw", W + "/run/f.out"] + list(a), capture_output=True, text=True); return p.stderr, np.fromfile(W + "/run/f.out", "<i2")
-        def stock(src, *a):
-            src.tofile(W + "/run/s.raw"); run(B + "freedv_tx", m, W + "/run/s.raw", W + "/run/s.out", *a); return ss.resample_poly(np.fromfile(W + "/run/s.out", "<i2") / 32768.0, 3, 2)
-        x = air(send("fdv", m, W + "/speech.raw")); e, d = deb(x); _, dd = deb(air(stock(sp))); o = np.frombuffer(run(B + "read", "fdv", m, input=i16(x).tobytes()), "<i2")
-        say("FreeDV " + m, "speech", "clean", "like what was said: ours %.2f" % alike(sp, o), "freedv_rx %.2f" % alike(sp, d), "freedv_tx to freedv_rx %.2f" % alike(sp, dd), "letters beside it [%s]" % " ".join(e.split())[-160:])
-        own = send("fdvtest", m, "60"); st = stock(np.zeros(8000 * 60, "<i2"), "--testframes"); k = 1 / 0.5
-        for n, off, snr in [("clean", 0, None)] + ([] if CLEAN else [("20 Hz off", 20, None), ("100 Hz off", 100, None)] + [("%d dB" % l, 0, l) for l in lv]):
-            y = air(own, off, snr); z = air(st, off, snr); g = run(B + "read", "fdvtest", m, input=i16(y).tobytes()).split()
-            say("FreeDV " + m, "test frames", n, "ours %.2f %% of %s bits wrong, in step %s of %s" % (100 * int(g[1]) / max(1, int(g[0])), g[0].decode(), g[3].decode(), g[2].decode()),
-                "freedv_rx: " + " ".join(deb(y, "--testframes")[0].split())[-150:], "freedv_tx to freedv_rx: " + " ".join(deb(z, "--testframes")[0].split())[-150:])
-
 MODES = [("Martin M1", 320, 256), ("Scottie S1", 320, 256), ("Robot 36", 320, 240), ("PD120", 640, 496)]
 def picture(k, w, h):
     from scipy import ndimage
@@ -162,4 +136,4 @@ def sstv():
 
 os.makedirs(W + "/out", exist_ok=True); os.makedirs(W + "/run", exist_ok=True)
 for a in sys.argv[1:]:
-    if a != "clean": {"rtty": rtty, "shifts": shifts, "psk": psk, "hell": hell, "freedv": freedv, "sstv": sstv}[a]()
+    if a != "clean": {"rtty": rtty, "shifts": shifts, "psk": psk, "hell": hell, "sstv": sstv}[a]()

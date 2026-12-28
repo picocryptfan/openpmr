@@ -20,8 +20,7 @@ static uint8_t stop_owed;   /* stop-keyed: Now leaves voice_dm while it is set *
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static struct { uint32_t tune_new; } df;   /* sideband-auto: sb_start reads the dial */
 /* round 4: Pmr171ModeKey_Now (what the pushed SETTING's Mode row sends) and note() cut out too */
-#define USE_FREEDV   /* sb-digi: FreeDV's pick too; UHSDR's order (radio_management.h) */
-enum { DigitalMode_None = 0, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
+enum { DigitalMode_None = 0, DigitalMode_Gone1, DigitalMode_RTTY, DigitalMode_BPSK };
 static uint8_t pmr171_ft8_mode, pmr171_decoder, last_ft = 1, last_js = 3;
 static int sb_now(unsigned h);
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
@@ -29,6 +28,9 @@ void Pmr171ModeKey_DigiStart(void);
 void Pmr171ModeKey_SbLoad(void);
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);   /* review-239 round 2: SbLoad's demod start */
 
+enum { VFO_MAX = 2, MAX_BANDS = 20 };   /* freedv-out: the band memories fdv_gone reads */
+typedef struct { uint32_t dial_value; uint32_t decod_mode, digital_mode; } VfoReg;
+static struct { VfoReg band[MAX_BANDS]; } vfo[VFO_MAX];
 #include MKG_FN
 /* round 3: CAT's mode set (pmr171_cat_glue.c) and SSTV's send and mirror rule (pmr171_dec_glue.c), cut out too */
 #include "cat_dispatch.h"
@@ -191,7 +193,35 @@ int main(void)
         ts.dmod_mode = DEMOD_CW; ts.digital_mode = DigitalMode_None; ts.cw_lsb = true;
         Pmr171ModeKey_CwStart(); CHECK(!ts.cw_lsb);                     /* CW: its one side, as before */
     }
-    /* sb-digi: plain DIGI and FreeDV keep a pick of their own, USB until the first, back after a restart; a codec
+    {   /* freedv-out: a radio left in FreeDV, and each VFO's band memories: plain SSB on FreeDV's own old side, never keyed; no other
+         * memory or start-up mode moves */
+        static const uint8_t dm[] = { DEMOD_DIGI, DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_FM };
+        for (int lsb = 0; lsb < 2; lsb++)
+            for (uint8_t start = 0; start <= DigitalMode_BPSK; start++) {
+                static VfoReg was[VFO_MAX][MAX_BANDS];
+                const uint8_t side = lsb ? DEMOD_LSB : DEMOD_USB;
+                for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
+                uk_sb_note(sb_mem, UK_MD_FDV, lsb); uk_sb_keep(pmr171_sb_keep, sb_mem);
+                pmr171_decoder = 0; pmr171_ft8_mode = 0;
+                for (unsigned v = 0; v < VFO_MAX; v++)
+                    for (unsigned b = 0; b < MAX_BANDS; b++) {
+                        vfo[v].band[b].decod_mode = dm[(b / 4u + v) % 5u]; vfo[v].band[b].digital_mode = (uint8_t)(b % 4u);
+                        was[v][b] = vfo[v].band[b];
+                    }
+                ts.txrx_mode = TRX_MODE_RX; ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = start; ts.digi_lsb = 0;
+                Pmr171ModeKey_SbLoad();
+                CHECK(ts.txrx_mode == TRX_MODE_RX);
+                if (start == DigitalMode_Gone1) CHECK(ts.dmod_mode == side && ts.digital_mode == DigitalMode_None && Pmr171ModeKey_Now() == (lsb ? UK_MD_LSB : UK_MD_USB));
+                else CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digital_mode == start);
+                for (unsigned v = 0; v < VFO_MAX; v++)
+                    for (unsigned b = 0; b < MAX_BANDS; b++) {
+                        const VfoReg *n = &vfo[v].band[b], *o = &was[v][b];
+                        const int gone = o->digital_mode == DigitalMode_Gone1;
+                        CHECK(n->digital_mode == (gone ? DigitalMode_None : o->digital_mode) && n->decod_mode == (gone && o->decod_mode == DEMOD_DIGI ? side : o->decod_mode));
+                    }
+            }
+    }
+    /* sb-digi: plain DIGI keeps a pick of its own, USB until the first, back after a restart; a codec
      * change starts the new codec on its own pick (RTTY and PSK keep theirs) */
     {
         for (unsigned i = 0; i < UK_MODES; i++) sb_mem[i] = 0;
@@ -202,9 +232,6 @@ int main(void)
         CHECK(sb_now(UK_MD_DIGI) == 0 && sb_now(UK_MD_FDV) == 0);
         ts.dmod_mode = sb_set(UK_MD_DIGI, 1); CHECK(ts.dmod_mode == DEMOD_DIGI && ts.digi_lsb == 1);
         CHECK(carries(UK_MD_DIGI, 1) && sb_mem[UK_MD_DIGI] == 2u);     /* DIGI on LSB, noted */
-        ts.digital_mode = DigitalMode_FreeDV; Pmr171ModeKey_DigiStart();
-        CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_FDV);    /* FreeDV: its own USB, not DIGI's LSB */
-        ts.digi_lsb = 1; CHECK(Pmr171ModeKey_Now() == UK_MD_FDV && sb_mem[UK_MD_FDV] == 2u);   /* FreeDV on LSB */
         ts.digital_mode = DigitalMode_RTTY; Pmr171ModeKey_DigiStart();
         CHECK(ts.digi_lsb == 0 && Pmr171ModeKey_Now() == UK_MD_RTTY);   /* RTTY: its own USB */
         ts.digital_mode = DigitalMode_BPSK; ts.digi_lsb = 1; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
@@ -218,12 +245,10 @@ int main(void)
         memcpy(pmr171_sb_keep, store, sizeof store);                    /* start */
         ts.dmod_mode = DEMOD_DIGI; ts.digital_mode = DigitalMode_None; ts.digi_lsb = 0;
         Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1);                /* back in plain DIGI on its LSB */
-        CHECK(sb_mem[UK_MD_DIGI] == 2u && sb_mem[UK_MD_FDV] == 2u && sb_mem[UK_MD_RTTY] == 0 && sb_mem[UK_MD_PSK] == 0);   /* sb-rtty: RTTY's start side (line 196) is no pick */
-        ts.digital_mode = DigitalMode_FreeDV; ts.digi_lsb = 0; Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 1);
+        CHECK(sb_mem[UK_MD_DIGI] == 2u && sb_mem[UK_MD_FDV] == 0 && sb_mem[UK_MD_RTTY] == 0 && sb_mem[UK_MD_PSK] == 0);   /* sb-rtty: RTTY's start side (line 196) is no pick */
         ts.digital_mode = DigitalMode_RTTY; Pmr171ModeKey_DigiStart(); CHECK(ts.digi_lsb == 0);
         for (unsigned i = 0; i < UK_SB_KEEP_IDS; i++) pmr171_sb_keep[i] = 0;   /* an empty store: USB */
         ts.digital_mode = DigitalMode_None; ts.digi_lsb = 1; Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 0);
-        ts.digital_mode = DigitalMode_FreeDV; ts.digi_lsb = 1; Pmr171ModeKey_SbLoad(); CHECK(ts.digi_lsb == 0);
         CHECK(sb_mem[UK_MD_DIGI] == 0 && sb_mem[UK_MD_FDV] == 0);
         /* still none: CW, AM, FM, APRS keep no pick */
         const unsigned none[] = { UK_MD_CW, UK_MD_AM, UK_MD_FM, UK_MD_APRS };
@@ -243,7 +268,7 @@ int main(void)
         /* sb-rtty (the owner, 22 Dec 2026, Q100): RTTY LSB on the HF bands, USB above (and under 1.8 MHz) */
         CHECK(uk_sb_rec(UK_MD_RTTY, 1799999u) == 0 && uk_sb_rec(UK_MD_RTTY, 1800000u) == 1 && uk_sb_rec(UK_MD_RTTY, 5357000u) == 1);
         CHECK(uk_sb_rec(UK_MD_RTTY, 14080000u) == 1 && uk_sb_rec(UK_MD_RTTY, 29999999u) == 1 && uk_sb_rec(UK_MD_RTTY, 30000000u) == 0);
-        const unsigned data[] = { UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_FDV, UK_MD_WSPR, UK_MD_DIGI, UK_MD_FT4,
+        const unsigned data[] = { UK_MD_PSK, UK_MD_FT8, UK_MD_JS8, UK_MD_WSPR, UK_MD_DIGI, UK_MD_FT4,
                                   UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC, UK_MD_HELL, UK_MD_WEFAX };
         const uint32_t any[] = { 0u, 1840000u, 3573000u, 5357000u, 7074000u, 14074000u, 144174000u, 0xFFFFFFFFu };
         for (unsigned i = 0; i < sizeof data / sizeof data[0]; i++)
@@ -276,7 +301,7 @@ int main(void)
      * A side the table doesn't give with no pick saved (an older image's start) moves to the table's. Voice SSB: as before. */
     {
         static const unsigned am[] = { UK_MD_FT8, UK_MD_FT4, UK_MD_JS8, UK_MD_WSPR, UK_MD_OLIVIA, UK_MD_NAVTEX, UK_MD_DSC,
-                                       UK_MD_HELL, UK_MD_SSTV, UK_MD_WEFAX, UK_MD_RTTY, UK_MD_PSK, UK_MD_DIGI, UK_MD_FDV };
+                                       UK_MD_HELL, UK_MD_SSTV, UK_MD_WEFAX, UK_MD_RTTY, UK_MD_PSK, UK_MD_DIGI };
         static const uint32_t at[] = { 3600000u, 3845000u, 7100000u, 14100000u, 21100000u };
         for (unsigned k = 0; k < sizeof am / sizeof am[0]; k++)
             for (unsigned j = 0; j < sizeof at / sizeof at[0]; j++)
@@ -294,8 +319,7 @@ int main(void)
                     if (uk_sb_kind(m) == UK_SB_DIGI)
                     {
                         ts.dmod_mode = DEMOD_DIGI; ts.digi_lsb = (uint8_t)side;
-                        ts.digital_mode = m == UK_MD_RTTY ? DigitalMode_RTTY : m == UK_MD_PSK ? DigitalMode_BPSK
-                                        : m == UK_MD_FDV ? DigitalMode_FreeDV : DigitalMode_None;
+                        ts.digital_mode = m == UK_MD_RTTY ? DigitalMode_RTTY : m == UK_MD_PSK ? DigitalMode_BPSK : DigitalMode_None;
                     }
                     else
                     {

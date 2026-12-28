@@ -421,7 +421,6 @@ typedef struct SMeter
 //
 #define	AM_GAIN_COMP		1.133				// This compensates for slight differences in gain processing in the AM algorithm (empirically derived)
 //
-#define FREEDV_GAIN_COMP   (20*SSB_GAIN_COMP)
 
 // The following are calibration constants for AM (transmitter) modulation, carefully adjusted for proper D/A scaling to set
 // maximum possible 95-100% AM modulation depth.

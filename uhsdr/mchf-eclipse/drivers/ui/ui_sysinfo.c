@@ -54,7 +54,6 @@
 #include "pmr171_hop_glue.h"
 #include "uiapps.h"
 #include "pmr171_uiapps_glue.h"
-#include "pmr171_fdv.h"
 #include "pmr171_dec_glue.h"
 #include "pmr171_gps_glue.h"
 #include "vox.h"

@@ -115,7 +115,7 @@ COLD static void *take(struct taker *t, int bytes)
 COLD struct fxd *fxd_open(struct arena *a, uint8_t owner, const struct fxd_cfg *c)
 {
     struct taker t = { a, owner, false };
-    /* the ring, read in order, goes where the cache is not (the arena's first 96 KB, pmr171_fdv700.c); the filters and the
+    /* the ring, read in order, goes where the cache is not (the arena's first 96 KB); the filters and the
      * tone tables in struct fxd, the FFT and the rest after it */
     const int blocks = c->ft4 ? 480 : 488;
     int8_t *const ring = take(&t, blocks * FXD_BLOCK * 2);

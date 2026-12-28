@@ -243,18 +243,18 @@ static void whole(int n)
 enum { P_MAIN, P_BANDS, P_MODES, P_PANEL, P_RF, P_FREQ, P_GRID, P_SET, P_TEXT, P_BEACON, P_PASS, P_ACALL, P_VSWR, P_KEYER, P_VOX, P_APRS, P_UPDATE, P_CHANS, P_ASK, P_NOTICE, P_N };
 static const char *const page_name[P_N] = { "main", "bands", "modes", "PA panel", "RF panel", "typed frequency", "apps grid", "Settings", "a text field", "the beacon's row",
                                             "the passphrase", "A-CALL", "VSWR", "the voice keyer", "VOX's row", "the APRS beacon's row", "the update question", "the channels list", "a link's question", "the update's notice" };
-enum { K_USB, K_CW, K_CWSTRAIGHT, K_RTTY, K_PSK, K_FT8, K_AM, K_FM, K_FREEDV, K_JS8, K_N };
-static const char *const mode_name[K_N] = { "USB", "CW", "CW straight", "RTTY", "PSK", "FT8", "AM", "FM", "FreeDV", "JS8" };
+enum { K_USB, K_CW, K_CWSTRAIGHT, K_RTTY, K_PSK, K_FT8, K_AM, K_FM, K_JS8, K_N };
+static const char *const mode_name[K_N] = { "USB", "CW", "CW straight", "RTTY", "PSK", "FT8", "AM", "FM", "JS8" };
 enum { C_RX, C_MIC, C_TAB, C_FT8, C_TUNE, C_TUNER, C_N };
 static const char *const ctx_name[C_N] = { "receive", "the mic", "TAB's over", "FT8's send", "TUNE", "a tune" };
 
 static void mode_set(int k)
 {
-    static const uint8_t d[K_N] = { DEMOD_USB, DEMOD_CW, DEMOD_CW, DEMOD_DIGI, DEMOD_DIGI, DEMOD_USB, DEMOD_AM, DEMOD_FM, DEMOD_DIGI, DEMOD_USB };
+    static const uint8_t d[K_N] = { DEMOD_USB, DEMOD_CW, DEMOD_CW, DEMOD_DIGI, DEMOD_DIGI, DEMOD_USB, DEMOD_AM, DEMOD_FM, DEMOD_USB };
     const uint32_t hz = k == K_FM ? 29600000u : k == K_FT8 || k == K_JS8 ? 14074000u : k == K_CW || k == K_CWSTRAIGHT ? 7030000u : 14236000u;
     const BandInfo *band = RadioManagement_GetBand(hz);
     const vfo_name_t v = get_active_vfo();
-    ts.digital_mode = k == K_RTTY ? DigitalMode_RTTY : k == K_PSK ? DigitalMode_BPSK : k == K_FREEDV ? DigitalMode_FreeDV : DigitalMode_None;
+    ts.digital_mode = k == K_RTTY ? DigitalMode_RTTY : k == K_PSK ? DigitalMode_BPSK : DigitalMode_None;
     ts.cw_keyer_mode = k == K_CWSTRAIGHT ? CW_KEYER_MODE_STRAIGHT : CW_KEYER_MODE_IAM_B;
     pmr171_ft8_mode = k == K_FT8 ? 1u : k == K_JS8 ? 3u : 0u;
     vfo[v].band[band->band_mode].dial_value = hz;
@@ -263,7 +263,7 @@ static void mode_set(int k)
     ts.dmod_mode = d[k];
     ts.tx_disable &= (uint8_t)~TX_DISABLE_ALWAYS;   /* TX lock off: a refusal must not hide a request */
     whole(40);
-    ts.digital_mode = k == K_RTTY ? DigitalMode_RTTY : k == K_PSK ? DigitalMode_BPSK : k == K_FREEDV ? DigitalMode_FreeDV : DigitalMode_None;   /* the band's own came with it */
+    ts.digital_mode = k == K_RTTY ? DigitalMode_RTTY : k == K_PSK ? DigitalMode_BPSK : DigitalMode_None;   /* the band's own came with it */
     whole(10);
     if (is_demod_rtty() != (k == K_RTTY) || is_demod_psk() != (k == K_PSK) || (ts.dmod_mode == DEMOD_CW) != (k == K_CW || k == K_CWSTRAIGHT)) {
         printf("usbkbd: mode %s did not take (%d, %d): stopped here\n", mode_name[k], (int)ts.dmod_mode, (int)ts.digital_mode);

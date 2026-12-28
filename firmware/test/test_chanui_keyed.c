@@ -42,7 +42,7 @@ static struct { uint8_t txrx_mode, ptt_req, dmod_mode, menu_mode, power_level, t
                 uint32_t fm_subaudible_tone_gen_select, fm_subaudible_tone_det_select; uint16_t filter_path; uint32_t vfo_mem_mode, tune_freq_req; int32_t iq_freq_mode;
                 uint16_t filter_path_mem[FILTER_MODE_MAX][FILTER_PATH_MEM_MAX];
                 float tx_power_factor; const BandInfo *band; } ts = { .band = &band0, .cat_band_index = 255 };
-static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count */
 static struct { uint32_t tune_new, tune_old, tuning_step; } df;
 static struct { struct { bool squelched; } fm_conf; } ads;
 static struct { uint32_t s_count; } sm;

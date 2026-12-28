@@ -116,7 +116,7 @@ static bool RadioManagement_SetPowerLevel(const BandInfo *b, uint8_t lvl) { (voi
 #include RMTUNE
 
 /* the requests and the main loop's pass */
-static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count */
 static bool tx_refused, kbd_tx;
 static volatile bool line_tx;
 static volatile uint8_t tx_by;

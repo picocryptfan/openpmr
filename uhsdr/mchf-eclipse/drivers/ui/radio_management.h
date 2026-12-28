@@ -309,9 +309,7 @@ typedef enum {
 typedef enum
 {
     DigitalMode_None = 0,
-#ifdef USE_FREEDV
-    DigitalMode_FreeDV,
-#endif
+    DigitalMode_Gone1,     // was FreeDV (freedv-out): the number is stored in radios (EEPROM_DIGI_MODE_CONF, the band memories), so it stays taken and is never set
     DigitalMode_RTTY,
     DigitalMode_BPSK,
     DigitalMode_Num_Modes
@@ -428,10 +426,9 @@ void RadioManagement_SimSetKeyUpBy(uint8_t by); // panelsim only: a scene's key-
 void RadioManagement_Request_TxOff(void);
 #ifdef PMR171_BOARD
 void RadioManagement_Released(uint8_t by);     // right after a TX-off request: a plain release, by 0 the radio's own PTT, else 1 + enum cat_iface
-bool RadioManagement_TailOn(void);             // the PTT is let go, and TX is up for FreeDV's last words
 void RadioManagement_TailLinkGone(uint8_t by); // that link went
-bool RadioManagement_LettingGo(void);          // as TailOn, or the release is asked for and not yet taken
-void RadioManagement_TailStop(void);           // a stop: no last words; nothing while the PTT is held or in receive
+bool RadioManagement_LettingGo(void);          // the PTT is let go and TX is still up: the release is asked for and not yet taken
+void RadioManagement_TailStop(void);           // a stop, not a release; nothing while the PTT is held or in receive
 void RadioManagement_Request_TxOffCmd(void); // CAT's or the app's TX-off: as above, and VOX is locked until it is turned off
 #endif
 

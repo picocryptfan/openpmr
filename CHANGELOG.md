@@ -15,6 +15,7 @@
 
 ### Digital modes
 
+- FreeDV is out of the radio: its 1600 and 700D modes, its screen, its panel and its three settings rows. A radio left in FreeDV starts in plain LSB or USB, the side it had, and setting "Mode" to FreeDV's old number is refused. The other modes keep their numbers. To use FreeDV, run it on a computer with the radio's USB audio. The app no longer offers it on such a radio, and still does on an older one. Tested on a computer. <!-- TX -->
 - RTTY no longer fills the screen with junk when there is no RTTY on the frequency. Carriers, FT8, Morse and crashes used to print up to 136 characters a minute; now text shows only when the tones change the way an RTTY station's do. The first letters of a call still show, and so does an over of a single letter. Tested on a computer, on made-up signals and on recordings from the radio.
 - JS8 hears Normal, Fast, Turbo and Slow at once. Each line on the radio's JS8 screen starts with its speed's letter: N, F, T or S. Sending stays on the speed you picked, and automatic replies go only to calls heard on that speed. When you answer a station heard on another speed, the screen says so. To hear one speed alone, turn off the new setting, All JS8 speeds. Tried on a radio for 10 minutes on an empty band, receive only: every slot of all four speeds was read. <!-- TX -->
 - Changing the frequency while the radio hears all JS8 speeds clears the JS8 list and drops the slots not read yet, so nothing from the old frequency shows on the new one. Tested on a computer.

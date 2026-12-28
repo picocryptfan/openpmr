@@ -68,7 +68,7 @@ static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t m) { (void)hz; (vo
 static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }
 static void Pmr171Ptt_Press(void) { sends_stopped++; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
-static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_fdvtail's */
+static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_pttend's */
 static uint8_t limit_4bits(float v) { return v > 15.0f ? 15 : (uint8_t)v; }
 static bool is_splitmode(void) { return false; }
 static bool is_demod_psk(void) { return false; }

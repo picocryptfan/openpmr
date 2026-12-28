@@ -26,7 +26,7 @@ test('each kind of row gets its control', async () => {
     const c = st.controlOf(i);
     if (i.kind === 1 && st.inTable(i)) {
       assert.equal(c.kind, 'select', i.label);
-      assert.deepEqual(c.options.map(o => o.text), i.desc.choices);
+      assert.deepEqual(c.options.map(o => o.text), i.desc.choices.filter(n => n !== '-'));   // freedv-out: a kept number isn't offered
       assert.equal(c.options[0].value, i.value.min);
       assert.ok(c.options.some(o => o.value === i.value.value), 'the radio\'s value is a choice: ' + i.label);
     } else if (i.kind === 2) assert.equal(c.kind, 'number', i.label);

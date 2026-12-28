@@ -45,7 +45,7 @@ int Pmr171TxSwitch_VuModeSpanRefused(uint32_t lo, uint32_t hi, uint8_t m) { (voi
 static bool is_demod_psk(void) { return false; }
 static bool is_demod_rtty(void) { return false; }
 static bool CatDriver_PTTKeyPressed(void) { return rts; }
-static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_fdvtail's */
+static const struct { bool dtr; } cdcvcp_ctrllines = { true };   /* the port stays open: a closed one is test_pttend's */
 static bool mic;
 bool Board_PttDahLinePressed(void) { return mic; }
 bool RadioManagement_IsTxDisabled(void) { return tx_lock; }

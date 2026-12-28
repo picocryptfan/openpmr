@@ -10,7 +10,7 @@
 
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_LSB, DEMOD_CW, DEMOD_AM, DEMOD_FM, DEMOD_DIGI };
-enum { DigitalMode_None, DigitalMode_FreeDV, DigitalMode_RTTY, DigitalMode_BPSK };
+enum { DigitalMode_None, DigitalMode_Gone1, DigitalMode_RTTY, DigitalMode_BPSK };
 static volatile uint8_t pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 static struct { uint8_t tx_audio_source, dmod_mode, digital_mode, tx_gain[5]; bool dvmode, tune; int iq_freq_mode; uint32_t tx_mic_gain_mult, txrx_switch_audio_muting_timing; } ts;
 static int fails, checks;
@@ -66,14 +66,14 @@ int main(void)
 {
     static const struct { const char *name; uint8_t mode, codec; bool mic; } m[] = {
         { "USB", DEMOD_USB, 0, true }, { "LSB", DEMOD_LSB, 0, true }, { "AM", DEMOD_AM, 0, true }, { "FM", DEMOD_FM, 0, true },
-        { "FreeDV", DEMOD_DIGI, DigitalMode_FreeDV, true }, { "RTTY", DEMOD_DIGI, DigitalMode_RTTY, false },
+        { "FreeDV", DEMOD_DIGI, DigitalMode_Gone1, true }, { "RTTY", DEMOD_DIGI, DigitalMode_RTTY, false },
         { "PSK31", DEMOD_DIGI, DigitalMode_BPSK, false }, { "DIGI", DEMOD_DIGI, 0, false }, { "USB after DIGI", DEMOD_USB, 0, true } };
     for (int g = 0; g < 2; g++) for (unsigned i = 0; i < sizeof m / sizeof *m; i++) {
         ts.dmod_mode = m[i].mode; ts.digital_mode = m[i].codec; ts.dvmode = m[i].codec != 0;
         const uint8_t want[5] = { g ? 80 : 15, 11, 12, 13, 14 };
         memcpy(ts.tx_gain, want, sizeof want);
         const struct state mic = key_up(TX_AUDIO_MIC), left = key_up(TX_AUDIO_LINEIN_L), right = key_up(TX_AUDIO_LINEIN_R), usb = key_up(TX_AUDIO_DIG), iq = key_up(TX_AUDIO_DIGIQ);
-        const bool plain = m[i].mode == DEMOD_DIGI && !m[i].codec, own = m[i].codec > DigitalMode_FreeDV;
+        const bool plain = m[i].mode == DEMOD_DIGI && !m[i].codec, own = m[i].codec > DigitalMode_Gone1;
         CHECK(mic.mic_open == m[i].mic && mic.mic_power == m[i].mic, "%s on mic: open %d, bias %d", m[i].name, mic.mic_open, mic.mic_power);
         CHECK(!m[i].mic || (mic.waited == 10 && mic.gain == 15   /* 80: (80 - 35) / 3 */ && !(mic.path & W8731_ANLG_AU_PATH_CNTR_MICBBOOST) == !g), "%s on mic: gain %u, path %x, waited %u", m[i].name, mic.gain, mic.path, mic.waited);
         CHECK(plain ? !memcmp(&mic, &usb, sizeof mic) : mic.input_mute == 60 && mic.dac_mute == 60, "%s on mic: %s", m[i].name, plain ? "not as on USB audio" : "its mute times changed");

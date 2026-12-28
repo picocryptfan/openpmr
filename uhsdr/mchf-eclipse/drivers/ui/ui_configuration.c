@@ -69,9 +69,6 @@ extern uint8_t pmr171_mv_disp;   /* pmr171_mainview_glue.c: the main view's layo
 #include "pmr171_vox_glue.h"
 #include "pmr171_ft8_glue.h"
 #include "pmr171_olivia_glue.h"
-#ifdef USE_FREEDV
-#include "freedv_uhsdr.h"
-#endif
 #include "pmr171_aprs_glue.h"
 #if defined(PMR171_BOARD) && defined(PMR171_CAT)
 #include "pmr171_crypt_glue.h"
@@ -431,9 +428,6 @@ const ConfigEntryDescriptor ConfigEntryInfo[] =
     { ConfigEntry_UInt8, EEPROM_PMR171_SCAN_TIME, &pmr171_scan_time, 5, 1, 30},
     { ConfigEntry_UInt16, EEPROM_PMR171_SCAN_PRIO, &pmr171_scan_prio, 0, 0, 1000},
     { ConfigEntry_UInt8, EEPROM_PMR171_SCREEN_LAYOUT, &pmr171_mv_disp, 1, 0, 4}   /* 2/5 by default (layouts-3) */,
-#ifdef USE_FREEDV
-    { ConfigEntry_UInt8, EEPROM_PMR171_FDV_SQL, &freedv_conf.squelch_snr_thresh, FDV_SQUELCH_OFF, 0, FDV_SQUELCH_MAX},   /* off, as before */
-#endif
     { ConfigEntry_UInt8, EEPROM_PMR171_NR_TYPE, &pmr171_nr_type, 0, 0, 1},   /* the spectral NR, as UHSDR and the stock */
     { ConfigEntry_UInt32_16, EEPROM_PMR171_LMS_GAIN, &leakyLMS.two_mu_int, PMR171_LMS_GAIN_DEFAULT, 1, PMR171_LMS_GAIN_MAX},
     { ConfigEntry_UInt16, EEPROM_PMR171_NB_TC, &pmr171_nb_tc_ms, PMR171_NB_TC_DEFAULT, 0, PMR171_NB_TC_MAX},

@@ -40,6 +40,7 @@ int main(int argc, char **argv)
             if (span > 80 && v > lo + 2 && v < hi - 2 && (v - lo) % (span / 6)) continue;
             char t[128];
             st_text(r, (int32_t)v, t, sizeof t);
+            if (e->kind == ST_LIST && !strcmp(t, "-")) continue;   /* freedv-out: a kept number no radio can store */
             printf("%u\\t%s / %s\\t%ld\\t%s\\n", (unsigned)(e->key >= ST_KEY_NONE ? e->key : 0x4000 + e->key), st_groups[e->group].name, e->label, v, t);
         }
     }

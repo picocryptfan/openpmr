@@ -36,8 +36,6 @@
 #include "txpolicy.h"
 #include "pmr171_txpolicy_glue.h"
 #include "pmr171_txrefuse_glue.h"   /* ft8-stall-3: Pmr171TxRefuse_Keyed */
-#include "pmr171_fdv.h"
-_Static_assert((int)UK_FDV_SUB == (int)PMR171_FDV_SUB && (int)UK_FDV_SQL == (int)PMR171_FDV_SQL && (int)UK_FDV_LVL == (int)PMR171_FDV_LVL, "FreeDV's panel rows");
 #include "rxpanel.h"
 #include "pmr171_nb.h"
 #include "pmr171_chanui_glue.h"
@@ -817,10 +815,6 @@ static void panel_load(void)
         {
             st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
         }
-#ifdef USE_FREEDV
-        else if (r->src == UK_SRC_FDV)
-            st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, Pmr171Fdv_PanelGet(r->ctl), 0);
-#endif
     }
 }
 
@@ -873,10 +867,6 @@ static bool panel_set(unsigned i)
         }
         st.val[st.panel][i] = (int16_t)uk_row_step(&st, st.panel, i, set_get(r->ctl), 0);
     }
-#ifdef USE_FREEDV
-    else if (r->src == UK_SRC_FDV)
-        Pmr171Fdv_PanelSet(r->ctl, st.val[st.panel][i]);
-#endif
     else if (r->src == UK_SRC_MENU)
     {
         Pmr171Menu_ModeSet(r->ctl, st.val[st.panel][i]);

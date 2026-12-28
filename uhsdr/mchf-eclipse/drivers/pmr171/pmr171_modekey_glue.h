@@ -7,11 +7,11 @@
 #define PMR171_MODEKEY_GLUE_H
 #include <stdint.h>
 #define PMR171_MODE_KEYS_DEF 0xFFFu   /* uikeys.h UK_MODE_KEYS_DEF: every mode */
-#define PMR171_MODE_KEYS_ALL 0xFFFu   /* DIGI bit 11, WSPR bit 10, FreeDV bit 9; RTTY to JS8 keep bits 5 to 8 */
+#define PMR171_MODE_KEYS_ALL 0xFFFu   /* DIGI bit 11, WSPR bit 10, bit 9 was FreeDV; RTTY to JS8 keep bits 5 to 8 */
 void Pmr171ModeKey_CwStart(void);   /* ts.cw_lsb cleared: CW's one side, the upper (sideband-free round 5) */
 int Pmr171ModeKey_CwLsb(void);       /* CW's side after a band change: the user's last pick, USB until one */
 void Pmr171ModeKey_SbLoad(void);      /* sb-poweroff: each mode's sideband pick back after the settings load */
-void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: the codec's own pick (RTTY, PSK, plain DIGI, FreeDV), as ts.digital_mode (#72, sb-digi) */
+void Pmr171ModeKey_DigiStart(void);   /* ts.digi_lsb: the codec's own pick (RTTY, PSK, plain DIGI), as ts.digital_mode (#72, sb-digi) */
 uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);   /* sideband-auto: a band change's demod, FT8 and the like on their side */
 uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);   /* ssb-band-side: BandDemod into another band, voice SSB on its side */
 uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side: SideAt, voice SSB on the band's side */

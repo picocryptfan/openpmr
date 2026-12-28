@@ -14,7 +14,7 @@
 #include <stdio.h>
 #include <string.h>
 #ifndef PMR171_RX_ONLY
-static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_fdvtail.c */
+static void Pmr171WsprTx_Stop(void) { }   /* its own tests: test_pttstop_glue.c, test_pttend.c */
 #endif
 volatile unsigned char pmr171_own_src;   /* own-source: uhsdr_board.h, RadioManagement_SwitchTxRx sets it */
 #include TX_SOURCE_H                /* uhsdr_board.h: TX_SOURCE_NOW */
@@ -77,7 +77,7 @@ void RadioManagement_Request_TxOnVox(void) { in_vox = 1; RadioManagement_Request
 static void tx(void) { ts.txrx_mode = TRX_MODE_TX; Pmr171Fault_KeyedMark(1); }
 static void rx(void) { ts.txrx_mode = TRX_MODE_RX; Pmr171Fault_KeyedMark(0); }
 void RadioManagement_Request_TxOff(void) { offs++; ts.ptt_req = false; rx(); }
-/* freedv-tail: only the PC's quiet is a release; what ends VOX's TX otherwise locks VOX or turned it off */
+/* only the PC's quiet is a release; what ends VOX's TX otherwise locks VOX or turned it off */
 static int released;
 void RadioManagement_Released(uint8_t by)
 {
@@ -85,7 +85,7 @@ void RadioManagement_Released(uint8_t by)
     CHECK(by == 1 && pmr171_vox_en && pmr171_vox_threshold && vox_locked(&vox) == VOX_OPEN, "a stop is called a release");
 }
 bool RadioManagement_TailOn(void) { return false; }
-void RadioManagement_TailStop(void) {}   /* test_fdvtail */
+void RadioManagement_TailStop(void) {}   /* test_pttend */
 const BandInfo *RadioManagement_GetBand(uint32_t hz) { (void)hz; return NULL; }
 bool RadioManagement_IsGenericBand(const BandInfo *b) { (void)b; return true; }
 
@@ -349,13 +349,13 @@ static void t_review2(void)
         { TX_AUDIO_DIG, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_LSB, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_AM, 0, false, 1 },
         { TX_AUDIO_DIG, DEMOD_FM, 0, false, 1 }, { TX_AUDIO_DIG, DEMOD_CW, 0, false, 0 },
         { TX_AUDIO_DIG, DEMOD_DIGI, 0, false, 1 },   /* plain DIGI: FT8 and the like from the PC */
-        { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_FreeDV, true, 1 }, { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_RTTY, true, 0 },
+        { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_Gone1, true, 0 }, { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_RTTY, true, 0 },
         { TX_AUDIO_DIG, DEMOD_DIGI, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIG, DEMOD_USB, DigitalMode_BPSK, false, 1 },   /* PSK picked, then USB */
         { TX_AUDIO_DIGIQ, DEMOD_USB, 0, false, 1 }, { TX_AUDIO_DIGIQ, DEMOD_CW, 0, false, 0 },
         { TX_AUDIO_DIGIQ, DEMOD_DIGI, DigitalMode_BPSK, true, 0 }, { TX_AUDIO_DIGIQ, DEMOD_DIGI, DigitalMode_RTTY, true, 1 },
         { TX_AUDIO_MIC, DEMOD_USB, 0, false, 0 }, { TX_AUDIO_LINEIN_L, DEMOD_USB, 0, false, 0 },
         { TX_AUDIO_MIC, DEMOD_DIGI, 0, false, 1 },   /* digi-usb: the computer's sound stands in for the mic, in plain DIGI only */
-        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_FreeDV, true, 0 }, { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_RTTY, true, 0 },
+        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_Gone1, true, 0 }, { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_RTTY, true, 0 },
         { TX_AUDIO_LINEIN_L, DEMOD_DIGI, 0, false, 0 }, { TX_AUDIO_LINEIN_R, DEMOD_DIGI, 0, false, 0 } };
     for (unsigned i = 0; i < sizeof md / sizeof md[0]; i++) {
         ts.tx_audio_source = md[i].src; ts.dmod_mode = md[i].dmod; ts.digital_mode = md[i].dig; ts.dvmode = md[i].dv;
@@ -373,7 +373,7 @@ static void t_digi(void)
     static const struct { uint8_t src, dmod, dig; bool dv, taken; } md[] = {
         { TX_AUDIO_MIC, DEMOD_DIGI, 0, false, true }, { TX_AUDIO_DIG, DEMOD_DIGI, 0, false, true }, { TX_AUDIO_DIGIQ, DEMOD_DIGI, 0, false, true },
         { TX_AUDIO_LINEIN_L, DEMOD_DIGI, 0, false, false }, { TX_AUDIO_LINEIN_R, DEMOD_DIGI, 0, false, false },
-        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_FreeDV, true, false }, { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_RTTY, true, false },
+        { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_Gone1, true, false }, { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_RTTY, true, false },
         { TX_AUDIO_MIC, DEMOD_DIGI, DigitalMode_BPSK, true, false }, { TX_AUDIO_MIC, DEMOD_USB, 0, false, false },
         { TX_AUDIO_MIC, DEMOD_FM, 0, false, false }, { TX_AUDIO_MIC, DEMOD_CW, 0, false, false } };
     pmr171_vox_en = 0;

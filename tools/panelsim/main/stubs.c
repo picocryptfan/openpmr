@@ -25,7 +25,6 @@ static const unsigned char sim_zero[4096] __attribute__((aligned(8)));
 #include "config_storage.h"
 #include "cw_decoder.h"
 #include "cw_gen.h"
-#include "freedv_uhsdr.h"
 #include "osc_interface.h"
 #include "osc_si5351a.h"
 #include "pmr171_osc_glue.h"
@@ -53,8 +52,6 @@ AudioDriverState ads;
 agc_wdsp_params_t agc_wdsp_conf;
 cw_config_t cw_decoder_config;
 EventProfile_t eventProfile;
-freedv_conf_t freedv_conf;
-freedv_mode_desc_t freedv_modes[64];
 ADC_HandleTypeDef hadc1;
 ADC_HandleTypeDef hadc2;
 ADC_HandleTypeDef hadc3;
@@ -172,10 +169,6 @@ int32_t DigiModes_TxBufferPutChar(uint8_t c, digi_buff_consumer_t source) { int3
 bool DigiModes_TxBufferRemove(uint8_t* c_ptr, digi_buff_consumer_t consumer) { bool r; memset(&r, 0, sizeof r); return r; }
 void DigiModes_TxBufferReset(void) { }
 void _Error_Handler(char *, int) { }
-void FreeDv_DisplayClear(void) { }
-void FreeDv_DisplayPrepare(void) { }
-void FreeDv_DisplayUpdate(void) { }
-void FreeDv_HandleFreeDv(void) { }
 const char* Keypad_GetLabelOfButton(uint32_t id_button) { return (const char*)sim_zero; }
 bool Keypad_IsAnyKeyPressed(void) { bool r; memset(&r, 0, sizeof r); return r; }
 bool Keypad_IsKeyPressed(uint32_t key_num) { bool r; memset(&r, 0, sizeof r); return r; }
@@ -548,15 +541,6 @@ int32_t Pmr171Menu_ModeGet(unsigned ctl) { (void)ctl; return 0; }
 void Pmr171Menu_ModeSet(unsigned ctl, int32_t v) { (void)ctl; (void)v; }
 void Pmr171Menu_ModeText(unsigned ctl, char *buf, unsigned n) { (void)ctl; if (n > 1) { buf[0] = '-'; buf[1] = 0; } else if (n) buf[0] = 0; }
 
-/* FreeDV's state (pmr171_fdv.h; the fork's freedv_uhsdr.c on the radio): the FreeDV scenes */
-#include "pmr171_fdv.h"
-int sim_fdv;   /* 0 in sync, 1 no sync, 2 sending (sim_main.c) */
-void Pmr171Fdv_Get(pmr171_fdv_t* f) { f->sync = sim_fdv != 1; f->tx = sim_fdv == 2; f->sub = 1; f->snr = 6; f->ber_x100 = 2; }
-/* freedv-tail: the modem is closed here, as on the radio at rest (pmr171_fdv700.c), so a release ends TX at once;
- * the frame is 1600's, freedv_conf.mode's 0 */
-int Pmr171Fdv_Ready(void) { return 0; }
-int32_t FreeDV_Audio_Get_FrameLen(void) { return 320; }
-volatile uint8_t fdv_tail;   /* tx_processor.c's, not built here: no over ending */
 /* am-bench: pmr171_amlin_glue.c, not built here: AM's map is the TX audio's, and no screen shows it */
 #include "pmr171_amlin_glue.h"
 void Pmr171AmLin_Power(void) { }
@@ -572,10 +556,6 @@ int sim_n_hop, sim_n_keys, sim_hop_refuse;
 void Pmr171Hop_Changed(void) { sim_n_hop++; if (sim_hop_refuse) pmr171_hop_on = 0; }
 const char *Pmr171Hop_Note(void) { return sim_hop_refuse ? "No key in the slot" : NULL; }
 void Pmr171Crypt_KeysChanged(void) { sim_n_keys++; }
-int sim_n_fdv;   /* settings-move-8: the panel's setter, counted (sim_main.c's set check) */
-static int32_t sim_fdv_v[3] = { 1, 1, -2 };   /* submode, squelch on, level: as before */
-int32_t Pmr171Fdv_PanelGet(unsigned ctl) { return ctl < 3u ? sim_fdv_v[ctl] : 0; }
-void Pmr171Fdv_PanelSet(unsigned ctl, int32_t v) { if (ctl < 3u) sim_fdv_v[ctl] = v; sim_n_fdv++; }
 
 /* the FT8 station (pmr171_ft8_glue.c on the radio): the table's text row */
 #include <stdio.h>

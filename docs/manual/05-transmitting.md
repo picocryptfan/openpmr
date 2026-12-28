@@ -101,7 +101,7 @@ On some bands there is a range of power where the radio also sends a signal at h
 | 12 m | about 0.3 to 2 W | about 0.3 W |
 | 10 m, 29.0 to 29.7 MHz | about 5 to 14 W (up to 15 W on 13.8 V) | about 3 to 5 W; set 20 W for more |
 
-This is only for the PMR-171 with board variant 2 on power range 1 (the stock's 5 W choice), the one measured. It does not cover SSB, AM, PSK31, FreeDV, a computer's sound in USB or LSB, the SWR sweep or the radio's own tuner. Voice peaks pass through these ranges, so a 13.8 V supply is what helps there. The power meter can't read an SWR at such low power, so the tuner and the sweep keep their own steps. Weaker signals at very low power on 10 and 15 m (steps 5 and 6) are not covered: use step 7 or more. <!-- TX -->
+This is only for the PMR-171 with board variant 2 on power range 1 (the stock's 5 W choice), the one measured. It does not cover SSB, AM, PSK31, a computer's sound in USB or LSB, the SWR sweep or the radio's own tuner. Voice peaks pass through these ranges, so a 13.8 V supply is what helps there. The power meter can't read an SWR at such low power, so the tuner and the sweep keep their own steps. Weaker signals at very low power on 10 and 15 m (steps 5 and 6) are not covered: use step 7 or more. <!-- TX -->
 
 If you tune an outside tuner with plain TUNE, set step 11 or more on 17 m and step 10 or more on 12 m first (13 and 12 in FM), since the steps under those give only about 0.3 W. <!-- TX -->
 

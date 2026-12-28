@@ -1,13 +1,11 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * test_voicelim: voice peaks held to tx_voice_ceiling without splatter (docs/reports/voice-limiter.md). The fork's whole
- * tx_processor.c as test_digsend builds it, with its stubs and its spectrum, and here with FreeDV 700D's own codec too.
+ * tx_processor.c as test_digsend builds it, with its stubs and its spectrum.
  * Speech is made here: noise through two resonators (test_txpeak's), and a low and a high voice of harmonics.
  *   test_voicelim        the tests
  *   test_voicelim -v     and the table
  *   test_voicelim -r     only the limiter alone and the key-ups */
 #define main digsend_main
-enum { FDV_TAIL_OFF, FDV_TAIL_CODE, FDV_TAIL_SEND, FDV_TAIL_SENT };   /* freedv_uhsdr.h (freedv-tail) */
-#define FDV_TAIL_REST 8
 #include <stddef.h>
 #include <string.h>
 /* what a key-up clears, and how often (once()) */
@@ -26,8 +24,6 @@ static void *wipe(void *p, int v, size_t n)
 #undef main
 #include "txcarrier.h"
 #include "txswitch.h"
-#include "freedv_api.h"
-#include "pmr171_fdv_cb.h"
 #undef I                          /* complex.h's, by way of the codec */
 
 #define CEIL TX_CEILING_VOICE
@@ -220,8 +216,8 @@ static void unit(void)
     uint32_t r = 7;
     double top = 0;
     for (int k = 0; k < UN; k++) for (int h = 0; h < 2; h++) { r = r * 1664525u + 1013904223u; ui[h][k] = k < UN - 1000 ? (float)(int32_t)r / 65536.0f / 4 : 10; }
-    alone(0.3f, FREEDV_GAIN_COMP);
-    for (int k = 0; k < UN; k++) top = fmax(top, hypot(uo[0][k], uo[1][k]) * FREEDV_GAIN_COMP / 32768);
+    alone(0.3f, 20 * SSB_GAIN_COMP);
+    for (int k = 0; k < UN; k++) top = fmax(top, hypot(uo[0][k], uo[1][k]) * 20 * SSB_GAIN_COMP / 32768);
     CHECK(top < 0.3 * 1.000001 && top > 0.29, "noise held at %.6f, not 0.3", top);
     CHECK(same(UN - 1000 + 2 * LATE, UN), "the gain isn't 1 again after noise");
 
@@ -294,22 +290,13 @@ static void ptt(void)
     CHECK(blocks(0, 20, false) == 0, "the voice from before TUNE after it");
 }
 
-static void fdv_filters(void)
-{
-    static float32_t st[2][FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS + IQ_BLOCK_SIZE];
-    arm_fir_init_f32(&Fir_TxFreeDV_Interpolate_I, FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS, fdv_taps, st[0], IQ_BLOCK_SIZE);
-    arm_fir_init_f32(&Fir_TxFreeDV_Interpolate_Q, FIR_TX_FREEDV_INTERPOLATE_NUM_TAPS, fdv_taps, st[1], IQ_BLOCK_SIZE);
-}
-
 /* --- a key-up after a release in mid-sound: in every mode and from every source it goes out as after an over of silence,
  * to the bit; the filters are not set up again in between, as on the radio --- */
 #define MUTE 15                    /* blocks: the key-up's 10 ms */
 #define HUSH 90                    /* then 60 ms of silence, */
 #define SOFT 60                    /* and 40 ms of a quiet tone */
-#define FREEDV 7                   /* after modes[]'s seven */
 static struct { float i, q, a; } went[2][HUSH + SOFT][IQ_BLOCK_SIZE];
-static void feed_fdv(double amp) { while (fdv_n - fdv_at < 2700) { const double p = 2 * M_PI * 1000 * fdv_n / 8000; fdv_q[fdv_n++ % FDV_Q] = (fdv_iq_rb_item_t){ (int16_t)(amp * 16000 * cos(p)), (int16_t)(amp * 16000 * sin(p)) }; } }
-static void say(bool fdv, double amp, int n, bool mute, int to, int at)
+static void say(double amp, int n, bool mute, int to, int at)
 {
     AudioSample_t mic[AUDIO_BLOCK_SIZE], side[AUDIO_BLOCK_SIZE];
     IqSample_t dst[IQ_BLOCK_SIZE];
@@ -320,7 +307,6 @@ static void say(bool fdv, double amp, int n, bool mute, int to, int at)
             mic[j].l = mic[j].r = (int32_t)(v / 12.5 * 2147483000.0);
             for (int c = 0; c < 2; c++) audio_out_put_buffer((int16_t)(v * 32000));
         }
-        if (fdv) feed_fdv(amp);
         TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, mute);
         if (ts.tx_audio_source != TX_AUDIO_DIG && ts.tx_audio_source != TX_AUDIO_DIGIQ) out_buffer_tail = (uint16_t)((out_buffer_tail + 64) % USB_AUDIO_OUT_BUF_SIZE);
         for (int j = 0; j < IQ_BLOCK_SIZE && at >= 0; j++) {
@@ -335,34 +321,27 @@ static void rest(void)
     static const struct { int16_t uhsdr; uint8_t ours; int8_t eq; } comp_eq[] = { { -1, 0, 0 }, { 2, 0, 0 }, { 12, 0, 6 }, { 0, 10, 12 } };
     static const struct { uint8_t from; const char *what; } from[] = { { TX_AUDIO_MIC, "mic" }, { TX_AUDIO_DIG, "USB sound" }, { TX_AUDIO_DIGIQ, "USB I/Q" } };
     tx_voice_ceiling = CEIL;
-    for (unsigned m = 0; m <= FREEDV; m++)
+    for (unsigned m = 0; m < sizeof modes / sizeof modes[0]; m++)
         for (unsigned s = 0; s < 3; s++)
             for (unsigned c = 0; c < 4; c++) {
-                const bool fdv = m == FREEDV, fm = m == 3 && from[s].from != TX_AUDIO_DIGIQ, am = m == 2 && from[s].from != TX_AUDIO_DIGIQ;
-                const char *const mode = fdv ? "FreeDV" : modes[m].what;
-                mode_to(fdv ? 0 : m);
-                if (fdv) { ts.digital_mode = DigitalMode_FreeDV; ts.dvmode = true; }
+                const bool fm = m == 3 && from[s].from != TX_AUDIO_DIGIQ, am = m == 2 && from[s].from != TX_AUDIO_DIGIQ;
+                const char *const mode = modes[m].what;
+                mode_to(m);
                 ts.tx_audio_source = from[s].from;
                 ts.dsp.tx_bass_gain = pmr171_eq_tx[1] = comp_eq[c].eq;
                 for (int loud = 0; loud < 2; loud++) {
                     out_buffer_head = out_buffer_tail = 0;
-                    fdv_at = fdv_n = 0;
                     key_up(comp_eq[c].uhsdr, comp_eq[c].ours);
-                    fdv_filters();
                     AudioSample_t none[1];
                     while (audio_out_buffer_fill() < 22 * 64) audio_out_put_buffer(loud ? 32000 : 0);
                     UsbdAudio_FillTxBuffer(none, 0);
-                    say(fdv, loud, 150, false, 0, -1);
+                    say(loud, 150, false, 0, -1);
                     /* released here; the next over */
-                    if (fdv) fdv_heard = 77;       /* what RX decoded */
                     TxProcessor_PrepareRun();
-                    CHECK(!fdv || (fdv_at == fdv_n && fdv_heard == 0), "%u and %u FreeDV samples of RX or the last over still wait", fdv_n - fdv_at, fdv_heard);
-                    CHECK(!fdv || !fdv_buffer_filled, "FreeDV starts before enough frames wait");
                     gen_ph = 0;
-                    say(fdv, 0, MUTE, true, 0, -1);
-                    say(false, 0, HUSH / 3, false, loud, 0);         /* FreeDV: before the codec's first frame */
-                    say(fdv, 0, HUSH - HUSH / 3, false, loud, HUSH / 3);
-                    say(fdv, 0.02, SOFT, false, loud, HUSH);
+                    say(0, MUTE, true, 0, -1);
+                    say(0, HUSH, false, loud, 0);
+                    say(0.02, SOFT, false, loud, HUSH);
                 }
                 double top = 0, differ = 0, turn = 0;
                 for (int b = 0; b < HUSH + SOFT; b++)
@@ -546,92 +525,6 @@ static void variable(void)
     tx_audio = js_audio = ov_audio = t_state = 0;
 }
 
-/* --- FreeDV 700D: the codec's own test frames through the radio's branch, and read back in noise --- */
-#define FDV_RUNS 20                 /* runs of noise read together: one alone moves by as much as the limiter does (docs/reports/fdv-mend.md) */
-static float fdv_run(float ceiling, double noise, double *top, double *rms, double *wide, int *synced)
-{
-    static float Z[2][LEN];
-    static float books[FDV_CB_VALUES];
-    if (!Pmr171FdvCb_Unpack(books)) abort();
-    Pmr171FdvCb_Set(books);
-    struct freedv *f = freedv_open(FREEDV_MODE_700D), *g = freedv_open(FREEDV_MODE_700D);
-    if (!f || !g) abort();
-    freedv_set_test_frames(f, 1);
-    const int nm = freedv_get_n_nom_modem_samples(f);
-    COMP iq[nm];
-    short sp[freedv_get_n_speech_samples(f) + 4], out[freedv_get_n_max_modem_samples(g) + 4], in[freedv_get_n_max_modem_samples(g)];
-    memset(sp, 0, sizeof sp);
-    fdv_at = fdv_n = 0;
-    tx_voice_ceiling = ceiling;
-    ts.dvmode = true;
-    ts.digital_mode = DigitalMode_FreeDV;
-    ts.tx_audio_source = TX_AUDIO_MIC;
-    fdv_filters();
-    key_up(2, 0);
-    AudioSample_t mic[AUDIO_BLOCK_SIZE] = { 0 }, side[AUDIO_BLOCK_SIZE];
-    IqSample_t dst[IQ_BLOCK_SIZE];
-    double p = 0, all = 0, w = 0;
-    *top = 0;
-    for (int k = 0; k < LEN; k += IQ_BLOCK_SIZE) {
-        while (fdv_n - fdv_at < 2u * (unsigned)nm) { freedv_comptx(f, iq, sp); for (int j = 0; j < nm; j++) fdv_q[fdv_n++ % FDV_Q] = (fdv_iq_rb_item_t){ (int16_t)iq[j].real, (int16_t)iq[j].imag }; }
-        TxProcessor_Run(mic, dst, side, IQ_BLOCK_SIZE, false);
-        for (int j = 0; j < IQ_BLOCK_SIZE; j++) { Z[0][k + j] = (float)(dst[j].l / (2147483648.0 * DRIVE)); Z[1][k + j] = (float)(dst[j].r / (2147483648.0 * DRIVE)); }
-    }
-    for (int k = 9600; k < LEN; k++) { const double e = hypot(Z[0][k], Z[1][k]); *top = fmax(*top, e); p += e * e; }
-    *rms = 10 * log10(p / (LEN - 9600));
-    (void)spectrum(Z, Z, 0, true);
-    for (int j = 0; j < W; j++) { all += sum[j]; if ((j <= W / 2 ? j : W - j) * 48000.0 / W > 3500) w += sum[j]; }
-    *wide = 10 * log10(w / all + 1e-20);
-    *synced = 0;
-    long wrong = 0, bits = 0;
-    for (int run = 0; run < (noise > 0 ? FDV_RUNS : 1); run++) {
-    if (run) { freedv_close(g); g = freedv_open(FREEDV_MODE_700D); if (!g) abort(); }
-    freedv_set_test_frames(g, 1);
-    freedv_set_squelch_en(g, 0);
-    uint32_t r = 99u + 7919u * (uint32_t)run;
-    for (int at = 3; ; ) {                                     /* the receiver: every sixth sample, noise added */
-        const int n = freedv_nin(g);
-        if (at + n * 6 >= LEN) break;
-        for (int j = 0; j < n; j++, at += 6) {
-            double u = 0;
-            for (int q = 0; q < 12; q++) { r = r * 1664525u + 1013904223u; u += (int32_t)r / 2147483648.0 / 2; }
-            in[j] = (short)fmax(-32767, fmin(32767, 6000 * (Z[1][at] + noise * u)));
-        }
-        (void)freedv_rx(g, out, in);
-        *synced += freedv_get_sync(g) != 0;
-    }
-    wrong += freedv_get_total_bit_errors(g);
-    bits += freedv_get_total_bits(g);
-    }
-    const float ber = (float)wrong / (float)(bits ? bits : 1);
-    freedv_close(f);
-    freedv_close(g);
-    Pmr171FdvCb_Set(NULL);
-    ts.dvmode = false;
-    ts.digital_mode = DigitalMode_None;
-    return ber;
-}
-static void freedv(void)
-{
-    static const double noise[] = { 0, 0.4, 0.5, 0.65, 0.8 };
-    for (int n = 0; n < 5; n++) {
-        double t[2], m[2], w[2];
-        int s[2];
-        const float o = fdv_run(OPEN, noise[n], &t[0], &m[0], &w[0], &s[0]), h = fdv_run(CEIL, noise[n], &t[1], &m[1], &w[1], &s[1]);
-        if (verbose) printf("FreeDV 700D, noise %.1f: open peak %.3f, rms %.2f dB, past 3.5 kHz %.1f, bits wrong %.4f, %d in step; held %.3f, %.2f, %.1f, %.4f, %d\n",
-                            noise[n], t[0], m[0], w[0], o, s[0], t[1], m[1], w[1], h, s[1]);
-        CHECK(t[1] <= CEIL * 1.00001 && t[1] > 1, "FreeDV peaks at %.3f", t[1]);
-        CHECK(w[1] < w[0] + 1, "FreeDV: %.1f dB past 3.5 kHz, %.1f open", w[1], w[0]);
-        /* the peak brought down to the ceiling by a lower drive in its place: worse in noise */
-        double z[3];
-        int q;
-        const float low = fdv_run(OPEN, noise[n] * t[0] / CEIL, &z[0], &z[1], &z[2], &q);
-        if (verbose) printf("              open at the held one's peak: bits wrong %.4f\n", low);
-        /* in noise the bits of all runs together; the frames in step only where there is none */
-        CHECK(s[0] > 5 && (n ? h < low : h == 0 && s[1] >= s[0] - 1), "FreeDV in noise %.1f: %.4f of the bits wrong, %.4f at a drive as much lower; in step %d and %d", noise[n], h, low, s[1], s[0]);
-    }
-}
-
 /* batch-12: joined from branches that each cleared their own at a key-up: now every filter once, FM's low-pass among them */
 static unsigned wiped_n(const void *p) { for (unsigned i = 0; i < wipes; i++) if (wiped[i].p == p) return wiped[i].n; return 0; }
 static void once(void)
@@ -707,12 +600,11 @@ int main(int argc, char **argv)
     rest();
     fm_keyup();
     ten_metres();
-    once();     /* after a real key-up: the Hilbert pair and FreeDV have their own state by now */
+    once();     /* after a real key-up: the Hilbert pair has its own state by now */
     start();
     if (argc > 1 && strchr(argv[1], 'r')) { printf("voicelim -r: %d checks, %d failed\n", checks, fails); return fails != 0; }
     who();
     variable();
-    freedv();
     quality();
     printf("voicelim: %d checks, %d failed\n", checks, fails);
     return fails != 0;

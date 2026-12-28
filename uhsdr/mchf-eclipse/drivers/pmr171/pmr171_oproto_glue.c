@@ -486,8 +486,8 @@ static void radio(struct opctl_radio *r)
 {
     /* fix-368-3: a carrier (TUNE, a tune, the sweep) is no other source: the link's PTT stops it, as CAT's does, and is
      * on the air once it has ended. Until then that carrier's TX isn't the link's either */
-    /* freedv-tail: nor is TX that is up only for the last words of an over let go: a PTT on then starts the next */
-    const bool own = Pmr171PttStop_ProgramWaits() || RadioManagement_TailOn() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
+    /* nor is TX that is up only for the last words of an over let go: a PTT on then starts the next */
+    const bool own = Pmr171PttStop_ProgramWaits() || (!P->ctl.ptt && Pmr171PttStop_Carrier());
     r->on_air = Pmr171PttStop_OnAir();   /* fix-368-4: another question: may the dial move */
     r->tx = ts.txrx_mode == TRX_MODE_TX && !own;
     r->tx_req = ts.ptt_req && !own;
@@ -727,7 +727,7 @@ static bool key_in(uint8_t key, uint32_t press_ms, bool hold, uint32_t now)
             notice = true;
             notice_ms = now;
             notice_port = P;
-            RadioManagement_TailStop();     /* freedv-tail: let go a moment before: its last words end too */
+            RadioManagement_TailStop();     /* let go a moment before: its last words end too */
         }
         any = any || used;
     }
@@ -1395,7 +1395,7 @@ static void vox_stop(const struct oproto_msg *m)
         Pmr171Vox_TxOffCmd();
         Pmr171WsprTx_Stop();          /* wspr-send-2: "stop sending", whichever mode's */
         if (t != OP_PTT)
-            RadioManagement_TailStop();   /* freedv-tail: the app's Stop sends these too, after its PTT off: off now */
+            RadioManagement_TailStop();   /* the app's Stop sends these too, after its PTT off: off now */
     }
     if (t == OP_PTT && !m->u.ptt.on)
         Pmr171PttStop_ProgramOff();   /* tune-cat-stop: with no key-up of the app's own, opctl asks for no TX off */

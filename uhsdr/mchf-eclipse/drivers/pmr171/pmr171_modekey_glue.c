@@ -89,9 +89,6 @@ static unsigned heard(void)
     case DEMOD_DIGI:
         base = ts.digital_mode == DigitalMode_RTTY ? UK_MD_RTTY : ts.digital_mode == DigitalMode_BPSK ? UK_MD_PSK
              : ts.digital_mode == DigitalMode_None ? UK_MD_DIGI : UK_MODES;
-#ifdef USE_FREEDV
-        if (ts.digital_mode == DigitalMode_FreeDV) base = UK_MD_FDV;
-#endif
         break;
     default: break;
     }
@@ -139,7 +136,7 @@ static void sb_start(unsigned m, uint32_t hz)
 {
     const int k = uk_sb_kind(m);
     if (k == UK_SB_DIGI)
-    {   /* RTTY, PSK, plain DIGI, FreeDV (RTTY's polarity follows it) */
+    {   /* RTTY, PSK, plain DIGI (RTTY's polarity follows it) */
         const int lsb = uk_sb_side(sb_mem, m, hz);
         ts.digi_lsb = (uint8_t)lsb;
         if (!sb_mem[m]) { sb_auto = (uint8_t)m; sb_auto_lsb = (uint8_t)lsb; }
@@ -147,7 +144,7 @@ static void sb_start(unsigned m, uint32_t hz)
     if (m == UK_MD_CW) ts.cw_lsb = false;   /* sideband-free round 5: CW has one side, the upper */
 }
 
-/* sideband-free (#72, round 7): RTTY and PSK (sb-digi: plain DIGI and FreeDV too) share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
+/* sideband-free (#72, round 7): RTTY and PSK (sb-digi: plain DIGI too) share ts.digi_lsb, so a way into DIGI that changes ts.digital_mode
  * (the A/B swap, a band change, UHSDR's digital mode box) sets the side to the new mode's own pick, USB until one */
 void Pmr171ModeKey_DigiStart(void)
 {
@@ -156,9 +153,6 @@ void Pmr171ModeKey_DigiStart(void)
     if (ts.digital_mode == DigitalMode_RTTY) sb_start(UK_MD_RTTY, df.tune_new);
     else if (ts.digital_mode == DigitalMode_BPSK) sb_start(UK_MD_PSK, df.tune_new);
     else if (ts.digital_mode == DigitalMode_None) sb_start(UK_MD_DIGI, df.tune_new);   /* sb-digi: plain DIGI's own pick */
-#ifdef USE_FREEDV
-    else if (ts.digital_mode == DigitalMode_FreeDV) sb_start(UK_MD_FDV, df.tune_new);
-#endif
 }
 
 /* sb-rtty: UHSDR's other-side toggle in DIGI (RadioManagement_NextAlternativeDemodMode: the SIDEBAND action,
@@ -170,13 +164,34 @@ void Pmr171ModeKey_DigiFlip(void)
     (void)Pmr171ModeKey_Now();
 }
 
+/* freedv-out: a radio left in FreeDV, or a band memory that holds it, comes back in plain SSB on the side FreeDV had
+ * (its pick in sb_mem, USB with none). After the settings load, before anything sets the mode. */
+static void fdv_gone(void)
+{
+    const uint8_t dm = uk_sb_pick(sb_mem, UK_MD_FDV) ? DEMOD_LSB : DEMOD_USB;
+    if (ts.digital_mode == DigitalMode_Gone1)
+    {
+        ts.digital_mode = DigitalMode_None;
+        if (ts.dmod_mode == DEMOD_DIGI) ts.dmod_mode = dm;
+    }
+    for (unsigned v = 0; v < VFO_MAX; v++)
+        for (unsigned b = 0; b < MAX_BANDS; b++)
+        {
+            VfoReg *r = &vfo[v].band[b];
+            if (r->digital_mode != DigitalMode_Gone1) continue;
+            r->digital_mode = DigitalMode_None;
+            if (r->decod_mode == DEMOD_DIGI) r->decod_mode = dm;
+        }
+}
+
 /* sb-poweroff: after the settings load (UiConfiguration_LoadEepromValues), the picks saved at power off back in
- * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI, FreeDV) on its own pick, else uk_sb_rows' side (a new store, a
+ * sb_mem, and a start in DIGI (RTTY, PSK, plain DIGI) on its own pick, else uk_sb_rows' side (a new store, a
  * settings reset). Review-239 round 2: a mode that keeps its side in the demod (FT8, SSTV and the like) the same way,
  * at the dial loaded; either start re-arms sb_auto, so the table's side isn't noted as a pick. Voice SSB: untouched */
 void Pmr171ModeKey_SbLoad(void)
 {
     uk_sb_restore(sb_mem, pmr171_sb_keep);
+    fdv_gone();
     sb_auto = UK_MODES;
     if (ts.dmod_mode == DEMOD_DIGI) Pmr171ModeKey_DigiStart();
     else ts.dmod_mode = (uint8_t)Pmr171ModeKey_SideAt(heard(), ts.dmod_mode, df.tune_new);
@@ -331,7 +346,7 @@ void Pmr171ModeKey_CwStart(void)
 
 static int mk_set(unsigned m)
 {
-    if (m >= UK_MODES || ts.tune || ts.txrx_mode != TRX_MODE_RX)
+    if (m >= UK_MODES || m == UK_MD_FDV || ts.tune || ts.txrx_mode != TRX_MODE_RX)
         return 0;
     const unsigned was = Pmr171ModeKey_Now();   /* note()s too */
     stop_owed = 0;   /* stop-keyed: the user's pick stands */
@@ -365,11 +380,6 @@ static int mk_set(unsigned m)
     case UK_MD_DIGI: dm = DEMOD_DIGI; break;   /* no codec: the USB sound card's audio */
     case UK_MD_RTTY: dm = DEMOD_DIGI; dig = DigitalMode_RTTY; break;
     case UK_MD_PSK:  dm = DEMOD_DIGI; dig = DigitalMode_BPSK; break;
-#ifdef USE_FREEDV
-    case UK_MD_FDV:  dm = DEMOD_DIGI; dig = DigitalMode_FreeDV; break;
-#else
-    case UK_MD_FDV:  return 0;   /* not in this image */
-#endif
     case UK_MD_APRS: dm = DEMOD_FM; break;
     default: break;   /* USB, FT8, FT4, JS8, WSPR, Olivia, NavTex, DSC, Feld Hell, SSTV, WeFax */
     }
@@ -390,7 +400,7 @@ static int mk_set(unsigned m)
     }
     Pmr171Ft8_SetMode(uk_mode_523(m, last_ft, last_js));
     pmr171_decoder = uk_mode_dec(m, d.hz ? d.hz : hz);   /* 0 stops the one running */
-    sb_start(m, d.hz ? d.hz : hz);   /* RTTY, PSK, plain DIGI, FreeDV: the user's last side, the recommended one until the first pick; CW: its one side */
+    sb_start(m, d.hz ? d.hz : hz);   /* RTTY, PSK, plain DIGI: the user's last side, the recommended one until the first pick; CW: its one side */
     if (dm == DEMOD_DIGI)
     {
         if (ts.dmod_mode == DEMOD_DIGI && ts.digital_mode != dig)

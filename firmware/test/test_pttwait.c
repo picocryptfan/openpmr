@@ -18,7 +18,7 @@
 enum { TRX_MODE_RX, TRX_MODE_TX };
 enum { DEMOD_USB, DEMOD_CW };
 enum { TXSW_BY_OTHER, TXSW_BY_LINE, TXSW_BY_CAT, TXSW_BY_VOX, TXSW_BY_PADDLE };
-static volatile uint32_t tx_offs;   /* radio_management.c's count (freedv-tail) */
+static volatile uint32_t tx_offs;   /* radio_management.c's count */
 static struct { uint8_t txrx_mode, dmod_mode; bool ptt_req, tx_stop_req, cw_text_entry; } ts;
 static struct { uint32_t tune_new; } df = { 14250000u };
 static uint8_t tx_by;

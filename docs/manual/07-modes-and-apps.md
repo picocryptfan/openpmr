@@ -2,7 +2,7 @@
 
 ## Picking a mode
 
-Press MODE for the Modes list: LSB, USB, CW, AM, FM, RTTY, PSK31, FT8, FT4, JS8, WSPR, FreeDV, Olivia, DIGI, NavTex, DSC, Feld Hell, APRS, SSTV, WeFax and other. Picking a mode turns its decoder on and tunes to its usual frequency, by ITU region: FT8 on 7.074 MHz, JS8 on 7.078 MHz, FT8 on 70 cm at 432.174 MHz. A mode with no usual frequency on the band you're on stays where it is and says so. Each mode remembers its last frequency. Hold MODE for the mode's own settings.
+Press MODE for the Modes list: LSB, USB, CW, AM, FM, RTTY, PSK31, FT8, FT4, JS8, WSPR, Olivia, DIGI, NavTex, DSC, Feld Hell, APRS, SSTV, WeFax and other. Picking a mode turns its decoder on and tunes to its usual frequency, by ITU region: FT8 on 7.074 MHz, JS8 on 7.078 MHz, FT8 on 70 cm at 432.174 MHz. A mode with no usual frequency on the band you're on stays where it is and says so. Each mode remembers its last frequency. Hold MODE for the mode's own settings.
 
 <!-- source: firmware/settings/settings.c, docs/tester-guide.md -->
 
@@ -11,7 +11,7 @@ Press MODE for the Modes list: LSB, USB, CW, AM, FM, RTTY, PSK31, FT8, FT4, JS8,
 Sideband is your choice in every mode, digital modes too, and each mode starts on the recommended side for the band.
 
 - SSB voice and SSTV: LSB below 10 MHz, USB from 10 MHz up, and USB on 60 m.
-- FT8, FT4, JS8, WSPR, Olivia, PSK31 and FreeDV: USB on every band. All of these work on LSB too.
+- FT8, FT4, JS8, WSPR, Olivia and PSK31: USB on every band. All of these work on LSB too.
 - RTTY: LSB from 160 m to 10 m, USB from 6 m up.
 - Plain DIGI and the receive-only modes: USB.
 
@@ -39,7 +39,6 @@ In SSB voice, a change of band puts you on the new band's side, whatever you lef
 | DSC | yes | no | MODE › DSC | yes on HF; not yet on VHF |
 | SSTV | yes | a picture from the app | MODE; picture armed in the app | yes, Scottie 1; Martin 1, Robot 36 and PD120 not yet <!-- TX --> |
 | APRS and packet | yes | beacons, KISS TNC | the APRS tile, or MODE › APRS | not yet shown <!-- decoder-proof --> <!-- TX --> |
-| FreeDV (1600, 700D) | yes | yes | MODE; pick the submode by holding MODE | not yet shown <!-- decoder-proof --> <!-- TX --> |
 
 Voice has no decoder: SSB, AM, FM, NFM and plain DIGI (for a computer's own programs) are picked from the same list. The broadcast FM receiver is the RADIO app, not a mode. DMR isn't built yet.
 
@@ -69,7 +68,7 @@ Wireless FT8 from a phone over Bluetooth, which the stock radio offers, isn't bu
 - RTTY and PSK: RTTY is 45.45 baud with a 170 Hz shift, and PSK is PSK31. Neither has a setting for another speed yet. RTTY prints only while it hears a station, so a lone letter on a weak signal may not show.
 - Hellschreiber: capitals, 2.5 characters a second, 255 characters at most. That is 1 minute 45 seconds, longer than the TX timer's default, so raise the timer first. The tone is at 1000 Hz of audio on USB and 2000 Hz on LSB. <!-- TX -->
 - APRS: the APRS tile receives only. Mic-E, object, item and weather positions show as "no position". KISS TNC stays on over a restart, so a program left running on the computer can key the radio with its next packet. <!-- TX -->
-- FreeDV: 1600 and 700D work with FreeDV's own code on a computer, not tested on the air. Expect to find few people on them: FreeDV's program changed to a new mode called RADE, and version 3.0 (December 2026) has only that one. The radio can't read or send RADE. To use it, run FreeDV on a computer with the radio's USB audio. A radio on an older test build can't use 700D with this one. <!-- TX -->
+- FreeDV: not on the radio. To use it, run FreeDV on a computer with the radio's USB audio. Test releases up to test.16 had its older 1600 and 700D modes; a radio left in one of them starts in plain USB or LSB after the update. <!-- TX -->
 
 <!-- source: CHANGELOG.md, docs/known-issues.md -->
 
