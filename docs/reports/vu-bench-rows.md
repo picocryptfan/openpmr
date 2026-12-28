@@ -369,7 +369,7 @@ Same image and addresses as rows 30 to 41, 64d772279. For all three rows:
 - 12.0 V, 30 s apart, a yes to each key-up. FM with the microphone as the source and none plugged in, but in row 43. 2 m is cut after 1 s, with row 43's `run` after 3 s.
 - Before each key-up word 1 of `pmr171_txlast` is the last key-up's. If it isn't, the radio has restarted: start the row again.
 - Stop over 5.5 W on the analyzer, over 3.0 A, at a line other than the dial's or its harmonics over +20 dBm, or at a second carrier beside the dial's.
-- Write down: the analyzer's watts, the amps, word 17 (both counts), words 53 to 56, how long the RF lasted, and each line over the floor in dBm.
+- Write down: the analyzer's watts, the amps, word 17 (both counts), words 53 to 56, how long the RF lasted, and each line over the floor in dBm. **Every dBm is at the radio's port: the analyzer's figure with its 40 dB added back, with its sign, and never dBc.** Name the sweep's file beside each figure, so the review can open it: the build can't tell a wrong sign.
 
 14. **Reflected on 2 m, by the IF path, into a known 3:1.** 146.520, `iq` 243 (`0xFF0C00F3`), then 303 (`0xFED0012F`). **Aram's own yes, beyond the usual one: it keys into a bad load on purpose.** Row 13's pad, 3 dB and rated for 10 W or more, its far end open, checked on a VNA at 146 MHz at the radio's end of the same cable: write down the SWR it shows. Only after row 13. **Row 13 is on another image, with other addresses: take its pad off and put the load back before the image is changed.** In this order:
     - With the load on: both key-ups, 1.18 and 2.99 W last time, with a forward count (word 17, the low half) of about 134 and 241. Either more than 0.3 W off: stop, something else has changed.
