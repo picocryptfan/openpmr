@@ -99,6 +99,12 @@ int main(void)
             c.reg[0] = 0x40;
             check(si5351_status(&io, &st) == 0 && st == 0x40, "the status shows PLL B unlocked", st);
         }
+    /* the bits a read-back must match, written out here: a mask cut short in the code would let a wrong register pass */
+    static const uint8_t must[][2] = { { 3, 0x07 }, { 9, 0x07 }, { 15, 0xCC }, { 16, 0xFF }, { 17, 0xFF }, { 18, 0xFF }, { 22, 0x40 },
+        { 23, 0x40 }, { 24, 0x3F }, { 34, 0xFF }, { 36, 0x03 }, { 41, 0xFF }, { 42, 0xFF }, { 44, 0x7F }, { 49, 0xFF }, { 50, 0xFF },
+        { 52, 0x7F }, { 57, 0xFF }, { 165, 0x7F }, { 166, 0x7F }, { 167, 0x7F } };
+    for (unsigned i = 0; i < sizeof must / sizeof must[0]; i++)
+        check(si5351_readback_mask(must[i][0]) == must[i][1] && c.written[must[i][0]], "the bits checked", must[i][0]);
     static const uint8_t never[] = { 0, 1, 2, 149, 150, 164, 183, 187 };
     for (unsigned i = 0; i < sizeof never; i++) check(!c.written[never[i]], "never written", never[i]);
 
