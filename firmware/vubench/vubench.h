@@ -81,9 +81,9 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
 
 /* For one row of the bench at a time, set over SWD in receive, taken at the key-up.  pa_level: register 0x36's level,
  * which starts at 0, the lowest; 1-7 raises it, never over the band's own level, the most the stock's code writes
- * there on that unit; anything else is 0.  ch1_shift, on 2 m only: DAC channel 1 halved once or twice, the two values the
- * stock's own ramp passes at each key-up (v>>1, v>>2).  2, the lowest, at every start; only a 1 or a 0 written there gives
- * more, and any other value counts as 2.  70 cm always has the unit's own channel 1.
+ * there on that unit; anything else is 0.  ch1_shift, on 2 m only: DAC channel 1 halved that many times, 0 to 6 (1 and 2 are
+ * the two values the stock's own ramp passes at each key-up, v>>1 and v>>2); 7: channel 1 stays at 0.  2, a quarter, at every
+ * start; only a 1 or a 0 written there gives more, and any other value counts as 2.  70 cm always has the unit's own channel 1.
  * ch2_pct, both bands: DAC channel 2 as a share of the unit's own value in percent, rounded down; 100 at every start.
  * gain, both bands and both paths: the gain bits of register 0x36 (bits 3-5), 0 the least; a value over the ones today's rule writes
  * changes nothing, 0xff, at every start, leaves them as they are.  Both only lower.  A ch2_pct over 100 or a gain that is
@@ -92,6 +92,7 @@ uint32_t vub_key_ms(uint8_t model, uint8_t variant, uint32_t hz);
 #define VUB_PA_LEVEL_MAX 7u
 typedef struct { uint8_t pa_level, ch1_shift, ch2_pct, gain; } vub_knobs_t;
 #define VUB_CH1_REST  2u
+#define VUB_CH1_NONE  7u
 #define VUB_CH2_FULL  100u
 #define VUB_GAIN_MAX  7u
 #define VUB_GAIN_OWN  0xffu

@@ -255,6 +255,33 @@ static void t_highest(void)
     dial_hz = 14200000u;
 }
 
+/* word 8: the two DACs as keyed, channel 1 in the low half, also when no power was ever read (channel 1 at 0) */
+static void t_dacs(void)
+{
+    static const uint32_t ch1[] = { 0u, 1u, 3u, 6u, 12u, 25u };
+    for (unsigned i = 0; i < 2u * (sizeof ch1 / sizeof ch1[0]); i++)
+    {
+        const uint32_t v = ch1[i / 2u] << 4;
+        ts.txrx_mode = TRX_MODE_RX;
+        dial_hz = 146520000u;
+        set_pwr(60, 60);
+        for (unsigned n = 0; n < 40u; n++) tick();
+        Pmr171Meters_TxLastKey(0, now_ms, dial_hz, 1, 25);
+        Pmr171Meters_TxLastKey(1, now_ms, dial_hz, 1, 25);
+        ts.txrx_mode = TRX_MODE_TX;
+        dac_out[1] = v; dac_out[2] = 0x8C0u;
+        set_pwr(i & 1u ? 134 : 60, 60);          /* some power, or none at all */
+        for (unsigned n = 0; n < 40u; n++) tick();
+        CHECK(pmr171_txlast.dac == (v | 0x8C00000u), "channel 1 at %u: word 8 is %08x", (unsigned)ch1[i / 2u], (unsigned)pmr171_txlast.dac);
+        dac_out[1] = dac_out[2] = 0u;
+        ts.txrx_mode = TRX_MODE_RX;
+        Pmr171Meters_TxLastKey(0, now_ms, dial_hz, 1, 25);
+        for (unsigned n = 0; n < 40u; n++) tick();
+        CHECK(pmr171_txlast.dac == (v | 0x8C00000u), "and past the unkey: %08x", (unsigned)pmr171_txlast.dac);
+    }
+    dial_hz = 14200000u;
+}
+
 /* .cut, and nothing else wrong: the main loop unkeys at its next turn, with the PTT still held */
 static void t_cut(void)
 {
@@ -307,6 +334,7 @@ int main(void)
     t_cut();
     t_left();
     t_highest();
+    t_dacs();
 #ifndef VUB_FILLED
     t_cap();
 #endif

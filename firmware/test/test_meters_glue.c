@@ -48,7 +48,8 @@ HAL_StatusTypeDef HAL_ADC_PollForConversion(ADC_HandleTypeDef *h, uint32_t timeo
     return HAL_OK;
 }
 uint32_t HAL_ADC_GetValue(ADC_HandleTypeDef *h) { return cnt[ix(h)][h->channel]; }
-uint32_t HAL_DAC_GetValue(DAC_HandleTypeDef *h, uint32_t ch) { (void)h; (void)ch; return 0; }
+static uint32_t dac_out[3];         /* the two channels' output registers, by channel */
+uint32_t HAL_DAC_GetValue(DAC_HandleTypeDef *h, uint32_t ch) { (void)h; return dac_out[ch < 3u ? ch : 0u]; }
 static uint32_t now_ms;
 uint32_t HAL_GetTick(void) { return now_ms; }
 

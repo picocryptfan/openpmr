@@ -131,7 +131,11 @@ uint16_t vub_ch1(const vub_band_t *b, uint16_t own, uint8_t shift)
 {
     if (b == NULL)
         return 0u;
-    return (uint16_t)(own >> (shift < b->ch1_rest ? shift : b->ch1_rest));
+    if (b->ch1_rest == 0u)
+        return own;             /* 70 cm: the unit's own, whatever the knob */
+    if (shift == VUB_CH1_NONE)
+        return 0u;
+    return (uint16_t)(own >> (shift < VUB_CH1_NONE ? shift : b->ch1_rest));
 }
 
 int vub_knobs_ok(uint8_t ch2_pct, uint8_t gain)

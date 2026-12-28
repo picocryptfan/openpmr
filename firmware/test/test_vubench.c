@@ -127,8 +127,13 @@ static void rules(void)
     CHECK(vub_pa_level(-1, 0u) == -1 && vub_pa_level(-1, 0xffu) == -1, "the band's own level not known: refused");
     const vub_band_t *two = vub_band(6u, 2u, TWO), *sevn = vub_band(6u, 2u, SEVN);
     for (unsigned s = 0; s < 256u; s++)
-        CHECK(vub_ch1(two, 100u, (uint8_t)s) == (s == 0u ? 100u : s == 1u ? 50u : 25u) && vub_ch1(sevn, 100u, (uint8_t)s) == 100u
-              && vub_ch1(NULL, 100u, (uint8_t)s) == 0u, "channel 1 with %u: 2 m a quarter unless 0 or 1, 70 cm its own", s);
+    {
+        static const uint8_t of100[8] = { 100u, 50u, 25u, 12u, 6u, 3u, 1u, 0u };
+        CHECK(vub_ch1(two, 100u, (uint8_t)s) == (s < 8u ? of100[s] : 25u) && vub_ch1(sevn, 100u, (uint8_t)s) == 100u
+              && vub_ch1(NULL, 100u, (uint8_t)s) == 0u, "channel 1 with %u: 2 m a quarter unless 0 to 7, 70 cm its own", s);
+        for (unsigned own = 0; own < 256u; own++)
+            CHECK(vub_ch1(two, (uint16_t)own, (uint8_t)s) <= own >> (s < 2u ? s : 2u), "channel 1, %u with %u: over the last image's", own, s);
+    }
     const vub_knobs_t rest = VUB_KNOBS_OFF;
     CHECK(rest.pa_level == 0xffu && rest.ch1_shift == 2u && pmr171_vub_knobs.ch1_shift == 2u, "a start gives 2");
     CHECK(rest.ch2_pct == 100u && rest.gain == 0xffu && pmr171_vub_knobs.ch2_pct == 100u && pmr171_vub_knobs.gain == 0xffu && sizeof rest == 4u
@@ -368,6 +373,53 @@ static uint8_t why_hf(void)     /* a key-up asked for on HF, whatever the BK4819
     return ts.txrx_mode == TRX_MODE_TX ? 0u : noted;
 }
 static void release(void) { run(TRX_MODE_RX, false, NULL); ticks(1u); }
+/* channel 1's knob at every byte, on both paths: each of the ramp's three writes, none over the last image's, the rest of the
+ * key-up as it was, the byte in the record, and 0 again at the unkey and at SysTick's cut */
+static unsigned ch1_writes(uint16_t *v)      /* channel 1's writes in rec, in their order, 8 at most */
+{
+    unsigned n = 0;
+    for (const char *p = rec; n < 8u && (p = strstr(p, "DAC1=")) != NULL; p++) v[n++] = (uint16_t)strtoul(p + 5, NULL, 10);
+    return n;
+}
+static void channel1(uint32_t hz, unsigned path)
+{
+    const uint16_t own = hz == TWO ? 0x64u : pmr171_txcal.range ? 0x18u : 0x1Cu, own2 = hz == TWO ? 0x8Cu : 0x64u;
+    uint16_t v[8];
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_if = (vub_if_t){ VUB_WORD(0xFF00u | path), VUB_WORD(path ? 243u : 0u) };
+    CHECK(press(hz) == 0u, "%u, path %u: keys (%u)", hz, path, noted);
+    const uint16_t r36 = bk[0x36], r30 = bk[0x30];
+    const uint32_t used = Pmr171VuBench_UsedWord();
+    release();
+    for (unsigned s = 0; s < 256u; s++)
+    {
+        pmr171_vub_knobs.ch1_shift = (uint8_t)s;
+        CHECK(press(hz) == 0u && hw.pa9 && !hw.pb1 && bk[0x36] == r36 && bk[0x30] == r30, "%u, path %u, %u: keyed, all else as at rest (%u)", hz, path, s, noted);
+        const unsigned n = ch1_writes(v), was = s < 2u ? s : 2u;
+        CHECK(n == 3u, "%u, path %u, %u: %u writes of channel 1: %s", hz, path, s, n, rec);
+        for (unsigned i = 0; i < n && i < 3u; i++)
+        {
+            const unsigned ramp = own >> (2u - i), today = hz == TWO ? ramp >> was : ramp;
+            const unsigned want = hz != TWO ? ramp : s == 7u ? 0u : ramp >> (s < 7u ? s : 2u);
+            CHECK(v[i] == want && v[i] <= today, "%u, path %u, %u: write %u is %u, not %u; the last image's %u", hz, path, s, i, v[i], want, today);
+        }
+        CHECK(n == 3u && hw.dac[1] == v[2] && hw.dac[2] == own2, "%u, path %u, %u: %u %u", hz, path, s, hw.dac[1], hw.dac[2]);
+        CHECK(Pmr171VuBench_UsedWord() == ((used & ~0xFF00u) | s << 8), "%u, path %u, %u: the record's byte %08x", hz, path, s, (unsigned)Pmr171VuBench_UsedWord());
+        pmr171_vub_knobs.ch1_shift = 0u;             /* written while keyed: nothing until the next key-up */
+        for (unsigned i = 0; i < 20u; i++) { Pmr171VuBench_Tick(); Pmr171TxCarrier_Reading(0.09f, 0.09f); }
+        CHECK(n == 3u && hw.dac[1] == v[2] && hw.dac[2] == own2, "%u, path %u, %u: written while keyed: %u", hz, path, s, hw.dac[1]);
+        if (s & 1u)
+        {
+            ticks(VUB_KEY_MS);
+            CHECK(Pmr171VuBench_Cut() && !hw.pa9 && !hw.dac[1] && !hw.dac[2], "%u, path %u, %u: SysTick's cut", hz, path, s);
+        }
+        release();
+        const unsigned d = ch1_writes(v);
+        CHECK(d >= 1u && v[d - 1u] == 0u && !hw.dac[1] && !hw.dac[2] && tx_dead(), "%u, path %u, %u: the unkey ends at 0: %s", hz, path, s, rec);
+    }
+    pmr171_vub_knobs = (vub_knobs_t)VUB_KNOBS_OFF;
+    pmr171_vub_if = (vub_if_t)VUB_IF_OFF;
+}
 static uint16_t level36(uint32_t hz, uint8_t knob)     /* what a key-up with the knob there writes to 0x36 */
 {
     pmr171_vub_knobs.pa_level = knob;
@@ -897,7 +949,8 @@ static void image(void)
     cut_unkey(SEVN);
     carrier(TWO); carrier(SEVN);
     carrier_fails(TWO, 12u); carrier_fails(SEVN, 12u);
-    for (uint8_t r = 0; r < 2u; r++) { unit(r); lower(TWO); lower(SEVN); superhet(TWO); superhet(SEVN); }
+    for (uint8_t r = 0; r < 2u; r++) { unit(r); lower(TWO); lower(SEVN); superhet(TWO); superhet(SEVN);
+        for (unsigned p = 0; p < 2u; p++) { channel1(TWO, p); channel1(SEVN, p); } }
     unit(1u);
     /* 6 m FM in this image: HF's own rule, whatever the knob (10 m keys by the IF, as the release) */
     pmr171_spur_tx = 1u; pmr171_vub_knobs.pa_level = 5u;
@@ -918,7 +971,7 @@ static void image(void)
     run(TRX_MODE_RX, false, NULL);
 
     /* channel 1's knob: 2 m by what is written there, 70 cm its own, channel 2 as it was */
-    static const struct { uint8_t s; uint16_t two; } kn[] = { { 2u, 0x19u }, { 1u, 0x32u }, { 0u, 0x64u }, { 3u, 0x19u }, { 0xffu, 0x19u } };
+    static const struct { uint8_t s; uint16_t two; } kn[] = { { 2u, 0x19u }, { 1u, 0x32u }, { 0u, 0x64u }, { 3u, 0x0Cu }, { 6u, 1u }, { 7u, 0u }, { 8u, 0x19u }, { 0xffu, 0x19u } };
     CHECK(pmr171_vub_knobs.ch1_shift == 2u, "at rest: 2");
     for (unsigned i = 0; i < sizeof kn / sizeof kn[0]; i++)
     {
