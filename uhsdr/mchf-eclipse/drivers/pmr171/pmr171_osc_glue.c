@@ -97,6 +97,11 @@ void Pmr171Osc_Tick(uint32_t ms, bool may)
     if (st == SI5351_DONE)
     {
         osc_busy = false;
+        if (osc_start.r.result != SI5351_SILENT)   /* answered now: found, though the probe at the start got nothing */
+        {
+            pmr171_osc_present = true;
+            osc = &osc_pmr171;
+        }
         osc_over();
         osc_status_due = true;
         osc_wait_ms = OSC_LOCK_MS;

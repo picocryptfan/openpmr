@@ -289,6 +289,22 @@ int main(void)
         c.nack = at < end - 1 ? 2 : 0;
         check(run(&c) == 1 && s.r.noack >= 2, "short silences in turn", at);
     }
+    /* a 1 where a 0 belongs in the first try or two, then a silent bus: silent, right in the next round. In all three: wrong */
+    for (int t = 0; t < (int)SI5351_TRIES; t++) {
+        chip_power_on(&c, 0);
+        c.reg[15] = 0x08;
+        c.stuck[15] = 1;
+        (void)si5351_start_init(XTAL, &s);
+        const si5351_io_t io = { chip_rd, chip_wr, &c };
+        int i = 0;
+        for (; i < 5000 && !(s.tries == t && s.sweep && s.at == SI5351_ROWS - 2); i++) (void)si5351_start_step(&io, &s);
+        c.nack = -1;
+        const int ok = run(&c);
+        check(i < 5000 && !ok && s.r.result == (t + 1 == (int)SI5351_TRIES ? SI5351_WRONG : SI5351_SILENT), "a 1, then silence: wrong only after three tries", t * 10 + s.r.result);
+        c.nack = c.stuck[15] = 0;
+        si5351_start_again(&s);
+        check(run(&c) == 1, "a 1, then silence: the next round", t);
+    }
     /* a bus that hangs from the first */
     chip_power_on(&c, 0);
     c.nack = -1;

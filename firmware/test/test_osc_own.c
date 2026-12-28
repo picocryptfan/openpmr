@@ -287,6 +287,15 @@ static void rounds(void)
     waits = 0;
     (void)start(1, w, &o);
     check(o == &osc_pmr171 && Pmr171Osc_Confirmed() && waits == 2 + (int)SI5351_WAIT_MS, "late: found", waits);
+    /* silent for all three probes, then good: absent at the start, found and allowed by the first round */
+    chip_power_on(&chip, 0);
+    ready_late = 3;
+    (void)start(1, w, &o);
+    check(o == NULL && !Pmr171Osc_IsPresent() && !Pmr171Osc_TxOk(), "three probes silent: absent", ready_late);
+    ms = 100;
+    (void)passes(&ms, 5000, true);
+    check(osc == &osc_pmr171 && Pmr171Osc_IsPresent() && Pmr171Osc_Confirmed() && Pmr171Osc_TxOk() && (pmr171_clkstart[4] & 0xFF03u) == 0x0103u,
+          "then good: found in the first round, TX back", pmr171_clkstart[4]);
     chip.nack = -1;
     ready_rc = -1;
     (void)start(1, w, &o);

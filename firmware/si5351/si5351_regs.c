@@ -125,7 +125,8 @@ static void judge(si5351_start_t *s, uint8_t reg, uint8_t want, uint8_t b)
     s->r.unsure |= miss;
     if (!s->sweep) return;
     *bad = s->tries ? *bad & *now : *now;
-    if (*bad) note(s, SI5351_WRONG, reg, want, b | *now);   /* stands only after the last try: each new one clears it */
+    /* only from the last try: a bus that goes silent sooner ends the start as SILENT */
+    if (*bad && s->tries + 1u == SI5351_TRIES) note(s, SI5351_WRONG, reg, want, b | *now);
 }
 
 int si5351_start_step(const si5351_io_t *io, si5351_start_t *s)

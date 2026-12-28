@@ -24,6 +24,6 @@ void Pmr171Osc_Tick(uint32_t ms, bool may);
  * read, rounds << 8, bits not read right << 16; [5] and [6]: [1] and [2] of the switch-on's own start when it failed, else 0 */
 #define PMR171_CLKSTART_MAGIC 0x434C4B53u
 extern volatile uint32_t pmr171_clkstart[7];
-/* Whether the probe at Pmr171Osc_Init found it (false before the probe). */
+/* Whether the probe at Pmr171Osc_Init or a later round found it (false before the probe). */
 bool Pmr171Osc_IsPresent(void);
 #endif
