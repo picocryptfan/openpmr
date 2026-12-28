@@ -1,12 +1,13 @@
 # clk-start: the clock chip's start writes and checks every register it relies on (28 Dec 2026)
 
 Branch `clk-start`, #470, from master 10426a874. Code: b6a2f2a0b, 14bf7268f, then made simpler after the second review: 07c550aba and
-ce5e04d80. Tested on a computer only: no radio, and no firmware build of it yet. Replaces #394, whose read-back can't pass on the radio.
+ce5e04d80, and the third review's two mends: ed7382e08. Tested on a computer only: no radio, and no firmware build of it yet. Replaces #394, whose read-back can't pass on the radio.
 
 ## Before it merges: a receive-only run on a radio
 The way it reads was worked out from one radio's records and has never run on one. Wanted, `run.py diag` after each: a restart, a restart
 after a broadcast FM listen, and a cold power-on (the owner's hand on POWER).
-- A pass: `clock chip: confirmed; 0 tried again, 0 not acknowledged; 0 later rounds`, PLL A and PLL B locked, 149 spread spectrum not seen on.
+- A pass: `clock chip: confirmed; 0 tried again, 0 not acknowledged; 0 later rounds`, PLL B locked, 149 spread spectrum not seen on.
+  PLL A is only noted: the start doesn't write its divider (26 to 33), only a key-up does, so whether it locks before one is not known.
 - "not checked" is no proof of a fault and TX works, but the way it reads doesn't hold there: note the bits and the register it names.
 - S-meter and noise floor on several bands against `master`'s image, same antenna: the status read sends the FM chip 0xFF as well.
 ## 1. Reading past the FM chip
@@ -30,7 +31,7 @@ the outputs on, and register 3 read. Anything not right: the whole try again, th
 |---|---|---|---|---|
 | confirmed | both times over, every bit read right, each 1 that belongs there showing | yes | ok | none |
 | wrong | a bit reads 1 where a 0 belongs, in every one of the three tries | no | "check failed", red | 10, 2 s apart |
-| silent | a write or read not acknowledged three times in a row, 5 ms apart, or no chip found | no | "check failed" or "not found", red | 10 |
+| silent | a write or read not acknowledged three times in a row, 5 ms apart, or no chip found | no | "check failed" or "not found", red | 10; the first one answered finds the chip |
 | not checked | anything else | yes | "not checked", not red; `diag` lists the bits | none |
 - **Letting go.** A chip proven wrong keys again only after two later rounds that are "confirmed". Most rows that matter (9, 15, 24, 149, 165-167)
   hold only 0s, so a read of one of them can't show that the FM chip has let go; the other rows of the same pass do. With one such round, 1 of
@@ -44,7 +45,10 @@ the outputs on, and register 3 read. Anything not right: the whole try again, th
 - **Time**, counted on the real `softi2c.c` at 5 us a half bit: a good start 50.3 ms (29.4 on master), some bits hidden 146.6 ms, no chip at all 25.7 ms.
   A step 0.93 ms at most, 8 steps 4.87 ms. A round has the outputs off up to 135 ms with a pass every ms, 362 ms with one every 10 ms.
 - **Size**: `si5351_regs.c` and `.h` 274 lines (327 before), the glue's own part 118 lines added (116 before). The two lists of bits take 74 bytes of RAM.
-## 4. Tests, at 12d11edb2
+## 4. Tests, at 12d11edb2, and at ed7382e08 for the third review's mends
+- **At ed7382e08:** `test_clkregs` 149,657 checks, `test_clkbus`, `test_osc_own`: 0 failures. Two new cases, each failing with its mend undone:
+  all three probes silent at the start, then good (before: TX refused until a restart; now back after one round); a 1 in the first or second
+  try, then a silent bus (before: "wrong"; now "silent", right in the next round).
 - **A good clock chip, refused in 0 of:** 256 sets of held bits; 57,630 starts with a held set let go in any one read (the review's 28,683 were on the
   older, shorter start); 480 delays of 50 us to 12 ms (up to 5 ms all confirmed at the first try); 3,200 starts with bits hidden at random in 0.1 to
   99.9 % of reads and a write lost.
@@ -68,5 +72,5 @@ key-up's and unkey's own writes are still not read back.
   bring signals back, and **PLL B was locked in the 15:15 UTC record**: register 0 read 0x10 in all 6 places of the second copy where bit 6 shows.
   PLL A's lock doesn't show in that record.
 ## Next
-1. The coordinator merges master in (#468 is on it), then queues `fw clk-start test_clkregs test_clkbus test_osc_own test_txchain`. The size in
-   bank 1 is not known before that build. 2. A review of 07c550aba and ce5e04d80. 3. The receive-only run above. 4. The full merge check.
+1. Master is merged in (efdcfba47). The coordinator queues `fw clk-start test_clkregs test_clkbus test_osc_own test_txchain`. The size in
+   bank 1 is not known before that build. 2. The receive-only run above. 3. The full merge check.
