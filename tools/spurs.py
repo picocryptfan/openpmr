@@ -36,7 +36,7 @@ COPIED = {
     "xtal": (FORK + "pmr171/pmr171_osc_glue.c", 17, 26000000),
     "clk0": ("firmware/si5351/si5351_plan.h", 19, 26000000),
     "clk1": ("firmware/si5351/si5351_plan.h", 20, 22000000),
-    "clk2_mult": ("firmware/si5351/si5351_plan.c", 112, 4),
+    "clk2_mult": ("firmware/si5351/si5351_plan.c", 97, 4),
     "pllb_mult": ("firmware/si5351/si5351_plan.c", 79, 32),
     "fm_direct_from": ("firmware/txcarrier/txcarrier.h", 31, 28000000),
     "clk2_offset": ("firmware/txcarrier/txcarrier.c", 361, -12000),

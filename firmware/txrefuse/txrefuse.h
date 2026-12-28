@@ -67,6 +67,7 @@ typedef enum {
     TXR_VU_LOW = TXR_AT(79), /* vu-join: V/UHF unkeyed, no drive level gives the least watts at which SWR 2 shows (TXPR_VU_LOW): 79 */
     TXR_VU_MIC = TXR_AT(80), /* vu-2m-numbers: 70 cm, FM from another sound than the microphone (TXC_NK_VU_MIC): 80 */
     TXR_VU_NARROW = TXR_AT(81), /* vu-2m-numbers: 70 cm, FM with the 5 kHz deviation (TXC_NK_VU_NARROW): 81 */
+    TXR_CLOCK_CHIP = TXR_AT(82), /* clk-start: a register of the clock chip proven wrong, or no answer from it (Pmr171Osc_TxOk): 82 */
     TXR_COUNT
 } txr_reason_t;
 

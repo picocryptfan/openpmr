@@ -195,6 +195,7 @@
   TX_CHECKS_MORE[79] = 'the radio gives too little power on this frequency for a bad SWR to show, so it stopped'; // vu-join (firmware/txrefuse)
   TX_CHECKS_MORE[80] = '70 cm sends the microphone\'s sound only: set the TX audio source to the microphone'; // vu-2m-numbers (firmware/txrefuse)
   TX_CHECKS_MORE[81] = '70 cm keys in narrow FM only: turn the 5 kHz deviation off'; // vu-2m-numbers (firmware/txrefuse)
+  TX_CHECKS_MORE[82] = 'the radio\'s clock chip failed its check: turn the radio off and on'; // clk-start (firmware/txrefuse)
   TX_CHECKS_MORE[73] = 'the PTT command came too late: press again';
   // the text for a TX check code; a code with no text shows its number
   function txCheckText(code) { return TX_CHECKS[code] || TX_CHECKS_MORE[code] || 'check ' + code; }

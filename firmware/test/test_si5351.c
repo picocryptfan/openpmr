@@ -10,7 +10,7 @@
 #include <stdlib.h>
 #include "uhsdr_board.h"
 #include SI5351_SRC
-#include "si5351_plan.h"
+#include "si5351_regs.h"
 
 struct test_ts ts;
 const OscillatorInterface_t *osc;
@@ -85,8 +85,10 @@ static void t_no_reg2(void)
     for (size_t i = 0; i < sizeof xtal / sizeof xtal[0]; i++) {
         check(si5351_rx_plan(xtal[i], &p) == 0, "rx plan", xtal[i]);
         no_reg2(&p, "rx plan leaves register 2 alone", xtal[i]);
-        check(si5351_start_plan(xtal[i], &p) == 0, "start plan", xtal[i]);
-        no_reg2(&p, "start plan leaves register 2 alone", xtal[i]);
+        si5351_start_t s;   /* clk-start: the start's rows; test_clkregs sends them */
+        check(si5351_start_init(xtal[i], &s) == 0, "start rows", xtal[i]);
+        for (unsigned r = 0; r < SI5351_ROWS; r++)
+            for (unsigned k = 0; k < s.w[r].len; k++) check(s.w[r].reg + k != 2 && s.w[r].reg + k != 183, "the start leaves registers 2 and 183 alone", r);
         unsigned made = 0;
         for (uint32_t f = 100000; f < 250000000; f += 700000)
             if (si5351_tx_plan(xtal[i], f, 0, &p, &out) == 0) { made++; no_reg2(&p, "tx plan leaves register 2 alone", f); }

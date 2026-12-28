@@ -28,6 +28,8 @@
 #endif
 #ifdef PMR171_BOARD
 #include "pmr171_expander_glue.h"
+#include "pmr171_osc_glue.h"
+#include "pmr171_fm_glue.h"
 #endif
 #include "profiling.h"
 #include <assert.h>
@@ -7057,7 +7059,8 @@ static void Pmr171_StartupChecks(void)
 #endif
     /* the Si5351-class clock synth (pmr171_osc_glue.c, Pmr171Si5351_Ready at its init): osc is it when it
      * answered, else osc_dummy (osc_interface.c), whose isPresent is false; review 1 of legacy-startup */
-    { const bool synth = osc->isPresent(); Pmr171_StartupSet(SU_SYNTH, synth ? "ok" : "not found", synth ? SU_DIM : SU_RED); }
+    { const bool synth = osc->isPresent(), good = Pmr171Osc_TxOk();   /* clk-start: check failed, no key-up; not checked, TX goes on */
+      Pmr171_StartupSet(SU_SYNTH, !synth ? "not found" : !good ? "check failed" : Pmr171Osc_Confirmed() ? "ok" : "not checked", synth && good ? SU_DIM : SU_RED); }
     switch (pmr171_eepromcal_result)    /* the stock calibration, read once and never written */
     {
     case PMR171_EEPROMCAL_ALREADY:  Pmr171_StartupSet(SU_EEPROM, "ok", SU_DIM); break;
@@ -8753,6 +8756,7 @@ void UiDriver_TaskHandler_MainTasks()
 	}
 #endif
 #ifdef PMR171_BOARD
+	Pmr171Osc_Tick(HAL_GetTick(), ts.txrx_mode == TRX_MODE_RX && !ts.ptt_req && !pmr171_fm_open);   // clk-start: a clock chip that failed its check, sent again
 	Pmr171TxPolicy_Tick();   // TX lock, the TX range or the region changed while keyed: the TX check again at once
 #endif
 #if defined(PMR171_CAT) && defined(PMR171_BOARD)

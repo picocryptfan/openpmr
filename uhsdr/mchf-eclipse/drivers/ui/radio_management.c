@@ -69,6 +69,7 @@
 #include "pmr171_crypt_clear.h"
 #endif
 #include "pmr171_txrefuse_glue.h"
+#include "pmr171_osc_glue.h"
 uint32_t Pmr171UiKeys_KeyUpHz(void);   /* pmr171_uikeys_glue.c (fix-333-13): split's TX VFO, XIT */
 #include "pmr171_chanui_glue.h"   // chan-txoff: Pmr171ChanUi_TxOff
 #include "pmr171_modekey_glue.h"
@@ -1907,6 +1908,15 @@ void RadioManagement_SwitchTxRx(uint8_t txrx_mode, bool tune_mode)
             CatDriver_DropPtt();
 #endif
             why = TXR_SPUR; // 76
+        }
+        else if (!Pmr171Osc_TxOk()) // clk-start: a register of the clock chip proven wrong, or no answer from it: nothing keys on a wrong clock
+        {
+            tx_ok = false;
+            ts.ptt_req = false; // no key held from before keys when a later round puts it right
+#ifdef PMR171_CAT
+            CatDriver_DropPtt();
+#endif
+            why = TXR_CLOCK_CHIP; // 82
         }
         else if (Pmr171TxCarrier_Faulted()) // tx-review-4 finding 2: an unkey's BK4819 write never went out: no key-up until a restart
         {
