@@ -71,6 +71,9 @@ key-up's and unkey's own writes are still not read back.
 - It is not shown to be the cause: that day's reads fit our values as far as they showed, rewriting every register at 14:56 UTC didn't
   bring signals back, and **PLL B was locked in the 15:15 UTC record**: register 0 read 0x10 in all 6 places of the second copy where bit 6 shows.
   PLL A's lock doesn't show in that record.
+## On a radio (28 Dec 2026, receive only, image bcc123327)
+20 restarts by the probe, `run.py diag` after each: 20 of 20 "confirmed", 0 tried again, 0 not acknowledged, 0 later rounds, PLL A and B locked, spread spectrum not seen on. 7.130 MHz read 67 to 69 dB after every one; noise floor and S-meter at six frequencies as before the install. Left: a restart after a broadcast FM listen, and a cold power-on.
+
 ## Next
 1. Master is merged in (efdcfba47). The coordinator queues `fw clk-start test_clkregs test_clkbus test_osc_own test_txchain`. The size in
    bank 1 is not known before that build. 2. The receive-only run above. 3. The full merge check.
