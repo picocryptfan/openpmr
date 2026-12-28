@@ -1201,6 +1201,7 @@ build/test_clkregs: test/test_clkregs.c test/si5351_chip.h $(SIP) $(wildcard si5
 build/test_osc_own: test/test_osc_own.c test/si5351_chip.h $(UIDRV_SRC) $(OSCG_SRC) $(dir $(OSCG_SRC))pmr171_osc_glue.h $(SIP) $(TUN) $(SI5351) | build
 	mkdir -p build/oscg && cp $(OSCG_SRC) build/oscg/pmr171_osc_glue.c
 	tr -d '\r' < $(UIDRV_SRC) | grep 'Pmr171Osc_Tick(' > build/oscg/tick_call.c && test "$$(wc -l < build/oscg/tick_call.c)" = 1
+	tr -d '\r' < $(UIDRV_SRC) | grep -B1 'Pmr171_StartupSet(SU_SYNTH,' > build/oscg/startup_rows.c && test "$$(wc -l < build/oscg/startup_rows.c)" = 2
 	$(CC) $(CFLAGS) -Wno-unused-function -Wno-float-conversion -Itest/si5351_stub -Ibuild -I$(dir $(SI5351)) -I$(dir $(OSCG_SRC)) \
 	  -DSI5351_SRC='"$(abspath $(SI5351))"' test/test_osc_own.c build/oscg/pmr171_osc_glue.c $(SIP) $(TUN) -lm -o $@
 run-oscown: $(OSCG_T)

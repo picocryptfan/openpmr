@@ -1,7 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * clk-start: the clock chip's start through the real softi2c.c on a bus drawn bit by bit, with the clock chip and the FM chip
  * both answering at 0x60 (the review's model, 28 Dec 2026). A good clock chip must never be refused, whatever the FM chip
- * holds low in a read's second byte and however late it lets go. The bus time of a start is counted here too. */
+ * holds low in a read's second byte and however late it lets go, and a register stuck at a 1 where a 0 belongs never called
+ * confirmed. The bus time of a start is counted here too. */
 #include <stdio.h>
 #include <string.h>
 #include "softi2c.h"
@@ -23,6 +24,7 @@ static struct { long at; uint8_t v; } q[512];
 static int nq, line;
 static long lag;
 static uint8_t shown, held;
+static int stuckreg;                 /* a register that keeps its value; 0: none */
 static void latch(uint8_t v)
 {
     if (nq && !line && now < q[nq - 1].at) nq--;
@@ -53,7 +55,7 @@ static void took(dev_t_ *d)          /* a byte written to it */
     else if (d->fm) { if (d->idx == 1) latch(d->sh); }
     else {
         const uint8_t r = (uint8_t)(d->ptr + d->idx - 1);
-        if (r > 1 && r != 177) d->reg[r] = d->sh;
+        if (r > 1 && r != 177 && r != stuckreg) d->reg[r] = d->sh;
     }
     d->idx++;
 }
@@ -114,6 +116,7 @@ static void power_on(int with_fm)
     nq = line = started = 0;
     lag = 0;
     shown = held = 0;
+    stuckreg = 0;
 }
 
 static si5351_start_t s;
@@ -141,6 +144,7 @@ int main(void)
 {
     int fails = 0;
     long good, hid, bad, dead;
+    uint8_t good_reg[256];
 
     power_on(0);
     (void)run();
@@ -149,6 +153,7 @@ int main(void)
     good = run();
     if (s.r.result != SI5351_OK || s.r.retries || si.reg[3] != SI5351_RX_REG3 || si.reg[53] != 0x10) { fails++; printf("FAIL both chips: result %d\n", s.r.result); }
 
+    memcpy(good_reg, si.reg, sizeof good_reg);
     for (int l = 0; l <= 1; l++) {   /* every delay from 50 us to 12 ms, 50 us apart */
         int n[4] = { 0 };
         for (int us = 50; us <= 12000; us += 50) {
@@ -157,11 +162,10 @@ int main(void)
             line = l;
             (void)run();
             n[s.r.result]++;
-            if (us <= 5000 && s.missed) { fails++; printf("FAIL %d us late: the tries' own wait should do\n", us); }
+            if (us <= 5000 && (s.r.result != SI5351_OK || s.r.retries)) { fails++; printf("FAIL %d us late: the wait should do\n", us); }
             if (s.r.result >= SI5351_SILENT) printf("FAIL %d us late: reg %d, want %02X, got %02X\n", us, s.r.reg, s.r.want, s.r.got);
         }
         fails += n[SI5351_WRONG] + n[SI5351_SILENT];
-        if (n[SI5351_OK] < 100) { fails++; printf("FAIL too few confirmed\n"); }
         printf("clkbus: a good chip, the FM chip late (%s): confirmed %d, not checked %d, refused %d of 240\n",
                l ? "in turn" : "the last only", n[SI5351_OK], n[SI5351_UNSEEN], n[SI5351_WRONG] + n[SI5351_SILENT]);
     }
@@ -177,6 +181,29 @@ int main(void)
         if (n[SI5351_OK] != 1 || n[SI5351_UNSEEN] != 255) { fails++; printf("FAIL the sets of held bits\n"); }
         printf("clkbus: a good chip, the FM chip holding any set of bits: confirmed %d, not checked %d, refused %d of 256\n",
                n[SI5351_OK], n[SI5351_UNSEEN], n[SI5351_WRONG] + n[SI5351_SILENT]);
+    }
+    {   /* every bit stuck at 1 where a 0 belongs, the FM chip prompt to 12 ms late */
+        int total = 0, sure = 0, kept = 0, soon = 0, soon_kept = 0;
+        for (int l = 0; l <= 1; l++)
+            for (int us = 0; us <= 12000; us += us < 1600 ? 400 : 800)
+                for (int r = 3; r < 168; r++)
+                    for (int bit = 0; bit < 8; bit++) {
+                        const uint8_t m = (uint8_t)(1u << bit);
+                        if (!(si5351_readback_mask((uint8_t)r) & m) || (good_reg[r] & m) || !(r == 3 || r == 9 || r == 15 || (r > 15 && r < 25 && (r < 19 || r > 21)) || (r > 33 && r < 58) || r == 149 || r > 164)) continue;
+                        power_on(1);
+                        memcpy(si.reg, good_reg, sizeof si.reg);
+                        si.reg[r] |= m;
+                        stuckreg = r;
+                        lag = us / HALF_US;
+                        line = l;
+                        (void)run();
+                        total++;
+                        sure += s.r.result == SI5351_OK;
+                        kept += s.r.result == SI5351_WRONG;
+                        if (us <= 5000) { soon++; soon_kept += s.r.result == SI5351_WRONG; }
+                    }
+        if (sure || soon_kept != soon || total != 219 * 36) { fails++; printf("FAIL stuck at 1, late\n"); }
+        printf("clkbus: stuck at 1, the FM chip 0 to 12 ms late: %d of %d refused (up to 5 ms: %d of %d), %d confirmed\n", kept, total, soon_kept, soon, sure);
     }
     power_on(1);
     held = 0xFF;

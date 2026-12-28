@@ -8,7 +8,7 @@
 #define REG_RESET 177u
 #define OUT_OFF   0xFFu           /* every output off, and the value that opens the read-back */
 
-enum { P_WRITE = 0, P_OPEN, P_READ, P_LOOK_OPEN, P_LOOK, P_CLEAR, P_OUT, P_AUDIT_OPEN, P_AUDIT, P_LAST, P_END };
+enum { P_WRITE = 0, P_OPEN, P_READ, P_LOOK, P_ON, P_ON_READ, P_END };
 
 /* What the receive and transmit states rely on and never write. Values: AN619's reset values, but 22 and 23, whose
  * bit 7 powers down two outputs this 3-output part hasn't got: a radio's chip read 0x80 there, and in 20 and 21.
@@ -22,9 +22,10 @@ static const si5351_write_t rest[] = {
     {  23, 1, { 0x80 } },               /* bit 6, FBB_INT: PLL B's */
     {  24, 1, { 0x00 } },               /* CLK0 to CLK2 low when off */
     { 165, 3, { 0x00, 0x00, 0x00 } },   /* CLK0 to CLK2: no phase offset */
+    { REG_SSC, 1, { 0x00 } },           /* only its bit 7 counts, and it's written only when that reads 1 */
 };
 #define N_REST (sizeof rest / sizeof rest[0])
-static const uint8_t look[3] = { REG_SSC, 183, 187 };
+static const uint8_t look[2] = { 183, 187 };
 
 uint8_t si5351_readback_mask(uint8_t reg)
 {
@@ -52,24 +53,26 @@ uint8_t si5351_readback_mask(uint8_t reg)
 int si5351_start_init(uint32_t xtal_hz, si5351_start_t *s)
 {
     si5351_plan_t rx;
-    unsigned n = 0;
+    unsigned n = 0, bytes = 0;
     memset(s, 0, sizeof *s);
     s->phase = P_END;
     s->r.result = SI5351_SILENT;           /* nothing sent */
-    if (si5351_rx_plan(xtal_hz, &rx) != 0 || rx.n + N_REST + 1u != SI5351_ROWS
+    if (si5351_rx_plan(xtal_hz, &rx) != 0 || rx.n + N_REST != SI5351_ROWS
         || rx.w[rx.n - 2].reg != REG_RESET || rx.w[rx.n - 1].reg != REG_OUT) return -1;
     s->w[n++] = (si5351_write_t){ REG_OUT, 1, { OUT_OFF } };
     for (unsigned i = 0; i < N_REST; i++) s->w[n++] = rest[i];
-    for (unsigned i = 0; i < rx.n; i++) s->w[n++] = rx.w[i];
-    s->w[SI5351_ROWS - 2].val[0] = 0xA0;   /* PLL A too: only at a start, an unkey resets PLL B alone */
+    for (unsigned i = 0; i < rx.n - 1u; i++) { s->w[n++] = rx.w[i]; }   /* its last, the outputs on, is P_ON's */
+    s->w[SI5351_ROWS - 1].val[0] = 0xA0;   /* PLL A too: only at a start, an unkey resets PLL B alone */
+    for (unsigned i = 0; i < SI5351_ROWS - 1u; i++) bytes += s->w[i].len;
+    if (bytes != SI5351_BYTES) return -1;
     si5351_start_again(s);
     return 0;
 }
 
 void si5351_start_again(si5351_start_t *s)
 {
-    s->at = s->tries = s->k = s->missed = 0;
     s->phase = P_WRITE;
+    s->at = s->k = s->i = s->sweep = s->tries = s->mute = 0;
     memset(&s->r, 0, sizeof s->r);
 }
 
@@ -83,36 +86,23 @@ static void note(si5351_start_t *s, uint8_t result, uint8_t reg, uint8_t want, u
     s->r.got = got;
 }
 
-static int next_row(si5351_start_t *s)
-{
-    s->at++;
-    s->tries = s->k = 0;
-    s->phase = s->at == SI5351_ROWS - 2 ? P_LOOK_OPEN : s->at < SI5351_ROWS ? P_WRITE
-             : s->missed && s->r.result == SI5351_OK ? P_AUDIT_OPEN : P_END;
-    return s->phase == P_END ? SI5351_DONE : SI5351_MORE;
-}
-
 static int more_tries(si5351_start_t *s)
 {
-    if (++s->tries >= SI5351_TRIES) return 0;
-    if (s->r.retries < 255) s->r.retries++;
+    if (s->tries + 1u >= SI5351_TRIES) return 0;
+    s->tries++;
+    s->r.retries++;
     return 1;
 }
 
-static void no_ack(si5351_start_t *s) { if (s->r.noack < 255) s->r.noack++; }
-
-/* the row again, or the next one: what it holds is then judged by the audit, or, not acknowledged, refused */
-static int try_failed(si5351_start_t *s, int silent, uint8_t reg, uint8_t want)
+/* Not acknowledged: the same again after a wait. SI5351_TRIES in a row, and neither chip is there: the outputs on, and over. */
+static int silent(si5351_start_t *s, uint8_t reg)
 {
-    if (silent) no_ack(s);
-    if (more_tries(s)) {
-        s->phase = P_WRITE;
-        s->k = 0;
-        return silent ? SI5351_WAIT : SI5351_MORE;
-    }
-    if (silent) note(s, SI5351_SILENT, reg, want, 0);
-    s->missed = 1;
-    return next_row(s);
+    if (s->r.noack < 255) s->r.noack++;
+    if (++s->mute < SI5351_TRIES) return SI5351_WAIT;
+    note(s, SI5351_SILENT, reg, 0, 0);
+    s->mute = s->tries = 0;
+    s->phase = s->phase < P_ON ? P_ON : P_END;
+    return s->phase == P_END ? SI5351_DONE : SI5351_WAIT;
 }
 
 /* the register as the second byte of a read from the one before it */
@@ -124,123 +114,85 @@ static int read_open(const si5351_io_t *io, uint8_t reg, uint8_t *val)
     return rc;
 }
 
-/* One register of the audit. Every read follows one 0xFF with no write between, so a bit read as 1 earlier in it is one the
- * FM chip has let go of: a 0 there is the clock chip's own. Sweep 0 only gathers those bits; what sweep 1 finds wrong
- * counts once sweep 2 finds the same row wrong. */
-static int audit(const si5351_io_t *io, si5351_start_t *s)
+/* one register read in a sweep, held against what belongs there */
+static void judge(si5351_start_t *s, uint8_t reg, uint8_t want, uint8_t b)
 {
-    const si5351_write_t *w = &s->w[s->at];
-    const uint8_t reg = (uint8_t)(w->reg + s->k), want = w->val[s->k];
-    uint8_t b = 0;
-    if (read_open(io, reg, &b) != 0) {
-        no_ack(s);
-        note(s, SI5351_SILENT, reg, want, 0);
-        s->phase = P_LAST;
-        return SI5351_MORE;
-    }
-    if (s->sweep > 0) {
-        /* outputs off now: of register 3 only bit 2 (CLK2, off in receive too) means anything */
-        const uint8_t miss = (uint8_t)((b ^ want) & (s->at == 0 ? 0x04u : si5351_readback_mask(reg)));
-        const uint8_t proof = (uint8_t)(miss & (b | s->r.open));
-        const uint16_t row = (uint16_t)(1u << s->at);
-        if (proof && s->sweep == 1) s->suspect |= row;
-        else if (proof && (s->suspect & row)) {
-            note(s, SI5351_WRONG, reg, want, b);
-            s->r.wrong |= proof;
-        } else if (miss) {
-            note(s, SI5351_UNSEEN, reg, want, b);
-            s->r.hidden |= miss;
-        }
-    }
-    s->r.open |= b;
-    if (++s->k < w->len) return SI5351_MORE;
-    s->k = 0;
-    if (++s->at < SI5351_ROWS - 2) return SI5351_MORE;
-    s->at = 0;
-    if (++s->sweep > 2 || (s->sweep == 2 && !s->suspect)) s->phase = P_LAST;
-    return SI5351_MORE;
+    /* outputs off now: of register 3 only bit 2 (CLK2, off in receive too) means anything */
+    const uint8_t miss = (uint8_t)((b ^ want) & (s->at == 0 ? 0x04u : si5351_readback_mask(reg)));
+    uint8_t *now = &s->now[s->i], *bad = &s->bad[s->i];
+    *now = (uint8_t)((s->sweep ? *now : 0u) | (miss & b));
+    if (miss) note(s, SI5351_UNSEEN, reg, want, b);
+    s->r.unsure |= miss & want;
+    if (!s->sweep) return;
+    *bad = s->tries ? *bad & *now : *now;
+    const uint8_t proof = s->tries == SI5351_TRIES - 1u ? *bad : 0u;
+    if (proof) note(s, SI5351_WRONG, reg, want, b | *now);
+    s->r.wrong |= proof;
+    s->r.unsure |= *now & (uint8_t)~proof;
 }
 
 int si5351_start_step(const si5351_io_t *io, si5351_start_t *s)
 {
     static const uint8_t off = OUT_OFF, on = SI5351_RX_REG3;
-    const si5351_write_t *w = &s->w[s->at < SI5351_ROWS ? s->at : SI5351_ROWS - 1];
-    uint8_t reg = (uint8_t)(w->reg + s->k), want = w->val[s->k], b = 0, b0 = 0;
+    const si5351_write_t *w = &s->w[s->at];
+    const uint8_t reg = (uint8_t)(w->reg + s->k);
+    uint8_t b = 0, b2 = 0;
     switch (s->phase) {
     case P_WRITE:
-        if (io->wr(io->ctx, w->reg, w->val, w->len) != 0) return try_failed(s, 1, w->reg, w->val[0]);
-        if (s->at == 0 || w->reg == REG_RESET) return next_row(s);
-        s->phase = w->reg == REG_OUT ? P_OUT : P_OPEN;
+        if (reg != REG_SSC || (s->r.look[0] & 0x80u)) {
+            b = s->r.look[0] & 0x7Fu;                    /* spread spectrum read as on: only its own bit cleared */
+            if (io->wr(io->ctx, reg, reg == REG_SSC ? &b : w->val, w->len) != 0) return silent(s, reg);
+            s->mute = 0;
+        }
+        if (++s->at == SI5351_ROWS) { s->at = 0; s->phase = P_OPEN; }
         return SI5351_MORE;
     case P_OPEN:
-        if (io->wr(io->ctx, REG_OUT, &off, 1) != 0) return try_failed(s, 1, w->reg, w->val[0]);
+        if (io->wr(io->ctx, REG_OUT, &off, 1) != 0) return silent(s, REG_OUT);
+        s->mute = 0;
         s->phase = P_READ;
-        return s->tries ? SI5351_WAIT : SI5351_MORE;   /* an FM chip that lets go late */
+        return SI5351_WAIT;                              /* an FM chip that lets go late */
     case P_READ:
-        if (read_open(io, reg, &b) != 0) return try_failed(s, 1, reg, want);
-        s->r.seen |= b;
-        if ((b ^ want) & si5351_readback_mask(reg)) return try_failed(s, 0, reg, want);
-        return ++s->k < w->len ? SI5351_MORE : next_row(s);
-
-    case P_LOOK_OPEN:
-        if (io->wr(io->ctx, REG_OUT, &off, 1) != 0) {
-            no_ack(s);
-            if (more_tries(s)) return SI5351_WAIT;
-            note(s, SI5351_SILENT, REG_SSC, 0, 0);
-        }
+        if (read_open(io, reg, &b) != 0) return silent(s, reg);
+        s->mute = 0;
+        judge(s, reg, w->val[s->k], b);
+        if (reg == REG_SSC) s->r.look[0] = (uint8_t)((s->sweep ? s->r.look[0] : 0u) | b);
+        s->i++;
+        if (++s->k < w->len) return SI5351_MORE;
         s->k = 0;
-        s->phase = P_LOOK;
-        return SI5351_WAIT;
-    case P_LOOK:
-        if (read_open(io, look[s->k], &b) != 0) {
-            no_ack(s);
-            if (s->k == 0) {
-                if (more_tries(s)) return SI5351_WAIT;
-                note(s, SI5351_SILENT, REG_SSC, 0, 0);
-            }
+        if (++s->at < SI5351_ROWS - 1) return SI5351_MORE;
+        s->at = s->i = 0;
+        s->sweep ^= 1u;
+        if (s->sweep) return SI5351_MORE;
+        if (s->r.result != SI5351_OK && more_tries(s)) {
+            s->r.result = SI5351_OK;
+            s->r.unsure = 0;
+            s->phase = P_WRITE;
+        } else {
+            s->tries = 0;
+            s->phase = P_LOOK;
         }
-        s->r.look[s->k] = b;
-        if (s->k == 0 && (b & 0x80u)) {     /* spread spectrum on: nothing but the clock chip can say so */
-            if (more_tries(s)) { s->phase = P_CLEAR; return SI5351_MORE; }
-            note(s, SI5351_WRONG, REG_SSC, b & 0x7Fu, b);
-            s->r.wrong |= 0x80u;
-        }
-        if (++s->k == sizeof look) { s->k = s->tries = 0; s->phase = P_WRITE; }
         return SI5351_MORE;
-    case P_CLEAR:
-        b = s->r.look[0] & 0x7Fu;
-        if (io->wr(io->ctx, REG_SSC, &b, 1) != 0) no_ack(s);   /* read again anyway */
-        s->phase = P_LOOK_OPEN;
+    case P_LOOK:                                         /* for diag, not judged */
+        if (read_open(io, look[s->k], &s->r.look[s->k + 1u]) != 0) return silent(s, look[s->k]);
+        s->mute = 0;
+        if (++s->k == sizeof look) { s->k = 0; s->phase = P_ON; }
         return SI5351_MORE;
-
-    case P_OUT:   /* the last write is 0xFC, so bits 0 and 1 show in a read's first byte (the register number, 3) */
-        if (read_open(io, REG_OUT, &b) != 0 || io->rd(io->ctx, REG_OUT, &b0, 1) != 0) return try_failed(s, 1, REG_OUT, want);
-        b |= b0;
-        b0 = (uint8_t)((b ^ want) & si5351_readback_mask(REG_OUT));
-        if (!b0) return next_row(s);
-        if (s->tries == SI5351_TRIES - 1 && (b0 & b)) {
-            note(s, SI5351_WRONG, REG_OUT, want, b);
-            s->r.wrong |= b0 & b;
+    case P_ON:
+        if (io->wr(io->ctx, REG_OUT, &on, 1) != 0) return silent(s, REG_OUT);
+        s->mute = 0;
+        s->phase = P_ON_READ;
+        return SI5351_MORE;
+    case P_ON_READ:   /* bits 0 and 1 show in a read's first byte: the register number sent is 3 */
+        if (io->rd(io->ctx, REG_OUT, &b, 1) != 0 || io->rd(io->ctx, REG_OUT, &b2, 1) != 0) return silent(s, REG_OUT);
+        s->mute = 0;
+        b = (uint8_t)((b | b2) & 0x03u);
+        if (b && more_tries(s)) {
+            s->phase = P_ON;
+            return SI5351_MORE;
         }
-        return try_failed(s, 0, REG_OUT, want);
-
-    case P_AUDIT_OPEN:
-        s->at = s->k = s->sweep = 0;
-        s->suspect = 0;
-        s->phase = P_AUDIT;
-        if (io->wr(io->ctx, REG_OUT, &off, 1) != 0) {
-            no_ack(s);
-            note(s, SI5351_SILENT, REG_OUT, off, 0);
-            s->phase = P_LAST;
-        }
-        return SI5351_WAIT;
-    case P_AUDIT:
-        return audit(io, s);
-    case P_LAST:  /* the outputs on again */
-        if (io->wr(io->ctx, REG_OUT, &on, 1) != 0) {
-            no_ack(s);
-            if (more_tries(s)) return SI5351_WAIT;
-            note(s, SI5351_SILENT, REG_OUT, on, 0);
+        if (b) {
+            note(s, SI5351_WRONG, REG_OUT, on, on | b);
+            s->r.wrong |= b;
         }
         s->phase = P_END;
         return SI5351_DONE;

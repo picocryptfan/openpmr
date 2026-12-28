@@ -18,7 +18,7 @@
 
 static bool pmr171_osc_present;
 
-/* clk-start: the start and its later rounds. A round leaves the outputs off from its first step to its last, 35 to
+/* clk-start: the start and its later rounds. A round leaves the outputs off from its first step to its last, 50 to
  * 150 ms by test_clkbus and the passes between, so receive pauses; a round once begun goes to its end. */
 #define OSC_ROUNDS   10u      /* rounds after the start's own, then no more until a restart */
 #define OSC_ROUND_MS 2000u
@@ -26,9 +26,9 @@ static bool pmr171_osc_present;
 #define OSC_LOCK_MS  21u      /* the PLLs reset to the status read: 20 ms or more on a 1 ms clock */
 static si5351_start_t osc_start;
 static bool osc_sure, osc_tx, osc_busy;
-static enum { ST_NEW, ST_LOCKING, ST_READ } osc_status;
-static uint8_t osc_rounds, osc_proof;   /* osc_proof: bits proven wrong in any start so far */
-static uint32_t osc_next_ms;
+static bool osc_status_due;   /* the status, read once after each start when the PLLs have had time to lock */
+static uint8_t osc_rounds, osc_wrong;   /* osc_wrong: the rounds that must still read all of it right, once proven wrong */
+static uint32_t osc_next_ms, osc_wait_ms;   /* osc_wait_ms: a wait that counts from the next pass, so none of this one's steps use it up */
 volatile uint32_t pmr171_clkstart[7] __attribute__((used));
 
 static int osc_rd(void *ctx, uint8_t reg, uint8_t *val, size_t len) { (void)ctx; return Pmr171Si5351_Read(reg, val, len); }
@@ -39,14 +39,15 @@ static void osc_over(void)
 {
     const si5351_start_rec_t *r = &osc_start.r;
     const uint8_t result = pmr171_osc_present ? r->result : SI5351_SILENT;
-    osc_proof |= r->wrong;
     osc_sure = result == SI5351_OK;
-    /* bits proven wrong before have to show now: only then does a start with others hidden say they are right */
-    osc_tx = osc_sure || (result == SI5351_UNSEEN && (osc_proof & ~r->open) == 0);
+    /* once proven wrong, two rounds that read all of it right let go: a 0 alone may be the FM chip's */
+    if (result == SI5351_WRONG) { osc_wrong = 2; }
+    else if (osc_sure && osc_wrong != 0) { osc_wrong--; }
+    osc_tx = result <= SI5351_UNSEEN && osc_wrong == 0;
     pmr171_clkstart[1] = SI5351_ROWS | (uint32_t)r->retries << 8 | (uint32_t)result << 16 | (uint32_t)r->reg << 24;
-    pmr171_clkstart[2] = r->want | (uint32_t)r->got << 8 | (uint32_t)r->seen << 16 | (uint32_t)r->noack << 24;
+    pmr171_clkstart[2] = r->want | (uint32_t)r->got << 8 | (uint32_t)r->noack << 24;
     pmr171_clkstart[3] = r->look[0] | (uint32_t)r->look[1] << 8 | (uint32_t)r->look[2] << 16;
-    pmr171_clkstart[4] = (pmr171_osc_present ? 1u : 0u) | (osc_tx ? 2u : 0u) | (uint32_t)osc_rounds << 8 | (uint32_t)r->hidden << 16;
+    pmr171_clkstart[4] = (pmr171_osc_present ? 1u : 0u) | (osc_tx ? 2u : 0u) | (uint32_t)osc_rounds << 8 | (uint32_t)r->unsure << 16;
     if (osc_rounds == 0)
     {
         pmr171_clkstart[5] = osc_tx ? 0u : pmr171_clkstart[1];
@@ -68,23 +69,22 @@ bool Pmr171Osc_TxOk(void)
 void Pmr171Osc_Tick(uint32_t ms, bool may)
 {
     if (!osc_busy && !may) { return; }
-    if (!osc_busy && osc_status != ST_READ)   /* once after each start, when the PLLs have had time to lock */
+    if (osc_wait_ms != 0)
     {
-        if (osc_status == ST_NEW)
-        {
-            osc_status = ST_LOCKING;
-            osc_next_ms = ms + OSC_LOCK_MS;
-        }
-        if ((int32_t)(ms - osc_next_ms) < 0) { return; }
+        osc_next_ms = ms + osc_wait_ms;
+        osc_wait_ms = 0;
+    }
+    if ((int32_t)(ms - osc_next_ms) < 0) { return; }
+    if (osc_status_due)
+    {
         uint8_t st = 0;
         const int rc = si5351_status(&osc_io, &st);
         pmr171_clkstart[3] = (pmr171_clkstart[3] & 0x00FFFFFFu) | (uint32_t)st << 24;
         pmr171_clkstart[4] |= rc == 0 ? 4u : 0u;
-        osc_status = ST_READ;
+        osc_status_due = false;
         osc_next_ms = ms + OSC_ROUND_MS;
         return;
     }
-    if ((int32_t)(ms - osc_next_ms) < 0) { return; }   /* between rounds, or the round's own wait */
     if (!osc_busy)
     {
         if (osc_tx || osc_rounds >= OSC_ROUNDS) { return; }
@@ -98,9 +98,10 @@ void Pmr171Osc_Tick(uint32_t ms, bool may)
     {
         osc_busy = false;
         osc_over();
-        osc_status = ST_NEW;
+        osc_status_due = true;
+        osc_wait_ms = OSC_LOCK_MS;
     }
-    else if (st == SI5351_WAIT) { osc_next_ms = ms + SI5351_WAIT_MS + 1u; }
+    else if (st == SI5351_WAIT) { osc_wait_ms = SI5351_WAIT_MS + 1u; }
 }
 
 bool Pmr171Osc_IsPresent(void)
@@ -166,8 +167,9 @@ const OscillatorInterface_t osc_pmr171 =
 void Pmr171Osc_Init(void)
 {
     osc_busy = false;
-    osc_status = ST_NEW;
-    osc_rounds = osc_proof = 0;
+    osc_status_due = true;
+    osc_wait_ms = OSC_LOCK_MS;
+    osc_rounds = osc_wrong = 0;
     const int rc = si5351_start_init(PMR171_SI5351_XTAL_HZ, &osc_start);
     pmr171_osc_present = false;
     for (uint32_t i = 0; i < SI5351_TRIES && !pmr171_osc_present; i++)

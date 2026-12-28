@@ -18,6 +18,9 @@ typedef struct {
     int no3;                 /* 1: register 3 reads 0 in bits 3 to 7 */
     int lose;                /* the n-th write from now (1 on) is acknowledged by the FM chip and lost; 0: none */
     int blank;               /* the n-th read from now shows only 0s, once */
+    int let_go;              /* the n-th read from now hides nothing, once */
+    int hide;                /* the chance, in 1,000, that the FM chip hides a bit of a second byte: each bit, each read */
+    uint32_t seed;
     int nack;                /* the next n transactions aren't acknowledged; -1: none ever is */
     int n_rd, n_wr, bytes;
     uint8_t order[256];
@@ -42,16 +45,27 @@ static inline int chip_nacks(chip_t *c)
     return c->nack < 0;
 }
 
+static inline uint8_t chip_hides(chip_t *c)
+{
+    uint8_t m = c->hold;
+    for (int i = 0; c->hide && i < 8; i++) {
+        c->seed = c->seed * 1103515245u + 12345u;
+        if ((int)((c->seed >> 12) % 1000u) < c->hide) m |= (uint8_t)(1u << i);
+    }
+    return c->let_go > 0 && --c->let_go == 0 ? 0 : m;
+}
+
 static inline int chip_rd(void *ctx, uint8_t reg, uint8_t *val, size_t len)
 {
     chip_t *c = ctx;
     c->n_rd++;
     c->bytes += (int)len + 3;
     if (chip_nacks(c)) return -1;
+    const uint8_t hides = chip_hides(c);
     for (size_t i = 0; i < len; i++) {
         val[i] = c->reg[(reg + i) & 0xFF];
         if (c->no3 && ((reg + i) & 0xFF) == 3) val[i] &= 0x07;
-        if (c->fm) val[i] &= i == 0 ? reg & 0x3Fu : i == 1 ? c->fm2 & ~c->hold : 0u;
+        if (c->fm) val[i] &= i == 0 ? reg & 0x3Fu : i == 1 ? c->fm2 & ~hides : 0u;
     }
     if (c->blank > 0 && --c->blank == 0) memset(val, 0, len);
     return 0;

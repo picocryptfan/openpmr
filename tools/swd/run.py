@@ -1889,11 +1889,11 @@ def clks_start(w1, w2, tx, hidden=None):
     kind, reg, want, got = w1 >> 16 & 0xFF, w1 >> 24, w2 & 0xFF, w2 >> 8 & 0xFF
     at = "register %d, 0x%02X wanted, 0x%02X read" % (reg, want, got)
     if kind == 0:
-        said = "confirmed"
+        said = "confirmed" if tx else "confirmed once, no TX (found wrong before: a second right round is needed)"
     elif kind == 1:
         said = "not checked, %s: %s, first at %s" % (
-            "TX allowed" if tx else "no TX (a value found wrong before doesn't show)",
-            "bits never seen" if hidden is None else "bits 0x%02X never seen" % hidden, at)
+            "TX allowed" if tx else "no TX (found wrong before, and not all read right since)",
+            "bits not read right" if hidden is None else "bits 0x%02X not read right" % hidden, at)
     elif kind == 2:
         said = "SILENT, no TX: no acknowledge at register %d" % reg
     else:
@@ -2319,7 +2319,7 @@ PROBLEM_FIELDS = (
     ("panel DMA timed out", r"^panel DMA: .*timed out (\d+),", _n()),
     ("js8 slots lost, not by TX", r"^js8 lost: \d+ by TX, (\d+) late .*?, (\d+) dropped, (\d+) short, .* (\d+) with no reason;",
      lambda m: max(0, int(m.group(1)) - 1) + sum(int(m.group(i)) for i in (2, 3, 4))),
-    ("clock chip check failed", r"^clock chip: (NOT found|SILENT|WRONG|not checked, no TX)", lambda m: None),
+    ("clock chip check failed", r"^clock chip: (NOT found|SILENT|WRONG|not checked, no TX|confirmed once, no TX)", lambda m: None),
     ("scope FFT frames dropped", r"^scope: (\d+) FFT frames dropped", _n()),
     ("band path FM moves refused", r"^expanders: .*FM moves refused (\d+)", _n()),
     ("band path not the signal's", r"^band path for the signal: (applied \d+ Hz, signal \d+ Hz), .*apart",

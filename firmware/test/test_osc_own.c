@@ -26,17 +26,22 @@ typedef struct { uint8_t reg; size_t len; uint8_t val[16]; } wr_t;
 static wr_t wlog[256];
 static int nlog, ready_rc, ready_late, waits, fails;
 static chip_t chip;
-static uint32_t now, reset_ms;   /* passes()' clock, and the last PLL reset on it */
+static uint32_t us, reset_us;    /* the clock, which runs while the bus is used too, 90 us a byte; the last PLL reset on it */
 static int early;                /* status reads under 20 ms after one */
-static uint32_t open_ms;         /* the last 0xFF to register 3 */
-static int hurried;              /* reads of 149 in a round under 5 ms after it */
+static uint32_t open_us;         /* the last 0xFF to register 3 */
+static int opened, hurried, looked;   /* first reads after one in a round: under 5 ms after it, and all */
 static bool ticking;
 static uint32_t pass_ms = 10;
+static uint32_t off_us, off_most[2]; /* the outputs off in a round, by passes of 1 ms and of 10 */
 
 int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 {
-    if (reg == 177) reset_ms = now;
-    if (reg == 3 && val[0] == 0xFF) open_ms = now;
+    if (ticking && reg == 3 && val[0] == 0xFF && chip.reg[3] != 0xFF) off_us = us;
+    us += 90u * ((uint32_t)len + 2u);
+    if (ticking && reg == 3 && val[0] != 0xFF && us - off_us > off_most[pass_ms > 1]) off_most[pass_ms > 1] = us - off_us;
+    if (reg == 177) reset_us = us;
+    if (reg == 3) opened = val[0] == 0xFF;
+    if (opened) open_us = us;
     if (nlog < 256) {
         wlog[nlog].reg = reg;
         wlog[nlog].len = len;
@@ -48,8 +53,10 @@ int Pmr171Si5351_Write(uint8_t reg, const uint8_t *val, size_t len)
 
 int Pmr171Si5351_Read(uint8_t reg, uint8_t *val, size_t len)
 {
-    if (reg == 0xFF && now - reset_ms < 20u) early++;
-    if (ticking && reg == 148 && now - open_ms < SI5351_WAIT_MS) hurried++;
+    if (reg == 0xFF && us - reset_us < 20000u) early++;
+    if (ticking && opened) { looked++; hurried += us - open_us < SI5351_WAIT_MS * 1000u; }
+    opened = 0;
+    us += 90u * ((uint32_t)len + 3u);
     return chip_rd(&chip, reg, val, len);
 }
 void Pmr171Expander_WaitMs(unsigned ms) { waits += (int)ms; }
@@ -68,6 +75,7 @@ static void check(int ok, const char *what, double v)
 static int start(int ours, wr_t *w, const OscillatorInterface_t **o)
 {
     nlog = 0;
+    us = 0;
     osc = NULL;
     if (ours) Pmr171Osc_Init(); else Si5351a_Init();
     memcpy(w, wlog, sizeof wlog);
@@ -112,9 +120,9 @@ static int passes(uint32_t *ms, uint32_t ms_end, bool may)
     int most = 0;
     for (; *ms < ms_end; *ms += pass_ms) {
         const int b = chip.bytes;
-        now = *ms;
+        if (us < *ms * 1000u) us = *ms * 1000u;
         ticking = true;
-        Pmr171Osc_Tick(*ms, may);
+        Pmr171Osc_Tick(us / 1000u, may);
         ticking = false;
         if (chip.bytes - b > most) most = chip.bytes - b;
     }
@@ -137,6 +145,45 @@ static int call_may(int mode, bool ptt, bool fm)
     return may;
 }
 
+/* the start-up screen's own lines for the clock chip, cut out the same way: 0 for red */
+static const char *su_text;
+static int su_dim;
+enum { SU_SYNTH, SU_RED, SU_DIM };
+static void Pmr171_StartupSet(int row, const char *text, int colour) { (void)row; su_text = text; su_dim = colour == SU_DIM; }
+static int screen(const char *text, int dim)
+{
+    su_text = "";
+#include "oscg/startup_rows.c"
+    return strcmp(su_text, text) == 0 && su_dim == dim;
+}
+
+/* every bit stuck at 1 where a 0 belongs, the FM chip hiding each bit in 1 read of 100: once refused, no round lets it key */
+static void let_go(void)
+{
+    static wr_t w[256];
+    const OscillatorInterface_t *o;
+    int n = 0, proven = 0, keyed = 0;
+    for (int rep = 0; rep < 5; rep++)
+        for (int r = 3; r < 168; r++)
+            for (int bit = 0; bit < 8; bit++) {
+                chip_power_on(&chip, 0);
+                (void)start(1, w, &o);
+                if ((!chip.written[r] && r != 149) || r == 177 || !(si5351_readback_mask((uint8_t)r) & ~chip.reg[r] & (1 << bit))) continue;
+                chip.reg[r] |= (uint8_t)(1u << bit);
+                chip.stuck[r] = 1;
+                chip.hide = 10;
+                chip.seed = (uint32_t)++n * 7919u;
+                (void)start(1, w, &o);
+                if (Pmr171Osc_TxOk()) continue;
+                proven++;
+                uint32_t ms = 200;
+                (void)passes(&ms, 30000, true);
+                keyed += Pmr171Osc_TxOk();
+            }
+    check(n == 219 * 5 && proven >= n - 2 && keyed == 0, "refused, then let key in a round", keyed);
+    printf("osc-own: stuck at 1, 1 %% of reads hidden: %d of %d refused at switch-on, %d of them let key in 10 rounds\n", proven, n, keyed);
+}
+
 static void rounds(void)
 {
     for (int i = 0; i < 8; i++)
@@ -149,9 +196,10 @@ static void rounds(void)
     chip_power_on(&chip, 0);
     (void)start(1, w, &o);
     check(Pmr171Osc_Confirmed() && Pmr171Osc_TxOk() && o == &osc_pmr171 && waits == SI5351_WAIT_MS, "confirmed at the start", waits);
+    check(screen("ok", 1), "the start-up screen: ok", su_dim);
     int rd = chip.n_rd;
-    now = reset_ms = 0;
-    for (ms = 0; ms < 21; ms++) { now = ms; Pmr171Osc_Tick(ms, true); }
+    us = reset_us = 0;
+    for (ms = 0; ms < 21; ms++) { us = ms * 1000u; Pmr171Osc_Tick(ms, true); }
     check(chip.n_rd == rd, "no status read in the first 20 ms", chip.n_rd - rd);
     (void)passes(&ms, 60000, true);
     check(chip.n_rd == rd + 1 && nlog == chip.n_wr && Pmr171Osc_Confirmed(), "then one status read and no write", chip.n_rd - rd);
@@ -164,6 +212,7 @@ static void rounds(void)
     (void)start(1, w, &o);
     check(!Pmr171Osc_Confirmed() && !Pmr171Osc_TxOk() && o == &osc_pmr171 && chip.reg[3] == SI5351_RX_REG3, "stuck: not confirmed, receive on", 0);
     check((pmr171_clkstart[1] >> 16) == (15u << 8 | SI5351_WRONG) && (pmr171_clkstart[2] & 0xFFFFu) == 0x0C00u, "stuck: the record names it", pmr171_clkstart[2]);
+    check(screen("check failed", 0), "the start-up screen: check failed, red", su_dim);
     const uint32_t first1 = pmr171_clkstart[1], first2 = pmr171_clkstart[2];
     ms = 100;
     int wr = chip.n_wr;
@@ -195,19 +244,22 @@ static void rounds(void)
     while (chip.n_wr == wr && ms < 12000) (void)passes(&ms, ms + 10, true);
     check(chip.reg[3] == 0xFF && !Pmr171Osc_TxOk(), "a round under way, not confirmed yet", chip.reg[3]);
     (void)passes(&ms, ms + 2000, false);
-    check(Pmr171Osc_Confirmed() && Pmr171Osc_TxOk() && chip.reg[3] == SI5351_RX_REG3 && chip.reg[15] == 0, "ended: confirmed", chip.reg[15]);
+    check(Pmr171Osc_Confirmed() && !Pmr171Osc_TxOk() && chip.reg[3] == SI5351_RX_REG3 && chip.reg[15] == 0, "ended: confirmed once, still refused", chip.reg[15]);
+    (void)passes(&ms, ms + 3000, true);
+    check(Pmr171Osc_Confirmed() && Pmr171Osc_TxOk(), "confirmed twice: allowed", pmr171_clkstart[4] >> 8);
 
     /* a good chip the FM chip hides: TX goes on, no round, and the record says which bits */
     chip_power_on(&chip, 0);
     chip.hold = 0x24;
     (void)start(1, w, &o);
     check(Pmr171Osc_TxOk() && !Pmr171Osc_Confirmed(), "hidden: TX allowed, not confirmed", 0);
+    check(screen("not checked", 1), "the start-up screen: not checked, not red", su_dim);
     wr = chip.n_wr;
     ms = 100;
     (void)passes(&ms, 30000, true);
     check(chip.n_wr == wr && pmr171_clkstart[4] == (0x240000u | 7u) && (pmr171_clkstart[1] >> 16 & 0xFF) == SI5351_UNSEEN, "hidden: no round, the bits named", pmr171_clkstart[4]);
 
-    /* proven wrong once, then hidden: still refused until those bits show again, right */
+    /* proven wrong once, then hidden: still refused until a start reads every register right */
     chip_power_on(&chip, 0);
     chip.reg[15] = 0x0C;
     chip.stuck[15] = 1;
@@ -221,7 +273,13 @@ static void rounds(void)
     pass_ms = 10;
     chip.hold = 0x10;
     (void)passes(&ms, 9000, true);
-    check(Pmr171Osc_TxOk() && !Pmr171Osc_Confirmed(), "those bits seen right, another hidden: allowed", 0);
+    check(!Pmr171Osc_TxOk(), "another bit hidden: still refused", 0);
+    chip.hold = 0;
+    (void)passes(&ms, 15000, true);
+    check(Pmr171Osc_TxOk() && Pmr171Osc_Confirmed(), "all seen right: allowed", 0);
+    chip.hold = 0x08;                /* a new start forgets it */
+    (void)start(1, w, &o);
+    check(Pmr171Osc_TxOk() && !Pmr171Osc_Confirmed(), "the next switch-on starts afresh", 0);
 
     /* a chip that answers late is waited for; a bus that never answers: absent, never confirmed, still bounded */
     chip_power_on(&chip, 0);
@@ -235,12 +293,17 @@ static void rounds(void)
     ms = 100;
     (void)passes(&ms, 90000, true);
     check(o == NULL && !Pmr171Osc_Confirmed() && !Pmr171Osc_TxOk() && (pmr171_clkstart[4] & 3u) == 0, "dead: absent, not confirmed", pmr171_clkstart[4]);
+    osc = &osc_pmr171;               /* its isPresent is false now, as osc_dummy's */
+    check(screen("not found", 0), "the start-up screen: not found, red", su_dim);
     ready_rc = 0;
     waits = 0;
     (void)start(1, w, &o);          /* the FM chip's probe answers, then nothing */
-    check(!Pmr171Osc_TxOk() && waits <= (int)((SI5351_ROWS * SI5351_TRIES + 6) * SI5351_WAIT_MS), "hangs: refused, bounded", waits);
+    check(!Pmr171Osc_TxOk() && waits <= (int)(2 * SI5351_TRIES * SI5351_WAIT_MS), "hangs: refused, bounded", waits);
     check(early == 0, "no status read under 20 ms after a PLL reset", early);
-    check(hurried == 0, "a round waits where the start does", hurried);
+    let_go();
+    check(hurried == 0 && looked > 100, "a round waits 5 ms or more after its own steps", hurried);
+    check(off_most[0] > 0 && off_most[0] < 200000u && off_most[1] < 400000u, "the outputs off in a round", off_most[0]);
+    printf("osc-own: a round has the outputs off up to %.0f ms by passes of 1 ms, %.0f by passes of 10\n", off_most[0] / 1000.0, off_most[1] / 1000.0);
     chip_power_on(&chip, 0);
 }
 

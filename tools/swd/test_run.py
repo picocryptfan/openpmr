@@ -2953,7 +2953,7 @@ def test_diag_clock_chip_start():
                   "clock chip as read: status 0x10 (PLL A locked, PLL B locked), registers 149 0x00 (spread spectrum not seen on), 183 0xD2, 187 0xD2"]
     assert run.problems_of(ok) == {}
     hid = say(M, 13 | 6 << 8 | 1 << 16 | 34 << 24, 0x00DB00FF, 0x10D2D200, 7 | 0x24 << 16, 0, 0)
-    assert hid[0] == ("clock chip: not checked, TX allowed: bits 0x24 never seen, first at register 34, 0xFF wanted, 0x00 read; "
+    assert hid[0] == ("clock chip: not checked, TX allowed: bits 0x24 not read right, first at register 34, 0xFF wanted, 0x00 read; "
                       "6 tried again, 0 not acknowledged; 0 later rounds")
     assert len(hid) == 2 and run.problems_of(hid) == {}
     w1, w2 = 13 | 2 << 8 | 3 << 16 | 15 << 24, 0x00FF0C00
@@ -2966,6 +2966,8 @@ def test_diag_clock_chip_start():
     assert "confirmed" in mended[0] and "2 later rounds" in mended[0] and "at switch-on: WRONG" in mended[1] and run.problems_of(mended) == {}
     still = say(M, 13 | 1 << 16 | 34 << 24, 0xFF, 0, 5 | 1 << 8 | 8 << 16, w1, w2)
     assert "not checked, no TX" in still[0] and run.problems_of(still) != {}
+    once = say(M, 13, 0, 0, 5 | 1 << 8, w1, w2)
+    assert once[0].startswith("clock chip: confirmed once, no TX") and run.problems_of(once) != {}
     quiet = say(M, 13 | 26 << 8 | 2 << 16 | 3 << 24, 45 << 24 | 0xFF, 0, 1, 0, 0)
     assert "SILENT, no TX: no acknowledge at register 3; 26 tried again, 45 not acknowledged" in quiet[0] and run.problems_of(quiet) != {}
     gone = say(M, 13 | 2 << 16, 0, 0, 0, 13 | 2 << 16, 0)
