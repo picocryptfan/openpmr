@@ -68,11 +68,11 @@ ramck() {
   arm-none-eabi-objdump -d --no-show-raw-insn --disassemble=main "$1" | awk '/\tbl\t/ { n++ } /\tbl\t.*<Pmr171VuBench_Start>/ && !s { s = n } /\tbl\t.*<HAL_Init(Tick[^>]*)?>/ && !h { h = n }
     END { if (!s) print "main never calls Pmr171VuBench_Start"; else if (!h) print "no HAL_Init or HAL_InitTick in main"; else if (h < s) print "main calls Pmr171VuBench_Start after HAL_Init" }'
 }
-# rammade NAME SECTION CALLS: a small ELF with the five in SECTION, whose main makes CALLS
+# rammade NAME SECTION CALLS: a small ELF with the seven in SECTION, whose main makes CALLS
 rammade() {
   cat > "$T/$1.c" <<EOF
 #define V __attribute__((section("$2"), used))
-V volatile unsigned char pmr171_vub_knobs[4]; V unsigned pmr171_vub_if[2], pmr171_vub_timer[3], pmr171_vub_check[40], pmr171_txlast[55];
+V volatile unsigned char pmr171_vub_knobs[4]; V unsigned pmr171_vub_if[2], pmr171_vub_more[2], pmr171_vub_osc, pmr171_vub_timer[3], pmr171_vub_check[40], pmr171_txlast[55];
 #define F __attribute__((noinline)) void
 F Pmr171VuBench_Start(void) { __asm__ volatile (""); }
 F HAL_Init(void) { __asm__ volatile (""); }
@@ -81,7 +81,7 @@ EOF
   $cc -mcpu=cortex-m7 -mthumb -O1 -nostdlib -Wl,--entry=main -Wl,--gc-sections -Wl,-T"$ROOT/uhsdr/mchf-eclipse/linker/arm-gcc-link_h7_pmr171.ld" "$T/$1.c" -o "$T/$1.elf" > "$T/cc.txt" 2>&1 || head -3 "$T/cc.txt"
 }
 rammade good vub_ram 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/good.elf"); [ -z "$o" ]; ck $? "the words in DTCM, set in time, and still: $o"
-rammade ram .data.x 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/ram.elf"); [ "$(grep -c 'not in the DTCM' <<<"$o")" = 5 ]; ck $? "the words in cached memory pass: $o"
+rammade ram .data.x 'Pmr171VuBench_Start(); HAL_Init();'; o=$(ramck "$T/ram.elf"); [ "$(grep -c 'not in the DTCM' <<<"$o")" = 7 ]; ck $? "the words in cached memory pass: $o"
 rammade none vub_ram 'HAL_Init();'; o=$(ramck "$T/none.elf"); grep -q 'never calls' <<<"$o"; ck $? "a main that never sets them passes: $o"
 rammade late vub_ram 'HAL_Init(); Pmr171VuBench_Start();'; o=$(ramck "$T/late.elf"); grep -q 'after HAL_Init' <<<"$o"; ck $? "a main that sets them after SysTick started passes: $o"
 if [ $# -ge 1 ]; then o=$(ramck "$T/bench.elf"); [ -z "$o" ]; ck $? "this image: $o"; fi
