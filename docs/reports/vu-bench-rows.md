@@ -278,7 +278,7 @@ How to read the record: word 52 has the byte as the key-up took it, in its secon
 
 For all three rows:
 - Restart first, then the two checks with no RF: `gain` 08, and `path` `0x00FEFF02`. Put both back.
-- With the dial on 446.000 write the row's words and bytes, `ch1_shift` with the others, and read them all back. Only then set 146.520. `run` and `iq2` stay off (`0xFFFF0000`). **Never the drive rule with `ch1_shift` other than 02:** its numbers are for a quarter.
+- With the dial on 446.000 write the row's words and bytes, `ch1_shift` with the others, and read them all back. Only then set 146.520. `run` and `iq2` stay off (`0xFFFF0000`). **Never the drive rule with `ch1_shift` other than 02:** its numbers are for a quarter, and this image refuses it with 42.
 - Before each key-up look at word 1 of `pmr171_txlast`: it must be the last key-up's. If it isn't, the radio has restarted and everything is at rest, which gives about 10.4 W: start the row's block again.
 - 12.0 V, 1 s, 30 s apart, a yes to each key-up. The wide sweep at each, from 1 MHz to 1 GHz.
 - Under about 0.5 W the SWR trip can't act. The load check is the only guard, as in every row here.
@@ -293,6 +293,44 @@ For all three rows:
 32. **2 m by the IF path, channel 1 down.** 146.520, `path` `0x00FEFF01`, `gain` FF, `ch1_shift` 07, then 04, 03 and 02. At each, `iq` 243 (`0xFF0C00F3`), 303 (`0xFED0012F`), 378 (`0xFE85017A`) in that order. Word 52 is `FF6407EE` for the first. The last image at 02: 1.18 W with the oscillator at +4.5 dBm, 2.99 W with +2.5, 5.03 W with -2.5. If 243 at 02 isn't within 0.3 W of that, stop: something else has changed.
     - Less on channel 1 gives fewer watts at one factor, so compare at equal watts. At 07, 04 and 03 go on up row 24's list from 472 (`0xFE2701D8`), never one left out, while the last gave under 3 W. Leave a value when a step up gives no more watts than the last, or when the oscillator goes over +20 dBm. Stop at the first over 5.5 W.
     - Pass: the oscillator (dial + TX IF) under +0.7 dBm, the stock's own in USB, at 1 W and at every higher step, and no other line higher than at 02 at about the same watts.
+
+## Rows 33 to 35: the oscillator below the dial, and CLK2 weaker (28 Dec 2026)
+Why: on the IF path the lines over the bar are the oscillator (dial + TX IF), its image, and on 2 m twice the TX IF. With the oscillator a TX IF **below** the dial those lines land elsewhere, and the filter may take more of them. Nobody has tried it, on either band. The frequencies here are for a TX IF of 49.95 MHz.
+
+**The same image as rows 30 to 32**, built from the head that has both. No row is keyed before its commit, sha256 and addresses are above and it has had its TX review. One new word, `pmr171_vub_osc`, written in receive with one 32-bit write and read back, as `path` is:
+
+| `pmr171_vub_osc` | What it does |
+|---|---|
+| `0xFFFF0000` | nothing: as before. At every start |
+| `0xFFFE0001` | the oscillator below the dial |
+| `0xFFFD0002`, `0xFFFB0004`, `0xFFF90006` | CLK2's strength 2, 1, 0 in place of 3, the oscillator above the dial |
+
+- It works on the IF path alone (`path` `0x00FEFF01`). With the BK4819's own FM, with the drive rule (`run`), or with any other number the key-up is refused with 42.
+- Below the dial only a bare carrier goes out: FM, the microphone as the source, no sub-tone. Everything else is refused, and the microphone's own sound is kept out of the FM.
+- Below the dial the BK4819 stays within 94 to 98 and 380 to 400 MHz. So 2 m keys up to 147.950 and 70 cm up to 449.950. Over that the key-up is refused with 45.
+
+For all three rows:
+- Restart first, then the checks with no RF: `gain` 08, `path` `0x00FEFF02`, and `pmr171_vub_osc` `0xFFF70008`. Each is refused with 42. Put all three back.
+- `gain` FF, `ch1_shift` 02, `ch2_pct` 64, `pa_level` FF; `run` and `iq2` off (`0xFFFF0000`). Write the words on the other band's frequency, read them all back, and only then set the row's.
+- After each key-up read **57** words from `pmr171_txlast`. Word 56 is the new word's number as the key-up took it: 1, 2, 4 or 6. 0 there means it was missed: stop. Word 53 has `iq` in its high half and `FF01` in the low.
+- 12.0 V, 30 s apart, a yes to each key-up. 2 m is cut after 1 s, 70 cm after 3 s. The wide sweep at each, from 1 MHz to 1 GHz.
+- **Go by the analyzer, not the radio's meter.** The moved image can drive the amplifier, and the radio may count such a line as watts.
+- **Stop at any line over +20 dBm** that isn't the dial's or its harmonics, a second carrier beside the dial's, over 5.5 W on the analyzer, or the supply over 4.0 A.
+- Write down: the analyzer's watts, the amps, words 8, 53 and 56, and each line over the floor in dBm.
+
+33. **2 m, the oscillator below.** 146.520, `pmr171_vub_osc` `0xFFFE0001`, and `iq` in this order: 0 (`0xFFFF0000`), 125 (`0xFF82007D`), 195 (`0xFF3C00C3`), 243 (`0xFF0C00F3`), 303 (`0xFED0012F`), 378 (`0xFE85017A`).
+    - `iq` 0 first: about 1.87 A and nothing at the port. Anything else: stop.
+    - Read 96.57 (the oscillator), 46.62 (its image), 143.19, 193.14, 246.42 and 99.9. 143.19 is inside the 2 m filter, so it matters most.
+    - Pass: at about 1.2 W the oscillator under +0.7 dBm (above the dial it was +4.5), 46.62 under +4.8, and 143.19 no stronger than the worst line of either band today.
+34. **70 cm, the oscillator below.** 446.000, the same word, `iq` 0, 640 (`0xFD7F0280`), 1280 (`0xFAFF0500`), 2000 (`0xF82F07D0`). Then one key-up at 430.010 and one at 449.900, at the highest of those that gave 1.5 W or less. Not 449.990: that would put the BK4819 at 400.04 MHz, and it is refused.
+    - Read 396.05 (the oscillator), 346.1 and 545.9. At 430.010 they are 380.06, 330.11 and 529.91; at 449.900, 399.95, 350.0 and 549.8.
+    - Compare at equal watts with the same frequency above the dial.
+    - Pass: the image at +5.6 dBm or less from 0.5 to 3 W, with nothing else higher. Better at one end only is a result too: the side would then go by frequency.
+35. **2 m, CLK2 weaker.** 146.520, `iq` 378, the oscillator above the dial. `pmr171_vub_osc` `0xFFFF0000`, then `0xFFFD0002`, `0xFFFB0004`, `0xFFF90006`, twice each, since 99.9 scatters by 5 dB.
+    - The first is the last image's 5.03 W. Not within 0.5 W of that: stop, something else has changed.
+    - Read 99.9, 49.95 and the watts. Pass: 99.9 at -16 dBm or less with the same watts.
+
+Not settled: whether a moved line in rows 33 and 34 is judged against the stock's line of the same kind or against its worst line. The coordinator says so before row 33.
 
 ## Later, once the reflected side is measured and the firmware has been reviewed again
 15. Watts and counts by step, from step 1 up, stopping at 6 W.
