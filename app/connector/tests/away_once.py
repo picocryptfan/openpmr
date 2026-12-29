@@ -158,6 +158,11 @@ def real(program, connector, far, log, device):
     ok(home.p.wait(15) == 1 and bool(home.says("OVER: the radio is gone")), "the radio's end ends it")
 
 
+def then(program, connector):
+    """The programs that are started the second time: of another build, when THEN_HOME or THEN_CONNECTOR names one."""
+    return os.environ.get("THEN_HOME") or program, os.environ.get("THEN_CONNECTOR") or connector
+
+
 def main(program, connector, kind, far, log):
     far = pathlib.Path(far)
     words = [w for w, on in (("--search", "hotspot" in kind), ("--round", kind.startswith("vpn"))) if on]
@@ -181,11 +186,12 @@ def main(program, connector, kind, far, log):
         ok(bool(home.says("ready", 38)), "home was there before midnight")
         time.sleep(max(0, 55 - (time.time() + int(os.environ["FAR_CLOCK"]) + 40) % 86400))
         ok(0 < (time.time() + int(os.environ["FAR_CLOCK"])) % 86400 < 60, "it is after midnight now")
-    cut = Tablet(connector, str(far / "device-cut"), home.text[:-1])
-    ended = cut.c.p.wait(10)
-    time.sleep(0.3)
-    said = [m["type"] for _, m in list(cut.c.got) if "isn't whole" in json.dumps(m)]
-    ok(ended == 0 and said == ["note"], f"a text without its last letter is said to be cut short, once: {said}")
+    if kind == "steady":
+        cut = Tablet(connector, str(far / "device-cut"), home.text[:-1])
+        ended = cut.c.p.wait(10)
+        time.sleep(0.3)
+        said = [m["type"] for _, m in list(cut.c.got) if "isn't whole" in json.dumps(m)]
+        ok(ended == 0 and said == ["note"], f"a text without its last letter is said to be cut short, once: {said}")
     d = Tablet(connector, device, home.text)
     paired = d.note("Paired with the computer at home", 220)
     took = time.monotonic() - d.t0
@@ -238,13 +244,14 @@ def main(program, connector, kind, far, log):
     if kind.endswith("-again"):
         # both programs end and start again: no text this time
         ok(d.c.end() == 0 and home.end() == 0, "both ended")
+        program, connector = then(program, connector)
         home = AtHome(program, str(far / "home"), f"{log}/home", "--again", *words)
         d = Tablet(connector, device, "")
         back = d.there(120)
         ok(back is not None and d.works(7_031_000), f"both started again, no text: a line after {back and round(back, 1)} s")
     if kind.endswith("-real"):
         ok(d.c.end() == 0 and home.end() == 0, "both ended")
-        real(program, connector, far, log, device)
+        real(*then(program, connector), far, log, device)
         away.quiet("after the line")
         return
     ok(d.c.end() == 0, "the device ended")
