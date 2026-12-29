@@ -135,7 +135,7 @@ Restart before each row, do the check with `gain` 08 and put `gain` back to FF. 
 
 All watts and dBm in these rows are at the radio's port: on the analyzer, 40 dB less.
 
-17. **No RF.** Before each of the two, read the knobs back as FF 02 64 FF: with `gain` still 08 the refusal is the gain's, not the word's. 146.520, `path` `0x00FEFF02` (its halves don't match on purpose): refused with 42. Then `path` `0x00FEFF01` with `iq` `0xFF9A0065` (101): refused with 42. Pass: both, and nothing on the analyzer. Stop if either keys.
+17. **No RF.** Before each of the two, read the knobs back as FF 02 64 FF: with `gain` still 08 the refusal is the gain's, not the word's. 146.520, `path` `0x00FEFF02` (its halves don't match on purpose): refused with 42. Then `path` `0x00FEFF01` with `iq` `0xFF9A0065` (101): refused with 42. Pass: both, and nothing on the analyzer. Stop if either keys. (**Not after 8f4c51e36:** the second half keys there. Do the first alone.)
 18. **2 m by the IF path, factor 0. Run row 19 before this one:** a `path` that wasn't taken gives 2 W there, and 10 to 11 W here. 146.520, `path` `0x00FEFF01`, `iq` `0xFFFF0000`, 1 s, with the analyzer's look. The screen says "PA TX Power Factor is 0": expected here. With the second look. Pass: every line under +20 dBm (0.1 W), the supply at about 1.9 A, and word 53 is 0000FF01. Stop if a line is over that, **or the supply is over 2.2 A, whatever the analyzer shows**: the oscillator then reaches the PA, and the factor doesn't go up. The RF, if any, starts 0.15 s in.
 19. **70 cm the same,** 446.000, with both looks, ended over CAT after 1 s. Same pass, but the supply with bias only was never read here: over 3.0 A is a stop.
 20. **2 m, the factor up.** Only if 18 passed. 146.520, `path` `0x00FEFF01`, `iq` in this order: 1 (`0xFFFE0001`), 2 (`0xFFFD0002`), 4 (`0xFFFB0004`), 8 (`0xFFF70008`), 16 (`0xFFEF0010`), 32 (`0xFFDF0020`), 64 (`0xFFBF0040`), 100 (`0xFF9B0064`). The stock was read from 5 to 100 there. Pass: the watts rise with the number, and one of them gives a clean carrier under 6 W: then the factor is 2 m's power control.
@@ -220,7 +220,7 @@ Written like `pmr171_vub_if`: in receive, one 32-bit write each (`mww <address> 
 | N6 to N10: and the other modes | `0xFFF0000F` |
 | N7's last: and the curve left alone | `0xFFE0001F` |
 
-- `run` works on 2 m by the IF path only: `path` `0x00FEFF01`, `gain` FF. With the rule `iq` must be 0 (`0xFFFF0000`). On 70 cm any `run` but 0 is refused, so set both words back before rows 26 and 29.
+- `run` works on 2 m by the IF path only: `path` `0x00FEFF01`, `gain` FF. With the rule `iq` must be 0 (`0xFFFF0000`). On 70 cm any `run` but 0 is refused up to 64d772279 (1f34dc442 takes it on 446.000 by the IF path), so set both words back before rows 26 and 29.
 - With `run` set, `iq` and `iq2` go no higher than 378.
 - With 8: FM from the computer or with a packet, USB, AM, CW, RTTY and PSK31, on 146.520 exactly. Never LSB, FreeDV, TUNE, 5 kHz deviation, a program's I and Q, or the radio's own FT8, JS8 or pictures. With 16, USB alone.
 - A power step over 1 without the 4 is refused with 42. One raised while keyed raises nothing.
@@ -231,7 +231,7 @@ Written like `pmr171_vub_if`: in receive, one 32-bit write each (`mww <address> 
 
 **What stops a key-up here, in every mode:** 3 s from the key-up; the watt limit at 6 W, whole from the first result on; the SWR trip; the supply; the rule's own stop at 6 W, no drive to the key-up's end; and the last limit, on the samples themselves: nothing over what 378 gives in FM, whatever the mode, the sound or the balance. **The watt limit goes by means, so it is no guard against a short peak.** The analyzer's watts and the supply are still what a row stops on: the first over 6 W, over 3.5 A, or an SWR trip. In place of "1.1 s after its start" in the Stop list, 3.1 s with `run` 2.
 
-**Before every key-up, with the dial on 446.000:** write `iq`, `path`, `gain`, `run` and `iq2`, read back all five and the other knobs. For the N rows with `run` set, key once there: it must be refused with 42, since 70 cm takes no `run`. If it keys, stop. Only then set 146.520. Never the gain alone, as above.
+**Before every key-up, with the dial on 446.000:** write `iq`, `path`, `gain`, `run` and `iq2`, read back all five and the other knobs. For the N rows with `run` set, key once there: it must be refused with 42, since 70 cm takes no `run`. If it keys, stop. (**On 1f34dc442 do this check on 445.900:** 446.000 keys there.) Only then set 146.520. Never the gain alone, as above.
 
 ### The order: three restarts
 A restart clears all five words, and what the rule has learned. Restart where it says so, do the check with `gain` 08 and put FF back. Between rows of a block no restart is needed, but look at word 1 of `pmr171_txlast` first: it must be the last key-up's. If it isn't, the radio has restarted, and the block starts again.
@@ -382,7 +382,7 @@ Same image and addresses as rows 30 to 41, 64d772279. For all three rows:
     - Pass: both counts well over what the same key-up gave into the load. The number we take from it is (that count less 60) for each watt that comes back. A PA can give other watts into 3:1 than into the load, so those come from the pad key-up itself: its own forward count as watts (81 is 0.32 W, 134 is 1.16, 241 is 2.93, 348 is 4.94, straight lines between), times ((S - 1) / (S + 1)) squared, S being the SWR the VNA showed: a quarter at 3.0. Expect 64 to 66 counts a watt if both detectors read alike, not the 51 of the straight line; the firmware's build stops over 71.4, so over that, write it down and ask. "VSWR-HIGH" ending the second is a pass too: write down the time. No trip proves nothing here, since 2 m has 0.8 s of RF at most and the trip needs 0.55 to 0.75 s.
     - Stop too if the supply takes 0.5 A more with the pad than with the load. At 66 or under at 303 no SWR trip can work, and 2 m stays shut.
 43. **Two tones on 2 m, with the wide look.** USB at 146.520, 700 and 1900 Hz at the same level by the computer's sound, `run` `0xFFF0000F`, `iq` `0xFFFF0000` (the rule sets the drive), 3 s: power step 1, then step 25. Before each step's tones two FM key-ups of 3 s at that step, as N7's (b).
-    - With the words in and the dial still on 446.000 key once, as for the N rows: refused with 42. Power step back to 1 at the end. Word 53 is `EEEEFF01` and word 55 `0000000F`, or the key-up doesn't count.
+    - With the words in and the dial still on 446.000 key once, as for the N rows: refused with 42 (on 1f34dc442 on 445.900, as 446.000 keys there). Power step back to 1 at the end. Word 53 is `EEEEFF01` and word 55 `0000000F`, or the key-up doesn't count.
     - The near look for the third and fifth order, under one tone; the wide look from 1 MHz to 1 GHz, max hold. Peak watts, not the mean.
     - Pass: third order 25 dB or better at both, the peak under 4.2 W, and no stray signal over +4.8 dBm. If N7 has been run, its (b) stands for step 25's near look: only the wide one is left there.
 44. **All lines at the two ends of 2 m.** At about 1.2 and 3 W: 147.990 with `iq` 238 (`0xFF1100EE`), 144.010 with 260 (`0xFEFB0104`), then 147.990 with 293 (`0xFEDA0125`) and 144.010 with 340 (`0xFEAB0154`). The numbers are worked out from 146.520's curve and from what 144.010 and 147.990 gave beside it (0.78 and 1.17 times).
@@ -392,19 +392,23 @@ Same image and addresses as rows 30 to 41, 64d772279. For all three rows:
     - Pass: no line over +4.8 dBm at any of the four.
 
 ## The image for 2 m FM at low power, and what it changes in the checks (29 Dec 2026)
-Branch `vu-bench-10` with `master` merged in. The rows themselves go in the group. **Not to be flashed before a TX review has read it**; its commit, sha256 and addresses come after that, and every address may have moved.
+Branch `vu-bench-10` with `master` merged in. The rows themselves go in the group. Commit 1f34dc442, sha256 `173b70c9e179a56c4f9ca05e08ae24805688b3e7926b2aab9b85dc8c9bfe3dcb`. A TX review has read its code (29 Dec): no fault found, it may be flashed.
+
+**Five addresses have moved: take them all from this image.** The knobs `0x2001F10C`, their timer `0x2001F100`, `pmr171_vub_rec` `0x2001F110` and `pmr171_txlast` `0x2001F5C8` are where they were. New: `path` `0x2001F75C`, `iq` `0x2001F760`, `run` `0x2001F754`, `iq2` `0x2001F758`, `pmr171_vub_osc` `0x2001F750`. Written to the old places those words are lost, and the key-up runs at rest: 10 W on 2 m. The checks with `path` and `run` show it, by keying.
+
+**Word 1 of `pmr171_txlast` has to be one more than before the key-up.** The same as before: that key-up isn't in the record, and all 58 words are an older one's. Stop. And read every word back before every key-up: a restart nobody saw puts them all at rest.
 
 **Row 11a tested nothing.** Up to 64d772279 the image held `pa_level` to the unit's own level without a word, and on 2 m that is 0. So row 11a's seven key-ups were one and the same, and word 52 showed the byte asked for. Rows 3 and 42 are sound: 70 cm's own level is 3, and they asked for no more.
 
 What is new:
-- **`pa_level` 1 to 7 goes out as asked on 2 m, with `gain` 00 and the BK4819's own FM.** Any other level over the unit's own, on either band and either path, refuses the key-up with **84** ("level needs gain 0, 2 m"). Nothing is held back unseen.
+- **`pa_level` 1 to 7 goes out as asked on 2 m, with `gain` 00 and the BK4819's own FM.** Any other level over the unit's own, on either band, refuses the key-up with **84** ("level needs gain 0, 2 m"); by the IF path a level that isn't FF is refused with 42. Nothing is held back unseen.
 - **Word 57 of `pmr171_txlast`: read 58 words.** The low half is 0x36 as the BK4819 took it, the high half how many times it was written in the key-up. `EEEEEEEE` means never. A row about a level, `gain` or the bias byte goes by word 57, not by word 52.
 - **The other modes key on 144.200 and 446.000 too,** to the hertz, beside 146.520. On 70 cm any `run` works on 446.000 alone, with `iq` and `iq2` at 2246 at most.
-- **Two bits of `run` for 2 m by the BK4819's own FM,** `gain` 00 or 01, `iq2` off: 2, a key-up of 3 s, and 32, Watt protection at 15 W in place of 6. A lower limit set by the user still holds. Off at every start, taken for one key-up at a time, refused with 42 anywhere else.
+- **Two bits of `run` for 2 m by the BK4819's own FM,** `gain` 00 or 01, `iq2` off: 2, a key-up of 3 s, and 32, Watt protection at 15 W in place of 6. A lower limit set by the user still holds. Off at every start, refused with 42 anywhere else. Once written they stay in until `run` is written again or the radio restarts.
 
 **The check with no RF that has to change: `run` set and one press on 446.000 now keys.** It was refused there up to 64d772279. Do it on 445.900. The checks with `gain` 08, `path` 2 and `pmr171_vub_osc` 8 are refused with 42 as before.
 
-**The 15 W stop is slow, so the analyzer is still the stop.** Watt protection goes by means. In the host's test 14.5 W runs its 3 s, 16 W ends after 1.2 s, 18.7 W after 1.05 s, 28 W within 0.75 s.
+**The 15 W stop is slow, so the analyzer is still the stop.** Watt protection goes by means. In the host's test 14.5 W runs its 3 s, 15.1 to 15.6 W ends after 1.25 s, 16 W after 1.2 s, 18.7 W after 1.05 s, 28 W within 0.75 s. Power that swings around 15 W can run the full 3 s.
 
 The other knobs, looked at for the same fault (asked for one thing, wrote another, and the record showed the first):
 
