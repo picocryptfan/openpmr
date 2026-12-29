@@ -1,17 +1,17 @@
 # Our page inside Dashboard does what the companion app does (29 Dec 2026)
-On the cable the page may do what the app's own window may; from away it is `hub::remote_rule`, unchanged, for both. Until part 3 is built and reviewed, nothing the page sends can start a transmission. **Done:** the connector's side of part 2.1, `9f355bf7b`. The page still hides what is new.
+On the cable the page may do what the app's own window may; from away it is `hub::remote_rule`, unchanged, for both. Until part 3 is built and reviewed, nothing the page sends can start a transmission. **Done:** part 2.1: the connector's side (`9f355bf7b`, `bf91341c5`), and the page (`f802acb95`, `004435da5`, `e599f8f70`).
 ## Part 1: what there is
-Lacks: **R** a rule in `page.rs`; **R+** let on now, only the page's keys still hidden; **F** Dashboard's file windows (its beta 8, not released yet) and our keys shown; **N** the internet; **S** it starts a sending. We build all of it but where it says Dashboard.
+Lacks: **R** a rule in `page.rs`; **F** Dashboard's file windows (its beta 8, not released yet) and our keys shown; **N** the internet; **S** it starts a sending. We build all of it but where it says Dashboard.
 
 | In the app | Inside Dashboard on the cable today | Lacks | Part |
 |---|---|---|---|
 | Radio: frequency, mode, filter, meters, waterfall, volume, squelch. FT8 and JS8 lists. Text, Olivia, NBEMS, CW: read; Koch trainer. Channels: read. Log and contest. This app's look | works | | done |
-| Radio: watts, RF gain, noise, AGC, A/B, split, RIT, XIT, scan | hidden | R+ | 2.1 |
-| FT8, FT4, JS8: start decoding, set the clock, own call and grid | hidden | R+ | 2.1 |
-| Pictures: receive, save. GPS. Satellites: slots, track | hidden | R+; F to save; F or N for new orbits | 2.1 |
-| Channels: change, write, repeater and world lists | hidden | R+ | 2.1 |
-| Radio settings: read, change, search | hidden | R+ | 2.1 |
-| Front panel: its picture. SWR sweep: show, compare | hidden | nothing | 2.1 |
+| Radio: watts, RF gain, noise, AGC, A/B, split, RIT, XIT, scan | works | | done |
+| FT8, FT4, JS8, Olivia: start decoding, set the clock, own call and grid | works | | done |
+| Pictures: receive. GPS. Satellites: slots, track | works | F to save a picture; F or N for new orbits | done; 2.2 |
+| Channels: change, write, world list | works | F for a repeater list | done; 2.2 |
+| Radio settings: read, change, search | works; the five rows and RS-232 CAT have only Turn off | | done |
+| Front panel: its picture (A/B, split, NR and the number keys work). SWR sweep: show, compare | works | F for sweep files | done; 2.2 |
 | Spots; GitHub's list of releases | hidden | N, each host named in `internet` | last |
 | Backup and restore of settings and channels, CSV, CHIRP, ADIF, sweep files | hidden | F | 2.2 |
 | Update: back up, write, carry on, back to the stock | hidden | R, F, the connector's own writer, `busy` at Dashboard | 2.3 |
@@ -62,10 +62,12 @@ Lacks: **R** a rule in `page.rs`; **R+** let on now, only the page's keys still 
 - On `9f355bf7b`: the connector 2 passed, the link 218 passed, 0 failed. `run.py`, all cases without `--net` and `--check`: 277 right, 0 failed; `page_whole` is new, and `page_rules` tries every type on the cable against a list of its own.
 - Broken copies of the rule, each built and run, and each noticed: the five rows let by, an unknown type let by, no word to Dashboard after a change of the page's, changes while the radio sends.
 - `webview.py`, the page as it is with this connector: 18 right, 0 failed.
-- Not run: `check.py`, `--net`, web tests and the layout check (nothing in `web/` changed). Not tried: Dashboard, a radio.
+- The page, on `e599f8f70`: `webview.py` with the built connector in a real web view, 22 right, 0 failed (four are new: the settings key, VOX left on holds a change back, Turn it off, the change then goes through). Web tests: group 1 of 3 passed whole (275), `dash-page`, `session` and `hellsend` passed (22); groups 2 and 3 on that commit were still waiting for their turn.
+- On `004435da5`, two expressions earlier: the layout check at Dashboard's four sizes, from away and on the cable (`1280x568d`, `1280x568c` and so on), 320 cases, 0 failures. Web tests 1068 passed, 2 failed (`hellsend`, `session`: our new lines read a transport that isn't always there); mended in `e599f8f70`.
+- Not run: `check.py`, `--net`, the layout check at the app's own sizes. Not tried: Dashboard, a radio.
 
 ## Next
 0. The question to the firmware is answered, and the rule mended: `page-full-step0.md`.
-1. **The page, 2.1:** `{"up"}` carries `"whole": true` on the cable. In `link.js` `PageTransport` sets `far` false for it (now always true) and keeps `held`; `nav.js` `AWAY` and `kept` (drawn at load in `nav.js` and `menu.js`) and the `.in-dash` lists in `index.html` go by it, drawn again when it changes; the text `HERE` too. What sends stays hidden. Then web tests, `webview.py`, the layout check at Dashboard's sizes.
-2. 2.2: show the file keys on the cable. 2.3: `app/link/src/update.rs`, a writer in the simulated radio, a death at each step.
+1. The page, 2.1, is built. `{"up"}`'s `whole` sets `PageTransport.whole`; the root gets the class `dash-whole`, `nav.js` `dash()` draws the keys again. The second list of `.in-dash` rules in `index.html` is for listening and tuning alone, the first for always.
+2. 2.2: on the cable, take the file fields and keys out of the first `.in-dash` list in `index.html` (`#ch-export` to `#sweep-csv`, and the `label:has` line), then the way in `briefs/page-full-2.md` point 2. A Dashboard before its beta 8 opens no file window: how the page tells is not known. 2.3: `app/link/src/update.rs`, a writer in the simulated radio, a death at each step.
 3. Dashboard: `~/.local/state/openpmr/handoffs/page-full-asks.md`, and the owner's or its yes to the two texts above.
