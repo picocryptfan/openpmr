@@ -65,16 +65,27 @@ int Pmr171Oproto_InControl(int port) { return port >= 0 && port < 2 && ctl; }   
 /* the EXTI's PTT press, held for the moment interrupts are next on (its earliest landing in a section) */
 uint32_t stub_primask;
 static int press_armed;
+#ifndef PMR171_RX_ONLY
+static int irq_stop;                         /* it is a program's TX off in the USB interrupt instead */
+#endif
+static void irq_lands(void);
 void stub_set_primask(uint32_t x)
 {
     stub_primask = x;
-    if (!x && press_armed) { press_armed = 0; Pmr171Ptt_Press(); }
+    if (!x && press_armed) { press_armed = 0; irq_lands(); }
 }
 static int press_at_get;                     /* the press just before a section turns interrupts off */
 uint32_t stub_get_primask(void)
 {
-    if (press_at_get && !stub_primask) { press_at_get = 0; Pmr171Ptt_Press(); }
+    if (press_at_get && !stub_primask) { press_at_get = 0; irq_lands(); }
     return stub_primask;
+}
+static void irq_lands(void)
+{
+#ifndef PMR171_RX_ONLY
+    if (irq_stop) { Pmr171CwText_CatStop(); RadioManagement_Request_TxOff(); return; }
+#endif
+    Pmr171Ptt_Press();
 }
 static int menu_port = -1;                   /* the link port whose setting change is running, -1 the radio's own menu */
 int Pmr171Oproto_MenuPort(void) { return menu_port; }
@@ -573,8 +584,88 @@ static bool cy_down(void)
 
 /* the owner, 24 Dec 2026: with Crypt on, CW text typed in the app is refused, and one going stops when Crypt comes on.
  * Hand keying, the CW beacon, the keyer's memories and A-CALL stay as they are */
+static void case_crypt(void);
+/* cat-cwtext: CAT 0x08's text. It goes alone, Crypt stops it, a program's TX off (Pmr171CwText_CatStop) ends it and no
+ * other's, and left alone it ends by itself */
+static void case_cat(void)
+{
+    struct oproto_msg a;
+    cy_clean();
+    CHECK(!Pmr171CwText_Cat());
+    cy_up(PMR171_CWT_CAT, "TEST K");
+    CHECK(Pmr171CwText_Cat() && Pmr171CwText_Busy() && Pmr171CwText_Sending() && cy_down());
+    CHECK(Pmr171CwText_Poll(now_ms, &a) == -1);              /* no app is told of it */
+    for (int port = PMR171_CWT_CAT; port < 2; port++)        /* nothing is added to it, a second of its own neither */
+        CHECK(cy_send(port, OPROTO_TS_NOW, "E") == OPE_BUSY && cy_send(port, 0, "E") == OPE_BUSY);
+    int ms = 0;                                              /* the end by itself: the queue and the sender empty */
+    while (Pmr171CwText_Cat() && ++ms < 60000) { now_ms++; (void)Pmr171CwText_Tick(); (void)Pmr171CwText_Poll(now_ms, &a); }
+    CHECK(ms > 100 && ms < 60000 && !cwt_sending(&snd) && ct_state == CT_IDLE && !Pmr171CwText_Busy());
+    const uint32_t on = tx_on;
+    CHECK(run_ms(3000) == 0 && tx_on == on);                 /* once, never again */
+    /* the stop: waiting for TX, and going out */
+    for (int up = 0; up < 2; up++) {
+        cy_clean();
+        if (up) { cy_up(PMR171_CWT_CAT, "TEST"); CHECK(cy_down()); }
+        else CHECK(cy_send(PMR171_CWT_CAT, OPROTO_TS_NOW, "TEST") == 0);
+        Pmr171CwText_CatStop();
+        CHECK(!Pmr171CwText_Cat() && !cwt_sending(&snd) && snd.count == 0 && Pmr171CwText_Tick() == -1);
+        const uint32_t o = tx_on;
+        CHECK(run_ms(3000) == 0 && tx_on == o);              /* what wasn't sent is gone */
+    }
+    /* the stop in the USB interrupt (usb_dropped): right behind the text's taking, the text before it another's; and
+     * between the poll's look at the queue and its TX request. Nothing is keyed */
+    for (int at = 0; at < 2; at++) {
+        cy_clean();
+        ct_owner = -1;
+        irq_stop = 1;
+        press_armed = at == 0;
+        CHECK(cy_send(PMR171_CWT_CAT, OPROTO_TS_NOW, "TEST") == 0);
+        press_at_get = at == 1;
+        const uint32_t o = tx_on;
+        (void)Pmr171CwText_Poll(now_ms, &a);
+        CHECK(!press_armed && !press_at_get && tx_on == o && ct_state == CT_IDLE && !Pmr171CwText_Cat());
+        press_armed = press_at_get = irq_stop = 0;
+        CHECK(run_ms(3000) == 0 && tx_on == o);
+    }
+    /* an app's, A-CALL's: neither ended by that stop, nor joined by CAT's */
+    for (int port = -1; port < 1; port++) {
+        cy_clean();
+        cy_up(port, "TEST");
+        CHECK(cy_down() && !Pmr171CwText_Cat());
+        Pmr171CwText_CatStop();
+        CHECK(cwt_sending(&snd) && ct_state == CT_RUN);
+        CHECK(cy_send(PMR171_CWT_CAT, OPROTO_TS_NOW, "E") == OPE_BUSY && !Pmr171CwText_Cat());
+    }
+    cy_clean();                                              /* an app's typed ahead, not sent yet: not joined either */
+    CHECK(cy_send(0, 0, "CQ") == 0 && cy_send(PMR171_CWT_CAT, OPROTO_TS_NOW, "E") == OPE_BUSY && ct_held);
+    /* Crypt: refused, and one going out ends when it comes on */
+    cy_clean(); crypt = 1;
+    CHECK(cy_send(PMR171_CWT_CAT, OPROTO_TS_NOW, "CQ") == OPE_TX_REFUSED && crypt_said == 1);
+    cy_clean();
+    cy_up(PMR171_CWT_CAT, "TEST");
+    CHECK(cy_down());
+    crypt = 1; (void)Pmr171CwText_Poll(now_ms, &a);
+    CHECK(!Pmr171CwText_Cat() && !cwt_sending(&snd));
+    /* the operator's PTT and an app's Stop end it too; the mode leaving CW; TX dropped under it (a trip, the TX timer) */
+    for (int by = 0; by < 5; by++) {
+        cy_clean();
+        cy_up(PMR171_CWT_CAT, "TEST");
+        CHECK(cy_down());
+        if (by == 0) Pmr171Ptt_Press();
+        if (by == 1) Pmr171CwText_PttStop();
+        if (by == 2) CHECK(cy_send(0, OPROTO_TS_CLEAR, "") == 0);
+        if (by == 3) ts.dmod_mode = DEMOD_CW + 1;
+        if (by == 4) ts.txrx_mode = TRX_MODE_RX;
+        (void)Pmr171CwText_Tick();
+        (void)Pmr171CwText_Poll(now_ms, &a);
+        if (Pmr171CwText_Cat()) printf("cat stop %d\n", by);
+        CHECK(!Pmr171CwText_Cat() && !cwt_sending(&snd));
+    }
+    cy_clean();
+}
 static void case_crypt(void)
 {
+    case_cat();
     struct oproto_msg a;
     uint32_t on, off, ab;
     station = "VE1XYZ FN84";

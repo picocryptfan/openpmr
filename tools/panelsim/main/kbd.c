@@ -137,6 +137,7 @@ _Bool Pmr171CwText_Sending(void) { return 0; }
 _Bool Pmr171Keyer_Sending(void) { return 0; }
 _Bool Pmr171Sstv_Sending(void) { return 0; }
 void Pmr171CwText_PttStop(void) { }
+void Pmr171CwText_CatStop(void) { }
 void Pmr171Olivia_PttStop(void) { }
 void Pmr171Hell_PttStop(void) { }
 void Pmr171Keyer_PttPress(void) { }

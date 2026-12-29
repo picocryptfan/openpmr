@@ -85,15 +85,21 @@
     if (calls.length > KEEP_HEARD) { calls.sort((a, b) => heard[a].at - heard[b].at); delete heard[calls[0]]; }
   }
   function drawHeard() {
-    const list = $('js8-heard'), now = Date.now(), rows = Object.values(heard).sort((a, b) => b.at - a.at);
-    list.textContent = '';
+    const P = window.PmrLists, now = Date.now(), rows = Object.values(heard).sort((a, b) => b.at - a.at), late = rows.filter(h => now - h.at < 1800000).length;
+    $('js8-count').textContent = ''; $('js8-count').append(el('b', '', late + (late === 1 ? ' station' : ' stations')), ' in the last half hour');
+    if (P) P.fill($('js8-heard'), list => heardRows(list, rows, now, P)); else { $('js8-heard').textContent = ''; heardRows($('js8-heard'), rows, now, null); }
+  }
+  function heardRows(list, rows, now, P) {
     if (!rows.length) { list.append(el('li', 'none', 'No stations heard yet.')); return; }
     for (const h of rows) {
-      const li = el('li'), b = el('button', 'hrow'), word = h.status || 'none';
-      const st = el('span', 'st'); st.append(el('i', 'js8-dot ' + word), word);
-      b.append(el('span', 'call', h.call), el('span', '', snrText(h.snr)), el('span', '', h.grid || '-'), el('span', '', J.age(Math.max(0, Math.round((now - h.at) / 1000)))), st);
-      b.setAttribute('aria-label', h.call + ', ' + snrText(h.snr) + ' dB, ' + (h.grid ? 'grid ' + h.grid + ', ' : '') + 'status ' + word + '. Put in To.');
-      b.onclick = () => { $('js8-to').value = h.call; toChanged(); say(h.call + ' in To.' + speedNote(h.sub)); };
+      const li = el('li'), b = el('button', 'hrow' + (h.call === up('js8-to') ? ' on' : '')), word = h.status || 'none', w = P ? P.way(myGrid, h.grid) : null, call = el('span', 'call');
+      call.append(el('b', '', h.call));
+      if (h.status) { const st = el('span', 'st'); st.append(el('i', 'js8-dot ' + word), word); call.append(st); }
+      const ago = J.age(Math.max(0, Math.round((now - h.at) / 1000)));
+      b.append(call, el('span', 'n', snrText(h.snr).replace('-', '\u2212')), el('span', 'q', h.grid || ''), el('span', 'n q', w ? P.kmText(w) : ''), el('span', 'n q', w ? P.degText(w) : ''), el('span', 'n q', new Date(h.at).toISOString().slice(11, 16)));
+      b.title = 'Heard ' + ago + ' ago'; li.dataset.k = h.call;
+      b.setAttribute('aria-label', h.call + ', ' + snrText(h.snr) + ' dB, ' + (h.grid ? 'grid ' + h.grid + ', ' : '') + (w ? P.kmText(w) + ', ' + P.degText(w) + ', ' : '') + 'heard ' + ago + ' ago, status ' + word + '. Put in To.');
+      b.onclick = () => { $('js8-to').value = h.call; toChanged(); drawHeard(); say(h.call + ' in To.' + speedNote(h.sub)); };
       li.append(b); list.append(li);
     }
   }
@@ -129,7 +135,9 @@
     if (m.flags & O.Js8Flag.CQ) li.classList.toggle('cq', true);
     if (mine) li.classList.toggle('me', true);
     if (lost) li.classList.toggle('lost', true);
-    li.append(el('span', 't', m.time), el('span', 'who', (m.from || '?') + (to ? ' to ' + to : '') + (mine ? ', to you' : '') + (other(m.sub) ? ', on ' + O.JS8_SUBS[m.sub] : '')),
+    const who = el('span', 'who');
+    who.append(el('b', '', m.from || '?'), (to ? ' to ' + to : '') + (mine ? ', to you' : '') + (other(m.sub) ? ', on ' + O.JS8_SUBS[m.sub] : ''));
+    li.append(el('span', 't', m.time), who,
       el('span', 'txt', J.msgText(Object.assign({}, m, { from: '', to: '', flags: m.flags & ~O.Js8Flag.LOST }))));
     if (lost) {
       const miss = el('span', 'miss', 'Incomplete or damaged. '), b = el('button', 'agn', 'Ask again (AGN?)');
@@ -301,31 +309,9 @@
   };
   $('js8-hz').onchange = () => marks();
 
-  // --- the waterfall: 0 to 3000 Hz of audio, cut from the radio's spectrum frame around the dial --------------
+  // --- the waterfall: 0 to 3000 Hz of audio (fall.js) -------------------------------------------------------
   function marks() { $('js8-mk').style.left = (Math.max(0, Math.min(WF_HZ, +$('js8-hz').value || 0)) * 100 / WF_HZ).toFixed(1) + '%'; }
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const rgb = h => { const n = parseInt((h || '#000000').replace('#', '').slice(0, 6), 16) || 0; return [n >> 16, (n >> 8) & 255, n & 255]; };
-  let colours = null;
-  function wfRow(f) {
-    const cv = $('js8-wf'), st = state || (session && session.state);
-    if (!st || !cv.clientWidth || !cv.clientHeight || !f.points || !f.points.length) return;   // hidden, or nothing to cut from
-    const ctx = cv.getContext('2d');
-    if (cv.width !== cv.clientWidth || cv.height !== cv.clientHeight) { cv.width = cv.clientWidth; cv.height = cv.clientHeight; colours = null; }
-    if (!colours) colours = [rgb(css('--paper')), rgb(css('--trace'))];
-    const w = cv.width, h = cv.height, n = f.points.length, lo = f.centre_hz - f.span_hz / 2, lsb = st.mode === 0;
-    const at = x => { const rf = st.rx_hz + (lsb ? -1 : 1) * x * WF_HZ / w, i = Math.floor((rf - lo) * n / f.span_hz); return i >= 0 && i < n ? f.points[i] : null; };
-    const vals = []; for (let x = 0; x < w; x++) vals.push(at(x));
-    const got = vals.filter(v => v !== null).sort((a, b) => a - b);
-    const base = got.length ? got[Math.floor(got.length / 4)] : 0, top = got.length ? Math.max(base + 1, got[got.length - 1]) : 1;
-    if (h > 1) ctx.drawImage(cv, 0, 0, w, h - 1, 0, 1, w, h - 1);
-    const img = ctx.createImageData(w, 1), [p, t] = colours;
-    vals.forEach((v, x) => {
-      const k = v === null ? 0 : Math.max(0, Math.min(1, (v - base) / (top - base)));
-      for (let c = 0; c < 3; c++) img.data[x * 4 + c] = Math.round(p[c] + (t[c] - p[c]) * k);
-      img.data[x * 4 + 3] = 255;
-    });
-    ctx.putImageData(img, 0, 0);
-  }
+  const wf = window.PmrFall ? window.PmrFall.audio('js8-wf') : null;
   $('js8-wf').onclick = e => {
     const r = $('js8-wf').getBoundingClientRect(), hz = Math.round((e.clientX - r.left) * WF_HZ / (r.width || 1) / 10) * 10;
     $('js8-hz').value = String(Math.max(J.HZ_MIN, Math.min(J.HZ_MAX, hz))); marks(); say('Send offset ' + $('js8-hz').value + ' Hz.');
@@ -366,7 +352,7 @@
   };
   $('js8-ask').onclick = ask;
   $('js8-clear').onclick = () => { frames.clear(); msgs.clear(); heard = {}; drawTraffic(); drawHeard(); };
-  function station(st) { if (st) { myCall = (st.call || '').toUpperCase(); myGrid = isGrid((st.grid || '').toUpperCase()) ? st.grid.toUpperCase() : ''; drawTraffic(); } }
+  function station(st) { if (st) { myCall = (st.call || '').toUpperCase(); myGrid = isGrid((st.grid || '').toUpperCase()) ? st.grid.toUpperCase() : ''; drawTraffic(); drawHeard(); } }
   if (window.setInterval) window.setInterval(tick, 250);
 
   const views = window.pmrViews || {};
@@ -383,13 +369,15 @@
         .on('ft8state', f => { if (session === s) clockOff = f.utc_ms - F.dayMs(Date.now()); })
         .on('ft8station', f => station(F.parseStation(f.station)))
         .on('state', st => { if (session === s) { state = st; drawLine(); } })
-        .on('meters', m => { if (session === s) { meters = m; drawLine(); } })
-        .on('spectrum', f => { if (session === s) wfRow(f); });
+        .on('meters', m => { if (session === s) { meters = m; drawLine(); } });
+      if (wf) wf.connected(s, () => state);
       enable(); toChanged(); marks(); tick();
       if (s.has(O.Cap.JS8)) ask();   // listen-only too: it starts the decodes coming
       F.readStation(s).then(st => { if (session === s) station(st); });
     },
     closed() { if (views.closed) views.closed(); session = null; window.pmrTxStop.report('js8', false); enable(); say('Not connected. The lists stay until you clear them.'); },
   });
+  if (window.PmrLists) window.PmrLists.hold($('js8-heard'));
+  if (window.MutationObserver) new MutationObserver(() => drawHeard()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-units'] });
   toChanged(); marks(); drawTraffic(); drawHeard();
 })();

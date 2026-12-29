@@ -25,3 +25,6 @@ away-test = ["openpmr-link/away-test"]
 [dependencies]
 openpmr-link = { path = "../link" }
 serde_json = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2" # the signals that end it (main.rs, ends)

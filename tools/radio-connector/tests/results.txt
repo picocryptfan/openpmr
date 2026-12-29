@@ -1,7 +1,7 @@
-== 29 Dec 2026 01:28 UTC, rigctl Hamlib 5.0.0~git, Python 3.14.8
-9cb1d90d8ce1  check.py
+== 29 Dec 2026 12:14 UTC, rigctl Hamlib 5.0.0~git, Python 3.14.8
+5228cf7c45a7  check.py
 d87f8622e68b  example/connector.py
-634542dbfaf5  hamlib/connector.py
+eee336a2d61f  hamlib/connector.py
 == made-up radio
 Checking example
   ok     connector.json says what it is and how to start it
@@ -71,15 +71,17 @@ Checking example
   ok     a tap that is long over starts nothing
   ok     a longer sending ends too when nothing comes from Dashboard any more
   ok     a longer sending that comes to its end says done
-  ok     nothing is left sending when Dashboard goes away
-  ok     nothing is left sending when the connector itself is killed
+  ok     nothing is left sending when Dashboard goes away (the last program ended after 0.2 s)
+  ok     nothing is left sending when the connector itself is killed (the last program ended after 0.0 s)
+  ok     nothing is left sending when a logout ends it and all it started at once (the last program ended after 0.0 s)
+  ok     nothing is left sending when memory runs out and the system kills it whole (the last program ended after 0.0 s)
   ok     Stop is answered also before hello
   ok     killed and started again a second later, it finds its radio
   ok     it ends when it is told to, and leaves nothing running
   ok     it refuses to talk in a version it doesn't know
   ok     it ends when its input ends
   ok     every line it sent is a proper message
-74 right, 0 wrong, 0 not checked
+76 right, 0 wrong, 0 not checked
 == Hamlib connector, dummy
 Checking hamlib
   ok     connector.json says what it is and how to start it
@@ -116,15 +118,17 @@ Checking hamlib
   ok     Stop ends it within a second, even with the finger still on the button
   ok     a very short press doesn't leave it on
   ok     it ends too when Dashboard hangs and reads nothing more
-  ok     nothing is left sending when Dashboard goes away
-  ok     nothing is left sending when the connector itself is killed
+  ok     nothing is left sending when Dashboard goes away (the last program ended after 0.4 s)
+  ok     nothing is left sending when the connector itself is killed (the last program ended after 0.3 s)
+  ok     nothing is left sending when a logout ends it and all it started at once (the last program ended after 0.2 s)
+  ok     nothing is left sending when memory runs out and the system kills it whole (the last program ended after 0.2 s)
   ok     Stop is answered also before hello
   ok     killed and started again a second later, it finds its radio
   ok     it ends when it is told to, and leaves nothing running
   ok     it refuses to talk in a version it doesn't know
   ok     it ends when its input ends
   ok     every line it sent is a proper message
-41 right, 0 wrong, 0 not checked
+43 right, 0 wrong, 0 not checked
 == Hamlib connector, kept
 Checking hamlib
   ok     connector.json says what it is and how to start it
@@ -161,15 +165,17 @@ Checking hamlib
   ok     Stop ends it within a second, even with the finger still on the button
   ok     a very short press doesn't leave it on
   ok     it ends too when Dashboard hangs and reads nothing more
-  ok     nothing is left sending when Dashboard goes away
-  ok     nothing is left sending when the connector itself is killed
+  ok     nothing is left sending when Dashboard goes away (the last program ended after 0.4 s)
+  ok     nothing is left sending when the connector itself is killed (the last program ended after 0.3 s)
+  ok     nothing is left sending when a logout ends it and all it started at once (the last program ended after 0.4 s)
+  ok     nothing is left sending when memory runs out and the system kills it whole (the last program ended after 0.4 s)
   ok     Stop is answered also before hello
   ok     killed and started again a second later, it finds its radio
   ok     it ends when it is told to, and leaves nothing running
   ok     it refuses to talk in a version it doesn't know
   ok     it ends when its input ends
   ok     every line it sent is a proper message
-41 right, 0 wrong, 0 not checked
+43 right, 0 wrong, 0 not checked
 == Hamlib connector, shared
 Checking hamlib
   ok     connector.json says what it is and how to start it
@@ -206,15 +212,17 @@ Checking hamlib
   ok     Stop ends it within a second, even with the finger still on the button
   ok     a very short press doesn't leave it on
   ok     it ends too when Dashboard hangs and reads nothing more
-  ok     nothing is left sending when Dashboard goes away
-  ok     nothing is left sending when the connector itself is killed
+  ok     nothing is left sending when Dashboard goes away (the last program ended after 0.3 s)
+  ok     nothing is left sending when the connector itself is killed (the last program ended after 0.1 s)
+  ok     nothing is left sending when a logout ends it and all it started at once (the last program ended after 0.1 s)
+  ok     nothing is left sending when memory runs out and the system kills it whole (the last program ended after 0.1 s)
   ok     Stop is answered also before hello
   ok     killed and started again a second later, it finds its radio
   ok     it ends when it is told to, and leaves nothing running
   ok     it refuses to talk in a version it doesn't know
   ok     it ends when its input ends
   ok     every line it sent is a proper message
-41 right, 0 wrong, 0 not checked
+43 right, 0 wrong, 0 not checked
 == Hamlib connector, sim
 Checking hamlib
   ok     connector.json says what it is and how to start it
@@ -250,16 +258,18 @@ Checking hamlib
   ok     Stop ends it within a second, even with the finger still on the button
   ok     a very short press doesn't leave it on
   ok     it ends too when Dashboard hangs and reads nothing more
-  ok     nothing is left sending when Dashboard goes away
-  ok     nothing is left sending when the connector itself is killed
+  ok     nothing is left sending when Dashboard goes away (the last program ended after 0.3 s)
+  ok     nothing is left sending when the connector itself is killed (the last program ended after 0.2 s)
+  ok     nothing is left sending when a logout ends it and all it started at once (the last program ended after 0.3 s)
+  ok     nothing is left sending when memory runs out and the system kills it whole (the last program ended after 0.3 s)
   ok     Stop is answered also before hello
   ok     killed and started again a second later, it finds its radio
   ok     it ends when it is told to, and leaves nothing running
   ok     it refuses to talk in a version it doesn't know
   ok     it ends when its input ends
   ok     every line it sent is a proper message
-40 right, 0 wrong, 0 not checked
-simulated radio: it sent 7 times, told to 7 times and to stop 11 times; last: PTT 0  [A 14074000 m0, B 14074000 m0, VFO A, split 0, tx 0]
+42 right, 0 wrong, 0 not checked
+simulated radio: it sent 9 times, told to 9 times and to stop 15 times; last: PTT 0  [A 14200000 m0, B 14074000 m0, VFO A, split 0, tx 0]
 == Hamlib connector, sim-shared
 Checking hamlib
   ok     connector.json says what it is and how to start it
@@ -295,16 +305,18 @@ Checking hamlib
   ok     Stop ends it within a second, even with the finger still on the button
   ok     a very short press doesn't leave it on
   ok     it ends too when Dashboard hangs and reads nothing more
-  ok     nothing is left sending when Dashboard goes away
-  ok     nothing is left sending when the connector itself is killed
+  ok     nothing is left sending when Dashboard goes away (the last program ended after 0.3 s)
+  ok     nothing is left sending when the connector itself is killed (the last program ended after 0.1 s)
+  ok     nothing is left sending when a logout ends it and all it started at once (the last program ended after 0.1 s)
+  ok     nothing is left sending when memory runs out and the system kills it whole (the last program ended after 0.1 s)
   ok     Stop is answered also before hello
   ok     killed and started again a second later, it finds its radio
   ok     it ends when it is told to, and leaves nothing running
   ok     it refuses to talk in a version it doesn't know
   ok     it ends when its input ends
   ok     every line it sent is a proper message
-40 right, 0 wrong, 0 not checked
-simulated radio: it sent 7 times, told to 7 times and to stop 10 times; last: PTT 0  [A 14074000 m0, B 14074000 m0, VFO A, split 0, tx 0]
+42 right, 0 wrong, 0 not checked
+simulated radio: it sent 9 times, told to 9 times and to stop 14 times; last: PTT 0  [A 14200000 m0, B 14074000 m0, VFO A, split 0, tx 0]
 == only listening
 -- check.py --listen-only
 Checking tools/radio-connector/hamlib, only listening
@@ -313,7 +325,7 @@ Checking tools/radio-connector/hamlib, only listening
          NET rigctl: meter, supply, tune
   ok     it says that it can't send
   ok     it says what the radio is set to
-  ok     20 tunes from 7000000 to 7300000 Hz; a tune shows after 0.045 s (median), 0.097 s at worst
+  ok     20 tunes from 7000000 to 7300000 Hz; a tune shows after 0.022 s (median), 0.026 s at worst
   ok     it changes the mode: LSB, CW
   ok     it refuses a frequency it doesn't cover
   ok     it refuses a mode that doesn't exist
@@ -334,7 +346,7 @@ Checking tools/radio-connector/hamlib, only listening
   ok     every line it sent is a proper message
 23 right, 0 wrong, 0 not checked
   ok     nothing wrong  
-  ok     the lines both ways are in the file, with rising times, and no send | 127 lines
+  ok     the lines both ways are in the file, with rising times, and no send | 129 lines
   ok     SIGINT, twice, in the middle of the tunes: put back  
   ok     SIGTERM, twice, in the middle of the tunes: put back  
 -- whatever it is told
@@ -348,8 +360,8 @@ Checking tools/radio-connector/hamlib, only listening
 -- a copy that has lost its other locks
   ok     with Sender and guard at work, and do_send saying T 1 itself: no sending | Something is missing or wrong in that message.
 -- the line dies without a word
-  ok     while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing | 4 after 3.2 s
-  ok     of 905 lines that Hamlib got, none but questions, frequencies, modes and T 0  
+  ok     while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing | 4 after 3.1 s, the last ping answered, left: None
+  ok     of 946 lines that Hamlib got, none but questions, frequencies, modes and T 0  
   ok     (this look at the lines does find a T 1)  
 0 wrong
 Exception ignored while finalizing file <_io.BufferedWriter name=7>:
@@ -362,7 +374,7 @@ Checking tools/radio-connector/hamlib, only listening
          PMR-171: meter, tune
   ok     it says that it can't send
   ok     it says what the radio is set to
-  ok     20 tunes from 7000000 to 7300000 Hz; a tune shows after 0.008 s (median), 0.091 s at worst
+  ok     20 tunes from 7000000 to 7300000 Hz; a tune shows after 0.002 s (median), 0.002 s at worst
   ok     it changes the mode: LSB, CW
   ok     it refuses a frequency it doesn't cover
   ok     it refuses a mode that doesn't exist
@@ -396,12 +408,12 @@ Checking tools/radio-connector/hamlib, only listening
 -- a copy that has lost its other locks
   ok     with Sender and guard at work, and do_send saying T 1 itself: no sending | Something is missing or wrong in that message.
 -- the line dies without a word
-  ok     while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing | 4 after 3.0 s
-  ok     of 937 lines that Hamlib got, none but questions, frequencies, modes and T 0  
+  ok     while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing | 4 after 3.0 s, the last ping answered, left: None
+  ok     of 932 lines that Hamlib got, none but questions, frequencies, modes and T 0  
   ok     (this look at the lines does find a T 1)  
 Exception ignored while finalizing file <_io.BufferedWriter name=8>:
 Traceback (most recent call last):
-  File "tools/radio-connector/tests/listen.py", line 161, in main
+  File "tools/radio-connector/tests/listen.py", line 170, in main
     c = Talk(FOLDER, about, {**settings, "port": os.ttyname(both[1])}, listen=True)
 BrokenPipeError: [Errno 32] Broken pipe
   ok     another program has the cable: no name, and why | Hamlib can't open radio 40001 at /dev/pts/0. Is it switched on, is the number right, and does no other program have its cable?
@@ -413,7 +425,7 @@ BrokenPipeError: [Errno 32] Broken pipe
   ok     a cable that isn't there | There is no /dev/no-such-cable. Plug the radio's cable in, or change the setting.
 -- through rigctl on a pipe
   ok     no radio yet: it says so | Hamlib can't open radio 2 at 127.0.0.1:4509. Is it switched on, is the number right, and does no other program have its cable?
-  ok     the radio appears by itself | after 3.2 s, can ['tune', 'meter', 'supply', 'send'], shares []
+  ok     the radio appears by itself | after 3.3 s, can ['tune', 'meter', 'supply', 'send'], shares []
   ok     our tuning is called ours  
   ok     somebody else tunes: the screen follows, and it isn't called ours | after 1.0 s
   ok     somebody else sends: it says so | after 1.1 s: another program, or the radio's own key
@@ -442,11 +454,11 @@ BrokenPipeError: [Errno 32] Broken pipe
   ok     the old press doesn't start it on the new connection | That press is over. Press again.
   ok     it ends cleanly  
 -- killed while it sends, on a pipe
-  ok     the connector: the radio goes quiet | after 0.11 s
+  ok     the connector: the radio goes quiet | after 0.05 s
   ok     and nothing is left running  
-  ok     the connector and its rigctl: the radio goes quiet | after 0.22 s
+  ok     the connector and its rigctl: the radio goes quiet | after 0.19 s
   ok     and nothing is left running  
-  ok     rigctl alone: the radio goes quiet | after 1.41 s
+  ok     rigctl alone: the radio goes quiet | after 1.42 s
   ok     and nothing is left running  
 -- a press at the first word of the radio
   ok     Hamlib's made-up radio: it sends, and the first state has a frequency | 145000000 Hz
@@ -510,8 +522,34 @@ BrokenPipeError: [Errno 32] Broken pipe
 == one connector at a time, and none left
   ok     one that never answers and never ends isn't left running | exit 1, 0 left
   ok     after Ctrl-C one that never ends isn't left running | exit 1, 0 left
-  ok     a cable for one program at a time, everything and sending | exit 0, 59 right, 0 wrong, 1 not checked
+  ok     a cable for one program at a time, everything and sending | exit 0, 61 right, 0 wrong, 1 not checked
   ok     a fresh one puts the radio back, once the first has let go of the cable | exit 0, 37 right, 0 wrong, 0 not checked
+0 wrong
+== the guard's own unit
+  ok     systemd-run is asked first to leave a $ alone; the guard has a unit, and a setting with a$HOME ${HOME} $$ $HOME comes as it is
+  ok     one that doesn't know that word: the guard has a unit all the same, and the setting comes as it is
+  ok     check.py starts a connector with those words as they are: a$HOME|${HOME}|$$|$HOME|
+  ok     100 of 100 guards had a unit of their own, there after 60 ms (the slowest 109 ms)
+  ok     100 of 100 outlived the three signals of a logout, and all ended by themselves with 0
+  ok     0 units left behind
+  ok     systemd-run isn't there: a guard is there after 0.0 s, a logout or not
+  ok     systemd-run fails: a guard is there after 0.0 s, a logout or not
+  ok     systemd-run never answers: a guard is there after 3.0 s, a logout or not
+0 wrong
+== a rigctl that doesn't end
+  ok     only listening, oom: of 4 programs nothing left after 0.1 s
+  ok     may send, oom: of 5 programs nothing left after 0.1 s
+  ok     only listening, bye: of 4 programs nothing left after 2.2 s
+  ok     may send, bye: of 5 programs nothing left after 2.3 s
+  ok     only listening, killed: of 4 programs nothing left after 12.0 s
+  ok     may send, killed: of 5 programs nothing left after 12.0 s
+  ok     may send, logout: of 5 programs nothing left after 12.0 s
+  ok     only listening, logout: of 4 programs nothing left after 12.1 s
+  ok     only listening, bye, no pidfd_open: of 3 programs nothing left after 2.3 s
+  ok     only listening, bye, pidfd_open refused: of 3 programs nothing left after 2.3 s
+  ok     may send, bye, pidfd_open refused: of 4 programs nothing left after 2.3 s
+  ok     may send, bye, no pidfd_open: of 4 programs nothing left after 2.3 s
+  ok     a test killed in the middle, with 8 programs: 0 left
 0 wrong
 == the computer's clock is set while it sends
   ok     the example, clock +3600 s | sees it: True, goes on while held: True, ends after the last repeat: True
@@ -521,15 +559,14 @@ BrokenPipeError: [Errno 32] Broken pipe
 0 wrong
 == the example's page
   ok     the example page: 3 taps, and a held key that ends in 4 ways
-== end: 13 groups, 0 failed
-== copies with one mistake each (29 Dec 2026 01:16 to 01:28 UTC, the same check.py and connectors)
+== copies with one mistake each
 found  hamlib-others: tells of the radio before it knows the frequency | exit 1, 2 wrong | Hamlib's made-up radio: it sends, and the first state has a frequency | Dummy doesn't send on 0.000 MHz.
 found  example: an old press starts it | exit 1, 4 wrong | it started again from a press that was over: a program that woke up again could key the radio
 found  example: the held button starts it again | exit 1, 1 wrong | it started again from a press that was over: a program that woke up again could key the radio
-passes example: nothing changed | exit 0, 0 wrong | 74 right, 0 wrong, 0 not checked
+passes example: nothing changed | exit 0, 0 wrong | 76 right, 0 wrong, 0 not checked
 found  example: letting go is ignored | exit 1, 1 wrong | it ended, and its "ended" is no-repeat, not released
-found  example: never ends by itself | exit 1, 4 wrong | nobody holds the button any more (Dashboard hangs, say), and 2 s later it still sends
 found  example: Stop does nothing | exit 1, 2 wrong | Stop doesn't end it within a second, or the held button starts it again, or "ended" doesn't say stop
+found  example: never ends by itself | exit 1, 4 wrong | nobody holds the button any more (Dashboard hangs, say), and 2 s later it still sends
 found  example: Stop is not answered | exit 1, 4 wrong | Stop must always be answered with a state, within 1.5 s
 found  example: doesn't say that it sends | exit 1, 1 wrong | it was asked to send on 7150000 Hz and didn't: it said done, but no "state" said that it sends
 found  example: Stop counts only after hello | exit 1, 1 wrong | Stop before hello isn't answered with a state within 1.5 s: it counts in any state
@@ -553,8 +590,8 @@ found  example: the page has presses of its own | exit 1, 3 wrong | Dashboard's 
 found  example: a longer sending ends with the page | exit 1, 3 wrong | a longer sending ended because its page went away
 found  example: a longer sending needs no Dashboard | exit 1, 1 wrong | nothing came from Dashboard for 5 seconds, not even a ping, and a longer sending still went on
 found  example: changes the mode, then refuses the frequency | exit 1, 4 wrong | asked for a frequency it doesn't cover, it refused, but the radio moved: check everything before you change anything
-found  example: says that a hand moved it | exit 1, 1 wrong | Dashboard tuned it, and "moved_by" says radio
 found  example: moves while sending | exit 1, 1 wrong | it changes the frequency in the middle of sending
+found  example: says that a hand moved it | exit 1, 1 wrong | Dashboard tuned it, and "moved_by" says radio
 found  example: takes our tuning for a hand | exit 1, 1 wrong | every time Dashboard tunes it, "used_at" changes: that is for a person at the radio itself
 found  example: the picture follows the frequency | exit 1, 1 wrong | its "can" has centre, and the "hz" of its spectrum isn't where "centre" was
 found  example: won't tune with a centre | exit 1, 1 wrong | told where the middle of the spectrum should be, it doesn't tune: skip "centre" if you can't do it
@@ -563,8 +600,8 @@ found  example: doesn't count the ones it drops | exit 1, 1 wrong | while Dashbo
 found  example: goes on counting with other wishes | exit 1, 3 wrong | the "n" of spectrum doesn't start at 0 when Dashboard asks for it
 found  example: all streams start again at every want | exit 1, 3 wrong | only the spectrum was changed, and the "n" of iq, meter, sound, supply starts again too
 found  example: a second hello starts the streams again | exit 1, 2 wrong | Dashboard says hello again when the language or the units change; then these start again or end: heard, iq, meter, position, sound, spectrum, supply, time
-found  example: the time of its sound stands still | exit 1, 1 wrong | the "at" of its iq, sound doesn't fit its samples: it is the time of the first sample in the message
 found  example: has no n | exit 1, 5 wrong | iq was asked for, and none that can be read came within 5 s
+found  example: the time of its sound stands still | exit 1, 1 wrong | the "at" of its iq, sound doesn't fit its samples: it is the time of the first sample in the message
 found  example: I without Q | exit 1, 1 wrong | the "at" of its iq doesn't fit its samples: it is the time of the first sample in the message
 found  example: sends as many rows as it likes | exit 1, 1 wrong | asked for a spectrum twice a second, 30 rows came in 3 seconds
 found  example: ordinary sound for flat | exit 1, 1 wrong | asked for flat sound, it sends ordinary sound
@@ -576,38 +613,55 @@ found  example: takes its own position as ours | exit 1, 1 wrong | it takes its 
 found  example: a program that isn't there | exit 1, 1 wrong | it can't be started: [Errno 2] No such file or directory: 'python3-none'
 found  example: takes its own time as ours | exit 1, 1 wrong | it takes its own time back as if it were ours
 found  example: no answer to unknown messages | exit 1, 1 wrong | a message it doesn't know, with an id, gets no refusal: Dashboard would wait for ever
-passes hamlib: nothing changed | exit 0, 0 wrong | 41 right, 0 wrong, 0 not checked
 found  example: prints notes among the messages | exit 1, 1 wrong | it printed something that isn't a message: b'tuning to 15050000\n'; it printed something that isn't a message: b'tuning to 146000000\n'; it printed something that isn't a message: b't
-passes hamlib: nothing changed, shared | exit 0, 0 wrong | 41 right, 0 wrong, 0 not checked
+passes hamlib: nothing changed | exit 0, 0 wrong | 43 right, 0 wrong, 0 not checked
+passes hamlib: nothing changed, shared | exit 0, 0 wrong | 43 right, 0 wrong, 0 not checked
 found  example: refuses without a reason | exit 1, 1 wrong | it refused something without a "why" that a person can read
 found  example: says yes to any version | exit 1, 1 wrong | asked to speak version 99, it doesn't refuse
-found  example: a crash leaves it locked out | exit 1, 5 wrong | when the connector itself is killed while it sends: the radio is still sending
+found  example: a crash leaves it locked out | exit 1, 7 wrong | when the connector itself is killed while it sends: the radio is still sending
+found  hamlib: the guard isn't told | exit 1, 3 wrong | when the connector itself is killed while it sends: the radio is still sending
 found  example: falls over junk | exit 1, 1 wrong | after a few lines of junk it doesn't answer any more. Its last words: json.decoder.JSONDecodeError: Expecting value: line 2 column 1 (char 1)
 found  hamlib: a program error at the start | exit 1, 1 wrong | it doesn't answer hello with a done and a radio within 10 s. Its last words: ModuleNotFoundError: No module named 'no_such_thing'
-found  hamlib: the guard isn't told | exit 1, 1 wrong | when the connector itself is killed while it sends: the radio is still sending
-found  hamlib: never ends by itself | exit 1, 3 wrong | nobody holds the button any more (Dashboard hangs, say), and 2 s later it still sends
 found  hamlib: moves while sending | exit 1, 1 wrong | it changes the frequency in the middle of sending
+found  hamlib: a logout ends the guard too | exit 1, 1 wrong | when a logout ends it and all it started at once while it sends: the radio is still sending
+found  hamlib: never ends by itself | exit 1, 3 wrong | nobody holds the button any more (Dashboard hangs, say), and 2 s later it still sends
 found  hamlib: a second hello opens the radio again | exit 1, 2 wrong | Dashboard said hello again because the units had changed, and the sending ended
+passes hamlib-sim: nothing changed | exit 0, 0 wrong | simulated radio: it sent 9 times, told to 9 times and to stop 15 times; last: PTT 0  [A 14200000 m0, B 14074000 m0, VFO A, split 0, tx 0]
 found  hamlib: goes on counting with a new want | exit 1, 1 wrong | asked for again after a pause, the "n" of meter, supply goes on from before
 found  hamlib: says done to flat sound | exit 1, 1 wrong | it has no flat sound, and asked for it, it doesn't refuse
-passes hamlib-sim: nothing changed | exit 0, 0 wrong | simulated radio: it sent 7 times, told to 7 times and to stop 12 times; last: PTT 0  [A 14074000 m0, B 14074000 m0, VFO A, split 0, tx 0]
-passes hamlib-sim: nothing changed, shared | exit 0, 0 wrong | simulated radio: it sent 7 times, told to 7 times and to stop 11 times; last: PTT 0  [A 14074000 m0, B 14074000 m0, VFO A, split 0, tx 0]
-found  hamlib-sim: doesn't read the mode back | exit 1, 1 wrong | it says it can tune to these, and doesn't: 28050000 Hz CW (its state shows something else); 28050000 Hz RTTY (its state shows something else); 28050000 Hz WFM (its state shows somethi
+passes hamlib-sim: nothing changed, shared | exit 0, 0 wrong | simulated radio: it sent 9 times, told to 9 times and to stop 15 times; last: PTT 0  [A 14200000 m0, B 14074000 m0, VFO A, split 0, tx 0]
 found  hamlib-sim: believes every frequency | exit 1, 4 wrong | asked for a frequency it doesn't cover, it said done
-found  hamlib: the guard stays for ever | exit 1, 3 wrong | when Dashboard goes away while it sends: it goes on running
-found  hamlib-others: calls every move ours | exit 1, 2 wrong | somebody else tunes: the screen follows, and it isn't called ours | after 1.1 s
+found  hamlib-sim: doesn't read the mode back | exit 1, 1 wrong | it says it can tune to these, and doesn't: 28050000 Hz RTTY (its state shows something else); 28050000 Hz WFM (its state shows something else); 28050000 Hz PKTLSB (its state shows som
+found  hamlib-others: calls every move ours | exit 1, 2 wrong | somebody else tunes: the screen follows, and it isn't called ours | after 1.0 s
 found  hamlib-others: doesn't see that the radio has ended it | exit 1, 4 wrong | the radio ends our sending itself: radio  None
 found  hamlib-others: forgets the old presses | exit 1, 2 wrong | the old press doesn't start it on the new connection  None
-found  hamlib-others: the guard counts on the rigctl that ran | exit 1, 2 wrong | the connector and its rigctl: the radio goes quiet | after 8.07 s
-found  hamlib-modes: the page keeps that name for ever | exit 1, 2 wrong | somebody turns the radio to USB: it says USB
-found  hamlib-modes: doesn't know that a radio with one CW calls it CWR | exit 1, 10 wrong | told CW, the radio is on CWR, and the page keeps CW | ('refused', 'USB', False)
-found  hamlib-modes: the page loses the name that was asked | exit 1, 10 wrong | told CW, the radio is on CWR, and the page keeps CW | ('done', 'CWR', True)
-found  check.py: starts a connector while another one runs | exit 1, 2 wrong | a fresh one puts the radio back, once the first has let go of the cable | exit 1, two ran at once, WRONG  the "at" of its iq, sound doesn't fit its samples: it is the time of the firs
+found  hamlib-others: the guard counts on the rigctl that ran | exit 1, 2 wrong | the connector and its rigctl: the radio goes quiet | after 8.02 s
+found  hamlib: the guard stays for ever | exit 1, 5 wrong | when Dashboard goes away while it sends: it goes on running
+passes hamlib-units: nothing changed | exit 0, 0 wrong | 0 wrong
+found  hamlib-units: a setting with a $ comes out changed | exit 1, 2 wrong | systemd-run is asked first to leave a $ alone; the guard has a unit, and a setting with a$HOME ${HOME} $$ $HOME comes CHANGED
+found  hamlib-units: systemd-run isn't told to leave a $ alone | exit 1, 2 wrong | systemd-run is asked first to leave a $ alone; the guard has a unit, and a setting with a$HOME ${HOME} $$ $HOME comes as it is
+found  hamlib-apart: the guard stays in the connector's unit | exit 1, 1 wrong | when memory runs out and the system kills it whole while it sends: the radio is still sending. Its guard belongs in a unit of its own
+found  hamlib-modes: doesn't know that a radio with one CW calls it CWR | exit 1, 8 wrong | told CW, the radio is on CWR, and the page keeps CW | ('refused', 'USB', False)
+found  hamlib-units: no unit where systemd-run is older than 254 | exit 1, 1 wrong | one that doesn't know that word: the guard has NO unit all the same, and the setting comes as it is
 found  hamlib-modes: believes every mode, and the page shows it | exit 1, 8 wrong | it had shown a CW of its own, and now stays on CWR: refused, and the page says CWR | ('done', 'CW', True)
-found  check.py: leaves the last one running | exit 1, 4 wrong | after Ctrl-C one that never ends isn't left running | exit -2, 1 left
+found  hamlib-modes: the page loses the name that was asked | exit 1, 8 wrong | told CW, the radio is on CWR, and the page keeps CW | ('done', 'CWR', True)
+found  hamlib-units: no guard where there is no systemd | exit 1, 1 wrong | systemd-run isn't there: [Errno 2] No such file or directory: 'systemd-run'
+found  hamlib-units: no guard where systemd-run fails | exit 1, 3 wrong | one that doesn't know that word: the guard has NO unit all the same, and the setting comes CHANGED
 found  hamlib-modes: takes one for the other though the radio has both | exit 1, 4 wrong | it had shown a CW of its own, and now stays on CWR: refused, and the page says CWR | ('done', 'CW', True)
+found  hamlib-modes: the page keeps that name for ever | exit 1, 4 wrong | somebody turns the radio to USB: it says USB
 found  hamlib-modes: takes the other sideband for the one it asked | exit 1, 3 wrong | told USB, the radio is on LSB: refused, and the radio is back | ('done', 'USB', True)
-84 of 84 as they should be
+passes hamlib-gone: nothing changed | exit 0, 0 wrong | 0 wrong
+found  hamlib-gone: rigctl is ended before the guard is done with it | exit 1, 2 wrong | only listening, killed: of 4 programs nothing left after 2.0 s, but rigctl was ended while a guard may need it
+found  hamlib-gone: nobody ends a rigctl that hangs | exit 1, 4 wrong | only listening, logout: of 3 programs 1 left
+found  hamlib-units: waits for ever for systemd-run | exit 1, 1 wrong | systemd-run never answers: a guard is there after 40.0 s, a logout or not
+found  hamlib-units: a guard that never ends | exit 1, 7 wrong | systemd-run is asked first to leave a $ alone; the guard has a unit, and a setting with a$HOME ${HOME} $$ $HOME comes CHANGED
+found  check.py-apart: out of memory takes the guard's unit too | exit 1, 1 wrong | when memory runs out and the system kills it whole while it sends: the radio is still sending. Its guard belongs in a unit of its own
+passes check.py-apart: nothing changed | exit 0, 0 wrong | 43 right, 0 wrong, 0 not checked
+found  hamlib-gone: no radio where the system refuses pidfd_open | exit 1, 2 wrong | only listening, bye, pidfd_open refused: it named no frequency (0, ); of 15 programs 7 left
+found  check.py: starts a connector while another one runs | exit 1, 2 wrong | a cable for one program at a time, everything and sending | exit 1, two ran at once, WRONG  when Dashboard goes away while it sends: it couldn't be started to try
+found  check.py: leaves the last one running | exit 1, 1 wrong | one that never answers and never ends isn't left running | exit 1, 1 left
+100 of 100 as they should be
+== end: 16 groups, 0 failed
 == the old Hamlib 4.7.2, only listening, sim (28 Dec 2026)
 Checking hamlib, only listening
   ok     connector.json says what it is and how to start it

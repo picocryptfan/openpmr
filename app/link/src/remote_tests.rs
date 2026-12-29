@@ -39,6 +39,8 @@ struct Radio {
     rows: std::collections::BTreeMap<u16, i32>,
     no_rows: bool,
     quiet: bool,
+    /// HELLO_ACK's payload, for a radio that says more than the short one below.
+    ack: Option<Vec<u8>>,
 }
 
 impl Radio {
@@ -48,7 +50,7 @@ impl Radio {
             self.seen.push((Some(Instant::now()), f.clone()));
             let p = &f.payload;
             let a: Option<(u8, Vec<u8>)> = match f.ty {
-                t::HELLO => Some((t::HELLO_ACK, vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, CONTROL])),
+                t::HELLO => Some((t::HELLO_ACK, self.ack.clone().unwrap_or_else(|| vec![1, 6, 0, 4, 1, 0, 4, 0, 0, 0, CONTROL]))),
                 t::CONTROL if p[0] != 0 => Some((t::ACCESS, vec![CONTROL, 1])),
                 t::SET_GET if self.quiet => None,
                 t::SET_GET if self.no_rows => Some((t::ERROR, vec![3, t::SET_GET, f.seq, 0])),
@@ -561,7 +563,7 @@ fn what_sends_or_sets_is_refused_one_by_one_and_never_reaches_the_radio() {
         ("clear the crypt keys", 0xA2, vec![255]), ("the clock", 0xA6, vec![0; 10]), ("tuner memory", 0xAF, vec![255]), ("a satellite", 0xAB, vec![0; 160]),
         ("a restart", 0xD2, vec![0]), ("the updater", 0xB6, vec![]), ("an update", 0xB8, vec![0; 48]), ("an update's piece", 0xBA, vec![0; 40]),
         ("an update's end", 0xBC, vec![]), ("a backup", 0xBD, vec![0, 0, 0, 0, 32, 0]), ("the update's state", 0xBF, vec![]), ("the diagnosis", 0xD0, vec![0, 0]),
-        ("sound to send, as the radio's own", 0x70, vec![2; PAYLOAD]), ("a stream past the last", 0x24, vec![7, 1, 0, 0]), ("its place", 0x24, vec![6, 1, 0, 0]), ("the log", 0x68, vec![0; 6]),
+        ("sound to send, as the radio's own", 0x70, vec![2; PAYLOAD]), ("the I/Q", 0x24, vec![7, 1, 0, 0]), ("the I/Q's stop", 0x24, vec![7, 0, 0, 0]), ("a stream past the last", 0x24, vec![8, 1, 0, 0]), ("its place", 0x24, vec![6, 1, 0, 0]), ("the log", 0x68, vec![0; 6]),
         ("the TX frequency", 0x22, vec![2, 0, 0, 0, 1]), ("the watts", 0x22, vec![0x10, 200, 0]), ("the power step", 0x22, vec![0x20, 30]),
         ("a type nobody knows", 0x7E, vec![1]), ("the relay of remote-key", 0xCE, vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0x30, 1]),
     ];
@@ -961,6 +963,30 @@ fn a_devices_streams_leave_the_pages_alone() {
     d.hub.detach(d.dev.0);
     d.serve();
     assert_eq!(subs(&d), vec![vec![2, 0, 0, 0]]);
+}
+
+/// The receiver's I/Q (stream 7, 197 KB a second) is the computer's own: a paired device isn't told of it, so its page
+/// draws the 512 points and never asks, its request goes nowhere, and no frame of it is put on the line.
+#[test]
+fn the_iq_stays_at_home() {
+    let d = Desk::new();
+    let ack = |caps2: u32| [&[1u8, 6, 0, 4, 1, 0][..], &u32::MAX.to_le_bytes(), &[CONTROL, 3], b"1.0", &caps2.to_le_bytes()].concat();
+    lock(&d.radio).ack = Some(ack(u32::MAX));
+    d.page(t::HELLO, &[1, 6, 0, 4, 0]);
+    d.dev(t::HELLO, &[1, 6, 0, 4, 0]);
+    let word = |got: &Mutex<Vec<Frame>>| u32::from_le_bytes(Desk::last(got, t::HELLO_ACK).unwrap()[15..19].try_into().unwrap());
+    assert_eq!((word(&d.page.1), word(&d.dev.1)), (u32::MAX, 1 << 8)); // the page reads the I/Q's bit 9, the device not
+    lock(&d.radio).seen.clear();
+    d.dev(t::SUBSCRIBE, &[7, 1, 0, 0]);
+    assert_eq!(Desk::last(&d.dev.1, t::ERROR).map(|p| (p[0], p[1], p[3])), Some((ERR_LINK_REFUSED, t::SUBSCRIBE, why::NOT_FOR_REMOTES)));
+    assert!(lock(&d.radio).seen.iter().all(|(_, f)| f.ty != t::SUBSCRIBE));
+    let out = Outbox::default();
+    (1..8).for_each(|s| out.wants(s, true));
+    for ty in [t::IQ, t::SPECTRUM] {
+        assert!(out.put(Delivery::Bytes(frame(ty, 1, &[0; 40]))));
+    }
+    let g = lock(&out.0);
+    assert_eq!((g.words.len(), g.streams.len(), g.sound.len(), g.streams[0][4]), (0, 1, 0, t::SPECTRUM));
 }
 
 /// The radio's frame of sound, a 1 kHz tone.

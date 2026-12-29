@@ -76,6 +76,7 @@ CAP_UPDATE = 1 << 28                              # the serial update, 0xB8-0xBF
 CAP2_TUNE = 1 << 3                                # TUNER_CTL (ctl-tune)
 CAP2_DIAG = 1 << 0                                # HELLO_ACK's second word: DIAG_GET, DIAG, RESTART
 STATE_ABOUT = 0x40                                # STATE flags: the watts on the TX frequency are a guess, not measured there
+CAP2_IQ = 1 << 9                                  # IQ, stream 7: the receiver's I/Q
 CAP2_HAND = 1 << 8                                # STATE_SET takes "by": a person's tap or a program's set
 CAP2_WSPR = 1 << 6                                # WSPR_CTL, WSPR_STATE: the radio's WSPR beacons
 WSPR_TEXT_MAX = 64
@@ -206,6 +207,7 @@ class T(enum.IntEnum):
     SCAN_STATE = 0xD9                            # ctl-scan
     WSPR_CTL = 0xDA                              # wspr-send-3
     WSPR_STATE = 0xDB
+    IQ = 0xDC
     SAT_LIST = 0xAA
     SAT_SET = 0xAB
     SAT_CLEAR = 0xAC
@@ -258,6 +260,7 @@ class Stream(enum.IntEnum):
     TEXT = 4
     AUDIO = 5
     GPS = 6
+    IQ = 7
 
 
 class OprotoError(ValueError):
@@ -303,6 +306,7 @@ _LAYOUT = {
     T.LOG_END: ("I", ("next",), None),
     T.LOG_ADD: ("", (), ("adif", "rest", None, True)),
     T.AUDIO: ("HB", ("counter", "format"), ("samples", "rest", None, False)),
+    T.IQ: ("HBBI", ("counter", "format", "flags", "centre_hz"), ("body", "rest", None, False)),
     T.KEY: ("BBb", ("key", "action", "steps"), None),
     T.KEY_DONE: ("BB", ("key", "action"), None),
     T.TEXT_STATE: ("BBHH", ("target", "wpm", "queued", "room"), None),
@@ -606,7 +610,7 @@ def _check_values(mtype: T, f: dict) -> None:
     """Value checks the radio makes on what a client sends (as firmware/oproto does)."""
     bad = ((mtype == T.HELLO and f["max_payload"] < CLIENT_MIN)
            or (mtype == T.CONTROL and f["want"] > 1)
-           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= Stream.GPS)
+           or (mtype == T.SUBSCRIBE and not Stream.STATE <= f["stream"] <= max(Stream))
            or (mtype == T.PTT and f["on"] > 1)
            or (mtype == T.FT8_SEND and (f["action"] > 3 or f["parity"] > 1))
            or (mtype == T.TEXT_SEND and not 1 <= f["target"] <= 5)
@@ -634,7 +638,7 @@ def _check_values(mtype: T, f: dict) -> None:
            or (mtype == T.WSPR_CTL and (f["action"] > 2 or (f["action"] == 1 and f["every"] not in (2, 3, 5, 10))
                 or (f["action"] and (f["hours"] not in (1, 2, 4, 8, 24) or f["dw"] not in (2, 5, 10, 20, 50)
                                      or (f["tone"] and not 1410 <= f["tone"] <= 1590)))))
-           or (mtype == T.WSPR_STATE and f["run"] > 3)
+           or (mtype == T.WSPR_STATE and f["run"] > 3) or (mtype == T.IQ and f["format"] != 1)
            or (mtype == T.SCAN_STATE and (f["state"] > 2 or f["kind"] > 1 or f["stop"] > 4 or f["flags"] & ~1))
            or (mtype == T.WEFAX_STATE and f["state"] > WEFAX_STATE_MAX)
            or (mtype == T.SAT_CLEAR and f["slot"] >= SAT_SLOTS and f["slot"] != SAT_ALL)

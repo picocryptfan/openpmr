@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <string.h>
 #include "oproto.h"
+#include "opiq.h"
 
 static int fails, checks;
 #define CHECK(c) do { checks++; if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -67,9 +68,10 @@ int main(void)
 #endif
         for (int again = 0; again < 2; again++) {    /* and at a second HELLO of the same start */
             hello(seq++);
-            CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
+            CHECK(ack_caps2 == (OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | OPROTO_CAP2_IQ | (new_store ? OPROTO_CAP2_STORE : 0u) | tune));
             watts_here = 1;                 /* watts-app */
-            CHECK(caps2_now() == (ack_caps2 | OPROTO_CAP2_WATTS) && OPROTO_CAP2_WATTS == 32u);
+            CHECK(caps2_now(OPL_USB) == (ack_caps2 | OPROTO_CAP2_WATTS) && OPROTO_CAP2_WATTS == 32u);
+            CHECK(caps2_now(OPL_BT) == ((ack_caps2 | OPROTO_CAP2_WATTS) & ~OPROTO_CAP2_IQ));   /* the I/Q: never on Bluetooth */
             watts_here = 0;
             CHECK((ack_caps & OPROTO_CAP_CHS2) == (chs2 ? OPROTO_CAP_CHS2 : 0u) && (ack_caps & 0x1FFu) == 0x1FFu);
             CHECK(ack_caps & OPROTO_CAP_UPD11);          /* layout-11: the writer takes sectors 1-11, at every HELLO */

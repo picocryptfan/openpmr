@@ -4,7 +4,7 @@
 (function () {
   const O = window.Oproto, S = window.OprotoSat;
   const $ = id => document.getElementById(id);
-  let session = null, list = [], fetched = [];
+  let session = null, list = [], fetched = [], shown = null;
   const FETCH_KEY = 'sat-fetched-ms';
   // the radio's sets' epochs (SAT_LIST, read from line 1 there); none listed, the sets in the box
   const epochs = () => { const r = list.filter(x => x.present).map(x => x.epoch_s * 1000);
@@ -24,12 +24,13 @@
     }
   }
   function drawState(m) {
-    const s = S.summary(m);
+    const s = S.summary(m); shown = m;
     $('sat-state').textContent = s.state + (s.tracking ? ' (time ' + s.time + ', position ' + s.pos + ')' : '');
-    $('sat-azel').textContent = s.tracking ? s.az + ' / ' + s.el + ' deg, ' + s.rate + ' km/s' : '-';
+    $('sat-azel').textContent = s.tracking ? s.az + ' / ' + s.el + ' deg, ' + (window.PmrLists ? window.PmrLists.kms(m.rate_mms / 1e6) : s.rate + ' km/s') : '-';
     $('sat-corr').textContent = s.tracking ? s.rx + ' Hz / ' + s.tx + ' Hz' : '-';
     $('sat-pass').textContent = s.tracking ? s.pass : '-';
   }
+  if (window.PmrLists) window.PmrLists.onUnits(() => { if (shown) drawState(shown); });
   async function refresh() { list = S.listParse((await session.request(O.T.SAT_LIST, { raw: new Uint8Array(0) }, [O.T.SAT_LIST])).raw) || []; drawList(); }
   function drawFetched() {
     $('sat-fetched').textContent = '';

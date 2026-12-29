@@ -7,10 +7,13 @@
 uint16_t oproto_crc16(const uint8_t *p, size_t n)
 {
     uint16_t crc = 0xFFFFu;
+    static const uint16_t t[16] = {         /* four bits at a time: the I/Q stream sends 197 KB a second */
+        0x0000, 0x1021, 0x2042, 0x3063, 0x4084, 0x50A5, 0x60C6, 0x70E7,
+        0x8108, 0x9129, 0xA14A, 0xB16B, 0xC18C, 0xD1AD, 0xE1CE, 0xF1EF };
     while (n--) {
-        crc ^= (uint16_t)(*p++ << 8);
-        for (int i = 0; i < 8; i++)
-            crc = (uint16_t)((crc & 0x8000u) ? (((unsigned)crc << 1) ^ 0x1021u) : ((unsigned)crc << 1));
+        const unsigned b = *p++;
+        crc = (uint16_t)(((unsigned)crc << 4) ^ t[(crc >> 12) ^ (b >> 4)]);
+        crc = (uint16_t)(((unsigned)crc << 4) ^ t[(crc >> 12) ^ (b & 15u)]);
     }
     return crc;
 }
@@ -546,6 +549,9 @@ int oproto_msg_encode(const struct oproto_msg *m, uint8_t *p, size_t cap)
     case OP_AUDIO:
         w16(&w, m->u.audio.counter); w8(&w, m->u.audio.format); wbytes(&w, m->u.audio.samples, m->u.audio.len);
         break;
+    case OP_IQ:
+        w16(&w, m->u.iq.counter); w8(&w, m->u.iq.format); w8(&w, 0); w32(&w, m->u.iq.centre_hz); wbytes(&w, m->u.iq.body, m->u.iq.len);
+        break;
     default:
         return -1;
     }
@@ -640,7 +646,7 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
     case OP_SUBSCRIBE: case OP_SUBSCRIBED:
         m->u.sub.stream = r8(&r); m->u.sub.rate = r8(&r); m->u.sub.points = r16(&r);
         FIXED_OK();
-        if (type == OP_SUBSCRIBE && (m->u.sub.stream < OPS_STATE || m->u.sub.stream > OPS_GPS)) return OPE_BAD_VALUE;
+        if (type == OP_SUBSCRIBE && (m->u.sub.stream < OPS_STATE || m->u.sub.stream >= OPS_END)) return OPE_BAD_VALUE;
         break;
     case OP_PTT:
         m->u.ptt.on = r8(&r);
@@ -1249,6 +1255,12 @@ int oproto_msg_decode(uint8_t type, const uint8_t *p, size_t n, struct oproto_ms
         if (m->u.audio.format != 1 && m->u.audio.format != 2) return OPE_BAD_VALUE;   /* 1: 48 kHz, 2: 12 kHz */
         m->u.audio.samples = rrest(&r, &m->u.audio.len);
         break;
+    case OP_IQ:
+        m->u.iq.counter = r16(&r); m->u.iq.format = r8(&r); (void)r8(&r); m->u.iq.centre_hz = r32(&r);
+        FIXED_OK();
+        if (m->u.iq.format != 1) return OPE_BAD_VALUE;
+        m->u.iq.body = rrest(&r, &m->u.iq.len);
+        break;
     default:
         return OPE_UNKNOWN_TYPE;
     }
@@ -1414,7 +1426,7 @@ uint8_t oproto_type_from(uint8_t type)
     case OP_SSTV_ROW: case OP_SSTV_TX:
     case OP_WEFAX_LINE: case OP_WEFAX_STATE: case OP_FW_UPDATE_STATE:
     case OP_UPDATE_STATE: case OP_UPDATE_ACK: case OP_FLASH_DATA:
-    case OP_CRYPT_STATE: case OP_DIAG:
+    case OP_CRYPT_STATE: case OP_DIAG: case OP_IQ:
 #ifdef PMR171_DEV_PEEK
     case OP_PEEK_DATA: case OP_SCREEN_DATA:
 #endif

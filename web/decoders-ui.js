@@ -138,7 +138,7 @@
   // Mic-E's extras in words: message, speed and course, altitude, the radio
   function micELine(m) {
     const knots = m.speed ? m.speed + ' kn (' + Math.round(m.speed * 1.852) + ' km/h)' + (m.course ? ' at ' + m.course + '°' : '') : 'stopped';
-    return 'Mic-E ' + m.msg + ' · ' + knots + (m.alt !== undefined ? ' · ' + m.alt + ' m' : '') + (m.radio ? ' · ' + m.radio : '') +
+    return 'Mic-E ' + m.msg + ' · ' + knots + (m.alt !== undefined ? ' · ' + window.PmrLists.high(m.alt) : '') + (m.radio ? ' · ' + m.radio : '') +
       (m.current ? '' : ' · old fix') + (m.ambiguity ? ' · position to ' + m.ambiguity + ' digits less' : '');
   }
   const gridNow = () => { const g = $('dec-grid').value.trim(); return D.gridLatLon(g) ? g : ''; };
@@ -151,7 +151,7 @@
     tb.append(head);
     for (const s of rows) {
       const tr = el('tr'), pos = s.lat === undefined ? '' : s.lat.toFixed(4) + ', ' + s.lon.toFixed(4);
-      const far = s.km === undefined ? '' : (s.km < 10 ? s.km.toFixed(1) : Math.round(s.km)) + ' km at ' + Math.round(s.deg) + '°';
+      const far = s.km === undefined ? '' : window.PmrLists.far(s.km) + ' at ' + Math.round(s.deg) + '°';
       for (const v of [s.call, new Date(s.last).toLocaleTimeString(), String(s.count), pos, far, s.comment || '', s.path || '']) tr.append(el('td', '', v));
       tb.append(tr);
     }

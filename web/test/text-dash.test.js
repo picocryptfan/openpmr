@@ -33,7 +33,7 @@ function page() {
   const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {} };
   document.getElementById('kbd-text').maxLength = 126;
   document.getElementById('dec').hidden = true;
-  const window = { Oproto: O, OprotoFt8: F, OprotoDecoders: D, OprotoSpots: SP, location: { hash: '' },
+  const window = { Oproto: O, OprotoFt8: F, OprotoDecoders: D, OprotoSpots: SP, PmrLists: require('../lists.js'), location: { hash: '' },
     localStorage: { getItem: k => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); } } };
   const ctx = vm.createContext({ window, document, localStorage: window.localStorage, getComputedStyle: () => ({ getPropertyValue: () => '#000000' }),
     setTimeout, clearTimeout });

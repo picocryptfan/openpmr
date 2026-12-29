@@ -6,6 +6,8 @@
 size=4G
 case "$1" in [0-9]*[GM]) size=$1; shift;; esac
 [ $# -gt 0 ] || { echo "usage: tools/capped.sh [SIZE] cmd args..." >&2; exit 2; }
+# CAPPED_WEIGHT (1 to 10000, 100 without it) is its share of a busy processor beside other units: a merge check asks for more,
+# as its tests have time limits (29 Dec 2026).
 # No systemd user manager (a CI runner's container, issue #9): a plain cap on the address space (ulimit -v) and no
 # core files instead. Where systemctl --user answers, as on a maintainer's machine, nothing below this changes.
 # The address-space cap stops Chromium and qemu-arm-static at their start (4G, 22 Dec 2026), so the CI workflow runs
@@ -18,7 +20,7 @@ if ! systemctl --user show-environment >/dev/null 2>&1; then
 fi
 unit="capped-$$-$(date +%s%N | tail -c 7)"
 systemd-run --user --wait --pipe --quiet --same-dir --unit="$unit" \
-  -p MemoryMax="$size" -p MemorySwapMax=0 -p OOMPolicy=kill -p LimitCORE=0 \
+  -p MemoryMax="$size" -p MemorySwapMax=0 -p OOMPolicy=kill -p LimitCORE=0 ${CAPPED_WEIGHT:+-p CPUWeight="$CAPPED_WEIGHT"} \
   --setenv=PATH="$PATH" --setenv=HOME="$HOME" ${CLAUDE_JOB_DIR:+--setenv=CLAUDE_JOB_DIR="$CLAUDE_JOB_DIR"} \
   ${VIRTUAL_ENV:+--setenv=VIRTUAL_ENV="$VIRTUAL_ENV"} -- "$@"
 rc=$?

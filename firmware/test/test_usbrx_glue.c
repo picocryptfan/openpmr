@@ -87,6 +87,7 @@ static uint32_t off_ms;                     /* when the last PTT off was acted o
 static void RadioManagement_Request_TxOff(void) { tx_offs++; off_ms = tick; }
 __attribute__((unused)) static void RadioManagement_Request_TxOffCmd(void) { RadioManagement_Request_TxOff(); }   /* #353's, once merged */
 static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_pttend */
+static int Pmr171CwText_Cat(void) { return 0; }   /* cat-cwtext: CAT's CW text: test_catptt_glue */
 static void Pmr171Update_LinkGone(int port) { (void)port; }   /* test_usbq, test_fwupdate_glue */
 static bool RadioManagement_IsTxDisabled(void) { return false; }
 static void Pmr171Ptt_LinkPress(void) {}   /* #368: a send to stop is test_pttstop_glue's */
@@ -112,6 +113,7 @@ static struct { uint8_t dev_state; } pmr171_ft817_link;
 static struct cat_ctx ctx;
 static bool RadioManagement_Request_TxOnCat(void) { tx_ons++; return true; }
 static void cat_tx_idle(void) {}   /* 120 s with no poll: test_catptt_glue */
+static uint32_t idle_n, idle_ms;            /* its look at the bytes */
 __attribute__((unused)) static bool CatDriver_PTTKeyPressed(void) { return false; }
 static bool Ft817Cat_CatPttActive(void) { return cat_driver.cat_ptt_active; }
 static void Ft817Cat_HandleProtocol(void);
@@ -199,8 +201,10 @@ static uint32_t kiss_refused;
 #define PASS_FRAMES 8                       /* MW_PASS_FRAMES */
 static int setting;                         /* passes a SET_VALUE still takes: 1000 steps, 16 a pass while TX is on */
 static bool port_hold(const struct op_port *p) { return p == &ports[0] && (work >= PASS_FRAMES || setting); }
+static int early;                           /* frames sent on with a stock frame before them not read yet */
 static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n)
 {
+    early += rx_tail != rx_head;
     (void)port;
     kiss_bad += n != 250 || f[0] != (uint8_t)kiss_n;
     for (int i = 1; i < n; i++) kiss_bad += f[i] != (uint8_t)(kiss_n + i);
@@ -235,8 +239,13 @@ static size_t ft_n, ft_usb;                 /* ft_usb: USB's bytes in what the d
 static int stock_n, stock_bad, link_n, link_bad, reply_len, link_ons, link_drops;
 static uint32_t drop_ms;                    /* when the link's keep-alive ended its PTT */
 static uint8_t link_seq;
+static int texts;                           /* 0x08 frames read as the stock's: each would send CW text */
 static void stock_frame(const cat_frame_t *f)
 {
+    if (f->cmd == 0x08) {
+        texts++;
+        return;
+    }
     if (f->cmd == 0x07) {                   /* the stock's PTT set, as the glue's dispatcher */
         glue_set_ptt(f->data[0] == 0);
         return;
@@ -302,6 +311,7 @@ static void rs232_poll(void)
 static void on_msg(void *c, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
 {
     (void)c; (void)l;
+    early += rx_tail != rx_head;
     work++;
     if (m->type == OP_HELLO) { rts.hello = true; usbq_hello(&opq, &opq_io); }
     else if (m->type == OP_BYE) usbq_bye(&opq, &opq_io);
@@ -1254,10 +1264,13 @@ static size_t kiss_run(uint8_t *u, int frames, bool any, size_t *fend)
     for (int i = 0; i < frames; i++) {
         uint8_t d[160], e[340];
         const size_t m = 20 + (size_t)rand() % 130;
+        uint8_t cw[16];                     /* cat-cwtext: a whole CAT 0x08 with text, at the end of each */
+        const size_t cn = cat_frame_build(cw, 0x08, (const uint8_t *)"\x14TEST", 5);
         for (size_t k = 0; k < m; k++) {
             d[k] = any ? (uint8_t)(rand() % 4 ? rand() : 0x08) : (uint8_t)(32 + rand() % 95);
             if (d[k] == 0xBB || d[k] == 0xBC) d[k] = 0x08;      /* cut to five bytes, C0 to one of these is the EEPROM command */
         }
+        if (cn <= m) memcpy(d + m - cn, cw, cn);
         const size_t k = kiss_encode(0, KISS_DATA, d, m, e, sizeof e);
         n -= i != 0;
         memcpy(u + n, e, k);
@@ -1271,6 +1284,37 @@ static void shared_fend(void)
     uint8_t u[1100];
     size_t fend[3];
     int cuts = 0, alone = 0;
+    uint8_t cw[16];                         /* cat-cwtext: a CAT 0x08 with text is read as one by itself, in a KISS frame never */
+    const size_t cn = cat_frame_build(cw, 0x08, (const uint8_t *)"\x14TEST", 5);
+    fresh();
+    texts = 0;
+    put(cw, cn);
+    run_out(100);
+    CHECK(texts == 1, "CAT 0x08 by itself: %d", texts);
+    texts = 0;
+    for (int in = 0; in < 2; in++) {        /* the same bytes as a link frame's text, the write cut at every place, in a session and out */
+        uint8_t b[OPROTO_FRAME_MAX], t[96];
+        struct oproto_msg m = { .type = OP_TEXT_SEND };
+        m.u.text.text = t;
+        m.u.text.source = 1;
+        m.u.text.len = 0;
+        for (int i = 0; i < 6; i++) {
+            memcpy(t + m.u.text.len, cw, cn);
+            m.u.text.len = (uint8_t)(m.u.text.len + cn);
+        }
+        const size_t n = oproto_frame_msg(&m, 0, b, sizeof b);
+        CHECK(n > 6 * cn, "a link frame of %zu", n);
+        for (size_t c = 1; c < n; c++) {
+            fresh();
+            if (in) { hello(); passes(3); }
+            put(b, c);
+            passes(2);
+            put(b + c, n - c);
+            run_out(100);
+            CHECK(texts == 0 && tx_ons == 0, "a link frame cut at %zu, session %d: %d CW texts, %d key-ups", c, in, texts, tx_ons);
+            texts = 0;
+        }
+    }
     for (int any = 0; any < 2; any++)
         for (int frames = 2; frames <= 3; frames++) {
             unsigned cmds = 0, ons = 0, lost = 0, edges = 0;
@@ -1304,11 +1348,183 @@ static void shared_fend(void)
                     run_out(100);
                     cuts++;
                     alone += on;
+                    if (on) texts = 0;
+                    CHECK(texts == 0, "%d frames cut at %zu: %d CW texts", frames, c, texts);
                     if (!on) CHECK(ft817_put_n == in0 && tx_ons == 0 && kiss_n == frames, "%d frames cut at %zu of %zu: %u bytes to the CAT, %d key-ups, %d frames", frames, c, n, ft817_put_n - in0, tx_ons, kiss_n);
                 }
             }
         }
     CHECK(alone > 0 && cuts > 20 * alone, "cut at every place: %d, on a shared FEND or in the packet behind it %d", cuts, alone);
+}
+/* cat-kiss-model: KISS frames right behind the CAT's bytes, before the main loop has read those: whose a byte is
+ * goes by the frames' own lengths and the packet's, so no data reaches the FT-817 driver and every frame is heard */
+static size_t frames_of(uint8_t *u, int frames, size_t m, bool shared)
+{
+    uint8_t d[256], e[540];
+    size_t n = 0;
+    for (int i = 0; i < frames; i++) {
+        for (size_t k = 0; k < m; k++) d[k] = (uint8_t)(rand() % 3 ? 0x08 : rand() % 2 ? 0 : 'x');
+        const size_t k = kiss_encode(0, KISS_DATA, d, m, e, sizeof e), from = shared && i != 0;
+        memcpy(u + n, e + from, k - from);
+        n += k - from;
+    }
+    return n;
+}
+static void behind_cat(void)
+{
+    static const uint8_t off5[5] = { 0, 0, 0, 0, 0x88 }, five[8] = { 0xC0, 0, 1, 2, 0xC3, 0x5A, 0, 1 };
+    uint8_t u[1100], text[101];
+    memset(text, 'E', sizeof text);
+    text[0] = 0x14;
+    srand(29);
+    for (int kind = 0; kind < 4; kind++)            /* a stock frame: with marks in its data, twice, CW text longer than a packet, and behind one a dead program cut */
+        for (int joined = 0; joined < 2; joined++)
+            for (int shared = 0; shared < 2; shared++) {
+                unsigned got = 0, ons = 0, lost = 0, unread = 0, kept = 0;
+                for (size_t m = 20; m < 220; m++) {
+                    fresh();
+                    if (kind == 3) { put(u, cat_frame_build(u, 0x08, text, sizeof text) - 80); passes(2); wait_ms(600); passes(2); }
+                    texts = early = 0;
+                    size_t n = kind == 2 ? cat_frame_build(u, 0x08, text, sizeof text) : cat_frame_build(u, 0x09, five, 8);
+                    if (kind == 1) n += cat_frame_build(u + n, 0x09, five, 8);
+                    if (!joined) { put(u, n); n = 0; while (src_at < src_n) ms(); }
+                    unread += !joined && !pmr_open;         /* the main loop hasn't read it */
+                    n += frames_of(u + n, 3, m, shared);
+                    const uint32_t before = ft817_put_n;
+                    put(u, n);
+                    run_out(9);
+                    got += ft817_put_n != before;
+                    ons += tx_ons != 0;
+                    lost += kiss_n != 3 || early != 0 || (kind == 2 ? texts != 1 : stock_n != 1 + (kind == 1));
+                    put_ptt_on(FT817); passes(3);
+                    const bool was = keyed_now(FT817);
+                    put(off5, 5); passes(3);
+                    kept += !was || keyed_now(FT817);
+                }
+                CHECK(unread == 0 && got == 0 && ons == 0 && lost == 0 && kept == 0,
+                      "KISS frames behind stock frame %d, %s, %s FEND: of 200, %u with bytes for the FT-817 driver, %u key-ups, %u with a frame lost, %u stops not heard (%u)",
+                      kind, joined ? "joined" : "not yet read", shared ? "a shared" : "their own", got, ons, lost, kept, unread);
+            }
+    /* a header with a length no command has: nothing goes on behind it. The parser drops it at its sixth byte; with
+     * five the frames wait for its 500 ms */
+    static const uint8_t bad[6] = { 0xA5, 0xA5, 0xA5, 0xA5, 0xF0, 0 };
+    for (size_t h = 5; h <= 6; h++) {
+        fresh();
+        const uint32_t before = ft817_put_n;
+        put(bad, h);
+        while (src_at < src_n) ms();
+        put(u, frames_of(u, 3, 100, false));
+        run_out(9);
+        passes(h == 5 ? 60 : 0);
+        CHECK(kiss_n == 3 && ft817_put_n == before, "frames behind a header of no command, %zu bytes: %d of 3 heard, %u bytes for the FT-817 driver", h, kiss_n, (unsigned)(ft817_put_n - before));
+    }
+    /* the program reads no answers, so the stock's frames wait: a KISS frame behind them waits too */
+    fresh();
+    early = 0;
+    reads = false;
+    for (int i = 0; i < 400; i++) { uint8_t b[8]; put(b, cat_frame_build(b, 0x0B, five, 0)); }
+    bool waited = false;
+    for (int i = 0; i < 400 && src_at < src_n; i++) { pass(); waited |= rx_tail != rx_head; }
+    put(u, frames_of(u, 1, 100, false));
+    passes(20);
+    reads = true;
+    run_out(100);
+    CHECK(waited && early == 0 && kiss_n == 1 && stock_n == 400, "a frame behind stock frames that wait for room to answer: sent on early %d, frames %d, stock %d, waited %d", early, kiss_n, stock_n, waited);
+    /* a CAT command and a frame that fill a packet, its last byte the FEND the next frame shares */
+    for (int stock = 0; stock < 2; stock++)
+        for (int own = 0; own < 2; own++) {                 /* the main loop runs between the packets */
+            unsigned got = 0, ons = 0, lost = 0;
+            for (size_t m = 20; m < 220; m++) {
+                fresh();
+                memset(u, 0, 5);
+                u[4] = 0xF7;
+                size_t n = stock ? cat_frame_build(u, 0x09, five, 8) : 5;
+                n += frames_of(u + n, 1, 64 - n - 3, false);
+                CHECK(n == 64 && u[63] == KISS_FEND, "a packet of %zu", n);
+                n += frames_of(u + n - 1, 2, m, true) - 1;
+                const uint32_t before = ft817_put_n;
+                if (own) { put(u, 64); while (src_at < src_n) ms(); passes(2); put(u + 64, n - 64); }
+                else put(u, n);
+                run_out(9);
+                got += ft817_put_n != before + (stock ? 0 : 5u);
+                ons += tx_ons != 0;
+                lost += kiss_n != 3 || stock_n != stock;
+            }
+            CHECK(got == 0 && ons == 0 && lost == 0, "a CAT command (%s) and frames, the shared FEND a packet's last byte, %s: of 200, %u with stray bytes, %u key-ups, %u with a frame lost",
+                  stock ? "stock" : "FT-817", own ? "a pass between" : "one write", got, ons, lost);
+        }
+    /* cat-kiss-model-2: a stock frame cut in two at any byte, frames joined behind its rest: a C0 or C3 the rest starts with
+     * is the stock frame's, and the CAT gets it now, not once it has given the frame up */
+    for (int own = 0; own < 2; own++) {
+        unsigned got = 0, lost = 0, late = 0, n9 = 0;
+        for (size_t c = 1; c == 1 || c < n9; c++) {
+            fresh();
+            n9 = (unsigned)cat_frame_build(u, 0x09, five, 8);
+            const size_t n = n9 + frames_of(u + n9, 2, 60, false);
+            const uint32_t before = ft817_put_n;
+            put(u, c);
+            while (src_at < src_n) ms();
+            if (own) passes(2);
+            put(u + c, n - c);
+            while (src_at < src_n) ms();
+            passes(3);
+            late += stock_n != 1;
+            run_out(100);
+            got += ft817_put_n != before;
+            lost += stock_n != 1 || kiss_n != 2;
+        }
+        CHECK(n9 == 16 && got == 0 && lost == 0 && late == 0, "a stock frame of %u cut in two, frames joined behind its rest, %s: %u with bytes for the FT-817 driver, %u with a frame lost, %u late",
+              n9, own ? "a pass between" : "at once", got, lost, late);
+    }
+    /* a stock frame cut in three, and one with an A5 too many before it: the frames behind are still counted from its end */
+    for (int five_a5 = 0; five_a5 < 2; five_a5++) {
+        unsigned lost = 0;
+        for (size_t c = 6; c < 14; c++) {
+            fresh();
+            u[0] = 0xA5;
+            size_t n = (size_t)five_a5 + cat_frame_build(u + five_a5, 0x09, five, 8);
+            const size_t at[4] = { 0, five_a5 ? 0 : c, five_a5 ? 0 : c + 1, n + frames_of(u + n, 2, 60, false) };
+            for (int i = 0; i < 3; i++) { put(u + at[i], at[i + 1] - at[i]); while (src_at < src_n) ms(); }
+            run_out(100);
+            lost += stock_n != 1 || kiss_n != 2;
+        }
+        CHECK(lost == 0, "a stock frame %s: of 8, %u with a frame lost", five_a5 ? "behind an A5 too many" : "cut in three", lost);
+    }
+    /* a frame of ours joined behind a stock frame is read after it */
+    fresh();
+    early = 0;
+    const size_t sn = cat_frame_build(u, 0x09, five, 8);
+    struct oproto_msg ping = { .type = OP_HELLO, .u.hello = { .major = 1, .max_payload = 256 } };
+    put(u, sn + oproto_frame_msg(&ping, 0, u + sn, sizeof u - sn));
+    run_out(9);
+    CHECK(ports[0].link.dec.frames == 1 && stock_n == 1 && early == 0, "a frame of ours behind a stock frame: %u read, %d before the CAT's", (unsigned)ports[0].link.dec.frames, early);
+    /* cat-kiss-model-2: a PTT off in a packet that goes straight to the FT-817 driver, where it won't read it: the stock's behind a
+     * poll, cut too, and its own behind bytes of no command. One it reads ends only what was keyed before it */
+    static const uint8_t poll[5] = { 0, 0, 0, 0, 0xF7 }, tx1[1] = { 1 }, on5[5] = { 0, 0, 0, 0, 0x08 };
+    for (int r = STOCK; r <= FT817; r++)
+        for (size_t c = 0; c < 9; c++) {
+            if (r == STOCK && (c == 1 || c == 2)) continue;     /* the rest, A5 A5, is the stock CAT's, which lacks the start */
+            fresh();
+            put_ptt_on(r); passes(3);
+            const bool was = keyed_now(r);
+            memcpy(u, poll, 5);
+            const size_t n = r == STOCK ? 5 + cat_frame_build(u + 5, 0x07, tx1, 1) : 5 + 1 + c % 4 + 5;
+            if (r == FT817) { memset(u + 5, 0x11, 1 + c % 4); memcpy(u + n - 5, off5, 5); }
+            const size_t k = r == STOCK ? 5 + c : 5 + c / 2;
+            put(u, k); while (src_at < src_n) ms();
+            put(u + k, n - k); while (src_at < src_n) ms();
+            passes(3);
+            CHECK(was && !keyed_now(r), "a PTT off of %s in the FT-817 driver's bytes, cut at %zu of %zu: heard (keyed before %d)", name[r], k, n, was);
+        }
+    fresh();
+    put_ptt_on(FT817); passes(3);
+    memcpy(u, off5, 5); memcpy(u + 5, on5, 5);
+    cat_usb_service();                              /* it comes between the main loop's look at the port and the driver's */
+    put(u, 10); while (src_at < src_n) ms();
+    ft817_service();
+    const int offs = tx_offs;
+    passes(3);
+    CHECK(offs != 0 && keyed_now(FT817), "a PTT off and a PTT on right behind it: the new over stands (%d)", offs);
 }
 /* and what follows a full packet that ends on a frame's FEND, when it isn't that frame's neighbour: `ends` frames
  * in `size` bytes, then p */
@@ -1407,6 +1623,7 @@ int main(void)
     hello_refused();
     shared_fend();
     after_edge();
+    behind_cat();
     cut_command();
     bursts();
     fuzz();

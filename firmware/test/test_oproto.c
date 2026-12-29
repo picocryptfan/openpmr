@@ -771,6 +771,30 @@ static void t_diag(void)
     CHECK(oproto_msg_decode(OP_HELLO_ACK, b, 17, &d) == OPE_OK && d.u.hello_ack.caps2 == 0, "HELLO_ACK: a cut second word is none");
 }
 
+/* fall-hd: the checksum four bits at a time against the one it replaced, on every length and on odd addresses */
+static uint16_t crc_by_bit(const uint8_t *p, size_t n)
+{
+    uint16_t crc = 0xFFFFu;
+    while (n--) {
+        crc ^= (uint16_t)(*p++ << 8);
+        for (int i = 0; i < 8; i++)
+            crc = (uint16_t)((crc & 0x8000u) ? (((unsigned)crc << 1) ^ 0x1021u) : ((unsigned)crc << 1));
+    }
+    return crc;
+}
+static void t_crc(void)
+{
+    static _Alignas(8) uint8_t b[1108];
+    uint32_t x = 171;
+    for (size_t i = 0; i < sizeof b; i++) { x = x * 1103515245u + 12345u; b[i] = (uint8_t)(x >> 16); }
+    int off = 0;
+    for (size_t n = 0; n <= 1100; n++)
+        for (size_t at = 0; at < 8; at++)
+            off += oproto_crc16(b + at, n) != crc_by_bit(b + at, n);
+    CHECK(off == 0, "the checksum differs from the old one %d times", off);
+    CHECK(oproto_crc16((const uint8_t *)"123456789", 9) == 0x29B1, "CCITT-FALSE");
+}
+
 /* firmware/oproto/vectors.json: one vector a line, read by the Python tests too */
 static void t_vectors(void)
 {
@@ -1879,6 +1903,7 @@ static void t_vfo_ctl(void)
 
 int main(void)
 {
+    t_crc();
     t_keydone();
     t_restart_link();
     t_pager();

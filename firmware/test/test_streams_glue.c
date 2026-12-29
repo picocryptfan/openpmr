@@ -9,6 +9,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include "oproto.h"
 
@@ -16,7 +17,7 @@ static int fails;
 #define CHECK(c, what) do { if (!(c)) { fails++; printf("FAIL %s:%d %s\n", __FILE__, __LINE__, what); } } while (0)
 
 /* ---- the CDC ring, as usbd_cdc_if.c keeps it ---- */
-#define APP_TX_DATA_SIZE 2048u
+#define APP_TX_DATA_SIZE 4096u
 #define CDC_DATA_FS_IN_PACKET_SIZE 64u
 static uint32_t CDC_Tx_PtrIn, CDC_Tx_PtrOut;
 uint32_t CDC_Tx_Free(void);
@@ -31,7 +32,7 @@ static uint32_t Pmr171Bt_TxFree(void) { return bt_free; }
 #define OP_RESERVE 256u
 struct op_port {
     struct oproto_link link;
-    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_GPS + 1];
+    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_END];
     uint32_t tx_state_ms;
     bool gps_once;
     struct oproto_state last_state;
@@ -98,9 +99,12 @@ static int overruns;
 static uint32_t last_state_rx;
 static struct oproto_state sent_state;
 static int last_type, type_before, last_sub_rate, last_err;   /* the last two frames' types, SUBSCRIBED's rate, ERROR's code */
+static bool wired;                          /* test_wire: the frames really go, by the real link */
+static bool real_send(struct oproto_link *l, const struct oproto_msg *m, int seq) { return oproto_link_send(l, m, seq); }
 static int t_link_send(struct oproto_link *l, const struct oproto_msg *m, int seq)
 {
     static uint8_t buf[OPROTO_PAYLOAD_MAX];
+    if (wired) return real_send(l, m, seq) ? 0 : -1;
     const int port = l == &ports[1].link;
     const int len = oproto_msg_encode(m, buf, sizeof buf);
     (void)seq;
@@ -128,6 +132,10 @@ static int t_link_offer(struct oproto_link *l, const struct oproto_msg *m, int s
 #define oproto_link_offer t_link_offer
 #include "oprxaudio.c"                      /* app-rx-audio: the real tap and pump, on this send */
 static struct oprxa rxa;
+#include "opiq.c"                           /* fall-hd: the same for the I/Q */
+static struct opiq iq;
+static int32_t iq_shift;
+static int32_t AudioDriver_GetTranslateFreq(void) { return iq_shift; }
 #include GLUE_FNS
 
 /* ---- on_msg's SUBSCRIBE and FLASH_READ, as the glue has them ---- */
@@ -148,11 +156,12 @@ static void send_error(uint8_t code, uint8_t type, uint8_t seq)
     oproto_link_send(&P->link, &e, seq);
 }
 static void reply_send(const struct oproto_msg *m, uint8_t seq) { oproto_link_send(&P->link, m, seq); }
+static uint8_t msg_seq = 9;
 static void on_msg(int port, const struct oproto_msg *m, uint32_t now)
 {
     P = &ports[port]; tick = now;
     struct oproto_link *l = &P->link;
-    const uint8_t seq = 9;
+    const uint8_t seq = msg_seq;
     switch (m->type) {
 #include GLUE_MSG
     default: CHECK(false, "on_msg: SUBSCRIBE and FLASH_READ only"); break;
@@ -301,6 +310,185 @@ static void test_rxaudio(void)
     CHECK(sent[0][OP_SUBSCRIBED] == told + 1 && sent[0][OP_AUDIO] > n, "1 s after the last read it goes on, and says so");
 }
 
+/* fall-hd: the I/Q beside the sound: every frame of both, none while sending or while a backup runs, its middle the LO */
+static void test_iq(void)
+{
+    static float blk[480];
+    uint32_t now = 5000;
+    reset();
+    memset(&rxa, 0, sizeof rxa); memset(&iq, 0, sizeof iq);
+    ports[0].link.kind = OPL_USB; ports[1].link.kind = OPL_BT;
+    ports[0].link.client_max = ports[1].link.client_max = 1024u;
+    struct oproto_msg s = { .type = OP_SUBSCRIBE };
+    s.u.sub.stream = OPS_IQ; s.u.sub.rate = 1;
+    on_msg(1, &s, now);
+    CHECK(last_sub_rate == 0 && !iq.on, "I/Q: not on Bluetooth");
+    on_msg(0, &s, now);
+    CHECK(last_sub_rate == OPIQ_RATE && iq.on, "I/Q: on the cable, 214 a second");
+    ports[0].sub[OPS_AUDIO].rate = OPRXA_RATE;
+    oprxa_set(&rxa, true);
+    df.tune_new = 14074000u; iq_shift = -12000;
+    for (int k = 0; k < 3000; k++, now += (k % 3) == 0 ? 2u : 0u) {     /* 2 s in blocks of 32 samples, a load out every 3 ms or so */
+        opiq_tap(&iq, blk, blk, 32); oprxa_tap(&rxa, blk, 32);
+        pass(now);
+        if (k % 4 == 3) CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+    }
+    CHECK(sent[0][OP_IQ] >= 427 && iq.full == 0 && sent[0][OP_AUDIO] >= 99 && rxa.full == 0 && overruns == 0, "2 s: every frame of the I/Q and of the sound");
+    CHECK(iq.centre == 14062000u && sent[1][OP_IQ] == 0, "the middle is the LO, 12 kHz off the dial");
+    const int n = sent[0][OP_IQ];
+    ts.txrx_mode = TRX_MODE_TX;
+    for (int k = 0; k < 50; k++) opiq_tap(&iq, blk, blk, 32);
+    pass(now);
+    CHECK(sent[0][OP_IQ] == n && iq.head == iq.tail, "sending: none goes out, none waits");
+    /* a frame half made at the key-up, split's TX dial while it sends, and
+     * a whole frame made in receive before the main loop comes by: nothing of before, its own middle, the gap told */
+    opiq_tap(&iq, blk, blk, 96);
+    CHECK(iq.block != 0 && iq.head == iq.tail, "half made");
+    df.tune_new = 21074000u;
+    pass(now); pass(now);
+    ts.txrx_mode = TRX_MODE_RX;
+    const uint16_t c = iq.counter;
+    for (int k = 0; k < 480; k++) blk[k] = 5000.0f;
+    for (int k = 0; k < 7; k++) opiq_tap(&iq, blk, blk, 32);
+    CHECK(iq.head - iq.tail == 1 && iq.slot[iq.tail % OPIQ_SLOTS].s[0] > 5000, "after sending: a whole frame, none of it from before");
+    CHECK(iq.slot[iq.tail % OPIQ_SLOTS].num == (uint16_t)(c + 1u), "and one number skipped, so the client sees the break");
+    CHECK(iq.slot[iq.tail % OPIQ_SLOTS].centre == 14062000u, "its middle is the receiver's, not split's TX dial");
+    df.tune_new = 14074000u;
+    memset(blk, 0, sizeof blk);
+    pass(now);
+    CHECK(sent[0][OP_IQ] == n + 1, "and it goes");
+    sent[0][OP_IQ] = n;
+    (void)oprxa_hold(&rxa, now);
+    for (int k = 0; k < 50; k++) opiq_tap(&iq, blk, blk, 32);
+    pass(now);
+    CHECK(sent[0][OP_IQ] == n && iq.head == iq.tail, "a backup: the same");
+    s.u.sub.rate = 0;
+    on_msg(0, &s, now);
+    CHECK(!iq.on && last_sub_rate == 0, "a stop");
+    df.tune_new = 21074000u; s.u.sub.rate = 1;  /* tuned while it was off, on again, and a frame filled before the main loop comes by */
+    on_msg(0, &s, now);
+    for (int k = 0; k < 7; k++) opiq_tap(&iq, blk, blk, 32);
+    CHECK(iq.head - iq.tail == 1 && iq.slot[iq.tail % OPIQ_SLOTS].centre == 21062000u, "the first frame of a new run has the new middle");
+    s.u.sub.rate = 0; on_msg(0, &s, now); df.tune_new = 14074000u;
+    iq_shift = 0;
+}
+
+/* fall-hd-mend: a client's own bytes (HELLO and SUBSCRIBE, the shared vectors) through the frame decoder, the parser and
+ * on_msg, to the first IQ message on the wire. The tests above start at on_msg, and missed a parser that refused stream 7. */
+static struct { uint8_t type, seq; uint16_t len; uint8_t p[OPROTO_PAYLOAD_MAX]; } got[8];
+static int n_got;
+static uint8_t host[8192];
+static size_t host_n;
+static void w_send(void *ctx, const uint8_t *f, size_t n)
+{
+    CHECK(host_n + n <= sizeof host, "the test's own buffer");
+    memcpy(host + host_n, f, n); host_n += n;
+    if (ctx == &ports[0]) CDC_Tx_PtrIn = (CDC_Tx_PtrIn + (uint32_t)n) % APP_TX_DATA_SIZE;
+}
+static size_t w_room(void *ctx) { return ctx == &ports[1] ? bt_free : CDC_Tx_Free(); }
+static void w_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct oproto_msg *m)
+{
+    (void)l;
+    if (m->type != OP_SUBSCRIBE) return;    /* the HELLO */
+    msg_seq = seq; on_msg(ctx == &ports[1], m, 1000); msg_seq = 9;
+}
+static void w_drop(void *ctx, struct oproto_link *l, uint8_t why) { (void)ctx; (void)l; (void)why; }
+static const struct oproto_handlers W = { w_send, w_msg, w_drop, w_room, NULL };
+static void w_frame(void *ctx, uint8_t type, uint8_t seq, const uint8_t *p, uint16_t len)
+{
+    (void)ctx;
+    if (n_got == (int)(sizeof got / sizeof got[0])) return;
+    got[n_got].type = type; got[n_got].seq = seq; got[n_got].len = len; memcpy(got[n_got++].p, p, len);
+}
+static void w_reads(void)                   /* the client takes what came */
+{
+    static struct oproto_dec d;
+    oproto_dec_init(&d);
+    n_got = 0;
+    for (size_t i = 0; i < host_n; i++) oproto_dec_feed(&d, host[i], 0, w_frame, NULL);
+    host_n = 0; CDC_Tx_PtrOut = CDC_Tx_PtrIn;
+}
+static size_t vector(const char *name, uint8_t *f, size_t most)
+{
+    static char line[8192];
+    char want[64];
+    size_t n = 0;
+    FILE *fp = fopen(VECTORS, "r");
+    snprintf(want, sizeof want, "\"name\": \"%s\"", name);
+    while (fp && fgets(line, sizeof line, fp)) {
+        const char *h = strstr(line, want) ? strstr(line, "\"frame\": \"") : NULL;
+        if (!h) continue;
+        for (h += 10; h[0] != '"' && h[1] && n < most; h += 2) { const char x[3] = { h[0], h[1], 0 }; f[n++] = (uint8_t)strtoul(x, NULL, 16); }
+        break;
+    }
+    if (fp) fclose(fp);
+    CHECK(n > 0, name);
+    return n;
+}
+static void test_wire(void)
+{
+    static float bi[OPIQ_FRAME], bq[OPIQ_FRAME];
+    uint8_t hi[128], ask[32];
+    const size_t n_hi = vector("hello", hi, sizeof hi), n_ask = vector("subscribe_iq", ask, sizeof ask);
+#ifdef PMR171_NO_RX_AUDIO
+    const int cable = 0;                    /* a build without it: said so, by rate 0, and capability bit 9 isn't there */
+#else
+    const int cable = OPIQ_RATE;            /* the receive-only build too */
+#endif
+    for (unsigned k = 0; k < OPIQ_FRAME; k++) { bi[k] = 1000.0f; bq[k] = -500.0f; }
+    for (int p = 0; p < OP_PORTS; p++) {
+        reset(); host_n = 0; wired = true;
+        memset(&iq, 0, sizeof iq); memset(&rxa, 0, sizeof rxa);
+        df.tune_new = 14074000u; iq_shift = -12000;
+        oproto_link_init(&ports[p].link, p ? OPL_BT : OPL_USB, 6, 0, 0, &W, &ports[p]);
+        oproto_link_rx(&ports[p].link, hi, n_hi, 1000);
+        w_reads();
+        CHECK(n_got >= 1 && got[0].type == OP_HELLO_ACK, "HELLO answered");
+        oproto_link_rx(&ports[p].link, ask, n_ask, 1000);
+        w_reads();
+        const int rate = p ? 0 : cable;
+        CHECK(n_got == 1 && got[0].type == OP_SUBSCRIBED && got[0].seq == 7 && got[0].p[0] == OPS_IQ && got[0].p[1] == rate, "the I/Q's request answered, not refused as unknown");
+        CHECK(iq.on == (rate != 0), "the tap runs only where it was given");
+        pass(1000);
+        opiq_tap(&iq, bi, bq, OPIQ_FRAME);
+        pass(1001);
+        w_reads();
+        if (rate) {
+            CHECK(n_got == 1 && got[0].type == OP_IQ && got[0].len == OPIQ_PAYLOAD, "the first I/Q message");
+            const uint8_t *b = got[0].p;    /* counter 0, format 1, the centre, shift 5, then 32000 and -16000 */
+            CHECK(b[0] == 0 && b[1] == 0 && b[2] == 1 && (b[4] | b[5] << 8 | b[6] << 16 | (uint32_t)b[7] << 24) == 14062000u, "its head");
+            CHECK(b[8] == 5 && (int16_t)(b[16] | b[17] << 8) == 32000 && (int16_t)(b[18] | b[19] << 8) == -16000, "its samples");
+        } else {
+            CHECK(n_got == 0, "no I/Q where it was refused");
+        }
+    }
+    wired = false; iq_shift = 0;
+}
+
+/* The three streams at once, the main loop held up 60 ms in each second, a load of the USB interrupt every 3 ms as far as
+ * the ring's end: every frame goes, and a reply of the largest size finds room at every moment */
+static void test_reply_room(void)
+{
+    static float blk[32];
+    uint32_t least = APP_TX_DATA_SIZE;
+    reset();
+    memset(&rxa, 0, sizeof rxa); memset(&iq, 0, sizeof iq);
+    ports[0].sub[OPS_AUDIO].rate = OPRXA_RATE; oprxa_set(&rxa, true);
+    ports[0].sub[OPS_IQ].rate = OPIQ_RATE; opiq_set(&iq, true);
+    ports[0].sub[OPS_SPECTRUM].rate = 30; ports[0].sub[OPS_SPECTRUM].points = 512; sd.spec_len = 512;
+    for (uint32_t t = 0; t < 12000; t++) {  /* 4 s in thirds of a millisecond */
+        if (t % 2 == 0) { opiq_tap(&iq, blk, blk, 32); oprxa_tap(&rxa, blk, 32); }
+        if (t % 9 == 0) CDC_Tx_PtrOut = CDC_Tx_PtrOut > CDC_Tx_PtrIn ? 0 : CDC_Tx_PtrIn;
+        if (t % 3000 >= 1000 && t % 3000 < 1180) continue;
+        pass(5000 + t / 3);
+        if (CDC_Tx_Free() < least) least = CDC_Tx_Free();
+    }
+    printf("three streams, 4 s: %d I/Q, %d sound, %d spectrum; the least room %u\n", sent[0][OP_IQ], sent[0][OP_AUDIO], sent[0][OP_SPECTRUM], (unsigned)least);
+    CHECK(sent[0][OP_IQ] >= 856 && iq.full == 0 && sent[0][OP_AUDIO] >= 199 && rxa.full == 0 && overruns == 0, "4 s: every frame");
+    CHECK(least >= OPROTO_FRAME_MAX, "room for the largest reply at every moment");
+    sd.spec_len = 0;
+}
+
 /* The cable's SUBSCRIBE and backup work the sound; Bluetooth's never touch it. */
 static void test_audio_msgs(void)
 {
@@ -369,8 +557,21 @@ static void test_spectrum_centre(void)
 
 int main(void)
 {
+    test_wire();
+#if defined(PMR171_RX_ONLY) || defined(PMR171_NO_RX_AUDIO)
+    printf("streams glue, "
+#ifdef PMR171_RX_ONLY
+           "receive only"
+#else
+           "no receive audio"
+#endif
+           ": %d failed\n", fails);
+    return fails != 0;
+#endif
     test_spectrum_centre();
+    test_reply_room();
     test_rxaudio();
+    test_iq();
     test_audio_msgs();
     test_full_ring();
     test_two_ports();

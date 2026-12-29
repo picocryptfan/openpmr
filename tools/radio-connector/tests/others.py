@@ -140,7 +140,7 @@ def children(c):
     for pid in c.left():
         with open(f"/proc/{pid}/cmdline", "rb") as f:
             words = f.read().split(b"\0")
-        out["rigctl" if words[0] == b"rigctl" else "guard" if b"--guard" in words else "connector"] = pid
+        out["rigctl" if words[0] == b"rigctl" else "guard" if b"--guard" in words else "keeper" if b"--keeper" in words else "connector"] = pid
     return out
 
 
@@ -157,7 +157,7 @@ def killed():
             if name in what:
                 os.kill(pids[name], signal.SIGKILL)
         quiet = soon(lambda: rig("t") == "0", 8)
-        say(f"{what}: the radio goes quiet", on and set(pids) == {"rigctl", "guard", "connector"} and quiet, f"after {time.monotonic() - t:.2f} s")
+        say(f"{what}: the radio goes quiet", on and set(pids) == {"rigctl", "guard", "keeper", "connector"} and quiet, f"after {time.monotonic() - t:.2f} s")
         gone = soon(lambda: not c.left(), 6) if "connector" in what else c.end() == (0, False)
         say("and nothing is left running", gone)
     r.kill()

@@ -28,6 +28,8 @@ group "only listening" python3 -B tests/listen.py kept
 group "somebody else beside the Hamlib connector" python3 -B tests/others.py
 group "one CW, or two" python3 -B tests/modes.py
 group "one connector at a time, and none left" python3 -B tests/ends.py
+group "the guard's own unit" python3 -B tests/units.py
+group "a rigctl that doesn't end" python3 -B tests/gone.py
 group "the computer's clock is set while it sends" python3 -B tests/clock.py
 group "the example's page" node tests/page.js
 wait

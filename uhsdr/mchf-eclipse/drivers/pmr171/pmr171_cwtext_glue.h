@@ -12,6 +12,9 @@ struct oproto_msg;
 void     Pmr171Ptt_Press(void);
 void     Pmr171Ptt_LinkPress(void);   /* CAT's, the FT-817 driver's and RTS's, a link's: a keyer button's text ends too, and TX is theirs */
 uint32_t Pmr171Ptt_Presses(void);   /* a sender that polls (the ARQ later) watches this count */
+/* cat-cwtext: the port Pmr171CwText_Send takes for CAT 0x08's text: no link's, and not -1, A-CALL's and the beacon's. Crypt
+ * stops it as an app's, nothing is added to it, and it is added to nothing */
+#define PMR171_CWT_CAT (-2)
 /* EEPROM_PMR171_CW_BEACON_MODE: 0 off (default), 1 QRSS, 2 DFCW; EEPROM_PMR171_CW_BEACON_DOT: the dot,
  * 1-120 s, 3 by default. Whether it runs is not stored: a stored "on" would key up at boot. */
 extern uint8_t pmr171_cw_beacon_mode, pmr171_cw_beacon_dot;
@@ -30,6 +33,8 @@ void Pmr171CwText_State(uint8_t target, struct oproto_msg *a);
 int  Pmr171CwText_Poll(uint32_t now, struct oproto_msg *a);
 /* Key up within one keyer tick, the queue emptied. */
 void Pmr171CwText_Cancel(void);
+/* cat-cwtext: 1: CAT's text is in the sender, waiting for TX or going out. Its stop, by any program's PTT off: pmr171_pttstop_glue.h */
+int  Pmr171CwText_Cat(void);
 /* acall: a send's text still going out (any target); and whether TX dropped under a send since the last call */
 int  Pmr171CwText_Busy(void);
 /* RTTY or PSK: a send's text is in UHSDR's own queue; held for its send, or not yet started, it waits in one of its own */
@@ -43,6 +48,7 @@ void Pmr171CwBeacon_Stop(void);
 int  Pmr171CwBeacon_Running(void);
 #else
 /* The receive-only image has no sender: the beacon row reads off and refuses on. */
+static inline int  Pmr171CwText_Cat(void) { return 0; }
 static inline const char *Pmr171CwBeacon_Start(void) { return "Receive-only image"; }
 static inline void Pmr171CwBeacon_Stop(void) { }
 static inline int  Pmr171CwBeacon_Running(void) { return 0; }

@@ -23,6 +23,7 @@ static void Pmr171Sstv_PttStop(void) { if (t_state == OPROTO_SSTV_SENDING) { t_g
 #define KY_SSTV
 static uint32_t presses;                      /* Pmr171Ptt_Presses */
 static void Pmr171CwText_PttStop(void) { presses++; }
+static void Pmr171CwText_CatStop(void) { }   /* cat-cwtext: test_pttstop_glue */
 static bool Pmr171CwText_Sending(void) { return false; }
 #define KY_CWTEXT
 static bool c_tuner, c_sweep;

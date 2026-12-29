@@ -468,6 +468,20 @@ fn replies_go_to_their_own_client_with_its_own_sequence() {
     assert_ne!(seqs[0], seqs[1]);
 }
 
+/// The radio numbers its streams on its own count, which comes round 256 every 1.2 s with the I/Q: a frame whose number is
+/// a waiting request's goes to every client as it came, never to that request's client alone.
+#[test]
+fn a_stream_frame_with_a_requests_number_reaches_everyone() {
+    let (_c, hub, radio, page) = setup(CONTROL, Box::new(allow_all));
+    let other = Got::attach(&hub, Role::Local);
+    other.send(&hub, t::STATE_GET, 77, &[]);
+    let seq = Decoder::default().feed(&lock(&radio.q), Instant::now()).iter().rev().find(|f| f.ty == t::STATE_GET).unwrap().seq;
+    for ty in [t::IQ, t::SPECTRUM] {
+        hub.from_radio(&frame(ty, seq, &[1, 2, 3, 4]));
+        assert_eq!((page.last(ty).map(|f| f.seq), other.last(ty).map(|f| f.seq)), (Some(seq), Some(seq)));
+    }
+}
+
 /// The radio's ERROR names the request by its sequence number inside too (about_seq): each client reads its own there,
 /// or the refusal shows as "did not answer".
 #[test]

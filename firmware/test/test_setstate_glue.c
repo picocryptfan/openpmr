@@ -104,6 +104,9 @@ static void by_hand(void)
         CHECK(cw_named == 3);
         CHECK(hand_tune == (by > 0) && hand_mode == (by > 0) && hand_apply == (by > 0));
         CHECK(tune_calls - t == (by != 2) && dial_calls - d == (by == 2));
+        m.u.state_set.mask &= (uint8_t)~OPROTO_SET_MODE;   /* side-lows: a frequency alone: the mark is off again after it too */
+        hand_tune = hand_mode = -1;
+        CHECK(set_state(&m, 1) && hand_tune == (by > 0) && hand_mode == -1 && hand == 0);
         link_mode = lm;
     }
 }

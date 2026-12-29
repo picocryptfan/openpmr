@@ -18,7 +18,7 @@
 
   // the panel's lines from one GPS frame (as decodePayload gives it)
   function summary(f) {
-    const fixed = f.fix > 0;
+    const fixed = f.fix > 0, U = root.PmrLists || { high: m => m + ' m', fast: v => v.toFixed(1) + ' km/h' };   // the units of the page
     const out = {
       fix: fixed ? (FIXES[f.fix] || 'Fix ' + f.fix) : 'No fix',
       sats: f.sats,
@@ -28,8 +28,8 @@
     };
     if (fixed && (f.flags & F.POS)) {
       out.position = [['Latitude', deg(f.lat_e7, 'N', 'S')], ['Longitude', deg(f.lon_e7, 'E', 'W')]];
-      if (f.flags & F.ALT) out.position.push(['Altitude', (f.alt_dm / 10).toFixed(1) + ' m']);
-      if (f.flags & F.SPEED) out.position.push(['Speed', (f.speed_dkmh / 10).toFixed(1) + ' km/h']);
+      if (f.flags & F.ALT) out.position.push(['Altitude', U.high((f.alt_dm / 10).toFixed(1))]);
+      if (f.flags & F.SPEED) out.position.push(['Speed', U.fast(f.speed_dkmh / 10)]);
       if (f.flags & F.COURSE) out.position.push(['Course', (f.course_dd / 10).toFixed(1) + '°']);
     }
     return out;

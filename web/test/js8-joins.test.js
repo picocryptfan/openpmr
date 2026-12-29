@@ -56,6 +56,23 @@ test('lists of the four speeds in turn: each speed joins as it does alone', () =
   assert.ok(found > 200, found + ' messages');
 });
 
+test('with all 30 places taken no speed pushes another out, as on the radio, and text without a name nobody with one', () => {
+  const lists = (j, sub, slot, lines) => j.add({ sub, slot, flags: O.FT8_LAST, lines: lines.map(l => line(l)) });
+  const opens = f => { const j = new J.Joiner(); lists(j, 0, 40, [[f[0], f[1], 1000, 0]]); return j.open.length === 1 && j.open[0]; };
+  const begins = frames.find(f => f[1] === 1 && opens(f).named), text = frames.find(f => f[1] === 4 && opens(f));
+  assert.ok(begins && text, 'a first frame with names, and one of text');
+  const j = new J.Joiner(), count = sub => j.open.filter(o => o.sub === sub).length;
+  for (const [sub, slot] of [[3, 10], [1, 50], [2, 80]]) lists(j, sub, slot, [[...begins, 1000, 0]]);   // these ended before 600 s
+  lists(j, 0, 40, Array.from({ length: 27 }, (_, i) => [...begins, 300 + 90 * i, 0]));                   // and these after
+  assert.equal(j.open.length, 30);
+  lists(j, 0, 41, [[text[0], 4, 2900, 0]]);
+  lists(j, 0, 41, [[text[0], 5, 2900, 0]]);
+  assert.deepEqual([j.open.length, j.done.length], [30, 0]);
+  lists(j, 0, 41, [[...begins, 2900, 0]]);
+  assert.deepEqual([0, 1, 2, 3].map(count), [27, 1, 1, 1]);
+  assert.deepEqual(j.done.map(o => o.sub), [0]);
+});
+
 test('two frames that are not first ones, near each other in one slot, are kept as lost and never throw', () => {
   const j = new J.Joiner(), list = (slot, lines) => ({ sub: 0, slot, flags: O.FT8_LAST, lines: lines.map(line) });
   j.add(list(10, [['UETTI1++++++', 4, 1000, 0], ['VNvJ++++++++', 4, 1003, 0]]));

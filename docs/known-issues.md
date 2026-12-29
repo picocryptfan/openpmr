@@ -45,15 +45,11 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **12. A tune trips only over an SWR of 10.** Holding TUNE again and again at an SWR of 3 to 10 doesn't add up to a trip. Don't repeat TUNE into a bad load. <!-- TX -->
 
-**28. PTT just as a send ends.** If you press the mic's PTT just as FT8 or another send ends, the radio may transmit instead of only stopping. Letting go ends it. <!-- TX -->
-
 ## Receive
 
 **26. A deaf receiver after a crash or a long stay on the rescue screen.** The noise is low on every band and no station comes through. A restart or update doesn't help. Hold POWER for 3 seconds to switch off, then turn it on. Seen twice on one radio; the cause isn't proven. Tell us if it happens to you.
 
 **20. Receive is not fully checked.** The S-meter isn't checked against a known signal, noise reduction hasn't been listened to, and some frequencies show birdies. Within 12 kHz of a filter edge the filter follows the radio's oscillator, not the signal.
-
-**22. Switching to CW can move the dial to 7.030 MHz.** Seen once after closing FT8 from its tile. Picking a mode afterwards keeps the frequency.
 
 ## Digital modes
 
@@ -73,7 +69,7 @@ With an outside tuner and plain TUNE on a supply around 12 V, set step 11 or mor
 
 **16. A power step can come back stale** in a channel that an older version saved.
 
-**15. A channel's filter can differ** by how you entered the channel. The cause isn't known.
+**15. A scan doesn't use a channel's own filter.** Until the scan ends, you hear each channel with the filter its mode last used. When the scan ends on a channel, that channel's filter comes on.
 
 ## Updating and going back
 

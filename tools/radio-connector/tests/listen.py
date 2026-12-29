@@ -21,10 +21,10 @@ from with_radio import PORT, alone, rigctld, simulated  # noqa: E402
 
 FOLDER = os.path.realpath(HERE + "/../hamlib")
 STAND_IN = """#!{python} -I
-import os, subprocess, sys, threading
+import ctypes, os, subprocess, sys, threading
 log = open({log!r}, "a", buffering=1)
 log.write("ARGS " + " ".join(sys.argv[1:]) + "\\n")
-p = subprocess.Popen([{real!r}, *sys.argv[1:]], stdin=subprocess.PIPE)
+p = subprocess.Popen([{real!r}, *sys.argv[1:]], stdin=subprocess.PIPE, preexec_fn=lambda: ctypes.CDLL(None).prctl(1, 9))      # it ends with this one
 def on():
     while data := os.read(0, 65536):
         log.write(data.decode())
@@ -60,6 +60,15 @@ def keyed(log):
         lines = f.read().splitlines()
     fine = re.compile(r"ARGS (-m|-r|-s) [^T]*|[fmt]|l \w+|F \d+|M [\w-]+ \d+|T 0|\\(chk_vfo|get_cache|dump_caps|dump_state|set_cache \d+)|")
     return [ln for ln in lines if not fine.fullmatch(ln) or re.search(r"\bT 1|ptt|power", ln)], len(lines)
+
+
+def names(pids):
+    """What those programs are, by their command lines."""
+    out = []
+    for pid in pids:
+        with contextlib.suppress(OSError), open(f"/proc/{pid}/cmdline", encoding="utf-8", errors="replace") as f:
+            out.append(" ".join(os.path.basename(w) for w in f.read().split("\0")[:3]).strip())
+    return "; ".join(out)
 
 
 def main():
@@ -147,7 +156,7 @@ def main():
             c.p.wait(10)
         took = time.monotonic() - t
         time.sleep(1)
-        say("while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing", here and c.p.returncode == 4 and 2.5 < took < 4.5 and not c.left(), f"{c.p.returncode} after {took:.1f} s")
+        say("while pings come it stays; 3 s after the last it ends by itself, not with 0, and leaves nothing", here and c.p.returncode == 4 and 2.5 < took < 4.5 and not c.left(), f"{c.p.returncode} after {took:.1f} s, the last ping " + ("answered" if here else "not answered in 1 s") + f", left: {names(c.left()) or None}")
         c.end()
 
         wrong, n = keyed(log)

@@ -68,6 +68,7 @@ static void Pmr171EepromCal_PutForm(uint8_t level, uint16_t store) { ts.power_le
 static void Pmr171EepromCal_PutChan(uint8_t watts, uint8_t step, uint16_t own) { (void)watts; (void)own; ts.power_level = 30 - step; form = 0; }
 uint8_t chanui_ext_watts(uint16_t idx) { (void)idx; return 0; }
 static void set_filter_path(uint16_t p) { (void)p; }
+static void chan_filter(uint16_t idx) { (void)idx; }   /* side-lows: test_chanui_keyed runs the real one */
 static void set_split(uint32_t rx, uint32_t tx) { split_tx = tx && tx != rx ? tx : 0; }
 static void set_tones(uint32_t gen, uint32_t det) { (void)gen; (void)det; }
 bool chanui_in_use(uint16_t idx) { return idx < 8; }

@@ -96,6 +96,7 @@ void Pmr171Hell_TxHz(uint16_t *a, uint16_t *b) { *a = *b = 1000; }
 void Pmr171Hell_PttStop(void) { }
 void Pmr171CwText_PttStop(void) { }
 void Pmr171Keyer_PttPress(void) { }
+void Pmr171CwText_CatStop(void) { }          /* cat-cwtext: test_pttstop_glue */
 void Pmr171Acall_PttStop(void) { }
 void Pmr171Sstv_PttStop(void) { }
 _Bool Pmr171PttPin_Raw(pttpin_line_t line) { (void)line; return 0; }

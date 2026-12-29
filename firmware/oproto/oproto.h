@@ -71,6 +71,7 @@ enum oproto_type {
     OP_UPDATE_END = 0xBC, OP_FLASH_READ = 0xBD, OP_FLASH_DATA = 0xBE, OP_UPDATE_GET = 0xBF,
     OP_TUNER_CTL = 0xD7,   /* ctl-tune */
     OP_WSPR_CTL = 0xDA, OP_WSPR_STATE = 0xDB,   /* wspr-send-3 */
+    OP_IQ = 0xDC,          /* fall-hd: the receiver's I/Q, stream 7 (opiq.h) */
     OP_DIAG_GET = 0xD0, OP_DIAG = 0xD1, OP_RESTART = 0xD2,   /* diag-link: 0xC0-0xCE are taken by open branches */
     OP_PEEK = 0xD3, OP_PEEK_DATA = 0xD4,   /* dev-peek: development builds only (PMR171_DEV_PEEK); ERROR 1 from any other */
     OP_SCREEN_GET = 0xD5, OP_SCREEN_DATA = 0xD6,   /* screen-usb: as PEEK, development builds only */
@@ -195,7 +196,8 @@ enum oproto_link_kind { OPL_USB = 0, OPL_BT = 1, OPL_LAN = 2 };
  * leave the radio needing hands (RESTART today). It knows the link, not who is behind it: what relays frames for
  * somebody else (the app's hub, #269's RELAY) refuses theirs itself. */
 bool oproto_link_near(uint8_t kind);
-enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6 };
+enum oproto_stream { OPS_STATE = 1, OPS_METERS = 2, OPS_SPECTRUM = 3, OPS_TEXT = 4, OPS_AUDIO = 5, OPS_GPS = 6, OPS_IQ = 7,
+    OPS_END };                          /* stays last: one past the last stream, what SUBSCRIBE and each port's list go by */
 
 #define OPROTO_MODE_MAX         7u
 #define OPROTO_SET_RX           0x01u
@@ -327,6 +329,7 @@ struct oproto_msg {
         struct { uint32_t number; uint16_t len; const uint8_t *adif; } log_rec;      /* LOG_REC; LOG_ADD: len, adif */
         struct { uint32_t next; } log_end;
         struct { uint16_t counter; uint8_t format; uint16_t len; const uint8_t *samples; } audio;
+        struct { uint16_t counter; uint8_t format; uint32_t centre_hz; uint16_t len; const uint8_t *body; } iq;   /* a flags byte, 0, after format */
         struct { uint16_t first, count; } menu_read;
         struct { uint16_t item, parent; uint8_t kind, flags, label_len; const uint8_t *label; } menu_item;
         struct { uint16_t next; } menu_end;

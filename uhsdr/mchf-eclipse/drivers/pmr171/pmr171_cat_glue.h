@@ -44,6 +44,7 @@ int  Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed);
  * key-up asked for on USB before it. */
 void Pmr171Cat_UsbLines(uint16_t wValue);
 int  Pmr171Cat_UsbLinkMay(void);                              /* bye-simple: main loop, behind a BYE */
+int  Pmr171Cat_UsbUnread(void);                               /* cat-kiss-model: stock frames the main loop hasn't read */
 int  Pmr171Cat_UsbHandOff(const uint8_t *buf, uint32_t len, uint32_t at_ms, int behind);   /* a packet behind a BYE that isn't ours; 0: no room */
 void Pmr171Cat_UsbFall(void);                                  /* usbq-fall: the drain reached a DTR fall */
 void Pmr171Cat_UsbLost(void);                                  /* USB bytes behind a BYE were lost */

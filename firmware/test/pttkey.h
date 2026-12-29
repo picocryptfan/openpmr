@@ -49,6 +49,7 @@ enum { KY_PSK_OFF, KY_PSK_ON, KY_PSK_POST };
 #ifndef KY_CWTEXT
 #define Pmr171CwText_Sending() 0
 #define Pmr171CwText_PttStop() ((void)0)
+#define Pmr171CwText_CatStop() ((void)0)
 #endif
 #ifndef KY_KEYER
 #define Pmr171Keyer_Sending() 0

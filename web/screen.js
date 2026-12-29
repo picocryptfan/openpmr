@@ -94,7 +94,10 @@
       set('st-mode', v.mode, 'Mode'); set('st-vfo', v.vfo, 'VFO'); set('st-filter', v.filter, 'Filter');
       set('st-nr', v.nr, 'Noise reduction'); set('st-nb', v.nb, 'Noise blanker'); set('st-pa', v.pa, 'Power');
       if (g('sub-vfo')) g('sub-vfo').textContent = v.vfoLetter;
-      if (g('sub-split')) g('sub-split').textContent = v.split;
+      if (g('sub-split')) {   // split on is said on every page; off, only where VFO and step are
+        const e = g('sub-split'), box = e.closest && e.closest('.scr-sub');
+        e.textContent = v.split; if (box) box.classList.toggle('split', v.split !== 'off');
+      }
       const st = g('sub-step'), stepText = picked(step) || 'step';
       if (st) { st.innerHTML = 'step <b>' + stepText + '</b>'; st.setAttribute('aria-label', 'Step: ' + stepText); }
       if (win.pmrCaptions) win.pmrCaptions(v, hz);   // the front panel's captions (settings-ui.js)

@@ -3,7 +3,8 @@
  *
  * The CDC interrupt offers each OUT packet here first. The gate is master's: a packet is
  * queued when one of ours is already queued or open, when a HELLO claimed the port, or when
- * the decoder or the KISS port wants it (C3 5A, a FEND, a frame open). The main loop feeds
+ * the decoder or the KISS port wants it (C3 5A, a FEND, a frame open), or when such a frame is
+ * joined behind the CAT's bytes (the drain hands those to the CAT). The main loop feeds
  * the queue to the KISS port and the decoder a byte at a time.
  *
  * A BYE decoded by the main loop leaves the RTS rule's claim (rts.hello) set, as on master;

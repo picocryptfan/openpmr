@@ -578,6 +578,131 @@ static void test_join_speeds(void)
     CHECK(js8_join_add(&j, &f, &(struct js8_rx){ .hz = 2600, .slot = 202 }, &m) == 2 && m.sub == JS8_TURBO && m.ago == 6, "pushed out: speed %u, %u slots ago", m.sub, m.ago);
 }
 
+/* A busy band, minutes long: n[s] stations of speed s, each sending one message after another with 0 to idle slots between,
+ * every slot read at the time it ends (the chosen Normal's first, then Slow's), its strongest JS8_MAX_DECODES frames at most,
+ * miss in a hundred of them not. The same frames go to one joiner for all speeds and to one of each speed's own */
+struct band_got { int sent, whole, alone, pushed; };
+static int band_run(const int n[4], int idle, int miss, int mins, struct band_got g[4])
+{
+    static const uint16_t per[JS8_NSUB] = JS8_PERIODS_MS;
+    static const uint8_t turn[4] = { JS8_NORMAL, JS8_SLOW, JS8_FAST, JS8_TURBO };
+    static const char *const W[4] = { "MEET AT THE CLUB AT NINE TONIGHT 7134 6051", "STAY AWAY FROM THE ROAD TODAY", "WATER IS LOW AT THE NORTH CAMP 22", "SNOW ON THE HILL ROAD AND RAIN AT THE LAKE" };
+    static struct { char call[JS8_CALL_LEN]; struct js8_frame f[16]; const char *text; int sub, n, hz; int64_t at; } b[80];
+    static struct js8_join j[5];
+    int nb = 0, most = 0;
+    memset(g, 0, 4 * sizeof *g);
+    for (int i = 0; i < 5; i++) { js8_join_init(&j[i]); j[i].sub = (uint8_t)(i & 3); }
+    for (int s = 0; s < 4; s++)
+        for (int k = 0; k < n[s]; k++, nb++) {
+            char line[JS8_TEXT_LEN];
+            struct js8_air a[16];
+            snprintf(b[nb].call, sizeof b[nb].call, "K%d%c%c", nb % 10, 'A' + nb / 10, 'A' + nb % 7);
+            b[nb].text = W[nb % 4];
+            snprintf(line, sizeof line, "W9XYZ MSG %s", W[nb % 4]);
+            b[nb].sub = s;
+            b[nb].hz = 250 + 2700 * k / n[s];
+            b[nb].n = js8_build((enum js8_sub)s, b[nb].call, "", line, a, 16);
+            CHECK(b[nb].n > 2, "%s: %d frames", b[nb].call, b[nb].n);
+            for (int i = 0; i < b[nb].n; i++) CHECK(!js8_frame_unpack(&a[i], &b[nb].f[i]), "frame %d unpacks", i);
+            b[nb].at = 1 + rnd() % (unsigned)(b[nb].n + idle);
+        }
+    for (int64_t t = 1; t <= mins * 60; t++)
+        for (int o = 0; o < 4; o++) {
+            const int s = turn[o];
+            if (t * 1000 % per[s]) continue;
+            const int64_t slot = t * 1000 / per[s] - 1;
+            struct js8_msg m;
+            int heard = 0, used = 0;
+            j[4].sub = (uint8_t)s;
+            for (int k = 0; k < nb; k++) {
+                const int64_t i = slot - b[k].at;
+                if (b[k].sub != s || i < 0) continue;
+                if (i == b[k].n - 1) { g[s].sent++; b[k].at = slot + 1 + rnd() % (unsigned)(idle + 1); }
+                if ((int)(rnd() % 100) < miss || heard++ >= JS8_MAX_DECODES) continue;
+                const struct js8_rx rx = { .sub = (uint8_t)s, .hz = (uint16_t)b[k].hz, .slot = slot, .snr = -5 };
+                for (int q = 0; q < 2; q++) {
+                    struct js8_join *const at = &j[q ? s : 4];
+                    int r;
+                    while ((r = js8_join_add(at, &b[k].f[i], &rx, &m)) == 2) if (!q) g[m.sub].pushed++;
+                    if (r == 1 && !m.lost) { *(q ? &g[s].alone : &g[s].whole) += 1; CHECK(!strcmp(m.from, b[k].call) && !strcmp(m.text, b[k].text), "'%s' of %s", m.text, m.from); }
+                }
+            }
+            while (js8_join_late(&j[4], slot, &m)) ;
+            while (js8_join_late(&j[s], slot, &m)) ;
+            for (int i = 0; i < JS8_JOINS; i++) used += j[4].b[i].used;
+            if (used > most) most = used;
+        }
+    return most;
+}
+static void band_say(const char *what, const int n[4], int idle, int miss, const struct band_got g[4], int most)
+{
+    printf("js8 band %s: %d Normal, %d Fast, %d Turbo, %d Slow, up to %d slots between, %d %% missed, %d places at most:", what, n[0], n[1], n[2], n[3], idle, miss, most);
+    for (int s = 0; s < 4; s++) printf(" %s %d sent %d whole (%d alone) %d pushed out;", js8_sub((enum js8_sub)s)->name, g[s].sent, g[s].whole, g[s].alone, g[s].pushed);
+    printf("\n");
+}
+/* No speed pushes another out of the places for messages under way: each keeps JS8_JOIN_SHARE, whatever another sends */
+static void band_table(void)
+{
+    struct band_got g[4];
+    for (int idle = 0; idle <= 8; idle += 4)
+        for (int miss = 0; miss <= 10; miss += 10)
+            for (int k = 16; k <= 40; k += 4) {
+                const int n[4] = { k, 3, 3, 3 }, most = band_run(n, idle, miss, 60, g);
+                band_say("table", n, idle, miss, g, most);
+            }
+}
+static void test_join_band(void)
+{
+    static const struct { int n[4], idle, miss; } R[] = {
+        { { 40, 3, 3, 3 }, 0, 0 }, { { 40, 3, 3, 3 }, 0, 10 }, { { 40, 3, 3, 3 }, 4, 10 },     /* a full Normal band */
+        { { 3, 34, 3, 3 }, 0, 10 }, { { 3, 3, 34, 3 }, 0, 10 }, { { 3, 3, 3, 40 }, 0, 10 },     /* and each of the others full */
+    };
+    struct band_got g[4];
+    for (unsigned r = 0; r < sizeof R / sizeof *R; r++) {
+        const int most = band_run(R[r].n, R[r].idle, R[r].miss, 60, g);
+        band_say("test", R[r].n, R[r].idle, R[r].miss, g, most);
+        for (int s = 0; s < 4; s++) {
+            if (R[r].n[s] > 3) { CHECK(g[s].whole * 10 >= g[s].alone * 6, "row %u: the full speed %d still joins: %d of %d", r, s, g[s].whole, g[s].alone); continue; }
+            CHECK(g[s].alone > 0 && g[s].whole == g[s].alone && !g[s].pushed, "row %u: speed %d: %d whole, %d alone, %d pushed out", r, s, g[s].whole, g[s].alone, g[s].pushed);
+        }
+    }
+    /* the share is a floor, not a wall: one speed alone has every place */
+    const int one[4] = { JS8_JOINS, 0, 0, 0 };
+    const int most = band_run(one, 0, 0, 30, g);
+    CHECK(most > JS8_JOINS - 3 * JS8_JOIN_SHARE && g[0].sent > 100 && g[0].whole == g[0].sent && !g[0].pushed, "%d Normal alone: %d places, %d whole of %d", JS8_JOINS, most, g[0].whole, g[0].sent);
+
+    /* full of messages with names, 27 Normal ones and one of each other speed, the oldest: text without a name, which a false
+     * decode gives as well, takes no place of theirs, begun or not; a named one takes the oldest Normal's */
+    static struct js8_join j;
+    struct js8_msg m;
+    struct js8_air a[16];
+    struct js8_frame f, text;
+    js8_join_init(&j);
+    CHECK(js8_build(JS8_NORMAL, "K1ABC", "", "W9XYZ MSG THE ANTENNA IS UP AT LAST", a, 16) > 2 && !js8_frame_unpack(&a[0], &f) && !js8_frame_unpack(&a[1], &text), "the frames");
+    int told = 0;
+    for (int i = 0; i < JS8_JOINS; i++) {
+        static const uint16_t slot[4] = { 40, 50, 80, 10 };     /* at 600 s the Normal ones begin; the others ended before */
+        j.sub = (uint8_t)(i < 3 ? 1 + i : 0);
+        told += js8_join_add(&j, &f, &(struct js8_rx){ .sub = j.sub, .hz = (uint16_t)(300 + 80 * i), .slot = slot[j.sub] + (i > 3) }, &m);
+    }
+    CHECK(!told, "%d told", told);
+    for (int first = 0; first < 2; first++) {
+        text.i3 = (uint8_t)(first ? text.i3 | JS8_I3_FIRST : text.i3 & ~JS8_I3_FIRST);
+        CHECK(js8_join_add(&j, &text, &(struct js8_rx){ .hz = 2900, .slot = 42 }, &m) == 0, "text without a name, first %d, pushed '%s' out", first, m.from);
+    }
+    CHECK(js8_join_add(&j, &f, &(struct js8_rx){ .hz = 2900, .slot = 42 }, &m) == 2 && m.sub == JS8_NORMAL && m.hz == 540, "pushed out: speed %u at %u Hz", m.sub, m.hz);
+    /* of a speed with no more than its share none goes, though all that may go are to us */
+    js8_join_init(&j);
+    snprintf(j.me, sizeof j.me, "W9XYZ");
+    for (int i = 0; i < JS8_JOINS; i++) {
+        struct js8_frame other = f;
+        const bool slow = i < JS8_JOIN_SHARE;
+        if (slow) snprintf(other.to, sizeof other.to, "W1AAA");
+        j.sub = slow ? JS8_SLOW : JS8_NORMAL;
+        js8_join_add(&j, &other, &(struct js8_rx){ .sub = j.sub, .hz = (uint16_t)(300 + 80 * i), .slot = slow ? 10 : 40 }, &m);
+    }
+    CHECK(js8_join_add(&j, &f, &(struct js8_rx){ .hz = 2900, .slot = 42 }, &m) == 2 && m.sub == JS8_NORMAL, "pushed out: speed %u", m.sub);
+}
 static void test_over_air(void)
 {
     /* a message over the modem, frame by frame, 12 dB under the noise */
@@ -1820,7 +1945,8 @@ int main(int argc, char **argv)
     if (argc > 1 && !strcmp(argv[1], "--b2b")) { test_back_to_back(); printf("js8 back to back: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--station")) { test_station(); test_ack_whole(); test_reply_whole(); test_inbox_lost(); test_heard_late(); test_reply_to(); test_reply_limit(); test_reply_base(); printf("js8 station: %d checks, %d failed\n", checks, fails); return fails != 0; }
     if (argc > 1 && !strcmp(argv[1], "--hb")) { test_heartbeat(); printf("js8 heartbeat: %d checks, %d failed\n", checks, fails); return fails != 0; }
-    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_join_speeds(); test_checked(false); test_ack_near(); test_joins_fixture(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--join")) { test_messages(); test_join_places(); test_join_speeds(); test_join_band(); test_checked(false); test_ack_near(); test_joins_fixture(); printf("js8 join: %d checks, %d failed\n", checks, fails); return fails != 0; }
+    if (argc > 1 && !strcmp(argv[1], "--band")) { band_table(); return 0; }   /* what a busy band loses, by its stations */
     if (argc > 1 && !strcmp(argv[1], "--checked")) { test_checked(true); return 0; }   /* our frames, for msg_ref read */
     if (argc > 1 && !strcmp(argv[1], "--joins")) { size_t n; char *const j = joins_json(&n); fwrite(j, 1, n, stdout); free(j); return 0; }
     if (argc > 1 && !strcmp(argv[1], "--first")) { test_first_word(); printf("js8 first word: %d checks, %d failed\n", checks, fails); return fails != 0; }
@@ -1847,6 +1973,7 @@ int main(int argc, char **argv)
     test_near_stations();
     test_join_places();
     test_join_speeds();
+    test_join_band();
     test_over_air();
     test_checked(false);
     test_ack_near();

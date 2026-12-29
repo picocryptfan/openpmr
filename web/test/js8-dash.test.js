@@ -27,15 +27,16 @@ function page() {
       remove(c) { this.toggle(c, false); }, contains: c => e.className.split(' ').includes(c) };
     return e;
   };
-  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {}, body: el('body'), head: el('head') };
+  const getContext = () => ({ drawImage() {}, fillRect() {}, setTransform() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) });
+  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: t => Object.assign(el(t), { getContext }), documentElement: {}, body: el('body'), head: el('head') };
   const cv = document.getElementById('js8-wf');
   Object.assign(cv, { clientWidth: 300, clientHeight: 40, width: 0, height: 0,
-    getContext: () => ({ drawImage() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) }) });
+    getContext });
   document.getElementById('js8-hz').value = '1500'; document.getElementById('js8-as').value = 'tactical';
   const window = { Oproto: O, OprotoFt8: F, OprotoJs8: J, location: { hash: '' } };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  for (const f of ['txstop.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
+  for (const f of ['txstop.js', 'look.js', 'fall.js', 'lists.js', 'js8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   return { $, window, puts, document };
 }
@@ -44,7 +45,7 @@ const items = (p, id) => p.$(id).children.filter(li => has(li, 'tm'));
 const heardRows = p => p.$('js8-heard').children.map(li => li.children[0]).filter(Boolean);
 const tabNames = p => p.$('js8-tabs').children.map(b => b._t);
 const tabBtn = (p, name) => p.$('js8-tabs').children.find(b => b._t === name);
-const who = li => li.children[1]._t, txt = li => li.children[2]._t;
+const who = li => li.children[1].textContent, txt = li => li.children[2]._t;
 const msg = (over) => Object.assign({ sub: 2, slot: 100, flags: 0, snr: -7, hz: 1200, cmd: O.JS8_NO_CMD, num: 0, from: 'X3FAKE', to: '', grid: '', text: '' }, over);
 
 async function start() {
@@ -82,14 +83,23 @@ test('each box fills from the demo: radio line, Heard, Traffic, band activity, S
   assert.ok(items(p, 'js8-traffic').length >= 3, 'Traffic fills: ' + items(p, 'js8-traffic').length);
   assert.ok(heardRows(p).length >= 1, 'Heard fills');
   const h = heardRows(p)[0];
-  assert.match(h.children[0]._t, /^X\d[A-Z]+$/, 'a made-up call');
-  assert.match(h.children[1]._t, /^[+-]?\d+$/, 'its SNR');
-  assert.match(h.children[3]._t, /\d+ (s|min)/, 'last heard');
+  assert.match(h.children[0].children[0]._t, /^X\d[A-Z]+$/, 'a made-up call');
+  assert.match(h.children[1]._t, /^[+\u2212]?\d+$/, 'its SNR');
+  assert.match(h.children[5]._t, /^\d\d:\d\d$/, 'last heard, UTC');
+  assert.match(h.title, /\d+ (s|min)/, 'and how long ago');
   assert.equal(p.$('js8-sendbox').hidden, false, 'Send shows with the TX cap');
   for (const id of ['js8-send', 'js8-hb', 'js8-cq', 'js8-snrq', 'js8-checkin', 'js8-sitrep', 'js8-pos']) assert.equal(p.$(id).disabled, false, id);
   const n = p.puts.length, dial = (p.s.state || {}).rx_hz || 7078000;
-  p.s.emit('spectrum', { centre_hz: dial + 1500, span_hz: 6000, floor_dbm_x10: 0, step_x10: 10, points: Array.from({ length: 600 }, (_, i) => i) });
-  assert.equal(p.puts.length, n + 1, 'the waterfall draws a row');
+  const fall = p.$('js8-wf').fall; let t = 1e5; fall.now = () => t;   // fall.js on a clock of the test's
+  // one signal 40 dB over the noise, first at 900 Hz, then at 2100: where it is, how strong, how fast the rows come, and that the old ones stay
+  const show = (hz, rows) => { for (let i = 0; i < rows; i++) { t += 50; p.s.emit('spectrum', { centre_hz: dial, span_hz: 48000, floor_dbm_x10: -1200, step_x10: 5, points: Uint8Array.from({ length: 512 }, (_, k) => 20 + (k & 1) + (Math.abs((k - 255.5) * 93.75 - hz) < 47 ? 80 : 0)) }); fall.tick(); } };
+  const row = back => hz => { const c = Math.floor((dial + hz) / fall.per), y = ((-(fall.p - back)) % fall.H + fall.H) % fall.H; return c >= fall.from[y] && c < fall.till[y] ? fall.lev[y * fall.W + ((c % fall.W) + fall.W) % fall.W] / 255 : null; };
+  const is = (at, hz, what) => { assert.ok(at(hz) > 0.8, what + ', strong at ' + hz + ': ' + at(hz)); for (const o of [300, 900, 1500, 2100, 2700]) if (o !== hz) assert.ok(at(o) !== null && at(o) < 0.2, what + ', noise at ' + o + ': ' + at(o)); };
+  show(900, 60); const p0 = fall.p, n0 = p.puts.length; is(row(0), 900, 'the newest row');
+  show(2100, 60); const rows = fall.p - p0; assert.ok(Math.abs(rows - 3 * fall.v) <= 1, '3 s: ' + rows + ' rows at ' + fall.v + ' a second');
+  assert.ok(n0 > n && p.puts.length - n0 >= rows && p.puts.length - n0 <= rows + 2, 'each drawn once: ' + (p.puts.length - n0));
+  is(row(0), 2100, 'the newest row'); is(row(rows + 5), 900, 'a row from before');
+  assert.deepEqual([0, 900, 2100].map(hz => Math.round(fall.x(dial + hz))), [0, 90, 210], 'and across the screen as the click below reads it: 0 to 3000 Hz');
   p.$('js8-wf').onclick({ clientX: 100 });
   assert.equal(p.$('js8-hz').value, '1000', 'a click sets the send offset');
   assert.equal(p.$('js8-mk').style.left, '33.3%');
@@ -162,7 +172,7 @@ test('a station heard on another speed: its line says so, and so does a reply pi
   assert.equal(p.$('js8-why').textContent, 'Ready: X2TEST AGN? Send sends it. Heard on Fast: it goes out on Turbo.');
   await turbo.children[3].children[0].onclick();
   assert.equal(p.$('js8-why').textContent, 'Ready: X5TEST AGN? Send sends it.');
-  const row = call => heardRows(p).find(b => b.children[0]._t === call);
+  const row = call => heardRows(p).find(b => b.children[0].children[0]._t === call);
   row('X2TEST').onclick();
   assert.match(p.$('js8-why').textContent, /^X2TEST in To\. Heard on Fast: it goes out on Turbo\.$/);
   row('X5TEST').onclick();
@@ -195,12 +205,12 @@ test('each status colour has its word; the latest #CHECKIN or #SITREP decides', 
   p.s.emit('js8msg', msg({ from: 'X3CCC', to: '@XNET', text: '#SITREP S:RED' }));
   p.s.emit('js8msg', msg({ from: 'X4DDD', to: '@XNET', text: 'HELLO', grid: 'JO22' }));
   await flush();
-  const word = call => { const r = heardRows(p).find(b => b.children[0]._t === call), st = r.children[4]; return [st.children[0].className, st.children[1]]; };
+  const word = call => { const r = heardRows(p).find(b => b.children[0].children[0]._t === call), st = r.children[0].children[1]; return st ? [st.children[0].className, st.children[1]] : null; };
   assert.deepEqual(word('X1AAA'), ['js8-dot green', 'green']);
   assert.deepEqual(word('X2BBB'), ['js8-dot amber', 'amber']);
   assert.deepEqual(word('X3CCC'), ['js8-dot red', 'red']);
-  assert.deepEqual(word('X4DDD'), ['js8-dot none', 'none']);
-  assert.equal(heardRows(p).find(b => b.children[0]._t === 'X4DDD').children[2]._t, 'JO22');
+  assert.equal(word('X4DDD'), null, 'no status sent, none shown');
+  assert.equal(heardRows(p).find(b => b.children[0].children[0]._t === 'X4DDD').children[2]._t, 'JO22');
   p.s.emit('js8msg', msg({ from: 'X3CCC', to: '@XNET', slot: 101, text: '#CHECKIN S:GOOD' })); await flush();
   assert.deepEqual(word('X3CCC'), ['js8-dot green', 'green'], 'a later green resolves an earlier red');
   for (const b of heardRows(p)) assert.match(b.attrs['aria-label'], /status (green|amber|red|none)/);
@@ -315,7 +325,7 @@ test('a message the app finds damaged is marked and offers to ask again, though 
   assert.match(mail.textContent, /FROM NEWFOUNDLAND/);
 });
 test('the word list loading never puts an older SITREP\'s status over a newer one\'s', () => {
-  const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[4]; return [st.children[0].className, st.children[1]]; };
+  const p = wordsPage(), status = () => { const st = heardRows(p)[0].children[0].children[1]; return [st.children[0].className, st.children[1]]; };
   p.open('digital/ft8');
   p.hearText(10, 'zHTJKXPQApZF', '#SITREP S:GREEN');
   assert.deepEqual(status(), ['js8-dot green', 'green']);

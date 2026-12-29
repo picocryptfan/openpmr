@@ -1630,13 +1630,14 @@ static void ev_off(int ms) { if (ms == 20000) pmr171_js8_all = 0; if (ms == 2002
 static void ev_on(int ms) { if (ms == 20000) pmr171_js8_all = 1; if (ms == 20020) mix_open = J && all; }
 static void ev_stop(int ms) { if (ms == 30020) pmr171_ft8_mode = 0; if (ms == 30050) mix_open = J != NULL || rows_now() != 0; if (ms == 31000) pmr171_ft8_mode = 3; }
 /* the list of the last slots, filled as a full band does: the chosen speed's frames whole and in front, the others' up to
- * JS8_MAX_DECODES together, each beside who sent it. At 20 of the chosen speed and 12 of another a third one's slot, empty or
- * not, gave a count under 0 and a copy past the end */
+ * JS8_MAX_DECODES together, each beside who sent it. Of those three each has 10 rows when it needs them, whatever the others
+ * fill, and no row goes while there is room. At 20 of the chosen speed and 12 of another a third one's slot, empty or not,
+ * once gave a count under 0 and a copy past the end */
 static void test_js8_view(void)
 {
     static struct js8_rx l[JS8_MAX_DECODES];
     unsigned r = 1;
-    int full = 0, bad = 0;
+    int full = 0, bad = 0, pushed = 0;
     int have[4] = { 0 };
     nlist = 0;
     for (int i = 0; i < 20000 && !bad; i++) {
@@ -1648,20 +1649,31 @@ static void test_js8_view(void)
         for (int k = 0; k < n; k++) {
             l[k].sub = (uint8_t)s;
             l[k].hz = (uint16_t)(i % 60000);
+            l[k].dt_cs = (int16_t)k;
             by_next[k].snr = (int8_t)s;
         }
         view(s, l, n);
-        have[s] = s == sub || n < JS8_MAX_DECODES - others ? n : JS8_MAX_DECODES - others;
+        const int room = JS8_MAX_DECODES - others, had[4] = { have[0], have[1], have[2], have[3] };
+        have[s] = s == sub || n <= room ? n : room > 10 ? room : n < 10 ? n : 10;
         full += have[s] < n;
-        int of[4] = { 0 }, now = 0;
+        int of[4] = { 0 }, now = 0, all_of = 0;
         for (int k = 0; k < nlist && k < VIEW_N; k++) {
+            bad += list[k].dt_cs != of[list[k].sub & 3];      /* a speed's first rows stay, in their order */
             of[list[k].sub & 3]++;
             now += list[k].sub == s && list[k].hz == i % 60000;
             bad += by[k].snr != (int8_t)list[k].sub || (k && list[k].sub == sub && list[k - 1].sub != sub);
         }
-        bad += nlist > VIEW_N || nlist < 0 || now != have[s] || memcmp(of, have, sizeof of) != 0;
+        for (unsigned k = 0; k < 4u; k++) {
+            if (k != sub) all_of += of[k];
+            if (k == s) continue;
+            bad += k == sub ? of[k] != had[k] : of[k] > had[k] || of[k] < (had[k] < 10 ? had[k] : 10);
+            pushed += of[k] < had[k];
+            have[k] = of[k];
+        }
+        bad += nlist > VIEW_N || nlist < 0 || now != have[s] || of[s] != have[s];
+        bad += all_of != (s == sub ? others : others + n < JS8_MAX_DECODES ? others + n : JS8_MAX_DECODES);
     }
-    CHECK(!bad && full > 1000, "the list of a full band: %d wrong, %d slots cut to the room left", bad, full);
+    CHECK(!bad && full > 1000 && pushed > 1000, "the list of a full band: %d wrong, %d slots cut to the room left, %d made room", bad, full, pushed);
     nlist = 0;
     memset(by, 0, sizeof by);
     memset(by_next, 0, sizeof by_next);

@@ -130,5 +130,6 @@ test('waterfall markers: a tap tunes through S.tune, as the list does; nothing w
   const ui = fs.readFileSync(path.join(__dirname, '..', 'spots-ui.js'), 'utf8'), app = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
   assert.ok(ui.includes("b.addEventListener('click', () => say(S.tune(spot, ctl()).text));"), 'the marker tap');
   assert.ok(!/ptt/i.test(ui.slice(ui.indexOf('function frame'), ui.indexOf('window.pmrMarks'))));
-  assert.ok(app.includes('if (window.pmrMarks) window.pmrMarks.frame(f);'));
+  // the picture zooms and drags now: the marks go by what it shows, not by the radio's whole span
+  assert.match(app, /const \{ centre, span \} = lookAt\(f\); fall\.view\(centre, span\);[^]*if \(window\.pmrMarks\) window\.pmrMarks\.frame\(\{ centre_hz: Math\.round\(centre\), span_hz: Math\.round\(span\) \}\);/);
 });

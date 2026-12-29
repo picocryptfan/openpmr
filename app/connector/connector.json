@@ -4,11 +4,12 @@
   "speaks": [1],
   "run": ["openpmr-connector"],
   "listen": ["--listen-only"],
+  "page": {"name": "OpenPMR", "file": "page/index.html"},
   "settings": [
     {"id": "road", "name": "Where the radio is", "kind": "choice", "choices": ["This computer's cable", "My radio at home"], "default": "This computer's cable"},
     {"id": "address", "name": "At home: address of the computer with the radio", "kind": "text", "default": ""},
     {"id": "code", "name": "At home: the code its app shows (once)", "kind": "text", "default": ""},
-    {"id": "port", "name": "On the cable: port (empty finds the radio)", "kind": "text", "default": ""}
+    {"id": "port", "name": "On the cable: port (empty finds the radio)", "kind": "text", "default": "", "suggest": "serial-ports"}
   ],
   "licence": "GPL-3.0-or-later"
 }

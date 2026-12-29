@@ -81,6 +81,7 @@ static int Pmr171Aprs_SendKiss(int port, const uint8_t *f, uint16_t n) { (void)p
 static void streams_off(void) {}
 static void link_keys_off(void) {}
 static void Pmr171Sstv_SessionEnd(int port) { (void)port; }
+static int Pmr171CwText_Cat(void) { return 0; }   /* cat-cwtext: CAT's CW text: test_catptt_glue */
 static void Pmr171WsprTx_LinkGone(int port) { (void)port; }   /* its own test: wsprsend.h */
 static void Pmr171Aprs_KissClosed(int port) { (void)port; }
 static void Pmr171Menu_SetCancel(void) {}
@@ -1023,7 +1024,7 @@ static void set_up(void)
 #define OP_RXA_CAPS(k) 0u
 #define Pmr171Tuner_Present() false
 #define Pmr171_FirmwareName() "test"
-#define caps2_now() 0u
+#define caps2_now(kind) 0u
 #define opctl_init(c) (*(c) = (struct opctl){ 0 })
 #define opctl_share(c, get, n) ((void)(c))
 #define rtsrule_init(r) ((void)(r))

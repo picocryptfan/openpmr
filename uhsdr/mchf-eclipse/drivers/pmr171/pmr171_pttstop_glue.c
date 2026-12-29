@@ -17,6 +17,9 @@
  * main-loop pass. Its press is judged by the last scan that saw it up (Pmr171PttStop_PressSince): when the send, or the TX it
  * leaves up after it, was seen since then or less than PTTSTOP_AFTER_MS before, the press is its stop.
  *
+ * The mic's, a Bluetooth mic's and a USB keyboard's are dated, and go by the same rule: the TX a send leaves up (a closing
+ * tone, a CW break, the switch to receive) is still that send's, however long it lasts (known issue 28).
+ *
  * A held PTT whose contact opens for less than the PTT's release time is still the same press, not a stop: a picture
  * goes out on a held PTT.
  *
@@ -70,7 +73,7 @@ static volatile uint32_t up_ms;          /* the PTT was last down, or pressed */
 static volatile uint32_t sent_ms;        /* a send was last in hand */
 static volatile uint8_t sent;            /* sent_ms holds one */
 static uint32_t off_ms;                  /* the tick that first saw it over, or last saw the TX it left up */
-static uint8_t tail;                     /* TAIL_SEND: in hand at the last tick; TAIL_TX: over, its TX still up */
+static volatile uint8_t tail;            /* TAIL_SEND: in hand at the last tick; TAIL_TX: over, its TX still up */
 enum { TAIL_NONE, TAIL_SEND, TAIL_TX };
 #define SENT_KEPT_MS 0x40000000u         /* 12 days: only so that the clock's wrap can't bring it back */
 static volatile uint8_t held;            /* the wired PTT, until the main loop has seen it up for its release time */
@@ -137,7 +140,7 @@ static _Bool pressed_as(_Bool stops)
 
 _Bool Pmr171PttStop_Press(void)
 {
-    return pressed_as(sending() || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
+    return pressed_as(sending() || tail != TAIL_NONE || (sent && HAL_GetTick() - sent_ms < PTTSTOP_AFTER_MS));
 }
 
 _Bool Pmr171PttStop_PressSince(uint32_t up)      /* the main loop, as the tick is */
@@ -170,6 +173,7 @@ static _Bool carrier_due(void) { return carrier() || Pmr171Tuner_Asked(); }
 void Pmr171PttStop_ProgramOff(void)
 {
     Pmr171WsprTx_Stop();   /* a beacon, on the air or waiting for its slot */
+    Pmr171CwText_CatStop();   /* cat-cwtext: CW text by CAT 0x08, what isn't sent yet with it */
     if (carrier_due())
         prog_off = 1;
 }

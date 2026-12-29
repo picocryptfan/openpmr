@@ -19,6 +19,8 @@ extern uint8_t pmr171_cw_beacon_mode, pmr171_cw_beacon_dot;
 #ifndef PMR171_RX_ONLY
 /* The audio interrupt, once a block from CwGen_Process: -1 not sending, 0 key up, 1 key down,
  * 2 key down on DFCW's dash tone. */
+#define PMR171_CWT_CAT (-2)   /* cat-cwtext */
+int  Pmr171CwText_Cat(void);
 int  Pmr171CwText_Tick(void);
 /* TEXT_SEND: 0, or the OPE_ code to answer with (the link has let it through: control, or a stop).
  * Targets 2 and 3 in another mode: OPE_TX_REFUSED. */

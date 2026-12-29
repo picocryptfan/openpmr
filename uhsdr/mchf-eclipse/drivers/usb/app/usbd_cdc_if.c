@@ -82,7 +82,7 @@
 /* Define size for the receive and transmit buffer over CDC */
 /* It's up to user to redefine and/or remove those define */
 #define APP_RX_DATA_SIZE  64
-#define APP_TX_DATA_SIZE  2048
+#define APP_TX_DATA_SIZE  4096   /* a load goes out every 3 ms (CDC_SOF): 2048 held one I/Q frame, too few (fall-hd) */
 /* USER CODE END PRIVATE_DEFINES */
 /**
   * @}

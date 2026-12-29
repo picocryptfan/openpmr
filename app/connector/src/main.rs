@@ -4,9 +4,12 @@
 // opened on a thread of its own, and so are reading and writing.
 //
 // Sending: only on the cable, and only while a finger's repeats come. The hub ends a key-up 1 s after the last PTT
-// frame, and the radio does so by itself when this program is killed. With --listen-only the program is held to the
+// frame, and the radio does so by itself when this program is killed. SIGTERM, as at a logout, is taken like the end of
+// the input: the sending ends first, then the program. With --listen-only the program is held to the
 // list for paired devices (hub::remote_rule), and over the line the computer at home holds it to the same one.
 #![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod page;
 
 use openpmr_link::{hub, reach, remote, rigctld, road, serial, sound};
 
@@ -68,7 +71,10 @@ enum Ev {
     Say(Value),
     /// Dashboard is gone.
     Eof,
-    Up(u32, road::Road, u32),
+    /// The system ends this program, by this signal.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    End(i32),
+    Up(u32, road::Road, u32, Option<Opener>),
     Down(u32, Fault),
     Frame(u32, Frame),
     Lost(u32),
@@ -95,6 +101,8 @@ impl Out {
         g.0.push_back((stream, v.to_string()));
         self.more.notify_all();
     }
+    /// The streams that Dashboard hasn't read yet.
+    fn waiting(&self) -> usize { self.q.lock().unwrap().1 }
     fn write(&self, mut w: impl Write) {
         loop {
             let line = {
@@ -213,6 +221,8 @@ fn open(s: &Settings, pace: &reach::Pace, stop: &reach::Stop, tell: &dyn Fn(Resu
 /// A change Dashboard asked for, until the radio's answer. `seq`: sent; None waits for control.
 struct Pending {
     id: Option<i64>,
+    /// Our own page asked, under this number of its.
+    page: Option<u8>,
     seq: Option<u8>,
     ty: u8,
     payload: Vec<u8>,
@@ -236,9 +246,17 @@ struct Now {
     sending: bool,
 }
 
+/// Who opened the radio's session for a program that only listens on the cable, and the radio's own HELLO_ACK to it. It sends
+/// nothing after that but the SUBSCRIBE of the I/Q, which no paired device may ask for (page.rs).
+struct Opener {
+    id: u32,
+    ack: Vec<u8>,
+}
+
 struct Up {
     road: road::Road,
     client: u32,
+    opener: Option<Opener>,
     ack: Vec<u8>,
     now: Option<Now>,
     control: bool,
@@ -266,7 +284,7 @@ struct Con {
     looks: bool,
     /// Why there is no radio, as last said.
     why: String,
-    over: Option<String>,
+    done: Option<String>,
     want: BTreeMap<String, Map<String, Value>>,
     n: HashMap<&'static str, u64>,
     row_at: Option<Instant>,
@@ -281,11 +299,15 @@ struct Con {
     stopping: Vec<(Option<i64>, Instant)>,
     /// Why our last key-up ended, until the radio says that it is off.
     word: Option<&'static str>,
+    /// The radio ended our last key-up, or took control back: it takes no PTT on before a PTT off (firmware/opctl, need_off).
+    /// That goes out with the next press, never by itself: whoever ended it may be sending by now.
+    off_first: bool,
     ended: Option<&'static str>,
     moved_by: Option<&'static str>,
     rows: BTreeMap<u16, i32>,
     line: String,
     seq: u8,
+    page: page::Page,
 }
 
 fn at() -> f64 { (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as f64) / 1000.0 }
@@ -310,9 +332,9 @@ const LISTENS: &str = "This device may only listen. Someone at the computer at h
 impl Con {
     fn new(out: Arc<Out>, tx: Sender<Ev>, listen: bool) -> Con {
         Con {
-            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), over: None,
-            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None,
-            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0,
+            out, tx, listen, met: false, set: Settings::default(), gen: 0, up: None, try_at: None, fails: 0, stop: reach::Stop::default(), pace: Arc::default(), looks: false, why: String::new(), done: None,
+            want: BTreeMap::new(), n: HashMap::new(), row_at: None, supply_at: None, sound_no: None, sound_again: None, pend: Vec::new(), press: 0, key: None, stopping: Vec::new(), word: None, off_first: false,
+            ended: None, moved_by: None, rows: BTreeMap::new(), line: String::new(), seq: 0, page: page::Page::default(),
         }
     }
     fn tell(&self, v: Value) { self.out.put(false, &v) }
@@ -414,9 +436,19 @@ impl Con {
             // To listen on the cable, the program is a paired device of its own hub, and what isn't on that list never
             // reaches the port. Somebody must open the radio's session for it.
             let far = up.hub.is_far();
+            let mut opener = None;
             if listen && !far {
-                let opener = up.hub.attach(Role::Local, Box::new(|_| true));
-                up.hub.from_client(opener, &hub::frame(t::HELLO, 1, &hello()));
+                let ack = Arc::new(Mutex::new(Vec::new()));
+                let its = ack.clone();
+                let id = up.hub.attach(Role::Local, Box::new(move |d| {
+                    if let Delivery::Bytes(b) = d {
+                        if b.len() > 8 && b[4] == t::HELLO_ACK {
+                            *its.lock().unwrap() = b[6..b.len() - 2].to_vec();
+                        }
+                    }
+                    true
+                }));
+                up.hub.from_client(id, &hub::frame(t::HELLO, 1, &hello()));
                 let end = Instant::now() + ANSWER;
                 while !up.hub.session_open() {
                     if Instant::now() > end {
@@ -425,6 +457,9 @@ impl Con {
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
+                std::thread::sleep(Duration::from_millis(20)); // the hub hands the answer on after it has noted it
+                let ack = ack.lock().unwrap().clone();
+                opener = Some(Opener { id, ack });
             }
             let (dec, sink_tx) = (Mutex::new(Decoder::default()), tx.clone());
             let sink: hub::Sink = Box::new(move |d| match d {
@@ -432,7 +467,7 @@ impl Con {
                 Delivery::Lost(_) => sink_tx.send(Ev::Lost(gen)).is_ok(),
             });
             let client = if listen && !far { up.hub.attach_remote(Level::Tune, sink) } else { up.hub.attach(Role::Local, sink) };
-            let _ = tx.send(Ev::Up(gen, up, client));
+            let _ = tx.send(Ev::Up(gen, up, client, opener));
         });
     }
     /// `road`: the way to a radio at home, for a device that may look for it from away. `radio` says the same in words, for
@@ -465,7 +500,7 @@ impl Con {
         });
         let broke = if self.set.home { road::BROKE } else { "The radio's cable or its power went away." };
         for p in std::mem::take(&mut self.pend) {
-            self.answer(p.id, Some(broke));
+            self.over(&p, broke);
         }
         if let Some(k) = self.key.take() {
             self.answer(k.id, Some(broke));
@@ -479,6 +514,7 @@ impl Con {
         let news = self.why != f.why || told == Some(true);
         self.why = f.why.clone();
         if news {
+            self.page_down();
             self.say_radio();
             if told == Some(true) {
                 self.say_state();
@@ -499,10 +535,10 @@ impl Con {
                 self.say_road(None, "none", &f.why, json!({}));
             }
             self.tell(json!({"type": "note", "text": f.why}));
-            self.over = Some(f.why);
+            self.done = Some(f.why);
         }
     }
-    fn came(&mut self, road: road::Road, client: u32) {
+    fn came(&mut self, road: road::Road, client: u32, opener: Option<Opener>) {
         let over = road.end.lock().unwrap().clone();
         if let Some(f) = over {
             return self.down(f); // it closed before it was here
@@ -511,7 +547,8 @@ impl Con {
             let (way, text) = if road.away { ("away", "Connected from away, straight to the computer at home.") } else { ("home", "Connected on this network.") };
             self.say_road(Some(way), "there", text, json!({}));
         }
-        self.up = Some(Up { road, client, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false, since: Instant::now() });
+        self.up = Some(Up { road, client, opener, ack: Vec::new(), now: None, control: false, asked: None, streams: HashMap::new(), told: false, since: Instant::now() });
+        self.off_first = false; // a new session
         self.send(t::HELLO, &hello());
         self.try_at = Some(Instant::now() + ANSWER); // silence: see tick
     }
@@ -533,11 +570,21 @@ impl Con {
         if self.want.contains_key("sound") {
             l.insert(STREAM_AUDIO, vec![STREAM_AUDIO, 1, 0, 0]);
         }
+        // Our own page's beside them: the larger wish of the two, so neither takes a stream away from the other.
+        for (s, rate, points) in self.page.wishes() {
+            let w = l.entry(s).or_insert_with(|| vec![s, 0, 0, 0]);
+            let [a, b] = points.max(u16le(w, 2)).to_le_bytes();
+            *w = vec![s, rate.max(w[1]), a, b];
+        }
         self.sound_again = None;
-        for s in 1..=STREAM_AUDIO {
+        for s in (1..=STREAM_AUDIO).chain([page::STREAM_IQ]) {
             let had = self.up.as_ref().and_then(|u| u.streams.get(&s).cloned());
             if had.as_ref() != l.get(&s) {
-                self.send(t::SUBSCRIBE, l.get(&s).unwrap_or(&vec![s, 0, 0, 0]));
+                let p = l.get(&s).cloned().unwrap_or_else(|| vec![s, 0, 0, 0]);
+                match self.up.as_ref().and_then(|u| Some((u, u.opener.as_ref()?))).filter(|_| s == page::STREAM_IQ) {
+                    Some((u, o)) => drop(u.road.hub.from_client(o.id, &hub::frame(t::SUBSCRIBE, 0, &p))),
+                    None => drop(self.send(t::SUBSCRIBE, &p)),
+                }
             }
         }
         if let Some(u) = &mut self.up {
@@ -561,7 +608,7 @@ impl Con {
         }
     }
     fn change(&mut self, id: Option<i64>, ty: u8, payload: Vec<u8>, hz: Option<u32>) {
-        self.pend.push(Pending { id, seq: None, ty, payload, hz, until: Instant::now() + ANSWER });
+        self.pend.push(Pending { id, page: None, seq: None, ty, payload, hz, until: Instant::now() + ANSWER });
         self.push();
     }
     fn push(&mut self) {
@@ -580,18 +627,26 @@ impl Con {
         let i = self.pend.iter().position(|p| p.ty == ty && p.seq == Some(seq))?;
         Some(self.pend.remove(i))
     }
+    /// A change that comes to nothing, for `why`.
+    fn over(&mut self, p: &Pending, why: &str) {
+        match p.page {
+            Some(seq) => self.page_refused(p.ty, seq, why),
+            None => self.answer(p.id, Some(why)),
+        }
+    }
     /// `why` as it stands for a radio at home, and without the home for one on this computer's cable.
     fn placed(&self, why: &str) -> String { if self.set.home { why.into() } else { hub::near(why) } }
     fn refuse_waiting(&mut self, why: &str) {
         let (wait, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pend).into_iter().partition(|p| p.seq.is_none());
         self.pend = rest;
         for p in wait {
-            self.answer(p.id, Some(why));
+            self.over(&p, why);
         }
     }
 
     // ---- what the radio says
     fn frame(&mut self, f: Frame) {
+        self.page_hears(&f);
         let p = &f.payload[..];
         match f.ty {
             t::HELLO_ACK if p.len() >= 11 => {
@@ -599,14 +654,14 @@ impl Con {
                 u.ack = p.to_vec();
                 u.control = p[10] == CONTROL;
                 self.try_at = None;
+                if self.may_send() {
+                    self.ask_control(); // before all else: the radio answers in turn, so a press that comes on its first state finds it
+                }
                 self.subscribe();
                 for c in CONTROLS {
                     self.send(t::SET_GET, &c.2.to_le_bytes());
                 }
                 self.send(t::STATE_GET, &[]);
-                if self.may_send() {
-                    self.ask_control(); // so that a press finds it
-                }
             }
             t::STATE if p.len() >= 12 => {
                 let ours = self.settled(t::STATE_SET, f.seq);
@@ -621,7 +676,8 @@ impl Con {
                     self.why.clear();
                     self.fails = 0;
                     self.moved_by = None;
-                    return self.say_radio();
+                    self.say_radio();
+                    return self.page_word();
                 }
                 let old = old.unwrap_or_default();
                 if ours.is_some() {
@@ -665,7 +721,10 @@ impl Con {
                     (1, _) => {
                         self.refuse_waiting("The radio asks whether this may control it. Answer there, then try again.");
                     }
-                    (_, REASON_TAKEN_BACK) => self.refuse_waiting(&self.placed(&hub::used(p.get(2).copied().unwrap_or(0)))),
+                    (_, REASON_TAKEN_BACK) => {
+                        self.off_first = true;
+                        self.refuse_waiting(&self.placed(&hub::used(p.get(2).copied().unwrap_or(0))));
+                    }
                     (_, REASON_OTHER) => self.refuse_waiting("Someone at the computer with the radio is using it, or a program there is. Try again in a minute."),
                     _ => self.refuse_waiting("The radio did not give this program control."),
                 }
@@ -683,7 +742,10 @@ impl Con {
                         self.say_state();
                     }
                     self.answer(id, None);
+                } else if p.get(1) == Some(&0) && self.key.as_ref().map_or(false, |k| k.id.is_some()) {
+                    // the answer to the PTT off before this press's PTT on: a press that is turned down always has a reason
                 } else {
+                    self.off_first |= self.key.is_some();
                     if let Some(k) = &self.key {
                         self.answer(k.id, Some("The radio did not start sending. Its own screen says why."));
                     }
@@ -717,7 +779,7 @@ impl Con {
         // The hub's and the radio's own second runs out with ours: whichever ends it first, the finger was gone
         let lapsed = self.key.as_ref().map_or(false, |k| Instant::now() + Duration::from_millis(100) >= k.until);
         self.ended = Some(self.word.take().unwrap_or(if !asked.is_empty() { "stop" } else if lapsed { "no-repeat" } else { "radio" }));
-        self.key = None;
+        self.off_first |= self.key.take().is_some(); // this may come before the PTT_STATE
         self.say_state();
         for (id, _) in asked {
             self.answer(id, None);
@@ -771,7 +833,10 @@ impl Con {
                 self.answer(k.id, Some(why));
             }
         } else if let Some(p) = self.settled(ty, seq) {
-            self.answer(p.id, Some(why));
+            match p.page {
+                Some(its) => self.page_change_refused(ty, its, code, detail),
+                None => self.answer(p.id, Some(why)),
+            }
         }
     }
     fn meters(&mut self, p: &[u8]) {
@@ -837,6 +902,10 @@ impl Con {
                 Ok(false) => return,
                 Err(e) => Some(e),
             },
+            "page" => {
+                self.page_said(m);
+                None
+            }
             "position" | "time" => Some("This radio takes no position and no time from here."),
             _ => Some("The connector doesn't know that message."),
         };
@@ -956,12 +1025,19 @@ impl Con {
             return Err("The radio can't send on this frequency.");
         }
         if !self.up.as_ref().map_or(false, |u| u.control) {
+            let waits = self.up.as_ref().map_or(false, |u| u.asked.is_some());
             self.ask_control();
+            if waits {
+                return Err("The radio has not said yet whether this program may control it. Press again.");
+            }
             return Err("The radio has not given this program control. Allow it on the radio, then press again.");
         }
         self.press = press;
         self.word = None;
         self.key = Some(Key { press, id, until: Instant::now() + HOLD });
+        if std::mem::take(&mut self.off_first) {
+            self.send(t::PTT, &[0]);
+        }
         self.send(t::PTT, &[1]);
         Ok(false)
     }
@@ -1018,7 +1094,7 @@ impl Con {
         let (late, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.pend).into_iter().partition(|p| now >= p.until);
         self.pend = rest;
         for p in late {
-            self.answer(p.id, Some("The radio did not answer."));
+            self.over(&p, "The radio did not answer.");
         }
         let (late, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.stopping).into_iter().partition(|s| now >= s.1);
         self.stopping = rest;
@@ -1026,16 +1102,22 @@ impl Con {
             self.answer(id, Some("The radio still sends. Only someone there can end that."));
             self.say_state();
         }
+        self.page_flush(false);
     }
 
     fn run(&mut self, rx: &Receiver<Ev>) -> i32 {
+        let mut code = 0;
         loop {
             match rx.recv_timeout(Duration::from_millis(20)) {
                 Ok(Ev::Say(m)) if m.get("type").and_then(Value::as_str) == Some("bye") => break,
                 Ok(Ev::Say(m)) => self.say(&m),
                 Ok(Ev::Eof) | Err(RecvTimeoutError::Disconnected) => break,
-                Ok(Ev::Up(g, r, c)) if g == self.gen => self.came(r, c),
-                Ok(Ev::Up(_, r, _)) => r.hub.close(),
+                Ok(Ev::End(s)) => {
+                    code = 128 + s; // not 0: nobody at Dashboard asked for it, so it may start it again
+                    break;
+                }
+                Ok(Ev::Up(g, r, c, o)) if g == self.gen => self.came(r, c, o),
+                Ok(Ev::Up(_, r, ..)) => r.hub.close(),
                 Ok(Ev::Down(g, f)) if g == self.gen => self.down(f),
                 Ok(Ev::Frame(g, f)) if g == self.gen => self.frame(f),
                 Ok(Ev::Step(g, s)) if g == self.gen && self.up.is_none() => self.step(s),
@@ -1047,7 +1129,7 @@ impl Con {
                 Ok(_) | Err(RecvTimeoutError::Timeout) => {}
             }
             self.tick();
-            if self.over.is_some() {
+            if self.done.is_some() {
                 break; // on purpose: Dashboard starts it again when a person wants it
             }
         }
@@ -1067,7 +1149,7 @@ impl Con {
             let _ = rx.recv_timeout(Duration::from_secs(2));
         }
         self.out.drain(Duration::from_secs(1));
-        0
+        code
     }
 }
 const SILENT: &str = "The radio does not answer. Does it run OpenPMR's own firmware?";
@@ -1079,6 +1161,33 @@ fn hello() -> Vec<u8> {
     p
 }
 
+/// SIGTERM, SIGINT and SIGHUP come as `Ev::End`. Call it before any thread starts: they are held back in all of them. If
+/// the loop hangs, the program ends all the same 4 s later, and the radio's own rule ends what it sends.
+#[cfg(target_os = "linux")]
+fn ends(tx: Sender<Ev>) {
+    let mut set: libc::sigset_t = unsafe { std::mem::zeroed() };
+    unsafe {
+        libc::sigemptyset(&mut set);
+        for s in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+            let mut old: libc::sigaction = std::mem::zeroed();
+            if libc::sigaction(s, std::ptr::null(), &mut old) == 0 && old.sa_sigaction != libc::SIG_IGN {
+                libc::sigaddset(&mut set, s); // one that whoever started it had ignored stays ignored
+            }
+        }
+        libc::pthread_sigmask(libc::SIG_BLOCK, &set, std::ptr::null_mut());
+    }
+    std::thread::spawn(move || {
+        let mut s = 0;
+        if unsafe { libc::sigwait(&set, &mut s) } == 0 {
+            let _ = tx.send(Ev::End(s));
+            std::thread::sleep(Duration::from_secs(4));
+            unsafe { libc::_exit(128 + s) }
+        }
+    });
+}
+#[cfg(not(target_os = "linux"))]
+fn ends(_: Sender<Ev>) {}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
@@ -1088,6 +1197,7 @@ fn main() {
         return;
     }
     let (tx, rx) = channel();
+    ends(tx.clone());
     let out = Arc::new(Out::default());
     let (o, t2) = (out.clone(), tx.clone());
     std::thread::spawn(move || o.write(std::io::stdout()));

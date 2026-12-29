@@ -194,6 +194,21 @@ static void set_filter_path(uint16_t p)
     AudioDriver_SetProcessingChain(ts.dmod_mode, false);
 }
 
+/* side-lows (known issue 15): the channel's filter path, set after its mode: its own, or with none stored (or one its mode
+ * doesn't allow) the VFO's for that mode, as vfo_snap kept it. The mode's last used path was the channel's before it, so the
+ * same channel came up with another filter by the knob, by its number and after a scan */
+static void chan_filter(uint16_t idx)
+{
+    const uint16_t fmode = AudioFilter_GetFilterModeFromDemodMode(ts.dmod_mode);
+    uint16_t p = chanui_filter(idx);
+    if (!p || p >= AUDIO_FILTER_PATH_NUM || !AudioFilter_IsApplicableFilterPath(PATH_ALL_APPLICABLE, fmode, (uint8_t)p)) {
+        ts.filter_path_mem[fmode][0] = vfo_own.fmem[fmode][0];
+        p = fmode == AudioFilter_GetFilterModeFromDemodMode(vfo_own.dmod) ? vfo_own.filter : AudioFilter_StartPath(fmode);
+    }
+    ts.filter_path_mem[fmode][0] = p;
+    set_filter_path(p);
+}
+
 static uint8_t in_recall;   /* review-251b R11: the apply's own frequency set leaves nothing */
 /* A channel in full, set by apply_named only: power 0 is the VFO's own (the menu's "as VFO") */
 static void recall_body(uint16_t idx)
@@ -203,7 +218,7 @@ static void recall_body(uint16_t idx)
     df.tune_new = hz;                                /* applied by the main loop, as a CAT set; OUT-BAND-EN */
     set_cat_mode(r->rx_mode);                        /* after the frequency: nothing judges by the old dial */
     df.tune_new = hz;                                /* again: a CW shift that keeps the signal moves the dial (#108) */
-    set_filter_path(chanui_filter(idx));             /* 0: the mode's, as set_cat_mode left it */
+    chan_filter(idx);
     set_split(r->rx_hz, r->tx_hz);
     set_tones(r->tx_ctcss, r->rx_ctcss);
     if (Pmr171EepromCal_PowerSteps()) {             /* chan-steps: the stored step 1-25, as the VFO's step path */

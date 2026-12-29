@@ -194,6 +194,37 @@ fn the_radios_clock_is_no_hand() {
     }
 }
 
+/// On the real radio, beside a busy computer, the row "Mode" came so late after a device's own change of mode that it was
+/// taken for a hand, and the next change was refused.
+#[test]
+fn a_row_that_comes_late_after_a_devices_change_is_no_hand() {
+    let pushed = |row: u16, v: u8| [&row.to_le_bytes()[..], &[3, v, 0, 0, 0]].concat();
+    let table = include_str!("../../../web/settings-table.js");
+    assert!(table.lines().any(|l| l.trim_start().starts_with("[4145,") && l.contains("\"Mode\"")), "row 4145 is Mode");
+    let set = |ms: u64| {
+        let d = Desk::new();
+        d.dev(t::CONTROL, &[1]);
+        d.dev(t::STATE_SET, &[&[0x05][..], &HZ.to_le_bytes(), &[2]].concat());
+        d.later(Duration::from_millis(ms));
+        assert!(d.holds());
+        d
+    };
+    for ms in [0, 900, 1900, 2400, 20_000] {
+        let d = set(ms);
+        d.push(t::SETTING, &pushed(4145, 2));
+        assert!(d.holds(), "the mode's own row, {ms} ms after");
+        d.push(t::STATE, &state(HZ, 3, 0));
+        assert!(!d.holds(), "another mode is somebody at the radio, {ms} ms after");
+    }
+    for (ms, excused) in [(1900, true), (2400, true), (2600, false)] {
+        let d = set(ms);
+        d.push(t::SETTING, &pushed(4126, 7));
+        assert_eq!(d.holds(), excused, "a row {ms} ms after");
+        d.push(t::SETTING, &pushed(4126, 8));
+        assert!(!d.holds(), "the same row again is turned by hand, {ms} ms after");
+    }
+}
+
 #[test]
 fn a_dial_that_moves_after_a_mode_is_no_hand_twice_a_second_at_most() {
     let d = Desk::new();
@@ -427,6 +458,7 @@ fn words_that_change_by_themselves_are_no_hand() {
             assert!(d.holds(), "row {row}: {w}");
             d.later(S(2));
         }
+        d.later(S(1)); // past the time in which a device's change may still move a row
         d.push(t::SETTING, &pushed(row, 4, words[0]));
         assert!(!d.holds(), "row {row} turned by somebody");
         // somebody turned it, and the page read it before the radio's own push came

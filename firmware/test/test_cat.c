@@ -179,6 +179,9 @@ static void k_reset(void)
     k.tx_hz = 14074000u;
 }
 
+static uint8_t txt[256];
+static int txt_n, txt_calls;
+static void k_text(const uint8_t *t, uint8_t n) { memcpy(txt, t, n); txt_n = n; txt_calls++; }
 static int bt_yes(void) { return 1; }          /* bt-cat-ask: the owner allowed the Bluetooth connection */
 
 static void t_echo(void)
@@ -202,6 +205,58 @@ static void t_echo(void)
     CHECK(send1(CAT_IF_USB, 0x3A, big, sizeof big) == 0);
     CHECK(send1(CAT_IF_USB, 0x3A, big, sizeof big - 1) == 1 && is_echo());
     CHECK(k.key_calls == 0);
+}
+
+/* cat-cwtext: what follows 0x08's speed is handed over once, whole; never by a cut frame, a wrong CRC, noise, or
+ * Bluetooth before the owner allowed it */
+static void cw_text_frames(void)
+{
+    k_reset();
+    struct cat_radio_ops ops = *kc.ops;
+    ops.cw_text = k_text;
+    kc.ops = &ops;
+    uint8_t d[1 + CAT_CW_TEXT_MAX + 1];
+    memset(d, 'E', sizeof d);
+    d[0] = 20;
+    for (size_t n = 1; n <= 1 + CAT_CW_TEXT_MAX; n++) {
+        txt_calls = txt_n = 0;
+        d[n - 1] = n > 1 ? 'K' : 20;
+        CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, d, n) == 1 && is_echo() && k.lvl == 20);
+        CHECK(txt_calls == (n > 1) && (n == 1 || (txt_n == (int)n - 1 && memcmp(txt, d + 1, n - 1) == 0)));
+    }
+    CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, d, sizeof d) == 0 && txt_calls == 1);   /* 102: no frame */
+    k_reset();
+    ops = *kc.ops;
+    ops.cw_text = k_text;
+    kc.ops = &ops;
+    txt_calls = 0;
+    CHECK(send1(CAT_IF_BT, CAT_KEY_SPEED, D(20, 'C', 'Q')) == 0 && txt_calls == 0);
+    ops.bt_allowed = bt_yes;
+    CHECK(send1(CAT_IF_BT, CAT_KEY_SPEED, D(20, 'C', 'Q')) == 1 && txt_calls == 1 && txt_n == 2);
+    uint8_t f[CAT_MAX_FRAME];
+    const uint8_t t[] = { 20, 'C', 'Q', ' ', 'D', 'E' };
+    const size_t len = cat_frame_build(f, CAT_KEY_SPEED, t, sizeof t);
+    txt_calls = 0;
+    for (size_t cut = 1; cut < len; cut++) {                /* its end lost, then an FT-817 command, then one byte wrong */
+        cat_parser_init(&kc.parser[CAT_IF_USB]);
+        cat_rx(&kc, CAT_IF_USB, f, cut);
+        cat_rx(&kc, CAT_IF_USB, (const uint8_t[]){ 0, 0, 0, 0, 0x03 }, 5);
+        CHECK(txt_calls == 0);
+        cat_parser_init(&kc.parser[CAT_IF_USB]);
+        f[cut] ^= 0x10;
+        cat_rx(&kc, CAT_IF_USB, f, len);
+        f[cut] ^= 0x10;
+        CHECK(txt_calls == 0);
+    }
+    cat_parser_init(&kc.parser[CAT_IF_USB]);
+    uint32_t x = 1;
+    for (int i = 0; i < 2000000; i++) {                      /* noise: past the sync, 16 bits of CRC hold, as for a PTT on */
+        x = x * 1664525u + 1013904223u;
+        const uint8_t b = (uint8_t)(x >> 24);
+        cat_rx(&kc, CAT_IF_USB, &b, 1);
+    }
+    CHECK(txt_calls == 0);
+    k_reset();
 }
 
 static void t_remap(void)
@@ -233,6 +288,7 @@ static void t_remap(void)
     CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, D(3)) == 1 && is_echo() && k.lvl_cmd == CAT_KEY_SPEED && k.lvl == 5);
     CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, D(60)) == 1 && k.lvl == 48);
     CHECK(send1(CAT_IF_USB, CAT_KEY_SPEED, D(20)) == 1 && k.lvl == 20);
+    cw_text_frames();
 }
 
 static void t_band(void)

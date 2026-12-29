@@ -26,6 +26,7 @@ static void o_mode(uint8_t a, uint8_t b) { (void)a; (void)b; hits++; }
 static void o_ptt(bool tx) { keyed = tx; hits++; }
 static void o_flag(bool on) { (void)on; hits++; }
 static void o_u8(uint8_t v) { (void)v; hits++; }
+static void o_text(const uint8_t *t, uint8_t n) { (void)t; (void)n; hits++; }
 static void o_level(uint8_t c, int32_t v) { if (c == CAT_ATU && tuning) tuning = 0; (void)v; hits++; }
 static int o_chan_read(uint16_t i, uint8_t *o) { (void)i; memset(o, 0, 24); return 0; }
 static int o_chan_write(uint16_t i, const uint8_t *r) { (void)i; (void)r; hits++; return 0; }
@@ -144,7 +145,7 @@ static const struct cat_radio_ops ops = {
     .fill_params = o_params, .fill_meter = o_meter, .spectrum_read = o_spectrum, .chan_summary = o_summary,
     .power_off = o_off, .in_tx = o_in_tx, .tick = o_tick, .now_ms = HAL_GetTick, .cal_get = o_cal_get, .cal_set = o_cal_set,
     .vfo_copy = o_void, .vfo_ab_busy = o_vfo_busy, .set_clock = o_clock, .region = o_region, .hop_set = o_u8,
-    .spec_type = o_u8, .chan_mode = o_u8,
+    .spec_type = o_u8, .chan_mode = o_u8, .cw_text = o_text,
 #include BTCAT_OPS          /* the CAT glue's own .bt_allowed and .tune_busy lines */
 };
 

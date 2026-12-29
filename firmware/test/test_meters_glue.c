@@ -82,11 +82,12 @@ void Pmr171TxSwitch_PinsLow(void) {}
 void Pmr171TxRefuse_Note(uint8_t reason) { (void)reason; }
 int Pmr171SwrSweep_Scan(void) { return sweep_scan; }
 int Pmr171SwrSweep_Raised(void) { return sweep_scan > 1; }   /* 2: keyed over the lowest step */
-void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
+static float sweep_rd[2], tuner_rd[2];      /* swr-rest: the last watts each was given */
+void Pmr171SwrSweep_Reading(float fwd_w, float rev_w) { sweep_rd[0] = fwd_w; sweep_rd[1] = rev_w; }
 int Pmr171Tuner_SwrHeld(void) { return tuner_held; }
 static int out_carrier;
 int Pmr171Tuner_OutCarrier(void) { return out_carrier; }
-void Pmr171Tuner_Reading(float fwd_w, float rev_w) { (void)fwd_w; (void)rev_w; }
+void Pmr171Tuner_Reading(float fwd_w, float rev_w) { tuner_rd[0] = fwd_w; tuner_rd[1] = rev_w; }
 int Pmr171Tuner_TrimApplies(int keyed) { (void)keyed; return 0; }
 static unsigned drive_n;            /* the drive rule's results, and the most watts one gave it */
 static float drive_most;
@@ -831,6 +832,32 @@ static void t_vu_settle(void)
     dial_hz = was, ts.txrx_mode = mode;
 }
 
+/* swr-rest: a good load at 2000 counts forward, keyed after a second of rest: the screen, the links, the trip, the tuner and the
+ * sweep all have one number; as the switch stands in this build, the rest is in it or not */
+static void t_swr_rest(void)
+{
+    const uint32_t was = dial_hz;
+    const uint8_t mode = ts.txrx_mode;
+    dial_hz = 14200000u;
+    for (int vu = 0; vu < 2; vu++) {
+        ts.txrx_mode = TRX_MODE_RX;
+        dial_hz = 14200000u;
+        set_pwr(62, 62);
+        (void)updates(25u * METERS_PWR_SAMPLES);
+        dial_hz = vu ? 145000000u : 14200000u;
+        ts.txrx_mode = TRX_MODE_TX;
+        set_pwr(2000, vu ? 70 : 62);
+        (void)updates(3u * METERS_PWR_SAMPLES);
+        const meters_t *m = Pmr171Meters_State();
+        CHECK(m->have_pwr && swrm.vswr == m->pwr.swr && m->trip_swr >= m->pwr.swr && swrm.rev_pwr == m->pwr.rev_w, "one number");
+        CHECK(tuner_rd[0] == m->pwr.fwd_w && tuner_rd[1] == m->pwr.rev_w && sweep_rd[0] == m->pwr.fwd_w && sweep_rd[1] == m->pwr.rev_w, "the tuner's and the sweep's watts are the SWR's");
+        if (!vu)
+            CHECK(PMR171_SWR_REST ? swrm.vswr == 1.0f && m->trip_swr == 1.0f : swrm.vswr > 1.2f && m->trip_swr == swrm.vswr, "a good load shows %.2f, the trip has %.2f", swrm.vswr, m->trip_swr);
+    }
+    set_pwr(0, 0);
+    dial_hz = was, ts.txrx_mode = mode;
+}
+
 int main(void)
 {
     CHECK(TUN_OUT_MIN_W == METERS_SWR_FWD_MIN_W, "the outside tuner's carrier reads its SWR from the meter's own floor up");
@@ -857,6 +884,7 @@ int main(void)
     t_long_note();
     t_vu_rows();
     t_vu_settle();
+    t_swr_rest();
     printf("meters glue: %s (%d failed)\n", fails ? "FAIL" : "ok", fails);
     return fails ? 1 : 0;
 }

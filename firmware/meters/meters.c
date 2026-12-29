@@ -100,6 +100,59 @@ bool meters_fwd_none(const meters_board_t *b, float fwd_count)
     return fwd_count < (float)b->fwd_none_count;   /* at rest 45 to 68 on two radios; 100 is about 0.18 W on the curve */
 }
 
+#if PMR171_SWR_REST
+static const meters_rest_t rest_rows[] = {
+    { METERS_PMR171, 41.0f, 72.0f, 68.0f },     /* 45 to 68 on two radios, and 4 counts of noise either side */
+};
+
+const meters_rest_t *meters_rest(uint8_t model)
+{
+    for (size_t i = 0; i < sizeof rest_rows / sizeof rest_rows[0]; i++)
+        if (rest_rows[i].model == model)
+            return &rest_rows[i];
+    return NULL;
+}
+
+/* swr-rest: the reflected watts for the SWR with the rest off.  is_w: what they are without this, returned whenever a
+ * condition fails, and never passed.  raw_w and rev_w: reflected before and after the coupling factor, no share off */
+static float rest_off(const meters_board_t *b, const meters_rest_t *r, float null_v, float rev_count, float raw_w, float rev_w,
+                      float fwd_w, float is_w)
+{
+    float rest_w, dbm;
+    if (r == NULL || !(rev_count >= r->lo_count) || !(raw_w < METERS_REV_FAULT_W))
+        return is_w;                /* under any rest: a dead detector; at the top: reflected power is seen */
+    if (!(fwd_w * raw_w >= METERS_REST_FWD_X * METERS_REV_FAULT_W * rev_w))
+        return is_w;                /* the factor is rev_w over raw_w; raw_w may be 0 */
+    power_from_adc(b, r->top_count, null_v, 0.0f, &rest_w, &dbm);
+    if (!(rest_w < METERS_REV_FAULT_W))
+        return is_w;                /* the null puts the rest itself at the top */
+    float w = raw_w > rest_w ? rev_w / raw_w * METERS_REV_FAULT_W * (raw_w - rest_w) / (METERS_REV_FAULT_W - rest_w) : 0.0f;
+    if (w > fwd_w * 0.1f)           /* the stock's share of forward, as without this */
+        w -= fwd_w * 0.1f;
+    else if (w > fwd_w * 0.05f)
+        w -= fwd_w * 0.05f;
+    return w < is_w ? w : is_w;     /* the share's steps can put it over */
+}
+
+/* swr-rest: an unkeyed result: is it a real rest?  Not in the last key-up's tail; one outside the row's range (power from outside,
+ * a detector stuck high or low) takes the last rest's word back */
+static void rest_track(meters_t *m, float fwd_avg, float rev_avg)
+{
+    const meters_rest_t *r = m->rest_row;
+    if (r == NULL || m->keyed)
+        return;
+    if (m->rest_tail < METERS_REST_TAIL) {
+        m->rest_tail++;
+        return;
+    }
+    if (!(fwd_avg >= r->lo_count && fwd_avg <= r->hi_count && rev_avg >= r->lo_count && rev_avg <= r->hi_count)) {
+        m->rest_run = 0;
+        m->rest_ok = false;
+    } else if (m->rest_run < METERS_REST_RUN && ++m->rest_run == METERS_REST_RUN)
+        m->rest_ok = true;
+}
+#endif
+
 bool meters_rev_seen(const meters_board_t *b, uint8_t sensor_null, float rev_count)
 {
     float w, dbm;
@@ -150,12 +203,18 @@ void meters_power_scaled(const meters_board_t *b, float fwd_avg, float rev_avg,
             p->swr = 1.0f;
     } else {
         if (p->fwd_w > p->rev_w) {
+#if PMR171_SWR_REST
+            const float rev_whole_w = p->rev_w;
+#endif
             /* the stock takes a share of forward off reflected (the bridge's directivity) */
             double r = p->rev_w - p->fwd_w * 0.1;
             if (r > 0)
                 p->rev_w = (float)r;
             else if ((r = p->rev_w - p->fwd_w * 0.05) > 0)
                 p->rev_w = (float)r;
+#if PMR171_SWR_REST
+            p->rev_w = rest_off(b, p->rest, null_v, rev_avg, rev_raw_w, rev_whole_w, p->fwd_w, p->rev_w);
+#endif
             float q = sqrtf(p->rev_w / p->fwd_w);
             p->swr = (1.0f + q) / (1.0f - q);
         } else {
@@ -319,6 +378,9 @@ void meters_init(meters_t *m, uint8_t model, uint8_t variant)
     *m = (meters_t){ .b = meters_board(model, variant), .pwr = { .swr = 1.0f }, .pwr_other = { .swr = 1.0f },
                      .trip_swr = 1.0f, .meter_scale = METERS_SCALE_DEFAULT };
     m->temp_tried = false;
+#if PMR171_SWR_REST
+    m->rest_row = meters_rest(model);
+#endif
     meters_curve_live(m->b);   /* meter-fit-4 */
 }
 
@@ -400,6 +462,9 @@ void meters_key(meters_t *m, bool keyed)
         m->keyed = keyed;
         meters_pwr_restart(m);
         m->vu_rev_n = m->vu_rev_at = 0;
+#if PMR171_SWR_REST
+        m->rest_tail = m->rest_run = 0;
+#endif
     }
 }
 
@@ -436,6 +501,10 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
              * stays lifted until a full result, and the result holds only reads after the failures */
             m->pwr_bad = true;
             meters_pwr_restart(m);
+#if PMR171_SWR_REST
+            m->rest_run = 0;        /* what the detectors rest at is not known now */
+            m->rest_ok = false;
+#endif
         }
         return false;
     }
@@ -472,10 +541,18 @@ bool meters_feed_pwr_trip(meters_t *m, uint16_t fwd_count, uint16_t rev_count,
         nb.fwd_curve_a = 0.0f;
         b = &nb;
     }
+#if PMR171_SWR_REST
+    if (!m->vu)
+        rest_track(m, fa, ra);
+    m->pwr.rest = m->pwr_other.rest = !m->vu && m->keyed && m->rest_ok ? m->rest_row : NULL;    /* HF alone */
+#endif
     meters_power_scaled(b, fa, ra, sensor_null, coupling, fwd_scale, m->meter_scale, &m->pwr);
     /* fm-10m: the FM loop takes 14.12 x F, never the scale's watts; pwr-watts-up-2: and, for power in watts, the
      * curve's watts at x1 (meter-fit without the user's meter scale), NaN where the row has no curve */
     meters_power_t ld;
+#if PMR171_SWR_REST
+    ld.rest = NULL;                 /* the loop takes forward alone */
+#endif
     if (m->meter_scale == METERS_SCALE_DEFAULT)
         ld = m->pwr;
     else

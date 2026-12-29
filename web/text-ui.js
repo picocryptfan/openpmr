@@ -109,35 +109,13 @@
     $('txt-mac').append(b);
   }
 
-  // --- the waterfall: 0 to 3000 Hz of audio, cut from the radio's spectrum frame around the dial ------------
+  // --- the waterfall: 0 to 3000 Hz of audio (fall.js) -----------------------------------------------------
   function marks() {
     const mk = $('txt-mk'), olivia = mode.pane === 'olivia';
     mk.hidden = !olivia;
     if (olivia) mk.style.left = (Math.max(0, Math.min(WF_HZ, +$('olivia-centre').value || 0)) * 100 / WF_HZ).toFixed(1) + '%';
   }
-  const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-  const rgb = h => { const n = parseInt((h || '#000000').replace('#', '').slice(0, 6), 16) || 0; return [n >> 16, (n >> 8) & 255, n & 255]; };
-  let colours = null;
-  function wfRow(f) {
-    const cv = $('txt-wf'), st = state || (session && session.state);
-    if (!st || !cv.clientWidth || !cv.clientHeight || !f.points || !f.points.length) return;   // hidden, or nothing to cut from
-    const ctx = cv.getContext('2d');
-    if (cv.width !== cv.clientWidth || cv.height !== cv.clientHeight) { cv.width = cv.clientWidth; cv.height = cv.clientHeight; colours = null; }
-    if (!colours) colours = [rgb(css('--paper')), rgb(css('--trace'))];
-    const w = cv.width, h = cv.height, n = f.points.length, lo = f.centre_hz - f.span_hz / 2, lsb = st.mode === 0;
-    const at = x => { const rf = st.rx_hz + (lsb ? -1 : 1) * x * WF_HZ / w, i = Math.floor((rf - lo) * n / f.span_hz); return i >= 0 && i < n ? f.points[i] : null; };
-    const vals = []; for (let x = 0; x < w; x++) vals.push(at(x));
-    const got = vals.filter(v => v !== null).sort((a, b) => a - b);
-    const base = got.length ? got[Math.floor(got.length / 4)] : 0, top = got.length ? Math.max(base + 1, got[got.length - 1]) : 1;
-    if (h > 1) ctx.drawImage(cv, 0, 0, w, h - 1, 0, 1, w, h - 1);
-    const img = ctx.createImageData(w, 1), [p, t] = colours;
-    vals.forEach((v, x) => {
-      const k = v === null ? 0 : Math.max(0, Math.min(1, (v - base) / (top - base)));
-      for (let c = 0; c < 3; c++) img.data[x * 4 + c] = Math.round(p[c] + (t[c] - p[c]) * k);
-      img.data[x * 4 + 3] = 255;
-    });
-    ctx.putImageData(img, 0, 0);
-  }
+  const wf = window.PmrFall ? window.PmrFall.audio('txt-wf') : null;
 
   for (const [id, ev] of [['dec-mode', 'change'], ['olivia-pair', 'change'], ['olivia-centre', 'change'], ['dec-clear', 'click']]) on(id, ev, () => drawState());
 
@@ -152,10 +130,10 @@
       s.on('state', st => { if (session === s) { state = st; drawLine(); } })
         .on('meters', m => { if (session === s) { meters = m; drawLine(); } })
         .on('ptt', f => { if (session === s) { keyed = !!f.on; drawLine(); } })
-        .on('spectrum', f => { if (session === s) wfRow(f); })
         .on('textstate', f => { queued[f.target] = f; later(); })
         .on('decode', later).on('packet', later).on('setting', later).on('access', later);
       if (F) F.readStation(s).then(st => { if (session === s && st && st.call && !$('txt-me').value) { $('txt-me').value = st.call; } });
+      if (wf) wf.connected(s, () => state);
       drawLine(); drawState();
       later();
     },

@@ -12,6 +12,7 @@
   const can = typeof AudioWorkletNode !== 'undefined' && window.isSecureContext;
   player.volume = Number.isFinite(saved) && localStorage.getItem('pmr-rx-volume') !== null ? saved : 70;
   $('rxa-vol').value = player.volume; $('rxa-vol-out').value = player.volume + ' %';
+  window.pmrHear = { playing: () => player.state !== 'off' };   // fall.js: who has the stream
   player.onstate = (state, note) => {
     $('rxa-play').textContent = state !== 'off' ? 'Stop' : 'Play';   // the name says it: no aria-pressed beside it
     $('rxa-note').textContent = note;
@@ -39,9 +40,10 @@
       session = s; $('rxa').hidden = false;
       const ok = can && s.has(O.Cap.AUDIO);
       $('rxa-play').disabled = !ok;
-      $('rxa-better-lab').hidden = !(ok && s.t && s.t.far);
+      $('rxa-better-lab').hidden = !(ok && s.t && s.t.far && !s.t.near);
       $('rxa-note').textContent = !can ? 'Browsers play sound only from a secure page: open this page over https, or use the OpenPMR app.'
-        : ok && s.t && s.t.far ? 'Plays what the radio at home hears, up to a second late. The radio\'s own volume stays as it is.'
+        : ok && s.t && s.t.far && !s.t.held ? 'Plays what the radio at home hears, up to a second late. The radio\'s own volume stays as it is.'
+        : ok && s.t && s.t.held ? 'Dashboard plays the radio\'s sound itself. Play here comes on top of that.'
         : ok ? 'Plays what the radio hears. The radio\'s own volume stays as it is.'
         : R.none(s);
     },

@@ -59,6 +59,7 @@ void  Pmr171Hell_TxHz(uint16_t *from_hz, uint16_t *to_hz);
 void  Pmr171Olivia_PttStop(void);
 void  Pmr171Hell_PttStop(void);
 void  Pmr171CwText_PttStop(void);
+void  Pmr171CwText_CatStop(void);    /* cat-cwtext: only CAT 0x08's text; by any program's TX off, not the operator's press */
 void  Pmr171Acall_PttStop(void);
 void  Pmr171Sstv_PttStop(void);
 #endif

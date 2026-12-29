@@ -21,10 +21,12 @@ import json
 import os
 import pathlib
 import queue
+import re
 import shutil
 import signal
 import socket
 import statistics
+import struct
 import subprocess
 import sys
 import tempfile
@@ -45,6 +47,7 @@ class Road:
 
     def __init__(self, to, delay=0.12):
         self.to, self.delay, self.stalled, self.pairs, self.came = to, delay, False, [], 0
+        self.lags = []                          # (time, seconds that a piece went on later than its delay): this test's own lateness
         self.s = socket.create_server(("127.0.0.1", 0))
         self.port = self.s.getsockname()[1]
         threading.Thread(target=self.go, daemon=True).start()
@@ -74,6 +77,7 @@ class Road:
                 time.sleep(max(0, at - time.monotonic()))
                 while self.stalled:
                     time.sleep(0.05)
+                self.lags.append((time.monotonic(), time.monotonic() - at))
                 try:
                     y.sendall(d) if d else y.shutdown(socket.SHUT_WR)
                 except OSError:
@@ -130,6 +134,7 @@ class Talk:
     def __init__(self, program, folder, settings, words=(), inside=()):
         self.p = subprocess.Popen([*inside, program, *words], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         self.got, self.n, self.cond = [], 0, threading.Condition()
+        self.clock = time.time() - time.monotonic()
         threading.Thread(target=self.read, daemon=True).start()
         self.hello = self.ask(type="hello", speaks=1, program="run.py", settings=settings, language="en", units=["km"], folder=folder)
 
@@ -567,6 +572,10 @@ class Ear:
             got = [(at, m) for at, m in c.got if at >= t0 and m["type"] == "sound"]
         self.n = [m["n"] for _, m in got]
         self.at = [at for at, _ in got]
+        # Where lateness came from: the line of this test, and the way from the connector's word (its `at` is its buffer's delay
+        # and 20 ms before it) to this program. A computer that is too busy for the test shows here, not in the connector
+        self.line = max((x for at, x in r.road.lags if t0 <= at <= self.t1), default=0.0) if r.road else 0.0
+        self.read = max((at + c.clock - m["at"] for at, m in got), default=0.0)
         self.pcm = [array.array("h", base64.b64decode(m["data"])) for _, m in got]
         self.good = all(m["rate"] == 12000 and len(p) == 240 for (_, m), p in zip(got, self.pcm))
         self.silent = max(0.0, 1 - len(got) * 0.02 / (self.t1 - t0))
@@ -587,7 +596,8 @@ class Ear:
 
     def __str__(self):
         late = f"{statistics.median(self.late) * 1000:.0f} ms late, {max(self.late) * 1000:.0f} at most" if self.late else "no beep heard"
-        return f"{late}, {self.missing} of {len(self.late) + self.missing} beeps missing, silent {self.silent:.1%} of the time"
+        return (f"{late}, {self.missing} of {len(self.late) + self.missing} beeps missing, silent {self.silent:.1%} of the time"
+                f" (the test's own line up to {self.line * 1000:.0f} ms late, read up to {self.read * 1000:.0f} ms after the time in it)")
 
 
 def listen(r, c, seconds, first=2.0):
@@ -822,6 +832,136 @@ def apart(a):
         held.kill()
 
 
+# A program on the radio's cable: it writes what its input says, in hex, a line each.
+WRITER = "import os,sys\nf=os.open(sys.argv[1],os.O_RDWR|os.O_NOCTTY)\nfor x in sys.stdin: os.write(f,bytes.fromhex(x))"
+
+
+def rules(a):
+    """The simulated radio ends a sending as the firmware does: the firmware's own numbers, and the port let go."""
+    with Row("the simulated radio's rules", a, home=False) as r:
+        top = HERE.parents[2] / "firmware"
+        for file, name, ours in (("oproto/oproto.h", "OPROTO_PTT_TIMEOUT_MS", sim_radio.LAPSE), ("rtsrule/rtsrule.h", "RTSRULE_IDLE_MS", sim_radio.SILENT)):
+            n = re.findall(rf"^#define {name}\s+(\d+)u", (top / file).read_text(), re.M)
+            r.ok(n == [str(round(ours * 1000))], f"{name} in the firmware is {n}, here {ours} s")
+
+        def program():
+            p = subprocess.Popen([sys.executable, "-c", WRITER, r.radio.port], stdin=subprocess.PIPE, text=True)
+
+            def put(kind, payload):
+                p.stdin.write(sim_radio.frame(kind, 1, payload).hex() + "\n")
+                p.stdin.flush()
+            put(sim_radio.HELLO, bytes([1, 6, 0, 4, 0]))
+            put(sim_radio.CONTROL, b"\1")
+            put(sim_radio.PTT, b"\1")
+            return p, put, r.ok(soon(lambda: r.radio.keyed and r.radio.control), "a program keys it")
+
+        p, put, _ = program()
+        t0 = r.radio.last_ptt
+        while r.radio.keyed and time.monotonic() < t0 + 3:
+            time.sleep(0.2)
+            put(sim_radio.PING, b"")
+        t, by = r.radio.offs[-1]
+        r.ok(by == "repeats" and 1 <= t - t0 < 1.1, f"no PTT on any more, though pings come: off by \"{by}\" after {t - t0:.2f} s")
+        while r.radio.open and time.monotonic() < t0 + 12:
+            time.sleep(0.01)
+        r.ok(5 <= time.monotonic() - r.radio.heard < 5.1, f"nothing comes: the session is over after {time.monotonic() - r.radio.heard:.2f} s")
+        p.kill()
+        for on, want, least, most in ((True, "port", 0, 0.1), (False, "repeats", 0.8, 1.1)):
+            r.radio.hang_up(on)
+            p, _, _ = program()
+            t0 = time.monotonic()
+            p.kill()
+            soon(lambda: not r.radio.keyed)
+            t, by = r.radio.offs[-1]
+            r.ok(by == want and least <= t - t0 < most, f"the program is killed, and DTR {'falls' if on else 'stays, as after Hamlib'}: off by \"{by}\" after {t - t0:.2f} s")
+        r.radio.hang_up(True)
+        soon(lambda: not r.radio.open, 6)       # DTR stayed, so the last session runs on for its 5 s
+        r.radio.order("ptt 1")
+        p, put, _ = program()
+        p.kill()
+        time.sleep(1.5)
+        r.ok(r.radio.keyed and not r.radio.open, "a hand on the radio's own key: it goes on when the program is gone")
+
+
+def everybody(pid):
+    """That program and all it started, the first one last."""
+    out = []
+    for f in pathlib.Path(f"/proc/{pid}/task").glob("*/children"):
+        for child in f.read_text().split():
+            out += everybody(int(child))
+    return [*out, pid]
+
+
+def over(r, how, t0, by, most):
+    """What ended the sending, and when."""
+    soon(lambda: not r.radio.keyed)
+    if not r.radio.offs:
+        return r.ok(False, f"{how}: " + ("it still sends" if r.radio.keyed else "nothing was sent, so nothing ended"))
+    t, was = r.radio.offs[-1]
+    r.ok(not r.radio.keyed and was == by and t - t0 < most, f"{how}: off by \"{was}\" after {t - t0:.2f} s")
+
+
+def ends(a):
+    """All the ways the connector can end while it sends, and what ends the sending. A logout is SIGTERM to every program at
+    once, and when memory runs out all of them are killed at once."""
+    with Row("how the connector ends while it sends, on the cable", a, home=False) as r:
+        for how, sig, by, most, code in (("its input ends", None, "asked", 0.5, 0), ("killed", signal.SIGKILL, "port", 0.2, -9),
+                                         ("logout", signal.SIGTERM, "asked", 0.5, 143), ("out of memory", signal.SIGKILL, "port", 0.2, -9),
+                                         ("killed, on a port that Hamlib had used before", signal.SIGKILL, "repeats", 1.1, -9)):
+            r.radio.offs.clear()
+            r.radio.hang_up("Hamlib" not in how)
+            c = r.talk()
+            c.radio()
+            got = c.ask(type="send", press=1, on=True) or {"type": "no answer"}
+            on, why = got["type"] == "done", got.get("why", got["type"])
+            for _ in range(3):
+                time.sleep(0.25)
+                c.say(type="send", press=1, on=True)
+            all_of_it = everybody(c.p.pid)
+            r.ok(on and r.radio.keyed and not r.radio.offs and len(all_of_it) == 1, f"it sends ({why}), and has started {len(all_of_it) - 1} other programs")
+            t0 = time.monotonic()
+            if sig is None:
+                c.p.stdin.close()
+            else:
+                for pid in all_of_it:
+                    os.kill(pid, sig)
+            over(r, how, t0, by, most)
+            try:
+                got = c.p.wait(4)
+            except subprocess.TimeoutExpired:
+                got = None
+            r.ok(got == code, f"it ended with {got} after {time.monotonic() - t0:.2f} s")
+        r.radio.hang_up(True)
+        c = r.talk()
+        r.ok(bool(c.radio()) and not c.state()["sending"], "started again, it finds the radio quiet")
+        t0 = time.monotonic()
+        c.p.send_signal(signal.SIGTERM)
+        r.ok(c.p.wait(4) == 143, f"SIGTERM with nothing sent: it ends after {time.monotonic() - t0:.2f} s")
+
+
+def home_ends(a):
+    """The same for the home app without its window, on the radio's cable, keyed by its own page."""
+    for how, sig, by, most in (("the page is gone, the app isn't", "loose", "asked", 1.4), ("the window closes", "quit", "asked", 0.5), ("killed", signal.SIGKILL, "port", 0.2),
+                               ("logout", signal.SIGTERM, "port", 0.2), ("out of memory", signal.SIGKILL, "port", 0.2)):
+        with Row(f"how the home app ends while its page sends: {how}", a) as r:
+            # The app and the radio both end a key-up 1 s after its last repeat, and either may be first. Here the radio waits
+            # longer, so that it is the app that does it; the radio's own second is in "rules"
+            r.radio.lapse = 3.0 if sig == "loose" else sim_radio.LAPSE
+            r.home.do("page")
+            r.home.do("hold")
+            time.sleep(1.3)
+            all_of_it = everybody(r.home.p.pid)
+            r.ok(r.radio.keyed and not r.radio.offs and len(all_of_it) == 1, f"it sends, and has started {len(all_of_it) - 1} other programs")
+            t0 = time.monotonic()
+            if isinstance(sig, str):
+                r.home.p.stdin.write(sig + "\n")
+                r.home.p.stdin.flush()
+            else:
+                for pid in all_of_it:
+                    os.kill(pid, sig)
+            over(r, how, t0, by, most)
+
+
 def checker(a):
     if not a.check:
         return print("check.py: not run (no --check)")
@@ -833,6 +973,7 @@ def checker(a):
             about = json.loads((HERE.parent / "connector.json").read_text())
             about["run"] = [str(pathlib.Path(a.connector).resolve())]
             (f / "connector.json").write_text(json.dumps(about))
+            shutil.copytree(HERE.parents[2] / "web", f / "page", ignore=shutil.ignore_patterns("test"))     # as pack.sh does
             keep = {}
             if home:
                 keep = {"road": HOME, "address": f"127.0.0.1:{r.road.port}", "code": r.home.do("code")}
@@ -848,7 +989,305 @@ def checker(a):
             r.ok(p.returncode == 0, f"answer {p.returncode}: {(p.stdout.splitlines() or [p.stderr[-300:]])[-1]}")
 
 
-CASES = [line_works, line_breaks, limits, line_ends, home_closes, codes, cable, sound, lossy, apart, checker]
+def first_press(a):
+    """A press that comes as soon as the connector names the radio, on a radio that takes 60 ms over each frame."""
+    with Row("the first press, at once", a, home=False) as r:
+        r.radio.pace = 0.06
+        c = r.talk()
+        c.radio()
+        got = c.ask(type="send", press=1, on=True) or {"type": "no answer"}
+        r.ok(got["type"] == "done" and bool(r.sent(sim_radio.PTT)), f"it sends ({got.get('why', got['type'])})")
+        c.say(type="send", press=1, on=False)
+        r.ok(soon(lambda: r.radio.offs and not r.radio.keyed), "and stops")
+        c.end()
+        r.radio.mute.add(sim_radio.CONTROL)
+        r.radio.log.clear()
+        c = r.talk()
+        c.radio()
+        got = c.ask(type="send", press=1, on=True) or {"type": "no answer"}
+        r.ok("has not said yet" in got.get("why", "") and not any(p[0] for p in r.sent(sim_radio.PTT)), f"no answer about control: {got.get('why', got['type'])}")
+
+
+def by_itself(a):
+    """The radio ends a sending by itself: its timer, its protection, its own second, or a hand on it. It then takes no PTT on
+    before a PTT off. That off must go out with the next press alone, never while a hand sends."""
+    def ptts():
+        return b"".join(r.sent(sim_radio.PTT))
+
+    def press(n):
+        r.radio.log.clear()
+        return c.ask(type="send", press=n, on=True) or {"type": "no answer"}
+
+    with Row("the radio ends a sending by itself, and the next press sends", a, home=False) as r:
+        r.radio.lapse = 0.7                     # so that the radio's second is over before the connector's
+        c = r.talk()
+        c.radio()
+        ended = False
+        for n, (how, by) in enumerate((("trip", "radio"), ("trip", "radio"), ("trip state", "radio"), ("", "repeats"), ("", "repeats"), ("let go", "asked"), ("let go", "asked")), 1):
+            got = press(n)
+            r.ok(got["type"] == "done" and r.radio.keyed and ptts() == (b"\0\1" if ended else b"\1"),
+                 f"press {n} sends ({got.get('why', got['type'])}), {'a PTT off before it' if ended else 'and no PTT off before it'}: {ptts().hex()}")
+            ended = how != "let go"
+            r.radio.log.clear()
+            if ended:
+                if how:
+                    r.radio.order(how)
+                soon(lambda: not r.radio.keyed)
+                time.sleep(0.3)                 # the finger is still down: nothing goes out for that
+                c.say(type="send", press=n, on=False)
+                time.sleep(0.1)
+                r.ok(b"\0" not in ptts(), "no PTT off goes out by itself")
+            else:
+                c.say(type="send", press=n, on=False)
+            r.ok(soon(lambda: not r.radio.keyed and c.state()["sending"] is False) and bool(r.radio.offs) and r.radio.offs[-1][1] == by, f"it ends by \"{by}\", and the connector says so")
+            time.sleep(0.2)
+    with Row("a hand on the radio takes over from the link", a, home=False) as r:
+        c = r.talk()
+        c.radio()
+        r.ok(press(1)["type"] == "done" and r.radio.keyed, "press 1 sends")
+        r.radio.order("ptt 1")
+        for _ in range(3):                      # the finger's repeats go on
+            time.sleep(0.2)
+            c.say(type="send", press=1, on=True)
+        c.say(type="send", press=1, on=False)
+        r.ok(soon(lambda: c.state().get("by") == "the radio itself") and c.state()["sending"], "the state says that the radio itself sends")
+        no = press(2)
+        c.say(type="send", press=2, on=False)
+        time.sleep(1.2)
+        r.ok(no["type"] == "refused" and r.radio.keyed and not ptts() and r.radio.offs[-1][1] == "hand" and len(r.radio.offs) == 1, f"the hand sends on: no PTT reached the radio ({no.get('why')})")
+        r.radio.order("ptt 0")
+        soon(lambda: c.state()["sending"] is False)
+        no = press(3)
+        r.ok(no["type"] == "refused" and "control" in no["why"] and not r.radio.keyed and not ptts(), f"after it control is asked for again: {no.get('why')}")
+        time.sleep(0.2)
+        yes = press(4)
+        r.ok(yes["type"] == "done" and r.radio.keyed and ptts() == b"\0\1", f"and the next press sends ({yes.get('why', yes['type'])})")
+        t0 = time.monotonic()
+        yes = c.ask(type="stop") or {"type": "no answer"}
+        r.ok(yes["type"] == "done" and soon(lambda: not r.radio.keyed, 0.5), f"Stop ends it, after {time.monotonic() - t0:.2f} s")
+        r.radio.order("take")
+        time.sleep(0.2)
+        no = press(5)
+        time.sleep(0.2)
+        r.ok(no["type"] == "refused" and "control" in no["why"] and not ptts(), f"control taken back with nothing sent: {no.get('why')}")
+        yes = press(6)
+        r.ok(yes["type"] == "done" and r.radio.keyed and ptts() == b"\0\1", f"and the next press sends ({yes.get('why', yes['type'])})")
+
+
+class Page:
+    """Our own page as Dashboard holds it: window.radioPage at one end, the connector's `page` messages at the other."""
+
+    def __init__(self, c):
+        self.c, self.seq, self.since, self.asleep = c, 0, time.monotonic(), False
+        threading.Thread(target=self.tell, daemon=True).start()
+
+    def tell(self):
+        """As link.js does: how much it has got since the last {"up"}. Not while it is `asleep`."""
+        told = 0
+        while self.c.p.poll() is None:
+            time.sleep(0.05)
+            n = 0
+            with self.c.cond:
+                for _, m in reversed(self.c.got):
+                    if m["type"] == "page" and isinstance(m["data"], dict) and m["data"].get("up"):
+                        break
+                    if m["type"] == "page" and isinstance(m["data"], str):
+                        n += len(m["data"])
+            if n != told and not self.asleep:
+                told = n
+                self.c.say(type="page", data={"got": n})
+
+    def frames(self, since=None):
+        """(time, kind, number, payload) of every frame that came, in order. A message holds whole frames only."""
+        out = []
+        with self.c.cond:
+            got = [(t, m["data"]) for t, m in self.c.got if m["type"] == "page" and t >= (self.since if since is None else since)]
+        for t, d in got:
+            if not isinstance(d, str):
+                continue
+            b = base64.b64decode(d, validate=True)
+            while b:
+                n = int.from_bytes(b[2:4], "little")
+                if b[:2] != b"\xc3\x5a" or len(b) < n + 8 or sim_radio.crc(b[2:6 + n]) != int.from_bytes(b[6 + n:8 + n], "little"):
+                    raise RuntimeError("a page message that isn't whole frames")
+                out.append((t, b[4], b[5], b[6:6 + n]))
+                b = b[8 + n:]
+        return out
+
+    def words(self, since=None):
+        with self.c.cond:
+            return [m["data"] for t, m in self.c.got if m["type"] == "page" and isinstance(m["data"], dict) and t >= (self.since if since is None else since)]
+
+    def send(self, kind, payload=b""):
+        self.seq = (self.seq + 1) & 0xFF
+        self.c.say(type="page", data=base64.b64encode(sim_radio.frame(kind, self.seq, payload)).decode(), press=0, down=False)
+        return self.seq
+
+    def ask(self, kind, payload=b"", seconds=5):
+        """The answer: (kind, payload), or None."""
+        t0 = time.monotonic()
+        seq = self.send(kind, payload)
+        got = []
+        soon(lambda: got.extend(f for f in self.frames(t0) if f[2] == seq and f[1] not in STREAMS) or got, seconds)
+        return (got[0][1], got[0][3]) if got else None
+
+    def open(self, seconds=8):
+        """As link.js does it: {"open"} until the connector says that there is a radio, then HELLO."""
+        t0 = time.monotonic()
+
+        def up():
+            self.c.say(type="page", data={"open": True, "shown": True})
+            return soon(lambda: any(w.get("up") for w in self.words(t0)), 0.5)
+        if not soon(up, seconds):
+            return None
+        a = self.ask(sim_radio.HELLO, bytes([1, 6, 0, 4, 1]) + b"p")
+        return a[1] if a and a[0] == sim_radio.ACK else None
+
+    def want(self, *streams):
+        return all((self.ask(sim_radio.SUBSCRIBE, struct.pack("<BBH", *s)) or (0,))[0] == sim_radio.SUBSCRIBED for s in streams)
+
+
+S, R = struct, sim_radio
+STREAMS = {R.AUDIO, R.IQ, R.SPECTRUM, R.METERS, R.TEXT}     # these carry the radio's own numbers
+# What the page asks for on its Radio page: state, meters, spectrum and text; the sound; and the I/Q
+VIEW, SOUND, FINE = [(1, 10, 0), (2, 5, 0), (3, 20, 512), (4, 1, 0)], (5, 1, 0), (7, 1, 0)
+
+
+def tunes(r, p, hz, mode):
+    a = p.ask(R.STATE_SET, S.pack("<BIB", 5, hz, mode))
+    r.ok(a and a[0] == R.STATE and S.unpack_from("<I", a[1])[0] == hz and a[1][8] == mode and (r.radio.hz, r.radio.mode) == (hz, mode), f"it tunes the radio to {hz} Hz and sets the mode" + ("" if a and a[0] == R.STATE else f": {a and (a[0], a[1][:8])}"))
+
+
+def rates(p, seconds=4.0):
+    """Frames and bytes a second by kind, and the bytes a second of the lines as Dashboard reads them."""
+    t0 = time.monotonic()
+    time.sleep(seconds)
+    n, size = {}, {}
+    for t, kind, _, b in p.frames(t0):
+        if t >= t0 + seconds:
+            break
+        n[kind], size[kind] = n.get(kind, 0) + 1, size.get(kind, 0) + len(b) + 8
+    with p.c.cond:
+        lines = sum(len(json.dumps(m)) for t, m in p.c.got if t0 <= t < t0 + seconds and m["type"] == "page")
+    return {k: v / seconds for k, v in n.items()}, {k: v / seconds for k, v in size.items()}, lines / seconds
+
+
+def page(a):
+    """Our own page: the same on both roads, with Dashboard's own streams beside it."""
+    for home in (False, True):
+        where = "over the line" if home else "on the cable"
+        with Row(f"our own page, {where}", a, home=home) as r:
+            r.radio.caps, r.radio.caps2 = R.CAPS | 1 << 13, 1 << 9
+            c = r.paired() if home else r.talk()
+            c.radio()
+            p = Page(c)
+            ack = p.open()
+            r.ok(bool(ack), "it connects by itself")
+            caps, caps2 = S.unpack_from("<I", ack, 6)[0], S.unpack_from("<I", ack, 12 + ack[11])[0]
+            r.ok(not caps & (1 << 2 | 1 << 5 | 1 << 14 | 1 << 18 | 1 << 23) and caps & 1 << 13 and bool(caps2 >> 9 & 1) != home and caps2 & ~(1 << 9) == 0, "it is offered nothing that sends, and the I/Q on the cable alone")
+            r.ok(p.want(*VIEW, SOUND, *([] if home else [FINE])), "the streams are taken")
+            tunes(r, p, 7_076_000, 0)
+            time.sleep(1.5)
+            row = r.radio.row
+            n, size, line = rates(p)
+            row = (r.radio.row - row) / 4       # against what the radio sent: on a busy computer it is late itself
+            r.ok(row > 1 and n.get(R.SPECTRUM, 0) > 0.8 * row - 1 and 45 < n.get(R.AUDIO, 0) < 55 and n.get(R.METERS, 0) > 3 and (home or n.get(R.IQ, 0) > 200),
+                 "spectrum, sound" + ("" if home else ", I/Q") + " and meters come: " + ", ".join(f"0x{k:02X} {v:.0f}/s {size[k]:.0f} B/s" for k, v in sorted(n.items())) + f"; as lines {line:.0f} B/s")
+            c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 256, "per_second": 4}, "sound"])
+            t0 = time.monotonic()
+            time.sleep(2)
+            r.ok(all(c.wait(lambda m, k=k: m["type"] == k, 3, t0) for k in ("meter", "spectrum", "sound")), "Dashboard's own page has its streams beside it")
+            c.ask(type="want", list=[])
+            row = r.radio.row
+            n, _, _ = rates(p, 2.0)
+            row = (r.radio.row - row) / 2
+            r.ok(row > 1 and n.get(R.SPECTRUM, 0) > 0.8 * row - 1 and n.get(R.AUDIO, 0) > 45, "and stopping those takes none from ours")
+            t0 = time.monotonic()
+            r.radio.order("decode CQ TEST AA00")
+            r.ok(soon(lambda: any(k == R.FT8_LIST and b.endswith(b"CQ TEST AA00") for _, k, _, b in p.frames(t0)), 3), "a decoded FT8 line comes")
+            p.asleep = True                     # a page that falls behind: its web view takes the messages and does nothing
+            t0 = time.monotonic()
+            soon(lambda: False, 6 if home else 3)
+            n, _, line = rates(p, 1.5)
+            a_ = p.ask(R.STATE_GET)
+            r.ok((home or not n.get(R.IQ)) and (home or n.get(R.AUDIO, 0) > 40) and a_ and a_[0] == R.STATE, f"a page that falls behind: {line:.0f} B/s of it are left, sound {n.get(R.AUDIO, 0):.0f}/s, pictures {n.get(R.IQ, 0) + n.get(R.SPECTRUM, 0):.0f}/s, and it is still answered")
+            p.asleep = False
+            r.ok(soon(lambda t0=time.monotonic(): any(k == R.SPECTRUM for _, k, _, _ in p.frames(t0)), 3), "awake again: the pictures are back")
+            for word in ({"shown": False}, None):
+                c.say(type="page", data=word) if word else c.say(type="page", shown=False)
+                time.sleep(0.7)
+                n, _, line = rates(p, 1.5)
+                r.ok(not set(n) & {R.SPECTRUM, R.AUDIO, R.METERS, R.IQ, R.TEXT} and not any(v[0] for k, v in r.radio.streams.items() if k != 1), f"not shown ({'the page' if word else 'Dashboard'} says so): no stream runs, {line:.0f} B/s")
+                c.say(type="page", data={"shown": True}) if word else c.say(type="page", shown=True)
+                r.ok(soon(lambda t0=time.monotonic(): any(k == R.SPECTRUM for _, k, _, _ in p.frames(t0)), 3), "shown again: they are back")
+            c.p.kill()
+            c.p.wait()
+            c = r.talk()
+            c.radio()
+            p = Page(c)
+            p.send(R.PING, bytes(4))
+            r.ok(soon(lambda: any(w.get("up") is False for w in p.words()), 2), "a new connector says at the page's next frame that it is new")
+            r.ok(bool(p.open()) and p.want(*VIEW), "and the page is back")
+            tunes(r, p, 14_074_000, 1)
+            if home:
+                t0 = time.monotonic()
+                r.road.cut()
+                r.ok(soon(lambda: any(w.get("up") is False and w["why"] for w in p.words(t0)), 12), "the line broke: the page hears why: " + (p.words(t0) or [{}])[0].get("why", ""))
+                r.ok(bool(p.open(40)) and p.want(*VIEW), f"and is back {time.monotonic() - t0:.0f} s after the cut")
+                tunes(r, p, 7_074_000, 1)
+                r.home.do("listen")
+                a_ = p.ask(R.STATE_SET, S.pack("<BI", 1, 7_075_000))
+                r.ok(a_ and a_[0] == R.ERROR and a_[1][0] == 15 and a_[1][3] == 3, f"a device that may only listen is told so: {a_}")
+            else:
+                t0 = time.monotonic()
+                r.radio.order("pull")
+                r.ok(soon(lambda: any(w.get("up") is False and w["why"] == CABLE_GONE for w in p.words(t0)), 6), "the cable is pulled: the page hears it")
+
+
+def page_rules(a):
+    """Nothing the page sends can start a sending or an update: every kind of frame, with every first byte that means
+    something, and what the radio then heard. It is asked at the radio, so a hole anywhere on the way shows."""
+    may = {R.HELLO, R.PING, R.CONTROL, R.STATE_GET, R.STATE_SET, R.SUBSCRIBE, R.SET_GET, R.SET_VALUE, R.BYE, R.PONG, 0x60, 0x63, 0x65}
+    for words, home in (((), False), (("--listen-only",), False), ((), True)):
+        with Row("what our page may not send, " + ("over the line" if home else "on the cable" + " ".join(("",) + words)), a, home=home) as r:
+            r.radio.caps2 = 1 << 9
+            c = r.paired() if home else r.talk(words=words)
+            c.radio()
+            p = Page(c)
+            r.ok(bool(p.open()), "it is connected")
+            tunes(r, p, 7_075_000, 1)
+            if not home:
+                r.ok(p.want(FINE) and soon(lambda: any(k == R.IQ for _, k, _, _ in p.frames())), "the I/Q comes on the cable")
+                p.want((7, 0, 0))
+            time.sleep(0.3)
+            mark = len(r.radio.log)
+            for kind in range(256):
+                if kind == R.BYE:
+                    continue
+                for body in (b"", b"\1", b"\2", b"\1\0", bytes([1, 1]) + b"CQ", bytes([4, 1]), bytes([1] * 6), bytes([1] * 12)):
+                    p.send(kind, body)
+            for item in (4127, 16928, 16932, 16890, 16793, 16553, 16874, 17057, 16822, 17201):     # hub.rs: STARTS_TX, HOLDS_TX, LETS_IN
+                p.send(R.SET_VALUE, S.pack("<Hi", item, 1))
+                p.send(0x85, S.pack("<Hb", item, 1))
+            p.send(R.STATE_SET, S.pack("<BI", 2, 7_100_000))            # the transmit frequency, the watts
+            p.send(R.STATE_SET, S.pack("<BH", 16, 50))
+            p.send(R.STATE_GET)
+            r.ok(soon(lambda: any(k == R.STATE and q == p.seq for _, k, q, _ in p.frames()), 60), "it is still answered after all of them")
+            time.sleep(0.5)
+            log = list(r.radio.log)[mark:]
+            bad = [(k, b[:6]) for _, k, b in log if k not in may or (k == R.STATE_SET and (len(b) < 2 or b[0] & 0x32)) or (k == R.SET_VALUE and b[:2] not in (S.pack("<H", 4154), S.pack("<H", 16688)))]
+            bad = [x for x in bad if not (x[0] == R.PTT and x[1] == b"\0")]
+            r.ok(not bad and not r.radio.keyed and not r.radio.offs, f"none reached the radio but the list for paired devices ({len(log)} frames came, not allowed: {sorted({k for k, _ in bad})})")
+            if not home and not words:
+                yes = c.ask(type="send", press=1, on=True)
+                r.ok(yes["type"] == "done" and r.radio.keyed, "Dashboard's own Hold to talk still sends")
+                a_ = p.ask(R.STATE_SET, S.pack("<BI", 1, 7_080_000))
+                r.ok(a_ and a_[0] == R.ERROR and a_[1][0] == 7, "while it sends the page changes nothing")
+                p.send(R.PTT, b"\0")
+                r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
+
+
+CASES = [page, page_rules, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")

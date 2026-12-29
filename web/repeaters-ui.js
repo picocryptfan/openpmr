@@ -9,6 +9,14 @@
   let reps = null, fileName = '', fix = null;
   const ch = () => window.pmrChannels;
   const say = t => { if (ch()) ch().say(t); };
+  // "Within", in the unit of the program that holds the page. A number you typed stays the same distance when the unit
+  // changes; the 50 it starts with stays 50.
+  const L = window.PmrLists, within = $('ch-rep-km');
+  let typed = null;   // in km
+  within.addEventListener('input', () => { const v = within.value.trim(); typed = v === '' ? 0 : L.toKm(Number(v)); });
+  const withinKm = () => (typed === null ? L.toKm(Number(within.value)) : typed) || 0;
+  function drawUnit() { $('ch-rep-unit').textContent = L.unit(); if (typed) within.value = String(+L.fromKm(typed).toFixed(1)); }
+  L.onUnits(drawUnit); drawUnit();
 
   $('ch-rep-file').addEventListener('change', async () => {
     const file = $('ch-rep-file').files[0];
@@ -37,7 +45,7 @@
     const info = c.info();
     let p;
     try {
-      p = R.plan(reps, c.work(), { lat: num('ch-rep-lat'), lon: num('ch-rep-lon'), km: num('ch-rep-km') || 0, bands, nameMax: info ? info.name_len : 16 });
+      p = R.plan(reps, c.work(), { lat: num('ch-rep-lat'), lon: num('ch-rep-lon'), km: withinKm(), bands, nameMax: info ? info.name_len : 16 });
     } catch (e) { say(e.message); return; }
     const left = [p.far && p.far + ' too far', p.band && p.band + ' on other bands', p.off && p.off + ' off the air',
       p.full && p.full + ' with no free slot left', p.skipped.length && p.skipped.length + ' skipped (listed)'].filter(Boolean);
@@ -45,7 +53,7 @@
     if (!p.add.length) { say(text + ' Nothing to write.'); return; }
     const lines = p.add.map(x => 'Channel ' + x.chan.index + ': ' + (x.chan.name || '-') + ', ' + M.mhz(x.chan.rx_hz) + ' MHz, TX ' + M.mhz(x.chan.tx_hz)
       + ', ' + O.CHAN_MODES[x.chan.mode] + (x.chan.tx_tone ? ', tone ' + (x.chan.tx_tone / 10).toFixed(1) : '') + (x.chan.tx_dcs ? ', DCS ' + (x.chan.tx_dcs & 0x1FF).toString(8).padStart(3, '0') : '')
-      + (Number.isFinite(x.km) ? ', ' + x.km.toFixed(0) + ' km' : ''))
+      + (Number.isFinite(x.km) ? ', ' + window.PmrLists.far(Math.round(x.km)) : ''))
       .concat(p.skipped.map(s => 'Skipped ' + (s.rep.call || 'line ' + s.rep.line) + ': ' + s.why));
     c.showPlan((text + ' ' + window.OprotoChan.notKept(p.add, info)).trim() + ' Writing puts them in these free channels:', lines, async () => {
       const w = c.work();

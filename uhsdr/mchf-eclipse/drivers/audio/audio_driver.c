@@ -52,6 +52,7 @@ void Pmr171TextRx_Rtty(float32_t * const src, int16_t blockSize);
 void Pmr171TextRx_Psk(float32_t * const src, int16_t blockSize);
 void Pmr171TextRx_End(void);
 void Pmr171Oproto_RxAudioTap(const float *x, unsigned n);   // app-rx-audio (pmr171_oproto_glue.h)
+void Pmr171Oproto_IqTap(const float *i, const float *q, unsigned n);   // fall-hd (the same)
 void Pmr171Keyer_RxAudio(const float *a, uint16_t n, int muted, float gain);   // pmr171_keyer_glue.c
 int Pmr171Keyer_SpkAudio(float *a, uint16_t n, float gain);                   // pmr171_keyer_glue.c
 #endif
@@ -2486,7 +2487,9 @@ static void AudioDriver_RxProcessor(IqSample_t * const srcCodec, AudioSample_t *
 
         // Spectrum display sample collect for magnify == 0
         AudioDriver_SpectrumNoZoomProcessSamples(&adb.iq_buf, blockSize);
-
+#if defined(PMR171_BOARD) && defined(PMR171_CAT) && !defined(PMR171_NO_RX_AUDIO)
+        Pmr171Oproto_IqTap(adb.iq_buf.i_buffer, adb.iq_buf.q_buffer, blockSize);   // fall-hd: the app's own spectrum
+#endif
 
         if(iq_freq_mode)            // is receive frequency conversion to be done?
         {

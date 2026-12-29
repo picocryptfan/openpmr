@@ -49,6 +49,7 @@ The radio's screen, larger, with its keys around it.
 - The status line has Mode, VFO, Filter, NR, NB, PA and the battery. Mode, VFO, Filter and PA open a small popup; NR and NB open the DSP section.
 - Tune the frequency digit by digit: pick a digit, then use the wheel, a drag or the arrow keys. Typing a number opens the frequency box (7.074 is MHz, 7074 is kHz). A/B, A=B, Split, RIT and XIT are there too.
 - The S-meter shows S units and dBm, and forward power and SWR while keyed. A click or tap on the spectrum tunes. <!-- TX -->
+- The spectrum and waterfall: drag sideways to tune. Two fingers, the mouse wheel or the + and - keys zoom, from 48 kHz wide down to 3; 0 goes back to how it started. Tuning needs control, zooming doesn't. Over the USB cable the picture is fine enough to show a voice's separate harmonics. Over Bluetooth, with older firmware, on a device linked to a radio at home and while the radio transmits it is coarser. When a few thousandths of a second are lost on the way, the app fills them from what came before and after. <!-- TX -->
 - Receive: Volume, RF gain, Squelch and Preamp (B holds RF gain to 48), then DSP and Scan. Changing anything needs control.
 - Listen plays the radio's receive audio on your computer.
 - Tune and Stop in the tuner section do what holding TUNE on the radio does, so Tune transmits unless a stored match fits. <!-- TX -->
@@ -57,7 +58,7 @@ The radio's screen, larger, with its keys around it.
 
 The keys are drawn around the screen (under 40 rem it is its own view, Operate › Front panel). A key drawn dashed has no command on the link yet and says why. The number keys, MODE, BAND, RF, BW, AF, PA, MENU, the arrows and the knob act. Keys that open something only the radio's screen shows do so there. The app sends a short press only for keys 1 to 4 and PA, so A-CALL and TX lock aren't reachable from them. PTT here is the same as Hold to transmit. Turn the knob by dragging its ring or cap, with the wheel or with the arrow keys. <!-- TX -->
 
-<!-- source: web/README.md, web/face.js -->
+<!-- source: web/README.md, web/face.js, web/zoom.js, web/iq.js -->
 
 ## Menu and pages
 

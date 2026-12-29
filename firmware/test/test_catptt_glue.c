@@ -3,7 +3,8 @@
  * host suspends it), on both CAT paths, ours and the FT-817 driver's, and one carried by
  * Bluetooth ends on the module's DISCONNECT. cat-unkey: a USB key-up ends when DTR falls after
  * the bytes that asked for it (the program closed the port), not when DTR is low all along. glue_set_ptt, ft817_service, Pmr171Cat_BtGone,
- * cat_link_gone, cat_usb_service, pmr_ring_put, Pmr171Cat_UsbLines, cat_fall_take and cat_dtr_gone are taken from pmr171_cat_glue.c by the Makefile, as
+ * cat_link_gone, cat_usb_service, pmr_ring_put, Pmr171Cat_UsbLines, cat_fall_take, cat_dtr_gone and
+ * glue_cw_text (cat-cwtext: CW text by CAT 0x08) are taken from pmr171_cat_glue.c by the Makefile, as
  * written, with stubs for what they call. */
 #include <stdbool.h>
 #include <stddef.h>
@@ -12,6 +13,8 @@
 #include <string.h>
 #include "cat_dispatch.h"
 #include "txrefuse.h"
+#include "cwtext.h"
+#include "oproto.h"
 
 static int fails;
 #define CHECK(c) do { if (!(c)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #c); fails++; } } while (0)
@@ -23,6 +26,7 @@ static CatInterfaceState CatDriver_GetInterfaceState(void) { return link_state; 
 /* the glue's state, as in pmr171_cat_glue.c */
 #define PMR171_RX_SIZE 512u
 #define PMR171_USB_PKT 64u
+#define PMR171_FT817_ROOM 511u
 #define PMR171_FRAME_IDLE_MS 500u
 static uint32_t rx_first_ms;
 static void CDC_Rx_Poll(void) {}            /* the port's waits: test_usbrx_glue */
@@ -48,7 +52,8 @@ static volatile bool usb_dtr;
 static volatile bool usb_new;
 static volatile uint32_t rx_new_head, rx_new_in, usb_fall_ms;
 static uint32_t rx_at[PMR171_RX_SIZE], rx_chunk_ms, pass_was_ms;
-static int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed) { (void)port; (void)at_ms; (void)fell; (void)keyed; return 0; }
+static int late;
+static int Pmr171Cat_PttLate(uint8_t port, uint32_t at_ms, int fell, int keyed) { (void)port; (void)at_ms; (void)fell; (void)keyed; return late; }
 static uint32_t cat_ptt_at;
 /* cat-tx-idle: the glue's idle state, the clock and the refusal note */
 static volatile uint32_t usb_cat_n;
@@ -68,7 +73,8 @@ static void Pmr171Ptt_LinkPress(void) { presses++; }
 static bool RadioManagement_IsTxDisabled(void) { return tx_disabled; }
 static bool RadioManagement_Request_TxOnCat(void) { tx_on++; return true; }
 __attribute__((unused)) static void RadioManagement_Request_TxOff(void) { tx_off++; }
-static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; }   /* the glue's: it locks VOX too */
+static int text_on;                         /* cat-cwtext: CAT's text is in the sender */
+static void RadioManagement_Request_TxOffCmd(void) { tx_off++; tx_off_cmd++; text_on = 0; }   /* the glue's: it locks VOX too */
 static void RadioManagement_TailLinkGone(uint8_t by) { (void)by; }   /* test_pttend */
 /* the driver's buffer, each byte with its link, as pmr171_ft817.c keeps them; its loop
  * takes whole 5-byte commands, and a PTT-on (08) keys with the link of its last byte */
@@ -186,11 +192,43 @@ static void Ft817Cat_HandleProtocol(void)
     }
 }
 
+/* cat-cwtext: the sender and what the glue asks before it hands a text over */
+#define PMR171_CWT_CAT (-2)
+static int on_air, sending_now, ptt_taken, dah_down, dit_down, other_text, scanning;
+static int Pmr171ChanUi_Scanning(void) { return scanning; }
+static int sent_n, sent_len, send_no, notes;
+static uint8_t sent_text[256];
+static txr_reason_t noted;
+static txp_result_t policy;
+static int Pmr171PttStop_OnAir(void) { return on_air; }
+static int Pmr171PttStop_Sending(void) { return sending_now; }
+static int Pmr171PttStop_Taken(void) { return ptt_taken; }
+static int Board_PttDahLinePressed(void) { return dah_down; }
+static int Board_DitLinePressed(void) { return dit_down; }
+static int Pmr171CwText_Cat(void) { return text_on; }
+static int Pmr171CwText_Busy(void) { return text_on || other_text; }
+static int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *text, uint16_t len)
+{
+    if (port != PMR171_CWT_CAT || target != 1 || flags != OPROTO_TS_NOW)
+        return OPE_BAD_VALUE;
+    if (send_no)
+        return send_no;
+    memcpy(sent_text, text, len);
+    sent_len = len;
+    sent_n++;
+    text_on = 1;
+    return 0;
+}
+static uint32_t Pmr171UiKeys_KeyUpHz(void) { return 7030000u; }
+static txp_result_t Pmr171TxPolicy_Check(uint32_t hz, uint8_t mode) { (void)hz; (void)mode; return policy; }
+static void Pmr171TxRefuse_Note(txr_reason_t r) { notes++; noted = r; }
+static void glue_cw_text(const uint8_t *text, uint8_t n);
+
 static int rx_calls, parser_inits;
 static void glue_set_ptt(bool tx);
 bool cat_off_feed(uint8_t *n, uint8_t b) { (void)n; (void)b; return false; }   /* test_usbrx_glue */
 void cat_parser_init(cat_parser_t *p) { (void)p; parser_inits++; }
-/* firmware/cat's parser, modelled: a byte EE is a whole PTT-on frame */
+/* firmware/cat's parser, modelled: a byte EE is a whole PTT-on frame, DD a whole 0x08 with the text CQ */
 void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t len)
 {
     rx_calls++;
@@ -198,12 +236,18 @@ void cat_rx(struct cat_ctx *c, enum cat_iface iface, const uint8_t *data, size_t
         if (data[k] == 0xEE) {
             c->active = iface;
             glue_set_ptt(true);
+        } else if (data[k] == 0xDD) {
+            c->active = iface;
+            glue_cw_text((const uint8_t *)"CQ", 2);
         }
 }
 static void pmr_frame_poll(bool grew) { (void)grew; }
 
 static void cat_link_gone(enum cat_iface i);
 static void cat_dtr_gone(bool ft817);
+bool Ft817Cat_KeyedNext(uint8_t port);
+#undef CatDriver_CatPttActive
+bool CatDriver_CatPttActive(void) { return cat_ptt_active || Ft817Cat_CatPttActive(); }
 #include CATPTT
 /* fix-328-4: the protection glue's unkey (Pmr171TxProtect_Unkey), cut out by the Makefile, as a
  * trip (the TX timer's too) runs it; the radio's own switch to RX counted */
@@ -251,6 +295,13 @@ static void reset(void)
     tx_on = tx_off = presses = 0;
     cat_fell = ft817_fell = false;
     usb_dtr = false;
+    usb_fall_ms = 0;
+    cw_fell[0] = cw_fell[1] = false;
+    on_air = sending_now = ptt_taken = dah_down = dit_down = other_text = scanning = late = 0;
+    text_on = sent_n = sent_len = send_no = notes = 0;
+    policy = TXP_OK;
+    noted = TXR_NONE;
+    ts.ptt_req = false;
     rts_keyed = false;
     ts.dmod_mode = 0;
     now_ms = idle_ms = 0;
@@ -296,8 +347,210 @@ static void ee_put(enum cat_iface i)
         (void)ft817_put(i, ee_wr[k], now_ms);
 }
 
+/* cat-cwtext: one pass of the main loop */
+static void pass(void)
+{
+    cat_usb_service();
+    ft817_service();
+}
+
+/* a text by CAT 0x08: what is sent, and each guard alone keeps it from going */
+static void cw_text(void)
+{
+    static const struct { const char *text; int sent; } t[] = {
+        { "CQ", 1 }, { "cq de test k", 1 }, { "!\"$'(),-./:;=?@_", 1 }, { " CQ", 1 }, { "CQ ", 1 },
+        { " ", 0 }, { "   ", 0 }, { "CQ|", 0 }, { "C\x80Q", 0 }, { "CQ\xFF", 0 }, { "<AR>", 0 }, { "{CALL}", 0 }, { "CQ\n", 0 }, { "~", 0 },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        reset();
+        ts.dmod_mode = DEMOD_CW;
+        ctx.active = CAT_IF_USB;
+        const size_t n = strlen(t[i].text);
+        glue_cw_text((const uint8_t *)t[i].text, (uint8_t)n);
+        if (sent_n != t[i].sent) printf("text %zu\n", i);
+        CHECK(sent_n == t[i].sent && (!sent_n || ((size_t)sent_len == n && memcmp(sent_text, t[i].text, n) == 0)));
+    }
+    int *const guard[] = { &on_air, &sending_now, &ptt_taken, &dah_down, &dit_down, &other_text, &scanning, &late };
+    for (size_t i = 0; i < sizeof guard / sizeof guard[0]; i++) {
+        reset();
+        ts.dmod_mode = DEMOD_CW;
+        *guard[i] = 1;
+        usb_bytes("\xDD", 1);
+        pass();
+        if (sent_n) printf("guard %zu\n", i);
+        CHECK(sent_n == 0 && notes == 0);
+        *guard[i] = 0;                      /* and it isn't kept for later */
+        pass();
+        CHECK(sent_n == 0);
+    }
+    reset();                                /* TX asked for */
+    ts.dmod_mode = DEMOD_CW;
+    ts.ptt_req = true;
+    usb_bytes("\xDD", 1);
+    pass();
+    CHECK(sent_n == 0);
+    reset();                                /* CAT's own PTT */
+    ts.dmod_mode = DEMOD_CW;
+    usb_bytes("\xEE\xDD", 2);
+    pass();
+    CHECK(sent_n == 0 && cat_ptt_active);
+    reset();                                /* out of CW */
+    usb_bytes("\xDD", 1);
+    pass();
+    CHECK(sent_n == 0);
+    reset();                                /* a second one while the first sends */
+    ts.dmod_mode = DEMOD_CW;
+    usb_bytes("\xDD\xDD", 2);
+    pass();
+    CHECK(sent_n == 1 && text_on);
+    /* the TX policy's no is said; Crypt says its own; a full sender is silent */
+    static const struct { int no; txp_result_t p; int notes; txr_reason_t why; } r[] = {
+        { OPE_TX_REFUSED, TXP_REFUSED_TX_LOCK, 1, TXR_TX_LOCK }, { OPE_TX_REFUSED, TXP_OK, 0, TXR_NONE }, { OPE_BUSY, TXP_OK, 0, TXR_NONE },
+    };
+    for (size_t i = 0; i < sizeof r / sizeof r[0]; i++) {
+        reset();
+        ts.dmod_mode = DEMOD_CW;
+        send_no = r[i].no;
+        policy = r[i].p;
+        usb_bytes("\xDD", 1);
+        pass();
+        CHECK(!text_on && notes == r[i].notes && noted == r[i].why);
+        send_no = 0;
+        pass();
+        CHECK(sent_n == 0);
+    }
+
+    /* its ends: DTR falling, at once and in CW; the cable; Bluetooth's end; a PTT off. Never one that came on another link */
+    for (int link = 0; link < 3; link++) {
+        static const enum cat_iface on[] = { CAT_IF_USB, CAT_IF_BT, CAT_IF_RS232 };
+        for (int end = 0; end < 4; end++) {
+            reset();
+            ts.dmod_mode = DEMOD_CW;
+            Pmr171Cat_UsbLines(3);
+            if (link == 0) {
+                usb_bytes("\xDD", 1);
+                pass();
+            } else {
+                cat_rx(&ctx, on[link], (const uint8_t *)"\xDD", 1);
+            }
+            pass();
+            CHECK(sent_n == 1 && text_on && tx_off == 0);
+            CHECK(Pmr171Cat_KeyedOn(0, 0) == (link == 0) && Pmr171Cat_KeyedOn(1, 0) == (link == 1));
+            if (end == 0) Pmr171Cat_UsbLines(0);
+            if (end == 1) link_state = CAT_DISCONNECTED;
+            if (end == 2) Pmr171Cat_BtGone();
+            if (end == 3) glue_set_ptt(false);
+            pass();
+            const int ends = end == 3 || (link == 0 && end < 2) || (link == 1 && end == 2);
+            if (text_on == ends) printf("link %d end %d\n", link, end);
+            CHECK(text_on == !ends && tx_off == ends);
+            CHECK(Pmr171Cat_KeyedOn(0, 0) == (link == 0 && !ends));
+        }
+    }
+    /* DTR low all along: no fall, it goes on. A fall before the frame's bytes: another program's, it goes on */
+    reset();
+    ts.dmod_mode = DEMOD_CW;
+    Pmr171Cat_UsbLines(3);
+    Pmr171Cat_UsbLines(0);
+    usb_bytes("\xDD", 1);
+    now_ms = 100;
+    rx_at[(rx_head + PMR171_RX_SIZE - 1) % PMR171_RX_SIZE] = now_ms;
+    pass();
+    pass();
+    CHECK(sent_n == 1 && text_on && tx_off == 0);
+    /* a fall behind the frame before it is read: not begun, and said */
+    reset();
+    ts.dmod_mode = DEMOD_CW;
+    Pmr171Cat_UsbLines(3);
+    usb_bytes("\xDD", 1);
+    Pmr171Cat_UsbLines(0);
+    pass();
+    CHECK(sent_n == 0 && notes == 1 && noted == TXR_PTT_LATE);
+    /* the same where the open protocol's queue handed the frame over after the fall's note was retired */
+    reset();
+    ts.dmod_mode = DEMOD_CW;
+    now_ms = 500;
+    usb_bytes("\xDD", 1);                   /* came at 0 */
+    usb_fall_ms = 400;
+    pass();
+    CHECK(sent_n == 0 && noted == TXR_PTT_LATE);
+    now_ms = 0;
+    ts.dmod_mode = 0;
+}
+
+/* cat-cwtext: a CW key-up by CAT's PTT, and the program killed: DTR falls and stays low, no byte comes */
+static void cw_shut(void)
+{
+    for (int ft = 0; ft < 2; ft++)
+        for (int kind = 0; kind < 7; kind++) {
+            reset();
+            ts.dmod_mode = DEMOD_CW;
+            now_ms = 1000;
+            if (kind == 1)                  /* DTR low before the key-up: a program that runs so */
+                Pmr171Cat_UsbLines(3), Pmr171Cat_UsbLines(0);
+            else
+                Pmr171Cat_UsbLines(3);
+            if (ft) ft817_key(CAT_IF_USB);
+            else usb_bytes("\xEE", 1);
+            pass();
+            CHECK(cat_keyed());
+            now_ms = 2000;
+            if (kind != 1 && kind != 5)
+                Pmr171Cat_UsbLines(0);
+            pass();
+            CHECK(cat_keyed() && tx_off == 0);   /* a fall is a key's */
+            for (now_ms = 2010; now_ms < 2000 + PMR171_CAT_IDLE_CW_MS; now_ms += 10) {
+                if (kind == 2 && now_ms == 5000) Pmr171Cat_UsbLines(3);                  /* keys on */
+                if (kind == 3 && now_ms == 5000) Pmr171Cat_UsbLines(3), Pmr171Cat_UsbLines(0);   /* one element */
+                if (kind == 4 && now_ms == 5000) usb_cat_n++;                            /* a poll */
+                pass();
+                CHECK(cat_keyed() && tx_off == 0);
+            }
+            if (kind == 6) usb_cat_n++;     /* a poll in the very pass that would end it */
+            pass();
+            const bool ends = kind == 0;
+            if (cat_keyed() == ends) printf("ft %d kind %d\n", ft, kind);
+            CHECK(cat_keyed() == !ends && tx_off == ends);
+            now_ms = 5000 + PMR171_CAT_IDLE_CW_MS;
+            pass();
+            CHECK(cat_keyed() == (kind == 1 || kind == 2 || kind == 5 || kind == 6));
+        }
+    /* the time itself: fldigi with RigCAT holds its PTT through a pause in the typing, DTR low, asking nothing. 14 s keeps it */
+    reset();
+    ts.dmod_mode = DEMOD_CW;
+    now_ms = 1000;
+    Pmr171Cat_UsbLines(3);
+    usb_bytes("\xEE", 1);
+    pass();
+    now_ms = 2000;
+    Pmr171Cat_UsbLines(0);
+    for (; now_ms <= 16000; now_ms += 10) pass();
+    CHECK(cat_keyed() && tx_off == 0);
+    now_ms = 17010;
+    pass();
+    CHECK(!cat_keyed() && tx_off == 1);
+    /* keyed afresh behind the fall, DTR still low: the new one stays */
+    reset();
+    ts.dmod_mode = DEMOD_CW;
+    now_ms = 1000;
+    Pmr171Cat_UsbLines(3);
+    usb_bytes("\xEE", 1);
+    pass();
+    Pmr171Cat_UsbLines(0);
+    pass();
+    usb_bytes("\xEE", 1);
+    pass();
+    now_ms = 20000;
+    pass();
+    CHECK(cat_ptt_active && tx_off == 0);
+    now_ms = 0;
+    ts.dmod_mode = 0;
+}
+
 int main(void)
 {
+    cw_text();
+    cw_shut();
     /* 1. our CAT keys on USB, the cable goes: released as a CAT unkey */
     reset();
     cat_key(CAT_IF_USB);

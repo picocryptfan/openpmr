@@ -3716,7 +3716,7 @@ void RadioManagement_ToggleVfoAB()
     uint16_t new_dmod_mode = vfo[vfo_new].band[ts.band->band_mode].decod_mode;
 #ifdef PMR171_BOARD
     // sideband-auto-2 (review-239, finding 2): FT8, SSTV and the like on their own side at VFO B's dial, not VFO B's SSB side
-    new_dmod_mode = Pmr171ModeKey_BandDemod(new_dmod_mode, vfo[vfo_new].band[ts.band->band_mode].dial_value);
+    new_dmod_mode = Pmr171ModeKey_SwapDemod(new_dmod_mode, vfo[vfo_new].band[ts.band->band_mode].dial_value);
 #endif
     df.tune_new = vfo[vfo_new].band[ts.band->band_mode].dial_value;
 

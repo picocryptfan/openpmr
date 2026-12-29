@@ -24,6 +24,13 @@
 #define METERS_ADC1_FAIL_RUN 4u    /* meter-reads: failed battery or NTC pairs of the last 8: both unknown */
 #define METERS_DBM_NONE     (-99.0f)
 
+/* swr-rest: 1 takes the reflected detector's rest off the HF SWR (docs/reports/swr-rest.md). 0 in every build until the
+ * bench row there has passed */
+#ifndef PMR171_SWR_REST
+#define PMR171_SWR_REST 0
+#endif
+_Static_assert(PMR171_SWR_REST == 0 || PMR171_SWR_REST == 1, "PMR171_SWR_REST: 0 or 1");
+
 /* ADC inputs, as the stock reads them on the PMR-171 */
 typedef struct {
     uint8_t battery_adc, battery_ch;   /* ADC1 3: PA6 */
@@ -113,6 +120,24 @@ uint32_t meters_battery_10mv(const meters_board_t *b, uint32_t avg_count, uint16
  * reading is at either end of the scale or the result is outside the row's range. */
 bool meters_temp_c(const meters_board_t *b, float avg_count, int16_t *deg_c);
 
+#if PMR171_SWR_REST
+/* swr-rest: with no reflected power the detector still reads its rest, about 0.05 W on the stock's curve, which makes SWR 1.3
+ * to 2.6 of a good load.  The rest at top_count comes off the reflected watts, fading out to nothing at METERS_REV_FAULT_W,
+ * where reflected power is seen: from there up the reading is the one without this.  A fixed amount, never the count read
+ * before the key-up, so a rest read wrong can't take more off.  By model; a model with no row gets no correction. */
+typedef struct {
+    uint8_t model;
+    float   lo_count, hi_count;   /* a rest is believed from lo to hi */
+    float   top_count;            /* the highest rest recorded: this much comes off */
+} meters_rest_t;
+#define METERS_REST_FWD_X  12.0f  /* only with forward at least this many times METERS_REV_FAULT_W x the coupling factor: under it a
+                                   * real SWR well over 1.5 could read 1.0, so the reading stays as it was.  Under 5 or so, an SWR
+                                   * the trip takes (2 and up) could be lowered: test_swr_rest */
+#define METERS_REST_TAIL   10u    /* results after an unkey that say nothing of the rest, about 0.5 s */
+#define METERS_REST_RUN    10u    /* believable results in a row that make a rest, about 0.5 s more */
+const meters_rest_t *meters_rest(uint8_t model);   /* NULL: no row */
+#endif
+
 typedef struct {
     float fwd_w, rev_w;        /* watts */
     float fwd_dbm, rev_dbm;
@@ -122,6 +147,9 @@ typedef struct {
     float fwd_count, rev_count; /* meter-users: the average ADC counts the reading came from, before any floor */
     bool swr_none;             /* vu-join: above 60 MHz, this result says nothing of the SWR yet: swr is 1.0, not shown, not kept in the key-up's record */
     bool swr_fault;            /* fix-67-1: swr came from the no-forward fault rule; never kept between 0.05 and 0.08 W */
+#if PMR171_SWR_REST
+    const meters_rest_t *rest; /* swr-rest: going in, the row whose rest comes off reflected; NULL: none does */
+#endif
 } meters_power_t;
 
 /* watts-screen: the shown watts, at scale x1, where forward reaches x1_w of the stock's own watts, the figure the
@@ -269,6 +297,11 @@ typedef struct {
     uint8_t adc1_hist;             /* meter-reads: the last 8 battery and NTC pairs, bit set: failed */
     bool pwr_bad, adc1_bad;        /* meter-reads: failing, until a full result (power) or average (ADC1) */
     bool trip_swr_live;            /* vu-uncal: trip_swr came from a forward at or over METERS_SWR_FWD_MIN_W */
+#if PMR171_SWR_REST
+    const meters_rest_t *rest_row; /* swr-rest: the model's row; NULL: none */
+    uint8_t rest_tail, rest_run;   /* results since the unkey, up to METERS_REST_TAIL; then believable ones in a row */
+    bool rest_ok;                  /* the last rest read was a real one: a key-up's results may be corrected */
+#endif
 } meters_t;
 
 void meters_init(meters_t *m, uint8_t model, uint8_t variant);

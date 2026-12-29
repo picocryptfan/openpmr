@@ -133,6 +133,8 @@ Keep VOX off and the beacons off unless you mean to transmit. The APRS beacon tu
 
 If a program keys the radio by CAT over USB and then crashes or goes quiet, the TX timer ends the transmission. With the timer off, the radio stops 120 seconds after the program's last byte, once it has sent one 10 seconds or more into the key-up, and says "TX off: no CAT poll for 120 s". Pulling the USB cable also ends a CAT key-up. Leave PTT by RTS off unless you need it: some programs raise that line as soon as they open the port. <!-- TX -->
 
+In CW, a program can also send text with the stock CAT command that sets the keyer speed (0x08), with the text behind the speed. The radio sends it once, at that speed. PTT off, pulling the cable or closing the port stops it. The radio gives the program the same answer whether it sends the text or not, and most refusals show nothing on the screen: not in CW, a character with no Morse code, a scan running, or something already transmitting. <!-- TX -->
+
 The radio's own digital sends (FT8, FT4, JS8, WSPR, Olivia, SSTV, Hellschreiber) go out whatever "TX audio from" says, and your microphone stays out of them. If a program keys the radio while one is on the air, the rest of that transmission is silent unless "TX audio from" is USB audio. <!-- TX -->
 
 ### Sound from a computer

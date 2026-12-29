@@ -910,6 +910,7 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 
 /* ---- joining ---- */
 _Static_assert(JS8_JOINS == JS8_MAX_DECODES, "a place for every frame of a slot");
+_Static_assert(4 * JS8_JOIN_SHARE < JS8_JOINS, "full: one of the four speeds has more than its share");
 void js8_join_init(struct js8_join *j) { memset(j, 0, sizeof *j); }
 
 static void cat(char *d, const char *s) { size_t L = strlen(d); snprintf(d + L, JS8_TEXT_LEN - L, "%s", s); }
@@ -1037,16 +1038,19 @@ int js8_join_add(struct js8_join *j, const struct js8_frame *f, const struct js8
     const bool more = k >= 0;                   /* of a message under way */
     for (int i = 0; i < JS8_JOINS && k < 0; i++) if (!j->b[i].used && !j->b[i].kept) k = i;
     if (k < 0 && !(first && last)) {            /* full, and a message of one frame needs no place */
-        /* one that only waits to be taken makes room, else the one silent for longest, one to us only when all are; a
-         * frame without a name takes no name's */
+        /* one that only waits to be taken makes room, else, of the speeds with more than their share, the one silent for
+         * longest, one to us only when all of those are; text without a name, as a false decode gives too, takes no name's */
+        const bool named = first && f->kind < JS8_K_DATA;
+        int held[JS8_NSUB] = { 0 };
         for (int i = 0; i < JS8_JOINS && first; i++) {
             if (!j->b[i].kept) continue;
             j->b[i].kept = false;
             *m = j->b[i].m;
             return 3;
         }
+        for (int i = 0; i < JS8_JOINS; i++) held[j->b[i].m.sub] += j->b[i].used;
         for (int i = 0; i < JS8_JOINS; i++) {
-            if (!first && j->b[i].m.from[0]) continue;
+            if (!j->b[i].used || held[j->b[i].m.sub] <= JS8_JOIN_SHARE || (!named && j->b[i].m.from[0])) continue;
             const bool us = j->me[0] && !strcmp(j->b[i].m.to, j->me), best = k >= 0 && j->me[0] && !strcmp(j->b[k].m.to, j->me);
             if (k < 0 || (us != best ? best : last_ms(j, i) < last_ms(j, k))) k = i;
         }

@@ -108,6 +108,7 @@ fn home_end() {
     r.switch(slot.clone(), &dir, bind, true).unwrap();
     say(&bind.port().to_string());
     let store = r.store(&dir).unwrap();
+    let held = Arc::new(AtomicBool::new(false));
     let each = |f: &dyn Fn(&str) -> Result<(), String>| {
         let l = lock(&store).list(); // let go before f, which takes it
         l.iter().for_each(|p| f(&p.key_hash).unwrap());
@@ -141,6 +142,18 @@ fn home_end() {
             "page" => {
                 road.hub.from_client(page, &frame(t::CONTROL, 9, &[1]));
             }
+            // the page's key, held down: it repeats PTT on, as web/ does. "loose": the page is gone without a word
+            "hold" => {
+                held.store(true, Ordering::Relaxed);
+                let (hub, held) = (road.hub.clone(), held.clone());
+                std::thread::spawn(move || {
+                    while held.load(Ordering::Relaxed) {
+                        hub.from_client(page, &frame(t::PTT, 10, &[1]));
+                        std::thread::sleep(Duration::from_millis(250));
+                    }
+                });
+            }
+            "loose" => held.store(false, Ordering::Relaxed),
             "quit" => break,
             _ => {}
         }

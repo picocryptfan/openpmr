@@ -178,7 +178,7 @@ static void level(struct cat_ctx *c, uint8_t cmd, int32_t v)
 
 /* Stock 0x080945e0: the handler a frame runs, by CMD and data[0]; CMD_NONE
  * for no reply.  Commands 1, 2, 5, 7, 8 are remapped before the LEN test.
- * Handler 2 has no code (echo); handler 7 is 0x08's level setter. */
+ * Handler 2 has no code (echo); handler 7 is 0x08's speed and text. */
 static uint8_t remap(const cat_frame_t *fr)
 {
     const uint8_t d0 = fr->data_len ? fr->data[0] : 0xFF;
@@ -192,7 +192,7 @@ static uint8_t remap(const cat_frame_t *fr)
     }
 }
 
-/* bt-cat-ask: by handler, as remap returns it (0 key, 1 unkey, 7 is 0x08's keyer speed) */
+/* bt-cat-ask: by handler, as remap returns it (0 key, 1 unkey, 7 is 0x08's keyer speed and CW text) */
 #define K_SET(a)  [a] = CAT_K_SET
 #define K_READ(a) [a] = CAT_K_READ
 #define K_ECHO(a) [a] = CAT_K_ECHO
@@ -293,6 +293,8 @@ static void handle(struct cat_ctx *c, const cat_frame_t *fr)
         return;                                /* on a state we don't keep  */
     case 0x07:                                 /* 0x08: clamp 5..48, echo   */
         level(c, CAT_KEY_SPEED, clampi(d[0], 5, 48));
+        if (dl > 1 && dl - 1u <= CAT_CW_TEXT_MAX && o->cw_text)
+            o->cw_text(d + 1, (uint8_t)(dl - 1u));   /* cat-cwtext: the rest is CW text, once a frame; the stock takes a step a frame */
         echo(c, fr);
         return;
 

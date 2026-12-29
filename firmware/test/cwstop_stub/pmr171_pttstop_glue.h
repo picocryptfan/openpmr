@@ -38,6 +38,7 @@ _Bool Pmr171Sstv_Sending(void);
 /* The stop itself, in the interrupt. FT8, FT4, JS8 and APRS read Pmr171PttStop_Taken in their own tick instead. */
 void  Pmr171Olivia_PttStop(void);
 void  Pmr171CwText_PttStop(void);
+void  Pmr171CwText_CatStop(void);
 void  Pmr171Acall_PttStop(void);
 void  Pmr171Sstv_PttStop(void);
 #endif

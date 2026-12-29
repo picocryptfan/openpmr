@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   let powerSteps = false; // power-steps: the radio's STATE carries a step (1.6)
-  const O = window.Oproto, { Session, SerialTransport, NativeTransport, dropsLine, dropsNews, cryptLine, hopLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
+  const O = window.Oproto, { Session, SerialTransport, NativeTransport, PageTransport, dropsLine, dropsNews, secureLine } = window.OprotoLink, { DemoTransport } = window.OprotoDemo;
   const $ = id => document.getElementById(id);
   const ui = {};
   for (const id of ['connect', 'demo', 'disconnect', 'cat-stop', 'theme', 'no-serial', 'no-secure', 'access', 'access-text', 'ask',
@@ -19,7 +19,7 @@
   // app-mode-demo-2: Try the demo starts holding control, as no real radio is there to protect; the demo radio accepts
   // that first ask at once, later asks wait on its screen. false: the demo starts listen-only, as a real radio does.
   const DEMO_STARTS_WITH_CONTROL = true;
-  let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null, colours = null;
+  let session = null, demo = null, state = null, spectrum = null, busy = false, wanted = null, ticker = null;
 
   const say = text => { ui.status.textContent = text; };
   const control = () => session && session.connected && session.access === O.Access.CONTROL;
@@ -29,7 +29,11 @@
   // --- browser support -------------------------------------------------------------------------------
   const native = NativeTransport.supported(); // in the OpenPMR app: its own serial bridge, no browser needed
   const R = window.PmrRelink; // the radio found again after it changes program (relink.js)
-  if (!native && !SerialTransport.supported()) {
+  // Inside Dashboard its connector has the radio (link.js, PageTransport): the page connects by itself, and again whenever
+  // the radio, the line or the connector was gone. It can't send from there yet.
+  const inDash = PageTransport.supported(), LATER = 'Transmit from here comes later.';
+  if (inDash) document.documentElement.classList.add('in-dash');
+  if (!inDash && !native && !SerialTransport.supported()) {
     ui['no-serial'].hidden = false;
     ui.connect.disabled = true;
     if (!window.isSecureContext) ui['no-secure'].hidden = false;
@@ -120,15 +124,15 @@
   }
 
   // --- theme --------------------------------------------------------------------------------------------
-  const themes = ['auto', 'light', 'dark'];
-  function setTheme(t) {
-    if (t === 'auto') delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-    ui.theme.textContent = 'Theme: ' + t;
-    try { localStorage.setItem('theme', t); } catch (e) { /* storage off */ }
-    colours = null;
+  const wears = window.PmrLook && window.PmrLook.page;
+  if (wears) {
+    const pick = $('look-theme'), colour = $('look-colour'), held = $('look-held');
+    for (const [id, name] of window.PmrLook.COLOURS) { const o = document.createElement('option'); o.value = id; o.textContent = name; colour.appendChild(o); }
+    pick.onchange = () => wears.setTheme(pick.value); colour.onchange = () => wears.setColour(colour.value);
+    ui.theme.onclick = () => wears.next();
+    $('dash-look').onclick = () => wears.flip();
+    wears.told(() => { ui.theme.textContent = 'Theme: ' + wears.theme(); pick.value = wears.theme(); colour.value = wears.colour(); pick.disabled = wears.held(); held.hidden = !wears.held(); ui.theme.disabled = $('dash-look').disabled = wears.held(); });
   }
-  ui.theme.onclick = () => setTheme(themes[(themes.indexOf(ui.theme.textContent.slice(7)) + 1) % 3]);
-  try { setTheme(localStorage.getItem('theme') || 'auto'); } catch (e) { setTheme('auto'); }
 
   // --- connecting ---------------------------------------------------------------------------------------
   function browserName() {
@@ -153,6 +157,11 @@
         transport = new DemoTransport();
         demo = transport.radio;
         demo.onAsk = name => { ui['operator-text'].textContent = 'Allow ' + name + ' on USB to control and transmit?'; showOperator(); };
+      } else if (inDash) {
+        transport = new PageTransport();
+        transport.onWait = transport.onSay = say;
+        lastPort = transport.port;
+        demo = null;
       } else if (native) {
         transport = port ? new NativeTransport(port) : await NativeTransport.pick(choosePort, null, window.pmrHome ? await window.pmrHome.names() : []);
         lastPort = transport.port;
@@ -172,10 +181,10 @@
     if (rxKey) rxKey.clear();
     const faults = new Set(); // each failing handler is reported once a session
     startTicker(); // the keep-alive: the radio closes a session that sends nothing for 5 s
-    session.on('state', s => { state = s; showState(); })
+    session.on('state', s => { const was = state; state = s; retuned(was); showState(); })
       .on('meters', showMeters)
       .on('txstate', f => { showTxState(f); txHub.keyed(); })
-      .on('spectrum', f => { spectrum = f; drawSpectrum(f); addWaterfallRow(f); if (window.pmrMarks) window.pmrMarks.frame(f); })
+      .on('spectrum', f => { spectrum = f; drawSpectrum(f); })
       .on('access', showAccess)
       .on('setting', f => { if (f.item === O.MODE_ROW) rowSaid(f); powerByIs(f); rxShow(f); })
       .on('ptt', showPtt)
@@ -246,7 +255,7 @@
     }
   }
   async function subscribeSpectrum() {
-    const n = Math.max(O.POINTS_MIN, Math.min(O.SRC_POINTS, Math.round(ui.spectrum.clientWidth)));
+    const n = O.SRC_POINTS;   // all the radio has: the drawing fits them to the canvas (asked for by its width, a page still hidden got 32)
     const sub = await session.subscribe(O.Stream.SPECTRUM, 20, n);
     if (sub.rate === 0) say('The radio sends no spectrum on this link.');
   }
@@ -258,9 +267,9 @@
     const news = dropsNews(grew);
     if (news) say(news);
   }
-  // CRYPT_STATE and HOP_STATE: one small line under the status while the radio sends either.
+  // CRYPT_STATE and HOP_STATE: one small line under the status while either is on.
   function showSecure() {
-    const line = session ? [cryptLine(session.crypt), hopLine(session.hop)].filter(Boolean).join('. ') : '';
+    const line = session ? secureLine(session.crypt, session.hop) : '';
     ui.secure.textContent = line;
     ui.secure.hidden = !line;
   }
@@ -296,7 +305,7 @@
   let quietWhy = ''; // the last quiet reconnect's failure, for the caller that gives up
   let quietOver = false; // it said that there is no point in trying again (a radio at home)
   window.pmrApp = { reconnect, session: () => session, why: () => quietWhy, connectTo: port => take(() => { R.free(); return connect(false, port); }),
-    far: () => !!(session && session.t.far) };
+    far: () => !!(session && session.t.far), inDash: () => inDash };
   function closed(why) {
     txHub.lost();   // a stop sent and not confirmed: the ends the close brings don't confirm it
     for (const id of ['ptt', 'tune']) txHub.report(id, false);
@@ -322,6 +331,7 @@
     cwStop();
     session = null; demo = null; modeRow = null; rowAt = -1; wanted = null;   // a dropped link drops its pending setting too, so it isn't sent to the next session
     enableControls();
+    if (inDash) { say((farWhy || 'The radio is gone.') + ' This page connects by itself when it is back.'); setTimeout(inDashOn, 300); return; }
     if (!hush) say(why && why.startsWith('home: ') ? why.slice(6) : why !== 'lost' ? 'Disconnected.' : R.dropText(lastPort, again, farWhy));
     if (again && (!auto || auto.stopped)) {   // a restart or a pulled cable: back on its own, nothing keyed
       const me = auto = { stopped: false };
@@ -335,6 +345,15 @@
         });
     }
     ui.disconnect.hidden = !(auto && !auto.stopped);   // while it waits, Disconnect stops the tries
+  }
+  // Inside Dashboard: one try at a time, for as long as the page is there. A try waits until there is a radio.
+  let trying = false;
+  async function inDashOn() {
+    if (trying || session) return;
+    trying = true;
+    await connect(false);
+    trying = false;
+    if (!session || !session.connected) setTimeout(inDashOn, 1000);
   }
   // the buttons first end a running automatic try and close what it opened (R.userTakes); Connect by hand is also
   // the only way back to a port after a stock write (R.free)
@@ -370,6 +389,13 @@
     window.pmrHome.count(null);
     ui['access-text'].textContent = session.refusal(f.about_type, f).message;
   }
+  // look-build-3: with control and nothing wrong, the note on control takes no room: "You have control" in the strip on
+  // top opens it, with its keys. Any other access shows the note by itself, as before.
+  // S.dock (strip.js) marks the page held.
+  function openNote(on) { document.body.classList.toggle('ctl-open', on); $('dash-ctl').setAttribute('aria-expanded', String(on)); }
+  $('dash-ctl').onclick = () => openNote(!document.body.classList.contains('ctl-open'));
+  // Inside another program there is no strip on top: the key that opens the note is in the bar below
+  if (window.PmrLook && window.PmrLook.page) window.PmrLook.page.told(() => { const foot = document.querySelector('.dash-foot'), k = $('dash-ctl'); if (window.PmrLook.page.held() && foot && k.parentNode !== foot) foot.append(k); });
   function showAccess({ access, reason, wait }) {
     ui.access.hidden = access === O.Access.CONTROL;
     ui.ask.hidden = access !== O.Access.LISTEN;
@@ -379,7 +405,7 @@
     if (access === O.Access.WAITING) ui['access-text'].textContent = demo
       ? 'Waiting for the radio to accept. Answer on the demo radio’s screen below.'
       : 'Waiting for the radio to accept. Answer the prompt on the radio’s own screen.';
-    if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
+    if (access === O.Access.CONTROL) { ui['ptt-why'].textContent = inDash ? LATER : 'You have control.'; ui.giveback.hidden = false; ui.access.hidden = false; ui['access-text'].textContent = 'You have control of the radio.'; }
     if (access !== O.Access.CONTROL) { releasePtt(); cwStop(); }
     if (session && session.t.far) window.pmrHome.count({ access, reason, wait });
     showOperator();
@@ -410,7 +436,7 @@
     for (const el of [ui.freq, ui.mode, ui.sideband, ui.filter, ui.power, ui.up, ui.down]) el.disabled = !on;
     if (session && session.t.far) ui.power.disabled = true;   // the power is set at home
     if (ui.sideband.options.length < 2) ui.sideband.disabled = true;   // AM and FM: no sideband to pick
-    S.dock(document.body, on);   // app-strip: the notices folded while control is held
+    S.dock(document.body, on); if (!on) openNote(false);   // app-strip: the notices folded while control is held
     S.refresh(document);   // nav-strip: the phone's Mode, Filter and Power buttons show what the controls hold
     ui.ptt.disabled = !(on && session.has(O.Cap.PTT)) && !txHub.sending();   // the one stop needs no control
     for (const k in rxEl) if (rxEl[k].input) rxEl[k].input.disabled = !(on && session.has(O.Cap.SETTINGS));   // ctl-rx
@@ -626,87 +652,96 @@
 
   // --- spectrum and waterfall ----------------------------------------------------------------------------
   const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  function fit(canvas) {
-    const r = window.devicePixelRatio || 1, w = Math.round(canvas.clientWidth * r), h = Math.round(canvas.clientHeight * r);
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; return true; }
-    return false;
+  // Waterfall colours: from near black through the dial-lamp amber to a pale filament white, by day too.
+  const LAMP = [[0, '#120f0c'], [0.35, '#46220a'], [0.65, '#d6801e'], [0.85, '#f8c468'], [1, '#fff6e2']];
+  let tape = null;
+  const lookNow = () => window.PmrLook.now().fall;
+  let fall = null, offMiddle = 0, sameFor = 0, tunedAt = -1e9, middle = 0, heardAt = 0;
+  // What the picture shows: span Hz (0: as wide as it starts) and how far its middle is off the dial. With the radio's I/Q (iq.js)
+  // it starts 24 kHz wide with the dial in the middle, all of it real; without, as wide as the radio's points.
+  const WIDE = 24000, LEAST = 3000, seen = { span: 0, off: 0 };
+  const iqHub = () => (window.PmrIq && session ? window.PmrIq.link(session) : null), fineNow = () => { const h = iqHub(); return h && fall && fall.f ? h : null; };
+  function lookAt(f) {   // the middle and the span, inside what the radio sends
+    const h = fineNow(), whole = h ? 48000 : f.span_hz, half = whole / 2, mid = h ? h.centre : f.centre_hz, span = Math.max(LEAST, Math.min(whole, seen.span || (iqHub() ? WIDE : whole)));   // while it sends the radio's own points fill in, as wide as before
+    const dial = (state && performance.now() - tunedAt < 400 ? state.rx_hz : state && sameFor <= 10 ? f.centre_hz - offMiddle : state ? state.rx_hz : f.centre_hz) + offMiddle;
+    return { span, centre: window.PmrZoom ? window.PmrZoom.inside(dial + seen.off, span, mid + (h && performance.now() - tunedAt < 400 && state ? state.rx_hz - heardAt : 0), half) : dial };
   }
-  // Waterfall colours: from near black through the dial-lamp amber to a pale filament white.
-  const PALETTE = (() => {
-    const stops = [[0, 18, 15, 12], [0.35, 70, 34, 10], [0.65, 214, 128, 30], [0.85, 248, 196, 104], [1, 255, 246, 226]];
-    const out = new Uint8ClampedArray(256 * 3);
-    for (let i = 0; i < 256; i++) {
-      const x = i / 255; let k = 0;
-      while (k < stops.length - 2 && x > stops[k + 1][0]) k++;
-      const [a, b] = [stops[k], stops[k + 1]], t = (x - a[0]) / (b[0] - a[0]);
-      for (let c = 1; c <= 3; c++) out[i * 3 + c - 1] = a[c] + (b[c] - a[c]) * t;
-    }
-    return out;
-  })();
-  // Display ranges in steps above the frame's floor value: the trace shows the noise, the waterfall darkens it.
-  const LOW = 0, HIGH = 150, WF_LOW = 30, WF_HIGH = 150;
+  // Spots stand over the picture: they move with it while it glides to a new frequency.
+  const marksFollow = () => { if (tape) tape.draw(); if (middle) $('wf-marks').style.transform = 'translateX(' + (fall.x(middle) - ui.waterfall.clientWidth / 2).toFixed(1) + 'px)'; };
+  // Tuned here or on the radio: the picture moves at once, the frames for it come a moment later.
+  function retuned(was) {
+    if (!fall || !was || state.rx_hz === was.rx_hz) return;
+    if (Math.abs(seen.off) > (seen.span || WIDE) / 2) seen.off = 0;   // the dial was off the picture: back to it
+    tunedAt = performance.now(); sameFor = 0; if (spectrum) fall.view(lookAt(spectrum).centre);
+  }
   function drawSpectrum(f) {
-    const cv = ui.spectrum, ctx = cv.getContext('2d');
-    fit(cv);
-    if (!colours) colours = { trace: css('--trace'), fill: css('--trace-fill'), grid: css('--grid'), pass: css('--pass'), tune: css('--tune'), muted: css('--muted') };
-    const w = cv.width, h = cv.height, n = f.points.length, r = window.devicePixelRatio || 1;
-    ctx.clearRect(0, 0, w, h);
-    const y = v => h - (Math.max(LOW, Math.min(HIGH, v)) - LOW) / (HIGH - LOW) * h;
-    // 10 dB lines, labelled in dBm when the radio says its scale is calibrated, else dB relative to full scale
-    ctx.strokeStyle = colours.grid; ctx.fillStyle = colours.muted; ctx.lineWidth = 1; ctx.font = (11 * r) + 'px ui-monospace, monospace';
-    const stepDb = f.step_x10 / 10 || 1;
-    for (let db = -130; db <= -40; db += 10) {
-      const v = (db * 10 - f.floor_dbm_x10) / 10 / stepDb, yy = Math.round(y(v)) + 0.5;
-      if (yy < 0 || yy > h) continue;
-      ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(w, yy); ctx.stroke();
-      ctx.fillText(db + (f.scale & O.SCALE_DBM ? ' dBm' : ' dBFS'), 4 * r, yy - 3 * r);
+    if (!fall) {
+      if (!window.PmrFall) return;
+      fall = new window.PmrFall.Fall({ falls: ui.waterfall, trace: ui.spectrum, look: lookNow(), tint: false, moved: marksFollow, fine: iqHub, scale: db => db + (spectrum && spectrum.scale & O.SCALE_DBM ? ' dBm' : ' dBFS') });
+      ui.waterfall.fall = fall;   // to look at from a test or the console, as the audio pages' are
+      new MutationObserver(() => fall.look(lookNow())).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
     }
-    // the receive passband
-    if (state) {
-      const hzPx = w / f.span_hz, centre = w / 2 + (state.rx_hz - f.centre_hz) * hzPx, bw = state.filter_hz * hzPx;
-      const lo = state.mode === 1 || state.mode === 7 ? centre : state.mode === 0 || state.mode === 6 ? centre - bw : centre - bw / 2;
-      ctx.fillStyle = colours.pass; ctx.fillRect(lo, 0, Math.max(bw, r), h);
-      ctx.fillStyle = colours.tune; ctx.fillRect(Math.round(centre), 0, Math.max(1, r), h);   // the tuning line: the trace at 60 %, as on the radio; none in the waterfall
+    const fresh = performance.now() - tunedAt < 400;
+    sameFor = f.centre_hz === heardAt + offMiddle ? sameFor + 1 : 0; if (state) heardAt = f.centre_hz - offMiddle;
+    if (state && !fresh && sameFor > 10 && Math.abs(f.centre_hz - state.rx_hz) < f.span_hz / 2) { offMiddle = f.centre_hz - state.rx_hz; heardAt = state.rx_hz; }   // the points' middle beside the dial: half a bin, and the CW offset
+    const { centre, span } = lookAt(f); fall.view(centre, span); middle = centre;
+    if (state) {   // the receive passband
+      const at = state.rx_hz + (Math.abs(offMiddle) < f.span_hz / 2 ? 0 : offMiddle) - centre, bw = state.filter_hz, up = state.mode === 1 || state.mode === 7, low = state.mode === 0 || state.mode === 6;
+      fall.band({ lo: at - (up ? 0 : low ? bw : bw / 2), hi: at + (up ? bw : low ? 0 : bw / 2), tune: at });
     }
-    ctx.beginPath(); ctx.moveTo(0, h);
-    for (let i = 0; i < n; i++) ctx.lineTo((i + 0.5) * w / n, y(f.points[i]));
-    ctx.lineTo(w, h); ctx.closePath();
-    ctx.fillStyle = colours.fill; ctx.fill();
-    ctx.strokeStyle = colours.trace; ctx.lineWidth = 1.25 * r; ctx.stroke();
-    ui.lo.textContent = fmtHz(f.centre_hz - f.span_hz / 2);
-    ui.span.textContent = kHz(f.span_hz) + ' wide';
-    ui.hi.textContent = fmtHz(f.centre_hz + f.span_hz / 2);
+    fall.push({ centre: f.centre_hz, span: f.span_hz, points: f.points, floor: f.floor_dbm_x10 / 10, step: f.step_x10 / 10 || 1 });
+    marksFollow();
+    ui.lo.textContent = fmtHz(Math.round(centre - span / 2));
+    ui.span.textContent = kHz(Math.round(span / 100) * 100) + ' wide';
+    ui.hi.textContent = fmtHz(Math.round(centre + span / 2));
+    if (window.pmrMarks) window.pmrMarks.frame({ centre_hz: Math.round(centre), span_hz: Math.round(span) });
   }
-  function addWaterfallRow(f) {
-    const cv = ui.waterfall, ctx = cv.getContext('2d');
-    if (fit(cv)) { ctx.fillStyle = 'rgb(18,15,12)'; ctx.fillRect(0, 0, cv.width, cv.height); }
-    const w = cv.width, h = cv.height, n = f.points.length;
-    if (!w || h < 2) return; // a hidden section: a canvas of 0 size draws nothing
-    ctx.drawImage(cv, 0, 0, w, h - 1, 0, 1, w, h - 1);
-    const row = ctx.createImageData(w, 1);
-    for (let x = 0; x < w; x++) {
-      const v = f.points[Math.min(n - 1, Math.floor(x * n / w))];
-      const c = Math.round(Math.max(0, Math.min(1, (v - WF_LOW) / (WF_HIGH - WF_LOW))) * 255) * 3;
-      row.data[x * 4] = PALETTE[c]; row.data[x * 4 + 1] = PALETTE[c + 1]; row.data[x * 4 + 2] = PALETTE[c + 2]; row.data[x * 4 + 3] = 255;
-    }
-    ctx.putImageData(row, 0, 0);
+  // Hands on it (zoom.js): sideways tunes, two fingers or the wheel zoom about where they are, a tap tunes there.
+  const nearest = (hz, step) => Math.round(hz / step) * step, dialNow = () => state.rx_hz + offMiddle;
+  let dragFrom = null;
+  function zoomTo(span, x, hz) {
+    if (!fall || !spectrum || !state) return;
+    seen.span = Math.max(LEAST, Math.min(fineNow() ? 48000 : spectrum.span_hz, span)); seen.off = window.PmrZoom.centreFor(hz, x, ui.waterfall.clientWidth, seen.span) - dialNow();
+    const l = lookAt(spectrum); seen.off = l.centre - dialNow(); fall.view(l.centre, l.span); middle = l.centre;
   }
-  function tuneTo(e) {
-    if (!spectrum || !control()) return;
-    const box = e.currentTarget.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
-    const step = Math.min(+ui.step.value, 1000);
-    setState({ rx_hz: Math.round((spectrum.centre_hz + (x - 0.5) * spectrum.span_hz) / step) * step, by: O.By.DIAL });
+  function dragBy(hz, done) {
+    if (!state || !control()) dragFrom = 0; else if (dragFrom === null) dragFrom = state.rx_hz;   // 0: control went during it, and it tunes no more
+    const from = dragFrom, to = nearest(from + hz, fall.span > 12000 ? 100 : 10); if (done) dragFrom = null; if (!from || (to === state.rx_hz && !wanted)) return;
+    tunedAt = performance.now(); sameFor = 0; fall.view(to + offMiddle + seen.off); setState({ rx_hz: to, by: O.By.DIAL });
   }
-  ui.spectrum.addEventListener('click', tuneTo);
-  ui.waterfall.addEventListener('click', tuneTo);
+  function tapAt(x) {
+    if (!spectrum || !fall || !control()) return; const least = fall.span > 12000 ? 1000 : fall.span > 6000 ? 100 : 10;
+    seen.off = 0; setState({ rx_hz: nearest(fall.hz(x) - (Math.abs(offMiddle) < 60 ? 0 : offMiddle), Math.min(+ui.step.value, least)), by: O.By.DIAL });
+  }
+  const hands = window.PmrZoom ? new window.PmrZoom.Hand({ span: () => (fall ? fall.wide : WIDE), hz: x => fall.hz(x), width: () => ui.waterfall.clientWidth, zoom: zoomTo, drag: dragBy, tap: tapAt }) : null;
+  if (hands) { hands.listen(ui.spectrum); hands.listen(ui.waterfall); }
+  // The tuning tape (tape.js): the same drag, tap and step as the waterfall and the dial, so the same rules
+  if (window.PmrTape) {
+    tape = new window.PmrTape.Tape($('tape'), { view: () => (fall && spectrum && state && ui.waterfall.clientWidth ? { x: hz => fall.x(hz), hz: x => fall.hz(x), wide: fall.wide,
+      dial: state.rx_hz + (Math.abs(offMiddle) < spectrum.span_hz / 2 ? 0 : offMiddle) } : null),
+    drag: dragBy, tap: tapAt, tune, may: () => !!(state && control()), step: () => ui.step.selectedOptions[0].textContent,
+    home() { if (!fall || !spectrum || !state) return; seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; } });
+    tape.draw(); ui.step.addEventListener('change', () => tape.draw()); setInterval(() => { if (!document.hidden) tape.tick(); }, 250);
+    new MutationObserver(() => tape.draw()).observe(document.documentElement, { attributes: true, attributeFilter: ['data-look', 'data-colour', 'style'] });
+    if (document.fonts) document.fonts.ready.then(() => tape.draw());
+  }
+  function zoomKey(k) {   // + and -, about the pointer or the dial; 0 as it started
+    if (!fall || !spectrum || !state || !ui.waterfall.clientWidth) return false;
+    if (k === '0') { seen.span = seen.off = 0; const l = lookAt(spectrum); fall.view(l.centre, l.span); middle = l.centre; return true; }
+    const x = hands && hands.over !== undefined ? hands.over : Math.max(0, Math.min(ui.waterfall.clientWidth, fall.x(state.rx_hz))); zoomTo(fall.wide * (k === '-' ? 1.5 : 1 / 1.5), x, fall.hz(x)); return true;
+  }
   let resizeTimer = 0;
   window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (session && session.connected && session.has(O.Cap.SPECTRUM)) subscribeSpectrum().catch(() => {}); }, 400); });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { colours = null; });
 
   // --- PTT ------------------------------------------------------------------------------------------------
   // The keep-alive ticks from a worker: a hidden tab slows page timers to once a second (§6.3).
   function startTicker() {
     if (ticker) return;
+    if (inDash) {   // no worker from a blob: address there, and nothing to hold: PING may come late
+      const t = setInterval(() => session && session.pttTick(), 250);
+      ticker = { stop: () => clearInterval(t) };
+      return;
+    }
     try {
       const src = 'let t = setInterval(() => postMessage(0), 50); onmessage = () => clearInterval(t);';
       const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
@@ -830,6 +865,7 @@
       ui.step.value = STEPS[Math.max(0, Math.min(STEPS.length - 1, i))];
       return;
     }
+    if ((k === '+' || k === '=' || k === '-' || k === '0') && !e.defaultPrevented && zoomKey(k)) { e.preventDefault(); return; }
     if (!control() && k.toLowerCase() !== 'c') return;
     switch (k.toLowerCase()) {
       case 'm': if (state) setState({ mode: (state.mode + 1) % O.MODES.length, by: O.By.KEY }); break;
@@ -1208,4 +1244,20 @@
   });
   kochShow();
   cwEnable();
+  if (inDash) {
+    for (const id of ['connection', 'home-radio', 'dfu', 'sweep', 'no-serial', 'no-secure']) { const e = $(id); if (e) e.hidden = true; }   // the connector has the radio's port; no update, no restore, no carrier from here
+    ui['ptt-why'].textContent = LATER;
+    // Dashboard's back key: an open menu closes, then the page goes back a step, and from the first page it leaves
+    const been = [];
+    let here = window.location.hash, back = false;
+    window.addEventListener('hashchange', () => { if (!back && here && here !== window.location.hash && !here.endsWith('/connection')) been.push(here); back = false; here = window.location.hash; });
+    PageTransport.door().onback = () => {
+      const menu = $('dash-menu');
+      if (menu && menu.getAttribute('aria-expanded') === 'true') { menu.click(); return true; }
+      if (!been.length) return false;
+      back = true; window.location.hash = been.pop();
+      return true;
+    };
+    window.addEventListener('load', inDashOn);   // the other pages' scripts first: each sets up on connected()
+  }
 })();

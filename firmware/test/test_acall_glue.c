@@ -327,6 +327,7 @@ static void text_stop(void) { if (text_st == 2) acl_off(); text_st = 0; }
 #include "pmr171_pttstop_glue.h"
 #define Pmr171CwText_Sending text_sending
 #define Pmr171CwText_PttStop text_stop
+void Pmr171CwText_CatStop(void) { }        /* cat-cwtext: test_pttstop_glue */
 #define RadioManagement_Request_TxOff() ((void)(ts.ptt_req = false, ts.tx_stop_req = true))
 #include "pttkey.h"
 static void acl_pass(void)

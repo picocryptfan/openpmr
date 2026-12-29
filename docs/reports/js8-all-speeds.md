@@ -60,7 +60,7 @@ RAM by `js8_arena_want` on the computer, bytes (the arena is 262,128 between its
 
 ### Found on the way
 - Found in review after 3a2fa8a62 and mended: the room for the other speeds' rows was counted with the chosen speed's among them. From 31 rows on, the next slot of a speed not on the list gave a copy of negative length: a crash in a full band. `test_js8_view` fills the list 20,000 times over; it fails on the code before.
-- The 30 places for messages under way are shared by all speeds. When all are full, the message whose last frame is oldest goes, whatever its speed: in a band that full a chosen speed's message can be pushed out by another speed's. Not changed.
+- The 30 places for messages under way are shared by all speeds. When all are full, the message whose last frame is oldest goes, whatever its speed: in a band that full a chosen speed's message can be pushed out by another speed's. Changed on 29 Dec 2026: `js8-places.md`.
 - With test.16's page and this firmware, a list of another speed with a frame in it makes that page forget the messages under way: a "?" may stay in one of several frames. A message of another speed that is given up on may come to the page without the list that ends it: the radio's own text stands, as before.
 
 ## Tests on 3a2fa8a62 or cb0e32cba (between them only `test_send_glue.c`'s dial and the simulator's frames differ)

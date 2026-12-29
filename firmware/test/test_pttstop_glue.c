@@ -116,6 +116,8 @@ static int steady_tones(void)
 void Pmr171Olivia_PttStop(void) { stops[3]++; }
 void Pmr171Hell_PttStop(void) { stops[8]++; }
 void Pmr171CwText_PttStop(void) { stops[4]++; inside(); }
+static int cat_stops;                       /* cat-cwtext: CAT's CW text */
+void Pmr171CwText_CatStop(void) { cat_stops++; }
 void Pmr171Keyer_PttPress(void) { stops[5]++; }
 void Pmr171Acall_PttStop(void) { stops[6]++; }
 void Pmr171Sstv_PttStop(void) { stops[7]++; }
@@ -270,19 +272,30 @@ static void ends(void)
         CHECK(lost == 0, "panel, %s ended %s, %u ms: pressed 175 ms after the end or later, %d don't key", name[s], by[how], (unsigned)sws[w], lost);
         CHECK(stuck == 0, "panel, %s ended %s, %u ms: let go and pressed again, %d don't key", name[s], by[how], (unsigned)sws[w], stuck);
     }
-    /* the mic's PTT has its interrupt: as before this fix */
-    for (int s = 0; s < 9; s++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
-        int bad = 0, first = 999;
-        for (int off = -40; off <= 200; off++) {
+    /* the mic's PTT has its interrupt, so its press is dated. side-lows (known issue 28): while the send's own TX is still up,
+     * its closing tone, a CW break or the switch to receive, the press is that send's stop, however long after its last
+     * letter; and for 140 ms after the end, as before. From the pass after receive on it talks */
+    int early_all = 0;
+    for (int s = 0; s < 9; s++) for (int how = 0; how < ENDS; how++) for (unsigned w = 0; w < sizeof sws / sizeof *sws; w++) {
+        if (how == BY_KEY && (s == 4 || s > 5)) continue;
+        int early = 0, last = 0, lost = 0, stuck = 0, wh = 0;
+        for (int off = -40; off <= 240 + (int)sws[w] + (how == BY_TAIL ? 300 : 0); off++) {
             begin(s, true, true);
-            const uint32_t te = now_ms + 200u;
+            const uint32_t te = now_ms + 200u + (uint32_t)(off + 40) % 10u;
             finger_ms = te + (uint32_t)off; lift_ms = finger_ms + 300u;
-            run(s, BY_ITSELF, te, sws[w], 0, lift_ms + 100u);
-            if (asks && off < first) first = off;
-            if ((asks != 0) != (off >= 140)) bad++;
+            run(s, how, te, sws[w], 0, lift_ms + 100u);
+            const int after = (int32_t)(finger_ms - rx_ms);
+            if ((after <= 0 || off < 140) && (asks || keyups)) { early++; last = off; }
+            if (after <= 0) wh += wrong_held;
+            if (after > 20 && off >= 170 && (asks != 1 || keyups != 1)) lost++;
+            if (!again(s)) stuck++;
         }
-        CHECK(bad == 0, "mic, %s, %u ms to receive: keys from 140 ms after the end on, no earlier press (first %d, %d wrong)", name[s], (unsigned)sws[w], first, bad);
+        early_all += early;
+        CHECK(early == 0 && wh == 0, "mic, %s ended %s, %u ms to receive: %d presses before receive key the radio (up to %d ms after the end), held in %d scans", name[s], by[how], (unsigned)sws[w], early, last, wh);
+        CHECK(lost == 0, "mic, %s ended %s, %u ms: pressed in receive, 170 ms after the end or later, %d don't key", name[s], by[how], (unsigned)sws[w], lost);
+        CHECK(stuck == 0, "mic, %s ended %s, %u ms: let go and pressed again, %d don't key", name[s], by[how], (unsigned)sws[w], stuck);
     }
+    printf("mic, pressed as a send ends: %d presses before receive key the radio\n", early_all);
 }
 static void long_passes(void)
 {
@@ -383,6 +396,7 @@ int main(void)
     pmr171_rfpath_model = PTTPIN_PMR171;
     Pmr171PttPin_Init();
     Pmr171PttStop_ProgramOff();
+    CHECK(cat_stops == 1, "a program's PTT off ends CAT's CW text (%d)", cat_stops);
     CHECK(wspr_stops == 1, "a program's PTT off, with nothing on the air, stops a waiting beacon (%d)", wspr_stops);
     CHECK(steady_tones() == 0, "steady tones: a send named wrongly, or an armed picture missed (%d)", steady_tones());
     line(true);

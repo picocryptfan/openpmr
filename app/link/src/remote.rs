@@ -847,6 +847,11 @@ fn tells(ty: u8, p: &[u8]) -> bool {
     }
 }
 
+/// A frame of the radio's as a paired device hears it, or None: the connector's page hears no more than one (its page.rs).
+pub fn told(ty: u8, p: &[u8]) -> Option<Vec<u8>> {
+    if ty == t::CHAN { Some(channel_told(p)) } else { tells(ty, p).then(|| p.to_vec()) }
+}
+
 /// A channel as a paired device hears it: without the owner's DMR ID (tag 0x10) and the raw record that holds it too
 /// (0x7F). Tags are u8 tag, u8 length, value, after the channel's number; one cut short ends the list.
 fn channel_told(p: &[u8]) -> Vec<u8> {

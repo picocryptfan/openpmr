@@ -102,6 +102,8 @@ static void Pmr171Oproto_CatStop(int port);
 #define Pmr171PttStop_Drops() stop_press
 #define Pmr171PttStop_Carrier() false
 #define Pmr171PttStop_OnAir() (ts.txrx_mode == TRX_MODE_TX)
+static int Pmr171CwText_Cat(void) { return 0; }   /* cat-cwtext: CAT's CW text: test_catptt_glue */
+static enum cat_iface cat_text_iface;
 #define Pmr171PttStop_ProgramOff() ((void)0)
 #define RadioManagement_TxStale() false
 #define Pmr171Bt_MicKeyed() false

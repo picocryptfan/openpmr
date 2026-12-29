@@ -240,18 +240,32 @@ static void restart(void)
 }
 
 /* the frames of speed s's last slot in place of its earlier ones: the chosen speed's in front, whole; the others' behind,
- * JS8_MAX_DECODES at most together */
+ * JS8_MAX_DECODES at most together. Each of those three has VIEW_SHARE rows when it needs them: the last rows of the speed
+ * with the most make room, and the rest goes to whoever comes first */
+#define VIEW_SHARE (JS8_MAX_DECODES / 3)
 static void view(unsigned s, const struct js8_rx *l, int n)
 {
-    int k = 0, others = 0;
+    int k = 0, others = 0, keep[4] = { 0 };
     for (int i = 0; i < nlist; i++) {
-        if (list[i].sub == s) continue;
-        others += list[i].sub != sub;
+        keep[list[i].sub & 3u]++;
+        others += list[i].sub != s && list[i].sub != sub;
+    }
+    const bool own = s == sub, was = keep[s] != 0;
+    const int room = JS8_MAX_DECODES - others;
+    keep[s] = 0;
+    if (!own && n > room) {
+        n = room > VIEW_SHARE ? room : n < VIEW_SHARE ? n : VIEW_SHARE;
+        for (int over = n - room; over > 0; over--) {
+            unsigned most = s;
+            for (unsigned i = 0; i < 4u; i++) if (i != sub && keep[i] > keep[most]) most = i;
+            keep[most]--;
+        }
+    }
+    for (int i = 0; i < nlist; i++) {
+        if (keep[list[i].sub & 3u]-- <= 0) continue;
         if (i != k) { list[k] = list[i]; by[k] = by[i]; }
         k++;
     }
-    const bool own = s == sub, was = k != nlist;
-    if (!own && n > JS8_MAX_DECODES - others) n = JS8_MAX_DECODES - others;
     if (own) {
         memmove(list + n, list, (size_t)k * sizeof list[0]);
         memmove(by + n, by, (size_t)k * sizeof by[0]);

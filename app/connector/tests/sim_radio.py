@@ -4,7 +4,9 @@
     python3 sim_radio.py    prints the port to open, then runs until its input ends. Orders, a line each:
                             knob HZ (a hand on the dial), ptt 1 or ptt 0 (a hand on the radio's key), quiet 1 or 0 (it stops answering)
 """
+import binascii
 import fcntl
+import json
 import math
 import os
 import random
@@ -17,14 +19,19 @@ import tty
 
 HELLO, ACK, BYE, PING, PONG, ERROR, CONTROL, ACCESS = 1, 2, 3, 4, 5, 6, 0x10, 0x11
 STATE_GET, STATE, STATE_SET, METERS, SUBSCRIBE, SUBSCRIBED = 0x20, 0x21, 0x22, 0x23, 0x24, 0x25
-AUDIO = 0x70
+AUDIO, IQ, FT8_LIST = 0x70, 0xDC, 0x90
 PTT, PTT_STATE, SPECTRUM, TEXT, SET_GET, SETTING, SET_VALUE = 0x30, 0x31, 0x40, 0x50, 0x83, 0x84, 0x86
+# How long a key-up outlives its last repeat, and a session its last frame, in seconds: OPROTO_PTT_TIMEOUT_MS
+# (firmware/oproto/oproto.h) and RTSRULE_IDLE_MS (firmware/rtsrule/rtsrule.h). run.py's "rules" holds them against those files.
+LAPSE, SILENT = 1.0, 5.0
 CAPS = 1 | 2 | 4 | 8 | 16 | 1 << 8 | 1 << 10    # state, meters, PTT, spectrum, text, sound, settings
 # Volume, FM squelch, the rows that let the radio send by itself (CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS), TX lock
 ROWS = {4154: [15, 0, 30], 16688: [3, 0, 20], 4127: [0, 0, 1], 16928: [0, 0, 60], 16932: [0, 0, 1], 16890: [0, 0, 1], 16793: [0, 0, 1], 16553: [0, 0, 1]}
 
 
 TONES = (600, 900, 1200, 1500, 1800)
+# 224 pairs of I and Q: a carrier 3 kHz up
+WAVE = b"".join(struct.pack("<hh", int(9000 * math.cos(math.tau * i / 16)), int(9000 * math.sin(math.tau * i / 16))) for i in range(224))
 
 
 def beeps():
@@ -34,12 +41,7 @@ def beeps():
 
 
 def crc(data):
-    c = 0xFFFF
-    for b in data:
-        c ^= b << 8
-        for _ in range(8):
-            c = (c << 1 ^ 0x1021 if c & 0x8000 else c << 1) & 0xFFFF
-    return c
+    return binascii.crc_hqx(data, 0xFFFF)       # bit by bit in Python, 200 kB of I/Q a second took most of a core
 
 
 def frame(kind, seq, payload=b""):
@@ -53,16 +55,25 @@ class Radio:
         tty.setraw(self.master, termios.TCSANOW)
         tty.setraw(self.slave, termios.TCSANOW)
         self.port = os.ttyname(self.slave)
+        self.hang_up(True)
+        self.who = []                           # the programs that had the port open when the session began
+        self.offs = []                          # (time, what ended it) of every key-up: asked, bye, hello, repeats, silence, port
         self.buf, self.hz, self.mode, self.width = b"", 7_074_000, 1, 2700
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
         self.gone = False                       # the cable is out
+        self.pace = 0.0                         # seconds it takes over each frame before it answers
+        self.mute = set()                       # the kinds of frame that it never answers
+        self.lapse = LAPSE                      # longer than the firmware's: to see what a program does by itself
         self.deaf = False                       # a key held down on the radio itself: no link's PTT off ends it
+        self.off_first = 0                      # why it ended a link's key-up by itself: no PTT on counts until a PTT off (need_off in firmware/opctl)
         # its receive sound: what it hears, over and over; the frame it is at, the frames made, when the last one was
         self.pcm, self.at, self.made, self.made_at = beeps(), 0, 0, time.monotonic()
         self.second = 0                         # its clock's: it pushes that row (4125) as the time goes, with nobody there
         self.starts = []                        # when each second of `pcm` began, and which it is
         self.log = []                           # (time, kind, payload) of every frame that came
+        self.caps, self.caps2 = CAPS, 0         # HELLO_ACK's two words
+        self.iq_at, self.iq_no = time.monotonic(), 0    # its I/Q (stream 7), which it has with bit 9 of caps2
 
     def say(self, kind, payload=b"", seq=None):
         if self.silent:
@@ -79,26 +90,58 @@ class Radio:
     def setting(self, item, seq=None):
         self.say(SETTING, struct.pack("<HBiiiB", item, 1 if seq is not None else 3, *ROWS[item], 0), seq)
 
-    def key(self, on, why=0, seq=None):
+    def hang_up(self, on):
+        """DTR falls when the last program lets go of the port, as Linux has it for a USB port. Hamlib turns that off."""
+        a = termios.tcgetattr(self.slave)
+        a[2] = a[2] | termios.HUPCL if on else a[2] & ~termios.HUPCL
+        termios.tcsetattr(self.slave, termios.TCSANOW, a)
+
+    def has(self, pid):
+        """Does that program have the port open? One that was killed has nothing open, waited for or not."""
+        try:
+            fds = os.listdir(f"/proc/{pid}/fd")
+        except OSError:
+            return False
+        for n in fds:
+            try:
+                if os.readlink(f"/proc/{pid}/fd/{n}") == self.port:
+                    return True
+            except OSError:
+                pass
+        return False
+
+    def drop(self, by):
+        """The session is over, and with it a key-up over the link; a hand on the radio's own key keeps it down."""
+        if not self.hand:
+            self.key(False, 5, by=by)
+        self.open, self.control, self.streams, self.off_first = False, 0, {}, 0
+
+    def key(self, on, why=0, seq=None, by="asked"):
         if on != self.keyed:
             self.keyed = on
+            if not on:
+                self.offs.append((time.monotonic(), by))
+                if by in ("repeats", "radio", "hand"):
+                    self.off_first = why
             self.say(PTT_STATE, bytes([on, why, 0]), seq)
             self.state()
 
     def take(self, kind, seq, p):
+        time.sleep(self.pace)
         now = time.monotonic()
+        if kind in self.mute:
+            return None
         self.log.append((now, kind, p))
         del self.log[:-5000]
         self.heard = now
         if kind == HELLO:
-            self.open, self.control, self.streams = True, 0, {}
-            return self.say(ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, CAPS, 0) + bytes([3]) + b"sim" + struct.pack("<I", 0), seq)
+            self.drop("hello")
+            self.open, self.who = True, [p for p in os.listdir("/proc") if p.isdigit() and int(p) != os.getpid() and self.has(p)]
+            return self.say(ACK, struct.pack("<BBHBBIB", 1, 6, 1024, 1, 0, self.caps, 0) + bytes([3]) + b"sim" + struct.pack("<I", self.caps2), seq)
         if kind == PING:
             return self.say(PONG, p, seq)
         if kind == BYE:
-            self.key(False)
-            self.open, self.control, self.streams = False, 0, {}
-            return None
+            return self.drop("bye")
         if not self.open:
             return self.say(ERROR, bytes([5, kind, seq, 0]), seq)
         if kind == CONTROL:
@@ -116,9 +159,14 @@ class Radio:
         if kind == SET_GET and struct.unpack("<H", p)[0] in ROWS:
             return self.setting(struct.unpack("<H", p)[0], seq)
         if kind == PTT and not p[0]:
+            self.off_first = 0
+            if not self.keyed:
+                return self.say(PTT_STATE, bytes(3), seq)
             if not self.deaf:
                 self.key(False, seq=seq)
             return None
+        if kind == PTT and not self.keyed and (no := 2 if self.control != 2 else self.off_first):
+            return self.say(PTT_STATE, bytes([0, no, 0]), seq)
         if kind in (STATE_SET, SET_VALUE, PTT) and self.control != 2:
             return self.say(ERROR, bytes([4, kind, seq, 0]), seq)
         if kind == PTT:
@@ -147,7 +195,10 @@ class Radio:
             body, tail = self.buf[i + 2:i + 6 + n], self.buf[i + 6 + n:i + 8 + n]
             if struct.pack("<H", crc(body)) == tail:
                 self.buf = self.buf[i + 8 + n:]
-                self.take(body[2], body[3], body[4:])
+                try:
+                    self.take(body[2], body[3], body[4:])
+                except (IndexError, struct.error):      # a payload that is too short, as nothing but a broken program sends
+                    self.say(ERROR, bytes([3, body[2], body[3], 0]), body[3])
             else:
                 self.buf = self.buf[i + 1:]
 
@@ -167,14 +218,22 @@ class Radio:
             self.at = self.at + 1 if 480 * (self.at + 2) <= len(self.pcm) else 0
             if self.open and self.streams.get(5, (0, 0))[0]:
                 self.say(AUDIO, struct.pack("<HB", self.made & 0xFFFF, 2) + piece)
-        if self.keyed and not self.hand and now - self.last_ptt > 1:
-            self.key(False, 2)                  # the radio ends a held key by itself 1 s after the last repeat
+        while self.iq_at + 224 / 48000 <= now:
+            self.iq_at += 224 / 48000
+            if self.open and not self.keyed and self.streams.get(7, (0, 0))[0]:
+                self.iq_no += 1
+                self.say(IQ, struct.pack("<HBBI8x", self.iq_no & 0xFFFF, 1, 0, self.hz) + WAVE)
+        if self.keyed and not self.hand and now - self.last_ptt >= self.lapse:
+            self.key(False, 3, by="repeats")    # the radio ends a held key by itself
+        if self.open and now - self.heard >= SILENT:
+            self.drop("silence")
+        if self.who and not any(map(self.has, self.who)):
+            self.who = []
+            if termios.tcgetattr(self.slave)[2] & termios.HUPCL:
+                self.drop("port")               # DTR fell
         if self.open and int(now) != self.second:
             self.second = int(now)
             self.say(SETTING, struct.pack("<HBiiiB", 4125, 3, self.second % 60, 0, 59, 0))
-        if self.open and now - self.heard > 5:
-            self.key(False)
-            self.open, self.control, self.streams = False, 0, {}
         for stream, (rate, points) in list(self.streams.items()) if self.open else ():
             if not rate or now < self.due.get(stream, 0):
                 continue
@@ -199,8 +258,27 @@ class Radio:
             ROWS[item][0] = v
             self.setting(item)
         if word == "ptt":
+            if rest == "1" and self.keyed and not self.hand:    # the operator takes over from the link, and control with it
+                self.key(False, 6, by="hand")
+                self.control = 0
+                self.say(ACCESS, bytes([0, 6]))
             self.hand = rest == "1"
             self.key(self.hand)
+        if word == "take":                      # the operator takes control back while nothing is sent
+            self.control, self.off_first = 0, 6
+            self.say(ACCESS, bytes([0, 6]))
+        if word == "trip":                      # its transmit timer or a protection ends what a link sends
+            if rest == "state":                 # and its state happens to say so first
+                self.keyed = False
+                self.state()
+                self.keyed = True
+            self.key(False, 6, by="radio")
+        if word == "decode":                    # one line of FT8, the last part of its slot
+            self.say(FT8_LIST, struct.pack("<HBBBbhHBB", 100, 1, 1, 1, -9, 20, 1200, 0, len(rest)) + rest.encode())
+        if word == "caps":                      # HELLO_ACK's two words, from the next session on
+            self.caps, self.caps2 = map(int, rest.split())
+        if word == "show":                      # a line about itself, for a test in another process (webview.py)
+            print(json.dumps({"hz": self.hz, "keyed": self.keyed, "row": self.row, "iq_no": self.iq_no, "made": self.made, "streams": {str(k): v[0] for k, v in self.streams.items()}}), flush=True)
         if word == "quiet":
             self.silent = rest == "1"
         if word == "pull":

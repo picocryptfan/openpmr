@@ -37,8 +37,8 @@ enum { CT_IDLE, CT_WAIT, CT_RUN };
 static struct cwt_sender snd;        /* the interrupt steps it; the main loop changes it with IRQs off */
 static volatile uint8_t ct_state;
 static uint8_t ct_held;              /* text queued without "send now" waits for one */
-static int ct_owner = -1;            /* the port whose text it is */
-static uint8_t ct_app;               /* text from a link is in it, not A-CALL's or the beacon's alone: Crypt stops it */
+static int ct_owner = -1;            /* the port whose text it is; -1 none, PMR171_CWT_CAT CAT's */
+static uint8_t ct_app;               /* text from a link or CAT is in it, not A-CALL's or the beacon's alone: Crypt stops it */
 static uint32_t ct_wait_ms, ct_push_ms;
 static uint8_t ct_had;               /* the last push saw text: one more when the queue empties */
 static uint8_t ct_inited;
@@ -105,6 +105,14 @@ static void ct_cancel(bool drop) { ct_end(drop, true); }
 
 void Pmr171CwText_Cancel(void) { ct_cancel(true); }
 
+int  Pmr171CwText_Cat(void) { return ct_owner == PMR171_CWT_CAT && (ct_state != CT_IDLE || cwt_sending(&snd)); }
+/* cat-cwtext: a program's TX off, any context */
+void Pmr171CwText_CatStop(void)
+{
+    if (Pmr171CwText_Cat())
+        ct_cancel(true);
+}
+
 int Pmr171CwText_Tick(void)
 {
     if (ct_state == CT_IDLE) return -1;
@@ -160,9 +168,11 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
         if (flags & OPROTO_TS_NOW) ct_held = 0;
         return 0;
     }
+    if (port == PMR171_CWT_CAT ? Pmr171CwText_Busy() : Pmr171CwText_Cat())
+        return OPE_BUSY;             /* CAT's text goes alone: a stop of its program must end no one else's */
     if (ts.dmod_mode != DEMOD_CW || Pmr171TxPolicy_Check(Pmr171UiKeys_KeyUpHz(), ts.dmod_mode) != TXP_OK)
         return OPE_TX_REFUSED;       /* as a hand key would be: TX lock, TX range, the mode */
-    if (port >= 0 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: the app's text; A-CALL's is port -1 */
+    if (port != -1 && Pmr171Crypt_ClearRefuse(PMR171_CRYPT_NO_FT8)) return OPE_TX_REFUSED;   /* Crypt on: the app's text, CAT's too; A-CALL's is port -1 */
     if (len > CWT_QUEUE) return OPE_BUSY;
     char buf[CWT_QUEUE + 1];
     for (uint16_t i = 0; i < len; i++)
@@ -172,10 +182,10 @@ int Pmr171CwText_Send(int port, uint8_t target, uint8_t flags, const uint8_t *te
     __disable_irq();
     const bool was = cwt_sending(&snd);
     const bool ok = cwt_append(&snd, buf);
+    if (ok) ct_owner = port;         /* with its text: a program's stop can come in the USB interrupt right behind it */
     __set_PRIMASK(primask);
     if (!ok) return OPE_BUSY;        /* all of it or nothing */
-    ct_owner = port;
-    if (port >= 0) ct_app = 1;
+    if (port != -1) ct_app = 1;
     else if (!was) ct_app = 0;
     if (flags & OPROTO_TS_NOW) ct_held = 0;
     else if (!was) ct_held = 1;      /* type-ahead: it waits for a send now */
@@ -271,6 +281,10 @@ static int ct_poll(uint32_t now, struct oproto_msg *a)
             ct_cfg(&c);
             const uint32_t primask = __get_PRIMASK();
             __disable_irq();
+            if (!cwt_sending(&snd)) {   /* a stop in an interrupt emptied it since the look above: no key-up for nothing */
+                __set_PRIMASK(primask);
+                return -1;
+            }
             if (snd.phase == 0) {    /* idle: this send's speed is the keyer setting now */
                 (void)cwt_times(&c, &snd.tm);
                 snd.mode = c.mode;

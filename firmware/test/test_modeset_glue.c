@@ -7,6 +7,7 @@
 #include <string.h>
 #include "uikeys.h"
 #include "uimodes.h"
+#include "uiapps.h"   /* side-lows: the FT8 tile's own rule (ua_ft8_end), real */
 #include "sbflip.h"
 #include "cat_proto.h"   /* sb-digi: CAT_M_DIGI, a channel record's mode (set_cat_mode) */
 #include "cat_dispatch.h"   /* sb-pick: struct cat_rsel, stock CAT's and the link's mode rule */
@@ -50,6 +51,8 @@ static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not
 static uint32_t sb_old;                            /* sb-pick: modes with an older build's pick */
 static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a side a program holds */
 static bool sb_by_hand;   /* app-hand */
+static uint8_t sb_oth, sb_oth_band;   /* side-lows */
+static bool sb_oth_named;
 static bool sb_prog;
 static uint8_t last_heard = UK_MODES, last_dmod;  /* decoder-side: Now's last look */
 static uint16_t pmr171_sb_keep[UK_SB_KEEP_IDS];   /* sb-poweroff: the picks saved with the settings */
@@ -81,6 +84,7 @@ static bool ready = true;
 uint32_t Pmr171ModeKey_SsbSide(uint32_t hz);
 uint16_t Pmr171ModeKey_SideAt(unsigned h, uint16_t dm, uint32_t hz);
 uint16_t Pmr171ModeKey_BandDemod(uint16_t dm, uint32_t hz);
+uint16_t Pmr171ModeKey_SwapDemod(uint16_t dm, uint32_t hz);
 uint16_t Pmr171ModeKey_BandSide(unsigned h, uint16_t dm, uint32_t hz);   /* ssb-band-side */
 uint16_t Pmr171ModeKey_BandNew(uint16_t dm, uint32_t hz);
 bool RadioManagement_ModeNeedsTranslation(uint8_t mode);   /* the real one, cut out by the Makefile */
@@ -386,7 +390,7 @@ static void prog_vfos(void)
 {
     static const uint32_t hz[2][3] = { { 7100000u, 14100000u, 50200000u }, { 7171000u, 21340000u, 50110000u } };
     for (unsigned v = 0; v < 2; v++) for (unsigned b = 0; b < 3u; b++) vfo[v].band[b] = (VfoReg){ hz[v][b], DEMOD_USB, DigitalMode_None };
-    cat_kept = 0; ts.vfo_mem_mode = 0;
+    cat_kept = cat_kept_m[0] = cat_kept_m[1] = 0; ts.vfo_mem_mode = 0;
 }
 /* every order of four sets by a program: the side it named last stays until the end, on any route; before it names one, the
  * band's own. Then a band key by hand: the pick, else the band's own */
@@ -426,9 +430,103 @@ static void prog_all(void)
     CHECK(n > 100000u && bad == 0);
     printf("a program's sets: %u orders, %u wrong, %u of them its named side lost\n", n, bad, lost);
 }
+/* side-lows: Hamlib's PMR-171 driver, both VFOs' modes in each frame, the one it doesn't set as it last knew it (ham). The side
+ * it names for a VFO, the other one too, is that VFO's at every swap, on the band it was named on */
+static uint8_t cat_reads(int b);
+static uint8_t ham[2];
+static void ham_read(void) { const uint8_t a = cat_reads(0), b = cat_reads(1); ham[0] = a; ham[1] = b; }
+static void ham_name(int v, int lsb) { ham[v] = lsb ? CAT_M_LSB : CAT_M_USB; glue_set_mode(ham[0], ham[1]); }
+static void ham_all(void)
+{
+    unsigned n = 0, bad = 0, named = 0;
+    for (unsigned c = 0; c < 4u * 9u * 9u * 9u * 9u * 9u; c++) {
+        unsigned x = c / 4u;
+        sbp_start(UK_MD_SSTV, prog_dial[c % 4u]); prog_vfos();
+        for (unsigned b = 0; b < 3u; b++) vfo[1].band[b].decod_mode = c % 3u ? DEMOD_USB : DEMOD_LSB;
+        ham_read();
+        int told[2] = { -1, -1 }, ok = 1;   /* the side named for each VFO, where the frame can tell it from one sent along */
+        for (unsigned i = 0; i < 5u && ok; i++, x /= 9u) {
+            const unsigned op = x % 9u;
+            const int on = is_vfo_b();
+            if (op < 4u) {
+                const int v = (int)(op >> 1), s = (int)(op & 1u);
+                const uint8_t code = s ? CAT_M_LSB : CAT_M_USB;
+                const bool tells = v == on || (ham[v] != code && cat_reads(v) != code);
+                ham_name(v, s);
+                if (tells) told[v] = s;
+            } else if (op == 4u) ham_read();
+            else if (op < 7u) glue_select_vfo(op == 6u);
+            else {
+                const uint8_t b0 = ts.band->band_mode;
+                prog_freq(0, prog_dial[op == 7u ? 0u : 2u]);
+                if (ts.band->band_mode != b0) told[!on] = -1;   /* each band has its own other VFO */
+            }
+            const int v = is_vfo_b();
+            named += told[v] >= 0;
+            ok = told[v] < 0 || sbp_side(UK_MD_SSTV) == told[v];
+            if (!ok && bad < 4u) printf("Hamlib's frames: combination %u step %u: VFO %c on side %d, named %d\n", c, i, 'A' + v, sb_now(UK_MD_SSTV), told[v]);
+        }
+        n++; bad += !ok;
+    }
+    CHECK(n > 200000u && named > 100000u && bad == 0);
+    printf("Hamlib's frames: %u orders, %u looks at a named side, %u wrong\n", n, named, bad);
+}
+static void ham_tests(void)
+{
+    ham_all();
+    /* the review's case: SSTV, A on 14.230 USB, B on 14.100: B named USB as it was, then LSB, then selected; and back */
+    sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read();
+    ham_name(1, 0); ham_name(1, 1); CHECK(sbp_side(UK_MD_SSTV) == 0);
+    CHECK(cat_reads(1) == CAT_M_LSB); glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1 && cat_reads(1) == CAT_M_LSB);
+    glue_select_vfo(false); CHECK(sbp_side(UK_MD_SSTV) == 0);
+    glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    prog_freq(0, 50300000u); CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_mem[UK_MD_SSTV] == 0u);   /* and held over its moves */
+    /* B's side only sent along, as it was, is none named for B: the side held stays over the swap, as it did */
+    sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read(); ham_name(0, 1);
+    glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* finding 3: the mode set after a band move, B's sent along from the band before: A's side in use is held */
+    sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); vfo[1].band[1].decod_mode = DEMOD_LSB; ham_read();
+    prog_freq(0, 7171000u); ham_name(0, 1); prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* what ends a side named for B: a hand's band key, a mode picked, a channel, a hand's swap, another band; keyed, nothing moves */
+    for (int how = 0; how < 10; how++) {
+        sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read();
+        if (how == 9) ham_name(0, 1);
+        ham_name(1, 1);
+        if (how == 8) { vfo[1].band[2].decod_mode = DEMOD_LSB; prog_freq(0, 50300000u); }   /* that band's B is on LSB by itself */
+        if (how == 9) vfo[1].band[1].decod_mode = DEMOD_USB;   /* set since: A's side held stays, as with none named */
+        if (how == 0) { sbp_key(3845000u); sbp_key(14230000u); vfo[1].band[1].decod_mode = DEMOD_LSB; }
+        if (how == 1) { (void)Pmr171ModeKey_Set(UK_MD_FM); (void)Pmr171ModeKey_Set(UK_MD_SSTV); }
+        if (how == 2) { Pmr171ModeKey_NotPick(3); Pmr171ModeKey_NotPick(NO_CHAN); }
+        if (how == 3) { UiAction_ToggleVfoAB(); CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == 0); UiAction_ToggleVfoAB(); }
+        if (how == 4) prog_freq(0, 50300000u);
+        if (how == 5) vfo[1].band[1].decod_mode = DEMOD_USB;   /* A=B, or anything else that set B since */
+        if (how == 6) { ts.txrx_mode = TRX_MODE_TX; ham_name(1, 0); glue_select_vfo(true); CHECK(!is_vfo_b() && sbp_side(UK_MD_SSTV) == 0 && cat_reads(1) == CAT_M_LSB); ts.txrx_mode = TRX_MODE_RX; }
+        glue_select_vfo(true); CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == (how == 6 || how == 7 || how == 9));
+    }
+    /* a person's side picked after a program named B's, by the MODE key, UHSDR's SIDEBAND (the last one not looked at yet) or a tap in the
+     * app: at the program's swap the person's counts, a pick kept or the recommended side back; named after it, the program's */
+    for (int by = 0; by < 3; by++) for (int b = 0; b < 2; b++) for (int twice = 0; twice < 2; twice++) for (int after = 0; after < 2; after++) {
+        const uint8_t was = b ? DEMOD_USB : DEMOD_LSB;
+        sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); vfo[1].band[1].decod_mode = was; ham_read(); ham_name(1, b);
+        for (int k = 0; k <= twice; k++) { if (k) (void)Pmr171ModeKey_Now(); if (by < 2) sbp_flip(by, UK_MD_SSTV, !sb_now(UK_MD_SSTV)); else app_side(UK_MD_SSTV, !sb_now(UK_MD_SSTV), 1); }
+        if (after) { vfo[1].band[1].decod_mode = was; ham_read(); ham_name(1, b); }
+        glue_select_vfo(true);
+        CHECK(is_vfo_b() && sbp_side(UK_MD_SSTV) == (after ? b : !twice) && sb_mem[UK_MD_SSTV] == (twice ? 0u : 2u));
+    }
+    /* the band moved and back by the program: B of that band is still the one it named */
+    sbp_start(UK_MD_SSTV, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read(); ham_name(1, 1);
+    prog_freq(0, 50300000u); prog_freq(0, 14230000u); glue_select_vfo(true); CHECK(sbp_side(UK_MD_SSTV) == 1);
+    /* voice, and a mode with no side: the VFO's own as stored, nothing held */
+    sbp_start(UK_MD_LSB, 14230000u); ts.band = &bands[1]; prog_vfos(); ham_read(); ham_name(1, 0); ham_name(1, 1);
+    glue_select_vfo(true); CHECK(ts.dmod_mode == DEMOD_LSB && sb_hold == UK_MODES);
+    /* an FT-817 mode the radio refuses names no side: the one in use isn't held */
+    sbp_start(UK_MD_SSTV, 7171000u); prog_vfos(); ft817.req[0] = 5u; ft817_cmd(FT817_MODE_SET);
+    CHECK(sbp_side(UK_MD_SSTV) == 1 && sb_hold == UK_MODES); prog_freq(0, 14230000u); CHECK(sbp_side(UK_MD_SSTV) == 0);
+}
 static void prog_tests(void)
 {
     prog_all();
+    ham_tests();
     /* keyed, no route moves the side */
     for (int route = 0; route < 3; route++) for (int lsb = 0; lsb < 2; lsb++) {
         sbp_start(UK_MD_SSTV, 7171000u); prog_vfos(); prog_name(route, UK_MD_SSTV, lsb);
@@ -634,8 +732,63 @@ static void cw_codes(void)
     ts.vfo_mem_mode &= ~VFO_MEM_MODE_VFO_B;
 }
 
+/* side-lows (known issue 22): every way into CW, from every mode, on the radio's own code, with 7.030 MHz in CW kept wherever the
+ * radio keeps a frequency: the band memories of both VFOs, the digital modes' last dials, the VFO's place before the tile.
+ * The dial stays where it is. Channels, a scan's end and the A/B swap have a frequency of their own and go there */
+static bool Pmr171Tuner_CwHeld(void) { return false; }
+static bool Pmr171SwrSweep_CwHeld(void) { return false; }
+static void Pmr171UiKeys_Stays(uint32_t hz) { (void)hz; }
+#include TILE_FN
+enum { CW_KEY, CW_NEXT, CW_CAT2, CW_CAT3, CW_HAM, CW_FT2, CW_FT3, CW_APP, CW_LINK, CW_WAYS };
+static const char *const cw_way[CW_WAYS] = { "the MODE key or list", "UHSDR's next mode", "CAT, CW", "CAT, CW-R", "Hamlib's frame", "FT-817, CW", "FT-817, CW-R", "a tap in the app", "the link" };
+static void into_cw(int way)
+{
+    switch (way) {
+    case CW_KEY: (void)Pmr171ModeKey_Set(UK_MD_CW); break;
+    case CW_NEXT: for (int i = 0; i < 9 && ts.dmod_mode != DEMOD_CW; i++) UiDriver_ChangeToNextDemodMode(false); break;
+    case CW_CAT2: glue_set_mode(2, 0xFF); break;
+    case CW_CAT3: glue_set_mode(3, 0xFF); break;
+    case CW_HAM: ham_read(); ham[0] = 3; glue_set_mode(ham[0], ham[1]); break;
+    case CW_FT2: ft_mode(2); break;
+    case CW_FT3: ft_mode(3); break;
+    default: Pmr171ModeKey_Hand(way == CW_APP); link_mode(2); Pmr171ModeKey_Hand(0); break;
+    }
+}
+static void cw_dial(void)
+{
+    static const uint32_t at[] = { 3845000u, 7171000u, 14230000u, 21074000u, 50300000u };
+    static const char *const from[] = { "", " after the FT8 tile", " after the FT8 tile, the mode before it CW on 7.030", " after the FT8 tile left by MENU held", " after a restart" };
+    unsigned n = 0, bad = 0;
+    for (unsigned m = 0; m < UK_MODES; m++) for (unsigned d = 0; d < 5u; d++) for (int f = 0; f < 5; f++) for (int way = 0; way < CW_WAYS; way++) {
+        if (m == UK_MD_FDV) continue;
+        sbp_start(m, at[d]); prog_vfos(); ft8t.on = 0;
+        if (f == 2) { (void)Pmr171ModeKey_Set(UK_MD_CW); df.tune_new = 7030000u; ts.band = &bands[0]; }
+        if (f >= 1 && f <= 3) CHECK(ft8_open());
+        if (f == 3) { ft8_back(true); CHECK(df.tune_new == at[d]); }
+        if (f == 4) { (void)Pmr171ModeKey_Now(); sbp_restart(); }
+        for (unsigned v = 0; v < 2u; v++) for (unsigned b = 0; b < 3u; b++) vfo[v].band[b] = (VfoReg){ 7030000u, DEMOD_CW, DigitalMode_None };
+        for (unsigned i = 0; i < UM_DIAL_ROWS; i++) dial_mem[i] = 7030000u;
+        const uint32_t hz = df.tune_new;
+        if (way == CW_NEXT && ts.dmod_mode == DEMOD_CW) continue;
+        into_cw(way); ft8_back(false);
+        const bool ok = ts.dmod_mode == DEMOD_CW && df.tune_new == hz;
+        ft8_back(true);                      /* and MENU held after it, the tile long over */
+        n++;
+        if (!(ok && df.tune_new == hz) && bad++ < 4u) printf("into CW by %s from mode %u%s: %u Hz, not %u\n", cw_way[way], m, from[f], (unsigned)df.tune_new, (unsigned)hz);
+    }
+    CHECK(n > 4000u && bad == 0);
+    printf("into CW: %u ways walked, %u with the dial moved\n", n, bad);
+    /* the one that goes to 7.030, the owner's word: FT8's tile opened from CW there and left by MENU held, nothing touched */
+    sbp_start(UK_MD_CW, 7030000u); CHECK(ft8_open() && df.tune_new == 7074000u);
+    ft8_back(true); CHECK(df.tune_new == 7030000u && ts.dmod_mode == DEMOD_CW);
+    /* the TEXT tile's own CW keeps the dial, in and out */
+    sbp_start(UK_MD_USB, 14230000u); CHECK(text_open() && ts.dmod_mode == DEMOD_CW && df.tune_new == 14230000u);
+    ft8_back(true); CHECK(ts.dmod_mode == DEMOD_USB && df.tune_new == 14230000u);
+}
+
 int main(void)
 {
+    cw_dial();
     sb_pick_tests();
     /* point 1, the 80 m and 40 m SSTV dials (3845, 3735, 7171 kHz; the table says LSB): the owner's rule (#72,
      * 17 Dec 2026): SSTV starts there on the table's LSB until the user's first pick, USB everywhere else. The

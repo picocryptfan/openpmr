@@ -26,6 +26,8 @@ void Pmr171ModeKey_NotPick(uint16_t ch);   /* the side in use was set by a chann
 void Pmr171ModeKey_OwnSave(void);    /* dec-chan: the VFO left for a channel or a scan, voice's side on it kept */
 void Pmr171ModeKey_OwnBack(void);    /* and back: voice on it when the decoder it was left with is gone */
 void Pmr171ModeKey_ProgSide(void);   /* sb-pick: after a program (CAT, the FT-817 set, the link) named a side, the one in use too */
+void Pmr171ModeKey_ProgOther(uint16_t dm, int is_new);   /* side-lows: the other VFO's demod in a program's mode frame (stock CAT) */
+uint16_t Pmr171ModeKey_SwapDemod(uint16_t dm, uint32_t hz);   /* side-lows: BandDemod for the A/B swap, a side a program named for that VFO first */
 void Pmr171ModeKey_Hand(int on);     /* app-hand: 1 before what a person set in the app, 0 after: as the radio's own keys */
 void Pmr171ModeKey_Prog(int on);     /* sb-pick: 1 before a program's band change or VFO swap, 0 after: its side stays */
 int Pmr171ModeKey_InProg(void);      /* 1 between the two */

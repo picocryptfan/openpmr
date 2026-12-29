@@ -49,8 +49,9 @@ int usbq_put(struct usbq *q, const struct usbq_io *io, const uint8_t *p, uint32_
     /* While nothing of ours is queued the main loop doesn't touch the decoder or the KISS port,
      * so their idle state is safe to read here. The queue honours a HELLO's claim until DTR falls
      * or a BYE is decoded; the BYE leaves rts.hello itself set. */
-    if (!q->open && !(claimed && !q->byed) && !io->wants(io->ctx, p, n, now_ms))
-        return 0;
+    if (!q->open && !(claimed && !q->byed) && !io->wants(io->ctx, p, n, now_ms)
+        && io->cat_len(io->ctx, p, n) >= n)     /* cat-kiss-model: with a frame of ours or KISS's joined behind the CAT's */
+        return 0;                               /* bytes the packet comes here whole, so the drain knows where it ended */
     if (!q->open && !claimed)               /* cat-unkey-3: no session: each packet is judged by itself, as behind a */
         q->byed = true;                     /* BYE, so a CAT command behind a frame of ours still reaches the CAT */
     q->open = true;

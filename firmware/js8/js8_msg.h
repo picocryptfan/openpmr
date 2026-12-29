@@ -93,6 +93,7 @@ int js8_build(enum js8_sub s, const char *mycall, const char *mygrid, const char
 /* receiving: frames joined into messages by audio offset, time in the slot, slot, and the first and last flags. A frame goes
  * to the one message that waits for it there; one that may be either of two goes to neither, and both are kept as lost */
 #define JS8_JOINS 30          /* messages under way at once: as many as a slot's list, JS8_MAX_DECODES (js8_msg.c asserts it) */
+#define JS8_JOIN_SHARE 7      /* of them, those no other speed takes from a speed: below a quarter, so with all taken one speed has more */
 #define JS8_JOIN_GAP 3        /* the slots back that a message's last frame may be: two frames lost */
 struct js8_msg {
     char from[JS8_CALL_LEN], to[JS8_CALL_LEN], grid[5];
@@ -111,8 +112,8 @@ struct js8_msg {
 };
 struct js8_join {
     uint8_t sub;                  /* enum js8_sub, whose frames and slots the calls below mean: set after the init (0
-                                   * Normal), and before a call for another speed's. Messages of all share the places */
-    char me[JS8_CALL_LEN];        /* our callsign, set after the init: when all is full, a message to us goes last */
+                                   * Normal), and before a call for another speed's. Messages of all share the places, JS8_JOIN_SHARE kept for each */
+    char me[JS8_CALL_LEN];        /* our callsign, set after the init: when all is full, a message to us goes last of those that may go */
     struct {
         bool used, first, dim;    /* first: its first frame was read; dim: not told apart from another any more, */
         bool ended, over;         /* and a last frame came for one of them, or for all */

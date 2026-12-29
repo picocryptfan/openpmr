@@ -33,6 +33,7 @@ CdcVcp_CtrlLines_t *Pmr171Oproto_RtsLines(void);
 void Pmr171Oproto_Poll(int connected);
 /* app-rx-audio: the audio interrupt's line-level block (48 kHz, before the speaker volume), copied for stream 5 */
 void Pmr171Oproto_RxAudioTap(const float *x, unsigned n);
+void Pmr171Oproto_IqTap(const float *i, const float *q, unsigned n);
 void Pmr171Oproto_PassStart(void);   /* review-pf2b: a main-loop pass begins; the poll's per-pass caps reset at its next call */
 /* The link holds a key request (counted as CAT PTT, as the watchdogs expect). */
 int  Pmr171Oproto_PttActive(void);

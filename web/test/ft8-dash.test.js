@@ -26,23 +26,24 @@ function page() {
       remove(c) { this.toggle(c, false); }, contains: c => e.className.split(' ').includes(c) };
     return e;
   };
-  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: el, documentElement: {} };
+  const getContext = () => ({ drawImage() {}, fillRect() {}, setTransform() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) });
+  const document = { getElementById: id => byId[id] || (byId[id] = el('x')), createElement: t => Object.assign(el(t), { getContext }), documentElement: {} };
   const cv = document.getElementById('ft8-wf');
   Object.assign(cv, { clientWidth: 300, clientHeight: 40, width: 0, height: 0,
-    getContext: () => ({ drawImage() {}, createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData: d => puts.push(d) }) });
+    getContext });
   document.getElementById('ft8-auto').checked = true;
   document.getElementById('ft8-hz').value = '1500'; document.getElementById('ft8-parity').value = '0';
   const window = { Oproto: O, OprotoFt8: F, location: { hash: '' }, logged: [] };
   window.pmrLog = { fromSpot: s => window.logged.push(s) };
   const ctx = vm.createContext({ window, document, getComputedStyle: () => ({ getPropertyValue: n => (n === '--paper' ? '#000000' : '#ffffff') }),
     setTimeout, clearTimeout });
-  for (const f of ['txstop.js', 'ft8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
+  for (const f of ['txstop.js', 'look.js', 'fall.js', 'lists.js', 'ft8-ui.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '..', f), 'utf8'), ctx);   // dash-all: nav-stop's hub first
   const $ = id => document.getElementById(id);
   const rows = id => $(id).children.map(li => li.children[0]).filter(Boolean);   // the buttons; period lines have none
   return { $, rows, window, puts };
 }
 const cls = (b, c) => b.className.split(' ').includes(c);
-const msgOf = b => b.children[4]._t;
+const msgOf = b => b.dataset.text;   // the whole message; on the screen the mark stands for CQ and for your own call
 
 async function start() {
   const clock = { t: 1000 }, radio = new DemoRadio();
@@ -79,13 +80,20 @@ test('each box fills from the demo\'s decodes; CQs and calls to you are marked',
   assert.ok(me.length, 'a call to you within 30 slots');
   const lines = p.lists.flatMap(f => f.lines), act = p.rows('ft8-act');
   assert.equal(act.length, lines.length, 'Band activity: every decode');
-  assert.ok(p.$('ft8-act').children.some(li => !li.children.length && /^\d\d:\d\d:\d\d, (1st|2nd)/.test(li._t)), 'the periods marked');
-  assert.equal(msgOf(act[act.length - 1]), lines[lines.length - 1].text, 'newest at the foot');
+  const full = [...new Set(p.lists.filter(f => f.lines.length).map(f => f.slot))], newest = p.lists.filter(f => f.slot === full[full.length - 1]).flatMap(f => f.lines);
+  assert.equal(p.$('ft8-act').children.filter(li => li.className === 'part').length, full.length - 1, 'a line between the periods');
+  assert.deepEqual(act.slice(0, newest.length).map(msgOf), newest.map(l => l.text), 'the newest period on top');
+  for (const b of act) if (cls(b, 'cq')) assert.equal('CQ ' + b.children[4].children.map(c => c.textContent).join(' ').replace(/^CQ ?/, ''), msgOf(b), 'the mark and the words are the message');
   for (const b of act) {
     assert.equal(cls(b, 'cq'), /^CQ /.test(msgOf(b)), 'CQ lines marked: ' + msgOf(b));
     assert.equal(cls(b, 'me'), /^X1DEMO /.test(msgOf(b)), 'calls to you marked: ' + msgOf(b));
     if (cls(b, 'me')) assert.equal(b.children[4].children[0].textContent, 'to you', 'said in words too');
   }
+  // beside the list: with the station that called you, only what is between you; the other key shows the RX offset
+  const dx = p.$('ft8-dx').value, both = p.rows('ft8-rx').map(msgOf);
+  assert.ok(both.length && both.every(t => t.split(' ').includes(dx)), 'with the station: ' + both.join(' | '));
+  assert.equal(p.$('ft8-who').textContent, dx);
+  p.$('ft8-side-hz').onclick();
   const rx = p.rows('ft8-rx'), want = lines.filter(l => Math.abs(l.hz - 1500) <= 50 || /^X1DEMO /.test(l.text));
   assert.deepEqual(rx.map(msgOf), want.map(l => l.text), 'RX frequency: the RX offset and calls to you');
   assert.match(p.$('ft8-rx-what').textContent, /^1500 Hz and calls to X1DEMO$/);
@@ -104,7 +112,7 @@ test('Tx1-Tx6 from a tapped decode; Next and Now; Enable TX; your sends red in R
   let cq;
   for (let k = 0; k < 30 && !cq; k++) { await p.slots(1); cq = p.rows('ft8-act').find(b => cls(b, 'cq') && !/X1DEMO/.test(msgOf(b))); }
   assert.ok(cq, 'a CQ within 30 slots');
-  const w = msgOf(cq).split(' '), dx = w.length > 3 ? w[2] : w[1], grid = w[w.length - 1], hz = +cq.children[3]._t, snr = +cq.children[1]._t;
+  const w = msgOf(cq).split(' '), dx = w.length > 3 ? w[2] : w[1], grid = w[w.length - 1], hz = +cq.children[3]._t, snr = +cq.children[1]._t.replace('\u2212', '-');
   p.$('ft8-auto').checked = false;   // a tap fills the messages only
   cq.onclick(); await flush();
   assert.equal(p.radio.txPlan, null, 'nothing sent by a tap without Auto sequence');
@@ -123,7 +131,7 @@ test('Tx1-Tx6 from a tapped decode; Next and Now; Enable TX; your sends red in R
   let sent = [];
   for (let k = 0; k < 4 && !sent.length; k++) { await p.slots(1); sent = p.rows('ft8-rx').filter(b => cls(b, 'sent')); }
   assert.equal(sent.length, 1, 'your send in RX frequency');
-  assert.deepEqual([msgOf(sent[0]), sent[0].children[1]._t], [dx + ' X1DEMO 73', 'TX']);
+  assert.deepEqual([msgOf(sent[0]), sent[0].children[1]._t], [dx + ' X1DEMO 73', 'sent']);
   p.$('ft8-enable').onclick(); await flush();
   assert.match(p.$('ft8-tx').textContent, /Already sending|Not sending/);
   p.window.pmrTxStop.stop(); await flush();
@@ -160,9 +168,11 @@ test('the waterfall: 0-3000 Hz above the dial; a click sets RX, a right-click TX
   const p = await start();
   const dial = p.s.state.rx_hz, n = 480, span = 48000, points = new Array(n).fill(10);
   points[Math.floor((dial + 1500 - (dial - span / 2)) * n / span)] = 90;   // one signal at 1500 Hz audio
-  p.s.emit('spectrum', { centre_hz: dial, span_hz: span, floor_dbm_x10: 0, step_x10: 10, points });
-  const d = p.puts[p.puts.length - 1].data, at = x => d[x * 4];
-  assert.equal(at(150), 255, 'the signal at 1500 Hz'); assert.equal(at(30), 0, 'the noise');
+  const fall = p.$('ft8-wf').fall; let t = 1e5; fall.now = () => t;   // fall.js on a clock of the test's
+  for (let i = 0; i < 12; i++) { t += 50; p.s.emit('spectrum', { centre_hz: dial, span_hz: span, floor_dbm_x10: 0, step_x10: 10, points }); }
+  t += 100; fall.tick();
+  const at = hz => fall.heard(dial + hz);
+  assert.equal(at(1540), 1, 'the signal at 1500 Hz'); assert.ok(at(300) > 0 && at(300) < 0.15, 'the noise'); assert.equal(Math.round(fall.x(dial + 1500)), 150, 'in the middle'); assert.ok(p.puts.length > 0, 'and drawn');
   p.$('ft8-wf').onclick({ clientX: 60 });
   assert.equal(p.$('ft8-mk-rx').style.left, '20.0%');
   p.$('ft8-wf').oncontextmenu({ clientX: 240, preventDefault() {} });

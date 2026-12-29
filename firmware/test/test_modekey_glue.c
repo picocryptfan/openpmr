@@ -16,6 +16,7 @@ static uint8_t sb_mem[UK_MODES];
 static uint8_t sb_auto = UK_MODES, sb_auto_lsb;   /* #72: SSTV's start side, not a pick */
 static uint32_t sb_old;                            /* sb-pick: modes with an older build's pick */
 static uint8_t sb_hold = UK_MODES, sb_hold_lsb;   /* sb-pick: a side a program holds */
+static uint8_t sb_oth;   /* side-lows */
 static bool sb_by_hand;   /* app-hand */
 static bool sb_prog;
 static uint8_t voice_dm, voice_band = 0xFFu;   /* decoder-side 2 */

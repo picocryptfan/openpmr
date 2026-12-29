@@ -74,7 +74,8 @@ STUB uint8_t mode_to_cat(uint8_t d) { return d; }
 #define VFO_MEM_MODE_VFO_B 0x40
 static uint16_t last_pick;                     /* the mode set's path: the mode's last used, as the chain takes it */
 /* rm:2045: a CW mode set turns the I/Q conversion on (2 here) */
-STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pick = ts.filter_path_mem[d % FILTER_MODE_MAX][0]; }
+static bool path_follows;   /* side-lows: a mode set takes the mode's last used path, as the audio chain does */
+STUB void set_mode(uint8_t d, uint8_t cw_lsb) { if (d != ts.dmod_mode) { last_pick = ts.filter_path_mem[d % FILTER_MODE_MAX][0]; if (path_follows) ts.filter_path = last_pick; }
                                                if (d == DEMOD_CW && !ts.iq_freq_mode) { ts.iq_freq_mode = 2; } ts.dmod_mode = d; ts.cw_lsb = cw_lsb; n_mode++; }
 bool RadioManagement_ModeNeedsTranslation(uint8_t mode);
 #include CKG_RM   /* the real one, cut out by the Makefile */
@@ -90,6 +91,10 @@ STUB struct vfo_s *other_vfo(void) { return &vfo[is_vfo_b() ? VFO_A : VFO_B].ban
 STUB void set_split(uint32_t rx, uint32_t tx) { const bool w = tx && tx != rx; if (w) other_vfo()->dial_value = tx; split_on = w; n_split++; }
 /* as the glue's: a channel's path also becomes the mode's last used (filter mode: the demod mode here) */
 STUB void set_filter_path(uint16_t p) { if (p) ts.filter_path_mem[ts.dmod_mode % FILTER_MODE_MAX][0] = p; ts.filter_path = p; n_filter++; }
+#define AUDIO_FILTER_PATH_NUM 87   /* side-lows: chan_filter's */
+#define PATH_ALL_APPLICABLE 0
+STUB bool AudioFilter_IsApplicableFilterPath(uint16_t q, uint16_t fmode, uint8_t p) { (void)q; (void)fmode; return p != 86u; }
+STUB uint16_t AudioFilter_StartPath(uint16_t fmode) { return ts.filter_path_mem[fmode][0]; }
 STUB bool is_splitmode(void) { return split_on; }
 STUB int Pmr171Update_Up(void) { return 0; }   /* the update's question: test_undercover */
 STUB uint32_t Pmr171Tune_Clamp(uint32_t hz) { return hz; }
@@ -185,6 +190,7 @@ static unsigned mk_save, mk_back;   /* dec-chan */
 static void Pmr171ModeKey_NotPick(uint16_t ch) { mk_ch = ch; mk_notpick++; mk_np_prog = mk_prog; }
 STUB void Pmr171ModeKey_Prog(int on) { mk_prog = on != 0; }   /* sb-pick: test_modeset_glue runs the real one */
 STUB int Pmr171ModeKey_InProg(void) { return mk_prog; }
+STUB void Pmr171ModeKey_ProgOther(uint16_t dm, int is_new) { (void)dm; (void)is_new; }   /* side-lows: the same */
 STUB void Pmr171ModeKey_OwnSave(void) { mk_save++; }
 STUB void Pmr171ModeKey_OwnBack(void) { mk_back++; }
 static uint32_t Pmr171UiKeys_KeyUpHz(void) { return df.tune_new; }   /* fix-333-14: the key-up's frequency, no split here */
@@ -1548,6 +1554,40 @@ static void k_own_loops(void)   /* review-260i 5: own_mode's two path loops, eac
     CHECK(last_pick == 32);                                         /* the first loop: the mode set takes the VFO's path */
     CHECK(ts.dmod_mode == DEMOD_FM && ts.filter_path == 33 && ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 32);   /* the second */
 }
+/* side-lows (known issue 15): each channel, entered every way: the same filter in effect and as the mode's last used. 5 FM with a
+ * path of its own, 6 FM and 8 USB with none, 7 FM with one its mode doesn't allow, from the VFO in FM and in USB */
+static void k_filter_ways(void)
+{
+    static const char *const way[] = { "its number from the VFO", "after 5", "after 5, 8 and 5", "after the width was turned on 5", "after a frequency typed on 5", "at a scan's stop, from 5", "written again while on it" };
+    unsigned n = 0, bad = 0;
+    path_follows = true;
+    for (int v = 0; v < 2; v++) for (uint16_t ch = 5; ch <= 8; ch++) for (unsigned w = 0; w < 7u; w++) {
+        setup2(false);
+        put(5, 145000000u, 145000000u, DEMOD_FM, 0, 44); put(6, 145500000u, 145500000u, DEMOD_FM, 0, 0);
+        put(7, 146000000u, 146000000u, DEMOD_FM, 0, 86); put(8, 14250000u, 14250000u, DEMOD_USB, 0, 0);
+        const uint8_t vm = v ? DEMOD_USB : DEMOD_FM;
+        ts.dmod_mode = vm;
+        ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] = 32; ts.filter_path_mem[DEMOD_USB % FILTER_MODE_MAX][0] = 21;
+        ts.filter_path = 33;                                        /* the VFO's, not its mode's last used */
+        const uint16_t want_p = ch == 5 ? 44 : ch == 8 ? (v ? 33 : 21) : v ? 32 : 33;
+        if (w >= 1u) { want_put(W_FULL, 5, 0, W_NO_MODE); tick(); }
+        if (w == 2u) { want_put(W_FULL, 8, 0, W_NO_MODE); tick(); want_put(W_FULL, 5, 0, W_NO_MODE); tick(); }
+        if (w == 3u) ts.filter_path = ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] = 45;
+        if (w == 4u) { Pmr171ChanUi_FreqMoved(145000000u, 145100000u); df.tune_new = 145100000u; tick(); want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
+                       ts.dmod_mode = vm; ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] = 32; ts.filter_path = 33; }
+        if (w == 5u) set_cat_mode(ROM[ch].rx_mode);                 /* the scan's own look: the mode alone */
+        want_put(W_FULL, ch, 0, W_NO_MODE); tick();
+        if (w == 6u) { Pmr171ChanUi_ChanTouched(ch); tick(); }
+        n++;
+        if (cui.on != ch || ts.filter_path != want_p || ts.filter_path_mem[ts.dmod_mode % FILTER_MODE_MAX][0] != want_p) {
+            if (bad++ < 6u) printf("channel %u, VFO in %s, %s: filter path %u (last used %u), not %u\n", ch, v ? "USB" : "FM", way[w], ts.filter_path, ts.filter_path_mem[ts.dmod_mode % FILTER_MODE_MAX][0], want_p);
+        }
+        want_put(W_RESTORE, CHANUI_ON_NONE, 0, W_NO_MODE); tick();
+        CHECK(ts.filter_path == 33 && ts.filter_path_mem[DEMOD_FM % FILTER_MODE_MAX][0] == 32 && ts.filter_path_mem[DEMOD_USB % FILTER_MODE_MAX][0] == 21);
+    }
+    path_follows = false;
+    CHECK(n == 56u && bad == 0);
+}
 static void k_sweep_scan(void)   /* review-260h 6: the sweep refuses to start while a scan runs */
 {
     CHECK(CKG_SWEEP_SCAN == 1);
@@ -2784,6 +2824,7 @@ int main(void)
     run("review-260h 1: a move on a split channel", k_split_here);
     run("review-260h 2: a band key's old slot on a channel", k_band_slot);
     run("review-260h 3: DIGI channel, digital mode and filter paths", k_digi_filter);
+    run("side-lows: a channel's filter, entered every way", k_filter_ways);
     run("review-260h 6: no sweep start in a scan", k_sweep_scan);
     run("review-260i 1: an A/B swap on a split channel", k_swap);
     run("review-260i 1: an A/B swap in the VFO, and with a request waiting", k_swap_wait);

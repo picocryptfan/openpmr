@@ -79,10 +79,14 @@
 #include <string.h>
 #ifndef PMR171_NO_RX_AUDIO
 #include "oprxaudio.h"
+#include "opiq.h"
 /* app-rx-audio: the receive audio on stream 5, USB only (oprxaudio.h); the cap bit only when built in */
 static struct oprxa rxa;
 #define OP_RXA_CAPS(kind)  oprxa_caps(kind)
 void Pmr171Oproto_RxAudioTap(const float *x, unsigned n) { oprxa_tap(&rxa, x, n); }
+/* fall-hd: the receiver's I/Q on stream 7, USB only (opiq.h) */
+static struct opiq iq;
+void Pmr171Oproto_IqTap(const float *i, const float *q, unsigned n) { opiq_tap(&iq, i, q, n); }
 #else
 #define OP_RXA_CAPS(kind)  0u
 #endif
@@ -131,7 +135,7 @@ struct op_port {
     char client[OPROTO_NAME_MAX + 1];
     bool settings_on;                       /* this session read the menu or a setting: pushes go */
     bool ft8_on;                            /* this session sent an FT8 command: FT8_LIST pushes go */
-    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_GPS + 1];
+    struct { uint8_t rate; uint16_t points; uint32_t last_ms; } sub[OPS_END];
     uint32_t tx_state_ms;                   /* link-keyed: this port's last TX_STATE; one shared time let the first port starve the second */
     bool gps_once;                          /* a SUBSCRIBE to stream 6: one GPS at once */
     struct oproto_state last_state;
@@ -229,12 +233,13 @@ static void opq_stop(void *ctx, bool first)
     if (first || Pmr171Cat_KeyedOn(0, 0))
         Pmr171Cat_UsbStop();
 }
-/* cat-unkey-3: and a frame of ours or KISS's behind a stock CAT frame just handed over waits for the CAT to read that one */
+/* cat-unkey-3: and a frame of ours or KISS's behind a stock CAT frame waits for the CAT to read that one. Not a C3 or C0
+ * in the rest of a stock frame cut in two: that is what the CAT waits for */
 static bool opq_hold(void *ctx)
 {
     (void)ctx;
     const uint8_t b = opq.buf[opq.tail];
-    return port_hold(P) || (opq.cat_last && (b == OPROTO_SYNC0 || b == KISS_FEND) && !Pmr171Cat_UsbLinkMay());
+    return port_hold(P) || ((b == OPROTO_SYNC0 || b == KISS_FEND) && Pmr171Cat_UsbUnread() && Pmr171Cat_UsbLinkMay());
 }
 static void opq_cut(void *ctx) { (void)ctx; kiss_port_cut(&kp[0]); oproto_dec_cut(&ports[0].link.dec); }   /* the frames opq_wants reads */
 static void opq_fall(void *ctx) { (void)ctx; Pmr171Cat_UsbFall(); }
@@ -1322,6 +1327,16 @@ static void rxa_told(uint8_t rate)
 }
 #endif
 
+#ifndef PMR171_NO_RX_AUDIO
+/* 0 Hz of the I/Q in rx_hz's terms: the LO, off the dial by the shift */
+static uint32_t iq_middle(void)
+{
+    return df.tune_new + freq_delta()
+        + (uint32_t)(ts.dmod_mode == DEMOD_CW ? RadioManagement_GetCWDialOffset() : 0)
+        + (uint32_t)AudioDriver_GetTranslateFreq();
+}
+#endif
+
 static dl_hash_t dl_hash;                /* diag-link: DIAG_GET section 3, a slice each poll */
 #ifdef PMR171_DEV_PEEK
 #include "pmr171_devpeek_glue.h"
@@ -1337,7 +1352,7 @@ static void streams_off(void)
 {
 #ifndef PMR171_NO_RX_AUDIO
     if (P == &ports[0])
-        oprxa_set(&rxa, false);             /* the audio interrupt stops filling frames */
+        oprxa_set(&rxa, false), opiq_set(&iq, false);   /* the audio interrupt stops filling frames */
 #endif
     memset(P->sub, 0, sizeof P->sub);
     P->gps_once = false;
@@ -1668,6 +1683,20 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
             P->sub[OPS_AUDIO].rate = r.u.sub.rate;
             if (P == &ports[0])
                 oprxa_set(&rxa, r.u.sub.rate != 0);
+        } else if (r.u.sub.stream == OPS_IQ) {
+            uint8_t rate;                   /* 214 frames a second on USB; 0 on Bluetooth */
+            const uint8_t e = opiq_subscribe(P->link.kind, P->link.client_max, r.u.sub.rate, &rate);
+            if (e != OPE_OK) {
+                send_error(e, m->type, seq);
+                break;
+            }
+            r.u.sub.rate = rate;
+            r.u.sub.points = 0;
+            P->sub[OPS_IQ].rate = rate;
+            if (P == &ports[0]) {
+                if (rate) iq.centre = iq_middle();   /* the interrupt may fill a frame before the next poll: not with the last run's dial */
+                opiq_set(&iq, rate != 0);
+            }
 #endif
         } else {
             r.u.sub.rate = 0;               /* audio: not on this link */
@@ -2079,9 +2108,14 @@ static void on_msg(void *ctx, struct oproto_link *l, uint8_t seq, const struct o
 
 /* The second capability word, whole: the one place it is made (review of #414: a HELLO once lost the tune bit the
  * start had set, and the app hid Tune and Stop). */
-static uint32_t caps2_now(void)
+static uint32_t caps2_now(uint8_t kind)
 {
     uint32_t c = OPROTO_CAP2_DIAG | OPROTO_CAP2_HAND | (Pmr171Chan_NewStore() ? OPROTO_CAP2_STORE : 0u);
+#ifndef PMR171_NO_RX_AUDIO
+    c |= opiq_caps(kind);                               /* fall-hd: not on Bluetooth */
+#else
+    (void)kind;
+#endif
 #ifndef PMR171_RX_ONLY
     c |= OPROTO_CAP2_WSPR;                              /* wspr-send-3 */
     c |= OPROTO_CAP2_HELL;                              /* hell-send */
@@ -2095,7 +2129,7 @@ static uint32_t caps2_now(void)
 static uint32_t link_caps(void *ctx, uint32_t caps)
 {
     struct op_port *p = ctx;                  /* link_ack reads caps2 after this call */
-    p->link.caps2 = caps2_now();
+    p->link.caps2 = caps2_now(p->link.kind);
 #ifdef PMR171_DEV_PEEK
     if (p == &ports[0]) p->link.caps2 |= OPROTO_CAP2_PEEK | OPROTO_CAP2_SCREEN;   /* the USB cable's alone, at every HELLO */
 #endif
@@ -2217,6 +2251,15 @@ static void streams_poll(uint32_t now)
         rxa_told(OPRXA_RATE);               /* the backup's reads stopped: the audio sends again */
     if (P == &ports[0] && P->sub[OPS_AUDIO].rate)   /* whole frames, each only with OP_RESERVE left for replies */
         (void)oprxa_pump(&rxa, &P->link, port_room(), OP_RESERVE, OPRXA_SLOTS);
+    if (P == &ports[0] && P->sub[OPS_IQ].rate) {    /* after the sound; none while the radio sends or a backup runs */
+        const bool tx = ts.txrx_mode == TRX_MODE_TX;
+        if (tx)
+            opiq_cut(&iq);                  /* the frame begun before it doesn't go on after it; the middle stays: in split the dial is TX's now */
+        else
+            iq.centre = iq_middle();
+        opiq_polled(&iq, now);
+        (void)opiq_pump(&iq, &P->link, port_room(), OPIQ_SLOTS, tx || rxa.held);
+    }
 #endif
     if (due(OPS_SPECTRUM, now)) {
         const uint16_t n = P->sub[OPS_SPECTRUM].points;
@@ -2437,7 +2480,7 @@ void Pmr171Oproto_Poll(int connected)
             oproto_link_init(&ports[i].link, i ? OPL_BT : OPL_USB, pmr171_rfpath_model, 0, OP_CAPS | OP_RXA_CAPS(i ? OPL_BT : OPL_USB) | OPROTO_CAP_NOISE | OPROTO_CAP_VFO | OPROTO_CAP_SCAN | (Pmr171Tuner_Present() ? OPROTO_CAP_TUNER : 0u) | OPROTO_CAP_SAT | OPROTO_CAP_SSTV | OPROTO_CAP_WEFAX | OPROTO_CAP_TEXT
                             | OPROTO_CAP_UPDATE | OPROTO_CAP_SETTAB, &handlers, &ports[i]);   /* bit 28: the serial update passed on the radio (6 Dec 2026) */
             ports[i].link.release = Pmr171_FirmwareName();   /* HELLO_ACK's release name (1.3) */
-            ports[i].link.caps2 = caps2_now();
+            ports[i].link.caps2 = caps2_now(ports[i].link.kind);
             ports[i].link.hello_why = link_hello_why;
             opctl_init(&ports[i].ctl);
             opctl_share(&ports[i].ctl, port_ctl, OP_PORTS);

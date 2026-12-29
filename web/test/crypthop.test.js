@@ -87,3 +87,10 @@ test('the plain words for each receive and time source', () => {
   assert.equal(h({ on: 0 }), 'Hop off');
   assert.equal(hopLine(null), '');
 });
+
+test('the page\'s line names crypt and hop only while on', () => {
+  const { secureLine } = require('../link.js');
+  assert.equal(secureLine({ on: 0 }, { on: 0 }), ''); assert.equal(secureLine(null, null), '');
+  assert.match(secureLine({ on: 1, id: 0x12 }, { on: 0 }), /^Crypt on, key 0012$/);
+  assert.match(secureLine({ on: 1, id: 0x12 }, { on: 1, synced: 1, time: 1, rate: 5, n: 20 }), /^Crypt on, key 0012\. Hop: synced/);
+});
