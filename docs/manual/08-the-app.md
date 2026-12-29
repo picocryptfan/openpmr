@@ -134,6 +134,17 @@ While a device is connected, every page of the app says who. Turn the knob or ch
 
 <!-- source: docs/reports/remote-link.md, docs/reports/remote-sound.md -->
 
+## Inside Dashboard
+
+The app's page can run inside Dashboard. It connects by itself. What it shows depends on where the radio is.
+
+- **The radio on this computer's cable:** you can do nearly everything the app does. Change the radio's settings, change and write channels, set the power, RF gain, noise reduction, AGC, split, RIT and XIT, scan, start FT8 and JS8 decoding, set the clock and your own call and grid, receive pictures, and follow satellites. The front panel is a picture there: the pale keys are pressed at the radio.
+- **The radio at home, from somewhere else:** you can listen, tune, set volume and squelch, and read FT8.
+
+Transmitting, the firmware update, encryption keys, spots, and saving or opening files don't work there yet. Use the app or the radio for those. Hold to transmit shows only as a Stop while the radio sends.
+
+Something left on at the radio may transmit by itself: the CW beacon, the APRS beacon, the KISS TNC, VOX or PTT by USB RTS. While one is on, nothing you change from Dashboard goes to the radio. A line says which one it is. **Turn it off** in that line turns it off; then make your change again. These, and RS-232 CAT, can be turned off from Dashboard but not on.
+
 ## Other programs: the hub and rigctld
 
 The desktop app owns the radio's USB link and shares it. It lends control to one holder at a time, and sends PTT off when whatever keyed the radio goes away. <!-- TX -->
