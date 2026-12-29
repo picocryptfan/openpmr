@@ -68,8 +68,10 @@ ip -n pc route add default via 192.168.1.1
 ip -n vpn route add default via 192.168.1.1
 ip -n tab route add default via $awaygw
 for r in hr mr; do tc -n $r qdisc add dev wan0 root netem delay 20ms 3ms loss 0.5% limit 5000; done
-if has slow; then # a mobile network: 60 to 100 ms and 1 % lost each way, and a router that forgets a port within a minute
-  for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay 80ms 20ms loss 1% limit 5000; done
+ms="80ms 20ms"; if has slow35; then ms="35ms 10ms"; fi
+if has slow || has slow35; then # a mobile network: 60 to 100 ms (or 25 to 45) and 1 % lost each way, and a router that forgets a port within a minute
+  # shellcheck disable=SC2086
+  for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay $ms loss 1% limit 5000; done
   for x in mr phone; do n $x sh -c 'cd /proc/sys/net/netfilter && echo 30 > nf_conntrack_udp_timeout && echo 55 > nf_conntrack_udp_timeout_stream'; done
 fi
 
@@ -82,6 +84,7 @@ router() { # router NS INNER HABIT
     n "$1" iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
     if [ "${4:-}" != open ]; then n "$1" iptables -P INPUT DROP; fi
     if [ "${4:-}" = changes ]; then n "$1" iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --random-fully
+    elif [ "${4:-}" = half ]; then n "$1" iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --to-ports 32768-65535 --random-fully
     elif [ "${4:-}" = high ]; then n "$1" iptables -t nat -A POSTROUTING -o wan0 -p udp -j MASQUERADE --to-ports 49152-65535 --random-fully
     else n "$1" iptables -t nat -A POSTROUTING -o wan0 -j MASQUERADE; fi
   else
@@ -156,12 +159,13 @@ if has moves; then # on the road: the far end's outside address changes in a hel
         ip -n mr addr add $new/24 dev wan0; ip -n mr addr del $old/24 dev wan0; ip -n mr route replace default via 36.51.100.53
         old=$new
       fi
-      if [ "${GAP:-0}" != 0 ]; then for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay 80ms 20ms loss 1% limit 5000; done; fi
+      if [ "${GAP:-0}" != 0 ]; then for f in wan0 lan0; do tc -n mr qdisc replace dev $f root netem delay $ms loss 1% limit 5000; done; fi
       echo "$(date +%s.%N) moved"
     done; } > "$log.moves" 2>&1 < /dev/null &
 fi
 if has portsonly; then
-  n pc timeout 200 python3 -I "$here/try2.py" ports > "$log.home" 2>&1 < /dev/null || true
+  mode=ports; if has spread; then mode=spread try=$here/try3.py; fi # try2.py doesn't know that word
+  n pc timeout 200 python3 -I "$try" $mode > "$log.home" 2>&1 < /dev/null || true
   says=$(tr '\n' ' ' < "$log.home"); says=${says//|/}
   if [[ $says =~ $want && ! $says =~ 36\.51|192\.168 ]]; then echo "ok | $row | $says"; else echo "FAIL | $row | $says"; fi
   exit

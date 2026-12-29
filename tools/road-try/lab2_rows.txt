@@ -10,6 +10,8 @@ away-hotspot-changes|linux|nat keep strict 60000 0|hotspot|yes
 away-hotspot-loose-home|nat keep address 60000 0|nat keep strict 60000 0|hotspot|yes
 away-both-its-routers-change|linux|linux changes|hotspot|yes
 hotspot|linux|linux changes|hotspot slow vpn|yes
+hotspot-35ms|linux|linux changes|hotspot slow35 vpn|yes
+hotspot-half-the-ports|linux|linux half|hotspot slow35 vpn|yes
 hotspot-block512|linux|nat block:512 strict 512 0|hotspot slow vpn|yes
 hotspot-block512-busy|linux|nat block:512 strict 512 250|hotspot slow vpn|yes
 hotspot-counts-up|linux|nat count strict 60000 0|hotspot slow vpn|yes
@@ -29,6 +31,8 @@ vpn-no-right|linux|linux changes|noright|no. Both
 six-both|linux changes|linux changes|six|yes
 six-away-only|linux|linux changes|sixaway|yes
 ports-around|linux|linux|vpn portsonly|around the VPN: .* kept: yes .*address and port: yes
+spread-half-the-ports|linux half|linux|portsonly spread|kept: NO .*ports as they lie: [2-9][0-9] told .* sixteenth of all ports: 0 0 0 0 0 0 0 0 [1-9]
+wifi-35ms|linux|linux|slow35 vpn|yes
 lookup-blocked|linux|linux|blocked|not known
 other-end-missing|linux|linux|alone|not known
 other-end-late|linux|linux|late|yes

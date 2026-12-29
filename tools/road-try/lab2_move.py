@@ -5,9 +5,11 @@ Started by lab2.sh with TRY=this file; settings come from the environment:
   KEEP   seconds between two words on a line  LOST   seconds without an answer that count as broken
   ALONE  seconds the last address is tried alone before the lookup      POLL  seconds between two questions of the home end
   EARLY  seconds taken off the 5 s that the far end waits before it opens its ports
+  OPENS  1: the far end closes every line after 8 s, says nothing for 20 to 40 s and calls again with new ports, as an app that is opened
+  NODES  computers asked in one question of the home end
   PACE   packets a second in the search      OPEN   ports the far end opens
 """
-import importlib.util, os, sys, time
+import importlib.util, os, random, sys, time
 
 E = os.environ
 sys.dont_write_bytecode = True
@@ -18,6 +20,7 @@ num = lambda k, d: float(E.get(k, d))
 LONG, KEEP, LOST, ALONE, POLL, EARLY = (num(k, d) for k, d in
                                         (("LONG", 600), ("KEEP", 0.2), ("LOST", 2), ("ALONE", 1), ("POLL", 3), ("EARLY", 0)))
 t.PACE, t.OPEN, t.HOLD = num("PACE", 50), int(num("OPEN", 256)), 3
+OPENS, NODES = E.get("OPENS"), int(num("NODES", 3))
 t.STOP = 172 + LONG + 60
 
 
@@ -34,6 +37,13 @@ class Long(t.Run):
             if s is not keep:
                 self.sel.unregister(s)
                 s.close()
+
+    def ask(self, now):
+        look = self.look
+        row = look.near(look.theirs, 8)
+        for i in range(min(NODES, len(row))):
+            look.get(row[(look.turn + i) % len(row)], look.theirs, now)
+        look.turn += NODES
 
     def report(self):
         up = [p for p in self.pairs if p.line]
@@ -62,7 +72,7 @@ class Long(t.Run):
         sock, a = p.line[:2]
         p.heard = sock, a, begin
         self.tell("HOLDING")
-        due, first = begin, None
+        due, first, stood = begin, None, begin
         while True:
             now = self.listen()
             if now - begin > LONG:
@@ -80,6 +90,17 @@ class Long(t.Run):
                 lost = first is not None and now - first > LOST
             else:
                 lost = now - p.heard[2] > KEEP + LOST + 0.2
+            if away and OPENS and now - stood > 8 and now - begin < LONG - 60:
+                self.tell("CLOSED")
+                self.drop(extra, None)
+                extra, quiet = [], now + 20 + 20 * random.random()
+                while self.listen() < quiet:
+                    pass
+                w = p.way
+                self.drop([w.sock], None)
+                sock = w.sock = t.door(w.six, w.card, w.at)
+                self.sel.register(sock, t.selectors.EVENT_READ, w)
+                lost = True
             if lost:
                 self.tell("BROKEN")
                 p.line = p.heard = None
@@ -94,7 +115,7 @@ class Long(t.Run):
                 extra = [s for s in olds if s is sock]
                 p.many, self.pairs = [], [p]
                 now = self.now()
-                p.heard, due, first = (sock, a, now), now + KEEP, None
+                p.heard, due, first, stood = (sock, a, now), now + KEEP, None, now
                 self.tell("AGAIN", how)
 
     def again(self, p, sock, a, begin):
@@ -118,12 +139,13 @@ class Long(t.Run):
             if not away:
                 if now - polled > (POLL if self.pairs == [p] else 5):
                     polled = now
-                    look.poll(now)
+                    self.ask(now)
                 if look.found and look.found[0] > self.seq:
                     was, self.pairs = self.pairs, [q for q in self.pairs if q is not p]
                     self.meet(now)
                     self.pairs = self.pairs or was
                     rounds += 1
+                    self.tell("HEARD")
                 if self.pairs != [p]:
                     [self.step(q, now) for q in self.pairs]
                 continue
@@ -138,6 +160,7 @@ class Long(t.Run):
                     left, rounds = now, rounds + 1
                     look.held.clear()
                     self.leave(now)
+                    self.tell("NOTE")
                     q = t.Pair(p.name, w, (a[0], [a[1]], True), now)
                     q.start = now - EARLY
                     self.pairs = [q]
