@@ -815,6 +815,20 @@ fn the_lookup_library_stays_until_every_last_word_is_out() {
     assert!(empty());
 }
 
+/// A one-time text waits without a tick and without a time of the devices': the library that finds it must not end.
+#[cfg(feature = "away-test")]
+#[test]
+fn the_lookup_library_stays_for_a_text_too() {
+    let t = two(echo(), false);
+    let h = t.home.as_ref().unwrap();
+    let o = h.once(Arc::new(|_: &str, _: &str, _: Pair| Ok(()))).unwrap();
+    until("the text can be found", 20, || o.placed.load(Ordering::SeqCst));
+    h.rt.as_ref().unwrap().block_on(rest(&h.sh));
+    assert!(!h.sh.looks.blocking_lock().is_empty());
+    o.end();
+    until("the library ends with the text", 30, || h.sh.looks.blocking_lock().is_empty());
+}
+
 /// Paired anew, the tick is off again: that too may have been the last one.
 #[test]
 fn a_new_pairing_of_the_only_ticked_device_ends_the_library_too() {

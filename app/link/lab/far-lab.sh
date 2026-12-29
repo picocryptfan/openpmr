@@ -40,6 +40,7 @@
 #   once-steady-twice    the text once more, on another device     once-steady-late   the text after its time (20 s there)
 #   once-hotspot-gap     twice 20 s without any network in the line, and another address after it
 #   once-hotspot-moves   the device's address changes twice in the line     once-hotspot-again   both programs ended and started again
+#                        with THEN_HOME= and THEN_CONNECTOR= the second start is of those, as after a new build with the old folders
 #   once-steady-real     paired, then home again with --real, on a radio that is played as well: what it refuses, and what ends it
 #   once-steady-midnight a text made before midnight (UTC) and used after it, when the two meet at another place
 # With WALKS=1 each row's `walks` says what the device's lookup cost, walk by walk (walks.py).

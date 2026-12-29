@@ -140,6 +140,7 @@ fn a_text_pairs_one_device_from_away_and_no_other() {
 /// "Stay reachable from away" is for devices on the list. A text works whatever it says, and the pairing begins that time.
 #[test]
 fn a_text_needs_no_time_to_stay_reachable_and_its_device_begins_one() {
+    const { assert!(!crate::far::many::MANY, "the search is an option of the test's own command, which says whether it is on") };
     let t = Rig::new();
     let stay = || t.r.status(&t.h.0).unwrap().stay.map(|s| (s.hours, s.on)).unwrap();
     assert!(Book::load(&t.h.0, DEVICES).unwrap().stay().is_none() && !stay().1);
