@@ -99,6 +99,25 @@ test('CHIRP generic CSV round trip: tones, DCS, duplex, TX off; DMR named as los
   assert.deepEqual([ours[3].dmr_own, ours[3].dmr_call, ours[3].dmr_slot, ours[1].rx_dcs], [1234567, 91, 1, 0o23 | O.DCS_INVERT]);
 });
 
+test('rows that come back from their own CSV are no change; one edited in the file is', () => {
+  // as the PMR-171 sends them: no DCS, no power level, no tuning step, its own bytes beside
+  const raw = Uint8Array.from([1, 2, 3]), of = c => Object.assign({ rx_tone: 0, tx_tone: 0, flags: 0, power_step: 0, watts_dw: 0, raw }, c);
+  const stored = [of({ index: 0, rx_hz: 146520000, tx_hz: 146520000, mode: 5, name: 'CALLING' }),
+    of({ index: 1, rx_hz: 7074000, tx_hz: 7074000, mode: 0, name: '', watts_dw: 50, power_step: 9 }),
+    of({ index: 2, rx_hz: 438500000, tx_hz: 430900000, mode: 9, dmr_own: 1234567, dmr_call: 91, dmr_type: 0, dmr_cc: 0, dmr_slot: 1 }),
+    { index: 3, rx_hz: 446000000, tx_hz: 446000000, mode: 5, name: 'SHOP' }, { index: 4, rx_hz: 0 }];
+  const put = csv => { const work = copyAll(stored); for (const { chan } of C.parseCsv(csv, null)) work[chan.index] = C.overStored(chan, stored[chan.index]); return work; };
+  const csv = C.exportCsv(stored), same = put(csv);
+  assert.deepEqual(C.changed(stored, same), []);
+  assert.deepEqual(same[0].raw, raw, 'and the channel keeps what a CSV has no column for');
+  const ids = text => C.changed(stored, put(text)).map(c => c.index);
+  assert.deepEqual(ids(csv.replace('SHOP', 'BARN')), [3]);
+  assert.deepEqual(ids(csv.replace('CALLING,146.520,146.520,FM,,', 'CALLING,146.520,146.520,FM,,100.0')), [0], 'a tone');
+  assert.deepEqual(ids(csv.replace(',9,5,', ',9,,')), [1], 'by step, not in watts');
+  assert.deepEqual(ids(csv.replace('SHOP,446.000,446.000,FM,,,,,', 'SHOP,446.000,446.000,FM,,,,,0')), [3], 'a power level, 0 the first');
+  assert.deepEqual(ids(csv + '4,NEW,145.500,,FM\r\n'), [4], 'on an empty channel');
+});
+
 test('a backup restores with its change list, and a changed file is refused', async () => {
   const { radio, s } = await connected();
   const r = await C.readAll(s);
