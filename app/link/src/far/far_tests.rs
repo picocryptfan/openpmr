@@ -85,7 +85,11 @@ fn nothing_else_opens_a_socket() {
         }
     }
     l.sort();
-    assert_eq!(l, ["gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs lookup_host", "mod.rs Allowed(())", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
+    // many.rs opens none there: the socket comes from the gate, with its `Allowed`. It is connected to the home's one address
+    // because only a connected socket is told that nobody listens there.
+    let many = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/far/many.rs")).unwrap();
+    assert_eq!(many.matches("let Ok(s) = super::gate::socket(ok, None).and_then(tokio::net::UdpSocket::from_std) else { return false };\n    if s.connect(home)").count(), 1);
+    assert_eq!(l, ["gate.rs UdpSocket::bind", "lookup.rs Dht::new", "lookup.rs lookup_host", "many.rs .connect(", "mod.rs Allowed(())", "mod.rs Allowed(())", "mod.rs Allowed(())", "pipe.rs .connect(", "pipe.rs TcpListener::bind"]);
 }
 
 #[test]
