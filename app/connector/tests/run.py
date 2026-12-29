@@ -1110,7 +1110,7 @@ class Page:
         t0 = time.monotonic()
         seq = self.send(kind, payload)
         got = []
-        soon(lambda: got.extend(f for f in self.frames(t0) if f[2] == seq) or got, seconds)
+        soon(lambda: got.extend(f for f in self.frames(t0) if f[2] == seq and f[1] not in STREAMS) or got, seconds)
         return (got[0][1], got[0][3]) if got else None
 
     def open(self, seconds=8):
@@ -1130,13 +1130,14 @@ class Page:
 
 
 S, R = struct, sim_radio
+STREAMS = {R.AUDIO, R.IQ, R.SPECTRUM, R.METERS, R.TEXT}     # these carry the radio's own numbers
 # What the page asks for on its Radio page: state, meters, spectrum and text; the sound; and the I/Q
 VIEW, SOUND, FINE = [(1, 10, 0), (2, 5, 0), (3, 20, 512), (4, 1, 0)], (5, 1, 0), (7, 1, 0)
 
 
 def tunes(r, p, hz, mode):
     a = p.ask(R.STATE_SET, S.pack("<BIB", 5, hz, mode))
-    r.ok(a and a[0] == R.STATE and S.unpack_from("<I", a[1])[0] == hz and a[1][8] == mode and (r.radio.hz, r.radio.mode) == (hz, mode), f"it tunes the radio to {hz} Hz and sets the mode")
+    r.ok(a and a[0] == R.STATE and S.unpack_from("<I", a[1])[0] == hz and a[1][8] == mode and (r.radio.hz, r.radio.mode) == (hz, mode), f"it tunes the radio to {hz} Hz and sets the mode" + ("" if a and a[0] == R.STATE else f": {a and (a[0], a[1][:8])}"))
 
 
 def rates(p, seconds=4.0):
@@ -1144,10 +1145,12 @@ def rates(p, seconds=4.0):
     t0 = time.monotonic()
     time.sleep(seconds)
     n, size = {}, {}
-    for _, kind, _, b in p.frames(t0):
+    for t, kind, _, b in p.frames(t0):
+        if t >= t0 + seconds:
+            break
         n[kind], size[kind] = n.get(kind, 0) + 1, size.get(kind, 0) + len(b) + 8
     with p.c.cond:
-        lines = sum(len(json.dumps(m)) for t, m in p.c.got if t >= t0 and m["type"] == "page")
+        lines = sum(len(json.dumps(m)) for t, m in p.c.got if t0 <= t < t0 + seconds and m["type"] == "page")
     return {k: v / seconds for k, v in n.items()}, {k: v / seconds for k, v in size.items()}, lines / seconds
 
 
@@ -1204,9 +1207,8 @@ def page(a):
                 tunes(r, p, 7_074_000, 1)
                 r.home.do("listen")
                 a_ = p.ask(R.STATE_SET, S.pack("<BI", 1, 7_075_000))
-                r.ok(a_ and a_[0] == R.ERROR and soon(lambda: any("May tune" in w.get("say", "") for w in p.words())), "a device that may only listen is told so")
+                r.ok(a_ and a_[0] == R.ERROR and a_[1][0] == 15 and a_[1][3] == 3, f"a device that may only listen is told so: {a_}")
             else:
-                r.radio.pull = None
                 t0 = time.monotonic()
                 r.radio.order("pull")
                 r.ok(soon(lambda: any(w.get("up") is False and w["why"] == CABLE_GONE for w in p.words(t0)), 6), "the cable is pulled: the page hears it")
