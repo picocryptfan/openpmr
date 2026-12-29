@@ -60,6 +60,7 @@ class Radio:
         self.who = []                           # the programs that had the port open when the session began
         self.offs = []                          # (time, what ended it) of every key-up: asked, bye, hello, repeats, silence, port
         self.buf, self.hz, self.mode, self.width = b"", 7_074_000, 1, 2700
+        self.tx = None                          # where a key-up sends, when that isn't where it hears: split
         self.streams, self.due, self.control, self.keyed, self.hand, self.last_ptt, self.heard = {}, {}, 0, False, False, 0.0, 0.0
         self.open, self.silent, self.seq, self.row = False, False, 0, 0
         self.gone = False                       # the cable is out
@@ -86,7 +87,7 @@ class Radio:
             pass
 
     def state(self, seq=None):
-        self.say(STATE, struct.pack("<IIBBHHB", self.hz, self.hz, self.mode, int(self.keyed), self.width, 0, 5), seq)
+        self.say(STATE, struct.pack("<IIBBHHB", self.hz, self.tx or self.hz, self.mode, int(self.keyed), self.width, 0, 5), seq)
 
     def setting(self, item, seq=None):
         self.say(SETTING, struct.pack("<HBiiiB", item, 1 if seq is not None else 3, *ROWS[item], 0), seq)

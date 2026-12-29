@@ -42,6 +42,15 @@ const CHANGES: &[u8] = &[
 /// it. Those may be turned off, no more.
 const ROWS: &[u8] = &[t::SET_STEP, t::SET_VALUE, 0x89];
 const RS232_CAT: u16 = 16822;
+/// The settings rows of this program's own firmware (build.rs, from web/settings-table.js): a row that isn't among them came with a
+/// newer one, and what it can start nobody has asked. It is read, not changed. ACTIONS: those that run something.
+mod rows { include!(concat!(env!("OUT_DIR"), "/rows.rs")); }
+const NEWER: &str = "This setting is newer than this program. Change it at the radio, or install a newer OpenPMR app for Dashboard.";
+/// What can't be undone asks for a finger on the page (design.md, Pages): a script's fault has none.
+const FINGER: Duration = Duration::from_millis(1000);
+const TOUCH: &str = "Nothing was changed: this can't be undone, or it can free a sending, so it needs a finger on the page. Tap the key again.";
+/// Many channels are written after one touch: each must follow the one before within this time.
+const RUN: Duration = ANSWER;
 /// HELLO_ACK's bits for what stays shut on the cable: PTT, text to send, keys, FT8 and JS8 to send, crypt keys, the update (its
 /// two bits); and in the second word the tuner's start and the beacon.
 const SHUT: u32 = 1 << 2 | 1 << 5 | 1 << 11 | 1 << 14 | 1 << 18 | 1 << 19 | 1 << 28 | 1 << 31;
@@ -50,7 +59,8 @@ const SHUT2: u32 = 1 << 3 | 1 << 6;
 /// What the page may send on the cable: None refuses, Some(true) reads or stops something, Some(false) changes something. The
 /// types are named one by one: one that isn't is refused until somebody has asked the firmware what it can start. No change
 /// starts a sending by itself, but most free one that was left on: a beacon waits for FM, for a call sign, for a quiet
-/// channel, a schedule for the clock. So a change goes on only while nothing is left on (`Hub::in_way`, in `page_frame`). Shut here for now, each
+/// channel, a schedule for the clock. So a change goes on only while nothing is left on (`Hub::in_way`, in `page_frame`), and
+/// what can't be undone only with a finger (`needs_finger`). Shut here for now, each
 /// for its own reason (docs/reports/page-full.md): what starts a sending, KEY among it, since a key of the radio's reaches
 /// every menu; the encryption keys, which would pass Dashboard in plain text; the firmware's update and FLASH_READ.
 fn near_rule(ty: u8, p: &[u8]) -> Option<bool> {
@@ -62,12 +72,25 @@ fn near_rule(ty: u8, p: &[u8]) -> Option<bool> {
         _ if READS.contains(&ty) => Some(true),
         _ if CHANGES.contains(&ty) => Some(false),
         _ if ROWS.contains(&ty) && p.len() > 2 => match u16le(p, 0) {
+            row if !rows::ALL.contains(&row) => None,
             row if STARTS_TX.contains(&row) || row == RS232_CAT => (ty == t::SET_VALUE && p[2..] == [0; 4]).then_some(true),
             _ => Some(false),
         },
         _ => None,
     }
 }
+
+/// A change to a settings row that this program doesn't know.
+fn newer(ty: u8, p: &[u8]) -> bool { ROWS.contains(&ty) && p.len() > 2 && !rows::ALL.contains(&u16le(p, 0)) }
+/// What can't be undone: MEM_SET, CHAN_SET, TUNER_MEM_CLEAR, SAT_CLEAR, RESTART and the rows that run something; and what
+/// holds a sending back: TX lock, TX range, Watt protection.
+fn needs_finger(ty: u8, p: &[u8]) -> bool {
+    matches!(ty, 0x62 | 0x6C | 0xAF | 0xAC | t::RESTART)
+        || ROWS.contains(&ty) && p.len() > 2 && [rows::ACTIONS, hub::HOLDS_TX].iter().any(|l| l.contains(&u16le(p, 0)))
+}
+/// A change that can move the radio, so that Dashboard takes the move for the page's: STATE_SET, CHAN_SET (the channel in use),
+/// FT8_CTL, JS8_CTL, VFO_CTL, SCAN_CTL, SAT_CTL and the rows (Mode among them).
+fn moves(ty: u8) -> bool { matches!(ty, t::STATE_SET | 0x6C | 0x91 | 0x9D | 0xA3 | t::SCAN_CTL | t::SAT_CTL) || ROWS.contains(&ty) }
 
 struct Route {
     ours: u8,
@@ -102,9 +125,31 @@ pub struct Page {
     /// Characters sent to it since {"up"}, and those it has said it got.
     sent: u64,
     got: u64,
+    /// The last touch in the page, as Dashboard's own screen tells it: its number, whether the finger is there, and when it last
+    /// was. And when a channel was last let by, for the rest of its run.
+    press: Option<i64>,
+    down: bool,
+    touched: Option<Instant>,
+    run: Option<Instant>,
 }
 
 impl Page {
+    /// `press` goes up with each touch, and a tap is often over when its message is made. The first number heard may be an old one.
+    fn finger(&mut self, press: i64, down: bool) {
+        if press > 0 && (down || self.down || self.press.map_or(false, |p| press > p)) {
+            self.touched = Some(Instant::now());
+        }
+        (self.press, self.down) = (Some(press), down);
+    }
+    /// A finger is there, or was a moment ago; or this channel goes on with a run that one began.
+    fn fingered(&mut self, ty: u8) -> bool {
+        let run = matches!(ty, 0x62 | 0x6C);
+        let yes = self.touched.map_or(false, |a| a.elapsed() < FINGER) || run && self.run.map_or(false, |a| a.elapsed() < RUN);
+        if yes && run {
+            self.run = Some(Instant::now());
+        }
+        yes
+    }
     /// The streams it wants now.
     pub fn wishes(&self) -> Vec<(u8, u8, u16)> {
         if !self.open || self.away || self.hidden {
@@ -163,7 +208,7 @@ impl Con {
         remote_rule(false, Level::Tune, ty, p)
     }
     /// On this computer's own cable, and not held to listening: the page has the rights of the app's window there.
-    fn whole(&self) -> bool { !self.listen && !self.set.home }
+    pub fn whole(&self) -> bool { !self.listen && !self.set.home }
     /// The hub asks the radio what is left on that sends by itself, from the session's start, for the page's changes.
     pub fn page_minds(&self) {
         if let Some(u) = self.up.as_ref().filter(|_| self.whole()) {
@@ -217,6 +262,9 @@ impl Con {
 
     /// A `page` message from Dashboard.
     pub fn page_said(&mut self, m: &Value) {
+        if let (Some(press), Some(down)) = (m.get("press").and_then(Value::as_i64), m.get("down").and_then(Value::as_bool)) {
+            self.page.finger(press, down);
+        }
         if let Some(on) = m.get("shown").and_then(Value::as_bool) {
             self.page.away = !on;
             self.page_turns();
@@ -282,7 +330,7 @@ impl Con {
     /// The radio went.
     pub fn page_down(&mut self) {
         let old = std::mem::take(&mut self.page);
-        self.page = Page { seen: old.seen, away: old.away, hidden: old.hidden, ..Default::default() };
+        self.page = Page { seen: old.seen, away: old.away, hidden: old.hidden, press: old.press, down: old.down, touched: old.touched, ..Default::default() };
         self.page_word();
     }
 
@@ -290,6 +338,9 @@ impl Con {
         let p = &f.payload[..];
         self.page.last = f.seq;
         if let Some((code, detail)) = self.page_rule(f.ty, p) {
+            if self.whole() && newer(f.ty, p) {
+                return self.page_says(f.ty, f.seq, code, detail, NEWER);
+            }
             return self.page_no(f.ty, f.seq, code, detail);
         }
         let sending = self.now().map_or(false, |n| n.sending);
@@ -328,9 +379,13 @@ impl Con {
                 }
                 self.page_tell(t::ACCESS, f.seq, if p[0] != 0 { &[CONTROL, 0] } else { &[hub::LISTEN, hub::REASON_GIVEN_BACK] });
             }
-            // off, which `page_rule` lets by alone: it stops whatever is sent
-            t::PTT if sending => self.stop(None),
-            t::PTT => self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]),
+            // off, which `page_rule` lets by alone: it stops whatever is sent, and it goes out between two sends too
+            t::PTT => {
+                if !sending {
+                    self.page_tell(t::PTT_STATE, f.seq, &[0, 0, 0]);
+                }
+                self.stop(None)
+            }
             _ if self.page.own.is_some() => {
                 if near_rule(f.ty, p) == Some(false) {
                     if sending {
@@ -339,8 +394,13 @@ impl Con {
                     if let Some(no) = self.up.as_ref().and_then(|u| u.road.hub.in_way()) {
                         return self.page_no(f.ty, f.seq, ERR_BUSY, no);
                     }
+                    if needs_finger(f.ty, p) && !self.page.fingered(f.ty) {
+                        return self.page_says(f.ty, f.seq, ERR_BUSY, 0, TOUCH);
+                    }
                     self.page.change = Some(f.seq);
-                    self.page.moved = Some(Instant::now());
+                    if moves(f.ty) {
+                        self.page.moved = Some(Instant::now());
+                    }
                 }
                 self.page_sends(f.ty, f.seq, p);
             }
@@ -388,11 +448,15 @@ impl Con {
     }
     /// An ERROR to the page.
     pub fn page_no(&mut self, ty: u8, seq: u8, code: u8, detail: u8) { self.page_tell(t::ERROR, seq, &[code, ty, seq, detail]) }
-    /// A change of the page's that got no answer from the radio, and why, in words.
-    pub fn page_refused(&mut self, ty: u8, seq: u8, why: &str) {
-        self.page_no(ty, seq, ERR_BUSY, 0);
+    /// An ERROR and its reason in words, on the page's own line.
+    fn page_says(&mut self, ty: u8, seq: u8, code: u8, detail: u8, why: &str) {
+        self.page_no(ty, seq, code, detail);
         self.page_flush(true);
         self.tell(json!({"type": "page", "data": {"say": why}}));
+    }
+    /// A change of the page's that got no answer from the radio, and why, in words.
+    pub fn page_refused(&mut self, ty: u8, seq: u8, why: &str) {
+        self.page_says(ty, seq, ERR_BUSY, 0, why);
         if why == LISTENS {
             self.page.control = false;
             self.page_tell(t::ACCESS, self.page.last.wrapping_add(128), &[hub::LISTEN, 0]);

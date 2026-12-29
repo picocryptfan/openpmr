@@ -222,6 +222,8 @@ struct Key {
 #[derive(Default, Clone, PartialEq)]
 struct Now {
     hz: u32,
+    /// Where a key-up sends: with split, XIT or a repeater's shift it isn't `hz`.
+    tx: u32,
     mode: usize,
     width: u16,
     sending: bool,
@@ -605,7 +607,7 @@ impl Con {
             }
             t::STATE if p.len() >= 12 => {
                 let ours = self.settled(t::STATE_SET, f.seq);
-                let new = Now { hz: u32le(p, 0), mode: p[8] as usize, width: u16le(p, 10), sending: p[9] & 1 != 0 };
+                let new = Now { hz: u32le(p, 0), tx: u32le(p, 4), mode: p[8] as usize, width: u16le(p, 10), sending: p[9] & 1 != 0 };
                 let Some(u) = &mut self.up else { return };
                 if u.ack.is_empty() {
                     return;
@@ -919,9 +921,26 @@ impl Con {
             None | Some(Value::Null) => None,
             Some(w) => Some(w.as_f64().filter(|w| (50.0..=20_000.0).contains(w)).ok_or("The radio has no filter of that width.")? as u16),
         };
+        if let Some(no) = self.now().and_then(|n| self.frees(n.mode, mode.map_or(n.mode, usize::from))) {
+            let why = self.placed(hub::busy(no));
+            self.answer(id, Some(&why));
+            return Ok(());
+        }
         let p = hub::state_set(&rigctld::SetFields { rx_hz: Some(hz as u32), mode, filter_hz, ..Default::default() });
         self.change(id, t::STATE_SET, p, Some(hz as u32));
         Ok(())
+    }
+    /// On this computer's own cable: what was left on and could begin to send by a tuning from mode `was` to `to`, as ERROR 7's
+    /// detail. The CW beacon sends in CW alone, the APRS beacon in FM on a quiet channel, so there any tuning can free
+    /// them; the KISS TNC in FM; VOX in the voice modes. Over the line, and with --listen-only, the hub that takes the change
+    /// holds it back itself.
+    fn frees(&self, was: usize, to: usize) -> Option<u8> {
+        let hub = &self.up.as_ref().filter(|_| self.whole())?.road.hub;
+        let (cw, fm, voice) = (|m| m == 2 || m == 3, |m| m == 5, |m: usize| matches!(m, 0 | 1 | 4 | 5));
+        let may = [cw(to), fm(to), fm(to) && !fm(was), !cw(to) && !voice(was)]; // in STARTS_TX's order
+        let rows = || hub::STARTS_TX.iter().zip(may).enumerate().filter(|(_, (_, m))| *m).map(|(i, (row, _))| (i as u8, hub.left_on(*row)));
+        let on = rows().find(|r| r.1 == Some(true)).map(|r| hub::why::ROW + r.0);
+        on.or_else(|| rows().any(|r| r.1.is_none()).then_some(hub::why::NOT_KNOWN))
     }
     fn set_row(&mut self, m: &Value, id: Option<i64>) -> Result<(), &'static str> {
         let name = m.get("control").and_then(Value::as_str).ok_or(WRONG)?;
@@ -961,7 +980,15 @@ impl Con {
         if self.key.is_some() || self.now().map_or(true, |n| n.sending) {
             return Err("The radio is sending already.");
         }
-        if !inside(self.model().sends, self.now().map_or(0, |n| n.hz)) {
+        let (hz, tx) = self.now().map_or((0, 0), |n| (n.hz, n.tx));
+        if tx != hz {
+            // Dashboard shows `hz` alone, so a press would go out where the person can't see it
+            let mhz = |hz: u32| if hz % 1000 == 0 { format!("{:.3}", hz as f64 / 1e6) } else { format!("{:.6}", hz as f64 / 1e6) };
+            let why = format!("The radio would send on {} MHz, not on the {} MHz shown here. Turn split, XIT or the shift off, or send from the radio.", mhz(tx), mhz(hz));
+            self.answer(id, Some(&why));
+            return Ok(false);
+        }
+        if !inside(self.model().sends, tx) {
             return Err("The radio can't send on this frequency.");
         }
         if !self.up.as_ref().map_or(false, |u| u.control) {
@@ -989,22 +1016,25 @@ impl Con {
             self.send(t::PTT, &[0]);
         }
     }
-    /// Ends whatever is sent, whoever started it. Over the line, and with --listen-only, one PTT off goes out: the one frame
-    /// of that kind on a paired device's list. The hub at the radio does the rest, and only the radio's own word that it is
-    /// off answers this. With nothing sent, or no line, it is answered at once.
+    /// Ends whatever is sent, whoever started it, and whatever goes on by itself between two sends: it goes out whether or not
+    /// the radio is known to send now. Over the line, and with --listen-only, that is one PTT off: the one frame of that kind
+    /// on a paired device's list. The hub at the radio does the rest, and only the radio's own word that it is off answers
+    /// this. With nothing sent, or no line, it is answered at once.
     fn stop(&mut self, id: Option<i64>) {
         let sending = self.now().map_or(false, |n| n.sending);
-        if self.may_send() && self.up.is_some() && (sending || self.key.is_some()) {
-            self.unkey("stop");
-            self.word = Some("stop");
+        if self.may_send() {
+            if sending || self.key.is_some() {
+                self.unkey("stop");
+                self.word = Some("stop");
+            }
             for (ty, p) in hub::stops() {
                 self.send(ty, &p);
             }
-        }
-        if sending && !self.may_send() {
-            self.stopping.push((id, Instant::now() + ANSWER));
+        } else {
             self.send(t::PTT, &[0]);
-            return;
+            if sending {
+                return self.stopping.push((id, Instant::now() + ANSWER));
+            }
         }
         self.answer(id, None);
         if !sending {
@@ -1086,6 +1116,8 @@ impl Con {
         code
     }
 }
+/// With the commit it was built from (build.rs); pack.sh reads it out of the file too, whose program may be another computer's.
+const VERSION: &str = concat!("openpmr-connector ", env!("CARGO_PKG_VERSION"), " from ", env!("OPENPMR_COMMIT"), ".");
 const SILENT: &str = "The radio does not answer. Does it run OpenPMR's own firmware?";
 
 fn hello() -> Vec<u8> {
@@ -1125,7 +1157,7 @@ fn ends(_: Sender<Ev>) {}
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--version") {
-        println!("openpmr-connector {}", env!("CARGO_PKG_VERSION"));
+        println!("{VERSION}");
         return;
     }
     let (tx, rx) = channel();

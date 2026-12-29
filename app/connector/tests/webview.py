@@ -241,6 +241,24 @@ js("document.getElementById('left-on-off').click(); return 1")
 ok(until("/^VOX is off/.test(document.getElementById('left-on-say').textContent)", 5), "Turn it off turns VOX off")
 js(TUNE)
 ok(until("pmrApp.session().state.rx_hz === 14075000", 5) and radio.hz == 14_075_000, "then the change goes through")
+# Dashboard's own Hold to talk sends: the page's key is red, and a press on it stops that
+say(type="send", id=50, press=1, on=True)
+for _ in range(4):
+    turn(0.2)
+    say(type="send", press=1, on=True)
+KEY = "document.getElementById('ptt')"
+ok(radio.keyed and until(f"{KEY}.textContent === 'Keyed elsewhere. Stop' && getComputedStyle({KEY}).display !== 'none'", 1), f"while Dashboard's key sends the page shows a Stop: {js('return ' + KEY + '.textContent')}")
+say(type="send", press=1, on=True)
+js(f"{KEY}.dispatchEvent(new PointerEvent('pointerdown', {{ button: 0, pointerId: 1, bubbles: true, cancelable: true }})); return 1")
+end = time.monotonic() + 0.6        # before Dashboard's last repeat runs out by itself
+while radio.keyed and time.monotonic() < end:
+    turn(0.05)
+ok(not radio.keyed and radio.offs[-1][1] == "asked", "a press on it stops the sending")
+say(type="send", press=1, on=False)
+turn(1)
+ok(js(f"return getComputedStyle({KEY}).display") == "none", "then the key is gone")
+# a channel read before is gone when the connector comes back: it may be another radio
+js("document.getElementById('ch-table').hidden = document.getElementById('ch-tools').hidden = false; return 1")
 js("location.hash = 'system/update'; return 1")
 turn(0.5)
 ok(js("return document.getElementById('dfu').hidden && document.getElementById('connection').hidden && !document.body.innerText.includes('Connect radio')") is True, "no update, no ports, no Connect key")
@@ -249,6 +267,7 @@ con.wait()
 turn(1)
 start()
 ok(until("!!(pmrApp.session() && pmrApp.session().connected && pmrApp.session().state)", 25), "the connector was killed and started again: the page is back by itself")
+ok(js("return document.getElementById('ch-table').hidden && document.getElementById('ch-tools').hidden && pmrChannels.work().length === 0") is True, "and the channels read before are gone")
 js("location.hash = 'operate/radio'; return 1")
 turn(3)
 pictures("with its pictures")

@@ -1079,6 +1079,7 @@ class Page:
 
     def __init__(self, c):
         self.c, self.seq, self.since, self.asleep = c, 0, time.monotonic(), False
+        self.press, self.down = 0, False         # the last touch in the page, which Dashboard tells with every message
         threading.Thread(target=self.tell, daemon=True).start()
 
     def tell(self):
@@ -1120,7 +1121,7 @@ class Page:
 
     def send(self, kind, payload=b""):
         self.seq = (self.seq + 1) & 0xFF
-        self.c.say(type="page", data=base64.b64encode(sim_radio.frame(kind, self.seq, payload)).decode(), press=0, down=False)
+        self.c.say(type="page", data=base64.b64encode(sim_radio.frame(kind, self.seq, payload)).decode(), press=self.press, down=self.down)
         return self.seq
 
     def ask(self, kind, payload=b"", seconds=5):
@@ -1287,6 +1288,7 @@ def page_minds(a):
         c.radio()
         p = Page(c)
         r.ok(bool(p.open()), "it is connected")
+        p.press, p.down = 1, True
         tunes(r, p, 7_075_000, 1)
         kinds = sorted(WHOLE - READ - {0x85, 0x86, 0x89})
         def tries():
@@ -1312,7 +1314,7 @@ def page_minds(a):
             r.ok(got and got[0] == R.SETTING and R.ROWS[item][0] == 0, "the page turns it off")
             time.sleep(0.2)
         # FT8_TX, JS8_TX with the automatic replies alone, WSPR_STATE: run, then what else they carry
-        for kind, on, off in ((0x97, b"\1" + bytes(30), bytes(31)), (0x9F, b"\0\0\0\0\2" + bytes(26), bytes(31)), (0xDB, b"\1" + bytes(30), bytes(31))):
+        for kind, on, off in ((0x97, b"\1" + bytes(30), bytes(31)), (0x9F, b"\0\0\0\0\2" + bytes(26), bytes(31)), (0xDB, b"\1" + bytes(30), bytes(31)), (0xB3, b"\1" + bytes(30), bytes(31))):
             r.radio.say(kind, on)
             time.sleep(0.2)
             came, no = tries()
@@ -1326,13 +1328,153 @@ def page_minds(a):
         c.p.kill()
         c.p.wait()
         R.ROWS[16928][0] = 10
+        r.radio.mute.add(R.SET_GET)                                 # and doesn't answer for it yet
         c = r.talk()
         c.radio()
         p = Page(c)
         r.ok(bool(p.open()), "a new connector")
+        p.press, p.down = 2, True
         came, no = tries()
-        r.ok(not came and set(no) <= {0xE4, 0xE9}, f"knows of the row before the page's first change ({sorted(came)}, {sorted(set(no))})")
+        r.ok(not came and no == [0xE4] * n, f"nothing goes on before the radio has told the rows ({sorted(came)}, {sorted(set(no))})")
+        no = c.ask(type="tune", hz=7_100_000, mode="FM")
+        r.ok(no["type"] != "done" and "known yet" in no["why"], f"nor does Dashboard's own tuning go to FM then: {no.get('why')}")
+        r.radio.mute.clear()
+        r.ok(soon(lambda: tries()[1] == [0xE9] * n, 12), "then the page hears of the row that is on")
         R.ROWS[16928][0] = 0
+
+
+def page_stops(a):
+    """A Stop goes out whether or not the radio is known to send: between two slots, or in a beacon's pause, it says that it
+    doesn't. From Dashboard and from the page, on the cable and from away."""
+    for home in (False, True):
+        with Row("a Stop between two sends, " + ("from away" if home else "on the cable"), a, home=home) as r:
+            r.radio.caps = r.radio.caps2 = 0xFFFFFFFF
+            c = r.paired() if home else r.talk()
+            c.radio()
+            p = Page(c)
+            r.ok(bool(p.open()), "it is connected")
+            r.radio.say(0x97, b"\1" + bytes(30))                     # an FT8 sequence runs, and its slot is over
+            time.sleep(0.3)
+            r.ok(not c.state()["sending"], "the radio doesn't send now")
+            for who, press in (("Dashboard's", lambda: c.ask(type="stop")), ("the page's", lambda: p.send(R.PTT, b"\0"))):
+                mark = len(r.radio.log)
+                press()
+                heard = lambda: {(k, b[:1]) for _, k, b in list(r.radio.log)[mark:]}
+                r.ok(soon(lambda: {(R.PTT, b"\0"), (0x96, b"\0")} <= heard()), f"{who} Stop ends the sequence at the radio ({sorted(heard())})")
+                r.radio.say(0x97, b"\1" + bytes(30))
+                time.sleep(0.3)
+
+
+def page_finger(a):
+    """What can't be undone, and what holds a sending back, needs a finger that Dashboard has seen on the page."""
+    with Row("what our page changes only with a finger", a, home=False) as r:
+        r.radio.caps = r.radio.caps2 = 0xFFFFFFFF
+        c = r.talk()
+        c.radio()
+        p = Page(c)
+        r.ok(bool(p.open()), "it is connected")
+        tunes(r, p, 7_075_000, 1)
+        hard = [(k, b"\1" * 6) for k in (0x62, 0x6C, 0xAF, 0xAC, 0xD2)]
+        for row in (4105, 4106, 4157, 4146, 16553, 16874, 17057):   # the rows that run something; TX lock, TX range, Watt protection
+            hard += [(0x85, S.pack("<Hb", row, 1)), (R.SET_VALUE, S.pack("<Hi", row, 0))]
+        def comes(kind, body):
+            mark = len(r.radio.log)
+            p.send(kind, body)
+            p.ask(R.STATE_GET)
+            return any(k == kind and b == body for _, k, b in list(r.radio.log)[mark:])
+        def none(what):
+            came = [(hex(k), b.hex()) for k, b in hard if comes(k, b)]
+            r.ok(not came, f"{what}: none of {len(hard)} goes on {came}")
+        none("before the first touch")
+        r.ok(any("finger" in w.get("say", "") for w in p.words()), "and the page is told why")
+        r.ok(comes(R.SET_VALUE, S.pack("<Hi", 4154, 5)), "what can be undone needs none")
+        p.press = 1                                                 # a tap: the finger is gone when its message comes
+        r.ok(comes(*hard[0]), "after a tap it goes on")
+        p.down = True
+        came = [comes(k, b) for k, b in hard]
+        r.ok(all(came), f"with the finger there all {len(hard)} go on ({came.count(True)})")
+        p.down = False
+        comes(0x62, b"\1" * 6)
+        for _ in range(4):
+            time.sleep(0.5)
+            if not comes(0x6C, b"\2" * 6):
+                r.ok(False, "a run of channels goes on after its one touch")
+                break
+        else:
+            r.ok(True, "a run of channels goes on after its one touch")
+        none_of = [x for x in hard if x[0] not in (0x62, 0x6C)]
+        r.ok(not any(comes(k, b) for k, b in none_of), "nothing else does")
+        time.sleep(4.2)
+        none("later")
+        c.say(type="page", press=2, down=True)                      # Dashboard's word of a finger, without the page's
+        time.sleep(0.1)
+        p.press = 2
+        r.ok(comes(*hard[2]), "a finger told by itself counts")
+        # a new connector while the page stays: the number it hears first is of an old touch
+        c.p.kill()
+        c.p.wait()
+        c = r.talk()
+        c.radio()
+        p = Page(c)
+        p.press = 7
+        r.ok(bool(p.open()), "a new connector")
+        none("an old touch")
+        # a row of a newer firmware
+        t0 = time.monotonic()
+        p.down = True
+        went = [comes(k, b) for k, b in ((0x85, S.pack("<Hb", 17999, 1)), (R.SET_VALUE, S.pack("<Hi", 17999, 0)), (0x89, S.pack("<H", 17999) + b"X"))]
+        r.ok(not any(went) and any("newer" in w.get("say", "") for w in p.words(t0)), "a row this program doesn't know isn't changed, and the page is told why")
+        r.ok(comes(R.SET_GET, S.pack("<H", 17999)), "it is read")
+        for row in STARTS + (16822,):
+            r.ok(not any(comes(k, b) for k, b in ((R.SET_VALUE, S.pack("<Hi", row, 256)), (R.SET_VALUE, S.pack("<Hi", row, -1)), (0x85, S.pack("<Hb", row, -1)), (0x89, S.pack("<H", row) + b"1"))), f"the row {row} isn't turned on by another value, a step down or a text")
+        # what the page does by itself is no move of the radio's
+        p.down = False
+        comes(0xA6, bytes(10))
+        r.radio.hz = 7_123_000
+        r.radio.state()
+        r.ok(soon(lambda: c.state()["hz"] == 7_123_000) and c.state().get("moved_by") == "radio", "after the page's clock a turn of the radio's knob is the radio's")
+
+
+def dash_tunes(a):
+    """Dashboard's own Radio page on the cable: tuning stays free but where it would let something left on begin to send, and
+    Hold to talk goes out only on the frequency it shows."""
+    rows = {"CW beacon": 4127, "APRS beacon": 16928, "KISS TNC": 16932, "VOX": 16890, "PTT by USB RTS": 16793}
+    with Row("Dashboard's own tuning with something left on, and a press with split", a, home=False) as r:
+        r.radio.caps = r.radio.caps2 = 0xFFFFFFFF
+        c = r.talk()
+        c.radio()
+        hz = [7_050_000]
+        def tune(mode):
+            hz[0] += 1000
+            got = c.ask(type="tune", hz=hz[0], **({"mode": mode} if mode else {}))
+            r.ok((got["type"] == "done") == (r.radio.hz == hz[0]), f"what it answers is what happened ({mode})")
+            return True if got["type"] == "done" else got["why"]
+        def turn(name, on):
+            R.ROWS[rows[name]][0] = on
+            r.radio.setting(rows[name])
+            time.sleep(0.2)
+        # (left on, from this mode, tuned to that one or to none, may it)
+        for name, was, to, may in (("APRS beacon", 1, "USB", True), ("APRS beacon", 1, "FM", False), ("APRS beacon", 5, None, False), ("APRS beacon", 5, "USB", True), ("KISS TNC", 1, "FM", False),
+                                   ("KISS TNC", 5, None, True), ("CW beacon", 1, "CW", False), ("CW beacon", 1, "FM", True), ("VOX", 2, "USB", False), ("VOX", 1, "FM", True), ("VOX", 1, "CW", True), ("PTT by USB RTS", 1, "FM", True)):
+            r.radio.mode = was
+            r.radio.state()
+            turn(name, 1)
+            got = tune(to)
+            r.ok(got is True if may else got is not True and name in got and "home" not in got, f"{name} on, mode {was}, to {to or 'another frequency'}: {got}")
+            turn(name, 0)
+        r.ok(tune("FM") is True, "with nothing left on it tunes to FM")
+        # split, XIT or a shift
+        r.radio.mode, r.radio.hz, r.radio.tx = 1, 14_100_000, 14_200_000
+        r.radio.state()
+        time.sleep(0.2)
+        no = c.ask(type="send", press=1, on=True)
+        time.sleep(0.2)
+        r.ok(no["type"] != "done" and "14.200 MHz" in no["why"] and "14.100 MHz" in no["why"] and not r.radio.keyed and not any(k == R.PTT and b[0] for _, k, b in r.radio.log), f"with split on Hold to talk is refused: {no.get('why')}")
+        r.radio.tx = None
+        r.radio.state()
+        time.sleep(0.2)
+        r.ok(c.ask(type="send", press=2, on=True)["type"] == "done" and r.radio.keyed, "without it a press sends")
+        c.ask(type="send", press=2, on=False)
 
 
 # hub.rs, STARTS_TX, by hand: CW beacon, APRS beacon, KISS TNC, VOX, PTT by USB RTS
@@ -1392,7 +1534,7 @@ def page_rules(a):
                 r.ok(soon(lambda: not r.radio.keyed) and soon(lambda: c.state().get("ended") == "stop"), "and the page's Stop ends it")
 
 
-CASES = [page, page_whole, page_minds, page_rules, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
+CASES = [page, page_whole, page_minds, page_rules, page_stops, page_finger, dash_tunes, line_works, line_breaks, limits, line_ends, home_closes, codes, cable, first_press, by_itself, rules, ends, home_ends, sound, lossy, apart, checker]
 if __name__ == "__main__":
     q = argparse.ArgumentParser()
     q.add_argument("connector")
