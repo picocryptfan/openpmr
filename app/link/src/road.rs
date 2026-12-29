@@ -148,7 +148,7 @@ fn places(address: &str) -> Result<Vec<SocketAddr>, Fault> {
 fn private(address: &str) -> Result<Vec<SocketAddr>, Fault> {
     let near: Vec<SocketAddr> = places(address)?.into_iter().filter(|a| lan(a.ip())).collect();
     if near.is_empty() {
-        return Err(never("That address is on the open internet. Use the home network's own, or that of a private network between your devices."));
+        return Err(never(OPEN));
     }
     Ok(near)
 }
@@ -190,15 +190,19 @@ pub(crate) fn first_of(l: Vec<SocketAddr>, pin: &str, own: &Own, dial: &dyn Fn(&
 /// An error in TLS or after it, in words.
 pub(crate) fn after_knock(e: String) -> Fault {
     if e.contains("pin mismatch") {
-        never("Another computer answers at that address than the one this device was paired with. Pair again if it is yours.")
+        never(ANOTHER)
     } else if e.contains("fatal alert") {
         never(if e.starts_with(crate::remote::SHOWN) { UNKNOWN } else { STRANGER })
     } else {
         later("The line broke while connecting.")
     }
 }
+const ANOTHER: &str = "Another computer answers at that address than the one this device was paired with. Pair again if it is yours.";
 /// It broke off before it had shown who it is.
 const STRANGER: &str = "The computer that answers at that address refuses the connection and doesn't show that it is yours. Is the address right?";
+const OPEN: &str = "That address is on the open internet. Use the home network's own, or that of a private network between your devices.";
+/// Whether it only says who is at home's address here. On another network that is somebody else, or a name leads elsewhere.
+pub(crate) fn elsewhere(f: &Fault) -> bool { [ANOTHER, STRANGER, OPEN].contains(&f.why.as_str()) }
 /// Said by the computer with the right pin alone.
 pub(crate) const UNKNOWN: &str = "The computer at home doesn't know this device, or has removed it. Pair it at home, with a new code.";
 

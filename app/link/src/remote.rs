@@ -377,6 +377,8 @@ struct Live {
     id: u32,
     /// Set once: the session ends, with this as its last word.
     end: Arc<Mutex<Option<&'static str>>>,
+    /// Its line comes from away.
+    away: bool,
 }
 
 impl Live {
@@ -741,6 +743,8 @@ impl Server {
         let holds = live.iter().find(|l| l.hub.holder() == Some(crate::hub::Holder::Remote(l.id))).map(|l| l.key_hash.clone());
         (live.iter().map(|l| l.key_hash.clone()).collect(), holds)
     }
+    /// The keys of the devices whose line now comes from away.
+    pub fn from_away_now(&self) -> Vec<String> { lock(&self.sh.live).iter().filter(|l| l.away && lock(&l.end).is_none()).map(|l| l.key_hash.clone()).collect() }
     /// The switch was turned off by a person: the last word is "off", and no device tries again by itself.
     fn turned_off(&self) { *lock(&self.sh.word) = "off"; }
     /// Who last ended what the radio was sending, and when (Unix s), until the person at the computer has seen it.
@@ -1085,7 +1089,7 @@ fn seen(sh: &Shared, st: &mut PairStore, key_hash: &str) {
 type Session = (Arc<Hub>, u32, Arc<Outbox>, Arc<Mutex<Option<&'static str>>>, Level);
 
 /// A paired device made live, found and put in the hub under the store's lock, which a cut and a removal take too.
-fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
+fn enter(sh: &Shared, key_hash: &str, away: bool) -> Result<Session, &'static str> {
     let mut st = lock(&sh.store);
     let level = match st.find(key_hash) {
         None => return Err(""),
@@ -1110,7 +1114,7 @@ fn enter(sh: &Shared, key_hash: &str) -> Result<Session, &'static str> {
     let out = Arc::new(Outbox::default());
     let id = hub.attach_remote(level, queue_sink(out.clone()));
     let end = Arc::new(Mutex::new(None));
-    live.push(Live { key_hash: key_hash.into(), hub: hub.clone(), id, end: end.clone() });
+    live.push(Live { key_hash: key_hash.into(), hub: hub.clone(), id, end: end.clone(), away });
     drop(live);
     seen(sh, &mut st, key_hash);
     Ok((hub, id, out, end, level))
@@ -1182,7 +1186,7 @@ fn serve(seat: &Seat, doors: Doors, tcp: TcpStream) {
     }
     ws.get_ref().sock.done();
     let paired = !hello.code.is_empty();
-    let (hub, id, out, end, level) = match enter(sh, &key_hash) {
+    let (hub, id, out, end, level) = match enter(sh, &key_hash, seat.away.is_some()) {
         Ok(x) => x,
         Err("") => return, // removed since TLS let it in: a stranger again
         Err(why) => return part(&mut ws, why),
@@ -1317,6 +1321,8 @@ pub struct Remote {
 
 /// Before an error that came once the computer had shown who it is: with a pin, it is the right one that says no.
 pub(crate) const SHOWN: &str = "after the handshake: ";
+/// A handshake may take so long in all.
+const SHAKE: Duration = Duration::from_secs(8);
 impl Remote {
     #[cfg(test)]
     pub fn connect(addr: SocketAddr, pin: Option<&str>, own: &Own) -> Result<Remote, String> {
@@ -1343,8 +1349,23 @@ impl Remote {
         let _ = tcp.set_read_timeout(Some(Duration::from_secs(5)));
         let _ = tcp.set_write_timeout(Some(WRITE_WAIT));
         let mut s = StreamOwned::new(conn, tcp);
-        while s.conn.is_handshaking() {
-            s.conn.complete_io(&mut s.sock).map_err(|e| e.to_string())?;
+        // each read has its time limit, and all of them together too: somebody else at that address may say one byte at a time
+        let began = Instant::now();
+        while s.conn.is_handshaking() || s.conn.wants_write() {
+            if s.conn.wants_write() {
+                s.conn.write_tls(&mut s.sock).map_err(|e| e.to_string())?;
+                continue;
+            }
+            if began.elapsed() >= SHAKE {
+                return Err("no whole handshake in time".into());
+            }
+            if s.conn.read_tls(&mut s.sock).map_err(|e| e.to_string())? == 0 {
+                return Err("closed in the handshake".into());
+            }
+            if let Err(e) = s.conn.process_new_packets() {
+                let _ = s.conn.write_tls(&mut s.sock); // it is told why
+                return Err(e.to_string());
+            }
         }
         // The computer refuses an unknown key after this side's last handshake message: it shows in the next read.
         let (ws, _) = tungstenite::client("ws://openpmr/remote", s).map_err(|e| format!("{SHOWN}{e}"))?;
@@ -1534,6 +1555,9 @@ pub struct Seen {
     #[serde(flatten)]
     pub rec: Paired,
     pub here: bool,
+    /// It is here from another network, by the line from away.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub far: bool,
     /// It has the radio's control now.
     pub tuning: bool,
     /// The tick "May connect from away"; none for a device without a secret for it, and none while `far::FAR` is false.
@@ -1715,6 +1739,7 @@ impl Remotes {
         let st = self.store(dir)?;
         let server = lock(&self.server);
         let (here, holds) = server.as_ref().map(|s| s.here()).unwrap_or_default();
+        let far = server.as_ref().map(|s| s.from_away_now()).unwrap_or_default();
         let (code, fate) = server.as_ref().map_or((None, ""), |s| s.code());
         let stopped = server.as_ref().map(|s| s.stopped()).unwrap_or_default();
         let g = lock(&st);
@@ -1733,7 +1758,7 @@ impl Remotes {
         };
         let stay = (!away.is_empty()).then(|| Staying { hours: stay.0.map_or(STAY, |s| s.hours), until: stay.0.map_or(0, |s| s.until), on: stay.1 });
         let round = (!away.is_empty() && (round || crate::near::vpn(sent_from()))).then_some(round);
-        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
+        let devices = g.list().into_iter().map(|rec| Seen { away: ticks.get(&rec.key_hash).copied(), round: rounds.get(&rec.key_hash).copied(), here: here.contains(&rec.key_hash), far: far.contains(&rec.key_hash), tuning: holds.as_ref() == Some(&rec.key_hash), rec });
         Ok(Status {
             on: g.on(),
             address: at.map(|a| a.to_string()).unwrap_or_default(),

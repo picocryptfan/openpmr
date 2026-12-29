@@ -85,7 +85,6 @@ pub(crate) fn near_id(place: &mainline::Id, i: u8) -> [u8; 20] {
     b
 }
 
-
 // Loopback addresses of their own, as the library keeps one node of each address: only Linux has them all.
 /// A stranger's answer names five addresses that may not be asked. With the library as published each gets packets.
 #[cfg(target_os = "linux")]
@@ -224,7 +223,6 @@ async fn a_node_names_the_homes_own_network() {
     assert_eq!(inside.len(), 0, "nothing goes into the home's own network because a stranger named it");
 }
 
-
 /// Nodes that name an address as ours, and nodes that are slow.
 #[cfg(target_os = "linux")]
 mod led {
@@ -305,4 +303,22 @@ mod led {
         println!("REVIEW a slow walk took {:?}", t0.elapsed());
         assert!(t0.elapsed() < Duration::from_secs(30), "{:?}", t0.elapsed());
     }
+}
+
+/// The nodes a library starts with: never only those at the head of the book.
+#[test]
+fn a_library_starts_with_the_first_nodes_and_with_others() {
+    let l: Vec<SocketAddrV4> = (0..200u16).map(|i| SocketAddrV4::new([20, 1, 1, i as u8].into(), 5000 + i)).collect();
+    let mut seen = std::collections::HashSet::new();
+    for _ in 0..200 {
+        let s = some(&l);
+        assert!(s.len() == FIRST && s[..8] == l[..8] && s[8..].iter().all(|a| l[8..].contains(a)));
+        assert_eq!(s.iter().collect::<std::collections::HashSet<_>>().len(), FIRST, "each once");
+        seen.extend(s);
+    }
+    assert!(seen.len() > 150, "{} of 200 had their turn", seen.len());
+    assert_eq!((some(&l[..5]), some(&l[..0])), (l[..5].to_vec(), vec![]));
+    let mut few = some(&l[..12]);
+    few.sort();
+    assert_eq!(few, l[..12]);
 }

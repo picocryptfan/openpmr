@@ -64,8 +64,9 @@
     + 'and stop what the radio is sending. They can never start a sending. This computer has to be on and awake, with this app open and sharing on.',
   'The two find each other through a public lookup network, the one BitTorrent uses, and then speak to each other alone: no server in between, and nothing to set in your router. '
     + 'While a tick is on, strangers\' computers in that network can see the internet addresses of this computer and of the device, when this computer is on, and when the device looks for it. '
-    + 'Every day other computers of that network are asked, and only the addresses can tell them that it is the same two as the day before. They can\'t read what the two say, and they can\'t get in. '
+    + 'Every day other computers of that network are asked, and only the addresses can tell them that it is the same two as the day before. They can also tell that it is OpenPMR that asks. They can\'t read what the two say, and they can\'t get in. '
     + 'A phone network often gives a device a new way in for every connection: then this computer sends up to 3,500 small packets to that network\'s address to find the right one.',
+  'Whoever has such a device, or a copy of its app\'s folder, can listen and tune from anywhere. If one is lost or stolen, press Remove beside it here at once: its way in ends there and then.',
   '"Cut them off" takes this tick off every device, also off one that was not here for a long time. Set it again for those that may.'];
   const AWAY_TROUBLE = 'Connecting from away could not start on this computer. Turn sharing off and on again. If that doesn\'t help, remove the devices that use it and pair them again at home.';
   const AWAY_OLD = 'Connecting from away: pair it again at home to use this.';
@@ -92,7 +93,7 @@
     'no such pair': 'Nothing is kept for this device to connect from away. Pair it again at home, then tick this.' };
   const awayNo = e => { const w = e && e.message ? e.message : String(e); return AWAY_NO[w] || 'That was not changed: ' + w + '. Is this computer\'s disk full? Try again once there is room.'; };
 
-  const deviceText = d => (d.cut ? 'Cut off: it stays out until you let it back in.' : d.here ? 'Connected now.' : 'Last connected: ' + when(d.seen_s) + '.')
+  const deviceText = d => (d.cut ? 'Cut off: it stays out until you let it back in.' : d.here ? (d.far ? 'Connected now, from away.' : 'Connected now.') : 'Last connected: ' + when(d.seen_s) + '.')
     + ' Paired ' + when(d.paired_s) + '.';
 
   function setup(doc, core, clock) {
