@@ -397,13 +397,13 @@ impl Rpc {
         // If we don't have enough or any closest nodes, call the bootstrapping nodes.
         if routing_table_closest.is_empty() || routing_table_closest.len() < self.bootstrap.len() {
             for bootstrapping_node in self.bootstrap.clone() {
-                query.visit(&mut self.socket, bootstrapping_node);
+                query.visit_named(&mut self.socket, bootstrapping_node);
             }
         }
 
         if let Some(extra_nodes) = extra_nodes {
             for extra_node in extra_nodes {
-                query.visit(&mut self.socket, *extra_node)
+                query.visit_named(&mut self.socket, *extra_node)
             }
         }
 

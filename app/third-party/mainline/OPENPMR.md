@@ -4,7 +4,7 @@ This is the crate `mainline` 8.0.1 (MIT, `LICENSE`, https://github.com/pubky/mai
 
 1. `src/rpc/config.rs`: a setting `allow`, a function that says whether an address may be asked. As published it lets all through.
 2. `src/rpc.rs`: the addresses in an answer that `allow` refuses are never candidates, so they get no question and no ping.
-3. `src/rpc/iterative_query.rs`: a walk ends after 200 visits, and visits nobody new after 20 s.
+3. `src/rpc/iterative_query.rs`: a walk ends after 200 visits, and visits nobody new after 20 s. The nodes it is given to begin with don't count.
 4. `src/rpc.rs`: the address that the answers name as this computer's own gets its ping only when `allow` lets it.
 
 Why: an answer comes from a stranger's computer. As published, one that names addresses in the home's own network has the library send to them, at any port, and there is no end to a walk while closer nodes are named.

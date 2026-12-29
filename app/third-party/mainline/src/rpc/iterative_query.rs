@@ -89,6 +89,7 @@ impl GetMutableOutcome {
 #[derive(Debug)]
 pub(crate) struct IterativeQuery {
     began: std::time::Instant, // OpenPMR
+    named: usize,              // OpenPMR: visits to addresses this program named itself
     pub request: RequestSpecific,
     closest: ClosestNodes,
     responders: ClosestNodes,
@@ -140,6 +141,7 @@ impl IterativeQuery {
             query_requests: Vec::new(),
             visited: HashSet::new(),
             began: std::time::Instant::now(), // OpenPMR
+            named: 0,
 
             responses: Vec::new(),
             mutable_outcome: GetMutableOutcome::default(),
@@ -228,6 +230,13 @@ impl IterativeQuery {
         self.visited.insert(address);
     }
 
+    /// OpenPMR: as `visit`, for an address that no stranger named. It doesn't count towards the limit: with 166 known nodes
+    /// to begin with, 34 visits were left for the way to the target, too few in a network of millions.
+    pub fn visit_named(&mut self, socket: &mut KrpcSocket, address: SocketAddrV4) {
+        self.named += usize::from(!self.visited.contains(&address));
+        self.visit(socket, address);
+    }
+
     /// Return true if a response (by transaction_id) is expected by this query.
     pub fn is_inflight(&self, tid: u32) -> bool {
         self.inflight_requests.contains(&tid)
@@ -314,7 +323,7 @@ impl IterativeQuery {
         if self.began.elapsed() >= MAX_WALK {
             return;
         }
-        for address in to_visit.into_iter().take(MAX_VISITS.saturating_sub(self.visited.len())) {
+        for address in to_visit.into_iter().take((MAX_VISITS + self.named).saturating_sub(self.visited.len())) {
             self.visit(socket, address);
         }
     }

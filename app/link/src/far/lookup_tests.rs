@@ -119,16 +119,30 @@ async fn an_address_that_may_not_be_asked_gets_no_packet() {
     assert!(got() >= 5, "each of them would have been asked");
 }
 
-/// Three hundred nodes, each naming nearer ones.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_walk_that_is_led_on_ends() {
+    let n = led_on(0).await;
+    assert!((150..=201).contains(&n), "{n} nodes asked");
+}
+/// A device that knows many nodes begins with all of them. They leave the walk its whole way to the place.
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn a_walk_that_begins_with_many_nodes_gets_as_far() {
+    let n = led_on(180).await;
+    assert!((150..=201).contains(&n), "{n} nodes asked");
+}
+/// Three hundred nodes, each naming nearer ones: how many are asked, when the walk begins with the first of them and with
+/// `more` others that are gone.
+#[cfg(target_os = "linux")]
+async fn led_on(more: usize) -> usize {
     const ALL: usize = 300;
     let place = Keys::of(&[3; 32], Side::Device, 0).place();
     let l: Vec<UdpSocket> = (0..ALL).map(|i| UdpSocket::bind((Ipv4Addr::new(127, 0, 1 + (i / 200) as u8, 1 + (i % 200) as u8), 0)).unwrap()).collect();
     l.iter().for_each(|s| s.set_nonblocking(true).unwrap());
     let at: Vec<SocketAddrV4> = l.iter().map(|s| s.local_addr().unwrap().to_string().parse().unwrap()).collect();
-    let first = at[0];
+    let others: Vec<UdpSocket> = (0..more).map(|i| UdpSocket::bind((Ipv4Addr::new(127, 0, 5, 1 + i as u8), 0)).unwrap()).collect();
+    let first: Vec<SocketAddrV4> = [at[0]].into_iter().chain(others.iter().map(|s| s.local_addr().unwrap().to_string().parse().unwrap())).collect();
     let id = move |i: usize| {
         let mut b = near_id(&place, 0);
         let far = (ALL - i) as u16;
@@ -150,13 +164,13 @@ async fn a_walk_that_is_led_on_ends() {
                     says_nodes(&b[..n], &id(i), &named).map(|a| s.send_to(&a, from));
                 }
             }
+            let _held = &others; // open, and silent
             std::thread::sleep(Duration::from_millis(1));
         }
     });
-    let l = Lookup::start(&for_a_test(), &[first]).await.unwrap();
+    let l = Lookup::start(&for_a_test(), &first).await.unwrap();
     l.near(place).await;
-    let n = asked.load(Ordering::Relaxed);
-    assert!((150..=200).contains(&n), "{n} nodes asked");
+    asked.load(Ordering::Relaxed)
 }
 
 /// The same with the real rule: six nodes, a home network, and other people's computers.
