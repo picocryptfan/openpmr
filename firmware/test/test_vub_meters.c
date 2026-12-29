@@ -99,6 +99,7 @@ static void t_limit(void)
 #ifndef VUB_FILLED
 /* what that does: 2 m at the stock's watts is over the 6 W cap, and is unkeyed for it; 70 cm at 5 W is not */
 static uint16_t rev_count = 60u;
+static uint16_t settled;       /* what forward reads from 300 ms on; 0: the same all along */
 static unsigned keyed_ms(uint32_t hz, uint16_t count, unsigned max)
 {
     dial_hz = hz;
@@ -110,7 +111,12 @@ static unsigned keyed_ms(uint32_t hz, uint16_t count, unsigned max)
     ts.txrx_mode = TRX_MODE_TX; ts.ptt_req = true;
     Pmr171TxProtect_DriveOn();
     const uint32_t t0 = now_ms;
-    while (ts.txrx_mode == TRX_MODE_TX && now_ms - t0 < max) { tick(); (void)Pmr171TxProtect_Tick(now_ms); }
+    while (ts.txrx_mode == TRX_MODE_TX && now_ms - t0 < max)
+    {
+        if (settled != 0u && now_ms - t0 >= 300u) set_pwr(settled, rev_count);
+        tick();
+        (void)Pmr171TxProtect_Tick(now_ms);
+    }
     const unsigned ms = now_ms - t0;
     ts.txrx_mode = TRX_MODE_RX; ts.ptt_req = false;
     return ms;
@@ -132,10 +138,13 @@ static void t_cap(void)
     const unsigned sixteen = keyed_ms(146520000u, 876u, 3000u);
     CHECK(sixteen < 1600u && pmr171_txpr_trip_last == TXPR_WATT_HIGH, "16 W with it: unkeyed (%u ms, trip %u)", sixteen, pmr171_txpr_trip_last);
     printf("  2 m with the 15 W stop, 16 W: unkeyed %u ms after the drive\n", sixteen);
-    CHECK(keyed_ms(146520000u, 1020u, 200u) >= 200u, "18.8 W in the first 200 ms: the detector's start, not a trip");
-    CHECK(keyed_ms(146520000u, 1500u, 3000u) <= 1000u, "28 W: over it whatever the detector's start");
+    settled = 514u;
+    CHECK(keyed_ms(146520000u, 1020u, 3000u) >= 3000u, "8.9 W, read as 18.8 for the first 300 ms: stays keyed (trip %u)", pmr171_txpr_trip_last);
+    settled = 0u;
+    CHECK(keyed_ms(146520000u, 1020u, 3000u) <= 1100u, "18.8 W all along: unkeyed, with nothing taken off for the detector's start");
+    CHECK(keyed_ms(146520000u, 1500u, 3000u) <= 750u, "28 W: sooner");
     pmr171_watt_w = 5u;
-    CHECK(keyed_ms(146520000u, 514u, 3000u) <= 1200u, "a lower limit the user set still holds, a little later: the first 250 ms count only over 9 W");
+    CHECK(keyed_ms(146520000u, 514u, 3000u) <= 1000u, "a lower limit the user set still holds");
     pmr171_watt_w = TXPR_WATT_HF_DEFAULT;
     w15 = 0;
     CHECK(keyed_ms(146520000u, 514u, 3000u) < 1000u && Pmr171TxProtect_WattLimit(146520000u) == 6u, "the next key-up without it: 6 W again");

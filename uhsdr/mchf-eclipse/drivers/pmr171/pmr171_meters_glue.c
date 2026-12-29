@@ -320,9 +320,9 @@ int Pmr171Meters_UpdatePowerAndVSWR(void)
     {
         vub_limit_curve(m, trim, trim_other);
     }
-    /* the bench: every result counts whole, the first ones too; with the 15 W stop as a release has it, or the first reads, up to
-     * twice too high (row 30), would end every key-up at 8.9 W */
-    Pmr171TxProtect_WattEarly(Pmr171VuBench_W15() ? early : 0);
+    /* the bench: every result counts whole, the first ones too.  With the 15 W stop as well: a key-up at 8.9 W that reads twice
+     * that in its first 250 ms (row 30) isn't ended by it, since 18.7 W all along takes 1050 ms (test_vub_meters) */
+    Pmr171TxProtect_WattEarly(0);
 #else
     Pmr171TxProtect_WattEarly(early);
 #endif
