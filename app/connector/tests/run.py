@@ -1188,16 +1188,20 @@ def page(a):
             r.ok(p.want(*VIEW, SOUND, *([] if home else [FINE])), "the streams are taken")
             tunes(r, p, 7_076_000, 0)
             time.sleep(1.5)
+            row = r.radio.row
             n, size, line = rates(p)
-            r.ok(n.get(R.SPECTRUM, 0) > 12 and 45 < n.get(R.AUDIO, 0) < 55 and n.get(R.METERS, 0) > 3 and (home or n.get(R.IQ, 0) > 200),
+            row = (r.radio.row - row) / 4       # against what the radio sent: on a busy computer it is late itself
+            r.ok(row > 1 and n.get(R.SPECTRUM, 0) > 0.8 * row - 1 and 45 < n.get(R.AUDIO, 0) < 55 and n.get(R.METERS, 0) > 3 and (home or n.get(R.IQ, 0) > 200),
                  "spectrum, sound" + ("" if home else ", I/Q") + " and meters come: " + ", ".join(f"0x{k:02X} {v:.0f}/s {size[k]:.0f} B/s" for k, v in sorted(n.items())) + f"; as lines {line:.0f} B/s")
             c.ask(type="want", list=["meter", {"stream": "spectrum", "points": 256, "per_second": 4}, "sound"])
             t0 = time.monotonic()
             time.sleep(2)
             r.ok(all(c.wait(lambda m, k=k: m["type"] == k, 3, t0) for k in ("meter", "spectrum", "sound")), "Dashboard's own page has its streams beside it")
             c.ask(type="want", list=[])
+            row = r.radio.row
             n, _, _ = rates(p, 2.0)
-            r.ok(n.get(R.SPECTRUM, 0) > 12 and n.get(R.AUDIO, 0) > 45, "and stopping those takes none from ours")
+            row = (r.radio.row - row) / 2
+            r.ok(row > 1 and n.get(R.SPECTRUM, 0) > 0.8 * row - 1 and n.get(R.AUDIO, 0) > 45, "and stopping those takes none from ours")
             t0 = time.monotonic()
             r.radio.order("decode CQ TEST AA00")
             r.ok(soon(lambda: any(k == R.FT8_LIST and b.endswith(b"CQ TEST AA00") for _, k, _, b in p.frames(t0)), 3), "a decoded FT8 line comes")
