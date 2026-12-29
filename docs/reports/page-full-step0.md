@@ -19,13 +19,12 @@
 - **Not seen by the hub:** A-CALL between two calls, and a voice clip that repeats. Started by hand at the radio, they go on whatever the page does. A change of mode or band ends an A-CALL run, but one inside the band moves its next call; any move ends the clip (`acall` 381, `keyer` 376).
 - **A key or a paddle held down** at the radio was not traced: whether a change to CW then sends is not known.
 - **`hub::remote_rule`'s list:** STATE_SET and FM squelch can free a beacon too, but `in_the_way` refuses both to a paired device in just those cases. Nothing to mend.
-- **Dashboard's own Radio page on the cable** tunes with no such check, like the app's own window: tuning to FM there frees an APRS beacon left on. As it was before; not changed.
+- **Dashboard's own Radio page on the cable** tunes with no such check, like the app's own window: tuning to FM there freed an APRS beacon left on. Held back since `page-mend` (`page-full.md`, Mended).
 
 ## Tests
 - On `bf91341c5`: the connector 2 passed, the link 218 passed, 0 failed. `run.py`, the cases `page_minds` (new: every change against each of the five rows and each armed message), `page_whole` and `page_rules`: 20, 17 and 19 right, 0 failed.
-- Not run: the rest of `run.py` (a first try ended in its first case over a wrong path of ours to the stand-in home), and the broken copies of the guards. A merge check had begun. `~/.cache/tmp/page-full-job/rest.sh` runs both, and starts nothing while a merge check runs.
+- On `e599f8f70`: the four broken copies of the guards were each noticed; web tests 275, 292 and 503 right, the layout check 320 of 320, `webview.py` 22 right. All of `run.py`: 290 right, 7 failed, every one a sending that ended after its second and not as the program died. The fault was the simulated radio's: it knew the programs at its port by the port's name, and a sandbox beside it had a terminal of the same name, so it never saw the port let go. Staged with such a sandbox, the same seven rows failed; it now asks for the same device, and they pass (`page-full.md`, Mended). Nothing in the connector held the port.
 - Not tried: Dashboard, a radio. No FM beacon was freed on a radio: the table is from reading.
 
 ## Next
-1. `bash ~/.cache/tmp/page-full-job/rest.sh`, its counts in here. Each of the four broken copies must fail its case.
-2. Then 1 of `page-full.md`'s Next, the page. A refusal comes as ERROR 7 with the details 0xE4 to 0xEC; `link.js` has the words for a page that is near (`near` in `refusal`).
+1. The page is built (`page-full.md`). A refusal comes as ERROR 7 with the details 0xE4 to 0xEC; `link.js` has the words for a page that is near (`near` in `refusal`).
