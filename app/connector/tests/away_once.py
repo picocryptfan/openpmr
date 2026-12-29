@@ -89,6 +89,12 @@ def hears(c, since):
     ok(bool(first) and n >= 40, f"the radio's sound arrives: {n} pieces in 5 s")
 
 
+def netem(*what):
+    """How the mobile network treats every packet from now on."""
+    for f in ("wan0", "lan0"):
+        subprocess.run(["tc", "-n", "mr", "qdisc", "replace", "dev", f, "root", "netem", *what], check=True)
+
+
 def main(program, connector, kind, far, log):
     far = pathlib.Path(far)
     words = [w for w, on in (("--search", "hotspot" in kind), ("--round", kind.startswith("vpn"))) if on]
@@ -137,6 +143,21 @@ def main(program, connector, kind, far, log):
             back = d.there(120, t0)
             ok(bool(gone) and back is not None and d.works(7_020_000 + 1000 * i), f"move {i}: back after {back and round(back, 1)} s")
             ok(bool(home.says("back after", 3, t0)), "and home says so")
+            t0 = time.monotonic()
+            hears(d.c, t0)
+    if kind.endswith("-gap"):
+        # 20 s without any network, and another address after it (far-lab.sh, hotspot-gap)
+        old = "36.51.100.2/24"
+        for i in (1, 2):
+            time.sleep(12)
+            t0 = time.monotonic()
+            netem("loss", "100%")
+            time.sleep(20)
+            old = away.move(i, old)
+            netem(*"delay 80ms 20ms loss 1% limit 5000".split())
+            t1 = time.monotonic()
+            back = d.there(150, t1)
+            ok(bool(d.c.radio(False, 0.1, t0)) and back is not None and d.works(7_020_000 + 1000 * i), f"gap {i}: back after {back and round(back, 1)} s")
             t0 = time.monotonic()
             hears(d.c, t0)
     if kind.endswith("-again"):

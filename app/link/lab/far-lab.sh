@@ -32,6 +32,7 @@
 # first real run (../../connector/tests/away_once.py). Both begin with the lookup network's names, and the device with a text:
 #   once-steady, once-hotspot, once-vpn-hotspot   paired from away, then a line: tuned, the radio's sound arrives
 #   once-steady-twice    the text once more, on another device     once-steady-late   the text after its time (20 s there)
+#   once-hotspot-gap     twice 20 s without any network in the line, and another address after it
 #   once-hotspot-moves   the device's address changes twice in the line     once-hotspot-again   both programs ended and started again
 # With WALKS=1 each row's `walks` says what the device's lookup cost, walk by walk (walks.py).
 #   off               the program as everybody gets it, with a device ticked: not one packet may go out
