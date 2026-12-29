@@ -119,6 +119,35 @@ Branch `far-road-3` from `far-road-2` at ae3859002, with `master` 2ed3b7d9f merg
 **Choices to look at:** the VPN tick is also shown while it is on and no VPN is seen, so that it can be taken off again; a sentence, not a disabled tick, for a device paired before; the five minutes.
 **What will meet `pair-near-2`:** in `remote.rs` the choice of the two doors in `serve` (now written so that master's rule test holds beside the line from away), `address()` (its first half is now `sent_from()`), the `name` step and the end of `pair()`; in `near.rs` the new `vpn` beside `way_out`; in `remote-ui.js` `codeText`; in `remote-ui.test.js` the list of ids.
 
+## After a gap, open routers, a stopped call (far-road-4, 29 Dec 2026)
+Branch `far-road-4` from `far-road-3` at dac0bbe7c. `FAR` and `MANY` stay false. No radio and no real network. The rows ran one at a time, most of them beside a merge check (load 8 to 29 on 8 CPUs), on 756203d12 unless a line says otherwise; no stray in any. The last commit of the code, 8622f2884, moves one question from `many.rs` to `device.rs` and mends new tests; its own rows are in Next 1.
+
+| What | Before | Now |
+|---|---|---|
+| `hotspot-gap`, `-tunnel`: 20 s without network | 33 to 34 s in the middle, 65.7 at worst | 6 of 6 back, 8.1 to 26.3 s, 12.2 in the middle (`hotspot-moves` before: 14.2, 46.0) |
+| `hotspot-open` | 1 of 5 | 4 of 4, after 7.4 to 11.0 s |
+| `con-hotspot-stop`: stopped three times, then a call | no line in 100 s, twice | a line after 7.2 s, 1 row |
+| `con-hotspot-closed`: the app at home closes | "The line to the other computer broke" | "The app on the computer at home was closed", back 5.0 s after it opened, 1 row |
+| `hotspot-idle` (afe5b4265): an hour on which nobody says anything | not known | the line held; the device sent 123 kB and got 162 kB, the call included |
+
+- **After a gap** (`device.rs`): when nodes that were asked kept silent for 4 s and then one answers, the lookup library starts anew, once a call, and the call's time counts from there. So such a call may last up to twice as long as a plain one. An empty walk no longer replaces the nodes known before.
+- **A stopped call, the real cause:** the home's search was not it. The stopped call had read the home's note and kept its number, but not the address in it; the next one asked only for a newer note, found none, and never opened its many ports. The same would have met any device whose first call failed, until the home's next note, up to an hour later. Now the first question of a call takes the same note again (`Lookup::latest`), for its address only: a last word ("off", "cut") is still taken once. The takeover asked for is in too: a call that names none of the ports named before gets what is left of the running search, with no word and no second more (`Search::take_over`).
+- **`hotspot-open`, the cause:** one full word from the device to such a router takes the home's port. The router then gives the home another port, and gives that same one to every later word of the home's, so the whole search is lost (1,109 words in one row, all from one wrong port). Now the device's first words end after three routers, and one more socket asks the home's port for a second: a router that answers "nobody listens here" gets short words only; else full ones follow. **Not known:** how many routers a real phone network has before it changes the port. With more than three, the search works from the second second on, except where the home's router is an open one.
+- **What a call costs** (`WALKS=1`, `app/link/lab/walks.py`): on the old code a call made three walks (the library's own, the home's place, the call's place) and left its note, 158.8 kB out and 337.5 in for three calls. With 16 first nodes in place of all known and the watch over the home's place only for a call that lasts, 135.4 and 308.7 for three calls that took longer (one 17.4 s). The library sends a ping with every question: 16 of the 59 kB out and 16 of the 119 kB in of a first call. The 84 kB of the earlier try isn't reached. What would save most is a call that reads the home's note only when its last address stays silent, at the price of some 12 s more when the home's address has changed: not done, a choice to make.
+- **The app closing** (`Home::stop`): lines have up to 0.7 s to get the link's last word out. Sharing off waits for nothing.
+- **Windows:** the workflow `windows-app` built the app at ae3859002 and dac0bbe7c with success, so the Windows half of `near.rs`, unchanged here, compiles. It has not run.
+
+### New rows for the security table
+| Row | Guard | Test |
+|---|---|---|
+| An old note played again | the same number gives an address only, never a last word; a lower one nothing | `a_note_read_by_a_call_that_ended_still_counts` (the lookup's half) |
+| A paired device that calls again and again to be searched for longer | the words and the 35 s stay those of the first search | `another_call_takes_the_search_over_and_gets_no_word_more` |
+| The tick round a VPN goes off and the disk is full | the lines past the VPN end all the same | `the_tick_round_goes_off_on_a_full_disk_too` |
+| A link that never ends holds the closing app | 0.7 s at most | `a_link_that_never_ends_doesnt_hold_the_app_open` |
+
+The wait for the old line has its test: `the_old_line_is_gone_before_the_new_one_carries_anything` now counts the lines when the new one is handed over. That each new test fails without its guard is not shown yet (`broken.py`, Next 1).
+**Tests** on 8622f2884's code, the parts of `far::` this job touched: 28 passed, **1 failed: `nothing_else_opens_a_socket`**. It lists every place that may open or connect a socket, and `many.rs` now has one `.connect(`, on a socket that `gate::socket` made with its `Allowed`: only a connected socket hears "nobody listens here". The test is left as it is. If the reviewer agrees, `"many.rs .connect("` goes into its list, after `"lookup.rs lookup_host"`.
+
 ## The one-time text: the first test from away (away-test, 29 Dec 2026)
 Branch `away-test` from `far-road-3` at dac0bbe7c, `pair-near-2` (2fce6c1e3) merged in. No real radio and no real network. In every ordinary build `FAR` and `MANY` stay false.
 - **The merge** (e755b2db8) met in `near.rs` (`keep_to` beside `beside`), `remote.rs` (the seat, `address()`), `remote_tests.rs` and `remote-ui.test.js`; both sides kept. The line from away comes from 127.0.0.1, which isn't near in a program, so it would have taken a stranger's seat: `serve` now leaves it out (`the_line_from_away_needs_no_strangers_seat`).
@@ -149,11 +178,9 @@ Branch `away-test` from `far-road-3` at dac0bbe7c, `pair-near-2` (2fce6c1e3) mer
 **To look at:** `nothing_turns_the_rule_off` said that no build option may exist at all. It now names the one there is and still fails on any other; three tests that hold only while the road is off are left out of the feature's own run. If the line breaks between the device's "I have it" and the home's "done", the device counts itself as paired and may need a new text.
 
 ## Next
-0. From away-test: `final.sh` (above) on 7cdeb1776. After the owner's test the feature and its code are taken out: `once.rs`, `once_tests.rs`, `remote_once.rs`, `away_home.rs`, `away_test.py`, `away_once.py`, the lab's `once-*` rows and every line at `feature = "away-test"`.
-1. The figures of `~/.cache/tmp/far-road-2/idle.log` go here. Then `after2.sh calls moves` there with no merge check running, for seconds on a quiet computer, and a test that shows the wait for the old line.
-2. **After a gap:** in `device.rs`, when the first answer of a known meeting node (three or more kept from before) comes only after 4 s, the network has just come back: start `Lookup` anew once, forget what was left and fetched, and count the 40 s from there. An empty `Near` or `Watch` must not replace the nodes. `hotspot-gap` and `-tunnel` should then take about what `hotspot-moves` does.
-3. The cost of a return: measure each walk of the library, then leave out the walk to the home's place while the known nodes answer.
-4. `hotspot-open`. The Windows half of `near.rs` compiled and run.
-5. From far-road, still open: its `after.sh` (first mend `broken.py`): 20 `steady-open` rows on a quiet computer, the 33 broken copies, the sizes.
-6. IPv6. From far-road-3: a new call should take over the home's running search for that device, within the same limits; the app at home, as it closes, should let its last word out before the line goes. The manual, once `FAR` may be true.
-7. The security review, with `cargo audit`. `FAR` stays false until then, `MANY` until the owner's yes to Q223.
+1. `~/.cache/tmp/far-road-4/rest.sh` runs by itself, waiting for each merge check: all tests of the link and the connector on the last commit, 50 or so rows on it (`r5.log`), the broken copies (`broken.log`), the sizes (`rest.log`). Its figures go here.
+2. The one line in `far_tests.rs` above.
+3. `reach.rs`: after five tries without a line the lookup network is asked every 5 minutes only. After a long stretch without network a truck may then wait up to 5 minutes. A try in which no node answered (`No::Lookup`) costs no received data and should not count. Not changed: `away-test` works beside it.
+4. The choice about the cost, above. The Windows half of `near.rs` run on a real VPN.
+5. IPv6. The manual, once `FAR` may be true.
+6. The security review, with `cargo audit`. `FAR` stays false until then, `MANY` until the owner's yes to Q223.

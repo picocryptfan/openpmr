@@ -172,9 +172,14 @@ fn the_old_line_is_gone_before_the_new_one_carries_anything() {
     let old: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
     let seen: Arc<Mutex<Vec<bool>>> = Arc::default();
     let (o, s, talk) = (old.clone(), seen.clone(), echo());
+    // what still carries something when the next line is handed over
+    let (count, left): (Arc<std::sync::OnceLock<Arc<AtomicUsize>>>, Arc<Mutex<Vec<usize>>>) = Default::default();
+    let (c, w) = (count.clone(), left.clone());
     let t = two(
         Arc::new(move |tcp, key| {
             let mut l = lock(&o);
+            // this line is counted already, and nothing else is
+            lock(&w).extend(c.get().map(|n| n.load(Ordering::Acquire)));
             // an end of file, not "nothing yet"
             lock(&s).extend(l.iter().map(|x| x.set_nonblocking(true).is_ok() && matches!(x.peek(&mut [0; 1]), Ok(0))));
             l.push(tcp.try_clone().unwrap());
@@ -183,12 +188,87 @@ fn the_old_line_is_gone_before_the_new_one_carries_anything() {
         }),
         true,
     );
+    assert!(count.set(t.home.as_ref().unwrap().sh.lines.clone()).is_ok());
     let mut a = t.call().unwrap();
     assert!(says(&mut a, b"one"));
     // the echo's own socket shares the flag that the look above sets, so nothing more is asked of the first line
     let mut b = t.call().unwrap();
     assert!(says(&mut b, b"two"));
     assert_eq!(*lock(&seen), [true]);
+    assert_eq!(*lock(&left), [1, 1]);
+}
+
+/// A call that read the home's note and ended before it had a line: the next one gets the same note again.
+#[test]
+fn a_note_read_by_a_call_that_ended_still_counts() {
+    let t = two(echo(), true);
+    let known = Book::load(&t.d.0, HOMES).unwrap().known().to_vec();
+    let public = Keys::of(&t.pair().secret, Side::Home).public();
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let l = Lookup::start(&for_a_test(), &known).await.unwrap();
+        let t0 = Instant::now();
+        let n = loop {
+            if let Some((n, _)) = l.latest(&public, 0).await {
+                break n;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(20));
+            tokio::time::sleep(Duration::from_millis(300)).await;
+        };
+        assert!(l.newer(&public, n).await.is_none());
+        assert_eq!(l.latest(&public, n).await.map(|x| x.0), Some(n));
+        assert!(l.latest(&public, n + 1).await.is_none(), "an older one never");
+    });
+}
+
+/// A line, and the home's end of it. The home has it only once the device has said something.
+fn both(t: &Two, at: &Mutex<Vec<TcpStream>>) -> (device::Line, TcpStream) {
+    let mut l = t.call().unwrap();
+    l.tcp.as_mut().unwrap().write_all(b"hello").unwrap();
+    let t0 = Instant::now();
+    loop {
+        if let Some(x) = lock(at).pop() {
+            return (l, x);
+        }
+        assert!(t0.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_app_closes_and_its_last_word_gets_out() {
+    let at: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
+    let a = at.clone();
+    let mut t = two(Arc::new(move |tcp, _| lock(&a).push(tcp)), true);
+    let (mut l, mut link) = both(&t, &at);
+    // the link's last word and its end, and the app closes in the same moment
+    link.write_all(b"closing").unwrap();
+    drop(link);
+    let t0 = Instant::now();
+    t.home = None;
+    assert!(t0.elapsed() < LAST + Duration::from_millis(500));
+    let s = l.tcp.as_mut().unwrap();
+    s.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+    let mut b = [0; 7];
+    assert!(s.read_exact(&mut b).is_ok() && &b == b"closing");
+}
+
+#[test]
+fn a_link_that_never_ends_doesnt_hold_the_app_open() {
+    let at: Arc<Mutex<Vec<TcpStream>>> = Arc::default();
+    let a = at.clone();
+    let mut t = two(Arc::new(move |tcp, _| lock(&a).push(tcp)), true);
+    let _both = both(&t, &at);
+    let t0 = Instant::now();
+    t.home = None;
+    assert!(t0.elapsed() < LAST + Duration::from_millis(500));
+    // sharing off waits for nothing
+    let mut t = two(echo(), true);
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"on"));
+    let t0 = Instant::now();
+    t.home.as_mut().unwrap().stop(Some(Say::Off));
+    assert!(t0.elapsed() < Duration::from_millis(400));
 }
 
 #[test]
@@ -207,6 +287,24 @@ fn the_tick_round_the_vpn_is_off_until_set_and_stays() {
     t.home = None;
     assert!(round(&t));
     assert!(Book::load(&t.h.0, DEVICES).unwrap().pairs()[0].away, "and the other tick is as it was");
+}
+
+/// The disk takes nothing: the lines past the VPN end all the same, and nothing is begun in their place.
+#[cfg(unix)]
+#[test]
+fn the_tick_round_goes_off_on_a_full_disk_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = two(echo(), true);
+    let h = t.home.as_ref().unwrap();
+    h.go_round(true).unwrap();
+    let mut l = t.call().unwrap();
+    assert!(says(&mut l, b"round"));
+    let may = |m| std::fs::set_permissions(&t.h.0, std::fs::Permissions::from_mode(m)).unwrap();
+    may(0o500);
+    let r = h.go_round(false);
+    let after = says(&mut l, b"after");
+    may(0o700);
+    assert!(r.is_err() && !after);
 }
 
 #[test]

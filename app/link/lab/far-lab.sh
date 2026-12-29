@@ -33,6 +33,7 @@
 #   once-steady, once-hotspot, once-vpn-hotspot   paired from away, then a line: tuned, the radio's sound arrives
 #   once-steady-twice    the text once more, on another device     once-steady-late   the text after its time (20 s there)
 #   once-hotspot-moves   the device's address changes twice in the line     once-hotspot-again   both programs ended and started again
+# With WALKS=1 each row's `walks` says what the device's lookup cost, walk by walk (walks.py).
 #   off               the program as everybody gets it, with a device ticked: not one packet may go out
 #   stray             shows that the recorder works
 set -euo pipefail
@@ -144,6 +145,7 @@ if [ -n "$con" ]; then
   echo "$r $row: strays $s; device sent $(sent tab), got $(got tab) (packets, bytes); $(tail -1 "$log/device")"
   exit
 fi
+if [ -n "${WALKS:-}" ]; then n tab python3 -I "$(dirname "$me")/walks.py" "$log/walks" > /dev/null 2>&1 < /dev/null & fi
 wait=0 calls=1
 case $kind in steady-open-late) wait=9;; again*|hotspot-again) calls=3;; esac
 if [ "$kind" = off ]; then

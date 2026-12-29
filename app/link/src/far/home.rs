@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::io;
 use std::net::{SocketAddr, SocketAddrV4, TcpStream};
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::mpsc;
@@ -42,6 +42,9 @@ const PAST: usize = 16;
 const ROUND_AGAIN: Duration = Duration::from_secs(60);
 const ROUND_LATER: Duration = Duration::from_secs(600);
 
+/// The app closes: the lines have so long to get their last word out.
+const LAST: Duration = Duration::from_millis(700);
+
 /// What came of the tick "round the VPN", for a device's line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -70,11 +73,25 @@ struct Shared {
     many: bool,
     turn: Arc<AtomicBool>,
     round: Mutex<HashMap<String, Round>>,
+    /// Lines that carry something now.
+    lines: Arc<AtomicUsize>,
     #[cfg(feature = "away-test")]
     once: Mutex<Option<Arc<super::once::Once>>>,
     /// The lines that stand, and whether the device's port was searched for: what the test's command tells.
     #[cfg(feature = "away-test")]
-    lines: Mutex<HashMap<String, (quinn::Connection, bool)>>,
+    stands: Mutex<HashMap<String, (quinn::Connection, bool)>>,
+}
+
+/// Counts a line for as long as it is kept.
+struct Counted(Arc<AtomicUsize>);
+impl Counted {
+    fn new(n: &Arc<AtomicUsize>) -> Counted {
+        n.fetch_add(1, Ordering::AcqRel);
+        Counted(n.clone())
+    }
+}
+impl Drop for Counted {
+    fn drop(&mut self) { self.0.fetch_sub(1, Ordering::AcqRel); }
 }
 
 pub struct Home {
@@ -88,11 +105,11 @@ impl Home {
         let book = Book::load(dir, DEVICES)?;
         let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(1).thread_name("far-home").enable_all().build()?;
         let away: Vec<String> = book.pairs().iter().filter(|p| p.away).map(|p| p.key.clone()).collect();
-        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new(), many: many::on(), turn: Arc::default(), round: Mutex::default(),
+        let sh = Arc::new(Shared { ok, own, book: Mutex::new(book), inlet, look: tokio::sync::OnceCell::new(), many: many::on(), turn: Arc::default(), round: Mutex::default(), lines: Arc::default(),
             #[cfg(feature = "away-test")]
             once: Mutex::default(),
             #[cfg(feature = "away-test")]
-            lines: Mutex::default(),
+            stands: Mutex::default(),
         });
         let h = Home { sh, rt: Some(rt), pairs: Mutex::default() };
         away.iter().for_each(|k| h.begin(k));
@@ -129,7 +146,7 @@ impl Home {
     }
     /// A line that stands: how long there and back, and whether the device's port was searched for.
     #[cfg(feature = "away-test")]
-    pub fn line(&self, key: &str) -> Option<(Duration, bool)> { lock(&self.sh.lines).get(key).map(|(c, s)| (c.rtt(), *s)) }
+    pub fn line(&self, key: &str) -> Option<(Duration, bool)> { lock(&self.sh.stands).get(key).map(|(c, s)| (c.rtt(), *s)) }
     /// The ticks, by key.
     pub fn ticks(&self) -> HashMap<String, bool> { lock(&self.sh.book).pairs().iter().map(|p| (p.key.clone(), p.away)).collect() }
     /// Ends what runs for a pair, and returns when it has ended. No `block_on`: a press may come from inside a runtime.
@@ -207,9 +224,14 @@ impl Home {
         Ok(())
     }
     /// Sharing goes off, or the app closes: every device's line, socket and question end before it returns. The ticks and
-    /// the secrets stay. Then each device gets the last word, for 5 s at most, while this has returned already.
+    /// the secrets stay. Then each device gets the last word, for 5 s at most, while this has returned already. With
+    /// nothing to `say` the app closes: the link has said so on its lines, which end by themselves once that is out.
     pub fn stop(&mut self, say: Option<Say>) {
         let Some(rt) = self.rt.take() else { return };
+        let t0 = Instant::now();
+        while say.is_none() && self.sh.lines.load(Ordering::Acquire) > 0 && t0.elapsed() < LAST {
+            std::thread::sleep(Duration::from_millis(5));
+        }
         over(lock(&self.pairs).drain().map(|(_, t)| t).collect());
         let mut l: Vec<([u8; 32], i64, Say)> = Vec::new();
         // a text dies with the home, whatever is said to the devices
@@ -459,6 +481,14 @@ async fn pair(sh: Arc<Shared>, key: String) {
                         // the line that stands goes on until the new one is there
                         l.extend(line.iter().filter_map(|(_, c, _)| of(c.remote_address())));
                         ports.iter().for_each(|p| expect(p, &key, &theirs, l.clone(), Some(CALL + Duration::from_secs(5))));
+                        // Another call from there has other sockets, so none of the ports the nodes saw before. The one
+                        // before it is over: the search that runs is for this one now, and gets no longer by it.
+                        let ports = |l: &[Way]| l.iter().flat_map(|w| w.ports.clone()).collect::<Vec<u16>>();
+                        let (had, has) = (call.as_ref().map(|c| ports(&c.ways)).unwrap_or_default(), ports(&x.ways));
+                        if let (Some((_, s)), Some(w), false) = (&mut search, x.ways.first(), had.iter().any(|p| has.contains(p))) {
+                            say!("the search is this call's now");
+                            s.take_over(w);
+                        }
                         // a device that has heard nothing leaves its call again: from the same address that is one call
                         let same = |c: &Call| c.ways.iter().map(|w| w.ip).eq(x.ways.iter().map(|w| w.ip));
                         let (began, renewed, shy) = call.take().filter(same).map_or((now, false, None), |c| (c.began, c.renewed, c.shy));
@@ -494,7 +524,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
             }
             Some(News::Line { no, c, send, recv }) => {
                 #[cfg(feature = "away-test")]
-                lock(&sh.lines).insert(key.clone(), (c.clone(), search.is_some()));
+                lock(&sh.stands).insert(key.clone(), (c.clone(), search.is_some()));
                 say!("line at port {no} from {}", c.remote_address());
                 (call, search, rest) = (None, None, None);
                 let before = line.take().map(|(_, old, gone)| {
@@ -518,6 +548,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
                     }
                     if let (Ok((link, tcp)), Some(shown)) = (pipe::halves().await, quic::shown(&c)) {
                         if crate::remote::hex(&shown) == k {
+                            let _on = Counted::new(&sh.lines);
                             (sh.inlet)(link, shown);
                             pipe::carry(&c, send, recv, tcp, || door.as_ref()?.quiet(&k)).await;
                         }
@@ -530,7 +561,7 @@ async fn pair(sh: Arc<Shared>, key: String) {
             Some(News::Over { id }) => {
                 if let Some((_, c, _)) = line.take_if(|(i, _, _)| *i == id) {
                     #[cfg(feature = "away-test")]
-                    lock(&sh.lines).remove(&key);
+                    lock(&sh.stands).remove(&key);
                     // either end's address may have changed: this end's is asked for at once
                     if let Some(p) = ports.first() {
                         p.ask_anew();

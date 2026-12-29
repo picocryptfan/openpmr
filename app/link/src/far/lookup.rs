@@ -65,6 +65,22 @@ impl Lookup {
             }
         }
     }
+    /// The newest note from `heard` on: a newer one at once, the one with that very number only when the whole walk found no
+    /// newer.
+    pub async fn latest(&self, public: &[u8; 32], heard: i64) -> Option<(i64, Vec<u8>)> {
+        use futures_core::Stream;
+        let mut l = Box::pin(self.0.get_mutable(public, None, Some(heard.saturating_sub(1).max(0))));
+        let mut same = None;
+        while let Some(i) = std::future::poll_fn(|cx| l.as_mut().poll_next(cx)).await {
+            if i.seq() > heard {
+                return Some((i.seq(), i.value().to_vec()));
+            }
+            if i.seq() == heard {
+                same = Some((i.seq(), i.value().to_vec()));
+            }
+        }
+        same
+    }
     /// Nodes that answered lately, for the next start.
     pub async fn known(&self) -> Vec<SocketAddrV4> { self.0.to_bootstrap().await.iter().filter_map(|a| a.parse().ok()).filter(|a| outside(*a)).collect() }
 }

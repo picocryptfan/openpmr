@@ -26,7 +26,7 @@ const ANSWER: usize = 1500;
 const EVENTS: usize = 128;
 /// How many routers a short packet passes: the home's own, and a second one behind it. It ends at the next, in the
 /// provider's network, long before the other end's router.
-const SHORT: u32 = 3;
+pub(super) const SHORT: u32 = 3;
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Event {
