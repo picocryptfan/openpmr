@@ -2,7 +2,7 @@
 The rule: on a connection of a kind the page may do what the app's own window may on that kind. On the cable that is everything. From away it is `hub::remote_rule`, unchanged, for both. Until part 3 is built and reviewed, nothing the page sends can start a transmission, on either.
 
 ## Part 1: what there is
-"Reads" and "writes" are messages to the radio. Today every page inside Dashboard has only the paired devices' list, on the cable too. **R** the rule in `page.rs`, **F** files, **N** the internet, **S** starts a sending. Who builds it is us, unless it says Dashboard.
+"Reads" and "writes" are messages to the radio. Today every page inside Dashboard has only the paired devices' list, on the cable too. **R** the rule in `page.rs`, **F** Dashboard's file windows (its beta 8, not released yet) and our keys shown again, **N** the internet, **S** starts a sending. Who builds it is us, unless it says Dashboard.
 
 | Page or action in the app | Inside Dashboard on the cable today | Lacks | Part |
 |---|---|---|---|
@@ -34,7 +34,7 @@ The rule: on a connection of a kind the page may do what the app's own window ma
 | SWR sweep: show, compare, open a CSV file | hidden | F | 2.1, 2.2 |
 | SWR sweep: start one | not in the app either: no message of the radio's starts or reports a sweep | the firmware and the protocol first; S | 3 |
 | Encryption keys | hidden | a sealed way past Dashboard, below | own job |
-| Update: back up, write, carry on, back to the stock | hidden | R, F, "busy" at Dashboard | 2.3 |
+| Update: back up, write, carry on, back to the stock | hidden | the connector's own writer, F, `busy` at Dashboard | 2.3 |
 | Update: the USB stick (`stick_list`, `stick_confirm`, `stick_make`), Linux only | hidden | the format question is a window of the app's own, which the connector has not got | after 2.3 |
 | Update: GitHub's list of releases | hidden | N | 2.3 |
 | Backup of a radio on the stock firmware, and putting it back | hidden | not in the app's window on Linux either: it asks for Web Serial, which that window has not got | own job, for both |
@@ -48,31 +48,48 @@ From away nothing is added. What the app lacks there, the page lacks too: settin
 1. **On the cable the page gets a client of its own at the hub, `Role::Local`, like the app's window.** The hub then finds the answer to each question, ends what a gone client left on, and knows about updates, as it does for the app. Turned down: a second list of settings and messages kept beside the app's, and more of the connector's own routing. Not possible: a second HELLO. The radio's session is one, and a HELLO ends its streams and its control. So the connector still answers HELLO, PING, BYE and SUBSCRIBE itself, and gives one wish for each stream.
 2. **What stays different: a door for sending.** `near_rule` names, one by one, the messages that can't start a sending. A type it doesn't know is refused, so a new one stays shut until somebody has asked what it can start. This is not a second list of rights. Part 3 replaces each refusal in it by "with a finger". With `--listen-only`, and over the line, `remote_rule` holds as before.
 3. **Hold to talk comes first.** While the radio sends, only reads and stops of the page go on.
-4. **The app's commands behind one module.** Most of them need nothing: the page's frames do the work. What is left is files, and `builtin_firmware`, which is a file in the page's own folder there. So one small module, `app/link/src/files.rs`, used by both programs.
+4. **The app's commands need no module of their own.** The frames do nearly all the work. Files go by the page's own download link and file input, as in a browser: Dashboard tried both in its web view. `builtin_firmware` is a file in the page's own folder there. Only writing the firmware becomes the connector's own work, below.
 
 ### Files
-- **Where:** `OpenPMR` in the person's documents folder. The connector writes and reads there and nowhere else, so nothing asks for a file window. Today the app saves through its web view, and its file window can open that folder, so each finds the other's files.
-- **Out:** the page sends `{"save": {"name", "part", "of", "data"}}`. The connector takes the name's last part only, lets on letters, digits, dot, dash, underscore and space with one of the known endings, writes to a temporary file, flushes, and renames. It never writes over a file: the second gets " 2". It answers with the full path, and the page says it.
-- **In:** `{"files": [".csv"]}` gives names, sizes and dates, newest first; `{"read": name}` gives it in parts. No link is followed out of the folder. 8 MB at most.
-- A later file window of Dashboard's ("Files go in and out through Dashboard's own file window") comes on top, for another place. It isn't needed for any of this.
+- **Out:** a link with `download` on a `blob:` address, as every page of ours has it; Dashboard's window asks where. **In:** `<input type="file">`. The formats are the app's own and the person picks the place, so each program opens the other's files.
+- None of these files passes the connector, so none needs pieces. The firmware is the one that does.
+- With `--listen-only` and from away: no restore, no firmware, no row that makes the radio send.
 
-### The update
-- **The file.** The firmware in the page's folder, put there by `pack.sh`, with its manifest. The page checks size, SHA-256, model, addresses and the vector table (`fwimage.js`), and the radio checks all of it again. Nothing is fetched. A stock file comes from the files folder and must be one `stockimage.js` knows. GitHub's list needs the internet, so it comes last.
-- **Who does what.** `serial-update.js` drives it as in the app: backup, write, check. The connector carries frames and knows from their types that an update runs.
+### The update: the connector writes, not the page
+In the app the page drives the writing (`serial-update.js`). Inside Dashboard the page may go at any time, and an update that has begun must be finished. So:
+1. **The page** picks the firmware (the one in its folder, from `pack.sh`, or a file), checks it as in the app (`fwimage.js`; a stock file must be one `stockimage.js` knows), and backs the radio up. That only reads: whatever dies then has changed nothing.
+2. **It hands the image over:** `{"image": {"size", "sha256", "model", "release", "stock"}}`, then `{"piece": n, "data": base64}` of at most 40,000 characters, each answered by `{"piece": n}`. The connector keeps it in its own folder (`folder` in `hello`) and checks the SHA-256 of the whole. A piece missing or wrong: nothing starts.
+3. **A touch starts it:** `{"write": sha256}` with a `press` that is down or was lifted less than a second ago, as for anything that can't be undone.
+4. **The connector writes** on a thread of its own, so a `ping` is always answered: UPDATE_BEGIN, the chunks with their CRC-32, UPDATE_END, and after the restart the radio's own SHA-256 of what it holds. Progress goes to the page as words. The radio checks the image again before the erase and after it.
+5. **A note in its folder** says what is being written. Each start of the connector looks for one and carries on by itself where the radio says it stands (UPDATE_STATE has the next offset and the image's SHA-256).
 
 | What dies in the middle | What happens |
 |---|---|
-| The page, or Dashboard's screen | The radio's writer waits and keeps what it has. The page comes back, finds its mark in its store and offers "Continue the update" |
-| Dashboard or the connector | The same. The port is let go, so the companion app can also finish it: it writes the whole firmware again |
-| The cable | The same. The connector looks for the port again after 3 s |
-| The radio's power | Before the erase nothing has changed. After it, the USB stick starts the radio, or its rescue takes the update again. "Leave the radio on" stands on the page the whole time |
+| The page, Dashboard's screen, Dashboard (`bye`, a crash, an update of its own) | The connector finishes, then ends |
+| The connector | The radio waits for the rest for as long as it has power. The next start carries on |
+| The cable | The same, by itself once it is back |
+| The computer | The same. Without Dashboard: the companion app, or our page in a browser, on the same cable writes the whole firmware again |
+| The radio's power after the erase | It starts only from the USB stick. "Leave the radio on and don't take its battery out" stands on the page the whole time |
 
-- **The port goes and comes back** twice: into the writer, then into the new firmware. The connector says "The radio restarts for the update" instead of "The cable went away", and tries every second, for 60 s, while its update runs.
-- **Dashboard must not stop it.** A new message, `{"type": "busy", "on": true, "why": "The radio's firmware is being written."}`, off again at the end. While it is on, Dashboard asks before it closes, sends no `bye` for a suspend and doesn't restart the connector for a changed setting. The `ping` rule stays: a connector that hangs is still killed, and the table above holds.
-- Back to the stock: as in the app. Afterwards the connector sends no HELLO, since the stock firmware would read it as commands. It says "The radio runs the stock firmware" and waits for a person.
+- **USB numbers while it updates:** `5680:5740`, a serial port, the same as always. The port goes and comes back twice: into the radio's writer, then into the new firmware. Its name may change, so it is looked for by the numbers. `0483:df11` is the chip's own updater: only FW_UPDATE opens it, and that stays refused.
+- **The port away on purpose:** `radio` with name null and "The radio restarts for its update.", and a try each second. The program doesn't end for it.
+- **Back to the stock:** as in the app. Afterwards no HELLO goes out, since the stock firmware would read it as commands; the connector says that the stock firmware runs, and waits for a person.
+- **Hosts:** none. The firmware comes with the page. GitHub's list comes last; every host in its redirects goes into `internet` then.
+
+### Words for `tools/radio-connector/design.md`
+In the table "From the connector":
+
+> | `busy` | on, why, interrupt, part. Something runs that shouldn't be cut off. `why` is one sentence for the person, `part` how far it is (0 to 1), if you know. `interrupt` false: cutting it off does harm, as with a radio's firmware half written. While it is on, say it again at least every 5 seconds. |
+
+Under "How it runs":
+
+> - **While you are `busy`,** Dashboard asks the person, with your `why`, before Disconnect, before it closes, restarts or updates itself, and it holds off the computer's sleep. With `interrupt` false it sends no `bye` without that question, and after a `bye` it doesn't kill you after 4 seconds. The `ping` rule stays: no answer for 10 seconds and you are killed. `busy` is over when you say `on` false, when your program has ended, or 30 seconds after you last said it, so one that hangs holds up nobody.
+> - **A flash that has begun is finished, even when the input ends.** Otherwise a connector ends within 4 seconds of `bye` or the end of its input. The one exception is writing the radio's own firmware: from the erase on, the connector finishes that first, sends nothing else, and then ends, 10 minutes later at the most. Meanwhile it holds the cable, and a second connector that Dashboard starts says so in its `why`. A dead battery or a pulled cable can still stop it, so there must be a way back that needs neither Dashboard nor this connector.
+
+At a logout the system ends the program with SIGTERM: our 4 s limit there (`ends` in `main.rs`) has to wait for a flash too. How long the system then waits is not checked.
 
 ### Two programs, one port
-The first keeps it, as now; the other says who has it. The app takes a port only at a press or after losing it itself. If it gets the radio in the middle of an update, it finds the writer waiting and says so.
+The first keeps it, as now; the other says who has it. The app takes a port only at a press or after losing it itself. If it gets the radio in the middle of an update, it finds the radio's writer waiting and says so.
 
 ### Encryption keys
 A key typed into the page would go through Dashboard's pipe as readable text. So `KEY_LIST`, `KEY_SET` and `KEY_CLEAR` stay refused. For the job of its own: the connector makes a key pair at each start, the page seals the frame to it with the browser's own cryptography, and only the connector can open it. That keeps it out of logs and files; it doesn't hide it from a Dashboard that is out to steal it. Until then keys are set in the companion app or on the radio.
